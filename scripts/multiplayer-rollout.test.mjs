@@ -32,7 +32,9 @@ const records = (last = 0) => Array.from({ length: last + 1 }, (_, gate) => {
     const startMs = Date.parse(r.startedAt) + index * 60000;
     const network = { transport: { opens: 0, messages: 0, bytes: 0, replies: 0, failures: 0, baselines: 0, reconnects: 0 },
       balancing: { repairs: 0, moves: 0, overflows: 0 }, receivedBatches: 0, fallbackRpc: 0 };
-    r.accounting.rows.push({ network, cleanup: { attempts: 1, confirmedMs: startMs + 60000 }, runId: c.runId, seed: r.seed, startMs, endMs: startMs + 60000,
+    const monitor = { samples: 5, at: startMs + 50000, maxGapMs: 10000, spentMicros: 0, tailMicros: 0,
+      mode: "operator", drainAt: startMs + 57000, uncoveredMicros: 0 };
+    r.accounting.rows.push({ network, monitor, cleanup: { attempts: 1, confirmedMs: startMs + 60000 }, runId: c.runId, seed: r.seed, startMs, endMs: startMs + 60000,
       players: c.actual.signedIn, frames: 100, bytes: 1000, playerMs: 60000, machineMs: 60000,
       capUsd: 2, forecastUsd: 1, expectedUsd: 0, actualUsd: 0, estimateUsd: 0 });
     for (const k of ["tickLateMs", "mirrorMs", "joinMs", "inputMs", "audioGapMs"]) c[k] = tail();
@@ -146,7 +148,7 @@ test("rule: a known failure outranks incomplete evidence and never echoes the su
 test("contract: importing aggregate costs preserves offline provenance and never fills approvals", () => {
   const [r] = records(), row = r.accounting.rows[0];
   const report = { version: 2, source: "offline", runUsd: 0, monthlyUsd: 1, projection: { usd: 1 },
-    cases: [{ ...row, network: null, cleanup: null }], exceedsCap: false, reports: [{ runId: row.runId, startMs: row.startMs, endMs: row.endMs,
+    cases: [{ ...row, network: null, cleanup: null, monitor: null }], exceedsCap: false, reports: [{ runId: row.runId, startMs: row.startMs, endMs: row.endMs,
       expected: { usd: 0 }, actual: { usd: 0, units: { playerHours: 1 / 60 } } }] };
   const draft = importCosts(0, JSON.stringify(report));
   assert.equal(draft.review.decision, "hold");
@@ -184,6 +186,11 @@ function canary() {
   r.limits.placementMs = 1000;
   r.limits.repairMs = 1200;
   for (const c of Object.values(r.cases)) c.recovery = { ref: ref(c.runId + "-recovery"), linkMs: 900, placementMs: 1000 };
+  for (const row of r.accounting.rows) {
+    row.endMs -= 2000;
+    row.cleanup.confirmedMs = row.endMs;
+    row.islandDrain = { runId: row.runId, homes: 32, passes: 2, firstMs: row.endMs, confirmedMs: row.endMs + 2000 };
+  }
   for (const row of r.accounting.rows) row.network = {
     lifecycle: { outside: 500, owners: 18, observers: 18, minOthers: 499, peakLinks: 84,
       maxIncoming: 5, maxOutgoing: 5, restoredObservers: 17, linkRecoveryMs: 900, linksLeft: 0,
@@ -243,7 +250,7 @@ test("rule: dense canaries require a complete bounded outside view and stale con
 test("contract: lifecycle import binds the offline rehearsal to one run and keeps staging counters separate", () => {
   const row = canary()[4].accounting.rows[0], lifecycle = { ...row.network.lifecycle, session: "discard-me" };
   const report = { version: 2, source: "offline", runUsd: 0, monthlyUsd: 1, projection: { usd: 1 },
-    cases: [{ ...row, network: null, cleanup: null }], offlineRouting: { runId: row.runId, lifecycle },
+    cases: [{ ...row, network: null, cleanup: null, monitor: null, islandDrain: null }], offlineRouting: { runId: row.runId, lifecycle },
     exceedsCap: false, reports: [{ runId: row.runId, startMs: row.startMs, endMs: row.endMs,
       expected: { usd: 0 }, actual: { usd: 0, units: { playerHours: 1 / 60 } } }] };
   const read = () => importCosts(0, JSON.stringify(report));
@@ -261,4 +268,35 @@ test("contract: lifecycle import binds the offline rehearsal to one run and keep
   delete report.offlineRouting;
   row.network.lifecycle = lifecycle;
   assert.deepEqual(read().accounting.rows[0].network.lifecycle, draft.rehearsal);
+});
+
+test("rule: each combined canary verifies a separate complete island drain before its successor", () => {
+  for (const change of [
+    row => { delete row.islandDrain; }, row => { row.islandDrain.homes--; }, row => { row.islandDrain.passes--; },
+    row => { row.islandDrain.runId = "0".repeat(32); }, row => { row.islandDrain.firstMs--; },
+    row => { row.islandDrain.confirmedMs++; }, row => { row.islandDrain.confirmedMs -= 1500; }
+  ]) {
+    const chain = canary();
+    change(chain[4].accounting.rows[0]);
+    assert.equal(assess(chain).decision, "hold", String(change));
+  }
+});
+
+test("rule: unmonitored or truncated work cannot advance and known cost breaches take precedence", () => {
+  for (const change of [
+    row => { delete row.monitor; }, row => { row.monitor.mode = "cost"; },
+    row => { row.monitor.at = row.endMs + 1; },
+    row => { row.actualUsd = .25; row.monitor.uncoveredMicros = 250000; }
+  ]) {
+    const chain = records(), r = chain[0];
+    change(r.accounting.rows[0]);
+    r.runUsd = r.limits.runUsd = r.accounting.rows[0].actualUsd;
+    assert.equal(assess(chain).decision, "hold", String(change));
+  }
+  for (const change of [{ maxGapMs: 15000 }, { tailMicros: 2000001 }]) {
+    const chain = records(), row = chain[0].accounting.rows[0];
+    row.cleanup = null;
+    Object.assign(row.monitor, change);
+    assert.equal(assess(chain).decision, "revert");
+  }
 });

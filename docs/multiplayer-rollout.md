@@ -128,6 +128,26 @@ Capture the window from fresh link establishment through teardown.
   for reversion even if a separate receipt is missing. Check the failure timeline for
   ordering and unauthorized deliveries. Aggregate counts cannot prove either.
 
+### Match the cost observer and the physical drain
+
+Every staged layout needs the controller's cost `monitor` from the #1490 settlement.
+Review the cumulative account usage, maximum interval between readings, the tail reserve
+and the cause and time of drain. Include the final interval to shutdown. A 15-second
+gap loses supervision and calls for reversion, as does an observation plus reserve over
+the grant ceiling. A missing or inconsistent summary holds the review. A cost-triggered
+drain or uncovered final charge also holds it. Reconcile the provider bill and revisit
+the reserve before repeating. A successful drain by itself cannot establish the full
+approved duration and workload. Compare those with the original plan even for deadline
+or operator drains. A local rehearsal has no monitor credit.
+
+When both placement and transport are canaries, require `islandDrain` for each layout.
+Capture #1494's two-pass adapter receipt under the same run ID after independent resource
+cleanup. All 32 physical homes and motion peers must participate, including homes with
+no reported occupants. The two scans must span one to ten seconds and finish inside
+the gate before the next run starts. Missing or stale evidence holds the gate. Leave
+admissions fenced and investigate blocked links, held seats or a nonresponding node.
+Never infer that a receipt authenticated itself or that the island will remain empty.
+
 ## Before any traffic
 
 1. Identify the exact page and Worker revisions, staging region list, topology, per-owner seat cap,

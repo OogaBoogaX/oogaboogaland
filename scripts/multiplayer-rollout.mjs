@@ -120,6 +120,36 @@ function checkLifecycle(row, c, r, path, require, breach) {
     && l.repaired > 0 && l.resumes > 0 && l.replacements > 0 && l.staleRejected >= 2, path + "recovery");
 }
 
+const monitorKeys = ["samples", "at", "maxGapMs", "spentMicros", "tailMicros", "drainAt", "uncoveredMicros"];
+const drainKeys = ["homes", "passes", "firstMs", "confirmedMs"];
+function validMonitor(row) {
+  const m = row.monitor;
+  return monitorKeys.every(k => count(m?.[k])) && ["operator", "cost", "deadline"].includes(m.mode)
+    && m.samples > 0 && m.samples <= m.at - row.startMs + 1 && m.at <= row.endMs
+    && m.maxGapMs <= m.at - row.startMs && m.at - row.startMs <= m.samples * m.maxGapMs
+    && m.drainAt >= row.startMs && m.drainAt <= row.endMs
+    && m.spentMicros <= Math.ceil(row.actualUsd * 1e6)
+    && m.uncoveredMicros === Math.max(0, Math.ceil(row.actualUsd * 1e6) - m.spentMicros - m.tailMicros);
+}
+
+function validDrain(row) {
+  const d = row.islandDrain;
+  return drainKeys.every(k => count(d?.[k])) && d.runId === row.runId && d.homes === 32 && d.passes === 2
+    && d.firstMs >= row.cleanup?.confirmedMs && d.confirmedMs - d.firstMs >= 1000
+    && d.confirmedMs - d.firstMs <= 10000;
+}
+
+function checkOperations(row, flags, path, require, breach) {
+  const m = row.monitor;
+  require(validMonitor(row), path + "monitor");
+  require(m?.mode !== "cost" && m?.uncoveredMicros === 0, path + "reserve");
+  breach(m?.maxGapMs >= 15000 || count(m?.at) && row.endMs - m.at >= 15000, path + "meterLost");
+  breach(count(m?.spentMicros) && count(m.tailMicros)
+    && m.spentMicros + m.tailMicros > Math.round(row.capUsd * 1e6), path + "providerBudget");
+  if (row.islandDrain != null || flags?.transport === "canary" && flags?.placement === "canary")
+    require(validDrain(row), path + "islandDrain");
+}
+
 function validRecovery(row) {
   const { cleanup, network } = row;
   const t = network?.transport, b = network?.balancing;
@@ -180,11 +210,16 @@ export const importCosts = (gate, json) => {
     r.cases[names[i]].runId = row.runId;
     const summary = fields(["runId", ...meterFields, ...priceFields], k => row[k]);
     if (costs.source === "offline") {
-      if (row.network !== null || row.cleanup !== null) throw new Error("Unexpected live evidence");
+      if (row.network !== null || row.cleanup !== null || row.monitor != null || row.islandDrain != null) throw new Error("Unexpected live evidence");
       return { ...summary, network: null, cleanup: null };
     }
     if (!validRecovery(row)) throw new Error("Incomplete network or cleanup evidence");
-    return { ...summary, cleanup: { attempts: row.cleanup.attempts, confirmedMs: row.cleanup.confirmedMs },
+    if (!validMonitor(row) || row.islandDrain != null && !validDrain(row))
+      throw new Error("Incomplete supervision or drain evidence");
+    const monitor = { ...fields(monitorKeys, k => row.monitor[k]), mode: row.monitor.mode };
+    const islandDrain = row.islandDrain == null ? null :
+      { runId: row.runId, ...fields(drainKeys, k => row.islandDrain[k]) };
+    return { ...summary, monitor, islandDrain, cleanup: { attempts: row.cleanup.attempts, confirmedMs: row.cleanup.confirmedMs },
       network: { lifecycle: row.network.lifecycle == null ? null : lifecycleSummary(row.network.lifecycle),
         transport: fields(linkFields, k => row.network.transport[k]),
         balancing: fields(balancingFields, k => row.network.balancing[k]),
@@ -220,6 +255,7 @@ function checkCosts(r, names, started, finished, path, require, breach) {
   for (const [i, name] of names.entries()) {
     const row = a.rows[i], c = r.cases?.[name];
     if (a.source === "crowd-staging" && row) {
+      checkOperations(row, r.flags, path + name + ".", require, breach);
       checkLifecycle(row, c, r, path + name + ".lifecycle.", require, breach);
       checkRecovery(row, c, r.flags, r.limits, path + name + ".", require, breach);
     }
@@ -231,7 +267,7 @@ function checkCosts(r, names, started, finished, path, require, breach) {
       && row.startMs >= previous && row.endMs <= finished, path + name);
     breach(Math.max(row.actualUsd, row.expectedUsd, row.forecastUsd, row.estimateUsd) > row.capUsd, path + name + ".capUsd");
     total += row.actualUsd;
-    previous = row.cleanup?.confirmedMs ?? row.endMs;
+    previous = row.islandDrain?.confirmedMs ?? row.cleanup?.confirmedMs ?? row.endMs;
     require(previous <= finished, path + name + ".cleanupWindow");
   }
   require(total === r.runUsd, path + "runUsd");
