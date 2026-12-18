@@ -127,10 +127,11 @@ export function islandMotion(room) {
     if (now >= renew) {
       for (const [owner, group] of groups()) {
         const sample = room.motionPressure?.(owner);
-        const members = group.map(e => ({ ...key(e), movable: !!sample && !e.player.duelRec &&
+        const occupancy = room.env.MOVEMENT_HOST === "partitioned";
+        const members = group.map(e => ({ ...key(e), movable: (occupancy || !!sample) && !e.player.duelRec && !e.player.sharedFight &&
           !e.player.cabinet && !e.player.door && !e.player.blendTo && !e.player.ko }));
         for (const e of group) e.uncertain = true;
-        const a = await command({ op: "renew", owner, members, sample });
+        const a = await command({ op: "renew", owner, members, sample, occupancy });
         if (!a.ok || a.recover) throw new Error("Lost membership");
         for (const e of group) {
           const moved = a.moved?.id === e.id;

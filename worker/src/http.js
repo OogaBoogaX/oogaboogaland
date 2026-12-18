@@ -109,7 +109,8 @@ export const asWatcher = (request, name) => {
 // The request passed on to a socket's object, with the player as the session says and nothing a client sent of its own.
 export const asPlayer = (request, found, extra = null) => {
   const headers = new Headers(request.headers);
-  for (const name of [...headers.keys()]) if (name.startsWith("x-player-") || name.startsWith("x-game-")) headers.delete(name);
+  for (const name of [...headers.keys()]) if (name.startsWith("x-player-") || name.startsWith("x-game-") ||
+    name.startsWith("x-transfer-")) headers.delete(name);
   headers.set("x-player-id", String(found.player.id));
   headers.set("x-player-login", found.player.login);
   headers.set("x-player-display", found.player.display || found.player.login);

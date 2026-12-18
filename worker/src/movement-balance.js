@@ -23,7 +23,7 @@ export class Balance {
   summary(now, repairs) {
     const owners = [];
     for (const [owner, { load, decision }] of this.loads(now)) if (load)
-      owners.push({ owner, at: load.at, peak: load.peak, decision });
+      owners.push({ owner, at: load.at, peak: load.peak, occupancyOnly: !!load.occupancyOnly, decision });
     const { moves, overflows } = this.sql.exec("select moves,overflows from totals").one();
     return { enabled: true, limit: OWNERS, repairs, moves, overflows, owners };
   }
@@ -51,7 +51,11 @@ export class Balance {
     const from = pool.find(p => p.owner === owner);
     if (!from || !from.active) return null;
     const loads = this.loads(now), prev = loads.get(owner);
-    const load = pressure(prev?.load, { ...reading, seats: from.seats }, now);
+    // Several homes may renew the same owner. Never overwrite a current
+    // resource sample with the fallback from a different socket home.
+    const occupancyOnly = !reading;
+    if (occupancyOnly && prev?.load && now - prev.load.at <= (prev.load.occupancyOnly ? 1000 : 5000)) return null;
+    const load = pressure(prev?.load, { ...(reading || { at: now }), seats: from.seats }, now, occupancyOnly);
     if (!load) return null;
     this.sql.exec(`insert into pressure(owner,sample) values (?,?)
       on conflict(owner) do update set sample=excluded.sample`, owner, JSON.stringify(load));
@@ -64,7 +68,7 @@ export class Balance {
       const dest = loads.get(to.owner);
       if (dest && now - dest.changed < 30000) continue;
       if (split) {
-        if (to.seats && (!dest || dest.decision === "unknown" || dest.load.peak >= 0.7 ||
+        if (to.seats && (!dest || dest.decision === "unknown" || dest.load.occupancyOnly || dest.load.peak >= 0.7 ||
             to.seats + 2 >= from.seats)) continue;
         if (!to.seats && from.active <= 1) continue;
         return { decision: action, destination: to.owner };

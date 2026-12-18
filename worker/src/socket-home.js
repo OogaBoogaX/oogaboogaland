@@ -72,12 +72,22 @@ export async function routeUpgrade(env, player) {
 export function socketHome(room) {
   let next = Infinity, busy = false;
   const now = Date.now;
+  function canEnter(who, destination) {
+    const s = who.seat;
+    if (!s || s.id !== who.id || s.until <= now()) return false;
+    if (destination === homeName(s.home)) return true;
+    if (destination !== "emberden-aquarium" && !openVenues(room.env).includes(destination)) return false;
+    if (s.source === destination) return true;
+    return room.env.MOVEMENT_HOST !== "drain" &&
+      !room.env.DESTINATION_DRAIN?.split(",").some(name => name.trim() === destination);
+  }
   function changed(p) {
     if (!p.seat || room.players.get(p.id) !== p) return;
     next = Math.min(next, p.seat.until - 25000);
   }
   return {
     changed,
+    canEnter,
     async verify(who, headers) {
       const home = Number(headers.get("x-player-home")), key = headers.get("x-player-home-key");
       if (!valid(home) || !key || room.islandName && room.islandName !== homeName(home)) return false;
@@ -89,8 +99,7 @@ export function socketHome(room) {
     },
     async move(who, destination) {
       const s = who.seat;
-      if (!s || s.id !== who.id || destination !== homeName(s.home) &&
-          destination !== "emberden-aquarium" && !openVenues(room.env).includes(destination)) return false;
+      if (!canEnter(who, destination)) return false;
       const r = await seatCommand(room.env, { ...s, op: "socketMove", destination });
       if (!r.ok) return false;
       who.seat = { ...s, source: destination, revision: r.revision, until: r.expiresAt };

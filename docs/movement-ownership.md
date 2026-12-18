@@ -53,8 +53,11 @@ Room's current coordinates. The original frame shape, admission ceiling,
 special effects, private audiences and Room authority remain unchanged.
 This is a staged integration path. It still pays for the Room, directory
 control, view reads and duplicate pose work. Capacity-based admission works
-without telemetry. Live pressure moves require a trusted calibrated
-`motionPressure(owner)` source. No budget samples are fabricated.
+without telemetry. Numbered homes also request occupancy checks during
+renewal. If no fresh resource reading exists the directory can split or
+divert on sustained reserved seats alone. It marks this as `occupancyOnly`
+and cannot use such a window for merging or selecting an occupied target.
+Resource thresholds require a trusted calibrated `motionPressure(owner)` source.
 
 ## Partitioned island sockets
 
@@ -78,7 +81,11 @@ reconnects and travel, including its return seat while in a destination.
 The alarm and every incoming action enforce expiry. Directory failure
 closes admission. Switching to `drain` allows existing reservations to
 return but stops new accounts. Wait for zero socket and movement counts
-before changing between numbered and single Room operation.
+before changing between numbered and single Room operation. Drain also
+blocks new venue entries. A reconnect to the same place or a return to
+the numbered home is allowed. For selective drain keep the venue enabled
+and set `DESTINATION_DRAIN` to the comma-separated physical Room names.
+Remove a route only after its active, held and pending counts reach zero.
 
 Enable density placement and the shared motion graph together. Bind
 `ISLAND_ROOMS` on the motion service to the island's Room class for prompt

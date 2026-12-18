@@ -225,7 +225,8 @@ test("contract: split admission reserves one trusted home per account across ret
   const [a, b] = await Promise.all([routeUpgrade(env, player), routeUpgrade(env, player)]);
   assert.deepEqual(a, b);
   const hdr = asPlayer(new Request("https://game.example", { headers: {
-    "x-player-home": "99", "x-player-home-key": "fake" } }), { player }, a.headers).headers;
+    "x-player-home": "99", "x-player-home-key": "fake", "x-transfer-revision": "7" } }), { player }, a.headers).headers;
+  assert.equal(hdr.has("x-transfer-revision"), false);
   assert.equal(a.name, "island:" + hdr.get("x-player-home"));
   const home = socketHome({ env, islandName: a.name });
   const who = { id: 1 };
@@ -293,6 +294,16 @@ test("contract: one travel revision wins and the next home can recover after a l
   assert.equal(stale.seat.source, "timechain-sphere");
   assert.equal(voiceVenue(env, "sphere:old"), "timechain-sphere");
   assert.equal(voiceVenue(env, "casino:off"), undefined);
+  env.DESTINATION_DRAIN = "arcade, dsb-studio";
+  assert.equal(home.canEnter(stale, "arcade"), false);
+  assert.equal(await home.move(stale, "dsb-studio"), false);
+  assert.equal(home.canEnter(stale, "emberden-aquarium"), true);
+  delete env.DESTINATION_DRAIN;
+  env.MOVEMENT_HOST = "drain";
+  assert.equal(home.canEnter(stale, "emberden-aquarium"), false);
+  assert.ok(home.canEnter(stale, a.name));
+  assert.ok(await home.move(stale, stale.seat.source));
+  env.MOVEMENT_HOST = "partitioned";
   for (const dst of ["dsb-studio", "arcade", "emberden-aquarium", a.name]) {
     assert.ok(await home.move(stale, dst));
     assert.equal(await accountRoom(env, 1), dst);
@@ -456,6 +467,29 @@ test("contract: outside roster and voice follow one epoch while a hold retains o
   assert.equal(view.replace({ ...held, epoch: held.epoch + 1, held: [{ ...held.held[0], zone: "private" }] }), null);
   now = hold.expiresAt;
   assert.deepEqual(view.rosterView().rows, []);
+});
+
+test("rule: a crowded movement owner can split without attributing another socket home's CPU to it", async t => {
+  let now = 100000;
+  t.mock.method(Date, "now", () => now);
+  const { service, send } = pilot(true);
+  const members = [];
+  for (let id = 1; id <= 52; id++) {
+    const q = admit(id), a = await send(q);
+    if (a.owner === 1) members.push({ ...a, session: q.session });
+  }
+  assert.equal(members.length, 26);
+  const candidate = members[1];
+  candidate.movable = true;
+  await service.input(1, [{ ...candidate, sequence: 1, ...final.motion }]);
+  const renew = () => send({ op: "renew", owner: 1, members, occupancy: true });
+  for (let i = 0; i < 4; i++, now += 3000) assert.equal((await renew()).moved, undefined);
+  const before = (await send({ op: "counts" })).balancing.owners[0];
+  assert.equal(before.occupancyOnly, true);
+  const result = await renew();
+  assert.equal(result.decision, "split");
+  assert.equal(result.moved.id, candidate.id);
+  assert.equal(result.moved.owner, 3);
 });
 
 test("contract: real owner heartbeats trigger a safe split only after sustained pressure", async t => {

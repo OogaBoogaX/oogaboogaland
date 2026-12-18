@@ -7,12 +7,12 @@ const VALID = ["cpu", "tickLate", "incoming", "outgoing", "backlog", "snapshotAg
 
 // The Inspector adapter supplies resource usage divided by that resource's measured budget.
 // A missing resource cannot prove spare capacity. Never promote an isolated sample to an overload decision.
-export function pressure(previous, sample, now) {
+export function pressure(previous, sample, now, occupancyOnly = false) {
   const at = sample?.at;
   if (!Number.isSafeInteger(at) || at > now || now - at > MAX_AGE || previous && at <= previous.at ||
       !Number.isInteger(sample.seats) || sample.seats < 0 || sample.seats > SEATS) return null;
   let peak = sample.seats / SEATS;
-  for (const key of VALID) {
+  if (!occupancyOnly) for (const key of VALID) {
     const value = sample[key];
     // Known congestion can still divert traffic during a CPU reporting gap.
     // A partial sample can never establish spare capacity or a quiet interval.
@@ -25,8 +25,8 @@ export function pressure(previous, sample, now) {
   }
   const since = (key, active) => !active ? null :
     previous && at - previous.at <= MAX_AGE ? previous[key] ?? at : at;
-  return { at, peak, prepare: since("prepare", peak >= .7), split: since("split", peak >= .8),
-    divert: since("divert", peak >= .9), quiet: since("quiet", peak < .25) };
+  return { at, peak, occupancyOnly, prepare: since("prepare", peak >= .7), split: since("split", peak >= .8),
+    divert: since("divert", peak >= .9), quiet: since("quiet", !occupancyOnly && peak < .25) };
 }
 
 // Advice only. The directory still has to reserve seats and commit each move. Merging requires two quiet neighbours.
