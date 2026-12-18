@@ -11,6 +11,24 @@ const credential = x => typeof x === "string" && /^[A-Za-z0-9_-]{43}$/.test(x);
 const id = x => typeof x === "string" && /^[a-f0-9]{32}$/.test(x);
 const read = new Set(["status", "alerts", "inspect", "result", "verify", "admission"]);
 
+// Node timers may fire one millisecond early. Read the clock again rather
+// than assuming the requested sleep elapsed. Never change a provider time.
+async function observationEnd(target, start) {
+  const begin = performance.now();
+  let now = Date.now();
+  const deadline = Math.min(start + 5000, now + 250);
+  check(valid(target) && target <= deadline, "Snapshot beyond observation deadline");
+  while (now < target) {
+    const left = 250 - (performance.now() - begin);
+    check(left > 0, "Snapshot clock timeout");
+    await wait(Math.min(left, target - now));
+    const next = Date.now();
+    check(next >= now && performance.now() - begin <= 250, "Snapshot clock unstable");
+    now = next;
+  }
+  return now;
+}
+
 // Count attempted ingress before dispatch, including failures. Keep
 // capacity for two stops, browser exits and both cleanup challenges.
 export function requestBudget() {
@@ -81,11 +99,10 @@ export function connect({ port, protocol, media, reader, operator, machines }) {
       async cleanup() {
         const challenge = randomUUID(), before = Date.now();
         const receipt = await command(run, "verify", { challenge });
-        const lead = receipt?.at - Date.now();
-        if (lead > 0 && lead <= 250) await wait(lead);
+        const end = await observationEnd(receipt?.at, before);
         check(receipt?.run === run && receipt.challenge === challenge && receipt.fenced === true &&
-          valid(receipt.at) && receipt.at >= before && receipt.at <= Date.now() &&
-          Date.now() - before < 5000, "Unverified cleanup");
+          valid(receipt.at) && receipt.at >= before && receipt.at <= end &&
+          end - before < 5000, "Unverified cleanup");
         return receipt;
       }
     };
@@ -313,9 +330,7 @@ export function liveHost(link, input, review, warn) {
       const [p, m] = await Promise.all([link.p.inspect(), link.m.inspect()]);
       // Keep the unmodified remote timestamps. Allow the operator clock to
       // reach them before closing a window, without extending its 5 s limit.
-      const lead = Math.max(p.at, m.at) - Date.now();
-      if (lead > 0 && lead <= 250) await wait(lead);
-      const end = Date.now();
+      const end = await observationEnd(Math.max(p.at, m.at), start);
       const a = current(p, run, start, end, "protocol"), b = current(m, link.media, start, end, "media");
       check(p.at >= requested && m.at >= requested && end - start <= 5000 &&
         ["players", "homes", "owners", "outside", "moving", "inner", "outer", "duplicates", "excess",

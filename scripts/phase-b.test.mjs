@@ -126,6 +126,23 @@ test("rule: live observations require paired guards, a reviewed ledger and measu
   await host.media.browser.step(media, "begin");
   await host.media.browser.step(media, "sample");
   const sample = () => host.window(protocol, start, now - 5, [{ opened: 16, frames: 12 }], true);
+  // The first wake is one millisecond early. The same snapshots must
+  // survive a second clock read without fabricating a later end time.
+  const clock = Date.now.mock;
+  let wakes = 0;
+  p.at = now + 2;
+  clock.mockImplementation(() => now + Math.min(2, wakes++));
+  assert.equal((await sample()).end, p.at);
+  assert.equal(wakes, 3);
+  clock.mockImplementation(() => now);
+  p.at = now + 251;
+  await assert.rejects(sample(), /observation deadline/);
+  p.at = now + 2;
+  await assert.rejects(host.window(protocol, now - 4999, now - 5, [], false), /observation deadline/);
+  clock.mockImplementationOnce(() => now);
+  clock.mockImplementationOnce(() => now - 1);
+  await assert.rejects(sample(), /clock unstable/);
+  p.at = now;
   const report = await sample();
   assert.deepEqual(report.readings.map(r => r.observed), [{ upgrades: 16, received: 12 },
     { mediaBytes: 654 }, { workerRequests: 8 }]);
