@@ -18,7 +18,10 @@ const source = readFileSync(new URL("../src/room.js", import.meta.url), "utf8")
   .replace(/import\s+[\s\S]*?from\s+"[^"]+";/g, "")
   .replace("export class Room", "class Room") + "\nglobalThis.Room = Room;";
 const host = async (overrides = {}) => {
-  const rooms = new Map();
+  const rooms = new Map(), timers = new Map();
+  const fire = delay => {
+    for (const [fn, ms] of [...timers]) if (ms === delay) { timers.delete(fn); fn(); }
+  };
   const env = { ENVIRONMENT: "staging", DESTINATION_ADMISSION: "1", ...overrides, ROOM: { getByName: name => rooms.get(name) } };
   const context = {
     ...protocol, ...studio, CAST_ROWS: [], sfuClient: () => null, URL, crypto, Map, Set, Date, console,
@@ -26,13 +29,13 @@ const host = async (overrides = {}) => {
     WebSocketRequestResponsePair: class {},
     WebSocketPair: class { constructor() { this[1] = socket(); this[0] = { peer: this[1] }; } },
     Response: class { constructor(body, init) { Object.assign(this, init); } },
-    setTimeout: () => 1, clearTimeout() {}
+    setTimeout(fn, ms) { timers.set(fn, ms); return fn; }, clearTimeout(fn) { timers.delete(fn); }
   };
   runInNewContext(source, context);
-  const start = async name => {
+  const start = async (name, survivors = []) => {
     let ready;
     const ctx = {
-      id: { name }, blockConcurrencyWhile: fn => (ready = fn()), getWebSockets: () => [],
+      id: { name }, blockConcurrencyWhile: fn => (ready = fn()), getWebSockets: () => survivors,
       acceptWebSocket() {}, setWebSocketAutoResponse() {}, waitUntil() {},
       storage: { get: async () => undefined, put: async () => {}, delete: async () => {}, getAlarm: async () => 0, setAlarm: async () => {} }
     };
@@ -46,7 +49,7 @@ const host = async (overrides = {}) => {
     url: "https://island.invalid/room?zone=" + (below ? "emberden-aquarium" : "outside") + "&resume=" + resume,
     headers: new Headers({ upgrade: "websocket", "x-player-id": String(id), "x-player-login": "player-" + id, "x-player-contributor": "1" })
   });
-  return { island, aquarium, join };
+  return { island, aquarium, join, start, fire };
 };
 
 test("contract: concurrent descents cannot both spend the last aquarium seat or evict a refused visitor", async () => {
@@ -111,6 +114,66 @@ test("contract: failed release frees the reservation and lets the same account r
   await join(9, true);
   assert.ok(aquarium.players.has(9));
   assert.equal(island.players.has(9), false);
+});
+
+test("contract: a lost release reply across a source restart commits exactly once in either direction", async () => {
+  for (const below of [true, false]) {
+    const { island, aquarium, join, start } = await host();
+    const source = below ? island : aquarium, target = below ? aquarium : island;
+    const old = (await join(6, !below)).webSocket.peer;
+    const release = source.releaseDeparture.bind(source);
+    let attempts = 0, replacement;
+    source.releaseDeparture = async (id, ticket) => {
+      attempts++;
+      assert.equal(await release(id, ticket), true);
+      replacement = await start(source.ctx.id.name, [old]);
+      throw new Error("reply lost");
+    };
+    const visitor = (await join(6, below)).webSocket.peer;
+    assert.equal(attempts, 1);
+    assert.equal(replacement.players.size, 0);
+    assert.equal(target.players.get(6).ws, visitor);
+    assert.equal(target.arrivals.size, 0);
+    assert.equal(visitor.sent.filter(m => m.t === "welcome").length, 1);
+  }
+});
+
+test("rule: a late release cannot evict a resumed or restored connection", async () => {
+  const { island, join, start } = await host();
+  await join(7);
+  const ticket = await island.departureOffer(7);
+  const p = island.players.get(7);
+  const current = (await join(7, false, p.resumeKey)).webSocket.peer;
+  assert.equal(await island.releaseDeparture(7, ticket), false);
+  assert.equal(island.players.get(7).ws, current);
+  const second = await island.departureOffer(7);
+  assert.ok(!JSON.stringify(current.store).includes(second));
+  const awake = await start("island", [current]);
+  assert.equal(await awake.releaseDeparture(7, second), false);
+  assert.equal(awake.players.get(7).ws, current);
+  assert.equal(current.closed, null);
+});
+
+test("rule: a timed-out release is canceled at source before another upgrade can use the seat", async () => {
+  const { island, aquarium, join, fire } = await host();
+  const old = (await join(8)).webSocket.peer;
+  const sent = Promise.withResolvers();
+  const release = island.releaseDeparture.bind(island);
+  island.releaseDeparture = (id, ticket) => {
+    sent.resolve(ticket);
+    return new Promise(() => {});
+  };
+  const pending = join(8, true);
+  const ticket = await sent.promise;
+  fire(3000);
+  await assert.rejects(pending, /Admission timed out/);
+  assert.equal(aquarium.arrivals.size, 0);
+  assert.equal(island.joins.size, 0);
+  assert.equal(await release(8, ticket), false);
+  assert.equal(island.players.get(8).ws, old);
+  island.releaseDeparture = release;
+  await join(8, true);
+  assert.ok(aquarium.players.has(8));
 });
 
 test("rule: both staging peers must opt in, production cannot activate the pilot", async () => {

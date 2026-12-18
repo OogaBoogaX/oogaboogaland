@@ -30,8 +30,11 @@ A room, game instance or Ooga Chat that puts an account out for sending far too 
 
 The optional staging admission check between the island and aquarium holds the
 numeric account ID in the destination Room's memory while an upgrade is pending.
-It releases the reservation on completion or failure. It writes no record to
-storage and sends no reservation list to players.
+It releases the reservation on completion or failure. The source can associate
+one random departure ticket with its existing connection for up to three seconds
+of validity. A later offer replaces it. Removing the player record or restarting the
+Room discards it. Only the two Rooms exchange tickets. They write no reservation
+or ticket to storage and send neither to players.
 
 ## Farmer Bill’s Provisions
 

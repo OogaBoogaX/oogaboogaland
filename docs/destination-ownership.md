@@ -41,9 +41,21 @@ peer. A full destination sends the usual `full` refusal to the incoming socket
 and leaves any existing source connection alone. Success, refusal and thrown
 errors all release the temporary reservation. Copies retain their own checks.
 
-This protects capacity refusals only. A page that already closed its socket
-still needs to reconnect. After source release, a lost reply, catalog revocation
-or process crash still needs reconciliation and a fenced retry before rollout.
+Once capacity is reserved, the destination asks the source for a departure
+ticket. An absent player needs no eviction. An occupied seat issues one
+single-use ticket for that exact connection, valid for three seconds. A resume
+rotates the connection token and a Room restart discards all outstanding
+tickets. An in-flight arrival or retirement blocks a conflicting offer.
+
+If the release reply is lost, the destination asks a fresh source stub to
+confirm the departure. Confirmation cancels any unconsumed ticket and waits
+for an in-progress retirement. Only a confirmed absence permits admission.
+Each admission RPC has a three-second deadline. A failed confirmation leaves
+the destination closed and frees its reservation. No blind eviction retry.
+
+A page that already closed its socket still needs to reconnect. A crash of the
+destination after source release, a lost final upgrade response or catalog
+revocation still needs end-to-end recovery before rollout.
 No seat here grants a suite invitation, a game chair, a body or voice access.
 To turn the pilot off, stop new transfers, let pending upgrades finish and
 remove the admission switch from both peers.

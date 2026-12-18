@@ -73,6 +73,18 @@ const LOAD_MS = 2000, LOAD_CHAT = "ooga-chat";
 // A chat's copy reports nothing to the World Map: its players stand in a copy, not on the island.
 const NO_WORLD = Object.freeze({ on: false, changed() {}, tick() {}, watch: () => null, stats: () => ({ on: false }) });
 
+// These deadlines stop the visitor waiting. A delayed release can still reach
+// the other Room, so it also needs a short-lived, single-use departure ticket.
+const ADMISSION_MS = 3000;
+async function admissionReply(call) {
+  let timer;
+  const deadline = new Promise((_, reject) => {
+    timer = setTimeout(() => reject(new Error("Admission timed out")), ADMISSION_MS);
+  });
+  try { return await Promise.race([call, deadline]); }
+  finally { clearTimeout(timer); }
+}
+
 const AQUARIUM_LOCAL = new Set(["hand", "hp", "vstate", "call", "body"]);
 const AQUARIUM_MESSAGES = new Set(["gallery-lift", "back", "body", "pose", "hp", "visible", "suite", "mute", "call", "chat", "pm", "react", "hand", "link", "link-all"]);
 
@@ -131,6 +143,7 @@ export class Room extends DurableObject {
     // Staging pilot only. One pending seat per incoming account, scoped to the
     // upgrade itself. A hosted copy has its own membership and admission rules.
     this.arrivals = !this.copy && env.ROOM && env.ENVIRONMENT === "staging" && env.DESTINATION_ADMISSION === "1" ? new Set() : null;
+    this.departures = this.arrivals ? new Map() : null;
     this.chat = chatLog();
     this.chatId = 0;
     this.chatAccepted = new Map();
@@ -1198,7 +1211,7 @@ export class Room extends DurableObject {
       // With the pilot on, only the destination can release the old owner.
       // Refuse an unmatched peer instead of accidentally opening two seats.
       if (!this.arrivals) await this.replacePlayer(who.id);
-      else if (!await aquarium.destinationReady()) return new Response("Admission unavailable", { status: 503 });
+      else if (!await admissionReply(aquarium.destinationReady())) return new Response("Admission unavailable", { status: 503 });
       return aquarium.fetch(request);
     }
     if (!this.arrivals) await aquarium.replacePlayer(who.id);
@@ -1206,6 +1219,61 @@ export class Room extends DurableObject {
   }
 
   destinationReady() { return this.aquarium && !!this.arrivals; }
+
+  // Binding only. A ticket lives on this incarnation of this record. An
+  // attachment restored after restart has none, and a resume rotates the
+  // connection token. The token itself never leaves its owner in these calls.
+  async departureOffer(id) {
+    if (!this.arrivals || this.arrivals.has(id) || this.departures.has(id)) return false;
+    const p = this.players.get(id);
+    if (!p) {
+      await audienceRoom.settled(this, id);
+      return !this.players.has(id) && !this.arrivals.has(id) && !this.departures.has(id) ? null : false;
+    }
+    const ticket = crypto.randomUUID();
+    p.departure = { ticket, connection: p.connectionToken, until: Date.now() + ADMISSION_MS };
+    return ticket;
+  }
+
+  async releaseDeparture(id, ticket) {
+    const p = this.players.get(id), offer = p?.departure;
+    if (!this.arrivals || !offer || offer.ticket !== ticket || offer.connection !== p.connectionToken ||
+        offer.until <= Date.now() || this.arrivals.has(id) || this.departures.size >= MAX_PLAYERS) return false;
+    p.departure = null;
+    const release = this.replacePlayer(id);
+    this.departures.set(id, release);
+    try { await release; }
+    finally { this.departures.delete(id); }
+    return !this.players.has(id) && !this.arrivals.has(id);
+  }
+
+  async confirmDeparture(id, ticket) {
+    if (!this.arrivals || typeof ticket !== "string") return false;
+    // Cancel a release still on the wire. If already evicted, wait for the
+    // same grant retirement before confirming the account is absent.
+    const p = this.players.get(id);
+    if (p?.departure?.ticket === ticket) p.departure = null;
+    const pending = this.departures.get(id);
+    if (pending) await pending;
+    return !this.players.has(id) && !this.arrivals.has(id) && !this.departures.has(id);
+  }
+
+  async leaveSource(id) {
+    const name = this.aquarium ? "island" : "emberden-aquarium";
+    const source = this.env.ROOM.getByName(name);
+    const ticket = await admissionReply(source.departureOffer(id));
+    if (ticket === null) return true;
+    if (typeof ticket !== "string") return false;
+    try {
+      return await admissionReply(source.releaseDeparture(id, ticket)) === true;
+    } catch (error) {
+      // An RPC failure can invalidate its stub. Re-read through a fresh one,
+      // never repeat an eviction against an unknown or replacement socket.
+      const fresh = this.env.ROOM.getByName(name);
+      if (await admissionReply(fresh.confirmDeparture(id, ticket)) !== true) throw error;
+      return true;
+    }
+  }
 
   async replacePlayer(id) {
     const p = this.players.get(id);
@@ -1228,7 +1296,7 @@ export class Room extends DurableObject {
     if (used >= MAX_PLAYERS) return this.openPlayer(request, who, true);
     this.arrivals.add(who.id);
     try {
-      await this.env.ROOM.getByName(this.aquarium ? "island" : "emberden-aquarium").replacePlayer(who.id);
+      if (!await this.leaveSource(who.id)) return new Response("Source changed", { status: 409 });
       return await this.openPlayer(request, who);
     } finally { this.arrivals.delete(who.id); }
   }
