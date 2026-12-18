@@ -6,13 +6,17 @@ import { runInNewContext } from "node:vm";
 
 test("contract: the page finishes each answer before another batch, skips withdrawals, then closes every MID", async () => {
   const code = readFileSync(new URL("../../src/js/voice.js", import.meta.url), "utf8");
-  const apply = code.slice(code.indexOf("  const requested = id"), code.indexOf("  // How many remote voices have media arriving"));
+  const apply = code.slice(code.indexOf("  const requested = id"), code.indexOf("  // Whether a voice this page receives"));
+  const track = code.slice(code.indexOf('    pc.addEventListener("track"'), code.indexOf("  // The microphone sends only"));
+  const silence = code.slice(code.indexOf("  const silence ="), code.indexOf("  // Whether this page plays a remote"));
   const desired = Array.from({ length: 1000 }, (_, i) => i + 1), wantedGen = new Map(desired.map(id => [id, id]));
   const subs = new Map(), sizes = [], closed = [];
   let negotiating = false, scans = 0;
   const context = {
-    desired, wantedGen, subs, stats: {}, suppress: false, relayConfig: null, ICE: null,
-    up: () => true, current() {}, emit() {}, Audio: class {}, silence() {}, countHearing() {},
+    desired, wantedGen, subs, subsByMid: new Map(), blockedSubs: new Set(), stats: { hearing: 0 }, suppress: false, relayConfig: null, ICE: null,
+    up: () => true, current() {}, emit() {}, Audio: class { pause() {} }, reflectBlocked() {},
+    syncPreferences() {}, relayProbe: null, lifecycle: 1, unplug() {}, MediaStream: class { getTracks() { return []; } },
+    GAIN_PLAY: false, meter() {}, playSub() {},
     setLevel() {}, heard() {}, hear() {}, nearness() {}, withinRange() {}, gathered() {},
     subPc: { connectionState: "connected", getTransceivers() { scans++; return []; }, setRemoteDescription() {},
       createAnswer() { return { sdp: "answer" }; }, setLocalDescription(a) { this.localDescription = a; } },
@@ -33,17 +37,44 @@ test("contract: the page finishes each answer before another batch, skips withdr
         offer: "ticket-" + sizes.length, sessionDescription: { sdp: "offer" } };
     }
   };
-  runInNewContext(apply + "\nglobalThis.sync = apply;", context);
+  let land;
+  context.subPc.addEventListener = (name, handler) => { land = handler; };
+  runInNewContext(silence + apply + "\nglobalThis.sync = apply;\nconst bind = (pc, token) => {\n" + track + "\nbind(subPc, lifecycle);", context);
   await context.sync(1);
   assert.deepEqual(sizes, [...Array(15).fill(64), 39]);
   assert.equal(negotiating, false);
   assert.deepEqual([...subs.keys()], desired);
+  assert.equal(context.subsByMid.size, 999);
+  const fire = mid => land({ transceiver: { mid }, track: {} });
+  for (const id of desired) fire(String(id));
+  fire("2");
+  fire("unknown");
+  assert.equal(context.stats.hearing, 999, "a duplicate track replaces its nodes without double-counting");
   desired.length = 0;
   wantedGen.clear();
   await context.sync(1);
   assert.deepEqual(closed, sizes);
   assert.equal(scans, 1);
   assert.equal(subs.size, 0);
+  fire("2");
+  assert.equal(context.stats.hearing, 0);
+  assert.equal(context.subsByMid.size, 0);
+});
+
+test("rule: publication bursts queue one successor behind an outstanding negotiation", async () => {
+  const page = readFileSync(new URL("../../src/js/voice.js", import.meta.url), "utf8");
+  const scheduler = page.slice(page.indexOf("  let retried = false"), page.indexOf("  // Close whom the room"));
+  let passes = 0, release;
+  const context = { queue: Promise.resolve(), lifecycle: 1, current() {}, stats: {},
+    apply: async () => { if (++passes === 1) await new Promise(resolve => { release = resolve; }); } };
+  runInNewContext(scheduler + "\nglobalThis.request = schedule;", context);
+  for (let i = 0; i < 1000; i++) context.request();
+  await Promise.resolve();
+  assert.equal(passes, 1);
+  for (let i = 0; i < 1000; i++) context.request();
+  release();
+  await context.queue;
+  assert.equal(passes, 2);
 });
 
 test("contract: explicit silence changes delivery only, a positive gain restores demand and rollback refills every slot", async () => {
@@ -51,7 +82,7 @@ test("contract: explicit silence changes delivery only, a positive gain restores
   const part = (start, end) => page.slice(page.indexOf(start), page.indexOf(end, page.indexOf(start)));
   const code = part("  const setPlayersLevel =", "  const setRadius =") +
     part("  const setPeers =", "  // A failed change") +
-    part("  const requested = id", "  // How many remote voices have media arriving") +
+    part("  const requested = id", "  // Whether a voice this page receives") +
     part("  const setPreference =", "  const volumeOf =");
   const actions = [], subs = new Map();
   let scheduled = 0, muteDuringPull = 0;
@@ -59,7 +90,7 @@ test("contract: explicit silence changes delivery only, a positive gain restores
     preferenceOwner: 1, preferences: new Map([[2, { muted: true, volume: 1 }]]), subs,
     PREF_MAX: 32, VOLUME_MAX: 2, LISTENERS_MAX: 2304, stats: { playersLevel: 1 }, passive: false,
     suppress: false, wantedGen: new Map(), desired: [], listenerCount: null, up: () => true,
-    current() {}, emit() {}, gate() {}, schedule() { scheduled++; }, countHearing() {}, savePreferences() {},
+    current() {}, emit() {}, gate() {}, schedule() { scheduled++; }, subsByMid: new Map(), reflectBlocked() {}, savePreferences() {},
     playerId: id => id, syncPreferences() {}, Audio: class {}, silence() {}, setLevel() {}, heard(id) {
       return !ctx.preferences.get(id)?.muted;
     }, hear(sub, on) { sub.on = on; }, nearness() {}, withinRange() {},

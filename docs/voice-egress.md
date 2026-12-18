@@ -42,6 +42,13 @@ receiver. The page negotiates each batch of at most 64 before requesting the nex
 withdrawals between batches and closes in batches too. A refused publication remains an error
 and uses the existing retry path. The default Room and the isolated service still admit 64.
 
+With the #1497 planner, each pull and SDP answer checks only its own batch of source IDs
+before and after provider work. These are live authorization checks even when the listener
+has a shared venue list. The browser maps each arriving MID directly to its subscription.
+Repeated tracks replace their audio nodes. Closing a track removes its lookup and blocked
+playback state. A burst of list changes queues one follow-up behind the active negotiation.
+The newest list still mutes withdrawn sources immediately.
+
 To keep the socket attachment bounded the staging Room stores the receiver's current MID map
 separately by opaque receiver key. Pose writes reuse the checkpoint. A wake restores the map
 or retires an unknown provider session. Stop and disconnect queue cleanup before removing the record.

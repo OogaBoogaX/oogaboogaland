@@ -126,7 +126,7 @@
   const ELEMENT_VOLUME = volumeProbe.volume === 0.5, GAIN_PLAY = typeof window.AudioContext === "function", GAIN_TAU = 0.05;
   const VOLUME_MAX = GAIN_PLAY ? 2 : 1;
   const subscribers = new Set();
-  const subs = new Map();
+  const subs = new Map(), subsByMid = new Map(), blockedSubs = new Set();
   // Each wanted voice's publication count from the room: a new count is a microphone published again.
   const wantedGen = new Map();
   const stats = { enabled: false, rail: true, passive: false, muted: false, alone: false, micWanted: false, returning: false, speaking: false, joining: false, peers: 0, hearing: 0, error: "", micError: "", publishing: false, blocked: false, ready: false, preflight: false, preflightPending: false, permission: "unknown", deviceId: "", receiveLevel: 1, playersLevel: 1, micLevel: 0, receiveState: "off", radius: 0, held: false, reconnecting: false, yielded: 0, keyFilter: false, keyFilterOffered: !!KEY_FILTER_URL };
@@ -532,7 +532,9 @@
   // context is not running.
   const reflectBlocked = () => {
     const asleep = GAIN_PLAY && !!audio && audio.state !== "running";
-    stats.blocked = [...subs.values()].some((sub) => (sub.blocked || asleep) && sub.el.srcObject);
+    const blocked = blockedSubs.size > 0 || asleep && stats.hearing > 0;
+    if (stats.blocked === blocked && (stats.error === PLAY_BLOCKED) === blocked) return;
+    stats.blocked = blocked;
     if (stats.blocked) stats.error = PLAY_BLOCKED;
     else if (stats.error === PLAY_BLOCKED) stats.error = "";
     emit();
@@ -542,10 +544,10 @@
     if (!stream) return;
     sub.el.play().then(() => {
       if (token !== lifecycle || sub.el.srcObject !== stream) return;
-      sub.blocked = false; reflectBlocked();
+      blockedSubs.delete(sub); reflectBlocked();
     }).catch(() => {
       if (token !== lifecycle || sub.el.srcObject !== stream) return;
-      sub.blocked = true; reflectBlocked();
+      blockedSubs.add(sub); reflectBlocked();
     });
   };
   // Wire the output when a track arrives or the listener enters or leaves the casino. The meter,
@@ -583,12 +585,15 @@
     if (s.panner) s.panner.disconnect();
     s.meter = s.gain = s.limiter = s.panner = null;
   };
-  const silence = (s, notify = true) => {
+  const silence = (s) => {
     s.el.muted = true;
     s.el.pause();
-    if (s.el.srcObject) for (const track of s.el.srcObject.getTracks()) track.stop();
-    s.el.srcObject = null; s.blocked = false;
-    if (notify) reflectBlocked();
+    if (s.el.srcObject) {
+      stats.hearing--;
+      for (const track of s.el.srcObject.getTracks()) track.stop();
+    }
+    s.el.srcObject = null;
+    blockedSubs.delete(s);
     unplug(s);
   };
 
@@ -748,8 +753,9 @@
     passive = stats.passive = false;
     if (oldPub) oldPub.close();
     if (oldSub) oldSub.close();
-    for (const s of subs.values()) silence(s, false);
+    for (const s of subs.values()) silence(s);
     subs.clear();
+    subsByMid.clear();
     stats.ready = false; stats.receiveState = "off";
     stats.blocked = false;
     if (stats.error === PLAY_BLOCKED) stats.error = "";
@@ -1088,6 +1094,8 @@
     current(token);
     for (const s of subs.values()) silence(s);
     subs.clear();
+    subsByMid.clear();
+    reflectBlocked();
     if (subPc) subPc.close();
     subPc = null;
     const config = await iceFor(token); current(token);
@@ -1098,19 +1106,19 @@
     watch(pc, was);
     pc.addEventListener("track", (e) => {
       if (token !== lifecycle || pc !== subPc) return;
+      const s = subsByMid.get(e.transceiver.mid);
+      if (!s) return;
       syncPreferences();
-      for (const [id, s] of subs) {
-        if (s.mid !== e.transceiver.mid) continue;
-        if (relayProbe?.token === token && relayProbe.sample.firstTrackMs === null) relayProbe.sample.firstTrackMs = Date.now() - relayProbe.sample.rebuildAt;
-        // A track landing again for the same voice replaces its nodes, so it never plays twice.
-        unplug(s);
-        s.near = nearness(id); s.inRange = withinRange(id); hear(s, heard(id) && s.gen === wantedGen.get(id)); setLevel(s, true);
-        s.el.srcObject = new MediaStream([e.track]);
-        s.meter = meter(s.el.srcObject);
-        if (GAIN_PLAY) plug(s);
-        playSub(s);
-      }
-      countHearing();
+      const id = s.id, first = !s.el.srcObject;
+      if (relayProbe?.token === token && relayProbe.sample.firstTrackMs === null) relayProbe.sample.firstTrackMs = Date.now() - relayProbe.sample.rebuildAt;
+      // A replacement takes the previous stream's slot and releases its nodes.
+      unplug(s);
+      s.near = nearness(id); s.inRange = withinRange(id); hear(s, heard(id) && s.gen === wantedGen.get(id)); setLevel(s, true);
+      s.el.srcObject = new MediaStream([e.track]);
+      s.meter = meter(s.el.srcObject);
+      if (GAIN_PLAY) plug(s);
+      playSub(s);
+      if (first) { stats.hearing++; emit(); }
     });
   };
 
@@ -1484,10 +1492,18 @@
 
   // A failed change is tried once more after RETRY_MS on a fresh receive session (the SFU can call a new
   // one disconnected) before the button says voice is unavailable; the room's next change tries again.
-  let retried = false, retryTimer = 0;
+  let retried = false, retryTimer = 0, pendingSync = null;
   const schedule = () => {
     const token = lifecycle;
-    queue = queue.then(() => { current(token); return apply(token); }).then(() => {
+    // A queued pass reads the latest list. While negotiating, one successor
+    // is enough even if every publication changes before the next answer.
+    if (pendingSync?.token === token) return;
+    const pass = pendingSync = { token };
+    queue = queue.then(() => {
+      if (pendingSync === pass) pendingSync = null;
+      current(token);
+      return apply(token);
+    }).then(() => {
       if (token !== lifecycle) return;
       retried = false;
       if (!stats.error || stats.blocked) return;
@@ -1499,6 +1515,7 @@
         window.clearTimeout(retryTimer);
         retryTimer = window.setTimeout(() => {
           if (token !== lifecycle || !up()) return;
+          pendingSync = null;
           queue = queue.then(() => openReceiver(token, passive)).catch(() => {});
           schedule();
         }, RETRY_MS);
@@ -1529,11 +1546,10 @@
     if (!subPc) { await openReceiver(token, passive); current(token); }
     const pc = subPc;
     const valid = () => { current(token); if (pc !== subPc) throw new Error("receiver replaced"); };
-    const want = new Set(desired);
     const mids = [];
     let transceivers;
     for (const [id, s] of subs) {
-      if (want.has(id) && s.gen === wantedGen.get(id) && requested(id)) continue;
+      if (wantedGen.has(id) && s.gen === wantedGen.get(id) && requested(id)) continue;
       silence(s);
       transceivers ||= new Map(pc.getTransceivers().map(t => [t.mid, t]));
       const tx = transceivers.get(s.mid);
@@ -1543,8 +1559,10 @@
         // Already stopped.
       }
       mids.push(s.mid);
+      subsByMid.delete(s.mid);
       subs.delete(id);
     }
+    if (mids.length) reflectBlocked();
     for (let i = 0; i < mids.length; i += 64) {
       await api("close", { mids: mids.slice(i, i + 64) }, token); valid();
     }
@@ -1559,12 +1577,14 @@
       const res = await api("pull", { ids: add }, token); valid();
       for (const t of res.tracks) {
         if (t.errorCode || t.id === null) continue;
-        const el = new Audio(), sub = { id: t.id, mid: t.mid, el, meter: null, gain: null, limiter: null, on: false, blocked: false, gen: generations.get(t.id), near: nearness(t.id), inRange: withinRange(t.id) };
+        if (subsByMid.has(t.mid) || subs.has(t.id) || !generations.has(t.id)) throw new Error("invalid voice subscription");
+        const el = new Audio(), sub = { id: t.id, mid: t.mid, el, meter: null, gain: null, limiter: null, on: false, gen: generations.get(t.id), near: nearness(t.id), inRange: withinRange(t.id) };
         setLevel(sub);
         el.autoplay = true;
         el.muted = true;
         hear(sub, heard(t.id) && generations.get(t.id) === wantedGen.get(t.id));
         subs.set(t.id, sub);
+        subsByMid.set(t.mid, sub);
       }
       if (res.requiresImmediateRenegotiation && res.sessionDescription) {
         await pc.setRemoteDescription(res.sessionDescription); valid();
@@ -1577,20 +1597,10 @@
       for (const id of add) if (!subs.has(id) && wantedGen.has(id) && requested(id)) throw new Error("voice pull incomplete");
     }
     if (!subs.size && pc.connectionState === "new") stats.receiveState = "idle";
-    if (stats.peers !== subs.size) {
+    if (stats.peers !== subs.size || mids.length) {
       stats.peers = subs.size;
       emit();
     }
-    countHearing();
-  };
-
-  // How many remote voices have media arriving: pulled is not heard until the track lands.
-  const countHearing = () => {
-    let n = 0;
-    for (const s of subs.values()) if (s.el.srcObject) n++;
-    if (n === stats.hearing) return;
-    stats.hearing = n;
-    emit();
   };
 
   // Whether a voice this page receives is speaking now; false for anyone not received.

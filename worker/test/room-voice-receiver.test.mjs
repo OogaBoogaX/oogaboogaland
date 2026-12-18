@@ -116,7 +116,13 @@ test("contract: 999 authorized publications fit one staged receiver across wake,
   room.pinTries = new Map();
   delete room.attachment;
   p.ws.serializeAttachment = value => { attachment = structuredClone(value); };
-  room.voicePlan = listener => { assert.equal(listener, p); return new Map([[1, ids]]); };
+  let examined = 0;
+  room.voicePlan = (listener, batch) => {
+    assert.equal(listener, p);
+    assert.ok(batch.size <= 64);
+    examined += batch.size;
+    return new Map([[1, [...batch]]]);
+  };
   room.voiceSource = id => ({ session: String(id), gen: id, track: "audio" });
   room.sfu.newTracks = async (session, { tracks }) => ({
     tracks: tracks.map(t => ({ ...t, mid: t.sessionId }))
@@ -125,6 +131,7 @@ test("contract: 999 authorized publications fit one staged receiver across wake,
   assert.equal((await pull(ids)).status, 409);
   for (let i = 0; i < ids.length; i += 64) assert.equal((await pull(ids.slice(i, i + 64))).status, 200);
   assert.equal(Object.keys(p.voice.mids).length, ids.length);
+  assert.equal(examined, 2 * ids.length, "each batch is checked before and after provider allocation");
   assert.deepEqual(attachment.voice.mids, {});
   assert.equal(attachment.sent, null);
   room.saveAttachment(p);
@@ -187,6 +194,11 @@ test("contract: answers are single-use, specific to the live offer and revalidat
   for (const outcome of ["ok", "withdrawn", "late", "timeout", "expired"]) {
     const f = fixture(), { room, p } = f;
     room.updateVoice = room.saveAttachment = () => {};
+    room.voicePlan = (listener, batch) => {
+      assert.equal(listener, p);
+      assert.deepEqual([...batch], [2]);
+      return new Map([[1, [2]]]);
+    };
     const send = room.sfu.newTracks;
     room.sfu.newTracks = async (...args) => ({ ...await send(...args), requiresImmediateRenegotiation: true });
     let answers = 0;

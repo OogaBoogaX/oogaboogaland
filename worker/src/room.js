@@ -2832,7 +2832,8 @@ export class Room extends DurableObject {
         const verify = this.env?.ENVIRONMENT === "staging" && this.env.VOICE_VERIFY_ROOM === "1";
         const capacity = this.wideReceiver() ? 1200 : 64;
         if ((verify || capacity > 64) && body.ids.length > 64) return json({ error: "too many subscriptions" }, 409);
-        const allowed = new Set(this.voicePlan(p).get(p.id) || []);
+        const batch = new Set(body.ids.slice(0, 64));
+        const allowed = new Set(this.voicePlan(p, batch).get(p.id) || []);
         if (Object.keys(p.voice.mids || {}).length >= capacity) return json({ error: "close old subscriptions first" }, 409);
         const tracks = [], requested = new Map();
         for (const id of [...new Set(body.ids.slice(0, 64))]) {
@@ -2862,7 +2863,7 @@ export class Room extends DurableObject {
         // only the tracks still eligible (same publisher session and track) and close every other one, through
         // the retried cleanup queue, before its descriptor reaches the page.
         const live = (!check || await check()) && current() && p.voice.sub === receivingSession;
-        const allowedNow = live ? new Set(this.voicePlan(p).get(p.id) || []) : new Set();
+        const allowedNow = live ? new Set(this.voicePlan(p, batch).get(p.id) || []) : new Set();
         const kept = [], close = [];
         for (const t of res.tracks || []) {
           const asked = requested.get(t.sessionId), src = asked && this.voiceSource(asked.id);

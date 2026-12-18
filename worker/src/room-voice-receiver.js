@@ -4,8 +4,9 @@ const outside = p => p?.zone === "outside" && p.body && !p.call && !p.voice.pass
 
 export function roomVoiceReceiver(room, p, requested) {
   if (room.copy || room.aquarium || !outside(p)) return null;
-  const pairs = [];
+  const pairs = [], batch = new Set();
   for (const [session, item] of requested) {
+    batch.add(item.id);
     const source = room.players.get(item.id);
     // Ooga Chat generations are negative. Its account may also be standing on the island.
     if (item.gen > 0 && outside(source)) pairs.push({ source, session, item, lease: source.roomVoice });
@@ -20,7 +21,7 @@ export function roomVoiceReceiver(room, p, requested) {
     lease.key.id === player.id && lease.epoch === listener.epoch && lease.expiresAt > Date.now();
   function current() {
     if (!listener?.listener || !live(p, listener)) return false;
-    const allowed = new Set(room.voicePlan(p).get(p.id) || []);
+    const allowed = new Set(room.voicePlan(p, batch).get(p.id) || []);
     for (const [session, item] of requested) {
       if (item.remote) continue; // The source Room checks the remote publication before and after allocation.
       const src = room.voiceSource(item.id);
@@ -79,14 +80,17 @@ async function abandon(room, p, offer) {
 }
 
 export function receiverOffer(room, p, requested, tracks) {
-  const sources = new Map(), byId = new Map();
+  const sources = new Map(), byId = new Map(), batch = new Set();
   for (const t of tracks) if (!t.errorCode && typeof t.mid === "string") byId.set(t.id, t);
   for (const [session, item] of requested) {
     const track = byId.get(item.id);
-    if (track) sources.set(session, { ...item, mid: track.mid });
+    if (track) {
+      batch.add(item.id);
+      sources.set(session, { ...item, mid: track.mid });
+    }
   }
   const offer = p.receiverOffer = { token: crypto.randomUUID(), session: p.voice.sub, ws: p.ws,
-    until: Date.now() + OFFER_MS, sources };
+    until: Date.now() + OFFER_MS, sources, batch };
   offer.timer = setTimeout(() => room.background(abandon(room, p, offer)), OFFER_MS);
   return offer.token;
 }
@@ -107,7 +111,7 @@ export async function answerReceiver(room, p, body, current) {
       if (verify && !await verify()) return false;
     }
     if (!live()) return false;
-    const allowed = new Set(room.voicePlan(p).get(p.id) || []);
+    const allowed = new Set(room.voicePlan(p, offer.batch).get(p.id) || []);
     for (const [session, item] of offer.sources) {
       const src = item.remote ? confirmed?.get(item.id) : room.voiceSource(item.id);
       if (p.voice.mids[item.mid] !== item.id || !allowed.has(item.id) || src?.session !== session ||
