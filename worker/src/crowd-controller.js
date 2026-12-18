@@ -54,7 +54,26 @@ async function bounded(call, timeout = 3000) {
   finally { clearTimeout(timer); }
 }
 
+// Read-only private RPC. A successful settings update does not mean
+// that the active controller and guard have both observed the grant.
+// Return only the normalized plan, never operator or fixture secrets.
+function admission(ctx, env, name, key, run, challenge) {
+  if (!isolated(env) || ctx.id.name !== name || !/^[0-9a-f]{32}$/.test(run) ||
+      typeof challenge !== "string" || !/^[0-9a-f-]{36}$/.test(challenge)) return null;
+  return ctx.blockConcurrencyWhile(async () => {
+    const empty = (await ctx.storage.get(key)) === undefined, alarm = await ctx.storage.getAlarm();
+    const g = grant(env), at = Date.now();
+    const state = !empty ? "used" : env.CROWD_GRANT === undefined ? "absent" :
+      !g || !g.fixtures ? "invalid" : g.plan.run !== run ? "mismatch" :
+      at < g.plan.opens ? "early" : at >= g.plan.startBefore ? "expired" : "ready";
+    return { run, name, challenge, at, empty, alarm, state,
+      ...(state === "ready" ? { plan: g.plan, media: g.media, proof: await sha256Hex(challenge + g.operatorSha256) } : {}) };
+  });
+}
+
 export class CrowdGuard extends DurableObject {
+  admission(run, challenge) { return admission(this.ctx, this.env, WATCH, WATCH, run, challenge); }
+
   // A replayed start cannot resurrect the campaign after controller storage loss.
   arm(run, until, renew) {
     return this.ctx.blockConcurrencyWhile(async () => {
@@ -223,6 +242,8 @@ export default {
 };
 
 export class CrowdController extends DurableObject {
+  admission(run, challenge) { return admission(this.ctx, this.env, NAME, KEY, run, challenge); }
+
   command(run, action) {
     if (!ACTIONS.has(action)) return null;
     return this.#change(run, action, null);

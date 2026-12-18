@@ -14,6 +14,12 @@ const named = (env, run, machine) => env.ENVIRONMENT === "crowd-staging" && env.
 export class GeneratorMachine extends DurableObject {
   #generator;
   #stopped = false;
+  async unused(run, count) {
+    const index = Number(this.ctx.id.name.split(":")[1]);
+    return named(this.env, run, index) && this.ctx.id.name === "generator:" + index &&
+      count === Number(this.env.CROWD_GENERATORS) && !this.#stopped && !this.#generator &&
+      (await this.ctx.storage.get("state")) === undefined && (await this.ctx.storage.getAlarm()) === null;
+  }
   async start(config) {
     const { machine, plan } = config;
     const { GENERATORS, CROWD_GENERATORS, ...env } = this.env;

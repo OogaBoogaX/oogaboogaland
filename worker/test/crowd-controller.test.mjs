@@ -27,6 +27,7 @@ const host = (t, config = plan, feed = true) => {
       async get() { return structuredClone(stored); },
       async put(key, value) { stored = structuredClone(value); },
       async delete() { stored = undefined; },
+      async getAlarm() { return alarmAt ?? null; },
       async setAlarm(at) { alarmAt = at; }
     }
   };
@@ -38,6 +39,7 @@ const host = (t, config = plan, feed = true) => {
       async get() { return structuredClone(guardState); },
       async put(key, value) { guardState = structuredClone(value); },
       async delete() { guardState = undefined; },
+      async getAlarm() { return guardDue ?? null; },
       async setAlarm(at) { guardDue = at; }
     }
   };
@@ -330,6 +332,25 @@ test("rule: lost replies and remaining resources retry the same fence across wak
   await h.cleanup();
   assert.deepEqual(h.calls, Array(3).fill(plan.run));
   assert.deepEqual((await h.result()).cleanup, { attempts: 3, confirmedMs: plan.opens + 3000 });
+});
+
+test("rule: both authorities must see an unused grant and may never expose its bearer", async t => {
+  const h = host(t), key = "a".repeat(36);
+  const read = () => Promise.all([h.env.CROWD_CONTROLLER.getByName("campaign"), h.env.CROWD_GUARD.getByName("guard")]
+    .map(service => service.admission(plan.run, key)));
+  const grant = JSON.stringify({ plan, fixtures: true, operatorSha256 });
+  delete h.env.CROWD_GRANT;
+  assert.ok((await read()).every(r => r.empty && r.alarm === null && r.state === "absent"));
+  h.env.CROWD_GRANT = grant;
+  const results = await read();
+  assert.ok(results.every(r => r.empty && r.state === "ready" && r.challenge === key && r.plan.run === plan.run));
+  const proof = await sha256Hex(key + operatorSha256);
+  assert.ok(results.every(r => r.proof === proof));
+  assert.ok(!JSON.stringify(results).includes(operatorSha256));
+  assert.ok((await h.post("start")).ok);
+  h.wake();
+  delete h.env.CROWD_GRANT;
+  assert.ok((await read()).every(r => !r.empty && r.alarm > 0 && r.state === "used"));
 });
 
 test("contract: a late media closure can still be verified by the last guard pass", async t => {
