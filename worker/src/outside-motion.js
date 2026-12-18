@@ -130,11 +130,12 @@ export function outsideDestination(snapshot, destination, neighbours) {
       check(now);
       return shared.get(owner)?.receive(bytes) ?? null;
     },
-    pick(key, now, position, priority) {
+    cursor(key) { return views.get(key.id)?.cursor; },
+    pick(key, now, position, priority, acknowledged) {
       check(now);
       const view = views.get(key?.id);
       if (!view || !valid(plan.ids.get(key.id), key)) return null;
-      return view.pick(Math.floor(now * 30 / 1000), position, priority);
+      return view.pick(Math.floor(now * 30 / 1000), position, priority, acknowledged);
     }
   };
 }

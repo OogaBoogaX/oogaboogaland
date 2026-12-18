@@ -229,6 +229,13 @@ Room, `pickHome` reads the revision once for up to 32 listeners, then queries
 each affected movement node in parallel. Each node validates local sessions,
 generations and the shortest lease. A mismatch invalidates the home read.
 
+An upgraded home echoes each listener's last delivered cursor on its next
+read. If it loses a group reply or cannot queue the result for the page,
+the movement node selects a fresh baseline of current permitted rows for
+that listener. No history or extra acknowledgement RPC is required. Older
+readers omit the cursor. A server-confirmed duel opponent can take a
+priority slot among already visible bodies. It cannot widen membership.
+
 An optional private `ISLAND_ROOMS` namespace binding to the staging island
 Worker's Room class carries a wake hint on activity, limited to once per
 800 ms per participating home and movement node. The epoch has no authority.

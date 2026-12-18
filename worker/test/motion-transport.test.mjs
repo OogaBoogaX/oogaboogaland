@@ -144,6 +144,24 @@ test("rule: no public upgrades, mixed audiences, repeated edges or partially ins
   assert.equal(await a.install({ epoch: first.epoch, owner: 1, retired: true }), false);
 });
 
+test("regression: losing a home reply cannot suppress the last resting pose for that listener", async t => {
+  const { control, members, a } = await network(t);
+  const [source, viewer] = members, { epoch } = await control.sync();
+  assert.equal((await control.input(1, epoch, [{ ...source, ...at, sequence: 1 }])).accepted, 1);
+  await until(() => a.stats().transport.replies === 1);
+  const request = { key: viewer, position: at, ack: 0, target: source.id };
+  const read = async () => (await control.pickHome(epoch, [request])).views[0];
+  const lost = await read(), repaired = await read();
+  assert.deepEqual(repaired.rows.map(p => p.id), [source.id]);
+  assert.ok(repaired.cursor > lost.cursor);
+  request.ack = repaired.cursor;
+  assert.deepEqual((await read()).rows, []);
+  request.ack = lost.cursor;
+  assert.equal((await read()).rows[0].sequence, 1);
+  for (const patch of [{ ack: -1 }, { target: [1, 2] }])
+    assert.equal((await control.pickHome(epoch, [{ ...request, ...patch }])).code, "stale");
+});
+
 test("contract: reconnect from a full frame, rebuild quiet views and fence the old sender on automatic transfer", async t => {
   const { control, members, pairs, a, wake, stores, directory } = await network(t);
   const [source, viewer] = members;

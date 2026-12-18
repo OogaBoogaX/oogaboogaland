@@ -400,14 +400,17 @@ export class MotionNode extends DurableObject {
     for (const item of listeners) {
       const key = item?.key, p = item?.position;
       if (!this.#view.allows(key) || seen.has(key.id) || !Number.isFinite(p?.x) ||
-          !Number.isFinite(p.y) || !Number.isFinite(p.z)) return refuse("stale");
+          !Number.isFinite(p.y) || !Number.isFinite(p.z) ||
+          item.ack !== undefined && (!Number.isSafeInteger(item.ack) || item.ack < 0) ||
+          item.target !== undefined && (!Number.isSafeInteger(item.target) || item.target < 1)) return refuse("stale");
       seen.add(key.id);
     }
     const now = Date.now();
     this.#local.tick(now);
-    const views = listeners.map(({ key, position }) => ({
-      id: key.id, rows: this.#view.pick(key, now, position)
-    }));
+    const views = listeners.map(({ key, position, target, ack }) => {
+      const rows = this.#view.pick(key, now, position, target, ack);
+      return { id: key.id, rows, cursor: this.#view.cursor(key) };
+    });
     return { ok: true, views };
   }
 

@@ -14,8 +14,9 @@ export const motionView = (subscription, shared = null) => {
     if (!shared) sources.set(owner, source);
     for (const p of source.rows) if (p.id !== listener.id) slots.push({ p, sent: -1, tick: -Infinity, every: 30 });
   }
-  let due = Infinity;
+  let due = Infinity, cursor = 0;
   return {
+    get cursor() { return cursor; },
     receive(owner, bytes) { return sources.get(owner)?.receive(bytes) ?? null; },
     // On interest, authority, session or seat change retire the old view before making a new epoch.
     close() {
@@ -27,10 +28,13 @@ export const motionView = (subscription, shared = null) => {
     get due() { return due; },
     // A borrowed list for immediate serialization. Call on new data, a listener change or a pending
     // final step at 'due'. A quiet view has no outstanding tick. Priority is a trusted set of ids.
-    pick(tick, position, priority = null) {
+    pick(tick, position, priority = null, acknowledged = cursor) {
       if (!Number.isSafeInteger(tick) || tick < 0 || !Number.isFinite(position.x)
           || !Number.isFinite(position.y) || !Number.isFinite(position.z)) throw new RangeError("Invalid motion tick");
       listener.x = position.x; listener.y = position.y; listener.z = position.z;
+      // A group RPC may fail after this listener was read. Rebuild from
+      // the current authorized poses, never from an old response buffer.
+      const replay = acknowledged !== cursor;
       due = Infinity;
       ranked.length = selected.length = 0;
       for (const slot of slots) {
@@ -39,7 +43,7 @@ export const motionView = (subscription, shared = null) => {
         const tier = poseTier(listener, p);
         if (tier === POSE_HELD) {
           // Another table's chair gets only changes of spot, including its first placement.
-          if (slot.x !== p.x || slot.y !== p.y || slot.z !== p.z) {
+          if (replay || slot.x !== p.x || slot.y !== p.y || slot.z !== p.z) {
             slot.x = p.x; slot.y = p.y; slot.z = p.z;
             slot.sent = p.sequence;
             selected.push(p);
@@ -49,7 +53,8 @@ export const motionView = (subscription, shared = null) => {
         const x = p.x - position.x, y = p.y - position.y, z = p.z - position.z;
         // Slightly favour a current higher tier at its edge. A new target wins immediately.
         slot.distance = (x * x + y * y + z * z) * (0.9 + slot.every / 300);
-        slot.important = priority?.has(p.id) || p.pokerVoice !== null ? 1 : 0;
+        const target = typeof priority === "number" ? priority === p.id : priority?.has(p.id);
+        slot.important = target || p.pokerVoice !== null ? 1 : 0;
         slot.reduced = tier === POSE_REDUCED;
         ranked.push(slot);
       }
@@ -59,8 +64,8 @@ export const motionView = (subscription, shared = null) => {
         const every = Math.max(interval(rank), slot.reduced && !slot.important ? 6 : 0);
         const promoted = every < slot.every;
         slot.every = every;
-        if (slot.sent === p.sequence) continue;
-        if (!promoted && tick < slot.tick + every) {
+        if (!replay && slot.sent === p.sequence) continue;
+        if (!replay && !promoted && tick < slot.tick + every) {
           due = Math.min(due, slot.tick + every);
           continue;
         }
@@ -68,6 +73,7 @@ export const motionView = (subscription, shared = null) => {
         slot.sent = p.sequence;
         selected.push(p);
       }
+      if (selected.length) cursor++;
       return selected;
     }
   };
