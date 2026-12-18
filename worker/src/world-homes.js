@@ -25,12 +25,22 @@ export async function occupiedRooms(env) {
 
 export function worldOf(views) {
   const island = views.get("island"), aquarium = views.get("emberden-aquarium");
-  if (views.size === 2) return { ...island, aquarium };
+  if (views.size === 2 && !island.transfers && !aquarium?.transfers) return { ...island, aquarium };
   // Repeated logins across two asynchronous handoff samples count once.
   // A named floor takes priority over an outdated surface sample.
   const seen = new Set(), zones = {}, rates = {};
+  const now = Date.now();
+  let transfers;
   let players = 0, seconds = 0;
   for (const value of views.values()) {
+    // A release and its arrival reach us in separate Room reports. A
+    // current occupant always wins, in either reporting order. For rapid
+    // crossings use only the last unexpired departure for each login.
+    if (value.transfers) for (const row of value.transfers) {
+      if (row.until <= now) continue;
+      transfers ??= new Map();
+      if ((transfers.get(row.login)?.until || 0) < row.until) transfers.set(row.login, row);
+    }
     seconds = Math.max(seconds, value.load?.seconds || 0);
     for (const [zone, r] of Object.entries(value.load?.zones || {})) {
       const sum = rates[zone] ||= { in: 0, out: 0 };
@@ -44,5 +54,11 @@ export function worldOf(views) {
       players++;
     }
   }
-  return { ...island, physicalPlayers: island.players, players, zones, load: { seconds, zones: rates } };
+  if (transfers) for (const { login, display, zone } of transfers.values()) {
+    if (seen.has(login)) continue;
+    (zones[zone] ||= []).push({ login, display });
+    players++;
+  }
+  const { transfers: _, ...physical } = island;
+  return { ...physical, physicalPlayers: island.players, players, zones, load: { seconds, zones: rates } };
 }

@@ -62,6 +62,9 @@ export class WorldWatch extends DurableObject {
 
   // Viewers only listen.
   webSocketMessage() {}
+  // A hibernating viewer can still be waiting for the reciprocal close
+  // after its last automatic pong. Never echo a reserved code or a reason.
+  webSocketClose(ws) { ws.close(1000); }
 
   take(view) {
     if (!this.views.has(view.name)) return;
