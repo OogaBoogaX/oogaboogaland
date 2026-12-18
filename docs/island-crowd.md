@@ -690,3 +690,11 @@ occupants, pending doors or active locks. Never use that receipt for an island t
 Reconcile actual providers and operator records separately. A receipt describes two
 observations during an already fenced window and grants no right to redeploy or admit.
 No island binding is available to the generator controller. No adapter is deployed.
+
+## Phase B fixtures
+
+`scripts/phase-cases.mjs` lists the 19 cases in order. In the combined checkout, `node scripts/island-campaign.mjs --case 16-packed-inspect` rehearses a short local admission, movement, private Inspector and fence cycle. The crossing case verifies lab entry and return on the same socket. The lab cannot establish a casino or aquarium destination handoff. Rehearsals are offline and do not count toward the 15 or 30 minute holds. Record actual layout and occupancy independently of the requested radius. The two 64-player drills require separate socket-home and movement-owner observations.
+
+The private controller binds each one-use ticket to its run, machine, lease, slot and publishing role with a per-run signing key. Only the private fixture Room may redeem it. The optional `--inspect` configuration adds a private Inspector namespace to a fresh partitioned Room deployment. Use the same flag throughout bootstrap and connection. No public viewer or island binding is provided.
+
+The dedicated media deployment accepts the continuous `phase-b` profile with two publishers and a bounded receiver count. Use a different run ID and private grant from the protocol generator. Both consume the same campaign budget. A media slot is an independent synthetic identity. Its evidence does not prove that a public player's voice link follows a destination transfer.

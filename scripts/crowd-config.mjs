@@ -7,6 +7,8 @@ import { CROWD_ORIGIN } from "../worker/src/crowd-fixtures.js";
 const args = process.argv.slice(2);
 const bootstrap = args.at(-1) === "--bootstrap";
 if (bootstrap) args.pop();
+const inspect = args.at(-1) === "--inspect";
+if (inspect) args.pop();
 const [role, run, count, root = ".", ...extra] = args;
 if (extra.length || !["controller", "room", "cleanup", "movement", "motion", "generator"].includes(role) ||
     !/^[a-f0-9]{32}$/.test(run) || !/^[1-9]\d{0,2}$/.test(count) || +count > 200) throw new Error("Expected private role, 32-hex run ID, generator count and optional combined checkout");
@@ -41,6 +43,7 @@ for (const path of ["worker/src/socket-home.js", "worker/src/movement-authority.
   if (!existsSync(resolve(root, path))) throw new Error("Missing combined source " + path);
 const [entry, vars, bindings, services] = profiles[role];
 if (["room", "movement", "motion", "cleanup"].includes(role)) vars.MOVEMENT_OWNER_LIMIT = "48";
+if (role === "room" && inspect) bindings.push(local("CROWD_INSPECTOR", "CrowdInspector"));
 const classes = bindings.filter(b => !b.script_name).map(b => b.class_name);
 const output = { name: name(role), main: "worker/" + entry, compatibility_date: "2026-10-02",
   workers_dev: false, preview_urls: false, vars, durable_objects: { bindings }, services };

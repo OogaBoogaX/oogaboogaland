@@ -2,21 +2,28 @@
 // prefix. In the linked case pair five of them with five listeners per group.
 export const BATCH = 32;
 const scenarios = { quiet: 20, social: 80, busy: 120, announcement: 1, linked: 100, all: 200 };
+// The small profile rotates two publishers. The six full-size scenarios
+// retain their exact 200-receiver contracts.
+const small = n => [2, 4, 8, 16, 32, 48, 64, 80, 100].includes(n);
 const units = ["frames", "bytes", "micros"];
 
 export function mediaGrant(plan, media) {
-  if (plan.players !== 200 || typeof media?.scenario !== "string" ||
-      !Object.hasOwn(scenarios, media.scenario) || scenarios[media.scenario] !== plan.publishers ||
-      !units.every(k => Number.isSafeInteger(media.unit?.[k]) && media.unit[k] > 0 &&
+  const pilot = media?.scenario === "phase-b";
+  if (pilot ? !small(plan.players) || plan.publishers !== 2 || media.continuous !== true :
+      plan.players !== 200 || typeof media?.scenario !== "string" ||
+      !Object.hasOwn(scenarios, media.scenario) || scenarios[media.scenario] !== plan.publishers) return null;
+  if (!units.every(k => Number.isSafeInteger(media.unit?.[k]) && media.unit[k] > 0 &&
         media.unit[k] <= plan.limit[k])) return null;
   const { frames, bytes, micros } = media.unit;
-  return { scenario: media.scenario, unit: { frames, bytes, micros },
+  return { scenario: media.scenario, ...(pilot ? { players: plan.players } : {}), unit: { frames, bytes, micros },
     ...(media.continuous === true ? { continuous: true } : {}) };
 }
 
 export function mediaPlan(media, slot) {
-  if (!Number.isInteger(slot) || slot < 0 || slot >= 200 || !Object.hasOwn(scenarios, media?.scenario)) return null;
-  const count = scenarios[media.scenario], linked = media.scenario === "linked";
+  const pilot = media?.scenario === "phase-b";
+  if (!Number.isInteger(slot) || slot < 0 || (pilot ? !small(media.players) || slot >= media.players :
+      slot >= 200 || !Object.hasOwn(scenarios, media?.scenario))) return null;
+  const count = pilot ? 2 : scenarios[media.scenario], linked = media.scenario === "linked";
   const start = linked ? Math.floor(slot % 100 / 5) * 5 : 0;
   const publish = slot < count, listen = [];
   for (let n = start; n < (linked ? start + 5 : count); n++) if (n !== slot) listen.push(n);
@@ -59,13 +66,13 @@ export function mediaAuthority(state, request, claim, now) {
 }
 
 // A complete, unchanged matrix means every permitted source is in the same
-// renewal. Charge all 200 slots in one controller operation or none at all.
+// renewal. Charge all assigned slots in one controller operation or none at all.
 export function renewMatrix(state, request, now) {
-  if (!state.media?.continuous || !Array.isArray(request.keys) || request.keys.length !== 200 ||
+  if (!state.media?.continuous || !Array.isArray(request.keys) || request.keys.length !== state.plan.players ||
       state.slots.some(s => !s)) return null;
   const slots = state.slots.map(s => ({ ...s, audio: { ...s.audio }, mediaCost: s.mediaCost && { ...s.mediaCost } }));
   const next = { ...state, slots };
-  for (let i = 0; i < 200; i++) {
+  for (let i = 0; i < state.plan.players; i++) {
     const key = request.keys[i];
     if (key?.slot !== i || !mediaAuthority(next, { ...key, sources: [] }, !request.verify, now)) return null;
   }

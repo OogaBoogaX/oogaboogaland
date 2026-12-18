@@ -68,14 +68,14 @@ export class BrowserSupervisor extends DurableObject {
   async #begin(config) {
     const controller = this.env.CROWD_CONTROLLER.getByName("campaign");
     const state = await controller.command(this.#run, "status");
-    if (this.#sealed || this.#links.size !== 200 || this.#session || state?.plan?.run !== this.#run ||
+    if (this.#sealed || this.#links.size !== state?.plan?.players || this.#session || state?.plan?.run !== this.#run ||
         !state.monitor?.samples || state.phase === "drain" || state.reason) return false;
     const plan = state.plan, media = mediaGrant(plan, config?.media);
-    if (!media?.continuous || typeof config.speech !== "boolean" ||
+    if (!media?.continuous || media.scenario === "phase-b" && state.mediaScenario !== media.scenario || typeof config.speech !== "boolean" ||
         !Number.isSafeInteger(config.micros) || config.micros <= 0) return false;
     const provider = mediaProvider(this.env);
     const broker = mediaBroker({ environment: "crowd-staging", origin: CROWD_ORIGIN,
-      run: this.#run, controller, provider });
+      run: this.#run, controller, provider, players: plan.players });
     if (!broker) return false;
     this.#config = { plan, want: config.want };
     this.#session = voiceRun({ ...plan, scenario: media.scenario, environment: "crowd-staging",

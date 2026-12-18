@@ -2,11 +2,12 @@
 // island Worker. The controller proves each slot once per lease serial. No public
 // sign-in, player database, user-selected identity, SFU or production Room binding.
 import { Room } from "./room.js";
+import { Inspector } from "./inspector.js";
 import { MAX_PLAYERS, parseClientMessage } from "./protocol.js";
 import { CROWD_ORIGIN } from "./crowd-fixtures.js";
 
 const allowed = new Set(["ENVIRONMENT", "SITE_ORIGIN", "CROWD_ROOM_MODE", "CROWD_CONTROLLER"]);
-const partitioned = new Set([...allowed, "CROWD_ROOMS", "CROWD_RUN", "MOVEMENT_CONTROL", "MOTION_CONTROL", "MOVEMENT_OWNER_LIMIT"]);
+const partitioned = new Set([...allowed, "CROWD_ROOMS", "CROWD_RUN", "CROWD_INSPECTOR", "MOVEMENT_CONTROL", "MOTION_CONTROL", "MOVEMENT_OWNER_LIMIT"]);
 const refused = () => new Response(null, { status: 404 });
 const idOf = slot => 2 ** 40 + slot;
 const slotOf = n => n - 2 ** 40;
@@ -15,6 +16,19 @@ const workload = new Set(["body", "pose", "zone", "react"]);
 const actions = new Set(["hub", "prop", "duel", "shot", "swing"]);
 
 export default { fetch: refused };
+
+// A separate per-run namespace. Execute the real Inspector ingestion and
+// watched detail path without opening a viewer or binding the island.
+export class CrowdInspector extends Inspector {
+  fetch() { return refused(); }
+  async report(raw) {
+    if (this.env.ENVIRONMENT !== "crowd-staging" || this.env.SITE_ORIGIN !== CROWD_ORIGIN ||
+        this.ctx.id.name !== "global" || !this.env.CROWD_INSPECTOR || raw?.cls !== "Room")
+      throw new Error("Private reports only");
+    await super.report(raw);
+    return { watchUntil: Date.now() + 5000 };
+  }
+}
 
 export class CrowdRoom extends Room {
   static initialCast(ctx) {
@@ -38,6 +52,7 @@ export class CrowdRoom extends Room {
     // The private subclass can opt in to the same staging pilot only with
     // its dedicated services. No site storage, real auth or audience binding.
     super(ctx, split ? { ...env, ENVIRONMENT: "staging", MOVEMENT_HOST: "partitioned", MOVEMENT_AUTHORITY: "1",
+      ...(env.CROWD_INSPECTOR ? { INSPECTOR: env.CROWD_INSPECTOR, INSPECTOR_IDS: String(idOf(0)) } : {}),
       ROOM: env.CROWD_ROOMS, INTERACTION_PILOT: "1", DUEL_PILOT: "1", SERVER_PROPS: "1" } : env);
     if (props) { this.fenced = true; return; }
     if (split && (!this.motion || !this.authority || !this.socketHome)) throw new Error("Missing movement pilot");

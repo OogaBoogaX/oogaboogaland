@@ -107,6 +107,10 @@ test("contract: only the isolated private generator lease can issue and consume 
   assert.equal(await issue(), null);
   assert.ok(!JSON.stringify(h.stored()).includes(batch.items[0].ticket));
   assert.ok(!(await (await h.post("status")).text()).includes("proofs"));
+  assert.ok(!(await (await h.post("status")).text()).includes(h.stored().fixtureKey));
+  const swapped = structuredClone(batch);
+  [swapped.items[0].ticket, swapped.items[1].ticket] = [swapped.items[1].ticket, swapped.items[0].ticket];
+  assert.equal(await redeem(swapped), null);
   const bad = structuredClone(batch);
   bad.items[1].ticket = "q".repeat(43);
   assert.equal(await redeem(bad), null);
@@ -861,10 +865,10 @@ test("contract: private generator sockets use real Room admission, body claims, 
 
 // No service, browser, network or credentials. The real controller and
 // broker negotiate through deliberately reordered provider responses.
-async function voiceHost(t, scenario = "all", publishers = 200, continuous = false) {
+async function voiceHost(t, scenario = "all", publishers = 200, continuous = false, players = 200) {
   const { mediaBroker } = await import("../crowd/broker.js");
   const { mediaPlan } = await import("../crowd/matrix.js");
-  const config = { ...plan, players: 200, publishers, machines: 1 };
+  const config = { ...plan, players, publishers, machines: 1 };
   const media = { scenario, continuous, unit: { frames: 2, bytes: 100, micros: 8 } };
   const h = host(t, config), controller = h.env.CROWD_CONTROLLER.getByName("campaign");
   h.env.CROWD_GRANT = JSON.stringify({ operatorSha256, plan: config, fixtures: true, media });
@@ -903,10 +907,10 @@ async function voiceHost(t, scenario = "all", publishers = 200, continuous = fal
   const provider = { environment: "crowd-staging", run: config.run, client,
     arm: q => q.run === config.run && q.until > Date.now(),
     register(q, session) { owners.set(session, q.slot); return true; }, fence: inventory, status: inventory };
-  const args = { environment: provider.environment, origin, run: config.run, controller, provider };
+  const args = { environment: provider.environment, origin, run: config.run, controller, provider, players };
   const broker = mediaBroker(args);
   t.after(() => broker.fence(config.run));
-  return { ...h, broker, controller, lease, key, redeem, provider, offers, counts, options: n => mediaPlan(media, n), args };
+  return { ...h, broker, controller, lease, key, redeem, provider, offers, counts, options: n => mediaPlan({ ...media, players }, n), args };
 }
 
 function fakeMedia(t, h) {
@@ -1000,6 +1004,27 @@ test("contract: two concurrent 199-source listeners detect suppression, recovery
   assert.equal(h.counts.closed, 214);
   assert.deepEqual(await h.broker.fence(plan.run), { run: plan.run, fenced: true, sessions: 0, tracks: 0 });
   assert.equal(h.broker.bind(h.lease, 0), null);
+});
+
+test("contract: the small voice profile authenticates the exact group and refuses partial renewals", async t => {
+  const { mediaGrant } = await import("../crowd/matrix.js");
+  const input = { scenario: "phase-b", unit: want, continuous: true };
+  assert.equal(mediaGrant({ ...plan, players: 16 }, input), null);
+  assert.equal(mediaGrant({ ...plan, players: 200, publishers: 2 }, input), null);
+  assert.equal(mediaGrant({ ...plan, players: 16, publishers: 2 }, { ...input, continuous: false }), null);
+  const h = await voiceHost(t, "phase-b", 2, true, 16);
+  const slots = Array.from({ length: 16 }, (_, n) => n);
+  assert.equal((await (await h.post("status")).json()).mediaScenario, "phase-b");
+  await h.redeem(h.lease, slots);
+  assert.equal(h.options(16), null);
+  assert.deepEqual(h.options(0).listen, [1]);
+  assert.deepEqual(h.options(15).listen, [0, 1]);
+  const keys = slots.map(n => h.key(n));
+  const renew = keys => h.controller.renewMedia({ run: plan.run, keys });
+  assert.equal(await renew(keys.slice(1)), null);
+  assert.equal(await renew([...keys.slice(0, 15), keys[0]]), null);
+  assert.equal(await renew(keys), true);
+  assert.equal(await renew(keys), null);
 });
 
 test("contract: ten simulated minutes renew a 200-slot announcement in place until the independent fence refuses", async t => {

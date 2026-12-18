@@ -1,6 +1,7 @@
 // Combined-checkout private campaign rehearsal. No credentials or external endpoints.
 // Real socket homes, directory, movement owners, topology and motion codec.
 import "../worker/test/cloudflare-host.mjs";
+import { phaseCase } from "./phase-cases.mjs";
 import { register } from "node:module";
 import assert from "node:assert/strict";
 import { setTimeout as wait } from "node:timers/promises";
@@ -12,7 +13,7 @@ register("data:text/javascript," + encodeURIComponent(`import { readFile } from 
     return { format: "module", shortCircuit: true, source: "export default " + await readFile(new URL(url), "utf8") };
   }`));
 const { DatabaseSync } = await import("node:sqlite");
-const { CrowdRoom } = await import("../worker/src/crowd-room.js");
+const { CrowdRoom, CrowdInspector } = await import("../worker/src/crowd-room.js");
 const { CrowdCleanup } = await import("../worker/src/crowd-cleanup.js");
 const { GeneratorMachine, MachineInventory } = await import("../worker/crowd/host.js");
 const { CrowdController, CrowdGuard } = await import("../worker/src/crowd-controller.js");
@@ -108,11 +109,13 @@ function namespace(Type, env) {
   }, instances };
 }
 
-const run = "a".repeat(32), opens = Date.now(), players = 33;
+const job = process.argv[2] === "--case" ? phaseCase(process.argv[3]) : null;
+const run = "a".repeat(32), opens = Date.now(), players = job?.players ?? 33;
+const crossing = job?.layout === "cross";
 const gameplay = process.argv[2] === "--gameplay";
-if (process.argv.length > (gameplay ? 3 : 2)) throw new Error("Expected optional --gameplay");
+if (process.argv.length > (job ? 4 : gameplay ? 3 : 2)) throw new Error("Expected --gameplay or --case ID");
 const plan = { run, opens, startBefore: opens + 30000, deadline: opens + 120000, players, machines: 1, seed: 1482,
-  publishers: 0, maxLagMs: 1500, forecastMicros: 1000, limit: { frames: 5000, bytes: 500000, micros: 10000 } };
+  publishers: 0, maxLagMs: 1500, forecastMicros: 1000, limit: crossing ? { frames: 24000, bytes: 3200000, micros: 30000 } : { frames: 5000, bytes: 500000, micros: 10000 } };
 const common = { ENVIRONMENT: "crowd-staging", SITE_ORIGIN: CROWD_ORIGIN };
 const scope = { ...common, CROWD_RUN: run, CROWD_GENERATORS: "1" };
 const control = { ...scope, CROWD_GRANT: JSON.stringify({ plan, fixtures: true, operatorSha256: "0".repeat(64) }),
@@ -132,6 +135,7 @@ env.MOTION_TOPOLOGY = namespace(MotionTopology, env);
 const movement = env.MOVEMENT_CONTROL = new MovementControl({}, env);
 const base = { ...common, CROWD_CONTROLLER: control.CROWD_CONTROLLER, CROWD_RUN: run, MOVEMENT_CONTROL: movement };
 const settings = { ...base, CROWD_ROOM_MODE: "partitioned", MOTION_CONTROL: new MotionControl({}, env), MOVEMENT_OWNER_LIMIT: "48" };
+if (job?.inspect) settings.CROWD_INSPECTOR = namespace(CrowdInspector, settings);
 const rooms = settings.CROWD_ROOMS = namespace(CrowdRoom, settings);
 // A real cross-Worker RPC wraps even a synchronous notification in a promise.
 env.ISLAND_ROOMS = { getByName: name => ({ motionReady: async epoch => rooms.getByName(name).motionReady(epoch) }) };
@@ -147,31 +151,39 @@ const cleanup = new CrowdCleanup({}, { ...common, CROWD_RUN: run, CROWD_MACHINES
 const guard = control.CROWD_GUARD.getByName("guard");
 assert.equal(await cleanup.release(run), null);
 assert.equal(await generator.start({ plan: { ...plan, publishers: 1 }, machine: 0 }), false);
-if (gameplay) assert.ok(await controller.command(run, "hold"));
-assert.ok(await generator.start({ plan, gameplay, machine: 0, want: { frames: 3000, bytes: 300000, micros: 5000 },
-  micros: 1, arrivalMs: 0, latencyTicks: 0, lossPerThousand: 0, x: 0, z: 0, radius: 5 }));
+if (gameplay || job) assert.ok(await controller.command(run, crossing ? "cross" : "hold"));
+assert.ok(await generator.start({ plan, gameplay, machine: 0, want: crossing ? { frames: 11000, bytes: 1500000, micros: 12000 } : { frames: 3000, bytes: 300000, micros: 5000 },
+  micros: 1, arrivalMs: 0, latencyTicks: 0, lossPerThousand: 0, x: 0, z: 0, radius: job?.radius ?? 5 }));
 let summary;
 try {
   let batch;
-  for (let i = 0; i < (gameplay ? 22 : 8); i++) {
+  for (let i = 0; i < (crossing ? 68 : gameplay ? 22 : 8); i++) {
     batch = await generator.pulse(run);
     assert.equal(batch?.online, players, "All seats admitted");
+    if (crossing && i === 27) {
+      const all = [...rooms.instances.values()].filter(r => r.socketHome).flatMap(r => r.fixtureView(run).rows);
+      assert.equal(all.filter(row => !row.outside).length, 5, "All five travellers reached the lab");
+    }
     await wait(105);
   }
   if (gameplay) assert.ok(batch.attempts > 0);
   const homes = [...rooms.instances.values()].filter(r => r.socketHome);
   const views = homes.map(r => r.fixtureView(run));
   const rows = views.flatMap(view => view.rows);
-  assert.ok(views.length > 1);
+  if (!job) assert.ok(views.length > 1);
+  else assert.ok(views.length >= Math.ceil(players / 32));
   assert.equal(rows.length, players);
   assert.ok(rows.every(row => row.poses > 1 && row.body && row.movementOwner));
+  if (crossing) assert.ok(rows.every(row => row.outside), "All travellers returned");
   const owners = new Set(rows.map(r => r.movementOwner));
-  assert.ok(owners.size > 1);
+  if (!job) assert.ok(owners.size > 1);
+  else assert.ok(owners.size >= Math.ceil(players / 32));
+  if (job?.inspect) assert.ok(settings.CROWD_INSPECTOR.getByName("global").rows.size >= views.length);
   const counts = await movement.command({ op: "socketCounts" });
   assert.equal(counts.total, players);
   const motion = homes.map(room => room.motion.stats());
   assert.ok(motion.every(m => m.inputBatches > 0 && m.routed > 0));
-  summary = { source: "offline", players, homes: views.length, owners: owners.size, attempts: batch.attempts,
+  summary = { source: "offline", ...(job && { rehearsal: job.id }), players, homes: views.length, owners: owners.size, attempts: batch.attempts,
     poses: rows.reduce((n, p) => n + p.poses, 0), batches: motion.reduce((n, m) => n + m.inputBatches, 0) };
 } finally {
   await controller.command(run, "stop");

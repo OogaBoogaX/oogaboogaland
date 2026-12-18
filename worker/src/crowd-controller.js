@@ -330,6 +330,7 @@ export class CrowdController extends DurableObject {
             if (!s.reason && action === "heartbeat" && !await guard.arm(run, s.heartbeatUntil, true))
               control(s, "stop", now);
             reply = record(s);
+            if (action === "status" && s.media) reply.mediaScenario = s.media.scenario;
           } else reply = exchange(s, request, now);
         }
       }

@@ -12,8 +12,8 @@ const same = (a, b) => ["run", "slot", "machine", "serial", "until"].every(k => 
 // One supervised process per run. The independently fenced provider must
 // own a dedicated app, arm expiry before allocation and inventory even lost
 // replies. An in-memory session count alone can never certify deletion.
-export function mediaBroker({ environment, origin, run, controller, provider }) {
-  if (environment !== "crowd-staging" || origin !== CROWD_ORIGIN || typeof run !== "string" ||
+export function mediaBroker({ environment, origin, run, controller, provider, players = 200 }) {
+  if (!Number.isInteger(players) || players < 2 || players > 200 || environment !== "crowd-staging" || origin !== CROWD_ORIGIN || typeof run !== "string" ||
       !/^[a-f0-9]{32}$/.test(run) || provider?.environment !== environment || provider.run !== run ||
       !["arm", "register", "fence", "status"].every(k => typeof provider[k] === "function") ||
       !["newSession", "newTracks", "renegotiate"].every(k => typeof provider.client?.[k] === "function") ||
@@ -159,7 +159,7 @@ export function mediaBroker({ environment, origin, run, controller, provider }) 
   }
 
   function bind(lease, slot) {
-    if (fenced || queue.length >= 1600 || lease?.run !== run || !Number.isInteger(slot) || slot < 0 || slot >= 200 ||
+    if (fenced || queue.length >= 1600 || lease?.run !== run || !Number.isInteger(slot) || slot < 0 || slot >= players ||
         slot < lease.first || slot >= lease.end || !Number.isSafeInteger(lease.until) ||
         lease.until <= Date.now() || lease.until > Date.now() + 10000) return null;
     const key = { run, machine: lease.machine, serial: lease.serial, until: lease.until, slot };
@@ -239,16 +239,16 @@ export function mediaBroker({ environment, origin, run, controller, provider }) 
         });
       },
       renew(q, next) {
-        if (!live(m) || !same(q, key) || pending || members.size !== 200 || !m.config?.continuous ||
+        if (!live(m) || !same(q, key) || pending || members.size !== players || !m.config?.continuous ||
             m.sessions.length !== Number(m.config.publish) + Math.ceil(m.config.listen.length / BATCH) ||
             round?.rows[slot] || typeof provider.renew !== "function" || typeof controller.renewMedia !== "function" ||
             next?.run !== run || next.slot !== slot || next.machine !== key.machine ||
             !Number.isSafeInteger(next.serial) || next.serial <= key.serial ||
             !Number.isSafeInteger(next.until) || next.until <= key.until || next.until > Date.now() + 10000) return false;
-        round ??= { rows: Array(200), size: 0 };
+        round ??= { rows: Array(players), size: 0 };
         return new Promise(resolve => {
           round.rows[slot] = { m, next: { run, machine: key.machine, slot, serial: next.serial, until: next.until }, resolve };
-          if (++round.size === 200) void commitRound(round);
+          if (++round.size === players) void commitRound(round);
         });
       },
       close(q) {

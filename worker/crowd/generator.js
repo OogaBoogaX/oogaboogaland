@@ -117,7 +117,13 @@ export function generator(env, config, constrain) {
           send(slot, JSON.stringify({ t: "body", name: prefix + "fixture-" + p.id }));
           if (gameplay) send(slot, '{"t":"hub","on":true,"props":true}');
         }
-        const zone = !gameplay && phase === "cross" && p.role === "traveller" ? "emberden" : "outside";
+        // Establish an authoritative outdoor pose before crossing. A sustained
+        // drill also exercises the return path and repeated transfers.
+        const away = phase === "cross" && p.role === "traveller" && phaseTick % (12 * HZ) >= 2 * HZ &&
+          phaseTick % (12 * HZ) < 6 * HZ;
+        // The lab shares the outdoor connection. Casino entry instead needs
+        // a separate authenticated destination socket.
+        const zone = !gameplay && away ? "lab" : "outside";
         if (zone !== p.zone) send(slot, JSON.stringify({ t: "zone", name: p.zone = zone }));
         if (phase === "hold" && phaseTick === 5 * HZ) send(slot, '{"t":"react","e":"👍"}');
         if (phase === "quiet") continue;
