@@ -45,7 +45,15 @@ test("rule: bad final rows, unknown versions and wrong-owner batches cannot part
   }
   assert.equal(remote.receive(packet.slice(0, -1)), null);
   assert.ok(remote.receive(packet));
+  assert.equal(remote.changed.length, list.length);
   assert.equal(remote.receive(packet), null);
+  assert.deepEqual(remote.changed, []);
+  source.resync();
+  assert.ok(remote.receive(source.flush(50)));
+  assert.deepEqual(remote.changed, []);
+  assert.ok(source.offer({ ...list[1], sequence: 1, x: 7 }));
+  assert.ok(remote.receive(source.flush(100)));
+  assert.deepEqual(remote.changed.map(p => p.id), [list[1].id]);
 });
 
 test("rule: reject stale ownership, scope and sequences, coalesce updates and fence the old stream", () => {

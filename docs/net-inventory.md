@@ -238,7 +238,10 @@ priority slot among already visible bodies. It cannot widen membership.
 
 An optional private `ISLAND_ROOMS` namespace binding to the staging island
 Worker's Room class carries a wake hint on activity, limited to once per
-800 ms per participating home and movement node. The epoch has no authority.
+800 ms per participating home and movement node. A trailing hint covers the
+last change during that window. A relay queues only rows with advancing
+sequences, including during a repair. Duplicate baselines get acknowledged
+without waking quiet Rooms. The epoch has no authority.
 The host can also catch up on the regular renewal. `drained(owner)` reports
 active plans and open or opening links separately. Never infer that a retired
 population has drained simply because nobody is moving.

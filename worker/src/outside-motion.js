@@ -125,6 +125,7 @@ export function outsideDestination(snapshot, destination, neighbours) {
     close,
     restart(owner) { shared.get(owner)?.restart(); },
     rows(owner) { return shared.get(owner).rows; },
+    changed(owner) { return shared.get(owner).changed; },
     allows(key) { return views.has(key?.id) && valid(plan.ids.get(key.id), key); },
     receive(owner, bytes, now) {
       check(now);

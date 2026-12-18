@@ -130,15 +130,16 @@ export const receiver = ({ epoch, owners }, owner) => {
   if (!group) throw new RangeError("Unsubscribed owner");
   const rows = group.map(({ id, owner, generation, zone, pokerVoice }) =>
     ({ id, owner, generation, zone, pokerVoice, sequence: -1 }));
-  const scratch = group.map(() => ({}));
+  const scratch = group.map(() => ({})), changed = [];
   let last = 0, gap = false, closed = false;
   return {
-    rows,
+    rows, changed,
     // A replacement authenticated socket starts at a full baseline. Preserve the last
     // accepted pose sequence in each slot even if the remote sender lost its batch serial.
     restart() { last = 0; gap = true; },
-    close() { closed = true; rows.length = scratch.length = 0; },
+    close() { closed = true; rows.length = scratch.length = changed.length = 0; },
     receive(buffer) {
+      changed.length = 0;
       if (closed || !(buffer instanceof ArrayBuffer) || buffer.byteLength < HEADER) return null;
       const d = new DataView(buffer), n = d.getUint16(2, true);
       if (d.getUint8(0) !== MOTION_VERSION || d.getUint8(1) !== owner || d.getFloat64(4, true) !== epoch
@@ -171,6 +172,7 @@ export const receiver = ({ epoch, owners }, owner) => {
       }
       for (let i = 0; i < n; i++) {
         const p = scratch[i], dest = rows[p.slot];
+        if (dest.sequence !== p.sequence) changed.push(dest);
         dest.sequence = p.sequence;
         dest.x = p.x; dest.y = p.y; dest.z = p.z; dest.yaw = p.yaw;
       }

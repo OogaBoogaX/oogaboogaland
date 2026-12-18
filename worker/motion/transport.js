@@ -158,7 +158,9 @@ export class MotionControl extends WorkerEntrypoint {
     if (!active(this.env) || !valid(owner) || !this.env.MOVEMENT_CONTROL) return refuse("disabled");
     const batch = await record(this.env.MOVEMENT_CONTROL.input(owner, moves));
     if (!batch.ok) return refuse("input");
-    return record(peer(this.env, owner).publish(epoch, batch));
+    const result = await record(peer(this.env, owner).publish(epoch, batch));
+    // The authority can commit even if delivery needs a new graph.
+    return { ...result, inputBatches: batch.accepted.length ? 1 : 0, frameWrites: batch.frameWrites };
   }
 
   async pick(epoch, key, position) {
@@ -216,11 +218,22 @@ export class MotionNode extends DurableObject {
   #received = 0;
   #messages = 0;
   #nextWake = 0;
+  #wakeTimer = null;
 
   // Only wake subscribed island sockets when fresh movement arrives. Hints
   // carry no identities or poses, and cannot grant a listener access.
   #wake() {
-    if (!this.env.ISLAND_ROOMS || !this.#plan?.homes?.length || this.#nextWake > Date.now()) return;
+    if (!this.env.ISLAND_ROOMS || !this.#plan?.homes?.length || this.#wakeTimer !== null) return;
+    const wait = this.#nextWake - Date.now();
+    if (wait > 0) {
+      // A final background change arriving near the end of the throttled
+      // interval can be due after the current home polling window ends.
+      this.#wakeTimer = setTimeout(() => {
+        this.#wakeTimer = null;
+        if (this.#plan?.expiresAt > Date.now()) this.#wake();
+      }, wait);
+      return;
+    }
     this.#nextWake = Date.now() + 800;
     for (const home of this.#plan.homes) {
       const stub = this.env.ISLAND_ROOMS.getByName("island:" + home);
@@ -271,6 +284,8 @@ export class MotionNode extends DurableObject {
   }
 
   #stop() {
+    clearTimeout(this.#wakeTimer);
+    this.#wakeTimer = null;
     this.#plan = null;
     for (const link of this.#outgoing.values()) link.stop();
     this.#outgoing.clear();
@@ -295,7 +310,8 @@ export class MotionNode extends DurableObject {
     // Re-encode only validated poses. Never relay a packet, listener priority,
     // grant or connection credential as data. Senders coalesce by sequence.
     const accepted = [];
-    for (const p of this.#view.rows(origin)) if (p.sequence >= 0) accepted.push({ ...p, session: grant });
+    for (const p of this.#view.changed(origin)) accepted.push({ ...p, session: grant });
+    if (!accepted.length) return;
     const batch = { ok: true, accepted };
     for (const link of links) link.offer(origin, batch);
   }
@@ -369,7 +385,7 @@ export class MotionNode extends DurableObject {
         const reply = this.#view.receive(origin, data, now);
         if (!reply) return server.close(1008, "invalid");
         replies.push(reply);
-        if (!reply.baseline) {
+        if (!reply.baseline && this.#view.changed(origin).length) {
           this.#relay(origin, edge.grant);
           this.#wake();
         }
