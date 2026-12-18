@@ -76,6 +76,22 @@ export async function fixtureMedia(lease, meter, slot, { publish, listen, reserv
     return { expected: wanted.length, received, matching, publishing: !!track?.enabled };
   }
 
+  async function rtpBytes() {
+    if (!live()) return null;
+    let bytes = 0, tracks = 0;
+    for (const peer of peers) {
+      const stats = await peer.getStats();
+      if (!live()) return null;
+      for (const row of stats.values()) {
+        if (row.type !== "inbound-rtp" || (row.kind || row.mediaType) !== "audio") continue;
+        if (!Number.isSafeInteger(row.bytesReceived) || row.bytesReceived < 0 ||
+            !Number.isSafeInteger(row.headerBytesReceived) || row.headerBytesReceived < 0) return null;
+        bytes += row.bytesReceived + row.headerBytesReceived;
+        tracks++;
+      }
+    }
+    return tracks === wanted.length && Number.isSafeInteger(bytes) ? bytes : null;
+  }
   function makePeer() {
     const pc = new RTCPeerConnection({ iceServers: [] });
     peers.push(pc);
@@ -222,7 +238,7 @@ export async function fixtureMedia(lease, meter, slot, { publish, listen, reserv
       if (!live()) return null;
       if (matrix && (await broker.ready(key) !== true || !live())) throw new Error();
     }
-    return { close, sample, ...(matrix ? { subscribe } : {}), ...(continuous ? { prepare, renew } : {}), speak(on) {
+    return { close, sample, rtpBytes, ...(matrix ? { subscribe } : {}), ...(continuous ? { prepare, renew } : {}), speak(on) {
       if (!live() || !track || typeof on !== "boolean") return false;
       track.enabled = on;
       return true;

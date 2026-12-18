@@ -17,14 +17,16 @@ export function terrainGuide(surface) {
   }
   // Approach the target from the actual spawn, never claim the synthetic
   // ring coordinate as a starting pose. Follow corrections and slide along
-  // blocked edges. This path measures grounded traversal only.
+  // blocked edges. The server decides how much requested thrust remains.
   function step(frame, role, zone, slot) {
     const a = anchors.get(slot);
     if (!a || zone !== "outside") return false;
     const dx = frame.x - a.x, dz = frame.z - a.z;
     const k = Math.min(1, (role === "running" ? .5 : .25) / (Math.hypot(dx, dz) || 1));
     const tryMove = (x, z) => {
-      const y = surface.ground(x, z, a.y);
+      const floor = surface.ground(x, z, a.y);
+      const height = role === "jetpack" || role === "running" ? frame.y : 0;
+      const y = Math.max(floor, a.y + Math.max(-.5, Math.min(.5, floor + height - a.y)));
       if (!Number.isFinite(y) || Math.abs(y - a.y) > .6 ||
           !surface.sweep(a.x, a.y, a.z, x, y, z, .26, 1.55)) return false;
       a.x = x;
@@ -36,7 +38,7 @@ export function terrainGuide(surface) {
     const turn = frame.yaw - a.yaw;
     a.yaw += Math.max(-.5, Math.min(.5, Math.atan2(Math.sin(turn), Math.cos(turn))));
     a.yaw = Math.atan2(Math.sin(a.yaw), Math.cos(a.yaw));
-    delete frame.j;
+    if (role !== "jetpack") delete frame.j;
     Object.assign(frame, a);
     return true;
   }

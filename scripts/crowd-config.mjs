@@ -28,7 +28,7 @@ const profiles = {
     [service("CROWD_MACHINES", "generator", "MachineInventory"), movement, motion]],
   room: ["src/crowd-room.js", { ...scoped, CROWD_ROOM_MODE: "partitioned" },
     [local("CROWD_ROOMS", "CrowdRoom"), campaign], [movement, motion]],
-  movement: ["src/movement-directory.js", { ENVIRONMENT: "staging", MOVEMENT_PILOT: "1",
+  movement: ["src/movement-interactions.js", { ENVIRONMENT: "staging", MOVEMENT_PILOT: "1", INTERACTION_PILOT: "1", DUEL_PILOT: "1",
     DENSITY_BALANCE: "1", MOVEMENT_AUTHORITY: "1" },
     [local("MOVEMENT", "MovementDirectory"), local("MOVEMENT_OWNERS", "MovementOwner")], []],
   motion: ["motion/transport.js", { ENVIRONMENT: "staging", MOTION_STREAMS: "1" },
@@ -40,6 +40,7 @@ for (const path of ["worker/src/socket-home.js", "worker/src/movement-authority.
   "worker/src/duel-terrain.gen.js", "worker/src/movement-directory.js", "worker/motion/transport.js"])
   if (!existsSync(resolve(root, path))) throw new Error("Missing combined source " + path);
 const [entry, vars, bindings, services] = profiles[role];
+if (["room", "movement", "motion", "cleanup"].includes(role)) vars.MOVEMENT_OWNER_LIMIT = "48";
 const classes = bindings.filter(b => !b.script_name).map(b => b.class_name);
 const output = { name: name(role), main: "worker/" + entry, compatibility_date: "2026-10-02",
   workers_dev: false, preview_urls: false, vars, durable_objects: { bindings }, services };

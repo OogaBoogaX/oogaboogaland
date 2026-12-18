@@ -9,6 +9,26 @@ import { CROWD_ORIGIN } from "../src/crowd-fixtures.js";
 const within = (v, limit) => Number.isSafeInteger(v) && v >= 0 && v <= limit;
 const tick = 1000 / HZ;
 
+// Independent of visual ticks. Keep all interactions on the same metered
+// socket as the pose. No claimed damage, shot origin, prop impulse or reward.
+export function actions(p, phase, at, frame, send) {
+  if (p.zone !== "outside") return;
+  if (phase === "cross" && p.role === "traveller") {
+    if (at % 60 === 0) frame.landmark = at % 120 === 0 ? "arcade" : "pile";
+  }
+  if (phase !== "hold") return;
+  if (p.role === "prop" && at % 30 === 15) send({ t: "prop", k: "k", a: [0, 0, 0, 0, 0, 0] });
+  if (p.role !== "duel" || !p.pair) return;
+  const cycle = at % 120, challenge = p.id < p.pair;
+  if (cycle === (challenge ? 5 : 15))
+    send({ t: "duel", op: challenge ? "challenge" : "accept", to: 2 ** 40 + p.pair - 1 });
+  if (cycle >= 50 && cycle < 100 && cycle % 10 === 0) {
+    if (cycle % 20) send({ t: "shot", aim: [frame.yaw, 0] });
+    else { send({ t: "swing" }); send({ t: "duel", op: "hit", kind: "swing" }); }
+  }
+  if (challenge && cycle === 110) send({ t: "duel", op: "forfeit" });
+}
+
 export function generator(env, config, constrain) {
   const { plan, machine, want, micros, arrivalMs, latencyTicks, lossPerThousand, x, z, radius } = config;
   if (env?.ENVIRONMENT !== "crowd-staging" || env.SITE_ORIGIN !== CROWD_ORIGIN ||
@@ -26,10 +46,11 @@ export function generator(env, config, constrain) {
   const queue = Array.from({ length: latencyTicks + 1 }, () => []);
   let client, previous, due, busy = false, stopped = false, saturated = false;
   let sequence = 0, lost = 0, lag = 0, peakLag = 0, phaseTick = 0, renewals = 0;
-  let random = (seed ^ machine) >>> 0;
+  let random = (seed ^ machine) >>> 0, attempts = 0;
+  const gameplay = config.gameplay === true;
 
   function stats() {
-    return { run, machine, sequence, lost, peakLag, renewals, saturated, stopped, ...client?.stats() };
+    return { run, machine, sequence, lost, peakLag, renewals, saturated, stopped, attempts, ...client?.stats() };
   }
   function stop() {
     stopped = true;
@@ -94,8 +115,9 @@ export function generator(env, config, constrain) {
         if (!sequence || phase === "reconnect" && phaseTick === 0 && p.id % 10 === 0) {
           const prefix = p.role === "gorilla" ? "gorilla:" : "";
           send(slot, JSON.stringify({ t: "body", name: prefix + "fixture-" + p.id }));
+          if (gameplay) send(slot, '{"t":"hub","on":true,"props":true}');
         }
-        const zone = phase === "cross" && p.role === "traveller" ? "emberden" : "outside";
+        const zone = !gameplay && phase === "cross" && p.role === "traveller" ? "emberden" : "outside";
         if (zone !== p.zone) send(slot, JSON.stringify({ t: "zone", name: p.zone = zone }));
         if (phase === "hold" && phaseTick === 5 * HZ) send(slot, '{"t":"react","e":"👍"}');
         if (phase === "quiet") continue;
@@ -104,7 +126,20 @@ export function generator(env, config, constrain) {
         const frame = pose(p, moving, sequence, true);
         frame.x = x + frame.x * radius / 8;
         frame.z = z + frame.z * radius / 8;
+        if (gameplay && phase === "hold" && p.role === "prop") {
+          frame.x = -13.16;
+          frame.z = -14.55;
+        }
+        if (gameplay && phase === "hold" && p.role === "duel") {
+          frame.x = x + (p.id < p.pair ? -1.25 : 1.25);
+          frame.z = z;
+          frame.yaw = p.id < p.pair ? Math.PI / 2 : -Math.PI / 2;
+        }
         if (constrain(frame, p.role, p.zone, slot) === false) continue;
+        if (gameplay) actions(p, phase, phaseTick, frame, msg => {
+          send(slot, JSON.stringify(msg));
+          attempts++;
+        });
         if (frame.t !== "pose" || ![frame.x, frame.y, frame.z, frame.yaw].every(Number.isFinite))
           throw new Error("Invalid collision result");
         const text = JSON.stringify(frame);

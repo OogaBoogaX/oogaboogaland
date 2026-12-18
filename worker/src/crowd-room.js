@@ -6,12 +6,13 @@ import { MAX_PLAYERS, parseClientMessage } from "./protocol.js";
 import { CROWD_ORIGIN } from "./crowd-fixtures.js";
 
 const allowed = new Set(["ENVIRONMENT", "SITE_ORIGIN", "CROWD_ROOM_MODE", "CROWD_CONTROLLER"]);
-const partitioned = new Set([...allowed, "CROWD_ROOMS", "CROWD_RUN", "MOVEMENT_CONTROL", "MOTION_CONTROL"]);
+const partitioned = new Set([...allowed, "CROWD_ROOMS", "CROWD_RUN", "MOVEMENT_CONTROL", "MOTION_CONTROL", "MOVEMENT_OWNER_LIMIT"]);
 const refused = () => new Response(null, { status: 404 });
 const idOf = slot => 2 ** 40 + slot;
 const slotOf = n => n - 2 ** 40;
 const closed = "fixtures-closed";
 const workload = new Set(["body", "pose", "zone", "react"]);
+const actions = new Set(["hub", "prop", "duel", "shot", "swing"]);
 
 export default { fetch: refused };
 
@@ -26,16 +27,19 @@ export class CrowdRoom extends Room {
   constructor(ctx, env) {
     const name = /^fixtures:([0-9a-f]{32}):([1-9]|[12]\d|3[0-2])$/.exec(ctx.id.name);
     const split = env.CROWD_ROOM_MODE === "partitioned";
+    const props = split && ctx.id.name === "island-props";
     const home = /^island:([1-9]|[12]\d|3[0-2])$/.exec(ctx.id.name);
     if (env.ENVIRONMENT !== "crowd-staging" || env.SITE_ORIGIN !== CROWD_ORIGIN ||
         typeof env.CROWD_CONTROLLER?.getByName !== "function" ||
         !Object.keys(env).every(k => (split ? partitioned : allowed).has(k)) ||
-        (split ? !home || typeof env.CROWD_RUN !== "string" || !/^[0-9a-f]{32}$/.test(env.CROWD_RUN) ||
+        (split ? !home && !props || typeof env.CROWD_RUN !== "string" || !/^[0-9a-f]{32}$/.test(env.CROWD_RUN) ||
           !env.MOVEMENT_CONTROL?.command || !env.MOTION_CONTROL?.sync || !new.target.propSurface?.sweep :
           !name || env.CROWD_ROOM_MODE !== "isolated")) throw new Error("Isolated campaign required");
     // The private subclass can opt in to the same staging pilot only with
     // its dedicated services. No site storage, real auth or audience binding.
-    super(ctx, split ? { ...env, ENVIRONMENT: "staging", MOVEMENT_HOST: "partitioned", MOVEMENT_AUTHORITY: "1" } : env);
+    super(ctx, split ? { ...env, ENVIRONMENT: "staging", MOVEMENT_HOST: "partitioned", MOVEMENT_AUTHORITY: "1",
+      ROOM: env.CROWD_ROOMS, INTERACTION_PILOT: "1", DUEL_PILOT: "1", SERVER_PROPS: "1" } : env);
+    if (props) { this.fenced = true; return; }
     if (split && (!this.motion || !this.authority || !this.socketHome)) throw new Error("Missing movement pilot");
     this.run = split ? env.CROWD_RUN : name[1];
     this.home = Number(split ? home[1] : name[2]);
@@ -79,7 +83,9 @@ export class CrowdRoom extends Room {
     const p = this.byWs(ws);
     if (!p) return;
     if (!this.liveFixture(p, Date.now())) return this.evict(p, "expired");
-    if (typeof data !== "string" || data.length > 16384 || !workload.has(parseClientMessage(data)?.t))
+    const msg = typeof data === "string" && data.length <= 16384 && parseClientMessage(data);
+    if (!msg || !workload.has(msg.t) && !(this.socketHome && actions.has(msg.t) &&
+        (msg.t !== "prop" || msg.k === "k") && (msg.t !== "duel" || !msg.to || slotOf(msg.to) >= 0 && slotOf(msg.to) < 1000)))
       return this.evict(p, "fixture protocol");
     return super.webSocketMessage(ws, data);
   }
@@ -97,6 +103,7 @@ export class CrowdRoom extends Room {
 
   // Bound only to a trusted generator. Never forward the incoming request to Room.
   fetch(request) {
+    if (this.ctx.id.name === "island-props") return refused();
     return this.ctx.blockConcurrencyWhile(() => this.#join(request));
   }
 

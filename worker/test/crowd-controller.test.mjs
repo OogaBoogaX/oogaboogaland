@@ -945,6 +945,11 @@ function fakeMedia(t, h) {
         assert.doesNotMatch(JSON.stringify(d), /private-/);
         if (d.type === "offer") for (const { slot, mid } of h.offers.get(d.sdp))
           this.ontrack({ transceiver: { mid }, track: track(slot) });
+        this.tracks = d.type === "offer" ? h.offers.get(d.sdp).length : 0;
+      }
+      async getStats() {
+        return Array.from({ length: this.tracks }, () => ({
+          type: "inbound-rtp", kind: "audio", bytesReceived: 90, headerBytesReceived: 10 }));
       }
       close() { peers--; }
     }
@@ -970,6 +975,8 @@ test("contract: two concurrent 199-source listeners detect suppression, recovery
   assert.deepEqual(await Promise.all([calls[0].subscribe(), calls[199].subscribe()]), [true, true]);
   assert.equal(await calls[0].subscribe(), false);
   assert.equal(peers(), 214);
+  assert.equal(await calls[0].rtpBytes(), 19900);
+  assert.equal(await calls[100].rtpBytes(), null);
   assert.equal(h.counts.answers, 14);
   assert.equal(calls[0].sample([]).unexpected, 0);
   for (const n of ids) { assert.ok(calls[n].speak(true)); speaking.add(n); }

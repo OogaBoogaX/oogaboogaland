@@ -180,8 +180,18 @@ admission. Renewals group slots by actual socket home. The real movement
 pilot assigns owners independently. The generator follows the authoritative
 welcome and corrections and projects grounded steps through the build's own
 floor and swept collision tests. A blocked step may slide or stay still.
-This profile measures ground movement. It does not simulate flight,
-server-authorized travel to another Room, prop conflicts, combat or speech.
+The generated profile sets 48 movement owners and 32 independent socket homes.
+The flight and running roles request collision-checked changes of height. The
+server still decides thrust, landing, corrections and fuel. With `gameplay: true`
+the driver also joins the hub, issues a shared die poke, challenges a paired
+synthetic duellist, accepts, aims, fires, swings and forfeits. During `cross`
+travellers use the island's approved arcade and pile landmarks. The private
+profile uses the same interaction directory and server prop owner as the
+combined pilot, in the private namespace. No live game or real account is
+reachable. The `attempts` metric measures submitted actions. Review accepted
+results separately. Physical room crossings still require the combined
+journey or a game browser. The protocol campaign never publishes speech.
+Run `node scripts/island-campaign.mjs --gameplay` for the local action drill.
 Measure actual convergence from the private fixture view before accepting any
 target-density claim.
 

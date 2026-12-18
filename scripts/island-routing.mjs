@@ -20,7 +20,7 @@ const { MovementControl, MovementDirectory, MovementOwner } = await load(values.
 const motion = values.combined || values.motion ? await load(values.motion || ".", "motion/transport.js") : null;
 
 const stores = new Map(), nodes = new Map(), sockets = new Set();
-const incoming = new Uint8Array(33), outgoing = new Uint8Array(33);
+const incoming = new Uint8Array(65), outgoing = new Uint8Array(65);
 const delivered = { messages: 0, replies: 0 };
 let peakLinks = 0, maxIncoming = 0, maxOutgoing = 0, loseFreeze = false;
 function context(name) {
@@ -51,7 +51,7 @@ function context(name) {
 }
 
 const env = {
-  ENVIRONMENT: "staging", MOVEMENT_PILOT: "1", DENSITY_BALANCE: "1", MOTION_STREAMS: "1",
+  ENVIRONMENT: "staging", MOVEMENT_PILOT: "1", DENSITY_BALANCE: "1", MOTION_STREAMS: "1", MOVEMENT_OWNER_LIMIT: "48",
   MOVEMENT: { getByName: name => new MovementDirectory(context(name), env) },
   MOVEMENT_OWNERS: { getByName(name) {
     const object = new MovementOwner(context(name), env);
@@ -182,7 +182,7 @@ async function exercise() {
   const { members } = await snapshot();
   assert.equal(members.length, players);
   const owners = [...new Set(members.map(p => p.owner))];
-  assert.equal(owners.length, players === 280 ? 10 : players === 500 ? 18 : 32);
+  assert.equal(owners.length, players === 280 ? 10 : players === 500 ? 18 : 36);
   const relay = motion && await connect(owners);
   if (relay) {
     const synced = await relay.sync();

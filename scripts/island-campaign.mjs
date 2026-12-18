@@ -17,7 +17,7 @@ const { CrowdCleanup } = await import("../worker/src/crowd-cleanup.js");
 const { GeneratorMachine, MachineInventory } = await import("../worker/crowd/host.js");
 const { CrowdController, CrowdGuard } = await import("../worker/src/crowd-controller.js");
 const { CROWD_ORIGIN } = await import("../worker/src/crowd-fixtures.js");
-const { MovementControl, MovementDirectory, MovementOwner } = await import("../worker/src/movement-directory.js");
+const { MovementControl, MovementDirectory, MovementOwner } = await import("../worker/src/movement-interactions.js");
 const { MotionControl, MotionTopology, MotionNode } = await import("../worker/motion/transport.js");
 
 const stores = new Map();
@@ -109,6 +109,8 @@ function namespace(Type, env) {
 }
 
 const run = "a".repeat(32), opens = Date.now(), players = 33;
+const gameplay = process.argv[2] === "--gameplay";
+if (process.argv.length > (gameplay ? 3 : 2)) throw new Error("Expected optional --gameplay");
 const plan = { run, opens, startBefore: opens + 30000, deadline: opens + 120000, players, machines: 1, seed: 1482,
   publishers: 0, maxLagMs: 1500, forecastMicros: 1000, limit: { frames: 5000, bytes: 500000, micros: 10000 } };
 const common = { ENVIRONMENT: "crowd-staging", SITE_ORIGIN: CROWD_ORIGIN };
@@ -122,14 +124,14 @@ const started = await controller.command(run, "start");
 assert.ok(await controller.observe({ run, startMs: started.started, at: Date.now(), spentMicros: 0, tailMicros: 1 }));
 
 const env = { ENVIRONMENT: "staging", MOVEMENT_PILOT: "1", DENSITY_BALANCE: "1",
-  MOVEMENT_AUTHORITY: "1", MOTION_STREAMS: "1" };
+  MOVEMENT_AUTHORITY: "1", MOTION_STREAMS: "1", MOVEMENT_OWNER_LIMIT: "48", INTERACTION_PILOT: "1", DUEL_PILOT: "1" };
 env.MOVEMENT = namespace(MovementDirectory, env);
 env.MOVEMENT_OWNERS = namespace(MovementOwner, env);
 env.MOTION = namespace(MotionNode, env);
 env.MOTION_TOPOLOGY = namespace(MotionTopology, env);
 const movement = env.MOVEMENT_CONTROL = new MovementControl({}, env);
 const base = { ...common, CROWD_CONTROLLER: control.CROWD_CONTROLLER, CROWD_RUN: run, MOVEMENT_CONTROL: movement };
-const settings = { ...base, CROWD_ROOM_MODE: "partitioned", MOTION_CONTROL: new MotionControl({}, env) };
+const settings = { ...base, CROWD_ROOM_MODE: "partitioned", MOTION_CONTROL: new MotionControl({}, env), MOVEMENT_OWNER_LIMIT: "48" };
 const rooms = settings.CROWD_ROOMS = namespace(CrowdRoom, settings);
 // A real cross-Worker RPC wraps even a synchronous notification in a promise.
 env.ISLAND_ROOMS = { getByName: name => ({ motionReady: async epoch => rooms.getByName(name).motionReady(epoch) }) };
@@ -139,22 +141,26 @@ const machineEnv = { ...base, CROWD_GENERATORS: "1", CROWD_ROOMS: rooms };
 machineEnv.GENERATORS = namespace(GeneratorMachine, machineEnv);
 const generator = machineEnv.GENERATORS.getByName("generator:0");
 const inventory = new MachineInventory({}, machineEnv);
-const cleanup = new CrowdCleanup({}, { ...common, CROWD_RUN: run, CROWD_MACHINES: inventory,
+const cleanup = new CrowdCleanup({}, { ...common, CROWD_RUN: run, CROWD_MACHINES: inventory, MOVEMENT_OWNER_LIMIT: "48",
   CROWD_ROOMS: rooms, CROWD_GUARD: control.CROWD_GUARD, MOTION_CONTROL: settings.MOTION_CONTROL,
   MOVEMENT_CONTROL: movement });
 const guard = control.CROWD_GUARD.getByName("guard");
 assert.equal(await cleanup.release(run), null);
 assert.equal(await generator.start({ plan: { ...plan, publishers: 1 }, machine: 0 }), false);
-assert.ok(await generator.start({ plan, machine: 0, want: { frames: 3000, bytes: 300000, micros: 5000 },
+if (gameplay) assert.ok(await controller.command(run, "hold"));
+assert.ok(await generator.start({ plan, gameplay, machine: 0, want: { frames: 3000, bytes: 300000, micros: 5000 },
   micros: 1, arrivalMs: 0, latencyTicks: 0, lossPerThousand: 0, x: 0, z: 0, radius: 5 }));
 let summary;
 try {
-  for (let i = 0; i < 8; i++) {
-    const batch = await generator.pulse(run);
+  let batch;
+  for (let i = 0; i < (gameplay ? 22 : 8); i++) {
+    batch = await generator.pulse(run);
     assert.equal(batch?.online, players, "All seats admitted");
     await wait(105);
   }
-  const views = [...rooms.instances.values()].map(r => r.fixtureView(run));
+  if (gameplay) assert.ok(batch.attempts > 0);
+  const homes = [...rooms.instances.values()].filter(r => r.socketHome);
+  const views = homes.map(r => r.fixtureView(run));
   const rows = views.flatMap(view => view.rows);
   assert.ok(views.length > 1);
   assert.equal(rows.length, players);
@@ -163,9 +169,9 @@ try {
   assert.ok(owners.size > 1);
   const counts = await movement.command({ op: "socketCounts" });
   assert.equal(counts.total, players);
-  const motion = [...rooms.instances.values()].map(room => room.motion.stats());
+  const motion = homes.map(room => room.motion.stats());
   assert.ok(motion.every(m => m.inputBatches > 0 && m.routed > 0));
-  summary = { source: "offline", players, homes: views.length, owners: owners.size,
+  summary = { source: "offline", players, homes: views.length, owners: owners.size, attempts: batch.attempts,
     poses: rows.reduce((n, p) => n + p.poses, 0), batches: motion.reduce((n, m) => n + m.inputBatches, 0) };
 } finally {
   await controller.command(run, "stop");
