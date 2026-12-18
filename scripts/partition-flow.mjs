@@ -8,7 +8,8 @@ import assert from "node:assert/strict";
 
 const { DatabaseSync } = await import("node:sqlite");
 const source = (root, file) => import(pathToFileURL(resolve(root, "worker/src", file)).href);
-const [owners = ".", motion = "."] = process.argv.slice(2);
+const combined = process.argv[2] === "--combined";
+const [owners = ".", motion = "."] = process.argv.slice(combined ? 3 : 2);
 const { MovementDirectory, MovementControl, MovementOwner } = await source(owners, "movement-directory.js");
 const { MovementBook } = await source(owners, "movement-book.js");
 const { outsideSender, outsideDestination } = await source(motion, "outside-motion.js");
@@ -51,6 +52,82 @@ for (const id of [1, 2]) {
 const before = await command({ op: "snapshot" });
 const [a, b] = before.members;
 assert.notEqual(a.owner, b.owner);
+
+// Additional check after composing the roster, Inspector, coordinator and receiver drafts.
+// The fake provider counts allocations only. No real media, sockets or remote services.
+async function social() {
+  const { outsideMembership } = await source(owners, "outside-membership.js");
+  const { Directory } = await source(".", "site-directory.js");
+  const { inspectOwners } = await source(".", "inspect-owners.js");
+  const { createVoiceCoordinator } = await source(".", "voice-coordinator.js");
+  const { voiceDelivery } = await source(".", "voice-demand.js");
+  const profiles = new Map([a, b].map(p => [p.id, { session: p.session, display: "fixture-" + p.id,
+    since: Date.now(), eligible: true, canPublish: true }]));
+  const view = outsideMembership((id, session) => profiles.get(id)?.session === session && profiles.get(id));
+  const mirror = new Map();
+  let revision = 0, pulls = 0, closes = 0;
+  const outside = {
+    rosterView: () => ({ ...view.rosterView(), revision }),
+    rosterUpdate(frame) {
+      if (frame.full) mirror.clear();
+      for (const row of frame.changes) {
+        assert.equal("session" in row || "owner" in row || "x" in row, false);
+        if (row.left) mirror.delete(row.id); else mirror.set(row.id, row);
+      }
+      revision = frame.revision;
+      return true;
+    }
+  };
+  const directory = new Directory({ getByName: () => outside }, 100, ["outside"]);
+  const media = { pull: async () => "mid" + ++pulls, close: async () => { closes++; }, retire: async () => {} };
+  const links = new Map();
+  const authority = await createVoiceCoordinator({ committed: view.committed, canLink: () => true, canHear: () => true, media,
+    storage: { get: async k => links.get(k), put: async (k, value) => links.set(k, value) } });
+  const preferences = new Map();
+  const sync = voiceDelivery(authority, { preferences: () => preferences, suppress: () => true, signal: async () => {} });
+  async function refresh(snapshot) {
+    const changes = view.replace(snapshot);
+    assert.ok(changes);
+    for (const id of changes) await authority.changed(id);
+    directory.invalidate("outside");
+    assert.deepEqual(await directory.flush(), []);
+    const summary = await inspectOwners({ ...env, MOVEMENT_CONTROL: service, SITE_ROSTER_ENABLED: "1",
+      ROSTER: { getByName: () => ({ inspectorSummary: () => directory.summary() }) } });
+    assert.equal(summary.roster.status, "ready");
+    assert.equal(summary.roster.accounts, snapshot.members.length);
+    assert.equal(summary.movement.owners.reduce((sum, owner) => sum + owner.seats, 0), snapshot.members.length);
+  }
+  await refresh(before);
+  assert.equal(mirror.size, 2);
+  assert.ok(authority.bind(a, { receiver: "listener" }));
+  assert.ok(authority.bind(b, { receiver: "speaker", publication: "source", version: 1 }));
+  await authority.link(a, { t: "link", to: b.id, on: true });
+  await authority.link(b, { t: "link", to: a.id, on: true });
+  assert.equal((await sync(a)).status, "ready");
+  assert.equal(pulls, 1);
+  const firstRevision = revision;
+  return {
+    async moved(snapshot, key) {
+      await refresh(snapshot);
+      assert.equal(mirror.size, 2);
+      assert.equal(revision, firstRevision);
+      assert.equal(authority.view(a), null);
+      assert.deepEqual(authority.view(key).linked, [b.id]);
+      assert.equal((await sync(key)).status, "ready");
+      assert.equal(pulls, 1);
+      assert.equal(closes, 0);
+      preferences.set(b.id, { muted: true });
+      assert.equal((await sync(key)).withheld, 1);
+      assert.equal(closes, 1);
+    },
+    async drain(snapshot) {
+      await refresh(snapshot);
+      assert.equal(authority.view(b), null);
+      console.log("Passed shared membership, roster stability, Inspector totals, link continuity, mute and voice retirement.");
+    }
+  };
+}
+const checks = combined ? await social() : null;
 const step = { step: 1, at: Date.now(), actors: new Map(), props: new Map([[0, { ...pose, version: 0 }]]), clear: () => true };
 for (const p of [a, b]) {
   const batch = await service.input(p.owner, [{ ...p, ...pose, sequence: 1 }]);
@@ -92,9 +169,11 @@ assert.ok(after.epoch > before.epoch);
 const [moved, observer] = after.members;
 assert.equal(moved.owner, observer.owner);
 await deliver(after, moved, observer);
+await checks?.moved(after, moved);
 assert.deepEqual(act(grab(moved)), { ...receipt, replay: true });
 for (const p of after.members) assert.ok((await command({ ...p, op: "release" })).ok);
 encounters.sweep(Date.now());
+await checks?.drain(await command({ op: "snapshot" }));
 assert.equal(encounters.prop(0, Date.now()).holder, null);
 assert.ok((await command({ op: "counts" })).owners.every(p => p.seats === 0));
 console.log("Passed two-owner delivery, contested grab, stationary handoff, stale rejection, receipt recovery and drain.");

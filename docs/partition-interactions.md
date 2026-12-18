@@ -8,6 +8,8 @@ Run `npm run build:worker-data` in the delivery checkout, then `node scripts/par
 
 Two actors race for one prop. The winner changes owner while stationary. The old input is refused, the new owner restores the last accepted pose and the same action recovers the original receipt. Both actors leave and cleanup verifies that the seat and prop are free. Real sockets, collision feeds, provider latency, distributed concurrency and live deployment remain outside this check.
 
+With the drafts combined, run `node scripts/partition-flow.mjs --combined` from the checkout root. This also uses #1492's roster directory, #1493's Inspector reader, #1497's voice coordinator and #1499's delivery planner. It requires an unchanged public roster revision through the same-zone transfer, matching aggregate occupancy, rejection of old voice credentials, and a single fake media pull across the transfer. Muting the speaker must then close that pull. This fixture supplies synthetic profiles and authorization, an in-memory roster relay and a fake media provider. It cannot establish real audio quality or authorize live routing.
+
 ## Who decides
 
 | Decision | Owner | What the pilot exercises |
