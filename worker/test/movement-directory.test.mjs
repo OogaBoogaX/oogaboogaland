@@ -235,6 +235,8 @@ test("contract: split admission reserves one trusted home per account across ret
   assert.ok((await send({ ...admit(1), seat: who.seat })).ok);
   const snap = await send({ op: "snapshot" });
   assert.equal(snap.members[0].login, "one");
+  assert.equal((await send({ op: "revision" })).revision, snap.revision);
+  assert.ok(snap.members[0].expiresAt <= who.seat.until);
   assert.ok(!JSON.stringify(snap).includes(who.seat.key));
   const drain = { ...env, MOVEMENT_HOST: "drain" };
   assert.deepEqual(await routeUpgrade(drain, player), a);
@@ -301,6 +303,7 @@ test("contract: one hub host serves both socket homes, fences old frames on wake
   assert.equal(a.hostId, 1);
   assert.equal(b.hostId, 1);
   assert.equal(a.crewFollowers, 1);
+  assert.equal(b.crewFollowers, 1);
   const props = new ArrayBuffer(24), crew = new ArrayBuffer(40);
   a.relay.publish(a.p, "props", props);
   a.relay.publish(a.p, "crew", crew);

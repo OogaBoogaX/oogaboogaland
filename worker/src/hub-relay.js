@@ -25,7 +25,6 @@ export function hubRelay(room) {
         crew += h.crew;
       }
       followers--;
-      if (reply.home === home && p.crew) crew--;
     }
     if (!id || plan?.epoch !== reply.epoch) {
       room.lastNpc = null;
@@ -54,7 +53,7 @@ export function hubRelay(room) {
         if (!p || !live() || plan.home === home && !leader(p)) install(null);
         const reply = await seatCommand(room.env, p ? {
           op: "socketHub", id, home, key: p.seat.key, term: terms.get(p), roster: catalog, viewers: players.length,
-          crew: players.filter(q => q.crew).length, props: players.filter(q => q.props).length
+          followsCrew: !!p.crew, crew: players.filter(q => q.crew).length, props: players.filter(q => q.props).length
         } : { op: "socketHub", home, id: 0 });
         if (before !== version) continue;
         if (p && eligible(p) && room.players.get(id) === p) install(reply, p, catalog);

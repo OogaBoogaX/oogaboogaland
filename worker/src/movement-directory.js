@@ -71,6 +71,9 @@ export class MovementDirectory extends DurableObject {
   async command(request) {
     if (!enabled(this.env) || this.ctx.id.name !== NAME) return disabled();
     this.#init();
+    // Movement nodes have the matching immutable snapshot and enforce its
+    // earliest expiry. A revision fence needs no sweep, owner RPC or alarm.
+    if (request?.op === "revision") return { ok: true, revision: this.#book.revision() };
     if (typeof request?.op === "string" && request.op.startsWith("socket")) {
       const result = this.#seats.command(request, this.#book, Date.now());
       await this.#schedule();
@@ -121,8 +124,11 @@ export class MovementDirectory extends DurableObject {
       this.ctx.storage.transactionSync(() => this.#seats.sweep(Date.now(), this.#book));
       const result = issue(q);
       const clients = new Map();
-      for (const p of sql.exec("select id,home,login,display from socket_home")) clients.set(p.id, p);
-      for (const m of result.members) if (clients.has(m.id)) Object.assign(m, clients.get(m.id));
+      for (const p of sql.exec("select id,home,login,display,until from socket_home")) clients.set(p.id, p);
+      for (const m of result.members) if (clients.has(m.id)) {
+        const { home, login, display, until } = clients.get(m.id);
+        Object.assign(m, { home, login, display, expiresAt: Math.min(until, m.expiresAt) });
+      }
       return result;
     }
     if (q?.op === "counts" || q?.op === "read") return issue(q);

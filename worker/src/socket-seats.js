@@ -37,7 +37,7 @@ export class SocketSeats {
       sql.exec("delete from hub_home where home=?", q.home);
       return { ok: true, id: 0 };
     }
-    if (!valid(q.id) || typeof q.key !== "string" || typeof q.term !== "string" ||
+    if (!valid(q.id) || typeof q.key !== "string" || typeof q.term !== "string" || typeof q.followsCrew !== "boolean" ||
         q.term.length !== 36 || typeof q.roster !== "string" ||
         q.roster && !/^[a-f0-9]{64}$/.test(q.roster) || !valid(q.viewers) || q.viewers > SEATS ||
         ![q.crew, q.props].every(n => Number.isInteger(n) && n >= 0 && n <= q.viewers)) return no("candidate");
@@ -49,8 +49,10 @@ export class SocketSeats {
       prior?.id === q.id && prior.roster === q.roster && prior.epoch.startsWith(q.term) ?
         prior.epoch : q.term + crypto.randomUUID();
     const until = Math.min(now + 9000, seat.until);
+    const crew = q.crew - (epoch && q.followsCrew ? 1 : 0);
+    if (crew < 0) return no("candidate");
     sql.exec("insert or replace into hub_home values (?,?,?,?,?,?,?,?)",
-      q.home, q.id, q.roster, q.viewers, q.crew, q.props, epoch, until);
+      q.home, q.id, q.roster, q.viewers, crew, q.props, epoch, until);
     const host = epoch ? { id: q.id, home: q.home, epoch, until, roster: q.roster } : prior;
     if (q.roster !== host.roster) return { ok: true, id: 0 };
     const homes = sql.exec("select home,viewers,crew,props from hub_home where roster=?", q.roster).toArray();

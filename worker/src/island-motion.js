@@ -156,7 +156,8 @@ export function islandMotion(room) {
     if (!plan || refresh) return;
     const before = revision;
     let replaceGraph = false;
-    const batches = await Promise.allSettled([...groups()].map(async ([owner, group]) => {
+    const byOwner = groups();
+    const batches = await Promise.allSettled([...byOwner].map(async ([owner, group]) => {
       const updates = [], sent = [];
       for (const e of group) {
         const p = e.player, seq = p.poseSeq || 0;
@@ -172,9 +173,10 @@ export function islandMotion(room) {
         for (const [e, seq] of sent) e.sent = seq;
         stats.moves += updates.length;
       }
-      if (before !== revision) return;
-      const listeners = group.map(e => ({ key: key(e), position: position(e.player) }));
-      const result = await bounded(streams.pickMany(plan.epoch, listeners));
+    }));
+    if (batches.some(r => r.status === "rejected")) throw new Error("Incomplete input");
+    if (before !== revision) return;
+    const serve = result => {
       if (before !== revision) return;
       if (peers && result.code === "resync") { replaceGraph = true; return; }
       if (!result.ok) throw new Error("Lost view");
@@ -195,8 +197,17 @@ export function islandMotion(room) {
           }
         }
       }
-    }));
-    if (batches.some(r => r.status === "rejected")) throw new Error("Incomplete view");
+    };
+    const listener = e => ({ key: key(e), position: position(e.player) });
+    if (peers && byOwner.size && !replaceGraph) {
+      const listeners = [];
+      for (const group of byOwner.values()) for (const e of group) listeners.push(listener(e));
+      serve(await bounded(streams.pickHome(plan.epoch, listeners)));
+    } else if (!peers) {
+      const reads = await Promise.allSettled([...byOwner.values()].map(async group =>
+        serve(await bounded(streams.pickMany(plan.epoch, group.map(listener))))));
+      if (reads.some(r => r.status === "rejected")) throw new Error("Incomplete view");
+    }
     if (!replaceGraph) resyncs = 0;
     else if (before === revision) {
       failed = plan.epoch;
