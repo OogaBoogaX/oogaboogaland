@@ -5,13 +5,14 @@ import { readFileSync } from "node:fs";
 import { runInNewContext } from "node:vm";
 import * as protocol from "../src/protocol.js";
 import * as studio from "../src/studio-policy.js";
-import { roomVoiceReceiver } from "../src/room-voice-receiver.js";
+import { roomVoiceReceiver, receiverOffer, answerReceiver, cancelReceiverOffer } from "../src/room-voice-receiver.js";
 import { wideAttachment, retireReceiver, restoreReceivers, loadVoiceJobs, saveVoiceJobs } from "../src/receiver-state.js";
 
 const source = readFileSync(new URL("../src/room.js", import.meta.url), "utf8")
   .replace(/import\s+[\s\S]*?from\s+"[^"]+";/g, "")
   .replace("export class Room", "class Room") + "\nglobalThis.Room = Room;";
-const context = { ...protocol, ...studio, roomVoiceReceiver, wideAttachment, retireReceiver, restoreReceivers,
+const context = { ...protocol, ...studio, roomVoiceReceiver, receiverOffer, answerReceiver, cancelReceiverOffer,
+  wideAttachment, retireReceiver, restoreReceivers,
   ownedBody: () => true, DurableObject: class {},
   WebSocketRequestResponsePair: class {}, CAST_ROWS: [], Date, Map, Set, Response, Promise, setTimeout, clearTimeout };
 runInNewContext(source, context);
@@ -126,6 +127,54 @@ test("rule: the outside receiver must be explicitly enabled and drain reaches a 
     p.sent = null;
     room.updateVoice();
     assert.equal(sent.at(-1).suppress, undefined);
+  }
+});
+
+test("contract: remote outside publications must carry current movement proofs through receiver verification", async () => {
+  const { room, p, q, checks } = fixture();
+  room.players.delete(q.id);
+  const route = { outside: true, gen: q.voice.gen };
+  room.roster = { voices: () => new Map([[2, route]]) };
+  const item = { id: 2, gen: route.gen, track: q.voice.track, remote: true };
+  const verify = () => roomVoiceReceiver(room, p, new Map([[q.voice.pub, item]]))();
+  assert.equal(await verify(), false);
+  item.proof = q.roomVoice;
+  assert.equal(await verify(), true);
+  assert.doesNotMatch(JSON.stringify(checks), /provider/);
+  route.gen++;
+  assert.equal(await verify(), false);
+});
+
+test("contract: answers are single-use, specific to the live offer and revalidated after a delayed provider reply", async t => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  for (const outcome of ["ok", "withdrawn", "late", "timeout"]) {
+    const f = fixture(), { room, p } = f;
+    room.updateVoice = room.saveAttachment = () => {};
+    const send = room.sfu.newTracks;
+    room.sfu.newTracks = async (...args) => ({ ...await send(...args), requiresImmediateRenegotiation: true });
+    let answers = 0;
+    room.sfu.renegotiate = async (session, sdp) => {
+      assert.equal(session, "providerReceiver");
+      assert.equal(sdp, "private answer");
+      answers++;
+      if (outcome === "late") room.voicePlan = () => new Map();
+    };
+    const answer = offer => room.voiceOperation("renegotiate", {
+      headers: new Headers({ "x-player-id": "1" }), json: async () => ({ offer, sdp: "private answer" })
+    }, p);
+    const { offer } = await (await f.pull()).json();
+    assert.ok(offer);
+    assert.equal((await f.pull()).status, 409);
+    assert.equal((await answer("another receiver")).status, 409);
+    if (outcome === "withdrawn") room.voicePlan = () => new Map();
+    if (outcome === "timeout") t.mock.timers.tick(15001);
+    const reply = await answer(offer);
+    assert.equal(reply.status, outcome === "ok" ? 200 : outcome === "timeout" ? 400 : 409);
+    assert.equal(answers, outcome === "ok" || outcome === "late" ? 1 : 0);
+    assert.equal(p.receiverOffer, null);
+    assert.equal(f.closed.length, outcome === "ok" ? 0 : 1);
+    assert.ok((await answer(offer)).status >= 400);
+    assert.doesNotMatch(await reply.text(), /private answer|providerReceiver|movement/);
   }
 });
 

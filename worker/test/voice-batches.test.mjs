@@ -20,6 +20,7 @@ test("contract: the page finishes each answer before another batch, skips withdr
       if (op === "close") { closed.push(data.mids.length); return; }
       if (op === "renegotiate") {
         assert.ok(negotiating);
+        assert.equal(data.offer, "ticket-" + sizes.length);
         negotiating = false;
         if (sizes.length === 1) wantedGen.delete(desired.pop());
         return;
@@ -29,7 +30,7 @@ test("contract: the page finishes each answer before another batch, skips withdr
       negotiating = true;
       sizes.push(data.ids.length);
       return { tracks: data.ids.map(id => ({ id, mid: String(id) })), requiresImmediateRenegotiation: true,
-        sessionDescription: { sdp: "offer" } };
+        offer: "ticket-" + sizes.length, sessionDescription: { sdp: "offer" } };
     }
   };
   runInNewContext(apply + "\nglobalThis.sync = apply;", context);

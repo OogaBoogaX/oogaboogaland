@@ -30,7 +30,7 @@
 // caused them, zone and host changes and voice failures as they happen, and its state with the time since its last
 // report, riding snapshots and the sweep; it adds no timer. Off, every call returns at once.
 
-import { roomVoiceReceiver } from "./room-voice-receiver.js";
+import { roomVoiceReceiver, receiverOffer, answerReceiver, cancelReceiverOffer } from "./room-voice-receiver.js";
 import { wideAttachment, retireReceiver, restoreReceivers, saveVoiceJobs, loadVoiceJobs } from "./receiver-state.js";
 import { DurableObject } from "cloudflare:workers";
 import {
@@ -2720,6 +2720,12 @@ export class Room extends DurableObject {
 
   wideReceiver() { return this.env?.ENVIRONMENT === "staging" && this.env.VOICE_WIDE === "1"; }
 
+  receiverSignalling() {
+    const env = this.env;
+    return env?.ENVIRONMENT === "staging" && (env.VOICE_WIDE === "1" || env.VOICE_VERIFY_ROOM === "1" ||
+      env.VOICE_SUPPRESS === "1" || env.SITE_VOICE === "1");
+  }
+
   attachmentReceiver(p, data) {
     // Neither the complete live MID map nor the peer signature fits a busy socket.
     if (this.wideReceiver() || p.voice?.wide) wideAttachment(this, p, data);
@@ -2819,6 +2825,7 @@ export class Room extends DurableObject {
       }
       if (op === "pull") {
         if (!p.voice.sub || !Array.isArray(body.ids)) return json({ error: "bad pull" }, 400);
+        if (p.receiverOffer) return json({ error: "answer pending" }, 409);
         const verify = this.env?.ENVIRONMENT === "staging" && this.env.VOICE_VERIFY_ROOM === "1";
         const capacity = this.wideReceiver() ? 1200 : 64;
         if ((verify || capacity > 64) && body.ids.length > 64) return json({ error: "too many subscriptions" }, 409);
@@ -2870,7 +2877,13 @@ export class Room extends DurableObject {
         }
         if (close.length) await this.queueClose(receivingSession, close);
         if (!live) return json({ error: "voice membership changed" }, 409);
+        let offer;
+        if (this.receiverSignalling() && res.requiresImmediateRenegotiation) {
+          if (!current() || p.voice.sub !== receivingSession) return json({ error: "voice membership changed" }, 409);
+          offer = receiverOffer(this, p, requested, kept);
+        }
         return json({
+          ...(offer ? { offer } : {}),
           tracks: kept,
           sessionDescription: res.sessionDescription,
           requiresImmediateRenegotiation: !!res.requiresImmediateRenegotiation,
@@ -2878,6 +2891,10 @@ export class Room extends DurableObject {
       }
       if (op === "renegotiate") {
         if (!p.voice.sub || typeof body.sdp !== "string") return json({ error: "bad renegotiate" }, 400);
+        if (this.receiverSignalling() || p.receiverOffer || body.offer !== undefined) {
+          if (!await answerReceiver(this, p, body, current)) return json({ error: "voice offer expired" }, 409);
+          return json({ ok: true });
+        }
         await this.sfu.renegotiate(p.voice.sub, body.sdp);
         return json({ ok: true });
       }
@@ -3197,6 +3214,7 @@ export class Room extends DurableObject {
   background(task) { if (this.ctx && this.ctx.waitUntil) this.ctx.waitUntil(task); else task.catch(() => {}); }
 
   async clearVoiceKind(p, kind) {
+    if (kind === "sub" && p.receiverOffer) cancelReceiverOffer(p);
     const v = p.voice;
     v.version = (v.version || 0) + 1;
     const mids = kind === "pub" ? (v.pubMid ? [v.pubMid] : []) : Object.keys(v.mids || {});
@@ -3207,6 +3225,7 @@ export class Room extends DurableObject {
   }
 
   async clearVoice(p) {
+    if (p.receiverOffer) cancelReceiverOffer(p);
     const old = p.voice;
     p.voice = { pub: null, sub: null, track: null, pending: null, gen: old.gen || 0, mids: {}, pubMid: null };
     await Promise.all([this.queueClose(old.pub, old.pubMid ? [old.pubMid] : [], !!old.pub && !old.pubMid, true), this.queueClose(old.sub, Object.keys(old.mids || {}), !!old.sub && !Object.keys(old.mids || {}).length, true)]);

@@ -13,6 +13,11 @@ checkpoints that receiver's existing provider session, track identifiers and cor
 speaker IDs in private storage to recover after sleep. The record is removed on receiver retirement.
 The next wake cleans abandoned records. It contains no recording, SDP or device preferences.
 
+With staging receiver checks enabled the page echoes a one-use offer identifier with its answer.
+The Room holds this identifier, current socket, opaque session references, movement grants where
+required and the offered tracks in memory until the answer, withdrawal or a 15-second timeout.
+The Room does not retain SDP in the offer record or write the identifier to storage.
+
 The separate staging listener experiment can release subscriptions for voices explicitly muted
 or set to volume zero. Only ordinary track requests and closes leave the page. Their timing and
 membership can reveal changes in demand. The browser sends no mute list, volume value or reason.

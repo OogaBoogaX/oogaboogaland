@@ -1569,7 +1569,7 @@
         const answer = await pc.createAnswer(); valid();
         await pc.setLocalDescription(answer); valid();
         await gathered(pc, relayConfig !== ICE); valid();
-        await api("renegotiate", { sdp: pc.localDescription.sdp }, token); valid();
+        await api("renegotiate", { sdp: pc.localDescription.sdp, ...(res.offer ? { offer: res.offer } : {}) }, token); valid();
       }
       // Against the list as it stands now: someone who left while this pull was out is no failure, and must not cost the listener every other voice.
       for (const id of add) if (!subs.has(id) && desired.includes(id) && requested(id)) throw new Error("voice pull incomplete");

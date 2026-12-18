@@ -6,6 +6,20 @@ The separate island admission hook requires staging, `VOICE_VERIFY_ROOM=1`, #148
 
 Run `node scripts/voice-egress-demo.mjs` for the deterministic comparison and `node --test worker/test/voice-egress.test.mjs worker/test/voice-demand.test.mjs` for the contracts. Neither command requires a network or credentials.
 
+## Answer validation
+
+When staging enables any of `VOICE_WIDE`, `VOICE_VERIFY_ROOM`, `VOICE_SUPPRESS` or `SITE_VOICE`,
+the Room adds a one-use offer token to each pull requiring an answer. The existing page answers
+through its serialized renegotiation request and echoes that token. Deploy the compatible page first.
+The receiver keeps one pending offer in memory for 15 seconds. It checks the socket, receiver,
+publication generations, live MIDs and current hearing plan before and after the provider accepts
+the answer. Failure or timeout retires that receiver through normal cleanup. No audio is sampled.
+
+In verification mode both local and remote outside sources require a live movement grant. The
+publishing Room in #1497 supplies the remote proof with its authorized publication and the receiving
+Room independently confirms it with the private authority. The browser sees neither grant nor
+provider session. Linked partners on different floors still require reciprocal consent.
+
 ## Explicit listener silence on staging
 
 Set `VOICE_SUPPRESS=1` only for an authorized staging trial. An active outside receiver gets
