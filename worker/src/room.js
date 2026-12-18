@@ -30,6 +30,7 @@
 // caused them, zone and host changes and voice failures as they happen, and its state with the time since its last
 // report, riding snapshots and the sweep; it adds no timer. Off, every call returns at once.
 
+import { roomVoiceReceiver } from "./room-voice-receiver.js";
 import { DurableObject } from "cloudflare:workers";
 import {
   rollers, pokerSuites, pokerService, pokerSlotFloor, TREASURY, CABINETS, hockey, block, BLOCK, duel, tessQueue, CLOSE_KICK, CLOSE_PROTOCOL, CLOSE_ERROR, CLOSE_RECONNECT, HOLD_MS, MAX_PLAYERS, MOVE_HZ, STALE_MS, SWEEP_MS, MEMBER_SWEEP_MS, CLEANUP_MS, TICK_HZ,
@@ -2788,6 +2789,8 @@ export class Room extends DurableObject {
       }
       if (op === "pull") {
         if (!p.voice.sub || !Array.isArray(body.ids)) return json({ error: "bad pull" }, 400);
+        const verify = this.env?.ENVIRONMENT === "staging" && this.env.VOICE_VERIFY_ROOM === "1";
+        if (verify && body.ids.length > 64) return json({ error: "too many subscriptions" }, 409);
         const allowed = new Set(this.voicePlan().get(p.id) || []);
         if (Object.keys(p.voice.mids || {}).length >= 64) return json({ error: "close old subscriptions first" }, 409);
         const tracks = [], requested = new Map();
@@ -2802,6 +2805,9 @@ export class Room extends DurableObject {
         if (!tracks.length) return json({ tracks: [], requiresImmediateRenegotiation: false });
         if (Object.keys(p.voice.mids || {}).length + tracks.length > 64) return json({ error: "close old subscriptions first" }, 409);
         const receivingSession = p.voice.sub;
+        const check = verify && roomVoiceReceiver(this, p, requested);
+        if (check && (!await check() || !current() || p.voice.sub !== receivingSession))
+          return json({ error: "voice membership changed" }, 409);
         let res;
         try { res = await this.sfu.newTracks(receivingSession, { tracks }); } catch (err) {
           // Unknown MIDs after timeout: abandon this receiver and inspect its server allocations.
@@ -2811,7 +2817,7 @@ export class Room extends DurableObject {
         // A zone, body, socket, permission or publication can change while the SFU request is in flight. Keep
         // only the tracks still eligible (same publisher session and track) and close every other one, through
         // the retried cleanup queue, before its descriptor reaches the page.
-        const live = current() && p.voice.sub === receivingSession;
+        const live = (!check || await check()) && current() && p.voice.sub === receivingSession;
         const allowedNow = live ? new Set(this.voicePlan().get(p.id) || []) : new Set();
         const kept = [], close = [];
         for (const t of res.tracks || []) {
