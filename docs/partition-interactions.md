@@ -139,8 +139,21 @@ The staging writer checks torso to muzzle, muzzle to first contact and melee
 segments against the hub's full quarter-metre terrain voxels. Rebuild with
 `node scripts/duel-terrain.mjs` after changing the terrain or its inputs.
 Use `node scripts/duel-terrain.mjs --check` to compare with the current build.
-This map excludes partial windows and ramps, moving objects, props and other
+Both the resolver and the Worker prop surface include permanent cave frames,
+lintels and sealed stone faces in their original rotated coordinates. This map
+excludes partial windows and ramps, moving objects, other props and other
 islands. The client still performs those checks and exact rig picking.
+
+The shared rigid body solver can use `Room.propSurface` on the composed
+Worker. Its `ground(x, z, y)` uses a 30 cm step allowance and selects the
+supporting run in a stacked cave, with no floor beyond land. Inside rock
+the enclosing run's top exposes a cliff to the clearance check. The
+`clear(x, feet, z, toX, toY, toZ, radius, height)` callback checks displacement
+against terrain height and the swept cylinder against permanent masonry.
+An overlapping prop can move out. A ray cannot use that exception. Run
+`node --test worker/test/prop-ground.test.mjs` for fixed-step contacts and
+clearance. This adapter does not start a simulation or change the elected
+host by itself.
 
 One slot per participant holds an outgoing invitation or a duel. An unrelated
 invitation cannot reserve another person. A new target needs cancellation or

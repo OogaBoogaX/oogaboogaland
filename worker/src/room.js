@@ -49,6 +49,7 @@ import { getPlayer } from "./db.js";
 import { actionBatch, recoverInteractions, interactionMessage } from "./interaction-recovery.js";
 import { shareOutside, receiveOutside } from "./outside-events.js";
 import { routeDuel, duelPose, duelDelivery, rememberDuelPose, admitDuelShot, admitDuelSwing } from "./outside-duels.js";
+import { ground, clear } from "./prop-ground.js";
 import { deliverHighscores } from "./highscore-store.js";
 import { sfuClient, turnCredentials } from "./sfu.js";
 import { STUDIO_TRANSPORT, STUDIO_ZONE, studioState, studioHostAllowed, studioCanSpeak, studioPosition, studioSeatAllowed, studioSource } from "./studio-policy.js";
@@ -80,6 +81,8 @@ const AQUARIUM_LOCAL = new Set(["hand", "hp", "vstate", "call", "body"]);
 const AQUARIUM_MESSAGES = new Set(["gallery-lift", "back", "body", "pose", "hp", "visible", "suite", "mute", "call", "chat", "pm", "react", "hand", "link", "link-all"]);
 
 export class Room extends DurableObject {
+  static get propSurface() { return { ground, clear }; }
+
   constructor(ctx, env) {
     super(ctx, env);
     // A hosted chat's copy of its zone (room-copy.js), `chat:<id>`, or null for the island itself.
