@@ -18,7 +18,7 @@ const { CrowdCleanup } = await import("../worker/src/crowd-cleanup.js");
 const { GeneratorMachine, MachineInventory } = await import("../worker/crowd/host.js");
 const { CrowdController, CrowdGuard } = await import("../worker/src/crowd-controller.js");
 const { CROWD_ORIGIN } = await import("../worker/src/crowd-fixtures.js");
-const { MovementControl, MovementDirectory, MovementOwner } = await import("../worker/src/movement-interactions.js");
+const { MovementControl, MovementDirectory, MovementOwner } = await import("../worker/crowd/placement.js");
 const { MotionControl, MotionTopology, MotionNode } = await import("../worker/motion/transport.js");
 
 const stores = new Map();
@@ -128,6 +128,7 @@ assert.ok(await controller.observe({ run, startMs: started.started, at: Date.now
 
 const env = { ENVIRONMENT: "staging", MOVEMENT_PILOT: "1", DENSITY_BALANCE: "1",
   MOVEMENT_AUTHORITY: "1", MOTION_STREAMS: "1", MOVEMENT_OWNER_LIMIT: "48", INTERACTION_PILOT: "1", DUEL_PILOT: "1" };
+if (job) env.CROWD_LAYOUT = job.layout;
 env.MOVEMENT = namespace(MovementDirectory, env);
 env.MOVEMENT_OWNERS = namespace(MovementOwner, env);
 env.MOTION = namespace(MotionNode, env);
@@ -172,12 +173,14 @@ try {
   const rows = views.flatMap(view => view.rows);
   if (!job) assert.ok(views.length > 1);
   else assert.ok(views.length >= Math.ceil(players / 32));
+  if (job?.layout === "two-homes") assert.equal(views.length, 2);
   assert.equal(rows.length, players);
   assert.ok(rows.every(row => row.poses > 1 && row.body && row.movementOwner));
   if (crossing) assert.ok(rows.every(row => row.outside), "All travellers returned");
   const owners = new Set(rows.map(r => r.movementOwner));
   if (!job) assert.ok(owners.size > 1);
   else assert.ok(owners.size >= Math.ceil(players / 32));
+  if (job?.layout === "two-owners") assert.equal(owners.size, 2);
   if (job?.inspect) assert.ok(settings.CROWD_INSPECTOR.getByName("global").rows.size >= views.length);
   const counts = await movement.command({ op: "socketCounts" });
   assert.equal(counts.total, players);

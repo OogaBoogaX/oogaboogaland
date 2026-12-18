@@ -698,3 +698,5 @@ No island binding is available to the generator controller. No adapter is deploy
 The private controller binds each one-use ticket to its run, machine, lease, slot and publishing role with a per-run signing key. Only the private fixture Room may redeem it. The optional `--inspect` configuration adds a private Inspector namespace to a fresh partitioned Room deployment. Use the same flag throughout bootstrap and connection. No public viewer or island binding is provided.
 
 The dedicated media deployment accepts the continuous `phase-b` profile with two publishers and a bounded receiver count. Use a different run ID and private grant from the protocol generator. Both consume the same campaign budget. A media slot is an independent synthetic identity. Its evidence does not prove that a public player's voice link follows a destination transfer.
+
+Pass `--two-homes` or `--two-owners` after the checkout path and before optional `--inspect` and `--bootstrap` flags to select the corresponding private movement entrypoint. Use a fresh namespace for each. The unconstrained pool must still follow the normal soft threshold.
