@@ -563,6 +563,9 @@ test("rule: venue evidence must cover one enabled Room, one wake and complete mo
   t.mock.method(Date, "now", () => at);
   const active = { ok: true, venue: "timechain-sphere", home: 0, capacity: 200, connected: 198, held: 1,
     occupied: 200, doors: 2, locks: 1, since: 100, draining: false,
+    wire: { sends: 900, sentBytes: 75000, failed: 0, welcome: 200, welcomeBytes: 10000,
+      legacy: 0, legacyBytes: 0, roster: 200, rosterBytes: 5000, site: 0, siteBytes: 0,
+      voice: 0, voiceBytes: 0, extra: "secret" },
     venueMotion: { ticks: 100, receivers: 500, rows: 8000, deferred: 10, failures: 0, bytes: 60000, key: "secret" } };
   const env = { ENVIRONMENT: "staging", DESTINATION_ADMISSION: "1", DESTINATION_CAPACITY: "200",
     DESTINATION_SPHERE: "1", MOVEMENT_HOST: "partitioned", ROOM: { getByName(name) {
@@ -577,13 +580,26 @@ test("rule: venue evidence must cover one enabled Room, one wake and complete mo
   await observe();
   at += 1000;
   active.venueMotion.rows += 300;
+  active.wire.sends += 20;
+  active.wire.sentBytes += 5000;
+  active.wire.voice += 20;
+  active.wire.voiceBytes += 5000;
   active.connected = 190;
   const row = await observe();
   assert.equal(row.rows, 300);
+  assert.equal(row.wire.voiceBytes, 5000);
+  assert.equal(row.wire.sends, 20);
+  assert.equal(row.wire.welcome, 0);
   assert.equal(row.samples, 2);
   assert.equal(row.maxGapMs, 1000);
   assert.equal(row.peakConnected, 198);
   assert.doesNotMatch(JSON.stringify(row), /secret/);
+  const regressed = venueWindow(env, plan.run, active.venue);
+  await regressed();
+  at += 1000;
+  active.wire.voice--;
+  await assert.rejects(regressed(), /reset/);
+  active.wire.voice++;
   active.since = at++;
   await assert.rejects(observe(), /reset/);
   await assert.rejects(observe(), /unavailable/);

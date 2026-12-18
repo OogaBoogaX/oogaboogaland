@@ -14,6 +14,8 @@ function enabled(env) {
   return venues;
 }
 
+const wireKeys = ["sends", "sentBytes", "failed", "welcome", "welcomeBytes", "legacy", "legacyBytes",
+  "roster", "rosterBytes", "site", "siteBytes", "voice", "voiceBytes"];
 const deliveryKeys = ["ticks", "receivers", "rows", "deferred", "bytes", "failures"];
 const count = n => Number.isSafeInteger(n) && n >= 0;
 
@@ -43,14 +45,15 @@ export function venueWindow(env, runId, name) {
           room.draining !== false || ![room.at, room.since, room.occupied, room.connected, room.held,
             room.doors, room.locks].every(count) || room.at < start || room.at > Date.now() ||
           room.since > room.at || room.occupied < room.connected + room.held ||
-          !deliveryKeys.every(k => count(room.venueMotion?.[k])) ||
+          !deliveryKeys.every(k => count(room.venueMotion?.[k])) || !wireKeys.every(k => count(room.wire?.[k])) ||
           prior && (room.since !== since || room.at <= receipt.endMs || room.at - receipt.endMs >= 15000 ||
-            deliveryKeys.some(k => room.venueMotion[k] < prior[k])))
+            deliveryKeys.some(k => room.venueMotion[k] < prior[k]) || wireKeys.some(k => room.wire[k] < prior.wire[k])))
         throw new Error("Missing or reset venue reading");
       if (!prior) {
         receipt.startMs = room.at;
         since = room.since;
-        first = {};
+        first = { wire: {} };
+        for (const k of wireKeys) first.wire[k] = room.wire[k];
         for (const k of deliveryKeys) first[k] = room.venueMotion[k];
       } else receipt.maxGapMs = Math.max(receipt.maxGapMs, room.at - receipt.endMs);
       receipt.endMs = room.at;
@@ -59,12 +62,17 @@ export function venueWindow(env, runId, name) {
       receipt.peakOccupied = Math.max(receipt.peakOccupied, room.occupied);
       receipt.peakDoors = Math.max(receipt.peakDoors, room.doors);
       receipt.peakLocks = Math.max(receipt.peakLocks, room.locks);
-      prior = {};
+      prior = { wire: {} };
+      const wire = {};
+      for (const k of wireKeys) {
+        prior.wire[k] = room.wire[k];
+        wire[k] = prior.wire[k] - first.wire[k];
+      }
       for (const k of deliveryKeys) {
         prior[k] = room.venueMotion[k];
         receipt[k] = prior[k] - first[k];
       }
-      return { ...receipt };
+      return { ...receipt, wire };
     } catch (error) { closed = true; throw error; }
     finally { clearTimeout(timer); busy = false; }
   };

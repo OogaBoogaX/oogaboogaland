@@ -262,8 +262,22 @@ exceed the venue's limit. This skips actual edge seat assignment.
 Every member claims a synthetic body and submits movement. In the Sphere all
 other occupants try to enter a locked conference room, receive the denial and
 remain outside. One then enters after unlock. Every socket and seat must drain.
-The output separates admission from in-room sends and reports optional delivery
-totals over the short local burst. The full send count also includes departure.
+The output measures physical sends and UTF-8 or binary payload bytes separately.
+Admission, body and zone changes, and departures are separate. The changes are
+already part of `inRoom`. The first connected observer consumes the roster
+baseline and subsequent changes, including every departure. With coalesced updates
+the aquarium also checks redaction across private suite generations. For comparisons
+use the same arguments, capacities, host and branch set. The script flushes the
+venue roster at phase boundaries. Motion timers are real and can yield different
+tick counts, so use the individual frame categories to compare roster work.
+
+Use `--name arcade --voice` with a combined build to compare the initial voice
+list against one publication disappearing and returning at a new generation.
+Every listener must retain the other eligible speakers. The observer checks
+delivered speaker generations against the Room's ordinary authorization map.
+An unchanged repeat must send nothing. These are synthetic publication records
+and control frames only. The comparison excludes SFU traffic, browser rendering
+and actual audio. The full send count includes voice controls and departure.
 No listener is opened and no fixture is recognized on a deployment. This does
 not test sustained performance, actual seat migration, player audio or devices.
 Never submit its output as a staging receipt.
@@ -349,6 +363,9 @@ for a planned single-Room concentration. The named venue must be enabled with
 Room can report its actual seat limit. Numbered island homes remain at 32.
 Call the returned sampler before arrival and after each observation, less than
 15 seconds apart. Submit the final aggregate as the run's `venue` in #1490.
+The `wire` counters include successful sends and application bytes with welcome,
+legacy presence, venue roster, site roster and voice control subsets. Do not
+sum the subsets into the total again. Retain failed send counts separately.
 A changed wake, invalid scope, stale sample, missing field or counter reset
 invalidates the window. Stop and retain the failed attempt. No socket names,
 game contents, PINs or other private details belong in the receipt. Count the
