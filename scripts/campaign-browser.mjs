@@ -1,0 +1,172 @@
+// Disposable private media machine. Use one process and one credential per
+// approved machine. Only the one-slot loopback tunnel reaches each fresh page.
+import { createServer } from "node:http";
+import { request } from "node:https";
+import { randomBytes } from "node:crypto";
+import { readFileSync } from "node:fs";
+import { setTimeout as wait } from "node:timers/promises";
+import { pathToFileURL } from "node:url";
+import { launch } from "../test/browser.mjs";
+
+const markup = '<!doctype html><meta charset="utf-8"><title>Private audio fixture</title>' +
+  '<button type="button" disabled>Join</button><script type="module" src="start.js"></script>';
+const start = `import { browserAgent } from "./browser-wire.js";
+const button = document.querySelector("button");
+button.onclick = () => {
+  button.disabled = true;
+  const socket = new WebSocket("ws://" + location.host + location.pathname + "signal");
+  socket.onopen = () => { browserAgent(socket); document.title = "Attached"; };
+  socket.onclose = () => { document.title = "Closed"; };
+};
+button.disabled = false;`;
+
+export function machineClient(origin, run, machine, token) {
+  const url = new URL(origin);
+  if (url.origin !== origin || url.protocol !== "https:" || !/^[0-9a-f]{32}$/.test(run) ||
+      !Number.isInteger(machine) || machine < 0 || machine >= 200 || !/^[A-Za-z0-9_-]{43}$/.test(token))
+    throw new Error("Invalid private media host");
+  const headers = { authorization: "Bearer " + token, "x-run": run, "x-machine": String(machine) };
+  async function read(path) {
+    const response = await fetch(origin + path, { method: path === "/closed" ? "POST" : "GET",
+      redirect: "error", headers, signal: AbortSignal.timeout(2000) });
+    if (!response.ok) throw new Error("Host request denied");
+    return response.json();
+  }
+  return { run, machine, claim: () => read("/claim"), watch: () => read("/watch"), closed: () => read("/closed"),
+    tunnel(slot, client, key, stop) {
+      // Forward only the handshake key. No cookies, browser origin or control
+      // credentials cross into a media page. Chrome verifies the response.
+      const req = request(origin + "/peer/" + slot, { headers: { ...headers,
+        Connection: "Upgrade", Upgrade: "websocket", "Sec-WebSocket-Version": "13", "Sec-WebSocket-Key": key } });
+      const timer = setTimeout(() => req.destroy(), 8000);
+      req.once("error", stop);
+      req.once("response", res => { res.destroy(); stop(); });
+      client.once("close", () => req.destroy());
+      req.once("upgrade", (res, upstream, head) => {
+        clearTimeout(timer);
+        const accept = res.headers["sec-websocket-accept"];
+        if (client.destroyed || res.statusCode !== 101 || !/^[a-zA-Z0-9+/]{27}=$/.test(accept)) {
+          upstream.destroy();
+          stop();
+          return;
+        }
+        upstream.on("error", stop).once("close", stop);
+        client.once("close", () => upstream.destroy());
+        client.write("HTTP/1.1 101 Switching Protocols\r\nConnection: Upgrade\r\nUpgrade: websocket\r\n" +
+          "Sec-WebSocket-Accept: " + accept + "\r\n\r\n");
+        if (head.length) client.write(head);
+        client.pipe(upstream).pipe(client);
+      });
+      req.once("close", () => clearTimeout(timer));
+      req.end();
+    } };
+}
+
+export async function runMachine(client, maxPages, signal, openBrowser = launch) {
+  if (!Number.isInteger(maxPages) || maxPages < 1 || maxPages > 200 || signal.aborted)
+    throw new Error("Invalid local browser ceiling");
+  const files = new Map([["", markup], ["start.js", start]]);
+  for (const file of ["browser-wire.js", "media.js", "syllables.js", "matrix.js"])
+    files.set(file, readFileSync(new URL("../worker/crowd/" + file, import.meta.url)));
+  const claim = await client.claim(), pages = [], slots = new Map(), pipes = new Set();
+  let base, expired, poll, stopped = false, end;
+  const done = new Promise(resolve => { end = resolve; });
+  const server = createServer((req, res) => {
+    if (req.url === "/favicon.ico") { res.writeHead(204).end(); return; }
+    const path = req.url.split("/");
+    if (req.headers.host !== base || req.method !== "GET" || path.length !== 3 ||
+        !slots.has(path[1]) || !files.has(path[2])) { res.writeHead(404).end(); return; }
+    res.writeHead(200, { "Content-Type": path[2] ? "text/javascript" : "text/html", "Cache-Control": "no-store",
+      "Referrer-Policy": "no-referrer", "Permissions-Policy": "microphone=(), camera=()",
+      "Content-Security-Policy": "default-src 'none'; script-src 'self'; connect-src ws://" + base });
+    res.end(files.get(path[2]));
+  });
+  function stop() {
+    if (stopped) return;
+    stopped = true;
+    clearTimeout(expired);
+    clearTimeout(poll);
+    for (const pipe of pipes) pipe.destroy();
+    for (const page of pages) void page.close(true);
+    end();
+  }
+  function arm(until) {
+    const now = Date.now();
+    if (!Number.isSafeInteger(until) || until <= now || until > now + 30000 || until > claim.deadline)
+      throw new Error("Invalid host heartbeat");
+    clearTimeout(expired);
+    expired = setTimeout(stop, until - now);
+    poll = setTimeout(async () => {
+      try {
+        const status = await client.watch();
+        if (!stopped) arm(status.until);
+      } catch { stop(); }
+    }, Math.min(4000, Math.max(500, until - now - 3000)));
+  }
+  server.on("upgrade", (req, socket, head) => {
+    const path = req.url.split("/"), slot = slots.get(path[1]), key = req.headers["sec-websocket-key"];
+    if (stopped || req.headers.host !== base || req.headers.origin !== "http://" + base ||
+        path.length !== 3 || path[2] !== "signal" || slot === undefined || head.length ||
+        !/^[a-zA-Z0-9+/]{22}==$/.test(key)) { socket.destroy(); return; }
+    slots.delete(path[1]);
+    pipes.add(socket);
+    socket.on("error", stop).once("close", stop);
+    client.tunnel(slot, socket, key, stop);
+  });
+  signal.addEventListener("abort", stop, { once: true });
+  try {
+    if (signal.aborted || claim.run !== client.run || claim.machine !== client.machine ||
+        !Number.isInteger(claim.first) || claim.first < 0 || !Number.isInteger(claim.end) ||
+        claim.end > 200 || claim.first >= claim.end || claim.end - claim.first > maxPages ||
+        !Number.isSafeInteger(claim.deadline)) throw new Error("Invalid browser assignment");
+    arm(claim.until);
+    await new Promise((resolve, reject) => server.once("error", reject).listen(0, "127.0.0.1", resolve));
+    base = "127.0.0.1:" + server.address().port;
+    for (let slot = claim.first; slot < claim.end && !stopped; slot++) {
+      const nonce = randomBytes(24).toString("hex");
+      slots.set(nonce, slot);
+      const page = await openBrowser({ w: 400, h: 300, perf: true });
+      pages.push(page);
+      if (stopped) break;
+      await page.open("http://" + base + "/" + nonce + "/");
+      const ready = async expression => {
+        const deadline = Date.now() + 10000;
+        while (!stopped && Date.now() < deadline) {
+          if (await page.evaluate(expression)) return;
+          await wait(50);
+        }
+        throw new Error("Browser unavailable");
+      };
+      await ready('document.querySelector("button")?.disabled === false');
+      await page.click(20, 15);
+      await ready('document.title === "Attached"');
+    }
+    await done;
+  } finally {
+    stop();
+    signal.removeEventListener("abort", stop);
+    server.close();
+    server.closeAllConnections();
+    // close(true) waits for process exit. Never return a zero receipt when
+    // exit is uncertain, including a hung machine or interrupted launcher.
+    await Promise.all(pages.map(page => page.close(true)));
+    const deadline = Date.now() + 5000;
+    let accepted = false;
+    do {
+      try { accepted = (await client.closed()).accepted === true; } catch { /* bounded retry */ }
+      if (!accepted) await wait(200);
+    } while (!accepted && Date.now() < deadline);
+    if (!accepted) throw new Error("No independent browser shutdown receipt");
+  }
+}
+
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+  const [origin, run, machine, ceiling, ...extra] = process.argv.slice(2);
+  const token = process.env.CROWD_MACHINE_TOKEN;
+  delete process.env.CROWD_MACHINE_TOKEN;
+  if (extra.length || !/^(0|[1-9]\d?|1\d\d)$/.test(machine)) throw new Error("Expected origin, run, machine and ceiling");
+  const controller = new AbortController();
+  process.once("SIGINT", () => controller.abort());
+  process.once("SIGTERM", () => controller.abort());
+  await runMachine(machineClient(origin, run, +machine, token), +ceiling, controller.signal);
+}

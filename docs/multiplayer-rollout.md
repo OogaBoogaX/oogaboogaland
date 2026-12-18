@@ -555,6 +555,55 @@ the owner and verify the independent cleanup. Persist the result in the failure
 timeline. The observer cannot authorize grants, maintain a heartbeat, change
 flags, restart a run or advance a rollout.
 
+### Managed browser machines
+
+Use the [supervised matrix](island-crowd.md#start-and-stop-a-supervised-matrix)
+in the combined checkout. The five private media roles own the provider,
+controller, supervisor, room and cleanup. After their bootstrap, generate
+the sixth service with `node scripts/campaign-host-config.mjs "$RUN"`
+using the same 32 lowercase hex digits. It exposes no public route.
+Provision private TLS ingress with WebSocket upgrades and disabled request
+logging. Restrict it to dedicated managed machines. Keep the separate
+operator and observer bindings and all provider credentials off those hosts.
+
+Generate one independent 32-byte random token per machine, encoded as
+unpadded base64url. Give the gateway only the comma-separated lowercase
+SHA-256 hex digests of those strings in zero-based machine order as the
+`HOST_DIGESTS` secret. Their count must equal the approved plan. The first
+claim fixes the roster. Assign one token to each host via its private
+`CROWD_MACHINE_TOKEN` environment variable. Do not pass tokens on the
+command line. Set `CHROME` to the local executable. Run one process per
+machine inside a supervised process group with independent deadline and
+resource limits that also terminate Chrome children if Node dies.
+
+After controller start and the first accepted cost reading, launch all
+hosts in parallel. Use an HTTPS origin without a path or trailing slash.
+
+```sh
+node scripts/campaign-browser.mjs "$PRIVATE_ORIGIN" "$RUN" "$MACHINE" "$MAX_PAGES"
+```
+
+Set the local browser ceiling to the approved allocation. Machine `m` of
+`n` owns slots from `floor(m * 200 / n)` up to, excluding,
+`floor((m + 1) * 200 / n)`. Each slot gets a fresh browser, a user gesture
+and one loopback connection. Microphone and camera access are disabled.
+Keep observations and heartbeats current throughout attachment and renewal.
+Attach within 60 seconds of the first connection. Begin the provider session
+only once all hosts are ready. The first negotiation must fit its 10-second
+lease. A miss stops the run.
+
+The first terminal report seals admission. A host reports only after Chrome
+exits. All assigned hosts must report before the independent readback can
+confirm zero machines. Missing reports and unknown provider allocations
+keep the gate on hold. Inspect the process manager and provider inventory
+independently, settle costs, revoke credentials, remove ingress and retire
+the gateway with the other roles. Use a new run for a retry.
+
+`node scripts/campaign-browser-check.mjs` exercises one browser entirely
+on loopback. It requires no credentials and opens no provider sessions.
+
+### Island drain
+
 Before fencing the island, record all enabled public venues in `drainVenues`.
 Enter an explicit empty list only when no venues were enabled. The full island
 receipt must name exactly those venues on every required pass. A selective
