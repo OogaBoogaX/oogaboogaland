@@ -1,0 +1,83 @@
+// Staging only. Evaluate trusted resource samples against actual reserved seats. A new owner is
+// just an unused slot in the directory until a real admission or a committed move needs its DO.
+import { OWNERS, SEATS, SOFT, advice, pressure, place } from "./partition-policy.js";
+
+export class Balance {
+  constructor(sql) {
+    this.sql = sql;
+    sql.exec("create table if not exists pressure (owner integer primary key, sample text, changed integer not null default 0)");
+    sql.exec("create table if not exists totals (id integer primary key, moves integer, overflows integer)");
+    sql.exec("insert or ignore into totals values (1,0,0)");
+  }
+
+  loads(now) {
+    const readings = new Map();
+    for (const row of this.sql.exec("select * from pressure")) {
+      const load = JSON.parse(row.sample);
+      const decision = advice(load, null, now, row.changed);
+      readings.set(row.owner, { load, decision, changed: row.changed });
+    }
+    return readings;
+  }
+
+  summary(now, repairs) {
+    const owners = [];
+    for (const [owner, { load, decision }] of this.loads(now)) if (load)
+      owners.push({ owner, at: load.at, peak: load.peak, decision });
+    const { moves, overflows } = this.sql.exec("select moves,overflows from totals").one();
+    return { enabled: true, limit: OWNERS, repairs, moves, overflows, owners };
+  }
+
+  // Admit on measured occupancy without waiting for telemetry. Never route into sustained overload.
+  admit(pool, hints, now) {
+    if (pool.reduce((n, p) => n + p.seats, 0) >= 1000) return 0;
+    const loads = this.loads(now);
+    const open = [], spare = [];
+    for (const p of pool) {
+      if (loads.get(p.owner)?.decision === "divert") continue;
+      if (p.seats || p.owner <= 2) open.push(p);
+      else spare.push(p);
+    }
+    if (spare.length && !open.some(p => p.seats < SOFT)) {
+      this.sql.exec("update totals set overflows=overflows+1 where id=1");
+      return spare[0].owner;
+    }
+    return place(open, hints);
+  }
+
+  // One sample can move at most one eligible actor. Never use a reported seat count, accept
+  // a caller's destination, or infer that a stale sample means a busy target is safe.
+  sample(pool, owner, reading, now) {
+    const from = pool.find(p => p.owner === owner);
+    if (!from || !from.active) return null;
+    const loads = this.loads(now), prev = loads.get(owner);
+    const load = pressure(prev?.load, { ...reading, seats: from.seats }, now);
+    if (!load) return null;
+    this.sql.exec(`insert into pressure(owner,sample) values (?,?)
+      on conflict(owner) do update set sample=excluded.sample`, owner, JSON.stringify(load));
+    const changed = prev?.changed ?? 0;
+    const action = advice(load, null, now, changed);
+    if (now - changed < 30000) return { decision: action };
+    const split = action === "split" || action === "divert";
+    for (const to of pool) {
+      if (to.owner === owner || to.seats >= SOFT) continue;
+      const dest = loads.get(to.owner);
+      if (dest && now - dest.changed < 30000) continue;
+      if (split) {
+        if (to.seats && (!dest || dest.decision === "unknown" || dest.load.peak >= 0.7 ||
+            to.seats + 2 >= from.seats)) continue;
+        if (!to.seats && from.active <= 1) continue;
+        return { decision: action, destination: to.owner };
+      }
+      if (owner > 2 && to.owner < owner && to.seats && dest && to.seats + from.seats < SEATS &&
+          advice(load, dest.load, now, changed) === "merge") return { decision: "merge", destination: to.owner };
+    }
+    return { decision: action };
+  }
+
+  moved(source, destination, now) {
+    for (const n of [source, destination]) this.sql.exec(`insert into pressure(owner,changed) values(?,?)
+      on conflict(owner) do update set changed=excluded.changed, sample=null`, n, now);
+    this.sql.exec("update totals set moves=moves+1 where id=1");
+  }
+}

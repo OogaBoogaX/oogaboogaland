@@ -1,7 +1,7 @@
 // Outside staging owners (#1485). Control comes only from the single directory. Input bypasses
 // that directory and is accepted only under a live, unfrozen lease. Keep one absolute pose per seat.
 import { DurableObject } from "cloudflare:workers";
-import { SEATS } from "./partition-policy.js";
+import { SEATS, OWNERS } from "./partition-policy.js";
 
 export const enabled = env => env.ENVIRONMENT === "staging" && env.MOVEMENT_PILOT === "1";
 export const ownerName = n => "outside-owner-" + n;
@@ -19,7 +19,7 @@ export class MovementOwner extends DurableObject {
   }
 
   #allowed(owner) {
-    return enabled(this.env) && Number.isInteger(owner) && owner >= 1 && owner <= 2 && this.ctx.id.name === ownerName(owner);
+    return enabled(this.env) && Number.isInteger(owner) && owner >= 1 && owner <= OWNERS && this.ctx.id.name === ownerName(owner);
   }
 
   // A repeat after losing an RPC reply must preserve any newer input. An unconfirmed arrival

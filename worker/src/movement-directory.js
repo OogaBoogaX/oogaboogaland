@@ -2,6 +2,8 @@
 // coordinate ranges. There is no public upgrade, socket, login or caller-chosen object name here.
 import { DurableObject, WorkerEntrypoint } from "cloudflare:workers";
 import { MovementBook } from "./movement-book.js";
+import { Balance } from "./movement-balance.js";
+import { OWNERS } from "./partition-policy.js";
 import { enabled, ownerName } from "./movement-owner.js";
 export { MovementOwner } from "./movement-owner.js";
 
@@ -16,12 +18,12 @@ export class MovementControl extends WorkerEntrypoint {
   }
 
   input(owner, moves) {
-    if (!enabled(this.env) || !this.env.MOVEMENT_OWNERS || (owner !== 1 && owner !== 2)) return disabled();
+    if (!enabled(this.env) || !this.env.MOVEMENT_OWNERS || !Number.isInteger(owner) || owner < 1 || owner > OWNERS) return disabled();
     return this.env.MOVEMENT_OWNERS.getByName(ownerName(owner)).input(owner, moves);
   }
 
   baseline(owner) {
-    if (!enabled(this.env) || !this.env.MOVEMENT_OWNERS || (owner !== 1 && owner !== 2)) return disabled();
+    if (!enabled(this.env) || !this.env.MOVEMENT_OWNERS || !Number.isInteger(owner) || owner < 1 || owner > OWNERS) return disabled();
     return this.env.MOVEMENT_OWNERS.getByName(ownerName(owner)).baseline(owner);
   }
 }
@@ -30,9 +32,36 @@ export class MovementDirectory extends DurableObject {
   #book;
   #scheduled = 0;
 
+  #init() {
+    if (this.#book) return;
+    const storage = this.ctx.storage, sql = storage.sql;
+    this.#book = new MovementBook(storage);
+    sql.exec("create table if not exists repair (id integer primary key, due integer not null, attempts integer not null, stop text, generation integer)");
+    if (this.env.DENSITY_BALANCE === "1" && this.env.MOVEMENT_OWNERS) {
+      this.#book.count = OWNERS;
+      this.#book.balance = new Balance(sql);
+    } else {
+      // Disabling automatic placement drains the old owners without forgetting active leases.
+      const high = sql.exec("select max(max(owner,coalesce(destination,0))) as n from member").one().n;
+      this.#book.count = Math.max(2, high || 0);
+      this.#book.drainAbove = 2;
+    }
+  }
+
+  // Persist intent before asking another object to freeze or install. The alarm can reconstruct
+  // the authoritative side even when the coordinator or original caller never returns.
+  async #arm(id, stop = null, generation = null) {
+    const sql = this.ctx.storage.sql;
+    sql.exec("insert or ignore into repair values (?,?,0,null,null)", id, Date.now() + 1000);
+    if (stop) sql.exec("update repair set stop=?,generation=? where id=?", stop, generation, id);
+    await this.#schedule();
+  }
+
+  #done(id) { this.ctx.storage.sql.exec("delete from repair where id=?", id); }
+
   async command(request) {
     if (!enabled(this.env) || this.ctx.id.name !== NAME) return disabled();
-    this.#book ||= new MovementBook(this.ctx.storage);
+    this.#init();
     if (!this.env.MOVEMENT_OWNERS) return this.#local(request);
     // Serialize low-frequency control transitions, never the pose stream. Owner RPCs do
     // not call back into the directory. On an uncertain reply recover from SQLite.
@@ -53,16 +82,24 @@ export class MovementDirectory extends DurableObject {
 
   async #install(a, session) {
     if (!a.ok || a.state !== "active") return a;
+    await this.#arm(a.id);
     const owner = this.#owner(a.owner);
     if (!await owner.install({ ...a, session })) return recover();
-    if (!a.awaiting) return a;
+    if (!a.awaiting) { this.#done(a.id); return a; }
     const confirmed = this.#book.command({ ...a, session, op: "confirm", transfer: a.committed }, Date.now());
     if (!confirmed.ok || !await owner.install({ ...confirmed, session })) return recover();
+    this.#done(a.id);
     return { ...confirmed, committed: a.committed };
   }
 
   async #route(q) {
     const issue = request => this.#book.command(request, Date.now());
+    if (q?.op === "counts" && this.#book.balance) {
+      const result = issue(q);
+      const repairs = this.ctx.storage.sql.exec("select count(*) as n from repair").one().n;
+      result.balancing = this.#book.balance.summary(Date.now(), repairs);
+      return result;
+    }
     if (q?.op === "counts" || q?.op === "snapshot" || q?.op === "read") return issue(q);
     if (q?.op === "renew") {
       const answer = issue(q);
@@ -70,12 +107,34 @@ export class MovementDirectory extends DurableObject {
       const rows = answer.accepted.map(id => this.#book.row(id));
       answer.accepted = await this.#owner(q.owner).extend(q.owner,
         rows.map(p => ({ id: p.id, generation: p.generation, session: p.session })), answer.expiresAt);
+      if (this.#book.balance && q.sample) {
+        const plan = this.#book.balance.sample(this.#book.pool(), q.owner, q.sample, Date.now());
+        answer.decision = plan?.decision || "unknown";
+        if (plan?.destination) {
+          const p = q.members.find(m => m?.movable === true && answer.accepted.includes(m.id) &&
+            m.session === this.#book.row(m.id)?.session && m.generation === this.#book.row(m.id)?.generation);
+          if (p) {
+            const moved = await this.#route({ op: "move", id: p.id, session: p.session, generation: p.generation,
+              owner: q.owner, destination: plan.destination, transfer: crypto.randomUUID() });
+            if (moved.ok) {
+              this.#book.balance.moved(q.owner, moved.owner, Date.now());
+              answer.moved = moved;
+            }
+            if (moved.ok || moved.code === "recover") answer.accepted = answer.accepted.filter(id => id !== p.id);
+            if (moved.code === "recover") answer.recover = p.id;
+          }
+        }
+      }
       return answer;
     }
     if (!Number.isSafeInteger(q?.id) || q.id <= 0 || typeof q.session !== "string") return { ok: false, code: "identity" };
     const prior = this.#book.row(q.id);
+    const pending = this.ctx.storage.sql.exec("select stop,generation from repair where id=?", q.id).toArray()[0];
+    if (pending?.stop && pending.generation === prior?.generation && q.op !== pending.stop && q.op !== "release")
+      return recover();
     if (q.op === "admit") {
       if (prior && q.replace === prior.generation && prior.session !== q.session && prior.until > Date.now()) {
+        await this.#arm(q.id);
         await this.#owner(prior.owner).freeze(prior);
         const result = issue(q);
         if (!result.ok) await this.#install(issue({ op: "read", id: prior.id, session: prior.session }), prior.session);
@@ -93,9 +152,11 @@ export class MovementDirectory extends DurableObject {
     if (a.generation !== q.generation || a.owner !== q.owner) return { ok: false, code: "stale" };
     const source = this.#owner(a.owner);
     if (["hold", "travel", "release"].includes(q.op)) {
+      if (q.op !== "release" && (a.state !== "active" || a.awaiting)) return issue(q);
+      await this.#arm(q.id, q.op, q.generation);
       await source.freeze(q);
       const result = issue(q);
-      if (result.ok) await source.retire(q);
+      if (result.ok) { this.#done(q.id); await source.retire(q); }
       return result;
     }
     if (q.op !== "move") return { ok: false, code: "operation" };
@@ -103,6 +164,7 @@ export class MovementDirectory extends DurableObject {
     if (!reserved.ok) return reserved;
     const prepared = issue({ ...q, op: "prepare", ticket: reserved.ticket });
     if (!prepared.ok) return recover();
+    await this.#arm(q.id);
     const last = await source.freeze(q);
     const result = last && issue({ ...q, op: "commit", ready: prepared.ready, ...last, action: a.action });
     if (!result?.ok) {
@@ -117,16 +179,32 @@ export class MovementDirectory extends DurableObject {
 
   // A disable still permits cleanup. Each read enforces expiry even when delivery of an alarm was delayed.
   async alarm() {
-    this.#scheduled = 0;
-    this.#book ||= new MovementBook(this.ctx.storage);
-    this.#book.sweep(Date.now());
-    await this.#schedule();
+    this.#init();
+    const run = async () => {
+      this.#scheduled = 0;
+      const now = Date.now(), sql = this.ctx.storage.sql;
+      this.#book.sweep(now);
+      sql.exec("delete from repair where id not in (select id from member)");
+      if (!enabled(this.env) || !this.env.MOVEMENT_OWNERS) sql.exec("delete from repair");
+      for (const job of sql.exec("select * from repair where due<=? order by due limit 4", now).toArray()) {
+        const p = this.#book.row(job.id);
+        if (!p || p.state !== "active" && job.stop !== "release") { this.#done(job.id); continue; }
+        sql.exec("update repair set attempts=attempts+1,due=? where id=?",
+          now + Math.min(8000, 1000 * 2 ** Math.min(3, job.attempts)), job.id);
+        const op = job.stop && p.generation === job.generation ? job.stop : "recover";
+        try { await this.#route({ op, id: p.id, session: p.session, owner: p.owner, generation: p.generation }); }
+        catch { /* Next alarm retries only while the lease remains valid. */ }
+      }
+      await this.#schedule();
+    };
+    return this.env.MOVEMENT_OWNERS ? this.ctx.blockConcurrencyWhile(run) : run();
   }
 
   async #schedule() {
     const storage = this.ctx.storage;
     const due = storage.sql.exec(`select min(t) as due from
-      (select min(until) as t from member union all select min(deadline) as t from member)`).one().due;
+      (select min(until) as t from member union all select min(deadline) as t from member
+        union all select min(due) as t from repair)`).one().due;
     if (!due || this.#scheduled && this.#scheduled <= due) return;
     this.#scheduled = due;
     try { await storage.setAlarm(due); }

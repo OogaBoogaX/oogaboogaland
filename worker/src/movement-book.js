@@ -160,7 +160,9 @@ export class MovementBook {
     const sql = this.storage.sql, claim = q.body.replace(/^gorilla:/, "").toLowerCase();
     if (sql.exec("select id from member where claim=? and id<>?", claim, q.id).toArray().length) return fail("claimed");
     const party = positive(q.party) ? this.row(q.party) : null;
-    const owner = p?.owner || place(this.pool(), { party: party?.state === "active" ? party.owner : 0, last: q.last, near: q.near });
+    const hints = { party: party?.state === "active" ? party.owner : 0, last: q.last, near: q.near };
+    const owner = p?.owner || (this.balance ? this.balance.admit(this.pool(), hints, now) :
+      place(this.pool().slice(0, this.drainAbove ?? this.count), hints));
     if (!owner) return fail("full");
     sql.exec(`insert or replace into member (id,session,body,claim,owner,generation,state,until)
       values(?,?,?,?,?,?,'active',?)`, q.id, q.session, q.body, claim, owner, this.next(), now + LIVE);
@@ -172,7 +174,7 @@ export class MovementBook {
     if (p.transfer && !ongoing(p, q)) return fail("busy");
     if (!p.transfer) {
       const to = this.pool().find(o => o.owner === q.destination);
-      if (!to || to.owner === p.owner) return fail("destination");
+      if (!to || to.owner === p.owner || to.owner > (this.drainAbove ?? this.count)) return fail("destination");
       if (to.seats >= SEATS) return fail("full");
       this.storage.sql.exec("update member set destination=?,transfer=?,ticket=?,deadline=? where id=?",
         to.owner, q.transfer, crypto.randomUUID(), Math.min(now + RESERVE, p.until), p.id);

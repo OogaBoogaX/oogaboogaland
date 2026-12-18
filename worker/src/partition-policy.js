@@ -1,7 +1,8 @@
 // Staging placement policy (#1485). Only the directory chooses an owner. Seats include held players,
 // returning travellers and pending arrivals. These trial thresholds are for offline comparison until calibrated.
 export const SEATS = 32, OWNERS = 32;
-const SOFT = 28, MAX_AGE = 5000, SUSTAIN = 10000, COOL = 30000, MERGE = 180000;
+export const SOFT = 28;
+const MAX_AGE = 5000, SUSTAIN = 10000, COOL = 30000, MERGE = 180000;
 const VALID = ["cpu", "tickLate", "incoming", "outgoing", "backlog", "snapshotAge"];
 
 // The Inspector adapter supplies resource usage divided by that resource's measured budget.

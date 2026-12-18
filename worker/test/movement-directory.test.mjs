@@ -180,7 +180,7 @@ test("contract: isolated staging binding is off by default, production and alter
 });
 
 // Recreate the objects on each call, sharing only their separate SQLite databases.
-function pilot() {
+function pilot(auto = false) {
   const contexts = new Map();
   const ctx = name => {
     if (!contexts.has(name)) contexts.set(name, { id: { name }, storage: storage(), blockConcurrencyWhile: fn => fn() });
@@ -203,7 +203,9 @@ function pilot() {
     } }
   };
   const service = new MovementControl({}, env);
-  return { service, send: q => service.command(q), drop(op) { lose = op; } };
+  if (auto) env.DENSITY_BALANCE = "1";
+  return { service, send: q => service.command(q), drop(op) { lose = op; },
+    alarm: () => env.MOVEMENT.getByName("outside-v1").alarm(), disable() { env.DENSITY_BALANCE = "0"; } };
 }
 
 test("contract: two private owners transfer the last accepted pose, fence stale input and survive restart", async () => {
@@ -280,4 +282,61 @@ test("contract: outside roster and voice follow one epoch while a hold retains o
   assert.equal(view.replace({ ...held, epoch: held.epoch + 1, held: [{ ...held.held[0], zone: "private" }] }), null);
   now = hold.expiresAt;
   assert.deepEqual(view.rosterView().rows, []);
+});
+
+test("contract: real owner heartbeats trigger a safe split only after sustained pressure", async t => {
+  let now = 100000;
+  t.mock.method(Date, "now", () => now);
+  const { send, service } = pilot(true);
+  const people = [];
+  for (let id = 1; id <= 6; id++) people.push({ ...await send(admit(id)), session: admit(id).session });
+  const members = people.filter(p => p.owner === 1);
+  const first = members[0];
+  first.movable = true;
+  await service.input(1, [{ ...first, sequence: 1, ...final.motion }]);
+  const renew = at => send({ op: "renew", owner: 1, members,
+    sample: { at, cpu: 0.94, incoming: 0, outgoing: 0, tickLate: 0, snapshotAge: 0, backlog: 0 } });
+  assert.equal((await renew(now)).decision, "stay");
+  assert.equal((await renew(now)).decision, "unknown");
+  now += 5000;
+  assert.equal((await renew(now)).moved, undefined);
+  now += 5000;
+  const split = await renew(now);
+  assert.equal(split.decision, "divert");
+  assert.equal(split.moved.owner, 3);
+  assert.equal(split.accepted.includes(first.id), false);
+  assert.equal((await service.baseline(3)).accepted[0].sequence, 1);
+  assert.equal((await send({ op: "counts" })).balancing.moves, 1);
+  assert.equal((await send({ ...first, op: "release" })).code, "stale");
+});
+
+test("rule: co-located admissions add capacity, and switching balancing off drains without losing owners", async () => {
+  const { send, disable } = pilot(true);
+  for (let i = 1; i <= 200; i++) assert.ok((await send(admit(i))).ok);
+  const { owners, balancing } = await send({ op: "counts" });
+  assert.equal(owners.filter(p => p.seats).length, 8);
+  assert.ok(owners.every(p => p.seats <= 28));
+  assert.equal(balancing.overflows, 6);
+  disable();
+  assert.ok((await send(admit(201))).owner <= 2);
+  assert.equal((await send({ op: "snapshot" })).members.length, 201);
+});
+
+test("contract: alarm recovers abandoned moves but never revives a revoked owner", async t => {
+  let now = 100000;
+  t.mock.method(Date, "now", () => now);
+  for (const failure of ["freeze", "install", "release"]) {
+    const { send, service, drop, alarm } = pilot(true);
+    const a = move(await send(admit(1)));
+    await service.input(1, [{ ...a, sequence: 1, ...final.motion }]);
+    drop(failure === "release" ? "freeze" : failure);
+    assert.equal((await send({ ...a, op: failure === "release" ? "release" : "move" })).code, "recover");
+    assert.equal((await send({ op: "counts" })).balancing.repairs, 1);
+    now += 1001;
+    await alarm();
+    assert.equal((await send({ op: "counts" })).balancing.repairs, 0);
+    const seats = (await service.baseline(1)).accepted.concat((await service.baseline(2)).accepted);
+    assert.equal(seats.length, failure === "release" ? 0 : 1);
+    if (seats.length) assert.equal(seats[0].owner, failure === "freeze" ? 1 : 2);
+  }
 });
