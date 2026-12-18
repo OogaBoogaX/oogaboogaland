@@ -370,6 +370,7 @@
     display: typeof q.display === "string" && q.display.length <= 50 && !/[\u0000-\u001f\u007f]/.test(q.display) && q.display.trim() ? q.display : q.login })) : []);
   // The room's last word on whom to hear, for what a move to another place keeps.
   let peersHeard = [], gensHeard = null, waitingVoice = null;
+  let wideVoice = false;
   let ws = null, retry = 0, retryTimer = 0, pingTimer = 0, unanswered = 0, hiddenTimer = 0, stopped = false;
   let probeTimer = 0, heardCount = 0, openingAt = 0;
   // The Durable Object inspector (worker/src/inspect-report.js), only while the room's welcome names its feature: why
@@ -724,7 +725,7 @@
     peersHeard = msg.peers; gensHeard = Array.isArray(msg.gens) ? msg.gens : null;
     // Linked partners who only listen hold the microphone open as the Studio's audience does there.
     const ears = Number.isSafeInteger(msg.ears) && msg.ears > 0 ? msg.peers.length + msg.ears : undefined;
-    BL.voice.setPeers(msg.peers, gensHeard, state.zone === "dsb-studio" ? msg.listeners : ears, msg.suppress === true);
+    BL.voice.setPeers(msg.peers, gensHeard, state.zone === "dsb-studio" ? msg.listeners : ears, msg.suppress === true, wideVoice);
   };
 
   const onMessage = (e) => {
@@ -906,6 +907,7 @@
       state.customHand = Array.isArray(msg.features) && msg.features.includes("hand-emoji-v1");
       if (!state.customHand) state.handEmoji = "";
       state.voiceLinks = Array.isArray(msg.features) && msg.features.includes(LINK_FEATURE);
+      wideVoice = msg.wideVoice === true;
       state.outdoorVoice = Array.isArray(msg.features) && msg.features.includes(OUTDOOR_FEATURE);
       state.audience = Array.isArray(msg.features) && msg.features.includes(BL.audience.FEATURE);
       // Hosted chats (docs/ooga-chat-hosts.md): the cloud tab lists them, and this page says when it is in one's voice.

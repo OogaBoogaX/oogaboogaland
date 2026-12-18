@@ -1479,13 +1479,15 @@
   };
 
   // Whom the room wants heard, and each one's publication count (`gens`; none from an older room).
-  const setPeers = (ids, gens = null, listeners = null, allowSuppression = false) => {
+  const setPeers = (ids, gens = null, listeners = null, allowSuppression = false, wide = false) => {
     syncPreferences();
     suppress = allowSuppression === true && !!preferenceOwner && !suppressionFailed;
     if (!suppress && demandTimer) clearDemandTimers();
     desired = ids.slice();
-    // Linked partners in Ooga Chat add to the room's own players, up to its 64 links, so the bound is the two together.
-    listenerCount = Number.isSafeInteger(listeners) && listeners >= 0 && listeners <= LISTENERS_MAX ? listeners : null;
+    // Only a Room advertising wide voice can exceed the ordinary audience
+    // bound. An invalid count must never hold a lone microphone open.
+    const limit = wide === true ? LISTENERS_MAX : 1024;
+    listenerCount = Number.isSafeInteger(listeners) && listeners >= 0 && listeners <= limit ? listeners : null;
     wantedGen.clear();
     for (let i = 0; i < ids.length; i++) wantedGen.set(ids[i], gens ? gens[i] : 0);
     for (const [id, s] of subs) hear(s, heard(id));

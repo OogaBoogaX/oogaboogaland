@@ -106,6 +106,14 @@ test("contract: explicit silence changes delivery only, a positive gain restores
   };
   runInNewContext(code + "\nObject.assign(globalThis, { setPeers, setVolume, setPlayersLevel, muteLocal, apply });", ctx);
   const ids = [2, 3, 4];
+  ctx.setPeers([], [], 1024);
+  assert.equal(ctx.listenerCount, 1024);
+  ctx.setPeers([], [], 2304, false, true);
+  assert.equal(ctx.listenerCount, 2304);
+  ctx.setPeers([], [], 2305, false, true);
+  assert.equal(ctx.listenerCount, null);
+  ctx.setPeers([], [], 1025);
+  assert.equal(ctx.listenerCount, null, "returning to ordinary voice restores its smaller bound");
   ctx.setPeers(ids, [1, 1, 1], 3, true);
   await ctx.apply(1);
   assert.deepEqual(actions.pop(), ["pull", { ids: [3, 4] }]);

@@ -45,6 +45,11 @@ an extra negotiation before speech resumes. Verify both with real devices before
 
 ## Large island receivers
 
+Only a non-copy Room with wide receivers enabled sends `wideVoice: true` in its welcome.
+The page accepts audience totals through 2,304 for that connection and through 1,024
+otherwise. Each welcome replaces this choice. The audience count controls whether a
+lone microphone stays silent and grants no right to subscribe.
+
 With `VOICE_WIDE=1` on staging, the island can admit up to 1,200 subscriptions on an existing
 receiver. The page negotiates each batch of at most 64 before requesting the next, rechecks
 withdrawals between batches and closes in batches too. A refused publication remains an error
