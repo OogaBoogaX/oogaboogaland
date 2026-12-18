@@ -86,7 +86,9 @@ export async function runCase(id, file, host) {
       if (holding) requireProof(decision.online === spec.players && placement?.run === run &&
         placement.at >= at && placement.at <= end && placement.layout === spec.layout &&
         placement.inspect === spec.inspect && placement.players === spec.players &&
-        placement.homes >= Math.ceil(spec.players / 32) && placement.owners >= Math.ceil(spec.players / 32),
+        placement.homes >= Math.ceil(spec.players / 32) && placement.owners >= Math.ceil(spec.players / 32) &&
+        (spec.layout !== "two-homes" || placement.homes === 2) &&
+        (spec.layout !== "two-owners" || placement.owners === 2),
         "Layout lost");
       at = end;
       const replies = await Promise.all(commands("heartbeat"));
