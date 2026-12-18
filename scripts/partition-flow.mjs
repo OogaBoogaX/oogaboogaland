@@ -3,7 +3,7 @@
 import "../worker/test/cloudflare-host.mjs";
 import { InteractionBook } from "../worker/src/interaction-book.js";
 import { withInteractions } from "../worker/src/interaction-service.js";
-import { recoverInteractions } from "../worker/src/interaction-recovery.js";
+import { recoverInteractions, interactionMessage } from "../worker/src/interaction-recovery.js";
 import { resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import assert from "node:assert/strict";
@@ -38,7 +38,10 @@ function context(name) {
   return objects.get(name);
 }
 
-const DirectoryWithActions = withInteractions(MovementDirectory);
+// The combined run boots the actual Worker entrypoint. Separate roots cannot
+// resolve its sibling imports, so exercise the same composition factory there.
+const DirectoryWithActions = combined ? (await source(".", "movement-interactions.js")).MovementDirectory :
+  withInteractions(MovementDirectory);
 const env = { ENVIRONMENT: "staging", MOVEMENT_PILOT: "1", INTERACTION_PILOT: "1",
   MOVEMENT: { getByName: name => new DirectoryWithActions(context(name), env) },
   MOVEMENT_OWNERS: { getByName: name => new MovementOwner(context(name), env) } };
@@ -176,11 +179,17 @@ await checks?.moved(after, moved);
 assert.deepEqual(act(grab(moved)), { ...receipt, replay: true });
 const resume = p => command({ ...p, op: "interaction", mode: "resume" });
 assert.equal((await resume(a)).code, "owner");
-let work;
-const player = { id: moved.id };
+let work, latest;
+const player = { id: moved.id, ws: {} };
 const room = { env: { MOVEMENT_CONTROL: service }, players: new Map([[player.id, player]]),
+  send(ws, frame) { assert.equal(ws, player.ws); latest = frame; },
   background: job => { work = job; }, motion: { assignment: () => moved } };
 recoverInteractions(room, player, moved);
+await work;
+assert.equal(latest.t, "action-state");
+assert.equal((await resume(moved)).results.length, 1);
+assert.deepEqual(latest.state.results[0].result, receipt);
+interactionMessage(room, player, { t: "action-reply", op: "ack", batch: latest.batch });
 await work;
 assert.ok(player.actionRecovery.confirmed);
 assert.equal(player.actionRecovery.state.action, 1);
