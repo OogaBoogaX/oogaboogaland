@@ -1,3 +1,4 @@
+import { multiplayerRuntime } from "./multiplayer-runtime.js";
 import "../../src/js/poker-treasury-layout.js";
 import "../../src/js/roller-motion.js";
 import "../../src/js/roller-guards.js";
@@ -7,7 +8,7 @@ const {lift}=globalThis.BL.pokerTreasuryLayout;
 const H=M.height,GRACE=15000,CHASE=M.warningMs;
 export const HEIGHT=H;
 // Public floor presence is the one source for roof grants, rechecks and occupation.
-export const floorRoom = env => env.ENVIRONMENT === "staging" && env.DESTINATION_ADMISSION === "1" &&
+export const floorRoom = env => multiplayerRuntime(env) && env.DESTINATION_ADMISSION === "1" &&
   env.DESTINATION_CASINO === "1" ? "emberden-casino" : "island";
 // Admission counts free chips and each sitting's spendable stack once. A pot, wager
 // or expected payout is never a stack. Read only the hosts identified by this wallet.

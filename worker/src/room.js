@@ -30,6 +30,7 @@
 // caused them, zone and host changes and voice failures as they happen, and its state with the time since its last
 // report, riding snapshots and the sweep; it adds no timer. Off, every call returns at once.
 
+import { multiplayerRuntime } from "./multiplayer-runtime.js";
 import { DurableObject } from "cloudflare:workers";
 import {
   LOCKABLE_ROOMS,
@@ -164,10 +165,10 @@ export class Room extends DurableObject {
     this.joins = new Map();
     // Staging pilot only. One pending seat per incoming account, scoped to the
     // upgrade itself. A hosted copy has its own membership and admission rules.
-    this.arrivals = !this.copy && env.ROOM && env.ENVIRONMENT === "staging" && env.DESTINATION_ADMISSION === "1" ? new Set() : null;
+    this.arrivals = !this.copy && env.ROOM && multiplayerRuntime(env) && env.DESTINATION_ADMISSION === "1" ? new Set() : null;
     this.splitCasino = !!this.arrivals && rollers.floorRoom(env) === "emberden-casino";
     // Never seat one casino per numbered island if the venue pilot is missing.
-    this.partitionedIsland = !this.copy && env.ENVIRONMENT === "staging" &&
+    this.partitionedIsland = !this.copy && multiplayerRuntime(env) &&
       (env.MOVEMENT_HOST === "partitioned" || env.MOVEMENT_HOST === "drain");
     this.venueUnavailable = this.partitionedIsland && !this.splitCasino;
     this.venue = VENUES.has(ctx?.id?.name) ? ctx.id.name : null;
