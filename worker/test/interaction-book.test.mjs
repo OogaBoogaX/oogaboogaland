@@ -3,6 +3,8 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import "./cloudflare-host.mjs";
 import { InteractionBook } from "../src/interaction-book.js";
+import { interactionService } from "../src/interaction-service.js";
+import { recoverInteractions } from "../src/interaction-recovery.js";
 const { DatabaseSync } = await import("node:sqlite");
 
 function fixture() {
@@ -306,4 +308,58 @@ test("rule: holds retain pending results, a new session cannot read them and exp
   assert.equal(db.prepare("select count(*) as n from action_delivery").get().n, 0);
   assert.equal(directory.current(a.id).action, 1);
   assert.equal(act(1).replay, true);
+});
+
+test("contract: a private resume repairs expired receipts from committed HP without revealing tokens", t => {
+  const { a, b, act, storage, directory, frame } = integrated();
+  let now = frame.at;
+  t.mock.method(Date, "now", () => now);
+  const env = { ENVIRONMENT: "staging", MOVEMENT_PILOT: "1", MOVEMENT_OWNERS: {} };
+  const host = interactionService(storage, directory, env);
+  const resume = p => host.command({ ...p, op: "interaction", mode: "resume" });
+  assert.equal(resume(a).code, "disabled");
+  env.INTERACTION_PILOT = "1";
+  assert.equal(host.command({ ...a, op: "interaction", mode: "shot" }).code, "operation");
+  assert.equal(act(1).revision, 1);
+  assert.equal(host.deadline(), now + 30000);
+  now = host.deadline();
+  host.sweep(now);
+  const state = resume(b);
+  assert.deepEqual(state.results, []);
+  assert.equal(state.encounters[0].sides[1].hp, 96);
+  assert.doesNotMatch(JSON.stringify(state), /session|tokens|test-connection/);
+  b.session = "replacement-tab-2";
+  assert.deepEqual(resume(a).encounters, []);
+  env.INTERACTION_PILOT = "0";
+  host.sweep(now + 300000);
+  assert.equal(host.deadline(), Infinity);
+});
+
+test("rule: disconnect before resume cannot ack and a lost ack reply repairs without applying a second hit", async t => {
+  const { a, b, frame, act, storage, directory } = integrated();
+  t.mock.method(Date, "now", () => frame.at);
+  const host = interactionService(storage, directory, { ENVIRONMENT: "staging", MOVEMENT_PILOT: "1",
+    MOVEMENT_OWNERS: {}, INTERACTION_PILOT: "1" });
+  act(1);
+  let work;
+  const control = { async command(q) {
+    const response = host.command(q);
+    if (q.mode === "ack") throw new Error("lost reply");
+    return response;
+  } };
+  const room = { env: { MOVEMENT_CONTROL: control }, motion: { assignment: () => b },
+    players: new Map([[b.id, b]]), background(job) { work = job; } };
+  recoverInteractions(room, b, b);
+  recoverInteractions(room, b, null);
+  await work;
+  assert.equal(b.actionRecovery, null);
+  recoverInteractions(room, b, b);
+  await work;
+  assert.equal(b.actionRecovery.state.results.length, 1);
+  assert.equal(b.actionRecovery.confirmed, undefined);
+  recoverInteractions(room, b, b);
+  await work;
+  assert.deepEqual(b.actionRecovery.state.results, []);
+  assert.equal(b.actionRecovery.state.encounters[0].sides[1].hp, 96);
+  assert.equal(host.command({ ...a, op: "interaction", mode: "resume" }).results.length, 1);
 });

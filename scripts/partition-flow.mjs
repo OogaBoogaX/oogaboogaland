@@ -2,6 +2,8 @@
 // local checkout roots as arguments, movement first, delivery second. No credentials or sockets.
 import "../worker/test/cloudflare-host.mjs";
 import { InteractionBook } from "../worker/src/interaction-book.js";
+import { withInteractions } from "../worker/src/interaction-service.js";
+import { recoverInteractions } from "../worker/src/interaction-recovery.js";
 import { resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import assert from "node:assert/strict";
@@ -36,8 +38,9 @@ function context(name) {
   return objects.get(name);
 }
 
-const env = { ENVIRONMENT: "staging", MOVEMENT_PILOT: "1",
-  MOVEMENT: { getByName: name => new MovementDirectory(context(name), env) },
+const DirectoryWithActions = withInteractions(MovementDirectory);
+const env = { ENVIRONMENT: "staging", MOVEMENT_PILOT: "1", INTERACTION_PILOT: "1",
+  MOVEMENT: { getByName: name => new DirectoryWithActions(context(name), env) },
   MOVEMENT_OWNERS: { getByName: name => new MovementOwner(context(name), env) } };
 const service = new MovementControl({}, env);
 const storage = context("outside-v1").storage;
@@ -171,8 +174,24 @@ assert.equal(moved.owner, observer.owner);
 await deliver(after, moved, observer);
 await checks?.moved(after, moved);
 assert.deepEqual(act(grab(moved)), { ...receipt, replay: true });
+const resume = p => command({ ...p, op: "interaction", mode: "resume" });
+assert.equal((await resume(a)).code, "owner");
+let work;
+const player = { id: moved.id };
+const room = { env: { MOVEMENT_CONTROL: service }, players: new Map([[player.id, player]]),
+  background: job => { work = job; }, motion: { assignment: () => moved } };
+recoverInteractions(room, player, moved);
+await work;
+assert.ok(player.actionRecovery.confirmed);
+assert.equal(player.actionRecovery.state.action, 1);
+assert.equal(player.actionRecovery.state.held.slot, 0);
+assert.deepEqual(player.actionRecovery.state.results[0].result, receipt);
+assert.deepEqual((await resume(moved)).results, []);
+assert.equal((await resume(observer)).results[0].result.code, "version");
+recoverInteractions(room, player, null);
+assert.equal(player.actionRecovery, null);
 for (const p of after.members) assert.ok((await command({ ...p, op: "release" })).ok);
-encounters.sweep(Date.now());
+await env.MOVEMENT.getByName("outside-v1").alarm();
 await checks?.drain(await command({ op: "snapshot" }));
 assert.equal(encounters.prop(0, Date.now()).holder, null);
 assert.ok((await command({ op: "counts" })).owners.every(p => p.seats === 0));

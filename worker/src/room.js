@@ -46,6 +46,7 @@ import {
 } from "./protocol.js";
 import { randomToken, sha256Hex } from "./crypto.js";
 import { getPlayer } from "./db.js";
+import { recoverInteractions } from "./interaction-recovery.js";
 import { deliverHighscores } from "./highscore-store.js";
 import { sfuClient, turnCredentials } from "./sfu.js";
 import { STUDIO_TRANSPORT, STUDIO_ZONE, studioState, studioHostAllowed, studioCanSpeak, studioPosition, studioSeatAllowed, studioSource } from "./studio-policy.js";
@@ -2456,6 +2457,11 @@ export class Room extends DurableObject {
     this.followers = followers;
     this.crewFollowers = crew;
     this.broadcast({ t: "host", id, followers, crew });
+  }
+
+  actionMovement(p, assignment) {
+    if (this.env?.ENVIRONMENT === "staging" && this.env.INTERACTION_PILOT === "1")
+      recoverInteractions(this, p, assignment);
   }
 
   // The host's frame of the island's loose props that move (src/js/prop-sync.js): taken only from the current host,

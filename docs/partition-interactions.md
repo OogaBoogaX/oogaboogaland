@@ -53,8 +53,23 @@ The pilot allows 32 outstanding results per recipient session and 32,768 overall
 effect, lack of space returns `delivery-full` without advancing the action number. Drain and retry
 against a fresh authoritative step. Results expire after 30 seconds. Cleanup also removes permanently
 retired sessions, including targets that never sent a command. Expiry leaves the action watermark
-in place. After a longer outage the host needs current authoritative state, including an encounter
-snapshot before restoring a duel. Only synthetic accounts participate in this offline pilot.
+in place. After a longer outage the host recovers the current held slot and encounter HP from a
+replacement snapshot. Only synthetic accounts participate in the local checks.
+
+## Staging connection recovery
+
+The private staging service can export `withInteractions(MovementDirectory)` from the composition
+in `worker/src/interaction-service.js`. Enable `INTERACTION_PILOT=1` on both sides only alongside
+the #1485 staging movement pilot with its owner binding. Nothing enables this in deployment config.
+Each confirmed assignment calls `Room.actionMovement`. The Room reads a snapshot from the same
+writer through `MOVEMENT_CONTROL`, installs it in memory for that connection, then acknowledges
+exact delivery numbers in one batch. An acknowledgement confirms the Room received the data,
+without implying delivery to a browser. No authority is granted to submit actions or supply frames.
+
+A transfer or loss invalidates the previous read immediately. Renewals repair lost replies. No hit
+is applied twice because the shadow replaces its state with the current authoritative HP. The
+directory alarm sweeps due leases, receipts and encounters even when new commands are disabled.
+Existing island damage and prop simulation remain separate pending the authoritative server feed.
 
 ## Remaining evidence
 

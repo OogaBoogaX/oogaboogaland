@@ -78,6 +78,8 @@ export class InteractionBook {
     sql.exec(`create table if not exists encounter (
       id integer primary key, until integer not null, state text not null)`);
     sql.exec("create index if not exists encounter_due on encounter(until)");
+    sql.exec("create index if not exists encounter_a on encounter(json_extract(state,'$.sides[0].id'))");
+    sql.exec("create index if not exists encounter_b on encounter(json_extract(state,'$.sides[1].id'))");
   }
 
   // Internal owner reads only. A new owner of the same session can catch up
@@ -94,14 +96,44 @@ export class InteractionBook {
     });
   }
 
+  // A resume is a replacement snapshot, including after the delivery window expires.
+  // No await between the receipt read and snapshot. Never replay a hit into current HP.
+  resume(q, now) {
+    const pending = this.pending(q, now);
+    if (!pending.ok) return pending;
+    const sql = this.storage.sql, encounters = [];
+    const rows = sql.exec(`select id,state,until from encounter where until>? and
+      (json_extract(state,'$.sides[0].id')=? or json_extract(state,'$.sides[1].id')=?)`, now, q.id, q.id);
+    for (const row of rows.toArray()) {
+      const state = JSON.parse(row.state);
+      if (state.sides.some(p => {
+        const member = this.movement.current(p.id);
+        return member?.session !== p.session || member.expiresAt <= now;
+      })) continue;
+      encounters.push({ id: row.id, until: row.until, revision: state.revision,
+        sides: state.sides.map(p => ({ id: p.id, hp: p.hp })) });
+    }
+    const held = sql.exec("select slot,version,until from prop where holder=? and session=? and until>?",
+      q.id, q.session, now).toArray()[0];
+    return { ...pending, action: this.movement.current(q.id).action, held: held || null, encounters };
+  }
+
   // A late or repeated acknowledgement can never skip another result.
   ack(q, delivery, now) {
-    if (!this.movement || !identity(q) || !positive(delivery) || !serial(now)) return fail("identity");
+    const result = this.acknowledge(q, [delivery], now);
+    return result.ok ? { ok: true, removed: !!result.removed } : result;
+  }
+
+  acknowledge(q, deliveries, now) {
+    if (!this.movement || !identity(q) || !serial(now) || !Array.isArray(deliveries) ||
+        !deliveries.length || deliveries.length > DELIVERY_WINDOW || !deliveries.every(positive)) return fail("identity");
     return this.storage.transactionSync(() => {
       if (!active(this.movement.current(q.id), q, now)) return fail("owner");
+      const placeholders = deliveries.map(() => "?").join(",");
       const rows = this.storage.sql.exec(`delete from action_delivery
-        where delivery=? and id=? and session=? and until>? returning delivery`, delivery, q.id, q.session, now).toArray();
-      return { ok: true, removed: rows.length === 1 };
+        where id=? and session=? and until>? and delivery in (${placeholders}) returning delivery`,
+        q.id, q.session, now, ...deliveries).toArray();
+      return { ok: true, removed: rows.length };
     });
   }
 
@@ -179,6 +211,10 @@ export class InteractionBook {
 
   #retire(id, session) {
     const sql = this.storage.sql;
+    sql.exec(`delete from encounter where
+      (json_extract(state,'$.sides[0].id')=? and json_extract(state,'$.sides[0].session')=?) or
+      (json_extract(state,'$.sides[1].id')=? and json_extract(state,'$.sides[1].session')=?)`,
+      id, session, id, session);
     sql.exec("delete from last_action where id=? and session=?", id, session);
     sql.exec("delete from action_delivery where id=? and session=?", id, session);
     sql.exec("update prop set holder=null,session=null,until=null,version=version+1 where holder=? and session=?", id, session);
