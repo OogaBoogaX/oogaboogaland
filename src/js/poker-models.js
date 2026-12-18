@@ -9,7 +9,7 @@
   // its hip (the leg's pivot, the root) 0.455 m up, the shin folding when the thigh swings forward to sit. The tables and
   // chairs are built for that body: the felt at FELT_Y and the padded rail's top at RAIL_TOP, the chair's seat at
   // SEAT_TOP. `sitY(height)` is the standard body's hip and the height every body reports to the room.
-  // At a poker table `tableSitY` fits the articulated legs to the cushion instead.
+  // At a poker table `tableSitY` fits the articulated legs to the cushion and lifts short sitters above the rail.
   // The dealers and every other clanker in the room stand at DEALER_SCALE, full size: clankers.js's `SCALE`, 1, as on the island.
   const FELT_Y = 0.78, RAIL_TOP = 0.915, SEAT_TOP = 0.47, SIT_HIP = 0.155, DEALER_SCALE = 1;
   const sitY = height => SEAT_TOP + SIT_HIP * height;
@@ -59,7 +59,7 @@
   // The two seated thighs mirror each other. After the hip's quarter turn, local z is up
   // and -y is forward. Measure under the hip, short of the knee, once per shared mesh.
   const seatHeights = new WeakMap();
-  const tableSitY = cave => {
+  const hipOnSeat = cave => {
     if (!cave.parts.shinR) return sitY(cave.traits.height);
     const leg = cave.parts.legR.skins.seated, known = seatHeights.get(leg);
     if (known !== undefined) return known;
@@ -72,6 +72,21 @@
     seatHeights.set(leg, y);
     return y;
   };
+  // A sitter whose eyes would sit lower than MIN_EYE, from the pilot's eye estimate (the middle of the head mesh's
+  // front) at the chair's downward look, sits on a booster cushion that far up. Measured from the unposed build, so
+  // the cushion stays still through glances, blinks and peeks; a wardrobe swap can change both the eyes and the legs.
+  const SEAT_PITCH = -0.32, MIN_EYE = RAIL_TOP + 0.30;
+  const eyeCos = Math.cos(SEAT_PITCH), eyeSin = Math.sin(SEAT_PITCH);
+  const seatLift = cave => {
+    if (cave.seatBuild === cave.template) return cave.seatLift;
+    const head = cave.template.parts.head, bounds = cave.gunHeadBounds;
+    const eye = head.position.y + bounds.center[1] * head.scale.y * eyeCos + bounds.max[2] * head.scale.z * eyeSin;
+    cave.seatBuild = cave.template;
+    cave.seatFwd = undefined;
+    return cave.seatLift = Math.max(0, MIN_EYE - hipOnSeat(cave) - eye);
+  };
+  const tableSitY = cave => hipOnSeat(cave) + seatLift(cave);
+  const tableEyeY = cave => seatLift(cave) > 0 ? MIN_EYE : hipOnSeat(cave) + 0.85 * cave.traits.height;
   const undersideAt = r => {
     for (let k = 1; k < STONE_UNDER.length; k++) if (r <= STONE_UNDER[k][0]) { const a = STONE_UNDER[k - 1], b = STONE_UNDER[k]; return a[1] + (b[1] - a[1]) * (r - a[0]) / (b[0] - a[0]); }
     return Infinity;
@@ -89,6 +104,7 @@
     return false;
   };
   const seatFwd = cave => {
+    const cushion = SEAT_TOP + seatLift(cave);
     if (cave.seatFwd !== undefined) return cave.seatFwd;
     // Measured in the sitting pose at the origin, whatever the figure is doing, and put back as it was.
     const r = cave.root, p = cave.parts, x = r.position.x, y = r.position.y, z = r.position.z, yaw = r.rotation.y, q = r.quaternion;
@@ -111,7 +127,7 @@
       const m = n.world;
       for (let i = 0; i < v.length; i += 3) {
         const lx = m[0] * v[i] + m[4] * v[i + 1] + m[8] * v[i + 2] + m[12], ly = m[1] * v[i] + m[5] * v[i + 1] + m[9] * v[i + 2] + m[13];
-        if (ly < SEAT_TOP - 1e-3 && Math.abs(lx) <= SEAT_HALF) back = Math.min(back, m[2] * v[i] + m[6] * v[i + 1] + m[10] * v[i + 2] + m[14]);
+        if (ly < cushion - 1e-3 && Math.abs(lx) <= SEAT_HALF) back = Math.min(back, m[2] * v[i] + m[6] * v[i + 1] + m[10] * v[i + 2] + m[14]);
       }
     });
     r.position.x = x; r.position.y = y; r.position.z = z; r.rotation.y = yaw; r.quaternion = q;
@@ -791,6 +807,9 @@
     const signY=7.25,title=yield* at(() => BL.pokerIce.sign(lite,signY));
     const built = {
       shell: K.staticMesh(M.merge(...shell)), rods: K.staticMesh(M.merge(...rods)), bars, shade, chair: yield* at(ornateChair), jacket,
+      // A booster cushion, unit height from the seat up; every chair shares the velvet and brass mesh.
+      booster: M.merge(box(.64, .81, .43, "#622238", 0, .405), flat(.65, .035, .44, GOLD, 0, .805),
+        box(.66, .18, .45, OXBLOOD, 0, .91)),
       sleeve: box(0.4, 0.78, 0.43, "#292f33", 0, -0.29, 0.025),
       cuff: box(0.41, 0.12, 0.44, "#e6e1ce", 0, -0.73, 0.025),
       base: yield* at(pedestal), stone: yield* at(stoneTop), rim: yield* at(rail), felt: disk(1, FELT_Y - 0.02, FELT_Y, T.felt), pinstripe: yield* at(inlay), slots: yield* at(slotOutlines),
@@ -966,6 +985,8 @@
     const chairs = [], chips = [], backs = [];
     for (let j = 0; j < SEATS.length; j++) {
       const s = SEATS[j], z = ZONES.seats[j], chair = node(chairGeometry, s.tuckX, 0, s.tuckZ); chair.rotation.y = s.yaw; chairs.push(chair); S.addChild(group, chair);
+      const booster = chair.booster = node(geo.booster, 0, SEAT_TOP, SEAT_FRONT - .225);
+      booster.visible = false; S.addChild(chair, booster);
       const pile = onFelt(geo.chip, z.stack.x, FELT_Y + 0.01, z.stack.z); pile.visible = false; chips.push(pile); S.addChild(group, pile);
       const cards = S.createNode({ position: { x: z.cards.x, y: FELT_Y + CARD_LIFT, z: z.cards.z }, rotation: { x: 0, y: z.cards.yaw, z: 0 } });
       S.addChild(cards, ...pairOnFelt(geo.back)); cards.visible = false; backs.push(cards); S.addChild(group, cards);
@@ -1477,5 +1498,5 @@
   BL.pokerModels = { LIGHTNING, CHANDELIER_LIGHT_Y, CHANDELIER_SLOT, HALL_SLOTS, TABLE_K, CARD_K, CARD_W, CARD_L, CHIP_R, BOARD_GAP, BOARD_PITCH, FELT_A, FELT_B, RAIL_A, RAIL_B, TOP_A, TOP_B, WALK_A, WALK_B, EDGE_A, EDGE_B, TABLE_HX, TABLE_HZ, CHAIR_RADIUS,
     PLAQUE_HW, PLAQUE_HD, CHAIR_TUCK, CHAIR_SEATED, CHAIR_OUT, HIP_FWD, ZONES, ZONE_RING, DEALER_Z, DEAL_FROM, DEAL_RUN, FELT_Y, RAIL_TOP, SEAT_TOP, SIT_HIP, DEALER_SCALE, sitY, BEAD_Y, TABLES, BLACKJACK, GAMES, SEATS,
     SIGN_X, SIGN_Z, SIGN_YAW, STAND_X, STAND_Z, STAND_Y, FOUNDER, REAR_WALL_Z, PORTAL_Z, EXIT_Z, FURNITURE, HIGH_ROLLER, geometry, geometrySteps, card, CARD_LIFT, cardRise, riseCards, build, roomSteps, buildTable, dealerAgent, holidays, walkable, planWalkable, crosses, setLite, nearestClear, setClimber, surfaceAt,
-    chairOut, seatChair, stepChairs, chairHip, seatFwd, tableSitY, SEAT_FRONT, SEAT_HALF, CLUB_LIGHTS, COLONNADE, LOUNGE_LIGHTS, GAME_LIGHTS, spots, bendKnees, spectatorLegs, sitPose, standPose };
+    chairOut, seatChair, stepChairs, chairHip, seatFwd, tableSitY, tableEyeY, seatLift, SEAT_FRONT, SEAT_HALF, CLUB_LIGHTS, COLONNADE, LOUNGE_LIGHTS, GAME_LIGHTS, spots, bendKnees, spectatorLegs, sitPose, standPose };
 })();

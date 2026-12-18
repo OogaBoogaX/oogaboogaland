@@ -84,6 +84,8 @@
     ...[-1, 1].map((s) => turned(box({ w: 0.14, h: 0.04, d: 0.26, color: C.black }), 0.6, 0, 0.36, -0.75, s * 0.14)),
     box({ w: 0.4, h: 0.08, d: 0.36, color: C.black, offset: { y: 0.34, z: 0.3 } })
   ));
+  const shortRest = own(() => merge(...[-1, 1].map(s => box({ w: .15, h: .055, d: .21, color: C.frame, offset: { x: s * .13 } }))));
+  const crankMount = own(() => box({ w: .07, h: .08, d: .29, color: C.amber }));
   const rowHandle = own(() => box({ w: 0.5, h: 0.04, d: 0.05, color: C.black }));
   // The bench's padded halves, a seat each, on its frame.
   const benchPad = own(() => box({ w: 0.78, h: 0.1, d: 0.42, color: C.frame }));
@@ -246,7 +248,9 @@
     let i = 0;
     for (const z of BIKE_Z) for (const x of BIKE_X) {
       const seat = K.seat(x, z + SADDLE.z, Math.PI, SADDLE.y, 0, BACK);
+      seat.grip = { x: .22, y: .103, z: .58 };
       K.node("bike" + i, bike(), x, 0, z, { target: { kind: "chair", tip: "Exercise bike", radius: 0.8, index: seat.index } });
+      K.node("mount" + i, crankMount(), 0, .565, .025, { parent: "bike" + i });
       K.node("crank" + i, crank(), 0, 0.33, 0.05, { parent: "bike" + i, rx: i * 0.9 });
       K.node("screen" + i, pictures.idle, 0, 1.045, -0.395, { parent: "bike" + i, rx: -0.35, glow: true });
       K.solid({ x, z, hx: 0.28, hz: 0.56 });
@@ -255,8 +259,9 @@
     // The hashing picture, kept with the room's geometry (hidden here) for the first bike ridden.
     K.node("hashing", pictures.active, 0, -2, 0, { glow: true });
     // The rowing machine on the right, a seat facing the front.
-    K.seat(ROWER.x, ROWER.z + 0.3, Math.PI, 0.38, 0, 1.9);
+    K.seat(ROWER.x, ROWER.z + 0.3, Math.PI, 0.38, 0, 1.9).grip = { x: .21, y: .093, z: .58 };
     K.node("rower", rower(), ROWER.x, 0, ROWER.z, { target: { kind: "chair", tip: "Rowing machine", radius: 1, index: ROW_SEAT } });
+    K.node("shortRest", shortRest(), 0, .18, .01, { parent: "rower" });
     K.node("rowHandle", rowHandle(), 0, 0.55, -0.95, { parent: "rower" });
     K.solid({ x: ROWER.x, z: ROWER.z - 0.13, hx: 0.3, hz: 1.3 });
     // The treadmills along the left wall: a deck to jump up and stand on, the console's end in the way.
@@ -302,7 +307,8 @@
   // What moves: a ridden bike's cranks and its screen hashing, and the rower's handle while someone rows.
   const animate = (nodes, built) => {
     const pictures = screens(), canvas = pictures.active.imageSurface.canvas.getContext("2d"), bikes = [];
-    for (let i = 0; i < BIKES; i++) bikes.push({ crank: nodes["crank" + i], screen: nodes["screen" + i], seat: built.seats[i], on: false });
+    for (let i = 0; i < BIKES; i++) bikes.push({ mount: nodes["mount" + i], crank: nodes["crank" + i], screen: nodes["screen" + i], seat: built.seats[i], on: false });
+    for (const b of bikes) { b.seat.crank = b.crank; b.mount.visible = false; }
     nodes.hashing.visible = false;
     const handle = nodes.rowHandle, rowSeat = built.seats[ROW_SEAT];
     // The hashing screen moves on a line every quarter second; a fake block turns up every 24 lines of pedalling
@@ -313,7 +319,15 @@
         let riding = false;
         for (let i = 0; i < bikes.length; i++) {
           const b = bikes[i], on = !!b.seat.sitter;
-          if (on !== b.on) { b.on = on; b.screen.geometry = on ? pictures.active : pictures.idle; }
+          if (on !== b.on) {
+            b.on = on; b.screen.geometry = on ? pictures.active : pictures.idle;
+            const short = !!b.seat.sitter && BL.models.deepBody(b.seat.sitter);
+            b.mount.visible = short;
+            b.crank.scale.x = short ? .62 : 1;
+            b.crank.scale.y = b.crank.scale.z = short ? .31 : 1;
+            b.crank.position.y = short ? .565 : .33;
+            b.crank.position.z = short ? -.105 : .05;
+          }
           if (on) { b.crank.rotation.x -= dt * CADENCE; riding = true; }
         }
         if (riding) {
@@ -328,7 +342,11 @@
         }
         // The rower's handle: pulled to the chest and let back while the seat is taken, home otherwise.
         row = rowSeat.sitter ? row + dt * 2.2 : 0;
-        handle.position.z = -0.95 + 0.7 * (0.5 - 0.5 * Math.cos(row));
+        nodes.shortRest.visible = !!rowSeat.sitter && BL.models.deepBody(rowSeat.sitter);
+        if (nodes.shortRest.visible) {
+          rowSeat.grip.z = .61 + .085 * Math.cos(row);
+          handle.position.z = .3 - rowSeat.grip.z;
+        } else handle.position.z = -0.95 + 0.7 * (0.5 - 0.5 * Math.cos(row));
       }
     };
   };

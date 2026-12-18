@@ -378,7 +378,9 @@
       const { cave } = entry, gaits = BL.crew, GAIT = gaits.GAIT;
       const parts = cave.parts, v = rec.visual;
       if (v && rec.visualBody) {
-        const gait = v[17], ladder = gait >= 2000;
+        // 1100 to 1199: seated on a deep body's cushion of that many centimetres (crew.js `seatPad`).
+        const gait = v[17], ladder = gait >= 2000, padded = gait >= 1100 && gait <= 1199;
+        if (padded || cave.padLift) gaits.seatPad(cave, padded ? (gait - 1100) / 100 : 0);
         if (gait >= 1 && gait <= 629 || ladder) {
           const phase = (ladder ? gait - 2000 : gait - 1) / 100;
           if (rec.visualAt !== entry.gaitAt) {
@@ -390,8 +392,8 @@
           if (!ladder && (v[19] || v[20])) gaits.poseCloseWalk(cave, v[19] / 100, v[20] === 1);
         } else {
           gaits.poseGait(cave, gait === 1000 ? GAIT.fly : gait === 1001 ? GAIT.fall : GAIT.stand);
-          if (parts.shinR && (gait === 1002 || gait === 1003)) {
-            BL.bodyFrameV2.poseSeatedLegs(parts, gait === 1002 ? "seated" : "ground");
+          if (parts.shinR && (gait === 1002 || gait === 1003 || padded)) {
+            BL.bodyFrameV2.poseSeatedLegs(parts, gait === 1003 ? "ground" : "seated");
             parts.armL.rotation.x = parts.armR.rotation.x = BL.bodyFrameV2.restArm;
           }
           entry.gaitAt = NaN; entry.gaitPhase = entry.gaitRate = 0;

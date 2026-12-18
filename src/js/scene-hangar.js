@@ -533,7 +533,7 @@
     addChild(root, body, createNode({ geometry: FL.mast() }), inner, createNode({ geometry: FL.fittings() }), lit,
       ...wheels, carriage, ...links, steering, stick, needle, speedo, beacon, button, cover, key, screen, ...doors, ...decals.body.map(picture));
     const sn = Math.sin(turn), cs = Math.cos(turn), [, sy, sz] = P.seat.map((v) => v * FL.SCALE);
-    const seat = { x: x + sz * sn, y: sy + FL.CUSHION * FL.SCALE, z: z + sz * cs, ry: turn + Math.PI, floor: 0, sitter: null, walkAt: { x: 0, z: 0 } };
+    const seat = { frontClearance: .4, grip: { x: .24, y: .213, z: .775 }, counterHeight: sy + FL.CUSHION * FL.SCALE + .21, x: x + sz * sn, y: sy + FL.CUSHION * FL.SCALE, z: z + sz * cs, ry: turn + Math.PI, floor: 0, sitter: null, walkAt: { x: 0, z: 0 } };
     const f = { root, body, wheels, inner, carriage, links, lift: 0, liftTo: -1, lifting: false, stick, needle, speedo, steering, helm, steer: 0, speed: 0, side: 1, getInZ: 0, beacon, button, cover, doors, key, screen, lit, seat, x, z, sn, cs, buttonY: P.button[1], pressT: -1, on: false, startT: -1, keyTo: 0, sweep: 0 };
     // Space in the seat starts it; running, Space gets out (and switches it off) beside the cab wherever it stands.
     seat.act = () => {
@@ -754,7 +754,12 @@
     // The seat with it, and the Ooga in it.
     const sz = P.seat[2] * S, seat = f.seat;
     seat.x = nx + sz * f.sn; seat.z = nz + sz * f.cs; seat.ry = nt + Math.PI;
-    if (seat.sitter) { seat.sitter.root.position.x = seat.x; seat.sitter.root.position.z = seat.z; seat.sitter.root.rotation.y = seat.ry; }
+    if (seat.sitter) {
+      const forward = BL.models.deepBody(seat.sitter) ? seat.frontClearance : 0;
+      seat.sitter.root.position.x = seat.x - f.sn * forward;
+      seat.sitter.root.position.z = seat.z - f.cs * forward;
+      seat.sitter.root.rotation.y = seat.ry;
+    }
     for (let i = 0; i < 4; i++) f.wheels[i].rotation.x -= d / ((i < 2 ? P.frontR : P.rearR) * S);
   };
   // The beacon's light while it turns, a spot out along its beam (its reflector's axis, the node's x), into `slot`; how

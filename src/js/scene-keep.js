@@ -657,7 +657,7 @@
       s.halls.push({ at: h, roof, ceiling, walls });
     }
     // The seats, as the crew sits its player in one.
-    s.seats = L.SEATS.map((q) => ({ kind: "chair", x: q.x, y: q.y, z: q.z, floor: q.floor, ry: q.ry, ground: false, sitter: null, walkAt: q.walk }));
+    s.seats = L.SEATS.map((q, i) => ({ kind: "chair", counterHeight: i < 3 ? 1.14 : i < 9 ? .85 : 0, frontClearance: i < 9 ? 0 : .16, x: q.x, y: q.y, z: q.z, floor: q.floor, ry: q.ry, ground: false, sitter: null, walkAt: q.walk }));
   };
   // The alchemist's brew: bubbles welling up over each cauldron and bursting, each on its own clock, only while the
   // view is near enough to see them.
@@ -7471,7 +7471,7 @@
     s.helmCam = { on: false, ship: null, h: 30, show: 30, mix: 0, quiet: 0, held: false, px: 0, py: 0, pz: 0, tx: 0, ty: 0, tz: 0 };
     // The seat of a ship's gun this visitor mans (`manShipGun`), one for the page, moved to the gun.
     s.gunner = null;
-    s.gunSeat = { kind: "shipgun", x: 0, y: 0, z: 0, floor: 0, ry: 0, ground: false, sitter: null, walkAt: { x: 0, z: 0 }, lockMovement: false, keepEquipment: true, allowWeapons: true, act: () => { leaveShipGun(); return true; } };
+    s.gunSeat = { kind: "shipgun", counterHeight: .67, x: 0, y: 0, z: 0, floor: 0, ry: 0, ground: false, sitter: null, walkAt: { x: 0, z: 0 }, lockMovement: false, keepEquipment: true, allowWeapons: true, act: () => { leaveShipGun(); return true; } };
     // The Oogas' ships: the shipyard's three stands, moored there as scenery (a visitor's own ship is put out from a
     // dock's boat menu, `launch`, and the stands' helms are nobody's), the visitors' own (`s.pool`), and the castle's
     // guards and the rowboat's escorts, which keep to their duty and are nobody's to sail (`npc`).
@@ -8783,7 +8783,9 @@
     gunStand(w, G.gun, GUNNER_AT);
     st.x = GUNNER_AT.x; st.y = GUNNER_AT.y; st.z = GUNNER_AT.z; st.ry = GUNNER_AT.ry; st.floor = GUNNER_AT.y;
     const p = cave.root.position;
-    p.x = st.x; p.z = st.z; p.y = st.y + cave.traits.height * 0.08; cave.root.rotation.y = st.ry;
+    p.x = st.x; p.z = st.z;
+    p.y = st.y + (cave.seatPad?.visible ? cave.seatPad.scale.y * .5 - cave.seatPad.position.y : cave.traits.height * .08);
+    cave.root.rotation.y = st.ry;
     const fx0 = camera.target.x - camera.position.x, fy0 = camera.target.y - camera.position.y, fz0 = camera.target.z - camera.position.z, flat = Math.hypot(fx0, fz0);
     if (flat < 1e-4) return;
     const side = G.gun.c > 0 ? 1 : -1;

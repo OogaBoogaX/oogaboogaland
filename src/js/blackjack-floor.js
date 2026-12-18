@@ -318,6 +318,8 @@
       if (hallFixtures) node(root, cable);
       for (const s of seats) {
         const chair = node(root, kit.chair, s.x, 0, s.z); chair.rotation.y = s.yaw; chairs.push(chair);
+        chair.booster = node(chair, kit.booster, 0, PM.SEAT_TOP, .045);
+        chair.booster.visible = false;
         wagers.push([]);
       }
       const agent = hallFixtures ? PM.dealerAgent(root, kit, DEALER) : null;

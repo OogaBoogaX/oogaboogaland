@@ -237,7 +237,7 @@
       // standing up leaves it at `back` behind it.
       seat: (x, z, heading, y = 0.5, floor = 0, back = 1.35, kind = "chair") => {
         const p = at(x, floor, z), ry = K.yaw(heading), sx = Math.sin(ry), sz = Math.cos(ry);
-        const seat = { kind, index: into.seats.length, x: p.x, y: floor + y, z: p.z, floor, ry, sitter: null, walkAt: { x: p.x - sx * back, z: p.z - sz * back } };
+        const seat = { kind, sphereRoom: into.room.kind, index: into.seats.length, x: p.x, y: floor + y, z: p.z, floor, ry, sitter: null, walkAt: { x: p.x - sx * back, z: p.z - sz * back } };
         into.seats.push(seat);
         return seat;
       },

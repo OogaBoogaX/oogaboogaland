@@ -241,7 +241,8 @@
       const { head, torso } = cave.parts, h = cave.traits.height, own = cave.headOpen || head.geometry;
       if (!measure(BOX, own)) { BOX[0] = -0.28 * h; BOX[1] = 0.28 * h; BOX[2] = 0; BOX[3] = 0.56 * h; BOX[4] = -0.3 * h; BOX[5] = 0.3 * h; }
       const yS = measure(TOP, torso.geometry) ? torso.position.y + TOP[3] - head.position.y : 0;
-      const y0 = cm(yS - CHIN * h), y1 = cm(yS + Math.min(TALL * h, (BOX[3] - yS) * BROW)), zc = cm((BOX[4] + BOX[5]) / 2), hx = Math.max(-BOX[0], BOX[1]), hz = BOX[5] - zc;
+      const fruit = BL.models.deepBody(cave);
+      const y0 = cm(fruit ? -.13 * h : yS - CHIN * h), y1 = cm(fruit ? .51 * h : yS + Math.min(TALL * h, (BOX[3] - yS) * BROW)), zc = cm((BOX[4] + BOX[5]) / 2), hx = Math.max(-BOX[0], BOX[1]), hz = BOX[5] - zc;
       const k = (own && own.verts ? clears(own, hx, hz, zc, y0, y1) : 1) * SAG, a = cm(hx * k + CLEAR), f = cm(hz * k + CLEAR), key = `${a}/${f}/${zc}/${y0}/${y1}`;
       let made = visors.get(key);
       if (!made) visors.set(key, made = visorOf(a, f, zc, y0, y1));
@@ -294,7 +295,7 @@
       const children = node.children;
       for (let i = 0; i < children.length; i++) {
         const child = children[i];
-        if (!child.visible || suit.body.has(child) || child === suit.glass || child === suit.frame) continue;
+        if (!child.visible || child.seatSupport || suit.body.has(child) || child === suit.glass || child === suit.frame) continue;
         child.visible = false;
         stripped.push(child);
       }
