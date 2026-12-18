@@ -620,6 +620,8 @@ test("contract: stage ownership is current before a fresh or resumed welcome", a
 test("rule: an anchor reply after cancellation cannot move voice or drop the newer connection", async () => {
   const { island, join } = await host();
   await join(7);
+  const transfers = [];
+  island.world = { ...island.world, on: true, depart: (p, zone) => transfers.push([p.login, zone]) };
   const old = island.players.get(7), pending = Promise.withResolvers(), reserved = [];
   island.authority = { depart: () => pending.promise };
   island.reserveVoiceTransfer = (...args) => reserved.push(args);
@@ -630,9 +632,11 @@ test("rule: an anchor reply after cancellation cannot move voice or drop the new
   assert.equal(await release, false);
   assert.equal(island.players.get(7), old);
   assert.equal(reserved.length, 0);
+  assert.deepEqual(transfers, []);
   const next = await island.departureOffer(7, key);
   assert.equal(await island.releaseDeparture(7, next, key, "arcade"), true);
   assert.deepEqual(reserved, [[old, key, "arcade"]]);
+  assert.deepEqual(transfers, [[old.login, old.zone]]);
 });
 
 test("rule: a timed-out release is canceled at source before another upgrade can use the seat", async () => {

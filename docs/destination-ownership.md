@@ -120,6 +120,13 @@ for an in-progress retirement. Only a confirmed absence permits admission.
 Each admission RPC has a three-second deadline. A failed confirmation leaves
 the destination closed and frees its reservation. No blind eviction retry.
 
+At a verified release the source keeps the last World Map heading, login
+and display name in memory for up to three seconds. One timer per Room
+expires these entries even when the destination never opens. The combined
+map prefers a present player over a heading in transit, counts the account
+once and gives signed-out viewers only counts. The heading grants no seat,
+gameplay or voice rights. A normal disconnect starts no crossing.
+
 The source offers the signed-in page a fresh `nextArrival` UUID in its welcome.
 On a crossing the page requests the existing short reconnect hold and sends
 the new value as `arrival` on the destination upgrade. The source records

@@ -1367,6 +1367,8 @@ export class Room extends DurableObject {
     if (this.authority && (!await this.authority.depart(p) || !current())) return false;
     p.departure = null;
     this.reserveVoiceTransfer?.(p, arrival, destination);
+    if (this.world.on && destination && destination !== this.ctx.id.name)
+      this.world.depart(p, pokerSuites.zoneOf(p), this.capacity, ADMISSION_MS);
     const release = this.replacePlayer(id);
     this.departures.set(id, release);
     try { await release; }
@@ -1580,6 +1582,7 @@ export class Room extends DurableObject {
       if (o.body && bodyName(o.body).toLowerCase() === own) this.release(o, "owner-here");
     this.pendingSeats?.delete(p.id);
     this.players.set(p.id, p);
+    if (this.world.on) this.world.arrive(p.login);
     this.sockets.set(server, p);
     if (this.env.EQUIPMENT_ENABLED === "1") {
       // A read that fails admits the player in their own look: a fresh record has no saved choice to protect, and the
@@ -3880,6 +3883,7 @@ export class Room extends DurableObject {
     // player `held` over a lost socket (`hold`) is still a player, standing where they were, with no socket at all.
     const sockets = this.ctx.getWebSockets().length, commons = commonsRoom.size(this);
     return { name: this.ctx.id.name || "", sockets, players: this.players.size, held, maxPlayers: this.capacity, commons,
+      ...(this.world?.on ? this.world.transfers(now) : {}),
       closing: Math.max(0, sockets - (this.players.size - held) - commons), zones, load: { seconds: Math.round(ms) / 1000, zones: rates } };
   }
 }
