@@ -3,6 +3,26 @@
 const PREFIX = "wideReceiver:";
 const checkpoints = new WeakMap();
 
+// One busy Room can retire 32 receivers at once. Keep the manifest and each job within
+// a single value's storage budget. Replacing the manifest and all its slots is atomic.
+const slot = index => "voiceCleanup:" + index;
+export async function saveVoiceJobs(room) {
+  const jobs = room.cleanupJobs, old = room.voiceSlots || 0, fields = {};
+  const slots = jobs.reduce((n, job) => n + job.mids.length, 0) > 2048 ? jobs.length : 0;
+  fields.voiceCleanup = slots ? { slots } : jobs;
+  for (let i = 0; i < slots; i++) fields[slot(i)] = jobs[i];
+  for (let i = slots; i < old; i++) fields[slot(i)] = null;
+  room.voiceSlots = slots;
+  await room.ctx.storage.put(fields);
+}
+
+export async function loadVoiceJobs(room, slots) {
+  const keys = Array.from({ length: slots }, (_, i) => slot(i));
+  const values = await room.ctx.storage.get(keys);
+  room.voiceSlots = slots;
+  return keys.map(key => values.get(key));
+}
+
 export function wideAttachment(room, p, fields) {
   fields.sent = null;
   const v = p.voice;

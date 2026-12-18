@@ -31,7 +31,7 @@
 // report, riding snapshots and the sweep; it adds no timer. Off, every call returns at once.
 
 import { roomVoiceReceiver } from "./room-voice-receiver.js";
-import { wideAttachment, retireReceiver, restoreReceivers } from "./receiver-state.js";
+import { wideAttachment, retireReceiver, restoreReceivers, saveVoiceJobs, loadVoiceJobs } from "./receiver-state.js";
 import { DurableObject } from "cloudflare:workers";
 import {
   rollers, pokerSuites, pokerService, pokerSlotFloor, TREASURY, CABINETS, hockey, block, BLOCK, duel, tessQueue, CLOSE_KICK, CLOSE_PROTOCOL, CLOSE_ERROR, CLOSE_RECONNECT, HOLD_MS, MAX_PLAYERS, MOVE_HZ, STALE_MS, SWEEP_MS, MEMBER_SWEEP_MS, CLEANUP_MS, TICK_HZ,
@@ -183,11 +183,14 @@ export class Room extends DurableObject {
         this.studio.hands = [...new Set((Array.isArray(this.studio.hands) ? this.studio.hands : []).filter(seated))].slice(0, MAX_PLAYERS);
         this.studio.invited = this.studio.mode === "qa" ? [...new Set((Array.isArray(this.studio.invited) ? this.studio.invited : []).filter(seated))].slice(0, MAX_PLAYERS) : [];
       }, () => { this.studio = studioState(); });
-      await this.restoring("voiceCleanup", (jobs) => {
+      await this.restoring("voiceCleanup", async (jobs) => {
+        if (Number.isSafeInteger(jobs?.slots) && jobs.slots > 0 && jobs.slots <= CLEANUP_JOBS_MAX + 2 * MAX_PLAYERS)
+          jobs = await loadVoiceJobs(this, jobs.slots);
         if (jobs !== undefined && (!Array.isArray(jobs) || !jobs.every(cleanupJob))) throw new InvalidStoredValue("voiceCleanup is not a list of jobs");
         this.cleanupJobs = jobs || [];
       });
-      if (this.wideReceiver() || [...this.players.values()].some(p => p.voice?.wide))
+      if (this.wideReceiver() || this.env?.ENVIRONMENT === "staging" && this.env.VOICE_WIDE === "drain" ||
+          [...this.players.values()].some(p => p.voice?.wide))
         await restoreReceivers(this);
       // Ooga Chat's speakers the island's open outdoor grants hear (#666), as the Audience last sent them.
       await this.restoring("chatVoices", (stored) => {
@@ -3182,16 +3185,21 @@ export class Room extends DurableObject {
     v.version = (v.version || 0) + 1;
     const mids = kind === "pub" ? (v.pubMid ? [v.pubMid] : []) : Object.keys(v.mids || {});
     const session = v[kind]; v[kind] = null;
-    if (kind === "sub" && v.wide) retireReceiver(this, v);
     if (kind === "pub") { v.track = v.pending = v.pubMid = null; } else v.mids = {};
     await this.queueClose(session, mids, !!session && !mids.length, true);
+    if (kind === "sub" && v.wide) retireReceiver(this, v);
   }
 
   async clearVoice(p) {
     const old = p.voice;
-    if (old.wide) retireReceiver(this, old);
     p.voice = { pub: null, sub: null, track: null, pending: null, gen: old.gen || 0, mids: {}, pubMid: null };
     await Promise.all([this.queueClose(old.pub, old.pubMid ? [old.pubMid] : [], !!old.pub && !old.pubMid, true), this.queueClose(old.sub, Object.keys(old.mids || {}), !!old.sub && !Object.keys(old.mids || {}).length, true)]);
+    if (old.wide) retireReceiver(this, old);
+  }
+
+  saveCleanup() {
+    if (this.wideReceiver() || this.voiceSlots) return saveVoiceJobs(this);
+    return this.ctx.storage.put("voiceCleanup", this.cleanupJobs);
   }
 
   async queueClose(session, mids, inspect = false, deferred = false) {
@@ -3202,7 +3210,7 @@ export class Room extends DurableObject {
     // kept refusing never reached CLEANUP_MS.
     if (existing) { existing.revision = (existing.revision || 0) + 1; existing.mids = [...new Set(existing.mids.concat(mids))]; existing.midVersions = existing.midVersions || {}; for (const mid of mids) existing.midVersions[mid] = existing.revision; existing.inspect = existing.inspect || inspect; if (inspect) existing.inspectUntil = Date.now() + 20000; }
     else this.cleanupJobs.push({ session, at: Date.now(), revision: 0, mids: [...new Set(mids)], midVersions: Object.fromEntries(mids.map(mid => [mid, 0])), inspect, inspectUntil: inspect ? Date.now() + 20000 : 0 });
-    if (this.ctx && this.ctx.storage) await this.ctx.storage.put("voiceCleanup", this.cleanupJobs);
+    if (this.ctx && this.ctx.storage) await this.saveCleanup();
     for (const p of this.players.values()) if (p.zone === STUDIO_ZONE) this.sendStudio(p);
     // Persist and arm the retry before upstream I/O. Retired sessions never hold up a new one.
     if (!this.cleanupAt) this.cleanupAt = Date.now() + SWEEP_MS;
@@ -3226,7 +3234,7 @@ export class Room extends DurableObject {
     if (!shed.length) return false;
     // In place: a cleanup run walking the queue checks each job is still in it before taking it.
     for (const job of shed) jobs.splice(jobs.indexOf(job), 1);
-    if (this.ctx && this.ctx.storage) await this.ctx.storage.put("voiceCleanup", this.cleanupJobs);
+    if (this.ctx && this.ctx.storage) await this.saveCleanup();
     return true;
   }
 
@@ -3300,7 +3308,7 @@ export class Room extends DurableObject {
       if (!this.cleanupJobs.length) this.cleanupAt = 0;
       else if (!this.cleanupAt || this.cleanupAt <= Date.now()) this.cleanupAt = Date.now() + SWEEP_MS;
       if (this.ctx && this.ctx.storage) {
-        await this.ctx.storage.put("voiceCleanup", this.cleanupJobs);
+        await this.saveCleanup();
         if (this.cleanupJobs.length) await this.ensureSweep();
       }
       for (const p of this.players.values()) if (p.zone === STUDIO_ZONE) this.sendStudio(p);

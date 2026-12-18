@@ -6,7 +6,7 @@ import { runInNewContext } from "node:vm";
 import * as protocol from "../src/protocol.js";
 import * as studio from "../src/studio-policy.js";
 import { roomVoiceReceiver } from "../src/room-voice-receiver.js";
-import { wideAttachment, retireReceiver, restoreReceivers } from "../src/receiver-state.js";
+import { wideAttachment, retireReceiver, restoreReceivers, loadVoiceJobs, saveVoiceJobs } from "../src/receiver-state.js";
 
 const source = readFileSync(new URL("../src/room.js", import.meta.url), "utf8")
   .replace(/import\s+[\s\S]*?from\s+"[^"]+";/g, "")
@@ -42,6 +42,28 @@ function fixture() {
   }, p);
   return { room, p, q, calls, closed, checks, pull };
 }
+
+test("contract: a full Room can journal and restore 32 large close jobs without keeping finished references", async () => {
+  const values = new Map();
+  const storage = { async put(fields) {
+    for (const [key, value] of Object.entries(fields)) {
+      assert.ok(JSON.stringify(value).length < 128 * 1024);
+      values.set(key, structuredClone(value));
+    }
+  }, async get(keys) { return new Map(keys.map(key => [key, values.get(key)])); } };
+  const mids = Array.from({ length: 1200 }, (_, i) => String(i));
+  const room = { ctx: { storage }, cleanupJobs: Array.from({ length: 32 }, (_, i) => ({
+    session: "rx" + i, mids, midVersions: Object.fromEntries(mids.map(mid => [mid, 0]))
+  })) };
+  await saveVoiceJobs(room);
+  assert.equal(values.get("voiceCleanup").slots, 32);
+  const awake = { ctx: { storage } };
+  assert.deepEqual(await loadVoiceJobs(awake, 32), room.cleanupJobs);
+  awake.cleanupJobs = [];
+  await saveVoiceJobs(awake);
+  assert.deepEqual(values.get("voiceCleanup"), []);
+  assert.doesNotMatch(JSON.stringify([...values]), /rx[0-9]/);
+});
 
 test("contract: 199 authorized publications fit one staged receiver across wake, close and retirement", async () => {
   const { room, p, pull } = fixture(), saved = new Map();
