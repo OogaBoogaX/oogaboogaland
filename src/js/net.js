@@ -933,6 +933,8 @@
       // A (re)join starts with no duel of this page's; the room's `list` brings back any under way.
       for (const fn of duelSubscribers) fn({ op: "lost" });
       state.doorway = Array.isArray(msg.features) && msg.features.includes("door");
+      state.requiresSphere = !target && splitSphere;
+      state.sphereAuthority = state.requiresSphere && venueSocket === "timechain-sphere" && state.doorway;
       state.roomLocks = Array.isArray(msg.features) && msg.features.includes("room-lock-v1");
       state.privateDoorClosed = msg.privateDoorClosed === true;
       state.dance = Array.isArray(msg.features) && msg.features.includes(DANCE_FEATURE);
@@ -1247,7 +1249,9 @@
       if (msg.reason === "revoked") { state.me = null; state.hand = false; }
       // A full island is asked again until somebody leaves; the state stays "full" meanwhile (`connect`), said once.
       if (msg.reason === "full") {
-        if (state.room !== "full") BL.hud.toast("The island is full right now. Have a look around: you'll join the others when there's room.");
+        if (state.room !== "full") BL.hud.toast(venueSocket
+          ? "This venue is full. Walk back to the island or wait for a free place."
+          : "The island is full right now. Have a look around: you'll join the others when there's room.");
         close("full", "kicked");
         window.clearTimeout(retryTimer);
         retryTimer = window.setTimeout(connect, FULL_MS * (0.75 + Math.random() * 0.5));
@@ -1297,6 +1301,7 @@
     // Any request for the doorway went with the socket.
     if (state.doorway) doorHeard({ t: "door", op: "lost" });
     state.roomLocks = false;
+    state.sphereAuthority = false;
     state.privateDoorClosed = false;
     state.dance = false;
     forgetRoomPin();
@@ -1578,7 +1583,7 @@
     poseAt = 0; px = NaN;
     if (transfer) {
       resumeKey = "";
-      if (state.me && !stopped && (ws || state.room === "connecting")) {
+      if (state.me && !stopped && (ws || state.room === "connecting" || state.room === "full" && venueSocket)) {
         switchRoom(nextArrival);
         BL.voice.restart();
       }

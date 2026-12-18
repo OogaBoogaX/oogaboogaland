@@ -198,7 +198,12 @@
     // This public puzzle belongs to the exhibit. Conference PINs stay on their own server path.
     const clue = "Room 9 · Enter the first four digits of Bitcoin’s 21,000,000 limit";
     const lockedRoom = (room) => room >= 0 && ROOMS.ROOMS[room].lockable && !!BL.net.state.lockedRooms[room];
+    const spherePending = () => BL.net.state.requiresSphere && !BL.net.state.sphereAuthority;
     const unavailable = (room) => {
+      if (BL.net.state.me && spherePending()) {
+        show("Waiting for the Sphere · try again after connecting");
+        return true;
+      }
       if (!BL.net.state.me || !BL.net.state.privateDoorClosed || !ROOMS.ROOMS[room].lockable) return false;
       show("Conference Room unavailable on this staging island · choose another room");
       return true;
@@ -478,7 +483,10 @@
     const onDoor = (event) => {
       if (event.op === "locks") {
         showLocks();
-        if (g.state === "pin" && g.pinRoom !== 9 && !lockedRoom(g.pinRoom)) pinAnswer(true, "");
+        if (g.state === "pin" && g.pinRoom !== 9 && !lockedRoom(g.pinRoom)) {
+          if (spherePending()) leavePin();
+          else pinAnswer(true, "");
+        }
       } else if (event.op === "lock-result") {
         if (event.action === "try" && g.state === "pin" && event.room === g.pinRoom && g.pinSent) pinAnswer(event.ok, event.reason);
       } else if (event.t === "transit") {
@@ -677,6 +685,11 @@
       } else if (g.state === "keypad" || g.state === "account" || g.state === "pin") {
         if (cave) { settleAtKeypad(dt); g.pitchTo = keypadPitch(); }
       } else if (g.state === "preparing" || g.state === "waiting") {
+        if (g.mode === "shared" && spherePending()) {
+          g.pass = NONE;
+          fallBack("Sphere connection lost · press Enter after reconnecting");
+          return;
+        }
         if (g.starting && BL.net.serverNow() > g.exp) { fallBack("The doorway grant expired · press Enter to try again"); return; }
         // Facing the doors' seam while the room readies; a room slower than usual sets the heartbeat going on them.
         const settled = turnTo(facing(SEAM.x, SEAM.z), dt) && Math.abs(g.pitch) < SETTLED;

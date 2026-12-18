@@ -1112,6 +1112,11 @@ export class Room extends DurableObject {
         this.send(p.ws, { t: "door", op: "denied", reason: "stale-grant" });
         return;
       }
+      if (this.venue === "timechain-sphere" && a.dir === "in" && !this.mayEnter(p, a.room, now)) {
+        this.finishDoor(now);
+        this.send(p.ws, { t: "door", op: "denied", reason: "locked" });
+        return;
+      }
       a.phase = p.door.phase = "active";
       a.startedAt = p.door.startedAt = now;
       a.exp = p.door.exp = now + DOOR_TRANSIT_MS;
@@ -1138,6 +1143,12 @@ export class Room extends DurableObject {
     while (!this.doorActive && this.doorQueue.length) {
       const p = this.players.get(this.doorQueue.shift());
       if (!p || !p.body || p.zone !== DOOR_ZONE || !p.door || p.door.phase !== "queued") continue;
+      if (this.venue === "timechain-sphere" && p.door.dir === "in" && !this.mayEnter(p, p.door.room, now)) {
+        p.door = null;
+        p.ws.serializeAttachment(this.attachment(p));
+        this.send(p.ws, { t: "door", op: "denied", reason: "locked" });
+        continue;
+      }
       const cycle = this.doorCycle(p), exp = now + DOOR_GRANT_MS;
       p.door = { ...p.door, phase: "grant", cycle, exp };
       this.doorActive = { ...p.door, id: p.id };

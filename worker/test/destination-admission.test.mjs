@@ -133,9 +133,12 @@ test("contract: two authenticated island homes use one Sphere PIN, retain its pa
     return ws;
   };
   const first = await travel(null, "");
+  assert.equal(net.state.requiresSphere, true);
+  assert.equal(net.state.sphereAuthority, false);
   await send(homes.get("island:1"), first, { t: "zone", name: "sphere-0" });
   assert.equal(homes.get("island:1").players.get(6).zone, "outside");
   const a = await travel("sphere", "sphere:");
+  assert.equal(net.state.sphereAuthority, true);
   assert.equal(net.state.privateDoorClosed, false);
   sphere.players.get(6).body = "player-6";
   await send(sphere, a, { t: "zone", name: "sphere-0" });
@@ -147,6 +150,14 @@ test("contract: two authenticated island homes use one Sphere PIN, retain its pa
   await send(sphere, b, room0);
   assert.equal(b.sent.at(-1).reason, "locked");
   await send(sphere, b, { t: "door", op: "try", room: 0, pin: "2468" });
+  await send(sphere, b, { t: "door", op: "ask", room: 0, dir: "in" });
+  const grant = b.sent.at(-1);
+  assert.equal(grant.op, "grant");
+  sphere.roomLocks.get(0).passes.delete(7);
+  await send(sphere, b, { t: "door", op: "go", cycle: grant.cycle });
+  assert.equal(b.sent.at(-1).reason, "locked");
+  assert.equal(sphere.doorActive, null);
+  await send(sphere, b, { t: "door", op: "try", room: 0, pin: "2468" });
   await send(sphere, b, room0);
   assert.equal(sphere.players.get(7).zone, "sphere-0");
   assert.equal(sphere.roomLocks.get(0).passes.has(7), false);
@@ -155,6 +166,7 @@ test("contract: two authenticated island homes use one Sphere PIN, retain its pa
   const stale = new Request("https://island.invalid/room?room=arcade", { headers: { "x-transfer-revision": "1" } });
   assert.equal((await arcade.acceptPlayer(stale, verified(6))).status, 409);
   const studio = await travel("dsb-studio", "studio:");
+  assert.equal(net.state.sphereAuthority, false);
   const live = homes.get("dsb-studio");
   await send(live, studio, { t: "zone", name: "dsb-studio" });
   await send(live, studio, { t: "zone", name: "sphere-0" });

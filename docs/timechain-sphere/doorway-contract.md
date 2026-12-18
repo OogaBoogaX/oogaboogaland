@@ -15,6 +15,10 @@ the exterior and all ten rooms share one `timechain-sphere` Room. The socket mov
 on entering the exterior. A scene's intermediate `none` keeps that socket, so an accepted
 pass reaches the admission check. No PIN or pass goes to another Room. An upgrade
 to this venue always starts at the exterior unless resuming an existing occupant.
+Shared entry waits for this specific Room's welcome. If it is full or unavailable,
+the keypad remains usable for cancellation. The usual local grace fallback cannot
+start an inbound shared crossing. The server checks a queued pass again at grant,
+at the start of the walk and on entry to the numbered zone.
 
 When numbered staging has no shared Sphere authority, `welcome.privateDoorClosed`
 closes shared Conference Room entry. The keypad reports this before asking for a PIN.
