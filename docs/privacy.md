@@ -19,6 +19,12 @@ five seconds. A committed handoff keeps its last outside position and heading un
 An unconfirmed handoff cannot renew its 45-second lease. Release removes the account row. An alarm removes
 expired rows, including held and returning seats. Only a numeric generation counter persists after all rows expire.
 
+The two private movement owners keep the last accepted position, heading and sequence for each assigned account
+in separate SQLite databases alongside the account ID, opaque session, generation, freeze flag and lease deadline.
+Release, hold and completed transfers retire the source pose. A missed cleanup leaves it frozen until lease expiry.
+Only trusted services may read the outside membership snapshot, which includes session identifiers for fencing.
+Never pass these identifiers to clients, Inspector or logs.
+
 ## Who is listed as a contributor
 
 Three lists in `src/js/contributor-identities.js` are public, in the source and on the page: `PLAYERS` and `INVITED`, GitHub logins that have an Ooga and have not contributed, and `CREDITED`, logins that contributed without a commit, each with the day they were credited. A login joins `CREDITED` when a merged pull request closes their public issue, or when a maintainer adds it for a design approved in public or a merged co-author. Somebody who reported a security problem privately is added only when they ask for credit (`SECURITY.md`): the line would otherwise tell everyone who reported it.

@@ -42,6 +42,18 @@ export class MovementBook {
   }
 
   row(id) { return this.storage.sql.exec("select * from member where id=?", id).toArray()[0]; }
+  // Synchronous fence for colocated encounter decisions. No handoff tickets leave the book.
+  current(id) {
+    const p = this.row(id);
+    return p && { ...assignment(p), session: p.session };
+  }
+
+  // Called inside the same transaction as the receipt. The next transfer inherits this action.
+  advance(q) {
+    const result = this.storage.sql.exec(`update member set action=? where id=? and generation=? and owner=? and session=?
+      and state='active' and checkpoint is null and action<? returning id`, q.action, q.id, q.generation, q.owner, q.session, q.action);
+    if (!result.toArray().length) throw new Error("Action lost its movement owner");
+  }
   next() { return this.storage.sql.exec("update revision set value=value+1 where k=1 returning value").one().value; }
 
   // The alarm bounds physical retention. Every command also checks deadlines so a delayed alarm grants nothing.
@@ -70,6 +82,12 @@ export class MovementBook {
     return this.storage.transactionSync(() => {
       this.sweep(now);
       if (q?.op === "counts") return { ok: true, owners: this.pool() };
+      if (q?.op === "snapshot") {
+        const members = [];
+        for (const p of this.storage.sql.exec("select * from member where state='active' and checkpoint is null order by id"))
+          members.push({ ...assignment(p), session: p.session });
+        return { ok: true, epoch: this.next(), members };
+      }
       if (q?.op === "renew") return this.renew(q, now);
       if (!positive(q?.id) || !token(q.session)) return fail("identity");
       const p = this.row(q.id);

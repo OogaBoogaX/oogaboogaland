@@ -52,6 +52,23 @@ Use a new random transfer ID for each attempt. Keep all grant fields between tru
 
 ## Coordination and limits
 
+With the private `MOVEMENT_OWNERS` binding, use `MovementControl.command` for admission and lifecycle requests.
+The directory serializes these changes while `input(owner, moves)` goes directly to the assigned object. Its
+batch of up to 32 validated outside inputs returns only the most recent accepted pose for each changed account.
+Sequence numbers start above zero. The current prototype persists each accepted pose to exercise cold recovery.
+Measure write cost and batching before any live use. Do not forward private session fields to the page.
+
+Send `move` with the source identity, a fresh transfer ID and destination. The directory performs the table above,
+freezes the source before reading its final pose, installs an inactive copy, confirms, then activates the destination.
+It ignores caller-supplied poses and action counters. A `recover` response requires a session-scoped `recover` command.
+This cancels a pending reservation, or reinstalls the committed owner after an uncertain reply. It never promotes
+an unverified destination. If the source has yet to send a pose, the move returns `no-pose` in place.
+
+The private `snapshot` operation returns an epoch and active, confirmed assignments for the #1486 relay.
+Replace the entire subscription after an assignment or membership change. Expire it at the earliest lease.
+Colocated #1487 actions use `current` and `advance` synchronously in the receipt transaction, preserving the
+action watermark across moves. These interfaces still require a trusted host to link the independent pilots.
+
 The control adapter must install the new generation in the roster, movement subscriptions and voice membership
 together. Keep the authenticated session stable. Invalidate the previous stream epoch. A stale source must lose
 write permission even if its socket remains connected. The sequence and action watermarks are recovery inputs.

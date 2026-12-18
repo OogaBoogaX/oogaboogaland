@@ -7,7 +7,13 @@
   "preview_urls": false,
   "vars": { "ENVIRONMENT": "staging", "MOVEMENT_PILOT": "0" },
   "durable_objects": {
-    "bindings": [{ "name": "MOVEMENT", "class_name": "MovementDirectory" }]
+    "bindings": [
+      { "name": "MOVEMENT", "class_name": "MovementDirectory" },
+      { "name": "MOVEMENT_OWNERS", "class_name": "MovementOwner" }
+    ]
   },
-  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["MovementDirectory"] }]
+  "migrations": [
+    { "tag": "v1", "new_sqlite_classes": ["MovementDirectory"] },
+    { "tag": "v2", "new_sqlite_classes": ["MovementOwner"] }
+  ]
 }

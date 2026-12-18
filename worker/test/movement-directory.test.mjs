@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { readJsonc } from "./cloudflare-host.mjs";
 import { MovementBook } from "../src/movement-book.js";
 const { DatabaseSync } = await import("node:sqlite");
-const { default: worker, MovementControl, MovementDirectory } = await import("../src/movement-directory.js");
+const { default: worker, MovementControl, MovementDirectory, MovementOwner } = await import("../src/movement-directory.js");
 
 function storage() {
   const db = new DatabaseSync(":memory:");
@@ -18,6 +18,7 @@ function storage() {
       try { const answer = fn(); db.exec("commit"); return answer; }
       catch (e) { db.exec("rollback"); throw e; }
     },
+    async getAlarm() { return this.alarm ?? null; },
     async setAlarm(at) { this.alarm = at; }
   };
 }
@@ -175,4 +176,79 @@ test("contract: isolated staging binding is off by default, production and alter
   assert.equal((await new MovementDirectory(ctx, env).command(admit(2))).code, "disabled");
   env.ENVIRONMENT = "production";
   assert.equal((await service.command(admit(1))).code, "disabled");
+});
+
+// Recreate the objects on each call, sharing only their separate SQLite databases.
+function pilot() {
+  const contexts = new Map();
+  const ctx = name => {
+    if (!contexts.has(name)) contexts.set(name, { id: { name }, storage: storage(), blockConcurrencyWhile: fn => fn() });
+    return contexts.get(name);
+  };
+  let lose = "";
+  const env = { ENVIRONMENT: "staging", MOVEMENT_PILOT: "1",
+    MOVEMENT: { getByName: name => new MovementDirectory(ctx(name), env) },
+    MOVEMENT_OWNERS: { getByName(name) {
+      const obj = new MovementOwner(ctx(name), env);
+      for (const op of ["freeze", "install"]) {
+        const call = obj[op].bind(obj);
+        obj[op] = async q => {
+          const r = await call(q);
+          if (lose === op) { lose = ""; throw new Error("simulated lost response"); }
+          return r;
+        };
+      }
+      return obj;
+    } }
+  };
+  const service = new MovementControl({}, env);
+  return { service, send: q => service.command(q), drop(op) { lose = op; } };
+}
+
+test("contract: two private owners transfer the last accepted pose, fence stale input and survive restart", async () => {
+  const { service, send } = pilot();
+  const a = move(await send(admit(1)));
+  const input = { ...a, ...final.motion, sequence: 7 };
+  const received = await service.input(a.owner, [input, { ...input, sequence: 8, x: 9 }, { ...input, sequence: 9, y: Infinity }]);
+  assert.equal(received.accepted.length, 1);
+  assert.equal(received.accepted[0].x, 9);
+  assert.equal((await send({ ...a, op: "commit" })).code, "operation");
+  const q = { ...a, op: "move", ...final };
+  const b = await send(q);
+  assert.ok(b.ok && !b.awaiting && b.owner === a.destination && b.generation > a.generation);
+  assert.equal(b.sequence, 8);
+  const snap = await send({ op: "snapshot" });
+  assert.equal(snap.members.length, 1);
+  assert.equal(snap.members[0].generation, b.generation);
+  assert.equal(snap.members[0].session, a.session);
+  assert.equal("committed" in snap.members[0], false);
+  assert.deepEqual((await send({ op: "renew", owner: b.owner, members: snap.members })).accepted, [a.id]);
+  assert.equal((await send(q)).generation, b.generation);
+  assert.deepEqual((await service.input(a.owner, [{ ...input, sequence: 9 }])).accepted, []);
+  const live = { ...input, ...b, sequence: 9 };
+  assert.equal((await service.input(b.owner, [live])).accepted.length, 1);
+  assert.equal((await service.input(b.owner, [live])).accepted.length, 0);
+  assert.ok((await send({ ...live, op: "release" })).ok);
+  assert.equal((await service.input(b.owner, [{ ...live, sequence: 10 }])).accepted.length, 0);
+});
+
+test("rule: uncertain source or destination RPC blocks both writers until recovery", async () => {
+  for (const phase of ["freeze", "install"]) {
+    const { service, send, drop } = pilot();
+    const a = move(await send(admit(1)));
+    const q = { ...a, ...final.motion, sequence: 1 };
+    assert.equal((await send({ ...a, op: "move" })).code, "no-pose");
+    assert.equal((await service.input(a.owner, [q])).accepted.length, 1);
+    drop(phase);
+    assert.equal((await send({ ...a, op: "move" })).code, "recover");
+    const current = await send({ ...a, op: "read" });
+    assert.equal(current.owner, phase === "freeze" ? a.owner : a.destination);
+    if (current.awaiting) assert.deepEqual(current.motion, final.motion);
+    const next = { ...q, ...current, sequence: 2 };
+    assert.deepEqual((await service.input(current.owner, [next])).accepted, []);
+    const restored = await send({ ...a, op: "recover" });
+    assert.ok(restored.ok && !restored.awaiting && !restored.pending);
+    assert.equal((await service.input(current.owner, [next])).accepted.length, 1);
+    assert.equal((await send({ op: "counts" })).owners.reduce((n, p) => n + p.seats, 0), 1);
+  }
 });

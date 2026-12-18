@@ -1,0 +1,103 @@
+// Outside staging owners (#1485). Control comes only from the single directory. Input bypasses
+// that directory and is accepted only under a live, unfrozen lease. Keep one absolute pose per seat.
+import { DurableObject } from "cloudflare:workers";
+import { SEATS } from "./partition-policy.js";
+
+export const enabled = env => env.ENVIRONMENT === "staging" && env.MOVEMENT_PILOT === "1";
+export const ownerName = n => "outside-owner-" + n;
+const same = (p, q) => p && p.generation === q.generation && p.session === q.session;
+const position = p => Number.isFinite(p.x) && Math.abs(p.x) <= 360 && Number.isFinite(p.z) && Math.abs(p.z) <= 360 &&
+  Number.isFinite(p.y) && p.y >= -130 && p.y <= 100 && Number.isFinite(p.yaw);
+const snapshot = p => ({ sequence: p.sequence, motion: { x: p.x, y: p.y, z: p.z, yaw: p.yaw } });
+
+export class MovementOwner extends DurableObject {
+  constructor(ctx, env) {
+    super(ctx, env);
+    ctx.storage.sql.exec(`create table if not exists pose (
+      id integer primary key, session text not null, generation integer not null, until integer not null,
+      live integer not null, sequence integer not null, x real, y real, z real, yaw real)`);
+  }
+
+  #allowed(owner) {
+    return enabled(this.env) && Number.isInteger(owner) && owner >= 1 && owner <= 2 && this.ctx.id.name === ownerName(owner);
+  }
+
+  // A repeat after losing an RPC reply must preserve any newer input. An unconfirmed arrival
+  // is written with live=0, then activated only after the directory confirms the checkpoint.
+  async install(q) {
+    if (!this.#allowed(q.owner) || q.expiresAt <= Date.now()) return false;
+    const { sql } = this.ctx.storage;
+    sql.exec("delete from pose where until<=?", Date.now());
+    const p = sql.exec("select * from pose where id=?", q.id).toArray()[0];
+    if (p && (p.generation > q.generation || p.generation === q.generation && p.session !== q.session)) return false;
+    if (same(p, q)) {
+      sql.exec("update pose set until=?,live=? where id=?", q.expiresAt, q.awaiting ? 0 : 1, q.id);
+    } else {
+      const m = q.motion;
+      if (m && !position(m)) return false;
+      sql.exec("insert or replace into pose values (?,?,?,?,?,?,?,?,?,?)", q.id, q.session, q.generation, q.expiresAt,
+        q.awaiting ? 0 : 1, q.sequence, m?.x ?? null, m?.y ?? null, m?.z ?? null, m?.yaw ?? null);
+    }
+    await this.#schedule();
+    return true;
+  }
+
+  freeze(q) {
+    if (!this.#allowed(q.owner)) return null;
+    const sql = this.ctx.storage.sql;
+    const p = sql.exec("select * from pose where id=? and until>?", q.id, Date.now()).toArray()[0];
+    if (!same(p, q)) return null;
+    sql.exec("update pose set live=0 where id=?", q.id);
+    return p.x === null ? null : snapshot(p);
+  }
+
+  retire(q) {
+    if (this.#allowed(q.owner)) this.ctx.storage.sql.exec("delete from pose where id=? and session=? and generation=?",
+      q.id, q.session, q.generation);
+  }
+
+  extend(owner, members, until) {
+    if (!this.#allowed(owner)) return [];
+    return this.ctx.storage.transactionSync(() => {
+      const accepted = [];
+      for (const q of members) {
+        const rows = this.ctx.storage.sql.exec("update pose set until=? where id=? and generation=? and session=? and live=1 and until>? returning id",
+          until, q.id, q.generation, q.session, Date.now());
+        if (rows.toArray().length) accepted.push(q.id);
+      }
+      return accepted;
+    });
+  }
+
+  // Private validated input, never a client-supplied owner or session. A stale entry cannot
+  // overwrite a newer one even when two batches race. Return only the latest accepted row per id.
+  input(owner, moves) {
+    if (!this.#allowed(owner) || !Array.isArray(moves) || moves.length > SEATS) return { ok: false, code: "batch" };
+    const sql = this.ctx.storage.sql, now = Date.now();
+    return this.ctx.storage.transactionSync(() => {
+      const accepted = new Map();
+      for (const q of moves) {
+        if (!q || q.owner !== owner || q.zone !== "outside" || !Number.isSafeInteger(q.id) || !Number.isSafeInteger(q.generation) ||
+            typeof q.session !== "string" || !Number.isSafeInteger(q.sequence) || !position(q)) continue;
+        const p = sql.exec(`update pose set x=?,y=?,z=?,yaw=?,sequence=? where id=? and generation=? and session=?
+          and live=1 and until>? and sequence<? returning *`,
+          q.x, q.y, q.z, q.yaw, q.sequence, q.id, q.generation, q.session, now, q.sequence).toArray()[0];
+        if (p) accepted.set(p.id, { id: p.id, owner, session: p.session, generation: p.generation, zone: "outside",
+          sequence: p.sequence, x: p.x, y: p.y, z: p.z, yaw: p.yaw });
+      }
+      return { ok: true, accepted: [...accepted.values()] };
+    });
+  }
+
+  async alarm() {
+    this.ctx.storage.sql.exec("delete from pose where until<=?", Date.now());
+    await this.#schedule();
+  }
+
+  async #schedule() {
+    const storage = this.ctx.storage;
+    const alarm = await storage.getAlarm();
+    const due = storage.sql.exec("select min(until) as due from pose").one().due;
+    if (due && (!alarm || due < alarm)) await storage.setAlarm(due);
+  }
+}
