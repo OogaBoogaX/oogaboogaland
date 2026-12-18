@@ -1577,8 +1577,8 @@ export class Room extends DurableObject {
     const own = ownedBody(admitted, p.login, p.contributor, p.id);
     if (own) for (const o of this.venueRoster?.owners(own) || this.players.values())
       if (o.body && bodyName(o.body).toLowerCase() === own) this.release(o, "owner-here");
-    this.players.set(p.id, p);
     this.pendingSeats?.delete(p.id);
+    this.players.set(p.id, p);
     this.sockets.set(server, p);
     if (this.env.EQUIPMENT_ENABLED === "1") {
       // A read that fails admits the player in their own look: a fresh record has no saved choice to protect, and the
@@ -2274,8 +2274,8 @@ export class Room extends DurableObject {
     step("chalk", () => this.chalkLetGo(p));
     step("voice", () => this.background(this.clearVoice(p)));
     step("pm", () => this.privateLeave(p));
-    this.players.delete(p.id);
     if (this.pendingSeats && this.arrivals.has(p.id)) this.pendingSeats.add(p.id);
+    this.players.delete(p.id);
     this.sockets.delete(p.ws);
     if (this.env?.EQUIPMENT_ENABLED === "1") step("equipment", () => equipmentRoom.left(this, p));
     // The chat hears who walks its copy now; a traveller from the island keeps its seat.
