@@ -82,6 +82,24 @@ test("rule: a transfer or a lost confirmation after allocation retires the new M
   }
 });
 
+test("rule: a stalled post-allocation check releases the voice queue and late success grants nothing", async t => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const f = fixture(), send = f.room.sfu.newTracks;
+  const started = Promise.withResolvers(), delayed = Promise.withResolvers();
+  f.room.sfu.newTracks = async (...args) => {
+    f.room.env.VOICE_RECEIVER.command = () => { started.resolve(); return delayed.promise; };
+    return send(...args);
+  };
+  const request = f.pull();
+  await started.promise;
+  t.mock.timers.tick(2000);
+  assert.equal((await request).status, 409);
+  delayed.resolve({ ok: true, expiresAt: Date.now() + 10000 });
+  await delayed.promise;
+  assert.deepEqual(f.closed, [{ session: "providerReceiver", mids: ["99"] }]);
+  assert.deepEqual(f.p.voice.mids, {});
+});
+
 test("rule: production and cross-zone links preserve the island's existing consent path", async () => {
   for (const production of [false, true]) {
     const f = fixture();

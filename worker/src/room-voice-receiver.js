@@ -30,15 +30,20 @@ export function roomVoiceReceiver(room, p, requested) {
   }
 
   return async () => {
+    let timer;
     try {
       if (!listener || !room.env.VOICE_RECEIVER) return false;
+      // A hung grant or confirmation must release the per-player queue and let the Room
+      // close any MIDs already allocated. A late read cannot authorize a later request.
+      const timeout = new Promise(resolve => { timer = setTimeout(() => resolve(null), 2000); });
       const waiting = [listener.pending];
       for (const pair of pairs) waiting.push(pair.lease?.pending);
-      await Promise.all(waiting);
-      if (!current()) return false;
-      const result = await room.env.VOICE_RECEIVER.command({ op: "verify", epoch: listener.epoch,
+      if (!await Promise.race([Promise.all(waiting), timeout]) || !current()) return false;
+      const query = room.env.VOICE_RECEIVER.command({ op: "verify", epoch: listener.epoch,
         key: listener.key, sources: pairs.map(({ lease }) => ({ key: lease.key, version: lease.version })) });
+      const result = await Promise.race([query, timeout]);
       return result?.ok === true && result.expiresAt > Date.now() && current();
     } catch { return false; }
+    finally { clearTimeout(timer); }
   };
 }
