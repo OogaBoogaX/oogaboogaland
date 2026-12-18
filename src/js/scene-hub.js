@@ -3560,10 +3560,211 @@
     // A mark of sleep is the Oogas' own, shown wherever it can be seen: it belongs to no Ooga's bed.
     return { slots, path, mark: (x, y, z) => fx.zzzAt(x, y, z, null) };
   };
+  // The Deep is opt-in. The rail opening and platform are in the Sphere's bridge mesh; the signs and effects are not solid.
+  const DEEP_TAU = Math.PI * 2, DEEP_TILT = 0.36, DEEP_UP = Math.sqrt(1 - DEEP_TILT ** 2);
+  const DIVE_RUN = 1.12, DIVE_FLIGHT = 6.05, DIVE_SPLASH = 1.0;
+  const LIFT_START = 0.52, LIFT_CLEAR = 4.5, LIFT_POP = 6.38, LIFT_DROP = 0.62, LIFT_RECOVER = 0.42, LIFT_ABOVE_DECK = 2.18;
+  const deepQuat = math.quat, deepPose = deepQuat.create(), deepTwist = deepQuat.create();
+  const deepBeat = (t, from, to) => {
+    const p = clamp((t - from) / (to - from), 0, 1);
+    return p * p * (3 - 2 * p);
+  };
+  const DEEP_DIVE = { kind: "deep-dive" };
+  const deepJoints = ["armL", "armR", "legL", "legR", "head"];
+  let deepCrossing = null;
+  const settleDeepCrossing = () => {
+    const a = deepCrossing;
+    if (!a) return null;
+    deepCrossing = null;
+    Object.assign(a.actor.root.position, a.at);
+    a.actor.root.quaternion = a.quaternion;
+    a.actor.root.visible = a.visible;
+    for (let i = 0; i < a.joints.length; i++) Object.assign(a.actor.parts[deepJoints[i]].rotation, a.joints[i]);
+    Object.assign(camera.position, a.eye);
+    Object.assign(camera.target, a.look);
+    const pool = timechainIsland.deepPool;
+    pool.bubble.visible = false;
+    for (const n of pool.ripples) n.visible = false;
+    for (const n of pool.droplets) n.visible = false;
+    for (const n of pool.pop) n.visible = false;
+    pilot.controls.reset();
+    return a;
+  };
+  const startDeepCrossing = (rising) => {
+    const T = timechainIsland, actor = pilot.player;
+    if (!T?.deepPool || !actor || reduceMotion.matches || deepCrossing) return false;
+    deepCrossing = {
+      rising, actor, t: 0, at: { ...actor.root.position }, quaternion: actor.root.quaternion, visible: actor.root.visible,
+      eye: { ...camera.position }, look: { ...camera.target },
+      joints: deepJoints.map(k => ({ ...actor.parts[k].rotation }))
+    };
+    actor.root.quaternion = deepQuat.fromEuler(deepPose, actor.root.rotation.x, actor.root.rotation.y, actor.root.rotation.z);
+    pilot.controls.reset();
+    // The Hub is revealed by the scene fade. Its first rendered lift frame is already at the waterline.
+    if (rising) animateDeepCrossing(0);
+    return true;
+  };
+  const animateDeepLift = (a, T, ocean) => {
+    const t = a.t, p = a.actor.root.position, parts = a.actor.parts, bubble = ocean.bubble;
+    const emerge = deepBeat(t, 0, LIFT_START), rise = deepBeat(t, LIFT_START, LIFT_CLEAR);
+    const drift = deepBeat(t, LIFT_CLEAR, LIFT_POP - 0.21), drop = clamp((t - LIFT_POP) / LIFT_DROP, 0, 1);
+    const recovery = deepBeat(t, LIFT_POP + LIFT_DROP, LIFT_POP + LIFT_DROP + LIFT_RECOVER);
+    const landing = a.at.y + LIFT_ABOVE_DECK;
+    const carried = lerp(ocean.waterY + a.actor.baseY - 0.58 + 1.02 * emerge, landing, rise);
+    // Clear the top of the rail before moving inward. Stop directly over the deck center before popping.
+    p.x = lerp(ocean.waterX, a.at.x, drift);
+    p.z = lerp(ocean.waterZ, a.at.z, drift);
+    p.y = carried - LIFT_ABOVE_DECK * drop * drop;
+    const wobble = Math.sin(t * 4.2) * 0.07 * (1 - deepBeat(t, LIFT_CLEAR, LIFT_POP));
+    const brace = t < LIFT_POP ? 0 : Math.sin(Math.PI * drop);
+    const land = drop === 1 ? 1 - recovery : 0;
+    const tuck = 1 - deepBeat(t, LIFT_POP - 0.26, LIFT_POP + LIFT_DROP * 0.82);
+    deepQuat.fromEuler(deepPose, 0.12 * tuck + 0.18 * brace + 0.24 * land, T.place.ry + Math.PI / 2, wobble);
+    parts.armL.rotation.x = parts.armR.rotation.x = -0.45 * tuck - 0.34 * brace - 0.30 * land;
+    parts.armL.rotation.z = 0.12 + 0.25 * tuck + 0.62 * brace;
+    parts.armR.rotation.z = -parts.armL.rotation.z;
+    parts.legL.rotation.x = -0.52 * tuck - 0.31 * land;
+    parts.legR.rotation.x = parts.legL.rotation.x - 0.16 * tuck;
+    parts.legL.rotation.z = parts.legR.rotation.z = 0;
+    parts.head.rotation.x = 0.10 * tuck - 0.16 * land;
+    bubble.visible = t < LIFT_POP;
+    if (bubble.visible) {
+      const inflate = 0.79 + 0.21 * emerge + 0.075 * deepBeat(t, LIFT_POP - 0.24, LIFT_POP);
+      setVec(bubble.position, p.x, p.y + 0.34, p.z);
+      setVec(bubble.scale, inflate * (1 - wobble), inflate * (1 + wobble), inflate);
+      bubble.rotation.y = T.place.ry + 0.14 * Math.sin(t * 1.6);
+    }
+    const popTime = t - LIFT_POP;
+    for (let i = 0; i < ocean.pop.length; i++) {
+      const n = ocean.pop[i], f = popTime / (0.36 + (i % 5) * 0.053);
+      n.visible = f >= 0 && f < 1;
+      if (!n.visible) continue;
+      const angle = i * 2.399963, r = 1.0 + f * (0.8 + (i % 4) * 0.18), size = (0.13 - 0.09 * f) * (1 - f);
+      setVec(n.position, a.at.x + Math.cos(angle) * r, landing + 0.34 + Math.sin(i * 1.7) * 1.1 + popTime * 1.9 - popTime * popTime * 4.9, a.at.z + Math.sin(angle) * r);
+      setVec(n.scale, size, size * 0.78, size);
+    }
+    // Travel alongside the bubble. Only blend back to the walking camera once it reaches bridge height.
+    const settle = deepBeat(t, LIFT_CLEAR + 0.22, LIFT_POP + LIFT_DROP + LIFT_RECOVER);
+    setVec(camera.position, lerp(p.x - T.cos * 6.7 + T.sin * 4.2, a.eye.x, settle),
+      lerp(Math.max(ocean.waterY + 2.6, p.y + 2.9), a.eye.y, settle),
+      lerp(p.z + T.sin * 6.7 + T.cos * 4.2, a.eye.z, settle));
+    setVec(camera.target, lerp(p.x, a.look.x, settle), lerp(p.y + 0.45, a.look.y, settle), lerp(p.z, a.look.z, settle));
+    if (recovery >= 1) settleDeepCrossing();
+  };
+  const animateDeepDive = (a, T, ocean) => {
+    const t = a.t, p = a.actor.root.position, parts = a.actor.parts;
+    const run = clamp(t / DIVE_RUN, 0, 1), flight = clamp((t - DIVE_RUN) / DIVE_FLIGHT, 0, 1);
+    const impact = Math.max(0, t - DIVE_RUN - DIVE_FLIGHT);
+    const contact = ocean.waterY + 0.47, plant = Math.sin(Math.PI * deepBeat(run, 0.68, 1));
+    const step = Math.sin(run * DEEP_TAU * 2) * (1 - deepBeat(run, 0.73, 1));
+    const path = flight * (1.20 - 0.20 * flight);
+    const twistA = deepBeat(flight, 0.11, 0.43), twistB = deepBeat(flight, 0.48, 0.82);
+    const flipA = deepBeat(flight, 0.09, 0.43), flipB = deepBeat(flight, 0.46, 0.84);
+    const cross = Math.sin(Math.PI * twistA) + Math.sin(Math.PI * twistB);
+    const tuck = Math.sin(Math.PI * flipA) + Math.sin(Math.PI * flipB);
+    const flail = deepBeat(flight, 0.81, 0.92), flat = deepBeat(flight, 0.89, 1);
+    const panic = Math.sin(flight * 88) * flail * (1 - flat);
+    p.x = t < DIVE_RUN ? lerp(a.at.x, ocean.takeX, run) : lerp(ocean.takeX, ocean.waterX, path);
+    p.z = t < DIVE_RUN ? lerp(a.at.z, ocean.takeZ, run) : lerp(ocean.takeZ, ocean.waterZ, path);
+    p.y = t < DIVE_RUN ? a.at.y + 0.08 * Math.abs(step) - 0.22 * plant
+      : lerp(ocean.y + a.actor.baseY, contact, flight ** 2.25) + 2.25 * Math.sin(Math.PI * clamp(flight / 0.29, 0, 1)) - Math.min(1.0, impact * 3.0);
+    a.actor.root.visible = a.visible && impact < 0.21;
+    // Look like a clean open at first, then over-rotate, flail and hit face down instead of reaching a feet-first entry.
+    const pitch = t < DIVE_RUN ? 0.21 * plant : DEEP_TAU * (flipA + flipB) + 1.57 * flat + 0.19 * panic;
+    deepQuat.fromEuler(deepPose, pitch, T.place.ry - Math.PI / 2, 0.22 * panic + 0.11 * flat);
+    if (flight > 0 && flight < 1) {
+      deepQuat.fromAxisAngle(deepTwist, -T.cos * DEEP_TILT, DEEP_UP, T.sin * DEEP_TILT, DEEP_TAU * 3.5 * (twistA - twistB));
+      deepQuat.multiply(deepPose, deepTwist, deepPose);
+    }
+    parts.armL.rotation.x = -0.24 + 0.40 * step - 1.02 * tuck - 0.39 * plant + 0.66 * panic - 0.27 * flat;
+    parts.armR.rotation.x = -0.24 - 0.40 * step - 1.02 * tuck - 0.39 * plant - 0.59 * panic + 0.19 * flat;
+    parts.armL.rotation.z = 0.10 - 0.41 * cross + 1.06 * flail;
+    parts.armR.rotation.z = -0.10 + 0.41 * cross - 0.94 * flail;
+    parts.legL.rotation.x = -0.52 * step - 1.46 * tuck - 0.31 * plant + 0.53 * panic - 0.19 * flat;
+    parts.legR.rotation.x = 0.52 * step - 1.48 * tuck - 0.31 * plant - 0.41 * panic;
+    parts.legL.rotation.z = 0.15 * flat; parts.legR.rotation.z = -0.22 * flat;
+    parts.head.rotation.x = -0.22 * tuck - 0.38 * flail;
+    const chase = deepBeat(t, 0.26, DIVE_RUN + DIVE_FLIGHT * 0.22), side = lerp(5.3, -2.8, flight);
+    const jolt = Math.sin(impact * 39) * 0.22 * Math.max(0, 1 - impact / 0.38) ** 2;
+    setVec(camera.position,
+      lerp(a.eye.x, p.x + T.cos * 7.2 + T.sin * side, chase),
+      lerp(a.eye.y, Math.max(ocean.waterY + 3.7, p.y + 2.8) + jolt, chase),
+      lerp(a.eye.z, p.z - T.sin * 7.2 + T.cos * side, chase));
+    setVec(camera.target, lerp(a.look.x, p.x, chase), lerp(a.look.y, Math.max(ocean.waterY + 0.43, p.y + 0.38), chase), lerp(a.look.z, p.z, chase));
+    for (let i = 0; i < ocean.ripples.length; i++) {
+      const ring = ocean.ripples[i], f = (impact - i * 0.10) / (0.87 - 0.045 * i);
+      ring.visible = f > 0 && f < 1;
+      if (!ring.visible) continue;
+      const expand = Math.sqrt(f);
+      setVec(ring.scale, 0.92 + expand * (4.6 - i * 0.88), 1, 1.28 + expand * (6.1 - i * 1.05));
+      ring.smokeOpacity = (1 - f) * (i === 0 ? 0.94 : 0.56);
+    }
+    for (let i = 0; i < ocean.droplets.length; i++) {
+      const n = ocean.droplets[i], f = impact - (i % 4) * 0.018, fine = i >= 30;
+      const up = fine ? 2.6 + (i % 11) * 0.31 : 3.8 + (i % 9) * 0.25;
+      const y = f * (up - 5.1 * f);
+      n.visible = f > 0 && y > 0 && f < 0.96;
+      if (!n.visible) continue;
+      const angle = i * 2.399963, radius = 0.22 + f * ((fine ? 5.0 : 3.55) + (i % 7) * 0.31);
+      const size = (fine ? 0.055 : 0.11) * (1 + (i % 4) * 0.31) * (1 - f * 0.85);
+      setVec(n.position, Math.cos(angle) * radius, 0.14 + y, Math.sin(angle) * radius * 1.30);
+      setVec(n.scale, size, size * (fine ? 0.76 : 1.9 - f), size);
+    }
+    if (impact >= DIVE_SPLASH && !a.departing) a.departing = go("deep", "dive");
+  };
+  const animateDeepCrossing = (dt) => {
+    const a = deepCrossing, T = timechainIsland;
+    if (pilot.player !== a.actor) { settleDeepCrossing(); return; }
+    a.t += dt;
+    if (a.rising) animateDeepLift(a, T, T.deepPool);
+    else animateDeepDive(a, T, T.deepPool);
+  };
+  const catchDeepLift = (ctx) => {
+    const rising = world.deepLift;
+    world.deepLift = false;
+    if (rising && ctx.from === "deep") startDeepCrossing(true);
+  };
+  const buildDeepPool = (site, p, worldX, worldZ) => {
+    const { SITE: S, DIVE } = BL.timechainModels, edge = S.width / 2, z = p.diveZ, x = -20;
+    const take = -edge - DIVE.length + 0.44, launch = 0.64 - edge;
+    const pool = createNode({ position: { x, y: SEA_Y - p.y, z } });
+    const sign = createNode({ geometry: hubModels.caveSign("THE OOGA DEEP", null, false, true),
+      scale: { x: 0.60, y: 0.60, z: 0.60 }, position: { x: -edge - 0.51, y: 1.66, z: p.bridgeMidZ }, rotation: { x: 0, y: Math.PI / 2, z: 0 } });
+    const bracket = createNode({ geometry: models.merge(
+      models.box({ w: 0.17, h: 1.76, d: 0.13, color: "#59422d", offset: { y: -0.87, z: -0.84 } }),
+      models.box({ w: 0.17, h: 1.76, d: 0.13, color: "#59422d", offset: { y: -0.87, z: 0.84 } }),
+      models.box({ w: 0.52, h: 0.14, d: 1.86, color: "#59422d", offset: { x: 0.18, y: -1.69 } })
+    ), position: { ...sign.position } });
+    addChild(site.node, pool, bracket, sign);
+    const ripple = models.ring({ r: 0.85, thickness: 0.024, segments: 48, color: "#90d8df", emissive: 0.26 });
+    ripple.glass = 0.43; ripple.castShadow = false;
+    const ripples = [0, 1, 2].map(i => createNode({ geometry: ripple, visible: false, position: { x: 0, y: 0.23 + 0.022 * i, z: 0 } }));
+    const drop = models.lathe({ profile: [[0.01, -1], [0.69, -0.56], [1, 0], [0.70, 0.53], [0.01, 1]],
+      segments: 9, color: (f) => f < 0.5 ? "#77b9ca" : "#bfebef", emissive: 0.34 });
+    drop.glass = 0.55; drop.castShadow = false;
+    const droplets = Array.from({ length: 74 }, () => createNode({ geometry: drop, visible: false }));
+    addChild(pool, ...ripples, ...droplets);
+    const shell = models.lathe({ profile: Array.from({ length: 21 }, (_, i) => {
+      const theta = Math.PI * i / 20;
+      return [Math.max(0.002, 1.16 * Math.sin(theta)), -1.42 * Math.cos(theta)];
+    }), segments: 36, color: (f) => f < 0.3 ? "#9fdbeb" : f < 0.72 ? "#b1e5ee" : "#cde8ff", emissive: 0.24 });
+    shell.glassOpacity = 0.091; shell.glassGrazing = 0.86; shell.castShadow = false;
+    const bubble = createNode({ geometry: shell, visible: false, sightHidden: true });
+    const sheen = models.lathe({ profile: [[0.003, -1], [0.92, -0.42], [1, 0], [0.82, 0.44], [0.003, 1]], segments: 10, color: () => "#edfbff", emissive: 0.62 });
+    sheen.glass = 0.67; sheen.castShadow = false;
+    addChild(bubble,
+      createNode({ geometry: sheen, position: { x: -0.67, y: 0.91, z: 0.55 }, scale: { x: 0.17, y: 0.31, z: 0.055 }, rotation: { x: -0.43, y: -0.75, z: 0.59 } }),
+      createNode({ geometry: sheen, position: { x: -0.87, y: 0.60, z: 0.59 }, scale: { x: 0.07, y: 0.10, z: 0.035 }, rotation: { x: -0.28, y: -0.75, z: 0.43 } }));
+    const pop = Array.from({ length: 22 }, () => createNode({ geometry: drop, visible: false, sightHidden: true }));
+    addChild(root, bubble, ...pop);
+    return { x: worldX(launch, z), y: p.y + S.bridgeFloor, z: worldZ(launch, z), takeX: worldX(take, z), takeZ: worldZ(take, z),
+      centerX: worldX(0, p.bridgeMidZ), centerZ: worldZ(0, p.bridgeMidZ), waterX: worldX(x, z), waterY: SEA_Y, waterZ: worldZ(x, z),
+      launch, take, localZ: z, ripples, droplets, bubble, pop };
+  };
   // The Timechain Sphere off the southwest rim: the ball, its bridge and its doorway, whose keypad and crossing
   // (timechain-gate.js) open its ten rooms, a scene of their own. Only the outside is the island's.
   const buildTimechainIsland = function* (slice) {
-    const T = BL.timechainModels, site = T.build(island), p = site.place;
+    const T = BL.timechainModels, highDive = !!BL.scenes.deep, site = T.build(island, highDive), p = site.place;
     yield* pause(slice);
     const cos = Math.cos(p.ry), sin = Math.sin(p.ry), worldX = (x, z) => p.x + x * cos + z * sin, worldZ = (x, z) => p.z - x * sin + z * cos;
     addChild(root, site.node);
@@ -3584,7 +3785,8 @@
       claim(p.x, p.z, T.SITE.radius + 1);
       for (let r = p.approachFrom - 1; r <= p.rim; r += 1) claim(T.DIR.x * r, T.DIR.z * r, T.SITE.width / 2 + 0.9);
     };
-    return { site, place: p, cos, sin, worldX, worldZ, claimGround, show: T.show(site), gate: null };
+    const deepPool = highDive ? buildDeepPool(site, p, worldX, worldZ) : null;
+    return { site, place: p, cos, sin, worldX, worldZ, claimGround, show: T.show(site), gate: null, deepPool };
   };
   // ₿IFRÖST's arch dressed where its stone stands as the gate, off the outlines: its gold, vines and banners' rods and
   // marks, the banners' cloth, its lit name, runes and crystals, and its lanterns' glass, which comes back with the
@@ -6558,6 +6760,8 @@
         return "Poster · ONE MILLION SATS B.C. · tap to lift it";
       case "sphere-key":
         return o.key === "back" ? "Back · return to room choice" : o.key === "enter" ? "Enter · open selected room" : timechainIsland.gate.askingPin ? `${o.key} · PIN digit` : o.dim ? `Room ${o.key} · empty` : `Room ${o.key} · select`;
+      case "deep-dive":
+        return "The Ooga Deep · dive from the marked board";
       case "sphere-directory":
         return "Directory · which room each number opens";
       case "lab-link":
@@ -6681,7 +6885,7 @@
   };
   const reticleTarget = (hit) => {
     const o = hit.owner;
-    if (hit.node === mirrorCave.node || o.kind === "repo-totem" && onMergeRock() || o.kind === "cave-sign" || o.kind === "room-sign" || o.kind === "den-poster" || o.kind === "sphere-key" || o.kind === "sphere-directory"
+    if (hit.node === mirrorCave.node || o.kind === "repo-totem" && onMergeRock() || o.kind === "cave-sign" || o.kind === "room-sign" || o.kind === "den-poster" || o.kind === "sphere-key" || o.kind === "sphere-directory" || o === DEEP_DIVE
       || o.kind === "lab-link" || o.kind === "piece" || o.kind === "book") return "object";
     if (o.kind === "cave") return "none";
     if (o.kind === "prop" && RETICLE_PROPS.has(o.prop)) return "object";
@@ -6855,8 +7059,23 @@
     return nearChalkboard(at.x, at.y - player.baseY + 1.1, at.z) ? null : "Walk up to the chalkboard to write on it.";
   };
   const TAP_RAY = { ox: 0, oy: 0, oz: 0, dx: 0, dy: 0, dz: 0 };
+  const nearDeepPool = (x, y, z) => {
+    const T = timechainIsland, lip = T?.deepPool;
+    if (!lip || y <= lip.y + 0.38 || y >= lip.y + 2.6) return false;
+    const dx = x - T.place.x, dz = z - T.place.z, across = dx * T.cos - dz * T.sin, along = dx * T.sin + dz * T.cos;
+    return across <= lip.launch + 0.50 && across >= lip.take - 0.20 && Math.abs(along - lip.localZ) <= 0.78;
+  };
+  const diveIntoDeep = () => {
+    const player = pilot.player, p = player?.root.position;
+    if (deepCrossing) return;
+    if (!p || copyOn || gameMode || cloudPlaying() || timechainIsland?.gate?.busy || pilot.moving || !nearDeepPool(p.x, p.y - player.baseY + 1.1, p.z)) {
+      hud.toast("Walk your Ooga to the marked dive board on the Sphere bridge.");
+      return;
+    }
+    if (BL.scenes.deep && !startDeepCrossing(false)) go("deep", "dive");
+  };
   const nearbyAction = (x, y, z, reach) => {
-    if (cloudHopper?.active) return null;
+    if (cloudHopper?.active || deepCrossing) return null;
     const player = pilot.player;
     if (player && player.camp.burning) return ROLL_ACTION;
     if (player && player.camp.seat) return STAND_ACTION;
@@ -6892,6 +7111,7 @@
     }
     if (arcadeMouth && !copyOn) { const near = arcadeMouth.entrance.nearby(x, y, z, player); if (near) return near; }
     if (labDoor && player && !copyOn) { const near = labDoor.entrance.nearby(x, y, z); if (near) return near; }
+    if (player && !copyOn && !timechainIsland.gate?.busy && nearDeepPool(x, y, z)) return DEEP_DIVE;
     if (player && !copyOn && timechainIsland.gate && timechainIsland.gate.nearKeypad(x, y, z)) return timechainIsland.gate.action;
     if (player && nearChalkboard(x, y, z)) return CHALK_ACTION;
     return null;
@@ -6906,6 +7126,7 @@
     else if (action === HAMMOCK_FULL) hud.toast("The hammock is occupied: one Ooga at a time");
     else if (action.kind === "hammock") restInHammock(action);
     else if (action.sleep) crew.sleepPlayer(action);
+    else if (action === DEEP_DIVE) diveIntoDeep();
     else if (action === timechainIsland.gate.action) timechainIsland.gate.engage();
     else if (action === CHALK_ACTION) chalkboard.open(null);
     else if (action.kind === "lab-door") labDoor.entrance.use(action);
@@ -7408,6 +7629,7 @@
   };
   const onTap = (hit, p) => {
     if (cloudHopper?.active) return;
+    if (hit?.owner === DEEP_DIVE && !factoryDeparting && !bifrostDeparting && !architectCave?.active) { diveIntoDeep(); return; }
     if (factoryDeparting || bifrostDeparting || islandGuide.holding || architectCave?.arriving) return;
     if (architectCave?.seated) {
       if (COARSE) architectCave.toggleView(p?.x, p?.y);
@@ -7699,6 +7921,9 @@
       } else if (action.sleep) {
         hud.hint(COARSE ? "Tap SLEEP to lie down" : "Press Space to sleep");
         hud.setAct("SLEEP");
+      } else if (action === DEEP_DIVE) {
+        hud.hint(COARSE ? "Tap DIVE to enter The Ooga Deep" : "Space · Dive into The Ooga Deep");
+        hud.setAct("DIVE");
       } else if (action === timechainIsland.gate.action) {
         hud.hint(COARSE ? "Tap USE KEYPAD to choose a room" : "Space · Use keypad to choose a room");
         hud.setAct("USE KEYPAD");
@@ -7939,10 +8164,19 @@
       const T = timechainIsland, site = T.place;
       yaw = site.ry;
       const approach = BL.timechainModels.SPOTS.WAIT.z;
-      x = T.worldX(1, approach); z = T.worldZ(1, approach);
-      setVec(target, T.worldX(1.75, 12.7), site.y + 2.1, T.worldZ(1.75, 12.7));
-      pitch = player ? 0.1 : 0.06;
-      dist = player ? 5 : 9;
+      const lookAtDeep = T.deepPool && (world.deepLift || params.get("dive") === "1");
+      if (lookAtDeep) {
+        const lift = world.deepLift, D = T.deepPool;
+        x = lift ? D.centerX : D.x; z = lift ? D.centerZ : D.z;
+        yaw = site.ry + Math.PI / 2;
+        if (lift) setVec(target, D.centerX, D.y + 1.11, D.centerZ);
+        else setVec(target, T.worldX(-BL.timechainModels.SITE.width / 2 - 0.8, D.localZ - 1.12), site.y + 0.97, T.worldZ(-BL.timechainModels.SITE.width / 2 - 0.8, D.localZ - 1.12));
+      } else {
+        x = T.worldX(1, approach); z = T.worldZ(1, approach);
+        setVec(target, T.worldX(1.75, 12.7), site.y + 2.1, T.worldZ(1.75, 12.7));
+      }
+      pitch = lookAtDeep ? 0.48 : player ? 0.1 : 0.06;
+      dist = lookAtDeep ? 7.5 : player ? 5 : 9;
     } else if (name === "bifrost" && bifrostIsle) {
       // Down the stairs from ₿IFRÖST's gate: an Ooga walks on out toward the bridge and the island, seen from over the
       // gate's flight behind it (far enough back that the view keeps its pitch and clears the terraces); a look sees
@@ -9086,7 +9320,7 @@
     // is the host it goes on sending the crew as the world moves it, so pages without the world see the same crew.
     if (!cloudPlaying() && !copyOn && (!islandWorld || BL.net.state.room === "live" && BL.net.state.hostId === BL.net.state.selfId)) npcSync.update(dt);
     if (!cloudPlaying() && !copyOn) npcStatusBeams?.update(dt);
-    shareDrivenActor(dt);
+    if (!deepCrossing) shareDrivenActor(dt);
     hideSeatGlows();
     if (cloudsCopied) copyBenchesPlain();
     remotes.update(dt);
@@ -9115,7 +9349,7 @@
     updateLazyBedding();
     pile.update(dt);
     const player = pilot.player;
-    if (player && !cloudHopper?.active && !pilot.poseHeld && player.root.position.y - player.baseY < ABYSS_RESPAWN_Y && abyssAt(player.root.position.x, player.root.position.z, player.root.position.y - player.baseY)) {
+    if (player && !deepCrossing && !cloudHopper?.active && !pilot.poseHeld && player.root.position.y - player.baseY < ABYSS_RESPAWN_Y && abyssAt(player.root.position.x, player.root.position.z, player.root.position.y - player.baseY)) {
       loseAbyssAmmo(player);
       respawnAtPile();
     }
@@ -9141,7 +9375,7 @@
     if (chalkboard.waiting && chalkboardRefusal()) chalkboard.close();
     if (chalkboard.openNow) { if (chalkboardRefusal()) chalkboard.close(); }
     else if (clankerPlay.active) clankerPlay.update(dt);
-    else if (!cloudHopper?.fallView()) pilot.update(dt);
+    else if (!deepCrossing && !cloudHopper?.fallView()) pilot.update(dt);
     bifrostWalk?.update(dt);
     // Flipside's world, turned over, turns the view the pilot or the fall has just set.
     cloudHopper?.turnView();
@@ -9158,7 +9392,8 @@
       architectCave.update(dt); RENDER_OPTS.cameraFeeds = architectCave.active ? architectCave.renderFeeds : null;
       ARCHITECT_OPTS.viewRoots = architectCave.viewRoots;
     }
-    shareDrivenPose();
+    if (deepCrossing) animateDeepCrossing(dt);
+    else shareDrivenPose();
     if (!architectCave?.active && !copyOn) timechainIsland.site.view(camera.position);
     const firstPerson = clankerPlay.active ? clankerPlay.firstPerson : pilot.closeMix > 0.8 || pilot.mode === "eye-level";
     if (repoIsland && !cloudPlaying() && !copyOn && !architectCave?.active) repoIsland.afterCamera(camera, firstPerson);
@@ -11899,6 +12134,14 @@
     location.reload();
   };
   const onKey = (e) => {
+    if (deepCrossing) {
+      if (BL.controls.matches(e, "escape") && !e.repeat) {
+        e.preventDefault();
+        if (deepCrossing.rising) settleDeepCrossing();
+        else if (!deepCrossing.departing) deepCrossing.departing = go("deep", "dive");
+      }
+      return;
+    }
     if (cloudHopper?.active) {
       if (BL.controls.matches(e, "escape")) { e.preventDefault(); if (!e.repeat) cloudHopper.exit(); }
       else if (!cloudHopper.held && BL.controls.matches(e, "jetpack") && !e.repeat) toggleJetpack();
@@ -12008,6 +12251,7 @@
     }
     for (let i = 0; i < clankerCaptures.length; i++) finishClankerRider(clankerCaptures[i].entry, false);
     clankerCaptures.length = 0;
+    settleDeepCrossing();
     timechainIsland.gate.dispose();
     islandGuide.suspend();
     chalkboard.suspend();
@@ -12087,7 +12331,7 @@
     BL.net.setHub(true, !BL.islandWorld.enabled());
     crew.refreshStates(true);
     restoreCloudYard(ctx);
-    const handsBack = ctx.from === "dsb" || ctx.from === "factory" || ctx.from === "bifrost" || ctx.from === "arcade" || ctx.from === "lab" || ctx.from === "cleanroom" || ctx.from === "timechain" || !!world.arcadeYard;
+    const handsBack = ctx.from === "dsb" || ctx.from === "factory" || ctx.from === "bifrost" || ctx.from === "arcade" || ctx.from === "lab" || ctx.from === "cleanroom" || ctx.from === "timechain" || ctx.from === "deep" || !!world.arcadeYard;
     const returningCharacter = handsBack ? (world.arcadeYard ? world.arcadeYard.name : world.pilot) : null;
     if (handsBack) world.pilot = null;
     if (returningCharacter) {
@@ -12095,8 +12339,9 @@
       const cave = crew.cavemen.get(returningCharacter);
       // Back as it left the last scene: its view, combat and weapon (pilot.js `arrive`); out of the Sphere's doorway,
       // which keeps its own exit view. With nothing carried, back from the Factory armed, as before.
-      const carried = ctx.from !== "timechain" && pilot.arrive(cave);
-      if (ctx.from === "timechain") pilot.possess(cave);
+      const atSphere = ctx.from === "timechain" || ctx.from === "deep";
+      const carried = !atSphere && pilot.arrive(cave);
+      if (atSphere) pilot.possess(cave);
       const driven = pilot.player;
       if (driven && !carried && ctx.from === "factory") crew.selectWeapon(driven.weapon.selectedSlot, driven);
     }
@@ -12132,6 +12377,7 @@
     else if (returningCharacter && ctx.from === "cleanroom" && pilot.player && labDoor) arriveFromLab();
     else if (returningCharacter) navigate(routedPlace || (ctx.from === "factory" || ctx.from === "bifrost" || ctx.from === "arcade" ? ctx.from : ctx.from === "timechain" ? "timechain" : ctx.from === "cleanroom" ? "lab" : "pile"), false, false);
     else navigate(routedPlace || (ctx.from === "bifrost" ? "bifrost" : "pile"), false, false);
+    catchDeepLift(ctx);
     if (donate) hud.openFeed();
     clankers.sync(); syncClankerMeshes();
     for (let i = 0; i < crew.list.length; i++) crew.refreshRosterRow(crew.list[i]);
@@ -12140,7 +12386,7 @@
     lampSelValid = false; sampledDay = 0;
     cameraPreviousValid = false; cameraTrailPlayer = caveEntryPlayer = null;
     cameraTrailCount = cameraTrailNext = 0;
-    pilot.update(0);
+    if (!deepCrossing) pilot.update(0);
     if (POSITION_DEBUG) {
       positionDebug.hidden = false;
       positionDebug.addEventListener("click", copyPositionDebug, { signal: ctx.signal });
@@ -12156,14 +12402,16 @@
   // builds run here in slices behind the fade, not in the swap frame (seconds on a phone): the island, the Mempool
   // island's meshes, the rock guides' walls (BL.rockGuides.prepareSteps) and every Ooga's rig. What is left for enter
   // is placing the props, the crew and the outline registry. A kept hub skips it; boot takes the same sliced path.
+  // Reuse the cold WebGL boot's idle work for optional guides and alternate costumes.
+  // The bridge, collision, and ordinary character rigs are still built before landing.
+  const deferScenery = ctx => ctx.renderer.kind === "webgl2" && (!ctx.from || ctx.from === "deep" && ctx.place === "timechain");
   const landscapeSteps = function* (ctx, buildingTerrain = false) {
     const factory = caves.slots.find(slot => slot.status === "open" && slot.scene === "factory");
     const options = { seed: SEED, roofHole: factory ? { id: factory.id, ...BL.factoryModels.ROOF_TUBE } : null, nook: LIBRARY };
     const slice = { until: 0, budget: BL.buildTasks.SLICE_MS, work: 0 };
     if (!buildingTerrain && !terrain.hasIsland(options)) yield* terrain.islandSteps(options, slice);
     yield* poolModels.prepareSteps();
-    // A WebGL2 boot leaves the walls for after its first paint (see ensureRockGuides).
-    if (ctx.from || ctx.renderer.kind !== "webgl2") yield* BL.rockGuides.prepareSteps(terrain.island(options), slice);
+    if (!deferScenery(ctx)) yield* BL.rockGuides.prepareSteps(terrain.island(options), slice);
     // The Mempool island's walked meshes' collision trees, and ₿IFRÖST's islet, each a task of its own.
     for (const geometry of [poolModels.islet(), poolModels.rampFloor(), poolModels.membrane(), poolModels.crossing(), poolModels.bridge()]) {
       yield;
@@ -12175,7 +12423,7 @@
     // cold WebGL visits. A direct request still constructs it on demand.
     if (BL.clankerBody && BL.clankerBody.on) {
       yield* BL.clankerModel.prepareSteps("ape", slice, true);
-      if (ctx.from || ctx.renderer.kind !== "webgl2" || typeof requestIdleCallback !== "function") {
+      if (!deferScenery(ctx) || typeof requestIdleCallback !== "function") {
         yield* BL.clankerModel.prepareSteps("code", slice, true);
       }
       if (BL.clankerDress) yield* BL.clankerDress.prepareSteps(slice);
@@ -12689,7 +12937,7 @@
     cameraCover = BL.cameraCover.create(ctx.overlay);
     headquarters.cameraCover = cameraCover.state;
     yield* pause(slice);
-    if (!ctx.from && renderer.kind === "webgl2" && !BL.rockGuides.built(island)) {
+    if (deferScenery(ctx) && !BL.rockGuides.built(island)) {
       Object.assign(rockGuidesSlice, { until: 0, budget: ROCK_GUIDES_SLICE_MS, work: 0 });
       rockGuidesSteps = BL.rockGuides.createSteps({ island, sealed: sealedCaves }, rockGuidesSlice);
       // The first frame, the one that lifts the curtain, takes no slice: the build starts in the idle time after it.
@@ -13198,7 +13446,8 @@
     // A reload of this tab, at whichever address the island had: where its Ooga stood, in place of the routed place. The
     // Observatory keeps no spot (it is entered only through its mirror), so its address always takes the Ooga in.
     spotPlace = spotPlaceOf(ctx.place);
-    const stood = ctx.from === null && ctx.place !== "observatory" ? BL.visitSpot.take("hub", spotPlace) : null;
+    const previewPool = ctx.place === "timechain" && timechainIsland.deepPool && params.get("dive") === "1";
+    const stood = ctx.from === null && ctx.place !== "observatory" && !previewPool ? BL.visitSpot.take("hub", spotPlace) : null;
     if (stood) { SPOT.x = stood.x; SPOT.y = stood.y; SPOT.z = stood.z; SPOT.yaw = stood.yaw; spotKnown = true; }
     const resumed = !!stood && !!ctx.place;
     // Sign-in returns to the bare page; a routed hub place (a shared link, the Sphere's keypad) is still honoured.
@@ -13208,7 +13457,7 @@
     const initialGorilla = initialCharacter && preloadedGorilla ? crew.cavemen.get(initialCharacter.name) : null;
     // The Ooga that went into DSB, the Lightning Factory, ₿IFRÖST or Ooga Arcade comes back out as the one played.
     restoreCloudYard(ctx);
-    const handsBack = ctx.from === "dsb" || ctx.from === "factory" || ctx.from === "bifrost" || ctx.from === "arcade" || ctx.from === "lab" || ctx.from === "cleanroom" || ctx.from === "timechain" || !!world.arcadeYard;
+    const handsBack = ctx.from === "dsb" || ctx.from === "factory" || ctx.from === "bifrost" || ctx.from === "arcade" || ctx.from === "lab" || ctx.from === "cleanroom" || ctx.from === "timechain" || ctx.from === "deep" || !!world.arcadeYard;
     const returningCharacter = handsBack ? (world.arcadeYard ? world.arcadeYard.name : world.pilot) : null;
     if (handsBack) world.pilot = null;
     if (initialGorilla) {
@@ -13222,7 +13471,7 @@
       // The driven Ooga is a separate body standing for this NPC (crew.js `separateBodies`); the NPC keeps its own
       // track and override, untouched.
       const cave = crew.cavemen.get(returningCharacter || initialCharacter.name);
-      const carried = returningCharacter && ctx.from !== "timechain" ? pilot.arrive(cave) : pilot.possess(cave) && false;
+      const carried = returningCharacter && ctx.from !== "timechain" && ctx.from !== "deep" ? pilot.arrive(cave) : pilot.possess(cave) && false;
       const driven = pilot.player;
       if (driven && !carried && returningCharacter && ctx.from === "factory") crew.selectWeapon(driven.weapon.selectedSlot, driven);
       if (driven && initialCharacter) crew.configureWeapon(driven, preloadedWeapon, preloadedAmmo);
@@ -13268,6 +13517,7 @@
     else if (returningCharacter) navigate(routedPlace || (ctx.from === "factory" || ctx.from === "bifrost" || ctx.from === "arcade" ? ctx.from : ctx.from === "timechain" ? "timechain" : ctx.from === "cleanroom" ? "lab" : "pile"), false, false);
     else if (ctx.from === "bifrost" && !routedPlace) navigate("bifrost", false, false);
     else if (!signedInArrival && !crew.sleeping && !initialGorilla && (routedPlace || preloadedView || initialCharacter || initialFirstPerson)) navigate(routedPlace || preloadedView || "pile", false, false);
+    catchDeepLift(ctx);
     if (donate) hud.openFeed();
     if (initialCharacter && !initialGorilla && preloadedJetpack) {
       grantJetpack(pilot.player, preloadedJetpackWear);
@@ -13504,6 +13754,7 @@
   // The scene a departure was heading for could not be prepared (its deferred code did not arrive): the visitor stays on
   // the island, driving again, and nothing is photographed for a crossing that did not happen.
   const stay = () => {
+    settleDeepCrossing();
     if (arcadeMouth) arcadeMouth.entrance.stay();
     if (labDoor) { labDoor.entrance.stay(); world.cleanroomCrossing = null; }
     factoryHeld = factoryDeparting;
@@ -13596,6 +13847,7 @@
     unsubscribeMempool = null;
     if (unsubscribeChain) unsubscribeChain();
     unsubscribeChain = null;
+    settleDeepCrossing();
     timechainIsland.gate.dispose();
     hud.closeBoard(true);
     if (chainSign && chainSign.node.geometry) renderer.releaseGeometry(chainSign.node.geometry);
@@ -13709,6 +13961,12 @@
     }
     for (const node of targets) input.remove(node);
     for (const node of placed) removeChild(root, node);
+    // The lift is in world coordinates, outside the Sphere's placed subtree.
+    const deepPool = timechainIsland.deepPool;
+    if (deepPool) {
+      removeChild(root, deepPool.bubble);
+      for (const puff of deepPool.pop) removeChild(root, puff);
+    }
     // The hill's plug for a chat's copy (`buildLibraryPlug`) hangs on the root outside `placed`.
     if (libraryPlugNode) removeChild(root, libraryPlugNode);
     if (physics) { physics.dispose(); physics = null; }
@@ -13834,7 +14092,7 @@
     get inMotion() {
       // A crossing through the Timechain Sphere's doors keeps full rate, so its walk and swoop finish smoothly, and so
       // does a walk through the Factory's shield and its dissolve.
-      if (architectCave?.active) return true;
+      if (architectCave?.active || deepCrossing) return true;
       if (cloudHopper?.active) return true;
       if (timechainIsland && timechainIsland.gate.busy) return true;
       if (factoryWalk.phase || factoryWalk.still > 0) return true;

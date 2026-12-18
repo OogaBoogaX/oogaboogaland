@@ -3,8 +3,8 @@
 // wip scenes at boot, before a hosted page has fetched a single definition.
 (() => {
   "use strict";
-  const WIP = [];
-  for (const id of ["lab", "factory", "hangar", "arcade", "race", "drop", "mine", "orbit", "studio", "block", "raid", "poker", "keep", "cleanroom", "bifrost"]) window.BL.deferred.scene(id, null, WIP.includes(id));
+  const WIP = ["deep"];
+  for (const id of ["lab", "factory", "hangar", "arcade", "race", "drop", "mine", "orbit", "studio", "block", "raid", "poker", "keep", "cleanroom", "bifrost", "deep"]) window.BL.deferred.scene(id, null, WIP.includes(id));
   window.BL.deferred.scene("dsb", null, WIP.includes("dsb"), "dsb");
   // The Keep's halls share its chunk, and open whenever it does (`wipOf`).
   window.BL.deferred.scene("keephalls", null, WIP.includes("keep"), "keep-scene").wipOf = "keep";

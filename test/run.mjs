@@ -4536,7 +4536,7 @@ const orbitFlow = async (b) => {
 // Two lanes limit concurrent WebGL boot pressure; four produced long startups
 // and a GPU context loss during the full suite. A machine of twelve cores or more runs three: the full suite took
 // 28 min there against 35 with two, every check passing.
-const SCENES = ["hub", "lab", "studio", "race", "drop", "block", "orbit", "mine", "dsb", "factory", "hangar", "cleanroom", "bifrost", "keep", "keephalls", "timechain", "poker", "arcade", "raid", "skee", "hoops", "shy", "claw", "hockey", "billiards", "darts", "pinball", "ride", "invaders", "snake", "pong", "stampede", "flap", "breaker", "dash", "stacker"];
+const SCENES = ["hub", "lab", "studio", "race", "drop", "block", "orbit", "mine", "dsb", "factory", "hangar", "cleanroom", "bifrost", "keep", "keephalls", "timechain", "deep", "poker", "arcade", "raid", "skee", "hoops", "shy", "claw", "hockey", "billiards", "darts", "pinball", "ride", "invaders", "snake", "pong", "stampede", "flap", "breaker", "dash", "stacker"];
 const LANES = Number(process.env.LANES) || (availableParallelism() >= 12 ? 3 : 2);
 // `changed` picks the scenes the branch's changes can reach: everything since it left rock (CHANGED_BASE names another
 // base) plus uncommitted and untracked files. A script tagged `data-defer` in src/index.html runs only in its group's
@@ -4546,7 +4546,7 @@ const CARNIVAL = ["skee", "hoops", "shy", "claw", "hockey", "billiards", "darts"
 const DEFER_SCENES = [
   [/^poker/, ["poker"]], [/^glacier$/, ["poker", "keep", "keephalls"]], [/^dsb$/, ["dsb"]], [/^raid-scene$/, ["raid"]], [/^timechain|^lecture-|^party-radio$/, ["timechain"]],
   [/^hangar-scene$/, ["hangar"]], [/^keep-scene$/, ["keep", "keephalls", "bifrost"]], [/^bifrost-scene$/, ["bifrost", "hub"]], [/^cloud-hopper$/, ["arcade", "hub"]], [/^halloween/, ["arcade"]],
-  [/^cleanroom-scene$/, ["cleanroom"]], [/^arcade$/, ["arcade", ...CARNIVAL, ...RETRO]], [/^arcade-scene$/, ["arcade"]], [/^carnival-scene$/, [...CARNIVAL, ...RETRO]],
+  [/^deep-scene$/, ["deep"]], [/^cleanroom-scene$/, ["cleanroom"]], [/^arcade$/, ["arcade", ...CARNIVAL, ...RETRO]], [/^arcade-scene$/, ["arcade"]], [/^carnival-scene$/, [...CARNIVAL, ...RETRO]],
   [/^factory-scene$/, ["factory", "hangar"]], [/^race/, ["race"]], [/^orbit/, ["orbit"]], [/^mine/, ["mine"]], [/^drop/, ["drop"]], [/^block-(scene|viewer)$/, ["block"]],
   [/^terrain-cache$|^hq-den$|^chats-fixture$/, ["hub"]], [/^wardrobe$|^studio-scene$|^hat-archives$/, ["studio"]], [/^lab-wallpaper$/, ["lab"]]
 ];
@@ -38879,6 +38879,65 @@ const keepFudLobby = { name: "keep fud lobby", why: "rule: until FUD Island's st
     r.open === false && r.marker === false && r.prompt === "" && r.took === false && !r.run && r.soon && r.sayings === r.all, JSON.stringify(r));
 } };
 // Leave through Valhodl's actual exit (scene-keep.js leaveKeep) on the link check and both round trips.
+const deepLessonControls = { name: "deep lesson controls", why: "regression: releasing one swim control lost the other, the first silent caption skipped its bar, and a full Printer never reset", run: async (b) => {
+  const r = await b.evaluate(`(() => {
+    const D = __ooga.deep, G = D.guide, rise = document.getElementById("deep-rise"), sink = document.getElementById("deep-sink");
+    const touch = (node, type, pointerId) => node.dispatchEvent(new PointerEvent(type, { pointerId, pointerType: "touch", bubbles: true }));
+    touch(rise, "pointerdown", 11); touch(sink, "pointerdown", 12); touch(sink, "pointerup", 12);
+    const riseLeft = G.lift === 1;
+    touch(rise, "pointercancel", 11);
+    const cancelledRise = G.lift === 0;
+    touch(sink, "pointerdown", 13); touch(rise, "pointerdown", 14); touch(rise, "pointerup", 14);
+    const sinkLeft = G.lift === -1;
+    touch(sink, "pointercancel", 13);
+    const cancelledSink = G.lift === 0;
+    const note = document.getElementById("deep-note"), bar = document.getElementById("deep-note-bar");
+    const initiallyHidden = note.hidden;
+    D.instrument.strike(0);
+    const ringVisible = !note.hidden && !bar.parentElement.hidden && bar.getAnimations().some(a => a.transitionProperty === "transform");
+    for (let i = 0; i < 4; i++) D.instrument.print();
+    const filled = D.instrument.flood === 4;
+    for (let i = 0; i < 102; i++) D.instrument.update(0.5, D.swimmer.position, true);
+    const ebbed = D.instrument.flood === 0 && D.instrument.print() === 1;
+    return { riseLeft, cancelledRise, sinkLeft, cancelledSink, initiallyHidden, ringVisible, filled, ebbed };
+  })()`);
+  record("deep lesson: opposing touch controls release independently, the first silent ring drains visibly, and paper ebbs", Object.values(r).every(Boolean), JSON.stringify(r));
+} };
+scene("deep", { query: "wip=deep&character=portlandhodl&pos=0", steps: [deepLessonControls, trip("deep")] });
+const deepBridgeWait = { name: "deep bridge wait", why: "regression: released hubs looked black while the bridge rebuilt; the ride must wait for real geometry", run: async (b) => {
+  const r = await b.evaluate(`(async () => {
+    const B = __ooga, status = document.getElementById("deep-crossing-status"), water = status.querySelector(".deep-crossing-water");
+    const tasks = BL.buildTasks, run = tasks.run;
+    let stages = 0, visible = true, ride = false;
+    let pending = null;
+    tasks.run = (...args) => {
+      const next = run(...args);
+      if (args[1] === "hub") {
+        stages++;
+        visible &&= !status.hidden && status.hasAttribute("data-preparing") && getComputedStyle(water).display !== "none"
+          && document.getElementById("deep-crossing-text").textContent === "Preparing the bridge…";
+        pending = next;
+      }
+      return next;
+    };
+    try {
+      document.getElementById("deep-lift-action").click();
+      for (let i = 0; i < 360; i++) {
+        B.advance(1 / 30, 1 / 30);
+        ride ||= !status.hidden && !status.hasAttribute("data-preparing") && status.textContent.includes("Bubble rising");
+        if (B.scene === "hub" && !B.transitioning && !B.pilot?.player?.root.quaternion) break;
+        if (pending) { const next = pending; pending = null; await next; }
+        else await new Promise(resolve => setTimeout(resolve, 0));
+      }
+    } finally { tasks.run = run; }
+    const pool = BL.scenes.hub.debug?.timechainIsland?.deepPool, p = B.pilot?.player?.root.position;
+    return { stages, visible, ride, hidden: status.hidden && !status.hasAttribute("data-preparing"),
+      centered: !!(p && pool && Math.hypot(p.x - pool.centerX, p.z - pool.centerZ) < 0.15) };
+  })()`);
+  record("deep bridge wait: both rebuild stages show water, then the bubble lands at the bridge center",
+    r.stages === 2 && r.visible && r.ride && r.hidden && r.centered, JSON.stringify(r));
+} };
+scene("deep", { label: "deep release return", query: "wip=deep&character=portlandhodl&pos=0&hubcache=release&terrainworker=0", steps: [trip("deep"), deepBridgeWait] });
 scene("keep", { opts: { hosted: true, sampleAdvance: true }, query: `wip=keep&character=${KEEP_OOGA}&castle=1`, steps: [keepWalking, keepFrames, keepFud, keepFudLobby, keepLink, keepPieces, trip("keep", null, "bifrost")] });
 // The halls step out to the yard, their own neighbour, so the kept island's own changes stay out of the reading.
 // A FUD Island run by a party of one, which the page holds itself where there is no backend (keep-fud-run.js `solo`,

@@ -19843,3 +19843,137 @@ body:has(.fb-table[open]) .dsb-menu-shade, .fb-table[open]::backdrop { backgroun
   .vr-detail .vr-state { margin-top:3px; }
   .vr-row.vr-muted { font-size:12px; }
 }
+
+/* The Ooga Deep's help (deep-guide.js): the next thing to do with an arrow to it, what just sounded and for how long, and
+   on a touch screen the buttons that rise and sink, between the sticks. */
+.deep-guide {
+  --deep-foot: calc(24px + var(--safe-bottom));
+  position: absolute;
+  z-index: 12;
+  left: 50%;
+  bottom: var(--deep-foot);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  width: min(420px, calc(100vw - 24px - var(--safe-left) - var(--safe-right)));
+  transform: translateX(-50%);
+  pointer-events: none;
+  font: 14px/1.35 system-ui, -apple-system, "Segoe UI", sans-serif;
+  color: #ece9e2;
+}
+.deep-guide[hidden], .deep-guide [hidden] { display: none; }
+.deep-guide p { margin: 0; }
+.deep-way, .deep-note {
+  border: 1px solid #ffffff2e;
+  border-radius: 12px;
+  background: #0c1f29e6;
+  box-shadow: 0 6px 24px #0007;
+}
+.deep-way { display: flex; align-items: center; gap: 10px; max-width: 100%; padding: 4px 4px 4px 12px; }
+.deep-way svg { flex: none; width: 22px; height: 22px; fill: #ffdf9c; transition: transform 0.18s ease-out; }
+.deep-way small { color: #8fe3dd; font-size: 13px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.deep-way button {
+  flex: none;
+  width: 40px;
+  height: 40px;
+  border: 0;
+  border-radius: 10px;
+  background: none;
+  color: #ece9e2b8;
+  font-size: 14px;
+  cursor: pointer;
+  pointer-events: auto;
+}
+.deep-way button:hover { background: #ffffff1a; }
+.deep-guide button:focus-visible { outline: 2px solid #ffdf9c; outline-offset: 2px; }
+.deep-note { width: 100%; padding: 9px 14px 10px; }
+.deep-note p:first-child { display: flex; justify-content: space-between; gap: 12px; }
+.deep-note b { color: #ffdf9c; font-weight: 600; }
+.deep-note span { color: #8fe3dd; font-size: 13px; white-space: nowrap; }
+.deep-note-track { position: relative; height: 8px; margin: 6px 0; overflow: hidden; border-radius: 99px; background: #ffffff1f; }
+.deep-note-track i { position: absolute; inset: 0; background: #8fe3dd66; transform-origin: left; }
+.deep-note-track i + i { background: linear-gradient(90deg, #62c9cb, #ffdf9c); }
+/* The ride is a separate action, above the touch controls and below the guide, not another swim button. */
+.deep-ride {
+  min-height: 44px;
+  max-width: 100%;
+  padding: 8px 15px;
+  border: 1px solid #ffdf9cb3;
+  border-radius: 10px;
+  color: #181a1b;
+  background: #ffdf9c;
+  font: 700 13px/1.25 system-ui, sans-serif;
+  pointer-events: auto;
+  cursor: pointer;
+}
+.deep-ride:hover:not(:disabled) { background: #fff0c8; }
+.deep-ride:disabled { opacity: 0.72; cursor: default; }
+.deep-lift { display: none; }
+body[data-active-scene="deep"] .message-line { padding: 5px 9px; border-radius: 8px; background: #0c1f29d9; color: #ece9e2; }
+@media (pointer: coarse) {
+  .deep-guide { --deep-foot: calc(max(48px, var(--stick-inset) - var(--home-chrome)) + var(--safe-bottom)); }
+  .deep-guide { padding-bottom: calc(var(--stick-size) + 14px); }
+  .deep-lift {
+    position: absolute;
+    bottom: calc((var(--stick-size) - 56px) / 2);
+    display: flex;
+    gap: 10px;
+  }
+  .deep-lift button {
+    width: 52px;
+    height: 56px;
+    border: 1px solid #8fe3dd80;
+    border-radius: 14px;
+    background: #0c1f29cc;
+    color: #cdf3ec;
+    font-size: 18px;
+    pointer-events: auto;
+    touch-action: none;
+    -webkit-user-select: none;
+    user-select: none;
+    -webkit-touch-callout: none;
+    -webkit-tap-highlight-color: transparent;
+  }
+  .deep-lift button[data-held] { border-color: #ffdf9c; background: #1b5864; color: #ffdf9c; }
+}
+/* A phone on its side: the way keeps between the sticks, over the buttons, and the note goes to the top, clear of the Ooga. */
+@media (pointer: coarse) and (orientation: landscape) and (max-height: 500px) {
+  .deep-guide { width: min(420px, calc(100vw - 2 * var(--stick-size) - 72px - var(--safe-left) - var(--safe-right))); padding-bottom: 66px; top: calc(8px + var(--safe-top)); bottom: calc(10px + var(--safe-bottom)); justify-content: flex-end; }
+  .deep-note { width: 330px; margin-bottom: auto; }
+  body[data-active-scene="deep"] .message-log { max-width: calc(50vw - 190px); }
+  .deep-lift { bottom: 0; }
+}
+@media (prefers-reduced-motion: reduce) { .deep-way svg { transition: none; } }
+
+/* The travel view stays visible without running the 3D scene during a rebuild. */
+#deep-crossing-status:not([hidden]) {
+  position: absolute; inset: 0; z-index: 30; display: grid; place-items: center; pointer-events: none;
+}
+.deep-crossing-caption {
+  position: relative; width: max-content; max-width: calc(100% - 32px);
+  background: #0c1f29; border: 1px solid #8fe3dd; border-radius: 14px; padding: 12px 16px;
+  text-align: center; color: #f4f9f7; font: 600 15px/1.4 system-ui, sans-serif;
+}
+.deep-crossing-caption > span:first-child { color: #8fe3dd; }
+.deep-crossing-water { display: none; }
+#deep-crossing-status[data-preparing] .deep-crossing-water {
+  display: block; position: absolute; inset: 0; overflow: hidden;
+  background: radial-gradient(ellipse at 50% -25%, #468e9a, #174555 38%, #081b2e 76%, #050d1a);
+}
+.deep-crossing-water i {
+  position: absolute; bottom: 23%; left: 25%; width: 27px; aspect-ratio: 1; border-radius: 50%;
+  border: 1px solid #89dbe5; box-shadow: inset 4px 4px 7px #89dbe544;
+  background: radial-gradient(circle at 28% 24%, #cbffff 0, #b3faff77 7%, transparent 27%);
+}
+.deep-crossing-water i:nth-child(2) { left: 64%; bottom: 31%; width: 44px; }
+.deep-crossing-water i:nth-child(3) { left: 73%; bottom: 18%; width: 17px; }
+@media (prefers-reduced-motion: no-preference) {
+  .deep-crossing-water i { animation: deep-crossing-drift 5s ease-in-out infinite alternate; }
+  .deep-crossing-water i:nth-child(2) { animation-duration: 7s; }
+  .deep-crossing-water i:nth-child(3) { animation-duration: 6s; }
+}
+@keyframes deep-crossing-drift {
+  from { transform: translateY(0); opacity: .55; }
+  to { transform: translateY(-36px); opacity: .95; }
+}

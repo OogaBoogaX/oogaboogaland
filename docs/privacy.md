@@ -33,3 +33,7 @@ A room, game instance or Ooga Chat that puts an account out for sending far too 
 ## Farmer Bill’s Provisions
 
 In connected mode the Worker sends Shopify the buyer IP for Storefront requests, including catalog refreshes and cart creation, and sends variant IDs and quantities for a cart. The merchant API does not forward OBL identities, game activity or browser cookies. OBL does not store orders or checkout links in D1. Demo mode makes no Shopify calls and collects no customer, address or payment information. The fictional delivery selection and receipt stay in memory.
+
+## The Ooga Deep
+
+The Tribe’s Wall saves a mark only when the player taps it. It keeps up to 24 recent marks in this browser’s local storage: the Ooga name (a GitHub handle for named Oogas), the UTC day and the block height. Marks are not sent to the server or shared with other devices. Anyone using the same browser profile can see its wall. Entries have no automatic expiry; older marks are replaced as new ones arrive, and clearing the site’s local data removes them. The first-dive guide also remembers its dismissal or completion in this browser.
