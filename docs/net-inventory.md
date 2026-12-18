@@ -1,5 +1,26 @@
 # Networking inventory
 
+### Enlarged staging destinations
+
+The opt-in venue capacity in the combined checkout selects `venue-motion.js`.
+The venue still owns the games and admission. It groups poses by private
+suite and generation before selecting any rows. Each socket receives at
+most one absolute state frame per snapshot with at most 96 changed bodies.
+Up to 32 rows favor nearby walkers and table peers. Remaining slots rotate
+through the audience, including a dense pile of walkers in the same spot.
+Far casino walkers wait at least three ticks between steps. A seated player
+at an unrelated table only sends a changed spot. A listener moving closer
+can receive the latest animation even if that actor has since stopped.
+
+The last successful send controls each cursor. A failed write gets one
+scheduled retry, and an outstanding final step keeps the flush awake.
+Disconnect releases slot state. Socket replacement, audience change and
+Room wake rebuild from absolute poses. At 1,000 live sockets the delivery
+arrays use about 12 MB in total. The Inspector counters count ticks,
+successful recipient frames, pose rows, deferred row opportunities, wire
+bytes and failed sends since wake. No new pose history goes to storage.
+These budgets need calibration before enabling any larger venue.
+
 What the OBL-Audio prototype (`rules-without-rulers/OBL-Audio`, branch `lab`) already proves, and what this repository has to change to host live players. Line numbers are from the prototype's `lab` branch as of 2026-09-26 and will drift; the file names will not.
 
 ## The prototype

@@ -50,6 +50,7 @@ import { deliverHighscores } from "./highscore-store.js";
 import { sfuClient, turnCredentials } from "./sfu.js";
 import { STUDIO_TRANSPORT, STUDIO_ZONE, studioState, studioHostAllowed, studioCanSpeak, studioPosition, studioSeatAllowed, studioSource } from "./studio-policy.js";
 import CAST_ROWS from "./characters.gen.json";
+import { venueMotion } from "./venue-motion.js";
 import { sweepRepositories } from "./character-repos.js";
 
 // The voice cleanup queue's bound (`shedCleanup`).
@@ -1881,6 +1882,7 @@ export class Room extends DurableObject {
   drop(p, reason, detail = null) {
     if (this.players.get(p.id) !== p) return;
     p.seen = null;
+    this.venueMotion?.drop(p);
     for (const r of this.players.values()) r.seen?.delete(p.id);
     this.finishExhibit(p);
     this.releaseSuite(p,"disconnect");this.exitRollers(p,true);
@@ -1979,6 +1981,10 @@ export class Room extends DurableObject {
     if (!this.dirty) return;
     this.dirty = false;
     this.inspect.count("snapshots");
+    if (this.capacity > MAX_PLAYERS) {
+      (this.venueMotion ??= venueMotion(this)).deliver();
+      return;
+    }
     const all = [...this.players.values()];
     if(this.aquarium && all.some(p=>p.suite)){
       // One encoding per occupied table (plus the public gallery). Never
