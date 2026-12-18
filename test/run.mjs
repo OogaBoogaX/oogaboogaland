@@ -30900,6 +30900,30 @@ const bifrostWalking = { name: "bifrost walking", why: "rule: W A S D walk the v
     return state;
   })()`);
   record("bifrost portrait: holding it never lets go of the Ooga, which the visitor keeps driving in the chamber", released.kept, JSON.stringify(released));
+  // The hall used to stop the eye at the frame while the Ooga kept walking into the mirror.
+  const mirror = await b.evaluate(`(() => {
+    const B = __ooga, P = B.pilot, M = BL.bifrostModels, w = B.bifrost.scene.windows.find(w => w.kind === "mirror");
+    const p = P.player.root.position, eye = B.camera.position, yaw = Math.atan2(w.sn, w.c), r = M.HALL.r - 2.5;
+    const stand = angle => P.navigate({ position: { x: w.sn * r, y: 0, z: w.c * r }, yaw: angle, pitch: 0, dist: 5, framed: true });
+    if (P.aiming) P.modeAction("mode-toggle");
+    P.exitClose(); stand(yaw); B.advance(0.5);
+    const orbit = P.view === "orbit" && Math.hypot(eye.x, eye.z) < M.HALL.r - M.FRAME.front && Math.hypot(eye.x - p.x, eye.z - p.z) > 0.5;
+    P.enterClose(); stand(yaw + Math.PI); B.advance(0.5);
+    const before = w.crossings, key = down => window.dispatchEvent(new KeyboardEvent(down ? "keydown" : "keyup", { key: "w", code: "KeyW", bubbles: true }));
+    let gap = 0, first = true, clear = true, out = 0;
+    key(true);
+    for (let i = 0; i < 90 && out < 5; i++) {
+      B.advance(1 / 60);
+      gap = Math.max(gap, Math.hypot(eye.x - p.x, eye.z - p.z));
+      first &&= P.view === "first-person";
+      if (w.crossings > before) out++;
+      else clear &&= eye.x * w.sn + eye.z * w.c + B.camera.near < M.HALL.r + M.MIRROR_Z;
+    }
+    key(false); P.exitClose();
+    return { orbit, first, clear, gap, out, crossed: w.crossings - before };
+  })()`);
+  record("bifrost walking: the orbit stops inside the frame while the first-person eye stays with the Ooga up to and through the mirror",
+    mirror.orbit && mirror.first && mirror.clear && mirror.gap < 0.3 && mirror.out === 5 && mirror.crossed === 1, JSON.stringify(mirror));
 } };
 const bifrostExit = { name: "bifrost exit", why: "playthrough: walking back out through the field returns the same Ooga to the bridge's end, and Escape stays in the chamber", run: async (b) => {
   // ONLY may omit the entrance/walking steps on this shared hub page.

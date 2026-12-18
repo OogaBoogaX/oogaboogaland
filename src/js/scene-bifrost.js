@@ -24,6 +24,7 @@
   const COARSE = window.matchMedia("(pointer: coarse)").matches;
   const PITCH = [-0.2, 1.3], DIST = [3.5, 24];
   const FOLLOW = { y: 0.9, min: 3, max: 7, pitch: [0.25, 0.8] };
+  const HALL_NEAR = 0.3, MIRROR_NEAR = 0.06;
   // The field's blue, for the ripples on every field and the mirror.
   const TINT = [0.3, 0.62, 1];
   const view = (x, y, z, yaw, pitch, dist) => ({ yaw, pitch, dist, target: { x, y, z } });
@@ -665,7 +666,7 @@
     for (let i = 0; i < looks.length; i++) if (!looks[i].row.lazy) BL.deferred.prefetchScene(looks[i].row.scene);
     pictureTries = PICTURE_TRIES;
     pictureWait = PICTURE_DELAY;
-    camera = createCamera({ fov: 55, near: 0.3, far: 700 });
+    camera = createCamera({ fov: 55, near: HALL_NEAR, far: 700 });
     root = createNode();
     hud = hudMod.create({ signal: ctx.signal, roster: contributors.activeRoster });
     hooks = {};
@@ -682,7 +683,8 @@
       const r = Math.hypot(p.x, p.z), max = HALL.r - 2;
       if (r > max) { p.x *= max / r; p.z *= max / r; }
     };
-    // In the hall the eye keeps inside the windows' frames and under the dome; only the tunnel lets it out along +z.
+    // The orbit stays inside the frames. Open the mirror arch with the dolly into first person so the eye
+    // follows the walker, including the step past the glass that windowsFrame turns into the exit.
     const clampCamera = (p) => {
       p.y = clamp(p.y, 0.5, HALL.wall + 2);
       if (inTunnel(p)) {
@@ -691,7 +693,9 @@
         p.z = Math.min(p.z, ENTRY.field - 0.3);
         return;
       }
-      const r = Math.hypot(p.x, p.z), max = HALL.r - BM.FRAME.front - 0.2 - Math.max(0, p.y - HALL.wall) * 1.4;
+      const r = Math.hypot(p.x, p.z);
+      let max = HALL.r - BM.FRAME.front - 0.2 - Math.max(0, p.y - HALL.wall) * 1.4;
+      if (r > max && pilot?.closeMix && mirrorAt(p)) max += (HALL.r + MIRROR_Z + WINDOW.recess - max) * pilot.closeMix;
       if (r > max) { p.x *= max / r; p.z *= max / r; }
     };
     pilot = pilotMod.create({
@@ -839,6 +843,31 @@
     AT.along = radial - HALL.r;
     AT.across = p.x * w.c - p.z * w.sn;
     return AT;
+  };
+  const mirrorAt = (p) => {
+    for (let i = 0; i < scene.windows.length; i++) {
+      const w = scene.windows[i];
+      if (w.kind !== "mirror") continue;
+      const at = against(w, p);
+      if (at.along > -BM.FRAME.depth - 0.2 && BM.inArch(at.across, p.y, WINDOW.halfW - 0.1, WINDOW.spring)) return w;
+    }
+    return null;
+  };
+  // The eye leads the body. Until the body crosses, keep the near plane in front of the glass so the backing
+  // never fills the view. Do this after transformView so the first frame out already has its full forward offset.
+  const mirrorEye = () => {
+    const eye = camera.position, w = pilot.closeMix && mirrorAt(eye);
+    if (!w) {
+      if (camera.near === MIRROR_NEAR && !pilot.aiming) camera.near = HALL_NEAR;
+      return;
+    }
+    camera.near = MIRROR_NEAR;
+    const tangent = Math.tan(camera.fov * 0.5), aspect = renderer.size.width / Math.max(1, renderer.size.height);
+    const margin = camera.near * Math.sqrt(1 + tangent * tangent * (1 + aspect * aspect));
+    const past = against(w, eye).along + margin - MIRROR_Z;
+    if (past <= 0) return;
+    eye.x -= w.sn * past; eye.z -= w.c * past;
+    camera.target.x -= w.sn * past; camera.target.z -= w.c * past;
   };
   // How near (0 to 1) a point stands to an open window, as its glow, its rim and the mechanism answer: fully from `NEAR`
   // metres of its opening, nothing from `FAR`, eased.
@@ -1137,6 +1166,7 @@
       if (p.z > ENTRY.field && Math.abs(p.x) < ENTRY.halfW) leaveChamber(true);
       else windowsFrame(previousX, previousY, previousZ);
     }
+    mirrorEye();
     stepTweens(dt);
     fx.update(dt, elapsed);
     pictureWait -= dt;
