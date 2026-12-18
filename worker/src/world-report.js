@@ -21,6 +21,12 @@ export const worldReporter = (ctx, env, viewOf) => {
   // publishes a correction even when a failed crossing leaves the Room idle.
   const pending = new Map();
   let expiry;
+  function remember(row, capacity, duration) {
+    pending.delete(row.login);
+    if (pending.size >= capacity) pending.delete(pending.keys().next().value);
+    pending.set(row.login, row);
+    if (!expiry) expiry = setTimeout(expire, duration);
+  }
   function expire() {
     expiry = null;
     const now = Date.now(), before = pending.size;
@@ -55,13 +61,18 @@ export const worldReporter = (ctx, env, viewOf) => {
   return {
     on,
     depart(p, zone, capacity, duration) {
-      pending.delete(p.login);
-      if (pending.size >= capacity) pending.delete(pending.keys().next().value);
-      pending.set(p.login, { login: p.login, display: p.display || p.login, zone, until: Date.now() + duration });
-      if (!expiry) expiry = setTimeout(expire, duration);
+      remember({ login: p.login, display: p.display || p.login, zone, until: Date.now() + duration,
+        revision: p.seat?.revision || 0 }, capacity, duration);
     },
-    arrive(login) {
-      if (pending.delete(login) && !pending.size) { clearTimeout(expiry); expiry = null; }
+    arrive(p, crossing, capacity, duration) {
+      // Keep the new revision across disconnects so an earlier release
+      // cannot put a player who already left back on the map.
+      if (crossing) remember({ login: p.login, until: Date.now() + duration,
+        revision: p.seat.revision }, capacity, duration);
+      else if (pending.get(p.login)?.zone) {
+        pending.delete(p.login);
+        if (!pending.size) { clearTimeout(expiry); expiry = null; }
+      }
     },
     transfers(now) {
       if (!pending.size) return null;

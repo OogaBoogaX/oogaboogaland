@@ -121,10 +121,10 @@ test("the room's changes in one turn go out as one report, a burst's last one af
 
 test("regression: a released map heading expires even if the destination never opens", async (t) => {
   const { r, reports, settle } = reporterHost(t);
-  const p = { login: "a", display: "A", connectionToken: "private" };
+  const p = { login: "a", display: "A", connectionToken: "private", seat: { revision: 2 } };
   r.depart(p, "emberden", 1, 3000);
   assert.deepEqual(r.transfers(Date.now()).transfers, [
-    { login: "a", display: "A", zone: "emberden", until: Date.now() + 3000 }
+    { login: "a", display: "A", zone: "emberden", until: Date.now() + 3000, revision: 2 }
   ]);
   t.mock.timers.tick(100);
   r.depart({ login: "b" }, "outside", 1, 3000);
@@ -135,8 +135,10 @@ test("regression: a released map heading expires even if the destination never o
   assert.equal(r.transfers(Date.now()), null);
   assert.equal(reports.length, 1);
   r.depart(p, "emberden", 1, 3000);
-  r.arrive("a");
+  r.arrive(p, false, 1, 3000);
   assert.equal(r.transfers(Date.now()), null);
+  r.arrive({ ...p, seat: { revision: 3 } }, true, 1, 3000);
+  assert.deepEqual(r.transfers(Date.now()).transfers, [{ login: "a", revision: 3, until: Date.now() + 3000 }]);
 });
 
 test("once nobody watches the room sends nothing, until a viewer connects", async (t) => {
