@@ -322,6 +322,17 @@ and expires on successful replacement or collection. Read it before replacing th
 There is no public alert route or delivery integration. A future authorized deployment
 must supply the independent alert reader and budget for its polling and cost updates.
 
+In the private staging operations host, create `venueWindow(env, runId, name)`
+for a planned single-Room concentration. The named venue must be enabled with
+`DESTINATION_CAPACITY` set to a decimal string from 33 through 1000. Only that
+Room can report its actual seat limit. Numbered island homes remain at 32.
+Call the returned sampler before arrival and after each observation, less than
+15 seconds apart. Submit the final aggregate as the run's `venue` in #1490.
+A changed wake, invalid scope, stale sample, missing field or counter reset
+invalidates the window. Stop and retain the failed attempt. No socket names,
+game contents, PINs or other private details belong in the receipt. Count the
+reads in the provider total.
+
 The separate `worker/src/island-drain.js` adapter belongs on the staging island side only.
 After the operator fences admissions, stops generators, verifies cleanup and puts all
 island shards in `MOVEMENT_HOST=drain`, call `islandDrain(env, runId)` privately. Each
@@ -335,7 +346,8 @@ the aquarium when admission is enabled, plus casino, sphere, studio and arcade w
 enabled. Compare it with the pre-drain inventory. For a selective drain, leave
 `MOVEMENT_HOST=partitioned`, set `DESTINATION_DRAIN` to the comma-separated Room names
 and call `venueDrain(env, runId)`. This reads just those enabled venues and returns
-zero homes. Never use that receipt for an island transition. A null result blocks the transition.
+zero homes. Both types require every sampled venue to have no remaining
+occupants, pending doors or active locks. Never use that receipt for an island transition. A null result blocks the transition.
 Reconcile actual providers and operator records separately. A receipt describes two
 observations during an already fenced window and grants no right to redeploy or admit.
 No island binding is available to the generator controller. No adapter is deployed.

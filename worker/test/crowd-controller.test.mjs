@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import "./cloudflare-host.mjs";
 import { sha256Hex } from "../src/crypto.js";
 import { meter, watchLease } from "../src/crowd-budget.js";
-import { islandDrain, venueDrain } from "../src/island-drain.js";
+import { islandDrain, venueDrain, venueWindow } from "../src/island-drain.js";
 const { CrowdCleanup } = await import("../src/crowd-cleanup.js");
 const { default: edge, CrowdController, CrowdGuard } = await import("../src/crowd-controller.js");
 
@@ -558,6 +558,37 @@ test("contract: guard coordinates independent cleanup after campaign loss and ch
   assert.equal(await cleanup.release(run), null);
 });
 
+test("rule: venue evidence must cover one enabled Room, one wake and complete motion counters", async t => {
+  let at = 10000;
+  t.mock.method(Date, "now", () => at);
+  const active = { ok: true, venue: "timechain-sphere", home: 0, capacity: 200, connected: 198, held: 1,
+    occupied: 200, doors: 2, locks: 1, since: 100, draining: false,
+    venueMotion: { ticks: 100, receivers: 500, rows: 8000, deferred: 10, failures: 0, bytes: 60000, key: "secret" } };
+  const env = { ENVIRONMENT: "staging", DESTINATION_ADMISSION: "1", DESTINATION_CAPACITY: "200",
+    DESTINATION_SPHERE: "1", MOVEMENT_HOST: "partitioned", ROOM: { getByName(name) {
+      assert.equal(name, active.venue);
+      return { islandOperations: () => ({ ...active, at }) };
+    } } };
+  for (const change of [{ DESTINATION_CAPACITY: "0200" }, { DESTINATION_CAPACITY: "1001" },
+    { DESTINATION_SPHERE: "0" }, { MOVEMENT_HOST: "drain" }, { ENVIRONMENT: "production" }])
+    assert.throws(() => venueWindow({ ...env, ...change }, plan.run, active.venue), /enabled/i);
+  assert.throws(() => venueWindow(env, plan.run, "island:1"), /enabled/i);
+  const observe = venueWindow(env, plan.run, active.venue);
+  await observe();
+  at += 1000;
+  active.venueMotion.rows += 300;
+  active.connected = 190;
+  const row = await observe();
+  assert.equal(row.rows, 300);
+  assert.equal(row.samples, 2);
+  assert.equal(row.maxGapMs, 1000);
+  assert.equal(row.peakConnected, 198);
+  assert.doesNotMatch(JSON.stringify(row), /secret/);
+  active.since = at++;
+  await assert.rejects(observe(), /reset/);
+  await assert.rejects(observe(), /unavailable/);
+});
+
 test("contract: only a fenced, empty directory and two complete physical and motion scans confirm drain", async () => {
   const homes = Array.from({ length: 32 }, (_, i) => ({ home: i + 1, seats: 0 }));
   const owners = homes.map(({ home }) => ({ owner: home, seats: 0, active: 0, held: 0, pending: 0, returning: 0 }));
@@ -570,7 +601,7 @@ test("contract: only a fenced, empty directory and two complete physical and mot
     ROOM: { getByName: name => ({ islandOperations() {
       reads++;
       if (!name.startsWith("island:")) return { ...empty, ok: true, at: Date.now(),
-        home: 0, venue: name, draining: true, pending: leak };
+        home: 0, venue: name, draining: true, pending: leak, occupied: 0, doors: 0, locks: 0 };
       const home = Number(name.slice(7));
       return { ok: true, at: Date.now(), home, draining: true, ...empty, held: home === 32 ? leak : 0 };
     } }) },

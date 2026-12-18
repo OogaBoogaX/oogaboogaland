@@ -14,6 +14,62 @@ function enabled(env) {
   return venues;
 }
 
+const deliveryKeys = ["ticks", "receivers", "rows", "deferred", "bytes", "failures"];
+const count = n => Number.isSafeInteger(n) && n >= 0;
+
+// Private observation of exactly one approved high-occupancy venue per
+// campaign. Read counters only, without starting a watch or retaining rows.
+// A wake or a missing measurement prevents joining unrelated counter epochs.
+export function venueWindow(env, runId, name) {
+  const raw = env?.DESTINATION_CAPACITY;
+  if (env?.ENVIRONMENT !== "staging" || env.MOVEMENT_HOST !== "partitioned" ||
+      typeof runId !== "string" || !/^[a-f0-9]{32}$/.test(runId) || !enabled(env).includes(name) ||
+      name === "emberden-aquarium" && env.DESTINATION_CASINO !== "1" ||
+      typeof raw !== "string" || !/^[1-9]\d{1,3}$/.test(raw) || +raw <= 32 || +raw > 1000)
+    throw new Error("Enabled high-capacity venue required");
+  const capacity = +raw;
+  let since, first, prior, busy = false, closed = false;
+  const receipt = { runId, name, capacity, startMs: 0, endMs: 0, samples: 0, maxGapMs: 0,
+    peakConnected: 0, peakOccupied: 0, peakDoors: 0, peakLocks: 0 };
+  return async () => {
+    if (closed || busy) throw new Error("Venue observation unavailable");
+    busy = true;
+    const start = Date.now();
+    let timer;
+    try {
+      const room = await Promise.race([env.ROOM.getByName(name).islandOperations(),
+        new Promise(resolve => { timer = setTimeout(resolve, 3000, null); })]);
+      if (room?.ok !== true || room.venue !== name || room.home !== 0 || room.capacity !== capacity ||
+          room.draining !== false || ![room.at, room.since, room.occupied, room.connected, room.held,
+            room.doors, room.locks].every(count) || room.at < start || room.at > Date.now() ||
+          room.since > room.at || room.occupied < room.connected + room.held ||
+          !deliveryKeys.every(k => count(room.venueMotion?.[k])) ||
+          prior && (room.since !== since || room.at <= receipt.endMs || room.at - receipt.endMs >= 15000 ||
+            deliveryKeys.some(k => room.venueMotion[k] < prior[k])))
+        throw new Error("Missing or reset venue reading");
+      if (!prior) {
+        receipt.startMs = room.at;
+        since = room.since;
+        first = {};
+        for (const k of deliveryKeys) first[k] = room.venueMotion[k];
+      } else receipt.maxGapMs = Math.max(receipt.maxGapMs, room.at - receipt.endMs);
+      receipt.endMs = room.at;
+      receipt.samples++;
+      receipt.peakConnected = Math.max(receipt.peakConnected, room.connected);
+      receipt.peakOccupied = Math.max(receipt.peakOccupied, room.occupied);
+      receipt.peakDoors = Math.max(receipt.peakDoors, room.doors);
+      receipt.peakLocks = Math.max(receipt.peakLocks, room.locks);
+      prior = {};
+      for (const k of deliveryKeys) {
+        prior[k] = room.venueMotion[k];
+        receipt[k] = prior[k] - first[k];
+      }
+      return { ...receipt };
+    } catch (error) { closed = true; throw error; }
+    finally { clearTimeout(timer); busy = false; }
+  };
+}
+
 async function scan(env, venues, whole) {
   const start = Date.now();
   let next = whole ? 1 : N + 1, cancelled = false, timer;
@@ -27,7 +83,7 @@ async function scan(env, venues, whole) {
         const room = await env.ROOM.getByName(name).islandOperations();
         if (room?.ok !== true || room.home !== 0 || room.venue !== name || room.draining !== true ||
             !Number.isSafeInteger(room.at) || room.at < start || room.at > Date.now() ||
-            !zero(room, roomWork)) throw new Error();
+            !zero(room, roomWork) || !zero(room, ["occupied", "doors", "locks"])) throw new Error();
         continue;
       }
       const [room, node] = await Promise.all([
