@@ -9,7 +9,8 @@ const valid = n => Number.isSafeInteger(n) && n > 0;
 const no = code => ({ ok: false, code });
 
 export class SocketSeats {
-  constructor(storage) {
+  constructor(storage, homeLimit = HOMES) {
+    this.homeLimit = homeLimit;
     this.storage = storage;
     storage.sql.exec(`create table if not exists socket_home (
       id integer primary key, home integer not null, token text not null,
@@ -155,7 +156,7 @@ export class SocketSeats {
       if (q.op === "socketCounts") return { ok: true, total, homes: pool.map(p => ({ home: p.owner, seats: p.seats })) };
       if (total >= 1000) return no("full");
       const loads = book.balance.loads(now);
-      const candidates = pool.filter(p => loads.get(p.owner)?.decision !== "divert");
+      const candidates = pool.filter(p => p.owner <= this.homeLimit && loads.get(p.owner)?.decision !== "divert");
       const open = candidates.filter(p => p.owner <= 2 || p.seats);
       const spare = candidates.find(p => !p.seats);
       const home = spare && !open.some(p => p.seats < SOFT) ? spare.owner : place(open);

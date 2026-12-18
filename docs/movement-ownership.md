@@ -391,3 +391,7 @@ single-use grants, interrupted commits, missed freezes, lost replies, alarm reco
 environments, sustained overload and quiet consolidation. The same book was exercised with
 200 accounts across seven owners, 500 across 16 and 1,000 across 32. These are allocation checks. They establish
 no capacity, latency, audio or rendering guarantee for real users.
+
+### Private placement drills
+
+Only the isolated crowd subclass on staging can restrict placement to two socket homes or two movement owners. Each drill limits one pool and keeps the other dynamic. The hard seat limit, diversion under pressure, cleanup and authoritative admission are unchanged. In ordinary operation 64 arrivals can open a third home and a third owner when the first two reach their soft limits.

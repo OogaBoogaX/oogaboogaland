@@ -40,16 +40,20 @@ export class MovementDirectory extends DurableObject {
     if (this.#book) return;
     const storage = this.ctx.storage, sql = storage.sql;
     this.#book = new MovementBook(storage);
-    this.#seats = new SocketSeats(storage);
+    // Only the private fixture entrypoint can restrict one placement pool
+    // for a capacity drill. Neither a client nor the island selects a pool.
+    const drill = this.constructor.privateCrowd && this.env.ENVIRONMENT === "staging" ? this.env.CROWD_LAYOUT : null;
+    this.#seats = new SocketSeats(storage, drill === "two-homes" ? 2 : undefined);
     // The composed encounter service also needs its expiry alarm while draining.
     this.#effects = this.constructor.interactions?.(storage, this.#book, this.env);
     // Configuration changes may retire an owner while it still has writers
     // or prepared transfers. Keep serving them without placing new arrivals.
     const auto = this.env.DENSITY_BALANCE === "1" && this.env.MOVEMENT_OWNERS;
     const limit = this.env.MOVEMENT_OWNER_LIMIT ?? "32";
-    const target = !auto ? 2 : /^\d{2}$/.test(limit) && +limit >= 32 && +limit <= OWNERS ? +limit : 32;
+    const capacity = !auto ? 2 : /^\d{2}$/.test(limit) && +limit >= 32 && +limit <= OWNERS ? +limit : 32;
+    const target = drill === "two-owners" ? 2 : capacity;
     const high = sql.exec("select max(max(owner,coalesce(destination,0))) as n from member").one().n;
-    this.#book.count = Math.max(target, high || 0);
+    this.#book.count = Math.max(capacity, high || 0);
     this.#book.drainAbove = target;
     if (auto) this.#book.balance = new Balance(sql, target, this.#book.count);
   }
