@@ -25,6 +25,14 @@
 
 <body>
   <aside id="chair-invitation" aria-label="Blackjack invitation" hidden><p role="status"></p><button type="button">View chair</button><button type="button">Dismiss</button></aside>
+  <!-- A held poker seat away from the Ember Den (held-seat.js), the den's own Seat held card. -->
+  <aside id="held-seat" class="poker-held" aria-label="Held poker seat" hidden>
+    <div class="poker-held-ring" aria-hidden="true"><b></b></div>
+    <div class="poker-held-text">
+      <strong>Seat held</strong><small>Sitting out while you are away</small>
+      <div class="poker-held-buttons"><button type="button" class="poker-held-back" data-held="back">Sit back</button><button type="button" class="poker-give-up" data-held="give-up">Give up</button></div>
+    </div>
+  </aside>
   <main class="stage" id="stage">
     <canvas id="scene"
       aria-label="3D view of a floating island of caves and, inside the lab cave, EntropyLab contributors eating a pile of donated bananas"></canvas>
@@ -3810,6 +3818,7 @@
   <script src="js/controls-help.js"></script>
   <script src="js/destination-atlas.js"></script>
   <script src="js/destination-map.js"></script>
+  <script src="js/held-seat.js"></script>
   <script src="js/minimap.js"></script>
   <script src="js/sound-panel.js"></script>
   <script src="js/character-move.js"></script>

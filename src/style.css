@@ -13228,7 +13228,7 @@ body[data-raid-mirror] #overlay {
 #poker, #poker-panel, #keep-now, .board-modal.board-reader {
   --ui-r: 12px; --ui-r-btn: 10px; --ui-r-in: 7px; --ui-r-card: 4px; --ui-r-pill: 99px;
 }
-#poker, #poker-panel {
+#poker, #poker-panel, #held-seat {
   --ui-glass: #0f1211e0; --ui-edge: #ffffff1f; --ui-font: system-ui, sans-serif;
   --ui-on: #4fd08f; --ui-on-text: #c9f5dd; --ui-on-face: #2e7d5b33; --ui-on-ring: inset 0 0 0 1px #4fd08f55;
   --pk-accent: #dfbe77; --pk-bright: #f4dda2; --pk-ink: #213023;
@@ -14264,25 +14264,28 @@ body[data-poker-seated-3d] #poker .poker-return { display: none; }
    that runs down (`--held`, the share of the hold left), Sit back and Give up beside it. */
 @property --held { syntax: "<number>"; inherits: false; initial-value: 1; }
 #poker[data-seat-held] .poker-return { display: none; }
-#poker .poker-held { display: grid; grid-template-columns: auto 1fr; gap: 12px; align-items: center; width: 270px; max-width: calc(100vw - 24px); box-sizing: border-box; padding: 12px; border: 1px solid var(--ui-edge); border-radius: var(--ui-r); background: var(--ui-glass); color: var(--pk-text); pointer-events: auto; }
-#poker .poker-held[hidden] { display: none; }
+#poker .poker-held, #held-seat { display: grid; grid-template-columns: auto 1fr; gap: 12px; align-items: center; width: max-content; max-width: calc(100vw - 24px); box-sizing: border-box; padding: 12px; border: 1px solid var(--ui-edge); border-radius: var(--ui-r); background: var(--ui-glass); color: var(--pk-text); pointer-events: auto; }
+#poker .poker-held[hidden], #held-seat[hidden] { display: none; }
+/* The same card away from the den (held-seat.js): where Your seat stands there, over every other place's view. */
+#held-seat { position: fixed; z-index: 100; top: var(--banner-foot, max(56px, env(safe-area-inset-top))); right: calc(6px + env(safe-area-inset-right)); font-family: var(--ui-font); }
+body[data-active-scene="poker"] #held-seat { display: none; }
 .poker-held-ring { width: 58px; height: 58px; border-radius: 50%; display: grid; place-items: center; background: conic-gradient(var(--pk-accent) calc(var(--held) * 360deg), color-mix(in srgb, var(--pk-text) 10%, transparent) 0); transition: --held 1s linear; }
 .poker-held-ring b { width: 48px; height: 48px; border-radius: 50%; display: grid; place-items: center; background: #141a17; color: var(--pk-bright); font-size: 13px; font-weight: 750; font-variant-numeric: tabular-nums; }
 .poker-held-text strong { display: block; font-size: 13px; font-weight: 700; }
 .poker-held-text small { display: block; margin: 2px 0 8px; color: var(--pk-muted); font-size: 11px; }
 .poker-held-buttons { display: flex; gap: 6px; }
-#poker .poker-held-buttons button { min-height: 32px; padding: 0 10px; border-radius: var(--ui-r-btn); font-size: 12px; font-weight: 700; }
-#poker .poker-held-back { border: 1px solid var(--pk-accent); background: var(--pk-accent); color: var(--pk-ink); }
-#poker .poker-give-up { border: 1px solid color-mix(in srgb, var(--pk-text) 16%, transparent); background: transparent; color: #ffb4a4; }
-#poker .poker-give-up:hover { border-color: #ff8c72; background: #ff8c721f; }
+:is(#poker, #held-seat) .poker-held-buttons button { min-height: 32px; padding: 0 10px; border-radius: var(--ui-r-btn); font-size: 12px; font-weight: 700; }
+:is(#poker, #held-seat) .poker-held-back { border: 1px solid var(--pk-accent); background: var(--pk-accent); color: var(--pk-ink); }
+:is(#poker, #held-seat) .poker-give-up { border: 1px solid color-mix(in srgb, var(--pk-text) 16%, transparent); background: transparent; color: #ffb4a4; }
+:is(#poker, #held-seat) .poker-give-up:hover { border-color: #ff8c72; background: #ff8c721f; }
 /* On a small phone the card slims down: a smaller ring, the title over the two buttons, no second line. */
 @media (max-width: 560px), (max-height: 500px) {
-  #poker .poker-held { width: auto; gap: 9px; padding: 8px 10px 8px 8px; }
+  #poker .poker-held, #held-seat { width: auto; gap: 9px; padding: 8px 10px 8px 8px; }
   .poker-held-ring { width: 44px; height: 44px; }
   .poker-held-ring b { width: 36px; height: 36px; font-size: 11px; }
   .poker-held-text strong { margin-bottom: 5px; font-size: 12px; }
   .poker-held-text small { display: none; }
-  #poker .poker-held-buttons button { min-height: 36px; padding: 0 12px; }
+  :is(#poker, #held-seat) .poker-held-buttons button { min-height: 36px; padding: 0 12px; }
 }
 #poker .poker-primary { background: linear-gradient(120deg, var(--pk-bright), var(--pk-accent)); color: var(--pk-ink); border-color: var(--pk-bright); font-weight: 750; }
 /* One filled button a screen: beside Sit down, Open table is an ordinary one. */

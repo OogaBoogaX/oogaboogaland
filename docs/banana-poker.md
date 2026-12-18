@@ -1254,7 +1254,12 @@ inside a ring, with **Sit back** and **Give up** beside it (smaller on a small p
 and the seat's ghost wears the same time over its head for everyone signed in to
 see; Sit back, or Space at the chair, sits back down still sitting out. Stand up
 while already sitting out walks off with the seat held, nothing asked. Ten minutes
-on, the seat is let go and its chips go back to the player's total.
+on, the seat is let go and its chips go back to the player's total. The held seat
+also goes with them out of the Ember Den: through the mirror or any other way out,
+the same card stays at the top right in every place (the main island, Valhodl, the
+Sphere and the rest) until the time runs out. Sit back there brings them back to
+the Ember Den and sits them in the chair; Give up lets the seat go from where they
+are. The card comes back after a reload too, for the same signed-in account.
 
 Seated at a live table, a click on another chair (in 2D, or a tap on it in the
 seated 3D view) opens its menu with **Move to this seat**, or **Swap seats with**
