@@ -1582,8 +1582,8 @@ export class Room extends DurableObject {
       if (o.body && bodyName(o.body).toLowerCase() === own) this.release(o, "owner-here");
     this.pendingSeats?.delete(p.id);
     this.players.set(p.id, p);
-    if (this.world.on) this.world.arrive(p.login);
     this.sockets.set(server, p);
+    if (this.world.on) this.world.arrive(p.login);
     if (this.env.EQUIPMENT_ENABLED === "1") {
       // A read that fails admits the player in their own look: a fresh record has no saved choice to protect, and the
       // sweep reads it again. A cosmetic read never keeps anyone off the island.
