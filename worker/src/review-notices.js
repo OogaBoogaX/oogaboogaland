@@ -13,6 +13,7 @@
 // removes one (`DELETE /api/reviews/<id>`) or all (`DELETE /api/reviews`).
 
 import { fromSite, getSessionFromRequest, json, readBody, text } from "./http.js";
+import { accountRoom, splitIsland } from "./socket-home.js";
 
 export const RETAIN = 7 * 86400, CAP = 30, MERGED_BASE = 2 ** 52;
 const BODY_MAX = 1024 * 1024, OWNER = "oogaboogax";
@@ -126,8 +127,11 @@ export const pruneReviewNotices = (db) => db
   : Promise.resolve();
 
 // Only the room holding the author's socket delivers the receipt.
-export const pushNoticeToRoom = (env, player, notice) => Promise.allSettled(
-  ["island", "emberden-aquarium"].map(async name => env.ROOM.getByName(name).notifyReview(player, notice)));
+export const pushNoticeToRoom = async (env, player, notice) => {
+  const names = [await accountRoom(env, player), "emberden-aquarium"];
+  if (splitIsland(env) && env.DESTINATION_CASINO === "1") names.push("emberden-casino");
+  return Promise.allSettled(names.filter(Boolean).map(async name => env.ROOM.getByName(name).notifyReview(player, notice)));
+};
 
 export const createWebhookHandler = (push = pushNoticeToRoom) => async (request, env) => {
   if (request.method !== "POST") return text("Method not allowed", 405, { allow: "POST" });

@@ -16,9 +16,10 @@ export async function seatCommand(env, q) {
   finally { clearTimeout(timer); }
 }
 
-export async function accountRoom(env, id) {
+export async function accountRoom(env, id, offline = false) {
   if (!splitIsland(env)) return "island";
   const route = await seatCommand(env, { op: "socketLookup", id });
+  if (offline && route.code === "stale") return "island";
   return route.ok ? homeName(route.home) : null;
 }
 

@@ -7,13 +7,14 @@ import { runInNewContext } from "node:vm";
 import { routeFixture } from "./routes.mjs";
 import { inspectorAllowed, inspectorOn, INSPECTOR_NAME } from "../src/inspect-report.js";
 import { worldReporter, WORLD_NAME } from "../src/world-report.js";
+import { worldNames, worldOf } from "../src/world-homes.js";
 
 const { answerFor } = routeFixture();
 const view = (zones = { outside: [{ display: "Bea", login: "bea" }] }) => ({ name: "island", sockets: 3, players: Object.values(zones).flat().length, held: 0,
   maxPlayers: 32, commons: 0, closing: 2, zones, load: { seconds: 2, zones: { outside: { in: 6, out: 6 } } } });
 
 // WorldWatch with a ctx that keeps tagged sockets as the runtime does.
-const watchHost = ({ room = view(), ids = "7", down = 0 } = {}) => {
+const watchHost = ({ room = view(), ids = "7", down = 0, options = {} } = {}) => {
   const accepted = [];
   const socket = () => ({ sent: [], closed: false, code: 0, tags: [], send(t) { this.sent.push(JSON.parse(t)); }, close(code) { this.closed = true; this.code = code; } });
   class WebSocketPair { constructor() { this[0] = socket(); this[1] = socket(); } }
@@ -25,6 +26,7 @@ const watchHost = ({ room = view(), ids = "7", down = 0 } = {}) => {
   };
   const asked = { room: 0, objects: 0 };
   const env = {
+    ...options,
     INSPECTOR_IDS: ids,
     INSPECTOR: { getByName: (name) => { assert.equal(name, INSPECTOR_NAME); return { objects: async () => { asked.objects++; return [{ cls: "Room", name: "island", rates: { in: 6, out: 6 } }]; } }; } },
     ROOM: { getByName: (name) => ({ worldWatch: async () => { if (name === "emberden-aquarium") return { ...view({}), name }; asked.room++; if (down-- > 0) throw new Error("room down"); return structuredClone(room); } }) },
@@ -32,7 +34,7 @@ const watchHost = ({ room = view(), ids = "7", down = 0 } = {}) => {
   const source = readFileSync(new URL("../src/world-watch.js", import.meta.url), "utf8")
     .replace(/import\s+[\s\S]*?from\s+"[^"]+";/g, "").replace(/export const /g, "const ").replace("export class WorldWatch", "class WorldWatch")
     + "\nglobalThis.WorldWatch = WorldWatch; globalThis.MAX_VIEWERS = MAX_VIEWERS;";
-  const context = { answerFor, inspectorAllowed, inspectorOn, INSPECTOR_NAME, WebSocketPair, Response, WebSocketRequestResponsePair: class {},
+  const context = { answerFor, worldNames, worldOf, inspectorAllowed, inspectorOn, INSPECTOR_NAME, WebSocketPair, Response, WebSocketRequestResponsePair: class {},
     DurableObject: class { constructor(c, e) { this.ctx = c; this.env = e; } }, JSON, Date, Number, Object };
   runInNewContext(source, context);
   const object = new context.WorldWatch(ctx, env);
@@ -53,6 +55,20 @@ test("a viewer is sent the room as it stands, only what its tier may see, and th
   assert.equal(player.ws.sent[0].room, undefined, "no sockets for a player");
   assert.deepEqual({ ...inspector.ws.sent[0].room }, { cls: "Room", name: "island", sockets: 3, players: 1, held: 0, maxPlayers: 32, commons: 0, closing: 2 });
   assert.equal(inspector.ws.sent[0].objects.length, 1);
+});
+
+test("contract: a split map includes each login once across arrivals and keeps public counts anonymous", async () => {
+  const { object, connect } = watchHost({ room: view({}), options: { ENVIRONMENT: "staging",
+    MOVEMENT_HOST: "partitioned", DESTINATION_CASINO: "1" } });
+  const pub = await connect("public"), player = await connect("player", 3), inspector = await connect("inspector", 7);
+  await object.report({ ...view(), name: "island:1" });
+  await object.report({ ...view({ outside: [{ display: "Two", login: "two" }] }), name: "island:32" });
+  await object.report({ ...view({ emberden: [{ display: "Bea", login: "bea" }] }), name: "emberden-casino" });
+  assert.deepEqual(pub.ws.sent.at(-1).zones, { outside: 1, emberden: 1 });
+  assert.equal(pub.ws.sent.at(-1).names, undefined);
+  assert.equal(player.ws.sent.at(-1).names.outside[0].login, "two");
+  assert.equal(inspector.ws.sent.at(-1).room.players, 0);
+  assert.equal(inspector.ws.sent.at(-1).players, 2);
 });
 
 test("a report reaches every viewer at once, tier by tier, and tells the room whether anyone still watches", async () => {

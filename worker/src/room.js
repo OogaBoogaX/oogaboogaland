@@ -51,6 +51,7 @@ import { sfuClient, turnCredentials } from "./sfu.js";
 import { islandMotion } from "./island-motion.js";
 import { socketHome, splitIsland } from "./socket-home.js";
 import { hubRelay } from "./hub-relay.js";
+import { occupiedRooms } from "./world-homes.js";
 import { STUDIO_TRANSPORT, STUDIO_ZONE, studioState, studioHostAllowed, studioCanSpeak, studioPosition, studioSeatAllowed, studioSource } from "./studio-policy.js";
 import CAST_ROWS from "./characters.gen.json";
 import { sweepRepositories } from "./character-repos.js";
@@ -1136,17 +1137,29 @@ export class Room extends DurableObject {
   }
 
   // Binding-only notification. No new timers, sockets or storage writes in the room.
+  publishBoard(board) {
+    if (this.copy || !this.players.size) return false;
+    if (board.revision > (this.highscoreRevisions.get(board.game) ?? -1)) {
+      this.broadcast({ t: "highscore", board });
+      this.highscoreRevisions.set(board.game, board.revision);
+    }
+    return true;
+  }
+
   async refreshHighscores(game = null) {
     // A copy never takes a board's revision: delivered there, the island would never hear it.
-    if (this.copy || !this.env.DB || !this.players.size) return;
-    await deliverHighscores(this.env.DB, board => {
-      if (!this.players.size) return false;
-      if (board.revision > (this.highscoreRevisions.get(board.game) ?? -1)) {
-        this.broadcast({ t: "highscore", board });
-        this.highscoreRevisions.set(board.game, board.revision);
-      }
-      return true;
-    }, game);
+    if (this.copy || !this.env.DB) return;
+    if (this.env.MOVEMENT_HOST && splitIsland(this.env)) {
+      // The existing D1 receipt covers all homes. Do not acknowledge it
+      // after only the first Room receives the board. A retry is idempotent.
+      if (!this.players.size && !game) return;
+      await deliverHighscores(this.env.DB, async board => {
+        const names = await occupiedRooms(this.env);
+        const sent = await Promise.all(names.map(name => name === this.ctx.id.name ?
+          this.publishBoard(board) : this.env.ROOM.getByName(name).publishBoard(board)));
+        return sent.some(Boolean);
+      }, game);
+    } else if (this.players.size) await deliverHighscores(this.env.DB, board => this.publishBoard(board), game);
   }
 
   // Binding-only notification from character-repos.js: characters published (a digest) or withdrawn (null) from a

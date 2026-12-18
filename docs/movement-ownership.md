@@ -105,6 +105,13 @@ take the reverse route. A different catalog, lost lease, replacement or wake
 invalidates the old stream. This preserves the page-hosted simulation's trust
 model and best-effort updates. It cannot certify hits or award items.
 
+The live World Map registers all numbered homes on the first watch. Polls
+use the occupied list. A login in two transfer samples counts once, while
+Inspector keeps the original Room's physical count separate. Character and
+score changes reach occupied homes and the public floors. A score notification
+stays pending if a Room RPC fails. Private review receipts target the account's
+home and floors only. A wardrobe-only visit reserves no socket.
+
 ## Admission and liveness
 
 * `admit` takes the verified `id`, `session`, `body`, `zone` and `replace` (zero for a new arrival, exact prior generation

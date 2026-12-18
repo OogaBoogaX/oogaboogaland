@@ -23,7 +23,8 @@ export const createEquipmentHandler = (session = getSessionFromRequest) => async
     try { command = equipmentCommand(JSON.parse(raw)); } catch { return json({ error: "invalid equipment" }, 400); }
   }
   try {
-    const home = await accountRoom(env, found.player.id);
+    // A wardrobe-only session has no island seat and must not consume one.
+    const home = await accountRoom(env, found.player.id, true);
     if (!home) return json({ error: "reconnect" }, 409);
     const { status, ...body } = await env.ROOM.getByName(home).equipmentFor(found.player.id, found.session.token_hash, command);
     return json(body, status);
