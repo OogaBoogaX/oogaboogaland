@@ -27,7 +27,10 @@ export function phaseCase(id) {
 export function phaseLimits(spec) {
   const seconds = spec.minutes * 60 + 120;
   const homes = spec.layout === "two-homes" ? 2 : Math.max(2, Math.ceil(spec.players / 28));
-  const batches = 128 * Math.ceil(seconds * 24 / 128);
-  const picks = 128 * Math.ceil(seconds * 48 / 128);
+  // The largest measured cohorts regularly exceed 24 batches per home
+  // per second as assignments spread across independent movement owners.
+  const rate = spec.players < 64 ? 24 : spec.players === 64 ? 36 : 48;
+  const batches = 128 * Math.ceil(seconds * rate / 128);
+  const picks = 128 * Math.ceil(seconds * Math.max(48, rate * 2) / 128);
   return { seconds, homes, batches, picks };
 }
