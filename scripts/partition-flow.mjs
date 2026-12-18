@@ -67,7 +67,7 @@ async function deliver(snapshot, actor, observer) {
   const view = outsideDestination(snapshot, observer.owner, [actor.owner]);
   const now = Date.now();
   let packet;
-  const sender = outsideSender(snapshot, actor.owner, () => ({ send(p) { packet = p; }, close() {} }));
+  const sender = outsideSender(snapshot, actor.owner, () => ({ enqueue(p) { packet = p; return true; }, close() {} }));
   sender.offer(await service.baseline(actor.owner), now);
   sender.tick(now);
   assert.ok(sender.reply(view.receive(actor.owner, packet, now), now));
