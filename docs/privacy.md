@@ -35,9 +35,14 @@ keeps the account ID, opaque connection ID, claimed character, owner, generation
 and input and action watermarks in SQLite. A reservation keeps a one-use ticket or readiness value for at most
 five seconds. A committed handoff keeps its last outside position and heading until confirmation or lease expiry.
 An unconfirmed handoff cannot renew its 45-second lease. Release removes the account row. An alarm removes
-expired rows, including held and returning seats. Only a numeric generation counter persists after all rows expire.
+expired rows, including held and returning seats. The directory stores pending repairs by account
+ID, due time and attempt count, with the operation and generation for a pending hold, travel or release.
+A completed repair or lease expiry removes that job. Disabling the pilot keeps a pending revocation
+fenced until expiry. After account rows expire, the numeric generation counter can persist alongside
+the latest per-owner pressure summary and cooldown time (up to 32 entries) and aggregate automatic
+move and overflow counts. These summaries have no account, connection or character fields.
 
-The two private movement owners keep the last accepted position, heading and sequence for each assigned account
+The two private movement owners (up to 32 with automatic placement) keep the last accepted position, heading and sequence for each assigned account
 in separate SQLite databases alongside the account ID, opaque session, generation, freeze flag and lease deadline.
 Release, hold and completed transfers retire the source pose. A missed cleanup leaves it frozen until lease expiry.
 Only trusted services may read the outside membership snapshot, which includes session identifiers for fencing.

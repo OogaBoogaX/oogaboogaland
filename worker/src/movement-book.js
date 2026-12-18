@@ -37,21 +37,29 @@ export class MovementBook {
       destination integer, transfer text, ticket text, deadline integer, ready text,
       sequence integer not null default 0, action integer not null default 0,
       prior integer, previous_owner integer, receipt text, checkpoint text)`);
+    sql.exec("create table if not exists repair (id integer primary key, due integer not null, attempts integer not null, stop text, generation integer)");
     sql.exec("create index if not exists due on member(until)");
     sql.exec("create index if not exists pending on member(deadline) where deadline is not null");
   }
 
-  row(id) { return this.storage.sql.exec("select * from member where id=?", id).toArray()[0]; }
+  // Keep the raw assignment for the one stop operation that still has to finish.
+  // Readers, actions and renewals lose authority before the first remote freeze.
+  row(id) {
+    return this.storage.sql.exec(`select m.*,r.stop as stopping from member m
+      left join repair r on r.id=m.id and r.generation=m.generation where m.id=?`, id).toArray()[0];
+  }
   // Synchronous fence for colocated encounter decisions. No handoff tickets leave the book.
   current(id) {
     const p = this.row(id);
-    return p && { ...assignment(p), session: p.session };
+    return p && !p.stopping ? { ...assignment(p), session: p.session } : undefined;
   }
 
   // Called inside the same transaction as the receipt. The next transfer inherits this action.
   advance(q) {
     const result = this.storage.sql.exec(`update member set action=? where id=? and generation=? and owner=? and session=?
-      and state='active' and checkpoint is null and action<? returning id`, q.action, q.id, q.generation, q.owner, q.session, q.action);
+      and state='active' and checkpoint is null and action<?
+      and not exists (select 1 from repair where id=member.id and generation=member.generation and stop is not null)
+      returning id`, q.action, q.id, q.generation, q.owner, q.session, q.action);
     if (!result.toArray().length) throw new Error("Action lost its movement owner");
   }
   next() { return this.storage.sql.exec("update revision set value=value+1 where k=1 returning value").one().value; }
@@ -59,6 +67,7 @@ export class MovementBook {
   // The alarm bounds physical retention. Every command also checks deadlines so a delayed alarm grants nothing.
   sweep(now) {
     const sql = this.storage.sql;
+    sql.exec("delete from repair where id in (select id from member where until<=?)", now);
     sql.exec("delete from member where until<=?", now);
     sql.exec("update member set destination=null,transfer=null,ticket=null,deadline=null,ready=null where deadline<=?", now);
   }
@@ -84,13 +93,16 @@ export class MovementBook {
       if (q?.op === "counts") return { ok: true, owners: this.pool() };
       if (q?.op === "snapshot") {
         const members = [], held = [];
-        for (const p of this.storage.sql.exec("select * from member where state in ('active','held') and checkpoint is null order by id"))
+        for (const p of this.storage.sql.exec(`select * from member where state in ('active','held') and checkpoint is null
+          and not exists (select 1 from repair where id=member.id and generation=member.generation and stop is not null)
+          order by id`))
           (p.state === "held" ? held : members).push({ ...assignment(p), session: p.session });
         return { ok: true, epoch: this.next(), members, held };
       }
       if (q?.op === "renew") return this.renew(q, now);
       if (!positive(q?.id) || !token(q.session)) return fail("identity");
       const p = this.row(q.id);
+      if (p?.stopping && q.op !== p.stopping && q.op !== "release") return fail("recover");
       if (q.op === "admit") return this.admit(q, p, now);
       if (!p || q.session !== p.session) return fail("stale");
       // Recovery is scoped to the original authenticated connection. A lost commit reply returns the same receipt.
@@ -190,7 +202,7 @@ export class MovementBook {
     for (const m of q.members) {
       if (!positive(m?.id)) continue;
       const p = this.row(m.id);
-      if (p && p.state === "active" && !p.checkpoint && p.owner === q.owner && same(p, m)) {
+      if (p && !p.stopping && p.state === "active" && !p.checkpoint && p.owner === q.owner && same(p, m)) {
         this.storage.sql.exec("update member set until=? where id=?", now + LIVE, p.id);
         accepted.push(p.id);
       }

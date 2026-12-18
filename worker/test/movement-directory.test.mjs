@@ -194,6 +194,7 @@ function pilot(auto = false) {
       for (const op of ["freeze", "install"]) {
         const call = obj[op].bind(obj);
         obj[op] = async q => {
+          if (lose === "before-" + op) { lose = ""; throw new Error("simulated missed request"); }
           const r = await call(q);
           if (lose === op) { lose = ""; throw new Error("simulated lost response"); }
           return r;
@@ -205,6 +206,8 @@ function pilot(auto = false) {
   const service = new MovementControl({}, env);
   if (auto) env.DENSITY_BALANCE = "1";
   return { service, send: q => service.command(q), drop(op) { lose = op; },
+    book: () => new MovementBook(ctx("outside-v1").storage),
+    pilotEnabled(on) { env.MOVEMENT_PILOT = on ? "1" : "0"; },
     alarm: () => env.MOVEMENT.getByName("outside-v1").alarm(), disable() { env.DENSITY_BALANCE = "0"; } };
 }
 
@@ -339,4 +342,84 @@ test("contract: alarm recovers abandoned moves but never revives a revoked owner
     assert.equal(seats.length, failure === "release" ? 0 : 1);
     if (seats.length) assert.equal(seats[0].owner, failure === "freeze" ? 1 : 2);
   }
+});
+
+test("regression: a pending stop fences directory and encounter access before the owner acknowledges", async t => {
+  let now = 100000;
+  t.mock.method(Date, "now", () => now);
+  for (const op of ["hold", "travel", "release"]) {
+    const h = pilot(true), a = move(await h.send(admit(1)));
+    await h.service.input(a.owner, [{ ...a, sequence: 1, ...final.motion }]);
+    h.drop("before-freeze");
+    assert.equal((await h.send({ ...a, op })).code, "recover");
+    h.drop("freeze");
+    for (let attempt = 0; attempt < 2; attempt++) {
+      const book = h.book();
+      assert.equal(book.current(a.id), undefined);
+      assert.throws(() => book.advance({ ...a, action: 1 }), /lost its movement owner/);
+      for (const blocked of ["read", "move", "recover", "resume", "admit"])
+        assert.equal((await h.send({ ...a, op: blocked })).code, "recover", blocked);
+      assert.deepEqual((await h.send({ op: "snapshot" })).members, []);
+      const renewed = await h.send({ op: "renew", owner: a.owner, members: [a] });
+      assert.deepEqual(renewed.accepted, []);
+      assert.equal(book.row(a.id).until, a.expiresAt);
+      assert.equal((await h.send({ op: "counts" })).owners[0].seats, 1);
+      now += 1001;
+      await h.alarm();
+    }
+    assert.equal((await h.send({ op: "counts" })).balancing.repairs, 0);
+    const read = await h.send({ ...a, op: "read" });
+    if (op === "release") assert.equal(read.code, "stale");
+    else assert.equal(read.state, op === "hold" ? "held" : "returning");
+    assert.deepEqual((await h.service.baseline(a.owner)).accepted, []);
+  }
+});
+
+test("rule: release supersedes an uncertain hold and cannot be forgotten by a pilot disable", async t => {
+  let now = 100000;
+  t.mock.method(Date, "now", () => now);
+  const h = pilot(true), a = move(await h.send(admit(1)));
+  for (const op of ["hold", "release"]) {
+    h.drop("freeze");
+    assert.equal((await h.send({ ...a, op })).code, "recover");
+  }
+  h.pilotEnabled(false);
+  now += 1001;
+  await h.alarm();
+  h.pilotEnabled(true);
+  assert.equal((await h.send({ ...a, op: "hold" })).code, "recover");
+  assert.equal((await h.send({ ...a, op: "read" })).code, "recover");
+  assert.equal((await h.send({ ...a, op: "release", session: "different-session" })).ok, false);
+  now = a.expiresAt;
+  const fresh = await h.send(admit(1));
+  assert.ok(fresh.ok && fresh.generation > a.generation);
+  assert.equal((await h.send({ ...a, op: "release" })).code, "stale");
+  assert.equal((await h.send({ op: "counts" })).balancing.repairs, 0);
+});
+
+test("contract: an idle overflow owner merges only after both owners sustain three quiet minutes", async t => {
+  let now = 100000;
+  t.mock.method(Date, "now", () => now);
+  const { send, service } = pilot(true);
+  const first = move(await send(admit(1))), second = move(await send(admit(2)));
+  await service.input(second.owner, [{ ...second, ...final.motion, sequence: 1 }]);
+  const placed = await send({ ...second, op: "move", destination: 3 });
+  assert.equal(placed.owner, 3);
+  const overflow = { ...placed, session: second.session, movable: true };
+  const renew = p => send({ op: "renew", owner: p.owner, members: [p],
+    sample: { at: now, cpu: .05, incoming: .1, outgoing: .1, tickLate: 0, snapshotAge: 0, backlog: 0 } });
+  for (let i = 0; i <= 36; i++, now += 5000) {
+    await renew(first);
+    const reply = await renew(overflow);
+    if (i < 36) assert.equal(reply.moved, undefined);
+    else {
+      assert.equal(reply.decision, "merge");
+      assert.equal(reply.moved.owner, first.owner);
+      assert.ok(reply.moved.generation > placed.generation);
+      assert.deepEqual(reply.accepted, []);
+    }
+  }
+  assert.equal((await send({ op: "counts" })).owners[2].seats, 0);
+  assert.deepEqual((await service.baseline(3)).accepted, []);
+  assert.equal((await service.baseline(1)).accepted[0].sequence, 1);
 });

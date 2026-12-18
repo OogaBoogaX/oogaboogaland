@@ -9,7 +9,7 @@ decides which owner can write for each account. No new island socket or live ser
 `wrangler.movement.staging.jsonc` describes an isolated Worker with public routes disabled. Its HTTP handler
 returns 404. Only the named `MovementControl` service entrypoint can forward trusted commands to the singleton
 `outside-v1` through its private binding. The entrypoint and object both require staging and `MOVEMENT_PILOT=1`.
-The checked-in value is zero. The island has no binding to this service. A setting alone cannot route players.
+The checked-in values for this and `DENSITY_BALANCE` are both zero. The island has no binding to this service. A setting alone cannot route players.
 
 The future caller must verify the authenticated account, character ownership, current sign-in and access to the
 place before admission and again before commit. Never pass a player-supplied command to this service. The
@@ -82,11 +82,54 @@ together. Keep the authenticated session stable. Invalidate the previous stream 
 write permission even if its socket remains connected. The sequence and action watermarks are recovery inputs.
 Exactly-once grabs, damage and other shared actions still need the authorities in #1487.
 
+## Automatic density balancing
+
+With both staging switches enabled, the directory can use up to 32 owners in the same
+outside coordinate frame. It reserves at most 1,000 seats including holds, returns and pending
+arrivals when evaluating new admissions. Each owner keeps its own hard limit of 32. Start with
+two owners. When all eligible open owners reach 28 seats, place the next arrival on an unused
+owner if available. Divert arrivals away from sustained overload. Later admissions can fill
+remaining hard seats when no spare owners exist. These are trial limits, with no measured
+capacity guarantee. Disabling only `DENSITY_BALANCE` keeps existing assignments beyond owner
+two readable and renewable while draining. New placements and transfer destinations then
+use the original two owners.
+
 The pressure helper expects measured CPU, tick lateness, ingress, egress, transfer backlog and snapshot age as
 fractions of their respective budgets. It rejects missing, stale or out-of-order samples. A gap over five seconds
 resets continuity. The trial bands are 70% to prepare, 80% to split and 90% to divert after ten sustained seconds.
-Two neighbours must both stay below 25% for three minutes for a merge recommendation. A 30-second cooldown
-limits topology changes. This returns advice only. It still needs calibrated budgets and the #1481 adapter.
+Supply `sample` on an owner renewal with `at` in epoch milliseconds plus `cpu`, `tickLate`, `incoming`,
+`outgoing`, `backlog` and `snapshotAge`. The directory takes seat counts from its own ledger.
+The trial thresholds need calibrated budgets and the #1481 adapter.
+
+Only an accepted member marked `movable: true` can move automatically. The host must exclude
+players in protected actions or venues. One sample can move at most one eligible player. A
+split prefers an available lower-load destination or unused capacity. A merge moves a player
+from an overflow owner to a lower-numbered occupied owner after both stay below 25% for three
+minutes. A successful move clears the two histories and starts a 30-second cooldown. Use
+`moved` in the reply to replace the prior assignment. On `recover` or an uncertain reply,
+read the directory again before routing. Never assume all submitted members renewed.
+
+`counts.balancing` includes aggregate owner pressure and advice, cumulative successful automatic
+moves and overflow admissions, and the current number of pending repairs. Use before/after
+deltas for the two cumulative totals. Report outstanding repairs at drain. An empty owner
+needs no further samples or polling.
+
+## Failed handoffs and revocation
+
+Before a remote freeze or install, persist a repair job in the same SQLite directory. The
+alarm attempts up to four due jobs at once, starting after one second and backing off to
+eight seconds between attempts. A failed move is recovered against the committed assignment.
+An uncommitted reservation is cancelled. A committed destination is reinstalled and confirmed.
+Repairs can't extend a lost lease indefinitely.
+
+A pending `hold`, `travel` or `release` immediately fences that generation from renewal,
+ordinary reads, snapshots, replacement, movement and colocated encounter actions. Capacity
+stays occupied until completion or expiry. Only a matching stop retry or escalation to
+`release` can use the internal assignment to finish. Disabling the pilot retains this fence
+until expiry. A freeze request lost before it reaches an isolated owner can leave the old
+local input lease usable until the retry or its 45-second deadline. Stop forwarding input,
+invalidate stale subscriptions and revoke local voice permissions immediately when sign-out
+or access loss is known. Never infer membership from an owner baseline alone.
 
 Before any live use, integrate the source freeze and destination recovery with real movement sockets. Validate
 roster continuity, voice grants and cross-owner interactions. A drain must refuse new placements, move or expire
@@ -97,6 +140,7 @@ Never start a second authority to recover a failed directory.
 
 Run `node --test worker/test/partition-policy.test.mjs worker/test/movement-directory.test.mjs` with Node 22.
 The offline host runs the actual SQL in memory. It covers the final seat, held and returning players, tab replacement,
-single-use grants, interrupted commits, wake, expiry and disabled environments. The same book was exercised with
+single-use grants, interrupted commits, missed freezes, lost replies, alarm recovery, disabled
+environments, sustained overload and quiet consolidation. The same book was exercised with
 200 accounts across seven owners, 500 across 16 and 1,000 across 32. These are allocation checks. They establish
 no capacity, latency, audio or rendering guarantee for real users.

@@ -36,7 +36,6 @@ export class MovementDirectory extends DurableObject {
     if (this.#book) return;
     const storage = this.ctx.storage, sql = storage.sql;
     this.#book = new MovementBook(storage);
-    sql.exec("create table if not exists repair (id integer primary key, due integer not null, attempts integer not null, stop text, generation integer)");
     if (this.env.DENSITY_BALANCE === "1" && this.env.MOVEMENT_OWNERS) {
       this.#book.count = OWNERS;
       this.#book.balance = new Balance(sql);
@@ -52,8 +51,9 @@ export class MovementDirectory extends DurableObject {
   // the authoritative side even when the coordinator or original caller never returns.
   async #arm(id, stop = null, generation = null) {
     const sql = this.ctx.storage.sql;
-    sql.exec("insert or ignore into repair values (?,?,0,null,null)", id, Date.now() + 1000);
-    if (stop) sql.exec("update repair set stop=?,generation=? where id=?", stop, generation, id);
+    sql.exec(`insert into repair values (?,?,0,?,?) on conflict(id) do update set
+      stop=excluded.stop,generation=excluded.generation where excluded.stop is not null`,
+      id, Date.now() + 1000, stop, generation);
     await this.#schedule();
   }
 
@@ -129,9 +129,8 @@ export class MovementDirectory extends DurableObject {
     }
     if (!Number.isSafeInteger(q?.id) || q.id <= 0 || typeof q.session !== "string") return { ok: false, code: "identity" };
     const prior = this.#book.row(q.id);
-    const pending = this.ctx.storage.sql.exec("select stop,generation from repair where id=?", q.id).toArray()[0];
-    if (pending?.stop && pending.generation === prior?.generation && q.op !== pending.stop && q.op !== "release")
-      return recover();
+    const stopping = prior?.stopping && prior.until > Date.now();
+    if (stopping && q.op !== prior.stopping && q.op !== "release") return recover();
     if (q.op === "admit") {
       if (prior && q.replace === prior.generation && prior.session !== q.session && prior.until > Date.now()) {
         await this.#arm(q.id);
@@ -143,7 +142,9 @@ export class MovementDirectory extends DurableObject {
       return this.#install(issue(q), q.session);
     }
     if (q.op === "resume") return this.#install(issue(q), q.session);
-    const a = issue({ ...q, op: "read" });
+    // A pending stop is hidden from ordinary reads. Only the matching session may
+    // finish that operation (or escalate to release), still fenced by owner and generation.
+    const a = stopping && q.session === prior.session ? this.#book.read(prior) : issue({ ...q, op: "read" });
     if (!a.ok) return a;
     if (q.op === "recover" || q.op === "move" && a.committed && a.committed === q.transfer) {
       if (a.pending) issue({ ...a, ...a.pending, session: q.session, op: "cancel" });
@@ -185,7 +186,11 @@ export class MovementDirectory extends DurableObject {
       const now = Date.now(), sql = this.ctx.storage.sql;
       this.#book.sweep(now);
       sql.exec("delete from repair where id not in (select id from member)");
-      if (!enabled(this.env) || !this.env.MOVEMENT_OWNERS) sql.exec("delete from repair");
+      if (!enabled(this.env) || !this.env.MOVEMENT_OWNERS) {
+        // Retain revocation fences through lease expiry, including disable/re-enable.
+        sql.exec("delete from repair where stop is null");
+        sql.exec("update repair set due=(select until from member where id=repair.id)");
+      }
       for (const job of sql.exec("select * from repair where due<=? order by due limit 4", now).toArray()) {
         const p = this.#book.row(job.id);
         if (!p || p.state !== "active" && job.stop !== "release") { this.#done(job.id); continue; }
