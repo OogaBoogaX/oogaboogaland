@@ -1,5 +1,6 @@
 // One private owner-to-owner WebSocket. No per-player socket, client credentials or game actions.
 import { outsideSender } from "../src/outside-motion.js";
+import { MAX_PACKETS, pack } from "./envelope.js";
 
 export function channel(snapshot, sources, connect, clock = Date.now) {
   let socket = null, opening = false, dirty = false, stopped = false, delay = 100, attempts = 0;
@@ -7,10 +8,12 @@ export function channel(snapshot, sources, connect, clock = Date.now) {
   // Independent serials and repair state share one physical link. A quiet stream
   // cannot tear down a sibling which still has an unacknowledged frame.
   const senders = new Map();
+  const packets = [];
+  let messages = 0, bytesSent = 0, replies = 0, batches = 0;
   const sink = {
     enqueue(bytes) {
       if (!socket || socket.readyState !== 1 || socket.bufferedAmount > 65536) return false;
-      socket.send(bytes);
+      packets.push(bytes);
       return true;
     },
     close() {}
@@ -62,12 +65,16 @@ export function channel(snapshot, sources, connect, clock = Date.now) {
         socket = ws;
         ws.addEventListener("message", e => {
           if (socket !== ws) return;
-          if (typeof e.data !== "string" || e.data.length > 128) return lost(ws);
+          if (typeof e.data !== "string" || e.data.length > 128 * MAX_PACKETS) return lost(ws);
           try {
-            const reply = JSON.parse(e.data);
-            const sender = senders.get(reply.owner);
-            if (!sender) return lost(ws);
-            if (sender.reply(reply, clock())) { attempts = 0; delay = 100; }
+            const parsed = JSON.parse(e.data), list = Array.isArray(parsed) ? parsed : [parsed];
+            if (!list.length || list.length > MAX_PACKETS || list.length > senders.size) return lost(ws);
+            for (const reply of list) {
+              const sender = senders.get(reply.owner);
+              if (!sender) return lost(ws);
+              if (sender.reply(reply, clock())) { attempts = 0; delay = 100; }
+            }
+            replies++;
           } catch { lost(ws); }
         });
         ws.addEventListener("close", () => lost(ws));
@@ -93,6 +100,16 @@ export function channel(snapshot, sources, connect, clock = Date.now) {
       if (sender.closed) return stop();
       if (sender.connected || sender.repairing) live = true;
     }
+    if (packets.length) {
+      try {
+        const data = pack(packets);
+        socket.send(data);
+        messages++;
+        bytesSent += data.byteLength;
+        batches += packets.length;
+      } catch { lost(socket); }
+      finally { packets.length = 0; }
+    }
     if (!live) disconnect();
     else if (!socket) dirty = true;
     if (dirty || socket) schedule(50);
@@ -108,10 +125,11 @@ export function channel(snapshot, sources, connect, clock = Date.now) {
     get closed() { return stopped; },
     get connected() { return !!socket || opening; },
     stats() {
-      const total = { opens, reconnects: Math.max(0, opens - 1), failures, messages: 0, bytes: 0, replies: 0, baselines: 0 };
+      const total = { opens, reconnects: Math.max(0, opens - 1), failures, messages, batches, bytes: bytesSent, replies, baselines: 0 };
       for (const sender of senders.values()) {
         const s = sender.stats;
-        for (const k of ["failures", "messages", "bytes", "replies", "baselines"]) total[k] += s[k];
+        total.failures += s.failures;
+        total.baselines += s.baselines;
       }
       return total;
     }

@@ -207,8 +207,13 @@ absolute poses to each authorized next hop. Acknowledgements, serials, coalescin
 and recovery are independent per origin on the shared socket. A first-hop reply
 proves receipt at the intermediate owner only. Closing a shared socket repairs all
 its active streams. An exhausted link requests a new plan on the next read or write.
-This bounds physical sockets, not logical fanout. Count messages per origin and
-allow for a second flush interval, more decoding and additional baseline reads on wake.
+When several origins are ready on one link in the same 50 ms flush, send
+one binary envelope and one reply array. A single batch stays in v1 format.
+The v2 prefix is two bytes (version and count from 2 through 8) followed by
+complete v1 frames. Validate each source, epoch and boundary before delivery.
+Count `transport.messages`, `transport.replies` and `receivedMessages` on the
+wire. The logical counts are `transport.batches` and `receivedBatches`.
+Allow for a second flush interval, decoding and additional baseline reads on wake.
 
 In the partitioned island mode, use `MotionControl.shared(failedEpoch, retired)`
 instead of independent sync calls. Migration v2 adds one private MotionTopology

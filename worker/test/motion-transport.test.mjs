@@ -4,6 +4,7 @@ import assert from "node:assert/strict";
 import { setTimeout as wait } from "node:timers/promises";
 import { readJsonc } from "./cloudflare-host.mjs";
 import { routesFor } from "../motion/routes.js";
+import { pack, unpack } from "../motion/envelope.js";
 const { MotionControl, MotionNode, MotionTopology, default: worker } = await import("../motion/transport.js");
 const actor = id => ({ ok: true, owner: id, id, generation: id, session: "test-connection-" + id,
   state: "active", awaiting: false, expiresAt: Date.now() + 45000, zone: "outside" });
@@ -178,6 +179,24 @@ test("rule: every size through 32 owners has one authorized path per pair in at 
   assert.deepEqual(narrow.get(3).incoming[0].sources, [2]);
 });
 
+test("rule: reject malformed envelopes, duplicate origins and stale grants before routing", () => {
+  const packet = id => {
+    const view = new DataView(new ArrayBuffer(16));
+    view.setUint8(0, 1);
+    view.setUint8(1, id);
+    view.setFloat64(4, 7, true);
+    return view.buffer;
+  };
+  const a = packet(32), b = packet(1), both = pack([a, b]);
+  assert.equal(pack([a]), a);
+  assert.deepEqual(unpack(both, [1, 32], 7).map(p => p.origin), [32, 1]);
+  assert.equal(unpack(both, [2, 32], 7), null);
+  assert.equal(unpack(both, [1, 32], 8), null);
+  assert.equal(unpack(pack([a, a]), [1, 32], 7), null);
+  assert.equal(unpack(both.slice(0, -1), [1, 32], 7), null);
+  assert.throws(() => pack(Array(9).fill(a)), RangeError);
+});
+
 test("contract: multiplex 32 origins, reconnect shared edges and deliver a final pose through the relay", async t => {
   const { a, b, wake, members, control, pairs } = await network(t);
   const nodes = [a, b];
@@ -188,6 +207,12 @@ test("contract: multiplex 32 origins, reconnect shared edges and deliver a final
   const { epoch } = await control.sync();
   for (const key of members) await control.input(key.owner, epoch, [{ ...key, ...at, sequence: 1 }]);
   await until(() => nodes.every(node => node.stats().receivedBatches === 31));
+  const total = key => nodes.reduce((sum, node) => sum + node.stats().transport[key], 0);
+  const physical = nodes.reduce((sum, node) => sum + node.stats().receivedMessages, 0);
+  assert.equal(total("batches"), 32 * 31);
+  assert.equal(total("messages"), physical);
+  assert.ok(physical < total("batches"));
+  await until(() => total("replies") === physical);
   assert.ok(pairs.length <= 32 * 6);
   for (const key of members) {
     const { rows } = await control.pick(epoch, key, at);

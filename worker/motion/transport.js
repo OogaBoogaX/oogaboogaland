@@ -3,6 +3,7 @@
 import { DurableObject, WorkerEntrypoint } from "cloudflare:workers";
 import { outsideDestination, outsideSender } from "../src/outside-motion.js";
 import { channel } from "./channel.js";
+import { unpack } from "./envelope.js";
 import { routesFor } from "./routes.js";
 
 function grants(route) {
@@ -180,6 +181,7 @@ export class MotionNode extends DurableObject {
   #forward = new Map();
   #local;
   #received = 0;
+  #messages = 0;
   #nextWake = 0;
 
   // Only wake subscribed island sockets when fresh movement arrives. Hints
@@ -281,6 +283,7 @@ export class MotionNode extends DurableObject {
       }
     }
     this.#received = 0;
+    this.#messages = 0;
     this.#nextWake = 0;
     this.#plan = plan;
   }
@@ -326,17 +329,21 @@ export class MotionNode extends DurableObject {
     server.addEventListener("error", forget);
     server.addEventListener("message", event => {
       if (this.#incoming.get(owner) !== server || !this.#live(epoch)) return server.close(1008, "stale");
-      const origin = event.data instanceof ArrayBuffer && event.data.byteLength >= 16 ?
-        new DataView(event.data).getUint8(1) : 0;
-      if (!edge.sources.includes(origin)) return server.close(1008, "source");
-      const reply = this.#view.receive(origin, event.data, Date.now());
-      if (!reply) return server.close(1008, "invalid");
-      if (!reply.baseline) {
-        this.#relay(origin, edge.grant);
-        this.#wake();
+      const packets = unpack(event.data, edge.sources, epoch);
+      if (!packets) return server.close(1008, "source");
+      const replies = [], now = Date.now();
+      for (const { origin, data } of packets) {
+        const reply = this.#view.receive(origin, data, now);
+        if (!reply) return server.close(1008, "invalid");
+        replies.push(reply);
+        if (!reply.baseline) {
+          this.#relay(origin, edge.grant);
+          this.#wake();
+        }
       }
-      this.#received++;
-      server.send(JSON.stringify(reply));
+      this.#received += packets.length;
+      this.#messages++;
+      server.send(JSON.stringify(replies.length === 1 ? replies[0] : replies));
     });
     server.accept();
     return new Response(null, { status: 101, webSocket: client });
@@ -379,12 +386,12 @@ export class MotionNode extends DurableObject {
 
   stats() {
     if (!this.#plan || !this.#live(this.#plan.epoch)) return refuse("resync");
-    const transport = { opens: 0, messages: 0, bytes: 0, replies: 0, failures: 0, baselines: 0, reconnects: 0 };
+    const transport = { opens: 0, messages: 0, batches: 0, bytes: 0, replies: 0, failures: 0, baselines: 0, reconnects: 0 };
     for (const link of this.#outgoing.values()) {
       const s = link.stats();
       for (const key of Object.keys(transport)) transport[key] += s[key];
     }
-    return { ok: true, transport, receivedBatches: this.#received, epoch: this.#plan.epoch };
+    return { ok: true, transport, receivedBatches: this.#received, receivedMessages: this.#messages, epoch: this.#plan.epoch };
   }
 
   async alarm() {
