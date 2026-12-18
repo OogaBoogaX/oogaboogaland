@@ -1,4 +1,4 @@
-# Rehearse the island crowd offline
+# Island crowd rehearsal and run controls
 
 The first local step for [#1482](https://github.com/OogaBoogaX/oogaboogaland/issues/1482)
 under [#1480](https://github.com/OogaBoogaX/oogaboogaland/issues/1480) exercises the island's
@@ -6,9 +6,10 @@ input protocol. It opens no sockets, reads no credentials, sends zero network by
 zero in provider usage. It accepts no endpoint, grant or budget override.
 
 ```sh
+npm run build:worker-data
 node scripts/island-crowd.mjs --seed 1482 --players 200 --arrival steady
 node scripts/island-crowd.mjs --seed 1482 --players 200 --arrival burst
-node --test scripts/island-crowd.test.mjs
+node --test scripts/island-crowd.test.mjs worker/test/crowd-controller.test.mjs
 ```
 
 Each invocation of the simulator prints one JSON record. Keep it alongside the commit and
@@ -70,3 +71,48 @@ server-enforced ceilings, generator lag detection, emergency stop and independen
 Attach measured admissions, transfer failures, timing, voice gaps, costs, device results
 and cleanup evidence to the eventual run. No staging acceptance criteria are satisfied
 by this offline rehearsal alone.
+
+## Isolated coordinator
+
+`worker/src/crowd-controller.js` is a separate, unbound Worker entry. Neither island
+deployment imports it. No route, credentials, grant, provider resources or test identities
+are installed. The local checks run its real control logic with an in-memory storage host.
+
+The entry accepts only a dedicated `crowd-staging` environment, its exact pinned origin
+(both request URL and Origin), its private `CROWD_CONTROLLER` namespace and a
+`CROWD_GRANT` secret. Any extra binding fails closed. The grant pairs a run-specific
+operator token digest with the following immutable plan. The controller stores only the
+plan and counters. It never stores the bearer or its digest.
+
+| Grant field | Meaning |
+| --- | --- |
+| `run`, `seed` | Unique 32-hex run ID and unsigned 32-bit workload seed |
+| `opens`, `startBefore`, `deadline` | Epoch milliseconds. Up to two minutes to start and an absolute stop within eight hours plus that window |
+| `players`, `publishers`, `machines` | At most 1,000 slots, 200 publisher slots and 200 generators. These counts do not alter Room or receiver limits |
+| `limit` | Positive integer ceilings for `frames`, `bytes` and `micros` (millionths of a US dollar) |
+| `forecastMicros`, `maxLagMs` | Positive forecast within budget and maximum acceptable generator delay, up to 5,000 ms |
+
+Bodyless authenticated POSTs select `start`, `gather`, `hold`, `scatter`, `cross`,
+`reconnect`, `drain` or emergency `stop`. Only `heartbeat` renews the 30-second
+watchdog. Reading `status` leaves it unchanged. The deadline never slides. An alarm
+checks the earliest outstanding expiry, and every operation checks again after a wake.
+A missing controller, lost generator, excess lag, impossible report or exhausted resource
+ends the run. A terminal record expires 24 hours after the run deadline or is replaced
+by the next distinct grant after the old start window and all leases expire. Collect
+the result before changing grants.
+
+Only a trusted service with the private namespace can call `reserve`. The controller
+assigns each machine a disjoint half-open range of fixture slots and the publisher
+subset. It reserves the full next batch against all three limits before returning a
+lease valid for at most ten seconds. Use one `meter` per lease and call `take` before
+each batch. Retire the meter before exchanging its serial, measured usage, lag and
+next request. Replaying an old serial grants nothing. A drain accepts final reports
+without issuing new leases. Status distinguishes reported usage from still-reserved
+amounts. Monetary usage depends on a trusted generator's conservative cost estimates.
+It cannot measure the provider invoice.
+
+Emergency stop denies renewals immediately. A disconnected consumer can retain its
+existing slice until `releaseAt`, at most ten seconds. The trusted generator still needs
+an independent termination path, bounded clock skew, immediate cancellation delivery
+and cleanup for any future live resources. No machine provisioning, packet sender,
+authentication issuer, room admission or media adapter is connected here.
