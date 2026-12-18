@@ -25,6 +25,9 @@ const host = async (overrides = {}) => {
   const env = { ENVIRONMENT: "staging", DESTINATION_ADMISSION: "1", ...overrides, ROOM: { getByName: name => rooms.get(name) } };
   const context = {
     ...protocol, ...studio, CAST_ROWS: [], sfuClient: () => null, URL, crypto, Map, Set, Date, console,
+    // The shared #1485 build also constructs the aquarium's edge lease adapter.
+    splitIsland: () => true, socketHome: () => ({ deadline: () => Infinity,
+      verify() { assert.fail("refused crossing reached the aquarium"); } }),
     DurableObject: class { constructor(ctx, env) { this.ctx = ctx; this.env = env; } },
     WebSocketRequestResponsePair: class {},
     WebSocketPair: class { constructor() { this[1] = socket(); this[0] = { peer: this[1] }; } },
@@ -365,6 +368,12 @@ test("rule: a timed-out release is canceled at source before another upgrade can
 });
 
 test("rule: both staging peers must opt in, production cannot activate the pilot", async () => {
+  for (const MOVEMENT_HOST of ["partitioned", "drain"]) {
+    // Without the casino split, fail before asking a per-home Room to own a public venue.
+    const h = await host({ MOVEMENT_HOST, DESTINATION_ADMISSION: "0" });
+    assert.equal((await h.dial(6, "https://island.invalid/room?room=emberden-casino")).status, 503);
+    assert.equal((await h.join(6, true)).status, 503);
+  }
   const { island, aquarium, join } = await host();
   await join(5);
   aquarium.arrivals = null;

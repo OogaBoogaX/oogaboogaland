@@ -88,7 +88,9 @@ The lobby and GameHost ask that same public floor for High Rollers access,
 including a fresh check on each attempt to sit. A sleeping public table
 checks both casino and aquarium presence. A private suite's check stays
 with the aquarium. Use the casino pilot alongside partitioned island routing
-before admitting casino visitors on that staging configuration.
+before admitting casino visitors on that staging configuration. A numbered
+island with either venue flag missing refuses both destination upgrades
+and ignores attempts to relabel an island body as a casino guest.
 
 The combined #1485 Worker routes `casino:` signaling to its issuing Room.
 In partitioned or drain mode the source island name comes only from the edge

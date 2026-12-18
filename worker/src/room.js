@@ -85,9 +85,9 @@ async function admissionReply(call, wait = ADMISSION_MS) {
   finally { clearTimeout(timer); }
 }
 
-const AQUARIUM_LOCAL = new Set(["hand", "hp", "vstate", "call", "body"]);
-const CASINO_MESSAGES = new Set(["back", "body", "pose", "hp", "visible", "mute", "call", "chat", "pm", "react", "hand", "link", "link-all",
+const CASINO_MESSAGES = new Set(["site-roster-resync", "back", "body", "pose", "hp", "visible", "mute", "call", "chat", "pm", "react", "hand", "link", "link-all",
   "gallery-lift", "lift", "poker-voice", "chair-invite", "treasury"]);
+const AQUARIUM_LOCAL = new Set(["hand", "hp", "vstate", "call", "body"]);
 const AQUARIUM_MESSAGES = new Set(["gallery-lift", "back", "body", "pose", "hp", "visible", "suite", "mute", "call", "chat", "pm", "react", "hand", "link", "link-all"]);
 
 export class Room extends DurableObject {
@@ -147,6 +147,9 @@ export class Room extends DurableObject {
     // upgrade itself. A hosted copy has its own membership and admission rules.
     this.arrivals = !this.copy && env.ROOM && env.ENVIRONMENT === "staging" && env.DESTINATION_ADMISSION === "1" ? new Set() : null;
     this.splitCasino = !!this.arrivals && rollers.floorRoom(env) === "emberden-casino";
+    // Never seat one casino per numbered island if the venue pilot is missing.
+    this.venueUnavailable = !this.copy && !this.splitCasino && env.ENVIRONMENT === "staging" &&
+      (env.MOVEMENT_HOST === "partitioned" || env.MOVEMENT_HOST === "drain");
     this.departures = this.arrivals ? new Map() : null;
     this.crossings = this.arrivals ? { attempts: 0, recovered: 0, reconciled: 0, conflicts: 0, failed: 0 } : null;
     this.chat = chatLog();
@@ -1198,7 +1201,8 @@ export class Room extends DurableObject {
       who.equipmentSession = session;
     }
 
-    if (this.casino && !this.splitCasino) return new Response("Casino unavailable", { status: 503 });
+    if (this.casino && !this.splitCasino || this.aquarium && this.venueUnavailable)
+      return new Response("Casino unavailable", { status: 503 });
     if (this.copy || this.aquarium || this.casino || !this.env.ROOM) return this.acceptPlayer(request, who);
 
     // Serialize upgrades for this account only, including the peer's admission.
@@ -1214,6 +1218,8 @@ export class Room extends DurableObject {
   async joinRoom(request, who, prior) {
     if (prior) try { await prior; } catch { /* the next upgrade can still proceed */ }
     const params = new URL(request.url).searchParams;
+    if (this.venueUnavailable && (params.get("room") === "emberden-casino" || params.get("zone") === "emberden-aquarium"))
+      return new Response("Casino unavailable", { status: 503 });
     if (this.splitCasino && params.get("room") === "emberden-casino") {
       if (params.get("zone") === "emberden-aquarium") return new Response("Ambiguous destination", { status: 400 });
       const casino = this.env.ROOM.getByName("emberden-casino");
@@ -1676,7 +1682,7 @@ export class Room extends DurableObject {
     // Crossing sea level requires a new socket. A zone message cannot move a player between objects.
     if (this.aquarium && !AQUARIUM_MESSAGES.has(msg.t)) return;
     if (this.casino && !CASINO_MESSAGES.has(msg.t)) return;
-    if (this.splitCasino && msg.t === "zone" && BLEND.group(msg.name) === "emberden") return;
+    if ((this.splitCasino || this.venueUnavailable) && msg.t === "zone" && BLEND.group(msg.name) === "emberden") return;
     if (msg.t === "zone" && /^emberden-(?:aquarium|p[1-6])$/.test(msg.name)) return;
     if (this.copy && copyRoom.refuses(this, msg)) return;
     // Once a connection, after a rejoin: why the page's last socket ended, as the page saw it (net.js).
@@ -1890,12 +1896,14 @@ export class Room extends DurableObject {
     } else if (msg.t === "audience-view" || msg.t === "audience-resync") {
       // Ooga Chat's panel (room-audience.js): its zone rides the attachment, saved there.
       return audienceRoom.view(this, p, msg.zone, msg.t === "audience-resync");
-    } else if ((this.aquarium || this.casino) && (msg.t === "link" || msg.t === "link-all")) {
+    } else if (this.aquarium && (msg.t === "link" || msg.t === "link-all")) {
       return this.aquariumLink(p, msg);
     } else if (msg.t === "link") {
+      if (this.casino) return this.aquariumLink(p, msg);
       // Nothing in the attachment changes: asks live in storage, by account.
       return this.linkMessage(p, msg);
     } else if (msg.t === "link-all") {
+      if (this.casino) return this.aquariumLink(p, msg);
       return this.linkAllMessage(p);
     } else if (msg.t === "door") {
       return this.doorMessage(p, msg);
