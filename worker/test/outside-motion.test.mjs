@@ -13,7 +13,7 @@ const batch = (p, sequence) => ({ ok: true, accepted: [{ ...p, ...at, sequence }
 test("contract: one batch serves both listeners, with independent cursors and no private session", () => {
   const dest = outsideDestination(snapshot, 2, [1, 2]);
   const packets = [];
-  const send = outsideSender(snapshot, 1, () => ({ send: p => packets.push(p), close() {} }));
+  const send = outsideSender(snapshot, 1, () => ({ enqueue(p) { packets.push(p); return true; }, close() {} }));
   assert.equal(send.offer(batch(a, 1), 0), 1);
   send.tick(0);
   assert.equal(packets.length, 1);
@@ -39,7 +39,7 @@ test("contract: one batch serves both listeners, with independent cursors and no
 });
 
 test("rule: retire stale routes at transfer or expiry and never send a listener their own pose", () => {
-  const old = outsideSender(snapshot, 1, () => ({ send: p => { bytes = p; }, close() {} }));
+  const old = outsideSender(snapshot, 1, () => ({ enqueue(p) { bytes = p; return true; }, close() {} }));
   let bytes;
   old.offer(batch(a, 1), 0);
   old.tick(0);
@@ -47,7 +47,7 @@ test("rule: retire stale routes at transfer or expiry and never send a listener 
   const next = { ...snapshot, members: [moved, b, c], epoch: 9 };
   const dest = outsideDestination(next, 2, [2]);
   assert.equal(dest.receive(1, bytes, 20), null);
-  const sender = outsideSender(next, 2, () => ({ send: p => { bytes = p; }, close() {} }));
+  const sender = outsideSender(next, 2, () => ({ enqueue(p) { bytes = p; return true; }, close() {} }));
   assert.equal(sender.offer(batch(a, 2), 20), 0);
   assert.equal(sender.offer(batch(moved, 2), 20), 1);
   sender.tick(20);
@@ -66,7 +66,7 @@ test("rule: a blocked link backs off, repairs a lost final step, closes at idle 
   let closes = 0, blocked = true;
   const packets = [], dest = outsideDestination(snapshot, 2, [1]);
   const source = outsideSender(snapshot, 1, () => ({
-    send(p) { if (blocked) return false; packets.push(p); },
+    enqueue(p) { if (blocked) return false; packets.push(p); return true; },
     close() { closes++; }
   }));
   source.offer(batch(a, 1), 0);

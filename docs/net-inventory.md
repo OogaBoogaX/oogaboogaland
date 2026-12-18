@@ -156,8 +156,9 @@ private seat, suite or another zone cannot participate in a shared outside strea
 
 One `outsideSender` per required source and destination accepts the batch returned from
 the source owner's private input handler. Its transport opens on the first changed pose.
-Pump `tick(now)` with server milliseconds. A false return from the synchronous send
-adapter means backpressure. Drop the link, retain the newest poses and resend a baseline
+Pump `tick(now)` with server milliseconds. Only a synchronous `enqueue(bytes)` result of
+`true` accepts a batch. The adapter owns transport accounting. Page sockets still use
+`Room.send`. On backpressure, drop the link, retain the newest poses and resend a baseline
 with bounded backoff. Deliver acknowledgements separately to `reply`. After two quiet
 seconds the next tick closes the link. The next update starts from a full baseline.
 On repair exhaustion rebuild from a new directory snapshot and the latest source positions.

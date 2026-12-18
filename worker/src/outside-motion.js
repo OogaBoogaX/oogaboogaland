@@ -30,7 +30,8 @@ function membership(snapshot) {
 }
 
 // One sender per source and authorized destination group. The transport adapter opens a
-// trusted RPC or stream link and implements send(buffer) and close(). Acks arrive separately.
+// trusted batch sink and implements enqueue(buffer) and close(). Acks arrive separately.
+// Require explicit acceptance. A browser WebSocket cannot serve as this adapter.
 // Do not retain a queue on backpressure. The publisher retains the latest pose per slot.
 export function outsideSender(snapshot, owner, open) {
   const plan = membership(snapshot);
@@ -83,7 +84,7 @@ export function outsideSender(snapshot, owner, open) {
       }
       try {
         if (!link) { link = open(); stats.opens++; }
-        if (link.send(bytes) === false) return lost(now);
+        if (link.enqueue(bytes) !== true) return lost(now);
         stats.messages++;
         stats.bytes += bytes.byteLength;
         if (new DataView(bytes).getUint32(12, true) >= 0x80000000) stats.baselines++;

@@ -39,7 +39,7 @@ const run = (players, packed) => {
     const groups = neighbours.map(owner => {
       const group = { owner, members: visible.filter(p => p.owner === owner), packet: null };
       group.sender = outsideSender(snapshot, owner, () => ({
-        send(bytes) { group.packet = bytes; }, close() {}
+        enqueue(bytes) { group.packet = bytes; return true; }, close() {}
       }));
       return group;
     });
