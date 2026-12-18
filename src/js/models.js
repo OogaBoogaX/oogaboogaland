@@ -2372,6 +2372,14 @@
   // body still showing one keeps its own meshes, and once nothing does the renderer frees them at housekeeping. Asking
   // again for one let go builds it again.
   const WARDROBE_TEMPLATES = 32, wardrobeRecent = new Set();
+  // A smooth head can put its glossy faces first, ahead of matte details.
+  // The count travels in the character's look, including on older bake readers.
+  const headFinish = (body, count) => {
+    if (!Number.isInteger(count) || count <= 0) return;
+    const { headOpen, headClosed } = body;
+    if (!headOpen.smooth || !headClosed.smooth || count > headOpen.faces.length || count > headClosed.faces.length) return;
+    headOpen.glossFaces = headClosed.glossFaces = count;
+  };
   const templateFor = (traits) => {
     const key = traits.name + (traits.equipmentBare ? "\0bare-head" : "") + (traits.wardrobeKey ? "\0" + traits.wardrobeKey : "");
     // A baked character is restored, never built: its one template stands for every build of it and its bare heads come
@@ -2387,12 +2395,19 @@
         if (node?.visible && node.geometry && node.geometry === baked.skins.gun.default && !traits.baked.hooks.includes("gear")) {
           node.geometry = baked.skins.gun.default = characterGeometry(gunGeometry(baked.traits.height, GUN_PALETTE));
         }
+        const count = traits.baked.character.look.headGlossFaces;
+        headFinish(baked, count);
+        if (baked.bare) headFinish(baked.bare, count);
         cavemen.set(name, baked);
       }
       return baked;
     }
     let found = cavemen.get(key);
-    if (!found) cavemen.set(key, found = buildCaveman(traits));
+    if (!found) {
+      found = buildCaveman(traits);
+      headFinish(found, traits.headGlossFaces);
+      cavemen.set(key, found);
+    }
     if (traits.wardrobeKey) {
       wardrobeRecent.delete(key); wardrobeRecent.add(key);
       for (const old of wardrobeRecent) {

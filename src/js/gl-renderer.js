@@ -813,7 +813,7 @@ float shadowAt(vec3 p, float bias) {
   return mix(mix(texture(uShadow, vec3(lo, depth)), texture(uShadow, vec3(hi.x, lo.y, depth)), weight.x),
              mix(texture(uShadow, vec3(lo.x, hi.y, depth)), texture(uShadow, vec3(hi, depth)), weight.x), weight.y);
 }
-vec3 lightFactorAt(vec3 n) {
+vec3 lightFactorAt(vec3 n, out float sunlit) {
   float lam = dot(n, uLightDir);
   float ndl = max(max(lam, 0.0), uDiffuseFloor);
   vec3 sp = (uProjective > 0.5 ? vShadow.xyz / vShadow.w : vShadow.xyz) * 0.5 + 0.5;
@@ -825,6 +825,7 @@ vec3 lightFactorAt(vec3 n) {
   float lit = 1.0;
   if (uShadowStrength != 0.0 && uShadowFloor != 1.0 && uDirectStrength != 0.0 && toon != 0.0)
     lit = mix(1.0, max(shadowAt(sp, bias), uShadowFloor), uShadowStrength);
+  sunlit = lit;
   factor += uSun * toon * uDirectStrength * lit;
   // Painted shadows: what the sun misses takes a cool violet fill instead of only going dark.
   factor += vec3(0.05, 0.04, 0.11) * uDirectStrength * (1.0 - lit * toon);
@@ -1686,7 +1687,8 @@ void main() {
   // The offshore surface shades its own sky and lamps. Skip the shadow
   // lookup and the room light loop whose result it would overwrite.
   bool offshore = nl > 58.0 && nl < 70.0;
-  if (emissive < 1.0 && !offshore) lightFactor = lightFactorAt(n);
+  float sunlit = 0.0;
+  if (emissive < 1.0 && !offshore) lightFactor = lightFactorAt(n, sunlit);
   // Clouds are lit like cartoon cumulus: sky fill everywhere, the sun on every face that sees it, no hard shade.
   if (cloud > 0.5) lightFactor = uSky * 0.85 + uSun * uDirectStrength * (0.4 + 0.45 * max(dot(n, uLightDir), 0.0)) + vec3(0.18) * uDirectStrength;
   // Sky rim: a grazing view picks up the sky's fill, which lifts silhouettes off the ground behind them.
@@ -1700,6 +1702,13 @@ void main() {
   }
   vec3 lit = base * lightFactor;
   vec3 col = mix(lit, base * 1.15, emissive);
+  // Smooth wax finish, packed normal length 1.5. Use the actual sun visibility.
+  if (nl > 2.05 && nl < 2.5 && sunlit > 0.0 && uDirectStrength > 0.0) {
+    sunlit *= smoothstep(0.0, 0.22, dot(n, uLightDir));
+    vec3 view = normalize(viewTowardEye(vWorld));
+    float spec = clamp(dot(reflect(-uLightDir, n), view), 0.0, 1.0);
+    col += uSun * uDirectStrength * sunlit * (0.62 * pow(spec, 86.0) + 0.15 * pow(spec, 9.0));
+  }
   col = mix(col, vec3(1.0, 0.86, 0.45), vParams.y * 0.4);
   float tip = clamp(vParams.z, 0.0, 1.0) * (1.0 - step(1.5, vParams.z));
   col = mix(col, vec3(0.84, 1.0, 0.89), tip * 0.88);
@@ -3961,6 +3970,8 @@ void main() {
       const cornerOf = dynamic ? new Int32Array(corners) : null;
       // Optional per-corner colour data shares the existing RGB slot.
       const pigment = geometry.vertexPigment;
+      const glossFaces = geometry.glossFaces || 0;
+      let wax = false;
       const put = (idx, nx, ny, nz, c, e) => {
         const b = idx * 3;
         if (cornerOf) cornerOf[o / stride] = idx;
@@ -3979,12 +3990,13 @@ void main() {
         bytes[at] = pigment ? pigment[b] : c[0];
         bytes[at + 1] = pigment ? pigment[b+1] : c[1];
         bytes[at + 2] = pigment ? pigment[b+2] : c[2];
-        bytes[at + 3] = length * 32;
+        bytes[at + 3] = wax ? 48 : length * 32;
         floats[o + 5] = e;
         if (source) { floats[o + 6] = source[b]; floats[o + 7] = source[b + 1]; floats[o + 8] = source[b + 2]; }
         o += stride;
       };
-      const writeFace = (f) => {
+      const writeFace = (f, index) => {
+        wax = index < glossFaces;
         // Newell's method, stable when leading vertices coincide.
         let nx = 0, ny = 0, nz = 0;
         for (let k = 0, m = f.i.length; k < m; k++) {
@@ -4041,19 +4053,19 @@ void main() {
       if (dataOnly || geometry.glass || geometry.glassOpacity || geometry.matrixGlyph || geometry.matrixRevealBacking) {
         for (let index = 0; index < faces.length; index++) {
           if (slice && !(index & 255)) yield* BL.buildTasks.pause(slice);
-          const f = readFace(index); if (plainGlass && special(f)) plainGlass = false; writeFace(f);
+          const f = readFace(index); if (plainGlass && special(f)) plainGlass = false; writeFace(f, index);
         }
       } else {
         for (let index = 0; index < faces.length; index++) {
           if (slice && !(index & 255)) yield* BL.buildTasks.pause(slice);
           const f = readFace(index);
           if (f.road) road = true;
-          if (!special(f)) writeFace(f);
+          if (!special(f)) writeFace(f, index);
         }
         plainCount = n;
         for (let index = 0; index < faces.length; index++) {
           if (slice && !(index & 255)) yield* BL.buildTasks.pause(slice);
-          const f = readFace(index); if (special(f)) writeFace(f);
+          const f = readFace(index); if (special(f)) writeFace(f, index);
         }
       }
       if (dataOnly) return { data: words, indices, voxel: gridded ? voxel : null };

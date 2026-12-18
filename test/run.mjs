@@ -58711,7 +58711,9 @@ const raceRigChecks = async () => {
     // Gallery firelight follows the cut banks on B2 and leaves the inverted pool self-lit.
     // The bay follows the offshore summit and lights the shared Leviathan crossing.
     // The aquarium sees refracted light from below the waves and a softer horizon above.
-    "f4e4844a20098241095e3cc69c31c54c5b0985dc1984a577897c0d8e406bf1f9",
+    // The opt-in wax highlight on smooth heads changes the shared fragment shader.
+    // All three fragment snapshots include it. Vertex and shadow programs stay byte-identical.
+    "db1471c6ea24c5002cbfd4c7bca2988e41dd06b13e439d12aef31b31a995e612",
     "37030f053de422aa157f017ceedef0812ed57a17c9e1b2af4aab017c0b645364"
   ];
   record("race rig strategy: ordinary mesh, fragment and shadow shader bytes retain the pre-rig fast path", ordinaryHashes.every((hash, i) => hash === expectedOrdinaryHashes[i]), JSON.stringify(ordinaryHashes));
@@ -58730,12 +58732,12 @@ const raceRigChecks = async () => {
     .replace(/  \/\/ The hot end of the gallery receives light[\s\S]*?(?=  glassAlpha \*= fallAlpha)/, "");
   record("Ember Den firelight: other fragment paths retain their previous bytes",
     createHash("sha256").update(withoutGallery).digest("hex") ===
-      "68b88984c43991ceae6bb1bd281c2c2157f80eb3cb44940734c95cbe8a223a32");
+      "0f5c17547ebec19de482cd7df535e284cb33b09e81b84d8ac89fb48c3d3a46f8");
   const polished = withoutGallery.indexOf("  } else if (uChrome > 1.0) {");
   const chrome = withoutGallery.indexOf("  } else if (uChrome != 0.0) {", polished);
   record("polished metal: regular chrome and all other fragment paths retain their previous bytes",
     polished > 0 && chrome > polished && createHash("sha256").update(withoutGallery.slice(0, polished) + withoutGallery.slice(chrome)).digest("hex") ===
-      "7e721153d679a503ba4024413d2506fd24f302a270667af77b743e52828bbe4e");
+      "bd2d8dd10a0d42c2a0ec17a48f103471516cf74d7e818ab5a40a2104cedac69f");
   const extract = (name, next) => rendererSource.slice(rendererSource.indexOf(`    const ${name} =`), rendererSource.indexOf(next, rendererSource.indexOf(`    const ${name} =`))).trim();
   const cachedRig = {}, cachedGeometry = { meshRig: cachedRig }, cacheRecords = new Map([[cachedGeometry, {}]]), uniformCalls = [];
   const cacheMesh = { rig: cachedRig, u: { uRigCount: "mesh-count" } }, cacheShadow = { rig: cachedRig, u: { uRigCount: "shadow-count" } };
