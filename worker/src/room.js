@@ -1540,6 +1540,13 @@ export class Room extends DurableObject {
         catch { server.close(CLOSE_ERROR, "equipment-unavailable"); return new Response(null, { status: 101, webSocket: client }); }
         if (this.players.get(who.id) !== older) { server.close(CLOSE_KICK, "replaced"); return new Response(null, { status: 101, webSocket: client }); }
       }
+      if (this.socketHome && this.env.SITE_VOICE === "1" && this.refreshVoiceStage) {
+        await this.refreshVoiceStage(older, who.seat);
+        if (this.players.get(who.id) !== older) {
+          server.close(CLOSE_KICK, "replaced");
+          return new Response(null, { status: 101, webSocket: client });
+        }
+      }
       this.resume(older, server, who, arrival);
       if (arrival) this.crossings.recovered++;
       await this.ensureSweep();
@@ -1569,6 +1576,15 @@ export class Room extends DurableObject {
       try { if (!await equipmentRoom.refresh(this, p, false)) return new Response(null, { status: 101, webSocket: client }); }
       catch { /* retried at the next sweep */ }
       if (this.players.get(p.id) !== p) { server.close(CLOSE_KICK, "replaced"); return new Response(null, { status: 101, webSocket: client }); }
+    }
+    // A stage can change while the page is between Rooms. Reconcile
+    // before restoring a microphone or describing this visit to the page.
+    if (this.socketHome && this.env.SITE_VOICE === "1" && this.refreshVoiceStage) {
+      await this.refreshVoiceStage(p);
+      if (this.players.get(p.id) !== p || p.ws !== server) {
+        server.close(CLOSE_KICK, "replaced");
+        return new Response(null, { status: 101, webSocket: client });
+      }
     }
     if (arrival && source && source !== this.ctx.id.name && this.acceptVoiceTransfer) {
       await this.acceptVoiceTransfer(p, arrival, source);

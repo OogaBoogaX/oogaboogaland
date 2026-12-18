@@ -585,6 +585,28 @@ test("rule: a late release cannot evict a resumed or restored connection", async
   assert.equal(current.closed, null);
 });
 
+test("contract: stage ownership is current before a fresh or resumed welcome", async () => {
+  const { island } = await host();
+  const seat = { home: 1 }, who = { id: 7, login: "player-7", contributor: true, seat };
+  island.socketHome = { changed() {}, deadline: () => Infinity };
+  island.env.SITE_VOICE = "1";
+  const checked = [];
+  island.refreshVoiceStage = async (p, renewed) => {
+    assert.equal(island.players.get(7), p);
+    checked.push(renewed || p.seat);
+    island.onChatStage = () => true;
+  };
+  const open = async (resume = "") => (await island.openPlayer({ url: "https://island.invalid/room?resume=" + resume }, who))
+    .webSocket.peer.sent.find(m => m.t === "welcome");
+  const first = await open();
+  assert.equal(first.voiceElsewhere, true);
+  island.onChatStage = () => false;
+  const second = await open(first.resume);
+  assert.equal(second.voiceElsewhere, true);
+  assert.equal(second.resumed, true);
+  assert.deepEqual(checked, [seat, seat]);
+});
+
 test("rule: an anchor reply after cancellation cannot move voice or drop the newer connection", async () => {
   const { island, join } = await host();
   await join(7);

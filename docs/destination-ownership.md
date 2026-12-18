@@ -3,6 +3,11 @@
 [Workstream #1488](https://github.com/OogaBoogaX/oogaboogaland/issues/1488) in
 [the scaling plan](https://github.com/OogaBoogaX/oogaboogaland/issues/1480).
 This is a review baseline for `rock` at `441eee128`. It changes no live mapping.
+
+The staging implementation uses `worker/src/venue-roster.js` for batched,
+audience-specific roster delivery above 32 seats. `worker/src/hunt-matches.js`
+owns optional Arcade reservations. On a cross-room arrival or a held reconnect,
+refresh the account's Ooga Chat stage status before the first voice welcome.
 Start with the existing casino and aquarium boundary. Keep continuous surfaces,
 shared activities and private copies with their current owners until the checks below pass.
 
