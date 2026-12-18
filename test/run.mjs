@@ -58786,15 +58786,23 @@ const raceRigChecks = async () => {
     "f98c9ae5a690565778607db0a94c1651bb726c070405cddb8f48d34bcfd9dad2",
     "37030f053de422aa157f017ceedef0812ed57a17c9e1b2af4aab017c0b645364"
   ];
-  const fragment = context.window.__ordinaryRigProof[1];
-  const withoutMarblePath = fragment
+  // Pin the tagged shaders too. Removing just the new body tag and fill must
+  // recover every previous byte, including the opt-in material paths below.
+  const [vertex, fragment] = context.window.__ordinaryRigProof;
+  const untagged = vertex.replace("aParams.w != 2.0 && ", "");
+  const withoutFill = fragment.replace(/  \/\/ Lift weak light on bodies[^\n]*\n  \/\/ full darkness[^\n]*\n  if \(vParams\.w > 1\.5 && vParams\.z < 5\.5\) \{\n[^\n]*\n[^\n]*\n  \}\n/, "");
+  const withoutMarblePath = withoutFill
     .replace(/  \/\/ Cut-out code keeps only its ink\.\n[^\n]*\n/, "")
     .replace(/  \} else if \(uPolishedStone && uChrome > 0\.0\) \{\n[\s\S]*?(?=  \} else if \(uPolishedStone\) \{)/, "");
   const withoutQuartz = withoutMarblePath
     .replace(/uniform bool uQuartzSkin;\n[\s\S]*?(?=\/\/ Solid ice seen from outside)/, "")
     .replace(/  if \(uQuartzSkin\) \{\n[\s\S]*?\n  \}\n/, "");
   record("race rig strategy: ordinary mesh, fragment and shadow shader bytes retain the pre-rig fast path",
-    ordinaryHashes.every((hash, i) => hash === expectedOrdinaryHashes[i]) &&
+    ordinaryHashes[0] === "f5b794a09f3c7760ed2431ebea3e56a9ac154dbc90e4f0a50ed71f79733aeeba" &&
+    ordinaryHashes[1] === "44c7dcddd21a005837605c87b333a098cb5a5afdaf05a2d0131b3c389b5f0e92" &&
+    ordinaryHashes[2] === expectedOrdinaryHashes[2] &&
+    createHash("sha256").update(untagged).digest("hex") === expectedOrdinaryHashes[0] &&
+    createHash("sha256").update(withoutFill).digest("hex") === expectedOrdinaryHashes[1] &&
     createHash("sha256").update(withoutQuartz).digest("hex") === "05366f5a3f225125028de5c1e8e8d166852510a308df04104d5a7f5effbda76f", JSON.stringify(ordinaryHashes));
   // Remove only the gallery additions from the pre-quartz fragment. Both snapshots include the vault materials.
   const withoutGallery = withoutQuartz

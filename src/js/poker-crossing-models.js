@@ -1,6 +1,6 @@
 // Ember Den's bridge to the chapel's island, laid out by `BL.pokerCrossing`. A white marble deck on the walkway's level
 // leaves the west terrace through its balustrade's gap and crosses the pool to the island's rim. The promenade's
-// marble rails and gold diamonds follow it out on white marble kerbs in line with the gap's newels. Ice piers
+// marble rails and gilt star windows follow it out on white marble kerbs in line with the gap's newels. Ice piers
 // stand on the pool bed before WATER_EDGE_Z. From the last bent to the landing a shallow timber truss runs under
 // each kerb, with water outside both kerbs. Low lanterns line the kerbs below the post lamps. Their separate
 // flames glow without using point lights.
@@ -73,21 +73,29 @@
     }
     const stone = G.moonlit(M.merge(...parts));
     // The walkway stays marble and gold above the icy spans.
-    const walk = BL.pokerPromenade, lantern = walk.railLamp(), rails = [];
-    const bay=C.LOOKOUT, front=bay.z+bay.half, back=bay.z-bay.half;
+    const walk = BL.pokerPromenade, kit = walk.kit(lite), rails = [], glass = M.geometry();
+    const runs=[], panes=[glass], bay=C.LOOKOUT, front=bay.z+bay.half, back=bay.z-bay.half;
+    // Keep each run's starting post and inward normal for the marble's reflection planes.
+    const run=(x,side,start,end)=>{
+      walk.railParts(rails,glass,x,y,start,end,kit);
+      runs.push({x,z:start,endX:x,endZ:end,nx:-side,nz:0});
+    };
     for (const side of [-1,1]) {
       const x=C.X+side*EDGE, outer=x+side*bay.reach;
-      if(far) walk.railParts(rails,x,y,from,to,lantern);
+      if(far) run(x,side,from,to);
       else {
-        walk.railParts(rails,x,y,from,front,lantern);
+        run(x,side,from,front);
         // Follow the rim in order so each corner owns exactly one post.
         for(const dir of [1,-1]){
-          const end=[];
-          walk.railParts(end,0,y,0,-bay.reach,lantern);
-          rails.push(M.moved(M.turnedY(M.merge(...end),-side*dir*Math.PI/2),dir===1?x:outer,0,bay.z+dir*bay.half));
+          const end=[], pane=M.geometry(), start=dir===1?x:outer, z=bay.z+dir*bay.half;
+          walk.railParts(end,pane,0,y,0,-bay.reach,kit);
+          const place=g=>M.moved(M.turnedY(g,-side*dir*Math.PI/2),start,0,z);
+          rails.push(place(M.merge(...end)));
+          panes.push(place(pane));
+          runs.push({x:start,z,endX:dir===1?outer:x,endZ:z,nx:0,nz:-dir});
         }
-        walk.railParts(rails,outer,y,front,back,lantern);
-        walk.railParts(rails,x,y,back,to,lantern);
+        run(outer,side,front,back);
+        run(x,side,back,to);
         const centre=C.X+side*(KERB+bay.reach/2);
         deck.push(K.slab({w:bay.reach,h,d:2*bay.half,seed:127,color:K.WHITE,veins:lite?2:8,on:"top",
           offset:{x:centre,y:y-h/2,z:bay.z}}));
@@ -110,13 +118,15 @@
       }
       rails.push(box(.065,.038,len,FLAME,C.X+side*(KERB+.02),y-.145,mid,.84));
     }
-    // The lanterns' cages: a bronze foot, four posts (two on the lite set) and a pointed cap. Not moonlit: the flame alone glows.
+    // Gilt rims and finials pick up the post lamps' colours around the separate flames.
     const cages = [];
     for (const p of LANTERNS) {
       if (p.z <= SPLIT !== far) continue;
-      cages.push(box(0.16, 0.03, 0.16, BRONZE, p.x, y + 0.015, p.z));
+      cages.push(box(.16,.03,.16,BRONZE,p.x,y+.015,p.z),box(.15,.016,.15,K.GOLD,p.x,y+.038,p.z,.48));
       for (const [dx, dz] of lite ? [[-1, -1], [1, 1]] : [[-1, -1], [1, -1], [1, 1], [-1, 1]]) cages.push(box(0.014, 0.2, 0.014, BRONZE, p.x + dx * 0.065, y + 0.13, p.z + dz * 0.065));
-      cages.push(M.moved(M.lathe({ segments: 4, color: BRONZE, profile: [[0, 0], [0.105, 0], [0.11, 0.02], [0, 0.11]] }), p.x, y + 0.23, p.z));
+      cages.push(box(.16,.018,.16,"#edbc66",p.x,y+.221,p.z,.5),
+        M.moved(M.turnedY(M.lathe({segments:4,color:t=>t<.5?BRONZE:K.GOLD,emissive:.36,
+          profile:[[.116,0],[.026,.078],[.033,.09],[0,.122]]}),Math.PI/4),p.x,y+.23,p.z));
     }
     const marble = M.merge(...deck);
     // Give the walking surface and kerbs a soft glow without brightening the channel bed.
@@ -133,7 +143,9 @@
       piers.castShadow = false;
       ice = K.staticMesh(piers);
     }
-    return { stone: K.staticMesh(g), ice };
+    const windows=M.merge(...panes);
+    windows.glassOpacity=.1; windows.glassGrazing=.38; windows.castShadow=false;
+    return { stone: K.staticMesh(g), ice, windows, runs };
   });
   const flame = () => once("flame", () => {
     const g = M.lathe({ segments: 6, color: FLAME, emissive: 1, profile: [[0, 0], [0.028, 0.035], [0, 0.1]] });
@@ -254,17 +266,23 @@
       }
     };
   };
-  const bridge = (lite,channel) => {
+  const bridge = (lite,channel,quality) => {
     const root = S.createNode(), far = S.createNode(), lanterns = [], bias = lite ? -LITE_BIAS : 0;
+    const runs = !lite && quality === "high" && !K.compact() ? [] : null;
     for (const inside of [false, true]) {
-      const { stone, ice } = body(lite, inside), parent = inside ? far : root;
+      const { stone, ice, windows, runs: spans } = body(lite, inside), parent = inside ? far : root;
+      if (runs) runs.push(...spans);
       for (const geometry of [stone, ice]) {
         if (!geometry) continue;
         const n = S.createNode({ geometry });
         n.glow = 1; n.depthBias = bias; S.addChild(parent, n);
       }
+      const glass = S.createNode({ geometry: windows, sightHidden: true });
+      glass.depthBias = bias;
+      S.addChild(parent, glass);
     }
     S.addChild(root, far);
+    const railPolish = runs ? BL.pokerPromenade.polish(root, runs) : null;
     for (const p of LANTERNS) {
       const n = S.createNode({ geometry: flame(), position: { x: p.x, y: C.DECK_Y + 0.06, z: p.z } });
       n.glow = 1; n.depthBias = bias; S.addChild(p.z <= SPLIT ? far : root, n); lanterns.push(n);
@@ -281,7 +299,7 @@
       S.addChild(root,node);
       seats.push({x:z,z:-x,node,floor:C.DECK_Y,top,yaw:side>0?Math.PI:0,label:"Whale lookout"});
     }
-    return { root, far, lanterns, polish, seats, scroll:runner(root,far,lite,channel) };
+    return { root, far, lanterns, polish, railPolish, seats, scroll:runner(root,far,lite,channel) };
   };
 
   // Deep layers enclose the island. Detached banks roll over the water closer to the casino.
@@ -677,7 +695,16 @@
     const radius=Math.tan(camera.fov*.5)*Math.sqrt(1+aspect*aspect);
     return p.x-t.x>radius*Math.hypot(p.y-t.y,p.z-t.z);
   };
-  const surfaceView=(crossingBridge,camera,veil,salon)=>{
+  const surfaceView=(crossingBridge,camera,veil,salon,quality)=>{
+    const rails=crossingBridge.railPolish;
+    if(rails){
+      if(quality==="high")rails.update(camera,veil.sky);
+      else {
+        // Quality only steps down during a visit. Release the captures with their sheets.
+        S.removeChild(crossingBridge.root,rails.root);
+        crossingBridge.railPolish=null;
+      }
+    }
     const polish = crossingBridge.polish;
     if (polish) {
       // Fade up near the glazing. From deep on the gaming floor a second floor capture

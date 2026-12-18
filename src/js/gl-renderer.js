@@ -213,6 +213,8 @@ mat4 rigMatrix(mat4 ordinary) {
   return visible ? m : mat4(vec4(0.0), vec4(0.0), vec4(0.0), m[3]);
 }
 `;
+  // params.w carries a portal reveal, a batch facing sign (+/-1) or this body tag.
+  const BODY_TAG = 2;
   const MESH_VS = `#version 300 es
 precision highp float;
 // The depth pre-pass draws these vertices through its own program; invariance keeps both programs' depths equal.
@@ -404,7 +406,7 @@ void main() {
   vLocalNormal = waterBody ? vec3(0.0, 6.0, 0.0) : aNormal;
   vInstanceFacing = uRigCount > 0 ? normalize(uRigMatrices[int(aJoint)][2].xyz) : normalize(aM2.xyz);
   gl_Position = uViewProj * w;
-  if (params.w != 0.0 && params.z < 5.5) {
+  if (params.w != 0.0 && params.w != ${BODY_TAG}.0 && params.z < 5.5) {
     vec3 facing = normalize(aM2.xyz) * sign(params.w);
     if (dot(facing, viewTowardEye(aM3.xyz)) <= 0.0) gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
   }
@@ -1746,6 +1748,12 @@ void main() {
     vec4 b = uRelitA[i];
     vec2 d = vWorld.xz - b.xy;
     if (dot(d, d) < b.z * b.z && vWorld.y > b.w && vWorld.y < uRelitTop[i]) { lightFactor *= uRelit; break; }
+  }
+  // Lift weak light on bodies before adding emission. Preserve the hue,
+  // full darkness and sunlit highlights.
+  if (vParams.w > 1.5 && vParams.z < 5.5) {
+    float light = dot(lightFactor, vec3(0.2126, 0.7152, 0.0722));
+    lightFactor *= 1.0 + 0.9 * max(0.0, 0.86 - light);
   }
   vec3 lit = base * lightFactor;
   vec3 col = mix(lit, base * 1.15, emissive);
@@ -4751,7 +4759,7 @@ void main() {
         rig.params[p] = node.ember > 0 ? -node.ember : node.glow;
         rig.params[p + 1] = node.scorch > 0 ? -node.scorch : node.highlight;
         rig.params[p + 2] = node.smokeOpacity === undefined ? matrixModeOf(node) : -1 - node.smokeOpacity;
-        rig.params[p + 3] = 0;
+        rig.params[p + 3] = node.oogaBody ? BODY_TAG : 0;
       }
       if (moved) rec.shadowChanged = shadowFrame;
     };
@@ -4870,8 +4878,8 @@ void main() {
         if (d[o + 18] !== mode) { d[o + 18] = mode; dirty = true; }
         if (isLiving(mode)) living = true;
         if (mode < 0 || mode > 5.5) instanceClip = true;
-        const reveal = portal ? Math.fround(n.portalReveal) : 0;
-        if (d[o + 19] !== reveal) { d[o + 19] = reveal; dirty = true; }
+        const tag = portal ? Math.fround(n.portalReveal) : n.oogaBody ? BODY_TAG : 0;
+        if (d[o + 19] !== tag) { d[o + 19] = tag; dirty = true; }
         if (dirty) {
           if (o < lo) lo = o;
           if (o + INSTANCE_FLOATS > hi) hi = o + INSTANCE_FLOATS;

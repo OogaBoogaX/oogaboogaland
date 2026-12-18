@@ -2433,6 +2433,13 @@
     }
     return root;
   };
+  // Mark joints on the live clone, so a blink, wardrobe swap or bent knee keeps
+  // the same fill light. Shared geometry can also appear as a prop elsewhere.
+  const markBody = (node, parts) => {
+    if (node === parts.club || node === parts.gun || node === parts.snack || node === parts.dog) return;
+    node.oogaBody = true;
+    for (const child of node.children) markBody(child, parts);
+  };
   const caveman = (traits) => {
     const template = templateFor(traits);
     // A baked one is drawn at the height and build it was baked at (a worn height in its owner's repository).
@@ -2442,6 +2449,9 @@
       const part = template.parts[key];
       parts[key] = Array.isArray(part) ? part.map((node) => copies.get(node)) : copies.get(part);
     }
+    markBody(parts.head, parts); markBody(parts.torso, parts);
+    markBody(parts.armR, parts); markBody(parts.armL, parts);
+    markBody(parts.legR, parts); markBody(parts.legL, parts);
     const skins = { club: { ...template.skins.club }, gun: { ...template.skins.gun } };
     // The face button's head is the template's, built when first read; a clone swapping colourways may set its own.
     let face;

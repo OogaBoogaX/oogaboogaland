@@ -5,6 +5,8 @@
   const { updateWorld, traverseVisible, matrixModeOf, hiddenFromCamera, hiddenFromCutaway } = BL.scene;
   const DEFAULT_SKY = [0.5, 0.52, 0.58];
   const DEFAULT_GROUND = [0.22, 0.2, 0.19];
+  // Same indirect-light curve as the mesh shader, before mixing emissive paint.
+  const bodyFill = (light) => light * (1 + 0.9 * Math.max(0, 0.86 - light));
   // The depth one face `layer` sorts before the next (view metres): far below anything a stack's layers could be told from.
   const LAYER_DEPTH = 1e-5;
   // Approximate near-side outlines, north up and east right, matching SKY_FS.
@@ -1101,7 +1103,8 @@
                 const diffuse = Math.max(diffuseFloor, nx * lightDir[0] + ny * lightDir[1] + nz * lightDir[2]);
                 const hemi = Math.max(ambientFloor, lerp(groundLuma, skyLuma, ny * 0.5 + 0.5));
                 const relit = relitCount ? relitAt(centerX, centerY, centerZ) : 1;
-                k = lerp(Math.min(1, (hemi + diffuse * 0.7 * directStrength) * relit), 1.1, Math.min(1, emissive));
+                const light = Math.min(1, (hemi + diffuse * 0.7 * directStrength) * relit);
+                k = lerp(node.oogaBody ? bodyFill(light) : light, 1.1, Math.min(1, emissive));
               }
               k = lerp(k, 1.3, node.scorch > 0 ? 0 : node.highlight * 0.4);
               const c = cursor ? cursor.color.data : face.color, colorStart = cursor ? cursor.color.start : 0;
@@ -1450,7 +1453,7 @@
     // The per-frame gather callback is module-level: render() re-arms the two
     // scratch fields instead of allocating a closure each frame.
     let gatheredMirror = null;
-    const layerFrame = {};
+    const layerFrame = { bodyFill };
     let solids = null;
     const gatherLayerGlass = node => {
       if ((node.geometry?.glassOpacity || node.geometry?.glass) && !outsideView(node) && !pastFog(node)) shadeNode(node);

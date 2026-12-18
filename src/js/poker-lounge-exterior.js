@@ -581,7 +581,7 @@
     for(const s of [-1,1]){
       const [x,,z]=at(s<0?tau-gap:gap,T/2,0);
       parts.push(box(x,(1.25+FOOT)/2,z,NEWEL,1.25-FOOT,NEWEL,stone),box(x,1.29,z,NEWEL+.1,.08,NEWEL+.1,masonryTone),
-        BL.pokerTerrace.terraceLamp(x,1.33,z));
+        M.moved(BL.pokerPromenade.railLamp(lite),x,1.33,z));
     }
     return M.merge(...parts);
   };
