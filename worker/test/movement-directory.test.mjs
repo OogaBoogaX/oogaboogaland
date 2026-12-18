@@ -96,6 +96,7 @@ test("contract: consume a place grant once, survive a lost commit reply and reje
   assert.equal(result.owner, q.destination);
   wake();
   assert.deepEqual(send(commit), result);
+  assert.equal(send({ ...commit, owner: result.owner }).code, "stale");
   assert.deepEqual(send({ ...q, op: "read" }).motion, final.motion);
   assert.deepEqual(counts().map(o => o.seats), [0, 1]);
   assert.equal(send({ ...q, op: "cancel" }).code, "stale");
@@ -139,6 +140,25 @@ test("contract: a packed crowd shares one place across several bounded owners", 
   }
 });
 
+test("rule: an unconfirmed transfer cannot renew or become a permanent seat, even across a restart", () => {
+  const { send, wait, wake, counts } = book();
+  const q = move(send(admit(4)));
+  const { ticket } = send({ ...q, op: "reserve" });
+  const { ready } = send({ ...q, op: "prepare", ticket });
+  const after = send({ ...q, op: "commit", ready, ...final });
+  const target = { ...after, session: q.session };
+  wait(30000);
+  assert.deepEqual(send({ op: "renew", owner: after.owner, members: [target] }).accepted, []);
+  assert.equal(send({ ...target, op: "hold" }).code, "confirm-first");
+  wake();
+  wait(15000);
+  assert.equal(send({ ...q, op: "read" }).code, "stale");
+  assert.deepEqual(counts().map(o => o.seats), [0, 0]);
+  const again = send(admit(4));
+  assert.ok(again.generation > after.generation);
+  assert.equal(send({ ...target, op: "release" }).code, "stale");
+});
+
 test("contract: isolated staging binding is off by default, production and alternate authority names fail closed", async () => {
   const config = readJsonc(new URL("../../wrangler.movement.staging.jsonc", import.meta.url));
   assert.equal(config.workers_dev, false);
@@ -149,7 +169,7 @@ test("contract: isolated staging binding is off by default, production and alter
   assert.equal((await service.command(admit(1))).code, "disabled");
   env.MOVEMENT_PILOT = "1";
   const active = await service.command(admit(1));
-  assert.ok(active.ok && ctx.storage.alarm === active.until);
+  assert.ok(active.ok && ctx.storage.alarm === active.expiresAt);
   assert.deepEqual(await service.command(admit(1)), active);
   ctx.id.name = "other";
   assert.equal((await new MovementDirectory(ctx, env).command(admit(2))).code, "disabled");

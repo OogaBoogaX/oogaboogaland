@@ -11,7 +11,7 @@ const body = s => typeof s === "string" && /^(?:gorilla:)?[A-Za-z0-9_.-]{1,40}$/
 const fail = code => ({ ok: false, code });
 const same = (p, q) => p && p.session === q.session && p.owner === q.owner && p.generation === q.generation;
 const assignment = p => ({ ok: true, id: p.id, owner: p.owner, generation: p.generation, zone: "outside", body: p.body,
-  state: p.state, until: p.until, sequence: p.sequence, action: p.action, awaiting: !!p.checkpoint });
+  state: p.state, expiresAt: p.until, sequence: p.sequence, action: p.action, awaiting: !!p.checkpoint });
 const ongoing = (p, q) => p.transfer && p.transfer === q.transfer && p.destination === q.destination;
 const bounded = (v, limit) => Number.isFinite(v) && Math.abs(v) <= limit;
 
@@ -36,7 +36,7 @@ export class MovementBook {
       owner integer not null, generation integer not null, state text not null, until integer not null,
       destination integer, transfer text, ticket text, deadline integer, ready text,
       sequence integer not null default 0, action integer not null default 0,
-      prior integer, receipt text, checkpoint text)`);
+      prior integer, previous_owner integer, receipt text, checkpoint text)`);
     sql.exec("create index if not exists due on member(until)");
     sql.exec("create index if not exists pending on member(deadline) where deadline is not null");
   }
@@ -77,8 +77,8 @@ export class MovementBook {
       if (!p || q.session !== p.session) return fail("stale");
       // Recovery is scoped to the original authenticated connection. A lost commit reply returns the same receipt.
       if (q.op === "read") return this.read(p);
-      if (q.op === "commit" && p.receipt && p.receipt === q.transfer && p.prior === q.generation &&
-          p.owner === q.destination) return this.read(p);
+      if (q.op === "commit" && p.state === "active" && p.receipt && p.receipt === q.transfer && p.prior === q.generation &&
+          p.previous_owner === q.owner && p.owner === q.destination) return this.read(p);
       if (!same(p, q)) return fail("stale");
       const sql = this.storage.sql;
       if (q.op === "release") {
@@ -86,7 +86,7 @@ export class MovementBook {
         return { ok: true };
       }
       if (q.op === "resume" && p.state !== "active") {
-        sql.exec("update member set state='active',generation=?,until=? where id=?", this.next(), now + LIVE, p.id);
+        sql.exec("update member set state='active',prior=null,generation=?,until=? where id=?", this.next(), now + LIVE, p.id);
         return this.read(this.row(p.id));
       }
       if (p.state !== "active") return fail("inactive");
@@ -95,13 +95,13 @@ export class MovementBook {
         sql.exec("update member set checkpoint=null where id=?", p.id);
         return assignment(this.row(p.id));
       }
+      if (p.checkpoint) return fail("confirm-first");
       if (q.op === "hold" || q.op === "travel") {
         const away = q.op === "travel";
         sql.exec(`update member set state=?,until=?,destination=null,transfer=null,ticket=null,
           deadline=null,ready=null where id=?`, away ? "returning" : "held", now + (away ? TRAVEL : HOLD), p.id);
         return assignment(this.row(p.id));
       }
-      if (p.checkpoint) return fail("confirm-first");
       if (q.op === "reserve") return this.reserve(q, p, now);
       if (!ongoing(p, q)) return fail("missing");
       if (q.op === "cancel") {
@@ -119,7 +119,7 @@ export class MovementBook {
       if (!motion) return fail("checkpoint");
       // The source has stopped accepting input at this barrier. Both capacity changes and the new fencing
       // generation become visible together. An uncertain source must read the assignment before resuming.
-      sql.exec(`update member set prior=generation,receipt=transfer,owner=destination,generation=?,until=?,
+      sql.exec(`update member set prior=generation,previous_owner=owner,receipt=transfer,owner=destination,generation=?,until=?,
         sequence=?,action=?,checkpoint=?,destination=null,transfer=null,ticket=null,deadline=null,ready=null
         where id=? and generation=?`, this.next(), now + LIVE, q.sequence, q.action, motion, p.id, p.generation);
       return this.read(this.row(p.id));
@@ -170,11 +170,11 @@ export class MovementBook {
     for (const m of q.members) {
       if (!positive(m?.id)) continue;
       const p = this.row(m.id);
-      if (p && p.state === "active" && p.owner === q.owner && same(p, m)) {
+      if (p && p.state === "active" && !p.checkpoint && p.owner === q.owner && same(p, m)) {
         this.storage.sql.exec("update member set until=? where id=?", now + LIVE, p.id);
         accepted.push(p.id);
       }
     }
-    return { ok: true, accepted, until: now + LIVE };
+    return { ok: true, accepted, expiresAt: now + LIVE };
   }
 }
