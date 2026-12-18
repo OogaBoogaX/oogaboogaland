@@ -372,7 +372,8 @@ those guarantees.
 ### Independent media registry
 
 Render `node scripts/crowd-media-config.mjs ROLE RUN` for each of
-`registry`, `controller`, `room` and `cleanup`. Use the bootstrap option
+`registry`, `supervisor`, `controller`, `room` and `cleanup` from the combined
+checkout with #1499. Use the bootstrap option
 `--bootstrap` first to create disabled namespaces. These roles belong to a
 different deployment from the six protocol roles. The independent browser
 supervisor named `obl-media-supervisor-RUN` must expose a private
@@ -403,6 +404,62 @@ Only synthetic slot numbers, lease metadata and provider handles are retained
 for cleanup. No audio, SDP, real account or payment data enters the registry.
 The run stores at most 6,400 outstanding rows, with at most 1,600 renewed
 peers. A live campaign still needs a dedicated app and verified browser host.
+
+### Start and stop a supervised matrix
+
+Run `node scripts/crowd-media-check.mjs` locally from the combined checkout
+before considering activation. It drives an announcement through the controller,
+slot links, supervisor and SQLite registry using mock browser and provider
+responses. It verifies renewed slots, aggregate observations, planned drain,
+late machine readback rejection and final inventory. It sends no packets.
+
+1. Use a new run and disposable SFU app. Supply the immutable controller
+   grant with `fixtures: true`, approved `plan` and `media.continuous: true`.
+   For this profile choose exactly 200 players. No operator token, application
+   key or run-grant secret belongs on a browser. Arrange an independent
+   deadline for all managed browser processes before opening any slots.
+2. On the isolated operations service, invoke the controller's authorized
+   `start` and initial `observe`. Keep heartbeats and cost readings current.
+   The private controller status includes `heartbeatUntil`. End the machine
+   lease at the earliest of this value, the run deadline and sample expiry.
+   Upgrade one connection per browser slot via the supervisor's default
+   private service binding at `CROWD_ORIGIN + "/browser"` with `x-run`,
+   canonical decimal `x-slot` from 0 through 199, `Upgrade: websocket` and
+   no Origin. The trusted host supplies this request internally. Never proxy
+   arbitrary caller headers. Run `browserAgent(ws)` from `browser-wire.js`
+   on each isolated, activated page. Attach all 200 within 60 seconds.
+3. Bind the named `BrowserControl` entrypoint to the operator only. Call
+   `step(run, "begin", {media, speech: true, micros, want})` once. Use the
+   grant's media object, positive per-frame micros and one complete machine
+   reservation per slice. This opens isolated Room sockets and waits for a
+   common publisher barrier before subscribing. Session negotiation caps
+   active allocations at 96. The initial slice keeps its hard deadline.
+   If network setup cannot fit, report a failed workload and stop.
+4. Serialize control steps. The reply gives `result` and the earliest
+   `until` in epoch milliseconds. Call `step(run, "renew", {lagMs})` with
+   measured scheduling lag at least four seconds before that deadline.
+   Call `rotate` every three seconds, `quiet` for silence and `sample` for
+   aggregate verification. Sample after onset so that every expected track
+   has a receiver counter. Merge the result with provider `billedThrough`
+   and `providerBytes` in the audio field for the #1501 operations feed.
+   Registry counts describe requested tracks. Compare those with actual
+   endpoint totals separately. Missing observations, refusal, wrong tones,
+   lost slots or a late step require immediate stop. A failed step returns
+   null. No result certifies intelligibility.
+5. For a planned stop call `step(run, "drain", {lagMs})` instead of the
+   next renewal. Require true. In an emergency issue controller `stop`
+   and invoke `BrowserInventory.fence(run)`. The alarm path also fences
+   disconnected or restarted supervisors. Independently terminate every
+   managed browser process and deny further launches. Only the trusted
+   machine-management service may call the separate `BrowserReadback`
+   entrypoint's `confirm(run, {run, at, machines: 0, fenced: true})` after
+   this shutdown. Use a fresh observation after the fence within five
+   seconds. Closing a socket alone cannot release a machine.
+6. Verify guard and controller results, independent inventory and cost
+   reconciliation. Require zero machine, lease, grant, session and track
+   counts. A bad receipt keeps the run blocked. Keep billing and watchdog
+   records until independent review and retire all five namespaces.
+   These private roles have no route to production or the public island.
 
 The original single-offer `driver.audio` interface remains limited to 64
 sources. Local contracts use browser and SFU stand-ins. Two simultaneous

@@ -100,6 +100,7 @@ export const control = (s, action, now) => {
 };
 
 export const record = s => ({
+  heartbeatUntil: s.heartbeatUntil,
   monitor: s.monitor, plan: s.plan, phase: s.phase, started: s.started, stopped: s.stopped, releaseAt: s.releaseAt, reason: s.reason,
   machines: s.slots.filter(Boolean).length, actual: s.actual, reserved: s.reserved, peakLagMs: s.peakLagMs
 });

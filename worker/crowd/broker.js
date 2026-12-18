@@ -73,7 +73,23 @@ export function mediaBroker({ environment, origin, run, controller, provider }) 
       sources: s.sources.map(p => ({ slot: p.key.slot, serial: p.key.serial })) }) !== true || !current()) throw new Error();
   }
 
+  // Backpressure before creating provider sessions. Keep one bounded
+  // queue across all publishers and all seven receiver batches.
+  const waiting = [];
+  let allocating = 0;
   async function open(m, s, tracks, offer) {
+    if (allocating >= 96) {
+      if (waiting.length >= 1600) throw new Error();
+      await new Promise(resolve => waiting.push(resolve));
+    } else allocating++;
+    try { return await negotiate(m, s, tracks, offer); }
+    finally {
+      if (waiting.length) waiting.shift()();
+      else allocating--;
+    }
+  }
+
+  async function negotiate(m, s, tracks, offer) {
     m.sessions.push(s);
     await authorized(m, s);
     const key = { ...m.key, batch: s.batch, until: Math.min(m.key.until, ...s.sources.map(p => p.key.until)) };

@@ -100,7 +100,8 @@ export function fixtureDriver(controller, rooms, firstLease, micros) {
       });
       let next = firstLease;
       if (meter) {
-        for (const call of continuing.values()) if (!call.prepare()) throw new Error("Media not ready");
+        const ready = await Promise.race([Promise.all(Array.from(continuing.values(), call => call.prepare())), deadline]);
+        if (!ready.every(v => v === true)) throw new Error("Media not ready");
         meter.signal.removeEventListener("abort", stop);
         const request = { ...meter.retire(), want, lagMs };
         next = await Promise.race([controller.reserve(request), deadline]);
@@ -117,12 +118,13 @@ export function fixtureDriver(controller, rooms, firstLease, micros) {
     window() { return { issued: lease.issued, until: lease.until, phase: lease.phase }; },
     // The coordinator binds an endpoint to this exact lease. Give the
     // browser the slot capability alone. Retirement normally aborts the peer.
-    async matrixAudio(slot, options, coordinator) {
+    async matrixAudio(slot, options, coordinator, browser) {
       if (ended || busy || !peers.has(slot) || media.has(slot) || !options) return null;
       const broker = coordinator.bind(lease, slot);
       if (!broker) return null;
       media.add(slot);
-      const call = await fixtureMedia(lease, meter, slot, { ...options, broker });
+      const call = browser ? await browser.open(lease, meter, slot, { ...options, broker }) :
+        await fixtureMedia(lease, meter, slot, { ...options, broker });
       if (call && options.continuous === true) continuing.set(slot, call);
       return call;
     },

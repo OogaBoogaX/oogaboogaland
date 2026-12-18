@@ -38,7 +38,7 @@ export class CrowdMediaRegistry extends DurableObject {
     this.#sql("INSERT OR IGNORE INTO owner SELECT ?,0 WHERE NOT EXISTS(SELECT 1 FROM owner)", env.CROWD_SFU_APP);
     if (this.#sql("SELECT app FROM owner").one().app !== env.CROWD_SFU_APP) throw new Error("Changed campaign app");
     this.#sql("CREATE TABLE IF NOT EXISTS peer(slot INTEGER,machine INTEGER,serial INTEGER,batch INTEGER," +
-      "deadline INTEGER,id TEXT UNIQUE,state TEXT,attempts INTEGER DEFAULT 0,PRIMARY KEY(slot,machine,serial,batch))");
+      "deadline INTEGER,id TEXT UNIQUE,state TEXT,attempts INTEGER DEFAULT 0,tracks INTEGER DEFAULT 0,PRIMARY KEY(slot,machine,serial,batch))");
     this.#sql("CREATE INDEX IF NOT EXISTS expiry ON peer(state,deadline)");
   }
 
@@ -132,7 +132,12 @@ export class CrowdMediaRegistry extends DurableObject {
   async publish(id, offer) {
     if (!this.#ready(id) || !Array.isArray(offer?.tracks) || !offer.tracks.length || offer.tracks.length > 32 ||
         offer.tracks.some(t => t.trackName !== "tone" || (t.location === "local" ? !ident(t.mid) :
-          t.location !== "remote" || !this.#ready(t.sessionId)))) return null;
+          t.location !== "remote" || !ident(t.sessionId)))) return null;
+    const sources = offer.tracks.filter(t => t.location === "remote").map(t => t.sessionId);
+    if (sources.length && this.#sql("SELECT count(*) AS n FROM peer WHERE state='live' AND deadline>? " +
+        "AND batch=-1 AND id IN (" + sources.map(() => "?").join(",") + ")", Date.now(), ...sources).one().n !== sources.length)
+      return null;
+    this.#sql("UPDATE peer SET tracks=? WHERE id=?", offer.tracks.length, id);
     const reply = await this.#client.newTracks(id, offer);
     return this.#ready(id) ? reply : null;
   }
@@ -142,8 +147,14 @@ export class CrowdMediaRegistry extends DurableObject {
     return this.#ready(id);
   }
 
+  counts(run) {
+    if (run !== this.#run || this.#closed()) return null;
+    return this.#sql("SELECT count(*) AS sessions, coalesce(sum(tracks),0) AS tracks, " +
+      "coalesce(sum(state!='live'),0) AS unknown FROM peer").one();
+  }
   async fence(run) {
     if (run !== this.#run) return null;
+    if (this.#closed()) return this.status(run);
     this.#sql("UPDATE owner SET closed=1");
     this.#sql("DELETE FROM peer WHERE state='armed'");
     this.#sql("UPDATE peer SET state='closing' WHERE state='live'");
@@ -163,7 +174,8 @@ export class CrowdMediaRegistry extends DurableObject {
     }
     const pending = this.#sql("SELECT id FROM peer WHERE state='closing' AND attempts<8 ORDER BY attempts LIMIT 40").toArray();
     if (!pending.length) return;
-    await this.#schedule();
+    const retry = this.#closed() && pending.length < 40 ? 5000 : 500;
+    await this.ctx.storage.setAlarm(Date.now() + retry);
     let i = 0;
     const limit = Date.now() + 1500;
     const lane = async () => {
@@ -180,7 +192,7 @@ export class CrowdMediaRegistry extends DurableObject {
       }
     };
     await Promise.all([lane(), lane(), lane(), lane()]);
-    await this.#schedule();
+    if (!this.#closed()) await this.#schedule();
   }
 }
 

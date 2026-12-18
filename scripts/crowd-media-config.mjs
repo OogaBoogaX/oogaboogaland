@@ -5,13 +5,17 @@ import { CROWD_ORIGIN } from "../worker/src/crowd-fixtures.js";
 const args = process.argv.slice(2), bootstrap = args.at(-1) === "--bootstrap";
 if (bootstrap) args.pop();
 const [role, run] = args;
-if (args.length !== 2 || !["registry", "controller", "cleanup", "room"].includes(role) ||
+if (args.length !== 2 || !["registry", "controller", "cleanup", "room", "supervisor"].includes(role) ||
     !/^[0-9a-f]{32}$/.test(run)) throw new Error("Expected media role and run ID");
 const name = role => "obl-media-" + role + "-" + run;
 const binding = (name, class_name, script_name) => ({ name, class_name, script_name });
 const service = (binding, role, entrypoint) => ({ binding, service: name(role), entrypoint });
 const machines = service("CROWD_MACHINES", "supervisor", "BrowserInventory");
 const profiles = {
+  supervisor: ["crowd/supervisor.js", { CROWD_RUN: run }, [binding("CROWD_SUPERVISOR", "BrowserSupervisor"),
+    binding("CROWD_REGISTRY", "CrowdMediaRegistry", name("registry")),
+    binding("CROWD_CONTROLLER", "CrowdController", name("controller")),
+    binding("CROWD_ROOMS", "CrowdRoom", name("room"))], []],
   registry: ["crowd/registry.js", { CROWD_RUN: run }, [binding("CROWD_REGISTRY", "CrowdMediaRegistry")], [machines]],
   controller: ["src/crowd-controller.js", {}, [binding("CROWD_CONTROLLER", "CrowdController"),
     binding("CROWD_GUARD", "CrowdGuard")], [service("CROWD_CLEANUP", "cleanup", "CrowdCleanup")]],
