@@ -171,6 +171,7 @@ try {
   await controller.command(run, "stop");
   await guard.alarm();
 }
+assert.equal((await controller.result(run)).generatorHost, "durable-object");
 assert.equal((await inventory.status(run)).machines, 0);
 assert.equal((await guard.alerts(run)).confirmedMs, null, "unexpired lease cannot clear");
 await wait(450);

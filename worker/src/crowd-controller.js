@@ -284,6 +284,7 @@ export class CrowdController extends DurableObject {
         if (action === "start" && !s && now < g.plan.startBefore) {
           const fresh = start(g.plan, now);
           fresh.fixtures = g.fixtures;
+          if (this.env.CROWD_RUN === run) fresh.generatorHost = "durable-object";
           supervise(fresh);
           if (!await guard.arm(run, fresh.heartbeatUntil, false)) return null;
           s = fresh;

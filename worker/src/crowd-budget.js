@@ -107,6 +107,7 @@ export const record = s => ({
 // Export only aggregate facts for cost reconciliation. Preserve failures and pending reservations.
 // The coordinator fixes the source. This output cannot authorize another run.
 export const settlement = (s, source) => s.reason ? {
+  ...(s.generatorHost ? { generatorHost: s.generatorHost } : {}),
   monitor: s.monitor, version: 1, source, runId: s.plan.run, seed: s.plan.seed, players: s.plan.players,
   machines: s.plan.machines, participating: s.participating, startMs: s.started, endMs: s.stopped,
   releaseMs: s.releaseAt, reason: s.reason, playerMs: s.playerMs, machineMs: s.machineMs,

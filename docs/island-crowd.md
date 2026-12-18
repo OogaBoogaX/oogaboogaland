@@ -306,7 +306,10 @@ guarantee external cleanup after a process dies.
 A version 1 settlement preserves the run ID, seed, source, time window, stop reason, release
 deadline, machine participation, peak lag, settled and outstanding counters and ceilings.
 `playerMs` integrates active slots over settled slices. `machineMs` counts the elapsed time
-of those leases. Include setup, waits and teardown independently in actual VM billing.
+of those leases. The per-run protocol profile sets `generatorHost` to
+`durable-object`. Reconcile it against generator request and duration counters,
+including setup and teardown. For external VM generators record the actual
+billed VM hours including setup, waits and teardown.
 Unsettled slices stay reserved. An orderly drain alone proves neither full participation
 nor external resource cleanup.
 
