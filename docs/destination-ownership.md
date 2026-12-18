@@ -8,6 +8,17 @@ The staging implementation uses `worker/src/venue-roster.js` for batched,
 audience-specific roster delivery above 32 seats. `worker/src/hunt-matches.js`
 owns optional Arcade reservations. On a cross-room arrival or a held reconnect,
 refresh the account's Ooga Chat stage status before the first voice welcome.
+
+Run `node scripts/partition-journey.mjs` from the combined review tree after
+`npm run build:worker-data`, with the Worker's existing Wrangler installation
+available. It starts local workerd via Wrangler's Miniflare dependency, uses
+ephemeral storage and rejects outbound requests. Four upgrades exercise the
+island, casino and Aquarium in both directions. The script checks that both
+provider handles stay with the new owner. It also opens two distinct private
+hunts with a read-only spectator, then checks wrong-match and replay refusal.
+The local fixture in `worker/test/partition-journey.js` supplies synthetic
+account headers and session handles. It has no account database or live media.
+Never include the test entrypoint in a deployment.
 Start with the existing casino and aquarium boundary. Keep continuous surfaces,
 shared activities and private copies with their current owners until the checks below pass.
 
