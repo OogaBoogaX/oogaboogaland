@@ -33,10 +33,10 @@ if (!motion.services?.some(s => s.binding === "MOVEMENT_CONTROL" && s.service ==
 
 movement.main = "worker/src/movement-interactions.js";
 for (const file of [movement.main, motion.main, "worker/src/site-voice.js", "worker/src/voice-media.js",
-  "worker/src/socket-home.js", "worker/src/site-roster.js"]) {
+  "worker/src/socket-home.js", "worker/src/site-roster.js", "worker/src/outside-duels.js"]) {
   if (!existsSync(new URL("../" + file, import.meta.url))) throw new Error("Missing combined module " + file);
 }
-Object.assign(movement.vars, { MOVEMENT_PILOT: "1", DENSITY_BALANCE: "1", INTERACTION_PILOT: "1" });
+Object.assign(movement.vars, { MOVEMENT_PILOT: "1", DENSITY_BALANCE: "1", INTERACTION_PILOT: "1", DUEL_PILOT: "1" });
 motion.vars.MOTION_STREAMS = "1";
 motion.durable_objects.bindings.push({ name: "ISLAND_ROOMS", class_name: "Room", script_name: island.name });
 island.services.push(
@@ -46,7 +46,7 @@ island.services.push(
 // The existing Room owns media. The independent provider pilot must stay off in this profile.
 // A drain must continue serving returning travellers and the peers of existing accounts.
 Object.assign(island.vars, { MOVEMENT_HOST: mode, SITE_ROSTER_ENABLED: "1", SITE_VOICE: "1",
-  VOICE_WIDE: "1", VOICE_SUPPRESS: "1", INTERACTION_PILOT: "1",
+  VOICE_WIDE: "1", VOICE_SUPPRESS: "1", INTERACTION_PILOT: "1", DUEL_PILOT: "1",
   DESTINATION_ADMISSION: "1", DESTINATION_CASINO: "1" });
 for (const c of [island, motion, movement]) {
   const bindings = [...c.durable_objects.bindings.map(b => b.name), ...(c.services || []).map(s => s.binding)];

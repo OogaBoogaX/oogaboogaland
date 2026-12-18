@@ -83,7 +83,10 @@ before changing between numbered and single Room operation.
 Enable density placement and the shared motion graph together. Bind
 `ISLAND_ROOMS` on the motion service to the island's Room class for prompt
 change notifications. Enable destination admission and split casino together
-for venue travel. Use the site directory and voice services for social features.
+for venue travel. Use the site directory and Room voice bridge for social features.
+The composed profile enables participant duels on both sides of the private
+binding. Group action recovery for the duration of one movement pass so
+renewal of a crowded home can share a single directory command.
 The socket home remains stable while movement ownership changes. A remote
 state delta carries only public membership changes and eligible outside
 poses. Local players win over delayed remote membership. A missing graph

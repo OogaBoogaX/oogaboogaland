@@ -3,6 +3,7 @@
 import { DurableObject, WorkerEntrypoint } from "cloudflare:workers";
 import { MovementBook } from "./movement-book.js";
 import { SocketSeats } from "./socket-seats.js";
+import { rpcValue } from "./socket-home.js";
 import { Balance } from "./movement-balance.js";
 import { OWNERS } from "./partition-policy.js";
 import { enabled, ownerName } from "./movement-owner.js";
@@ -15,17 +16,17 @@ const recover = () => ({ ok: false, code: "recover" });
 export class MovementControl extends WorkerEntrypoint {
   command(request) {
     if (!enabled(this.env) || !this.env.MOVEMENT) return disabled();
-    return this.env.MOVEMENT.getByName(NAME).command(request);
+    return rpcValue(this.env.MOVEMENT.getByName(NAME).command(request));
   }
 
   input(owner, moves) {
     if (!enabled(this.env) || !this.env.MOVEMENT_OWNERS || !Number.isInteger(owner) || owner < 1 || owner > OWNERS) return disabled();
-    return this.env.MOVEMENT_OWNERS.getByName(ownerName(owner)).input(owner, moves);
+    return rpcValue(this.env.MOVEMENT_OWNERS.getByName(ownerName(owner)).input(owner, moves));
   }
 
   baseline(owner) {
     if (!enabled(this.env) || !this.env.MOVEMENT_OWNERS || !Number.isInteger(owner) || owner < 1 || owner > OWNERS) return disabled();
-    return this.env.MOVEMENT_OWNERS.getByName(ownerName(owner)).baseline(owner);
+    return rpcValue(this.env.MOVEMENT_OWNERS.getByName(ownerName(owner)).baseline(owner));
   }
 }
 
@@ -136,8 +137,8 @@ export class MovementDirectory extends DurableObject {
       const answer = issue(q);
       if (!answer.ok || !answer.accepted.length) return answer;
       const rows = answer.accepted.map(id => this.#book.row(id));
-      answer.accepted = await this.#owner(q.owner).extend(q.owner,
-        rows.map(p => ({ id: p.id, generation: p.generation, session: p.session })), answer.expiresAt);
+      answer.accepted = await rpcValue(this.#owner(q.owner).extend(q.owner,
+        rows.map(p => ({ id: p.id, generation: p.generation, session: p.session })), answer.expiresAt));
       if (this.#book.balance && q.sample) {
         const plan = this.#book.balance.sample(this.#book.pool(), q.owner, q.sample, Date.now());
         answer.decision = plan?.decision || "unknown";
@@ -172,7 +173,7 @@ export class MovementDirectory extends DurableObject {
     if (q.op === "admit") {
       if (prior && q.replace === prior.generation && prior.session !== q.session && prior.until > Date.now()) {
         await this.#arm(q.id);
-        await this.#owner(prior.owner).freeze(prior);
+        await rpcValue(this.#owner(prior.owner).freeze(prior));
         const result = issue(q);
         if (!result.ok) await this.#install(issue({ op: "read", id: prior.id, session: prior.session }), prior.session);
         return this.#install(result, q.session);
@@ -193,7 +194,7 @@ export class MovementDirectory extends DurableObject {
     if (["hold", "travel", "release"].includes(q.op)) {
       if (q.op !== "release" && (a.state !== "active" || a.awaiting)) return issue(q);
       await this.#arm(q.id, q.op, q.generation);
-      await source.freeze(q);
+      await rpcValue(source.freeze(q));
       const result = issue(q);
       if (result.ok) { this.#done(q.id); await source.retire(q); }
       return result;
@@ -204,7 +205,7 @@ export class MovementDirectory extends DurableObject {
     const prepared = issue({ ...q, op: "prepare", ticket: reserved.ticket });
     if (!prepared.ok) return recover();
     await this.#arm(q.id);
-    const last = await source.freeze(q);
+    const last = await rpcValue(source.freeze(q));
     const result = last && issue({ ...q, op: "commit", ready: prepared.ready, ...last, action: a.action });
     if (!result?.ok) {
       issue({ ...q, op: "cancel" });

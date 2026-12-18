@@ -2,6 +2,7 @@
 // One coalesced pass at a time. Holds, releases and entry changes invalidate local consumers
 // synchronously, even when a private RPC is still in flight. Room remains the fallback.
 import { outsidePeers } from "./outside-peers.js";
+import { rpcValue } from "./socket-home.js";
 
 const eligible = p => p?.body && p.zone === "outside" && !p.suite && !p.pokerVoice && !p.travel;
 const matches = (entry, p) => entry.player === p && eligible(p) && entry.body === p.body &&
@@ -15,7 +16,7 @@ const RENEW = 3000;
 async function bounded(call) {
   let timer;
   try {
-    return await Promise.race([call, new Promise((_, reject) => {
+    return await Promise.race([rpcValue(call), new Promise((_, reject) => {
       timer = setTimeout(() => reject(new Error("Movement service timeout")), 2000);
     })]);
   } finally { clearTimeout(timer); }
@@ -231,7 +232,9 @@ export function islandMotion(room) {
       pending = false;
       const prior = renew;
       try {
-        await pass();
+        room.actionBatch?.(true);
+        try { await pass(); }
+        finally { room.actionBatch?.(false); }
         backoff = 500;
         retry = 0;
       } catch {

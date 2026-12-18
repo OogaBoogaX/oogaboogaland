@@ -5,11 +5,19 @@ export const splitIsland = env => env?.ENVIRONMENT === "staging" &&
 const valid = home => Number.isInteger(home) && home >= 1 && home <= 32;
 export const homeName = home => valid(home) ? "island:" + home : null;
 
+// Private record-only calls cannot contain capabilities. Release the RPC
+// wrapper even on a response that arrives after the caller timed out.
+export async function rpcValue(call) {
+  const value = await call;
+  value?.[Symbol.dispose]?.();
+  return value;
+}
+
 // Fail closed during an outage. Falling back to the original Room would allow duplicate drivers.
 export async function seatCommand(env, q) {
   let timer;
   try {
-    return await Promise.race([env.MOVEMENT_CONTROL.command(q), new Promise(resolve => {
+    return await Promise.race([rpcValue(env.MOVEMENT_CONTROL.command(q)), new Promise(resolve => {
       timer = setTimeout(() => resolve({ ok: false, code: "timeout" }), 2000);
     })]);
   } catch { return { ok: false, code: "unavailable" }; }
