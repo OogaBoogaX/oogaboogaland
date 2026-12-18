@@ -19,6 +19,17 @@ hunts with a read-only spectator, then checks wrong-match and replay refusal.
 The local fixture in `worker/test/partition-journey.js` supplies synthetic
 account headers and session handles. It has no account database or live media.
 Never include the test entrypoint in a deployment.
+
+An optional argument of `200`, `500` or `1000` runs a local socket ramp
+instead. It admits 200 players first and requires a density transfer before
+growing the crowd. Each observer checks every other identity appears on
+exactly one path. The rehearsal also forces an invalid step, drops one real
+motion frame and requires recovery and a clean drain. The 32 owners have
+a soft threshold of 28 seats and a hard limit of 32 each. There may be no
+eligible transfer target when a 1,000-person burst fills every owner above
+the soft threshold. A successful ramp cannot establish spare headroom or
+prove sustained movement, device frame rate or simultaneous media capacity.
+
 Start with the existing casino and aquarium boundary. Keep continuous surfaces,
 shared activities and private copies with their current owners until the checks below pass.
 

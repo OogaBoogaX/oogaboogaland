@@ -13,8 +13,17 @@ function requireState(ok, reason) {
 export class Island extends Room {
   constructor(ctx, env) {
     super(ctx, env);
-    this.sfu = { close: async () => ({}) };
+    if (!env.LOCAL_RAMP) this.sfu = { close: async () => ({}) };
   }
+  send(ws, frame, ...args) {
+    if (!this.lost && frame?.outside && this.sockets.get(ws)?.id === 10002 &&
+        frame.ps.some((v, i) => i % 5 === 0 && v === 10001 && Math.abs(frame.ps[i + 1] - .123) < .0001)) {
+      this.lost = true;
+      return false;
+    }
+    return super.send(ws, frame, ...args);
+  }
+  lostFrame() { return !!this.lost; }
   publish(id) {
     const p = this.players.get(id);
     p.voice = { ...p.voice, carry: true, pub: "fixture-pub", sub: "fixture-sub", track: "track", pubMid: "a", gen: 3 };
@@ -34,7 +43,7 @@ export class Island extends Room {
 const headers = id => ({ Upgrade: "websocket", "x-player-id": String(id),
   "x-player-equipment-session": id.toString(16).padStart(64, "0"),
   "x-player-login": "fixture" + id, "x-player-display": "fixture" + id, "x-player-contributor": "1" });
-async function connect(env, id, query) {
+async function connect(env, id, query, observe) {
   const login = "fixture" + id;
   const route = await routeUpgrade(env, { id, login, display: login });
   requireState(route.name, "No placement");
@@ -48,6 +57,7 @@ async function connect(env, id, query) {
     if (typeof event.data !== "string") return;
     const frame = JSON.parse(event.data);
     if (frame.t === "welcome") welcome = frame;
+    observe?.(frame);
   });
   ws.accept();
   for (let i = 0; i < 100 && !welcome; i++) await pause(10);
@@ -109,8 +119,87 @@ async function hunts(env) {
   for (const { ws } of party) ws.close(1000, "done");
   return { hunts: 2, foreign, replay };
 }
+// Optional local-only growth rehearsal. Keep one bit per identity and
+// source class. A duplicate cannot satisfy the distinct-observer check.
+async function ramp(env, count) {
+  const pages = [], homes = new Set();
+  const command = async op => {
+    const result = await env.MOVEMENT_CONTROL.command({ op });
+    result?.[Symbol.dispose]?.();
+    return result;
+  };
+  async function until(read, ms, reason) {
+    const end = Date.now() + ms;
+    do {
+      const value = await read();
+      if (value) return value;
+      await pause(100);
+    } while (Date.now() < end);
+    throw new Error(reason);
+  }
+  async function grow(n) {
+    const start = pages.length;
+    while (pages.length < n) {
+      const id = 10001 + pages.length;
+      const seen = new Uint8Array(count);
+      const observer = { seen, correction: null, repaired: false };
+      const set = (peer, mask, on) => {
+        const slot = peer - 10001;
+        if (peer === id || slot < 0 || slot >= count) return;
+        if (on) seen[slot] |= mask;
+        else seen[slot] &= ~mask;
+      };
+      const page = await connect(env, id, "", m => {
+        if (m.t === "welcome") for (const p of m.players) set(p.id, 1, true);
+        if (m.t === "join") set(m.p.id, 1, true);
+        if (m.t === "leave") set(m.id, 1, false);
+        if (m.t === "outside-correction") observer.correction = m;
+        if (!m.outside) return;
+        if (m.outside.reset) for (let i = 0; i < count; i++) seen[i] &= 1;
+        for (const p of m.outside.add) set(p.id, 2, true);
+        for (const key of m.outside.remove) set(key, 2, false);
+        if (id === 10002) for (let i = 0; i < m.ps.length; i += 5) {
+          if (m.ps[i] === 10001 && Math.abs(m.ps[i + 1] - .123) < .0001) observer.repaired = true;
+        }
+      });
+      homes.add(page.home);
+      pages.push({ ...page, observer });
+    }
+    for (let i = start; i < pages.length; i++) {
+      const p = pages[i];
+      p.ws.send(JSON.stringify({ t: "body", name: "fixture" + p.id }));
+      p.ws.send(JSON.stringify({ t: "hub", on: true, crew: true, props: true }));
+    }
+  }
+  await grow(200);
+  await until(async () => (await command("counts")).balancing.moves > 0, 30000, "No transfer with headroom");
+  if (count > 200) await grow(count);
+  const active = await until(async () => {
+    const state = await command("counts");
+    return state.owners.reduce((n, o) => n + o.seats, 0) === count && state;
+  }, 30000, "Movement admission");
+  await until(() => pages.every(({ observer, id }) => {
+    const seen = observer.seen;
+    for (let i = 0; i < count; i++) if (10001 + i !== id && seen[i] !== 1 && seen[i] !== 2) return false;
+    return true;
+  }), 30000, "Incomplete or duplicated view");
+  const [actor, watcher] = pages;
+  requireState(actor.home !== watcher.home, "Expected observers on different homes");
+  actor.ws.send(JSON.stringify({ t: "pose", x: 77, y: 2, z: 3, yaw: 0 }));
+  const c = await until(() => actor.observer.correction, 5000, "Missing movement correction");
+  requireState(c.x === 0 && c.z === 3.5, "Untrusted spawn");
+  actor.ws.send(JSON.stringify({ t: "pose", x: .123, y: c.y, z: c.z, yaw: c.yaw }));
+  await until(() => watcher.observer.repaired, 10000, "Missing final step");
+  requireState(await watcher.room.lostFrame(), "Missing loss injection");
+  for (const page of pages) page.ws.close(1000, "done");
+  await until(async () => (await command("snapshot")).members.length === 0, 15000, "Orphan membership");
+  return Response.json({ sockets: count, homes: homes.size, owners: active.owners.filter(o => o.seats).length,
+    moves: active.balancing.moves, seen: count - 1, repaired: true, drained: true });
+}
+
 export default {
   async fetch(_, env) {
+    if (env.LOCAL_RAMP) return ramp(env, Number(env.LOCAL_RAMP));
     const revisions = await cross(env);
     return Response.json({ revisions, ...await hunts(env) });
   }

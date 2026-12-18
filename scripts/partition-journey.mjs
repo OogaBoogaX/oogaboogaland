@@ -12,6 +12,9 @@ const require = createRequire(new URL("../worker/package.json", import.meta.url)
 const { Miniflare, convertV4MiniflareOptions } = require("miniflare");
 const control = { name: "movement", entrypoint: "MovementControl" };
 const local = className => ({ className, useSQLite: true });
+const [count, ...other] = process.argv.slice(2);
+if (other.length || count !== undefined && !["200", "500", "1000"].includes(count))
+  throw new Error("Usage: node scripts/partition-journey.mjs [200|500|1000]");
 
 function worker(name, entry, durableObjects, serviceBindings) {
   const args = ["scripts/partition-config.mjs", name, "partitioned"];
@@ -35,6 +38,7 @@ function worker(name, entry, durableObjects, serviceBindings) {
     if (value === "1" || key === "MOVEMENT_HOST") bindings[key] = value;
   }
   if (entry) Object.assign(bindings, { HUNT_MATCHES: "1", DESTINATION_CAPACITY: "200" });
+  if (entry && count) bindings.LOCAL_RAMP = count;
   return { name, compatibilityDate: config.compatibility_date, modules, bindings, durableObjects, serviceBindings,
     outboundService: () => new Response("Offline", { status: 403 }) };
 }
@@ -51,8 +55,15 @@ try {
   const response = await runtime.dispatchFetch("http://localhost/");
   const result = await response.text();
   assert.equal(response.status, 200, result.slice(0, 600));
-  assert.deepEqual(JSON.parse(result), { revisions: [2, 3, 4, 5], hunts: 2, replay: 403, foreign: 403 });
-  process.stdout.write("Passed four voice handoffs, two independent hunts, replay and foreign ticket refusal.\n");
+  if (count) {
+    const report = JSON.parse(result);
+    assert.equal(report.sockets, Number(count));
+    assert.ok(report.moves > 0 && report.drained && report.repaired && report.seen === report.sockets - 1);
+    process.stdout.write(result + "\n");
+  } else {
+    assert.deepEqual(JSON.parse(result), { revisions: [2, 3, 4, 5], hunts: 2, replay: 403, foreign: 403 });
+    process.stdout.write("Passed four voice handoffs, two independent hunts, replay and foreign ticket refusal.\n");
+  }
 } finally {
   await runtime.dispose();
 }
