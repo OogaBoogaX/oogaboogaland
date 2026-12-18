@@ -357,7 +357,42 @@ and refuse a receipt while work is outstanding. The provider must permanently
 deny further allocation on a fenced run and cover unknown sessions in its
 inventory. Track closure alone cannot assert a session has disappeared. Supply
 that private service as the media inventory for cleanup only after verifying
-those guarantees. No such external service is connected.
+those guarantees.
+
+### Independent media registry
+
+Render `node scripts/crowd-media-config.mjs ROLE RUN` for each of
+`registry`, `controller`, `room` and `cleanup`. Use the bootstrap option
+`--bootstrap` first to create disabled namespaces. These roles belong to a
+different deployment from the six protocol roles. The independent browser
+supervisor named `obl-media-supervisor-RUN` must expose a private
+`BrowserInventory` service with `fence(run)` and `status(run)`. The controller
+must get its own matching grant. Put `CROWD_SFU_APP` and `CROWD_SFU_SECRET`
+only on the registry, for a disposable app dedicated to this run. Never reuse
+an app, run ID or namespace. The registry rejects both checked-in shared app
+IDs and refuses changing apps after its first wake.
+
+Bind the registry namespace as `CROWD_REGISTRY` on the trusted supervisor.
+Pass `mediaProvider(env)` from `worker/crowd/registry.js` to the broker with
+the matching `CROWD_RUN`, origin and environment. Only the registry creates
+sessions. It journals an intent before the request and stores the returned
+handle before the browser gets an offer. SQLite compares the complete set of
+live handles and renews their deadlines in one transaction. This updates our
+leases, not an SFU setting. The earliest missed renewal fences the entire run,
+asks the browser supervisor to terminate its machines and starts a bounded
+four-lane alarm sweep. Each pass inspects up to 40 sessions and closes known
+tracks. A session disappears from inventory only on a terminal session lookup.
+Failed lookups stop after eight attempts and leave cleanup unresolved.
+
+A timeout on session creation is ambiguous. The
+[provider API](https://developers.cloudflare.com/realtime/sfu/api/) cannot
+recover an unknown session by creation label. Unknown allocations remain on
+hold even after machine shutdown. A disposable app needs independent operator
+reconciliation before retirement. Never clear the registry to pass a gate.
+Only synthetic slot numbers, lease metadata and provider handles are retained
+for cleanup. No audio, SDP, real account or payment data enters the registry.
+The run stores at most 6,400 outstanding rows, with at most 1,600 renewed
+peers. A live campaign still needs a dedicated app and verified browser host.
 
 The original single-offer `driver.audio` interface remains limited to 64
 sources. Local contracts use browser and SFU stand-ins. Two simultaneous

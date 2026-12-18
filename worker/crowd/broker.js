@@ -16,7 +16,9 @@ export function mediaBroker({ environment, origin, run, controller, provider }) 
   if (environment !== "crowd-staging" || origin !== CROWD_ORIGIN || typeof run !== "string" ||
       !/^[a-f0-9]{32}$/.test(run) || provider?.environment !== environment || provider.run !== run ||
       !["arm", "register", "fence", "status"].every(k => typeof provider[k] === "function") ||
-      !["newSession", "newTracks", "getSession", "renegotiate", "closeTracks"].every(k => typeof provider.client?.[k] === "function") ||
+      !["newSession", "newTracks", "renegotiate"].every(k => typeof provider.client?.[k] === "function") ||
+      typeof provider.client.release !== "function" &&
+        !["getSession", "closeTracks"].every(k => typeof provider.client[k] === "function") ||
       !["claimMedia", "checkMedia"].every(k => typeof controller?.[k] === "function")) return null;
   const client = provider.client, members = new Map();
   let fenced = false, pending = 0;
@@ -42,6 +44,7 @@ export function mediaBroker({ environment, origin, run, controller, provider }) 
   }
   async function inspect(session) {
     try {
+      if (client.release) { await client.release(session.id); return; }
       const mids = new Set(session.mids);
       try {
         const state = await client.getSession(session.id, true);
@@ -77,7 +80,7 @@ export function mediaBroker({ environment, origin, run, controller, provider }) 
     s.arm = key;
     if (await provider.arm(key) !== true) throw new Error();
     await authorized(m, s);
-    const result = await client.newSession();
+    const result = await client.newSession(key);
     if (!id(result?.sessionId)) throw new Error();
     s.id = result.sessionId;
     if (await provider.register(key, s.id) !== true) throw new Error();
@@ -232,7 +235,14 @@ export function mediaBroker({ environment, origin, run, controller, provider }) 
           if (++round.size === 200) void commitRound(round);
         });
       },
-      close(q) { if (same(q, key)) { used = true; close(m); } }
+      close(q) {
+        if (same(q, key)) {
+          used = true;
+          close(m);
+          if (m.sessions.length && provider.retire)
+            Promise.resolve().then(() => provider.retire(key)).catch(() => {});
+        }
+      }
     };
   }
 
