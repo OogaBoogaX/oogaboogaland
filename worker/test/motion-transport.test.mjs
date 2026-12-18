@@ -144,6 +144,17 @@ test("rule: no public upgrades, mixed audiences, repeated edges or partially ins
   assert.equal(await a.install({ epoch: first.epoch, owner: 1, retired: true }), false);
 });
 
+test("rule: a transferred actor still shares the local Room path with players on its original home", async t => {
+  const { control, members, a } = await network(t);
+  const [source, viewer] = members;
+  source.home = viewer.home = 1;
+  const { epoch } = await control.sync();
+  assert.equal((await control.input(1, epoch, [{ ...source, ...at, sequence: 1 }])).accepted, 1);
+  await until(() => a.stats().transport.replies === 1);
+  const result = await control.pickHome(epoch, [{ key: viewer, position: at, ack: 0 }]);
+  assert.deepEqual(result.views, [{ id: viewer.id, rows: [], cursor: 0 }]);
+});
+
 test("regression: losing a home reply cannot suppress the last resting pose for that listener", async t => {
   const { control, members, a } = await network(t);
   const [source, viewer] = members, { epoch } = await control.sync();

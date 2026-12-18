@@ -235,6 +235,10 @@ the movement node selects a fresh baseline of current permitted rows for
 that listener. No history or extra acknowledgement RPC is required. Older
 readers omit the cursor. A server-confirmed duel opponent can take a
 priority slot among already visible bodies. It cannot widen membership.
+Bodies served by the same numbered Room stay on its local path after
+a movement transfer. The node skips ranking an unchanged view until a
+delayed pose comes due, a listener moves, a target changes, or a cursor
+requires repair. The membership and lease checks still run on every read.
 
 An optional private `ISLAND_ROOMS` namespace binding to the staging island
 Worker's Room class carries a wake hint on activity, limited to once per

@@ -12,9 +12,14 @@ export const motionView = (subscription, shared = null) => {
   for (const owner of subscription.owners.keys()) {
     const source = shared ? shared.get(owner) : receiver(subscription, owner);
     if (!shared) sources.set(owner, source);
-    for (const p of source.rows) if (p.id !== listener.id) slots.push({ p, sent: -1, tick: -Infinity, every: 30 });
+    for (const p of source.rows) {
+      // The socket Room already supplies these bodies, even after a move
+      // to another motion owner. Only the directory can assert this fact.
+      if (p.id === listener.id || listener.home && listener.home === subscription.members?.get(p.id)?.home) continue;
+      slots.push({ p, sent: -1, tick: -Infinity, every: 30 });
+    }
   }
-  let due = Infinity, cursor = 0;
+  let due = Infinity, cursor = 0, lastRevision, lastTarget;
   return {
     get cursor() { return cursor; },
     receive(owner, bytes) { return sources.get(owner)?.receive(bytes) ?? null; },
@@ -28,15 +33,23 @@ export const motionView = (subscription, shared = null) => {
     get due() { return due; },
     // A borrowed list for immediate serialization. Call on new data, a listener change or a pending
     // final step at 'due'. A quiet view has no outstanding tick. Priority is a trusted set of ids.
-    pick(tick, position, priority = null, acknowledged = cursor) {
+    pick(tick, position, priority = null, acknowledged = cursor, revision) {
       if (!Number.isSafeInteger(tick) || tick < 0 || !Number.isFinite(position.x)
           || !Number.isFinite(position.y) || !Number.isFinite(position.z)) throw new RangeError("Invalid motion tick");
+      // Shared sources advance a local counter only after committing a new
+      // pose. An unchanged view still runs when its last tiered step is due.
+      selected.length = 0;
+      if (revision !== undefined && revision === lastRevision && tick < due && acknowledged === cursor &&
+          (priority === null || typeof priority === "number") && priority === lastTarget &&
+          listener.x === position.x && listener.y === position.y && listener.z === position.z) return selected;
+      lastRevision = revision;
+      lastTarget = priority;
       listener.x = position.x; listener.y = position.y; listener.z = position.z;
       // A group RPC may fail after this listener was read. Rebuild from
       // the current authorized poses, never from an old response buffer.
       const replay = acknowledged !== cursor;
       due = Infinity;
-      ranked.length = selected.length = 0;
+      ranked.length = 0;
       for (const slot of slots) {
         const p = slot.p;
         if (p.sequence < 0) continue;

@@ -17,7 +17,8 @@ function membership(snapshot) {
         typeof p.session !== "string" || !/^[A-Za-z0-9_-]{16,64}$/.test(p.session) || !positive(p.expiresAt) ||
         p.state !== "active" || p.awaiting !== false || p.zone !== "outside" || p.suite != null || p.pokerVoice != null)
       throw new Error("Invalid outside assignment");
-    const grant = { id: p.id, session: p.session, generation: p.generation, owner: p.owner, zone: p.zone, pokerVoice: null };
+    const grant = { id: p.id, session: p.session, generation: p.generation, owner: p.owner, zone: p.zone, pokerVoice: null,
+      home: positive(p.home) && p.home <= 32 ? p.home : 0 };
     ids.set(grant.id, grant);
     let group = owners.get(grant.owner);
     if (!group) owners.set(grant.owner, group = []);
@@ -105,12 +106,13 @@ export function outsideDestination(snapshot, destination, neighbours) {
   if (!plan.owners.has(destination) || !Array.isArray(neighbours) || neighbours.length > 32)
     throw new Error("Invalid destination");
   const shared = new Map(), views = new Map();
+  let revision = 0;
   for (const owner of neighbours) {
     if (shared.has(owner) || !plan.owners.has(owner)) throw new Error("Invalid neighbour");
     shared.set(owner, receiver(plan, owner));
   }
   for (const listener of plan.owners.get(destination)) {
-    views.set(listener.id, motionView({ listener, owners: shared }, shared));
+    views.set(listener.id, motionView({ listener, owners: shared, members: plan.ids }, shared));
   }
   function close() {
     for (const v of views.values()) v.close();
@@ -129,14 +131,17 @@ export function outsideDestination(snapshot, destination, neighbours) {
     allows(key) { return views.has(key?.id) && valid(plan.ids.get(key.id), key); },
     receive(owner, bytes, now) {
       check(now);
-      return shared.get(owner)?.receive(bytes) ?? null;
+      const source = shared.get(owner);
+      const reply = source?.receive(bytes) ?? null;
+      if (reply && source.changed.length) revision++;
+      return reply;
     },
     cursor(key) { return views.get(key.id)?.cursor; },
     pick(key, now, position, priority, acknowledged) {
       check(now);
       const view = views.get(key?.id);
       if (!view || !valid(plan.ids.get(key.id), key)) return null;
-      return view.pick(Math.floor(now * 30 / 1000), position, priority, acknowledged);
+      return view.pick(Math.floor(now * 30 / 1000), position, priority, acknowledged, revision);
     }
   };
 }

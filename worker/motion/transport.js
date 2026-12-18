@@ -51,6 +51,7 @@ async function installGraph(env, snapshot, edges, retired, rotation) {
     const sources = grants(route);
     const group = members.filter(p => p.owner === route.owner || sources.has(p.owner)).map(p => ({
       id: p.id, generation: p.generation, session: sources.get(p.owner) ?? p.session, owner: p.owner, state: p.state,
+      home: valid(p.home) ? p.home : 0,
       zone: p.zone, awaiting: p.awaiting, expiresAt: p.expiresAt
     }));
     const expiresAt = Math.min(...group.map(p => p.expiresAt));
