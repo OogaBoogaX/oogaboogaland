@@ -82,8 +82,9 @@ The entry accepts only a dedicated `crowd-staging` environment, its exact pinned
 (both request URL and Origin), private `CROWD_CONTROLLER` and `CROWD_GUARD` namespaces, a
 private `CROWD_CLEANUP` service and a
 `CROWD_GRANT` secret. Any extra binding fails closed. The grant pairs a run-specific
-operator token digest with the following immutable plan. The controller stores only the
-plan and counters. It never stores the bearer or its digest.
+operator token digest with the following immutable plan. The controller stores the
+plan, counters and short-lived synthetic ticket hashes. It never stores the operator
+bearer or its digest.
 
 | Grant field | Meaning |
 | --- | --- |
@@ -115,7 +116,25 @@ It cannot measure the provider invoice.
 Emergency stop denies renewals immediately. A disconnected consumer can retain its
 existing slice until `releaseAt`, at most ten seconds. Live use still needs bounded clock skew, immediate cancellation and a verified
 provider adapter for all live resources. No machine provisioning, packet sender,
-authentication issuer, room admission or media adapter is connected here.
+island authentication, room admission or media adapter is connected here.
+
+### Private synthetic identities
+
+Only the separate grant's top-level `fixtures: true` enables slot tickets.
+Neither public POSTs nor either island deployment can issue or accept them.
+After a generator has reserved a metered slice, the private controller
+accepts `issueFixtures({run, machine, serial, items})` for up to 32 unique
+zero-based slots in that generator's assigned interval. Each item supplies
+only a slot. Pass the returned batch to `redeemFixtures` on the same private
+namespace. The result labels each synthetic Ooga and identifies whether its
+slot is in the publisher allocation. No real account or media grant follows.
+
+The controller stores only a ticket digest or a spent marker in the current
+slice. Renewal discards both. Tickets are single-use even after a restart.
+An abandoned response requires waiting for the next slice. Drain, loss of
+authorization, serial replacement or expiry blocks redemption. A future
+isolated generator must stop its socket when the lease ends and enforce all
+normal gameplay checks. Never forward these records to public authentication.
 
 ## Settle the local workload
 

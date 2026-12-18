@@ -89,6 +89,45 @@ test("rule: production, shared staging, unknown callers and invalid budgets cann
   assert.equal((await h.post("start")).status, 404);
 });
 
+test("contract: only the isolated private generator lease can issue and consume its own fixture slots once", async t => {
+  const h = host(t), controller = () => h.env.CROWD_CONTROLLER.getByName("campaign");
+  h.env.CROWD_GRANT = JSON.stringify({ operatorSha256, plan, fixtures: true });
+  assert.equal((await h.post("start")).status, 200);
+  assert.equal((await h.post("issueFixtures")).status, 404);
+  assert.equal((await h.post("redeemFixtures")).status, 404);
+  const lease = await h.reserve(ask(0));
+  const request = { run: plan.run, machine: 0, serial: lease.serial, items: [{ slot: 0 }, { slot: 1 }] };
+  const issue = args => controller().issueFixtures({ ...request, ...args });
+  const redeem = batch => controller().redeemFixtures(batch);
+  assert.equal(await issue({ items: [{ slot: 5 }] }), null);
+  assert.equal(await issue({ items: [{ slot: 0 }, { slot: 0 }] }), null);
+  const batch = await issue();
+  assert.equal(batch.until, lease.until);
+  assert.equal(await issue(), null);
+  assert.ok(!JSON.stringify(h.stored()).includes(batch.items[0].ticket));
+  assert.ok(!(await (await h.post("status")).text()).includes("proofs"));
+  const bad = structuredClone(batch);
+  bad.items[1].ticket = "q".repeat(43);
+  assert.equal(await redeem(bad), null);
+  assert.equal(await redeem({ ...batch, machine: 1 }), null);
+  h.wake();
+  const [first, second] = await Promise.all([redeem(batch), redeem(batch)]);
+  assert.equal(second, null);
+  assert.deepEqual(first.items[0], { slot: 0, fixture: "fixture-1", display: "Test Ooga 1", publisherSlot: true });
+  assert.equal(await issue(), null);
+  const pending = await issue({ items: [{ slot: 3 }] });
+  const next = await h.reserve({ ...meter(lease).retire(), lagMs: 1, want });
+  assert.ok(next.serial > lease.serial);
+  assert.equal(await redeem(pending), null);
+  const last = await h.reserve(ask(199));
+  const audience = await issue({ machine: 199, serial: last.serial, items: [{ slot: 999 }] });
+  assert.equal((await redeem(audience)).items[0].publisherSlot, false);
+  const stop = await issue({ serial: next.serial, items: [{ slot: 4 }] });
+  await h.post("drain");
+  assert.equal(await redeem(stop), null);
+  assert.equal(await issue({ serial: next.serial }), null);
+});
+
 test("contract: a thousand disjoint slots, 200 publisher slots and one shared budget across wakes", async t => {
   const h = host(t);
   assert.equal((await h.post("start")).status, 200);
@@ -101,6 +140,8 @@ test("contract: a thousand disjoint slots, 200 publisher slots and one shared bu
   assert.deepEqual(slots, Array.from({ length: 1000 }, (_, i) => i));
   assert.deepEqual(publishers, slots.slice(0, 200));
   assert.deepEqual(h.stored().reserved, plan.limit);
+  assert.equal(await h.env.CROWD_CONTROLLER.getByName("campaign").issueFixtures({
+    run: plan.run, machine: 0, serial: leases[0].serial, items: [{ slot: 1 }] }), null);
   assert.ok(!JSON.stringify(h.stored()).includes(operatorSha256));
   h.wake();
   assert.equal(await h.reserve(ask(0)), null);

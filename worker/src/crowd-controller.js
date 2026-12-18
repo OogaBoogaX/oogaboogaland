@@ -1,7 +1,8 @@
 // #1482. Separate, deliberately unbound Worker entry. Never imported by the island or Ooga Chat.
 // The public surface controls a single pre-approved run. Only a private namespace stub can request
-// a generator lease. No identity issuer, island bindings, microphone sessions or deployment config.
+// a generator lease or synthetic slot ticket. No island bindings, microphone sessions or deployment config.
 import { DurableObject } from "cloudflare:workers";
+import { fixtureBatch } from "./crowd-fixtures.js";
 import { sameString, sha256Hex } from "./crypto.js";
 import { control, exchange, expire, observe, record, settlement, start, supervise, validPlan, wakeAt } from "./crowd-budget.js";
 
@@ -19,7 +20,7 @@ const grant = env => {
   // Never persist an operator secret or reflect unrecognised grant fields.
   const { run, seed, players, machines, publishers, opens, startBefore, deadline, maxLagMs, forecastMicros, limit } = g.plan;
   const { frames, bytes, micros } = limit;
-  return { operatorSha256: g.operatorSha256, plan: {
+  return { operatorSha256: g.operatorSha256, fixtures: g.fixtures === true, plan: {
     run, seed, players, machines, publishers, opens, startBefore, deadline, maxLagMs, forecastMicros, limit: { frames, bytes, micros }
   } };
 };
@@ -217,6 +218,15 @@ export class CrowdController extends DurableObject {
     return this.#change(request?.run, null, request);
   }
 
+  // Private namespace only. Neither operation is a public controller action.
+  issueFixtures(request) {
+    return this.#change(request?.run, "issueFixtures", request);
+  }
+
+  redeemFixtures(request) {
+    return this.#change(request?.run, "redeemFixtures", request);
+  }
+
   alarm() {
     return this.#change(null, null, null);
   }
@@ -232,7 +242,8 @@ export class CrowdController extends DurableObject {
       if (s) {
         expire(s, now);
         // Losing or rotating the grant revokes renewal authority, including across cold wakes.
-        if (!s.reason && (!s.monitor || !g || JSON.stringify(s.plan) !== JSON.stringify(g.plan))) control(s, "stop", now);
+        if (!s.reason && (!s.monitor || !g || !!s.fixtures !== g.fixtures ||
+            JSON.stringify(s.plan) !== JSON.stringify(g.plan))) control(s, "stop", now);
         if (s.reason && now >= wakeAt(s)) {
           await storage.delete(KEY);
           s = null;
@@ -253,12 +264,16 @@ export class CrowdController extends DurableObject {
       if (authorized && !alarm) {
         if (action === "start" && !s && now < g.plan.startBefore) {
           const fresh = start(g.plan, now);
+          fresh.fixtures = g.fixtures;
           supervise(fresh);
           if (!await guard.arm(run, fresh.heartbeatUntil, false)) return null;
           s = fresh;
           reply = record(s);
         } else if (s && action !== "start") {
           if (action === "result") reply = settlement(s, "crowd-staging");
+          else if (action === "issueFixtures" || action === "redeemFixtures") {
+            if (g.fixtures) reply = await fixtureBatch(s, request, action === "redeemFixtures", now);
+          }
           else if (action === "observe") {
             reply = observe(s, request, now);
             const m = s.monitor;
@@ -287,6 +302,7 @@ export class CrowdController extends DurableObject {
           if (action === "result" && reply) reply.cleanup = cleanup;
         }
       }
+      if (reply?.items && Date.now() >= reply.until) return null;
       return reply;
     });
   }
