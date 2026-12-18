@@ -58715,13 +58715,19 @@ const raceRigChecks = async () => {
     // The opt-in wax highlight on smooth heads changes the shared fragment shader.
     // The offshore haze follows eye distance and the exposed lava cools at the waterline.
     // All three fragment snapshots include the wax highlight, the spillway glyphs and the higher contrast over ice.
-    "d847c0a631bb7cad631fba931c009a60721377c359194e775c6c9a76a138dc5d",
+    // Merge Rock adds mineral veins only on quartz. Pin the entire new fragment and the prior paths below.
+    "e5bf3f9bdbac7e0245af004c13e6ffa85628c23044a2df2002f43509f00d696b",
     "37030f053de422aa157f017ceedef0812ed57a17c9e1b2af4aab017c0b645364"
   ];
-  record("race rig strategy: ordinary mesh, fragment and shadow shader bytes retain the pre-rig fast path", ordinaryHashes.every((hash, i) => hash === expectedOrdinaryHashes[i]), JSON.stringify(ordinaryHashes));
   const fragment = context.window.__ordinaryRigProof[1];
-  // Remove only the gallery additions. Both remaining snapshots include the vault materials.
-  const withoutGallery = fragment
+  const withoutQuartz = fragment
+    .replace(/uniform bool uQuartzSkin;\n[\s\S]*?(?=\/\/ Solid ice seen from outside)/, "")
+    .replace(/  if \(uQuartzSkin\) \{\n[\s\S]*?\n  \}\n/, "");
+  record("race rig strategy: ordinary mesh, fragment and shadow shader bytes retain the pre-rig fast path",
+    ordinaryHashes.every((hash, i) => hash === expectedOrdinaryHashes[i]) &&
+    createHash("sha256").update(withoutQuartz).digest("hex") === "d847c0a631bb7cad631fba931c009a60721377c359194e775c6c9a76a138dc5d", JSON.stringify(ordinaryHashes));
+  // Remove only the gallery additions from the pre-quartz fragment. Both snapshots include the vault materials.
+  const withoutGallery = withoutQuartz
     .replace(/  \/\/ Undersea view of the same waves\.[\s\S]*?(?=  \/\/ The garden rim is a superellipse\.)/, "")
     .replace(/  \/\/ Break the volcanic glow[^\n]*\n  if \(p\.y>38\.[\s\S]*?\n  \}\n/, "")
     .replace(/    \/\/ Let the near flank show through[^\n]*\n    \/\/ Keep the wave highlights[^\n]*\n    if \(vWorld\.z>37\.[\s\S]*?\n    \}\n/, "")

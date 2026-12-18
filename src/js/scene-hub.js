@@ -82,6 +82,7 @@
   const FINISH_FILL = [1, 0.86, 0.66];
   const DAY_STASH = { directStrength: 0, ambientFloor: 0, diffuseFloor: 0, torch: 0, lampFactor: 0, clear: new Float32Array(3), horizon: new Float32Array(3), zenith: new Float32Array(3), sky: new Float32Array(3), ground: new Float32Array(3), direct: new Float32Array(3) };
   const RENDER_OPTS = {
+    iceAt: (eye, near) => repoIsland?.iceAt(eye, near),
     singlePassLighting: true,
     crowdBatches: true,
     tightStaticBounds: true, trimPassInstances: true,

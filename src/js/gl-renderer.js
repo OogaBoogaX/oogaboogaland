@@ -483,6 +483,24 @@ void main() {
   if (vWorld.y < uClipMinY || dot(uObjectClip, vec4(vWorld, 1.0)) > 0.0) discard;
   if (texture(uCanvasImage, foliageUV(vLocal, vLocalNormal, uCanvasAtlasMin, uCanvasAtlasMax)).a <= 0.5) discard;
 }`;
+  // Both the shell and the lens sample the same two cuts in island coordinates.
+  const QUARTZ_GLSL = `// Intersecting growth bands and hairline fractures. Their coordinates stay fixed in
+// the crystal as the eye moves. Sample a second, finer cut across the first one.
+vec3 quartzGrain(vec2 p, float pixel) {
+  p += .046*sin(7.*p.yx+sin(11.*p)) + .008*sin(37.*p.yx);
+  vec3 cuts=vec3(p.x, .5*p.x+.866*p.y, .5*p.x-.866*p.y);
+  vec3 layers=abs(fract(cuts)-.5);
+  float edge=min(layers.x,min(layers.y,layers.z));
+  float vein=(1.-smoothstep(.001,.013+pixel,edge))*(.013/(.013+pixel));
+  float band=.5+.5*cos(12.*edge+1.2*sin(7.*p.y));
+  return vec3(band,vein,layers.x-layers.z);
+}
+vec3 quartzBands(vec3 p, float pixel) {
+  return quartzGrain(p.xz*2.3+p.y*vec2(.72,-.94),2.3*pixel);
+}
+vec3 quartzDetail(vec3 p, float pixel) {
+  return quartzGrain(p.zy*5.1+p.x*vec2(1.87,3.63),5.1*pixel);
+}`;
   const MESH_FS = `#version 300 es
 precision highp float;
 precision highp int;
@@ -648,6 +666,8 @@ uniform float uGlassGrazing;
 uniform float uChrome;
 uniform bool uPolishedStone;
 uniform bool uCarvedIce;
+uniform bool uQuartzSkin;
+${QUARTZ_GLSL}
 // Solid ice seen from outside (a geometry's \`frostSkin\`) takes the look the composite gives it from inside
 // (\`throughIce\`): the same mineral grain, anchored in the same world cuts, as deep teal frost clearing to
 // pale blue with bright veins, so passing through the wall keeps the ice it showed.
@@ -1933,6 +1953,20 @@ void main() {
     }
     col = mix(col, metal * (0.8 + 0.2 * edge) + vec3(glint * 0.45), abs(uChrome));
   }
+  if (uQuartzSkin) {
+    // Let fine fractures disappear before they alias. The lit overlay's existing
+    // emission carries both the distance falloff and the pulse of its source pole.
+    float pixel = length(fwidth(vLocal));
+    float fade = 1. - smoothstep(.025,.11,pixel);
+    if (fade > 0.) {
+      vec3 grain = quartzBands(vLocal,pixel);
+      vec3 detail = quartzDetail(vLocal,pixel);
+      float band = .7*grain.x + .3*detail.x - .5;
+      float vein = (grain.y + .36*detail.y)*(.35 + .65*detail.x);
+      float strength = fade*(.10 + .42*emissive);
+      col += strength*(col*band*.65 + vec3(.65,.79,1.)*vein);
+    }
+  }
   // Pale pigments fluoresce independently of the dim violet illumination. Keep their
   // hue, with a green fluorescence for whites; dark materials and transparent glass stay dark.
   if (uBlacklight.w > 0.0 && uGlass >= 1.0 && uGlassOpacity <= 0.0) {
@@ -2096,7 +2130,7 @@ void main() {
   const ORDINARY_MESH_FS = derive(MESH_FS, ["flat in vec4 vVoxel;", "uniform vec4 uVoxel;"], [/\bvVoxel\b/g, "uVoxel"]);
   // The camera's depth pre-pass: the mesh shader's cuts and nothing else, the rest compiled away.
   const DEPTH_MESH_FS = ORDINARY_MESH_FS.slice(0, ORDINARY_MESH_FS.indexOf("void main() {")) + "void main() {\n  if (clipped()) discard;\n}";
-  const MESH_UNIFORMS = ["uRigCount", "uRigPass", "uRigMatrices", "uRigParams", "uRigVoxels", "uRigVisibility", "uViewProj", "uLightViewProj", "uEye", "uViewDirection", "uLightDir", "uSky", "uGround", "uSun", "uDirectStrength", "uAmbientFloor", "uRelit", "uRelitCount", "uRelitA", "uRelitTop", "uDiffuseFloor", "uShadowStrength", "uShadowFloor", "uShadowBias", "uShadow", "uShadowTexel", "uLights", "uLightCount", "uSpotLight", "uFog", "uFogRange", "uFogPierce", "uBlacklight", "uFirelight", "uMatrixParams", "uMatrixOrigin", "uMatrixGlyph", "uMatrixCave", "uMatrixCaves", "uMatrixCaveBounds", "uMatrixCaveNear", "uMatrixPermanentCave", "uMatrixPermanentPlane", "uMatrixPermanentAperture", "uMatrixLivingGlobal", "uMatrixGlyphTex", "uMatrixSamples", "uClipMinY", "uClipMaxY", "uObjectClip", "uObjectSlab", "uObjectSlab2", "uProjective", "uMatrixGlyphOpacity", "uGlassOpacity", "uGlassGrazing", "uWaterLamps", "uWaterShore", "uSummitZ", "uChrome", "uPolishedStone", "uCarvedIce", "uFrostSkin", "uFrostZ", "uVoxel", "uWindTime", "uSway", "uSwing", "uGlass", "uLightBeam", "uLakeWaveCount", "uLakeWaves", "uLakeSurface", "uLakeBasin", "uLakeSuction", "uLakeFlowEnabled", "uLakeFlowU", "uLakeFlowV", "uLakeCharge", "uLakeChargeRise", "uLakeChargeCenter", "uLakeClear", "uLakeOcclude", "uLakeWaveEnd", "uLakeBodyShape", "uLakeBodyBend", "uDSBSurface", "uDSBDepth", "uDSBEnvironment", "uCanvasSurface", "uCanvasFeed", "uCanvasBlend", "uCanvasPrevious", "uCanvasImage", "uCanvasRect", "uCanvasCurve", "uCanvasBackground", "uCanvasScale", "uRainLayout", "uRainShifts", "uRainContact", "uCanvasAtlas", "uCanvasAtlasMin", "uCanvasAtlasMax"];
+  const MESH_UNIFORMS = ["uRigCount", "uRigPass", "uRigMatrices", "uRigParams", "uRigVoxels", "uRigVisibility", "uViewProj", "uLightViewProj", "uEye", "uViewDirection", "uLightDir", "uSky", "uGround", "uSun", "uDirectStrength", "uAmbientFloor", "uRelit", "uRelitCount", "uRelitA", "uRelitTop", "uDiffuseFloor", "uShadowStrength", "uShadowFloor", "uShadowBias", "uShadow", "uShadowTexel", "uLights", "uLightCount", "uSpotLight", "uFog", "uFogRange", "uFogPierce", "uBlacklight", "uFirelight", "uMatrixParams", "uMatrixOrigin", "uMatrixGlyph", "uMatrixCave", "uMatrixCaves", "uMatrixCaveBounds", "uMatrixCaveNear", "uMatrixPermanentCave", "uMatrixPermanentPlane", "uMatrixPermanentAperture", "uMatrixLivingGlobal", "uMatrixGlyphTex", "uMatrixSamples", "uClipMinY", "uClipMaxY", "uObjectClip", "uObjectSlab", "uObjectSlab2", "uProjective", "uMatrixGlyphOpacity", "uGlassOpacity", "uGlassGrazing", "uWaterLamps", "uWaterShore", "uSummitZ", "uChrome", "uPolishedStone", "uCarvedIce", "uQuartzSkin", "uFrostSkin", "uFrostZ", "uVoxel", "uWindTime", "uSway", "uSwing", "uGlass", "uLightBeam", "uLakeWaveCount", "uLakeWaves", "uLakeSurface", "uLakeBasin", "uLakeSuction", "uLakeFlowEnabled", "uLakeFlowU", "uLakeFlowV", "uLakeCharge", "uLakeChargeRise", "uLakeChargeCenter", "uLakeClear", "uLakeOcclude", "uLakeWaveEnd", "uLakeBodyShape", "uLakeBodyBend", "uDSBSurface", "uDSBDepth", "uDSBEnvironment", "uCanvasSurface", "uCanvasFeed", "uCanvasBlend", "uCanvasPrevious", "uCanvasImage", "uCanvasRect", "uCanvasCurve", "uCanvasBackground", "uCanvasScale", "uRainLayout", "uRainShifts", "uRainContact", "uCanvasAtlas", "uCanvasAtlasMin", "uCanvasAtlasMax"];
   const ORDINARY_SHADOW_VS = derive(SHADOW_VS, [RIG_GLSL, ""], ["rigMatrix(mat4(aM0, aM1, aM2, aM3))", "mat4(aM0, aM1, aM2, aM3)"],
     ["layout(location=6) in vec4 aM3;\n\n", "layout(location=6) in vec4 aM3;\n"]);
   const LINE_VS = `#version 300 es
@@ -2943,8 +2977,12 @@ uniform vec3 uShaftColor;
 uniform float uIce, uIceLight;
 uniform vec3 uIceMin, uIceMax, uIceEye;
 uniform mat4 uIceInverse;
+// Quartz uses the rotating island's local frame and the prism's outward facet planes.
+uniform vec4 uQuartz; // cosine, sine, hue, lens reach (zero for ordinary ice)
+uniform vec4 uQuartzPlanes[19];
 out vec4 oColor;
 uniform sampler2D uIceGrain;
+${QUARTZ_GLSL}
 float iceGrain(vec2 p) {
   // Mirror the mineral photograph at each tile edge. Sample the first of the
   // three atlas views with a small inset so filtering stays within that view.
@@ -2955,26 +2993,58 @@ vec3 throughIce(vec3 scene) {
   vec4 a=uIceInverse*vec4(vUv*2.0-1.0,-1.0,1.0);
   vec4 b=uIceInverse*vec4(vUv*2.0-1.0, 1.0,1.0);
   vec3 ray=normalize(b.xyz/b.w-a.xyz/a.w);
-  vec3 side=mix(uIceMin,uIceMax,step(vec3(0),ray));
-  vec3 steps=abs(side-uIceEye)/max(abs(ray),vec3(.00001));
-  float travel=clamp(min(steps.x,min(steps.y,steps.z)),.0,5.0);
+  float entry=0., travel=5., strength=uIce;
+  bool quartz=uQuartz.w>0.;
+  if(quartz){
+    // Include the sliver between the eye and the near plane, but only on rays
+    // that enter the crystal. A grazing view keeps the sky clear beside it.
+    ray.xz=mat2(uQuartz.x,uQuartz.y,-uQuartz.y,uQuartz.x)*ray.xz;
+    for(int i=0;i<19;i++){
+      vec4 plane=uQuartzPlanes[i];
+      float rate=dot(plane.xyz,ray), gap=plane.w-dot(plane.xyz,uIceEye);
+      if(rate>0.)travel=min(travel,gap/rate);
+      else if(rate<0.)entry=max(entry,gap/rate);
+      else if(gap<0.)return scene;
+    }
+    if(entry>=travel || entry>=uQuartz.w)return scene;
+    strength*=1.-smoothstep(.0,uQuartz.w,entry);
+    travel-=entry;
+  } else {
+    vec3 side=mix(uIceMin,uIceMax,step(vec3(0),ray));
+    vec3 steps=abs(side-uIceEye)/max(abs(ray),vec3(.00001));
+    travel=clamp(min(steps.x,min(steps.y,steps.z)),.0,5.0);
+  }
   // Integrate intersecting sheets of grain along the sightline. Anchoring both
   // cuts in world space gives the mineral depth as the lens travels through it.
   float cloud=0.0, vein=0.0;
   vec2 slope=vec2(0);
   for(int i=0;i<4;i++){
     float t=(float(i)+.5)*.25;
-    vec3 q=uIceEye+ray*t*travel;
+    vec3 q=uIceEye+ray*(entry+t*travel);
+    if(quartz){
+      vec3 grain=quartzBands(q,0.);
+      vec3 detail=quartzDetail(q,0.);
+      cloud+=.25*(.7*grain.x+.3*detail.x);
+      vein=max(vein,(grain.y+.36*detail.y)*(.35+.65*detail.x)*(.9-.46*t));
+      slope+=vec2(grain.z,detail.z);
+      continue;
+    }
     vec2 cut=q.xz*.31+q.y*vec2(.46,-.28);
     float g=iceGrain(cut),crossGrain=iceGrain(q.zy*.41+q.x*vec2(.15,.39));
     cloud+=.25*(.65*g+.35*crossGrain);
     vein=max(vein,smoothstep(.56,.92,g)*(.35+.65*crossGrain)*(1.0-.55*t));
     slope+=vec2(iceGrain(cut+vec2(.009,0))-g,iceGrain(cut+vec2(0,.009))-g);
   }
-  float scatter=uIce*(1.0-exp(-1.3*travel));
+  if(quartz)travel*=2.8;
+  float scatter=strength*(1.0-exp(-1.3*travel));
   vec2 uv=clamp(vUv+scatter*(.024*slope+.003*vec2(ray.z,-ray.x)),.003,.997);
   vec2 spread=vec2(.0018,.0011)*scatter;
   vec3 refracted=(texture(uScene,uv).rgb*2.0+texture(uScene,uv+spread).rgb+texture(uScene,uv-spread).rgb)*.25;
+  if(quartz){
+    vec3 tint=uQuartz.z<.5?vec3(.53,.32,.96):uQuartz.z<1.5?vec3(.87,.34,.77):vec3(.28,.52,.97);
+    vec3 mineral=tint*(.19+.76*cloud)+vec3(.65,.79,1.)*vein*.63;
+    return mix(scene,mix(refracted,mineral,.86*(1.-exp(-1.6*travel))),strength);
+  }
   vec3 transmission=exp(-travel*(.66+.95*cloud)*vec3(1.50,.66,.42));
   vec3 frost=mix(vec3(.030,.135,.205),vec3(.37,.61,.70),smoothstep(.22,.74,cloud));
   return mix(scene,refracted*transmission+uIceLight*(frost+vec3(.26,.37,.40)*vein)*(1.0-transmission),uIce);
@@ -3326,7 +3396,7 @@ void main() {
         frost: compile(IMAGE_VS, FROST_FS, ["uViewProj", "uPixel", "uBackdrop"]),
         blur: compile(QUAD_VS, BLUR_FS, ["uTex", "uDir"]),
         shaft: compile(QUAD_VS, SHAFT_FS, ["uDepth", "uShaft"]),
-        composite: compile(QUAD_VS, COMPOSITE_FS, ["uScene", "uBloom", "uBloomWide", "uBloomStrength", "uDepth", "uShaft", "uShaftColor", "uIce", "uIceLight", "uIceMin", "uIceMax", "uIceEye", "uIceInverse", "uIceGrain"])
+        composite: compile(QUAD_VS, COMPOSITE_FS, ["uScene", "uBloom", "uBloomWide", "uBloomStrength", "uDepth", "uShaft", "uShaftColor", "uIce", "uIceLight", "uIceMin", "uIceMax", "uIceEye", "uIceInverse", "uIceGrain", "uQuartz", "uQuartzPlanes"])
       };
       programs = res.programs;
       rigPrograms = null; rigProgramsReady = false; rigFailure = null;
@@ -5924,6 +5994,11 @@ void main() {
             gl.uniform1i(mesh.u.uCarvedIce, carvedIce ? 1 : 0);
             mesh.carvedIce = carvedIce;
           }
+          const quartzSkin = !!g.quartzSkin;
+          if (quartzSkin !== mesh.quartzSkin) {
+            gl.uniform1i(mesh.u.uQuartzSkin, quartzSkin ? 1 : 0);
+            mesh.quartzSkin = quartzSkin;
+          }
           const frostSkin = Number(g.frostSkin) || 0;
           const layers = g.frostLayers || null;
           if (frostSkin !== mesh.frostSkin || layers !== mesh.frostLayers) {
@@ -7405,20 +7480,27 @@ void main() {
         fullscreen(pg.blur, f.wide[1].fb, ww, wh);
       }
       gl.useProgram(pg.composite.prog);
-      const ice=opts.iceAt && opts.iceAt(camera.position), strength=ice?ice.strength:0;
+      const ice=opts.iceAt && opts.iceAt(camera.position,camera.near), strength=ice?ice.strength:0;
       if(pg.composite.iceStrength!==strength){
         gl.uniform1f(pg.composite.u.uIce,strength);pg.composite.iceStrength=strength;
       }
       if(strength){
-        gl.activeTexture(gl.TEXTURE3);
-        const grain = atlasRecords.get(ice.grain.imageSurface?.canvas) || recordFor(ice.grain);
-        gl.bindTexture(gl.TEXTURE_2D,grain.imageTexture || res.matrixTexture);
-        gl.uniform1i(pg.composite.u.uIceGrain,3);
-        gl.uniform1f(pg.composite.u.uIceLight,ice.light??1);
         mat4.invert(invViewProj,viewProj);
         gl.uniformMatrix4fv(pg.composite.u.uIceInverse,false,invViewProj);
-        gl.uniform3f(pg.composite.u.uIceEye,camera.position.x,camera.position.y,camera.position.z);
-        gl.uniform3fv(pg.composite.u.uIceMin,ice.min);gl.uniform3fv(pg.composite.u.uIceMax,ice.max);
+        if (ice.planes) {
+          gl.uniform4f(pg.composite.u.uQuartz,ice.cos,ice.sin,ice.hue,ice.reach);
+          gl.uniform4fv(pg.composite.u.uQuartzPlanes,ice.planes);
+          gl.uniform3fv(pg.composite.u.uIceEye,ice.eye);
+        } else {
+          gl.uniform4f(pg.composite.u.uQuartz,0,0,0,0);
+          gl.activeTexture(gl.TEXTURE3);
+          const grain = atlasRecords.get(ice.grain.imageSurface?.canvas) || recordFor(ice.grain);
+          gl.bindTexture(gl.TEXTURE_2D,grain.imageTexture || res.matrixTexture);
+          gl.uniform1i(pg.composite.u.uIceGrain,3);
+          gl.uniform1f(pg.composite.u.uIceLight,ice.light??1);
+          gl.uniform3f(pg.composite.u.uIceEye,camera.position.x,camera.position.y,camera.position.z);
+          gl.uniform3fv(pg.composite.u.uIceMin,ice.min);gl.uniform3fv(pg.composite.u.uIceMax,ice.max);
+        }
       }
       gl.activeTexture(gl.TEXTURE0);
       gl.bindTexture(gl.TEXTURE_2D, f.color);
