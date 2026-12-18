@@ -2,8 +2,7 @@
 // island Worker. The controller proves each slot once per lease serial. No public
 // sign-in, player database, user-selected identity, SFU or production Room binding.
 import { Room } from "./room.js";
-import { castIndex, MAX_PLAYERS } from "./protocol.js";
-import { roomCatalog } from "./room-catalog.js";
+import { MAX_PLAYERS, parseClientMessage } from "./protocol.js";
 import { CROWD_ORIGIN } from "./crowd-fixtures.js";
 
 const allowed = new Set(["ENVIRONMENT", "SITE_ORIGIN", "CROWD_ROOM_MODE", "CROWD_CONTROLLER"]);
@@ -11,8 +10,14 @@ const refused = () => new Response(null, { status: 404 });
 const idOf = slot => 2 ** 40 + slot;
 const slotOf = n => n - 2 ** 40;
 const closed = "fixtures-closed";
+const workload = new Set(["body", "pose", "zone", "react"]);
 
 export class CrowdRoom extends Room {
+  static initialCast(ctx) {
+    const first = (Number(ctx.id.name.split(":")[2]) - 1) * MAX_PLAYERS;
+    return Array.from({ length: MAX_PLAYERS }, (_, i) => ({ handle: "fixture-" + (first + i + 1) }));
+  }
+
   constructor(ctx, env) {
     const name = /^fixtures:([0-9a-f]{32}):([1-9]|[12]\d|3[0-2])$/.exec(ctx.id.name);
     if (!name || env.ENVIRONMENT !== "crowd-staging" || env.SITE_ORIGIN !== CROWD_ORIGIN ||
@@ -21,8 +26,6 @@ export class CrowdRoom extends Room {
     super(ctx, env);
     this.run = name[1];
     this.first = (Number(name[2]) - 1) * MAX_PLAYERS;
-    const rows = Array.from({ length: MAX_PLAYERS }, (_, i) => ({ handle: "fixture-" + (this.first + i + 1) }));
-    this.catalog = roomCatalog.create(env, rows, castIndex);
     this.fenced = true;
     ctx.blockConcurrencyWhile(async () => {
       this.fenced = !!await ctx.storage.get(closed);
@@ -61,6 +64,8 @@ export class CrowdRoom extends Room {
     const p = this.byWs(ws);
     if (!p) return;
     if (!this.liveFixture(p, Date.now())) return this.evict(p, "expired");
+    if (typeof data !== "string" || data.length > 16384 || !workload.has(parseClientMessage(data)?.t))
+      return this.evict(p, "fixture protocol");
     return super.webSocketMessage(ws, data);
   }
 
@@ -92,7 +97,7 @@ export class CrowdRoom extends Room {
     const { slot, fixture, display } = proof.items[0], id = idOf(slot);
     if (this.players.get(id)?.fixtureSerial >= proof.serial) return refused();
     const result = await super.acceptPlayer(new Request(CROWD_ORIGIN + "/room"), {
-      id, login: fixture, display, contributor: true, fixtureUntil: proof.until, fixtureSerial: proof.serial
+      id, login: fixture, display, contributor: false, fixtureUntil: proof.until, fixtureSerial: proof.serial
     });
     this.expireFixtures();
     return result;
@@ -119,6 +124,19 @@ export class CrowdRoom extends Room {
     await this.ctx.storage.put(closed, true);
     this.expireFixtures();
     return this.fixtureCounts(run);
+  }
+
+  // Private point-in-time view for a trusted operator. Synthetic ordinals
+  // only, never a public identity or a position history. Read on demand.
+  fixtureView(run) {
+    if (run !== this.run || this.fenced) return null;
+    const at = Date.now(), rows = [];
+    for (const p of this.players.values()) {
+      if (!this.liveFixture(p, at)) continue;
+      rows.push({ slot: slotOf(p.id), x: p.x, z: p.z, held: !!p.held, crossing: !!p.blendTo,
+        outside: p.zone === "outside", body: !!p.body, poses: p.poseSeq || 0 });
+    }
+    return { run, at, owner: this.first / MAX_PLAYERS + 1, rows };
   }
 
   fixtureCounts(run) {

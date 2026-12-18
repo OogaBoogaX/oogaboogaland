@@ -95,7 +95,7 @@ bearer or its digest.
 | `forecastMicros`, `maxLagMs` | Positive forecast within budget and maximum acceptable generator delay, up to 5,000 ms |
 
 Bodyless authenticated POSTs select `start`, `gather`, `hold`, `scatter`, `cross`,
-`reconnect`, `drain` or emergency `stop`. Only `heartbeat` renews the 30-second
+`reconnect`, `quiet`, `drain` or emergency `stop`. Only `heartbeat` renews the 30-second
 watchdog. Reading `status` leaves it unchanged. The deadline never slides. An alarm
 checks the earliest outstanding expiry, and every operation checks again after a wake.
 A missing controller, lost generator, excess lag, impossible report or exhausted resource
@@ -115,8 +115,44 @@ It cannot measure the provider invoice.
 
 Emergency stop denies renewals immediately. A disconnected consumer can retain its
 existing slice until `releaseAt`, at most ten seconds. Live use still needs bounded clock skew, immediate cancellation and a verified
-provider adapter for all live resources. No machine provisioning, packet sender,
-island authentication, room admission or media adapter is connected here.
+provider adapter for all live resources. No machine provisioning, island authentication,
+room admission or media adapter is connected to a public deployment.
+
+### Run a private protocol generator
+
+`worker/crowd/generator.js` exports `generator(env, config, constrain)`. This is a
+private host library. Do not expose it as a route. Supply exactly the dedicated
+`ENVIRONMENT`, `SITE_ORIGIN`, `CROWD_CONTROLLER` and `CROWD_ROOMS` bindings.
+Use one trusted instance per zero-based machine. Give each the same immutable
+approved `plan`, plus its own `machine`, `want` reservation and positive per-frame
+`micros`. Set `arrivalMs` to 0 for a burst or up to 60,000 to stagger groups by
+machine. Set the pile centre `x`, `z` and movement scale `radius` in game units.
+Set `latencyTicks` from 0 to 20 and `lossPerThousand` from 0 to 1,000. Those
+impair only outbound poses before transport. They cannot model TCP stalls,
+TURN or packet loss on voice links. Bound the private host's own RPC waits and
+clock offset independently. Kill its process on any missed watchdog.
+
+Provide a synchronous `constrain(frame, role, zone, slot)` that places the
+proposed position on the approved build's navigable terrain, in place. Use the
+game browser for collisions, duels, props and real travel when a terrain adapter
+is unavailable. Never label a no-op projection as collision coverage. Call
+`await machine.pulse()` every 100 ms without overlap. The first call checks the
+plan and initial spend sample. Renewals adopt the controller's latest phase,
+replace each tenth socket on entering reconnect, and skip obsolete delayed poses.
+Hold each command through at least one renewal on every machine. The generator
+reports actual issued sends, successful welcomes, delayed tick peak, selected
+losses and saturation. A failed pulse ends the local group. Stop the whole run
+and call `machine.stop()` in the host's teardown path even if the controller is
+unreachable. Never retry a lost initial lease.
+
+The generator uses the same seeded profiles as the local replay. Its automatic
+traffic covers body, pose, reaction and logical-zone changes only. The isolated
+Room rejects other messages and grants no contributor fallback. Browser and
+media coverage need actual clients. A private observer can read
+`room.fixtureView(run)` during an approved run. This returns current synthetic
+slots, home, X/Z, crossing, outside, held, body and accepted pose counts, with
+no user identities, tokens or prior samples. The corresponding Room is fixed
+at 32 places. Its home is never proof of dynamic movement assignment.
 
 ### Private synthetic identities
 

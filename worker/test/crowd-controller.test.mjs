@@ -741,6 +741,7 @@ test("contract: private generator sockets use real Room admission, body claims, 
   register("data:text/javascript," + encodeURIComponent(loader));
   const { CrowdRoom } = await import("../src/crowd-room.js");
   const { fixtureDriver } = await import("../crowd/driver.js");
+  const { generator } = await import("../crowd/generator.js");
   const globals = { Response, WebSocketPair: globalThis.WebSocketPair,
     WebSocketRequestResponsePair: globalThis.WebSocketRequestResponsePair };
   t.after(() => Object.assign(globalThis, globals));
@@ -818,6 +819,7 @@ test("contract: private generator sockets use real Room admission, body claims, 
   assert.equal(actor.body, null);
   assert.ok(driver.send(0, JSON.stringify({ t: "body", name: "fixture-1" })));
   assert.equal(actor.body, "fixture-1");
+  assert.equal(actor.contributor, false);
   assert.ok(driver.send(0, JSON.stringify({ t: "pose", x: 3, y: 0, z: 2, yaw: 1 })));
   assert.equal(actor.x, 3);
   h.advance(1000);
@@ -825,8 +827,27 @@ test("contract: private generator sockets use real Room admission, body claims, 
   assert.equal(h.stored().actual.frames, 3);
   assert.equal(driver.stats().opened, 5);
   assert.equal(actor.fixtureUntil, lease.until + 1000);
+  const hostEnv = { ENVIRONMENT: "crowd-staging", SITE_ORIGIN: origin, CROWD_CONTROLLER: env.CROWD_CONTROLLER,
+    CROWD_ROOMS: rooms };
+  const config = { plan, machine: 1, want, micros: 2, latencyTicks: 1, lossPerThousand: 0,
+    arrivalMs: 0, x: 0, z: 0, radius: 4 };
+  const project = frame => { frame.z = 4; };
+  assert.throws(() => generator({ ...hostEnv, ENVIRONMENT: "production" }, config, project));
+  assert.throws(() => generator(hostEnv, config, null));
+  const machine = generator(hostEnv, config, project);
+  t.after(() => machine.stop());
+  assert.equal((await machine.pulse()).welcomes, 5);
+  assert.equal(room.fixtureView("wrong"), null);
+  assert.ok(room.fixtureView(plan.run).rows.slice(5).every(p => p.body && !p.poses));
+  h.advance(100);
+  assert.equal((await machine.pulse()).sequence, 2);
+  const view = room.fixtureView(plan.run);
+  assert.equal(view.owner, 1);
+  assert.equal(view.rows.length, 10);
+  assert.ok(view.rows.slice(5).every(p => p.z === 4 && p.poses === 1));
+  assert.doesNotMatch(JSON.stringify(view), /ticket|fixture-|login|lease/);
   await wake();
-  assert.equal(room.players.size, 5);
+  assert.equal(room.players.size, 10);
   h.advance(10000);
   await room.alarm();
   assert.equal(room.players.size, 0);
@@ -834,4 +855,6 @@ test("contract: private generator sockets use real Room admission, body claims, 
   assert.equal((await room.stopFixtures(plan.run)).sockets, 0);
   await wake();
   assert.ok(room.fixtureCounts(plan.run).fenced);
+  assert.equal(room.fixtureView(plan.run), null);
+  await assert.rejects(machine.pulse(), /lease lost/);
 });

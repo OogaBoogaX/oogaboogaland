@@ -77,6 +77,10 @@ const AQUARIUM_LOCAL = new Set(["hand", "hp", "vstate", "call", "body"]);
 const AQUARIUM_MESSAGES = new Set(["gallery-lift", "back", "body", "pose", "hp", "visible", "suite", "mute", "call", "chat", "pm", "react", "hand", "link", "link-all"]);
 
 export class Room extends DurableObject {
+  // Read before any socket attachment is restored. Only the private
+  // synthetic subclass substitutes a different embedded catalog.
+  static initialCast() { return CAST_ROWS; }
+
   constructor(ctx, env) {
     super(ctx, env);
     // A hosted chat's copy of its zone (room-copy.js), `chat:<id>`, or null for the island itself.
@@ -84,7 +88,7 @@ export class Room extends DurableObject {
     this.copy = copyRoom.of(ctx && ctx.id && ctx.id.name);
     this.suiteViews=[];this.rollers=rollers.fresh();
     if (this.aquarium) this.galleryTrips = [null, null];
-    this.catalog = roomCatalog.create(env, CAST_ROWS, castIndex, () => Date.now());
+    this.catalog = roomCatalog.create(env, new.target.initialCast(ctx), castIndex, () => Date.now());
     this.inspect = inspectReporter(ctx, env, "Room", () => ctx.id.name, (detail) => this.inspectState(detail));
     // The World Map's live layer (world-report.js): who stands where, told to WorldWatch as it changes.
     this.world = this.copy ? NO_WORLD : worldReporter(ctx, env, () => this.worldView());

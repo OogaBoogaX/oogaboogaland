@@ -1,5 +1,6 @@
 // #1482, docs/island-crowd.md. One bounded, in-process minute of island inputs, plus a separate voice forecast.
 // No client connections or test credentials. The only destination for a frame is the Room's own parser.
+import { HZ, pose, roster, round } from "../worker/crowd/paths.js";
 import { createHash } from "node:crypto";
 import { parseArgs } from "node:util";
 import { pathToFileURL } from "node:url";
@@ -8,9 +9,6 @@ import { CONTROL_BURST, CONTROL_FRAMES, CONTROL_HZ, flooding, MAX_PLAYERS, MOVE_
 import { control, exchange, meter, settlement, start, validPlan } from "../worker/src/crowd-budget.js";
 import { COST_PER_GB, egressGB } from "./ooga-chat-capacity.mjs";
 
-const ROLES = { social: 50, walking: 40, running: 25, gorilla: 15, jetpack: 15, prop: 15, duel: 10, spectator: 20, traveller: 10 };
-const CLIENTS = { protocol: 160, media: 35, browser: 5 };
-const HZ = 10; // net.js POSE_MS
 const PHASES = { arrive: 10, gather: 8, hold: 12, scatter: 8, cross: 6, reconnect: 5, quiet: 6, drain: 5 };
 const LIMITS = { seconds: 60, frames: 700000, bytes: 100000000, networkBytes: 0, spendUsd: 0 };
 
@@ -25,57 +23,6 @@ const options = (args) => {
   if (!/^\d{1,10}$/.test(values.seed) || seed > 0xffffffff) throw new Error("Expected an unsigned 32-bit seed");
   if (!["steady", "burst"].includes(values.arrival)) throw new Error("Choose steady or burst arrivals");
   return { players, seed, arrival: values.arrival };
-};
-
-// Apportion the 200-player reference mix by largest remainder. Shuffle clients independently of roles.
-const mix = (weights, count, random) => {
-  const rows = Object.entries(weights).map(([name, n]) => ({ name, quota: n * count / 200 }));
-  const slots = rows.flatMap(({ name, quota }) => Array(Math.floor(quota)).fill(name));
-  rows.sort((a, b) => b.quota % 1 - a.quota % 1);
-  for (let i = 0; slots.length < count; i++) slots.push(rows[i].name);
-  for (let i = count - 1; i > 0; i--) {
-    const j = Math.floor(random() * (i + 1));
-    [slots[i], slots[j]] = [slots[j], slots[i]];
-  }
-  return slots;
-};
-
-const roster = ({ players, seed }) => {
-  const random = () => (seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 4294967296;
-  const roles = mix(ROLES, players, random), clients = mix(CLIENTS, players, random);
-  // Pair duel slots. An odd player at a smaller size watches instead.
-  const crowd = [];
-  let partner;
-  for (let i = 0; i < players; i++) {
-    const p = { id: i + 1, client: clients[i], role: roles[i], angle: random() * 2 * Math.PI,
-      radius: 12 + random() * 4, direction: random() < 0.5 ? -1 : 1, zone: OUTSIDE, online: false };
-    if (p.role === "duel") {
-      if (partner) { partner.pair = p.id; p.pair = partner.id; partner = null; }
-      else partner = p;
-    }
-    crowd.push(p);
-  }
-  if (partner) partner.role = "spectator";
-  return crowd;
-};
-
-const round = (n) => Math.round(n * 1000) / 1000;
-const speed = { social: 0, walking: 2, running: 5, gorilla: 3, jetpack: 4, prop: 1, duel: 2, spectator: 0, traveller: 3 };
-
-// Synthetic rings around the pile. Feet and presentation fields only, without collisions or game actions.
-const pose = (p, phase, tick) => {
-  const s = tick / HZ;
-  if (phase === "gather") p.radius -= 1 / HZ;
-  if (phase === "scatter") p.radius += 1 / HZ;
-  const pace = speed[p.role];
-  p.angle += p.direction * pace / (HZ * p.radius);
-  const a = p.angle, jet = p.role === "jetpack", jump = p.role === "running" && s % 4 < 1;
-  const height = jet ? 2 - 2 * Math.cos(s) : jump ? 4 * (s % 1) * (1 - s % 1) : 0;
-  const frame = { t: "pose", x: round(Math.sin(a) * p.radius), y: round(height), z: round(Math.cos(a) * p.radius),
-    yaw: round(a + (pace ? p.direction * Math.PI / 2 : Math.PI)) };
-  if (jet) frame.j = height > 0.1 ? 7 : 1;
-  if (p.role === "gorilla") frame.g = [8, pace, round(s * pace), 0, 0, 0];
-  return JSON.stringify(frame);
 };
 
 const bucket = (tokens, at) => ({ tokens, at });

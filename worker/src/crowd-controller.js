@@ -8,7 +8,7 @@ import { control, exchange, expire, observe, record, settlement, start, supervis
 
 const NAME = "campaign", KEY = "run";
 const BINDINGS = new Set(["ENVIRONMENT", "SITE_ORIGIN", "CROWD_CONTROLLER", "CROWD_GUARD", "CROWD_CLEANUP", "CROWD_GRANT"]);
-const ACTIONS = new Set(["start", "status", "heartbeat", "hold", "gather", "scatter", "cross", "reconnect", "drain", "stop"]);
+const ACTIONS = new Set(["start", "status", "heartbeat", "hold", "gather", "scatter", "cross", "reconnect", "quiet", "drain", "stop"]);
 const deny = () => new Response("Not found", { status: 404, headers: { "cache-control": "no-store" } });
 
 const grant = env => {

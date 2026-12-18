@@ -30,9 +30,9 @@ export function fixtureDriver(controller, rooms, firstLease, micros) {
 
   // Bound all RPC waits to the current slice. If a late upgrade succeeds
   // after cancellation its Room also fences the socket at the lease deadline.
-  async function attach(next) {
+  async function attach(next, replace) {
     if (ended || next?.run !== run || next.machine !== machine || next.first !== first || next.end !== end ||
-        next.first < 0 || next.end > 1000 || next.end <= next.first || next.serial <= (lease?.serial || 0))
+        next.issued > Date.now() || next.first < 0 || next.end > 1000 || next.end <= next.first || next.serial <= (lease?.serial || 0))
       throw new Error("Invalid lease");
     lease = next;
     media.clear();
@@ -49,6 +49,7 @@ export function fixtureDriver(controller, rooms, firstLease, micros) {
       const keep = [];
       for (const { slot, ticket } of batch.items) {
         if (ended) throw new Error("Expired lease");
+        if (replace?.(slot, next)) remove(slot);
         if (peers.has(slot)) { keep.push({ slot, ticket }); continue; }
         const response = await room.fetch(new Request(CROWD_ORIGIN + "/fixture", { headers: {
           Upgrade: "websocket", "x-run": run, "x-machine": String(machine), "x-slot": String(slot),
@@ -59,7 +60,7 @@ export function fixtureDriver(controller, rooms, firstLease, micros) {
         peers.set(slot, ws);
         opened++;
         ws.addEventListener("close", () => { if (peers.get(slot) === ws) stop(); });
-        ws.addEventListener("error", stop);
+        ws.addEventListener("error", () => { if (peers.get(slot) === ws) stop(); });
         ws.addEventListener("message", event => {
           if (typeof event.data !== "string") return;
           const message = JSON.parse(event.data);
@@ -74,7 +75,7 @@ export function fixtureDriver(controller, rooms, firstLease, micros) {
     if (ended || !meter.occupancy(peers.size)) throw new Error("Generator stopped");
   }
 
-  async function advance(want, lagMs) {
+  async function advance(want, lagMs, replace) {
     if (busy || ended) return false;
     busy = true;
     let timeout;
@@ -89,7 +90,7 @@ export function fixtureDriver(controller, rooms, firstLease, micros) {
         next = await Promise.race([controller.reserve(request), deadline]);
         if (!next) { stop(); return false; }
       }
-      await Promise.race([attach(next), deadline]);
+      await Promise.race([attach(next, replace), deadline]);
       return true;
     } catch { stop(); return false; }
     finally { clearTimeout(timeout); busy = false; }
@@ -97,6 +98,7 @@ export function fixtureDriver(controller, rooms, firstLease, micros) {
 
   return {
     advance, stop,
+    window() { return { issued: lease.issued, until: lease.until, phase: lease.phase }; },
     async audio(slot, options) {
       if (ended || busy || !peers.has(slot) || media.has(slot) || !options) return null;
       media.add(slot);
