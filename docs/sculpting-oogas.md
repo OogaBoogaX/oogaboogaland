@@ -6,6 +6,30 @@ Use this guide when a drawing needs a custom mesh or something looks right from
 only one angle. The examples come from two sculpted Oogas, one broad and one
 slim. Keep the player’s own silhouette, expression and style.
 
+## Try both studies
+
+From the repository root, run the local Studio with the examples enabled.
+
+```sh
+npm run character:studio -- --studies
+```
+
+Choose **Ooga Study Male** or **Ooga Study Female** in the character list.
+To start with the slim study, run
+`npm run character:studio -- ooga-study-female --studies`.
+Add `--no-open` to print the address without opening a browser.
+Press **1** for the club, **2** for the rifle, **X** to switch between
+carry and combat and **J** for the jetpack. Walk with **W A S D** and
+try the **Bed** and **Hammock** buttons. Use **Free cam** for low angles.
+
+The examples use fixed sample identities for their stones. They load only
+with this flag and leave the shared defaults and contributor files alone.
+Edit [the sculpt](../scripts/ooga-studies/sculpt.js) for shape and colour or
+[the Studio rig](../scripts/ooga-studies/rig.js) for joint fit, cloth and
+grips. Saving reloads the preview. If either file goes missing or fails
+the syntax check, the server keeps the last pair that parsed until you
+fix the file. Stop the server with **Ctrl+C**.
+
 **What travels with a character?** A character can supply shapes, colours,
 pivots, measurements and supported poses. Use the stock body or
 [Body Frame V2](make-your-ooga.md#body-frame-v2) where it fits. The studies also
@@ -82,7 +106,7 @@ palm against the cuff at full extension and the shoulder at full lift.
 | Idle and release | Fingers relax toward the thigh. The thumb stays on the correct side. Check the free hand during a swing too. |
 | Club | Put the wrapped handle through the palm on a straight axis, heavy end up. Allow for the leather thickness. Check the butt below the hand and the full swing. |
 | Rifle carry | In the study the right hand holds the stock and the left supports the wood up front. Follow each forearm straight into its palm. |
-| Rifle combat | In the study the right hand holds the pistol grip and the left drops free. Only the index finger reaches the trigger. Check the guard, recoil, reload and return to carry. |
+| Rifle combat | In the study the right hand holds the pistol grip and the left drops free. Only the index finger reaches the trigger. Fit the fingers and elbows after the camera updates the aim. Check the guard, recoil, reload and return to carry. |
 
 ## Hair and clothing from both sides
 
@@ -160,8 +184,10 @@ Check the nose and cheek from the side. The studies lie face down with
 palms up when prone. On either side stack the legs with a slight knee
 offset, support the lower arm and let the upper arm fall toward the ribs.
 Check wrists against the face, chest and other arm. Repeat in the hammock.
-Switch from third person to first and back while reclining, then stand
-and re-equip the gear. Look for an inherited camera roll or a stuck limb.
+Roll over in first person. Fit the head to the pillow before the camera
+reads it each frame so the view stays with the head throughout the roll.
+Switch back to third person while reclining, then stand and re-equip the
+gear. Look for an inherited camera roll or a stuck limb.
 
 ## Compare the result
 

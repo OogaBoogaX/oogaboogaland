@@ -29,6 +29,8 @@
   const { clamp } = math;
   const { createNode, addChild, removeChild, createCamera, stepTweens, tweenCount, traverseVisible } = BL.scene;
   const params = new URLSearchParams(location.search);
+  // The local --studies server alone supplies these two examples.
+  const studies = BL.oogaStudy;
   const COARSE = window.matchMedia("(pointer: coarse)").matches;
   const WATCH = params.get("watch") === "1", STORE = "ooga-studio", STAND_IN = "studio-stand-in";
   // The pad: a round lawn in metre rings, `WALL` how far out feet go. Its furniture keeps to the middle; the outer
@@ -935,6 +937,7 @@
         // A revision published since this Ooga was built goes on first (character-live.js).
         BL.characterLive?.refresh(cave);
         const dressed = BL.characterWardrobe.apply(cave, worn);
+        studies?.fitSkirt(cave);
         if (!BL.characterEquipment.apply(cave, chosen, size)) view.status.textContent = "This character needs a hat fitting before it can wear this selection.";
         else if (!dressed) view.status.textContent = "These pieces could not be put on this Ooga. Try again.";
         // What the editors allow follows the build now worn (a female face takes no beard).
@@ -1245,7 +1248,7 @@
   };
   const fillPanel = (name, built, signal) => {
     const fill = ++panelFill, row = BL.characters.get(name) || {}, look = row.look || {}, dress = row.dress || {};
-    panel.who.textContent = row.studio ? `${name} · no file yet` : `${row.display || name} · src/characters/${name}.js`;
+    panel.who.textContent = studies && row.study ? `${row.display} · scripts/ooga-studies/` : row.studio ? `${name} · no file yet` : `${row.display || name} · src/characters/${name}.js`;
     panel.fill.style.width = "0%";
     panel.size.textContent = "";
     panel.note.textContent = "";
@@ -1286,6 +1289,11 @@
       for (const [part, words] of BUILDS) if (built.parts[part]) builds.push(item("", part === "dog" && built.parts.dog.legs ? "A pet that walks on four legs" : words));
     } else builds.push(item("", "Its build threw: the foot of the page says where"));
     panel.groups.replaceChildren(...group("Look", looks), ...group("Voice", lines), ...group("Custom code", hooks), ...group("Builds", builds));
+    if (studies && row.study) {
+      panel.size.textContent = "Local study";
+      panel.note.textContent = "This example uses the Studio rig and a sample LifeHash. It has no contributor file.";
+      return;
+    }
     if (row.studio) { showSize(null, 0); return; }
     if (!WATCH) {
       panel.size.textContent = "Size unknown here";
@@ -1484,6 +1492,7 @@
     footsteps = BL.footsteps.create(null, () => "grass");
     pilot.bind(shared);
     cave = crew.cavemen.get(entry.name);
+    studies?.fitSkirt(cave);
     crew.configureWeapon(cave, 0, "unlimited");
     crew.setJetpackOwnership(cave, true, hubModels.jetpack(), hubModels.jetFlame());
     Object.assign(hooks, {
@@ -1526,6 +1535,7 @@
     light();
     // Restore the held weapon while standing: the crew refuses weapon changes once in bed or a hammock.
     if (saved && saved.held) pilot.weaponMode(saved.held);
+    else if (!saved && studies && cave.parts.loin?.studyWrap) pilot.weaponMode(1);
     // On its feet it stands where it stood, if that spot is still clear.
     if (saved && saved.place === "stand" && walkable(saved.x, saved.z, saved.x, saved.z, 0, cave.bodyHeight, cave)) stand(saved.x, saved.z, saved.heading);
     else place(saved ? saved.place : "stand");
@@ -1585,7 +1595,15 @@
     }
     fx.update(dt, elapsed);
     stepTweens(dt);
+    // The lying camera reads the posed head, including during a roll.
+    const study = studies && cave.parts.loin?.studyWrap;
+    if (study) studies.restPose(cave);
     pilot.update(dt);
+    // Aiming poses the weapon again. Fit the grip and elbows to that final pose.
+    if (study) {
+      studies.poseStudio(cave, dt);
+      if (!free.on) studies.clearFeet(cave, pilot, camera);
+    }
     if (free.on) flyFree(dt);
   };
   const overlay = (dt) => fx.drawOverlay(dt, drawExtra);

@@ -5,6 +5,7 @@
 //
 //   npm run character:studio -- <handle>            serve, and open the browser
 //   npm run character:studio -- <handle> --no-open  serve only, and print the address
+//   npm run character:studio -- --studies           add two local sculpted examples to the picker
 //   PORT=4300 npm run character:studio -- <handle>  ask for a port (the next free one is taken otherwise)
 //
 // It serves the source tree from this machine alone (127.0.0.1) with every live feed off, and nothing leaves it.
@@ -17,7 +18,7 @@
 import { spawn } from "node:child_process";
 import { existsSync, readFileSync, readdirSync, statSync, watch } from "node:fs";
 import { createServer } from "node:http";
-import { dirname, extname, join, normalize, sep } from "node:path";
+import { basename, dirname, extname, join, normalize, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { Script } from "node:vm";
 import { describe } from "./character-check.mjs";
@@ -25,7 +26,10 @@ import { writeCharacters } from "./characters.mjs";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 const src = join(root, "src"), characters = join(src, "characters"), bundle = join(src, "js", "characters.gen.js");
-const args = process.argv.slice(2), named = args.find((arg) => !arg.startsWith("--"));
+const args = process.argv.slice(2), studies = args.includes("--studies");
+const named = args.find((arg) => !arg.startsWith("--")) || (studies && "ooga-study-male");
+const studyDir = join(root, "scripts", "ooga-studies");
+const examples = ["sculpt.js", "rig.js"];
 if (!named || !/^[A-Za-z0-9-]{1,39}(:slim)?$/.test(named)) {
   console.error("Name the character: npm run character:studio -- <handle>   (a handle is letters, digits and hyphens; <handle>:slim shows a new Ooga's female build)");
   process.exit(1);
@@ -44,11 +48,16 @@ const TYPES = {
 const started = Date.now();
 let edits = 0, error = "", note = "", count = 0;
 const fileOf = (name) => join(characters, `${name}.js`);
-// A character file's syntax, without running it: "" when it parses.
-const parses = (file) => {
-  try { new Script(readFileSync(file, "utf8"), { filename: file }); return ""; } catch (e) {
+// Check syntax without running the file. Keep the exact source checked for the local studies.
+const parses = (file, sources) => {
+  try {
+    const source = readFileSync(file, "utf8");
+    new Script(source, { filename: file });
+    if (sources) sources.set(basename(file), source);
+    return "";
+  } catch (e) {
     const at = /:(\d+)\n/.exec(String(e.stack || ""));
-    return `${file.slice(characters.length + 1)}${at ? ` line ${at[1]}` : ""}: ${e.message}`;
+    return `${basename(file)}${at ? ` line ${at[1]}` : ""}: ${e.message}`;
   }
 };
 const read = (file) => {
@@ -75,6 +84,7 @@ const rebuild = (changed) => {
 };
 rebuild(null);
 if (existsSync(fileOf(handle))) read(fileOf(handle));
+else if (studies && /^ooga-study-(male|female)$/.test(handle)) console.log("Showing the local sculpted Ooga studies.");
 else console.log(`${handle}.js is not in src/characters yet: showing the Ooga ${handle} gets by default${slim ? ", in the female build" : ""}.`);
 
 // Every save under src/ reloads the page; one in src/characters joins the bundle again first. Editors write a file in
@@ -93,6 +103,27 @@ watch(src, { recursive: true }, (event, name) => {
     if (!error) edits++;
   }, 100);
 });
+
+// Publish the pair together. During a rename or a broken save, keep serving the last working pair.
+let studySources = new Map(), studyError = "";
+if (studies) {
+  const loadStudies = () => {
+    const next = new Map();
+    for (const name of examples) {
+      studyError = parses(join(studyDir, name), next);
+      if (studyError) { console.log(`Not reloaded: ${studyError}`); return; }
+    }
+    studySources = next;
+    edits++;
+  };
+  loadStudies();
+  let timer;
+  watch(studyDir, (event, name) => {
+    if (name && !examples.includes(name)) return;
+    clearTimeout(timer);
+    timer = setTimeout(loadStudies, 100);
+  });
+}
 
 const send = (res, status, type, body) => {
   res.writeHead(status, { "content-type": type, "cache-control": "no-store", "x-content-type-options": "nosniff" });
@@ -120,7 +151,14 @@ const boot = `// The character studio's first script (scripts/character-studio.m
 `;
 // The page itself, with that script ahead of every other.
 const page = () => {
-  const html = readFileSync(join(src, "index.html"), "utf8"), at = html.indexOf("<script");
+  let html = readFileSync(join(src, "index.html"), "utf8");
+  if (studySources.size) {
+    // Register after the real cast and before contributors builds its roster.
+    const bundle = '<script src="js/characters.gen.js"></script>';
+    if (!html.includes(bundle)) throw new Error("index.html: no character bundle");
+    html = html.replace(bundle, bundle + examples.map((file) => `\n    <script src="/__studio/${file}"></script>`).join(""));
+  }
+  const at = html.indexOf("<script");
   if (at < 0) throw new Error("index.html: no script tag found");
   return `${html.slice(0, at)}<script src="/__studio/boot.js"></script>\n    ${html.slice(at)}`;
 };
@@ -131,9 +169,12 @@ const server = createServer((req, res) => {
   if (req.method !== "GET" && req.method !== "HEAD") return send(res, 405, "text/plain; charset=utf-8", "Method not allowed");
   let url, path;
   try { url = new URL(req.url, `http://${HOST}`); path = decodeURIComponent(url.pathname); } catch { return send(res, 400, "text/plain; charset=utf-8", "Bad request"); }
-  if (path === "/__studio/version") return send(res, 200, TYPES[".json"], JSON.stringify({ version: `${started}-${edits}`, error, note, count }));
+  if (path === "/__studio/version") return send(res, 200, TYPES[".json"], JSON.stringify({ version: `${started}-${edits}`, error: error || studyError, note, count }));
   if (path === "/__studio/reading") return send(res, 200, TYPES[".json"], JSON.stringify(reading(url.searchParams.get("character") || "")));
   if (path === "/__studio/boot.js") return send(res, 200, TYPES[".js"], boot);
+  for (const [file, source] of studySources) {
+    if (path === "/__studio/" + file) return send(res, 200, TYPES[".js"], source);
+  }
   // Every page address is the studio: the bare one is answered with the page, whatever its query, and the page's
   // file by name or a path with no file type (as the island's routes are) is sent on to it.
   if (path === "/") return send(res, 200, TYPES[".html"], req.method === "HEAD" ? "" : page());
@@ -160,7 +201,8 @@ server.on("error", (e) => {
 server.on("listening", () => {
   const at = `http://${HOST}:${server.address().port}/?scene=studio&character=${handle}${slim ? "&build=slim" : ""}`;
   console.log(`\nCharacter studio for ${handle}: ${at}`);
-  console.log(`Save src/characters/${handle}.js and the page reloads where it was. Ctrl+C stops it.\n`);
+  if (studies) console.log("Edit scripts/ooga-studies/ to reload the studies. Ctrl+C stops the server.");
+  else console.log(`Save src/characters/${handle}.js and the page reloads where it was. Ctrl+C stops it.\n`);
   if (!args.includes("--no-open")) open(at);
 });
 server.listen(first, HOST);

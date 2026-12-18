@@ -412,6 +412,12 @@ stops it. Its address is the studio and nothing else (the island is not there):
 `?scene=studio&character=<handle>`. A handle with no file yet shows the default Ooga,
 and `<handle>:slim` its female build.
 
+To study two worked examples, add `--studies` after the handle or run
+`npm run character:studio -- --studies` from the repository. Pick either
+[sculpted Ooga](https://github.com/OogaBoogaX/oogaboogaland/blob/rock/docs/sculpting-oogas.md#try-both-studies)
+to examine the grips, clothing and joints. Switch back to the player’s
+own character before previewing their design.
+
 - The buttons down the left side put the Ooga in each place without the walk: **Stand**,
   **Chair**, **Bed**, **Hammock**, **Fire** (sitting on the ground beside it, as the
   island's Oogas do). **1st person** looks out of its own eyes and **3rd person** from
