@@ -28,6 +28,11 @@ The two underwater floors share a separate room. Its player positions and voice 
 
 A room, game instance or Ooga Chat that puts an account out for sending far too many messages keeps its id, in memory only, to refuse it for a minute. The id goes at the next connection there after that minute, or when the instance sleeps, whichever is first.
 
+The optional staging admission check between the island and aquarium holds the
+numeric account ID in the destination Room's memory while an upgrade is pending.
+It releases the reservation on completion or failure. It writes no record to
+storage and sends no reservation list to players.
+
 ## Farmer Bill’s Provisions
 
 In connected mode the Worker sends Shopify the buyer IP for Storefront requests, including catalog refreshes and cart creation, and sends variant IDs and quantities for a cart. The merchant API does not forward OBL identities, game activity or browser cookies. OBL does not store orders or checkout links in D1. Demo mode makes no Shopify calls and collects no customer, address or payment information. The fictional delivery selection and receipt stay in memory.

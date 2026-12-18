@@ -25,6 +25,29 @@ at more doors. [#1483](https://github.com/OogaBoogaX/oogaboogaland/issues/1483)
 through [#1486](https://github.com/OogaBoogaX/oogaboogaland/issues/1486)
 cover the shared roster, voice, owner and motion contracts.
 
+### Capacity check for the existing crossing
+
+The [Room upgrade path](../worker/src/room.js) has a staging pilot behind
+`ENVIRONMENT=staging` and `DESTINATION_ADMISSION=1`. Neither deployment enables
+it. The island still orders upgrades per account. Before forwarding a descent
+it checks that the aquarium supports reservation. Both directions check identity,
+catalog availability and flood limits before the destination counts seats.
+
+The destination reserves a place in memory before asking the source to release
+the account. It counts active players, reconnect holds, hosted travellers and
+pending arrivals once each. A traveller can use their own reserved place. Two
+concurrent upgrades cannot both take the last place while the first awaits its
+peer. A full destination sends the usual `full` refusal to the incoming socket
+and leaves any existing source connection alone. Success, refusal and thrown
+errors all release the temporary reservation. Copies retain their own checks.
+
+This protects capacity refusals only. A page that already closed its socket
+still needs to reconnect. After source release, a lost reply, catalog revocation
+or process crash still needs reconciliation and a fenced retry before rollout.
+No seat here grants a suite invitation, a game chair, a body or voice access.
+To turn the pilot off, stop new transfers, let pending upgrades finish and
+remove the admission switch from both peers.
+
 **Count capacity separately.** The island's 32 movement slots cover all rows
 marked **I** together. **A** is the aquarium's separate 32, including suites.
 **C** is one hosted copy's 32. A held connection or reserved return can consume
@@ -176,7 +199,9 @@ Keep existing participants on their authoritative sessions while traffic drains.
 ## Local evidence and limits
 
 Run `npm run build:worker-data` and then
-`node --test worker/test/destination-ownership.test.mjs`. The checks use the
+`node --test worker/test/destination-ownership.test.mjs worker/test/destination-admission.test.mjs`.
+The admission contracts use two real Room instances on a local simulated host.
+The routing checks use the
 [page route list](../src/js/routes.js), real Worker dispatch with local recording
 bindings, host registry, public and private directories, zone and voice rules,
 Sphere and suite addresses, Studio gates, every Valhodl frame and copy allowlists.

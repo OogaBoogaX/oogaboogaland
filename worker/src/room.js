@@ -128,6 +128,9 @@ export class Room extends DurableObject {
     this.catalogGeneration = 0;
     this.catalogRoster = null;
     this.joins = new Map();
+    // Staging pilot only. One pending seat per incoming account, scoped to the
+    // upgrade itself. A hosted copy has its own membership and admission rules.
+    this.arrivals = !this.copy && env.ROOM && env.ENVIRONMENT === "staging" && env.DESTINATION_ADMISSION === "1" ? new Set() : null;
     this.chat = chatLog();
     this.chatId = 0;
     this.chatAccepted = new Map();
@@ -1192,12 +1195,17 @@ export class Room extends DurableObject {
     if (prior) try { await prior; } catch { /* the next upgrade can still proceed */ }
     const aquarium = this.env.ROOM.getByName("emberden-aquarium");
     if (new URL(request.url).searchParams.get("zone") === "emberden-aquarium") {
-      await this.replacePlayer(who.id);
+      // With the pilot on, only the destination can release the old owner.
+      // Refuse an unmatched peer instead of accidentally opening two seats.
+      if (!this.arrivals) await this.replacePlayer(who.id);
+      else if (!await aquarium.destinationReady()) return new Response("Admission unavailable", { status: 503 });
       return aquarium.fetch(request);
     }
-    await aquarium.replacePlayer(who.id);
+    if (!this.arrivals) await aquarium.replacePlayer(who.id);
     return this.acceptPlayer(request, who);
   }
+
+  destinationReady() { return this.aquarium && !!this.arrivals; }
 
   async replacePlayer(id) {
     const p = this.players.get(id);
@@ -1209,9 +1217,34 @@ export class Room extends DurableObject {
     // Put out for flooding (protocol.js): back once it has waited.
     if (this.floods.has(who.id, Date.now())) return new Response("Too many messages", { status: 429 });
     if (this.aquarium && this.env.ROOM) await this.refreshCommons();
+    if (!this.arrivals) return this.openPlayer(request, who);
+
+    // Reserve without yielding. A held connection and a traveller's return
+    // already occupy a seat, including while that account is being replaced.
+    if (this.arrivals.has(who.id)) return new Response("Upgrade pending", { status: 409 });
+    let used = this.players.size + copyRoom.awayOthers(this, who.id);
+    if (this.players.has(who.id)) used--;
+    for (const id of this.arrivals) if (!this.players.has(id) && !this.away.has(id)) used++;
+    if (used >= MAX_PLAYERS) return this.openPlayer(request, who, true);
+    this.arrivals.add(who.id);
+    try {
+      await this.env.ROOM.getByName(this.aquarium ? "island" : "emberden-aquarium").replacePlayer(who.id);
+      return await this.openPlayer(request, who);
+    } finally { this.arrivals.delete(who.id); }
+  }
+
+  refuseFull(who, client, server) {
+    this.inspect.event("full", who);
+    this.send(server, { t: "kick", reason: "full" });
+    server.close(CLOSE_KICK, "full");
+    return new Response(null, { status: 101, webSocket: client });
+  }
+
+  async openPlayer(request, who, full = false) {
     const pair = new WebSocketPair();
     const [client, server] = Object.values(pair);
     this.ctx.acceptWebSocket(server, [String(who.id)]);
+    if (full) return this.refuseFull(who, client, server);
     // A copy admits only the chat's speakers, on the chat's word now (room-copy.js).
     if (this.copy) {
       const { ok, reason } = await copyRoom.admit(this, who.id);
@@ -1247,12 +1280,7 @@ export class Room extends DurableObject {
       return new Response(null, { status: 101, webSocket: client });
     }
     // Seats kept for travellers in a chat's copy count as taken, but never against the traveller's own return.
-    if (this.players.size + copyRoom.awayOthers(this, who.id) >= MAX_PLAYERS) {
-      this.inspect.event("full", who);
-      this.send(server, { t: "kick", reason: "full" });
-      server.close(CLOSE_KICK, "full");
-      return new Response(null, { status: 101, webSocket: client });
-    }
+    if (this.players.size + copyRoom.awayOthers(this, who.id) >= MAX_PLAYERS) return this.refuseFull(who, client, server);
 
     const returning = !this.copy && copyRoom.returned(this, who.id);
     const spawn = spawnPoint(this.spawnSlot++);
