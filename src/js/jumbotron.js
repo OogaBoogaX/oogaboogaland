@@ -4,17 +4,19 @@
 // jumbotron-data.js is that bake (oogatron schema 3, from /v2/stats), generated and never edited.
 //
 // The hub board is a cached cabinet with bitmap views: the recent-contributions feed, org totals
-// with issue counts, per-repo totals and per-repo commit/PR/review/comment leaderboards. The
-// main rotation shows only org panels. Popup readers show org, combined selected-repo, or single-repo
-// panels according to their own filters. Navigation is mounted on the frame in cave-sign style:
-// paper-white block chevrons on the side rails page, and one clickable indicator dot per slide on
+// with issue counts, per-repo totals and leaderboards. The totals chart highlights the latest
+// reported week. The main rotation shows only org panels. Popup readers show org, combined
+// selected-repo, or single-repo panels according to their own filters. Navigation is mounted on
+// the frame in cave-sign style: paper-white block chevrons on the side rails page, and one dot per slide on
 // the bottom rail (the current one lit) jumps. `tapAt(worldRay)` resolves a tap through the
-// cabinet's inverted world matrix, answers `screen` for the screen itself so the hub opens the
+// cabinet's inverted world matrix, answers `screen` or `rear` for a display so the hub opens the
 // shared board dialog (`hud.openBoard`), and pages only from the rails; `prevView`, `goToView` and
 // `boardToWorld` do the rest, and any manual change restarts the auto-rotate timer. `canvas`,
 // `version`, `index`, `count`, `caption` and `goToView` are all that dialog reads.
 // `refreshData` accepts a live payload; a stable curved surface samples the repainted canvas, so refreshes
-// change one texture revision without rebuilding meshes. The module itself never fetches.
+// change one texture revision without rebuilding meshes. Hosted pages can fill the baked recent list from a separate file.
+// The bridge side has its own clock and rail controls. Its close-up reads the same canvas,
+// following Merge Rock's existing feed without touching the front readers or their filters.
 //
 // Its 5x7 alphabet is jumbotron-font.js's, exported again under `text`.
 (() => {
@@ -26,16 +28,17 @@
 
   // Palette extracted from this world's own materials (see oogatron Phase 4).
   const PALETTE = {
-    screenBg: "#0a0c0a",
-    grid: "#131912",
-    text: "#f3efe4",
-    dim: "#a6a6a2",
-    accent: "#d8892b",
+    screenBg: "#050808",
+    grid: "#131e1d",
+    track: "#2a3936",
+    text: "#fffdf4",
+    dim: "#ceddd8",
+    accent: "#ffb34f",
     commits: "#46ff70",
     prs: "#3fd1c5",
-    reviews: "#6f9fca",
+    reviews: "#88bcff",
     comments: "#f5c542",
-    issues: "#e5533d",
+    issues: "#ff7967",
     plank: "#a9773f",
     woodDark: "#5c4425",
     nail: "#3a2a18",
@@ -109,80 +112,88 @@
     };
   };
 
-  const WORLD_CANVASES = new WeakMap();
   const clearBoard = (ctx, resolution = 1) => {
-    const worldCanvas = WORLD_CANVASES.get(ctx.canvas);
-    if (worldCanvas) worldCanvas.resolution = resolution;
-    if (!worldCanvas && (ctx.canvas.width !== BOARD_W * resolution || ctx.canvas.height !== BOARD_H * resolution)) {
+    if (ctx.canvas.width !== BOARD_W * resolution || ctx.canvas.height !== BOARD_H * resolution) {
       ctx.canvas.width = BOARD_W * resolution;
       ctx.canvas.height = BOARD_H * resolution;
     }
-    if (worldCanvas) { ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.clearRect(0, 0, ctx.canvas.width, ctx.canvas.height); }
     ctx.setTransform(resolution, 0, 0, resolution, 0, 0);
-    if (!worldCanvas) { ctx.fillStyle = PALETTE.screenBg; ctx.fillRect(0, 0, BOARD_W, BOARD_H); }
+    ctx.fillStyle = PALETTE.screenBg;
+    ctx.fillRect(0, 0, BOARD_W, BOARD_H);
   };
-  const header = (ctx, title, right) => {
-    // Repo names can outrun the board (25 glyphs > 192px beside the week label),
-    // so every header title truncates to the room the right label leaves.
-    const roomForTitle = BOARD_W - 6 - (right ? measureText(right, 1) + 4 : 0);
-    drawText(ctx, fitText(title, roomForTitle, 1), 3, 3, PALETTE.accent, 1);
-    if (right) drawText(ctx, right, BOARD_W - 3 - measureText(right, 1), 3, PALETTE.dim, 1);
-    ctx.fillStyle = PALETTE.dim;
-    ctx.fillRect(0, 12, BOARD_W, 1);
+  // Keep both ends of long handles and repository names so shared prefixes stay distinguishable.
+  const shortLabel = (text, width) => {
+    const fit = fitText(text, width, 1);
+    return fit === text ? text : fit.slice(0, -5) + ".." + text.slice(-3);
+  };
+  const countText = n => String(n).replace(/\B(?=(\d{3})+(?!\d))/g, ",");
+  const rightText = (ctx, text, x, y, color, scale = 1) =>
+    drawText(ctx, text, x - measureText(text, scale), y, color, scale);
+  const emptyBoard = (ctx, text) => drawText(ctx, text, Math.round((BOARD_W - measureText(text)) / 2), 50, PALETTE.dim);
+  const header = (ctx, title, right, color = PALETTE.accent) => {
+    ctx.fillStyle = PALETTE.grid;
+    ctx.fillRect(0, 0, BOARD_W, 13);
+    ctx.fillStyle = color;
+    ctx.fillRect(0, 0, 2, 13);
+    drawText(ctx, title, 6, 3, color);
+    rightText(ctx, right, BOARD_W - 4, 3, PALETTE.dim);
   };
 
   // Shared body for the org (Live Wire) and per-repo totals boards:
   // headline counts left, weekly activity sparkline right.
-  const renderTotalsBoard = (ctx, title, right, totals, weeklyTotals) => {
-    // Five bitmap pixels per board unit make each 1.4-unit glyph pixel exactly 7 square pixels.
-    const resolution = 5, textPixel = 7;
+  const renderTotalsBoard = (ctx, scope, totals, weeklyTotals) => {
+    const resolution = 5, spark = weeklyTotals.slice(-10);
     clearBoard(ctx, resolution);
-    header(ctx, title, right);
+    const week = spark.length ? shortLabel(spark[spark.length - 1].week, 72) : "";
+    header(ctx, `${shortLabel(scope, BOARD_W - 58 - measureText(week))} TOTALS`, week);
     const rows = [
       ["CONTRIBUTORS", totals.contributors, PALETTE.accent],
       ["COMMITS", totals.commits, PALETTE.commits],
-      ["PRS", totals.prs, PALETTE.prs],
+      ["PULL REQUESTS", totals.prs, PALETTE.prs],
       ["REVIEWS", totals.reviews, PALETTE.reviews],
       ["ISSUES", totals.issues, PALETTE.issues],
       ["COMMENTS", totals.comments, PALETTE.comments]
     ];
-    // Draw the same 5x7 glyphs on whole bitmap pixels so their edges stay sharp.
-    ctx.setTransform(1, 0, 0, 1, 0, 0);
-    let y = 18;
-    for (const [label, value, color] of rows) {
-      drawText(ctx, label, 4 * resolution, y * resolution, PALETTE.dim, textPixel);
-      const v = String(value);
-      drawText(ctx, v, 200 * resolution - measureText(v, textPixel), y * resolution, color, textPixel);
-      y += 15;
+    // Use the whole width when a contributor filter rules out a weekly series.
+    const edge = spark.length ? 153 : BOARD_W - 6;
+    for (let i = 0; i < rows.length; i++) {
+      const [label, value, color] = rows[i], y = 18 + 15 * i, v = countText(value);
+      ctx.fillStyle = color;
+      ctx.fillRect(4, y, 2, 10);
+      const size = Math.min(1.4, Math.floor(51 * resolution / measureText(v)) / resolution);
+      drawText(ctx, label, 10, y + 1, PALETTE.text, 1.2);
+      rightText(ctx, v, edge, y + Math.round((10 - 7 * size) / 2), color, size);
     }
-    ctx.setTransform(resolution, 0, 0, resolution, 0, 0);
-    const spark = weeklyTotals.slice(-10);
     if (spark.length > 0) {
-      const maxV = Math.max(...spark.map((w) => w.total), 1);
-      const chartW = 30, bx = BOARD_W - 2 - chartW, baseY = 103, maxH = 55;
-      spark.forEach((w, i) => {
-        const h = Math.max(1, Math.round(w.total / maxV * maxH));
-        const x0 = bx + Math.floor(i * chartW / spark.length);
-        const x1 = bx + Math.floor((i + 1) * chartW / spark.length);
-        ctx.fillStyle = i === spark.length - 1 ? PALETTE.accent : PALETTE.commits;
-        ctx.fillRect(x0, baseY - h, x1 - x0 - 1, h);
-      });
+      const peak = Math.max(...spark.map(w => w.total), 1), latest = countText(spark[spark.length - 1].total);
+      ctx.fillStyle = PALETTE.grid;
+      ctx.fillRect(160, 17, 77, 87);
+      drawText(ctx, "WEEKLY", 165, 22, PALETTE.dim);
+      drawText(ctx, "ACTIVITY", 165, 32, PALETTE.dim);
+      drawText(ctx, latest, 165, 44, PALETTE.accent, Math.min(1.6, Math.floor(67 * resolution / measureText(latest)) / resolution));
+      ctx.fillStyle = PALETTE.track;
+      for (let y = 63; y <= 99; y += 12) ctx.fillRect(165, y, 67, 1);
+      for (let i = 0; i < spark.length; i++) {
+        const h = spark[i].total ? Math.max(1, Math.round(spark[i].total / peak * 36)) : 0;
+        ctx.fillStyle = i === spark.length - 1 ? PALETTE.accent : PALETTE.prs;
+        if (h) ctx.fillRect(227 - (spark.length - 1 - i) * 7, 99 - h, 5, h);
+      }
     }
     return false;
   };
 
   const renderTotals = (ctx, model, params) =>
-    renderTotalsBoard(ctx, params?.scope === "multi" ? "MULTI TOTALS" : model.filtered ? "FILTERED TOTALS"
-      : `${(model.org || "OOGABOOGAX").toUpperCase()} TOTALS`, model.latestWeek || "", model.totals, model.weeklyTotals);
+    renderTotalsBoard(ctx, params?.scope === "multi" ? "MULTI" : model.filtered ? "FILTERED"
+      : (model.org || "OOGABOOGAX").toUpperCase(), model.totals, model.weeklyTotals);
 
   const renderRepo = (ctx, model, params) => {
     const repo = model.repos.find((r) => r.name === (params && params.name)) || model.repos[0];
     if (!repo) {
       clearBoard(ctx);
-      drawText(ctx, "NO REPOS", 58, 48, PALETTE.dim, 1);
+      emptyBoard(ctx, "NO REPOS");
       return false;
     }
-    return renderTotalsBoard(ctx, `${repo.name.toUpperCase()} TOTALS`, model.latestWeek || "", repo.totals, repo.weeklyTotals);
+    return renderTotalsBoard(ctx, repo.name.toUpperCase(), repo.totals, repo.weeklyTotals);
   };
 
   const renderLeaderboard = (ctx, model, params) => {
@@ -192,21 +203,24 @@
     const board = (repo ? repo.leaderboards : model.leaderboards)[type] || [];
     const color = PALETTE[type] || PALETTE.accent;
     clearBoard(ctx);
-    header(ctx, `${repo ? repo.name.toUpperCase() + " " : params?.scope === "multi" ? "MULTI " : ""}TOP ${type.toUpperCase()}`, model.latestWeek || "");
+    const scope = repo ? repo.name : params?.scope === "multi" ? "MULTI" : model.filtered ? "FILTERED" : model.org;
+    header(ctx, `TOP ${type.toUpperCase()}`, shortLabel(scope.toUpperCase(), 128), color);
     const top = board.slice(0, 7);
+    if (!top.length) emptyBoard(ctx, "NO ACTIVITY");
     const maxV = Math.max(...top.map((e) => e.count), 1);
-    let y = 16;
+    const barX = 119, barMax = BOARD_W - barX - 10 - Math.max(29, measureText(countText(maxV)));
     top.forEach((e, i) => {
-      const c = model.byLogin.get(e.login);
-      const label = fitText(displayLabel(c || e).toUpperCase(), 66, 1);
-      drawText(ctx, String(i + 1), 4, y, i === 0 ? PALETTE.accent : PALETTE.dim, 1);
-      drawText(ctx, label, 14, y, PALETTE.text, 1);
-      const barX = 84, barMax = BOARD_W - barX - 30;
+      const c = model.byLogin.get(e.login), y = 18 + i * 13;
+      const label = shortLabel(displayLabel(c || e).toUpperCase(), barX - 22);
+      ctx.fillStyle = i === 0 ? color : PALETTE.grid;
+      ctx.fillRect(3, y - 2, 11, 11);
+      drawText(ctx, String(i + 1), 6, y, i === 0 ? PALETTE.screenBg : PALETTE.dim);
+      drawText(ctx, label, 18, y, PALETTE.text);
+      ctx.fillStyle = PALETTE.track;
+      ctx.fillRect(barX, y + 1, barMax, 5);
       ctx.fillStyle = color;
-      ctx.fillRect(barX, y + 1, Math.max(1, Math.round(e.count / maxV * barMax)), 5);
-      const v = String(e.count);
-      drawText(ctx, v, BOARD_W - 4 - measureText(v, 1), y, color, 1);
-      y += 13;
+      if (e.count) ctx.fillRect(barX, y + 1, Math.max(1, Math.round(e.count / maxV * barMax)), 5);
+      rightText(ctx, countText(e.count), BOARD_W - 4, y, color);
     });
     return false;
   };
@@ -242,10 +256,11 @@
     return rolled;
   };
   // Short relative age for the recent feed, against wall-clock now.
-  const recentAge = (iso, nowMs) => {
-    const ms = nowMs - Date.parse(iso);
+  const recentAge = (at, nowMs) => {
+    const ms = nowMs - at;
     if (!Number.isFinite(ms) || ms < 0) return "NOW";
     const minutes = Math.floor(ms / 60000);
+    if (!minutes) return "NOW";
     if (minutes < 60) return `${minutes}M`;
     const hours = Math.floor(minutes / 60);
     if (hours < 24) return `${hours}H`;
@@ -256,28 +271,34 @@
   // Readers filter the complete history before this display limit is applied.
   const renderRecent = (ctx, model, params, nowMs) => {
     clearBoard(ctx);
-    header(ctx, params?.title || "RECENT", model.latestWeek || "");
+    // In a single-repo reader, name the project once and give that column to the handles.
+    const repoX = 79, typeX = 163, repo = params?.repo;
+    header(ctx, repo ? "RECENT / " + shortLabel(repo.toUpperCase(), 97) : params?.multi ? "MULTI RECENT" : "RECENT", "AGE");
+    if (!repo) drawText(ctx, "REPOSITORY", repoX, 3, PALETTE.dim);
+    drawText(ctx, "ACTION", typeX, 3, PALETTE.dim);
     const rows = params?.rows || model.recent;
     if (!rows.length) {
-      drawText(ctx, "NO ACTIVITY", 52, 48, PALETTE.dim, 1);
+      emptyBoard(ctx, "NO ACTIVITY");
       return false;
     }
-    const recent = rows.slice(0, 10);
     // Keep the ten-row spacing so shorter lists stay at the top.
     const step = (BOARD_H - 4 - GLYPH_H - 16) / 9;
-    for (let i = 0; i < recent.length; i++) {
-      const e = recent[i], y = Math.round(16 + i * step);
+    for (let i = 0; i < 10 && i < rows.length; i++) {
+      const e = rows[i], y = Math.round(16 + i * step);
       // A draft PR reads muted: it is announced, not landed.
       const draft = e.type === "pr" && e.draft && !(e.rolledCount > 1);
       const color = draft ? PALETTE.dim : PALETTE[TYPE_COLOR[e.type]] || PALETTE.accent;
-      drawText(ctx, fitText(displayLabel(e).toUpperCase(), 72, 1), 4, y, PALETTE.text, 1);
-      drawText(ctx, fitText(e.repo.toUpperCase(), 66, 1), 82, y, PALETTE.dim, 1);
-      const age = recentAge(e.occurredAt, nowMs);
+      if (i % 2) {
+        ctx.fillStyle = PALETTE.grid;
+        ctx.fillRect(0, y - 1, BOARD_W, 9);
+      }
+      drawText(ctx, shortLabel(displayLabel(e).toUpperCase(), repo ? 151 : 72), 6, y, PALETTE.text);
+      if (!repo) drawText(ctx, shortLabel(e.repo.toUpperCase(), 77), repoX, y, PALETTE.dim);
+      const age = recentAge(Date.parse(e.occurredAt), nowMs);
       const ageX = BOARD_W - 4 - measureText(age, 1);
       const label = draft ? "DRAFT PR" : e.type.toUpperCase() + (e.rolledCount > 1 ? "+" : "");
-      const typeX = 158, typeWidth = Math.max(1, ageX - typeX - 4);
-      const scale = e.rolledCount > 1 ? Math.min(1, typeWidth / measureText(label)) : 1;
-      drawText(ctx, e.rolledCount > 1 ? label : fitText(label, typeWidth, 1), typeX, y + (GLYPH_H * (1 - scale)) / 2, color, scale);
+      const scale = Math.min(1, (ageX - typeX - 3) / measureText(label));
+      drawText(ctx, label, typeX, y + (GLYPH_H * (1 - scale)) / 2, color, scale);
       drawText(ctx, age, ageX, y, PALETTE.dim, 1);
     }
     return false;
@@ -370,9 +391,8 @@
     return geo;
   });
 
-  // SCREEN_Z sits back of the rails' faces, just clear of the backing behind it.
-  const SCREEN_Z = 0.046;
-  const CONTENT_Z = 0.053;
+  // The opaque display sits just behind the rails.
+  const SCREEN_Z = 0.053;
 
   const pushQuad = (geo, x0, x1, y0, y1, z, color, emissive, curved = false, fit = 1) => {
     const steps = curved ? Math.max(1, Math.ceil((x1 - x0) / CURVE_STEP)) : 1;
@@ -386,8 +406,8 @@
 
   const screenGeometryFrom = (ctx, curved) => {
     const geo = { verts: [], faces: [], lines: [], castShadow: false };
-    pushQuad(geo, -SW / 2, SW / 2, -SH / 2, SH / 2, CONTENT_Z, [255, 255, 255], 0.9, curved, FX);
-    geo.imageSurface = { canvas: ctx.canvas, version: 0, rect: [-SW / 2, -SH / 2, SW, SH], background: [10, 12, 10], tessellated: curved };
+    pushQuad(geo, -SW / 2, SW / 2, -SH / 2, SH / 2, SCREEN_Z, [255, 255, 255], 1, curved, FX);
+    geo.imageSurface = { canvas: ctx.canvas, version: 0, rect: [-SW / 2, -SH / 2, SW, SH], pixelScreen: true, tessellated: curved };
     return geo;
   };
 
@@ -395,10 +415,10 @@
   // Paper-white square-pixel arrows painted flat on the side rails. Circular indicators on the bottom rail use
   // the popup's dark stone and orange selection colours. Small clearance above the wood avoids coplanar flicker.
   const CHROME_WHITE = [243, 239, 228];
-  const DOT_DARK = [45, 43, 40], DOT_ORANGE = [216, 137, 43];
+  const DOT_DARK = [38, 33, 28], DOT_ORANGE = [255, 179, 79];
   const OUTER_W = SW + 2 * BORDER, OUTER_H = SH + 2 * BORDER;
-  const CHROME_CELL = 0.027, CHROME_PIXEL = 0.0225;
-  const ARROW_Z = 0.074, DOT_Z = 0.1, DOT_SIZE = 0.05;
+  const CHROME_CELL = 0.031, CHROME_PIXEL = 0.03;
+  const ARROW_Z = 0.074, DOT_Z = 0.1;
   const RAIL_X = OUTER_W / 2 - RAIL / 2, RAIL_Y = OUTER_H / 2 - RAIL / 2;
   // 4x7 chevrons, rows top-first; mirrored for the right rail.
   const ARROW_LEFT = ["0001", "0010", "0100", "1000", "0100", "0010", "0001"];
@@ -417,11 +437,12 @@
     }
   };
   const pushDot = (geo, cx, cy, color, emissive, curved) => {
-    const base = geo.verts.length / 3, indices = [];
+    // Size marks the active page even when the orange is hard to distinguish.
+    const base = geo.verts.length / 3, indices = [], radius = emissive ? 0.041 : 0.028;
     for (let i = 0; i < 16; i++) {
       const angle = i * Math.PI / 8;
-      const x = cx + Math.cos(angle) * DOT_SIZE / 2;
-      geo.verts.push(x, cy + Math.sin(angle) * DOT_SIZE / 2, DOT_Z + curveOffset(x, curved));
+      const x = cx + Math.cos(angle) * radius;
+      geo.verts.push(x, cy + Math.sin(angle) * radius, DOT_Z + curveOffset(x, curved));
       indices.push(base + i);
     }
     geo.faces.push({ i: indices, color, emissive });
@@ -429,7 +450,7 @@
   // The dot row's geometry and hit-test share this layout; pitch shrinks so
   // the row stays clear of the corner joint plates however long the cycle.
   const dotLayout = (n) => {
-    const pitch = Math.max(0.07, Math.min(0.11, (OUTER_W - 0.8) / Math.max(1, n)));
+    const pitch = Math.max(0.07, Math.min(0.15, (OUTER_W - 0.8) / Math.max(1, n)));
     return { pitch, x0: -((n - 1) * pitch) / 2 };
   };
   const chromeGeometryFrom = (count, current, curved) => {
@@ -445,6 +466,174 @@
     return geo;
   };
 
+  // The wood ends at z = -0.23. Turn the back towards the bridge, then reverse the
+  // curvature in its own coordinates so the lettering stays right-reading.
+  const REAR_Z = -0.245;
+  const bendRear = (geometry, curved, fit) => {
+    const v = geometry.verts;
+    for (let i = 0; i < v.length; i += 3) v[i + 2] = -curveOffset(v[i] * fit, curved);
+  };
+  const mountChrome = (parent, curved, rear) => {
+    // The navigation chrome lives on the wood frame, unscaled cabinet space.
+    const chromeNode = createNode({ geometry: null });
+    addChild(parent, chromeNode);
+    let chromeCount = -1, chromeCurrent = -1;
+    const chromeVariants = [];
+    const releaseChrome = (renderer) => {
+      for (let i = 0; i < chromeVariants.length; i++) {
+        if (renderer?.releaseGeometry) renderer.releaseGeometry(chromeVariants[i]);
+        chromeNode.children[i].geometry = null;
+      }
+      chromeVariants.length = chromeNode.children.length = 0;
+      chromeNode.geometry = null; chromeCount = chromeCurrent = -1;
+    };
+    const refreshChrome = (renderer, count, current) => {
+      if (count !== chromeCount) {
+        releaseChrome(renderer);
+        for (let i = 0; i < count; i++) {
+          const geometry = chromeGeometryFrom(count, i, curved);
+          if (rear) bendRear(geometry, curved, 1);
+          chromeVariants.push(geometry);
+          // Ownership only: hidden alternatives stay live through scene parking and GPU pruning.
+          addChild(chromeNode, createNode({ geometry, visible: false }));
+        }
+        chromeCount = count;
+      }
+      // Prepare once, and idempotently again after a context restore or a scene's GPU pruning. Cycling must never
+      // create/delete buffers in a settled frame; the curved variants keep their authored normals.
+      if (renderer?.prepareGeometry) for (let i = 0; i < chromeVariants.length; i++) renderer.prepareGeometry(chromeVariants[i]);
+      if (current === chromeCurrent) return;
+      chromeCurrent = current;
+      chromeNode.geometry = chromeVariants[current];
+    };
+    return { refresh: refreshChrome, release: releaseChrome };
+  };
+
+  // One latest merge per repository. Count lit repositories, never infer a PR total from the feed.
+  const mergeRockBoard = (parent, curved) => {
+    const { REPOS, SECTIONS } = BL.repoIslandData, { state, RECENT } = BL.repoFeed;
+    const sections = SECTIONS.map(s => ({ name: s.name.toUpperCase(), color: BL.repoIslandModels.STYLES[s.id].paints[0], total: 0, lit: 0 }));
+    const projects = REPOS.map((repo, i) => {
+      const section = sections[SECTIONS.findIndex(s => s.id === repo.section)];
+      section.total++;
+      return { name: repo.name.toUpperCase(), entry: state.repos[i], section };
+    });
+    const canvas = document.createElement("canvas"), ctx = canvas.getContext("2d", { alpha: false });
+    const resolution = 4;
+    canvas.width = BOARD_W * resolution; canvas.height = BOARD_H * resolution;
+    const root = createNode({ position: { x: 0, y: 0, z: REAR_Z }, rotation: { x: 0, y: Math.PI, z: 0 } });
+    const geometry = screenGeometryFrom(ctx, curved);
+    bendRear(geometry, curved, FX);
+    const screen = createNode({ geometry, scale: { x: FX, y: FY, z: 1 } });
+    addChild(root, screen);
+    addChild(parent, root);
+    const chrome = mountChrome(root, curved, true);
+    const limit = 7, pages = Math.ceil(sections.length / limit), latest = new Array(limit);
+    const cool = "#8edefa", warm = PALETTE.accent;
+    let lit = 0, active = 0, newest = 0, minute = -1, boundary = Infinity, version = -1, status = "", last = 0, switched = 0;
+    const tally = now => {
+      lit = active = newest = 0;
+      boundary = Infinity;
+      for (const section of sections) section.lit = 0;
+      for (const project of projects) {
+        const at = project.entry.changedAt;
+        if (!at || now - at >= RECENT) continue;
+        if (now < at) { boundary = Math.min(boundary, at); continue; }
+        boundary = Math.min(boundary, at + RECENT);
+        lit++;
+        if (++project.section.lit === 1) active++;
+        // Keep just the visible rows in time order, breaking ties in catalog order.
+        let i = newest;
+        while (i && latest[i - 1].entry.changedAt < at) {
+          if (i < limit) latest[i] = latest[i - 1];
+          i--;
+        }
+        if (i < limit) latest[i] = project;
+        if (newest < limit) newest++;
+      }
+    };
+    const metric = (label, x, count, total, color) => {
+      drawText(ctx, label, x, 20, PALETTE.dim);
+      drawText(ctx, (state.read ? count : "--") + "/" + total, x, 34, color, 2.5);
+      ctx.fillStyle = PALETTE.track;
+      ctx.fillRect(x, 59, 108, 4);
+      ctx.fillStyle = color;
+      if (count) ctx.fillRect(x, 59, Math.max(1, Math.round(108 * count / total)), 4);
+    };
+    const paint = () => {
+      const page = board.index;
+      clearBoard(ctx, resolution);
+      header(ctx, page === 0 ? "MERGE ROCK" : page === 1 ? "LATEST MERGES" : "LIT BY SECTION " + (page - 1) + "/" + pages,
+        status || "LAST 24H", cool);
+      const unavailable = status === "LOADING" ? "WAITING FOR MERGE DATA" : "MERGE DATA UNAVAILABLE";
+      if (!page) {
+        metric("LIT REPOS", 6, lit, projects.length, warm);
+        metric("ACTIVE SECTIONS", 126, active, sections.length, cool);
+        if (!state.read) drawText(ctx, unavailable, 6, 83, PALETTE.dim);
+        else if (newest) {
+          drawText(ctx, "LATEST MERGE", 6, 73, PALETTE.dim);
+          drawText(ctx, shortLabel(latest[0].name, 128), 6, 87, PALETTE.text, 1.5);
+          rightText(ctx, recentAge(latest[0].entry.changedAt, minute), 234, 87, warm, 1.5);
+        } else drawText(ctx, "NO MERGES IN THE LAST 24H", 6, 83, PALETTE.dim);
+      } else if (page === 1) {
+        if (!newest) emptyBoard(ctx, state.read ? "NO MERGES IN THE LAST 24H" : unavailable);
+        for (let i = 0; i < newest; i++) {
+          const { name, section, entry } = latest[i], y = 18 + i * 13;
+          const pr = "PR " + entry.number;
+          ctx.fillStyle = section.color;
+          ctx.fillRect(4, y - 1, 4, 9);
+          drawText(ctx, shortLabel(name, 190 - measureText(pr)), 12, y, PALETTE.text);
+          rightText(ctx, pr, 207, y, cool);
+          rightText(ctx, recentAge(entry.changedAt, minute), 236, y, warm);
+        }
+      } else {
+        const start = (page - 2) * limit;
+        for (let i = 0; i < limit && start + i < sections.length; i++) {
+          const s = sections[start + i], y = 18 + i * 13;
+          ctx.fillStyle = s.color;
+          ctx.fillRect(4, y - 1, 4, 9);
+          drawText(ctx, s.name, 12, y, s.lit ? PALETTE.text : PALETTE.dim);
+          ctx.fillStyle = PALETTE.track;
+          ctx.fillRect(125, y + 1, 74, 5);
+          ctx.fillStyle = cool;
+          ctx.fillRect(125, y + 1, Math.round(74 * s.lit / s.total), 5);
+          rightText(ctx, (state.read ? s.lit : "--") + "/" + s.total, 236, y, s.lit ? warm : PALETTE.dim);
+        }
+      }
+      board.version = ++geometry.imageSurface.version;
+    };
+    const board = {
+      title: "Merge Rock", carousel: true, canvas, count: 2 + pages, index: 0, version: 0, paused: false,
+      get caption() {
+        if (!state.read) return status === "LOADING" ? "Checking for merges" : "Merge feed unavailable";
+        return board.index === 0 ? "A totem stays lit for 24 hours after a merge" :
+          board.index === 1 ? "Most recent merge per repository" : "Lit repositories / tracked repositories";
+      },
+      setPaused(value) { board.paused = value; switched = last; },
+      go(i) { board.index = i; switched = last; paint(); },
+      tick(renderer, elapsed, cycle, now, minuteAt) {
+        last = elapsed;
+        const offline = !state.enabled || !state.supported || state.lastError;
+        const label = state.read ? offline ? "LAST KNOWN" : "" : offline ? "OFFLINE" : "LOADING";
+        const recount = state.version !== version || now >= boundary || minuteAt < minute;
+        const changed = recount || status !== label || (board.index < 2 && newest && minute !== minuteAt);
+        if (version < 0 || !state.read || status === "LOADING" || status === "OFFLINE") switched = elapsed;
+        status = label; version = state.version; minute = minuteAt;
+        if (recount) tally(now);
+        if (state.read && !board.paused && cycle > 0 && elapsed - switched >= cycle) board.go((board.index + 1) % board.count);
+        else if (changed) paint();
+        chrome.refresh(renderer, board.count, board.index);
+      },
+      dispose(renderer) {
+        chrome.release(renderer);
+        renderer?.releaseGeometry?.(geometry);
+        screen.geometry = null;
+        canvas.width = canvas.height = 0;
+      }
+    };
+    return board;
+  };
+
   const create = ({ data, position = { x: 0, y: 0, z: 0 }, ry = 0, scale = 1, width = 1, curved = false } = {}) => {
     const canvas = document.createElement("canvas");
     canvas.width = BOARD_W;
@@ -453,8 +642,8 @@
     const ctx = canvas.getContext("2d", { alpha: false, willReadFrequently: true });
     const worldCanvas = document.createElement("canvas");
     worldCanvas.width = BOARD_W * 5; worldCanvas.height = BOARD_H * 5;
-    WORLD_CANVASES.set(worldCanvas, { resolution: 1 });
-    const worldContext = worldCanvas.getContext("2d");
+    const worldContext = worldCanvas.getContext("2d", { alpha: false });
+    worldContext.imageSmoothingEnabled = false;
 
     let model = null;
     try {
@@ -477,7 +666,7 @@
     const tapInverse = new Float32Array(16);
     let tapInverseValid = false;
     const TAP_P = [0, 0, 0], TAP_D = [0, 0, 0];
-    const TAP_HIT = { bx: 0, by: 0, lx: 0, ly: 0, t: 0 };
+    const TAP_HIT = { bx: 0, by: 0, lx: 0, ly: 0, t: 0, rear: false };
 
     // The island board and unfiltered readers show org pages. A filtered reader
     // shows either one repo or the combined selection, never both scopes.
@@ -553,7 +742,7 @@
         recent: source.recent.filter((row) => (!repos || repos.has(row.repo)) && (!users || users.has(row.login)) && (!types || types.has(row.type))) };
     };
 
-    const renderBoard = (target = ctx) => {
+    const renderBoard = (target) => {
       if (!model) {
         clearBoard(target);
         drawText(target, "OOGATRON", 62, 44, PALETTE.accent, 2);
@@ -571,57 +760,19 @@
     });
     // Drawn at board size then scaled in to clear the rails; z is left alone.
     const screenNode = createNode({ geometry: screenGeometryFrom(worldContext, curved), scale: { x: FX, y: FY, z: 1 } });
-    const backing = { verts: [], faces: [], lines: [], castShadow: false };
-    pushQuad(backing, -SW / 2, SW / 2, -SH / 2, SH / 2, SCREEN_Z, [10, 12, 10], 0.35, curved, FX);
-    const screenBacking = createNode({ geometry: backing });
-    addChild(screenNode, screenBacking);
     addChild(node, screenNode);
-    // The navigation chrome lives on the wood frame, unscaled cabinet space.
-    const chromeNode = createNode({ geometry: null });
-    addChild(node, chromeNode);
-    let chromeCount = -1, chromeCurrent = -1;
-    const chromeVariants = [];
-    const releaseChrome = (renderer) => {
-      for (let i = 0; i < chromeVariants.length; i++) {
-        if (renderer?.releaseGeometry) renderer.releaseGeometry(chromeVariants[i]);
-        chromeNode.children[i].geometry = null;
-      }
-      chromeVariants.length = chromeNode.children.length = 0;
-      chromeNode.geometry = null; chromeCount = chromeCurrent = -1;
-    };
+    const frontChrome = mountChrome(node, curved, false);
+    const rear = mergeRockBoard(node, curved);
     // Counts every repaint of the board, so a copy of it (the hub's close-up) knows when to redraw.
     let version = 0;
-    const refresh = (renderer) => {
-      renderBoard();
-      renderBoard(worldContext);
-      const surface = screenNode.geometry.imageSurface;
-      const resolution = WORLD_CANVASES.get(worldCanvas).resolution;
-      surface.width = BOARD_W * resolution; surface.height = BOARD_H * resolution;
-      surface.version++;
+    const refresh = () => {
+      renderBoard(ctx);
+      // Copy at whole pixel multiples, keeping the same opaque texture through every slide.
+      worldContext.drawImage(canvas, 0, 0, worldCanvas.width, worldCanvas.height);
+      screenNode.geometry.imageSurface.version++;
       dirty = false;
       version++;
     };
-    const refreshChrome = (renderer) => {
-      const count = cycle().length;
-      const current = cycleIndex % count;
-      if (count !== chromeCount) {
-        releaseChrome(renderer);
-        for (let i = 0; i < count; i++) {
-          const geometry = chromeGeometryFrom(count, i, curved);
-          chromeVariants.push(geometry);
-          // Ownership only: hidden alternatives stay live through scene parking and GPU pruning.
-          addChild(chromeNode, createNode({ geometry, visible: false }));
-        }
-        chromeCount = count;
-      }
-      // Prepare once, and idempotently again after a context restore or a scene's GPU pruning. Cycling must never
-      // create/delete buffers in a settled frame; the seven exact curved variants keep their authored normals.
-      if (renderer?.prepareGeometry) for (let i = 0; i < chromeVariants.length; i++) renderer.prepareGeometry(chromeVariants[i]);
-      if (current === chromeCurrent) return;
-      chromeCurrent = current;
-      chromeNode.geometry = chromeVariants[current];
-    };
-
     // A world ray -> board pixel, or null off the screen: invert the cabinet's
     // world matrix (the mirror-ripples pattern), intersect the screen plane in
     // local space, then map through the screen fit back to raster coordinates.
@@ -635,10 +786,11 @@
       TAP_D[1] = tapInverse[1] * ray.dx + tapInverse[5] * ray.dy + tapInverse[9] * ray.dz;
       TAP_D[2] = tapInverse[2] * ray.dx + tapInverse[6] * ray.dy + tapInverse[10] * ray.dz;
       if (!TAP_D[2]) return null;
-      let t = (SCREEN_Z - TAP_P[2]) / TAP_D[2];
-      if (curved) for (let i = 0; i < 3; i++) t = (SCREEN_Z + curveOffset(TAP_P[0] + TAP_D[0] * t, true) - TAP_P[2]) / TAP_D[2];
+      const back = TAP_D[2] > 0, z = back ? REAR_Z : SCREEN_Z;
+      let t = (z - TAP_P[2]) / TAP_D[2];
+      if (curved) for (let i = 0; i < 3; i++) t = (z + curveOffset(TAP_P[0] + TAP_D[0] * t, true) - TAP_P[2]) / TAP_D[2];
       if (t < 0) return null;
-      const lx = TAP_P[0] + TAP_D[0] * t, ly = TAP_P[1] + TAP_D[1] * t;
+      const lx = (back ? -1 : 1) * (TAP_P[0] + TAP_D[0] * t), ly = TAP_P[1] + TAP_D[1] * t;
       // Anywhere on the cabinet face counts; the linear mapping lets rail
       // taps land outside the 0..BOARD range and regionize naturally. The
       // shared SCREEN_Z plane under-corrects rail parallax by a few board
@@ -646,7 +798,7 @@
       if (Math.abs(lx) > OUTER_W / 2 + 0.05 || Math.abs(ly) > OUTER_H / 2 + 0.05) return null;
       const bx = (lx / (SW * FX) + 0.5) * BOARD_W;
       const by = (0.5 - ly / (SH * FY)) * BOARD_H;
-      TAP_HIT.bx = bx; TAP_HIT.by = by; TAP_HIT.lx = lx; TAP_HIT.ly = ly; TAP_HIT.t = t;
+      TAP_HIT.bx = bx; TAP_HIT.by = by; TAP_HIT.lx = lx; TAP_HIT.ly = ly; TAP_HIT.t = t; TAP_HIT.rear = back;
       return TAP_HIT;
     };
 
@@ -694,6 +846,11 @@
     const api = {
       node,
       canvas,
+      rear,
+      behind(eye) {
+        const w = node.world;
+        return (eye.x - w[12]) * w[8] + (eye.z - w[14]) * w[10] < 0;
+      },
       get view() { return view; },
       get version() { return version; },
       get index() { return cycleIndex % cycle().length; },
@@ -710,11 +867,11 @@
         let filters = { repos: repoFilters(state?.filters?.repos ?? null), users: userFilters(state?.filters?.users ?? null), types: state?.filters?.types ?? null };
         let rollup = state?.rollup === true;
         let source = filteredModel(model, filters), pages = buildCycle(source, source !== model, filters.repos);
-        const recentParams = { rows: [] };
+        const recentParams = { rows: [], repo: null, multi: false };
         const refreshRecent = () => {
           recentParams.rows = source ? (rollup ? rollupRecent(source.recent) : source.recent) : [];
-          recentParams.title = filters.repos === null ? "RECENT" : source?.repos.length === 1
-            ? `${source.repos[0].name.toUpperCase()} RECENT` : source?.repos.length > 1 ? "MULTI RECENT" : "RECENT";
+          recentParams.repo = filters.repos !== null && source?.repos.length === 1 ? source.repos[0].name : null;
+          recentParams.multi = filters.repos !== null && source?.repos.length > 1;
         };
         refreshRecent();
         let index = indexOfView(state ? state.screen : view, pages), selected = pages[index], seenModel = model;
@@ -825,31 +982,29 @@
       },
       // A tap resolved onto the cabinet: the side-rail arrows page, the bottom-rail dots jump to
       // their slide, the top rail or a miss into thin air advances, and the screen itself is left
-      // to the caller ("screen": the hub opens its close-up). Returns what it did, for checks.
+      // to the caller to open the matching close-up.
       tapAt(ray) {
         const hit = boardAt(ray);
         if (!hit) {
           api.nextView();
           return "next";
         }
+        const face = hit.rear ? rear : api;
+        let index, action;
         if (hit.bx < 0) {
-          api.prevView();
-          return "prev";
-        }
-        if (hit.bx > BOARD_W) {
-          api.nextView();
-          return "next";
-        }
-        if (hit.by > BOARD_H) {
-          const c = cycle();
-          const { pitch, x0 } = dotLayout(c.length);
-          const index = Math.max(0, Math.min(c.length - 1, Math.round((hit.lx - x0) / pitch)));
-          api.goToView(index);
-          return `dot:${index}`;
-        }
-        if (hit.by >= 0) return "screen";
-        api.nextView();
-        return "next";
+          index = (face.index + face.count - 1) % face.count;
+          action = "prev";
+        } else if (hit.bx > BOARD_W || hit.by < 0) {
+          index = (face.index + 1) % face.count;
+          action = "next";
+        } else if (hit.by > BOARD_H) {
+          const { pitch, x0 } = dotLayout(face.count);
+          index = Math.max(0, Math.min(face.count - 1, Math.round((hit.lx - x0) / pitch)));
+          action = `dot:${index}`;
+        } else return hit.rear ? "rear" : "screen";
+        if (hit.rear) rear.go(index);
+        else api.goToView(index);
+        return action;
       },
       autoRotate(seconds) {
         rotateEvery = seconds > 0 ? seconds : 0;
@@ -863,7 +1018,7 @@
       },
       update(elapsed, renderer) {
         lastElapsed = elapsed;
-        const now = Math.floor(Date.now() / 60000) * 60000;
+        const stamp = Date.now(), now = Math.floor(stamp / 60000) * 60000;
         if (now !== recentNow) {
           recentNow = now;
           if (view.name === "recent") dirty = true;
@@ -878,20 +1033,19 @@
           api.nextView();
           resetRotation = false;
         }
-        if (dirty) refresh(renderer);
-        refreshChrome(renderer);
+        if (dirty) refresh();
+        frontChrome.refresh(renderer, cycle().length, cycleIndex % cycle().length);
+        rear.tick(renderer, elapsed, rotateEvery, stamp, now);
       },
       dispose(renderer) {
         if (renderer && renderer.releaseGeometry) {
-          if (screenBacking.geometry) renderer.releaseGeometry(screenBacking.geometry);
           if (screenNode.geometry) renderer.releaseGeometry(screenNode.geometry);
           if (node.geometry) renderer.releaseGeometry(node.geometry);
         }
-        releaseChrome(renderer);
-        screenBacking.geometry = null;
+        frontChrome.release(renderer);
+        rear.dispose(renderer);
         worldCanvas.width = worldCanvas.height = 0;
         screenNode.geometry = null;
-        chromeNode.geometry = null;
         node.geometry = null;
       }
     };

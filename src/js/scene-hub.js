@@ -6569,6 +6569,7 @@
       case "book":
         return `${BOOKS[o.index].title} · open it`;
       case "prop":
+        if (o.prop === "jumbotron" && jumbotron?.behind(camera.position)) return "Merge Rock · tap for recent merges and lit totems";
         if (o.prop === "timechainentrance") return "Timechain Sphere · ten rooms, chosen at the keypad";
         if (o.prop === "timechainbridge") return "Wooden bridge · to Timechain Sphere";
         if (o.prop === "timechainkeypad") return COARSE ? "Room keypad · walk up and tap to choose a room" : "Room keypad · walk up and press Space to choose a room";
@@ -6727,8 +6728,9 @@
         if (jumbotron) {
           if (p) {
             renderer.ray(p.x, p.y, camera, TAP_RAY);
-            if (jumbotron.tapAt(TAP_RAY) === "screen") openJumbotron();
-          } else openJumbotron();
+            const hit = jumbotron.tapAt(TAP_RAY);
+            if (hit === "screen" || hit === "rear") openJumbotron(hit === "rear");
+          } else openJumbotron(jumbotron.behind(camera.position));
         }
         break;
       case "flower":
@@ -8773,7 +8775,10 @@
     createReader: (state) => jumbotron.createReader(state),
     go: (i) => jumbotron.goToView(i)
   };
-  const openJumbotron = () => hud.openBoard(jumbotronBoard);
+  const openJumbotron = (rear) => {
+    if (rear) jumbotron.rear.go(jumbotron.rear.index);
+    hud.openBoard(rear ? jumbotron.rear : jumbotronBoard);
+  };
   let prefetchAt = 0;
   const prefetchNear = (p, mouth, scene) => {
     const dx = p.x - mouth.x, dy = p.y - mouth.floorY, dz = p.z - mouth.z;
