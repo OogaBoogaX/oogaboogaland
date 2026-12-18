@@ -4,9 +4,12 @@ import { existsSync } from "node:fs";
 import { resolve } from "node:path";
 import { CROWD_ORIGIN } from "../worker/src/crowd-fixtures.js";
 
+import { phaseCase, phaseLimits } from "./phase-cases.mjs";
+
 const args = process.argv.slice(2);
 const bootstrap = args.at(-1) === "--bootstrap";
 if (bootstrap) args.pop();
+const job = args.at(-2) === "--case" ? phaseCase(args.splice(-2)[1]) : null;
 const inspect = args.at(-1) === "--inspect";
 if (inspect) args.pop();
 const layout = ["--two-homes", "--two-owners"].includes(args.at(-1)) ? args.pop().slice(2) : null;
@@ -49,9 +52,14 @@ if (role === "movement" && layout) {
 const [entry, vars, bindings, services] = profiles[role];
 if (["room", "movement", "motion", "cleanup"].includes(role)) vars.MOVEMENT_OWNER_LIMIT = "48";
 if (role === "room" && inspect) bindings.push(local("CROWD_INSPECTOR", "CrowdInspector"));
+if (job) {
+  const special = ["two-homes", "two-owners"].includes(job.layout) ? job.layout : null;
+  if (job.machines !== +count || job.inspect !== inspect || layout !== special) throw new Error("Wrong case topology");
+  if (role === "room") vars.CROWD_MOTION_LIMITS = JSON.stringify(phaseLimits(job));
+}
 const classes = bindings.filter(b => !b.script_name).map(b => b.class_name);
 const output = { name: name(role), main: "worker/" + entry, compatibility_date: "2026-10-02",
-  workers_dev: false, preview_urls: false, vars, durable_objects: { bindings }, services };
+  workers_dev: false, preview_urls: false, limits: { cpu_ms: 30 }, vars, durable_objects: { bindings }, services };
 if (classes.length) output.migrations = [{ tag: "v1", new_sqlite_classes: classes }];
 if (bootstrap) {
   output.vars = { ENVIRONMENT: "disabled" };

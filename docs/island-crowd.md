@@ -702,3 +702,18 @@ The dedicated media deployment accepts the continuous `phase-b` profile with two
 Pass `--two-homes` or `--two-owners` after the checkout path and before optional `--inspect` and `--bootstrap` flags to select the corresponding private movement entrypoint. Use a fresh namespace for each. The unconstrained pool must still follow the normal soft threshold.
 
 Chrome may count inbound RTP while delivering zero decoded samples. The private receiver keeps one muted media element per peer batch to drive the decoder, releases it on close and still requires each track's expected tone. No microphone, audible output or recording is used.
+
+For a metered Phase B deployment, pass `--case ID` after the layout and
+Inspector flags and before `--bootstrap` to every protocol role. The renderer
+checks the generator count and topology. Each eligible socket home persists
+a reservation before forwarding each block of 128 input or selection units.
+Input reserves one possible frame write and selection reserves a directory
+read plus one call per owner group. A lost reply or a cold wake cannot
+recover spent blocks. Exceeding a limit fails the exercise. Other writes,
+including renewals and cleanup, still need their own allowances.
+
+The private Worker configurations set a 30 ms CPU limit per invocation.
+Continuous synthetic senders request 32 kbps. This encoder setting cannot
+bound all SFU egress. Include network overhead and cleanup in the independent
+review. Media and protocol guards leave a minute between their last two
+automatic passes to allow provider checks and expiring seats to finish.

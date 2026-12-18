@@ -27,7 +27,7 @@ const profiles = {
 const [path, vars, bindings, services] = profiles[role];
 const local = bindings.filter(b => !b.script_name);
 const output = { name: name(role), main: "worker/" + path, compatibility_date: "2026-10-02",
-  workers_dev: false, preview_urls: false,
+  workers_dev: false, preview_urls: false, limits: { cpu_ms: 30 },
   vars: bootstrap ? { ENVIRONMENT: "disabled" } : { ENVIRONMENT: "crowd-staging", SITE_ORIGIN: CROWD_ORIGIN, ...vars },
   durable_objects: { bindings: bootstrap ? local : bindings }, services: bootstrap ? [] : services };
 if (local.length) output.migrations = [{ tag: "v1", new_sqlite_classes: local.map(b => b.class_name) }];

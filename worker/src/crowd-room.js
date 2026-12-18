@@ -7,7 +7,7 @@ import { MAX_PLAYERS, parseClientMessage } from "./protocol.js";
 import { CROWD_ORIGIN } from "./crowd-fixtures.js";
 
 const allowed = new Set(["ENVIRONMENT", "SITE_ORIGIN", "CROWD_ROOM_MODE", "CROWD_CONTROLLER"]);
-const partitioned = new Set([...allowed, "CROWD_ROOMS", "CROWD_RUN", "CROWD_INSPECTOR", "MOVEMENT_CONTROL", "MOTION_CONTROL", "MOVEMENT_OWNER_LIMIT"]);
+const partitioned = new Set([...allowed, "CROWD_ROOMS", "CROWD_RUN", "CROWD_MOTION_LIMITS", "CROWD_INSPECTOR", "MOVEMENT_CONTROL", "MOTION_CONTROL", "MOVEMENT_OWNER_LIMIT"]);
 const refused = () => new Response(null, { status: 404 });
 const idOf = slot => 2 ** 40 + slot;
 const slotOf = n => n - 2 ** 40;
@@ -28,6 +28,46 @@ export class CrowdInspector extends Inspector {
     await super.report(raw);
     return { watchUntil: Date.now() + 5000 };
   }
+}
+
+// Only a Phase B deployment passes limits. A Room cannot turn one lost
+// receipt or a wake into free writes. Reserve in SQLite before forwarding,
+// charge one input for each possible frame write and one pick per group
+// plus its directory read. Never throttle successful measurements.
+export function limitedMotion(storage, service, limits, home) {
+  const { homes, batches, picks } = limits;
+  if (!Number.isInteger(homes) || homes < 2 || homes > 4 ||
+      ![batches, picks].every(n => Number.isInteger(n) && n > 0 && n <= 92160 && n % 128 === 0))
+    throw new Error("Invalid private motion limits");
+  const credit = { batches: 0, picks: 0 };
+  function spend(key, units) {
+    if (home > homes || !Number.isInteger(units) || units < 1 || units > 33) throw new Error("Private motion scope");
+    if (credit[key] < units) {
+      const sql = storage.sql;
+      sql.exec("create table if not exists fixture_budget (id integer primary key, used integer not null)");
+      const reserved = sql.exec(`insert into fixture_budget values (?,128) on conflict(id)
+        do update set used=used+128 where used+128<=? returning used`, key === "batches" ? 1 : 2, limits[key]).toArray();
+      if (!reserved.length) throw new Error("Private motion allowance exhausted");
+      credit[key] += 128;
+    }
+    credit[key] -= units;
+  }
+  return {
+    shared: (...args) => service.shared(...args),
+    sync: (...args) => service.sync(...args),
+    input(owner, epoch, moves) {
+      spend("batches", 1);
+      return service.input(owner, epoch, moves);
+    },
+    pickHome(epoch, listeners) {
+      spend("picks", 1 + new Set(listeners.map(row => row.key.owner)).size);
+      return service.pickHome(epoch, listeners);
+    },
+    pickMany(epoch, listeners) {
+      spend("picks", 2);
+      return service.pickMany(epoch, listeners);
+    }
+  };
 }
 
 export class CrowdRoom extends Room {
@@ -51,6 +91,8 @@ export class CrowdRoom extends Room {
           !name || env.CROWD_ROOM_MODE !== "isolated")) throw new Error("Isolated campaign required");
     // The private subclass can opt in to the same staging pilot only with
     // its dedicated services. No site storage, real auth or audience binding.
+    const limits = split && !props && env.CROWD_MOTION_LIMITS ? JSON.parse(env.CROWD_MOTION_LIMITS) : null;
+    if (limits) env = { ...env, MOTION_CONTROL: limitedMotion(ctx.storage, env.MOTION_CONTROL, limits, Number(home[1])) };
     super(ctx, split ? { ...env, ENVIRONMENT: "staging", MOVEMENT_HOST: "partitioned", MOVEMENT_AUTHORITY: "1",
       ...(env.CROWD_INSPECTOR ? { INSPECTOR: env.CROWD_INSPECTOR, INSPECTOR_IDS: String(idOf(0)) } : {}),
       ROOM: env.CROWD_ROOMS, INTERACTION_PILOT: "1", DUEL_PILOT: "1", SERVER_PROPS: "1" } : env);
@@ -58,6 +100,7 @@ export class CrowdRoom extends Room {
     if (split && (!this.motion || !this.authority || !this.socketHome)) throw new Error("Missing movement pilot");
     this.run = split ? env.CROWD_RUN : name[1];
     this.home = Number(split ? home[1] : name[2]);
+    this.overLimit = limits && this.home > limits.homes;
     this.first = split ? 0 : (this.home - 1) * MAX_PLAYERS;
     this.end = split ? 1000 : this.first + MAX_PLAYERS;
     this.fenced = true;
@@ -107,7 +150,7 @@ export class CrowdRoom extends Room {
 
   // The caller holds only an opaque ticket. A forged home must not burn it.
   async #redeem(batch) {
-    if (this.fenced || batch?.run !== this.run || !Array.isArray(batch.items) ||
+    if (this.overLimit || this.fenced || batch?.run !== this.run || !Array.isArray(batch.items) ||
         !batch.items.length || batch.items.length > MAX_PLAYERS ||
         !batch.items.every(i => Number.isInteger(i?.slot) && i.slot >= this.first && i.slot < this.end))
       return null;

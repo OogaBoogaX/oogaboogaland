@@ -332,6 +332,26 @@ test("rule: lost replies and remaining resources retry the same fence across wak
   assert.deepEqual((await h.result()).cleanup, { attempts: 3, confirmedMs: plan.opens + 3000 });
 });
 
+test("contract: a late media closure can still be verified by the last guard pass", async t => {
+  const config = { ...plan, machines: 2, players: 4, publishers: 2 };
+  const h = host(t, config);
+  h.env.CROWD_GRANT = JSON.stringify({ operatorSha256, plan: config, fixtures: true,
+    media: { scenario: "phase-b", continuous: true, unit: want } });
+  assert.ok((await h.post("start")).ok);
+  await h.post("stop");
+  h.remaining.sessions = 1;
+  for (const delay of [0, 1000, 2000, 4000, 8000]) {
+    h.advance(delay);
+    await h.cleanup();
+  }
+  assert.equal(h.guardDue(), plan.opens + 75000);
+  h.wake();
+  h.advance(60000);
+  h.remaining.sessions = 0;
+  await h.cleanup();
+  assert.equal((await h.alerts(plan.run)).confirmedMs, Date.now());
+});
+
 test("rule: a stale run receipt never frees a namespace and cleanup retries are bounded", async t => {
   const h = host(t);
   await h.post("start");

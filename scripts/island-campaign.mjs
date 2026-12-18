@@ -1,7 +1,7 @@
 // Combined-checkout private campaign rehearsal. No credentials or external endpoints.
 // Real socket homes, directory, movement owners, topology and motion codec.
 import "../worker/test/cloudflare-host.mjs";
-import { phaseCase } from "./phase-cases.mjs";
+import { phaseCase, phaseLimits } from "./phase-cases.mjs";
 import { register } from "node:module";
 import assert from "node:assert/strict";
 import { setTimeout as wait } from "node:timers/promises";
@@ -13,7 +13,7 @@ register("data:text/javascript," + encodeURIComponent(`import { readFile } from 
     return { format: "module", shortCircuit: true, source: "export default " + await readFile(new URL(url), "utf8") };
   }`));
 const { DatabaseSync } = await import("node:sqlite");
-const { CrowdRoom, CrowdInspector } = await import("../worker/src/crowd-room.js");
+const { CrowdRoom, CrowdInspector, limitedMotion } = await import("../worker/src/crowd-room.js");
 const { CrowdCleanup } = await import("../worker/src/crowd-cleanup.js");
 const { GeneratorMachine, MachineInventory } = await import("../worker/crowd/host.js");
 const { CrowdController, CrowdGuard } = await import("../worker/src/crowd-controller.js");
@@ -109,6 +109,17 @@ function namespace(Type, env) {
   }, instances };
 }
 
+// rule: a lost dispatch and a wake cannot spend the same private block twice.
+{
+  const { storage } = context("private-dispatch");
+  const service = { input() { throw new Error("Lost reply"); }, pickHome() { return true; } };
+  const limited = () => limitedMotion(storage, service, { homes: 2, batches: 128, picks: 128 }, 1);
+  const calls = limited();
+  assert.throws(() => calls.input(), /Lost reply/);
+  assert.throws(() => limited().input(), /allowance/);
+  for (let i = 0; i < 64; i++) assert.equal(calls.pickHome(1, [{ key: { owner: 1 } }]), true);
+  assert.throws(() => calls.pickHome(1, [{ key: { owner: 1 } }]), /allowance/);
+}
 const job = process.argv[2] === "--case" ? phaseCase(process.argv[3]) : null;
 const run = "a".repeat(32), opens = Date.now(), players = job?.players ?? 33;
 const crossing = job?.layout === "cross";
@@ -136,6 +147,7 @@ env.MOTION_TOPOLOGY = namespace(MotionTopology, env);
 const movement = env.MOVEMENT_CONTROL = new MovementControl({}, env);
 const base = { ...common, CROWD_CONTROLLER: control.CROWD_CONTROLLER, CROWD_RUN: run, MOVEMENT_CONTROL: movement };
 const settings = { ...base, CROWD_ROOM_MODE: "partitioned", MOTION_CONTROL: new MotionControl({}, env), MOVEMENT_OWNER_LIMIT: "48" };
+if (job) settings.CROWD_MOTION_LIMITS = JSON.stringify(phaseLimits(job));
 if (job?.inspect) settings.CROWD_INSPECTOR = namespace(CrowdInspector, settings);
 const rooms = settings.CROWD_ROOMS = namespace(CrowdRoom, settings);
 // A real cross-Worker RPC wraps even a synchronous notification in a promise.

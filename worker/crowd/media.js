@@ -236,7 +236,10 @@ export async function fixtureMedia(lease, meter, slot, { publish, listen, reserv
       source.connect(gain).connect(output);
       [track] = output.stream.getAudioTracks();
       track.enabled = false;
-      sender = peer.addTransceiver(track, { direction: "sendonly" });
+      // This limits the synthetic encoder only. Keep a separate reserve
+      // for transport headers, control traffic, loss and retransmissions.
+      sender = peer.addTransceiver(track, continuous ?
+        { direction: "sendonly", sendEncodings: [{ maxBitrate: 32000 }] } : { direction: "sendonly" });
       const duration = Math.max(0, until - Date.now()) / 1000;
       if (speech) phrase = syllables(audio, gain, slot, duration);
       source.start();

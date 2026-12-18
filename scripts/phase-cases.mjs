@@ -21,3 +21,13 @@ export function phaseCase(id) {
   if (!result) throw new Error("Unknown Phase B case");
   return result;
 }
+
+// The private Room burns durable blocks before dispatch. The maximum
+// counts lost replies and discarded capacity on a cold wake.
+export function phaseLimits(spec) {
+  const seconds = spec.minutes * 60 + 120;
+  const homes = spec.layout === "two-homes" ? 2 : Math.max(2, Math.ceil(spec.players / 28));
+  const batches = 128 * Math.ceil(seconds * 24 / 128);
+  const picks = 128 * Math.ceil(seconds * 48 / 128);
+  return { seconds, homes, batches, picks };
+}
