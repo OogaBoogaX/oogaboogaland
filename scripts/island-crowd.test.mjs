@@ -1,7 +1,7 @@
 // Offline contracts only. No sockets, browsers, Workers or real identities.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { replay, voicePlans } from "./island-crowd.mjs";
+import { meteredReplay, replay, voicePlans } from "./island-crowd.mjs";
 
 test("contract: the 200-player reference includes the browsers, crosses, recovers and drains", () => {
   const { manifest, phases, totals } = replay();
@@ -41,4 +41,17 @@ test("rule: forecast subscriptions include silent microphones and exclude self",
     ["announcement", 1, false], ["linked", 5, false], ["all", 199, true]
   ]);
   assert.equal(plans.at(-1).gb, 143.28);
+});
+
+test("contract: metered protocol replay retires every lease and exports only aggregate offline usage", () => {
+  const args = ["--players", "16", "--arrival", "burst"];
+  const closed = meteredReplay(args), { totals } = replay(args);
+  assert.equal(closed.source, "offline");
+  assert.equal(closed.reason, "drained");
+  assert.equal(closed.machineMs, 60000);
+  assert.equal(closed.endMs - closed.startMs, closed.machineMs);
+  assert.ok(closed.playerMs > 16 * 50000 && closed.playerMs < 16 * 60000);
+  assert.deepEqual(closed.actual, { frames: totals.frames, bytes: totals.bytes, micros: 0 });
+  assert.deepEqual(closed.reserved, { frames: 0, bytes: 0, micros: 0 });
+  assert.deepEqual(meteredReplay(args), closed);
 });

@@ -3,7 +3,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import "./cloudflare-host.mjs";
 import { sha256Hex } from "../src/crypto.js";
-import { meter } from "../src/crowd-budget.js";
+import { meter, watchLease } from "../src/crowd-budget.js";
 const { default: edge, CrowdController } = await import("../src/crowd-controller.js");
 
 const origin = "https://oogaboogaland-crowd-staging.wickedsmartbitcoin.workers.dev";
@@ -37,7 +37,7 @@ const host = (t, config = plan) => {
   const post = (action, changes = {}, init = {}) => edge.fetch(new Request(origin + "/" + action, {
     method: "POST", headers: { origin, authorization: "Bearer " + bearer }, ...init
   }), { ...env, ...changes });
-  return { post, wake, configure(p) { env.CROWD_GRANT = JSON.stringify({ operatorSha256, plan: p }); }, advance(ms) { now += ms; }, alarm: () => controller.alarm(), due: () => alarmAt,
+  return { post, wake, result: () => controller.result(config.run), configure(p) { env.CROWD_GRANT = JSON.stringify({ operatorSha256, plan: p }); }, advance(ms) { now += ms; }, alarm: () => controller.alarm(), due: () => alarmAt,
     stored: () => stored, reserve: req => controller.reserve(req) };
 };
 
@@ -160,4 +160,51 @@ test("rule: a replacement grant waits for the previous run to release its last o
   h.advance(8000);
   assert.equal((await h.post("start")).status, 200);
   assert.equal(await h.reserve(ask(1)), null);
+});
+
+test("contract: only a private terminal result exposes settled machine and occupancy time", async t => {
+  const h = host(t);
+  await h.post("start");
+  assert.equal(await h.result(), null);
+  const local = meter(await h.reserve(ask(0)));
+  local.occupancy(3);
+  h.advance(100);
+  local.occupancy(2);
+  h.advance(200);
+  await h.post("drain");
+  await h.reserve({ ...local.retire(), lagMs: 1 });
+  h.wake();
+  const closed = await h.result();
+  assert.equal(closed.source, "crowd-staging");
+  assert.equal(closed.playerMs, 700);
+  assert.equal(closed.machineMs, 300);
+  assert.equal(closed.participating, 1);
+  assert.equal((await h.post("result")).status, 404);
+  assert.ok(!JSON.stringify(closed).includes(operatorSha256));
+});
+
+test("rule: idle leases abort on the deadline and cancelled reports cannot settle", async t => {
+  const h = host(t);
+  await h.post("start");
+  const lease = await h.reserve(ask(0));
+  let callback, delay;
+  t.mock.method(globalThis, "setTimeout", (fn, ms) => { callback = fn; delay = ms; });
+  const guard = watchLease(lease);
+  assert.equal(delay, 10000);
+  assert.equal(guard.signal.aborted, false);
+  callback();
+  assert.ok(guard.signal.aborted);
+  assert.equal(guard.take(0, false, want), false);
+  await h.reserve({ ...guard.retire(), lagMs: 0 });
+  assert.equal(h.stored().reason, "invalid-report");
+});
+
+test("rule: changing the immutable plan ends outstanding authority even if the old grant returns", async t => {
+  const h = host(t);
+  await h.post("start");
+  h.configure({ ...plan, seed: plan.seed + 1 });
+  await h.alarm();
+  h.configure(plan);
+  assert.equal(await h.reserve(ask(0)), null);
+  assert.equal((await h.result()).reason, "emergency");
 });

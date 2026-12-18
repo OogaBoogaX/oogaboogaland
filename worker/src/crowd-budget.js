@@ -22,7 +22,7 @@ export const validPlan = p => !!p && typeof p.run === "string" && /^[a-f0-9]{32}
 export const start = (plan, now) => ({
   plan, phase: "arrive", started: now, heartbeatUntil: Math.min(plan.deadline, now + HEARTBEAT_MS),
   serial: 0, slots: Array(plan.machines).fill(null), actual: empty(), reserved: empty(),
-  peakLagMs: 0, reason: null
+  playerMs: 0, machineMs: 0, participating: 0, peakLagMs: 0, reason: null
 });
 
 const stop = (state, reason, now) => {
@@ -51,6 +51,7 @@ export const wakeAt = s => {
 };
 
 export const control = (s, action, now) => {
+  expire(s, now);
   if (s.reason || action === "status") return;
   if (action === "stop") return stop(s, "emergency", now);
   if (s.phase === "drain") return;
@@ -64,21 +65,38 @@ export const record = s => ({
   machines: s.slots.filter(Boolean).length, actual: s.actual, reserved: s.reserved, peakLagMs: s.peakLagMs
 });
 
+// Export only aggregate facts for cost reconciliation. Preserve failures and pending reservations.
+// The coordinator fixes the source. This output cannot authorize another run.
+export const settlement = (s, source) => s.reason ? {
+  version: 1, source, runId: s.plan.run, seed: s.plan.seed, players: s.plan.players,
+  machines: s.plan.machines, participating: s.participating, startMs: s.started, endMs: s.stopped,
+  releaseMs: s.releaseAt, reason: s.reason, playerMs: s.playerMs, machineMs: s.machineMs,
+  actual: copy(s.actual), reserved: copy(s.reserved), limit: copy(s.plan.limit),
+  forecastMicros: s.plan.forecastMicros, peakLagMs: s.peakLagMs
+} : null;
+
 // Trusted generator service RPC only. Serial zero requests the first slice. Every subsequent call settles
 // the current serial and irrevocably retires it. A duplicate, expired or out-of-order request gets nothing.
 export const exchange = (s, request, now) => {
+  expire(s, now);
   const p = s.plan;
   if (s.reason || !request || request.run !== p.run || !within(request.machine, 0, p.machines - 1)) return null;
   const { machine, serial, used, want, lagMs } = request;
+  const first = Math.floor(machine * p.players / p.machines);
+  const end = Math.floor((machine + 1) * p.players / p.machines);
   const last = s.slots[machine];
   if (serial !== (last ? last.serial : 0)) return null;
   if (!within(lagMs, 0, Number.MAX_SAFE_INTEGER)) return stop(s, "invalid-report", now);
   s.peakLagMs = Math.max(s.peakLagMs, lagMs);
   if (lagMs > p.maxLagMs) return stop(s, "saturated", now);
   if (last) {
-    if (!valid(used) || !fits(used, last.limit)) return stop(s, "invalid-report", now);
+    const elapsed = now - last.issued;
+    if (!valid(used) || !fits(used, last.limit)
+        || !within(request.playerMs, 0, elapsed * (end - first))) return stop(s, "invalid-report", now);
     add(s.reserved, last.limit, -1);
     add(s.actual, used);
+    s.machineMs += elapsed;
+    s.playerMs += request.playerMs;
     s.slots[machine] = null;
   }
   if (s.phase === "drain") {
@@ -91,9 +109,8 @@ export const exchange = (s, request, now) => {
   }
   const limit = copy(want), until = Math.min(now + LEASE_MS, s.heartbeatUntil, p.deadline);
   add(s.reserved, limit);
-  s.slots[machine] = { serial: ++s.serial, until, limit };
-  const first = Math.floor(machine * p.players / p.machines);
-  const end = Math.floor((machine + 1) * p.players / p.machines);
+  if (!last) s.participating++;
+  s.slots[machine] = { serial: ++s.serial, issued: now, until, limit };
   return { run: p.run, seed: p.seed, phase: s.phase, machine, first, end,
     publisherEnd: Math.min(end, Math.max(first, p.publishers)), ...s.slots[machine] };
 };
@@ -102,10 +119,22 @@ export const exchange = (s, request, now) => {
 // reply cannot leave two spendable slices on the same machine. No sockets or external calls live here.
 export const meter = (lease, clock = Date.now) => {
   const used = empty();
-  let closed = false;
+  let closed = false, online = 0, playerMs = 0, at = lease.issued;
+  const tick = () => {
+    const now = clock();
+    if (closed || !within(now, at, lease.until - 1)) { closed = true; return; }
+    playerMs += (now - at) * online;
+    at = now;
+  };
   return {
+    occupancy(n) {
+      tick();
+      if (!within(n, 0, lease.end - lease.first)) closed = true;
+      if (!closed) online = n;
+      return !closed;
+    },
     take(slot, publishing, cost) {
-      if (clock() >= lease.until) closed = true;
+      tick();
       if (closed || !within(slot, lease.first, lease.end - 1) || typeof publishing !== "boolean"
           || (publishing && slot >= lease.publisherEnd) || !valid(cost) || !cost.frames || !cost.bytes) return false;
       for (const k of RESOURCES) if (cost[k] > lease.limit[k] - used[k]) return false;
@@ -113,8 +142,35 @@ export const meter = (lease, clock = Date.now) => {
       return true;
     },
     retire() {
+      tick();
+      const report = { run: lease.run, machine: lease.machine, serial: lease.serial, used: copy(used),
+        playerMs: closed ? null : playerMs };
       closed = true;
-      return { run: lease.run, machine: lease.machine, serial: lease.serial, used: copy(used) };
+      return report;
+    }
+  };
+};
+
+// Trusted generator helper. Abort pending local work even if nothing calls take() again.
+// Retiring or cancelling clears the timer. An expired or cancelled meter cannot settle cleanly.
+export const watchLease = (lease, clock = Date.now) => {
+  const controller = new AbortController(), local = meter(lease, clock);
+  const remaining = lease.until - clock();
+  let timer;
+  const cancel = () => {
+    clearTimeout(timer);
+    local.retire();
+    controller.abort();
+  };
+  if (!within(remaining, 1, LEASE_MS)) cancel();
+  else timer = setTimeout(cancel, remaining);
+  return {
+    ...local, signal: controller.signal, cancel,
+    retire() {
+      const report = local.retire();
+      clearTimeout(timer);
+      controller.abort();
+      return report;
     }
   };
 };

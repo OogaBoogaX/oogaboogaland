@@ -5,6 +5,7 @@ import { parseArgs } from "node:util";
 import { pathToFileURL } from "node:url";
 import { CONTROL_BURST, CONTROL_FRAMES, CONTROL_HZ, flooding, MAX_PLAYERS, MOVE_HZ, OUTSIDE,
   parseClientMessage, REACT_BURST, REACT_HZ, takeToken, voicePeers } from "../worker/src/protocol.js";
+import { control, exchange, meter, settlement, start, validPlan } from "../worker/src/crowd-budget.js";
 import { COST_PER_GB, egressGB } from "./ooga-chat-capacity.mjs";
 
 const ROLES = { social: 50, walking: 40, running: 25, gorilla: 15, jetpack: 15, prop: 15, duel: 10, spectator: 20, traveller: 10 };
@@ -103,7 +104,7 @@ const counts = (crowd, field) => {
   return result;
 };
 
-export const replay = (args = []) => {
+export const replay = (args = [], observer) => {
   const config = options(args), crowd = roster(config), hash = createHash("sha256");
   const totals = { frames: 0, bytes: 0, peakOnline: 0, online: 0 };
   const phases = {};
@@ -113,8 +114,10 @@ export const replay = (args = []) => {
     for (let t = 0; t < seconds * HZ; t++, tick++) {
       if (tick >= LIMITS.seconds * HZ) throw new Error("Time limit");
       const ms = tick * 1000 / HZ;
+      observer?.tick(ms, phase);
       const input = (p, text) => {
         const kind = check(p, text, ms), bytes = Buffer.byteLength(text);
+        observer?.charge(p.id - 1, bytes);
         totals.bytes += bytes;
         if (++totals.frames > LIMITS.frames || totals.bytes > LIMITS.bytes) throw new Error("Traffic limit");
         result.frames[kind] = (result.frames[kind] || 0) + 1;
@@ -148,6 +151,7 @@ export const replay = (args = []) => {
         if (text !== p.last) { input(p, text); p.last = text; }
         if (phase === "hold" && t === 5 * HZ) input(p, '{"t":"react","e":"👍"}');
       }
+      observer?.occupancy(totals.online);
     }
     result.online = totals.online;
   }
@@ -159,6 +163,47 @@ export const replay = (args = []) => {
       minimumRooms: Math.ceil(crowd.length / MAX_PLAYERS) },
     phases, totals, traceSha256: hash.digest("hex"), stop: "drained"
   };
+};
+
+// A virtual generator exercises the same reservation, heartbeat and final settlement paths.
+// The simulated clock never issues real authority. All prices here are zero-spend placeholders.
+export const meteredReplay = args => {
+  const config = options(args), opens = 1000;
+  const run = createHash("sha256").update(JSON.stringify(config)).digest("hex").slice(0, 32);
+  const plan = { run, seed: config.seed, players: config.players, machines: 1, publishers: 0,
+    opens, startBefore: opens + 1, deadline: opens + 61000, maxLagMs: 1, forecastMicros: 1,
+    limit: { frames: LIMITS.frames, bytes: LIMITS.bytes, micros: 1 } };
+  if (!validPlan(plan)) throw new Error("Invalid replay plan");
+  const state = start(plan, opens);
+  let now = opens, local;
+  const result = replay(args, {
+    tick(ms, phase) {
+      now = opens + ms;
+      if (ms % 15000 === 0) control(state, "heartbeat", now);
+      // Let the simulator's last five seconds drain connections before closing the coordinator.
+      if (phase !== "drain") control(state, phase === "quiet" ? "hold" : phase, now);
+      if (ms % 5000 !== 0) return;
+      const report = local ? local.retire() : { run, machine: 0, serial: 0 };
+      const want = { frames: plan.limit.frames - state.actual.frames - (report.used?.frames || 0),
+        bytes: plan.limit.bytes - state.actual.bytes - (report.used?.bytes || 0), micros: 1 };
+      const lease = exchange(state, { ...report, lagMs: 0, want }, now);
+      if (!lease) throw new Error("Replay lease refused");
+      local = meter(lease, () => now);
+    },
+    charge(slot, bytes) {
+      if (!local.take(slot, false, { frames: 1, bytes, micros: 0 })) throw new Error("Replay budget exhausted");
+    },
+    occupancy(online) {
+      if (!local.occupancy(online)) throw new Error("Invalid occupancy");
+    }
+  });
+  now = opens + LIMITS.seconds * 1000;
+  control(state, "drain", now);
+  exchange(state, { ...local.retire(), lagMs: 0 }, now);
+  const closed = settlement(state, "offline");
+  if (closed?.reason !== "drained" || closed.actual.frames !== result.totals.frames ||
+      closed.actual.bytes !== result.totals.bytes) throw new Error("Incomplete metering");
+  return closed;
 };
 
 // Separate ten-minute, 200-receiver plans from #1482. Compare Room's subscription demand against room.js's
@@ -185,6 +230,8 @@ export const voicePlans = () => VOICE.map(([name, publishers, speaking, trackEqu
 });
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
-  const run = replay(process.argv.slice(2));
-  console.log(JSON.stringify({ ...run, separateVoicePlans: voicePlans() }, null, 2));
+  const args = process.argv.slice(2);
+  const output = args[0] === "--metered" ? meteredReplay(args.slice(1)) :
+    { ...replay(args), separateVoicePlans: voicePlans() };
+  console.log(JSON.stringify(output, null, 2));
 }

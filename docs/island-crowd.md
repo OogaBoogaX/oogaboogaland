@@ -116,3 +116,28 @@ existing slice until `releaseAt`, at most ten seconds. The trusted generator sti
 an independent termination path, bounded clock skew, immediate cancellation delivery
 and cleanup for any future live resources. No machine provisioning, packet sender,
 authentication issuer, room admission or media adapter is connected here.
+
+## Settle the local workload
+
+`node scripts/island-crowd.mjs --metered --seed 1482 --players 16` runs a single virtual
+generator through the coordinator's budget functions. It renews every five simulated seconds,
+reports occupancy at each tick and reconciles frames and UTF-8 bytes with the parser before
+returning a drained settlement. Equal inputs share a deterministic fixture run ID. The
+one-microdollar ceiling and forecast are placeholders for this no-spend exercise. Pass the
+JSON to #1490's `--settle` command when available. Its `offline` source cannot establish a
+staging result. No network or provider counters are measured.
+
+The independent Worker entry exposes `result(run)` only on its private namespace after stop.
+Use `watchLease` in trusted generators, attach local cancellation to its abort signal, report
+the count of active slots through `occupancy` whenever it changes, and retire once. An idle
+generator receives a deadline abort even without another batch. Cancelling invalidates
+settlement. A backwards clock, invalid count or impossible occupancy report fails closed.
+Observed plan replacement also stops an active run. Neither a timer nor an abort signal can
+guarantee external cleanup after a process dies.
+
+A version 1 settlement preserves the run ID, seed, source, time window, stop reason, release
+deadline, machine participation, peak lag, settled and outstanding counters and ceilings.
+`playerMs` integrates active slots over settled slices. `machineMs` counts the elapsed time
+of those leases. Include setup, waits and teardown independently in actual VM billing.
+Unsettled slices stay reserved. An orderly drain alone proves neither full participation
+nor external resource cleanup.
