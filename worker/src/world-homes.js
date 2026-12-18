@@ -35,11 +35,14 @@ export function worldOf(views) {
   for (const value of views.values()) {
     // A release and its arrival reach us in separate Room reports. A
     // current occupant always wins, in either reporting order. For rapid
-    // crossings use only the last unexpired departure for each login.
+    // crossings the seat revision orders releases and arrival receipts
+    // even if the two reports arrive out of order or their clocks differ.
     if (value.transfers) for (const row of value.transfers) {
       if (row.until <= now) continue;
       transfers ??= new Map();
-      if ((transfers.get(row.login)?.until || 0) < row.until) transfers.set(row.login, row);
+      const old = transfers.get(row.login);
+      if (!old || row.revision > old.revision ||
+          row.revision === old.revision && row.until > old.until) transfers.set(row.login, row);
     }
     seconds = Math.max(seconds, value.load?.seconds || 0);
     for (const [zone, r] of Object.entries(value.load?.zones || {})) {
@@ -55,7 +58,7 @@ export function worldOf(views) {
     }
   }
   if (transfers) for (const { login, display, zone } of transfers.values()) {
-    if (seen.has(login)) continue;
+    if (!zone || seen.has(login)) continue;
     (zones[zone] ||= []).push({ login, display });
     players++;
   }

@@ -72,13 +72,13 @@ test("contract: a split map includes each login once across arrivals and keeps p
   const bea = { login: "bea", display: "Bea" }, until = Date.now() + 3000;
   await object.report({ ...view({}), name: "island:1" });
   const before = pub.ws.sent.length;
-  const crossing = { ...view({}), name: "emberden-casino", transfers: [{ ...bea, zone: "emberden", until }] };
+  const crossing = { ...view({}), name: "emberden-casino", transfers: [{ ...bea, zone: "emberden", until, revision: 1 }] };
   await object.report(crossing);
   assert.deepEqual(player.ws.sent.at(-1).names.emberden, [bea]);
   const below = "emberden-aquarium";
   await object.report({ ...view({ [below]: [bea] }), name: below });
   assert.deepEqual(pub.ws.sent.at(-1).zones, { outside: 1, [below]: 1 });
-  await object.report({ ...view({}), name: below, transfers: [{ ...bea, zone: below, until: until + 1 }] });
+  await object.report({ ...view({}), name: below, transfers: [{ ...bea, zone: below, until: until - 1, revision: 2 }] });
   assert.deepEqual(pub.ws.sent.at(-1).zones, { outside: 1, [below]: 1 });
   await object.report({ ...view({ emberden: [bea] }), name: crossing.name });
   assert.deepEqual(player.ws.sent.at(-1).names.emberden, [bea]);
@@ -87,6 +87,9 @@ test("contract: a split map includes each login once across arrivals and keeps p
     assert.equal(frame.names, undefined);
     assert.equal(frame.transfers, undefined);
   }
+  const quit = { ...view({}), name: crossing.name, transfers: [{ login: bea.login, until, revision: 3 }] };
+  await object.report(quit);
+  assert.equal(pub.ws.sent.at(-1).players, 1, "quitting on arrival cannot restore an earlier heading");
   await object.report({ ...view({}), name: below });
   await object.report({ ...crossing, transfers: [{ ...bea, zone: "emberden", until: Date.now() - 1 }] });
   assert.equal(pub.ws.sent.at(-1).players, 1, "an expired crossing cannot mask a departure");
