@@ -698,6 +698,11 @@ both guards, placement, browser inventory, received RTP bytes, generator
 frames and upgrades and operator requests. These cumulative counters are
 lower bounds. The prepaid meter retains the entire unused reserve and
 charges the full maximum after both fresh cleanup challenges succeed.
+Start the media negotiation and generators together after browser attachment
+and phase admission. The first renewal is due two seconds after dispatch of
+the media request. The previous observation still expires after five seconds.
+For fresh cleanup replies the host can wait up to 250 ms for the local clock
+to reach the provider timestamp within the original five-second deadline.
 Stop on an ambiguous read. Keep failed reservations outstanding. Use a
 fresh pair and review for each subsequent case.
 

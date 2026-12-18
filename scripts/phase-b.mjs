@@ -22,6 +22,24 @@ export function preflight(spec, evidence) {
   return issues;
 }
 
+// The first media lease cannot exist before begin is dispatched. Its
+// renewal clock starts there, while the meter keeps its previous deadline.
+export async function beginCase(windowEnd, startGenerators, startMedia) {
+  let timeout;
+  const remaining = windowEnd + 5000 - Date.now();
+  requireProof(remaining > 0, "Expired startup window");
+  const due = Date.now() + 2000;
+  try {
+    const deadline = new Promise((_, reject) => {
+      timeout = setTimeout(() => reject(new Error("Startup meter deadline")), remaining);
+    });
+    const [ready, machines] = await Promise.race([Promise.all([startMedia(), startGenerators()]), deadline]);
+    requireProof(ready === true && machines.every(ok => ok === true), "Startup admission");
+    requireProof(Date.now() < windowEnd + 5000, "Expired startup window");
+    return due;
+  } finally { clearTimeout(timeout); }
+}
+
 export async function runCase(id, file, host) {
   const { phaseCase } = await import("./phase-cases.mjs");
   const { reserveJob, meter, prepaidMeter, campaignLimits } = await import("./phase-budget.mjs");
@@ -50,7 +68,7 @@ export async function runCase(id, file, host) {
   const audio = async (action, config) => {
     const reply = await m.browser.step(media, action, config);
     if (action === "drain") requireProof(reply === true, "Media drain");
-    else requireProof(reply?.until > Date.now() && reply.result != null, "Media lease");
+    else requireProof(reply?.until > Date.now() && reply.result != null, "Media lease rejected during " + action);
     return reply?.result;
   };
   let abort, pump, settled = false, stopping = false, rows = [], samples = 0, heard = 0, quiet = 0;
@@ -115,17 +133,20 @@ export async function runCase(id, file, host) {
     await attach;
     const phase = spec.layout === "cross" ? "cross" : "hold";
     requireProof((await p.controller.command(run, phase))?.phase === phase, "Phase refused");
-    requireProof((await machines(machine => p.generator.start({ ...p.config, plan: p.plan, machine,
-      radius: spec.radius, gameplay: phase === "hold" }))).every(ok => ok === true), "Generator admission");
-    pump = drive().catch(abort);
     let lagMs = 0;
     const hold = async () => {
-      requireProof(await audio("begin", m.config) === true, "Media admission");
+      const firstDue = await beginCase(at, async () => {
+        const ready = await machines(machine => p.generator.start({ ...p.config, plan: p.plan, machine,
+          radius: spec.radius, gameplay: phase === "hold" }));
+        if (!stopping && ready.every(ok => ok === true)) pump = drive().catch(abort);
+        return ready;
+      }, () => audio("begin", m.config));
+      requireProof(!stopping, "Aborted");
       await audio("rotate");
       const approach = Date.now() + 30000;
       let until, crossed = false, returned = false, reached = false;
       do {
-        const due = at + 2000;
+        const due = samples ? at + 2000 : firstDue;
         const placement = await monitor(reached);
         if (reached && !until) until = Date.now() + duration;
         if (!reached) {
@@ -138,6 +159,7 @@ export async function runCase(id, file, host) {
         }
         requireProof(!stopping, "Aborted");
         lagMs = Math.max(0, Date.now() - due);
+        requireProof(lagMs <= m.plan.maxLagMs, "Late media renewal by " + lagMs + " ms");
         await audio("renew", { lagMs });
         const sample = await audio("sample");
         requireProof(sample.receivers === spec.receivers && !sample.wrong && !sample.unexpected &&

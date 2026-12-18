@@ -8,7 +8,7 @@ import { createHash } from "node:crypto";
 import { liveHost, reviewDigest, requestBudget, authorizeCase, seriesDigest } from "./phase-live.mjs";
 import { phaseBindings } from "./phase-bindings.mjs";
 import controls from "../worker/src/phase-control.js";
-import { preflight } from "./phase-b.mjs";
+import { beginCase, preflight } from "./phase-b.mjs";
 
 test("rule: a different layout or an absent cost review cannot authorize the next Phase B case", () => {
   const spec = { id: "32-packed", machines: 2, receivers: 8, inspect: false };
@@ -18,6 +18,22 @@ test("rule: a different layout or an absent cost review cannot authorize the nex
   for (const key of Object.keys(evidence)) assert.ok(preflight(spec, { ...evidence, [key]: null }).length);
   assert.ok(preflight({ ...spec, inspect: true }, evidence).length);
   assert.ok(preflight({ ...spec, id: "32-distributed" }, evidence).length);
+});
+
+test("regression: media and generators share startup time without extending the previous observation window", async t => {
+  let now = 10700, resolve;
+  t.mock.method(Date, "now", () => now);
+  const media = () => new Promise(done => { resolve = done; });
+  const start = async () => {
+    assert.ok(resolve);
+    now += 3100;
+    resolve(true);
+    return [true, true];
+  };
+  assert.equal(await beginCase(10000, start, media), 12700);
+  await assert.rejects(beginCase(10000, start, media), /Expired startup window/);
+  await assert.rejects(beginCase(10000, assert.fail, assert.fail), /Expired startup window/);
+  await assert.rejects(beginCase(now, async () => [true, false], async () => true), /Startup admission/);
 });
 
 test("rule: failed calls use credit and a full ingress lane still permits bounded cleanup", () => {

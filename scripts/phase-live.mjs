@@ -81,6 +81,8 @@ export function connect({ port, protocol, media, reader, operator, machines }) {
       async cleanup() {
         const challenge = randomUUID(), before = Date.now();
         const receipt = await command(run, "verify", { challenge });
+        const lead = receipt?.at - Date.now();
+        if (lead > 0 && lead <= 250) await wait(lead);
         check(receipt?.run === run && receipt.challenge === challenge && receipt.fenced === true &&
           valid(receipt.at) && receipt.at >= before && receipt.at <= Date.now() &&
           Date.now() - before < 5000, "Unverified cleanup");
