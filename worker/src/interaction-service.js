@@ -1,5 +1,6 @@
 // Private extension for the #1485 directory. Compose only on the staging movement service.
 // No caller-supplied simulation, clock, positions, health change or accepted duel.
+import { multiplayerRuntime } from "./multiplayer-runtime.js";
 import { InteractionBook } from "./interaction-book.js";
 import { duelArena } from "./duel-arena.js";
 import { rockClear } from "./duel-sight.js";
@@ -11,7 +12,7 @@ export function interactionService(storage, movement, env) {
   const arena = duelArena(storage, movement, env.MOVEMENT_AUTHORITY === "1");
   return {
     command(q) {
-      if (env.ENVIRONMENT !== "staging" || env.INTERACTION_PILOT !== "1" ||
+      if (!multiplayerRuntime(env) || env.INTERACTION_PILOT !== "1" ||
           env.MOVEMENT_PILOT !== "1" || !env.MOVEMENT_OWNERS) return { ok: false, code: "disabled" };
       if (q?.op !== "interaction") return { ok: false, code: "operation" };
       const now = Date.now();

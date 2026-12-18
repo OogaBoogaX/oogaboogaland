@@ -1,10 +1,11 @@
 // Use one authority for every duel on a numbered island, including two people
 // on the same socket home. A missed response is repaired on movement renewal.
 // Never retry a hit or turn transport failure into a second, local fight.
+import { multiplayerRuntime } from "./multiplayer-runtime.js";
 import "../../src/js/voice-blend.js";
 import "../../src/js/duel-rules.js";
 const R = globalThis.BL.duelRules;
-const enabled = room => room.env.ENVIRONMENT === "staging" && room.env.DUEL_PILOT === "1" &&
+const enabled = room => multiplayerRuntime(room.env) && room.env.DUEL_PILOT === "1" &&
   room.env.INTERACTION_PILOT === "1" && !!room.islandName && !!room.motion;
 const eligible = (room, p) => p && p.body && !p.body.startsWith("gorilla:") && p.zone === "outside" &&
   !p.suite && !p.held && !p.pokerVoice && !p.travel && !p.cabinet && room.motion.assignment(p);

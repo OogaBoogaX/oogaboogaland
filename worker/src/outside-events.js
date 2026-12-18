@@ -1,8 +1,9 @@
 // Ephemeral public actions between numbered island Rooms. The local message handler
 // already checked identity, payload, zone and rate. No private chat, table, suite,
 // NPC frame, hit, account secret, audience or durable write crosses this path.
+import { multiplayerRuntime } from "./multiplayer-runtime.js";
 const LIMIT = 64, LIFETIME = 2000;
-const active = room => room.env.ENVIRONMENT === "staging" && room.env.INTERACTION_PILOT === "1" &&
+const active = room => multiplayerRuntime(room.env) && room.env.INTERACTION_PILOT === "1" &&
   !!room.islandName && !room.copy && !!room.motion;
 const eligible = (room, p) => p && p.body && p.zone === "outside" && !p.suite && !p.pokerVoice &&
   !p.held && !p.travel && !p.cabinet && room.motion.assignment(p);

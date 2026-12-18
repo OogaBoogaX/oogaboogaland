@@ -30,6 +30,7 @@
 // caused them, zone and host changes and voice failures as they happen, and its state with the time since its last
 // report, riding snapshots and the sweep; it adds no timer. Off, every call returns at once.
 
+import { multiplayerRuntime } from "./multiplayer-runtime.js";
 import { DurableObject } from "cloudflare:workers";
 import {
   rollers, pokerSuites, pokerService, pokerSlotFloor, TREASURY, CABINETS, hockey, block, BLOCK, duel, tessQueue, CLOSE_KICK, CLOSE_PROTOCOL, CLOSE_ERROR, CLOSE_RECONNECT, HOLD_MS, MAX_PLAYERS, MOVE_HZ, STALE_MS, SWEEP_MS, MEMBER_SWEEP_MS, CLEANUP_MS, TICK_HZ,
@@ -1524,7 +1525,7 @@ export class Room extends DurableObject {
       return;
     }
     if (msg.t === "action-reply") {
-      if (this.env.ENVIRONMENT === "staging" && this.env.INTERACTION_PILOT === "1") interactionMessage(this, p, msg);
+      if (multiplayerRuntime(this.env) && this.env.INTERACTION_PILOT === "1") interactionMessage(this, p, msg);
       return;
     }
     if (msg.t === "cabinet") { this.cabinetMessage(p, msg); return; }
@@ -2489,12 +2490,12 @@ export class Room extends DurableObject {
   }
 
   actionBatch(open) {
-    if (this.env?.ENVIRONMENT === "staging" && this.env.INTERACTION_PILOT === "1")
+    if (multiplayerRuntime(this.env) && this.env.INTERACTION_PILOT === "1")
       actionBatch(this, open);
   }
 
   actionMovement(p, assignment) {
-    if (this.env?.ENVIRONMENT === "staging" && this.env.INTERACTION_PILOT === "1")
+    if (multiplayerRuntime(this.env) && this.env.INTERACTION_PILOT === "1")
       recoverInteractions(this, p, assignment);
   }
 
