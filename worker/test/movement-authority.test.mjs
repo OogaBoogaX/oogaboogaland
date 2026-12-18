@@ -1,9 +1,11 @@
 // The island Room's authority, private prop queue and correction envelope.
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { runInNewContext } from "node:vm";
 import { movementAuthority } from "../src/movement-authority.js";
 import { propHome } from "../src/prop-world.js";
-import { parseClientMessage } from "../src/protocol.js";
+import { parseClientMessage, BLEND } from "../src/protocol.js";
 
 function fixture(t) {
   t.mock.timers.enable({ apis: ["Date", "setTimeout"], now: 1000 });
@@ -25,6 +27,49 @@ function fixture(t) {
   };
   return { room, authority, p, move, sent, updates };
 }
+
+test("contract: the actual network client requests a named stop and angles, discarding old or mismatched corrections", t => {
+  const { p, authority, sent } = fixture(t), inputs = [];
+  let socket;
+  class Socket {
+    static OPEN = 1;
+    constructor() { this.readyState = 1; socket = this; }
+    send(text) { inputs.push(parseClientMessage(text)); }
+  }
+  const BL = { voiceBlend: BLEND, chatPolicy: {}, audience: {}, arcadeCabinets: {} };
+  runInNewContext(readFileSync(new URL("../../src/js/net.js", import.meta.url), "utf8"), {
+    window: { BL, addEventListener() {}, setTimeout() {}, clearTimeout() {} }, WebSocket: Socket,
+    document: { hidden: false, addEventListener() {} }, navigator: {}, Date, URLSearchParams, performance, ArrayBuffer,
+    location: { protocol: "https:", host: "island.invalid" }
+  });
+  const net = BL.net;
+  net.state.me = { id: 1, login: "test" };
+  net.rejoin();
+  net.state.room = "live";
+  net.setBody(p.body);
+  net.sendShot(5, 1, 4, 5, 1, 7);
+  assert.deepEqual(inputs.at(-1).a, [5, 1, 4, 5, 1, 7]);
+  net.state.movementAuthority = true;
+  net.state.correctionRevision = 0;
+  net.state.landmark = { name: "gate", body: p.body, until: performance.now() + 1000 };
+  net.sendPose(1, 0, -16, 0);
+  const requested = inputs.at(-1);
+  assert.equal(requested.landmark, "gate");
+  assert.equal(net.state.landmark, null);
+  Object.assign(p, requested);
+  authority.pose(p, requested);
+  const first = sent.at(-1);
+  const receive = m => socket.onmessage({ data: JSON.stringify(m) });
+  receive(first);
+  receive({ ...first, x: 10, revision: 0 });
+  receive({ ...first, x: 20, revision: 2, body: "another" });
+  assert.equal(net.state.outsideCorrection.x, first.x);
+  assert.equal(net.state.outsideCorrection.z, -15);
+  net.sendShot(99, 50, 40, 99, 50, 41);
+  assert.deepEqual(inputs.at(-1), { t: "shot", aim: [0, 0] });
+  net.setBody(null);
+  assert.equal(net.state.outsideCorrection, null);
+});
 
 test("rule: a rising jump cannot compound without powered time and a jet cannot refill in mid-air", t => {
   const { p, authority, sent } = fixture(t);

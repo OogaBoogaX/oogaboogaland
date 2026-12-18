@@ -108,6 +108,9 @@ Use `movement` and `motion` in place of `island` for the private services.
 The island keeps provider ownership. The independent voice experiment remains
 disabled to prevent two writers. Use `drain` for the island to stop accepting
 new accounts while current connections and their return routes remain live.
+The combined renderer sets `VOICE_TRANSFER=1` for partitioned mode and
+`VOICE_TRANSFER=drain` during rollback. This stops offering new voice
+handoffs while retaining cleanup for interrupted transfers.
 Keep the service bindings and site directory during drain. Do not deploy from
 an isolated branch or treat the generated configuration as rollout approval.
 
