@@ -53,7 +53,7 @@ island.services.push(
 );
 // The existing Room owns media. The independent provider pilot must stay off in this profile.
 // A drain must continue serving returning travellers and the peers of existing accounts.
-Object.assign(island.vars, { MOVEMENT_HOST: mode, SITE_ROSTER_ENABLED: "1", SITE_VOICE: "1",
+Object.assign(island.vars, { MOVEMENT_HOST: mode, SITE_ROSTER_ENABLED: "1", SITE_VOICE: "1", VOICE_TRANSFER: "1",
   VOICE_WIDE: "1", VOICE_SUPPRESS: "1", INTERACTION_PILOT: "1", DUEL_PILOT: "1",
   SERVER_PROPS: "1", MOVEMENT_AUTHORITY: "1", DESTINATION_ADMISSION: "1", DESTINATION_CASINO: "1", DESTINATION_SPHERE: "1",
   DESTINATION_ARCADE: "1", DESTINATION_STUDIO: "1", SITE_PM: "1", SITE_COMMONS: "1" });

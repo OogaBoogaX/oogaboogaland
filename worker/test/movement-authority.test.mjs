@@ -3,6 +3,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { movementAuthority } from "../src/movement-authority.js";
 import { propHome } from "../src/prop-world.js";
+import { parseClientMessage } from "../src/protocol.js";
 
 function fixture(t) {
   t.mock.timers.enable({ apis: ["Date", "setTimeout"], now: 1000 });
@@ -12,6 +13,8 @@ function fixture(t) {
     send(ws, msg) { assert.equal(ws, p.ws); sent.push(msg); },
     motion: { assignment: () => lease }, env: { ROOM: { getByName: () => ({ propsUpdate: q => updates.push(q) }) } } };
   const authority = room.authority = movementAuthority(room, {
+    ground: () => 0,
+    arrival: name => name === "gate" ? { x: 1, y: 0, z: -15, yaw: 0 } : null,
     sweep: (x, y, z, tx) => tx < 1.5, ray: (x, y, z, tx, ty, tz) => tz < 4
   });
   room.serverProps = propHome(room);
@@ -22,6 +25,50 @@ function fixture(t) {
   };
   return { room, authority, p, move, sent, updates };
 }
+
+test("rule: a rising jump cannot compound without powered time and a jet cannot refill in mid-air", t => {
+  const { p, authority, sent } = fixture(t);
+  function rise(j) {
+    t.mock.timers.tick(100);
+    p.y += .6;
+    authority.pose(p, { j, f: 100 });
+  }
+  for (let i = 0; i < 8; i++) rise(0);
+  assert.ok(sent.length && p.y <= 3);
+  // Spend the eight-second tank, then coast past the jump allowance.
+  for (let i = 0; i < 110; i++) rise(5);
+  assert.ok(p.y > 48);
+  assert.equal(p.outsideAnchor.fuel, 0);
+  const height = p.y;
+  for (let i = 0; i < 30; i++) rise(5);
+  assert.equal(p.y, height);
+  t.mock.timers.tick(125);
+  p.y -= 6;
+  authority.pose(p);
+  assert.equal(p.y, height - 6);
+});
+
+test("contract: a scripted command selects a server landmark, blocks immediate firing and accepts only bounded aim", t => {
+  const { p, authority, sent } = fixture(t);
+  const command = parseClientMessage('{"t":"pose","x":300,"y":80,"z":250,"yaw":-1,"landmark":"gate"}');
+  Object.assign(p, command);
+  p.sharedFight = { id: 7 };
+  authority.pose(p, command);
+  assert.equal(p.x, 0);
+  p.sharedFight = null;
+  authority.pose(p, command);
+  assert.deepEqual([p.x, p.y, p.z, p.yaw], [1, 0, -15, 0]);
+  assert.equal(sent.at(-1).landing, true);
+  assert.equal(parseClientMessage('{"t":"shot","aim":[4,0]}'), null);
+  const shot = parseClientMessage('{"t":"shot","aim":[3,0],"a":[99,99,99,99,99,99]}');
+  assert.equal(shot.a, undefined);
+  assert.equal(authority.weapon(p, shot), false);
+  t.mock.timers.tick(501);
+  assert.ok(authority.weapon(p, shot));
+  assert.deepEqual(shot.a.slice(0, 3), [1, 1, -15]);
+  assert.equal(p.yaw, Math.PI / 2);
+  assert.ok(shot.a[3] > 100 && Math.abs(shot.a[5] + 15) < .001);
+});
 
 test("rule: speed credit survives body change and wake, solid cover and venue poses cannot relocate the anchor", t => {
   const { authority, p, move, sent } = fixture(t);

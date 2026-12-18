@@ -1908,7 +1908,10 @@
     }
     const self = state.self;
     self.x = x; self.y = y; self.z = z; self.zone = zone;
-    if (now - poseAt < POSE_MS) return;
+    if (state.landmark && state.landmark.until < now) state.landmark = null;
+    const landing = state.landmark && state.movementAuthority && state.room === "live" &&
+      !cabinetAnchor && zone === "outside" && body === state.landmark.body;
+    if (!landing && now - poseAt < POSE_MS) return;
     // The room drops a pose outside its bounds, which would freeze this Ooga on other pages: hold it at the edge.
     x = Math.max(-BOUND_XZ, Math.min(BOUND_XZ, x));
     z = Math.max(-BOUND_XZ, Math.min(BOUND_XZ, z));
@@ -1944,7 +1947,7 @@
     if (gx && !changed) for (let i = 0; i < 5; i++) if (gx[i] !== gxSent[i]) { changed = true; break; }
     // Even when the complete pose is unchanged, remember that its cached locomotion is valid for reconnect.
     if (g) poseHasG = true;
-    if (!changed && Math.abs(x - px) < 0.005 && Math.abs(y - py) < 0.005 && Math.abs(z - pz) < 0.005 && Math.abs(yaw - pyaw) < 0.01) return;
+    if (!landing && !changed && Math.abs(x - px) < 0.005 && Math.abs(y - py) < 0.005 && Math.abs(z - pz) < 0.005 && Math.abs(yaw - pyaw) < 0.01) return;
     poseAt = now;
     px = x; py = y; pz = z; pyaw = yaw;
     poseHasG = !!g;
@@ -1976,6 +1979,10 @@
       // Driving a pet already implies being out of bed. Save six bytes in the bounded pose.
       else if (!pet) extra += ',"r":0';
     }
+    if (landing) {
+      extra += ',"landmark":' + JSON.stringify(state.landmark.name);
+      state.landmark = null;
+    }
     if (state.room === "live") send(`{"t":"pose","x":${x.toFixed(3)},"y":${y.toFixed(3)},"z":${z.toFixed(3)},"yaw":${yaw.toFixed(3)}${extra}}`);
     moved();
   };
@@ -1984,7 +1991,13 @@
   const sendShot = (fx, fy, fz, tx, ty, tz) => {
     if (state.room !== "live" || !body || state.bodyKind === "gorilla"
       || !Number.isFinite(fx + fy + fz + tx + ty + tz)) return false;
-    send(`{"t":"shot","a":[${fx.toFixed(2)},${fy.toFixed(2)},${fz.toFixed(2)},${tx.toFixed(2)},${ty.toFixed(2)},${tz.toFixed(2)}]}`);
+    if (state.movementAuthority && zone === "outside") {
+      // Crosshair direction only. The server spends the available turn and
+      // pitch allowances and traces the shot from the accepted body.
+      const dx = tx - fx, dy = ty - fy, dz = tz - fz, length = Math.hypot(dx, dz);
+      if (length + Math.abs(dy) < .001) return false;
+      send(`{"t":"shot","aim":[${Math.atan2(dx, dz).toFixed(5)},${Math.atan2(dy, length).toFixed(5)}]}`);
+    } else send(`{"t":"shot","a":[${fx.toFixed(2)},${fy.toFixed(2)},${fz.toFixed(2)},${tx.toFixed(2)},${ty.toFixed(2)},${tz.toFixed(2)}]}`);
     return true;
   };
   const sendSwing = (bash = false) => {

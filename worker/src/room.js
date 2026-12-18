@@ -1625,7 +1625,7 @@ export class Room extends DurableObject {
     } else if (msg.t === "pose") {
       if (!takeToken(p.bucket, MOVE_HZ, p.seenAt) || !this.rollerPose(p,msg) || !this.suitePose(p,msg)) return;
       p.x = msg.x; p.y = msg.y; p.z = msg.z; p.yaw = msg.yaw;
-      if (this.authority && p.zone === "outside") this.authority.pose(p);
+      if (this.authority && p.zone === "outside") this.authority.pose(p, msg);
       if(this.aquarium && !this.slotTimer && pokerSlotFloor.downstairs(p.y))this.scheduleSlotPull();
       if(p.exhibit && !this.exhibitInReach(p,p.exhibit.index)) this.finishExhibit(p);
       if (msg.g && p.body && p.body.startsWith("gorilla:")) { p.g = msg.g; p.gx = msg.gx || null; }
@@ -1823,6 +1823,7 @@ export class Room extends DurableObject {
     } else if (msg.t === "shot" || msg.t === "swing") {
       // A driven Ooga's own shot or strike, for the players in its zone to draw; nothing is hit and nothing is kept.
       if (!p.body || p.body.startsWith("gorilla:")) return;
+      if (msg.aim && (!this.authority || p.zone !== "outside")) return;
       const shot = msg.t === "shot", burst = shot ? SHOT_BURST : SWING_BURST;
       const bucket = shot ? p.shotBucket || (p.shotBucket = { tokens: burst, at: p.seenAt })
         : p.swingBucket || (p.swingBucket = { tokens: burst, at: p.seenAt });

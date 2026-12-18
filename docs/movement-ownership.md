@@ -9,8 +9,23 @@ decides which owner can write for each account. No new island socket or live ser
 The local combined profile sets `MOVEMENT_AUTHORITY=1` on the island and directory together. This
 requires #1487's collision surface and attack hooks. The numbered Room starts from its spawn point
 and keeps a private outside anchor across body changes, hibernation and venue visits. A pose requests
-a move and turn. Allowances refill by server time at 12 m/s horizontally, 24 m/s vertically and two
-turns per second, with at most 2.4 m, 4 m and a quarter turn saved. A swept body checks static cover.
+a move and turn. Allowances refill by server time at 12 m/s horizontally, 7 m/s climbing, 64 m/s
+falling and two turns per second. At most 2.4 m, 2.4 m, 9 m and a quarter turn can be saved.
+The swept body checks static cover. Only a grounded step of at most 60 cm can try a second route
+over a riser, with separate clearance for lift, traverse and settling.
+
+The outside pose's jet bits request thrust and steering. The server ignores client-reported fuel.
+The standard pack permits eight seconds of sustained thrust or sixteen seconds of steering,
+spending both together. It recharges on solid ground over four seconds. A three-metre reserve
+allows a double jump or upward coast. Releasing and immediately requesting thrust cannot compound
+that reserve. Gorilla climb controls use the same rise bound. This is an upper envelope, without
+simulating gravity, individual tank sizes, gear acquisition or the actual climb contacts.
+
+Successful hub navigation can name the pile, gate or one of five public cave approaches in a pose.
+The surface chooses the landing. A camera look, a remembered personal coordinate, a locked door
+or an active duel never grants that move. After travel there is a 500 ms weapon delay and 1.5 s
+between landmarks. Non-public transfers keep their own admission rules.
+
 Before releasing a traveller, the numbered Room saves its accepted position and heading under the
 current account, seat token and travel revision. A lost reply keeps the original connection in place.
 The directory returns that position only when committing a move to the numbered home, including a retry
@@ -18,12 +33,14 @@ after a lost welcome. Another venue cannot overwrite the anchor. Expiring the se
 Rejected displacement stays at the last safe position. A limited turn still advances. The newest
 correction for the current socket, body and zone is applied before the hub reports its next pose.
 
-The weapon bucket admits each action once. A shot requests elevation only, limited to ±1.4 radians
-and two turns per second. The server supplies the muzzle one metre above the anchor, azimuth,
+The weapon bucket admits each action once. The new browser sends `{ t: "shot", aim: [yaw, pitch] }`
+with angles only. Yaw shares the body's turn budget. Pitch is limited to ±1.4 radians and two turns
+per second. An older client's absolute segment supplies only an elevation request.
+The server supplies the muzzle one metre above the anchor, azimuth,
 range and first static obstruction. Direct prop shot and blow messages cannot bypass that path.
-This bounds movement and aim, without simulating gravity, stamina, gear availability, moving scenery
-or every scripted teleport. A body takeover or long scripted relocation may return to the anchor.
-Check those and predicted camera/weapon alignment before considering deployment.
+Moving scenery, personal browser saves and scripted transfers outside the public landmark list may
+still disagree with the server. Check those, body takeovers and predicted camera/weapon alignment
+before considering deployment.
 
 ## Boundary
 

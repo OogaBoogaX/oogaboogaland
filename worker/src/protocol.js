@@ -455,6 +455,7 @@ export const parseClientMessage = (text) => {
     if (!finite(x) || !finite(y) || !finite(z) || !finite(yaw)) return null;
     if (Math.abs(x) > BOUND_XZ || Math.abs(z) > BOUND_XZ || y < BOUND_Y_MIN || y > BOUND_Y_MAX) return null;
     const pose = { t: "pose", x: round(x), y: round(y), z: round(z), yaw: round(Math.atan2(Math.sin(yaw), Math.cos(yaw))) };
+    if (typeof msg.landmark === "string" && /^[a-z]{3,10}$/.test(msg.landmark)) pose.landmark = msg.landmark;
     // Presentation only. The player's feet still govern every interaction.
     if (msg.pet !== undefined) {
       const a = msg.pet;
@@ -600,6 +601,12 @@ export const parseClientMessage = (text) => {
   if (msg.t === "link") return Number.isSafeInteger(msg.to) && msg.to > 0 && typeof msg.on === "boolean" ? { t: "link", to: msg.to, on: msg.on } : null;
   if (msg.t === "link-all") return { t: "link-all" };
   if (msg.t === "shot") {
+    if (msg.aim !== undefined) {
+      const aim = msg.aim;
+      if (!Array.isArray(aim) || aim.length !== 2 || !aim.every(finite) ||
+          Math.abs(aim[0]) > 3.142 || Math.abs(aim[1]) > 1.571) return null;
+      return { t: "shot", aim };
+    }
     const a = msg.a;
     if (!Array.isArray(a) || a.length !== 6 || !a.every(finite)) return null;
     for (let i = 0; i < 6; i += 3) {
