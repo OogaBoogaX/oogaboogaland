@@ -2503,13 +2503,18 @@
     openHand(parts.fingersR, idle && !rightHeld);
     openHand(parts.fingersL, idle && !leftHeld);
     if (appleRig(cave) && !idle && !controls) {
+      // Turn free palms inward on a stride. The thumb leads as the arm
+      // swings forward and the wrist rolls back a little on the return.
+      const stride = cave.gait === GAIT.walk;
+      const turn = stride ? lerp(1.75, 1.56, cave.gaitMix) : 2.69;
+      const roll = stride ? 0.12 * Math.sin(cave.gaitPhase) : 0;
       if (!rightHeld) {
         parts.fingersR.geometry = parts.fingersR.skins.closed;
-        math.quat.fromEuler(parts.fingersR.quaternion, 0, 2.69, 0);
+        math.quat.fromEuler(parts.fingersR.quaternion, 0, turn - roll, 0);
       }
       if (!leftHeld) {
         parts.fingersL.geometry = parts.fingersL.skins.closed;
-        math.quat.fromEuler(parts.fingersL.quaternion, 0, -2.69, 0);
+        math.quat.fromEuler(parts.fingersL.quaternion, 0, -turn - roll, 0);
       }
     }
   };
