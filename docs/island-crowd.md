@@ -270,6 +270,9 @@ the aquarium also checks redaction across private suite generations. For compari
 use the same arguments, capacities, host and branch set. The script flushes the
 venue roster at phase boundaries. Motion timers are real and can yield different
 tick counts, so use the individual frame categories to compare roster work.
+With #1493 installed, the private venue collector also samples the empty Room,
+peak occupancy and drain. Its cumulative output must match the socket counts.
+The script discards the synthetic run ID and timestamps.
 
 Use `--name arcade --voice` with a combined build to compare the initial voice
 list against one publication disappearing and returning at a new generation.

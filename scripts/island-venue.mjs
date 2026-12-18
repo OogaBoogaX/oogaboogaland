@@ -2,6 +2,7 @@
 // --rooms at a trusted local #1500 checkout. This standalone Node process
 // supplies private WebSocket, storage and authenticated seat fixtures only.
 import "../worker/test/cloudflare-host.mjs";
+import { venueWindow } from "../worker/src/island-drain.js";
 import { strict as assert } from "node:assert";
 import { register } from "node:module";
 import { resolve } from "node:path";
@@ -71,10 +72,12 @@ class LocalSocket {
       for (let i = 0; i < peers.length; i++) received.set(peers[i], gens[i]);
     }
     if (this === observer && key === "voice-shared") {
-      const { reset, put, drop } = JSON.parse(data);
+      const { reset, put, drop, more } = JSON.parse(data);
+      assert.deepEqual(more, [], "fixture has no private grants");
+      assert.equal(put.length % 2, 0);
       if (reset) received.clear();
       for (const id of drop || []) received.delete(id);
-      for (const [id, generation] of put) if (id !== 1) received.set(id, generation);
+      for (let i = 0; i < put.length; i += 2) if (put[i] !== 1) received.set(put[i], put[i + 1]);
     }
   }
   serializeAttachment(value) { this.attachment = structuredClone(value); }
@@ -115,6 +118,11 @@ const env = { ENVIRONMENT: "staging", MOVEMENT_HOST: "partitioned", DESTINATION_
 const room = new Room(ctx, env);
 await ready;
 assert.equal(room.capacity, active, "Requires the staging venue capacity implementation");
+// Verify the private collector as well when the Room supplies per-frame
+// metrics. Keep its synthetic run id and timestamps out of the output.
+const observe = room.islandOperations?.().wire && venueWindow({ ...env,
+  ROOM: { getByName(target) { assert.equal(target, name); return room; } } }, "0".repeat(32), name);
+if (observe) assert.equal((await observe()).peakOccupied, 0);
 const cast = Array.from({ length: active + 1 }, (_, i) => ({ handle: "fixture-" + (i + 1) }));
 room.catalog = roomCatalog.create(env, cast, castIndex);
 const homes = new Set();
@@ -245,6 +253,7 @@ if (delivery) {
   assert.equal(delivery.failures, 0);
   assert.ok(delivery.ticks > 0 && delivery.rows > 0 && delivery.receivers > 0 && delivery.bytes > 0);
 }
+if (observe) assert.equal((await observe()).peakConnected, active);
 const inRoom = { sends: sends - admission.sends, sentBytes: sentBytes - admission.sentBytes };
 const remaining = [...room.players.values()].reverse();
 for (const p of remaining) {
@@ -261,6 +270,13 @@ assert.equal(sockets.size, 0);
 assert.equal(room.roomLocks.size, 0);
 const wire = room.islandOperations?.().wire;
 if (wire) {
+  await settle(2);
+  const sample = await observe();
+  assert.equal(sample.samples, 3);
+  assert.equal(sample.peakOccupied, active);
+  assert.deepEqual(sample.wire, wire);
+  assert.equal(sample.receivers, delivery.receivers);
+  assert.equal(wire.failed, 0);
   assert.equal(wire.sends, sends);
   assert.equal(wire.sentBytes, sentBytes);
   assert.equal(wire.voiceBytes, totals.voice.bytes + totals["voice-shared"].bytes);
