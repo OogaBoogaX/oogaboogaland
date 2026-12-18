@@ -101,8 +101,11 @@ test("regression: after eight retries only a terminal provider GET retires an ex
   for (let i = 0; i < 8; i++) await h.wake().alarm();
   assert.equal(await h.wake().recheck("wrong"), null);
   h.active.delete("s1");
+  const timeout = AbortSignal.timeout;
+  const deadlines = t.mock.method(AbortSignal, "timeout", ms => timeout(ms));
   const owner = h.wake();
   const reports = await Promise.all([owner.recheck(run), owner.recheck(run)]);
+  assert.deepEqual(deadlines.mock.calls.map(c => c.arguments[0]), [8000, 8000]);
   assert.equal(reports[0].checked + reports[1].checked, 2);
   assert.equal(reports[0].gone + reports[1].gone, 1);
   assert.equal(reports[0].present + reports[1].present, 1);

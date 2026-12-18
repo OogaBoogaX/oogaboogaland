@@ -170,20 +170,26 @@ export class CrowdMediaRegistry extends DurableObject {
   // response, a live peer (even with zero tracks) or an unknown open stays dirty.
   async recheck(run) {
     if (run !== this.#run || !this.#closed()) return null;
-    const pending = this.#sql("SELECT id FROM peer WHERE state='closing' AND attempts=8 AND id IS NOT NULL LIMIT 40").toArray();
+    // Attempt 9 was the old foreground-timeout probe. Claim 10 before
+    // yielding, including on registries that already spent that short probe.
+    const pending = this.#sql("SELECT id FROM peer WHERE state='closing' AND attempts IN (8,9) AND id IS NOT NULL LIMIT 40").toArray();
     const report = { checked: 0, gone: 0, present: 0, failed: 0 };
     let i = 0;
     const lane = async () => {
       while (i < pending.length) {
         const id = pending[i++].id;
-        if (!this.#sql("UPDATE peer SET attempts=9 WHERE id=? AND attempts=8 RETURNING id", id).toArray().length) continue;
+        if (!this.#sql("UPDATE peer SET attempts=10 WHERE id=? AND attempts IN (8,9) RETURNING id", id).toArray().length) continue;
         report.checked++;
         try {
-          await this.#client.getSession(id);
+          await this.#client.getSession(id, true);
           report.present++;
         } catch (e) {
-          if (!sessionGone(e)) { report.failed++; continue; }
-          this.#sql("DELETE FROM peer WHERE id=? AND attempts=9", id);
+          if (!sessionGone(e)) {
+            report.failed++;
+            report.lastFailure = e.status || (e.name === "TimeoutError" ? "timeout" : "network");
+            continue;
+          }
+          this.#sql("DELETE FROM peer WHERE id=? AND attempts=10", id);
           report.gone++;
         }
       }
@@ -210,9 +216,9 @@ export class CrowdMediaRegistry extends DurableObject {
         const id = pending[i++].id;
         this.#sql("UPDATE peer SET attempts=attempts+1 WHERE id=?", id);
         try {
-          const state = await this.#client.getSession(id);
+          const state = await this.#client.getSession(id, true);
           const mids = state.tracks.filter(t => t.status !== "inactive" && ident(t.mid)).map(t => t.mid);
-          if (mids.length) await this.#client.closeTracks(id, mids.slice(0, 32)).catch(() => {});
+          if (mids.length) await this.#client.closeTracks(id, mids.slice(0, 32), true).catch(() => {});
         } catch (e) {
           if (sessionGone(e)) this.#sql("DELETE FROM peer WHERE id=?", id);
         }
