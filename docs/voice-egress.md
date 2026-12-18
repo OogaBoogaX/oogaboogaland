@@ -6,6 +6,20 @@ The separate island admission hook requires staging, `VOICE_VERIFY_ROOM=1`, #148
 
 Run `node scripts/voice-egress-demo.mjs` for the deterministic comparison and `node --test worker/test/voice-egress.test.mjs worker/test/voice-demand.test.mjs` for the contracts. Neither command requires a network or credentials.
 
+## Large island receivers
+
+With `VOICE_WIDE=1` on staging, the island can admit up to 1,200 subscriptions on an existing
+receiver. The page negotiates each batch of at most 64 before requesting the next, rechecks
+withdrawals between batches and closes in batches too. A refused publication remains an error
+and uses the existing retry path. The default Room and the isolated service still admit 64.
+
+To keep the socket attachment bounded the staging Room stores the receiver's current MID map
+separately by opaque receiver key. Pose writes reuse the checkpoint. A wake restores the map
+or retires an unknown provider session. Stop and disconnect remove the record. A local 199-source
+test covers allocation, wake, close and retirement. A separate page check exercises sequential
+SDP answers with a fake peer connection. Neither establishes browser, relay, SDP size or provider
+capacity. Keep the staging switch off pending resource and privacy review.
+
 ## Why separate eligibility and delivery
 
 In `src/js/voice.js`, `setPeers` keeps the room's eligible IDs and publication generations. `gate` uses that list or the room's listener count along with outdoor audience state to decide whether to enable the local microphone. `apply` reconciles receive subscriptions against the list. `heard` controls playback for the current generation, local mute and duel preferences. `withinRange` handles links, table and rail behavior, crossings and radius. `setPreference` updates playback and gain while keeping the subscription. Silencing playback alone gives no byte count.

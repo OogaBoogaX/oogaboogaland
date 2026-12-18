@@ -31,6 +31,7 @@
 // report, riding snapshots and the sweep; it adds no timer. Off, every call returns at once.
 
 import { roomVoiceReceiver } from "./room-voice-receiver.js";
+import { wideAttachment, retireReceiver, restoreReceivers } from "./receiver-state.js";
 import { DurableObject } from "cloudflare:workers";
 import {
   rollers, pokerSuites, pokerService, pokerSlotFloor, TREASURY, CABINETS, hockey, block, BLOCK, duel, tessQueue, CLOSE_KICK, CLOSE_PROTOCOL, CLOSE_ERROR, CLOSE_RECONNECT, HOLD_MS, MAX_PLAYERS, MOVE_HZ, STALE_MS, SWEEP_MS, MEMBER_SWEEP_MS, CLEANUP_MS, TICK_HZ,
@@ -186,6 +187,8 @@ export class Room extends DurableObject {
         if (jobs !== undefined && (!Array.isArray(jobs) || !jobs.every(cleanupJob))) throw new InvalidStoredValue("voiceCleanup is not a list of jobs");
         this.cleanupJobs = jobs || [];
       });
+      if (this.wideReceiver() || [...this.players.values()].some(p => p.voice?.wide))
+        await restoreReceivers(this);
       // Ooga Chat's speakers the island's open outdoor grants hear (#666), as the Audience last sent them.
       await this.restoring("chatVoices", (stored) => {
         this.chatVoices = new Map((Array.isArray(stored) ? stored : []).filter((e) => Array.isArray(e) && Number.isSafeInteger(e[0]) && typeof e[1] === "string"));
@@ -361,6 +364,8 @@ export class Room extends DurableObject {
 
   attachment(p) {
     const equipment = this.env?.EQUIPMENT_ENABLED === "1" ? { equipment: p.equipment || null, equipmentSession: p.equipmentSession || null } : {};
+    // Late fields override the live voice map and peer signature. Neither fits a busy socket.
+    if (this.wideReceiver() || p.voice?.wide) wideAttachment(this, p, equipment);
     return { ...(p.suiteEntry ? {suiteEntry:p.suiteEntry} : {}), ...(p.suite ? {suite:p.suite, suiteResumed:!!p.suiteResumed} : {}), ...(p.exhibit ? {exhibit:p.exhibit} : {}), cabinet: p.cabinet || null, cabinetBucket: p.cabinetBucket || null, hockey: p.hockey || null, hockeyBuckets: p.hockeyBuckets || null, block: p.block || null, id: p.id, login: p.login, display: p.display, contributor: p.contributor, body: p.body, connectionToken: p.connectionToken, resumeKey: p.resumeKey, studioSeat: p.studioSeat, studioRevoked: !!p.studioRevoked, x: p.x, y: p.y, z: p.z, yaw: p.yaw, g: p.g, gx: p.gx, j: p.j, f: p.f, pet: p.pet, w: p.w, sg: p.sg, v: p.v, va: p.va, r: p.r, d: p.d, voice: p.voice, muted: p.muted, call: !!p.call, hand: p.hand, handTone: p.handTone, handEmoji: p.handEmoji, hp: p.hp, ko: p.ko, sent: p.sent, zone: p.zone, pokerVoice: p.pokerVoice, pokerNear: p.pokerNear, inHub: p.inHub, props: !!p.props, crew: !!p.crew, hereAt: p.hereAt, ...(p.catalogRoster ? { catalogRoster: p.catalogRoster } : {}), visible: p.visible, joinedAt: p.joinedAt, door: p.door, passes: p.passes, roomLock: p.roomLock, pinTries: this.pinTries.get(p.id) || null, blendTo: p.blendTo, blendK: p.blendK, pm: p.pm, audienceZone: p.audienceZone || null, outdoor: p.outdoor || null, ...(p.travel ? { travel: true } : {}), ...equipment, ...duel.saved(p) };
   }
 
@@ -2699,6 +2704,12 @@ export class Room extends DurableObject {
     return result;
   }
 
+  wideReceiver() { return this.env?.ENVIRONMENT === "staging" && this.env.VOICE_WIDE === "1"; }
+
+  receiverChanged(p) {
+    if (p.voice.wide) p.voice.wideRevision = (p.voice.wideRevision || 0) + 1;
+  }
+
   async voiceOperation(op, request, expected) {
     const json = (data, status = 200) => new Response(JSON.stringify(data), { status, headers: { "content-type": "application/json" } });
     const started = Date.now();
@@ -2790,9 +2801,10 @@ export class Room extends DurableObject {
       if (op === "pull") {
         if (!p.voice.sub || !Array.isArray(body.ids)) return json({ error: "bad pull" }, 400);
         const verify = this.env?.ENVIRONMENT === "staging" && this.env.VOICE_VERIFY_ROOM === "1";
-        if (verify && body.ids.length > 64) return json({ error: "too many subscriptions" }, 409);
+        const capacity = this.wideReceiver() ? 1200 : 64;
+        if ((verify || capacity > 64) && body.ids.length > 64) return json({ error: "too many subscriptions" }, 409);
         const allowed = new Set(this.voicePlan().get(p.id) || []);
-        if (Object.keys(p.voice.mids || {}).length >= 64) return json({ error: "close old subscriptions first" }, 409);
+        if (Object.keys(p.voice.mids || {}).length >= capacity) return json({ error: "close old subscriptions first" }, 409);
         const tracks = [], requested = new Map();
         for (const id of [...new Set(body.ids.slice(0, 64))]) {
           const src = this.voiceSource(id);
@@ -2803,7 +2815,7 @@ export class Room extends DurableObject {
           requested.set(pub, { id, track, gen: src.gen });
         }
         if (!tracks.length) return json({ tracks: [], requiresImmediateRenegotiation: false });
-        if (Object.keys(p.voice.mids || {}).length + tracks.length > 64) return json({ error: "close old subscriptions first" }, 409);
+        if (Object.keys(p.voice.mids || {}).length + tracks.length > capacity) return json({ error: "close old subscriptions first" }, 409);
         const receivingSession = p.voice.sub;
         const check = verify && roomVoiceReceiver(this, p, requested);
         if (check && (!await check() || !current() || p.voice.sub !== receivingSession))
@@ -2811,7 +2823,10 @@ export class Room extends DurableObject {
         let res;
         try { res = await this.sfu.newTracks(receivingSession, { tracks }); } catch (err) {
           // Unknown MIDs after timeout: abandon this receiver and inspect its server allocations.
-          if (p.voice.sub === receivingSession) { p.voice.sub = null; p.voice.mids = {}; p.sent = null; p.ws.serializeAttachment(this.attachment(p)); }
+          if (p.voice.sub === receivingSession) {
+            if (p.voice.wide) retireReceiver(this, p.voice);
+            p.voice.sub = null; p.voice.mids = {}; p.sent = null; p.ws.serializeAttachment(this.attachment(p));
+          }
           await this.queueClose(receivingSession, [], true, true); throw err;
         }
         // A zone, body, socket, permission or publication can change while the SFU request is in flight. Keep
@@ -2831,6 +2846,7 @@ export class Room extends DurableObject {
         if (live) {
           p.voice.mids = p.voice.mids || {};
           for (const t of kept) if (!t.errorCode && typeof t.mid === "string") p.voice.mids[t.mid] = t.id;
+          this.receiverChanged(p);
           p.ws.serializeAttachment(this.attachment(p));
         }
         if (close.length) await this.queueClose(receivingSession, close);
@@ -2851,6 +2867,7 @@ export class Room extends DurableObject {
         const mids = body.mids.filter((m) => typeof m === "string" && Object.hasOwn(p.voice.mids || {}, m)).slice(0, 64);
         if (mids.length) await this.queueClose(p.voice.sub, mids);
         for (const mid of mids) delete p.voice.mids[mid];
+        this.receiverChanged(p);
         p.ws.serializeAttachment(this.attachment(p));
         return json({ ok: true });
       }
@@ -3151,6 +3168,7 @@ export class Room extends DurableObject {
         const reopened = p.voice.reopened ||= {};
         for (const id of Object.keys(reopened)) if (!this.players.has(Number(id))) delete reopened[id];
         for (const mid of mids) { reopened[p.voice.mids[mid]] = (reopened[p.voice.mids[mid]] || 0) + 1; delete p.voice.mids[mid]; }
+        this.receiverChanged(p);
         p.ws.serializeAttachment(this.attachment(p));
       }
     }
@@ -3164,12 +3182,14 @@ export class Room extends DurableObject {
     v.version = (v.version || 0) + 1;
     const mids = kind === "pub" ? (v.pubMid ? [v.pubMid] : []) : Object.keys(v.mids || {});
     const session = v[kind]; v[kind] = null;
+    if (kind === "sub" && v.wide) retireReceiver(this, v);
     if (kind === "pub") { v.track = v.pending = v.pubMid = null; } else v.mids = {};
     await this.queueClose(session, mids, !!session && !mids.length, true);
   }
 
   async clearVoice(p) {
     const old = p.voice;
+    if (old.wide) retireReceiver(this, old);
     p.voice = { pub: null, sub: null, track: null, pending: null, gen: old.gen || 0, mids: {}, pubMid: null };
     await Promise.all([this.queueClose(old.pub, old.pubMid ? [old.pubMid] : [], !!old.pub && !old.pubMid, true), this.queueClose(old.sub, Object.keys(old.mids || {}), !!old.sub && !Object.keys(old.mids || {}).length, true)]);
   }
@@ -3247,7 +3267,7 @@ export class Room extends DurableObject {
           // even if those closes succeed: the timed-out allocation may still have left other tracks behind.
         }
       }
-      const mids = job.mids.slice();
+      const mids = job.mids.slice(0, 64);
       const versions = { ...(job.midVersions || {}) };
       if (mids.length) attempt.operation = "close";
       const res = mids.length ? await this.sfu.closeTracks(job.session, mids, background) : { tracks: [] };

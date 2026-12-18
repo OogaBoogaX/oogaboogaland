@@ -20,6 +20,7 @@ export function roomVoiceReceiver(room, p, requested) {
     if (!listener?.listener || !live(p, listener)) return false;
     const allowed = new Set(room.voicePlan().get(p.id) || []);
     for (const [session, item] of requested) {
+      if (item.remote) continue; // The source Room checks the remote publication before and after allocation.
       const src = room.voiceSource(item.id);
       if (!allowed.has(item.id) || src?.session !== session || src.track !== item.track || src.gen !== item.gen) return false;
     }

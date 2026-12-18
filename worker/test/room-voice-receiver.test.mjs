@@ -6,11 +6,13 @@ import { runInNewContext } from "node:vm";
 import * as protocol from "../src/protocol.js";
 import * as studio from "../src/studio-policy.js";
 import { roomVoiceReceiver } from "../src/room-voice-receiver.js";
+import { wideAttachment, retireReceiver, restoreReceivers } from "../src/receiver-state.js";
 
 const source = readFileSync(new URL("../src/room.js", import.meta.url), "utf8")
   .replace(/import\s+[\s\S]*?from\s+"[^"]+";/g, "")
   .replace("export class Room", "class Room") + "\nglobalThis.Room = Room;";
-const context = { ...protocol, ...studio, roomVoiceReceiver, ownedBody: () => true, DurableObject: class {},
+const context = { ...protocol, ...studio, roomVoiceReceiver, wideAttachment, retireReceiver, restoreReceivers,
+  ownedBody: () => true, DurableObject: class {},
   WebSocketRequestResponsePair: class {}, CAST_ROWS: [], Date, Map, Set, Response, Promise, setTimeout, clearTimeout };
 runInNewContext(source, context);
 
@@ -40,6 +42,46 @@ function fixture() {
   }, p);
   return { room, p, q, calls, closed, checks, pull };
 }
+
+test("contract: 199 authorized publications fit one staged receiver across wake, close and retirement", async () => {
+  const { room, p, pull } = fixture(), saved = new Map();
+  const ids = Array.from({ length: 199 }, (_, i) => i + 2);
+  let attachment, writes = 0;
+  room.env.VOICE_WIDE = "1";
+  room.env.VOICE_VERIFY_ROOM = "0";
+  room.ctx = { waitUntil() {}, storage: {
+    async put(key, value) { writes++; saved.set(key, structuredClone(value)); },
+    async list() { return structuredClone(saved); }, async delete(key) { saved.delete(key); }
+  } };
+  room.pinTries = new Map();
+  delete room.attachment;
+  p.ws.serializeAttachment = value => { attachment = structuredClone(value); };
+  room.voicePlan = () => new Map([[1, ids]]);
+  room.voiceSource = id => ({ session: String(id), gen: id, track: "audio" });
+  room.sfu.newTracks = async (session, { tracks }) => ({
+    tracks: tracks.map(t => ({ ...t, mid: t.sessionId }))
+  });
+  p.sent = "signature".repeat(1000);
+  assert.equal((await pull(ids)).status, 409);
+  for (let i = 0; i < ids.length; i += 64) assert.equal((await pull(ids.slice(i, i + 64))).status, 200);
+  assert.equal(Object.keys(p.voice.mids).length, ids.length);
+  assert.deepEqual(attachment.voice.mids, {});
+  assert.equal(attachment.sent, null);
+  room.saveAttachment(p);
+  assert.equal(writes, 4);
+  p.voice = attachment.voice;
+  await restoreReceivers(room);
+  assert.deepEqual(Object.values(p.voice.mids), ids);
+  await room.voiceOperation("close", {
+    headers: new Headers({ "x-player-id": "1" }), json: async () => ({ mids: ["3", "200"] })
+  }, p);
+  assert.equal(Object.keys(p.voice.mids).length, 197);
+  p.voice = attachment.voice;
+  await restoreReceivers(room);
+  assert.equal(p.voice.mids["200"], undefined);
+  await room.clearVoiceKind(p, "sub");
+  assert.equal(saved.size, 0);
+});
 
 test("contract: outside pulls verify both sides without sharing provider data", async () => {
   const f = fixture();

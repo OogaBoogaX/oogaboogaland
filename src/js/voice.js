@@ -138,7 +138,7 @@
   let preferenceOwner = 0;
   let mic = null, pubPc = null, subPc = null, desired = [], queue = Promise.resolve();
   let listenerCount = null;
-  const LISTENERS_MAX = 1024;
+  const LISTENERS_MAX = 2304;
   // The outdoor bridge's word (setOutdoor): the microphone held off, public listeners, public speakers to play at full.
   let outdoorHeld = false, outdoorAudience = 0, outdoorSources = null;
   // Overhearing (below, `overhear`): a receive session this page opened by itself to hear the main island's public
@@ -1530,9 +1530,15 @@
       mids.push(s.mid);
       subs.delete(id);
     }
-    if (mids.length) { await api("close", { mids }, token); valid(); }
-    const add = desired.filter((id) => !subs.has(id));
-    if (add.length) {
+    for (let i = 0; i < mids.length; i += 64) {
+      await api("close", { mids: mids.slice(i, i + 64) }, token); valid();
+    }
+    // One offer at a time. Membership changes during negotiation queue another pass, and
+    // withdrawals before a later batch must never ask the provider to allocate that track.
+    const pending = desired.filter(id => !subs.has(id));
+    for (let i = 0; i < pending.length; i += 64) {
+      const add = pending.slice(i, i + 64).filter(id => wantedGen.has(id) && !subs.has(id));
+      if (!add.length) continue;
       stats.receiveState = pc.connectionState === "connected" ? "connected" : "connecting"; emit();
       const generations = new Map(add.map(id => [id, wantedGen.get(id)]));
       const res = await api("pull", { ids: add }, token); valid();
