@@ -58,13 +58,21 @@ replacement snapshot. Only synthetic accounts participate in the local checks.
 
 ## Staging connection recovery
 
-The private staging service can export `withInteractions(MovementDirectory)` from the composition
-in `worker/src/interaction-service.js`. Enable `INTERACTION_PILOT=1` on both sides only alongside
+In a combined checkout the staging movement service can use `worker/src/movement-interactions.js`
+as its main module in `wrangler.movement.staging.jsonc`. Enable `INTERACTION_PILOT=1` on both sides only alongside
 the #1485 staging movement pilot with its owner binding. Nothing enables this in deployment config.
 Each confirmed assignment calls `Room.actionMovement`. The Room reads a snapshot from the same
-writer through `MOVEMENT_CONTROL`, installs it in memory for that connection, then acknowledges
-exact delivery numbers in one batch. An acknowledgement confirms the Room received the data,
-without implying delivery to a browser. No authority is granted to submit actions or supply frames.
+writer through `MOVEMENT_CONTROL` and sends it on the current participant socket. The browser replaces
+`BL.net.state.interactions` before replying with the batch ID. The Room checks the socket, assignment,
+generation and outstanding batch, then acknowledges just those receipts. A lost reply causes another
+replacement on renewal. No action increments HP or prop state on the client.
+
+For local exercises only, `BL.net.practiceProp("grab")` and `BL.net.practiceProp("release")` request
+slot zero, an invisible non-economic practice marker in an empty test circle within two metres of
+the origin. Each batch allows one intent. The Room limits requests to four per second and supplies
+the accepted pose and step, current version and next action. The marker assumes open sight and the
+normal client-reported pose. It cannot authorize real prop collisions, shots, grabs or wallet changes.
+The browser cannot choose a participant, owner, version, position, damage or target in the request.
 
 A transfer or loss invalidates the previous read immediately. Renewals repair lost replies. No hit
 is applied twice because the shadow replaces its state with the current authoritative HP. The

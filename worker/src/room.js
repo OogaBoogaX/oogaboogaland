@@ -46,7 +46,7 @@ import {
 } from "./protocol.js";
 import { randomToken, sha256Hex } from "./crypto.js";
 import { getPlayer } from "./db.js";
-import { recoverInteractions } from "./interaction-recovery.js";
+import { recoverInteractions, interactionMessage } from "./interaction-recovery.js";
 import { deliverHighscores } from "./highscore-store.js";
 import { sfuClient, turnCredentials } from "./sfu.js";
 import { STUDIO_TRANSPORT, STUDIO_ZONE, studioState, studioHostAllowed, studioCanSpeak, studioPosition, studioSeatAllowed, studioSource } from "./studio-policy.js";
@@ -1515,6 +1515,10 @@ export class Room extends DurableObject {
     // Once a connection, after a rejoin: why the page's last socket ended, as the page saw it (net.js).
     if (msg.t === "back") {
       if (!p.backSaid) { p.backSaid = true; this.inspect.event("back", p, { why: msg.why, code: msg.code, clean: msg.clean, down: msg.down }); }
+      return;
+    }
+    if (msg.t === "action-reply") {
+      if (this.env.ENVIRONMENT === "staging" && this.env.INTERACTION_PILOT === "1") interactionMessage(this, p, msg);
       return;
     }
     if (msg.t === "cabinet") { this.cabinetMessage(p, msg); return; }

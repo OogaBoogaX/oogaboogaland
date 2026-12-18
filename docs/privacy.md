@@ -16,7 +16,7 @@ Three lists in `src/js/contributor-identities.js` are public, in the source and 
 
 ## Outside interaction pilot
 
-The disabled [interaction pilot](partition-interactions.md) uses the private staging movement identity. The movement writer can keep a last action and receipt for that session, a prop hold for ten seconds, an encounter with participant IDs and health through its deadline, and up to 32 pending deliveries per session for 30 seconds. Its alarm retires expired state. On activation the island would read that participant's results, current held slot and encounter health into memory over the private movement binding. The connection loses this snapshot when the assignment is lost. This sends nothing to other players or external services.
+The disabled [interaction pilot](partition-interactions.md) uses the private staging movement identity. The movement writer can keep a last action and receipt for that session, a prop hold for ten seconds, an encounter with participant IDs and health through its deadline, and up to 32 pending deliveries per session for 30 seconds. Its alarm retires expired state. On activation the Room sends the participant's results, current held slot and encounter health to their own browser with a one-use batch number. The practice marker's holder ID and version are visible to other outside participants. A practice request sends the Room's latest accepted position to the writer. The page clears its in-memory snapshot on disconnect or assignment loss. No new browser storage or external service.
 
 ## Moving an Ooga to its own repository
 

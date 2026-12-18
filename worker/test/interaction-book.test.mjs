@@ -4,7 +4,10 @@ import assert from "node:assert/strict";
 import "./cloudflare-host.mjs";
 import { InteractionBook } from "../src/interaction-book.js";
 import { interactionService } from "../src/interaction-service.js";
-import { recoverInteractions } from "../src/interaction-recovery.js";
+import { recoverInteractions, interactionMessage } from "../src/interaction-recovery.js";
+import { readFileSync } from "node:fs";
+import { runInNewContext } from "node:vm";
+const { parseClientMessage, BLEND } = await import("../src/protocol.js");
 const { DatabaseSync } = await import("node:sqlite");
 
 function fixture() {
@@ -347,7 +350,8 @@ test("rule: disconnect before resume cannot ack and a lost ack reply repairs wit
     if (q.mode === "ack") throw new Error("lost reply");
     return response;
   } };
-  const room = { env: { MOVEMENT_CONTROL: control }, motion: { assignment: () => b },
+  const frames = [];
+  const room = { env: { MOVEMENT_CONTROL: control }, motion: { assignment: () => b }, send(ws, m) { frames.push(m); },
     players: new Map([[b.id, b]]), background(job) { work = job; } };
   recoverInteractions(room, b, b);
   recoverInteractions(room, b, null);
@@ -356,10 +360,74 @@ test("rule: disconnect before resume cannot ack and a lost ack reply repairs wit
   recoverInteractions(room, b, b);
   await work;
   assert.equal(b.actionRecovery.state.results.length, 1);
+  assert.equal(frames.length, 1);
+  assert.equal(host.command({ ...b, op: "interaction", mode: "resume" }).results.length, 1);
+  interactionMessage(room, b, { op: "ack", batch: frames[0].batch });
+  await work;
   assert.equal(b.actionRecovery.confirmed, undefined);
   recoverInteractions(room, b, b);
   await work;
   assert.deepEqual(b.actionRecovery.state.results, []);
   assert.equal(b.actionRecovery.state.encounters[0].sides[1].hp, 96);
   assert.equal(host.command({ ...a, op: "interaction", mode: "resume" }).results.length, 1);
+});
+
+test("contract: browser replaces committed state before acknowledgement and sends only a fenced practice intent", async t => {
+  const { b, frame, act, storage, directory, book } = integrated();
+  t.mock.method(Date, "now", () => frame.at);
+  const control = interactionService(storage, directory, { ENVIRONMENT: "staging", MOVEMENT_PILOT: "1",
+    MOVEMENT_OWNERS: {}, INTERACTION_PILOT: "1" });
+  act(1);
+  const replies = [], jobs = [], frames = [];
+  class Socket {
+    static OPEN = 1;
+    constructor() { this.readyState = 1; b.ws = this; }
+    send(text) {
+      const reply = parseClientMessage(text);
+      if (reply?.op === "ack") assert.equal(BL.net.state.interactions.encounters[0].sides[1].hp, 96);
+      replies.push(reply);
+    }
+  }
+  const BL = { voiceBlend: BLEND, chatPolicy: {}, audience: {}, arcadeCabinets: {} };
+  runInNewContext(readFileSync(new URL("../../src/js/net.js", import.meta.url), "utf8"), {
+    window: { BL, addEventListener() {}, setTimeout() {}, clearTimeout() {} },
+    document: { hidden: false, addEventListener() {} }, navigator: {}, WebSocket: Socket,
+    location: { protocol: "https:", host: "island.invalid" }, Date, URLSearchParams, performance, ArrayBuffer
+  });
+  BL.net.state.me = { id: b.id, login: "player" };
+  BL.net.rejoin();
+  BL.net.state.room = "live";
+  const room = { env: { MOVEMENT_CONTROL: control }, motion: { assignment: () => b },
+    players: new Map([[b.id, b]]), background(job) { jobs.push(job); },
+    send(ws, m) { frames.push(m); ws.onmessage({ data: JSON.stringify(m) }); } };
+  const drain = async () => { while (jobs.length) await jobs.shift(); };
+  recoverInteractions(room, b, b);
+  await drain();
+  const lost = replies.shift();
+  assert.equal(lost.op, "ack");
+  assert.doesNotMatch(JSON.stringify(frames), /session|test-connection|tokens/);
+  b.generation++;
+  recoverInteractions(room, b, b);
+  await drain();
+  interactionMessage(room, b, lost);
+  assert.equal(book.pending(b, frame.at).results.length, 1);
+  interactionMessage(room, b, replies.shift());
+  await drain();
+  assert.equal(book.pending(b, frame.at).results.length, 0);
+  Object.assign(b, { x: 1, y: 0, z: 0, poseSeq: 9 });
+  assert.equal(BL.net.practiceProp("grab"), true);
+  assert.equal(BL.net.practiceProp("grab"), false);
+  const raw = replies.shift();
+  const parsed = parseClientMessage(JSON.stringify({ ...raw, x: 999, id: 555, damage: 500, slot: 20 }));
+  assert.deepEqual(parsed, raw);
+  assert.equal(parseClientMessage(JSON.stringify({ ...raw, op: "shot" })), null);
+  interactionMessage(room, b, parsed);
+  interactionMessage(room, b, parsed);
+  await drain();
+  assert.equal(BL.net.state.interactions.practice.holder, b.id);
+  assert.equal(book.pending(b, frame.at).results.length, 1);
+  assert.equal(book.prop(0, frame.at).version, 1);
+  recoverInteractions(room, b, null);
+  assert.equal(BL.net.state.interactions, null);
+  assert.equal(BL.net.practiceProp("release"), false);
 });

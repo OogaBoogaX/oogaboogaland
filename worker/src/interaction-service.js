@@ -10,7 +10,21 @@ export function interactionService(storage, movement, env) {
           env.MOVEMENT_PILOT !== "1" || !env.MOVEMENT_OWNERS) return { ok: false, code: "disabled" };
       if (q?.op !== "interaction") return { ok: false, code: "operation" };
       const now = Date.now();
-      if (q.mode === "resume") return book.resume(q, now);
+      if (q.mode === "resume") {
+        const state = book.resume(q, now);
+        if (state.ok) state.practice = book.prop(0, now);
+        return state;
+      }
+      // A non-economic marker in an empty test circle. The Room copies its accepted feet,
+      // never coordinates supplied with a grab. This is not collision authority for live items.
+      if (q.mode === "practice" && (q.intent === "grab" || q.intent === "release")) {
+        const p = movement.current(q.id);
+        if (!p || q.action > p.action + 1 || ![q.x, q.y, q.z].every(Number.isFinite)) return { ok: false, code: "practice" };
+        const actor = { ...p, x: q.x, y: q.y, z: q.z };
+        const frame = { step: q.step, at: q.at, actors: new Map([[p.id, actor]]), clear: () => true,
+          props: new Map([[0, { x: 0, y: 0, z: 0, version: q.version }]]) };
+        return book.command({ ...q, op: q.intent, slot: 0 }, null, frame, now);
+      }
       if (q.mode === "ack") return book.acknowledge(q, q.deliveries, now);
       return { ok: false, code: "operation" };
     },
