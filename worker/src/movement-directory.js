@@ -245,7 +245,8 @@ export class MovementDirectory extends DurableObject {
     const storage = this.ctx.storage;
     const lease = storage.sql.exec(`select min(t) as due from
       (select min(until) as t from member union all select min(deadline) as t from member
-        union all select min(until) as t from socket_home union all select min(due) as t from repair)`).one().due;
+        union all select min(until) as t from socket_home union all select min(until) as t from hub_home
+        union all select min(due) as t from repair)`).one().due;
     const due = Math.min(lease ?? Infinity, this.#effects?.deadline() ?? Infinity);
     if (!Number.isFinite(due) || this.#scheduled && this.#scheduled <= due) return;
     this.#scheduled = due;

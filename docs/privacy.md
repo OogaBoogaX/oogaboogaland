@@ -63,3 +63,9 @@ after renewal, including the return seat during travel. An alarm removes
 expired seats. The key also travels in private upgrade headers and the
 socket attachment. Only public identity, body and generation accompany
 eligible outside poses to players on other island Rooms.
+
+The same service keeps one hub candidate ID per numbered Room with its
+catalog fingerprint, counts of interested pages, random election term and
+deadline for up to nine seconds after a report. Only a matching catalog
+receives the host's binary NPC or prop frames. Prop inputs carry no sender
+identity to the elected page. Frames and inputs are never stored on disk.

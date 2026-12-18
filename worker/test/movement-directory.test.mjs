@@ -5,6 +5,7 @@ import { readJsonc } from "./cloudflare-host.mjs";
 import { MovementBook } from "../src/movement-book.js";
 import { routeUpgrade, socketHome } from "../src/socket-home.js";
 import { asPlayer } from "../src/http.js";
+import { hubRelay } from "../src/hub-relay.js";
 import { outsideMembership } from "../src/outside-membership.js";
 const { DatabaseSync } = await import("node:sqlite");
 const { default: worker, MovementControl, MovementDirectory, MovementOwner } = await import("../src/movement-directory.js");
@@ -267,6 +268,63 @@ test("rule: 1000 socket reservations fit without overfilling any Room and expire
   now += 30000;
   assert.deepEqual((await send({ op: "socketRenew", seats: [seat] })).accepted, []);
   assert.equal((await send({ op: "socketCounts" })).total, 0);
+});
+
+test("contract: one hub host serves both socket homes, fences old frames on wake and hands over on expiry", async t => {
+  let now = 100000;
+  t.mock.method(Date, "now", () => now);
+  const { service, send } = pilot(true);
+  const calls = [], homes = new Map(), frames = [];
+  const env = { MOVEMENT_CONTROL: service, ROOM: { getByName: name => homes.get(name) } };
+  const settle = async () => { while (calls.length) await calls.shift(); };
+  async function add(id) {
+    const login = "player" + id;
+    const seat = { id, ...await send({ op: "socketRoute", id, login, display: login }) };
+    seat.until = (await send({ op: "socketRenew", seats: [seat] })).expiresAt;
+    const p = { id, seat, props: true, crew: true, ws: id };
+    const room = { env, islandName: "island:" + seat.home, players: new Map([[id, p]]), p,
+      npcEligible: q => !q.held, catalog: { enabled: false }, inspect: { count() {} },
+      scheduleAlarm() {}, background: fn => calls.push(fn), broadcast() {},
+      hubFrame(frame) { this.lastFrame = frame; return this.relay.receive(frame); },
+      async hubProp(input) { return this.relay.input(input); },
+      send(ws, data) { frames.push([ws, data]); return true; } };
+    homes.set(room.islandName, room);
+    room.relay = hubRelay(room);
+    room.relay.changed();
+    await settle();
+    return room;
+  }
+  const a = await add(1), b = await add(2);
+  assert.notEqual(a.islandName, b.islandName);
+  const refresh = async r => { r.relay.changed(); await settle(); };
+  await refresh(a);
+  assert.equal(a.hostId, 1);
+  assert.equal(b.hostId, 1);
+  assert.equal(a.crewFollowers, 1);
+  const props = new ArrayBuffer(24), crew = new ArrayBuffer(40);
+  a.relay.publish(a.p, "props", props);
+  a.relay.publish(a.p, "crew", crew);
+  b.relay.publish(b.p, "crew", crew);
+  b.relay.offer(b.p, { k: "f", a: [] });
+  await settle();
+  assert.deepEqual(frames, [[2, props], [2, crew], [1, JSON.stringify({ t: "prop", k: "f", a: [] })]]);
+  const old = b.lastFrame;
+  assert.equal(b.hubFrame(old), false);
+  a.relay = hubRelay(a);
+  await refresh(a);
+  await refresh(b);
+  assert.equal(b.hubFrame({ ...old, seq: 100 }), false);
+  now += 9001;
+  assert.ok(!a.relay.leader(a.p));
+  await refresh(b);
+  await refresh(a);
+  assert.equal(a.hostId, 2);
+  assert.equal(b.hostId, 2);
+  b.p.held = true;
+  await refresh(b);
+  assert.equal(b.hostId, 0);
+  await refresh(a);
+  assert.equal(a.hostId, 1);
 });
 
 test("contract: two private owners transfer the last accepted pose, fence stale input and survive restart", async () => {

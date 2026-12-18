@@ -96,6 +96,15 @@ private zones and hosted chat copies need their own audience rules. Missing
 CPU telemetry cannot justify merging owners. Other measured congestion can
 still cause splits or diversion.
 
+Each active island socket home nominates one eligible hub page. The directory
+leases the incumbent for nine seconds and returns follower totals and eligible
+homes on each three-second renewal. It never receives simulation frames.
+The elected page's Room relays NPC and loose prop frames directly to subscribed
+homes, retaining at most one newer frame per kind per busy link. Prop inputs
+take the reverse route. A different catalog, lost lease, replacement or wake
+invalidates the old stream. This preserves the page-hosted simulation's trust
+model and best-effort updates. It cannot certify hits or award items.
+
 ## Admission and liveness
 
 * `admit` takes the verified `id`, `session`, `body`, `zone` and `replace` (zero for a new arrival, exact prior generation

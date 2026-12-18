@@ -50,6 +50,7 @@ import { deliverHighscores } from "./highscore-store.js";
 import { sfuClient, turnCredentials } from "./sfu.js";
 import { islandMotion } from "./island-motion.js";
 import { socketHome, splitIsland } from "./socket-home.js";
+import { hubRelay } from "./hub-relay.js";
 import { STUDIO_TRANSPORT, STUDIO_ZONE, studioState, studioHostAllowed, studioCanSpeak, studioPosition, studioSeatAllowed, studioSource } from "./studio-policy.js";
 import CAST_ROWS from "./characters.gen.json";
 import { sweepRepositories } from "./character-repos.js";
@@ -105,6 +106,7 @@ export class Room extends DurableObject {
       if (/^island:([1-9]|[12][0-9]|3[0-2])$/.test(ctx.id.name)) {
         this.islandName = ctx.id.name;
         this.motion = islandMotion(this);
+        if (env.ROOM) this.hubRelay = hubRelay(this);
       }
       if (this.islandName || this.aquarium || ctx.id.name === "emberden-casino") this.socketHome = socketHome(this);
     }
@@ -304,7 +306,7 @@ export class Room extends DurableObject {
     }
     for (const p of this.players.values()) if (p.pm.open && this.players.get(p.pm.open).pm.open !== p.id) p.pm.open = 0;
     this.restoreDoor();
-    this.hostId = electHost(this.players.values(), 0, (p) => this.npcEligible(p));
+    this.hostId = this.hubRelay ? 0 : electHost(this.players.values(), 0, (p) => this.npcEligible(p));
     this.followers = npcFollowers(this.players.values(), this.hostId, (p) => this.npcEligible(p));
     this.crewFollowers = npcFollowers(this.players.values(), this.hostId, (p) => this.npcEligible(p) && p.crew);
     this.inspect.woke(this.players.size);
@@ -313,6 +315,7 @@ export class Room extends DurableObject {
       if (!p.seat || p.seat.until <= Date.now()) this.evict(p, "replaced");
       else this.socketHome.changed(p);
     }
+    if (this.hubRelay && this.players.size) this.hubRelay.changed();
     if(this.aquarium)this.scheduleSlotPull();
   }
 
@@ -1616,12 +1619,18 @@ export class Room extends DurableObject {
       // A follower's own round, blow or poke at a loose prop, for the island's host alone, which simulates the props
       // (src/js/prop-sync.js); nothing says who sent it and nothing is kept.
       const host = this.players.get(this.hostId);
+      if (this.hubRelay && !host && this.hostId && p.props && this.npcEligible(p)) {
+        if (takeToken(p.propInBucket || (p.propInBucket = { tokens: SHOT_BURST, at: p.seenAt }), SHOT_HZ, p.seenAt, SHOT_BURST))
+          this.hubRelay.offer(p, msg);
+        return;
+      }
+      if (this.hubRelay && !this.hubRelay.leader(host)) return;
       if (!this.npcEligible(p) || !p.props || !host || host === p || !this.npcEligible(host) || !host.props) return;
       if (!takeToken(p.propInBucket || (p.propInBucket = { tokens: SHOT_BURST, at: p.seenAt }), SHOT_HZ, p.seenAt, SHOT_BURST)) return;
       this.send(host.ws, JSON.stringify({ t: "prop", k: msg.k, a: msg.a }));
       return;
     } else if (msg.t === "hub") {
-      const crew = msg.on && msg.crew === true, sameCrew = crew === !!p.crew;
+      const crew = msg.on && msg.crew === true, sameCrew = crew === !!p.crew && (msg.on && msg.props === true) === !!p.props;
       p.props = msg.on && msg.props === true;
       p.crew = crew;
       const roster = msg.on ? msg.roster || null : null;
@@ -2487,6 +2496,7 @@ export class Room extends DurableObject {
   }
 
   electHost() {
+    if (this.hubRelay) return this.hubRelay.changed();
     const here = [...this.players.values()];
     const eligible = (p) => this.npcEligible(p);
     const id = electHost(here, this.hostId, eligible);
@@ -2504,22 +2514,26 @@ export class Room extends DurableObject {
   // capped in size and rate, and relayed unchanged to the other pages showing the island that read them. Nothing is
   // kept: the host says where everything is whenever its followers change.
   propFrame(p, data) {
+    if (this.hubRelay && !this.hubRelay.leader(p)) return;
     if (p.id !== this.hostId || !this.npcEligible(p) || data.byteLength > PROP_FRAME_MAX) return;
     const now = Date.now();
     if (!takeToken(p.propBucket || (p.propBucket = { tokens: PROP_HZ, at: now }), PROP_HZ, now)) return;
     p.seenAt = now;
     for (const q of this.players.values()) if (q !== p && this.npcEligible(q) && q.props) this.send(q.ws, data);
+    this.hubRelay?.publish(p, "props", data);
   }
 
   // A binary frame is the NPC host's poses: taken only from the current host, capped in size and rate,
   // and relayed unchanged to the pages that asked for its crew (`hub`'s `crew`): the others follow the server's island
   // world, or their own, so no visitor's page has a say in what they see the Oogas do.
   npcFrame(p, data) {
+    if (this.hubRelay && !this.hubRelay.leader(p)) return;
     if (p.id !== this.hostId || !this.crewFollowers || !this.npcEligible(p)) return;
     if (!(data instanceof ArrayBuffer) || data.byteLength > NPC_FRAME_MAX) return;
     if (!takeToken(p.npcBucket, NPC_HZ, Date.now())) return;
     p.seenAt = Date.now();
     this.lastNpc = data;
+    this.hubRelay?.publish(p, "crew", data);
     // The largest outbound stream at a full room, so its frames and bytes are also counted on their own.
     this.inspect.count("npc");
     let relayed = 0;
@@ -3335,6 +3349,9 @@ export class Room extends DurableObject {
     } catch { return false; }
   }
 
+  hubFrame(frame) { return this.hubRelay?.receive(frame) ?? false; }
+  hubProp(input) { return this.hubRelay?.input(input) ?? false; }
+
   attachmentSession(p, data) {
     if (this.motion && p.motionSession) data.motionSession = p.motionSession;
     if (this.socketHome && p.seat) data.seat = p.seat;
@@ -3371,6 +3388,7 @@ export class Room extends DurableObject {
     const next = Math.min(here ? this.sweepAt || now + SWEEP_MS : Infinity, here ? this.nextDoorExpiry() : Infinity, cleanup, tessQueue.deadline(this),
       this.motion?.deadline() ?? Infinity,
       this.socketHome?.deadline() ?? Infinity,
+      this.hubRelay?.deadline() ?? Infinity,
       audienceRoom.retryDue(this), ...(this.suiteViews || []).map(pokerSuites.openDeadline));
     return Number.isFinite(next) ? next : null;
   }
@@ -3406,6 +3424,7 @@ export class Room extends DurableObject {
   async alarm() {
     this.alarmStarted = Date.now();
     if (this.socketHome) await this.socketHome.tick();
+    this.hubRelay?.tick();
     if (this.motion && this.motion.deadline() <= this.alarmStarted) this.motion.tick();
     hockey.sweep(this);
     block.sweep(this);

@@ -14,6 +14,9 @@ export class SocketSeats {
       id integer primary key, home integer not null, token text not null,
       login text not null, display text not null, until integer not null)`);
     storage.sql.exec("create index if not exists socket_deadline on socket_home(until)");
+    storage.sql.exec(`create table if not exists hub_home (
+      home integer primary key, id integer not null, roster text not null, viewers integer not null,
+      crew integer not null, props integer not null, epoch text, until integer not null)`);
   }
 
   sweep(now, book) {
@@ -22,12 +25,43 @@ export class SocketSeats {
     if (sql.exec(`delete from member where id in (select id from socket_home where until<=?)
         returning id`, now).toArray().length) book.changed();
     sql.exec("delete from socket_home where until<=?", now);
+    sql.exec("delete from hub_home where until<=?", now);
+  }
+
+  // One candidate per active socket home. Only the reporting home can
+  // obtain or extend the host lease. Peers cannot renew an absent host.
+  hub(q, now) {
+    const sql = this.storage.sql;
+    if (!valid(q.home) || q.home > OWNERS) return no("home");
+    if (!q.id) {
+      sql.exec("delete from hub_home where home=?", q.home);
+      return { ok: true, id: 0 };
+    }
+    if (!valid(q.id) || typeof q.key !== "string" || typeof q.term !== "string" ||
+        q.term.length !== 36 || typeof q.roster !== "string" ||
+        q.roster && !/^[a-f0-9]{64}$/.test(q.roster) || !valid(q.viewers) || q.viewers > SEATS ||
+        ![q.crew, q.props].every(n => Number.isInteger(n) && n >= 0 && n <= q.viewers)) return no("candidate");
+    const seat = sql.exec("select until from socket_home where id=? and home=? and token=?",
+      q.id, q.home, q.key).toArray()[0];
+    if (!seat) return no("stale");
+    const prior = sql.exec("select * from hub_home where epoch is not null").toArray()[0];
+    const epoch = prior && prior.home !== q.home ? null :
+      prior?.id === q.id && prior.roster === q.roster && prior.epoch.startsWith(q.term) ?
+        prior.epoch : q.term + crypto.randomUUID();
+    const until = Math.min(now + 9000, seat.until);
+    sql.exec("insert or replace into hub_home values (?,?,?,?,?,?,?,?)",
+      q.home, q.id, q.roster, q.viewers, q.crew, q.props, epoch, until);
+    const host = epoch ? { id: q.id, home: q.home, epoch, until, roster: q.roster } : prior;
+    if (q.roster !== host.roster) return { ok: true, id: 0 };
+    const homes = sql.exec("select home,viewers,crew,props from hub_home where roster=?", q.roster).toArray();
+    return { ok: true, id: host.id, home: host.home, epoch: host.epoch, until: host.until, homes };
   }
 
   command(q, book, now) {
     return this.storage.transactionSync(() => {
       const sql = this.storage.sql;
       this.sweep(now, book);
+      if (q.op === "socketHub") return this.hub(q, now);
       if (q.op === "socketRenew") {
         if (!Array.isArray(q.seats) || q.seats.length > SEATS) return no("batch");
         const accepted = [];
@@ -47,6 +81,7 @@ export class SocketSeats {
           sql.exec("update socket_home set display=? where id=? returning home", q.display, q.id).toArray()[0];
         if (!row) return no("stale");
         if (q.op === "socketRevoke") {
+          sql.exec("delete from hub_home where id=?", q.id);
           sql.exec("delete from member where id=?", q.id);
           sql.exec("delete from repair where id=?", q.id);
         }
