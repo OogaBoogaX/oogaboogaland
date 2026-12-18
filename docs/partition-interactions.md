@@ -169,10 +169,10 @@ bake packs the game's clipped window fragments and both sloping ramp layers
 into a shared plane table. The check compares sampled solid and open rays
 against the browser terrain query. Rays clip to each convex piece. Body
 clearance conservatively expands its planes, so a grazing corner may block
-movement. The hub sets loose pieces to `weaponType: "none"` and never
-registers them with the solid cover query. A shot applies an impulse to
-the first loose body independently of its path to a duelist. Adding those
-pieces to the cover query would change that rule. Dynamic gates, changing
+movement. Loose pieces are separate from the static cover query. As in
+the browser's projectile hook, #1495 clips the accepted shot at the first
+oriented body in the latest physics frame before duel resolution. The writer
+checks the original segment and body before applying an impulse. Dynamic gates, changing
 scenery, other islands and exact rig picking are outside this terrain bake.
 
 The shared rigid body solver can use `Room.propSurface` on the composed
