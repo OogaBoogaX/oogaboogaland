@@ -305,16 +305,31 @@ test("contract: on-call observer can only watch, drain or latch an emergency sto
     { runId, action: "stop", reason: "unconfirmed-drain", confirmed: true });
   assert.equal((await use()({ runId, at: at - 15000, hazards })).reason, "missing-evidence");
   assert.equal((await use()({ runId, at, hazards: {} })).reason, "missing-evidence");
-  const scoped = superviseRun(controller, guard, { ...settings,
-    venue: { name: "dsb-studio", capacity: 500, maxDeferred: 10 } });
+  const limits = { name: "dsb-studio", capacity: 500, maxDeferred: 10 };
+  const watchVenue = () => superviseRun(controller, guard, { ...settings, venue: limits });
+  assert.throws(watchVenue, /Approved venue/);
+  Object.assign(limits, { maxSends: 20, maxSentBytes: 1024 });
+  const scoped = watchVenue();
   peak = 20;
   const venue = { name: "dsb-studio", capacity: 500, runId, startMs: at, endMs: at, samples: 1, maxGapMs: 0,
     peakConnected: 0, peakOccupied: 0, peakDoors: 0, peakLocks: 0, ticks: 0, receivers: 0, rows: 0,
-    deferred: 0, failures: 0, bytes: 0 };
+    deferred: 0, failures: 0, bytes: 0, wire: { sends: 0, sentBytes: 0, failed: 0, welcome: 0, welcomeBytes: 0,
+      legacy: 0, legacyBytes: 0, roster: 0, rosterBytes: 0, site: 0, siteBytes: 0, voice: 0, voiceBytes: 0 } };
   assert.equal((await scoped({ runId, at, hazards, venue })).action, "watch");
   at += 1000;
   assert.equal((await scoped({ runId, at, hazards, venue })).reason, "venue", "replayed baseline");
   assert.equal(calls.at(-1), "stop");
+  const watched = watchVenue();
+  Object.assign(venue.wire, { sends: 1, sentBytes: 75, roster: 1, rosterBytes: 75 });
+  assert.equal((await watched({ runId, at, hazards, venue })).action, "watch");
+  at += 1000;
+  Object.assign(venue, { endMs: at, samples: 2, maxGapMs: 2000 });
+  Object.assign(venue.wire, { sends: 2, sentBytes: 90, roster: 0, rosterBytes: 0 });
+  assert.equal((await watched({ runId, at, hazards, venue })).reason, "venue", "counters reset");
+  for (const change of [{ sends: 21 }, { sentBytes: 1025 }, { failed: 1 }]) {
+    const next = { ...venue, wire: { ...venue.wire, ...change } };
+    assert.equal((await watchVenue()({ runId, at, hazards, venue: next })).reason, "venue");
+  }
 });
 
 test("rule: elevated venue capacity needs measured movement, gameplay and exclusive last-seat evidence", () => {
@@ -322,24 +337,33 @@ test("rule: elevated venue capacity needs measured movement, gameplay and exclus
   r.destinationCapacity = 200;
   assert.equal(assess(chain).decision, "hold");
   r.cases.distributed.venue = { name: "arcade", targetConnected: 150, maxDeferred: 30,
-    gameplay: ref("arcade-load"), lastSeatRace: ref("two-home-admission") };
+    gameplay: ref("arcade-load"), lastSeatRace: ref("two-home-admission"), roster: ref("observer"),
+    voice: ref("control-deltas"), maxSends: 7000, maxSentBytes: 2000000 };
   row.venue = { name: "arcade", runId: row.runId, startMs: row.startMs, endMs: row.endMs,
     capacity: 200, peakConnected: 150, peakOccupied: 160, samples: 7, maxGapMs: 10000,
-    ticks: 500, receivers: 6000, rows: 30000, bytes: 1200000, deferred: 30, failures: 0, peakDoors: 0, peakLocks: 0 };
+    ticks: 500, receivers: 6000, rows: 30000, bytes: 1200000, deferred: 30, failures: 0, peakDoors: 0, peakLocks: 0,
+    wire: { sends: 7000, sentBytes: 2000000, failed: 0, welcome: 150, welcomeBytes: 100000, legacy: 0, legacyBytes: 0,
+      roster: 300, rosterBytes: 500000, site: 0, siteBytes: 0, voice: 150, voiceBytes: 100000 } };
+  const wire = row.venue.wire;
   assert.equal(assess(chain).decision, "advance");
   for (const update of [{ name: "dsb-studio" }, { peakConnected: 149 }, { runId: "other" }, { rows: 0 },
-    { capacity: 199 }, { samples: 2 }, { maxGapMs: 15000 }]) {
+    { capacity: 199 }, { samples: 2 }, { maxGapMs: 15000 }, { wire: null }, { wire: { ...wire, roster: 149 } },
+    { wire: { ...wire, sends: 6599 } }, { wire: { ...wire, sentBytes: 1899999 } }]) {
     const copy = structuredClone(chain);
     Object.assign(copy[4].accounting.rows[0].venue, update);
     assert.equal(assess(copy).decision, "hold", JSON.stringify(update));
   }
-  for (const update of [{ peakOccupied: 201 }, { failures: 1 }, { deferred: 31 }]) {
+  for (const update of [{ peakOccupied: 201 }, { failures: 1 }, { deferred: 31 }, { wire: { ...wire, failed: 1 } },
+    { wire: { ...wire, sends: 7001 } }, { wire: { ...wire, sentBytes: 2000001 } }]) {
     const copy = structuredClone(chain);
     Object.assign(copy[4].accounting.rows[0].venue, update);
     assert.equal(assess(copy).decision, "revert", JSON.stringify(update));
   }
-  delete r.cases.distributed.venue.gameplay;
-  assert.equal(assess(chain).decision, "hold");
+  for (const key of ["gameplay", "voice", "roster", "maxSends", "maxSentBytes"]) {
+    const copy = structuredClone(chain);
+    delete copy[4].cases.distributed.venue[key];
+    assert.equal(assess(copy).decision, "hold", key);
+  }
 });
 
 test("rule: each combined canary verifies a separate complete island drain before its successor", () => {

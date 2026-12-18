@@ -294,19 +294,31 @@ Keep `destinationCapacity` at 32 unless the private staging placement explicitly
 enables a larger value. All five named venues retain one physical authority each.
 Numbered island homes remain at 32. For each elevated gate declare a concentration
 in at least one case's `venue`. Record the exact Room `name`, `targetConnected`
-above 32, an approved count budget `maxDeferred`, and evidence references
-`gameplay` and `lastSeatRace`. Demonstrate contested actions at the single
+above 32, approved cumulative limits `maxDeferred`, `maxSends` and `maxSentBytes`,
+and evidence references `gameplay`, `lastSeatRace` and `roster`. Demonstrate contested actions at the single
 game or door owner and simultaneous admissions from different island homes.
 Measure outside routing and venue concentration in distinct phases of the run.
 Keep the site population within its approved limit.
 
+Start the #1494 window on the empty venue before admission. Capture the complete
+`wire` counters through departure. Require at least one welcome and one roster
+delivery per connected peak seat. The counts alone cannot prove who saw whom.
+Use `roster` to show a new observer and an incumbent converging after joins, body
+changes, private transitions and departures, with no private coordinates leaked.
+When voice control ran, attach `voice` evidence of baseline, withdrawal, republish
+and unchanged updates for all permitted listeners. Keep audio quality evidence
+separate. Count all socket recipients, including those sharing an encoded frame.
+Use the payload size before compression, excluding WebSocket headers and media.
+Choose both positive delivery budgets for the approved workload and duration.
+The offline comparison in #1501 can inform those decisions but cannot clear a gate.
+
 Pass the same `venue` limits with `capacity` to the private supervisor. Include
 each new #1494 venue receipt alongside that interval's provider reading. A replay,
-missing sample, capacity violation, unexpected reset or motion failure stops the
-run. For settlement import the final receipt via #1490 and match the Room to its
+missing sample, capacity violation, unexpected reset, send or motion failure,
+or exceeded delivery budget stops the run. For settlement import the final receipt via #1490 and match the Room to its
 full island drain. Empty counters or insufficient actual population leave the
-gate on hold. Crossing occupancy or deferral limits or losing motion requires
-reversion. The largest measured peak remains a separate fact from the configured
+gate on hold. Crossing occupancy, deferral or delivery limits, losing motion or failing
+a send requires reversion. The largest measured peak remains a separate fact from the configured
 limit and requires independent approval before any capacity claim.
 
 ## Record the decision

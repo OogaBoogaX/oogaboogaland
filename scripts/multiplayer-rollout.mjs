@@ -140,7 +140,7 @@ export function superviseRun(controller, guard, { environment, runId, capMicros,
       !count(capMicros) || !count(drainMicros) || !drainMicros || drainMicros > capMicros)
     throw new Error("Dedicated run and approved thresholds required");
   if (venue != null && (!venueNames.has(venue.name) || !count(venue.capacity) || venue.capacity <= 32 ||
-      venue.capacity > 1000 || !count(venue.maxDeferred))) throw new Error("Approved venue limits required");
+      venue.capacity > 1000 || !venueBudget(venue))) throw new Error("Approved venue limits required");
   let venueStart, priorVenue;
   let last = 0, peak = 0, action = "watch", reason = null, busy = false;
   async function read(fn) {
@@ -156,12 +156,13 @@ export function superviseRun(controller, guard, { environment, runId, capMicros,
     const v = sample.venue;
     if (v?.name !== venue.name || v.runId !== runId || v.capacity !== venue.capacity ||
         !venueFields.every(k => count(v[k])) || v.failures || v.peakConnected > v.peakOccupied ||
-        v.peakOccupied > venue.capacity || v.deferred > venue.maxDeferred || v.maxGapMs >= 15000 ||
+        v.peakOccupied > venue.capacity || !validWire(v) || overBudget(v, venue) || v.maxGapMs >= 15000 ||
         v.startMs > v.endMs || v.endMs > sample.at || sample.at - v.endMs >= 15000 || !v.samples ||
         priorVenue && (v.startMs !== venueStart || v.samples <= priorVenue.samples || v.endMs <= priorVenue.endMs ||
-          venueFields.some(k => v[k] < priorVenue[k]))) return false;
+          venueFields.some(k => v[k] < priorVenue[k]) || wireKeys.some(k => v.wire[k] < priorVenue.wire[k]))) return false;
     venueStart = v.startMs;
     priorVenue = fields(venueFields, k => v[k]);
+    priorVenue.wire = fields(wireKeys, k => v.wire[k]);
     return true;
   }
 
@@ -214,9 +215,38 @@ const inventory = names => Array.isArray(names) && names.length <= venueNames.si
 const venueFields = ["capacity", "startMs", "endMs", "samples", "maxGapMs", "peakConnected", "peakOccupied",
   "peakDoors", "peakLocks", "ticks", "receivers", "rows", "deferred", "bytes", "failures"];
 
+const wireKeys = ["sends", "sentBytes", "failed", "welcome", "welcomeBytes", "legacy", "legacyBytes",
+  "roster", "rosterBytes", "site", "siteBytes", "voice", "voiceBytes"];
+
+// Recheck the disjoint groups on import and on live observations. A shared
+// serialization still produces one outbound frame per receiving socket.
+function validWire(v) {
+  const w = v.wire;
+  if (!wireKeys.every(k => count(w?.[k]))) return false;
+  let sends = v.receivers, bytes = v.bytes;
+  for (const key of ["welcome", "legacy", "roster", "site", "voice"]) {
+    const n = w[key], size = w[key + "Bytes"];
+    if (n > size || !n && size) return false;
+    sends += n;
+    bytes += size;
+  }
+  return w.sends >= sends && w.sentBytes >= bytes && w.sentBytes >= w.sends && (w.sends > 0 || w.sentBytes === 0);
+}
+
+function venueBudget(plan) {
+  return count(plan?.maxDeferred) && count(plan.maxSends) && plan.maxSends > 0 &&
+    count(plan.maxSentBytes) && plan.maxSentBytes >= plan.maxSends;
+}
+
+function overBudget(v, plan) {
+  return v?.wire?.failed > 0 || count(plan?.maxDeferred) && v?.deferred > plan.maxDeferred ||
+    count(plan?.maxSends) && v?.wire?.sends > plan.maxSends ||
+    count(plan?.maxSentBytes) && v?.wire?.sentBytes > plan.maxSentBytes;
+}
+
 function validVenue(v, row) {
   return venueNames.has(v?.name) && v.runId === row.runId && validDrain(row) && row.islandDrain.venues.includes(v.name)
-    && venueFields.every(k => count(v[k])) && v.capacity > 32 && v.capacity <= 1000
+    && venueFields.every(k => count(v[k])) && validWire(v) && v.capacity > 32 && v.capacity <= 1000
     && v.startMs >= row.startMs && v.endMs <= row.endMs && v.samples >= 2 && v.maxGapMs > 0 && v.maxGapMs < 15000
     && v.endMs - v.startMs >= v.samples - 1 && v.endMs - v.startMs >= v.maxGapMs
     && v.endMs - v.startMs <= (v.samples - 1) * v.maxGapMs
@@ -227,12 +257,14 @@ function checkVenue(row, plan, capacity, path, require, breach) {
   const v = row.venue;
   if (plan == null && v == null) return;
   require(validVenue(v, row) && v.capacity === capacity && v.name === plan?.name, path + "authority");
-  require(evidence(plan?.gameplay) && evidence(plan?.lastSeatRace) && count(plan?.maxDeferred), path + "evidence");
+  require(evidence(plan?.gameplay) && evidence(plan?.lastSeatRace) && venueBudget(plan), path + "evidence");
+  require(evidence(plan?.roster) && v?.wire?.welcome >= v?.peakConnected &&
+    v?.wire?.roster >= v?.peakConnected, path + "roster");
+  if (v?.wire?.voice > 0) require(evidence(plan?.voice), path + "voice");
   require(count(plan?.targetConnected) && plan.targetConnected > 32 && plan.targetConnected <= capacity &&
     v?.peakConnected >= plan.targetConnected, path + "population");
   require(v?.ticks > 0 && v?.receivers > 0 && v?.rows > 0 && v?.bytes > 0, path + "motion");
-  breach(v?.peakOccupied > capacity || v?.failures > 0 ||
-    count(plan?.maxDeferred) && v?.deferred > plan.maxDeferred, path + "limits");
+  breach(v?.peakOccupied > capacity || v?.failures > 0 || overBudget(v, plan), path + "limits");
 }
 
 function validDrain(row) {
@@ -336,7 +368,8 @@ export const importCosts = (gate, json) => {
     const islandDrain = row.islandDrain == null ? null :
       { runId: row.runId, venues: [...row.islandDrain.venues], ...fields(drainKeys, k => row.islandDrain[k]) };
     if (row.venue != null && !validVenue(row.venue, row)) throw new Error("Invalid venue evidence");
-    const venue = row.venue == null ? null : { runId: row.runId, name: row.venue.name, ...fields(venueFields, k => row.venue[k]) };
+    const venue = row.venue == null ? null : { runId: row.runId, name: row.venue.name,
+      wire: fields(wireKeys, k => row.venue.wire[k]), ...fields(venueFields, k => row.venue[k]) };
     return { ...summary, monitor, islandDrain, venue, cleanup: { attempts: row.cleanup.attempts, confirmedMs: row.cleanup.confirmedMs },
       network: { lifecycle: row.network.lifecycle == null ? null : lifecycleSummary(row.network.lifecycle),
         transport: fields(row.network.transport.batches === undefined ? linkFields : [...linkFields, "batches"],
