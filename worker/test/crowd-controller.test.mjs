@@ -877,6 +877,20 @@ test("contract: private generator sockets use real Room admission, body claims, 
   assert.equal(h.stored().actual.frames, 3);
   assert.equal(driver.stats().opened, 5);
   assert.equal(actor.fixtureUntil, lease.until + 1000);
+  // The staging media cohort was evicted as silent at Room's second sweep.
+  // Advance real leases and alarms with no pose or interaction messages.
+  for (let n = 1; n <= 24; n++) {
+    h.advance(5000);
+    assert.ok(await h.observe());
+    assert.equal((await h.post("heartbeat")).status, 200);
+    assert.ok(await driver.advance(want, 0));
+    if (n === 24) await wake();
+    if (n % 12 === 0) await room.alarm();
+  }
+  assert.equal(driver.stats().online, 5);
+  assert.equal(driver.stats().opened, 5);
+  assert.ok(h.stored().actual.frames > 3);
+  assert.equal(room.players.size, 5);
   const hostEnv = { ENVIRONMENT: "crowd-staging", SITE_ORIGIN: origin, CROWD_CONTROLLER: env.CROWD_CONTROLLER,
     CROWD_ROOMS: rooms };
   const config = { plan, machine: 1, want, micros: 2, latencyTicks: 1, lossPerThousand: 0,
@@ -1090,7 +1104,8 @@ test("contract: ten simulated minutes renew a 200-slot announcement in place unt
       const get = k => req.headers.get("x-" + k);
       if (!await controller.redeemFixtures({ run: get("run"), serial: +get("serial"), machine: +get("machine"),
         items: [{ slot: +get("slot"), ticket: get("ticket") }] })) return { status: 403 };
-      return { status: 101, webSocket: { addEventListener() {}, accept() {}, close() {} } };
+      return { status: 101, webSocket: { addEventListener() {}, accept() {}, close() {},
+        send(data) { assert.deepEqual(JSON.parse(data), { t: "here" }); } } };
     },
     renew: q => controller.redeemFixtures(q)
   };

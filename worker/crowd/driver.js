@@ -12,6 +12,7 @@ export function fixtureDriver(controller, rooms, firstLease, micros) {
   const peers = new Map(), media = new Set();
   const continuing = new Map();
   let meter, lease, busy = false, ended = false;
+  let hereAt = firstLease.issued + 20000, group = 0;
   let opened = 0, closed = 0, frames = 0, bytes = 0, welcomes = 0;
 
   function remove(slot) {
@@ -95,6 +96,19 @@ export function fixtureDriver(controller, rooms, firstLease, micros) {
       if (keep.length && !await room.renew({ ...batch, items: keep })) throw new Error("Renewal refused");
     }
     if (ended || !meter.occupancy(peers.size)) throw new Error("Generator stopped");
+    // A lease is not a socket heartbeat. Silent listeners need the same
+    // "here" as the page. Split the cohort across slices to bound the burst.
+    if (Date.now() >= hereAt) {
+      const text = '{"t":"here"}';
+      for (const [slot, ws] of peers) if ((slot & 1) === group) {
+        if (!meter.take(slot, false, { frames: 1, bytes: text.length, micros })) throw new Error("Heartbeat refused");
+        ws.send(text);
+        frames++;
+        bytes += text.length;
+      }
+      group ^= 1;
+      hereAt = Date.now() + 20000;
+    }
     if (continuing.size) {
       const renewals = [];
       for (const [slot, call] of continuing) {

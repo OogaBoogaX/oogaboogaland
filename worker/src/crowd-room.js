@@ -12,7 +12,7 @@ const refused = () => new Response(null, { status: 404 });
 const idOf = slot => 2 ** 40 + slot;
 const slotOf = n => n - 2 ** 40;
 const closed = "fixtures-closed";
-const workload = new Set(["body", "pose", "zone", "react"]);
+const workload = new Set(["here", "body", "pose", "zone", "react"]);
 const actions = new Set(["hub", "prop", "duel", "shot", "swing"]);
 
 export default { fetch: refused };
@@ -109,6 +109,12 @@ export class CrowdRoom extends Room {
       this.expireFixtures();
       await this.scheduleAlarm();
     });
+  }
+
+  // Room restores seenAt from join time. A metered here frame persists
+  // hereAt in the attachment even when the next sweep wakes a cold Room.
+  heardAt(p) {
+    return Math.max(super.heardAt(p), p.hereAt);
   }
 
   attachment(p) {

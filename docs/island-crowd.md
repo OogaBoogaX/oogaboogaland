@@ -253,7 +253,11 @@ The controller stores only a ticket digest or a spent marker in the current
 slice. Renewal discards both. Tickets are single-use even after a restart.
 The driver overlaps at most four route and upgrade requests per machine in
 one home batch. A failure stops new requests and closes late upgrades. Existing
-sockets renew in one group per home without reopening.
+sockets renew in one group per home without reopening. The driver sends the
+ordinary metered `here` frame to keep quiet participants present, alternating
+even and odd slots at the first renewal after each 20-second interval.
+The private Room counts the last saved activity after a wake. It still
+removes silent sockets and expires missing leases.
 An abandoned response requires waiting for the next slice. Drain, loss of
 authorization, serial replacement or expiry blocks redemption.
 
