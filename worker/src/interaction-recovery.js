@@ -10,7 +10,13 @@ async function reconcile(room, entries) {
   let timer;
   try {
     const request = { op: "interaction", mode: "resumeBatch", assignments: entries.map(item => item.entry.key) };
-    const reply = await Promise.race([room.env.MOVEMENT_CONTROL.command(request),
+    // No live capabilities in the batch. Dispose its RPC wrapper even when
+    // the Room times out before the private service completes.
+    const read = Promise.resolve(room.env.MOVEMENT_CONTROL.command(request)).then(value => {
+      value?.[Symbol.dispose]?.();
+      return value;
+    });
+    const reply = await Promise.race([read,
       new Promise(resolve => { timer = setTimeout(resolve, 2000); })]);
     if (!reply?.ok || reply.states?.length !== entries.length) return;
     for (let i = 0; i < entries.length; i++) {
