@@ -34,6 +34,11 @@ In connected mode the Worker sends Shopify the buyer IP for Storefront requests,
 
 ## Movement ownership pilot
 
+When movement authority is enabled on staging, a numbered Room retains the last accepted outside
+position, yaw, aim elevation, movement allowances, correction counter and update times in the same
+private socket attachment. Corrections go to that socket alone. These values expire with the player
+record and its reconnect hold. No input history is recorded.
+
 The [staging pilot](movement-ownership.md) is off. If explicitly enabled, the island Room keeps a
 random private movement session in its socket attachment during an outside claim and in memory
 through a short reconnect hold. It sends authorized IDs, body, session and absolute poses to the

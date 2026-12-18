@@ -49,6 +49,7 @@ import { getPlayer } from "./db.js";
 import { deliverHighscores } from "./highscore-store.js";
 import { sfuClient, turnCredentials } from "./sfu.js";
 import { islandMotion } from "./island-motion.js";
+import { movementAuthority } from "./movement-authority.js";
 import { socketHome, splitIsland, venueName } from "./socket-home.js";
 import { hubRelay } from "./hub-relay.js";
 import { propWorld, propHome, PROP_ROOM } from "./prop-world.js";
@@ -111,6 +112,7 @@ export class Room extends DurableObject {
       if (/^island:([1-9]|[12][0-9]|3[0-2])$/.test(ctx.id.name)) {
         this.islandName = ctx.id.name;
         this.motion = islandMotion(this);
+        if (env.MOVEMENT_AUTHORITY === "1") this.authority = movementAuthority(this, this.constructor.propSurface);
         if (env.ROOM) this.hubRelay = hubRelay(this);
         if (env.ROOM && env.SERVER_PROPS === "1" && this.constructor.propSurface) this.serverProps = propHome(this);
       }
@@ -1310,6 +1312,7 @@ export class Room extends DurableObject {
     const returning = !this.copy && copyRoom.returned(this, who.id);
     const spawn = spawnPoint(this.spawnSlot++);
     const p = this.record(server, { ...who, connectionToken: this.connectionToken(), resumeKey: crypto.randomUUID(), body: null, x: this.aquarium ? 34.15 : spawn.x, y: this.aquarium ? -7.8 : 0, z: this.aquarium ? -36.5 : spawn.z, yaw: spawn.yaw });
+    this.authority?.anchor(p, spawn);
     const kept = this.pmAccounts.get(p.id);
     if (kept) p.pm.blocked = kept.blocked.slice();
     server.serializeAttachment(this.attachment(p));
@@ -1359,6 +1362,7 @@ export class Room extends DurableObject {
     const shared = [...(this.env?.EQUIPMENT_ENABLED === "1" ? ["equipment-v1"] : []), ...(this.catalog.enabled ? ["character-catalog-v1"] : []), ...(this.inspect.on ? [INSPECT_FEATURE] : [])];
     // A copy offers exactly these; a check pins them, so an island feature never reaches a copy by default.
     if (this.serverProps) shared.push("server-props-v1");
+    if (this.authority) shared.push("movement-authority-v1");
     const copied = this.copy && [...callFeatures(this.env), REACT_FEATURE, HAND_EMOJI_FEATURE, DANCE_FEATURE, ...copyRoom.cloudFeatures(this), ...shared, COPY_FEATURE];
     this.send(server, { t: "welcome", you: this.view(p), players: others, connectionToken: p.connectionToken, resume: p.resumeKey, ...(resumed ? { resumed: true } : {}), tickHz: TICK_HZ, now: Date.now(), loopEpoch: this.loopEpoch, host: this.hostId, followers: this.followers, crew: this.crewFollowers, locks: this.lockedRooms(),
       ...(this.aquarium ? { features: [DANCE_FEATURE, CHAT_FEATURE, ...callFeatures(this.env), PM_FEATURE, REACT_FEATURE, HAND_EMOJI_FEATURE, LINK_FEATURE, ...shared] }
@@ -1617,6 +1621,7 @@ export class Room extends DurableObject {
       this.studioMessage(p, msg);
     } else if (msg.t === "pose") {
       if (!takeToken(p.bucket, MOVE_HZ, p.seenAt) || !this.rollerPose(p,msg) || !this.suitePose(p,msg)) return;
+      if (this.authority && p.zone === "outside") this.authority.pose(p, msg);
       p.x = msg.x; p.y = msg.y; p.z = msg.z; p.yaw = msg.yaw;
       if(this.aquarium && !this.slotTimer && pokerSlotFloor.downstairs(p.y))this.scheduleSlotPull();
       if(p.exhibit && !this.exhibitInReach(p,p.exhibit.index)) this.finishExhibit(p);
@@ -1694,6 +1699,7 @@ export class Room extends DurableObject {
       this.releaseSuite(p,"leave");this.exitRollers(p,false);
       p.pet = undefined;
       p.zone = msg.name;
+      if (p.zone === "outside") this.authority?.restore(p);
       this.showExhibits(p);
       this.showSuites(p);this.showRollers(p);
       duel.check(this, p);
@@ -3408,6 +3414,7 @@ export class Room extends DurableObject {
   hubProp(input) { return this.hubRelay?.input(input) ?? false; }
 
   attachmentSession(p, data) {
+    if (this.authority) data.outsideAnchor = this.authority.anchor(p);
     if (this.motion && p.motionSession) data.motionSession = p.motionSession;
     if (this.socketHome && p.seat) data.seat = p.seat;
   }

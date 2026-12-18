@@ -96,6 +96,7 @@ export function propWorld(room, surface) {
       cooldown[i] = now + 600;
       world.knock(i, x, z, world.tag(i) === "die" ? 40 : 20);
     } else if (k === "b") {
+      if (surface.sweep && !surface.sweep(x, y + .5, z, x + Math.sin(yaw) * 1.6, y + .5, z + Math.cos(yaw) * 1.6, .35, 1)) return;
       world.blow(x, y, z, 1.8, yaw, 0);
     } else if (k === "s") {
       const [ox, oy, oz, tx, ty, tz] = a;
@@ -146,7 +147,15 @@ export function propHome(room) {
   const near = pieces.map(b => ({ x: b.x, z: b.z }));
   const eligible = p => p.props && !p.travel && p.seat?.until > Date.now() &&
     room.players.get(p.id) === p && room.npcEligible(p);
-  const actor = p => eligible(p) && p.body && p.zone === "outside" && Number.isFinite(p.x) && room.motion.assignment(p);
+  const actor = p => eligible(p) && p.body && p.zone === "outside" && Number.isFinite(p.x) &&
+    (!room.authority || room.authority.current(p)) && room.motion.assignment(p);
+  function enqueue(p, k, a) {
+    const assignment = actor(p);
+    if (!assignment || actions.length >= 32) return;
+    const { x, y, z, yaw } = p;
+    actions.push({ p, assignment, until: Date.now() + 250, input: { x, y, z, yaw, k, a } });
+    schedule();
+  }
   function schedule() {
     if (!timer && !busy) timer = setTimeout(flush, 35);
   }
@@ -181,11 +190,11 @@ export function propHome(room) {
     input(p, msg) {
       if (!eligible(p)) return;
       if (msg.k === "f") { refresh = true; schedule(); return; }
-      const assignment = actor(p);
-      if (!assignment || msg.k === "r" || actions.length >= 32) return;
-      const { x, y, z, yaw } = p;
-      actions.push({ p, assignment, until: Date.now() + 250, input: { x, y, z, yaw, k: msg.k, a: msg.a } });
-      schedule();
+      if (msg.k === "k") enqueue(p, "k", [msg.a[0]]);
+      else if (!room.authority && msg.k !== "r") enqueue(p, msg.k, msg.a);
+    },
+    weapon(p, msg) {
+      enqueue(p, msg.t === "shot" ? "s" : "b", msg.a);
     },
     walk(p) {
       const assignment = actor(p);

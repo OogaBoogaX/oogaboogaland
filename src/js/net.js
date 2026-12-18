@@ -766,6 +766,13 @@
         if (msg.ok) { const slot = cabinetRequest.slot; cabinetSeat = { id: msg.id, q: msg.q, slot }; cabinetAnchor = slot === undefined ? BL.arcadeCabinets.get(msg.id) : BL.arcadeCabinets.slot(slot); }
         finishCabinetRequest(msg.ok ? null : msg.reason || "This cabinet is occupied");
       } else if (msg.ok) send(JSON.stringify({ t: "cabinet", op: "leave", id: msg.id, q: msg.q, ...(Number.isInteger(msg.slot) ? { slot: msg.slot } : {}) }));
+    } else if (msg.t === "outside-correction") {
+      if (state.movementAuthority && zone === "outside" && body && msg.body === body &&
+          Number.isSafeInteger(msg.revision) && msg.revision > state.correctionRevision &&
+          Number.isFinite(msg.x) && Number.isFinite(msg.y) && Number.isFinite(msg.z) && Number.isFinite(msg.yaw)) {
+        state.correctionRevision = msg.revision;
+        state.outsideCorrection = msg;
+      }
     } else if (msg.t === "characters") {
       if (Array.isArray(msg.list)) for (const fn of characterSubscribers) fn(msg.list);
     } else if (msg.t === "highscore") {
@@ -911,6 +918,9 @@
       state.hostEpoch++;
       state.props = Array.isArray(msg.features) && msg.features.includes(PROP_FEATURE);
       state.serverProps = state.props && msg.features.includes("server-props-v1");
+      state.movementAuthority = Array.isArray(msg.features) && msg.features.includes("movement-authority-v1");
+      state.outsideCorrection = null;
+      state.correctionRevision = 0;
       state.selfId = msg.you.id;
       state.connectionToken = typeof msg.connectionToken === "string" ? msg.connectionToken : "";
       resumeKey = typeof msg.resume === "string" && msg.resume.length <= 64 ? msg.resume : "";
@@ -1282,6 +1292,8 @@
     state.followers = state.crewFollowers = 0;
     state.props = false;
     state.serverProps = false;
+    state.movementAuthority = false;
+    state.outsideCorrection = null;
     // Any request for the doorway went with the socket.
     if (state.doorway) doorHeard({ t: "door", op: "lost" });
     state.roomLocks = false;
@@ -1545,6 +1557,7 @@
     const wasBelow = aquariumZone(zone), below = aquariumZone(name);
     const transfer = !target && below !== wasBelow;
     zone = state.zone = name;
+    state.outsideCorrection = null;
     pokerVoice = state.pokerVoice = pokerNear = null;
     poseAt = 0; px = NaN;
     if (transfer) {
@@ -1715,6 +1728,7 @@
     if (holdingBody && name === null) return;
     if (name === body) return;
     body = state.body = name;
+    state.outsideCorrection = null;
     state.bodyKind = bodyKind(name);
     state.bodyName = bodyName(name);
     poseAt = 0; px = NaN;
@@ -1973,9 +1987,9 @@
     send(`{"t":"shot","a":[${fx.toFixed(2)},${fy.toFixed(2)},${fz.toFixed(2)},${tx.toFixed(2)},${ty.toFixed(2)},${tz.toFixed(2)}]}`);
     return true;
   };
-  const sendSwing = () => {
+  const sendSwing = (bash = false) => {
     if (state.room !== "live" || !body || state.bodyKind === "gorilla") return false;
-    send(`{"t":"swing"}`);
+    send(bash === true && state.movementAuthority ? `{"t":"swing","bash":true}` : `{"t":"swing"}`);
     return true;
   };
   // A duel frame (duel-rules.js): `challenge` (with `kind` "hit", one made by landing a blow), `accept` or `decline`

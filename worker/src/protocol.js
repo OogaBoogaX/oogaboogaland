@@ -608,7 +608,7 @@ export const parseClientMessage = (text) => {
     if (Math.hypot(a[3] - a[0], a[4] - a[1], a[5] - a[2]) > SHOT_RANGE) return null;
     return { t: "shot", a: a.map(round) };
   }
-  if (msg.t === "swing") return { t: "swing" };
+  if (msg.t === "swing") return msg.bash === true ? { t: "swing", bash: true } : { t: "swing" };
   if (msg.t === "pm") {
     const { op, to } = msg;
     if (!Number.isSafeInteger(to) || to <= 0) return null;

@@ -1,0 +1,67 @@
+// The island Room's authority, private prop queue and correction envelope.
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { movementAuthority } from "../src/movement-authority.js";
+import { propHome } from "../src/prop-world.js";
+
+function fixture(t) {
+  t.mock.timers.enable({ apis: ["Date", "setTimeout"], now: 1000 });
+  const sent = [], updates = [], lease = {};
+  const p = { id: 1, ws: {}, x: 0, y: 0, z: 0, yaw: 0, body: "fixture", props: true, seat: { until: 9000 }, zone: "outside" };
+  const room = { islandName: "island:1", players: new Map([[1, p]]), npcEligible: () => true,
+    send(ws, msg) { assert.equal(ws, p.ws); sent.push(msg); },
+    motion: { assignment: () => lease }, env: { ROOM: { getByName: () => ({ propsUpdate: q => updates.push(q) }) } } };
+  const authority = room.authority = movementAuthority(room, {
+    sweep: (x, y, z, tx) => tx < 1.5, ray: (x, y, z, tx, ty, tz) => tz < 4
+  });
+  room.serverProps = propHome(room);
+  authority.anchor(p, p);
+  const move = (x, y = 0, yaw = 0) => {
+    const msg = { x, y, z: 0, yaw };
+    authority.pose(p, msg);
+    Object.assign(p, msg);
+  };
+  return { room, authority, p, move, sent, updates };
+}
+
+test("rule: speed credit survives body change and wake, solid cover and venue poses cannot relocate the anchor", t => {
+  const { authority, p, move, sent } = fixture(t);
+  move(.8);
+  p.body = "another";
+  p.outsideAnchor = structuredClone(p.outsideAnchor);
+  move(1.25);
+  assert.equal(p.x, .8);
+  assert.equal(sent[0].body, "another");
+  t.mock.timers.tick(200);
+  move(2);
+  assert.equal(p.x, .8);
+  move(1.25);
+  assert.equal(p.x, 1.25);
+  move(1.25, 30, Math.PI);
+  assert.equal(p.y, 0);
+  assert.equal(p.yaw, Math.PI / 2);
+  assert.equal(sent.at(-1).revision, 3);
+  p.x = 98;
+  assert.equal(authority.weapon(p, { t: "swing" }), false);
+  authority.restore(p);
+  assert.equal(p.x, 1.25);
+  assert.ok(authority.current(p));
+});
+
+test("contract: only the approved weapon segment reaches physics, ignoring arbitrary muzzle, azimuth and raw prop blows", t => {
+  const { authority, room, p, updates } = fixture(t);
+  const msg = { t: "shot", a: [50, 9, 6, 51, 9, 6] };
+  room.serverProps.input(p, { k: "s", a: msg.a });
+  room.serverProps.input(p, { k: "b", a: [] });
+  assert.ok(authority.weapon(p, msg));
+  assert.deepEqual(msg.a.slice(0, 5), [0, 1, 0, 0, 1]);
+  assert.ok(msg.a[5] < 4 && msg.a[5] > 3.98);
+  const next = { t: "shot", a: [0, 1, 0, 0, 80, 1] };
+  assert.ok(authority.weapon(p, next));
+  assert.deepEqual(next.a, msg.a);
+  t.mock.timers.tick(40);
+  assert.deepEqual(updates[0].actions.map(row => row.k), ["s", "s"]);
+  assert.deepEqual(updates[0].actions[0].a, msg.a);
+  p.seat.until = Date.now();
+  assert.equal(authority.weapon(p, msg), false);
+});

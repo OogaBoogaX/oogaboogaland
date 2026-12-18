@@ -9714,6 +9714,17 @@
     if (cloudHopper?.active) return;
     const gorilla = clankerPlay && clankerPlay.player, driven = gorilla || crew.player;
     if (!driven) return;
+    const fix = BL.net.state.outsideCorrection;
+    if (fix) {
+      BL.net.state.outsideCorrection = null;
+      if (BL.net.state.zone === "outside" && fix.body === BL.net.state.body) {
+        const at = driven.root.position;
+        at.x = fix.x; at.y = fix.y + (gorilla ? 0 : driven.baseY); at.z = fix.z;
+        if (gorilla) gorilla.heading = fix.yaw;
+        else driven.root.rotation.y = fix.yaw;
+        BL.net.poseNow();
+      }
+    }
     if (!gorilla) noteSpot(driven);
     const p = driven.root.position;
     if (gorilla) {

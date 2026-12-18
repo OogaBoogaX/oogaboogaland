@@ -4,6 +4,23 @@
 `outside` coordinate frame. The logical zone stays the same when a player changes owner. One SQLite authority
 decides which owner can write for each account. No new island socket or live server currently uses this pilot.
 
+## Outside movement and aiming
+
+The local combined profile sets `MOVEMENT_AUTHORITY=1` on the island and directory together. This
+requires #1487's collision surface and attack hooks. The numbered Room starts from its spawn point
+and keeps a private outside anchor across body changes, hibernation and venue visits. A pose requests
+a move and turn. Allowances refill by server time at 12 m/s horizontally, 24 m/s vertically and two
+turns per second, with at most 2.4 m, 4 m and a quarter turn saved. A swept body checks static cover.
+Rejected displacement stays at the last safe position. A limited turn still advances. The newest
+correction for the current socket, body and zone is applied before the hub reports its next pose.
+
+The weapon bucket admits each action once. A shot requests elevation only, limited to ±1.4 radians
+and two turns per second. The server supplies the muzzle one metre above the anchor, azimuth,
+range and first static obstruction. Direct prop shot and blow messages cannot bypass that path.
+This bounds movement and aim, without simulating gravity, stamina, gear availability, moving scenery
+or every scripted teleport. A body takeover or long scripted relocation may return to the anchor.
+Check those and predicted camera/weapon alignment before considering deployment.
+
 ## Boundary
 
 `wrangler.movement.staging.jsonc` describes an isolated Worker with public routes disabled. Its HTTP handler
