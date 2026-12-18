@@ -1,0 +1,106 @@
+// Private staging service binding only. Observation has a different capability
+// from control. Neither can create a grant, redeem a ticket or talk to an island.
+import { sameString, sha256Hex } from "./crypto.js";
+
+const origin = "https://private.invalid";
+const id = value => typeof value === "string" && /^[a-f0-9]{32}$/.test(value);
+const count = value => Number.isSafeInteger(value) && value >= 0;
+const deny = () => new Response(null, { status: 404 });
+const commands = new Set(["start", "heartbeat", "hold", "cross", "drain", "stop"]);
+const steps = new Set(["begin", "renew", "rotate", "quiet", "sample", "drain"]);
+const reads = new Set(["status", "alerts", "result", "inspect", "verify"]);
+const bindings = new Set(["ENVIRONMENT", "PROTOCOL_RUN", "MEDIA_RUN", "READER_HASH", "OPERATOR_HASH",
+  "P_CONTROL", "P_GUARD", "P_CLEANUP", "M_CONTROL", "M_GUARD", "M_CLEANUP", "ROOMS", "MOVE",
+  "GENERATORS", "BROWSERS", "REGISTRY"]);
+
+// Only inspect occupied homes. No handles, session IDs, coordinates or
+// per-player observations leave the private service.
+async function placement(env, run) {
+  const [routing, movement] = await Promise.all(["socketCounts", "counts"].map(op => env.MOVE.command({ op })));
+  if (!routing?.ok || !movement?.ok || !count(movement.balancing?.repairs) ||
+      !Array.isArray(routing.homes) || routing.homes.length !== 32 ||
+      !Array.isArray(movement.owners) || !movement.owners.length) throw new Error("Incomplete directory");
+  const active = routing.homes.filter(h => h.seats);
+  const rows = await Promise.all(active.map(({ home }) => env.ROOMS.getByName("island:" + home).fixtureView(run)));
+  const slots = new Set(), owners = new Set();
+  let failures = 0, excess = 0, outside = 0, moving = 0, duplicates = 0, inspected = 0, inner = 0, outer = 0;
+  for (const [i, view] of rows.entries()) {
+    const { home, seats } = active[i];
+    if (!view?.partitioned || view.run !== run || view.owner !== home || !count(view.at) ||
+        Math.abs(Date.now() - view.at) > 3000 || !Array.isArray(view.rows) ||
+        view.rows.length !== seats || seats > 32 || typeof view.inspected !== "boolean")
+      throw new Error("Incomplete home");
+    if (!count(view.motion?.failures) || !count(view.motion.tracked)) throw new Error("Missing motion stats");
+    failures += view.motion.failures;
+    excess += Math.max(0, view.motion.tracked - 32);
+    if (view.inspected) inspected++;
+    for (const row of view.rows) {
+      if (!count(row.slot) || row.slot >= 100 || row.held || typeof row.outside !== "boolean") throw new Error("Bad seat");
+      if (slots.has(row.slot)) duplicates++;
+      slots.add(row.slot);
+      if (!row.outside) continue;
+      outside++;
+      if (row.movementOwner !== null) {
+        if (!count(row.movementOwner) || !row.movementOwner || row.movementOwner > movement.owners.length)
+          throw new Error("Bad movement owner");
+        owners.add(row.movementOwner);
+      }
+      if (row.poses && row.body && row.movementOwner && [row.x, row.z].every(Number.isFinite)) {
+        moving++;
+        const radius = Math.hypot(row.x, row.z);
+        if (radius <= 10) inner++;
+        else outer++;
+      }
+    }
+  }
+  if (inspected && inspected !== active.length || slots.size + duplicates !== routing.total) throw new Error("Placement changed");
+  return { players: slots.size, homes: active.length, owners: owners.size, inspect: inspected > 0,
+    outside, moving, inner, outer, duplicates, excess, failures, repairs: movement.balancing.repairs };
+}
+
+async function operate(env, side, run, op, data) {
+  const controller = env[side + "_CONTROL"].getByName("campaign");
+  if (op === "status" || commands.has(op)) return controller.command(run, op);
+  if (op === "alerts") return env[side + "_GUARD"].getByName("guard").alerts(run);
+  if (op === "result") return controller.result(run);
+  if (op === "verify") return env[side + "_CLEANUP"].verify(run, data.challenge);
+  if (op === "observe" && data.run === run) return controller.observe(data);
+  if (op === "generator" && side === "P" && data.plan?.run === run && data.plan.players <= 100)
+    return env.GENERATORS.start(data);
+  if (op === "pulse" && side === "P" && count(data.machine) && data.machine < 7)
+    return env.GENERATORS.pulse(run, data.machine);
+  if (op === "audio" && side === "M" && steps.has(data.action))
+    return env.BROWSERS.step(run, data.action, data.config);
+  if (op === "inspect") {
+    const [state, guard, counters] = await Promise.all([controller.command(run, "status"),
+      env[side + "_GUARD"].getByName("guard").alerts(run),
+      side === "P" ? placement(env, run) : env.REGISTRY.getByName(run).counts(run)]);
+    return { run, at: Date.now(), state, guard, counters };
+  }
+  throw new Error("Unknown action");
+}
+
+export default {
+  async fetch(request, env) {
+    const { PROTOCOL_RUN: protocol, MEDIA_RUN: media, READER_HASH: reader, OPERATOR_HASH: operator } = env;
+    if (env.ENVIRONMENT !== "crowd-staging" || !id(protocol) || !id(media) || protocol === media ||
+        !Object.keys(env).every(k => bindings.has(k)) || request.headers.has("Origin") ||
+        !reader || reader === operator || request.method !== "POST" ||
+        request.headers.get("content-type") !== "application/json") return deny();
+    const token = /^Bearer ([A-Za-z0-9_-]{43})$/.exec(request.headers.get("authorization") || "");
+    const side = request.url === origin + "/protocol" ? "P" : request.url === origin + "/media" ? "M" : null;
+    if (!token || !side || !count(Number(request.headers.get("content-length"))) ||
+        Number(request.headers.get("content-length")) > 8192) return deny();
+    const hash = await sha256Hex(token[1]);
+    if (!sameString(hash, reader) && !sameString(hash, operator)) return deny();
+    try {
+      const raw = await request.text();
+      if (raw.length > 8192) return deny();
+      const { run, op, data } = JSON.parse(raw);
+      if (run !== (side === "P" ? protocol : media) ||
+          !sameString(hash, reads.has(op) ? reader : operator)) return deny();
+      const result = await operate(env, side, run, op, data);
+      return Response.json({ run, op, result }, { headers: { "cache-control": "no-store" } });
+    } catch { return new Response(null, { status: 503 }); }
+  }
+};

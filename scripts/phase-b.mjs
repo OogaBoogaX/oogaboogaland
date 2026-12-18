@@ -24,7 +24,7 @@ export function preflight(spec, evidence) {
 
 export async function runCase(id, file, host) {
   const { phaseCase } = await import("./phase-cases.mjs");
-  const { reserveJob, meter, limits } = await import("./phase-budget.mjs");
+  const { reserveJob, meter, prepaidMeter, limits } = await import("./phase-budget.mjs");
   const spec = phaseCase(id);
   const { protocol: p, media: m, budget, evidence } = host;
   const blockers = preflight(spec, evidence);
@@ -38,6 +38,10 @@ export async function runCase(id, file, host) {
     m.plan.players === spec.receivers && m.plan.publishers === 2 &&
     m.config.media.scenario === "phase-b" && m.config.media.continuous === true &&
     budget.bounds.tracks >= 2 * (spec.receivers - 1), "Unmatched private plans");
+  if (budget.prepaid) {
+    requireProof(host.reviewed === true && typeof host.verify === "function", "Missing reserve verification");
+    await host.verify(spec, file);
+  }
   const job = reserveJob(file, run, budget.maximum);
   const commands = action => pair.map(h => Promise.resolve().then(() => h.controller.command(h.plan.run, action)));
   const machines = fn => all(spec.machines, fn);
@@ -64,7 +68,7 @@ export async function runCase(id, file, host) {
         .every(k => s.plan[k] === h.plan[k]) && s.plan.limit.micros === limits.stop, "Unmatched grant");
     }
     let at = start.started;
-    const read = meter(job, { ...budget, run, start: at });
+    const read = (budget.prepaid ? prepaidMeter : meter)(job, { ...budget, run, media, start: at });
     const watch = watchCampaign(p.controller, p.guard, { ...p.plan, environment: p.environment, runId: run,
       startMs: at, capMicros: limits.stop, drainMicros: limits.drain }, async usage => {
       const result = read(usage), { reading } = result;
@@ -76,12 +80,13 @@ export async function runCase(id, file, host) {
         guard.attempts === 0 && guard.cleanupPending === false, "Media guard");
       return result;
     });
-    async function monitor(holding) {
+    async function monitor(holding, preparing = false) {
       await wait(Math.max(0, at + 2000 - Date.now()));
       requireProof(!stopping, "Aborted");
-      const end = Date.now();
-      const { readings, hazards, placement } = await host.window(run, at, end);
-      const decision = await watch({ usage: { run, start: at, end, readings }, generators: rows, hazards });
+      const requested = Date.now();
+      const { readings, hazards, placement, end = requested } = await host.window(run, at, requested, rows, holding);
+      requireProof(end >= requested && end <= Date.now(), "Bad sample time");
+      const decision = await watch({ usage: { run, start: at, end, readings }, generators: rows, hazards, preparing });
       requireProof(decision.action === "watch", "Campaign " + decision.action);
       if (holding) requireProof(decision.online === spec.players && placement?.run === run &&
         placement.at >= at && placement.at <= end && placement.layout === spec.layout &&
@@ -94,6 +99,7 @@ export async function runCase(id, file, host) {
       const replies = await Promise.all(commands("heartbeat"));
       requireProof(replies.every((s, i) => s?.plan?.run === pair[i].plan.run && !s.reason &&
         s.phase !== "drain" && s.heartbeatUntil > Date.now()), "Heartbeat");
+      return placement;
     }
     await monitor(false);
     // Opening browsers can span several meter windows. Do not allow the
@@ -101,7 +107,7 @@ export async function runCase(id, file, host) {
     let attached;
     const attach = Promise.resolve(host.attach(media, spec.receivers)).then(ok => { attached = ok === true; },
       () => { attached = false; });
-    while (attached === undefined && Date.now() - start.started < 30000) await monitor(false);
+    while (attached === undefined && Date.now() - start.started < 30000) await monitor(false, true);
     requireProof(attached, "Missing browsers");
     await attach;
     const phase = spec.layout === "cross" ? "cross" : "hold";
@@ -111,12 +117,17 @@ export async function runCase(id, file, host) {
     pump = drive().catch(abort);
     let lagMs = 0;
     const hold = async () => {
-      await audio("begin", m.config);
-      const until = Date.now() + duration;
+      requireProof(await audio("begin", m.config) === true, "Media admission");
       await audio("rotate");
+      let until, crossed = false, returned = false;
       do {
         const due = at + 2000;
-        await monitor(samples > 0);
+        const placement = await monitor(samples > 0);
+        if (samples > 0 && !until) until = Date.now() + duration;
+        if (samples > 0 && phase === "cross") {
+          if (placement.outside < spec.players) crossed = true;
+          else if (crossed && placement.outside === spec.players) returned = true;
+        }
         requireProof(!stopping, "Aborted");
         lagMs = Math.max(0, Date.now() - due);
         await audio("renew", { lagMs });
@@ -127,7 +138,8 @@ export async function runCase(id, file, host) {
         else heard += sample.matching;
         samples++;
         await audio(samples % 10 === 9 ? "quiet" : "rotate");
-      } while (Date.now() < until);
+      } while (!until || Date.now() < until);
+      requireProof(phase !== "cross" || returned, "Missing outbound or return crossing");
       requireProof(heard > 0 && quiet > 0, "No audible or quiet interval");
     };
     await Promise.race([hold(), fail]);
@@ -148,7 +160,7 @@ export async function runCase(id, file, host) {
     await host.close(run, media);
     const final = await host.reconcile(run, media);
     requireProof(clear(final.protocol, run) && clear(final.media, media), "Missing cleanup");
-    const micros = job.settle(final.usage, final.protocol);
+    const micros = job.settle(budget.prepaid ? budget.maximum : final.usage, final.protocol);
     settled = true;
     return { id, samples, heard, quiet, micros };
   } finally {

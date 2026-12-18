@@ -1,0 +1,206 @@
+// Private, local operations host. No live credentials in configs, logs,
+// browser pages or results. Wrangler forwards only to the two private bindings.
+import { readFileSync } from "node:fs";
+import { createHash, randomUUID } from "node:crypto";
+import { setTimeout as wait } from "node:timers/promises";
+import { localMachineClient, runMachine } from "./campaign-browser.mjs";
+
+const valid = x => Number.isSafeInteger(x) && x >= 0;
+const check = (ok, reason) => { if (!ok) throw new Error(reason); };
+const credential = x => typeof x === "string" && /^[A-Za-z0-9_-]{43}$/.test(x);
+const id = x => typeof x === "string" && /^[a-f0-9]{32}$/.test(x);
+const read = new Set(["status", "alerts", "inspect", "result", "verify"]);
+
+// The reader can operate in the absence of a launch grant or control key.
+export function connect({ port, protocol, media, reader, operator, machines }) {
+  check(valid(port) && port >= 1024 && port <= 65535 && id(protocol) && id(media) && protocol !== media &&
+    credential(reader) && (operator === undefined || credential(operator)) &&
+    Array.isArray(machines) && machines.length > 0 && machines.length <= 16 && machines.every(credential) &&
+    new Set([reader, operator, ...machines]).size === machines.length + 2, "Bad private connection");
+  const clients = machines.map((token, i) => localMachineClient(port, media, i, token));
+  let calls = 0;
+  async function invoke(run, op, data) {
+    const token = read.has(op) ? reader : operator;
+    check((run === protocol || run === media) && token, "Wrong operation scope");
+    const url = "http://127.0.0.1:" + port + (run === protocol ? "/protocol" : "/media");
+    calls++;
+    const response = await fetch(url, { method: "POST", redirect: "error",
+      headers: { authorization: "Bearer " + token, "content-type": "application/json" },
+      body: JSON.stringify({ run, op, data }), signal: AbortSignal.timeout(op === "audio" ? 9500 : 3500) });
+    check(response.ok, "Private operation failed " + op + " (" + response.status + ")");
+    const reply = await response.json();
+    check(reply.run === run && reply.op === op && Object.hasOwn(reply, "result"), "Unexpected operation receipt");
+    return reply.result;
+  }
+  function links(run) {
+    const command = (key, op, data) => {
+      check(run === key, "Run mismatch");
+      return invoke(run, op, data);
+    };
+    return {
+      controller: { command, observe: row => command(row.run, "observe", row) },
+      guard: { alerts: key => command(key, "alerts") },
+      inspect: () => command(run, "inspect"),
+      async cleanup() {
+        const challenge = randomUUID(), before = Date.now();
+        const receipt = await command(run, "verify", { challenge });
+        check(receipt?.run === run && receipt.challenge === challenge && receipt.fenced === true &&
+          valid(receipt.at) && receipt.at >= before && receipt.at <= Date.now() &&
+          Date.now() - before < 5000, "Unverified cleanup");
+        return receipt;
+      }
+    };
+  }
+  const p = links(protocol), m = links(media);
+  p.generator = { start: config => invoke(protocol, "generator", config), pulse: (run, machine) => {
+    check(run === protocol, "Generator scope");
+    return invoke(run, "pulse", { machine });
+  } };
+  m.browser = { step: (run, action, config) => {
+    check(run === media, "Media scope");
+    return invoke(run, "audio", { action, config });
+  } };
+  async function probe() {
+    const seats = await Promise.all(clients.map(c => c.probe()));
+    check(seats.every((s, i) => s.run === media && s.machine === i && s.count === seats.length), "Machine scope");
+    const [a, b] = await Promise.all([p.inspect(), m.inspect()]);
+    check(a?.run === protocol && b?.run === media && !a.state && !b.state && !a.guard && !b.guard &&
+      a.counters?.players === 0 && a.counters.homes === 0 && a.counters.repairs === 0 &&
+      b.counters?.sessions === 0 && b.counters.tracks === 0 && b.counters.unknown === 0, "Unclean preflight");
+    return { protocol: a, media: b, authenticatedMachines: seats.length, controlKey: !!operator };
+  }
+  return { p, m, protocol, media, clients, probe, requests: () => calls };
+}
+
+// Keep per-slot attachment local to the managed hosts. The independent
+// CampaignHosts object owns the final process-exit receipt.
+export function fleet(link) {
+  const abort = new AbortController();
+  let started = false, ready = 0, failure = false;
+  const tasks = [];
+  return {
+    async attach(run, size) {
+      check(!started && run === link.media && size >= link.clients.length && size <= 16, "Wrong fleet");
+      started = true;
+      for (const client of link.clients) {
+        const local = { ...client, attached() { ready++; } };
+        tasks.push(runMachine(local, Math.ceil(size / link.clients.length), abort.signal)
+          .catch(() => { failure = true; abort.abort(); }));
+      }
+      const deadline = Date.now() + 28000;
+      while (ready < size && !abort.signal.aborted && Date.now() < deadline) await wait(50);
+      return ready === size && !abort.signal.aborted;
+    },
+    async close() {
+      abort.abort();
+      await Promise.all(tasks);
+      check(!failure, "Unconfirmed browser shutdown");
+    },
+    failed: () => failure
+  };
+}
+
+export async function reconcile(link) {
+  const deadline = Date.now() + 125000;
+  const sides = [[link.p, link.protocol], [link.m, link.media]];
+  while (Date.now() < deadline) {
+    const alerts = await Promise.all(sides.map(([side, run]) => side.guard.alerts(run)));
+    check(alerts.every((a, i) => a?.run === sides[i][1] && !a.cleanupBlocked), "Cleanup unavailable");
+    if (alerts.every(a => a.confirmedMs > 0)) {
+      const [protocol, media] = await Promise.all(sides.map(([side]) => side.cleanup()));
+      return { protocol, media };
+    }
+    await wait(2000);
+  }
+  throw new Error("Unconfirmed cleanup");
+}
+
+// The trusted operator obtains the reviewed digest from the independent
+// review record. Hash the exact submitted JSON and every prior ledger byte.
+export function reviewDigest(spec, profile, ledger) {
+  return createHash("sha256").update(JSON.stringify({ spec, profile })).update("\n")
+    .update(readFileSync(ledger)).digest("hex");
+}
+
+function current(snapshot, run, start, end) {
+  const { state, guard, at } = snapshot;
+  check(snapshot.run === run && valid(at) && at >= start && at <= end && state?.plan?.run === run &&
+    state.reason === null && state.heartbeatUntil > end && state.phase !== "drain" &&
+    guard?.run === run && guard.until > end && guard.attempts === 0 && guard.cleanupPending === false &&
+    valid(state.monitor?.samples) && valid(guard.lastCostMs) &&
+    (state.monitor.samples ? state.monitor.at === start && guard.lastCostMs === start : guard.lastCostMs === 0),
+    "Stale controller or guard");
+  return snapshot.counters;
+}
+
+// The observed columns are cumulative lower bounds. All unobserved usage,
+// including provider overhead, stays charged to the reviewed reservation.
+export function liveHost(link, input, review, warn) {
+  const profile = structuredClone(input);
+  const { protocol, media, budget, evidence } = profile;
+  const devices = fleet(link);
+  let spec, bytes = 0, streaming = false;
+  const browser = { async step(run, action, config) {
+    const reply = await link.m.browser.step(run, action, config);
+    if (action === "begin") streaming = reply?.result === true;
+    if (action === "sample") {
+      const row = reply?.result;
+      check(streaming && valid(row?.rtpBytes) && row.rtpBytes >= bytes && row.unknown === 0 &&
+        row.sessions === spec.receivers + 2 && row.tracks === 2 * spec.receivers, "Media inventory changed");
+      bytes = row.rtpBytes;
+    }
+    return reply;
+  } };
+  return {
+    protocol: { ...protocol, ...link.p }, media: { ...media, ...link.m, browser },
+    budget: { ...budget, prepaid: true, owners: ["protocol", "media", "operator"] },
+    evidence, reviewed: !!review, warn, attach: devices.attach, close: devices.close,
+    reconcile: () => reconcile(link),
+    async verify(target, file) {
+      check(!spec && protocol.plan.run === link.protocol && media.plan.run === link.media &&
+        protocol.config.x === 0 && protocol.config.z === 0 && protocol.config.arrivalMs === 0 &&
+        typeof warn === "function" && /^[a-f0-9]{40}$/.test(profile.tree) &&
+        evidence.isolated === true && evidence.shadowWriteBindings === 0 &&
+        !!review?.reviewer && !!profile.operator && review.reviewer !== profile.operator &&
+        !!evidence.priorReceipt && !!evidence.reviewedReserve &&
+        review.digest === reviewDigest(target, profile, file), "Unreviewed job or ledger");
+      const seat = await link.probe();
+      check(seat.controlKey && seat.authenticatedMachines === media.plan.machines, "Unarmed pair");
+      check(review.digest === reviewDigest(target, profile, file), "Ledger changed during preflight");
+      spec = target;
+    },
+    async window(run, start, requested, rows, holding) {
+      check(spec && run === link.protocol && requested > start, "Unverified window");
+      const [p, m] = await Promise.all([link.p.inspect(), link.m.inspect()]);
+      const end = Date.now();
+      const a = current(p, run, start, end), b = current(m, link.media, start, end);
+      check(p.at >= requested && m.at >= requested && end - start <= 5000 &&
+        ["players", "homes", "owners", "outside", "moving", "inner", "outer", "duplicates", "excess",
+          "failures", "repairs"].every(k => valid(a[k])) && typeof a.inspect === "boolean" &&
+        a.inner + a.outer === a.moving && a.moving <= a.outside && a.outside <= a.players &&
+        [b.sessions, b.tracks, b.unknown].every(valid), "Missing live counters");
+      const observed = { upgrades: 0, received: 0 };
+      for (const row of rows) {
+        check(valid(row.frames) && valid(row.opened), "Missing generator counters");
+        observed.upgrades += row.opened;
+        observed.received += row.frames;
+      }
+      const reading = (owner, at, observed) => ({ owner, run, media: link.media, start, end, at, observed });
+      const readings = [reading("protocol", p.at, observed), reading("media", m.at, { mediaBytes: bytes }),
+        reading("operator", end, { workerRequests: link.requests() })];
+      const badMedia = streaming ? b.sessions !== spec.receivers + 2 || b.tracks !== 2 * spec.receivers :
+        !!(b.sessions || b.tracks);
+      const hazards = {
+        unauthorizedMedia: b.unknown + Number(badMedia), duplicateOwners: a.duplicates,
+        lostSettlements: Number([p, m].some(s => !valid(s.state.actual?.micros) || !valid(s.state.reserved?.micros))),
+        unboundedQueues: a.excess + Number(rows.some(r => r.saturated)), shadowWrites: evidence.shadowWriteBindings,
+        overloadErrors: a.failures + a.repairs, ordinaryAudioRestarts: Number(devices.failed()),
+        leftoverResources: Number(!rows.length && !!(a.players || b.sessions || b.tracks))
+      };
+      if (holding) check(streaming && a.moving > 0 && a.moving === a.outside &&
+        (spec.layout === "cross" || a.outside === spec.players) &&
+        (spec.radius === 14 ? a.outer > a.inner : a.inner > a.outer), "Unobserved layout");
+      return { readings, end, hazards, placement: { ...a, at: p.at, run, layout: spec.layout } };
+    }
+  };
+}

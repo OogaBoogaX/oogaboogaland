@@ -304,6 +304,8 @@ test("contract: an operations window charges once and latches stop on generator 
   });
   const report = generators => ({ usage: { run: runId, start: now - 2000, end: now }, hazards, generators });
   assert.equal((await monitor(report([]))).action, "watch");
+  now += 2000;
+  assert.equal((await monitor({ ...report([]), preparing: true })).action, "watch");
   const rows = [{ run: runId, machine: 0, online: 1, peakLag: 5, sequence: 10, saturated: false, stopped: false }];
   now += 2000;
   assert.equal((await monitor(report(rows))).online, 1);
@@ -311,7 +313,7 @@ test("contract: an operations window charges once and latches stop on generator 
   assert.equal((await monitor(report(rows))).action, "stop", "stalled generator");
   assert.equal((await monitor(report([]))).confirmed, true);
   assert.equal(stop, 1);
-  assert.equal(charged, 2);
+  assert.equal(charged, 3);
   const lost = watchCampaign(controller, guard, { ...settings, startMs: now - 2000 }, () => { throw new Error(); });
   assert.equal((await lost(report([]))).action, "stop");
   assert.equal(stop, 2);

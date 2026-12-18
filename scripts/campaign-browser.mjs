@@ -1,6 +1,6 @@
 // Disposable private media machine. Use one process and one credential per
 // approved machine. Only the one-slot loopback tunnel reaches each fresh page.
-import { createServer } from "node:http";
+import { createServer, request as loopbackRequest } from "node:http";
 import { request } from "node:https";
 import { randomBytes } from "node:crypto";
 import { readFileSync } from "node:fs";
@@ -25,6 +25,18 @@ export function machineClient(origin, run, machine, token) {
   if (url.origin !== origin || url.protocol !== "https:" || !/^[0-9a-f]{32}$/.test(run) ||
       !Number.isInteger(machine) || machine < 0 || machine >= 200 || !/^[A-Za-z0-9_-]{43}$/.test(token))
     throw new Error("Invalid private media host");
+  return transport(origin, run, machine, token, request);
+}
+
+// The private operations host can also tunnel through a Wrangler service
+// binding on its own loopback port. No external HTTP target is accepted.
+export function localMachineClient(port, run, machine, token) {
+  if (!Number.isInteger(port) || port < 1024 || port > 65535) throw new Error("Invalid loopback port");
+  machineClient("https://private.invalid", run, machine, token);
+  return transport("http://127.0.0.1:" + port, run, machine, token, loopbackRequest);
+}
+
+function transport(origin, run, machine, token, connect) {
   const headers = { authorization: "Bearer " + token, "x-run": run, "x-machine": String(machine) };
   async function read(path) {
     const response = await fetch(origin + path, { method: path === "/closed" ? "POST" : "GET",
@@ -32,11 +44,11 @@ export function machineClient(origin, run, machine, token) {
     if (!response.ok) throw new Error("Host request denied");
     return response.json();
   }
-  return { run, machine, claim: () => read("/claim"), watch: () => read("/watch"), closed: () => read("/closed"),
+  return { run, machine, probe: () => read("/probe"), claim: () => read("/claim"), watch: () => read("/watch"), closed: () => read("/closed"),
     tunnel(slot, client, key, stop) {
       // Forward only the handshake key. No cookies, browser origin or control
       // credentials cross into a media page. Chrome verifies the response.
-      const req = request(origin + "/peer/" + slot, { headers: { ...headers,
+      const req = connect(origin + "/peer/" + slot, { headers: { ...headers,
         Connection: "Upgrade", Upgrade: "websocket", "Sec-WebSocket-Version": "13", "Sec-WebSocket-Key": key } });
       const timer = setTimeout(() => req.destroy(), 8000);
       req.once("error", stop);
@@ -140,6 +152,7 @@ export async function runMachine(client, maxPages, signal, openBrowser = launch)
       await ready('document.querySelector("button")?.disabled === false');
       await page.click(20, 15);
       await ready('document.title === "Attached"');
+      if (!stopped) client.attached?.(slot);
     }
     await done;
   } finally {

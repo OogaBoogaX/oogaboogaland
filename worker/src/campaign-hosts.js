@@ -23,6 +23,8 @@ export default {
     const digests = env.HOST_DIGESTS.split(",");
     if (digests.length > 200 || new Set(digests).size !== digests.length ||
         !digests.every(d => /^[a-f0-9]{64}$/.test(d)) || !sameString(digests[+index], await sha256Hex(auth[1]))) return deny();
+    // Confirm a machine credential without claiming a slot or waking a DO.
+    if (url.pathname === "/probe" && request.method === "GET") return reply({ run, machine: +index, count: digests.length });
     const host = env.HOSTS.getByName(run), machine = +index;
     if (url.pathname === "/closed" && request.method === "POST")
       return reply({ accepted: await host.closed(machine, digests.length) });

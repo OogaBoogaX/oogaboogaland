@@ -218,8 +218,8 @@ export function watchCampaign(controller, guard, limits, deliver) {
       !count(arrivalMs) || arrivalMs > 60000 || !count(maxLagMs) || !maxLagMs || maxLagMs > 5000 || typeof deliver !== "function")
     throw new Error("Approved campaign required");
   const supervise = superviseRun(controller, guard, limits);
-  let previous, busy = false, terminal, through = startMs;
-  return async ({ usage, generators, hazards, venue } = {}) => {
+  let previous, busy = false, terminal, through = startMs, admitted = false;
+  return async ({ usage, generators, hazards, venue, preparing = false } = {}) => {
     if (busy) throw new Error("Observation already pending");
     if (terminal?.confirmed) return terminal;
     busy = true;
@@ -230,7 +230,8 @@ export function watchCampaign(controller, guard, limits, deliver) {
       if (usage?.run !== runId || usage.start !== through || !count(usage.end) || usage.end <= through ||
           usage.end > now || now - usage.end >= 5000 || usage.end - through > 5000 ||
           !HAZARDS.every(k => hazards?.[k] === 0) || !Array.isArray(generators) ||
-          generators.length !== (previous ? machines : 0)) throw new Error("Incomplete window");
+          (preparing && (admitted || usage.end - startMs > 30000)) ||
+          generators.length !== (previous && !preparing ? machines : 0)) throw new Error("Incomplete window");
       const rows = new Array(machines);
       let peakLagMs = 0, online = 0;
       for (const row of generators) {
@@ -257,6 +258,7 @@ export function watchCampaign(controller, guard, limits, deliver) {
         throw new Error("Unmatched reading");
       const decision = await supervise({ runId, at: usage.end, hazards, venue });
       through = usage.end;
+      if (generators.length) admitted = true;
       previous = rows;
       const result = { ...decision, peakLagMs, online, spentMicros: reading.spentMicros, tailMicros: reading.tailMicros };
       if (decision.action === "stop") terminal = result;

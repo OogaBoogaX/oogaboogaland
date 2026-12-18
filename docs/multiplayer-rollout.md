@@ -665,3 +665,38 @@ The trusted operator can call `runCase(id, ledgerFile, host)` from `scripts/phas
 Supply distinct private protocol and media bindings with separate run-specific plans, controllers and guards. The protocol generator owns the signed movement fixtures. The browser supervisor controls the smaller continuous two-publisher audio cohort. Bind `host.attach` to authenticated machines, `host.window` to independent per-owner billing deltas, hazards and fresh observed placement, and `host.close` and `host.reconcile` to idempotent shutdown and separate inventory readback. The final usage must include both deployments through cleanup. The operator passes its verified evidence references and enforced budget bounds. Presence of a reference alone cannot verify its contents.
 
 The runner checks browser assignment, cost and guard receipts, pulses private generators, rotates speakers, checks quiet intervals and drains both controllers. On uncertainty the controller and guard expiries still apply. Do not provision a grant if any preflight item is missing. Independently validate the wire-rate ceilings and prior spend, including idle objects and storage. The media cohort tests private delivery. Public account sign-in, zone permissions and physical device coverage remain separate.
+
+#### Connect the private Phase B host
+
+Generate the private operations Worker with `phaseBindings` in
+`scripts/phase-bindings.mjs`. Pin both run IDs and the SHA-256 hex digest
+of a fresh 32-byte base64url reader key. Omit the operator digest for
+inspection. No grant, secret key or public route belongs in this file.
+Generate `loopbackBindings` locally and run Wrangler dev on 127.0.0.1
+with the two remote service bindings. Keep all bearer keys outside the
+checkout. Supply `connect({ port, protocol, media, reader, machines })`
+from `scripts/phase-live.mjs` with one distinct key per media host.
+Call `probe()` to check each assignment, both controllers, both guards
+and empty inventories. A successful probe establishes access only.
+
+For delayed provider reports, collect a reviewed profile containing the
+combined tree, operator, protocol and media plans and config, their
+`crowd-staging` environment, budget bounds and maximum, and preflight
+evidence. Check the binding inventory for write paths to shared data
+before setting `isolated` and `shadowWriteBindings`. Freeze deployment
+changes for the run. Pin the origin of the movement exercise to (0, 0)
+and set arrivalMs to zero. Record prior charges in the same ledger.
+The independent reviewer checks the full ceiling through cleanup and
+returns the digest from `reviewDigest(spec, profile, ledgerFile)` and
+their identity. Authenticate that record independently. A digest only
+binds the inputs and cannot authenticate a reviewer.
+
+Only after approval, provision the dedicated pair and operator digest,
+add the separate operator key to the connection, and pass
+`liveHost(link, profile, review, warn)` to `runCase`. The host samples
+both guards, placement, browser inventory, received RTP bytes, generator
+frames and upgrades and operator requests. These cumulative counters are
+lower bounds. The prepaid meter retains the entire unused reserve and
+charges the full maximum after both fresh cleanup challenges succeed.
+Stop on an ambiguous read. Keep failed reservations outstanding. Use a
+fresh pair and review for each subsequent case.
