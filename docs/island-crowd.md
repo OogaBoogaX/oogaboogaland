@@ -160,10 +160,21 @@ controller's private terminal result exposes only attempt count and confirmation
 The adapter must be dedicated and capable of cleanup after the run grant is gone.
 
 The alarm persists its attempt before calling the adapter and retries after 1, 2, 4, 8
-and 16 seconds. After six unsuccessful attempts it blocks further runs indefinitely.
-Keep the failed guard record for manual incident response. Reconcile the adapter's
-run fence and verify provider cleanup before any supervised recovery. Confirmed records
-expire 24 hours after the plan deadline or on safe replacement. This branch exercises
+and 16 seconds. A hung release gets at most three seconds, bounded by the next retry.
+Ignore late replies. After six unsuccessful attempts block further runs until verified
+manual recovery. Keep the failed guard record for incident response.
+
+After manually fencing and cleaning the original run, a trusted operations service can
+ask the guard to `reconcile(run)`. The guard requests a read-only verification from the
+independent cleanup adapter through `verify(run, challenge)`. Return the challenge, a
+fresh epoch millisecond `at`, run ID, permanent fence and the same five resource counts
+as above. Check the actual resources again. The caller cannot provide this receipt.
+A stale, missing or nonzero answer keeps the block in place. Verification can run
+at most once a minute after the final retry interval and last lease have elapsed.
+A successful readback records `recoveredMs` and permits a distinct future grant.
+It leaves `confirmedMs` null so the failed run cannot advance a rollout gate.
+Confirmed records expire 24 hours after the later of the plan deadline and recovery,
+or on safe replacement. This branch exercises
 the adapter contract in memory only. It supplies no deployment, provider integration
 or authority to create or delete external resources.
 
@@ -236,8 +247,8 @@ confirms it. A private operations consumer can read `alerts(run)` from the guard
 even after grant removal or campaign loss. It reports the peak observed spend plus
 unbilled reserve, whether that peak exceeded the forecast or reached the $25 review
 point, the last reading time, terminal cause and cleanup status. A failed cleanup
-stays pending, and after the final retry interval it is also marked blocked. A delayed
-successful receipt can still confirm it. The alert state follows the guard's retention
+stays pending, and after the final retry interval it is also marked blocked. A fresh
+independent recovery readback can still clear it. The alert state follows the guard's retention
 and expires on successful replacement or collection. Read it before replacing the grant.
 There is no public alert route or delivery integration. A future authorized deployment
 must supply the independent alert reader and budget for its polling and cost updates.

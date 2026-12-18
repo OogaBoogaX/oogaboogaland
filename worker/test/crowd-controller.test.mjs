@@ -300,6 +300,57 @@ test("rule: a stale run receipt never frees a namespace and cleanup retries are 
   assert.equal((await h.post("start")).status, 404);
 });
 
+test("rule: a hung adapter cannot block retries or apply a late receipt", async t => {
+  const h = host(t), late = Promise.withResolvers(), service = h.env.CROWD_CLEANUP;
+  await h.post("start");
+  await h.post("stop");
+  const release = service.release;
+  service.release = () => late.promise;
+  await h.cleanup();
+  assert.equal(h.guardDue(), plan.opens + 1000);
+  late.resolve(await release(plan.run));
+  await Promise.resolve();
+  assert.equal(h.guardState().confirmedMs, null);
+  service.release = release;
+  h.advance(1000);
+  h.wake();
+  await h.cleanup();
+  assert.equal(h.guardState().attempts, 2);
+  assert.equal(h.guardState().confirmedMs, Date.now());
+});
+
+test("rule: manual recovery verifies a fresh readback without reissuing cleanup or approving the failed case", async t => {
+  const h = host(t), service = h.env.CROWD_CLEANUP;
+  const verify = () => h.env.CROWD_GUARD.getByName("guard").reconcile(plan.run);
+  let checks = 0;
+  service.verify = async (run, challenge) => ({ run, challenge: ++checks === 1 ? "old" : challenge,
+    at: Date.now(), fenced: true, remaining: h.remaining });
+  await h.post("start");
+  await h.post("stop");
+  assert.equal((await h.post("reconcile")).status, 404);
+  assert.equal(await verify(), false);
+  assert.equal(checks, 0);
+  h.remaining.sessions = 1;
+  for (let i = 0; i < 6; i++) { await h.cleanup(); h.advance(32000); }
+  h.remaining.sessions = 0;
+  assert.equal(await verify(), false, "stale answer");
+  h.wake();
+  assert.equal(await verify(), false, "rate limit survives restart");
+  assert.equal(checks, 1);
+  h.advance(60000);
+  h.remaining.machines = 1;
+  assert.equal(await verify(), false);
+  h.advance(60000);
+  h.remaining.machines = 0;
+  assert.ok(await verify());
+  assert.equal(h.calls.length, 6);
+  assert.equal((await h.alerts(plan.run)).recoveredMs, Date.now());
+  assert.equal((await h.result()).cleanup.confirmedMs, null);
+  assert.equal(await verify(), false);
+  h.configure({ ...plan, run: "b".repeat(32), opens: Date.now(), startBefore: Date.now() + 10000 });
+  assert.equal((await h.post("start")).status, 200);
+});
+
 test("rule: a private cumulative observation fences leases, late packets and lost cost supervision", async t => {
   const h = host(t, plan, false);
   await h.post("start");

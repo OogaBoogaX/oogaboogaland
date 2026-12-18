@@ -33,6 +33,20 @@ const isolated = env => env.ENVIRONMENT === "crowd-staging" && env.SITE_ORIGIN =
   && Object.keys(env).every(key => BINDINGS.has(key));
 const receipt = s => ({ attempts: s.attempts, confirmedMs: s.confirmedMs });
 
+const cleared = s => !!(s.confirmedMs || s.recoveredMs);
+const emptyReceipt = (r, run) => r?.run === run && r.fenced === true &&
+  ["machines", "grants", "leases", "sessions", "tracks"].every(k => r.remaining?.[k] === 0);
+
+// Ignore a late or missing reply. The adapter may still complete the idempotent
+// operation, so every new attempt must address exactly the original run fence.
+async function bounded(call, timeout = 3000) {
+  let timer;
+  try {
+    return await Promise.race([call(), new Promise(resolve => { timer = setTimeout(resolve, timeout, null); })]);
+  } catch { return null; }
+  finally { clearTimeout(timer); }
+}
+
 export class CrowdGuard extends DurableObject {
   // A replayed start cannot resurrect the campaign after controller storage loss.
   arm(run, until, renew) {
@@ -50,7 +64,7 @@ export class CrowdGuard extends DurableObject {
         await storage.put(WATCH, old);
       } else {
         if (renew !== false || now >= g.plan.startBefore || (old && (old.run === run ||
-            !old.confirmedMs || now < old.startBefore || now < old.releaseAt))) return false;
+            !cleared(old) || now < old.startBefore || now < old.releaseAt))) return false;
         await storage.setAlarm(until);
         await storage.put(WATCH, { run, until, deadline: g.plan.deadline, startBefore: g.plan.startBefore,
           releaseAt: 0, attempts: 0, confirmedMs: null, cause: null,
@@ -69,8 +83,9 @@ export class CrowdGuard extends DurableObject {
       const { until, lastCostMs, peakMicros, forecastMicros, capMicros, cause, attempts, confirmedMs } = s;
       return { run, until, lastCostMs, peakMicros, forecastMicros, capMicros, cause, attempts, confirmedMs,
         forecastExceeded: peakMicros > forecastMicros, review25: peakMicros >= 25000000,
-        cleanupPending: !confirmedMs && (attempts > 0 || Date.now() >= until),
-        cleanupBlocked: !confirmedMs && attempts >= MAX_ATTEMPTS && Date.now() >= until };
+        recoveredMs: s.recoveredMs ?? null,
+        cleanupPending: !cleared(s) && (attempts > 0 || Date.now() >= until),
+        cleanupBlocked: !cleared(s) && attempts >= MAX_ATTEMPTS && Date.now() >= until };
     });
   }
 
@@ -103,6 +118,37 @@ export class CrowdGuard extends DurableObject {
     });
   }
 
+  // After all six automatic attempts, an operator can ask the independent
+  // adapter to verify a manual repair. No release, extension or caller receipt.
+  async reconcile(run) {
+    if (this.ctx.id.name !== WATCH || !isolated(this.env) || typeof this.env.CROWD_CLEANUP.verify !== "function")
+      return false;
+    const storage = this.ctx.storage;
+    const at = await this.ctx.blockConcurrencyWhile(async () => {
+      const s = await storage.get(WATCH), now = Date.now();
+      if (!s || s.run !== run || cleared(s) || s.attempts !== MAX_ATTEMPTS ||
+          now < Math.max(s.until, s.releaseAt) || s.checkedAt && now - s.checkedAt < 60000) return null;
+      s.checkedAt = now;
+      await storage.put(WATCH, s);
+      return now;
+    });
+    if (at === null) return false;
+    const challenge = crypto.randomUUID();
+    const r = await bounded(() => this.env.CROWD_CLEANUP.verify(run, challenge));
+    if (!emptyReceipt(r, run) || r.challenge !== challenge || !Number.isSafeInteger(r.at) ||
+        r.at < at || r.at > Date.now()) return false;
+    return this.ctx.blockConcurrencyWhile(async () => {
+      const s = await storage.get(WATCH), now = Date.now();
+      if (!s || s.run !== run || cleared(s) || s.checkedAt !== at || now - at > 3000) return false;
+      // Allow only a distinct new grant. Leave the failed case without a
+      // normal cleanup receipt, so the rollout tool will reject that run.
+      s.recoveredMs = now;
+      await storage.setAlarm(Math.max(now, s.deadline) + 86400000);
+      await storage.put(WATCH, s);
+      return true;
+    });
+  }
+
   // Persist retry state before contacting the adapter. An interrupted attempt and
   // a lost reply both repeat the same idempotent run fence, never a broader deletion.
   async alarm() {
@@ -111,9 +157,10 @@ export class CrowdGuard extends DurableObject {
     const claim = await this.ctx.blockConcurrencyWhile(async () => {
       const s = await storage.get(WATCH), now = Date.now();
       if (!s) return;
-      if (s.confirmedMs) {
-        if (now >= s.deadline + 86400000) await storage.delete(WATCH);
-        else await storage.setAlarm(s.deadline + 86400000);
+      if (cleared(s)) {
+        const expires = Math.max(s.deadline, s.recoveredMs || 0) + 86400000;
+        if (now >= expires) await storage.delete(WATCH);
+        else await storage.setAlarm(expires);
         return;
       }
       if (now < s.until) { await storage.setAlarm(s.until); return; }
@@ -126,14 +173,12 @@ export class CrowdGuard extends DurableObject {
       return s;
     });
     if (!claim || !isolated(this.env)) return;
-    let response;
-    try { response = await this.env.CROWD_CLEANUP.release(claim.run); }
-    catch { return; }
-    if (response?.run !== claim.run || response.fenced !== true ||
-        !["machines", "grants", "leases", "sessions", "tracks"].every(k => response.remaining?.[k] === 0)) return;
+    const response = await bounded(() => this.env.CROWD_CLEANUP.release(claim.run),
+      Math.min(3000, 1000 * 2 ** (claim.attempts - 1)));
+    if (!emptyReceipt(response, claim.run)) return;
     await this.ctx.blockConcurrencyWhile(async () => {
       const s = await storage.get(WATCH);
-      if (s?.run !== claim.run || s.attempts !== claim.attempts || s.confirmedMs) return;
+      if (s?.run !== claim.run || s.attempts !== claim.attempts || cleared(s)) return;
       s.confirmedMs = Date.now();
       await storage.setAlarm(s.deadline + 86400000);
       await storage.put(WATCH, s);
@@ -218,16 +263,13 @@ export class CrowdController extends DurableObject {
             reply = observe(s, request, now);
             const m = s.monitor;
             if (reply) {
-              let recorded = false;
-              try { recorded = await guard.cost(run, m.at, m.spentMicros, m.tailMicros); }
-              catch { /* A lost receipt cannot establish that supervision is still active. */ }
-              if (!recorded) {
+              const recorded = await bounded(() => guard.cost(run, m.at, m.spentMicros, m.tailMicros));
+              if (recorded !== true) {
                 control(s, "stop", now);
                 reply = false;
               }
             }
-          }
-          else if (action) {
+          } else if (action) {
             control(s, action, now);
             if (!s.reason && action === "heartbeat" && !await guard.arm(run, s.heartbeatUntil, true))
               control(s, "stop", now);
