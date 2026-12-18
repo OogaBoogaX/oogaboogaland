@@ -166,3 +166,39 @@ run fence and verify provider cleanup before any supervised recovery. Confirmed 
 expire 24 hours after the plan deadline or on safe replacement. This branch exercises
 the adapter contract in memory only. It supplies no deployment, provider integration
 or authority to create or delete external resources.
+
+## Exercise dense routing locally
+
+`scripts/island-routing.mjs` is the combined check for #1485 and #1486. In a checkout with
+both drafts run the commands below. Alternatively replace `--combined` with
+`--owners PATH --motion PATH` pointing to trusted local Git checkouts. Omit `--motion PATH`
+for the explicit ownership-only check. Missing motion support in combined mode is an error.
+
+```sh
+node scripts/island-routing.mjs --combined --players 280
+node scripts/island-routing.mjs --combined --players 500
+node scripts/island-routing.mjs --combined --players 1000
+```
+
+The three profiles fill 10, 18 and 32 outside owners. Each uses the actual movement directory,
+separate SQLite databases in memory, the private movement owners and a local budget meter.
+The full check also runs the motion service's upgrade, forwarding, resynchronization and
+receiver code over paired in-memory endpoints. It opens no external socket and issues no
+login, identity or run grant. Every private binding is created inside this process.
+
+- Hold and resume one connection, replace a second tab and reject input from both old
+  generations. Place every fixture around the pile and verify a single sample observer
+  per owner receives every other pose. Check both link directions against the eight-link bound.
+- Break one link. Wait for a fresh baseline and acknowledgment. Publish one more pose from
+  that source and verify its new sequence reaches every other sampled owner.
+- Drop a release before the owner receives it. An outstanding repair must invalidate an
+  unrelated observer's delivery plan. Recreate the directory over the same database, run its
+  alarm and verify the old connection is stale. Drain all seats and retire all links.
+
+Each result is a version 1 offline settlement. The full check adds `network` counters and
+a `lifecycle` summary for #1490 and #1491. The owner-only result omits network counters and
+reports zero observers. `actual.bytes` measures serialized fixture inputs and
+`network.transport.bytes` counts the encoded inter-owner traffic. Private identifiers stay
+inside the harness. The clock, retries and run ID vary by run. This short exercise measures
+logical pose delivery and local recovery. It cannot establish sustained capacity, device
+rendering, audibility, public authentication, geographic latency or provider charges.
