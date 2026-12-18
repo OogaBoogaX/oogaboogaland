@@ -202,3 +202,37 @@ reports zero observers. `actual.bytes` measures serialized fixture inputs and
 inside the harness. The clock, retries and run ID vary by run. This short exercise measures
 logical pose delivery and local recovery. It cannot establish sustained capacity, device
 rendering, audibility, public authentication, geographic latency or provider charges.
+
+## Supervise a private run and verify island drain
+
+The isolated controller requires an independent cumulative cost sample before the first
+lease. A trusted adapter sends `observe({run, startMs, at, spentMicros, tailMicros})` on
+the private controller stub. Use #1490's cumulative quote against one fixed account
+baseline. Include setup, lagging charges and teardown in the unbilled reserve. The
+HTTP commands cannot supply readings. The observation must match this run and start
+time, advance monotonically and be under 15 seconds old. Keep sending during drain.
+Replayed readings never extend a lease. A missing feed stops the run independently of
+operator heartbeats. The lease deadline never exceeds the current observation expiry.
+
+The remaining allowance subtracts the larger of measured spend and settled generator
+estimates, the full sum of outstanding slices and the unbilled reserve. Include any
+independent generator expense missing from both estimates in that reserve. Preserve the
+raw provider observations externally. Regressing cumulative spend or an observed overrun
+stops the campaign. Zero remaining allowance or an unaffordable next slice starts
+irreversible drain. The controller also initiates drain ten seconds before its deadline
+(or immediately after start for shorter windows). Observations cannot preclude a
+provider billing delay or an inaccurate reserve. A private terminal settlement carries
+the last totals, sample count, longest interval and drain cause. A truncated workload
+is not evidence of a successful capacity run.
+
+The separate `worker/src/island-drain.js` adapter belongs on the staging island side only.
+After the operator fences admissions, stops generators, verifies cleanup and puts all
+island shards in `MOVEMENT_HOST=drain`, call `islandDrain(env, runId)` privately. Each
+of two passes checks both seat books, outstanding repairs, the 32 physical Rooms and
+32 motion nodes. It requires no remaining sockets, held or travelling seats, arrivals,
+releases, cleanup tasks, active peers or links. There are at most six concurrent reads,
+a four-second deadline per pass and a one-second pause. Budget for waking empty objects
+and 132 direct calls plus any forwarding. A null result blocks the transition.
+Reconcile actual providers and operator records separately. A receipt describes two
+observations during an already fenced window and grants no right to redeploy or admit.
+No island binding is available to the generator controller. No adapter is deployed.

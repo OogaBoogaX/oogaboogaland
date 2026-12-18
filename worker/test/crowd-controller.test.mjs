@@ -4,6 +4,7 @@ import assert from "node:assert/strict";
 import "./cloudflare-host.mjs";
 import { sha256Hex } from "../src/crypto.js";
 import { meter, watchLease } from "../src/crowd-budget.js";
+import { islandDrain } from "../src/island-drain.js";
 const { default: edge, CrowdController, CrowdGuard } = await import("../src/crowd-controller.js");
 
 const origin = "https://oogaboogaland-crowd-staging.wickedsmartbitcoin.workers.dev";
@@ -15,7 +16,7 @@ const plan = {
 const want = { frames: 500, bytes: 50000, micros: 15000 };
 const ask = machine => ({ run: plan.run, machine, serial: 0, want, lagMs: 1 });
 
-const host = (t, config = plan) => {
+const host = (t, config = plan, feed = true) => {
   let now = plan.opens, stored, alarmAt, controller, queue = Promise.resolve();
   t.mock.method(Date, "now", () => now);
   const ctx = {
@@ -51,10 +52,17 @@ const host = (t, config = plan) => {
   };
   const wake = () => { controller = new CrowdController(ctx, env); guard = new CrowdGuard(guardCtx, env); };
   wake();
-  const post = (action, changes = {}, init = {}) => edge.fetch(new Request(origin + "/" + action, {
+  const send = (action, changes = {}, init = {}) => edge.fetch(new Request(origin + "/" + action, {
     method: "POST", headers: { origin, authorization: "Bearer " + bearer }, ...init
   }), { ...env, ...changes });
-  return { post, wake, calls, remaining, env, loseCampaign() { stored = undefined; }, guardDue: () => guardDue,
+  const observe = fields => controller.observe({ run: config.run, startMs: plan.opens, at: now,
+    spentMicros: 0, tailMicros: 0, ...fields });
+  const post = async (...args) => {
+    const response = await send(...args);
+    if (feed && args[0] === "start" && response.ok) await observe();
+    return response;
+  };
+  return { post, observe, wake, calls, remaining, env, loseCampaign() { stored = undefined; }, guardDue: () => guardDue,
     guardState: () => guardState, cleanup: () => guard.alarm(), result: () => controller.result(config.run), configure(p) { env.CROWD_GRANT = JSON.stringify({ operatorSha256, plan: p }); }, advance(ms) { now += ms; }, alarm: () => controller.alarm(), due: () => alarmAt,
     stored: () => stored, reserve: req => controller.reserve(req) };
 };
@@ -288,4 +296,111 @@ test("rule: a stale run receipt never frees a namespace and cleanup retries are 
   assert.equal(h.guardState().confirmedMs, null);
   h.configure({ ...plan, run: "b".repeat(32), opens: Date.now(), startBefore: Date.now() + 10000 });
   assert.equal((await h.post("start")).status, 404);
+});
+
+test("rule: a private cumulative observation fences leases, late packets and lost cost supervision", async t => {
+  const h = host(t, plan, false);
+  await h.post("start");
+  assert.equal((await h.post("observe")).status, 404);
+  assert.equal(await h.reserve(ask(0)), null);
+  assert.equal(await h.observe({ at: plan.opens + 1 }), false);
+  assert.equal(await h.observe({ startMs: plan.opens - 1 }), false);
+  assert.ok(await h.observe({ spentMicros: 10 }));
+  h.advance(10000);
+  assert.equal(await h.observe({ at: plan.opens }), false);
+  assert.equal((await h.reserve(ask(0))).until, plan.opens + 15000);
+  h.wake();
+  h.advance(5000);
+  await h.alarm();
+  assert.equal(await h.observe({}), false);
+  assert.equal(await h.reserve(ask(1)), null);
+  assert.ok(h.stored().reason);
+});
+
+test("rule: independent cost alarm survives wake while operator heartbeat continues", async t => {
+  const h = host(t);
+  await h.post("start");
+  h.advance(12000);
+  await h.post("heartbeat");
+  h.wake();
+  h.advance(3000);
+  await h.alarm();
+  assert.equal(h.stored().reason, "meter-lost");
+  await h.cleanup();
+  assert.equal((await h.result()).cleanup.confirmedMs, Date.now());
+});
+
+test("contract: observed cost and unbilled tail can drain a healthy run before the next slice", async t => {
+  const h = host(t);
+  await h.post("start");
+  const lease = await h.reserve(ask(0));
+  h.advance(1000);
+  assert.ok(await h.observe({ spentMicros: 2950000, tailMicros: 30000 }));
+  assert.equal(await h.reserve(ask(1)), null);
+  assert.equal(h.stored().phase, "drain");
+  h.wake();
+  await h.reserve({ ...meter(lease).retire(), lagMs: 0 });
+  await h.cleanup();
+  const result = await h.result();
+  assert.equal(result.reason, "drained");
+  assert.deepEqual(result.monitor, { samples: 2, at: plan.opens + 1000, maxGapMs: 1000, spentMicros: 2950000,
+    tailMicros: 30000, mode: "cost", drainAt: plan.opens + 1000 });
+});
+
+test("rule: nearing the deadline starts an irreversible drain before outstanding leases expire", async t => {
+  const h = host(t, { ...plan, startBefore: 101000, deadline: 116000 });
+  await h.post("start");
+  const lease = await h.reserve(ask(0));
+  assert.equal(h.due(), 106000);
+  h.advance(6000);
+  await h.alarm();
+  await h.post("gather");
+  assert.equal(h.stored().phase, "drain");
+  await h.reserve({ ...meter(lease).retire(), lagMs: 0 });
+  assert.equal((await h.result()).monitor.mode, "deadline");
+});
+
+test("rule: provider overrun and counter reset each stop the campaign", async t => {
+  for (const [value, reason] of [[3000001, "provider-budget"], [0, "invalid-spend"]])
+    await t.test(reason, async child => {
+      const h = host(child, plan, false);
+      await h.post("start");
+      await h.observe({ spentMicros: 5 });
+      h.advance(1);
+      await h.observe({ spentMicros: value });
+      assert.equal(h.stored().reason, reason);
+    });
+});
+
+test("contract: only a fenced, empty directory and two complete physical and motion scans confirm drain", async () => {
+  const homes = Array.from({ length: 32 }, (_, i) => ({ home: i + 1, seats: 0 }));
+  const owners = homes.map(({ home }) => ({ owner: home, seats: 0, active: 0, held: 0, pending: 0, returning: 0 }));
+  const empty = { sockets: 0, connected: 0, held: 0, reserved: 0, pending: 0, joining: 0,
+    releasing: 0, upgrading: 0, cleanup: 0, busy: 0 };
+  let reads = 0, leak = 1;
+  const env = { ENVIRONMENT: "staging", MOVEMENT_HOST: "drain",
+    MOVEMENT_CONTROL: { command: ({ op }) => op === "socketCounts" ? { ok: true, homes, total: 0 } :
+      { ok: true, owners, balancing: { enabled: true, repairs: 0 } } },
+    ROOM: { getByName: name => ({ islandOperations() {
+      reads++;
+      const home = Number(name.slice(7));
+      return { ok: true, at: Date.now(), home, draining: true, ...empty, held: home === 32 ? leak : 0 };
+    } }) },
+    MOTION_CONTROL: { drained: () => ({ ok: true, active: false, incoming: 0, outgoing: 0 }) }
+  };
+  assert.equal(await islandDrain({ ...env, ENVIRONMENT: "production" }, plan.run), null);
+  assert.equal(await islandDrain({ ...env, MOVEMENT_HOST: "partitioned" }, plan.run), null);
+  homes[0].home = 2;
+  assert.equal(await islandDrain(env, plan.run), null);
+  assert.equal(reads, 0);
+  homes[0].home = 1;
+  assert.equal(await islandDrain(env, plan.run), null);
+  leak = 0;
+  reads = 0;
+  const result = await islandDrain(env, plan.run);
+  assert.equal(reads, 64);
+  assert.equal(result.passes, 2);
+  assert.equal(result.homes, 32);
+  assert.equal(result.runId, plan.run);
+  assert.ok(result.confirmedMs >= result.firstMs + 1000);
 });

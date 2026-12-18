@@ -36,16 +36,55 @@ const stop = (state, reason, now) => {
   return null;
 };
 
+// Live campaign authority also depends on a private cumulative spend observation.
+// Offline replay calls start() directly and has no provider or generator authority.
+const SAMPLE_MS = 15000;
+export function supervise(s) {
+  s.monitor = { samples: 0, at: s.started, maxGapMs: 0, spentMicros: 0, tailMicros: 0,
+    drainAt: null, mode: null };
+}
+
+function drain(s, mode, now) {
+  if (s.phase !== "drain" && s.monitor) Object.assign(s.monitor, { mode, drainAt: now });
+  s.phase = "drain";
+  if (!s.slots.some(Boolean)) stop(s, "drained", now);
+}
+
+export function observe(s, reading, now) {
+  const m = s.monitor;
+  if (s.reason || !m || reading?.run !== s.plan.run || reading.startMs !== s.started) return false;
+  const { at, spentMicros, tailMicros } = reading;
+  if (!within(at, Math.max(s.started, now - SAMPLE_MS + 1), now) || m.samples && at <= m.at) return false;
+  if (!within(spentMicros, m.spentMicros, Number.MAX_SAFE_INTEGER) ||
+      !within(tailMicros, 0, Number.MAX_SAFE_INTEGER)) {
+    stop(s, "invalid-spend", now);
+    return false;
+  }
+  m.samples++;
+  m.maxGapMs = Math.max(m.maxGapMs, at - m.at);
+  Object.assign(m, { at, spentMicros, tailMicros });
+  const remaining = s.plan.limit.micros - Math.max(spentMicros, s.actual.micros) - s.reserved.micros;
+  if (remaining < 0 || tailMicros > remaining) stop(s, "provider-budget", now);
+  else if (tailMicros === remaining) drain(s, "cost", now);
+  return true;
+}
+
 export const expire = (s, now) => {
   if (s.reason) return;
   if (now >= s.plan.deadline) stop(s, "deadline", now);
   else if (now >= s.heartbeatUntil) stop(s, "controller-lost", now);
   else if (s.slots.some(slot => slot && slot.until <= now)) stop(s, "generator-lost", now);
+  else if (s.monitor && now >= s.monitor.at + SAMPLE_MS) stop(s, "meter-lost", now);
+  else if (s.monitor && now >= Math.max(s.started + 1, s.plan.deadline - LEASE_MS)) drain(s, "deadline", now);
 };
 
 export const wakeAt = s => {
   if (s.reason) return s.plan.deadline + 24 * HOURS;
   let next = s.heartbeatUntil;
+  if (s.monitor) {
+    next = Math.min(next, s.monitor.at + SAMPLE_MS);
+    if (s.phase !== "drain") next = Math.min(next, Math.max(s.started + 1, s.plan.deadline - LEASE_MS));
+  }
   for (const slot of s.slots) if (slot) next = Math.min(next, slot.until);
   return next;
 };
@@ -56,19 +95,19 @@ export const control = (s, action, now) => {
   if (action === "stop") return stop(s, "emergency", now);
   if (s.phase === "drain") return;
   if (action === "heartbeat") s.heartbeatUntil = Math.min(s.plan.deadline, now + HEARTBEAT_MS);
+  else if (action === "drain") drain(s, "operator", now);
   else s.phase = action;
-  if (s.phase === "drain" && !s.slots.some(Boolean)) stop(s, "drained", now);
 };
 
 export const record = s => ({
-  plan: s.plan, phase: s.phase, started: s.started, stopped: s.stopped, releaseAt: s.releaseAt, reason: s.reason,
+  monitor: s.monitor, plan: s.plan, phase: s.phase, started: s.started, stopped: s.stopped, releaseAt: s.releaseAt, reason: s.reason,
   machines: s.slots.filter(Boolean).length, actual: s.actual, reserved: s.reserved, peakLagMs: s.peakLagMs
 });
 
 // Export only aggregate facts for cost reconciliation. Preserve failures and pending reservations.
 // The coordinator fixes the source. This output cannot authorize another run.
 export const settlement = (s, source) => s.reason ? {
-  version: 1, source, runId: s.plan.run, seed: s.plan.seed, players: s.plan.players,
+  monitor: s.monitor, version: 1, source, runId: s.plan.run, seed: s.plan.seed, players: s.plan.players,
   machines: s.plan.machines, participating: s.participating, startMs: s.started, endMs: s.stopped,
   releaseMs: s.releaseAt, reason: s.reason, playerMs: s.playerMs, machineMs: s.machineMs,
   actual: copy(s.actual), reserved: copy(s.reserved), limit: copy(s.plan.limit),
@@ -81,6 +120,7 @@ export const exchange = (s, request, now) => {
   expire(s, now);
   const p = s.plan;
   if (s.reason || !request || request.run !== p.run || !within(request.machine, 0, p.machines - 1)) return null;
+  if (s.monitor && !s.monitor.samples) return null;
   const { machine, serial, used, want, lagMs } = request;
   const first = Math.floor(machine * p.players / p.machines);
   const end = Math.floor((machine + 1) * p.players / p.machines);
@@ -107,7 +147,13 @@ export const exchange = (s, request, now) => {
   for (const k of RESOURCES) {
     if (want[k] > p.limit[k] - s.actual[k] - s.reserved[k]) return stop(s, "budget-" + k, now);
   }
-  const limit = copy(want), until = Math.min(now + LEASE_MS, s.heartbeatUntil, p.deadline);
+  if (s.monitor && want.micros > p.limit.micros - s.reserved.micros - s.monitor.tailMicros
+      - Math.max(s.actual.micros, s.monitor.spentMicros)) {
+    drain(s, "cost", now);
+    return null;
+  }
+  const limit = copy(want), until = Math.min(now + LEASE_MS, s.heartbeatUntil, p.deadline,
+    s.monitor ? s.monitor.at + SAMPLE_MS : Infinity);
   add(s.reserved, limit);
   if (!last) s.participating++;
   s.slots[machine] = { serial: ++s.serial, issued: now, until, limit };

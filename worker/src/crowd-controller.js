@@ -3,7 +3,7 @@
 // a generator lease. No identity issuer, island bindings, microphone sessions or deployment config.
 import { DurableObject } from "cloudflare:workers";
 import { sameString, sha256Hex } from "./crypto.js";
-import { control, exchange, expire, record, settlement, start, validPlan, wakeAt } from "./crowd-budget.js";
+import { control, exchange, expire, observe, record, settlement, start, supervise, validPlan, wakeAt } from "./crowd-budget.js";
 
 const NAME = "campaign", KEY = "run";
 const ORIGIN = "https://oogaboogaland-crowd-staging.wickedsmartbitcoin.workers.dev";
@@ -132,6 +132,11 @@ export class CrowdController extends DurableObject {
     return this.#change(run, "result", null);
   }
 
+  // Trusted cost observer only. This action is deliberately absent from the HTTP surface.
+  observe(reading) {
+    return this.#change(reading?.run, "observe", reading);
+  }
+
   reserve(request) {
     return this.#change(request?.run, null, request);
   }
@@ -151,7 +156,7 @@ export class CrowdController extends DurableObject {
       if (s) {
         expire(s, now);
         // Losing or rotating the grant revokes renewal authority, including across cold wakes.
-        if (!s.reason && (!g || JSON.stringify(s.plan) !== JSON.stringify(g.plan))) control(s, "stop", now);
+        if (!s.reason && (!s.monitor || !g || JSON.stringify(s.plan) !== JSON.stringify(g.plan))) control(s, "stop", now);
         if (s.reason && now >= wakeAt(s)) {
           await storage.delete(KEY);
           s = null;
@@ -172,11 +177,13 @@ export class CrowdController extends DurableObject {
       if (authorized && !alarm) {
         if (action === "start" && !s && now < g.plan.startBefore) {
           const fresh = start(g.plan, now);
+          supervise(fresh);
           if (!await guard.arm(run, fresh.heartbeatUntil, false)) return null;
           s = fresh;
           reply = record(s);
         } else if (s && action !== "start") {
           if (action === "result") reply = settlement(s, "crowd-staging");
+          else if (action === "observe") reply = observe(s, request, now);
           else if (action) {
             control(s, action, now);
             if (!s.reason && action === "heartbeat" && !await guard.arm(run, s.heartbeatUntil, true))
