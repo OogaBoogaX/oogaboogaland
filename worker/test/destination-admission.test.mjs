@@ -127,13 +127,22 @@ test("contract: a 72-person floor reserves the last seat once and preserves a he
       seat: { id, home: 1 + id % 3, source: "emberden-casino", revision: 2, until: Date.now() + 60000 } });
     return response.webSocket.peer;
   };
-  for (let id = 1; id < 72; id++) await admit(casino, id);
+  for (let id = 1; id <= 32; id++) await admit(casino, id);
+  let visits = 0;
+  casino.arrivals[Symbol.iterator] = function* () {
+    for (const id of this.values()) { visits++; yield id; }
+  };
+  await Promise.all(Array.from({ length: 39 }, (_, i) => admit(casino, 33 + i)));
+  assert.equal(visits, 0, "concurrent admission never rescans pending accounts");
+  assert.equal(casino.pendingSeats.size, 0);
   const held = casino.players.get(1);
   casino.webSocketClose(held.ws, 1006, "", false);
   assert.ok(held.held);
   const last = admit(casino, 72);
   await pending.promise;
   assert.equal(casino.occupiedSeats(), 72);
+  assert.equal(casino.occupiedSeats(72), 71);
+  assert.equal(casino.pendingSeats.size, 1);
   assert.equal((await admit(casino, 73)).closed.reason, "full");
   await admit(casino, 1, held.resumeKey);
   assert.equal(casino.players.get(1), held);
@@ -142,6 +151,7 @@ test("contract: a 72-person floor reserves the last seat once and preserves a he
   await last;
   assert.equal(casino.players.size, 72);
   assert.equal(casino.arrivals.size, 0);
+  assert.equal(casino.pendingSeats.size, 0);
   const ws = casino.players.get(6).ws;
   assert.equal(ws.sent.find(m => m.t === "welcome").players.length, 0);
   assert.ok(!ws.sent.some(m => m.t === "join"));

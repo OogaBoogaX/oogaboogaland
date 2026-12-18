@@ -181,6 +181,9 @@ export class Room extends DurableObject {
     this.capacity = enabled && typeof limit === "string" && /^[1-9]\d{1,3}$/.test(limit) &&
       +limit > MAX_PLAYERS && +limit <= 1000 ? +limit : MAX_PLAYERS;
     this.departures = this.arrivals ? new Map() : null;
+    // Pending entrants without a player record. The same account may
+    // temporarily lose its record during replacement, but keeps its seat.
+    this.pendingSeats = this.capacity > MAX_PLAYERS ? new Set() : null;
     if (this.capacity > MAX_PLAYERS) this.venueRoster = venueRoster(this, bodyName);
     this.crossings = this.arrivals ? { attempts: 0, recovered: 0, reconciled: 0, conflicts: 0, failed: 0 } : null;
     this.chat = chatLog();
@@ -1425,6 +1428,8 @@ export class Room extends DurableObject {
   // either while a lease move or equipment refresh is outstanding.
   occupiedSeats(id = 0) {
     let used = this.players.size - (this.players.has(id) ? 1 : 0);
+    if (this.pendingSeats && !this.away.size)
+      return used + this.pendingSeats.size - (this.pendingSeats.has(id) ? 1 : 0);
     if (this.away?.size) {
       if (id) copyRoom.sweepAway(this, Date.now());
       for (const other of this.away.keys()) if (other !== id && !this.players.has(other)) used++;
@@ -1482,6 +1487,7 @@ export class Room extends DurableObject {
     const reserved = this.players.has(who.id) || this.away.has(who.id);
     if (!reserved && used >= this.capacity) return this.openPlayer(request, who, "full");
     this.arrivals.add(who.id);
+    if (this.pendingSeats && !this.players.has(who.id)) this.pendingSeats.add(who.id);
     try {
       const released = await this.leaveSource(who.id, arrival, home, source, destination);
       if (released !== true) {
@@ -1495,7 +1501,10 @@ export class Room extends DurableObject {
     } catch (error) {
       this.crossings.failed++;
       throw error;
-    } finally { this.arrivals.delete(who.id); }
+    } finally {
+      this.pendingSeats?.delete(who.id);
+      this.arrivals.delete(who.id);
+    }
   }
 
   refuseUpgrade(who, client, server, reason) {
@@ -1569,6 +1578,7 @@ export class Room extends DurableObject {
     if (own) for (const o of this.venueRoster?.owners(own) || this.players.values())
       if (o.body && bodyName(o.body).toLowerCase() === own) this.release(o, "owner-here");
     this.players.set(p.id, p);
+    this.pendingSeats?.delete(p.id);
     this.sockets.set(server, p);
     if (this.env.EQUIPMENT_ENABLED === "1") {
       // A read that fails admits the player in their own look: a fresh record has no saved choice to protect, and the
@@ -1800,6 +1810,7 @@ export class Room extends DurableObject {
         this.failed("message", p, again, { t: "drop" });
         if (this.players.get(p.id) === p) {
           this.players.delete(p.id);
+          if (this.pendingSeats && this.arrivals.has(p.id)) this.pendingSeats.add(p.id);
           this.venueRoster?.leave(p);
         }
         this.sockets.delete(ws);
@@ -2264,6 +2275,7 @@ export class Room extends DurableObject {
     step("voice", () => this.background(this.clearVoice(p)));
     step("pm", () => this.privateLeave(p));
     this.players.delete(p.id);
+    if (this.pendingSeats && this.arrivals.has(p.id)) this.pendingSeats.add(p.id);
     this.sockets.delete(p.ws);
     if (this.env?.EQUIPMENT_ENABLED === "1") step("equipment", () => equipmentRoom.left(this, p));
     // The chat hears who walks its copy now; a traveller from the island keeps its seat.

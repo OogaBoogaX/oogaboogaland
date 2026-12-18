@@ -38,6 +38,10 @@ All sockets in one audience share the encoding, including the receiver's own
 row, which the client ignores. One burst of N arrivals needs N baseline sends
 and one pass over public records. Sending N distinct names to N screens still
 requires quadratic aggregate bytes. Spaced arrivals create separate batches.
+An enlarged Room tracks pending arrivals without a current player record
+separately. Concurrent upgrades use constant-time counts while there are no
+away reservations. A replacement keeps its seat between records. Overlapping
+return reservations use the explicit account union.
 Game decisions, voice permissions and immediate suite withdrawals do not wait
 for this timer.
 
