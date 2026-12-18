@@ -248,14 +248,24 @@ export function authorizeCase(series, review, spec, ledger, opens) {
   throw new Error("Case outside approved prefix");
 }
 
-function current(snapshot, run, start, end) {
+function current(snapshot, run, start, end, side) {
   const { state, guard, at } = snapshot;
-  check(snapshot.run === run && valid(at) && at >= start && at <= end && state?.plan?.run === run &&
-    state.reason === null && state.heartbeatUntil > end && state.phase !== "drain" &&
-    guard?.run === run && guard.until > end && guard.attempts === 0 && guard.cleanupPending === false &&
-    valid(state.monitor?.samples) && valid(guard.lastCostMs) &&
-    (state.monitor.samples ? state.monitor.at === start && guard.lastCostMs === start : guard.lastCostMs === 0),
-    "Stale controller or guard");
+  const stale = (field, delta) => {
+    const detail = Number.isSafeInteger(delta) ? " (" + delta + " ms)" : "";
+    throw new Error("Stale " + side + " " + field + detail);
+  };
+  if (snapshot.run !== run || state?.plan?.run !== run) stale("controller identity");
+  if (!valid(at) || at < start || at > end) stale("snapshot time", at - (at < start ? start : end));
+  if (state.reason !== null) stale("controller stopped");
+  if (!(state.heartbeatUntil > end)) stale("heartbeat", state.heartbeatUntil - end);
+  if (state.phase === "drain") stale("controller draining");
+  if (guard?.run !== run) stale("guard identity");
+  if (!(guard.until > end)) stale("guard expiry", guard.until - end);
+  if (guard.attempts !== 0 || guard.cleanupPending !== false) stale("guard cleanup");
+  if (!valid(state.monitor?.samples)) stale("monitor count");
+  if (state.monitor.samples && state.monitor.at !== start) stale("monitor timestamp", state.monitor.at - start);
+  const expected = state.monitor.samples ? start : 0;
+  if (!valid(guard.lastCostMs) || guard.lastCostMs !== expected) stale("guard timestamp", guard.lastCostMs - expected);
   return snapshot.counters;
 }
 
@@ -306,7 +316,7 @@ export function liveHost(link, input, review, warn) {
       const lead = Math.max(p.at, m.at) - Date.now();
       if (lead > 0 && lead <= 250) await wait(lead);
       const end = Date.now();
-      const a = current(p, run, start, end), b = current(m, link.media, start, end);
+      const a = current(p, run, start, end, "protocol"), b = current(m, link.media, start, end, "media");
       check(p.at >= requested && m.at >= requested && end - start <= 5000 &&
         ["players", "homes", "owners", "outside", "moving", "inner", "outer", "duplicates", "excess",
           "failures", "repairs"].every(k => valid(a[k])) && typeof a.inspect === "boolean" &&

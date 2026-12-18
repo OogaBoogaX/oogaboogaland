@@ -140,7 +140,16 @@ test("rule: live observations require paired guards, a reviewed ledger and measu
   delete inventory.sessions;
   await assert.rejects(sample(), /counters/);
   m.guard.lastCostMs--;
-  await assert.rejects(sample(), /Stale/);
+  await assert.rejects(sample(), /Stale media guard timestamp \(-1 ms\)/);
+  m.guard.lastCostMs++;
+  p.state.monitor.at++;
+  await assert.rejects(sample(), /Stale protocol monitor timestamp \(1 ms\)/);
+  p.state.monitor.at--;
+  m.state.reason = "emergency";
+  await assert.rejects(sample(), /Stale media controller stopped/);
+  m.state.reason = null;
+  p.guard.until = now;
+  await assert.rejects(sample(), /Stale protocol guard expiry \(0 ms\)/);
 });
 
 test("contract: a series review binds the ordered ledger, case expiry and permitted prefix", t => {
