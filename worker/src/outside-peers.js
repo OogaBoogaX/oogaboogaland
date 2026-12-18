@@ -12,6 +12,10 @@ export function outsidePeers(room) {
   }
   return {
     clear,
+    sees(p, id, generation) {
+      return !!generation && profiles.get(id)?.generation === generation &&
+        seen.get(p)?.get(id)?.generation === generation && !room.players.has(id);
+    },
     reset() { for (const p of seen.keys()) clear(p); },
     install(plan) {
       profiles.clear();

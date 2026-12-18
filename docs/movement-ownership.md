@@ -58,6 +58,15 @@ without telemetry. Live pressure moves require a trusted calibrated
 
 ## Partitioned island sockets
 
+From a combined checkout, `node scripts/partition-config.mjs island partitioned`
+prints the proposed staging configuration without writing or uploading it.
+Use `movement` and `motion` in place of `island` for the private services.
+The island keeps provider ownership. The independent voice experiment remains
+disabled to prevent two writers. Use `drain` for the island to stop accepting
+new accounts while current connections and their return routes remain live.
+Keep the service bindings and site directory during drain. Do not deploy from
+an isolated branch or treat the generated configuration as rollout approval.
+
 With all companion drafts integrated, staging can select `partitioned`. The
 authenticated edge reserves a socket seat before upgrading. It strips caller
 headers and sends a private key to the selected Room. Two numbered Rooms

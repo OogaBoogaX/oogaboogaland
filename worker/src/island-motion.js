@@ -253,6 +253,13 @@ export function islandMotion(room) {
       poll();
     },
     tick() { if (entries.size || refresh || retry) kick(); },
+    outsideProfiles() {
+      return peers && !refresh && plan?.expiresAt > Date.now() ? plan.profiles : [];
+    },
+    sees(p, id, generation) {
+      return !!(peers && !refresh && plan?.expiresAt > Date.now() && this.assignment(p) &&
+        peers.sees(p, id, generation));
+    },
     deadline() { return running ? Date.now() + RENEW : retry || (entries.size ? renew || Date.now() + RENEW : Infinity); },
     assignment(p) {
       const e = entries.get(p.id);

@@ -101,7 +101,7 @@ export class Room extends DurableObject {
     // Each player socket to its record, so a message finds its sender without reading the socket's attachment. Rebuilt
     // from the sockets on every wake, as `players` is; a record leaves both together (`drop`).
     this.sockets = new Map();
-    if (!this.copy && (env?.MOVEMENT_HOST === "partitioned" || env?.MOVEMENT_HOST === "drain") && splitIsland(env)) {
+    if (!this.copy && env?.MOVEMENT_CONTROL && env.MOTION_CONTROL && ctx.id?.name !== "island" && splitIsland(env)) {
       if (/^island:([1-9]|[12][0-9]|3[0-2])$/.test(ctx.id.name)) {
         this.islandName = ctx.id.name;
         this.motion = islandMotion(this);
