@@ -59,7 +59,8 @@ export function outsideSender(snapshot, owner, open) {
     close,
     get closed() { return source.closed; },
     disconnected(now) { if (active(now) && link) lost(now); },
-    get retryAt() { return next; },
+    get connected() { return !!link; },
+    get repairing() { return source.repairAt !== Infinity || !link && !idle && next > 0; },
     get stats() { return { ...stats }; },
     offer(batch, now) {
       if (!active(now) || !batch?.ok || !Array.isArray(batch.accepted) || batch.accepted.length > 32) return 0;
@@ -123,6 +124,7 @@ export function outsideDestination(snapshot, destination, neighbours) {
   return {
     close,
     restart(owner) { shared.get(owner)?.restart(); },
+    rows(owner) { return shared.get(owner).rows; },
     allows(key) { return views.has(key?.id) && valid(plan.ids.get(key.id), key); },
     receive(owner, bytes, now) {
       check(now);

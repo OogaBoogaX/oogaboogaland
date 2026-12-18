@@ -3,6 +3,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { setTimeout as wait } from "node:timers/promises";
 import { readJsonc } from "./cloudflare-host.mjs";
+import { routesFor } from "../motion/routes.js";
 const { MotionControl, MotionNode, default: worker } = await import("../motion/transport.js");
 const actor = id => ({ ok: true, owner: id, id, generation: id, session: "test-connection-" + id,
   state: "active", awaiting: false, expiresAt: Date.now() + 45000, zone: "outside" });
@@ -131,4 +132,53 @@ test("contract: reconnect from a full frame, rebuild quiet views and fence the o
   assert.equal((await control.pick(epoch, source, at)).code, "stale");
   assert.equal((await control.pick(streams.epoch, viewer, at)).rows[0].generation, 3);
   assert.equal(a.publish(epoch, batch([])).code, "resync");
+});
+
+test("rule: every size through 32 owners has one authorized path per pair in at most two hops", () => {
+  for (let n = 1; n <= 32; n++) {
+    const owners = Array.from({ length: n }, (_, i) => 32 - i);
+    const routes = routesFor(owners, null);
+    for (const [id, r] of routes) {
+      assert.ok(r.outgoing.length <= 8 && r.incoming.length <= 8);
+      const seen = new Set([id]);
+      for (const edge of r.incoming) for (const source of edge.sources) {
+        assert.ok(!seen.has(source));
+        seen.add(source);
+        const via = routes.get(edge.owner);
+        assert.ok(via.outgoing.some(p => p.owner === id && p.grant === edge.grant && p.sources.includes(source)));
+        if (source !== via.owner) assert.ok(via.incoming.some(p => p.owner === source && p.sources.includes(source)));
+      }
+      assert.deepEqual(seen, new Set(owners));
+    }
+  }
+  const narrow = routesFor([1, 2, 3], [[1, 2], [2, 3]]);
+  assert.deepEqual(narrow.get(3).incoming[0].sources, [2]);
+});
+
+test("contract: multiplex 32 origins, reconnect shared edges and deliver a final pose through the relay", async t => {
+  const { a, b, wake, members, control, pairs } = await network(t);
+  const nodes = [a, b];
+  for (let i = 3; i <= 32; i++) {
+    members.push(actor(i));
+    nodes.push(await wake(i));
+  }
+  const { epoch } = await control.sync();
+  for (const key of members) await control.input(key.owner, epoch, [{ ...key, ...at, sequence: 1 }]);
+  await until(() => nodes.every(node => node.stats().receivedBatches === 31));
+  assert.ok(pairs.length <= 32 * 6);
+  for (const key of members) {
+    const { rows } = await control.pick(epoch, key, at);
+    assert.equal(rows.length, 31);
+    assert.equal(new Set(rows.map(p => p.id)).size, 31);
+    assert.ok(rows.every(p => p.id !== key.id && !p.session));
+  }
+  const first = pairs.length;
+  for (const socket of pairs.slice()) socket.close();
+  await until(() => pairs.length === first * 2 && nodes.every(node => node.stats().receivedBatches >= 62));
+  await control.input(1, epoch, [{ ...members[0], ...at, sequence: 2 }]);
+  await until(() => nodes.slice(1).every(node => node.stats().receivedBatches >= 63));
+  for (const key of members.slice(1)) {
+    const { rows } = await control.pick(epoch, key, at);
+    assert.equal(rows[0].sequence, 2);
+  }
 });

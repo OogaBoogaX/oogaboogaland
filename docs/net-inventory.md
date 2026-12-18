@@ -170,8 +170,9 @@ On repair exhaustion rebuild from a new directory snapshot and the latest source
 returns 404. Only a trusted staging service can use the named `MotionControl` entrypoint
 with the #1485 movement pilot. No island or client route is connected.
 
-1. Call `sync()` after a batch of admissions. The automatic outside graph permits
-   up to nine occupied owners, eight neighbours in each direction. For a narrower
+1. Call `sync()` after a batch of admissions. The automatic outside graph supports
+   up to 32 occupied owners. Up to nine use direct links. Above nine, each owner
+   opens at most six outgoing links and accepts at most six incoming links. For a narrower
    authorized graph use `sync([[source, destination], ...], retiredOwners)`.
    Supply vacated owners for immediate retirement. Oversized graphs fail explicitly.
    Do not use sparse edges to hide a member of the same crowd.
@@ -193,6 +194,21 @@ with the #1485 movement pilot. No island or client route is connected.
    directory, then retry sync. Never repeat a committed move to repair transport.
    On release, replacement or other membership changes sync again. Refresh before
    `expiresAt` even when heartbeats have extended the underlying leases.
+
+For dense groups above nine, sort the occupied owners and index them from zero.
+With n owners, set d to the ceiling of the square root of n. Index i connects to
+(di + j) modulo n for j from zero through d − 1, excluding itself. Two steps reach
+d² consecutive indices modulo n. Prefer a direct edge, otherwise select one of
+the two-hop paths. No extra relay service is required. Each link has an explicit
+list of permitted origins. Explicit sparse routes never acquire indirect access.
+
+The intermediate owner validates batches into its own view, then offers the latest
+absolute poses to each authorized next hop. Acknowledgements, serials, coalescing
+and recovery are independent per origin on the shared socket. A first-hop reply
+proves receipt at the intermediate owner only. Closing a shared socket repairs all
+its active streams. An exhausted link requests a new plan on the next read or write.
+This bounds physical sockets, not logical fanout. Count messages per origin and
+allow for a second flush interval, more decoding and additional baseline reads on wake.
 
 The host still owns those calls, authenticated connection lifetimes and client delivery.
 Keep the pilot off until admission, recovery and capacity are verified end to end.

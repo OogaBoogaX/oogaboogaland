@@ -1,17 +1,21 @@
 // One private owner-to-owner WebSocket. No per-player socket, client credentials or game actions.
 import { outsideSender } from "../src/outside-motion.js";
 
-export function channel(snapshot, source, connect, clock = Date.now) {
+export function channel(snapshot, sources, connect, clock = Date.now) {
   let socket = null, opening = false, dirty = false, stopped = false, delay = 100, attempts = 0;
   let opens = 0, failures = 0, timer = null;
-  const sender = outsideSender(snapshot, source, () => ({
+  // Independent serials and repair state share one physical link. A quiet stream
+  // cannot tear down a sibling which still has an unacknowledged frame.
+  const senders = new Map();
+  const sink = {
     enqueue(bytes) {
       if (!socket || socket.readyState !== 1 || socket.bufferedAmount > 65536) return false;
       socket.send(bytes);
       return true;
     },
-    close: disconnect
-  }));
+    close() {}
+  };
+  for (const id of sources) senders.set(id, outsideSender(snapshot, id, () => sink));
   function disconnect() {
     const old = socket;
     socket = null;
@@ -21,7 +25,7 @@ export function channel(snapshot, source, connect, clock = Date.now) {
     stopped = true;
     clearTimeout(timer);
     timer = null;
-    sender.close();
+    for (const sender of senders.values()) sender.close();
     disconnect();
   }
   function schedule(ms) {
@@ -30,15 +34,14 @@ export function channel(snapshot, source, connect, clock = Date.now) {
   }
   function lost(ws) {
     if (socket !== ws || stopped) return;
-    sender.disconnected(clock());
+    for (const sender of senders.values()) sender.disconnected(clock());
     disconnect();
     dirty = true;
     schedule(100);
   }
   async function pump() {
     if (stopped || opening) return;
-    if (sender.closed || clock() >= snapshot.expiresAt) return stop();
-    if (clock() < sender.retryAt) return schedule(sender.retryAt - clock());
+    if (clock() >= snapshot.expiresAt) return stop();
     if (!socket && dirty) {
       opening = true;
       let timeout, expired = false;
@@ -62,6 +65,8 @@ export function channel(snapshot, source, connect, clock = Date.now) {
           if (typeof e.data !== "string" || e.data.length > 128) return lost(ws);
           try {
             const reply = JSON.parse(e.data);
+            const sender = senders.get(reply.owner);
+            if (!sender) return lost(ws);
             if (sender.reply(reply, clock())) { attempts = 0; delay = 100; }
           } catch { lost(ws); }
         });
@@ -82,25 +87,32 @@ export function channel(snapshot, source, connect, clock = Date.now) {
       }
     }
     dirty = false;
-    sender.tick(clock());
-    if (sender.closed) return stop();
-    // A failed write closes the sink and schedules a fresh full frame. An orderly
-    // idle close leaves no work and no timer until another accepted pose arrives.
-    if (!socket && sender.retryAt > clock()) dirty = true;
+    let live = false;
+    for (const sender of senders.values()) {
+      sender.tick(clock());
+      if (sender.closed) return stop();
+      if (sender.connected || sender.repairing) live = true;
+    }
+    if (!live) disconnect();
+    else if (!socket) dirty = true;
     if (dirty || socket) schedule(50);
   }
   return {
-    offer(batch) {
+    offer(origin, batch) {
       if (stopped) return 0;
-      const count = sender.offer(batch, clock());
+      const count = senders.get(origin).offer(batch, clock());
       if (count) { dirty = true; schedule(50); }
       return count;
     },
     stop,
     get closed() { return stopped; },
     stats() {
-      const s = sender.stats;
-      return { ...s, opens, reconnects: Math.max(0, opens - 1), failures: s.failures + failures };
+      const total = { opens, reconnects: Math.max(0, opens - 1), failures, messages: 0, bytes: 0, replies: 0, baselines: 0 };
+      for (const sender of senders.values()) {
+        const s = sender.stats;
+        for (const k of ["failures", "messages", "bytes", "replies", "baselines"]) total[k] += s[k];
+      }
+      return total;
     }
   };
 }
