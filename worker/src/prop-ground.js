@@ -1,7 +1,26 @@
 // The Worker side of scene-hub.js physicsGround and physicsClear. Positions
 // are in island metres. The shared fixed-step solver never needs a mesh.
 import { masonry, grid } from "./duel-terrain.gen.js";
-import { rockSupport, masonryClear } from "./duel-sight.js";
+import { rockSupport, masonryClear, sweep } from "./duel-sight.js";
+
+// Only freely navigable surface landmarks from scene-hub.js navigate().
+// No seat, private door, user-supplied position or remembered browser spot.
+const approaches = new Map([["lab", "c11"], ["mirror", "c1"], ["factory", "c2"], ["arcade", "c3"], ["bca", "c10"]]);
+export function arrival(name) {
+  let x, z, yaw;
+  if (name === "pile") { x = 0; z = 5; yaw = Math.PI; }
+  else if (name === "gate") { x = grid.gate.x; z = grid.gate.z + .75; yaw = Math.PI; }
+  else {
+    const id = approaches.get(name);
+    if (!id) return null;
+    const m = masonry.find(m => m.id === id);
+    x = m.x + m.s * 8; z = m.z + m.c * 8;
+    yaw = Math.atan2(-m.s, -m.c);
+  }
+  const y = ground(x, z);
+  if (!Number.isFinite(y) || !sweep(x, y, z, x, y, z, .26, 1.55)) return null;
+  return { x, y, z, yaw };
+}
 
 export function ground(x, z, y = Infinity) {
   const limit = y + .3;

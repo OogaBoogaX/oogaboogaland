@@ -1,8 +1,14 @@
 // Staging duel authority. Every run describes identical x/z columns of
 // solid terrain. Expand the offsets lazily on first contact, not Room boot.
-import { grid, runs, masonry, segmentBoxClear } from "./duel-terrain.gen.js";
+import { grid, runs, masonry, segmentBoxClear, planes, pieces } from "./duel-terrain.gen.js";
 const { sx, sz, unit, origin } = grid;
-let spans, columns;
+let spans, columns, refs, bank, fragments;
+function decode(data) {
+  if (Uint8Array.fromBase64) return Uint8Array.fromBase64(data).buffer;
+  const raw = atob(data), bytes = new Uint8Array(raw.length);
+  for (let i = 0; i < raw.length; i++) bytes[i] = raw.charCodeAt(i);
+  return bytes.buffer;
+}
 function index() {
   spans = atob(runs);
   columns = new Uint32Array(sx * sz);
@@ -14,6 +20,57 @@ function index() {
     i += 2 + spans.charCodeAt(i + 1);
   }
   if (cell !== columns.length) throw new Error("Invalid duel terrain");
+  // The Worker runtime and the bake both use little-endian typed arrays.
+  refs = new Uint16Array(decode(pieces));
+  bank = new Float32Array(decode(planes));
+  fragments = new Uint32Array(columns.length);
+  for (let i = 0; i < refs.length;) {
+    fragments[refs[i]] = i + 1;
+    const end = refs[i + 1];
+    i += 2;
+    for (let j = 0; j < end; j++) i += refs[i] + 1;
+  }
+}
+
+// Clip the segment against every half-space. Expanding each plane by the
+// cylinder's support is conservative at the corners of a window fragment.
+function piecesClear(start, x, y, z, dx, dy, dz, radius, height, from, to) {
+  const count = refs[start++];
+  for (let j = 0; j < count; j++) {
+    const end = start + refs[start] + 1;
+    let lo = from, hi = to;
+    for (let i = start + 1; i < end; i++) {
+      const k = refs[i] * 4, nx = bank[k], ny = bank[k+1], nz = bank[k+2];
+      const d = bank[k+3] - nx*x - ny*y - nz*z + (radius ? radius * Math.hypot(nx, nz) : 0) - Math.min(0, ny * height);
+      const speed = nx*dx + ny*dy + nz*dz;
+      if (Math.abs(speed) < 1e-10) {
+        if (d < -2e-6 || height && d <= 2e-6) { hi = lo; break; }
+      } else if (speed > 0) hi = Math.min(hi, d / speed);
+      else lo = Math.max(lo, d / speed);
+      if (hi <= lo + 1e-9) break;
+    }
+    if (hi > lo + 1e-9) return false;
+    start = end;
+  }
+  return true;
+}
+
+function fragmentSupport(start, x, z, limit, floor) {
+  const count = refs[start++];
+  for (let j = 0; j < count; j++) {
+    const end = start + refs[start] + 1;
+    let bottom = -Infinity, top = Infinity;
+    for (let i = start + 1; i < end; i++) {
+      const k = refs[i] * 4, ny = bank[k+1], d = bank[k+3] - bank[k]*x - bank[k+2]*z;
+      if (Math.abs(ny) < 1e-10) {
+        if (d < -2e-6) { top = -Infinity; break; }
+      } else if (ny > 0) top = Math.min(top, d / ny);
+      else bottom = Math.max(bottom, d / ny);
+    }
+    if (bottom <= limit && top >= bottom && top > floor) floor = top;
+    start = end;
+  }
+  return floor;
 }
 
 // Like terrain.js supportAt, a point embedded in a column receives the
@@ -22,12 +79,15 @@ export function rockSupport(x, z, limit) {
   if (!columns) index();
   const gx = Math.floor((x - origin.x) / unit), gz = Math.floor((z - origin.z) / unit);
   if (gx < 0 || gx >= sx || gz < 0 || gz >= sz) return -Infinity;
-  const at = columns[gx * sz + gz], length = spans.charCodeAt(at);
+  const column = gx * sz + gz, at = columns[column], length = spans.charCodeAt(at);
+  let floor = -Infinity;
   for (let i = length; i > 0; i -= 2) {
-    if (origin.y + spans.charCodeAt(at + i - 1) * unit <= limit)
-      return origin.y + spans.charCodeAt(at + i) * unit;
+    if (origin.y + spans.charCodeAt(at + i - 1) * unit <= limit) {
+      floor = origin.y + spans.charCodeAt(at + i) * unit;
+      break;
+    }
   }
-  return -Infinity;
+  return fragments[column] ? fragmentSupport(fragments[column], x, z, limit, floor) : floor;
 }
 
 // Slabs stay in local space, keeping angled door openings clear. A prop
@@ -68,6 +128,8 @@ export function sweep(x, y, z, tx, ty, tz, radius, height) {
   const front = Math.min(sz - 1, Math.floor((Math.max(z, tz) + radius - origin.z) / unit));
   const bottom = Math.min(y, ty), top = Math.max(y, ty) + height;
   for (let gx = left; gx <= right; gx++) for (let gz = back; gz <= front; gz++) {
+    const part = fragments[gx * sz + gz];
+    if (part && !piecesClear(part, x, y, z, tx - x, ty - y, tz - z, radius, height, 0, 1)) return false;
     const at = columns[gx * sz + gz], length = spans.charCodeAt(at);
     for (let i = 1; i <= length; i += 2) {
       const floor = origin.y + spans.charCodeAt(at + i) * unit;
@@ -110,6 +172,9 @@ export function rockClear(x, y, z, tx, ty, tz) {
     const b = dz ? (gz + (dz > 0 ? 1 : 0) - z) / dz : Infinity;
     const next = Math.min(a, b, end);
     if (next > t + 1e-10) {
+      const part = fragments[gx * sz + gz];
+      if (part && !piecesClear(part, origin.x + x * unit, origin.y + y * unit, origin.z + z * unit,
+          dx * unit, dy * unit, dz * unit, 0, 0, t, next)) return false;
       const low = y + dy * (dy > 0 ? t : next), high = y + dy * (dy > 0 ? next : t);
       const at = columns[gx * sz + gz], length = spans.charCodeAt(at);
       for (let i = 1; i <= length; i += 2) {

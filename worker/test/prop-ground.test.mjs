@@ -3,8 +3,18 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { runInNewContext } from "node:vm";
-import { ground, clear } from "../src/prop-ground.js";
+import { ground, clear, arrival } from "../src/prop-ground.js";
 import { rockClear, sweep } from "../src/duel-sight.js";
+
+test("rule: only public scripted approaches land at verified outside stops", () => {
+  for (const stop of ["pile", "gate", "lab", "factory", "arcade", "bca", "mirror"]) {
+    const point = arrival(stop);
+    assert.ok(point, stop);
+    assert.equal(ground(point.x, point.z, point.y), point.y);
+    assert.ok(Math.hypot(point.x, point.z) < 30);
+  }
+  for (const privateStop of ["suite-p2", "timechain-sphere", "spot", "constructor", "island:2"]) assert.equal(arrival(privateStop), null);
+});
 
 test("rule: body sweeps catch a glancing shoulder, a vertical floor crossing and the far cave wall", () => {
   assert.ok(sweep(0, 0, 0, 1, 0, 0, .26, 1.55));

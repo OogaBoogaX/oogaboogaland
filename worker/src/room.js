@@ -48,7 +48,7 @@ import { randomToken, sha256Hex } from "./crypto.js";
 import { actionBatch, recoverInteractions, interactionMessage } from "./interaction-recovery.js";
 import { shareOutside, receiveOutside } from "./outside-events.js";
 import { routeDuel, duelPose, duelDelivery, rememberDuelPose, admitDuelShot, admitDuelSwing } from "./outside-duels.js";
-import { ground, clear } from "./prop-ground.js";
+import { ground, clear, arrival } from "./prop-ground.js";
 import { sweep, rockClear } from "./duel-sight.js";
 import { getPlayer } from "./db.js";
 import { deliverHighscores } from "./highscore-store.js";
@@ -82,7 +82,7 @@ const AQUARIUM_LOCAL = new Set(["hand", "hp", "vstate", "call", "body"]);
 const AQUARIUM_MESSAGES = new Set(["gallery-lift", "back", "body", "pose", "hp", "visible", "suite", "mute", "call", "chat", "pm", "react", "hand", "link", "link-all"]);
 
 export class Room extends DurableObject {
-  static get propSurface() { return { ground, clear, sweep, ray: rockClear }; }
+  static get propSurface() { return { ground, clear, sweep, ray: rockClear, arrival }; }
 
   constructor(ctx, env) {
     super(ctx, env);
