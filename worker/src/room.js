@@ -2142,7 +2142,9 @@ export class Room extends DurableObject {
 
   async refreshCommons() {
     const revision = ++this.linkRead;
-    const { lines, links } = await this.env.ROOM.getByName("island").commonsSnapshot();
+    const snapshot = await this.env.ROOM.getByName("island").commonsSnapshot();
+    const { lines, links } = snapshot;
+    snapshot[Symbol.dispose]?.();
     this.chat = chatLog();
     for (const line of lines) this.chat.push(line);
     if (revision !== this.linkRead) return;
@@ -2398,6 +2400,7 @@ export class Room extends DurableObject {
     if (!this.players.size) return;
     const revision = ++this.linkRead;
     const links = await this.env.ROOM.getByName("island").linkSnapshot();
+    links[Symbol.dispose]?.();
     if (revision !== this.linkRead) return;
     this.links = restoreLinks(links);
     this.enforceStudio();
@@ -3499,7 +3502,11 @@ export class Room extends DurableObject {
     if (sweepDue && !this.copy && this.players.size) try {
       await sweepRepositories(this.env, [...this.players.keys()], async (_env, changes) => {
         await this.charactersPublished(changes);
-        await this.env.ROOM.getByName(this.aquarium ? "island" : "emberden-aquarium").charactersPublished(changes);
+        if (this.socketHome) {
+          const names = await occupiedRooms(this.env);
+          await Promise.allSettled(names.filter(name => name !== this.ctx.id.name).map(async name =>
+            this.env.ROOM.getByName(name).charactersPublished(changes)));
+        } else await this.env.ROOM.getByName(this.aquarium ? "island" : "emberden-aquarium").charactersPublished(changes);
       }, (_env, id, notice) => this.notifyReview(id, notice));
     } catch { /* Read again at the next sweep. */ }
     this.alarmFinished = Date.now();
