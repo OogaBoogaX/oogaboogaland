@@ -149,6 +149,8 @@
       (window.requestIdleCallback || ((fn) => window.setTimeout(fn, 1)))(measurePlate, { timeout: 3000 });
     }
     const bodies = new Map();
+    let crowd = null;
+    const origin = { x: 0, y: 0, z: 0 };
     const pets = crew?.pets || BL.crew.createPets({ fx }, root);
     // The chat subscription, taken on the first update and again after a kept hub's suspend disposed it; the
     // shot and strike subscriptions the same way.
@@ -189,7 +191,7 @@
         awayGhosts.delete(name);
         let held = false;
         for (const entry of bodies.values()) if (entry.ghosted === cave) { held = true; break; }
-        if (!held) ghost(cave, false);
+        if (!held && !crowd?.owns(name)) ghost(cave, false);
       }
       if (away) for (const character of away.values()) {
         const name = canonical(character), cave = crew.cavemen.get(name);
@@ -259,13 +261,14 @@
     };
     const restoreLocal = (entry) => {
       if (entry.gorilla) {
+        if (bodies.get(entry.id)?.body === entry.body && bodies.get(entry.id) !== entry) return;
         if (hideGorilla) hideGorilla(entry.name, false);
         return;
       }
       if (hide) hide(entry.name, false);
       // Another body here still owns this Ooga (a cloud and a driven body at once): it stays a ghost for that one.
       if (entry.ghosted) for (const other of bodies.values()) if (other !== entry && other.ghosted === entry.ghosted) { entry.ghosted = null; return; }
-      if (entry.ghosted && awayGhosts.get(entry.name) === entry.ghosted) { entry.ghosted = null; return; }
+      if (entry.ghosted && (awayGhosts.get(entry.name) === entry.ghosted || crowd?.owns(entry.name))) { entry.ghosted = null; return; }
       if (entry.ghosted) {
         // Solid again where its track has it; nothing else about it changed.
         const ghosted = entry.ghosted;
@@ -716,7 +719,15 @@
       if (!unpresence && net.subscribePresence) unpresence = net.subscribePresence(presence);
       // A packed casino chooses bodies before admitting anyone. Free old
       // slots first so the nearest arrivals can be shown on this same frame.
-      const selected = shortlist && net.remotes.size > MAX ? shortlist(net.remotes, bodies, visible) : null;
+      let selected = shortlist && net.remotes.size > MAX ? shortlist(net.remotes, bodies, visible) : null;
+      // The hub supplies ghost management. Only a larger roster needs the second tier.
+      if (ghost && net.remotes.size > MAX) {
+        crowd ||= BL.remoteCrowd.create(root, MAX, hideLocal, restoreLocal);
+        const self = net.state.self;
+        const eye = player?.()?.root.position || (Number.isFinite(self?.x) ? self : origin);
+        selected = crowd.select(net.remotes, bodies, visible, eye, cloudSeat ? net.state.clouds.length : 0,
+          net.state.interactions?.encounters);
+      }
       for (const entry of bodies.values()) {
         if (entry.cloud) {
           const c = cloudOf(entry.id);
@@ -762,7 +773,8 @@
         entry.restPhase = restPhase;
         const o = BL.zoneMap.offsetOf(rec.poseZone || rec.zone), rx = rec.x + o.x, rz = rec.z + o.z;
         const ry = worldY ? worldY(rx, rec.y, rz) : rec.y;
-        const far = Math.hypot(rx - entry.x, ry - entry.y, rz - entry.z) > SNAP;
+        const far = entry.generation !== rec.outsideGeneration || Math.hypot(rx - entry.x, ry - entry.y, rz - entry.z) > SNAP;
+        entry.generation = rec.outsideGeneration;
         const t = far ? 1 : k;
         entry.dx = (rx - entry.x) * t;
         entry.dz = (rz - entry.z) * t;
@@ -828,6 +840,7 @@
       actorList.length = 0;
       for (let i = 0; i < n; i++) actorList.push(actorPool[i]);
       if (cloudSeat) seatClouds(dt);
+      if (crowd) crowd.draw(net.remotes, bodies, visible, crew?.player?.traits.name, k);
     };
     // The cloud speakers, seated where the scene says this frame, or hidden where it can't (its clouds are put away).
     // `cloudsShown()` hears whenever a cloud body comes into view or goes out of it (a crosshair aimed at it can work).
@@ -1100,9 +1113,11 @@
         else set.add(entry.cave.headOpen).add(entry.cave.headClosed);
       }
       if (beams) beams.liveGeometry(set);
+      if (crowd) crowd.liveGeometry(set);
     };
 
-    const stats = () => ({ remotePlayers: actorList.length, reservedPlayers: bodies.size, beaming: beamSlots.filter(Boolean).length, awayGhosts: awayGhosts.size });
+    const stats = () => ({ remotePlayers: actorList.length, reservedPlayers: bodies.size, beaming: beamSlots.filter(Boolean).length,
+      awayGhosts: awayGhosts.size, ...crowd?.counts, visiblePlayers: actorList.length + (crowd?.counts.simplifiedPlayers || 0) });
 
     const dispose = () => {
       if (activePool === pool) activePool = null;
@@ -1115,6 +1130,7 @@
       selfReact = ""; selfReactT = 0;
       if (lifted) { lifted.speechLift = 0; lifted = null; }
       for (const entry of [...bodies.values()]) drop(entry);
+      if (crowd) { crowd.dispose(); crowd = null; }
       for (const cave of awayGhosts.values()) if (ghost) ghost(cave, false);
       awayGhosts.clear(); arriving.clear();
       if (beams) { beams.dispose(); beams = null; }

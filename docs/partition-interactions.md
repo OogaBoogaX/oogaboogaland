@@ -79,6 +79,22 @@ is applied twice because the shadow replaces its state with the current authorit
 directory alarm sweeps due leases, receipts and encounters even when new commands are disabled.
 Existing island damage and prop simulation remain separate pending the authoritative server feed.
 
+## Rendering the outside crowd
+
+Above 32 remote records the hub reserves cloud seats and selects full rigs by distance
+to the driven actor, with a metre of slack for incumbents. An active practice encounter
+takes priority. A raised hand, jet or weapon gives a smaller preference. Ghost management
+continues for the remaining participants while a fixed pool of 1,024 simpler figures uses
+seven instanced batches. These carry heading, stature, a skin palette or gorilla silhouette
+and moving legs. A generation change or a jump over eight metres resets smoothing.
+
+The full rigs retain the existing nameplates, picks, pets, actor collisions and equipment.
+The simpler tier has none of those and does not reproduce custom clothing or all colours.
+The hub pool reports `remotePlayers` for interactive bodies, `simplifiedPlayers` for extra
+figures, `visiblePlayers` for both before camera culling, `culledPlayers` for suppressed
+overflow and `missingPlayers` for exhaustion. The two local contracts exercise scene nodes,
+poses and release with simulated full rigs. They do not measure real frame rate.
+
 ## Remaining evidence
 
-The rendering review must account for the 32 remote bodies in `remote-players.js`, the 48 actors in `physics.js`, label placement, picking, pets, effects, ghost restoration and visibility across the whole crowd. Preserve near interaction priority across owners. Measure visible, simplified, missing and interactive bodies independently on desktop and a physical phone. The local tests establish neither a 200-player rendering budget nor real distributed timing. Repeat with the #1482 crowd, the #645 driver and crew recovery cases, late spectators and actual transfers before considering rollout.
+The rendering review must account for the 32 full rigs in `remote-players.js`, the 48 actors in `physics.js`, label placement, picking, pets, effects, ghost restoration and visibility across the whole crowd. Measure visible, simplified, missing and interactive bodies independently on desktop and a physical phone. Repeat with the #1482 crowd, the #645 driver and crew recovery cases, late spectators and actual transfers before considering rollout.
