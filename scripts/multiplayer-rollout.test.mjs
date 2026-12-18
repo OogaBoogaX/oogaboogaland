@@ -1,7 +1,7 @@
 // Synthetic records exercise the local validator only. No staging activity or authority.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { assess, importCosts, superviseRun, template } from "./multiplayer-rollout.mjs";
+import { assess, importCosts, superviseRun, watchCampaign, template } from "./multiplayer-rollout.mjs";
 
 const ref = key => "https://evidence.invalid/" + key;
 const tail = () => ({ p95: 1, p99: 2, worst: 3 });
@@ -274,6 +274,39 @@ test("contract: lifecycle import binds the offline rehearsal to one run and keep
   assert.equal(imported.receivedMessages, 124);
   assert.equal(imported.transport.batches, 324);
   assert.deepEqual(imported.lifecycle, draft.rehearsal);
+});
+
+test("contract: an operations window charges once and latches stop on generator loss or a missing cost feed", async t => {
+  const runId = "c".repeat(32), startMs = 10000, hazards = records()[0].hazards;
+  let now = 12000, charged = 0, stop = 0;
+  t.mock.method(Date, "now", () => now);
+  const controller = { command(run, action) {
+    if (action === "stop") stop++;
+    return { phase: action === "stop" ? "stopped" : "hold", plan: { run, limit: { micros: 100 } },
+      reason: null, actual: { micros: 10 }, reserved: { micros: 20 },
+      monitor: { samples: charged, at: now, spentMicros: 10, tailMicros: 5 } };
+  } };
+  const guard = { alerts: run => ({ run, attempts: 0, peakMicros: 15, until: now + 5000,
+    lastCostMs: now, capMicros: 100, cleanupPending: false }) };
+  const settings = { environment: "crowd-staging", runId, startMs, capMicros: 100, drainMicros: 90,
+    machines: 1, maxLagMs: 150 };
+  const monitor = watchCampaign(controller, guard, settings, usage => {
+    charged++;
+    return { reading: { run: usage.run, at: usage.end, startMs, spentMicros: 10, tailMicros: 5 } };
+  });
+  const report = generators => ({ usage: { run: runId, start: now - 2000, end: now }, hazards, generators });
+  assert.equal((await monitor(report([]))).action, "watch");
+  const rows = [{ run: runId, machine: 0, online: 1, peakLag: 5, sequence: 10, saturated: false, stopped: false }];
+  now += 2000;
+  assert.equal((await monitor(report(rows))).online, 1);
+  now += 2000;
+  assert.equal((await monitor(report(rows))).action, "stop", "stalled generator");
+  assert.equal((await monitor(report([]))).confirmed, true);
+  assert.equal(stop, 1);
+  assert.equal(charged, 2);
+  const lost = watchCampaign(controller, guard, { ...settings, startMs: now - 2000 }, () => { throw new Error(); });
+  assert.equal((await lost(report([]))).action, "stop");
+  assert.equal(stop, 2);
 });
 
 test("contract: on-call observer can only watch, drain or latch an emergency stop for its own run", async t => {

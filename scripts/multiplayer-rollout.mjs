@@ -208,6 +208,66 @@ export function superviseRun(controller, guard, { environment, runId, capMicros,
   };
 }
 
+// Join an already-approved cost feed to the guard and generator watchdog.
+// The first (pre-lease) window has no machine reports. Subsequent windows
+// require every assigned machine, even during quiet poses. Never issue a
+// start, grant, heartbeat or lease. Failure latches the emergency stop.
+export function watchCampaign(controller, guard, limits, deliver) {
+  const { runId, startMs, machines, maxLagMs, arrivalMs = 0 } = limits;
+  if (!count(startMs) || !startMs || !count(machines) || machines < 1 || machines > 200 ||
+      !count(arrivalMs) || arrivalMs > 60000 || !count(maxLagMs) || !maxLagMs || maxLagMs > 5000 || typeof deliver !== "function")
+    throw new Error("Approved campaign required");
+  const supervise = superviseRun(controller, guard, limits);
+  let previous, busy = false, terminal, through = startMs;
+  return async ({ usage, generators, hazards, venue } = {}) => {
+    if (busy) throw new Error("Observation already pending");
+    if (terminal?.confirmed) return terminal;
+    busy = true;
+    let timer;
+    try {
+      if (terminal) return terminal = await supervise(null);
+      const now = Date.now();
+      if (usage?.run !== runId || usage.start !== through || !count(usage.end) || usage.end <= through ||
+          usage.end > now || now - usage.end >= 5000 || usage.end - through > 5000 ||
+          !HAZARDS.every(k => hazards?.[k] === 0) || !Array.isArray(generators) ||
+          generators.length !== (previous ? machines : 0)) throw new Error("Incomplete window");
+      const rows = new Array(machines);
+      let peakLagMs = 0, online = 0;
+      for (const row of generators) {
+        const id = row?.machine;
+        if (row?.run !== runId || !count(id) || id >= machines || rows[id] || row.stopped !== false ||
+            row.saturated !== false || row.ended === true || !count(row.sequence) || !count(row.peakLag) ||
+            row.peakLag > maxLagMs) throw new Error("Generator unavailable");
+        if (!row.sequence && !previous[id] && usage.end < startMs + Math.floor(arrivalMs * id / machines)) {
+          rows[id] = 0;
+          continue;
+        }
+        if (!count(row.online) || row.online > 1000 ||
+            row.sequence <= (previous[id] ?? 0)) throw new Error("Generator unavailable");
+        rows[id] = row.sequence;
+        online += row.online;
+        peakLagMs = Math.max(peakLagMs, row.peakLag);
+      }
+      if (online > 1000) throw new Error("Unexpected occupancy");
+      const { reading } = await Promise.race([deliver(usage), new Promise((_, reject) => {
+        timer = setTimeout(() => reject(new Error("Cost timeout")), 4500);
+      })]);
+      if (reading?.run !== runId || reading.startMs !== startMs || reading.at !== usage.end ||
+          !count(reading.spentMicros) || !count(reading.tailMicros))
+        throw new Error("Unmatched reading");
+      const decision = await supervise({ runId, at: usage.end, hazards, venue });
+      through = usage.end;
+      previous = rows;
+      const result = { ...decision, peakLagMs, online, spentMicros: reading.spentMicros, tailMicros: reading.tailMicros };
+      if (decision.action === "stop") terminal = result;
+      return result;
+    } catch {
+      terminal = await supervise(null);
+      return terminal;
+    } finally { clearTimeout(timer); busy = false; }
+  };
+}
+
 const venueNames = new Set(["emberden-aquarium", "emberden-casino", "timechain-sphere", "dsb-studio", "arcade"]);
 const inventory = names => Array.isArray(names) && names.length <= venueNames.size &&
   names.every(name => venueNames.has(name)) && new Set(names).size === names.length;

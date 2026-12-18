@@ -152,6 +152,134 @@ the gate before the next run starts. Missing or stale evidence holds the gate. L
 admissions fenced and investigate blocked links, held seats or a nonresponding node.
 Never infer that a receipt authenticated itself or that the island will remain empty.
 
+## Operator runbook for a staging drill
+
+Begin from a trusted integrated build containing #1493, #1494, #1501 and
+#1502. Before provisioning anything, run the following **local** command.
+
+```sh
+node scripts/island-supervision.mjs .
+```
+
+During development, replace the dot with three trusted checkout paths for
+#1494, #1501 and #1493 in that order. The process uses mock storage, clocks,
+inventory and usage with the real controller, guard, CPU delivery, pricing,
+supervisor and review code. It must report three windows, automatic drain,
+cleanup and a held review. It cannot issue tickets, contact a network service
+or create an admissible staging report.
+
+### Prepare the operating environment
+
+Do not install an issuer in either island deployment. There are four distinct
+trust boundaries. Give each host only its listed capabilities. The binaries
+do not supply environments, accounts, tokens, provider APIs or billing approval.
+
+| Host | What the operator must supply |
+| --- | --- |
+| Dedicated campaign | Follow #1494 `docs/island-crowd.md`. Use the pinned crowd origin and separate storage. Name the controller object `campaign` and guard `guard`. Bind independent cleanup, a run-specific secret grant, a private isolated Room namespace and only test data. Separate the controller, Room, generator and cleanup binding sets exactly as listed in their source. Never give test code island namespace access. |
+| Resource owners | Independent, expiring machine and media resources, private signaling broker and authenticated per-run inventory. Machine and media services must implement idempotent `fence(run)` and fresh `status(run)` for the five-resource cleanup check. Enforce run expiry even when the generator, operator or controller disappears. Confirm a blocked provider cannot trigger a broad cleanup. |
+| Staging island | A server-enforced participant allowlist, disposable game data, approved staging switches, room and directory reads, optional motion and pressure feeds, independent rollback owner and device clients. Isolated fixture Rooms have fixed 32-seat homes. Their zone changes do not enter an island Room, exercise dynamic routing or qualify as a live site test. Never forward their tickets or player headers. |
+| Private operations | Trusted command, cost observer, guard and independent hazard signals. For placement drills supply restricted Inspector CPU submission and drain reads under a separate staging proxy. Use synchronized clocks, dated prices, remaining allowances, cumulative measured counters, owner-level usage deltas and worst-case remaining charges. Restrict access to the evidence store. |
+
+For the deployment under review, check the staging flags, deadlines and rollback
+commands with the service owners. Test refusal of an expired ticket, wrong
+origin, production environment, unavailable cost feed and a missing delivery
+receipt before adding load. Never try a synthetic credential on a public
+deployment. A local refusal test is available in
+`worker/test/crowd-controller.test.mjs`. Keep these checks separate from any
+provider test. If account metrics arrive too late for these windows, use a
+trusted local usage meter with an independently reviewed upper-bound reserve
+or leave that test blocked. Never use a cost-model CPU estimate as provider
+evidence.
+
+### Start and observe one authorized run
+
+1. Record the approvals below, approved plan, generator profile and forecast
+   in the private store. Include terrain projection and movement bounds,
+   expected media access, machine ranges, granted headroom, maximum delay
+   and phase durations. Run the #1501 cost forecast first. Keep the operator
+   bearer out of URLs, logs and artifacts. Keep ticket issuance disabled
+   unless that additional scope has been expressly granted.
+2. The approved operator starts the single grant through the dedicated
+   controller's authenticated bodyless POST. Read `status` and match the exact
+   plan. Use its `started` epoch milliseconds for `startMs`. Record the
+   independent guard's deadline. The operator alone sends `heartbeat` while
+   monitoring is healthy, well inside 30 seconds. A successful status read
+   does not refresh the watchdog.
+3. Instantiate the following in the trusted operations host. Here `limits`
+   contains `environment: "crowd-staging"`, `runId`, `startMs`, `machines`,
+   `maxLagMs`, `arrivalMs`, the grant's `capMicros`, a positive approved
+   `drainMicros` no greater than that cap and optional `venue` limits.
+   Keep this host separate from both public Workers.
+
+```js
+import { operationsFeed, reportCost } from "./scripts/island-costs.mjs";
+import { watchCampaign } from "./scripts/multiplayer-rollout.mjs";
+
+const { runId, startMs } = limits;
+const deliver = partitioned
+  ? operationsFeed(controller, inspector, { runId, startMs, prior, rates, storage })
+  : async window => ({ reading: await reportCost(controller, {
+      runId, startMs, prior, rates, at: window.end, counters: window.counters, tail: window.tail
+    }) });
+const observe = watchCampaign(controller, guard, limits, deliver);
+const result = await observe({ usage, generators, hazards, venue });
+```
+
+4. Supply contiguous one-to-five second `usage` windows with `run`, `start`,
+   `end`, `counters` and `tail` per #1501 `docs/island-costs.md`. Use a
+   single baseline through cleanup. For the partitioned path also supply
+   `owners` and `rows` with genuine per-home measurements. If the first
+   interval has no physical owner traffic, use the cost-only path for that
+   isolated run or postpone the placement drill. For cost-only windows include
+   storage charges once in `otherUsd`. For a venue, take a private
+   `venueWindow` sample before closing each matched provider interval. Start
+   with the venue empty. Set every hazard in the template from actual
+   independent observers. Do not fill missing fields with zeros.
+5. Pass `generators: []` for the first window, before reserving anything.
+   Only a `watch` result permits continuing under the existing approval.
+   Start one private #1494 generator per approved range. Advance each
+   `pulse()` at 100 ms and report `stats()` once per observation, including
+   during quiet phases. Use one result per assigned machine. Missing, repeated,
+   stopped or saturated machines invalidate the run. Never overlap reads.
+   The supervisor accepts a future scheduled arrival only until its start
+   time. Include the initial observation when planning ramp time.
+6. Record elapsed time, intended and actual populations, welcome count, input
+   lag and loss, forecast versus measured spend and reserve. Collect device
+   measurements with #1493 `scripts/island-diagnostics.mjs` on opt-in debug
+   clients. Use short-lived private canvas views only for synthetic positions.
+   Collect actual audio identity, unauthorized-signal checks and decode gaps
+   separately. No recording is required. Hold phases through adoption by
+   every machine. Keep operator commands, timestamps and phase changes with
+   the report. A one-minute trace cannot establish a sustained pass.
+
+### Stop, reconcile and review
+
+- A lost heartbeat, missing observation, hazardous event or rejected generator
+  ends the attempt. On `stop`, freeze new work immediately and call every
+  host's local `stop()`. If unconfirmed, repeat the emergency stop through the
+  independent operator path, fence resources and inspect the guard. Do not
+  treat a client disconnect as cleanup. Keep the first failing evidence.
+- For a planned or automatic `drain`, stop new admissions, finish each
+  outstanding lease via the next exchange and retire all media. Switch from
+  population monitoring to direct `deliver(usage)` during teardown while the
+  controller is still active. Continue independent hazard monitoring and
+  prohibit renewals. Inspect terminal `controller.result(runId)` and
+  `guard.alerts(runId)`. Require a matching drained settlement, no reservations,
+  confirmed cleanup and independent provider inventory. Follow the blocked
+  cleanup procedure in #1494 after six unsuccessful attempts.
+- For island drills apply the admission fence, reconcile games, leases,
+  payments, locks and remote subscriptions and collect the two-pass drain
+  below. Charge all remaining machine, relay, storage and cleanup usage to the
+  same run. Preserve final independent provider totals even after supervision
+  stops. A teardown cost larger than its reserved tail blocks advancement.
+- Submit the ordered cases to #1501 `--settle`. Keep incomplete, stopped and
+  cost-limited runs as separate failed evidence. Use `--compare-links` only for
+  separately approved, quality-matched RPC, stream and hybrid cases. Import
+  using the local commands above and review against the preapproved record.
+  The cost report cannot establish identities, audible quality, lifelike
+  collisions, completed gameplay or any public capacity claim.
+
 ## Before any traffic
 
 1. Identify the exact page and Worker revisions, staging region list, topology, per-owner seat cap,
