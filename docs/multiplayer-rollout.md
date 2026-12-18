@@ -34,6 +34,35 @@ fields in a readable chain. Malformed files or an invalid number of files stop a
 incidents immediately even if the record is incomplete. Never erase a failed run. Archive it, link its
 remediation, then submit a fresh attempt and repeat dependent reviews when assumptions change.
 
+## Import settled costs
+
+Version 2 records also require the aggregate `accounting` block. Use the blank template
+to plan a gate. After collecting the results, import a #1490 `--settle` report into a
+**new** held record, preserving the original approved plan for comparison. A version 1
+gate without these checks stays on hold. This local example needs the three corresponding
+draft tools available and the Worker data generated for #1482.
+
+```sh
+node scripts/island-crowd.mjs --metered --seed 1482 --players 16 > "$records/usage.json"
+node scripts/island-costs.mjs --settle "$records/usage.json" > "$records/costs.json"
+node scripts/multiplayer-rollout.mjs --import 0 "$records/costs.json" > "$records/imported.json"
+node scripts/multiplayer-rollout.mjs "$records/imported.json"
+```
+
+The last command must return `hold` (exit 1). Local evidence remains `offline` even if
+the rest of the record is completed. A staged report requires a private controller result
+and separate provider observations. For gates 3 and 4 supply the distributed case first.
+The importer copies aggregate fields and hashes the original file bytes into `rawUnits`
+and `monthlyProjection`. Preserve those exact bytes in the approved evidence store.
+Check the digest and contents manually before review. No signature verification is performed.
+
+Reapply the approved limits and record the actual environment and gate interval. The check
+matches each controller run to its case, enforces the seed and ordered windows within the gate,
+and rejects more signed-in players than allocated slots. It matches actual spend to the sum of
+the cases and checks each controller ceiling separately. Keep full numerical precision in the
+record. A cheaper layout cannot offset a ceiling breach in another. Imported counts never
+populate achieved concurrency, listening results, hardware performance or approvals.
+
 ## Before any traffic
 
 1. Identify the exact page and Worker revisions, staging region list, topology, per-owner seat cap,

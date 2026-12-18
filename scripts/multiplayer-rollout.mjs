@@ -1,5 +1,6 @@
 // Multiplayer rollout record (#1491). Local evidence checks only. Never fetch evidence, deploy,
 // issue permissions or publish a capacity claim. See docs/multiplayer-rollout.md for the runbook.
+import { createHash } from "node:crypto";
 import { readFileSync, statSync } from "node:fs";
 import { pathToFileURL } from "node:url";
 
@@ -41,7 +42,7 @@ export const template = gate => {
   if (!Number.isInteger(gate) || !PHASES[gate]) throw new RangeError("Gate must be 0 through 5");
   const phase = PHASES[gate];
   return {
-    version: 1, gate, environment: null, previousReview: null, startedAt: null, finishedAt: null, seed: null,
+    version: 2, gate, accounting: null, environment: null, previousReview: null, startedAt: null, finishedAt: null, seed: null,
     clientBuild: null, workerBuild: null, regions: [], topology: null, ownerCap: gate === 2 ? 32 : null,
     updateStrategy: null, rollbackOwner: null, stopConditions: null, flags: fields(SWITCHES, blank),
     approvals: fields(approvals(gate), () => ({ at: null, ref: null })),
@@ -73,6 +74,69 @@ const time = v => {
   return Number.isFinite(ms) && new Date(ms).toISOString() === v.slice(0, -1) + ".000Z" ? ms : NaN;
 };
 
+const priceFields = ["estimateUsd", "forecastUsd", "capUsd", "expectedUsd", "actualUsd"];
+const meterFields = ["seed", "startMs", "endMs", "players", "frames", "bytes", "playerMs", "machineMs"];
+const validRow = row => typeof row?.runId === "string" && /^[0-9a-f]{32}$/.test(row.runId)
+  && priceFields.every(k => finite(row[k])) && row.capUsd > 0 && row.forecastUsd > 0
+  && meterFields.every(k => count(row[k])) && row.players > 0 && row.players <= 1000
+  && row.startMs < row.endMs && row.frames > 0 && row.bytes > 0 && row.machineMs > 0
+  && row.playerMs > 0 && row.playerMs <= (row.endMs - row.startMs) * row.players;
+
+// Import a #1490 settlement report into a new, held record. Keep aggregate case fields only.
+// Index the original file by digest for human review. No operator decision is inferred.
+export const importCosts = (gate, json) => {
+  const costs = JSON.parse(json), r = template(gate), names = Object.keys(r.cases);
+  if (costs?.version !== 1 || !["offline", "crowd-staging"].includes(costs.source)
+      || !Array.isArray(costs.cases) || costs.cases.length !== names.length
+      || !Array.isArray(costs.reports) || costs.reports.length !== names.length
+      || !finite(costs.runUsd) || !finite(costs.monthlyUsd) || costs.projection?.usd !== costs.monthlyUsd
+      || typeof costs.exceedsCap !== "boolean") throw new Error("Invalid settlement report");
+  const rows = costs.cases.map((row, i) => {
+    const report = costs.reports[i];
+    if (!validRow(row) || row.runId !== report?.runId || row.startMs !== report.startMs
+        || row.endMs !== report.endMs || report.expected?.usd !== row.expectedUsd
+        || report.actual?.usd !== row.actualUsd
+        || Math.round(report.actual?.units?.playerHours * 3600000) !== row.playerMs)
+      throw new Error("Inconsistent settlement report");
+    r.cases[names[i]].runId = row.runId;
+    return fields(["runId", ...meterFields, ...priceFields], k => row[k]);
+  });
+  const digest = "sha256:" + createHash("sha256").update(json).digest("hex");
+  r.evidence.rawUnits = digest;
+  r.evidence.monthlyProjection = digest;
+  r.accounting = { source: costs.source, rows, monthlyUsd: costs.monthlyUsd, exceedsCap: costs.exceedsCap };
+  r.seed = rows[0].seed;
+  r.runUsd = costs.runUsd;
+  r.monthlyUsd = costs.monthlyUsd;
+  return r;
+};
+
+function checkCosts(r, names, started, finished, path, require, breach) {
+  const a = r.accounting;
+  require(a?.source === "crowd-staging", path + "source");
+  require(a?.monthlyUsd === r.monthlyUsd, path + "monthlyUsd");
+  require(typeof a?.exceedsCap === "boolean", path + "exceedsCap");
+  breach(a?.exceedsCap === true, path + "exceedsCap");
+  if (!Array.isArray(a?.rows) || a.rows.length !== names.length) {
+    require(false, path + "rows");
+    return;
+  }
+  let total = 0, previous = started;
+  for (const [i, name] of names.entries()) {
+    const row = a.rows[i], c = r.cases?.[name];
+    if (!validRow(row)) {
+      require(false, path + name);
+      continue;
+    }
+    require(row.runId === c?.runId && row.seed === r.seed && row.players >= c?.actual?.signedIn
+      && row.startMs >= previous && row.endMs <= finished, path + name);
+    breach(Math.max(row.actualUsd, row.expectedUsd, row.forecastUsd, row.estimateUsd) > row.capUsd, path + name + ".capUsd");
+    total += row.actualUsd;
+    previous = row.endMs;
+  }
+  require(total === r.runUsd, path + "runUsd");
+}
+
 // A verdict describes the submitted chain of records only. Inspect every gate for known breaches,
 // even when a missing prerequisite already prevents advancement. Only fixed field paths are reported.
 export const assess = (records, now = Date.now()) => {
@@ -83,7 +147,7 @@ export const assess = (records, now = Date.now()) => {
     return { decision: "hold", missing: ["Provide gates 0 through the requested gate in order"], breaches };
   for (let i = 0; i < records.length; i++) {
     const r = records[i] ?? {}, path = "gate" + i + ".", phase = PHASES[i];
-    require(r.version === 1 && r.gate === i && r.environment === "staging", path + "identity");
+    require(r.version === 2 && r.gate === i && r.environment === "staging", path + "identity");
     const started = time(r.startedAt), finished = time(r.finishedAt), reviewed = time(r.review?.at);
     require(started < finished && finished <= reviewed && reviewed <= now, path + "timeline");
     const previous = records[i - 1]?.review;
@@ -114,6 +178,7 @@ export const assess = (records, now = Date.now()) => {
       require(drill?.passed === true && evidence(drill.ref), path + "drills." + k);
       breach(drill?.passed === false, path + "drills." + k);
     }
+    checkCosts(r, Object.keys(phase.cases), started, finished, path + "accounting.", require, breach);
     const limits = r.limits ?? {};
     for (const k of ["runUsd", "monthlyUsd"]) {
       require(finite(limits[k]) && finite(r[k]), path + k);
@@ -180,22 +245,25 @@ export const assess = (records, now = Date.now()) => {
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   const args = process.argv.slice(2);
+  const read = file => {
+    const info = statSync(file);
+    if (!info.isFile() || info.size > 1024 * 1024) throw new Error();
+    return readFileSync(file, "utf8");
+  };
   try {
     if (args[0] === "--template" && args.length === 2 && /^[0-5]$/.test(args[1])) {
       console.log(JSON.stringify(template(Number(args[1])), null, 2));
+    } else if (args[0] === "--import" && args.length === 3 && /^[0-5]$/.test(args[1])) {
+      console.log(JSON.stringify(importCosts(Number(args[1]), read(args[2])), null, 2));
     } else {
       if (!args.length || args.length > PHASES.length || args.some(a => a.startsWith("-"))) throw new Error();
-      const records = args.map(file => {
-        const info = statSync(file);
-        if (!info.isFile() || info.size > 1024 * 1024) throw new Error();
-        return JSON.parse(readFileSync(file, "utf8"));
-      });
+      const records = args.map(file => JSON.parse(read(file)));
       const result = assess(records);
       console.log(JSON.stringify(result, null, 2));
       process.exitCode = result.decision === "advance" ? 0 : result.decision === "hold" ? 1 : 2;
     }
   } catch {
-    console.error("Hold. Supply --template 0..5 or one local JSON file per gate from 0 in order (1 MiB each).");
+    console.error("Hold. Supply --template N, --import N FILE (N=0..5), or one local JSON file per gate from 0 in order (1 MiB each).");
     process.exitCode = 1;
   }
 }

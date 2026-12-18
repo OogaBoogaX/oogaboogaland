@@ -1,7 +1,7 @@
 // Synthetic records exercise the local validator only. No staging activity or authority.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { assess, template } from "./multiplayer-rollout.mjs";
+import { assess, importCosts, template } from "./multiplayer-rollout.mjs";
 
 const ref = key => "https://evidence.invalid/" + key;
 const tail = () => ({ p95: 1, p99: 2, worst: 3 });
@@ -20,13 +20,19 @@ const records = (last = 0) => Array.from({ length: last + 1 }, (_, gate) => {
   for (const k of Object.keys(r.drills)) r.drills[k] = { passed: true, ref: ref(k + gate) };
   for (const k of Object.keys(r.hazards)) r.hazards[k] = 0;
   for (const k of Object.keys(r.flags)) r.flags[k] = "current";
+  r.accounting = { source: "crowd-staging", rows: [], monthlyUsd: 1, exceedsCap: false };
   for (const [key, c] of Object.entries(r.cases)) {
-    c.runId = "fixture-" + gate + "-" + key;
+    const index = r.accounting.rows.length;
+    c.runId = String(gate * 2 + index).padStart(32, "0");
     c.evidence = ref(c.runId);
     c.target = { signedIn: [32, 4, 64, 200, 500, 1000][gate],
       hotRegion: ["pile", "hubConcentration"].includes(key) ? 200 : 3,
       voiceSessions: 3, talkers: 2, receivedStreams: 2, visible: 2, interactive: 1 };
     c.actual = { ...c.target };
+    const startMs = Date.parse(r.startedAt) + index * 60000;
+    r.accounting.rows.push({ runId: c.runId, seed: r.seed, startMs, endMs: startMs + 60000,
+      players: c.actual.signedIn, frames: 100, bytes: 1000, playerMs: 60000, machineMs: 60000,
+      capUsd: 2, forecastUsd: 1, expectedUsd: 0, actualUsd: 0, estimateUsd: 0 });
     for (const k of ["tickLateMs", "mirrorMs", "joinMs", "inputMs", "audioGapMs"]) c[k] = tail();
     c.phones = [{ model: "fixture", frameMs: tail() }];
     c.resetMs = { linkA: 30000, linkB: 30000, voice: 90000 };
@@ -132,5 +138,38 @@ test("rule: a known failure outranks incomplete evidence and never echoes the su
   }
   const chain = records();
   chain[0].drills.cleanup.passed = false;
+  assert.equal(assess(chain).decision, "revert");
+});
+
+test("contract: importing aggregate costs preserves offline provenance and never fills approvals", () => {
+  const [r] = records(), row = r.accounting.rows[0];
+  const report = { version: 1, source: "offline", runUsd: 0, monthlyUsd: 1, projection: { usd: 1 },
+    cases: [row], exceedsCap: false, reports: [{ runId: row.runId, startMs: row.startMs, endMs: row.endMs,
+      expected: { usd: 0 }, actual: { usd: 0, units: { playerHours: 1 / 60 } } }] };
+  const draft = importCosts(0, JSON.stringify(report));
+  assert.equal(draft.review.decision, "hold");
+  assert.equal(draft.approvals.operator.ref, null);
+  assert.match(draft.evidence.rawUnits, /^sha256:[0-9a-f]{64}$/);
+  r.accounting = draft.accounting;
+  assert.deepEqual(assess([r]).missing, ["gate0.accounting.source"]);
+  report.source = "crowd-staging";
+  r.accounting = importCosts(0, JSON.stringify(report)).accounting;
+  assert.equal(assess([r]).decision, "advance");
+  report.reports[0].startMs++;
+  assert.throws(() => importCosts(0, JSON.stringify(report)));
+});
+
+test("rule: each workload needs its own matching cost window, sufficient slots and independent cap", () => {
+  for (const change of [
+    a => { a.rows.pop(); }, a => { a.rows.reverse(); }, a => { a.rows[0].seed++; },
+    a => { a.rows[0].players--; }, a => { a.rows[0].endMs++; }, a => { a.rows[0].actualUsd++; },
+    a => { a.monthlyUsd++; }, a => { a.rows[0].frames = 0; }, a => { a.rows[0].runId = "a".repeat(32); }
+  ]) {
+    const chain = records(4);
+    change(chain[4].accounting);
+    assert.equal(assess(chain).decision, "hold", String(change));
+  }
+  const chain = records(4);
+  chain[4].accounting.rows[1].expectedUsd = 3;
   assert.equal(assess(chain).decision, "revert");
 });
