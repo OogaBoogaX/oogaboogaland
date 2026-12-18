@@ -11,19 +11,47 @@ const credential = x => typeof x === "string" && /^[A-Za-z0-9_-]{43}$/.test(x);
 const id = x => typeof x === "string" && /^[a-f0-9]{32}$/.test(x);
 const read = new Set(["status", "alerts", "inspect", "result", "verify"]);
 
+// Count attempted ingress before dispatch, including failures. Keep
+// capacity for two stops, browser exits and both cleanup challenges.
+export function requestBudget() {
+  let calls = 0, limit = 0;
+  return {
+    set(n) {
+      check(!limit && valid(n) && n > calls + 256, "Bad request ceiling");
+      limit = n;
+    },
+    take(final = false) {
+      check(!limit || calls < limit - (final ? 0 : 256), "Private request ceiling");
+      calls++;
+    },
+    calls: () => calls
+  };
+}
+
 // The reader can operate in the absence of a launch grant or control key.
 export function connect({ port, protocol, media, reader, operator, machines }) {
   check(valid(port) && port >= 1024 && port <= 65535 && id(protocol) && id(media) && protocol !== media &&
     credential(reader) && (operator === undefined || credential(operator)) &&
     Array.isArray(machines) && machines.length > 0 && machines.length <= 16 && machines.every(credential) &&
     new Set([reader, operator, ...machines]).size === machines.length + 2, "Bad private connection");
-  const clients = machines.map((token, i) => localMachineClient(port, media, i, token));
-  let calls = 0;
+  const requests = requestBudget();
+  const clients = machines.map((token, i) => {
+    const client = localMachineClient(port, media, i, token);
+    const call = key => async () => {
+      requests.take(key === "closed");
+      return client[key]();
+    };
+    return { ...client, claim: call("claim"), probe: call("probe"), watch: call("watch"), closed: call("closed"),
+      tunnel(slot, socket, key, stop) {
+        try { requests.take(); } catch { socket.destroy(); stop(); return; }
+        client.tunnel(slot, socket, key, stop);
+      } };
+  });
   async function invoke(run, op, data) {
     const token = read.has(op) ? reader : operator;
     check((run === protocol || run === media) && token, "Wrong operation scope");
     const url = "http://127.0.0.1:" + port + (run === protocol ? "/protocol" : "/media");
-    calls++;
+    requests.take(op === "stop" || op === "verify" || op === "drain" || op === "alerts");
     const response = await fetch(url, { method: "POST", redirect: "error",
       headers: { authorization: "Bearer " + token, "content-type": "application/json" },
       body: JSON.stringify({ run, op, data }), signal: AbortSignal.timeout(op === "audio" ? 9500 : 3500) });
@@ -69,7 +97,7 @@ export function connect({ port, protocol, media, reader, operator, machines }) {
       b.counters?.sessions === 0 && b.counters.tracks === 0 && b.counters.unknown === 0, "Unclean preflight");
     return { protocol: a, media: b, authenticatedMachines: seats.length, controlKey: !!operator };
   }
-  return { p, m, protocol, media, clients, probe, requests: () => calls };
+  return { p, m, protocol, media, clients, probe, requests: requests.calls, setLimit: requests.set };
 }
 
 // Keep per-slot attachment local to the managed hosts. The independent
@@ -122,6 +150,51 @@ export function reviewDigest(spec, profile, ledger) {
     .update(readFileSync(ledger)).digest("hex");
 }
 
+// The operator authenticates the review record out of band. Its digest
+// covers the ordered profiles, prior allowance, billing window and build.
+// Only the absolute opening time is selected at deployment. Both run IDs
+// and each relative deadline are fixed by the review.
+export function seriesDigest(series) {
+  return createHash("sha256").update(JSON.stringify(series)).digest("hex");
+}
+
+export function authorizeCase(series, review, spec, ledger, opens) {
+  check(review?.decision === "approve" && review.digest === seriesDigest(series) &&
+    review.reviewer && review.reviewer !== series.operator && valid(review.through) &&
+    review.through <= 19 && series.rows.length === 19 && valid(opens) &&
+    opens >= series.from && valid(series.until), "Series not approved");
+  const runs = new Set();
+  let expected = JSON.stringify({ kind: "setup", usage: series.setup }) + "\n";
+  for (let i = 0; i < review.through; i++) {
+    const row = series.rows[i], profile = structuredClone(row.profile);
+    const { protocol: p, media: m } = profile;
+    check(profile.operator === series.operator && profile.tree === series.tree &&
+      valid(row.before) && row.before < 20000000 && valid(row.peak) && row.peak < 22000000 &&
+      (i === 0 || series.rows[i - 1].peak === row.before), "Campaign threshold");
+    for (const { plan } of [p, m]) {
+      check(id(plan.run) && !runs.has(plan.run) && plan.opens === 0 &&
+        valid(plan.startBefore) && plan.startBefore <= 45000 &&
+        plan.deadline === row.spec.minutes * 60000 + 120000, "Wrong private plan");
+      runs.add(plan.run);
+      plan.opens = opens;
+      plan.startBefore += opens;
+      plan.deadline += opens;
+    }
+    if (spec.id === row.spec.id) {
+      check(JSON.stringify(spec) === JSON.stringify(row.spec) &&
+        p.plan.deadline + 180000 <= series.until &&
+        readFileSync(ledger, "utf8") === expected, "Wrong case, ledger or billing window");
+      const digest = reviewDigest(spec, profile, ledger);
+      check(readFileSync(ledger, "utf8") === expected, "Concurrent ledger update");
+      return { profile, review: { reviewer: review.reviewer, digest } };
+    }
+    const run = p.plan.run, maximum = profile.budget.maximum;
+    expected += JSON.stringify({ kind: "reserve", run, maximum, peak: row.peak }) + "\n";
+    expected += JSON.stringify({ kind: "settle", run, usage: maximum }) + "\n";
+  }
+  throw new Error("Case outside approved prefix");
+}
+
 function current(snapshot, run, start, end) {
   const { state, guard, at } = snapshot;
   check(snapshot.run === run && valid(at) && at >= start && at <= end && state?.plan?.run === run &&
@@ -145,7 +218,8 @@ export function liveHost(link, input, review, warn) {
     if (action === "begin") streaming = reply?.result === true;
     if (action === "sample") {
       const row = reply?.result;
-      check(streaming && valid(row?.rtpBytes) && row.rtpBytes >= bytes && row.unknown === 0 &&
+      check(streaming && valid(row?.rtpBytes) && row.rtpBytes >= bytes && row.rtpBytes <= budget.maximum.mediaBytes &&
+        row.unknown === 0 &&
         row.sessions === spec.receivers + 2 && row.tracks === 2 * spec.receivers, "Media inventory changed");
       bytes = row.rtpBytes;
     }
@@ -164,6 +238,7 @@ export function liveHost(link, input, review, warn) {
         !!review?.reviewer && !!profile.operator && review.reviewer !== profile.operator &&
         !!evidence.priorReceipt && !!evidence.reviewedReserve &&
         review.digest === reviewDigest(target, profile, file), "Unreviewed job or ledger");
+      link.setLimit(budget.maximum.workerRequests);
       const seat = await link.probe();
       check(seat.controlKey && seat.authenticatedMachines === media.plan.machines, "Unarmed pair");
       check(review.digest === reviewDigest(target, profile, file), "Ledger changed during preflight");

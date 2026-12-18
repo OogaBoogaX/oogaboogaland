@@ -1,8 +1,11 @@
 // A preflight must reject incomplete private inventory before starting either controller.
 import test from "node:test";
 import assert from "node:assert/strict";
+import { mkdtempSync, writeFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { createHash } from "node:crypto";
-import { liveHost, reviewDigest } from "./phase-live.mjs";
+import { liveHost, reviewDigest, requestBudget, authorizeCase, seriesDigest } from "./phase-live.mjs";
 import { phaseBindings } from "./phase-bindings.mjs";
 import controls from "../worker/src/phase-control.js";
 import { preflight } from "./phase-b.mjs";
@@ -15,6 +18,18 @@ test("rule: a different layout or an absent cost review cannot authorize the nex
   for (const key of Object.keys(evidence)) assert.ok(preflight(spec, { ...evidence, [key]: null }).length);
   assert.ok(preflight({ ...spec, inspect: true }, evidence).length);
   assert.ok(preflight({ ...spec, id: "32-distributed" }, evidence).length);
+});
+
+test("rule: failed calls use credit and a full ingress lane still permits bounded cleanup", () => {
+  const count = requestBudget();
+  count.take();
+  count.set(258);
+  count.take();
+  assert.throws(() => count.take(), /ceiling/);
+  assert.throws(() => count.set(512), /ceiling/);
+  for (let i = 0; i < 256; i++) count.take(true);
+  assert.equal(count.calls(), 258);
+  assert.throws(() => count.take(true), /ceiling/);
 });
 
 const protocol = "a".repeat(32), media = "b".repeat(32);
@@ -56,10 +71,10 @@ test("rule: live observations require paired guards, a reviewed ledger and measu
       reserved: { micros: 1 }, monitor: { samples: 1, at: start } },
     guard: { run, until: now + 1000, attempts: 0, cleanupPending: false, lastCostMs: start } });
   const p = side(protocol, observed), m = side(media, inventory);
-  const link = { protocol, media, requests: () => 8, p: { inspect: () => p },
+  const link = { protocol, media, setLimit: n => assert.equal(n, 1000), requests: () => 8, p: { inspect: () => p },
     m: { inspect: () => m, browser: { step: (_, action) => ({ result: action === "begin" ||
       { ...inventory, rtpBytes: 654 } }) } }, probe: () => ({ authenticatedMachines: 2, controlKey: true }) };
-  const profile = { protocol: { plan: { run: protocol }, config: { x: 0, z: 0, arrivalMs: 0 } },
+  const profile = { budget: { maximum: { workerRequests: 1000, mediaBytes: 800 } }, protocol: { plan: { run: protocol }, config: { x: 0, z: 0, arrivalMs: 0 } },
     media: { plan: { run: media, machines: 2 } }, tree: "e".repeat(40), operator: "fixture",
     evidence: { isolated: true, shadowWriteBindings: 0, priorReceipt: "offline", reviewedReserve: "test" } };
   const review = { reviewer: "fixture2", digest: reviewDigest(spec, profile, new URL(import.meta.url)) };
@@ -84,4 +99,31 @@ test("rule: live observations require paired guards, a reviewed ledger and measu
   await assert.rejects(sample(), /counters/);
   m.guard.lastCostMs--;
   await assert.rejects(sample(), /Stale/);
+});
+
+test("contract: a series review binds the ordered ledger, case expiry and permitted prefix", t => {
+  const dir = mkdtempSync(join(tmpdir(), "phase-review-")), ledger = join(dir, "ledger");
+  t.after(() => rmSync(dir, { recursive: true }));
+  const side = i => ({ plan: { run: i.toString(16).padStart(32, "0"), opens: 0, startBefore: 45000, deadline: 1020000 } });
+  const rows = Array.from({ length: 19 }, (_, i) => ({
+    spec: { id: "case-" + i, minutes: 15 }, before: i, peak: i + 1,
+    profile: { tree: "x", operator: "fixture", protocol: side(2 * i), media: side(2 * i + 1), budget: { maximum: {} } }
+  }));
+  const series = { tree: "x", operator: "fixture", from: 1, until: 1300000, setup: {}, rows };
+  const review = { reviewer: "other", decision: "approve", through: 2, digest: seriesDigest(series) };
+  const get = (n, opens = 10) => authorizeCase(series, review, rows[n].spec, ledger, opens);
+  const first = JSON.stringify({ kind: "setup", usage: {} }) + "\n";
+  writeFileSync(ledger, first);
+  assert.equal(get(0).profile.protocol.plan.deadline, 1020010);
+  assert.throws(() => get(0, 100001), /billing/);
+  assert.throws(() => get(1), /ledger/);
+  const run = rows[0].profile.protocol.plan.run;
+  const next = first + JSON.stringify({ kind: "reserve", run, maximum: {}, peak: 1 }) + "\n";
+  writeFileSync(ledger, next);
+  assert.throws(() => get(1), /ledger/);
+  writeFileSync(ledger, next + JSON.stringify({ kind: "settle", run, usage: {} }) + "\n");
+  assert.equal(get(1).profile.media.plan.run, side(3).plan.run);
+  assert.throws(() => get(2), /prefix/);
+  rows[1].peak++;
+  assert.throws(() => get(1), /approved/);
 });

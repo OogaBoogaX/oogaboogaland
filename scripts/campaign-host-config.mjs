@@ -5,7 +5,7 @@ if (other.length || !/^[0-9a-f]{32}$/.test(run || "")) throw new Error("One priv
 const service = "obl-media-supervisor-" + run;
 process.stdout.write(JSON.stringify({
   name: "obl-media-hosts-" + run, main: "worker/src/campaign-hosts.js",
-  compatibility_date: "2026-10-02", workers_dev: false, preview_urls: false,
+  compatibility_date: "2026-10-02", workers_dev: false, preview_urls: false, limits: { cpu_ms: 30 },
   vars: { ENVIRONMENT: "crowd-staging", SITE_ORIGIN: "https://oogaboogaland-crowd-staging.wickedsmartbitcoin.workers.dev",
     CROWD_RUN: run },
   durable_objects: { bindings: [

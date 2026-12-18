@@ -700,3 +700,20 @@ lower bounds. The prepaid meter retains the entire unused reserve and
 charges the full maximum after both fresh cleanup challenges succeed.
 Stop on an ambiguous read. Keep failed reservations outstanding. Use a
 fresh pair and review for each subsequent case.
+
+#### One review for an ordered series
+
+Bind the 19 ordered profiles and their projected cumulative charges, prior
+usage, operator, build and permitted billing window with `seriesDigest`.
+Keep the authenticated reviewer decision, digest and count of approved
+cases (`through`) together. A hold or an omitted decision authorizes
+nothing. Each plan fixes both run IDs and uses millisecond offsets from
+zero for the opening window and hard deadline. Call `authorizeCase` before
+installing a grant. It substitutes only the absolute start time and checks
+every preceding reservation and full settlement against the ledger.
+Use its returned profile and per-case record with `liveHost`. Verify the
+actual private deployment against the approved profile before issuing
+authority. Stop at the first unapproved case, configuration mismatch,
+budget gate or uncertain cleanup. One ingress counter now covers control
+requests, all browser machine calls and attempted tunnels. The last 256
+requests are held for shutdown and readback.
