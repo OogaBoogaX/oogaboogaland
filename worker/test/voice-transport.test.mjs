@@ -22,7 +22,7 @@ function fixture(n = 1) {
   const env = { ENVIRONMENT: "staging", VOICE_DEMAND: "1", VOICE_RECEIVER: { command: q => f.command(q) } };
   f.env = env;
   f.client = voiceTransport(env, { preferences: () => local, suppress: () => true,
-    signal: async t => { signalled.push(t); return "fixture-answer"; },
+    signal: async (t, abort) => { signalled.push(t); return f.signal ? f.signal(abort) : "fixture-answer"; },
     delay: async ms => { waits.push(ms); }, now: () => f.now });
   assert.ok(f.client.install(lease));
   return f;
@@ -61,7 +61,10 @@ test("rule: uncertain allocations require cleanup before a retry and preferences
     if (q.op === "pull" && lost) { lost = false; throw new Error("lost reply"); }
     return response;
   };
-  assert.equal((await f.client.sync()).status, "ready");
+  const recovered = await f.client.sync();
+  assert.equal(recovered.status, "ready");
+  assert.equal(recovered.pulls, 2);
+  assert.equal(recovered.closes, 1);
   assert.deepEqual(f.calls.map(q => q.op), ["delivery", "pull", "delivery", "drop", "delivery", "pull", "delivery"]);
   assert.equal(f.waits.length, 1);
   f.local.set(1, { muted: true });
@@ -113,4 +116,17 @@ test("rule: yielding between network batches never strands an offer or silently 
   f.state.eligible.push({ id: 65, gen: 1 });
   assert.equal((await f.client.sync()).status, "capacity");
   assert.equal(f.signalled.length, 64);
+});
+
+test("rule: a stopped receiver aborts outstanding device signalling", async () => {
+  const f = fixture(), started = Promise.withResolvers();
+  f.signal = async abort => {
+    started.resolve(abort);
+    return new Promise(resolve => abort.addEventListener("abort", resolve, { once: true }));
+  };
+  const work = f.client.sync();
+  const abort = await started.promise;
+  f.client.stop();
+  assert.ok(abort.aborted);
+  assert.equal((await work).status, "stale");
 });

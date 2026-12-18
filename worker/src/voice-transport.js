@@ -9,7 +9,7 @@ const positive = n => Number.isSafeInteger(n) && n > 0;
 const BUDGET = 32, ATTEMPTS = 4;
 
 export function voiceTransport(env, { preferences, suppress, signal, delay = sleep, now = Date.now }) {
-  let current, running = false, stopped = false, calls = 0, operation, cancel;
+  let current, running = false, stopped = false, traffic, operation, cancel;
   const mapped = new Map();
 
   // A service restart or another authenticated connection needs a fresh signalling context.
@@ -34,10 +34,13 @@ export function voiceTransport(env, { preferences, suppress, signal, delay = sle
   const live = lease => !!lease && lease === current && !stopped && enabled(env) && lease.expiresAt > now();
   // Calls can outlive the connection. A timeout abandons the result. The next attempt reads actual
   // subscriptions, including the authority's busy and pending flags, before a further mutation.
-  async function bounded(lease, start) {
+  async function bounded(lease, start, controller) {
     let timer;
     const deadline = new Promise((_, reject) => {
-      cancel = () => reject(new Error("Voice operation expired"));
+      cancel = () => {
+        reject(new Error("Voice operation expired"));
+        controller?.abort();
+      };
       timer = setTimeout(cancel, Math.max(0, lease.expiresAt - now()));
     });
     try { return await Promise.race([deadline, start()]); }
@@ -45,8 +48,11 @@ export function voiceTransport(env, { preferences, suppress, signal, delay = sle
   }
   async function send(lease, op, args) {
     // Reserve one operation for a possible answer to every new offer.
-    if (!live(lease) || calls + (op === "pull" ? 2 : 1) > BUDGET) throw new Error("Voice grant or budget exhausted");
-    calls++;
+    if (!live(lease) || traffic.calls + (op === "pull" ? 2 : 1) > BUDGET) throw new Error("Voice grant or budget exhausted");
+    traffic.calls++;
+    if (op === "pull") traffic.pulls++;
+    if (op === "drop") traffic.closes++;
+    if (op === "answer") traffic.answers++;
     const reply = await bounded(lease, () => env.VOICE_RECEIVER.command({ op, key: lease.key, epoch: lease.epoch, ...args }));
     if (!live(lease)) throw new Error("Superseded receiver");
     if (!reply?.ok) {
@@ -66,7 +72,8 @@ export function voiceTransport(env, { preferences, suppress, signal, delay = sle
     answer: (lease, ticket, sdp) => send(lease, "answer", { ticket, sdp })
   }, { mapped, preferences, suppress, async signal(track) {
     if (!live(operation)) throw new Error("Stale mapping");
-    const answer = await bounded(operation, () => signal(track));
+    const controller = new AbortController();
+    const answer = await bounded(operation, () => signal(track, controller.signal), controller);
     if (!live(operation)) throw new Error("Stale mapping");
     return answer;
   } });
@@ -75,21 +82,21 @@ export function voiceTransport(env, { preferences, suppress, signal, delay = sle
     if (!enabled(env)) return { status: "disabled" };
     if (running) return { status: "busy" };
     running = true;
-    calls = 0;
+    traffic = { calls: 0, pulls: 0, closes: 0, answers: 0 };
     try {
       for (let attempt = 0; attempt < ATTEMPTS; attempt++) {
         operation = current;
-        if (!live(operation)) return { status: "stale", calls };
+        if (!live(operation)) return { status: "stale", ...traffic };
         const result = await reconcile(operation);
         if (operation !== current) continue;
-        if (!live(operation)) return { status: "stale", calls };
-        if (calls >= BUDGET || attempt === ATTEMPTS - 1 ||
-            !["busy", "cleanup", "retry"].includes(result.status)) return { ...result, calls };
+        if (!live(operation)) return { status: "stale", ...traffic };
+        if (traffic.calls >= BUDGET - 1 || attempt === ATTEMPTS - 1 ||
+            !["busy", "cleanup", "retry"].includes(result.status)) return { ...result, ...traffic };
         const ms = (50 << attempt) + crypto.getRandomValues(new Uint32Array(1))[0] % 50;
-        if (now() + ms >= operation.expiresAt) return { ...result, calls };
+        if (now() + ms >= operation.expiresAt) return { ...result, ...traffic };
         await delay(ms);
       }
-      return { status: "retry", calls };
+      return { status: "retry", ...traffic };
     } finally { running = false; operation = null; }
   }
 

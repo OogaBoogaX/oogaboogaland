@@ -20,6 +20,18 @@ The pilot uses only synthetic preferences. `preferences()` returns the current p
 
 The result contains status and aggregate counts. `ready` means the plan agrees with the current subscriptions. It cannot prove intelligible audio. `busy` and `cleanup` require the host to finish pending work. On `stale`, recover the committed assignment. On `retry`, back off with jitter and honor the original test deadline. Each call allows at most 128 operations to replace a receiver once. `capacity` preserves legitimate existing subscriptions and rejects a partial fill. A separate flag reports when restoring all silenced tracks would exceed capacity.
 
+## Private movement transport
+
+Run `node --test worker/test/voice-transport.test.mjs` for delayed replies, handoff, partial failures, expiry and capacity. The tests use a local binding double. There is no route or binding in the public page Worker.
+
+The staging caller may wrap the planner with `voiceTransport(env, { preferences, suppress, signal })` from `worker/src/voice-transport.js`. It requires `ENVIRONMENT=staging`, the explicit `VOICE_DEMAND=1` switch and a private `VOICE_RECEIVER` binding targeting the `VoiceReceiver` entrypoint of `oogaboogaland-voice-staging` in #1497. This receiver-only binding cannot grant access or publish a microphone. Keep the control entrypoint and all provider references with the trusted opt-in host.
+
+1. Construct one instance for the receiving connection. The host uses the confirmed directory assignment and voice service epoch to call `install({ key, epoch, expiresAt })` after each successful refresh. A repeated owner generation renews the deadline. A new generation supersedes the previous one and fences late replies. A different authenticated session or service epoch needs a fresh transport.
+2. Run `sync()` after install and whenever an assignment or preference changes. A move during a sync cancels the pending wait and rechecks the new owner. The client keeps already mapped publications across a transfer. On a missing acknowledgement, it reads subscriptions before retrying and closes unmapped tracks. The provider may still finish a cancelled call, so the authority also guards its own commits.
+3. `signal(track, abortSignal)` must abandon stale device work on abort. It only handles signalling. Continue to check current grants and local controls before enabling playback. Never transmit volume or mute settings. The staging fixture uses a synthetic preference projection. Real device preferences remain outside the service.
+4. A sync spends at most 32 service calls and four attempts, with jittered backoff. The call budget reserves space for an offer answer. Yielding reports `retry`, so schedule another sync while the lease remains valid. The returned aggregate counts include attempts whose replies were lost. A full receiver may require multiple syncs. A capacity failure remains explicit.
+5. On teardown call `stop()` and independently revoke the authorized binding through the trusted host. Stop immediately fences signalling. The server alarm remains responsible for abandoned sessions.
+
 ## Interpreting the fixture
 
 One receiver has seven eligible sources for four simulated seconds. It locally mutes one and turns a second down to zero, restoring them separately. The fake provider takes no time to close or pull a track.
