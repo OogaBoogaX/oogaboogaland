@@ -386,6 +386,7 @@
   // of its own resume key. Keep it through socket retries until the first welcome.
   let nextArrival = "", arrival = "", arrivalTimer = 0;
   let splitCasino = false;
+  let splitSphere = false, splitStudio = false, splitArcade = false, venueSocket = "";
   // Opt-in local evidence for a brief disappearance; never retain payloads, names, tokens or raw close reasons.
   // No timers or network traffic. Only lifecycle events enter the bounded history, not pose snapshots.
   const DIAGNOSTIC_KEEP = 64;
@@ -564,6 +565,18 @@
   // can admit a body to a suite, after checking its doorway crossing.
   const suiteIndex = name => /^emberden-p[1-6]$/.test(name) ? Number(name.slice(-1)) - 1 : -1;
   const aquariumZone = name => name === "emberden-aquarium" || suiteIndex(name) >= 0;
+  const venueFor = name => {
+    // A scene handoff can report "none" between the keypad and an interior,
+    // or between two interiors. Keep the same socket and its server-held pass.
+    if (name === "none") return venueSocket;
+    if (splitSphere && (name === "sphere" || /^sphere-[0-9]$/.test(name))) return "timechain-sphere";
+    if (splitStudio && name === "dsb-studio") return "dsb-studio";
+    if (splitArcade) {
+      const group = BLEND.group(name);
+      if (group === "arcade" || group === "ghost-arena" || group === "block-frenzy") return "arcade";
+    }
+    return "";
+  };
   const sendZone = () => {
     send(JSON.stringify({ t: "zone", name: aquariumZone(zone) ? "emberden-aquarium" : zone }));
     galleryState=null;
@@ -878,9 +891,16 @@
       arrivalTimer = 0;
       arrival = "";
       nextArrival = !target && typeof msg.nextArrival === "string" && /^[a-f0-9-]{36}$/.test(msg.nextArrival) ? msg.nextArrival : "";
-      if (!target) splitCasino = !!nextArrival && msg.splitCasino === true;
+      if (!target) {
+        splitCasino = !!nextArrival && msg.splitCasino === true;
+        const venues = !!nextArrival && Array.isArray(msg.venues) && msg.venues;
+        splitSphere = venues && venues.includes("timechain-sphere");
+        splitStudio = venues && venues.includes("dsb-studio");
+        splitArcade = venues && venues.includes("arcade");
+      }
       // A deep link or a zone change while connecting may predate the first capability.
-      if (!target && splitCasino && (zone === "emberden") !== (msg.you?.zone === "emberden")) {
+      if (!target && (venueFor(zone) !== (msg.destination || "") ||
+          splitCasino && (zone === "emberden") !== (msg.you?.zone === "emberden"))) {
         resumeKey = "";
         switchRoom(nextArrival);
         return;
@@ -1314,10 +1334,12 @@
     openingAt = performance.now();
     const aquarium = !target && aquariumZone(zone);
     const casino = !target && splitCasino && zone === "emberden";
+    venueSocket = target ? "" : venueFor(zone);
     const path = target ? `/api/chats/${encodeURIComponent(target.chat)}/world` :
-      aquarium ? "/room?zone=emberden-aquarium" : casino ? "/room?room=emberden-casino" : "/room";
+      aquarium ? "/room?zone=emberden-aquarium" : casino ? "/room?room=emberden-casino" :
+      venueSocket ? "/room?room=" + venueSocket : "/room";
     const query = arrival ? "arrival=" + arrival : resumeKey ? "resume=" + encodeURIComponent(resumeKey) : "";
-    ws = new WebSocket(`${location.protocol === "https:" ? "wss:" : "ws:"}//${location.host}${path}${query ? (aquarium || casino ? "&" : "?") + query : ""}`);
+    ws = new WebSocket(`${location.protocol === "https:" ? "wss:" : "ws:"}//${location.host}${path}${query ? (aquarium || casino || venueSocket ? "&" : "?") + query : ""}`);
     if (arrival) {
       const opening = ws;
       // Auto-pongs prove the transport is open even when the welcome was lost.
@@ -1549,7 +1571,8 @@
       state.blendT = back ? 1 - state.blendT : 0;
     }
     const wasBelow = aquariumZone(zone), below = aquariumZone(name);
-    const transfer = !target && (below !== wasBelow || splitCasino && (name === "emberden" || zone === "emberden"));
+    const transfer = !target && (venueFor(name) !== venueSocket || below !== wasBelow ||
+      splitCasino && (name === "emberden" || zone === "emberden"));
     zone = state.zone = name;
     pokerVoice = state.pokerVoice = pokerNear = null;
     poseAt = 0; px = NaN;

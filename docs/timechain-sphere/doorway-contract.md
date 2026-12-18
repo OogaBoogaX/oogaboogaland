@@ -10,7 +10,13 @@ Signed-out (solo) visits never send any of this: their crossings are local and i
 
 ## Capability
 
-When staging runs with numbered island homes or drains them, `welcome.privateDoorClosed`
+In numbered staging with `DESTINATION_ADMISSION=1` and `DESTINATION_SPHERE=1`,
+the exterior and all ten rooms share one `timechain-sphere` Room. The socket moves
+on entering the exterior. A scene's intermediate `none` keeps that socket, so an accepted
+pass reaches the admission check. No PIN or pass goes to another Room. An upgrade
+to this venue always starts at the exterior unless resuming an existing occupant.
+
+When numbered staging has no shared Sphere authority, `welcome.privateDoorClosed`
 closes shared Conference Room entry. The keypad reports this before asking for a PIN.
 The server advertises a lock to older clients and rejects PINs, grants and direct zone entry
 even if a home held a pass. A waking home retires old private occupants and inbound reservations.

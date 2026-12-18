@@ -28,13 +28,17 @@ The two underwater floors share a separate room. Its player positions and voice 
 
 A room, game instance or Ooga Chat that puts an account out for sending far too many messages keeps its id, in memory only, to refuse it for a minute. The id goes at the next connection there after that minute, or when the instance sleeps, whichever is first.
 
-The optional staging admission check between an island Room, the casino and aquarium holds the
+The optional staging admission check between an island Room, the casino, aquarium,
+Sphere, Studio and Arcade holds the
 numeric account ID in the destination Room's memory while an upgrade is pending.
 It releases the reservation on completion or failure. The source can associate
 one random departure ticket with its existing connection for up to three seconds
 of validity. A later offer replaces it. Removing the player record or restarting the
 Room discards it. Only the participating Rooms exchange tickets. They write no reservation
 or ticket to storage and send neither to players.
+The numbered island coordinator uses the private seat's physical Room and revision
+to locate one source and reject stale transfers. It does not forward PINs, passes
+or game and stage grants. Only the enabled entrance names are public.
 
 With this pilot enabled the signed-in page receives a separate random ID for
 its next crossing. The source keeps that ID in its socket attachment to

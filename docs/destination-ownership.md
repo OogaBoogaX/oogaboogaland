@@ -95,9 +95,9 @@ and ignores attempts to relabel an island body as a casino guest.
 The combined #1485 Worker routes `casino:` signaling to its issuing Room.
 In partitioned or drain mode the source island name comes only from the edge
 seat verified on the incoming request. A missing, invalid or expired seat
-blocks admission. The island forwards both trusted headers intact. A
-destination asks both other candidates for an offer, refuses a stale key or
-conflicting ownership and only then releases a single previous seat. A full
+blocks admission. The island forwards both trusted headers intact. The
+verified source identifies the only previous seat. Without numbered homes
+the casino pilot checks both candidates for conflicting ownership. A full
 destination requests no releases. This keeps the old Room's private grants
 and the new seat separate. The maximum remains 32 per Room.
 
@@ -108,6 +108,26 @@ physical-device crossings still require validation. The local checks fake
 the verified home and run the page connection logic without browser media.
 To turn the pilot off, stop new transfers, let pending upgrades finish and
 remove the admission switch from both peers.
+
+### Single-owner venues in the composed staging pilot
+
+Under `DESTINATION_ADMISSION=1` on numbered staging, each of these switches
+adds one server-selected destination to the welcome and the page's travel options.
+
+| Switch | Physical Room | Zones and authority |
+| --- | --- | --- |
+| `DESTINATION_SPHERE` | `timechain-sphere` | Exterior and all ten interiors. Shared queue, PINs, attempt limits, passes and occupants. |
+| `DESTINATION_STUDIO` | `dsb-studio` | Studio only. The host allowlist, seat, discussion and presentation rules remain local. |
+| `DESTINATION_ARCADE` | `arcade` | Hall, ghost hallway and arena, Block Frenzy. Preserves the crossing and keeps indoor cabinets, hockey and Block Frenzy roles together. Outdoor cabinets remain on the island. |
+
+The edge selects the island home. That home serializes requests for an account
+and stamps a private forward with the observed lease revision. The destination
+checks the revision, capacity and drain before releasing the source. It commits
+the new physical name against that same revision before opening the socket.
+Stale forwards and competing moves fail. A lost reply goes through admission
+again at the recorded owner. Each venue still has 32 seats. Drain old occupants,
+games and grants before changing modes. Test actual scene handoff, browser
+reconnects, voice, presentation and role revocation before enabling a venue.
 
 **Count capacity separately.** The island's 32 movement slots cover all rows
 marked **I** together. **A** is the aquarium's separate 32, including suites.
@@ -213,7 +233,7 @@ for seat validity across every movement owner.
 5. **Protect stage and door privileges.** Studio's 39 seat anchors are geometry.
    Test allowlisted host transfer, suspension, invitation and revoke, presentation
    and screen permissions, discussion mode, wallets and separately opted-in listeners.
-   In partitioned and draining staging, shared Conference Room entry stays closed.
+   Without the shared Sphere owner, numbered staging closes Conference Room entry.
    A second island home would otherwise see an empty lock map, permit entry and
    provide another PIN attempt budget. Drain visitors before changing modes.
    Reopening requires one authority for every occupant, PIN, attempt and pass.

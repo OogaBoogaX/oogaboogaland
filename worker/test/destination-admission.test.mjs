@@ -24,9 +24,9 @@ const host = async (overrides = {}) => {
   };
   const env = { ENVIRONMENT: "staging", DESTINATION_ADMISSION: "1", ...overrides, ROOM: { getByName: name => rooms.get(name) } };
   const context = {
-    ...protocol, ...studio, CAST_ROWS: [], sfuClient: () => null, URL, crypto, Map, Set, Date, console,
+    ...protocol, ...studio, CAST_ROWS: [], sfuClient: () => null, URL, Request, Headers, crypto, Map, Set, Date, console,
     // The shared #1485 build also constructs the aquarium's edge lease adapter.
-    splitIsland: () => true, socketHome: () => ({ deadline: () => Infinity,
+    splitIsland: () => true, venueName: name => name === "emberden-aquarium", socketHome: () => ({ deadline: () => Infinity,
       verify() { assert.fail("refused crossing reached the aquarium"); } }),
     DurableObject: class { constructor(ctx, env) { this.ctx = ctx; this.env = env; } },
     WebSocketRequestResponsePair: class {},
@@ -86,6 +86,91 @@ const browser = () => {
   };
   return { sockets, net: BL.net, timers, fire };
 };
+
+test("contract: two authenticated island homes use one Sphere PIN, retain its pass and follow the same Studio and Arcade", async () => {
+  const { start } = await host({ MOVEMENT_HOST: "partitioned", DESTINATION_CASINO: "1",
+    DESTINATION_SPHERE: "1", DESTINATION_STUDIO: "1", DESTINATION_ARCADE: "1" });
+  const homes = new Map(), seats = new Map(), offers = [];
+  const verified = id => ({ id, login: "player-" + id, contributor: true, seat: { ...seats.get(id) } });
+  const seat = {
+    changed() {}, deadline: () => Infinity, canEnter: () => true,
+    async move(who, destination) {
+      const s = seats.get(who.id);
+      if (s.revision !== who.seat.revision) return false;
+      s.source = destination; s.revision++;
+      who.seat = { ...s };
+      return true;
+    }
+  };
+  for (const name of ["island:1", "island:2", "timechain-sphere", "dsb-studio", "arcade"]) {
+    const r = await start(name);
+    r.socketHome = seat;
+    homes.set(name, r);
+    const offer = r.departureOffer.bind(r);
+    r.departureOffer = (id, arrival) => { offers.push(name); return offer(id, arrival); };
+    if (name.startsWith("island:")) r.islandName = name;
+    // Replace only the edge identity lookup. The real coordinator forwards
+    // requests to the destination's ordinary reserve and accept path.
+    else r.fetch = request => r.acceptPlayer(request, verified(Number(request.headers.get("x-player-id"))));
+  }
+  const sphere = homes.get("timechain-sphere"), arcade = homes.get("arcade");
+  const enter = async (id, address) => {
+    const home = id === 6 ? 1 : 2;
+    if (!seats.has(id)) seats.set(id, { id, home, revision: 1, source: "island:" + home, until: Date.now() + 60000 });
+    const request = new Request(address, { headers: { "x-player-id": String(id), "x-transfer-revision": "forged" } });
+    const res = await homes.get("island:" + home).joinRoom(request, verified(id));
+    assert.equal(res.status, 101);
+    return res.webSocket.peer;
+  };
+  const send = (room, ws, msg) => room.handleMessage(ws, JSON.stringify(msg));
+  const { net, sockets } = browser();
+  const travel = async (where, prefix) => {
+    if (where) net.setZone(where);
+    const s = sockets.at(-1), ws = await enter(6, s.url);
+    const welcome = ws.sent.find(m => m.t === "welcome");
+    assert.ok(welcome.connectionToken.startsWith(prefix));
+    s.receive(welcome);
+    return ws;
+  };
+  const first = await travel(null, "");
+  await send(homes.get("island:1"), first, { t: "zone", name: "sphere-0" });
+  assert.equal(homes.get("island:1").players.get(6).zone, "outside");
+  const a = await travel("sphere", "sphere:");
+  assert.equal(net.state.privateDoorClosed, false);
+  sphere.players.get(6).body = "player-6";
+  await send(sphere, a, { t: "zone", name: "sphere-0" });
+  await send(sphere, a, { t: "door", op: "lock", room: 0, pin: "2468" });
+  const b = await enter(7, "https://island.invalid/room?room=timechain-sphere");
+  assert.deepEqual(b.sent.find(m => m.t === "welcome").locks, [0]);
+  sphere.players.get(7).body = "player-7";
+  const room0 = { t: "zone", name: "sphere-0" };
+  await send(sphere, b, room0);
+  assert.equal(b.sent.at(-1).reason, "locked");
+  await send(sphere, b, { t: "door", op: "try", room: 0, pin: "2468" });
+  await send(sphere, b, room0);
+  assert.equal(sphere.players.get(7).zone, "sphere-0");
+  assert.equal(sphere.roomLocks.get(0).passes.has(7), false);
+  for (const z of ["none", "sphere-0", "sphere"]) net.setZone(z);
+  assert.equal(sockets.length, 2);
+  const stale = new Request("https://island.invalid/room?room=arcade", { headers: { "x-transfer-revision": "1" } });
+  assert.equal((await arcade.acceptPlayer(stale, verified(6))).status, 409);
+  const studio = await travel("dsb-studio", "studio:");
+  const live = homes.get("dsb-studio");
+  await send(live, studio, { t: "zone", name: "dsb-studio" });
+  await send(live, studio, { t: "zone", name: "sphere-0" });
+  assert.equal(live.players.get(6).zone, "dsb-studio");
+  assert.equal(live.players.get(6).studioSeat, undefined);
+  const hall = await travel("arcade.hall", "arcade:");
+  for (const name of ["arcade.hall", "ghost-arena", "block-frenzy"]) {
+    net.setZone(name);
+    await send(arcade, hall, { t: "zone", name });
+    assert.equal(arcade.players.get(6).zone, name);
+  }
+  assert.equal(sockets.length, 4);
+  await travel("outside", "");
+  assert.equal(seats.get(6).source, "island:1");
+  assert.deepEqual(offers, ["island:1", "island:2", "timechain-sphere", "dsb-studio", "arcade"]);
+});
 
 test("rule: a second island home cannot bypass the Conference Room lock or restore its private occupants", async () => {
   for (const MOVEMENT_HOST of ["partitioned", "drain"]) {

@@ -77,6 +77,22 @@ const NO_WORLD = Object.freeze({ on: false, changed() {}, tick() {}, watch: () =
 // These deadlines stop the visitor waiting. A delayed release can still reach
 // the other Room, so it also needs a short-lived, single-use departure ticket.
 const ADMISSION_MS = 3000;
+// The page can request only a named entrance. It cannot choose a numbered
+// island, a private Sphere room, a Studio seat or an Arcade role this way.
+const VENUES = new Map([
+  ["timechain-sphere", ["DESTINATION_SPHERE", "sphere:"]],
+  ["dsb-studio", ["DESTINATION_STUDIO", "studio:"]],
+  ["arcade", ["DESTINATION_ARCADE", "arcade:"]]
+]);
+const venueZone = zone => {
+  if (zone === DOOR_ZONE || DOOR_ROOM.test(zone)) return "timechain-sphere";
+  if (zone === STUDIO_ZONE) return "dsb-studio";
+  const group = BLEND.group(zone);
+  return group === "arcade" || group === "ghost-arena" || group === "block-frenzy" ? "arcade" : null;
+};
+const VENUE_MESSAGES = new Set(["site-roster-resync", "back", "body", "zone", "pose", "hp", "visible", "mute", "call",
+  "chat", "pm", "react", "hand", "link", "link-all", "shot", "swing"]);
+const ARCADE_MESSAGES = new Set(["cabinet", "hockey", "bf", "blend"]);
 async function admissionReply(call, wait = ADMISSION_MS) {
   let timer;
   const deadline = new Promise((_, reject) => {
@@ -152,6 +168,9 @@ export class Room extends DurableObject {
     this.partitionedIsland = !this.copy && env.ENVIRONMENT === "staging" &&
       (env.MOVEMENT_HOST === "partitioned" || env.MOVEMENT_HOST === "drain");
     this.venueUnavailable = this.partitionedIsland && !this.splitCasino;
+    this.venue = VENUES.has(ctx?.id?.name) ? ctx.id.name : null;
+    this.venues = this.partitionedIsland && this.arrivals
+      ? [...VENUES.keys()].filter(name => env[VENUES.get(name)[0]] === "1") : [];
     this.departures = this.arrivals ? new Map() : null;
     this.crossings = this.arrivals ? { attempts: 0, recovered: 0, reconciled: 0, conflicts: 0, failed: 0 } : null;
     this.chat = chatLog();
@@ -313,7 +332,7 @@ export class Room extends DurableObject {
     // An upgrade may wake a socket inside the previous island's private room.
     // Retire its presence and media before rebuilding locks or replaying passes.
     if (this.partitionedIsland) for (const p of this.players.values()) {
-      if (this.privateDoorClosed(this.roomOf(p.zone))) this.evict(p, "venue-unavailable");
+      if (this.privateDoorClosed(this.roomOf(p.zone)) || this.wrongVenue(p.zone)) this.evict(p, "venue-unavailable");
       else if (p.door && p.door.dir === "in" && this.privateDoorClosed(p.door.room)) {
         p.door = null;
         this.send(p.ws, { t: "door", op: "denied", reason: "unavailable" });
@@ -460,7 +479,7 @@ export class Room extends DurableObject {
     if (source) return;
     // The Commons and Online Oogas for Ooga Chat's contributors, without positions (room-commons.js).
     commonsRoom.relay(this, msg);
-    if (msg.t === "chat" && !this.copy && !this.aquarium && !this.casino && this.env?.ROOM) {
+    if (msg.t === "chat" && !this.copy && !this.aquarium && !this.casino && !this.venue && this.env?.ROOM) {
       this.background(this.env.ROOM.getByName("emberden-aquarium").publicLine(msg));
       if (this.splitCasino) this.background(this.env.ROOM.getByName("emberden-casino").publicLine(msg));
     }
@@ -964,13 +983,20 @@ export class Room extends DurableObject {
   }
 
   lockedRooms() {
-    if (this.partitionedIsland) return LOCKABLE_ROOMS;
+    if (this.partitionedIsland && !this.venues.includes("timechain-sphere")) return LOCKABLE_ROOMS;
     return [...this.roomLocks.keys()].sort((a, b) => a - b);
   }
 
   // A PIN or attempt budget in one island home cannot protect a second home.
   privateDoorClosed(room) {
-    return this.partitionedIsland && LOCKABLE_ROOMS.includes(room);
+    return this.partitionedIsland && this.venue !== "timechain-sphere" && LOCKABLE_ROOMS.includes(room);
+  }
+
+  wrongVenue(zone) {
+    if (zone === "none") return false;
+    const name = venueZone(zone);
+    if (this.venue) return this.venue !== name || !this.venues.includes(name);
+    return !!name && this.venues.includes(name);
   }
 
   // A locked room lets in whoever is holding a pass; everyone else needs the PIN.
@@ -1222,7 +1248,8 @@ export class Room extends DurableObject {
 
     if (this.casino && !this.splitCasino || this.aquarium && this.venueUnavailable)
       return new Response("Casino unavailable", { status: 503 });
-    if (this.copy || this.aquarium || this.casino || !this.env.ROOM) return this.acceptPlayer(request, who);
+    if (this.venue && !this.venues.includes(this.venue)) return new Response("Venue unavailable", { status: 503 });
+    if (this.copy || this.aquarium || this.casino || this.venue || !this.env.ROOM) return this.acceptPlayer(request, who);
 
     // Serialize upgrades for this account only, including the peer's admission.
     // No seat or resume token survives in the other room. The destination owns
@@ -1237,6 +1264,21 @@ export class Room extends DurableObject {
   async joinRoom(request, who, prior) {
     if (prior) try { await prior; } catch { /* the next upgrade can still proceed */ }
     const params = new URL(request.url).searchParams;
+    if (prior && this.socketHome && !await this.socketHome.verify(who, request.headers))
+      return new Response("Admission expired", { status: 503 });
+    if (who.seat?.source) {
+      const headers = new Headers(request.headers);
+      headers.set("x-transfer-revision", String(who.seat.revision));
+      request = new Request(request.url, { headers });
+    }
+    const name = params.get("room");
+    if (VENUES.has(name)) {
+      if (params.has("zone") || params.getAll("room").length !== 1) return new Response("Ambiguous venue", { status: 400 });
+      if (!this.venues.includes(name) || !who.seat?.source) return new Response("Venue unavailable", { status: 503 });
+      const destination = this.env.ROOM.getByName(name);
+      if (!await admissionReply(destination.destinationReady(name))) return new Response("Venue unavailable", { status: 503 });
+      return admissionReply(destination.fetch(request), 12000);
+    }
     if (this.venueUnavailable && (params.get("room") === "emberden-casino" || params.get("zone") === "emberden-aquarium"))
       return new Response("Casino unavailable", { status: 503 });
     if (this.splitCasino && params.get("room") === "emberden-casino") {
@@ -1258,6 +1300,7 @@ export class Room extends DurableObject {
   }
 
   destinationReady(kind = "aquarium") {
+    if (VENUES.has(kind)) return this.venue === kind && this.venues.includes(kind) && !!this.socketHome;
     if (kind === "casino") return this.casino && this.splitCasino;
     return this.aquarium && !!this.arrivals && this.splitCasino === (kind === "split");
   }
@@ -1301,13 +1344,19 @@ export class Room extends DurableObject {
     return !this.players.has(id) && !this.arrivals.has(id) && !this.departures.has(id);
   }
 
-  async leaveSource(id, arrival, home) {
-    // The authenticated edge serializes all three destinations at the same island
-    // home. Ask all other candidates before releasing any. Never guess a winner.
+  async leaveSource(id, arrival, home, sourceName, destination) {
+    // The authenticated lease identifies the only possible source. Older
+    // aquarium and casino pilots without a directory retain their peer checks.
     const peers = [];
-    if (this.aquarium || this.casino) peers.push(home);
-    if (!this.aquarium) peers.push("emberden-aquarium");
-    if (this.splitCasino && !this.casino) peers.push("emberden-casino");
+    if (sourceName) {
+      if (sourceName === destination) return true;
+      if (sourceName !== home && sourceName !== "emberden-aquarium" && sourceName !== "emberden-casino" && !VENUES.has(sourceName)) return false;
+      peers.push(sourceName);
+    } else {
+      if (this.aquarium || this.casino) peers.push(home);
+      if (!this.aquarium) peers.push("emberden-aquarium");
+      if (this.splitCasino && !this.casino) peers.push("emberden-casino");
+    }
     const offers = await Promise.all(peers.map(name => admissionReply(this.env.ROOM.getByName(name).departureOffer(id, arrival))));
     if (offers.includes("replaced")) return "replaced";
     const index = offers.findIndex(offer => offer !== null);
@@ -1349,7 +1398,15 @@ export class Room extends DurableObject {
       if (!Number.isInteger(n) || n < 1 || n > 32 || !(who.seat.until > Date.now()))
         return new Response("Admission expired", { status: 503 });
       home += ":" + n;
-      if (!this.casino && !this.aquarium && this.islandName !== home) return new Response("Wrong home", { status: 409 });
+      if (!this.casino && !this.aquarium && !this.venue && this.islandName !== home) return new Response("Wrong home", { status: 409 });
+    }
+    const destination = this.venue || (this.aquarium ? "emberden-aquarium" : this.casino ? "emberden-casino" : home);
+    const source = who.seat?.source;
+    if (this.venues.length && !source) return new Response("Missing admission authority", { status: 503 });
+    if (source) {
+      if (destination !== home && request.headers.get("x-transfer-revision") !== String(who.seat.revision))
+        return new Response("Stale upgrade", { status: 409 });
+      if (!this.socketHome?.canEnter(who, destination)) return new Response("Venue draining", { status: 503 });
     }
     // The crossing's first resume key is known to the page before it dials.
     // A lost welcome can then reclaim a half-open or restored destination.
@@ -1374,12 +1431,14 @@ export class Room extends DurableObject {
     if (used >= MAX_PLAYERS) return this.openPlayer(request, who, "full");
     this.arrivals.add(who.id);
     try {
-      const released = await this.leaveSource(who.id, arrival, home);
+      const released = await this.leaveSource(who.id, arrival, home, source, destination);
       if (released !== true) {
         this.crossings.conflicts++;
         if (released === "replaced") return this.openPlayer(request, who, "replaced");
         return new Response("Source changed", { status: 409 });
       }
+      if (source && !await admissionReply(this.socketHome.move(who, destination)))
+        return new Response("Stale admission", { status: 409 });
       return await this.openPlayer(request, who, null, arrival);
     } catch (error) {
       this.crossings.failed++;
@@ -1441,6 +1500,7 @@ export class Room extends DurableObject {
     const spawn = spawnPoint(this.spawnSlot++);
     const p = this.record(server, { ...who, connectionToken: this.connectionToken(), resumeKey: arrival || crypto.randomUUID(), body: null, x: this.aquarium ? 34.15 : spawn.x, y: this.aquarium ? -7.8 : 0, z: this.aquarium ? -36.5 : spawn.z, yaw: spawn.yaw });
     if (this.casino) p.zone = "emberden";
+    if (this.venue) p.zone = this.venue === "timechain-sphere" ? DOOR_ZONE : "none";
     if (this.arrivals) p.nextArrival = crypto.randomUUID();
     const kept = this.pmAccounts.get(p.id);
     if (kept) p.pm.blocked = kept.blocked.slice();
@@ -1476,6 +1536,7 @@ export class Room extends DurableObject {
   }
 
   connectionToken() {
+    if (this.venue) return VENUES.get(this.venue)[1] + crypto.randomUUID();
     return (this.aquarium ? "aquarium:" : this.casino ? "casino:" : "") + crypto.randomUUID();
   }
 
@@ -1490,6 +1551,9 @@ export class Room extends DurableObject {
     const shared = [...(this.env?.EQUIPMENT_ENABLED === "1" ? ["equipment-v1"] : []), ...(this.catalog.enabled ? ["character-catalog-v1"] : []), ...(this.inspect.on ? [INSPECT_FEATURE] : [])];
     // A copy offers exactly these; a check pins them, so an island feature never reaches a copy by default.
     const copied = this.copy && [...callFeatures(this.env), REACT_FEATURE, HAND_EMOJI_FEATURE, DANCE_FEATURE, ...copyRoom.cloudFeatures(this), ...shared, COPY_FEATURE];
+    const localVenue = this.venue && [DANCE_FEATURE, CHAT_FEATURE, ...callFeatures(this.env), PM_FEATURE, REACT_FEATURE,
+      HAND_EMOJI_FEATURE, LINK_FEATURE, ...shared, ...(this.venue === "timechain-sphere" ? ["door", ROOM_LOCK_FEATURE] :
+        this.venue === "arcade" ? [CABINETS.FEATURE, "hockey-v4", BLOCK.FEATURE] : [])];
     this.send(server, { t: "welcome", you: this.view(p), players: others, connectionToken: p.connectionToken, resume: p.resumeKey, ...(resumed ? { resumed: true } : {}), tickHz: TICK_HZ, now: Date.now(), loopEpoch: this.loopEpoch, host: this.hostId, followers: this.followers, crew: this.crewFollowers, locks: this.lockedRooms(),
       ...(this.aquarium || this.casino ? { features: [DANCE_FEATURE, CHAT_FEATURE, ...callFeatures(this.env), PM_FEATURE, REACT_FEATURE, HAND_EMOJI_FEATURE, LINK_FEATURE, ...shared] }
         : copied ? { features: copied } : { features: [PROP_FEATURE, tessQueue.FEATURE, CABINETS.FEATURE, CABINETS.OUTDOOR_FEATURE, "door", ROOM_LOCK_FEATURE, DANCE_FEATURE, CHAT_FEATURE, ...callFeatures(this.env), ...chatMembersRoom.features(this), PM_FEATURE, CHALK_FEATURE, "hockey-v4", BLOCK.FEATURE, duel.FEATURE, REACT_FEATURE, HAND_EMOJI_FEATURE, LINK_FEATURE, ...audienceRoom.features(this), ...(copyRoom.copies(this.env) ? [TRAVEL_FEATURE] : []), ...shared] }),
@@ -1498,7 +1562,9 @@ export class Room extends DurableObject {
       // A copy says whose and of what; the island, who is away in one.
       ...(this.arrivals ? { nextArrival: p.nextArrival } : {}),
       ...(this.splitCasino ? { splitCasino: true } : {}),
-      ...(this.partitionedIsland ? { privateDoorClosed: true } : {}),
+      ...(localVenue ? { features: localVenue } : {}),
+      ...(this.venues?.length ? { venues: this.venues, destination: this.venue } : {}),
+      ...(this.partitionedIsland && !this.venues.includes("timechain-sphere") ? { privateDoorClosed: true } : {}),
       ...(this.copy ? { copy: { chat: this.copy.chat, zone: this.copy.zone } } : { ...copyRoom.awayWelcome(this), ...chatMembersRoom.welcome(this) }) });
     if (this.copy) copyRoom.welcome(this, p);
     else {
@@ -1510,6 +1576,9 @@ export class Room extends DurableObject {
       } else if (this.casino) {
         this.showRollers(p);
         this.showExhibits(p);
+      } else if (this.venue) {
+        if (this.venue === "arcade") this.sendCabinets(server);
+        if (this.venue === "dsb-studio" && p.zone === STUDIO_ZONE) this.sendStudio(p);
       } else {
         this.sendCabinets(server);
         this.send(server, { t: "chalk-board", marks: this.chalk.marks, editor: this.chalkEditor ? this.chalkEditor.id : 0 });
@@ -1683,6 +1752,8 @@ export class Room extends DurableObject {
     if (typeof message !== "string") {
       // Copies and the aquarium relay no NPC, prop or game frames.
       if (this.copy || this.aquarium || this.casino) return;
+      if (this.venue && (this.venue !== "arcade" || !(message instanceof ArrayBuffer) ||
+          message.byteLength < 4 || new DataView(message).getUint32(0, true) !== BLOCK.MAGIC)) return;
       if (message instanceof ArrayBuffer && message.byteLength >= 4 && new DataView(message).getUint32(0, true) === BLOCK.MAGIC) block.frame(this, p, message);
       else if (message instanceof ArrayBuffer && message.byteLength >= 4 && new DataView(message).getUint32(0, true) === GHOST_MAGIC) return; // HALLOWEEN: a page from before the hunt ran on the server (game-host.js)
       else if (message instanceof ArrayBuffer && message.byteLength >= 4 && new DataView(message).getUint32(0, true) === PROP_MAGIC) this.propFrame(p, message);
@@ -1702,6 +1773,14 @@ export class Room extends DurableObject {
     // Crossing sea level requires a new socket. A zone message cannot move a player between objects.
     if (this.aquarium && !AQUARIUM_MESSAGES.has(msg.t)) return;
     if (this.casino && !CASINO_MESSAGES.has(msg.t)) return;
+    if (this.venue && !VENUE_MESSAGES.has(msg.t) && !(this.venue === "timechain-sphere" && msg.t === "door") &&
+        !(this.venue === "dsb-studio" && msg.t === "studio") && !(this.venue === "arcade" && ARCADE_MESSAGES.has(msg.t))) return;
+    if (this.venues?.length) {
+      if (msg.t === "zone" && this.wrongVenue(msg.name)) return;
+      if (msg.t === "door" && this.venues.includes("timechain-sphere") && this.venue !== "timechain-sphere") return;
+      if (msg.t === "studio" && this.venues.includes("dsb-studio") && this.venue !== "dsb-studio") return;
+      if ((msg.t === "bf" || msg.t === "hockey") && this.venues.includes("arcade") && this.venue !== "arcade") return;
+    }
     if ((this.splitCasino || this.venueUnavailable) && msg.t === "zone" && BLEND.group(msg.name) === "emberden") return;
     if (msg.t === "zone" && /^emberden-(?:aquarium|p[1-6])$/.test(msg.name)) return;
     if (this.copy && copyRoom.refuses(this, msg)) return;
