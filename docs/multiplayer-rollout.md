@@ -1,0 +1,164 @@
+# Multiplayer rollout record
+
+Keep the decision log on [#1480](https://github.com/OogaBoogaX/oogaboogaland/issues/1480).
+[#1491](https://github.com/OogaBoogaX/oogaboogaland/issues/1491) defines the staging sequence.
+**All gates start on hold.** This is a local review aid. It cannot launch traffic, enable a feature,
+grant permissions, change a deployment, publish a claim or verify the contents of a linked artifact.
+
+## Prepare a record
+
+Use a fresh private working directory outside the repository. The example creates a blank record.
+Keep completed records in the approved evidence store. Post only reviewed aggregate summaries and
+references on #1480.
+
+```sh
+records=$(mktemp -d)
+node scripts/multiplayer-rollout.mjs --template 0 > "$records/0.json"
+node scripts/multiplayer-rollout.mjs "$records/0.json"
+```
+
+The blank record returns `hold`. Generate each subsequent template with its gate number (0 through 5).
+After recording the first two reviews, check both together with
+`node scripts/multiplayer-rollout.mjs "$records/0.json" "$records/1.json"`.
+Always supply the complete chain from zero in order, one local JSON file per gate, up to 1 MiB each.
+Run the local contract checks with `node --test scripts/multiplayer-rollout.test.mjs`.
+
+| Exit when checking records | Decision | Operator action |
+| --- | --- | --- |
+| 0 | advance | The submitted chain supports a reviewed technical step. Obtain permissions for the next one independently. |
+| 1 | hold | Leave the existing proven path in place. Check missing or inconsistent fields, file format, links, prerequisites and review decisions. |
+| 2 | revert | Stop the attempt and follow the recorded recovery procedure. Preserve the failure timeline. |
+
+The output lists fields under `missing` and `breaches`. A reported failure takes precedence over incomplete
+fields in a readable chain. Malformed files or an invalid number of files stop assessment. Respond to live
+incidents immediately even if the record is incomplete. Never erase a failed run. Archive it, link its
+remediation, then submit a fresh attempt and repeat dependent reviews when assumptions change.
+
+## Before any traffic
+
+1. Identify the exact page and Worker revisions, staging region list, topology, per-owner seat cap,
+   unsigned 32-bit seed, update strategy, rollback owner (an on-call role), flags, stop conditions
+   and resource ceilings. Set `environment` to `staging`. Document how the operator can stop admissions
+   and end machines, grants and media if the controller disappears. Hold if any required control is absent.
+2. Get separate dated references for the operator's test scope, authorized spend, data handling and
+   maintainer-approved thresholds. Include the exact case targets, device list, sampling window, failure
+   criteria and budgets in the approved plan. Confirm authorization for real media and account quotas.
+   A zero-cost estimate still needs a spending decision. Verify the approvals against the submitted
+   values and actual build before relying on them. A syntactically valid reference proves no authority.
+3. Use UTC seconds such as `2026-12-01T10:00:00Z`. Approval times must precede `startedAt`. Record the
+   end of cleanup in `finishedAt` and review afterwards. Copy the preceding review reference into
+   `previousReview` (null at gate 0). Start after that review. Gate 5 needs a separate `thousandRun`
+   approval after the gate 4 review, distinct from that review and the operator approval.
+4. Use an HTTPS artifact path without credentials or a `sha256:` digest followed by 64 lowercase hex
+   digits. Maintain an access-controlled digest index. Use distinct review links and a unique #1482
+   `runId` per case. Never include secrets, signed URLs, account or session identifiers, pair histories,
+   IP addresses, raw audio or packet captures. Follow [privacy.md](privacy.md).
+
+## What to prove
+
+The table describes future exercises. Keep every untested capability disabled or on its last proven
+path. Each drill needs an explicit result and evidence. For controls outside the active scope, show
+the disabled or existing path under the corresponding fault. Hold if evidence is unavailable.
+
+| Gate and cases | Workload and evidence |
+| --- | --- |
+| 0 · `baseline` | Confirm #1481 counters, #1482 isolation, expiry, independent stop and cleanup, and #1490 budgets. Exercise ordinary movement, a crowded pile, reconnect holds, a full room and a drain to empty. Compare simulated signaling against actual media with controlled synthetic speech. |
+| 1 · `twoRooms` | Move once across sea level and back. Check #1483 roster counts above and below, #1484 mutual links, revocation and private isolation, and #1489 audio under present limits. Get OC and casino owner sign-off. This step can proceed before movement sharding. |
+| 2 · `twoOwners` | Keep 32 hard seats per owner. Use two observers and one driver. Fill to one free seat and race reservations. Exercise #1485 transfer and #1486 delivery through host loss, cold wake, a stale snapshot, failure before commit and a lost acknowledgement afterwards. Verify one live driver, accessible travel and restored voice. |
+| 3 · `distributed`, `pile` | Match workloads and seed across layouts. Pack at least 200 into the pile region. Exercise moving boundaries, overlapping owners, #1487 prop contention and duel consent, #1488 destinations and hearing across owners. Verify table continuity under #1025 and live-hand recovery under #962. |
+| 4 · `distributed`, `hubConcentration` | Sustain at least 500 live signed-in sessions in each layout. Include bursts, crossings, a reconnect surge, a busy venue, directory and relay outages, a realtime deploy and a quiet drain. Measure degradation and remaining device, backend and spend headroom. |
+| 5 · `thousand` | Independently run at least 1,000 live sessions. Verify directory and relay, current account quotas, real SFU traffic, budget, largest hot region and admission above the supported load. An orderly refusal must preserve admitted sessions. |
+
+For gates 3 and 4 the crowded case must have a larger hot region in both the plan and the result.
+Use a meaningful difference pre-approved with maintainers. Site totals alone cannot establish a dense
+gathering, and a 500-session result cannot support a 1,000-session statement.
+
+## Measure the same thing twice
+
+Set `target` before each attempt and record `actual` for the same sustained observation interval.
+Each actual count must reach its target. Use one observing phone in the selected region at a time,
+and report the conservative supported counts across the required phone matrix. Preserve per-device
+results and simultaneous observations in case evidence. Combining unrelated peaks invalidates the case.
+Quiet, isolated, empty and failure intervals belong in the drill evidence alongside that loaded interval.
+
+| Field | Count during the observation |
+| --- | --- |
+| `signedIn` | Concurrent distinct admitted signed-in players, excluding duplicate tabs and reconnect holds. |
+| `hotRegion` | Players in the busiest defined physical region across all its owners, including the observing phone. Record the boundary in the topology. |
+| `voiceSessions` | Distinct signed-in players connected to voice across the site, including the listening phone. |
+| `talkers` | Concurrent active speech publishers among those sessions. |
+| `receivedStreams` | Distinct authorized remote players whose microphone media actually arrives at that phone. Count a player once even across overlapping subscriptions. Linked players can be elsewhere and quiet tracks can still arrive. |
+| `visible` | Distinct remote live players from this region drawn on that phone, including recognizable reduced-detail models. Exclude self, ghosts, NPCs, hidden and culled bodies. |
+| `interactive` | Visible remote players with verified targeting and permitted interactions on that phone. Exclude purely visual representations. |
+
+The observation needs at least one remote interactive player, an incoming stream and active speech.
+These are consistency checks. Set product targets explicitly. For example, seeing 199 others at the
+pile requires a target of 199 visible and independent phone results. Report missing, culled, reduced
+detail and fully interactive bodies separately. Measure eligibility, subscriptions, arrival, intelligible
+playback, mute, first syllables and overlapping speech independently. A low stream count cannot establish
+that everyone heard everyone. Reject any optimization that changes who can hear whom or degrades quality.
+
+Record milliseconds as ordered `p95`, `p99`, `worst` values. Include sample sizes, network, browser,
+physical phone models, power state, quality tier and controlled speech conditions in `phoneMatrix`.
+The template seeds discussion values from #645. Maintainers must confirm all limits before testing.
+
+| Measurement | Comparison |
+| --- | --- |
+| Server tick lateness, mirrored movement age, explicit Join to controls | p95 strictly below the confirmed limits (initial suggestions 50, 400, 2,000 ms). Set `joinOffered` false and leave `joinMs` null when Join is absent. |
+| Local input to response and frame time on each named phone | p95 at or below the approved limits. No defaults. |
+| In-range audio interruption | Worst gap at or below the approved limit. Any ordinary transfer that restarts audio fails independently. |
+| Forced realtime reset | Worst restoration time for each of the two observed links and voice separately, at or below the agreed bounds (initial suggestions 30 s for each link and 90 s for voice). |
+| Cost | Total gate spend `runUsd` and projected `monthlyUsd` each at or below their own ceiling. |
+
+Attach #1490's dated price assumptions, allowance allocation, scenario mix, marginal spend and
+monthly forecast in `monthlyProjection`. Link `rawUnits` to the reconciliation by case and `runId`
+with `playerHours`, `objectRequests`, `durationGBs`, `workerRequests`, `cpuMs`, `voiceGB`, `vmHours`,
+`transferUsd` and `otherUsd`. Include setup, retries, drain and cleanup. Check budgets continuously
+during a run. The local record is retrospective.
+
+## Rehearse recovery before promotion
+
+Record actual switch states as `off`, `current`, `shadow` or `canary`. These fields describe the
+implementation under test. They do not create switches. In `canaryScope` document the server-side
+allowlist, expiry and excluded destinations without private membership details. In `rollbackProcedure`
+record the role authorized for each switch, exact control and last proven value, verification query,
+expected convergence time and escalation route. Rehearse each rollback separately.
+
+| Switch | Contain failure and verify recovery |
+| --- | --- |
+| roster | Stop the new feed, remove stale entries and request a fresh permitted snapshot from the proven source. Check one row per session and private visibility. |
+| voice | Stop new grants, expire uncertain permissions, revoke stale generations and reconcile subscriptions before restoring the proven path. Verify a single publication and no unauthorized playback. |
+| transfers | Stop reservations. Release uncommitted destinations. Query the committed owner after an uncertain acknowledgement and resume there. Never replay a settlement to infer success. |
+| transport | Negotiate the last common protocol, drop stale motion and resnapshot. Preserve ordered control receipts, cap queues and disconnect slow consumers safely. |
+| placement | Freeze new assignments to failing destinations. Retain safe existing owners, capacity and reconnect holds while draining. Reopen admission only after reconciliation. |
+
+- Shadow comparisons must have no authority to mutate, reserve, claim, notify or publish. Reconcile
+  divergence before widening a canary. On a failed room, backlog, storage loss or control outage during
+  travel, bound retries with backoff and jitter. Check replacement tabs, stale grants and revoked accounts.
+- The current [staging](../.github/workflows/cloudflare-staging.yml) and
+  [production](../.github/workflows/cloudflare-production.yml) workflows are manual. A normal Worker
+  release can carry page assets and realtime code together. Record the exact strategy and isolate asset
+  publishes where possible. Test old pages against the new server and new pages against rollback.
+  Negotiate features explicitly and preserve existing permission checks on older servers. In
+  `resetTimeline` identify affected socket classes, counts, reset times and recovery by build.
+- Drain with active games, locked rooms and private sessions. Keep old capacity or stop admissions
+  while owners settle or migrate. Never route hundreds back into one 32-seat room. Reconcile seats,
+  holds, NPC claims, hands, pending payments, receipts and subscriptions before retiring owners.
+- Observe a cold reopen and an extended soak. Verify removal of test identities, sensitive logs, audio,
+  temporary grants, machines, orphan leases and idle relays. Stop on any recorded hazard. For repository
+  checks follow the [failure ledger rules](testing.md).
+
+## Record the decision
+
+Link the largest passing and first failing workloads, failure timeline and any untested boundaries.
+If a failure boundary was never reached within budget, state that explicitly. Keep independent
+[Ooga Chat evidence](https://github.com/OogaBoogaX/oogaboogaland/issues/669) and
+[poker recovery evidence](https://github.com/OogaBoogaX/oogaboogaland/issues/962) in `chatDecision`
+and `pokerDecision`. Record owner decisions even when an integration stays disabled.
+
+Set `review.decision` to `advance`, `hold` or `revert` with a dated review link. Keep `review.capacity`
+and `review.release` individually `deferred` until their own decisions have evidence. A link can
+document refusal. Publish only an independently approved statement on #1480 listing the builds,
+duration, concurrent site population, largest region, visible and interactive limits by phone,
+simultaneous talkers and incoming streams, failures, exclusions and next decision. Keep the visitor
+pilot in #1284 independent of every synthetic result.

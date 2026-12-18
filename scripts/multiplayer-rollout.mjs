@@ -4,13 +4,13 @@ import { readFileSync, statSync } from "node:fs";
 import { pathToFileURL } from "node:url";
 
 const PHASES = [
-  { cases: { baseline: 1 }, drills: ["instrumentation1481", "safety1482", "budget1490", "ordinaryMovement",
+  { cases: { baseline: 2 }, drills: ["instrumentation1481", "safety1482", "budget1490", "ordinaryMovement",
     "crowdedPile", "quietAndEmpty", "fakeVsRealMedia", "reconnectHold", "fullRoom"] },
   { cases: { twoRooms: 2 }, drills: ["singleRosterMove1483", "mutualLinks1484", "privateIsolation",
     "audioAtCurrentLimits1489", "chat669", "casinoOwner"] },
   { cases: { twoOwners: 3 }, drills: ["transfer1485", "delivery1486", "twoObserversAndDriver", "lastSeatRace",
     "hostLoss", "coldWake", "staleSnapshot", "preCommitFailure", "lostCommitAck", "travelAndVoiceRestored"] },
-  { cases: { distributed: 1, pile: 200 }, drills: ["interaction1487", "destinations1488", "movingBoundary",
+  { cases: { distributed: 2, pile: 200 }, drills: ["interaction1487", "destinations1488", "movingBoundary",
     "overlappingOwners", "propAndDuelConflict", "hearing", "tableContinuity1025", "liveHand962"] },
   { cases: { distributed: 500, hubConcentration: 500 }, drills: ["burstJoins", "crossings", "reconnectSurge",
     "busyVenue", "directoryOutage", "relayOutage", "realtimeDeploy", "quietDrain", "degradationAndHeadroom"] },
@@ -121,8 +121,9 @@ export const assess = (records, now = Date.now()) => {
     }
     require(typeof r.joinOffered === "boolean", path + "joinOffered");
     require(r.cases && Object.keys(r.cases).length === Object.keys(phase.cases).length, path + "cases");
-    if (i === 4) for (const k of ["target", "actual"])
-      require(r.cases?.hubConcentration?.[k]?.hotRegion > r.cases?.distributed?.[k]?.hotRegion, path + "hubConcentration." + k);
+    const crowded = i === 3 ? "pile" : i === 4 ? "hubConcentration" : null;
+    if (crowded) for (const k of ["target", "actual"])
+      require(r.cases?.[crowded]?.[k]?.hotRegion > r.cases?.distributed?.[k]?.hotRegion, path + crowded + "." + k);
     for (const [name, minimum] of Object.entries(phase.cases)) {
       const c = r.cases?.[name] ?? {}, prefix = path + name + ".";
       require(label(c.runId) && c.runId === c.runId.trim() && !runs.has(c.runId), prefix + "runId");
@@ -134,9 +135,12 @@ export const assess = (records, now = Date.now()) => {
       }
       for (const key of ["actual", "target"]) {
         const a = c[key] ?? {};
-        require(a.signedIn >= minimum && a.hotRegion >= (name === "pile" ? 200 : 1) && a.hotRegion <= a.signedIn
-          && a.voiceSessions > 0 && a.voiceSessions <= a.signedIn && a.talkers > 0 && a.talkers <= a.voiceSessions
-          && a.receivedStreams > 0 && a.interactive <= a.visible && a.visible <= a.signedIn, prefix + key);
+        // Count remote people at one observing phone, excluding itself. A quiet publisher
+        // can still send media. A linked publisher can be outside the observer's region.
+        require(a.signedIn >= minimum && a.hotRegion >= (name === "pile" ? 200 : 2) && a.hotRegion <= a.signedIn
+          && a.voiceSessions <= a.signedIn && a.talkers > 0 && a.talkers <= a.voiceSessions
+          && a.receivedStreams > 0 && a.receivedStreams < a.voiceSessions
+          && a.interactive > 0 && a.interactive <= a.visible && a.visible < a.hotRegion, prefix + key);
       }
       const metric = (key, samples, ceiling, strict = false, worst = false) => {
         const m = samples ?? {};

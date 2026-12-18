@@ -84,6 +84,24 @@ test("rule: gates require their own observed populations, layouts, evidence and 
   }
 });
 
+test("rule: counts must describe a real listener and interactive remote bodies in the measured crowd", () => {
+  const chain = records(3);
+  const pile = chain[3].cases.pile;
+  // A quiet track and one speaking publisher can both arrive at this listener.
+  pile.target.talkers = pile.actual.talkers = 1;
+  assert.equal(assess(chain).decision, "advance");
+  for (const change of [
+    { visible: 0, interactive: 0 }, { interactive: 0 }, { interactive: 3 },
+    { visible: 200 }, { receivedStreams: 3 }, { voiceSessions: 1 }, { talkers: 4 }
+  ]) {
+    const invalid = structuredClone(chain);
+    for (const key of ["target", "actual"]) Object.assign(invalid[3].cases.pile[key], change);
+    assert.equal(assess(invalid).decision, "hold", JSON.stringify(change));
+  }
+  chain[3].cases.distributed.actual.hotRegion = 200;
+  assert.equal(assess(chain).decision, "hold");
+});
+
 test("rule: strict p95 cutoffs, worst audio gap, both links, voice, phones and budgets gate independently", () => {
   for (const [key, limit] of [["tickLateMs", 50], ["mirrorMs", 400], ["joinMs", 2000]]) {
     const chain = records();
