@@ -102,11 +102,16 @@ export function channel(snapshot, sources, connect, clock = Date.now) {
     }
     if (packets.length) {
       try {
-        const data = pack(packets);
-        socket.send(data);
-        messages++;
-        bytesSent += data.byteLength;
-        batches += packets.length;
+        // Degree eight can put eight forwarded origins plus the sender
+        // itself on a single edge. Preserve the eight-batch wire bound.
+        for (let i = 0; i < packets.length; i += MAX_PACKETS) {
+          const chunk = packets.length <= MAX_PACKETS ? packets : packets.slice(i, i + MAX_PACKETS);
+          const data = pack(chunk);
+          socket.send(data);
+          messages++;
+          bytesSent += data.byteLength;
+          batches += chunk.length;
+        }
       } catch { lost(socket); }
       finally { packets.length = 0; }
     }

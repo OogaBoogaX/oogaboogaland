@@ -1,6 +1,6 @@
 // Private outside movement transport (#1486). Only #1485's committed, confirmed snapshot can
 // construct a stream. No floors, tables or private audiences share this optimization.
-import { publisher, receiver, MAX_BODIES } from "./motion-batches.js";
+import { publisher, receiver, MAX_BODIES, MAX_OWNERS } from "./motion-batches.js";
 import { motionView } from "./motion-interest.js";
 
 const positive = n => Number.isSafeInteger(n) && n > 0;
@@ -13,7 +13,7 @@ function membership(snapshot) {
   const owners = new Map(), ids = new Map();
   let expiresAt = Infinity;
   for (const p of snapshot.members) {
-    if (!positive(p?.id) || ids.has(p.id) || !positive(p.generation) || !positive(p.owner) || p.owner > 32 ||
+    if (!positive(p?.id) || ids.has(p.id) || !positive(p.generation) || !positive(p.owner) || p.owner > MAX_OWNERS ||
         typeof p.session !== "string" || !/^[A-Za-z0-9_-]{16,64}$/.test(p.session) || !positive(p.expiresAt) ||
         p.state !== "active" || p.awaiting !== false || p.zone !== "outside" || p.suite != null || p.pokerVoice != null)
       throw new Error("Invalid outside assignment");
@@ -103,7 +103,7 @@ export function outsideSender(snapshot, owner, open) {
 // poses with a separate delivery cursor per local listener. The caller chooses authorized neighbours.
 export function outsideDestination(snapshot, destination, neighbours) {
   const plan = membership(snapshot);
-  if (!plan.owners.has(destination) || !Array.isArray(neighbours) || neighbours.length > 32)
+  if (!plan.owners.has(destination) || !Array.isArray(neighbours) || neighbours.length > MAX_OWNERS)
     throw new Error("Invalid destination");
   const shared = new Map(), views = new Map();
   let revision = 0;

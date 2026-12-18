@@ -29,14 +29,15 @@ export function unpack(buffer, sources, epoch) {
   const count = packed ? d.getUint8(1) : 1;
   if (packed && count < 2 || count > MAX_PACKETS || count > sources.length) return null;
   const packets = [];
-  let at = packed ? 2 : 0, seen = 0;
+  let at = packed ? 2 : 0, seen = 0, upper = 0;
   for (let i = 0; i < count; i++) {
     if (at + HEADER > d.byteLength || d.getUint8(at) !== MOTION_VERSION ||
         d.getFloat64(at + 4, true) !== epoch) return null;
     const origin = d.getUint8(at + 1), bit = 1 << (origin - 1);
     const rows = d.getUint16(at + 2, true), end = at + HEADER + rows * ROW;
-    if (seen & bit || !sources.includes(origin) || rows > 32 || end > d.byteLength) return null;
-    seen |= bit;
+    if ((origin <= 32 ? seen : upper) & bit || !sources.includes(origin) || rows > 32 || end > d.byteLength) return null;
+    if (origin <= 32) seen |= bit;
+    else upper |= bit;
     packets.push({ origin, data: packed ? buffer.slice(at, end) : buffer });
     at = end;
   }

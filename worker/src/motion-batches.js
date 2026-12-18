@@ -3,7 +3,7 @@
 // movement goes here. Neither the island Worker nor its clients negotiate this prototype yet.
 import { BOUND_XZ, BOUND_Y_MIN, BOUND_Y_MAX, NOWHERE, ZONE_NAME, seenTogether, pokerSuites, poseTier, POSE_HELD } from "./protocol.js";
 
-export const MOTION_VERSION = 1, MAX_BODIES = 1000;
+export const MOTION_VERSION = 1, MAX_BODIES = 1000, MAX_OWNERS = 64;
 const HEADER = 16, ROW = 21, BASE = 0x80000000;
 const REPAIR_MS = 250, KEYFRAME_MS = 2000, MAX_REPAIRS = 3;
 const positive = n => Number.isSafeInteger(n) && n > 0;
@@ -25,7 +25,7 @@ export const subscription = (epoch, listener, grants) => {
   for (const p of grants) {
     if (!validScope(p) || p.admitted !== true || p.id === listener.id || p.frame !== listener.frame
         || !seenTogether(listener.zone, p.zone) || !pokerSuites.together(listener, p)) continue;
-    if (!positive(p.generation) || !positive(p.owner) || p.owner > 32 || ids.has(p.id))
+    if (!positive(p.generation) || !positive(p.owner) || p.owner > MAX_OWNERS || ids.has(p.id))
       throw new RangeError("Invalid motion owner");
     ids.add(p.id);
     let group = owners.get(p.owner);

@@ -204,9 +204,9 @@ test("contract: reconnect from a full frame, rebuild quiet views and fence the o
   assert.equal(a.publish(epoch, batch([])).code, "resync");
 });
 
-test("rule: every size through 32 owners has one authorized path per pair in at most two hops", () => {
-  for (let n = 1; n <= 32; n++) {
-    const owners = Array.from({ length: n }, (_, i) => 32 - i);
+test("rule: every size through 64 owners has one authorized path per pair in at most two hops", () => {
+  for (let n = 1; n <= 64; n++) {
+    const owners = Array.from({ length: n }, (_, i) => 64 - i);
     const routes = routesFor(owners, null);
     for (const [id, r] of routes) {
       assert.ok(r.outgoing.length <= 8 && r.incoming.length <= 8);
@@ -239,38 +239,41 @@ test("rule: reject malformed envelopes, duplicate origins and stale grants befor
   assert.equal(unpack(both, [2, 32], 7), null);
   assert.equal(unpack(both, [1, 32], 8), null);
   assert.equal(unpack(pack([a, a]), [1, 32], 7), null);
+  const high = packet(64);
+  assert.deepEqual(unpack(pack([a, high]), [32, 64], 7).map(p => p.origin), [32, 64]);
+  assert.equal(unpack(pack([high, high]), [32, 64], 7), null);
   assert.equal(unpack(both.slice(0, -1), [1, 32], 7), null);
   assert.throws(() => pack(Array(9).fill(a)), RangeError);
 });
 
-test("contract: multiplex 32 origins, reconnect shared edges and deliver a final pose through the relay", async t => {
+for (const size of [32, 64]) test("contract: multiplex " + size + " origins, reconnect shared edges and deliver a final pose through the relay", async t => {
   const { a, b, wake, members, control, pairs } = await network(t);
   const nodes = [a, b];
-  for (let i = 3; i <= 32; i++) {
+  for (let i = 3; i <= size; i++) {
     members.push(actor(i));
     nodes.push(await wake(i));
   }
   const { epoch } = await control.sync();
   for (const key of members) await control.input(key.owner, epoch, [{ ...key, ...at, sequence: 1 }]);
-  await until(() => nodes.every(node => node.stats().receivedBatches === 31));
+  await until(() => nodes.every(node => node.stats().receivedBatches === size - 1));
   const total = key => nodes.reduce((sum, node) => sum + node.stats().transport[key], 0);
   const physical = nodes.reduce((sum, node) => sum + node.stats().receivedMessages, 0);
-  assert.equal(total("batches"), 32 * 31);
+  assert.equal(total("batches"), size * (size - 1));
   assert.equal(total("messages"), physical);
   assert.ok(physical < total("batches"));
   await until(() => total("replies") === physical);
-  assert.ok(pairs.length <= 32 * 6);
+  assert.ok(pairs.length <= size * Math.ceil(Math.sqrt(size)));
   for (const key of members) {
     const { rows } = await control.pick(epoch, key, at);
-    assert.equal(rows.length, 31);
-    assert.equal(new Set(rows.map(p => p.id)).size, 31);
+    assert.equal(rows.length, size - 1);
+    assert.equal(new Set(rows.map(p => p.id)).size, size - 1);
     assert.ok(rows.every(p => p.id !== key.id && !p.session));
   }
   const first = pairs.length;
   for (const socket of pairs.slice()) socket.close();
-  await until(() => pairs.length === first * 2 && nodes.every(node => node.stats().receivedBatches >= 62));
+  await until(() => pairs.length === first * 2 && nodes.every(node => node.stats().receivedBatches >= 2 * (size - 1)));
   await control.input(1, epoch, [{ ...members[0], ...at, sequence: 2 }]);
-  await until(() => nodes.slice(1).every(node => node.stats().receivedBatches >= 63));
+  await until(() => nodes.slice(1).every(node => node.stats().receivedBatches >= 2 * (size - 1) + 1));
   for (const key of members.slice(1)) {
     const { rows } = await control.pick(epoch, key, at);
     assert.equal(rows[0].sequence, 2);

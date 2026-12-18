@@ -3,6 +3,7 @@
 import { multiplayerRuntime } from "../src/multiplayer-runtime.js";
 import { DurableObject, WorkerEntrypoint } from "cloudflare:workers";
 import { outsideDestination, outsideSender } from "../src/outside-motion.js";
+import { MAX_OWNERS } from "../src/motion-batches.js";
 import { channel } from "./channel.js";
 import { unpack } from "./envelope.js";
 import { routesFor } from "./routes.js";
@@ -14,7 +15,8 @@ function grants(route) {
 }
 
 const active = env => multiplayerRuntime(env) && env.MOTION_STREAMS === "1" && !!env.MOTION;
-const valid = owner => Number.isInteger(owner) && owner >= 1 && owner <= 32;
+const valid = owner => Number.isInteger(owner) && owner >= 1 && owner <= MAX_OWNERS;
+const home = n => valid(n) && n <= 32;
 const name = owner => "motion-" + owner;
 const peer = (env, id) => env.MOTION.getByName(name(id));
 const refuse = code => ({ ok: false, code });
@@ -52,11 +54,11 @@ async function installGraph(env, snapshot, edges, retired, rotation) {
     const sources = grants(route);
     const group = members.filter(p => p.owner === route.owner || sources.has(p.owner)).map(p => ({
       id: p.id, generation: p.generation, session: sources.get(p.owner) ?? p.session, owner: p.owner, state: p.state,
-      home: valid(p.home) ? p.home : 0,
+      home: home(p.home) ? p.home : 0,
       zone: p.zone, awaiting: p.awaiting, expiresAt: p.expiresAt
     }));
     const expiresAt = Math.min(...group.map(p => p.expiresAt));
-    const homes = [...new Set(members.filter(p => p.owner === route.owner && valid(p.home)).map(p => p.home))];
+    const homes = [...new Set(members.filter(p => p.owner === route.owner && home(p.home)).map(p => p.home))];
     jobs.push(peer(env, route.owner).install({ ...route, homes, epoch, revision, members: group, expiresAt, ok: true }));
   }
   const installed = await Promise.allSettled(jobs);
@@ -112,7 +114,7 @@ export class MotionTopology extends DurableObject {
     await this.ctx.storage.put("owners", result.owners);
     if (result.expiresAt) await this.ctx.storage.setAlarm(result.expiresAt);
     result.revision = snapshot.revision;
-    result.profiles = snapshot.members.filter(p => valid(p.home)).map(p => ({
+    result.profiles = snapshot.members.filter(p => home(p.home)).map(p => ({
       id: p.id, generation: p.generation, owner: p.owner, home: p.home,
       login: p.login, display: p.display, body: p.body
     }));
@@ -125,7 +127,7 @@ export class MotionControl extends WorkerEntrypoint {
   shared(failed = 0, retired = []) {
     if (!active(this.env) || !this.env.MOTION_TOPOLOGY) return refuse("disabled");
     if (!Number.isSafeInteger(failed) || failed < 0 || !Array.isArray(retired) ||
-        retired.length > 32 || !retired.every(valid)) return refuse("routes");
+        retired.length > MAX_OWNERS || !retired.every(valid)) return refuse("routes");
     return record(this.env.MOTION_TOPOLOGY.getByName("outside").shared(failed, retired));
   }
 
@@ -139,7 +141,7 @@ export class MotionControl extends WorkerEntrypoint {
   async sync(edges = null, retired = []) {
     if (!active(this.env) || !this.env.MOVEMENT_CONTROL) return refuse("disabled");
     if (edges !== null && (!Array.isArray(edges) || edges.length > 256) || !Array.isArray(retired) ||
-        retired.length > 32 || !retired.every(valid)) return refuse("routes");
+        retired.length > MAX_OWNERS || !retired.every(valid)) return refuse("routes");
     const snapshot = await record(this.env.MOVEMENT_CONTROL.command({ op: "snapshot" }));
     if (!snapshot.ok || !Array.isArray(snapshot.members)) return refuse("directory");
     return installGraph(this.env, snapshot, edges, retired, 0);

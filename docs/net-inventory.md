@@ -115,7 +115,7 @@ storage, deployment, client flag, identity or private data stream is enabled.
 
 - A trusted control snapshot gives an authorized destination group a unique positive
   safe-integer epoch and at most 1,000 grants. Each actor has a positive safe-integer
-  ID and generation, owner 1–32, private session string, zone, frame, explicit suite
+  ID and generation, owner 1–64, private session string, zone, frame, explicit suite
   (null for public) and admission decision. Group only listeners with identical
   access and seat filters. Intersect those grants with `seenTogether`, matching
   frames and `pokerSuites.together` **before** assigning slots in ascending ID order.
@@ -199,8 +199,10 @@ with the #1485 movement pilot. The combined staging profile connects numbered
 island Rooms over private bindings. Clients continue to use their Room socket.
 
 1. Call `sync()` after a batch of admissions. The automatic outside graph supports
-   up to 32 occupied owners. Up to nine use direct links. Above nine, each owner
-   opens at most six outgoing links and accepts at most six incoming links. For a narrower
+   up to 64 occupied movement owners, independently of the 32 socket homes.
+   Up to nine use direct links. Above nine, each owner opens at most eight
+   outgoing links and accepts at most eight incoming links. A shared edge can
+   relay nine origins, split over two messages at the eight-record wire limit. For a narrower
    authorized graph use `sync([[source, destination], ...], retiredOwners)`.
    Supply vacated owners for immediate retirement. Oversized graphs fail explicitly.
    Do not use sparse edges to hide a member of the same crowd.
