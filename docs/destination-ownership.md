@@ -6,6 +6,25 @@ This is a review baseline for `rock` at `441eee128`. It changes no live mapping.
 Start with the existing casino and aquarium boundary. Keep continuous surfaces,
 shared activities and private copies with their current owners until the checks below pass.
 
+### Enlarged venue join traffic
+
+Enable capacities above 32 only with the matching staging client after draining
+older sockets. The personal welcome opens the session immediately with an empty
+peer list. A single 80 ms timer combines arrivals, departures, body changes and
+zone announcements. The first `venue-roster` frame on a new or resumed socket
+contains a full baseline. Subsequent frames replace only the named rows and
+remove the IDs in `gone`. A failed send closes that socket for a fresh baseline.
+The server resolves the current account record and suite generation at flush.
+Private outsiders get only the public identity and zone. Equipment snapshots
+are shared within a zone and suite generation and never carry owner preferences.
+
+All sockets in one audience share the encoding, including the receiver's own
+row, which the client ignores. One burst of N arrivals needs N baseline sends
+and one pass over public records. Sending N distinct names to N screens still
+requires quadratic aggregate bytes. Spaced arrivals create separate batches.
+Game decisions, voice permissions and immediate suite withdrawals do not wait
+for this timer.
+
 ## Which decision belongs where
 
 | Decision | Current authority | Preserve on a split |

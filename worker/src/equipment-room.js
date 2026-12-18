@@ -15,6 +15,11 @@ const row = p => ({ id: p.id, revision: p.equipment.revision, selection: p.equip
 const own = (room, p) => { if (p.equipment) room.send(p.ws, { t: "equipment", ...row(p), equipment: p.equipment }); };
 const publish = (room, p) => {
   if (!p.equipment || !p.equipmentReady) return;
+  if (room.venueRoster) {
+    room.venueRoster.looks(row);
+    own(room, p);
+    return;
+  }
   const message = { t: "equipment", ...row(p) };
   for (const other of room.players.values()) if (other !== p && room.equipmentVisible(other.zone, p.zone)) room.send(other.ws, message);
   own(room, p);
@@ -105,6 +110,11 @@ export const equipmentRoom = {
   },
   snapshot(room, p) {
     if (!equipmentEnabled(room.env)) return;
+    if (room.venueRoster) {
+      room.venueRoster.looks(row);
+      own(room, p);
+      return;
+    }
     const rows = [];
     for (const other of room.players.values()) if (other !== p && other.equipment && room.equipmentVisible(other.zone, p.zone)) rows.push(row(other));
     room.send(p.ws, { t: "equipment", kind: "snapshot", rows });
@@ -112,6 +122,7 @@ export const equipmentRoom = {
   },
   moved(room, p, from) {
     if (!equipmentEnabled(room.env)) return;
+    if (room.venueRoster) return room.venueRoster.looks(row);
     for (const other of room.players.values()) if (other !== p) {
       const before = room.equipmentVisible(other.zone, from), after = room.equipmentVisible(other.zone, p.zone);
       if (before && !after) room.send(other.ws, { t: "equipment", kind: "remove", ids: [p.id] });
@@ -122,6 +133,7 @@ export const equipmentRoom = {
   changed(room, p) { if (equipmentEnabled(room.env)) publish(room, p); },
   left(room, p) {
     if (!equipmentEnabled(room.env)) return;
+    if (room.venueRoster) return room.venueRoster.looks(row);
     for (const other of room.players.values()) if (other !== p && room.equipmentVisible(other.zone, p.zone))
       room.send(other.ws, { t: "equipment", kind: "remove", ids: [p.id] });
   },

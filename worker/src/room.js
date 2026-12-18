@@ -47,6 +47,7 @@ import {
 } from "./protocol.js";
 import { randomToken, sha256Hex } from "./crypto.js";
 import { getPlayer } from "./db.js";
+import { venueRoster } from "./venue-roster.js";
 import { deliverHighscores } from "./highscore-store.js";
 import { sfuClient, turnCredentials } from "./sfu.js";
 import { STUDIO_TRANSPORT, STUDIO_ZONE, studioState, studioHostAllowed, studioCanSpeak, studioPosition, studioSeatAllowed, studioSource } from "./studio-policy.js";
@@ -179,6 +180,7 @@ export class Room extends DurableObject {
     this.capacity = enabled && typeof limit === "string" && /^[1-9]\d{1,3}$/.test(limit) &&
       +limit > MAX_PLAYERS && +limit <= 1000 ? +limit : MAX_PLAYERS;
     this.departures = this.arrivals ? new Map() : null;
+    if (this.capacity > MAX_PLAYERS) this.venueRoster = venueRoster(this, bodyName);
     this.crossings = this.arrivals ? { attempts: 0, recovered: 0, reconciled: 0, conflicts: 0, failed: 0 } : null;
     this.chat = chatLog();
     this.chatId = 0;
@@ -333,6 +335,7 @@ export class Room extends DurableObject {
       if (a && a.community) { commonsRoom.restore(this, ws, a, Date.now()); continue; }
       if (a) { const p = this.record(ws, a); this.players.set(a.id, p); this.sockets.set(ws, p); }
     }
+    if (this.venueRoster) for (const p of this.players.values()) this.venueRoster.index(p);
     // Old guest sockets can survive a deployment in hibernated attachments.
     // Use the ordinary departure path so peers drop their presence and voice.
     if (!this.catalog.enabled) for (const p of this.players.values()) if (!ownedBody(this.catalog.current(), p.login, p.contributor, p.id)) this.evict(p, "revoked");
@@ -863,6 +866,7 @@ export class Room extends DurableObject {
     const before={suite:p.suite};
     p.suite=next;
     p.suiteResumed=false;
+    if (this.venueRoster && this.env.EQUIPMENT_ENABLED === "1") equipmentRoom.moved(this, p, p.zone);
     p.sent=null;
     const status=this.playerStatus(p);
     const location={t:"zone",id:p.id,name:pokerSuites.zoneOf(p)};
@@ -1540,7 +1544,8 @@ export class Room extends DurableObject {
     server.serializeAttachment(this.attachment(p));
     // An owner arriving takes either body back from whoever holds it.
     const own = ownedBody(admitted, p.login, p.contributor, p.id);
-    if (own) for (const o of this.players.values()) if (o.body && bodyName(o.body).toLowerCase() === own) this.release(o, "owner-here");
+    if (own) for (const o of this.venueRoster?.owners(own) || this.players.values())
+      if (o.body && bodyName(o.body).toLowerCase() === own) this.release(o, "owner-here");
     this.players.set(p.id, p);
     this.sockets.set(server, p);
     if (this.env.EQUIPMENT_ENABLED === "1") {
@@ -1554,11 +1559,13 @@ export class Room extends DurableObject {
     if (this.inspect.on) this.inspect.event("join", p, { replaced: !!older });
     this.welcome(p, false);
     // Back from a chat's copy: other pages beam the Ooga in.
-    const join={ t: "join", p: this.view(p), ...(returning ? { travel: true } : {}) };
-    if(this.aquarium){
-      for(const q of this.players.values())if(q!==p)this.send(q.ws,q.suite?
-        {t:"join",p:{id:p.id,login:p.login,display:p.display,zone:p.zone,body:null}}:join);
-    }else this.broadcast(join,server);
+    if (!this.venueRoster) {
+      const join={ t: "join", p: this.view(p), ...(returning ? { travel: true } : {}) };
+      if(this.aquarium){
+        for(const q of this.players.values())if(q!==p)this.send(q.ws,q.suite?
+          {t:"join",p:{id:p.id,login:p.login,display:p.display,zone:p.zone,body:null}}:join);
+      }else this.broadcast(join,server);
+    }
     chatMembersRoom.players(this);
     if (this.env.EQUIPMENT_ENABLED === "1") equipmentRoom.changed(this, p);
     if (this.copy) copyRoom.walking(this);
@@ -1577,7 +1584,8 @@ export class Room extends DurableObject {
   welcome(p, resumed) {
     const server = p.ws, others = [];
     const catalog = this.catalog.metadata();
-    for (const o of this.players.values()) if (o !== p) {
+    if (this.venueRoster) this.venueRoster.welcome(p);
+    else for (const o of this.players.values()) if (o !== p) {
       others.push(pokerSuites.together(p,o)?this.view(o):
         {id:o.id,login:o.login,display:o.display,zone:pokerSuites.zoneOf(o),body:null});
     }
@@ -1751,7 +1759,10 @@ export class Room extends DurableObject {
       // drop runs each of its steps alone, so a helper's fault cannot stop it; this is the last resort should drop itself fail.
       try { this.drop(p, "failed", { code: CLOSE_ERROR }); } catch (again) {
         this.failed("message", p, again, { t: "drop" });
-        if (this.players.get(p.id) === p) this.players.delete(p.id);
+        if (this.players.get(p.id) === p) {
+          this.players.delete(p.id);
+          this.venueRoster?.leave(p);
+        }
         this.sockets.delete(ws);
       }
     }
@@ -1948,7 +1959,8 @@ export class Room extends DurableObject {
       if (leavingStudio) this.leaveStudio(p);
       this.walletsArrive(p);
       if (p.zone === STUDIO_ZONE) { this.enforceStudio(); this.sendStudio(p); }
-      this.broadcast({ t: "zone", id: p.id, name: p.zone });
+      if (this.venueRoster) this.venueRoster.zone(p, BLEND.sameFrame(from, p.zone));
+      else this.broadcast({ t: "zone", id: p.id, name: p.zone });
       if (this.env.EQUIPMENT_ENABLED === "1") equipmentRoom.moved(this, p, from);
       if (p.blendTo) this.broadcast({ t: "blend", id: p.id, to: p.blendTo, k: p.blendK }, p.ws);
       // A page that moved groups let go of every voice, so it always hears where it is now, changed list or not.
@@ -2082,8 +2094,9 @@ export class Room extends DurableObject {
       p.j = p.w = p.sg = 0; p.pet = p.f = undefined; p.v = null; p.va = 0; p.r = undefined; p.d = undefined;
       if (!p.body) this.leaveStudio(p);
       const body={ t: "body", id: p.id, name: p.body };
-      if(this.aquarium){
-        this.scheduleSlotPull();
+      if (this.aquarium) this.scheduleSlotPull();
+      if (this.venueRoster) this.venueRoster.body(p);
+      else if(this.aquarium){
         for(const q of this.players.values())if(pokerSuites.together(p,q))this.send(q.ws,body);
       }else this.broadcast(body);
       if (this.env.EQUIPMENT_ENABLED === "1") equipmentRoom.changed(this, p);
@@ -2222,7 +2235,11 @@ export class Room extends DurableObject {
       this.freeEmptyRoom(lockedIn);
     });
     // Gone to a chat's copy: other pages beam that Ooga out and keep its NPC hidden.
-    step("leave", () => { this.broadcast({ t: "leave", id: p.id, reason, ...(away ? { character: away.character } : {}) }); chatMembersRoom.players(this); });
+    step("leave", () => {
+      if (this.venueRoster) this.venueRoster.leave(p);
+      else this.broadcast({ t: "leave", id: p.id, reason, ...(away ? { character: away.character } : {}) });
+      chatMembersRoom.players(this);
+    });
     step("host", () => this.electHost());
     step("voices", () => this.updateVoice());
     if (!this.players.size && this.flushTimer) {
@@ -2251,7 +2268,8 @@ export class Room extends DurableObject {
     this.chalkLetGo(p);
     audienceRoom.check(this, p);
     p.ws.serializeAttachment(this.attachment(p));
-    this.broadcast({ t: "body", id: p.id, name: null });
+    if (this.venueRoster) this.venueRoster.body(p);
+    else this.broadcast({ t: "body", id: p.id, name: null });
     if (this.env?.EQUIPMENT_ENABLED === "1") equipmentRoom.changed(this, p);
     this.updateVoice();
   }

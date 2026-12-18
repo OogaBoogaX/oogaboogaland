@@ -770,7 +770,28 @@
     } catch {
       return;
     }
-    if (msg.t === "equipment") {
+    if (msg.t === "venue-roster") {
+      // The same frame serves a whole authorized audience, including self.
+      // Coalesce UI work once per batch and never play a join on initial sync.
+      if (!Array.isArray(msg.players) || msg.players.length > 1000 || !Array.isArray(msg.gone) || msg.gone.length > 2000) return;
+      const keep = msg.full ? new Set() : null;
+      for (const id of msg.gone) {
+        const rec = remotes.get(id);
+        if (rec && remotes.delete(id) && !state.siteRoster) for (const fn of presenceSubscribers) fn(rec, false, false);
+      }
+      for (const row of msg.players) {
+        if (!Array.isArray(row)) continue;
+        const [id, login, display, zone, body, x, y, z, yaw, fields] = row;
+        if (id === state.selfId || !Number.isSafeInteger(id) || typeof login !== "string") continue;
+        const fresh = !remotes.has(id);
+        keep?.add(id);
+        upsert({ ...fields, id, login, display, zone, body, x, y, z, yaw });
+        remotes.get(id).awaitPose = x === null && !!body;
+        if (!keep && fresh && !state.siteRoster) for (const fn of presenceSubscribers) fn(remotes.get(id), true, false);
+      }
+      if (keep) for (const id of remotes.keys()) if (!keep.has(id)) remotes.delete(id);
+      setRoom("live");
+    } else if (msg.t === "equipment") {
       BL.equipment?.receive(msg);
     } else if (msg.t === "cabinets") {
       cabinetSeats.clear();
@@ -817,9 +838,10 @@
         // Every snapshot repeats everyone's last pose; only a new one says where a player stands in their zone now.
         // The aquarium filters snapshots by admission. Its first pose after
         // rejoining is valid even if this guest stayed in the same chair.
-        const restored = !rec.poseZone && rec.body && aquariumZone(rec.zone);
+        const restored = !rec.poseZone && rec.body && (rec.awaitPose || aquariumZone(rec.zone));
         if (typeof ps[i + 1] === "number" && (restored || ps[i + 1] !== rec.x || ps[i + 2] !== rec.y || ps[i + 3] !== rec.z || ps[i + 4] !== rec.yaw)) {
           rec.poseZone = rec.zone;
+          rec.awaitPose = false;
           changed = true;
         }
         rec.x = ps[i + 1]; rec.y = ps[i + 2]; rec.z = ps[i + 3]; rec.yaw = ps[i + 4];

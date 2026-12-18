@@ -6,6 +6,7 @@ import { readFileSync } from "node:fs";
 import { runInNewContext } from "node:vm";
 import * as protocol from "../src/protocol.js";
 import * as studio from "../src/studio-policy.js";
+import { venueRoster } from "../src/venue-roster.js";
 
 const { MAX_PLAYERS, CLOSE_KICK } = protocol;
 const socket = () => ({
@@ -24,6 +25,7 @@ const host = async (overrides = {}) => {
   };
   const env = { ENVIRONMENT: "staging", DESTINATION_ADMISSION: "1", ...overrides, ROOM: { getByName: name => rooms.get(name) } };
   const context = {
+    venueRoster: (room, name) => venueRoster(room, name, context.setTimeout, context.clearTimeout),
     ...protocol, ...studio, CAST_ROWS: [], sfuClient: () => null, URL, Request, Headers, crypto, Map, Set, Date, console,
     // The shared #1485 build also constructs the aquarium's edge lease adapter.
     splitIsland: () => true, venueName: name => name === "emberden-aquarium", socketHome: () => ({ deadline: () => Infinity,
@@ -69,6 +71,7 @@ const browser = () => {
     receive(frame) { this.onmessage({ data: typeof frame === "string" ? frame : JSON.stringify(frame) }); }
   }
   const BL = { voiceBlend: protocol.BLEND, chatPolicy: {}, audience: {}, arcadeCabinets: {},
+    reactionPolicy: globalThis.BL.reactionPolicy,
     voice: { restart() {}, resumed() {}, stop() {}, setPeers() {} } };
   const window = { BL, addEventListener() {}, removeEventListener() {}, setInterval() {}, clearInterval() {},
     setTimeout(fn, delay) { timers.set(fn, delay); return fn; }, clearTimeout(fn) { timers.delete(fn); } };
@@ -139,6 +142,51 @@ test("contract: a 72-person floor reserves the last seat once and preserves a he
   await last;
   assert.equal(casino.players.size, 72);
   assert.equal(casino.arrivals.size, 0);
+  const ws = casino.players.get(6).ws;
+  assert.equal(ws.sent.find(m => m.t === "welcome").players.length, 0);
+  assert.ok(!ws.sent.some(m => m.t === "join"));
+  const { sockets, net } = browser();
+  const welcome = ws.sent.find(m => m.t === "welcome");
+  sockets[0].receive({ ...welcome, splitCasino: false });
+  let reads = 0;
+  const view = casino.view.bind(casino);
+  casino.view = p => { reads++; return view(p); };
+  casino.venueRoster.flush();
+  assert.equal(reads, 72);
+  const baseline = ws.sent.find(m => m.t === "venue-roster");
+  assert.equal(baseline.full, true);
+  assert.equal(baseline.players.length, 72);
+  sockets[0].receive(baseline);
+  assert.equal(net.remotes.size, 71);
+  assert.equal(net.remotes.has(6), false);
+  const actor = casino.players.get(3);
+  await casino.handleMessage(actor.ws, JSON.stringify({ t: "body", name: actor.login }));
+  casino.venueRoster.flush();
+  const delta = ws.sent.filter(m => m.t === "venue-roster").at(-1);
+  assert.equal(delta.full, false);
+  assert.equal(delta.players.length, 1);
+  sockets[0].receive(delta);
+  assert.equal(net.remotes.get(3).body, actor.login);
+  // Scope is evaluated at send time, including a private generation change
+  // after queueing. Owner-only equipment never enters another socket's row.
+  casino.env.EQUIPMENT_ENABLED = "1";
+  actor.equipmentReady = true;
+  actor.equipment = { revision: 1, selection: null, size: 100, declined: "private" };
+  protocol.equipmentRoom.changed(casino, actor);
+  casino.venueRoster.body(actor);
+  actor.suite = { index: 0, generation: 7 };
+  casino.players.get(6).suite = { index: 0, generation: 8 };
+  casino.venueRoster.flush();
+  assert.equal(ws.sent.findLast(m => m.t === "venue-roster").players[0].length, 4);
+  assert.deepEqual(ws.sent.findLast(m => m.t === "equipment").rows, []);
+  casino.players.get(6).suite = actor.suite;
+  protocol.equipmentRoom.welcome(casino, casino.players.get(6));
+  casino.venueRoster.flush();
+  const looks = ws.sent.findLast(m => m.t === "equipment").rows;
+  assert.equal(looks[0].id, 3);
+  assert.equal(looks[0].declined, undefined);
+  actor.suite = casino.players.get(6).suite = null;
+  delete casino.env.EQUIPMENT_ENABLED;
   const drain = await host({ ...options, MOVEMENT_HOST: "drain", DESTINATION_CAPACITY: "33" });
   const smaller = await drain.start("emberden-casino", [...casino.players.values()].map(p => p.ws));
   assert.equal(smaller.capacity, 33);
