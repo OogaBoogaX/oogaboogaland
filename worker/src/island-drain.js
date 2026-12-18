@@ -108,13 +108,16 @@ async function scan(env, venues, whole) {
     // Read both authoritative books before probing even an apparently empty shard.
     const [seats, movement] = await Promise.all(["socketCounts", "counts"].map(op =>
       env.MOVEMENT_CONTROL.command({ op })));
-    if (cancelled || seats?.ok !== true || seats.total !== 0 || movement?.ok !== true ||
+    const owners = Number(env.MOVEMENT_OWNER_LIMIT ?? N);
+    if (!Number.isInteger(owners) || owners < N || owners > 64 || cancelled || seats?.ok !== true || seats.total !== 0 || movement?.ok !== true ||
         movement.balancing?.enabled !== true || movement.balancing.repairs !== 0 ||
         !Array.isArray(seats.homes) || seats.homes.length !== N ||
-        !Array.isArray(movement.owners) || movement.owners.length !== N) return false;
+        !Array.isArray(movement.owners) || movement.owners.length !== owners) return false;
     for (let i = 0; i < N; i++) {
-      if (seats.homes[i]?.home !== i + 1 || seats.homes[i].seats !== 0 ||
-          movement.owners[i]?.owner !== i + 1 || !zero(movement.owners[i], ownership)) return false;
+      if (seats.homes[i]?.home !== i + 1 || seats.homes[i].seats !== 0) return false;
+    }
+    for (let i = 0; i < owners; i++) {
+      if (movement.owners[i]?.owner !== i + 1 || !zero(movement.owners[i], ownership)) return false;
     }
     return true;
   }
