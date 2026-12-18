@@ -214,4 +214,15 @@ test("contract: a series review binds the ordered ledger, case expiry and permit
   assert.throws(() => get(0), /approved/);
   review.digest = seriesDigest(series);
   assert.equal(get(0).profile.budget.policy, series.policy);
+  rows[0].before = 53000000;
+  review.digest = seriesDigest(series);
+  assert.throws(() => get(0), /threshold/);
+  series.policy = rows[0].profile.budget.policy = "reviewed60-two-blocks";
+  writeFileSync(ledger, JSON.stringify({ kind: "setup", usage: {}, policy: series.policy }) + "\n");
+  assert.throws(() => get(0), /approved/);
+  review.digest = seriesDigest(series);
+  assert.equal(get(0).profile.budget.policy, series.policy);
+  rows[0].before = 54000000;
+  review.digest = seriesDigest(series);
+  assert.throws(() => get(0), /threshold/);
 });

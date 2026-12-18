@@ -744,6 +744,8 @@ Use the same named policy on the reviewed series, every budget and the
 single ledger. The optional `reviewed48` policy requires $48 controller
 caps and grouped generator ticks. A new independent review can authorize
 `reviewed60` with $60 caps for the final duration block. Both require
-starting below $40. A change of policy invalidates approval. One private tick advances up to seven
+starting below $40. If a second duration block is reserved before
+the last case, `reviewed60-two-blocks` permits reviewed starts below $54
+with the same $56 drain and $60 stop. A change of policy invalidates approval. One private tick advances up to seven
 generators in parallel and returns each response in machine order. Partial
 batches stop the run. Keep the original tick cadence and per-machine limits.
