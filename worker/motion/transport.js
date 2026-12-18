@@ -167,6 +167,28 @@ export class MotionControl extends WorkerEntrypoint {
     return peer(this.env, key.owner).pickMany(epoch, listeners, a.revision);
   }
 
+  // A socket home may now contain listeners from every movement owner. Read
+  // the revision only once for the entire home. Each recipient node still
+  // authenticates its own listeners and enforces the earliest lease deadline.
+  async pickHome(epoch, listeners) {
+    if (!active(this.env) || !this.env.MOVEMENT_CONTROL) return refuse("disabled");
+    if (!Array.isArray(listeners) || !listeners.length || listeners.length > 32) return refuse("listeners");
+    const groups = new Map(), ids = new Set();
+    for (const item of listeners) {
+      const key = item?.key;
+      if (!valid(key?.owner) || ids.has(key.id)) return refuse("stale");
+      ids.add(key.id);
+      if (!groups.has(key.owner)) groups.set(key.owner, []);
+      groups.get(key.owner).push(item);
+    }
+    const r = await this.env.MOVEMENT_CONTROL.command({ op: "revision" });
+    if (!r.ok || !Number.isSafeInteger(r.revision) || r.revision < 1) return refuse("directory");
+    const parts = await Promise.all([...groups].map(([owner, group]) =>
+      peer(this.env, owner).pickMany(epoch, group, r.revision)));
+    const failed = parts.find(p => !p.ok);
+    return failed || { ok: true, views: parts.flatMap(p => p.views) };
+  }
+
   stats(owner) {
     if (!active(this.env) || !valid(owner)) return refuse("disabled");
     return peer(this.env, owner).stats();

@@ -50,6 +50,7 @@ async function network(t) {
   const directory = {
     revision: 1,
     command(q) {
+      if (q.op === "revision") return { ok: true, revision: this.revision };
       if (q.op === "snapshot") return { ok: true, epoch: ++epoch, revision: this.revision, members };
       if (q.op === "renew") return { ok: true, moved: members[0] };
       return { revision: this.revision, ...members.find(p => p.id === q.id && p.session === q.session) };
@@ -84,6 +85,22 @@ async function network(t) {
   });
   return { a: await wake(1), b: await wake(2), members, control, pairs, wake, directory, stores };
 }
+
+test("contract: a rebalanced home checks one revision across owners and still rejects stale listeners", async t => {
+  const { control, members, directory } = await network(t);
+  const { epoch } = await control.shared();
+  const read = t.mock.method(directory, "command");
+  const listeners = members.map(key => ({ key, position: at }));
+  const result = await control.pickHome(epoch, listeners);
+  assert.deepEqual(result.views.map(v => v.id), [1, 2]);
+  assert.equal(read.mock.callCount(), 1);
+  assert.equal((await control.pickHome(epoch, [listeners[0], listeners[0]])).code, "stale");
+  const late = structuredClone(listeners);
+  late[1].key.generation++;
+  assert.equal((await control.pickHome(epoch, late)).code, "stale");
+  directory.revision++;
+  assert.equal((await control.pickHome(epoch, listeners)).code, "resync");
+});
 
 test("contract: socket homes share one epoch and a delayed recovery cannot replace its successor", async t => {
   const { control, members, directory } = await network(t);

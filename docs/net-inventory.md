@@ -221,7 +221,10 @@ object for the outside graph. It coalesces simultaneous installations and reuses
 the current graph while its revision and leases remain valid. Give a failed epoch
 only after link exhaustion. A late report cannot replace a newer graph. Recovery
 rotates the route ordering to vary the intermediate hops. Each read still checks
-the current directory revision before sharing poses.
+the current directory revision before sharing poses. For a numbered island
+Room, `pickHome` reads the revision once for up to 32 listeners, then queries
+each affected movement node in parallel. Each node validates local sessions,
+generations and the shortest lease. A mismatch invalidates the home read.
 
 An optional private `ISLAND_ROOMS` namespace binding to the staging island
 Worker's Room class carries a wake hint on activity, limited to once per
