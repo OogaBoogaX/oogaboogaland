@@ -657,3 +657,11 @@ document refusal. Publish only an independently approved statement on #1480 list
 duration, concurrent site population, largest region, visible and interactive limits by phone,
 simultaneous talkers and incoming streams, failures, exclusions and next decision. Keep the visitor
 pilot in #1284 independent of every synthetic result.
+
+### Paired Phase B operation
+
+The trusted operator can call `runCase(id, ledgerFile, host)` from `scripts/phase-b.mjs` in the combined checkout. Use the 19 cases from `phaseCases()` in order. A single ledger covers prior spending, protocol, media and teardown. Stop on the first reservation failure, unconfirmed fence or missing evidence. Keep the outstanding reservation until reconciled. A local wiring rehearsal cannot release that reservation.
+
+Supply distinct private protocol and media bindings with separate run-specific plans, controllers and guards. The protocol generator owns the signed movement fixtures. The browser supervisor controls the smaller continuous two-publisher audio cohort. Bind `host.attach` to authenticated machines, `host.window` to independent per-owner billing deltas, hazards and fresh observed placement, and `host.close` and `host.reconcile` to idempotent shutdown and separate inventory readback. The final usage must include both deployments through cleanup. The operator passes its verified evidence references and enforced budget bounds. Presence of a reference alone cannot verify its contents.
+
+The runner checks browser assignment, cost and guard receipts, pulses private generators, rotates speakers, checks quiet intervals and drains both controllers. On uncertainty the controller and guard expiries still apply. Do not provision a grant if any preflight item is missing. Independently validate the wire-rate ceilings and prior spend, including idle objects and storage. The media cohort tests private delivery. Public account sign-in, zone permissions and physical device coverage remain separate.

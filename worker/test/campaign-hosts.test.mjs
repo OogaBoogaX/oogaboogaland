@@ -59,3 +59,24 @@ test("contract: a browser machine consumes only its own slots and all hosts must
   assert.throws(() => machineClient("http://private.invalid", run, 0, creds[0]));
   assert.throws(() => machineClient("https://user:pw@private.invalid", run, 0, creds[0]));
 });
+
+test("contract: small browser assignments require a signed Phase B plan and partition the last slot", async () => {
+  const run = "a".repeat(32), now = Date.now(), store = new Map();
+  const state = { plan: { run, players: 16, machines: 3, publishers: 2, deadline: now + 60000 },
+    heartbeatUntil: now + 30000, monitor: { at: now, samples: 1 } };
+  let ready;
+  const owner = new CampaignHosts({ id: { name: run }, blockConcurrencyWhile: fn => (ready = fn()),
+    storage: { get: k => store.get(k), put: (k, v) => store.set(k, v), setAlarm() {} } },
+  { ENVIRONMENT: "crowd-staging", SITE_ORIGIN: "https://oogaboogaland-crowd-staging.wickedsmartbitcoin.workers.dev",
+    CROWD_RUN: run, HOST_DIGESTS: "a,b,c", CONTROLLER: { getByName: () => ({ command: () => state }) } });
+  await ready;
+  assert.equal(await owner.claim(0, 3), null);
+  state.mediaScenario = "phase-b";
+  for (let n = 0; n < 3; n++) {
+    const { first, end } = await owner.claim(n, 3);
+    assert.deepEqual([first, end], [[0, 5], [5, 10], [10, 16]][n]);
+  }
+  assert.equal(await owner.consume(2, 16), false);
+  assert.equal(await owner.consume(2, 15), true);
+  assert.equal(await owner.consume(2, 15), false);
+});

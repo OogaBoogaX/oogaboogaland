@@ -65,7 +65,9 @@ export class CampaignHosts extends DurableObject {
         count !== this.env.HOST_DIGESTS.split(",").length) return null;
     const state = await this.env.CONTROLLER.getByName("campaign").command(this.#run, "status");
     const plan = state?.plan;
-    if (plan?.run !== this.#run || plan.machines !== count || plan.players !== 200 || !plan.publishers ||
+    if (plan?.run !== this.#run || plan.machines !== count || plan.players < count || !plan.publishers ||
+        (state.mediaScenario === "phase-b" ? plan.publishers !== 2 ||
+          ![2, 4, 8, 16, 32, 48, 64, 80, 100].includes(plan.players) : plan.players !== 200) ||
         !state.monitor?.samples || state.reason || state.phase === "drain" || plan.deadline <= Date.now() ||
         !Number.isSafeInteger(state.heartbeatUntil) || Date.now() >= state.heartbeatUntil ||
         !Number.isSafeInteger(state.monitor.at) || state.monitor.at + 15000 <= Date.now() ||
@@ -80,8 +82,8 @@ export class CampaignHosts extends DurableObject {
     const grant = await this.#authority(machine, count);
     if (!grant) return null;
     const { plan, until } = grant;
-    const claim = { run: this.#run, machine, first: Math.floor(machine * 200 / count),
-      end: Math.floor((machine + 1) * 200 / count), deadline: plan.deadline, until };
+    const claim = { run: this.#run, machine, first: Math.floor(machine * plan.players / count),
+      end: Math.floor((machine + 1) * plan.players / count), deadline: plan.deadline, until };
     return this.ctx.blockConcurrencyWhile(async () => {
       const key = "machine:" + machine;
       if (this.#locked || Date.now() >= until || await this.ctx.storage.get(key)) return null;
