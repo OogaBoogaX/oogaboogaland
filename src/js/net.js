@@ -664,6 +664,8 @@
     rec.poseZone = typeof p.x === "number" && rec.body ? rec.zone : null;
     rec.blendTo = typeof p.blendTo === "string" && Number.isInteger(p.blendK) && p.blendK > 0 ? p.blendTo : null;
     rec.blendK = rec.blendTo ? Math.min(BLEND.STEPS, p.blendK) : 0;
+    rec.outsidePeer = false;
+    rec.outsideGeneration = 0;
     remotes.set(p.id, rec);
   };
 
@@ -792,11 +794,35 @@
       }
     } else if (msg.t === "state") {
       clockSample(msg.now);
+      // A reset after a socket home wakes discards only its remote shard
+      // entries. A local join during a handoff always takes precedence.
+      if (msg.outside) {
+        const { reset, remove, add } = msg.outside;
+        let membership = false;
+        for (const id of reset ? remotes.keys() : remove) {
+          const rec = remotes.get(id);
+          if (!rec?.outsidePeer) continue;
+          remotes.delete(id);
+          for (const fn of presenceSubscribers) fn(rec, false, false);
+          membership = true;
+        }
+        for (const p of add) {
+          const old = remotes.get(p.id);
+          if (old && !old.outsidePeer || p.id === state.selfId) continue;
+          upsert(p);
+          const rec = remotes.get(p.id);
+          rec.outsidePeer = true;
+          rec.outsideGeneration = p.generation;
+          if (!old) for (const fn of presenceSubscribers) fn(rec, true, false);
+          membership = true;
+        }
+        if (membership) setRoom("live");
+      }
       const ps = msg.ps;
       let changed = false;
       for (let i = 0; i + 4 < ps.length; i += 5) {
         const rec = remotes.get(ps[i]);
-        if (!rec) continue;
+        if (!rec || !!msg.outside !== !!rec.outsidePeer) continue;
         // Every snapshot repeats everyone's last pose; only a new one says where a player stands in their zone now.
         // The aquarium filters snapshots by admission. Its first pose after
         // rejoining is valid even if this guest stayed in the same chair.

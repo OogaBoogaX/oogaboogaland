@@ -49,6 +49,7 @@ import { getPlayer } from "./db.js";
 import { deliverHighscores } from "./highscore-store.js";
 import { sfuClient, turnCredentials } from "./sfu.js";
 import { islandMotion } from "./island-motion.js";
+import { socketHome, splitIsland } from "./socket-home.js";
 import { STUDIO_TRANSPORT, STUDIO_ZONE, studioState, studioHostAllowed, studioCanSpeak, studioPosition, studioSeatAllowed, studioSource } from "./studio-policy.js";
 import CAST_ROWS from "./characters.gen.json";
 import { sweepRepositories } from "./character-repos.js";
@@ -100,6 +101,13 @@ export class Room extends DurableObject {
     // Each player socket to its record, so a message finds its sender without reading the socket's attachment. Rebuilt
     // from the sockets on every wake, as `players` is; a record leaves both together (`drop`).
     this.sockets = new Map();
+    if (!this.copy && (env?.MOVEMENT_HOST === "partitioned" || env?.MOVEMENT_HOST === "drain") && splitIsland(env)) {
+      if (/^island:([1-9]|[12][0-9]|3[0-2])$/.test(ctx.id.name)) {
+        this.islandName = ctx.id.name;
+        this.motion = islandMotion(this);
+      }
+      if (this.islandName || this.aquarium || ctx.id.name === "emberden-casino") this.socketHome = socketHome(this);
+    }
     if (ctx.id?.name === "island" && env.ENVIRONMENT === "staging" && env.MOVEMENT_CONTROL && env.MOTION_CONTROL &&
         (env.MOVEMENT_HOST === "shadow" || env.MOVEMENT_HOST === "live")) this.motion = islandMotion(this);
     this.poseTimer = 0;
@@ -301,6 +309,10 @@ export class Room extends DurableObject {
     this.crewFollowers = npcFollowers(this.players.values(), this.hostId, (p) => this.npcEligible(p) && p.crew);
     this.inspect.woke(this.players.size);
     if (this.motion) for (const p of this.players.values()) this.motion.changed(p);
+    if (this.socketHome) for (const p of this.players.values()) {
+      if (!p.seat || p.seat.until <= Date.now()) this.evict(p, "replaced");
+      else this.socketHome.changed(p);
+    }
     if(this.aquarium)this.scheduleSlotPull();
   }
 
@@ -365,6 +377,7 @@ export class Room extends DurableObject {
   attachment(p) {
     const data = this.playerAttachment(p);
     if (this.motion && p.motionSession) data.motionSession = p.motionSession;
+    if (this.socketHome && p.seat) data.seat = p.seat;
     return data;
   }
 
@@ -1180,6 +1193,7 @@ export class Room extends DurableObject {
     if (request.headers.get("upgrade") !== "websocket") return new Response("Expected WebSocket", { status: 426 });
     const who = playerFromHeaders(request.headers);
     if (!who || !ownedBody(cast, who.login, who.contributor, who.id)) return new Response("Contributors with an Ooga only", { status: 403 });
+    if (this.socketHome && !await this.socketHome.verify(who, request.headers)) return new Response("Admission expired", { status: 503 });
     if (this.env.EQUIPMENT_ENABLED === "1") {
       const session = request.headers.get("x-player-equipment-session");
       if (!/^[a-f0-9]{64}$/.test(session || "")) return new Response("Session required", { status: 403 });
@@ -1274,6 +1288,7 @@ export class Room extends DurableObject {
     const own = ownedBody(admitted, p.login, p.contributor, p.id);
     if (own) for (const o of this.players.values()) if (o.body && bodyName(o.body).toLowerCase() === own) this.release(o, "owner-here");
     this.players.set(p.id, p);
+    this.socketHome?.changed(p);
     this.sockets.set(server, p);
     if (this.env.EQUIPMENT_ENABLED === "1") {
       // A read that fails admits the player in their own look: a fresh record has no saved choice to protect, and the
@@ -1390,6 +1405,10 @@ export class Room extends DurableObject {
     const away = Date.now() - p.held.at;
     p.held = null;
     p.ws = server;
+    if (this.socketHome) {
+      p.seat = who.seat;
+      this.socketHome.changed(p);
+    }
     p.login = who.login; p.display = who.display; p.contributor = who.contributor;
     if (this.env.EQUIPMENT_ENABLED === "1") p.equipmentSession = who.equipmentSession;
     p.connectionToken = this.connectionToken();
@@ -1495,6 +1514,7 @@ export class Room extends DurableObject {
       return;
     }
     this.countLoad(pokerSuites.zoneOf(p), true);
+    if (this.socketHome && !(p.seat?.until > Date.now())) { this.evict(p, "replaced"); return; }
     this.inspect.count("in");
     this.inspect.count("inBytes", typeof message === "string" ? message.length : message.byteLength);
     if (this.flooded(p, message)) return;
@@ -2684,6 +2704,7 @@ export class Room extends DurableObject {
   // refused, and one player's calls run one at a time.
   async voiceRequest(op, request) {
     const p = this.players.get(Number(request.headers.get("x-player-id")));
+    if (this.socketHome && !(p?.seat?.until > Date.now())) return new Response("Admission expired", { status: 409 });
     if (!p) return new Response(JSON.stringify({ error: "join the island first" }), { status: 409, headers: { "content-type": "application/json" } });
     if (!p.connectionToken || request.headers.get("x-room-token") !== p.connectionToken) return new Response(JSON.stringify({ error: "connection replaced" }), { status: 409, headers: { "content-type": "application/json" } });
     if (op === "ice") {
@@ -3314,6 +3335,12 @@ export class Room extends DurableObject {
     } catch { return false; }
   }
 
+  motionReady(epoch) {
+    if (this.islandName && Number.isSafeInteger(epoch) && epoch > 0) this.motion.ready(epoch);
+  }
+
+  islandDraining() { return this.env.MOVEMENT_HOST === "drain"; }
+
   async ensureSweep() {
     // A player arriving while only Commons members were here brings the five-minute sweep back to one a minute.
     const due = Date.now() + SWEEP_MS;
@@ -3338,6 +3365,7 @@ export class Room extends DurableObject {
     const cleanup = this.sfu && this.cleanupJobs && this.cleanupJobs.length ? (this.cleanupAt || now + SWEEP_MS) : Infinity;
     const next = Math.min(here ? this.sweepAt || now + SWEEP_MS : Infinity, here ? this.nextDoorExpiry() : Infinity, cleanup, tessQueue.deadline(this),
       this.motion?.deadline() ?? Infinity,
+      this.socketHome?.deadline() ?? Infinity,
       audienceRoom.retryDue(this), ...(this.suiteViews || []).map(pokerSuites.openDeadline));
     return Number.isFinite(next) ? next : null;
   }
@@ -3372,6 +3400,7 @@ export class Room extends DurableObject {
   // Sockets silent past STALE_MS, auto-answered pings included, are evicted as stale.
   async alarm() {
     this.alarmStarted = Date.now();
+    if (this.socketHome) await this.socketHome.tick();
     if (this.motion && this.motion.deadline() <= this.alarmStarted) this.motion.tick();
     hockey.sweep(this);
     block.sweep(this);

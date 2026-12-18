@@ -6,6 +6,8 @@
 // can't be reached now shows the name when its sockets next join, as before. Apart from audience.js, as chat-revoke.js
 // is, so the island's account API reaches it without the Durable Object classes.
 
+import { splitIsland, seatCommand, homeName } from "./socket-home.js";
+
 const AUDIENCE = "audience", DIRECTORY = "chats";
 
 export const announceRename = async (env, id, display) => {
@@ -13,7 +15,13 @@ export const announceRename = async (env, id, display) => {
   let chats = [];
   if (env.CHATS && (env.ROOM || env.AUDIENCE)) { try { chats = await env.CHATS.getByName(DIRECTORY).ids(); } catch { chats = []; } }
   const names = chats.map((chat) => `chat:${chat}`);
-  if (env.ROOM) for (const name of ["island", "emberden-aquarium", ...names])
+  const rooms = ["island", "emberden-aquarium", ...names];
+  if (splitIsland(env)) {
+    const result = await seatCommand(env, { op: "socketRename", id, display });
+    if (result.ok) rooms.push(homeName(result.home));
+    rooms.push("emberden-casino");
+  }
+  if (env.ROOM) for (const name of rooms)
     tasks.push(Promise.resolve().then(() => env.ROOM.getByName(name).renamed(id, display)).catch(() => null));
   if (env.AUDIENCE) for (const name of [AUDIENCE, ...names])
     tasks.push(Promise.resolve().then(() => env.AUDIENCE.getByName(name).renamed(identity, display)).catch(() => null));

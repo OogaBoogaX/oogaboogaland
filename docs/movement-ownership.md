@@ -21,7 +21,7 @@ their existing admission paths. A directory row grants no voice, pose visibility
 ## Island socket lifecycle
 
 The staging Room has an optional adapter in `worker/src/island-motion.js`. Keep
-`MOVEMENT_HOST` off for normal play. Only the named island Room can opt in. The
+`MOVEMENT_HOST` off for normal play. The original island Room uses shadow or live mode. The
 private service bindings must be present alongside the pilot switches above.
 
 | Island binding | Staging service | Entrypoint |
@@ -35,7 +35,7 @@ Keep an opaque movement session in the attachment through a socket hold.
 A replacement record or new claim gets a different session. Never expose the
 session to the page or use its connection token for this purpose.
 
-The existing Room alarm renews active groups every five seconds. One background
+The existing Room alarm renews active groups every three seconds. One background
 pass coalesces concurrent changes, sends at most one pose per changed member
 per owner and reads ranked views in groups. New topology, transfer and expiry
 require a fresh graph. An uncertain reply invalidates the cached views. Read
@@ -55,6 +55,37 @@ This is a staged integration path. It still pays for the Room, directory
 control, view reads and duplicate pose work. Capacity-based admission works
 without telemetry. Live pressure moves require a trusted calibrated
 `motionPressure(owner)` source. No budget samples are fabricated.
+
+## Partitioned island sockets
+
+With all companion drafts integrated, staging can select `partitioned`. The
+authenticated edge reserves a socket seat before upgrading. It strips caller
+headers and sends a private key to the selected Room. Two numbered Rooms
+initially share the load. Additional Rooms open at 28 seats per active Room.
+Admission stops at 32 per Room, 32 Rooms or 1,000 accounts. Reservations
+expire after 15 seconds. A confirmed account renews in a batch about every
+20 seconds, with a 45-second lease. An account holds one home through
+reconnects and travel, including its return seat while in a destination.
+The alarm and every incoming action enforce expiry. Directory failure
+closes admission. Switching to `drain` allows existing reservations to
+return but stops new accounts. Wait for zero socket and movement counts
+before changing between numbered and single Room operation.
+
+Enable density placement and the shared motion graph together. Bind
+`ISLAND_ROOMS` on the motion service to the island's Room class for prompt
+change notifications. Enable destination admission and split casino together
+for venue travel. Use the site directory and voice services for social features.
+The socket home remains stable while movement ownership changes. A remote
+state delta carries only public membership changes and eligible outside
+poses. Local players win over delayed remote membership. A missing graph
+clears the remote view. Repeated resync requests back off. A new generation
+replaces the previous interpolation history.
+
+The directory coordinates leases and snapshot revisions. It never receives
+each pose. This does not distribute all legacy Room features. In particular
+private zones and hosted chat copies need their own audience rules. Missing
+CPU telemetry cannot justify merging owners. Other measured congestion can
+still cause splits or diversion.
 
 ## Admission and liveness
 

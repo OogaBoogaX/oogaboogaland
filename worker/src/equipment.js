@@ -5,6 +5,7 @@ import { equipmentCommand, equipmentEnabled } from "./equipment-model.js";
 import { equipmentHatArchive, equipmentHats } from "./equipment-hats.js";
 import { equipmentWardrobe } from "./equipment-wardrobe.js";
 import { sha256Hex } from "./crypto.js";
+import { accountRoom } from "./socket-home.js";
 
 export const createEquipmentHandler = (session = getSessionFromRequest) => async (request, env) => {
   if (!equipmentEnabled(env)) return json({ error: "not found" }, 404);
@@ -22,7 +23,9 @@ export const createEquipmentHandler = (session = getSessionFromRequest) => async
     try { command = equipmentCommand(JSON.parse(raw)); } catch { return json({ error: "invalid equipment" }, 400); }
   }
   try {
-    const { status, ...body } = await env.ROOM.getByName("island").equipmentFor(found.player.id, found.session.token_hash, command);
+    const home = await accountRoom(env, found.player.id);
+    if (!home) return json({ error: "reconnect" }, 409);
+    const { status, ...body } = await env.ROOM.getByName(home).equipmentFor(found.player.id, found.session.token_hash, command);
     return json(body, status);
   } catch { return json({ error: "unavailable" }, 503, { "retry-after": "5" }); }
 };

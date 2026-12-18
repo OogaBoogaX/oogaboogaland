@@ -55,3 +55,11 @@ in separate SQLite databases alongside the account ID, opaque session, generatio
 Release, hold and completed transfers retire the source pose. A missed cleanup leaves it frozen until lease expiry.
 Only trusted services may read the outside membership snapshot, which includes session identifiers for fencing.
 Never pass these identifiers to clients, Inspector or logs.
+
+In the staging partition pilot the private socket directory also holds the
+account ID, login, display name, numbered home, random lease key and expiry.
+An unconfirmed seat lasts 15 seconds. A confirmed seat lasts up to 45 seconds
+after renewal, including the return seat during travel. An alarm removes
+expired seats. The key also travels in private upgrade headers and the
+socket attachment. Only public identity, body and generation accompany
+eligible outside poses to players on other island Rooms.

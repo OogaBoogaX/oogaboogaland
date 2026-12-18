@@ -3,6 +3,8 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readJsonc } from "./cloudflare-host.mjs";
 import { MovementBook } from "../src/movement-book.js";
+import { routeUpgrade, socketHome } from "../src/socket-home.js";
+import { asPlayer } from "../src/http.js";
 import { outsideMembership } from "../src/outside-membership.js";
 const { DatabaseSync } = await import("node:sqlite");
 const { default: worker, MovementControl, MovementDirectory, MovementOwner } = await import("../src/movement-directory.js");
@@ -210,6 +212,62 @@ function pilot(auto = false) {
     pilotEnabled(on) { env.MOVEMENT_PILOT = on ? "1" : "0"; },
     alarm: () => env.MOVEMENT.getByName("outside-v1").alarm(), disable() { env.DENSITY_BALANCE = "0"; } };
 }
+
+test("contract: split admission reserves one trusted home per account across retries, drain and revocation", async t => {
+  let now = 100000;
+  t.mock.method(Date, "now", () => now);
+  const { service, send } = pilot(true);
+  const env = { ENVIRONMENT: "staging", MOVEMENT_HOST: "partitioned", MOVEMENT_CONTROL: service, MOTION_CONTROL: {} };
+  const player = { id: 1, login: "one" };
+  assert.equal((await routeUpgrade({ ...env, ENVIRONMENT: "production" }, player)).name, "island");
+  const [a, b] = await Promise.all([routeUpgrade(env, player), routeUpgrade(env, player)]);
+  assert.deepEqual(a, b);
+  const hdr = asPlayer(new Request("https://game.example", { headers: {
+    "x-player-home": "99", "x-player-home-key": "fake" } }), { player }, a.headers).headers;
+  assert.equal(a.name, "island:" + hdr.get("x-player-home"));
+  const home = socketHome({ env, islandName: a.name });
+  const who = { id: 1 };
+  assert.ok(await home.verify(who, hdr));
+  hdr.set("x-player-home-key", "fake");
+  assert.equal(await home.verify(who, hdr), false);
+  assert.equal((await send({ ...admit(1), seat: { ...who.seat, key: "fake" } })).code, "stale");
+  assert.ok((await send({ ...admit(1), seat: who.seat })).ok);
+  const snap = await send({ op: "snapshot" });
+  assert.equal(snap.members[0].login, "one");
+  assert.ok(!JSON.stringify(snap).includes(who.seat.key));
+  const drain = { ...env, MOVEMENT_HOST: "drain" };
+  assert.deepEqual(await routeUpgrade(drain, player), a);
+  assert.equal((await routeUpgrade(drain, { ...player, id: 2 })).code, "drain");
+  assert.ok((await send({ op: "socketRevoke", id: 1 })).ok);
+  assert.deepEqual((await send({ op: "snapshot" })).members, []);
+  assert.deepEqual((await send({ op: "socketRenew", seats: [who.seat] })).accepted, []);
+  const fresh = await routeUpgrade(env, player);
+  assert.notEqual(fresh.headers["x-player-home-key"], who.seat.key);
+  now += 15001;
+  assert.equal((await send({ op: "socketCounts" })).total, 0);
+});
+
+test("rule: 1000 socket reservations fit without overfilling any Room and expired leases free seats", async t => {
+  let now = 100000;
+  t.mock.method(Date, "now", () => now);
+  const { send } = pilot(true);
+  const route = id => send({ op: "socketRoute", id, login: "u" + id, display: "u" + id });
+  const first = await route(1);
+  const seat = { id: 1, home: first.home, key: first.key };
+  assert.deepEqual((await send({ op: "socketRenew", seats: [seat] })).accepted, [1]);
+  for (let i = 2; i <= 1000; i++) assert.ok((await route(i)).ok);
+  const counts = await send({ op: "socketCounts" });
+  assert.equal(counts.total, 1000);
+  assert.equal(counts.homes.length, 32);
+  assert.ok(counts.homes.every(p => p.seats <= 32 && p.seats >= 28));
+  assert.equal((await route(1001)).code, "full");
+  assert.deepEqual(await route(1), first);
+  now += 15001;
+  assert.equal((await send({ op: "socketCounts" })).total, 1);
+  now += 30000;
+  assert.deepEqual((await send({ op: "socketRenew", seats: [seat] })).accepted, []);
+  assert.equal((await send({ op: "socketCounts" })).total, 0);
+});
 
 test("contract: two private owners transfer the last accepted pose, fence stale input and survive restart", async () => {
   const { service, send } = pilot();

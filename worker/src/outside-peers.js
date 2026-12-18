@@ -1,0 +1,47 @@
+// Remote bodies are a listener-specific view, never Room players. Only public
+// fields and committed poses go to browsers. Keep their independent cursors
+// through graph refreshes and clear them on a zone change or an ambiguous lease.
+export function outsidePeers(room) {
+  const profiles = new Map(), seen = new Map();
+  const send = (p, reset, add, remove, ps) => {
+    if (p.held || room.players.get(p.id) !== p) return;
+    room.send(p.ws, { t: "state", now: Date.now(), outside: { reset, add, remove }, ps });
+  };
+  function clear(p) {
+    if (seen.delete(p)) send(p, true, [], [], []);
+  }
+  return {
+    clear,
+    reset() { for (const p of seen.keys()) clear(p); },
+    install(plan) {
+      profiles.clear();
+      for (const p of plan.profiles) if ("island:" + p.home !== room.islandName) profiles.set(p.id, p);
+    },
+    receive(p, rows) {
+      let known = seen.get(p);
+      const reset = !known;
+      if (reset) seen.set(p, known = new Map());
+      const add = [], remove = [], ps = [];
+      for (const id of known.keys()) {
+        if (profiles.has(id) && !room.players.has(id)) continue;
+        known.delete(id);
+        remove.push(id);
+      }
+      for (const row of rows) {
+        const actor = profiles.get(row.id);
+        if (!actor || room.players.has(row.id) || actor.owner !== row.owner || actor.generation !== row.generation) continue;
+        const { id, login, display, body } = actor;
+        const prior = known.get(id);
+        if (!prior || prior.generation !== actor.generation || prior.body !== body ||
+            prior.display !== display || prior.login !== login) {
+          add.push({ id, login, display, body, generation: actor.generation, zone: "outside",
+            x: row.x, y: row.y, z: row.z, yaw: row.yaw });
+          known.set(id, actor);
+        }
+        ps.push(id, row.x, row.y, row.z, row.yaw);
+      }
+      if (reset || add.length || remove.length || ps.length) send(p, reset, add, remove, ps);
+      return ps.length / 5;
+    }
+  };
+}

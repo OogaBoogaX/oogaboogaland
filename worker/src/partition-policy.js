@@ -14,6 +14,12 @@ export function pressure(previous, sample, now) {
   let peak = sample.seats / SEATS;
   for (const key of VALID) {
     const value = sample[key];
+    // Known congestion can still divert traffic during a CPU reporting gap.
+    // A partial sample can never establish spare capacity or a quiet interval.
+    if (key === "cpu" && sample.partial === true && value === null) {
+      peak = Math.max(.7, peak);
+      continue;
+    }
     if (!Number.isFinite(value) || value < 0) return null;
     peak = Math.max(peak, value);
   }

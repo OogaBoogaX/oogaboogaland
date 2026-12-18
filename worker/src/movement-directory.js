@@ -2,6 +2,7 @@
 // coordinate ranges. There is no public upgrade, socket, login or caller-chosen object name here.
 import { DurableObject, WorkerEntrypoint } from "cloudflare:workers";
 import { MovementBook } from "./movement-book.js";
+import { SocketSeats } from "./socket-seats.js";
 import { Balance } from "./movement-balance.js";
 import { OWNERS } from "./partition-policy.js";
 import { enabled, ownerName } from "./movement-owner.js";
@@ -30,6 +31,7 @@ export class MovementControl extends WorkerEntrypoint {
 
 export class MovementDirectory extends DurableObject {
   #book;
+  #seats;
   #effects;
   #scheduled = 0;
 
@@ -37,6 +39,7 @@ export class MovementDirectory extends DurableObject {
     if (this.#book) return;
     const storage = this.ctx.storage, sql = storage.sql;
     this.#book = new MovementBook(storage);
+    this.#seats = new SocketSeats(storage);
     // The composed encounter service also needs its expiry alarm while draining.
     this.#effects = this.constructor.interactions?.(storage, this.#book, this.env);
     if (this.env.DENSITY_BALANCE === "1" && this.env.MOVEMENT_OWNERS) {
@@ -68,6 +71,11 @@ export class MovementDirectory extends DurableObject {
   async command(request) {
     if (!enabled(this.env) || this.ctx.id.name !== NAME) return disabled();
     this.#init();
+    if (typeof request?.op === "string" && request.op.startsWith("socket")) {
+      const result = this.#seats.command(request, this.#book, Date.now());
+      await this.#schedule();
+      return result;
+    }
     if (!this.env.MOVEMENT_OWNERS) return this.#local(request);
     // Serialize low-frequency control transitions, never the pose stream. Owner RPCs do
     // not call back into the directory. On an uncertain reply recover from SQLite.
@@ -108,7 +116,16 @@ export class MovementDirectory extends DurableObject {
       result.balancing = this.#book.balance.summary(Date.now(), repairs);
       return result;
     }
-    if (q?.op === "counts" || q?.op === "snapshot" || q?.op === "read") return issue(q);
+    if (q?.op === "snapshot") {
+      const sql = this.ctx.storage.sql;
+      this.ctx.storage.transactionSync(() => this.#seats.sweep(Date.now(), this.#book));
+      const result = issue(q);
+      const clients = new Map();
+      for (const p of sql.exec("select id,home,login,display from socket_home")) clients.set(p.id, p);
+      for (const m of result.members) if (clients.has(m.id)) Object.assign(m, clients.get(m.id));
+      return result;
+    }
+    if (q?.op === "counts" || q?.op === "read") return issue(q);
     if (q?.op === "renew") {
       const answer = issue(q);
       if (!answer.ok || !answer.accepted.length) return answer;
@@ -136,6 +153,13 @@ export class MovementDirectory extends DurableObject {
       return answer;
     }
     if (!Number.isSafeInteger(q?.id) || q.id <= 0 || typeof q.session !== "string") return { ok: false, code: "identity" };
+    if (q.op === "admit" && q.seat) {
+      const { home, key } = q.seat;
+      if (!Number.isInteger(home) || typeof key !== "string" || !this.ctx.storage.sql.exec(
+        "select id from socket_home where id=? and home=? and token=? and until>?", q.id, home, key, Date.now()
+      ).toArray().length) return { ok: false, code: "stale" };
+      q = { ...q, near: home };
+    }
     const prior = this.#book.row(q.id);
     const stopping = prior?.stopping && prior.until > Date.now();
     if (stopping && q.op !== prior.stopping && q.op !== "release") return recover();
@@ -192,7 +216,10 @@ export class MovementDirectory extends DurableObject {
     const run = async () => {
       this.#scheduled = 0;
       const now = Date.now(), sql = this.ctx.storage.sql;
-      this.ctx.storage.transactionSync(() => this.#book.sweep(now));
+      this.ctx.storage.transactionSync(() => {
+        this.#seats.sweep(now, this.#book);
+        this.#book.sweep(now);
+      });
       this.#effects?.sweep(now);
       sql.exec("delete from repair where id not in (select id from member)");
       if (!enabled(this.env) || !this.env.MOVEMENT_OWNERS) {
@@ -218,7 +245,7 @@ export class MovementDirectory extends DurableObject {
     const storage = this.ctx.storage;
     const lease = storage.sql.exec(`select min(t) as due from
       (select min(until) as t from member union all select min(deadline) as t from member
-        union all select min(due) as t from repair)`).one().due;
+        union all select min(until) as t from socket_home union all select min(due) as t from repair)`).one().due;
     const due = Math.min(lease ?? Infinity, this.#effects?.deadline() ?? Infinity);
     if (!Number.isFinite(due) || this.#scheduled && this.#scheduled <= due) return;
     this.#scheduled = due;

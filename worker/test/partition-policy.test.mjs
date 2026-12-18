@@ -11,6 +11,11 @@ test("rule: stale telemetry, isolated spikes and gaps cannot split or merge a pl
   assert.equal(advice(p, null, t + 6000, 0), "unknown");
   assert.equal(pressure(p, sample(t, .1), t), null);
   assert.equal(pressure(p, sample(t + 1, NaN), t + 1), null);
+  assert.equal(pressure(null, sample(t, null), t), null);
+  const partial = pressure(null, { ...sample(t, null), partial: true }, t);
+  assert.equal(partial.quiet, null);
+  assert.equal(partial.peak, .7);
+  assert.equal(pressure(null, { ...sample(t, null), partial: true, backlog: 1 }, t).divert, t);
   assert.equal(pressure(null, sample(t, .9), t + 6000), null);
   p = pressure(p, sample(t + 10000, 1), t + 10000);
   assert.equal(advice(p, null, p.at, 0), "stay");

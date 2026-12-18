@@ -1,12 +1,14 @@
 // Staging Room adapter. Only authenticated, already claimed outside bodies enter the pilot.
 // One coalesced pass at a time. Holds, releases and entry changes invalidate local consumers
 // synchronously, even when a private RPC is still in flight. Room remains the fallback.
+import { outsidePeers } from "./outside-peers.js";
+
 const eligible = p => p?.body && p.zone === "outside" && !p.suite && !p.pokerVoice && !p.travel;
 const matches = (entry, p) => entry.player === p && eligible(p) && entry.body === p.body &&
   entry.session === p.motionSession;
 const key = e => ({ id: e.id, session: e.session, generation: e.lease.generation, owner: e.lease.owner });
 const position = p => ({ x: p.x, y: p.y, z: p.z, yaw: p.yaw });
-const RENEW = 5000;
+const RENEW = 3000;
 
 // A slow private service cannot hold the island pass open forever. Late writes
 // are reconciled by session and generation, and old epoch installs cannot win.
@@ -22,11 +24,14 @@ async function bounded(call) {
 export function islandMotion(room) {
   const command = q => bounded(room.env.MOVEMENT_CONTROL.command(q));
   const streams = room.env.MOTION_CONTROL;
+  const peers = room.islandName ? outsidePeers(room) : null;
+  let timer = null, until = 0, failed = 0;
   const entries = new Map(), retired = new Set();
   let plan = null, refresh = false, running = null, pending = false, retry = 0, renew = 0;
-  let revision = 0, backoff = 500;
+  let revision = 0, backoff = 500, resyncs = 0;
   const stats = { admissions: 0, renewals: 0, moves: 0, routed: 0, served: 0, failures: 0 };
-  const current = e => matches(e, room.players.get(e.id)) && !e.player.held;
+  const current = e => matches(e, room.players.get(e.id)) && !e.player.held &&
+    (!peers || e.player.seat?.until > Date.now());
   const active = e => current(e) && e.lease?.state === "active" && !e.lease.awaiting && e.lease.expiresAt > Date.now();
   function invalidate() {
     revision++;
@@ -50,6 +55,7 @@ export function islandMotion(room) {
     notify(e, active(e) ? e.lease : null);
   }
   function changed(p) {
+    peers?.clear(p);
     if (!eligible(p) || room.players.get(p.id) !== p) p.motionSession = null;
     else if (!p.motionSession) {
       p.motionSession = crypto.randomUUID();
@@ -90,7 +96,7 @@ export function islandMotion(room) {
     }
     if (!current(e) || active(e)) return;
     e.uncertain = true;
-    let a = await command({ ...request, op: "admit", replace: 0, zone: "outside", body: e.body });
+    let a = await command({ ...request, op: "admit", replace: 0, zone: "outside", body: e.body, seat: e.player.seat });
     if (a.ok && a.state === "held") a = await command({ ...request, op: "resume", owner: a.owner, generation: a.generation });
     if (!a.ok || a.state !== "active" || a.awaiting) throw new Error("Admission unavailable");
     e.uncertain = false;
@@ -137,9 +143,11 @@ export function islandMotion(room) {
     }
     if (refresh || plan && plan.expiresAt <= now + RENEW) {
       const before = revision;
-      const result = await bounded(streams.sync(null, [...retired]));
+      const result = await bounded(peers ? streams.shared(failed, [...retired]) : streams.sync(null, [...retired]));
       if (!result.ok) throw new Error("Topology unavailable");
       if (revision !== before) return;
+      failed = 0;
+      peers?.install(result);
       retired.clear();
       plan = result;
       refresh = false;
@@ -147,6 +155,7 @@ export function islandMotion(room) {
     }
     if (!plan || refresh) return;
     const before = revision;
+    let replaceGraph = false;
     const batches = await Promise.allSettled([...groups()].map(async ([owner, group]) => {
       const updates = [], sent = [];
       for (const e of group) {
@@ -158,6 +167,7 @@ export function islandMotion(room) {
       }
       if (updates.length) {
         const result = await bounded(streams.input(owner, plan.epoch, updates));
+        if (peers && result.code === "resync") { replaceGraph = true; return; }
         if (!result.ok || result.accepted !== updates.length) throw new Error("Lost pose");
         for (const [e, seq] of sent) e.sent = seq;
         stats.moves += updates.length;
@@ -166,10 +176,17 @@ export function islandMotion(room) {
       const listeners = group.map(e => ({ key: key(e), position: position(e.player) }));
       const result = await bounded(streams.pickMany(plan.epoch, listeners));
       if (before !== revision) return;
+      if (peers && result.code === "resync") { replaceGraph = true; return; }
       if (!result.ok) throw new Error("Lost view");
       for (const view of result.views) {
         const receiver = entries.get(view.id);
         if (!receiver || !active(receiver)) continue;
+        if (peers) {
+          const count = peers.receive(receiver.player, view.rows);
+          stats.routed += count;
+          stats.served += count;
+          continue;
+        }
         for (const row of view.rows) {
           const actor = entries.get(row.id);
           if (actor && active(actor) && row.generation === actor.lease.generation && row.owner === actor.lease.owner) {
@@ -180,6 +197,20 @@ export function islandMotion(room) {
       }
     }));
     if (batches.some(r => r.status === "rejected")) throw new Error("Incomplete view");
+    if (!replaceGraph) resyncs = 0;
+    else if (before === revision) {
+      failed = plan.epoch;
+      if (++resyncs > 2) throw new Error("Repeated topology loss");
+      invalidate();
+      pending = true;
+    }
+  }
+
+  // A private hint wakes a short series of reads for deliberately tiered final
+  // poses. There is no permanent movement timer. Renewal repairs a missed hint.
+  function poll() {
+    if (!peers || timer || Date.now() >= until || !entries.size || retry) return;
+    timer = setTimeout(() => { timer = null; kick(); }, 75);
   }
 
   function kick() {
@@ -194,6 +225,7 @@ export function islandMotion(room) {
         retry = 0;
       } catch {
         stats.failures++;
+        peers?.reset();
         invalidate();
         for (const e of entries.values()) {
           notify(e, null);
@@ -204,6 +236,7 @@ export function islandMotion(room) {
         backoff = Math.min(5000, backoff * 2);
       } finally {
         running = null;
+        poll();
         if (pending && !retry) kick();
         else if (retry || renew !== prior) await room.scheduleAlarm();
       }
@@ -213,6 +246,12 @@ export function islandMotion(room) {
 
   return {
     changed,
+    ready(epoch) {
+      if (!peers || !entries.size || epoch < (plan?.epoch || 0)) return;
+      if (plan?.epoch !== epoch) refresh = true;
+      until = Date.now() + 1250;
+      poll();
+    },
     tick() { if (entries.size || refresh || retry) kick(); },
     deadline() { return running ? Date.now() + RENEW : retry || (entries.size ? renew || Date.now() + RENEW : Infinity); },
     assignment(p) {

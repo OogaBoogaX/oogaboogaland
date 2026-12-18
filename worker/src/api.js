@@ -9,6 +9,7 @@
 // Its `xLink`, for a signed-in player, says the Worker can link an X account to their profile (x-link.js).
 
 import { handleMerchant } from "./merchants.js";
+import { revokeHome } from "./socket-home.js";
 import { cookieNames, isSecureOrigin, serializeCookie } from "./cookies.js";
 import { deletePlayer, getPlayer, publicPlayer, sanitizeDisplay, updateDisplay } from "./db.js";
 import { fromSite, getSessionForRemoval, getSessionFromRequest, json, text } from "./http.js";
@@ -70,6 +71,7 @@ const me = async (request, env, ctx) => {
     // What a read under way published since is named by the rows still, which are read as they go.
     const repos = characterReposEnabled(env), [published] = await deletePlayer(env.DB, found.player.id, repos ? [publishedDigests(env, found.player.id)] : []);
     if (repos) await dropFiles(env, published.results.map((r) => r.digest));
+    await revokeHome(env, found.player.id, true);
     // The room's voice links are by account; one that cannot be reached now must not undo the deletion.
     await Promise.allSettled(["island", "emberden-aquarium"].map(async name => env.ROOM.getByName(name).forgetVoiceLinks(found.player.id)));
     // Its hosted chat sockets from the island close; one that cannot be reached now must not undo the deletion.
