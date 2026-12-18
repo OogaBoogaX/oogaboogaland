@@ -12,7 +12,7 @@ const source = readFileSync(new URL("../src/room.js", import.meta.url), "utf8")
   .replace(/import\s+[\s\S]*?from\s+"[^"]+";/g, "")
   .replace("export class Room", "class Room") + "\nglobalThis.Room = Room;";
 const context = { ...protocol, ...studio, roomVoiceReceiver, receiverOffer, answerReceiver, cancelReceiverOffer,
-  wideAttachment, retireReceiver, restoreReceivers,
+  wideAttachment, retireReceiver, restoreReceivers, saveVoiceJobs, loadVoiceJobs,
   ownedBody: () => true, DurableObject: class {},
   WebSocketRequestResponsePair: class {}, CAST_ROWS: [], Date, Map, Set, Response, Promise, setTimeout, clearTimeout };
 runInNewContext(source, context);
@@ -66,9 +66,46 @@ test("contract: a full Room can journal and restore 32 large close jobs without 
   assert.doesNotMatch(JSON.stringify([...values]), /rx[0-9]/);
 });
 
-test("contract: 199 authorized publications fit one staged receiver across wake, close and retirement", async () => {
+test("contract: a 1,000-seat venue persists only changed cleanup sessions and restores them after drain", async () => {
+  const values = new Map(), writes = [];
+  const storage = {
+    async put(fields) {
+      const entries = Object.entries(fields);
+      assert.ok(entries.length <= 32);
+      writes.push(entries.length);
+      for (const [key, value] of entries) values.set(key, structuredClone(value));
+    },
+    async delete(keys) {
+      assert.ok(keys.length <= 32);
+      for (const key of keys) values.delete(key);
+    },
+    async list({ prefix, startAfter, limit }) {
+      return new Map([...values.keys()].sort().filter(key => key.startsWith(prefix) && (!startAfter || key > startAfter))
+        .slice(0, limit).map(key => [key, structuredClone(values.get(key))]));
+    }
+  };
+  const { room } = fixture();
+  room.ctx = { storage };
+  room.capacity = 1000;
+  assert.equal(room.cleanupCapacity(), 2000);
+  room.cleanupJobs = Array.from({ length: 2000 }, (_, i) => ({ at: i, session: "private" + i, mids: ["1"] }));
+  await room.saveCleanup();
+  assert.deepEqual(values.get("voiceCleanup"), { individual: true });
+  writes.length = 0;
+  room.cleanupJobs[42].mids = ["1", "2"];
+  await room.saveCleanup();
+  assert.deepEqual(writes, [1]);
+  const back = { ctx: room.ctx, capacity: 32 };
+  back.cleanupJobs = await loadVoiceJobs(back, "individual");
+  assert.deepEqual(back.cleanupJobs, room.cleanupJobs);
+  back.cleanupJobs.length = 0;
+  await saveVoiceJobs(back);
+  assert.equal(values.size, 1, "the empty manifest retains no provider references");
+});
+
+test("contract: 999 authorized publications fit one staged receiver across wake, close and retirement", async () => {
   const { room, p, pull } = fixture(), saved = new Map();
-  const ids = Array.from({ length: 199 }, (_, i) => i + 2);
+  const ids = Array.from({ length: 999 }, (_, i) => i + 2);
   let attachment, writes = 0;
   room.env.VOICE_WIDE = "1";
   room.env.VOICE_VERIFY_ROOM = "0";
@@ -79,7 +116,7 @@ test("contract: 199 authorized publications fit one staged receiver across wake,
   room.pinTries = new Map();
   delete room.attachment;
   p.ws.serializeAttachment = value => { attachment = structuredClone(value); };
-  room.voicePlan = () => new Map([[1, ids]]);
+  room.voicePlan = listener => { assert.equal(listener, p); return new Map([[1, ids]]); };
   room.voiceSource = id => ({ session: String(id), gen: id, track: "audio" });
   room.sfu.newTracks = async (session, { tracks }) => ({
     tracks: tracks.map(t => ({ ...t, mid: t.sessionId }))
@@ -91,14 +128,14 @@ test("contract: 199 authorized publications fit one staged receiver across wake,
   assert.deepEqual(attachment.voice.mids, {});
   assert.equal(attachment.sent, null);
   room.saveAttachment(p);
-  assert.equal(writes, 4);
+  assert.equal(writes, 16);
   p.voice = attachment.voice;
   await restoreReceivers(room);
   assert.deepEqual(Object.values(p.voice.mids), ids);
   await room.voiceOperation("close", {
     headers: new Headers({ "x-player-id": "1" }), json: async () => ({ mids: ["3", "200"] })
   }, p);
-  assert.equal(Object.keys(p.voice.mids).length, 197);
+  assert.equal(Object.keys(p.voice.mids).length, 997);
   p.voice = attachment.voice;
   await restoreReceivers(room);
   assert.equal(p.voice.mids["200"], undefined);

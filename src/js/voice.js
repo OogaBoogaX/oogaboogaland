@@ -594,7 +594,7 @@
 
   // Whether this page plays a remote voice: the room wants it heard and this visitor has not muted them.
   const heard = (id) => {
-    if (!preferenceOwner || !desired.includes(id)) return false;
+    if (!preferenceOwner || !wantedGen.has(id)) return false;
     const sub = subs.get(id);
     return (!sub || sub.gen === wantedGen.get(id)) && !preferences.get(id)?.muted && !mutedByDuel(id);
   };
@@ -1531,10 +1531,12 @@
     const valid = () => { current(token); if (pc !== subPc) throw new Error("receiver replaced"); };
     const want = new Set(desired);
     const mids = [];
+    let transceivers;
     for (const [id, s] of subs) {
       if (want.has(id) && s.gen === wantedGen.get(id) && requested(id)) continue;
       silence(s);
-      const tx = pc.getTransceivers().find((t) => t.mid === s.mid);
+      transceivers ||= new Map(pc.getTransceivers().map(t => [t.mid, t]));
+      const tx = transceivers.get(s.mid);
       try {
         if (tx) tx.stop();
       } catch {
@@ -1572,7 +1574,7 @@
         await api("renegotiate", { sdp: pc.localDescription.sdp, ...(res.offer ? { offer: res.offer } : {}) }, token); valid();
       }
       // Against the list as it stands now: someone who left while this pull was out is no failure, and must not cost the listener every other voice.
-      for (const id of add) if (!subs.has(id) && desired.includes(id) && requested(id)) throw new Error("voice pull incomplete");
+      for (const id of add) if (!subs.has(id) && wantedGen.has(id) && requested(id)) throw new Error("voice pull incomplete");
     }
     if (!subs.size && pc.connectionState === "new") stats.receiveState = "idle";
     if (stats.peers !== subs.size) {

@@ -184,6 +184,7 @@ export class Room extends DurableObject {
         this.studio.invited = this.studio.mode === "qa" ? [...new Set((Array.isArray(this.studio.invited) ? this.studio.invited : []).filter(seated))].slice(0, MAX_PLAYERS) : [];
       }, () => { this.studio = studioState(); });
       await this.restoring("voiceCleanup", async (jobs) => {
+        if (jobs?.individual === true) jobs = await loadVoiceJobs(this, "individual");
         if (Number.isSafeInteger(jobs?.slots) && jobs.slots > 0 && jobs.slots <= CLEANUP_JOBS_MAX + 2 * MAX_PLAYERS)
           jobs = await loadVoiceJobs(this, jobs.slots);
         if (jobs !== undefined && (!Array.isArray(jobs) || !jobs.every(cleanupJob))) throw new InvalidStoredValue("voiceCleanup is not a list of jobs");
@@ -2719,6 +2720,7 @@ export class Room extends DurableObject {
   }
 
   wideReceiver() { return this.env?.ENVIRONMENT === "staging" && this.env.VOICE_WIDE === "1"; }
+  cleanupCapacity() { return this.capacity > 32 ? 2 * this.capacity : CLEANUP_JOBS_MAX; }
 
   receiverSignalling() {
     const env = this.env;
@@ -2830,7 +2832,7 @@ export class Room extends DurableObject {
         const verify = this.env?.ENVIRONMENT === "staging" && this.env.VOICE_VERIFY_ROOM === "1";
         const capacity = this.wideReceiver() ? 1200 : 64;
         if ((verify || capacity > 64) && body.ids.length > 64) return json({ error: "too many subscriptions" }, 409);
-        const allowed = new Set(this.voicePlan().get(p.id) || []);
+        const allowed = new Set(this.voicePlan(p).get(p.id) || []);
         if (Object.keys(p.voice.mids || {}).length >= capacity) return json({ error: "close old subscriptions first" }, 409);
         const tracks = [], requested = new Map();
         for (const id of [...new Set(body.ids.slice(0, 64))]) {
@@ -2860,7 +2862,7 @@ export class Room extends DurableObject {
         // only the tracks still eligible (same publisher session and track) and close every other one, through
         // the retried cleanup queue, before its descriptor reaches the page.
         const live = (!check || await check()) && current() && p.voice.sub === receivingSession;
-        const allowedNow = live ? new Set(this.voicePlan().get(p.id) || []) : new Set();
+        const allowedNow = live ? new Set(this.voicePlan(p).get(p.id) || []) : new Set();
         const kept = [], close = [];
         for (const t of res.tracks || []) {
           const asked = requested.get(t.sessionId), src = asked && this.voiceSource(asked.id);
@@ -3234,7 +3236,7 @@ export class Room extends DurableObject {
   }
 
   saveCleanup() {
-    if (this.wideReceiver() || this.voiceSlots) return saveVoiceJobs(this);
+    if (this.wideReceiver() || this.voiceSlots || this.voiceLedger || this.capacity > 32) return saveVoiceJobs(this);
     return this.ctx.storage.put("voiceCleanup", this.cleanupJobs);
   }
 
@@ -3261,12 +3263,13 @@ export class Room extends DurableObject {
   // a queue full of those refuses. True when there is room.
   async shedCleanup() {
     const jobs = this.cleanupJobs || [];
-    if (jobs.length < CLEANUP_JOBS_MAX) return true;
+    const limit = this.cleanupCapacity();
+    if (jobs.length < limit) return true;
     const held = new Set();
     for (const p of this.players.values()) { if (p.voice.pub) held.add(p.voice.pub); if (p.voice.sub) held.add(p.voice.sub); }
     const busy = this.cleanupTasks || new Map();
     const free = jobs.filter(job => !held.has(job.session) && !busy.has(job.session)).sort((a, b) => (a.at || 0) - (b.at || 0));
-    const shed = free.slice(0, jobs.length - CLEANUP_JOBS_MAX + 1);
+    const shed = free.slice(0, jobs.length - limit + 1);
     if (!shed.length) return false;
     // In place: a cleanup run walking the queue checks each job is still in it before taking it.
     for (const job of shed) jobs.splice(jobs.indexOf(job), 1);

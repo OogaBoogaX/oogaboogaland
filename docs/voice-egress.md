@@ -45,10 +45,12 @@ and uses the existing retry path. The default Room and the isolated service stil
 To keep the socket attachment bounded the staging Room stores the receiver's current MID map
 separately by opaque receiver key. Pose writes reuse the checkpoint. A wake restores the map
 or retires an unknown provider session. Stop and disconnect queue cleanup before removing the record.
-Large cleanup queues store a manifest and one slot per receiver in the same write. Finished slots
-lose their references. Use `VOICE_WIDE=drain` to recover outstanding records before disabling.
-A local 199-source
-test covers allocation, wake, close and retirement. A separate page check exercises sequential
+Small Rooms store a manifest and one slot per receiver in the same write. An enlarged destination
+uses one cleanup record per outstanding session and a threshold of two jobs per admitted seat.
+Only changed sessions are written. Recovery reads 32 records at a time, even during a drain.
+Use `VOICE_WIDE=drain` to recover outstanding records before disabling.
+A local 999-source test covers allocation, wake, close and retirement. Another verifies recovery
+of 2,000 synthetic cleanup jobs and a one-record update. A separate page check exercises sequential
 SDP answers with a fake peer connection. Neither establishes browser, relay, SDP size or provider
 capacity. Keep the staging switch off pending resource and privacy review.
 

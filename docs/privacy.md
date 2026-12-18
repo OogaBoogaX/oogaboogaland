@@ -12,6 +12,8 @@ The disabled staging large-receiver pilot keeps an opaque key in the socket atta
 checkpoints that receiver's existing provider session, track identifiers and corresponding numeric
 speaker IDs in private storage to recover after sleep. The record is removed on receiver retirement.
 The next wake cleans abandoned records. It contains no recording, SDP or device preferences.
+An enlarged staging venue writes outstanding provider cleanup jobs under separate opaque keys.
+Each contains only the existing cleanup data and disappears when the job leaves the retry queue.
 
 With staging receiver checks enabled the page echoes a one-use offer identifier with its answer.
 The Room holds this identifier, current socket, opaque session references, movement grants where

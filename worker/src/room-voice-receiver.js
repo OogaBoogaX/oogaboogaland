@@ -20,7 +20,7 @@ export function roomVoiceReceiver(room, p, requested) {
     lease.key.id === player.id && lease.epoch === listener.epoch && lease.expiresAt > Date.now();
   function current() {
     if (!listener?.listener || !live(p, listener)) return false;
-    const allowed = new Set(room.voicePlan().get(p.id) || []);
+    const allowed = new Set(room.voicePlan(p).get(p.id) || []);
     for (const [session, item] of requested) {
       if (item.remote) continue; // The source Room checks the remote publication before and after allocation.
       const src = room.voiceSource(item.id);
@@ -79,9 +79,10 @@ async function abandon(room, p, offer) {
 }
 
 export function receiverOffer(room, p, requested, tracks) {
-  const sources = new Map();
+  const sources = new Map(), byId = new Map();
+  for (const t of tracks) if (!t.errorCode && typeof t.mid === "string") byId.set(t.id, t);
   for (const [session, item] of requested) {
-    const track = tracks.find(t => t.id === item.id && !t.errorCode && typeof t.mid === "string");
+    const track = byId.get(item.id);
     if (track) sources.set(session, { ...item, mid: track.mid });
   }
   const offer = p.receiverOffer = { token: crypto.randomUUID(), session: p.voice.sub, ws: p.ws,
@@ -106,7 +107,7 @@ export async function answerReceiver(room, p, body, current) {
       if (verify && !await verify()) return false;
     }
     if (!live()) return false;
-    const allowed = new Set(room.voicePlan().get(p.id) || []);
+    const allowed = new Set(room.voicePlan(p).get(p.id) || []);
     for (const [session, item] of offer.sources) {
       const src = item.remote ? confirmed?.get(item.id) : room.voiceSource(item.id);
       if (p.voice.mids[item.mid] !== item.id || !allowed.has(item.id) || src?.session !== session ||

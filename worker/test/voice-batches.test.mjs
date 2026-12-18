@@ -7,14 +7,14 @@ import { runInNewContext } from "node:vm";
 test("contract: the page finishes each answer before another batch, skips withdrawals, then closes every MID", async () => {
   const code = readFileSync(new URL("../../src/js/voice.js", import.meta.url), "utf8");
   const apply = code.slice(code.indexOf("  const requested = id"), code.indexOf("  // How many remote voices have media arriving"));
-  const desired = Array.from({ length: 199 }, (_, i) => i + 1), wantedGen = new Map(desired.map(id => [id, id]));
+  const desired = Array.from({ length: 1000 }, (_, i) => i + 1), wantedGen = new Map(desired.map(id => [id, id]));
   const subs = new Map(), sizes = [], closed = [];
-  let negotiating = false;
+  let negotiating = false, scans = 0;
   const context = {
     desired, wantedGen, subs, stats: {}, suppress: false, relayConfig: null, ICE: null,
     up: () => true, current() {}, emit() {}, Audio: class {}, silence() {}, countHearing() {},
     setLevel() {}, heard() {}, hear() {}, nearness() {}, withinRange() {}, gathered() {},
-    subPc: { connectionState: "connected", getTransceivers: () => [], setRemoteDescription() {},
+    subPc: { connectionState: "connected", getTransceivers() { scans++; return []; }, setRemoteDescription() {},
       createAnswer() { return { sdp: "answer" }; }, setLocalDescription(a) { this.localDescription = a; } },
     async api(op, data) {
       if (op === "close") { closed.push(data.mids.length); return; }
@@ -35,13 +35,14 @@ test("contract: the page finishes each answer before another batch, skips withdr
   };
   runInNewContext(apply + "\nglobalThis.sync = apply;", context);
   await context.sync(1);
-  assert.deepEqual(sizes, [64, 64, 64, 6]);
+  assert.deepEqual(sizes, [...Array(15).fill(64), 39]);
   assert.equal(negotiating, false);
   assert.deepEqual([...subs.keys()], desired);
   desired.length = 0;
   wantedGen.clear();
   await context.sync(1);
   assert.deepEqual(closed, sizes);
+  assert.equal(scans, 1);
   assert.equal(subs.size, 0);
 });
 
