@@ -63,7 +63,11 @@ test("equipment Room: hosted Studio save never takes over a socket; join, reconn
   assert.equal(frames(a).find(m => m.equipment).equipment.size, 80);
   assert.ok(a.sent.findIndex(m => m.t === "join" && m.p.id === 2) < a.sent.findIndex(m => m.t === "equipment" && m.id === 2));
   a.sent.length = b.sent.length = 0;
+  let revisions = 0;
+  h.room.roster = { changed: () => revisions++ };
   await h.save(1, { revision: 1, selection: NONE });
+  assert.equal(revisions, 1);
+  h.room.roster = null;
   assert.equal(a.closed, null); assert.equal(h.room.players.get(1).ws, a);
   assert.equal(frames(a).filter(m => m.equipment).length, 1, "one self acknowledgement per saved change");
   assert.equal(frames(b).at(-1).revision, 2); assert.deepEqual(frames(b).at(-1).selection, NONE);

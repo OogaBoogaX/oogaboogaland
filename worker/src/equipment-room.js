@@ -32,6 +32,9 @@ const apply = (room, p, record, tell = true) => {
   p.equipment = record;
   if (changed) {
     p.ws.serializeAttachment(room.attachment(p));
+    // Other Rooms only need the version for a currently open profile.
+    // The full private equipment record stays with the local owner.
+    if (tell && p.equipmentReady) room.roster?.changed();
     if (tell) publish(room, p);
   }
   return changed;

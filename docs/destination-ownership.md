@@ -9,6 +9,13 @@ audience-specific roster delivery above 32 seats. `worker/src/hunt-matches.js`
 owns optional Arcade reservations. On a cross-room arrival or a held reconnect,
 refresh the account's Ooga Chat stage status before the first voice welcome.
 
+The combined site directory publishes a public profile handle and an outfit
+revision. An equipment change dirties the owning Room's roster. Only an open
+profile watching that account reloads its public look. A revision change
+during a read queues a single fresh read. A different handle, seat generation,
+hidden profile or closed panel discards a delayed response. No inventory,
+session credential or outfit data rides a directory update.
+
 Run `node scripts/partition-journey.mjs` from the combined review tree after
 `npm run build:worker-data`, with the Worker's existing Wrangler installation
 available. It starts local workerd via Wrangler's Miniflare dependency, uses
@@ -24,10 +31,10 @@ An optional argument of `200`, `500` or `1000` runs a local socket ramp
 instead. It admits 200 players first and requires a density transfer before
 growing the crowd. Each observer checks every other identity appears on
 exactly one path. The rehearsal also forces an invalid step, drops one real
-motion frame and requires recovery and a clean drain. The 32 owners have
-a soft threshold of 28 seats and a hard limit of 32 each. There may be no
-eligible transfer target when a 1,000-person burst fills every owner above
-the soft threshold. A successful ramp cannot establish spare headroom or
+motion frame and requires recovery and a clean drain. Socket homes remain
+separate from movement owners. The combined expanded policy defaults to
+48 movement owners and can use up to 64. Record the configured count and
+spare capacity with every run. A successful ramp cannot establish spare headroom or
 prove sustained movement, device frame rate or simultaneous media capacity.
 
 Start with the existing casino and aquarium boundary. Keep continuous surfaces,
