@@ -5,6 +5,65 @@ Keep the decision log on [#1480](https://github.com/OogaBoogaX/oogaboogaland/iss
 **All gates start on hold.** This is a local review aid. It cannot launch traffic, enable a feature,
 grant permissions, change a deployment, publish a claim or verify the contents of a linked artifact.
 
+## Review the combined implementation
+
+All eleven drafts target `rock`. The combined checkout is needed to exercise
+the island, private placement and private motion Workers together. Start with
+[the master issue](https://github.com/OogaBoogaX/oogaboogaland/issues/1480).
+Read the drafts in groups so the caller and its authority can be checked together.
+
+| Review | Drafts | Look for |
+|---|---|---|
+| Telemetry and workload | [Inspector #1493](https://github.com/OogaBoogaX/oogaboogaland/pull/1493), [crowd #1494](https://github.com/OogaBoogaX/oogaboogaland/pull/1494) | Separate live sockets, reservations and role counts. Verify private fixture isolation, per-run fencing and teardown. |
+| Membership and travel | [roster #1492](https://github.com/OogaBoogaX/oogaboogaland/pull/1492), [destinations #1500](https://github.com/OogaBoogaX/oogaboogaland/pull/1500) | One account across the waterline, fresh visibility after a door change, lost welcome recovery, no private grant from a roster entry. |
+| Movement and gameplay | [placement #1495](https://github.com/OogaBoogaX/oogaboogaland/pull/1495), [delivery #1496](https://github.com/OogaBoogaX/oogaboogaland/pull/1496), [interactions #1498](https://github.com/OogaBoogaX/oogaboogaland/pull/1498) | A stable socket survives changes of movement owner. The server checks the walk, muzzle, terrain, hit and replay. NPC and prop authority are separate. |
+| Voice | [consent #1497](https://github.com/OogaBoogaX/oogaboogaland/pull/1497), [egress #1499](https://github.com/OogaBoogaX/oogaboogaland/pull/1499) | Confirm link revocation, one publication, stage takeover and session cleanup. Count each delivered audio stream separately from signaling. |
+| Operation | [costs #1501](https://github.com/OogaBoogaX/oogaboogaland/pull/1501), [rollout #1502](https://github.com/OogaBoogaX/oogaboogaland/pull/1502) | Reconcile the provider counters, rehearse recovery, preserve rollback evidence and record each gate decision independently. |
+
+### Local rehearsal
+
+Run `node scripts/multiplayer-review.mjs` from the motion draft with current
+remote-tracking refs. It prints a temporary source directory. Keep the
+adjacent `heads.json` with the results. It records all input commits and the
+merged tree, so a later push cannot silently change which build was measured.
+The [offline checks](https://github.com/OogaBoogaX/oogaboogaland/blob/codex/1486-motion/docs/net-inventory.md#reproduce-the-combined-review)
+run from that source directory. Extra drills use the same tree.
+
+| Command | What it can establish |
+|---|---|
+| `node scripts/partition-flow.mjs --combined` | Two owners, contested interaction, hit acknowledgement loss, migration, replay and drain. |
+| `node scripts/island-campaign.mjs` | Isolated generator, dynamic assignment, terrain-checked poses and simulated expiry. |
+| `node scripts/partition-journey.mjs` | Local workerd with ephemeral storage. Checks session handles through four transfers and rejects wrong or replayed match tickets. Requires the existing Worker dependencies in the export. |
+| `node scripts/partition-journey.mjs 200` | Actual local WebSockets, first density moves, complete observer sets, rejected teleport, lost final pose and cleanup. Optional 500 and 1000 sizes grow from 200. |
+| `node scripts/island-supervision.mjs .` | Local budget trip, automatic drain and cleanup. The release decision stays on hold. |
+
+The current policy has 32 owners with 32 seats each and a 1,000-account
+ceiling. At 28 seats per owner the normal placement threshold is already
+reached across 896 seats. A burst directly to 1,000 can leave zero eligible
+targets for a balancing transfer. Test transfers while there is headroom,
+and record saturation separately. A roster of N people costs at least N
+identities per fresh observer. N simultaneous microphones audible to all
+others still require N × (N − 1) delivered audio streams in this SFU model.
+
+### Staging handoff
+
+Use `node scripts/partition-config.mjs island partitioned` and the corresponding
+`movement` and `motion` commands to **inspect** the three service definitions.
+Use the same commands with `drain` to prepare the reverse path. The renderer
+writes JSON to stdout. Keep relative entry and asset paths rooted beside the
+original configs. Do not replace the checked-in defaults. Start with the
+existing venue limit. A larger island-profile capacity requires the matching
+page and drained legacy clients. Leave private match allocation off until
+the separate Arcade exercise. The isolated campaign has its own six roles
+and no shared staging player namespace.
+
+The local runs use synthetic identities. They establish neither an audio
+quality target nor a live concurrency limit. Real SFU and device evidence,
+the casino active-hand exercise and Ooga Chat handback remain independent
+gates. Production needs reviewed bindings, migrations and an explicit
+activation change after acceptance. Never impersonate staging with a
+production environment variable.
+
 ## Prepare a record
 
 Use a fresh private working directory outside the repository. The example creates a blank record.
