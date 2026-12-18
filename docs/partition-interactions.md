@@ -151,6 +151,12 @@ continues for the remaining participants while a fixed pool of 1,024 simpler fig
 seven instanced batches. These carry heading, stature, a skin palette or gorilla silhouette
 and moving legs. A generation change or a jump over eight metres resets smoothing.
 
+Destination scenes use that same pool without requiring a hub NPC ghost.
+The casino retains its camera shortlist, floor height mapping and disputed
+chair filter. The ordinary zone and scene visibility rules apply to both
+tiers. A distant seated figure uses the simplified standing silhouette.
+Promoting it to a full rig restores the detailed seat pose and interactions.
+
 The full rigs retain the existing nameplates, picks, pets, actor collisions and equipment.
 The simpler tier has none of those and does not reproduce custom clothing or all colours.
 The hub pool reports `remotePlayers` for interactive bodies, `simplifiedPlayers` for extra

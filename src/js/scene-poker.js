@@ -5107,6 +5107,7 @@
     yield* BL.buildTasks.pause(slice);
     remotes = BL.remotePlayers.create({ root, crew: people, fx, worldY: BL.pokerBasement.worldY,
       shortlist: BL.pokerPresence.nearby(BL.remotePlayers.MAX, () => pilot.player ? avatar.root.position : camera.position, camera, BL.pokerBasement.worldY),
+      overflowVisible: rec => BL.pokerPresence.stateOf(pokerPlaces, BL.pokerModels.SEATS, owner, rec) !== 2,
       visible: rec => BL.remotePlayers.sameZone(rec) && (rec.zone==="emberden" || rec.poseZone===rec.zone) &&
         BL.pokerCrossing.worldBank(rec.x, rec.z) === chapelShown &&
         (Math.abs(rec.x-BL.pokerRailway.cab)<5 && rec.z>=-BL.pokerRailway.pitch/2 && rec.z<=BL.pokerRailway.tailZ+BL.pokerRailway.pitch/2)===!!journey?.aboard,

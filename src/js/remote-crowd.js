@@ -1,4 +1,4 @@
-// Overflow for the hub's full remote rigs. One draw per palette plus a shared leg batch.
+// Overflow for full remote rigs. One draw per palette plus a shared leg batch.
 // No secondary simulation or targets. The listener's own interaction and collision budget stays fixed.
 (() => {
   "use strict";
@@ -24,7 +24,7 @@
     a[i] = a[i+10] = c; a[i+2] = -s; a[i+8] = s; a[i+5] = h;
     a[i+12] = x; a[i+13] = y; a[i+14] = z; a[i+15] = a[i+16] = 1;
   };
-  const create = (root, max, hide, restore) => {
+  const create = (root, max, hide, restore, worldY, overflowVisible) => {
     const near = [], ranks = new Float64Array(max), far = new Map(), free = [];
     const nodes = [];
     const batch = (geo, count) => {
@@ -96,9 +96,11 @@
           far.set(e.id, e);
           hide(e);
         }
-        if (!visible(rec) || !e.gorilla && e.name === local) { counts.culledPlayers++; e.record = null; continue; }
+        if (!visible(rec) || overflowVisible && !overflowVisible(rec) ||
+            !e.gorilla && e.name === local) { counts.culledPlayers++; e.record = null; continue; }
         const o = BL.zoneMap.offsetOf(rec.poseZone || rec.zone);
-        const x = rec.x + o.x, y = rec.y, z = rec.z + o.z;
+        const x = rec.x + o.x, z = rec.z + o.z;
+        const y = worldY ? worldY(x, rec.y, z) : rec.y;
         const dx = x - e.x, dy = y - e.y, dz = z - e.z;
         const snap = e.record !== rec || e.generation !== rec.outsideGeneration || dx*dx + dy*dy + dz*dz > 64;
         e.record = rec; e.generation = rec.outsideGeneration;
@@ -120,6 +122,11 @@
       for (const node of nodes) { node.visible = !!node.instanceCount; node.instanceVersion++; }
     };
     return { select, draw, counts,
+      promote(id) {
+        // Release a venue NPC's override before its new full rig captures it.
+        const entry = far.get(id);
+        if (entry) release(entry);
+      },
       owns(name) { for (const e of far.values()) if (e.name === name && !e.gorilla) return true; return false; },
       liveGeometry(set) { for (const node of nodes) set.add(node.geometry); },
       dispose() {

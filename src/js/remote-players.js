@@ -141,7 +141,7 @@
   // A scene with `ghost(cave, on)` (the hub, npc-ghosts.js) keeps the crew's copy on its own track instead: never
   // sent away nor marked `remoteControlled`, only drawn as a ghost while the remote body stands beside it.
   // `unarmed` is a place with no weapons: however a body's last pose reads, it shows neither club nor gun there.
-  const create = ({ root, crew = null, fx = null, player = null, posed = null, worldY = null, visible = sameZone, shortlist = null, hide = null, createGorilla = null, hideGorilla = null, ghost = null, unarmed = false, cloudSeat = null, cloudsShown = null }) => {
+  const create = ({ root, crew = null, fx = null, player = null, posed = null, worldY = null, visible = sameZone, shortlist = null, overflowVisible = null, hide = null, createGorilla = null, hideGorilla = null, ghost = null, unarmed = false, cloudSeat = null, cloudsShown = null }) => {
     const net = BL.net;
     // (Node's checks make pools with no document to measure in.)
     if (!nameFont && !plateQueued && typeof document !== "undefined" && typeof getComputedStyle === "function") {
@@ -720,12 +720,13 @@
       // A packed casino chooses bodies before admitting anyone. Free old
       // slots first so the nearest arrivals can be shown on this same frame.
       let selected = shortlist && net.remotes.size > MAX ? shortlist(net.remotes, bodies, visible) : null;
-      // The hub supplies ghost management. Only a larger roster needs the second tier.
-      if (ghost && net.remotes.size > MAX) {
-        crowd ||= BL.remoteCrowd.create(root, MAX, hideLocal, restoreLocal);
+      // Retain the venue's own near selection, including camera and floor
+      // preferences. The same visibility predicate applies to both tiers.
+      if (net.remotes.size > MAX) {
+        crowd ||= BL.remoteCrowd.create(root, MAX, hideLocal, restoreLocal, worldY, overflowVisible);
         const self = net.state.self;
-        const eye = player?.()?.root.position || (Number.isFinite(self?.x) ? self : origin);
-        selected = crowd.select(net.remotes, bodies, visible, eye, cloudSeat ? net.state.clouds.length : 0,
+        const eye = player?.()?.root.position || crew?.player?.root.position || (Number.isFinite(self?.x) ? self : origin);
+        selected ||= crowd.select(net.remotes, bodies, visible, eye, cloudSeat ? net.state.clouds.length : 0,
           net.state.interactions?.encounters, BL.duel?.active?.duel);
       }
       for (const entry of bodies.values()) {
@@ -754,6 +755,7 @@
         let entry = bodies.get(rec.id);
         if (!entry) {
           if (bodies.size >= MAX) continue;
+          crowd?.promote(rec.id);
           entry = build(rec);
           if (arriving.delete(rec.id)) entry.beamIn = BEAM_S;
         }

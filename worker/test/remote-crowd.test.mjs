@@ -5,7 +5,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { createContext, runInContext } from "node:vm";
 
-function scene() {
+function scene(options = {}) {
   const BL = { contributorIdentities: { formerOf() {} }, weaponTargets: { create() {} } };
   const page = createContext({ window: { BL, addEventListener() {}, matchMedia: () => ({ matches: false }) } });
   for (const name of ["math", "scene", "characters", "models", "remote-crowd", "remote-players"])
@@ -15,6 +15,7 @@ function scene() {
   BL.zoneMap = { offsetOf: () => origin };
   const root = BL.scene.createNode(), ghosts = new Set(), crew = { pets: {}, cavemen: new Map() };
   const pool = BL.remotePlayers.create({ root, crew, ghost(cave, on) { cave.ghostTrack = on; },
+    ...options,
     hideGorilla(name, on) { if (on) ghosts.add(name); else ghosts.delete(name); },
     createGorilla() {
       const node = BL.scene.createNode();
@@ -70,6 +71,27 @@ test("contract: 199 others share one bounded hub view, promote without duplicate
   pool.update(.1);
   assert.equal(ghosts.size, 0);
   assert.equal(pool.stats().visiblePlayers, 0);
+  pool.dispose();
+  assert.equal(root.children.length, 0);
+});
+
+test("rule: a venue keeps its own full rigs and hides disputed chairs and other floors in overflow", () => {
+  const { root, pool, put, remotes, state } = scene({ ghost: null, worldY: (x, y) => y - 8,
+    shortlist: all => [all.get(199)], overflowVisible: rec => rec.id !== 2 });
+  state.zone = "emberden";
+  for (let id = 1; id <= 199; id++) { put(id); remotes.get(id).zone = state.zone; }
+  remotes.get(3).zone = "emberden-aquarium";
+  pool.update(.1);
+  assert.ok(pool.body(199));
+  assert.equal(pool.stats().visiblePlayers, 197);
+  assert.equal(pool.stats().culledPlayers, 2);
+  assert.equal(root.children.find(n => n.instanceCount === 196).instanceData[13], -8);
+  remotes.clear();
+  put(1);
+  remotes.get(1).zone = state.zone;
+  pool.update(.1);
+  assert.ok(pool.body(1));
+  assert.equal(pool.stats().simplifiedPlayers, 0);
   pool.dispose();
   assert.equal(root.children.length, 0);
 });
