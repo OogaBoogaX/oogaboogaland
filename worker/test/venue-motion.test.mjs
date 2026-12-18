@@ -29,11 +29,16 @@ test("rule: continuous motion at a single point cannot starve any of 1,000 guest
     assert.ok(ps.length <= 96 * 5);
     for (let i = 0; i < ps.length; i += 5) seen.set(ps[i], ps[i + 4]);
   });
+  let encodes = 0;
+  const stateOf = r.stateOf.bind(r);
+  r.stateOf = pick => { encodes++; return stateOf(pick); };
+  r.venueRoster = { awaiting: () => false, welcome: () => assert.fail("unexpected repair") };
   for (let i = 1; i <= 12; i++) {
     for (const p of r.players.values()) p.yaw = i / 10;
     r.tick();
   }
   assert.equal(seen.size, 1000);
+  assert.equal(encodes, 12);
   for (let i = 0; i < 12 && r.dirty; i++) r.snapshot();
   assert.equal(r.dirty, false);
   assert.ok([...seen.values()].every(yaw => yaw === 1.2));
@@ -41,6 +46,23 @@ test("rule: continuous motion at a single point cannot starve any of 1,000 guest
   assert.ok(before.deferred > 0 && before.bytes > 0 && before.rows <= 96 * before.receivers);
   r.tick();
   assert.equal(r.venueMotion.stats().receivers, before.receivers);
+});
+
+test("contract: packed delivery repairs one receiver and excludes unfinished crossings and private rows", () => {
+  const repair = [], messages = [];
+  const r = fixture(60, (ws, data) => {
+    if (ws === 2) return false;
+    if (ws === 1) messages.push(ids(JSON.parse(data)));
+  });
+  r.venueRoster = { awaiting: p => p.id === 3, welcome: p => repair.push(p.id) };
+  r.players.get(4).suite = { index: 0, generation: 2 };
+  r.tick();
+  assert.deepEqual(repair, [2]);
+  assert.equal(messages[0].length, 58);
+  assert.ok(!messages[0].includes(3) && !messages[0].includes(4));
+  r.players.get(5).x = 35;
+  r.tick();
+  assert.ok(messages.at(-1).includes(5));
 });
 
 test("contract: held chairs, late steps, server lifts, generation changes and replacement sockets", () => {

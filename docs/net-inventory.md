@@ -4,8 +4,13 @@
 
 The opt-in venue capacity in the combined checkout selects `venue-motion.js`.
 The venue still owns the games and admission. It groups poses by private
-suite and generation before selecting any rows. Each socket receives at
-most one absolute state frame per snapshot with at most 96 changed bodies.
+suite and generation. A public audience entirely within the near radius
+with no table interests shares one rotating cursor and one encoding per
+tick. A single failed socket gets a private roster repair. This path
+uses the welcome baseline from #1500, excludes incomplete crossings and
+falls back to independent delivery when the crowd spreads out. Each socket
+receives at most one absolute state frame per snapshot with at most 96
+changed bodies.
 Up to 32 rows favor nearby walkers and table peers. Remaining slots rotate
 through the audience, including a dense pile of walkers in the same spot.
 Far casino walkers wait at least three ticks between steps. A seated player

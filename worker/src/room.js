@@ -1883,7 +1883,7 @@ export class Room extends DurableObject {
     if (this.players.get(p.id) !== p) return;
     p.seen = null;
     this.venueMotion?.drop(p);
-    for (const r of this.players.values()) r.seen?.delete(p.id);
+    if (!(this.capacity > MAX_PLAYERS)) for (const r of this.players.values()) r.seen?.delete(p.id);
     this.finishExhibit(p);
     this.releaseSuite(p,"disconnect");this.exitRollers(p,true);
     if (p.held) { clearTimeout(p.held.timer); p.held = null; }

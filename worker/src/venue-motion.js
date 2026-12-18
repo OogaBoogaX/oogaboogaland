@@ -10,6 +10,7 @@ export function venueMotion(room) {
   const totals = { ticks: 0, receivers: 0, rows: 0, deferred: 0, bytes: 0, failures: 0 };
   const sources = new Map(), views = new WeakMap(), free = [];
   const urgent = [], regular = [], pick = [];
+  let common = null;
   let sequence = 0, size = room.capacity;
   for (let i = size - 1; i >= 0; i--) free.push(i);
 
@@ -23,6 +24,7 @@ export function venueMotion(room) {
   function collect(all) {
     const groups = new Map();
     for (const p of all) {
+      if (room.venueRoster?.awaiting(p)) continue;
       const key = audience(p);
       let row = sources.get(p);
       if (!row) {
@@ -45,10 +47,63 @@ export function venueMotion(room) {
     return groups;
   }
 
+  // In a packed public crowd every pair is full tier. Bound the diameter
+  // using one rectangle instead of testing each pair. Private suites and
+  // poker audiences continue to use independent cursors.
+  function packed(group) {
+    if (!room.venueRoster || !group || group.length < PRIORITY) return false;
+    let x0 = Infinity, z0 = Infinity, x1 = -Infinity, z1 = -Infinity;
+    for (const { p } of group) {
+      if (p.zone !== group[0].p.zone || p.pokerVoice != null || p.pokerNear != null) return false;
+      x0 = Math.min(x0, p.x); x1 = Math.max(x1, p.x);
+      z0 = Math.min(z0, p.z); z1 = Math.max(z1, p.z);
+    }
+    return (x1 - x0) ** 2 + (z1 - z0) ** 2 <= NEAR_POSE_M ** 2;
+  }
+
+  function broadcast(group) {
+    if (!common || common.sent.length < size) common = { sent: new Float64Array(size), cursor: 0 };
+    const { sent, cursor } = common;
+    pick.length = 0;
+    let deferred = 0;
+    for (let i = 0; i < group.length; i++) {
+      const at = (cursor + i) % group.length, row = group[at];
+      views.delete(row.p);
+      if (sent[row.slot] === row.revision) continue;
+      if (pick.length === ROWS) { deferred++; continue; }
+      pick.push(row.p);
+      sent[row.slot] = row.revision;
+      common.cursor = at + 1;
+    }
+    if (!pick.length) return false;
+    const encoded = JSON.stringify(room.stateOf(pick));
+    let live = 0;
+    for (const { p } of group) {
+      if (p.held || p.travel) continue;
+      if (!room.send(p.ws, encoded, true)) {
+        // A single failed socket needs its own baseline, never a replay
+        // to the entire crowd. Failure of that baseline forces a resume.
+        totals.failures++;
+        room.venueRoster.welcome(p);
+      } else live++;
+    }
+    totals.receivers += live;
+    totals.rows += live * pick.length;
+    totals.bytes += live * encoded.length;
+    totals.deferred += live * deferred;
+    pick.length = 0;
+    return live > 0 && deferred > 0;
+  }
+
   function deliver(all) {
     const tick = ++totals.ticks;
     let owed = false;
-    for (const [key, group] of collect(all)) {
+    const groups = collect(all);
+    if (packed(groups.get("gallery"))) {
+      owed = broadcast(groups.get("gallery"));
+      groups.delete("gallery");
+    } else common = null;
+    for (const [key, group] of groups) {
       // Reuse encodings for adjacent listeners receiving exactly the same
       // rows. Nothing serialized crosses a tick or an audience boundary.
       let encoded = null;
