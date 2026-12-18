@@ -914,6 +914,7 @@
       for (const fn of duelSubscribers) fn({ op: "lost" });
       state.doorway = Array.isArray(msg.features) && msg.features.includes("door");
       state.roomLocks = Array.isArray(msg.features) && msg.features.includes("room-lock-v1");
+      state.privateDoorClosed = msg.privateDoorClosed === true;
       state.dance = Array.isArray(msg.features) && msg.features.includes(DANCE_FEATURE);
       setLockedRooms(msg.locks);
       state.chatUnicode = Array.isArray(msg.features) && msg.features.includes(BL.chatPolicy.FEATURE);
@@ -1276,6 +1277,7 @@
     // Any request for the doorway went with the socket.
     if (state.doorway) doorHeard({ t: "door", op: "lost" });
     state.roomLocks = false;
+    state.privateDoorClosed = false;
     state.dance = false;
     forgetRoomPin();
     if (setLockedRooms(null)) doorHeard({ t: "door", op: "locks" });

@@ -32,6 +32,7 @@
 
 import { DurableObject } from "cloudflare:workers";
 import {
+  LOCKABLE_ROOMS,
   rollers, pokerSuites, pokerService, pokerSlotFloor, TREASURY, CABINETS, hockey, block, BLOCK, duel, tessQueue, CLOSE_KICK, CLOSE_PROTOCOL, CLOSE_ERROR, CLOSE_RECONNECT, HOLD_MS, MAX_PLAYERS, MOVE_HZ, STALE_MS, SWEEP_MS, MEMBER_SWEEP_MS, CLEANUP_MS, TICK_HZ,
   NPC_FRAME_MAX, NPC_HZ, PROP_MAGIC, PROP_FEATURE, PROP_FRAME_MAX, PROP_HZ, POSE_SAVE_MS, OUTSIDE, HP_HZ, VOICE_TRACK, CHAT_HZ, CHAT_BURST, CHAT_BUCKET_KEEP, CHAT_RETRY_KEEP, CHAT_FEATURE,
   DOOR_ZONE, DOOR_ROOM, DOOR_GRANT_MS, DOOR_TRANSIT_MS, DOOR_PASS_MS, DOOR_HZ, DOOR_BURST, ROOM_LOCK_FEATURE, PIN_PASS_MS, PIN_TRIES, PIN_WAIT_MS, CONTROL_FRAMES, CONTROL_HZ, CONTROL_BURST, SHOT_HZ, SHOT_BURST, SWING_HZ, SWING_BURST, REACT_FEATURE, HAND_EMOJI_FEATURE, REACT_HZ, REACT_BURST,
@@ -148,8 +149,9 @@ export class Room extends DurableObject {
     this.arrivals = !this.copy && env.ROOM && env.ENVIRONMENT === "staging" && env.DESTINATION_ADMISSION === "1" ? new Set() : null;
     this.splitCasino = !!this.arrivals && rollers.floorRoom(env) === "emberden-casino";
     // Never seat one casino per numbered island if the venue pilot is missing.
-    this.venueUnavailable = !this.copy && !this.splitCasino && env.ENVIRONMENT === "staging" &&
+    this.partitionedIsland = !this.copy && env.ENVIRONMENT === "staging" &&
       (env.MOVEMENT_HOST === "partitioned" || env.MOVEMENT_HOST === "drain");
+    this.venueUnavailable = this.partitionedIsland && !this.splitCasino;
     this.departures = this.arrivals ? new Map() : null;
     this.crossings = this.arrivals ? { attempts: 0, recovered: 0, reconciled: 0, conflicts: 0, failed: 0 } : null;
     this.chat = chatLog();
@@ -308,6 +310,15 @@ export class Room extends DurableObject {
     // Old guest sockets can survive a deployment in hibernated attachments.
     // Use the ordinary departure path so peers drop their presence and voice.
     if (!this.catalog.enabled) for (const p of this.players.values()) if (!ownedBody(this.catalog.current(), p.login, p.contributor, p.id)) this.evict(p, "revoked");
+    // An upgrade may wake a socket inside the previous island's private room.
+    // Retire its presence and media before rebuilding locks or replaying passes.
+    if (this.partitionedIsland) for (const p of this.players.values()) {
+      if (this.privateDoorClosed(this.roomOf(p.zone))) this.evict(p, "venue-unavailable");
+      else if (p.door && p.door.dir === "in" && this.privateDoorClosed(p.door.room)) {
+        p.door = null;
+        this.send(p.ws, { t: "door", op: "denied", reason: "unavailable" });
+      }
+    }
     // A conversation stands only while both ends are here and hold each other; an invite only to someone here.
     for (const p of this.players.values()) {
       const pm = p.pm && typeof p.pm === "object" ? p.pm : {};
@@ -953,11 +964,18 @@ export class Room extends DurableObject {
   }
 
   lockedRooms() {
+    if (this.partitionedIsland) return LOCKABLE_ROOMS;
     return [...this.roomLocks.keys()].sort((a, b) => a - b);
+  }
+
+  // A PIN or attempt budget in one island home cannot protect a second home.
+  privateDoorClosed(room) {
+    return this.partitionedIsland && LOCKABLE_ROOMS.includes(room);
   }
 
   // A locked room lets in whoever is holding a pass; everyone else needs the PIN.
   mayEnter(p, room, now) {
+    if (this.privateDoorClosed(room)) return false;
     const lock = this.roomLocks.get(room);
     return !lock || (lock.passes.get(p.id) || 0) > now;
   }
@@ -1013,6 +1031,7 @@ export class Room extends DurableObject {
 
   roomLockMessage(p, msg, now) {
     const reply = (ok, reason = "") => this.send(p.ws, { t: "door", op: "lock-result", action: msg.op, room: msg.room, ok, reason });
+    if (this.privateDoorClosed(msg.room)) return reply(false, "unavailable");
     const lock = this.roomLocks.get(msg.room);
     if (msg.op === "lock") {
       if (!p.body || this.roomOf(p.zone) !== msg.room) return reply(false, "wrong-room");
@@ -1479,6 +1498,7 @@ export class Room extends DurableObject {
       // A copy says whose and of what; the island, who is away in one.
       ...(this.arrivals ? { nextArrival: p.nextArrival } : {}),
       ...(this.splitCasino ? { splitCasino: true } : {}),
+      ...(this.partitionedIsland ? { privateDoorClosed: true } : {}),
       ...(this.copy ? { copy: { chat: this.copy.chat, zone: this.copy.zone } } : { ...copyRoom.awayWelcome(this), ...chatMembersRoom.welcome(this) }) });
     if (this.copy) copyRoom.welcome(this, p);
     else {

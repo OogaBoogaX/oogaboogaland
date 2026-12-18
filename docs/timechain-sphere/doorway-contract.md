@@ -10,6 +10,12 @@ Signed-out (solo) visits never send any of this: their crossings are local and i
 
 ## Capability
 
+When staging runs with numbered island homes or drains them, `welcome.privateDoorClosed`
+closes shared Conference Room entry. The keypad reports this before asking for a PIN.
+The server advertises a lock to older clients and rejects PINs, grants and direct zone entry
+even if a home held a pass. A waking home retires old private occupants and inbound reservations.
+Signed-out visits, hosted copies and the other nine room numbers keep their existing rules.
+
 `welcome` carries `features: ["door", …]` when the room speaks this contract. The page keeps it as `net.state.doorway`; every send below returns `false` and sends nothing without it, and a socket's close clears it.
 
 When a page enters a matching zone, and when a hibernated room wakes, the room replays any live `transit` so that page opens its doors too.

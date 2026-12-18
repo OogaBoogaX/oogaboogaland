@@ -213,6 +213,10 @@ for seat validity across every movement owner.
 5. **Protect stage and door privileges.** Studio's 39 seat anchors are geometry.
    Test allowlisted host transfer, suspension, invitation and revoke, presentation
    and screen permissions, discussion mode, wallets and separately opted-in listeners.
+   In partitioned and draining staging, shared Conference Room entry stays closed.
+   A second island home would otherwise see an empty lock map, permit entry and
+   provide another PIN attempt budget. Drain visitors before changing modes.
+   Reopening requires one authority for every occupant, PIN, attempt and pass.
    For the Sphere preserve the single door grant, transit and pass clocks (5, 12
    and 8 seconds), room 0's four-digit PIN, five wrong attempts and 60-second
    delay, and the separate 60-second PIN pass. Failed admission must leave the

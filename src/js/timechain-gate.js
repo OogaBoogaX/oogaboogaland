@@ -198,6 +198,11 @@
     // This public puzzle belongs to the exhibit. Conference PINs stay on their own server path.
     const clue = "Room 9 · Enter the first four digits of Bitcoin’s 21,000,000 limit";
     const lockedRoom = (room) => room >= 0 && ROOMS.ROOMS[room].lockable && !!BL.net.state.lockedRooms[room];
+    const unavailable = (room) => {
+      if (!BL.net.state.me || !BL.net.state.privateDoorClosed || !ROOMS.ROOMS[room].lockable) return false;
+      show("Conference Room unavailable on this staging island · choose another room");
+      return true;
+    };
     const showLocks = () => { for (const room of ROOMS.LOCKABLE) site.lock(room, lockedRoom(room)); };
     const askPin = (room) => {
       g.state = "pin";
@@ -331,6 +336,7 @@
     const choose = (digit) => {
       if (g.state !== "keypad" || ROOMS.parse(digit) === null) return;
       if (digit === 9) { askPin(digit); return; }
+      if (unavailable(digit)) return;
       if (digit === g.selection) { g.selection = NONE; site.choose(NONE); radioFor(NONE); show(CHOOSE); return; }
       if (lockedRoom(digit) && g.pass !== digit) { askPin(digit); return; }
       g.selection = digit;
@@ -350,6 +356,7 @@
         }
       }
       const net = BL.net.state;
+      if (!solo && unavailable(room.id)) return;
       if ((room.id === 9 || !solo && lockedRoom(room.id)) && g.pass !== room.id) { askPin(room.id); return; }
       if (!solo && !net.resolved) {
         g.state = "account";

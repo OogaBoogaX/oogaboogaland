@@ -87,6 +87,39 @@ const browser = () => {
   return { sockets, net: BL.net, timers, fire };
 };
 
+test("rule: a second island home cannot bypass the Conference Room lock or restore its private occupants", async () => {
+  for (const MOVEMENT_HOST of ["partitioned", "drain"]) {
+    const { island, join, start } = await host({ MOVEMENT_HOST, DESTINATION_ADMISSION: "0" });
+    const ws = (await join(6)).webSocket.peer, p = island.players.get(6);
+    const { net, sockets } = browser();
+    sockets[0].receive(ws.sent.find(m => m.t === "welcome"));
+    assert.equal(net.state.privateDoorClosed, true);
+    assert.equal(net.state.lockedRooms[0], 1);
+    p.body = "player-6";
+    const send = msg => island.handleMessage(ws, JSON.stringify(msg));
+    await send({ t: "zone", name: "sphere" });
+    await send({ t: "door", op: "try", room: 0, pin: "1234" });
+    assert.equal(ws.sent.at(-1).reason, "unavailable");
+    island.roomLocks.set(0, { pin: "1234", passes: new Map([[6, Date.now() + 60000]]) });
+    await send({ t: "door", op: "ask", room: 0, dir: "in" });
+    assert.equal(ws.sent.at(-1).op, "denied");
+    await send({ t: "zone", name: "sphere-0" });
+    assert.equal(p.zone, "sphere");
+    assert.equal(island.doorActive, null);
+    await send({ t: "zone", name: "sphere-1" });
+    assert.equal(p.zone, "sphere-1");
+    const queued = socket();
+    queued.store = { ...ws.store, id: 7, zone: "sphere", door: { phase: "queued", dir: "in", room: 0, exp: Date.now() + 60000 } };
+    ws.store = { ...ws.store, zone: "sphere-0", roomLock: { room: 0, pin: "1234" } };
+    const woke = await start("island", [ws, queued]);
+    assert.equal(woke.players.has(6), false);
+    assert.equal(ws.store, null);
+    assert.equal(woke.players.get(7).door, null);
+    assert.equal(woke.doorActive, null);
+    assert.equal(woke.roomLocks.size, 0);
+  }
+});
+
 test("contract: browser travels island, casino, aquarium, casino, island and the aquarium keeps both lifts", async () => {
   const { island, aquarium, dial, start } = await host({ DESTINATION_CASINO: "1" });
   const casino = await start("emberden-casino"), { net, sockets } = browser();
