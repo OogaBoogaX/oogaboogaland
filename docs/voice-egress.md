@@ -30,6 +30,14 @@ silence requests every newly audible source on the next pass. A low positive lev
 publisher silence, duel state or movement owner never removes a subscription. Passive receivers
 and other venues keep the default delivery policy.
 
+An active stream stays subscribed for five seconds after explicit silence. A quick unmute
+therefore uses the same track without negotiation. Loss of authorization or a new generation
+always overrides this grace period. When a removed voice becomes wanted again, failure to
+receive its media stream within 750 ms disables suppression for this page and restores all
+eligible subscriptions. These times are experiment settings. Stream arrival cannot prove
+intelligible audio or recover speech missed while unsubscribed. Leave suppression off for
+continuous media until controlled listening confirms first-syllable and meter behavior.
+
 Use `VOICE_SUPPRESS=drain` or switch off and reconnect to restore full subscriptions. A Room
 wake reissues the plan to surviving pilot sockets even with no change of speakers. Playback still
 honors the local controls. A withdrawn subscription has no live speaking meter. Unmute may need

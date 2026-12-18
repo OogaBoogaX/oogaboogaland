@@ -85,8 +85,10 @@ test("contract: explicit silence changes delivery only, a positive gain restores
     part("  const requested = id", "  // Whether a voice this page receives") +
     part("  const setPreference =", "  const volumeOf =");
   const actions = [], subs = new Map();
-  let scheduled = 0, muteDuringPull = 0;
+  let scheduled = 0, muteDuringPull = 0, now = 0, timer;
   const ctx = {
+    performance: { now: () => now },
+    window: { setTimeout(fn, wait) { timer = { fn, wait }; return 1; }, clearTimeout() { timer = null; } },
     preferenceOwner: 1, preferences: new Map([[2, { muted: true, volume: 1 }]]), subs,
     PREF_MAX: 32, VOLUME_MAX: 2, LISTENERS_MAX: 2304, stats: { playersLevel: 1 }, passive: false,
     suppress: false, wantedGen: new Map(), desired: [], listenerCount: null, up: () => true,
@@ -135,5 +137,32 @@ test("contract: explicit silence changes delivery only, a positive gain restores
   await ctx.apply(1);
   assert.deepEqual([...subs.keys()], ids);
   assert.equal(subs.get(3).on, false, "rollback must preserve local mute");
+  ctx.setPeers(ids, [1, 1, 2], 3, true);
+  subs.get(2).el.srcObject = {};
+  ctx.muteLocal(2, true);
+  await ctx.apply(1);
+  assert.equal(subs.get(2).on, false);
+  assert.equal(timer.wait, 5000);
+  const warm = subs.get(2);
+  now += 4999;
+  ctx.muteLocal(2, false);
+  await ctx.apply(1);
+  assert.equal(subs.get(2), warm, "no negotiation delay on a quick unmute");
+  assert.equal(warm.on, true);
+  now++;
+  timer.fn();
+  ctx.muteLocal(2, true);
+  now += 5000;
+  timer.fn();
+  await ctx.apply(1);
+  assert.equal(subs.has(2), false);
+  ctx.muteLocal(2, false);
+  assert.equal(timer.wait, 750);
+  now += 750;
+  timer.fn();
+  assert.equal(ctx.suppress, false, "a delayed receiver falls back to continuous delivery");
+  await ctx.apply(1);
+  assert.deepEqual([...subs.keys()].sort(), ids);
+  assert.equal(subs.get(3).on, false);
   assert.doesNotMatch(JSON.stringify(actions), /mute|volume|preference/);
 });

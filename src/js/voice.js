@@ -748,6 +748,7 @@
     // Retire connections before close callbacks or UI notifications can observe them.
     const oldPub = pubPc, oldSub = subPc;
     pubPc = subPc = null;
+    clearDemandTimers();
     suppress = false;
     stats.enabled = false;
     passive = stats.passive = false;
@@ -979,7 +980,10 @@
       // Storage off: the level lasts this page.
     }
     for (const s of subs.values()) setLevel(s, level === 0);
-    if (suppress && changedDemand && up()) schedule();
+    if (suppress && changedDemand && up()) {
+      for (const id of wantedGen.keys()) changedDelivery(id);
+      schedule();
+    }
     emit();
   };
   // This visitor's hearing range, for this browser on every visit; apply its cutoff immediately.
@@ -1477,7 +1481,8 @@
   // Whom the room wants heard, and each one's publication count (`gens`; none from an older room).
   const setPeers = (ids, gens = null, listeners = null, allowSuppression = false) => {
     syncPreferences();
-    suppress = allowSuppression === true && !!preferenceOwner;
+    suppress = allowSuppression === true && !!preferenceOwner && !suppressionFailed;
+    if (!suppress && demandTimer) clearDemandTimers();
     desired = ids.slice();
     // Linked partners in Ooga Chat add to the room's own players, up to its 64 links, so the bound is the two together.
     listenerCount = Number.isSafeInteger(listeners) && listeners >= 0 && listeners <= LISTENERS_MAX ? listeners : null;
@@ -1539,6 +1544,60 @@
     const pref = preferences.get(id);
     return stats.playersLevel > 0 && !pref?.muted && pref?.volume !== 0;
   };
+  // A short mute is a local gain change only. Keep already flowing media
+  // warm for five seconds, never across a withdrawal or a new publication.
+  // One timer per receiver. A slow restoration disables the optimization for
+  // this page and leaves every eligible voice continuously subscribed.
+  const restoring = new Map();
+  let demandTimer = 0, demandAt = Infinity, suppressionFailed = false;
+  const clearDemandTimers = () => {
+    if (demandTimer) window.clearTimeout(demandTimer);
+    demandTimer = 0;
+    demandAt = Infinity;
+    restoring.clear();
+    for (const s of subs.values()) s.warmUntil = 0;
+  };
+  const checkDelivery = () => {
+    demandTimer = 0;
+    demandAt = Infinity;
+    const now = performance.now();
+    let changed = false;
+    for (const [id, at] of restoring) {
+      const s = subs.get(id);
+      if (!wantedGen.has(id) || !requested(id) || s?.el.srcObject && s.gen === wantedGen.get(id)) restoring.delete(id);
+      else if (at > now) armDelivery(at);
+      else {
+        suppressionFailed = true;
+        suppress = false;
+        clearDemandTimers();
+        schedule();
+        return;
+      }
+    }
+    for (const s of subs.values()) if (s.warmUntil) {
+      if (s.warmUntil > now) armDelivery(s.warmUntil);
+      else { s.warmUntil = 0; changed = true; }
+    }
+    if (changed) schedule();
+  };
+  const armDelivery = at => {
+    if (at >= demandAt) return;
+    if (demandTimer) window.clearTimeout(demandTimer);
+    demandAt = at;
+    demandTimer = window.setTimeout(checkDelivery, Math.max(1, Math.ceil(at - performance.now())));
+  };
+  const changedDelivery = id => {
+    const s = subs.get(id);
+    if (s) s.warmUntil = 0;
+    restoring.delete(id);
+    if (!requested(id)) {
+      if (s?.el.srcObject) armDelivery(s.warmUntil = performance.now() + 5000);
+    } else if (!s?.el.srcObject) {
+      const at = performance.now() + 750;
+      restoring.set(id, at);
+      armDelivery(at);
+    }
+  };
   const apply = async (token) => {
     current(token);
     if (!up()) return;
@@ -1549,7 +1608,8 @@
     const mids = [];
     let transceivers;
     for (const [id, s] of subs) {
-      if (wantedGen.has(id) && s.gen === wantedGen.get(id) && requested(id)) continue;
+      if (wantedGen.has(id) && s.gen === wantedGen.get(id) &&
+          (requested(id) || s.warmUntil > performance.now())) continue;
       silence(s);
       transceivers ||= new Map(pc.getTransceivers().map(t => [t.mid, t]));
       const tx = transceivers.get(s.mid);
@@ -1629,7 +1689,10 @@
     savePreferences();
     const sub = subs.get(id);
     if (sub) { hear(sub, heard(id)); setLevel(sub, nextVolume === 0); }
-    if (up() && wantedGen.has(id) && before !== requested(id)) schedule();
+    if (up() && wantedGen.has(id) && before !== requested(id)) {
+      changedDelivery(id);
+      schedule();
+    }
     emit();
   };
   const muteLocal = (player, on) => setPreference(player, !!on, null);
