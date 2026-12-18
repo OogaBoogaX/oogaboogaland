@@ -47,6 +47,7 @@ import {
 import { randomToken, sha256Hex } from "./crypto.js";
 import { getPlayer } from "./db.js";
 import { recoverInteractions, interactionMessage } from "./interaction-recovery.js";
+import { shareOutside, receiveOutside } from "./outside-events.js";
 import { deliverHighscores } from "./highscore-store.js";
 import { sfuClient, turnCredentials } from "./sfu.js";
 import { STUDIO_TRANSPORT, STUDIO_ZONE, studioState, studioHostAllowed, studioCanSpeak, studioPosition, studioSeatAllowed, studioSource } from "./studio-policy.js";
@@ -1701,6 +1702,7 @@ export class Room extends DurableObject {
     } else if (msg.t === "react") {
       // A reaction over a driven body, for the players who can see it to draw; nothing is kept.
       if (!p.body || !this.reactToken(p)) return;
+      if (this.islandName && this.env.INTERACTION_PILOT === "1") shareOutside(this, p, msg);
       const out = JSON.stringify({ t: "react", id: p.id, e: msg.e });
       for (const other of this.players.values()) if (other !== p && pokerSuites.together(p,other) && seenTogether(other.zone, p.zone)) this.send(other.ws, out);
       // Speaking outdoors, Ooga Chat's audience sees it too (#668).
@@ -1748,6 +1750,7 @@ export class Room extends DurableObject {
       const bucket = shot ? p.shotBucket || (p.shotBucket = { tokens: burst, at: p.seenAt })
         : p.swingBucket || (p.swingBucket = { tokens: burst, at: p.seenAt });
       if (!takeToken(bucket, shot ? SHOT_HZ : SWING_HZ, p.seenAt, burst)) return;
+      if (this.islandName && this.env.INTERACTION_PILOT === "1") shareOutside(this, p, msg);
       const out = JSON.stringify(shot ? { t: "shot", id: p.id, a: msg.a } : { t: "swing", id: p.id });
       // HALLOWEEN (#422): one fired in the ghost arena also reaches its hallway's spectators (`watchesGhost`), who see and
       // hear the hunt; one from the hallway stays there.
@@ -2114,7 +2117,9 @@ export class Room extends DurableObject {
     }
     const at = Date.now();
     // Ids follow the clock and only grow, so a restarted room does not reuse one, as voice counts do not.
-    this.chatId = Math.max(at, this.chatId + 1);
+    // Distinct numeric IDs for messages accepted on different homes in the same millisecond.
+    this.chatId = this.islandName ? Math.max(at * 32 + Number(this.islandName.slice(7)) - 1, this.chatId + 32) :
+      Math.max(at, this.chatId + 1);
     return { id: this.chatId, at, login: p.login, name: p.display, text };
   }
 
@@ -2178,6 +2183,7 @@ export class Room extends DurableObject {
     }
     if(!p.suite)this.chat.push(line);
     const message={ t: "chat", ...line };
+    if (this.islandName && this.env.INTERACTION_PILOT === "1") shareOutside(this, p, message);
     if(this.aquarium){
       for(const q of this.players.values())if(pokerSuites.together(p,q))this.send(q.ws,message);
     }else this.broadcast(message);
@@ -2467,6 +2473,8 @@ export class Room extends DurableObject {
     if (this.env?.ENVIRONMENT === "staging" && this.env.INTERACTION_PILOT === "1")
       recoverInteractions(this, p, assignment);
   }
+
+  outsideEvents(events) { return receiveOutside(this, events); }
 
   // The host's frame of the island's loose props that move (src/js/prop-sync.js): taken only from the current host,
   // capped in size and rate, and relayed unchanged to the other pages showing the island that read them. Nothing is

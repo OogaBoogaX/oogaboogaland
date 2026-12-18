@@ -79,6 +79,24 @@ is applied twice because the shadow replaces its state with the current authorit
 directory alarm sweeps due leases, receipts and encounters even when new commands are disabled.
 Existing island damage and prop simulation remain separate pending the authoritative server feed.
 
+## Outside public events
+
+With the staging pilot enabled, an authenticated player whose outside body is
+assigned can send an ordinary public line, reaction or cosmetic attack to
+other island homes. Local validation and rate limits run first. The Room
+groups accepted messages for 80 ms, one call per eligible home using the
+existing movement profiles. Each side checks blocks, zone, audience and
+generation. The recipient must already see this incarnation of the actor.
+A fresh assignment, private entrance or unconfirmed motion plan stops delivery.
+The browser receives only the ordinary public frame. A shot here cannot hit.
+
+This is best-effort delivery for the current outside audience. Each pending
+batch is capped at 64 events with 16 reserved for public chat, and each call
+has a two-second delivery window. Remote chat is not replayed to late arrivals.
+The home acknowledges acceptance locally. Transaction receipts use their
+separate durable mechanism. Direct messages, venue chat, NPCs, loose props,
+active duels and late spectator state still require their respective owners.
+
 ## Rendering the outside crowd
 
 Above 32 remote records the hub reserves cloud seats and selects full rigs by distance

@@ -84,7 +84,7 @@ async function social() {
       return true;
     }
   };
-  const directory = new Directory({ getByName: () => outside }, 100, ["outside"]);
+  const directory = new Directory({ getByName: () => outside }, 100, ["island:1"]);
   const media = { pull: async () => "mid" + ++pulls, close: async () => { closes++; }, retire: async () => {} };
   const links = new Map();
   const authority = await createVoiceCoordinator({ committed: view.committed, canLink: () => true, canHear: () => true, media,
@@ -95,7 +95,7 @@ async function social() {
     const changes = view.replace(snapshot);
     assert.ok(changes);
     for (const id of changes) await authority.changed(id);
-    directory.invalidate("outside");
+    directory.invalidate("island:1");
     assert.deepEqual(await directory.flush(), []);
     const summary = await inspectOwners({ ...env, MOVEMENT_CONTROL: service, SITE_ROSTER_ENABLED: "1",
       ROSTER: { getByName: () => ({ inspectorSummary: () => directory.summary() }) } });
