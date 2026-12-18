@@ -2,6 +2,7 @@
 // Replace authentication and media handles here, never in a deployed Worker.
 import { Room } from "../src/room.js";
 import { routeUpgrade } from "../src/socket-home.js";
+import { enabled as huntPilot } from "../src/hunt-matches.js";
 export { GameHost } from "../src/game-host.js";
 export { SiteRoster } from "../src/site-roster.js";
 
@@ -201,6 +202,8 @@ export default {
   async fetch(_, env) {
     if (env.LOCAL_RAMP) return ramp(env, Number(env.LOCAL_RAMP));
     const revisions = await cross(env);
+    if (env.ENVIRONMENT === "production")
+      return Response.json({ revisions, huntPilot: huntPilot({ ...env, HUNT_MATCHES: "1" }) });
     return Response.json({ revisions, ...await hunts(env) });
   }
 };

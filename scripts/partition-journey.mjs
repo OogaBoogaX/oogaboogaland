@@ -12,13 +12,20 @@ const require = createRequire(new URL("../worker/package.json", import.meta.url)
 const { Miniflare, convertV4MiniflareOptions } = require("miniflare");
 const control = { name: "movement", entrypoint: "MovementControl" };
 const local = className => ({ className, useSQLite: true });
-const [count, ...other] = process.argv.slice(2);
+const production = process.argv[2] === "--production-profile";
+const [count, ...other] = process.argv.slice(production ? 3 : 2);
 if (other.length || count !== undefined && !["200", "500", "1000"].includes(count))
-  throw new Error("Usage: node scripts/partition-journey.mjs [200|500|1000]");
+  throw new Error("Usage: node scripts/partition-journey.mjs [--production-profile] [200|500|1000]");
+
+// The approved revision is synthetic here. The runtime has no remote
+// namespaces, credentials or outbound fetch, including on the production path.
+const sha = "a".repeat(40);
+const profiles = production && (await import("./multiplayer-release.mjs"))
+  .releaseConfigs("production", { mode: "partitioned", sha, capacity: 200 }, { sha });
 
 function worker(name, entry, durableObjects, serviceBindings) {
   const args = ["scripts/partition-config.mjs", name, "partitioned"];
-  const config = JSON.parse(execFileSync(process.execPath, args, { cwd: root }));
+  const config = production ? profiles[name] : JSON.parse(execFileSync(process.execPath, args, { cwd: root }));
   const modules = [], seen = new Set();
   // Use the same files the Worker imports. workerd's in-memory source
   // loader takes ES modules, so wrap generated JSON in a default export.
@@ -33,11 +40,12 @@ function worker(name, entry, durableObjects, serviceBindings) {
       load(join(dirname(path), rel));
   }
   load(entry || config.main);
-  const bindings = { ENVIRONMENT: "staging" };
+  const bindings = { ENVIRONMENT: config.vars.ENVIRONMENT };
   for (const [key, value] of Object.entries(config.vars)) {
-    if (value === "1" || key === "MOVEMENT_HOST") bindings[key] = value;
+    if (value === "1" || ["MOVEMENT_HOST", "MOVEMENT_OWNER_LIMIT", "MULTIPLAYER_RELEASE", "DESTINATION_CAPACITY"]
+        .includes(key)) bindings[key] = value;
   }
-  if (entry) Object.assign(bindings, { HUNT_MATCHES: "1", DESTINATION_CAPACITY: "200" });
+  if (entry && !production) Object.assign(bindings, { HUNT_MATCHES: "1", DESTINATION_CAPACITY: "200" });
   if (entry && count) bindings.LOCAL_RAMP = count;
   return { name, compatibilityDate: config.compatibility_date, modules, bindings, durableObjects, serviceBindings,
     outboundService: () => new Response("Offline", { status: 403 }) };
@@ -60,6 +68,9 @@ try {
     assert.equal(report.sockets, Number(count));
     assert.ok(report.moves > 0 && report.drained && report.repaired && report.seen === report.sockets - 1);
     process.stdout.write(result + "\n");
+  } else if (production) {
+    assert.deepEqual(JSON.parse(result), { revisions: [2, 3, 4, 5], huntPilot: false });
+    process.stdout.write("Passed production profile voice transfers and isolation of the private match pilot.\n");
   } else {
     assert.deepEqual(JSON.parse(result), { revisions: [2, 3, 4, 5], hunts: 2, replay: 403, foreign: 403 });
     process.stdout.write("Passed four voice handoffs, two independent hunts, replay and foreign ticket refusal.\n");
