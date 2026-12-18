@@ -56,7 +56,10 @@ control, view reads and duplicate pose work. Capacity-based admission works
 without telemetry. Numbered homes also request occupancy checks during
 renewal. If no fresh resource reading exists the directory can split or
 divert on sustained reserved seats alone. It marks this as `occupancyOnly`
-and cannot use such a window for merging or selecting an occupied target.
+and cannot use such a window for merging. Concurrent occupancy splits
+can fill up to eight places on one newly opened owner within five seconds.
+The first pressure sample or a mismatched arrival count closes that opening.
+Otherwise an occupied target needs a current resource reading.
 Resource thresholds require a trusted calibrated `motionPressure(owner)` source.
 
 ## Partitioned island sockets

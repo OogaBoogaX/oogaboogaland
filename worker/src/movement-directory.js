@@ -149,7 +149,7 @@ export class MovementDirectory extends DurableObject {
             const moved = await this.#route({ op: "move", id: p.id, session: p.session, generation: p.generation,
               owner: q.owner, destination: plan.destination, transfer: crypto.randomUUID() });
             if (moved.ok) {
-              this.#book.balance.moved(q.owner, moved.owner, Date.now());
+              this.#book.balance.moved(q.owner, moved.owner, Date.now(), plan.opening);
               answer.moved = moved;
             }
             if (moved.ok || moved.code === "recover") answer.accepted = answer.accepted.filter(id => id !== p.id);

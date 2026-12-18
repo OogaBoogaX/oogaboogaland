@@ -8,6 +8,7 @@ export class Balance {
     sql.exec("create table if not exists pressure (owner integer primary key, sample text, changed integer not null default 0)");
     sql.exec("create table if not exists totals (id integer primary key, moves integer, overflows integer)");
     sql.exec("insert or ignore into totals values (1,0,0)");
+    sql.exec("create table if not exists opening (k integer primary key, owner integer, started integer, arrivals integer)");
   }
 
   loads(now) {
@@ -63,6 +64,19 @@ export class Balance {
     const action = advice(load, null, now, changed);
     if (now - changed < 30000) return { decision: action };
     const split = action === "split" || action === "divert";
+    // Concurrent occupancy splits can share a newly opened owner. Limit
+    // this to one sample window and eight admissions. A telemetry sample,
+    // unrelated admission or missed move ends the exception immediately.
+    if (split && occupancyOnly) {
+      const opening = this.sql.exec("select * from opening where k=1").toArray()[0];
+      if (opening && now >= opening.started && now - opening.started < 5000 && opening.arrivals < 8) {
+        const to = pool.find(p => p.owner === opening.owner);
+        const dest = loads.get(opening.owner);
+        if (to && to.owner !== owner && to.active === opening.arrivals && to.seats === to.active &&
+            !dest?.load && to.seats + 2 < from.seats)
+          return { decision: action, destination: to.owner, opening: opening.started };
+      }
+    }
     for (const to of pool) {
       if (to.owner === owner || to.seats >= SOFT) continue;
       const dest = loads.get(to.owner);
@@ -71,7 +85,7 @@ export class Balance {
         if (to.seats && (!dest || dest.decision === "unknown" || dest.load.occupancyOnly || dest.load.peak >= 0.7 ||
             to.seats + 2 >= from.seats)) continue;
         if (!to.seats && from.active <= 1) continue;
-        return { decision: action, destination: to.owner };
+        return { decision: action, destination: to.owner, opening: occupancyOnly && !to.seats ? now : null };
       }
       if (owner > 2 && to.owner < owner && to.seats && dest && to.seats + from.seats < SEATS &&
           advice(load, dest.load, now, changed) === "merge") return { decision: "merge", destination: to.owner };
@@ -79,7 +93,10 @@ export class Balance {
     return { decision: action };
   }
 
-  moved(source, destination, now) {
+  moved(source, destination, now, opening) {
+    if (opening != null) this.sql.exec(`insert into opening values(1,?,?,1) on conflict(k) do update set
+      arrivals=case when owner=excluded.owner and started=excluded.started then arrivals+1 else 1 end,
+      owner=excluded.owner, started=excluded.started`, destination, opening);
     for (const n of [source, destination]) this.sql.exec(`insert into pressure(owner,changed) values(?,?)
       on conflict(owner) do update set changed=excluded.changed, sample=null`, n, now);
     this.sql.exec("update totals set moves=moves+1 where id=1");

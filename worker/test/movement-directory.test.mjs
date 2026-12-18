@@ -502,23 +502,30 @@ test("rule: a crowded movement owner can split without attributing another socke
   let now = 100000;
   t.mock.method(Date, "now", () => now);
   const { service, send } = pilot(true);
-  const members = [];
+  const members = [], others = [];
   for (let id = 1; id <= 52; id++) {
     const q = admit(id), a = await send(q);
-    if (a.owner === 1) members.push({ ...a, session: q.session });
+    (a.owner === 1 ? members : others).push({ ...a, session: q.session });
   }
   assert.equal(members.length, 26);
   const candidate = members[1];
   candidate.movable = true;
   await service.input(1, [{ ...candidate, sequence: 1, ...final.motion }]);
-  const renew = () => send({ op: "renew", owner: 1, members, occupancy: true });
-  for (let i = 0; i < 4; i++, now += 3000) assert.equal((await renew()).moved, undefined);
+  others[0].movable = true;
+  await service.input(2, [{ ...others[0], sequence: 1, ...final.motion }]);
+  const renew = (owner = 1) => send({ op: "renew", owner, members: owner === 1 ? members : others, occupancy: true });
+  for (let i = 0; i < 4; i++, now += 3000) {
+    assert.equal((await renew()).moved, undefined);
+    assert.equal((await renew(2)).moved, undefined);
+  }
   const before = (await send({ op: "counts" })).balancing.owners[0];
   assert.equal(before.occupancyOnly, true);
   const result = await renew();
   assert.equal(result.decision, "split");
   assert.equal(result.moved.id, candidate.id);
   assert.equal(result.moved.owner, 3);
+  assert.equal((await renew(2)).moved.owner, 3);
+  assert.equal((await send({ op: "counts" })).owners.filter(p => p.seats).length, 3);
 });
 
 test("contract: real owner heartbeats trigger a safe split only after sustained pressure", async t => {
