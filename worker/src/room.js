@@ -3739,6 +3739,9 @@ export class Room extends DurableObject {
   // The room as the inspector shows it; `detail` adds a row per player while someone watches. No positions, chat,
   // tokens, session descriptions or SFU ids.
   inspectState(detail) {
+    // Inspector reports this physical Room's limit even if a drain has left
+    // more existing accounts than new admissions would permit.
+    const MAX_PLAYERS = this.capacity;
     const zones = {}, rows = detail ? [] : undefined;
     let hub = 0, hidden = 0, driving = 0, speaking = 0, listening = 0, pulled = 0, maxPulled = 0, attachMax = 0;
     for (const p of this.players.values()) {
@@ -3757,7 +3760,7 @@ export class Room extends DurableObject {
         heard: this.heardAt(p), voice, muted: p.muted, pulled: hears, host: p.id === this.hostId });
     }
     const host = this.players.get(this.hostId);
-    return { status: this.players.size ? "live" : "empty", players: this.players.size, maxPlayers: this.capacity, sockets: this.ctx.getWebSockets().length,
+    return { status: this.players.size ? "live" : "empty", players: this.players.size, maxPlayers: MAX_PLAYERS, sockets: this.ctx.getWebSockets().length,
       zones, hub, hidden, driving, host: host ? host.login : null, followers: this.followers, speaking, listening, pulled, maxPulled, pullCap: 64,
       cleanup: this.cleanupJobs.length, cleanupCap: CLEANUP_JOBS_MAX, doors: this.doorQueue.length + (this.doorActive ? 1 : 0), tickHz: TICK_HZ,
       cleanupAttempt: this.cleanupAttempt || null, cleanupBusy: this.cleanupTasks ? this.cleanupTasks.size : 0,
