@@ -247,6 +247,27 @@ or on safe replacement. This branch exercises
 the adapter contract in memory only. It supplies no deployment, provider integration
 or authority to create or delete external resources.
 
+## Rehearse one large venue locally
+
+Use `node scripts/island-venue.mjs --players 200 --name timechain-sphere` in a combined
+checkout. From this draft add `--rooms /trusted/local/checkout` to load #1500's Room
+implementation after generating Worker data there. Choose 64, 200, 500 or 1000 and
+one of `timechain-sphere`, `dsb-studio`, `arcade`, `emberden-casino` or
+`emberden-aquarium`. The script runs in its own offline Node process.
+It supplies in-memory socket pairs, storage and preverified seat fixtures from
+32 numbered homes, then invokes real destination acceptance and gameplay code.
+An extra local challenger races for the final seat. The winner count cannot
+exceed the venue's limit. This skips actual edge seat assignment.
+
+Every member claims a synthetic body and submits movement. In the Sphere all
+other occupants try to enter a locked conference room, receive the denial and
+remain outside. One then enters after unlock. Every socket and seat must drain.
+The output separates admission from in-room sends and reports optional delivery
+totals over the short local burst. The full send count also includes departure.
+No listener is opened and no fixture is recognized on a deployment. This does
+not test sustained performance, actual seat migration, player audio or devices.
+Never submit its output as a staging receipt.
+
 ## Exercise dense routing locally
 
 `scripts/island-routing.mjs` is the combined check for #1485 and #1486. In a checkout with
