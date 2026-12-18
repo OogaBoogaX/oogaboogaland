@@ -178,7 +178,7 @@ do not supply environments, accounts, tokens, provider APIs or billing approval.
 | --- | --- |
 | Dedicated campaign | Follow #1494 `docs/island-crowd.md`. Use the pinned crowd origin and separate storage. Name the controller object `campaign` and guard `guard`. Bind independent cleanup, a run-specific secret grant, a private isolated Room namespace and only test data. Separate the controller, Room, generator and cleanup binding sets exactly as listed in their source. Never give test code island namespace access. |
 | Resource owners | Independent, expiring machine and media resources, private signaling broker and authenticated per-run inventory. Machine and media services must implement idempotent `fence(run)` and fresh `status(run)` for the five-resource cleanup check. Enforce run expiry even when the generator, operator or controller disappears. Confirm a blocked provider cannot trigger a broad cleanup. |
-| Staging island | A server-enforced participant allowlist, disposable game data, approved staging switches, room and directory reads, optional motion and pressure feeds, independent rollback owner and device clients. Isolated fixture Rooms have fixed 32-seat homes. Their zone changes do not enter an island Room, exercise dynamic routing or qualify as a live site test. Never forward their tickets or player headers. |
+| Staging island | A server-enforced participant allowlist, disposable game data, approved staging switches, room and directory reads, optional motion and pressure feeds, independent rollback owner and device clients. Fixed-home fixtures omit dynamic routing. The separate partitioned profile below exercises real placement in isolated namespaces. Neither profile reaches a live island Room or qualifies as a live site test. Never forward their tickets or player headers. |
 | Private operations | Trusted command, cost observer, guard and independent hazard signals. For placement drills supply restricted Inspector CPU submission and drain reads under a separate staging proxy. Use synchronized clocks, dated prices, remaining allowances, cumulative measured counters, owner-level usage deltas and worst-case remaining charges. Restrict access to the evidence store. |
 
 For the deployment under review, check the staging flags, deadlines and rollback
@@ -191,6 +191,28 @@ provider test. If account metrics arrive too late for these windows, use a
 trusted local usage meter with an independently reviewed upper-bound reserve
 or leave that test blocked. Never use a cost-model CPU estimate as provider
 evidence.
+
+### Choose the isolated protocol profile when no media is authorized
+
+For the first private placement drill, run `node scripts/island-campaign.mjs`
+in the combined checkout before considering any provisioning. The local
+exercise uses the actual Room, movement and transport services with 33
+fixtures and checks inventory after expiry. Follow #1494's six-role
+`scripts/crowd-config.mjs` procedure. Review both bootstrap and complete
+outputs. The generated configuration intentionally omits grants and public
+routes. It requires a separate reviewed private operations host. Keep the
+controller run ID and generator count identical across roles, grant and
+supervisor. Do not bind external media or VMs to this profile.
+
+The generated `GeneratorControl` service owns protocol-only machines.
+Use its private `start(config)` and `pulse(run, machine)` and submit the
+returned per-machine stats to the observer. All publishers must be zero.
+The machine inventory and guard check the dedicated generator objects and
+the absence of media authority. Include the measured generator requests,
+duration and cleanup tail in the #1501 reconciliation. The last independent
+cleanup retry accommodates the socket reservation expiry. Use the #1493
+synthetic plot with the assigned run ID to compare current movement owners
+and physical socket homes. Keep real media and device trials separate.
 
 ### Start and observe one authorized run
 
