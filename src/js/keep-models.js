@@ -564,30 +564,17 @@
   const castleParts = (tall) => {
     const list = [], put = (geometry, x = 0, z = 0, ry = 0, hidden = false, tag = null, y = 0, scale = 1) => list.push({ geometry, x, y, z, ry, hidden, tag, scale });
     const H = CASTLE.half, HZ = CASTLE.halfZ, k = keep();
-    put(terrain(0)()); put(terrain(1)()); put(terrain(2)()); put(volcanoCone()); put(water(), 0, 0, 0, true);
+    put(terrain(0)()); put(terrain(1)()); put(terrain(2)()); put(volcanoCone()); put(water().sea, 0, 0, 0, true); put(water().moat, 0, 0, 0, true);
     // FUD Island: the skull and the mountain behind it.
     put(fudSkull(), 0, 0, 0, false, "fud"); put(fudMountain(), 0, 0, 0, false, "fud");
-    // Cold Storj: its ground, its mountains, its paths' ledges, its dock and its caves' mouths.
+    // Cold Storj: its sea bed (the yard stands its smooth ground and mountain, keep-storj-mountain.js), the mouth's
+    // floor, its dock, and the gate of the tunnel's mouth with its inscription (the yard hangs the curtain in it).
     put(terrain(3)());
-    for (let i = 0; i < L.STORJ.mountains.length; i++) put(storjMountain(i)());
     put(storjWays());
-    for (const t of L.STORJ.turrets) put(storjTower(), t.x, t.z, t.yaw, false, "storj-tower", t.y);
-    { const house = longhouse(); for (const h of L.STORJ.houses) for (const part of [...house.walls, house.frame, house.roof]) put(part, h.x, h.z, h.yaw, false, null, h.y); }
-    { const d = storjDock(); put(d.stone); put(d.timber); }
-    // Its four caves' doorways, each named on a board hung in its opening under the lintel, sized to fit it
-    // (keep-layout.js `STORJ.caveNames`), and a glowing arrow on the path before it pointing in.
-    L.STORJ.caveAt.forEach((c, i) => {
-      const text = L.STORJ.caveNames[i].toUpperCase(), plain = wordSign(text, 1), sn = Math.sin(c.yaw), cs = Math.cos(c.yaw);
-      let x0 = Infinity, x1 = -Infinity;
-      for (let k = 0; k < plain.verts.length; k += 3) { x0 = Math.min(x0, plain.verts[k]); x1 = Math.max(x1, plain.verts[k]); }
-      const sign = wordSign(text, Math.min(0.55, (STORJ_CAVE.half * 2 - 0.5) / (x1 - x0)));
-      let low = Infinity, high = -Infinity;
-      for (let k = 1; k < sign.verts.length; k += 3) { low = Math.min(low, sign.verts[k]); high = Math.max(high, sign.verts[k]); }
-      put(storjCave().door, c.x, c.z, c.yaw, false, null, c.y);
-      put(doorView(), c.x, c.z, c.yaw, false, null, c.y);
-      put(sign, c.x - sn * 0.15, c.z - cs * 0.15, c.yaw, false, null, c.y + STORJ_CAVE.tall - 0.12 - high);
-      put(doorArrow(), c.x + sn * 1.9, c.z + cs * 1.9, c.yaw, false, null, c.y);
-    });
+    put(storjDock().stone);
+    put(storjBridge(), L.STORJ.bridge.at.x, L.STORJ.bridge.at.z, L.STORJ.bridge.yaw); put(storjSteps());
+    put(storjGate());
+    { const m = storjMouth(); put(m.dark, 0, 0, 0, true); put(m.runes, 0, 0, 0, true); }
     { const v = volcanoDock(); put(v.stone); put(v.timber); put(v.glow, 0, 0, 0, true); }
     // Outpost Island: its ground, its two curtains (a gate through every side), its courtyard's flags, the castle's
     // keep in the middle with its door shut, a bridge out of every outer gate to its dock, and a curtain tower on its
@@ -660,7 +647,7 @@
     CASTLE.towers.forEach(([x, z, t], i) => { put(tower(t)(), x, z, L.GALLERIES[i].yaw, false, "castle-tower"); put(towerSkirt(), x, z, i * 2.3); });
     put(wall(0)(), 0, CZ - HZ, Math.PI);
     put(gatehouse(), 0, GATE.front);
-    L.TURRETS.forEach((t, i) => { const l = L.LADDERS[i]; put(turret(), t.x, t.z, t.yaw, false, "turret", t.y); put(turretCrown(), t.x, t.z, t.yaw, false, "turret-crown", t.y); put(turretLadder(Math.round((l.top - l.bottom) * 4) / 4)(), l.x, l.z, t.yaw, false, "turret-ladder", l.bottom); });
+    L.TURRETS.forEach((t, i) => { const l = L.LADDERS[i], ice = t.guard ? iceTurret(tall ? 0 : 1) : null; put(ice ? ice.drum : turret(), t.x, t.z, t.yaw, false, "turret", t.y); put(ice ? ice.crown : turretCrown(), t.x, t.z, t.yaw, false, "turret-crown", t.y); put(turretLadder(Math.round((l.top - l.bottom) * 4) / 4)(), l.x, l.z, t.yaw, false, "turret-ladder", l.bottom); });
     put(k.body, KEEP.x, KEEP.z, 0, false, "keep-body");
     put(k.top, KEEP.x, KEEP.z, 0, false, "keep-top");
     put(keepSpire(), KEEP.x, KEEP.z, 0, false, "keep-top");
@@ -797,46 +784,35 @@
     return merge(shaded([crag]), ...parts);
   };
   const turret = cached(() => drum(L.TURRET.rise, BLACK_STONE, 7411, 12));
-  // A tower of Cold Storj's fjord (keep-layout.js `STORJ.turrets`), a part as the turret is, three turrets tall: its
-  // drum in the black stone, a band of pale ice under the deck, merlons all round but over the quarter its cannon
-  // fires through (+z), and down its face under that gap a black banner with EntropyLab's mark in white (the hub's
-  // own banner art, `BL.dressing.LAB_LOGO`).
-  const storjTower = cached(() => {
-    const R = L.TURRET.r, H = L.TURRET.rise * 3, parts = [drum(H, BLACK_STONE, 7451, 34)];
-    parts.push(noShadow(moved(lathe({ profile: [[R + 0.02, 0], [R + 0.1, 0.06], [R + 0.1, 0.3], [R + 0.02, 0.36]], segments: 20, color: "#8fd8ff", emissive: 0.7 }), 0, H - 1.5, 0)));
-    for (let k = 0; k < 14; k++) {
-      const a = (k + 0.5) / 14 * TAU, cs = Math.cos(a), sn = Math.sin(a);
-      if (sn > 0.68) continue;
-      parts.push(moved(models.turnedY(bevelBox({ w: 0.95, h: k % 2 ? 1.25 : 0.7, d: 0.5, color: BLACK_STONE[k % 3], bevel: 0.06 }), Math.PI / 2 - a), cs * (R - 0.02), H + (k % 2 ? 0.625 : 0.35), sn * (R - 0.02)));
-    }
-    // The banner: an iron pole, black cloth with a ragged foot, and the mark in rows of white.
-    const rows = BL.dressing.LAB_LOGO, W = 3.4, px = (W - 0.4) / rows[0].length, tall = rows.length * px + 0.9, top = H - 2.6, z = R + 0.16;
-    parts.push(box({ w: W + 0.5, h: 0.12, d: 0.12, color: IRON, offset: { y: top + 0.05, z } }));
-    parts.push(box({ w: W, h: tall, d: 0.05, color: "#0b0b0d", offset: { y: top - tall / 2, z } }));
-    for (let k = 0; k < 5; k++) parts.push(box({ w: W / 5 - 0.12, h: 0.35 + (k % 2) * 0.3, d: 0.05, color: "#0b0b0d", offset: { x: (k - 2) * W / 5, y: top - tall - 0.15 - (k % 2) * 0.15, z } }));
-    const ink = [];
-    rows.forEach((row, r) => {
-      for (let c = 0; c < row.length;) {
-        if (row[c] === ".") { c++; continue; }
-        const start = c; while (c < row.length && row[c] !== ".") c++;
-        ink.push(box({ w: (c - start) * px, h: px + 0.004, d: 0.02, color: "#f2efe8", emissive: 0.35, offset: { x: ((start + c) / 2 - row.length / 2) * px, y: top - 0.45 - (r + 0.5) * px, z: z + 0.035 } }));
-      }
-    });
-    parts.push(noShadow(merge(...ink)));
-    return merge(...parts);
-  });
   // Its merlons, a part of their own on the turret's frame, so the scene can take them out of the view of whoever
   // mans its cannon.
-  const turretCrown = cached(() => {
-    const TT = L.TURRET, R = TT.r, H = TT.rise, parts = [];
+  const crownOf = (H, tones) => {
+    const R = L.TURRET.r, parts = [];
     // Fourteen merlons round the deck, none across the ladder's head.
     for (let k = 0; k < 14; k++) {
       const a = (k + 0.5) / 14 * TAU, cs = Math.cos(a), sn = Math.sin(a);
       // None across the ladder's head, nor over the quarter facing the sea, where the cannon stands out over the rim.
       if (sn < -0.92 || sn > 0.68) continue;
-      parts.push(moved(models.turnedY(bevelBox({ w: 0.95, h: k % 2 ? 1.25 : 0.7, d: 0.5, color: BLACK_STONE[k % 3], bevel: 0.06 }), Math.PI / 2 - a), cs * (R - 0.02), H + (k % 2 ? 0.625 : 0.35), sn * (R - 0.02)));
+      parts.push(moved(models.turnedY(bevelBox({ w: 0.95, h: k % 2 ? 1.25 : 0.7, d: 0.5, color: tones[k % 3], bevel: 0.06 }), Math.PI / 2 - a), cs * (R - 0.02), H + (k % 2 ? 0.625 : 0.35), sn * (R - 0.02)));
     }
     return merge(...parts);
+  };
+  const turretCrown = cached(() => crownOf(L.TURRET.rise, BLACK_STONE));
+  // Cold Storj's turrets (`TURRETS`' `guard`): the same drum and merlons `STORJ.turretTall` times as tall, their blocks
+  // the ice of its dice (`iceDie`), each in a tone of their light blue, glowing and frosted as the dice are, with no
+  // masonry seams drawn over them. `lite` as `iceDie`.
+  const ICE_BLOCKS = ["#4cbff5", "#56c6f9", "#45b8ef", "#62cbfa"];
+  const iceTurret = variants((lite) => {
+    const H = L.TURRET.rise * L.STORJ.turretTall;
+    const frost = (g) => {
+      for (const f of g.faces) f.emissive = DIE_GLOW;
+      delete g.voxel; g.lines.length = 0;
+      BL.pokerIce.material(g, !!lite);
+      if (g.imageSurface) g.frostSkin = 1;
+      g.castShadow = false;
+      return g;
+    };
+    return { drum: frost(drum(H, ICE_BLOCKS, 7411, 15)), crown: frost(crownOf(H, ICE_BLOCKS)) };
   });
   // Its ladder, a part, its foot at the origin and `rise` tall, standing `L.TURRET.off` off the drum behind it (+z),
   // with a timber ledge from its head to the deck.
@@ -975,13 +951,11 @@
     // 20-22 Cold Storj's white and pale blue ice, 23 unused, 24-26 its blue ice on steep faces and under the top, 27 its
     // dark blue ice at the water.
     "#e6f2fb", "#c4def2", "#d8ecf8", "#b0d0ea", "#6fa6d6", "#5891c8", "#86b8e0", "#2f5f8e",
-    // 28-31 the quays' flagstones, 32-34 their dark blocks, 35 their fill: Cold Storj's mountains and ways are laid in them.
+    // 28-31 the quays' flagstones, 32-34 their dark blocks, 35 their fill.
     ...FLAGS, ...ARENA, "#2a2623"].map((c) => c && hexToRgb(c));
   // Lava's faces flow and glow as the renderer's lava does (a flat glowing colour on Canvas 2D).
   const lavaFaces = (geo, color) => { for (const f of geo.faces) if (f.color === color) { f.water = "lava"; f.emissive = 0.6; } };
   const TERRAIN_UNIT = 0.5;
-  // Whether a top at (x, y, z) on Cold Storj is one of its mountains' ground rather than its plateau's.
-  const onMassif = (x, z, y) => { for (const m of L.STORJ.mountains) if (L.massif(m, x, z) > y - 0.6) return true; return false; };
   // One of the three grids `L.TERRAIN` names: the castle's island and the sea round it, the arrival islet's, or the
   // volcano island's up to the terrain's cap (`volcanoCone` stands over it from there).
   const terrain = variants((which) => cachedSteps(snap("terrain:" + which, function* (slice = null) {
@@ -1001,21 +975,13 @@
         if (z < sz - 1) steep = Math.max(steep, Math.abs(t - tops[x * sz + z + 1]));
         const y = BOUNDS.low + t * u;
         let top;
-        // Cold Storj is ice, white and pale blue on top and blue on its cliffs, its steep faces and under its top,
-        // dark blue at the water; its mountains' feet and its paved ways are the quays' stone.
+        // Cold Storj's ground is its smooth mesh (keep-storj-mountain.js): its blocks are only the sea bed, and under the
+        // mesh, slate cut down out of the water's sight.
         if (which === 3) {
           const base = x * sy * sz + z;
           if (L.seaAt(wx, wz)) { for (let j = 0; j < t; j++) d[base + j * sz] = SEA; continue; }
-          if (onMassif(wx, wz, y)) {
-            top = L.storjPath(wx, wz) !== null ? QUAY_FILL : steep > 2 ? QUAY_BLOCK + Math.floor(L.hash2(x, z) * 3) : QUAY_FLAG + Math.floor(L.hash2(x >> 1, z >> 1) * 4);
-            for (let j = 0; j < t; j++) d[base + j * sz] = j === t - 1 ? top : QUAY_BLOCK + ((j >> 1) + (x >> 2)) % 3;
-            continue;
-          }
-          if (L.storjPath(wx, wz) !== null) top = QUAY_FILL;
-          else if (y < L.SEA + 1.6 && L.onTerrace(wx, wz) < 0.5) top = ICE_DARK;
-          else if (steep >= 3) top = ICE_BLUE + Math.floor(L.hash2(x >> 1, z >> 1) * 3);
-          else top = ICE + Math.min(2, Math.floor(L.noise(wx * 0.19 + 3, wz * 0.19 + 9) * 3));
-          for (let j = 0; j < t; j++) d[base + j * sz] = j === t - 1 ? top : j < t - 3 ? ICE_DARK : ICE_BLUE + ((j >> 1) + (x >> 2)) % 3;
+          const n = Math.min(t, Math.round((L.SEA - 1.5 - BOUNDS.low) / u));
+          for (let j = 0; j < n; j++) d[base + j * sz] = SLATE + ((j >> 1) + (x >> 2)) % 3;
           continue;
         }
         // Outpost Island is the castle island's own grass and rock, down to its beach of black sand.
@@ -1050,7 +1016,6 @@
       }
     }
     const geo = yield* T.gridGeometrySteps(g, { unit: u, palette: GROUND, origin: { x: R.x0, y: BOUNDS.low, z: R.z0 } }, slice);
-    // The sea's surface ripples as the moat's does.
     for (const f of geo.faces) if (f.color === GROUND[SEA]) f.water = true;
     lavaFaces(geo, GROUND[LAVA]);
     return geo;
@@ -1346,41 +1311,10 @@
   });
 
   // ---------- Cold Storj ----------
-  // A mountain of Cold Storj over the terrain's cap (keep-layout.js `STORJ.mountains`), in the land's frame: blocks a
-  // metre across in the quays' stone, their dark blocks on its sides and steep faces and their flagstones' colours on
-  // every other top, its path's ribbon in the quays' fill cut down under the path's own ledge (`storjPaths`).
-  const MOUNT = [null, ARENA[0], ARENA[1], ARENA[2], FLAGS[0], FLAGS[1], FLAGS[3], "#2a2623"].map((c) => c && hexToRgb(c));
-  const storjMountain = variants((i) => cachedSteps(snap("storjMountain:" + i, function* (slice = null) {
-    const m = L.STORJ.mountains[i], G = m.grid, u = L.STORJ.unit, sx = Math.round((G.x1 - G.x0) / u), sy = Math.round((G.y1 - G.y0) / u), sz = Math.round((G.z1 - G.z0) / u), g = T.makeGrid(sx, sy, sz), d = g.data;
-    const from = Math.round((BOUNDS.high - 1 - G.y0) / u), tops = new Float32Array(sx * sz);
-    for (let x = 0; x < sx; x++) {
-      if ((x & 7) === 0) yield* pause(slice);
-      for (let z = 0; z < sz; z++) tops[x * sz + z] = L.storjHeight(G.x0 + (x + 0.5) * u, G.z0 + (z + 0.5) * u);
-    }
-    for (let x = 0; x < sx; x++) {
-      if ((x & 3) === 0) yield* pause(slice);
-      for (let z = 0; z < sz; z++) {
-        const whole = tops[x * sz + z];
-        if (whole < BOUNDS.high) continue;
-        const top = Math.min(sy, Math.round((Math.round(whole) - G.y0) / u)), wx = G.x0 + (x + 0.5) * u, wz = G.z0 + (z + 0.5) * u;
-        let steep = 0;
-        for (const [ox, oz] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) { const nx = x + ox, nz = z + oz; if (nx >= 0 && nx < sx && nz >= 0 && nz < sz) steep = Math.max(steep, Math.abs(whole - tops[nx * sz + nz])); }
-        const path = L.storjPath(wx, wz) !== null, cap = 4 + Math.floor(L.hash2(x >> 1, z >> 1) * 3);
-        const base = x * sy * sz + z;
-        for (let j = from; j < top; j++) {
-          const y = G.y0 + j * u;
-          d[base + j * sz] = j === top - 1 ? (path ? 7 : steep > 2.6 ? 1 + Math.floor(L.hash2(x, z) * 3) : cap) : 1 + ((j >> 1) + (x >> 2)) % 3;
-        }
-      }
-    }
-    return yield* T.gridGeometrySteps(g, { unit: u, palette: MOUNT, origin: { x: G.x0, y: G.y0, z: G.z0 } }, slice);
-  })));
-  // Cold Storj's paved ways, in the land's frame: the mountain paths' ledges and the ways up to them from the docks,
-  // each flagged as its quays are (`QUAY_WAY`), Shards' in the land's blue-greys (`WAY_STONE`): a bed a stride along at
-  // a time following the way's line, its top just under the walked height, and on it three flagstones across, their
-  // joints wandering, a low kerb along a mountain path's downhill edge.
+  // Cold Storj's paved way, in the land's frame: the mouth's floor, flagged as its quay is; Shards' in the land's blue-greys (`WAY_STONE`): a bed a stride along at a time following the
+  // way's line, its top just under the walked height, and on it three flagstones across, their joints wandering, and
+  // with `kerbX` a low kerb along one edge.
   const WAY_STONE = { stones: ["#7f8a97", "#6d7885", "#8c97a3", "#616c79", "#77828f"], bed: "#212226", kerb: "#2a2c31" };
-  const QUAY_WAY = { stones: FLAGS, bed: "#2a2623", kerb: ARENA[1] };
   // A stride of paved way from (ax, ay, az) to (bx, by, bz), `half` either side of its line, into `parts`: its bed,
   // three flagstones across it and, with `kerbX`, a kerb that far to one side, in `tones`.
   const wayLayer = (parts, rand, tones = WAY_STONE) => (ax, ay, az, bx, by, bz, half, kerbX, kerbZ) => {
@@ -1394,17 +1328,8 @@
     if (kerbX !== undefined) parts.push(moved(models.turnedY(box({ w: 0.4, h: 0.32, d: len + 0.2, color: tones.kerb, offset: { y: 0.1 } }), yaw), mx + kerbX, my, mz + kerbZ));
   };
   const storjWays = cached(() => {
-    const parts = [], S = L.STORJ, P = S.path, rand = mulberry32(5519), at = {}, next = {}, lay = wayLayer(parts, rand, QUAY_WAY);
-    for (const m of S.mountains) {
-      const length = P.turns * TAU * (L.pathPoint(m, 0).d + L.pathPoint(m, 1).d) / 2, n = Math.ceil(length / 1.25);
-      for (let k = 0; k < n; k++) {
-        L.pathPoint(m, k / n, at); L.pathPoint(m, (k + 1) / n, next);
-        lay(at.x, at.y, at.z, next.x, next.y, next.z, P.w, (at.x - m.x) / at.d * (P.w + 0.1), (at.z - m.z) / at.d * (P.w + 0.1));
-      }
-    }
-    const line = (ax, az, bx, bz, y, half) => { const n = Math.ceil(Math.hypot(bx - ax, bz - az) / 1.25); for (let k = 0; k < n; k++) { const t0 = k / n, t1 = (k + 1) / n; lay(ax + (bx - ax) * t0, y(t0), az + (bz - az) * t0, ax + (bx - ax) * t1, y(t1), az + (bz - az) * t1, half); } };
-    for (const p of S.spurs) line(p.ax, p.az, p.bx, p.bz, (t) => p.ay + (p.by - p.ay) * t, p.half);
-    return merge(...parts);
+    const M = L.STORJ.mouth;
+    return moved(paved((x, z) => L.inStorjMouth(x, z), M.x - M.deep, M.x + L.STORJ.gate.front, M.z - M.half, M.z + M.half, 1.6, 5521), 0, M.y, 0);
   });
   // Shards' paved way (keep-layout.js `SHARDS`), in the land's frame, as Cold Storj's ways are flagged: from its quay up
   // to the plateau and east to the trench, and down the trench's treads to the court before the cave's mouth, each
@@ -1456,11 +1381,10 @@
     return { clusters: noShadow(clusters), carpet: noShadow(carpet) };
   });
   // A cave's mouth along a path, a part looking out along +z, its foot at the origin: an arch of grey blocks framing the
-  // notch cut into the mountain behind it (keep-layout.js `caveNotch`), dark behind it (`frame`, open: Cold Storj's and
-  // Shards'); `rock` and `ice` the same sealed by a wall of ice glowing faintly blue, a drift of snow at its foot.
-  const STORJ_CAVE = { half: 2.1, tall: 4.6 };
+  // notch cut into the rock behind it, dark behind it (`frame`, open: Shards'); `rock` and `ice` the same sealed by a
+  // wall of ice glowing faintly blue, a drift of snow at its foot.
   const storjCave = cached(() => {
-    const C = STORJ_CAVE, rock = [], rand = mulberry32(6203), shades = ["#2a2c31", "#33353b", "#212226"];
+    const C = { half: 2.1, tall: 4.6 }, rock = [], rand = mulberry32(6203), shades = ["#2a2c31", "#33353b", "#212226"];
     for (let k = 0; k < 7; k++) for (const sx of [-1, 1]) rock.push(bevelBox({ w: 0.9, h: 0.72, d: 1.4, color: shades[Math.floor(rand() * 3)], bevel: 0.1, offset: { x: sx * (C.half + 0.45), y: 0.36 + k * 0.7, z: -0.3 } }));
     for (let k = -3; k <= 3; k++) rock.push(bevelBox({ w: 1.02, h: 0.9, d: 1.4, color: shades[Math.floor(rand() * 3)], bevel: 0.1, offset: { x: k * 0.98, y: C.tall + 0.45 + (Math.abs(k) < 2 ? 0.1 : 0), z: -0.3 } }));
     const dark = box({ w: C.half * 2, h: C.tall, d: 0.2, color: "#07090c", offset: { y: C.tall / 2, z: -3.85 } });
@@ -1469,67 +1393,8 @@
     rock.push(box({ w: C.half * 2 + 0.2, h: 0.8, d: 4.2, color: "#212226", offset: { y: C.tall + 0.4, z: -1.9 } }));
     const drift = lathe({ profile: [[0, 0.9], [0.9, 0.82], [1.7, 0.5], [2.4, 0]], segments: 12, color: "#eaf0f6" });
     drift.verts.forEach((v, i, a) => { if (i % 3 === 0) a[i] *= 0.85; else if (i % 3 === 2) a[i] = a[i] * 0.4 - 2.1; });
-    // `door`, a doorway into an ice cave (Cold Storj's): the arch with, in place of the dark, frames of glowing ice
-    // stepping smaller into the mountain (`DOOR_RINGS`: how far in, half across, how tall) to a deep blue glow at the back,
-    // so it reads as a passage lit within.
-    const lit = [];
-    for (const [z, half, tall, color] of DOOR_RINGS) {
-      lit.push(box({ w: 0.28, h: tall, d: 0.2, color, emissive: 0.55, offset: { x: -half, y: tall / 2, z } }), box({ w: 0.28, h: tall, d: 0.2, color, emissive: 0.55, offset: { x: half, y: tall / 2, z } }));
-      lit.push(box({ w: 2 * half + 0.28, h: 0.28, d: 0.2, color, emissive: 0.55, offset: { y: tall, z } }));
-    }
     // `frame`, the arch and the dark behind it alone, for a mouth that is open (Shards').
-    return { rock: merge(...rock, dark, drift), ice, frame: merge(...rock, dark), door: merge(...rock, noShadow(merge(...lit))) };
-  });
-  const DOOR_RINGS = [[-1.0, 1.95, 4.4, "#6fa6d6"], [-2.0, 1.65, 3.8, "#86b8e0"], [-3.0, 1.35, 3.25, "#b0d0ea"]];
-  // The picture at the back of an ice cave's doorway, a part in the doorway's frame filling its last ring: the cave
-  // within as a walker sees it from the door, painted once a page on a canvas (`DOOR_VIEW` pixels): the tunnel's blue
-  // ice walls narrowing into the mountain over a frosted floor, torches burning on its walls by turns, the glyphs'
-  // blue and white marks, and at its end the great cave's fire glowing. All four doorways show it.
-  const DOOR_VIEW = { w: 192, h: 232 };
-  const paintDoorView = (g, W, H) => {
-    const cx = W / 2, vy = H * 0.5, N = 9;
-    const mix = (a, b, t) => `rgb(${a.map((v, i) => Math.round(v + (b[i] - v) * t)).join(",")})`;
-    const ROOF = [[18, 44, 80], [70, 120, 170]], WALL = [[34, 82, 140], [130, 190, 235]], FLOOR = [[150, 190, 225], [225, 242, 252]];
-    g.fillStyle = "#0e2440"; g.fillRect(0, 0, W, H);
-    // The tunnel, a ring at a time from the door in: its roof, walls and floor, each a shade lighter deeper in.
-    const box = (k) => { const s = Math.pow(0.72, k), hw = W / 2 * s, up = vy * s, down = (H - vy) * s; return [cx - hw, vy - up, cx + hw, vy + down]; };
-    for (let k = 0; k < N; k++) {
-      const [a0, b0, c0, d0] = box(k), [a1, b1, c1, d1] = box(k + 1), t = k / (N - 1), shade = k % 2 ? 0.08 : 0;
-      const quad = (pts, color) => { g.fillStyle = color; g.beginPath(); g.moveTo(pts[0], pts[1]); for (let i = 2; i < pts.length; i += 2) g.lineTo(pts[i], pts[i + 1]); g.closePath(); g.fill(); };
-      quad([a0, b0, c0, b0, c1, b1, a1, b1], mix(ROOF[0], ROOF[1], t * 0.8 + shade));
-      quad([a0, d0, c0, d0, c1, d1, a1, d1], mix(FLOOR[0], FLOOR[1], t * 0.7 + shade));
-      quad([a0, b0, a1, b1, a1, d1, a0, d0], mix(WALL[0], WALL[1], t * 0.75 + shade));
-      quad([c0, b0, c1, b1, c1, d1, c0, d0], mix(WALL[0], WALL[1], t * 0.7 + shade));
-    }
-    // The great cave at its end, lit by its fire.
-    const [e0, f0, e1, f1] = box(N), glow = g.createRadialGradient(cx, f1 - (f1 - f0) * 0.25, 1, cx, f1 - (f1 - f0) * 0.25, (e1 - e0) * 0.9);
-    glow.addColorStop(0, "#fff3c8"); glow.addColorStop(0.35, "#ffb34d"); glow.addColorStop(1, "#7fb8e4");
-    g.fillStyle = glow; g.fillRect(e0, f0, e1 - e0, f1 - f0);
-    // The glyphs' marks along both walls, blue and white by turns.
-    for (let k = 2; k < N - 1; k++) {
-      const [a0, b0, , d0] = box(k), [a1, b1, , d1] = box(k + 1), s = Math.pow(0.72, k);
-      for (const side of [-1, 1]) for (let j = 0; j < 3; j++) {
-        const x = side < 0 ? a0 + (a1 - a0) * (j + 0.5) / 3 : W - (a0 + (a1 - a0) * (j + 0.5) / 3), y = b0 + (d0 - b0) * 0.45 + (b1 - b0) * (j + 0.5) / 3 * 0.4;
-        g.fillStyle = (k + j) % 2 ? "#eaf6ff" : "#5fb8ff"; g.fillRect(x - 3 * s, y, 6 * s, 3 * s);
-      }
-    }
-    // Torches on the walls by turns, each a flame in its own glow.
-    for (let k = 1; k < N - 2; k += 2) {
-      const [a0, b0, c0, d0] = box(k), s = Math.pow(0.72, k), side = (k >> 1) % 2 ? 1 : -1, x = side < 0 ? a0 + 4 * s : c0 - 4 * s, y = b0 + (d0 - b0) * 0.42;
-      const halo = g.createRadialGradient(x, y, 0, x, y, 26 * s);
-      halo.addColorStop(0, "rgba(255,190,90,0.85)"); halo.addColorStop(1, "rgba(255,190,90,0)");
-      g.fillStyle = halo; g.fillRect(x - 26 * s, y - 26 * s, 52 * s, 52 * s);
-      g.fillStyle = "#3a2618"; g.fillRect(x - 1.5 * s, y, 3 * s, 14 * s);
-      g.fillStyle = "#ffd36a"; g.beginPath(); g.ellipse(x, y - 2 * s, 3.5 * s, 6 * s, 0, 0, Math.PI * 2); g.fill();
-    }
-  };
-  const doorView = cached(() => {
-    const canvas = document.createElement("canvas"), back = DOOR_RINGS[DOOR_RINGS.length - 1], x0 = -back[1], w = 2 * back[1], h = back[2], z = back[0] - 0.12;
-    canvas.width = DOOR_VIEW.w; canvas.height = DOOR_VIEW.h;
-    paintDoorView(canvas.getContext("2d"), DOOR_VIEW.w, DOOR_VIEW.h);
-    const geo = { verts: [x0, 0, z, x0 + w, 0, z, x0 + w, h, z, x0, h, z], faces: [{ i: [0, 1, 2, 3], color: [255, 255, 255], emissive: 0.6 }], lines: [], castShadow: false };
-    geo.imageSurface = { canvas, version: 1, rect: [x0, 0, w, h], background: [14, 36, 64] };
-    return geo;
+    return { rock: merge(...rock, dark, drift), ice, frame: merge(...rock, dark) };
   });
   // A glowing arrow on the path before a doorway, a part pointing in along -z, flat on the ground at the origin.
   const doorArrow = cached(() => {
@@ -1538,80 +1403,161 @@
     const head = (s) => moved(models.turnedY(box({ w: 0.5, h: 0.05, d: 1.5, color: ink, emissive: 1, offset: { z: 0.6 } }), s * 0.75), 0, y, -0.65);
     return noShadow(merge(shaft, head(1), head(-1)));
   });
-  // Cold Storj's two docks (keep-layout.js `STORJ.docks`), in the land's frame, as the shipyard's: `stone`, each quay along its
-  // bay's west shore, its faces in the arena's blocks, flagged, iron bollards down its seaward edge; `timber`, the oak pier out from its middle.
-  const storjDock = cachedSteps(function* (slice = null) {
-    const S = L.STORJ, rand = mulberry32(8521), crag = geometry(), flat = [], wood = [], low = L.SEA - S.deep - 1.2;
-    for (const D of S.docks) {
-      const Q = D.quay, y = D.y, f = D.face, rows = 7, ch = (y - low) / rows, nz = Math.round(Q.z1 - Q.z0), nx = Math.round(Q.x1 - Q.x0), cz = (Q.z1 - Q.z0) / nz, cx = (Q.x1 - Q.x0) / nx;
-      // Its face to the channel, and its two ends, in the arena's blocks.
-      if (f > 0) blockFace(crag, rand, [Q.x0, low, Q.z1], [1, 0, 0], UP, [0, 0, 1], nx, rows, cx, ch, BIG_BLOCKS, BIG);
-      else blockFace(crag, rand, [Q.x1, low, Q.z0], [-1, 0, 0], UP, [0, 0, -1], nx, rows, cx, ch, BIG_BLOCKS, BIG);
-      yield* pause(slice);
-      blockFace(crag, rand, [Q.x1, low, Q.z1], [0, 0, -1], UP, [1, 0, 0], nz, rows, cz, ch, BIG_BLOCKS, BIG);
-      blockFace(crag, rand, [Q.x0, low, Q.z0], [0, 0, 1], UP, [-1, 0, 0], nz, rows, cz, ch, BIG_BLOCKS, BIG);
-      yield* pause(slice);
-      flat.push(box({ w: Q.x1 - Q.x0 - 0.2, h: y - low, d: Q.z1 - Q.z0 - 0.2, color: "#2a2623", offset: { x: (Q.x0 + Q.x1) / 2, y: (y + low) / 2 - 0.02, z: (Q.z0 + Q.z1) / 2 } }));
-      flat.push(moved(paved((x, z) => x > Q.x0 + 0.15 && x < Q.x1 - 0.15 && z > Q.z0 + 0.15 && z < Q.z1 - 0.15, Q.x0, Q.x1, Q.z0, Q.z1, 1.6, 8527), 0, y, 0));
-      for (let x = Q.x0 + 2.5; x < Q.x1 - 1; x += 6.4) if (Math.abs(x - S.x) > 2.2) flat.push(moved(lathe({ profile: [[0, 0], [0.2, 0], [0.15, 0.12], [0.14, 0.5], [0.22, 0.58], [0, 0.62]], segments: 10, color: IRON }), x, y, D.bank - f * 0.4));
-      timberDeck(wood, rand, D.pier, y, { up: 1.0 });
-      // The boardwalk along the waterfront either side of the quay, on stilts.
-      for (const d of D.boardwalk) timberDeck(wood, rand, d, y, { pw: 0.5, every: 4, stilts: true, up: 1.0 });
+  // The gate of Cold Storj's tunnel mouth (keep-layout.js `STORJ.gate`), in the land's frame: the castle's own stone as
+  // its curtain's west and east gates are (`wall` variant 3), blocks twice theirs to its size: a face set into the
+  // mountain's wall with a plinth at its foot, a corbelled cornice and merlons over the crown, the arch cut clean
+  // through in plain stone; behind it the passage lined in the same stone back through the mouth's depth, walls and
+  // vault, under the mountain's ice, which closes over it (keep-storj-mountain.js `skin`); and the door's
+  // wall (`STORJ.door`) filling the arch flush with the face and the passage behind it to its end but for the door's own
+  // arch, so the door is set straight into the gate's arch.
+  const GATE_U = 2 * U;
+  const storjGate = cachedSteps(snap("storjGate", function* (slice = null) {
+    const S = L.STORJ, M = S.mouth, G = S.gate, u = GATE_U, x0 = M.x - M.deep - 0.5, xf = M.x + G.front, w = M.half + G.wing, y0 = M.y - 0.5;
+    const top = G.top + G.merlon, sx = Math.ceil((xf + 0.6 - x0) / u), sy = Math.ceil((top - y0) / u), sz = Math.ceil(2 * (w + 0.6) / u), z0 = M.z - sz * u / 2;
+    const g = T.makeGrid(sx, sy, sz), K = tools(g), m = masonry(2, 4, Math.round(0.5 / u));
+    const at = (i, j, k) => [x0 + (i + 0.5) * u, y0 + (j + 0.5) * u, z0 + (k + 0.5) * u];
+    const L2 = G.lining, outer = (dz) => { const k = dz / (M.half + L2); return k >= 1 ? -Infinity : M.spring + L2 + (M.rise + L2) * Math.sqrt(1 - k * k); };
+    const open = (y, dz) => dz < M.half && y - M.y < L.storjArch(M.z + dz);
+    // The door's wall across the passage, its own arch cut through and ringed in dressed stone on its face.
+    const D = S.door, door = (y, dz) => dz < D.half && y - M.y < L.storjDoorArch(M.z + dz);
+    const doorRing = (y, dz) => dz < D.half + D.ring && y - M.y - D.ring < L.storjDoorArch(M.z + Math.min(dz * D.half / (D.half + D.ring), D.half - 1e-3));
+    for (let i = 0; i < sx; i++) {
+      if ((i & 3) === 0) yield* pause(slice);
+      for (let j = 0; j < sy; j++) for (let k = 0; k < sz; k++) {
+        const [x, y, z] = at(i, j, k), dz = Math.abs(z - M.z);
+        if (open(y, dz)) {
+          if (x < D.x && !door(y, dz)) K.set(i, j, k, x > D.x - 0.5 && doorRing(y, dz) ? PALE : m(i, j, k));
+          continue;
+        }
+        let v = 0;
+        if (x >= M.x - G.back && x < xf) {
+          // The face: the wall up to the cornice, merlons along it.
+          if (dz < w && y < G.top) v = y > G.top - 1 ? PALE : m(i, j, k);
+          else if (dz < w && y < G.top + G.merlon && x > xf - 1 && Math.floor((dz + 0.5) / 1.5) % 2 === 0) v = m(i, j, k);
+        } else if (x >= xf && x < xf + 0.5) {
+          // Proud of it: the plinth at its foot and the cornice's corbels under its top.
+          if (dz < w + 0.5 && (y < M.y + 1.5 || (y > G.top - 1 && y < G.top))) v = y < M.y + 1.5 ? darker(m)(i, j, k) : PALE;
+        } else if (x < M.x - G.back && dz < M.half + L2 && y - M.y < outer(dz)) v = m(i, j, k);
+        if (v) K.set(i, j, k, v);
+      }
     }
-    return { stone: shaded([crag], flat), timber: merge(...wood) };
+    return yield* meshSteps(g, u, { x: x0, y: y0, z: z0 }, slice);
+  }));
+  // What the gate's passage holds (keep-layout.js `STORJ.mouth`, `STORJ.door`), in the land's frame: `dark`, the black
+  // at the passage's back, behind the door; `runes`, "cold storage" in hex glowing blue in the door's face, one line
+  // round its dressed ring from the foot of its left jamb over the crown to the foot of its right, each glyph standing
+  // out from the line; and `curtain`, the door's arch in its own frame (x across it, y up from the floor, faced both
+  // ways), which the yard hangs in it and skins with its blue code rain (scene-keep.js), since that needs a canvas.
+  const STORJ_RUNES = "63 6F 6C 64 20 73 74 6F 72 61 67 65", RUNE_CELL = 0.14, RUNE_PAD = 0.25;
+  const storjMouth = cached(() => {
+    const S = L.STORJ, M = S.mouth, D = S.door, y = M.y, x0 = M.x - M.deep;
+    const dark = box({ w: 0.3, h: D.spring + D.rise, d: 2 * D.half, color: "#05080d", offset: { x: x0 + 0.15, y: y + (D.spring + D.rise) / 2, z: M.z } });
+    // The line's foot: up the left jamb, round the ring's outer edge (an ellipse over the springing, storjGate's
+    // `doorRing`), down the right jamb, RUNE_PAD out from the dressed stone. Points (z off the middle, y) with their
+    // outward normals, and the distance along to each.
+    const a = D.half + D.ring + RUNE_PAD, b = D.rise + D.ring + RUNE_PAD, cy = y + D.ring + D.spring, foot = y + 0.5, line = [], arc = [0];
+    for (let n = 0; n <= 40; n++) line.push([a, foot + (cy - foot) * n / 40, 1, 0]);
+    for (let n = 1; n <= 360; n++) { const t = Math.PI * n / 360, nu = b * Math.cos(t), nv = a * Math.sin(t), l = Math.hypot(nu, nv); line.push([a * Math.cos(t), cy + b * Math.sin(t), nu / l, nv / l]); }
+    for (let n = 1; n <= 40; n++) line.push([-a, cy + (foot - cy) * n / 40, -1, 0]);
+    for (let n = 1; n < line.length; n++) arc.push(arc[n - 1] + Math.hypot(line[n][0] - line[n - 1][0], line[n][1] - line[n - 1][1]));
+    // A point a distance s along the line from its left foot (+z, the reader's left facing it from the quay).
+    const along = (s) => {
+      let n = 1;
+      while (n < line.length - 1 && arc[n] < s) n++;
+      const f = (s - arc[n - 1]) / (arc[n] - arc[n - 1]), p = line[n - 1], q = line[n], nu = p[2] + (q[2] - p[2]) * f, nv = p[3] + (q[3] - p[3]) * f, l = Math.hypot(nu, nv);
+      return [p[0] + (q[0] - p[0]) * f, p[1] + (q[1] - p[1]) * f, nu / l, nv / l];
+    };
+    let cells = -1;
+    for (const ch of STORJ_RUNES) cells += ch === " " ? 2 : 4;
+    const pixels = [], C = RUNE_CELL, ink = "#6fd0ff";
+    let cursor = arc[arc.length - 1] / 2 - cells * C / 2;
+    for (const ch of STORJ_RUNES) {
+      if (ch === " ") { cursor += 2 * C; continue; }
+      const glyph = BL.signGlyphs.SIGN_GLYPHS[ch], sx = 3 / glyph[0].length, rows = glyph.length;
+      for (let r = 0; r < rows; r++) for (let c = 0; c < glyph[r].length; c++) {
+        if (glyph[r][c] !== "1") continue;
+        const [u, v, nu, nv] = along(cursor + (c + 0.5) * sx * C), h = (rows - r - 0.5) * C;
+        const px = turnedX(box({ w: 0.1, h: 0.82 * C, d: 0.82 * sx * C, color: ink, emissive: 1 }), Math.atan2(nu, nv));
+        pixels.push(moved(px, D.x - 0.03, v + nv * h, M.z + u + nu * h));
+      }
+      cursor += 4 * C;
+    }
+    const curtain = geometry(), white = hexToRgb("#ffffff"), STRIP = 0.25;
+    for (let k = -D.half; k < D.half - 1e-6; k += STRIP) {
+      const x1 = Math.min(D.half, k + STRIP), ids = [[k, 0], [x1, 0], [x1, L.storjDoorArch(M.z + x1)], [k, L.storjDoorArch(M.z + k)]].map(([px, py]) => pushVert(curtain, px, py, 0));
+      face(curtain, ids, white, { emissive: 1 });
+      face(curtain, [ids[3], ids[2], ids[1], ids[0]], white, { emissive: 1 });
+    }
+    return { dark, runes: noShadow(merge(...pixels)), curtain: noShadow(curtain) };
   });
-  // Cold Storj's ice shards, in the land's frame: clusters over its plateau and the mountains' lower slopes, off the
-  // paths, the docks' terraces, the ways up from them and the cliffs' edges, each a great leaning shard of Merge Rock's
-  // quartz (repo-island-models.js `quartz`) with a few shorter ones from its root, opaque and faintly lit of itself,
-  // deep blue at the root through pale ice to white at the point. Merged a tile of `SHARD_TILES` by `SHARD_TILES` over the
+  // Cold Storj's dock (keep-layout.js `STORJ.dock`), in the land's frame, as Shards' is but facing east to the castle, and with no pier.
+  const storjDock = cachedSteps(function* (slice = null) {
+    const S = L.STORJ;
+    return yield* westQuay(S.dock, S.z, L.SEA - S.deep - 1.2, 7, 8521, 8527, slice, true);
+  });
+  // Cold Storj's ice shards, in the land's frame: clusters here and there on its plateau, off its mountain, bridge, stairs
+  // and shore, each a great leaning shard of Merge Rock's
+  // quartz (repo-island-models.js `quartz`) with a few shorter ones from its root, in the ice of its dice (`iceDie`),
+  // their light blue a shade paler toward the point. Merged a tile of `SHARD_TILES` by `SHARD_TILES` over the
   // island's grid apiece, so the scene draws and culls a tile at a time (`{ geometry, x, z }`, its middle).
-  const SHARD_TILES = 4, SHARD_STEP = 14, SHARD_GLOW = 0.18;
+  const SHARD_TILES = 4, SHARD_STEP = 14, SHARD_GLOW = 0.18, SHARD_ICE = ["#45b9ef", "#56c6f9", "#70d1fb"].map(hexToRgb);
   const SHARD_HUES = [["#2f6fae", "#7fb6e4", "#e4f3fd", "#c9e4f7"], ["#3d82c2", "#a6d0f0", "#f4fbff", "#d6ecfa"], ["#24578f", "#5f9fd6", "#cfe6f8", "#b4d6f1"]].map((h) => h.map(hexToRgb));
   const storjShards = cached(() => {
-    const RM = BL.repoIslandModels, R = TERRAIN[3], S = L.STORJ, foes = BL.keepFoesSim.posts(), rand = mulberry32(4471), tw = (R.x1 - R.x0) / SHARD_TILES, td = (R.z1 - R.z0) / SHARD_TILES, tiles = [];
+    const RM = BL.repoIslandModels, R = TERRAIN[3], rand = mulberry32(4471), tw = (R.x1 - R.x0) / SHARD_TILES, td = (R.z1 - R.z0) / SHARD_TILES, tiles = [];
     for (let i = 0; i < SHARD_TILES * SHARD_TILES; i++) tiles.push({ verts: [], faces: [], lines: [] });
     for (let x = R.x0 + 4; x < R.x1 - 3; x += SHARD_STEP) for (let z = R.z0 + 4; z < R.z1 - 3; z += SHARD_STEP) {
       const px = x + (rand() - 0.5) * 9, pz = z + (rand() - 0.5) * 9, pick = rand();
-      if (pick > 0.6 || !L.storjLand(px, pz) || Math.min(L.storjCoast(px, pz), L.storjInlet(px, pz)) < 7 || L.onSpur(px, pz).k > 0.05 || L.onTerrace(px, pz) > 0.02) continue;
-      if (S.turrets.some((q) => Math.hypot(px - q.x, pz - q.z) < 8) || S.statues.some((q) => Math.hypot(px - q.x, pz - q.z) < 13) || foes.some((q) => q.chase === "storj" && Math.hypot(px - q.post.x, pz - q.post.z) < 6)) continue;
-      if (S.mountains.some((m) => L.pathAt(m, px, pz, S.path.w + 4, S.path.end))) continue;
-      const h = L.storjHeight(px, pz);
-      if (h > 24 || h < L.SEA + 3) continue;
+      if (pick > 0.45 || !L.storjLand(px, pz) || L.storjCoast(px, pz) < 7 || L.storjArm(px, pz) || L.inStorjMouth(px, pz) || L.storjSpires(px, pz) > -1 || L.storjBigDie(px, pz, 1.5) || L.turretAt(px, pz, 1.5)) continue;
       const g = tiles[Math.min(SHARD_TILES - 1, Math.floor((px - R.x0) / tw)) * SHARD_TILES + Math.min(SHARD_TILES - 1, Math.floor((pz - R.z0) / td))];
       const r1 = rand, hue = SHARD_HUES[Math.floor(r1() * SHARD_HUES.length)], len = 4 + r1() * 6, r = 0.55 + len * 0.08 + r1() * 0.3;
-      const y = L.terrainTop(px, pz), dx = (r1() - 0.5) * 0.5, dz = (r1() - 0.5) * 0.5;
+      const y = L.landTop(px, pz) - 0.2, dx = (r1() - 0.5) * 0.5, dz = (r1() - 0.5) * 0.5;
       RM.quartz(g, px, y, pz, dx, 1, dz, r, len, hue, r1, 5, SHARD_GLOW, true);
       for (let m = 0, count = 2 + Math.floor(r1() * 3); m < count; m++) {
         const turn = r1() * TAU, off = r * (1 + r1() * 1.1), ox = Math.cos(turn), oz = Math.sin(turn), tilt = 0.35 + r1() * 0.5, sx = px + ox * off, sz = pz + oz * off;
-        RM.quartz(g, sx, L.terrainTop(sx, sz), sz, dx + ox * tilt, 1, dz + oz * tilt, r * (0.4 + r1() * 0.3), len * (0.3 + r1() * 0.35), hue, r1, 5, SHARD_GLOW, true);
+        RM.quartz(g, sx, L.landTop(sx, sz) - 0.2, sz, dx + ox * tilt, 1, dz + oz * tilt, r * (0.4 + r1() * 0.3), len * (0.3 + r1() * 0.35), hue, r1, 5, SHARD_GLOW, true);
       }
     }
     const out = [];
-    for (let i = 0; i < tiles.length; i++) if (tiles[i].faces.length) out.push({ geometry: noShadow(tiles[i]), x: R.x0 + (Math.floor(i / SHARD_TILES) + 0.5) * tw, z: R.z0 + (i % SHARD_TILES + 0.5) * td });
+    for (let i = 0; i < tiles.length; i++) {
+      const g = tiles[i];
+      if (!g.faces.length) continue;
+      // In the dice's ice (`iceDie`): their light blue, a shade lighter toward the points, glowing and frosted as they are.
+      for (const f of g.faces) { const c = f.color; f.color = SHARD_ICE[Math.min(2, Math.floor((0.3 * c[0] + 0.59 * c[1] + 0.11 * c[2]) / 255 * 3))]; f.emissive = DIE_GLOW; }
+      BL.pokerIce.material(g, false);
+      if (g.imageSurface) g.frostSkin = 1;
+      out.push({ geometry: noShadow(g), x: R.x0 + (Math.floor(i / SHARD_TILES) + 0.5) * tw, z: R.z0 + (i % SHARD_TILES + 0.5) * td });
+    }
     return out;
   });
-  // A great stone knight of the fjord's mouth (keep-layout.js `STORJ.statues`), a part at the knight's own size (the
-  // scene stands it at its `scale`): the knight's body carved in grey stone, the tops of its plates frosted with
-  // snow, its eye slits lit icy blue (`eyes`), and its sword before it (`sword`).
-  const stoneKnight = cached(() => {
-    const K0 = knight(), src = K0.body, v = src.verts, greys = ["#6d7782", "#5e6873", "#7c8690", "#525b65"].map(hexToRgb), frost = hexToRgb("#e8eef4"), tone = new Map();
-    const faces = src.faces.map((f) => {
-      const [a, b, c] = f.i, ux = v[b * 3] - v[a * 3], uy = v[b * 3 + 1] - v[a * 3 + 1], uz = v[b * 3 + 2] - v[a * 3 + 2], wx = v[c * 3] - v[a * 3], wy = v[c * 3 + 1] - v[a * 3 + 1], wz = v[c * 3 + 2] - v[a * 3 + 2];
-      const nx = uy * wz - uz * wy, ny = uz * wx - ux * wz, nz = ux * wy - uy * wx, up = ny / (Math.hypot(nx, ny, nz) || 1);
-      if (up > 0.6) return { ...f, color: frost, emissive: 0 };
-      if (!tone.has(f.color)) tone.set(f.color, greys[tone.size % greys.length]);
-      return { ...f, color: tone.get(f.color), emissive: 0 };
-    });
-    // His sword, a part of its own as the knight's is, in the same stone.
-    const sword = { ...K0.sword, faces: K0.sword.faces.map((f) => ({ ...f, color: greys[3], emissive: 0 })) };
-    return { body: { ...src, faces }, eyes: K0.ice, sword };
-  });
-  // The rock plinth a stone knight stands on, a part about its middle, its top at y 0.
-  const storjPlinth = cached(() => {
-    const rand = mulberry32(331), parts = [], shades = ["#2a2c31", "#33353b", "#212226"];
-    for (let k = 0; k < 4; k++) parts.push(bevelBox({ w: 15 - k * 0.6, h: 1.6, d: 12 - k * 0.5, color: shades[Math.floor(rand() * 3)], bevel: 0.25, offset: { y: -0.8 - (3 - k) * 1.6 } }));
-    parts.push(box({ w: 14.6, h: 0.18, d: 11.4, color: "#e8eef4", offset: { y: 0.09 } }));
-    return merge(...parts);
+  // Cold Storj's ice dice, in the land's frame: strewn round the plateau's rim where it breaks to the beach and down the
+  // beach to the water, off the bridge, the quay, the turrets and the two great dice by the bridge, each a die of the Genesis
+  // Vault's ice (`iceDie`) set a little into the ground at a tilt. `{ x, y, z, size, rx, ry, rz }` a die apiece, its
+  // middle at (x, y, z); the scene draws them all from the one cube, so they are one batch.
+  const DICE_STEP = 1.5;
+  // And a few more on the beach north of the dock (`NORTH_DICE`, from the wall out to the shore), where the draw left
+  // it bare but the south side has its share, kept clear of each other.
+  const NORTH_DICE = { n: 8, tries: 400, x0: 83, z0: 11, z1: 32 };
+  const storjDice = cached(() => {
+    const S = L.STORJ, rand = mulberry32(7301), out = [];
+    const clear = (px, pz) => Math.hypot(px - S.x, pz - S.z) >= S.plateau - 1 && L.storjLand(px, pz) && L.storjSpires(px, pz) <= -1 && !L.storjArm(px, pz) && !L.turretAt(px, pz, 1.5) && !L.storjBigDie(px, pz, 1.5);
+    const place = (px, pz, r) => {
+      const y = L.landTop(px, pz), size = 0.6 + r() * 1.3;
+      if (y < L.SEA + 0.3 || px > S.dock.quay.x0 - 1.5) return false;
+      out.push({ x: px, y: y + size * (0.5 - 0.1 - 0.15 * r()), z: pz, size, rx: (r() - 0.5) * 0.5, ry: r() * TAU, rz: (r() - 0.5) * 0.5 });
+      return true;
+    };
+    for (let x = S.west; x < S.east; x += DICE_STEP) for (let z = S.z - S.r - 20; z < S.z + S.r + 20; z += DICE_STEP) {
+      const px = x + (rand() - 0.5) * DICE_STEP, pz = z + (rand() - 0.5) * DICE_STEP, pick = rand();
+      if (pick > 0.07 || !clear(px, pz)) continue;
+      place(px, pz, rand);
+    }
+    const N = NORTH_DICE, more = mulberry32(7307), from = out.length;
+    for (let k = 0; k < N.tries && out.length - from < N.n; k++) {
+      const px = S.x + N.x0 + more() * (S.dock.quay.x0 - 1.5 - S.x - N.x0), pz = S.z + N.z0 + more() * (N.z1 - N.z0);
+      if (!clear(px, pz) || out.some((d) => Math.hypot(d.x - px, d.z - pz) < 2.2)) continue;
+      place(px, pz, more);
+    }
+    return out;
   });
   // A dark pine, a part: its foot at the origin. Its needles are laid in bands, so each tier meshes into few faces, and
   // it carries no grid, so the renderer shades it plainly instead of as masonry.
@@ -1644,23 +1590,36 @@
     }
     return out;
   });
-  // The moat's water, and the sea out past the terrain all round (the terrain's own blocks carry it over the shallows
-  // and up the ravine): level sheets of the renderer's rippling water, the sea's reaching far into the haze.
+  // The moat's water (`moat`), and the sea (`sea`): level sheets out past the terrain all round, reaching far into the
+  // haze, and over the terrain's own sea blocks (their tops, `LIFT` over them) in the shallows and up the ravine. The
+  // moat is the renderer's rippling water; the sea is the Ember Den's moonlit water (poker-aquarium.js), glass near
+  // the eye and opaque further out, with no lamps along it and no shore of its own (`waterLamps`, `waterShore`).
   const water = cached(() => {
-    const sheet = (x0, x1, z0, z1, y, color) => {
+    const sheet = (x0, x1, z0, z1, y, color, kind = true) => {
       const g = geometry();
       face(g, [pushVert(g, x0, y, z0), pushVert(g, x0, y, z1), pushVert(g, x1, y, z1), pushVert(g, x1, y, z0)], hexToRgb(color));
-      g.faces[0].water = true;
+      g.faces[0].water = kind;
       return g;
     };
     const m = MOAT.half + 1, mz = MOAT.halfZ + 1;
     const FAR = 2600, A = TERRAIN[0], B = TERRAIN[1], C = TERRAIN[2], D = TERRAIN[3], E = TERRAIN[4], F = TERRAIN[5], Y = L.SEA;
-    return noShadow(merge(sheet(-m, m, CZ - mz, CZ + mz, MOAT.water, SEA_HEX), sheet(-FAR, D.x0, -FAR, FAR, Y, SEA_HEX), sheet(D.x1, A.x0, -FAR, FAR, Y, SEA_HEX),
-      sheet(D.x0, D.x1, -FAR, D.z0, Y, SEA_HEX), sheet(D.x0, F.x0, D.z1, FAR, Y, SEA_HEX), sheet(F.x0, D.x1, D.z1, F.z0, Y, SEA_HEX), sheet(F.x0, D.x1, F.z1, FAR, Y, SEA_HEX), sheet(A.x1, E.x0, -FAR, FAR, Y, SEA_HEX), sheet(E.x1, C.x0, -FAR, FAR, Y, SEA_HEX),
-      sheet(E.x0, E.x1, -FAR, E.z0, Y, SEA_HEX), sheet(E.x0, E.x1, E.z1, FAR, Y, SEA_HEX),
-      sheet(C.x1, FAR, -FAR, FAR, Y, SEA_HEX), sheet(C.x0, C.x1, -FAR, C.z0, Y, SEA_HEX), sheet(C.x0, C.x1, C.z1, FAR, Y, SEA_HEX),
-      sheet(A.x0, A.x1, -FAR, A.z0, Y, SEA_HEX), sheet(A.x0, A.x1, A.z1, B.z0, Y, SEA_HEX), sheet(A.x0, B.x0, B.z0, B.z1, Y, SEA_HEX), sheet(B.x1, A.x1, B.z0, B.z1, Y, SEA_HEX),
-      sheet(A.x0, A.x1, B.z1, FAR, Y, SEA_HEX)));
+    const moat = noShadow(sheet(-m, m, CZ - mz, CZ + mz, MOAT.water, SEA_HEX));
+    const LIFT = 0.05, S = (x0, x1, z0, z1, y, color) => sheet(x0, x1, z0, z1, y + LIFT, color, "moonlit"), over = geometry();
+    for (let w = 0; w < TERRAIN.length; w++) {
+      const t = terrain(w)(), v = t.verts;
+      for (const f of t.faces) if (f.water === true && f.i.every((k) => Math.abs(v[3 * k + 1] - Y) < 0.01)) {
+        face(over, f.i.map((k) => pushVert(over, v[3 * k], Y + LIFT, v[3 * k + 2])), f.color);
+        over.faces[over.faces.length - 1].water = "moonlit";
+      }
+    }
+    const sea = noShadow(merge(over, S(-FAR, D.x0, -FAR, FAR, Y, SEA_HEX), S(D.x1, A.x0, -FAR, FAR, Y, SEA_HEX),
+      S(D.x0, D.x1, -FAR, D.z0, Y, SEA_HEX), S(D.x0, F.x0, D.z1, FAR, Y, SEA_HEX), S(F.x0, D.x1, D.z1, F.z0, Y, SEA_HEX), S(F.x0, D.x1, F.z1, FAR, Y, SEA_HEX), S(A.x1, E.x0, -FAR, FAR, Y, SEA_HEX), S(E.x1, C.x0, -FAR, FAR, Y, SEA_HEX),
+      S(E.x0, E.x1, -FAR, E.z0, Y, SEA_HEX), S(E.x0, E.x1, E.z1, FAR, Y, SEA_HEX),
+      S(C.x1, FAR, -FAR, FAR, Y, SEA_HEX), S(C.x0, C.x1, -FAR, C.z0, Y, SEA_HEX), S(C.x0, C.x1, C.z1, FAR, Y, SEA_HEX),
+      S(A.x0, A.x1, -FAR, A.z0, Y, SEA_HEX), S(A.x0, A.x1, A.z1, B.z0, Y, SEA_HEX), S(A.x0, B.x0, B.z0, B.z1, Y, SEA_HEX), S(B.x1, A.x1, B.z0, B.z1, Y, SEA_HEX),
+      S(A.x0, A.x1, B.z1, FAR, Y, SEA_HEX)));
+    Object.assign(sea, { glass: 0.53, twoSided: true, castShadow: false, waterLamps: new Float32Array(4), waterShore: new Float32Array([1e6, 1e6, 1, 1]) });
+    return { sea, moat };
   });
 
   // ---------- lanterns ----------
@@ -2789,6 +2748,30 @@
     ), 0, 80 * u, 19.5 * u);
     return { body, eyes: eyes("#c9762a", 0.55), ice: eyes("#8fd8ff", 1), sword };
   });
+  // The Genesis Vault's ice die, the one its packets freeze into on their way down the floor to the vault (poker-ice-chain.js
+  // `chunk`, the same cut and finish; that module is the poker group's, not loaded here): a unit cube, its middle at the
+  // origin, of light blue ice frosted as the vault's is. `lite` the canvas renderer's plain cube.
+  const DIE_ICE = "#56c6f9", DIE_GLOW = 0.49, DIE_ATLAS = [0.5102, 0.5278, 0.5086];
+  const iceDie = variants((lite) => {
+    const g = lite ? box({ w: 1, h: 1, d: 1, color: DIE_ICE, emissive: DIE_GLOW }) : bevelBox({ w: 1, h: 1, d: 1, bevel: 0.048, color: DIE_ICE, emissive: DIE_GLOW });
+    BL.pokerIce.material(g, !!lite);
+    if (g.imageSurface) { g.imageSurface.atlasCells = 3; g.imageSurface.atlasMin = DIE_ATLAS.map((v) => -v); g.imageSurface.atlasMax = DIE_ATLAS; g.frostSkin = 1; }
+    g.castShadow = false;
+    return g;
+  });
+  // Its dots, a part of their own over the same unit cube (the ice's finish would paint over them), in deep blue: 1 up,
+  // 6 down, 2 and 5 on x, 3 and 4 on z, each opposite pair making 7. `lite` square dots.
+  const DIE_PIP = "#0b3a6e", PIP_R = 0.09, PIP_H = 0.02;
+  // Each face's dots, on its own (u, v) from its middle: 1 to 6.
+  const PIPS = [null, [[0, 0]], [[-1, -1], [1, 1]], [[-1, -1], [0, 0], [1, 1]], [[-1, -1], [1, -1], [-1, 1], [1, 1]], [[-1, -1], [1, -1], [0, 0], [-1, 1], [1, 1]], [[-1, -1], [1, -1], [-1, 0], [1, 0], [-1, 1], [1, 1]]];
+  const iceDiePips = variants((lite) => {
+    // A dot, built fresh each time (`moved` and the turns change the geometry they are given).
+    const dot = () => lite ? box({ w: 2 * PIP_R, h: PIP_H, d: 2 * PIP_R, color: DIE_PIP, emissive: 0.15, offset: { y: PIP_H / 2 } }) : lathe({ profile: [[0, 0], [PIP_R, 0], [PIP_R, PIP_H], [0, PIP_H]], segments: 10, color: DIE_PIP, emissive: 0.15 });
+    // A face's dots laid on +y, then turned onto its own side.
+    const face = (n, turn) => turn(merge(...PIPS[n].map(([a, b]) => moved(dot(), a * 0.27, 0.5 - PIP_H / 2, b * 0.27))));
+    return noShadow(merge(face(1, (f) => f), face(6, (f) => turnedX(f, Math.PI)), face(2, (f) => turnedZ(f, -Math.PI / 2)), face(5, (f) => turnedZ(f, Math.PI / 2)),
+      face(3, (f) => turnedX(f, Math.PI / 2)), face(4, (f) => turnedX(f, -Math.PI / 2))));
+  });
   const firefly = cached(() => noShadow(box({ w: 0.07, h: 0.07, d: 0.07, color: "#d6ff7a", emissive: 1 })));
   // The yard's flags, in the land's frame.
   const yard = cached(() => paved((x, z) => L.inYard(x, z, -0.35) || Math.abs(x) < GATE.passage && z > GATE.back - 1 && z < GATE.back + 0.5, -YARD.half, YARD.half, CZ - YARD.halfZ, GATE.back + 0.5, 1.55, 5507));
@@ -2819,15 +2802,16 @@
     yield* terrain(2).steps(slice);
     yield* volcanoCone.steps(slice);
     yield* terrain(3).steps(slice);
-    for (let i = 0; i < L.STORJ.mountains.length; i++) yield* storjMountain(i).steps(slice);
     yield* fudSkull.steps(slice);
     yield* fudMountain.steps(slice);
     yield* pause(slice);
     storjWays();
     yield* pause(slice);
     if (BL.repoIslandModels) storjShards();
+    storjDice();
     yield* storjDock.steps(slice);
-    stoneKnight(); storjPlinth(); storjCave(); storjTower();
+    yield* storjGate.steps(slice);
+    storjCave(); storjMouth();
     yield* wall(0).steps(slice);
     yield* wall(1).steps(slice);
     yield* wall(2).steps(slice);
@@ -2850,6 +2834,7 @@
     yield* terrain(5).steps(slice);
     for (let i = 4; i < 8; i++) yield* wall(i).steps(slice);
     yield* outpostBridge.steps(slice);
+    yield* storjBridge.steps(slice);
     yield* outpostDocks.steps(slice);
     yield* pause(slice);
     shardsWays();
@@ -3620,6 +3605,8 @@
     }
     yield* pause(slice);
     for (const s of [-1, 1]) for (let x = E - 0.5; x > X1; x -= 1) {
+      // Open where a side stair gives off the deck (`gaps`).
+      if (B.gaps && B.gaps.some(([a, b]) => x < a && x > b)) continue;
       const z = s * (B.half + 0.35), y = deckY(x);
       flat.push(box({ w: 1.0, h: 0.3, d: 0.7, color: ARENA[0], offset: { x, y: y + 0.15, z } }));
       flat.push(bevelBox({ w: 0.56, h: 0.62, d: 0.5, color: ARENA[(Math.round(x) & 1) + 1], bevel: 0.07, offset: { x, y: y + 0.6, z } }));
@@ -3647,6 +3634,25 @@
   const outpostBridge = cachedSteps(function* (slice = null) {
     return yield* archBridge(L.OUTPOST.bridge, 9301, 9303, L.OUTPOST.bridge.z0 - 0.05, slice);
   });
+  // Cold Storj's, from its gate to its quay (keep-layout.js `STORJ.bridge`), in its own frame; and the flight down
+  // either side of it from the gaps in its parapets (`STORJ.steps`), in the land's: every tread a flag over its fill, a
+  // solid parapet stepping down with it either side, as the west bridge's stair is.
+  const storjBridge = cachedSteps(function* (slice = null) {
+    return yield* archBridge(L.STORJ.bridge, 9311, 9313, L.STORJ.bridge.z0 - 0.05, slice);
+  });
+  const storjSteps = cached(() => {
+    const B = L.STORJ.bridge, St = L.STORJ.steps, deck = L.spanY(B, St.u), low = L.SEA - 2.5, x = B.at.x - St.u, flat = [];
+    for (const s of [-1, 1]) for (let k = 1; k <= St.n; k++) {
+      const y = deck * (1 - k / St.n), z = B.at.z + s * (B.halfW + (k - 0.5) * St.tread);
+      flat.push(bevelBox({ w: 2 * St.half, h: 0.16, d: St.tread + 0.01, color: FLAGS[k % FLAGS.length], bevel: 0.03, offset: { x, y: y - 0.08, z } }));
+      flat.push(box({ w: 2 * St.half, h: y - 0.16 - low, d: St.tread, color: "#2a2623", offset: { x, y: (y - 0.16 + low) / 2, z } }));
+      for (const e of [-1, 1]) flat.push(box({ w: 0.62, h: y + B.rail - 0.1 - low, d: St.tread, color: ARENA[0], offset: { x: x + e * (St.half + 0.31), y: (y + B.rail - 0.1 + low) / 2, z } }),
+        bevelBox({ w: 0.84, h: 0.16, d: St.tread + 0.02, color: DRESSED, bevel: 0.05, offset: { x: x + e * (St.half + 0.31), y: y + B.rail - 0.06, z } }));
+    }
+    return shaded([], flat);
+  });
+  // A flake of Cold Storj's snow (scene-keep.js), drawn many times over.
+  const snowFlake = cached(() => noShadow(box({ w: 0.05, h: 0.05, d: 0.05, color: "#f6f9fb", emissive: 0.35 })));
   // Timber: a deck of oak planks over the rectangle `R` at `y` (laid across its shorter side, `pw` wide), two stringers
   // under it, and posts down into the sea every `every` metres round it (or under all of it, `stilts`), the outer ones
   // standing `up` over the deck.
@@ -3754,8 +3760,9 @@
     for (let z = Q.z0 + 2.5; z < Q.z1 - 1; z += 6.4) if (Math.abs(z - mid) > 2.2) flat.push(moved(lathe({ profile: [[0, 0], [0.2, 0], [0.15, 0.12], [0.14, 0.5], [0.22, 0.58], [0, 0.62]], segments: 10, color: IRON }), east ? Q.x1 - 0.4 : Q.x0 + 0.4, y, z));
     const stone = shaded([crag], flat);
     yield* pause(slice);
+    if (!P) return { stone, timber: null };
     const wood = [];
-    if (P) timberDeck(wood, rand, P, y, { up: 1.0 });
+    timberDeck(wood, rand, P, y, { up: 1.0 });
     return { stone, timber: merge(...wood) };
   };
   const volcanoDock = cachedSteps(function* (slice = null) {
@@ -5211,8 +5218,9 @@
   });
   // A beam of northern light standing on its foot: a soft curtain a unit tall, green at its foot through teal into
   // violet at its top, fading at its edges and its ends.
-  // Variants 1 and 2 the same in fire: red into orange, and orange into gold (the wand's); 3 white (the frost blade's).
-  const AURORAS = [[[120, 255, 170], [80, 230, 210], [150, 120, 255]], [[255, 40, 20], [255, 90, 20], [255, 150, 40]], [[255, 110, 20], [255, 160, 40], [255, 210, 90]], [[255, 255, 255], [232, 240, 255], [205, 220, 255]]];
+  // Variants 1 and 2 the same in fire: red into orange, and orange into gold (the wand's); 3 white (the frost blade's);
+  // 4 spectral blue, pale ice into blue and a violet blue (Cold Storj's great dice's).
+  const AURORAS = [[[120, 255, 170], [80, 230, 210], [150, 120, 255]], [[255, 40, 20], [255, 90, 20], [255, 150, 40]], [[255, 110, 20], [255, 160, 40], [255, 210, 90]], [[255, 255, 255], [232, 240, 255], [205, 220, 255]], [[170, 230, 255], [70, 170, 255], [120, 140, 255]]];
   const auroraBeam = variants((i = 0) => lightPicture(64, 256, 0, (g, w, h) => {
     const AURORA = AURORAS[i], up = g.createLinearGradient(0, h, 0, 0);
     up.addColorStop(0, rgba(AURORA[0], 0)); up.addColorStop(0.08, rgba(AURORA[0], 0.95)); up.addColorStop(0.45, rgba(AURORA[1], 0.75)); up.addColorStop(0.8, rgba(AURORA[2], 0.45)); up.addColorStop(1, rgba(AURORA[2], 0));
@@ -5247,6 +5255,6 @@
     g.beginPath(); g.arc(w / 2, w / 2, w * 0.45, 0, Math.PI * 2); g.stroke();
   }));
 
-  BL.keepModels = { blockFace, doorArrow, banker, dirtClod, fudSkull, fudMountain, SKULL_GRID, fudEye, fudGlow, fudLaser, fudSmoke, fudRock, fudCandle, fudHeadline, fudPaint, FUD_HEADLINES, ironBall, kit, sunBeam, swooshTint, pulseDisc, pulseWave, lightOrb, runeCircle, auroraBeam, fireSwirl, FROST, bladeFlame, lightning, LIGHTNING_LEN, fireSwoosh, keepSpire, storjTower, storjMountain, storjWays, storjCave, STORJ_CAVE, storjDock, storjShards, stoneKnight, storjPlinth, captain, questMark, raiderFlag, bigBtcFlag, bigBtcWall, mallet, longshipGuns, helm, HELM, fireGlow, ashPuff, troll, TROLL, yellowOgre, YELLOW_OGRE, goblin, GOBLIN, wraith, WRAITH, greenFireball, bowWave, wolf, WOLF, volcanoCone, volcanoDock, shardsDock, outpostBridge, outpostDocks, shardsWays, shardsCrystals, groundTorch, TORCH_FLAME, spireFlag, SPIRE_FLAG, plebFlag, zoneRect, shard, shardGlow, SHARD_HEX, shieldWall, knightCape, KNIGHT_CAPE, greenRing, swoosh, slash, SLASH, whiteOrb, whiteDisc, whiteRing, turret, cannon, CANNON, fireball, aimDot, questCrystal, keepWeapon, heldWeapon, HELD, skeleton, SKELETON, GREEN_SKELETON, ogre, OGRE, smash, waterCandle, CANDLE, drip, hangChain, balcony, banner, BANNER, paved, layBlocks, BIG_BLOCKS, BIG, glowBeam, greenBeam, whiteBeam, lavaFlame, lavaPool, brewBubble, brewMist, foam, glowDisc, glowRing, boardRing, BOARD_R, standRing, STAND_R, castleParts, porch, PORCH, doorLeaf, U, ARENA, PIER_H, CHAIN_LINK, TERRAIN_UNIT, buildSteps, terrain, wall, tower, gatehouse, keep, plinth, towerSkirt, stairs, dock, boat, oar, BOAT, abutment, ruin, flags, pine, farPine, forest, water,
+  BL.keepModels = { blockFace, doorArrow, banker, dirtClod, fudSkull, fudMountain, SKULL_GRID, fudEye, fudGlow, fudLaser, fudSmoke, fudRock, fudCandle, fudHeadline, fudPaint, FUD_HEADLINES, ironBall, kit, sunBeam, swooshTint, pulseDisc, pulseWave, lightOrb, runeCircle, auroraBeam, fireSwirl, FROST, bladeFlame, lightning, LIGHTNING_LEN, fireSwoosh, keepSpire, storjWays, storjCave, storjGate, storjMouth, storjDock, storjShards, storjDice, iceDie, iceDiePips, storjBridge, storjSteps, snowFlake, captain, questMark, raiderFlag, bigBtcFlag, bigBtcWall, mallet, longshipGuns, helm, HELM, fireGlow, ashPuff, troll, TROLL, yellowOgre, YELLOW_OGRE, goblin, GOBLIN, wraith, WRAITH, greenFireball, bowWave, wolf, WOLF, volcanoCone, volcanoDock, shardsDock, outpostBridge, outpostDocks, shardsWays, shardsCrystals, groundTorch, TORCH_FLAME, spireFlag, SPIRE_FLAG, plebFlag, zoneRect, shard, shardGlow, SHARD_HEX, shieldWall, knightCape, KNIGHT_CAPE, greenRing, swoosh, slash, SLASH, whiteOrb, whiteDisc, whiteRing, turret, cannon, CANNON, fireball, aimDot, questCrystal, keepWeapon, heldWeapon, HELD, skeleton, SKELETON, GREEN_SKELETON, ogre, OGRE, smash, waterCandle, CANDLE, drip, hangChain, balcony, banner, BANNER, paved, layBlocks, BIG_BLOCKS, BIG, glowBeam, greenBeam, whiteBeam, lavaFlame, lavaPool, brewBubble, brewMist, foam, glowDisc, glowRing, boardRing, BOARD_R, standRing, STAND_R, castleParts, porch, PORCH, doorLeaf, U, ARENA, PIER_H, CHAIN_LINK, TERRAIN_UNIT, buildSteps, terrain, wall, tower, gatehouse, keep, plinth, towerSkirt, stairs, dock, boat, oar, BOAT, abutment, ruin, flags, pine, farPine, forest, water,
     lanternPost, standLantern, hangLantern, fireArrow, arrowFlame, ARROW, warship, WARSHIP_LIGHTS, westBridge, westPortcullis, shipyard, armoryDock, longhouse, wrightHouse, hallHouse, yardProp, COUNTER_SHIPS, FURNACE, wordSign, galleon, GALLEON_LIGHTS, GALLEON_MASTS, longshipGunsNear, WARSHIP_MASTS, barkeep, shipwright, smith, alchemist, leaf, chainLink, portcullis, knight, KNIGHT_UNIT, viking, GUARD_UNIT, firefly, wallBracket, BRACKET, yard, crow, gargoyle };
 })();

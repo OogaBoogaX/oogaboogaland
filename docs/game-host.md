@@ -229,8 +229,8 @@ that length only for aiming the monkeys and tests the round's whole reach, throu
   afloat they sleep where they lie (`asleep`); a sunk one's time to return waits too. A hit while they sleep sends the
   state round and saves it at once, and pages keep the object's last rows for as long as their link is live, so a
   shore cannon's hit is always the object's to take.
-- **The land enemies.** On the same tick it runs Cold Storj's, Shards' and Outpost Island's enemies (`src/js/keep-foes-sim.js`,
-  pure and seeded, imported unchanged: 49 in `posts()`'s order; the islet's skeletons, the dragon and the keep's halls
+- **The land enemies.** On the same tick it runs Shards' and Outpost Island's enemies (`src/js/keep-foes-sim.js`,
+  pure and seeded, imported unchanged: 31 in `posts()`'s order; the islet's skeletons, the dragon and the keep's halls
   stay each page's own), sending in the state those within 160 m of a player and the fallen (`land`: a row an enemy,
   f, x, z, y, yaw, speed, swing, cut, health, dead, whom it hunts and leaping or grabbing, and the latest 24 events:
   `leap` from and to, `grab` whom a wolf took, `shot` the point fired at, `die` whose blow brought it down, `home`).

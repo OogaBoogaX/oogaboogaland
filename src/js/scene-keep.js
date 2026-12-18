@@ -93,6 +93,12 @@
   // The purple and pink dust rising off Shards' crystal clusters: a mote every `every` seconds off one of them, for a
   // view within `near` of the island's middle.
   const SHARD_DUST = { every: 0.03, near: 95, bits: ["#c77dff", "#ff6ad5", "#e0aaff", "#ff9de6", "#9d4edd"].map((c) => BL.models.particleGeometry(c, 0.09, 1)) };
+  // The stacked dice of Cold Storj's wall either side of its bridge (keep-layout.js `STORJ.bigDice`'s `gate`):
+  // blue and white fairy dust rising off them, a mote every `every` s while the view is within `near` of them, and on
+  // each one's top `beams` spectral blue curtains of
+  // light (keep-models.js `auroraBeam(4)`), `tall` and `wide` metres, swaying and pulsing, each turned to the view.
+  const DICE_DUST = { every: 0.025, near: 150, bits: ["#56c6f9", "#a6e4ff", "#ffffff", "#2f9cf0", "#e6f7ff"].map((c) => BL.models.particleGeometry(c, 0.14, 1)) };
+  const DICE_BEAMS = { beams: 5, tall: [16, 26], wide: [1.8, 3] };
   const NO_ACTORS = [];
   // How long a body stands in the water before the shore takes it back.
   const WET_FOR = 0.6;
@@ -140,12 +146,48 @@
     list.push(l);
     return l;
   };
+  // Cold Storj's curtain of code rain (hub-models.js `codeRain`), made once for each renderer kind: dark to light blue
+  // and white on near-black navy, its glyphs about a third of a metre across the door's arch. None where there is no
+  // 2D canvas.
+  const STORJ_RAIN = new Map();
+  const storjRain = (gpu) => {
+    if (typeof CanvasRenderingContext2D === "undefined") return null;
+    if (!STORJ_RAIN.has(gpu)) {
+      const D = L.STORJ.door, tall = D.spring + D.rise;
+      STORJ_RAIN.set(gpu, BL.hubModels.codeRain(16, 128, 128, 6263, [-D.half, 0, 2 * D.half, tall], "#04101f", ["#0f3566", "#1d5fa8", "#3f95e0", "#a6dcff", "#ffffff"], gpu));
+    }
+    return STORJ_RAIN.get(gpu);
+  };
+  // Snow over Cold Storj (`s.snow`): `cap` flakes (`lite` on Canvas) in a box `range` either way about the camera and
+  // `height` tall, drifting down `fall` a second with a gentle sway (`sway` either way), eased in and out over `ease` seconds while the player is within
+  // `near` of its shore.
+  const SNOW = { cap: 320, lite: 120, range: 17, height: 15, fall: 1.1, sway: 0.4, ease: 2, near: 20 };
+  const snowUpdate = (s, dt, time) => {
+    const w = s.snow;
+    w.level = Math.max(0, Math.min(1, w.level + (w.near ? dt : -dt) / SNOW.ease));
+    const count = Math.round(w.cap * w.level);
+    w.node.visible = count > 0;
+    if (!count) return;
+    const data = w.node.instanceData, cx = camera.position.x, cy = camera.position.y - 5, cz = camera.position.z, fall = SNOW.fall * dt;
+    for (let i = 0; i < count; i++) {
+      w.y[i] -= fall * (0.8 + (i % 5) * 0.08);
+      if (w.y[i] < 0) { w.y[i] += SNOW.height; w.x[i] = (Math.random() - 0.5) * 2 * SNOW.range; w.z[i] = (Math.random() - 0.5) * 2 * SNOW.range; }
+      const o = i * 20, yaw = time * 0.5 + w.phase[i], c = Math.cos(yaw), sn = Math.sin(yaw);
+      data[o] = c; data[o + 1] = 0; data[o + 2] = -sn; data[o + 3] = 0;
+      data[o + 4] = 0; data[o + 5] = 1; data[o + 6] = 0; data[o + 7] = 0;
+      data[o + 8] = sn; data[o + 9] = 0; data[o + 10] = c; data[o + 11] = 0;
+      data[o + 12] = cx + w.x[i] + Math.sin(time * 0.7 + w.phase[i]) * SNOW.sway; data[o + 13] = cy + w.y[i]; data[o + 14] = cz + w.z[i]; data[o + 15] = 1;
+      data[o + 16] = 1; data[o + 17] = 0; data[o + 18] = 0; data[o + 19] = 0;
+    }
+    w.node.instanceCount = count;
+    w.node.instanceVersion++;
+  };
   const build = () => {
-    const s = { safe: null, wet: 0, archX: 0, archZ: 0, lamps: [], order: null, flies: [], crows: [], lane: false, shardDust: 0, runAt: -1, area: null, hinted: -Infinity, offAt: -Infinity, offDeck: false, lastDock: world.keepLastDock || null, onShip: null, onShipAt: -Infinity, near: false, told: {} };
+    const s = { storjRain: null, snow: null, safe: null, wet: 0, archX: 0, archZ: 0, lamps: [], order: null, flies: [], crows: [], lane: false, shardDust: 0, diceDust: 0, diceBeams: [], diceGates: [], runAt: -1, area: null, hinted: -Infinity, offAt: -Infinity, offDeck: false, lastDock: world.keepLastDock || null, onShip: null, onShipAt: -Infinity, near: false, told: {} };
     const tall = renderer.kind !== "canvas2d";
     // The castle: the land, the curtain between its six towers, the gatehouse in the front wall and the keep across the
     // yard.
-    s.crowns = []; s.drums = []; s.ladders = []; s.towers = []; s.bigBtcDrums = []; s.storjDrums = [];
+    s.crowns = []; s.drums = []; s.ladders = []; s.towers = []; s.bigBtcDrums = [];
     const outpostTowers = [];
     // Outpost Island's stone in a group of its own, hidden from a view far off it (`OUTPOST_SEEN`).
     s.outpost = createNode({});
@@ -163,8 +205,6 @@
       else if (p.tag === "castle-tower") s.towers.push(node);
       // A turret of BIG BTC's wall, in `L.VOLCANO.wall.turrets`' order.
       else if (p.tag === "bigbtc-turret") s.bigBtcDrums.push(node);
-      // A tower of Cold Storj's fjord, in `L.STORJ.turrets`' order.
-      else if (p.tag === "storj-tower") s.storjDrums.push(node);
       // Outpost Island's towers, set aside to follow the castle's own in `L.GALLERIES`' order (`castleParts` lays
       // them first).
       else if (p.tag === "outpost-tower") outpostTowers.push(node);
@@ -185,22 +225,43 @@
       addChild(root, createNode({ geometry: beast, position: g, scale: { x: GS, y: GS, z: GS } }),
         createNode({ geometry: beast, position: { x: KEEP.x + Math.cos(Math.PI / 2 - sx * 0.62) * (L.BALCONY.outer + 0.1), y: KEEP.roof - L.BALCONY.deck - 2.2, z: KEEP.z + Math.sin(Math.PI / 2 - sx * 0.62) * (L.BALCONY.outer + 0.1) }, rotation: { x: 0, y: sx * 0.62, z: 0 }, scale: { x: 2.1, y: 2.1, z: 2.1 } }));
     }
-    // Cold Storj: its ice shards (a tile of them a node), the two stone knights on the fjord's headlands with their cold eyes and a cold light
-    // at each one's feet, and a faint blue light at each sealed cave's ice.
+    // Cold Storj: its slate and its mountain of ice a tile at a time (keep-storj-mountain.js), its ice shards (a tile
+    // of them a node), its ice dice (one cube drawn as a batch), a cold light before its door and its curtain of code rain.
+    for (const t of BL.keepStorjMountain.tiles(!tall)) { addChild(root, createNode({ geometry: t.slate })); if (t.ice) addChild(root, createNode({ geometry: t.ice })); }
     s.scatter = [];
     const scatter = (node, x = node.position.x, z = node.position.z) => { addChild(root, node); s.scatter.push({ node, x, z }); };
     if (tall) for (const t of KM.storjShards()) scatter(createNode({ geometry: t.geometry, sightHidden: true }), t.x, t.z);
-    {
-      const stone = KM.stoneKnight(), plinth = KM.storjPlinth();
-      for (const st of L.STORJ.statues) {
-        addChild(root, createNode({ geometry: plinth, position: { x: st.x, y: st.y, z: st.z }, rotation: { x: 0, y: st.yaw, z: 0 } }));
-        const body = createNode({ geometry: stone.body, position: { x: st.x, y: st.y, z: st.z }, rotation: { x: 0, y: st.yaw, z: 0 }, scale: { x: st.scale, y: st.scale, z: st.scale } });
-        addChild(body, createNode({ geometry: stone.eyes, sightHidden: true }), createNode({ geometry: stone.sword }));
-        addChild(root, body);
-        lamp(s.lamps, st.x + 9, st.y + 3, st.z, 18, ICE);
-      }
-      for (const c of L.STORJ.caveAt) lamp(s.lamps, c.x - Math.sin(c.yaw) * 1.4, c.y + 2.2, c.z - Math.cos(c.yaw) * 1.4, 7, ICE);
-    }
+    // The ice dice strewn round its rim, and its wall of them round the plateau (keep-layout.js `STORJ.bigDice`), all
+    // one cube, every other one stacked two high; the stacked ones by the bridge crowned with spectral light.
+    { const die = KM.iceDie(tall ? 0 : 1), pips = KM.iceDiePips(tall ? 0 : 1), B = L.STORJ.bigDice;
+      const cast = (node) => { addChild(node, createNode({ geometry: pips, sightHidden: true })); return node; };
+      for (const d of KM.storjDice()) scatter(cast(createNode({ geometry: die, position: { x: d.x, y: d.y, z: d.z }, rotation: { x: d.rx, y: d.ry, z: d.rz }, scale: { x: d.size, y: d.size, z: d.size }, sightHidden: true })));
+      for (const at of B.list) {
+        for (let k = 0; k < (at.stack ? 2 : 1); k++) addChild(root, cast(createNode({ geometry: die, position: { x: at.x, y: at.y + k * B.size, z: at.z }, rotation: { x: 0, y: at.yaw, z: 0 }, scale: { x: B.size, y: B.size, z: B.size } })));
+        if (!at.gate) continue;
+        s.diceGates.push(at);
+        for (let i = 0; i < DICE_BEAMS.beams; i++) {
+          const n = createNode({ geometry: KM.auroraBeam(4), sightHidden: true }), spread = B.size * 0.36;
+          addChild(root, n);
+          s.diceBeams.push({ n, x: at.x + (Math.random() - 0.5) * 2 * spread, z: at.z + (Math.random() - 0.5) * 2 * spread, top: at.top, tall: DICE_BEAMS.tall[0] + Math.random() * (DICE_BEAMS.tall[1] - DICE_BEAMS.tall[0]), wide: DICE_BEAMS.wide[0] + Math.random() * (DICE_BEAMS.wide[1] - DICE_BEAMS.wide[0]), phase: Math.random() * 10 });
+        }
+      } }
+    lamp(s.lamps, L.STORJ.door.x + 1.5, L.STORJ.mouth.y + 4, L.STORJ.mouth.z, 22, ICE);
+    // The curtain of blue code rain across the arch of the door in its passage (keep-models.js `storjMouth`), scrolled
+    // each frame.
+    { const M = L.STORJ.mouth, rain = storjRain(tall);
+      if (rain) {
+        const node = createNode({ geometry: { ...KM.storjMouth().curtain, imageSurface: rain.surface }, position: { x: L.STORJ.door.x - 0.4, y: M.y, z: M.z }, rotation: { x: 0, y: Math.PI / 2, z: 0 }, sightHidden: true });
+        node.glow = 1;
+        addChild(root, node);
+        s.storjRain = rain;
+      } }
+    // Cold Storj's snow: flakes falling through a box about the camera while the player is near the island.
+    { const cap = tall ? SNOW.cap : SNOW.lite, node = createNode({ geometry: KM.snowFlake(), instanceData: new Float32Array(cap * 20), instanceCount: 0, instanceVersion: 0, fixedInstanceCapacity: true, sightHidden: true });
+      node.visible = false;
+      s.snow = { node, cap, level: 0, near: false, x: new Float32Array(cap), y: new Float32Array(cap), z: new Float32Array(cap), phase: new Float32Array(cap) };
+      for (let i = 0; i < cap; i++) { s.snow.x[i] = (Math.random() - 0.5) * 2 * SNOW.range; s.snow.z[i] = (Math.random() - 0.5) * 2 * SNOW.range; s.snow.y[i] = Math.random() * SNOW.height; s.snow.phase[i] = Math.random() * Math.PI * 2; }
+      addChild(root, node); }
     // Shards' crystal, where the renderer draws glass (keep-models.js `shardsCrystals`), and its glow lighting the
     // ground round the trench and out across the island.
     if (renderer.kind === "webgl2") { const c = KM.shardsCrystals(); addChild(root, createNode({ geometry: c.clusters, sightHidden: true })); scatter(createNode({ geometry: c.carpet, sightHidden: true }), L.SHARDS.x, L.SHARDS.z); }
@@ -298,6 +359,15 @@
       s.torches.push({ node, phase: s.torches.length * 1.3 });
       lamp(s.lamps, x, y + 1.1, z, LANTERN_REACH * 1.5, FLAME);
     }
+    // And on Cold Storj's bridge's (in its own frame: `x` across, `z` along, turned onto the land).
+    { const B = L.STORJ.bridge;
+      for (const [cx, y, cz] of B.cressets) {
+        const x = B.at.x - cz, z = B.at.z - cx;
+        const node = createNode({ geometry: blaze, position: { x, y: y + 0.5, z }, scale: { x: TORCH, y: TORCH, z: TORCH }, sightHidden: true });
+        addChild(root, node);
+        s.torches.push({ node, phase: s.torches.length * 1.3 });
+        lamp(s.lamps, x, y + 1.1, z, LANTERN_REACH * 1.5, FLAME);
+      } }
     // And on the pillars of BIG BTC's wall.
     for (const [x, y, z] of L.VOLCANO.wall.cressets) {
       const node = createNode({ geometry: blaze, position: { x, y: y + 0.5, z }, scale: { x: TORCH, y: TORCH, z: TORCH }, sightHidden: true });
@@ -413,13 +483,6 @@
     s.crystalY = s.crystal.position.y;
     s.crystal.scale.x = s.crystal.scale.y = s.crystal.scale.z = 1.6;
     addChild(root, s.crystal);
-    // Cold Storj's orange crystals (`STORJ_GEMS`), spread over both strips clear of its enemies, turning.
-    s.gems = FOES_SIM.storjSpread(STORJ_GEMS.perStrip, FOES_SIM.posts().filter((q) => q.chase === "storj").map((q) => q.post), STORJ_GEMS.clear).map((q, i) => {
-      const node = createNode({ geometry: KM.questCrystal(), position: { x: q.x, y: q.y, z: q.z }, scale: { x: STORJ_GEMS.size, y: STORJ_GEMS.size, z: STORJ_GEMS.size } });
-      addChild(root, node);
-      return { node, x: q.x, y: q.y, z: q.z, phase: i * 0.7, taken: false };
-    });
-    s.gemHint = -Infinity;
     input.add(s.crystal, { kind: "keep-crystal" }, { radius: 1.2 });
     targets.push(s.crystal);
     // The orange beam that lights up whoever takes it: a beam, an aura and a ring, hidden until then.
@@ -514,15 +577,6 @@
       air: (ax, az, bx, bz, y) => L.flyClear(ax, az, bx, bz, y, 0.1),
       chase: (k, p, feet) => {
         if (k.S.chase === "islet") return L.isletDist(p.x, p.z) > -1.5 || (Math.abs(p.x) < 4.5 && p.z > DOCK.z0 - 1 && p.z < DOCK.z1 + 2);
-        // Cold Storj's: whoever walks its land within `STORJ_CHASE.aggro` (a prowler's own `aggro`) of it, until they
-        // are `leash` from its post.
-        // Its red trolls' reach rides their post (keep-foes-sim.js `STORJ_BIG`), and a post that says
-        // `air` follows whoever is over the land, however high.
-        if (k.S.chase === "storj") {
-          const W = k.S.post;
-          if (!L.storjLand(p.x, p.z) || (!W.air && Math.abs(feet - k.y) > 5) || Math.hypot(p.x - W.x, p.z - W.z) > (W.leash || STORJ_CHASE.leash)) return false;
-          return k.hunting || Math.hypot(p.x - k.x, p.z - k.z) < (W.aggro || (k.S.prowl ? k.S.prowl.aggro : STORJ_CHASE.aggro));
-        }
         // Outpost's courtyard's: whoever walks it within the post's `aggro`, until they leave it.
         if (k.S.chase === "outpost") return L.inCourtyard(p.x, p.z) && Math.abs(feet - k.y) < 4 && (k.hunting || Math.hypot(p.x - k.x, p.z - k.z) < k.S.post.aggro);
         // One stood by the debug page's `spawn`: whoever comes within 30 m of it.
@@ -571,7 +625,7 @@
     });
     s.first = firstVisit();
     if (!s.first) SKEL_POSTS.forEach((post) => s.foes.add({ ...SKEL, post }));
-    // Cold Storj's ogres, yellow ogres and wolves, Shards' skeletons, trolls and blue and green skeletons, 
+    // Shards' skeletons, trolls and blue and green skeletons, 
     // its goblin sorcerers, and Outpost's courtyard's wraiths: the enemies the Keep object runs for everyone (keep-foes-sim.js
     // `posts`, the same order), each its index there (`share`), standing where that says.
     FOES_SIM.posts().forEach((q, i) => s.foes.add({ ...SHARED_SPEC[q.kind], chase: q.chase, lazy: q.lazy, post: q.post, share: i }));
@@ -949,6 +1003,9 @@
   // On a debug page anything at the shipwright may be bought (`DEBUG_BUY`): its ship and player levels waived and no
   // bananas asked (`debugGate`, over keep-progress.js's answers), and every class's upgrades on offer, sailed or not.
   const DEBUG_BUY = new URLSearchParams(location.search).get("debug") === "1";
+  // `weapons=1` on a debug page: every weapon owned and at its highest level for the page, its purse's saved copy (and
+  // the account's) left as it was, so taking the flag off gives back what was really bought.
+  const WEAPONS = DEBUG_BUY && new URLSearchParams(location.search).get("weapons") === "1";
   const debugGate = (g) => DEBUG_BUY && g ? { ...g, ok: true, price: 0 } : g;
   const purse = (() => {
     let save = null, count = null;
@@ -968,7 +1025,7 @@
     };
     const state = () => save || (save = load());
     const store = () => { try { localStorage.setItem(PURSE_KEY, JSON.stringify(save)); } catch { /* as above */ } keepDirty(false); };
-    const topOf = (id) => ALL_LEVELS && LEVELLED.includes(id) ? LEVEL_MAX : state().levels[id] || 1;
+    const topOf = (id) => (ALL_LEVELS || WEAPONS) && LEVELLED.includes(id) ? LEVEL_MAX : state().levels[id] || 1;
     const levelOf = (id) => { const top = topOf(id), n = state().use[id]; return n && n < top ? n : top; };
     const draw = () => { if (count) { count.textContent = BL.game.formatLarge(state().bananas); document.getElementById("keep-bananas").setAttribute("aria-label", `${state().bananas} bananas`); } };
     return {
@@ -977,10 +1034,10 @@
       // Where the stash is on the screen, for a banana flying in; and a bump as one lands.
       target() { const box = count && count.parentNode.getBoundingClientRect(); return box ? { x: box.left + box.width / 2, y: box.top + box.height / 2 } : { x: innerWidth / 2, y: innerHeight - 30 }; },
       pulse() { const box = count && count.parentNode; if (box) { box.removeAttribute("data-pulse"); void box.offsetWidth; box.dataset.pulse = "1"; } },
-      owns: (id) => state().owned.includes(id),
-      get owned() { return state().owned; },
-      get active() { return state().active; },
-      setActive(id) { if (!state().owned.includes(id)) return false; state().active = id; store(); return true; },
+      owns: (id) => WEAPONS ? WARE_IDS.includes(id) : state().owned.includes(id),
+      get owned() { return WEAPONS ? WARE_IDS : state().owned; },
+      get active() { return state().active || (WEAPONS ? WARE_IDS[0] : null); },
+      setActive(id) { if (!(WEAPONS ? WARE_IDS : state().owned).includes(id)) return false; state().active = id; store(); return true; },
       add(n) { state().bananas = Math.min(PURSE_MAX, state().bananas + Math.max(0, Math.floor(n))); store(); draw(); },
       // Spends `n` bananas: true when there were enough.
       spend(n) { const st = state(); if (st.bananas < n) return false; st.bananas -= n; store(); draw(); return true; },
@@ -1002,20 +1059,20 @@
       // Uses owned `id` at level `n`, up to its top (at its top it follows any later upgrade): true when it changed.
       setLevel(id, n) {
         const st = state(), top = topOf(id);
-        if (!LEVELLED.includes(id) || !st.owned.includes(id) || !Number.isInteger(n) || n < 1 || n > top || n === levelOf(id)) return false;
+        if (!LEVELLED.includes(id) || !purse.owns(id) || !Number.isInteger(n) || n < 1 || n > top || n === levelOf(id)) return false;
         if (n === top) delete st.use[id]; else st.use[id] = n;
         store(); return true;
       },
       // Raises owned `id` a level for `price`, from its top, and uses it at the new one: true when it did.
       upgrade(id, price) {
         const st = state(), at = st.levels[id] || 1;
-        if (ALL_LEVELS || !LEVELLED.includes(id) || !st.owned.includes(id) || at >= LEVEL_MAX || st.bananas < price) return false;
+        if (ALL_LEVELS || WEAPONS || !LEVELLED.includes(id) || !st.owned.includes(id) || at >= LEVEL_MAX || st.bananas < price) return false;
         st.bananas -= price; st.levels[id] = at + 1; delete st.use[id]; store(); draw(); return true;
       },
       // Takes owned `id` down a level (the test flag's Downgrade), its price not given back: true when it did.
       downgrade(id) {
         const st = state(), at = st.levels[id] || 1;
-        if (ALL_LEVELS || at <= 1) return false;
+        if (ALL_LEVELS || WEAPONS || at <= 1) return false;
         if (at === 2) delete st.levels[id]; else st.levels[id] = at - 1;
         if (st.use[id] && st.use[id] >= at - 1) delete st.use[id];
         store(); return true;
@@ -2415,7 +2472,7 @@
   // spec at a level, so a new enemy is a level and how it looks and moves, and a level's numbers are tuned here for
   // all of its enemies at once. An attack that is not one blow says its own damage (the wolf's grab, `grab.damage` a
   // bite). Level 1 the white skeleton; 2 the light blue skeleton; 3 the green skeleton, the wolf and the yellow ogre;
-  // 4 the blue ogre, the red troll, the goblin sorcerer and the ember wraith; 6 the frost skeleton; 5 and 7 none yet.
+  // 4 the blue ogre, the red troll, the goblin sorcerer and the ember wraith; 5 none yet; 6 the frost skeleton; 7 none yet.
   const FOE_LEVELS = [null,
     { hp: 3, blow: 1, bounty: 3 },
     { hp: 6, blow: 1, bounty: 6 },
@@ -2440,11 +2497,9 @@
   // speed, its trail, its whoosh), from the cannon's muzzle straight at where they stand as it leaves; it bursts as
   // the wand's does on the first thing it meets, `hit` wide, and past `range` where it has got to. With no clear
   // line he comes on to `close`. His swing is the brace and the recoil (`kick`).
-  const TROLL = leveled(4, { ...OGRE, kind: "keep-troll", name: "The red troll", tip: "A red troll · sidestep its cannon's fire", model: () => KM.troll(), dims: () => KM.TROLL, hp: 8, bounty: 12, respawn: 60, chase: "storj",
+  const TROLL = leveled(4, { ...OGRE, kind: "keep-troll", name: "The red troll", tip: "A red troll · sidestep its cannon's fire", model: () => KM.troll(), dims: () => KM.TROLL, hp: 8, bounty: 12, respawn: 60, chase: "shards",
     walk: 2, run: 4.2, near: 7.5, far: 10, turn: 2.6, swing: 1.5, every: [1.7, 3], reach: 10.3, arc: 0.3, at: 0.44, smash: null, leap: null,
     hold: [-1.2, -1.5, 0], raised: [-1.32, -1.6, 0], struck: [-0.95, -1.25, 0], shot: { range: 60, hit: 0.3, close: 4, kick: 0.22 } });
-  const STORJ_OGRE = { ...OGRE, chase: "storj", tip: "An ogre of Cold Storj · keep clear of its axe", respawn: 60 };
-  const STORJ_CHASE = { aggro: 16, leash: 45 };
   // The yellow ogre (keep-models.js `yellowOgre`): the blue ogre at half his size, running as fast as a player walks
   // (pilot.js `WALK`'s speed), a club twice his own size in his fist in the axe's place, and no leap; his legs keep the
   // blue ogre's pace of stride (`stride`), so they turn over half as fast as his size would have them. He loads up before each blow (`load`): a long swing, the club hauled up high
@@ -2461,9 +2516,8 @@
   // The light blue skeleton: the white one in ice blue, twice as hard to bring down.
   const BLUE_SKEL = leveled(2, { ...SKEL, kind: "keep-skeleton-blue", name: "The blue skeleton", tip: "A light blue skeleton · twice as hard to bring down", model: () => KM.skeleton("blue") });
   // The frost skeleton: the green one's size and pace in frosted bone with a glowing ice blue sword, at level 6, and
-  // no ring off its blade; it patrols a stretch of a Cold Storj mountain path (its post's `patrol`, keep-foes-sim.js
-  // `patrolPosts`, walked by `patrolStep`).
-  const FROST_SKEL = leveled(6, { ...GREEN_SKEL, kind: "keep-skeleton-frost", name: "The frost skeleton", tip: "A frost skeleton · it patrols Cold Storj's mountain paths", model: () => KM.skeleton("frost"), pulse: null, chase: "storj" });
+  // no ring off its blade; a post's `patrol` walks it back and forth (`patrolStep`).
+  const FROST_SKEL = leveled(6, { ...GREEN_SKEL, kind: "keep-skeleton-frost", name: "The frost skeleton", tip: "A frost skeleton · beware its ice blue sword", model: () => KM.skeleton("frost"), pulse: null, chase: "storj" });
   // The skeletons' posts round the islet's top, four of them, all white (the islet's green one keeps the keep's
   // dungeon now, scene-keep-halls.js, with its ogre).
   const SKEL_POSTS = [SKEL.post, { x: -3.5, z: ISLET.z - 1.5, yaw: Math.PI }];
@@ -2472,8 +2526,8 @@
   // they are `leash` from its post or off the island (`SHARDS_CHASE`), back at its post 20 s after it falls.
   const SHARDS_SKEL = { ...SKEL, chase: "shards", lazy: true, tip: "A skeleton of Shards · keep clear of its sword" };
   const SHARDS_CHASE = { aggro: 12, leash: 26 };
-  // The white wolf (keep-models.js `wolf`), a rig on four legs (`quad`, posed by `quadPose`), on Cold Storj (`STORJ`'s
-  // groups, keep-foes-sim.js `posts`; Citadel Island keeps none now). Left alone it prowls (`prowl`): it walks to places within
+  // The white wolf (keep-models.js `wolf`), a rig on four legs (`quad`, posed by `quadPose`), (no island keeps one now: Cold Storj's
+  // are gone, and Citadel Island's before them). Left alone it prowls (`prowl`): it walks to places within
   // `roam` of its post, stopping `pause` s at each to look about, sniff the ground or howl. It comes after the visitor
   // once they are within `aggro` of it on that ground, until they are `leash` from its post, at a run all the way
   // (`sprint`). Within `grab.reach` and square on to them it takes them in its jaws (`grabStart`, `grabStep`): held
@@ -2517,7 +2571,7 @@
   // The enemies the Keep object runs (keep-foes-sim.js), by the kind its `posts` names, and the rules each takes from
   // it: a page whose numbers differ from the server's would draw them moving and striking otherwise than they do.
   const FOES_SIM = BL.keepFoesSim;
-  const SHARED_SPEC = { skeleton: SHARDS_SKEL, blue: BLUE_SKEL, green: GREEN_SKEL, frost: FROST_SKEL, ogre: STORJ_OGRE, yellow: YELLOW_OGRE, wolf: WOLF, troll: TROLL, goblin: GOBLIN, wraith: WRAITH, icewraith: ICE_WRAITH };
+  const SHARED_SPEC = { skeleton: SHARDS_SKEL, blue: BLUE_SKEL, green: GREEN_SKEL, frost: FROST_SKEL, yellow: YELLOW_OGRE, wolf: WOLF, troll: TROLL, goblin: GOBLIN, wraith: WRAITH, icewraith: ICE_WRAITH };
   {
     const same = (a, b) => typeof a === "number" ? typeof b === "number" && Math.abs(a - b) < 1e-9 : a === b;
     const KEYS = ["level", "hp", "respawn", "walk", "run", "near", "far", "accel", "turn", "r", "swing", "reach", "arc", "at", "grace", "tall"];
@@ -4981,7 +5035,7 @@
     // Whom it walks to: the visitor while they are on the islet or its dock, else its post.
     k.grace = Math.max(0, k.grace - dt);
     const here = !S.tame && !!p && k.grace <= 0 && !env.leaving() && env.chase(k, p, p.y - cave.baseY);
-    // One whose post says `eager` (Cold Storj's red trolls) strikes as soon as it comes within reach of
+    // One whose post says `eager` strikes as soon as it comes within reach of
     // whoever it has just taken after.
     if (here && !k.hunting && S.post && S.post.eager) { k.next = 0; k.leapNext = 0; }
     k.hunting = here;
@@ -5079,6 +5133,7 @@
       if (S.load) k.body.rotation.x += (-S.load * lift + S.load * 1.6 * fall) * (1 - home);
     }
     k.armR.rotation.x = shoulder; k.foreR.rotation.x = elbow; k.body.rotation.y = twist;
+    // Two-handed (a spec's `both`): the other arm with the weapon arm, both drawn in so the fists meet on the grip.
     if (k.sword) k.sword.rotation.x = blade - (k.body.rotation.x + shoulder + elbow);
     // A shooter stands square behind his cannon, rocked back by its kick.
     if (S.shot) {
@@ -5426,7 +5481,7 @@
     o.x = c.px + sn * out; o.y = c.t.top + C.y + se * C.muzzle; o.z = c.pz + cs * out;
     o.vx = sn * ce * speed; o.vy = se * speed; o.vz = cs * ce * speed;
   };
-  // The towers that fire on boats (BIG BTC's wall turrets; Cold Storj's are friendly for now): each turns its cannon after a rowboat someone
+  // The towers that fire on boats (BIG BTC's wall turrets): each turns its cannon after a rowboat someone
   // paddles within `range` of it (never nearer than `near`), no faster than `turn`, and fires every `wait` seconds or
   // so, the towers out of step with each other, at where the boat will be when the ball comes down, give or take
   // `spread` m at 100 m; its balls fly at `speed` on the cannons' own flight. A ball that comes down on the boat
@@ -5826,16 +5881,16 @@
   const hullHide = () => { if (hullEl) hullEl.hidden = true; hullShown = -2; };
   const buildTowers = (s) => {
     const G = KM.cannon(), C = KM.CANNON;
-    // BIG BTC's wall turrets and Cold Storj's fjord towers, each with its own drum and height (`t.rise`); a roofed
-    // turret's cannon comes out of its drum under the eaves (`low` under its top).
-    const drums = [...s.bigBtcDrums, ...s.storjDrums];
-    s.reds = [...L.VOLCANO.wall.turrets, ...L.STORJ.turrets].map((t, i) => {
+    // BIG BTC's wall turrets, each with its own drum and height (`t.rise`); a roofed turret's cannon comes out of its
+    // drum under the eaves (`low` under its top).
+    const drums = s.bigBtcDrums;
+    s.reds = L.VOLCANO.wall.turrets.map((t, i) => {
       const ahead = t.roofed ? t.r + 0.2 : GUN.ahead, low = t.roofed ? 2.2 : 0, px = t.x + Math.sin(t.yaw) * ahead, pz = t.z + Math.cos(t.yaw) * ahead;
       const pivot = createNode({ position: { x: px, y: t.top - low, z: pz }, rotation: { x: 0, y: t.yaw, z: 0 } }), carriage = createNode({ geometry: G.carriage }), barrel = createNode({ geometry: G.barrel, position: { x: 0, y: C.y, z: 0.25 } });
       addChild(pivot, carriage, barrel); addChild(root, pivot);
       // The layout's tower as it stands (a visit before may have left it a stump).
       t.top = t.y + t.rise;
-      return { t, px, pz, low, pivot, barrel, light: lamp(s.lamps, t.x, t.top - 1.3, t.z, 12, t.storj ? ICE : FIRE_TINT), drum: drums[i], yaw: 0, elev: 0.3, wait: 2 + i * 1.3, kick: 0, hp: TOWER.hp, dead: -1 };
+      return { t, px, pz, low, pivot, barrel, light: lamp(s.lamps, t.x, t.top - 1.3, t.z, 12, FIRE_TINT), drum: drums[i], yaw: 0, elev: 0.3, wait: 2 + i * 1.3, kick: 0, hp: TOWER.hp, dead: -1 };
     });
   };
   // A visitor's cannon ball on the red tower `t`: a hit off it, and with none left it comes down (the layout's tower
@@ -5845,11 +5900,11 @@
     if (!c || c.dead >= 0 || (c.hp -= shotHarm(b)) > 0.01) return;
     c.dead = 0; c.pivot.visible = false; c.light.want = c.light.level = 0;
     c.drum.scale.y = TOWER.stump; t.top = t.y + t.rise * TOWER.stump;
-    if (!t.storj) { progress.tower(); haul.tower(); }
+    progress.tower(); haul.tower();
     BOMB_AT.x = t.x; BOMB_AT.y = t.y + 3; BOMB_AT.z = t.z;
     ballBlast(BOMB_AT, 1.6);
     for (let i = 0; i < 30; i++) { const a = Math.random() * Math.PI * 2, sp = 2 + Math.random() * 7, p = fx.spawnParticle(KM.smash().rocks[i % KM.smash().rocks.length], t.x, t.y + 1 + Math.random() * 7, t.z, Math.cos(a) * sp, 2 + Math.random() * 6, Math.sin(a) * sp, 1.4 + Math.random() * 0.8, 9, 14, t.y - 0.5); if (p && i % 3 === 0) p.smoke = true; }
-    hud.toast(t.storj ? "A tower of Cold Storj is down!" : "A turret of BIG BTC is down!");
+    hud.toast("A turret of BIG BTC is down!");
   };
   const towerRaise = (c) => { c.dead = -1; c.hp = TOWER.hp; c.pivot.visible = true; c.light.want = c.light.level = 1; c.drum.scale.y = 1; c.t.top = c.t.y + c.t.rise; };
   // The barrel's lift that lands a ball `flat` m off and `rise` m up at the towers' speed, on the low arc; NaN out of reach.
@@ -5881,8 +5936,6 @@
       const c = s.reds[i], t = c.t;
       // Down: it does nothing, and stands again in its time.
       if (c.dead >= 0) { if ((c.dead += dt) > TOWER.respawn) towerRaise(c); continue; }
-      // Cold Storj's towers are friendly for now: they keep their guns trained out over the channel and fire on no one.
-      if (t.storj) continue;
       c.wait = Math.max(0, c.wait - dt); c.kick = Math.max(0, c.kick - dt * 1.2);
       const d = Math.hypot(f.x - c.px, f.z - c.pz);
       if (rowing && d < TOWER.range && d > TOWER.near) {
@@ -5915,13 +5968,14 @@
       c.pivot.rotation.y = t.yaw + c.yaw; c.barrel.rotation.x = -c.elev; c.barrel.position.z = 0.25 - c.kick * c.kick * 1.6;
     }
   };
-  // Outpost Island's towers' cannons (keep-layout.js `OUTPOST.towers`, their galleries `defend`), friendly: unmanned, each takes the nearest raider within
+  // Outpost Island's towers' cannons (keep-layout.js `OUTPOST.towers`, their galleries `defend`) and Cold Storj's turrets' (`guard`,
+  // always on), friendly: unmanned, each takes the nearest raider (BIG BTC's ships among them) within
   // the towers' range for its mark, leads it by its way through the water as the towers lead a boat, and fires the
   // Oogas' own ball on it (never hostile, so it harms nobody of ours), holding fire while that raider is within
   // `clear` of a boat or ship of ours.
   const DEFEND = { clear: 15 };
-  // Whether the friendly towers engage the enemy's ships at all: not until an event starts it (`BL.keepEvents`, the
-  // events still to come), so for now they stand quiet and fire only when a visitor mans one.
+  // Whether Outpost's towers engage the enemy's ships at all: not until an event starts it (`BL.keepEvents`, the
+  // events still to come), so for now they stand quiet and fire only when a visitor mans one. Cold Storj's always do.
   const keepEvents = BL.keepEvents = { towersDefend: false };
   const defendUpdate = (s, c, dt) => {
     const t = c.t, C = KM.CANNON, f = prey(s);
@@ -6172,7 +6226,7 @@
           if (arc >= Math.PI) c.yaw = Math.atan2(Math.sin(c.yaw), Math.cos(c.yaw));
         }
       } else if (s.manned === c) { s.manned = null; c.seat.lockMovement = false; cannonLeave().hidden = true; }
-      if (keepEvents.towersDefend && c.t.defend && !c.seat.sitter && s.manned !== c) defendUpdate(s, c, dt);
+      if ((c.t.guard || keepEvents.towersDefend && c.t.defend) && !c.seat.sitter && s.manned !== c) defendUpdate(s, c, dt);
       // In the gunner's own eyes only the aim's dots show: no cannon, no turret under it.
       // The cannon manned here out of sight, so it never stands in its gunner's view.
       const eyes = s.manned === c && pilot.view === "first-person";
@@ -6241,8 +6295,8 @@
   const berth = () => ({ x: FERRY.islet.x, z: FERRY.islet.z, yaw: Math.atan2(FERRY.quay.x - FERRY.islet.x, FERRY.quay.z - FERRY.islet.z) });
   // And the castle's quay's, its bow toward the islet.
   const quayBerth = () => ({ x: FERRY.quay.x, z: FERRY.quay.z, yaw: Math.atan2(FERRY.islet.x - FERRY.quay.x, FERRY.islet.z - FERRY.quay.z) });
-  // And Cold Storj's two, alongside each quay's face, bow along the channel to the east (`swingBoat`'s `zFace`).
-  const storjBerth = (i) => () => { const C = i ? FERRY.storjS : FERRY.storjN; return { x: C.x, z: C.z, yaw: Math.PI / 2 }; };
+  // And Cold Storj's, along its quay's face on the river's basin north of the pier, bow to the north.
+  const storjBerth = () => ({ x: FERRY.storj.x, z: FERRY.storj.z, yaw: 0 });
   // And Shards', along its quay's seaward face north of the pier, bow to the north as BIG BTC's moors.
   const shardsBerth = () => ({ x: FERRY.shards.x, z: FERRY.shards.z, yaw: 0 });
   // And Outpost Island's, along its east pier's north side, bow out along the pier.
@@ -6252,7 +6306,7 @@
   // Each boat's own dock, in the order `s.ferries` keeps them: where it waits to begin with, and goes back to sunk.
   const shipyardBerth = () => ({ x: FERRY.shipyard.x, z: FERRY.shipyard.z, yaw: 0 });
   const volcanoBerth = () => ({ x: FERRY.volcano.x, z: FERRY.volcano.z, yaw: 0 });
-  const BOAT_HOMES = [berth, quayBerth, storjBerth(0), storjBerth(1), shardsBerth, outpostBerth, armoryBerth, shipyardBerth, volcanoBerth];
+  const BOAT_HOMES = [berth, quayBerth, storjBerth, shardsBerth, outpostBerth, armoryBerth, shipyardBerth, volcanoBerth];
   // The visitor's own rowboat as this page keeps it across the keep's door (`world.keepRow`: null for none, unset
   // until they have had one this page life), and when they last rowed it (`rowAt`).
   let rowAt = 0, rowWait = 0, rowUse = 0, rowSent = null;
@@ -7130,30 +7184,6 @@
   // The crystal, while his quest waits on it: turning slowly and bobbing on its beach, taken by walking into it or with
   // Space beside it.
   const crystalWaits = () => quests.stage("crystal") === "active";
-  // Cold Storj's orange crystals: `perStrip` on each of its strips, `clear` from its enemies' posts, `size` times the
-  // crystal's model, taken by walking within `take` of one or with Space within `reach`, but only while the quest that
-  // wants them is at its step (`quest`, `stage`: the quest is still to be written, so until then none is taken).
-  const STORJ_GEMS = { perStrip: 10, clear: 9, size: 1.4, take: 1.3, reach: 2.2, quest: "storj-crystals", stage: "gather" };
-  const gemsWanted = () => quests.stage(STORJ_GEMS.quest) === STORJ_GEMS.stage;
-  /** The nearest crystal of Cold Storj's not yet taken within `reach` of (x, z) on its ground, and how far, or null. */
-  const GEM_NEAR = { g: null, d: 0 };
-  const nearGem = (x, z, feet) => {
-    if (!scene || !scene.gems || x > L.STORJ.east + 4) return null;
-    let best = null, bd = STORJ_GEMS.reach;
-    for (const g of scene.gems) { if (g.taken || Math.abs(feet - g.y) > 2) continue; const d = Math.hypot(x - g.x, z - g.z); if (d < bd) { bd = d; best = g; } }
-    if (!best) return null;
-    GEM_NEAR.g = best; GEM_NEAR.d = bd;
-    return GEM_NEAR;
-  };
-  const takeGem = (g) => {
-    if (g.taken || !gemsWanted()) return false;
-    g.taken = true; g.node.visible = false;
-    audio.item();
-    scene.pick.at = clock;
-    const got = scene.gems.filter((q) => q.taken).length;
-    hud.toast(`An orange crystal of Cold Storj (${got} of ${scene.gems.length})`);
-    return true;
-  };
   const takeCrystal = () => {
     if (!crystalWaits() || !quests.advance("crystal", "carrying")) return false;
     audio.item();
@@ -7175,7 +7205,7 @@
     if (x > L.VOLCANO.x - L.VOLCANO.r - 60) { const v = L.volcanoDist(x, z); return v > -AREAS.near || (was === "volcano" && v > -AREAS.far) ? "volcano" : null; }
     // Out north of Cold Storj, Outpost Island and its docks.
     { const O = L.OUTPOST, v = Math.max(Math.abs(x - O.x), Math.abs(z - O.z)); if (v < O.half + 14 || (was === "outpost" && v < O.half + 20) || L.nearOutpost(x, z) && was === "outpost") return "outpost"; }
-    // West past the shipyard's water, Cold Storj (its fjord inside its shore).
+    // West past the shipyard's water, Cold Storj (its river inside its shore).
     if (x < L.STORJ.east + 60) { const v = L.storjCoast(x, z); return v > -AREAS.near || (was === "storj" && v > -AREAS.far) ? "storj" : null; }
     // South past the fog, the skull and its mountain.
     if (z < L.FUD.reach.z + (was === "fud" ? 20 : 0) && Math.abs(x - L.FUD.x) < L.FUD.reach.x) return "fud";
@@ -7327,12 +7357,6 @@
     guideUpdate(s, elapsed);
     questBeamUpdate(s, elapsed, dt);
     const n = s.crystal;
-    // Cold Storj's crystals turn and bob, each a little out of step, while the view is near the island.
-    if (s.gems && camera.position.x < L.STORJ.east + 200) for (const g of s.gems) {
-      if (g.taken) continue;
-      g.node.rotation.y = elapsed * 0.6 + g.phase;
-      g.node.position.y = g.y + 0.08 + Math.sin(elapsed * 1.7 + g.phase) * 0.06;
-    }
     n.visible = crystalWaits();
     if (!n.visible) return;
     n.rotation.y = elapsed * 0.6;
@@ -10121,7 +10145,7 @@
       const q = new URLSearchParams(location.search);
       if (q.get("debug") === "1" && q.get("castle") === "shipyard") return { x: L.SHIPYARD.quay.x1 - 3, y: L.SHIPYARD.y, z: L.WEST.z, yaw: -Math.PI / 2 };
       if (q.get("debug") === "1" && q.get("castle") === "forge") return { x: L.ARMORY.quay.x0 + 3, y: L.ARMORY.y, z: L.WEST.z, yaw: Math.PI / 2 };
-      if (q.get("debug") === "1" && q.get("castle") === "storj") { const d = L.STORJ.docks[0]; return { x: L.STORJ.x + 4, y: d.y, z: d.bank - d.face * 2.5, yaw: d.face > 0 ? 0 : Math.PI }; }
+      if (q.get("debug") === "1" && q.get("castle") === "storj") return { x: L.STORJ.dock.quay.x1 - 3, y: L.STORJ.dock.y, z: L.STORJ.z + 6, yaw: Math.PI / 2 };
       if (q.get("debug") === "1" && q.get("castle") === "outpost") { const P = L.OUTPOST.arms[1].pier; return { x: P.x1 - 2, y: L.OUTPOST.dock.y, z: (P.z0 + P.z1) / 2, yaw: -Math.PI / 2 }; }
       if (q.get("debug") === "1" && q.get("castle") === "fud") { world.keepFud = { k: "row" }; return fudOut(scene); }
       if (q.get("debug") === "1" && q.get("castle") === "shards") return { x: L.SHARDS.dock.quay.x0 + 2.5, y: L.SHARDS.dock.y, z: L.SHARDS.z - 4, yaw: Math.PI / 2 };
@@ -10138,9 +10162,8 @@
     if (place === "fud") return fudOut(scene);
     // Back up out of Shards' cave, in the court before its mouth, looking up the trench.
     if (place === "shards") return { x: L.SHARDS.trench.court.x0 + 1.2, y: L.SHARDS.trench.floor, z: L.SHARDS.z, yaw: -Math.PI / 2 };
-    // Back out of one of Cold Storj's ice caves, on its mountain's path before its mouth, looking out.
-    const storj = /^storj-(\d)$/.exec(place || ""), mouth = storj && L.STORJ.caveAt[+storj[1]];
-    if (mouth) return { x: mouth.x + Math.sin(mouth.yaw) * 1.8, y: mouth.y, z: mouth.z + Math.cos(mouth.yaw) * 1.8, yaw: mouth.yaw };
+    // Back up out of Cold Storj's great cave, on its quay before the mouth, looking out down the river.
+    if (place === "storj-0") return { x: L.STORJ.mouth.x + 3, y: L.STORJ.mouth.y, z: L.STORJ.mouth.z, yaw: Math.PI / 2 };
     // Fallen off the halls' rooftop: on into the yard from where it went over, still in the air.
     if (place === "drop" && world.keepDrop) { const d = world.keepDrop; world.keepDrop = null; return d; }
     // Up the tower's stair into its gallery: on the stair head coming up through its floor, looking up it at the
@@ -10395,7 +10418,6 @@
           if (boat) return board(boat);
           if (swZone(x, z, feet) >= 0) return swReady();
           if (feet < L.LOW && scene && scene.crystal.visible && Math.hypot(x - L.CRYSTAL.x, z - L.CRYSTAL.z) < L.CRYSTAL.reach) return takeCrystal();
-          { const gem = gemsWanted() && nearGem(x, z, feet); if (gem) return takeGem(gem.g); }
           const gun = nearCannon(x, z, feet);
           if (gun) return manCannon(gun);
           const wheel = nearHelm(x, z, feet);
@@ -10733,6 +10755,8 @@
   const update = (dt, elapsed) => {
     const s = scene;
     clock = elapsed;
+    if (s.storjRain) s.storjRain.scroll(elapsed, false);
+    snowUpdate(s, dt, elapsed);
     s.outpost.visible = Math.hypot(camera.position.x - L.OUTPOST.x, camera.position.z - L.OUTPOST.z) < OUTPOST_SEEN;
     if (s.foes) s.foes.unshake(camera);
     helmUneyes();
@@ -10800,6 +10824,22 @@
     if (drivenHere && !drivenHere.camp.seat && !leaving) { const p = drivenHere.root.position; BL.keepLink.stand(dt, p.x, p.y - drivenHere.baseY, p.z); }
     else BL.keepLink.stand(dt, null);
 
+    // The gateposts' light: their curtains swaying and pulsing on their tops, and dust rising off them.
+    {
+      const B = L.STORJ.bigDice, G = s.diceGates, cx = camera.position.x, cz = camera.position.z;
+      for (let i = 0; i < s.diceBeams.length; i++) {
+        const b = s.diceBeams[i], n = b.n, t = elapsed + b.phase;
+        n.position.x = b.x + Math.sin(t * 0.9) * 0.6; n.position.y = b.top - 0.2; n.position.z = b.z + Math.cos(t * 0.7) * 0.6;
+        n.rotation.y = Math.atan2(cx - b.x, cz - b.z);
+        n.scale.x = b.wide * (0.8 + 0.25 * Math.sin(t * 1.3)); n.scale.y = b.tall * (0.85 + 0.15 * Math.sin(t * 0.8)); n.scale.z = 1;
+        n.smokeOpacity = 0.35 + 0.5 * Math.sin(t * 1.9) ** 2;
+      }
+      if (G.length && Math.hypot(cx - G[0].x, cz - L.STORJ.z) < DICE_DUST.near && (s.diceDust -= dt) <= 0) {
+        s.diceDust = DICE_DUST.every * (0.5 + Math.random());
+        const at = G[(Math.random() * G.length) | 0], h = B.size / 2, x = at.x + (Math.random() - 0.5) * 2 * h, z = at.z + (Math.random() - 0.5) * 2 * h;
+        fx.spawnParticle(DICE_DUST.bits[(Math.random() * DICE_DUST.bits.length) | 0], x, at.top + Math.random() * 0.5, z, (Math.random() - 0.5) * 0.3, 1.2 + Math.random() * 1.6, (Math.random() - 0.5) * 0.3, 3 + Math.random() * 2.5, 3, -0.35, -100);
+      }
+    }
     // Purple and pink dust rising off Shards' crystal clusters.
     {
       const S = L.SHARDS;
@@ -10886,13 +10926,9 @@
       }
       const boat = grounded && nearBoat(p.x, p.z, feet), gun = !seated && (!!nearCannon(p.x, p.z, feet) || !!nearShipGun(p.x, p.z, feet)), wheel = !seated && !!nearHelm(p.x, p.z, feet), mend = !seated && (!!s.repair.w || !!nearRepair(p.x, p.z, feet));
       areaUpdate(s, p.x, p.z);
+      s.snow.near = L.storjCoast(p.x, p.z) > -SNOW.near;
       const guard = grounded && nearGuard(p.x, p.z, feet), crystal = grounded && s.crystal.visible ? Math.hypot(p.x - L.CRYSTAL.x, p.z - L.CRYSTAL.z) : Infinity;
       const station = grounded && !guard && atStation(p.x, p.z, feet), seat = grounded && !guard && !station && seatNear(p.x, p.z, feet);
-      // Cold Storj's crystals, on its ground (over `L.LOW`, so only standing is asked): walked into, one is taken while
-      // its quest wants them; otherwise a hint says it can't be yet.
-      const gem = !seated && feet - ground < 0.3 ? nearGem(p.x, p.z, feet) : null, gemOk = !!gem && gemsWanted();
-      if (gemOk && gem.d < STORJ_GEMS.take) takeGem(gem.g);
-      else if (gem && !gemOk && elapsed - s.gemHint > 8) { s.gemHint = elapsed; hud.hint("This crystal can't be taken yet", 2600); }
       // Walked into, the crystal is taken.
       if (crystal < L.CRYSTAL.take) takeCrystal();
       // At a ship's helm Space or Escape leaves it: onto a dock or a shore alongside (`shoreSpot`, asked a few times a
@@ -10931,7 +10967,7 @@
       else if (guard) {
         hud.setAct("TALK"); actPrompt = true;
         if (elapsed - s.hinted > 2.5) { s.hinted = elapsed; hud.hint(COARSE ? `Tap TALK to talk to ${guard.at.name}` : `Space: talk to ${guard.at.name}`, 3200); }
-      } else if (crystal < L.CRYSTAL.reach || (gemOk && scene.gems && !GEM_NEAR.g.taken)) { hud.setAct("TAKE"); actPrompt = true; }
+      } else if (crystal < L.CRYSTAL.reach) { hud.setAct("TAKE"); actPrompt = true; }
       else if (seat) { hud.setAct("SIT"); actPrompt = true; }
       else if (boat) {
         hud.setAct("BOARD"); actPrompt = true;
@@ -10944,7 +10980,7 @@
       // Into the halls through the great door or a tower's, walked into.
       const below = !seated && feet - ground < 0.3 && L.galleryExit(p.x, p.z, feet), inside = below ? `towertop-${below.i}` : grounded && doorAt(p.x, p.z, drivenHere.bodyRadius || 0.4, feet);
       if (inside) { world.pilot = drivenHere.traits.name; BL.keepAudio.music.handoff(); leaving = go("keephalls", inside); if (leaving) BL.keepLink.handoff(); }
-      // In under the volcano's arch, Shards' lintel or a mouth up Cold Storj's mountains (well over `L.LOW`, so only
+      // In under the volcano's arch, Shards' lintel or Cold Storj's mouth at its river's head (well over `L.LOW`, so only
       // standing on the ground is asked): underground, into its cave.
       else if (!seated && feet - ground < 0.3 && L.caveAt(p.x, p.z)) { world.pilot = drivenHere.traits.name; BL.keepAudio.music.handoff(); leaving = go("keephalls", L.caveAt(p.x, p.z)); if (leaving) BL.keepLink.handoff(); }
       // Sailed in through the skull's mouth: inside FUD Island.
@@ -10968,7 +11004,7 @@
   // `from` m off and whole by `full`, on the overlay so the haze never hides it; RED SAILS over Leif's raider is
   // larger (`red`).
   const SKY_NAMES = { from: 70, full: 120, font: "400 14px 'Uncial Antiqua', Georgia, serif", red: "400 28px 'Uncial Antiqua', Georgia, serif", spacing: "1.5px", alpha: 0.5, markFont: "400 10px 'Uncial Antiqua', Georgia, serif", markUp: 4, at: [
-    { name: "PORTAL ISLAND", x: ISLET.x, y: 34, z: ISLET.z }, { name: "CITADEL ISLAND", x: KEEP.x, y: 96, z: KEEP.z }, { name: "BIG BTC®", mark: "BIG BTC", w: 0, mw: 0, x: L.VOLCANO.cone.x, y: 62, z: L.VOLCANO.cone.z }, { name: "COLD STORJ", x: L.STORJ.x, y: 84, z: L.STORJ.z }, { name: "SHARDS ISLAND", x: L.SHARDS.x, y: 30, z: L.SHARDS.z }, { name: "OUTPOST ISLAND", x: L.OUTPOST.x, y: 92, z: L.OUTPOST.z }, { name: "FUD ISLAND", x: L.FUD.x, y: 150, z: L.FUD.face - 40 }] };
+    { name: "PORTAL ISLAND", x: ISLET.x, y: 34, z: ISLET.z }, { name: "CITADEL ISLAND", x: KEEP.x, y: 96, z: KEEP.z }, { name: "BIG BTC®", mark: "BIG BTC", w: 0, mw: 0, x: L.VOLCANO.cone.x, y: 62, z: L.VOLCANO.cone.z }, { name: "COLD STORJ", x: L.STORJ.peak.x, y: L.STORJ.peak.top + 15, z: L.STORJ.peak.z }, { name: "SHARDS ISLAND", x: L.SHARDS.x, y: 30, z: L.SHARDS.z }, { name: "OUTPOST ISLAND", x: L.OUTPOST.x, y: 92, z: L.OUTPOST.z }, { name: "FUD ISLAND", x: L.FUD.x, y: 150, z: L.FUD.face - 40 }] };
   const SKY_AT = { x: 0, y: 0, depth: 0 };
   const drawSkyNames = (ctx2d) => {
     const eye = camera.position;

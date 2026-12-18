@@ -126,5 +126,5 @@ How far along each is stays in this browser (`ooga-keep-wright`); the quests' st
 ## Not built yet
 
 - New quests and enemies to fill the higher levels.
-- The server deciding each kill itself. It already names whose blow brought down each shared land enemy (Cold Storj's, Shards' and Outpost Island's) and whose guns sank each raider of no quest, and only that player is paid; the blows themselves are each page's word, bounded (at most 64 a blow), and a save is bounded by `allowance`.
+- The server deciding each kill itself. It already names whose blow brought down each shared land enemy (Shards' and Outpost Island's) and whose guns sank each raider of no quest, and only that player is paid; the blows themselves are each page's word, bounded (at most 64 a blow), and a save is bounded by `allowance`.
 - Runes and rested XP.

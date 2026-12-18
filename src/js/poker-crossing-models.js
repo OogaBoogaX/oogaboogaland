@@ -169,19 +169,35 @@
       const z1=k?C.HEAD_Z-k*SPAN:START,z0=C.HEAD_Z-(k+1)*SPAN;
       const clear=smooth((z0+z1)/2,SPLIT-12,SPLIT+18);
       if(clear<=0)continue;
-      // Reflect the sky only on the marble. The clear pane has its own glint.
+      // The pane over the code reflects at about half the marble's strength.
       strip(z0,z1,-C.HALF+.04,-RUNNER,clear);
       strip(z0,z1,RUNNER,C.HALF-.04,clear);
+      strip(z0,z1,-RUNNER,RUNNER,clear*.55);
     }
     g.reflector=true; g.gloss=BL.pokerFloor.GLOSS; g.trimReflectionInstances=true; g.castShadow=false;
     return g;
   });
+  // The marble under the cut-out code, a centimetre below it so the two cannot flicker. The far
+  // part runs on through the garden, walled so the soil never shows between the glyphs.
+  const bed=far=>once("bed:"+far,()=>{
+    const {CODE_BED,PANE_Y}=BL.pokerFloor.gallery,y=CODE_BED-.012,parts=[];
+    const lay=(half,from,to,seed)=>parts.push(M.moved(BL.pokerFloor.bridgeBed(half,from-to,seed),0,y,(from+to)/2));
+    for(let k=far?NEAR_BAYS:0;k<(far?SEGMENTS:NEAR_BAYS);k++)lay(RUNNER+.01,k?C.HEAD_Z-k*SPAN:START,C.HEAD_Z-(k+1)*SPAN,83+k);
+    if(far){
+      for(let z=C.LAND_Z,k=0;z>END+1e-6;z-=SPAN,k++)lay(APPROACH+.01,z,Math.max(END,z-SPAN),183+k);
+      const tall=PANE_Y-.004-CODE_BED,mid=CODE_BED+tall/2,run=C.LAND_Z-END;
+      for(const side of [-1,1])parts.push(box(.02,tall,run,K.WHITE,side*(APPROACH+.018),mid,END+run/2,.12));
+      parts.push(box(2*APPROACH+.04,tall,.02,K.WHITE,0,mid,END-.018,.12));
+    }
+    const g=M.merge(...parts);
+    g.castShadow=false;
+    return K.staticMesh(g);
+  });
   // Start at the island so the fog boundary falls on a complete four-metre loop.
   const runner=(root,far,lite,channel)=>{
     if(!channel?.surface)return null;
-    const hall=BL.pokerHall,length=hall.CODE_LENGTH,surface=channel.surface;
-    // The hall shares its solid gold mesh. Cooling belongs to the lake outlet.
-    const block=channel.block;
+    const hall=BL.pokerHall,length=hall.CODE_LENGTH,marble=hall.marbleChannel(channel,lite);
+    const {surface,garden:ground,block}=marble;
     const full=hall.bridgeChannel(lite,surface,length,RUNNER),bias=lite?-LITE_BIAS-.32:0;
     const put=(parent,z,tile)=>{
       for(const geometry of [tile.lining,tile.pane,tile.frame]){
@@ -194,20 +210,25 @@
       const z=C.LAND_Z+offset,remaining=C.LENGTH-offset;
       put(z<SPLIT-1e-6?far:root,z,remaining<=length?hall.bridgeChannel(lite,surface,remaining,RUNNER,1):full);
     }
+    // Canvas paints the stone into the code itself.
+    if(!lite)for(const parent of [root,far]){
+      const n=S.createNode({geometry:bed(parent===far),position:{x:C.X,y:C.DECK_Y,z:0},sightHidden:true});
+      n.glow=1;S.addChild(parent,n);
+    }
     // Count backwards from the same texture origin to keep the code continuous at the landing.
-    const garden=S.createNode(),court=hall.bridgeChannel(lite,surface,length,APPROACH,0,true);
+    const garden=S.createNode(),court=hall.bridgeChannel(lite,ground,length,APPROACH,0,true);
     S.addChild(far,garden);
     let z=C.LAND_Z;
     while(z>END+1e-6){
       z-=length;
-      put(garden,z,z<END?hall.bridgeChannel(lite,surface,length,APPROACH,0,true,END-z):court);
+      put(garden,z,z<END?hall.bridgeChannel(lite,ground,length,APPROACH,0,true,END-z):court);
     }
     hall.bridgeEnd(root,lite,surface,C.X,C.DECK_Y,START-RETURN,C.LENGTH-RETURN,1,bias,-RUNNER,RUNNER);
     for(const side of [-1,1]){
       const left=side<0?-APPROACH:RUNNER,right=side<0?-RUNNER:APPROACH;
-      hall.bridgeEnd(far,lite,surface,C.X,C.DECK_Y,C.LAND_Z-.012,length-.012,1,bias,left,right);
+      hall.bridgeEnd(far,lite,ground,C.X,C.DECK_Y,C.LAND_Z-.012,length-.012,1,bias,left,right);
     }
-    hall.bridgeEnd(garden,lite,surface,C.X,C.DECK_Y,END,END-z,-1,bias,-APPROACH,APPROACH);
+    hall.bridgeEnd(garden,lite,ground,C.X,C.DECK_Y,END,END-z,-1,bias,-APPROACH,APPROACH);
     // Mirror the hall's transaction sizes and speed without touching its vault queue.
     const run=START-END,blocks=[],count=Math.ceil(run/(lite?4:2));
     for(let i=0;i<count;i++){
@@ -217,7 +238,7 @@
       blocks.push({n,p,offset:i*run/count,last:0,size:p.size});
     }
     return (time,calm)=>{
-      channel.paint(time,calm);
+      marble.paint(time,calm);
       for(const b of blocks){
         const {n,p,offset}=b,d=(offset+channel.travel)%run,z=START-d;
         if(d<b.last)b.size=p.nextSize;

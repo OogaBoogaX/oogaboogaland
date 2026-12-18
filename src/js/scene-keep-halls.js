@@ -22,6 +22,10 @@
   const TAU = Math.PI * 2;
 
   const COARSE = window.matchMedia("(pointer: coarse)").matches;
+  // Cold Storj's sea is still for those who ask for less motion, and has no sharks of its own (poker-reef.js `update`).
+  const CALM = window.matchMedia("(prefers-reduced-motion: reduce)"), NO_SHARKS = [];
+  // How far the view reaches: inside Cold Storj's cave out to the far side of its sea (poker-reef.js's water walls).
+  const FAR = 140, STORJ_FAR = 200;
   const PITCH = [-0.35, 1.3], DIST = [2.2, 9];
   const FOLLOW = { y: 0.9, min: 2.6, max: 6, pitch: [0.2, 0.75] };
   const view = (x, y, z, yaw, pitch, dist) => ({ yaw, pitch, dist, target: { x, y, z } });
@@ -54,7 +58,7 @@
   const SHADOW_STEP = 8, SHADOW_RISE = 2;
   // The cave's light: its lava's, and each path's rockfall's; and what lava does to whoever stands in it, every `LAVA_S`.
   const FUD_TINT = [1.5, 0.95, 0.5], FUD_SEA_TINT = [0.35, 1.25, 0.7];
-  const ICE_TINT = [0.45, 0.8, 1.4], ICE_FIRE_TINT = [1.7, 0.85, 0.35], SHARD_TINT = [0.95, 0.45, 1.35], LAVA_TINT = [1.9, 0.62, 0.16], PATH_TINTS = [[1.7, 0.7, 0.2], [0.3, 1.3, 1.15], [1.0, 0.55, 1.6]], LAVA_K = { S: { blow: 1, name: "The lava" } }, LAVA_S = 0.8;
+  const ICE_TINT = [0.45, 0.8, 1.4], SHARD_TINT = [0.95, 0.45, 1.35], LAVA_TINT = [1.9, 0.62, 0.16], PATH_TINTS = [[1.7, 0.7, 0.2], [0.3, 1.3, 1.15], [1.0, 0.55, 1.6]], LAVA_K = { S: { blow: 1, name: "The lava" } }, LAVA_S = 0.8;
   const LAVA_BITS = ["#ff8a1e", "#ffb347", "#ff5a1a"].map((c) => BL.models.particleGeometry(c, 0.16, 1));
   const INDOOR = { direct: 0.05, ambient: 0.4 }, TOWER = { direct: 0.45, ambient: 0.3 }, ROOFTOP = { direct: 0.5, ambient: 0.32 }, TORCH = 0.75;
   // The halls stand about the great door's wall line; the yard's castle stands this far along z from it.
@@ -102,6 +106,25 @@
   const SHARD_DUST = { every: 0.06, bits: ["#c77dff", "#ff6ad5", "#e0aaff", "#ff9de6", "#9d4edd"].map((c) => BL.models.particleGeometry(c, 0.07, 1)) };
   // The pixie dust rising off the top level's fire.
   const FIRE_DUST = ["#ffd27a", "#fff3c4", "#ffb347", "#ff9de6", "#ffffff"].map((c) => BL.models.particleGeometry(c, 0.06, 1));
+  // Cold Storj's circle in its cave (keep-halls-layout.js `STORJ_CAVE.circle`): the great die's and the portal's blue
+  // and white fairy dust (as the yard's dice by the dock, scene-keep.js `DICE_DUST`), a mote from one or the other every
+  // `every` s while the visitor is in the cave; `beams` spectral curtains of light (keep-models.js `auroraBeam(4)`) on the
+  // die's top and as many up out of the portal, `tall` and `wide` m, swaying, pulsing and turned to the view; the die's
+  // turn `spin` rad/s and its bob's pace `pace`; and the portal's water, two spiral sheets turning against each other
+  // `swirl` rad/s, `arms` bands in each.
+  const STORJ_CIRCLE = { every: 0.03, bits: ["#56c6f9", "#a6e4ff", "#ffffff", "#2f9cf0", "#e6f7ff"].map((c) => BL.models.particleGeometry(c, 0.14, 1)),
+    beams: 5, tall: [10, 16], wide: [1.2, 2.2], spin: 0.18, pace: 0.7, swirl: 0.45, arms: 3 };
+  // A disc of water `r` across in bands curling out from its middle, flat at the origin, its top up.
+  const swirlDisc = (r, tones, glow) => {
+    const M = BL.models, g = M.geometry(), rings = 6, seg = 48, ids = [], rgb = tones.map(BL.math.hexToRgb);
+    for (let j = 0; j <= rings; j++) { const row = []; for (let k = 0; k < seg; k++) { const a = k / seg * TAU, rr = r * j / rings; row.push(M.pushVert(g, Math.cos(a) * rr, 0, Math.sin(a) * rr)); } ids.push(row); }
+    for (let j = 0; j < rings; j++) for (let k = 0; k < seg; k++) {
+      const n = (k + 1) % seg, band = Math.floor((k / seg * STORJ_CIRCLE.arms + j * 0.55) * 2) % rgb.length;
+      M.face(g, [ids[j][k], ids[j][n], ids[j + 1][n], ids[j + 1][k]], rgb[band], { emissive: glow });
+    }
+    g.castShadow = false;
+    return g;
+  };
   const BREW_DUST = ["#ffb347", "#ff8a1e", "#ffd27a", "#ff9d3a"].map((c) => BL.models.particleGeometry(c, 0.05, 1));
   // The ceilings' rune circle: the weapons' loadup rune (keep-icon-data.js `rune`, as keep-models.js `runeCircle` lays
   // on the ground), its white lines a little see-through (`WHEEL_ALPHA`).
@@ -113,6 +136,20 @@
     const g = { verts: [-0.5, -0.5, 0, 0.5, -0.5, 0, 0.5, 0.5, 0, -0.5, 0.5, 0], faces: [{ i: [0, 1, 2, 3], color: [0, 0, 0], emissive: 0 }], lines: [], castShadow: false };
     g.imageSurface = { asset: { width: 1048, height: 1048, load: () => image }, rect: [-0.5, -0.5, 1, 1], cutout: true, soft: true, blend: "alpha", bright: 1 };
     return wheelGeometry = g;
+  };
+  // Its outer ring alone, for the top level's round table (keep-halls-layout.js `TABLE`): the same picture on a flat
+  // ring from `inner` of its radius out, so the circle in its middle is left out; `out` m across the table's top,
+  // between the open heart and the carved runes, turning slowly the other way to the ceiling's.
+  const TABLE_WHEEL = { inner: 0.65, out: 3.93, lift: 0.02, segments: 72 };
+  let tableWheelGeometry = null;
+  const tableWheel = () => {
+    if (tableWheelGeometry) return tableWheelGeometry;
+    const W = TABLE_WHEEL, verts = [], faces = [], ri = 0.5 * W.inner;
+    for (let k = 0; k < W.segments; k++) { const a = k / W.segments * Math.PI * 2, c = Math.cos(a), sn = Math.sin(a); verts.push(c * ri, sn * ri, 0, c * 0.5, sn * 0.5, 0); }
+    for (let k = 0; k < W.segments; k++) { const n = (k + 1) % W.segments; faces.push({ i: [2 * k, 2 * k + 1, 2 * n + 1, 2 * n], color: [0, 0, 0], emissive: 0 }); }
+    const g = { verts, faces, lines: [], castShadow: false };
+    g.imageSurface = runeWheel().imageSurface;
+    return tableWheelGeometry = g;
   };
   // The cauldron's brew: its bubbles (`BUBBLES`, `brewLife`), about its rim `RIM` out.
   const BUBBLES = 14, RIM = 1.5, BREW_Y = 0.92;
@@ -258,14 +295,50 @@
         s.fud.end = node;
       }
     }
-    // Cold Storj's ice caves: the one carved ice stood at each, the night at its mouth, its glyphs, and the fire in its
-    // middle with its glow (its flames below, with the rest); a cold light on the glyphs; the torches are lamps.
-    for (let i = 0; i < L.ICE_CAVES.length; i++) {
-      const C = L.ICE_CAVES[i], F = C.fire, deep = -C.entry.drop;
-      addChild(root, createNode({ geometry: HM.iceCave(), position: { x: C.x - L.ICE_CAVES[0].x, y: 0, z: 0 } }), createNode({ geometry: BL.models.box({ w: 0.1, h: 8, d: 7, color: "#0b1226", emissive: 0.5 }), position: { x: C.x + C.grid.x0 + 0.7, y: 3, z: C.z }, sightHidden: true }));
-      addChild(root, createNode({ geometry: HM.iceGlyphs(i), sightHidden: true }), createNode({ geometry: HM.prop({ k: "firepit", x: 0, z: 0 }), position: { x: F.x, y: deep, z: F.z } }));
-      lamp(s, F.x, deep + 2.2, F.z, 18, ICE_FIRE_TINT);
-      lamp(s, F.x, deep + 5, F.z, 16, ICE_TINT);
+    // Cold Storj's great cave: the night at its tunnel's mouth; the tunnel and the hall (keep-storj-cave.js) and the
+    // sea round them, drawn only while the visitor is in the cave, the sea's reef stood the first time they are
+    // (`storjSea`); a cold light over its middle, at the tunnel's foot and round the hall by the glass; the torches down the tunnel are lamps.
+    {
+      const C = L.STORJ_CAVE, H = C.hall, F = { x: C.x + H.at, z: C.z }, deep = -C.entry.drop, hall = BL.keepStorjCave.hall(renderer.kind === "canvas2d");
+      addChild(root, createNode({ geometry: BL.models.box({ w: 0.1, h: 9, d: 9, color: "#0b1226", emissive: 0.5 }), position: { x: C.x + C.grid.x0 + 0.7, y: 3.5, z: C.z }, sightHidden: true }));
+      s.storj = createNode({ position: { x: C.x + H.at, y: 0, z: C.z }, visible: false });
+      const tunnel = BL.keepStorjCave.tunnel(renderer.kind === "canvas2d");
+      for (const g of [hall.floor, hall.wall, hall.pane, tunnel.floor, tunnel.wall]) addChild(s.storj, createNode({ geometry: g }));
+      addChild(root, s.storj);
+      s.storjSea = null;
+      lamp(s, F.x, deep + 6, F.z, 22, ICE_TINT);
+      lamp(s, C.x + C.entry.len - 2, deep + 4, C.z, 14, ICE_TINT);
+      for (let i = 0; i < 6; i++) { const a = (i + 0.5) * TAU / 6; lamp(s, F.x + Math.cos(a) * (H.a - 8), deep + 5, F.z + Math.sin(a) * (H.b - 8), 20, ICE_TINT); }
+      // The circle in its middle: the portal's border of the bridge's dark stone and its water, the seat dice round it, the great die over it,
+      // and the curtains of light on the die and up out of the portal; all in the cave's own node, shown with it.
+      const Q = C.circle, ox = C.x + H.at, lite = renderer.kind === "canvas2d" ? 1 : 0, die = KM.iceDie(lite), pips = KM.iceDiePips(lite);
+      const at = (x, z) => ({ x: x - ox, z: z - C.z });
+      const P = Q.portal, c = at(Q.x, Q.z);
+      // Its border, laid as the bridge's piers are (keep-models.js `archBridge`): two courses of its dark stone in a
+      // running bond under a coping of its dressed stone, one geometry a tone so each course draws as one.
+      const rr = P.r + P.rim / 2, BN = 16, ch = (P.h - 0.12) / 2, w = 2 * (P.r + P.rim) * Math.sin(Math.PI / BN) - 0.02;
+      const course = KM.ARENA.map((color) => BL.models.bevelBox({ w, h: ch + 0.01, d: P.rim, color, bevel: 0.06 })), coping = BL.models.bevelBox({ w: w + 0.04, h: 0.12, d: P.rim + 0.12, color: "#2c2d32", bevel: 0.04 });
+      for (let j = 0; j < 3; j++) for (let k = 0; k < BN; k++) {
+        const a = (k + (j === 1 ? 0.5 : 0)) / BN * TAU, g = j < 2 ? course[(k + j) % course.length] : coping;
+        addChild(s.storj, createNode({ geometry: g, position: { x: c.x + Math.cos(a) * rr, y: deep + (j < 2 ? (j + 0.5) * ch : 2 * ch + 0.06), z: c.z + Math.sin(a) * rr }, rotation: { x: 0, y: Math.PI / 2 - a, z: 0 } }));
+      }
+      s.storjWater = [swirlDisc(P.r + 0.02, ["#0b3a6e", "#1c6fb8", "#3ab4ff", "#14528f"], 0.55), swirlDisc(P.r * 0.8, ["#a6e4ff", "#2f9cf0", "#0b3a6e"], 0.8)].map((g, i) => {
+        const n = createNode({ geometry: g, position: { x: c.x, y: deep + P.h - 0.12 + i * 0.03, z: c.z }, smokeOpacity: i ? 0.55 : 1, sightHidden: true });
+        addChild(s.storj, n);
+        return n;
+      });
+      for (const q of Q.at) { const p = at(q.x, q.z), node = createNode({ geometry: die, position: { x: p.x, y: deep + Q.seat / 2 - 0.05, z: p.z }, rotation: { x: 0, y: q.ry, z: 0 }, scale: { x: Q.seat, y: Q.seat, z: Q.seat } }); addChild(node, createNode({ geometry: pips, sightHidden: true })); addChild(s.storj, node); }
+      s.storjDie = createNode({ geometry: die, position: { x: c.x, y: deep + Q.die.y, z: c.z }, scale: { x: Q.die.size, y: Q.die.size, z: Q.die.size } });
+      addChild(s.storjDie, createNode({ geometry: pips, sightHidden: true }));
+      addChild(s.storj, s.storjDie);
+      s.storjBeams = [];
+      for (let i = 0; i < 2 * STORJ_CIRCLE.beams; i++) {
+        const n = createNode({ geometry: KM.auroraBeam(4), sightHidden: true }), onDie = i < STORJ_CIRCLE.beams, spread = onDie ? Q.die.size * 0.36 : P.r * 0.6, B = STORJ_CIRCLE;
+        addChild(s.storj, n);
+        s.storjBeams.push({ n, onDie, x: c.x + (Math.random() - 0.5) * 2 * spread, z: c.z + (Math.random() - 0.5) * 2 * spread, tall: B.tall[0] + Math.random() * (B.tall[1] - B.tall[0]), wide: B.wide[0] + Math.random() * (B.wide[1] - B.wide[0]), phase: Math.random() * 10 });
+      }
+      s.storjCircle = { x: c.x, z: c.z, dust: 0 };
+      lamp(s, Q.x, deep + 3, Q.z, 16, ICE_TINT);
     }
     // What each door shows of the yard outside.
     addChild(root, createNode({ geometry: HM.glimpse(4), position: { x: 0, y: 0, z: 2.2 }, rotation: { x: 0, y: Math.PI, z: 0 }, sightHidden: true }));
@@ -363,6 +436,11 @@
       addChild(root, pivot);
       s.wheels.push(pivot);
     }
+    // The table's ring on the WebGL renderer alone: the canvas one draws a picture's whole square, its middle too.
+    if (renderer.kind !== "canvas2d") { const T = L.TABLE, size = 2 * TABLE_WHEEL.out, pivot = createNode({ position: { x: L.FIRE_AT.x, y: L.ROOF + T.top + TABLE_WHEEL.lift, z: L.FIRE_AT.z } });
+      addChild(pivot, createNode({ geometry: tableWheel(), rotation: { x: -Math.PI / 2, y: 0, z: 0 }, scale: { x: size, y: size, z: size }, smokeOpacity: WHEEL_ALPHA, sightHidden: true }));
+      addChild(root, pivot);
+      s.wheels.push(pivot); }
     const blaze = BL.blaze.smooth();
     for (const [x, y, z] of BL.keepLayout.TORCHES) {
       const node = createNode({ geometry: blaze, position: { x, y: y + 0.08, z }, scale: { x: TORCH, y: TORCH, z: TORCH }, sightHidden: true });
@@ -409,8 +487,8 @@
         lamp(s, fx0, y + 0.2, fz0, reach, tint, null);
       } else lamp(s, x, y, z, reach, tint, null);
     }
-    // The hearth's fire, the alchemy cauldron's and the rooftop's firepit.
-    for (const [x, y, z, k] of [...HEARTH_FIRE.map(([dx, dy, dz, k]) => [dx, 0.1 + dy, L.HEARTH_AT.z + 0.4 + dz, k]), [KC.x, UPF + 0.05, KC.z, 1.4], [L.FIRE_AT.x, L.ROOF + 0.35, L.FIRE_AT.z, 3.0], ...L.ICE_CAVES.map((C) => [C.fire.x, 0.35 - C.entry.drop, C.fire.z, 3.0])]) addFlame(s, flameGeometry, x, y, z, k);
+    // The hearth's fire, the alchemy cauldron's, the rooftop's firepit and Cold Storj's.
+    for (const [x, y, z, k] of [...HEARTH_FIRE.map(([dx, dy, dz, k]) => [dx, 0.1 + dy, L.HEARTH_AT.z + 0.4 + dz, k]), [KC.x, UPF + 0.05, KC.z, 1.4], [L.FIRE_AT.x, L.ROOF + 0.35, L.FIRE_AT.z, 3.0]]) addFlame(s, flameGeometry, x, y, z, k);
     const guard = L.TOWERS.find((t) => t.id === "battlements");
     addFlame(s, flameGeometry, guard.x, guard.top + 1.0, guard.z, 1.1);
     s.order = new Int16Array(s.lamps.length);
@@ -588,9 +666,8 @@
     if (place === "cave") return { ...L.CAVE.arrive, y: L.supportAt(L.CAVE.arrive.x, L.CAVE.arrive.z, 1) };
     // Down the trench into Shards' caves.
     if (place === "shards") return { ...L.SHARDS_CAVE.arrive, y: L.supportAt(L.SHARDS_CAVE.arrive.x, L.SHARDS_CAVE.arrive.z, 1) };
-    // In at the mouth of one of Cold Storj's ice caves.
-    const ice = L.ICE_CAVES.find((C) => C.id === place);
-    if (ice) return { ...ice.arrive, y: L.supportAt(ice.arrive.x, ice.arrive.z, 1) };
+    // In at the mouth of Cold Storj's tunnel.
+    if (place === L.STORJ_CAVE.id) return { ...L.STORJ_CAVE.arrive, y: L.supportAt(L.STORJ_CAVE.arrive.x, L.STORJ_CAVE.arrive.z, 1) };
     const top = /^towertop-(\d+)$/.exec(place || "");
     if (top && L.TOWERS[+top[1]]) return L.towerTopArrive(L.TOWERS[+top[1]]);
     const m = /^tower-(\d+)$/.exec(place || "");
@@ -600,7 +677,7 @@
   const enter = (ctx) => {
     ({ renderer, game, world, go } = ctx);
     canvas = ctx.canvas;
-    camera = createCamera({ fov: 58, near: 0.15, far: 140 });
+    camera = createCamera({ fov: 58, near: 0.15, far: FAR });
     root = createNode();
     hud = BL.hud.create({ signal: ctx.signal, roster: BL.contributors.activeRoster });
     // Escape with the mouse captured lets the cursor go without reaching the page: a loadup is cut short then too.
@@ -747,6 +824,28 @@
     };
   };
 
+  // Cold Storj's circle, while the visitor is in its cave: the great die bobbing and turning, the portal's water
+  // swirling, the curtains of light swaying and pulsing on the die's top and up out of the portal, turned to the view,
+  // and dust rising off the one or the other.
+  const storjCircle = (s, dt, elapsed) => {
+    const C = L.STORJ_CAVE, Q = C.circle, B = STORJ_CIRCLE, deep = -C.entry.drop, d = s.storjDie, o = s.storjCircle;
+    d.position.y = deep + Q.die.y + Math.sin(elapsed * B.pace) * Q.die.bob;
+    d.rotation.y = elapsed * B.spin; d.rotation.x = Math.sin(elapsed * B.pace * 0.6) * 0.12; d.rotation.z = Math.cos(elapsed * B.pace * 0.5) * 0.1;
+    s.storjWater[0].rotation.y = elapsed * B.swirl; s.storjWater[1].rotation.y = -elapsed * B.swirl * 1.6;
+    const top = d.position.y + Q.die.size / 2, water = deep + Q.portal.h - 0.1, cx = camera.position.x - (C.x + C.hall.at), cz = camera.position.z - C.z;
+    for (let i = 0; i < s.storjBeams.length; i++) {
+      const b = s.storjBeams[i], n = b.n, t = elapsed + b.phase;
+      n.position.x = b.x + Math.sin(t * 0.9) * 0.4; n.position.y = (b.onDie ? top : water) - 0.2; n.position.z = b.z + Math.cos(t * 0.7) * 0.4;
+      n.rotation.y = Math.atan2(cx - b.x, cz - b.z);
+      n.scale.x = b.wide * (0.8 + 0.25 * Math.sin(t * 1.3)); n.scale.y = b.tall * (0.85 + 0.15 * Math.sin(t * 0.8)); n.scale.z = 1;
+      n.smokeOpacity = 0.35 + 0.5 * Math.sin(t * 1.9) ** 2;
+    }
+    if ((o.dust -= dt) <= 0) {
+      o.dust = B.every * (0.5 + Math.random());
+      const onDie = Math.random() < 0.5, h = onDie ? Q.die.size / 2 : Q.portal.r * 0.8, x = Q.x + (Math.random() - 0.5) * 2 * h, z = Q.z + (Math.random() - 0.5) * 2 * h;
+      fx.spawnParticle(B.bits[(Math.random() * B.bits.length) | 0], x, (onDie ? top : water) + Math.random() * 0.5, z, (Math.random() - 0.5) * 0.3, 1.2 + Math.random() * 1.6, (Math.random() - 0.5) * 0.3, 3 + Math.random() * 2.5, 3, -0.35, -100);
+    }
+  };
   const update = (dt, elapsed) => {
     const s = scene;
     // The walls' music, carried on from the yard (keep-audio.js `music`), all through the keep.
@@ -794,6 +893,12 @@
     RENDER_OPTS.ambientFloor += (want.ambient - RENDER_OPTS.ambientFloor) * Math.min(1, dt * 3);
     // The yard is seen from the rooftop and through the lounge's and the alchemy room's open windows.
     s.outside.visible = !inTower && !inCave && feet > L.LEVELS.ground.floor - 1;
+    // Cold Storj's hall and its sea, only from inside its cave; the sea's reef stood the first time, then swimming.
+    const inStorj = here === L.STORJ_CAVE;
+    if (s.storj.visible !== inStorj) { s.storj.visible = inStorj; camera.far = inStorj ? STORJ_FAR : FAR; }
+    if (inStorj && !s.storjSea) s.storjSea = BL.keepStorjCave.sea(s.storj, renderer.kind === "canvas2d");
+    if (inStorj) s.storjSea.update(elapsed, CALM.matches, 0, NO_SHARKS);
+    if (inStorj) storjCircle(s, dt, elapsed);
     // Kept to a grid (`SHADOW_STEP` across, `SHADOW_RISE` up), so the light holds still and the renderer's baked shadow
     // of what stands still is kept between steps.
     const snap = (v, step) => Math.round(v / step) * step;
@@ -976,14 +1081,14 @@
       } else {
         const cave = L.SHARDS_CAVE.caves.includes(level) ? L.SHARDS_CAVE : level;
         add("exit", "Cave entrance", cave.x, cave.z, "exit", "Follow the entrance tunnel back outside.");
-        const x = cave.x + cave.chamber.at;
+        const x = cave.x + (cave.chamber || cave.hall).at;
         if (cave === L.SHARDS_CAVE) {
           const r = cave.chamber.r + cave.tunnel.len + cave.room.r - 1;
           for (const [i, a] of cave.tunnels.entries()) {
             const room = cave.caves[i];
             add(room.id, room.name, x + Math.cos(a) * r, cave.z + Math.sin(a) * r, "core", "At the end of the tunnel from the central chamber.");
           }
-        } else if (cave.fire) add("fire", "Hearth", cave.fire.x, cave.fire.z, "forge", "The fire in the ice cave.");
+        } else if (cave.circle) add("portal", "Portal", cave.circle.x, cave.circle.z, "core", "The portal under the floating die in the great ice cave.");
         else add("lava", "Lava pool", cave.x + cave.lava.at, cave.z + cave.lava.z, "forge", "Keep clear of the lava in the chamber.");
       }
       return points;

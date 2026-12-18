@@ -4544,7 +4544,7 @@ const LANES = Number(process.env.LANES) || (availableParallelism() >= 12 ? 3 : 2
 // can reach every scene and asks for `full`. `changed --list` prints the choice and why, and runs nothing.
 const CARNIVAL = ["skee", "hoops", "shy", "claw", "hockey", "billiards", "darts", "pinball", "ride"], RETRO = ["invaders", "snake", "pong", "stampede", "flap", "breaker", "dash", "stacker"];
 const DEFER_SCENES = [
-  [/^poker/, ["poker"]], [/^dsb$/, ["dsb"]], [/^raid-scene$/, ["raid"]], [/^timechain|^lecture-|^party-radio$/, ["timechain"]],
+  [/^poker/, ["poker"]], [/^glacier$/, ["poker", "keep", "keephalls"]], [/^dsb$/, ["dsb"]], [/^raid-scene$/, ["raid"]], [/^timechain|^lecture-|^party-radio$/, ["timechain"]],
   [/^hangar-scene$/, ["hangar"]], [/^keep-scene$/, ["keep", "keephalls", "bifrost"]], [/^bifrost-scene$/, ["bifrost", "hub"]], [/^cloud-hopper$/, ["arcade", "hub"]], [/^halloween/, ["arcade"]],
   [/^cleanroom-scene$/, ["cleanroom"]], [/^arcade$/, ["arcade", ...CARNIVAL, ...RETRO]], [/^arcade-scene$/, ["arcade"]], [/^carnival-scene$/, [...CARNIVAL, ...RETRO]],
   [/^factory-scene$/, ["factory", "hangar"]], [/^race/, ["race"]], [/^orbit/, ["orbit"]], [/^mine/, ["mine"]], [/^drop/, ["drop"]], [/^block-(scene|viewer)$/, ["block"]],
@@ -5209,6 +5209,8 @@ const deferredLoadingChecks = async () => {
     const baseGroup = id === "hangar" ? "factory-scene" : id, baseFile = id === "hangar" ? "/factory.js" : `/${id}.js`;
     const context = { window: { BL: { deferredScripts: { [baseGroup]: baseFile, [`${id}-scene`]: "/scene.js" } } }, document, fetch, AbortController,
       setTimeout: fn => { timers.set(++serial, fn); return serial; }, clearTimeout: id => timers.delete(id) };
+    // The poker group stands on the glacier's (deferred.js `SCENE_BASE`), here already arrived, as after the Keep's.
+    if (id === "poker") Object.assign(context.window.BL, { deferredScripts: { ...context.window.BL.deferredScripts, glacier: "/glacier.js" }, pokerReef: {} });
     runInNewContext(source, context);
     const BL = context.window.BL, shell = BL.deferred.scene(id);
     if (id === "hangar") BL.deferred.scene("factory");
@@ -42711,7 +42713,11 @@ scene("poker", { label: "salons", query: "character=portlandhodl", opts: { initS
     const spans=[...bridge.root.children,...bridge.far.children].filter(n=>n.geometry?.imageSurface?.rain);
     const surface=spans[0]?.geometry.imageSurface;
     const walls=spans.filter(n=>!n.quaternion);
-    if(spans.length-walls.length!==Math.ceil(C.LENGTH/BL.pokerHall.CODE_LENGTH) || surface!==P.room.hall.channel.surface || !spans.every(n=>n.geometry.imageSurface===surface))return false;
+    if(spans.length-walls.length!==Math.ceil(C.LENGTH/BL.pokerHall.CODE_LENGTH) || surface===P.room.hall.channel.surface)return false;
+    // The garden before the chapel has its own darker ink, met by the returns at the landing.
+    const shared=new Set(walls.filter(n=>Math.abs(n.position.z-C.LAND_Z)<.1).map(n=>n.geometry.imageSurface));
+    if(shared.size!==1 || shared.has(surface) || shared.has(P.room.hall.channel.surface) ||
+      !spans.every(n=>n.geometry.imageSurface===surface || walls.includes(n) && shared.has(n.geometry.imageSurface)))return false;
     for(const z of [C.HEAD_Z,C.LAND_Z]){
       const ends=walls.filter(n=>Math.abs(n.position.z-z)<.1);
       let low=Infinity,high=-Infinity;
@@ -42734,7 +42740,7 @@ scene("poker", { label: "salons", query: "character=portlandhodl", opts: { initS
       return moved && surface.rain.revision===still;
     }finally{P.calm=calm;}
   })()`);
-  record("the bridge scrolls one shared code texture across every span and up both end walls",rain);
+  record("the bridge scrolls one code texture of its own across every span, with the garden's ink on the landing's end walls",rain);
   // Rule: the bar end is glass all along where the ice arch once let a walker out to the terrace.
   const furniture = await b.evaluate(`(() => {
     const D=BL.scenes.poker.debug,P=D.poker,G=BL.pokerGlazing,x=G.barDoor.x,z=G.barGlass.z;
@@ -58716,21 +58722,26 @@ const raceRigChecks = async () => {
     // The offshore haze follows eye distance and the exposed lava cools at the waterline.
     // All three fragment snapshots include the wax highlight, the spillway glyphs and the higher contrast over ice.
     // Merge Rock adds mineral veins only on quartz. Pin the entire new fragment and the prior paths below.
-    "e5bf3f9bdbac7e0245af004c13e6ffa85628c23044a2df2002f43509f00d696b",
+    // The chapel path adds cut-out code and a polished marble block, both opt-in and removed below.
+    // The casino's crater glow, flank and horizon follow uSummitZ, so Valhodl's sea can share moonlitWater.
+    "f98c9ae5a690565778607db0a94c1651bb726c070405cddb8f48d34bcfd9dad2",
     "37030f053de422aa157f017ceedef0812ed57a17c9e1b2af4aab017c0b645364"
   ];
   const fragment = context.window.__ordinaryRigProof[1];
-  const withoutQuartz = fragment
+  const withoutMarblePath = fragment
+    .replace(/  \/\/ Cut-out code keeps only its ink\.\n[^\n]*\n/, "")
+    .replace(/  \} else if \(uPolishedStone && uChrome > 0\.0\) \{\n[\s\S]*?(?=  \} else if \(uPolishedStone\) \{)/, "");
+  const withoutQuartz = withoutMarblePath
     .replace(/uniform bool uQuartzSkin;\n[\s\S]*?(?=\/\/ Solid ice seen from outside)/, "")
     .replace(/  if \(uQuartzSkin\) \{\n[\s\S]*?\n  \}\n/, "");
   record("race rig strategy: ordinary mesh, fragment and shadow shader bytes retain the pre-rig fast path",
     ordinaryHashes.every((hash, i) => hash === expectedOrdinaryHashes[i]) &&
-    createHash("sha256").update(withoutQuartz).digest("hex") === "d847c0a631bb7cad631fba931c009a60721377c359194e775c6c9a76a138dc5d", JSON.stringify(ordinaryHashes));
+    createHash("sha256").update(withoutQuartz).digest("hex") === "05366f5a3f225125028de5c1e8e8d166852510a308df04104d5a7f5effbda76f", JSON.stringify(ordinaryHashes));
   // Remove only the gallery additions from the pre-quartz fragment. Both snapshots include the vault materials.
   const withoutGallery = withoutQuartz
     .replace(/  \/\/ Undersea view of the same waves\.[\s\S]*?(?=  \/\/ The garden rim is a superellipse\.)/, "")
-    .replace(/  \/\/ Break the volcanic glow[^\n]*\n  if \(p\.y>38\.[\s\S]*?\n  \}\n/, "")
-    .replace(/    \/\/ Let the near flank show through[^\n]*\n    \/\/ Keep the wave highlights[^\n]*\n    if \(vWorld\.z>37\.[\s\S]*?\n    \}\n/, "")
+    .replace(/  \/\/ Break the volcanic glow[^\n]*\n  if \(uSummitZ>0\. && p\.y>38\.[\s\S]*?\n  \}\n/, "")
+    .replace(/    \/\/ Let the near flank show through[^\n]*\n    \/\/ Keep the wave highlights[^\n]*\n    if \(uSummitZ>0\. && vWorld\.z>37\.[\s\S]*?\n    \}\n/, "")
     .replace(/    \/\/ Fade the open sea[^\n]*\n    if \(nl>62\.\) \{[\s\S]*?\n    \}\n/, "")
     .replace("uniform float uSummitZ;\n", "")
     .replace("uniform float uFirelight;\n", "")

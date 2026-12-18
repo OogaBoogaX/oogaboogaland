@@ -37,7 +37,7 @@
 // somebody steers or rows (`helm`). A page's hit on a raider comes as `hit { r, n, mine }` (`mine`: their own gun's),
 // and a raider sunk names whose it was.
 //
-// And the land's enemies on Cold Storj, Shards and in Outpost Island's courtyard (src/js/keep-foes-sim.js, imported unchanged), their
+// And the land's enemies on Shards and in Outpost Island's courtyard (src/js/keep-foes-sim.js, imported unchanged), their
 // rows and latest events in the state as `land`. Their marks are the players on foot in the yard, each one's page
 // saying where it stands (`pos { x, y, z }`, a few times a second near an enemy's post or the ShipWars dock, `{ off: 1 }` once it is no longer there); a page's
 // blow on one comes as `fhit { f, n, push, dx, dz, hold, ash, mine }`, and the one that brings it down names whose it
