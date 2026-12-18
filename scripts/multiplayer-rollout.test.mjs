@@ -1,7 +1,7 @@
 // Synthetic records exercise the local validator only. No staging activity or authority.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { assess, importCosts, template } from "./multiplayer-rollout.mjs";
+import { assess, importCosts, superviseRun, template } from "./multiplayer-rollout.mjs";
 
 const ref = key => "https://evidence.invalid/" + key;
 const tail = () => ({ p95: 1, p99: 2, worst: 3 });
@@ -183,13 +183,14 @@ test("rule: each workload needs its own matching cost window, sufficient slots a
 function canary() {
   const chain = records(4), r = chain[4];
   r.flags.transport = r.flags.placement = "canary";
+  r.drainVenues = ["arcade", "emberden-aquarium"];
   r.limits.placementMs = 1000;
   r.limits.repairMs = 1200;
   for (const c of Object.values(r.cases)) c.recovery = { ref: ref(c.runId + "-recovery"), linkMs: 900, placementMs: 1000 };
   for (const row of r.accounting.rows) {
     row.endMs -= 2000;
     row.cleanup.confirmedMs = row.endMs;
-    row.islandDrain = { runId: row.runId, homes: 32, passes: 2, firstMs: row.endMs, confirmedMs: row.endMs + 2000 };
+    row.islandDrain = { venues: [...r.drainVenues], runId: row.runId, homes: 32, passes: 2, firstMs: row.endMs, confirmedMs: row.endMs + 2000 };
   }
   for (const row of r.accounting.rows) row.network = {
     lifecycle: { outside: 500, owners: 18, observers: 18, minOthers: 499, peakLinks: 84,
@@ -275,8 +276,41 @@ test("contract: lifecycle import binds the offline rehearsal to one run and keep
   assert.deepEqual(imported.lifecycle, draft.rehearsal);
 });
 
+test("contract: on-call observer can only watch, drain or latch an emergency stop for its own run", async t => {
+  const runId = "f".repeat(32), calls = [];
+  const settings = { environment: "crowd-staging", runId, capMicros: 100, drainMicros: 90 };
+  let at = 60000, peak = 25, fail = false;
+  t.mock.method(Date, "now", () => at);
+  const controller = { command(run, action) {
+    calls.push(action);
+    if (action === "drain" && fail) throw new Error("lost response");
+    return { plan: { run, limit: { micros: 100 } }, reason: null, actual: { micros: 2 }, reserved: { micros: 10 },
+      monitor: { samples: 1, at, spentMicros: 1, tailMicros: 4 }, phase: action === "stop" ? "stopped" : action };
+  } };
+  const guard = { alerts: run => ({ run, until: at + 10000, attempts: 0, peakMicros: peak, capMicros: 100,
+    lastCostMs: at, cleanupPending: false }) };
+  const use = () => superviseRun(controller, guard, settings);
+  assert.throws(() => superviseRun(controller, guard, { ...settings, environment: "staging" }));
+  const observe = use(), hazards = records()[0].hazards;
+  assert.equal((await observe({ runId, at, hazards })).action, "watch");
+  peak = 90;
+  at += 1000;
+  assert.deepEqual(await observe({ runId, at, hazards }), { runId, action: "drain", reason: "reserve", confirmed: true });
+  at += 1000;
+  assert.equal((await observe({ runId, at, hazards: { ...hazards, unauthorizedMedia: 1 } })).reason, "hazard");
+  assert.equal((await observe({ runId, at, hazards })).action, "stop");
+  assert.deepEqual(calls, ["status", "status", "drain", "status", "stop", "stop"]);
+  fail = true;
+  assert.deepEqual(await use()({ runId, at, hazards }),
+    { runId, action: "stop", reason: "unconfirmed-drain", confirmed: true });
+  assert.equal((await use()({ runId, at: at - 15000, hazards })).reason, "missing-evidence");
+  assert.equal((await use()({ runId, at, hazards: {} })).reason, "missing-evidence");
+});
+
 test("rule: each combined canary verifies a separate complete island drain before its successor", () => {
   for (const change of [
+    row => { row.islandDrain.venues.pop(); }, row => { row.islandDrain.venues = ["arcade", "arcade"]; },
+    row => { row.islandDrain.venues[0] = "dsb-studio"; }, row => { row.islandDrain.homes = 0; },
     row => { delete row.islandDrain; }, row => { row.islandDrain.homes--; }, row => { row.islandDrain.passes--; },
     row => { row.islandDrain.runId = "0".repeat(32); }, row => { row.islandDrain.firstMs--; },
     row => { row.islandDrain.confirmedMs++; }, row => { row.islandDrain.confirmedMs -= 1500; }

@@ -45,7 +45,7 @@ export const template = gate => {
   return {
     version: 3, gate, accounting: null, environment: null, previousReview: null, startedAt: null, finishedAt: null, seed: null,
     clientBuild: null, workerBuild: null, regions: [], topology: null, ownerCap: gate === 2 ? 32 : null,
-    updateStrategy: null, rollbackOwner: null, stopConditions: null, flags: fields(SWITCHES, blank),
+    drainVenues: null, updateStrategy: null, rollbackOwner: null, stopConditions: null, flags: fields(SWITCHES, blank),
     approvals: fields(approvals(gate), () => ({ at: null, ref: null })),
     // Candidate thresholds from #1491. Blank local limits require a pre-run decision.
     limits: { tickLateMs: 50, mirrorMs: 400, joinMs: 2000, linkResetMs: 30000, voiceResetMs: 90000,
@@ -132,14 +132,76 @@ function validMonitor(row) {
     && m.uncoveredMicros === Math.max(0, Math.ceil(row.actualUsd * 1e6) - m.spentMicros - m.tailMicros);
 }
 
+// Optional trusted observer, never instantiated by the CLI. It can reduce
+// authority only. Call after recording each private provider window. Keep
+// independent controller, generator and guard deadlines even if this process dies.
+export function superviseRun(controller, guard, { environment, runId, capMicros, drainMicros }) {
+  if (environment !== "crowd-staging" || typeof runId !== "string" || !/^[0-9a-f]{32}$/.test(runId) ||
+      !count(capMicros) || !count(drainMicros) || !drainMicros || drainMicros > capMicros)
+    throw new Error("Dedicated run and approved thresholds required");
+  let last = 0, peak = 0, action = "watch", reason = null, busy = false;
+  async function read(fn) {
+    let timer;
+    try {
+      return await Promise.race([fn(), new Promise(resolve => { timer = setTimeout(resolve, 2000, null); })]);
+    } catch { return null; }
+    finally { clearTimeout(timer); }
+  }
+  function stop(why) { action = "stop"; reason = why; }
+
+  return async sample => {
+    if (busy) throw new Error("Observation already pending");
+    busy = true;
+    try {
+      if (action !== "stop") {
+        const [s, a] = await Promise.all([read(() => controller.command(runId, "status")), read(() => guard.alerts(runId))]);
+        const now = Date.now(), m = s?.monitor;
+        if (sample?.runId !== runId || !count(sample.at) || sample.at <= last || sample.at > now || now - sample.at >= 15000 ||
+            last && sample.at - last >= 15000 || !HAZARDS.every(k => count(sample.hazards?.[k]))) stop("missing-evidence");
+        else if (HAZARDS.some(k => sample.hazards[k])) stop("hazard");
+        else if (a?.run !== runId || s?.plan?.run !== runId || s.plan.limit?.micros !== capMicros ||
+            a.capMicros !== capMicros || a.attempts !== 0 || !count(a.until) || a.until <= now ||
+            a.cleanupPending !== false || s.reason !== null || !count(m?.samples) || m.samples === 0 ||
+            ![m.spentMicros, m.tailMicros, s.actual?.micros, s.reserved?.micros, a.peakMicros].every(count) ||
+            a.peakMicros < peak || a.peakMicros < m.spentMicros + m.tailMicros ||
+            a.lastCostMs !== sample.at || m.at !== sample.at) stop("unverified-control");
+        else {
+          last = sample.at;
+          peak = a.peakMicros;
+          const exposure = Math.max(peak, Math.max(s.actual.micros, m.spentMicros) + s.reserved.micros + m.tailMicros);
+          if (exposure > capMicros) stop("cap");
+          else if (action === "watch" && (s.phase === "drain" || exposure >= drainMicros)) {
+            action = "drain";
+            reason = s.phase === "drain" ? "controller" : "reserve";
+          }
+        }
+      }
+      if (action === "watch") return { runId, action, at: last, peakMicros: peak };
+      const reply = await read(() => controller.command(runId, action));
+      const confirmed = reply?.plan?.run === runId && (reply.phase === "stopped" ||
+        action === "drain" && reply.phase === "drain");
+      if (!confirmed && action === "drain") {
+        stop("unconfirmed-drain");
+        const halted = await read(() => controller.command(runId, action));
+        return { runId, action, reason, confirmed: halted?.plan?.run === runId && halted.phase === "stopped" };
+      }
+      return { runId, action, reason, confirmed };
+    } finally { busy = false; }
+  };
+}
+
+const venueNames = new Set(["emberden-aquarium", "emberden-casino", "timechain-sphere", "dsb-studio", "arcade"]);
+const inventory = names => Array.isArray(names) && names.length <= venueNames.size &&
+  names.every(name => venueNames.has(name)) && new Set(names).size === names.length;
+
 function validDrain(row) {
   const d = row.islandDrain;
-  return drainKeys.every(k => count(d?.[k])) && d.runId === row.runId && d.homes === 32 && d.passes === 2
+  return inventory(d?.venues) && drainKeys.every(k => count(d?.[k])) && d.runId === row.runId && d.homes === 32 && d.passes === 2
     && d.firstMs >= row.cleanup?.confirmedMs && d.confirmedMs - d.firstMs >= 1000
     && d.confirmedMs - d.firstMs <= 10000;
 }
 
-function checkOperations(row, flags, path, require, breach) {
+function checkOperations(row, { flags, drainVenues }, path, require, breach) {
   const m = row.monitor;
   require(validMonitor(row), path + "monitor");
   require(m?.mode !== "cost" && m?.uncoveredMicros === 0, path + "reserve");
@@ -147,7 +209,8 @@ function checkOperations(row, flags, path, require, breach) {
   breach(count(m?.spentMicros) && count(m.tailMicros)
     && m.spentMicros + m.tailMicros > Math.round(row.capUsd * 1e6), path + "providerBudget");
   if (row.islandDrain != null || flags?.transport === "canary" && flags?.placement === "canary")
-    require(validDrain(row), path + "islandDrain");
+    require(validDrain(row) && inventory(drainVenues) && drainVenues.length === row.islandDrain.venues.length &&
+      drainVenues.every(name => row.islandDrain.venues.includes(name)), path + "islandDrain");
 }
 
 function validDelivery(network, t) {
@@ -230,7 +293,7 @@ export const importCosts = (gate, json) => {
       throw new Error("Incomplete supervision or drain evidence");
     const monitor = { ...fields(monitorKeys, k => row.monitor[k]), mode: row.monitor.mode };
     const islandDrain = row.islandDrain == null ? null :
-      { runId: row.runId, ...fields(drainKeys, k => row.islandDrain[k]) };
+      { runId: row.runId, venues: [...row.islandDrain.venues], ...fields(drainKeys, k => row.islandDrain[k]) };
     return { ...summary, monitor, islandDrain, cleanup: { attempts: row.cleanup.attempts, confirmedMs: row.cleanup.confirmedMs },
       network: { lifecycle: row.network.lifecycle == null ? null : lifecycleSummary(row.network.lifecycle),
         transport: fields(row.network.transport.batches === undefined ? linkFields : [...linkFields, "batches"],
@@ -269,7 +332,7 @@ function checkCosts(r, names, started, finished, path, require, breach) {
   for (const [i, name] of names.entries()) {
     const row = a.rows[i], c = r.cases?.[name];
     if (a.source === "crowd-staging" && row) {
-      checkOperations(row, r.flags, path + name + ".", require, breach);
+      checkOperations(row, r, path + name + ".", require, breach);
       checkLifecycle(row, c, r, path + name + ".lifecycle.", require, breach);
       checkRecovery(row, c, r.flags, r.limits, path + name + ".", require, breach);
     }

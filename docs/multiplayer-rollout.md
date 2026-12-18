@@ -266,6 +266,28 @@ expected convergence time and escalation route. Rehearse each rollback separatel
   temporary grants, machines, orphan leases and idle relays. Stop on any recorded hazard. For repository
   checks follow the [failure ledger rules](testing.md).
 
+## Private supervision
+
+The CLI remains offline. An isolated operator host can instantiate
+`superviseRun(controller, guard, {environment: "crowd-staging", runId, capMicros, drainMicros})`
+for one already approved run. Preapprove the hard ceiling matching the controller
+and an earlier reserve point. After each #1490 provider window, call the returned
+function once with `{runId, at, hazards}` using that exact observation time and
+all hazard counters. Serialize calls with cost observations.
+The observer compares controller spend, outstanding reservations, tail reserve
+and independent guard peak. It can request a drain or stop. Any hazard, gap,
+missing measurement, inconsistent reading or failed drain triggers a latched stop.
+If confirmation fails, halt the generators, withhold operator heartbeats, page
+the owner and verify the independent cleanup. Persist the result in the failure
+timeline. The observer cannot authorize grants, maintain a heartbeat, change
+flags, restart a run or advance a rollout.
+
+Before fencing the island, record all enabled public venues in `drainVenues`.
+Enter an explicit empty list only when no venues were enabled. The full island
+receipt must name exactly those venues on every required pass. A selective
+receipt cannot substitute for the 32-home drain. Keep venue flags enabled
+until both observations finish.
+
 ## Record the decision
 
 Link the largest passing and first failing workloads, failure timeline and any untested boundaries.
