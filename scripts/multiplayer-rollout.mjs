@@ -150,14 +150,24 @@ function checkOperations(row, flags, path, require, breach) {
     require(validDrain(row), path + "islandDrain");
 }
 
+function validDelivery(network, t) {
+  const batches = t.batches, delivered = network.receivedBatches, received = network.receivedMessages;
+  if (!count(delivered)) return false;
+  if (batches === undefined && received === undefined) return delivered <= t.messages;
+  const missing = t.messages - received;
+  return count(batches) && count(received) && missing >= 0 && delivered >= received && delivered <= 8 * received
+    && batches >= t.messages && batches <= 8 * t.messages && batches - delivered >= missing
+    && batches - delivered <= 8 * missing;
+}
+
 function validRecovery(row) {
   const { cleanup, network } = row;
   const t = network?.transport, b = network?.balancing;
   return count(cleanup?.attempts) && cleanup.attempts > 0 && cleanup.attempts <= 6
     && count(cleanup.confirmedMs) && cleanup.confirmedMs >= row.endMs
     && linkFields.every(k => count(t?.[k])) && balancingFields.every(k => count(b?.[k]))
-    && count(network.receivedBatches) && count(network.fallbackRpc)
-    && network.receivedBatches <= t.messages && t.reconnects <= t.opens && !!t.messages === !!t.bytes;
+    && validDelivery(network, t) && count(network.fallbackRpc)
+    && t.reconnects <= t.opens && !!t.messages === !!t.bytes;
 }
 
 // A transport failure can be part of a planned drill. Require evidence of recovery.
@@ -183,6 +193,8 @@ function checkRecovery(row, c, flags, limits, path, require, breach) {
   if (active) {
     require(flags?.transport !== "off" && t.reconnects > 0 && t.baselines > 0 && t.replies > 0
       && row.network.receivedBatches > 0, path + "restoredDelivery");
+    if (flags?.transport === "canary")
+      require(t.batches > 0 && row.network.receivedMessages > 0, path + "physicalCounts");
     evidenceFor("linkMs", limits?.linkResetMs);
   }
   if (placed) {
@@ -221,7 +233,9 @@ export const importCosts = (gate, json) => {
       { runId: row.runId, ...fields(drainKeys, k => row.islandDrain[k]) };
     return { ...summary, monitor, islandDrain, cleanup: { attempts: row.cleanup.attempts, confirmedMs: row.cleanup.confirmedMs },
       network: { lifecycle: row.network.lifecycle == null ? null : lifecycleSummary(row.network.lifecycle),
-        transport: fields(linkFields, k => row.network.transport[k]),
+        transport: fields(row.network.transport.batches === undefined ? linkFields : [...linkFields, "batches"],
+          k => row.network.transport[k]),
+        receivedMessages: row.network.receivedMessages,
         balancing: fields(balancingFields, k => row.network.balancing[k]),
         receivedBatches: row.network.receivedBatches, fallbackRpc: row.network.fallbackRpc } };
   });

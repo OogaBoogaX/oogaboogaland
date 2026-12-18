@@ -195,8 +195,8 @@ function canary() {
     lifecycle: { outside: 500, owners: 18, observers: 18, minOthers: 499, peakLinks: 84,
       maxIncoming: 5, maxOutgoing: 5, restoredObservers: 17, linkRecoveryMs: 900, linksLeft: 0,
       seatsLeft: 0, resumes: 1, replacements: 1, staleRejected: 2, repaired: 1, repairMs: 1200 },
-    transport: { opens: 85, messages: 324, bytes: 40000, replies: 324, failures: 1, baselines: 307, reconnects: 1 },
-    balancing: { repairs: 0, moves: 3, overflows: 0 }, receivedBatches: 324, fallbackRpc: 1
+    transport: { opens: 85, messages: 124, batches: 324, bytes: 40000, replies: 124, failures: 1, baselines: 307, reconnects: 1 },
+    balancing: { repairs: 0, moves: 3, overflows: 0 }, receivedBatches: 324, receivedMessages: 124, fallbackRpc: 1
   };
   return chain;
 }
@@ -207,6 +207,8 @@ test("contract: each layout demonstrates resync, automatic placement, bounded re
     r => { delete r.drills.controllerLoss; }, r => { r.limits.placementMs = null; },
     r => { r.cases.distributed.recovery.ref = null; }, r => { r.cases.hubConcentration.recovery.linkMs = null; },
     (r, a) => { a.cleanup.confirmedMs++; }, (r, a) => { a.cleanup = null; },
+    (r, a) => { delete a.network.receivedMessages; delete a.network.transport.batches; a.network.receivedBatches = 124; },
+    (r, a) => { a.network.receivedMessages = 12; }, (r, a) => { a.network.transport.batches = 323; },
     (r, a) => { a.network.receivedBatches = 0; }, (r, a) => { a.network.transport.reconnects = 0; },
     (r, a) => { a.network.transport.baselines = 0; }, (r, a) => { a.network.balancing.moves = 0; }
   ]) {
@@ -267,7 +269,10 @@ test("contract: lifecycle import binds the offline rehearsal to one run and keep
   assert.throws(read, /rehearsal/);
   delete report.offlineRouting;
   row.network.lifecycle = lifecycle;
-  assert.deepEqual(read().accounting.rows[0].network.lifecycle, draft.rehearsal);
+  const imported = read().accounting.rows[0].network;
+  assert.equal(imported.receivedMessages, 124);
+  assert.equal(imported.transport.batches, 324);
+  assert.deepEqual(imported.lifecycle, draft.rehearsal);
 });
 
 test("rule: each combined canary verifies a separate complete island drain before its successor", () => {

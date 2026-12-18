@@ -78,6 +78,10 @@ populate achieved concurrency, listening results, hardware performance or approv
   `linkResetMs` limit. Link the per-case timeline in `recovery.ref`, including failed writes,
   fallback RPC, retries, missing batches, baseline sequence and confirmation on both ends.
   An aggregate counter alone cannot establish ordering or that no clients missed recovery.
+  A transport canary needs both physical data counts (`messages`, `receivedMessages`) and
+  logical counts (`batches`, `receivedBatches`). One through eight logical updates fit in each
+  message. Count each received envelope and reply once on the bill. Report losses across
+  the same fully drained interval. Historical uncombined reports cannot clear this canary.
 - For automatic placement, create a hotspot and verify a real automatic move or new overflow
   owner. Check the serving owner and prior generation after injected failures and during drain.
   Record `recovery.placementMs` from overload to stable ownership and cleared repair work.
