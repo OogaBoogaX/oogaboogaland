@@ -30,7 +30,7 @@ import { allowed, asPlayer, asWatcher, clientIp, fromSite, getSessionForRemoval,
 import { handlePoker } from "./poker.js";
 import { handleTess, pruneTess } from "./tess.js";
 import { handleWorld, handleWorldLive } from "./world.js";
-import { routeUpgrade, accountRoom, splitIsland } from "./socket-home.js";
+import { routeUpgrade, accountRoom, splitIsland, openVenues, voiceVenue } from "./socket-home.js";
 import { handleTotems } from "./totems.js";
 import { handleRepoTotems } from "./repo-totems.js";
 import { GAME_KINDS, gameName } from "./games.js";
@@ -68,8 +68,9 @@ const handleRoom = async (request, env, ctx) => {
   // placement must never create an independent connection on the legacy Room.
   if (splitIsland(env)) {
     const query = new URL(request.url).searchParams;
-    if ((query.get("zone") === "emberden-aquarium" || query.get("room") === "emberden-casino") &&
-        env.DESTINATION_ADMISSION !== "1") return text("Destination unavailable", 503);
+    const dest = query.get("room");
+    if ((query.get("zone") === "emberden-aquarium" || dest) && (env.DESTINATION_ADMISSION !== "1" ||
+        dest && !openVenues(env).includes(dest))) return text("Destination unavailable", 503);
   }
   const route = await routeUpgrade(env, found.player);
   if (!route.name) return text(route.code === "full" ? "Island full" : "Admission unavailable", 503);
@@ -130,9 +131,7 @@ const handleVoice = async (request, env, url, ctx) => {
   headers.set("x-room-token", request.headers.get("x-room-token") || "");
   // Keep delayed cleanup on the issuing object. It verifies the entire token against the signed-in player.
   const token = headers.get("x-room-token");
-  const name = token.startsWith("aquarium:") ? "emberden-aquarium" :
-    token.startsWith("casino:") && env.ENVIRONMENT === "staging" && env.DESTINATION_CASINO === "1" ?
-      "emberden-casino" : await accountRoom(env, found.player.id);
+  const name = voiceVenue(env, token) || await accountRoom(env, found.player.id, false, true);
   if (!name) return text("Connection unavailable", 409);
   return env.ROOM.getByName(name).fetch(new Request(new URL(`/voice/${op}`, url), { method: "POST", headers, body }));
 };

@@ -3,7 +3,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readJsonc } from "./cloudflare-host.mjs";
 import { MovementBook } from "../src/movement-book.js";
-import { routeUpgrade, socketHome } from "../src/socket-home.js";
+import { routeUpgrade, socketHome, accountRoom, voiceVenue } from "../src/socket-home.js";
 import { asPlayer } from "../src/http.js";
 import { hubRelay } from "../src/hub-relay.js";
 import { outsideMembership } from "../src/outside-membership.js";
@@ -248,6 +248,36 @@ test("contract: split admission reserves one trusted home per account across ret
   assert.notEqual(fresh.headers["x-player-home-key"], who.seat.key);
   now += 15001;
   assert.equal((await send({ op: "socketCounts" })).total, 0);
+});
+
+test("contract: one travel revision wins and the next home can recover after a lost welcome", async () => {
+  const { service, send } = pilot(true);
+  const env = { ENVIRONMENT: "staging", MOVEMENT_HOST: "partitioned", MOVEMENT_CONTROL: service,
+    MOTION_CONTROL: {}, DESTINATION_SPHERE: "1", DESTINATION_ARCADE: "1", DESTINATION_STUDIO: "1" };
+  const a = await routeUpgrade(env, { id: 1, login: "one" }), headers = new Headers(a.headers);
+  const home = socketHome({ env, islandName: a.name }), who = { id: 1 };
+  assert.ok(await home.verify(who, headers));
+  const stale = { ...who };
+  assert.equal(who.seat.source, a.name);
+  assert.ok((await send({ ...admit(1), seat: who.seat })).ok);
+  assert.equal(await home.move(who, "chat:private"), false);
+  assert.equal(await home.move(who, "emberden-casino"), false);
+  assert.ok(await home.move(who, "timechain-sphere"));
+  assert.equal(await home.move(stale, "arcade"), false);
+  assert.deepEqual((await send({ op: "socketRenew", seats: [stale.seat] })).accepted, []);
+  assert.deepEqual((await send({ op: "snapshot" })).members, []);
+  for (const seat of [stale.seat, who.seat]) assert.equal((await send({ ...admit(1), seat })).code, "stale");
+  assert.ok(await home.verify(stale, headers));
+  assert.equal(stale.seat.source, "timechain-sphere");
+  assert.equal(voiceVenue(env, "sphere:old"), "timechain-sphere");
+  assert.equal(voiceVenue(env, "casino:off"), undefined);
+  for (const dst of ["dsb-studio", "arcade", "emberden-aquarium", a.name]) {
+    assert.ok(await home.move(stale, dst));
+    assert.equal(await accountRoom(env, 1), dst);
+    assert.equal(await accountRoom(env, 1, false, true), a.name);
+  }
+  assert.equal(await home.move(who, a.name), false);
+  assert.equal((await send({ op: "socketCounts" })).total, 1);
 });
 
 test("rule: 1000 socket reservations fit without overfilling any Room and expired leases free seats", async t => {

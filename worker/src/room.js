@@ -49,7 +49,7 @@ import { getPlayer } from "./db.js";
 import { deliverHighscores } from "./highscore-store.js";
 import { sfuClient, turnCredentials } from "./sfu.js";
 import { islandMotion } from "./island-motion.js";
-import { socketHome, splitIsland } from "./socket-home.js";
+import { socketHome, splitIsland, venueName } from "./socket-home.js";
 import { hubRelay } from "./hub-relay.js";
 import { occupiedRooms } from "./world-homes.js";
 import { STUDIO_TRANSPORT, STUDIO_ZONE, studioState, studioHostAllowed, studioCanSpeak, studioPosition, studioSeatAllowed, studioSource } from "./studio-policy.js";
@@ -109,7 +109,7 @@ export class Room extends DurableObject {
         this.motion = islandMotion(this);
         if (env.ROOM) this.hubRelay = hubRelay(this);
       }
-      if (this.islandName || this.aquarium || ctx.id.name === "emberden-casino") this.socketHome = socketHome(this);
+      if (this.islandName || venueName(ctx.id.name)) this.socketHome = socketHome(this);
     }
     if (ctx.id?.name === "island" && env.ENVIRONMENT === "staging" && env.MOVEMENT_CONTROL && env.MOTION_CONTROL &&
         (env.MOVEMENT_HOST === "shadow" || env.MOVEMENT_HOST === "live")) this.motion = islandMotion(this);

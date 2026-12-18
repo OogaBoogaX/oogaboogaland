@@ -163,7 +163,8 @@ export class MovementDirectory extends DurableObject {
     if (q.op === "admit" && q.seat) {
       const { home, key } = q.seat;
       if (!Number.isInteger(home) || typeof key !== "string" || !this.ctx.storage.sql.exec(
-        "select id from socket_home where id=? and home=? and token=? and until>?", q.id, home, key, Date.now()
+        "select id from socket_home where id=? and home=? and token=? and until>? and revision=? and (source is null or source=?)",
+        q.id, home, key, Date.now(), q.seat.revision ?? 0, "island:" + home
       ).toArray().length) return { ok: false, code: "stale" };
       q = { ...q, near: home };
     }

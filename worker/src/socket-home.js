@@ -4,6 +4,18 @@ export const splitIsland = env => env?.ENVIRONMENT === "staging" &&
   (env.MOVEMENT_HOST === "partitioned" || env.MOVEMENT_HOST === "drain");
 const valid = home => Number.isInteger(home) && home >= 1 && home <= 32;
 export const homeName = home => valid(home) ? "island:" + home : null;
+// Only these physical destinations share the island admission lease. Never
+// treat a query parameter, token prefix or logical zone as an object name.
+const venues = [
+  ["emberden-casino", "DESTINATION_CASINO", "casino:"],
+  ["timechain-sphere", "DESTINATION_SPHERE", "sphere:"],
+  ["dsb-studio", "DESTINATION_STUDIO", "studio:"],
+  ["arcade", "DESTINATION_ARCADE", "arcade:"]
+];
+export const venueName = name => name === "emberden-aquarium" || venues.some(v => v[0] === name);
+export const openVenues = env => venues.filter(v => env.ENVIRONMENT === "staging" && env[v[1]] === "1").map(v => v[0]);
+export const voiceVenue = (env, token) => token.startsWith("aquarium:") ? "emberden-aquarium" :
+  venues.find(v => token.startsWith(v[2]) && env.ENVIRONMENT === "staging" && env[v[1]] === "1")?.[0];
 
 // Private record-only calls cannot contain capabilities. Release the RPC
 // wrapper even on a response that arrives after the caller timed out.
@@ -24,11 +36,12 @@ export async function seatCommand(env, q) {
   finally { clearTimeout(timer); }
 }
 
-export async function accountRoom(env, id, offline = false) {
+export async function accountRoom(env, id, offline = false, returnHome = false) {
   if (!splitIsland(env)) return "island";
   const route = await seatCommand(env, { op: "socketLookup", id });
   if (offline && route.code === "stale") return "island";
-  return route.ok ? homeName(route.home) : null;
+  if (!route.ok) return null;
+  return !returnHome && venueName(route.source) ? route.source : homeName(route.home);
 }
 
 // Revoke directory visibility first. A disconnected Room cannot renew the old
@@ -37,7 +50,7 @@ export async function revokeHome(env, id, deleted = false) {
   if (!splitIsland(env)) return;
   const reply = await seatCommand(env, { op: "socketRevoke", id });
   const names = reply.ok ? [homeName(reply.home)] : Array.from({ length: 32 }, (_, i) => homeName(i + 1));
-  names.push("emberden-aquarium", "emberden-casino");
+  names.push("emberden-aquarium", ...venues.map(v => v[0]));
   await Promise.allSettled(names.map(async name => {
     const stub = env.ROOM.getByName(name);
     await stub.forgetEquipment(id);
@@ -69,9 +82,18 @@ export function socketHome(room) {
       const home = Number(headers.get("x-player-home")), key = headers.get("x-player-home-key");
       if (!valid(home) || !key || room.islandName && room.islandName !== homeName(home)) return false;
       const seat = { id: who.id, home, key };
-      const r = await seatCommand(room.env, { op: "socketRenew", seats: [seat] });
-      if (!r.ok || !r.accepted.includes(who.id)) return false;
-      who.seat = { ...seat, until: r.expiresAt };
+      const r = await seatCommand(room.env, { op: "socketVerify", ...seat });
+      if (!r.ok) return false;
+      who.seat = { ...seat, source: r.source, revision: r.revision, until: r.expiresAt };
+      return true;
+    },
+    async move(who, destination) {
+      const s = who.seat;
+      if (!s || s.id !== who.id || destination !== homeName(s.home) &&
+          destination !== "emberden-aquarium" && !openVenues(room.env).includes(destination)) return false;
+      const r = await seatCommand(room.env, { ...s, op: "socketMove", destination });
+      if (!r.ok) return false;
+      who.seat = { ...s, source: destination, revision: r.revision, until: r.expiresAt };
       return true;
     },
     deadline() { return busy ? now() + 2500 : next; },

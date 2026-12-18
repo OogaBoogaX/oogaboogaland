@@ -128,8 +128,7 @@ export const pruneReviewNotices = (db) => db
 
 // Only the room holding the author's socket delivers the receipt.
 export const pushNoticeToRoom = async (env, player, notice) => {
-  const names = [await accountRoom(env, player), "emberden-aquarium"];
-  if (splitIsland(env) && env.DESTINATION_CASINO === "1") names.push("emberden-casino");
+  const names = splitIsland(env) ? [await accountRoom(env, player)] : ["island", "emberden-aquarium"];
   return Promise.allSettled(names.filter(Boolean).map(async name => env.ROOM.getByName(name).notifyReview(player, notice)));
 };
 

@@ -1,11 +1,11 @@
 // World Map aggregation is separate from gameplay. A numbered home and
-// both public floors share one map. Only answerFor applies the viewer tier.
-import { homeName, splitIsland, seatCommand } from "./socket-home.js";
+// the public destinations share one map. Only answerFor applies the viewer tier.
+import { homeName, splitIsland, seatCommand, openVenues } from "./socket-home.js";
 
 export function worldNames(env) {
   const names = ["island", "emberden-aquarium"];
   if (splitIsland(env)) {
-    if (env.DESTINATION_CASINO === "1") names.push("emberden-casino");
+    names.push(...openVenues(env));
     for (let i = 1; i <= 32; i++) names.push(homeName(i));
   }
   return names;

@@ -52,7 +52,7 @@ export function hubRelay(room) {
         if (p && !terms.has(p)) terms.set(p, crypto.randomUUID());
         if (!p || !live() || plan.home === home && !leader(p)) install(null);
         const reply = await seatCommand(room.env, p ? {
-          op: "socketHub", id, home, key: p.seat.key, term: terms.get(p), roster: catalog, viewers: players.length,
+          op: "socketHub", id, home, key: p.seat.key, revision: p.seat.revision, term: terms.get(p), roster: catalog, viewers: players.length,
           followsCrew: !!p.crew, crew: players.filter(q => q.crew).length, props: players.filter(q => q.props).length
         } : { op: "socketHub", home, id: 0 });
         if (before !== version) continue;

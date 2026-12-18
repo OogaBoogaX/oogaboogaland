@@ -2,6 +2,7 @@
 // Every socket including a spectator or a returning traveller occupies one admission seat.
 // A disappearing edge cannot pin a seat permanently. Never expose the lease key to a page.
 import { OWNERS, SEATS, SOFT, place } from "./partition-policy.js";
+import { homeName, venueName } from "./socket-home.js";
 
 const LIFE = 45000, OPEN = 15000;
 const valid = n => Number.isSafeInteger(n) && n > 0;
@@ -14,6 +15,11 @@ export class SocketSeats {
       id integer primary key, home integer not null, token text not null,
       login text not null, display text not null, until integer not null)`);
     storage.sql.exec("create index if not exists socket_deadline on socket_home(until)");
+    // A pre-travel lease remains at its original numbered home until its
+    // first successful handoff. No migration of a live connection is needed.
+    const columns = storage.sql.exec("pragma table_info(socket_home)").toArray();
+    if (!columns.some(c => c.name === "source")) storage.sql.exec("alter table socket_home add column source text");
+    if (!columns.some(c => c.name === "revision")) storage.sql.exec("alter table socket_home add column revision integer not null default 0");
     storage.sql.exec(`create table if not exists hub_home (
       home integer primary key, id integer not null, roster text not null, viewers integer not null,
       crew integer not null, props integer not null, epoch text, until integer not null)`);
@@ -41,8 +47,8 @@ export class SocketSeats {
         q.term.length !== 36 || typeof q.roster !== "string" ||
         q.roster && !/^[a-f0-9]{64}$/.test(q.roster) || !valid(q.viewers) || q.viewers > SEATS ||
         ![q.crew, q.props].every(n => Number.isInteger(n) && n >= 0 && n <= q.viewers)) return no("candidate");
-    const seat = sql.exec("select until from socket_home where id=? and home=? and token=?",
-      q.id, q.home, q.key).toArray()[0];
+    const seat = sql.exec("select until from socket_home where id=? and home=? and token=? and revision=? and (source is null or source=?)",
+      q.id, q.home, q.key, q.revision ?? 0, homeName(q.home)).toArray()[0];
     if (!seat) return no("stale");
     const prior = sql.exec("select * from hub_home where epoch is not null").toArray()[0];
     const epoch = prior && prior.home !== q.home ? null :
@@ -69,13 +75,33 @@ export class SocketSeats {
         const accepted = [];
         for (const s of q.seats) {
           if (!valid(s?.id) || !valid(s.home) || typeof s.key !== "string") continue;
-          const rows = sql.exec("update socket_home set until=? where id=? and home=? and token=? returning id",
-            now + LIFE, s.id, s.home, s.key).toArray();
+          const rows = sql.exec("update socket_home set until=? where id=? and home=? and token=? and revision=? returning id",
+            now + LIFE, s.id, s.home, s.key, s.revision ?? 0).toArray();
           if (rows.length) accepted.push(s.id);
         }
         return { ok: true, accepted, expiresAt: now + LIFE };
       }
       if (q.op !== "socketCounts" && !valid(q.id)) return no("identity");
+      if (q.op === "socketVerify" || q.op === "socketMove") {
+        if (!homeName(q.home) || typeof q.key !== "string") return no("stale");
+        const row = sql.exec("select source,revision from socket_home where id=? and home=? and token=?",
+          q.id, q.home, q.key).toArray()[0];
+        if (!row) return no("stale");
+        let source = row.source || homeName(q.home), revision = row.revision;
+        if (q.op === "socketMove") {
+          if (source !== q.source || revision !== q.revision ||
+              q.destination !== homeName(q.home) && !venueName(q.destination)) return no("stale");
+          source = q.destination;
+          revision++;
+          if (source !== homeName(q.home)) {
+            sql.exec("delete from hub_home where id=?", q.id);
+            if (sql.exec("delete from member where id=? returning id", q.id).toArray().length) book.changed();
+            sql.exec("delete from repair where id=?", q.id);
+          }
+        }
+        sql.exec("update socket_home set until=?,source=?,revision=? where id=?", now + LIFE, source, revision, q.id);
+        return { ok: true, source, revision, expiresAt: now + LIFE };
+      }
       if (q.op === "socketRevoke" || q.op === "socketRename") {
         if (q.op === "socketRename" && (typeof q.display !== "string" || q.display.length > 128)) return no("identity");
         const row = q.op === "socketRevoke" ?
@@ -92,7 +118,7 @@ export class SocketSeats {
       }
       if (q.op === "socketLookup" || q.op === "socketRoute") {
         const old = sql.exec("select * from socket_home where id=?", q.id).toArray()[0];
-        if (q.op === "socketLookup") return old ? { ok: true, home: old.home } : no("stale");
+        if (q.op === "socketLookup") return old ? { ok: true, home: old.home, source: old.source || homeName(old.home) } : no("stale");
         if (typeof q.login !== "string" || !q.login.length || q.login.length > 64 ||
             typeof q.display !== "string" || q.display.length > 128) return no("identity");
         if (old) {
@@ -120,7 +146,7 @@ export class SocketSeats {
       const home = spare && !open.some(p => p.seats < SOFT) ? spare.owner : place(open);
       if (!home) return no("full");
       const key = crypto.randomUUID();
-      sql.exec("insert into socket_home values (?,?,?,?,?,?)", q.id, home, key, q.login, q.display, now + OPEN);
+      sql.exec("insert into socket_home(id,home,token,login,display,until) values (?,?,?,?,?,?)", q.id, home, key, q.login, q.display, now + OPEN);
       return { ok: true, home, key };
     });
   }

@@ -47,7 +47,8 @@ island.services.push(
 // A drain must continue serving returning travellers and the peers of existing accounts.
 Object.assign(island.vars, { MOVEMENT_HOST: mode, SITE_ROSTER_ENABLED: "1", SITE_VOICE: "1",
   VOICE_WIDE: "1", VOICE_SUPPRESS: "1", INTERACTION_PILOT: "1", DUEL_PILOT: "1",
-  DESTINATION_ADMISSION: "1", DESTINATION_CASINO: "1" });
+  DESTINATION_ADMISSION: "1", DESTINATION_CASINO: "1", DESTINATION_SPHERE: "1",
+  DESTINATION_ARCADE: "1", DESTINATION_STUDIO: "1", SITE_PM: "1" });
 for (const c of [island, motion, movement]) {
   const bindings = [...c.durable_objects.bindings.map(b => b.name), ...(c.services || []).map(s => s.binding)];
   if (new Set(bindings).size !== bindings.length) throw new Error("Duplicate staging binding on " + c.name);
