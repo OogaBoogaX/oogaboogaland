@@ -1000,9 +1000,8 @@ moving bars and follows the music, and an open dialog switches between jazz and
 classical as the Ooga walks between them. Between jazz records the head names
 the house trio; between movements it says the next one begins shortly.
 
-The speaker panel’s **Music** row controls both programs. The mix dips while a
-table’s playing view is open and briefly dips further when a hand ends at the
-table you sit at or watch. **Room hum** controls positional sounds such as
+The speaker panel’s **Music** row controls both programs, and it alone sets
+their level: sitting down, a hand ending or a train braking never lowers it. **Room hum** controls positional sounds such as
 footsteps, and **Table sounds** controls the spread, gather, wash, deal, turn
 and win sounds. The page mute silences all three. Leaving the scene stops playback.
 
@@ -1304,7 +1303,7 @@ hole cards (only while they hold cards: dealt in, not folded, the hand not
 over), a drag that looks the way it goes, their Ooga sitting square to its
 stretch of rail as every seated figure does, the betting actions (F, C, R) on
 their turn, and a
-turn marker over the acting seat at the tables near the view. While they wait
+turn marker over the acting seat at the table they sit at (no other table shows one). While they wait
 to act in a hand the same betting panel stays up with "Choose now: it plays
 when your turn comes": Fold (Check/Fold while nothing is owed), Check or Call
 of the bet as it stands, or a raise to the amount chosen, each a toggle taken

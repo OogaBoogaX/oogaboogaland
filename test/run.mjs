@@ -24426,8 +24426,7 @@ const sharedPanelGameplay = { name: "shared panel gameplay", why: "regression: a
     ["drop", "__ooga.drop.start()", '__ooga.drop.finish("lost", 0)'],
     ["orbit", "__ooga.orbit.launch()", "__ooga.orbit.toBuild()"],
     ["mine", "__ooga.mine.start()", '__ooga.mine.sim.end("left"); __ooga.mine.finish()'],
-    // The Ember Den's seated play keeps the sheet (in its default 3D view the seated HUD shares it; scene-poker.js
-    // `hidePanels` hides it only in 2D), so there "playing" is the sheet still up. Table one quieted first (its computer opponents finish the hand they are in and it deals no more), so Quick seat
+    // The Ember Den's seated play never hides the sheet, so there "playing" is the sheet still up. Table one quieted first (its computer opponents finish the hand they are in and it deals no more), so Quick seat
     // always finds it between hands and seats the visitor into a hand.
     ["poker", '(() => { const P = BL.scenes.poker.debug.poker; P.session.autoDeal[0] = false; for (let g = 0; g < 300 && P.session.tables[0].playing; g++) __ooga.advance(0.4, 0.2); P.select(0); P.action("walk"); P.action("quick"); })()', null]
   ]) {
@@ -40300,19 +40299,13 @@ const pokerTrip = (() => {
         return { paused: P.session.paused, local: !P.session.live, versions: P.session.tables.map(t => t.version), title: document.querySelector('[data-poker="title"]').textContent, board: document.getElementById("board-modal").open };
       })()`);
       record("poker round trip: both visits compare the same paused local hand and table, and no placard is left open", after.local && after.paused && !after.board && after.title === before.title && JSON.stringify(after.versions) === JSON.stringify(before.versions), JSON.stringify({ before, after }));
-      // The first visit's sound once it has gone, and the music of the visit the trip came back to: the visitor seated
-      // at table two with its table view open, the table showing the hand that ended before the trip, and no hand marked.
+      // The first visit's sound once it has gone, and the music of the visit the trip came back to.
       const sound = await b.evaluate(`(() => {
         const P = BL.scenes.poker.debug.poker, first = window.__pokerFirstAudio, now = P.audio, made = (window.__pokerContexts || []).slice(0, ${before.contexts});
-        const s = P.snapshots[1];
-        return { firstOpen: first ? first.stats.open : null, made: made.length, closed: made.filter(c => c.state === "closed").length, fresh: now !== first, hands: now.stats.hands,
-          seated: document.body.hasAttribute("data-poker-seated") && P.session.tables[1].snapshot().seats.some(p => p?.id === "local-player"),
-          viewing: document.body.hasAttribute("data-poker-table-view"), result: !!(s && s.result), phase: s && s.phase };
+        return { firstOpen: first ? first.stats.open : null, made: made.length, closed: made.filter(c => c.state === "closed").length, fresh: now !== first };
       })()`);
       record("rule: the room's music closes when the visitor leaves (every context made before the trip is closed after it)",
         sound.firstOpen === false && sound.made > 0 && sound.closed === sound.made && sound.fresh, JSON.stringify(sound));
-      record("rule: coming back seated at a table already showing its result marks no hand for the music's dip",
-        sound.seated && sound.viewing && sound.result && sound.hands === 0, JSON.stringify(sound));
     } finally {
       await b.evaluate(`(() => {
         const P = BL.scenes.poker.debug?.poker;
@@ -40980,8 +40973,6 @@ scene("poker", { query: "character=portlandhodl", steps: [{ name: "poker floor a
   if (calm.playing.length || calm.seated.some(n => n)) throw new Error("poker: tables one to six and ten did not quiet for the play checks " + JSON.stringify(calm));
   const r = await b.evaluate(`(async () => {
     const B = __ooga, P = BL.scenes.poker.debug.poker, click = a => document.querySelector('[data-poker-action="' + a + '"]').click();
-    // Hands the music marked before this step (the Quick seat wait above played one at the visitor's table) are not this step's.
-    const handsBefore = P.audio.stats.hands;
     const suit = BL.pokerModels.geometry();
     // (a dealer drawn as the new clanker body wears the jacket painted on: clanker-dress.js's "poker" outfit)
     const count = P.room.tables.length, seats = P.room.tables.every(t => t.chairs.length === 9), dealers = P.room.tables.every(t => t.agent.body ? t.agent.body.rig.look === "ape:poker" :
@@ -41058,7 +41049,7 @@ scene("poker", { query: "character=portlandhodl", steps: [{ name: "poker floor a
     const t = P.session.tables[0], privateCards = t.snapshot().seats.every(s => !s || s.cards.every(c => c === null));
     // The bots think at a human pace (#959 part 12), so the hand is played out in coarse frames: one call a beat.
     let guard = 0; while (t.playing && guard++ < 30 * (BL.pokerRules.ACT_TIME + BL.pokerTells.DIP_MAX) / 0.81) { if (t.snapshot("local-player").legal) click("call"); B.advance(0.81, 0.27); }
-    const done = t.snapshot(), total = done.seats.reduce((n, s) => n + (s ? s.stack : 0), 0), hands = P.audio.stats.hands - handsBefore;
+    const done = t.snapshot(), total = done.seats.reduce((n, s) => n + (s ? s.stack : 0), 0);
     // An all in ends the hand in the rules at once, but the panel shows the hand as it stands on the felt until the
     // dealer's runout shows the result (poker-deal.js beforeResult): watch it play out. (The next deal waits for the
     // dealer's collect and shuffle behind it, so none starts meanwhile.)
@@ -41085,7 +41076,7 @@ scene("poker", { query: "character=portlandhodl", steps: [{ name: "poker floor a
       const own = reach.find(e => e.own);
       return !!own && reach.every(e => e === own || e.d > own.d && e.past < own.past);
     });
-    return { lampsLead, count, seats, dealers, privateCards, modeHeld, phase: done.phase, total, dealtWith, shown, hands, tableTen: P.session.tables[last].snapshot().hand, tableTenBefore, standing: !document.body.hasAttribute("data-poker-seated"), tableLights, lightCount, quality, kind, dressed, faced, dealing, dealt, dealtFor, sitting };
+    return { lampsLead, count, seats, dealers, privateCards, modeHeld, phase: done.phase, total, dealtWith, shown, tableTen: P.session.tables[last].snapshot().hand, tableTenBefore, standing: !document.body.hasAttribute("data-poker-seated"), tableLights, lightCount, quality, kind, dressed, faced, dealing, dealt, dealtFor, sitting };
   })()`);
   record("rule: the visitor's own Ooga sits in its chair and stands up again", r.sitting.ok, JSON.stringify(r.sitting));
   // A signed-in player as the room reports one (a record in BL.net.remotes, as the hub's hammock checks give one), in
@@ -41402,7 +41393,6 @@ scene("poker", { query: "character=portlandhodl", steps: [{ name: "poker floor a
   // tables, 72 chairs.
   record("poker local play: eight suited dealers, 72 chairs, a settlement that keeps every chip, the last table playable and private snapshots", r.count === 8 && r.seats && r.dealers && r.privateCards && r.phase === "showdown" && r.total === r.dealtWith && r.shown === "Hand complete" && r.tableTen === r.tableTenBefore + 1 && r.standing, JSON.stringify(r));
   record("poker modes: table focus keeps X and the portrait from changing the seated Ooga's mode", r.modeHeld);
-  record("rule: the hand played out at the visitor's own table marks one hand for the music (one win() call)", r.hands === 1, JSON.stringify({ hands: r.hands }));
   // Re-pinned (glass walls): Banana Club's colonnade adds eight lights, one before each statue, after the seventeen and
   // counted on the top WebGL tier alone (a tier keeping fewer would light some statues and not their neighbours), so
   // the count is 25 there and 17 on every other tier; the tables still lead and own their felts. Re-pinned (wave 3): the
@@ -54447,30 +54437,12 @@ const pokerAudioChecks = (BL) => {
     attackAfter: attack && fade ? +(attack.t - fade.t).toFixed(4) : null, pitchCancelledAt: (pitch.find(e => e.m === "cancelScheduledValues") || {}).v,
     pitchSetAfter: attack && pitch.some(e => e.m === "setValueAtTime" && e.t === attack.t) };
   thief.I.dispose();
-  // The ducks, read from the music bus's own gain: the target in force at a moment, replayed from every call on it,
-  // cancels included. Sitting dips it, a win dips it further for a moment and comes back to the seated level, a mute
-  // and unmute while seated comes back seated too, and standing returns it to the free level.
   // This mock tests the filter in audible Hz, where the indoor cutoff must be above the outdoor target.
   sampleRate = 48000;
   const duckRun = fresh();
   sampleRate = 800;
-  const bus = duckRun.I.pools.triangles[0].pan.to.to, busCalls = [];
+  const bus = duckRun.I.pools.triangles[0].pan.to.to;
   duckRun.I.update(0, away);
-  watch = busCalls;
-  const levelAt = t => {
-    let kept = [];
-    for (const e of busCalls) {
-      if (e.p !== bus.gain) continue;
-      if (e.m === "cancelScheduledValues" || e.m === "cancelAndHoldAtTime") kept = kept.filter(k => k.t < e.v);
-      else kept.push(e);
-    }
-    let best = null;
-    for (const k of kept) if (k.t <= t && (!best || k.t >= best.t)) best = k;
-    return best ? best.v : bus.gain.value;
-  };
-  const duckNow = () => duckRun.ctx.currentTime;
-  // The bus's last ease: the time it starts, its target and how long it takes to come within 5% (three time constants).
-  const lastEase = () => { const e = busCalls.filter(c => c.p === bus.gain && c.m === "setTargetAtTime").pop(); return e && { t: e.t, v: e.v, over: +(e.c * 3).toFixed(6) }; };
   const distance = bus.to, filter = distance.to, stereo = filter.to;
   duckRun.I.update(1, {x:32,z:0,fx:0,fz:1});
   const nearLevel = distance.gain.last, nearPan = stereo.pan.last, nearTone = filter.frequency.last;
@@ -54484,35 +54456,7 @@ const pokerAudioChecks = (BL) => {
     stereo.to === channelNodes.music && nearLevel === .25 && nearPan > .8 && turnedPan < -.8 && Math.abs(nearTone - 1600) < 1e-6 &&
     farLevel > 0 && farLevel < nearLevel && farTone > 0 && farTone < nearTone && insideLevel === 1 && insidePan === 0 && insideTone === 22000,
     JSON.stringify({ nearLevel, nearPan, nearTone, turnedPan, farLevel, farTone, insideLevel, insidePan, insideTone }));
-  const free = levelAt(duckNow());
-  duckRun.I.setSeated(true);
-  const seated = levelAt(duckNow()), sitEase = lastEase();
-  frames(duckRun, 1);
-  duckRun.I.win();
-  const wonAt = duckNow(), won = levelAt(wonAt + 0.1), afterWin = levelAt(wonAt + 1.6), winReturn = lastEase();
-  frames(duckRun, 2);
-  mute(true);
-  const mutedSeated = levelAt(duckNow());
-  mute(false);
-  const afterMute = levelAt(duckNow());
-  duckRun.I.setSeated(false);
-  const stoodUp = levelAt(duckNow());
-  // Standing up while a win still holds: the dip holds to its end, then the music comes back to the free level, not the seated one.
-  duckRun.I.setSeated(true);
-  frames(duckRun, 1);
-  duckRun.I.win();
-  const overlapAt = duckNow();
-  frames(duckRun, 0.5);
-  duckRun.I.setSeated(false);
-  const overlap = { during: levelAt(duckNow()), after: levelAt(overlapAt + 1.6), back: lastEase() };
-  watch = null;
   duckRun.I.dispose();
-  const same = (a, b) => Math.abs(a - b) < 1e-9;
-  record("poker audio: sitting ducks the music over 0.6 s, a win dips it further and comes back 1.5 s later over 0.6 s, and standing mid-win comes back free",
-    seated < free && won < seated && afterWin === seated && stoodUp === free && mutedSeated === 0 && afterMute === seated
-      && sitEase.v === seated && same(sitEase.over, 0.6) && winReturn.v === seated && same(winReturn.t, wonAt + 1.5) && same(winReturn.over, 0.6)
-      && overlap.during === won && overlap.after === free && overlap.back.v === free && same(overlap.back.t, overlapAt + 1.5) && same(overlap.back.over, 0.6),
-    JSON.stringify({ free, seated, won, afterWin, mutedSeated, afterMute, stoodUp, sitEase, wonAt, winReturn, overlapAt, overlap }));
   record("poker room sound: a seal sounds on the room's own tone voices through the room bus, never the music's, and no retired cue is left",
     routes.gated === 1 && routes.buses.join() === "room" && routes.musicKept && routes.roomTones === 2 && routes.exported === 2 && gone.length === 2 + RETIRED.length, JSON.stringify({ ...routes, gone }));
   record("poker room sound: a cue finding its pool full is dropped as busy, gating no voice and cutting no envelope",

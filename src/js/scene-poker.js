@@ -292,7 +292,7 @@
   // whether it is ready to deal: with neither said, the five seconds and ready.
   const dealReady = i => { const d = gameTables[i].deal; if (!d || d.ready === undefined) return true; return typeof d.ready === "function" ? !!d.ready() : !!d.ready; };
   // The room's music and sound (poker-audio.js): where the visitor hears from, written in place each frame, the crowd's
-  // footfalls handed on to it, and whether a table's result may dip the music (not on the visit's first refresh).
+  // footfalls handed on to it, and whether a table's result may be celebrated on the floor (not on the visit's first refresh).
   let market = null, weather = null, sunrise = 0;
   let slots = null, slotGuests = null;
   let audio = null, cheers = false, gameCtx = null, unlistenBlock = null;
@@ -2722,9 +2722,7 @@
       seatedUi.show(own); if (own) seatedUi.setMode(seatView);
       refreshSeated();
     }
-    // (switching views mid-hand brings the sheet back, or puts it away, at once rather than on the table's next change)
-    hidePanels();
-    tableVoice(); audio.setSeated(focused);
+    tableVoice();
   };
   // Whose voices the visitor hears, every frame (so a zone change or a dropped link never leaves it behind): seated, their
   // table's at full; on their feet, the floor's and those of the players at the tables in reach (`HEAR_IN` of a table's
@@ -2944,8 +2942,8 @@
     }
   };
   // Each frame: the peek eased in and out, the near tables (with a margin so one at the edge does not flicker), their
-  // cards bent by whoever peeks (the visitor, a remote player by their pose's flag, a chair's own look on its turn), the turn markers
-  // over the acting heads of the near tables, and the HUD's countdown and press area. Allocates nothing.
+  // cards bent by whoever peeks (the visitor, a remote player by their pose's flag, a chair's own look on its turn), the turn marker
+  // over the acting head at the table the visitor sits at and plays, and the HUD's countdown and press area. Allocates nothing.
   const stepSeated = (dt, elapsed) => {
     if (seatedUi && seatTable >= 0 && gameTables[seatTable].deal.dealing !== seatDealing) refreshSeated();
     // There is a peek only while the visitor holds cards: dealt in, not folded, the hand not over, and a card landed in
@@ -2994,8 +2992,9 @@
           liftCards(i, j, heroBend[0], heroBend[1]);
         } else liftCards(i, j, live ? e * OTHERS_BEND : 0);
       }
+      // (only at the table the visitor sits at and plays: nowhere else, not even stood beside a held seat)
       const m = markers[i], turn = s.turn;
-      m.visible = turn >= 0 && !s.result;
+      m.visible = turn >= 0 && !s.result && seated && i === seatTable && !pendingStand;
       if (m.visible) {
         const T = pokerPlaces[i], seat = BL.pokerModels.SEATS[turn], f = figureAt(i, turn), h = f ? f.traits.height : 1;
         // Over the figure's own head (hair and hats too), else where a head of its height would be; coloured as the clock.
@@ -3396,8 +3395,6 @@
         const tail = (s.result.revealed ? R.DEAL.SHOW : R.DEAL.FOLD_WIN) + BL.pokerDeal.MUCK + BL.pokerDeal.SH_TIME;
         nextHand[i] = Math.max(nextHand[i], rest - tail + R.PACES[mine.pace || 0]);
       }
-      // A hand ending at the table the visitor sits at or watches, won or lost, dips the music, only when this visit saw it played.
-      if (cheers && was && (!was.result || was.hand !== s.hand) && (i === seatTable || panel.focused && i === selected)) audio.win();
     }
     chips.sync(i, s, was, calm);
     seatFigures(i, !was || calm);
@@ -3624,8 +3621,6 @@
     }
     return staged[i];
   };
-  // The table panel (2D) keeps the sheet out of the way while a hand plays; seated in 3D it stays, as it was left.
-  const hidePanels = () => hud.setPanelsHidden(seatTable >= 0 && session.tables[seatTable].playing && !in3d());
   // The visitor's chips, all of them, in the banner beside their Ooga: their seat's as the table shows it (a hand's pot only
   // once the dealer has given it) and the rest of their total, the server's for a signed-in player.
   // Chips at another table (another tab or device) are as last counted, and said to be.
@@ -3714,7 +3709,6 @@
     showChipTotal();
     for (let i = 0; i < TABLE_N; i++) shownList[i] = presented(i);
     shownStage = stageOf(selected);
-    hidePanels();
     panel.setPracticeRules(!session.live && seatTable >= 0 && seatTable === selected ? session.rules[seatTable] : null);
     panel.setLive(session.live ? { ...(session.live.fairness || { phase: "connecting" }), connection: session.live.connection, busy: session.live.busy,
       serverDeals: !!session.live.serverDeals, host: !!session.live.host, setup: session.live.setup, chips: session.live.purse,
@@ -5227,7 +5221,6 @@
     den.seated(seatedUi.shown);
     blackjack = BL.blackjackTable.create({ seatTab: on => den?.seated(on), takeInvite: ctx.takeChairInvite, dealerStep, tableAudio:panel, models: blackjackModels, places: blackjackPlaces, avatar, pilot, hud, camera, saved: savedChips, save: setChips,
       won: (i, name, amount, own) => {
-        if (own) audio.win();
         if (amount < 100) return;
         game.recordDenWin(own ? avatar.traits.display || name : name, amount, i, "blackjack");
         if(i<BL.blackjackRules.TABLES)room.hall.halving.award(i, BL.pokerModels.BLACKJACK);
@@ -5236,7 +5229,7 @@
         }
       },
       balanceChanged: showChipTotal, cashReturned: () => session.live?.refreshBank?.(),
-      sound: panel.tableSound, seatedAudio: on => audio.setSeated(on), calm: () => calm,
+      sound: panel.tableSound, calm: () => calm,
       allowed: (quiet = false, i = 0) => {
         if (onTrain()) { if (!quiet) hud.toast("Return to Station 21 before using a table."); return false; }
         if (seatTable >= 0 && !holding() || claim >= 0 || quickWait >= 0 || pendingStand || panel.focused || watching) { if (!quiet) hud.toast("Walk away from your poker table first."); return false; }
