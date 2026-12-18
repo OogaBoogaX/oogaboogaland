@@ -11570,7 +11570,7 @@ body[data-active-scene="dsb"] #destination-hud:disabled { opacity: 1; cursor: de
 /* While a game's title card is up its board and panels wait behind it, and come back when it closes. */
 .race:has(> [data-intro]:not([hidden])) .garage,
 .race:has(> [data-intro]:not([hidden])) .panel-edge,
-#poker:has(> [data-intro]:not([hidden])) .poker-return,
+#poker:has(> [data-intro]:not([hidden])) .poker-seat-card,
 #poker:has(> [data-intro]:not([hidden])) .poker-focus {
   visibility: hidden;
 }
@@ -14089,8 +14089,11 @@ body:is([data-poker-seated-3d], :has(#blackjack-panel:not([hidden]))) .sheet[dat
   body:is([data-poker-seated-3d], :has(#blackjack-panel:not([hidden]))) .sheet[data-dock="right"][data-sized="true"] { max-height: none; }
   .poker-players-list { max-height: max(46px, calc(28px * var(--rk) * 7 / 5 + 8px), var(--poker-rail-h, min(450px, calc(100dvh - 272px - var(--poker-actions-h, 212px) - var(--safe-top, 0px) - var(--safe-bottom, 0px))))); }
 }
+/* A phone held upright stacks them across the width, joined the same way: no gap, square corners where they meet. */
 @media (max-width: 560px) {
-  body:has(.sheet[data-dock="bottom"]:not([hidden])) #poker .poker-seated:has(.poker-seated-actions:not([hidden])) .poker-seated-own { --own-foot: calc(53px + var(--poker-actions-h, 212px) + 24px + var(--safe-bottom, 0px)); }
+  #poker .poker-seated:has(> .poker-seated-actions:not([hidden])) > .poker-seated-own { --own-foot: calc(12px + var(--poker-actions-h, 212px) + var(--safe-bottom, 0px)); border-bottom-left-radius: 0; border-bottom-right-radius: 0; }
+  body:not([data-poker-seated-table]) #poker .poker-seated:has(> .poker-seated-own) > .poker-seated-actions { border-top-left-radius: 0; border-top-right-radius: 0; border-top-color: #ffffff12; }
+  body:has(.sheet[data-dock="bottom"]:not([hidden])) #poker .poker-seated:has(> .poker-seated-actions:not([hidden])) > .poker-seated-own { --own-foot: calc(53px + var(--poker-actions-h, 212px) + var(--safe-bottom, 0px)); }
 }
 /* The top corners are free now, so on a phone or a short screen the between-hands card starts just under the banner and
    scrolls past the room it has: over the visitor's hand on a phone held upright (220px for it and the tab rail), and
@@ -14257,9 +14260,30 @@ body[data-poker-seated-table] #poker .poker-seated-actions:has(> .poker-seated-d
 }
 /* Seated in 3D the way back to the table only repeats what the seat shows, so it stands aside. */
 body[data-poker-seated-3d] #poker .poker-return { display: none; }
-/* A held seat's Give up seat, under Your seat (scene-poker.js `heldClock`). */
-#poker .poker-give-up { position: absolute; right: max(12px,var(--safe-right)); top: calc(134px + var(--safe-top)); padding: 6px 10px; font-size: 12px; pointer-events: auto; }
-#poker .poker-give-up[hidden] { display: none; }
+/* A held seat's card, in place of Your seat while its Ooga walks (scene-poker.js `heldClock`): the time left inside a ring
+   that runs down (`--held`, the share of the hold left), Sit back and Give up beside it. */
+@property --held { syntax: "<number>"; inherits: false; initial-value: 1; }
+#poker[data-seat-held] .poker-return { display: none; }
+#poker .poker-held { display: grid; grid-template-columns: auto 1fr; gap: 12px; align-items: center; width: 270px; max-width: calc(100vw - 24px); box-sizing: border-box; padding: 12px; border: 1px solid var(--ui-edge); border-radius: var(--ui-r); background: var(--ui-glass); color: var(--pk-text); pointer-events: auto; }
+#poker .poker-held[hidden] { display: none; }
+.poker-held-ring { width: 58px; height: 58px; border-radius: 50%; display: grid; place-items: center; background: conic-gradient(var(--pk-accent) calc(var(--held) * 360deg), color-mix(in srgb, var(--pk-text) 10%, transparent) 0); transition: --held 1s linear; }
+.poker-held-ring b { width: 48px; height: 48px; border-radius: 50%; display: grid; place-items: center; background: #141a17; color: var(--pk-bright); font-size: 13px; font-weight: 750; font-variant-numeric: tabular-nums; }
+.poker-held-text strong { display: block; font-size: 13px; font-weight: 700; }
+.poker-held-text small { display: block; margin: 2px 0 8px; color: var(--pk-muted); font-size: 11px; }
+.poker-held-buttons { display: flex; gap: 6px; }
+#poker .poker-held-buttons button { min-height: 32px; padding: 0 10px; border-radius: var(--ui-r-btn); font-size: 12px; font-weight: 700; }
+#poker .poker-held-back { border: 1px solid var(--pk-accent); background: var(--pk-accent); color: var(--pk-ink); }
+#poker .poker-give-up { border: 1px solid color-mix(in srgb, var(--pk-text) 16%, transparent); background: transparent; color: #ffb4a4; }
+#poker .poker-give-up:hover { border-color: #ff8c72; background: #ff8c721f; }
+/* On a small phone the card slims down: a smaller ring, the title over the two buttons, no second line. */
+@media (max-width: 560px), (max-height: 500px) {
+  #poker .poker-held { width: auto; gap: 9px; padding: 8px 10px 8px 8px; }
+  .poker-held-ring { width: 44px; height: 44px; }
+  .poker-held-ring b { width: 36px; height: 36px; font-size: 11px; }
+  .poker-held-text strong { margin-bottom: 5px; font-size: 12px; }
+  .poker-held-text small { display: none; }
+  #poker .poker-held-buttons button { min-height: 36px; padding: 0 12px; }
+}
 #poker .poker-primary { background: linear-gradient(120deg, var(--pk-bright), var(--pk-accent)); color: var(--pk-ink); border-color: var(--pk-bright); font-weight: 750; }
 /* One filled button a screen: beside Sit down, Open table is an ordinary one. */
 #poker .poker-carry-actions > .poker-primary:not([hidden]) ~ .poker-primary { color: var(--pk-text); background: color-mix(in srgb, var(--pk-text) 6%, transparent); border-color: color-mix(in srgb, var(--pk-text) 16%, transparent); }
@@ -14269,7 +14293,10 @@ body[data-poker-seated-3d] #poker .poker-return { display: none; }
 .poker-mode-picker span { display: block; font-size: 15px; font-weight: 700; }
 .poker-mode-picker small { display: block; font-size: 11px; margin-top: 5px; font-weight: 400; }
 .poker-mode-note { color: var(--pk-muted); font-size: 11px; margin: 10px 0 22px; }
-#poker .poker-return { position: absolute; right: max(12px,var(--safe-right)); top: calc(76px + var(--safe-top)); padding: 8px 12px; border-color: var(--pk-accent); text-align: left; background: var(--pk-soft); }
+/* Your seat, top right while away from it, or a held seat's card in its place (`.poker-held`): tight under the buttons
+   at the top, as far under them and in from the right as they stand from the screen's edges (`--banner-foot`, `--ui-gap`). */
+#poker .poker-seat-card { position: absolute; right: calc(var(--ui-gap, 6px) + var(--safe-right)); top: var(--banner-foot, calc(56px + var(--safe-top))); display: grid; justify-items: end; pointer-events: none; }
+#poker .poker-return { padding: 8px 12px; border-color: var(--pk-accent); text-align: left; background: var(--pk-soft); }
 .poker-return span, .poker-return small { display: block; }
 .poker-return span { font-size: 13px; font-weight: 700; }
 .poker-return small { margin-top: 4px; color: var(--pk-muted); font-size: 11px; }

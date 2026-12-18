@@ -2113,8 +2113,16 @@
       </div>
     </dialog>
     <div id="poker" data-scene="poker" hidden>
-      <button type="button" class="poker-return" data-poker="return" data-poker-action="return" hidden><span data-poker="return-label">Back to your table</span><small data-poker="floor-turn"></small></button>
-      <button type="button" class="poker-give-up" data-poker="give-up" data-poker-action="give-up" hidden>Give up seat</button>
+      <div class="poker-seat-card">
+        <button type="button" class="poker-return" data-poker="return" data-poker-action="return" hidden><span data-poker="return-label">Back to your table</span><small data-poker="floor-turn"></small></button>
+        <div class="poker-held" data-poker="held" hidden>
+          <div class="poker-held-ring" data-poker="held-ring" aria-hidden="true"><b data-poker="held-clock"></b></div>
+          <div class="poker-held-text">
+            <strong data-poker="held-title">Seat held</strong><small>Sitting out while you walk</small>
+            <div class="poker-held-buttons"><button type="button" class="poker-held-back" data-poker-action="return">Sit back</button><button type="button" class="poker-give-up" data-poker="give-up" data-poker-action="give-up">Give up</button></div>
+          </div>
+        </div>
+      </div>
       <div id="roller-warning" hidden>
         <svg aria-hidden="true" viewBox="0 0 48 44" fill="currentColor">
           <path fill-rule="evenodd" d="M20.5 4a4 4 0 0 1 7 0l19 33a4 4 0 0 1-3.5 6H5a4 4 0 0 1-3.5-6zM21 14l1 14h4l1-14zm3 17a3 3 0 1 0 0 6 3 3 0 1 0 0-6"/>

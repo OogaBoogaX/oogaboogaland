@@ -1250,8 +1250,10 @@ Ember Den, the table goes back to the practice tables' own rules and NPCs.
 **Stand up** at a live table offers **Sit out and walk around**: the seat and its
 chips are held for 10 minutes (a hand under way is checked or folded at once) while
 the Ooga walks the Ember Den, blackjack included, however long the page is away from
-the table. **Your seat** at the top right counts the time down, with **Give up seat**
-under it; Return, or Space at the chair, sits back down still sitting out. Stand up
+the table. In place of **Your seat** at the top right, a card counts the time down
+inside a ring, with **Sit back** and **Give up** beside it (smaller on a small phone),
+and the seat's ghost wears the same time over its head for everyone signed in to
+see; Sit back, or Space at the chair, sits back down still sitting out. Stand up
 while already sitting out walks off with the seat held, nothing asked. Ten minutes
 on, the seat is let go and its chips go back to the player's total.
 
@@ -1435,7 +1437,8 @@ round: about half the time before the flop and about one time in seven on a
 later street, never while the hand is still being dealt, and never under
 reduced motion. It lasts 2 seconds and is let go the moment the seat acts. The
 visitor and signed-in players peek only when they choose to (Peek, or Space
-held). Whoever peeks, both fists go to the pair where it bends and the near
+held); on a small phone the rail shows the visitor their cards as they land, with
+no peek. Whoever peeks, both fists go to the pair where it bends and the near
 half of each card curls up toward its player, face down: the faces are printed
 under the curled half on the visitor's own cards only, so every other page and
 every other seat sees paper there. In first person the view ducks in over the

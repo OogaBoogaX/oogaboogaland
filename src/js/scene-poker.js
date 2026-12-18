@@ -799,13 +799,14 @@
   // A seat sitting out, held while its Ooga walks the Ember Den (`away`).
   const holding = () => seatTable >= 0 && session.away === seatTable && !seated && !panel.focused;
   // The time left on a held seat, under its Your seat button, written as the second changes (-2 not told yet).
-  let heldShown = -1;
+  // (its bar as a share of the longest time left seen in this hold, so the length of a hold stays the server's)
+  let heldShown = -1, heldFull = 0;
   const heldClock = () => {
     const live = session.live, on = holding() && !!live;
     const left = !on ? -1 : live.releaseAt > 0 ? Math.max(0, Math.ceil(live.releaseAt - live.now())) : -2;
     if (left === heldShown) return;
-    heldShown = left;
-    panel.held(left === -1 ? "" : left === -2 ? "Sitting out · seat held" : `Sitting out · held ${(left / 60) | 0}:${String(left % 60).padStart(2, "0")}`);
+    heldShown = left; heldFull = left < 0 ? 0 : Math.max(heldFull, left);
+    panel.held(left === -1 ? "" : left === -2 ? "–:––" : `${(left / 60) | 0}:${String(left % 60).padStart(2, "0")}`, left < 0 || !heldFull ? 1 : left / heldFull);
   };
   const facedChair = () => {
     const i = nearbyTable();
@@ -3485,35 +3486,25 @@
       c.restore();
     }
   };
-  // The time left on each held seat, over its player's Ooga as it walks the Ember Den, for everyone signed in to see
-  // (the visitor's own over its head, unless they look out of its eyes; another's over its nameplate). The text is
+  // The time left on each held seat, over the ghost keeping its chair while its player walks the Ember Den, for everyone
+  // signed in to see (the visitor's own too, so it reads where the seat is, not over the Ooga walking off). The text is
   // written again only as the second changes.
-  const HELD_AT = { x: 0, y: 0 }, heldText = [], heldLeft = [];
-  let heldRec = null;
-  const seekRec = rec => { if (rec.login === seek) { const b = remotes.body(rec.id); if (b && b.root.visible) heldRec = rec; } };
+  const heldText = [], heldLeft = [];
   const drawHeld = (c, project) => {
     if (salon >= 0 && !roofLevel() || !session.live || !session.live.serverDeals) return;
     const now = session.live.now();
     for (let k = 0; k < CHAIRS; k++) {
-      const s = snapshots[(k / 9) | 0], p = s && s.seats[k % 9];
-      if (!p || p.bot || !(p.heldUntil > 0)) continue;
-      let x, y;
-      if (p.id === HERO) {
-        if (seated || pilot.view === "first-person") continue;
-        const r = avatar.root.position, at = project(r.x, r.y - (avatar.baseY || 0) + (avatar.bodyHeight || 1.4) + 0.35, r.z);
-        if (!at) continue;
-        x = at.x; y = at.y;
-      } else {
-        if (!p.login) continue;
-        seek = p.login; heldRec = null; BL.net.remotes.forEach(seekRec);
-        if (!heldRec || !remotes.plateTop(heldRec.id, HELD_AT)) continue;
-        x = HELD_AT.x; y = HELD_AT.y - 16;
-      }
+      const i = (k / 9) | 0, j = k % 9, s = snapshots[i], p = s && s.seats[j];
+      if (!p || p.bot || !(p.heldUntil > 0) || !onGamingFloor(i)) continue;
+      const a = gameTables[i].actors[j];
+      if (!a || !a.ghost) continue;
+      const T = pokerPlaces[i], at = project(T.x + a.root.position.x, (T.y || 0) + NOTE_Y, T.z + a.root.position.z);
+      if (!at) continue;
       const left = Math.max(0, Math.ceil(p.heldUntil / 1000 - now));
       if (left !== heldLeft[k]) { heldLeft[k] = left; heldText[k] = `Seat held ${(left / 60) | 0}:${String(left % 60).padStart(2, "0")}`; }
       c.save();
       c.font = STARTING_FONT; c.textAlign = "center"; c.textBaseline = "middle";
-      const w = c.measureText(heldText[k]).width + 16, cx = Math.round(x), cy = Math.round(y);
+      const w = c.measureText(heldText[k]).width + 16, cx = Math.round(at.x), cy = Math.round(at.y);
       c.fillStyle = "rgba(20,40,32,0.86)"; c.fillRect(cx - w / 2, cy - 12, w, 24);
       c.fillStyle = "#f4dda2"; c.fillText(heldText[k], cx, cy);
       c.restore();
@@ -6338,7 +6329,7 @@
     slots?.dispose();slots=null;
     galleryLifts?.dispose();galleryLifts=null;
     journey?.dispose();journey=null;
-    ghostTwins.clear(); heldText.length = heldLeft.length = 0; heldRec = null;
+    ghostTwins.clear(); heldText.length = heldLeft.length = 0;
     stopTableObserver(); blackjack.dispose(); blackjack = null;
     for (const t of room.blackjack) t.agent.dispose();
     visit++; pendingLive?.dispose(); pendingLive = null;

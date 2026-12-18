@@ -842,7 +842,8 @@
       by("seat-count").textContent = `${s.seats.filter(Boolean).length} / ${R.SEATS} seated`;
       by("private-label").textContent = own ? "YOUR HAND" : "WATCHING THE TABLE";
       by("return").hidden = focused || !viewer; by("return").disabled = pendingStand;
-      by("return-label").textContent = index === BL.pokerTableHud.ROOM ? "Your seat · " + themes[index][0] : `Your seat · Table ${String(index + 1).padStart(2, "0")}`;
+      const place = index === BL.pokerTableHud.ROOM ? themes[index][0] : `Table ${String(index + 1).padStart(2, "0")}`;
+      by("return-label").textContent = "Your seat · " + place; by("held-title").textContent = "Seat held · " + place;
       by("floor-turn").textContent = heldText || (pendingStand ? "Leaving when the live hand settles" : blocked ? live?.connection === "failed" ? "Reconnect to recover your seat" : "Waiting for the table to confirm…" : legal ? "Your turn — return to act" : own?.folded ? "You folded · the hand continues" : own?.stack === 0 && own.inHand ? "All in · waiting for the result" : idle ? "Ready for the next hand" : "Your seat is waiting for you");
       el.dataset.yourTurn = String(!!legal && !paused && !pendingStand && !blocked);
       by("pot-label").textContent = s.result ? "LAST POT" : "TOTAL POT";
@@ -1226,10 +1227,12 @@
       },
       // The seat menu for a chair tapped in the seated 3D view (scene-poker.js `onChairUp`), where it offers a change of seats.
       seatMenu(seat) { if (movable(seat)) openSheet("seat", seat, true); },
-      // A held seat's line under Your seat (scene-poker.js `heldClock`), with Give up seat beside it; "" for none.
-      held(text) {
-        heldText = text; by("give-up").hidden = !text;
-        if (text) by("floor-turn").textContent = text;
+      // A held seat's card in place of Your seat (scene-poker.js `heldClock`): the time left inside a ring run down to `frac`
+      // of the hold, with Sit back and Give up; "" for none.
+      held(text, frac) {
+        heldText = text; by("held").hidden = !text; el.toggleAttribute("data-seat-held", !!text);
+        if (!text) return;
+        by("held-clock").textContent = text; by("held-ring").style.setProperty("--held", frac);
       }, actions, get autoRefill() { return autoRefill.checked; }, get autoTopUp() { return autoTopUp.checked; }, get topTo() { return topTo; }, get rulesOpen() { return rulesDialog.open; }, openTools: () => openSheet("history", -1, true), dockTools, undockTools, get chipStyle() { return chipStyle; }, showChairPlayer, get chairView(){return chairView;}, get chairYaw(){return chairYaw;}, get chairPitch(){return chairPitch;}, update, countdown, clock, setPre, requestWalk, setFocused, setLive, setPracticeRules, closeRules() { if (rulesDialog.open) rulesDialog.close(); }, setDealer, setEmoteAvailable, closeEmoteMenu, showEmote, carry, nowPlaying, openMusic, get musicOpen() { return musicDialog.open; }, setConnecting(value) { viewBusy = !!value; setLive(live); }, notice: noticeText, get focused() { return focused; }, dispose() {
       if (leaveDialog.open) leaveDialog.close(); if (rulesDialog.open) rulesDialog.close(); closeSheet(); phone.removeEventListener("change",seatButtons); sheet.removeEventListener("cancel",cancelSheet); rulesDialog.removeEventListener("cancel", cancelRules); rulesStart.removeEventListener("input", pickStart);
       look.removeEventListener("pointerdown",lookStart);look.removeEventListener("pointermove",lookMove);
