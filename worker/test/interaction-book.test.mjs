@@ -39,7 +39,7 @@ test("contract: either arrival order gives the same winner to both owners and a 
     assert.deepEqual(result, { ok: true, slot: 0, holder: first, version: 1 });
     assert.equal(send(grab(loser)).code, "version");
     wake();
-    assert.deepEqual(send(grab(winner)), result);
+    assert.deepEqual(send(grab(winner)), { ...result, replay: true });
     assert.equal(send({ ...grab(winner), slot: 1 }).code, "reused");
     assert.equal(send({ ...grab(winner), slot: 1, action: 2 }).code, "occupied");
     assert.equal(send({ ...grab(loser), op: "release", version: 1, action: 2 }).code, "holder");
@@ -61,7 +61,7 @@ test("rule: only the committed owner can recover a receipt, release or act at a 
   assert.equal(send(q).code, "owner");
   assert.equal(send(grab(a)).code, "owner");
   a.awaiting = false;
-  assert.deepEqual(send(grab(a)), result);
+  assert.deepEqual(send(grab(a)), { ...result, replay: true });
   const release = { ...grab(a), op: "release", version: 1, action: 2 };
   assert.equal(send(release).code, "step");
   Object.assign(frame.actors.get(a.id), a);
@@ -102,4 +102,71 @@ test("contract: failing the receipt write rolls the prop back too", () => {
   assert.equal(read().version, 0);
   db.exec("drop trigger fault");
   assert.equal(send(grab(a)).version, 1);
+});
+
+function encounter() {
+  const f = fixture(), { a, b, frame } = f;
+  const actor = frame.actors.get(a.id), target = frame.actors.get(b.id);
+  actor.x = 0;
+  target.before = { ...target, z: -1 };
+  target.z = 1;
+  const duel = { id: 11, a: a.id, b: b.id, at: 8000 };
+  const request = { ...a, action: 1, op: "shot", duel: duel.id, target: b.id, step: frame.step };
+  const path = { ...request, firedAt: 9900, from: { x: 0, y: 1, z: 0 }, to: { x: 4, y: 1, z: 0 } };
+  frame.duels = new Map([[duel.id, duel]]);
+  frame.shots = new Map([[a.id, path]]);
+  return { ...f, request, path, duel, target };
+}
+
+test("contract: moving target crosses between samples, and only one shot receipt survives a handoff", () => {
+  const { a, frame, request, send, wake } = encounter();
+  let traces = 0;
+  frame.clear = (from, to, at) => {
+    traces++;
+    return at > 0.4 && at < 0.5;
+  };
+  const hit = send(request);
+  assert.deepEqual(hit, { ok: true, by: 1, target: 2, duel: 11, step: 7, action: 1, kind: "shot" });
+  wake();
+  Object.assign(a, { owner: 2, generation: 2, action: 1 });
+  for (let i = 0; i < 2; i++) assert.equal(send(request).code, "owner");
+  const retry = { ...request, owner: 2, generation: 2 };
+  assert.deepEqual(send(retry), { ...hit, replay: true });
+  Object.assign(frame.actors.get(a.id), a);
+  assert.equal(send({ ...retry, action: 2 }).code, "projectile");
+  assert.equal(traces, 1);
+});
+
+test("rule: a reported hit cannot bypass consent, countdown, expiry, body, pose or projectile authority", () => {
+  for (const change of [
+    f => f.frame.duels.clear(),
+    f => f.duel.b = 3,
+    f => f.duel.at = 10001,
+    f => { f.frame.at += 180000; f.a.expiresAt = f.b.expiresAt = f.frame.at + 1000; },
+    f => f.b.state = "held",
+    f => f.b.generation++,
+    f => f.target.before.generation++,
+    f => f.b.body = f.target.body = f.target.before.body = "gorilla:test",
+    f => f.path.action++,
+    f => f.path.generation++,
+    f => f.path.firedAt = 7999,
+    f => f.frame.shots.clear()
+  ]) {
+    const f = encounter();
+    change(f);
+    assert.equal(f.send({ ...f.request, hit: true, damage: 100 }).ok, false, String(change));
+  }
+});
+
+test("rule: no contact through walls, above the head, or across paths at different times", () => {
+  for (const change of [
+    f => f.frame.clear = () => false,
+    f => f.path.from.y = f.path.to.y = 3,
+    f => f.target.before.z = -4,
+    f => { f.path.from.y = 0; f.path.to.y = 8; }
+  ]) {
+    const f = encounter();
+    change(f);
+    assert.equal(f.send(f.request).code, "miss");
+  }
 });
