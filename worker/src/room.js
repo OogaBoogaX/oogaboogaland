@@ -1981,11 +1981,11 @@ export class Room extends DurableObject {
     if (!this.dirty) return;
     this.dirty = false;
     this.inspect.count("snapshots");
+    const all = [...this.players.values()];
     if (this.capacity > MAX_PLAYERS) {
-      (this.venueMotion ??= venueMotion(this)).deliver();
+      (this.venueMotion ??= venueMotion(this)).deliver(all);
       return;
     }
-    const all = [...this.players.values()];
     if(this.aquarium && all.some(p=>p.suite)){
       // One encoding per occupied table (plus the public gallery). Never
       // send a pose, jetpack, pet or animation across these boundaries.

@@ -20,9 +20,9 @@ export function venueMotion(room) {
     views.delete(p);
   }
 
-  function collect() {
+  function collect(all) {
     const groups = new Map();
-    for (const p of room.players.values()) {
+    for (const p of all) {
       const key = audience(p);
       let row = sources.get(p);
       if (!row) {
@@ -45,10 +45,10 @@ export function venueMotion(room) {
     return groups;
   }
 
-  function deliver() {
+  function deliver(all) {
     const tick = ++totals.ticks;
     let owed = false;
-    for (const [key, group] of collect()) {
+    for (const [key, group] of collect(all)) {
       // Reuse encodings for adjacent listeners receiving exactly the same
       // rows. Nothing serialized crosses a tick or an audience boundary.
       let encoded = null;
