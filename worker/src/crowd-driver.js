@@ -1,6 +1,7 @@
 // Trusted generator loop adapter. Only private Room stubs can open sockets.
 // No public URL, login, identity or ticket leaves the isolated bindings.
 import { watchLease } from "./crowd-budget.js";
+import { fixtureMedia } from "./crowd-media.js";
 import { CROWD_ORIGIN } from "./crowd-fixtures.js";
 
 const encoder = new TextEncoder();
@@ -8,7 +9,7 @@ export function fixtureDriver(controller, rooms, firstLease, micros) {
   if (!Number.isSafeInteger(micros) || micros < 0 || typeof rooms?.getByName !== "function")
     throw new Error("Invalid generator configuration");
   const { run, machine, first, end } = firstLease;
-  const peers = new Map();
+  const peers = new Map(), media = new Set();
   let meter, lease, busy = false, ended = false;
   let opened = 0, closed = 0, frames = 0, bytes = 0, welcomes = 0;
 
@@ -34,6 +35,7 @@ export function fixtureDriver(controller, rooms, firstLease, micros) {
         next.first < 0 || next.end > 1000 || next.end <= next.first || next.serial <= (lease?.serial || 0))
       throw new Error("Invalid lease");
     lease = next;
+    media.clear();
     meter = watchLease(lease);
     const signal = meter.signal;
     if (signal.aborted) throw new Error("Expired lease");
@@ -95,6 +97,11 @@ export function fixtureDriver(controller, rooms, firstLease, micros) {
 
   return {
     advance, stop,
+    async audio(slot, options) {
+      if (ended || busy || !peers.has(slot) || media.has(slot) || !options) return null;
+      media.add(slot);
+      return fixtureMedia(lease, meter, slot, options);
+    },
     send(slot, text) {
       if (ended || busy || typeof text !== "string" || text.length > 16384 || !peers.has(slot)) return false;
       const n = encoder.encode(text).byteLength;

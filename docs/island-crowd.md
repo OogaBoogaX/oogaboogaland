@@ -153,6 +153,23 @@ records to public authentication.
 
 The driver charges UTF-8 bytes and frames before each send and stops the group on
 failed renewal or socket loss. Count controller, upgrade and cleanup traffic separately.
+A browser-capable trusted host can request `driver.audio(slot, {publish, listen,
+reserve, broker})` once per leased slot. The host must supply the private isolated
+signaling broker and a conservative full-slice reservation in frames, bytes and
+microdollars. Charge it before offering SDP. A receiving slot can request up to
+64 approved source slots. The broker must separately verify all permissions and
+lease expiry, answer with the exact run, machine, serial and slot and fence late
+answers when closed. Keep SDP out of logs. No broker is attached here.
+
+The WebRTC adapter creates a generated tone per publisher with a silent initial
+track, no microphone and no speaker connection. Use `speak(true)` for a burst and
+`sample()` for aggregate live and matching spectral peaks. Peak checks alone do
+not certify audio quality or isolation. Stop the peer, tracks and audio graph on
+expiry, cancellation or lease retirement. Recreate only after the next grant.
+These short slices do not demonstrate seamless long-call renewal. Provider metering
+and independent cleanup remain mandatory. In local checks the browser interfaces
+are stand-ins and no real audio, peer traffic or signaling leaves the process.
+
 The focused Node check exercises the actual Room class with paired in-memory sockets.
 It opens no listener and uses no provider. This small test proves admission and lease
 handling only. The full distributed motion check below exercises separate components.

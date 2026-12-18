@@ -606,6 +606,82 @@ test("contract: only a fenced, empty directory and two complete physical and mot
   assert.deepEqual(selective.venues, ["dsb-studio", "timechain-sphere"]);
 });
 
+test("contract: leased synthetic WebRTC uses no microphone, charges before negotiation and closes on retirement", async t => {
+  const { fixtureMedia } = await import("../src/crowd-media.js");
+  const h = host(t);
+  await h.post("start");
+  const first = await h.reserve(ask(0)), meter = watchLease(first);
+  t.after(() => meter.cancel());
+  let closed = 0, peers = 0, oscillator, sent, ended;
+  const wires = [], track = () => ({ kind: "audio", readyState: "live", stop() { this.readyState = "ended"; } });
+  const node = () => ({ connect(n) { return n; }, disconnect() {} });
+  const browser = {
+    MediaStream: class {},
+    AudioContext: class {
+      sampleRate = 48000;
+      currentTime = 0;
+      async resume() {}
+      async close() { closed++; }
+      createOscillator() { return oscillator = { ...node(), frequency: {}, start() {}, stop(t) { ended = t; } }; }
+      createGain() { return { ...node(), gain: {} }; }
+      createMediaStreamDestination() { return { ...node(), stream: { getAudioTracks: () => [sent = track()] } }; }
+      createMediaStreamSource() { return node(); }
+      createAnalyser() { return { ...node(), frequencyBinCount: 4096, getFloatFrequencyData(b) {
+        b.fill(-Infinity);
+        b[55] = -12;
+      } }; }
+    },
+    RTCPeerConnection: class {
+      iceGatheringState = "complete";
+      constructor() { peers++; }
+      addTransceiver(source, opts) {
+        const t = { source, ...opts };
+        wires.push(t);
+        return t;
+      }
+      async createOffer() { return { sdp: "test-offer" }; }
+      async setLocalDescription(offer) { this.localDescription = offer; }
+      async setRemoteDescription() {
+        for (const transceiver of wires) if (transceiver.direction === "recvonly")
+          this.ontrack({ transceiver, track: track() });
+      }
+      close() { peers--; }
+    }
+  };
+  for (const [key, stub] of Object.entries(browser)) {
+    const prior = Object.getOwnPropertyDescriptor(globalThis, key);
+    globalThis[key] = stub;
+    t.after(() => { if (prior) Object.defineProperty(globalThis, key, prior); else delete globalThis[key]; });
+  }
+  const releases = [], reserve = { frames: 1, bytes: 2048, micros: 100 };
+  const broker = { environment: "crowd-staging", answer: q => ({ ...q, sdp: "test-answer" }),
+    close: key => releases.push(key) };
+  const request = { publish: true, listen: [1], reserve, broker };
+  for (const fields of [{ broker: { ...broker, environment: "production" } }, { listen: [0] },
+    { reserve: want, listen: [200] }, { reserve: { ...reserve, micros: 999999 } }])
+    assert.equal(await fixtureMedia(first, meter, 0, { ...request, ...fields }), null);
+  assert.equal(peers, 0);
+  const call = await fixtureMedia(first, meter, 0, request);
+  assert.equal(oscillator.frequency.value, 300);
+  assert.equal(ended, 10);
+  assert.equal(sent.enabled, false);
+  assert.ok(call.speak(true));
+  assert.deepEqual(call.sample(), { expected: 1, received: 1, matching: 1, publishing: true });
+  assert.deepEqual(meter.retire().used, reserve);
+  await Promise.resolve();
+  assert.equal(peers, 0);
+  assert.equal(closed, 1);
+  assert.equal(sent.readyState, "ended");
+  assert.equal(releases[0].serial, first.serial);
+  assert.equal(call.speak(true), false);
+  const silent = await h.reserve(ask(40)), observer = watchLease(silent);
+  t.after(() => observer.cancel());
+  assert.equal(await fixtureMedia(silent, observer, 200, request), null);
+  broker.answer = q => ({ ...q, serial: first.serial });
+  assert.equal(await fixtureMedia(silent, observer, 200, { ...request, publish: false }), null);
+  assert.equal(peers, 0);
+});
+
 // Exercise the real Worker Room and protocol. The host only supplies Worker
 // globals, generated JSON module handling and paired in-memory WebSockets.
 test("contract: private generator sockets use real Room admission, body claims, movement, renewal and expiry", async t => {
