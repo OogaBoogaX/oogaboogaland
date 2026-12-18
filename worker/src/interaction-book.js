@@ -57,22 +57,84 @@ function shot(q, p, actor, current, frame, now) {
 }
 
 export class InteractionBook {
-  constructor(storage) {
+  constructor(storage, movement = null) {
+    if (movement && movement.storage !== storage) throw new Error("Movement and effects need the same transaction");
+    this.movement = movement;
     this.storage = storage;
     const sql = storage.sql;
     sql.exec(`create table if not exists prop (
       slot integer primary key, version integer not null, holder integer unique, session text, until integer)`);
     sql.exec(`create table if not exists last_action (
       id integer primary key, session text not null, action integer not null, request text not null, result text not null)`);
+    sql.exec(`create table if not exists encounter (
+      id integer primary key, until integer not null, state text not null)`);
+    sql.exec("create index if not exists encounter_due on encounter(until)");
+  }
+
+  // Trusted accepted duel, never received from a player. Preserve the consent boundary across
+  // owner changes but never transfer it to a replacement tab. A repeated start cannot reset HP.
+  start(d, now) {
+    if (!this.movement || !positive(d?.id) || !positive(d.a) || !positive(d.b) || d.a === d.b ||
+        !serial(now) || !serial(d.at) || d.at < now || d.at > now + R.COUNTDOWN_MS) return false;
+    return this.storage.transactionSync(() => {
+      const a = this.movement.current(d.a), b = this.movement.current(d.b);
+      if (!active(a, a, now) || !active(b, b, now) || !a.body || !b.body ||
+          a.body.startsWith("gorilla:") || b.body.startsWith("gorilla:")) return false;
+      const sql = this.storage.sql;
+      sql.exec("delete from encounter where until<=?", now);
+      if (sql.exec("select count(*) as n from encounter").toArray()[0].n >= 512) return false;
+      const side = p => ({ id: p.id, session: p.session, hp: R.HP, tokens: R.HIT_BURST, last: d.at });
+      const state = JSON.stringify({ at: d.at, sides: [side(a), side(b)], revision: 0 });
+      return sql.exec("insert or ignore into encounter values (?,?,?) returning id", d.id, d.at + R.MAX_MS, state).toArray().length === 1;
+    });
+  }
+
+  // Isolated encounter owner. Apply only a verified contact, inside the receipt transaction.
+  // Never publish an effect until commit. The live Room continues to own its separate duels.
+  #hit(hit, frame, now) {
+    const sql = this.storage.sql;
+    const row = sql.exec("select state from encounter where id=? and until>?", hit.duel, now).toArray()[0];
+    if (!row) return fail("duel");
+    const d = JSON.parse(row.state);
+    if (d.at !== frame.duels.get(hit.duel).at || d.sides.some(p => !p.hp || frame.actors.get(p.id)?.session !== p.session))
+      return fail("duel");
+    const actor = d.sides.find(p => p.id === hit.by), other = d.sides.find(p => p.id === hit.target);
+    if (!actor || !other || now < actor.last) return fail("duel");
+    actor.tokens = Math.min(R.HIT_BURST, actor.tokens + (now - actor.last) * R.HIT_HZ / 1000);
+    if (actor.tokens < 1) return fail("rate");
+    actor.tokens--;
+    actor.last = now;
+    other.hp = Math.max(0, other.hp - R.DAMAGE.shot);
+    d.revision++;
+    sql.exec("update encounter set state=? where id=?", JSON.stringify(d), hit.duel);
+    return { ...hit, revision: d.revision, hp: d.sides.map(p => p.hp), defeated: other.hp === 0 };
+  }
+
+  // Run on directory cleanup, even when no one is moving. Release only permanently lost
+  // sessions. Holds and same-session transfers preserve their action watermarks.
+  sweep(now) {
+    if (!this.movement || !serial(now)) throw new Error("Missing authoritative cleanup clock");
+    this.storage.transactionSync(() => {
+      const sql = this.storage.sql;
+      sql.exec("delete from encounter where until<=?", now);
+      sql.exec("update prop set holder=null,session=null,until=null,version=version+1 where until<=?", now);
+      const people = sql.exec("select id,session from last_action union select holder,session from prop where holder is not null").toArray();
+      for (const p of people) {
+        const live = this.movement.current(p.id);
+        if (!live || live.session !== p.session || live.expiresAt <= now) this.#retire(p.id, p.session);
+      }
+    });
   }
 
   // The host must retire disconnected sessions. Never evict a live high-water mark to make room.
   retire(id, session) {
-    this.storage.transactionSync(() => {
-      const sql = this.storage.sql;
-      sql.exec("delete from last_action where id=? and session=?", id, session);
-      sql.exec("update prop set holder=null,session=null,until=null,version=version+1 where holder=? and session=?", id, session);
-    });
+    this.storage.transactionSync(() => this.#retire(id, session));
+  }
+
+  #retire(id, session) {
+    const sql = this.storage.sql;
+    sql.exec("delete from last_action where id=? and session=?", id, session);
+    sql.exec("update prop set holder=null,session=null,until=null,version=version+1 where holder=? and session=?", id, session);
   }
 
   // Expiry advances the version even for a late observer. A delayed release cannot undo the next grab.
@@ -85,6 +147,7 @@ export class InteractionBook {
   }
 
   command(q, current, frame, now) {
+    if (this.movement) current = id => this.movement.current(id);
     if (!positive(q?.id) || !positive(q.owner) || !positive(q.generation) || !positive(q.action) || !serial(q.step) ||
         !serial(now) || typeof q.session !== "string" || !/^[A-Za-z0-9_-]{16,64}$/.test(q.session)) return fail("identity");
     const firing = q.op === "shot";
@@ -107,9 +170,13 @@ export class InteractionBook {
       if (!last && sql.exec("select count(*) as n from last_action").toArray()[0].n >= 1024) return fail("busy");
       const actor = frame?.actors.get(q.id);
       if (!matches(p, actor) || frame.step !== q.step || !serial(frame.at) || now < frame.at || now - frame.at > 250) return fail("step");
-      const result = firing ? shot(q, p, actor, current, frame, now) : this.changeProp(q, actor, frame, now);
+      let result = firing ? shot(q, p, actor, current, frame, now) : this.changeProp(q, actor, frame, now);
       // No matching authoritative projectile yet. Leave the same request retryable.
       if (result.code === "projectile") return result;
+      if (this.movement) {
+        if (firing && result.ok) result = this.#hit(result, frame, now);
+        this.movement.advance(q);
+      }
       sql.exec("insert or replace into last_action values (?,?,?,?,?)", q.id, q.session, q.action, request, JSON.stringify(result));
       return result;
     });

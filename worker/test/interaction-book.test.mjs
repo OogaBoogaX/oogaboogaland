@@ -26,7 +26,7 @@ function fixture() {
     props: new Map([[0, { version: 0, x: 1, y: 0, z: 0 }], [1, { version: 0, x: 2, y: 0, z: 0 }]]) };
   let book = new InteractionBook(storage);
   const grab = p => ({ ...p, action: 1, op: "grab", slot: 0, version: 0, step: frame.step });
-  return { a, b, db, frame, grab, wake() { book = new InteractionBook(storage); },
+  return { a, b, db, storage, people, frame, grab, wake() { book = new InteractionBook(storage); },
     read: (now = frame.at) => book.prop(0, now), retire: p => book.retire(p.id, p.session),
     send: (q, now = frame.at) => book.command(q, id => people.get(id), frame, now) };
 }
@@ -169,4 +169,65 @@ test("rule: no contact through walls, above the head, or across paths at differe
     change(f);
     assert.equal(f.send(f.request).code, "miss");
   }
+});
+
+function integrated() {
+  const f = encounter(), { db, storage, people } = f;
+  db.exec("create table action(id integer primary key, n integer not null)");
+  db.exec("insert into action values(1,0),(2,0)");
+  const directory = {
+    storage,
+    current(id) {
+      const member = people.get(id);
+      return member && { ...member, action: db.prepare("select n from action where id=?").get(id).n };
+    },
+    advance(q) { db.prepare("update action set n=? where id=?").run(q.action, q.id); }
+  };
+  const book = new InteractionBook(storage, directory);
+  assert.equal(book.start(f.duel, 7000), true);
+  const act = (action, q = f.request) => {
+    f.path.action = action;
+    return book.command({ ...q, action }, null, f.frame, f.frame.at);
+  };
+  return { ...f, directory, book, act };
+}
+
+test("contract: HP, movement watermark and receipt commit together across faults and a transfer", () => {
+  const { a, db, act, book, request, duel, directory } = integrated();
+  assert.throws(() => new InteractionBook({}, directory), /transaction/);
+  db.exec("create trigger fault before insert on last_action begin select raise(abort, 'fault'); end");
+  assert.throws(() => act(1), /fault/);
+  assert.equal(directory.current(a.id).action, 0);
+  db.exec("drop trigger fault");
+  const hit = act(1);
+  assert.deepEqual(hit.hp, [100, 96]);
+  assert.equal(hit.revision, 1);
+  assert.equal(directory.current(a.id).action, 1);
+  assert.equal(book.start(duel, 7000), false);
+  Object.assign(a, { owner: 2, generation: 2 });
+  assert.equal(act(1).code, "owner");
+  assert.deepEqual(act(1, { ...request, owner: 2, generation: 2 }), { ...hit, replay: true });
+});
+
+test("rule: a duel cannot outlive consent, rate limits or defeat, and abandoned holdings drain", () => {
+  const { act, b, frame, book, a, grab, people, db } = integrated();
+  for (let i = 1; i <= 8; i++) assert.equal(act(i).revision, i);
+  assert.equal(act(9).code, "rate");
+  for (let i = 10; i <= 26; i++) {
+    frame.at += 100;
+    const hit = act(i);
+    assert.equal(hit.defeated, i === 26);
+    assert.equal(hit.revision, i - 1);
+  }
+  assert.equal(act(27).code, "duel");
+  assert.equal(act(28, grab(a)).holder, a.id);
+  people.delete(a.id);
+  book.sweep(frame.at);
+  assert.equal(book.prop(0, frame.at).holder, null);
+  assert.equal(db.prepare("select count(*) as n from last_action").get().n, 0);
+  book.sweep(200000);
+  assert.equal(db.prepare("select count(*) as n from encounter").get().n, 0);
+  const f = integrated();
+  f.b.session = f.target.session = f.target.before.session = "replacement-tab-2";
+  assert.equal(f.act(1).code, "duel");
 });

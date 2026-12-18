@@ -1,6 +1,12 @@
 # Resolving an interaction across movement owners
 
-This is the offline interaction pilot for [#1487](https://github.com/OogaBoogaX/oogaboogaland/issues/1487). Run `node --test worker/test/interaction-book.test.mjs` locally. The only caller is a synthetic fixture with two owners and in-memory SQLite. There is no endpoint, persistent player data or rollout switch. Removing the fixture and module restores the previous tree.
+This is the offline interaction pilot for [#1487](https://github.com/OogaBoogaX/oogaboogaland/issues/1487). Run `node --test worker/test/interaction-book.test.mjs` locally. The pilot uses synthetic identities, trusted simulation frames and in-memory SQLite. There is no public route or change to live duel health.
+
+## Integrated local check
+
+Run `npm run build:worker-data` in the delivery checkout, then `node scripts/partition-flow.mjs <movement-checkout> <delivery-checkout>` here. Supply trusted local roots of drafts #1495 and #1496. In a combined checkout omit both paths. This instantiates the actual private entrypoint, singleton directory and two movement owners with separate SQLite stores. The encounter book shares the directory's store. The local link passes packed bytes and the real acknowledgement between movement publisher and destination.
+
+Two actors race for one prop. The winner changes owner while stationary. The old input is refused, the new owner restores the last accepted pose and the same action recovers the original receipt. Both actors leave and cleanup verifies that the seat and prop are free. Real sockets, collision feeds, provider latency, distributed concurrency and live deployment remain outside this check.
 
 ## Who decides
 
@@ -21,7 +27,8 @@ Stable regional ownership works for a stationary pile. A duel can cross a region
 3. Match the actor to the authoritative common step. Reject future or older-than-250-ms frames. A prop grab checks a two-metre reach and unobstructed path. A shot uses the target's start and end poses over the same interval as the projectile. Solve horizontal contact and height together, then check visibility only up to the first contact. Discard segments that span a teleport, discontinuity or generation change when constructing the frame. The 250 ms window, two metres and ten-second prop hold are fixture parameters awaiting play tests.
 4. The SQLite transaction writes the prop change and receipt together. The same request under the new owner returns the stored result marked `replay`. Reusing a number with changed arguments fails. A newer committed action makes older numbers stale. On a lost reply, first recover the committed assignment, then retry the exact action. A receipt describes the original outcome. A late spectator reads current prop state and ignores older versions.
 5. A lost owner cannot release another connection's hold. An expired hold clears on access and advances the version. Retire a connection only after the directory invalidates it permanently. Retirement clears its receipt and holdings, including after an abandoned transfer. There are at most 64 prop slots and 1,024 latest receipts. Exhaustion blocks new actors. A live adapter would also need cleanup on invalidation and recovery after a missed notification.
-6. The contact receipt records a decision only. Never apply damage just because a response arrived. For live combat, commit the decision and HP transition together at the duel owner or persist an idempotent handoff keyed by encounter, actor, connection and action. Until then keep the current duel path. If the authority is unavailable, allow local movement and suspend disputed effects.
+6. With a movement book on the same storage, the resolver records a verified shot, its damage, the current HP revision and the movement action watermark in one transaction. Injecting a failed receipt write must roll back all four. Only the trusted duel owner may call `start` with an accepted duel. This pilot assumes a fresh unique duel ID, an active consent list per frame and an initial full health bar. It binds each side to its session, uses the existing shot damage and burst limits, and blocks later hits after defeat. The fallback without a movement book retains the original contact-only behavior. Never mirror these writes into the live Room.
+7. The host calls `sweep` on directory cleanup. It clears expired holds, checks receipt and holder sessions against current movement assignments, and removes expired encounters. The 512-entry encounter cap fails closed. Keep the pilot isolated until trusted frame generation, cancellation, forfeit, alarms and recovery across actual service failures are proven.
 
 ## Remaining evidence
 
