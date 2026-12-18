@@ -2,43 +2,10 @@
 // Only the server chooses eligibility. The experiment can subtract a listener's explicitly silenced
 // tracks from receive demand, never add one or change microphone gating, range, permission or bitrate.
 
-export const RECEIVER_LIMIT = 64;
+import { RECEIVER_LIMIT, receivePlan } from "../worker/src/voice-demand.js";
+export { RECEIVER_LIMIT, receivePlan };
 const whole = (n) => Number.isSafeInteger(n) && n >= 0;
 const valid = (ok, what) => { if (!ok) throw new TypeError(what); };
-
-// Accept signed publication generations (the OC bridge uses negative ones). Collapse overlap only
-// for the same publication. A conflicted assignment needs a fresh authority snapshot.
-function publications(rows) {
-  const byId = new Map();
-  for (const row of rows) {
-    valid(whole(row.id) && row.id > 0 && Number.isSafeInteger(row.gen), "invalid voice assignment");
-    const old = byId.get(row.id);
-    valid(!old || old.gen === row.gen, "conflicting publication generations");
-    if (!old) byId.set(row.id, row);
-  }
-  return byId;
-}
-
-// Caller supplies current eligibility and current subscriptions, never the roster. Only the caller
-// keeps ids. Re-read both after each asynchronous close or pull before exposing a new track.
-export function receivePlan(eligible, subscriptions, preferences, suppress = false) {
-  const wanted = publications(eligible), active = publications(subscriptions);
-  const close = [], pull = [], keep = [];
-  let withheld = 0;
-  for (const [id, s] of active) if (wanted.get(id)?.gen !== s.gen) close.push(id);
-  for (const [id, source] of wanted) {
-    const p = preferences.get(id);
-    const present = active.get(id)?.gen === source.gen;
-    if (suppress === true && (p?.muted === true || p?.volume === 0)) {
-      withheld++;
-      if (present) close.push(id);
-    } else if (present) keep.push(id);
-    else pull.push(id);
-  }
-  const demand = wanted.size - withheld;
-  return { eligible: wanted.size, demand, withheld, close, pull, keep,
-    capacityExceeded: demand > RECEIVER_LIMIT, allEligibleExceedLimit: wanted.size > RECEIVER_LIMIT };
-}
 
 // Exclude self only when that receiver also publishes. This models the entire graph even when a
 // receiver cannot accept it. Rate is a caller-supplied sensitivity, never a browser or provider reading.
