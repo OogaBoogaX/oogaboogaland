@@ -76,10 +76,10 @@ const NO_WORLD = Object.freeze({ on: false, changed() {}, tick() {}, watch: () =
 // These deadlines stop the visitor waiting. A delayed release can still reach
 // the other Room, so it also needs a short-lived, single-use departure ticket.
 const ADMISSION_MS = 3000;
-async function admissionReply(call) {
+async function admissionReply(call, wait = ADMISSION_MS) {
   let timer;
   const deadline = new Promise((_, reject) => {
-    timer = setTimeout(() => reject(new Error("Admission timed out")), ADMISSION_MS);
+    timer = setTimeout(() => reject(new Error("Admission timed out")), wait);
   });
   try { return await Promise.race([call, deadline]); }
   finally { clearTimeout(timer); }
@@ -144,6 +144,7 @@ export class Room extends DurableObject {
     // upgrade itself. A hosted copy has its own membership and admission rules.
     this.arrivals = !this.copy && env.ROOM && env.ENVIRONMENT === "staging" && env.DESTINATION_ADMISSION === "1" ? new Set() : null;
     this.departures = this.arrivals ? new Map() : null;
+    this.crossings = this.arrivals ? { attempts: 0, recovered: 0, reconciled: 0, conflicts: 0, failed: 0 } : null;
     this.chat = chatLog();
     this.chatId = 0;
     this.chatAccepted = new Map();
@@ -376,7 +377,7 @@ export class Room extends DurableObject {
 
   attachment(p) {
     const equipment = this.env?.EQUIPMENT_ENABLED === "1" ? { equipment: p.equipment || null, equipmentSession: p.equipmentSession || null } : {};
-    return { ...(p.suiteEntry ? {suiteEntry:p.suiteEntry} : {}), ...(p.suite ? {suite:p.suite, suiteResumed:!!p.suiteResumed} : {}), ...(p.exhibit ? {exhibit:p.exhibit} : {}), cabinet: p.cabinet || null, cabinetBucket: p.cabinetBucket || null, hockey: p.hockey || null, hockeyBuckets: p.hockeyBuckets || null, block: p.block || null, id: p.id, login: p.login, display: p.display, contributor: p.contributor, body: p.body, connectionToken: p.connectionToken, resumeKey: p.resumeKey, studioSeat: p.studioSeat, studioRevoked: !!p.studioRevoked, x: p.x, y: p.y, z: p.z, yaw: p.yaw, g: p.g, gx: p.gx, j: p.j, f: p.f, pet: p.pet, w: p.w, sg: p.sg, v: p.v, va: p.va, r: p.r, d: p.d, voice: p.voice, muted: p.muted, call: !!p.call, hand: p.hand, handTone: p.handTone, handEmoji: p.handEmoji, hp: p.hp, ko: p.ko, sent: p.sent, zone: p.zone, pokerVoice: p.pokerVoice, pokerNear: p.pokerNear, inHub: p.inHub, props: !!p.props, crew: !!p.crew, hereAt: p.hereAt, ...(p.catalogRoster ? { catalogRoster: p.catalogRoster } : {}), visible: p.visible, joinedAt: p.joinedAt, door: p.door, passes: p.passes, roomLock: p.roomLock, pinTries: this.pinTries.get(p.id) || null, blendTo: p.blendTo, blendK: p.blendK, pm: p.pm, audienceZone: p.audienceZone || null, outdoor: p.outdoor || null, ...(p.travel ? { travel: true } : {}), ...equipment, ...duel.saved(p) };
+    return { ...(p.suiteEntry ? {suiteEntry:p.suiteEntry} : {}), ...(p.suite ? {suite:p.suite, suiteResumed:!!p.suiteResumed} : {}), ...(p.exhibit ? {exhibit:p.exhibit} : {}), cabinet: p.cabinet || null, cabinetBucket: p.cabinetBucket || null, hockey: p.hockey || null, hockeyBuckets: p.hockeyBuckets || null, block: p.block || null, id: p.id, login: p.login, display: p.display, contributor: p.contributor, body: p.body, connectionToken: p.connectionToken, resumeKey: p.resumeKey, ...(p.nextArrival ? { nextArrival: p.nextArrival } : {}), studioSeat: p.studioSeat, studioRevoked: !!p.studioRevoked, x: p.x, y: p.y, z: p.z, yaw: p.yaw, g: p.g, gx: p.gx, j: p.j, f: p.f, pet: p.pet, w: p.w, sg: p.sg, v: p.v, va: p.va, r: p.r, d: p.d, voice: p.voice, muted: p.muted, call: !!p.call, hand: p.hand, handTone: p.handTone, handEmoji: p.handEmoji, hp: p.hp, ko: p.ko, sent: p.sent, zone: p.zone, pokerVoice: p.pokerVoice, pokerNear: p.pokerNear, inHub: p.inHub, props: !!p.props, crew: !!p.crew, hereAt: p.hereAt, ...(p.catalogRoster ? { catalogRoster: p.catalogRoster } : {}), visible: p.visible, joinedAt: p.joinedAt, door: p.door, passes: p.passes, roomLock: p.roomLock, pinTries: this.pinTries.get(p.id) || null, blendTo: p.blendTo, blendK: p.blendK, pm: p.pm, audienceZone: p.audienceZone || null, outdoor: p.outdoor || null, ...(p.travel ? { travel: true } : {}), ...equipment, ...duel.saved(p) };
   }
 
   playerStatus(p) {
@@ -1212,7 +1213,7 @@ export class Room extends DurableObject {
       // Refuse an unmatched peer instead of accidentally opening two seats.
       if (!this.arrivals) await this.replacePlayer(who.id);
       else if (!await admissionReply(aquarium.destinationReady())) return new Response("Admission unavailable", { status: 503 });
-      return aquarium.fetch(request);
+      return this.arrivals ? admissionReply(aquarium.fetch(request), 12000) : aquarium.fetch(request);
     }
     if (!this.arrivals) await aquarium.replacePlayer(who.id);
     return this.acceptPlayer(request, who);
@@ -1223,13 +1224,14 @@ export class Room extends DurableObject {
   // Binding only. A ticket lives on this incarnation of this record. An
   // attachment restored after restart has none, and a resume rotates the
   // connection token. The token itself never leaves its owner in these calls.
-  async departureOffer(id) {
+  async departureOffer(id, arrival) {
     if (!this.arrivals || this.arrivals.has(id) || this.departures.has(id)) return false;
     const p = this.players.get(id);
     if (!p) {
       await audienceRoom.settled(this, id);
       return !this.players.has(id) && !this.arrivals.has(id) && !this.departures.has(id) ? null : false;
     }
+    if (arrival && p.nextArrival && p.nextArrival !== arrival) return "replaced";
     const ticket = crypto.randomUUID();
     p.departure = { ticket, connection: p.connectionToken, until: Date.now() + ADMISSION_MS };
     return ticket;
@@ -1258,10 +1260,11 @@ export class Room extends DurableObject {
     return !this.players.has(id) && !this.arrivals.has(id) && !this.departures.has(id);
   }
 
-  async leaveSource(id) {
+  async leaveSource(id, arrival) {
     const name = this.aquarium ? "island" : "emberden-aquarium";
     const source = this.env.ROOM.getByName(name);
-    const ticket = await admissionReply(source.departureOffer(id));
+    const ticket = await admissionReply(source.departureOffer(id, arrival));
+    if (ticket === "replaced") return "replaced";
     if (ticket === null) return true;
     if (typeof ticket !== "string") return false;
     try {
@@ -1271,6 +1274,7 @@ export class Room extends DurableObject {
       // never repeat an eviction against an unknown or replacement socket.
       const fresh = this.env.ROOM.getByName(name);
       if (await admissionReply(fresh.confirmDeparture(id, ticket)) !== true) throw error;
+      this.crossings.reconciled++;
       return true;
     }
   }
@@ -1284,8 +1288,24 @@ export class Room extends DurableObject {
   async acceptPlayer(request, who) {
     // Put out for flooding (protocol.js): back once it has waited.
     if (this.floods.has(who.id, Date.now())) return new Response("Too many messages", { status: 429 });
-    if (this.aquarium && this.env.ROOM) await this.refreshCommons();
+    if (this.aquarium && this.env.ROOM) {
+      if (this.arrivals) await admissionReply(this.refreshCommons());
+      else await this.refreshCommons();
+    }
     if (!this.arrivals) return this.openPlayer(request, who);
+    // The crossing's first resume key is known to the page before it dials.
+    // A lost welcome can then reclaim a half-open or restored destination.
+    const arrival = new URL(request.url).searchParams.get("arrival");
+    if (arrival !== null && !/^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/.test(arrival))
+      return new Response("Invalid crossing", { status: 400 });
+    if (arrival) {
+      this.crossings.attempts++;
+      const older = this.players.get(who.id);
+      if (older && older.resumeKey !== arrival) {
+        this.crossings.conflicts++;
+        return this.openPlayer(request, who, "replaced");
+      }
+    }
 
     // Reserve without yielding. A held connection and a traveller's return
     // already occupy a seat, including while that account is being replaced.
@@ -1293,26 +1313,34 @@ export class Room extends DurableObject {
     let used = this.players.size + copyRoom.awayOthers(this, who.id);
     if (this.players.has(who.id)) used--;
     for (const id of this.arrivals) if (!this.players.has(id) && !this.away.has(id)) used++;
-    if (used >= MAX_PLAYERS) return this.openPlayer(request, who, true);
+    if (used >= MAX_PLAYERS) return this.openPlayer(request, who, "full");
     this.arrivals.add(who.id);
     try {
-      if (!await this.leaveSource(who.id)) return new Response("Source changed", { status: 409 });
-      return await this.openPlayer(request, who);
+      const released = await this.leaveSource(who.id, arrival);
+      if (released !== true) {
+        this.crossings.conflicts++;
+        if (released === "replaced") return this.openPlayer(request, who, "replaced");
+        return new Response("Source changed", { status: 409 });
+      }
+      return await this.openPlayer(request, who, null, arrival);
+    } catch (error) {
+      this.crossings.failed++;
+      throw error;
     } finally { this.arrivals.delete(who.id); }
   }
 
-  refuseFull(who, client, server) {
-    this.inspect.event("full", who);
-    this.send(server, { t: "kick", reason: "full" });
-    server.close(CLOSE_KICK, "full");
+  refuseUpgrade(who, client, server, reason) {
+    if (reason === "full") this.inspect.event("full", who);
+    this.send(server, { t: "kick", reason });
+    server.close(CLOSE_KICK, reason);
     return new Response(null, { status: 101, webSocket: client });
   }
 
-  async openPlayer(request, who, full = false) {
+  async openPlayer(request, who, refusal = null, arrival = null) {
     const pair = new WebSocketPair();
     const [client, server] = Object.values(pair);
     this.ctx.acceptWebSocket(server, [String(who.id)]);
-    if (full) return this.refuseFull(who, client, server);
+    if (refusal) return this.refuseUpgrade(who, client, server, refusal);
     // A copy admits only the chat's speakers, on the chat's word now (room-copy.js).
     if (this.copy) {
       const { ok, reason } = await copyRoom.admit(this, who.id);
@@ -1326,7 +1354,7 @@ export class Room extends DurableObject {
 
     // The same page back with the key its last welcome gave (`hold`) takes its record again; any other connection of the
     // account replaces it. The key is no credential: the session already lets this account replace its record.
-    const older = this.players.get(who.id), key = new URL(request.url).searchParams.get("resume");
+    const older = this.players.get(who.id), key = arrival || new URL(request.url).searchParams.get("resume");
     const back = !!older && !!key && key === older.resumeKey;
     if (back) this.reclaim(older);
     else if (older) this.evict(older, "replaced");
@@ -1343,16 +1371,18 @@ export class Room extends DurableObject {
         catch { server.close(CLOSE_ERROR, "equipment-unavailable"); return new Response(null, { status: 101, webSocket: client }); }
         if (this.players.get(who.id) !== older) { server.close(CLOSE_KICK, "replaced"); return new Response(null, { status: 101, webSocket: client }); }
       }
-      this.resume(older, server, who);
+      this.resume(older, server, who, arrival);
+      if (arrival) this.crossings.recovered++;
       await this.ensureSweep();
       return new Response(null, { status: 101, webSocket: client });
     }
     // Seats kept for travellers in a chat's copy count as taken, but never against the traveller's own return.
-    if (this.players.size + copyRoom.awayOthers(this, who.id) >= MAX_PLAYERS) return this.refuseFull(who, client, server);
+    if (this.players.size + copyRoom.awayOthers(this, who.id) >= MAX_PLAYERS) return this.refuseUpgrade(who, client, server, "full");
 
     const returning = !this.copy && copyRoom.returned(this, who.id);
     const spawn = spawnPoint(this.spawnSlot++);
-    const p = this.record(server, { ...who, connectionToken: this.connectionToken(), resumeKey: crypto.randomUUID(), body: null, x: this.aquarium ? 34.15 : spawn.x, y: this.aquarium ? -7.8 : 0, z: this.aquarium ? -36.5 : spawn.z, yaw: spawn.yaw });
+    const p = this.record(server, { ...who, connectionToken: this.connectionToken(), resumeKey: arrival || crypto.randomUUID(), body: null, x: this.aquarium ? 34.15 : spawn.x, y: this.aquarium ? -7.8 : 0, z: this.aquarium ? -36.5 : spawn.z, yaw: spawn.yaw });
+    if (this.arrivals) p.nextArrival = crypto.randomUUID();
     const kept = this.pmAccounts.get(p.id);
     if (kept) p.pm.blocked = kept.blocked.slice();
     server.serializeAttachment(this.attachment(p));
@@ -1407,6 +1437,7 @@ export class Room extends DurableObject {
       // The account speaks from Ooga Chat on another device: this page's own voice waits for the visitor's word.
       ...(audienceRoom.elsewhere(this, p.id) || this.onChatStage(p.id) && !p.call ? { voiceElsewhere: true } : {}), ...(catalog ? { catalog } : {}),
       // A copy says whose and of what; the island, who is away in one.
+      ...(this.arrivals ? { nextArrival: p.nextArrival } : {}),
       ...(this.copy ? { copy: { chat: this.copy.chat, zone: this.copy.zone } } : { ...copyRoom.awayWelcome(this), ...chatMembersRoom.welcome(this) }) });
     if (this.copy) copyRoom.welcome(this, p);
     else {
@@ -1470,7 +1501,7 @@ export class Room extends DurableObject {
 
   // The held record on its page's new socket: the same Ooga, place and voice sessions, a new connection token, and a new
   // key for the next time. Nobody else hears anything; the page hears a welcome that says so.
-  resume(p, server, who) {
+  resume(p, server, who, arrival = null) {
     clearTimeout(p.held.timer);
     const away = Date.now() - p.held.at;
     p.held = null;
@@ -1478,7 +1509,8 @@ export class Room extends DurableObject {
     p.login = who.login; p.display = who.display; p.contributor = who.contributor;
     if (this.env.EQUIPMENT_ENABLED === "1") p.equipmentSession = who.equipmentSession;
     p.connectionToken = this.connectionToken();
-    p.resumeKey = crypto.randomUUID();
+    p.resumeKey = arrival || crypto.randomUUID();
+    if (this.arrivals) p.nextArrival = crypto.randomUUID();
     p.seenAt = p.hereAt = Date.now();
     // Its voice list is sent again whatever it was; its outdoor grants went with the hold, and it asks again as a new
     // connection does.

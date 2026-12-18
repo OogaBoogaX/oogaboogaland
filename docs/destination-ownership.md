@@ -53,9 +53,25 @@ for an in-progress retirement. Only a confirmed absence permits admission.
 Each admission RPC has a three-second deadline. A failed confirmation leaves
 the destination closed and frees its reservation. No blind eviction retry.
 
-A page that already closed its socket still needs to reconnect. A crash of the
-destination after source release, a lost final upgrade response or catalog
-revocation still needs end-to-end recovery before rollout.
+The source offers the signed-in page a fresh `nextArrival` UUID in its welcome.
+On a crossing the page requests the existing short reconnect hold and sends
+the new value as `arrival` on the destination upgrade. The source records
+this value with its socket so a stale attempt cannot retire a new tab even
+after a wake. The island limits the forwarded upgrade to twelve seconds so a
+lost response cannot strand that account's queue. The page never carries the
+source resume key across. The destination uses this value for its first resume
+key. The normal socket attachment therefore supports a retry after a lost
+upgrade response or wake. A retry matching the existing record reclaims it.
+A conflicting key leaves the other tab alone. No surviving record means a new
+admission under the current identity, capacity and venue rules.
+
+The browser keeps the key until welcome. If even a responsive socket sends
+no welcome within twelve seconds, it closes and uses the ordinary reconnect
+backoff. A welcome clears the timer, starts fresh destination voice signaling
+and supplies the next crossing key. A normal resume rotates the key as before.
+Hosted copies and deployments without the pilot keep their current behavior.
+This retries admission at the chosen destination. It cannot guarantee a seat
+after a crash with no surviving socket, or automatically restore the old scene.
 No seat here grants a suite invitation, a game chair, a body or voice access.
 To turn the pilot off, stop new transfers, let pending upgrades finish and
 remove the admission switch from both peers.

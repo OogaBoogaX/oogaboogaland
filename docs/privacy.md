@@ -36,6 +36,14 @@ of validity. A later offer replaces it. Removing the player record or restarting
 Room discards it. Only the two Rooms exchange tickets. They write no reservation
 or ticket to storage and send neither to players.
 
+With this pilot enabled the signed-in page receives a separate random ID for
+its next crossing. The source keeps that ID in its socket attachment to
+reject an older crossing after a wake. The page keeps it in memory, includes it in the destination
+upgrade URL and reuses it for retries until welcome. The destination retains
+it as the first resume key on the player's socket attachment. A normal resume
+rotates the key. Signing out or leaving clears the page's key. It grants no
+permission by itself. The Inspector receives only aggregate retry counts.
+
 ## Farmer Bill’s Provisions
 
 In connected mode the Worker sends Shopify the buyer IP for Storefront requests, including catalog refreshes and cart creation, and sends variant IDs and quantities for a cart. The merchant API does not forward OBL identities, game activity or browser cookies. OBL does not store orders or checkout links in D1. Demo mode makes no Shopify calls and collects no customer, address or payment information. The fictional delivery selection and receipt stay in memory.

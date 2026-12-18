@@ -45,12 +45,120 @@ const host = async (overrides = {}) => {
     return room;
   };
   const island = await start("island"), aquarium = await start("emberden-aquarium");
-  const join = (id, below = false, resume = "") => island.fetch({
-    url: "https://island.invalid/room?zone=" + (below ? "emberden-aquarium" : "outside") + "&resume=" + resume,
+  const dial = (id, url) => island.fetch({
+    url,
     headers: new Headers({ upgrade: "websocket", "x-player-id": String(id), "x-player-login": "player-" + id, "x-player-contributor": "1" })
   });
-  return { island, aquarium, join, start, fire };
+  const join = (id, below = false, resume = "") => dial(id,
+    "https://island.invalid/room?zone=" + (below ? "emberden-aquarium" : "outside") + "&resume=" + resume);
+  return { island, aquarium, join, start, fire, dial };
 };
+
+// Drive net.js with real Room welcomes. The only simulated network behavior
+// is which messages arrive, in what order and when a timer fires.
+const browser = () => {
+  const sockets = [], timers = new Map();
+  class Socket {
+    static OPEN = 1;
+    constructor(url) { this.url = url; this.readyState = 1; sockets.push(this); }
+    send() {}
+    close(code) { this.closed = code; this.readyState = 3; }
+    receive(frame) { this.onmessage({ data: typeof frame === "string" ? frame : JSON.stringify(frame) }); }
+  }
+  const BL = { voiceBlend: protocol.BLEND, chatPolicy: {}, audience: {}, arcadeCabinets: {},
+    voice: { restart() {}, resumed() {}, stop() {}, setPeers() {} } };
+  const window = { BL, addEventListener() {}, removeEventListener() {}, setInterval() {}, clearInterval() {},
+    setTimeout(fn, delay) { timers.set(fn, delay); return fn; }, clearTimeout(fn) { timers.delete(fn); } };
+  runInNewContext(readFileSync(new URL("../../src/js/net.js", import.meta.url), "utf8"), {
+    window, document: { hidden: false, addEventListener() {}, removeEventListener() {} }, location: { protocol: "https:", host: "island.invalid" },
+    navigator: {}, WebSocket: Socket, URLSearchParams, Date, performance, ArrayBuffer
+  });
+  BL.net.state.me = { id: 6, login: "player-6" };
+  BL.net.rejoin();
+  const fire = match => {
+    const next = [...timers].find(([, delay]) => match(delay));
+    assert.ok(next, "expected a retry or welcome deadline");
+    timers.delete(next[0]);
+    next[0]();
+  };
+  return { sockets, net: BL.net, timers, fire };
+};
+
+test("contract: the browser recovers a lost aquarium welcome after a wake even when pongs keep arriving", async () => {
+  const { island, dial, start } = await host();
+  const { net, sockets, fire, timers } = browser();
+  const first = (await dial(6, sockets[0].url)).webSocket.peer;
+  const welcome = first.sent.find(m => m.t === "welcome");
+  sockets[0].receive(welcome);
+  net.setZone("emberden-aquarium");
+  assert.equal(sockets[0].closed, protocol.CLOSE_RECONNECT);
+  island.webSocketClose(first, sockets[0].closed, "travel", true);
+  assert.ok(island.players.get(6).held);
+  assert.ok(!sockets[1].url.includes(welcome.resume));
+  assert.equal(new URL(sockets[1].url).searchParams.get("arrival"), welcome.nextArrival);
+  const lost = (await dial(6, sockets[1].url)).webSocket.peer;
+  assert.equal(island.players.size, 0);
+  const awake = await start("emberden-aquarium", [lost]);
+  const record = awake.players.get(6);
+  sockets[1].onopen();
+  sockets[1].receive("pong");
+  fire(delay => delay === 12000);
+  fire(delay => delay < 1000);
+  assert.equal(sockets[2].url, sockets[1].url);
+  const retry = (await dial(6, sockets[2].url)).webSocket.peer;
+  assert.equal(awake.players.get(6), record);
+  assert.equal(awake.crossings.recovered, 1);
+  assert.equal(lost.closed.reason, "resumed");
+  const recovered = retry.sent.find(m => m.t === "welcome");
+  assert.ok(recovered.resumed);
+  sockets[2].receive(recovered);
+  assert.equal(net.state.room, "live");
+  assert.equal([...timers.values()].includes(12000), false);
+  net.setZone("emberden");
+  assert.equal(new URL(sockets[3].url).searchParams.get("arrival"), recovered.nextArrival);
+  assert.ok(!sockets[3].url.includes(welcome.nextArrival));
+  net.dispose();
+});
+
+test("contract: a crash after source release retries from empty state, and a later tab fences the old arrival", async () => {
+  const { island, aquarium, join, dial, start } = await host();
+  const initial = (await join(8)).webSocket.peer.sent.find(m => m.t === "welcome");
+  const url = "https://island.invalid/room?zone=emberden-aquarium&arrival=" + initial.nextArrival;
+  const stale = await dial(8, url.replace(initial.nextArrival, crypto.randomUUID()));
+  assert.equal(stale.webSocket.peer.closed.reason, "replaced");
+  assert.equal(island.players.size, 1);
+  aquarium.openPlayer = () => { throw new Error("destination reset"); };
+  await assert.rejects(dial(8, url), /destination reset/);
+  assert.equal(island.players.size, 0);
+  const awake = await start("emberden-aquarium");
+  const retry = (await dial(8, url)).webSocket.peer;
+  assert.equal(awake.players.get(8).ws, retry);
+  const other = (await join(8, true)).webSocket.peer;
+  assert.equal((await dial(8, url)).webSocket.peer.closed.reason, "replaced");
+  assert.equal(awake.players.get(8).ws, other);
+  assert.equal(awake.crossings.conflicts, 1);
+});
+
+test("contract: a stalled final upgrade releases the island queue for a retry", async () => {
+  const { island, aquarium, join, dial, fire } = await host();
+  const initial = (await join(8)).webSocket.peer.sent.find(m => m.t === "welcome");
+  const url = "https://island.invalid/room?zone=emberden-aquarium&arrival=" + initial.nextArrival;
+  const accepted = Promise.withResolvers(), upgrade = aquarium.fetch.bind(aquarium);
+  aquarium.fetch = async request => {
+    await upgrade(request);
+    accepted.resolve();
+    return new Promise(() => {});
+  };
+  const lost = dial(8, url);
+  await accepted.promise;
+  aquarium.fetch = upgrade;
+  const again = dial(8, url);
+  fire(12000);
+  await assert.rejects(lost, /Admission timed out/);
+  assert.ok((await again).webSocket.peer.sent.find(m => m.t === "welcome").resumed);
+  assert.equal(island.joins.size, 0);
+  assert.equal(aquarium.players.size, 1);
+});
 
 test("contract: concurrent descents cannot both spend the last aquarium seat or evict a refused visitor", async () => {
   const { island, aquarium, join } = await host();
@@ -186,7 +294,8 @@ test("rule: both staging peers must opt in, production cannot activate the pilot
     const h = await host(off);
     assert.equal(h.island.arrivals, null);
     assert.equal(h.aquarium.destinationReady(), false);
-    await h.join(5);
+    const hello = (await h.join(5)).webSocket.peer.sent.find(m => m.t === "welcome");
+    assert.equal(hello.nextArrival, undefined);
     await h.join(5, true);
     assert.ok(h.aquarium.players.has(5));
     assert.equal(h.island.players.has(5), false);

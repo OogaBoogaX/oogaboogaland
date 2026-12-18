@@ -382,6 +382,9 @@
   // voice sessions are still the room's. The key proves only that it is the same page; a clean close forgets it.
   const CLOSE_RECONNECT = 4001;
   let resumeKey = "";
+  // Staging crossing only. The source offers a fresh destination key, independent
+  // of its own resume key. Keep it through socket retries until the first welcome.
+  let nextArrival = "", arrival = "", arrivalTimer = 0;
   // Opt-in local evidence for a brief disappearance; never retain payloads, names, tokens or raw close reasons.
   // No timers or network traffic. Only lifecycle events enter the bounded history, not pose snapshots.
   const DIAGNOSTIC_KEEP = 64;
@@ -869,6 +872,11 @@
       }
       if (changed) moved();
     } else if (msg.t === "welcome") {
+      const crossing = !!arrival;
+      window.clearTimeout(arrivalTimer);
+      arrivalTimer = 0;
+      arrival = "";
+      nextArrival = !target && typeof msg.nextArrival === "string" && /^[a-f0-9-]{36}$/.test(msg.nextArrival) ? msg.nextArrival : "";
       readCatalog(msg.catalog, Array.isArray(msg.features) && msg.features.includes("character-catalog-v1"));
       retry = 0;
       inspectOn = Array.isArray(msg.features) && msg.features.includes("inspect-v1");
@@ -963,7 +971,7 @@
       sendHub();
       sendVisible();
       // A record the room held for this page still has its voice sessions: voice still up stays as it is.
-      if (resumed) BL.voice.resumed(); else BL.voice.restart(true);
+      if (resumed && !crossing) BL.voice.resumed(); else BL.voice.restart(true);
       if (restoredPose) poseAt = performance.now();
       else { poseAt = 0; px = NaN; gKnown = poseHasG = gxHas = false; }
     } else if (msg.t === "join") {
@@ -1229,6 +1237,9 @@
     if (diagnostic || connectionSubscribers.size) traceConnection("clear", { next: diagnosticRoom(room) });
     window.clearInterval(pingTimer);
     window.clearTimeout(probeTimer);
+    window.clearTimeout(arrivalTimer);
+    arrivalTimer = 0;
+    if (room !== "connecting" || travelling) arrival = nextArrival = "";
     pingTimer = probeTimer = 0;
     if (ws) {
       if (inspectOn) ended = { why, code, clean, at: Date.now() };
@@ -1293,7 +1304,15 @@
     openingAt = performance.now();
     const aquarium = !target && aquariumZone(zone);
     const path = target ? `/api/chats/${encodeURIComponent(target.chat)}/world` : aquarium ? "/room?zone=emberden-aquarium" : "/room";
-    ws = new WebSocket(`${location.protocol === "https:" ? "wss:" : "ws:"}//${location.host}${path}${resumeKey ? (aquarium ? "&resume=" : "?resume=") + encodeURIComponent(resumeKey) : ""}`);
+    const query = arrival ? "arrival=" + arrival : resumeKey ? "resume=" + encodeURIComponent(resumeKey) : "";
+    ws = new WebSocket(`${location.protocol === "https:" ? "wss:" : "ws:"}//${location.host}${path}${query ? (aquarium ? "&" : "?") + query : ""}`);
+    if (arrival) {
+      const opening = ws;
+      // Auto-pongs prove the transport is open even when the welcome was lost.
+      arrivalTimer = window.setTimeout(() => {
+        if (arrival && ws === opening) close("connecting", "heartbeat");
+      }, 12000);
+    }
     ws.binaryType = "arraybuffer";
     ws.onmessage = onMessage;
     ws.onopen = () => {
@@ -1490,10 +1509,13 @@
     peersHeard = ids; gensHeard = gens;
     BL.voice.setPeers(ids, gens);
   };
-  // A change of Durable Object releases the old presence immediately, even on a short lift ride.
-  const switchRoom = () => {
-    travelling = true;
+  // The admission pilot requests a short source hold while the destination
+  // reserves capacity. Hosted copies and older Rooms keep their clean close.
+  const switchRoom = (crossing = "") => {
+    travelling = !crossing;
     try { close("connecting", "travel"); } finally { travelling = false; }
+    arrival = crossing;
+    nextArrival = "";
     window.clearTimeout(retryTimer);
     retryTimer = 0; retry = 0; stopped = false;
     connect();
@@ -1522,7 +1544,7 @@
     if (transfer) {
       resumeKey = "";
       if (state.me && !stopped && (ws || state.room === "connecting")) {
-        switchRoom();
+        switchRoom(nextArrival);
         BL.voice.restart();
       }
     } else if (wasBelow && below) {
