@@ -222,6 +222,21 @@ once. It carries no secret and is never believed: it only says which repository 
 
 Nothing else. No functions, no URLs, no fields the standard does not list.
 
+### Checking a sculpted character after baking
+
+[The baker](../src/js/character-baked.js) stores indexed faces, colours,
+the `smooth` flag and explicit vertex normals. Give thin pieces their inner
+faces in the geometry. A viewer’s two-sided material setting cannot travel
+in their place. Budget for those faces, both eye shapes and extra poses.
+Keep a usable shape for each supported pose. A custom update loop for
+fingers or fabric stays in the game that implements it.
+
+Compare the source and restored character at the same zoom in Studio.
+If shading changes, check shared indices and normals first. If an underside
+disappears, check the winding and the pose mesh being selected. See
+[sculpting for movement](sculpting-oogas.md) and the
+[fit checklist](custom-character-fit.md#share-what-you-checked).
+
 ### Framing the character button
 
 A tall leaf or a wide hat can pull a face off centre in the character button. To frame

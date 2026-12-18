@@ -8,6 +8,7 @@ and publishing. Come back here while trying the design in the studio.
 
 [Studio checklist](#a-first-pass-in-the-studio) ·
 [Body measurements](#what-to-revisit-when-a-proportion-changes) ·
+[Skin, grips, hair and cloth](sculpting-oogas.md) ·
 [Island seats and controls](#check-the-island-after-the-studio) ·
 [A pose that sticks](#when-a-chair-looks-wrong-check-the-previous-pose)
 
@@ -32,24 +33,34 @@ starting shape so you can compare the same angle after each change.
 - [ ] **Stand and turn.** Check front, profile, back and above. Both soles
   meet the floor. The legs sit under the weight of the body. Check the two
   feet separately for toe angle, mirrored details and stray colours.
+- [ ] **Look above and below.** Check both temples, loose hair, collars,
+  armholes and hems. Inspect the inside colour and the space between panels.
+  [Reverse faces and closed edges](sculpting-oogas.md#hair-and-clothing-from-both-sides)
+  solve different problems. Blink and repeat with headwear removed.
 - [ ] **Walk, run, stop and turn.** Watch a whole stride from the front and
   side. Look for sliding soles, crossing knees, hands cutting through the
   belly and shoulders pulling away. Let empty arms settle with a soft bend.
-  Check the change from walking to running and back to idle.
+  Follow each thigh through the cloth. Watch for a stiff flap or a lining
+  that stays put. Check the change from walking to running and back to idle.
 - [ ] **Equip and stow.** Switch weapons with **1** and **2**. Check the grip,
   the item on the back and the draw in both directions. Repeat with the
   jetpack (**J**), then take off and land. Check the pack, straps, exhaust,
-  slung item and any pet or hat from behind and in profile.
+  slung item and any pet or hat from behind and in profile. Compare
+  [hand size, thumb reach and wrist angle](sculpting-oogas.md#hands-that-keep-their-size)
+  at the same zoom while carrying, aiming and releasing.
 - [ ] **Chair and Fire.** Compare the chair with the ground sit. Look under
   the thighs and at the heels. Check knees, clothing and hands. Get up,
   walk away and sit again with gear equipped.
 - [ ] **Bed and Hammock.** Turn onto the back, front and both sides in bed.
   Look down from above to see whether the whole head fits on the pillow.
   Check the face, hair, hat, back, parked gear and pet against the mattress
-  or sling. Get up and check that everything comes back.
+  or sling. Check the nearer arm, stacked legs and coverage beneath the
+  [folding cloth](sculpting-oogas.md#cloth-through-a-stride-and-a-roll)
+  during the turn. Get up and check that everything comes back.
 - [ ] **Change views.** Look up, down and sideways in first person. Switch
   back and check that the head, face and headwear return. Check the portrait
-  and try night lighting for any glowing pieces.
+  and try night lighting for any glowing pieces. Repeat the camera change
+  lying down. The roll of the head should clear when you return to orbit.
 
 ## What to revisit when a proportion changes
 

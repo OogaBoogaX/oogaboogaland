@@ -114,11 +114,20 @@
     }
     return false;
   };
-  // The hammock's bed is a wall to walk into, as an occupied one is on the island (hub-hammock.js `blocks`, with the
-  // island's own reach): whoever is within it already may move, so a pet reaches its spot close beside the cloth.
-  const onCloth = (x, z) => Math.abs(x - hammock.plan.x) < hammock.plan.swing.body.half + HAMMOCK.reach && Math.abs(z - hammock.plan.z) < HAMMOCK.wide + HAMMOCK.reach;
+  // The Studio hammock runs along X. Its low centre can be cleared before
+  // its raised ends. Interpolate the near edge of the collision shell.
+  const clothTop = (x) => {
+    const p = hammock.plan, { along, top } = p.shell, row = top.length / along.length;
+    const dx = clamp(x - p.x, along[0], along[along.length - 1]);
+    let i = 1;
+    while (along[i] < dx) i++;
+    const t = (dx - along[i - 1]) / (along[i] - along[i - 1]);
+    return p.y + top[(i - 1) * row] * (1 - t) + top[i * row] * t;
+  };
+  // Leave room to walk out from the cloth or reach a pet's place beside it.
+  const onCloth = (x, z, margin) => Math.abs(x - hammock.plan.x) < hammock.plan.swing.body.half + margin && Math.abs(z - hammock.plan.z) < HAMMOCK.wide + margin;
   const walkable = (fromX, fromZ, toX, toZ, y, height, actor) => toX * toX + toZ * toZ < WALL * WALL && !blocked(toX, toZ, actor ? actor.bodyRadius : 0.35)
-    && (!onCloth(toX, toZ) || onCloth(fromX, fromZ));
+    && (!onCloth(toX, toZ, HAMMOCK.reach) || onCloth(fromX, fromZ, HAMMOCK.reach) || y >= clothTop(toX));
   // The lawn, or the mattress under feet that have stepped up onto it, as in the headquarters.
   const onBed = (x, z) => Math.abs(x - BED.x) < bed.width / 2 && Math.abs(z - BED.z) < bed.depth / 2;
   // The pond's rim is a step up; inside it the floor is the pad.
@@ -130,7 +139,9 @@
   };
   // Where the studio's own Ooga stands: the pad, or a loose prop's top it has climbed onto (physics.js `supportAt`).
   const groundAt = (x, z, y, previous, who) => {
-    const floor = padAt(x, z);
+    // Only the cloth supports a short landing. The approach margin is air.
+    let floor = padAt(x, z);
+    if (who === cave && hammock && onCloth(x, z, 0)) floor = Math.max(floor, clothTop(x));
     return physics && who === cave && Number.isFinite(y) ? Math.max(floor, physics.supportAt(x, z, Math.max(y, previous ?? y), 0.6)) : floor;
   };
   // The loose props' world: the pad, nothing past its edge, and the furniture's circles in the way.
@@ -285,7 +296,9 @@
       const vx = Number.isNaN(propX) ? 0 : (p.x - propX) / dt, vz = Number.isNaN(propZ) ? 0 : (p.z - propZ) / dt;
       physics.actor(p.x, p.y - cave.baseY, p.z, cave.bodyRadius || 0.3, cave.bodyHeight, Math.abs(vx) < 20 ? vx : 0, Math.abs(vz) < 20 ? vz : 0);
       // Walking into the hammock pushes it, as on the island (scene-hub.js `rockHammock`).
-      if (!Number.isNaN(propX) && hammock.bump(0, p.x, p.y - cave.baseY, p.z, vx, vz) > 0) crew.pushPose(cave);
+      const feet = p.y - cave.baseY;
+      const above = onCloth(p.x, p.z, HAMMOCK.reach) && feet >= clothTop(p.x);
+      if (!Number.isNaN(propX) && hammock.bump(0, p.x, feet, p.z, vx, above ? 0 : vz) > 0) crew.pushPose(cave);
       pondOoga(dt, vx, vz);
     } else pondFeet = NaN;
     propX = p.x; propZ = p.z;
@@ -354,7 +367,7 @@
   const useNear = (x, z, reach, feet) => {
     const seat = seatNear(x, z, feet);
     if (seat) return crew.sitPlayer(seat);
-    const rest = hammockNear(x, z, feet);
+    const rest = !pilot.moving && hammockNear(x, z, feet);
     if (rest) return hammock.enter(cave, rest, crew.sitPlayer);
     return bedNear(x, z, feet) && crew.sleepPlayer(bed);
   };
@@ -529,6 +542,11 @@
     remember();
   };
   const thirdPerson = () => {
+    // Leave a reclining Ooga's eyes along the same path as zooming out.
+    if (pilot.view === "first-person" && (crew.sleeping || cave.camp.seat?.lying)) {
+      pilot.exitClose();
+      return;
+    }
     const view = pilot.viewState(), combat = !!cave.weapon.aiming;
     if (view) pilot.adopt({ view: combat ? "shoulder" : "orbit", combat, relYaw: Math.PI, pitch: THIRD.pitch, distance: THIRD.dist, height: view.height, side: view.side });
   };

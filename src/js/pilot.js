@@ -1909,7 +1909,7 @@
       closeWanted = true;
       shoulderView = false;
       closeExitScale = 1;
-      if (cave?.camp.seat?.lying && closeMix === 0) {
+      if (restingView(cave) && closeMix === 0) {
         restOrbitCave = cave; restOrbitYaw = orbit.yaw; restOrbitPitch = orbit.pitch;
       }
       if (combat && weaponViewReady(cave)) {
@@ -1976,7 +1976,7 @@
       closeExitScale = 1;
       closeCave = null;
       orbit.tDist = carryNear;
-      if (cave.camp.seat?.lying) {
+      if (restingView(cave)) {
         // A reclining head's ray and roll belong only to first person. Let the normal
         // close-view blend return to a world-up orbit instead of holding that head basis.
         headOrbit = exitAngleHold = shoulderView = false;
@@ -3278,7 +3278,7 @@
       if (centeredCarry && cave && !closeWanted && !shoulderView) { updateCenteredCarry(cave, dt); return; }
       endCenteredCarry();
       camera.orthoMix = 0;
-      if (!cave?.camp.seat?.lying) restOrbitCave = null;
+      if (!restingView(cave)) restOrbitCave = null;
       const sleeping = !!(cave && restingView(cave) && cave.root.quaternion);
       const rolling = !!(cave && cave.camp.rolling && cave.root.quaternion);
       const lying = syncLyingView(cave);

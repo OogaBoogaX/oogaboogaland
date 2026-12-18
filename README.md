@@ -14,7 +14,7 @@ The assistant helps you set up GitHub, design your Ooga and an optional pet, and
 
 If the assistant needs directions, give it the [character guide](https://github.com/OogaBoogaX/oogaboogaland/blob/rock/docs/make-your-ooga.md). **For AI assistants**, start at [section 1](docs/make-your-ooga.md#1-get-set-up) and follow the guide in order.
 
-Want a short, round Ooga, long arms or a head that doubles as the body? Use the [custom character fit checklist](docs/custom-character-fit.md) to check movement, gear, seats and the view through your Ooga’s eyes.
+Want a short, round Ooga, long arms or a head that doubles as the body? Use the [custom character fit checklist](docs/custom-character-fit.md) to check movement, gear, seats and the view through your Ooga’s eyes. For smooth skin, natural grips and hair and clothing that hold up from every angle, see [Sculpting an Ooga for movement](docs/sculpting-oogas.md).
 
 ## Run it
 

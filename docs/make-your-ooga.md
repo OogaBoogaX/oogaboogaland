@@ -292,11 +292,12 @@ while the torso still determines how close you can stand to a wall.
 
 ## 5. Custom code
 
-Custom code is a `dress` object of hooks beside the data. `AGENTS.md` lists them and what
-each means under the modelled look. In short: `torso` and `gear` paint blocks that the
-body wears as bands of colour; `crown`, `skull`, `eyes` and `mark` build the head in
-blocks; `club`, `headgear` and `extras` add pieces; `model(k, wear)` builds what blocks
-cannot say and lifts it off the body with `BL.heroBody.trunk(slim)`.
+Custom code is a `dress` object of hooks beside the data. [Adding things](https://github.com/OogaBoogaX/oogaboogaland/blob/rock/docs/adding-things.md)
+lists the hooks under the modelled look. Use `torso` and `gear` to paint blocks
+that the body wears as bands of colour. Use `crown`, `skull`, `eyes` and `mark`
+to build the head in blocks. Add pieces with `club`, `headgear` and `extras`.
+For a custom mesh, use `model(k, wear)`. The helper `BL.heroBody.trunk(slim)`
+can fit a garment to the stock body.
 
 Put removable headwear in `dress.hat(k, v)` (hat voxels on the authored head grid)
 or `dress.hatNodes(k)` (hat nodes attached to `k.parts.head`). Keep hair, glasses,
@@ -332,14 +333,22 @@ to files submitted to the island by pull request, including a joining file.
 In a file submitted to the island, leave comments out. They count toward the 32,768 bytes, the screen reads them, and they ship
 in every visitor's page. Say what each part is for in the PR's description instead.
 
+For sculpted characters, use [Sculpting an Ooga for movement](https://github.com/OogaBoogaX/oogaboogaland/blob/rock/docs/sculpting-oogas.md)
+to shape the body, shade the skin and fit the hands, clothing and gear. Try
+a simple version through a full stride and a weapon swap before adding detail.
+
 What tends to go wrong, from the Oogas already here:
 
 - **Clothes floating or cut by the body.** A garment is a piece of its own that follows the
   trunk a little off it. Loft it through `trunk().ring(y)` with a ring at each of
   `trunk().heights`, and lift flat pieces with `trunk().lift`.
+- **Hair or fabric vanishing from below.** Give thin pieces a coloured back
+  face. Close thicker edges and cover openings between locks or panels.
+  Check both eye states and the inside of the clothes while moving.
 - **A held thing that does not sit in the fist.** Keep its butt short, set `rest` and `carry`,
   and say how it lies on the back: `slingTurn` lays a blade flat, `slingHiltUp` puts the
-  grip over the shoulder. A slim build's fist is three quarters the size.
+  grip over the shoulder. Match the handle to this build’s palm.
+  Keep finger lengths and wrist thickness consistent as the grip changes.
 - **A pet that slides.** Build it as `parts.dog`, standing at `-k.legH`, and list its four
   `legs` (hinged at the hips) and its `tail` on the node, with `packAt` for its jetpack.
   The crew then walks it, wags it, flies it and lays it down beside the hammock. A pet
@@ -363,7 +372,9 @@ What tends to go wrong, from the Oogas already here:
   the modelled body is one flat colour.
 - **Random detail that moves other Oogas.** Vary by a fixed hash of the cell, never by
   drawing from `k.rand` out of turn.
-- **Rounded, bubbly shapes.** The look is flat planes with crisp bevels.
+- **A seam across otherwise smooth skin.** Check which triangles share vertex
+  indices. Smooth continuous skin separately from hard edges. Preserve the
+  stock body’s flat planes and crisp bevels on pieces designed to match it.
 
 ## 6. What a character file cannot do
 
@@ -413,9 +424,11 @@ and `<handle>:slim` its female build.
   jetpack (or J) and what it holds (1 and 2: the rifle puts the held thing on its back).
   The list at the top right puts any other Ooga on the pad, A to Z, in the same place
   and view and with no reload: useful for seeing how others solved the same problem.
-- The player can walk it too: W A S D, Space beside a place to sit, sleep or rest and again
-  to get up, the wheel to zoom in to its own eyes, a drag to look round it. Asleep, the
-  movement keys turn it over.
+- Walk with W A S D. Stand still beside the furniture and press Space to sit,
+  sleep or rest. Press it again to get up. While moving, press Space to jump
+  over the hammock. The minimap stays at floor height. Drag to look around
+  and use the wheel to zoom into the Ooga’s eyes. Asleep, use the movement
+  keys to turn over. Zoom back out to check the previous orbit angle.
 - **This Ooga**, the panel on the right, lists everything the file gives the Ooga on the
   pad: its plain-data look and voice (a click on a colour copies its value), each custom
   hook (its name's tooltip says what such a hook does), and the parts it builds (a pet, its
@@ -441,6 +454,11 @@ pack over hair and clothes and a pet's flight or ride; the chair and the ground 
 fire, for hems, skirts and legs; the bed, on each side, for hair and hats on the pillow and the gear
 stood beside it; the hammock, for the pet lying down beside it; night, for anything that
 glows; its own eyes, for what the hand holds.
+
+Use the [Studio fit checklist](https://github.com/OogaBoogaX/oogaboogaland/blob/rock/docs/custom-character-fit.md#a-first-pass-in-the-studio)
+for a custom build. Match the player’s problem angle first. Check the
+opposite side, underside, moving joints and gear in shade as well as sunlight.
+Compare the same frame after each change.
 
 **Show the still and spin every round.** Run this for the default Ooga and
 again after each round of edits.

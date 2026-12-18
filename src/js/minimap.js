@@ -1336,7 +1336,8 @@
       // Ghost Hunt keeps its own radar through dawn, after game mode ends.
       if (!fullOpen && !ghostMap.hidden) { show(false); return; }
       const p = BL.destinationMap.position?.() || scene.camera.target;
-      at.x = p.x; at.y = p.y; at.z = p.z;
+      // Studio has one floor. A jump or jetpack flight leaves its survey plane in place.
+      at.x = p.x; at.y = scene.id === "studio" ? 0 : p.y; at.z = p.z;
       const zone = BL.net?.state.zone || "";
       if (now >= hideAt || zone !== lastZone) {
         hideAt = now + HIDE_CHECK_MS;

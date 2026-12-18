@@ -443,6 +443,11 @@ equipment revision. It never appears in equipment messages or public metadata.
 
 - Try every supported hat, restore authored headwear, remove it, and verify
   hair, face, motion and gameplay state remain intact.
+- Check [hair and clothing from both sides](sculpting-oogas.md#hair-and-clothing-from-both-sides)
+  on each supported build. Look behind the ears, under the top and along the
+  shoulder strap. Walk, sit and roll over. Check coverage with gear on and off.
+  Compare the grip with gloves equipped and the [back mount](sculpting-oogas.md#gear-and-rest-poses)
+  with the jetpack equipped. Restore the original outfit and repeat.
 - Save from the studio while another tab remains in the world; a nearby player
   sees the change without refreshing. A distant player catches up on arrival.
 - Refresh, reconnect and restore the Room with the same saved equipment.
