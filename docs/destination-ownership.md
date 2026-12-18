@@ -99,7 +99,7 @@ blocks admission. The island forwards both trusted headers intact. The
 verified source identifies the only previous seat. Without numbered homes
 the casino pilot checks both candidates for conflicting ownership. A full
 destination requests no releases. This keeps the old Room's private grants
-and the new seat separate. The maximum remains 32 per Room.
+and the new seat separate. The default maximum remains 32 per Room.
 
 Keep both flags off until the combined edge route, roster, chat and voice
 pilots have passed acceptance. Drain casino connections before reverting
@@ -125,9 +125,29 @@ and stamps a private forward with the observed lease revision. The destination
 checks the revision, capacity and drain before releasing the source. It commits
 the new physical name against that same revision before opening the socket.
 Stale forwards and competing moves fail. A lost reply goes through admission
-again at the recorded owner. Each venue still has 32 seats. Drain old occupants,
+again at the recorded owner. Drain old occupants,
 games and grants before changing modes. Test actual scene handoff, browser
 reconnects, voice, presentation and role revocation before enabling a venue.
+
+### Destination seat limit
+
+On partitioned staging with admission enabled, `DESTINATION_CAPACITY` accepts
+a decimal string from `33` through `1000` without spaces or leading zeros.
+Missing and invalid values keep the 32-seat limit. The switch applies to the
+casino and aquarium together with `DESTINATION_CASINO=1` and to each other
+enabled venue above. Drain mode keeps the same accounting. Island homes and
+hosted copies stay at 32. An account still needs its original island lease.
+
+One physical Room keeps the venue's games, permissions and door. Held accounts,
+return seats and pending crossings each consume one place. The final check
+excludes the caller's own reservation. If a lower limit takes effect after a
+wake, current accounts may resume while the Room drains. Admission for new
+accounts waits until occupancy falls below the limit. Inspector and World
+Map report the configured maximum, even while occupancy exceeds it.
+
+This changes movement admission only. Raising it does not add table chairs,
+Studio seats, game sockets, simultaneous voice pulls or guaranteed throughput.
+Measure fanout, attachment sizes and reconnection under load before deployment.
 
 **Count capacity separately.** The island's 32 movement slots cover all rows
 marked **I** together. **A** is the aquarium's separate 32, including suites.
@@ -163,7 +183,8 @@ The original [#1025](https://github.com/OogaBoogaX/oogaboogaland/issues/1025)
 goal is **72 seated public poker players plus a separately agreed spectator load**.
 It remains open alongside [#962](https://github.com/OogaBoogaX/oogaboogaland/issues/962).
 Eight tables can describe 72 chairs today. Their shared movement Room still caps
-at 32. Adding private tables or spectator sockets does not meet that target.
+at 32 by default. The local 72-person staging admission fixture checks only
+movement sockets. Adding private tables or spectator sockets does not meet that target.
 
 The game socket is `/game/<kind>/<venue>`. Every active object name below is
 `<kind>:<venue>:v1`. Socket figures are per object. Watchers are a subset of

@@ -171,6 +171,13 @@ export class Room extends DurableObject {
     this.venue = VENUES.has(ctx?.id?.name) ? ctx.id.name : null;
     this.venues = this.partitionedIsland && this.arrivals
       ? [...VENUES.keys()].filter(name => env[VENUES.get(name)[0]] === "1") : [];
+    // A venue keeps one door, game and permission authority. Neither island
+    // socket homes nor hosted copies can grow through the destination switch.
+    const enabled = this.partitionedIsland && this.arrivals &&
+      ((this.casino || this.aquarium) && this.splitCasino || this.venues.includes(this.venue));
+    const limit = env.DESTINATION_CAPACITY;
+    this.capacity = enabled && typeof limit === "string" && /^[1-9]\d{1,3}$/.test(limit) &&
+      +limit > MAX_PLAYERS && +limit <= 1000 ? +limit : MAX_PLAYERS;
     this.departures = this.arrivals ? new Map() : null;
     this.crossings = this.arrivals ? { attempts: 0, recovered: 0, reconciled: 0, conflicts: 0, failed: 0 } : null;
     this.chat = chatLog();
@@ -223,8 +230,8 @@ export class Room extends DurableObject {
         if (!studioSource(this.studio.source)) { this.studio.source = studioState().source; this.studio.position = 0; this.studio.playing = false; this.studio.at = Date.now(); this.studio.revision++; this.studio.playbackRevision = (this.studio.playbackRevision || 0) + 1; await ctx.storage.put("studio", this.studio); }
         this.studio.position = studioPosition(this.studio, this.studio.at);
         const seated = id => { const p = this.players.get(id); return !!p && p.zone === STUDIO_ZONE && !!p.body && Number.isInteger(p.studioSeat) && !p.studioRevoked && !(this.studio.restrictedIds || []).includes(id); };
-        this.studio.hands = [...new Set((Array.isArray(this.studio.hands) ? this.studio.hands : []).filter(seated))].slice(0, MAX_PLAYERS);
-        this.studio.invited = this.studio.mode === "qa" ? [...new Set((Array.isArray(this.studio.invited) ? this.studio.invited : []).filter(seated))].slice(0, MAX_PLAYERS) : [];
+        this.studio.hands = [...new Set((Array.isArray(this.studio.hands) ? this.studio.hands : []).filter(seated))].slice(0, this.capacity);
+        this.studio.invited = this.studio.mode === "qa" ? [...new Set((Array.isArray(this.studio.invited) ? this.studio.invited : []).filter(seated))].slice(0, this.capacity) : [];
       }, () => { this.studio = studioState(); });
       await this.restoring("voiceCleanup", (jobs) => {
         if (jobs !== undefined && (!Array.isArray(jobs) || !jobs.every(cleanupJob))) throw new InvalidStoredValue("voiceCleanup is not a list of jobs");
@@ -1100,7 +1107,7 @@ export class Room extends DurableObject {
       if (!p.body || p.zone !== DOOR_ZONE) { this.send(p.ws, { t: "door", op: "denied", reason: "not-at-door" }); return; }
       if (msg.dir === "in" && !this.mayEnter(p, msg.room, now)) { this.send(p.ws, { t: "door", op: "denied", reason: "locked" }); return; }
       if (p.door) { this.send(p.ws, { t: "door", op: "denied", reason: "already-waiting" }); return; }
-      if (this.doorQueue.length >= MAX_PLAYERS) { this.send(p.ws, { t: "door", op: "denied", reason: "full" }); return; }
+      if (this.doorQueue.length >= this.capacity) { this.send(p.ws, { t: "door", op: "denied", reason: "full" }); return; }
       p.door = { phase: "queued", dir: msg.dir, room: msg.room, at: now, exp: Number.MAX_SAFE_INTEGER };
       this.doorQueue.push(p.id);
       p.ws.serializeAttachment(this.attachment(p));
@@ -1335,7 +1342,7 @@ export class Room extends DurableObject {
   async releaseDeparture(id, ticket) {
     const p = this.players.get(id), offer = p?.departure;
     if (!this.arrivals || !offer || offer.ticket !== ticket || offer.connection !== p.connectionToken ||
-        offer.until <= Date.now() || this.arrivals.has(id) || this.departures.size >= MAX_PLAYERS) return false;
+        offer.until <= Date.now() || this.arrivals.has(id) || this.departures.size >= this.capacity) return false;
     p.departure = null;
     const release = this.replacePlayer(id);
     this.departures.set(id, release);
@@ -1394,6 +1401,20 @@ export class Room extends DurableObject {
     await audienceRoom.settled(this, id);
   }
 
+  // Exclude the requesting account at both checks. A held player remains in
+  // players, a traveller keeps a seat in away, and an arrival can overlap
+  // either while a lease move or equipment refresh is outstanding.
+  occupiedSeats(id = 0) {
+    let used = this.players.size - (this.players.has(id) ? 1 : 0);
+    if (this.away?.size) {
+      if (id) copyRoom.sweepAway(this, Date.now());
+      for (const other of this.away.keys()) if (other !== id && !this.players.has(other)) used++;
+    }
+    if (this.arrivals) for (const other of this.arrivals)
+      if (other !== id && !this.players.has(other) && !this.away.has(other)) used++;
+    return used;
+  }
+
   async acceptPlayer(request, who) {
     // Put out for flooding (protocol.js): back once it has waited.
     if (this.floods.has(who.id, Date.now())) return new Response("Too many messages", { status: 429 });
@@ -1436,10 +1457,11 @@ export class Room extends DurableObject {
     // Reserve without yielding. A held connection and a traveller's return
     // already occupy a seat, including while that account is being replaced.
     if (this.arrivals.has(who.id)) return new Response("Upgrade pending", { status: 409 });
-    let used = this.players.size + copyRoom.awayOthers(this, who.id);
-    if (this.players.has(who.id)) used--;
-    for (const id of this.arrivals) if (!this.players.has(id) && !this.away.has(id)) used++;
-    if (used >= MAX_PLAYERS) return this.openPlayer(request, who, "full");
+    const used = this.occupiedSeats(who.id);
+    // A lower limit on wake drains excess seats. Existing accounts may still
+    // reconnect or reclaim their own return without adding a seat.
+    const reserved = this.players.has(who.id) || this.away.has(who.id);
+    if (!reserved && used >= this.capacity) return this.openPlayer(request, who, "full");
     this.arrivals.add(who.id);
     try {
       const released = await this.leaveSource(who.id, arrival, home, source, destination);
@@ -1450,7 +1472,7 @@ export class Room extends DurableObject {
       }
       if (source && !await admissionReply(this.socketHome.move(who, destination)))
         return new Response("Stale admission", { status: 409 });
-      return await this.openPlayer(request, who, null, arrival);
+      return await this.openPlayer(request, who, null, arrival, reserved);
     } catch (error) {
       this.crossings.failed++;
       throw error;
@@ -1464,7 +1486,7 @@ export class Room extends DurableObject {
     return new Response(null, { status: 101, webSocket: client });
   }
 
-  async openPlayer(request, who, refusal = null, arrival = null) {
+  async openPlayer(request, who, refusal = null, arrival = null, reserved = false) {
     const pair = new WebSocketPair();
     const [client, server] = Object.values(pair);
     this.ctx.acceptWebSocket(server, [String(who.id)]);
@@ -1505,7 +1527,7 @@ export class Room extends DurableObject {
       return new Response(null, { status: 101, webSocket: client });
     }
     // Seats kept for travellers in a chat's copy count as taken, but never against the traveller's own return.
-    if (this.players.size + copyRoom.awayOthers(this, who.id) >= MAX_PLAYERS) return this.refuseUpgrade(who, client, server, "full");
+    if (!reserved && this.occupiedSeats(who.id) >= this.capacity) return this.refuseUpgrade(who, client, server, "full");
 
     const returning = !this.copy && copyRoom.returned(this, who.id);
     const spawn = spawnPoint(this.spawnSlot++);
@@ -2523,12 +2545,12 @@ export class Room extends DurableObject {
     }
   }
 
-  // An account's blocks and rate limits, kept across its reconnects while the room is awake. At PM_ACCOUNT_KEEP the
+  // An account's blocks and rate limits, kept across its reconnects while the room is awake. At twice capacity the
   // oldest account no longer here makes room; a woken room starts afresh, with each socket's blocks in its attachment.
   pmAccount(p) {
     let a = this.pmAccounts.get(p.id);
     if (!a) {
-      if (this.pmAccounts.size >= PM_ACCOUNT_KEEP) for (const id of this.pmAccounts.keys()) if (!this.players.has(id)) { this.pmAccounts.delete(id); break; }
+      if (this.pmAccounts.size >= Math.max(PM_ACCOUNT_KEEP, 2 * (this.capacity || MAX_PLAYERS))) for (const id of this.pmAccounts.keys()) if (!this.players.has(id)) { this.pmAccounts.delete(id); break; }
       a = { blocked: p.pm.blocked.slice(), data: { tokens: PM_BURST, at: p.seenAt }, invite: { tokens: PM_INVITE_BURST, at: p.seenAt },
         control: { tokens: PM_CONTROL_BURST, at: p.seenAt } };
       this.pmAccounts.set(p.id, a);
@@ -3735,7 +3757,7 @@ export class Room extends DurableObject {
         heard: this.heardAt(p), voice, muted: p.muted, pulled: hears, host: p.id === this.hostId });
     }
     const host = this.players.get(this.hostId);
-    return { status: this.players.size ? "live" : "empty", players: this.players.size, maxPlayers: MAX_PLAYERS, sockets: this.ctx.getWebSockets().length,
+    return { status: this.players.size ? "live" : "empty", players: this.players.size, maxPlayers: this.capacity, sockets: this.ctx.getWebSockets().length,
       zones, hub, hidden, driving, host: host ? host.login : null, followers: this.followers, speaking, listening, pulled, maxPulled, pullCap: 64,
       cleanup: this.cleanupJobs.length, cleanupCap: CLEANUP_JOBS_MAX, doors: this.doorQueue.length + (this.doorActive ? 1 : 0), tickHz: TICK_HZ,
       cleanupAttempt: this.cleanupAttempt || null, cleanupBusy: this.cleanupTasks ? this.cleanupTasks.size : 0,
@@ -3778,7 +3800,7 @@ export class Room extends DurableObject {
     // by its page coming back) whose close the page has not finished, usually because the page itself is gone. A
     // player `held` over a lost socket (`hold`) is still a player, standing where they were, with no socket at all.
     const sockets = this.ctx.getWebSockets().length, commons = commonsRoom.size(this);
-    return { name: this.ctx.id.name || "", sockets, players: this.players.size, held, maxPlayers: MAX_PLAYERS, commons,
+    return { name: this.ctx.id.name || "", sockets, players: this.players.size, held, maxPlayers: this.capacity, commons,
       closing: Math.max(0, sockets - (this.players.size - held) - commons), zones, load: { seconds: Math.round(ms) / 1000, zones: rates } };
   }
 }

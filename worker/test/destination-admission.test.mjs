@@ -87,6 +87,68 @@ const browser = () => {
   return { sockets, net: BL.net, timers, fire };
 };
 
+test("rule: only configured physical destinations on partitioned staging can exceed the ordinary cap", async () => {
+  const settings = { MOVEMENT_HOST: "partitioned", DESTINATION_CASINO: "1", DESTINATION_SPHERE: "1",
+    DESTINATION_STUDIO: "1", DESTINATION_ARCADE: "1", DESTINATION_CAPACITY: "1000" };
+  const { island, aquarium, start } = await host(settings);
+  assert.equal(island.capacity, MAX_PLAYERS);
+  assert.equal((await start("island:1")).capacity, MAX_PLAYERS);
+  assert.equal((await start("chat:99")).capacity, MAX_PLAYERS);
+  assert.equal(aquarium.capacity, 1000);
+  for (const name of ["emberden-casino", "arcade", "dsb-studio", "timechain-sphere"]) {
+    const r = await start(name);
+    assert.equal(r.inspectState(false).maxPlayers, 1000);
+    assert.equal(r.worldView().maxPlayers, 1000);
+  }
+  for (const override of [{ ENVIRONMENT: "production" }, { MOVEMENT_HOST: "" }, { DESTINATION_ADMISSION: "0" },
+    { DESTINATION_CASINO: "0" }, ...[undefined, 72, "33.0", " 72", "072", "1001", "-1", "31"].map(DESTINATION_CAPACITY => ({ DESTINATION_CAPACITY }))]) {
+    assert.equal((await host({ ...settings, ...override })).aquarium.capacity, MAX_PLAYERS);
+  }
+  const disabled = await host({ ...settings, DESTINATION_SPHERE: "0" });
+  assert.equal((await disabled.start("timechain-sphere")).capacity, MAX_PLAYERS);
+});
+
+test("contract: a 72-person floor reserves the last seat once and preserves a held account across a smaller limit", async () => {
+  const options = { MOVEMENT_HOST: "partitioned", DESTINATION_CASINO: "1", DESTINATION_CAPACITY: "72" };
+  const { start } = await host(options);
+  const casino = await start("emberden-casino"), pending = Promise.withResolvers(), release = Promise.withResolvers();
+  const seat = { changed() {}, deadline: () => Infinity, canEnter: () => true,
+    async move(who) {
+      if (who.id === 72) { pending.resolve(); await release.promise; }
+      return true;
+    } };
+  const admit = async (room, id, resume = "") => {
+    room.socketHome = seat;
+    const response = await room.acceptPlayer(new Request("https://island.invalid/room?resume=" + resume,
+      { headers: { "x-transfer-revision": "2" } }), { id, login: "player-" + id, contributor: true,
+      seat: { id, home: 1 + id % 3, source: "emberden-casino", revision: 2, until: Date.now() + 60000 } });
+    return response.webSocket.peer;
+  };
+  for (let id = 1; id < 72; id++) await admit(casino, id);
+  const held = casino.players.get(1);
+  casino.webSocketClose(held.ws, 1006, "", false);
+  assert.ok(held.held);
+  const last = admit(casino, 72);
+  await pending.promise;
+  assert.equal(casino.occupiedSeats(), 72);
+  assert.equal((await admit(casino, 73)).closed.reason, "full");
+  await admit(casino, 1, held.resumeKey);
+  assert.equal(casino.players.get(1), held);
+  assert.equal(casino.occupiedSeats(), 72);
+  release.resolve();
+  await last;
+  assert.equal(casino.players.size, 72);
+  assert.equal(casino.arrivals.size, 0);
+  const drain = await host({ ...options, MOVEMENT_HOST: "drain", DESTINATION_CAPACITY: "33" });
+  const smaller = await drain.start("emberden-casino", [...casino.players.values()].map(p => p.ws));
+  assert.equal(smaller.capacity, 33);
+  assert.equal(smaller.occupiedSeats(), 72);
+  const back = await admit(smaller, 1, held.resumeKey);
+  assert.equal(back.sent.find(m => m.t === "welcome").resumed, true);
+  assert.equal((await admit(smaller, 73)).closed.reason, "full");
+  assert.equal(smaller.players.size, 72);
+});
+
 test("contract: two authenticated island homes use one Sphere PIN, retain its pass and follow the same Studio and Arcade", async () => {
   const { start } = await host({ MOVEMENT_HOST: "partitioned", DESTINATION_CASINO: "1",
     DESTINATION_SPHERE: "1", DESTINATION_STUDIO: "1", DESTINATION_ARCADE: "1" });
