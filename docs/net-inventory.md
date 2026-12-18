@@ -130,17 +130,36 @@ Live connection lifecycle, device quality, billing and throughput remain open.
 `node scripts/motion-comparison.mjs` drives two seconds of synthetic motion at 10 Hz
 for 16, 32, 48, 64, 80, 100 and 200 players with seed 1486. The packed audience
 sees every owner. In the dispersed fixture each cell sees itself and immediate
-neighbours. The harness runs each listener separately, counting the first listener
-per destination as the representative for shared traffic. `streams` includes local
+neighbours. The harness sends and decodes each owner batch once per destination.
+Listeners share decoded poses with separate delivery cursors. `streams` includes local
 samples. `remote` counts only distinct source-to-destination movement batches.
 The JSON comparison uses the position-only shape of `Room.stateOf` on the same
 records. It excludes reliable state, authentication and transport headers.
 
 `selectedRows` counts deliveries during movement. `finalRows` counts remaining
 changes after stopping. `full15HzRows` is the theoretical full-rate delivery count.
-`localCpuMs` covers the whole Node simulation, including duplicated processing,
+`localCpuMs` covers the whole Node simulation, including ranking,
 setup and validation. It cannot predict Durable Object CPU. The hop model assumes
 one acknowledgement per batch, carried in the RPC response or as another incoming
 stream message at the planning 20:1 ratio. The ideal relay figure assumes one
 ingress and one aggregated egress per owner per tick when compatible audiences
-permit it. Neither transport nor a relay is implemented by this comparison.
+permit it. The direct route uses a local link. The ideal relay remains a projection.
+
+### Trusted outside delivery
+
+`worker/src/outside-motion.js` takes the #1485 directory snapshot. Supply only authorized
+outside neighbours to `outsideDestination`. A listener must match its current private
+session and owner generation. Never return this control snapshot to a browser. Close all
+old senders and views before installing a higher epoch on transfer, revocation, or any
+membership change. A snapshot expires at its earliest member deadline. A missing grant,
+private seat, suite or another zone cannot participate in a shared outside stream.
+
+One `outsideSender` per required source and destination accepts the batch returned from
+the source owner's private input handler. Its transport opens on the first changed pose.
+Pump `tick(now)` with server milliseconds. A false return from the synchronous send
+adapter means backpressure. Drop the link, retain the newest poses and resend a baseline
+with bounded backoff. Deliver acknowledgements separately to `reply`. After two quiet
+seconds the next tick closes the link. The next update starts from a full baseline.
+On repair exhaustion rebuild from a new directory snapshot and the latest source positions.
+A transport adapter still needs authenticated network bindings, scheduling, disconnect
+notification and load validation before live use.

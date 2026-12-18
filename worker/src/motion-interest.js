@@ -6,13 +6,13 @@ import { receiver } from "./motion-batches.js";
 const interval = rank => rank < 12 ? 2 : rank < 32 ? 3 : rank < 72 ? 6 : rank < 132 ? 15 : 30;
 const compare = (a, b) => b.important - a.important || a.distance - b.distance || a.p.id - b.p.id;
 
-export const motionView = subscription => {
+export const motionView = (subscription, shared = null) => {
   const listener = { ...subscription.listener };
   const sources = new Map(), slots = [], ranked = [], selected = [];
   for (const owner of subscription.owners.keys()) {
-    const source = receiver(subscription, owner);
-    sources.set(owner, source);
-    for (const p of source.rows) slots.push({ p, sent: -1, tick: -Infinity, every: 30 });
+    const source = shared ? shared.get(owner) : receiver(subscription, owner);
+    if (!shared) sources.set(owner, source);
+    for (const p of source.rows) if (p.id !== listener.id) slots.push({ p, sent: -1, tick: -Infinity, every: 30 });
   }
   let due = Infinity;
   return {

@@ -1,7 +1,6 @@
 // #1486. In-process comparison only. Rehearse all listeners, measuring one outgoing stream per
 // needed owner pair. No sockets, external services, cloud billing or live player data.
-import { publisher, subscription } from "../worker/src/motion-batches.js";
-import { motionView } from "../worker/src/motion-interest.js";
+import { outsideSender, outsideDestination } from "../worker/src/outside-motion.js";
 import { MAX_PLAYERS } from "../worker/src/protocol.js";
 
 const seed = 1486, sizes = [16, 32, 48, 64, 80, 100, 200], seconds = 2;
@@ -25,26 +24,29 @@ const run = (players, packed) => {
   const owners = Math.ceil(players / MAX_PLAYERS);
   const people = Array.from({ length: players }, (_, i) => ({
     id: 10000000 + i, owner: 1 + Math.floor(i / MAX_PLAYERS), zone: "outside", frame: "main",
-    session: "fixture-" + i, admitted: true, suite: null, generation: 1,
+    session: "fixture-session-" + i, state: "active", awaiting: false, expiresAt: 45000, generation: 1,
     radius: 4 + random() * 4, offset: random() * 2 * Math.PI
   }));
   const cpu = process.cpuUsage(), routes = [];
   let allRows = 0, selected = 0, tail = 0;
   const streams = { batches: 0, binary: 0, json: 0 };
   const remote = { batches: 0, binary: 0, json: 0 };
-  for (const me of people) {
-    // Fixture cells, one per owner. Separated cells subscribe to adjacent cells only.
-    const visible = people.filter(p => packed || Math.abs(p.owner - me.owner) <= 1);
-    const sub = subscription(me.id, me, visible), view = motionView(sub);
-    const groups = [];
-    for (const owner of sub.owners.keys()) {
-      const members = visible.filter(p => p.owner === owner && p !== me);
-      groups.push({ owner, members, sender: publisher(sub, owner) });
-    }
-    routes.push({ me, view, groups, count: visible.length - 1 });
+  const snapshot = { ok: true, epoch: 1, members: people };
+  for (let destination = 1; destination <= owners; destination++) {
+    const visible = people.filter(p => packed || Math.abs(p.owner - destination) <= 1);
+    const neighbours = [...new Set(visible.map(p => p.owner))];
+    const view = outsideDestination(snapshot, destination, neighbours);
+    const groups = neighbours.map(owner => {
+      const group = { owner, members: visible.filter(p => p.owner === owner), packet: null };
+      group.sender = outsideSender(snapshot, owner, () => ({
+        send(bytes) { group.packet = bytes; }, close() {}
+      }));
+      return group;
+    });
+    routes.push({ destination, listeners: people.filter(p => p.owner === destination), view, groups, count: visible.length - 1 });
   }
   for (let tick = 0; tick < seconds * 30; tick++) {
-    const now = tick * 1000 / 30;
+    const now = Math.ceil(tick * 1000 / 30);
     if (tick % 3 === 0) {
       for (const p of people) {
         const a = p.offset + tick * 0.02;
@@ -55,30 +57,35 @@ const run = (players, packed) => {
         p.sequence = tick / 3;
       }
     }
-    for (const { me, groups, view, count } of routes) {
-      if (tick % 3 === 0) for (const { owner, members, sender } of groups) {
-        for (const p of members) if (!sender.offer(p)) throw new Error("Rejected fixture");
-        const packet = sender.flush(now);
-        if (!sender.ack(view.receive(owner, packet), now)) throw new Error("Incomplete delivery");
-        // Count each source's data once per destination owner. Peers on the same destination
-        // share identical exposure to that source. Intra-owner batches are local control samples.
-        if ((me.id - 10000000) % MAX_PLAYERS === 0) {
-          const bytes = jsonSize(members, tick / 3);
-          streams.batches++; streams.binary += packet.byteLength; streams.json += bytes;
-          if (owner !== me.owner) {
-            remote.batches++; remote.binary += packet.byteLength; remote.json += bytes;
-          }
+    for (const { destination, listeners, groups, view, count } of routes) {
+      if (tick % 3 === 0) for (const group of groups) {
+        const { owner, members, sender } = group;
+        if (sender.offer({ ok: true, accepted: members }, now) !== members.length) throw new Error("Rejected fixture");
+        sender.tick(now);
+        const packet = group.packet;
+        if (!packet || !sender.reply(view.receive(owner, packet, now), now)) throw new Error("Incomplete delivery");
+        group.packet = null;
+        const bytes = jsonSize(members, tick / 3);
+        streams.batches++; streams.binary += packet.byteLength; streams.json += bytes;
+        if (owner !== destination) {
+          remote.batches++; remote.binary += packet.byteLength; remote.json += bytes;
         }
       }
-      if (tick % 2 === 0) allRows += count;
-      selected += view.pick(tick, me).length;
+      if (tick % 2 === 0) allRows += count * listeners.length;
+      for (const me of listeners) selected += view.pick(me, now, me).length;
     }
   }
-  // No new input. Deliver the last owed step once, then stop.
-  for (const { me, groups, view } of routes) {
-    tail += view.pick(seconds * 30 + 30, me).length;
-    if (view.due !== Infinity || view.pick(seconds * 30 + 60, me).length) throw new Error("Undrained listener");
-    for (const { sender } of groups) if (sender.flush(5000)) throw new Error("Idle traffic");
+  for (const { listeners, groups, view } of routes) {
+    for (const me of listeners) {
+      tail += view.pick(me, 3000, me).length;
+      if (view.pick(me, 4000, me).length) throw new Error("Undrained listener");
+    }
+    for (const group of groups) {
+      group.sender.tick(5000);
+      if (group.packet) throw new Error("Idle traffic");
+      group.sender.close();
+    }
+    view.close();
   }
   const elapsed = process.cpuUsage(cpu);
   // Ideal aggregation would send once from each owner to a relay and once from it to each
