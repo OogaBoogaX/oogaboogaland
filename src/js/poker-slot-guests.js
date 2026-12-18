@@ -202,7 +202,9 @@
   // Round only the corners between clear runs. The bend stays inside the
   // triangle formed by the corner and its two tangent points. Sample once,
   // then use the same distance and heading lookup as the rooftop staff.
-  const curve=points=>{
+  // A skater's bends ease in and out from straight (a cubic with both
+  // handles on the corner), so his turn never starts or stops at once.
+  const curve=(points,skate=false)=>{
     const x=[],z=[],dx=[],dz=[],at=[];
     let length=0;
     const sample=(u,v,du,dv)=>{
@@ -218,9 +220,15 @@
       const ux=b.x-a.x,uz=b.z-a.z,vx=c.x-b.x,vz=c.z-b.z;
       const u=Math.hypot(ux,uz),v=Math.hypot(vx,vz),r=Math.min(3.5,.45*u,.45*v);
       const ax=b.x-r*ux/u,az=b.z-r*uz/u,cx=b.x+r*vx/v,cz=b.z+r*vz/v;
-      const steps=Math.ceil(12*r);
+      const steps=Math.ceil((skate?20:12)*r);
       for(let j=0;j<=steps;j++){
-        const k=j/steps,p=mix(ax,b.x,k),q=mix(az,b.z,k),s=mix(b.x,cx,k),t=mix(b.z,cz,k);
+        const k=j/steps;
+        if(skate){
+          const e=(1-k)*(1-k),f=3*k*(1-k),g=k*k;
+          sample(ax*e*(1-k)+b.x*f+cx*g*k,az*e*(1-k)+b.z*f+cz*g*k,b.x*(1-2*k)+cx*g-ax*e,b.z*(1-2*k)+cz*g-az*e);
+          continue;
+        }
+        const p=mix(ax,b.x,k),q=mix(az,b.z,k),s=mix(b.x,cx,k),t=mix(b.z,cz,k);
         sample(mix(p,s,k),mix(q,t,k),s-p,t-q);
       }
     }
@@ -234,7 +242,7 @@
     const {stop,approach,aisle}=chair,x=aisle.x+6,z=aisle.z,d=Math.hypot(x,z);
     const point=(out,across)=>({x:-6+(x*out-z*across)/d,z:(z*out+x*across)/d});
     return curve([stop,approach,aisle,point(2,5),point(-5,4.5),
-      point(-5,-4.5),point(2,-5),aisle,approach,stop]);
+      point(-5,-4.5),point(2,-5),aisle,approach,stop],true);
   };
   // Turn out of the aisle in line with the guest's right shoulder,
   // then skate the same swept path back for the empties.
@@ -260,8 +268,9 @@
       patrons[nearest]=patrons[i];patrons[i]=g;
       const q=g.chairs[F.move(F.moveOf(2*round,g.index)).to];
       chairs.push(q);
-      const points=prev?[prev.stop,prev.approach,prev.aisle]:[fork,entry,corner];
-      const path=curve([...points,q.aisle,q.approach,q.stop]);
+      // An aisle short of the corner turns off before it, never doubling back.
+      const points=prev?[prev.stop,prev.approach,prev.aisle]:q.aisle.x>corner.x?[fork,entry]:[fork,entry,corner];
+      const path=curve([...points,q.aisle,q.approach,q.stop],true);
       paths.push(path);distance+=path.length;
     }
     const last=chairs[3],lap=centreLap(last),lapTime=lap.length/4.6+2;
@@ -275,6 +284,13 @@
       const leg=glide(path,end,time,heading,yaw,reverse,!!wait);
       leg.lap=path===lap;
       leg.diagonal=path===paths[0];
+      // Now and then hop a half turn on a long run, skate backwards
+      // looking over a shoulder, then step round again before the stop.
+      const n=legs.length;
+      if(!leg.lap && !leg.diagonal && time>=5.6 && (5*round+3*n)%7<3){
+        leg.back=straightest(leg,1.2,time-4.4);
+        leg.ahead=Math.min(leg.back+3.2,time-2.3);leg.dir=(round+n)%2?1:-1;
+      }
       legs.push(leg);
       heading=yaw;end+=time+wait;
       return end-wait;
@@ -286,7 +302,7 @@
     return {legs,patrons,take,give};
   };
   const stride={x:0,z:0,face:0,moving:false,speed:0,phase:0,bank:0,push:0,brake:0,edge:0,
-    travel:0,spin:0,spiral:0,tuck:0,air:0,dip:0};
+    travel:0,spin:0,spiral:0,tuck:0,air:0,dip:0,look:0};
   const follow=(leg,t)=>{
     const length=leg.path.length,age=Math.min(leg.time,t-leg.start);
     // Smooth acceleration and braking without slowing the middle of a long crossing.
@@ -298,9 +314,11 @@
     const tangent=stride.face+(leg.reverse?pi:0);
     stride.face=turn(turn(leg.heading,tangent,ease(age/.85)),leg.yaw,ease(1-(leg.time-age)/.85));
   };
-  // Bake a speed limit through each bend (v² / radius), then a forward
-  // push and backward braking pass. Scale the resulting clock to the
-  // scheduled handoff so a late arrival sees the same glide and stop.
+  // Bake a speed limit through each bend (v² / radius, and a top turn
+  // rate), then a forward push and backward braking pass, then round
+  // off the corners between them so the pace never changes at once.
+  // Scale the resulting clock to the scheduled handoff so a late
+  // arrival sees the same glide and stop.
   const glide=(path,start,time,heading,yaw,reverse=false,stop=false)=>{
     const n=Math.ceil(path.length/.24),ds=path.length/n;
     const v=new Float32Array(n+1),at=new Float32Array(n+1);
@@ -310,17 +328,38 @@
       const angle=stride.face+(reverse?pi:0);
       if(i){
         const bend=Math.abs(turn(last,angle,1)-last)/ds;
-        v[i]=Math.sqrt(Math.min(4.5*4.5,5/Math.max(.01,bend),v[i-1]*v[i-1]+2*3.6*ds));
+        const rate=2.6/Math.max(.01,bend);
+        v[i]=Math.sqrt(Math.min(4.5*4.5,5/Math.max(.01,bend),rate*rate,v[i-1]*v[i-1]+2*3.6*ds));
       }
       last=angle;
     }
     v[n]=0;
     for(let i=n-1;i>0;i--)v[i]=Math.min(v[i],Math.sqrt(v[i+1]*v[i+1]+2*6.5*ds));
+    for(let pass=0;pass<4;pass++){
+      let prev=v[0];
+      for(let i=1;i<n;i++){const here=v[i];v[i]=.25*(prev+2*here+v[i+1]);prev=here;}
+    }
     for(let i=1;i<=n;i++)at[i]=at[i-1]+2*ds/(v[i-1]+v[i]);
     const side=Math.sin(yaw-last)<0?-1:1;
     return {path,start,time,heading,yaw,reverse,stop,side,ds,v,at,rate:at[n]/time};
   };
   const ahead={x:0,z:0,face:0,moving:false};
+  // When in a leg the next 2.5 m of path bends least, for the hop.
+  const straightest=(leg,from,to)=>{
+    const {path,reverse,ds,at,rate}=leg,s=reverse?-1:1;
+    let best=Infinity,age=from;
+    for(let i=0;i<at.length;i++){
+      const a=at[i]/rate;
+      if(a<from || a>to)continue;
+      const u=reverse?path.length-i*ds:i*ds;
+      BL.rollerMotion.along(path,u,stride);
+      const face=stride.face;
+      BL.rollerMotion.along(path,u+2.5*s,stride);
+      const bend=Math.abs(turn(face,stride.face,1)-face);
+      if(bend<best){best=bend;age=a;}
+    }
+    return age;
+  };
   const onIce=(leg,t,calm)=>{
     const {path,reverse,ds,at,v,rate,side}=leg;
     const age=t-leg.start,left=leg.time-age;
@@ -331,7 +370,12 @@
     // on the way out. Load the knees before takeoff and on landing.
     const mid=leg.lap && !calm?age-leg.time*.5:-10;
     const spiral=stride.spiral=ease((mid+2.6)/.88)*ease((1.26-mid)/.88);
-    const jump=mid-2.22,flight=.68;
+    // The lap's jump turns a full circle; a backwards run starts with a
+    // lower hop through half of one.
+    const flight=leg.lap?.68:.46,jump=leg.lap?mid-2.22:leg.back && !calm?age-leg.back:-10;
+    const half=leg.back && !calm?ease((jump+.06)/(flight+.12)):0;
+    const round=leg.back && !calm?ease((age-leg.ahead)/.55):0;
+    const back=half-round;
     stride.air=Math.max(0,4.905*jump*(flight-jump));
     stride.tuck=ease((jump+.09)/.24)*ease((flight+.12-jump)/.27);
     stride.dip=ease((jump+.5)/.31)*ease(-jump/.19)+ease((jump-flight)/.16)*ease((flight+.54-jump)/.38);
@@ -349,7 +393,9 @@
     const tangent=stride.face+(reverse?pi:0),bend=turn(stride.face,ahead.face,1)-stride.face;
     stride.speed=Math.max(0,speed*rate*(1-.03*pi/.69*drive*Math.cos(2*phase)));
     const pressure=calm?0:Math.min(1,stride.speed/3);
-    stride.bank=Math.atan(bend*stride.speed*stride.speed/(.85*9.81))*.48*pressure*(1-stride.tuck);
+    // Facing backwards, the same lean into the bend rolls the other way.
+    stride.bank=Math.atan(bend*stride.speed*stride.speed/(.85*9.81))*.48*pressure*(1-stride.tuck)*(1-2*back);
+    stride.look=back*(leg.dir || 0);
     stride.phase=phase;
     stride.push=drive*pressure;
     const pivot=leg.stop && !calm?ease((.81-left)/.44):0;
@@ -362,7 +408,8 @@
     stride.face=leg.stop && !calm?
       turn(facing+side*1.42*pivot,leg.yaw,ease(-left/.32)):
       turn(facing,leg.yaw,ease(1-left/.65));
-    stride.face+=2*pi*(s*ease((twirl-.21)/1.92)+ease((jump+.06)/(flight+.12)));
+    stride.face+=2*pi*(s*ease((twirl-.21)/1.92)+(leg.lap?ease((jump+.06)/(flight+.12)):0))+
+      (leg.back?leg.dir*pi*(half+round):0);
   };
   // A broadside blade shaves ice in the direction of travel. Keep the
   // launch point and velocity so the chips fly free of the turning feet.
@@ -569,7 +616,7 @@
         server.chest.rotation.x=.14+.17*moving+.055*brake-.23*spin+.43*spiral+.18*dip-.16*tuck;
         p.armL.rotation.z=.38*moving+.21*brake+.89*balance-.61*tuck;
         p.armL.rotation.x=-server.chest.rotation.x+.36*wave-.81*tuck+.41*spiral;
-        p.head.rotation.y=-.46*edge+.65*bank+.32*spiral;
+        p.head.rotation.y=-.46*edge+.65*bank+.32*spiral+.95*stride.look;
       }
       for(let i=0;i<2;i++){
         const boot=boots[i],side=i?1:-1,b=boot.position;
@@ -783,9 +830,9 @@
   // reserved lift is already parked when the server starts walking.
   const crossing=(car,returning)=>{
     const x=L.centre(car)-.86;
-    const approach=curve([fork,{x,z:-37.7},{x,z:-42.45}]);
-    const ground=curve([fork,{x:L.wellEdge-1.4,z:-32.5},{x:L.wellEdge-1.4,z:-28.5}]);
-    const lower=curve([fork,{x:L.wellEdge+2.6,z:-34.3},{x:L.wellEdge+2.6,z:-28.5}]);
+    const approach=curve([fork,{x,z:-37.7},{x,z:-42.45}],true);
+    const ground=curve([fork,{x:L.wellEdge-1.4,z:-32.5},{x:L.wellEdge-1.4,z:-28.5}],true);
+    const lower=curve([fork,{x:L.wellEdge+2.6,z:-34.3},{x:L.wellEdge+2.6,z:-28.5}],true);
     const from=returning?aisleYaw+pi:pi,to=returning?0:aisleYaw;
     const enter=returning?glide:leg,exit=returning?leg:glide;
     return {
