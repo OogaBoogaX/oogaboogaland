@@ -1,0 +1,185 @@
+// Combined-checkout private campaign rehearsal. No credentials or external endpoints.
+// Real socket homes, directory, movement owners, topology and motion codec.
+import "../worker/test/cloudflare-host.mjs";
+import { register } from "node:module";
+import assert from "node:assert/strict";
+import { setTimeout as wait } from "node:timers/promises";
+globalThis.fetch = () => { throw new Error("Offline only"); };
+globalThis.WebSocketRequestResponsePair = (await import("cloudflare:workers")).WebSocketRequestResponsePair;
+register("data:text/javascript," + encodeURIComponent(`import { readFile } from "node:fs/promises";
+  export async function load(url, ctx, next) {
+    if (!url.endsWith(".json")) return next(url, ctx);
+    return { format: "module", shortCircuit: true, source: "export default " + await readFile(new URL(url), "utf8") };
+  }`));
+const { DatabaseSync } = await import("node:sqlite");
+const { CrowdRoom } = await import("../worker/src/crowd-room.js");
+const { CrowdCleanup } = await import("../worker/src/crowd-cleanup.js");
+const { GeneratorMachine, MachineInventory } = await import("../worker/crowd/host.js");
+const { CrowdController, CrowdGuard } = await import("../worker/src/crowd-controller.js");
+const { CROWD_ORIGIN } = await import("../worker/src/crowd-fixtures.js");
+const { MovementControl, MovementDirectory, MovementOwner } = await import("../worker/src/movement-directory.js");
+const { MotionControl, MotionTopology, MotionNode } = await import("../worker/motion/transport.js");
+
+const stores = new Map();
+function context(name) {
+  if (stores.has(name)) return stores.get(name);
+  const db = new DatabaseSync(":memory:"), data = new Map();
+  const storage = {
+    db, sql: { exec(query, ...args) {
+      const rows = db.prepare(query).all(...args);
+      return { [Symbol.iterator]: () => rows.values(), toArray: () => rows, one() { assert.equal(rows.length, 1); return rows[0]; } };
+    } },
+    transactionSync(fn) {
+      db.exec("begin");
+      try { const result = fn(); db.exec("commit"); return result; }
+      catch (error) { db.exec("rollback"); throw error; }
+    },
+    async getAlarm() { return this.alarm ?? null; },
+    async setAlarm(at) { this.alarm = at; },
+    async get(key) {
+      if (!Array.isArray(key)) return structuredClone(data.get(key));
+      return new Map(key.filter(k => data.has(k)).map(k => [k, structuredClone(data.get(k))]));
+    },
+    async list({ prefix = "", limit, startAfter = "" }) {
+      return this.get([...data.keys()].filter(k => k.startsWith(prefix) && k > startAfter).sort().slice(0, limit));
+    },
+    async put(key, value) {
+      if (typeof key === "string") data.set(key, structuredClone(value));
+      else for (const [k, v] of Object.entries(key)) data.set(k, structuredClone(v));
+    },
+    async delete(key) { data.delete(key); }
+  };
+  const sockets = new Set();
+  const ctx = { id: { name }, storage, ready: Promise.resolve(),
+    blockConcurrencyWhile(fn) { return this.ready = this.ready.then(fn); },
+    setWebSocketAutoResponse() {}, getWebSocketAutoResponseTimestamp: () => null, waitUntil() {},
+    getWebSockets: () => [...sockets].filter(s => s.readyState === 1),
+    acceptWebSocket(ws) { sockets.add(ws); ws.room = rooms.getByName(name); } };
+  stores.set(name, ctx);
+  return ctx;
+}
+
+
+class Socket extends EventTarget {
+  bufferedAmount = 0;
+  readyState = 1;
+  queued = [];
+  accept() {
+    this.accepted = true;
+    for (const data of this.queued.splice(0)) this.dispatchEvent(new MessageEvent("message", { data }));
+  }
+  serializeAttachment(value) { this.value = structuredClone(value); }
+  deserializeAttachment() { return structuredClone(this.value); }
+  send(data) {
+    const target = this.peer;
+    if (target.room) target.room.webSocketMessage(target, data);
+    else if (!target.accepted) target.queued.push(data);
+    else queueMicrotask(() => target.dispatchEvent(new MessageEvent("message", { data })));
+  }
+  close() {
+    if (this.readyState !== 1) return;
+    this.readyState = this.peer.readyState = 3;
+    this.dispatchEvent(new Event("close"));
+    this.peer.dispatchEvent(new Event("close"));
+    if (this.peer.room) this.peer.room.webSocketClose(this.peer, 1000, "", true);
+  }
+}
+globalThis.WebSocketPair = class {
+  constructor() {
+    const a = new Socket(), b = new Socket();
+    a.peer = b;
+    b.peer = a;
+    return [a, b];
+  }
+};
+globalThis.Response = class extends Response {
+  constructor(body, init) {
+    if (init?.status !== 101) { super(body, init); return; }
+    super(null);
+    Object.defineProperty(this, "status", { value: 101 });
+    this.webSocket = init.webSocket;
+  }
+};
+function namespace(Type, env) {
+  const instances = new Map();
+  return { getByName(name) {
+    if (!instances.has(name)) instances.set(name, new Type(context(name), env));
+    return instances.get(name);
+  }, instances };
+}
+
+const run = "a".repeat(32), opens = Date.now(), players = 33;
+const plan = { run, opens, startBefore: opens + 30000, deadline: opens + 120000, players, machines: 1, seed: 1482,
+  publishers: 0, maxLagMs: 1500, forecastMicros: 1000, limit: { frames: 5000, bytes: 500000, micros: 10000 } };
+const common = { ENVIRONMENT: "crowd-staging", SITE_ORIGIN: CROWD_ORIGIN };
+const scope = { ...common, CROWD_RUN: run, CROWD_GENERATORS: "1" };
+const control = { ...scope, CROWD_GRANT: JSON.stringify({ plan, fixtures: true, operatorSha256: "0".repeat(64) }),
+  CROWD_CLEANUP: { release: id => cleanup.release(id) } };
+control.CROWD_CONTROLLER = namespace(CrowdController, control);
+control.CROWD_GUARD = namespace(CrowdGuard, control);
+const controller = control.CROWD_CONTROLLER.getByName("campaign");
+const started = await controller.command(run, "start");
+assert.ok(await controller.observe({ run, startMs: started.started, at: Date.now(), spentMicros: 0, tailMicros: 1 }));
+
+const env = { ENVIRONMENT: "staging", MOVEMENT_PILOT: "1", DENSITY_BALANCE: "1",
+  MOVEMENT_AUTHORITY: "1", MOTION_STREAMS: "1" };
+env.MOVEMENT = namespace(MovementDirectory, env);
+env.MOVEMENT_OWNERS = namespace(MovementOwner, env);
+env.MOTION = namespace(MotionNode, env);
+env.MOTION_TOPOLOGY = namespace(MotionTopology, env);
+const movement = env.MOVEMENT_CONTROL = new MovementControl({}, env);
+const base = { ...common, CROWD_CONTROLLER: control.CROWD_CONTROLLER, CROWD_RUN: run, MOVEMENT_CONTROL: movement };
+const settings = { ...base, CROWD_ROOM_MODE: "partitioned", MOTION_CONTROL: new MotionControl({}, env) };
+const rooms = settings.CROWD_ROOMS = namespace(CrowdRoom, settings);
+// A real cross-Worker RPC wraps even a synchronous notification in a promise.
+env.ISLAND_ROOMS = { getByName: name => ({ motionReady: async epoch => rooms.getByName(name).motionReady(epoch) }) };
+for (const change of [{ ENVIRONMENT: "production" }, { ROOM: {} }, { DB: {} }, { CROWD_RUN: "" }])
+  assert.throws(() => new CrowdRoom(context("island:1"), { ...settings, ...change }));
+const machineEnv = { ...base, CROWD_GENERATORS: "1", CROWD_ROOMS: rooms };
+machineEnv.GENERATORS = namespace(GeneratorMachine, machineEnv);
+const generator = machineEnv.GENERATORS.getByName("generator:0");
+const inventory = new MachineInventory({}, machineEnv);
+const cleanup = new CrowdCleanup({}, { ...common, CROWD_RUN: run, CROWD_MACHINES: inventory,
+  CROWD_ROOMS: rooms, CROWD_GUARD: control.CROWD_GUARD, MOTION_CONTROL: settings.MOTION_CONTROL,
+  MOVEMENT_CONTROL: movement });
+const guard = control.CROWD_GUARD.getByName("guard");
+assert.equal(await cleanup.release(run), null);
+assert.equal(await generator.start({ plan: { ...plan, publishers: 1 }, machine: 0 }), false);
+assert.ok(await generator.start({ plan, machine: 0, want: { frames: 3000, bytes: 300000, micros: 5000 },
+  micros: 1, arrivalMs: 0, latencyTicks: 0, lossPerThousand: 0, x: 0, z: 0, radius: 5 }));
+let summary;
+try {
+  for (let i = 0; i < 8; i++) {
+    const batch = await generator.pulse(run);
+    assert.equal(batch?.online, players, "All seats admitted");
+    await wait(105);
+  }
+  const views = [...rooms.instances.values()].map(r => r.fixtureView(run));
+  const rows = views.flatMap(view => view.rows);
+  assert.ok(views.length > 1);
+  assert.equal(rows.length, players);
+  assert.ok(rows.every(row => row.poses > 1 && row.body && row.movementOwner));
+  const owners = new Set(rows.map(r => r.movementOwner));
+  assert.ok(owners.size > 1);
+  const counts = await movement.command({ op: "socketCounts" });
+  assert.equal(counts.total, players);
+  const motion = [...rooms.instances.values()].map(room => room.motion.stats());
+  assert.ok(motion.every(m => m.inputBatches > 0 && m.routed > 0));
+  summary = { source: "offline", players, homes: views.length, owners: owners.size,
+    poses: rows.reduce((n, p) => n + p.poses, 0), batches: motion.reduce((n, m) => n + m.inputBatches, 0) };
+} finally {
+  await controller.command(run, "stop");
+  await guard.alarm();
+}
+assert.equal((await inventory.status(run)).machines, 0);
+assert.equal((await guard.alerts(run)).confirmedMs, null, "unexpired lease cannot clear");
+await wait(450);
+// Advance beyond the longest socket reservation. Cloudflare would wake the
+// directory and motion nodes on their own alarms.
+const later = Date.now() + 65000;
+Date.now = () => later;
+for (const node of env.MOTION.instances.values()) await node.alarm();
+await guard.alarm();
+assert.equal((await guard.alerts(run)).confirmedMs, later);
+assert.equal((await movement.command({ op: "socketCounts" })).total, 0);
+console.log(JSON.stringify({ ...summary, drained: true }));

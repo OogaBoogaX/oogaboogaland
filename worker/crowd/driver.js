@@ -65,6 +65,7 @@ export function fixtureDriver(controller, rooms, firstLease, micros) {
           if (typeof event.data !== "string") return;
           const message = JSON.parse(event.data);
           if (message.t === "welcome") welcomes++;
+          rooms.observeFixture?.(slot, message);
           if (message.t === "kick" || message.t === "refused") stop();
         });
         ws.accept();

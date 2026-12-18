@@ -6,26 +6,41 @@ import { MAX_PLAYERS, parseClientMessage } from "./protocol.js";
 import { CROWD_ORIGIN } from "./crowd-fixtures.js";
 
 const allowed = new Set(["ENVIRONMENT", "SITE_ORIGIN", "CROWD_ROOM_MODE", "CROWD_CONTROLLER"]);
+const partitioned = new Set([...allowed, "CROWD_ROOMS", "CROWD_RUN", "MOVEMENT_CONTROL", "MOTION_CONTROL"]);
 const refused = () => new Response(null, { status: 404 });
 const idOf = slot => 2 ** 40 + slot;
 const slotOf = n => n - 2 ** 40;
 const closed = "fixtures-closed";
 const workload = new Set(["body", "pose", "zone", "react"]);
 
+export default { fetch: refused };
+
 export class CrowdRoom extends Room {
   static initialCast(ctx) {
+    if (ctx.id.name.startsWith("island:"))
+      return Array.from({ length: 1000 }, (_, i) => ({ handle: "fixture-" + (i + 1) }));
     const first = (Number(ctx.id.name.split(":")[2]) - 1) * MAX_PLAYERS;
     return Array.from({ length: MAX_PLAYERS }, (_, i) => ({ handle: "fixture-" + (first + i + 1) }));
   }
 
   constructor(ctx, env) {
     const name = /^fixtures:([0-9a-f]{32}):([1-9]|[12]\d|3[0-2])$/.exec(ctx.id.name);
-    if (!name || env.ENVIRONMENT !== "crowd-staging" || env.SITE_ORIGIN !== CROWD_ORIGIN ||
-        env.CROWD_ROOM_MODE !== "isolated" || typeof env.CROWD_CONTROLLER?.getByName !== "function" ||
-        !Object.keys(env).every(k => allowed.has(k))) throw new Error("Isolated campaign required");
-    super(ctx, env);
-    this.run = name[1];
-    this.first = (Number(name[2]) - 1) * MAX_PLAYERS;
+    const split = env.CROWD_ROOM_MODE === "partitioned";
+    const home = /^island:([1-9]|[12]\d|3[0-2])$/.exec(ctx.id.name);
+    if (env.ENVIRONMENT !== "crowd-staging" || env.SITE_ORIGIN !== CROWD_ORIGIN ||
+        typeof env.CROWD_CONTROLLER?.getByName !== "function" ||
+        !Object.keys(env).every(k => (split ? partitioned : allowed).has(k)) ||
+        (split ? !home || typeof env.CROWD_RUN !== "string" || !/^[0-9a-f]{32}$/.test(env.CROWD_RUN) ||
+          !env.MOVEMENT_CONTROL?.command || !env.MOTION_CONTROL?.sync || !new.target.propSurface?.sweep :
+          !name || env.CROWD_ROOM_MODE !== "isolated")) throw new Error("Isolated campaign required");
+    // The private subclass can opt in to the same staging pilot only with
+    // its dedicated services. No site storage, real auth or audience binding.
+    super(ctx, split ? { ...env, ENVIRONMENT: "staging", MOVEMENT_HOST: "partitioned", MOVEMENT_AUTHORITY: "1" } : env);
+    if (split && (!this.motion || !this.authority || !this.socketHome)) throw new Error("Missing movement pilot");
+    this.run = split ? env.CROWD_RUN : name[1];
+    this.home = Number(split ? home[1] : name[2]);
+    this.first = split ? 0 : (this.home - 1) * MAX_PLAYERS;
+    this.end = split ? 1000 : this.first + MAX_PLAYERS;
     this.fenced = true;
     ctx.blockConcurrencyWhile(async () => {
       this.fenced = !!await ctx.storage.get(closed);
@@ -40,7 +55,7 @@ export class CrowdRoom extends Room {
 
   liveFixture(p, at) {
     const slot = slotOf(p.id);
-    return !this.fenced && slot >= this.first && slot < this.first + MAX_PLAYERS &&
+    return !this.fenced && slot >= this.first && slot < this.end &&
       p.login === "fixture-" + (slot + 1) && p.fixtureUntil > at;
   }
 
@@ -73,7 +88,7 @@ export class CrowdRoom extends Room {
   async #redeem(batch) {
     if (this.fenced || batch?.run !== this.run || !Array.isArray(batch.items) ||
         !batch.items.length || batch.items.length > MAX_PLAYERS ||
-        !batch.items.every(i => Number.isInteger(i?.slot) && i.slot >= this.first && i.slot < this.first + MAX_PLAYERS))
+        !batch.items.every(i => Number.isInteger(i?.slot) && i.slot >= this.first && i.slot < this.end))
       return null;
     const proof = await this.env.CROWD_CONTROLLER.getByName("campaign").redeemFixtures(batch);
     if (!proof || this.fenced || proof.until <= Date.now()) return null;
@@ -96,9 +111,16 @@ export class CrowdRoom extends Room {
     if (!proof) return refused();
     const { slot, fixture, display } = proof.items[0], id = idOf(slot);
     if (this.players.get(id)?.fixtureSerial >= proof.serial) return refused();
-    const result = await super.acceptPlayer(new Request(CROWD_ORIGIN + "/room"), {
-      id, login: fixture, display, contributor: false, fixtureUntil: proof.until, fixtureSerial: proof.serial
-    });
+    const headers = new Headers();
+    if (this.socketHome) {
+      if (Number(h.get("x-player-home")) !== this.home || !h.get("x-player-home-key")) return refused();
+      headers.set("x-player-home", String(this.home));
+      headers.set("x-player-home-key", h.get("x-player-home-key"));
+    }
+    const who = { id, login: fixture, display, contributor: false, fixtureUntil: proof.until, fixtureSerial: proof.serial };
+    if (this.socketHome && !await this.socketHome.verify(who, headers)) return refused();
+    if (this.fenced || Date.now() >= proof.until) return refused();
+    const result = await super.acceptPlayer(new Request(CROWD_ORIGIN + "/room"), who);
     this.expireFixtures();
     return result;
   }
@@ -133,10 +155,10 @@ export class CrowdRoom extends Room {
     const at = Date.now(), rows = [];
     for (const p of this.players.values()) {
       if (!this.liveFixture(p, at)) continue;
-      rows.push({ slot: slotOf(p.id), x: p.x, z: p.z, held: !!p.held, crossing: !!p.blendTo,
+      rows.push({ slot: slotOf(p.id), movementOwner: this.motion?.assignment(p)?.owner ?? null, x: p.x, z: p.z, held: !!p.held, crossing: !!p.blendTo,
         outside: p.zone === "outside", body: !!p.body, poses: p.poseSeq || 0 });
     }
-    return { run, at, owner: this.first / MAX_PLAYERS + 1, rows };
+    return { run, at, owner: this.home, partitioned: !!this.motion, rows };
   }
 
   fixtureCounts(run) {

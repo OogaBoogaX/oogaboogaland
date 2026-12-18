@@ -104,7 +104,7 @@ export function generator(env, config, constrain) {
         const frame = pose(p, moving, sequence, true);
         frame.x = x + frame.x * radius / 8;
         frame.z = z + frame.z * radius / 8;
-        constrain(frame, p.role, p.zone, slot);
+        if (constrain(frame, p.role, p.zone, slot) === false) continue;
         if (frame.t !== "pose" || ![frame.x, frame.y, frame.z, frame.yaw].every(Number.isFinite))
           throw new Error("Invalid collision result");
         const text = JSON.stringify(frame);

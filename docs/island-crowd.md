@@ -118,6 +118,80 @@ existing slice until `releaseAt`, at most ten seconds. Live use still needs boun
 provider adapter for all live resources. No machine provisioning, island authentication,
 room admission or media adapter is connected to a public deployment.
 
+### Private partitioned profile for a protocol-only campaign
+
+Use an integrated checkout with #1485–#1487 and its generated terrain. First run
+`node scripts/island-campaign.mjs` locally. This binds the real controller,
+generator, Room admission, socket homes, terrain authority, movement directory,
+movement owners and streaming motion services to in-memory SQLite and socket
+pairs. Thirty-three leased fixtures must take more than one home and movement
+owner, claim bodies without contributor fallback, submit accepted terrain steps,
+route traffic and lose authority on shutdown. The real guard cannot mark cleanup
+complete until the old seats expire. The check advances its local clock to
+exercise that final pass. No external requests, deployment, grant or media
+resources are created.
+
+Render one private configuration at a time. The following example IDs are for
+offline inspection only. Replace them with the same approved unique run ID and
+generator count across **all six** roles when preparing an authorized drill.
+
+```sh
+node scripts/crowd-config.mjs controller aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa 1 --bootstrap
+node scripts/crowd-config.mjs controller aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa 1
+node scripts/crowd-config.mjs room aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa 1
+node scripts/crowd-config.mjs movement aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa 1
+node scripts/crowd-config.mjs motion aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa 1
+node scripts/crowd-config.mjs generator aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa 1
+node scripts/crowd-config.mjs cleanup aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa 1
+```
+
+The renderer prints JSON only. Resolve its paths from the repository root.
+For review from a separate checkout, pass a trusted combined checkout as the
+fourth argument before the optional `--bootstrap`. The six scripts are named
+uniquely per run. None exposes a route, workers.dev endpoint or preview URL.
+To break circular namespace references, an authorized deployment owner first
+prepares every role with `--bootstrap` (no cross-service bindings, environment
+disabled). Only after confirming all namespaces exist can the owner apply the
+full set, verify each remote binding names the same run, and obtain a separate
+activation decision. Never bind these roles to the island, shared staging
+services or production. Adding a public route voids the isolation boundary.
+
+The configuration omits `CROWD_GRANT`. The private controller cannot start
+without a separately authorized operator grant matching the exact run and
+generator count. The protocol profile requires zero publishers. It contains
+no SFU service, secrets, D1, audience, media broker or host provisioning.
+Machine inventory covers the generated `GeneratorMachine` objects only.
+It cannot account for external VMs or real media. Those require the separate
+provider-backed profile below and a distinct grant.
+
+Use a private operations service binding to the controller's default entrypoint
+for operator POSTs. Use the private controller and guard namespaces for the
+cost observer, and the generator's `GeneratorControl` entrypoint for
+`start(config)`, `pulse(run, machine)` and `stop(run, machine)`. Use the
+config below once per generator. Start it **only** after the initial cost
+observation. A start configures the lease consumer, and pulses drive all
+traffic. Keep one pulse in flight per machine. A missing reply or cold restart
+invalidates the run. Include control, namespace lookup, final shutdown
+and every pulse in real provider measurements. See #1491's operator runbook.
+
+In this mode, the directory's `socketRoute` selects a numbered Room. The
+destination validates the ticket and seat with `socketVerify` before normal
+admission. Renewals group slots by actual socket home. The real movement
+pilot assigns owners independently. The generator follows the authoritative
+welcome and corrections and projects grounded steps through the build's own
+floor and swept collision tests. A blocked step may slide or stay still.
+This profile measures ground movement. It does not simulate flight,
+server-authorized travel to another Room, prop conflicts, combat or speech.
+Measure actual convergence from the private fixture view before accepting any
+target-density claim.
+
+Stop freezes every numbered Room and all assigned machines. Cleanup verifies
+the machine fences, socket counts, movement repairs and both directions of
+every motion link. The final retry leaves time for the longest 45-second
+seat after the ten-second lease. Missing verification blocks the result.
+Retire all six per-run namespaces only after cleanup and evidence collection.
+Never reuse an earlier run ID.
+
 ### Run a private protocol generator
 
 `worker/crowd/generator.js` exports `generator(env, config, constrain)`. This is a
@@ -177,8 +251,8 @@ The Room requires the dedicated crowd origin, `ENVIRONMENT=crowd-staging`,
 `CROWD_ROOM_MODE=isolated` and only the private controller binding. It refuses any
 additional binding, including the island database or media credentials.
 
-The driver takes a private lease and an explicit per-frame cost. Call `advance()`
-to open and `advance(nextSlice, lagMs)` to renew or retire. Each private
+Outside the partitioned profile the driver takes a private lease and an explicit per-frame cost. Call `advance()`
+to open and `advance(nextSlice, lagMs)` to renew or retire. Each fixed-home private
 `fixtures:<run>:<home>` holds at most 32 deterministic slots. The Room redeems each
 proof once and supplies its own disposable identities and catalog to the ordinary
 Room admission path. Client-provided player headers cannot name an account.

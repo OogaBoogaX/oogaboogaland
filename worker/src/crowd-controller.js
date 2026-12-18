@@ -7,7 +7,7 @@ import { sameString, sha256Hex } from "./crypto.js";
 import { control, exchange, expire, observe, record, settlement, start, supervise, validPlan, wakeAt } from "./crowd-budget.js";
 
 const NAME = "campaign", KEY = "run";
-const BINDINGS = new Set(["ENVIRONMENT", "SITE_ORIGIN", "CROWD_CONTROLLER", "CROWD_GUARD", "CROWD_CLEANUP", "CROWD_GRANT"]);
+const BINDINGS = new Set(["ENVIRONMENT", "SITE_ORIGIN", "CROWD_CONTROLLER", "CROWD_GUARD", "CROWD_CLEANUP", "CROWD_GRANT", "CROWD_RUN", "CROWD_GENERATORS"]);
 const ACTIONS = new Set(["start", "status", "heartbeat", "hold", "gather", "scatter", "cross", "reconnect", "quiet", "drain", "stop"]);
 const deny = () => new Response("Not found", { status: 404, headers: { "cache-control": "no-store" } });
 
@@ -16,6 +16,10 @@ const grant = env => {
   let g;
   try { g = JSON.parse(env.CROWD_GRANT); } catch { return null; }
   if (!g || typeof g.operatorSha256 !== "string" || !/^[a-f0-9]{64}$/.test(g.operatorSha256) || !validPlan(g.plan)) return null;
+  if (env.CROWD_RUN !== undefined || env.CROWD_GENERATORS !== undefined) {
+    if (g.plan.run !== env.CROWD_RUN || g.plan.publishers !== 0 || String(g.plan.machines) !== env.CROWD_GENERATORS)
+      return null;
+  }
   // Never persist an operator secret or reflect unrecognised grant fields.
   const { run, seed, players, machines, publishers, opens, startBefore, deadline, maxLagMs, forecastMicros, limit } = g.plan;
   const { frames, bytes, micros } = limit;
@@ -68,6 +72,7 @@ export class CrowdGuard extends DurableObject {
         await storage.setAlarm(until);
         await storage.put(WATCH, { run, until, deadline: g.plan.deadline, startBefore: g.plan.startBefore,
           releaseAt: 0, attempts: 0, confirmedMs: null, cause: null,
+          protocolMachines: this.env.CROWD_RUN === run ? g.plan.machines : null,
           forecastMicros: g.plan.forecastMicros, capMicros: g.plan.limit.micros, lastCostMs: 0, peakMicros: 0 });
       }
       return true;
@@ -97,7 +102,8 @@ export class CrowdGuard extends DurableObject {
     return this.ctx.blockConcurrencyWhile(async () => {
       const s = await this.ctx.storage.get(WATCH);
       if (!isolated(this.env) || this.ctx.id.name !== WATCH || !s || s.run !== run || !s.attempts) return null;
-      return { run, fenced: true, grants: 0, leases: Date.now() >= s.releaseAt ? 0 : null };
+      return { run, fenced: true, grants: 0, leases: Date.now() >= s.releaseAt ? 0 : null,
+        ...(s.protocolMachines ? { protocolMachines: s.protocolMachines } : {}) };
     });
   }
 
@@ -178,7 +184,9 @@ export class CrowdGuard extends DurableObject {
       if (now < s.until) { await storage.setAlarm(s.until); return; }
       if (s.attempts >= MAX_ATTEMPTS) return;
       s.cause ??= "controller-expired";
-      s.until = now + 1000 * 2 ** s.attempts;
+      // Leave one verification pass after the longest socket seat can expire
+      // (45 seconds after a final renewal on a ten-second generator lease).
+      s.until = now + (s.protocolMachines && s.attempts === MAX_ATTEMPTS - 2 ? 60000 : 1000 * 2 ** s.attempts);
       s.attempts++;
       if (s.attempts < MAX_ATTEMPTS) await storage.setAlarm(s.until);
       await storage.put(WATCH, s);
