@@ -7,14 +7,12 @@ import { control, exchange, expire, record, settlement, start, validPlan, wakeAt
 
 const NAME = "campaign", KEY = "run";
 const ORIGIN = "https://oogaboogaland-crowd-staging.wickedsmartbitcoin.workers.dev";
-const BINDINGS = new Set(["ENVIRONMENT", "SITE_ORIGIN", "CROWD_CONTROLLER", "CROWD_GRANT"]);
+const BINDINGS = new Set(["ENVIRONMENT", "SITE_ORIGIN", "CROWD_CONTROLLER", "CROWD_GUARD", "CROWD_CLEANUP", "CROWD_GRANT"]);
 const ACTIONS = new Set(["start", "status", "heartbeat", "hold", "gather", "scatter", "cross", "reconnect", "drain", "stop"]);
 const deny = () => new Response("Not found", { status: 404, headers: { "cache-control": "no-store" } });
 
 const grant = env => {
-  if (env.ENVIRONMENT !== "crowd-staging" || env.SITE_ORIGIN !== ORIGIN || !env.CROWD_CONTROLLER
-      || Object.keys(env).some(key => !BINDINGS.has(key))
-      || typeof env.CROWD_GRANT !== "string" || env.CROWD_GRANT.length > 2048) return null;
+  if (!isolated(env) || typeof env.CROWD_GRANT !== "string" || env.CROWD_GRANT.length > 2048) return null;
   let g;
   try { g = JSON.parse(env.CROWD_GRANT); } catch { return null; }
   if (!g || typeof g.operatorSha256 !== "string" || !/^[a-f0-9]{64}$/.test(g.operatorSha256) || !validPlan(g.plan)) return null;
@@ -25,6 +23,92 @@ const grant = env => {
     run, seed, players, machines, publishers, opens, startBefore, deadline, maxLagMs, forecastMicros, limit: { frames, bytes, micros }
   } };
 };
+
+// The guard has a different storage keyspace and alarm from the campaign. It outlives
+// a dead controller or deleted grant. Only a fenced, empty run can free this namespace.
+const WATCH = "guard", MAX_ATTEMPTS = 6;
+const isolated = env => env.ENVIRONMENT === "crowd-staging" && env.SITE_ORIGIN === ORIGIN
+  && typeof env.CROWD_CONTROLLER?.getByName === "function" && typeof env.CROWD_GUARD?.getByName === "function"
+  && typeof env.CROWD_CLEANUP?.release === "function"
+  && Object.keys(env).every(key => BINDINGS.has(key));
+const receipt = s => ({ attempts: s.attempts, confirmedMs: s.confirmedMs });
+
+export class CrowdGuard extends DurableObject {
+  // A replayed start cannot resurrect the campaign after controller storage loss.
+  arm(run, until, renew) {
+    return this.ctx.blockConcurrencyWhile(async () => {
+      const g = grant(this.env), storage = this.ctx.storage;
+      if (this.ctx.id.name !== WATCH || !g || g.plan.run !== run) return false;
+      const old = await storage.get(WATCH), now = Date.now();
+      if (!Number.isSafeInteger(until) || now < g.plan.opens || until <= now ||
+          until > Math.min(now + 30000, g.plan.deadline)) return false;
+      if (renew === true) {
+        if (old?.run !== run || old.until <= now || old.attempts || until < old.until ||
+            old.deadline !== g.plan.deadline) return false;
+        old.until = until;
+        await storage.setAlarm(until);
+        await storage.put(WATCH, old);
+      } else {
+        if (renew !== false || now >= g.plan.startBefore || (old && (old.run === run ||
+            !old.confirmedMs || now < old.startBefore || now < old.releaseAt))) return false;
+        await storage.setAlarm(until);
+        await storage.put(WATCH, { run, until, deadline: g.plan.deadline, startBefore: g.plan.startBefore,
+          releaseAt: 0, attempts: 0, confirmedMs: null });
+      }
+      return true;
+    });
+  }
+
+  close(run, releaseAt) {
+    return this.ctx.blockConcurrencyWhile(async () => {
+      const storage = this.ctx.storage, s = await storage.get(WATCH);
+      if (this.ctx.id.name !== WATCH || s?.run !== run || !Number.isSafeInteger(releaseAt)) return null;
+      if (!s.attempts) {
+        s.releaseAt = Math.max(s.releaseAt, releaseAt);
+        s.until = Math.min(Date.now(), s.until);
+        await storage.setAlarm(s.until);
+        await storage.put(WATCH, s);
+      }
+      return receipt(s);
+    });
+  }
+
+  // Persist retry state before contacting the adapter. An interrupted attempt and
+  // a lost reply both repeat the same idempotent run fence, never a broader deletion.
+  async alarm() {
+    if (this.ctx.id.name !== WATCH) return;
+    const storage = this.ctx.storage;
+    const claim = await this.ctx.blockConcurrencyWhile(async () => {
+      const s = await storage.get(WATCH), now = Date.now();
+      if (!s) return;
+      if (s.confirmedMs) {
+        if (now >= s.deadline + 86400000) await storage.delete(WATCH);
+        else await storage.setAlarm(s.deadline + 86400000);
+        return;
+      }
+      if (now < s.until) { await storage.setAlarm(s.until); return; }
+      if (s.attempts >= MAX_ATTEMPTS) return;
+      s.until = now + 1000 * 2 ** s.attempts;
+      s.attempts++;
+      if (s.attempts < MAX_ATTEMPTS) await storage.setAlarm(s.until);
+      await storage.put(WATCH, s);
+      return s;
+    });
+    if (!claim || !isolated(this.env)) return;
+    let response;
+    try { response = await this.env.CROWD_CLEANUP.release(claim.run); }
+    catch { return; }
+    if (response?.run !== claim.run || response.fenced !== true ||
+        !["machines", "grants", "leases", "sessions", "tracks"].every(k => response.remaining?.[k] === 0)) return;
+    await this.ctx.blockConcurrencyWhile(async () => {
+      const s = await storage.get(WATCH);
+      if (s?.run !== claim.run || s.attempts !== claim.attempts || s.confirmedMs) return;
+      s.confirmedMs = Date.now();
+      await storage.setAlarm(s.deadline + 86400000);
+      await storage.put(WATCH, s);
+    });
+  }
+}
 
 export default {
   async fetch(request, env) {
@@ -73,21 +157,30 @@ export class CrowdController extends DurableObject {
           s = null;
         }
       }
+      const guard = this.env.CROWD_GUARD?.getByName?.(WATCH);
       // A subsequent operator grant can replace a collected result only after every old lease
       // and the original start window have elapsed. A duplicated grant still cannot start twice.
       if (s?.reason && action === "start" && g && run === g.plan.run && run !== s.plan.run
-          && now >= g.plan.opens && now < g.plan.startBefore && now >= s.plan.startBefore && now >= s.releaseAt) s = null;
+          && now >= g.plan.opens && now < g.plan.startBefore && now >= s.plan.startBefore && now >= s.releaseAt) {
+        await storage.put(KEY, s);
+        await guard.close(s.plan.run, s.releaseAt);
+        s = null;
+      }
       const authorized = g && run === g.plan.run && now >= g.plan.opens &&
         (!s || JSON.stringify(s.plan) === JSON.stringify(g.plan));
       let reply = null;
       if (authorized && !alarm) {
         if (action === "start" && !s && now < g.plan.startBefore) {
-          s = start(g.plan, now);
+          const fresh = start(g.plan, now);
+          if (!await guard.arm(run, fresh.heartbeatUntil, false)) return null;
+          s = fresh;
           reply = record(s);
         } else if (s && action !== "start") {
           if (action === "result") reply = settlement(s, "crowd-staging");
           else if (action) {
             control(s, action, now);
+            if (!s.reason && action === "heartbeat" && !await guard.arm(run, s.heartbeatUntil, true))
+              control(s, "stop", now);
             reply = record(s);
           } else reply = exchange(s, request, now);
         }
@@ -97,6 +190,10 @@ export class CrowdController extends DurableObject {
         // entire start window, so a replayed grant cannot restart a stopped campaign.
         await storage.setAlarm(wakeAt(s));
         await storage.put(KEY, s);
+        if (s.reason && guard) {
+          const cleanup = await guard.close(s.plan.run, s.releaseAt);
+          if (action === "result" && reply) reply.cleanup = cleanup;
+        }
       }
       return reply;
     });

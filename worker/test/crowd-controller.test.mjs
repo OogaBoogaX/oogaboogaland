@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import "./cloudflare-host.mjs";
 import { sha256Hex } from "../src/crypto.js";
 import { meter, watchLease } from "../src/crowd-budget.js";
-const { default: edge, CrowdController } = await import("../src/crowd-controller.js");
+const { default: edge, CrowdController, CrowdGuard } = await import("../src/crowd-controller.js");
 
 const origin = "https://oogaboogaland-crowd-staging.wickedsmartbitcoin.workers.dev";
 const bearer = "x".repeat(43), operatorSha256 = await sha256Hex(bearer);
@@ -28,23 +28,41 @@ const host = (t, config = plan) => {
       async setAlarm(at) { alarmAt = at; }
     }
   };
+  let guardState, guardDue, guard, guardQueue = Promise.resolve();
+  const guardCtx = {
+    id: { name: "guard" },
+    blockConcurrencyWhile(fn) { guardQueue = guardQueue.then(fn); return guardQueue; },
+    storage: {
+      async get() { return structuredClone(guardState); },
+      async put(key, value) { guardState = structuredClone(value); },
+      async delete() { guardState = undefined; },
+      async setAlarm(at) { guardDue = at; }
+    }
+  };
+  const calls = [], remaining = { machines: 0, grants: 0, leases: 0, sessions: 0, tracks: 0 };
   const env = {
+    CROWD_GUARD: { getByName(name) { assert.equal(name, "guard"); return guard; } },
+    CROWD_CLEANUP: { async release(run) {
+      calls.push(run);
+      return { run, fenced: true, remaining };
+    } },
     SITE_ORIGIN: origin, ENVIRONMENT: "crowd-staging", CROWD_GRANT: JSON.stringify({ operatorSha256, plan: config }),
     CROWD_CONTROLLER: { getByName(name) { assert.equal(name, ctx.id.name); return controller; } }
   };
-  const wake = () => { controller = new CrowdController(ctx, env); };
+  const wake = () => { controller = new CrowdController(ctx, env); guard = new CrowdGuard(guardCtx, env); };
   wake();
   const post = (action, changes = {}, init = {}) => edge.fetch(new Request(origin + "/" + action, {
     method: "POST", headers: { origin, authorization: "Bearer " + bearer }, ...init
   }), { ...env, ...changes });
-  return { post, wake, result: () => controller.result(config.run), configure(p) { env.CROWD_GRANT = JSON.stringify({ operatorSha256, plan: p }); }, advance(ms) { now += ms; }, alarm: () => controller.alarm(), due: () => alarmAt,
+  return { post, wake, calls, remaining, env, loseCampaign() { stored = undefined; }, guardDue: () => guardDue,
+    guardState: () => guardState, cleanup: () => guard.alarm(), result: () => controller.result(config.run), configure(p) { env.CROWD_GRANT = JSON.stringify({ operatorSha256, plan: p }); }, advance(ms) { now += ms; }, alarm: () => controller.alarm(), due: () => alarmAt,
     stored: () => stored, reserve: req => controller.reserve(req) };
 };
 
 test("rule: production, shared staging, unknown callers and invalid budgets cannot obtain authority", async t => {
   const h = host(t);
   for (const changes of [{ ENVIRONMENT: "production" }, { ENVIRONMENT: "staging" }, { SITE_ORIGIN: "https://example.org" },
-    { CROWD_GRANT: "oops" }, { DB: {} }, { ROOM: {} }, { REALTIME_SECRET: "placeholder" }]) {
+    { CROWD_GUARD: null }, { CROWD_CLEANUP: {} }, { CROWD_GRANT: "oops" }, { DB: {} }, { ROOM: {} }, { REALTIME_SECRET: "placeholder" }]) {
     assert.equal((await h.post("start", changes)).status, 404);
   }
   for (const invalid of [{ publishers: 201 }, { players: 1001 }, { machines: 0 }, { forecastMicros: 3000001 },
@@ -158,6 +176,8 @@ test("rule: a replacement grant waits for the previous run to release its last o
   h.configure({ ...plan, run: "b".repeat(32) });
   assert.equal((await h.post("start")).status, 404);
   h.advance(8000);
+  assert.equal((await h.post("start")).status, 404);
+  await h.cleanup();
   assert.equal((await h.post("start")).status, 200);
   assert.equal(await h.reserve(ask(1)), null);
 });
@@ -174,7 +194,10 @@ test("contract: only a private terminal result exposes settled machine and occup
   await h.post("drain");
   await h.reserve({ ...local.retire(), lagMs: 1 });
   h.wake();
+  assert.equal((await h.result()).cleanup.confirmedMs, null);
+  await h.cleanup();
   const closed = await h.result();
+  assert.deepEqual(closed.cleanup, { attempts: 1, confirmedMs: plan.opens + 300 });
   assert.equal(closed.source, "crowd-staging");
   assert.equal(closed.playerMs, 700);
   assert.equal(closed.machineMs, 300);
@@ -207,4 +230,62 @@ test("rule: changing the immutable plan ends outstanding authority even if the o
   h.configure(plan);
   assert.equal(await h.reserve(ask(0)), null);
   assert.equal((await h.result()).reason, "emergency");
+});
+
+test("rule: the independent alarm survives campaign loss, blocks replay and cleans after grant removal", async t => {
+  const h = host(t);
+  await h.post("start");
+  h.advance(12000);
+  await h.post("heartbeat");
+  assert.equal(h.guardDue(), plan.opens + 42000);
+  h.loseCampaign();
+  h.wake();
+  assert.equal((await h.post("start")).status, 404);
+  delete h.env.CROWD_GRANT;
+  h.advance(17999);
+  await h.cleanup();
+  assert.deepEqual(h.calls, []);
+  h.advance(12001);
+  await h.cleanup();
+  h.wake();
+  await h.cleanup();
+  assert.deepEqual(h.calls, [plan.run]);
+  assert.equal(h.guardState().confirmedMs, plan.opens + 42000);
+  h.advance(25 * 3600000);
+  await h.cleanup();
+  assert.equal(h.guardState(), undefined);
+});
+
+test("rule: lost replies and remaining resources retry the same fence across wakes", async t => {
+  const h = host(t);
+  await h.post("start");
+  await h.post("stop");
+  const service = h.env.CROWD_CLEANUP, release = service.release;
+  service.release = async run => { await release(run); throw new Error("reply lost"); };
+  await h.cleanup();
+  h.wake();
+  assert.equal(h.guardDue(), plan.opens + 1000);
+  service.release = release;
+  h.remaining.tracks = 1;
+  h.advance(1000);
+  await h.cleanup();
+  assert.equal((await h.result()).cleanup.confirmedMs, null);
+  h.remaining.tracks = 0;
+  h.advance(2000);
+  await h.cleanup();
+  assert.deepEqual(h.calls, Array(3).fill(plan.run));
+  assert.deepEqual((await h.result()).cleanup, { attempts: 3, confirmedMs: plan.opens + 3000 });
+});
+
+test("rule: a stale run receipt never frees a namespace and cleanup retries are bounded", async t => {
+  const h = host(t);
+  await h.post("start");
+  await h.post("stop");
+  const service = h.env.CROWD_CLEANUP, release = service.release;
+  service.release = async run => ({ ...await release(run), run: "b".repeat(32) });
+  for (let i = 0; i < 8; i++) { await h.cleanup(); h.advance(32000); }
+  assert.equal(h.calls.length, 6);
+  assert.equal(h.guardState().confirmedMs, null);
+  h.configure({ ...plan, run: "b".repeat(32), opens: Date.now(), startBefore: Date.now() + 10000 });
+  assert.equal((await h.post("start")).status, 404);
 });

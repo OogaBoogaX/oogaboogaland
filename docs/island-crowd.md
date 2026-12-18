@@ -79,7 +79,8 @@ deployment imports it. No route, credentials, grant, provider resources or test 
 are installed. The local checks run its real control logic with an in-memory storage host.
 
 The entry accepts only a dedicated `crowd-staging` environment, its exact pinned origin
-(both request URL and Origin), its private `CROWD_CONTROLLER` namespace and a
+(both request URL and Origin), private `CROWD_CONTROLLER` and `CROWD_GUARD` namespaces, a
+private `CROWD_CLEANUP` service and a
 `CROWD_GRANT` secret. Any extra binding fails closed. The grant pairs a run-specific
 operator token digest with the following immutable plan. The controller stores only the
 plan and counters. It never stores the bearer or its digest.
@@ -98,7 +99,7 @@ watchdog. Reading `status` leaves it unchanged. The deadline never slides. An al
 checks the earliest outstanding expiry, and every operation checks again after a wake.
 A missing controller, lost generator, excess lag, impossible report or exhausted resource
 ends the run. A terminal record expires 24 hours after the run deadline or is replaced
-by the next distinct grant after the old start window and all leases expire. Collect
+by the next distinct grant after confirmed cleanup, the old start window and all lease expiries. Collect
 the result before changing grants.
 
 Only a trusted service with the private namespace can call `reserve`. The controller
@@ -112,9 +113,8 @@ amounts. Monetary usage depends on a trusted generator's conservative cost estim
 It cannot measure the provider invoice.
 
 Emergency stop denies renewals immediately. A disconnected consumer can retain its
-existing slice until `releaseAt`, at most ten seconds. The trusted generator still needs
-an independent termination path, bounded clock skew, immediate cancellation delivery
-and cleanup for any future live resources. No machine provisioning, packet sender,
+existing slice until `releaseAt`, at most ten seconds. Live use still needs bounded clock skew, immediate cancellation and a verified
+provider adapter for all live resources. No machine provisioning, packet sender,
 authentication issuer, room admission or media adapter is connected here.
 
 ## Settle the local workload
@@ -141,3 +141,28 @@ deadline, machine participation, peak lag, settled and outstanding counters and 
 of those leases. Include setup, waits and teardown independently in actual VM billing.
 Unsettled slices stay reserved. An orderly drain alone proves neither full participation
 nor external resource cleanup.
+
+## Independent cleanup
+
+The unbound `CrowdGuard` object has separate storage and a separate alarm. Start must arm
+it before a campaign is admitted. A heartbeat must extend both clocks, subject to the same
+absolute deadline. Losing the campaign object or its state cannot replay the original start
+or erase the independent alarm. A stop asks for immediate cleanup. A missing controller
+leaves the last armed deadline in force for at most 30 seconds. Generator leases still
+expire in at most ten seconds.
+
+A private adapter must implement idempotent `release(run)`. First permanently reject new
+resources for that exact run ID. Revoke grants and leases, close sessions, end tracks and
+stop machines. Verify those five remaining counts independently. Return the same run ID,
+`fenced: true` and zero for each key of `remaining` (`grants`, `leases`, `sessions`,
+`tracks`, `machines`). The guard accepts no partial, stale or ambiguous receipt. The
+controller's private terminal result exposes only attempt count and confirmation time.
+The adapter must be dedicated and capable of cleanup after the run grant is gone.
+
+The alarm persists its attempt before calling the adapter and retries after 1, 2, 4, 8
+and 16 seconds. After six unsuccessful attempts it blocks further runs indefinitely.
+Keep the failed guard record for manual incident response. Reconcile the adapter's
+run fence and verify provider cleanup before any supervised recovery. Confirmed records
+expire 24 hours after the plan deadline or on safe replacement. This branch exercises
+the adapter contract in memory only. It supplies no deployment, provider integration
+or authority to create or delete external resources.
