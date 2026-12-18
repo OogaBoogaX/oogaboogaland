@@ -2,12 +2,11 @@
 // The public surface controls a single pre-approved run. Only a private namespace stub can request
 // a generator lease or synthetic slot ticket. No island bindings, microphone sessions or deployment config.
 import { DurableObject } from "cloudflare:workers";
-import { fixtureBatch } from "./crowd-fixtures.js";
+import { fixtureBatch, CROWD_ORIGIN as ORIGIN } from "./crowd-fixtures.js";
 import { sameString, sha256Hex } from "./crypto.js";
 import { control, exchange, expire, observe, record, settlement, start, supervise, validPlan, wakeAt } from "./crowd-budget.js";
 
 const NAME = "campaign", KEY = "run";
-const ORIGIN = "https://oogaboogaland-crowd-staging.wickedsmartbitcoin.workers.dev";
 const BINDINGS = new Set(["ENVIRONMENT", "SITE_ORIGIN", "CROWD_CONTROLLER", "CROWD_GUARD", "CROWD_CLEANUP", "CROWD_GRANT"]);
 const ACTIONS = new Set(["start", "status", "heartbeat", "hold", "gather", "scatter", "cross", "reconnect", "drain", "stop"]);
 const deny = () => new Response("Not found", { status: 404, headers: { "cache-control": "no-store" } });

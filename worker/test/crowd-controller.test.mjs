@@ -534,3 +534,110 @@ test("contract: only a fenced, empty directory and two complete physical and mot
   assert.equal(result.runId, plan.run);
   assert.ok(result.confirmedMs >= result.firstMs + 1000);
 });
+
+// Exercise the real Worker Room and protocol. The host only supplies Worker
+// globals, generated JSON module handling and paired in-memory WebSockets.
+test("contract: private generator sockets use real Room admission, body claims, movement, renewal and expiry", async t => {
+  const { register } = await import("node:module");
+  const loader = `import { readFile } from "node:fs/promises";
+    export async function load(url, ctx, next) {
+      if (!url.endsWith(".json")) return next(url, ctx);
+      return { format: "module", shortCircuit: true, source: "export default " + await readFile(new URL(url), "utf8") };
+    }`;
+  register("data:text/javascript," + encodeURIComponent(loader));
+  const { CrowdRoom } = await import("../src/crowd-room.js");
+  const { fixtureDriver } = await import("../src/crowd-driver.js");
+  const globals = { Response, WebSocketPair: globalThis.WebSocketPair,
+    WebSocketRequestResponsePair: globalThis.WebSocketRequestResponsePair };
+  t.after(() => Object.assign(globalThis, globals));
+  globalThis.WebSocketRequestResponsePair = (await import("cloudflare:workers")).WebSocketRequestResponsePair;
+  globalThis.Response = class extends globals.Response {
+    constructor(body, options) {
+      if (options?.status !== 101) { super(body, options); return; }
+      super(null);
+      Object.defineProperty(this, "status", { value: 101 });
+      this.webSocket = options.webSocket;
+    }
+  };
+  class Wire extends EventTarget {
+    readyState = 1;
+    pending = [];
+    serializeAttachment(value) { this.stored = structuredClone(value); }
+    deserializeAttachment() { return structuredClone(this.stored); }
+    send(data) {
+      if (this.peer.server) room.webSocketMessage(this.peer, data);
+      else if (this.peer.accepted) this.peer.dispatchEvent(new MessageEvent("message", { data }));
+      else this.peer.pending.push(data);
+    }
+    accept() {
+      this.accepted = true;
+      for (const data of this.pending.splice(0)) this.dispatchEvent(new MessageEvent("message", { data }));
+    }
+    close() {
+      if (this.readyState !== 1) return;
+      this.readyState = this.peer.readyState = 3;
+      this.peer.dispatchEvent(new Event("close"));
+      if (this.peer.server) room.webSocketClose(this.peer, 1000, "", true);
+    }
+  }
+  globalThis.WebSocketPair = class {
+    constructor() {
+      const client = new Wire(), server = new Wire();
+      client.peer = server;
+      server.peer = client;
+      server.server = true;
+      return [client, server];
+    }
+  };
+  const h = host(t), controller = h.env.CROWD_CONTROLLER.getByName("campaign");
+  h.env.CROWD_GRANT = JSON.stringify({ operatorSha256, plan, fixtures: true });
+  await h.post("start");
+  let room, alarm, queue = Promise.resolve();
+  const stored = new Map(), accepted = [];
+  const ctx = { id: { name: "fixtures:" + plan.run + ":1" }, setWebSocketAutoResponse() {}, waitUntil() {},
+    getWebSocketAutoResponseTimestamp: () => null,
+    acceptWebSocket: ws => accepted.push(ws), getWebSockets: () => accepted.filter(ws => ws.readyState === 1),
+    blockConcurrencyWhile(fn) { return queue = queue.then(fn); },
+    storage: {
+      async get(k) { return Array.isArray(k) ? new Map() : structuredClone(stored.get(k)); },
+      async put(k, value) { stored.set(k, structuredClone(value)); }, async delete(k) { stored.delete(k); },
+      async setAlarm(at) { alarm = at; }, async getAlarm() { return alarm ?? null; }
+    } };
+  const env = { ENVIRONMENT: "crowd-staging", SITE_ORIGIN: origin, CROWD_ROOM_MODE: "isolated",
+    CROWD_CONTROLLER: h.env.CROWD_CONTROLLER };
+  for (const change of [{ ENVIRONMENT: "staging" }, { ENVIRONMENT: "production" }, { SITE_ORIGIN: "" },
+    { DB: {} }, { ROOM: {} }, { REALTIME_SECRET: "x" }, { CROWD_ROOM_MODE: "enabled" }])
+    assert.throws(() => new CrowdRoom(ctx, { ...env, ...change }), /Isolated/);
+  const wake = async () => { room = new CrowdRoom(ctx, env); await queue; };
+  await wake();
+  const rooms = { getByName(name) { assert.equal(name, ctx.id.name); return room; } };
+  assert.equal((await room.fetch(new Request(origin + "/fixture", {
+    headers: { Upgrade: "websocket", "x-player-id": "1", "x-player-login": "someone" } }))).status, 404);
+  const lease = await h.reserve(ask(0)), driver = fixtureDriver(controller, rooms, lease, 1);
+  t.after(() => driver.stop());
+  assert.equal(await driver.advance(), true);
+  assert.equal(driver.stats().welcomes, 5);
+  assert.equal(alarm, lease.until);
+  assert.equal(driver.send(5, "{}"), false);
+  assert.ok(driver.send(0, JSON.stringify({ t: "body", name: "fixture-2" })));
+  const actor = [...room.players.values()][0];
+  assert.equal(actor.body, null);
+  assert.ok(driver.send(0, JSON.stringify({ t: "body", name: "fixture-1" })));
+  assert.equal(actor.body, "fixture-1");
+  assert.ok(driver.send(0, JSON.stringify({ t: "pose", x: 3, y: 0, z: 2, yaw: 1 })));
+  assert.equal(actor.x, 3);
+  h.advance(1000);
+  assert.equal(await driver.advance(want, 0), true);
+  assert.equal(h.stored().actual.frames, 3);
+  assert.equal(driver.stats().opened, 5);
+  assert.equal(actor.fixtureUntil, lease.until + 1000);
+  await wake();
+  assert.equal(room.players.size, 5);
+  h.advance(10000);
+  await room.alarm();
+  assert.equal(room.players.size, 0);
+  assert.equal(driver.stats().online, 0);
+  assert.equal((await room.stopFixtures(plan.run)).sockets, 0);
+  await wake();
+  assert.ok(room.fixtureCounts(plan.run).fenced);
+});

@@ -132,9 +132,30 @@ slot is in the publisher allocation. No real account or media grant follows.
 The controller stores only a ticket digest or a spent marker in the current
 slice. Renewal discards both. Tickets are single-use even after a restart.
 An abandoned response requires waiting for the next slice. Drain, loss of
-authorization, serial replacement or expiry blocks redemption. A future
-isolated generator must stop its socket when the lease ends and enforce all
-normal gameplay checks. Never forward these records to public authentication.
+authorization, serial replacement or expiry blocks redemption.
+
+The private `CrowdRoom` namespace and trusted `fixtureDriver` are separate, unbound
+adapters. Neither island entry imports them. Keep them out of every public route.
+The Room requires the dedicated crowd origin, `ENVIRONMENT=crowd-staging`,
+`CROWD_ROOM_MODE=isolated` and only the private controller binding. It refuses any
+additional binding, including the island database or media credentials.
+
+The driver takes a private lease and an explicit per-frame cost. Call `advance()`
+to open and `advance(nextSlice, lagMs)` to renew or retire. Each private
+`fixtures:<run>:<home>` holds at most 32 deterministic slots. The Room redeems each
+proof once and supplies its own disposable identities and catalog to the ordinary
+Room admission path. Client-provided player headers cannot name an account.
+Only the lease serial and expiry join the normal synthetic socket attachment.
+Reads at wake, a message check and the Room alarm all enforce expiry. A fresh proof
+renews an existing socket without clearing movement rate limits. Closing the run
+persists a per-run fence and drops its synthetic sockets. Never forward these
+records to public authentication.
+
+The driver charges UTF-8 bytes and frames before each send and stops the group on
+failed renewal or socket loss. Count controller, upgrade and cleanup traffic separately.
+The focused Node check exercises the actual Room class with paired in-memory sockets.
+It opens no listener and uses no provider. This small test proves admission and lease
+handling only. The full distributed motion check below exercises separate components.
 
 ## Settle the local workload
 

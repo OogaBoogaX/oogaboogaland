@@ -2,6 +2,7 @@
 // connection once per lease serial. No session, GitHub identity, island
 // credential, database or provider binding is created by this module.
 import { randomToken, sameString, sha256Hex } from "./crypto.js";
+export const CROWD_ORIGIN = "https://oogaboogaland-crowd-staging.wickedsmartbitcoin.workers.dev";
 
 export async function fixtureBatch(state, request, redeem, now) {
   const { plan, slots } = state, { run, machine, serial, items } = request;

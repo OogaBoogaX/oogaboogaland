@@ -1,0 +1,109 @@
+// Trusted generator loop adapter. Only private Room stubs can open sockets.
+// No public URL, login, identity or ticket leaves the isolated bindings.
+import { watchLease } from "./crowd-budget.js";
+import { CROWD_ORIGIN } from "./crowd-fixtures.js";
+
+const encoder = new TextEncoder();
+export function fixtureDriver(controller, rooms, firstLease, micros) {
+  if (!Number.isSafeInteger(micros) || micros < 0 || typeof rooms?.getByName !== "function")
+    throw new Error("Invalid generator configuration");
+  const { run, machine, first, end } = firstLease;
+  const peers = new Map();
+  let meter, lease, busy = false, ended = false;
+  let opened = 0, closed = 0, frames = 0, bytes = 0, welcomes = 0;
+
+  function remove(slot) {
+    const ws = peers.get(slot);
+    if (!ws) return;
+    peers.delete(slot);
+    closed++;
+    try { ws.close(1000, "fixture done"); } catch { /* Already closed. */ }
+  }
+
+  function stop() {
+    if (ended) return;
+    ended = true;
+    for (const slot of peers.keys()) remove(slot);
+    meter?.cancel();
+  }
+
+  // Bound all RPC waits to the current slice. If a late upgrade succeeds
+  // after cancellation its Room also fences the socket at the lease deadline.
+  async function attach(next) {
+    if (ended || next?.run !== run || next.machine !== machine || next.first !== first || next.end !== end ||
+        next.first < 0 || next.end > 1000 || next.end <= next.first || next.serial <= (lease?.serial || 0))
+      throw new Error("Invalid lease");
+    lease = next;
+    meter = watchLease(lease);
+    const signal = meter.signal;
+    if (signal.aborted) throw new Error("Expired lease");
+    signal.addEventListener("abort", stop, { once: true });
+    for (let i = first; i < end;) {
+      const home = Math.floor(i / 32) + 1, items = [];
+      while (i < Math.min(end, home * 32)) items.push({ slot: i++ });
+      const room = rooms.getByName("fixtures:" + run + ":" + home);
+      const batch = await controller.issueFixtures({ run, machine, serial: lease.serial, items });
+      if (!batch || ended) throw new Error("Ticket unavailable");
+      const keep = [];
+      for (const { slot, ticket } of batch.items) {
+        if (ended) throw new Error("Expired lease");
+        if (peers.has(slot)) { keep.push({ slot, ticket }); continue; }
+        const response = await room.fetch(new Request(CROWD_ORIGIN + "/fixture", { headers: {
+          Upgrade: "websocket", "x-run": run, "x-machine": String(machine), "x-slot": String(slot),
+          "x-serial": String(lease.serial), "x-ticket": ticket } }));
+        const ws = response.webSocket;
+        if (response.status !== 101 || !ws) throw new Error("Fixture refused");
+        if (ended) { ws.close(1000, "expired"); throw new Error("Expired lease"); }
+        peers.set(slot, ws);
+        opened++;
+        ws.addEventListener("close", () => { if (peers.get(slot) === ws) stop(); });
+        ws.addEventListener("error", stop);
+        ws.addEventListener("message", event => {
+          if (typeof event.data !== "string") return;
+          const message = JSON.parse(event.data);
+          if (message.t === "welcome") welcomes++;
+          if (message.t === "kick" || message.t === "refused") stop();
+        });
+        ws.accept();
+        if (!meter.occupancy(peers.size)) throw new Error("Expired lease");
+      }
+      if (keep.length && !await room.renew({ ...batch, items: keep })) throw new Error("Renewal refused");
+    }
+    if (ended || !meter.occupancy(peers.size)) throw new Error("Generator stopped");
+  }
+
+  async function advance(want, lagMs) {
+    if (busy || ended) return false;
+    busy = true;
+    let timeout;
+    try {
+      const deadline = new Promise((_, reject) => {
+        timeout = setTimeout(() => reject(new Error("Slice timed out")), Math.max(0, (lease || firstLease).until - Date.now()));
+      });
+      let next = firstLease;
+      if (meter) {
+        meter.signal.removeEventListener("abort", stop);
+        const request = { ...meter.retire(), want, lagMs };
+        next = await Promise.race([controller.reserve(request), deadline]);
+        if (!next) { stop(); return false; }
+      }
+      await Promise.race([attach(next), deadline]);
+      return true;
+    } catch { stop(); return false; }
+    finally { clearTimeout(timeout); busy = false; }
+  }
+
+  return {
+    advance, stop,
+    send(slot, text) {
+      if (ended || busy || typeof text !== "string" || text.length > 16384 || !peers.has(slot)) return false;
+      const n = encoder.encode(text).byteLength;
+      if (!meter.take(slot, false, { frames: 1, bytes: n, micros })) { stop(); return false; }
+      try { peers.get(slot).send(text); } catch { stop(); return false; }
+      frames++;
+      bytes += n;
+      return true;
+    },
+    stats() { return { opened, closed, frames, bytes, welcomes, online: peers.size, ended }; }
+  };
+}
