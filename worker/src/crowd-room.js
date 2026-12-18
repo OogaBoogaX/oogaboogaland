@@ -180,7 +180,8 @@ export class CrowdRoom extends Room {
       rows.push({ slot: slotOf(p.id), movementOwner: this.motion?.assignment(p)?.owner ?? null, x: p.x, z: p.z, held: !!p.held, crossing: !!p.blendTo,
         outside: p.zone === "outside", body: !!p.body, poses: p.poseSeq || 0 });
     }
-    return { run, at, owner: this.home, partitioned: !!this.motion, rows };
+    return { run, at, owner: this.home, partitioned: !!this.motion, inspected: !!this.env.CROWD_INSPECTOR,
+      motion: this.motion?.stats() ?? null, rows };
   }
 
   fixtureCounts(run) {

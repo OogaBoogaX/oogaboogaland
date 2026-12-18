@@ -170,6 +170,7 @@ try {
   if (gameplay) assert.ok(batch.attempts > 0);
   const homes = [...rooms.instances.values()].filter(r => r.socketHome);
   const views = homes.map(r => r.fixtureView(run));
+  assert.ok(views.every(view => view.inspected === !!job?.inspect));
   const rows = views.flatMap(view => view.rows);
   if (!job) assert.ok(views.length > 1);
   else assert.ok(views.length >= Math.ceil(players / 32));
