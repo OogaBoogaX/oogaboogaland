@@ -1,5 +1,6 @@
 // Private staging transport. Only the named service reads movement assignments. No public upgrade.
 // The source and destination get an identical, ordered epoch and a distinct server-generated link grant.
+import { multiplayerRuntime } from "../src/multiplayer-runtime.js";
 import { DurableObject, WorkerEntrypoint } from "cloudflare:workers";
 import { outsideDestination, outsideSender } from "../src/outside-motion.js";
 import { channel } from "./channel.js";
@@ -12,7 +13,7 @@ function grants(route) {
   return map;
 }
 
-const active = env => env.ENVIRONMENT === "staging" && env.MOTION_STREAMS === "1" && !!env.MOTION;
+const active = env => multiplayerRuntime(env) && env.MOTION_STREAMS === "1" && !!env.MOTION;
 const valid = owner => Number.isInteger(owner) && owner >= 1 && owner <= 32;
 const name = owner => "motion-" + owner;
 const peer = (env, id) => env.MOTION.getByName(name(id));
