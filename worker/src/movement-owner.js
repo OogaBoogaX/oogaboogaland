@@ -82,11 +82,23 @@ export class MovementOwner extends DurableObject {
         const p = sql.exec(`update pose set x=?,y=?,z=?,yaw=?,sequence=? where id=? and generation=? and session=?
           and live=1 and until>? and sequence<? returning *`,
           q.x, q.y, q.z, q.yaw, q.sequence, q.id, q.generation, q.session, now, q.sequence).toArray()[0];
-        if (p) accepted.set(p.id, { id: p.id, owner, session: p.session, generation: p.generation, zone: "outside",
-          sequence: p.sequence, x: p.x, y: p.y, z: p.z, yaw: p.yaw });
+        if (p) accepted.set(p.id, this.#row(p, owner));
       }
       return { ok: true, accepted: [...accepted.values()] };
     });
+  }
+
+  #row(p, owner) {
+    return { id: p.id, owner, session: p.session, generation: p.generation, zone: "outside",
+      sequence: p.sequence, x: p.x, y: p.y, z: p.z, yaw: p.yaw };
+  }
+
+  // Seed a new delivery epoch even if a transferred player has stopped moving.
+  baseline(owner) {
+    if (!this.#allowed(owner)) return { ok: false, code: "disabled" };
+    const poses = this.ctx.storage.sql.exec("select * from pose where live=1 and until>? and x is not null order by id limit ?",
+      Date.now(), SEATS).toArray();
+    return { ok: true, accepted: poses.map(p => this.#row(p, owner)) };
   }
 
   async alarm() {

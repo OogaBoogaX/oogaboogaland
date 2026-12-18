@@ -19,6 +19,11 @@ export class MovementControl extends WorkerEntrypoint {
     if (!enabled(this.env) || !this.env.MOVEMENT_OWNERS || (owner !== 1 && owner !== 2)) return disabled();
     return this.env.MOVEMENT_OWNERS.getByName(ownerName(owner)).input(owner, moves);
   }
+
+  baseline(owner) {
+    if (!enabled(this.env) || !this.env.MOVEMENT_OWNERS || (owner !== 1 && owner !== 2)) return disabled();
+    return this.env.MOVEMENT_OWNERS.getByName(ownerName(owner)).baseline(owner);
+  }
 }
 
 export class MovementDirectory extends DurableObject {

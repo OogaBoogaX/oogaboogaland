@@ -66,6 +66,8 @@ an unverified destination. If the source has yet to send a pose, the move return
 
 The private `snapshot` operation returns an epoch and active, confirmed assignments for the #1486 relay.
 Replace the entire subscription after an assignment or membership change. Expire it at the earliest lease.
+Seed senders with `MovementControl.baseline(owner)` after each new snapshot. This restores stationary players
+from confirmed, unexpired positions even after a restart. The sender still checks the generation and session.
 Colocated #1487 actions use `current` and `advance` synchronously in the receipt transaction, preserving the
 action watermark across moves. These interfaces still require a trusted host to link the independent pilots.
 

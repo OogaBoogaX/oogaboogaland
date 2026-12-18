@@ -217,6 +217,10 @@ test("contract: two private owners transfer the last accepted pose, fence stale 
   const b = await send(q);
   assert.ok(b.ok && !b.awaiting && b.owner === a.destination && b.generation > a.generation);
   assert.equal(b.sequence, 8);
+  assert.deepEqual((await service.baseline(a.owner)).accepted, []);
+  const [rest] = (await service.baseline(b.owner)).accepted;
+  assert.equal(rest.x, 9);
+  assert.equal(rest.generation, b.generation);
   const snap = await send({ op: "snapshot" });
   assert.equal(snap.members.length, 1);
   assert.equal(snap.members[0].generation, b.generation);
