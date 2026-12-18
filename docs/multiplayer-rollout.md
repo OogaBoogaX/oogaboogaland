@@ -36,10 +36,10 @@ remediation, then submit a fresh attempt and repeat dependent reviews when assum
 
 ## Import settled costs
 
-Version 2 records also require the aggregate `accounting` block. Use the blank template
+Version 3 records require the aggregate `accounting` block from a version 2 cost report. Use the blank template
 to plan a gate. After collecting the results, import a #1490 `--settle` report into a
-**new** held record, preserving the original approved plan for comparison. A version 1
-gate without these checks stays on hold. This local example needs the three corresponding
+**new** held record, preserving the original approved plan for comparison. Older records
+without these checks stay on hold. This local example needs the three corresponding
 draft tools available and the Worker data generated for #1482.
 
 ```sh
@@ -62,6 +62,31 @@ and rejects more signed-in players than allocated slots. It matches actual spend
 the cases and checks each controller ceiling separately. Keep full numerical precision in the
 record. A cheaper layout cannot offset a ceiling breach in another. Imported counts never
 populate achieved concurrency, listening results, hardware performance or approvals.
+
+## Check cleanup and failover for each layout
+
+- Exercise `controllerLoss` in the isolated test environment. Remove coordination, verify the
+  independent guard fences the run, test a lost reply and prove the next run cannot enter early.
+  Archive interrupted drills separately from the fully drained runs submitted for pricing.
+- Each submitted run needs a positive cleanup receipt at or after its end, before the next
+  layout starts and within the gate review window. The adapter must report zero outstanding
+  resources. Check the actual provider state independently. Simulated evidence deliberately
+  lacks a receipt and transport metrics. Changing its source label alone cannot clear the gate.
+- For a transport canary or any activity on the new link, interrupt delivery and verify a
+  successful reconnect, fresh baseline, receiver traffic and replies in **each** layout.
+  Record `recovery.linkMs` from interruption to restored usable delivery. Use the approved
+  `linkResetMs` limit. Link the per-case timeline in `recovery.ref`, including failed writes,
+  fallback RPC, retries, missing batches, baseline sequence and confirmation on both ends.
+  An aggregate counter alone cannot establish ordering or that no clients missed recovery.
+- For automatic placement, create a hotspot and verify a real automatic move or new overflow
+  owner. Check the serving owner and prior generation after injected failures and during drain.
+  Record `recovery.placementMs` from overload to stable ownership and cleared repair work.
+  Agree `limits.placementMs` before the attempt. There is no default stability target.
+  The timeline must show bounded retries and exactly one committed owner per participant.
+- A remaining repair, a committed automatic placement with placement off or in shadow mode,
+  or a recovery over budget calls for reversion. Missing observations hold the case.
+  Unused features on the current proven path can retain zero counters. They receive no
+  credit for a successful canary.
 
 ## Before any traffic
 

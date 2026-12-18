@@ -21,7 +21,7 @@ const PHASES = [
 const SWITCHES = ["roster", "voice", "transfers", "transport", "placement"];
 const DRILLS = ["oldClient", "rollbackClient", "featureNegotiation", "shadowReconciled", "failedRoom",
   "slowConsumer", "backlog", "storageLoss", "staleGrant", "revokedAccount", "replacementTab",
-  "controlOutage", "boundedRetries", "drainGamesLocksAndPrivateSessions", "coldReopen", "soak", "cleanup"];
+  "controlOutage", "controllerLoss", "boundedRetries", "drainGamesLocksAndPrivateSessions", "coldReopen", "soak", "cleanup"];
 const HAZARDS = ["unauthorizedMedia", "duplicateOwners", "lostSettlements", "unboundedQueues",
   "shadowWrites", "overloadErrors", "ordinaryAudioRestarts", "leftoverResources"];
 const COUNTS = ["signedIn", "hotRegion", "voiceSessions", "talkers", "receivedStreams", "visible", "interactive"];
@@ -33,6 +33,7 @@ const tails = () => ({ p95: null, p99: null, worst: null });
 const drills = phase => [...DRILLS, ...phase.drills];
 const approvals = gate => ["operator", "spend", "data", "thresholds", ...(gate === 5 ? ["thousandRun"] : [])];
 const scenario = () => ({
+  recovery: { ref: null, linkMs: null, placementMs: null },
   runId: null, evidence: null, target: fields(COUNTS, blank), actual: fields(COUNTS, blank),
   tickLateMs: tails(), mirrorMs: tails(), joinMs: null, inputMs: tails(), audioGapMs: tails(),
   phones: [{ model: null, frameMs: tails() }], resetMs: { linkA: null, linkB: null, voice: null }
@@ -42,13 +43,13 @@ export const template = gate => {
   if (!Number.isInteger(gate) || !PHASES[gate]) throw new RangeError("Gate must be 0 through 5");
   const phase = PHASES[gate];
   return {
-    version: 2, gate, accounting: null, environment: null, previousReview: null, startedAt: null, finishedAt: null, seed: null,
+    version: 3, gate, accounting: null, environment: null, previousReview: null, startedAt: null, finishedAt: null, seed: null,
     clientBuild: null, workerBuild: null, regions: [], topology: null, ownerCap: gate === 2 ? 32 : null,
     updateStrategy: null, rollbackOwner: null, stopConditions: null, flags: fields(SWITCHES, blank),
     approvals: fields(approvals(gate), () => ({ at: null, ref: null })),
     // Candidate thresholds from #1491. Blank local limits require a pre-run decision.
     limits: { tickLateMs: 50, mirrorMs: 400, joinMs: 2000, linkResetMs: 30000, voiceResetMs: 90000,
-      inputMs: null, audioGapMs: null, frameMs: null, runUsd: null, monthlyUsd: null },
+      placementMs: null, inputMs: null, audioGapMs: null, frameMs: null, runUsd: null, monthlyUsd: null },
     joinOffered: null, cases: fields(Object.keys(phase.cases), scenario),
     hazards: fields(HAZARDS, blank), drills: fields(drills(phase), () => ({ passed: null, ref: null })),
     evidence: fields(EVIDENCE, blank), runUsd: null, monthlyUsd: null,
@@ -82,11 +83,54 @@ const validRow = row => typeof row?.runId === "string" && /^[0-9a-f]{32}$/.test(
   && row.startMs < row.endMs && row.frames > 0 && row.bytes > 0 && row.machineMs > 0
   && row.playerMs > 0 && row.playerMs <= (row.endMs - row.startMs) * row.players;
 
+const linkFields = ["opens", "messages", "bytes", "replies", "failures", "baselines", "reconnects"];
+const balancingFields = ["repairs", "moves", "overflows"];
+function validRecovery(row) {
+  const { cleanup, network } = row;
+  const t = network?.transport, b = network?.balancing;
+  return count(cleanup?.attempts) && cleanup.attempts > 0 && cleanup.attempts <= 6
+    && count(cleanup.confirmedMs) && cleanup.confirmedMs >= row.endMs
+    && linkFields.every(k => count(t?.[k])) && balancingFields.every(k => count(b?.[k]))
+    && count(network.receivedBatches) && count(network.fallbackRpc)
+    && network.receivedBatches <= t.messages && t.reconnects <= t.opens && !!t.messages === !!t.bytes;
+}
+
+// A transport failure can be part of a planned drill. Require evidence of recovery.
+// An unresolved ownership repair or side effect in read-only mode is always a breach.
+function checkRecovery(row, c, flags, limits, path, require, breach) {
+  const b = row.network?.balancing;
+  breach(count(b?.repairs) && b.repairs > 0, path + "pendingRepairs");
+  const readonly = flags?.placement === "shadow" || flags?.placement === "off";
+  breach(readonly && (b?.moves > 0 || b?.overflows > 0), path + "placementWrites");
+  if (!validRecovery(row)) {
+    require(false, path + "receipt");
+    return;
+  }
+  const t = row.network.transport;
+  const active = flags?.transport === "canary" || linkFields.some(k => t[k] > 0);
+  const placed = flags?.placement === "canary" || b.moves > 0 || b.overflows > 0;
+  const evidenceFor = (name, limit) => {
+    const ms = c?.recovery?.[name];
+    require(evidence(c?.recovery?.ref) && count(ms) && ms <= row.endMs - row.startMs
+      && finite(limit) && limit > 0, path + name);
+    breach(count(ms) && finite(limit) && ms > limit, path + name);
+  };
+  if (active) {
+    require(flags?.transport !== "off" && t.reconnects > 0 && t.baselines > 0 && t.replies > 0
+      && row.network.receivedBatches > 0, path + "restoredDelivery");
+    evidenceFor("linkMs", limits?.linkResetMs);
+  }
+  if (placed) {
+    require(b.moves > 0 || b.overflows > 0, path + "automaticPlacement");
+    evidenceFor("placementMs", limits?.placementMs);
+  }
+}
+
 // Import a #1490 settlement report into a new, held record. Keep aggregate case fields only.
 // Index the original file by digest for human review. No operator decision is inferred.
 export const importCosts = (gate, json) => {
   const costs = JSON.parse(json), r = template(gate), names = Object.keys(r.cases);
-  if (costs?.version !== 1 || !["offline", "crowd-staging"].includes(costs.source)
+  if (costs?.version !== 2 || !["offline", "crowd-staging"].includes(costs.source)
       || !Array.isArray(costs.cases) || costs.cases.length !== names.length
       || !Array.isArray(costs.reports) || costs.reports.length !== names.length
       || !finite(costs.runUsd) || !finite(costs.monthlyUsd) || costs.projection?.usd !== costs.monthlyUsd
@@ -99,7 +143,16 @@ export const importCosts = (gate, json) => {
         || Math.round(report.actual?.units?.playerHours * 3600000) !== row.playerMs)
       throw new Error("Inconsistent settlement report");
     r.cases[names[i]].runId = row.runId;
-    return fields(["runId", ...meterFields, ...priceFields], k => row[k]);
+    const summary = fields(["runId", ...meterFields, ...priceFields], k => row[k]);
+    if (costs.source === "offline") {
+      if (row.network !== null || row.cleanup !== null) throw new Error("Unexpected live evidence");
+      return { ...summary, network: null, cleanup: null };
+    }
+    if (!validRecovery(row)) throw new Error("Incomplete network or cleanup evidence");
+    return { ...summary, cleanup: { attempts: row.cleanup.attempts, confirmedMs: row.cleanup.confirmedMs },
+      network: { transport: fields(linkFields, k => row.network.transport[k]),
+        balancing: fields(balancingFields, k => row.network.balancing[k]),
+        receivedBatches: row.network.receivedBatches, fallbackRpc: row.network.fallbackRpc } };
   });
   const digest = "sha256:" + createHash("sha256").update(json).digest("hex");
   r.evidence.rawUnits = digest;
@@ -124,6 +177,8 @@ function checkCosts(r, names, started, finished, path, require, breach) {
   let total = 0, previous = started;
   for (const [i, name] of names.entries()) {
     const row = a.rows[i], c = r.cases?.[name];
+    if (a.source === "crowd-staging" && row)
+      checkRecovery(row, c, r.flags, r.limits, path + name + ".", require, breach);
     if (!validRow(row)) {
       require(false, path + name);
       continue;
@@ -132,7 +187,8 @@ function checkCosts(r, names, started, finished, path, require, breach) {
       && row.startMs >= previous && row.endMs <= finished, path + name);
     breach(Math.max(row.actualUsd, row.expectedUsd, row.forecastUsd, row.estimateUsd) > row.capUsd, path + name + ".capUsd");
     total += row.actualUsd;
-    previous = row.endMs;
+    previous = row.cleanup?.confirmedMs ?? row.endMs;
+    require(previous <= finished, path + name + ".cleanupWindow");
   }
   require(total === r.runUsd, path + "runUsd");
 }
@@ -147,7 +203,7 @@ export const assess = (records, now = Date.now()) => {
     return { decision: "hold", missing: ["Provide gates 0 through the requested gate in order"], breaches };
   for (let i = 0; i < records.length; i++) {
     const r = records[i] ?? {}, path = "gate" + i + ".", phase = PHASES[i];
-    require(r.version === 2 && r.gate === i && r.environment === "staging", path + "identity");
+    require(r.version === 3 && r.gate === i && r.environment === "staging", path + "identity");
     const started = time(r.startedAt), finished = time(r.finishedAt), reviewed = time(r.review?.at);
     require(started < finished && finished <= reviewed && reviewed <= now, path + "timeline");
     const previous = records[i - 1]?.review;

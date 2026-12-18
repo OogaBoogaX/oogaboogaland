@@ -30,7 +30,9 @@ const records = (last = 0) => Array.from({ length: last + 1 }, (_, gate) => {
       voiceSessions: 3, talkers: 2, receivedStreams: 2, visible: 2, interactive: 1 };
     c.actual = { ...c.target };
     const startMs = Date.parse(r.startedAt) + index * 60000;
-    r.accounting.rows.push({ runId: c.runId, seed: r.seed, startMs, endMs: startMs + 60000,
+    const network = { transport: { opens: 0, messages: 0, bytes: 0, replies: 0, failures: 0, baselines: 0, reconnects: 0 },
+      balancing: { repairs: 0, moves: 0, overflows: 0 }, receivedBatches: 0, fallbackRpc: 0 };
+    r.accounting.rows.push({ network, cleanup: { attempts: 1, confirmedMs: startMs + 60000 }, runId: c.runId, seed: r.seed, startMs, endMs: startMs + 60000,
       players: c.actual.signedIn, frames: 100, bytes: 1000, playerMs: 60000, machineMs: 60000,
       capUsd: 2, forecastUsd: 1, expectedUsd: 0, actualUsd: 0, estimateUsd: 0 });
     for (const k of ["tickLateMs", "mirrorMs", "joinMs", "inputMs", "audioGapMs"]) c[k] = tail();
@@ -143,8 +145,8 @@ test("rule: a known failure outranks incomplete evidence and never echoes the su
 
 test("contract: importing aggregate costs preserves offline provenance and never fills approvals", () => {
   const [r] = records(), row = r.accounting.rows[0];
-  const report = { version: 1, source: "offline", runUsd: 0, monthlyUsd: 1, projection: { usd: 1 },
-    cases: [row], exceedsCap: false, reports: [{ runId: row.runId, startMs: row.startMs, endMs: row.endMs,
+  const report = { version: 2, source: "offline", runUsd: 0, monthlyUsd: 1, projection: { usd: 1 },
+    cases: [{ ...row, network: null, cleanup: null }], exceedsCap: false, reports: [{ runId: row.runId, startMs: row.startMs, endMs: row.endMs,
       expected: { usd: 0 }, actual: { usd: 0, units: { playerHours: 1 / 60 } } }] };
   const draft = importCosts(0, JSON.stringify(report));
   assert.equal(draft.review.decision, "hold");
@@ -153,6 +155,8 @@ test("contract: importing aggregate costs preserves offline provenance and never
   r.accounting = draft.accounting;
   assert.deepEqual(assess([r]).missing, ["gate0.accounting.source"]);
   report.source = "crowd-staging";
+  assert.throws(() => importCosts(0, JSON.stringify(report)));
+  report.cases = [row];
   r.accounting = importCosts(0, JSON.stringify(report)).accounting;
   assert.equal(assess([r]).decision, "advance");
   report.reports[0].startMs++;
@@ -172,4 +176,44 @@ test("rule: each workload needs its own matching cost window, sufficient slots a
   const chain = records(4);
   chain[4].accounting.rows[1].expectedUsd = 3;
   assert.equal(assess(chain).decision, "revert");
+});
+
+function canary() {
+  const chain = records(4), r = chain[4];
+  r.flags.transport = r.flags.placement = "canary";
+  r.limits.placementMs = 1000;
+  for (const c of Object.values(r.cases)) c.recovery = { ref: ref(c.runId + "-recovery"), linkMs: 900, placementMs: 1000 };
+  for (const row of r.accounting.rows) row.network = {
+    transport: { opens: 2, messages: 100, bytes: 4000, replies: 101, failures: 1, baselines: 2, reconnects: 1 },
+    balancing: { repairs: 0, moves: 3, overflows: 0 }, receivedBatches: 98, fallbackRpc: 1
+  };
+  return chain;
+}
+
+test("contract: each layout demonstrates resync, automatic placement, bounded recovery and independent cleanup", () => {
+  assert.equal(assess(canary()).decision, "advance");
+  for (const change of [
+    r => { delete r.drills.controllerLoss; }, r => { r.limits.placementMs = null; },
+    r => { r.cases.distributed.recovery.ref = null; }, r => { r.cases.hubConcentration.recovery.linkMs = null; },
+    (r, a) => { a.cleanup.confirmedMs++; }, (r, a) => { a.cleanup = null; },
+    (r, a) => { a.network.receivedBatches = 0; }, (r, a) => { a.network.transport.reconnects = 0; },
+    (r, a) => { a.network.transport.baselines = 0; }, (r, a) => { a.network.balancing.moves = 0; }
+  ]) {
+    const chain = canary(), r = chain[4];
+    change(r, r.accounting.rows[0]);
+    assert.equal(assess(chain).decision, "hold", String(change));
+  }
+});
+
+test("rule: unfinished repairs, shadow writes and late recovery demand reversion", () => {
+  for (const change of [
+    r => { r.accounting.rows[1].network.balancing.repairs++; },
+    r => { r.flags.placement = "shadow"; },
+    r => { r.cases.hubConcentration.recovery.linkMs = 30001; },
+    r => { r.cases.distributed.recovery.placementMs++; }
+  ]) {
+    const chain = canary();
+    change(chain[4]);
+    assert.equal(assess(chain).decision, "revert", String(change));
+  }
 });
