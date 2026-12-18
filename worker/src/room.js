@@ -1343,11 +1343,17 @@ export class Room extends DurableObject {
     return ticket;
   }
 
-  async releaseDeparture(id, ticket) {
+  async releaseDeparture(id, ticket, arrival, destination) {
     const p = this.players.get(id), offer = p?.departure;
-    if (!this.arrivals || !offer || offer.ticket !== ticket || offer.connection !== p.connectionToken ||
-        offer.until <= Date.now() || this.arrivals.has(id) || this.departures.size >= this.capacity) return false;
+    const current = () => this.arrivals && offer && this.players.get(id) === p && p.departure === offer &&
+      offer.ticket === ticket && offer.connection === p.connectionToken && offer.until > Date.now() &&
+      !this.arrivals.has(id) && this.departures.size < this.capacity;
+    if (!current()) return false;
+    // A concurrent resume, cancellation or superseding offer wins while
+    // the directory is saving the old island position.
+    if (this.authority && (!await this.authority.depart(p) || !current())) return false;
     p.departure = null;
+    this.reserveVoiceTransfer?.(p, arrival, destination);
     const release = this.replacePlayer(id);
     this.departures.set(id, release);
     try { await release; }
@@ -1388,7 +1394,7 @@ export class Room extends DurableObject {
     if (typeof ticket !== "string") return false;
     const source = this.env.ROOM.getByName(name);
     try {
-      return await admissionReply(source.releaseDeparture(id, ticket)) === true;
+      return await admissionReply(source.releaseDeparture(id, ticket, arrival, destination)) === true;
     } catch (error) {
       // An RPC failure can invalidate its stub. Re-read through a fresh one,
       // never repeat an eviction against an unknown or replacement socket.
@@ -1476,7 +1482,7 @@ export class Room extends DurableObject {
       }
       if (source && !await admissionReply(this.socketHome.move(who, destination)))
         return new Response("Stale admission", { status: 409 });
-      return await this.openPlayer(request, who, null, arrival, reserved);
+      return await this.openPlayer(request, who, null, arrival, reserved, source);
     } catch (error) {
       this.crossings.failed++;
       throw error;
@@ -1490,7 +1496,7 @@ export class Room extends DurableObject {
     return new Response(null, { status: 101, webSocket: client });
   }
 
-  async openPlayer(request, who, refusal = null, arrival = null, reserved = false) {
+  async openPlayer(request, who, refusal = null, arrival = null, reserved = false, source = null) {
     const pair = new WebSocketPair();
     const [client, server] = Object.values(pair);
     this.ctx.acceptWebSocket(server, [String(who.id)]);
@@ -1555,6 +1561,13 @@ export class Room extends DurableObject {
       catch { /* retried at the next sweep */ }
       if (this.players.get(p.id) !== p) { server.close(CLOSE_KICK, "replaced"); return new Response(null, { status: 101, webSocket: client }); }
     }
+    if (arrival && source && source !== this.ctx.id.name && this.acceptVoiceTransfer) {
+      await this.acceptVoiceTransfer(p, arrival, source);
+      if (this.players.get(p.id) !== p || p.ws !== server) {
+        server.close(CLOSE_KICK, "replaced");
+        return new Response(null, { status: 101, webSocket: client });
+      }
+    }
     this.world.changed();
     if (this.inspect.on) this.inspect.event("join", p, { replaced: !!older });
     this.welcome(p, false);
@@ -1602,6 +1615,7 @@ export class Room extends DurableObject {
       ...(audienceRoom.elsewhere(this, p.id) || this.onChatStage(p.id) && !p.call ? { voiceElsewhere: true } : {}), ...(catalog ? { catalog } : {}),
       // A copy says whose and of what; the island, who is away in one.
       ...(this.arrivals ? { nextArrival: p.nextArrival } : {}),
+      ...this.transferVoiceWelcome?.(p),
       ...(this.splitCasino ? { splitCasino: true } : {}),
       ...(localVenue ? { features: localVenue } : {}),
       ...(this.venues?.length ? { venues: this.venues, destination: this.venue } : {}),

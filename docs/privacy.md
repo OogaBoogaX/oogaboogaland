@@ -37,6 +37,9 @@ of validity. A later offer replaces it. Removing the player record or restarting
 Room discards it. Only the participating Rooms exchange tickets. They write no reservation
 or ticket to storage and send neither to players.
 The numbered island coordinator uses the private seat's physical Room and revision
+to fence the return position. When the voice handoff is enabled, the verified
+source and destination use the same arrival key for a pending media transfer.
+The browser learns whether adoption succeeded. The coordinator uses the lease
 to locate one source and reject stale transfers. It does not forward PINs, passes
 or game and stage grants. Only the enabled entrance names are public.
 

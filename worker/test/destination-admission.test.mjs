@@ -585,6 +585,24 @@ test("rule: a late release cannot evict a resumed or restored connection", async
   assert.equal(current.closed, null);
 });
 
+test("rule: an anchor reply after cancellation cannot move voice or drop the newer connection", async () => {
+  const { island, join } = await host();
+  await join(7);
+  const old = island.players.get(7), pending = Promise.withResolvers(), reserved = [];
+  island.authority = { depart: () => pending.promise };
+  island.reserveVoiceTransfer = (...args) => reserved.push(args);
+  const key = old.nextArrival, ticket = await island.departureOffer(7, key);
+  const release = island.releaseDeparture(7, ticket, key, "arcade");
+  assert.equal(await island.confirmDeparture(7, ticket), false);
+  pending.resolve(true);
+  assert.equal(await release, false);
+  assert.equal(island.players.get(7), old);
+  assert.equal(reserved.length, 0);
+  const next = await island.departureOffer(7, key);
+  assert.equal(await island.releaseDeparture(7, next, key, "arcade"), true);
+  assert.deepEqual(reserved, [[old, key, "arcade"]]);
+});
+
 test("rule: a timed-out release is canceled at source before another upgrade can use the seat", async () => {
   const { island, aquarium, join, fire } = await host();
   const old = (await join(8)).webSocket.peer;

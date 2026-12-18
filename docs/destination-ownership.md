@@ -25,6 +25,16 @@ requires quadratic aggregate bytes. Spaced arrivals create separate batches.
 Game decisions, voice permissions and immediate suite withdrawals do not wait
 for this timer.
 
+### Crossings with the companion authority and voice drafts
+
+The numbered home saves its return position before accepting a departure.
+Recheck the same player, connection, offer, deadline and capacity after the
+write. A canceled offer cannot detach a microphone. The verified source and
+destination exchange the one-use arrival key. Only after the seat move and
+equipment checks can the new socket adopt a pending voice session. Its welcome
+confirms adoption. A missing handoff follows the ordinary voice restart path.
+The game and door grants are never transferred with a voice session.
+
 ## Which decision belongs where
 
 | Decision | Current authority | Preserve on a split |

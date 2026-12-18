@@ -1024,7 +1024,7 @@
       sendHub();
       sendVisible();
       // A record the room held for this page still has its voice sessions: voice still up stays as it is.
-      if (resumed && !crossing) BL.voice.resumed(); else BL.voice.restart(true);
+      if (crossing ? msg.voiceTransferred === true : resumed) BL.voice.resumed(); else BL.voice.restart(true);
       if (restoredPose) poseAt = performance.now();
       else { poseAt = 0; px = NaN; gKnown = poseHasG = gxHas = false; }
     } else if (msg.t === "join") {
@@ -1606,8 +1606,9 @@
     if (transfer) {
       resumeKey = "";
       if (state.me && !stopped && (ws || state.room === "connecting" || state.room === "full" && venueSocket)) {
+        const keep = nextArrival && BL.voice.crossing?.(state.linked);
         switchRoom(nextArrival);
-        BL.voice.restart();
+        if (!keep) BL.voice.restart();
       }
     } else if (wasBelow && below) {
       // Only linked voices follow a player across a private threshold.
