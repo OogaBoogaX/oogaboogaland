@@ -1,9 +1,10 @@
 // Outside staging owners (#1485). Control comes only from the single directory. Input bypasses
 // that directory and is accepted only under a live, unfrozen lease. Keep one absolute pose per seat.
+import { multiplayerRuntime } from "./multiplayer-runtime.js";
 import { DurableObject } from "cloudflare:workers";
 import { SEATS, OWNERS } from "./partition-policy.js";
 
-export const enabled = env => env.ENVIRONMENT === "staging" && env.MOVEMENT_PILOT === "1";
+export const enabled = env => multiplayerRuntime(env) && env.MOVEMENT_PILOT === "1";
 export const ownerName = n => "outside-owner-" + n;
 const same = (p, q) => p && p.generation === q.generation && p.session === q.session;
 const position = p => Number.isFinite(p.x) && Math.abs(p.x) <= 360 && Number.isFinite(p.z) && Math.abs(p.z) <= 360 &&

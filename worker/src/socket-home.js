@@ -1,8 +1,9 @@
 // Private staging socket admission. The edge supplies authenticated account data. Query
 // parameters, resume keys, cookies and client headers never select a numbered Room.
+import { multiplayerRuntime } from "./multiplayer-runtime.js";
 import { SEATS } from "./partition-policy.js";
 
-export const splitIsland = env => env?.ENVIRONMENT === "staging" &&
+export const splitIsland = env => multiplayerRuntime(env) &&
   (env.MOVEMENT_HOST === "partitioned" || env.MOVEMENT_HOST === "drain");
 const valid = home => Number.isInteger(home) && home >= 1 && home <= 32;
 export const homeName = home => valid(home) ? "island:" + home : null;
@@ -15,9 +16,9 @@ const venues = [
   ["arcade", "DESTINATION_ARCADE", "arcade:"]
 ];
 export const venueName = name => name === "emberden-aquarium" || venues.some(v => v[0] === name);
-export const openVenues = env => venues.filter(v => env.ENVIRONMENT === "staging" && env[v[1]] === "1").map(v => v[0]);
+export const openVenues = env => venues.filter(v => multiplayerRuntime(env) && env[v[1]] === "1").map(v => v[0]);
 export const voiceVenue = (env, token) => token.startsWith("aquarium:") ? "emberden-aquarium" :
-  venues.find(v => token.startsWith(v[2]) && env.ENVIRONMENT === "staging" && env[v[1]] === "1")?.[0];
+  venues.find(v => token.startsWith(v[2]) && multiplayerRuntime(env) && env[v[1]] === "1")?.[0];
 
 // Private record-only calls cannot contain capabilities. Release the RPC
 // wrapper even on a response that arrives after the caller timed out.

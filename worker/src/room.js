@@ -30,6 +30,7 @@
 // caused them, zone and host changes and voice failures as they happen, and its state with the time since its last
 // report, riding snapshots and the sweep; it adds no timer. Off, every call returns at once.
 
+import { multiplayerRuntime } from "./multiplayer-runtime.js";
 import { DurableObject } from "cloudflare:workers";
 import {
   rollers, pokerSuites, pokerService, pokerSlotFloor, TREASURY, CABINETS, hockey, block, BLOCK, duel, tessQueue, CLOSE_KICK, CLOSE_PROTOCOL, CLOSE_ERROR, CLOSE_RECONNECT, HOLD_MS, MAX_PLAYERS, MOVE_HZ, STALE_MS, SWEEP_MS, MEMBER_SWEEP_MS, CLEANUP_MS, TICK_HZ,
@@ -118,7 +119,7 @@ export class Room extends DurableObject {
       }
       if (this.islandName || venueName(ctx.id.name)) this.socketHome = socketHome(this);
     }
-    if (ctx.id?.name === "island" && env.ENVIRONMENT === "staging" && env.MOVEMENT_CONTROL && env.MOTION_CONTROL &&
+    if (ctx.id?.name === "island" && multiplayerRuntime(env) && env.MOVEMENT_CONTROL && env.MOTION_CONTROL &&
         (env.MOVEMENT_HOST === "shadow" || env.MOVEMENT_HOST === "live")) this.motion = islandMotion(this);
     this.poseTimer = 0;
     this.highscoreRevisions = new Map();

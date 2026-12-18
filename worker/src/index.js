@@ -6,6 +6,7 @@
 // recordings under /media/lectures/* from R2 (lecture-audio.js), and the staged pictures under /art/*, kept a year (art-assets.js). Only those paths run this code (`run_worker_first` in wrangler.<env>.jsonc); every other path is
 // served straight from _site.
 
+import { multiplayerRuntime } from "./multiplayer-runtime.js";
 import { handleAvatar } from "./avatar.js";
 import { handleCharacterCatalog } from "./character-catalog-http.js";
 import { handleCharacterPortrait } from "./character-portraits.js";
@@ -124,7 +125,7 @@ const handleVoice = async (request, env, url, ctx) => {
     return text("Too many voice requests", 429);
   }
   // Large receive answers carry one media section per negotiated track.
-  const wide = op === "renegotiate" && env.ENVIRONMENT === "staging" && env.VOICE_WIDE === "1";
+  const wide = op === "renegotiate" && multiplayerRuntime(env) && env.VOICE_WIDE === "1";
   const body = await readBody(request, wide ? 2 * 1024 * 1024 : VOICE_BODY_MAX);
   if (body === null) return text("Too large", 413);
   const headers = new Headers({ "content-type": "application/json", "x-player-id": String(found.player.id) });
