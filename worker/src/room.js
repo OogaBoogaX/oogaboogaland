@@ -46,6 +46,7 @@ import {
   copyRoom, COPY_FEATURE, TRAVEL_FEATURE,
 } from "./protocol.js";
 import { randomToken, sha256Hex } from "./crypto.js";
+import * as hunts from "./hunt-matches.js";
 import { getPlayer } from "./db.js";
 import { venueRoster } from "./venue-roster.js";
 import { deliverHighscores } from "./highscore-store.js";
@@ -424,7 +425,7 @@ export class Room extends DurableObject {
 
   attachment(p) {
     const equipment = this.env?.EQUIPMENT_ENABLED === "1" ? { equipment: p.equipment || null, equipmentSession: p.equipmentSession || null } : {};
-    return { ...(p.suiteEntry ? {suiteEntry:p.suiteEntry} : {}), ...(p.suite ? {suite:p.suite, suiteResumed:!!p.suiteResumed} : {}), ...(p.exhibit ? {exhibit:p.exhibit} : {}), cabinet: p.cabinet || null, cabinetBucket: p.cabinetBucket || null, hockey: p.hockey || null, hockeyBuckets: p.hockeyBuckets || null, block: p.block || null, id: p.id, login: p.login, display: p.display, contributor: p.contributor, body: p.body, connectionToken: p.connectionToken, resumeKey: p.resumeKey, ...(p.nextArrival ? { nextArrival: p.nextArrival } : {}), studioSeat: p.studioSeat, studioRevoked: !!p.studioRevoked, x: p.x, y: p.y, z: p.z, yaw: p.yaw, g: p.g, gx: p.gx, j: p.j, f: p.f, pet: p.pet, w: p.w, sg: p.sg, v: p.v, va: p.va, r: p.r, d: p.d, voice: p.voice, muted: p.muted, call: !!p.call, hand: p.hand, handTone: p.handTone, handEmoji: p.handEmoji, hp: p.hp, ko: p.ko, sent: p.sent, zone: p.zone, pokerVoice: p.pokerVoice, pokerNear: p.pokerNear, inHub: p.inHub, props: !!p.props, crew: !!p.crew, hereAt: p.hereAt, ...(p.catalogRoster ? { catalogRoster: p.catalogRoster } : {}), visible: p.visible, joinedAt: p.joinedAt, door: p.door, passes: p.passes, roomLock: p.roomLock, pinTries: this.pinTries.get(p.id) || null, blendTo: p.blendTo, blendK: p.blendK, pm: p.pm, audienceZone: p.audienceZone || null, outdoor: p.outdoor || null, ...(p.travel ? { travel: true } : {}), ...equipment, ...duel.saved(p) };
+    return { ...(p.huntSeat ? { huntSeat: p.huntSeat } : {}), ...(p.suiteEntry ? {suiteEntry:p.suiteEntry} : {}), ...(p.suite ? {suite:p.suite, suiteResumed:!!p.suiteResumed} : {}), ...(p.exhibit ? {exhibit:p.exhibit} : {}), cabinet: p.cabinet || null, cabinetBucket: p.cabinetBucket || null, hockey: p.hockey || null, hockeyBuckets: p.hockeyBuckets || null, block: p.block || null, id: p.id, login: p.login, display: p.display, contributor: p.contributor, body: p.body, connectionToken: p.connectionToken, resumeKey: p.resumeKey, ...(p.nextArrival ? { nextArrival: p.nextArrival } : {}), studioSeat: p.studioSeat, studioRevoked: !!p.studioRevoked, x: p.x, y: p.y, z: p.z, yaw: p.yaw, g: p.g, gx: p.gx, j: p.j, f: p.f, pet: p.pet, w: p.w, sg: p.sg, v: p.v, va: p.va, r: p.r, d: p.d, voice: p.voice, muted: p.muted, call: !!p.call, hand: p.hand, handTone: p.handTone, handEmoji: p.handEmoji, hp: p.hp, ko: p.ko, sent: p.sent, zone: p.zone, pokerVoice: p.pokerVoice, pokerNear: p.pokerNear, inHub: p.inHub, props: !!p.props, crew: !!p.crew, hereAt: p.hereAt, ...(p.catalogRoster ? { catalogRoster: p.catalogRoster } : {}), visible: p.visible, joinedAt: p.joinedAt, door: p.door, passes: p.passes, roomLock: p.roomLock, pinTries: this.pinTries.get(p.id) || null, blendTo: p.blendTo, blendK: p.blendK, pm: p.pm, audienceZone: p.audienceZone || null, outdoor: p.outdoor || null, ...(p.travel ? { travel: true } : {}), ...equipment, ...duel.saved(p) };
   }
 
   playerStatus(p) {
@@ -1327,6 +1328,13 @@ export class Room extends DurableObject {
     return this.aquarium && !!this.arrivals && this.splitCasino === (kind === "split");
   }
 
+  // Internal only. The public upgrade can ask for its own seat, never
+  // nominate a match or invite another person.
+  reserveHuntParty(players, watchers = []) { return hunts.reserve(this, players, watchers); }
+  huntOffer(id, game) { return hunts.offer(this, id, game); }
+  consumeHunt(id, game, match, token) { return hunts.consume(this, id, game, match, token); }
+  huntVisitors(match, seats) { return hunts.visitors(this, match, seats); }
+
   // Binding only. A ticket lives on this incarnation of this record. An
   // attachment restored after restart has none, and a resume rotates the
   // connection token. The token itself never leaves its owner in these calls.
@@ -1950,6 +1958,7 @@ export class Room extends DurableObject {
       this.releaseSuite(p,"leave");this.exitRollers(p,false);
       p.pet = undefined;
       p.zone = msg.name;
+      if (p.huntSeat) hunts.leave(this, p, false);
       this.showExhibits(p);
       this.showSuites(p);this.showRollers(p);
       duel.check(this, p);
@@ -2081,7 +2090,11 @@ export class Room extends DurableObject {
       // HALLOWEEN (#422): one fired in the ghost arena also reaches its hallway's spectators (`watchesGhost`), who see and
       // hear the hunt; one from the hallway stays there.
       const arena = inGhostArena(p);
-      for (const other of this.players.values()) if (other !== p && (arena ? watchesGhost(other) : seenTogether(other.zone, p.zone))) this.send(other.ws, out);
+      for (const other of this.players.values()) {
+        if (other === p || !(arena ? watchesGhost(other) : seenTogether(other.zone, p.zone))) continue;
+        if (arena && (p.huntSeat?.role === "watch" || p.huntSeat?.match !== other.huntSeat?.match)) continue;
+        this.send(other.ws, out);
+      }
       return;
     } else if (msg.t === "body") {
       if (msg.name === p.body) return;
@@ -2100,6 +2113,7 @@ export class Room extends DurableObject {
         p.body = msg.name;
       }
       if (!p.body) { this.cancelDoor(p); this.clearPasses(p); }
+      if (!p.body && p.huntSeat) hunts.leave(this, p, true);
       this.chalkLetGo(p);
       // Another body, or none: its normalized health is reported afresh.
       p.hp = 100;
@@ -2225,6 +2239,7 @@ export class Room extends DurableObject {
     step("cabinet", () => this.releaseCabinet(p));
     step("hockey", () => hockey.leave(this, p.id));
     step("block", () => block.leave(this, p.id));
+    if (p.huntSeat) step("hunt", () => hunts.leave(this, p, true));
     step("duel", () => duel.leave(this, p));
     step("door", () => this.cancelDoor(p));
     step("passes", () => this.clearPasses(p));

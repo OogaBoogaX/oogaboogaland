@@ -274,7 +274,29 @@ for seat validity across every movement owner.
    Consume it once, make retries return the same decision, and recheck membership
    and seat ownership on resume. Reject stale, wrong-game and wrong-role attempts.
    Run two hunts at once without moving the hall. Check spectator permissions,
-   collision, result, leaderboard and reward replay. No such allocator exists here.
+   collision, result, leaderboard and reward replay.
+
+   The optional staging pilot requires `HUNT_MATCHES=1`, partitioned movement,
+   destination admission and the Arcade destination. Leave it off while any
+   legacy hunt is active. The public URL and the game's rules stay unchanged.
+   The Worker asks the Arcade for a five-second, single-use ticket after sign-in.
+   It sends the ticket only to the selected GameHost. The host redeems it against
+   its own object name, the game, current account, body, visit and connection.
+   A retry gets a fresh ticket for that same seat. Public hunters fill groups
+   of 16. A hall visitor can watch then enter on the same participant socket.
+
+   For private drills use the internal Arcade binding's
+   `reserveHuntParty(hunterIds, watcherIds)` once everyone has a body in the
+   Arcade, before entering the haunted passage. Use only consenting participants.
+   The full group must fit, with 1–16 hunters and up to 16 read-only spectators.
+   The page cannot select a group or provide account IDs. A private reservation
+   isolates game state and arena shots. Presence and voice still follow the
+   shared physical hall and the existing voice rules. It creates no private
+   voice channel. Leaving the passage and arena releases membership. Each
+   occupied match checks all memberships together every five seconds to repair
+   lost releases. Drain stops new groups and keeps existing seats resumable.
+   Wait for all matches and reservations to end before disabling the switch.
+
 4. **Measure Room games before extracting them.** Air hockey has three two-sided
    tables in `arcade.hall`. Its first seat simulates. Block Frenzy has one Room
    match with eight players and five viewing chairs, a visible player host and

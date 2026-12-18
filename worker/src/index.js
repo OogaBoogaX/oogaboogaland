@@ -7,6 +7,7 @@
 // served straight from _site.
 
 import { handleAvatar } from "./avatar.js";
+import * as hunts from "./hunt-matches.js";
 import { handleCharacterCatalog } from "./character-catalog-http.js";
 import { handleCharacterPortrait } from "./character-portraits.js";
 import { handleConnectionReports, pruneConnectionReports } from "./connection-reports.js";
@@ -94,6 +95,13 @@ const handleGame = async (request, env, url, ctx) => {
     return text("Too many reconnects", 429);
   }
   const extra = { "x-game-name": name };
+  if (kind === "ghost-hunt" && env.HUNT_MATCHES === "1" && hunts.enabled(env)) {
+    const ticket = await env.ROOM.getByName("arcade").huntOffer(found.player.id, name);
+    if (!ticket) return text("Enter the arena first", 403);
+    extra["x-game-hunt"] = ticket.token;
+    const match = env.GAMES.get(env.GAMES.idFromName(ticket.match), hint ? { locationHint: hint } : undefined);
+    return match.fetch(asPlayer(request, found, extra));
+  }
   if (GAME_KINDS.get(kind).admit) extra["x-game-session"] = found.session.token_hash;
   return object().fetch(asPlayer(request, found, extra));
 };

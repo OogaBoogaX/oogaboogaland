@@ -40,6 +40,7 @@
 import { DurableObject } from "cloudflare:workers";
 import { CLOSE_KICK, CLOSE_PROTOCOL, pokerSuites, pokerSlotFloor, rollers, inspectReporter, playerFromHeaders, flooding, floodList, takeToken } from "./protocol.js";
 import { kindOf } from "./games.js";
+import * as hunts from "./hunt-matches.js";
 import { mayHost } from "./poker-hosting.js";
 import "../../src/js/game-wire.js";
 
@@ -100,6 +101,7 @@ export class GameHost extends DurableObject {
         }
         this.game.join(p, Date.now(), kept);
       }
+      if (this.hunt) await this.checkHunt();
       // (not waited on: nothing reaches the object before this returns)
       this.work();
       this.schedule();
@@ -209,7 +211,36 @@ export class GameHost extends DurableObject {
   }
 
   record(ws, a) {
-    return { ws, id: a.id, login: a.login, display: a.display, watcher: !!a.watcher, debug: this.debugIds.has(a.id), mayHost: this.suiteIndex >= 0 && mayHost(this.env, a.id), buckets: Object.create(null) };
+    if (a.hunt) this.hunt = true;
+    return { ws, id: a.id, login: a.login, display: a.display, hunt: a.hunt, watcher: !!a.watcher, debug: this.debugIds.has(a.id), mayHost: this.suiteIndex >= 0 && mayHost(this.env, a.id), buckets: Object.create(null) };
+  }
+
+  endHuntVisit(id, key) {
+    this.huntRevision = (this.huntRevision || 0) + 1;
+    const p = this.sockets.get(id);
+    if (p?.hunt && p.hunt.key === key) this.evict(p, "visit ended");
+  }
+
+  // Repair a lost departure in one batch per occupied match. A stale
+  // response may remove only the actual socket checked, never its successor.
+  async checkHunt() {
+    this.checkingHunt = true;
+    const pages = [...this.sockets.values()].filter(p => p.hunt);
+    const seats = pages.map(p => [p.id, p.hunt.key]);
+    let present = [];
+    try {
+      present = await this.env.ROOM.getByName("arcade").huntVisitors(this.ctx.id.name, seats);
+    } catch { /* close on a lost membership authority */ }
+    for (const p of pages) {
+      if (this.sockets.get(p.id) === p && !present.includes(p.id)) this.evict(p, "visit ended");
+    }
+    this.huntTimer = null;
+    this.checkingHunt = false;
+    this.watchHunt();
+  }
+
+  watchHunt() {
+    if (!this.checkingHunt && !this.huntTimer && this.sockets.size) this.huntTimer = setTimeout(() => this.checkHunt(), 5000);
   }
 
   async fetch(request) {
@@ -221,6 +252,12 @@ export class GameHost extends DurableObject {
     if (who && this.floods.has(who.id, Date.now())) return new Response("Too many messages", { status: 429 });
     if (!this.bind(name)) return new Response("No such game", { status: 404 });
     if (watching && !this.kind.watchers) return new Response("Sign in first", { status: 403 });
+    let hunt;
+    if (this.kind.id === "ghost-hunt" && this.env.HUNT_MATCHES === "1" && hunts.enabled(this.env)) {
+      const revision = this.huntRevision, token = request.headers.get("x-game-hunt");
+      if (token) hunt = await this.env.ROOM.getByName("arcade").consumeHunt(who.id, name, this.ctx.id.name, token);
+      if (!hunt || revision !== this.huntRevision) return new Response("Retry entry", { status: 403 });
+    }
     if(this.suite && (!who || this.suite.locked && !pokerSuites.insideSuite(this.suite,who.id)))return new Response("Private suite",{status:403});
     if(this.highRoller && (!who || !await this.env.ROOM.getByName(rollers.floorRoom(this.env)).deckGuest(who.id)))return new Response("High Rollers guests only",{status:403});
     // (a session on its way between this object and the Room settles first, so one of them marks who is at the table)
@@ -265,9 +302,11 @@ export class GameHost extends DurableObject {
       return new Response(null, { status: 101, webSocket: client });
     }
     const a = who ? { id, login: who.login, display: who.display, name } : { id, login: "", display: "", name, watcher: true };
+    if (hunt) a.hunt = hunt;
     server.serializeAttachment(a);
     const p = this.record(server, a), now = Date.now();
     this.sockets.set(id, p);
+    if (hunt) this.watchHunt();
     this.inspect.event("join", p, { replaced: !!older });
     // (`true` from a game's `join` or `leave`: the others are told at once too)
     const told = this.game.join(p, now, kept) === true;
@@ -297,6 +336,7 @@ export class GameHost extends DurableObject {
     const now = Date.now(), name = this.kind.bucketOf(msg.t), b = this.kind.buckets[name];
     const bucket = p.buckets[name] || (p.buckets[name] = { tokens: b.burst, at: now });
     if (!takeToken(bucket, b.rate, now, b.burst)) return;
+    if (p.hunt?.role === "watch") return;
     if(this.highRoller && msg.t==="sit"){
       return this.env.ROOM.getByName(rollers.floorRoom(this.env)).deckGuest(p.id).then(ok=>{
         if(this.byWs(ws)!==p)return;
@@ -340,6 +380,7 @@ export class GameHost extends DurableObject {
     if (this.sockets.get(p.id) !== p) return;
     this.inspect.event("leave", p, { reason, ...detail });
     this.sockets.delete(p.id);
+    if (p.hunt && !this.sockets.size) { clearTimeout(this.huntTimer); this.huntTimer = null; }
     const now = Date.now();
     const told = this.game.leave(p, now) === true;
     if (this.kind.durable) this.save(now);

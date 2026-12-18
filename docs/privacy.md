@@ -51,6 +51,16 @@ it as the first resume key on the player's socket attachment. A normal resume
 rotates the key. Signing out or leaving clears the page's key. It grants no
 permission by itself. The Inspector receives only aggregate retry counts.
 
+## Staging Ghost Hunt allocation
+
+When the staging match pilot is enabled, the Arcade Room keeps an opaque match
+and seat identifier and the play or watch role in the existing player's socket
+attachment during the visit. The matching GameHost keeps the seat key and role
+on its socket. The signed-in account stays the identity. A one-use upgrade token
+lasts five seconds in memory and travels only between Worker bindings. None of
+these fields enters the public roster, a URL, or the game's saved rounds.
+Leaving the hunt frees the seat. Existing game save expiry still applies.
+
 ## Farmer Bill’s Provisions
 
 In connected mode the Worker sends Shopify the buyer IP for Storefront requests, including catalog refreshes and cart creation, and sends variant IDs and quantities for a cart. The merchant API does not forward OBL identities, game activity or browser cookies. OBL does not store orders or checkout links in D1. Demo mode makes no Shopify calls and collects no customer, address or payment information. The fictional delivery selection and receipt stay in memory.
