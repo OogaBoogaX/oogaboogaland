@@ -4762,6 +4762,7 @@
       if (!held) findMeleeTarget(cave);
       w.meleeReadyTime = 0;
       w.meleeHeld = held;
+      if (held && cave === player) BL.duel?.active?.charge(cave, true);
       w.meleeHeldTime = w.meleeCharge = 0;
       w.meleeStrikeTime = combo ? (w.comboCoiled ? COMBO[w.comboStep].quick : COMBO[w.comboStep].strike) : cast ? CAST.strike : MELEE_STRIKE;
       w.meleeTime = (cast ? 0 : MELEE_WIND) + w.meleeStrikeTime + MELEE_RECOVER;
@@ -4805,6 +4806,7 @@
         if (cave === player && ctx.onSpell) ctx.onSpell(cave, "cancel");
       }
       if (!w.meleeHeld) return false;
+      if (cancel && cave === player) BL.duel?.active?.charge(cave, false);
       // With no `loadSlam` the cast is let go as one (the Keep's level 3 sword's loadup).
       if (w.loadCast && !cancel && cave.loadSlam) {
         w.loadCast = false; cave.clubSwing = "combo"; w.loadSlammed = !!cave.loadSlam && w.loadHeld >= cave.loadSlam;

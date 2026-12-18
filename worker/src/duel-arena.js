@@ -3,6 +3,7 @@
 // transaction as the duel. No remote reads, timers or per-pose traffic in that lock.
 import { duel } from "./duel.js";
 import { contact } from "./interaction-book.js";
+import { rockClear } from "./duel-sight.js";
 const R = globalThis.BL.duelRules;
 const fail = code => ({ ok: false, code });
 const active = (m, p, now) => m && m.id === p.id && m.session === p.session && m.owner === p.owner &&
@@ -83,6 +84,8 @@ export function duelArena(storage, movement) {
     if (message.op === "challenge" && ar && ar.peer !== b.id) return fail("busy");
     if (message.op === "accept" && br?.data.duelInvite?.exp - R.INVITE_MS > a.at) return fail("withdrawn");
     if (ar && ar.data.last >= a.at) return fail("duplicate");
+    if (message.op === "hit" && !a.canHit) return fail("motion");
+    let melee = ar?.data.melee || 0;
     if (message.op === "hit" && (message.kind === "head" || message.kind === "shot")) {
       const path = q.shot?.path, claimed = q.shot?.claimed;
       if (!Array.isArray(path) || path.length !== 6 || !path.every(Number.isFinite) ||
@@ -92,8 +95,25 @@ export function duelArena(storage, movement) {
       if (Math.hypot(from.x - a.x, from.y - a.y, from.z - a.z) > 3) return fail("muzzle");
       const before = b.before || b, t = contact(from, to, before, b);
       if (t === null) return fail("miss");
+      // Test up to first contact only. A wall beyond the target is harmless.
+      if (!rockClear(a.x, a.y + 1, a.z, from.x, from.y, from.z) ||
+          !rockClear(from.x, from.y, from.z, from.x + (to.x - from.x) * t,
+            from.y + (to.y - from.y) * t, from.z + (to.z - from.z) * t)) return fail("rock");
       const height = from.y + (to.y - from.y) * t - (before.y + (b.y - before.y) * t);
       if (message.kind === "head" && height <= 1.4 * .78) message.kind = "shot";
+    } else if (message.op === "hit") {
+      if (Math.hypot(a.x - b.x, a.z - b.z) > 3.2 || Math.abs(a.y - b.y) > 1.8 ||
+          !rockClear(a.x, a.y + 1, a.z, b.x, b.y + 1, b.z)) return fail("reach");
+      const bash = message.kind === "bash";
+      if (a.at - melee < (bash ? 280 : 140)) return fail("recovery");
+      if (!bash) {
+        const { at, wind } = q.swing || {};
+        if (!Number.isSafeInteger(at) || at < fighting.at || at > a.at || a.at - at > 250) return fail("swing");
+        // crew.js reaches half charge after the 240 ms delay + 500 ms.
+        if (message.kind === "charged" && (!Number.isSafeInteger(wind) || wind < fighting.at - R.COUNTDOWN_MS ||
+            wind < melee || at - wind < 740)) message.kind = "swing";
+      }
+      melee = a.at;
     }
 
     if (!fighting && (message.op === "challenge" || message.op === "accept")) {
@@ -134,6 +154,7 @@ export function duelArena(storage, movement) {
       }
       if (inv && inv.to !== target.id) return; // unrelated outgoing challenge
       const data = JSON.stringify({ duelRec: d, duelInvite: inv, duelControl: who.duelControl,
+        melee: who === p ? melee : prior?.data.melee || 0,
         last: who === p ? source.at : prior?.data.last || 0 });
       sql.exec("insert or replace into arena values(?,?,?,?,?,?,?)", who.id, source.session, target.id,
         target.session, d ? d.at + R.MAX_MS : inv.exp, serial, data);

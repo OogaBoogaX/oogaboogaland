@@ -17,11 +17,18 @@ export function rememberDuelPose(room, p) {
   const lease = eligible(room, p);
   if (!lease) return;
   const sample = p.fightSample ||= {};
+  const now = Date.now(), same = sample.duel === p.sharedFight.id;
+  // A refillable distance allowance tolerates a few poses in one network
+  // burst without allowing a full hop every message or after a handoff.
+  // Suppress outgoing damage until the movement debt clears. Never freeze
+  // the socket or let an impossible move confer immunity from incoming hits.
+  const available = same ? Math.min(4, sample.left + Math.max(0, now - sample.next) * .016) : 4;
+  sample.left = available - (same ? Math.hypot(p.x - sample.nextX, p.y - sample.nextY, p.z - sample.nextZ) : 0);
   sample.x = sample.nextX; sample.y = sample.nextY; sample.z = sample.nextZ;
   sample.nextX = p.x; sample.nextY = p.y; sample.nextZ = p.z;
   sample.at = sample.generation === lease.generation && sample.session === lease.session &&
     sample.duel === p.sharedFight.id ? sample.next : undefined;
-  sample.next = Date.now();
+  sample.next = now;
   sample.generation = lease.generation;
   sample.session = lease.session;
   sample.duel = p.sharedFight.id;
@@ -32,12 +39,17 @@ export function duelPose(room, id, actor, generation) {
   const p = room.players.get(id), lease = eligible(room, p);
   if (!lease || !sees(room, p, actor, generation)) return null;
   const sample = p.fightSample, at = Date.now();
-  const before = sample && sample.duel === p.sharedFight?.id && sample.generation === lease.generation &&
+  const canHit = !!sample && sample.duel === p.sharedFight?.id && sample.left + (at - sample.next) * .016 >= 0;
+  const before = canHit && sample.generation === lease.generation &&
     sample.session === lease.session && at - sample.at <= 250 &&
     Math.hypot(p.x - sample.x, p.y - sample.y, p.z - sample.z) <= 5 ?
       { x: sample.x, y: sample.y, z: sample.z, at: sample.at } : null;
   return { id, session: lease.session, generation: lease.generation, owner: lease.owner, body: p.body,
-    x: p.x, y: p.y, z: p.z, at, before };
+    x: p.x, y: p.y, z: p.z, at, before, canHit };
+}
+
+function finish(p) {
+  p.sharedFight = p.fightSample = p.duelShotIntent = p.duelWind = p.duelSwing = null;
 }
 
 export function duelDelivery(room, target, actor, rev, frames) {
@@ -49,12 +61,13 @@ export function duelDelivery(room, target, actor, rev, frames) {
   for (const m of frames) {
     if (m.op === "start") {
       p.sharedFight = { id: m.id, other: actor.id, x: m.x, z: m.z };
+      rememberDuelPose(room, p);
       p.challenging = 0;
     }
-    if (m.op === "end" && p.sharedFight?.id === m.id) p.sharedFight = null;
+    if (m.op === "end" && p.sharedFight?.id === m.id) finish(p);
     if (m.op === "challenging") p.challenging = m.to;
     if (m.op === "declined" || m.op === "withdrawn") p.challenging = 0;
-    room.send(p.ws, m.op === "end" ? { ...m, shared: true } : m);
+    room.send(p.ws, m.op === "start" || m.op === "end" ? { ...m, shared: true } : m);
   }
 }
 
@@ -90,7 +103,7 @@ export function restoreDuel(room, p, state, stage) {
   if (!enabled(room) || !state) return;
   for (const frame of state.results) {
     if (room.send(p.ws, { ...frame, shared: true, recovered: true }) === false) throw new Error("Duel delivery closed");
-    if (p.sharedFight?.id === frame.id) p.sharedFight = null;
+    if (p.sharedFight?.id === frame.id) finish(p);
   }
   if (state.rev < (p.fightRev || 0)) return;
   p.fightRev = state.rev;
@@ -102,18 +115,19 @@ export function restoreDuel(room, p, state, stage) {
   if (d && (!eligible(room, p) || !sees(room, p, other, state.generation))) return;
   if (p.sharedFight && p.sharedFight.id !== d?.id) {
     room.send(p.ws, { t: "duel", op: "end", id: p.sharedFight.id, reason: "lost" });
-    p.sharedFight = null;
+    finish(p);
   }
   if (!d) return;
   const check = Math.hypot(p.x - d.x, p.z - d.z) > R.RADIUS;
   const previous = p.sharedFight?.out;
   p.sharedFight = { id: d.id, other, x: d.x, z: d.z, out: check };
+  if (p.fightSample?.duel !== d.id) rememberDuelPose(room, p);
   if (check || previous) routeDuel(room, p, { op: "bounds" });
-  room.send(p.ws, d);
+  room.send(p.ws, { ...d, shared: true });
   room.send(p.ws, { t: "duel", op: "hp", id: d.id, hp: d.hp });
 }
 
-async function route(room, p, msg, at, ws, lease, fight, shot) {
+async function route(room, p, msg, at, ws, lease, fight, shot, swing) {
   const id = msg.to || (msg.op === "cancel" ? p.challenging : fight?.other);
   const profile = room.players.has(id) ? eligible(room, room.players.get(id)) :
     room.motion.outsideProfiles().find(row => row.id === id);
@@ -125,7 +139,7 @@ async function route(room, p, msg, at, ws, lease, fight, shot) {
       actor.generation !== lease.generation || p.ws !== ws) return "offline";
   actor.at = at;
   const result = await room.env.MOVEMENT_CONTROL.command({ op: "interaction", mode: "duel", frame: msg,
-    actor, peer: other, duel: fight?.id, shot });
+    actor, peer: other, duel: fight?.id, shot, swing });
   if (!result?.ok) return result?.code || "offline";
   const [own, theirs] = result.frames;
   if (own.length) duelDelivery(room, actor, other, result.rev, own);
@@ -144,6 +158,21 @@ export function admitDuelShot(room, p, path) {
   routeDuel(room, p, { op: "hit", kind: intent.kind }, { claimed: intent.at, path });
 }
 
+function sameFight(p, lease, proof) {
+  return proof && proof.ws === p.ws && proof.session === lease.session &&
+    proof.generation === lease.generation && proof.duel === p.sharedFight?.id;
+}
+
+// The client sends the cosmetic swing before its hit. Bind exactly one
+// accepted strike and the preceding hold, if any, to this socket and fight.
+export function admitDuelSwing(room, p) {
+  const lease = eligible(room, p), wind = p.duelWind;
+  p.duelWind = p.duelSwing = null;
+  if (!lease || !p.sharedFight) return;
+  p.duelSwing = { at: Date.now(), ws: p.ws, session: lease.session,
+    generation: lease.generation, duel: p.sharedFight.id, wind: sameFight(p, lease, wind) ? wind.at : 0 };
+}
+
 export function routeDuel(room, p, msg, shot) {
   if (!enabled(room)) return false;
   const lease = eligible(room, p), ws = p.ws, now = Date.now(), fight = p.sharedFight;
@@ -152,6 +181,21 @@ export function routeDuel(room, p, msg, shot) {
       room.send(ws, { t: "duel", op: "refused", to: msg.to, reason });
   };
   if (!lease || !room.env.MOVEMENT_CONTROL) { refuse("zone"); return true; }
+  if (msg.op === "wind" || msg.op === "relax") {
+    p.duelSwing = null;
+    p.duelWind = msg.op === "wind" && fight ? { at: now, ws, session: lease.session,
+      generation: lease.generation, duel: fight.id } : null;
+    return true;
+  }
+  let swing;
+  if (msg.op === "hit") {
+    const strike = p.duelSwing;
+    p.duelSwing = p.duelWind = null;
+    if (msg.kind === "swing" || msg.kind === "charged") {
+      if (!sameFight(p, lease, strike) || now - strike.at > 250) return true;
+      swing = { at: strike.at, wind: strike.wind };
+    }
+  }
   if (msg.op === "hit" && (msg.kind === "shot" || msg.kind === "head") && !shot) {
     if (fight) p.duelShotIntent = { at: now, ws, generation: lease.generation, session: lease.session,
       duel: fight.id, kind: msg.kind };
@@ -171,7 +215,7 @@ export function routeDuel(room, p, msg, shot) {
     let timer;
     try {
       if (Date.now() - now > 500) return;
-      const result = await Promise.race([route(room, p, msg, now, ws, lease, fight, shot),
+      const result = await Promise.race([route(room, p, msg, now, ws, lease, fight, shot, swing),
         new Promise(resolve => { timer = setTimeout(resolve, 1000, "offline"); })]);
       if (result) refuse(result);
     } catch { refuse("offline"); }

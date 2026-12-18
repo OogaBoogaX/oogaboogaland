@@ -5,7 +5,7 @@ import "./cloudflare-host.mjs";
 import { InteractionBook } from "../src/interaction-book.js";
 import { interactionService } from "../src/interaction-service.js";
 import { actionBatch, recoverInteractions, interactionMessage } from "../src/interaction-recovery.js";
-import { routeDuel, duelPose, duelDelivery, rememberDuelPose, admitDuelShot } from "../src/outside-duels.js";
+import { routeDuel, duelPose, duelDelivery, rememberDuelPose, admitDuelShot, admitDuelSwing } from "../src/outside-duels.js";
 import { readFileSync } from "node:fs";
 import { runInNewContext } from "node:vm";
 const { parseClientMessage, BLEND } = await import("../src/protocol.js");
@@ -135,6 +135,7 @@ function arenaHost(t) {
     now++;
     const room = rooms.get("island:" + p.home);
     if (frame?.op === "ack") interactionMessage(room, p, frame);
+    else if (frame?.t === "swing") admitDuelSwing(room, p);
     else if (frame?.t === "shot") {
       if (p.duelShotIntent) admitDuelShot(room, p, frame.a);
     } else if (frame?.t === "pose") {
@@ -175,6 +176,62 @@ test("contract: only a fresh matched shot crosses a moving opponent once across 
   assert.deepEqual(b.ws.filter(m => m.op === "hp").map(m => m.hp), [[100, 96]]);
 });
 
+test("rule: rock occludes a hit in either direction while a wall beyond first contact does not", async t => {
+  const f = arenaHost(t), { a, b, invoke } = f;
+  // The eastern rim has a metre of full rock at 29 <= x < 30.
+  a.x = 28.5; b.x = 30.5;
+  await invoke(a, { op: "challenge", to: b.id });
+  await invoke(b, { op: "accept", to: a.id });
+  f.advance(3000);
+  const shot = async () => {
+    await invoke(a, { op: "hit", kind: "shot" });
+    await invoke(a, { t: "shot", a: [28.5, 1, 0, 31, 1, 0] });
+  };
+  await shot();
+  assert.equal(f.replay().code, "rock");
+  await invoke(b, { op: "hit", kind: "bash" });
+  assert.equal(f.replay().code, "reach");
+  await invoke(b, { t: "pose", x: 28.9, z: 0 });
+  f.advance(251);
+  await shot();
+  assert.deepEqual(b.ws.at(-1).hp, [100, 96]);
+});
+
+test("rule: fresh swings, honest motion and server elapsed time gate melee damage across owner changes", async t => {
+  const f = arenaHost(t), { a, b, invoke } = f;
+  await invoke(a, { op: "challenge", to: b.id });
+  await invoke(b, { op: "accept", to: a.id });
+  assert.equal(a.ws.at(-1).shared, true);
+  f.advance(3000);
+  const swing = { t: "swing" }, hit = { op: "hit", kind: "charged" };
+  const wind = parseClientMessage(JSON.stringify({ t: "duel", op: "wind", at: -100000, to: 0 }));
+  assert.deepEqual(wind, { t: "duel", op: "wind" });
+  await invoke(a, hit);
+  await invoke(a, wind);
+  await invoke(a, swing);
+  await invoke(a, hit);
+  await invoke(a, hit);
+  assert.deepEqual(b.ws.filter(m => m.op === "hp").map(m => m.hp), [[100, 90]]);
+  await invoke(a, wind);
+  f.advance(800);
+  a.generation++;
+  await invoke(a, swing);
+  await invoke(a, hit);
+  assert.deepEqual(b.ws.at(-1).hp, [100, 80]);
+  await invoke(a, { t: "pose", x: 20, z: 0 });
+  await invoke(a, { t: "pose", x: 1, z: 0 });
+  await invoke(a, swing);
+  await invoke(a, hit);
+  assert.equal(f.replay().code, "motion");
+  f.advance(3000);
+  await invoke(a, wind);
+  f.advance(740);
+  await invoke(a, { op: "relax" });
+  await invoke(a, swing);
+  await invoke(a, hit);
+  assert.deepEqual(b.ws.at(-1).hp, [100, 70]);
+});
+
 test("contract: a nearby unblocked viewer recovers HP and both participants independently acknowledge a lost end", async t => {
   const f = arenaHost(t), { a, b, c, invoke } = f;
   await invoke(a, { op: "challenge", to: b.id });
@@ -189,6 +246,7 @@ test("contract: a nearby unblocked viewer recovers HP and both participants inde
   await invoke(c);
   assert.equal(c.ws.at(-2).op, "start");
   f.advance(3000);
+  await invoke(a, { t: "swing" });
   await invoke(a, { op: "hit", kind: "swing" });
   await invoke(c);
   assert.deepEqual(c.ws.at(-2).hp, [100, 90]);
@@ -202,6 +260,8 @@ test("contract: a nearby unblocked viewer recovers HP and both participants inde
   await invoke(a);
   assert.equal(a.ws.at(-2).reason, "forfeit");
   assert.equal(a.ws.at(-2).recovered, true);
+  assert.equal(a.fightSample, null);
+  assert.equal(a.duelSwing, null);
   assert.equal(a.ws.at(-1).state.duelResults, 1);
   await invoke(a, { op: "ack", batch: a.ws.at(-1).batch });
   await invoke(a);
@@ -224,9 +284,13 @@ test("contract: two island sockets share consent, hit limits, current health and
   await invoke(b, { op: "accept", to: a.id });
   assert.equal(a.ws.at(-1).op, "start");
   assert.equal(b.sharedFight.id, a.sharedFight.id);
+  await invoke(a, { t: "swing" });
   await invoke(a, hit);
   assert.equal(a.ws.at(-1).op, "start");
   f.advance(3000);
+  await invoke(a, { op: "wind" });
+  f.advance(740);
+  await invoke(a, { t: "swing" });
   f.lose();
   await invoke(a, hit);
   assert.equal(f.replay().code, "duplicate");

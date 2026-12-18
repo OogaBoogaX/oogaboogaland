@@ -48,7 +48,7 @@ import { randomToken, sha256Hex } from "./crypto.js";
 import { getPlayer } from "./db.js";
 import { actionBatch, recoverInteractions, interactionMessage } from "./interaction-recovery.js";
 import { shareOutside, receiveOutside } from "./outside-events.js";
-import { routeDuel, duelPose, duelDelivery, rememberDuelPose, admitDuelShot } from "./outside-duels.js";
+import { routeDuel, duelPose, duelDelivery, rememberDuelPose, admitDuelShot, admitDuelSwing } from "./outside-duels.js";
 import { deliverHighscores } from "./highscore-store.js";
 import { sfuClient, turnCredentials } from "./sfu.js";
 import { STUDIO_TRANSPORT, STUDIO_ZONE, studioState, studioHostAllowed, studioCanSpeak, studioPosition, studioSeatAllowed, studioSource } from "./studio-policy.js";
@@ -1542,6 +1542,7 @@ export class Room extends DurableObject {
     if (msg.t === "treasury") { this.startExhibit(p,msg.index); return; }
     if (msg.t === "duel") {
       if (this.islandName && routeDuel(this, p, msg)) return;
+      if (msg.op === "wind" || msg.op === "relax") return;
       duel.message(this, p, msg);
       return;
     }
@@ -1757,9 +1758,11 @@ export class Room extends DurableObject {
         : p.swingBucket || (p.swingBucket = { tokens: burst, at: p.seenAt });
       if (!takeToken(bucket, shot ? SHOT_HZ : SWING_HZ, p.seenAt, burst)) {
         if (shot) p.duelShotIntent = null;
+        else p.duelSwing = p.duelWind = null;
         return;
       }
       if (shot && p.duelShotIntent) admitDuelShot(this, p, msg.a);
+      if (!shot && p.sharedFight) admitDuelSwing(this, p);
       if (this.islandName && this.env.INTERACTION_PILOT === "1") shareOutside(this, p, msg);
       const out = JSON.stringify(shot ? { t: "shot", id: p.id, a: msg.a } : { t: "swing", id: p.id });
       // HALLOWEEN (#422): one fired in the ghost arena also reaches its hallway's spectators (`watchesGhost`), who see and

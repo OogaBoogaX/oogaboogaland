@@ -120,8 +120,27 @@ socket pairs it once with the next rate-admitted segment within 250 ms on the
 same lease and duel. The writer requires a muzzle within three metres and
 intersection with the opponent's standing cylinder. It sweeps between the
 two most recent accepted positions only within 250 ms and five metres. A low
-contact downgrades a head claim to body damage. This approximation cannot
-verify world occlusion, exact rig height, pose honesty or melee charge.
+contact downgrades a head claim to body damage.
+
+An active attacker gets four metres of movement slack, refilling at 16 m/s
+on the server clock. Overspeed suspends outgoing damage until the debt clears.
+It never blocks incoming damage or freezes the player. A reconnect or Room
+wake reinitializes this in-memory check. It bounds implausible movement without
+replacing the physics simulation or verifying every client input.
+
+Club damage needs a distinct, rate-admitted swing in the last 250 ms. A
+numbered home measures the time between `wind` and release. A cancelled,
+shorter than 740 ms or stale windup gives ordinary damage at most. Renewals
+cannot carry a windup onto a replacement socket or a new owner. A rifle bash
+uses its own 280 ms recovery and needs no club windup. The resolver checks
+3.2 m horizontal and 1.8 m vertical reach before applying melee damage.
+
+The staging writer checks torso to muzzle, muzzle to first contact and melee
+segments against the hub's full quarter-metre terrain voxels. Rebuild with
+`node scripts/duel-terrain.mjs` after changing the terrain or its inputs.
+Use `node scripts/duel-terrain.mjs --check` to compare with the current build.
+This map excludes partial windows and ramps, moving objects, props and other
+islands. The client still performs those checks and exact rig picking.
 
 One slot per participant holds an outgoing invitation or a duel. An unrelated
 invitation cannot reserve another person. A new target needs cancellation or

@@ -245,6 +245,7 @@
       // boot threw off cannot move the countdown.
       const ahead = Number.isFinite(msg.now) ? msg.at - msg.now : msg.at - net.serverNow();
       const d = { id: msg.id, a: msg.a, b: msg.b, x: msg.x, z: msg.z, hp, shown: hp.slice(), chip: hp.slice(), chipFrom: hp.slice(), chipT: [0, 0], fightAt: performance.now() + ahead, endT: 0, flag: null, outAt: 0 };
+      d.shared = msg.shared === true;
       duels.set(d.id, d);
       placeFlag(d);
       const me = selfId();
@@ -666,7 +667,12 @@
       document.removeEventListener("click", onClick);
       for (const f of flags) if (f.added) { removeChild(root, f.node); f.added = false; }
     };
-    const api = { update, draw, tap, shot, swing, challenge, select, dispose, destroy,
+    // A shared fight measures elapsed hold time on its socket. No client
+    // clock or claimed duration crosses the wire.
+    const charge = (cave, held) => {
+      if (mine?.shared && cave === pilot.player) net.sendDuel(held ? "wind" : "relax");
+    };
+    const api = { update, draw, tap, shot, swing, charge, challenge, select, dispose, destroy,
       // For a check: a room's duel frame as if heard, and what shows.
       debug: { heard, get arrows() { let n = 0; for (const a of arrows) if (a.life > 0) n++; return n; }, get stunned() { let n = 0; for (const s of stuns) if (s.left) n++; return n; } },
       get target() { return target; }, get duel() { return mine; }, get flags() { return duels.size; } };
