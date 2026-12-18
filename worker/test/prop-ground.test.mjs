@@ -26,7 +26,8 @@ test("rule: loose props keep their own cave floor, cliff and void, with passage 
 
 test("contract: a falling box settles under the cliff and a moving ball rebounds from the cave jamb", () => {
   const window = { BL: {} };
-  runInNewContext(readFileSync(new URL("../../src/js/physics.js", import.meta.url), "utf8"), { window });
+  window.window = window;
+  runInNewContext(readFileSync(new URL("../../src/js/physics.js", import.meta.url), "utf8"), window);
   const physics = window.BL.physics.create({ ground, clear });
   const node = () => ({ position: {}, quaternion: new Float64Array(4) });
   const box = physics.add({ node: node(), x: 25, y: 1.4, z: 0, half: [.25, .25, .25] });
