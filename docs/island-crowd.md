@@ -251,6 +251,9 @@ slot is in the publisher allocation. No real account or media grant follows.
 
 The controller stores only a ticket digest or a spent marker in the current
 slice. Renewal discards both. Tickets are single-use even after a restart.
+The driver overlaps at most four route and upgrade requests per machine in
+one home batch. A failure stops new requests and closes late upgrades. Existing
+sockets renew in one group per home without reopening.
 An abandoned response requires waiting for the next slice. Drain, loss of
 authorization, serial replacement or expiry blocks redemption.
 

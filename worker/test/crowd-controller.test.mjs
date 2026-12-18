@@ -1081,8 +1081,12 @@ test("contract: ten simulated minutes renew a 200-slot announcement in place unt
   const { fixtureDriver } = await import("../crowd/driver.js");
   const h = await voiceHost(t, "announcement", 1, true), { controller, lease } = h;
   const { speaking, peers } = fakeMedia(t, h);
+  let active = 0, peak = 0;
   const room = {
     async fetch(req) {
+      peak = Math.max(peak, ++active);
+      await Promise.resolve();
+      active--;
       const get = k => req.headers.get("x-" + k);
       if (!await controller.redeemFixtures({ run: get("run"), serial: +get("serial"), machine: +get("machine"),
         items: [{ slot: +get("slot"), ticket: get("ticket") }] })) return { status: 403 };
@@ -1106,6 +1110,7 @@ test("contract: ten simulated minutes renew a 200-slot announcement in place unt
   const driver = fixtureDriver(controller, { getByName: () => room }, lease, 1);
   t.after(driver.stop);
   assert.ok(await driver.advance());
+  assert.equal(peak, 4);
   const calls = await Promise.all(Array.from({ length: 200 }, (_, n) =>
     driver.matrixAudio(n, { ...h.options(n), continuous: true }, h.broker)));
   assert.ok((await Promise.all(calls.map(c => c.subscribe()))).every(Boolean));

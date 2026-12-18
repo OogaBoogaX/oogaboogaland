@@ -49,7 +49,7 @@ export function fixtureDriver(controller, rooms, firstLease, micros) {
       const room = rooms.getByName("fixtures:" + run + ":" + home);
       const batch = await controller.issueFixtures({ run, machine, serial: lease.serial, items });
       if (!batch || ended) throw new Error("Ticket unavailable");
-      const keep = [];
+      const keep = [], pending = [];
       for (const { slot, ticket } of batch.items) {
         if (ended) throw new Error("Expired lease");
         if (replace?.(slot, next)) {
@@ -57,25 +57,40 @@ export function fixtureDriver(controller, rooms, firstLease, micros) {
           remove(slot);
         }
         if (peers.has(slot)) { keep.push({ slot, ticket }); continue; }
-        const response = await room.fetch(new Request(CROWD_ORIGIN + "/fixture", { headers: {
-          Upgrade: "websocket", "x-run": run, "x-machine": String(machine), "x-slot": String(slot),
-          "x-serial": String(lease.serial), "x-ticket": ticket } }));
-        const ws = response.webSocket;
-        if (response.status !== 101 || !ws) throw new Error("Fixture refused");
-        if (ended) { ws.close(1000, "expired"); throw new Error("Expired lease"); }
-        peers.set(slot, ws);
-        opened++;
-        ws.addEventListener("close", () => { if (peers.get(slot) === ws) stop(); });
-        ws.addEventListener("error", () => { if (peers.get(slot) === ws) stop(); });
-        ws.addEventListener("message", event => {
-          if (typeof event.data !== "string") return;
-          const message = JSON.parse(event.data);
-          if (message.t === "welcome") welcomes++;
-          rooms.observeFixture?.(slot, message);
-          if (message.t === "kick" || message.t === "refused") stop();
-        });
-        ws.accept();
-        if (!meter.occupancy(peers.size)) throw new Error("Expired lease");
+        pending.push({ slot, ticket });
+      }
+      // Route and upgrade independent tickets in bounded lanes. Keep the
+      // original home batch and lease, and close late arrivals on any failure.
+      if (pending.length) {
+        let index = 0;
+        async function lane() {
+          try {
+            while (index < pending.length && !ended) {
+              const { slot, ticket } = pending[index++];
+              const response = await room.fetch(new Request(CROWD_ORIGIN + "/fixture", { headers: {
+                Upgrade: "websocket", "x-run": run, "x-machine": String(machine), "x-slot": String(slot),
+                "x-serial": String(lease.serial), "x-ticket": ticket } }));
+              const ws = response.webSocket;
+              if (response.status !== 101 || !ws) throw new Error("Fixture refused");
+              if (ended) { ws.close(1000, "expired"); throw new Error("Expired lease"); }
+              peers.set(slot, ws);
+              opened++;
+              ws.addEventListener("close", () => { if (peers.get(slot) === ws) stop(); });
+              ws.addEventListener("error", () => { if (peers.get(slot) === ws) stop(); });
+              ws.addEventListener("message", event => {
+                if (typeof event.data !== "string") return;
+                const message = JSON.parse(event.data);
+                if (message.t === "welcome") welcomes++;
+                rooms.observeFixture?.(slot, message);
+                if (message.t === "kick" || message.t === "refused") stop();
+              });
+              ws.accept();
+              if (!meter.occupancy(peers.size)) throw new Error("Expired lease");
+            }
+          } catch (e) { stop(); throw e; }
+        }
+        await Promise.all(Array.from({ length: Math.min(4, pending.length) }, lane));
+        if (ended) throw new Error("Expired lease");
       }
       if (keep.length && !await room.renew({ ...batch, items: keep })) throw new Error("Renewal refused");
     }
