@@ -18,8 +18,9 @@ and separate chair and ground poses. A custom `dress.model` can build on
 `BL.bodyFrameV2.build(k)`. New movements, camera rules, seat adjustments and
 changes to shared physics need [separate game review](make-your-ooga.md#6-what-a-character-file-cannot-do).
 Check [Ask first](../CONTRIBUTING.md#ask-first) before starting that work.
-The apple examples below come from a local prototype. They illustrate what
-to check and do not add settings to the character file.
+The apple examples below cover both the owner's model and pose work in the
+game. A bake stores geometry and measurements. It cannot install camera
+code, a new grip solver or an animation for a particular table.
 
 ## A first pass in the studio
 
@@ -99,6 +100,59 @@ useful places to look when two views of the same model disagree.
   the sleeper relative to `bed.sleep.pillowZ`. A fix for one bed belongs
   with its placement code. Moving the head pivot affects every pose.
 
+### Fitting a rounded body and its face
+
+Compare the front and side at the same scale, then look down from above.
+On the apple, a good front outline hid a dent behind each shoulder. Keep
+width and front-to-back depth independent as you shape each horizontal
+ring. A dip for a stem can stay local to the crown. Turn the model slowly
+through the rear three-quarter view to catch flat spots between profiles.
+
+Fit each lid and brow with a smooth curve. If the drawing is asymmetric,
+fit the sides separately. Project the details onto the **finished** surface
+and check them edge-on as well as straight ahead. On a curved cheek, a flat
+patch can float at its ends and disappear in the middle. Check closed eyes
+too. Recheck the side view after changing depth or moving the nose.
+
+For a block head, `look.portrait.min` and `max` select cells on the voxel grid.
+For a sculpted head, [frame the character button](character-repos.md#framing-the-character-button)
+using the finished head's local coordinates. On the apple we measured the
+fruit before adding the stem and leaf, then applied the head's offset and
+scale to those corners. Leave room on both sides at button size. Changing
+the crop leaves the first-person camera and collision measurements alone.
+
+### A glove that bends at the wrist
+
+Build the sleeve around the shoulder pivot with enough overlap to cover the
+joint when the arm lifts. Line up the cuff and the palm in the forearm's
+frame. In `dress.model(k)`, once you have built the two open meshes and
+the body's gripping hands, give each hand both shapes.
+
+```js
+const { fingersL, fingersR } = k.parts;
+fingersL.skins = { ...fingersL.skins, fist: body.handL, open: openL };
+fingersR.skins = { ...fingersR.skins, fist: body.handR, open: openR };
+```
+
+An empty hand opens at a standstill. Keep the wrist origin, cuff diameter
+and palm thickness the same in both shapes. If you change `armScale`, it
+scales the hand too. When resizing the grip, remeasure `body.fist.palm`,
+`span` and the thumb outline in `tip`. A larger mesh with the old grip
+measurements can put a handle through the thumb.
+
+Watch a full reach, contact and release from the front and side. For a
+magazine swap check that the spare starts against the hip, meets the hand
+before it moves and clears the belly on the return. For a rower or bike,
+watch both thumbs through the full stroke. A reversed wrist can hide behind
+a handle in a still picture.
+
+For custom game animation, start from the resting mesh and bend each finger
+from its own base. Keep the wrist aligned with the forearm as it turns.
+Compare the first and last frames of a card peek or chip shuffle against
+idle. If a seam appears only on entry, check which mesh the animation
+selects before moving any vertices. The apple's moving fingers are specific
+to its model. The two skins above supply the open hand and grip.
+
 ## Check the island after the studio
 
 The studio has one chair. For a local island preview, open the built
@@ -167,5 +221,10 @@ locally or could not verify.
 
 Follow [Show, check, repeat](make-your-ooga.md#7-show-check-repeat) for
 the preview and final checks. Compare the baked character with the source
-preview before publishing. Keep screenshots and proposed engine fixes
+preview before publishing. In a scratch copy, rebuild with the new bake in
+`src/characters-baked/<handle>.json` and compare the same angles, including
+the button. Check that you are viewing the baked revision. If only the bake
+differs, inspect what [the baker](../src/js/character-baked.js) actually
+stores. A custom property set on a mesh can disappear when it is restored.
+Keep screenshots and proposed engine fixes
 separate from the character submission.

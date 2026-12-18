@@ -137,7 +137,11 @@ server's work is one validator over one file, and an approval is never needed.
 
 ## The repository standard
 
-A contributor keeps one public repository, `<login>/ooga-characters`, on their own GitHub account. Its layout:
+A contributor keeps one public repository, `<login>/ooga-characters`, on their own GitHub account.
+Start a new repository on `rock`. After the first push, verify that GitHub lists `rock` as its default branch.
+The reader and studio follow the actual default branch, so existing repositories can keep their branch names.
+
+Its layout:
 
 ```
 ooga.json                      the manifest
@@ -217,6 +221,30 @@ once. It carries no secret and is never believed: it only says which repository 
 - `voice`: the poke line and idle lines.
 
 Nothing else. No functions, no URLs, no fields the standard does not list.
+
+### Framing the character button
+
+A tall leaf or a wide hat can pull a face off centre in the character button. To frame
+that button yourself, add a skin named `portraitFrame` to the head in your character’s
+`dress.model(k)` hook. Give it two opposite corners in the same local coordinates as
+the finished head. It needs no faces. This example centres a face at the origin.
+
+```js
+const frame = BL.models.geometry();
+BL.models.pushVert(frame, -5 * k.u, -4 * k.u, 0);
+BL.models.pushVert(frame,  5 * k.u,  4 * k.u, 0);
+const head = k.parts.head;
+head.skins = { ...head.skins, portraitFrame: frame };
+```
+
+The midpoint sets the centre. Move both corners together to pan, or spread them
+apart to show more of the head. The game draws the full portrait in that frame,
+so details outside the button can be clipped. Other portraits keep their usual
+framing. Omit the skin to fit the button to the portrait again.
+
+Preview the button in the studio, then bake and push the source and `character.json`
+to your own repository as usual. The corners travel in the existing head skins.
+Older clients ignore them. No game change is needed for each new crop.
 
 ## Airtight, cheap rules
 

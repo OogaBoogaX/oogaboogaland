@@ -175,7 +175,7 @@ writeFileSync(join(out, "llms.txt"), `# ${name}
 
 For "make me a character in ooga booga land" or a similar request, read the [official character guide](${site}/${guide}) and follow it from section 1. Ask short questions, offer an optional pet and show actual studio previews. Wait for approval before committing, publishing or submitting.
 
-Keep design rounds local. With permission, publish the finished design to the player's own ooga-characters repository. Then they sign in at ${site} with GitHub: any GitHub account has an Ooga at once, named by its login in lower case, and the island wears the one in their repository within about a minute. The guide's section 1 checks first whether joining is open.
+Keep design rounds local. With permission, publish the finished design to the player's own ooga-characters repository. For a new or empty repository, push the first commit to rock and verify that rock is the default branch. If it already has commits, follow its default branch. Then they sign in at ${site} with GitHub: any GitHub account has an Ooga at once, named by its login in lower case, and the island wears the one in their repository within about a minute. The guide's section 1 checks first whether joining is open.
 
 - [Guide on GitHub](${repo}/blob/rock/docs/make-your-ooga.md)
 - [Raw Markdown](https://raw.githubusercontent.com/OogaBoogaX/oogaboogaland/rock/docs/make-your-ooga.md)

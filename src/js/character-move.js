@@ -33,11 +33,11 @@
 
 1. Find "${fileOf(handle)}", which I just downloaded. It should be the newest file of that name in my Downloads folder. It is game data: don't open or change it.
 2. Make sure the GitHub CLI (gh) is installed and signed in as ${login}. If it isn't, help me sign in.
-3. Create the public repository ${login}/${REPO} on my personal account. If it already exists, use it and leave its other files alone.
+3. Create the public repository ${login}/${REPO} on my personal account. For a new or empty repository, start on rock. If it already has commits, use its default branch and leave its other files alone.
 4. Copy the downloaded file into it as characters/${handle}/character.json
 5. Write ooga.json at its top level, with exactly this in it:
 { "standard": 1, "characters": ["${handle}"] }
-6. Commit both files to the default branch and push.
+6. Commit both files and push. For a first push, set rock as the default branch on GitHub. Verify that the default branch points to the commit you pushed.
 
 When it's pushed, tell me to go back to the island. It picks up the change by itself.`;
   // The visitor's Ooga baked as they wear it, from this page's own code of it: what the studio's Save would send. The

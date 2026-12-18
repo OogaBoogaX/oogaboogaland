@@ -284,6 +284,12 @@ markers intact. The builder splits them once into these named parts on each side
 Preview both seats and a full stride before baking. V2 is a frame choice within
 the existing `hero-1` file format. Players can keep their current published files.
 
+For a wide body, short legs, oversized gloves or a head that doubles as the torso,
+use the [custom character fit checklist](https://github.com/OogaBoogaX/oogaboogaland/blob/rock/docs/custom-character-fit.md).
+Start with the hips, soles, shoulders and eye line. Try a chair and a two-handed
+grip before detailing the face. A taller head can change what fits under a doorway
+while the torso still determines how close you can stand to a wall.
+
 ## 5. Custom code
 
 Custom code is a `dress` object of hooks beside the data. `AGENTS.md` lists them and what
@@ -304,7 +310,11 @@ authored Ooga changes with the reviewed character release. A maintainer separate
 reviews and publishes any shared hat update, retaining older wearable versions
 for players who keep them; see [Live character hats](https://github.com/OogaBoogaX/oogaboogaland/blob/rock/docs/character-equipment.md).
 
-The limits a maintainer cannot waive:
+**Which limit applies?** For a personal repository, the island checks the baked
+`character.json` (up to 2 MiB, with separate geometry limits). Your source can
+be larger than 32,768 bytes. Bake early, especially with detailed hands, both
+eye states and a separate head without a hat. The source rules below apply
+to files submitted to the island by pull request, including a joining file.
 
 - **One file, 32,768 bytes**, comments included. The check prints how full it is.
 - **The screen reads comments and strings too.** None of these words anywhere, in any
@@ -319,7 +329,7 @@ The limits a maintainer cannot waive:
   copy of another character's file: a commit that holds someone else's handle closes the PR.
 - **Nothing else in the PR.** A character PR changes its one file.
 
-Leave comments out. They count toward the 32,768 bytes, the screen reads them, and they ship
+In a file submitted to the island, leave comments out. They count toward the 32,768 bytes, the screen reads them, and they ship
 in every visitor's page. Say what each part is for in the PR's description instead.
 
 What tends to go wrong, from the Oogas already here:
@@ -611,8 +621,10 @@ The island looks for exactly one repository per player and never anywhere else:
   way anyone can read a public repository. A private repository is invisible to it, and
   making one private, deleting it, or transferring it to another account takes back
   everything it published: the island shows its own copy again.
-- **Branch:** the default branch (usually `main`). The island reads its newest commit and
-  nothing else, so a change shows only once it is pushed there.
+- **Branch.** Use `rock` as the default branch for every new or empty character
+  repository. The island reads the newest commit on GitHub’s default branch.
+  For a repository with existing commits, work on that branch unless the owner
+  asks to rename it. Pushing a second branch alone will leave the old Ooga live.
 - **The island's App.** The island's own GitHub App, installed on this repository alone
   (**Make it**, below), tells the island the moment the player pushes and lets the studio's
   Save commit to it. Nothing else: no collaborators, deploy keys, tokens, secrets, other
@@ -657,6 +669,7 @@ in as the player and their OK, since it puts the repository on GitHub in public:
 ```bash
 gh repo create ooga-characters --public --description "My Oogas for Ooga Booga Land" --clone
 cd ooga-characters
+if [ "$(git branch --show-current)" != rock ]; then git branch -m rock; fi
 git config user.name "$(gh api user --jq .login)"
 git config user.email "$(gh api user --jq '"\(.id)+\(.login)@users.noreply.github.com"')"
 mkdir -p characters/<handle>/src
@@ -665,7 +678,7 @@ cd ..
 ```
 
 `gh repo create` with a bare name makes it on the signed-in account. Check the owner it
-printed is the player's login.
+printed is the player's login. The branch command only applies to this new empty clone.
 
 Then the player installs the island's GitHub App on this one repository:
 [github.com/apps/obl-characters/installations/new](https://github.com/apps/obl-characters/installations/new),
@@ -702,9 +715,10 @@ a change to the character file's own code.
 1. Edit the Ooga in the island's clone as sections 4 to 7 describe, in
    `src/characters/<handle>.js`, and show it in the studio. If the island's clone holds only
    the joining file (section 8), or none, put the player's source there from their
-   repository's `src/`. A
-   `src/characters-baked/<handle>.json` beside it is the revision the island last published,
-   and may stay. Do not commit either change to the island's clone.
+   repository's `src/`. Work in a scratch copy. For a source preview, move
+   `src/characters-baked/<handle>.json` aside there before building. Otherwise
+   the published version can hide your edits. The bake command itself selects
+   the source. Keep both preview files out of island commits.
 2. Bake it straight into their repository:
 
    ```bash
@@ -729,8 +743,20 @@ a change to the character file's own code.
    cd ../ooga-characters
    git add ooga.json characters/<handle>/character.json characters/<handle>/src/<handle>.js
    git commit -m "Update <login>'s Ooga"
-   git push
+   git push -u origin HEAD
    ```
+
+   On the **first push** of a new repository, set and verify its default branch
+   once `rock` exists on GitHub. Run these inside the character repository.
+
+   ```bash
+   gh repo edit <login>/ooga-characters --default-branch rock
+   gh repo view <login>/ooga-characters --json defaultBranchRef --jq .defaultBranchRef.name
+   git ls-remote --symref origin HEAD
+   ```
+
+   Expect `rock`, then `refs/heads/rock` and the commit from `git rev-parse HEAD`.
+   On subsequent updates check that the local branch tracks the default branch.
 
 ### When the island shows it
 

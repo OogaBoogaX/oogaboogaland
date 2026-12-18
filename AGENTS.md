@@ -2,7 +2,7 @@
 
 Rules for AI agents and people changing Ooga Booga Land. Read it before changing anything. The bar: dependency-free JavaScript at engine quality, correct, measured, allocation-conscious and consistent with the modules around it.
 
-Asked to "make me a character in ooga booga land", "add me to the game" or similar? Read [Make your Ooga](docs/make-your-ooga.md) and start at section 1. Ask one or two short questions at a time, offer a pet, and show real studio previews. Wait for approval of the final design before asking to commit. Publishing to the player's own `<login>/ooga-characters` repository and submitting the small joining file to the island are separate choices. See **A contributor** in [docs/adding-things.md](docs/adding-things.md) for the build rules.
+Asked to "make me a character in ooga booga land", "add me to the game" or similar? Read [Make your Ooga](docs/make-your-ooga.md) and start at section 1. Ask one or two short questions at a time, offer a pet, and show real studio previews. Wait for approval of the final design before asking to commit. Publishing to the player's own `<login>/ooga-characters` repository and submitting the small joining file to the island are separate choices. Set up new or empty character repositories with `rock` as the default branch. For a repository with commits, follow its default branch unless the owner asks to rename it. See **A contributor** in [docs/adding-things.md](docs/adding-things.md) for the build rules.
 
 ## What this is
 

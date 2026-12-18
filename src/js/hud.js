@@ -260,11 +260,15 @@
     for (const child of source.children) if (child.visible && !child.portraitHidden && !excluded?.has(child)) addChild(copy, copyPortraitNode(child, portraitRoot, portraitGeometry, excluded));
     return copy;
   };
-  const renderFaceIcon = (canvas, cave, gorilla = null, px = ICON_PX, unlit = false) => {
+  const renderFaceIcon = (canvas, cave, gorilla = null, px = ICON_PX, unlit = false, frame = null) => {
     const renderer = iconRendererMod.createRenderer(canvas, { width: px, height: px, transparent: true, unlit });
     const source = gorilla ? gorilla.visualHead || gorilla.parts.head : cave.parts.head, geometry = gorilla ? source.geometry : cave.portraitHead;
     const root = createNode(), head = copyPortraitNode(source, source, geometry);
-    const bounds = boundsOf(geometry), fit = (!gorilla && cave.traits.gasMask ? 0.68 : 0.78) / Math.max(bounds.radius, 0.05);
+    // A character can supply two opposite corners in head space. Fit the
+    // button to those corners while still drawing the complete portrait.
+    const box = frame?.verts.length === 6 ? boundsOf(frame) : null;
+    const bounds = box && box.radius > 0 ? box : boundsOf(geometry);
+    const fit = (!gorilla && cave.traits.gasMask ? 0.68 : 0.78) / Math.max(bounds.radius, 0.05);
     head.position.x = head.position.y = head.position.z = 0;
     head.rotation.x = head.rotation.y = head.rotation.z = 0;
     head.scale.x = head.scale.y = head.scale.z = fit;
@@ -761,7 +765,7 @@
       showDestinationLabel(destinationLabels[name]);
     };
     let gorillaEntry = null, gorillaView = "orbit", gorillaCombat = false, gorillaCombatEnabled = true;
-    let modeName = "", modeGeometry = null, modeSelected = false, modeCombat = false, modeView = "", modeHealth = -1, modeHealthMax = 0, modeGorilla = false;
+    let modeName = "", modeGeometry = null, modeFrame = null, modeSelected = false, modeCombat = false, modeView = "", modeHealth = -1, modeHealthMax = 0, modeGorilla = false;
     let modeActor = null, modeCombatEnabled = true, modeVisible = true;
     const setMode = (cave, combat = false, view = cave ? "orbit" : "detached", visible = true, combatEnabled = true) => {
       const gorilla = gorillaEntry ? gorillaEntry.gorilla : null;
@@ -779,8 +783,11 @@
       const showDestinations = visible && destinationNames.length > 0;
       if (el.modeDestination.hidden === showDestinations) el.modeDestination.hidden = !showDestinations;
       const geometry = selected ? (gorilla ? (gorilla.visualHead || gorilla.parts.head).geometry : cave.parts.head.geometry) : null;
-      if (selected && (identityChanged || geometry !== modeGeometry)) {
-        renderFaceIcon(el.modeFace, cave, gorilla);
+      // Read the active template so a live revision can add or remove a frame.
+      const frame = selected && !gorilla ? (cave.template || cave).parts.head.skins?.portraitFrame : null;
+      if (selected && (identityChanged || geometry !== modeGeometry || frame !== modeFrame)) {
+        renderFaceIcon(el.modeFace, cave, gorilla, ICON_PX, false, frame);
+        modeFrame = frame;
         el.mode.dataset.portrait = "face-crop";
         modeName = name;
         modeGeometry = geometry;
