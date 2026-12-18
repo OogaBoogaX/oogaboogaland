@@ -1,0 +1,109 @@
+// Private browser supervisor only. Drive all approved listeners together.
+// Never export a tone, session handle, credential, slot or individual reading.
+const plans = { quiet: [20, 3], social: [80, 12], busy: [120, 25],
+  announcement: [1, 1], linked: [100, 30], all: [200, 200] };
+const whole = n => Number.isSafeInteger(n) && n >= 0;
+
+// browser.open receives a one-slot endpoint from #1482 and must implement
+// its fixtureMedia contract, including lease abort, on the isolated host.
+export function voiceRun({ run, scenario, machines, deadline, environment, controller, inventory }) {
+  if (environment !== "crowd-staging" || typeof run !== "string" || !/^[a-f0-9]{32}$/.test(run) ||
+      !Object.hasOwn(plans, scenario) || !whole(deadline) || deadline <= Date.now() ||
+      !whole(machines) || !machines || machines > 200 || !controller?.command || !inventory?.fence)
+    throw new Error("Private operator configuration required");
+  const [publishers, simultaneous] = plans[scenario];
+  const slots = Array.from({ length: 200 }, (_, i) => i);
+  const calls = new Map(), totals = new Float64Array(200);
+  let stopped = false, busy = false, last = 0, started = 0, timer, expiry;
+  const failure = () => { throw new Error("Media run stopped"); };
+  let cancel;
+  const ended = new Promise(resolve => { cancel = resolve; });
+  const stop = () => {
+    if (stopped) return;
+    stopped = true;
+    clearTimeout(timer);
+    clearTimeout(expiry);
+    cancel(null);
+    for (const c of calls.values()) Promise.resolve().then(() => c.close()).catch(() => {});
+    calls.clear();
+    // Independent expiry still applies if either stop loses its response.
+    Promise.allSettled([Promise.resolve().then(() => controller.command(run, "stop")),
+      Promise.resolve().then(() => inventory.fence(run))]);
+  };
+  async function bounded(fn) {
+    if (busy || stopped || Date.now() >= deadline) { stop(); return failure(); }
+    busy = true;
+    timer = setTimeout(stop, Math.min(9000, deadline - Date.now()));
+    try {
+      const value = await Promise.race([ended, fn()]);
+      if (stopped || Date.now() >= deadline) return failure();
+      return value;
+    } catch { stop(); return failure(); }
+    finally { clearTimeout(timer); busy = false; }
+  }
+  function begin(open) {
+    return bounded(async () => {
+      if (started) return failure();
+      const state = await controller.command(run, "status");
+      if (stopped || state?.plan?.run !== run || state.plan.players !== 200 || state.plan.publishers !== publishers ||
+          state.plan.deadline !== deadline || state.plan.machines !== machines || !state.monitor?.samples ||
+          state.reason || state.phase === "drain") return failure();
+      expiry = setTimeout(stop, Math.min(610000, deadline - Date.now()));
+      await Promise.all(slots.map(async slot => {
+        const machine = Math.ceil((slot + 1) * machines / 200) - 1;
+        const call = await open(machine, slot);
+        if (!call) return failure();
+        if (stopped) { await call.close(); return failure(); }
+        calls.set(slot, call);
+      }));
+      const ready = await Promise.all(slots.map(slot => calls.get(slot).subscribe()));
+      if (!ready.every(v => v === true)) return failure();
+      started = Date.now();
+      return true;
+    });
+  }
+  let active = new Set();
+  function change(quiet = false) {
+    return bounded(async () => {
+      if (!started || typeof quiet !== "boolean") return failure();
+      const first = Math.floor((Date.now() - started) / 3000) % publishers;
+      const next = new Set();
+      if (!quiet) for (let i = 0; i < simultaneous; i++) next.add((first + i) % publishers);
+      for (const on of [false, true]) {
+        const changed = slots.filter(slot => slot < publishers && active.has(slot) !== on && next.has(slot) === on);
+        if (!(await Promise.all(changed.map(slot => calls.get(slot).speak(on)))).every(x => x === true)) return failure();
+      }
+      active = next;
+      return next.size;
+    });
+  }
+  function sample() {
+    return bounded(async () => {
+      const at = Date.now();
+      if (!started || at <= last || at - started > 600000) return failure();
+      const row = { at, receivers: 200, publishers, speakers: active.size, rtpBytes: 0, expected: 0, matching: 0,
+        missing: 0, wrong: 0, unexpected: 0, mutedOrAbsent: 0 };
+      await Promise.all(slots.map(async slot => {
+        const expected = [...active].filter(n => n !== slot &&
+          (scenario !== "linked" || Math.floor(slot % 100 / 5) === Math.floor(n / 5)));
+        const c = calls.get(slot);
+        const [s, bytes] = await Promise.all([c.sample(expected), c.rtpBytes()]);
+        const tracks = (scenario === "linked" ? 5 : publishers) - Number(slot < publishers);
+        if (!s || s.expected !== expected.length || !whole(s.received) || s.received + s.mutedOrAbsent !== tracks ||
+            !whole(bytes) || bytes < totals[slot] || !whole(row.rtpBytes + bytes) ||
+            s.expected !== s.matching + s.missing + s.wrong || s.wrong + s.unexpected + s.matching > s.received)
+          return failure();
+        totals[slot] = bytes;
+        row.rtpBytes += bytes;
+        for (const k of ["expected", "matching", "missing", "wrong", "unexpected", "mutedOrAbsent"]) {
+          if (!whole(s[k])) return failure();
+          row[k] += s[k];
+        }
+      }));
+      last = at;
+      if (row.unexpected || row.wrong) stop();
+      return row;
+    });
+  }
+  return { begin, change, sample, stop };
+}

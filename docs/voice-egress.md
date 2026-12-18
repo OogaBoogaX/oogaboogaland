@@ -122,6 +122,27 @@ For capacity sensitivity, `deliveryModel` takes distinct publisher and receiver 
 4. Each interval has one reason, in priority order of ineligible, explicit local mute, zero volume, duel mute, publisher mute, range, speech and quiet. Linked sources bypass range. Context is a second breakdown in priority order of linked, OC, venue and local. Never sum across both breakdowns. The report retains only aggregates.
 5. Call `report({ start, end, bytes })` only with the matching provider window and the same traffic scope. Browser RTP totals exclude other protocol and relay overhead. A discrepancy is a reconciliation task. No provider reading means unknown egress. Incomplete coverage, duplicate playback, forbidden audio or traffic, or missing expected speech invalidates the comparison.
 
+## Isolated browser matrix
+
+With the combined #1482 deployment the trusted host creates a
+`voiceRun({run, scenario, machines, deadline, environment, controller, inventory})`
+from `worker/crowd/voice-run.js`. Pass the isolated operator bindings and the
+exact immutable plan. Its `begin(open)` calls the supplied private
+`open(machine, slot)` for each slot, waits for all 200 publishers or listeners
+to be ready and only then starts subscriptions. The host opens each assigned
+driver's `matrixAudio` using the approved media plan and its slot capability.
+Renew every generator concurrently under the ordinary controller budget.
+
+Call `change()` on the operator schedule to rotate active synthetic speakers
+every three seconds. Call `change(true)` for full silence. After allowing for
+the analyser and the measured link delay, await `sample()` for aggregate tone
+counts and cumulative RTP payload plus header bytes. Missing or reset counters,
+wrong tones, unexpected sound and missed deadlines stop the run. Log only
+aggregate results, account for missing speech and never retain browser stats
+identifiers. After ten minutes end the measurement and drain the controller.
+Use `stop()` on cancellation and verify the independent cleanup receipt in
+either case. None of this code runs in a player's page.
+
 ## Release gates
 
 Run the independent #1482 and #669 matrices with real encoded synthetic signals before activation. Verify first intelligible audio after unmute, low-volume starts, double talk, interruptions, speaking marks, levels, per-player controls, stage and table boundaries, repeated setup and teardown, and publication replacement on weak links. Include Safari, Chrome, phones, Bluetooth, device switches and battery and thermal measurements. Preserve continuous subscriptions if restoration or speaker indicators regress. Publisher suspension, distance-based prefetch, codec changes and a new transport are outside this experiment.
