@@ -5,6 +5,7 @@ import "./cloudflare-host.mjs";
 import { InteractionBook } from "../src/interaction-book.js";
 import { interactionService } from "../src/interaction-service.js";
 import { recoverInteractions, interactionMessage } from "../src/interaction-recovery.js";
+import { routeDuel, duelPose, duelDelivery } from "../src/outside-duels.js";
 import { readFileSync } from "node:fs";
 import { runInNewContext } from "node:vm";
 const { parseClientMessage, BLEND } = await import("../src/protocol.js");
@@ -35,6 +36,99 @@ function fixture() {
     read: (now = frame.at) => book.prop(0, now), retire: p => book.retire(p.id, p.session),
     send: (q, now = frame.at) => book.command(q, id => people.get(id), frame, now) };
 }
+
+function arenaHost(t) {
+  const { a, b, storage, people, db } = fixture();
+  let now = 10000, host, latest, lose;
+  t.mock.method(Date, "now", () => now);
+  const directory = { storage, current: id => people.get(id) };
+  const env = { ENVIRONMENT: "staging", MOVEMENT_PILOT: "1", MOVEMENT_OWNERS: {},
+    INTERACTION_PILOT: "1", DUEL_PILOT: "1", MOVEMENT_CONTROL: { command(q) {
+      latest = q;
+      const result = host.command(q);
+      if (lose) { lose = false; throw new Error("lost response"); }
+      return result;
+    } } };
+  const wake = () => { host = interactionService(storage, directory, env); };
+  wake();
+  const rooms = new Map(), jobs = [];
+  env.ROOM = { getByName: name => rooms.get(name) };
+  for (const p of [a, b]) {
+    Object.assign(p, { x: p.id, y: 0, z: 0, home: p.id, pm: { blocked: [] }, ws: [] });
+    const islandName = "island:" + p.home;
+    rooms.set(islandName, {
+      env, islandName, players: new Map([[p.id, p]]),
+      background(work) { jobs.push(work); },
+      motion: { outsideProfiles: () => [a, b], assignment: s => people.get(s.id),
+        sees: (s, id, generation) => people.get(id)?.generation === generation },
+      duelPose(...args) { return duelPose(this, ...args); },
+      duelDelivery(...args) { return duelDelivery(this, ...args); },
+      send(ws, m) { ws.push(m); }
+    });
+  }
+  const invoke = async (p, frame) => {
+    now++;
+    const room = rooms.get("island:" + p.home);
+    if (frame) assert.ok(routeDuel(room, p, frame));
+    else recoverInteractions(room, p, p);
+    while (jobs.length) await jobs.shift();
+  };
+  return { a, b, db, env, wake, invoke, advance(ms) { now += ms; }, lose() { lose = true; },
+    replay: () => host.command(latest), sweep: () => host.sweep(now) };
+}
+
+test("contract: two island sockets share consent, hit limits, current health and a single forfeit after a lost reply", async t => {
+  const f = arenaHost(t), { a, b, invoke } = f;
+  const hit = { op: "hit", kind: "charged", damage: 1000 };
+  await invoke(a, { op: "challenge", to: b.id });
+  assert.equal(b.ws.at(-1).op, "challenged");
+  await invoke(b, { op: "accept", to: a.id });
+  assert.equal(a.ws.at(-1).op, "start");
+  assert.equal(b.sharedFight.id, a.sharedFight.id);
+  await invoke(a, hit);
+  assert.equal(a.ws.at(-1).op, "start");
+  f.advance(3000);
+  f.lose();
+  await invoke(a, hit);
+  assert.equal(f.replay().code, "duplicate");
+  f.wake();
+  await invoke(b);
+  assert.deepEqual(b.ws.findLast(m => m.op === "hp").hp, [100, 80]);
+  a.generation++; a.owner = 2;
+  await invoke(a);
+  assert.deepEqual(a.ws.findLast(m => m.op === "hp").hp, [100, 80]);
+  await invoke(b, { op: "forfeit" });
+  assert.equal(a.ws.at(-1).winner, a.id);
+  assert.equal(b.ws.at(-1).reason, "forfeit");
+  assert.equal(f.replay().code, "lost");
+  assert.doesNotMatch(JSON.stringify(a.ws.concat(b.ws)), /session|generation|test-connection|tokens/);
+});
+
+test("rule: blocks, private entry, replaced sessions, stale generations and expired invitations fence a duel", async t => {
+  const f = arenaHost(t), { a, b, invoke } = f;
+  const ask = { op: "challenge", to: b.id };
+  b.pm.blocked.push(a.id);
+  await invoke(a, ask);
+  b.pm.blocked.length = 0;
+  b.zone = "sphere-0";
+  await invoke(a, ask);
+  assert.equal(b.ws.length, 0);
+  b.zone = "outside";
+  await invoke(a, ask);
+  b.generation++;
+  assert.equal(f.replay().code, "owner");
+  b.session = "replacement-tab-2";
+  await invoke(b, { op: "accept", to: a.id });
+  assert.equal(b.ws.at(-1).reason, "withdrawn");
+  await invoke(a, ask);
+  f.advance(30001);
+  f.sweep();
+  assert.equal(f.db.prepare("select count(*) as n from arena").get().n, 0);
+  await invoke(b, { op: "accept", to: a.id });
+  assert.equal(b.ws.at(-1).reason, "withdrawn");
+  f.env.DUEL_PILOT = "0";
+  assert.equal(f.replay().code, "operation");
+});
 
 test("contract: either arrival order gives the same winner to both owners and a late observer", () => {
   for (const first of [1, 2]) {

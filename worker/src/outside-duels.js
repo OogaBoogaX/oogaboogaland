@@ -1,0 +1,115 @@
+// Use one authority for every duel on a numbered island, including two people
+// on the same socket home. A missed response is repaired on movement renewal.
+// Never retry a hit or turn transport failure into a second, local fight.
+import "../../src/js/voice-blend.js";
+import "../../src/js/duel-rules.js";
+const R = globalThis.BL.duelRules;
+const enabled = room => room.env.ENVIRONMENT === "staging" && room.env.DUEL_PILOT === "1" &&
+  room.env.INTERACTION_PILOT === "1" && !!room.islandName && !!room.motion;
+const eligible = (room, p) => p && p.body && !p.body.startsWith("gorilla:") && p.zone === "outside" &&
+  !p.suite && !p.held && !p.pokerVoice && !p.travel && !p.cabinet && room.motion.assignment(p);
+const sees = (room, p, id, generation) => !p.pm.blocked.includes(id) &&
+  (room.players.has(id) ? eligible(room, room.players.get(id))?.generation === generation : room.motion.sees(p, id, generation));
+
+export function duelPose(room, id, actor, generation) {
+  if (!enabled(room)) return null;
+  const p = room.players.get(id), lease = eligible(room, p);
+  if (!lease || !sees(room, p, actor, generation)) return null;
+  return { id, session: lease.session, generation: lease.generation, owner: lease.owner, body: p.body,
+    x: p.x, y: p.y, z: p.z, at: Date.now() };
+}
+
+export function duelDelivery(room, target, actor, rev, frames) {
+  if (!enabled(room)) return;
+  const p = room.players.get(target.id), lease = eligible(room, p);
+  if (!lease || lease.session !== target.session || lease.generation !== target.generation ||
+      !sees(room, p, actor.id, actor.generation) || rev < (p.fightRev || 0)) return;
+  p.fightRev = rev;
+  for (const m of frames) {
+    if (m.op === "start") {
+      p.sharedFight = { id: m.id, other: actor.id, x: m.x, z: m.z };
+      p.challenging = 0;
+    }
+    if (m.op === "end" && p.sharedFight?.id === m.id) p.sharedFight = null;
+    if (m.op === "challenging") p.challenging = m.to;
+    if (m.op === "declined" || m.op === "withdrawn") p.challenging = 0;
+    room.send(p.ws, m);
+  }
+}
+
+export function restoreDuel(room, p, state) {
+  if (!enabled(room) || !state || state.rev < (p.fightRev || 0)) return;
+  p.fightRev = state.rev;
+  p.challenging = state.challenge || 0;
+  const d = state.start, other = d?.a === p.id ? d.b : d?.a;
+  // Renewal may precede the new visibility plan during a transfer. Wait for
+  // a confirmed view instead of treating that gap as a terminal result.
+  if (d && (!eligible(room, p) || !sees(room, p, other, state.generation))) return;
+  if (p.sharedFight && p.sharedFight.id !== d?.id) {
+    room.send(p.ws, { t: "duel", op: "end", id: p.sharedFight.id, reason: "lost" });
+    p.sharedFight = null;
+  }
+  if (!d) return;
+  const check = Math.hypot(p.x - d.x, p.z - d.z) > R.RADIUS;
+  const previous = p.sharedFight?.out;
+  p.sharedFight = { id: d.id, other, x: d.x, z: d.z, out: check };
+  if (check || previous) routeDuel(room, p, { op: "bounds" });
+  room.send(p.ws, d);
+  room.send(p.ws, { t: "duel", op: "hp", id: d.id, hp: d.hp });
+}
+
+async function route(room, p, msg, at, ws, lease, fight) {
+  const id = msg.to || (msg.op === "cancel" ? p.challenging : fight?.other);
+  const profile = room.players.has(id) ? eligible(room, room.players.get(id)) :
+    room.motion.outsideProfiles().find(row => row.id === id);
+  if (!profile || !sees(room, p, id, profile.generation)) return "offline";
+  const peer = room.players.has(id) ? room : room.env.ROOM.getByName("island:" + profile.home);
+  const other = await peer.duelPose(id, p.id, lease.generation);
+  const actor = duelPose(room, p.id, id, profile.generation);
+  if (!other || other.generation !== profile.generation || !actor || actor.session !== lease.session ||
+      actor.generation !== lease.generation || p.ws !== ws) return "offline";
+  actor.at = at;
+  const result = await room.env.MOVEMENT_CONTROL.command({ op: "interaction", mode: "duel", frame: msg,
+    actor, peer: other, duel: fight?.id });
+  if (!result?.ok) return result?.code || "offline";
+  const [own, theirs] = result.frames;
+  if (own.length) duelDelivery(room, actor, other, result.rev, own);
+  if (theirs.length) await peer.duelDelivery(other, actor, result.rev, theirs);
+  if (msg.op === "cancel" && p.challenging === id) p.challenging = 0;
+  return "";
+}
+
+export function routeDuel(room, p, msg) {
+  if (!enabled(room)) return false;
+  const lease = eligible(room, p), ws = p.ws, now = Date.now(), fight = p.sharedFight;
+  const refuse = reason => {
+    if (p.ws === ws && room.players.get(p.id) === p && msg.to)
+      room.send(ws, { t: "duel", op: "refused", to: msg.to, reason });
+  };
+  if (!lease || !room.env.MOVEMENT_CONTROL) { refuse("zone"); return true; }
+  // Bound work BEFORE any cross-home read. The host also applies duel.js's hit
+  // burst and countdown. A timeout drops a request without replaying it.
+  const hit = msg.op === "hit", key = hit ? "fightHits" : "fightControls";
+  const burst = hit ? R.HIT_BURST : R.CONTROL_BURST, rate = hit ? R.HIT_HZ : R.CONTROL_HZ;
+  const bucket = p[key] ||= { at: now, tokens: burst };
+  bucket.tokens = Math.min(burst, bucket.tokens + (now - bucket.at) * rate / 1000);
+  bucket.at = now;
+  if (bucket.tokens < 1 || (p.fightPending || 0) >= 8) { refuse("rate"); return true; }
+  bucket.tokens--;
+  p.fightPending = (p.fightPending || 0) + 1;
+  const job = (p.fightJob || Promise.resolve()).then(async () => {
+    let timer;
+    try {
+      if (Date.now() - now > 500) return;
+      const result = await Promise.race([route(room, p, msg, now, ws, lease, fight),
+        new Promise(resolve => { timer = setTimeout(resolve, 1000, "offline"); })]);
+      if (result) refuse(result);
+    } catch { refuse("offline"); }
+    finally {
+      clearTimeout(timer);
+      if (!--p.fightPending) p.fightJob = null;
+    }
+  });
+  room.background(p.fightJob = job);
+  return true;
+}

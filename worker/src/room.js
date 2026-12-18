@@ -48,6 +48,7 @@ import { randomToken, sha256Hex } from "./crypto.js";
 import { getPlayer } from "./db.js";
 import { recoverInteractions, interactionMessage } from "./interaction-recovery.js";
 import { shareOutside, receiveOutside } from "./outside-events.js";
+import { routeDuel, duelPose, duelDelivery } from "./outside-duels.js";
 import { deliverHighscores } from "./highscore-store.js";
 import { sfuClient, turnCredentials } from "./sfu.js";
 import { STUDIO_TRANSPORT, STUDIO_ZONE, studioState, studioHostAllowed, studioCanSpeak, studioPosition, studioSeatAllowed, studioSource } from "./studio-policy.js";
@@ -1539,7 +1540,11 @@ export class Room extends DurableObject {
       return;
     }
     if (msg.t === "treasury") { this.startExhibit(p,msg.index); return; }
-    if (msg.t === "duel") { duel.message(this, p, msg); return; }
+    if (msg.t === "duel") {
+      if (this.islandName && routeDuel(this, p, msg)) return;
+      duel.message(this, p, msg);
+      return;
+    }
     if (msg.t === "hockey") { hockey.message(this, p, msg); ws.serializeAttachment(this.attachment(p)); return; }
     if (CONTROL_FRAMES.has(msg.t)) {
       if (!p.controlBucket) p.controlBucket = { tokens: CONTROL_BURST, at: p.seenAt };
@@ -2475,6 +2480,8 @@ export class Room extends DurableObject {
   }
 
   outsideEvents(events) { return receiveOutside(this, events); }
+  duelPose(id, actor, generation) { return duelPose(this, id, actor, generation); }
+  duelDelivery(target, actor, revision, frames) { duelDelivery(this, target, actor, revision, frames); }
 
   // The host's frame of the island's loose props that move (src/js/prop-sync.js): taken only from the current host,
   // capped in size and rate, and relayed unchanged to the other pages showing the island that read them. Nothing is

@@ -1,5 +1,6 @@
 // Staging Room adapter. Send replacement state over the participant's own socket.
 // Only a matching browser receipt can acknowledge the server-selected batch.
+import { restoreDuel } from "./outside-duels.js";
 const same = (a, b) => a && b && a.owner === b.owner && a.generation === b.generation && a.session === b.session;
 const current = (room, p, entry) => entry && p.actionRecovery === entry && room.players.get(p.id) === p &&
   !p.held && p.ws === entry.ws && same(room.motion?.assignment(p), entry.key);
@@ -7,6 +8,10 @@ const current = (room, p, entry) => entry && p.actionRecovery === entry && room.
 export function recoverInteractions(room, p, assignment) {
   const control = room.env.MOVEMENT_CONTROL;
   if (!assignment || !control || p.id !== assignment.id || room.players.get(p.id) !== p || p.held) {
+    if (p.sharedFight && !p.held && room.players.get(p.id) === p) {
+      room.send(p.ws, { t: "duel", op: "lost" });
+      p.sharedFight = null;
+    }
     if (p.actionRecovery && !p.held && p.ws && room.players.get(p.id) === p)
       room.send(p.ws, { t: "action-state", state: null });
     p.actionRecovery = null;
@@ -22,6 +27,7 @@ export function recoverInteractions(room, p, assignment) {
       const state = await control.command({ ...key, mode: "resume" });
       if (!state?.ok || !current(room, p, entry)) return;
       entry.state = state;
+      if (state.duel) restoreDuel(room, p, state.duel);
       entry.batch = crypto.randomUUID();
       const { action, held, encounters, results, practice } = state;
       room.send(p.ws, { t: "action-state", batch: entry.batch, state: { action, held, encounters, results, practice } });

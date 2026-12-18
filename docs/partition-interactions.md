@@ -95,7 +95,31 @@ batch is capped at 64 events with 16 reserved for public chat, and each call
 has a two-second delivery window. Remote chat is not replayed to late arrivals.
 The home acknowledges acceptance locally. Transaction receipts use their
 separate durable mechanism. Direct messages, venue chat, NPCs, loose props,
-active duels and late spectator state still require their respective owners.
+and late spectator state still require their respective owners.
+
+## Duels on numbered islands
+
+With the composed service, `DUEL_PILOT=1` on both the Room and the movement
+directory adds a separate staging path. Drain old duels before changing modes.
+All numbered homes route duel messages, including same-home pairs, to one writer.
+Only active outside Oogas with a mutual view can fight. Each home checks blocks,
+zone, body and membership before forwarding an accepted pose. Each sender has
+eight queue slots and the existing hit and control rates. The directory does no
+remote work under its lock. It validates both movement leases and both samples
+(500 ms), checks a monotonic per-sender timestamp and the current duel ID, then
+executes the existing `duel.js` consent, range, countdown, hit, HP and forfeit
+rules in one transaction. A repeated delivery cannot deal damage again.
+
+One slot per participant holds an outgoing invitation or a duel. An unrelated
+invitation cannot reserve another person. A new target needs cancellation or
+expiry of the previous challenge. Lease renewal restores current HP and checks
+flag bounds for a player outside the radius. A lost update is never retried as a
+hit. Two participants receive the standard duel frames. Spectators, other
+surface zones and exact replay of a lost terminal result remain open. A missing
+partner ends the local view on reconciliation. Expiry also removes abandoned
+state. This path assumes the current Room's client-reported hit kind and pose.
+Keep it separate from the synthetic projectile resolver above. No production
+flag, server collision claim or throughput result follows from this pilot.
 
 ## Rendering the outside crowd
 

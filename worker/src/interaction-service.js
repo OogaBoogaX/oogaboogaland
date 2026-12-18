@@ -1,17 +1,21 @@
 // Private extension for the #1485 directory. Compose only on the staging movement service.
 // No caller-supplied simulation, clock, positions, health change or accepted duel.
 import { InteractionBook } from "./interaction-book.js";
+import { duelArena } from "./duel-arena.js";
 
 export function interactionService(storage, movement, env) {
   const book = new InteractionBook(storage, movement), sql = storage.sql;
+  const arena = duelArena(storage, movement);
   return {
     command(q) {
       if (env.ENVIRONMENT !== "staging" || env.INTERACTION_PILOT !== "1" ||
           env.MOVEMENT_PILOT !== "1" || !env.MOVEMENT_OWNERS) return { ok: false, code: "disabled" };
       if (q?.op !== "interaction") return { ok: false, code: "operation" };
       const now = Date.now();
+      if (q.mode === "duel" && env.DUEL_PILOT === "1") return arena.command(q, now);
       if (q.mode === "resume") {
         const state = book.resume(q, now);
+        if (state.ok && env.DUEL_PILOT === "1") state.duel = arena.resume(q, now);
         if (state.ok) state.practice = book.prop(0, now);
         return state;
       }
@@ -28,13 +32,14 @@ export function interactionService(storage, movement, env) {
       if (q.mode === "ack") return book.acknowledge(q, q.deliveries, now);
       return { ok: false, code: "operation" };
     },
-    sweep(now) { book.sweep(now); },
+    sweep(now) { book.sweep(now); arena.sweep(now); },
     deadline() {
       const row = sql.exec(`select min(t) as due from (
         select min(until) as t from prop union all select min(until) from encounter
         union all select min(until) from action_delivery)`).toArray()[0];
       // A final release can remove the last movement lease after every result was acknowledged.
-      return row.due ?? (sql.exec("select 1 from last_action limit 1").toArray().length ? Date.now() + 30000 : Infinity);
+      return Math.min(arena.deadline(), row.due ??
+        (sql.exec("select 1 from last_action limit 1").toArray().length ? Date.now() + 30000 : Infinity));
     }
   };
 }
