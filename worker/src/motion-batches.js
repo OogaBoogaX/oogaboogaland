@@ -19,13 +19,13 @@ const validPose = p => Number.isFinite(p.x) && Number.isFinite(p.y) && Number.is
 // This is the intersection of a trusted admission list, shared coordinates and the Room's privacy
 // rules. A target, voice link or priority hint cannot add an entry. Freeze a new epoch on any change.
 export const subscription = (epoch, listener, grants) => {
-  if (!positive(epoch) || !validScope(listener) || !Array.isArray(grants) || grants.length > MAX_BODIES)
+  if (!positive(epoch) || !validScope(listener) || listener.admitted !== true || !Array.isArray(grants) || grants.length > MAX_BODIES)
     throw new RangeError("Invalid motion subscription");
   const owners = new Map(), ids = new Set();
   for (const p of grants) {
     if (!validScope(p) || p.admitted !== true || p.id === listener.id || p.frame !== listener.frame
         || !seenTogether(listener.zone, p.zone) || !pokerSuites.together(listener, p)) continue;
-    if (!token(p) || !positive(p.generation) || !positive(p.owner) || p.owner > 32 || ids.has(p.id))
+    if (!positive(p.generation) || !positive(p.owner) || p.owner > 32 || ids.has(p.id))
       throw new RangeError("Invalid motion owner");
     ids.add(p.id);
     let group = owners.get(p.owner);
@@ -58,6 +58,7 @@ export const publisher = ({ epoch, owners, listener }, owner) => {
   if (!group) throw new RangeError("Unsubscribed owner");
   const pending = new Map(), rows = [];
   for (const grant of group) {
+    if (!token(grant)) throw new RangeError("Missing private session");
     const p = { ...grant, slot: rows.length, sequence: -1, latest: -1, dirty: false, held: poseTier(listener, grant) === POSE_HELD };
     pending.set(grant.id, p);
     rows.push(p);

@@ -124,3 +124,23 @@ storage, deployment, client flag, identity or private data stream is enabled.
 Local checks use `npm run build:worker-data` followed by
 `node --test worker/test/motion-batches.test.mjs`. They exercise an in-process stream.
 Live connection lifecycle, device quality, billing and throughput remain open.
+
+### Local comparison
+
+`node scripts/motion-comparison.mjs` drives two seconds of synthetic motion at 10 Hz
+for 16, 32, 48, 64, 80, 100 and 200 players with seed 1486. The packed audience
+sees every owner. In the dispersed fixture each cell sees itself and immediate
+neighbours. The harness runs each listener separately, counting the first listener
+per destination as the representative for shared traffic. `streams` includes local
+samples. `remote` counts only distinct source-to-destination movement batches.
+The JSON comparison uses the position-only shape of `Room.stateOf` on the same
+records. It excludes reliable state, authentication and transport headers.
+
+`selectedRows` counts deliveries during movement. `finalRows` counts remaining
+changes after stopping. `full15HzRows` is the theoretical full-rate delivery count.
+`localCpuMs` covers the whole Node simulation, including duplicated processing,
+setup and validation. It cannot predict Durable Object CPU. The hop model assumes
+one acknowledgement per batch, carried in the RPC response or as another incoming
+stream message at the planning 20:1 ratio. The ideal relay figure assumes one
+ingress and one aggregated egress per owner per tick when compatible audiences
+permit it. Neither transport nor a relay is implemented by this comparison.

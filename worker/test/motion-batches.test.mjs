@@ -12,7 +12,10 @@ const route = (players, epoch = 1, who = listener) => subscription(epoch, who, p
 test("contract: absolute poses preserve Room bounds, wrapped turns and safe ids without carrying a session", () => {
   const people = [player(Number.MAX_SAFE_INTEGER, { x: -360, y: -130, z: 360, yaw: Math.PI, sequence: Number.MAX_SAFE_INTEGER }),
     player(2, { x: 359.9997, y: 100, z: -359.999, yaw: -2.7 }), player(3, { x: -0.0005, y: -0.8, z: 0.0004, yaw: 17 })];
-  const source = publisher(route(people), 1), remote = receiver(route([...people].reverse()), 1);
+  const source = publisher(route(people), 1);
+  const publicRows = people.map(p => ({ ...p, session: undefined })).reverse();
+  const remote = receiver(route(publicRows), 1);
+  assert.throws(() => publisher(route(publicRows), 1));
   for (const p of people) assert.ok(source.offer(p));
   const bytes = source.flush(0);
   assert.equal(bytes.byteLength, 16 + 21 * 3);
@@ -94,6 +97,7 @@ test("contract: repair a missing middle batch, lost last step and a sleeping rec
 test("rule: unauthorized bodies never reach a slot, even if prioritized across a suite boundary", () => {
   const who = player(1001, { zone: "emberden-aquarium", frame: "gallery", suite: { index: 0, generation: 2 } });
   const allowed = { ...who, id: 1 };
+  assert.throws(() => route([allowed], 1, { ...who, admitted: false }));
   const sub = route([allowed, { ...allowed, id: 2, suite: null }, { ...allowed, id: 3, suite: { index: 0, generation: 1 } },
     { ...allowed, id: 4, admitted: false }, { ...allowed, id: 5, frame: "other" }, { ...allowed, id: 6, suite: undefined },
     who, player(7)], 1, who);
