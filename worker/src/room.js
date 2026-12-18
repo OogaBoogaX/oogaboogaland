@@ -376,8 +376,8 @@ export class Room extends DurableObject {
 
   attachment(p) {
     const data = this.playerAttachment(p);
-    if (this.motion && p.motionSession) data.motionSession = p.motionSession;
-    if (this.socketHome && p.seat) data.seat = p.seat;
+    this.attachmentSession?.(p, data);
+    this.attachmentReceiver?.(p, data);
     return data;
   }
 
@@ -3333,6 +3333,11 @@ export class Room extends DurableObject {
       if (!row || row.banned_at) { if (this.players.get(p.id) === p) this.evict(p, "revoked"); return false; }
       return true;
     } catch { return false; }
+  }
+
+  attachmentSession(p, data) {
+    if (this.motion && p.motionSession) data.motionSession = p.motionSession;
+    if (this.socketHome && p.seat) data.seat = p.seat;
   }
 
   motionReady(epoch) {
