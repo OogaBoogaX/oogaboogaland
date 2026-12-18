@@ -1565,7 +1565,6 @@ export class Room extends DurableObject {
       this.studioMessage(p, msg);
     } else if (msg.t === "pose") {
       if (!takeToken(p.bucket, MOVE_HZ, p.seenAt) || !this.rollerPose(p,msg) || !this.suitePose(p,msg)) return;
-      if (p.sharedFight) rememberDuelPose(this, p);
       p.x = msg.x; p.y = msg.y; p.z = msg.z; p.yaw = msg.yaw;
       if(this.aquarium && !this.slotTimer && pokerSlotFloor.downstairs(p.y))this.scheduleSlotPull();
       if(p.exhibit && !this.exhibitInReach(p,p.exhibit.index)) this.finishExhibit(p);
@@ -1581,6 +1580,7 @@ export class Room extends DurableObject {
       p.r = p.pet ? 0 : ooga ? msg.r : undefined;
       p.d = ooga ? msg.d : undefined;
       if (p.duelRec) duel.pose(this, p);
+      if (p.sharedFight) rememberDuelPose(this, p);
       p.poseSeq = (p.poseSeq || 0) + 1;
       const seatLost = Number.isInteger(p.studioSeat) && !studioSeatAllowed(p, p.studioSeat, this.players.values());
       if (seatLost) { delete p.studioSeat; this.removeStudioSpeaker(p.id); this.studio.revision++; this.persistStudio(); this.enforceStudio(); }

@@ -138,8 +138,8 @@ function arenaHost(t) {
     else if (frame?.t === "shot") {
       if (p.duelShotIntent) admitDuelShot(room, p, frame.a);
     } else if (frame?.t === "pose") {
-      rememberDuelPose(room, p);
       p.x = frame.x; p.z = frame.z;
+      rememberDuelPose(room, p);
     }
     else if (frame) assert.ok(routeDuel(room, p, frame));
     else recoverInteractions(room, p, p);

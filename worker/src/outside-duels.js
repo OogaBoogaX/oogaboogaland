@@ -11,13 +11,14 @@ const eligible = (room, p) => p && p.body && !p.body.startsWith("gorilla:") && p
 const sees = (room, p, id, generation) => !p.pm.blocked.includes(id) &&
   (room.players.has(id) ? eligible(room, room.players.get(id))?.generation === generation : room.motion.sees(p, id, generation));
 
-// Capture previous feet before Room writes a new pose. Never sweep through
+// Keep the two most recent accepted feet positions. Never sweep through
 // a teleport, a stale update or another owner's view.
 export function rememberDuelPose(room, p) {
   const lease = eligible(room, p);
   if (!lease) return;
   const sample = p.fightSample ||= {};
-  sample.x = p.x; sample.y = p.y; sample.z = p.z;
+  sample.x = sample.nextX; sample.y = sample.nextY; sample.z = sample.nextZ;
+  sample.nextX = p.x; sample.nextY = p.y; sample.nextZ = p.z;
   sample.at = sample.generation === lease.generation && sample.session === lease.session &&
     sample.duel === p.sharedFight.id ? sample.next : undefined;
   sample.next = Date.now();
