@@ -17,11 +17,14 @@ Three lists in `src/js/contributor-identities.js` are public, in the source and 
 ## Outside interaction pilot
 
 The separately gated staging duel service checks a pair of outside players'
-current positions and movement leases through private Room calls. Only the
-participants receive duel frames. Its staging SQLite records contain account
+current positions and movement leases through private Room calls. Nearby
+outside observers can see visible pairs, flags, health and results. Invitations
+and result acknowledgements stay private. Its staging SQLite records contain account
 and session IDs, an outgoing challenge (30 seconds) or the accepted flag,
 health, timing, rate counters and result revision (at most 183 seconds).
-They expire by alarm or are removed when a duel ends. Individual position
+The result, participant IDs and pending acknowledgement session IDs expire
+after 30 seconds. Each acknowledgement clears its session ID. The page keeps
+up to 64 result IDs during a hub visit to prevent repeated effects. Individual position
 samples and block lists are not written to the duel record.
 
 On numbered island homes the staging pilot can relay approved public chat, emoji and cosmetic

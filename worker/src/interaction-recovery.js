@@ -29,12 +29,13 @@ async function reconcile(room, entries) {
         }
         if (!result?.state?.ok || result.id !== p.id) continue;
         const state = result.state;
-        if (state.duel) restoreDuel(room, p, state.duel);
+        if (state.duel) restoreDuel(room, p, state.duel, reply.stage);
         entry.state = state;
         entry.batch = crypto.randomUUID();
         p.actionRecovery = entry;
         const { action, held, encounters, results, practice } = state;
-        room.send(p.ws, { t: "action-state", batch: entry.batch, state: { action, held, encounters, results, practice } });
+        const duelResults = state.duel?.results.length || 0;
+        room.send(p.ws, { t: "action-state", batch: entry.batch, state: { action, held, encounters, results, practice, duelResults } });
       } catch { /* A closing socket cannot strand its neighbours. */ }
     }
   } catch { /* Keep the last confirmed snapshot. The next renewal repairs a lost read. */ }
@@ -66,10 +67,11 @@ async function flush(room) {
 export function recoverInteractions(room, p, assignment) {
   const control = room.env.MOVEMENT_CONTROL;
   if (!assignment || !control || p.id !== assignment.id || room.players.get(p.id) !== p || p.held) {
-    if (p.sharedFight && !p.held && room.players.get(p.id) === p) {
+    if ((p.sharedFight || p.watchedDuels?.size) && !p.held && room.players.get(p.id) === p) {
       room.send(p.ws, { t: "duel", op: "lost" });
       p.sharedFight = null;
     }
+    p.watchedDuels = null;
     if (p.actionRecovery && !p.held && p.ws && room.players.get(p.id) === p)
       room.send(p.ws, { t: "action-state", state: null });
     p.actionRecovery = null;
@@ -103,11 +105,12 @@ export function interactionMessage(room, p, msg) {
   if (!current(room, p, e) || !e.state || msg.batch !== e.batch) return;
   const command = args => room.env.MOVEMENT_CONTROL.command({ op: "interaction", ...e.key, ...args });
   if (msg.op === "ack") {
-    if (e.acked || !e.state.results.length) return;
+    const duels = e.state.duel?.results.map(r => r.id);
+    if (e.acked || !e.state.results.length && !duels?.length) return;
     e.acked = true;
     room.background((async () => {
       try {
-        const result = await command({ mode: "ack", deliveries: e.state.results.map(r => r.delivery) });
+        const result = await command({ mode: "ack", deliveries: e.state.results.map(r => r.delivery), duels });
         if (result?.ok && current(room, p, e)) e.confirmed = true;
       } catch { /* Redelivery follows the next renewal. */ }
     })());

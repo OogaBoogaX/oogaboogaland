@@ -766,7 +766,7 @@
     if (msg.t === "action-state" && state.room === "live") {
       state.interactions = msg.state;
       actionBatch = msg.state ? msg.batch : "";
-      if (msg.state?.results.length) send(JSON.stringify({ t: "action-reply", batch: actionBatch, op: "ack" }));
+      if (msg.state?.results.length || msg.state?.duelResults) send(JSON.stringify({ t: "action-reply", batch: actionBatch, op: "ack" }));
       return;
     }
     if (msg.t === "equipment") {

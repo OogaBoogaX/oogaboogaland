@@ -17,7 +17,43 @@ export function duelArena(storage, movement) {
   sql.exec("create index if not exists arena_expiry on arena(until)");
   sql.exec("create table if not exists arena_serial (k integer primary key, rev integer not null)");
   sql.exec("insert or ignore into arena_serial values(1,0)");
+  // Reserve a terminal receipt for each accepted pair. One result survives
+  // either participant acknowledging independently and the writer waking.
+  sql.exec(`create table if not exists arena_result (
+    duel integer primary key, a integer not null, b integer not null, sa text, sb text,
+    until integer not null, frame text)`);
+  sql.exec("create index if not exists arena_result_a on arena_result(a,sa)");
+  sql.exec("create index if not exists arena_result_b on arena_result(b,sb)");
+  sql.exec("create index if not exists arena_result_due on arena_result(until)");
   const row = id => sql.exec("select * from arena where id=?", id).toArray()[0];
+  const finish = (end, now) => {
+    sql.exec("update arena_result set frame=?,until=? where duel=? and frame is null",
+      JSON.stringify(end), now + 30000, end.id);
+  };
+  // Sweep before the replacement snapshot so a departure or expired countdown
+  // has a definite result even when nobody sends a final hit.
+  function stage(now) {
+    const pairs = [];
+    for (const r of sql.exec("select * from arena_result where frame is null").toArray()) {
+      const a = movement.current(r.a), b = movement.current(r.b);
+      const left = a?.session !== r.sa || a.expiresAt <= now;
+      const right = b?.session !== r.sb || b.expiresAt <= now;
+      if (left || right || r.until <= now) {
+        const winner = left === right || r.until <= now ? 0 : left ? r.b : r.a;
+        finish({ t: "duel", op: "end", id: r.duel, winner, loser: !winner ? 0 : left ? r.a : r.b,
+          reason: winner ? "left" : "draw" }, now);
+        sql.exec("delete from arena where id in (?,?) and json_extract(data,'$.duelRec.id')=?", r.a, r.b, r.duel);
+        sql.exec("update arena_serial set rev=rev+1 where k=1");
+        continue;
+      }
+      if (a.state !== "active" || b.state !== "active" || a.awaiting || b.awaiting) continue;
+      const d = JSON.parse(row(r.a).data).duelRec;
+      pairs.push({ id: d.id, a: d.a, b: d.b, ga: a.generation, gb: b.generation, x: d.x, z: d.z, at: d.at, hp: d.hp });
+    }
+    const ended = sql.exec("select frame from arena_result where frame is not null and until>?", now + 20000)
+      .toArray().map(r => JSON.parse(r.frame));
+    return { pairs, ended };
+  }
   function read(p, now) {
     const r = row(p.id);
     if (!r || r.session !== p.session || r.until <= now) return null;
@@ -68,6 +104,14 @@ export function duelArena(storage, movement) {
     if (message.op !== "bounds" && (!fighting || p.duelRec)) duel.message(host, p, message);
     // A rejected accept must not replace either outstanding invitation.
     if (frames[0].some(frame => frame.op === "refused")) return { ok: true, frames, rev: serial - 1 };
+    if (!fighting && p.duelRec) {
+      if (sql.exec("select count(*) as n from arena_result").toArray()[0].n >= 1024) return fail("busy");
+      const d = p.duelRec;
+      sql.exec("insert into arena_result values(?,?,?,?,?,?,null)", d.id, d.a, d.b,
+        a.id === d.a ? a.session : b.session, a.id === d.b ? a.session : b.session, d.at + R.MAX_MS);
+    }
+    const end = frames[0].find(m => m.op === "end");
+    if (end) finish(end, now);
     sql.exec("update arena_serial set rev=? where k=1", serial);
     function save(who, source, target, prior) {
       const d = who.duelRec, inv = who.duelInvite;
@@ -93,14 +137,34 @@ export function duelArena(storage, movement) {
 
   return {
     command(q, now) { return storage.transactionSync(() => resolve(q, now)); },
+    stage(now) { return storage.transactionSync(() => stage(now)); },
+    acknowledge(p, ids) {
+      if (!Array.isArray(ids) || !ids.length || ids.length > 32 || !ids.every(Number.isSafeInteger)) return;
+      const slots = ids.map(() => "?").join(",");
+      for (const side of ["a", "b"])
+        sql.exec(`update arena_result set s${side}=null where ${side}=? and s${side}=? and frame is not null and duel in (${slots})`,
+          p.id, p.session, ...ids);
+    },
     resume(p, now) {
       const r = read(p, now), d = r?.data.duelRec;
       const rev = sql.exec("select rev from arena_serial where k=1").toArray()[0].rev;
-      if (!d) return { rev, challenge: r?.data.duelInvite?.to || 0 };
+      const results = sql.exec(`select frame from arena_result where until>? and frame is not null
+        and ((a=? and sa=?) or (b=? and sb=?)) order by duel limit 32`, now, p.id, p.session, p.id, p.session)
+        .toArray().map(r => JSON.parse(r.frame));
+      if (!d) return { rev, results, challenge: r?.data.duelInvite?.to || 0 };
       const generation = movement.current(r.peer).generation;
-      return { rev, generation, start: { t: "duel", op: "start", id: d.id, a: d.a, b: d.b, x: d.x, z: d.z, at: d.at, hp: d.hp, now } };
+      return { rev, results, generation, start: { t: "duel", op: "start", id: d.id, a: d.a, b: d.b, x: d.x, z: d.z, at: d.at, hp: d.hp, now } };
     },
-    sweep(now) { sql.exec("delete from arena where until<=?", now); },
-    deadline() { return sql.exec("select min(until) as due from arena").toArray()[0].due ?? Infinity; }
+    sweep(now) {
+      storage.transactionSync(() => {
+        stage(now);
+        sql.exec("delete from arena where until<=?", now);
+        sql.exec("delete from arena_result where until<=?", now);
+      });
+    },
+    deadline() {
+      return sql.exec(`select min(due) as due from (select min(until) as due from arena
+        union all select min(until) from arena_result)`).toArray()[0].due ?? Infinity;
+    }
   };
 }

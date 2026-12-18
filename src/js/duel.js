@@ -302,6 +302,10 @@
       stopShows();
     };
 
+    // A recovered final can follow an already displayed end if its acknowledgement
+    // was lost. A reconnect may have no flag left. Report the outcome without
+    // replaying a hit, changing equipment or stunning anyone again.
+    const endedShared = new Set();
     const heard = (msg) => {
       const op = msg.op;
       if (op === "lost") return lostAll();
@@ -324,6 +328,16 @@
         return;
       }
       if (op === "end") {
+        if (msg.shared && Number.isSafeInteger(msg.id)) {
+          if (endedShared.has(msg.id)) return;
+          if (endedShared.size >= 64) endedShared.delete(endedShared.values().next().value);
+          endedShared.add(msg.id);
+          if (msg.recovered && !duels.has(msg.id)) {
+            BL.hud.toast(!msg.winner ? "Your duel ended in a draw" :
+              msg.winner === selfId() ? "You won your duel" : "You lost your duel");
+            return;
+          }
+        }
         if (msg.id === 0) { if (mine) { const d = mine; finish(d, 0, "lost"); } return; }
         return finish(duels.get(msg.id), Number.isSafeInteger(msg.winner) ? msg.winner : 0, msg.reason);
       }

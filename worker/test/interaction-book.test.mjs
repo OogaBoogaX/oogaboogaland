@@ -116,7 +116,9 @@ function arenaHost(t) {
   wake();
   const rooms = new Map(), jobs = [];
   env.ROOM = { getByName: name => rooms.get(name) };
-  for (const p of [a, b]) {
+  const c = { ...a, id: 3, body: "viewer", session: "test-connection-3" };
+  people.set(3, c);
+  for (const p of [a, b, c]) {
     Object.assign(p, { x: p.id, y: 0, z: 0, home: p.id, pm: { blocked: [] }, ws: [] });
     const islandName = "island:" + p.home;
     rooms.set(islandName, {
@@ -132,13 +134,55 @@ function arenaHost(t) {
   const invoke = async (p, frame) => {
     now++;
     const room = rooms.get("island:" + p.home);
-    if (frame) assert.ok(routeDuel(room, p, frame));
+    if (frame?.op === "ack") interactionMessage(room, p, frame);
+    else if (frame) assert.ok(routeDuel(room, p, frame));
     else recoverInteractions(room, p, p);
     while (jobs.length) await jobs.shift();
   };
-  return { a, b, db, env, wake, invoke, advance(ms) { now += ms; }, lose() { lose = true; },
+  return { a, b, c, db, env, wake, invoke, advance(ms) { now += ms; }, lose() { lose = true; },
     replay: () => host.command(latest), sweep: () => host.sweep(now) };
 }
+
+test("contract: a nearby unblocked viewer recovers HP and both participants independently acknowledge a lost end", async t => {
+  const f = arenaHost(t), { a, b, c, invoke } = f;
+  await invoke(a, { op: "challenge", to: b.id });
+  await invoke(b, { op: "accept", to: a.id });
+  c.pm.blocked.push(b.id);
+  await invoke(c);
+  c.pm.blocked.length = 0;
+  c.x = 90;
+  await invoke(c);
+  assert.equal(c.ws.some(m => m.t === "duel"), false);
+  c.x = 1;
+  await invoke(c);
+  assert.equal(c.ws.at(-2).op, "start");
+  f.advance(3000);
+  await invoke(a, { op: "hit", kind: "swing" });
+  await invoke(c);
+  assert.deepEqual(c.ws.at(-2).hp, [100, 90]);
+  f.lose();
+  await invoke(b, { op: "forfeit" });
+  f.wake();
+  await invoke(c);
+  assert.equal(c.ws.at(-2).winner, a.id);
+  assert.equal(c.ws.at(-1).state.duelResults, 0);
+  assert.doesNotMatch(JSON.stringify(c.ws), /generation|session|tokens|test-connection|"ga"|"gb"/);
+  await invoke(a);
+  assert.equal(a.ws.at(-2).reason, "forfeit");
+  assert.equal(a.ws.at(-2).recovered, true);
+  assert.equal(a.ws.at(-1).state.duelResults, 1);
+  await invoke(a, { op: "ack", batch: a.ws.at(-1).batch });
+  await invoke(a);
+  assert.equal(a.ws.at(-1).state.duelResults, 0);
+  await invoke(b);
+  assert.equal(b.ws.at(-1).state.duelResults, 1);
+  b.session = "another-connection";
+  await invoke(b);
+  assert.equal(b.ws.at(-1).state.duelResults, 0);
+  f.advance(30001);
+  f.sweep();
+  assert.equal(f.db.prepare("select count(*) as n from arena_result").get().n, 0);
+});
 
 test("contract: two island sockets share consent, hit limits, current health and a single forfeit after a lost reply", async t => {
   const f = arenaHost(t), { a, b, invoke } = f;

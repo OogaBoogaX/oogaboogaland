@@ -33,13 +33,47 @@ export function duelDelivery(room, target, actor, rev, frames) {
     if (m.op === "end" && p.sharedFight?.id === m.id) p.sharedFight = null;
     if (m.op === "challenging") p.challenging = m.to;
     if (m.op === "declined" || m.op === "withdrawn") p.challenging = 0;
-    room.send(p.ws, m);
+    room.send(p.ws, m.op === "end" ? { ...m, shared: true } : m);
   }
 }
 
-export function restoreDuel(room, p, state) {
-  if (!enabled(room) || !state || state.rev < (p.fightRev || 0)) return;
+// The browser reserves sixteen flags. Leave a slot for the listener's own
+// duel and send changes only for visible pairs within the existing toast radius.
+function spectators(room, p, stage) {
+  if (!stage) return;
+  const old = p.watchedDuels;
+  if (!stage.pairs.length && !old?.size) return;
+  const next = new Map();
+  if (eligible(room, p)) for (const d of stage.pairs) {
+    if (p.id === d.a || p.id === d.b || Math.hypot(p.x - d.x, p.z - d.z) >= 60 ||
+        !sees(room, p, d.a, d.ga) || !sees(room, p, d.b, d.gb)) continue;
+    next.set(d.id, d);
+    if (next.size === 15) break;
+  }
+  if (old) for (const id of old.keys()) if (!next.has(id)) {
+    const end = stage.ended.find(m => m.id === id);
+    room.send(p.ws, end || { t: "duel", op: "end", id, reason: "lost" });
+  }
+  for (const d of next.values()) {
+    const before = old?.get(d.id);
+    if (!before) {
+      const { id, a, b, x, z, hp, at } = d;
+      room.send(p.ws, { t: "duel", op: "start", id, a, b, x, z, at, hp, now: Date.now() });
+    } else if (before.hp[0] !== d.hp[0] || before.hp[1] !== d.hp[1])
+      room.send(p.ws, { t: "duel", op: "hp", id: d.id, hp: d.hp });
+  }
+  p.watchedDuels = next;
+}
+
+export function restoreDuel(room, p, state, stage) {
+  if (!enabled(room) || !state) return;
+  for (const frame of state.results) {
+    if (room.send(p.ws, { ...frame, shared: true, recovered: true }) === false) throw new Error("Duel delivery closed");
+    if (p.sharedFight?.id === frame.id) p.sharedFight = null;
+  }
+  if (state.rev < (p.fightRev || 0)) return;
   p.fightRev = state.rev;
+  spectators(room, p, stage);
   p.challenging = state.challenge || 0;
   const d = state.start, other = d?.a === p.id ? d.b : d?.a;
   // Renewal may precede the new visibility plan during a transfer. Wait for

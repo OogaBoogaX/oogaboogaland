@@ -119,10 +119,18 @@ One slot per participant holds an outgoing invitation or a duel. An unrelated
 invitation cannot reserve another person. A new target needs cancellation or
 expiry of the previous challenge. Lease renewal restores current HP and checks
 flag bounds for a player outside the radius. A lost update is never retried as a
-hit. Two participants receive the standard duel frames. Spectators, other
-surface zones and exact replay of a lost terminal result remain open. A missing
-partner ends the local view on reconciliation. Expiry also removes abandoned
-state. This path assumes the current Room's client-reported hit kind and pose.
+hit. The writer reserves a result slot on acceptance, with 1,024 total slots
+for active pairs and results combined. Defeat, forfeit and fleeing commit the
+result in the same transaction. Renewal or alarm settles a departed partner or
+draw. Each participant has 30 seconds to recover a missed result and acknowledge
+it with their own batch. The browser suppresses duplicate end effects.
+
+One shared view per recovery batch lets a late spectator follow up to 15 other
+duels within 60 metres. Both participants must be visible to that listener and
+unblocked. Flag, health and recent endings update on movement renewal. A brief
+fight between renewals can pass unseen. Spectators have no result mailbox.
+One flag slot stays free for the listener's own fight. Other surface zones
+remain outside this pilot. It assumes the current Room's client-reported hit kind and pose.
 Keep it separate from the synthetic projectile resolver above. No production
 flag, server collision claim or throughput result follows from this pilot.
 

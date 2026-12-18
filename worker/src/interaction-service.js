@@ -14,11 +14,14 @@ export function interactionService(storage, movement, env) {
       const now = Date.now();
       if (q.mode === "duel" && env.DUEL_PILOT === "1") return arena.command(q, now);
       if (q.mode === "resume" || q.mode === "resumeBatch") {
-        let practice;
+        let practice, stage;
         const resume = key => {
           const state = book.resume(key, now);
           if (!state.ok) return state;
-          if (env.DUEL_PILOT === "1") state.duel = arena.resume(key, now);
+          if (env.DUEL_PILOT === "1") {
+            stage ||= arena.stage(now);
+            state.duel = arena.resume(key, now);
+          }
           practice ||= book.prop(0, now);
           state.practice = practice;
           return state;
@@ -32,7 +35,7 @@ export function interactionService(storage, movement, env) {
           const state = resume(key);
           return state.ok ? { id: key.id, state } : { state };
         });
-        return { ok: true, states };
+        return { ok: true, states, stage };
       }
       // A non-economic marker in an empty test circle. The Room copies its accepted feet,
       // never coordinates supplied with a grab. This is not collision authority for live items.
@@ -44,7 +47,12 @@ export function interactionService(storage, movement, env) {
           props: new Map([[0, { x: 0, y: 0, z: 0, version: q.version }]]) };
         return book.command({ ...q, op: q.intent, slot: 0 }, null, frame, now);
       }
-      if (q.mode === "ack") return book.acknowledge(q, q.deliveries, now);
+      if (q.mode === "ack") {
+        const result = q.duels?.length && q.deliveries?.length === 0 ?
+          book.pending(q, now) : book.acknowledge(q, q.deliveries, now);
+        if (result.ok && q.duels) arena.acknowledge(q, q.duels);
+        return result.ok ? { ok: true, removed: result.removed || 0 } : result;
+      }
       return { ok: false, code: "operation" };
     },
     sweep(now) { book.sweep(now); arena.sweep(now); },
