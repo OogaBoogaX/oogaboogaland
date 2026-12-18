@@ -23,11 +23,11 @@ function scene() {
     } });
   const put = id => remotes.set(id, { id, body: "gorilla:guest-" + id, zone: "outside",
     outsideGeneration: 1, x: id, y: 0, z: 0, yaw: .5 });
-  return { root, ghosts, crew, pool, remotes, put, self, state: BL.net.state };
+  return { root, ghosts, crew, pool, remotes, put, self, state: BL.net.state, BL };
 }
 
 test("contract: 199 others share one bounded hub view, promote without duplicates and release their ghosts", () => {
-  const { root, ghosts, pool, remotes, put, self, state } = scene();
+  const { root, ghosts, pool, remotes, put, self, state, BL } = scene();
   for (let i = 199; i; i--) put(i);
   pool.update(.1);
   const counts = pool.stats();
@@ -51,8 +51,11 @@ test("contract: 199 others share one bounded hub view, promote without duplicate
   pool.update(.01);
   assert.equal(old[12], 198);
   state.interactions = { encounters: [{ sides: [{ id: 199 }, { id: 200 }] }] };
+  BL.duel = { active: { duel: { a: 200, b: 198 } } };
   pool.update(.01);
   assert.ok(pool.body(199));
+  assert.ok(pool.body(198));
+  BL.duel.active = null;
   assert.equal(ghosts.size, 199);
   self.x = 180;
   remotes.get(2).zone = "emberden";

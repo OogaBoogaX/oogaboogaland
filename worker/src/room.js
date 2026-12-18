@@ -48,7 +48,7 @@ import { randomToken, sha256Hex } from "./crypto.js";
 import { getPlayer } from "./db.js";
 import { actionBatch, recoverInteractions, interactionMessage } from "./interaction-recovery.js";
 import { shareOutside, receiveOutside } from "./outside-events.js";
-import { routeDuel, duelPose, duelDelivery } from "./outside-duels.js";
+import { routeDuel, duelPose, duelDelivery, rememberDuelPose, admitDuelShot } from "./outside-duels.js";
 import { deliverHighscores } from "./highscore-store.js";
 import { sfuClient, turnCredentials } from "./sfu.js";
 import { STUDIO_TRANSPORT, STUDIO_ZONE, studioState, studioHostAllowed, studioCanSpeak, studioPosition, studioSeatAllowed, studioSource } from "./studio-policy.js";
@@ -1565,6 +1565,7 @@ export class Room extends DurableObject {
       this.studioMessage(p, msg);
     } else if (msg.t === "pose") {
       if (!takeToken(p.bucket, MOVE_HZ, p.seenAt) || !this.rollerPose(p,msg) || !this.suitePose(p,msg)) return;
+      if (p.sharedFight) rememberDuelPose(this, p);
       p.x = msg.x; p.y = msg.y; p.z = msg.z; p.yaw = msg.yaw;
       if(this.aquarium && !this.slotTimer && pokerSlotFloor.downstairs(p.y))this.scheduleSlotPull();
       if(p.exhibit && !this.exhibitInReach(p,p.exhibit.index)) this.finishExhibit(p);
@@ -1754,7 +1755,11 @@ export class Room extends DurableObject {
       const shot = msg.t === "shot", burst = shot ? SHOT_BURST : SWING_BURST;
       const bucket = shot ? p.shotBucket || (p.shotBucket = { tokens: burst, at: p.seenAt })
         : p.swingBucket || (p.swingBucket = { tokens: burst, at: p.seenAt });
-      if (!takeToken(bucket, shot ? SHOT_HZ : SWING_HZ, p.seenAt, burst)) return;
+      if (!takeToken(bucket, shot ? SHOT_HZ : SWING_HZ, p.seenAt, burst)) {
+        if (shot) p.duelShotIntent = null;
+        return;
+      }
+      if (shot && p.duelShotIntent) admitDuelShot(this, p, msg.a);
       if (this.islandName && this.env.INTERACTION_PILOT === "1") shareOutside(this, p, msg);
       const out = JSON.stringify(shot ? { t: "shot", id: p.id, a: msg.a } : { t: "swing", id: p.id });
       // HALLOWEEN (#422): one fired in the ghost arena also reaches its hallway's spectators (`watchesGhost`), who see and

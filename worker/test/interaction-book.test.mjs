@@ -5,7 +5,7 @@ import "./cloudflare-host.mjs";
 import { InteractionBook } from "../src/interaction-book.js";
 import { interactionService } from "../src/interaction-service.js";
 import { actionBatch, recoverInteractions, interactionMessage } from "../src/interaction-recovery.js";
-import { routeDuel, duelPose, duelDelivery } from "../src/outside-duels.js";
+import { routeDuel, duelPose, duelDelivery, rememberDuelPose, admitDuelShot } from "../src/outside-duels.js";
 import { readFileSync } from "node:fs";
 import { runInNewContext } from "node:vm";
 const { parseClientMessage, BLEND } = await import("../src/protocol.js");
@@ -135,6 +135,12 @@ function arenaHost(t) {
     now++;
     const room = rooms.get("island:" + p.home);
     if (frame?.op === "ack") interactionMessage(room, p, frame);
+    else if (frame?.t === "shot") {
+      if (p.duelShotIntent) admitDuelShot(room, p, frame.a);
+    } else if (frame?.t === "pose") {
+      rememberDuelPose(room, p);
+      p.x = frame.x; p.z = frame.z;
+    }
     else if (frame) assert.ok(routeDuel(room, p, frame));
     else recoverInteractions(room, p, p);
     while (jobs.length) await jobs.shift();
@@ -142,6 +148,32 @@ function arenaHost(t) {
   return { a, b, c, db, env, wake, invoke, advance(ms) { now += ms; }, lose() { lose = true; },
     replay: () => host.command(latest), sweep: () => host.sweep(now) };
 }
+
+test("contract: only a fresh matched shot crosses a moving opponent once across socket homes", async t => {
+  const f = arenaHost(t), { a, b, invoke } = f;
+  const claim = { op: "hit", kind: "head" }, shot = { t: "shot", a: [1, .8, 0, 5, .8, 0] };
+  await invoke(a, { op: "challenge", to: b.id });
+  await invoke(b, { op: "accept", to: a.id });
+  f.advance(3000);
+  await invoke(a, claim);
+  await invoke(a, { t: "shot", a: [1, .8, 0, 5, .8, 6] });
+  await invoke(a, claim);
+  await invoke(a, { t: "shot", a: [-9, .8, 0, 5, .8, 0] });
+  await invoke(a, claim);
+  f.advance(251);
+  await invoke(a, shot);
+  await invoke(a, claim);
+  a.generation++;
+  await invoke(a, shot);
+  assert.equal(b.ws.at(-1).op, "start");
+  await invoke(b, { t: "pose", x: 3, z: -1 });
+  await invoke(b, { t: "pose", x: 3, z: 1 });
+  await invoke(a, claim);
+  await invoke(a, shot);
+  assert.equal(f.replay().code, "duplicate");
+  await invoke(a, shot);
+  assert.deepEqual(b.ws.filter(m => m.op === "hp").map(m => m.hp), [[100, 96]]);
+});
 
 test("contract: a nearby unblocked viewer recovers HP and both participants independently acknowledge a lost end", async t => {
   const f = arenaHost(t), { a, b, c, invoke } = f;

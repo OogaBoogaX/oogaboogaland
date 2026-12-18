@@ -115,6 +115,14 @@ remote work under its lock. It validates both movement leases and both samples
 executes the existing `duel.js` consent, range, countdown, hit, HP and forfeit
 rules in one transaction. A repeated delivery cannot deal damage again.
 
+The client sends its projectile hit claim just before the cosmetic shot. The
+socket pairs it once with the next rate-admitted segment within 250 ms on the
+same lease and duel. The writer requires a muzzle within three metres and
+intersection with the opponent's standing cylinder. It sweeps between the
+two most recent accepted positions only within 250 ms and five metres. A low
+contact downgrades a head claim to body damage. This approximation cannot
+verify world occlusion, exact rig height, pose honesty or melee charge.
+
 One slot per participant holds an outgoing invitation or a duel. An unrelated
 invitation cannot reserve another person. A new target needs cancellation or
 expiry of the previous challenge. Lease renewal restores current HP and checks
@@ -130,15 +138,15 @@ duels within 60 metres. Both participants must be visible to that listener and
 unblocked. Flag, health and recent endings update on movement renewal. A brief
 fight between renewals can pass unseen. Spectators have no result mailbox.
 One flag slot stays free for the listener's own fight. Other surface zones
-remain outside this pilot. It assumes the current Room's client-reported hit kind and pose.
+remain outside this pilot.
 Keep it separate from the synthetic projectile resolver above. No production
 flag, server collision claim or throughput result follows from this pilot.
 
 ## Rendering the outside crowd
 
 Above 32 remote records the hub reserves cloud seats and selects full rigs by distance
-to the driven actor, with a metre of slack for incumbents. An active practice encounter
-takes priority. A raised hand, jet or weapon gives a smaller preference. Ghost management
+to the driven actor, with a metre of slack for incumbents. Active duel opponents and
+practice encounters take priority. A raised hand, jet or weapon gives a smaller preference. Ghost management
 continues for the remaining participants while a fixed pool of 1,024 simpler figures uses
 seven instanced batches. These carry heading, stature, a skin palette or gorilla silhouette
 and moving legs. A generation change or a jump over eight metres resets smoothing.

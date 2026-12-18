@@ -11,12 +11,32 @@ const eligible = (room, p) => p && p.body && !p.body.startsWith("gorilla:") && p
 const sees = (room, p, id, generation) => !p.pm.blocked.includes(id) &&
   (room.players.has(id) ? eligible(room, room.players.get(id))?.generation === generation : room.motion.sees(p, id, generation));
 
+// Capture previous feet before Room writes a new pose. Never sweep through
+// a teleport, a stale update or another owner's view.
+export function rememberDuelPose(room, p) {
+  const lease = eligible(room, p);
+  if (!lease) return;
+  const sample = p.fightSample ||= {};
+  sample.x = p.x; sample.y = p.y; sample.z = p.z;
+  sample.at = sample.generation === lease.generation && sample.session === lease.session &&
+    sample.duel === p.sharedFight.id ? sample.next : undefined;
+  sample.next = Date.now();
+  sample.generation = lease.generation;
+  sample.session = lease.session;
+  sample.duel = p.sharedFight.id;
+}
+
 export function duelPose(room, id, actor, generation) {
   if (!enabled(room)) return null;
   const p = room.players.get(id), lease = eligible(room, p);
   if (!lease || !sees(room, p, actor, generation)) return null;
+  const sample = p.fightSample, at = Date.now();
+  const before = sample && sample.duel === p.sharedFight?.id && sample.generation === lease.generation &&
+    sample.session === lease.session && at - sample.at <= 250 &&
+    Math.hypot(p.x - sample.x, p.y - sample.y, p.z - sample.z) <= 5 ?
+      { x: sample.x, y: sample.y, z: sample.z, at: sample.at } : null;
   return { id, session: lease.session, generation: lease.generation, owner: lease.owner, body: p.body,
-    x: p.x, y: p.y, z: p.z, at: Date.now() };
+    x: p.x, y: p.y, z: p.z, at, before };
 }
 
 export function duelDelivery(room, target, actor, rev, frames) {
@@ -92,7 +112,7 @@ export function restoreDuel(room, p, state, stage) {
   room.send(p.ws, { t: "duel", op: "hp", id: d.id, hp: d.hp });
 }
 
-async function route(room, p, msg, at, ws, lease, fight) {
+async function route(room, p, msg, at, ws, lease, fight, shot) {
   const id = msg.to || (msg.op === "cancel" ? p.challenging : fight?.other);
   const profile = room.players.has(id) ? eligible(room, room.players.get(id)) :
     room.motion.outsideProfiles().find(row => row.id === id);
@@ -104,7 +124,7 @@ async function route(room, p, msg, at, ws, lease, fight) {
       actor.generation !== lease.generation || p.ws !== ws) return "offline";
   actor.at = at;
   const result = await room.env.MOVEMENT_CONTROL.command({ op: "interaction", mode: "duel", frame: msg,
-    actor, peer: other, duel: fight?.id });
+    actor, peer: other, duel: fight?.id, shot });
   if (!result?.ok) return result?.code || "offline";
   const [own, theirs] = result.frames;
   if (own.length) duelDelivery(room, actor, other, result.rev, own);
@@ -113,7 +133,17 @@ async function route(room, p, msg, at, ws, lease, fight) {
   return "";
 }
 
-export function routeDuel(room, p, msg) {
+// crew.js reports the picked target immediately before sending the shot.
+// Only Room's next rate-admitted shot can consume the claim, exactly once.
+export function admitDuelShot(room, p, path) {
+  const intent = p.duelShotIntent, lease = eligible(room, p);
+  p.duelShotIntent = null;
+  if (!lease || intent.ws !== p.ws || intent.generation !== lease.generation || intent.session !== lease.session ||
+      intent.duel !== p.sharedFight?.id || Date.now() - intent.at > 250) return;
+  routeDuel(room, p, { op: "hit", kind: intent.kind }, { claimed: intent.at, path });
+}
+
+export function routeDuel(room, p, msg, shot) {
   if (!enabled(room)) return false;
   const lease = eligible(room, p), ws = p.ws, now = Date.now(), fight = p.sharedFight;
   const refuse = reason => {
@@ -121,6 +151,11 @@ export function routeDuel(room, p, msg) {
       room.send(ws, { t: "duel", op: "refused", to: msg.to, reason });
   };
   if (!lease || !room.env.MOVEMENT_CONTROL) { refuse("zone"); return true; }
+  if (msg.op === "hit" && (msg.kind === "shot" || msg.kind === "head") && !shot) {
+    if (fight) p.duelShotIntent = { at: now, ws, generation: lease.generation, session: lease.session,
+      duel: fight.id, kind: msg.kind };
+    return true;
+  }
   // Bound work BEFORE any cross-home read. The host also applies duel.js's hit
   // burst and countdown. A timeout drops a request without replaying it.
   const hit = msg.op === "hit", key = hit ? "fightHits" : "fightControls";
@@ -135,7 +170,7 @@ export function routeDuel(room, p, msg) {
     let timer;
     try {
       if (Date.now() - now > 500) return;
-      const result = await Promise.race([route(room, p, msg, now, ws, lease, fight),
+      const result = await Promise.race([route(room, p, msg, now, ws, lease, fight, shot),
         new Promise(resolve => { timer = setTimeout(resolve, 1000, "offline"); })]);
       if (result) refuse(result);
     } catch { refuse("offline"); }

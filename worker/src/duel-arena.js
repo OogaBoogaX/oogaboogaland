@@ -2,6 +2,7 @@
 // checked mutual visibility and blocks. Recheck BOTH movement leases in the same
 // transaction as the duel. No remote reads, timers or per-pose traffic in that lock.
 import { duel } from "./duel.js";
+import { contact } from "./interaction-book.js";
 const R = globalThis.BL.duelRules;
 const fail = code => ({ ok: false, code });
 const active = (m, p, now) => m && m.id === p.id && m.session === p.session && m.owner === p.owner &&
@@ -82,6 +83,18 @@ export function duelArena(storage, movement) {
     if (message.op === "challenge" && ar && ar.peer !== b.id) return fail("busy");
     if (message.op === "accept" && br?.data.duelInvite?.exp - R.INVITE_MS > a.at) return fail("withdrawn");
     if (ar && ar.data.last >= a.at) return fail("duplicate");
+    if (message.op === "hit" && (message.kind === "head" || message.kind === "shot")) {
+      const path = q.shot?.path, claimed = q.shot?.claimed;
+      if (!Array.isArray(path) || path.length !== 6 || !path.every(Number.isFinite) ||
+          !Number.isSafeInteger(claimed) || claimed < fighting.at || claimed > a.at || a.at - claimed > 250)
+        return fail("projectile");
+      const from = { x: path[0], y: path[1], z: path[2] }, to = { x: path[3], y: path[4], z: path[5] };
+      if (Math.hypot(from.x - a.x, from.y - a.y, from.z - a.z) > 3) return fail("muzzle");
+      const before = b.before || b, t = contact(from, to, before, b);
+      if (t === null) return fail("miss");
+      const height = from.y + (to.y - from.y) * t - (before.y + (b.y - before.y) * t);
+      if (message.kind === "head" && height <= 1.4 * .78) message.kind = "shot";
+    }
 
     if (!fighting && (message.op === "challenge" || message.op === "accept")) {
       const used = sql.exec("select count(*) as n from arena").toArray()[0].n;

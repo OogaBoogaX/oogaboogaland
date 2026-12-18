@@ -25,7 +25,10 @@ health, timing, rate counters and result revision (at most 183 seconds).
 The result, participant IDs and pending acknowledgement session IDs expire
 after 30 seconds. Each acknowledgement clears its session ID. The page keeps
 up to 64 result IDs during a hub visit to prevent repeated effects. Individual position
-samples and block lists are not written to the duel record.
+samples and block lists are not written to the duel record. Each socket can keep
+one previous position and one pending projectile claim in memory. They are usable
+for up to 250 ms. Matching shot paths travel privately to the resolver and are
+discarded with the request.
 
 On numbered island homes the staging pilot can relay approved public chat, emoji and cosmetic
 weapon animations directly to the homes of eligible outside observers. The private batch includes

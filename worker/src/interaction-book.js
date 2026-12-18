@@ -19,7 +19,7 @@ const matches = (p, pose) => pose && pose.id === p.id && pose.session === p.sess
 
 // Intersect a point projectile with the moving outside Ooga cylinder (remote-players.js).
 // In the target's frame, the horizontal disc and the height interval must overlap at the same time.
-function contact(from, to, before, after) {
+export function contact(from, to, before, after) {
   const x = from.x - before.x, y = from.y - before.y, z = from.z - before.z;
   const dx = to.x - after.x - x, dy = to.y - after.y - y, dz = to.z - after.z - z;
   let start = 0, end = 1;

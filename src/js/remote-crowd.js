@@ -49,7 +49,7 @@
     };
     // A single pass over all eligible poses. Keep a small sorted prefix and
     // give incumbents a metre of slack to prevent constant rebuilding at the boundary.
-    const select = (remotes, bodies, visible, eye, reserved, encounters) => {
+    const select = (remotes, bodies, visible, eye, reserved, encounters, duel) => {
       near.length = 0;
       const limit = Math.max(0, max - reserved);
       if (!limit) return near;
@@ -59,6 +59,7 @@
         const x = rec.x + o.x - eye.x, y = rec.y - eye.y, z = rec.z + o.z - eye.z;
         let score = Math.sqrt(x*x + y*y + z*z) - (bodies.has(rec.id) ? 1 : 0);
         if (rec.hand || rec.weapon || rec.jet) score -= 2;
+        if (duel && (duel.a === rec.id || duel.b === rec.id)) score = -Infinity;
         if (encounters) for (const pair of encounters) {
           if (pair.sides[0].id === rec.id || pair.sides[1].id === rec.id) { score = -Infinity; break; }
         }

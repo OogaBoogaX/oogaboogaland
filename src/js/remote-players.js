@@ -726,7 +726,7 @@
         const self = net.state.self;
         const eye = player?.()?.root.position || (Number.isFinite(self?.x) ? self : origin);
         selected = crowd.select(net.remotes, bodies, visible, eye, cloudSeat ? net.state.clouds.length : 0,
-          net.state.interactions?.encounters);
+          net.state.interactions?.encounters, BL.duel?.active?.duel);
       }
       for (const entry of bodies.values()) {
         if (entry.cloud) {
