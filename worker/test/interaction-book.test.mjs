@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import "./cloudflare-host.mjs";
 import { InteractionBook } from "../src/interaction-book.js";
 import { interactionService } from "../src/interaction-service.js";
-import { recoverInteractions, interactionMessage } from "../src/interaction-recovery.js";
+import { actionBatch, recoverInteractions, interactionMessage } from "../src/interaction-recovery.js";
 import { routeDuel, duelPose, duelDelivery } from "../src/outside-duels.js";
 import { readFileSync } from "node:fs";
 import { runInNewContext } from "node:vm";
@@ -36,6 +36,69 @@ function fixture() {
     read: (now = frame.at) => book.prop(0, now), retire: p => book.retire(p.id, p.session),
     send: (q, now = frame.at) => book.command(q, id => people.get(id), frame, now) };
 }
+
+test("contract: one mixed-owner pass resumes 32 individual seats and retries a failed batch without stale deliveries", async t => {
+  const { storage, people, a } = fixture();
+  t.mock.method(Date, "now", () => 10000);
+  const env = { ENVIRONMENT: "staging", MOVEMENT_PILOT: "1", MOVEMENT_OWNERS: {}, INTERACTION_PILOT: "1" };
+  const service = interactionService(storage, { storage, current: id => people.get(id) }, env);
+  const calls = [], jobs = [], players = new Map();
+  for (let id = 1; id <= 32; id++) {
+    const member = { ...a, id, action: id * 7, owner: id % 3 + 1, session: "test-connection-" + id };
+    people.set(id, member);
+    players.set(id, { ...member, ws: [] });
+  }
+  let fail = false;
+  env.MOVEMENT_CONTROL = { async command(q) {
+    calls.push(q);
+    const reply = service.command(q);
+    if (fail) throw new Error("lost batch");
+    return reply;
+  } };
+  const room = { env, players, motion: { assignment: p => p }, background(job) { jobs.push(job); },
+    send(ws, msg) { ws.push(msg); } };
+  const pass = async change => {
+    actionBatch(room, true);
+    for (const p of players.values()) {
+      recoverInteractions(room, p, p);
+      await Promise.resolve();
+      recoverInteractions(room, p, p);
+    }
+    assert.equal(jobs.length, 0);
+    actionBatch(room, false);
+    assert.equal(jobs.length, 1);
+    change?.();
+    await jobs.shift();
+  };
+  const first = players.get(1), second = players.get(2);
+  people.get(1).generation++;
+  await pass(() => { second.ws = []; });
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].mode, "resumeBatch");
+  assert.equal(calls[0].assignments.length, 32);
+  assert.equal(first.ws.length + second.ws.length, 0);
+  assert.equal(players.get(3).ws[0].state.action, 21);
+  first.generation++;
+  fail = true;
+  const previous = players.get(3).actionRecovery;
+  await pass();
+  assert.equal(players.get(3).actionRecovery, previous);
+  fail = false;
+  await pass();
+  assert.equal(calls.length, 3);
+  const batches = new Set();
+  for (const p of players.values()) {
+    const last = p.ws.at(-1);
+    assert.equal(last.state.action, p.action);
+    assert.doesNotMatch(JSON.stringify(last), /session|generation|test-connection/);
+    batches.add(last.batch);
+  }
+  assert.equal(batches.size, 32);
+  const request = calls.at(-1);
+  assert.equal(service.command({ ...request, assignments: [...request.assignments, first] }).code, "batch");
+  const invalid = service.command({ ...request, assignments: [null, { ...first, session: second.session }, second] });
+  assert.deepEqual(invalid.states.map(r => r.state.code || r.id), ["identity", "owner", 2]);
+});
 
 function arenaHost(t) {
   const { a, b, storage, people, db } = fixture();

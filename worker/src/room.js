@@ -46,7 +46,7 @@ import {
 } from "./protocol.js";
 import { randomToken, sha256Hex } from "./crypto.js";
 import { getPlayer } from "./db.js";
-import { recoverInteractions, interactionMessage } from "./interaction-recovery.js";
+import { actionBatch, recoverInteractions, interactionMessage } from "./interaction-recovery.js";
 import { shareOutside, receiveOutside } from "./outside-events.js";
 import { routeDuel, duelPose, duelDelivery } from "./outside-duels.js";
 import { deliverHighscores } from "./highscore-store.js";
@@ -2472,6 +2472,11 @@ export class Room extends DurableObject {
     this.followers = followers;
     this.crewFollowers = crew;
     this.broadcast({ t: "host", id, followers, crew });
+  }
+
+  actionBatch(open) {
+    if (this.env?.ENVIRONMENT === "staging" && this.env.INTERACTION_PILOT === "1")
+      actionBatch(this, open);
   }
 
   actionMovement(p, assignment) {

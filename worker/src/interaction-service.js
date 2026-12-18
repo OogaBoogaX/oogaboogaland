@@ -13,11 +13,26 @@ export function interactionService(storage, movement, env) {
       if (q?.op !== "interaction") return { ok: false, code: "operation" };
       const now = Date.now();
       if (q.mode === "duel" && env.DUEL_PILOT === "1") return arena.command(q, now);
-      if (q.mode === "resume") {
-        const state = book.resume(q, now);
-        if (state.ok && env.DUEL_PILOT === "1") state.duel = arena.resume(q, now);
-        if (state.ok) state.practice = book.prop(0, now);
-        return state;
+      if (q.mode === "resume" || q.mode === "resumeBatch") {
+        let practice;
+        const resume = key => {
+          const state = book.resume(key, now);
+          if (!state.ok) return state;
+          if (env.DUEL_PILOT === "1") state.duel = arena.resume(key, now);
+          practice ||= book.prop(0, now);
+          state.practice = practice;
+          return state;
+        };
+        if (q.mode === "resume") return resume(q);
+        const keys = q.assignments;
+        if (!Array.isArray(keys) || !keys.length || keys.length > 32) return { ok: false, code: "batch" };
+        // Each read independently checks session, owner, generation, active state
+        // and expiry. Only an authorized slot gets a player ID or snapshot back.
+        const states = keys.map(key => {
+          const state = resume(key);
+          return state.ok ? { id: key.id, state } : { state };
+        });
+        return { ok: true, states };
       }
       // A non-economic marker in an empty test circle. The Room copies its accepted feet,
       // never coordinates supplied with a grab. This is not collision authority for live items.
