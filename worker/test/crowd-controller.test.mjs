@@ -858,3 +858,191 @@ test("contract: private generator sockets use real Room admission, body claims, 
   assert.equal(room.fixtureView(plan.run), null);
   await assert.rejects(machine.pulse(), /lease lost/);
 });
+
+// No service, browser, network or credentials. The real controller and
+// broker negotiate through deliberately reordered provider responses.
+async function voiceHost(t, scenario = "all", publishers = 200) {
+  const { mediaBroker } = await import("../crowd/broker.js");
+  const { mediaPlan } = await import("../crowd/matrix.js");
+  const config = { ...plan, players: 200, publishers, machines: 1 };
+  const media = { scenario, unit: { frames: 2, bytes: 100, micros: 8 } };
+  const h = host(t, config), controller = h.env.CROWD_CONTROLLER.getByName("campaign");
+  h.env.CROWD_GRANT = JSON.stringify({ operatorSha256, plan: config, fixtures: true, media });
+  assert.equal((await h.post("start")).status, 200);
+  const lease = await h.reserve({ ...ask(0), want: config.limit });
+  const key = (slot, l = lease) => ({ slot, run: config.run, machine: l.machine, serial: l.serial, until: l.until });
+  const redeem = async (l, ids) => {
+    for (let i = 0; i < ids.length; i += 32) {
+      const batch = await controller.issueFixtures({ ...key(ids[i], l), items: ids.slice(i, i + 32).map(slot => ({ slot })) });
+      assert.ok(await controller.redeemFixtures(batch));
+    }
+  };
+  const sessions = new Map(), offers = new Map(), counts = { opened: 0, closed: 0, answers: 0 };
+  const owners = new Map();
+  const client = {
+    async newSession() { return { sessionId: "private-" + ++counts.opened }; },
+    async newTracks(session, { tracks, sessionDescription }) {
+      assert.ok(tracks.length && tracks.length <= 32);
+      const rows = tracks.map((track, i) => ({ ...track, mid: "" + i })).reverse();
+      sessions.set(session, rows);
+      if (sessionDescription) return { sessionDescription: { type: "answer", sdp: "v=0" }, tracks: rows };
+      const sdp = "v=0\r\ns=" + offers.size;
+      offers.set(sdp, rows.map(r => ({ mid: r.mid, slot: owners.get(r.sessionId) })));
+      return { sessionDescription: { type: "offer", sdp }, tracks: rows };
+    },
+    async renegotiate(session) { assert.ok(sessions.has(session)); counts.answers++; },
+    async getSession(session) { return { tracks: sessions.get(session) }; },
+    async closeTracks(session, mids) {
+      for (const t of sessions.get(session)) assert.ok(mids.includes(t.mid));
+      sessions.delete(session);
+      counts.closed++;
+    }
+  };
+  const inventory = run => ({ run, fenced: true, sessions: sessions.size, tracks: [...sessions.values()].flat().length });
+  const provider = { environment: "crowd-staging", run: config.run, client,
+    arm: q => q.run === config.run && q.until > Date.now(),
+    register(q, session) { owners.set(session, q.slot); return true; }, fence: inventory, status: inventory };
+  const args = { environment: provider.environment, origin, run: config.run, controller, provider };
+  const broker = mediaBroker(args);
+  t.after(() => broker.fence(config.run));
+  return { ...h, broker, controller, lease, key, redeem, provider, offers, counts, options: n => mediaPlan(media, n), args };
+}
+
+test("contract: two concurrent 199-source listeners detect suppression, recovery and wrong tones across seven peers each", async t => {
+  const { fixtureMedia } = await import("../crowd/media.js");
+  const h = await voiceHost(t), ids = Array.from({ length: 200 }, (_, n) => n);
+  await h.redeem(h.lease, ids);
+  const meter = watchLease(h.lease);
+  t.after(() => meter.cancel());
+  const speaking = new Set(), wrong = new Set(), muted = new Set();
+  let peers = 0;
+  const tones = [];
+  const node = () => ({ connect(n) { return n; }, disconnect() {} });
+  const track = slot => ({ kind: "audio", slot, readyState: "live", stop() { this.readyState = "ended"; },
+    get muted() { return muted.has(slot); } });
+  const browser = {
+    MediaStream: class { constructor([input]) { this.input = input; } },
+    AudioContext: class {
+      sampleRate = 48000;
+      currentTime = 0;
+      async resume() {}
+      async close() {}
+      createOscillator() { const frequency = {}; tones.push(frequency); return { ...node(), frequency, start() {}, stop() {} }; }
+      createGain() { return { ...node(), gain: {} }; }
+      createMediaStreamDestination() { return { ...node(), stream: { getAudioTracks: () => [track()] } }; }
+      createMediaStreamSource(stream) {
+        return { ...node(), connect(analyser) { analyser.slot = stream.input.slot; } };
+      }
+      createAnalyser() { return { ...node(), frequencyBinCount: 4096, getFloatFrequencyData(bins) {
+        bins.fill(-Infinity);
+        if (speaking.has(this.slot)) bins[wrong.has(this.slot) ? 5 : Math.round(tones[this.slot].value * 8192 / 48000)] = -12;
+      } }; }
+    },
+    RTCPeerConnection: class {
+      iceGatheringState = "complete";
+      constructor() { peers++; }
+      addTransceiver() { return { mid: "0" }; }
+      async createOffer() { return { sdp: "v=0" }; }
+      async createAnswer() { return { sdp: "v=0" }; }
+      async setLocalDescription(d) { this.localDescription = d; }
+      async setRemoteDescription(d) {
+        assert.doesNotMatch(JSON.stringify(d), /private-/);
+        if (d.type === "offer") for (const { slot, mid } of h.offers.get(d.sdp))
+          this.ontrack({ transceiver: { mid }, track: track(slot) });
+      }
+      close() { peers--; }
+    }
+  };
+  for (const [key, stub] of Object.entries(browser)) {
+    const prior = Object.getOwnPropertyDescriptor(globalThis, key);
+    globalThis[key] = stub;
+    t.after(() => { if (prior) Object.defineProperty(globalThis, key, prior); else delete globalThis[key]; });
+  }
+  const calls = await Promise.all(ids.map(n => fixtureMedia(h.lease, meter, n,
+    { ...h.options(n), broker: h.broker.bind(h.lease, n) })));
+  assert.ok(calls.every(Boolean));
+  assert.deepEqual(await Promise.all([calls[0].subscribe(), calls[199].subscribe()]), [true, true]);
+  assert.equal(await calls[0].subscribe(), false);
+  assert.equal(peers, 214);
+  assert.equal(h.counts.answers, 14);
+  assert.equal(calls[0].sample([]).unexpected, 0);
+  for (const n of ids) { assert.ok(calls[n].speak(true)); speaking.add(n); }
+  for (const n of [0, 199]) assert.equal(calls[n].sample().matching, 199);
+  const targets = ids.slice(1);
+  speaking.delete(1);
+  wrong.add(33);
+  muted.add(199);
+  assert.deepEqual(calls[0].sample(targets), { expected: 199, matching: 196, wrong: 1, unexpected: 0, missing: 2,
+    received: 198, mutedOrAbsent: 1 });
+  assert.equal(calls[0].sample([]).unexpected, 197);
+  wrong.clear();
+  muted.clear();
+  speaking.add(1);
+  assert.equal(calls[0].sample(targets).matching, 199);
+  assert.equal(calls[0].sample([0]), null);
+  const report = meter.retire();
+  assert.deepEqual(report.used, h.stored().slots[0].mediaCost);
+  assert.equal(peers, 0);
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(h.counts.closed, 214);
+  assert.deepEqual(await h.broker.fence(plan.run), { run: plan.run, fenced: true, sessions: 0, tracks: 0 });
+  assert.equal(h.broker.bind(h.lease, 0), null);
+});
+
+test("rule: media burns only redeemed slots, checks linked sources, reopens on renewal and rejects understated usage", async t => {
+  const { mediaBroker } = await import("../crowd/broker.js");
+  const h = await voiceHost(t, "linked", 100), { controller, lease, key, broker } = h;
+  assert.equal((await h.post("claimMedia")).status, 404);
+  assert.equal(mediaBroker({ ...h.args, environment: "production" }), null);
+  assert.equal(mediaBroker({ ...h.args, provider: { ...h.provider, fence: null } }), null);
+  assert.equal(await controller.claimMedia(key(0)), null);
+  await h.redeem(lease, [0, 5, 100, 105]);
+  assert.deepEqual(h.options(100).listen, [0, 1, 2, 3, 4]);
+  assert.equal(await controller.claimMedia({ ...key(0), machine: 3 }), null);
+  const sender = broker.bind(lease, 0), listener = broker.bind(lease, 100);
+  assert.ok(await sender.begin({ ...key(0), ...h.options(0) }));
+  assert.equal(await controller.claimMedia(key(0)), null);
+  assert.ok(await listener.begin({ ...key(100), ...h.options(100) }));
+  assert.equal(await controller.checkMedia({ ...key(100), sources: [key(0)] }), true);
+  assert.ok(await controller.claimMedia(key(5)));
+  assert.equal(await controller.checkMedia({ ...key(100), sources: [key(5)] }), null);
+  const unauthorized = broker.bind(lease, 105);
+  assert.equal(await unauthorized.begin({ ...key(105), ...h.options(105), listen: [0] }), null);
+  assert.equal(h.counts.opened, 0);
+  sender.close(key(0));
+  listener.close(key(100));
+  const next = await h.reserve({ ...ask(0), serial: lease.serial, used: h.stored().slots[0].mediaCost, playerMs: 0 });
+  assert.equal(await controller.checkMedia({ ...key(100), sources: [key(0)] }), null);
+  assert.equal(await controller.claimMedia(key(0, next)), null);
+  await h.redeem(next, [0]);
+  const fresh = broker.bind(next, 0);
+  assert.ok(await fresh.begin({ ...key(0, next), ...h.options(0) }));
+  sender.close(key(0));
+  const offer = { ...key(0, next), type: "offer", sdp: "v=0", mid: "0" };
+  assert.ok(await fresh.publish(offer));
+  assert.ok(await fresh.ready(key(0, next)));
+  assert.equal(await h.reserve({ ...ask(0), serial: next.serial, used: { frames: 0, bytes: 0, micros: 0 }, playerMs: 0 }), null);
+  assert.equal(h.stored().reason, "invalid-report");
+});
+
+test("regression: late synthetic sessions are swept after a fence and cannot produce a zero receipt in flight", async t => {
+  const h = await voiceHost(t, "announcement", 1), { broker, lease, key } = h;
+  await h.redeem(lease, [0]);
+  const sender = broker.bind(lease, 0);
+  assert.ok(await sender.begin({ ...key(0), ...h.options(0) }));
+  let finish;
+  const delayed = new Promise(resolve => { finish = resolve; });
+  h.provider.client.newSession = () => delayed;
+  let inspected;
+  h.provider.client.getSession = async id => { inspected = id; return { tracks: [] }; };
+  const reply = sender.publish({ ...key(0), type: "offer", sdp: "v=0", mid: "0" });
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(await broker.fence("b".repeat(32)), null);
+  assert.equal(await broker.fence(plan.run), null);
+  finish({ sessionId: "late" });
+  assert.equal(await reply, null);
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(inspected, "late");
+  assert.equal(h.counts.answers, 0);
+  assert.equal((await broker.status(plan.run)).sessions, 0);
+});

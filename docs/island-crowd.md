@@ -9,7 +9,7 @@ zero in provider usage. It accepts no endpoint, grant or budget override.
 npm run build:worker-data
 node scripts/island-crowd.mjs --seed 1482 --players 200 --arrival steady
 node scripts/island-crowd.mjs --seed 1482 --players 200 --arrival burst
-node --test scripts/island-crowd.test.mjs worker/test/crowd-controller.test.mjs
+node --test scripts/island-crowd.test.mjs worker/test/crowd-controller.test.mjs worker/test/crowd-speech.test.mjs
 ```
 
 Each invocation of the simulator prints one JSON record. Keep it alongside the commit and
@@ -49,7 +49,7 @@ Each record also includes six independent ten-minute scenarios with 200 receiver
 of the movement sample size. The Room's `voicePeers` computes subscriptions assuming every
 published microphone stays available. The linked case puts twenty groups of ten into
 separate per-player fixture zones with mutual links within each group and five publishers
-per group. The current 64-track ceiling in `worker/src/room.js` blocks full subscriptions
+per group. The baseline 64-track ceiling in `worker/src/room.js` blocks full subscriptions
 for social, busy and all-speaking even though speech can be intermittent. A reduced test
 would need its own label. Other limits, including room size, still apply.
 
@@ -264,22 +264,87 @@ records to public authentication.
 
 The driver charges UTF-8 bytes and frames before each send and stops the group on
 failed renewal or socket loss. Count controller, upgrade and cleanup traffic separately.
-A browser-capable trusted host can request `driver.audio(slot, {publish, listen,
-reserve, broker})` once per leased slot. The host must supply the private isolated
-signaling broker and a conservative full-slice reservation in frames, bytes and
-microdollars. Charge it before offering SDP. A receiving slot can request up to
-64 approved source slots. The broker must separately verify all permissions and
-lease expiry, answer with the exact run, machine, serial and slot and fence late
-answers when closed. Keep SDP out of logs. No broker is attached here.
 
-The WebRTC adapter creates a generated tone per publisher with a silent initial
-track, no microphone and no speaker connection. Use `speak(true)` for a burst and
-`sample()` for aggregate live and matching spectral peaks. Peak checks alone do
-not certify audio quality or isolation. Stop the peer, tracks and audio graph on
-expiry, cancellation or lease retirement. Recreate only after the next grant.
-These short slices do not demonstrate seamless long-call renewal. Provider metering
-and independent cleanup remain mandatory. In local checks the browser interfaces
-are stand-ins and no real audio, peer traffic or signaling leaves the process.
+### Isolated browser matrix
+
+Keep the generated protocol-only campaign at zero publishers. Browser runs require
+their own private coordinator, provider app and explicit grant. Nothing here attaches
+them, creates a credential, contacts a service or enables public signaling.
+
+1. For a separately approved run use exactly 200 players and `fixtures: true`. A
+   top-level `media` object selects `scenario` and `unit`. The six scenarios
+   `quiet`, `social`, `busy`, `announcement`, `linked` and `all` require respectively
+   20, 80, 120, 1, 100 and 200 publisher slots. Publishers occupy the first slots.
+   Linked groups pair five consecutive publishers with the corresponding five
+   listener slots 100 places later. Each listener hears its own group only.
+   Keep the approved schedule of active speakers separate from these subscriptions.
+2. Set `unit` to an independently reviewed worst-case slice cost in positive
+   integer `frames`, `bytes` and `micros` for **one peer**, including setup,
+   signaling, up to 32 streams, transport overhead, retries and cleanup. Reserve
+   additional headroom for the generator, game and observer. The all-speaking
+   case needs eight peer allowances per participant, 1,600 peers total, before
+   any renewals. Both the generator meter and the controller charge before
+   negotiation. A report below the committed floor stops the campaign. The
+   cost observer must still account for measured provider usage and billing lag.
+3. Construct one private `mediaBroker({environment, origin, run, controller, provider})`
+   from `worker/crowd/broker.js` on the trusted coordinator. Use the isolated
+   `crowd-staging` environment and `CROWD_ORIGIN`. The controller must be the
+   private campaign namespace stub. Redeem fresh Room tickets first. The controller
+   checks machine, serial, slot, expiry, source grants and budget. Only the slot
+   endpoint returned by `bind(lease, slot)` can cross the private browser bridge.
+   Keep the lease issuer, provider handles, app credentials, raw SDP and track
+   identifiers out of public requests, analytics, logs and evidence.
+4. Use `mediaPlan(media, slot)` from `worker/crowd/matrix.js`. For a trusted
+   co-located browser host call `driver.matrixAudio(slot, options, coordinator)`
+   with that plan as options and the broker as coordinator. A separate runner
+   can use `fixtureMedia` with the same lease meter and slot-bound endpoint.
+   Publishers start silent. Wait for **all** opens to finish before invoking
+   `subscribe()` on every handle. Abort the slice if any open returns null or
+   a subscription fails. One send-only peer and up to seven receiving peers
+   support 199 remote tones. The broker checks each provider session and track
+   name and maps reordered responses to approved source slots before returning
+   the offer and media IDs. No browser can nominate a provider session.
+5. Drive `speak(true)` and `speak(false)` from the approved schedule. The optional
+   `speech: true` mixes three generated syllables with the identity tone. The
+   1.2-second loop includes a quieter middle syllable and 400 ms of syllable
+   rest. The tone continues during that rest. To test complete suppression,
+   disable the track, then re-enable it and record time to the first matching
+   sample. No microphone, recording or speaker is used.
+6. Compare `sample()` with `sample(expectedActiveRemoteSlots)` before silence,
+   during suppression and after recovery. Record expected, matching, wrong,
+   missing, unexpected and muted-or-absent counts. A muted or missing track
+   can also be a missing expected tone. The analyser uses an 8,192-point FFT,
+   a one-bin tolerance and a −60 dB peak floor for the synthetic signal.
+   This detects dominant tones only. Calibrate on actual devices and measure
+   onset, mixed audio, intelligibility, gaps and denied-source leakage separately.
+   These fixtures do not exercise game permission changes, TURN, public Room
+   routing, browser autoplay policy or physical device quality.
+7. Close every handle before rotating. Each independent provider deadline is
+   fixed to the earliest source or listener expiry, at most ten seconds.
+   Retirement aborts the browser graph. Exchange the lease, redeem fresh slots,
+   bind fresh handles and repeat the publication barrier. For a ten-minute
+   campaign record each restart, actual receiving time, gaps and repeated setup
+   costs. No peer carries over a deadline. A continuous ten-minute call still
+   needs separate authorization and a provider supporting fenced renewal.
+
+The provider must implement the `worker/src/sfu.js` client interface for a
+dedicated app, declare its matching `environment` and `run`, and independently
+persist `arm(key)` before allocation and `register(key, sessionId)` afterward.
+Both return true only on success. The key includes the run, machine, slot,
+serial, batch (−1 for publication) and hard expiry. Require a sweep even after
+coordinator loss or a missing allocation response. The broker attempts bounded
+parallel inspection and forced track closure. Its `fence(run)` and `status(run)`
+consume the provider's independently verified `{run, fenced, sessions, tracks}`
+and refuse a receipt while work is outstanding. The provider must permanently
+deny further allocation on a fenced run and cover unknown sessions in its
+inventory. Track closure alone cannot assert a session has disappeared. Supply
+that private service as the media inventory for cleanup only after verifying
+those guarantees. No such external service is connected.
+
+The original single-offer `driver.audio` interface remains limited to 64
+sources. Local contracts use browser and SFU stand-ins. Two simultaneous
+receivers each check 199 source identities from 200 simulated publications.
+This does not measure 200 real receivers or establish device or service capacity.
 
 The focused Node check exercises the actual Room class with paired in-memory sockets.
 It opens no listener and uses no provider. This small test proves admission and lease

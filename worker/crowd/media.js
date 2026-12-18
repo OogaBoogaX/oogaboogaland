@@ -1,18 +1,22 @@
 // Isolated generator only. Synthetic tones exercise WebRTC without microphone,
 // playback, recording or a public signaling endpoint. The private broker must
 // independently enforce the lease, publisher and listener roster and run fence.
+import { syllables } from "./syllables.js";
+import { BATCH } from "./matrix.js";
 const hz = slot => 300 + slot * 20;
 
-export async function fixtureMedia(lease, meter, slot, { publish, listen, reserve, broker }) {
-  if (typeof publish !== "boolean" || !Number.isInteger(slot) || !Array.isArray(listen) ||
-      listen.length > 64 || !publish && !listen.length || new Set(listen).size !== listen.length ||
+export async function fixtureMedia(lease, meter, slot, { publish, listen, reserve, broker, speech = false }) {
+  const matrix = broker?.protocol === "isolated-sfu-v1";
+  if (typeof speech !== "boolean" || typeof publish !== "boolean" || !Number.isInteger(slot) || !Array.isArray(listen) ||
+      listen.length > (matrix ? 199 : 64) || !publish && !listen.length || new Set(listen).size !== listen.length ||
       listen.some(n => !Number.isInteger(n) || n < 0 || n >= 200 || n === slot) ||
-      broker?.environment !== "crowd-staging" || typeof broker.answer !== "function" ||
+      broker?.environment !== "crowd-staging" || (matrix ? typeof broker.begin !== "function" : typeof broker.answer !== "function") ||
       typeof broker.close !== "function" || !Number.isSafeInteger(reserve?.micros) || reserve.micros <= 0 ||
       !meter.take(slot, publish, reserve)) return null;
   const { run, machine, serial, until } = lease, { signal } = meter;
-  const key = { run, machine, serial, slot }, wanted = listen.slice(), receivers = new Map();
-  let audio, peer, source, gain, output, track, sent = false, stopped = false, cancel;
+  const key = { run, machine, serial, slot, ...(matrix ? { until } : {}) }, wanted = listen.slice(), receivers = new Map();
+  const peers = [];
+  let audio, source, gain, output, track, phrase, sent = false, stopped = false, cancel;
   const ended = new Promise(resolve => { cancel = resolve; });
 
   function close() {
@@ -20,18 +24,19 @@ export async function fixtureMedia(lease, meter, slot, { publish, listen, reserv
     stopped = true;
     signal.removeEventListener("abort", close);
     cancel(null);
-    if (peer) {
+    for (const peer of peers) {
       peer.ontrack = peer.onconnectionstatechange = peer.onicegatheringstatechange = null;
       peer.close();
     }
     track?.stop();
+    phrase?.stop();
     source?.disconnect();
     gain?.disconnect();
     output?.disconnect();
     for (const entry of receivers.values()) if (entry.track) {
       entry.track.stop();
-      entry.node.disconnect();
-      entry.analyser.disconnect();
+      entry.node?.disconnect();
+      entry.analyser?.disconnect();
     }
     receivers.clear();
     if (audio) audio.close().catch(() => {});
@@ -44,45 +49,40 @@ export async function fixtureMedia(lease, meter, slot, { publish, listen, reserv
     if (stopped || signal.aborted || Date.now() >= until) { close(); return false; }
     return true;
   }
-  function sample() {
+  function sample(speaking) {
     if (!live()) return null;
-    let received = 0, matching = 0;
+    if (speaking !== undefined && (!Array.isArray(speaking) || speaking.length > wanted.length)) return null;
+    const active = speaking === undefined ? null : new Set(speaking);
+    if (active && (active.size !== speaking.length ||
+        speaking.some(slot => !wanted.includes(slot)))) return null;
+    let received = 0, matching = 0, unexpected = 0, wrong = 0;
     for (const r of receivers.values()) if (r.track?.readyState === "live" && !r.track.muted) {
       received++;
       r.analyser.getFloatFrequencyData(r.bins);
       let peak = 0;
       for (let i = 1; i < r.bins.length; i++) if (r.bins[i] > r.bins[peak]) peak = i;
       const step = audio.sampleRate / r.analyser.fftSize;
-      if (Number.isFinite(r.bins[peak]) && Math.abs(peak * step - hz(r.slot)) <= step) matching++;
+      if (!Number.isFinite(r.bins[peak]) || r.bins[peak] < -60) continue;
+      if (active && !active.has(r.slot)) unexpected++;
+      else if (Math.abs(peak * step - hz(r.slot)) <= step) matching++;
+      else wrong++;
     }
+    if (active) return { expected: active.size, matching, wrong, unexpected, missing: active.size - matching - wrong,
+      received, mutedOrAbsent: wanted.length - received };
     return { expected: wanted.length, received, matching, publishing: !!track?.enabled };
   }
 
-  async function connect() {
-    if (!live()) return null;
-    audio = new AudioContext({ sampleRate: 48000 });
-    await audio.resume();
-    if (!live()) return null;
-    peer = new RTCPeerConnection({ iceServers: [] });
-    peer.onconnectionstatechange = () => {
-      if (peer.connectionState === "failed" || peer.connectionState === "closed") close();
+  function makePeer() {
+    const pc = new RTCPeerConnection({ iceServers: [] });
+    peers.push(pc);
+    pc.onconnectionstatechange = () => {
+      if (pc.connectionState === "failed" || pc.connectionState === "closed") close();
     };
-    if (publish) {
-      source = audio.createOscillator();
-      source.frequency.value = hz(slot);
-      gain = audio.createGain();
-      gain.gain.value = 0.05;
-      output = audio.createMediaStreamDestination();
-      source.connect(gain).connect(output);
-      [track] = output.stream.getAudioTracks();
-      track.enabled = false;
-      peer.addTransceiver(track, { direction: "sendonly" });
-      source.start();
-      source.stop(audio.currentTime + Math.max(0, until - Date.now()) / 1000);
-    }
-    for (const n of wanted) receivers.set(peer.addTransceiver("audio", { direction: "recvonly" }), { slot: n });
-    peer.ontrack = event => {
-      const entry = receivers.get(event.transceiver);
+    return pc;
+  }
+  function listenFor(pc, lookup) {
+    pc.ontrack = event => {
+      const entry = lookup(event.transceiver);
       if (!live() || !entry || entry.track || event.track.kind !== "audio") {
         event.track.stop();
         close();
@@ -96,24 +96,92 @@ export async function fixtureMedia(lease, meter, slot, { publish, listen, reserv
       entry.bins = new Float32Array(entry.analyser.frequencyBinCount);
       entry.node.connect(entry.analyser);
     };
-    const offer = await peer.createOffer();
-    if (!live()) return null;
-    await peer.setLocalDescription(offer);
-    if (!live()) return null;
-    if (peer.iceGatheringState !== "complete") await Promise.race([ended, new Promise(resolve => {
-      peer.onicegatheringstatechange = () => { if (peer.iceGatheringState === "complete") resolve(); };
+  }
+  async function local(pc, description) {
+    if (!live()) throw new Error();
+    await pc.setLocalDescription(description);
+    if (!live()) throw new Error();
+    if (pc.iceGatheringState !== "complete") await Promise.race([ended, new Promise(resolve => {
+      pc.onicegatheringstatechange = () => { if (pc.iceGatheringState === "complete") resolve(); };
     })]);
-    if (!live()) return null;
-    const sdp = peer.localDescription.sdp;
+    if (!live()) throw new Error();
+    const sdp = pc.localDescription.sdp;
     if (!sdp || sdp.length > 131072) throw new Error();
-    sent = true;
-    const reply = await broker.answer({ ...key, until, publish, listen: wanted, sdp });
+    return sdp;
+  }
+  function check(reply) {
+    if (!live() || reply?.run !== run || reply.slot !== slot || reply.machine !== machine || reply.serial !== serial ||
+        matrix && reply.until !== until || typeof reply.sdp !== "string" || !reply.sdp || reply.sdp.length > 131072)
+      throw new Error();
+  }
+  async function receive(batch) {
+    const start = batch * BATCH, slots = wanted.slice(start, start + BATCH);
+    const offer = await broker.pull({ ...key, batch });
+    check(offer);
+    if (!Array.isArray(offer.mids) || offer.mids.length !== slots.length ||
+        new Set(offer.mids).size !== slots.length || offer.mids.some(mid => typeof mid !== "string" || !mid)) throw new Error();
+    const pc = makePeer(), byMid = new Map();
+    for (let i = 0; i < slots.length; i++) {
+      const entry = { slot: slots[i] };
+      byMid.set(offer.mids[i], entry);
+      receivers.set(entry.slot, entry);
+    }
+    listenFor(pc, transceiver => byMid.get(transceiver.mid));
+    await pc.setRemoteDescription({ type: "offer", sdp: offer.sdp });
+    if (!live()) throw new Error();
+    const sdp = await local(pc, await pc.createAnswer());
+    if (await broker.accept({ ...key, batch, type: "answer", sdp }) !== true || !live()) throw new Error();
+  }
+  let subscribed = false;
+  async function subscribe() {
+    if (!live() || subscribed) return false;
+    subscribed = true;
+    try {
+      const calls = Array.from({ length: Math.ceil(wanted.length / BATCH) }, (_, i) => receive(i));
+      return !!await Promise.race([Promise.all(calls), ended]) && live();
+    } catch { close(); return false; }
+  }
+
+  async function connect() {
     if (!live()) return null;
-    if (reply?.run !== run || reply.slot !== slot || reply.machine !== machine || reply.serial !== serial ||
-        typeof reply.sdp !== "string" || !reply.sdp || reply.sdp.length > 131072) throw new Error();
-    await peer.setRemoteDescription({ type: "answer", sdp: reply.sdp });
+    if (matrix) {
+      sent = true;
+      if (await broker.begin({ ...key, publish, listen: wanted, reserve }) !== true || !live()) throw new Error();
+    }
+    audio = new AudioContext({ sampleRate: 48000 });
+    await audio.resume();
     if (!live()) return null;
-    return { close, sample, speak(on) {
+    const peer = !matrix || publish ? makePeer() : null;
+    let sender;
+    if (publish) {
+      source = audio.createOscillator();
+      source.frequency.value = hz(slot);
+      gain = audio.createGain();
+      gain.gain.value = 0.05;
+      output = audio.createMediaStreamDestination();
+      source.connect(gain).connect(output);
+      [track] = output.stream.getAudioTracks();
+      track.enabled = false;
+      sender = peer.addTransceiver(track, { direction: "sendonly" });
+      const duration = Math.max(0, until - Date.now()) / 1000;
+      if (speech) phrase = syllables(audio, gain, slot, duration);
+      source.start();
+      source.stop(audio.currentTime + duration);
+    }
+    if (peer) {
+      if (!matrix) for (const n of wanted)
+        receivers.set(peer.addTransceiver("audio", { direction: "recvonly" }), { slot: n });
+      listenFor(peer, t => receivers.get(t));
+      const sdp = await local(peer, await peer.createOffer());
+      sent = true;
+      const reply = matrix ? await broker.publish({ ...key, type: "offer", mid: sender.mid, sdp }) :
+        await broker.answer({ ...key, until, publish, listen: wanted, sdp });
+      check(reply);
+      await peer.setRemoteDescription({ type: "answer", sdp: reply.sdp });
+      if (!live()) return null;
+      if (matrix && (await broker.ready(key) !== true || !live())) throw new Error();
+    }
+    return { close, sample, ...(matrix ? { subscribe } : {}), speak(on) {
       if (!live() || !track || typeof on !== "boolean") return false;
       track.enabled = on;
       return true;

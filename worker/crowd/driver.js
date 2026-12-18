@@ -100,6 +100,15 @@ export function fixtureDriver(controller, rooms, firstLease, micros) {
   return {
     advance, stop,
     window() { return { issued: lease.issued, until: lease.until, phase: lease.phase }; },
+    // The coordinator binds an endpoint to this exact lease. Give the
+    // browser the slot capability alone. Retirement aborts it before renewal.
+    async matrixAudio(slot, options, coordinator) {
+      if (ended || busy || !peers.has(slot) || media.has(slot) || !options) return null;
+      const broker = coordinator.bind(lease, slot);
+      if (!broker) return null;
+      media.add(slot);
+      return fixtureMedia(lease, meter, slot, { ...options, broker });
+    },
     async audio(slot, options) {
       if (ended || busy || !peers.has(slot) || media.has(slot) || !options) return null;
       media.add(slot);

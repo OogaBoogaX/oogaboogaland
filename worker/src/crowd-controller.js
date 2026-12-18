@@ -1,6 +1,7 @@
 // #1482. Separate, deliberately unbound Worker entry. Never imported by the island or Ooga Chat.
 // The public surface controls a single pre-approved run. Only a private namespace stub can request
 // a generator lease or synthetic slot ticket. No island bindings, microphone sessions or deployment config.
+import { mediaGrant, mediaAuthority } from "../crowd/matrix.js";
 import { DurableObject } from "cloudflare:workers";
 import { fixtureBatch, CROWD_ORIGIN as ORIGIN } from "./crowd-fixtures.js";
 import { sameString, sha256Hex } from "./crypto.js";
@@ -20,10 +21,12 @@ const grant = env => {
     if (g.plan.run !== env.CROWD_RUN || g.plan.publishers !== 0 || String(g.plan.machines) !== env.CROWD_GENERATORS)
       return null;
   }
+  const media = mediaGrant(g.plan, g.media);
+  if (g.media !== undefined && (!media || g.fixtures !== true || env.CROWD_RUN !== undefined)) return null;
   // Never persist an operator secret or reflect unrecognised grant fields.
   const { run, seed, players, machines, publishers, opens, startBefore, deadline, maxLagMs, forecastMicros, limit } = g.plan;
   const { frames, bytes, micros } = limit;
-  return { operatorSha256: g.operatorSha256, fixtures: g.fixtures === true, plan: {
+  return { operatorSha256: g.operatorSha256, media, fixtures: g.fixtures === true, plan: {
     run, seed, players, machines, publishers, opens, startBefore, deadline, maxLagMs, forecastMicros, limit: { frames, bytes, micros }
   } };
 };
@@ -246,6 +249,14 @@ export class CrowdController extends DurableObject {
     return this.#change(request?.run, "redeemFixtures", request);
   }
 
+  claimMedia(request) {
+    return this.#change(request?.run, "claimMedia", request);
+  }
+
+  checkMedia(request) {
+    return this.#change(request?.run, "checkMedia", request);
+  }
+
   alarm() {
     return this.#change(null, null, null);
   }
@@ -262,6 +273,7 @@ export class CrowdController extends DurableObject {
         expire(s, now);
         // Losing or rotating the grant revokes renewal authority, including across cold wakes.
         if (!s.reason && (!s.monitor || !g || !!s.fixtures !== g.fixtures ||
+            JSON.stringify(s.media ?? null) !== JSON.stringify(g.media) ||
             JSON.stringify(s.plan) !== JSON.stringify(g.plan))) control(s, "stop", now);
         if (s.reason && now >= wakeAt(s)) {
           await storage.delete(KEY);
@@ -284,6 +296,7 @@ export class CrowdController extends DurableObject {
         if (action === "start" && !s && now < g.plan.startBefore) {
           const fresh = start(g.plan, now);
           fresh.fixtures = g.fixtures;
+          if (g.media) fresh.media = g.media;
           if (this.env.CROWD_RUN === run) fresh.generatorHost = "durable-object";
           supervise(fresh);
           if (!await guard.arm(run, fresh.heartbeatUntil, false)) return null;
@@ -291,6 +304,9 @@ export class CrowdController extends DurableObject {
           reply = record(s);
         } else if (s && action !== "start") {
           if (action === "result") reply = settlement(s, "crowd-staging");
+          else if (action === "claimMedia" || action === "checkMedia") {
+            if (g.media) reply = mediaAuthority(s, request, action === "claimMedia", now);
+          }
           else if (action === "issueFixtures" || action === "redeemFixtures") {
             if (g.fixtures) reply = await fixtureBatch(s, request, action === "redeemFixtures", now);
           }
@@ -312,6 +328,9 @@ export class CrowdController extends DurableObject {
           } else reply = exchange(s, request, now);
         }
       }
+      // Read-only negotiation checks share a single private lease snapshot.
+      // Never rewrite the entire campaign or re-arm its alarm for each peer.
+      if (action === "checkMedia" && s && !s.reason && s.phase !== "drain") return reply;
       if (s) {
         // Arm the watchdog before returning any authority. A terminal record survives through the
         // entire start window, so a replayed grant cannot restart a stopped campaign.

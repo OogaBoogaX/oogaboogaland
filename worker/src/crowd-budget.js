@@ -132,7 +132,7 @@ export const exchange = (s, request, now) => {
   if (lagMs > p.maxLagMs) return stop(s, "saturated", now);
   if (last) {
     const elapsed = now - last.issued;
-    if (!valid(used) || !fits(used, last.limit)
+    if (!valid(used) || !fits(used, last.limit) || (last.mediaCost && !fits(last.mediaCost, used))
         || !within(request.playerMs, 0, elapsed * (end - first))) return stop(s, "invalid-report", now);
     add(s.reserved, last.limit, -1);
     add(s.actual, used);
