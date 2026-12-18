@@ -32,6 +32,7 @@
 
 import { roomVoiceReceiver, receiverOffer, answerReceiver, cancelReceiverOffer } from "./room-voice-receiver.js";
 import { wideAttachment, retireReceiver, restoreReceivers, saveVoiceJobs, loadVoiceJobs } from "./receiver-state.js";
+import { multiplayerRuntime } from "./multiplayer-runtime.js";
 import { DurableObject } from "cloudflare:workers";
 import {
   rollers, pokerSuites, pokerService, pokerSlotFloor, TREASURY, CABINETS, hockey, block, BLOCK, duel, tessQueue, CLOSE_KICK, CLOSE_PROTOCOL, CLOSE_ERROR, CLOSE_RECONNECT, HOLD_MS, MAX_PLAYERS, MOVE_HZ, STALE_MS, SWEEP_MS, MEMBER_SWEEP_MS, CLEANUP_MS, TICK_HZ,
@@ -190,7 +191,7 @@ export class Room extends DurableObject {
         if (jobs !== undefined && (!Array.isArray(jobs) || !jobs.every(cleanupJob))) throw new InvalidStoredValue("voiceCleanup is not a list of jobs");
         this.cleanupJobs = jobs || [];
       });
-      if (this.wideReceiver() || this.env?.ENVIRONMENT === "staging" && this.env.VOICE_WIDE === "drain" ||
+      if (this.wideReceiver() || multiplayerRuntime(this.env) && this.env.VOICE_WIDE === "drain" ||
           [...this.players.values()].some(p => p.voice?.wide))
         await restoreReceivers(this);
       // Ooga Chat's speakers the island's open outdoor grants hear (#666), as the Audience last sent them.
@@ -2537,7 +2538,7 @@ export class Room extends DurableObject {
       const tables = Array.isArray(p.pokerNear) && table.length ? table.map((id) => this.players.get(id).pokerVoice) : [];
       const near = tableListeners(this.players.values(), p);
       const sig = peers.map((id, i) => `${id}:${gens[i]}`).join(",") + (listeners === undefined ? "" : `|${listeners}`) + (ears ? `+${ears}` : "") + (rail.length ? `r${rail.join()}` : "") + (near ? `n${near}` : "") + (table.length ? `t${table.join()}` : "") + (tables.length ? `T${tables.join()}` : "");
-      const suppress = this.env?.ENVIRONMENT === "staging" && this.env.VOICE_SUPPRESS === "1" &&
+      const suppress = multiplayerRuntime(this.env) && this.env.VOICE_SUPPRESS === "1" &&
         !!p.voice.sub && !p.voice.passive && p.zone === "outside" && !p.call && !this.copy && !this.aquarium;
       if (p.sent === sig && !!p.voice.suppress === suppress) continue;
       if (suppress) p.voice.suppress = true;
@@ -2719,12 +2720,12 @@ export class Room extends DurableObject {
     return result;
   }
 
-  wideReceiver() { return this.env?.ENVIRONMENT === "staging" && this.env.VOICE_WIDE === "1"; }
+  wideReceiver() { return multiplayerRuntime(this.env) && this.env.VOICE_WIDE === "1"; }
   cleanupCapacity() { return this.capacity > 32 ? 2 * this.capacity : CLEANUP_JOBS_MAX; }
 
   receiverSignalling() {
     const env = this.env;
-    return env?.ENVIRONMENT === "staging" && (env.VOICE_WIDE === "1" || env.VOICE_VERIFY_ROOM === "1" ||
+    return multiplayerRuntime(env) && (env.VOICE_WIDE === "1" || env.VOICE_VERIFY_ROOM === "1" ||
       env.VOICE_SUPPRESS === "1" || env.SITE_VOICE === "1");
   }
 
