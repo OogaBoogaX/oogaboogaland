@@ -370,7 +370,9 @@ export function liveHost(link, input, review, warn) {
       const ready = streaming && a.players === spec.players && a.moving > 0 && a.moving === a.outside &&
         (spec.layout === "cross" || a.outside === spec.players) &&
         (spec.radius === 14 ? a.outer > a.inner : a.inner > a.outer);
-      if (holding) check(ready, "Unobserved layout");
+      if (holding && !ready) throw new Error("Unobserved layout " + spec.layout +
+        " players=" + a.players + " outside=" + a.outside + " moving=" + a.moving +
+        " inner=" + a.inner + " outer=" + a.outer + " owners=" + a.owners + " streaming=" + streaming);
       return { readings, end, hazards, placement: { ...a, at: p.at, run, ready, layout: ready ? spec.layout : null } };
     }
   };

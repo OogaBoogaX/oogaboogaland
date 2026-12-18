@@ -158,7 +158,13 @@ test("rule: live observations require paired guards, a reviewed ledger and measu
   const approach = await host.window(protocol, start, now - 5, [{ opened: 16, frames: 12 }], false);
   assert.equal(approach.placement.ready, false);
   assert.equal(approach.placement.layout, null);
-  await assert.rejects(sample(), /layout/);
+  await assert.rejects(sample(), /Unobserved layout packed players=16 outside=16 moving=16 inner=2 outer=14/);
+  observed.inner = 13;
+  observed.outer = 2;
+  observed.moving = 15;
+  await assert.rejects(sample(), /moving=15 inner=13 outer=2/);
+  observed.inner = 14;
+  observed.moving = 16;
   delete inventory.sessions;
   await assert.rejects(sample(), /counters/);
   m.guard.lastCostMs--;
