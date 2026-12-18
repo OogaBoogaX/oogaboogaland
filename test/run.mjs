@@ -38903,7 +38903,7 @@ const deepLessonControls = { name: "deep lesson controls", why: "regression: rel
   })()`);
   record("deep lesson: opposing touch controls release independently, the first silent ring drains visibly, and paper ebbs", Object.values(r).every(Boolean), JSON.stringify(r));
 } };
-scene("deep", { query: "wip=deep&character=portlandhodl&pos=0", steps: [deepLessonControls, trip("deep")] });
+scene("deep", { query: "character=portlandhodl&pos=0", steps: [deepLessonControls, trip("deep")] });
 const deepBridgeWait = { name: "deep bridge wait", why: "regression: released hubs looked black while the bridge rebuilt; the ride must wait for real geometry", run: async (b) => {
   const r = await b.evaluate(`(async () => {
     const B = __ooga, status = document.getElementById("deep-crossing-status"), water = status.querySelector(".deep-crossing-water");
@@ -38937,7 +38937,7 @@ const deepBridgeWait = { name: "deep bridge wait", why: "regression: released hu
   record("deep bridge wait: both rebuild stages show water, then the bubble lands at the bridge center",
     r.stages === 2 && r.visible && r.ride && r.hidden && r.centered, JSON.stringify(r));
 } };
-scene("deep", { label: "deep release return", query: "wip=deep&character=portlandhodl&pos=0&hubcache=release&terrainworker=0", steps: [trip("deep"), deepBridgeWait] });
+scene("deep", { label: "deep release return", query: "character=portlandhodl&pos=0&hubcache=release&terrainworker=0", steps: [trip("deep"), deepBridgeWait] });
 scene("keep", { opts: { hosted: true, sampleAdvance: true }, query: `wip=keep&character=${KEEP_OOGA}&castle=1`, steps: [keepWalking, keepFrames, keepFud, keepFudLobby, keepLink, keepPieces, trip("keep", null, "bifrost")] });
 // The halls step out to the yard, their own neighbour, so the kept island's own changes stay out of the reading.
 // A FUD Island run by a party of one, which the page holds itself where there is no backend (keep-fud-run.js `solo`,
