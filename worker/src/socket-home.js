@@ -105,6 +105,10 @@ export function socketHome(room) {
       const r = await seatCommand(room.env, { ...s, op: "socketMove", destination });
       if (!r.ok) return false;
       who.seat = { ...s, source: destination, revision: r.revision, until: r.expiresAt };
+      if (room.authority && r.anchor && destination === room.islandName) {
+        const [x, y, z, yaw] = r.anchor;
+        room.authority.anchor(who, { x, y, z, yaw });
+      }
       return true;
     },
     deadline() { return busy ? now() + 2500 : next; },

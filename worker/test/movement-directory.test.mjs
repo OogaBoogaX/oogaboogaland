@@ -4,6 +4,7 @@ import assert from "node:assert/strict";
 import { readJsonc } from "./cloudflare-host.mjs";
 import { MovementBook } from "../src/movement-book.js";
 import { routeUpgrade, socketHome, accountRoom, voiceVenue } from "../src/socket-home.js";
+import { movementAuthority } from "../src/movement-authority.js";
 import { asPlayer } from "../src/http.js";
 import { hubRelay } from "../src/hub-relay.js";
 import { outsideMembership } from "../src/outside-membership.js";
@@ -309,6 +310,39 @@ test("regression: a failed page send cannot acknowledge remote membership or a f
   assert.equal(frames.at(-1).outside.add[0].id, 2);
   peers.clear(p);
   assert.equal(peers.cursor(p), 0);
+});
+
+test("contract: a returning body survives a lost welcome with only the private island anchor and a fresh lease invalidates it", async () => {
+  const { service, send } = pilot(true);
+  const env = { ENVIRONMENT: "staging", MOVEMENT_HOST: "partitioned", MOVEMENT_CONTROL: service,
+    MOTION_CONTROL: {}, DESTINATION_ARCADE: "1" };
+  const p = { id: 1, login: "one" }, route = await routeUpgrade(env, p), headers = new Headers(route.headers);
+  const room = { env, islandName: route.name, players: new Map([[p.id, p]]) };
+  room.authority = movementAuthority(room, { sweep: () => true, ray: () => true });
+  const home = socketHome(room);
+  assert.ok(await home.verify(p, headers));
+  room.authority.anchor(p, { x: 1.25, y: 3, z: -5.5, yaw: -.3 });
+  const stale = { ...p.seat, op: "socketAnchor", anchor: [8, 0, 8, 0] };
+  assert.ok(await room.authority.depart(p));
+  const door = { id: 1, seat: p.seat };
+  assert.ok(await home.move(door, "arcade"));
+  assert.equal(door.outsideAnchor, undefined);
+  assert.equal((await send(stale)).code, "stale");
+  assert.equal((await send({ ...stale, revision: door.seat.revision })).code, "stale");
+  assert.ok(await home.move(door, route.name));
+  const retry = { id: 1 };
+  assert.ok(await home.verify(retry, headers));
+  assert.equal(retry.outsideAnchor, undefined);
+  assert.ok(await home.move(retry, route.name));
+  room.authority.restore(retry);
+  assert.deepEqual([retry.x, retry.y, retry.z, retry.yaw], [1.25, 3, -5.5, -.3]);
+  assert.equal((await send({ op: "socketLookup", id: 1 })).anchor, undefined);
+  assert.ok((await send({ op: "socketRevoke", id: 1 })).ok);
+  const fresh = { id: 1 };
+  const next = await routeUpgrade(env, p);
+  assert.ok(await home.verify(fresh, new Headers(next.headers)));
+  assert.ok(await home.move(fresh, next.name));
+  assert.equal(fresh.outsideAnchor, undefined);
 });
 
 test("contract: one travel revision wins and the next home can recover after a lost welcome", async () => {

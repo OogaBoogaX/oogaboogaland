@@ -2,6 +2,7 @@
 // through hibernation, body changes and departures from outside. A venue
 // coordinate can never become a muzzle or the start of a walk.
 import { SHOT_RANGE, spawnPoint } from "./protocol.js";
+import { seatCommand } from "./socket-home.js";
 
 const clamp = (v, max) => Math.max(-max, Math.min(v, max));
 const TURN = Math.PI * 4;
@@ -11,8 +12,8 @@ export function movementAuthority(room, surface) {
   // server spawn rather than promoting its last free-form position.
   function anchor(p, spawn) {
     if (p.outsideAnchor) return p.outsideAnchor;
-    const { x, z, yaw } = spawn || spawnPoint(p.id % 8);
-    return p.outsideAnchor = { x, y: 0, z, yaw, pitch: 0, at: Date.now(), aimed: 0,
+    const { x, y = 0, z, yaw } = spawn || spawnPoint(p.id % 8);
+    return p.outsideAnchor = { x, y, z, yaw, pitch: 0, at: Date.now(), aimed: 0,
       walk: 1, rise: 1, turn: Math.PI / 2, revision: 0 };
   }
   function restore(p) {
@@ -82,5 +83,13 @@ export function movementAuthority(room, surface) {
     room.serverProps?.weapon(p, msg);
     return true;
   }
-  return { anchor, restore, pose, current, weapon };
+  // Leave the original socket intact until the directory acknowledges the
+  // snapshot. A retry after a lost upgrade can recover the same landing.
+  async function depart(p) {
+    if (!p.seat || room.players.get(p.id) !== p || p.seat.until <= Date.now()) return false;
+    const { x, y, z, yaw } = anchor(p);
+    const result = await seatCommand(room.env, { ...p.seat, op: "socketAnchor", anchor: [x, y, z, yaw] });
+    return result.ok === true;
+  }
+  return { anchor, restore, pose, current, weapon, depart };
 }

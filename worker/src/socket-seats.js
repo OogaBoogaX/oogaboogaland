@@ -20,6 +20,7 @@ export class SocketSeats {
     const columns = storage.sql.exec("pragma table_info(socket_home)").toArray();
     if (!columns.some(c => c.name === "source")) storage.sql.exec("alter table socket_home add column source text");
     if (!columns.some(c => c.name === "revision")) storage.sql.exec("alter table socket_home add column revision integer not null default 0");
+    if (!columns.some(c => c.name === "anchor")) storage.sql.exec("alter table socket_home add column anchor text");
     storage.sql.exec(`create table if not exists hub_home (
       home integer primary key, id integer not null, roster text not null, viewers integer not null,
       crew integer not null, props integer not null, epoch text, until integer not null)`);
@@ -82,9 +83,20 @@ export class SocketSeats {
         return { ok: true, accepted, expiresAt: now + LIFE };
       }
       if (q.op !== "socketCounts" && !valid(q.id)) return no("identity");
+      // Save only the departing island Room's accepted coordinates. A
+      // delayed write cannot move a visitor after a subsequent crossing.
+      if (q.op === "socketAnchor") {
+        const name = homeName(q.home), a = q.anchor;
+        if (!name || typeof q.key !== "string" || !Number.isSafeInteger(q.revision) ||
+            !Array.isArray(a) || a.length !== 4 || !a.every(Number.isFinite) ||
+            Math.abs(a[0]) > 360 || Math.abs(a[2]) > 360 || a[1] < -130 || a[1] > 100 || Math.abs(a[3]) > 3.142) return no("anchor");
+        const saved = sql.exec("update socket_home set anchor=? where id=? and home=? and token=? and revision=? and (source is null or source=?) returning id",
+          JSON.stringify(a), q.id, q.home, q.key, q.revision, name).toArray();
+        return saved.length ? { ok: true } : no("stale");
+      }
       if (q.op === "socketVerify" || q.op === "socketMove") {
         if (!homeName(q.home) || typeof q.key !== "string") return no("stale");
-        const row = sql.exec("select source,revision from socket_home where id=? and home=? and token=?",
+        const row = sql.exec("select source,revision,anchor from socket_home where id=? and home=? and token=?",
           q.id, q.home, q.key).toArray()[0];
         if (!row) return no("stale");
         let source = row.source || homeName(q.home), revision = row.revision;
@@ -100,6 +112,8 @@ export class SocketSeats {
           }
         }
         sql.exec("update socket_home set until=?,source=?,revision=? where id=?", now + LIFE, source, revision, q.id);
+        if (q.op === "socketMove" && source === homeName(q.home) && row.anchor)
+          return { ok: true, source, revision, expiresAt: now + LIFE, anchor: JSON.parse(row.anchor) };
         return { ok: true, source, revision, expiresAt: now + LIFE };
       }
       if (q.op === "socketRevoke" || q.op === "socketRename") {

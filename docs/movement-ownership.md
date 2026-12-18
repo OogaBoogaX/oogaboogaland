@@ -11,6 +11,10 @@ requires #1487's collision surface and attack hooks. The numbered Room starts fr
 and keeps a private outside anchor across body changes, hibernation and venue visits. A pose requests
 a move and turn. Allowances refill by server time at 12 m/s horizontally, 24 m/s vertically and two
 turns per second, with at most 2.4 m, 4 m and a quarter turn saved. A swept body checks static cover.
+Before releasing a traveller, the numbered Room saves its accepted position and heading under the
+current account, seat token and travel revision. A lost reply keeps the original connection in place.
+The directory returns that position only when committing a move to the numbered home, including a retry
+after a lost welcome. Another venue cannot overwrite the anchor. Expiring the seat removes it.
 Rejected displacement stays at the last safe position. A limited turn still advances. The newest
 correction for the current socket, body and zone is applied before the hub reports its next pose.
 

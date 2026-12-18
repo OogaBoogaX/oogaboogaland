@@ -1314,7 +1314,10 @@ export class Room extends DurableObject {
     const p = this.record(server, { ...who, connectionToken: this.connectionToken(), resumeKey: crypto.randomUUID(), body: null, x: this.aquarium ? 34.15 : spawn.x, y: this.aquarium ? -7.8 : 0, z: this.aquarium ? -36.5 : spawn.z, yaw: spawn.yaw });
     const kept = this.pmAccounts.get(p.id);
     if (kept) p.pm.blocked = kept.blocked.slice();
-    this.authority?.anchor(p, spawn);
+    if (this.authority) {
+      this.authority.anchor(p, spawn);
+      this.authority.restore(p);
+    }
     server.serializeAttachment(this.attachment(p));
     // An owner arriving takes either body back from whoever holds it.
     const own = ownedBody(admitted, p.login, p.contributor, p.id);
