@@ -1312,9 +1312,9 @@ export class Room extends DurableObject {
     const returning = !this.copy && copyRoom.returned(this, who.id);
     const spawn = spawnPoint(this.spawnSlot++);
     const p = this.record(server, { ...who, connectionToken: this.connectionToken(), resumeKey: crypto.randomUUID(), body: null, x: this.aquarium ? 34.15 : spawn.x, y: this.aquarium ? -7.8 : 0, z: this.aquarium ? -36.5 : spawn.z, yaw: spawn.yaw });
-    this.authority?.anchor(p, spawn);
     const kept = this.pmAccounts.get(p.id);
     if (kept) p.pm.blocked = kept.blocked.slice();
+    this.authority?.anchor(p, spawn);
     server.serializeAttachment(this.attachment(p));
     // An owner arriving takes either body back from whoever holds it.
     const own = ownedBody(admitted, p.login, p.contributor, p.id);
@@ -1523,8 +1523,8 @@ export class Room extends DurableObject {
       try { this.drop(p, "failed", { code: CLOSE_ERROR }); } catch (again) {
         this.failed("message", p, again, { t: "drop" });
         if (this.players.get(p.id) === p) this.players.delete(p.id);
-        this.motion?.changed(p);
         this.sockets.delete(ws);
+        this.motion?.changed(p);
       }
     }
     try { ws.serializeAttachment(null); } catch { /* a failed attachment must not prevent the close */ }
@@ -1621,8 +1621,8 @@ export class Room extends DurableObject {
       this.studioMessage(p, msg);
     } else if (msg.t === "pose") {
       if (!takeToken(p.bucket, MOVE_HZ, p.seenAt) || !this.rollerPose(p,msg) || !this.suitePose(p,msg)) return;
-      if (this.authority && p.zone === "outside") this.authority.pose(p, msg);
       p.x = msg.x; p.y = msg.y; p.z = msg.z; p.yaw = msg.yaw;
+      if (this.authority && p.zone === "outside") this.authority.pose(p);
       if(this.aquarium && !this.slotTimer && pokerSlotFloor.downstairs(p.y))this.scheduleSlotPull();
       if(p.exhibit && !this.exhibitInReach(p,p.exhibit.index)) this.finishExhibit(p);
       if (msg.g && p.body && p.body.startsWith("gorilla:")) { p.g = msg.g; p.gx = msg.gx || null; }

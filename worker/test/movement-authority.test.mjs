@@ -17,9 +17,8 @@ function fixture(t) {
   room.serverProps = propHome(room);
   authority.anchor(p, p);
   const move = (x, y = 0, yaw = 0) => {
-    const msg = { x, y, z: 0, yaw };
-    authority.pose(p, msg);
-    Object.assign(p, msg);
+    Object.assign(p, { x, y, z: 0, yaw });
+    authority.pose(p);
   };
   return { room, authority, p, move, sent, updates };
 }
@@ -46,6 +45,14 @@ test("rule: speed credit survives body change and wake, solid cover and venue po
   authority.restore(p);
   assert.equal(p.x, 1.25);
   assert.ok(authority.current(p));
+  t.mock.timers.tick(250);
+  move(1.25, 0, Math.PI);
+  t.mock.timers.tick(250);
+  move(1.25, 0, -Math.PI / 2);
+  assert.ok(Math.abs(p.yaw + Math.PI / 2) < 1e-6);
+  p.body = null;
+  move(.75);
+  assert.equal(p.x, 1.25);
 });
 
 test("contract: only the approved weapon segment reaches physics, ignoring arbitrary muzzle, azimuth and raw prop blows", t => {

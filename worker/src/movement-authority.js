@@ -23,28 +23,31 @@ export function movementAuthority(room, surface) {
     const a = p.outsideAnchor;
     return !!a && p.zone === "outside" && p.x === a.x && p.y === a.y && p.z === a.z && p.yaw === a.yaw;
   }
-  function pose(p, msg) {
+  // Called synchronously as decoded fields land, before any observer can
+  // read them. Keep the accepted yaw in the movement codec's signed range.
+  function pose(p) {
     const a = anchor(p), now = Date.now(), dt = Math.max(0, now - a.at) / 1000;
+    if (!p.body) return restore(p);
     a.at = Math.max(a.at, now);
     // Separate budgets for running, vertical travel (jumps, flight and
     // falls) and turning. Neither latency nor silence banks a teleport.
     a.walk = Math.min(2.4, a.walk + 12 * dt);
     a.rise = Math.min(4, a.rise + 24 * dt);
     a.turn = Math.min(Math.PI / 2, a.turn + TURN * dt);
-    const dx = msg.x - a.x, dz = msg.z - a.z, dy = msg.y - a.y;
-    const distance = Math.hypot(dx, dz), delta = msg.yaw - a.yaw;
+    const dx = p.x - a.x, dz = p.z - a.z, dy = p.y - a.y;
+    const distance = Math.hypot(dx, dz), delta = p.yaw - a.yaw;
     const angle = Math.atan2(Math.sin(delta), Math.cos(delta)), turn = clamp(angle, a.turn);
     a.turn -= Math.abs(turn);
-    a.yaw += turn;
+    a.yaw = Math.atan2(Math.sin(a.yaw + turn), Math.cos(a.yaw + turn));
     const moved = distance || dy;
     const blocked = moved && (distance > a.walk || Math.abs(dy) > a.rise ||
-      !surface.sweep(a.x, a.y, a.z, msg.x, msg.y, msg.z, .26, 1.55));
+      !surface.sweep(a.x, a.y, a.z, p.x, p.y, p.z, .26, 1.55));
     if (!blocked) {
       a.walk -= distance;
       a.rise -= Math.abs(dy);
-      a.x = msg.x; a.y = msg.y; a.z = msg.z;
+      a.x = p.x; a.y = p.y; a.z = p.z;
     }
-    msg.x = a.x; msg.y = a.y; msg.z = a.z; msg.yaw = a.yaw;
+    restore(p);
     if (p.body && (blocked || turn !== angle)) room.send(p.ws, { t: "outside-correction",
       body: p.body, revision: ++a.revision, x: a.x, y: a.y, z: a.z, yaw: a.yaw });
   }
