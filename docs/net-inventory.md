@@ -194,7 +194,8 @@ On repair exhaustion rebuild from a new directory snapshot and the latest source
 
 `wrangler.motion.staging.jsonc` leaves `MOTION_STREAMS` disabled. The public handler
 returns 404. Only a trusted staging service can use the named `MotionControl` entrypoint
-with the #1485 movement pilot. No island or client route is connected.
+with the #1485 movement pilot. The combined staging profile connects numbered
+island Rooms over private bindings. Clients continue to use their Room socket.
 
 1. Call `sync()` after a batch of admissions. The automatic outside graph supports
    up to 32 occupied owners. Up to nine use direct links. Above nine, each owner
@@ -280,3 +281,29 @@ The host owns authenticated connection lifetimes and client delivery.
 Keep the pilot off until admission, recovery and capacity are verified end to end.
 The RPCs for input, view reads, cold baselines and control still count separately
 from the socket traffic. No deployed performance or price follows from local counts.
+
+### Reproduce the combined review
+
+From a checkout of the motion draft (#1496) with the eleven remote-tracking
+branches and `origin/rock` available, run the following locally. The export
+uses Git's merge machinery in a temporary object directory. It refuses
+conflicts, leaves the original checkout and refs alone, and records the base,
+ordered heads and result tree in `heads.json` beside the exported source.
+The command never fetches. Refresh the remote-tracking refs before using it
+to assess newer commits.
+
+```sh
+review=$(node scripts/multiplayer-review.mjs) || exit 1
+cd "$review" || exit 1
+npm run build:worker-data
+npm run build
+node scripts/partition-flow.mjs --combined
+node scripts/island-routing.mjs --combined --players 1000
+node scripts/island-supervision.mjs .
+node --test scripts/island-crowd.test.mjs scripts/island-costs.test.mjs scripts/multiplayer-rollout.test.mjs worker/test/*.test.mjs
+```
+
+The source tree includes the staging profile renderer and the operator guide
+in `docs/multiplayer-rollout.md`. Keep the generated profiles separate from the
+default configs. Local checks provide no provider accounting, real microphone,
+device or production evidence.
