@@ -73,7 +73,7 @@ import "../../src/js/reaction-policy.js";
 //                                                top over the feet (cm, -400 to 400), 1 + the throw (0-100) while
 //                                                dragging an Ooga (0 not)]; a page sending none, or anything else, has
 //                                                none, and an older page ignores it (GORILLA_EXTRA)
-//                 pose.j                         optional jetpack, for drawing only: 1 while an Ooga wears one, plus its
+//                 pose.j                         optional jetpack request: 1 while an Ooga wears one, plus its
 //                                                flame's power (0-3) times 2; absent is none
 //                 pose.w                         optional weapons, for drawing only: the one in an Ooga's hand (1 its
 //                                                primary, 2 the gun), 4 while aiming, plus the gun's rounds (0-31) times 8
@@ -732,13 +732,16 @@ export const playerFromHeaders = (headers) => {
 // Signed-out local play never claims a room body.
 export const castIndex = (cast) => {
   const owners = new Map(), handleOf = new Map();
+  const tanks = new Map();
   for (const row of cast) {
     const handle = row.handle.toLowerCase();
     const login = String(row.github_login || row.handle).toLowerCase();
     owners.set(handle, login);
     handleOf.set(login, handle);
+    const capacity = row.look?.jetTank;
+    if (Number.isFinite(capacity) && capacity > 0 && capacity < 1) tanks.set(handle, capacity);
   }
-  return { owners, handleOf };
+  return { owners, handleOf, tanks };
 };
 
 export const ownedBody = (index, login, contributor = false, id) => {

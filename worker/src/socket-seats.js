@@ -83,12 +83,13 @@ export class SocketSeats {
         return { ok: true, accepted, expiresAt: now + LIFE };
       }
       if (q.op !== "socketCounts" && !valid(q.id)) return no("identity");
-      // Save only the departing island Room's accepted coordinates. A
+      // Save the departing island Room's accepted pose and fuel. A
       // delayed write cannot move a visitor after a subsequent crossing.
       if (q.op === "socketAnchor") {
         const name = homeName(q.home), a = q.anchor;
         if (!name || typeof q.key !== "string" || !Number.isSafeInteger(q.revision) ||
-            !Array.isArray(a) || a.length !== 4 || !a.every(Number.isFinite) ||
+            !Array.isArray(a) || a.length !== 4 && a.length !== 7 || !a.every(Number.isFinite) ||
+            a.length === 7 && (a[4] < 0 || a[4] > 1 || a[5] !== 0 && a[5] !== 1 || !Number.isSafeInteger(a[6]) || a[6] < 0) ||
             Math.abs(a[0]) > 360 || Math.abs(a[2]) > 360 || a[1] < -130 || a[1] > 100 || Math.abs(a[3]) > 3.142) return no("anchor");
         const saved = sql.exec("update socket_home set anchor=? where id=? and home=? and token=? and revision=? and (source is null or source=?) returning id",
           JSON.stringify(a), q.id, q.home, q.key, q.revision, name).toArray();

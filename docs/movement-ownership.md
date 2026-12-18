@@ -23,8 +23,12 @@ that reserve. A gorilla needs solid geometry within the 1.2 m wall approach to k
 After a 2.2 s allowance for a double jump, the movement pass lowers the maximum unsupported
 height under gravity, sweeping down to the first floor. Powered time extends the allowance.
 A weapon request triggers the same check before firing. A silent client gets the correction on
-the existing renewal pass. This bounds movement without simulating the exact rig, moving supports,
-individual tank sizes or gear acquisition.
+the existing renewal pass. The server applies shorter tanks from the trusted cast, requires
+more than 20% charge to restart a depleted pack on the ground and publishes corrected power
+and fuel. The home decodes the physics writer's absolute poses with the same quaternion codec
+and oriented support rays as a browser. A stale frame expires after nine seconds. Losing
+support resumes gravity, including for an idle player. Collision uses a common body envelope
+and does not model every limb or cosmetic accessory.
 
 Successful hub navigation can name the pile, gate, five cave approaches or the main island
 return from HQ, Merge Rock, the Sphere, ₿IFRÖST or the rainforest in a pose.
@@ -32,7 +36,8 @@ The surface chooses the landing. A camera look, a remembered personal coordinate
 or an active duel never grants that move. After travel there is a 500 ms weapon delay and 1.5 s
 between landmarks. Non-public transfers keep their own admission rules.
 
-Before releasing a traveller, the numbered Room saves its accepted position and heading under the
+Before releasing a traveller, the numbered Room saves its accepted position, heading, fuel,
+recharge lock and landmark cooldown under the
 current account, seat token and travel revision. A lost reply keeps the original connection in place.
 The directory returns that position only when committing a move to the numbered home, including a retry
 after a lost welcome. Another venue cannot overwrite the anchor. Expiring the seat removes it.

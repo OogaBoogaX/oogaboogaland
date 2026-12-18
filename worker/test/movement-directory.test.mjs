@@ -323,6 +323,7 @@ test("contract: a returning body survives a lost welcome with only the private i
   const home = socketHome(room);
   assert.ok(await home.verify(p, headers));
   room.authority.anchor(p, { x: 1.25, y: 3, z: -5.5, yaw: -.3 });
+  Object.assign(p.outsideAnchor, { fuel: .1, recovering: true, nextTravel: 1234 });
   const stale = { ...p.seat, op: "socketAnchor", anchor: [8, 0, 8, 0] };
   assert.ok(await room.authority.depart(p));
   const door = { id: 1, seat: p.seat };
@@ -336,6 +337,7 @@ test("contract: a returning body survives a lost welcome with only the private i
   assert.equal(retry.outsideAnchor, undefined);
   assert.ok(await home.move(retry, route.name));
   room.authority.restore(retry);
+  assert.deepEqual([retry.outsideAnchor.fuel, retry.outsideAnchor.recovering, retry.outsideAnchor.nextTravel], [.1, true, 1234]);
   assert.deepEqual([retry.x, retry.y, retry.z, retry.yaw], [1.25, 3, -5.5, -.3]);
   assert.equal((await send({ op: "socketLookup", id: 1 })).anchor, undefined);
   assert.ok((await send({ op: "socketRevoke", id: 1 })).ok);

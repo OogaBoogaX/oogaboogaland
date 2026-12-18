@@ -107,8 +107,8 @@ export function socketHome(room) {
       if (!r.ok) return false;
       who.seat = { ...s, source: destination, revision: r.revision, until: r.expiresAt };
       if (room.authority && r.anchor && destination === room.islandName) {
-        const [x, y, z, yaw] = r.anchor;
-        room.authority.anchor(who, { x, y, z, yaw });
+        const [x, y, z, yaw, fuel = 1, recovering = 0, nextTravel = 0] = r.anchor;
+        Object.assign(room.authority.anchor(who, { x, y, z, yaw }), { fuel, recovering: !!recovering, nextTravel });
       }
       return true;
     },

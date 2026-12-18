@@ -29,11 +29,20 @@ test("contract: the server drives the same die on two homes including the NPC ho
   const net = { state: { room: "live", props: true, serverProps: true, selfId: 1, hostId: 1 },
     subscribeProps(fn) { read = fn; return () => {}; } };
   const sync = globalThis.BL.propSync.create({ physics: () => client, net });
+  let token;
+  const h = propHome({ islandName: "island:1", authority: {}, players: new Map(),
+    env: { ROOM: { getByName: () => ({ propsUpdate(q) { token = q.token; } }) } } });
+  h.renew([]);
+  t.mock.timers.tick(40);
   assert.ok(send(1, 1));
   assert.ok(send(2, 1));
   read(frames[0].data);
   assert.ok(sync.update(.1));
   assert.equal(sync.hosting, false);
+  assert.ok(h.receive(token, 1, frames[0].data));
+  const height = h.support(die.x, die.z, 1);
+  assert.ok(height > .9);
+  assert.equal(height, client.supportAt(die.x, die.z, 1, .08));
   assert.ok(send(1, 2, [poke]));
   assert.equal(send(1, 2, [poke]), false);
   await step();
@@ -43,11 +52,14 @@ test("contract: the server drives the same die on two homes including the NPC ho
   read(frames[2].data);
   sync.update(.1);
   assert.equal(client.atHome(0), false);
+  assert.ok(h.receive(token, 2, frames[2].data));
+  assert.equal(h.support(die.x, die.z, 1), client.supportAt(die.x, die.z, 1, .08));
   for (let i = 0; i < 230; i++) {
     if (i === 110) send(1, 3);
     await step();
   }
   const last = frames.at(-1);
+  assert.equal(h.support(die.x, die.z, 1), -Infinity);
   assert.equal(last.name, "island:1");
   assert.equal(last.data.byteLength, 10);
   read(last.data);

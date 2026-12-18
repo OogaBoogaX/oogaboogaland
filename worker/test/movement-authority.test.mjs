@@ -5,7 +5,7 @@ import { readFileSync } from "node:fs";
 import { runInNewContext } from "node:vm";
 import { movementAuthority } from "../src/movement-authority.js";
 import { propHome } from "../src/prop-world.js";
-import { parseClientMessage, BLEND } from "../src/protocol.js";
+import { castIndex, parseClientMessage, BLEND } from "../src/protocol.js";
 
 function fixture(t) {
   t.mock.timers.enable({ apis: ["Date", "setTimeout"], now: 1000 });
@@ -29,6 +29,37 @@ function fixture(t) {
   };
   return { room, authority, p, move, sent, updates };
 }
+
+test("rule: only cast tank capacity and elapsed recharge can restart a spent pack", t => {
+  const { room, authority, p } = fixture(t);
+  const index = castIndex([{ handle: "fixture", look: { jetTank: .5 } }]);
+  room.catalog = { current: () => index };
+  function flight() {
+    const input = { j: 5, f: 100 };
+    authority.pose(p, input);
+    return input;
+  }
+  flight();
+  t.mock.timers.tick(4000);
+  assert.deepEqual(flight(), { j: 1, f: 0 });
+  t.mock.timers.tick(250);
+  assert.equal(flight().j, 1);
+  t.mock.timers.tick(250);
+  assert.deepEqual(flight(), { j: 5, f: 25 });
+});
+
+test("rule: a silent walker on moving support falls when the piece leaves", t => {
+  const { room, authority, p, move } = fixture(t);
+  room.serverProps.support = () => .5;
+  move(0, .5);
+  t.mock.timers.tick(3000);
+  assert.equal(authority.settle(p, Date.now()), false);
+  room.serverProps.support = () => -Infinity;
+  assert.ok(authority.settle(p, Date.now()));
+  t.mock.timers.tick(1000);
+  authority.settle(p, Date.now());
+  assert.equal(p.y, 0);
+});
 
 test("contract: the actual network client requests a named stop and angles, discarding old or mismatched corrections", t => {
   const { p, authority, sent } = fixture(t), inputs = [];

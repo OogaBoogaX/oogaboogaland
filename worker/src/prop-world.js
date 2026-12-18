@@ -11,10 +11,15 @@ const LIFE = 9000;
 const { MAGIC, HEADER, RECORD, SEND_S } = propSync;
 const fresh = (q, now) => q.until > now && q.until <= now + LIFE;
 
-export function propWorld(room, surface) {
+function piecesWorld(surface) {
   const world = physics.create(surface);
   for (const piece of pieces) world.addPiece({ ...piece, node: { position: {}, quaternion: [0, 0, 0, 1] } });
   if (!world.count || world.signature() !== signature) throw new Error("Stale hub prop catalog");
+  return world;
+}
+
+export function propWorld(room, surface) {
+  const world = piecesWorld(surface);
   const at = {}, pose = new Float64Array(7), rest = new Float64Array(3);
   const buffer = new ArrayBuffer(HEADER + RECORD * world.count), out = new DataView(buffer);
   out.setUint32(0, MAGIC, true); out.setUint32(4, signature, true); out.setUint8(8, 1);
@@ -145,6 +150,21 @@ export function propHome(room) {
   let request = 0, seen = 0, timer, busy = false, refresh = false, renew = false;
   const listeners = new WeakSet();
   const near = pieces.map(b => ({ x: b.x, z: b.z }));
+  // Reuse the browser's compressed-quaternion decoder and exact oriented
+  // support ray. This local copy only plays complete authoritative frames.
+  let mirror, follow, decode, validUntil = 0;
+  function apply(data) {
+    if (!mirror) {
+      mirror = piecesWorld({});
+      follow = propSync.create({ physics: () => mirror, net: {
+        state: { room: "live", props: true, serverProps: true, selfId: 0 },
+        subscribeProps(fn) { decode = fn; }
+      } });
+    }
+    decode(data);
+    follow.update(.1);
+    validUntil = Date.now() + LIFE;
+  }
   const eligible = p => p.props && !p.travel && p.seat?.until > Date.now() &&
     room.players.get(p.id) === p && room.npcEligible(p);
   const actor = p => eligible(p) && p.body && p.zone === "outside" && Number.isFinite(p.x) &&
@@ -179,7 +199,11 @@ export function propHome(room) {
     }
   }
   return {
+    support(x, z, feet) {
+      return Date.now() < validUntil ? mirror.supportAt(x, z, feet, .08) : -Infinity;
+    },
     renew(players) {
+      if (room.authority && validUntil <= Date.now() + 5000) refresh = true;
       for (const p of players) if (p.props && !listeners.has(p.ws)) {
         listeners.add(p.ws);
         refresh = true;
@@ -221,6 +245,7 @@ export function propHome(room) {
         near[i].z += view.getInt16(o + 6, true) / 256;
       }
       seen = seq;
+      if (room.authority) apply(data);
       for (const p of room.players.values()) if (eligible(p)) room.send(p.ws, data);
       return true;
     }

@@ -59,16 +59,21 @@ export function movementAuthority(room, surface) {
     a.armed = now + 500;
     a.ceiling = point.y + 3;
     a.burn = 0;
+    a.dynamic = false;
     a.airUntil = 0;
     a.walk = a.rise = a.fall = 1;
     restore(p);
     correction(p, a, true);
     return true;
   }
+  function liveFloor(x, y, z) {
+    return room.serverProps?.support?.(x, z, y) ?? -Infinity;
+  }
   function supported(x, y, z) {
     // A heel may still be on the higher tread after the centre steps off.
-    return Math.abs(surface.ground(x, z, y) - y) <= .08 ||
-      !surface.sweep(x, y, z, x, y - .08, z, RADIUS, 1.55);
+    if (Math.abs(surface.ground(x, z, y) - y) <= .08 ||
+        !surface.sweep(x, y, z, x, y - .08, z, RADIUS, 1.55)) return 1;
+    return Math.abs(liveFloor(x, y, z) - y) <= .08 ? 2 : 0;
   }
   function clear(a, p, grounded) {
     if (surface.sweep(a.x, a.y, a.z, p.x, p.y, p.z, RADIUS, 1.55)) return true;
@@ -85,12 +90,23 @@ export function movementAuthority(room, surface) {
   // partly over a lip. Never go through a roof to the floor beneath it.
   function settle(p, now) {
     const a = p.outsideAnchor;
-    if (!a?.airUntil || now <= a.airUntil || !current(p) || p.held || !p.body || p.cabinet) return false;
+    if (!a || !current(p) || p.held || !p.body || p.cabinet) return false;
+    if (a.dynamic) {
+      const foot = supported(a.x, a.y, a.z);
+      a.dynamic = foot === 2;
+      if (foot) return false;
+      a.airUntil = now - 100;
+      a.airTop = a.y;
+    }
+    if (!a.airUntil || now <= a.airUntil) return false;
     const seconds = (now - a.airUntil) / 1000;
-    const floor = surface.ground(a.x, a.z, a.y);
+    const floor = Math.max(surface.ground(a.x, a.z, a.y), liveFloor(a.x, a.y, a.z));
     const end = Math.max(floor, a.airTop - GRAVITY * seconds * seconds / 2, a.y - 9);
     if (end >= a.y - .005) {
-      if (floor >= a.y - .005) a.airUntil = 0;
+      if (floor >= a.y - .005) {
+        a.airUntil = 0;
+        a.dynamic = supported(a.x, a.y, a.z) === 2;
+      }
       return false;
     }
     let safe = a.y, low = end;
@@ -109,7 +125,9 @@ export function movementAuthority(room, surface) {
       a.armed = now + 500;
     } else {
       a.y = safe;
-      if (supported(a.x, safe, a.z)) a.airUntil = 0;
+      const foot = supported(a.x, safe, a.z);
+      if (foot) a.airUntil = 0;
+      a.dynamic = foot === 2;
     }
     a.ceiling = a.y;
     restore(p);
@@ -135,14 +153,24 @@ export function movementAuthority(room, surface) {
     a.fall = Math.min(9, (a.fall ?? 1) + 64 * dt);
     const grounded = supported(a.x, a.y, a.z);
     // Jet power is a control request, never an accepted tank reading.
-    // Use the standard pack envelope (8 s of thrust, 4 s to recharge).
+    // All hub Oogas own a pack. Only the accepted cast can shorten its
+    // burn and recharge, never a visitor's reported equipment or fuel.
     const gorilla = p.body.startsWith("gorilla:");
     const power = !gorilla && (input?.j & 1) ? input.j >> 1 : 0;
+    const tank = gorilla ? 1 : room.catalog?.current()?.tanks?.get(p.body.toLowerCase()) ?? 1;
     const prior = a.burn || 0;
-    const powered = prior >= 2 ? Math.min(dt, (a.fuel ?? 1) * 16 / prior) : 0;
-    a.fuel = Math.max(0, (a.fuel ?? 1) - prior * dt / 16);
-    if (grounded && !a.burn) a.fuel = Math.min(1, a.fuel + dt / 4);
-    a.burn = power;
+    const seconds = 16 * (a.tank ?? tank);
+    const powered = prior >= 2 && !gorilla ? Math.min(dt, (a.fuel ?? 1) * seconds / prior) : 0;
+    a.fuel = Math.max(0, (a.fuel ?? 1) - prior * dt / seconds);
+    if (grounded && a.fuel < .2) a.recovering = true;
+    if (grounded && !prior) a.fuel = Math.min(1, a.fuel + dt / (4 * tank));
+    if (a.fuel > .2) a.recovering = false;
+    a.tank = tank;
+    a.burn = !a.recovering && a.fuel > 0 ? power : 0;
+    if (input?.j) {
+      input.j = gorilla ? 0 : 1 | (a.burn << 1);
+      input.f = a.fuel < 1 ? Math.round(100 * a.fuel) : undefined;
+    }
     if (grounded || a.ceiling === undefined) a.ceiling = a.y + 3;
     // Reserve the ballistic apex of a double jump or released thrust.
     // Without fresh power the reserve cannot compound on successive poses.
@@ -163,7 +191,9 @@ export function movementAuthority(room, surface) {
       else a.fall += dy;
       a.x = p.x; a.y = p.y; a.z = p.z;
     }
-    if (moved && !blocked ? supported(a.x, a.y, a.z) : grounded) a.airUntil = 0;
+    const foot = moved && !blocked ? supported(a.x, a.y, a.z) : grounded;
+    a.dynamic = foot === 2;
+    if (foot) a.airUntil = 0;
     else {
       if (!a.airUntil || climbing) {
         a.airUntil = now + COAST_MS;
@@ -225,8 +255,9 @@ export function movementAuthority(room, surface) {
   // snapshot. A retry after a lost upgrade can recover the same landing.
   async function depart(p) {
     if (!p.seat || room.players.get(p.id) !== p || p.seat.until <= Date.now()) return false;
-    const { x, y, z, yaw } = anchor(p);
-    const result = await seatCommand(room.env, { ...p.seat, op: "socketAnchor", anchor: [x, y, z, yaw] });
+    const { x, y, z, yaw, fuel, recovering, nextTravel } = anchor(p);
+    const result = await seatCommand(room.env, { ...p.seat, op: "socketAnchor",
+      anchor: [x, y, z, yaw, fuel ?? 1, recovering ? 1 : 0, nextTravel || 0] });
     return result.ok === true;
   }
   return { anchor, restore, pose, current, weapon, depart, settle };
