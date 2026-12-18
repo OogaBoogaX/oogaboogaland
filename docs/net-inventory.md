@@ -210,7 +210,22 @@ its active streams. An exhausted link requests a new plan on the next read or wr
 This bounds physical sockets, not logical fanout. Count messages per origin and
 allow for a second flush interval, more decoding and additional baseline reads on wake.
 
-The host still owns those calls, authenticated connection lifetimes and client delivery.
+In the partitioned island mode, use `MotionControl.shared(failedEpoch, retired)`
+instead of independent sync calls. Migration v2 adds one private MotionTopology
+object for the outside graph. It coalesces simultaneous installations and reuses
+the current graph while its revision and leases remain valid. Give a failed epoch
+only after link exhaustion. A late report cannot replace a newer graph. Recovery
+rotates the route ordering to vary the intermediate hops. Each read still checks
+the current directory revision before sharing poses.
+
+An optional private `ISLAND_ROOMS` namespace binding to the staging island
+Worker's Room class carries a wake hint on activity, limited to once per
+800 ms per participating home and movement node. The epoch has no authority.
+The host can also catch up on the regular renewal. `drained(owner)` reports
+active plans and open or opening links separately. Never infer that a retired
+population has drained simply because nobody is moving.
+
+The host owns authenticated connection lifetimes and client delivery.
 Keep the pilot off until admission, recovery and capacity are verified end to end.
 The RPCs for input, view reads, cold baselines and control still count separately
 from the socket traffic. No deployed performance or price follows from local counts.

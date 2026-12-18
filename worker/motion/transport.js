@@ -19,7 +19,107 @@ const refuse = code => ({ ok: false, code });
 const no = () => new Response("Not found", { status: 404 });
 export default { fetch: no };
 
+async function installGraph(env, snapshot, edges, retired, rotation) {
+  const { epoch, revision, members } = snapshot;
+  if (!Number.isSafeInteger(revision) || revision < 1) return refuse("directory");
+  const owners = new Set();
+  for (const p of members) {
+    if (!valid(p.owner) || p.suite != null || p.pokerVoice != null || p.zone !== "outside" ||
+        p.state !== "active" || p.awaiting !== false || !(p.expiresAt > Date.now())) return refuse("directory");
+    owners.add(p.owner);
+  }
+  const ordered = [...owners].sort((a, b) => a - b);
+  // Re-index after an exhausted link so two-hop streams can use different intermediaries.
+  if (rotation && ordered.length > 9) ordered.push(...ordered.splice(0, rotation % ordered.length));
+  const routes = routesFor(ordered, edges);
+  if (!routes) return refuse("routes");
+  const jobs = [];
+  for (const owner of new Set(retired)) if (!routes.has(owner))
+    jobs.push(peer(env, owner).install({ owner, epoch, retired: true }));
+  for (const route of routes.values()) {
+    // Only the local owner authenticates a listener. Bind neighbours to the directed
+    // grant instead of copying their private connection credentials across owners.
+    const sources = grants(route);
+    const group = members.filter(p => p.owner === route.owner || sources.has(p.owner)).map(p => ({
+      id: p.id, generation: p.generation, session: sources.get(p.owner) ?? p.session, owner: p.owner, state: p.state,
+      zone: p.zone, awaiting: p.awaiting, expiresAt: p.expiresAt
+    }));
+    const expiresAt = Math.min(...group.map(p => p.expiresAt));
+    const homes = [...new Set(members.filter(p => p.owner === route.owner && valid(p.home)).map(p => p.home))];
+    jobs.push(peer(env, route.owner).install({ ...route, homes, epoch, revision, members: group, expiresAt, ok: true }));
+  }
+  const installed = await Promise.allSettled(jobs);
+  const abort = async () => {
+    await Promise.allSettled([...routes.keys()].map(async id => peer(env, id).abort(epoch)));
+    return refuse("resync");
+  };
+  if (installed.some(r => r.status !== "fulfilled" || r.value !== true)) return abort();
+  const seeded = await Promise.allSettled([...routes.keys()].map(async owner =>
+    peer(env, owner).publish(epoch, await env.MOVEMENT_CONTROL.baseline(owner))));
+  if (seeded.some(r => r.status !== "fulfilled" || !r.value.ok)) return abort();
+  return { ok: true, epoch, owners: [...routes.keys()],
+    expiresAt: members.length ? Math.min(...members.map(p => p.expiresAt)) : null };
+}
+
+// Socket homes must share one committed graph. Independent sync calls would
+// continually supersede each other. Only changes and failed epochs rebuild links.
+export class MotionTopology extends DurableObject {
+  #current;
+  #running;
+  #rotation = 0;
+
+  alarm() {
+    if (this.#current?.expiresAt > Date.now()) return this.ctx.storage.setAlarm(this.#current.expiresAt);
+    this.#current = null;
+  }
+
+  async shared(failed, retired) {
+    if (!active(this.env) || this.ctx.id.name !== "outside" || !this.env.MOVEMENT_CONTROL) return refuse("disabled");
+    // Join an installation in progress. No new permission can come from an
+    // old snapshot: the directory revision is checked again on each group read.
+    if (this.#running) return this.#running;
+    this.#running = this.#refresh(failed, retired);
+    try { return await this.#running; }
+    finally { this.#running = null; }
+  }
+
+  async #refresh(failed, retired) {
+    const snapshot = await this.env.MOVEMENT_CONTROL.command({ op: "snapshot" });
+    if (!snapshot.ok || !Array.isArray(snapshot.members)) return refuse("directory");
+    const prior = this.#current;
+    if (prior && prior.epoch !== failed && prior.revision === snapshot.revision &&
+        prior.expiresAt > Date.now() + 5000) return prior;
+    if (prior && prior.epoch === failed) this.#rotation++;
+    const previous = await this.ctx.storage.get("owners") || [];
+    const result = await installGraph(this.env, snapshot, null, [...previous, ...retired], this.#rotation);
+    if (!result.ok) { this.#current = null; return result; }
+    // Persist only the list of nodes to retire after a cold start. No member
+    // profile, credential, grant or plan is stored at the coordinator.
+    await this.ctx.storage.put("owners", result.owners);
+    if (result.expiresAt) await this.ctx.storage.setAlarm(result.expiresAt);
+    result.revision = snapshot.revision;
+    result.profiles = snapshot.members.filter(p => valid(p.home)).map(p => ({
+      id: p.id, generation: p.generation, owner: p.owner, home: p.home,
+      login: p.login, display: p.display, body: p.body
+    }));
+    this.#current = result;
+    return result;
+  }
+}
+
 export class MotionControl extends WorkerEntrypoint {
+  shared(failed = 0, retired = []) {
+    if (!active(this.env) || !this.env.MOTION_TOPOLOGY) return refuse("disabled");
+    if (!Number.isSafeInteger(failed) || failed < 0 || !Array.isArray(retired) ||
+        retired.length > 32 || !retired.every(valid)) return refuse("routes");
+    return this.env.MOTION_TOPOLOGY.getByName("outside").shared(failed, retired);
+  }
+
+  drained(owner) {
+    if (!active(this.env) || !valid(owner)) return refuse("disabled");
+    return peer(this.env, owner).drained();
+  }
+
   // Authorize directed links on the trusted control path. Supply retiring owners so they
   // are invalidated even when the new snapshot no longer contains their last member.
   async sync(edges = null, retired = []) {
@@ -28,41 +128,7 @@ export class MotionControl extends WorkerEntrypoint {
         retired.length > 32 || !retired.every(valid)) return refuse("routes");
     const snapshot = await this.env.MOVEMENT_CONTROL.command({ op: "snapshot" });
     if (!snapshot.ok || !Array.isArray(snapshot.members)) return refuse("directory");
-    const { epoch, revision, members } = snapshot;
-    if (!Number.isSafeInteger(revision) || revision < 1) return refuse("directory");
-    const owners = new Set();
-    for (const p of members) {
-      if (!valid(p.owner) || p.suite != null || p.pokerVoice != null || p.zone !== "outside" ||
-          p.state !== "active" || p.awaiting !== false || !(p.expiresAt > Date.now())) return refuse("directory");
-      owners.add(p.owner);
-    }
-    const routes = routesFor([...owners].sort((a, b) => a - b), edges);
-    if (!routes) return refuse("routes");
-    const jobs = [];
-    for (const owner of new Set(retired)) if (!routes.has(owner))
-      jobs.push(peer(this.env, owner).install({ owner, epoch, retired: true }));
-    for (const route of routes.values()) {
-      // Only the local owner authenticates a listener. Bind neighbours to the directed
-      // grant instead of copying their private connection credentials across owners.
-      const sources = grants(route);
-      const group = members.filter(p => p.owner === route.owner || sources.has(p.owner)).map(p => ({
-        id: p.id, generation: p.generation, session: sources.get(p.owner) ?? p.session, owner: p.owner, state: p.state,
-        zone: p.zone, awaiting: p.awaiting, expiresAt: p.expiresAt
-      }));
-      const expiresAt = Math.min(...group.map(p => p.expiresAt));
-      jobs.push(peer(this.env, route.owner).install({ ...route, epoch, revision, members: group, expiresAt, ok: true }));
-    }
-    const installed = await Promise.allSettled(jobs);
-    const abort = async () => {
-      await Promise.allSettled([...routes.keys()].map(async id => peer(this.env, id).abort(epoch)));
-      return refuse("resync");
-    };
-    if (installed.some(r => r.status !== "fulfilled" || r.value !== true)) return abort();
-    const seeded = await Promise.allSettled([...routes.keys()].map(async owner =>
-      peer(this.env, owner).publish(epoch, await this.env.MOVEMENT_CONTROL.baseline(owner))));
-    if (seeded.some(r => r.status !== "fulfilled" || !r.value.ok)) return abort();
-    return { ok: true, epoch, owners: [...routes.keys()],
-      expiresAt: members.length ? Math.min(...members.map(p => p.expiresAt)) : null };
+    return installGraph(this.env, snapshot, edges, retired, 0);
   }
 
   // Keep the committed assignment even if network installation failed. The trusted
@@ -114,6 +180,18 @@ export class MotionNode extends DurableObject {
   #forward = new Map();
   #local;
   #received = 0;
+  #nextWake = 0;
+
+  // Only wake subscribed island sockets when fresh movement arrives. Hints
+  // carry no identities or poses, and cannot grant a listener access.
+  #wake() {
+    if (!this.env.ISLAND_ROOMS || !this.#plan?.homes?.length || this.#nextWake > Date.now()) return;
+    this.#nextWake = Date.now() + 800;
+    for (const home of this.#plan.homes) {
+      const stub = this.env.ISLAND_ROOMS.getByName("island:" + home);
+      this.ctx.waitUntil(stub.motionReady(this.#plan.epoch).catch(() => {}));
+    }
+  }
 
   constructor(ctx, env) {
     super(ctx, env);
@@ -203,6 +281,7 @@ export class MotionNode extends DurableObject {
       }
     }
     this.#received = 0;
+    this.#nextWake = 0;
     this.#plan = plan;
   }
 
@@ -252,7 +331,10 @@ export class MotionNode extends DurableObject {
       if (!edge.sources.includes(origin)) return server.close(1008, "source");
       const reply = this.#view.receive(origin, event.data, Date.now());
       if (!reply) return server.close(1008, "invalid");
-      if (!reply.baseline) this.#relay(origin, edge.grant);
+      if (!reply.baseline) {
+        this.#relay(origin, edge.grant);
+        this.#wake();
+      }
       this.#received++;
       server.send(JSON.stringify(reply));
     });
@@ -267,6 +349,7 @@ export class MotionNode extends DurableObject {
     this.#local.tick(at);
     for (const link of this.#outgoing.values()) if (link.closed) return refuse("resync");
     for (const link of this.#forward.get(this.#plan.owner) || []) link.offer(this.#plan.owner, batch);
+    if (batch.accepted.length) this.#wake();
     return { ok: true, accepted: batch.accepted.length };
   }
 
@@ -286,6 +369,12 @@ export class MotionNode extends DurableObject {
       id: key.id, rows: this.#view.pick(key, now, position)
     }));
     return { ok: true, views };
+  }
+
+  drained() {
+    let outgoing = 0;
+    for (const link of this.#outgoing.values()) if (link.connected) outgoing++;
+    return { ok: true, active: !!this.#plan && this.#live(this.#plan.epoch), incoming: this.#incoming.size, outgoing };
   }
 
   stats() {

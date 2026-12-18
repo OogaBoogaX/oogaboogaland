@@ -106,6 +106,7 @@ export function channel(snapshot, sources, connect, clock = Date.now) {
     },
     stop,
     get closed() { return stopped; },
+    get connected() { return !!socket || opening; },
     stats() {
       const total = { opens, reconnects: Math.max(0, opens - 1), failures, messages: 0, bytes: 0, replies: 0, baselines: 0 };
       for (const sender of senders.values()) {

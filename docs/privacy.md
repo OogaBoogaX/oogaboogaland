@@ -33,6 +33,10 @@ Expired plans cannot be used. Only the last numeric epoch survives cleanup.
 Pose caches and delivery counters live in memory. Private WebSockets carry
 slot numbers, sequences, coordinates, headings and acknowledgement metadata.
 No movement plan or link grant goes to the browser.
+The optional shared graph caches authorized outside IDs, public names, body,
+owner, generation and socket home in memory until the earliest lease deadline.
+Only the last list of occupied owner numbers persists at the graph coordinator.
+Private wake notifications carry an epoch number and no account data.
 
 ## Ember Den Aquarium
 

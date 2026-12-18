@@ -7,6 +7,12 @@
   "preview_urls": false,
   "vars": { "ENVIRONMENT": "staging", "MOTION_STREAMS": "0" },
   "services": [{ "binding": "MOVEMENT_CONTROL", "service": "oogaboogaland-movement-staging", "entrypoint": "MovementControl" }],
-  "durable_objects": { "bindings": [{ "name": "MOTION", "class_name": "MotionNode" }] },
-  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["MotionNode"] }]
+  "durable_objects": { "bindings": [
+    { "name": "MOTION", "class_name": "MotionNode" },
+    { "name": "MOTION_TOPOLOGY", "class_name": "MotionTopology" }
+  ] },
+  "migrations": [
+    { "tag": "v1", "new_sqlite_classes": ["MotionNode"] },
+    { "tag": "v2", "new_sqlite_classes": ["MotionTopology"] }
+  ]
 }

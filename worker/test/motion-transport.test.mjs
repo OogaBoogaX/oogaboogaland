@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { setTimeout as wait } from "node:timers/promises";
 import { readJsonc } from "./cloudflare-host.mjs";
 import { routesFor } from "../motion/routes.js";
-const { MotionControl, MotionNode, default: worker } = await import("../motion/transport.js");
+const { MotionControl, MotionNode, MotionTopology, default: worker } = await import("../motion/transport.js");
 const actor = id => ({ ok: true, owner: id, id, generation: id, session: "test-connection-" + id,
   state: "active", awaiting: false, expiresAt: Date.now() + 45000, zone: "outside" });
 const at = { x: 1, y: 0, z: 2, yaw: 0 };
@@ -59,6 +59,11 @@ async function network(t) {
   const env = { ENVIRONMENT: "staging", MOTION_STREAMS: "1", MOVEMENT_CONTROL: directory,
     MOTION: { getByName: name => nodes.get(name) } };
   const control = new MotionControl({}, env);
+  const saved = new Map();
+  const topology = new MotionTopology({ id: { name: "outside" }, storage: {
+    get: k => saved.get(k), put: (k, v) => saved.set(k, v), setAlarm: at => saved.set("alarm", at)
+  } }, env);
+  env.MOTION_TOPOLOGY = { getByName: () => topology };
   async function wake(owner) {
     const name = "motion-" + owner;
     const storage = stores.get(owner) || { async get(k) { return this[k]; }, async delete(k) { delete this[k]; },
@@ -71,13 +76,31 @@ async function network(t) {
     return node;
   }
   t.after(async () => {
-    for (const node of nodes.values()) await node.abort(epoch);
+    for (const node of nodes.values()) await node.abort(node.stats().epoch ?? epoch);
     globalThis.Response = original;
     if (previous) globalThis.WebSocketPair = previous;
     else delete globalThis.WebSocketPair;
   });
   return { a: await wake(1), b: await wake(2), members, control, pairs, wake, directory, stores };
 }
+
+test("contract: socket homes share one epoch and a delayed recovery cannot replace its successor", async t => {
+  const { control, members, directory } = await network(t);
+  for (const p of members) Object.assign(p, { home: p.id, login: "actor" + p.id, display: "player", body: "actor" + p.id });
+  const first = await Promise.all(Array.from({ length: 32 }, () => control.shared()));
+  assert.ok(first.every(x => x.ok && x.epoch === first[0].epoch));
+  assert.equal(first[0].profiles.length, 2);
+  assert.ok(!JSON.stringify(first[0]).includes(members[0].session));
+  assert.equal((await control.shared()).epoch, first[0].epoch);
+  const recovered = await control.shared(first[0].epoch);
+  assert.ok(recovered.epoch > first[0].epoch);
+  assert.equal((await control.shared(first[0].epoch)).epoch, recovered.epoch);
+  members.pop();
+  directory.revision++;
+  assert.deepEqual((await control.shared()).owners, [1]);
+  assert.deepEqual(await control.drained(2), { ok: true, active: false, incoming: 0, outgoing: 0 });
+  assert.equal((await control.drained(1)).active, true);
+});
 
 test("rule: no public upgrades, mixed audiences, repeated edges or partially installed epochs", async t => {
   const { a, b, control, members, stores, directory } = await network(t);
