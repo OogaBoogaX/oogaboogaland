@@ -531,12 +531,99 @@ npx wrangler d1 execute oogaboogaland --remote --command \
 
 `/inspect` is a live view of the Worker's Durable Objects for the accounts the `INSPECTOR_IDS` secret names (numeric GitHub ids, comma-separated, read as `STUDIO_HOST_IDS` is: one malformed value lets nobody in). To everyone else, signed in or not, the page and its feed (`/api/inspect/ws`) are a 404. With the secret unset the whole thing is off: no object reports anything and the room's welcome does not advertise it.
 
-- **Who reports.** The island's `Room`, each hosted game's `GameHost`, Ooga Chat's `Audience`, and the Worker itself for a rate limiter's refusal (`Worker : edge`, at most one report every two seconds per isolate). Each reports to one `Inspector` object (`worker/src/inspector.js`) by a fire-and-forget RPC (`worker/src/inspect-report.js`): events on the next microtask, and its state with the counts since its last report at most once a second while someone has the page open and every four minutes otherwise (each report wakes the Inspector), riding the snapshots, sweeps and game ticks it already runs; opening the page asks every object heard from in the last five minutes for its detail at once. Cloudflare has no call that lists running objects, their sockets or their SFU sessions, so this is the app's own view; sleep is inferred from a constructor running.
-- **What a room's card shows.** Players against the room's 32, sockets, players per zone, in the hub, hidden tabs, driving, the NPC host and its followers, who speaks and listens, pulled voices against the 64 a listener may hold, voice cleanup against its 64, doors, the next alarm; messages in and out a second against the object's soft limit of about 1,000 (out counts every message the room sends, to players and Ooga Chat members, with its size: a binary frame in bytes, a text one in UTF-16 units, so emoji and other non-ASCII text read a little under their UTF-8 bytes; since #706 (merged 2026-11-15) it includes the NPC frames relayed and every message to Ooga Chat members, which it missed before, so readings from before that deploy are not comparable), snapshots against 15 Hz with how late the snapshot timer fired (the room's one sign of being too busy), NPC frames in from the host and relayed out with their bytes, SFU calls with their latency and failures, voice requests refused, and while watched the largest socket attachment against Cloudflare's 16 KB. While the page is open it also gets one row per player, grouped by zone: login, Ooga, hub, tab, voice, muted, how many voices they hear, connected since, last heard. No positions, chat, tokens, session descriptions or SFU ids.
+- **Who reports.** Each `Room` (including the aquarium and private copies), each hosted game's `GameHost`, Ooga Chat's `Audience`, and the Worker itself for a rate limiter's refusal (`Worker : edge`, at most one report every two seconds per isolate). Each reports to one `Inspector` object (`worker/src/inspector.js`) by a fire-and-forget RPC (`worker/src/inspect-report.js`): events on the next microtask, and its state with the counts since its last report at most once a second while someone has the page open and every four minutes otherwise (each report wakes the Inspector), riding the snapshots, sweeps and game ticks it already runs; opening the page asks every object heard from in the last five minutes for its detail at once. Cloudflare has no call that lists running objects, their sockets or their SFU sessions, so this is the app's own view; sleep is inferred from a constructor running.
+- **Room players by zone.** Each Room has its own section by object key, sample time, age and build. An empty Room, missing detail and a stale report are shown separately. A delayed report with an older sample time keeps its log lines without replacing the newer state. The tiles count each account ID once across non-stale Room reports. Reports can arrive at different times, so these are observations across Rooms without a shared revision. Missing detail in a populated Room leaves the account count unknown. Connected accounts exclude holds. Room accounts include them. Room sockets, game sockets and Room voice records are separate counts.
+- **Admission.** For a new account the bar uses every player record, including holds, plus the unexpired traveller seats at sample time. A returning traveller can use their own seat. Expired reservations are shown separately without triggering cleanup. A routing join is one account with an upgrade in progress on the island, which reserves no seat. The socket remainder after connected players and Commons members includes both closing sockets and upgrades awaiting admission.
+- **Watched totals.** Each Room accumulates counts during its current continuous watch, starting again on a new watch or a wake. The detailed counters stop with the existing watch lease. No new timer or alarm runs. Inbound counts and UTF-8 or binary payload bytes use fixed message types, grouping community and binary traffic, rejections and less common types. Outbound totals include successful sends to all recipients before compression. State sends count each successful snapshot delivery to a socket once, including tiered and private groups. Attachment size uses the current connected player's UTF-8 JSON representation as an estimate of serialized size.
+- **Timing and churn.** Flush lateness uses nearest-rank p50, p95 and p99 over at most the latest 256 flush timers. The pose figures count distinct records changed since a flush, the peak count, time from the first change until flush, overwrites on the same record, and refusals at the pose rate and movement checks. They measure server scheduling, leaving transport queue depth and browser receive time unknown. The same watch counts joins, holds, resumes, leaves and full refusals. Player checks count attempts and failures of the existing D1 player lookup in the sweep. A lookup attempt gives neither rows billed nor a measure of other database work. Use Cloudflare metrics for billing and CPU.
+- **What a room's card shows.** Players against the Room's configured seat limit, sockets, players per zone, in the hub, hidden tabs, driving, the NPC host and its followers, who speaks and listens, pulled voices and cleanup against their active limits (normally 64 each), doors, the next alarm; messages in and out a second against the object's soft limit of about 1,000 (out counts every message the room sends, to players and Ooga Chat members, with its size: a binary frame in bytes, a text one in UTF-16 units, so emoji and other non-ASCII text read a little under their UTF-8 bytes; since #706 (merged 2026-11-15) it includes the NPC frames relayed and every message to Ooga Chat members, which it missed before, so readings from before that deploy are not comparable), snapshots against 15 Hz with how late the snapshot timer fired (the room's one sign of being too busy), NPC frames in from the host and relayed out with their bytes, SFU calls with their latency and failures, voice requests refused, and while watched the largest socket attachment against Cloudflare's 16 KB. While the page is open it also gets one row per player, grouped by zone: login, Ooga, hub, tab, voice, muted, how many voices they hear, connected since, last heard. No positions, chat, tokens, session descriptions or SFU ids.
 - **The log.** Joins (and a newer tab replacing an older), a full room, every drop with its reason (`closed`, `error`, `failed`, `protocol`, `replaced`, `revoked`, `stale`), the close code, whether it was clean and the close's own reason, the zone, how long they were on and how long since the room last heard them, and whether they were in voice; zone and tab changes; NPC host changes; a voice operation the SFU failed (its HTTP status and error code, never the session), refused or restarted; a rate limiter's refusal; a fault (`error`): a message or deferred attachment save whose handling threw, which closes that socket alone with 1011 (`failed`) and leaves the page free to reconnect, a step of a departure that threw (the rest still run, so the others always hear the leave, a new NPC host and their voice lists), or a stored key whose value fails explicit validation as the room wakes, dropped and its default used (failed writes and unexpected restore-handler errors leave the saved value in storage, and a read that fails resets the object, as it always did, so no default is saved over it); each is counted (`errors`) and written once to the Worker's log by where it failed, never what the message said; an object waking with fewer sockets than it last reported (named a restart for a new version when the Worker's version changed). Three or more drops within two seconds are marked a mass drop.
 - **The page's side.** While the room advertises `inspect-v1`, a signed-in page closes its socket with why (`paused`, `heartbeat`, `signout`, `kicked`, `socket`), and after it rejoins sends one `back` message: that reason, the close code its browser saw and how long it was out. A voice restart's `leave` says whether the connection `failed` or stayed `disconnected`. A drop over the network usually reaches the room as `closed 1006, not clean` with nothing else; the `back` line is what says the page saw a heartbeat timeout or a closed socket, and for how long.
 - **What is kept.** The Inspector keeps each object's last row and the last 500 log lines in its own SQLite storage for 24 hours at most, whether or not anyone watches: logins and numeric ids of signed-in players, zones, close codes and reasons, and timings. Rows whose object was busy and went quiet for five minutes are marked stale; others are dropped a day after their last report. Delayed log events expire by their event time even when reports arrive out of order, and an open inspector page removes expired lines too.
 - **What it costs.** One Durable Object request per report ($0.15 a million past the plan's allowance): about one a second per busy object while someone watches, one a minute otherwise. Viewers' pings are answered without waking the Inspector. Opening the page asks each object heard from in the last two minutes for its detail at once, which wakes a sleeping one once. CPU, memory and billing are on the Cloudflare dashboard's Durable Objects metrics.
+
+On staging the private Inspector offers **Read owner counts** when the enabled site roster or a private
+`MOVEMENT_CONTROL` binding exists. The button reads the last completed directory revision and the outside
+pilot’s seat totals independently. Each service can be disabled, unavailable or inconsistent without zeroing
+the other. Transfers in the roster are display entries. Pending destinations in movement consume seats.
+At most one read per operation runs together, and viewers share the result for five seconds while the Inspector
+stays awake. No polling, new storage, public map fields or new deployment bindings are added.
+
+The five staging destinations each retain one Room for admissions and gameplay.
+An enabled Room reports its own capacity and occupancy, door and lock counts, and
+optional motion delivery totals since wake. The admission bar includes arrivals
+only when they consume a new seat. Numbered island homes retain 32 seats.
+While watched, a staging venue can report up to 1,000 player rows. Lowering the cap
+keeps existing occupants visible and identifies excess seats.
+The Inspector accepts the same bounded player fields as smaller Rooms, rejects
+duplicate accounts within one extended list and leaves incomplete totals unknown.
+Other report arrays retain their existing bounds.
+
+An enlarged staging venue also counts physical sends and UTF-8 or binary payload
+bytes since wake, even with no viewer. The private operations read and card separate
+welcomes, individual join, body, zone and leave messages, venue roster batches, site
+roster messages and voice controls. Each recipient counts, including recipients of
+the same serialized string. Failed sends to real sockets are separate. A welcome
+that contains an older inline roster counts only as a welcome. Totals include other
+messages. Voice signaling excludes media traffic. No payloads, new identifiers,
+writes or timers are needed to maintain these counters.
+
+The directory can list the original island, 32 named island homes, aquarium, casino, Timechain Sphere, studio and arcade.
+In partitioned or drain mode, a separate socket seat read checks all 32 homes against the
+authoritative total. It uses the private movement service once and never polls the individual
+Rooms. A socket can remain at its home after its movement owner changes. Neither tally is
+a replacement for the roster's distinct account count.
+
+The same movement read can include density balancing. The private page shows occupied
+movement owners out of up to 64, the placement limit, empty owners within that
+limit and seats draining above it. Empty owners can still be cooling down.
+The page also lists
+moves, repairs, overflows, and each owner's decision, peak pressure ratio and sample age at read time.
+The ratio comes from the movement controller. A missing sample is distinct from an explicit unknown
+decision. Invalid samples suppress the balancing section's figures while valid seat counts stay visible.
+Each service has a three-second reply deadline. A timed-out service is labelled separately even when
+the other one answers, and late replies cannot overwrite the result.
+
+The staging Room card also shows recovery when the corresponding pilot is enabled. The admission
+bar counts a pending arrival only when it consumes an extra seat. Reconnects and returning travellers
+reuse their existing seats. Upgrades in progress and pending source releases are shown separately.
+Arrival attempts count upgrades carrying a crossing key. Recoveries count those reclaiming an existing
+destination. Release confirmations count successful checks after a failed release reply. Conflicts
+and errors include ordinary upgrades using the same reservation path. These totals reset on wake.
+
+For the roster, the card shows revision, readiness, checks, accepted repair requests and outage notices
+since wake. The owner read compares each relay's sampled revision with the directory. An earlier or
+later sample can be ordinary timing skew. Review sample times before inferring a lost update. Reading
+these counters cannot trigger a resync or release a seat. No recovery key or reservation list is reported.
+
+When the staging island uses `MOVEMENT_HOST=partitioned`, a named socket home
+(`island:1` to `island:32`) can opt into renewal pressure with `ISLAND_PRESSURE_LIMITS`.
+Supply a JSON string with six positive numbers chosen from an approved baseline.
+`incomingBytesPerSecond` and `outgoingBytesPerSecond` cover application payloads before
+compression, including sends to each recipient. `tickLateMs` covers the worst flush delay,
+`pendingPoses` the largest distinct queue, and `snapshotAgeMs` the longest wait until flush
+or sampling. These measure the Room queue only. `cpuMsPerSecond` is the budget for externally
+measured CPU delivered to the private `reportIslandCpu({owner, at, cpuMsPerSecond})` RPC.
+The private Inspector binding also accepts `reportIslandUsage({startMs, endMs, owners})`.
+Pass disjoint one-to-five-second provider windows, each with numeric `owner`, `requests`,
+`cpuMs`, `wallMs`, `durationGBs`, `errors`, `rowsRead` and `rowsWritten`. Include only
+already active physical homes. The adapter checks the complete window before addressing
+up to four homes at once. Only the CPU rate feeds placement. Unreported homes remain
+unknown. No provider credentials, delivery service or budgets are enabled here. Missing, stale, future and replayed CPU
+readings cannot establish spare capacity. The card labels missing CPU explicitly.
+
+Each renewal samples one to five seconds of aggregate activity on its own physical socket
+home, even when nobody watches. A different movement owner receives no attribution.
+No sample survives a wake, establishes reserve capacity after a long pause or adds a timer.
+`islandOperations()` is a private staging read of socket, seat, upgrade and cleanup counts,
+the last fresh sample and the drain flag, also available while `MOVEMENT_HOST=drain`.
+Do not infer that one empty home means the entire island has drained. Enabled public
+venues report their own admission state. A global drain applies to all. In partitioned
+mode the comma-separated names in `DESTINATION_DRAIN` stop new arrivals selectively.
+A same-place reconnect may still arrive. Check actual occupancy as well as the flag.
+The physical home also reports `inputBatches` and `frameWrites` from acknowledged motion
+writes when available. Deltas may undercount dropped responses or reset on wake. Use
+provider row counts for billing.
 
 ## Capturing a brief player dropout
 
@@ -584,3 +671,36 @@ The capture is off by default. It keeps only the latest 64 lifecycle/presence ev
 - If presence remains stable, inspect scene visibility, frame time and console errors. If only audio cuts out, also inspect `BL.voice.inspect()`, hearing range and microphone/receive state. This room capture does not measure WebRTC packet loss, render culling or network RTT.
 
 Record both clients' exact event time, deployed build, browser/OS and whether the avatar, Online Oogas entry, audio or all three disappeared. Correlate with deployment history and operator logs. Ordinary [Durable Object hibernation](https://developers.cloudflare.com/durable-objects/best-practices/websockets/) preserves connections, whereas [Cloudflare network updates](https://developers.cloudflare.com/network/websockets/) can terminate WebSockets. A captured reconnect identifies a recovery path; its underlying cause still needs evidence. Do not deploy or reload an active player's session merely to collect this information.
+
+## Private device and fixture diagnostics
+
+`scripts/island-diagnostics.mjs` runs only in a trusted operator host. No new
+page script, upload, query parameter or Inspector route can retrieve these data.
+For a consenting device on a private debug build, call `deviceWindow(__ooga, labels)`.
+Provide a short model label, browser version, power mode, network profile,
+build ID, layout and an approved long-frame budget in milliseconds as
+`device`, `browser`, `power`, `network`, `build`, `layout`, `longFrameMs`, plus
+the unsigned `seed`. Exclude serial numbers and account names. Call
+`frame(timestamp)` from the operator's animation-frame callback and stop
+that callback before leaving. Sample presentation and verified audio at
+operator intervals with `sample({ full, reduced, symbolic, disconnects,
+receivedStreams, missingSignals, forbiddenSignals, oldestPoseMs })`.
+Use actual counts from the test client. Leave a run incomplete if counters
+are missing. The collector reads the game's instance-buffer sizes when
+available. These are partial memory counts. It does not read a media stream.
+
+`read()` reports one-millisecond upper bounds for draw-interval percentiles,
+the exact worst interval, long and missed frame counts and independent peaks.
+Percentiles over five seconds are unavailable. Discard incomplete, hidden-tab
+or missed-frame samples for threshold decisions and retain the failure reason.
+
+In the isolated #1494 host, `await syntheticView(env, run, players)` reads
+only the numbered fixture Rooms on demand. Use `plotSynthetic(ctx, frame,
+{ x, z, radius })` on a private canvas. The circle marks the workload area,
+rings mark holds and larger dots mark crossings. Colour marks socket home
+in the fixed profile. In the private partitioned profile supply `CROWD_RUN`
+matching the run ID. The collector scans all 32 numbered homes, reports the
+current movement owner and colours by that owner. Grey means no confirmed
+assignment. Homes and owners may differ and have no geographic borders. The plot omits other zones and fixtures without accepted
+poses. Clear the canvas on close or a missed read. Never store frames,
+include them in reports or bridge the fixture namespace to island routes.

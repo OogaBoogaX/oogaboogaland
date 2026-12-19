@@ -11,6 +11,9 @@ import { sha256Hex } from "../src/crypto.js";
 import { getPlayer } from "../src/db.js";
 import { listed, listedIds } from "../src/allowlist.js";
 import { inspectorAllowed, inspectorOn, inspectReporter, INSPECT_FEATURE } from "../src/inspect-report.js";
+import { roomMetrics, islandPressure } from "../src/inspect-room.js";
+import { canInspectOwners, deliverUsage, inspectOwners } from "../src/inspect-owners.js";
+import { AWAY_MS } from "../src/room-copy.js";
 import { absorb, cleanReport, KEEP_MS, LOG_KEEP, nextAlarm, expiredEvents, STALE_MS, sweep } from "../src/inspector-logic.js";
 import { routeFixture } from "./routes.mjs";
 
@@ -42,6 +45,7 @@ test("a reporter switched off sends nothing and costs nothing", async () => {
   const INSPECTOR = binding(), waited = [];
   const r = inspectReporter({ waitUntil: (p) => waited.push(p) }, { INSPECTOR }, "Room", () => "island", () => { throw new Error("state read while off"); });
   assert.equal(r.on, false);
+  assert.equal(r.meter, null);
   r.woke(3); r.event("join", { id: 1, login: "a" }); r.count("in"); r.peak("late", 9); r.tick(); r.watch(Date.now() + 1000);
   await flush();
   assert.equal(INSPECTOR.reports.length, 0);
@@ -66,6 +70,35 @@ test("a reporter batches events into one report, and sends its rows once someone
   assert.deepEqual(details, [false, true]);
   assert.equal(second.events.length, 0);
   assert.equal(second.wake, null);
+  assert.ok(r.meter, "Room detail starts when the Inspector acknowledges a viewer");
+});
+
+test("a late Inspector RPC keeps the log but cannot replace or refresh a newer sample from the same Room", () => {
+  const sample = (at, players) => cleanReport({ cls: "Room", name: "island", at, state: { status: "live", players },
+    events: [{ kind: "join", at }] });
+  const { row } = absorb(null, sample(110, 2), 130);
+  const late = absorb(row, sample(100, 1), 140);
+  assert.equal(late.row, row);
+  assert.equal(late.events[0].at, 100);
+  assert.equal(absorb(row, sample(110, 3), 150).row.state.players, 3, "a timestamp is not a unique report id");
+});
+
+test("watched detail bounds tick samples and message labels, counts bytes and never includes message bodies", () => {
+  const meter = roomMetrics(1), text = "🔊 私 é \ud800";
+  for (let i = 0; i < 300; i++) meter.incoming("untrusted" + i, text);
+  meter.incoming("binary", new ArrayBuffer(16));
+  const p = {};
+  meter.pose(p, 900); meter.pose(p, 901); meter.pose({}, 910);
+  for (let i = 0; i < 300; i++) meter.tick(1000 + i, 1000);
+  const report = () => cleanReport({ cls: "Room", name: "test", state: { sample: meter.report() } }).state.sample;
+  const s = report();
+  assert.deepEqual(s.bytes, { other: 300 * Buffer.byteLength(text), binary: 16 });
+  assert.deepEqual([s.highWater, s.pending, s.waited, s.coalesced], [2, 0, 100, 1]);
+  assert.deepEqual([s.samples, s.ticks, s.p50, s.p95, s.p99], [256, 300, 171, 287, 297]);
+  meter.tick(2000, 1999);
+  assert.equal(report().ticks, 301);
+  assert.equal(s.ticks, 300);
+  assert.doesNotMatch(JSON.stringify(s), /untrusted|私/);
 });
 
 test("reports are bounded at the Inspector's door", () => {
@@ -114,7 +147,7 @@ test("busy rows go stale after five quiet minutes, the rest leave after a day, a
 });
 
 // The real room, as doorway.test.mjs runs it, with the inspector on.
-const roomHost = ({ sfu = null, inspector = true, env = {} } = {}) => {
+const roomHost = ({ name = "island", sfu = null, inspector = true, env = {} } = {}) => {
   let now = 100000;
   const accepted = [];
   const socket = () => ({
@@ -145,9 +178,10 @@ const roomHost = ({ sfu = null, inspector = true, env = {} } = {}) => {
   };
   runInNewContext(source, context);
   const stored = new Map(), INSPECTOR = binding();
+  let ready;
   const ctx = {
-    id: { name: "island" }, waitUntil: () => {},
-    setWebSocketAutoResponse() {}, blockConcurrencyWhile: (fn) => fn(), acceptWebSocket: (ws) => accepted.push(ws),
+    id: { name }, waitUntil: () => {},
+    setWebSocketAutoResponse() {}, blockConcurrencyWhile: (fn) => ready = fn(), acceptWebSocket: (ws) => accepted.push(ws),
     getWebSockets: () => accepted.filter((ws) => !ws.closed), getWebSocketAutoResponseTimestamp: () => null,
     storage: {
       get: async (key) => Array.isArray(key) ? new Map(key.filter((k) => stored.has(k)).map((k) => [k, stored.get(k)])) : stored.get(key),
@@ -162,8 +196,75 @@ const roomHost = ({ sfu = null, inspector = true, env = {} } = {}) => {
   };
   const events = () => INSPECTOR.reports.flatMap((r) => r.events);
   const counters = () => INSPECTOR.reports.reduce((sum, r) => { for (const [k, n] of Object.entries(r.counters)) sum[k] = (sum[k] || 0) + n; return sum; }, {});
-  return { room, join, events, counters, accepted, INSPECTOR, advance: (ms) => { now += ms; } };
+  return { room, ready, join, events, counters, accepted, INSPECTOR, advance: (ms) => { now += ms; } };
 };
+
+const pressureEnv = { ENVIRONMENT: "staging", MOVEMENT_HOST: "partitioned",
+  ISLAND_PRESSURE_LIMITS: JSON.stringify({ cpuMsPerSecond: 100, tickLateMs: 10, incomingBytesPerSecond: 1000,
+    outgoingBytesPerSecond: 1000, pendingPoses: 2, snapshotAgeMs: 200 }) };
+
+test("contract: physical home pressure spans renewals without a viewer or detail retention", async () => {
+  const { room, join, advance, INSPECTOR } = roomHost({ inspector: false, name: "island:12", env: pressureEnv });
+  const ws = await join(8, "a");
+  const message = JSON.stringify({ t: "visible", on: true });
+  room.webSocketMessage(ws, message);
+  assert.equal(room.motionPressure(12), undefined);
+  advance(3000);
+  assert.equal(room.motionPressure(1), undefined);
+  const first = room.motionPressure(12);
+  assert.equal(first.cpu, null);
+  assert.equal(first.partial, true);
+  assert.equal(first.incoming, message.length / 3 / 1000);
+  assert.ok(first.outgoing > 0);
+  const old = room.motion;
+  room.motion = { stats: () => ({ inputBatches: 3, frameWrites: 3, player: 42 }) };
+  const ops = room.islandOperations();
+  room.motion = old;
+  assert.equal(ops.inputBatches, 3);
+  assert.equal(ops.frameWrites, 3);
+  assert.equal(ops.connected, 1);
+  assert.equal(ops.home, 12);
+  assert.doesNotMatch(JSON.stringify(ops), /login|session|body|message|player/);
+  assert.equal(room.inspectState(false).pressure, first);
+  assert.equal(room.inspectState(false).sample, undefined);
+  assert.equal(INSPECTOR.reports.length, 0);
+  const cpu = { owner: 12, at: 103000, cpuMsPerSecond: 95 };
+  for (const change of [{ owner: 1 }, { at: 103001 }, { at: 97000 }, { cpuMsPerSecond: -1 }])
+    assert.equal(room.reportIslandCpu({ ...cpu, ...change }), false);
+  assert.equal(room.reportIslandCpu(cpu), true);
+  assert.equal(room.reportIslandCpu(cpu), false);
+  advance(3000);
+  const full = room.motionPressure(12);
+  assert.equal(full.cpu, .95);
+  assert.equal(full.partial, false);
+  assert.equal(full.incoming, 0);
+  advance(3000);
+  assert.equal(room.motionPressure(12).cpu, null);
+  advance(6000);
+  assert.equal(room.islandOperations().pressure, undefined);
+  assert.equal(room.motionPressure(12), undefined);
+});
+
+test("rule: valid named staging homes alone can sample pose backlog and late flushes", () => {
+  for (const name of ["island", "island:00", "island:33", "chat:9", "emberden-aquarium"])
+    assert.equal(islandPressure(pressureEnv, name, 0), null);
+  for (const change of [{ ENVIRONMENT: "production" }, { MOVEMENT_HOST: "drain" },
+    { ISLAND_PRESSURE_LIMITS: "{}" }, { ISLAND_PRESSURE_LIMITS: "{" }])
+    assert.equal(islandPressure({ ...pressureEnv, ...change }, "island:1", 0), null);
+  const meter = islandPressure(pressureEnv, "island:32", 0), p = {};
+  meter.pose(p, 120);
+  meter.pose(p, 140);
+  meter.tick(270, 250);
+  meter.pose(p, 800);
+  meter.pose({}, 810);
+  const first = meter.sample(32, 1000);
+  assert.equal(first.backlog, 1);
+  assert.equal(first.snapshotAge, 1);
+  assert.equal(first.tickLate, 2);
+  assert.equal(meter.sample(32, 2000).snapshotAge, 6);
+  meter.cancel();
+  assert.equal(meter.sample(32, 3000).snapshotAge, 0);
+});
 
 test("the room tells the inspector who joined, moved and dropped, with what the close said", async () => {
   const { room, join, events, advance } = roomHost();
@@ -184,6 +285,56 @@ test("the room tells the inspector who joined, moved and dropped, with what the 
   assert.deepEqual([held.login, held.fields.code, held.fields.clean, held.fields.zone, held.fields.on], ["a", 1006, false, "factory", 65000]);
   const [left] = lines.filter((e) => e.kind === "leave");
   assert.deepEqual([left.login, left.fields.code, left.fields.said, left.fields.clean], ["b", 1000, "paused", true]);
+});
+
+test("watching counts the Room's real state fan-out, held seats and unexpired travel seats without running a sweep", async () => {
+  const { room, join, INSPECTOR } = roomHost();
+  const a = await join(1, "a"), b = await join(2, "b");
+  await flush();
+  assert.equal(room.inspect.meter, null);
+  room.inspectWatch(Date.now() + 60000);
+  const msg = JSON.stringify({ t: "visible", on: false });
+  room.webSocketMessage(a, msg);
+  room.dirty = true;
+  room.snapshot();
+  const frames = [a, b].map((ws) => ws.sent.find((m) => m.t === "state"));
+  b.closed = { code: 1006 };
+  room.webSocketClose(b, 1006, "", false);
+  room.away.set(3, { at: 100000 - AWAY_MS });
+  room.away.set(4, { at: 100000 - AWAY_MS - 1 });
+  await flush();
+  const { sample, seats, rows } = cleanReport(INSPECTOR.reports.at(-1)).state;
+  assert.equal(sample.bytes.visible, Buffer.byteLength(msg));
+  assert.equal(sample.holds, 1);
+  assert.equal(sample.snapshots, 2);
+  assert.equal(sample.snapshotBytes, frames.reduce((n, frame) => n + Buffer.byteLength(JSON.stringify(frame)), 0));
+  assert.deepEqual([seats.connected, seats.held, seats.reserved, seats.expired, seats.occupied], [1, 1, 1, 1, 3]);
+  assert.equal(rows.find((r) => r.id === 2).held, true);
+  assert.equal(room.away.size, 2, "viewing must not release or persist any seat");
+  assert.equal(room.inspect.meter, null, "the next answer ended the watch");
+  assert.equal(room.inspectState(false).sample, undefined);
+});
+
+test("contract: private recovery totals count only new reservations and expose no keys or roster contents", async () => {
+  const { room, join } = roomHost({ env: { ENVIRONMENT: "staging" } });
+  await join(1, "a");
+  room.away.set(2, { at: 100000 - AWAY_MS });
+  room.away.set(3, { at: 100000 - AWAY_MS - 1 });
+  room.arrivals = new Set([1, 2, 3, 4]);
+  room.departures = new Map([[5, "private-departure"]]);
+  room.crossings = { attempts: 6, recovered: 2, reconciled: 1, conflicts: 1, failed: 0, key: "private-arrival" };
+  room.roster = { changed() {}, view() { assert.fail("a report must not ask the browser to resync"); },
+    summary: () => ({ revision: 11, ready: true, checks: 2, repairs: 1, outages: 0, epoch: "private-epoch" }) };
+  const state = cleanReport({ cls: "Room", name: "island", state: room.inspectState(false) }).state;
+  assert.equal(state.seats.occupied, 4);
+  assert.deepEqual(state.crossing, { attempts: 6, recovered: 2, reconciled: 1, conflicts: 1, failed: 0,
+    pending: 2, upgrading: 4, releasing: 1 });
+  assert.deepEqual(state.relay, { revision: 11, ready: true, checks: 2, repairs: 1, outages: 0 });
+  assert.equal(room.away.size, 2);
+  assert.doesNotMatch(JSON.stringify(state), /private|ticket|session|resumeKey/);
+  room.env.ENVIRONMENT = "production";
+  assert.equal(room.inspectState(false).crossing, undefined);
+  assert.equal(room.inspectState(false).relay, undefined);
 });
 
 test("the room counts every message it sends, NPC frames on counters of their own", async () => {
@@ -303,12 +454,200 @@ const inspectorHost = (db = new DatabaseSync(":memory:"), env = {}) => {
   }
   const source = readFileSync(new URL("../src/inspector.js", import.meta.url), "utf8")
     .replace(/import\s+[\s\S]*?from\s+"[^"]+";/g, "").replace("export class Inspector", "class Inspector") + "\nglobalThis.Inspector = Inspector;";
-  const context = { inspectorAllowed, LIMITS: {}, RECENT_MS: 120000, WATCH_MS: 90000, absorb, cleanReport, nextAlarm, expiredEvents, sweep,
+  const context = { inspectorAllowed, canInspectOwners, deliverUsage, inspectOwners, LIMITS: {}, RECENT_MS: 120000, WATCH_MS: 90000, absorb, cleanReport, nextAlarm, expiredEvents, sweep,
     DurableObject: class { constructor(c, e) { this.ctx = c; this.env = e; } }, WebSocketPair, WebSocketRequestResponsePair: class {}, Response, JSON, Date, Map, Set, Number, setTimeout, clearTimeout };
   runInNewContext(source, context);
   const envFull = { INSPECTOR: {}, INSPECTOR_IDS: "1", ...env };
   return { db, sockets, object: new context.Inspector(ctx, envFull), env: envFull, alarm: () => alarm };
 };
+
+test("staging owner reads coalesce, project only aggregate counts and recheck viewer permission after the RPC", async () => {
+  const gate = Promise.withResolvers();
+  let calls = 0;
+  const env = { ENVIRONMENT: "staging", SITE_ROSTER_ENABLED: "1",
+    ROSTER: { getByName: () => ({ inspectorSummary: () => { calls++; return gate.promise; } }) },
+    MOVEMENT_CONTROL: { command: async q => ({ ok: q.op === "counts", owners: [
+      { owner: 1, active: 1, held: 2, returning: 3, pending: 4, seats: 10, session: "private" }] }) } };
+  const h = inspectorHost(undefined, env);
+  for (let i = 0; i < 2; i++) await h.object.fetch({ headers: new Headers({ upgrade: "websocket", "x-viewer-id": "1" }) });
+  const [a, b] = h.sockets;
+  assert.equal(calls, 0);
+  const reads = [a, b].map(ws => h.object.webSocketMessage(ws, "owner-counts"));
+  b.store.id = 9;
+  gate.resolve({ revision: 11, at: 400, accounts: 3, chatOnline: 8, status: "ready", owners: [
+    { name: "island", sampled: 123, connected: 2, held: 1, pending: 0, players: ["private"] }] });
+  await Promise.all(reads);
+  await h.object.webSocketMessage(a, "owner-counts");
+  assert.equal(calls, 1);
+  assert.equal(b.closed.code, 4000);
+  assert.equal(b.sent.length, 1);
+  assert.equal(a.sent.at(-1).counts.movement.owners[0].seats, 10);
+  assert.equal(a.sent.at(-1).counts.roster.revision, 11);
+  assert.doesNotMatch(JSON.stringify(a.sent), /private/);
+  const bad = await inspectOwners({ ...env, ROSTER: { getByName() { throw new Error("reset"); } },
+    MOVEMENT_CONTROL: { command: () => ({ ok: true, owners: [{ owner: 1, active: 1, held: 0, returning: 0, pending: 1, seats: 1 }] }) } });
+  assert.equal(bad.roster.status, "unavailable");
+  assert.equal(bad.movement.status, "inconsistent");
+  assert.equal(canInspectOwners({ ...env, ENVIRONMENT: "production" }), false);
+});
+
+test("contract: balancing is aggregate only and invalid pressure samples cannot hide the movement seats", async () => {
+  const owner = { owner: 1, active: 2, held: 0, returning: 0, pending: 1, seats: 3 };
+  const sample = { owner: 1, at: Date.now(), peak: 1.2, decision: "split", id: 321, session: "private" };
+  const read = async owners => (await inspectOwners({ ENVIRONMENT: "staging", MOVEMENT_CONTROL: { command: () => ({
+    ok: true, owners: [owner], balancing: { enabled: true, limit: 32, moves: 3, repairs: 1, overflows: 0, owners, debug: "private" }
+  }) } })).movement;
+  const good = await read([sample]);
+  assert.equal(good.balancing.owners[0].decision, "split");
+  assert.equal(good.balancing.repairs, 1);
+  assert.doesNotMatch(JSON.stringify(good), /private|"id"/);
+  assert.equal((await read([])).balancing.status, "ready");
+  const pool = Array.from({ length: 64 }, (_, i) => ({ ...owner, owner: i + 1 }));
+  const expanded = async target => (await inspectOwners({ ENVIRONMENT: "staging", MOVEMENT_CONTROL: { command: () => ({
+    ok: true, owners: pool, balancing: { enabled: true, limit: 64, target, moves: 1, repairs: 0, overflows: 0,
+      owners: [{ ...sample, owner: 64 }] }
+  }) } })).movement;
+  assert.equal((await expanded(48)).balancing.target, 48);
+  assert.equal((await expanded(65)).balancing.status, "unavailable");
+  pool.push({ ...owner, owner: 65 });
+  assert.equal((await expanded(48)).status, "unavailable");
+  for (const rows of [[sample, sample], [{ ...sample, peak: Infinity }], [{ ...sample, owner: 2 }], [{ ...sample, decision: "secret" }]]) {
+    const result = await read(rows);
+    assert.equal(result.balancing.status, "unavailable");
+    assert.deepEqual(result.owners, [owner]);
+  }
+});
+
+test("contract: private provider windows feed measured CPU per socket home without leaking provider fields", async () => {
+  const at = Date.now(), sent = [];
+  const env = { ...pressureEnv, ROOM: { getByName: name => ({
+    reportIslandCpu(sample) { sent.push({ name, sample }); return sample.owner !== 32; }
+  }) } };
+  const first = { owner: 1, requests: 9, cpuMs: 400, wallMs: 500, durationGBs: 0.3, errors: 0,
+    rowsRead: 8, rowsWritten: 2, privateField: "secret" };
+  const data = { startMs: at - 2000, endMs: at, owners: [first, { ...first, owner: 32 }] };
+  for (const invalid of [{ endMs: at + 5000 }, { endMs: at - 6000 }, { owners: [first, first] },
+    { owners: [first, { ...first, owner: 33 }] }, { owners: [{ ...first, cpuMs: undefined }] }])
+    assert.equal((await deliverUsage(env, { ...data, ...invalid })).status, "unavailable");
+  assert.equal((await deliverUsage({ ...env, ENVIRONMENT: "production" }, data)).status, "disabled");
+  assert.equal(sent.length, 0);
+  const inspector = inspectorHost(undefined, env).object;
+  assert.deepEqual(await inspector.reportIslandUsage(data), { status: "partial", accepted: 1, expected: 2 });
+  assert.equal(sent[0].name, "island:1");
+  assert.equal(sent[0].sample.cpuMsPerSecond, 200);
+  assert.doesNotMatch(JSON.stringify(sent), /secret/);
+  const meter = islandPressure(env, "island:1", data.startMs);
+  assert.ok(meter.ingest(sent[0].sample, at));
+  assert.equal(meter.ingest({ ...sent[0].sample, at: at + 1 }, at + 1), false, "overlapping intervals");
+  assert.equal(meter.sample(1, at).cpu, 2);
+});
+
+test("contract: an unwatched high-capacity venue counts every serialized roster or voice send and only its bytes", async () => {
+  const env = { ENVIRONMENT: "staging", DESTINATION_ADMISSION: "1", DESTINATION_CAPACITY: "200",
+    MOVEMENT_HOST: "partitioned", DESTINATION_ARCADE: "1" };
+  const { room, ready } = roomHost({ name: "arcade", env, inspector: false });
+  await ready;
+  const baseline = room.islandOperations();
+  assert.equal(baseline.wire.sends, 0);
+  assert.deepEqual({ ...baseline.venueMotion }, { ticks: 0, receivers: 0, rows: 0, deferred: 0, bytes: 0, failures: 0 });
+  assert.ok(!room.venueMotion, "observation cannot start venue movement");
+  const sent = [], ws = { send(data) { sent.push(data); } };
+  for (const t of ["welcome", "join", "body", "zone", "leave", "voice", "site-roster"])
+    assert.ok(room.send(ws, { t, message: "🐒" }));
+  const shared = '{"t":"voice-shared","privateSession":"redacted"}';
+  room.send(ws, shared);
+  room.send(ws, shared);
+  room.send(ws, '{"t":"venue-roster","full":true}');
+  room.send(ws, new ArrayBuffer(10));
+  room.send(ws, { t: "voices" });
+  assert.equal(room.send({ send() { throw new Error(); } }, shared), false);
+  const { wire } = room.islandOperations();
+  assert.equal(wire.sentBytes, sent.reduce((n, data) => n + (typeof data === "string" ? Buffer.byteLength(data) : data.byteLength), 0));
+  assert.equal(wire.sends, sent.length);
+  assert.deepEqual([wire.welcome, wire.legacy, wire.roster, wire.site, wire.voice, wire.failed], [1, 4, 1, 1, 3, 1]);
+  assert.equal(wire.voiceBytes, 2 * Buffer.byteLength(shared) + Buffer.byteLength(sent[5]));
+  assert.doesNotMatch(JSON.stringify(wire), /redacted|privateSession/);
+  wire.voice = 0;
+  assert.equal(room.inspectState(false).seats.wire.voice, 3);
+  for (const name of ["island:1", "dsb-studio"]) assert.equal(room.inspect.venueWire(env, name), null);
+  for (const change of [{ DESTINATION_CAPACITY: "32" }, { ENVIRONMENT: "production" }, { DESTINATION_ARCADE: "0" }])
+    assert.equal(room.inspect.venueWire({ ...env, ...change }, "arcade"), null);
+});
+
+test("rule: public venue drain reads are limited to enabled destinations", async () => {
+  for (const [name, flag] of [["emberden-casino", "CASINO"], ["timechain-sphere", "SPHERE"],
+    ["dsb-studio", "STUDIO"], ["arcade", "ARCADE"]]) {
+    const { room, ready } = roomHost({ name, env: { ENVIRONMENT: "staging", MOVEMENT_HOST: "drain",
+      DESTINATION_ADMISSION: "1", ["DESTINATION_" + flag]: "1" } });
+    // Finish the real wake before substituting capacity and voice counters.
+    await ready;
+    room.capacity = 200;
+    room.occupiedSeats = () => 7;
+    room.venueMotion = { stats: () => ({ ticks: 2, rows: 20, receivers: 4, deferred: 3,
+      bytes: 1200, failures: 0, player: "private" }) };
+    const sample = room.islandOperations();
+    assert.equal(sample.venue, name);
+    assert.equal(sample.capacity, 200);
+    assert.equal(sample.occupied, 7);
+    assert.equal(sample.venueMotion.rows, 20);
+    assert.equal(sample.venueMotion.player, undefined);
+    assert.equal(room.inspectState(false).seats.occupied, 7);
+    assert.equal(room.inspectState(false).pullCap, 64);
+    room.wideReceiver = () => true;
+    room.cleanupCapacity = () => 1200;
+    const audio = room.inspectState(false);
+    assert.equal(audio.pullCap, 1200);
+    assert.equal(audio.cleanupCap, 1200);
+    assert.equal(room.inspectState(false).draining, true);
+    room.env.MOVEMENT_HOST = "partitioned";
+    assert.equal(room.islandOperations().draining, false);
+    room.env.DESTINATION_DRAIN = "other, " + name;
+    assert.equal(room.islandOperations().draining, true);
+    delete room.env["DESTINATION_" + flag];
+    assert.equal(room.islandOperations().ok, false);
+  }
+});
+
+test("contract: all 38 roster sources coexist with an independent socket home seat book", async () => {
+  const homes = Array.from({ length: 32 }, (_, i) => ({ home: i + 1, seats: i, key: "private" }));
+  const names = ["island", "emberden-casino", "emberden-aquarium", "timechain-sphere", "dsb-studio", "arcade", ...homes.map(h => "island:" + h.home)];
+  const owners = names.map(name => ({ name, sampled: 123, connected: 1, held: 0, pending: 0 }));
+  let reads = 0;
+  const env = { ENVIRONMENT: "staging", MOVEMENT_HOST: "drain", SITE_ROSTER_ENABLED: "1",
+    ROSTER: { getByName: () => ({ inspectorSummary: () => ({
+      status: "ready", accounts: 38, owners, revision: 2, at: 320, chatOnline: 0 }) }) },
+    MOVEMENT_CONTROL: { command({ op }) {
+      if (op !== "socketCounts") return { ok: false, code: "disabled" };
+      reads++;
+      return { ok: true, total: 496, homes };
+    } } };
+  const result = await inspectOwners(env);
+  assert.equal(result.roster.owners.length, 38);
+  assert.equal(result.sockets.total, 496);
+  assert.equal(result.sockets.draining, true);
+  assert.doesNotMatch(JSON.stringify(result), /private/);
+  homes[0].seats++;
+  assert.equal((await inspectOwners(env)).sockets.status, "inconsistent");
+  homes[0].home = 2;
+  owners[3].name = "chat:3";
+  const bad = await inspectOwners(env);
+  assert.equal(bad.roster.status, "unavailable");
+  assert.equal(bad.sockets.status, "unavailable");
+  assert.equal((await inspectOwners({ ...env, MOVEMENT_HOST: "shadow" })).sockets.status, "disabled");
+  assert.equal(reads, 3);
+});
+
+test("contract: a hung service cannot block its peer or overwrite the read after timeout", async () => {
+  const pending = Promise.withResolvers();
+  const env = { ENVIRONMENT: "staging", SITE_ROSTER_ENABLED: "1", ROSTER: { getByName: () => ({ inspectorSummary: () => pending.promise }) },
+    MOVEMENT_CONTROL: { command: () => ({ ok: true, owners: [{ owner: 1, active: 0, held: 0, returning: 0, pending: 1, seats: 1 }] }) } };
+  const counts = await inspectOwners(env, 20);
+  assert.equal(counts.roster.status, "timed out");
+  assert.equal(counts.movement.status, "ready");
+  pending.resolve({ status: "warming" });
+  assert.equal((await inspectOwners(env)).roster.status, "warming");
+  assert.equal(counts.roster.status, "timed out");
+});
 
 test("the Inspector keeps rows and the log across a restart, and tells objects when someone watches", async () => {
   const room = { cls: "Room", name: "island", span: 1000, state: { status: "live", sockets: 1 }, events: [{ at: Date.now(), kind: "join", id: 1, login: "a" }] };
