@@ -677,8 +677,10 @@
     }
     for (let i = 0; i < headquarters.roomSigns.length; i++) hideNodeIfCut(headquarters.roomSigns[i].node);
     hideNodeIfCut(headquarters.firepit);
-    const den = headquarters.denSite.den;
-    if (den && den.shown) for (let i = 0; i < den.nodes.length; i++) hideNodeIfCut(den.nodes[i]);
+    if (headquarters.denSites) for (const site of headquarters.denSites) {
+      const den = site.den;
+      if (den && den.shown) for (let i = 0; i < den.nodes.length; i++) hideNodeIfCut(den.nodes[i]);
+    }
     for (let i = 0; i < crew.list.length; i++) {
       const drops = crew.list[i].stunGear.drops;
       for (let j = 0; j < drops.length; j++) if (drops[j].active && drops[j].node) hideNodeIfCut(drops[j].node);
@@ -1073,7 +1075,9 @@
     denPlush: ["Wrestling buddy", "dust", ["Ooga body-slams the buddy. The buddy wins.", "Soft muscles. Very huggable."]],
     denMiner: ["Lottery miner · hashing away", "spark", ["Whirr. No block yet. Maybe the next one.", "One tiny miner against the whole world."]],
     denGuitar: ["Coconut guitar · husk body, bamboo neck", "leaf", ["Twang. The whole coconut hums.", "Ooga knows one chord. It is a good chord."]],
-    denCurtain: ["Marigold curtain", "leaf", ["Pom-poms everywhere.", "Swish. Ooga walks right through."]]
+    denCurtain: ["Marigold curtain", "leaf", ["Pom-poms everywhere.", "Swish. Ooga walks right through."]],
+    officeLamp: ["Desk lamp", "spark", ["The brass shades brighten. No new bulb, just the glow.", "Click. The desk goes warm, then dim."]],
+    officePhone: ["Rotary phone", "dust", ["The dial spins. Nobody is on the line.", "Ring ring. It is a show, not a call."]]
   };
   const PIECE_BURST = { spark: SPARK, dust: DUST, chip: CHIP, leaf: LEAF };
   const pokePiece = (o) => {
@@ -1084,6 +1088,10 @@
       const power = o.piece === "die" ? 40 : 20;
       if (!propSync || !propSync.knock(o.body, camera.position.x, camera.position.z, power)) physics.knock(o.body, camera.position.x, camera.position.z, power);
       physics.position(o.body, o);
+    }
+    if (o.office) {
+      if (o.piece === "officeLamp") o.office.lampOn = !o.office.lampOn;
+      else if (o.piece === "officePhone") o.office.ringUntil = now + 2.6;
     }
     const words = PIECES[o.piece];
     if (!words) return;
@@ -2634,7 +2642,7 @@
   // out walking, a skeleton painting, a plush on the bed, a marigold curtain in the doorway and a poster over a
   // view-only tunnel where a tiny miner hashes. Only the curtain's strands, the poster, the turtle and the miner's
   // fan, light and screen move, the light blinks through a hole worn in the poster, and the desk's middle screen shows
-  // the live Cloud Hopper boards. The room is the HQ layout's own (`DEN_ROOM` names its slot) and everything stands in
+  // the live Cloud Hopper boards. The room is the HQ layout's own (`DEN_ROOMS` names each claimed slot) and everything stands in
   // its frame, so a room moved or resized by the layout takes the dressing with it. It adds no solid, no light and no
   // sleep route: the room keeps its size, door, bed and collision, and the crew sleeps in it as before.
   //
@@ -2645,11 +2653,18 @@
   // so it is ready before anyone reaches the door. Stepping into the room or its corridor asks for real (a retry after
   // a failure) and builds DEN_HURRY ms a frame, or twice the share. Until it is ready, or if its code never arrives,
   // the room is the plain one it was, and stays usable throughout.
-  const DEN_ROOM = { basement: true, index: 6 };
+  // Claimed bedrooms, each its own deferred group so neither loads the other's code. `single` keeps the HQ's one
+  // LifeHash mattress: no bunk. Room 6 is the den; room 8 (door 9F6320F3) is the mid-century office.
+  const DEN_ROOMS = [
+    { basement: true, index: 6, code: "hq-den", kind: "den", name: "The Den" },
+    { basement: true, index: 8, code: "hq-office", kind: "office", name: "The Office" }
+  ];
+  const claimedRoom = (basement, index) => DEN_ROOMS.some((room) => room.basement === basement && room.index === index);
   const DEN_NEAR = 30, DEN_FAR = 36, DEN_SLICE = 3, DEN_HURRY = 12, DEN_SHARE = 0.15;
-  const createDenSite = (level) => {
-    const site = { room: level.rooms.find((room) => room.index === DEN_ROOM.index), ceiling: island.headquarters.ceiling, ready: null, den: null, near: false, inside: false, warming: false, foundUntil: 0 };
-    site.ready = BL.doorReady.create({ code: "hq-den", scope: "hub", steps: (slice) => denSteps(site, slice) });
+  const createDenSite = (level, spec) => {
+    const site = { spec, kind: spec.kind, room: level.rooms.find((room) => room.index === spec.index), ceiling: island.headquarters.ceiling, ready: null, den: null, near: false, inside: false, warming: false, foundUntil: 0 };
+    if (!site.room) throw new Error(`No HQ room ${spec.index}`);
+    site.ready = BL.doorReady.create({ code: spec.code, scope: "hub", steps: (slice) => spec.kind === "office" ? officeSteps(site, slice) : denSteps(site, slice) });
     return site;
   };
   // Where a point stands in the room's frame (`DEN_AT`: x across, z toward the window), and whether it is inside the
@@ -2774,38 +2789,118 @@
     const D = BL.headquartersDen;
     if (D.SWAP * (lx - D.AT.bump) < 0 && Math.abs(lz - D.AT.poster.z) < 0.65) openDenPoster(den);
   };
+  // The office (basement room 8) is the den's neighbour: the same door-ready load, the same cutaway walls, and its own
+  // deferred group. The furniture is decorative. The lamp and the phone are the only things that move, and only in view.
+  const assembleOffice = (O, room) => {
+    const yaw = Math.PI - room.angle, c = Math.cos(yaw), s = Math.sin(yaw);
+    const group = createNode({ position: { x: room.x, y: room.floor, z: room.z }, rotation: { x: 0, y: yaw, z: 0 }, visible: false });
+    const nodes = [];
+    const part = (geometry, at, extra) => {
+      const node = createNode({ geometry, position: at ? { x: at.x, y: at.y, z: at.z } : { x: 0, y: 0, z: 0 }, rotation: extra && extra.rotation ? extra.rotation : { x: 0, y: extra && extra.yaw || 0, z: 0 }, sightHidden: true, visible: !extra || extra.visible !== false });
+      addChild(group, node);
+      // Walls, floor and ceiling stay out of `nodes`, so the cutaway slices them like the rock. Furniture hides whole.
+      if (!extra || !extra.cut) nodes.push(node);
+      return node;
+    };
+    for (const wall of O.walls) part(wall.geometry, null, { rotation: wall.rotation, cut: true });
+    part(O.ceiling.geometry, null, { rotation: O.ceiling.rotation, cut: true });
+    part(O.floor.geometry, null, { rotation: O.floor.rotation, cut: true });
+    part(O.furniture);
+    part(O.glass);
+    const art = O.art;
+    part(art.geometry, art.at, { yaw: art.yaw });
+    const shades = O.lampAt.map((at) => {
+      const node = part(O.shade, at);
+      node.matrixEmissiveLiving = true;
+      node.glow = 0.12;
+      return node;
+    });
+    const phone = part(O.phone, O.phoneAt);
+    const dial = createNode({ geometry: O.dial, position: O.dialAt, sightHidden: true });
+    const handset = createNode({ geometry: O.handset, position: { x: O.handsetAt.x, y: O.handsetAt.y, z: O.handsetAt.z }, sightHidden: true });
+    addChild(phone, dial);
+    addChild(phone, handset);
+    nodes.push(dial, handset);
+    const office = { room, group, nodes, shades, dial, handset, handsetRest: O.handsetAt.y, lampOn: false, ringUntil: 0, shown: false, everShown: false, picks: [] };
+    // Pick spheres stay off the graph, as the set dressing's do: a world position under the room's own group would
+    // be transformed twice, and the lamp and the phone could not be poked.
+    const toWorld = (x, y, z) => ({ x: room.x + c * x + s * z, y: room.floor + y, z: room.z - s * x + c * z });
+    for (const pick of O.picks) {
+      const at = toWorld(pick.at.x, pick.at.y, pick.at.z);
+      const node = createNode({ position: at, geometry: PICK_GEOMETRY });
+      BL.scene.updateWorld(node);
+      addTarget(node, { kind: "piece", piece: pick.piece, variant: 0, office, x: at.x, y: at.y, z: at.z, next: 0, weaponType: "none" }, { radius: pick.radius });
+      office.picks.push({ piece: pick.piece, node, local: pick.at, x: at.x, y: at.y, z: at.z });
+    }
+    addChild(root, group);
+    placed.push(group);
+    BL.scene.updateWorld(group);
+    return office;
+  };
+  const officeSteps = function* (site, slice) {
+    const O = BL.headquartersOffice, { pause } = BL.buildTasks;
+    O.fit(site.room);
+    const baked = yield* O.build.steps(slice);
+    const office = assembleOffice(baked, site.room);
+    const meshes = new Set(), stack = [office.group];
+    while (stack.length) {
+      const node = stack.pop();
+      if (node.geometry) meshes.add(node.geometry);
+      for (const child of node.children) stack.push(child);
+    }
+    for (const geometry of meshes) {
+      renderer.prepareGeometry(geometry);
+      yield* pause(slice);
+    }
+    site.den = office;
+  };
   // Far from the room this is one distance check a frame. Near it, the room is readied until it is up; once up it is
   // drawn, its board watched and its things moved only while it is in view. The turtle's walk is read from the clock,
   // so he is where he should be whenever he is seen again, and the small things on the desk and in the tank are drawn
   // only from in or just outside the room.
   const DEN_FINE = 9;
   const updateDen = (dt) => {
-    const site = headquarters.denSite, room = site.room, D = BL.headquartersDen;
-    site.warming = false;
     const player = clankerPlay?.player || pilot?.player, p = player ? player.root.position : camera.target, feet = player ? player.baseY : 0;
-    const reach = site.near ? DEN_FAR : DEN_NEAR;
-    site.near = p.y - feet < site.ceiling && (p.x - room.x) ** 2 + (p.y - feet - room.floor) ** 2 + (p.z - room.z) ** 2 <= reach * reach;
-    const den = site.den, viewed = !!den && site.near && denViewed(room);
-    if (den && den.shown !== viewed) {
-      den.shown = den.group.visible = viewed;
-      D.liveBoard(viewed);
-      // Its first frame in view puts its canvases on the GPU: not a frame to judge the device by.
-      if (viewed && !den.everShown) { den.everShown = true; site.warming = true; }
+    for (const site of headquarters.denSites) {
+      const room = site.room;
+      site.warming = false;
+      const reach = site.near ? DEN_FAR : DEN_NEAR;
+      site.near = p.y - feet < site.ceiling && (p.x - room.x) ** 2 + (p.y - feet - room.floor) ** 2 + (p.z - room.z) ** 2 <= reach * reach;
+      const den = site.den, viewed = !!den && site.near && denViewed(room);
+      if (den && den.shown !== viewed) {
+        den.shown = den.group.visible = viewed;
+        if (site.kind === "den") BL.headquartersDen.liveBoard(viewed);
+        // Its first frame in view puts its canvases on the GPU: not a frame to judge the device by.
+        if (viewed && !den.everShown) { den.everShown = true; site.warming = true; }
+      }
+      if (!site.near) continue;
+      if (!den) {
+        const inside = denHolds(room, p.x, p.y - feet + 1, p.z, 0);
+        if (inside && !site.inside) site.ready.commit();
+        site.inside = inside;
+        site.ready.approach();
+        const working = site.ready.working;
+        // A slow device's frames are long: the room takes a share of each (DEN_SHARE) where that is more than the slice,
+        // so it is ready in about the same walk on a phone.
+        site.ready.step(Math.max(inside ? DEN_HURRY : DEN_SLICE, dt * 1000 * (inside ? 2 : 1) * DEN_SHARE));
+        site.warming = site.warming || working || site.ready.working;
+        continue;
+      }
+      if (!viewed) continue;
+      if (site.kind === "office") { animateOffice(den); continue; }
+      animateDen(site, den, dt);
     }
-    if (!site.near) return;
-    if (!den) {
-      const inside = denHolds(room, p.x, p.y - feet + 1, p.z, 0);
-      if (inside && !site.inside) site.ready.commit();
-      site.inside = inside;
-      site.ready.approach();
-      const working = site.ready.working;
-      // A slow device's frames are long: the room takes a share of each (DEN_SHARE) where that is more than the slice,
-      // so it is ready in about the same walk on a phone.
-      site.ready.step(Math.max(inside ? DEN_HURRY : DEN_SLICE, dt * 1000 * (inside ? 2 : 1) * DEN_SHARE));
-      site.warming = site.warming || working || site.ready.working;
-      return;
-    }
-    if (!viewed) return;
+  };
+  const animateOffice = (office) => {
+    const glow = office.lampOn ? 1.35 : 0.12;
+    for (const shade of office.shades) shade.glow = glow;
+    const ringing = now < office.ringUntil;
+    office.dial.rotation.y = ringing ? now * 9 : 0;
+    office.handset.position.y = office.handsetRest + (ringing ? 0.045 + Math.sin(now * 28) * 0.012 : 0);
+    office.handset.rotation.z = ringing ? Math.sin(now * 22) * 0.08 : 0;
+  };
+  const animateDen = (site, den, dt) => {
+    const room = site.room, D = BL.headquartersDen;
     den.fine.visible = Math.hypot(camera.position.x - room.x, camera.position.y - room.floor, camera.position.z - room.z) < DEN_FINE;
     const pose = D.turtleAt((BL.net && BL.net.serverNow ? BL.net.serverNow() : Date.now()) / 1000, den.pose), turtle = den.turtle;
     turtle.position.x = pose.x;
@@ -2897,9 +2992,9 @@
         walkAt: { x: node.position.x + cx * side, y: cave.floor, z: node.position.z + sx * side }
       });
       if (LAZY_BEDDING) lazyBeds.push({ bed: mattresses[mattresses.length - 1], ready: false, failed: false });
-      // Every bedroom but the dressed one (DEN_ROOM, its own Ooga's) sleeps two: a bunk whose top bed carries the same
-      // LifeHash as the bottom one, reached from the same spot beside it.
-      if (level === basement && i === DEN_ROOM.index) continue;
+      // Every bedroom but a claimed one sleeps two: a bunk whose top bed carries the same LifeHash as the bottom one,
+      // reached from the same spot beside it. A claimed room keeps the single mattress (`single`).
+      if (level === basement && claimedRoom(true, i)) continue;
       const bunk = headquartersModels.BUNK, lower = mattresses[mattresses.length - 1];
       const frame = createNode({ position: { x: node.position.x, y: cave.floor, z: node.position.z }, rotation: { x: 0, y: -angle, z: 0 }, geometry: headquartersModels.bunkFrame() });
       const top = createNode({ position: { x: node.position.x, y: cave.floor + bunk.upper, z: node.position.z }, rotation: { x: 0, y: -angle, z: 0 }, geometry });
@@ -2911,7 +3006,8 @@
       lower.standAt = lower.walkAt;
       if (LAZY_BEDDING) lazyBeds.push({ bed: mattresses[mattresses.length - 1], ready: false, failed: false });
     }
-    const denSite = createDenSite(DEN_ROOM.basement ? basement : island.headquarters);
+    const denSites = DEN_ROOMS.map((spec) => createDenSite(spec.basement ? basement : island.headquarters, spec));
+    const denSite = denSites[0];
     for (const ramp of basement.ramps) {
       const p = ramp.entrance;
       // Scale so the model's inner opening, including the voxel edge, clears the tunnel.
@@ -2980,7 +3076,7 @@
       landings.push({ at: ramp.entrance, y: floor, label: "Down to basement", icon: "down" });
       landings.push({ at: foot(ramp), y: basement.floor, label: "Up to HQ", icon: "up" });
     }
-    return { node: room, denSite, entrances, mattresses, roomSigns, rampMarkers, landings, lazyBeds, benches, fireHazards, lights, sources, hearth, firepit, rooms: island.headquarters.rooms, windows: island.headquarters.windows, ramps: island.headquarters.ramps, openFloor: island.headquarters.room, basement, sleepMarksVisible };
+    return { node: room, denSite, denSites, entrances, mattresses, roomSigns, rampMarkers, landings, lazyBeds, benches, fireHazards, lights, sources, hearth, firepit, rooms: island.headquarters.rooms, windows: island.headquarters.windows, ramps: island.headquarters.ramps, openFloor: island.headquarters.room, basement, sleepMarksVisible };
   };
   // A poked animal cries out from the shared bubble pool and startles: its own brain decides what that means
   // (the jaguar bolts, the monkey makes for a tree, the toucan takes off, a sleeper wakes).
@@ -13803,9 +13899,9 @@
     // A walk handed over to the Factory ends here: the island may be kept for the way back, so its Ooga gets its head back.
     if (factoryWalk.eyes) factoryWalk.eyes.reset();
     cloudHopper?.cancel();
-    if (headquarters?.denSite.den) {
-      BL.headquartersDen.liveBoard(false);
-      headquarters.denSite.den.shown = headquarters.denSite.den.group.visible = false;
+    if (headquarters?.denSites) for (const site of headquarters.denSites) if (site.den) {
+      if (site.kind === "den") BL.headquartersDen.liveBoard(false);
+      site.den.shown = site.den.group.visible = false;
     }
     stopLazyBedding();
     // What was readied behind the shield goes with the visit: the hall's own visit now holds its meshes, and a later
@@ -13815,8 +13911,8 @@
     if (pokerReady) pokerReady.reset();
     secretWay.cave = null; secretWay.wait = 0; secretWay.sealed = false;
     if (reuseHub && !destroy) return suspendHub();
-    // A den half built goes with the visit; its finished meshes are the builders' caches, released with the hub's.
-    headquarters?.denSite.ready.reset();
+    // A dressed room half built goes with the visit; its finished meshes are the builders' caches, released with the hub's.
+    if (headquarters?.denSites) for (const site of headquarters.denSites) site.ready.reset();
     if (hammock) removeHammock();
     heldHub = false; heldDebug = null;
     cloudHopper?.dispose(); cloudIsland?.dispose();
@@ -14104,7 +14200,7 @@
     // that route's place, so a reload of the new address stands them where they were.
     routed(place) { spotPlace = spotPlaceOf(place); },
     // Readying the hall takes a slice of frames that are otherwise the island's; the tier does not judge them.
-    get warming() { return factoryWalk.warming || !!arcadeMouth?.entrance.warming || !!headquarters?.denSite.warming || !!labDoor?.entrance.warming; },
+    get warming() { return factoryWalk.warming || !!arcadeMouth?.entrance.warming || !!headquarters?.denSites?.some((site) => site.warming) || !!labDoor?.entrance.warming; },
     // The Lightning Factory's builders stay warm while the island runs, since its shield walks straight in.
     keeps: ["factory", "arcade"],
     root: null, camera: null, input: null, debug: null,
@@ -14181,7 +14277,8 @@
       for (const sign of headquarters.roomSigns) {
         if (sign.basement !== lower) continue;
         const code = sign.node.geometry.roomLifehashSign.lines[0];
-        if (sign.room === headquarters.denSite.room) add("den", "The Den", sign.room, "Landmarks", "underground", "Door sign " + code);
+        const claimed = headquarters.denSites.find((site) => site.room === sign.room);
+        if (claimed) add(claimed.kind, claimed.spec.name, sign.room, "Landmarks", "underground", "Door sign " + code);
         else add("bunk-" + code, code, sign.room, "Bunk rooms", "bunk", "Look for " + code + " on the sign above the doorway.");
       }
       for (const p of points) p.layer = lower ? "basement" : "hq";

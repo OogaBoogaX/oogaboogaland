@@ -770,7 +770,7 @@ test("rename intake requires immutable operator authority and cosmetic-only hist
   await assert.rejects(lane, /Only the GitHub owner/);
 });
 
-test("rename migration preserves held custom submissions, revalidates provenance and requires fresh approval", async () => {
+test("rename migration preserves held custom submissions and needs fresh Watchtower review or operator approval", async () => {
   const repo = "example/land", bot = "private-app[bot]", rock = "a".repeat(40), sourceHead = "b".repeat(40);
   const user = { ...OPERATORS[0], type: "User" }, path = "src/characters/owner.js", heldPath = "src/characters/held.js";
   const heldSource = safeCharacterSource({ handle: "held", joined: 1, lastCommit: 2 });
@@ -827,15 +827,33 @@ test("rename migration preserves held custom submissions, revalidates provenance
   assert.equal(renameFiles.get(path).source, renameSource);
   assert.equal(JSON.parse(renameFiles.get(manifestPath("rename")).source).entries[0].head, sourceHead);
   assert.deepEqual([manual.title, rename.title], ["[Batch] Character updates (1 waiting) · maintainer review required",
-    "[Batch] Character display names (1 waiting) · maintainer review required"], "a title counts what waits after an entry arrives or leaves");
+    "[Batch] Character display names (1 waiting) · Watchtower review and auto-merge"], "a title counts what waits after an entry arrives or leaves");
   assert.equal(sourcePr.state, "closed");
   const gate = () => statuses.get(`statuses/${rename.head.sha}:Character bundle safety`);
   assert.equal(gate(), "pending");
+  const report = { user, state: "COMMENTED", commit_id: rename.head.sha,
+    body: `### Watchtower\n**Verdict:** \`No required fixes\`\n<!-- watchtower:reviewed=${rename.head.sha} -->` };
+  reviews = [report];
+  await coordinator.intake({ pr: rename.number }); assert.equal(gate(), "success");
+  assert.equal((await reviewDecision(gh, rename, "manual")).watchtower, false);
+  for (const change of [{ commit_id: "old" }, { state: "DISMISSED" }, { user: { ...user, id: 1 } },
+    { user: OPERATORS[1] }, { body: report.body.replace(rename.head.sha, "old") },
+    { body: report.body.replace("No required fixes", "1 required fix") },
+    { body: report.body + "\n**Verdict:** `1 required fix`" }]) {
+    reviews = [{ ...report, ...change }];
+    await coordinator.intake({ pr: rename.number }); assert.equal(gate(), "pending");
+  }
+  reviews = [report, { ...report, body: report.body.replace("No required fixes", "1 required fix") }];
+  await coordinator.intake({ pr: rename.number }); assert.equal(gate(), "pending");
+  const revoked = { ...gh, api: async () => ({ permission: "read" }) };
+  reviews = [report];
+  assert.equal((await reviewDecision(revoked, rename, "rename")).watchtower, false);
   reviews = [{ user, state: "APPROVED", commit_id: "old" }];
   await coordinator.intake({ pr: rename.number }); assert.equal(gate(), "pending");
   reviews[0].commit_id = rename.head.sha;
   await coordinator.intake({ pr: rename.number }); assert.equal(gate(), "success");
   reviews[0].state = "CHANGES_REQUESTED";
+  reviews.push(report);
   // The held submission's source is deliberately unavailable in this fixture.
   // Report its failed validation while still refreshing the rename gate.
   await assert.rejects(coordinator.refreshReviews()); assert.equal(gate(), "pending");

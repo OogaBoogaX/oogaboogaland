@@ -227,9 +227,14 @@ export const queuedCharacters = async (gh, bot, rock) => {
   return queued;
 };
 
-export const reviewDecision = async (gh, pr) => {
+// Watchtower posts a COMMENTED review as the pinned maintainer. Keep it separate
+// from human decisions so a clean report cannot clear a request for changes.
+export const reviewDecision = async (gh, pr, lane) => {
   const latest = new Map();
+  let report;
   for (const review of await gh.list(`pulls/${pr.number}/reviews`)) {
+    if (lane === "rename" && review.user.login === "w-s-bitcoin" && isOperator(review.user)
+      && review.body?.includes("watchtower:reviewed=")) report = review;
     if (["APPROVED", "CHANGES_REQUESTED", "DISMISSED"].includes(review.state)) latest.set(review.user.login, review);
   }
   let approved = false, changesRequested = false;
@@ -237,7 +242,11 @@ export const reviewDecision = async (gh, pr) => {
     if (review.state === "CHANGES_REQUESTED") changesRequested = true;
     if (review.state === "APPROVED" && review.commit_id === pr.head.sha) approved = true;
   }
-  return { approved: approved && !changesRequested, changesRequested };
+  const watchtower = !changesRequested && report?.state === "COMMENTED" && report.commit_id === pr.head.sha
+    && report.body.split(/\r?\n/).includes(`<!-- watchtower:reviewed=${pr.head.sha} -->`)
+    && report.body.match(/^\*\*Verdict:\*\*.*$/gm)?.join("\n").trim() === "**Verdict:** `No required fixes`"
+    && await isMaintainer(gh, report.user.login);
+  return { approved: approved && !changesRequested, changesRequested, watchtower };
 };
 
 export const validateBundle = async (gh, pr, bot, rock) => {
