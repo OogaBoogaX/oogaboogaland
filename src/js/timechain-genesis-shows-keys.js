@@ -16,14 +16,14 @@
     title: "INTERNET · 1974",
     length: 64,
     captions: [
-      [0, "Internetworking · Cerf and Kahn, May 1974"],
+      [0, "Internetworking · Cerf and Kahn, May 1974", { wait: 2.1 }],
       [3, "One computer has a message for another, on a different network."],
       [8, "The message is cut into numbered packets."],
       [13.5, "Each packet finds its own way through the gateways between the networks."],
       [22, "They arrive out of order, and one is lost on the way."],
       [29, "No receipt comes back for it, so the sender sends it again: the end hosts, not the network, see every byte through."],
-      [38, "Put back in order, the message is whole. This became TCP and IP, switched on across the ARPANET on 1 January 1983."],
-      [46, "In Bitcoin: the open network it runs on. Anyone may run a node; each keeps TCP links to its peers, on port 8333…"],
+      [38, "Put back in order, the message is whole. This became TCP and IP, switched on across the ARPANET on 1 January 1983.", { wait: 4.7 }],
+      [46, "In Bitcoin: the open network it runs on. Anyone may run a node; each keeps TCP links to its peers, on port 8333…", { wait: 5.4 }],
       [54, "…and passes each new transaction and block on to them, until every node has it."]
     ],
     build(S) {
@@ -74,16 +74,16 @@
     title: "PUBLIC KEYS · 1976",
     length: 68,
     captions: [
-      [0, "Public keys · Diffie and Hellman, November 1976"],
-      [3, "Alice and Bob have never met, and Eve hears every word on the line between them."],
+      [0, "Public keys · Diffie and Hellman, November 1976", { wait: 2.6 }],
+      [3, "Alice and Bob have never met, and Eve hears every word on the line between them.", { wait: 0.6 }],
       [9, "They agree on a starting colour in the open. Each also picks a secret colour and keeps it."],
-      [16.5, "Each mixes their secret into the open colour. Mixing is easy; unmixing is not."],
+      [16.5, "Each mixes their secret into the open colour. Mixing is easy; unmixing is not.", { wait: 0.8 }],
       [23.5, "They send the mixtures across. Eve sees both, and neither secret."],
       [31, "Each adds their own secret to the other's mixture…"],
-      [36, "…and both hold the same colour: a shared secret that never crossed the line."],
-      [42, "The paper does it with numbers, not paint. Its larger idea: a key you can publish, paired with one you keep, and signatures."],
-      [50, "In Bitcoin: nodes now use this exchange to encrypt their links. And ownership is such a pair."],
-      [56, "Coins are paid to an address made from the public key. Only the private key, which never leaves its owner, can sign to spend them."]
+      [36, "…and both hold the same colour: a shared secret that never crossed the line.", { wait: 0.1 }],
+      [42, "The paper does it with numbers, not paint. Its larger idea: a key you can publish, paired with one you keep, and signatures.", { wait: 2.6 }],
+      [50, "In Bitcoin: nodes now use this exchange to encrypt their links. And ownership is such a pair.", { wait: 2.1 }],
+      [56, "Coins are paid to an address made from the public key. Only the private key, which never leaves its owner, can sign to spend them.", { wait: 1 }]
     ],
     build(S) {
       const open = HUE.gold, mixed = [HUE.org, HUE.green], secret = [HUE.red, HUE.blu], r = 0.26;
@@ -139,16 +139,16 @@
     title: "SIGNATURES · 1977–78",
     length: 68,
     captions: [
-      [0, "Signatures · Rivest, Shamir and Adleman, 1977–78"],
+      [0, "Signatures · Rivest, Shamir and Adleman, 1977–78", { wait: 4.5 }],
       [3, "Pick two primes and keep them secret. Multiply them: that is easy."],
-      [10, "Going back from the product to the primes is hard. So the product can be published."],
-      [16.5, "From the primes come two keys: a public one for everyone, a private one for the owner alone."],
+      [10, "Going back from the product to the primes is hard. So the product can be published.", { wait: 0.2 }],
+      [16.5, "From the primes come two keys: a public one for everyone, a private one for the owner alone.", { wait: 0.6 }],
       [24, "To sign, the owner runs the message through the private key. Out comes a signature."],
       [32, "Anyone can run the signature through the public key. If the message comes back, the owner signed it."],
-      [40, "Change one digit and the check fails. Nobody can alter a signed payment, or sign one without the private key."],
-      [47, "These are toy numbers. Real keys run to hundreds of digits."],
-      [52, "In Bitcoin: every spend is such a signature, checked by every node with the public key alone…"],
-      [60, "…though made on an elliptic curve (ECDSA or Schnorr), not with RSA's large primes."]
+      [40, "Change one digit and the check fails. Nobody can alter a signed payment, or sign one without the private key.", { wait: 2.4 }],
+      [47, "These are toy numbers. Real keys run to hundreds of digits.", { wait: 1.1 }],
+      [52, "In Bitcoin: every spend is such a signature, checked by every node with the public key alone…", { wait: 0.2 }],
+      [60, "…though made on an elliptic curve (ECDSA or Schnorr), not with RSA's large primes.", { wait: 3.3 }]
     ],
     build(S) {
       const n = RSA.p * RSA.q, sig = power(RSA.m, RSA.d, n), back = power(sig, RSA.e, n);
@@ -195,14 +195,14 @@
     title: "BYZANTINE GENERALS · 1982",
     length: 70,
     captions: [
-      [0, "The Byzantine Generals · Lamport, Shostak and Pease, July 1982"],
-      [3, "Generals camped round a city must all attack or all hold back. Half an attack is a defeat."],
+      [0, "The Byzantine Generals · Lamport, Shostak and Pease, July 1982", { wait: 4.3 }],
+      [3, "Generals camped round a city must all attack or all hold back. Half an attack is a defeat.", { land: true, wait: 2.4 }],
       [10, "They can only talk by messenger."],
       [13.5, "A loyal general passes on the order as he heard it."],
       [19, "But some are traitors, and tell one neighbour ATTACK and the other RETREAT."],
-      [26, "Now loyal generals hold different orders, and none can tell who lied. How can they still agree on one plan?"],
-      [34, "That is the problem. Agreeing among a known roll of generals was not enough for an open network."],
-      [41, "On 13 November 2008 Satoshi wrote to the cryptography list that the proof-of-work chain is a solution to it."],
+      [26, "Now loyal generals hold different orders, and none can tell who lied. How can they still agree on one plan?", { m: "grave", wait: 2.1 }],
+      [34, "That is the problem. Agreeing among a known roll of generals was not enough for an open network.", { wait: 1.6 }],
+      [41, "On 13 November 2008 Satoshi wrote to the cryptography list that the proof-of-work chain is a solution to it.", { wait: 3.8 }],
       [49, "In Bitcoin: a plan counts by the work done on it, and work is piled on work in a chain."],
       [57, "Everyone follows the chain with the most work. A liar would have to out-work all the honest ones together."]
     ],
@@ -242,15 +242,15 @@
     title: "BLIND SIGNATURES · 1982",
     length: 66,
     captions: [
-      [0, "Blind signatures · David Chaum, August 1982"],
+      [0, "Blind signatures · David Chaum, August 1982", { wait: 2.6 }],
       [3, "You write a note with a serial number only you know."],
       [8.5, "You seal it in an envelope lined with carbon paper and hand it to the bank."],
       [16, "The bank signs the outside and takes a coin's worth from your account. It never sees the number."],
-      [24, "The signature went through the carbon onto the note inside. Take off the envelope: a signed note."],
+      [24, "The signature went through the carbon onto the note inside. Take off the envelope: a signed note.", { wait: 0.7 }],
       [32, "Spend it at a shop. The shop shows it to the bank."],
-      [39, "Its signature is good and the number unspent, so the note is good. But it cannot tell whose note it was."],
-      [47, "This is the root of private digital cash. But every such scheme still needed the bank."],
-      [54, "In Bitcoin: no bank signs; every node checks every coin itself. The price: payments are public, not blinded."]
+      [39, "Its signature is good and the number unspent, so the note is good. But it cannot tell whose note it was.", { wait: 0.7 }],
+      [47, "This is the root of private digital cash. But every such scheme still needed the bank.", { wait: 0.1 }],
+      [54, "In Bitcoin: no bank signs; every node checks every coin itself. The price: payments are public, not blinded.", { wait: 0.9 }]
     ],
     build(S) {
       const you = [-4.7, 2.6, 0.2], desk = [0, 2.2, 0.2], shop = [4.7, 2.6, 0.2];
@@ -285,15 +285,15 @@
     title: "ELLIPTIC CURVES · 1985",
     length: 68,
     captions: [
-      [0, "Elliptic curves · Koblitz and Miller, independently, 1985"],
-      [3, "Take a curve like this one: y² = x³ + 7."],
-      [8, "Its points can be added. Draw a line through P and Q: it strikes the curve at one more point."],
+      [0, "Elliptic curves · Koblitz and Miller, independently, 1985", { wait: 3.3 }],
+      [3, "Take a curve like this one: y² = x³ + 7.", { wait: 0.9 }],
+      [8, "Its points can be added. Draw a line through P and Q: it strikes the curve at one more point.", { wait: 0.1 }],
       [16, "Drop straight through to the other side. That point is P + Q."],
-      [22, "Now add one point, G, to itself again and again: G, 2G, 3G… The point jumps about the curve."],
-      [31, "Going forward is easy. Given only where it landed, finding how many jumps it took is hard."],
-      [38, "So the count is a private key, and the landing point its public key. A 256-bit key matches a 3,072-bit RSA key."],
-      [47, "In Bitcoin: this very equation, secp256k1, over a 256-bit prime field. Small keys keep every transaction short."],
-      [55, "A private key is a number; the public key is that many additions of G. Every spend is signed with it: ECDSA, and Schnorr since Taproot in 2021."]
+      [22, "Now add one point, G, to itself again and again: G, 2G, 3G… The point jumps about the curve.", { wait: 1.7 }],
+      [31, "Going forward is easy. Given only where it landed, finding how many jumps it took is hard.", { wait: 1.1 }],
+      [38, "So the count is a private key, and the landing point its public key. A 256-bit key matches a 3,072-bit RSA key.", { wait: 4.5 }],
+      [47, "In Bitcoin: this very equation, secp256k1, over a 256-bit prime field. Small keys keep every transaction short.", { wait: 7.4 }],
+      [55, "A private key is a number; the public key is that many additions of G. Every spend is signed with it: ECDSA, and Schnorr since Taproot in 2021.", { wait: 4.9 }]
     ],
     build(S) {
       const { beam, merge, noShadow } = BL.models, at = (P, z = 0) => [(P[0] - CURVE.x0) * CURVE.sx, CURVE.y0 + P[1] * CURVE.sy, z];
@@ -339,14 +339,14 @@
     title: "CRYPTO ANARCHY · 1988",
     length: 56,
     captions: [
-      [0, "Crypto anarchy · Timothy C. May, 1988"],
-      [3, "A short leaflet, the Crypto Anarchist Manifesto, handed round at the Crypto '88 conference."],
-      [10, "Copied from hand to hand, May read it at the first cypherpunks meeting in 1992."],
-      [16.5, "Its argument: with public-key cryptography and anonymous networks, people can deal with one another…"],
-      [24, "…and no government is able to watch them, or to stop them."],
-      [31, "It gave the idea that code, not law, could protect value. What it lacked was any working money to trade in."],
-      [39, "In Bitcoin: no mechanism comes from the leaflet. It is context: the culture the later money ideas grew in."],
-      [47, "Twenty years on, Bitcoin is a money whose rules are kept by code, on a network anyone may join."]
+      [0, "Crypto anarchy · Timothy C. May, 1988", { wait: 1.6 }],
+      [3, "A short leaflet, the Crypto Anarchist Manifesto, handed round at the Crypto '88 conference.", { wait: 1.9 }],
+      [10, "Copied from hand to hand, May read it at the first cypherpunks meeting in 1992.", { wait: 1.3 }],
+      [16.5, "Its argument: with public-key cryptography and anonymous networks, people can deal with one another…", { wait: 1 }],
+      [24, "…and no government is able to watch them, or to stop them.", { m: "firm" }],
+      [31, "It gave the idea that code, not law, could protect value. What it lacked was any working money to trade in.", { wait: 1 }],
+      [39, "In Bitcoin: no mechanism comes from the leaflet. It is context: the culture the later money ideas grew in.", { wait: 1.6 }],
+      [47, "Twenty years on, Bitcoin is a money whose rules are kept by code, on a network anyone may join.", { wait: 1.9 }]
     ],
     build(S) {
       const leaf = [-4.5, 2.5, 0];
@@ -390,15 +390,15 @@
     title: "DIGICASH · 1989",
     length: 64,
     captions: [
-      [0, "DigiCash · David Chaum's company, Amsterdam, 1989"],
-      [4, "It put his blind signatures to work as ecash: coins kept on your own PC."],
-      [9.5, "Your wallet makes coins and blinds them in envelopes. The bank signs them unseen and takes the money."],
+      [0, "DigiCash · David Chaum's company, Amsterdam, 1989", { wait: 2.3 }],
+      [4, "It put his blind signatures to work as ecash: coins kept on your own PC.", { wait: 1.7 }],
+      [9.5, "Your wallet makes coins and blinds them in envelopes. The bank signs them unseen and takes the money.", { wait: 1.2 }],
       [17, "Your wallet takes the envelope off. To spend, you hand the bare coin to a shop."],
-      [24, "The shop passes it to the bank, which checks its own signature and that the coin was not spent before."],
-      [31.5, "The bank cannot trace the coin back to you. Private digital cash, running: CyberBucks from 1994, real dollars at Mark Twain Bank from 1995."],
-      [41, "But few merchants joined, and every coin went through one company. In November 1998 DigiCash went bankrupt."],
-      [48, "Cash that depends on one issuer dies with it."],
-      [53, "In Bitcoin: no company issues or clears coins. Every node keeps the record of spent coins, so there is no issuer to fail."]
+      [24, "The shop passes it to the bank, which checks its own signature and that the coin was not spent before.", { wait: 0.5 }],
+      [31.5, "The bank cannot trace the coin back to you. Private digital cash, running: CyberBucks from 1994, real dollars at Mark Twain Bank from 1995.", { wait: 5.7 }],
+      [41, "But few merchants joined, and every coin went through one company. In November 1998 DigiCash went bankrupt.", { m: "grave", wait: 4.6 }],
+      [48, "Cash that depends on one issuer dies with it.", { p: 0.4, land: true, wait: 0.6 }],
+      [53, "In Bitcoin: no company issues or clears coins. Every node keeps the record of spent coins, so there is no issuer to fail.", { wait: 2.1 }]
     ],
     build(S) {
       const bank = [-4.3, 3.3, 0], pc = [0, 1.5, 0], shop = [4.3, 3.3, 0];
@@ -433,15 +433,15 @@
     title: "TIME-STAMPING · 1990",
     length: 68,
     captions: [
-      [0, "Time-stamping · Haber and Stornetta, August 1990"],
-      [3, "How do you prove a digital document existed at a certain time, and has not been changed since?"],
-      [10, "Send its hash to a stamping service. The certificate holds that hash, the time, and the hash of the certificate before."],
+      [0, "Time-stamping · Haber and Stornetta, August 1990", { wait: 2.2 }],
+      [3, "How do you prove a digital document existed at a certain time, and has not been changed since?", { wait: 0.6 }],
+      [10, "Send its hash to a stamping service. The certificate holds that hash, the time, and the hash of the certificate before.", { wait: 1 }],
       [19, "So every certificate is tied to the one before it: a chain."],
-      [25, "Alter an old one and its hash changes: it no longer matches the hash the next one holds. To hide that, every later certificate must be remade."],
-      [34, "And the newest hash was printed where nobody can change it: in the New York Times' classified ads, every week from 1995."],
-      [42, "With Dave Bayer, in 1993, they batched documents under one Merkle root: as every Bitcoin block does."],
-      [48, "In Bitcoin: the whitepaper's \"timestamp server\" is this idea; it cites them as [3], [4] and [5]."],
-      [55, "Every block header holds the hash of the block before. They still had one stamping service to trust; in Bitcoin the nodes do the stamping, with proof of work."]
+      [25, "Alter an old one and its hash changes: it no longer matches the hash the next one holds. To hide that, every later certificate must be remade.", { wait: 3.3 }],
+      [34, "And the newest hash was printed where nobody can change it: in the New York Times' classified ads, every week from 1995.", { wait: 3.5 }],
+      [42, "With Dave Bayer, in 1993, they batched documents under one Merkle root: as every Bitcoin block does.", { wait: 3.7 }],
+      [48, "In Bitcoin: the whitepaper's \"timestamp server\" is this idea; it cites them as [3], [4] and [5].", { wait: 2.5 }],
+      [55, "Every block header holds the hash of the block before. They still had one stamping service to trust; in Bitcoin the nodes do the stamping, with proof of work.", { wait: 2.6 }]
     ],
     build(S) {
       const H = BL.lifehash.hash, six = (h) => h.slice(0, 6), docs = ["a deed", "a lab notebook", "a photograph", "a contract"], N = docs.length;
@@ -487,15 +487,15 @@
     title: "PGP · 1991",
     length: 66,
     captions: [
-      [0, "PGP · Phil Zimmermann, June 1991"],
-      [3, "Pretty Good Privacy put public-key cryptography on an ordinary PC, free."],
+      [0, "PGP · Phil Zimmermann, June 1991", { wait: 1.8 }],
+      [3, "Pretty Good Privacy put public-key cryptography on an ordinary PC, free.", { wait: 1.6 }],
       [9, "Alice locks a message with Bob's public key. Only Bob's private key opens it."],
-      [17.5, "She signs it with her own private key, so Bob knows it is from her, and unchanged."],
-      [24, "But is that really Bob's key? People sign one another's keys to vouch for them: a web of trust, with no authority in the middle."],
-      [33, "It spread by floppy disk and Usenet, beyond US borders. A three-year export investigation followed, dropped in 1996."],
-      [41, "Key pairs, fingerprints and signed messages became everyday tools, for the people who would later argue about digital money."],
-      [49, "In Bitcoin: PGP itself is not part of the protocol, but the habit is. You make your own key pair and keep the private half."],
-      [57, "A spend is a message signed with it, and nobody is asked for permission to make a key."]
+      [17.5, "She signs it with her own private key, so Bob knows it is from her, and unchanged.", { wait: 0.5 }],
+      [24, "But is that really Bob's key? People sign one another's keys to vouch for them: a web of trust, with no authority in the middle.", { wait: 2.1 }],
+      [33, "It spread by floppy disk and Usenet, beyond US borders. A three-year export investigation followed, dropped in 1996.", { wait: 4.3 }],
+      [41, "Key pairs, fingerprints and signed messages became everyday tools, for the people who would later argue about digital money.", { wait: 2.6 }],
+      [49, "In Bitcoin: PGP itself is not part of the protocol, but the habit is. You make your own key pair and keep the private half.", { wait: 2.9 }],
+      [57, "A spend is a message signed with it, and nobody is asked for permission to make a key.", { wait: 0.6 }]
     ],
     build(S) {
       S.scene(0, 23.5, () => {
