@@ -178,7 +178,8 @@
     for (const s of [-1, 1]) parts.push(M.moved(M.lathe({ profile: [[0.09, 0], [0.03, 0.05], [0.022, 0.5], [0.07, 0.54]], segments: 10, color: () => TRIM, emissive: 0.3 }), s * 1.2, 1.98, 0.14), ball(0.12, "#ffe9c0", 1, s * 1.2, 2.62, 0.14, 14));
     return soft(M.merge(...parts));
   });
-  const bench = M.cached(() => soft(M.merge(box(1.7, 0.08, 0.5, LACQUER, 0, 0.74, 0), box(1.74, 0.03, 0.54, TRIM, 0, 0.7, 0, 0.28), box(1.6, 0.08, 0.42, D.wine, 0, 0.82, 0, 0.16), ...[-1, 1].flatMap((s) => [-1, 1].map((d) => M.moved(M.lathe({ profile: [[0.07, 0], [0.03, 0.08], [0.055, 0.35], [0.03, 0.6], [0.06, 0.7]], segments: 9, color: () => TRIM, emissive: 0.26 }), s * 0.75, 0, d * 0.18))))));
+  const CUSHION_Y = 0.82, CUSHION_H = 0.08;
+  const bench = M.cached(() => soft(M.merge(box(1.7, 0.08, 0.5, LACQUER, 0, 0.74, 0), box(1.74, 0.03, 0.54, TRIM, 0, 0.7, 0, 0.28), box(1.6, CUSHION_H, 0.42, D.wine, 0, CUSHION_Y, 0, 0.16), ...[-1, 1].flatMap((s) => [-1, 1].map((d) => M.moved(M.lathe({ profile: [[0.07, 0], [0.03, 0.08], [0.055, 0.35], [0.03, 0.6], [0.06, 0.7]], segments: 9, color: () => TRIM, emissive: 0.26 }), s * 0.75, 0, d * 0.18))))));
   // A key, its hinge at the origin and its front toward +z; and a pedal.
   const keys = M.cached(() => ({
     white: soft(M.merge(box(KEY - 0.008, 0.035, 0.31, "#f6ead2", 0, 0, 0.175, 0.3), box(KEY - 0.008, 0.03, 0.012, "#c9b48c", 0, -0.02, 0.334, 0.2))),
@@ -333,7 +334,7 @@
     const kinds = new Set(["great", "manual", "bench"]);
     return {
       kinds, update, keepOff, holds, hands, play, stop, seated: false,
-      bench: Object.freeze({ x: AT.x, z: AT.z - 1.75, h: AT.y - GROTTO.floor + 0.6, face: 0 }),
+      bench: Object.freeze({ x: AT.x, z: AT.z - 1.75, h: AT.y - GROTTO.floor + 0.6, floor: AT.y, top: CUSHION_Y + CUSHION_H / 2, face: 0 }),
       digit(key) { const k = (+key + 9) % 10; sound(SCALE[k], 0.7, 0, 1); },
       tip: (owner) => owner.kind === "bench" ? "The organist’s bench · sit down and play" : owner.kind === "manual" ? "A key · play it" : playing ? `${playing.name} · tap to stop` : "The great organ · tap to hear it play",
       tap(owner) { if (owner.kind === "manual") sound(owner.index, 0.9, 0, 1); else play(); },

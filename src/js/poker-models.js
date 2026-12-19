@@ -13,6 +13,8 @@
   // The dealers and every other clanker in the room stand at DEALER_SCALE, full size: clankers.js's `SCALE`, 1, as on the island.
   const FELT_Y = 0.78, RAIL_TOP = 0.915, SEAT_TOP = 0.47, SIT_HIP = 0.155, DEALER_SCALE = 1;
   const sitY = height => SEAT_TOP + SIT_HIP * height;
+  // Report a standard V2 standing hip for both apple lengths to stay inside pokerPresence's chair band.
+  const wireHip = cave => BL.crew.stretches(cave) ? .5 * cave.traits.height : cave.baseY;
   // The cards, chips and dealer button are drawn at CARD_K of their built size, sized for an Ooga's hands: a card
   // CARD_W by CARD_L (0.27 by 0.378 m), a chip CHIP_R round (0.153 m across). The board's five cards lie BOARD_GAP (a
   // centimetre) apart, the way a dealer lays them, so they read as five but run only 1.39 m end to end.
@@ -1483,6 +1485,11 @@
   };
   const sitPose = (cave, lounge = false) => {
     const p = cave.parts;
+    if (cave.legForm && !cave.camp?.seat) {
+      if (!lounge) p.legR.seatHeight = tableSitY(cave);
+      // A local lounge chair has no table booster. Remote visitor seats carry their own height.
+      else if (cave.camp || p.legR.seatHeight === undefined) p.legR.seatHeight = SEAT_TOP + .08 * cave.traits.height;
+    }
     spectatorLegs(p, true);
     const angle = lounge && p.shinR ? BL.bodyFrameV2.restArm : SIT_ARMS;
     if (p.armL) p.armL.rotation.x = angle; if (p.armR) p.armR.rotation.x = angle;
@@ -1496,7 +1503,7 @@
   // (from CHANDELIER_SLOT); the fixed lamps follow from HALL_SLOTS.
   const CHANDELIER_SLOT = TABLES.length, HALL_SLOTS = TABLES.length + 3;
   BL.pokerModels = { LIGHTNING, CHANDELIER_LIGHT_Y, CHANDELIER_SLOT, HALL_SLOTS, TABLE_K, CARD_K, CARD_W, CARD_L, CHIP_R, BOARD_GAP, BOARD_PITCH, FELT_A, FELT_B, RAIL_A, RAIL_B, TOP_A, TOP_B, WALK_A, WALK_B, EDGE_A, EDGE_B, TABLE_HX, TABLE_HZ, CHAIR_RADIUS,
-    PLAQUE_HW, PLAQUE_HD, CHAIR_TUCK, CHAIR_SEATED, CHAIR_OUT, HIP_FWD, ZONES, ZONE_RING, DEALER_Z, DEAL_FROM, DEAL_RUN, FELT_Y, RAIL_TOP, SEAT_TOP, SIT_HIP, DEALER_SCALE, sitY, BEAD_Y, TABLES, BLACKJACK, GAMES, SEATS,
+    PLAQUE_HW, PLAQUE_HD, CHAIR_TUCK, CHAIR_SEATED, CHAIR_OUT, HIP_FWD, ZONES, ZONE_RING, DEALER_Z, DEAL_FROM, DEAL_RUN, FELT_Y, RAIL_TOP, SEAT_TOP, SIT_HIP, DEALER_SCALE, sitY, wireHip, BEAD_Y, TABLES, BLACKJACK, GAMES, SEATS,
     SIGN_X, SIGN_Z, SIGN_YAW, STAND_X, STAND_Z, STAND_Y, FOUNDER, REAR_WALL_Z, PORTAL_Z, EXIT_Z, FURNITURE, HIGH_ROLLER, geometry, geometrySteps, card, CARD_LIFT, cardRise, riseCards, build, roomSteps, buildTable, dealerAgent, holidays, walkable, planWalkable, crosses, setLite, nearestClear, setClimber, surfaceAt,
     chairOut, seatChair, stepChairs, chairHip, seatFwd, tableSitY, tableEyeY, seatLift, SEAT_FRONT, SEAT_HALF, CLUB_LIGHTS, COLONNADE, LOUNGE_LIGHTS, GAME_LIGHTS, spots, bendKnees, spectatorLegs, sitPose, standPose };
 })();

@@ -5,9 +5,8 @@
   const { boundsOf, updateWorld, hideFromCamera } = BL.scene;
   const { create: createControls } = BL.controls;
   const { ACTION: PAD, state: pad } = BL.gamepad, padActions = pad.actions;
-  // The midpoint of the apple's two eye openings is 3.335 model units
-  // above its head pivot. Keep the horizon there as the player looks down.
-  const appleEye = cave => cave.baseY + cave.parts.head.position.y + 3.335 * cave.traits.height / 16;
+  // The same eye line sets the leg extension and both the free and aiming views.
+  const appleEye = cave => cave.baseY + BL.appleLegs.eyeOffset(cave);
   const BASE_FOV = 48 * Math.PI / 180;
   const MAX_FOV = 64 * Math.PI / 180;
   const MIN_HFOV = 58 * Math.PI / 180;
