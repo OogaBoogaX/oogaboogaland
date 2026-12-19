@@ -1203,16 +1203,8 @@
   const housekeepTimer = window.setInterval(housekeep, 6e4);
   // EntropyLab currently lives in its island cave; retain the isolated scene for debug checks only.
   // The character studio also opens directly for same-origin wardrobe saves.
-  // The bare address goes back to the place the visitor last stood in this browser (visit-spot.js), as its own route
-  // would: a Timechain room by its number, a DSB Land venue or a place on the island (its zone's route) by its name, any
-  // other scene as a whole. The island's own bare address stands its Ooga at its own spot.
-  const resumeRoute = () => {
-    const was = DEBUG || params.has("scene") || WIP ? null : window.BL.visitSpot.resume();
-    if (!was || was.scene === "hub" && !was.place || !Object.hasOwn(scenes, was.scene)) return null;
-    const list = window.BL.routes.list;
-    return list.find((e) => e.scene === was.scene && (e.place || "") === was.place) || list.find((e) => e.scene === was.scene && !e.place) || { scene: was.scene, place: null };
-  };
-  const routed = router.current() || resumeRoute();
+  // The address chooses the destination, including home. Only the arriving scene may restore a spot.
+  const routed = router.current();
   const requestedScene = (routed && routed.scene) || params.get("scene") || (WIP !== "1" ? WIP : null);
   const sceneId = requestedScene === "race" && !RALLY_TEST ? "arcade" : requestedScene === "lab" && !DEBUG ? null : requestedScene;
   // Building the first scene holds the main thread with nothing painted yet.
