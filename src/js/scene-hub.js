@@ -12693,32 +12693,9 @@
     // The arch's lanterns pool warm light on its stone, ranked right after the fire so every tier keeps the fires first;
     // its glass glows with the islet's lamps.
     if (archLamp) addLamp({ glow: 0, flare: 0, visible: true }, LAMP.arch, archLamp.pool.x, archLamp.pool.y, archLamp.pool.z, true, 1, "bifrost:arch").copyOff = true;
-    // The Oogatron arches gently over the path at the top of the south stairs.
-    {
-      const jx = 0, jz = 28.5, jScale = 2.6;
-      const jry = Math.atan2(-jx, -jz);
-      claim(jx, jz, 3.8);
-      // Lift the cabinet clear of the path while the posts remain buried beside it.
-      const legDrop = BL.jumbotron.DROP, jSink = 0.06, jLift = 1.62;
-      jumbotron = BL.jumbotron.create({
-        data: BL.jumbotronData,
-        position: { x: jx, y: island.surfaceAt(jx, jz) + (legDrop - jSink) * jScale + jLift, z: jz },
-        ry: jry,
-        scale: jScale,
-        width: 1.25, // Keep the posts outside the full bridge deck plus a walking body's radius.
-        curved: true
-      });
-      addChild(root, jumbotron.node);
-      placed.push(jumbotron.node);
-      copyOffMap.push(jumbotron.node);
-      addProp("jumbotron", jumbotron.node, jx, jz, 3.8).pickRay = ray => jumbotron.pickRay(ray);
-      hud.restoreBoards(jumbotronBoard);
-      // Live stats land on the board and on the roster: fresh last-seen
-      // times flow through contributors -> crew.refreshStates, which wakes a
-      // sleeper into a walk out of the HQ (and the 60s state interval later
-      // walks idled Oogas down to bed).
-      oogatronUnsub = oogatronLive.subscribe(onOogatron);
-    }
+    // Reserve the south stairs before scattering trees. Their tallest crown sets the Oogatron's height.
+    const jx = 0, jz = 28.5;
+    claim(jx, jz, 3.8);
     yield* pause(slice);
     addDressingLights();
     buildPilePosts();
@@ -12743,6 +12720,29 @@
     reflowScenery();
     buildSpots();
     buildClouds();
+    // Align the cap with the treetops measured for the clouds. Only the posts grow.
+    {
+      const jScale = 2.6, jy = cloudTreetop - BL.jumbotron.TOP * jScale;
+      jumbotron = BL.jumbotron.create({
+        data: BL.jumbotronData,
+        position: { x: jx, y: jy, z: jz },
+        drop: (jy - island.surfaceAt(jx, jz)) / jScale,
+        ry: Math.atan2(-jx, -jz),
+        scale: jScale,
+        width: 1.25, // Keep the posts outside the full bridge deck plus a walking body's radius.
+        curved: true
+      });
+      addChild(root, jumbotron.node);
+      placed.push(jumbotron.node);
+      copyOffMap.push(jumbotron.node);
+      addProp("jumbotron", jumbotron.node, jx, jz, 3.8).pickRay = ray => jumbotron.pickRay(ray);
+      hud.restoreBoards(jumbotronBoard);
+      // Live stats land on the board and on the roster: fresh last-seen
+      // times flow through contributors -> crew.refreshStates, which wakes a
+      // sleeper into a walk out of the HQ (and the 60s state interval later
+      // walks idled Oogas down to bed).
+      oogatronUnsub = oogatronLive.subscribe(onOogatron);
+    }
     // The ring's veils are laid in a group of their own before it joins the island, so each one's ripples, which read
     // their veil's place once, walk only the group to find it.
     gameRing = createNode({ visible: false, sightHidden: true });

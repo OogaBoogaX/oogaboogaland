@@ -518,7 +518,7 @@
   };
 
   // ---- the crystals --------------------------------------------------------------------------------------------
-  // The island's underside is a crystal cave's ceiling turned to the sky: a dark rock matrix, lumpy and deepest under
+  // The island's underside is a crystal cave's ceiling turned to the sky: a solid amethyst deepest under
   // the middle, hidden under a carpet of short crystals packed so their roots touch (`carpet` of them on a
   // sunflower's spiral, longer toward the middle) and grown with clusters of amethyst quartz, each a slender lead
   // crystal and a few shorter ones leaning off it from one root. The long leads also sprout smaller prisms
@@ -531,12 +531,12 @@
   // luminous facets (`gem(k, band)`) over each shell, tinted by smoothly tapering light from nearby lit totems.
   const CRYSTAL = {
     hues: [["#291738", "#49305f", "#79618f", "#a38cb5"], ["#321a3b", "#57305f", "#8e5f94", "#b58fb5"], ["#202137", "#383b61", "#646c98", "#949dbb"]],
-    core: ["#ff5ad2", "#7a8cff", "#ffc2ee"], rock: ["#2b2430", "#342b3a", "#251f2a", "#3d3244"],
+    core: ["#ff5ad2", "#7a8cff", "#ffc2ee"],
     depth: 3, clusters: 150, satellites: [4, 8], carpet: 1800, glass: 0.86, carpetGlass: 0.93, lightRange: 4.5, lightBands: 8,
     lensReach: 0.7, cell: (x, z) => Math.floor(z) * 64 + Math.floor(x)
   };
-  const BASE_R = PLAN.edge + 0.4, HUES = CRYSTAL.hues.map((h) => h.map(hexToRgb)), CORE = CRYSTAL.core.map(hexToRgb), ROCK = CRYSTAL.rock.map(hexToRgb);
-  // The rock's underside at (x, z): deepest under the middle, lumpy, rising to the soil's underside at the rim.
+  const BASE_R = PLAN.edge + 0.4, HUES = CRYSTAL.hues.map((h) => h.map(hexToRgb)), CORE = CRYSTAL.core.map(hexToRgb);
+  // Stagger the roots within the amethyst, deepest under the middle and rising to the soil at the rim.
   const rockY = (x, z) => {
     const k = Math.min(1, Math.hypot(x, z) / BASE_R);
     return Math.min(-ISLE.soil, -ISLE.soil - CRYSTAL.depth * (1 - k * k) ** 1.2 + (0.45 * noise(x * 0.9, z * 0.9) + 0.2 * noise(x * 2.3 + 5, z * 2.3 - 3)) * (1 - k ** 4));
@@ -722,16 +722,24 @@
       cells.get(key).push(cut);
     }
   };
-  // The ceiling: its rock (faceted, lumpy, opaque), its carpet of crystals and its clusters, each in its own glass.
+  // One unbroken cut from the soil down through the roots. Nine sides and nine point facets
+  // leave the nineteenth lens plane for the buried end, with no internal seams in flight.
   const crystalSteps = function* (slice) {
     const cells = new Map();
-    const rock = { verts: [], faces: [], lines: [] }, carpet = { verts: [], faces: [], lines: [] }, glass = { verts: [], faces: [], lines: [] }, rings = 14, segs = 44;
-    const at = (i, j) => { const r = BASE_R * i / rings, a = (j + (i % 2) * 0.5) / segs * TAU, x = Math.sin(a) * r, z = -Math.cos(a) * r; return [x, rockY(x, z), z]; };
-    for (let i = 0; i < rings; i++) for (let j = 0; j < segs; j++) {
-      const a = at(i, j), b = at(i, j + 1), c = at(i + 1, j), d = at(i + 1, j + 1), tone = (k) => ROCK[fnv1a(`rock/${i}/${j}/${k}`) % ROCK.length];
-      facet(rock, [a, c, d], 0, 5, 0, tone(0));
-      if (i) facet(rock, [a, d, b], 0, 5, 0, tone(1));
+    const base = { verts: [], faces: [], lines: [], quartzSkin: true }, carpet = { verts: [], faces: [], lines: [] }, glass = { verts: [], faces: [], lines: [] };
+    const sides = 9, radius = BASE_R / Math.cos(Math.PI / sides), top = -ISLE.soil, hue = HUES[0];
+    const rim = [], shoulder = [], tip = [0, top - CRYSTAL.depth * 1.3, 0];
+    for (let i = 0; i < sides; i++) {
+      const a = i * TAU / sides;
+      rim.push(ringAt(radius, a, top));
+      shoulder.push(ringAt(radius * 0.6, a, top - CRYSTAL.depth * 0.85));
     }
+    for (let i = 0; i < sides; i++) {
+      const j = (i + 1) % sides;
+      facet(base, [rim[i], rim[j], shoulder[j], shoulder[i]], 0, top, 0, hue[i % 2]);
+      facet(base, [shoulder[i], shoulder[j], tip], 0, top, 0, hue[1 + i % 2]);
+    }
+    indexPrism(cells, base, 0, { ax: 0, ay: -1, az: 0, hue });
     for (const c of crystals()) {
       const g = c.short ? carpet : glass, first = g.faces.length;
       islandQuartz(g, c);
@@ -744,7 +752,7 @@
     // A moving glint on the long prisms, softer on the smaller crystals behind them.
     glass.chrome = 0.21;
     carpet.tintedMetal = 0.12;
-    return { crystals: noShadow(glass), carpet: noShadow(carpet), base: noShadow(rock), cells };
+    return { crystals: noShadow(glass), carpet: noShadow(carpet), base: noShadow(base), cells };
   };
 
   // One grain field at several scales, from broad patches to individual pores.

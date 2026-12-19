@@ -23373,7 +23373,17 @@ const hubHostedOptionalGame = { name: "hub hosted optional game", refuse: "/js/c
   for (let i=0; i<300 && !asked(); i++) await b.sleep(50);
   const refused = await untilPage(b, 'B.scene === "arcade" && !B.transitioning && B.cabinet.phase === "idle"', 30000);
   const kept = await b.evaluate(`__ooga.pilot.player?.traits.name === "portlandhodl"`);
-  site.refused.length=0; dropRefusals(b);
+  site.refused.length=0;
+  // Chrome may report the rejected HEAD after the cabinet returns to idle. Wait for the
+  // fixture's failed requests before retrying, and leave any unrelated console errors intact.
+  const probes = site.probed.filter(chunkOf("cloud-hopper")).length, expected = asked() + probes;
+  const rejection = /^\[log\.error\] Failed to load resource: .*status of 503 /;
+  for (let i = 0; i < 20 && b.logs.filter(line => rejection.test(line)).length < expected; i++) await b.sleep(25);
+  for (let i = 0; i < expected; i++) {
+    const index = b.logs.findIndex(line => rejection.test(line));
+    if (index < 0) break;
+    b.logs.splice(index, 1);
+  }
   await b.evaluate(approach); await b.key(" ");
   const opened = await untilPage(b, 'B.scene === "hub" && !B.transitioning && BL.scenes.hub.debug.cloudHopper?.phase === "intro"', 30000);
   const actor = await b.evaluate(`__ooga.pilot.player?.traits.name`);
@@ -23385,8 +23395,8 @@ const hubHostedOptionalGame = { name: "hub hosted optional game", refuse: "/js/c
   await b.key("Escape");
   const returned = await untilPage(b, 'B.scene === "arcade" && !B.transitioning', 30000);
   const returnedActor = await b.evaluate('__ooga.pilot.player?.traits.name');
-  record("hub hosted: first play excludes Cloud Hopper, its failed cabinet load retains control and retry opens the same Ooga then returns safely", cold.absent && cold.scene === "hub" && cold.frames > 2 && refused && kept && opened && actor === "portlandhodl" && interrupted.phase === "lifting" && interrupted.focus === "scene" && returned && returnedActor === actor && asked() >= 2,
-    JSON.stringify({cold,refused,kept,opened,actor,interrupted,returned,returnedActor,asked:asked()}));
+  record("hub hosted: first play excludes Cloud Hopper, its failed cabinet load retains control and retry opens the same Ooga then returns safely", cold.absent && cold.scene === "hub" && cold.frames > 2 && refused && probes > 0 && kept && opened && actor === "portlandhodl" && interrupted.phase === "lifting" && interrupted.focus === "scene" && returned && returnedActor === actor && asked() >= 2,
+    JSON.stringify({cold,refused,probes,kept,opened,actor,interrupted,returned,returnedActor,asked:asked()}));
 } };
 // After a deploy the tab's chunks are gone: the page says so once and offers a reload, never "try again".
 const orbitHostedDeploy = { name: "orbit hosted deploy", gone: "/js/drop", why: "regression: after a deploy replaced the chunks, an open tab asked again and again for its old chunk and said try again, which could never work", run: async (b, site) => {
@@ -33012,7 +33022,7 @@ scene("hub", { label: "walk-through totems", query: "pos=0&totemglow=1&repospin=
 }] });
 scene("hub", { label: "Merge Rock footing", query: "pos=0&repospin=0", steps: [{
   name: "Merge Rock footing: the bridge deck crosses both ways between solid parapets, and airborne totems remain solid through camera fading without holding a body that touches them",
-  why: "regression: bridge posts snagged walkers and its collision slab stopped short of the curved landing; its flags shared the terrace's plane and flickered; walk-through totems also lost their landing surfaces, and held a body perched or risen inside one",
+  why: "regression: quartz went hollow below the island and the low Oogatron crowded the approach; bridge posts snagged walkers and its collision slab stopped short of the curved landing; its flags shared the terrace's plane and flickered; walk-through totems also lost their landing surfaces, and held a body perched or risen inside one",
   run: async (b) => {
     const ready = await untilPage(b, "(() => { const s = BL.scenes.hub.debug.repoIsland?.stats(); return s && s.built === s.chunks; })()", 60000);
     if (!ready) throw new Error("Totem chunks did not finish building");
@@ -33022,6 +33032,17 @@ scene("hub", { label: "Merge Rock footing", query: "pos=0&repospin=0", steps: [{
       B.pilot.navigate({ position: { x: 0, y: site.spot.y, z: site.spot.z + M.bridge().from }, yaw: Math.PI, pitch: 0.3, dist: 4 });
       B.advance(0.1, 1 / 60);
       const bridge = M.bridge(), walls = bridge.walls, failures = [], paths = [], start = site.spot.z + bridge.from - 0.2, end = site.spot.z - M.PLAN.edge + 0.3;
+      // A flight through the old cavity stays in quartz until it clears the underside.
+      const eye = { ...site.spot, y: site.spot.y - 3 };
+      for (let dx = -8; dx <= 8; dx += 0.25) {
+        eye.x = site.spot.x + dx;
+        if (!site.iceAt(eye, H.camera.near)) failures.push({ missingQuartz: dx });
+      }
+      eye.x = site.spot.x; eye.y = site.spot.y - 20;
+      if (site.iceAt(eye, H.camera.near)) failures.push({ quartzBelow: eye.y });
+      const board = H.jumbotron.node, bounds = BL.scene.boundsOf(board.geometry);
+      const cap = board.position.y + bounds.max[1] * board.scale.y, feet = board.position.y + bounds.min[1] * board.scale.y;
+      if (Math.abs(cap - H.copy.treetop) > 1e-5 || feet >= site.spot.y) failures.push({ cap, feet, treetop: H.copy.treetop });
       // Between the parapets, a hair off either one, the whole way from the terrace onto the island.
       const hug = walls.inner - 0.31, begin = start;
       for (const across of [-hug, -0.7, 0, 0.7, hug]) for (const reverse of [false, true]) {
@@ -33106,7 +33127,7 @@ scene("hub", { label: "Merge Rock footing", query: "pos=0&repospin=0", steps: [{
       site.afterCamera(H.camera, false);
       return { paths, failures, wall, coplanar, groundThrough, airBlocked, insideFree, landing, fadedLanding, standing, canWalkOff, offFloor, floor: site.spot.y, apex: t.L.apex };
     })()`);
-    record("Merge Rock footing: bridge crossings stay supported between parapets that stop walkers, carry them on top and close both ends, ground movement passes totems, and airborne collision/landing survives fading and standing without trapping",
+    record("Merge Rock footing: quartz fills the middle, the Oogatron reaches the treetops, bridge crossings stay supported between parapets that stop walkers, carry them on top and close both ends, ground movement passes totems, and airborne collision/landing survives fading and standing without trapping",
       r.paths.every(p => p.reached) && !r.failures.length && r.wall.reach > r.wall.inner - 0.45 && r.wall.reach < r.wall.inner - 0.29 && Math.abs(r.wall.wallTop - r.wall.top) < 1e-6 && r.wall.wallOff && r.wall.drop > 0.5
         && !r.wall.gaps && r.wall.lanterns === 10 && r.wall.heights === 1 && !r.coplanar && r.insideFree && r.groundThrough && r.airBlocked && r.landing > r.floor + r.apex / 2 && r.fadedLanding === r.landing && r.standing === r.landing && r.canWalkOff && r.offFloor < r.landing - 1,
       JSON.stringify(r));

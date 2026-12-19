@@ -22,7 +22,7 @@
 (() => {
   "use strict";
   const BL = window.BL = window.BL || {};
-  const { box, bevelBox, merge, cached } = BL.models;
+  const { box, bevelBox, merge, scopedMap } = BL.models;
   const { createNode, addChild } = BL.scene;
   const { mat4 } = BL.math;
 
@@ -308,16 +308,14 @@
   const SW = 20 / 9, SH = 1, BORDER = 0.16, DEPTH = 0.14, FRAME_D = 0.3;
   // Wide thick frame: lit pixels meet the rails and sit back of them, so edge-on views show wood.
   const RAIL = (SH + 2 * BORDER) / 7.5;
-  // DROP = how far the stand reaches below the cabinet's middle, so the hub seats it without copying numbers.
-  const LEG_H = 0.306, FOOT_H = 0.06;
-  const DROP = (SH + 2 * BORDER) / 2 + LEG_H + FOOT_H / 2;
-  // How far the posts reach below DROP, into the ground.
-  const POST_BURY = 0.8;
+  // TOP reaches the cap. The hub supplies the drop from the cabinet's middle to the ground in model units.
+  const CAP = 0.12, TOP = (SH + 2 * BORDER) / 2 + CAP;
+  const DROP = (SH + 2 * BORDER) / 2 + 0.336, POST_BURY = 0.25;
   const OPEN_X = (SW + 2 * BORDER) / 2 - RAIL, OPEN_Y = (SH + 2 * BORDER) / 2 - RAIL;
   const FX = 2 * OPEN_X / SW, FY = 2 * OPEN_Y / SH;
   const CURVE_HALF = (SW + 2 * BORDER + 0.2) / 2, CURVE_SAG = 0.07, CURVE_STEP = CURVE_HALF / 6;
   const curveOffset = (x, curved) => curved ? CURVE_SAG * (x / CURVE_HALF) ** 2 : 0;
-  const cabinetGeometry = cached(() => {
+  const cabinetGeometry = (drop) => {
     const outerW = SW + 2 * BORDER, outerH = SH + 2 * BORDER;
     const t = RAIL;
     // Rails sit forward of the backing, never flush: coplanar faces make the board sparkle from either side.
@@ -334,7 +332,7 @@
       bevelBox({ w: t, h: outerH - 0.008, d: FRAME_D - 0.04, color: PALETTE.woodDark, bevel: 0.022, offset: { x: outerW / 2 - t / 2, z: fz } }),
       bevelBox({ w: t, h: outerH - 0.008, d: FRAME_D - 0.04, color: PALETTE.woodDark, bevel: 0.022, offset: { x: -(outerW / 2 - t / 2), z: fz } }),
       // A thick cap plank along the top, overhanging the frame like a sign's header.
-      bevelBox({ w: outerW + 0.2, h: 0.12, d: FRAME_D + 0.08, color: PALETTE.plank, offset: { y: outerH / 2 + 0.06, z: fz } })
+      bevelBox({ w: outerW + 0.2, h: CAP, d: FRAME_D + 0.08, color: PALETTE.plank, offset: { y: outerH / 2 + CAP / 2, z: fz } })
     ];
     // No thin strips: edge-on they fall below a pixel and sparkle against the screen. Depth comes from chunky parts.
     const nx = outerW / 2 - t / 2, ny = outerH / 2 - t / 2;
@@ -342,18 +340,17 @@
       parts.push(box({ w: 0.1, h: 0.1, d: 0.014, color: PALETTE.woodJoint, offset: { x: px, y: py, z: DEPTH / 2 + 0.025 } }));
       parts.push(box({ w: 0.07, h: 0.07, d: 0.028, color: PALETTE.nail, offset: { x: px, y: py, z: DEPTH / 2 + 0.042 } }));
     }
-    const legX = SW / 2 - 0.18, legH = LEG_H, bottom = -outerH / 2;
+    const legX = SW / 2 - 0.18, bottom = -outerH / 2;
     for (const sx of [-legX, legX]) {
-      // Posts run up into the frame rather than butting flush against its underside, and down past DROP into
-      // the ground, so they stay buried on the uneven rim and never show a flush base.
-      const postH = legH + FOOT_H + 0.015 + POST_BURY;
+      // Overlap the lower rail and bury the feet in the uneven rim.
+      const postH = bottom + 0.015 + drop + POST_BURY;
       parts.push(bevelBox({ w: 0.2, h: postH, d: 0.2, color: PALETTE.woodDark, offset: { x: sx, y: bottom + 0.015 - postH / 2, z: fz } }));
     }
     return merge(...parts);
-  });
+  };
   // Clip only the long timber faces into shallow strips before bending them; short joints and posts keep their shape.
-  const curvedCabinetGeometry = cached(() => {
-    const source = cabinetGeometry(), geo = { verts: [], faces: [], lines: [] }, verts = source.verts;
+  const curvedCabinetGeometry = (source) => {
+    const geo = { verts: [], faces: [], lines: [] }, verts = source.verts;
     const clip = (points, edge, above) => {
       const out = [];
       for (let i = 0; i < points.length; i++) {
@@ -389,7 +386,16 @@
       }
     }
     return geo;
-  });
+  };
+  const cabinets = scopedMap();
+  const cabinet = (drop, curved) => {
+    const key = `${curved}/${drop}`;
+    if (!cabinets.has(key)) {
+      const frame = cabinetGeometry(drop);
+      cabinets.set(key, curved ? curvedCabinetGeometry(frame) : frame);
+    }
+    return cabinets.get(key);
+  };
 
   // The opaque display sits just behind the rails.
   const SCREEN_Z = 0.053;
@@ -634,7 +640,7 @@
     return board;
   };
 
-  const create = ({ data, position = { x: 0, y: 0, z: 0 }, ry = 0, scale = 1, width = 1, curved = false } = {}) => {
+  const create = ({ data, position = { x: 0, y: 0, z: 0 }, ry = 0, scale = 1, width = 1, curved = false, drop = DROP } = {}) => {
     const canvas = document.createElement("canvas");
     canvas.width = BOARD_W;
     canvas.height = BOARD_H;
@@ -756,7 +762,7 @@
       position: { x: position.x, y: position.y, z: position.z },
       rotation: { x: 0, y: ry, z: 0 },
       scale: { x: scale * width, y: scale, z: scale },
-      geometry: curved ? curvedCabinetGeometry() : cabinetGeometry()
+      geometry: cabinet(drop, curved)
     });
     // Drawn at board size then scaled in to clear the rails; z is left alone.
     const screenNode = createNode({ geometry: screenGeometryFrom(worldContext, curved), scale: { x: FX, y: FY, z: 1 } });
@@ -1062,5 +1068,5 @@
 
   // The 5x7 bitmap font and its helpers are the island's only readable type; the Mempool cave
   // carves its wall panels with the same glyphs so both boards read alike.
-  BL.jumbotron = { create, parseStats, PALETTE, DROP, text: BL.jumbotronFont };
+  BL.jumbotron = { create, parseStats, PALETTE, DROP, TOP, text: BL.jumbotronFont };
 })();
