@@ -82,18 +82,28 @@
     // handles every unrelated node. Registered nodes' local/world are written only here and by that traversal,
     // from exactly the shadowed inputs, so while the shadow still matches the matrices hold what a recompute
     // would write and the fromTRS/multiply is skipped.
-    const transformState = () => ({ stamp: 0, active: false, version: 0, parent: null, parentVersion: -1, values: new Float64Array(13) });
-    const refreshWorld = (node) => {
+    const transformState = () => ({ stamp: 0, active: false, version: 0, parent: null, parentState: null, parentVersion: -1, values: new Float64Array(13) });
+    const stateOf = (node) => {
       let state = transforms.get(node);
       if (!state) { state = transformState(); transforms.set(node, state); }
+      return state;
+    };
+    const refreshWorld = (node, state) => {
       if (state.stamp === generation) return state.active;
       state.stamp = generation;
-      const active = node.visible && (!node.parent || refreshWorld(node.parent));
+      // Cache the parent lookup, not the relationship. A reparented branch
+      // must consult the new ancestor even when both versions happen to match.
+      if (state.parent !== node.parent) {
+        state.parent = node.parent;
+        state.parentState = node.parent ? stateOf(node.parent) : null;
+        state.parentVersion = -1;
+      }
+      const active = node.visible && (!node.parent || refreshWorld(node.parent, state.parentState));
       state.active = active;
       if (!active) return false;
       const values = state.values, p = node.position, r = node.rotation, s = node.scale, q = node.quaternion;
-      const parentVersion = node.parent ? transforms.get(node.parent).version : 0;
-      const changed = !state.version || state.parent !== node.parent || state.parentVersion !== parentVersion
+      const parentVersion = state.parentState ? state.parentState.version : 0;
+      const changed = !state.version || state.parentVersion !== parentVersion
         || values[0] !== p.x || values[1] !== p.y || values[2] !== p.z || values[3] !== s.x || values[4] !== s.y || values[5] !== s.z
         || values[6] !== r.x || values[7] !== r.y || values[8] !== r.z || values[9] !== (q ? q[0] : 0) || values[10] !== (q ? q[1] : 0)
         || values[11] !== (q ? q[2] : 0) || values[12] !== (q ? q[3] : 0);
@@ -101,7 +111,7 @@
       values[0] = p.x; values[1] = p.y; values[2] = p.z; values[3] = s.x; values[4] = s.y; values[5] = s.z;
       values[6] = r.x; values[7] = r.y; values[8] = r.z; values[9] = q ? q[0] : 0; values[10] = q ? q[1] : 0;
       values[11] = q ? q[2] : 0; values[12] = q ? q[3] : 0;
-      state.parent = node.parent; state.parentVersion = parentVersion; state.version++;
+      state.parentVersion = parentVersion; state.version++;
       if (node.quaternion) mat4.fromTQS(node.local, node.position, node.quaternion, node.scale);
       else mat4.fromTRS(node.local, node.position, node.rotation, node.scale);
       if (node.parent) mat4.multiply(node.world, node.parent.world, node.local);
@@ -127,7 +137,7 @@
               shoulderAcross = new Float64Array(count * 2);
               shoulderSeen = new Uint8Array(count); shoulderQueue = new Int32Array(count);
             }
-            const entry = { node, geometry, world: mat4.create(), inverse: mat4.create(), inverseStale: true, box: new Float64Array(6), span: new Int32Array(4), active: false, initialized: false, orientation: 1, shoulderOnly,
+            const entry = { node, geometry, state: stateOf(node), boxVersion: -1, world: mat4.create(), inverse: mat4.create(), inverseStale: true, box: new Float64Array(6), span: new Int32Array(4), active: false, initialized: false, orientation: 1, shoulderOnly,
               gorillaSteps: node.gorillaSteps || node.geometry.gorillaSteps, gorillaStepAll: !!node.gorillaStepAll, ragePass };
             entries.push(entry); registered.set(node, entry); gridDirty = true;
             stats.triangles += geometry.triangles.length / 3;
@@ -149,18 +159,20 @@
     const sync = () => {
       generation++;
       stats.active = stats.transforms = 0;
-      for (const entry of entries) {
-        entry.active = refreshWorld(entry.node);
+      for (let index = 0; index < entries.length; index++) {
+        const entry = entries[index];
+        entry.active = refreshWorld(entry.node, entry.state);
         if (!entry.active) continue;
         const world = entry.node.world;
-        let changed = !entry.initialized;
-        for (let i = 0; i < 16 && !changed; i++) changed = world[i] !== entry.world[i];
-        if (changed) {
+        // The version covers every ancestor. Only a successful box build
+        // consumes it, so a temporarily singular prop stays inactive.
+        if (entry.state.version !== entry.boxVersion) {
           const determinant = world[0] * (world[5] * world[10] - world[6] * world[9]) - world[4] * (world[1] * world[10] - world[2] * world[9]) + world[8] * (world[1] * world[6] - world[2] * world[5]);
           // Opening crates can collapse their scale to zero before removal (|determinant| < 1e-12).
           if (Math.abs(determinant) < 1e-12) { entry.active = false; continue; }
           entry.orientation = determinant < 0 ? -1 : 1;
           // Animated parts move every frame; invert only when a query first needs the new pose.
+          entry.boxVersion = entry.state.version;
           entry.world.set(world); entry.inverseStale = true; entry.initialized = true;
           const box = entry.geometry.nodes[0].box;
           const x = (box[0] + box[3]) / 2, y = (box[1] + box[4]) / 2, z = (box[2] + box[5]) / 2;

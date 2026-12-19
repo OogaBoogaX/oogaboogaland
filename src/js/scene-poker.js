@@ -3584,6 +3584,11 @@
   // own Ooga, else a live player's own Ooga when they sit there as themselves, else the figure seated there (a bot's
   // cast member, a live player's stand-in). The key changes only when the character does, so the panel paints only then.
   const faces = [];
+  // The seat painters outlive a visit. Create them here so they cannot close over enterSteps and its HUD.
+  const seatFace = () => {
+    const f = { key: "", cave: null, tag: null, paint: canvas => BL.hud.renderFaceIcon(canvas, f.cave, null, 96) };
+    return f;
+  };
   const faceFor = (i, p) => {
     if (!p) return null;
     const mine = p.id === HERO, rec = !mine && !p.bot ? owner[selected * 9 + i] : null, body = rec ? remotes.body(rec.id) : null;
@@ -5206,7 +5211,7 @@
     });
     mirror.body.track(avatar.root, avatar.traits.height * 2, Math.max(avatar.headOpen.verts.length, avatar.headClosed.verts.length));
     if (seatTable >= 0 && !pendingStand) sit(session.tables[seatTable].snapshot().seats.findIndex(s => s?.id === HERO));
-    while (faces.length < BL.pokerRules.SEATS) { const f = { key: "", cave: null, tag: null, paint: canvas => BL.hud.renderFaceIcon(canvas, f.cave, null, 96) }; faces.push(f); }
+    while (faces.length < BL.pokerRules.SEATS) faces.push(seatFace());
     yield* BL.buildTasks.pause(slice);
     panel = BL.pokerHud.create(action, faceFor, emote, hud, npcAsk); panel.setDealer(gameTables[0].agent);
     seatedUi = BL.pokerSeated.create({ act: action, emote, shuffle: toggleShuffle, setView: setSeatView, seat: on => den?.seated(on), peek: () => {}, stand: () => panel.requestWalk(), tools: (host, kind) => host ? panel.dockTools(host, kind) : panel.undockTools(), canvas: ctx.canvas, hud, places: pokerPlaces, faceFor, personAt });
@@ -5287,7 +5292,28 @@
     crowd.makeRoom(playersHere(), camera);
     gameCtx.crowd = crowd;
     seatSmokes = Array.from({ length: SEAT_SMOKES }, (_, i) => BL.pokerCrowd.smoke({ root: room.occupants, lite: renderer.kind === "canvas2d", seed: 7919 * (i + 1) }));
+    // At the mirror the first update hides the vault interiors. Apply that visibility before the renderer
+    // prepares meshes too, without changing a restored visit, a seat or a gallery start.
+    if (entranceView && seatTable < 0 && salon < 0) {
+      treasury.glacier.shell.visible = treasury.glacier.underside.visible = false;
+      treasury.furnishings.visible = treasury.glacier.vista.visible = false;
+      salons.showStaff(false);
+    }
     stepRoof(0,0,salon<0 && avatar.root.position.y-avatar.baseY< -2.3);
+    // The first culling pass needs bounds even for meshes outside the camera. Cache the
+    // large ones in the crossing's slices, after applying the mirror arrival visibility.
+    if (entranceView && seatTable < 0 && salon < 0 && renderer.kind === "webgl2") {
+      const stack = [root];
+      while (stack.length) {
+        const node = stack.pop();
+        if (!node.visible) continue;
+        for (const child of node.children) stack.push(child);
+        const g = node.geometry;
+        if (!g || g.verts.length < 3000) continue;
+        S.boundsOf(g);
+        yield* BL.buildTasks.pause(slice);
+      }
+    }
     scene.root = root; scene.camera = camera; scene.input = input;
     scene.debug = { camera, pilot, hud, crew: people, cavemen: people.cavemen, controls: pilot.controls, poker: { slotGuests, glacier:treasury.glacier, floorMemory, get viewGroups(){return viewGroups;}, receiveRollers, useCashier, session, room, salons, terrace, journey, blackjack, accountChanged, get completed() { return completed; }, get played() { return played; }, get salon() { return salon; }, get tubeRise() { return tubeRise; },
       // Where the visitor's Ooga stands on the crossing: its zone (poker-crossing.js `ZONE`) and how far along the bridge.
@@ -5901,6 +5927,9 @@
     // From the bridge even a westward view stacks the train, station and
     // casino. Establish depth before shading those layers in either direction.
     renderOpts.heavyOverdraw = railwayView || !compactFloor.matches && pilot.player===avatar && interiorView;
+    // Behind the aquarium walls the ice, reef and suite interiors overlap.
+    // Preserve the first visible sample where painted faces share depth.
+    renderOpts.orderedDepth = inLowerCore && !renderOpts.tiledLighting;
     renderOpts.firelight=inLowerCore ? (calm?1:.98+.065*Math.sin(elapsed*1.31)+.038*Math.cos(elapsed*2.57)) : 0;
     // The ice windows and the lower galleries look into one ocean. Keep
     // the dry rooms, suite triggers and passenger lifts on their own floor.
@@ -6396,7 +6425,7 @@
     const count = input.targetCount; input.dispose();
     document.body.removeAttribute("data-poker-seated");
     document.body.removeAttribute("data-poker-table-view");
-    renderOpts.lights=hallLights;renderOpts.heavyOverdraw=false;
+    renderOpts.lights=hallLights;renderOpts.heavyOverdraw=renderOpts.orderedDepth=false;
     renderOpts.tiledLighting=renderOpts.roomDepth=renderOpts.trimPassInstances=false;
     renderOpts.depthReach=0;
     scene.input = scene.debug = null;

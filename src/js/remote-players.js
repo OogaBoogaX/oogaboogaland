@@ -34,6 +34,8 @@
 // glyph stream (sleep-beam.js), its body kept for the beam after the room lets it go (`leave` with `reason: "travel"`),
 // and one coming back beams in (a `join` with `travel`); while away its Ooga's NPC is a ghost (`net.state.away`), as a
 // cloud speaker's is. A player in a hosted chat's voice carries no mark of it.
+// A player lying in a headquarters bed (`rec.rest`, its seat past 0) is laid there by the hub's `posed` hook, through the
+// crew's own sleeping poses (crew.js `poseSleeper`), on the side they lie on.
 // One pool per scene visit: `create` in enter, `dispose` in leave, before the crew's.
 (() => {
   "use strict";
@@ -296,13 +298,13 @@
       cave.root.sightHidden = true;
       // Measured as built, before it is placed: feet at the root's own height, as the crew measures its Oogas.
       const height = BL.crew.bodyHeightOf(cave);
+      cave.sleepParts = { armRX: parts.armR.position.x, armLX: parts.armL.position.x, headX: parts.head.position.x, headY: parts.head.position.y, headZ: parts.head.position.z };
       addChild(root, cave.root);
       cave.baseY = cave.root.position.y; cave.bodyHeight = height; cave.jetFuel = 1; cave.hopV = 0;
       cave.attachCompanion = () => {
         // The shared terrain queries read the owner's standing envelope and passenger origin.
         cave.bodyRadius = BL.crew.bodyRadiusOf(cave); cave.hop = 0;
         cave.riding = { support: null, outside: null, x, y: y + cave.baseY, z };
-        cave.sleepParts = { headX: cave.parts.head.position.x, headZ: cave.parts.head.position.z };
         pets.attach(cave);
         // Detached from the sightHidden root, and as late to the outline registry as the body it follows.
         cave.pet.node.sightHidden = true;
@@ -513,7 +515,7 @@
       const headEase = 1 - Math.exp(-EASE * dt);
       parts.head.rotation.x += ((v ? v[0] / 100 : 0) - parts.head.rotation.x) * headEase;
       // Settled in the hammock, the head turns as its owner looks round (hub-hammock.js `poseRemote` keeps it through the bed's pose).
-      parts.head.rotation.y += ((v && rec.rest && rec.rest[1] === 2 ? v[2] / 100 : 0) - parts.head.rotation.y) * headEase;
+      parts.head.rotation.y += ((v && rec.rest && rec.rest[0] === 0 && rec.rest[1] === 2 ? v[2] / 100 : 0) - parts.head.rotation.y) * headEase;
       w.aimPitch = v ? v[1] / 100 : parts.head.rotation.x;
       w.aimYaw = v ? v[2] / 100 : 0;
       w.recoil = held === 2 ? Math.max(v ? v[4] / 1000 - age : 0, 0.24 - (now - entry.shotAt) / 1000, 0) : 0;

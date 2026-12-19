@@ -11013,6 +11013,9 @@
     for (let i = 0; i < SKY_NAMES.at.length; i++) {
       const n = SKY_NAMES.at[i], k = clamp((Math.hypot(n.x - eye.x, n.z - eye.z) - SKY_NAMES.from) / (SKY_NAMES.full - SKY_NAMES.from), 0, 1);
       if (k <= 0 || !renderer.project(n.x, n.y, n.z, SKY_AT)) continue;
+      // project also returns points beyond the viewport. Leave room for the
+      // full label and its stroke before skipping canvas text layout.
+      if (SKY_AT.x < -256 || SKY_AT.x > renderer.size.width + 256 || SKY_AT.y < -64 || SKY_AT.y > renderer.size.height + 64) continue;
       ctx2d.globalAlpha = k * SKY_NAMES.alpha;
       if (n.mark) {
         // The trademark after the name, smaller and raised to the top of its capitals, the two centred together. Their

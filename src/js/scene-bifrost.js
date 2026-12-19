@@ -10,8 +10,8 @@
 // page that opens here it stands at the tunnel's inner end. Walking back out through the field, Escape and the Leave
 // button all take it back out to the island's gate.
 //
-// An open world's window shows that world itself: its models are built off the graph and photographed once a page, in
-// its own light, after the chamber opens, and the picture hangs at the end of the window's passage. Until then the window shows its row's stand-in.
+// The windows show the worlds photographed in their own light. Until the photograph is ready each window shows
+// its row's stand-in. The same camera takes a fresh picture when the baked view cannot show today's room.
 (() => {
   "use strict";
   const BL = window.BL = window.BL || {};
@@ -333,7 +333,19 @@
         } else queuePicture(true);
         return;
       }
-      if (row.scene === "dsb" && !preparedDsb && !pictureShot && !(world.windowViews && world.windowViews[look.key])) {
+      const views = world.windowViews || (world.windowViews = {});
+      // Warm the destination as usual, but avoid building it twice just to fill the window. A missing or
+      // undecodable image falls through to the original camera, as do December's changing candle counts.
+      if (!views[look.key] && !pictureShot && !preparedDsb && (look.key === "dsb" || look.key === "poker")) {
+        const holiday = look.key === "poker" && BL.pokerHoliday.treesFor().length;
+        const asset = holiday ? !BL.pokerHoliday.candlesLit() && artAsset("pokerDecember") : artAsset(look.key);
+        if (asset) {
+          const image = asset.load();
+          if (!image.complete && pictureTries > 1) { pictureTries--; pictureWait = 0.25; return; }
+          if (image.complete && image.naturalWidth) views[look.key] = asset;
+        }
+      }
+      if (row.scene === "dsb" && !preparedDsb && !pictureShot && !views[look.key]) {
         pictureLoading = true;
         pictureAbort = new AbortController();
         BL.buildTasks.run(BL.dsbGeography.buildSteps({ until: 0, budget: PLAY_SLICE_MS, work: 0 }), "bifrost", pictureAbort.signal).then((geography) => {
@@ -347,7 +359,6 @@
         });
         return;
       }
-      const views = world.windowViews || (world.windowViews = {});
       const hang = () => {
         const hung = models.withScope("bifrost", () => {
           let all = true;
