@@ -127,8 +127,9 @@ export class BrowserSupervisor extends DurableObject {
       await this.ctx.storage.setAlarm(until);
       return { result, until };
     } catch {
+      const failure = action === "sample" && this.#session?.sampleFailure;
       await this.fence(run);
-      return null;
+      return failure ? { failure } : null;
     } finally { this.#busy = false; }
   }
 

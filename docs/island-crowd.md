@@ -736,13 +736,17 @@ recover spent blocks. Exceeding a limit fails the exercise. Other writes,
 including renewals and cleanup, still need their own allowances.
 
 The per-home input and selection budgets are separate. At 16–48, 64,
-80 and 100 players the budgets allow 14/56, 28/96, 34/112 and 40/128
-units per second respectively. The longer crossing uses 48/144. Multiply
-by the signed interval and round each total up to a block of 128. These
+80 and 100 players the budgets allow 12/56, 28/96, 34/112 and 40/128
+units per second respectively. For the 15-minute holds the input allowance
+covers 900 seconds plus 50 seconds for approach and teardown. The longer
+crossing uses 48/144 for the entire signed interval. Selections always use
+the full signed interval. Round each total up to a block of 128. These
 are whole-run ceilings. They do not change generator cadence or discard
 updates to stay within budget.
 
 The private Worker configurations set a 30 ms CPU limit per invocation.
+A failed media sample fences its cohort before returning an optional
+failure category to the private operator. A failure has no result or lease.
 Continuous synthetic senders request 32 kbps. This encoder setting cannot
 bound all SFU egress. Include network overhead and cleanup in the independent
 review. The protocol guard leaves a minute between its last two automatic
