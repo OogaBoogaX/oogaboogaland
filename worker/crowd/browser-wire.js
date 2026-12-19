@@ -62,6 +62,7 @@ function channel(ws, handlers, dispose) {
 export function browserLink(ws, lost) {
   let broker, signal;
   const handlers = Object.fromEntries(signaling.map(op => [op, (...args) => broker[op](...args)]));
+  handlers.clock = () => Date.now();
   const { call, stop } = channel(ws, handlers, lost);
   return {
     stop,
@@ -75,7 +76,7 @@ export function browserLink(ws, lost) {
         signal.addEventListener("abort", stop, { once: true });
         return true;
       };
-      const key = l => ({ run: l.run, serial: l.serial, machine: l.machine, until: l.until });
+      const key = l => ({ run: l.run, serial: l.serial, machine: l.machine, issued: l.issued, until: l.until });
       if (!attach(meter) || await call("open", key(lease), slot,
         { publish, listen, reserve, speech, continuous: true }) !== true) return null;
       return { close: stop, subscribe: () => call("subscribe"), speak: on => call("speak", on),
@@ -98,13 +99,22 @@ export function browserLink(ws, lost) {
 export function browserAgent(ws, factory = fixtureMedia) {
   let handle, timer, used = false;
   const local = new AbortController();
-  function meter(lease) {
-    const ms = lease.until - Date.now();
-    if (!Number.isSafeInteger(ms) || ms <= 0 || ms > 10000) throw new Error("Expired slot");
+  async function meter(lease) {
+    // The supervisor reads its clock after we send. Charge the entire
+    // round trip against the remaining slice. Keep the broker's exact
+    // expiry on the wire and only ever bring our local cutoff forward.
+    const { issued, until } = lease;
+    if (!Number.isSafeInteger(issued) || !Number.isSafeInteger(until) ||
+        until <= issued || until - issued > 10000) throw new Error("Invalid slice");
+    const sent = Date.now(), server = await call("clock");
+    if (!Number.isSafeInteger(server) || server < issued || server >= until) throw new Error("Expired slot");
+    const deadline = Math.min(until, sent + (until - server));
+    const ms = deadline - Date.now();
+    if (local.signal.aborted || !Number.isSafeInteger(ms) || ms <= 0 || ms > 10000) throw new Error("Expired slot");
     clearTimeout(timer);
     timer = setTimeout(stop, ms);
     let used = false;
-    return { signal: local.signal, take() { if (used || local.signal.aborted) return false; used = true; return true; } };
+    return { signal: local.signal, deadline, take() { if (used || local.signal.aborted) return false; used = true; return true; } };
   }
   const { call, stop } = channel(ws, {
     async open(lease, slot, options) {
@@ -112,7 +122,7 @@ export function browserAgent(ws, factory = fixtureMedia) {
       used = true;
       const broker = { environment: "crowd-staging", protocol: "isolated-sfu-v1" };
       for (const op of signaling) broker[op] = (...args) => call(op, ...args);
-      handle = await factory(lease, meter(lease), slot, { ...options, broker });
+      handle = await factory(lease, await meter(lease), slot, { ...options, broker });
       return !!handle;
     },
     subscribe: () => handle.subscribe(),
@@ -120,7 +130,7 @@ export function browserAgent(ws, factory = fixtureMedia) {
     speak: on => handle.speak(on),
     rtpBytes: () => handle.rtpBytes(),
     prepare: () => handle.prepare(),
-    renew: next => handle.renew(next, meter(next))
+    renew: async next => handle.renew(next, await meter(next))
   }, () => {
     clearTimeout(timer);
     local.abort();

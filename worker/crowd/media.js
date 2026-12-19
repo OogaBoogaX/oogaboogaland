@@ -16,6 +16,7 @@ export async function fixtureMedia(lease, meter, slot, { publish, listen, reserv
       !meter.take(slot, publish, reserve)) return null;
   const { run, machine } = lease;
   let { serial, until } = lease, { signal } = meter;
+  let deadline = Math.min(until, meter.deadline ?? until);
   const key = { run, machine, serial, slot, ...(matrix ? { until } : {}) }, wanted = listen.slice(), receivers = new Map();
   const peers = [], sinks = [];
   let audio, source, gain, output, track, phrase, sent = false, stopped = false, cancel;
@@ -55,7 +56,7 @@ export async function fixtureMedia(lease, meter, slot, { publish, listen, reserv
   }
 
   function live() {
-    if (stopped || !prepared && signal.aborted || Date.now() >= until) { close(); return false; }
+    if (stopped || !prepared && signal.aborted || Date.now() >= deadline) { close(); return false; }
     return true;
   }
   function sample(speaking) {
@@ -185,7 +186,7 @@ export async function fixtureMedia(lease, meter, slot, { publish, listen, reserv
   function prepare() {
     if (!complete || !live() || prepared || typeof broker.renew !== "function") return false;
     prepared = true;
-    rotation = setTimeout(close, until - Date.now());
+    rotation = setTimeout(close, deadline - Date.now());
     signal.removeEventListener("abort", close);
     return true;
   }
@@ -203,8 +204,10 @@ export async function fixtureMedia(lease, meter, slot, { publish, listen, reserv
       Object.assign(key, fresh);
       serial = fresh.serial;
       until = fresh.until;
+      deadline = Math.min(until, budget.deadline ?? until);
+      if (!live()) throw new Error();
       if (source) {
-        const end = audio.currentTime + (until - Date.now()) / 1000;
+        const end = audio.currentTime + (deadline - Date.now()) / 1000;
         source.stop(end);
         if (phrase && !phrase.extend(end)) throw new Error();
       }
@@ -240,7 +243,7 @@ export async function fixtureMedia(lease, meter, slot, { publish, listen, reserv
       // for transport headers, control traffic, loss and retransmissions.
       sender = peer.addTransceiver(track, continuous ?
         { direction: "sendonly", sendEncodings: [{ maxBitrate: 32000 }] } : { direction: "sendonly" });
-      const duration = Math.max(0, until - Date.now()) / 1000;
+      const duration = Math.max(0, deadline - Date.now()) / 1000;
       if (speech) phrase = syllables(audio, gain, slot, duration);
       source.start();
       source.stop(audio.currentTime + duration);
