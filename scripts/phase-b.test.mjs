@@ -63,6 +63,23 @@ test("regression: the first payload leaves a full tone inside the original sampl
   await assert.rejects(primeVoice(assert.fail, 10000), /Expired RTP readiness window/);
 });
 
+test("regression: a quick renewal cannot sample the previous speaker after rotation or mute", async t => {
+  const { settleVoice } = await import("./phase-b.mjs");
+  t.mock.timers.enable({ apis: ["Date", "setTimeout"], now: 10600 });
+  let done = false;
+  const sample = settleVoice(10000, 10400).then(() => { done = true; });
+  t.mock.timers.tick(999);
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(done, false);
+  t.mock.timers.tick(1);
+  await sample;
+  assert.equal(Date.now(), 11600);
+  t.mock.timers.tick(200);
+  await settleVoice(10000, 10400);
+  assert.equal(Date.now(), 11800);
+  await assert.rejects(settleVoice(11800, 8400), /Expired voice sample window/);
+});
+
 test("regression: a slow media drain keeps generator pulses alive and cannot hide a pump failure", async t => {
   t.mock.timers.enable({ apis: ["setInterval"] });
   let pulses = 0, finish, abort;

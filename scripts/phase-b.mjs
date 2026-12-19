@@ -59,10 +59,19 @@ export async function beginCase(windowEnd, startGenerators, startMedia) {
   } finally { clearTimeout(timeout); }
 }
 
+// A delayed first sample can put the next observation just after a
+// speaker change. Let the previous tone clear before testing silence.
+const toneMs = 1600;
+export async function settleVoice(changed, windowEnd) {
+  const due = changed + toneMs;
+  requireProof(due < windowEnd + 5000, "Expired voice sample window");
+  while (Date.now() < due) await new Promise(resolve => setTimeout(resolve, due - Date.now()));
+}
+
 // Packet arrival overlaps rotation, observation and renewal. Leave the
 // entire loopback tone interval after the last receiver reports payload.
 export async function primeVoice(audio, windowEnd) {
-  const tone = 1600, latest = windowEnd + 5000 - tone;
+  const latest = windowEnd + 5000 - toneMs;
   const remaining = latest - Date.now();
   requireProof(remaining > 0, "Expired RTP readiness window");
   let timer;
@@ -73,7 +82,7 @@ export async function primeVoice(audio, windowEnd) {
     requireProof(await Promise.race([audio("prime"), expired]) === true, "RTP readiness rejected");
     requireProof(Date.now() < latest, "Expired RTP readiness window");
   } finally { clearTimeout(timer); }
-  await wait(tone);
+  await settleVoice(Date.now(), windowEnd);
 }
 
 // Keep ticking during the two media calls. A gap longer than maxLagMs
@@ -255,7 +264,8 @@ export async function runCase(id, file, host) {
       }, () => audio("begin", m.config));
       requireProof(!stopping, "Aborted");
       await audio("rotate");
-      const approach = Date.now() + 30000;
+      let changed = Date.now();
+      const approach = changed + 30000;
       let until, crossed = false, returned = false, reached = false;
       do {
         const due = samples ? at + 2000 : firstDue;
@@ -276,6 +286,7 @@ export async function runCase(id, file, host) {
         requireProof(lagMs <= m.plan.maxLagMs, "Late media renewal by " + lagMs + " ms");
         requireProof(await audio("renew", { lagMs }) === true, "Media renewal refused");
         if (!samples) await primeVoice(audio, at);
+        else await settleVoice(changed, at);
         requireProof(!stopping && Date.now() < at + 5000, "Expired voice sample window");
         const sample = await audio("sample");
         requireProof(!stopping && Date.now() < at + 5000, "Expired voice sample window");
@@ -285,6 +296,7 @@ export async function runCase(id, file, host) {
         else heard += sample.matching;
         samples++;
         await audio(samples % 10 === 9 ? "quiet" : "rotate");
+        changed = Date.now();
       } while (!until || Date.now() < until);
       requireProof(phase !== "cross" || returned, "Missing outbound or return crossing");
       requireProof(heard > 0 && quiet > 0, "No audible or quiet interval");
