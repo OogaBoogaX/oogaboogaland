@@ -22491,6 +22491,69 @@ const hubLargePetRun = { name: "hub large pet run", why: "rule: large ground pet
       pets.update(cave, dt);
     }
     const resumed = pet.x < beforeWalk - 5 && rig.phase > phase && pet.speed > walk - 0.1;
+    const saddle = make("w-s-bitcoin", false, "crocodile"), owner = saddle.cave, mount = saddle.pet;
+    BL.crew.preparePresentation(owner);
+    owner.bodyRadius = BL.crew.bodyRadiusOf(owner); owner.bodyHeight = BL.crew.bodyHeightOf(owner);
+    const driver = BL.petControl.create(BL.scene.createCamera()), orbitCentre = {}, axes = { yaw: 0, pitch: 0, x: 0, y: 0 };
+    const tick = (yaw = 0) => {
+      driver.input(owner, axes, dt, yaw);
+      BL.crew.poseGait(owner, BL.crew.GAIT.stand);
+      saddle.step();
+      driver.view(owner, orbitCentre);
+      BL.scene.updateWorld(owner.root);
+    };
+    const homeX = owner.root.position.x, homeZ = owner.root.position.z;
+    driver.start(owner, true, true);
+    for (let i = 0; i < 23; i++) tick();
+    const interrupted = owner.root.poseOffset?.y > 0 && driver.dismount();
+    for (let i = 0; i < 25; i++) tick();
+    const reversed = interrupted && !driver.active && !owner.root.poseOffset
+      && Math.hypot(owner.root.position.x - homeX, owner.root.position.z - homeZ) < .001;
+    const mounted = driver.start(owner, true, true);
+    let jump = 0, last = owner.baseY;
+    for (let i = 0; i < 60; i++) {
+      tick();
+      const y = owner.root.world[13];
+      jump = Math.max(jump, Math.abs(y - last)); last = y;
+    }
+    const seated = driver.mounted && !mount.node.cameraHidden && last > owner.baseY && jump < .1
+      && owner.parts.legR.rotation.y < 0 && owner.parts.legL.rotation.y > 0;
+    const z0 = mount.z, beat0 = mount.reptile.phase;
+    axes.y = 1;
+    for (let i = 0; i < 30; i++) tick();
+    const together = mount.z > z0 + 1 && mount.reptile.phase > beat0
+      && Math.hypot(owner.root.position.x - mount.x, owner.root.position.z - mount.z) < .001;
+    // Swing the camera a quarter turn. W now travels along +X and D along +Z.
+    // Watch the actual joints through each change of direction, including the reversals.
+    let directions = true, spread = true;
+    for (const [x, y] of [[0, 1], [-1, 0], [0, -1], [1, 0]]) {
+      const startX = mount.x, startZ = mount.z;
+      axes.x = x; axes.y = y;
+      for (let i = 0; i < 30; i++) {
+        tick(Math.PI / 2);
+        BL.scene.updateWorld(mount.node);
+        for (const leg of mount.reptile.legs) {
+          for (const part of [leg.knee, leg.foot]) {
+            const dx = part.world[12] - leg.hip.world[12], dz = part.world[14] - leg.hip.world[14];
+            spread &&= (dx * leg.girdle.world[0] + dz * leg.girdle.world[2]) * Math.sign(leg.hip.position.x) > .05;
+          }
+        }
+      }
+      directions &&= Math.abs(mount.x - startX - y * walk / 2) < .001 && Math.abs(mount.z - startZ - x * walk / 2) < .001;
+    }
+    axes.x = 0;
+    axes.y = 0;
+    if (driver.mounted) driver.dismount();
+    for (let i = 0; i < 52; i++) tick();
+    const landed = !driver.active && !owner.root.poseOffset && !mount.drive && !owner.parts.legL.rotation.y
+      && Math.hypot(owner.root.position.x - mount.x, owner.root.position.z - mount.z) > owner.bodyRadius;
+    const parkedZ = owner.root.position.z, beforeSolo = mount.z;
+    driver.start(owner); axes.y = 1;
+    for (let i = 0; i < 20; i++) tick();
+    const solo = owner.root.position.z === parkedZ && mount.z > beforeSolo && mount.node.cameraHidden;
+    driver.stop();
+    const riding = { reversed, mounted, seated, together, directions, spread, landed, solo, restored: !mount.node.cameraHidden,
+      small: !BL.petControl.rideable(dragon.pet) };
     const low = BL.reptilePets.create("crocodile", cave);
     delete low.petSize; low.scale.y = 0.2;
     const broad = BL.reptileGait.sizeOf(low, cave.traits) === "large";
@@ -22527,9 +22590,11 @@ const hubLargePetRun = { name: "hub large pet run", why: "rule: large ground pet
       }
       remoteWalk = !pet.running && pet.runMix < 0.05;
     } finally { BL.net.remotes.delete(id); observer.dispose(); }
-    return { gait, circled, resumed, maxStep, flies, fitted, rides, broad, sprinting, speed, sprint, maxGap, foreSwing, walking, caughtByRunning, easedToWalk, graceBeforeSnap, gaveItTime,
+    return { riding, gait, circled, resumed, maxStep, flies, fitted, rides, broad, sprinting, speed, sprint, maxGap, foreSwing, walking, caughtByRunning, easedToWalk, graceBeforeSnap, gaveItTime,
       snappedSafely, relocated, smallUnchanged: !small.pet.running, leglessUnchanged: !legless.pet.running, remoteSprint, remoteWalk, remoteGap };
   })()`);
+  record("hub large pet run: mount smoothly, travel with the crocodile, land beside it and drive it alone",
+    Object.values(out.riding).every(Boolean), JSON.stringify(out.riding));
   record("hub large pet run: a crocodile walks round on stationary turns, settles and follows the next step",
     out.circled && out.resumed, JSON.stringify(out));
   record("hub large pet run: a published crocodile flies on its own pack and a miniature dragon still perches", out.flies && out.rides && out.broad, JSON.stringify(out));
@@ -39005,6 +39070,38 @@ const studioPlaces = { name: "studio places", why: "playthrough: the studio is w
     B.studio.place("stand"); B.advance(1, 1 / 60);
     return { asleep, kept, standing: !B.crew.sleeping && C.weapon.equipped && C.parts.gun.visible }; })()`);
   record("studio places: reloading an Ooga in bed preserves its rifle selection and waking restores the held rifle", reloaded.asleep && reloaded.kept && reloaded.standing, JSON.stringify(reloaded));
+  // Regression: the pet's input capture used to swallow the rider's mode, weapon and jump keys.
+  await b.evaluate(`(() => {
+    const pet = document.getElementById("studio-slot-pet");
+    pet.value = pet.querySelector('option[data-value="crocodile"]').value;
+    pet.dispatchEvent(new Event("change", { bubbles: true }));
+    document.activeElement.blur(); __ooga.advance(1, 1 / 60);
+  })()`);
+  await tapKey(b, "p");
+  await b.evaluate("__ooga.advance(1.1, 1 / 60)");
+  await tapKey(b, "1");
+  await tapKey(b, "x");
+  const combat = await b.evaluate(`(() => {
+    const B = __ooga, c = B.studio.cave;
+    B.advance(.8, 1 / 60);
+    return c.pet.mount?.t === 1 && c.weapon.primaryEquipped && c.weapon.aiming && B.pilot.view === "shoulder";
+  })()`);
+  await tapKey(b, "2");
+  await tapKey(b, " ");
+  const airborne = await b.evaluate(`(() => {
+    const B = __ooga, c = B.studio.cave, pet = c.pet, y = pet.node.position.y;
+    B.advance(.3, 1 / 60);
+    return c.weapon.equipped && c.hop > .3 && pet.node.position.y > y + .2 && pet.drive?.[1] > pet.feet + .3;
+  })()`);
+  await tapKey(b, "p");
+  const landed = await b.evaluate(`(() => {
+    const B = __ooga, c = B.studio.cave;
+    B.advance(1, 1 / 60);
+    document.querySelector('[data-action="studio-combat"]').click();
+    B.advance(.8, 1 / 60);
+    return c.pet.mount?.t === 1 && !c.hop && c.pet.drive[1] === c.pet.feet && !c.weapon.aiming && B.pilot.view === "orbit";
+  })()`);
+  record("studio places: a rider changes weapons and view, jumps with the pet and stays seated through landing", combat && airborne && landed, JSON.stringify({ combat, airborne, landed }));
 } };
 scene("studio", { query: `character=${STUDIO_OOGA}`, steps: [studioPlaces, trip("studio")] });
 // Valhodl (scene-keep.js, scene-keep-halls.js), a `wip` land behind ₿IFRÖST's west window.

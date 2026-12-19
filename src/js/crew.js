@@ -368,6 +368,8 @@
     const body = node.geometry && legs?.length === 4 && legs.every((leg) => !!leg.geometry) ? BL.scene.boundsOf(node.geometry) : null;
     pet.runHeight = body ? body.max[1] - Math.min(0, body.min[1]) : 0;
     pet.runLength = body ? body.max[2] - body.min[2] : 0;
+    // A mounted rider sits on the back at the same anchor as the stowed pack.
+    pet.saddle = body && (node.packAt || { y: body.max[1], z: 0 });
     // Its whole width, legs and all, as it stands: how far a side-on pet waits from ground it is kept off.
     let half = 0;
     const span = (n, ox) => {
@@ -473,7 +475,7 @@
     node.quaternion = ride.q;
   };
   // Shared by the local crew and live remote rigs; each viewer simulates the pet against its own scene.
-  const createPets = (ctx, root) => {
+  const createPets = (ctx, root, bodyClear = null) => {
     const groundAt = ctx.groundAt || (() => 0), walkable = ctx.walkable || (() => true);
     // A character's pet: the node its file builds as `parts.dog`, on the side of its Ooga it stands on there, is lifted
     // off the body into the crew's root. It follows as DSB's adopted dogs do (`COMPANION_FOLLOW`): on foot a step behind
@@ -489,6 +491,21 @@
     // away, and are never stood or walked onto it. `reach` is half the pet's width, as it waits side on.
     const PET_KEEP_MOVE = 1.5, KEEP = { x: 0, z: 0, yaw: 0 };
     const keptOff = (pet, x, z, feet) => !!ctx.petKeepOff && ctx.petKeepOff(x, z, feet, pet.reach, KEEP);
+    // On a mount both bodies must fit. Sample the whole crossing to a flank, including the landing.
+    const ridePath = (cave, x, z, y, tx, tz, clearance) => {
+      const n = Math.max(1, Math.ceil(Math.hypot(tx - x, tz - z) / 0.16));
+      let ax = x, az = z;
+      for (let i = 1; i <= n; i++) {
+        const bx = lerp(x, tx, i / n), bz = lerp(z, tz, i / n);
+        const floor = groundAt(bx, bz, y + PET_STEP, y + PET_STEP, cave);
+        if (!Number.isFinite(floor) || Math.abs(floor - y) > PET_STEP || keptOff(cave.pet, bx, bz, floor)
+          || !walkable(ax, az, bx, bz, y, clearance, cave) || !walkable(bx, bz, bx, bz, floor, clearance, cave)
+          || ctx.ceilingAt && ctx.ceilingAt(bx, bz, floor, cave) < floor + clearance
+          || bodyClear && !bodyClear(cave, ax, az, bx, bz, floor, clearance)) return NaN;
+        ax = bx; az = bz; y = floor;
+      }
+      return y;
+    };
     // A scene with moving decks (`ctx.deckAt(x, z, feet)`: the ship under a body, its `x`, `z` and `yaw`, or null): a pet
     // aboard is carried by the ship's own move and turn since the last frame (`DECK`) before it follows, so it walks only
     // as its Ooga moves about the deck. While its Ooga stands, it keeps one place on the deck until that Ooga is
@@ -513,6 +530,7 @@
       DECK.move(node.position, "x", "z");
       pet.heading += turn; pet.course += turn; pet.yaw += turn; pet.berthYaw += turn; node.rotation.y += turn;
       if (ride) { DECK.move(ride, "sx", "sz"); DECK.move(ride, "ex", "ez"); }
+      if (pet.mount) { DECK.move(pet.mount, "x", "z"); pet.mount.yaw += turn; }
       if (pet.drive) { DECK.move(pet.drive, 0, 2); pet.drive[3] = wrapAngle(pet.drive[3] + turn); }
       if (pet.reptile) BL.reptileGait.carry(pet.reptile, DECK);
       if (pet.python) pet.python.carry(DECK);
@@ -587,7 +605,7 @@
         // viewing deck does for a pet whose Ooga is down on the lab floor): it then turns up only at that spot.
         // A hold that says `walk` (the Ember Den lift's seats) is walked to and back from instead, and is snapped to only
         // when the way there stays blocked.
-        hold: null, held: null,
+        hold: null, held: null, ridePath, mount: null, rider: { x: 0, y: 0, z: 0 },
         // Its Ooga's facing, eased: an Ooga at work snaps its aim about, and the spot a step behind it would swing with it.
         yaw: NaN, realign: false, course: 0, reach: 0.3, halfWidth: 0, keeping: false, keepX: 0, keepZ: 0, keepYaw: 0,
         // The ship it is aboard and how she lay last frame (`carryPet`), and the place on her deck it keeps beside a
@@ -3202,9 +3220,7 @@
     const r = lerp(c[j], c[j + 3], run), s = lerp(d[j], d[j + 3], run);
     return q + (r - q) * t * t * (3 - 2 * t) + 0.5 * t * (1 - t) * ((1 - t) * (r - p) - t * (s - q));
   };
-  const strideLeg = (leg, knee, shin, foot, toes, step, run) => {
-    const i = Math.floor(step), t = step - i;
-    const hip = strideAngle(i, t, 0, run), bend = strideAngle(i, t, 1, run), pitch = strideAngle(i, t, 2, run);
+  const flexLeg = (leg, knee, shin, hip, bend) => {
     leg.geometry = leg.skins.thigh;
     shin.geometry = shin.skins.calf;
     shin.visible = true;
@@ -3220,6 +3236,11 @@
       strip.scale.z = depthScale;
     }
     shin.rotation.x = bend;
+  };
+  const strideLeg = (leg, knee, shin, foot, toes, step, run) => {
+    const i = Math.floor(step), t = step - i;
+    const hip = strideAngle(i, t, 0, run), bend = strideAngle(i, t, 1, run), pitch = strideAngle(i, t, 2, run);
+    flexLeg(leg, knee, shin, hip, bend);
     foot.rotation.x = hip - bend - pitch;
     // Roll from heel to the ball and then the long toe. The sprint has a shorter contact
     // window and an airborne phase. Move at the hip without stretching the shin or foot.
@@ -3238,11 +3259,35 @@
     const clearance = 0.24 * unit * easeInOut(step - 6) * easeInOut(11 - step);
     BL.bodyFrameV2.setStrideLift(leg, lerp(Math.max(0, depth + clearance), depth, support));
   };
+  // Open each thigh out from the hip, with the lower leg hanging down on articulated bodies.
+  // The leg crossing the back leads the other. The same pose runs on the driver and the room's copy.
+  const riderLeg = (leg, knee, shin, foot, toes, side, cross, sit, swing, load) => {
+    const reach = cross - .18 * sit + .32 * swing;
+    leg.rotation.y = side * (1.22 * cross + .22 * swing);
+    if (!shin) { leg.rotation.x = -1.54 * reach + .21 * sit - .28 * load; return; }
+    const hip = 1.78 * reach + .46 * load, bend = 1.26 * cross + .38 * swing + .92 * load;
+    flexLeg(leg, knee, shin, hip, bend);
+    foot.rotation.x = hip - bend - .25 * cross;
+    toes.rotation.x = 0;
+  };
+  const poseRider = (cave, cross, sit, side, swing, load, sway) => {
+    const p = cave.parts;
+    riderLeg(p.legR, p.kneeR, p.shinR, p.footR, p.toesR, -1, cross, sit, side > 0 ? swing : 0, load);
+    riderLeg(p.legL, p.kneeL, p.shinL, p.footL, p.toesL, 1, cross, sit, side < 0 ? swing : 0, load);
+    if (p.shinR) BL.bodyFrameV2.drape(p, -p.legR.rotation.x, -p.legL.rotation.x, 0);
+    p.torso.rotation.x = .16 * cross + .26 * load + .14 * swing;
+    p.torso.rotation.z = -.13 * side * swing + .045 * sway * sit;
+    if (cave.weapon?.equipped || cave.weapon?.meleeTime || cave.weapon?.meleeHeld) return;
+    const brace = .65 * cross + .35 * swing + .28 * load;
+    if (!p.armL.quaternion) p.armL.rotation.x = -.2 - brace;
+    if (!p.armR.quaternion) p.armR.rotation.x = -.2 - brace;
+  };
   const poseGait = (cave, gait, phase = 0, mix = gait === GAIT.ladder ? 1 : 0) => {
     const parts = cave.parts, stepped = gait === GAIT.walk || gait === GAIT.ladder;
     cave.gait = gait; cave.gaitPhase = stepped ? phase : 0; cave.gaitMix = stepped ? mix : 0;
     cave.closeSide = 0; cave.closeBack = false;
     if (parts.shinR && gait !== GAIT.walk) poseSeatedLegs(parts, "stand");
+    parts.legR.rotation.y = parts.legL.rotation.y = 0;
     parts.legR.rotation.z = parts.legL.rotation.z = 0;
     parts.torso.rotation.x = parts.torso.rotation.z = 0;
     parts.armR.rotation.y = parts.armL.rotation.y = 0;
@@ -3389,6 +3434,7 @@
       if (leg.geometry === leg.skins.seated) v[17] = cave.padLift > 0 ? 1100 + Math.min(99, Math.round(cave.padLift * 100)) : 1002;
       else if (leg.geometry === leg.skins.ground) v[17] = 1003;
     }
+    if (cave.pet?.mount) v[17] = BL.petControl.gait(cave.pet.mount);
     v[18] = Math.round(clamp((cave.peek || 0) * 0.5, -0.5, 0.5) * 100);
     v[19] = Math.round(clamp(cave.closeSide || 0, -1, 1) * 100);
     v[20] = cave.closeBack ? 1 : 0;
@@ -3469,7 +3515,9 @@
     const groundAt = ctx.groundAt || (() => 0);
     const walkable = ctx.walkable || (() => true);
     const npcWalkable = ctx.npcWalkable || walkable;
-    const pets = createPets(ctx, root), attachPet = pets.attach, updatePet = pets.update;
+    const pets = createPets(ctx, root, (c, ax, az, x, z, y, height) =>
+      shoulderClear(c, x, z) && outsideClear(ax, az, x, z, y, height, c.bodyRadius));
+    const attachPet = pets.attach, updatePet = pets.update;
     const inBananas = ctx.inBananas || (() => false);
     const npcDestinationBlocked = ctx.npcDestinationBlocked || inBananas;
     const flyable = ctx.flyable || walkable;
@@ -8021,7 +8069,7 @@
     const clampPlayerCeiling = (cave, ground, feet = cave.root.position.y - cave.baseY) => {
       if (!ctx.ceilingAt) return;
       const p = cave.root.position, ceiling = ctx.ceilingAt(p.x, p.z, feet, cave);
-      const height = cave.bodyHeight + Math.max(0, cave.viewLift);
+      const height = cave.pet?.mount?.clearance ?? cave.bodyHeight + Math.max(0, cave.viewLift);
       const limit = Math.max(0, ceiling - (ground - cave.baseY) - height);
       // Held thrust keeps contact instead of integrating a gravity drop between impulses; a higher roof releases it.
       const held = cave.jet && cave.jet.thrust && feet + height >= ceiling - 1e-7;
@@ -9240,6 +9288,16 @@
         ctx.onJump?.(player);
         return true;
       }
+      // One shared takeoff, even with a stowed jetpack. The rider's usual
+      // gravity, ceiling and landing also govern the companion beneath it.
+      const mount = player.pet?.mount;
+      if (mount) {
+        if (mount.t < 1 || mount.off || !grounded(player)) return false;
+        elevatePlayer(0);
+        player.jumps = 1; player.hopV = JUMP_SPEED;
+        ctx.onJump?.(player);
+        return true;
+      }
       if (player.jet && !player.jetRecovering) return false;
       if (player.traits.footRockets && !player.jet && jetpackRefills(player)) {
         if (!grounded(player)) return false;
@@ -9730,5 +9788,5 @@
       }
     };
   };
-  BL.crew = { appleRig, seatPad, strikeOf, create, createPets, rideBoard, hatRide, refreshHatRide, refreshBody, refreshPet, poseHatRide, poseStomachRide, HAT_RIDE, createMagazineModel, poseMagazine, visualState, VISUAL_SIZE, VISUAL_BODY, GAIT, poseGait, poseCloseWalk, poseGroundSit, showJetFuel, seatJetpack, jetSparks, preparePresentation, poseEquipment, poseReload, reachArm, strikeTime, bodyHeightOf, bodyRadiusOf, SLEEP_POSES, jetpackNode, jetFlags, weaponFlags, SIGNATURES, SIGNATURE_KEYS, signatureOf, signatureKey, signatureMatch, signatureFlags, wearTint, flyCompanion, COMPANION_FLIGHT, COMPANION_FOLLOW, QUAD_GAIT, poseQuadruped, LAND_DUST, JET_SPARKS, EAT_RATE, AMMO_MAX, AMMO_PER_BANANA, RELOAD_PERIOD, BURST_ROUNDS, CHUK_FOLD, layHangers, swingHangers, BURST_STEP, MELEE_CHARGE_DELAY, HEALTH_MAX, HEALTH_REGEN_DELAY, HEALTH_REGEN_RATE, JUMP_SPEED, JET_ACCEL, JET_SPEED, JET_RISE, JET_PUFF, JET_FUEL_SECONDS, JET_MOVE_SECONDS, JET_REFILL_SECONDS, JET_LAUNCH_FUEL };
+  BL.crew = { appleRig, seatPad, strikeOf, create, createPets, rideBoard, hatRide, refreshHatRide, refreshBody, refreshPet, poseHatRide, poseStomachRide, HAT_RIDE, createMagazineModel, poseMagazine, visualState, VISUAL_SIZE, VISUAL_BODY, GAIT, poseGait, poseRider, poseCloseWalk, poseGroundSit, showJetFuel, seatJetpack, jetSparks, preparePresentation, poseEquipment, poseReload, reachArm, strikeTime, bodyHeightOf, bodyRadiusOf, SLEEP_POSES, jetpackNode, jetFlags, weaponFlags, SIGNATURES, SIGNATURE_KEYS, signatureOf, signatureKey, signatureMatch, signatureFlags, wearTint, flyCompanion, COMPANION_FLIGHT, COMPANION_FOLLOW, QUAD_GAIT, poseQuadruped, LAND_DUST, JET_SPARKS, EAT_RATE, AMMO_MAX, AMMO_PER_BANANA, RELOAD_PERIOD, BURST_ROUNDS, CHUK_FOLD, layHangers, swingHangers, BURST_STEP, MELEE_CHARGE_DELAY, HEALTH_MAX, HEALTH_REGEN_DELAY, HEALTH_REGEN_RATE, JUMP_SPEED, JET_ACCEL, JET_SPEED, JET_RISE, JET_PUFF, JET_FUEL_SECONDS, JET_MOVE_SECONDS, JET_REFILL_SECONDS, JET_LAUNCH_FUEL };
 })();
