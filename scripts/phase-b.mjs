@@ -157,6 +157,10 @@ export async function runCase(id, file, host) {
       }, () => audio("begin", m.config));
       requireProof(!stopping, "Aborted");
       await audio("rotate");
+      // A slow connection setup can consume most of the initial meter
+      // interval. Let the first tone decode for the same time as loopback.
+      // Observe and renew on schedule, with no extension to any deadline.
+      const firstSample = Date.now() + 1600;
       const approach = Date.now() + 30000;
       let until, crossed = false, returned = false, reached = false;
       do {
@@ -175,6 +179,8 @@ export async function runCase(id, file, host) {
         lagMs = Math.max(0, Date.now() - due);
         requireProof(lagMs <= m.plan.maxLagMs, "Late media renewal by " + lagMs + " ms");
         await audio("renew", { lagMs });
+        if (!samples && Date.now() < firstSample) await wait(firstSample - Date.now());
+        requireProof(!stopping && Date.now() < at + 5000, "Expired voice sample window");
         const sample = await audio("sample");
         requireProof(sample.receivers === spec.receivers && !sample.wrong && !sample.unexpected &&
           !sample.missing && sample.matching === sample.expected, "Voice mismatch");

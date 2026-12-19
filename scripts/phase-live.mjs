@@ -308,9 +308,14 @@ export function liveHost(link, input, review, warn) {
     if (action === "begin") streaming = reply?.result === true;
     if (action === "sample") {
       const row = reply?.result;
-      check(streaming && valid(row?.rtpBytes) && row.rtpBytes >= bytes && row.rtpBytes <= budget.maximum.mediaBytes &&
-        row.unknown === 0 &&
-        row.sessions === spec.receivers + 2 && row.tracks === 2 * spec.receivers, "Media inventory changed");
+      const failure = reply?.failure;
+      if (["clock", "rtp", "missing", "wrong", "unexpected"].includes(failure))
+        throw new Error("Voice sample rejected " + failure);
+      check(streaming && row && !failure, "Missing media sample receipt");
+      check(valid(row.rtpBytes) && row.rtpBytes >= bytes && row.rtpBytes <= budget.maximum.mediaBytes,
+        "Invalid media byte counter");
+      check(row.unknown === 0 && row.sessions === spec.receivers + 2 && row.tracks === 2 * spec.receivers,
+        "Media inventory changed");
       bytes = row.rtpBytes;
     }
     return reply;

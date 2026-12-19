@@ -149,6 +149,15 @@ test("rule: live observations require paired guards, a reviewed ledger and measu
   await verify();
   await host.media.browser.step(media, "begin");
   await host.media.browser.step(media, "sample");
+  const step = link.m.browser.step;
+  link.m.browser.step = () => null;
+  await assert.rejects(host.media.browser.step(media, "sample"), /Missing media sample receipt/);
+  link.m.browser.step = () => ({ failure: "missing" });
+  await assert.rejects(host.media.browser.step(media, "sample"), /Voice sample rejected missing/);
+  link.m.browser.step = step;
+  inventory.tracks--;
+  await assert.rejects(host.media.browser.step(media, "sample"), /Media inventory changed/);
+  inventory.tracks++;
   const sample = () => host.window(protocol, start, now - 5, [{ opened: 16, frames: 12 }], true);
   // The first wake is one millisecond early. The same snapshots must
   // survive a second clock read without fabricating a later end time.
