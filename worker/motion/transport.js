@@ -347,13 +347,15 @@ export class MotionNode extends DurableObject {
     return this.ctx.blockConcurrencyWhile(async () => {
       const storage = this.ctx.storage;
       if ((await storage.get("epoch") || 0) >= plan.epoch) return false;
+      // Refuse before touching the working plan. A refused installation must
+      // not stop the epoch this node is still serving.
+      if (!plan.retired && (!Number.isSafeInteger(plan.expiresAt) || plan.expiresAt <= Date.now())) return false;
       this.#stop();
       if (plan.retired) {
         await storage.delete("plan");
         await storage.put("epoch", plan.epoch);
         return true;
       }
-      if (!Number.isSafeInteger(plan.expiresAt) || plan.expiresAt <= Date.now()) return false;
       this.#activate(plan);
       await storage.setAlarm(plan.expiresAt);
       await storage.put({ epoch: plan.epoch, plan });

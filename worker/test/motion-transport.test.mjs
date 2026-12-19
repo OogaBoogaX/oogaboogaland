@@ -279,3 +279,18 @@ for (const size of [32, 64]) test("contract: multiplex " + size + " origins, rec
     assert.equal(rows[0].sequence, 2);
   }
 });
+
+test("regression: a refused installation leaves the node on the epoch it is serving", async t => {
+  const { a, control } = await network(t);
+  const first = await control.sync();
+  assert.ok(first.ok);
+  assert.deepEqual([a.stats().ok, a.stats().epoch], [true, first.epoch]);
+  // A later epoch whose plan has already lapsed, or carries no usable expiry, is refused.
+  for (const expiresAt of [Date.now() - 1, undefined]) {
+    assert.equal(await a.install({ epoch: first.epoch + 1, owner: 1, expiresAt }), false);
+    assert.deepEqual([a.stats().ok, a.stats().epoch], [true, first.epoch]);
+  }
+  // Kept behaviour: a retirement the node accepts still stops it.
+  assert.equal(await a.install({ epoch: first.epoch + 1, owner: 1, retired: true }), true);
+  assert.equal(a.stats().ok, false);
+});
