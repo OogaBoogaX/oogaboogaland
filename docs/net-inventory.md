@@ -211,7 +211,11 @@ island Rooms over private bindings. Clients continue to use their Room socket.
    Seeding from the owner baselines schedules delivery asynchronously. A successful
    sync does not imply the first remote frame has arrived.
 3. Submit authenticated poses via `input(owner, epoch, moves)`. Only movement owner
-   acceptances feed the private links. Each source pumps at 50 ms while active.
+   acceptances feed the private links. A pending input and its identical copy
+   share the same durable frame. Within the same live epoch a node confirms an
+   exact repeat of its last published poses without another fanout. A changed
+   session, generation, coordinate or sequence cannot use that receipt.
+   Each source pumps at 50 ms while active.
    Four failed upgrades exhaust a link. A replacement socket needs a full frame
    and cannot roll back a slot sequence. On wake each node rebuilds quiet poses from
    private owner baselines. `stats(owner)` gives per-epoch, in-memory link counts.

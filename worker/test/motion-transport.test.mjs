@@ -155,6 +155,24 @@ test("rule: a transferred actor still shares the local Room path with players on
   assert.deepEqual(result.views, [{ id: viewer.id, rows: [], cursor: 0 }]);
 });
 
+test("regression: a delayed identical input gets its publication receipt without a second delivery", async t => {
+  const { control, directory, members, a } = await network(t), { epoch } = await control.sync();
+  const move = { ...members[0], ...at, sequence: 9 };
+  const write = t.mock.method(directory, "input");
+  assert.equal((await control.input(1, epoch, [move])).accepted, 1);
+  await until(() => a.stats().transport.replies === 1);
+  const copy = await control.input(1, epoch, [{ ...move }]);
+  assert.equal(copy.accepted, 1);
+  assert.equal(write.mock.calls[1].arguments[2], true);
+  assert.equal(a.stats().transport.batches, 1);
+  const late = patch => a.publish(epoch, batch([{ ...move, ...patch }]));
+  for (const patch of [{ session: "different" }, { generation: 2 }, { x: 7 }, { sequence: 8 }, { owner: 2 }])
+    assert.equal(late(patch).ok, false);
+  assert.equal(a.publish(epoch + 1, batch([move])).ok, false);
+  assert.equal((await control.input(1, epoch, [{ ...move, sequence: 10 }])).accepted, 1);
+  assert.equal(late({}).ok, false);
+});
+
 test("regression: losing a home reply cannot suppress the last resting pose for that listener", async t => {
   const { control, members, a } = await network(t);
   const [source, viewer] = members, { epoch } = await control.sync();

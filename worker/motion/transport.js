@@ -160,7 +160,7 @@ export class MotionControl extends WorkerEntrypoint {
 
   async input(owner, epoch, moves) {
     if (!active(this.env) || !valid(owner) || !this.env.MOVEMENT_CONTROL) return refuse("disabled");
-    const batch = await record(this.env.MOVEMENT_CONTROL.input(owner, moves));
+    const batch = await record(this.env.MOVEMENT_CONTROL.input(owner, moves, true));
     if (!batch.ok) return refuse("input");
     const result = await record(peer(this.env, owner).publish(epoch, batch));
     // The authority can commit even if delivery needs a new graph.
@@ -219,6 +219,9 @@ export class MotionNode extends DurableObject {
   #outgoing = new Map();
   #forward = new Map();
   #local;
+  // At most one receipt per installed local member. The first copy can arrive
+  // after a second one has already published this exact committed frame.
+  #published = new Map();
   #received = 0;
   #messages = 0;
   #nextWake = 0;
@@ -296,6 +299,7 @@ export class MotionNode extends DurableObject {
     this.#forward.clear();
     for (const ws of this.#incoming.values()) ws.close(1000, "replaced");
     this.#incoming.clear();
+    this.#published.clear();
     this.#local?.close();
     this.#view?.close();
   }
@@ -407,11 +411,21 @@ export class MotionNode extends DurableObject {
   publish(epoch, batch) {
     if (!this.#live(epoch) || !batch?.ok || !Array.isArray(batch.accepted) || batch.accepted.length > 32) return refuse("resync");
     const at = Date.now();
+    if (batch.accepted.length && batch.accepted.every(p => {
+      const prev = this.#published.get(p.id);
+      return prev && prev.session === p.session && prev.generation === p.generation &&
+        prev.owner === p.owner && prev.zone === p.zone && prev.sequence === p.sequence &&
+        prev.x === p.x && prev.y === p.y && prev.z === p.z && prev.yaw === p.yaw;
+    })) {
+      for (const link of this.#outgoing.values()) if (link.closed) return refuse("resync");
+      return { ok: true, accepted: batch.accepted.length };
+    }
     if (this.#local.offer(batch, at) !== batch.accepted.length) return refuse("resync");
     this.#local.tick(at);
     for (const link of this.#outgoing.values()) if (link.closed) return refuse("resync");
     for (const link of this.#forward.get(this.#plan.owner) || []) link.offer(this.#plan.owner, batch);
     if (batch.accepted.length) this.#wake();
+    for (const p of batch.accepted) this.#published.set(p.id, p);
     return { ok: true, accepted: batch.accepted.length };
   }
 
