@@ -24,7 +24,8 @@
 // painted with the plaza's bed, the paths' grout and the ground, its `collisionGeometry` a closed turned shell whose top
 // is the island's top and the lip's, the lip's inlaid stonework (`lip`), the paths' cobbles, kerbs, leaves and plaza
 // mosaic (`pavement`), and the crystals hanging under every totem in place of a rock keel (`crystals`)), `bridge()` (stone in
-// island coordinates: a flagged deck whose end follows the lip's round edge, a stepped arch under it, solid parapets and pillars of one height (`walls`: where they stand), and a lantern on each pillar
+// island coordinates: a flagged deck whose end follows the lip's round edge, a stepped arch with a ledge under
+// the rim, solid parapets and pillars of one height (`walls`: where they stand), and a lantern on each pillar
 // whose glass is `glass`, with their glow points in `lamps`), `signs()` (every section's sign laid flat in the lip, never
 // solid), and `chunkSteps(k, tier)`: a chunk's carvings merged at one of three details (`near`, `far`
 // for across the island, `distant` for across the water) as `mesh`, the carvings walk-through; the distant
@@ -47,12 +48,12 @@
   // parapets run from `head` metres in, their first pillars standing on the terrace's edge clear of the Oogatron's
   // posts, to `clear` off the lip's round edge, so neither end leaves a way off the deck's side.
   const ISLE = { R: 15.75, unit: 0.5, soil: 1.5 };
-  const LIP = { width: 1.4, rise: 0.08, drop: 1.5, flags: 72, trim: 0.22 };
+  const LIP = { width: 1.4, rise: 0.08, drop: 1.5, flags: 72 };
   const BRIDGE = { span: 16, width: 4.6, slab: 0.6, parapet: 0.82, wall: 0.4, pillar: 0.66, pillarH: 1.3, pillarStep: 4, sill: 1.6, proud: 0.025, head: 1.1, clear: 0.1 };
   // The plan's radii: the plaza, the Core ring the rest of Core's section stands on, the ring path, the spokes' half
   // width, the least gap between two totems' reaches, the edge of the top, where the lip begins, and the middle of the
   // lip's flags, where the section plaques lie.
-  const PLAN = { plaza: 2.4, coreRing: 4.1, ringIn: 5.5, ringOut: 6.5, spoke: 0.55, gap: 0.3, edge: ISLE.R - LIP.width, sign: ISLE.R - LIP.trim - (LIP.width - LIP.trim) / 2 };
+  const PLAN = { plaza: 2.4, coreRing: 4.1, ringIn: 5.5, ringOut: 6.5, spoke: 0.55, gap: 0.3, edge: ISLE.R - LIP.width, sign: ISLE.R - LIP.width / 2 };
   // A carving's girth, as its height, follows its importance: its scale across from the least important's to Core's
   // (`totemModels.layoutOf` keeps it near the scale its height gives, so no face is squashed).
   const GIRTH = [0.38, 0.66];
@@ -64,11 +65,11 @@
   const CLEAR = 8;
   // The ground's own look, moss and cobble: the ground's three tones, the grout the paths' cobbles are set in (two
   // tones) and the cobbles' and kerbs' own, and the lip's flags, grout,
-  // coping, wall stones and plinth.
+  // wall stones and plinth.
   const GROUND = {
     ground: ["#35543a", "#405c37", "#4c683f", "#557345", "#627f45", "#728849", "#84934e"], path: ["#504b42", "#413e39"], grout: "#383739",
     cobbles: ["#aea694", "#998e7e", "#c0b6a1", "#908779", "#a59d8b"], kerbs: ["#656870", "#767678", "#5c6165"],
-    lip: ["#a69a85", "#938875", "#b8ac94", "#948f88"], coping: ["#656069", "#514e57", "#726873"], wall: ["#766d69", "#625e61", "#867970", "#706666"], plinth: "#403c50"
+    lip: ["#a69a85", "#938875", "#b8ac94", "#948f88"], wall: ["#766d69", "#625e61", "#867970", "#706666"], plinth: "#403c50"
   };
   const SLATE = hexToRgb("#434457"), AMBER = hexToRgb("#d69a48"), IVORY = hexToRgb("#f1d697");
   const P = BL.terrain.PALETTE.length;
@@ -326,8 +327,9 @@
   };
   const ringAt = (r, a, y) => [Math.sin(a) * r, y, -Math.cos(a) * r];
   // A stone of the ring between radii r0 and r1, bearings a0 and a1, heights y0 and y1.
-  const block = (g, r0, r1, a0, a1, y0, y1, color) => {
+  const block = (g, r0, r1, a0, a1, y0, y1, color, underside = false) => {
     const h = ringAt((r0 + r1) / 2, (a0 + a1) / 2, (y0 + y1) / 2), q = (pts) => facet(g, pts, h[0], h[1], h[2], color);
+    if (underside) q([ringAt(r0, a0, y0), ringAt(r1, a0, y0), ringAt(r1, a1, y0), ringAt(r0, a1, y0)]);
     q([ringAt(r0, a0, y1), ringAt(r1, a0, y1), ringAt(r1, a1, y1), ringAt(r0, a1, y1)]);
     q([ringAt(r1, a0, y0), ringAt(r1, a1, y0), ringAt(r1, a1, y1), ringAt(r1, a0, y1)]);
     q([ringAt(r0, a0, y0), ringAt(r0, a0, y1), ringAt(r0, a1, y1), ringAt(r0, a1, y0)]);
@@ -365,33 +367,22 @@
     return { lit, totems: [] };
   };
 
-  // The lip: two rows of flags in grout over the ring, staggered, each a few millimetres off true; a coping round its
-  // edge, a little over the wall; the wall in three courses of stones over a grout backing, staggered and a little
-  // proud of one another, on a plinth; and its skirt tucked in under the island and its inner wall hiding the
-  // lattice's stepped edge, which runs on under it.
+  // Two staggered rows of flags run out to the wall, each a few millimetres off true. Below them three courses
+  // of stone stand on a plinth, staggered over a grout backing. The skirt tucks under the island and the inner
+  // wall hides the stepped edge of the lattice.
   const LIP_FLAGS = 96, WALL_STONE = 1.05;
-  const lipGeometry = (wedges, inlays) => {
-    const R = ISLE.R, Ri = PLAN.edge, top = LIP.rise, band = R - LIP.trim, mid = (Ri + band) / 2, rand = mulberry32(0x11b1);
-    const flag = shades(rand, GROUND.lip), coping = shades(rand, GROUND.coping), wall = shades(rand, GROUND.wall), plinth = hexToRgb(GROUND.plinth);
+  const lipGeometry = (inlays) => {
+    const R = ISLE.R, Ri = PLAN.edge, top = LIP.rise, mid = PLAN.sign, rand = mulberry32(0x11b1);
+    const flag = shades(rand, GROUND.lip), wall = shades(rand, GROUND.wall), plinth = hexToRgb(GROUND.plinth);
     const g = { verts: [], faces: [], lines: [] }, n = LIP_FLAGS;
-    const bed = merge(turn([[band, top - 0.03], [Ri, top - 0.03]], n, GROUND.grout), turn([[Ri, top - 0.03], [Ri, -0.1], [R - 0.9, -LIP.drop - 0.4]], n, GROUND.grout),
-      turn([[R - 0.9, -LIP.drop - 0.4], [R - 0.05, -LIP.drop - 0.12]], n, GROUND.plinth), turn([[R - 0.05, -LIP.drop - 0.12], [R - 0.05, 0.012]], n, GROUND.grout));
-    [[Ri + 0.012, mid - 0.012], [mid + 0.012, band - 0.012]].forEach(([r0, r1], row) => {
+    const bed = merge(turn([[R - 0.05, top - 0.03], [Ri, top - 0.03]], n, GROUND.grout), turn([[Ri, top - 0.03], [Ri, -0.1], [R - 0.9, -LIP.drop - 0.4]], n, GROUND.grout),
+      turn([[R - 0.9, -LIP.drop - 0.4], [R - 0.05, -LIP.drop - 0.12]], n, GROUND.plinth), turn([[R - 0.05, -LIP.drop - 0.12], [R - 0.05, top - 0.03]], n, GROUND.grout));
+    [[Ri + 0.012, mid - 0.012], [mid + 0.012, R]].forEach(([r0, r1], row) => {
       for (let k = 0; k < n; k++) {
         const a0 = (k + row * 0.5) / n * TAU, a1 = a0 + TAU / n, gap = 0.012 / r1;
-        block(g, r0, r1, a0 + gap, a1 - gap, top - 0.05, top - 0.004 + rand() * 0.008, flag());
+        block(g, r0, r1, a0 + gap, a1 - gap, 0.004, top - 0.004 + rand() * 0.008, flag(), row === 1);
       }
     });
-    // Round only the stone counts. Each colour runs exactly from one path centre to the next.
-    const pitch = TAU / (n / 2), gap = 0.01 / R;
-    for (const { id, from, to } of wedges) {
-      const count = Math.max(1, Math.round(to / pitch) - Math.round(from / pitch));
-      const step = (to - from) / count, paint = hexToRgb(STYLES[id].paints[0]);
-      for (let k = 0; k < count; k++) {
-        const a0 = from + k * step, a1 = from + (k + 1) * step;
-        block(g, band, R + 0.04, a0 + gap, a1 - gap, 0.012, top + 0.006, paintedStone(coping(), paint));
-      }
-    }
     const courses = 3, y1 = 0.004, y0 = -LIP.drop + 0.1, h = (y1 - y0) / courses, count = Math.round(TAU * R / WALL_STONE);
     for (let c = 0; c < courses; c++) for (let k = 0; k < count; k++) {
       const a0 = (k + (c % 2) * 0.5) / count * TAU, a1 = a0 + TAU / count, gap = 0.016 / R;
@@ -519,12 +510,13 @@
 
   // ---- the crystals --------------------------------------------------------------------------------------------
   // The island's underside is a crystal cave's ceiling turned to the sky: a solid amethyst deepest under
-  // the middle, hidden under a carpet of short crystals packed so their roots touch (`carpet` of them on a
-  // sunflower's spiral, longer toward the middle) and grown with clusters of amethyst quartz, each a slender lead
-  // crystal and a few shorter ones leaning off it from one root. The long leads also sprout smaller prisms
-  // partway down, in the gaps below the carpet. Every crystal is a six-sided prism of unequal
+  // the middle, hidden under a carpet of stout crystals packed so their roots touch (`carpet` of them on a
+  // sunflower's spiral, following the curve just inside the long tips). Clusters of amethyst quartz grow through
+  // it, each a slender lead crystal and a few shorter ones leaning off it from one root. The long leads also sprout
+  // smaller prisms partway down. Every crystal is a six-sided prism of unequal
   // faces under a six-faced point a little off its axis, zoned as amethyst is, deep at its root to pale at its point,
-  // in one of a few hues between pink and blue, and see-through (`glass`), the carpet a little less (`carpetGlass`). Clusters stand on a
+  // in one of a few hues between pink and blue. The carpet is opaque so it hides the prisms behind it.
+  // Only the clusters are translucent (`glass`). Shards uses `carpetGlass` for its own carpet. Clusters stand on a
   // sunflower's spiral, the middle's longest and thickest; each grows mostly down and a little out along the rock, so
   // the ceiling's silhouette is one rounded mass, lowest under Bitcoin Core. Each cluster stands under the totems
   // nearer it than any other (`crystals()`'s `totems`, places in `plan().totems`); while they are lit the runtime lays
@@ -574,12 +566,13 @@
     const last = rings[rings.length - 1];
     for (let k = 0; k < sides; k++) facet(g, [last[k], last[(k + 1) % sides], tip], hx, hy, hz, c[2 + k % 2], emissive);
   };
+  const crystalDrop = f => 7.5 * f ** 1.3;
   const crystals = cached(() => {
     const P = plan(), n = CRYSTAL.clusters, spread = BASE_R - 0.9, golden = Math.PI * (3 - Math.sqrt(5)), list = [], sites = [];
     for (let k = 0; k < n; k++) {
       const rand = mulberry32(fnv1a(`crystal-cluster/${k}`)), at = spread * Math.sqrt(Math.max(0, k + (k ? rand() * 0.6 - 0.3 : 0)) / (n - 1)), a = k * golden + (rand() - 0.5) * 0.3;
       const x = Math.sin(a) * at, z = -Math.cos(a) * at, [nx, ny, nz] = rockNormal(x, z), f = 1 - Math.min(1, at / BASE_R) ** 1.6;
-      const len = 1 + 7.5 * f ** 1.3 * (0.85 + rand() * 0.25), r = 0.1 + 0.28 * f * (0.85 + rand() * 0.3);
+      const len = 1 + crystalDrop(f) * (0.85 + rand() * 0.25), r = 0.1 + 0.28 * f * (0.85 + rand() * 0.3);
       const dx = nx * 0.35 + (rand() - 0.5) * 0.18, dy = ny * 0.35 - 0.65, dz = nz * 0.35 + (rand() - 0.5) * 0.18;
       const hue = HUES[Math.floor(rand() * HUES.length)], totems = [], neighbours = [];
       const grow = (px, pz, ax, ay, az, w, l, lead = false) => list.push({ x: px, y: rockY(px, pz), z: pz, ax, ay, az, r: w, len: l, hue, seed: fnv1a(`crystal/${list.length}`), totems, neighbours, lead });
@@ -611,15 +604,18 @@
           totems: c.totems, neighbours: c.neighbours });
       }
     }
-    // The short crystals belong to the same lighting map as the large clusters. Each follows its nearest
+    // The carpet belongs to the same lighting map as the large clusters. Each crystal follows its nearest
     // totem directly and catches a weaker wash from other lit totems within the neighbouring patch.
     const rand = mulberry32(0xd5e5), count = CRYSTAL.carpet, carpetSpread = BASE_R * 0.985, step = Math.sqrt(Math.PI * carpetSpread * carpetSpread / count);
     for (let k = 0; k < count; k++) {
       const r0 = carpetSpread * Math.sqrt((k + 0.5) / count), a = k * golden;
       const x = Math.sin(a) * r0 + (rand() - 0.5) * step * 0.4, z = -Math.cos(a) * r0 + (rand() - 0.5) * step * 0.4;
       const [nx, ny, nz] = rockNormal(x, z), f = 1 - Math.min(1, r0 / BASE_R) ** 1.6, r = step * 0.62 * (0.85 + rand() * 0.3);
-      const c = { x, y: rockY(x, z), z, ax: nx * 0.6 + (rand() - 0.5), ay: ny * 0.6 - 0.4, az: nz * 0.6 + (rand() - 0.5),
-        r, len: r * (2 + rand() * 2) * (1 + 1.2 * f), hue: HUES[Math.floor(rand() * HUES.length)], seed: fnv1a(`crystal-carpet/${k}`), short: true, totems: [], neighbours: [] };
+      // Keep the rim splayed, but aim the longer shafts down so they fill the cusp instead of spreading past it.
+      const lean = 1 - 0.65 * f, ax = (nx * 0.6 + rand() - 0.5) * lean, az = (nz * 0.6 + rand() - 0.5) * lean;
+      const len = r * (2 + rand() * 2) + crystalDrop(f) * 0.89;
+      const c = { x, y: rockY(x, z), z, ax, ay: ny * 0.6 - 0.4, az,
+        r, len, hue: HUES[Math.floor(rand() * HUES.length)], seed: fnv1a(`crystal-carpet/${k}`), short: true, totems: [], neighbours: [] };
       let nearest = 0, distance = Infinity;
       P.totems.forEach((t, at) => {
         const d = (t.x - x) ** 2 + (t.z - z) ** 2;
@@ -666,7 +662,7 @@
     quartz(g, c.x, c.y, c.z, c.ax, c.ay, c.az, c.r, c.len, c.hue, mulberry32(c.seed), 6, c.short ? strength : Math.sqrt(strength), !c.short);
     // Quartz writes the six faces of each prism zone first, then the six faces of its point.
     // Occasional clear windows through a prism, with a darker neighbouring
-    // facet. The short carpet stays in the shade at the back of the geode.
+    // facet. The carpet keeps its quieter finish all the way down.
     const clear = !c.short && (c.seed >>> 12) % 4 === 0;
     for (let zone = c.short ? 1 : 0; zone <= 1; zone++) for (let k = 0; k < 6; k++) {
       const i = (k + phase) % 6;
@@ -747,7 +743,6 @@
       if (due(slice, 31)) yield* pause(slice);
     }
     glass.glass = CRYSTAL.glass;
-    carpet.glass = CRYSTAL.carpetGlass;
     glass.quartzSkin = carpet.quartzSkin = true;
     // A moving glint on the long prisms, softer on the smaller crystals behind them.
     glass.chrome = 0.21;
@@ -839,7 +834,7 @@
     // the lip's skirt. The crystals are never in anyone's way.
     const shell = turn([[0, 0], [PLAN.edge, 0], [PLAN.edge, LIP.rise], [ISLE.R, LIP.rise], [ISLE.R, -LIP.drop], [ISLE.R - 0.9, -LIP.drop - 0.4], [0, -LIP.drop - 0.4]].reverse(), 48, "#000000");
     soilGeo.collisionGeometry = shell;
-    const inlays = [], lip = packed(lipGeometry(P.wedges, inlays));
+    const inlays = [], lip = packed(lipGeometry(inlays));
     // Each diamond sits halfway along a pair of stones. Project each pole out to that arc.
     for (const t of P.totems) inlays[Math.floor(t.theta / TAU * inlays.length) % inlays.length].totems.push(t.at);
     if (typeof document !== "undefined") {
@@ -853,29 +848,56 @@
   const STONES = ["#8b837b", "#7a716a", "#958d84", "#857c74"];
   const bridge = cached(() => {
     const parts = [], glass = [], frame = [], lamps = [];
-    // The deck ends a few centimetres off the lip's round edge, clear of its stones and under its coping: at its middle
-    // (`to`) and, a flag at a time, on toward it where the edge curves away, so no gap shows beside the turning lip.
+    // The arch clears the turning wall's diamonds by a few millimetres. The deck reaches just under the paving stones.
     const end = ISLE.R + 0.06, from = -(ISLE.R + BRIDGE.span) - 0.6, to = -end, W = BRIDGE.width, rand = mulberry32(0x6b1d);
-    const edgeAt = (x) => -Math.sqrt(end * end - x * x);
+    const edgeAt = (x, radius = end) => -Math.sqrt(radius * radius - x * x);
+    // Keep the back of the last course straight. Short chords along the front follow the lip even across a
+    // single flag. Split the top and bottom into strips so no triangle spans the hollow of the curve.
+    const curvedStone = (x0, x1, y0, y1, back, radius, color) => {
+      const mid = (x0 + x1) / 2, h = (y0 + y1) / 2;
+      const g = models.geometry(), rgb = hexToRgb(color), n = Math.ceil((x1 - x0) / 0.3);
+      const side = x => {
+        const front = edgeAt(x, radius);
+        return [[x, y0, back], [x, y1, back], [x, y1, front], [x, y0, front]];
+      };
+      const face = pts => facet(g, pts, mid, h, (back - radius) / 2, rgb);
+      let a = side(x0);
+      face(a);
+      for (let i = 1; i <= n; i++) {
+        const b = side(x0 + (x1 - x0) * i / n);
+        for (let j = 0; j < 4; j++) face([a[j], a[(j + 1) % 4], b[(j + 1) % 4], b[j]]);
+        a = b;
+      }
+      face(a);
+      parts.push(g);
+    };
+    const course = (x0, x1, y0, y1, z, color, flag = false) => {
+      const gap = flag ? 0.015 : 0;
+      if (z + 0.8 >= to) curvedStone(x0 + gap, x1 - gap, y0, y1, z + gap, flag ? ISLE.R - 0.07 : end, color);
+      else parts.push(box({ w: x1 - x0 - 2 * gap, h: y1 - y0, d: 0.8 - 2 * gap, color, offset: { x: (x0 + x1) / 2, y: (y0 + y1) / 2, z: z + 0.4 } }));
+    };
     // The deck's flags, a row every 0.8 m, three across and staggered, flush at y 0 over the slab. The rows of the
     // threshold lie on the terrace, whose top is at y 0 too: they stand a little proud of it, so no two faces share
     // a plane there.
     const sill = from + BRIDGE.sill;
-    for (let z = from, row = 0; z < edgeAt(W / 2); z += 0.8, row++) {
+    for (let z = from, row = 0; z < to; z += 0.8, row++) {
       const cuts = row % 2 ? [-W / 2, -W / 6, W / 6, W / 2] : [-W / 2, -0.4, 0.9, W / 2], lift = z + 0.4 < sill ? BRIDGE.proud : 0;
       for (let k = 0; k < 3; k++) {
-        const near = cuts[k] < 0 && cuts[k + 1] > 0 ? 0 : Math.min(Math.abs(cuts[k]), Math.abs(cuts[k + 1]));
-        const depth = Math.min(0.8, edgeAt(near) - z);
-        if (depth > 0.05) parts.push(box({ w: cuts[k + 1] - cuts[k] - 0.03, h: 0.06 + lift, d: depth - 0.03, color: STONES[Math.floor(rand() * STONES.length)], offset: { x: (cuts[k] + cuts[k + 1]) / 2, y: -0.03 + lift / 2, z: z + depth / 2 } }));
+        course(cuts[k], cuts[k + 1], -0.06, lift, z, STONES[Math.floor(rand() * STONES.length)], true);
       }
     }
     // The slab and its stepped arch: deep where it meets each island, thin across the middle.
     const length = to - from;
     for (let z = from, k = 0; z < to; z += 0.8, k++) {
       const depth = Math.min(0.8, to - z), t = (z + depth / 2 - from) / length, drop = BRIDGE.slab + 2.2 * Math.pow(2 * t - 1, 4);
-      parts.push(box({ w: W, h: drop, d: depth, color: k % 2 ? "#6b625a" : "#746b62", offset: { y: -0.06 - drop / 2, z: z + depth / 2 } }));
-      parts.push(box({ w: W - 0.6, h: 0.18, d: depth, color: "#5d5650", offset: { y: -0.06 - drop - 0.09, z: z + depth / 2 } }));
+      course(-W / 2, W / 2, -0.06 - drop, -0.06, z, k % 2 ? "#6b625a" : "#746b62");
+      course(-W / 2 + 0.3, W / 2 - 0.3, -0.24 - drop, -0.06 - drop, z, "#5d5650");
     }
+    // A stepped stone ledge under the turning skirt. The crystals stay within 15.34 m at these
+    // heights, leaving over 7 cm even at the middle of the wider stone's chords.
+    const seat = -LIP.drop - 0.27;
+    curvedStone(-W / 2 - 0.22, W / 2 + 0.22, seat - 0.28, seat, to - 0.66, ISLE.R - 0.34, "#958d84");
+    curvedStone(-W / 2 - 0.1, W / 2 + 0.1, seat - 0.5, seat - 0.28, to - 0.54, ISLE.R - 0.18, "#6b625a");
     // Parapets with copings, from the terrace's edge to the lip's, and pillars of one height along them, a lantern on
     // each: the first pillars stand on the terrace and the last end where their inner corners come `clear` of the
     // turning lip. Both are solid: closed boxes to walk against, land on and walk off. A wall's box runs from its
