@@ -31,7 +31,8 @@ the rest as much as this one:
 | **Report a security problem** privately ([SECURITY.md](SECURITY.md)) | It leads to a fix and you ask for credit; otherwise it stays private | By a maintainer |
 
 You do not need to write code: a clear bug report is one of the quickest ways in.
-Already counted once? You stay a contributor.
+Already counted once? You stay a contributor. Automated accounts don’t receive
+Oogas or contributor credit. People can still contribute using AI tools.
 
 **What does not count on its own:** making your Ooga or changing its look, even
 in a merged pull request; a pull request that is open or was closed unmerged; an
