@@ -2373,13 +2373,15 @@
   // body still showing one keeps its own meshes, and once nothing does the renderer frees them at housekeeping. Asking
   // again for one let go builds it again.
   const WARDROBE_TEMPLATES = 32, wardrobeRecent = new Set();
-  // A smooth head can put its glossy faces first, ahead of matte details.
-  // The count travels in the character's look, including on older bake readers.
-  const headFinish = (body, count) => {
-    if (!Number.isInteger(count) || count <= 0) return;
+  // A smooth head can put glass first, then wax, ahead of matte details.
+  // Both counts travel in the character's look, including on older bake readers.
+  const headFinish = (body, { headGlossFaces: gloss, headGlassFaces: glass }) => {
+    if (!gloss && !glass) return;
     const { headOpen, headClosed } = body;
-    if (!headOpen.smooth || !headClosed.smooth || count > headOpen.faces.length || count > headClosed.faces.length) return;
-    headOpen.glossFaces = headClosed.glossFaces = count;
+    if (!headOpen.smooth || !headClosed.smooth) return;
+    const limit = Math.min(headOpen.faces.length, headClosed.faces.length);
+    if (Number.isInteger(gloss) && gloss > 0 && gloss <= limit) headOpen.glossFaces = headClosed.glossFaces = gloss;
+    if (Number.isInteger(glass) && glass > 0 && glass <= limit) headOpen.glassFaces = headClosed.glassFaces = glass;
   };
   const templateFor = (traits) => {
     const key = traits.name + (traits.stoneIdentity ? "\0sculpt" : "") + (traits.equipmentBare ? "\0bare-head" : "") + (traits.wardrobeKey ? "\0" + traits.wardrobeKey : "");
@@ -2396,9 +2398,9 @@
         if (node?.visible && node.geometry && node.geometry === baked.skins.gun.default && !traits.baked.hooks.includes("gear")) {
           node.geometry = baked.skins.gun.default = characterGeometry(gunGeometry(baked.traits.height, GUN_PALETTE));
         }
-        const count = traits.baked.character.look.headGlossFaces;
-        headFinish(baked, count);
-        if (baked.bare) headFinish(baked.bare, count);
+        const look = traits.baked.character.look;
+        headFinish(baked, look);
+        if (baked.bare) headFinish(baked.bare, look);
         cavemen.set(name, baked);
       }
       return baked;
@@ -2406,7 +2408,7 @@
     let found = cavemen.get(key);
     if (!found) {
       found = buildCaveman(traits);
-      headFinish(found, traits.headGlossFaces);
+      headFinish(found, traits);
       cavemen.set(key, found);
     }
     if (traits.wardrobeKey) {
