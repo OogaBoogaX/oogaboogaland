@@ -1364,8 +1364,6 @@
     if (BL.controls.matches(e, "weapon") && pilot.weaponMode(Number(e.key))) return;
     if (BL.controls.matches(e, "escape")) { pilot.escape(); return; }
     if (BL.controls.matches(e, "twirl") && !e.repeat && crew.twirl()) return;
-    // The driven Ooga's signature key (C, or its own) plays its signature (crew.js `signatureMatch`); the director
-    // passes B on for one that chose it (`ownKey`).
     if (BL.crew.signatureMatch(e, crew.player)) { if (!e.repeat) crew.signature(); return; }
     if (BL.controls.matches(e, "jetpack") && !e.repeat) { toggle("jetpack"); return; }
     if (BL.controls.matches(e, "swapWeapon")) pilot.weaponAction("weapon-toggle");
