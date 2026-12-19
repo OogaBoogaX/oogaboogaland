@@ -11,6 +11,16 @@ const key = e => ({ id: e.id, session: e.session, generation: e.lease.generation
 const position = p => ({ x: p.x, y: p.y, z: p.z, yaw: p.yaw });
 const RENEW = 3000;
 
+// Preserve the original failure across recovery attempts. Raw RPC
+// messages can contain deployment details and never leave the adapter.
+const reasons = new Map([
+  ["Movement service timeout", "timeout"], ["Pending recovery", "pending"],
+  ["Unconfirmed departure", "departure"], ["Admission unavailable", "admission"],
+  ["Lost membership", "membership"], ["Missing renewal", "renewal"],
+  ["Topology unavailable", "topology"], ["Lost pose", "pose"],
+  ["Lost view", "view"], ["Repeated topology loss", "resync"]
+]);
+
 // A slow private service cannot hold the island pass open forever. Late writes
 // are reconciled by session and generation, and old epoch installs cannot win.
 async function bounded(call) {
@@ -34,7 +44,7 @@ export function islandMotion(room) {
   // exception text or the members of the affected group.
   let stage = "reconcile";
   const stats = { admissions: 0, renewals: 0, moves: 0, routed: 0, served: 0, failures: 0,
-    inputBatches: 0, frameWrites: 0, failureStage: "none" };
+    inputBatches: 0, frameWrites: 0, failureStage: "none", firstStage: "none", firstReason: "none" };
   const current = e => matches(e, room.players.get(e.id)) && !e.player.held &&
     (!peers || e.player.seat?.until > Date.now());
   const active = e => current(e) && e.lease?.state === "active" && !e.lease.awaiting && e.lease.expiresAt > Date.now();
@@ -190,7 +200,8 @@ export function islandMotion(room) {
         stats.moves += updates.length;
       }
     }));
-    if (batches.some(r => r.status === "rejected")) throw new Error("Incomplete input");
+    const rejected = batches.find(r => r.status === "rejected");
+    if (rejected) throw rejected.reason;
     if (before !== revision) return;
     stage = "view";
     const serve = result => {
@@ -230,7 +241,8 @@ export function islandMotion(room) {
     } else if (!peers) {
       const reads = await Promise.allSettled([...byOwner.values()].map(async group =>
         serve(await bounded(streams.pickMany(plan.epoch, group.map(listener))))));
-      if (reads.some(r => r.status === "rejected")) throw new Error("Incomplete view");
+      const lost = reads.find(r => r.status === "rejected");
+      if (lost) throw lost.reason;
     }
     if (!replaceGraph) resyncs = 0;
     else if (before === revision) {
@@ -262,7 +274,12 @@ export function islandMotion(room) {
         finally { room.actionBatch?.(false); }
         backoff = 500;
         retry = 0;
-      } catch {
+      } catch (error) {
+        if (!stats.failures) {
+          stats.firstStage = stage;
+          stats.firstReason = error?.overloaded ? "overload" : error?.disconnected ? "disconnect" :
+            reasons.get(error?.message) || "other";
+        }
         stats.failures++;
         stats.failureStage = stage;
         peers?.reset();

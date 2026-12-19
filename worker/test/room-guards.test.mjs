@@ -449,6 +449,8 @@ test("contract: accepted Room bodies drive private leases, wake, hold, resume, t
   await room.motion.settled();
   assert.equal(room.motion.stats().failures, 1);
   assert.equal(room.motion.stats().failureStage, "reconcile");
+  assert.equal(room.motion.stats().firstStage, "reconcile");
+  assert.notEqual(room.motion.stats().firstReason, "none");
   h.advance(501);
   await room.alarm();
   await room.motion.settled();

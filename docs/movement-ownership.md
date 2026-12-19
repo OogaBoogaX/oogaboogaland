@@ -88,6 +88,7 @@ session to the page or use its connection token for this purpose.
 The private motion counters identify the last failed operation as
 `reconcile`, `renew`, `topology`, `input`, `view` or `resync`. A new Room
 reports `none` until a pass fails. Recovery retains the code for inspection.
+The first failed stage and a fixed reason code survive later recovery failures alongside the latest stage.
 No exception text or session identifiers are included.
 
 The existing Room alarm renews active groups every three seconds. One background
