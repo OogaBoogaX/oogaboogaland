@@ -326,6 +326,19 @@ export class CrowdRoom extends Room {
     return this.fixtureCounts(run);
   }
 
+  // Count arrivals before dispatch, including ignored hints and stale frames.
+  // Like motion stats these reset on a cold start, which invalidates a hold.
+  #motionReady = 0;
+  #propsFrame = 0;
+  motionReady(epoch) {
+    this.#motionReady++;
+    return super.motionReady(epoch);
+  }
+  propsFrame(token, seq, data) {
+    this.#propsFrame++;
+    return super.propsFrame(token, seq, data);
+  }
+
   // Private point-in-time view for a trusted operator. Synthetic ordinals
   // only, never a public identity or a position history. Read on demand.
   fixtureView(run) {
@@ -337,6 +350,7 @@ export class CrowdRoom extends Room {
         outside: p.zone === "outside", body: !!p.body, poses: p.poseSeq || 0 });
     }
     return { run, at, owner: this.home, partitioned: !!this.motion, inspected: !!this.env.CROWD_INSPECTOR,
+      callbacks: { motionReady: this.#motionReady, propsFrame: this.#propsFrame },
       motion: this.motion?.stats() ?? null, exhausted: this.motionLimit?.(),
       rejections: this.motionRejections?.(), movement: this.movementDiagnostics?.(), used: this.motionUsed?.(), rows };
   }

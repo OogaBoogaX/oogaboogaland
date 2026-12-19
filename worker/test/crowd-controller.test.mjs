@@ -1177,6 +1177,13 @@ test("contract: private generator sockets use real Room admission, body claims, 
   const view = room.fixtureView(plan.run);
   assert.equal(view.owner, 1);
   assert.equal(view.rows.length, 10);
+  // Regression: a callback can lend the home its request depth even if ignored.
+  assert.deepEqual(view.callbacks, { motionReady: 0, propsFrame: 0 });
+  room.motionReady(0);
+  assert.equal(room.propsFrame("unknown", 1, null), false);
+  room.motionReady(0);
+  assert.deepEqual(room.fixtureView(plan.run).callbacks, { motionReady: 2, propsFrame: 1 });
+  assert.equal(view.callbacks.motionReady, 0);
   assert.ok(view.rows.slice(5).every(p => p.z === 4 && p.poses === 1));
   assert.doesNotMatch(JSON.stringify(view), /ticket|fixture-|login|lease/);
   await wake();
