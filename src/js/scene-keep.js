@@ -454,7 +454,7 @@
     // object kept it.
     const rowboat = (at, stand) => {
       const f = { ...boatRig(true), stand, state: "moored", t: 0, x: at.x, y: L.SEA, z: at.z, yaw: at.yaw, stroke: 0, v: 0, w: 0, swing: null, hits: 0, sink: 0, hidden: false,
-        seat: { kind: "boat", x: 0, y: 0, z: 0, floor: 0, ry: 0, ground: false, sitter: null, walkAt: { x: 0, z: 0 }, lockMovement: false, keepEquipment: true, act: () => boatAct(f) } };
+        seat: { kind: "boat", forward: 0, seatFront: .15, x: 0, y: 0, z: 0, floor: 0, ry: 0, ground: false, sitter: null, walkAt: { x: 0, z: 0 }, lockMovement: false, keepEquipment: true, act: () => boatAct(f) } };
       placeSeat(f);
       return f;
     };
@@ -711,7 +711,7 @@
       s.halls.push({ at: h, roof, ceiling, walls });
     }
     // The seats, as the crew sits its player in one.
-    s.seats = L.SEATS.map((q, i) => ({ kind: "chair", counterHeight: i < 3 ? 1.14 : i < 9 ? .85 : 0, frontClearance: i < 9 ? 0 : .16, x: q.x, y: q.y, z: q.z, floor: q.floor, ry: q.ry, ground: false, sitter: null, walkAt: q.walk }));
+    s.seats = L.SEATS.map((q, i) => ({ kind: "chair", seatFront: i < 3 ? .26 : i < 9 ? .2 : .3, counterHeight: i < 3 ? 1.14 : i < 9 ? .85 : 0, frontClearance: i < 9 ? 0 : .16, x: q.x, y: q.y, z: q.z, floor: q.floor, ry: q.ry, ground: false, sitter: null, walkAt: q.walk }));
   };
   // The alchemist's brew: bubbles welling up over each cauldron and bursting, each on its own clock, only while the
   // view is near enough to see them.
@@ -5417,10 +5417,19 @@
   const FIRE_TINT = [1.7, 0.8, 0.25];
   const FIRE_BITS = ["#ff8a1e", "#ffb347", "#ff5a1a", "#ffe08a"].map((c) => BL.models.particleGeometry(c, 0.16, 1));
   const WATER_BITS = ["#d8ecff", "#8fc0e6", "#ffffff"].map((c) => BL.models.particleGeometry(c, 0.14, 0.25));
+  // Moving stools carry the hip offset measured when the sitter took the seat. Their footrest
+  // follows the hull, independent of the point on shore or deck where a dismount would land.
+  const carrySitter = (st, sn, cs) => {
+    if (!st.sitter) return;
+    const root = st.sitter.root, p = root.position;
+    p.x = st.x + sn * st.forward; p.z = st.z + cs * st.forward;
+    p.y = st.y + st.sitter.traits.height * .08;
+    root.rotation.y = st.ry;
+  };
   const placeGunner = (c) => {
     const st = c.seat, yaw = c.t.yaw + c.yaw, sn = Math.sin(yaw), cs = Math.cos(yaw), Z = KM.CANNON.stool.z;
     st.x = c.px + sn * Z; st.z = c.pz + cs * Z; st.y = c.t.top + KM.CANNON.stool.y; st.ry = yaw;
-    if (st.sitter) { const p = st.sitter.root.position; p.x = st.x; p.z = st.z; p.y = st.y + st.sitter.traits.height * 0.08; st.sitter.root.rotation.y = st.ry; }
+    carrySitter(st, sn, cs);
   };
   const buildCannons = (s) => {
     const G = KM.cannon(), C = KM.CANNON, ball = KM.fireball();
@@ -5433,7 +5442,7 @@
       input.add(carriage, { kind: "keep-cannon", index: i }, { radius: 1.8 });
       targets.push(carriage);
       const c = { t, px, pz, pivot, barrel, yaw: 0, elev: 0.3, wait: 0, kick: 0, seat: null };
-      c.seat = { kind: "cannon", x: 0, y: 0, z: 0, floor: t.top, ry: 0, ground: false, sitter: null, walkAt: { x: px - Math.sin(t.yaw) * 2.3, z: pz - Math.cos(t.yaw) * 2.3 }, lockMovement: false, keepEquipment: true, allowWeapons: true, act: () => { fireCannon(s, c); return true; } };
+      c.seat = { kind: "cannon", forward: 0, seatFront: .28, x: 0, y: 0, z: 0, floor: t.top, ry: 0, ground: false, sitter: null, walkAt: { x: px - Math.sin(t.yaw) * 2.3, z: pz - Math.cos(t.yaw) * 2.3 }, lockMovement: false, keepEquipment: true, allowWeapons: true, act: () => { fireCannon(s, c); return true; } };
       placeGunner(c);
       return c;
     });
@@ -6420,7 +6429,8 @@
   const placeSeat = (f) => {
     const st = f.seat, sn = Math.sin(f.yaw), cs = Math.cos(f.yaw);
     st.x = f.x + sn * BOAT.rower.z; st.z = f.z + cs * BOAT.rower.z; st.y = f.y + BOAT.rower.y; st.ry = f.yaw;
-    if (st.sitter) { const p = st.sitter.root.position; p.x = st.x; p.z = st.z; p.y = st.y + st.sitter.traits.height * 0.08; st.sitter.root.rotation.y = st.ry; }
+    st.footFloor = f.y + .12;
+    carrySitter(st, sn, cs);
   };
   // How many of the hull's points (keep-layout.js `FERRY.hull`) would stand out of deep water with the boat at (x, z)
   // turned `yaw`: a move may never add one, so the boat stops at a shore, a deck or a ship and backs away again.
@@ -7547,12 +7557,13 @@
   const placeHelm = (w) => {
     const g = w.at, S = w.sail, st = S.seat, sn = Math.sin(g.yaw), cs = Math.cos(g.yaw), a = g.helm.a + KM.HELM.z * S.hs;
     st.x = g.x + sn * a; st.z = g.z + cs * a; st.y = w.node.position.y + g.helm.y + KM.HELM.y * S.hs; st.ry = g.yaw;
+    st.footFloor = w.node.position.y + g.helm.y; st.seatFront = .27 * S.hs;
     // Her green circle shows only while her helm is free and she is afloat.
     // Moored at her dock, she is boarded from its circle instead.
     const home = !!S.dock && atHome(w), free = !st.sitter && !S.remote && !S.npc && !S.scenery && S.sink < 0;
     if (S.stand) S.stand.visible = free && !home;
     if (S.dock) S.dock.node.visible = free && home;
-    if (st.sitter) { const p = st.sitter.root.position; p.x = st.x; p.z = st.z; p.y = st.y + st.sitter.traits.height * 0.08; st.sitter.root.rotation.y = st.ry; }
+    carrySitter(st, sn, cs);
   };
   const buildFleet = (s) => {
     s.sail = null; s.aimGun = null;
@@ -7573,7 +7584,7 @@
       if (!scenery) { input.add(wheel, { kind: "keep-helm", index: i }, { radius: 1.3 }); targets.push(wheel); }
       w.sail = { C, hs, npc: g.role === "guard" || g.role === "escort", scenery, emblemDue: false, away: false, v: 0, w: 0, hp: g.hull, sink: -1, cast: 0, side: 0, train: 0, elev: 0.15, tx: 0, tz: 0, aimed: false, ashore: false, shoreAt: -1, acts: SHIP_ACTS.map(() => ({ on: 0, wait: 0 })), rip: -1, ripSide: 0, ripT: 0, carried: false, from: { ship: true },
         guns: g.guns.map(([a, c, y, size]) => ({ a, c, y, size, side: c > 0 ? 1 : -1, wait: 0 })),
-        seat: { kind: "helm", x: 0, y: 0, z: 0, floor: 0, ry: 0, ground: false, sitter: null, walkAt: { x: 0, z: 0 }, lockMovement: false, keepEquipment: true, act: () => { leaveHelm(); return true; } } };
+        seat: { kind: "helm", forward: 0, seatFront: .27, x: 0, y: 0, z: 0, floor: 0, ry: 0, ground: false, sitter: null, walkAt: { x: 0, z: 0 }, lockMovement: false, keepEquipment: true, act: () => { leaveHelm(); return true; } } };
       // Where she is mended (`hurtAt`): a place on her deck where each blow fell, as many as `MEND` gives her kind, each
       // a ring glowing on the deck, a soft light standing up out of it and a mallet turning over it, shown while the
       // hull lost there (`pts`) is not yet mended.
@@ -8200,6 +8211,7 @@
       for (const w of s.pool) if (w.inst.on && Math.hypot(w.at.x - st.at.home.x, w.at.z - st.at.home.z) < st.at.beam * 2 + 0.3) { st.hidden = true; break; }
     }
   };
+  const gunnerHip = cave => cave.seatPad?.visible ? cave.seatPad.scale.y * .5 - cave.seatPad.position.y : cave.traits.height * .08;
   // A remote player at someone's ship: sat at her helm, facing her bow, hands on her wheel, at the gun they man, or
   // stood on her deck where their page says (`deckRemote`).
   const seatRemote = (cave, rec, dt) => {
@@ -8218,7 +8230,7 @@
     const gm = BL.keepLink.gunOf(rec.id), w = gm && shipOwned(scene, gm.o, gm.k), gun = w && w.sail.guns[gm.g];
     if (!gun) return deckRemote(cave, rec, dt);
     gunStand(w, gun, GUNNER_AT);
-    cave.root.position.x = GUNNER_AT.x; cave.root.position.y = GUNNER_AT.y + cave.baseY; cave.root.position.z = GUNNER_AT.z;
+    cave.root.position.x = GUNNER_AT.x; cave.root.position.y = GUNNER_AT.y + gunnerHip(cave); cave.root.position.z = GUNNER_AT.z;
     cave.root.rotation.y = GUNNER_AT.ry;
     return true;
   };
@@ -8949,7 +8961,7 @@
     st.x = GUNNER_AT.x; st.y = GUNNER_AT.y; st.z = GUNNER_AT.z; st.ry = GUNNER_AT.ry; st.floor = GUNNER_AT.y;
     const p = cave.root.position;
     p.x = st.x; p.z = st.z;
-    p.y = st.y + (cave.seatPad?.visible ? cave.seatPad.scale.y * .5 - cave.seatPad.position.y : cave.traits.height * .08);
+    p.y = st.y + gunnerHip(cave);
     cave.root.rotation.y = st.ry;
     const fx0 = camera.target.x - camera.position.x, fy0 = camera.target.y - camera.position.y, fz0 = camera.target.z - camera.position.z, flat = Math.hypot(fx0, fz0);
     if (flat < 1e-4) return;

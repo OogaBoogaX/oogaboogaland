@@ -149,6 +149,8 @@
         || (dog.legs?.length || 0) !== (nextDog.legs?.length || 0)
         || dog.legs?.some((leg, i) => !mapsTo(leg, nextDog.legs[i]))))) return false;
     }
+    const extended = cave.legDirection ? cave.legDirection > 0 : !!cave.legForm;
+    if (cave.legForm || cave.legDirection) BL.appleLegs.set(cave, false);
     const closed = cave.parts.head.geometry === cave.headClosed;
     // A part where the old build left it (or turned it) goes where the new one puts it: a female build's arms and legs
     // stand closer in. One the crew has posed away keeps its pose, and the next pose reads the new build's measures.
@@ -252,6 +254,7 @@
       node.rotation.x = shown.rotation.x; node.rotation.y = shown.rotation.y; node.rotation.z = shown.rotation.z;
     }
     if (livePet && cave.pet && nextDog) BL.crew?.refreshPet?.(cave, nextDog);
+    if (extended && BL.crew.stretches(cave)) BL.appleLegs.set(cave, true);
     return true;
   };
   // The pet at `size` per cent of the size its file built it (0: that size), its lying-down drop with it.

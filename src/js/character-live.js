@@ -1,9 +1,10 @@
 // Characters published from their owners' own repositories (docs/character-repos.md), on a page whose Worker reads them
-// (`/api/me`'s `characterRepos`). Once a page life it reads the published list, and the island room tells it of each
-// change after (`net.subscribeCharacters`). A revision the page lacks is fetched once by its digest, checked with the
-// same validator the Worker runs, and takes its character's place in the registry; a withdrawn one gives the page's own
-// back. A character this page has the code of keeps it, with the revision worn over it (characters.js `publish`), so one
-// made from that code can be dressed again on this page. Bodies already shown follow on their next equipment pass
+// (`/api/me`'s `characterRepos`). The page reads the cast list at startup and listens for changes from the island
+// room (`net.subscribeCharacters`). It fetches missing revisions by digest. If a list or revision read fails,
+// the page retries after each delay in RETRY_MS. A newer revision or withdrawal stops retries for the old file.
+// The page runs the same validator as the Worker and never retries a failed character check. A valid revision
+// replaces the registry entry until withdrawn. The page keeps its own code under the look (characters.js `publish`),
+// so a character made from that code can be dressed again here. Bodies already shown follow on their next equipment pass
 // (equipment.js calls `refresh` for the visitor's own Ooga and every other player's, the crew for its own): rebuilt in
 // place where the two builds have the same shape, else built anew where they stand (`outdated`), with a brief sparkle.
 (() => {
@@ -12,6 +13,8 @@
   const LIST = "/api/characters/published", DIGEST = /^[a-f0-9]{64}$/, LIMIT = 2 * 1024 * 1024;
   const original = new Map(), wanted = new Map(), bases = new WeakMap(), refused = new WeakMap();
   const listeners = new Set();
+  // A read that failed (a slow start, a limit, a dropped connection) is tried again after each of these, then left.
+  const RETRY_MS = [3000, 15000, 60000];
   let started = false;
 
   const fetchText = async (url, limit) => {
@@ -64,7 +67,7 @@
     return a.length !== b.length || a.some((mesh, i) => PET_FIELDS.some((key) => mesh[key] !== b[i][key]));
   };
 
-  const want = async (handle, digest, live = false) => {
+  const want = async (handle, digest, live = false, tries = 0) => {
     const key = String(handle).toLowerCase(), current = BL.characters.get(key);
     if (!current || (digest !== null && !DIGEST.test(digest))) return;
     wanted.set(key, digest);
@@ -78,12 +81,13 @@
     };
     if (own && own.digest === digest) return publish(own);
     let data;
-    try {
-      const text = await fetchText(`${LIST}/json/${digest}`, LIMIT);
-      data = JSON.parse(text);
-      const problem = BL.characterBaked.validate(data);
-      if (problem) throw new Error(problem);
-    } catch { return; }
+    try { data = JSON.parse(await fetchText(`${LIST}/json/${digest}`, LIMIT)); }
+    catch {
+      // Only while it is still the newest word for this handle.
+      if (tries < RETRY_MS.length) setTimeout(() => { if (wanted.get(key) === digest) want(handle, digest, live, tries + 1); }, RETRY_MS[tries]);
+      return;
+    }
+    try { if (BL.characterBaked.validate(data)) return; } catch { return; }
     const c = data.character, base = own || current;
     // Only the newest word for a handle is shown, and only as the character it replaces: the same handle and owner, or
     // the handle it had before, in a file not yet baked again (whose owner the Worker checked by their repository).
@@ -91,14 +95,17 @@
     return publish(revision(own || current, data, digest));
   };
 
-  const read = async () => {
+  const read = async (tries = 0) => {
     try {
       const list = JSON.parse(await fetchText(LIST, 64 * 1024));
       // A late, cached startup list must not supersede a room notice received while it was in flight.
       if (list && Array.isArray(list.characters)) for (const row of list.characters.slice(0, 256)) {
         if (row && typeof row.handle === "string" && !wanted.has(row.handle.toLowerCase())) want(row.handle, row.digest);
       }
-    } catch { /* The page keeps what it was built with. */ }
+    } catch {
+      // The page keeps what it was built with meanwhile.
+      if (tries < RETRY_MS.length) setTimeout(read, RETRY_MS[tries], tries + 1);
+    }
   };
 
   // The players met who are not in the cast, however many the island has: each is asked for by name as its body is built

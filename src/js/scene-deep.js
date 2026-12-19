@@ -367,16 +367,38 @@
     instrument.organ.seated = resting === ORGAN;
     if (resting >= 0) {
       const n = resting === ORGAN ? instrument.organ.bench : rooms.niches[resting], parts = cave.parts, k = Math.min(1, dt * 4);
-      p.x += (n.x + Math.sin(n.face) * 0.1 - p.x) * k; p.z += (n.z + Math.cos(n.face) * 0.1 - p.z) * k; p.y += (GROTTO.floor + n.h + 0.36 * (cave.traits ? cave.traits.height : 1) - p.y) * k;
+      const h = cave.traits ? cave.traits.height : 1;
+      let ahead = .1, y = GROTTO.floor + n.h + .36 * h;
+      if (parts.shinR) {
+        if (BL.crew.longLegs && BL.crew.stretches(cave)) BL.appleLegs.set(cave, true);
+        if (parts.legR.niche !== n) {
+          parts.legR.niche = n;
+          const edge = resting === ORGAN ? .27 : n.stool ? .3 : .56;
+          parts.legR.ahead = Math.max(.1, BL.bodyFrameV2.seatForward(cave, edge, .08 * h));
+        }
+        ahead = parts.legR.ahead;
+        // The organ bench stands on the balcony, above the floor the other seats use.
+        parts.legR.seatHeight = (n.top ?? n.h) + .08 * h;
+        y = (n.floor ?? GROTTO.floor) + parts.legR.seatHeight - cave.root.position.y;
+      }
+      p.x += (n.x + Math.sin(n.face) * ahead - p.x) * k;
+      p.z += (n.z + Math.cos(n.face) * ahead - p.z) * k;
+      p.y += (y - p.y) * k;
       vel.x = vel.y = vel.z = 0;
       swim.heading += wrapAngle(n.face - swim.heading) * k; swim.lean = damp(swim.lean, 0, 5, dt);
       yawNode.rotation.y = swim.heading; leanNode.rotation.x = swim.lean;
-      parts.legR.rotation.x = parts.legL.rotation.x = -Math.PI / 2 + 0.06;
+      if (parts.shinR) BL.bodyFrameV2.poseSeatedLegs(parts, "seated");
+      else parts.legR.rotation.x = parts.legL.rotation.x = -Math.PI / 2 + 0.06;
       parts.armR.rotation.x = parts.armL.rotation.x = -0.7;
       parts.armR.rotation.y = parts.armL.rotation.y = 0;
       parts.armR.rotation.z = -0.12; parts.armL.rotation.z = 0.12; parts.head.rotation.x = 0;
       if (resting === ORGAN) { const q = instrument.organ.hands; parts.armR.rotation.x = -1.12 - q[0] * 0.14; parts.armL.rotation.x = -1.12 - q[1] * 0.14; parts.head.rotation.x = 0.12; }
       return;
+    }
+    if (cave.parts.legR.niche) {
+      cave.parts.legR.niche = null;
+      if (cave.legForm) BL.appleLegs.set(cave, false);
+      BL.bodyFrameV2.poseSeatedLegs(cave.parts, "stand");
     }
     // The body faces where it swims and lies along it, upright when treading water.
     const flat = Math.hypot(vel.x, vel.z), v = Math.hypot(flat, vel.y), k = clamp(v / 2.5, 0, 1);

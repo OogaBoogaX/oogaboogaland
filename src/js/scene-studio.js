@@ -542,8 +542,8 @@
     remember();
   };
   const thirdPerson = () => {
-    // Leave a reclining Ooga's eyes along the same path as zooming out.
-    if (pilot.view === "first-person" && (crew.sleeping || cave.camp.seat?.lying)) {
+    // Leave a pet's or reclining Ooga's eyes along the same path as zooming out.
+    if (pilot.view === "first-person" && (cave.pet?.drive || crew.sleeping || cave.camp.seat?.lying)) {
       pilot.exitClose();
       return;
     }
@@ -714,6 +714,16 @@
     }
     const petRow = rows.find(row => row.slot.id === "pet");
     petRow.custom.option.hidden = true;
+    petRow.note.id = "studio-pet-controls";
+    petRow.note.setAttribute("aria-live", "polite");
+    const petHint = (pet, size) => {
+      const canRide = BL.petControl.rideable;
+      if (canRide(pet)) return "Press P to ride and steer your pet. Zoom in for your pet’s view. Space jumps, X switches Carry and Combat, and 1/2 choose your weapon. Press P again to get off. Shift+P drives the pet alone.";
+      for (let v = W.PET.min; v <= W.PET.max; v++) {
+        if (canRide(pet, v / size)) return "Press P to drive your pet. Set its size to " + v + "% to ride it with P.";
+      }
+      return "Press P to drive your pet while your Ooga stays put. Press P again to return.";
+    };
     // The Ooga's own colours choose from swatches over the list: its own colour first, then the palette. Their colours
     // are the pieces' own, so they are painted once the pieces' chunk is here (equipment.js `loadWardrobe`).
     const TONES = { skin: "skin", hairColor: "hair", eyeColor: "eyeColor" }, OWN_EYES = "#f4f0e6";
@@ -797,6 +807,7 @@
       line.append(range, reset);
       row.select.before(line);
       row.tall = range; row.tallReset = reset;
+      if (id === "pet") range.setAttribute("aria-describedby", petRow.note.id);
       let rest = 0;
       const timers = () => { clearTimeout(rest); rest = 0; };
       signal.addEventListener("abort", timers);
@@ -904,6 +915,11 @@
         if (row.swatches) for (const control of [...row.swatches, row.wheel, row.hex]) control.disabled = !ok;
         if (row.slider) { row.tall.disabled = !ok || row.slot.id === "pet" && !worn?.species && !cave.template.parts.dog; if (!ok) row.tallReset.disabled = true; }
         row.note.hidden = ok;
+        if (ok && row === petRow && cave.pet) {
+          row.note.hidden = false;
+          const hint = petHint(cave.pet, worn?.size || 100);
+          if (row.note.textContent !== hint) row.note.textContent = hint;
+        }
         if (!ok) row.note.textContent = row === hatRow ? "This character needs a hat fitting before it can wear shared hats."
           : cave.template.baked && !BL.characterBaked.reproducible(cave.traits) ? "This Ooga is published from its owner's repository as it was baked there; change this in that repository."
           : `This Ooga's own design keeps its ${row.slot.label.toLowerCase()}.`;
@@ -1443,7 +1459,8 @@
     // The chair itself is a loose prop (buildProps), sat in only while it stands where it belongs.
     const chairRy = CHAIR.ry;
     // Its stand-up spot is clear of it for the roster's widest body.
-    seat(CHAIR.x + Math.sin(chairRy) * 0.04, CHAIR.z + Math.cos(chairRy) * 0.04, CHAIR.top, chairRy, 1.1, false).frontClearance = .155;
+    const timber = seat(CHAIR.x + Math.sin(chairRy) * 0.04, CHAIR.z + Math.cos(chairRy) * 0.04, CHAIR.top, chairRy, 1.1, false);
+    timber.frontClearance = .155; timber.seatFront = .22;
     const pit = createNode({ geometry: hubModels.firepit(), position: { x: FIRE.x, y: 0, z: FIRE.z } });
     addChild(root, pit);
     blocks.push({ x: FIRE.x, z: FIRE.z, r: FIRE.r });

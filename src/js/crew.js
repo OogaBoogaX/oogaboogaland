@@ -368,6 +368,8 @@
     const body = node.geometry && legs?.length === 4 && legs.every((leg) => !!leg.geometry) ? BL.scene.boundsOf(node.geometry) : null;
     pet.runHeight = body ? body.max[1] - Math.min(0, body.min[1]) : 0;
     pet.runLength = body ? body.max[2] - body.min[2] : 0;
+    // A mounted rider sits on the back at the same anchor as the stowed pack.
+    pet.saddle = body && (node.packAt || { y: body.max[1], z: 0 });
     // Its whole width, legs and all, as it stands: how far a side-on pet waits from ground it is kept off.
     let half = 0;
     const span = (n, ox) => {
@@ -401,7 +403,7 @@
     // At a new height what the crew hung on the body at its old one stands where it would at this one.
     const h = cave.traits.height;
     // Measured on the build at rest, feet at 0, so neither the ground under the body nor its pose counts.
-    if (cave.bodyHeight !== undefined) cave.bodyHeight = bodyHeightOf(cave.template);
+    if (cave.bodyHeight !== undefined) cave.bodyHeight = bodyHeightOf(cave.template) + (cave.legForm?.lift || 0);
     const flash = cave.parts.gunFlash;
     if (flash) { flash.position.y = GUN_MUZZLE_Y * h; flash.position.z = 0.695 * h; flash.scale.x = flash.scale.y = flash.scale.z = h; }
     const birds = cave.stunBirds;
@@ -473,7 +475,7 @@
     node.quaternion = ride.q;
   };
   // Shared by the local crew and live remote rigs; each viewer simulates the pet against its own scene.
-  const createPets = (ctx, root) => {
+  const createPets = (ctx, root, bodyClear = null) => {
     const groundAt = ctx.groundAt || (() => 0), walkable = ctx.walkable || (() => true);
     // A character's pet: the node its file builds as `parts.dog`, on the side of its Ooga it stands on there, is lifted
     // off the body into the crew's root. It follows as DSB's adopted dogs do (`COMPANION_FOLLOW`): on foot a step behind
@@ -489,6 +491,21 @@
     // away, and are never stood or walked onto it. `reach` is half the pet's width, as it waits side on.
     const PET_KEEP_MOVE = 1.5, KEEP = { x: 0, z: 0, yaw: 0 };
     const keptOff = (pet, x, z, feet) => !!ctx.petKeepOff && ctx.petKeepOff(x, z, feet, pet.reach, KEEP);
+    // On a mount both bodies must fit. Sample the whole crossing to a flank, including the landing.
+    const ridePath = (cave, x, z, y, tx, tz, clearance) => {
+      const n = Math.max(1, Math.ceil(Math.hypot(tx - x, tz - z) / 0.16));
+      let ax = x, az = z;
+      for (let i = 1; i <= n; i++) {
+        const bx = lerp(x, tx, i / n), bz = lerp(z, tz, i / n);
+        const floor = groundAt(bx, bz, y + PET_STEP, y + PET_STEP, cave);
+        if (!Number.isFinite(floor) || Math.abs(floor - y) > PET_STEP || keptOff(cave.pet, bx, bz, floor)
+          || !walkable(ax, az, bx, bz, y, clearance, cave) || !walkable(bx, bz, bx, bz, floor, clearance, cave)
+          || ctx.ceilingAt && ctx.ceilingAt(bx, bz, floor, cave) < floor + clearance
+          || bodyClear && !bodyClear(cave, ax, az, bx, bz, floor, clearance)) return NaN;
+        ax = bx; az = bz; y = floor;
+      }
+      return y;
+    };
     // A scene with moving decks (`ctx.deckAt(x, z, feet)`: the ship under a body, its `x`, `z` and `yaw`, or null): a pet
     // aboard is carried by the ship's own move and turn since the last frame (`DECK`) before it follows, so it walks only
     // as its Ooga moves about the deck. While its Ooga stands, it keeps one place on the deck until that Ooga is
@@ -513,6 +530,7 @@
       DECK.move(node.position, "x", "z");
       pet.heading += turn; pet.course += turn; pet.yaw += turn; pet.berthYaw += turn; node.rotation.y += turn;
       if (ride) { DECK.move(ride, "sx", "sz"); DECK.move(ride, "ex", "ez"); }
+      if (pet.mount) { DECK.move(pet.mount, "x", "z"); pet.mount.yaw += turn; }
       if (pet.drive) { DECK.move(pet.drive, 0, 2); pet.drive[3] = wrapAngle(pet.drive[3] + turn); }
       if (pet.reptile) BL.reptileGait.carry(pet.reptile, DECK);
       if (pet.python) pet.python.carry(DECK);
@@ -587,7 +605,7 @@
         // viewing deck does for a pet whose Ooga is down on the lab floor): it then turns up only at that spot.
         // A hold that says `walk` (the Ember Den lift's seats) is walked to and back from instead, and is snapped to only
         // when the way there stays blocked.
-        hold: null, held: null,
+        hold: null, held: null, ridePath, mount: null, rider: { x: 0, y: 0, z: 0 },
         // Its Ooga's facing, eased: an Ooga at work snaps its aim about, and the spot a step behind it would swing with it.
         yaw: NaN, realign: false, course: 0, reach: 0.3, halfWidth: 0, keeping: false, keepX: 0, keepZ: 0, keepYaw: 0,
         // The ship it is aboard and how she lay last frame (`carryPet`), and the place on her deck it keeps beside a
@@ -596,6 +614,14 @@
       pet.restPitch = node.rotation.x;
       const bounds = node.geometry && BL.scene.boundsOf(node.geometry);
       pet.eye = bounds ? { x: bounds.center[0], y: bounds.max[1] * 0.84, z: bounds.max[2] * 0.82 } : { x: 0, y: 0.18, z: 0 };
+      // The articulated reptiles keep their head in the third spine joint.
+      // Place the eye near the back of the skull without inheriting gait sway.
+      const skull = node.reptile && node.spine?.[2];
+      if (skull?.geometry) {
+        const head = BL.scene.boundsOf(skull.geometry);
+        pet.eye.y = skull.parent.position.y + skull.position.y + head.max[1] * .86;
+        pet.eye.z = skull.parent.position.z + skull.position.z + head.max[2] * .2;
+      }
       if (node.skins?.neck) pet.python = BL.pythonPet.create(cave);
       pet.reptile = node.reptile ? BL.reptileGait.create(node) : null;
       pet.hop = node.hop && !node.reptile ? { t: 0, air: 0, wait: 0, rest: 0, v: 0, high: 0, blocked: false } : null;
@@ -1297,16 +1323,19 @@
   // as the pose's `sg` (net.js): the colourway worn or the form powered up (1), a count of the puffs played (2 to 126,
   // wrapping), and a foot rocket's burn (128), which is no signature but has no other way to reach them. The twirl rides
   // the visual flags.
-  const SIGNATURES = Object.freeze({ power: "Power up or down", puff: "Puff a ₿ from your mask", tint: "Change colourway", twirl: "Twirl nunchaku" });
+  // The articulated apple uses the signature slot it already has. Carry its choice between visits on this page.
+  let longLegs = false;
+  const stretches = cave => appleRig(cave) && !!cave.parts.shinR && !cave.traits.power;
+  const SIGNATURES = Object.freeze({ legs: "Grow or shorten legs", power: "Power up or down", puff: "Puff a ₿ from your mask", tint: "Change colourway", twirl: "Twirl nunchaku" });
   // Its key is C unless the character's `look.signatureKey` names another of the letters nothing else takes on foot
   // (the character schema allows the same ones).
   const SIGNATURE_KEYS = Object.freeze(["c", "b", "k", "o", "u", "z"]);
   const signatureKey = (cave) => SIGNATURE_KEYS.includes(cave?.traits.signatureKey) ? cave.traits.signatureKey : "c";
   const signatureMatch = (e, cave) => !e.metaKey && !e.ctrlKey && !e.altKey && !!signatureOf(cave) && e.key.toLowerCase() === signatureKey(cave);
-  const signatureOf = (cave) => !cave ? null : cave.traits.power ? "power" : cave.traits.gasMask ? "puff" : cave.tint ? "tint" : cave.traits.nunchaku ? "twirl" : null;
+  const signatureOf = (cave) => !cave ? null : stretches(cave) ? "legs" : cave.traits.power ? "power" : cave.traits.gasMask ? "puff" : cave.tint ? "tint" : cave.traits.nunchaku ? "twirl" : null;
   // A sleeper is never powered up: its head would not fit the bed.
   const poweredUp = (cave) => cave.powered && cave.state !== "sleeping";
-  const signatureFlags = (cave) => !cave ? 0 : (cave.traits.power ? poweredUp(cave) : cave.tintState & 1) | (cave.signatureCount & 63) << 1 | (cave.rocketJumpTime > 0 ? 128 : 0);
+  const signatureFlags = (cave) => !cave ? 0 : (stretches(cave) ? +BL.appleLegs.extended(cave) : cave.traits.power ? poweredUp(cave) : cave.tintState & 1) | (cave.signatureCount & 63) << 1 | (cave.rocketJumpTime > 0 ? 128 : 0);
   // Every voxel part is paired with its twin both ways, so one pass over the body changes the colourway and a
   // second pass changes it back. `wearTint` puts on the one asked for, on a crew's body or another page's copy.
   const swapTint = (cave) => {
@@ -1425,7 +1454,7 @@
     const sz = w.aiming ? 0.274 : gun.position.z + MUZZLE[2];
     const arc = w.aiming ? 0 : reach * (1 - reach);
     reachArm(holder, parts.armL, parts.forearmL, holder.reachL, lerp(sx, node.position.x, reach) + 0.255 * h * arc,
-      lerp(sy, node.position.y, reach) - 0.17 * h * arc, lerp(sz, node.position.z, reach) + 0.155 * h * arc, 1, -1, 0);
+      lerp(sy, node.position.y, reach) - 0.17 * h * arc, lerp(sz, node.position.z, reach) + 0.155 * h * arc, w.aiming ? 1 : reach, -1, 0);
   };
   const poseMagazine = (holder, index) => {
     if (index >= holder.weapon.spareAmmo.length) {
@@ -1920,6 +1949,7 @@
   const poseGroundSit = (cave) => {
     const parts = cave.parts, h = cave.traits.height;
     poseGait(cave, GAIT.stand);
+    if (cave.legForm) parts.legR.seatHeight = .08 * h;
     poseSeatedLegs(parts, "ground");
     parts.armL.quaternion = parts.armR.quaternion = null;
     const ground = -h * 0.08 + SIT_FIST * h;
@@ -2310,11 +2340,12 @@
       reachArm(cave, parts.armR, parts.forearmR, cave.reachR, rx, ry, rz, -0.8, -1, -0.4);
     }
     if (both && appleRig(cave)) {
-      // The new gloves wrap around a shaft. Put each grip on the wood's axis.
+      // Let the elbows hang below the shoulders. Flaring them out forces
+      // both wrists to bend sideways to line the gloves up with the stock.
       math.quat.rotateVec(MUZZLE, g, 0, -0.02 * h, APPLE_STOCK * h);
-      reachArm(cave, parts.armR, parts.forearmR, cave.reachR, p.x + MUZZLE[0], p.y + MUZZLE[1], p.z + MUZZLE[2], -1, -1, 0);
+      reachArm(cave, parts.armR, parts.forearmR, cave.reachR, p.x + MUZZLE[0], p.y + MUZZLE[1], p.z + MUZZLE[2], 0, -1, 0);
       math.quat.rotateVec(MUZZLE, g, 0, -0.012 * h, APPLE_GUARD * h);
-      reachArm(cave, parts.armL, parts.forearmL, cave.reachL, p.x + MUZZLE[0], p.y + MUZZLE[1], p.z + MUZZLE[2], 1, -1, 0);
+      reachArm(cave, parts.armL, parts.forearmL, cave.reachL, p.x + MUZZLE[0], p.y + MUZZLE[1], p.z + MUZZLE[2], 0, -1, 0);
       return;
     }
     if (both) {
@@ -2646,7 +2677,8 @@
       // Walking, the axe swings with the arm, its head ahead. Standing still he plants it in one move: the elbow
       // bends the forearm up from its carry to level, the haft turning upright with it, and the hand slides along the
       // haft to where it rests on it. A remote copy has no `stick` and goes by its idle time.
-      const move = w.stick === undefined ? clamp((w.axeIdle - AXE_STICK_DELAY) / AXE_STICK_BLEND, 0, 1) : w.stick, stick = ease.inOutQuad(move);
+      // The extended apple cannot plant a short axe from that height. Keep the carry grip.
+      const move = cave.legForm ? 0 : w.stick === undefined ? clamp((w.axeIdle - AXE_STICK_DELAY) / AXE_STICK_BLEND, 0, 1) : w.stick, stick = ease.inOutQuad(move);
       // The shoulder's height over the ground, less what a body sitting on the ground is lowered by.
       const elbow = cave.elbow, arm = parts.armR.rotation, shoulder = (cave.hip || HIP * h) - (cave.restLower || 0) + parts.armR.position.y;
       // The elbow's distance from the shoulder, and how far behind straight down it hangs.
@@ -3016,7 +3048,7 @@
         gripRifle(cave, true);
         math.quat.rotateVec(MUZZLE, gun.quaternion, 0, -0.012 * k, APPLE_GUARD * k);
         reachArm(cave, parts.armL, parts.forearmL, cave.reachL, lerp(p.x + MUZZLE[0], 0.414, tuck),
-          lerp(p.y + MUZZLE[1], 0.064, tuck), lerp(p.z + MUZZLE[2], 0.422, tuck), 1, -1, 0);
+          lerp(p.y + MUZZLE[1], 0.064, tuck), lerp(p.z + MUZZLE[2], 0.422, tuck), tuck, -1, 0);
       } else if (appleRig(cave) && !celebrating && (w.reloading || w.reloadHandoff)) {
         // Locate the pistol grip first, with the butt clear of the elbow.
         const tuck = w.reloadHandoff ? reloadHandoffBlend(w) : 0;
@@ -3038,7 +3070,7 @@
         // from aim keeps the hand around the vertical pistol grip instead.
         const k = h * size;
         math.quat.rotateVec(MUZZLE, gun.quaternion, 0, (w.aiming ? -0.14 : -0.02) * k, (w.aiming ? -0.184 : APPLE_STOCK) * k);
-        reachArm(cave, parts.armR, parts.forearmR, cave.reachR, x + MUZZLE[0], y + MUZZLE[1], z + MUZZLE[2], w.aiming ? -1 : lerp(-1, 0.06, blend), -1, 0);
+        reachArm(cave, parts.armR, parts.forearmR, cave.reachR, x + MUZZLE[0], y + MUZZLE[1], z + MUZZLE[2], w.aiming ? -1 : 0.06 * blend, -1, 0);
       } else if (!celebrating && (w.swapTime > 0 || w.reloadHandoff)) {
         // Lower the right hand diagonally across the body, bringing the
         // rifle's magazine toward the spare on the anatomical left hip.
@@ -3202,47 +3234,71 @@
     const r = lerp(c[j], c[j + 3], run), s = lerp(d[j], d[j + 3], run);
     return q + (r - q) * t * t * (3 - 2 * t) + 0.5 * t * (1 - t) * ((1 - t) * (r - p) - t * (s - q));
   };
-  const strideLeg = (leg, knee, shin, foot, toes, step, run) => {
-    const i = Math.floor(step), t = step - i;
-    const hip = strideAngle(i, t, 0, run), bend = strideAngle(i, t, 1, run), pitch = strideAngle(i, t, 2, run);
+  const showStride = (leg, shin) => {
     leg.geometry = leg.skins.thigh;
     shin.geometry = shin.skins.calf;
     shin.visible = true;
-    leg.rotation.x = -hip;
-    // A chord centred halfway through its arc touches both neighbouring strips exactly.
-    const half = bend / (2 * knee.length), height = Math.sin(half), depthScale = Math.cos(half);
-    for (let j = 0; j < knee.length; j++) {
-      const strip = knee[j];
-      strip.visible = true;
-      strip.geometry = strip.skins.band;
-      strip.rotation.x = (2 * j + 1) * half;
-      strip.scale.y = height;
-      strip.scale.z = depthScale;
-    }
-    shin.rotation.x = bend;
-    foot.rotation.x = hip - bend - pitch;
+  };
+  const strideLeg = (leg, knee, shin, foot, toes, step, run, anchored, longWalk) => {
+    const i = Math.floor(step), t = step - i;
+    const hip = strideAngle(i, t, 0, run), bend = strideAngle(i, t, 1, run), pitch = strideAngle(i, t, 2, run);
+    showStride(leg, shin);
     // Roll from heel to the ball and then the long toe. The sprint has a shorter contact
     // window and an airborne phase. Move at the hip without stretching the shin or foot.
     const roll = easeInOut(step - 3) * easeInOut((lerp(8, 7, run) - step) / 2);
     toes.rotation.x = clamp(pitch, -0.72, 0) * roll;
-    const toePitch = pitch - toes.rotation.x;
     const walk = easeInOut(7 - step) + easeInOut(step - 11);
     const sprint = easeInOut(step / 1.5) * easeInOut(5.5 - step);
-    const support = lerp(walk, sprint, run), s = Math.sin(pitch), c = Math.cos(pitch);
+    const support = lerp(walk, sprint, run);
+    const unit = -toes.position.y / 1.02;
+    const clearance = 0.24 * unit * easeInOut(step - 6) * easeInOut(11 - step);
+    if (anchored) return BL.appleLegs.stride(leg, knee, shin, foot, toes, hip, bend, pitch, support, clearance, step * TAU / STRIDE.length, longWalk);
+    leg.rotation.x = -hip;
+    BL.bodyFrameV2.bendKnee(knee, shin, bend);
+    foot.rotation.x = hip - bend - pitch;
+    const toePitch = pitch - toes.rotation.x, s = Math.sin(pitch), c = Math.cos(pitch);
     // Heights below the ankle, in model units. The longest toe reaches 0.9021 past the ball.
     const tip = Math.max(0, -0.02 * Math.cos(toePitch) - 0.9021 * Math.sin(toePitch));
     const sole = 1.02 * c + Math.max(1.4973 * s, tip - 2.1669 * s);
     // Read both segment lengths from the rig. Earlier V2 bakes have shorter bones but the same feet.
-    const unit = -toes.position.y / 1.02;
     const depth = -shin.position.y * (Math.cos(hip) - 1) - foot.position.y * (Math.cos(hip - bend) - 1) + (sole - 1.02) * unit;
-    const clearance = 0.24 * unit * easeInOut(step - 6) * easeInOut(11 - step);
     BL.bodyFrameV2.setStrideLift(leg, lerp(Math.max(0, depth + clearance), depth, support));
+  };
+  // Open each thigh out from the hip, with the lower leg hanging down on articulated bodies.
+  // The leg crossing the back leads the other. The same pose runs on the driver and the room's copy.
+  const riderLeg = (leg, knee, shin, foot, toes, side, cross, sit, swing, load, height) => {
+    const reach = cross - .18 * sit + .32 * swing;
+    leg.rotation.y = side * (1.22 * cross + .22 * swing);
+    if (!shin) { leg.rotation.x = -1.54 * reach + .21 * sit - .28 * load; return; }
+    const hip = 1.78 * reach + .46 * load, bend = 1.26 * cross + .38 * swing + .92 * load;
+    showStride(leg, shin);
+    toes.rotation.x = 0;
+    const lift = height ? BL.appleLegs.riderLift(shin, foot, toes, height + leg.position.y, hip, bend, .25 * cross) : 0;
+    leg.rotation.x = -hip - lift;
+    BL.bodyFrameV2.bendKnee(knee, shin, bend + lift);
+    foot.rotation.x = hip - bend - .25 * cross;
+  };
+  const poseRider = (cave, cross, sit, side, swing, load, sway) => {
+    const p = cave.parts;
+    // Measure from the pet's foot plane, including its jump and the animated saddle offset.
+    const height = cave.legForm ? cave.root.position.y + cave.root.poseOffset.y - cave.pet.node.position.y + cave.baseY + cave.pet.lift : 0;
+    riderLeg(p.legR, p.kneeR, p.shinR, p.footR, p.toesR, -1, cross, sit, side > 0 ? swing : 0, load, height);
+    riderLeg(p.legL, p.kneeL, p.shinL, p.footL, p.toesL, 1, cross, sit, side < 0 ? swing : 0, load, height);
+    if (p.shinR) BL.bodyFrameV2.drape(p, -p.legR.rotation.x, -p.legL.rotation.x, 0);
+    p.torso.rotation.x = .16 * cross + .26 * load + .14 * swing;
+    p.torso.rotation.z = -.13 * side * swing + .045 * sway * sit;
+    if (cave.weapon?.equipped || cave.weapon?.meleeTime || cave.weapon?.meleeHeld) return;
+    const brace = .65 * cross + .35 * swing + .28 * load;
+    if (!p.armL.quaternion) p.armL.rotation.x = -.2 - brace;
+    if (!p.armR.quaternion) p.armR.rotation.x = -.2 - brace;
   };
   const poseGait = (cave, gait, phase = 0, mix = gait === GAIT.ladder ? 1 : 0) => {
     const parts = cave.parts, stepped = gait === GAIT.walk || gait === GAIT.ladder;
     cave.gait = gait; cave.gaitPhase = stepped ? phase : 0; cave.gaitMix = stepped ? mix : 0;
     cave.closeSide = 0; cave.closeBack = false;
+    if (parts.legR.highSeat) BL.appleLegs.seat(parts, false);
     if (parts.shinR && gait !== GAIT.walk) poseSeatedLegs(parts, "stand");
+    parts.legR.rotation.y = parts.legL.rotation.y = 0;
     parts.legR.rotation.z = parts.legL.rotation.z = 0;
     parts.torso.rotation.x = parts.torso.rotation.z = 0;
     parts.armR.rotation.y = parts.armL.rotation.y = 0;
@@ -3251,8 +3307,10 @@
       const swing = Math.sin(phase);
       if (parts.shinR) {
         const n = STRIDE.length, step = ((phase / TAU - 0.25) % 1 + 1) % 1 * n;
-        strideLeg(parts.legL, parts.kneeL, parts.shinL, parts.footL, parts.toesL, step, mix);
-        strideLeg(parts.legR, parts.kneeR, parts.shinR, parts.footR, parts.toesR, (step + n / 2) % n, mix);
+        const anchored = !!cave.legForm || stretches(cave);
+        const longWalk = (cave.legForm?.fraction || 0) * (1 - mix);
+        strideLeg(parts.legL, parts.kneeL, parts.shinL, parts.footL, parts.toesL, step, mix, anchored, longWalk);
+        strideLeg(parts.legR, parts.kneeR, parts.shinR, parts.footR, parts.toesR, (step + n / 2) % n, mix, anchored, longWalk);
       } else {
         parts.legR.rotation.x = swing * 0.55;
         parts.legL.rotation.x = -swing * 0.55;
@@ -3336,6 +3394,7 @@
   // standing SEAT_PAD_HIP over its top. Its own page sets it in `fitDeep`; other pages from its pose's seated gait,
   // 1100 and the lift in centimetres (`visualState`, remote-players.js), so everyone draws what holds it up.
   const SEAT_PAD_HIP = .026;
+  const padHip = cave => appleRig(cave) ? .04 : SEAT_PAD_HIP;
   let seatPadGeometry = null;
   const seatPad = (cave, lift) => {
     cave.padLift = lift;
@@ -3353,7 +3412,7 @@
     pad.visible = lift > 0;
     if (!pad.visible) return;
     pad.scale.y = lift;
-    pad.position.y = -SEAT_PAD_HIP - lift * .5;
+    pad.position.y = -padHip(cave) - lift * .5;
   };
   const visualState = (cave) => {
     if (!cave || !cave.weapon) return null;
@@ -3389,11 +3448,14 @@
       if (leg.geometry === leg.skins.seated) v[17] = cave.padLift > 0 ? 1100 + Math.min(99, Math.round(cave.padLift * 100)) : 1002;
       else if (leg.geometry === leg.skins.ground) v[17] = 1003;
     }
+    if (cave.pet?.mount) v[17] = BL.petControl.gait(cave.pet.mount);
     v[18] = Math.round(clamp((cave.peek || 0) * 0.5, -0.5, 0.5) * 100);
     v[19] = Math.round(clamp(cave.closeSide || 0, -1, 1) * 100);
     v[20] = cave.closeBack ? 1 : 0;
     v[21] = Math.round(clamp(cave.shoulder ? cave.shoulder.yaw : 0, -1.57, 1.57) * 100);
-    v[22] = Math.round(clamp(cave.gaitMix || 0, 0, 1) * 100);
+    // No stride mix while sitting. Send the hip-to-floor distance for the same knee bend on other pages.
+    v[22] = cave.legForm && (v[17] === 1002 || v[17] === 1003 || v[17] >= 1100 && v[17] <= 1199)
+      ? Math.floor(clamp(cave.parts.legR.seatHeight ?? .55, 0, 1.5) * 100 / 1.5) : Math.round(clamp(cave.gaitMix || 0, 0, 1) * 100);
     // Not a visual number: the signature flags ride along as their own pose field (net.js `sg`).
     v.signature = signatureFlags(cave);
     v.jetFuel = cave.jetFuel;
@@ -3469,7 +3531,9 @@
     const groundAt = ctx.groundAt || (() => 0);
     const walkable = ctx.walkable || (() => true);
     const npcWalkable = ctx.npcWalkable || walkable;
-    const pets = createPets(ctx, root), attachPet = pets.attach, updatePet = pets.update;
+    const pets = createPets(ctx, root, (c, ax, az, x, z, y, height) =>
+      shoulderClear(c, x, z) && outsideClear(ax, az, x, z, y, height, c.bodyRadius));
+    const attachPet = pets.attach, updatePet = pets.update;
     const inBananas = ctx.inBananas || (() => false);
     const npcDestinationBlocked = ctx.npcDestinationBlocked || inBananas;
     const flyable = ctx.flyable || walkable;
@@ -3734,6 +3798,7 @@
     // measured or hung on them taken over, so the Ooga goes on with its routine, its seat, its weapon and its pet where
     // it was. What it wore comes off first and goes back on at its next equipment pass (equipment.js `clear`).
     const renewBody = (cave) => {
+      if (cave.legForm || cave.legDirection) BL.appleLegs.set(cave, false);
       BL.equipment?.clear(cave);
       // A body asleep in a bed has its club and gun standing at the bed (`putBedWeapons`): they come back to it for the
       // swap, and the fresh build's go down there again after it.
@@ -3769,6 +3834,7 @@
       if (parts.jetpack && !cave.traits.footRockets && !cave.jet) cave.jet = { node: parts.jetpack, flame: parts.jetFlame, thrust: false, spending: false, power: 0, puff: 0 };
       if (parts.dog) { attachPet(cave); pets.resume(cave.pet, oldPet); cave.pet.node.visible = root.visible; }
       refreshBody(cave);
+      if (cave === player && longLegs && stretches(cave) && cave.state !== "sleeping" && !cave.camp.seat?.lying) BL.appleLegs.set(cave, true);
       registerHits(cave);
       if (placeClub) setClub(cave, placeClub);
       if (atBed && cave.bedroll) putBedWeapons(cave);
@@ -4194,10 +4260,26 @@
       const head = cave.template.parts.head, bounds = cave.gunHeadBounds;
       const eyes = head.position.y + bounds.center[1] * head.scale.y * Math.cos(.32) - bounds.max[2] * head.scale.z * Math.sin(.32);
       const top = seat.y + (seat.trimHeight || 0);
-      const lift = seat.counterHeight ? seat.floor + seat.counterHeight + .29 - top - SEAT_PAD_HIP - eyes : 0;
+      const lift = seat.counterHeight ? seat.floor + seat.counterHeight + .29 - top - padHip(cave) - eyes : 0;
       if (lift <= 0) return;
       seatPad(cave, lift);
-      p.y = top + lift + SEAT_PAD_HIP;
+      p.y = top + lift + padHip(cave);
+    };
+    // Distances from the seat anchor to the forward edge of the cushion or its base.
+    // A lounger supports the calves on its footrest. Moving stations own their placement.
+    const fitLegs = (cave, seat) => {
+      const room = seat.sphereRoom, p = cave.root.position;
+      const edge = seat.seatFront ?? (room === "conference" ? .41 : room === "lecture" ? .34
+        : room === "theater" ? .4 : room === "temple" ? .335 : room === "genesis" ? .22
+        : room === "workout" && !seat.grip ? .21 : seat.kind === "bench" ? .31 : 0);
+      const top = seat.y + (seat.trimHeight || 0);
+      if (!cave.padLift && seat.trimHeight) p.y += seat.trimHeight;
+      if (!edge) return;
+      const sx = Math.sin(seat.ry), sz = Math.cos(seat.ry);
+      const ahead = (p.x - seat.x) * sx + (p.z - seat.z) * sz;
+      const shift = BL.bodyFrameV2.seatForward(cave, edge, p.y - top) - ahead;
+      if (seat.forward !== undefined) seat.forward = Math.max(0, shift);
+      if (shift > 0) { p.x += shift * sx; p.z += shift * sz; }
     };
     const clearSeat = cave => {
       const seat = cave.camp.seat;
@@ -4206,7 +4288,10 @@
       if (seat.sitter === cave) seat.sitter = null;
       if (seat.poseLegs) seat.poseLegs(cave.parts, false);
       else if (cave.parts.shinR) poseSeatedLegs(cave.parts, "stand");
+      if (seat.forward !== undefined) seat.forward = 0;
+      cave.parts.legR.seatHeight = undefined;
       cave.camp.seat = null;
+      if (seat.lying && cave.humanControlled && longLegs && stretches(cave)) BL.appleLegs.set(cave, true);
     };
     const startSleep = (cave, settle = false) => {
       // A passive NPC beams into bed: no walk from the pile, no seat kept.
@@ -5239,6 +5324,13 @@
     // The signature key plays the driven Ooga's signature (`signatureOf`); a puff is counted so other pages play it too.
     const signature = (cave = player) => {
       const kind = signatureOf(cave);
+      if (kind === "legs") {
+        if (cave.state === "sleeping" || cave.camp.seat?.lying || cave.grabbedBy || cave.camp.rolling) return false;
+        elevatePlayer(0);
+        longLegs = !longLegs;
+        BL.appleLegs.start(cave, longLegs);
+        return true;
+      }
       if (kind === "power") {
         if (cave.state === "sleeping" || BL.characterPower.busy(cave)) return false;
         cave.powered = !cave.powered;
@@ -5707,6 +5799,7 @@
       if (!cave || cave.grabbedBy || cave.camp.burning || cave.camp.rolling || cave.camp.seat || seat.sitter || (!anywhere && !grounded(cave))) return false;
       if (!anywhere && !walkable(seat.walkAt.x, seat.walkAt.z, seat.walkAt.x, seat.walkAt.z, seat.floor, cave.bodyHeight, cave)) return false;
       elevatePlayer(0);
+      if (cave.legDirection || seat.lying && cave.legForm) BL.appleLegs.set(cave, !seat.lying && longLegs);
       if (seat.keepEquipment && cave.jet) cutJet(cave);
       else removeJetpack(cave);
       releaseBuild(cave);
@@ -5723,7 +5816,8 @@
         cave.root.position.y += seat.appleLift;
         cave.root.position.x += seat.appleForward * Math.sin(seat.ry);
         cave.root.position.z += seat.appleForward * Math.cos(seat.ry);
-      } else if (!seat.lying && !seat.ground && models.deepBody(cave)) fitDeep(cave, seat);
+      } else if (!seat.lying && !seat.ground && (models.deepBody(cave) || appleRig(cave))) fitDeep(cave, seat);
+      if (cave.parts.shinR && !seat.lying && !seat.ground) fitLegs(cave, seat);
       return true;
     };
     const beginPanic = (cave) => {
@@ -5965,10 +6059,12 @@
       if (c.seat) {
         if (cave === player && !c.seat.lockMovement && Math.hypot(steer.x, steer.z) > 0.05 && standPlayer(cave, true) && !c.seat) return false;
         standPose(cave);
+        if (cave.legForm) parts.legR.seatHeight = Math.max(0, cave.root.position.y - (c.seat.footFloor ?? c.seat.floor));
         if (c.seat.poseLegs) c.seat.poseLegs(parts, true);
         else if (c.seat.ground) poseSeatedLegs(parts, "ground");
         else if (c.seat.kind === "bench" || c.seat.kind === "chair" || parts.shinR && !c.seat.lying) {
-          const low = c.seat.y - c.seat.floor < cave.traits.height * (parts.shinR ? 0.23 : 0.3);
+          const low = parts.shinR && c.seat.sphereRoom === "planetarium" && !cave.legForm ||
+            !cave.padLift && c.seat.y - (c.seat.footFloor ?? c.seat.floor) < cave.traits.height * (parts.shinR ? 0.23 : 0.3);
           poseSeatedLegs(parts, low ? "ground" : "seated");
         } else parts.legR.rotation.x = parts.legL.rotation.x = -Math.PI / 2;
         parts.armR.rotation.x = parts.armL.rotation.x = parts.shinR && !c.seat.lying ? BL.bodyFrameV2.restArm : -0.75;
@@ -7889,6 +7985,7 @@
       const parts = cave.parts, a = cave.act;
       cave.root.position.y = groundY(cave) + cave.hop;
       const sitting = cave.state === "chilling" && a.spot.sit && cave.hop === 0;
+      if (sitting && cave.legForm) parts.legR.seatHeight = .08 * cave.traits.height;
       if (cave.animation.due) poseSeatedLegs(parts, sitting ? "ground" : "stand");
       if (sitting) {
         // Only the resting pose is lowered; support and hops still use standing feet.
@@ -8024,7 +8121,7 @@
     const clampPlayerCeiling = (cave, ground, feet = cave.root.position.y - cave.baseY) => {
       if (!ctx.ceilingAt) return;
       const p = cave.root.position, ceiling = ctx.ceilingAt(p.x, p.z, feet, cave);
-      const height = cave.bodyHeight + Math.max(0, cave.viewLift);
+      const height = cave.pet?.mount?.clearance ?? cave.bodyHeight + Math.max(0, cave.viewLift);
       const limit = Math.max(0, ceiling - (ground - cave.baseY) - height);
       // Held thrust keeps contact instead of integrating a gravity drop between impulses; a higher roof releases it.
       const held = cave.jet && cave.jet.thrust && feet + height >= ceiling - 1e-7;
@@ -8843,6 +8940,7 @@
       removeJetpack(cave);
       cave.walk = null;
       cave.hop = cave.hopV = cave.cheer = cave.catchT = 0;
+      if (cave.legForm || cave.legDirection) BL.appleLegs.set(cave, false);
       cave.override = cave.state = "sleeping";
       cave.bedroll = bed;
       bed.sleeper = cave;
@@ -8864,6 +8962,7 @@
       cave.parts.head.geometry = cave.headOpen;
       // A bed with no room to stand on it (a lower bunk) is left from the spot beside it.
       if (bed.standAt) { cave.root.position.x = bed.standAt.x; cave.root.position.z = bed.standAt.z; }
+      if (longLegs && stretches(cave)) BL.appleLegs.set(cave, true);
       cave.root.position.y = groundY(cave);
       cave.root.rotation.y = bed.node ? bed.node.rotation.y : bed.ry || 0;
       cave.act.kind = "player";
@@ -9017,6 +9116,7 @@
       cave.parts.snack.visible = false;
       cave.parts.head.rotation.x = 0;
       cave.parts.head.rotation.y = 0;
+      if (longLegs && stretches(cave)) BL.appleLegs.set(cave, true);
       standPose(cave);
       if (!placed && (!ctx.abyssAt || !ctx.abyssAt(cave.root.position.x, cave.root.position.z, cave.root.position.y - cave.baseY, cave))) cave.root.position.y = groundY(cave) + cave.hop;
       if (cave.jet && cave.jetFuel < JET_LAUNCH_FUEL && jetpackRefills(cave) && grounded(cave)) cave.jetRecovering = true;
@@ -9028,6 +9128,7 @@
       if (player) clearHeadLook(player);
       if (!player) return;
       const cave = player;
+      if (cave.legForm || cave.legDirection) BL.appleLegs.set(cave, false);
       BL.equipment?.clear(cave);
       if (passiveNpcs && !ctx.playerName) clearCombatEffects(cave);
       clearGunBashThrust(cave);
@@ -9240,6 +9341,16 @@
         leaveLadder(player);
         player.hopV = JUMP_SPEED; player.jumps = 1;
         player.leap.vx = plane.nx * WALK.ledgeSpeed; player.leap.vz = plane.nz * WALK.ledgeSpeed;
+        ctx.onJump?.(player);
+        return true;
+      }
+      // One shared takeoff, even with a stowed jetpack. The rider's usual
+      // gravity, ceiling and landing also govern the companion beneath it.
+      const mount = player.pet?.mount;
+      if (mount) {
+        if (mount.t < 1 || mount.off || !grounded(player)) return false;
+        elevatePlayer(0);
+        player.jumps = 1; player.hopV = JUMP_SPEED;
         ctx.onJump?.(player);
         return true;
       }
@@ -9557,6 +9668,7 @@
     const update = (dt, now) => {
       elapsed = now;
       if (renewed.size) renewNamed();
+      if (player?.legDirection) BL.appleLegs.step(player, dt);
       // Solo island games retain their roster, but only the driven Ooga advances.
       const npcPaused = !!(ctx.npcPaused && ctx.npcPaused());
       if (!npcPaused) {
@@ -9733,5 +9845,5 @@
       }
     };
   };
-  BL.crew = { appleRig, seatPad, strikeOf, create, createPets, rideBoard, hatRide, refreshHatRide, refreshBody, refreshPet, poseHatRide, poseStomachRide, HAT_RIDE, createMagazineModel, poseMagazine, visualState, VISUAL_SIZE, VISUAL_BODY, GAIT, poseGait, poseCloseWalk, poseGroundSit, showJetFuel, seatJetpack, jetSparks, preparePresentation, poseEquipment, poseReload, reachArm, strikeTime, bodyHeightOf, bodyRadiusOf, SLEEP_POSES, jetpackNode, jetFlags, weaponFlags, SIGNATURES, SIGNATURE_KEYS, signatureOf, signatureKey, signatureMatch, signatureFlags, wearTint, flyCompanion, COMPANION_FLIGHT, COMPANION_FOLLOW, QUAD_GAIT, poseQuadruped, LAND_DUST, JET_SPARKS, EAT_RATE, AMMO_MAX, AMMO_PER_BANANA, RELOAD_PERIOD, BURST_ROUNDS, CHUK_FOLD, layHangers, swingHangers, BURST_STEP, MELEE_CHARGE_DELAY, HEALTH_MAX, HEALTH_REGEN_DELAY, HEALTH_REGEN_RATE, JUMP_SPEED, JET_ACCEL, JET_SPEED, JET_RISE, JET_PUFF, JET_FUEL_SECONDS, JET_MOVE_SECONDS, JET_REFILL_SECONDS, JET_LAUNCH_FUEL };
+  BL.crew = { get longLegs() { return longLegs; }, stretches, appleRig, seatPad, strikeOf, create, createPets, rideBoard, hatRide, refreshHatRide, refreshBody, refreshPet, poseHatRide, poseStomachRide, HAT_RIDE, createMagazineModel, poseMagazine, visualState, VISUAL_SIZE, VISUAL_BODY, GAIT, poseGait, poseRider, poseCloseWalk, poseGroundSit, showJetFuel, seatJetpack, jetSparks, preparePresentation, poseEquipment, poseReload, reachArm, strikeTime, bodyHeightOf, bodyRadiusOf, SLEEP_POSES, jetpackNode, jetFlags, weaponFlags, SIGNATURES, SIGNATURE_KEYS, signatureOf, signatureKey, signatureMatch, signatureFlags, wearTint, flyCompanion, COMPANION_FLIGHT, COMPANION_FOLLOW, QUAD_GAIT, poseQuadruped, LAND_DUST, JET_SPARKS, EAT_RATE, AMMO_MAX, AMMO_PER_BANANA, RELOAD_PERIOD, BURST_ROUNDS, CHUK_FOLD, layHangers, swingHangers, BURST_STEP, MELEE_CHARGE_DELAY, HEALTH_MAX, HEALTH_REGEN_DELAY, HEALTH_REGEN_RATE, JUMP_SPEED, JET_ACCEL, JET_SPEED, JET_RISE, JET_PUFF, JET_FUEL_SECONDS, JET_MOVE_SECONDS, JET_REFILL_SECONDS, JET_LAUNCH_FUEL };
 })();

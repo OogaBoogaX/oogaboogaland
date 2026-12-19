@@ -221,23 +221,24 @@
     // keeps no old part alive and never shrinks or reallocates once it has grown to the most meshes the bodies have shown.
     const pickTargets = [], picker = BL.weaponTargets.create(pickTargets);
     let pickCount = 0;
-    // Power changes only the drawing. Give the picker its own matrices down from the head, inheriting the live
-    // pose, geometry and visibility (including gear put on later) but always using the head's authored scale.
-    const headPicks = new WeakMap();
+    // Keep ordinary combat contacts for both signatures. The picker owns the matrices below a
+    // powered head or extended body, inheriting the live pose, visibility and newly attached gear.
+    const formPicks = new WeakMap();
     const gatherPicks = (node, owner, parentPick = null) => {
       if (!node.visible) return;
-      const head = owner.cave.power && node === owner.cave.parts.head;
-      if (head || parentPick) {
-        let pick = headPicks.get(node);
+      const cave = owner.cave, head = cave.power && node === cave.parts.head;
+      if (head || parentPick || cave.legForm) {
+        let pick = formPicks.get(node);
         if (!pick) {
           pick = Object.create(node);
           pick.pickSource = node;
           pick.local = BL.math.mat4.create();
           pick.world = BL.math.mat4.create();
-          headPicks.set(node, pick);
+          formPicks.set(node, pick);
         }
         pick.parent = parentPick || node.parent;
-        pick.scale = head ? owner.cave.template.parts.head.scale : node.scale;
+        pick.scale = head ? cave.template.parts.head.scale : node.scale;
+        if (cave.legForm && !BL.appleLegs.pickPart(cave, node, pick)) return;
         node = parentPick = pick;
       }
       // Instanced batches (breath puffs) are effects, not the body.
@@ -460,7 +461,7 @@
     const signature = (entry, rec) => {
       const cave = entry.cave, flags = rec.signature | 0, count = flags >> 1 & 63;
       if (cave.traits.power) cave.powered = !!(flags & 1);
-      else if (cave.tint) BL.crew.wearTint(cave, flags & 1);
+      else if (cave.tint && !BL.crew.stretches(cave)) BL.crew.wearTint(cave, flags & 1);
       if (count === entry.puffs) return;
       if (entry.puffs >= 0 && cave.traits.gasMask && cave.root.visible) cave.maskBreath?.cue();
       entry.puffs = count;
@@ -781,7 +782,21 @@
           if (arriving.delete(rec.id)) entry.beamIn = BEAM_S;
         }
         if (!entry.gorilla && BL.characterLive?.outdated(entry.cave)) renew(entry);
-        if (!entry.gorilla) BL.equipment?.applyRemote(entry.cave, rec.id);
+        if (!entry.gorilla) {
+          const cave = entry.cave;
+          BL.equipment?.applyRemote(cave, rec.id);
+          if (BL.crew.stretches(cave)) {
+            const long = !!(rec.signature & 1), v = rec.visual, gait = v && rec.visualBody ? v[17] : 0;
+            const seated = gait === 1002 || gait === 1003 || gait >= 1100 && gait <= 1199;
+            const before = cave.baseY;
+            // Rest has no seated gait. Fit the bed or hammock to short legs from its first frame.
+            BL.appleLegs.remote(cave, long && !rec.rest, seated || !!rec.rest, dt);
+            // The wire position is hip minus baseY. Keep the chair fixed while that offset changes.
+            if (seated && entry.legSeated) entry.y += before - cave.baseY;
+            entry.legSeated = seated;
+            cave.parts.legR.seatHeight = long && seated ? v[22] * .015 : undefined;
+          }
+        }
         // A copy this page drove when the body arrived (another tab's takeover) becomes its ghost once let go.
         if (ghost && crew && !entry.gorilla && !entry.ghosted) {
           const cave = crew.cavemen.get(entry.name);
@@ -841,8 +856,9 @@
               const at = pet.remote = entry.petAt || (entry.petAt = new Float64Array(5));
               at.set(rec.pet); at[0] += o.x; at[2] += o.z;
             }
+            if (rec.pet || pet.remoteRide) BL.petControl.remoteRider(entry.cave, rec.visualBody && rec.visual?.[17], t);
             pets.update(entry.cave, dt, !!entry.cave.hammockRest && (!rec.rest || rec.rest[1] === 2));
-          }
+          } else entry.cave.root.poseOffset = null;
         }
         if (entry.beamIn > 0) {
           entry.beamIn -= dt;

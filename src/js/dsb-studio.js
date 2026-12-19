@@ -127,7 +127,12 @@
     const hostSeat={counterHeight:1.04,x:4.2,y:1.25,z:-15.2,ry:0,viewYaw:Math.PI,floor:.6,walkAt:{x:6.85,z:-13.5},sitter:null,allowWeapons:true,lockMovement:true};
     seats.push(hostSeat,...guestSeats);
     const stageSeats=[...guestSeats,hostSeat];
-    seats.forEach((seat,id)=>{seat.studioId=id;});
+    // The anchors are at the cushion centre. The audience chairs have a three-quarter height scale.
+    seats.forEach((seat,id)=>{
+      seat.studioId=id;
+      seat.seatFront=.475;
+      seat.trimHeight=seat.viewYaw===undefined ? .0825 : .11;
+    });
     // One live media surface, facing the audience; the native panel uses the same video.
     block(root,"#16151c",0,4.45,-16.4,7.4,3.9,.18);
     const screenGeometry={verts:[-3.5,-1.75,0,3.5,-1.75,0,3.5,1.75,0,-3.5,1.75,0],faces:[{i:[0,1,2,3],color:[0,0,0],emissive:0}],lines:[],castShadow:false};
