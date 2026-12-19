@@ -7,7 +7,8 @@
 // Opened on another player in the room (`options.player`, their room id, from Online Oogas' names in players.js), the
 // profile carries their voice for this visitor: Mute, a volume slider (voice.js `muteLocal`, `setVolume`, kept per
 // listener as the roster's were) and, while the island can hold one, a duel (duel.js). They follow the player while the
-// profile shows them and grey out once the player has left the room.
+// profile shows them. A synchronized public row can keep voice controls across a door.
+// Local duel eligibility always requires a matching local player.
 // The owner connects an X account by signing in with it (worker/src/x-link.js): the page leaves for X and comes back with
 // `?xlink=<result>`, which `xReturned` (the director's, at the first drawn frame) says over their open profile.
 (() => {
@@ -116,27 +117,40 @@
   // Another player's voice, built once a page and filled for whoever's profile carries it.
   const V = BL.voice;
   let voice = null, voiceFor = 0;
+  // Keep listener preferences keyed by account. Never bind a visible
+  // profile to a namesake or promote a directory row into a local actor.
+  const member = (id, handle) => {
+    const local = net.remotes.get(id), row = net.state.siteRoster?.rows?.get(id);
+    if (local && (!row || row.zone === local.zone)) return local;
+    return row?.profile && row.profile.toLowerCase() === handle.toLowerCase() && row.audio & 1 ? row : null;
+  };
+  const target = () => voiceFor && member(voiceFor, dialog.handle);
+  const localTarget = () => !!voiceFor && net.remotes.has(voiceFor) && target() === net.remotes.get(voiceFor);
+  const canLink = () => net.state.voiceLinks && target() &&
+    (localTarget() || !!(net.state.siteRoster?.rows?.get(voiceFor)?.audio & 1));
   const buildVoice = () => {
     const el = (tag, cls, text) => { const n = document.createElement(tag); n.className = cls; if (text) n.textContent = text; return n; };
     const box = el("section", "profile-section profile-voice"), head = el("h3", "profile-section-head", "Voice");
     const mute = el("button", "profile-voice-mute"), label = el("label", "profile-voice-label", "Volume");
     const slider = el("input", "profile-voice-range"), value = el("output", "profile-voice-value"), away = el("p", "profile-voice-away", "Not on the island right now.");
     const duel = el("button", "duel-button profile-duel", "Challenge to a duel");
-    mute.type = duel.type = "button";
+    const link = el("button", "profile-voice-mute profile-link");
+    mute.type = duel.type = link.type = "button";
     slider.type = "range"; slider.id = "profile-voice-range"; label.htmlFor = slider.id; value.htmlFor = slider.id;
     slider.min = "0"; slider.max = String(V.VOLUME_MAX * 100); slider.step = "5";
     const row = el("div", "profile-voice-row");
     row.append(mute, label, slider, value);
-    box.append(head, row, away, duel);
-    mute.addEventListener("click", () => { if (net.remotes.has(voiceFor)) V.muteLocal(voiceFor, !V.mutedLocally(voiceFor)); });
-    slider.addEventListener("input", () => { if (net.remotes.has(voiceFor)) V.setVolume(voiceFor, Number(slider.value) / 100); });
-    duel.addEventListener("click", () => { if (BL.duel && BL.duel.challenge(voiceFor)) dialog.close(); });
-    voice = { box, mute, slider, value, away, duel };
+    box.append(head, row, link, away, duel);
+    mute.addEventListener("click", () => { if (target()) V.muteLocal(voiceFor, !V.mutedLocally(voiceFor)); });
+    slider.addEventListener("input", () => { if (target()) V.setVolume(voiceFor, Number(slider.value) / 100); });
+    link.addEventListener("click", () => { if (canLink()) net.toggleVoiceLink(voiceFor); });
+    duel.addEventListener("click", () => { if (localTarget() && BL.duel && BL.duel.challenge(voiceFor)) dialog.close(); });
+    voice = { box, mute, slider, value, away, link, duel };
   };
   // Drawn again on every change of voice, room or duel while the profile shows the box; nothing otherwise.
   const paintVoice = () => {
     if (!voice || !voice.box.isConnected) return;
-    const rec = net.remotes.get(voiceFor), here = !!rec, muted = here && V.mutedLocally(voiceFor);
+    const rec = target(), here = !!rec, muted = here && V.mutedLocally(voiceFor);
     const level = here ? V.volumeOf(voiceFor) : 1, words = `${Math.round(level * 100)}%`, who = rec ? rec.display : "this player";
     voice.mute.disabled = voice.slider.disabled = !here;
     voice.mute.setAttribute("aria-pressed", String(muted));
@@ -146,7 +160,12 @@
     voice.slider.setAttribute("aria-label", `Volume for ${who}`); voice.slider.setAttribute("aria-valuetext", words);
     voice.value.textContent = words;
     voice.away.hidden = here;
-    voice.duel.hidden = !(here && BL.duel && BL.duel.offered(voiceFor));
+    voice.link.hidden = !canLink();
+    if (!voice.link.hidden) {
+      const state = net.voiceLink(voiceFor);
+      voice.link.textContent = state === "linked" ? "Break voice link" : state === "asked" ? "Cancel voice link request" : "Request voice link";
+    }
+    voice.duel.hidden = !(localTarget() && BL.duel && BL.duel.offered(voiceFor));
   };
   // Reporting another player's Ooga (worker/src/character-moderation.js), and for Team Ooga Booga acting on it at once.
   const REASONS = [["look", "How it looks"], ["words", "Words on it or in its lines"], ["behaviour", "What they say or do"], ["impersonation", "Pretending to be someone"], ["other", "Something else"]];
@@ -191,7 +210,8 @@
   V.subscribe(paintVoice); net.subscribe(paintVoice); net.subscribeRoster(paintVoice); net.subscribeDuel(paintVoice);
   BL.profileOpen = (handle, options) => {
     const own = signedOutOwn(handle);
-    const player = options && Number.isSafeInteger(options.player) && net.remotes.has(options.player) ? options.player : 0;
+    const player = options && Number.isSafeInteger(options.player) && typeof handle === "string" &&
+      member(options.player, handle) ? options.player : 0;
     if (player && !voice) buildVoice();
     const reportable = player && net.state.me && net.state.characterRepos;
     if (reportable) {

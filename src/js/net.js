@@ -370,6 +370,21 @@
     display: typeof q.display === "string" && q.display.length <= 50 && !/[\u0000-\u001f\u007f]/.test(q.display) && q.display.trim() ? q.display : q.login })) : []);
   // The room's last word on whom to hear, for what a move to another place keeps.
   let peersHeard = [], gensHeard = null, waitingVoice = null;
+  // A public venue shares publication changes on this ordered socket. A
+  // listener's additional grants are replaced on each message, never cached
+  // in the common list or applied to another socket.
+  let commonVoice = null;
+  const expandVoices = msg => {
+    if (msg.reset === true) commonVoice = new Map();
+    if (!commonVoice) return null;
+    for (const id of msg.drop || []) commonVoice.delete(id);
+    for (let i = 0; i < msg.put.length; i += 2)
+      if (msg.put[i] !== state.selfId) commonVoice.set(msg.put[i], msg.put[i + 1]);
+    const more = new Map(msg.more), peers = [...commonVoice.keys()];
+    for (const id of more.keys()) if (id !== state.selfId && !commonVoice.has(id)) peers.push(id);
+    peers.sort((a, b) => a - b);
+    return { ...msg, peers, gens: peers.map(id => more.get(id) ?? commonVoice.get(id)) };
+  };
   let ws = null, retry = 0, retryTimer = 0, pingTimer = 0, unanswered = 0, hiddenTimer = 0, stopped = false;
   let probeTimer = 0, heardCount = 0, openingAt = 0;
   // The Durable Object inspector (worker/src/inspect-report.js), only while the room's welcome names its feature: why
@@ -540,6 +555,7 @@
     if (room !== "live") state.chatUnicode = state.privateChat = state.audience = state.chats = state.travel = false;
     if (room !== "live") { state.voiceLinks = false; state.linkWants.clear(); state.linked.clear(); state.linkApp = linkApp(null); peersHeard = []; gensHeard = null; waitingVoice = null; }
     if (room !== "live") state.outdoorVoice = false;
+    if (room !== "live") commonVoice = null;
     if (room !== "live") { chatMembersOn = false; if (state.chatMembers.size || state.chatOnline || state.chatPeople.length) { state.chatMembers.clear(); state.chatOnline = 0; state.chatPeople = NO_PEOPLE; chatMembersChanged(); } }
     if (lost) privateHeard({ op: "lost" });
     if (lost) outdoorHeard({ op: "lost" });
@@ -881,6 +897,7 @@
       clockSample(msg.now);
       // Before voice is put back below: it stays out while the account speaks from another device.
       state.voiceElsewhere = msg.voiceElsewhere === true;
+      state.voiceTransfer = msg.voiceTransfer === true;
       state.loopEpoch = typeof msg.loopEpoch === "number" ? msg.loopEpoch : 0;
       state.hostId = Number.isSafeInteger(msg.host) ? msg.host : 0;
       state.followers = Number.isSafeInteger(msg.followers) ? msg.followers : 0;
@@ -1163,11 +1180,13 @@
       if (transit && transit.actor !== state.selfId) doorHeard(transit);
     } else if (msg.t === "transit-end") {
       if (chatIdValid(msg.cycle)) doorHeard({ t: "transit-end", cycle: msg.cycle });
-    } else if (msg.t === "voice") {
-      if (Array.isArray(msg.peers)) {
+    } else if (msg.t === "voice" || msg.t === "voice-shared") {
+      if (msg.t === "voice") commonVoice = null;
+      const list = msg.t === "voice" ? msg : expandVoices(msg);
+      if (Array.isArray(list?.peers)) {
         // Revocation can move the listener before the scene returns them to the door.
-        waitingVoice = msg.zone && msg.zone !== zone ? msg : null;
-        if (!waitingVoice) hearVoice(msg);
+        waitingVoice = list.zone && list.zone !== zone ? list : null;
+        if (!waitingVoice) hearVoice(list);
       }
     } else if (msg.t === "links") {
       state.linkWants = linkIds(msg.wants); state.linked = linkIds(msg.linked); state.linkApp = linkApp(msg.app);

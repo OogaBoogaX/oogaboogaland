@@ -698,7 +698,7 @@
 
   // The microphone's session and connection, announced only once connected; one more try on a fresh session
   // when the first connection does not come up.
-  const publish = async (token, generation) => {
+  const publish = async (token, generation, takeover) => {
     await cleanup;
     const valid = () => { current(token); if (!microphoneWanted || generation !== micGeneration) throw new Error("microphone cancelled"); };
     for (let attempt = 0; ; attempt++) {
@@ -706,7 +706,7 @@
       const config = await iceFor(token); valid();
       let pc = null;
       try {
-        await api("session", { kind: "pub" }, token); valid();
+        await api("session", { kind: "pub", ...(takeover ? { takeover: true } : {}) }, token); valid();
         const was = bare;
         pc = new RTCPeerConnection(shaped(config));
         pubPc = pc;
@@ -731,6 +731,8 @@
   };
 
   const teardown = () => {
+    window.clearTimeout(crossingTimer);
+    crossingTimer = 0;
     clearRelay();
     window.clearTimeout(retryTimer);
     retried = false;
@@ -1011,6 +1013,9 @@
   // `recovering` (the recovery's own tries): a connection that will not come up keeps the microphone and the mute for
   // the next try, where a join of the visitor's own gives the microphone up.
   const enable = async (preserveMute = false, recovering = false) => {
+    // Capture the visitor's switch decision before permission or ICE waits.
+    // A stage change arriving during recovery cannot turn into a takeover.
+    const takeover = !recovering && BL.net.state.voiceElsewhere === true;
     const missing = supportError(support());
     if (missing) { stats.error = missing; emit(); return; }
     activate();
@@ -1039,7 +1044,7 @@
       if (token !== lifecycle || generation !== micGeneration || !microphoneWanted) return;
       if (ice.blocked) { stats.error = ICE_BLOCKED; if (recovering) teardown(); else dropMic(); return; }
       openingPublisher = true;
-      await publish(token, generation);
+      await publish(token, generation, takeover);
       openingPublisher = false;
       if (token !== lifecycle || generation !== micGeneration || !microphoneWanted) return;
       stats.publishing = true;
@@ -1086,7 +1091,8 @@
     if (subPc) subPc.close();
     subPc = null;
     const config = await iceFor(token); current(token);
-    await api("session", overheard ? { kind: "sub", passive: true } : { kind: "sub" }, token);
+    await api("session", overheard ? { kind: "sub", passive: true } :
+      { kind: "sub", delta: true, ...(BL.net.state.voiceTransfer ? { carry: true } : {}) }, token);
     current(token);
     const was = bare, pc = new RTCPeerConnection(shaped(config));
     subPc = pc; stats.receiveState = "idle";
@@ -1455,7 +1461,24 @@
   // The room held this page's record over a lost socket and handed it back (net.js `resume`): its sessions are still the
   // room's and every listener still pulls this microphone. Voice whose connections all stayed up stays as it is, the
   // room's next list applied as any other; anything else comes back as after any welcome.
+  // Keep only existing reciprocal voices while admission changes Rooms. A
+  // delayed welcome must not leave either peer connection open indefinitely.
+  let crossingTimer = 0;
+  const crossing = linked => {
+    if (!BL.net.state.voiceTransfer || BL.net.state.room !== "live" || !stats.enabled || stats.joining || passive || recover || !subPc ||
+        requests.size || BL.net.state.voiceElsewhere || crossingTimer) return false;
+    desired = desired.filter(id => linked.has(id));
+    for (const id of wantedGen.keys()) if (!linked.has(id)) wantedGen.delete(id);
+    for (const [id, s] of subs) if (!linked.has(id)) hear(s, false);
+    listenerCount = null;
+    gate();
+    crossingTimer = window.setTimeout(() => restart(), 6000);
+    return true;
+  };
+
   const resumed = () => {
+    window.clearTimeout(crossingTimer);
+    crossingTimer = 0;
     const still = (pc) => !pc || pc.connectionState === "connected";
     if (up() && !recover && !stats.joining && !passiveOpening && !BL.net.state.voiceElsewhere && subPc && still(subPc) && still(pubPc)) return;
     restart(true);
@@ -1641,5 +1664,5 @@
     playback: GAIN_PLAY ? "gain" : "element", context: audio ? audio.state : "none", relay: relayConfig !== ICE, bare,
     relayRenewals: relayRenewals.map(sample => ({ ...sample })) });
 
-  BL.voice = { overhearTable, support, probe, ICE_BLOCKED, warnLeaving, hangUp, preflight, cancelPreflight, devices, selectDevice, microphone, setReceiveLevel, setPlayersLevel, enable, listen, dropMic, setMuted, toggle, leave, restart, resumed, stop, setPeers, setOutdoor, subscribe, dispose, inspect, speaking, level, ownLevel, subscribeLevels, inEarshot, muteLocal, mutedLocally, setVolume, volumeOf, VOLUME_MAX, duel, setMuteDuels, mutedByDuel, setRadius, setRail, setKeyFilter, falloff, fades: ELEMENT_VOLUME || GAIN_PLAY, RADIUS_MIN, RADIUS_MAX, stats };
+  BL.voice = { crossing, overhearTable, support, probe, ICE_BLOCKED, warnLeaving, hangUp, preflight, cancelPreflight, devices, selectDevice, microphone, setReceiveLevel, setPlayersLevel, enable, listen, dropMic, setMuted, toggle, leave, restart, resumed, stop, setPeers, setOutdoor, subscribe, dispose, inspect, speaking, level, ownLevel, subscribeLevels, inEarshot, muteLocal, mutedLocally, setVolume, volumeOf, VOLUME_MAX, duel, setMuteDuels, mutedByDuel, setRadius, setRail, setKeyFilter, falloff, fades: ELEMENT_VOLUME || GAIN_PLAY, RADIUS_MIN, RADIUS_MAX, stats };
 })();

@@ -19,6 +19,7 @@
 // Close codes: 4401 the session ended or needs checking again, 4426 another protocol revision, 4429 full or too many
 // tabs, 4400 an unreadable frame. The Room relays the same roster to the island's panel in its own shape (room-audience.js).
 
+import { multiplayerRuntime } from "./multiplayer-runtime.js";
 import { DurableObject } from "cloudflare:workers";
 import { appRow, createAudience, DEFAULT_LIMITS, FANOUT_DEFAULT, ID, isZone, ZONES, zoneReactHz } from "./audience-model.js";
 import { decideCapability } from "./chat-capability.js";
@@ -1231,7 +1232,9 @@ export class Audience extends DurableObject {
     if (!word || !word.chat || !this.env.ROOM) return;
     let told = false;
     try {
-      const replies = await Promise.all(["island", "emberden-aquarium"].map(async name =>
+      const split = multiplayerRuntime(this.env) && this.env.SITE_VOICE === "1" &&
+        (this.env.MOVEMENT_HOST === "partitioned" || this.env.MOVEMENT_HOST === "drain");
+      const replies = await Promise.all((split ? ["island"] : ["island", "emberden-aquarium"]).map(async name =>
         this.env.ROOM.getByName(name).chatVoice(Number(id.slice(3)), word.chat, word.on)));
       told = replies.every(reply => reply.ok === true);
     } catch { told = false; }

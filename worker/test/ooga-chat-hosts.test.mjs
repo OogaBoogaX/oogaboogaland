@@ -539,6 +539,10 @@ test("one voice an account with the island: a chat tells the island room when a 
   await ask(amy, { type: "setRole", role: "listener" });
   await w.settle();
   assert.deepEqual(told.slice(2), [["island", 1, chat.id, false], ["emberden-aquarium", 1, chat.id, false]], "and that it left it");
+  Object.assign(w.env, { ENVIRONMENT: "staging", SITE_VOICE: "1", MOVEMENT_HOST: "partitioned" });
+  await ask(amy, { type: "setRole", role: "speaker" });
+  await w.settle();
+  assert.deepEqual(told.slice(4), [["island", 1, chat.id, true]], "the canonical island resolves the current seat privately");
 });
 
 
