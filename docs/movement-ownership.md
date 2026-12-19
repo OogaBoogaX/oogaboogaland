@@ -302,7 +302,12 @@ The directory serializes these changes while `input(owner, moves)` goes directly
 batch of up to 32 validated outside inputs returns only the most recent accepted pose for each changed account.
 Sequence numbers start above zero. One SQLite row per owner holds the latest accepted
 poses by generation. A nonempty input batch writes that row once. Stale batches write
-nothing. Lease rows still govern admission, freeze and expiry. A cold baseline overlays
+nothing. For partitioned homes, an input still pending after one second may send one
+identical copy inside the original two-second deadline. Both calls spend batch credit.
+Only the live generation and session with exactly the same sequence and coordinates
+can recover a frame receipt without another write. One outstanding pair per owner
+per home is allowed. A refusal or error that arrives first still fails the pass.
+Lease rows still govern admission, freeze and expiry. A cold baseline overlays
 the current frame on the transfer checkpoints. Expiry, replacement and retirement remove
 the matching entries. The private home counters `inputBatches` and `frameWrites`
 count acknowledged nonempty batches and their SQLite frame writes, even on a

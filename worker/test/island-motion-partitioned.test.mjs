@@ -53,7 +53,7 @@ function home(t, ownerOf = () => 1) {
   };
   const motion = islandMotion(room);
   return {
-    motion, calls, voice, frames, fail, picks: () => picks,
+    motion, calls, voice, frames, fail, streams: room.env.MOTION_CONTROL, picks: () => picks,
     advance(ms) { now += ms; },
     async join(id) {
       const p = { id, body: "fixture-" + id, zone: "outside", x: 0, y: 0, z: 0, yaw: 0, poseSeq: 1,
@@ -72,6 +72,66 @@ function home(t, ownerOf = () => 1) {
     resets: () => frames.filter(f => f.outside?.reset).length
   };
 }
+
+test("regression: one slow input gets an exact copy within the same deadline, two slow replies still stop", async t => {
+  const h = home(t), a = await h.join(1), calls = [], replies = [];
+  h.streams.input = (owner, epoch, moves) => new Promise(resolve => {
+    calls.push({ owner, epoch, moves: structuredClone(moves) });
+    replies.push(resolve);
+  });
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const flush = () => new Promise(resolve => setImmediate(resolve));
+  const receipt = { ok: true, accepted: 1, inputBatches: 1, frameWrites: 1 };
+  a.poseSeq++;
+  const first = h.pass();
+  await flush();
+  assert.equal(calls.length, 1);
+  a.x = 7;
+  a.poseSeq++;
+  t.mock.timers.tick(1000);
+  await flush();
+  assert.equal(calls.length, 2);
+  assert.deepEqual(calls[1], calls[0]);
+  replies[1](receipt);
+  await first;
+  replies[0](receipt);
+  await flush();
+  assert.equal(h.motion.stats().failures, 0);
+  assert.equal(h.motion.stats().inputBatches, 2);
+  assert.equal(h.motion.stats().inputHedges, 1);
+  const second = h.pass();
+  await flush();
+  assert.equal(calls[2].moves[0].x, 7);
+  t.mock.timers.tick(1000);
+  await flush();
+  assert.equal(calls.length, 4);
+  t.mock.timers.tick(1000);
+  await second;
+  assert.equal(h.motion.stats().firstReason, "timeout");
+  assert.equal(h.motion.stats().firstStage, "input");
+  assert.equal(h.motion.stats().failures, 1);
+  replies[2](receipt);
+  replies[3](receipt);
+  await flush();
+  assert.equal(h.motion.stats().inputBatches, 2);
+});
+
+test("rule: a synchronous allowance refusal on the second dispatch is still a failure", async t => {
+  const h = home(t), a = await h.join(1);
+  let finish;
+  h.streams.input = () => {
+    if (finish) throw new Error("Private motion allowance exhausted");
+    return new Promise(resolve => { finish = resolve; });
+  };
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  a.poseSeq++;
+  const pass = h.pass();
+  await new Promise(resolve => setImmediate(resolve));
+  t.mock.timers.tick(1000);
+  await pass;
+  assert.equal(h.motion.stats().firstReason, "allowance");
+  finish({ ok: true, accepted: 1 });
+});
 
 test("regression: one lost view reply keeps every assignment and remote view in the home", async t => {
   const h = home(t), a = await h.join(1), b = await h.join(2);

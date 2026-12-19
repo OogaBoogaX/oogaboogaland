@@ -112,23 +112,34 @@ export class MovementOwner extends DurableObject {
 
   // Private validated input, never a client-supplied owner or session. A stale entry cannot
   // overwrite a newer one even when two batches race. Return only the latest accepted row per id.
-  input(owner, moves) {
+  input(owner, moves, repeatable = false) {
     if (!this.#allowed(owner) || !Array.isArray(moves) || moves.length > SEATS) return { ok: false, code: "batch" };
     const sql = this.ctx.storage.sql, now = Date.now();
     return this.ctx.storage.transactionSync(() => {
       const accepted = new Map(), frame = this.#frame();
+      let changed = false;
       for (const q of moves) {
         if (!q || q.owner !== owner || q.zone !== "outside" || !Number.isSafeInteger(q.id) || !Number.isSafeInteger(q.generation) ||
             typeof q.session !== "string" || !Number.isSafeInteger(q.sequence) || !position(q)) continue;
         const p = sql.exec(`select sequence from pose where id=? and generation=? and session=?
           and live=1 and until>?`, q.id, q.generation, q.session, now).toArray()[0];
-        if (!p || q.sequence <= Math.max(p.sequence, frame[q.generation]?.[0] ?? 0)) continue;
+        if (!p || q.sequence <= p.sequence) continue;
+        const prior = frame[q.generation];
+        if (prior && q.sequence <= prior[0]) {
+          // A slow call and its copy can arrive in either order. Only the exact
+          // live frame earns a second receipt. Never acknowledge a checkpoint.
+          if (repeatable === true && q.sequence === prior[0] && q.x === prior[1] &&
+              q.y === prior[2] && q.z === prior[3] && q.yaw === prior[4])
+            accepted.set(q.id, this.#row(q, owner));
+          continue;
+        }
+        changed = true;
         frame[q.generation] = [q.sequence, q.x, q.y, q.z, q.yaw];
         accepted.set(q.id, this.#row(q, owner));
       }
       // One durable write regardless of how many coalesced samples arrived.
-      if (accepted.size) this.#save(frame);
-      return { ok: true, accepted: [...accepted.values()], frameWrites: accepted.size ? 1 : 0 };
+      if (changed) this.#save(frame);
+      return { ok: true, accepted: [...accepted.values()], frameWrites: changed ? 1 : 0 };
     });
   }
 

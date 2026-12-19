@@ -489,6 +489,12 @@ test("rule: one durable write covers a full input batch and a cold owner keeps o
   assert.equal(full.frameWrites, 1);
   assert.equal(stale.accepted.length, 0);
   assert.equal(stale.frameWrites, 0);
+  // A redundant dispatch can read back the exact current frame without rewriting it.
+  const repeat = wake().input(1, moves, true);
+  assert.deepEqual(repeat.accepted, full.accepted);
+  assert.equal(repeat.frameWrites, 0);
+  for (const patch of [{ session: "another" }, { generation: 2 }, { sequence: 0 }, { yaw: 0.1 }, { x: 7 }])
+    assert.deepEqual(wake().input(1, [{ ...moves[0], ...patch }], true).accepted, []);
   assert.equal(writes() - before, 1);
   assert.deepEqual(wake().baseline(1).accepted.map(p => p.x), moves.map(p => p.x));
   wake().retire(moves[0]);

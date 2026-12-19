@@ -19,9 +19,9 @@ export class MovementControl extends WorkerEntrypoint {
     return rpcValue(this.env.MOVEMENT.getByName(NAME).command(request));
   }
 
-  input(owner, moves) {
+  input(owner, moves, repeatable = false) {
     if (!enabled(this.env) || !this.env.MOVEMENT_OWNERS || !Number.isInteger(owner) || owner < 1 || owner > OWNERS) return disabled();
-    return rpcValue(this.env.MOVEMENT_OWNERS.getByName(ownerName(owner)).input(owner, moves));
+    return rpcValue(this.env.MOVEMENT_OWNERS.getByName(ownerName(owner)).input(owner, moves, repeatable));
   }
 
   baseline(owner) {
