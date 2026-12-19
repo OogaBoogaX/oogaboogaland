@@ -1,12 +1,12 @@
 // Maintainer override PRs: an opt-in branch of this repository whose authenticated
 // PR author currently holds Maintain/Admin may add, correct, revert, delete, rename
-// or re-attribute any character file, including one whose old source is malformed
+// or re-attribute a grandfathered character file, including one whose old source is malformed
 // or hostile, and supersede competing queued revisions of those paths. Old sources
 // are never read as code or parsed. Nothing is executed, approved or merged here:
 // the PR keeps normal CI and a manual merge, and the queue changes only after it.
 import { declaredIdentity } from "./character-identity.mjs";
 import { CharacterRejection, characterPath, scanCharacter } from "./character-safety.mjs";
-import { digest, isMaintainer, checkIdentities, queuedEntries } from "./character-submissions.mjs";
+import { digest, isMaintainer, checkHosting, checkIdentities, queuedEntries } from "./character-submissions.mjs";
 
 export const OVERRIDE_PREFIX = "character-override/";
 export const OVERRIDE_VERIFIED = "Maintainer override verified";
@@ -61,6 +61,7 @@ export const inspectOverride = async (gh, pr, rock, bot) => {
   }
   for (const change of changes) if (change.path) registry.set(change.path, change.identity);
   checkIdentities(registry);
+  for (const change of changes) if (change.path) await checkHosting(gh, change.identity);
   const superseded = queued.filter(({ entry }) => touched.has(entry.path)).map(({ bundle, lane, entry }) => ({ bundle, lane, ...entry }));
   return { changes, superseded };
 };

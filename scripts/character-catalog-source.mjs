@@ -97,7 +97,7 @@ export const verifyMergedCatalogBundle = async (gh, { pr, merge, bot, now = Date
         sourcePR = { ...current, base: { ...current.base, ref: "rock" }, head: { ...current.head, sha: entry.head } };
       }
       const pinned = { ...gh, api: (route, ...args) => sourcePR && route === `pulls/${entry.pr}` ? Promise.resolve(sourcePR) : gh.api(route, ...args) };
-      groups.set(key, await inspectSubmission(pinned, { pr: entry.pr, head: entry.head, archived: true }, base));
+      groups.set(key, await inspectSubmission(pinned, { pr: entry.pr, head: entry.head, archived: true, mergedCatalog: true }, base));
     }
     const inspected = groups.get(key);
     const verified = inspected.entries.find((row) => row.path === entry.path && row.lane === "daily"

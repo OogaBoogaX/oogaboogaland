@@ -26,8 +26,8 @@ manual deployments and merges in other repositories do not create character file
 The reconciliation first validates new/changed character identities and adds any
 unambiguous missing `github` mapping. It then loads the merged character registry
 and compares both `handle` and `github`, ignoring case, with Oogatron's eligible
-logins. A contributor whose first PR includes their character is already present;
-no default is added. Existing custom looks, voices, aliases and dates are preserved.
+logins. New contributors publish custom designs from their own repositories.
+A generated default does not grant access to the [legacy bundles](character-bundles.md). Existing custom looks, voices, aliases and dates are preserved.
 An untouched generated profile whose handle is a confirmed contribution alias is
 retired only when its canonical owner already has a character. The artifact job
 revalidates its exact source before committing that removal; customized profiles

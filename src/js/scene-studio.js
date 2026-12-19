@@ -1228,17 +1228,17 @@
   const showSize = (r, hooked) => {
     if (!r || r.file !== true || !Number.isFinite(r.bytes)) {
       panel.size.textContent = "No file yet";
-      panel.note.textContent = "This is the Ooga this login gets by default. Plain data merges on its own the next day.";
+      panel.note.textContent = "This is your default Ooga. Publish new designs in your own ooga-characters repository.";
       return;
     }
     const limit = Number.isFinite(r.limit) && r.limit > 0 ? r.limit : LIMIT;
     panel.fill.style.width = `${clamp(r.bytes / limit * 100, 0, 100).toFixed(1)}%`;
     if (r.bytes > limit) panel.bar.dataset.state = "full"; else delete panel.bar.dataset.state;
     panel.size.textContent = `${bytes(r.bytes)} of ${limit.toLocaleString("en")} · ${Math.round(r.bytes / limit * 100)}%`;
-    // A file with hooks says nothing more here; why one without is custom code is news: a plain-data field it got wrong.
+    // Without hooks, explain which field kept a file out of the plain-data format.
     const why = typeof r.why === "string" ? r.why : "", at = r.finding && Number.isInteger(r.finding.line) ? ` (line ${r.finding.line}: "${r.finding.text}")` : "";
-    panel.note.textContent = r.refused ? `The intake would refuse it: ${why}${at}` : r.lane === "daily" ? "Plain data: it merges on its own with the next daily bundle."
-      : hooked ? "" : why;
+    panel.note.textContent = r.refused ? `The intake would refuse it: ${why}${at}` : r.lane === "manual" && !hooked ? why
+      : "Publish new designs in your own ooga-characters repository.";
     panel.note.hidden = !panel.note.textContent;
     if (r.refused) panel.note.dataset.state = "bad"; else delete panel.note.dataset.state;
     if (hooked) panel.parts.replaceChildren(item("Appearance & equipment code", undefined, bytes(hooked)), item("Settings, dialog, & other code", undefined, bytes(Math.max(0, r.bytes - hooked))));
