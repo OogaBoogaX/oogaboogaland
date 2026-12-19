@@ -212,7 +212,18 @@ test("contract: resyncs with no view served are bounded even when membership kee
 
 test("contract: the first fault has a fixed label, a time and the adapter's start, and no error text", async t => {
   for (const [error, label] of [[new Error("Private motion allowance exhausted"), "allowance"],
-    [new TypeError("simulated internal detail"), "type"], [new Error("simulated internal detail"), "other"]]) {
+    [new TypeError("simulated internal detail"), "type"], [new Error("simulated internal detail"), "other"],
+    [Object.assign(new Error("simulated internal detail"), { overloaded: true }), "overload"],
+    // regression: the platform's own texts for a reset object and a throttled account read "other",
+    // and a storage timeout, which the runtime marks overloaded, lost the fact that the object was reset.
+    [Object.assign(new Error("Durable Object storage operation exceeded timeout which caused object to be reset."),
+      { overloaded: true }), "reset"],
+    [new Error("A call to blockConcurrencyWhile() in a Durable Object waited for too long. " +
+      "The call was canceled and the Durable Object was reset."), "reset"],
+    [new Error("Internal error in Durable Object storage write caused object to be reset; reference = 0"), "reset"],
+    [new Error("Your account is generating too much load on Durable Objects. Please back off and try again later."), "overload"],
+    [new Error("Your account is doing too many concurrent storage operations. Please back off and try again later."), "overload"],
+    [new Error("Durable Object reset because its code was updated."), "deploy"]]) {
     const h = home(t);
     await h.join(1);
     h.fail.error = error;

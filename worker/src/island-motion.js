@@ -26,8 +26,9 @@ const reasons = new Map([
 const foreign = [
   ["Private motion allowance", "allowance"], ["Private motion scope", "scope"],
   ["CPU time limit", "cpu"], ["code was updated", "deploy"], ["code has been updated", "deploy"],
-  ["Durable Object reset", "reset"], ["Network connection lost", "network"],
-  ["overloaded", "overload"], ["subrequests", "subrequests"], ["internal error", "internal"]
+  ["Durable Object reset", "reset"], ["to be reset", "reset"], ["was reset", "reset"],
+  ["Network connection lost", "network"], ["overloaded", "overload"], ["back off", "overload"],
+  ["subrequests", "subrequests"], ["internal error", "internal"]
 ];
 // Errors that mean the directory answered about one player. Anything else
 // from a control command means it did not answer at all.
@@ -35,9 +36,10 @@ const answered = new Set(["Pending recovery", "Unconfirmed departure", "Admissio
 function classify(error) {
   const text = typeof error?.message === "string" ? error.message : "";
   if (reasons.has(text)) return reasons.get(text);
+  // The text says more than the class: a storage timeout is marked overloaded, and it reset the object.
+  for (const [fragment, label] of foreign) if (text.includes(fragment)) return label;
   if (error?.overloaded) return "overload";
   if (error?.disconnected) return "disconnect";
-  for (const [fragment, label] of foreign) if (text.includes(fragment)) return label;
   return error instanceof TypeError ? "type" : error instanceof RangeError ? "range" : "other";
 }
 
