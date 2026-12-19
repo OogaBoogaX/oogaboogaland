@@ -32,7 +32,7 @@ const profiles = {
     local("CROWD_GUARD", "CrowdGuard")], [service("CROWD_CLEANUP", "cleanup", "CrowdCleanup")]],
   cleanup: ["src/crowd-cleanup.js", scoped, [remote("CROWD_GUARD", "controller", "CrowdGuard"), rooms],
     [service("CROWD_MACHINES", "generator", "MachineInventory"), movement, motion]],
-  room: ["src/crowd-room.js", { ...scoped, CROWD_ROOM_MODE: "partitioned" },
+  room: ["crowd/room.js", { ...scoped, CROWD_ROOM_MODE: "partitioned" },
     [local("CROWD_ROOMS", "CrowdRoom"), campaign], [movement, motion]],
   movement: ["src/movement-interactions.js", { ENVIRONMENT: "staging", MOVEMENT_PILOT: "1", INTERACTION_PILOT: "1", DUEL_PILOT: "1",
     DENSITY_BALANCE: "1", MOVEMENT_AUTHORITY: "1" },

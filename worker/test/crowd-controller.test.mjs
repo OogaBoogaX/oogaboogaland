@@ -1120,6 +1120,30 @@ test("contract: private generator sockets use real Room admission, body claims, 
   for (const change of [{ ENVIRONMENT: "staging" }, { ENVIRONMENT: "production" }, { SITE_ORIGIN: "" },
     { DB: {} }, { ROOM: {} }, { REALTIME_SECRET: "x" }, { CROWD_ROOM_MODE: "enabled" }])
     assert.throws(() => new CrowdRoom(ctx, { ...env, ...change }), /Isolated/);
+  // Count private dispatches before rejection, including platform events.
+  // Calls made inside the Room must not inflate the external RPC total.
+  const { CrowdRoom: Entry } = await import("../crowd/room.js");
+  const entry = new Entry(ctx, env);
+  await queue;
+  assert.equal(entry.acceptPlayer, undefined);
+  assert.equal((await entry.fetch(new Request(origin))).status, 404);
+  const wire = new Wire();
+  entry.webSocketMessage(wire, "{}");
+  entry.webSocketClose(wire, 1000, "", true);
+  entry.webSocketError(wire, new Error());
+  await entry.alarm();
+  const before = entry.fixtureView(plan.run);
+  assert.equal(entry.fixtureCounts(plan.run).sockets, 0);
+  assert.equal(await entry.renew({ run: "wrong" }), false);
+  assert.equal(await entry.stopFixtures("wrong"), null);
+  assert.equal(entry.outsideEvents([]), 0);
+  entry.motionReady(0);
+  const snapshot = entry.fixtureView(plan.run);
+  assert.equal(before.inbound.rpc, 1);
+  assert.equal(snapshot.callbacks.motionReady, 1);
+  assert.deepEqual(snapshot.inbound, { fixtureView: 2, renew: 1, outsideEvents: 1, duelPose: 0, duelDelivery: 0,
+    hubFrame: 0, hubProp: 0, reportIslandCpu: 0, inspectWatch: 0, rpc: 7, propsUpdate: 0,
+    fixtureCounts: 1, stopFixtures: 1, fetch: 1, alarm: 1, messages: 1, closes: 1, errors: 1 });
   const wake = async () => { room = new CrowdRoom(ctx, env); await queue; };
   await wake();
   assert.equal((await room.fetch(new Request(origin + "/fixture", {
