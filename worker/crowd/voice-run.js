@@ -80,10 +80,16 @@ export function voiceRun({ run, scenario, players = 200, machines, deadline, env
       return next.size;
     });
   }
+  // A failure fences the run. Expose only a fixed category to the private
+  // operator, even when a browser rejects with an arbitrary error.
+  let sampleFailure = null;
   function sample() {
     return bounded(async () => {
       const at = Date.now();
-      if (!started || at <= last || at - started > duration) return failure();
+      if (!started || at <= last || at - started > duration) {
+        sampleFailure = "clock";
+        return failure();
+      }
       const row = { at, receivers: players, publishers, speakers: active.size, rtpBytes: 0, expected: 0, matching: 0,
         missing: 0, wrong: 0, unexpected: 0, mutedOrAbsent: 0 };
       await Promise.all(slots.map(async slot => {
@@ -92,8 +98,11 @@ export function voiceRun({ run, scenario, players = 200, machines, deadline, env
         const c = calls.get(slot);
         const [s, bytes] = await Promise.all([c.sample(expected), c.rtpBytes()]);
         const tracks = (scenario === "linked" ? 5 : publishers) - Number(slot < publishers);
+        if (!whole(bytes) || bytes < totals[slot] || !whole(row.rtpBytes + bytes)) {
+          sampleFailure ??= "rtp";
+          return failure();
+        }
         if (!s || s.expected !== expected.length || !whole(s.received) || s.received + s.mutedOrAbsent !== tracks ||
-            !whole(bytes) || bytes < totals[slot] || !whole(row.rtpBytes + bytes) ||
             s.expected !== s.matching + s.missing + s.wrong || s.wrong + s.unexpected + s.matching > s.received)
           return failure();
         totals[slot] = bytes;
@@ -105,11 +114,12 @@ export function voiceRun({ run, scenario, players = 200, machines, deadline, env
       }));
       last = at;
       if (row.unexpected || row.wrong || pilot && row.missing) {
+        sampleFailure = row.unexpected ? "unexpected" : row.wrong ? "wrong" : "missing";
         stop();
         if (pilot) return failure();
       }
       return row;
     });
   }
-  return { begin, change, sample, stop };
+  return { begin, change, sample, stop, get sampleFailure() { return sampleFailure; } };
 }

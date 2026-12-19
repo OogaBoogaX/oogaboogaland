@@ -36,6 +36,7 @@ test("contract: approved linked groups share a publication barrier and stop on i
   now += 100;
   bytes--;
   await assert.rejects(session.sample());
+  assert.equal(session.sampleFailure, "rtp");
   session.stop();
   assert.deepEqual([stopped, fenced, closed], [1, 1, 200]);
 });
@@ -72,5 +73,6 @@ test("rule: Phase B rotates two sources and stops on a missing subscribed signal
   now += 100;
   missing = true;
   await assert.rejects(s.sample());
+  assert.equal(s.sampleFailure, "missing");
   assert.equal(stopped, 1);
 });
