@@ -6,7 +6,11 @@ export const MAX_CHARACTERS = 128;
 export const LOGIN = /^[a-z0-9](?:[a-z0-9-]{0,37}[a-z0-9])?$/i;
 // Oogatron currently includes AI author aliases as ordinary logins. Keep exact
 // exclusions here (not substring guesses: a human may have "bot" in their name).
-export const EXCLUDED = new Set(["claude", "codex", "copilot", "github-actions", "dependabot", "renovate"]);
+export const EXCLUDED = new Set(["claude", "codex", "copilot", "cursoragent", "github-actions", "dependabot", "renovate"]);
+// Cursor Agent is a GitHub User rather than a GitHub Bot. The ID also covers account renames.
+const CURSOR_AGENT_ID = 199161495;
+export const excludedContributor = (login, id) => id === CURSOR_AGENT_ID || id === String(CURSOR_AGENT_ID)
+  || typeof login === "string" && EXCLUDED.has(login.toLowerCase());
 const ISO = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})$/;
 const time = (value) => typeof value === "string" && ISO.test(value) ? Date.parse(value) : NaN;
 
@@ -21,7 +25,7 @@ export const contributorRows = (stats, now = Date.now()) => {
     if (!row || typeof row.login !== "string" || !LOGIN.test(row.login) || row.login.includes("--")) continue;
     const handle = row.login.toLowerCase();
     if (!(Number.isSafeInteger(row.counts?.commits) && row.counts.commits >= 1) && !globalThis.BL.contributorIdentities.CREDITED.has(handle)) continue;
-    if (EXCLUDED.has(handle) || row.is_bot === true || row.isBot === true
+    if (excludedContributor(handle) || row.is_bot === true || row.isBot === true
       || row.type !== undefined && row.type !== "User") continue;
     const first = time(row.first_seen_at), last = time(row.last_seen_at);
     if (!Number.isFinite(first) || !Number.isFinite(last) || first <= 0 || first > last || last > now) continue;
@@ -35,7 +39,7 @@ export const contributorRows = (stats, now = Date.now()) => {
   // Somebody credited by hand may have done nothing in public (a private security report): the day of it stands in.
   for (const [handle, day] of globalThis.BL.contributorIdentities.CREDITED) {
     const credited = time(day + "T00:00:00Z") / 1000;
-    if (!rows.has(handle) && credited * 1000 <= now) rows.set(handle, { handle, joined: credited, lastCommit: credited });
+    if (!excludedContributor(handle) && !rows.has(handle) && credited * 1000 <= now) rows.set(handle, { handle, joined: credited, lastCommit: credited });
   }
   return [...rows.values()].sort((a, b) => a.handle < b.handle ? -1 : a.handle > b.handle ? 1 : 0);
 };
@@ -116,6 +120,7 @@ export const createOwnedCharacterLookup = (cast, lookup = createContributorLooku
   }
   const owned = async (login, id, via) => {
     if (typeof login !== "string" || !LOGIN.test(login) || login.includes("--")) return null;
+    if (excludedContributor(login, id)) return null;
     const account = globalThis.BL.accountIdentities.accountForId(id);
     if (account) {
       return owners.get(account.handle.toLowerCase()) || null;
