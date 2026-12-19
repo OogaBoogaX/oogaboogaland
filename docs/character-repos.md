@@ -113,20 +113,19 @@ Setting up the App (once, by the maintainer):
    installs it needs no repository webhook of their own.
 
 
-Today every character is a file in `src/characters/`, merged through the bundle
-PRs (`docs/character-bundles.md`). Plain data merges itself each night. Custom code,
-about half the cast, waits 24 hours and then for a maintainer to read and approve
-it, because that code runs in every visitor's browser.
+## Who hosts the design
 
-This proposal hands each character to the person it belongs to. A contributor keeps
-their characters in a GitHub repository of their own, built to one standard. The
-island reads it when they sign in and shows the change to everyone around them. No
-maintainer approves anything. The rules are strict enough, and simple enough to
-check, that a small validator is the whole review.
+New custom Oogas live in the player's own public repository. Signing in and playing with
+a default Ooga needs no character repository where joining is open. The cast through
+[#1175](https://github.com/OogaBoogaX/oogaboogaland/pull/1175) may keep using
+[character bundles](character-bundles.md). Moving those designs is optional.
+
+**Future possibility.** We may offer hosting on our servers to premium members under
+terms and conditions that have yet to be written. This option is unavailable today.
 
 ## The one idea that makes it safe
 
-**The island never runs a contributor's code.** It accepts only *baked* characters:
+**The island never runs code from a player’s repository.** It accepts only *baked* characters:
 plain data that the game's own code draws and animates. A contributor may write as
 much code as they like to make their Ooga, in their own repository, with our kit,
 on their own machine or in their own GitHub Actions. What reaches us is the output:

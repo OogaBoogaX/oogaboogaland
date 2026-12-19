@@ -18,7 +18,7 @@ Making an Ooga lets you play. To be listed as a contributor too, see
 "add me to the game" and "make my Ooga". Start at section 1 and follow it in order.
 Build the character and pet together in `src/characters/<handle>.js` in a local copy of
 [OogaBoogaX/oogaboogaland](https://github.com/OogaBoogaX/oogaboogaland).
-The player keeps the finished design in their public `<login>/ooga-characters`
+Publishing a new custom Ooga requires the player’s public `<login>/ooga-characters`
 repository. While joining is open (check it in section 1) nothing goes to the island: the
 player signs in with GitHub and the island wears the Ooga from their repository. Otherwise a
 small joining file goes to the island (section 8), and the player signs in once it merges and
@@ -202,9 +202,8 @@ choices fit the game, offer alternatives and **wait for a yes before building**.
 | **Custom code** | Any shape the stock Ooga does not have: clothes, hair, a hat, a held item, a pet, a bag (section 5) | Baked into their repository. The island never runs the code: it draws the baked file, which the bake tool and the island check alike |
 | **Not from a character file** | Anything that happens over time or that the game must know about (section 6) | Needs a change to the game itself: ask a maintainer first |
 
-Both of the first two columns are written as the same character file and shown in the same
-studio; only the bake (section 8) turns them into what the island reads. Only the way
-without a repository (section 8, at its end) still sends custom code to a maintainer.
+Use the same character file and studio for plain data and custom code. Bake either
+one into the player's own repository (section 10).
 
 ## 4. Plain data
 
@@ -496,10 +495,9 @@ node --check src/characters/<handle>.js
 npm run test:unit
 ```
 
-The character check reports size and how intake would treat the whole file.
-With a personal repository, the bake checks the design and only the joining
-file goes through intake. GitHub checks
-ownership on the pull request. The unit tests build every Ooga and check its
+The character check reports size and screens the source. Its lane describes how the
+bundles handle existing island files. A new design goes through the bake in section 10.
+The unit tests build every Ooga and check its
 stowed gear. Fix problems and repeat affected checks. Report any gaps. The
 unit tests must pass before submission. If they name the player's handle
 under `characters:`, check `joined` and `lastCommit` first (section 4).
@@ -519,19 +517,21 @@ submitting the joining PR. Explain what each step will share and stop where
 the player chooses. Check the author and staged files before each commit.
 Keep private details, reference photos and previews out of both repositories.
 
+If they prefer to keep the design private, stop here. They can keep their local preview
+and play with the default Ooga where joining is open.
+
 **1. Their repository.** Make `<login>/ooga-characters` as section 10 says (**Make it**),
 then bake the Ooga into it and push (**Bake and push a change**, steps 2 and 3). Bake from
 the character file you built in sections 4 to 7; the bake copies that file into the
 repository too, so it is kept there, in the player's own hands, from now on.
 
-Give them a link to their repository after the push. Ask "Would you like me
-to submit your Ooga to the game for review?"
+Give them a link to their repository after the push.
 
 **Is joining open?** You checked in section 1. If it is, there is **no joining PR**. The player
 signs in on the island with GitHub and has an Ooga at once. Their repository's Ooga shows on it
 within about a minute of their signing in. Skip the rest of this section and go to section 9.
 
-Without it, they join the older way:
+Only if joining is closed and they have no cast entry, ask permission to submit a joining file.
 
 **2. The joining PR.** The island reads a repository only for a handle already in its cast,
 and signs in only an account whose Ooga it has. One small file puts them there. On the
@@ -570,22 +570,17 @@ nothing happens to it, however long the player waits.
 - The bot takes at most three versions of one character a day (UTC), and a newer PR from the
   same account replaces their version still waiting. With the look in the repository there
   should be no second one.
-- The bot reads the file as text and never runs it. It copies an accepted file into one of
-  two standing bundle PRs, says which and why, and **closes your PR on purpose**: the
-  bundle carries the change from there.
-- Plain data rides the daily bundle. Custom code waits in the manual bundle for
-  w-s-bitcoin or 2140data.
+- The bot reads the joining file as text, copies it into the automatic data bundle and
+  closes the source PR with a link to the bundle.
 - A refusal is a policy finding, with the reason in the bot's comment. Fix it and reopen,
   or, when an earlier commit is what was refused, open a new PR from a fresh branch that
   adds only the file.
 - Only the GitHub owner of a character, or a maintainer, can change it.
 
-**Without a repository.** A player who does not want a repository of their own sends the
-whole character file instead of the joining one, and their Ooga changes only through more
-pull requests. Plain data still merges with the next daily bundle, but custom code waits:
-a maintainer is asked to review it only after it has sat unchanged for 24 hours, and reads
-every version sent, so send one version, finished. Use the same commands, with the whole
-file and the plan from section 2, sorted as section 3 sorts it, as the PR's description.
+**Existing island characters.** Characters in the cast through [#1175](https://github.com/OogaBoogaX/oogaboogaland/pull/1175)
+can keep using [character bundles](character-bundles.md) for edits or move to their own
+repositories. A default added later for a new contributor does not qualify. Publish all
+new designs from the player's repository, including simple colour or voice changes.
 
 ## 9. Tell them what happens next
 
@@ -597,8 +592,7 @@ Give the player the PR link. Explain what happens next and verify the live
 site before saying their Ooga is playable.
 
 - **It is sent, not live.** The bot's comment on the PR says which bundle took it. The
-  joining file merges within about an hour, after the next full hour UTC (a whole file sent without a
-  repository: plain data the same, custom code when a maintainer has read it).
+  joining file is eligible to merge after the next full hour UTC once its checks pass.
   `gh pr view <number> --repo OogaBoogaX/oogaboogaland --comments` shows the bot's answer,
   so read it before you say it went through.
 - **Then the island has to deploy.** The maintainers deploy
@@ -758,10 +752,9 @@ a change to the character file's own code.
    It also checks that a shared hat still fits the head: a head no hat can be fitted to
    fails the bake.
 
-   The baked file records the hash of the code it was baked from. Until that same code
-   reaches the island's cast (the usual pull request, section 9), the island shows this
-   revision exactly as baked, and its studio can change the hat, mask, pet species and pet size
-   over it. Tell the player so.
+   When the island has no matching source, it shows the revision exactly as baked.
+   The studio can change the hat, mask, pet species and pet size over it. Bake other
+   changes locally and push them to the player's repository.
 3. With the player's permission, commit the files locally. Ask before pushing
    the commit to their public repository.
 

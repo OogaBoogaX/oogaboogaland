@@ -235,7 +235,7 @@ Secrets take effect at once, without a redeploy.
 - **"GitHub did not answer"** means a missing or wrong `GITHUB_CLIENT_SECRET`.
 - **"Voice unavailable"** means a missing `REALTIME_SECRET` or `REALTIME_APP_ID`.
 
-Your Ooga lives in a public repository of your own, `<you>/ooga-characters`, which you change whenever you like; one small file in `src/characters/` named after your GitHub handle joins you to the cast. [docs/make-your-ooga.md](docs/make-your-ooga.md) is the guide for you and your coding agent: what to decide first, how to make the repository and the joining pull request, and how to see your Ooga before you send it (`npm run character:studio -- <handle>` opens it in your browser on a bare pad with a chair, a bed, a hammock and a fire, and reloads as you save; `npm run character:preview` draws a still; `npm run character:check` says what the intake will make of the file). Click **2140data** on the island for a prompt that starts your agent on it.
+Sign in with GitHub to play with a default Ooga. To publish a new custom Ooga, use your own public `<you>/ooga-characters` repository. [Make your Ooga](docs/make-your-ooga.md) walks you through previewing the design in the studio, baking it and publishing updates. Click **2140data** on the island for a prompt that starts your agent on it.
 
 ## Privacy
 

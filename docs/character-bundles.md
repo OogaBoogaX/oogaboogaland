@@ -16,8 +16,20 @@ cannot open a PR with an identical tree. Valid empty bundles pass identity
 validation but keep their merge gates pending; the automatic merger also refuses them. The first
 submission to a reused data placeholder starts its UTC hour (the lane keeps its `daily` id and branch names).
 
-Where the repository variable `CHARACTER_OPEN_JOINING` is `true`, a PR that adds a new character is refused with
-how to join instead: players join by signing in ([open-joining.md](open-joining.md)). Maintainers may still add one.
+## Which designs can be hosted here
+
+The cast through [#1175](https://github.com/OogaBoogaX/oogaboogaland/pull/1175), including
+Nobyar (Raybon), can keep using the lanes above. `HOSTED_CAST` pins that tree. Later
+automatic contributor defaults do not expand it. This limit also applies to maintainers,
+overrides and revalidation of queued revisions. Deletion remains available.
+A [verified account rename](account-rename-operator-path.md) carries the exception
+to the same owner under their new login. The operator records the first handle in
+`FORMER` before the file moves. A new holder of the old login gains no exception.
+
+Publish every new custom Ooga from [your own repository](make-your-ooga.md#10-your-own-character-repository).
+This covers plain data, custom code and baked JSON. With `CHARACTER_OPEN_JOINING=true`,
+join by signing in. Otherwise a new player can send only a joining file named for their
+login containing `handle`, `joined` and `lastCommit`.
 
 ## Intake and ownership
 
@@ -430,7 +442,7 @@ running, without bundle or page mutations.
 
 ## Maintainer override PRs
 
-A maintainer can make any character change in an ordinary PR: corrections,
+A maintainer can repair the grandfathered cast in an ordinary PR: corrections,
 reverts, additions, deletions, renames and identity corrections, including
 replacing a malformed or hostile file and a competing queued version that a
 contributor's fork does not let us edit. To opt in:

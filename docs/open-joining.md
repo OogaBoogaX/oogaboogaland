@@ -85,9 +85,10 @@ await moderate({ action: "unblock", handle: "someone" });   // also: block, ban,
 2. Deploy staging (migrations `0028_open_joining.sql` and `0029_match_ooga_names.sql`). Sign in with an account that has never contributed, publish a
    repository for it, and meet it from a second account.
 3. Production: set `OPEN_JOINING` to `"1"` and deploy.
-4. Set the repository variable `CHARACTER_OPEN_JOINING` to `true`. The intake then turns away a pull request that adds a
-   new character and says to sign in instead. Changes to characters in the cast still land as they do today, until each
-   moves to its owner's repository ([character-repos.md](character-repos.md), Moving the current cast).
+4. Set the repository variable `CHARACTER_OPEN_JOINING` to `true` to turn away joining
+   files. New custom designs always come from personal repositories. The
+   [grandfathered cast](character-bundles.md#which-designs-can-be-hosted-here) can still
+   use bundles. Later generated defaults do not extend that exception.
 
 To go back, set `OPEN_JOINING` to `"0"`: newcomers' sessions read as signed out, and nothing of theirs is deleted.
 
