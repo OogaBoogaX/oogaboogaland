@@ -1,4 +1,4 @@
-// Maintainer authoring only. Normal builds validate committed archives, never execute character sources.
+// Explicit authoring in the read-only equipment job or by a maintainer. Normal builds validate committed archives, never execute character sources.
 // Item revisions bind attribution, lineage and fitting; complete geometry blobs are shared by content hash.
 import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
@@ -44,7 +44,7 @@ const encoded = (context, value) => {
   context.valueText = JSON.stringify(value);
   return vm.runInContext("BL.equipmentHats.encode(JSON.parse(valueText))", context, { timeout: 2000 });
 };
-const sourceDefinitions = (base) => {
+export const sourceDefinitions = (base) => {
   const context = contextFor(base), file = join(directoryFor(base), "sources.json");
   const value = existsSync(file) ? JSON.parse(read(file)) : { format: 1, items: HAT_SOURCES.map(([id, label, creator]) => ({
     id, label, creator, profile: context.BL.equipmentHats.legacyProfile(id), parent: null, source: { kind: "character", handle: creator }
@@ -193,8 +193,8 @@ export const authorEquipmentHats = (base = root, selected = null) => {
   const items = previous.catalog.items.map((row) => ({ ...row, parent: row.parent || null, versions: [...row.versions] }));
   const sources = { ...previous.catalog.sources }, archives = { ...previous.archives }, revisions = { ...previous.revisions };
   for (const definition of definitions) {
-    const old = items.find((row) => row.id === definition.id); checkIdentity(old, definition);
     if (selected && !selected.includes(definition.id)) continue;
+    const old = items.find((row) => row.id === definition.id); checkIdentity(old, definition);
     const result = extractDefinition(base, definition, previous);
     sources[definition.id] = result.source;
     if (old && unchanged(revisions[old.current], result)) { old.label = definition.label; continue; }
@@ -225,10 +225,10 @@ export const authorEquipmentHats = (base = root, selected = null) => {
 export const checkEquipmentHatSources = (base = root) => {
   const saved = readEquipmentHats(base), sourceChanged = [], geometryChanged = [], failed = [];
   for (const definition of sourceDefinitions(base)) {
-    const row = saved.catalog.items.find((item) => item.id === definition.id); checkIdentity(row, definition);
+    const row = saved.catalog.items.find((item) => item.id === definition.id);
     // A creator's file that no longer builds its hat is reported with the rest, not thrown past them.
     let extracted;
-    try { extracted = extractDefinition(base, definition, saved); }
+    try { checkIdentity(row, definition); extracted = extractDefinition(base, definition, saved); }
     catch (error) { failed.push({ id: definition.id, error: String(error?.message || error).slice(0, 200) }); continue; }
     if (saved.catalog.sources?.[definition.id] !== extracted.source) sourceChanged.push(definition.id);
     if (!row || !unchanged(saved.revisions[row.current], extracted)) geometryChanged.push({ id: definition.id, current: row?.current || null, extracted: extracted.version });

@@ -8,6 +8,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import "../../src/js/contributor-identities.js";
+import { wardrobeChanges } from "../../scripts/equipment-pieces.mjs";
 import { authorWardrobe } from "../../scripts/equipment-wardrobe.mjs";
 import { equipmentHats } from "../src/equipment-hats.js";
 import { equipmentWardrobe } from "../src/equipment-wardrobe.js";
@@ -47,6 +48,13 @@ test("regression: authoring keeps a renamed owner's credit and reviewed names, w
   assert.ok(Object.keys(before).length >= owners.size);
   authorWardrobe(base);
   assert.deepEqual(credits(), before);
+  const row = { version: "one", creators: ["owner"], label: "Shirt" };
+  const shared = { ...row, creators: ["owner", "other"] };
+  const changes = wardrobeChanges([row], [shared]);
+  assert.equal(changes.waiting, 1, "a credit-only change needs a review");
+  assert.deepEqual(changes.credited, [{ ...shared, was: row.creators }]);
+  assert.equal(wardrobeChanges([shared], [{ ...row, label: "New name" }]).waiting, 1, "one piece even when both change");
+  assert.equal(wardrobeChanges([shared], [shared]).waiting, 0);
 });
 
 test("wardrobe: a save names only known pieces of their own slot, none where a slot allows it, and sizes only the mask", () => {
