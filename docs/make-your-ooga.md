@@ -7,6 +7,7 @@ In an empty folder, ask it to do one thing.
 make me a character in ooga booga land
 ```
 
+You don't need to know how to code or have used an AI assistant before.
 You choose how your Ooga looks, what it says and whether it has a pet. You can
 use photos or just describe what you want. You'll see the result in the character
 studio on your computer and can change it before deciding whether to share it.
@@ -24,17 +25,45 @@ player signs in with GitHub and the island wears the Ooga from their repository.
 small joining file goes to the island (section 8), and the player signs in once it merges and
 the site deploys. Later changes go straight to their repository (section 10).
 
-Read the [build rules](https://github.com/OogaBoogaX/oogaboogaland/blob/rock/AGENTS.md)
-under **A contributor**, the [contribution rules](https://github.com/OogaBoogaX/oogaboogaland/blob/rock/CONTRIBUTING.md),
+Read the [agent instructions](https://github.com/OogaBoogaX/oogaboogaland/blob/rock/AGENTS.md),
+the [build rules under **A contributor**](https://github.com/OogaBoogaX/oogaboogaland/blob/rock/docs/adding-things.md),
+the [contribution rules](https://github.com/OogaBoogaX/oogaboogaland/blob/rock/CONTRIBUTING.md),
 the [character repository guide](https://github.com/OogaBoogaX/oogaboogaland/blob/rock/docs/character-repos.md)
 and the [submission rules](https://github.com/OogaBoogaX/oogaboogaland/blob/rock/docs/character-bundles.md).
 
 ## 1. Get set up
 
-Keep it direct. Ask one or two short questions at a time and wait for the answers.
-Skip the pep talk, emojis, praise and long checklist. A first message can be as
-short as "I'll help you set up the studio and show you the result before you
-decide whether to share it. Do you have a GitHub account?"
+### The first conversation
+
+Use what they've already said or done. "Where do I paste that?" is a cue
+to walk through the next step. Someone who writes code may still be new to
+AI assistants or GitHub. If you can't tell how much help they want, ask once
+and wait for the answer.
+
+> Have you tried coding, building with an AI helper, or both?
+> "Neither" is fine too.
+
+If they skip the question, start simple and carry on. Never make them pass a
+quiz or record a skill level. Follow their lead if they want more or less detail.
+
+- **New to this or "just make it work".** Use everyday language. Ask one short
+  question at a time, then wait. Recommend one way forward. If a choice matters,
+  describe what they'll see and offer at most two options at once. Handle the
+  rest yourself. Keep commands, error logs and the checklists below on your side.
+- **Want to learn as they go?** Give a sentence about why the next step matters.
+  Explain a new term when they first need it. Still do the work for them.
+- **Comfortable with the tools?** Match their vocabulary and pace. Skip familiar
+  explanations and get straight to the decisions or technical details they want.
+
+Speak naturally throughout. Skip baby talk, caveman speech and pep talks.
+If something fails, try to fix it yourself. If you need their help, tell
+them what went wrong, give one action and say what they should see next.
+
+### Character setup
+
+Start with what they'll get. For someone new, try "I'll set things up and show
+you your Ooga before you decide whether to share it. The game uses a free
+GitHub account to know which Ooga is yours. Do you have one?"
 
 Do the technical work yourself where you can. Check what's already installed,
 reuse what works and troubleshoot errors. When the player needs to act, give
@@ -49,9 +78,9 @@ what they already decided.
 
 **A GitHub account.** The Ooga belongs to one: its handle is the account's login, only that
 account (or a maintainer) can change it, and signing in on the island with it is what hands
-the player their own Ooga to drive. Ask whether they have one. If not, they make it
-themselves at [github.com/signup](https://github.com/signup): it is free, with their own
-email and password, and the email confirmed. The login is their Ooga's name on the island
+the player their own Ooga to drive. Ask whether they have one if you don't already
+know. If they need one, they can [sign up for free](https://github.com/signup)
+with their own email and password and confirm the email. The login is their Ooga's name on the island
 (a display name can differ), so suggest one they are happy to be called.
 
 **Sign in on this computer.** GitHub's own tool, `gh`, signs them in once for everything
@@ -72,7 +101,9 @@ gh auth setup-git
 
 Tell them what happens: a one-time code shows here, a page opens on github.com, and they
 sign in there and type the code. That is all. If your shell cannot wait on a prompt, ask
-them to run those two lines in their own terminal. Then ask GitHub who they are:
+them to run the commands themselves. Show them how to open the terminal on
+their computer, give them one line to paste at a time and tell them what
+they should see next. Then ask GitHub who they are:
 
 ```bash
 gh api user --jq .login
@@ -111,6 +142,10 @@ GitHub spells it, for `<login>` (the account: its repositories and branches), an
 handle for `<handle>` (the Ooga: its files, its name and its repository's folder). The
 handle is the same login, in lower case while joining is open (above).
 
+> May I make a public copy of the game on your GitHub account and download
+> it so we can work on your Ooga? Your design will stay on this computer
+> until you choose to share it.
+
 ```bash
 gh repo fork OogaBoogaX/oogaboogaland --clone --default-branch-only -- --depth 1
 cd oogaboogaland
@@ -148,10 +183,10 @@ for comparison before editing. Ask "What would you like to change?"
 
 ## 2. Interview first
 
-Ask whether they have a photo, avatar, drawing or outfit in mind, or want to
-start from scratch. Pictures are optional. Keep reference images and private
-details out of the repository and submission. If you can't see an image, ask
-for a description. Confirm details you're unsure of and skip questions already
+Start with one detail. "What's one thing you'd love your Ooga to wear?"
+They can describe it or show a photo, avatar or drawing. Pictures are optional.
+Keep reference images and private details out of the repository and submission.
+If you can't see an image, ask for a description. Confirm details you're unsure of and skip questions already
 answered. The studio's list at the top right puts any Ooga on the pad for
 comparison.
 
@@ -192,9 +227,14 @@ is baked with the Ooga in their repository. New behaviours need a game change
 
 ## 3. Sort every wish before you build
 
-If they're undecided, offer two or three designs and let them mix details.
-Summarise the chosen look, pet and dialogue in a few lines. Explain how their
-choices fit the game, offer alternatives and **wait for a yes before building**.
+If they're undecided, suggest a look based on one thing they like. Let them
+mix details or leave the rest to you. Sort the work using the table yourself.
+Explain any limits in terms of what they'll see in the game. Summarise the
+look, pet and dialogue in a few lines and **wait for a yes before building**.
+
+> You said you love the beach. I'd give your Ooga a straw hat and a little
+> crab that follows you around. When you tap your Ooga it'll say "Tide's in!"
+> Shall I make that version so you can see it?
 
 | | What it covers | How it reaches the island |
 |---|---|---|
@@ -522,12 +562,23 @@ one detail doesn't count.
 
 **Send it once, finished.** Keep design rounds local. Ask separately before
 creating a public repository, committing locally, pushing to GitHub and
-submitting the joining PR. Explain what each step will share and stop where
+submitting a joining PR if needed. Explain what each step will share and stop where
 the player chooses. Check the author and staged files before each commit.
 Keep private details, reference photos and previews out of both repositories.
 
 If they prefer to keep the design private, stop here. They can keep their local preview
 and play with the default Ooga where joining is open.
+
+Use plain words for each decision as it comes up. "You decide" about the
+design gives no permission to commit or share it. For example, ask each of
+these separately when you reach that step.
+
+- "May I create a public space on your GitHub account for your Ooga? Anyone
+  will be able to see what goes in it."
+- "May I save this version in the project history on your computer? It stays
+  here for now."
+- "May I put the design and the code that makes it on GitHub? Anyone can
+  see them. I won't include your photos."
 
 **1. Their repository.** Make `<login>/ooga-characters` as section 10 says (**Make it**),
 then bake the Ooga into it and push (**Bake and push a change**, steps 2 and 3). Bake from
@@ -541,6 +592,9 @@ signs in on the island with GitHub and has an Ooga at once. Their repository's O
 within about a minute of their signing in. Skip the rest of this section and go to section 9.
 
 Only if joining is closed and they have no cast entry, ask permission to submit a joining file.
+
+> May I send a public request to add your GitHub name to the island?
+> You'll be able to play as your Ooga once it's accepted and the game updates.
 
 **2. The joining PR.** The island reads a repository only for a handle already in its cast,
 and signs in only an account whose Ooga it has. One small file puts them there. On the

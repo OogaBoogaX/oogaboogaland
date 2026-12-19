@@ -4,13 +4,15 @@ A WebGL2 floating island whose cliff caves hold projects and an arcade of games.
 
 ## Make your own Ooga
 
-Open an AI coding assistant that can search the web and work on your computer. Start in an empty folder and paste this sentence.
+You can start here even if you've never coded or used AI before. Open an AI coding assistant that can search the web and work on your computer. Start in an empty folder and paste this sentence.
 
 ```text
 make me a character in ooga booga land
 ```
 
-The assistant helps you set up GitHub, design your Ooga and an optional pet, and see them in the game's character studio. Photos are optional. You can ask for changes before you approve the design and decide whether to publish it in your own GitHub repository (`<you>/ooga-characters`). Then sign in at [oogabooga.land](https://oogabooga.land) with GitHub: anyone with a GitHub account has an Ooga at once, named by their login, and the island wears the one in their repository within about a minute.
+Your assistant can handle the setup and show you your Ooga in the game's character studio. You can start with a favourite colour, a photo or an idea for a pet. It's fine to say "you pick" or "show me another one."
+
+You decide when the design is finished and whether to make it public on GitHub in your own project (`<you>/ooga-characters`). Sign in at [oogabooga.land](https://oogabooga.land) with GitHub to play. While joining is open, you get an Ooga straight away. Your published design appears within about a minute.
 
 If the assistant needs directions, give it the [character guide](https://github.com/OogaBoogaX/oogaboogaland/blob/rock/docs/make-your-ooga.md). **For AI assistants**, start at [section 1](docs/make-your-ooga.md#1-get-set-up) and follow the guide in order.
 
@@ -254,6 +256,8 @@ Public domain under [The Ooga Booga License](LICENSE), a caveman-speak dedicatio
 Third-party music and code keep their own licences: see [CREDITS.md](CREDITS.md).
 
 ## Contributing
+
+Want to build something after making your Ooga? Tell your assistant what you noticed while playing. For example, "I got stuck trying to find the arcade. Help me make the directions clearer." Your assistant can check what's already in progress, suggest a small first change and handle the code. You can ask it to explain each step or just show you the result.
 
 **Want to become a contributor?** A merged change, a bug report that gets fixed or an approved design all count, in any OogaBoogaX repository: see [who is a contributor](CONTRIBUTING.md#who-is-a-contributor).
 

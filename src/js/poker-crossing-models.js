@@ -432,16 +432,16 @@
       const curl=noise(5*u,4*v), roll=noise(3*u+.8*curl,8*v+.7*curl);
       const fold=noise(9*u+1.7*roll,13*v+curl);
       const air=.65*roll+.35*fold;
-      const spread=diffuse?30:8;
+      const spread=diffuse?30:5;
       const px=x+.5+spread*(curl-.5), py=y+.5+spread*(fold-.5);
-      const radius=(diffuse?13:3.2)*(1.3-.55*air);
+      const radius=(diffuse?13:2.3)*(1.3-.55*air);
       const body=.56*sample(px,py,radius)+.44*sample(px,py,2.1*radius);
       // Forward scatter carries a soft fringe away from the emitting eye.
       const dx=u-(.5+(side?1:-1)*EYE_X/FIELD),dy=v-.5;
       const fringe=.59*sample(px-30*dx,py-30*dy,10)+.41*sample(px-72*dx,py-72*dy,18);
       const ribbon=noise(5*u+1.4*curl,19*v+2*curl);
       const density=diffuse ? .018+1.45*smooth(air,.45,.70) :
-        .49+.58*smooth(air,.35,.68)+.13*ribbon;
+        .88+.25*smooth(air,.35,.68)+.1*ribbon;
       const light=1-Math.exp(-density*((diffuse?.75:.93)*body+.52*fringe));
       // The fans overlap across the stem and bowls. Their shares sum to one as
       // they meet, so the middle of the mark never becomes a double-bright seam.
@@ -647,7 +647,7 @@
         n.visible=n.smokeOpacity>.005;
       }
       const dz=eye.z-FRONT, distance=Math.hypot(eye.x-BX,eye.y-EYE_Y,dz);
-      const clarity=1-.56*smooth(distance,76,208), phase=clock*SWEEP_RATE;
+      const clarity=1-.13*smooth(distance,76,208), phase=clock*SWEEP_RATE;
       const yaw=.34*Math.sin(phase), wind=Math.sin(.39*phase);
       const pitch=.16, dx=Math.sin(yaw)*Math.cos(pitch), dy=-Math.sin(pitch), dzFan=Math.cos(yaw)*Math.cos(pitch);
       const bearing=Math.atan2(eye.x-BX,dz), onAxis=Math.exp(-3*(bearing-yaw)**2);
@@ -674,8 +674,8 @@
           n.position.x=eye.x+(x-eye.x)*k; n.position.y=eye.y+(y-eye.y)*k;
           n.position.z=eye.z-gap*k; n.scale.x=n.scale.y=FIELD*t*k;
           const focus=t===1 ? .78*clarity : t===.98 ? .62-.28*clarity : .16*(1-t);
-          // Let the mark resolve with the lamps as the player leaves the casino.
-          n.smokeOpacity=focus*power*direct*smooth(gap,1.5,14);
+          // The scattered mark reaches the casino even after the lamps fade from view.
+          n.smokeOpacity=focus*power*smooth(gap,1.5,14);
           n.visible=n.smokeOpacity>.002;
         }
       }
