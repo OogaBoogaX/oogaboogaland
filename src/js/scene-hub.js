@@ -8427,6 +8427,12 @@
     setVec(PLAYER_PREVIOUS, p.x, p.y, p.z);
     setVec(PLAYER_POSITION, p.x, p.y, p.z);
     if (!travel) pilot.navigate(destination);
+    // A detached camera look returned above. Only a successful relocation
+    // can request a public stop. Server coordinates replace the local guess.
+    if (player && /^(pile|gate|lab|mirror|factory|arcade|bca|leave-(sphere|rainforest|bifrost|repos|hq))$/.test(name)) {
+      BL.net.state.outsideCorrection = null;
+      BL.net.state.landmark = { name, body: gorilla ? gorilla.netBody : ooga.traits.name, until: performance.now() + 5000 };
+    }
     if (ooga && ooga.jet && !jetpackAllowed(ooga)) {
       crew.removeJetpack(ooga);
       pilot.showAct();
@@ -10071,6 +10077,27 @@
     if (cloudHopper?.active) return;
     const gorilla = clankerPlay && clankerPlay.player, driven = gorilla || crew.player;
     if (!driven) return;
+    const fix = BL.net.state.outsideCorrection;
+    if (fix) {
+      BL.net.state.outsideCorrection = null;
+      if (!zoneHeld && BL.net.state.zone === "outside" && fix.body === BL.net.state.body) {
+        const at = driven.root.position;
+        at.x = fix.x; at.y = fix.y + (gorilla ? 0 : driven.baseY); at.z = fix.z;
+        if (gorilla) gorilla.heading = fix.yaw;
+        else {
+          driven.root.rotation.y = fix.yaw;
+          const floor = playerSupportAt(fix.x, fix.z, fix.y, fix.y, driven);
+          if (Number.isFinite(floor)) driven.hop = Math.max(0, fix.y - floor);
+          if (!driven.hop || fix.landing) {
+            driven.hopV = driven.jumps = 0;
+            driven.leap.vx = driven.leap.vz = 0;
+          }
+        }
+        setVec(PLAYER_PREVIOUS, fix.x, fix.y, fix.z);
+        setVec(PLAYER_POSITION, fix.x, fix.y, fix.z);
+        BL.net.poseNow();
+      }
+    }
     if (!gorilla) noteSpot(driven);
     const p = driven.root.position;
     if (gorilla) {

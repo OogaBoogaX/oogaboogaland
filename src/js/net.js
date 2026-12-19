@@ -667,6 +667,8 @@
     rec.poseZone = typeof p.x === "number" && rec.body ? rec.zone : null;
     rec.blendTo = typeof p.blendTo === "string" && Number.isInteger(p.blendK) && p.blendK > 0 ? p.blendTo : null;
     rec.blendK = rec.blendTo ? Math.min(BLEND.STEPS, p.blendK) : 0;
+    rec.outsidePeer = false;
+    rec.outsideGeneration = 0;
     remotes.set(p.id, rec);
   };
 
@@ -767,6 +769,13 @@
         if (msg.ok) { const slot = cabinetRequest.slot; cabinetSeat = { id: msg.id, q: msg.q, slot }; cabinetAnchor = slot === undefined ? BL.arcadeCabinets.get(msg.id) : BL.arcadeCabinets.slot(slot); }
         finishCabinetRequest(msg.ok ? null : msg.reason || "This cabinet is occupied");
       } else if (msg.ok) send(JSON.stringify({ t: "cabinet", op: "leave", id: msg.id, q: msg.q, ...(Number.isInteger(msg.slot) ? { slot: msg.slot } : {}) }));
+    } else if (msg.t === "outside-correction") {
+      if (state.movementAuthority && zone === "outside" && body && msg.body === body &&
+          Number.isSafeInteger(msg.revision) && msg.revision > state.correctionRevision &&
+          Number.isFinite(msg.x) && Number.isFinite(msg.y) && Number.isFinite(msg.z) && Number.isFinite(msg.yaw)) {
+        state.correctionRevision = msg.revision;
+        state.outsideCorrection = msg;
+      }
     } else if (msg.t === "characters") {
       if (Array.isArray(msg.list)) for (const fn of characterSubscribers) fn(msg.list);
     } else if (msg.t === "highscore") {
@@ -795,11 +804,35 @@
       }
     } else if (msg.t === "state") {
       clockSample(msg.now);
+      // A reset after a socket home wakes discards only its remote shard
+      // entries. A local join during a handoff always takes precedence.
+      if (msg.outside) {
+        const { reset, remove, add } = msg.outside;
+        let membership = false;
+        for (const id of reset ? remotes.keys() : remove) {
+          const rec = remotes.get(id);
+          if (!rec?.outsidePeer) continue;
+          remotes.delete(id);
+          for (const fn of presenceSubscribers) fn(rec, false, false);
+          membership = true;
+        }
+        for (const p of add) {
+          const old = remotes.get(p.id);
+          if (old && !old.outsidePeer || p.id === state.selfId) continue;
+          upsert(p);
+          const rec = remotes.get(p.id);
+          rec.outsidePeer = true;
+          rec.outsideGeneration = p.generation;
+          if (!old) for (const fn of presenceSubscribers) fn(rec, true, false);
+          membership = true;
+        }
+        if (membership) setRoom("live");
+      }
       const ps = msg.ps;
       let changed = false;
       for (let i = 0; i + 4 < ps.length; i += 5) {
         const rec = remotes.get(ps[i]);
-        if (!rec) continue;
+        if (!rec || !!msg.outside !== !!rec.outsidePeer) continue;
         // Every snapshot repeats everyone's last pose; only a new one says where a player stands in their zone now.
         // The aquarium filters snapshots by admission. Its first pose after
         // rejoining is valid even if this guest stayed in the same chair.
@@ -887,6 +920,10 @@
       state.crewFollowers = Number.isSafeInteger(msg.crew) ? msg.crew : 0;
       state.hostEpoch++;
       state.props = Array.isArray(msg.features) && msg.features.includes(PROP_FEATURE);
+      state.serverProps = state.props && msg.features.includes("server-props-v1");
+      state.movementAuthority = Array.isArray(msg.features) && msg.features.includes("movement-authority-v1");
+      state.outsideCorrection = null;
+      state.correctionRevision = 0;
       state.selfId = msg.you.id;
       state.connectionToken = typeof msg.connectionToken === "string" ? msg.connectionToken : "";
       resumeKey = typeof msg.resume === "string" && msg.resume.length <= 64 ? msg.resume : "";
@@ -1257,6 +1294,9 @@
     state.hostId = 0;
     state.followers = state.crewFollowers = 0;
     state.props = false;
+    state.serverProps = false;
+    state.movementAuthority = false;
+    state.outsideCorrection = null;
     // Any request for the doorway went with the socket.
     if (state.doorway) doorHeard({ t: "door", op: "lost" });
     state.roomLocks = false;
@@ -1520,6 +1560,7 @@
     const wasBelow = aquariumZone(zone), below = aquariumZone(name);
     const transfer = !target && below !== wasBelow;
     zone = state.zone = name;
+    state.outsideCorrection = null;
     pokerVoice = state.pokerVoice = pokerNear = null;
     poseAt = 0; px = NaN;
     if (transfer) {
@@ -1690,6 +1731,7 @@
     if (holdingBody && name === null) return;
     if (name === body) return;
     body = state.body = name;
+    state.outsideCorrection = null;
     state.bodyKind = bodyKind(name);
     state.bodyName = bodyName(name);
     poseAt = 0; px = NaN;
@@ -1869,7 +1911,10 @@
     }
     const self = state.self;
     self.x = x; self.y = y; self.z = z; self.zone = zone;
-    if (now - poseAt < POSE_MS) return;
+    if (state.landmark && state.landmark.until < now) state.landmark = null;
+    const landing = state.landmark && state.movementAuthority && state.room === "live" &&
+      !cabinetAnchor && zone === "outside" && body === state.landmark.body;
+    if (!landing && now - poseAt < POSE_MS) return;
     // The room drops a pose outside its bounds, which would freeze this Ooga on other pages: hold it at the edge.
     x = Math.max(-BOUND_XZ, Math.min(BOUND_XZ, x));
     z = Math.max(-BOUND_XZ, Math.min(BOUND_XZ, z));
@@ -1905,7 +1950,7 @@
     if (gx && !changed) for (let i = 0; i < 5; i++) if (gx[i] !== gxSent[i]) { changed = true; break; }
     // Even when the complete pose is unchanged, remember that its cached locomotion is valid for reconnect.
     if (g) poseHasG = true;
-    if (!changed && Math.abs(x - px) < 0.005 && Math.abs(y - py) < 0.005 && Math.abs(z - pz) < 0.005 && Math.abs(yaw - pyaw) < 0.01) return;
+    if (!landing && !changed && Math.abs(x - px) < 0.005 && Math.abs(y - py) < 0.005 && Math.abs(z - pz) < 0.005 && Math.abs(yaw - pyaw) < 0.01) return;
     poseAt = now;
     px = x; py = y; pz = z; pyaw = yaw;
     poseHasG = !!g;
@@ -1937,6 +1982,10 @@
       // Driving a pet already implies being out of bed. Save six bytes in the bounded pose.
       else if (!pet) extra += ',"r":0';
     }
+    if (landing) {
+      extra += ',"landmark":' + JSON.stringify(state.landmark.name);
+      state.landmark = null;
+    }
     if (state.room === "live") send(`{"t":"pose","x":${x.toFixed(3)},"y":${y.toFixed(3)},"z":${z.toFixed(3)},"yaw":${yaw.toFixed(3)}${extra}}`);
     moved();
   };
@@ -1945,12 +1994,18 @@
   const sendShot = (fx, fy, fz, tx, ty, tz) => {
     if (state.room !== "live" || !body || state.bodyKind === "gorilla"
       || !Number.isFinite(fx + fy + fz + tx + ty + tz)) return false;
-    send(`{"t":"shot","a":[${fx.toFixed(2)},${fy.toFixed(2)},${fz.toFixed(2)},${tx.toFixed(2)},${ty.toFixed(2)},${tz.toFixed(2)}]}`);
+    if (state.movementAuthority && zone === "outside") {
+      // Crosshair direction only. The server spends the available turn and
+      // pitch allowances and traces the shot from the accepted body.
+      const dx = tx - fx, dy = ty - fy, dz = tz - fz, length = Math.hypot(dx, dz);
+      if (length + Math.abs(dy) < .001) return false;
+      send(`{"t":"shot","aim":[${Math.atan2(dx, dz).toFixed(5)},${Math.atan2(dy, length).toFixed(5)}]}`);
+    } else send(`{"t":"shot","a":[${fx.toFixed(2)},${fy.toFixed(2)},${fz.toFixed(2)},${tx.toFixed(2)},${ty.toFixed(2)},${tz.toFixed(2)}]}`);
     return true;
   };
-  const sendSwing = () => {
+  const sendSwing = (bash = false) => {
     if (state.room !== "live" || !body || state.bodyKind === "gorilla") return false;
-    send(`{"t":"swing"}`);
+    send(bash === true && state.movementAuthority ? `{"t":"swing","bash":true}` : `{"t":"swing"}`);
     return true;
   };
   // A duel frame (duel-rules.js): `challenge` (with `kind` "hit", one made by landing a blow), `accept` or `decline`

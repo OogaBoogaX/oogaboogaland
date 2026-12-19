@@ -1,0 +1,1025 @@
+// Exercise the staging authority over real SQLite in memory. The stub supplies only the Workers host surface.
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { readJsonc } from "./cloudflare-host.mjs";
+import { MovementBook } from "../src/movement-book.js";
+import { routeUpgrade, socketHome, accountRoom, voiceVenue } from "../src/socket-home.js";
+import { movementAuthority } from "../src/movement-authority.js";
+import { asPlayer } from "../src/http.js";
+import { hubRelay } from "../src/hub-relay.js";
+import { outsideMembership } from "../src/outside-membership.js";
+import { outsidePeers } from "../src/outside-peers.js";
+const { DatabaseSync } = await import("node:sqlite");
+const { default: worker, MovementControl, MovementDirectory, MovementOwner } = await import("../src/movement-directory.js");
+
+function storage() {
+  const db = new DatabaseSync(":memory:");
+  return {
+    db, sql: { exec(text, ...args) {
+      const rows = db.prepare(text).all(...args);
+      return { [Symbol.iterator]: () => rows.values(), toArray: () => rows, one() { assert.equal(rows.length, 1); return rows[0]; } };
+    } },
+    transactionSync(fn) {
+      db.exec("begin");
+      try { const answer = fn(); db.exec("commit"); return answer; }
+      catch (e) { db.exec("rollback"); throw e; }
+    },
+    async getAlarm() { return this.alarm ?? null; },
+    async setAlarm(at) { this.alarm = at; }
+  };
+}
+const admit = id => ({ op: "admit", id, session: "test-connection-" + id, body: "fixture-" + id, replace: 0, zone: "outside" });
+
+test("rule: renew a thousand travellers in bounded batches and ignore stale seat replies", async t => {
+  let now = 1000, running = 0, high = 0;
+  t.mock.method(Date, "now", () => now);
+  const calls = [], evictions = [], players = new Map(), saved = new Set();
+  const home = socketHome({ players, saveAttachment(p) { saved.add(p.id); }, evict(p) { evictions.push(p.id); },
+    env: { MOVEMENT_CONTROL: { async command({ seats }) {
+      calls.push(seats.length);
+      high = Math.max(high, ++running);
+      await Promise.resolve();
+      running--;
+      if (seats[0].id === 33 && now === 1000) return { ok: false };
+      return { ok: true, accepted: seats.map(s => s.id).filter(id => id !== 65), expiresAt: now + 45000 };
+    } } } });
+  for (let id = 1; id <= 1000; id++) {
+    const p = { id, seat: { id, until: now + 25000 } };
+    players.set(id, p);
+    home.changed(p);
+  }
+  const pending = home.tick();
+  players.get(1).seat = { id: 1, until: now + 40000 };
+  home.changed(players.get(1));
+  players.get(2).held = true;
+  await pending;
+  assert.equal(players.get(1).seat.until, 41000);
+  assert.equal(saved.size, 965);
+  assert.deepEqual(evictions, [65]);
+  players.delete(65);
+  assert.equal(high, 4);
+  assert.equal(calls.length, 32);
+  assert.equal(Math.max(...calls), 32);
+  assert.equal(home.deadline(), 3000);
+  now = 3000;
+  await home.tick();
+  assert.equal(saved.size, 997);
+  assert.equal(calls.length, 33);
+  assert.equal(home.deadline(), 16000);
+});
+const move = p => ({ ...p, session: admit(p.id).session, transfer: crypto.randomUUID(), destination: p.owner === 1 ? 2 : 1 });
+const final = { sequence: 107, action: 23, motion: { x: 3, y: 1, z: 2, yaw: 0 } };
+const book = (count = 2) => {
+  const disk = storage();
+  let now = 100000, b = new MovementBook(disk, count);
+  const send = q => b.command(q, now);
+  return { disk, send, counts: () => send({ op: "counts" }).owners, wait(ms) { now += ms; }, wake() { b = new MovementBook(disk, count); } };
+};
+
+test("contract: outside only, one character claim across owners and one authoritative generation per tab", () => {
+  const { send, counts } = book();
+  assert.equal(send({ ...admit(1), zone: "emberden-p1" }).code, "ineligible");
+  const a = send(admit(1));
+  assert.ok(a.ok);
+  assert.deepEqual(send(admit(1)), a);
+  assert.equal(send({ ...admit(2), body: "gorilla:FIXTURE-1" }).code, "claimed");
+  const m = move(a);
+  assert.ok(send({ ...m, op: "reserve" }).ok);
+  const replace = { ...admit(1), session: "another-session-1", replace: a.generation };
+  const next = send(replace);
+  assert.ok(next.generation > a.generation);
+  assert.equal(send({ ...m, op: "release" }).code, "stale");
+  assert.equal(send(admit(1)).code, "stale");
+  assert.deepEqual(counts().map(o => o.pending), [0, 0]);
+  assert.equal(send({ op: "read", id: 1, session: m.session }).code, "stale");
+});
+
+test("rule: one final seat, even with holds, travellers and duplicate reservations", () => {
+  const { send, counts, wait } = book();
+  const players = Array.from({ length: 62 }, (_, i) => send(admit(i + 1)));
+  const [a, b] = players.filter(p => p.owner === 1).map(move);
+  const [c, d] = players.filter(p => p.owner === 2).map(move);
+  send({ ...c, op: "hold" });
+  send({ ...d, op: "travel" });
+  const ask = { ...a, op: "reserve" }, ticket = send(ask);
+  assert.ok(ticket.ok);
+  assert.deepEqual(send(ask), ticket);
+  assert.equal(send({ ...b, op: "reserve" }).code, "full");
+  assert.deepEqual(counts()[1], { owner: 2, seats: 32, active: 29, held: 1, returning: 1, pending: 1 });
+  assert.equal(send(admit(63)).owner, 1);
+  assert.equal(send(admit(64)).code, "full");
+  wait(5000);
+  assert.equal(send({ ...ask, ...ticket, op: "prepare" }).code, "missing");
+  assert.equal(send({ ...ask, op: "read" }).owner, 1);
+  assert.equal(send(admit(64)).owner, 2);
+  const back = send({ ...c, op: "resume" });
+  assert.ok(back.generation > c.generation);
+  assert.equal(send({ ...c, op: "release" }).code, "stale");
+  wait(55000);
+  assert.deepEqual(counts().map(o => o.seats), [0, 0]);
+});
+
+test("contract: consume a place grant once, survive a lost commit reply and reject delayed source writes", () => {
+  const { send, wake, counts } = book();
+  const q = move(send(admit(1)));
+  const { ticket } = send({ ...q, op: "reserve" });
+  wake();
+  const prepare = { ...q, op: "prepare", ticket };
+  assert.equal(send({ ...prepare, destination: 1 }).code, "missing");
+  assert.equal(send({ ...prepare, session: admit(2).session }).code, "stale");
+  assert.equal(send({ ...prepare, ticket: "bogus" }).code, "ticket");
+  const { ready } = send(prepare);
+  assert.ok(ready);
+  assert.equal(send(prepare).code, "ticket");
+  wake();
+  const commit = { ...q, op: "commit", ready, ...final };
+  assert.equal(send({ ...commit, ready: null }).code, "unprepared");
+  assert.equal(send({ ...commit, motion: { ...final.motion, x: 1000 } }).code, "checkpoint");
+  assert.equal(send({ ...q, op: "read" }).owner, q.owner);
+  const result = send(commit);
+  assert.ok(result.ok && result.awaiting && result.generation > q.generation);
+  assert.equal(result.owner, q.destination);
+  wake();
+  assert.deepEqual(send(commit), result);
+  assert.equal(send({ ...commit, owner: result.owner }).code, "stale");
+  assert.deepEqual(send({ ...q, op: "read" }).motion, final.motion);
+  assert.deepEqual(counts().map(o => o.seats), [0, 1]);
+  assert.equal(send({ ...q, op: "cancel" }).code, "stale");
+  assert.deepEqual(send({ op: "renew", owner: 1, members: [q] }).accepted, []);
+  const target = { ...result, session: q.session, transfer: q.transfer };
+  assert.equal(send({ ...target, op: "reserve" }).code, "confirm-first");
+  assert.ok(send({ ...target, op: "confirm" }).ok);
+  wake();
+  assert.equal(send({ ...target, op: "read" }).motion, undefined);
+  assert.ok(send({ ...target, op: "confirm" }).ok);
+  assert.deepEqual(send({ op: "renew", owner: 2, members: [target] }).accepted, [1]);
+});
+
+test("rule: cancellation keeps the old writer and a failed transaction rolls back both the ticket and the revision", () => {
+  const { send, disk, wake, counts } = book();
+  const q = move(send(admit(1)));
+  const ask = { ...q, op: "reserve" };
+  const ticket = send(ask).ticket;
+  assert.ok(send({ ...q, op: "cancel" }).ok);
+  const retry = send(ask);
+  assert.notEqual(retry.ticket, ticket);
+  assert.equal(send({ ...q, op: "prepare", ticket }).code, "ticket");
+  const { ready } = send({ ...q, op: "prepare", ticket: retry.ticket });
+  disk.db.exec("create trigger reject_move before update of owner on member begin select raise(abort, 'disk failure'); end");
+  const commit = { ...q, op: "commit", ready, ...final };
+  assert.throws(() => send(commit), /disk failure/);
+  disk.db.exec("drop trigger reject_move");
+  wake();
+  assert.deepEqual(counts().map(o => o.seats), [1, 1]);
+  assert.equal(send({ ...q, op: "read" }).owner, q.owner);
+  assert.equal(send(commit).generation, q.generation + 1);
+});
+
+test("contract: a packed crowd shares one place across several bounded owners", () => {
+  for (const [n, owners] of [[200, 7], [500, 16], [1000, 32]]) {
+    const { send, counts } = book(owners);
+    for (let i = 1; i <= n; i++) assert.equal(send(admit(i)).zone, "outside");
+    const list = counts();
+    assert.ok(list.every(o => o.seats > 0 && o.seats <= 32));
+    assert.equal(list.reduce((sum, o) => sum + o.active, 0), n);
+  }
+});
+
+test("rule: an unconfirmed transfer cannot renew or become a permanent seat, even across a restart", () => {
+  const { send, wait, wake, counts } = book();
+  const q = move(send(admit(4)));
+  const { ticket } = send({ ...q, op: "reserve" });
+  const { ready } = send({ ...q, op: "prepare", ticket });
+  const after = send({ ...q, op: "commit", ready, ...final });
+  const target = { ...after, session: q.session };
+  wait(30000);
+  assert.deepEqual(send({ op: "renew", owner: after.owner, members: [target] }).accepted, []);
+  assert.equal(send({ ...target, op: "hold" }).code, "confirm-first");
+  wake();
+  wait(15000);
+  assert.equal(send({ ...q, op: "read" }).code, "stale");
+  assert.deepEqual(counts().map(o => o.seats), [0, 0]);
+  const again = send(admit(4));
+  assert.ok(again.generation > after.generation);
+  assert.equal(send({ ...target, op: "release" }).code, "stale");
+});
+
+test("contract: isolated staging binding is off by default, production and alternate authority names fail closed", async () => {
+  const config = readJsonc(new URL("../../wrangler.movement.staging.jsonc", import.meta.url));
+  assert.equal(config.workers_dev, false);
+  assert.equal((await worker.fetch()).status, 404);
+  const ctx = { id: { name: "outside-v1" }, storage: storage() };
+  const env = { ...config.vars, MOVEMENT: { getByName(name) { assert.equal(name, ctx.id.name); return new MovementDirectory(ctx, env); } } };
+  const service = new MovementControl(ctx, env);
+  assert.equal((await service.command(admit(1))).code, "disabled");
+  env.MOVEMENT_PILOT = "1";
+  const active = await service.command(admit(1));
+  assert.ok(active.ok && ctx.storage.alarm === active.expiresAt);
+  assert.deepEqual(await service.command(admit(1)), active);
+  ctx.id.name = "other";
+  assert.equal((await new MovementDirectory(ctx, env).command(admit(2))).code, "disabled");
+  env.ENVIRONMENT = "production";
+  assert.equal((await service.command(admit(1))).code, "disabled");
+});
+
+// Recreate the objects on each call, sharing only their separate SQLite databases.
+function pilot(auto = false) {
+  const contexts = new Map();
+  const ctx = name => {
+    if (!contexts.has(name)) contexts.set(name, { id: { name }, storage: storage(), blockConcurrencyWhile: fn => fn() });
+    return contexts.get(name);
+  };
+  let lose = "";
+  const env = { ENVIRONMENT: "staging", MOVEMENT_PILOT: "1",
+    MOVEMENT: { getByName: name => new MovementDirectory(ctx(name), env) },
+    MOVEMENT_OWNERS: { getByName(name) {
+      const obj = new MovementOwner(ctx(name), env);
+      for (const op of ["freeze", "install"]) {
+        const call = obj[op].bind(obj);
+        obj[op] = async q => {
+          if (lose === "before-" + op) { lose = ""; throw new Error("simulated missed request"); }
+          const r = await call(q);
+          if (lose === op) { lose = ""; throw new Error("simulated lost response"); }
+          return r;
+        };
+      }
+      return obj;
+    } }
+  };
+  const service = new MovementControl({}, env);
+  if (auto) env.DENSITY_BALANCE = "1";
+  return { service, send: q => service.command(q), drop(op) { lose = op; },
+    configure(limit) { env.MOVEMENT_OWNER_LIMIT = limit; },
+    book: () => new MovementBook(ctx("outside-v1").storage),
+    pilotEnabled(on) { env.MOVEMENT_PILOT = on ? "1" : "0"; },
+    alarm: () => env.MOVEMENT.getByName("outside-v1").alarm(), disable() { env.DENSITY_BALANCE = "0"; } };
+}
+
+test("contract: split admission reserves one trusted home per account across retries, drain and revocation", async t => {
+  let now = 100000;
+  t.mock.method(Date, "now", () => now);
+  const { service, send } = pilot(true);
+  const env = { ENVIRONMENT: "staging", MOVEMENT_HOST: "partitioned", MOVEMENT_CONTROL: service, MOTION_CONTROL: {} };
+  const player = { id: 1, login: "one" };
+  assert.equal((await routeUpgrade({ ...env, ENVIRONMENT: "production" }, player)).name, "island");
+  const [a, b] = await Promise.all([routeUpgrade(env, player), routeUpgrade(env, player)]);
+  assert.deepEqual(a, b);
+  const hdr = asPlayer(new Request("https://game.example", { headers: {
+    "x-player-home": "99", "x-player-home-key": "fake", "x-transfer-revision": "7" } }), { player }, a.headers).headers;
+  assert.equal(hdr.has("x-transfer-revision"), false);
+  assert.equal(a.name, "island:" + hdr.get("x-player-home"));
+  const home = socketHome({ env, islandName: a.name });
+  const who = { id: 1 };
+  assert.ok(await home.verify(who, hdr));
+  hdr.set("x-player-home-key", "fake");
+  assert.equal(await home.verify(who, hdr), false);
+  assert.equal((await send({ ...admit(1), seat: { ...who.seat, key: "fake" } })).code, "stale");
+  assert.ok((await send({ ...admit(1), seat: who.seat })).ok);
+  const snap = await send({ op: "snapshot" });
+  assert.equal(snap.members[0].login, "one");
+  assert.equal((await send({ op: "revision" })).revision, snap.revision);
+  assert.ok(snap.members[0].expiresAt <= who.seat.until);
+  assert.ok(!JSON.stringify(snap).includes(who.seat.key));
+  const drain = { ...env, MOVEMENT_HOST: "drain" };
+  assert.deepEqual(await routeUpgrade(drain, player), a);
+  assert.equal((await routeUpgrade(drain, { ...player, id: 2 })).code, "drain");
+  assert.ok((await send({ op: "socketRevoke", id: 1 })).ok);
+  assert.deepEqual((await send({ op: "snapshot" })).members, []);
+  assert.deepEqual((await send({ op: "socketRenew", seats: [who.seat] })).accepted, []);
+  const fresh = await routeUpgrade(env, player);
+  assert.notEqual(fresh.headers["x-player-home-key"], who.seat.key);
+  now += 15001;
+  assert.equal((await send({ op: "socketCounts" })).total, 0);
+});
+
+test("regression: a failed page send cannot acknowledge remote membership or a final position", () => {
+  const p = { id: 1 }, frames = [];
+  let writable = true;
+  const peers = outsidePeers({ players: new Map([[1, p]]), islandName: "island:1",
+    send(_, frame) { if (writable) frames.push(frame); return writable; } });
+  const q = { id: 2, home: 2, generation: 5, owner: 3, body: "two", display: "two", login: "two" };
+  peers.install({ profiles: [q] });
+  assert.equal(peers.receive(p, [q], 1), 1);
+  assert.equal(peers.cursor(p), 1);
+  writable = false;
+  assert.equal(peers.receive(p, [q], 2), 0);
+  assert.equal(peers.cursor(p), 0);
+  assert.equal(peers.sees(p, 2, 5), false);
+  writable = true;
+  assert.equal(peers.receive(p, [q], 3), 1);
+  assert.ok(frames.at(-1).outside.reset);
+  assert.equal(frames.at(-1).outside.add[0].id, 2);
+  peers.clear(p);
+  assert.equal(peers.cursor(p), 0);
+});
+
+test("contract: a returning body survives a lost welcome with only the private island anchor and a fresh lease invalidates it", async () => {
+  const { service, send } = pilot(true);
+  const env = { ENVIRONMENT: "staging", MOVEMENT_HOST: "partitioned", MOVEMENT_CONTROL: service,
+    MOTION_CONTROL: {}, DESTINATION_ARCADE: "1" };
+  const p = { id: 1, login: "one" }, route = await routeUpgrade(env, p), headers = new Headers(route.headers);
+  const room = { env, islandName: route.name, players: new Map([[p.id, p]]) };
+  room.authority = movementAuthority(room, { sweep: () => true, ray: () => true });
+  const home = socketHome(room);
+  assert.ok(await home.verify(p, headers));
+  room.authority.anchor(p, { x: 1.25, y: 3, z: -5.5, yaw: -.3 });
+  Object.assign(p.outsideAnchor, { fuel: .1, recovering: true, nextTravel: 1234 });
+  const stale = { ...p.seat, op: "socketAnchor", anchor: [8, 0, 8, 0] };
+  assert.ok(await room.authority.depart(p));
+  const door = { id: 1, seat: p.seat };
+  assert.ok(await home.move(door, "arcade"));
+  assert.equal(door.outsideAnchor, undefined);
+  assert.equal((await send(stale)).code, "stale");
+  assert.equal((await send({ ...stale, revision: door.seat.revision })).code, "stale");
+  assert.ok(await home.move(door, route.name));
+  const retry = { id: 1 };
+  assert.ok(await home.verify(retry, headers));
+  assert.equal(retry.outsideAnchor, undefined);
+  assert.ok(await home.move(retry, route.name));
+  room.authority.restore(retry);
+  assert.deepEqual([retry.outsideAnchor.fuel, retry.outsideAnchor.recovering, retry.outsideAnchor.nextTravel], [.1, true, 1234]);
+  assert.deepEqual([retry.x, retry.y, retry.z, retry.yaw], [1.25, 3, -5.5, -.3]);
+  assert.equal((await send({ op: "socketLookup", id: 1 })).anchor, undefined);
+  assert.ok((await send({ op: "socketRevoke", id: 1 })).ok);
+  const fresh = { id: 1 };
+  const next = await routeUpgrade(env, p);
+  assert.ok(await home.verify(fresh, new Headers(next.headers)));
+  assert.ok(await home.move(fresh, next.name));
+  assert.equal(fresh.outsideAnchor, undefined);
+});
+
+test("contract: one travel revision wins and the next home can recover after a lost welcome", async () => {
+  const { service, send } = pilot(true);
+  const env = { ENVIRONMENT: "staging", MOVEMENT_HOST: "partitioned", MOVEMENT_CONTROL: service,
+    MOTION_CONTROL: {}, DESTINATION_SPHERE: "1", DESTINATION_ARCADE: "1", DESTINATION_STUDIO: "1" };
+  const a = await routeUpgrade(env, { id: 1, login: "one" }), headers = new Headers(a.headers);
+  const home = socketHome({ env, islandName: a.name }), who = { id: 1 };
+  assert.ok(await home.verify(who, headers));
+  const stale = { ...who };
+  assert.equal(who.seat.source, a.name);
+  assert.ok((await send({ ...admit(1), seat: who.seat })).ok);
+  assert.equal(await home.move(who, "chat:private"), false);
+  assert.equal(await home.move(who, "emberden-casino"), false);
+  assert.ok(await home.move(who, "timechain-sphere"));
+  assert.equal(await home.move(stale, "arcade"), false);
+  assert.deepEqual((await send({ op: "socketRenew", seats: [stale.seat] })).accepted, []);
+  assert.deepEqual((await send({ op: "snapshot" })).members, []);
+  for (const seat of [stale.seat, who.seat]) assert.equal((await send({ ...admit(1), seat })).code, "stale");
+  assert.ok(await home.verify(stale, headers));
+  assert.equal(stale.seat.source, "timechain-sphere");
+  assert.equal(voiceVenue(env, "sphere:old"), "timechain-sphere");
+  assert.equal(voiceVenue(env, "casino:off"), undefined);
+  env.DESTINATION_DRAIN = "arcade, dsb-studio";
+  assert.equal(home.canEnter(stale, "arcade"), false);
+  assert.equal(await home.move(stale, "dsb-studio"), false);
+  assert.equal(home.canEnter(stale, "emberden-aquarium"), true);
+  delete env.DESTINATION_DRAIN;
+  env.MOVEMENT_HOST = "drain";
+  assert.equal(home.canEnter(stale, "emberden-aquarium"), false);
+  assert.ok(home.canEnter(stale, a.name));
+  assert.ok(await home.move(stale, stale.seat.source));
+  env.MOVEMENT_HOST = "partitioned";
+  for (const dst of ["dsb-studio", "arcade", "emberden-aquarium", a.name]) {
+    assert.ok(await home.move(stale, dst));
+    assert.equal(await accountRoom(env, 1), dst);
+    assert.equal(await accountRoom(env, 1, false, true), a.name);
+  }
+  assert.equal(await home.move(who, a.name), false);
+  assert.equal((await send({ op: "socketCounts" })).total, 1);
+});
+
+test("rule: 1000 socket reservations fit without overfilling any Room and expired leases free seats", async t => {
+  let now = 100000;
+  t.mock.method(Date, "now", () => now);
+  const { send } = pilot(true);
+  const route = id => send({ op: "socketRoute", id, login: "u" + id, display: "u" + id });
+  const first = await route(1);
+  const seat = { id: 1, home: first.home, key: first.key };
+  assert.deepEqual((await send({ op: "socketRenew", seats: [seat] })).accepted, [1]);
+  for (let i = 2; i <= 1000; i++) assert.ok((await route(i)).ok);
+  const counts = await send({ op: "socketCounts" });
+  assert.equal(counts.total, 1000);
+  assert.equal(counts.homes.length, 32);
+  assert.ok(counts.homes.every(p => p.seats <= 32 && p.seats >= 28));
+  assert.equal((await route(1001)).code, "full");
+  assert.deepEqual(await route(1), first);
+  now += 15001;
+  assert.equal((await send({ op: "socketCounts" })).total, 1);
+  now += 30000;
+  assert.deepEqual((await send({ op: "socketRenew", seats: [seat] })).accepted, []);
+  assert.equal((await send({ op: "socketCounts" })).total, 0);
+});
+
+test("contract: one hub host serves both socket homes, fences old frames on wake and hands over on expiry", async t => {
+  let now = 100000;
+  t.mock.method(Date, "now", () => now);
+  const { service, send } = pilot(true);
+  const calls = [], homes = new Map(), frames = [];
+  const env = { MOVEMENT_CONTROL: service, ROOM: { getByName: name => homes.get(name) } };
+  const settle = async () => { while (calls.length) await calls.shift(); };
+  async function add(id) {
+    const login = "player" + id;
+    const seat = { id, ...await send({ op: "socketRoute", id, login, display: login }) };
+    seat.until = (await send({ op: "socketRenew", seats: [seat] })).expiresAt;
+    const p = { id, seat, props: true, crew: true, ws: id };
+    const room = { env, islandName: "island:" + seat.home, players: new Map([[id, p]]), p,
+      npcEligible: q => !q.held, catalog: { enabled: false }, inspect: { count() {} },
+      scheduleAlarm() {}, background: fn => calls.push(fn), broadcast() {},
+      hubFrame(frame) { this.lastFrame = frame; return this.relay.receive(frame); },
+      async hubProp(input) { return this.relay.input(input); },
+      send(ws, data) { frames.push([ws, data]); return true; } };
+    homes.set(room.islandName, room);
+    room.relay = hubRelay(room);
+    room.relay.changed();
+    await settle();
+    return room;
+  }
+  const a = await add(1), b = await add(2);
+  assert.notEqual(a.islandName, b.islandName);
+  const refresh = async r => { r.relay.changed(); await settle(); };
+  await refresh(a);
+  assert.equal(a.hostId, 1);
+  assert.equal(b.hostId, 1);
+  assert.equal(a.crewFollowers, 1);
+  assert.equal(b.crewFollowers, 1);
+  const props = new ArrayBuffer(24), crew = new ArrayBuffer(40);
+  a.relay.publish(a.p, "props", props);
+  a.relay.publish(a.p, "crew", crew);
+  b.relay.publish(b.p, "crew", crew);
+  b.relay.offer(b.p, { k: "f", a: [] });
+  await settle();
+  assert.deepEqual(frames, [[2, props], [2, crew], [1, JSON.stringify({ t: "prop", k: "f", a: [] })]]);
+  const old = b.lastFrame;
+  assert.equal(b.hubFrame(old), false);
+  a.relay = hubRelay(a);
+  await refresh(a);
+  await refresh(b);
+  assert.equal(b.hubFrame({ ...old, seq: 100 }), false);
+  now += 9001;
+  assert.ok(!a.relay.leader(a.p));
+  await refresh(b);
+  await refresh(a);
+  assert.equal(a.hostId, 2);
+  assert.equal(b.hostId, 2);
+  b.p.held = true;
+  await refresh(b);
+  assert.equal(b.hostId, 0);
+  await refresh(a);
+  assert.equal(a.hostId, 1);
+});
+
+test("rule: one durable write covers a full input batch and a cold owner keeps only live poses", async t => {
+  let now = 100000;
+  t.mock.method(Date, "now", () => now);
+  const env = { ENVIRONMENT: "staging", MOVEMENT_PILOT: "1" };
+  const ctx = { storage: storage(), id: { name: "outside-owner-1" } };
+  const wake = () => new MovementOwner(ctx, env);
+  const moves = [];
+  for (let id = 1; id <= 32; id++) {
+    const q = { ...admit(id), owner: 1, generation: id, expiresAt: now + 45000, sequence: 0 };
+    assert.ok(await wake().install(q));
+    moves.push({ ...q, ...final.motion, x: id + .625, sequence: 1 });
+  }
+  const writes = () => ctx.storage.db.prepare("select total_changes() as n").get().n;
+  const before = writes();
+  assert.equal(wake().extend(1, moves, now + 45000).length, 32);
+  assert.equal(writes(), before);
+  const full = wake().input(1, moves), stale = wake().input(1, moves);
+  assert.equal(full.accepted.length, 32);
+  assert.equal(full.frameWrites, 1);
+  assert.equal(stale.accepted.length, 0);
+  assert.equal(stale.frameWrites, 0);
+  // A redundant dispatch can read back the exact current frame without rewriting it.
+  const repeat = wake().input(1, moves, true);
+  assert.deepEqual(repeat.accepted, full.accepted);
+  assert.equal(repeat.frameWrites, 0);
+  assert.equal(repeat.confirmedPriorWrite, true);
+  assert.equal(full.confirmedPriorWrite, false);
+  assert.equal(stale.confirmedPriorWrite, false);
+  for (const patch of [{ session: "another" }, { generation: 2 }, { sequence: 0 }, { yaw: 0.1 }, { x: 7 }])
+    assert.deepEqual(wake().input(1, [{ ...moves[0], ...patch }], true).accepted, []);
+  assert.equal(writes() - before, 1);
+  assert.deepEqual(wake().baseline(1).accepted.map(p => p.x), moves.map(p => p.x));
+  wake().retire(moves[0]);
+  assert.equal(wake().baseline(1).accepted.length, 31);
+  now += 45001;
+  await wake().alarm();
+  assert.deepEqual(wake().baseline(1).accepted, []);
+  assert.equal(ctx.storage.sql.exec("select poses from motion_frame").one().poses, "{}");
+});
+
+test("contract: two private owners transfer the last accepted pose, fence stale input and survive restart", async () => {
+  const { service, send } = pilot();
+  const a = move(await send(admit(1)));
+  const input = { ...a, ...final.motion, sequence: 7 };
+  const received = await service.input(a.owner, [input, { ...input, sequence: 8, x: 9 }, { ...input, sequence: 9, y: Infinity }]);
+  assert.equal(received.accepted.length, 1);
+  assert.equal(received.accepted[0].x, 9);
+  assert.equal((await send({ ...a, op: "commit" })).code, "operation");
+  const q = { ...a, op: "move", ...final };
+  const b = await send(q);
+  assert.ok(b.ok && !b.awaiting && b.owner === a.destination && b.generation > a.generation);
+  assert.equal(b.sequence, 8);
+  assert.deepEqual((await service.baseline(a.owner)).accepted, []);
+  const [rest] = (await service.baseline(b.owner)).accepted;
+  assert.equal(rest.x, 9);
+  assert.equal(rest.generation, b.generation);
+  const snap = await send({ op: "snapshot" });
+  assert.equal(snap.members.length, 1);
+  assert.equal(snap.members[0].generation, b.generation);
+  assert.equal(snap.members[0].session, a.session);
+  assert.equal("committed" in snap.members[0], false);
+  assert.deepEqual((await send({ op: "renew", owner: b.owner, members: snap.members })).accepted, [a.id]);
+  assert.equal((await send(q)).generation, b.generation);
+  assert.deepEqual((await service.input(a.owner, [{ ...input, sequence: 9 }])).accepted, []);
+  const live = { ...input, ...b, sequence: 9 };
+  assert.equal((await service.input(b.owner, [live])).accepted.length, 1);
+  assert.equal((await service.input(b.owner, [live])).accepted.length, 0);
+  assert.ok((await send({ ...live, op: "release" })).ok);
+  assert.equal((await service.input(b.owner, [{ ...live, sequence: 10 }])).accepted.length, 0);
+});
+
+test("contract: mixed-age renewals preserve individual expiry across directory and owner wakes", async t => {
+  let now = 100000;
+  t.mock.method(Date, "now", () => now);
+  const { service, send } = pilot();
+  const a = move(await send(admit(1)));
+  now += 6000;
+  const b = move(await send(admit(2))), c = move(await send(admit(3)));
+  const young = b.owner === a.owner ? b : c;
+  assert.equal(young.owner, a.owner);
+  assert.equal((await service.input(a.owner, [a, young].map(p => ({ ...p, ...final.motion, sequence: 1 })))).accepted.length, 2);
+  now += 9000;
+  const answer = await send({ op: "renew", owner: a.owner, members: [a, young] });
+  assert.deepEqual(answer.accepted, [a.id, young.id]);
+  assert.equal(answer.expiresAt, young.expiresAt);
+  now = young.expiresAt + 1;
+  assert.deepEqual((await service.baseline(a.owner)).accepted.map(p => p.id), [a.id]);
+  assert.deepEqual((await send({ op: "renew", owner: a.owner, members: [young] })).accepted, []);
+});
+
+test("rule: uncertain source or destination RPC blocks both writers until recovery", async () => {
+  for (const phase of ["freeze", "install"]) {
+    const { service, send, drop } = pilot();
+    const a = move(await send(admit(1)));
+    const q = { ...a, ...final.motion, sequence: 1 };
+    assert.equal((await send({ ...a, op: "move" })).code, "no-pose");
+    assert.equal((await service.input(a.owner, [q])).accepted.length, 1);
+    drop(phase);
+    assert.equal((await send({ ...a, op: "move" })).code, "recover");
+    const current = await send({ ...a, op: "read" });
+    assert.equal(current.owner, phase === "freeze" ? a.owner : a.destination);
+    if (current.awaiting) assert.deepEqual(current.motion, final.motion);
+    const next = { ...q, ...current, sequence: 2 };
+    assert.deepEqual((await service.input(current.owner, [next])).accepted, []);
+    const restored = await send({ ...a, op: "recover" });
+    assert.ok(restored.ok && !restored.awaiting && !restored.pending);
+    assert.equal((await service.input(current.owner, [next])).accepted.length, 1);
+    assert.equal((await send({ op: "counts" })).owners.reduce((n, p) => n + p.seats, 0), 1);
+  }
+});
+
+test("contract: outside roster and voice follow one epoch while a hold retains only the public row", async () => {
+  const { send } = pilot();
+  let now = Date.now(), optIn = false;
+  const view = outsideMembership((id, session) => session === admit(id).session &&
+    { display: "fixture", since: 1, eligible: optIn, canPublish: true }, () => now);
+  const member = move(await send(admit(1)));
+  const first = await send({ op: "snapshot" });
+  assert.deepEqual(view.replace(first), [1]);
+  assert.equal(view.committed(1).canPublish, false);
+  optIn = true;
+  assert.deepEqual(view.replace(await send({ op: "snapshot" })), [1]);
+  assert.equal(view.committed(1).eligible, true);
+  const hold = await send({ ...member, op: "hold" });
+  const held = await send({ op: "snapshot" });
+  assert.equal(held.members.length, 0);
+  assert.deepEqual(view.replace(held), [1]);
+  assert.equal(view.replace(first), null);
+  assert.equal(view.committed(1), null);
+  assert.deepEqual(view.rosterView().rows, [{ id: 1, display: "fixture", zone: "outside", since: 1, held: true }]);
+  assert.equal(view.replace({ ...held, epoch: held.epoch + 1, held: [{ ...held.held[0], zone: "private" }] }), null);
+  now = hold.expiresAt;
+  assert.deepEqual(view.rosterView().rows, []);
+});
+
+test("rule: a crowded movement owner can split without attributing another socket home's CPU to it", async t => {
+  let now = 100000;
+  t.mock.method(Date, "now", () => now);
+  const { service, send } = pilot(true);
+  const members = [], others = [];
+  for (let id = 1; id <= 52; id++) {
+    const q = admit(id), a = await send(q);
+    (a.owner === 1 ? members : others).push({ ...a, session: q.session });
+  }
+  assert.equal(members.length, 26);
+  const candidate = members[1];
+  candidate.movable = true;
+  await service.input(1, [{ ...candidate, sequence: 1, ...final.motion }]);
+  others[0].movable = true;
+  await service.input(2, [{ ...others[0], sequence: 1, ...final.motion }]);
+  const renew = (owner = 1) => send({ op: "renew", owner, members: owner === 1 ? members : others, occupancy: true });
+  for (let i = 0; i < 4; i++, now += 3000) {
+    assert.equal((await renew()).moved, undefined);
+    assert.equal((await renew(2)).moved, undefined);
+  }
+  const before = (await send({ op: "counts" })).balancing.owners[0];
+  assert.equal(before.occupancyOnly, true);
+  const result = await renew();
+  assert.equal(result.decision, "split");
+  assert.equal(result.moved.id, candidate.id);
+  assert.equal(result.moved.owner, 3);
+  assert.equal((await renew(2)).moved.owner, 3);
+  assert.equal((await send({ op: "counts" })).owners.filter(p => p.seats).length, 3);
+});
+
+test("contract: real owner heartbeats trigger a safe split only after sustained pressure", async t => {
+  let now = 100000;
+  t.mock.method(Date, "now", () => now);
+  const { send, service } = pilot(true);
+  const people = [];
+  for (let id = 1; id <= 6; id++) people.push({ ...await send(admit(id)), session: admit(id).session });
+  const members = people.filter(p => p.owner === 1);
+  const first = members[0];
+  first.movable = true;
+  await service.input(1, [{ ...first, sequence: 1, ...final.motion }]);
+  const renew = at => send({ op: "renew", owner: 1, members,
+    sample: { at, cpu: 0.94, incoming: 0, outgoing: 0, tickLate: 0, snapshotAge: 0, backlog: 0 } });
+  assert.equal((await renew(now)).decision, "stay");
+  assert.equal((await renew(now)).decision, "unknown");
+  now += 5000;
+  assert.equal((await renew(now)).moved, undefined);
+  now += 5000;
+  const split = await renew(now);
+  assert.equal(split.decision, "divert");
+  assert.equal(split.moved.owner, 3);
+  assert.equal(split.accepted.includes(first.id), false);
+  assert.equal((await service.baseline(3)).accepted[0].sequence, 1);
+  assert.equal((await send({ op: "counts" })).balancing.moves, 1);
+  assert.equal((await send({ ...first, op: "release" })).code, "stale");
+});
+
+test("contract: a full thousand-account island still splits and a reduced pool preserves existing writers", async t => {
+  let now = 100000;
+  t.mock.method(Date, "now", () => now);
+  const { service, send, configure } = pilot(true);
+  configure("48");
+  const members = [];
+  for (let id = 1; id <= 1000; id++) {
+    const q = admit(id), a = await send(q);
+    assert.ok(a.ok);
+    if (a.owner === 1) members.push({ ...a, session: q.session });
+  }
+  const { owners, balancing } = await send({ op: "counts" });
+  assert.equal(balancing.limit, 48);
+  assert.equal(owners.filter(p => p.seats).length, 36);
+  assert.ok(owners.every(p => p.seats <= 28));
+  assert.equal((await send(admit(1001))).code, "full");
+  members[0].movable = true;
+  await service.input(1, [{ ...members[0], sequence: 1, ...final.motion }]);
+  const renew = () => send({ op: "renew", owner: 1, members, occupancy: true });
+  for (let i = 0; i < 4; i++, now += 3000) assert.equal((await renew()).moved, undefined);
+  const { moved } = await renew();
+  assert.equal(moved.owner, 37);
+  configure("32");
+  const key = { ...moved, session: members[0].session };
+  assert.deepEqual((await send({ op: "renew", owner: 37, members: [key] })).accepted, [key.id]);
+  assert.equal((await send({ op: "counts" })).owners[36].active, 1);
+  assert.equal((await send({ ...key, op: "move", destination: 36, transfer: crypto.randomUUID() })).code, "destination");
+});
+
+test("rule: co-located admissions add capacity, and switching balancing off drains without losing owners", async () => {
+  const { send, disable } = pilot(true);
+  for (let i = 1; i <= 200; i++) assert.ok((await send(admit(i))).ok);
+  const { owners, balancing } = await send({ op: "counts" });
+  assert.equal(owners.filter(p => p.seats).length, 8);
+  assert.ok(owners.every(p => p.seats <= 28));
+  assert.equal(balancing.overflows, 6);
+  disable();
+  assert.ok((await send(admit(201))).owner <= 2);
+  assert.equal((await send({ op: "snapshot" })).members.length, 201);
+});
+
+test("contract: alarm recovers abandoned moves but never revives a revoked owner", async t => {
+  let now = 100000;
+  t.mock.method(Date, "now", () => now);
+  for (const failure of ["freeze", "install", "release"]) {
+    const { send, service, drop, alarm } = pilot(true);
+    const a = move(await send(admit(1)));
+    await service.input(1, [{ ...a, sequence: 1, ...final.motion }]);
+    drop(failure === "release" ? "freeze" : failure);
+    assert.equal((await send({ ...a, op: failure === "release" ? "release" : "move" })).code, "recover");
+    assert.equal((await send({ op: "counts" })).balancing.repairs, 1);
+    now += 1001;
+    await alarm();
+    assert.equal((await send({ op: "counts" })).balancing.repairs, 0);
+    const seats = (await service.baseline(1)).accepted.concat((await service.baseline(2)).accepted);
+    assert.equal(seats.length, failure === "release" ? 0 : 1);
+    if (seats.length) assert.equal(seats[0].owner, failure === "freeze" ? 1 : 2);
+  }
+});
+
+test("regression: a pending stop fences directory and encounter access before the owner acknowledges", async t => {
+  let now = 100000;
+  t.mock.method(Date, "now", () => now);
+  for (const op of ["hold", "travel", "release"]) {
+    const h = pilot(true), a = move(await h.send(admit(1)));
+    await h.service.input(a.owner, [{ ...a, sequence: 1, ...final.motion }]);
+    h.drop("before-freeze");
+    assert.equal((await h.send({ ...a, op })).code, "recover");
+    h.drop("freeze");
+    for (let attempt = 0; attempt < 2; attempt++) {
+      const book = h.book();
+      assert.equal(book.current(a.id), undefined);
+      assert.throws(() => book.advance({ ...a, action: 1 }), /lost its movement owner/);
+      for (const blocked of ["read", "move", "recover", "resume", "admit"])
+        assert.equal((await h.send({ ...a, op: blocked })).code, "recover", blocked);
+      assert.deepEqual((await h.send({ op: "snapshot" })).members, []);
+      const renewed = await h.send({ op: "renew", owner: a.owner, members: [a] });
+      assert.deepEqual(renewed.accepted, []);
+      assert.equal(book.row(a.id).until, a.expiresAt);
+      assert.equal((await h.send({ op: "counts" })).owners[0].seats, 1);
+      now += 1001;
+      await h.alarm();
+    }
+    assert.equal((await h.send({ op: "counts" })).balancing.repairs, 0);
+    const read = await h.send({ ...a, op: "read" });
+    if (op === "release") assert.equal(read.code, "stale");
+    else assert.equal(read.state, op === "hold" ? "held" : "returning");
+    assert.deepEqual((await h.service.baseline(a.owner)).accepted, []);
+  }
+});
+
+test("rule: release supersedes an uncertain hold and cannot be forgotten by a pilot disable", async t => {
+  let now = 100000;
+  t.mock.method(Date, "now", () => now);
+  const h = pilot(true), a = move(await h.send(admit(1)));
+  for (const op of ["hold", "release"]) {
+    h.drop("freeze");
+    assert.equal((await h.send({ ...a, op })).code, "recover");
+  }
+  h.pilotEnabled(false);
+  now += 1001;
+  await h.alarm();
+  h.pilotEnabled(true);
+  assert.equal((await h.send({ ...a, op: "hold" })).code, "recover");
+  assert.equal((await h.send({ ...a, op: "read" })).code, "recover");
+  assert.equal((await h.send({ ...a, op: "release", session: "different-session" })).ok, false);
+  now = a.expiresAt;
+  const fresh = await h.send(admit(1));
+  assert.ok(fresh.ok && fresh.generation > a.generation);
+  assert.equal((await h.send({ ...a, op: "release" })).code, "stale");
+  assert.equal((await h.send({ op: "counts" })).balancing.repairs, 0);
+});
+
+test("contract: an idle overflow owner merges only after both owners sustain three quiet minutes", async t => {
+  let now = 100000;
+  t.mock.method(Date, "now", () => now);
+  const { send, service } = pilot(true);
+  const first = move(await send(admit(1))), second = move(await send(admit(2)));
+  await service.input(second.owner, [{ ...second, ...final.motion, sequence: 1 }]);
+  const placed = await send({ ...second, op: "move", destination: 3 });
+  assert.equal(placed.owner, 3);
+  const overflow = { ...placed, session: second.session, movable: true };
+  const renew = p => send({ op: "renew", owner: p.owner, members: [p],
+    sample: { at: now, cpu: .05, incoming: .1, outgoing: .1, tickLate: 0, snapshotAge: 0, backlog: 0 } });
+  for (let i = 0; i <= 36; i++, now += 5000) {
+    await renew(first);
+    const reply = await renew(overflow);
+    if (i < 36) assert.equal(reply.moved, undefined);
+    else {
+      assert.equal(reply.decision, "merge");
+      assert.equal(reply.moved.owner, first.owner);
+      assert.ok(reply.moved.generation > placed.generation);
+      assert.deepEqual(reply.accepted, []);
+    }
+  }
+  assert.equal((await send({ op: "counts" })).owners[2].seats, 0);
+  assert.deepEqual((await service.baseline(3)).accepted, []);
+  assert.equal((await service.baseline(1)).accepted[0].sequence, 1);
+});
+
+test("contract: delivery revision follows membership, not snapshot reads, reservations or lease extensions", () => {
+  const { send, wake, wait } = book();
+  const snap = () => send({ op: "snapshot" });
+  const empty = snap(), a = move(send(admit(1))), initial = snap();
+  assert.ok(empty.revision > 0 && initial.revision > empty.revision);
+  wait(1000);
+  const renew = () => send({ op: "renew", owner: a.owner, members: [a] });
+  assert.equal(renew().expiresAt, initial.members[0].expiresAt);
+  wake();
+  wait(14000);
+  assert.equal(renew().expiresAt, initial.members[0].expiresAt + 15000);
+  const again = snap();
+  assert.ok(again.epoch > initial.epoch);
+  assert.equal(again.revision, initial.revision);
+  const read = () => send({ ...a, op: "read" });
+  const { ticket } = send({ ...a, op: "reserve" });
+  const { ready } = send({ ...a, op: "prepare", ticket });
+  assert.equal(read().revision, initial.revision);
+  const next = send({ ...a, op: "commit", ready, ...final });
+  const committed = read().revision;
+  assert.ok(committed > initial.revision);
+  assert.equal(snap().members.length, 0);
+  const b = { ...a, ...next, op: "confirm" };
+  send(b);
+  const confirmed = snap().revision;
+  assert.ok(confirmed > committed);
+  send(b);
+  assert.equal(read().revision, confirmed);
+  send({ ...b, op: "hold" });
+  const held = snap().revision;
+  assert.ok(held > confirmed);
+  send({ ...b, op: "resume" });
+  const resumed = read().revision;
+  assert.ok(resumed > held);
+  wait(45000);
+  assert.ok(snap().revision > resumed);
+});
+
+test("regression: losing the freeze request still invalidates every old delivery plan before alarm recovery", async t => {
+  let now = 100000;
+  t.mock.method(Date, "now", () => now);
+  const h = pilot(true), a = move(await h.send(admit(1))), b = move(await h.send(admit(2)));
+  const before = await h.send({ op: "snapshot" });
+  const check = () => h.send({ ...b, op: "read" });
+  assert.equal((await check()).revision, before.revision);
+  h.drop("before-freeze");
+  assert.equal((await h.send({ ...a, op: "release" })).code, "recover");
+  const during = await check();
+  assert.ok(during.revision > before.revision);
+  assert.equal((await h.send({ op: "snapshot" })).revision, during.revision);
+  now += 1001;
+  await h.alarm();
+  const after = await h.send({ op: "snapshot" });
+  assert.equal(after.members.length, 1);
+  assert.equal((await check()).revision, after.revision);
+  now = b.expiresAt;
+  await h.alarm();
+  assert.ok((await h.send({ op: "snapshot" })).revision > after.revision);
+});
+
+// The page stops reconnecting on `replaced` and dials again on `stale` (src/js/net.js).
+test("regression: a seat that lapses with no answer from the directory closes with a reason the page retries", async t => {
+  let now = 1000, directory = "down";
+  t.mock.method(Date, "now", () => now);
+  const evictions = [], players = new Map();
+  const home = socketHome({
+    players,
+    saveAttachment() {},
+    evict(p, reason) { evictions.push([p.id, reason]); players.delete(p.id); },
+    env: { MOVEMENT_CONTROL: { async command({ seats }) {
+      if (directory === "down") throw new Error("simulated directory outage");
+      return { ok: true, accepted: directory === "refuse" ? [] : seats.map(s => s.id), expiresAt: now + 45000 };
+    } } }
+  });
+  const seat = id => {
+    const p = { id, seat: { id, until: now + 25000 } };
+    players.set(id, p);
+    home.changed(p);
+    return p;
+  };
+  seat(1);
+  seat(2);
+
+  // The directory is away and both seats are still alive: nobody leaves, and the home asks again in 2 s.
+  await home.tick();
+  assert.deepEqual(evictions, []);
+  assert.equal(home.deadline(), 3000);
+
+  // Twenty-five seconds without one answer. Both seats have lapsed. The sockets close, as today.
+  now = 26001;
+  await home.tick();
+  assert.deepEqual(evictions.map(([id]) => id), [1, 2]);
+  // The defect: this reads "replaced" today, which the page never recovers from.
+  assert.deepEqual(evictions, [[1, "stale"], [2, "stale"]]);
+
+  // An explicit refusal is still a replacement. This half passes before and after the patch.
+  directory = "refuse";
+  seat(3);
+  await home.tick();
+  assert.deepEqual(evictions.at(-1), [3, "replaced"]);
+
+  // A healthy answer evicts nobody.
+  directory = "up";
+  const kept = seat(4);
+  await home.tick();
+  assert.equal(evictions.length, 3);
+  assert.equal(kept.seat.until, now + 45000);
+});
+
+// The cases above build a new directory for every command and run its exclusive block inline, so they cannot
+// see an error leaving that block or anything the object keeps between commands.
+// One long-lived directory whose block reports any error that leaves it.
+function guarded(effects) {
+  let escaped = 0, refuseAlarm = false;
+  const contexts = new Map();
+  const ctx = name => {
+    if (!contexts.has(name)) contexts.set(name, { id: { name }, storage: storage(),
+      async blockConcurrencyWhile(fn) {
+        try { return await fn(); }
+        catch (error) { escaped++; throw error; }
+      } });
+    return contexts.get(name);
+  };
+  const env = { ENVIRONMENT: "staging", MOVEMENT_PILOT: "1", DENSITY_BALANCE: "1",
+    MOVEMENT_OWNERS: { getByName: name => new MovementOwner(ctx(name), env) } };
+  const c = ctx("outside-v1"), set = c.storage.setAlarm.bind(c.storage);
+  c.storage.setAlarm = async at => {
+    if (refuseAlarm) throw new Error("simulated storage failure");
+    return set(at);
+  };
+  class Directory extends MovementDirectory { static interactions = effects; }
+  const open = () => new Directory(c, env);
+  return { directory: open(), open, escaped: () => escaped, refuseAlarm(on) { refuseAlarm = on; } };
+}
+
+test("regression: a failed alarm write after a command never leaves the directory's block", async t => {
+  let now = 100000;
+  t.mock.method(Date, "now", () => now);
+  const h = guarded();
+  h.refuseAlarm(true);
+  // The command may answer `recover`. It must answer, and the object must survive.
+  const answer = await h.directory.command(admit(1));
+  assert.equal(typeof answer.ok, "boolean");
+  assert.equal(h.escaped(), 0);
+  h.refuseAlarm(false);
+  const counts = await h.directory.command({ op: "counts" });
+  assert.ok(counts.health.schedule >= 1, "and the failure is counted for the operator");
+  assert.equal(h.escaped(), 0);
+});
+
+test("regression: a throwing encounter sweep cannot stop lease expiry or reset the directory", async t => {
+  let now = 100000;
+  t.mock.method(Date, "now", () => now);
+  const h = guarded(() => ({ command: () => ({ ok: false }), deadline: () => Infinity,
+    sweep() { throw new Error("simulated encounter failure"); } }));
+  const a = await h.directory.command(admit(1));
+  assert.equal(a.state, "active");
+  now += 46000;
+  await h.directory.alarm();
+  assert.equal(h.escaped(), 0);
+  assert.equal((await h.directory.command({ ...a, session: admit(1).session, op: "read" })).code, "stale");
+  const counts = await h.directory.command({ op: "counts" });
+  assert.deepEqual([counts.health.effects, counts.health.alarms], [1, 0]);
+});
+
+test("regression: a lost owner extension stays uncertain and leaves a bounded renewal diagnosis", async t => {
+  const h = guarded();
+  const a = await h.directory.command(admit(1));
+  const request = { op: "renew", owner: a.owner, members: [{ ...a, session: admit(1).session }] };
+  const extend = MovementOwner.prototype.extend;
+  const mock = t.mock.method(MovementOwner.prototype, "extend", async function (...args) {
+    await extend.apply(this, args);
+    throw Object.assign(new Error("Network connection lost: synthetic-private-detail"), { retryable: true });
+  });
+  assert.deepEqual(await h.directory.command(request), { ok: false, code: "recover" });
+  assert.equal(mock.mock.callCount(), 1);
+  const counts = () => h.directory.command({ op: "counts" });
+  const fault = (await counts()).health.renewal;
+  assert.equal((await counts()).health.caught, 1);
+  assert.ok(fault.at > 0);
+  assert.deepEqual(fault, { at: fault.at, step: "extend", reason: "network", remote: false, retryable: true });
+  mock.mock.restore();
+  assert.deepEqual((await h.directory.command(request)).accepted, [a.id]);
+  assert.deepEqual((await counts()).health.renewal, fault);
+  assert.equal(h.escaped(), 0);
+});
+
+test("regression: a directory rejection retains its fixed reason and never borrows the previous renewal step", async t => {
+  const h = guarded();
+  const a = await h.directory.command(admit(1));
+  const q = { op: "renew", owner: a.owner, members: [{ ...a, session: admit(1).session }] };
+  let failure;
+  const renew = MovementBook.prototype.renew;
+  t.mock.method(MovementBook.prototype, "renew", function (...args) {
+    if (failure) throw failure;
+    return renew.apply(this, args);
+  });
+  for (const [message, reason] of [["code has been updated", "deploy"], ["transient issue", "transient"],
+    ["canceled", "cancel"], ["will never generate", "never"], ["disposed", "dispose"], ["timed out", "timeout"],
+    ["memory limit", "memory"], ["storage timeout", "timeout"], ["SQLite", "storage"], ["serialize", "clone"],
+    ["queued", "overload"], ["disconnected", "disconnect"], [null, "range"]]) {
+    const directory = h.open();
+    failure = null;
+    assert.deepEqual((await directory.command(q)).accepted, [a.id]);
+    failure = message ? new Error(message) : new RangeError();
+    assert.equal((await directory.command(q)).code, "recover");
+    const { renewal } = (await directory.command({ op: "counts" })).health;
+    assert.deepEqual([renewal.step, renewal.reason], ["book", reason]);
+  }
+  assert.equal(h.escaped(), 0);
+});
+
+test("contract: counts tells a restarted directory from a clean one", async t => {
+  let now = 100000;
+  t.mock.method(Date, "now", () => now);
+  const h = guarded();
+  await h.directory.command(admit(1));
+  const first = (await h.directory.command({ op: "counts" })).health;
+  assert.deepEqual([first.since, first.commands], [100000, 1]);
+  // The same storage under a new object: memory is gone, and the start time says so.
+  now += 5000;
+  const second = (await h.open().command({ op: "counts" })).health;
+  assert.deepEqual([second.since, second.commands], [105000, 0]);
+});

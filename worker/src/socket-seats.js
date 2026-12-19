@@ -1,0 +1,169 @@
+// Private placement ledger. The socket's home is stable across movement-owner changes.
+// Every socket including a spectator or a returning traveller occupies one admission seat.
+// A disappearing edge cannot pin a seat permanently. Never expose the lease key to a page.
+import { HOMES, SEATS, SOFT, place } from "./partition-policy.js";
+import { homeName, venueName } from "./socket-home.js";
+
+const LIFE = 45000, OPEN = 15000;
+const valid = n => Number.isSafeInteger(n) && n > 0;
+const no = code => ({ ok: false, code });
+
+export class SocketSeats {
+  constructor(storage, homeLimit = HOMES) {
+    this.homeLimit = homeLimit;
+    this.storage = storage;
+    storage.sql.exec(`create table if not exists socket_home (
+      id integer primary key, home integer not null, token text not null,
+      login text not null, display text not null, until integer not null)`);
+    storage.sql.exec("create index if not exists socket_deadline on socket_home(until)");
+    // A pre-travel lease remains at its original numbered home until its
+    // first successful handoff. No migration of a live connection is needed.
+    const columns = storage.sql.exec("pragma table_info(socket_home)").toArray();
+    if (!columns.some(c => c.name === "source")) storage.sql.exec("alter table socket_home add column source text");
+    if (!columns.some(c => c.name === "revision")) storage.sql.exec("alter table socket_home add column revision integer not null default 0");
+    if (!columns.some(c => c.name === "anchor")) storage.sql.exec("alter table socket_home add column anchor text");
+    storage.sql.exec(`create table if not exists hub_home (
+      home integer primary key, id integer not null, roster text not null, viewers integer not null,
+      crew integer not null, props integer not null, epoch text, until integer not null)`);
+  }
+
+  sweep(now, book) {
+    const sql = this.storage.sql;
+    // Never make a previous socket's still-live movement visible under a new home.
+    if (sql.exec(`delete from member where id in (select id from socket_home where until<=?)
+        returning id`, now).toArray().length) book.changed();
+    sql.exec("delete from socket_home where until<=?", now);
+    sql.exec("delete from hub_home where until<=?", now);
+  }
+
+  // One candidate per active socket home. Only the reporting home can
+  // obtain or extend the host lease. Peers cannot renew an absent host.
+  hub(q, now) {
+    const sql = this.storage.sql;
+    if (!valid(q.home) || q.home > HOMES) return no("home");
+    if (!q.id) {
+      sql.exec("delete from hub_home where home=?", q.home);
+      return { ok: true, id: 0 };
+    }
+    if (!valid(q.id) || typeof q.key !== "string" || typeof q.term !== "string" || typeof q.followsCrew !== "boolean" ||
+        q.term.length !== 36 || typeof q.roster !== "string" ||
+        q.roster && !/^[a-f0-9]{64}$/.test(q.roster) || !valid(q.viewers) || q.viewers > SEATS ||
+        ![q.crew, q.props].every(n => Number.isInteger(n) && n >= 0 && n <= q.viewers)) return no("candidate");
+    const seat = sql.exec("select until from socket_home where id=? and home=? and token=? and revision=? and (source is null or source=?)",
+      q.id, q.home, q.key, q.revision ?? 0, homeName(q.home)).toArray()[0];
+    if (!seat) return no("stale");
+    const prior = sql.exec("select * from hub_home where epoch is not null").toArray()[0];
+    const epoch = prior && prior.home !== q.home ? null :
+      prior?.id === q.id && prior.roster === q.roster && prior.epoch.startsWith(q.term) ?
+        prior.epoch : q.term + crypto.randomUUID();
+    const until = Math.min(now + 9000, seat.until);
+    const crew = q.crew - (epoch && q.followsCrew ? 1 : 0);
+    if (crew < 0) return no("candidate");
+    sql.exec("insert or replace into hub_home values (?,?,?,?,?,?,?,?)",
+      q.home, q.id, q.roster, q.viewers, crew, q.props, epoch, until);
+    const host = epoch ? { id: q.id, home: q.home, epoch, until, roster: q.roster } : prior;
+    if (q.roster !== host.roster) return { ok: true, id: 0 };
+    const homes = sql.exec("select home,viewers,crew,props from hub_home where roster=?", q.roster).toArray();
+    return { ok: true, id: host.id, home: host.home, epoch: host.epoch, until: host.until, homes };
+  }
+
+  command(q, book, now) {
+    return this.storage.transactionSync(() => {
+      const sql = this.storage.sql;
+      this.sweep(now, book);
+      if (q.op === "socketHub") return this.hub(q, now);
+      if (q.op === "socketRenew") {
+        if (!Array.isArray(q.seats) || q.seats.length > SEATS) return no("batch");
+        const accepted = [];
+        for (const s of q.seats) {
+          if (!valid(s?.id) || !valid(s.home) || typeof s.key !== "string") continue;
+          const rows = sql.exec("update socket_home set until=? where id=? and home=? and token=? and revision=? returning id",
+            now + LIFE, s.id, s.home, s.key, s.revision ?? 0).toArray();
+          if (rows.length) accepted.push(s.id);
+        }
+        return { ok: true, accepted, expiresAt: now + LIFE };
+      }
+      if (q.op !== "socketCounts" && !valid(q.id)) return no("identity");
+      // Save the departing island Room's accepted pose and fuel. A
+      // delayed write cannot move a visitor after a subsequent crossing.
+      if (q.op === "socketAnchor") {
+        const name = homeName(q.home), a = q.anchor;
+        if (!name || typeof q.key !== "string" || !Number.isSafeInteger(q.revision) ||
+            !Array.isArray(a) || a.length !== 4 && a.length !== 7 || !a.every(Number.isFinite) ||
+            a.length === 7 && (a[4] < 0 || a[4] > 1 || a[5] !== 0 && a[5] !== 1 || !Number.isSafeInteger(a[6]) || a[6] < 0) ||
+            Math.abs(a[0]) > 360 || Math.abs(a[2]) > 360 || a[1] < -130 || a[1] > 100 || Math.abs(a[3]) > 3.142) return no("anchor");
+        const saved = sql.exec("update socket_home set anchor=? where id=? and home=? and token=? and revision=? and (source is null or source=?) returning id",
+          JSON.stringify(a), q.id, q.home, q.key, q.revision, name).toArray();
+        return saved.length ? { ok: true } : no("stale");
+      }
+      if (q.op === "socketVerify" || q.op === "socketMove") {
+        if (!homeName(q.home) || typeof q.key !== "string") return no("stale");
+        const row = sql.exec("select source,revision,anchor from socket_home where id=? and home=? and token=?",
+          q.id, q.home, q.key).toArray()[0];
+        if (!row) return no("stale");
+        let source = row.source || homeName(q.home), revision = row.revision;
+        if (q.op === "socketMove") {
+          if (source !== q.source || revision !== q.revision ||
+              q.destination !== homeName(q.home) && !venueName(q.destination)) return no("stale");
+          source = q.destination;
+          revision++;
+          if (source !== homeName(q.home)) {
+            sql.exec("delete from hub_home where id=?", q.id);
+            if (sql.exec("delete from member where id=? returning id", q.id).toArray().length) book.changed();
+            sql.exec("delete from repair where id=?", q.id);
+          }
+        }
+        sql.exec("update socket_home set until=?,source=?,revision=? where id=?", now + LIFE, source, revision, q.id);
+        if (q.op === "socketMove" && source === homeName(q.home) && row.anchor)
+          return { ok: true, source, revision, expiresAt: now + LIFE, anchor: JSON.parse(row.anchor) };
+        return { ok: true, source, revision, expiresAt: now + LIFE };
+      }
+      if (q.op === "socketRevoke" || q.op === "socketRename") {
+        if (q.op === "socketRename" && (typeof q.display !== "string" || q.display.length > 128)) return no("identity");
+        const row = q.op === "socketRevoke" ?
+          sql.exec("delete from socket_home where id=? returning home", q.id).toArray()[0] :
+          sql.exec("update socket_home set display=? where id=? returning home", q.display, q.id).toArray()[0];
+        if (!row) return no("stale");
+        if (q.op === "socketRevoke") {
+          sql.exec("delete from hub_home where id=?", q.id);
+          sql.exec("delete from member where id=?", q.id);
+          sql.exec("delete from repair where id=?", q.id);
+        }
+        book.changed();
+        return { ok: true, home: row.home };
+      }
+      if (q.op === "socketLookup" || q.op === "socketRoute") {
+        const old = sql.exec("select * from socket_home where id=?", q.id).toArray()[0];
+        if (q.op === "socketLookup") return old ? { ok: true, home: old.home, source: old.source || homeName(old.home) } : no("stale");
+        if (typeof q.login !== "string" || !q.login.length || q.login.length > 64 ||
+            typeof q.display !== "string" || q.display.length > 128) return no("identity");
+        if (old) {
+          if (old.login !== q.login || old.display !== q.display) {
+            sql.exec("update socket_home set login=?,display=? where id=?", q.login, q.display, q.id);
+            book.changed();
+          }
+          return { ok: true, home: old.home, key: old.token };
+        }
+        if (q.drain || !book.balance) return no("drain");
+      } else if (q.op !== "socketCounts") return no("operation");
+
+      const pool = Array.from({ length: HOMES }, (_, i) => ({ owner: i + 1, seats: 0 }));
+      let total = 0;
+      for (const r of sql.exec("select home,count(*) as n from socket_home group by home")) {
+        pool[r.home - 1].seats = r.n;
+        total += r.n;
+      }
+      if (q.op === "socketCounts") return { ok: true, total, homes: pool.map(p => ({ home: p.owner, seats: p.seats })) };
+      if (total >= 1000) return no("full");
+      const loads = book.balance.loads(now);
+      const candidates = pool.filter(p => p.owner <= this.homeLimit && loads.get(p.owner)?.decision !== "divert");
+      const open = candidates.filter(p => p.owner <= 2 || p.seats);
+      const spare = candidates.find(p => !p.seats);
+      const home = spare && !open.some(p => p.seats < SOFT) ? spare.owner : place(open);
+      if (!home) return no("full");
+      const key = crypto.randomUUID();
+      sql.exec("insert into socket_home(id,home,token,login,display,until) values (?,?,?,?,?,?)", q.id, home, key, q.login, q.display, now + OPEN);
+      return { ok: true, home, key };
+    });
+  }
+}

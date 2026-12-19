@@ -5,6 +5,8 @@ import { compileFunction } from "node:vm";
 import * as cookies from "../src/cookies.js";
 import * as crypto from "../src/crypto.js";
 import * as db from "../src/db.js";
+import * as socketRoutes from "../src/socket-home.js";
+import * as worldHomes from "../src/world-homes.js";
 import * as highscoreStore from "../src/highscore-store.js";
 import { createContributorLookup, createOwnedCharacterLookup, excludedContributor, LOGIN, oogatron } from "../src/contributor-policy.js";
 import { turnConfigured } from "../src/sfu.js";
@@ -48,6 +50,7 @@ anthropic = class { constructor() { throw new Error("Unexpected Claude call"); }
   const joining = load("open-joining", { ...access, oogatron }, ["openJoining", "accountDecision", "PAUSES", "paused", "publishingBlocked"]);
   const http = load("http", { ...cookies, ...db, ...joining }, ["json", "text", "redirect", "fromSite", "safeNext",
     "clientIp", "allowed", "sessionToken", "getSessionFromRequest", "getSessionForRemoval", "readBody", "serviceSession", "asPlayer", "asWatcher"]);
+  Object.assign(http, socketRoutes, worldHomes);
   const app = load("character-app", {}, ["appConfigured", "branchOf", "installUrl", "readFile", "repositoryToken", "writeFile"]);
   const repos = load("character-repos", { ...http, ...app, ...joining, CAST_ROWS: cast }, ["handleCharacterRepos", "characterReposEnabled", "syncOnVisit", "dropRenamed", "dropFiles", "publishedDigests", "forgetFiles", "announce", "withdrawAll"]);
   const auth = load("auth", { ...cookies, ...crypto, ...db, ...http, ...joining, ...repos, revokeChats, fetch: fetcher }, ["handleAuth"]);

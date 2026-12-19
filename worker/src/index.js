@@ -6,6 +6,7 @@
 // recordings under /media/lectures/* from R2 (lecture-audio.js), and the staged pictures under /art/*, kept a year (art-assets.js). Only those paths run this code (`run_worker_first` in wrangler.<env>.jsonc); every other path is
 // served straight from _site.
 
+import { multiplayerRuntime } from "./multiplayer-runtime.js";
 import { handleAvatar } from "./avatar.js";
 import { handleCharacterCatalog } from "./character-catalog-http.js";
 import { handleCharacterPortrait } from "./character-portraits.js";
@@ -30,6 +31,7 @@ import { allowed, asPlayer, asWatcher, clientIp, fromSite, getSessionForRemoval,
 import { handlePoker } from "./poker.js";
 import { handleTess, pruneTess } from "./tess.js";
 import { handleWorld, handleWorldLive } from "./world.js";
+import { routeUpgrade, accountRoom, splitIsland, openVenues, voiceVenue } from "./socket-home.js";
 import { handleTotems } from "./totems.js";
 import { handleRepoTotems } from "./repo-totems.js";
 import { GAME_KINDS, gameName } from "./games.js";
@@ -52,8 +54,6 @@ export { Audience } from "./audience.js";
 // Hosted chats (docs/ooga-chat-hosts.md): the directory of live chats; each chat is an Audience object of its own.
 export { ChatDirectory } from "./chat-directory.js";
 
-const ROOM_NAME = "island";
-
 // Identity is decided here, once, from the session; the room trusts only the headers set below.
 const handleRoom = async (request, env, ctx) => {
   if (request.headers.get("upgrade") !== "websocket") return text("Expected WebSocket", 426);
@@ -65,9 +65,18 @@ const handleRoom = async (request, env, ctx) => {
     inspectEdge(env, ctx, "limited", found.player, { which: "room" });
     return text("Too many reconnects", 429);
   }
-  // The island orders upgrades by account and forwards aquarium upgrades intact.
-  return env.ROOM.getByName(ROOM_NAME).fetch(asPlayer(request, found,
-    env.EQUIPMENT_ENABLED === "1" ? { "x-player-equipment-session": found.session.token_hash } : null));
+  // Only the authenticated account selects a stable socket home. A failed
+  // placement must never create an independent connection on the legacy Room.
+  if (splitIsland(env)) {
+    const query = new URL(request.url).searchParams;
+    const dest = query.get("room");
+    if ((query.get("zone") === "emberden-aquarium" || dest) && (env.DESTINATION_ADMISSION !== "1" ||
+        dest && !openVenues(env).includes(dest))) return text("Destination unavailable", 503);
+  }
+  const route = await routeUpgrade(env, found.player);
+  if (!route.name) return text(route.code === "full" ? "Island full" : "Admission unavailable", 503);
+  if (env.EQUIPMENT_ENABLED === "1") route.headers["x-player-equipment-session"] = found.session.token_hash;
+  return env.ROOM.getByName(route.name).fetch(asPlayer(request, found, route.headers));
 };
 
 // A hosted game's socket, `/game/<kind>/<venue>` (game-host.js): only a game and venue the registry names (games.js)
@@ -115,14 +124,17 @@ const handleVoice = async (request, env, url, ctx) => {
     inspectEdge(env, ctx, "limited", found.player, { which: ice ? "voice-ice" : "voice" });
     return text("Too many voice requests", 429);
   }
-  // Read here, and bounded, so a huge body can never reach the island's only room.
-  const body = await readBody(request, VOICE_BODY_MAX);
+  // Large receive answers carry one media section per negotiated track.
+  const wide = op === "renegotiate" && multiplayerRuntime(env) && env.VOICE_WIDE === "1";
+  const body = await readBody(request, wide ? 2 * 1024 * 1024 : VOICE_BODY_MAX);
   if (body === null) return text("Too large", 413);
   const headers = new Headers({ "content-type": "application/json", "x-player-id": String(found.player.id) });
   headers.set("x-room-token", request.headers.get("x-room-token") || "");
   // Keep delayed cleanup on the issuing object. It verifies the entire token against the signed-in player.
-  const aquarium = headers.get("x-room-token").startsWith("aquarium:");
-  return env.ROOM.getByName(aquarium ? "emberden-aquarium" : ROOM_NAME).fetch(new Request(new URL(`/voice/${op}`, url), { method: "POST", headers, body }));
+  const token = headers.get("x-room-token");
+  const name = voiceVenue(env, token) || await accountRoom(env, found.player.id, false, true);
+  if (!name) return text("Connection unavailable", 409);
+  return env.ROOM.getByName(name).fetch(new Request(new URL(`/voice/${op}`, url), { method: "POST", headers, body }));
 };
 
 export default {

@@ -15,6 +15,7 @@
 // (immutable), and the island room tells every live page of a change, which swaps that Ooga in place (character-live.js).
 
 import { characterNotice, pushNoticeToRoom, retainNoticeStatements } from "./review-notices.js";
+import { occupiedRooms } from "./world-homes.js";
 import "../../src/js/character-baked.js";
 import CAST_ROWS from "./characters.gen.json" with { type: "json" };
 import { allowed, clientIp, fromSite, getSessionFromRequest, json, readBody } from "./http.js";
@@ -151,7 +152,8 @@ export const checkCharacter = (text, handle, login, open = false) => {
 
 const tellRoom = (env, changes) => {
   if (!changes.length || !env.ROOM) return Promise.resolve();
-  return Promise.allSettled(["island", "emberden-aquarium"].map(async name => env.ROOM.getByName(name).charactersPublished(changes)));
+  return occupiedRooms(env).then(names => Promise.allSettled(names.map(async name =>
+    env.ROOM.getByName(name).charactersPublished(changes)))).catch(() => []);
 };
 
 // Every published character of an account back to the island's own copy (a repository gone, private or no longer theirs).
