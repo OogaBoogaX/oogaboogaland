@@ -164,7 +164,10 @@ export class MotionControl extends WorkerEntrypoint {
     if (!batch.ok) return refuse("input");
     const result = await record(peer(this.env, owner).publish(epoch, batch));
     // The authority can commit even if delivery needs a new graph.
-    return { ...result, inputBatches: batch.accepted.length ? 1 : 0, frameWrites: batch.frameWrites };
+    // The home consumes only the winning receipt. A matching durable frame
+    // confirms the original write even when its reply is still in flight.
+    const frameWrites = batch.confirmedPriorWrite && batch.frameWrites === 0 ? 1 : batch.frameWrites;
+    return { ...result, inputBatches: batch.accepted.length ? 1 : 0, frameWrites };
   }
 
   async pick(epoch, key, position) {

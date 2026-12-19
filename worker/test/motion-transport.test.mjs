@@ -161,7 +161,9 @@ test("regression: a delayed identical input gets its publication receipt without
   const write = t.mock.method(directory, "input");
   assert.equal((await control.input(1, epoch, [move])).accepted, 1);
   await until(() => a.stats().transport.replies === 1);
+  write.mock.mockImplementationOnce(() => ({ ...batch([move]), frameWrites: 0, confirmedPriorWrite: true }));
   const copy = await control.input(1, epoch, [{ ...move }]);
+  assert.deepEqual([copy.inputBatches, copy.frameWrites], [1, 1]);
   assert.equal(copy.accepted, 1);
   assert.equal(write.mock.calls[1].arguments[2], true);
   assert.equal(a.stats().transport.batches, 1);
