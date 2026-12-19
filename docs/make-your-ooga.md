@@ -351,9 +351,9 @@ comments you need kept (the bundle rewrites the file from its data).
   - `eyeGlow` from 0 to 1, with `eyeColor`, for eyes that shine;
   - true or false: `bald`, `hairless`, `cleanShaven`, `noBrow`, `wideEyes`, `noPupils`;
   - `portrait` (`min` and `max` corners), which only frames the face icon;
-  - `signatureKey`: `"c"` (the default), `"b"`, `"k"`, `"o"`, `"u"` or `"z"`, the key that plays the
-    Ooga's signature move, if it has one (a second form, a gas mask's ₿ puff, a second colourway, nunchaku). Every
-    player nearby sees the move.
+  - `signatureKey` is optional. An Ooga with a signature move uses **B** by default. To choose a key,
+    set it to `"b"`, `"c"`, `"k"`, `"o"`, `"u"` or `"z"`. 2140data keeps **C**. Nearby players see the
+    move, such as a second form, a gas mask's ₿ puff, a colour change or a nunchaku twirl.
 - `voice` is `poke` and 1 to 24 `idle` lines, plain text, 160 characters at most.
 
 `cigarette`, `gasMask`, `stoneAxe`, `skater` and `pumpkin` are also accepted as true or

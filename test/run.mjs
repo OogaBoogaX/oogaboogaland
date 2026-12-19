@@ -64830,6 +64830,15 @@ const unitChecks = async () => {
   maxisChecks(BL);
   hammockSidewaysChecks(BL);
   if(ARGS.includes("maxis-unit"))return;
+  // Regression: the old C default left B silent for Oogas without a signatureKey.
+  {
+    const { signatureMatch } = BL.crew, B = { key: "B" }, C = { key: "c" };
+    const mask = { traits: { gasMask: true } }, tint = { traits: { name: "2140data" }, tint: true };
+    const custom = { traits: { power: 2, signatureKey: "k" } };
+    record("Signature keys default to B, preserve 2140data's C and respect a character's choice",
+      signatureMatch(B, mask) && !signatureMatch(C, mask) && signatureMatch(C, tint) && !signatureMatch(B, tint)
+      && signatureMatch({ key: "k" }, custom) && !signatureMatch(B, custom) && !signatureMatch(B, { traits: {} }));
+  }
   frameV2Checks(BL);
   petChecks(BL);
   rulersChecks(BL);

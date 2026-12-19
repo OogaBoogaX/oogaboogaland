@@ -1334,10 +1334,13 @@
   let longLegs = false;
   const stretches = cave => appleRig(cave) && !!cave.parts.shinR && !cave.traits.power;
   const SIGNATURES = Object.freeze({ legs: "Grow or shorten legs", power: "Power up or down", puff: "Puff a ₿ from your mask", tint: "Change colourway", twirl: "Twirl nunchaku" });
-  // Its key is C unless the character's `look.signatureKey` names another of the letters nothing else takes on foot
-  // (the character schema allows the same ones).
-  const SIGNATURE_KEYS = Object.freeze(["c", "b", "k", "o", "u", "z"]);
-  const signatureKey = (cave) => SIGNATURE_KEYS.includes(cave?.traits.signatureKey) ? cave.traits.signatureKey : "c";
+  // A character's look.signatureKey wins. 2140data chose C while it was the default, so its file omits the key.
+  const SIGNATURE_KEYS = Object.freeze(["b", "c", "k", "o", "u", "z"]);
+  const signatureKey = (cave) => {
+    const traits = cave?.traits;
+    if (SIGNATURE_KEYS.includes(traits?.signatureKey)) return traits.signatureKey;
+    return traits?.name === "2140data" ? "c" : "b";
+  };
   const signatureMatch = (e, cave) => !e.metaKey && !e.ctrlKey && !e.altKey && !!signatureOf(cave) && e.key.toLowerCase() === signatureKey(cave);
   const signatureOf = (cave) => !cave ? null : stretches(cave) ? "legs" : cave.traits.power ? "power" : cave.traits.gasMask ? "puff" : cave.tint ? "tint" : cave.traits.nunchaku ? "twirl" : null;
   // A sleeper is never powered up: its head would not fit the bed.
@@ -5323,8 +5326,7 @@
       cave.twirlUntil = elapsed + seconds;
       return true;
     };
-    // B puffs the Bitcoin mark from a gas mask now (bitcoin-smoke.js `cue`) rather than at its next turn, unless one
-    // is already in the air. Only this page sees it: every bit of the pose's visual flags is taken (64 is the poker peek).
+    // Cue the mask's Bitcoin mark between regular breaths unless one is already in the air.
     const puff = (cave = player) => !!cave && !!cave.traits.gasMask && cave.state !== "sleeping" && !!cave.maskBreath?.cue();
     // The signature key plays the driven Ooga's signature (`signatureOf`); a puff is counted so other pages play it too.
     const signature = (cave = player) => {
