@@ -5,8 +5,9 @@
 // the group the bridge stays on); its angle comes from the clock (the room's where there is one), so every page shows
 // it at the same angle and other players stand where they do. `spin()`, called before the hub's solids are synced,
 // sets the angle and says how far it turned since the last frame; `carry(position, feet)` turns a body standing on or
-// over the island with it, as a turntable takes what stands on it. The pick targets turn with it on a pivot of their
-// own, kept off the scene graph. `?debug=1&repospin=0` holds it still.
+// over the island with it, as a turntable takes what stands on it, and says how far (0 off the island), for the hub to
+// turn its heading. The pick targets turn with it on a pivot of their own, kept off the scene graph.
+// `?debug=1&repospin=0` holds it still.
 //
 // Idle work (`requestIdleCallback`, or short timeouts where a browser has none), a little at a time and never while
 // the page is hidden: first every chunk at its `distant` detail with its runes and eyes (about a hundred
@@ -420,14 +421,16 @@
       return turned;
     };
     // Turns a body on or over the island (inside its edge, its feet from a little under the top to well over the
-    // tallest totem) about the island's middle by the last turn, as the ground under it turned.
+    // tallest totem) about the island's middle by the last turn, as the ground under it turned; returns that turn, 0 for
+    // a body it left alone.
     const carry = (p, feet) => {
-      if (!turned) return;
+      if (!turned) return 0;
       const dx = p.x - spot.x, dz = p.z - spot.z;
-      if (dx * dx + dz * dz > M.ISLE.R * M.ISLE.R || feet < spot.y - 1 || feet > spot.y + 12) return;
+      if (dx * dx + dz * dz > M.ISLE.R * M.ISLE.R || feet < spot.y - 1 || feet > spot.y + 12) return 0;
       const c = Math.cos(turned), s = Math.sin(turned);
       p.x = spot.x + dx * c + dz * s;
       p.z = spot.z - dx * s + dz * c;
+      return turned;
     };
 
     // Staggered updrafts, seeded by the repository so lighting another pole never moves these sparks.
