@@ -40,7 +40,7 @@ async function placement(env, run) {
   const active = routing.homes.filter(h => h.seats);
   const rows = await Promise.all(active.map(({ home }) => env.ROOMS.getByName("island:" + home).fixtureView(run)));
   const slots = new Set(), owners = new Set(), faults = [];
-  let failures = 0, excess = 0, outside = 0, moving = 0, duplicates = 0, inspected = 0, inner = 0, outer = 0;
+  let failures = 0, excess = 0, outside = 0, moving = 0, duplicates = 0, inspected = 0, inner = 0, outer = 0, poses = 0;
   for (const [i, view] of rows.entries()) {
     const { home, seats } = active[i];
     if (!view?.partitioned || view.run !== run || view.owner !== home || !count(view.at) ||
@@ -70,6 +70,7 @@ async function placement(env, run) {
       if (!count(row.slot) || row.slot >= 100 || row.held || typeof row.outside !== "boolean") throw new Error("Bad seat");
       if (slots.has(row.slot)) duplicates++;
       slots.add(row.slot);
+      poses += row.poses;
       if (!row.outside) continue;
       outside++;
       if (row.movementOwner !== null) {
@@ -90,7 +91,7 @@ async function placement(env, run) {
   faults.sort((a, b) => a.firstAt - b.firstAt || a.home - b.home);
   return { players: slots.size, homes: active.length, owners: owners.size, inspect: inspected > 0,
     outside, moving, inner, outer, duplicates, excess, assigned, tracked, stage, failures, faults, repairs: movement.balancing.repairs,
-    notified, served, homeStarted, directoryStarted: health.since, directorySlowest: health.slowest,
+    notified, served, poses, homeStarted, directoryStarted: health.since, directorySlowest: health.slowest,
     directoryFaults: health.schedule + health.effects + health.alarms };
 }
 

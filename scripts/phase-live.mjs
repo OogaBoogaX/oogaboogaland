@@ -309,7 +309,7 @@ export function liveHost(link, input, review, warn) {
   const profile = structuredClone(input);
   const { protocol, media, budget, evidence } = profile;
   const devices = fleet(link);
-  let spec, bytes = 0, streaming = false, started = null;
+  let spec, bytes = 0, streaming = false, started = null, moved = -1;
   const browser = { async step(run, action, config) {
     const reply = await link.m.browser.step(run, action, config);
     if (action === "begin") streaming = reply?.result === true;
@@ -356,7 +356,7 @@ export function liveHost(link, input, review, warn) {
       const a = current(p, run, start, end, "protocol"), b = current(m, link.media, start, end, "media");
       check(p.at >= requested && m.at >= requested && end - start <= 5000 &&
         ["players", "homes", "owners", "outside", "moving", "inner", "outer", "duplicates", "excess",
-          "failures", "repairs", "assigned", "tracked", "notified", "served", "homeStarted", "directoryStarted",
+          "failures", "repairs", "assigned", "tracked", "notified", "served", "poses", "homeStarted", "directoryStarted",
           "directorySlowest", "directoryFaults"].every(k => valid(a[k])) && typeof a.inspect === "boolean" &&
         (a.failures ? /^(reconcile|renew|topology|input|view|resync|batches|picks|mixed)$/.test(a.stage) : a.stage === "none") &&
         a.inner + a.outer === a.moving && a.moving <= a.outside && a.outside <= a.players &&
@@ -366,6 +366,10 @@ export function liveHost(link, input, review, warn) {
       if (holding && started) check(a.directoryStarted === started.directory && a.homeStarted <= started.home,
         "Restarted " + (a.directoryStarted !== started.directory ? "directory" : "home") + " during hold");
       started = { directory: a.directoryStarted, home: a.homeStarted };
+      // A player counts as moving after one accepted pose. A hold keeps moving:
+      // the poses its homes have accepted rise in every window.
+      const was = moved, stalled = holding && a.poses <= was;
+      moved = a.poses;
       const observed = { upgrades: 0, received: 0 };
       for (const row of rows) {
         check(valid(row.frames) && valid(row.opened), "Missing generator counters");
@@ -397,6 +401,8 @@ export function liveHost(link, input, review, warn) {
         " players=" + a.players + " outside=" + a.outside + " moving=" + a.moving +
         " inner=" + a.inner + " outer=" + a.outer + " owners=" + a.owners +
         " active=" + a.assigned + " tracked=" + a.tracked + " stage=" + a.stage + " streaming=" + streaming);
+      // A hazard explains more than its effect, and ends the same window.
+      check(!stalled || Object.values(hazards).some(Boolean), "Movement stalled poses=" + a.poses + " was=" + was);
       return { readings, end, hazards, placement: { ...a, at: p.at, run, ready, layout: ready ? spec.layout : null } };
     }
   };

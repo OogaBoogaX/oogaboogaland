@@ -96,7 +96,7 @@ test("contract: only the correct private key can operate its assigned lane", asy
     return { run, owner, at: Date.now(), partitioned: !broken, inspected: false,
       exhausted, motion: { failures: 1, tracked: 1, notified: 1, served: 4, since: 20 + owner,
         firstStage: "input", firstReason: "timeout", firstAt: owner === early ? 30 : 40, failureStage: owner === 1 ? "renew" : "view" },
-      rows: [{ slot: owner - 1, outside: true, movementOwner: null }] };
+      rows: [{ slot: owner - 1, outside: true, movementOwner: null, poses: 4 + owner }] };
   } }) };
   const inspect = () => controls.fetch(new Request("https://private.invalid/protocol", { method: "POST",
     headers: { authorization: "Bearer " + reader, "content-type": "application/json" },
@@ -105,8 +105,8 @@ test("contract: only the correct private key can operate its assigned lane", asy
   assert.deepEqual([counters.assigned, counters.tracked, counters.owners, counters.stage], [2, 2, 0, "mixed"]);
   assert.deepEqual(calls, ["status", "start", "status"]);
   assert.deepEqual(counters.faults[0], { home: 1, firstStage: "input", firstReason: "timeout", firstAt: 30, latest: "renew", count: 1 });
-  assert.deepEqual([counters.notified, counters.served, counters.homeStarted, counters.directoryStarted,
-    counters.directorySlowest, counters.directoryFaults], [2, 8, 22, 5, 7, 0]);
+  assert.deepEqual([counters.notified, counters.served, counters.poses, counters.homeStarted, counters.directoryStarted,
+    counters.directorySlowest, counters.directoryFaults], [2, 8, 11, 22, 5, 7, 0]);
   exhausted = "picks";
   assert.equal((await (await inspect()).json()).result.counters.stage, "picks");
   env.ENVIRONMENT = "production";
@@ -131,14 +131,16 @@ test("rule: live observations require paired guards, a reviewed ledger and measu
   const spec = { receivers: 4, radius: 5, layout: "packed", players: 16 };
   const observed = { players: 16, homes: 1, owners: 1, outside: 16, moving: 16, inner: 14, outer: 2,
     inspect: false, duplicates: 0, excess: 0, failures: 0, repairs: 0, assigned: 16, tracked: 16, stage: "none",
-    notified: 16, served: 0, homeStarted: 1, directoryStarted: 1, directorySlowest: 0, directoryFaults: 0 };
+    notified: 16, served: 0, poses: 16, homeStarted: 1, directoryStarted: 1, directorySlowest: 0, directoryFaults: 0 };
   const inventory = { sessions: 6, tracks: 8, unknown: 0 };
   const side = (run, counters) => ({ run, at: now, counters,
     state: { plan: { run }, reason: null, heartbeatUntil: now + 1000, actual: { micros: 1 },
       reserved: { micros: 1 }, monitor: { samples: 1, at: start } },
     guard: { run, until: now + 1000, attempts: 0, cleanupPending: false, lastCostMs: start } });
   const p = side(protocol, observed), m = side(media, inventory);
-  const link = { protocol, media, setLimit: n => assert.equal(n, 1000), requests: () => 8, p: { inspect: () => p },
+  let walking = true;
+  const link = { protocol, media, setLimit: n => assert.equal(n, 1000), requests: () => 8,
+    p: { inspect() { if (walking) observed.poses += 16; return p; } },
     m: { inspect: () => m, browser: { step: (_, action) => ({ result: action === "begin" ||
       { ...inventory, rtpBytes: 654 } }) } }, probe: () => ({ authenticatedMachines: 2, controlKey: true }) };
   const profile = { budget: { maximum: { workerRequests: 1000, mediaBytes: 800 } }, protocol: { plan: { run: protocol, machines: 1,
@@ -200,6 +202,19 @@ test("rule: live observations require paired guards, a reviewed ledger and measu
   const report = await sample();
   assert.deepEqual(report.readings.map(r => r.observed), [{ upgrades: 16, received: 12 },
     { mediaBytes: 654 }, { workerRequests: 8 }]);
+  // regression: one pose accepted long ago kept every player "moving". A hold whose
+  // homes accept none between two windows has stalled, whatever its layout shows.
+  walking = false;
+  await assert.rejects(sample(), error => error.message === "Movement stalled poses=" + observed.poses + " was=" + observed.poses);
+  observed.poses -= 5;
+  await assert.rejects(sample(), error => error.message === "Movement stalled poses=" + observed.poses + " was=" + (observed.poses + 5));
+  // A hazard in the same window reaches the campaign's decision instead.
+  observed.directoryFaults++;
+  assert.equal((await sample()).hazards.overloadErrors, 1);
+  observed.directoryFaults--;
+  // An approach is not yet a hold.
+  assert.equal((await host.window(protocol, start, now - 5, [{ opened: 16, frames: 12 }], false)).placement.ready, true);
+  walking = true;
   // A restarted home or directory reports clean counters. Refuse the hold window.
   observed.homeStarted++;
   await assert.rejects(sample(), /Restarted home during hold/);
