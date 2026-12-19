@@ -4790,7 +4790,6 @@
       lookAt(name);
       return true;
     };
-    hud.onPreset(presetView);
     hud.onAction((a, v) => { if(a==="act" && liftAction())return; if (a === "chips-total" && blackjack?.active) return tellChips(); if (blackjack?.active) return; if(liftRide || tubeRise>0 || bolt>=0 || htlcHud.shown)return; if (a === "jetpack-toggle") toggleTerracePack(); else if (a === "chips-total") tellChips(); else if (a === "leave") exitHint(); else if (a === "reset-view") pilot.resetCamera(); else if (a === "act") { if (carry.phase === HOLD) throwNow(); else if (blackjack?.approach(true)) return; else if (facedChair() >= 0) action("sit-chair"); else if (!scripted()) pilot.action(); } else if (a === "mode-preset") return presetView(v); else if (a.startsWith("mode-")) modeAction(a); });
     fx = BL.fx.create({ root, particleReserve: 10, input, hooks, hud, game: ctx.game, world, renderer: ctx.renderer, camera, overlay: ctx.overlay, tickerAt: { x: 0, y: 5, z: -34 } });
     // Canvas 2D paints every face on the CPU, so it gets a lighter set of the same fittings.

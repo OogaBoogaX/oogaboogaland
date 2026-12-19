@@ -56852,6 +56852,10 @@ const sheetRailChecks = async () => {
   record("side panel rails: Ooga Chat's cloud tab is last in the classic rail after The Commons and above the Ember Den in the new layout's menu, older saved tabs keep their names, the cloud shows only where the room speaks the audience protocol, and The Commons stays signed-in only",
     NAMES.join() === "bananas,roster,players,chat,cloud,poker" && rail.join() === "bananas,roster,players,chat,poker,cloud" && gates.join("|") === "false,false|true,false|true,true|false,true",
     JSON.stringify({ NAMES, rail, gates }));
+  // rule: the top bar's camera-viewpoint buttons were retired (a land's views are reached through the Map), so no
+  // scene's nav brings one back and the HUD keeps no hook for them.
+  const presetButtons = readFileSync(join(root, "src/index.html"), "utf8").match(/data-preset=/g)?.length || 0, presetHook = /\bonPreset\b/.test(readFileSync(join(root, "src/js/hud.js"), "utf8"));
+  record("top bar: no land shows a camera-viewpoint button and the HUD has no preset hook", presetButtons === 0 && !presetHook, JSON.stringify({ presetButtons, presetHook }));
 };
 const playersTabChecks = async BL => {
   const context = { window: { BL: {} } };

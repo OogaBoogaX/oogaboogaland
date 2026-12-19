@@ -735,7 +735,6 @@
       hud.setDetachedView(name, true);
       return true;
     };
-    hud.onPreset(presetView);
     hud.onAction((action, value) => {
       if (action === "leave") hud.toast("Walk out through the hall entrance.");
       else if (action === "reset-view") pilot.resetCamera();

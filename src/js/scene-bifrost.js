@@ -753,7 +753,6 @@
       hud.setDetachedView(name, true);
       return true;
     };
-    hud.onPreset(presetView);
     hud.onAction((action, value) => {
       if (action === "leave") hud.toast(TIPS.exit[1]);
       else if (action === "bifrost-mute") hud.toast(audio.setMuted(!audio.muted) ? "Sound off" : "Sound on");

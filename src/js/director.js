@@ -422,7 +422,7 @@
     ctx.from = active ? active.id : null;
     ctx.place = place;
     positionDebug.removeEventListener("click", copyPositionDebug);
-    for (const el of sceneSections) el.hidden = el.classList.contains("hub-presets") || el.dataset.scene !== next.id;
+    for (const el of sceneSections) el.hidden = el.dataset.scene !== next.id;
     zoneLine = sceneSections.find((el) => el.dataset.scene === next.id && zoneLines.has(el)) || null;
     zoneLineFor = "";
     // Off the zipline the sides board is the arrival: no title card first.
