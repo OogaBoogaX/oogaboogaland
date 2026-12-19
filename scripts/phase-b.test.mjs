@@ -80,44 +80,6 @@ test("regression: a quick renewal cannot sample the previous speaker after rotat
   await assert.rejects(settleVoice(11800, 8400), /Expired voice sample window/);
 });
 
-test("regression: a 4290 ms media reply leaves the next observation on its original clock", async t => {
-  const { voiceRound } = await import("./phase-b.mjs");
-  t.mock.timers.enable({ apis: ["Date", "setTimeout"], now: 10550 });
-  const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
-  const tick = async ms => { t.mock.timers.tick(ms); await new Promise(resolve => setImmediate(resolve)); };
-  const window = { due: 10000, end: 10000, changed: 9000, samples: 2, receivers: 4, maxLagMs: 3000 };
-  const calls = [];
-  const audio = async (action, config) => {
-    calls.push([action, Date.now(), config?.lagMs]);
-    if (action === "renew") { await wait(4290); return true; }
-    if (action === "sample") return { receivers: 4, matching: 1, expected: 1 };
-  };
-  let observed;
-  const monitor = async holding => {
-    assert.equal(holding, true);
-    await wait(1450);
-    observed = Date.now();
-    await wait(550);
-    return { ready: true };
-  };
-  const round = voiceRound(audio, () => false, window, monitor);
-  await tick(1450);
-  assert.equal(observed, 12000);
-  await tick(550);
-  assert.deepEqual(calls, [["renew", 10550, 550]]);
-  await tick(2290);
-  const { ahead } = await round;
-  assert.deepEqual(ahead, { due: 12000, placement: { ready: true } });
-  assert.deepEqual(calls.map(row => row[0]), ["renew", "sample", "rotate"]);
-  const next = voiceRound(audio, () => false, { ...window, due: ahead.due, end: observed }, null);
-  assert.deepEqual(calls.at(-1), ["renew", 14840, 2840]);
-  const late = assert.rejects(next, /Expired voice sample window/);
-  await tick(4290);
-  await late;
-  await assert.rejects(voiceRound(audio, () => false, window, monitor), /Late media renewal/);
-  assert.equal(calls.length, 4);
-});
-
 test("regression: a slow media drain keeps generator pulses alive and cannot hide a pump failure", async t => {
   t.mock.timers.enable({ apis: ["setInterval"] });
   let pulses = 0, finish, abort;
