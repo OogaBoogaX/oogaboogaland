@@ -30,6 +30,39 @@ The two underwater floors share a separate room. Its player positions and voice 
 
 A room, game instance or Ooga Chat that puts an account out for sending far too many messages keeps its id, in memory only, to refuse it for a minute. The id goes at the next connection there after that minute, or when the instance sleeps, whichever is first.
 
+The optional staging admission check between an island Room, the casino, aquarium,
+Sphere, Studio and Arcade holds the
+numeric account ID in the destination Room's memory while an upgrade is pending.
+It releases the reservation on completion or failure. The source can associate
+one random departure ticket with its existing connection for up to three seconds
+of validity. A later offer replaces it. Removing the player record or restarting the
+Room discards it. Only the participating Rooms exchange tickets. They write no reservation
+or ticket to storage and send neither to players.
+The numbered island coordinator uses the private seat's physical Room and revision
+to fence the return position. When the voice handoff is enabled, the verified
+source and destination use the same arrival key for a pending media transfer.
+The browser learns whether adoption succeeded. The coordinator uses the lease
+to locate one source and reject stale transfers. It does not forward PINs, passes
+or game and stage grants. Only the enabled entrance names are public.
+
+With this pilot enabled the signed-in page receives a separate random ID for
+its next crossing. The source keeps that ID in its socket attachment to
+reject an older crossing after a wake. The page keeps it in memory, includes it in the destination
+upgrade URL and reuses it for retries until welcome. The destination retains
+it as the first resume key on the player's socket attachment. A normal resume
+rotates the key. Signing out or leaving clears the page's key. It grants no
+permission by itself. The Inspector receives only aggregate retry counts.
+
+## Staging Ghost Hunt allocation
+
+When the staging match pilot is enabled, the Arcade Room keeps an opaque match
+and seat identifier and the play or watch role in the existing player's socket
+attachment during the visit. The matching GameHost keeps the seat key and role
+on its socket. The signed-in account stays the identity. A one-use upgrade token
+lasts five seconds in memory and travels only between Worker bindings. None of
+these fields enters the public roster, a URL, or the game's saved rounds.
+Leaving the hunt frees the seat. Existing game save expiry still applies.
+
 ## Farmer Bill’s Provisions
 
 In connected mode the Worker sends Shopify the buyer IP for Storefront requests, including catalog refreshes and cart creation, and sends variant IDs and quantities for a cart. The merchant API does not forward OBL identities, game activity or browser cookies. OBL does not store orders or checkout links in D1. Demo mode makes no Shopify calls and collects no customer, address or payment information. The fictional delivery selection and receipt stay in memory.

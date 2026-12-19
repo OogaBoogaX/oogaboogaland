@@ -1100,9 +1100,13 @@ test("a table someone opened stays as they left it, asleep while nobody watches,
   assert.equal(back.you.seat, -1, "the player stood while away, their chips paid back");
   assert.deepEqual([back.setup.kept, back.setup.hosted, back.setup.blinds, back.setup.bots], [true, true, opened.setup.blinds, opened.setup.bots], "the table as they made it");
   h.host.webSocketClose(b, 1000, "", true);
+  Object.assign(h.host.env, { ENVIRONMENT: "staging", DESTINATION_ADMISSION: "1", DESTINATION_CASINO: "1" });
+  const queried = new Set(), lookup = h.host.env.ROOM.getByName;
+  h.host.env.ROOM.getByName = name => { queried.add(name); return lookup(name); };
   den.on = false;
   den.downstairs = true;
   await h.alarms(10 * 60000);
+  assert.deepEqual(queried, new Set(["emberden-casino", "emberden-aquarium"]));
   const gallery = (await h.player(1)).ws;
   assert.equal(last(gallery).setup.kept, true, "the last visitor went downstairs");
   h.host.webSocketClose(gallery, 1000, "", true);
@@ -3017,7 +3021,12 @@ test("six High Rollers venues require the current visit for admission and again 
     const h=harness({bank:rich(1)}),name=gameName(kind,"hr-"+(kind==="poker"?"p":"b")+i);
     await h.ready();
     let allowed=false;
-    h.host.env.ROOM={getByName:()=>({deckGuest:id=>Promise.resolve(allowed && id===1)})};
+    const split = i % 2 === 0;
+    if (split) Object.assign(h.host.env, { ENVIRONMENT: "staging", DESTINATION_ADMISSION: "1", DESTINATION_CASINO: "1" });
+    h.host.env.ROOM={getByName:owner=>{
+      assert.equal(owner,split?"emberden-casino":"island");
+      return {deckGuest:id=>Promise.resolve(allowed && id===1)};
+    }};
     assert.equal((await h.watcher(name)).res.status,403);
     assert.equal((await h.player(1,name)).res.status,403);
     allowed=true;

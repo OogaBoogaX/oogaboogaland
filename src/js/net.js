@@ -382,6 +382,11 @@
   // voice sessions are still the room's. The key proves only that it is the same page; a clean close forgets it.
   const CLOSE_RECONNECT = 4001;
   let resumeKey = "";
+  // Staging crossing only. The source offers a fresh destination key, independent
+  // of its own resume key. Keep it through socket retries until the first welcome.
+  let nextArrival = "", arrival = "", arrivalTimer = 0;
+  let splitCasino = false;
+  let splitSphere = false, splitStudio = false, splitArcade = false, venueSocket = "";
   // Opt-in local evidence for a brief disappearance; never retain payloads, names, tokens or raw close reasons.
   // No timers or network traffic. Only lifecycle events enter the bounded history, not pose snapshots.
   const DIAGNOSTIC_KEEP = 64;
@@ -563,6 +568,18 @@
   // can admit a body to a suite, after checking its doorway crossing.
   const suiteIndex = name => /^emberden-p[1-6]$/.test(name) ? Number(name.slice(-1)) - 1 : -1;
   const aquariumZone = name => name === "emberden-aquarium" || suiteIndex(name) >= 0;
+  const venueFor = name => {
+    // A scene handoff can report "none" between the keypad and an interior,
+    // or between two interiors. Keep the same socket and its server-held pass.
+    if (name === "none") return venueSocket;
+    if (splitSphere && (name === "sphere" || /^sphere-[0-9]$/.test(name))) return "timechain-sphere";
+    if (splitStudio && name === "dsb-studio") return "dsb-studio";
+    if (splitArcade) {
+      const group = BLEND.group(name);
+      if (group === "arcade" || group === "ghost-arena" || group === "block-frenzy") return "arcade";
+    }
+    return "";
+  };
   const sendZone = () => {
     send(JSON.stringify({ t: "zone", name: aquariumZone(zone) ? "emberden-aquarium" : zone }));
     galleryState=null;
@@ -756,7 +773,28 @@
     } catch {
       return;
     }
-    if (msg.t === "equipment") {
+    if (msg.t === "venue-roster") {
+      // The same frame serves a whole authorized audience, including self.
+      // Coalesce UI work once per batch and never play a join on initial sync.
+      if (!Array.isArray(msg.players) || msg.players.length > 1000 || !Array.isArray(msg.gone) || msg.gone.length > 2000) return;
+      const keep = msg.full ? new Set() : null;
+      for (const id of msg.gone) {
+        const rec = remotes.get(id);
+        if (rec && remotes.delete(id) && !state.siteRoster) for (const fn of presenceSubscribers) fn(rec, false, false);
+      }
+      for (const row of msg.players) {
+        if (!Array.isArray(row)) continue;
+        const [id, login, display, zone, body, x, y, z, yaw, fields] = row;
+        if (id === state.selfId || !Number.isSafeInteger(id) || typeof login !== "string") continue;
+        const fresh = !remotes.has(id);
+        keep?.add(id);
+        upsert({ ...fields, id, login, display, zone, body, x, y, z, yaw });
+        remotes.get(id).awaitPose = x === null && !!body;
+        if (!keep && fresh && !state.siteRoster) for (const fn of presenceSubscribers) fn(remotes.get(id), true, false);
+      }
+      if (keep) for (const id of remotes.keys()) if (!keep.has(id)) remotes.delete(id);
+      setRoom("live");
+    } else if (msg.t === "equipment") {
       BL.equipment?.receive(msg);
     } else if (msg.t === "cabinets") {
       cabinetSeats.clear();
@@ -803,9 +841,10 @@
         // Every snapshot repeats everyone's last pose; only a new one says where a player stands in their zone now.
         // The aquarium filters snapshots by admission. Its first pose after
         // rejoining is valid even if this guest stayed in the same chair.
-        const restored = !rec.poseZone && rec.body && aquariumZone(rec.zone);
+        const restored = !rec.poseZone && rec.body && (rec.awaitPose || aquariumZone(rec.zone));
         if (typeof ps[i + 1] === "number" && (restored || ps[i + 1] !== rec.x || ps[i + 2] !== rec.y || ps[i + 3] !== rec.z || ps[i + 4] !== rec.yaw)) {
           rec.poseZone = rec.zone;
+          rec.awaitPose = false;
           changed = true;
         }
         rec.x = ps[i + 1]; rec.y = ps[i + 2]; rec.z = ps[i + 3]; rec.yaw = ps[i + 4];
@@ -872,6 +911,25 @@
       }
       if (changed) moved();
     } else if (msg.t === "welcome") {
+      const crossing = !!arrival;
+      window.clearTimeout(arrivalTimer);
+      arrivalTimer = 0;
+      arrival = "";
+      nextArrival = !target && typeof msg.nextArrival === "string" && /^[a-f0-9-]{36}$/.test(msg.nextArrival) ? msg.nextArrival : "";
+      if (!target) {
+        splitCasino = !!nextArrival && msg.splitCasino === true;
+        const venues = !!nextArrival && Array.isArray(msg.venues) && msg.venues;
+        splitSphere = venues && venues.includes("timechain-sphere");
+        splitStudio = venues && venues.includes("dsb-studio");
+        splitArcade = venues && venues.includes("arcade");
+      }
+      // A deep link or a zone change while connecting may predate the first capability.
+      if (!target && (venueFor(zone) !== (msg.destination || "") ||
+          splitCasino && (zone === "emberden") !== (msg.you?.zone === "emberden"))) {
+        resumeKey = "";
+        switchRoom(nextArrival);
+        return;
+      }
       readCatalog(msg.catalog, Array.isArray(msg.features) && msg.features.includes("character-catalog-v1"));
       retry = 0;
       inspectOn = Array.isArray(msg.features) && msg.features.includes("inspect-v1");
@@ -900,7 +958,10 @@
       // A (re)join starts with no duel of this page's; the room's `list` brings back any under way.
       for (const fn of duelSubscribers) fn({ op: "lost" });
       state.doorway = Array.isArray(msg.features) && msg.features.includes("door");
+      state.requiresSphere = !target && splitSphere;
+      state.sphereAuthority = state.requiresSphere && venueSocket === "timechain-sphere" && state.doorway;
       state.roomLocks = Array.isArray(msg.features) && msg.features.includes("room-lock-v1");
+      state.privateDoorClosed = msg.privateDoorClosed === true;
       state.dance = Array.isArray(msg.features) && msg.features.includes(DANCE_FEATURE);
       setLockedRooms(msg.locks);
       state.chatUnicode = Array.isArray(msg.features) && msg.features.includes(BL.chatPolicy.FEATURE);
@@ -966,7 +1027,7 @@
       sendHub();
       sendVisible();
       // A record the room held for this page still has its voice sessions: voice still up stays as it is.
-      if (resumed) BL.voice.resumed(); else BL.voice.restart(true);
+      if (crossing ? msg.voiceTransferred === true : resumed) BL.voice.resumed(); else BL.voice.restart(true);
       if (restoredPose) poseAt = performance.now();
       else { poseAt = 0; px = NaN; gKnown = poseHasG = gxHas = false; }
     } else if (msg.t === "join") {
@@ -1213,7 +1274,9 @@
       if (msg.reason === "revoked") { state.me = null; state.hand = false; }
       // A full island is asked again until somebody leaves; the state stays "full" meanwhile (`connect`), said once.
       if (msg.reason === "full") {
-        if (state.room !== "full") BL.hud.toast("The island is full right now. Have a look around: you'll join the others when there's room.");
+        if (state.room !== "full") BL.hud.toast(venueSocket
+          ? "This venue is full. Walk back to the island or wait for a free place."
+          : "The island is full right now. Have a look around: you'll join the others when there's room.");
         close("full", "kicked");
         window.clearTimeout(retryTimer);
         retryTimer = window.setTimeout(connect, FULL_MS * (0.75 + Math.random() * 0.5));
@@ -1232,6 +1295,9 @@
     if (diagnostic || connectionSubscribers.size) traceConnection("clear", { next: diagnosticRoom(room) });
     window.clearInterval(pingTimer);
     window.clearTimeout(probeTimer);
+    window.clearTimeout(arrivalTimer);
+    arrivalTimer = 0;
+    if (room !== "connecting" || travelling) arrival = nextArrival = "";
     pingTimer = probeTimer = 0;
     if (ws) {
       if (inspectOn) ended = { why, code, clean, at: Date.now() };
@@ -1260,6 +1326,8 @@
     // Any request for the doorway went with the socket.
     if (state.doorway) doorHeard({ t: "door", op: "lost" });
     state.roomLocks = false;
+    state.sphereAuthority = false;
+    state.privateDoorClosed = false;
     state.dance = false;
     forgetRoomPin();
     if (setLockedRooms(null)) doorHeard({ t: "door", op: "locks" });
@@ -1295,8 +1363,20 @@
     if (document.hidden && !hiddenTimer) armHidden();
     openingAt = performance.now();
     const aquarium = !target && aquariumZone(zone);
-    const path = target ? `/api/chats/${encodeURIComponent(target.chat)}/world` : aquarium ? "/room?zone=emberden-aquarium" : "/room";
-    ws = new WebSocket(`${location.protocol === "https:" ? "wss:" : "ws:"}//${location.host}${path}${resumeKey ? (aquarium ? "&resume=" : "?resume=") + encodeURIComponent(resumeKey) : ""}`);
+    const casino = !target && splitCasino && zone === "emberden";
+    venueSocket = target ? "" : venueFor(zone);
+    const path = target ? `/api/chats/${encodeURIComponent(target.chat)}/world` :
+      aquarium ? "/room?zone=emberden-aquarium" : casino ? "/room?room=emberden-casino" :
+      venueSocket ? "/room?room=" + venueSocket : "/room";
+    const query = arrival ? "arrival=" + arrival : resumeKey ? "resume=" + encodeURIComponent(resumeKey) : "";
+    ws = new WebSocket(`${location.protocol === "https:" ? "wss:" : "ws:"}//${location.host}${path}${query ? (aquarium || casino || venueSocket ? "&" : "?") + query : ""}`);
+    if (arrival) {
+      const opening = ws;
+      // Auto-pongs prove the transport is open even when the welcome was lost.
+      arrivalTimer = window.setTimeout(() => {
+        if (arrival && ws === opening) close("connecting", "heartbeat");
+      }, 12000);
+    }
     ws.binaryType = "arraybuffer";
     ws.onmessage = onMessage;
     ws.onopen = () => {
@@ -1493,10 +1573,13 @@
     peersHeard = ids; gensHeard = gens;
     BL.voice.setPeers(ids, gens);
   };
-  // A change of Durable Object releases the old presence immediately, even on a short lift ride.
-  const switchRoom = () => {
-    travelling = true;
+  // The admission pilot requests a short source hold while the destination
+  // reserves capacity. Hosted copies and older Rooms keep their clean close.
+  const switchRoom = (crossing = "") => {
+    travelling = !crossing;
     try { close("connecting", "travel"); } finally { travelling = false; }
+    arrival = crossing;
+    nextArrival = "";
     window.clearTimeout(retryTimer);
     retryTimer = 0; retry = 0; stopped = false;
     connect();
@@ -1518,15 +1601,17 @@
       state.blendT = back ? 1 - state.blendT : 0;
     }
     const wasBelow = aquariumZone(zone), below = aquariumZone(name);
-    const transfer = !target && below !== wasBelow;
+    const transfer = !target && (venueFor(name) !== venueSocket || below !== wasBelow ||
+      splitCasino && (name === "emberden" || zone === "emberden"));
     zone = state.zone = name;
     pokerVoice = state.pokerVoice = pokerNear = null;
     poseAt = 0; px = NaN;
     if (transfer) {
       resumeKey = "";
-      if (state.me && !stopped && (ws || state.room === "connecting")) {
-        switchRoom();
-        BL.voice.restart();
+      if (state.me && !stopped && (ws || state.room === "connecting" || state.room === "full" && venueSocket)) {
+        const keep = nextArrival && BL.voice.crossing?.(state.linked);
+        switchRoom(nextArrival);
+        if (!keep) BL.voice.restart();
       }
     } else if (wasBelow && below) {
       // Only linked voices follow a player across a private threshold.
