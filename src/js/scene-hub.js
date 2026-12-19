@@ -6098,10 +6098,14 @@
   };
   // Repo Island turns whoever stands on it with it (repo-island.js `carry`): the Ooga the visitor drives (a guest's own
   // likeness is not on the crew's list), every other Ooga the crew moves itself and the visitor's gorilla. Another
-  // page's player is turned by their own page, and a puppet by the host's.
+  // page's player is turned by their own page, and a puppet by the host's. Standing still in first person, the visitor's
+  // Ooga and its view turn with the island too, so its feet stay planted and it looks out a new way as it goes round.
   const carryRepoIsland = () => {
     const driven = pilot.player;
-    if (driven) repoIsland.carry(driven.root.position, driven.root.position.y - driven.baseY);
+    const turn = driven ? repoIsland.carry(driven.root.position, driven.root.position.y - driven.baseY) : 0;
+    if (turn && pilot.mode === "first-person" && driven.hop === 0 && !driven.pet?.drive && !pilot.poseHeld && !pilot.controls.moving()) {
+      driven.root.rotation.y += turn; pilot.orbit.yaw += turn; pilot.orbit.tYaw += turn;
+    }
     for (let i = 0; i < crew.list.length; i++) {
       const cave = crew.list[i];
       if (cave !== driven && !cave.puppet) repoIsland.carry(cave.root.position, cave.root.position.y - cave.baseY);
