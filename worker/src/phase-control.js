@@ -40,7 +40,7 @@ async function placement(env, run) {
   const active = routing.homes.filter(h => h.seats);
   const rows = await Promise.all(active.map(({ home }) => env.ROOMS.getByName("island:" + home).fixtureView(run)));
   const slots = new Set(), owners = new Set(), faults = [], used = [];
-  let failures = 0, excess = 0, outside = 0, moving = 0, duplicates = 0, inspected = 0, inner = 0, outer = 0, poses = 0;
+  let failures = 0, excess = 0, outside = 0, moving = 0, duplicates = 0, inspected = 0, inner = 0, outer = 0, poses = 0, hedges = 0;
   for (const [i, view] of rows.entries()) {
     const { home, seats } = active[i];
     if (!view?.partitioned || view.run !== run || view.owner !== home || !count(view.at) ||
@@ -48,9 +48,13 @@ async function placement(env, run) {
         view.rows.length !== seats || seats > 32 || typeof view.inspected !== "boolean")
       throw new Error("Incomplete home");
     if (!count(view.used?.batches) || !count(view.used?.picks)) throw new Error("Missing motion usage");
-    used.push({ home, batches: view.used.batches, picks: view.used.picks });
     if (![view.motion?.failures, view.motion?.tracked, view.motion?.notified, view.motion?.served,
-      view.motion?.since].every(count)) throw new Error("Missing motion stats");
+      view.motion?.since, view.motion?.inputHedges].every(count)) throw new Error("Missing motion stats");
+    // A copied input that is answered in time is no failure. Count the copies, and name each
+    // home's movement owners, so a rescued hold is not read as a clean one.
+    const mine = [];
+    used.push({ home, batches: view.used.batches, picks: view.used.picks, hedges: view.motion.inputHedges, owners: mine });
+    hedges += view.motion.inputHedges;
     if (view.motion.failures) {
       const code = view.motion.failureStage;
       if (!motionStages.has(code)) throw new Error("Missing motion stage");
@@ -79,6 +83,7 @@ async function placement(env, run) {
         if (!count(row.movementOwner) || !row.movementOwner || row.movementOwner > movement.owners.length)
           throw new Error("Bad movement owner");
         owners.add(row.movementOwner);
+        if (!mine.includes(row.movementOwner)) mine.push(row.movementOwner);
       }
       if (row.poses && row.body && row.movementOwner && [row.x, row.z].every(Number.isFinite)) {
         moving++;
@@ -89,10 +94,11 @@ async function placement(env, run) {
     }
   }
   if (inspected && inspected !== active.length || slots.size + duplicates !== routing.total) throw new Error("Placement changed");
+  for (const u of used) u.owners.sort((a, b) => a - b);
   // The earliest fault comes first. Home order says nothing about time.
   faults.sort((a, b) => a.firstAt - b.firstAt || a.home - b.home);
   return { players: slots.size, homes: active.length, owners: owners.size, inspect: inspected > 0,
-    outside, moving, inner, outer, duplicates, excess, assigned, tracked, stage, failures, faults, repairs: movement.balancing.repairs,
+    outside, moving, inner, outer, duplicates, excess, assigned, tracked, stage, failures, faults, hedges, repairs: movement.balancing.repairs,
     used, notified, served, poses, homeStarted, directoryStarted: health.since, directorySlowest: health.slowest,
     directoryFaults: health.schedule + health.effects + health.alarms };
 }

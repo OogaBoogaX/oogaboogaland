@@ -112,7 +112,7 @@ export function stopLine(action, cause, placement) {
   const first = placement.faults?.[0];
   return "Campaign " + action + " " + cause + " first=" + (first?.firstStage || "none") + "/" + (first?.firstReason || "none") +
     (first ? " home=" + first.home + " age=" + (placement.at - first.firstAt) : "") +
-    " stage=" + placement.stage + " failures=" + placement.failures + " repairs=" + placement.repairs +
+    " stage=" + placement.stage + " failures=" + placement.failures + " hedges=" + placement.hedges + " repairs=" + placement.repairs +
     " directory=" + placement.directoryFaults + " slowest=" + placement.directorySlowest + " notified=" + placement.notified;
 }
 

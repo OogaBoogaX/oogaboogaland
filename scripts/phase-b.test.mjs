@@ -116,25 +116,29 @@ test("contract: only the correct private key can operate its assigned lane", asy
     { ok: true, owners: [{ active: 2 }], balancing: { repairs: 0 },
       health: { since: 5, commands: 3, slowest: 7, schedule: 0, effects: 0, alarms: 0 } } };
   env.P_GUARD = { getByName: () => ({ alerts: () => ({}) }) };
-  let exhausted, early = 1, broken = false, missing = false;
+  let exhausted, early = 1, broken = false, missing = false, uncounted = false;
   env.ROOMS = { getByName: name => ({ fixtureView(run) {
     const owner = Number(name.split(":")[1]);
     return { run, owner, at: Date.now(), partitioned: !broken, inspected: false,
       used: missing ? null : { batches: 20 + owner, picks: 40 + owner, extra: "private" },
       exhausted, motion: { failures: 1, tracked: 1, notified: 1, served: 4, since: 20 + owner,
+        inputHedges: uncounted ? undefined : owner,
         firstStage: "input", firstReason: "timeout", firstAt: owner === early ? 30 : 40, failureStage: owner === 1 ? "renew" : "view" },
-      rows: [{ slot: owner - 1, outside: true, movementOwner: null, poses: 4 + owner }] };
+      rows: [{ slot: owner - 1, outside: true, movementOwner: owner === 1 ? 1 : null, poses: 4 + owner }] };
   } }) };
   const inspect = () => controls.fetch(new Request("https://private.invalid/protocol", { method: "POST",
     headers: { authorization: "Bearer " + reader, "content-type": "application/json" },
     body: JSON.stringify({ run: protocol, op: "inspect" }) }), env);
   const { counters } = (await (await inspect()).json()).result;
-  assert.deepEqual([counters.assigned, counters.tracked, counters.owners, counters.stage], [2, 2, 0, "mixed"]);
+  assert.deepEqual([counters.assigned, counters.tracked, counters.owners, counters.stage], [2, 2, 1, "mixed"]);
   assert.deepEqual(calls, ["status", "start", "status"]);
   assert.deepEqual(counters.faults[0], { home: 1, firstStage: "input", firstReason: "timeout", firstAt: 30, latest: "renew", count: 1 });
   assert.deepEqual([counters.notified, counters.served, counters.poses, counters.homeStarted, counters.directoryStarted,
     counters.directorySlowest, counters.directoryFaults], [2, 8, 11, 22, 5, 7, 0]);
-  assert.deepEqual(counters.used, [{ home: 1, batches: 21, picks: 41 }, { home: 2, batches: 22, picks: 42 }]);
+  // regression: series 19's copied inputs were answered in time and counted nowhere in the record.
+  assert.deepEqual(counters.used, [{ home: 1, batches: 21, picks: 41, hedges: 1, owners: [1] },
+    { home: 2, batches: 22, picks: 42, hedges: 2, owners: [] }]);
+  assert.equal(counters.hedges, 3);
   exhausted = "picks";
   assert.equal((await (await inspect()).json()).result.counters.stage, "picks");
   env.ENVIRONMENT = "production";
@@ -149,6 +153,10 @@ test("contract: only the correct private key can operate its assigned lane", asy
   const incomplete = await inspect();
   assert.deepEqual([incomplete.status, incomplete.headers.get("x-refusal")], [503, "usage"]);
   missing = false;
+  uncounted = true;
+  const silent = await inspect();
+  assert.deepEqual([silent.status, silent.headers.get("x-refusal")], [503, "stats"]);
+  uncounted = false;
   broken = true;
   const refused = await inspect();
   assert.deepEqual([refused.status, refused.headers.get("x-refusal")], [503, "home"]);
@@ -162,8 +170,8 @@ test("rule: live observations require paired guards, a reviewed ledger and measu
   t.mock.method(Date, "now", () => now);
   const spec = { receivers: 4, radius: 5, layout: "packed", players: 16 };
   const observed = { players: 16, homes: 1, owners: 1, outside: 16, moving: 16, inner: 14, outer: 2,
-    inspect: false, duplicates: 0, excess: 0, failures: 0, repairs: 0, assigned: 16, tracked: 16, stage: "none",
-    used: [{ home: 1, batches: 10, picks: 20 }],
+    inspect: false, duplicates: 0, excess: 0, failures: 0, hedges: 2, repairs: 0, assigned: 16, tracked: 16, stage: "none",
+    used: [{ home: 1, batches: 10, picks: 20, hedges: 2, owners: [1] }],
     notified: 16, served: 0, poses: 16, homeStarted: 1, directoryStarted: 1, directorySlowest: 0, directoryFaults: 0 };
   const inventory = { sessions: 6, tracks: 8, unknown: 0 };
   const side = (run, counters) => ({ run, at: now, counters,
@@ -236,7 +244,9 @@ test("rule: live observations require paired guards, a reviewed ledger and measu
   assert.deepEqual(report.placement.used, observed.used);
   walking = false;
   const saved = observed.used;
-  for (const bad of [undefined, [], [{ home: 1, batches: -1, picks: 20 }], [{ home: 1, batches: 2 }]]) {
+  for (const bad of [undefined, [], [{ home: 1, batches: -1, picks: 20 }], [{ home: 1, batches: 2 }],
+    [{ home: 1, batches: 10, picks: 20, owners: [1] }], [{ home: 1, batches: 10, picks: 20, hedges: 2 }],
+    [{ home: 1, batches: 10, picks: 20, hedges: 2, owners: [65] }], [{ home: 1, batches: 10, picks: 20, hedges: 1, owners: [1] }]]) {
     observed.used = bad;
     await assert.rejects(sample(), /motion usage/);
   }
@@ -245,6 +255,9 @@ test("rule: live observations require paired guards, a reviewed ledger and measu
   await assert.rejects(sample(), /motion usage/);
   observed.homes = 1;
   observed.used = saved;
+  delete observed.hedges;
+  await assert.rejects(sample(), /live counters/);
+  observed.hedges = 2;
   walking = true;
   assert.deepEqual(report.readings.map(r => r.observed), [{ upgrades: 16, received: 12 },
     { mediaBytes: 654 }, { workerRequests: 8 }]);
@@ -298,7 +311,7 @@ test("rule: live observations require paired guards, a reviewed ledger and measu
   const fault = await sample();
   assert.equal(fault.hazards.overloadErrors, 1);
   assert.ok(stopLine("stop", "overloadErrors", fault.placement).slice(0, 155).startsWith(
-    "Campaign stop overloadErrors first=view/network home=12 age=4000 stage=renew failures=1 repairs=0"));
+    "Campaign stop overloadErrors first=view/network home=12 age=4000 stage=renew failures=1 hedges=2 repairs=0"));
   delete observed.faults;
   observed.failures = 0;
   observed.stage = "none";
@@ -323,14 +336,14 @@ test("rule: live observations require paired guards, a reviewed ledger and measu
 });
 
 test("regression: a hazard stop names the first fault's home and age, and a fault only the directory saw", () => {
-  const placement = { at: 9000, stage: "renew", failures: 3, repairs: 1, directoryFaults: 0, directorySlowest: 40, notified: 16,
+  const placement = { at: 9000, stage: "renew", failures: 3, hedges: 2, repairs: 1, directoryFaults: 0, directorySlowest: 40, notified: 16,
     faults: [{ home: 12, firstStage: "view", firstReason: "network", firstAt: 5000, latest: "renew", count: 3 }] };
   // The operator keeps about 155 characters.
   assert.equal(stopLine("stop", "overloadErrors", placement).slice(0, 155), "Campaign stop overloadErrors first=view/network home=12 age=4000 " +
-    "stage=renew failures=3 repairs=1 directory=0 slowest=40 notified=16");
+    "stage=renew failures=3 hedges=2 repairs=1 directory=0 slowest=40 notified=16");
   // Series 17 ended on this line with no home, no age and no way to tell a directory fault from a home's.
   assert.equal(stopLine("stop", "overloadErrors", { ...placement, stage: "none", failures: 0, repairs: 0, directoryFaults: 2, faults: [] }),
-    "Campaign stop overloadErrors first=none/none stage=none failures=0 repairs=0 directory=2 slowest=40 notified=16");
+    "Campaign stop overloadErrors first=none/none stage=none failures=0 hedges=2 repairs=0 directory=2 slowest=40 notified=16");
   assert.equal(stopLine("stop", "duplicateOwners", placement), "Campaign stop duplicateOwners");
   assert.equal(stopLine("drain", "cost-delivery"), "Campaign drain cost-delivery");
 });
