@@ -28206,6 +28206,8 @@ const oogatronPopups = { name: "oogatron popups", why: "rule: Oogatron windows k
     const visible = selector => { const e = node.querySelector(selector); return e.getClientRects().length > 0 && getComputedStyle(e).visibility !== 'hidden'; };
     return { id: node.id, caption: node.querySelector('.board-caption').textContent,
       head: visible('.panel-head'), foot: visible('.board-nav'), resize: visible('.board-resize'),
+      paused: node.querySelector('.board-pause').getAttribute('aria-pressed') === 'true',
+      canvasWidth: screen.width, canvasHeight: screen.height,
       expanded: screen.getAttribute('aria-expanded'), x: r.x, y: r.y, width: r.width, height: r.height,
       fits: r.x >= 0 && r.y >= 0 && r.right <= innerWidth + 1
         && s.width > 0 && s.height > 0 && s.x >= r.x && s.y >= r.y && s.right <= r.right + 1 && s.bottom <= innerHeight + 1,
@@ -28230,8 +28232,9 @@ const oogatronPopups = { name: "oogatron popups", why: "rule: Oogatron windows k
     await b.sleep(40);
     await Promise.all([down, b.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [], timestamp: Date.now() / 1000 })]);
   };
-  const move = async (id, x, y, blocked = false) => {
-    const from = await point(id, ".panel-head", 0.2, 0.05), state = (await read()).find(row => row.id === id);
+  const move = async (id, x, y, blocked = false, selector = ".panel-head") => {
+    const from = selector === ".panel-head" ? await point(id, selector, 0.2, 0.05) : await point(id, selector);
+    const state = (await read()).find(row => row.id === id);
     const to = { x: from.x + x - state.x, y: from.y + y - state.y };
     const steps = blocked ? 1 : 4;
     if (!mobile) await b.drag(from, to, steps);
@@ -28241,7 +28244,8 @@ const oogatronPopups = { name: "oogatron popups", why: "rule: Oogatron windows k
       await b.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
     }
     const moved = (await read()).find(row => row.id === id);
-    if (!blocked) record(`Oogatron ${mode}: window moves through its header`, Math.abs(moved.x - x) < 1 && Math.abs(moved.y - y) < 1, JSON.stringify(moved));
+    if (!blocked) record(`Oogatron ${mode}: drag from ${selector} moves the window without activating its controls`,
+      Math.abs(moved.x - x) < 1 && Math.abs(moved.y - y) < 1 && moved.head === state.head && moved.paused === state.paused, JSON.stringify(moved));
     return moved;
   };
   const open = async () => {
@@ -28259,12 +28263,16 @@ const oogatronPopups = { name: "oogatron popups", why: "rule: Oogatron windows k
   await move(first, mobile ? 0 : 40, 80);
   await press(first, ".board-screen", 0.03, 0.03);
   const hidden = (await read())[0];
+  await move(first, hidden.x, hidden.y + 24, false, ".board-screen");
+  await move(first, hidden.x, hidden.y, false, ".board-screen");
   await press(first, ".board-screen", 0.97, 0.97);
   const shown = (await read())[0];
   record(`Oogatron ${mode}: screen corners make both sections transparent and restore them without moving or enlarging the screen`,
     !hidden.head && !hidden.foot && hidden.transparent && hidden.through && shown.head && shown.foot && shown.resize
       && ["x", "y", "width", "height", "screenX", "screenY", "screenWidth", "screenHeight"].every(key => hidden[key] === shown[key]),
     JSON.stringify({ hidden, shown }));
+  await move(first, shown.x, shown.y + 24, false, ".board-pause");
+  await move(first, shown.x, shown.y, false, ".board-screen");
   await press(first, ".board-screen");
   const second = await open();
   await press(second, ".board-nav [data-action='board-next']");
@@ -28313,6 +28321,14 @@ const oogatronPopups = { name: "oogatron popups", why: "rule: Oogatron windows k
   await move(moving.id, moving.x, moving.y);
   await press(fixed.id, ".board-screen");
   await press(fixed.id, "[data-action='board-close']");
+  if (!mobile) {
+    const before = (await read())[0], from = await point(before.id, '.board-side[data-side="right"]');
+    await b.drag(from, { x: from.x + 120, y: from.y }, 4);
+    const wider = (await read())[0];
+    record("Oogatron desktop: the side grip adds drawing space without stretching the rows or moving the opposite edge",
+      wider.x === before.x && wider.width > before.width && wider.screenHeight === before.screenHeight
+        && wider.canvasWidth > before.canvasWidth && wider.canvasHeight === before.canvasHeight && wider.head, JSON.stringify({ before, wider }));
+  }
   const edge = (await read()).find(row => row.caption === "Recent activity"), viewportHeight = await b.evaluate("innerHeight");
   await move(edge.id, edge.x, viewportHeight - (edge.screenY - edge.y + edge.screenHeight));
   await press(edge.id, ".board-screen");

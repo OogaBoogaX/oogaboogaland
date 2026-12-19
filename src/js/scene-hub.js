@@ -9949,6 +9949,22 @@
     } else if ((zoneHeldFor += dt) >= ZONE_HOLD) BL.net.setZone(zone);
     shareBlend(driven, !!gorilla, zone);
   };
+  // The bed the driven Ooga lies in and the side it lies on, as the pose's rest (net.js); 0 out of one.
+  const BED_REST = new Int16Array(6);
+  const bedRest = (cave) => {
+    const travel = cave.bedTravel;
+    if (travel.mode !== "lie" && travel.mode !== "rest") return 0;
+    BED_REST[0] = headquarters.mattresses.indexOf(cave.bedroll) + 1;
+    if (!BED_REST[0]) return 0;
+    BED_REST[1] = travel.mode === "rest" ? 2 : 1;
+    BED_REST[2] = BL.crew.SLEEP_POSES.indexOf(travel.pose);
+    return BED_REST;
+  };
+  // Another player's Ooga in the bed its pose names. Two who lay down in one bed at once: the lower id keeps it.
+  const poseRemoteBed = (cave, rec, bed, dt) => {
+    crew.poseSleeper(cave, bed, BL.crew.SLEEP_POSES[rec.rest[2]], rec.rest[1] === 2, dt);
+    if (crew.sleeping && crew.player.bedroll === bed && rec.id < BL.net.state.selfId && crew.wakePlayer()) hud.toast("Someone got to that bed first");
+  };
   // The pilot writes the rendered head look and weapon aim after the crew resets its stand pose.
   // Publish those final values, while body/zone reporting above stays before remote visibility updates.
   const shareDrivenPose = () => {
@@ -9980,7 +9996,7 @@
         moving ? p.z : seat.restZ, seat.ry, null, BL.crew.jetFlags(driven), BL.crew.weaponFlags(driven), BL.crew.visualState(driven), rest);
       BL.net.setHealth(driven.health.value, driven.health.stunned);
     } else {
-      BL.net.sendPose(p.x, p.y - driven.baseY, p.z, driven.root.rotation.y, null, BL.crew.jetFlags(driven), BL.crew.weaponFlags(driven), BL.crew.visualState(driven));
+      BL.net.sendPose(p.x, p.y - driven.baseY, p.z, driven.root.rotation.y, null, BL.crew.jetFlags(driven), BL.crew.weaponFlags(driven), BL.crew.visualState(driven), bedRest(driven));
       BL.net.setHealth(driven.health.value, driven.health.stunned);
     }
   };
@@ -13166,10 +13182,13 @@
       ghost: (cave, on) => { npcGhosts.set(cave, on); crew.refreshRosterRow(cave); },
       cloudSeat,
       cloudsShown: () => BL.players.setCloudSpot(cloudSpotOf),
-      posed: (cave, feet, rec) => {
+      posed: (cave, feet, rec, dt) => {
         const p = cave.root.position, height = cave.bodyHeight || 1.4;
         floatPose(cave, feet, height, 0, now);
+        const bed = rec.rest && rec.rest[0] > 0 ? headquarters.mattresses[rec.rest[0] - 1] : null;
+        if (!bed) crew.wakeSleeper(cave);
         if (hammock) hammock.poseRemote(cave, feet, rec, remoteShown(rec) && cave.root.visible);
+        if (bed) poseRemoteBed(cave, rec, bed, dt);
         if (poolEffectsActive) mempoolIsland.wake(cave.root, p.x, feet, p.z, height, 0.35);
       }
     });

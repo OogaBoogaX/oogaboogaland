@@ -406,8 +406,12 @@ export const validVisual = (v) => Array.isArray(v) && (v.length === VISUAL_LIMIT
 
 // pose.r: no rest (0), or seat, phase (entry/rest/exit), progress byte and the body's
 // signed quaternion xyz at 1/1000; nonnegative w is reconstructed by the renderer.
-export const validRest = r => r === 0 || Array.isArray(r) && r.length === 6
-  && r.every(Number.isInteger) && r[0] === 0 && r[1] >= 1 && r[1] <= 3 && r[2] >= 0 && r[2] <= 255
+// Seat 0 is the hammock. Seats 1 to BEDS_MAX are the headquarters beds: phase lying down or at rest, then the side
+// lain on (0 left, 1 stomach, 2 back, 3 right) and three zeros.
+export const BEDS_MAX = 64;
+export const validRest = r => r === 0 || Array.isArray(r) && r.length === 6 && r.every(Number.isInteger) && (r[0] === 0 ? validHammock(r)
+  : r[0] >= 1 && r[0] <= BEDS_MAX && (r[1] === 1 || r[1] === 2) && r[2] >= 0 && r[2] <= 3 && r[3] === 0 && r[4] === 0 && r[5] === 0);
+const validHammock = r => r[1] >= 1 && r[1] <= 3 && r[2] >= 0 && r[2] <= 255
   && Math.abs(r[3]) <= 1000 && Math.abs(r[4]) <= 1000 && Math.abs(r[5]) <= 1000
   && r[3] ** 2 + r[4] ** 2 + r[5] ** 2 <= 1002001;
 
