@@ -314,3 +314,40 @@ test("rule: a newcomer's own character is asked for again when the room returns,
   assert.equal(characters.get("newcomer"), shown);
   assert.equal(heard.length, before);
 });
+
+test("a published character whose first read fails is read again, and one withdrawn meanwhile is not", async () => {
+  const file = readFileSync(new URL("../../src/characters-baked/w-s-bitcoin.json", import.meta.url), "utf8"), digest = "a".repeat(64), asked = [], waits = [];
+  let down = true;
+  const net = { characterRepos: true }, subscribers = [];
+  const context = createContext({ console, AbortSignal, TextDecoder, TextEncoder, atob, btoa, setTimeout: (fn, ms, ...args) => waits.push({ ms, go: () => fn(...args) }),
+    fetch: async (url) => {
+      asked.push(url);
+      if (down) return { ok: false, status: 429, text: async () => "" };
+      return { ok: true, text: async () => url.includes("/json/") ? file : JSON.stringify({ characters: [{ handle: "w-s-bitcoin", digest }] }) };
+    } });
+  context.window = context;
+  context.BL = { models: { templateFor: () => ({}), forgetBaked() {}, forgetCharacter() {} }, net: { remotes: new Map(), ownCharacter: () => null,
+    subscribe: (fn) => subscribers.push(fn), subscribeCharacters() {} } };
+  for (const name of ["math", "contributor-identities", "characters", "character-baked"])
+    runInContext(readFileSync(new URL(`../../src/js/${name}.js`, import.meta.url), "utf8"), context);
+  const { characters } = context.BL, settle = () => new Promise((done) => setTimeout(done, 20));
+  const own = JSON.parse(file).character;
+  characters.add({ ...own, dress: {} });
+  runInContext(readFileSync(new URL("../../src/js/character-live.js", import.meta.url), "utf8"), context);
+  for (const fn of subscribers) fn(net);
+  await settle();
+  assert.equal(characters.get(own.handle).digest, undefined);
+  assert.deepEqual(waits.map((w) => w.ms), [3000]);
+  waits.shift().go(); await settle();
+  assert.deepEqual(waits.map((w) => w.ms), [15000], "longer each time");
+  // The list is back, and then the file is not.
+  down = false; waits.shift().go(); await settle();
+  assert.equal(characters.get(own.handle).digest, digest);
+  down = true;
+  context.BL.characterLive.want(own.handle, "b".repeat(64)); await settle();
+  assert.equal(waits.length, 1);
+  const before = asked.length;
+  context.BL.characterLive.want(own.handle, null);
+  waits.shift().go(); await settle();
+  assert.equal(asked.length, before, "withdrawn: no longer wanted");
+});
