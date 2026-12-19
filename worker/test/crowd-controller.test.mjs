@@ -1265,7 +1265,8 @@ test("regression: continuous receivers require payload on every inbound track be
   assert.equal(await calls[3].subscribe(), false);
   assert.equal(calls[3].sample([]), null);
   mode = "short";
-  const pending = calls[0].subscribe();
+  assert.equal(await calls[0].subscribe(true), true);
+  const pending = calls[0].prime();
   await flush();
   const remaining = h.lease.until - Date.now();
   h.advance(remaining);

@@ -186,19 +186,29 @@ export async function fixtureMedia(lease, meter, slot, { publish, listen, reserv
     }
     return false;
   }
-  let subscribed = false, complete = false;
-  async function subscribe() {
+  let subscribed = false, complete = false, admission;
+  async function prime() {
+    return complete && await admission === true && live();
+  }
+  async function subscribe(defer = false) {
     if (!live() || subscribed) return false;
     subscribed = true;
     try {
       const calls = Array.from({ length: Math.ceil(wanted.length / BATCH) }, (_, i) => receive(i));
       if (!await Promise.race([Promise.all(calls), ended]) || !live()) return false;
-      if (continuous && wanted.length && !await Promise.race([primed(), ended])) {
-        close();
-        return false;
+      // SDP is enough to renew the lease. Phase B overlaps the first
+      // renewal with packet arrival, then joins this same check before
+      // sampling. Other callers still wait here for the full admission.
+      complete = true;
+      if (!continuous || !wanted.length) {
+        admission = true;
+        return true;
       }
-      complete = live();
-      return complete;
+      admission = Promise.race([primed(), ended]).catch(() => false).then(ok => {
+        if (ok !== true) close();
+        return ok === true;
+      });
+      return defer === true || prime();
     } catch { close(); return false; }
   }
 
@@ -282,7 +292,7 @@ export async function fixtureMedia(lease, meter, slot, { publish, listen, reserv
       if (!live()) return null;
       if (matrix && (await broker.ready(key) !== true || !live())) throw new Error();
     }
-    return { close, sample, rtpBytes, ...(matrix ? { subscribe } : {}), ...(continuous ? { prepare, renew } : {}), speak(on) {
+    return { close, sample, rtpBytes, ...(matrix ? { subscribe } : {}), ...(continuous ? { prepare, renew, prime } : {}), speak(on) {
       if (!live() || !track || typeof on !== "boolean") return false;
       track.enabled = on;
       return true;

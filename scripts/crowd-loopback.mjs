@@ -56,10 +56,14 @@ async function wire(slot) {
         accept: async k => { answer(k.sdp); return true; } } });
     if (!rx) throw Error("Receiver failed");
     window.subscribed = false;
-    window.joined = rx.subscribe().then(ok => window.subscribed = ok);
+    window.negotiated = rx.subscribe(true);
+    window.joined = negotiated.then(ok => ok && rx.prime()).then(ok => window.subscribed = ok);
     return Promise.race([ready, joined.then(() => null)]);
   })()`);
   assert.ok(sdp);
+  assert.ok(await b.evaluate(`(async () => await negotiated && rx.prepare() &&
+    await rx.renew({ ...lease, serial: 2, until: lease.until + 1000 }, budget))()`),
+    "the first renewal must finish while the sender is still waiting for the answer");
   assert.equal(await b.evaluate("subscribed"), false, "negotiation alone cannot certify RTP readiness");
   assert.ok(await a.evaluate(`(async () => {
     answer(${JSON.stringify(sdp)});
@@ -89,7 +93,7 @@ try {
     if (active === 0) for (const page of pages) assert.ok(await page.evaluate(`(async () => {
       const calls = [sender, rx];
       if (!calls.every(c => c.prepare())) return false;
-      lease = { ...lease, serial: 2, until: Date.now() + 22000 };
+      lease = { ...lease, serial: 3, until: Date.now() + 22000 };
       return (await Promise.all(calls.map(c => c.renew(lease, budget)))).every(Boolean);
     })()`));
   }

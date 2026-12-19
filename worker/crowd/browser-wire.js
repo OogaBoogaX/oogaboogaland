@@ -79,7 +79,8 @@ export function browserLink(ws, lost) {
       const key = l => ({ run: l.run, serial: l.serial, machine: l.machine, issued: l.issued, until: l.until });
       if (!attach(meter) || await call("open", key(lease), slot,
         { publish, listen, reserve, speech, continuous: true }) !== true) return null;
-      return { close: stop, subscribe: () => call("subscribe"), speak: on => call("speak", on),
+      return { close: stop, subscribe: defer => call("subscribe", defer === true), prime: () => call("prime"),
+        speak: on => call("speak", on),
         sample: expected => call("sample", expected), rtpBytes: () => call("rtpBytes"),
         async prepare() {
           if (await call("prepare") !== true || signal.aborted) return false;
@@ -125,7 +126,8 @@ export function browserAgent(ws, factory = fixtureMedia) {
       handle = await factory(lease, await meter(lease), slot, { ...options, broker });
       return !!handle;
     },
-    subscribe: () => handle.subscribe(),
+    subscribe: defer => handle.subscribe(defer),
+    prime: () => handle.prime(),
     sample: expected => handle.sample(expected),
     speak: on => handle.speak(on),
     rtpBytes: () => handle.rtpBytes(),

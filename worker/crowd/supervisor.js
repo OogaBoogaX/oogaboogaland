@@ -97,6 +97,7 @@ export class BrowserSupervisor extends DurableObject {
     try {
       let result;
       if (action === "begin") result = await this.#begin(config);
+      else if (action === "prime") result = await this.#session.prime();
       else if (action === "rotate") result = await this.#session.change();
       else if (action === "quiet") result = await this.#session.change(true);
       else if (action === "sample") {

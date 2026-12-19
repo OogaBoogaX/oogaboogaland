@@ -31,11 +31,12 @@ test("contract: private browser bridge meters renewals locally and rejects an un
   browserAgent(b, async (current, budget, slot, { broker }) => {
     assert.equal(current.limit, undefined);
     if (!await broker.begin({ ...current, slot })) return null;
-    return { subscribe: () => true, speak: on => on, sample: expected => ({ expected: expected.length }),
+    return { subscribe: defer => defer, prime: () => true, speak: on => on, sample: expected => ({ expected: expected.length }),
       prepare: () => true, renew: next => broker.renew(current, next), close: () => stops++, rtpBytes: () => 512 };
   });
   const call = await link.open(lease, meter(old), 5, options);
-  assert.ok(await call.subscribe());
+  assert.ok(await call.subscribe(true));
+  assert.equal(await call.prime(), true);
   assert.ok(await call.speak(true));
   assert.equal(await call.rtpBytes(), 512);
   assert.deepEqual(await call.sample([]), { expected: 0 });

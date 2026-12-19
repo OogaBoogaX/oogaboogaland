@@ -730,6 +730,8 @@ Pass `--two-homes` or `--two-owners` after the checkout path and before optional
 
 Chrome may count inbound RTP while delivering zero decoded samples. The private receiver keeps one muted media element per peer batch to drive the decoder, releases it on close and still requires each track's expected tone. No microphone, audible output or recording is used.
 
+For Phase B, accepting the SDP answer starts a check for inbound payload on every requested track. The first lease renewal can finish while that check is pending. After renewal, the private operator calls `prime` once, requires every browser to confirm and allows a full 1,600 ms of tone before the first sample. The five-second observation window still applies. Every sample reads fresh counters and fails immediately on a missing row.
+
 For a metered Phase B deployment, pass `--case ID` after the layout and
 Inspector flags and before `--bootstrap` to every protocol role. The renderer
 checks the generator count and topology. Each eligible socket home persists
