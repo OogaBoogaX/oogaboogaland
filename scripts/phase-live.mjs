@@ -356,16 +356,17 @@ export function liveHost(link, input, review, warn) {
       const a = current(p, run, start, end, "protocol"), b = current(m, link.media, start, end, "media");
       check(p.at >= requested && m.at >= requested && end - start <= 5000 &&
         ["players", "homes", "owners", "outside", "moving", "inner", "outer", "duplicates", "excess",
-          "failures", "hedges", "repairs", "assigned", "tracked", "notified", "served", "poses", "homeStarted", "directoryStarted",
+          "failures", "hedges", "viewHedges", "repairs", "assigned", "tracked", "notified", "served", "poses", "homeStarted", "directoryStarted",
           "directorySlowest", "directoryFaults"].every(k => valid(a[k])) && typeof a.inspect === "boolean" &&
         (a.failures ? /^(reconcile|renew|topology|input|view|resync|batches|picks|mixed)$/.test(a.stage) : a.stage === "none") &&
         a.inner + a.outer === a.moving && a.moving <= a.outside && a.outside <= a.players &&
         [b.sessions, b.tracks, b.unknown].every(valid), "Missing live counters");
       check(Array.isArray(a.used) && a.used.length === a.homes && a.homes <= 32 &&
         a.used.every(u => valid(u?.home) && u.home >= 1 && u.home <= 32 && valid(u.batches) && valid(u.picks) &&
-          valid(u.hedges) && Array.isArray(u.owners) && u.owners.length <= 32 && u.owners.every(o => valid(o) && o >= 1 && o <= 64)) &&
+          valid(u.hedges) && valid(u.viewHedges) && Array.isArray(u.owners) && u.owners.length <= 32 && u.owners.every(o => valid(o) && o >= 1 && o <= 64)) &&
         new Set(a.used.map(u => u.home)).size === a.homes &&
-        a.used.reduce((n, u) => n + u.hedges, 0) === a.hedges, "Missing motion usage");
+        a.used.reduce((n, u) => n + u.hedges, 0) === a.hedges &&
+        a.used.reduce((n, u) => n + u.viewHedges, 0) === a.viewHedges, "Missing motion usage");
       // A restarted directory or home forgets its failure counters. Refuse the
       // window instead of reading a clean zero from a new object.
       if (holding && started) check(a.directoryStarted === started.directory && a.homeStarted <= started.home,

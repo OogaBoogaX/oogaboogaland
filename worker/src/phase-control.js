@@ -40,7 +40,7 @@ async function placement(env, run) {
   const active = routing.homes.filter(h => h.seats);
   const rows = await Promise.all(active.map(({ home }) => env.ROOMS.getByName("island:" + home).fixtureView(run)));
   const slots = new Set(), owners = new Set(), faults = [], used = [];
-  let failures = 0, excess = 0, outside = 0, moving = 0, duplicates = 0, inspected = 0, inner = 0, outer = 0, poses = 0, hedges = 0;
+  let failures = 0, excess = 0, outside = 0, moving = 0, duplicates = 0, inspected = 0, inner = 0, outer = 0, poses = 0, hedges = 0, viewHedges = 0;
   for (const [i, view] of rows.entries()) {
     const { home, seats } = active[i];
     if (!view?.partitioned || view.run !== run || view.owner !== home || !count(view.at) ||
@@ -49,12 +49,15 @@ async function placement(env, run) {
       throw new Error("Incomplete home");
     if (!count(view.used?.batches) || !count(view.used?.picks)) throw new Error("Missing motion usage");
     if (![view.motion?.failures, view.motion?.tracked, view.motion?.notified, view.motion?.served,
-      view.motion?.since, view.motion?.inputHedges].every(count)) throw new Error("Missing motion stats");
-    // A copied input that is answered in time is no failure. Count the copies, and name each
-    // home's movement owners, so a rescued hold is not read as a clean one.
+      view.motion?.since, view.motion?.inputHedges, view.motion?.viewHedges].every(count)) throw new Error("Missing motion stats");
+    // A copied input or view read that is answered in time is no failure. Count the copies of each
+    // kind apart (an input leaves a durable receipt, a view read none), and name each home's
+    // movement owners, so a rescued hold is not read as a clean one.
     const mine = [];
-    used.push({ home, batches: view.used.batches, picks: view.used.picks, hedges: view.motion.inputHedges, owners: mine });
+    used.push({ home, batches: view.used.batches, picks: view.used.picks, hedges: view.motion.inputHedges,
+      viewHedges: view.motion.viewHedges, owners: mine });
     hedges += view.motion.inputHedges;
+    viewHedges += view.motion.viewHedges;
     if (view.motion.failures) {
       const code = view.motion.failureStage;
       if (!motionStages.has(code)) throw new Error("Missing motion stage");
@@ -98,7 +101,7 @@ async function placement(env, run) {
   // The earliest fault comes first. Home order says nothing about time.
   faults.sort((a, b) => a.firstAt - b.firstAt || a.home - b.home);
   return { players: slots.size, homes: active.length, owners: owners.size, inspect: inspected > 0,
-    outside, moving, inner, outer, duplicates, excess, assigned, tracked, stage, failures, faults, hedges, repairs: movement.balancing.repairs,
+    outside, moving, inner, outer, duplicates, excess, assigned, tracked, stage, failures, faults, hedges, viewHedges, repairs: movement.balancing.repairs,
     used, notified, served, poses, homeStarted, directoryStarted: health.since, directorySlowest: health.slowest,
     directoryFaults: health.schedule + health.effects + health.alarms };
 }
