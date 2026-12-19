@@ -206,11 +206,15 @@ export class CrowdGuard extends DurableObject {
       if (now < s.until) { await storage.setAlarm(s.until); return; }
       if (s.attempts >= MAX_ATTEMPTS) return;
       s.cause ??= "controller-expired";
-      // Leave one verification pass after the longest socket seat can expire
+      // Leave three verification passes after the longest socket seat can expire
       // (45 seconds after a final renewal on a ten-second generator lease)
-      // or the registry can finish its eight provider readbacks.
+      // or the registry can finish its eight provider readbacks. One lost reply
+      // then cannot strand a finished run. Passes at 0, 1 and 3 seconds, at 18
+      // and 9 seconds before the last, and the last 15 seconds plus the pause
+      // after the first.
       const pause = s.media ? 95000 : s.protocolMachines ? 60000 : 0;
-      s.until = now + (pause && s.attempts === MAX_ATTEMPTS - 2 ? pause : 1000 * 2 ** s.attempts);
+      s.until = now + (!pause || s.attempts < 2 || s.attempts === MAX_ATTEMPTS - 1 ? 1000 * 2 ** s.attempts :
+        s.attempts === 2 ? pause - 6000 : 9000);
       s.attempts++;
       if (s.attempts < MAX_ATTEMPTS) await storage.setAlarm(s.until);
       await storage.put(WATCH, s);

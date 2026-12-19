@@ -397,19 +397,68 @@ test("contract: a late media closure can still be verified by the last guard pas
   assert.ok((await h.post("start")).ok);
   await h.post("stop");
   h.remaining.sessions = 1;
-  for (const delay of [0, 1000, 2000, 4000, 8000]) {
+  for (const delay of [0, 1000, 2000]) {
     h.advance(delay);
     await h.cleanup();
   }
-  assert.equal(h.guardDue(), plan.opens + 110000);
+  assert.equal(h.guardDue(), plan.opens + 92000);
   h.wake();
   h.advance(60000);
   await h.cleanup();
+  assert.equal(h.guardState().attempts, 3);
+  for (const due of [92000, 101000]) {
+    h.advance(plan.opens + due - Date.now());
+    await h.cleanup();
+  }
   assert.equal(h.guardState().attempts, 5);
-  h.advance(35000);
+  assert.equal(h.guardDue(), plan.opens + 110000);
+  h.advance(9000);
   h.remaining.sessions = 0;
   await h.cleanup();
   assert.equal((await h.alerts(plan.run)).confirmedMs, Date.now());
+});
+
+test("regression: one lost cleanup reply after the resources clear does not strand the run", async t => {
+  const config = { ...plan, machines: 2, players: 4, publishers: 2 };
+  const h = host(t, config);
+  h.env.CROWD_GRANT = JSON.stringify({ operatorSha256, plan: config, fixtures: true,
+    media: { scenario: "phase-b", continuous: true, unit: want } });
+  assert.ok((await h.post("start")).ok);
+  await h.post("stop");
+  const service = h.env.CROWD_CLEANUP, release = service.release;
+  h.remaining.sessions = 1;
+  let lost = 0;
+  for (let pass = 0; pass < 6 && !h.guardState().confirmedMs; pass++) {
+    h.advance(h.guardDue() - Date.now());
+    // The registry's eighth and last provider read starts 85 seconds after the fence.
+    if (Date.now() >= plan.opens + 87000) h.remaining.sessions = 0;
+    service.release = h.remaining.sessions || lost ? release :
+      async run => { lost++; await release(run); throw new Error("reply lost"); };
+    await h.cleanup();
+  }
+  assert.equal(lost, 1);
+  assert.deepEqual((await h.result()).cleanup, { attempts: 5, confirmedMs: plan.opens + 101000 });
+});
+
+test("rule: the protocol guard leaves three passes after the longest socket seat and blocks 32 seconds after the last", async t => {
+  const config = { ...plan, machines: 2, players: 4, publishers: 0 };
+  const h = host(t, config);
+  h.env.CROWD_RUN = config.run;
+  h.env.CROWD_GENERATORS = "2";
+  h.env.CROWD_GRANT = JSON.stringify({ operatorSha256, plan: config, fixtures: true });
+  assert.ok((await h.post("start")).ok);
+  await h.post("stop");
+  h.remaining.machines = 1;
+  const passes = [];
+  while (h.guardState().attempts < 6) {
+    h.advance(h.guardDue() - Date.now());
+    await h.cleanup();
+    passes.push(Date.now() - plan.opens);
+  }
+  assert.deepEqual(passes, [0, 1000, 3000, 57000, 66000, 75000]);
+  assert.equal((await h.alerts(plan.run)).cleanupBlocked, false);
+  h.advance(32000);
+  assert.equal((await h.alerts(plan.run)).cleanupBlocked, true);
 });
 
 test("rule: a stale run receipt never frees a namespace and cleanup retries are bounded", async t => {
