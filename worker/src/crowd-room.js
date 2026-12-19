@@ -30,6 +30,70 @@ export class CrowdInspector extends Inspector {
   }
 }
 
+// Synthetic diagnostics only. Keep fixed words from the first 120 characters.
+// No identifiers, stack, URLs, arbitrary error names or argument values.
+const vocabulary = new Set(("a aborted after already an another as at back be because been before being body by call calls canceled " +
+  "cancelled cannot channel closed code completed connection connections context could cpu data dead deadline disconnected " +
+  "disposed do does done durable during end ended error exceeded exception execution expected expired failed failure for from " +
+  "has have in incoming input internal interrupted invalid io is it its limit limits lost many memory message network no not " +
+  "object objects of on one only operation or other outgoing overloaded pending promise received reply request requests reset " +
+  "response returned rpc running serialization serialize service session socket sql storage stream stub subrequests terminated " +
+  "that the this time timed timeout to too transaction type unavailable unexpected until updated use was websocket when while " +
+  "with worker would resolve due transient issue remote node destination still never generate script will depth actor event " +
+  "allowed simultaneous open queued inactivity tasks without completing bad state broken peer idle evicted hibernation alarm " +
+  "such table database locked busy full constraint execute then function callback parameter rpcpromise").split(" "));
+const identity = value => value;
+function rejection(error, method, source) {
+  const at = Date.now();
+  try {
+    const { name, message, remote, retryable, overloaded, disconnected } = error ?? {};
+    const words = typeof message === "string" ? message.slice(0, 120).toLowerCase().split(/\s+/) : [];
+    return { at, method, source,
+      name: ["Error", "TypeError", "RangeError", "AbortError", "DataCloneError", "TimeoutError", "DOMException"].includes(name) ? name : "other",
+      message: words.map(w => w.replace(/^[("']+|[.,:;!?)"']+$/g, "")).map(w => vocabulary.has(w) ? w : "?").join(" ").slice(0, 120),
+      remote: remote === true, retryable: retryable === true, overloaded: overloaded === true, disconnected: disconnected === true };
+  } catch {
+    return { at, method, source, name: "other", message: "" };
+  }
+}
+
+// A late losing copy may reject before the fault that stopped the home.
+function remember(log, item) {
+  if (!log) return { first: item, count: 1, recent: [] };
+  log.count++;
+  if (log.recent.length === 3) log.recent.shift();
+  log.recent.push(item);
+  return log;
+}
+
+const ops = new Set("admit read renew recover resume move hold release travel counts snapshot revision interaction socketLookup socketMove socketRenew socketRevoke socketRoute socketVerify socketCounts".split(" "));
+const codes = new Set("disabled identity no-pose operation recover stale batch busy checkpoint claim claimed confirm-first destination full inactive ineligible missing receipt ticket transfer unprepared".split(" "));
+export function observedMovement(service) {
+  let rejected = null, refused = null;
+  return {
+    diagnostics: () => ({ rejected, refused }),
+    command(request) {
+      const op = ops.has(request?.op) ? request.op : "other";
+      function answer(value) {
+        if (!value?.ok || value.recover)
+          refused = remember(refused, { op, at: Date.now(), recover: !!value?.recover,
+            code: codes.has(value?.code) ? value.code : "other" });
+        return value;
+      }
+      try {
+        const result = service.command(request);
+        return result?.then ? result.then(answer, error => {
+          rejected = remember(rejected, rejection(error, op, "reply"));
+          throw error;
+        }) : answer(result);
+      } catch (error) {
+        rejected = remember(rejected, rejection(error, op, "call"));
+        throw error;
+      }
+    }
+  };
+}
+
 // Only a Phase B deployment passes limits. A Room cannot turn one lost
 // receipt or a wake into free writes. Reserve in SQLite before forwarding,
 // charge one input for each possible frame write and one pick per group
@@ -64,23 +128,36 @@ export function limitedMotion(storage, service, limits, home) {
     credit[key] -= units;
     used[key] += units;
   }
+  let rejected = null;
+  function dispatch(method, args, key, units) {
+    let source = "budget";
+    try {
+      if (key) spend(key, units);
+      source = "call";
+      const result = service[method](...args);
+      // Observe the rejection without consuming or disposing a successful RPC value.
+      // workerd RPC thenables require a callable success handler, even when observing failures.
+      if (result?.then) return result.then(identity, error => {
+        rejected = remember(rejected, rejection(error, method, "reply"));
+        throw error;
+      });
+      return result;
+    } catch (error) {
+      rejected = remember(rejected, rejection(error, method, source));
+      throw error;
+    }
+  }
   return {
     exhausted: () => exhausted,
     used: () => ({ ...used }),
-    shared: (...args) => service.shared(...args),
-    sync: (...args) => service.sync(...args),
-    input(owner, epoch, moves) {
-      spend("batches", 1);
-      return service.input(owner, epoch, moves);
-    },
+    rejections: () => rejected,
+    shared() { return dispatch("shared", arguments); },
+    sync() { return dispatch("sync", arguments); },
+    input() { return dispatch("input", arguments, "batches", 1); },
     pickHome(epoch, listeners) {
-      spend("picks", 1 + new Set(listeners.map(row => row.key.owner)).size);
-      return service.pickHome(epoch, listeners);
+      return dispatch("pickHome", arguments, "picks", 1 + new Set(listeners.map(row => row.key.owner)).size);
     },
-    pickMany(epoch, listeners) {
-      spend("picks", 2);
-      return service.pickMany(epoch, listeners);
-    }
+    pickMany() { return dispatch("pickMany", arguments, "picks", 2); }
   };
 }
 
@@ -106,7 +183,8 @@ export class CrowdRoom extends Room {
     // The private subclass can opt in to the same staging pilot only with
     // its dedicated services. No site storage, real auth or audience binding.
     const limits = split && !props && env.CROWD_MOTION_LIMITS ? JSON.parse(env.CROWD_MOTION_LIMITS) : null;
-    if (limits) env = { ...env, MOTION_CONTROL: limitedMotion(ctx.storage, env.MOTION_CONTROL, limits, Number(home[1])) };
+    if (limits) env = { ...env, MOVEMENT_CONTROL: observedMovement(env.MOVEMENT_CONTROL),
+      MOTION_CONTROL: limitedMotion(ctx.storage, env.MOTION_CONTROL, limits, Number(home[1])) };
     super(ctx, split ? { ...env, ENVIRONMENT: "staging", MOVEMENT_HOST: "partitioned", MOVEMENT_AUTHORITY: "1",
       ...(env.CROWD_INSPECTOR ? { INSPECTOR: env.CROWD_INSPECTOR, INSPECTOR_IDS: String(idOf(0)) } : {}),
       ROOM: env.CROWD_ROOMS, INTERACTION_PILOT: "1", DUEL_PILOT: "1", SERVER_PROPS: "1" } : env);
@@ -117,6 +195,8 @@ export class CrowdRoom extends Room {
     this.overLimit = limits && this.home > limits.homes;
     this.motionLimit = limits && env.MOTION_CONTROL.exhausted;
     this.motionUsed = limits && env.MOTION_CONTROL.used;
+    this.motionRejections = limits && env.MOTION_CONTROL.rejections;
+    this.movementDiagnostics = limits && env.MOVEMENT_CONTROL.diagnostics;
     this.first = split ? 0 : (this.home - 1) * MAX_PLAYERS;
     this.end = split ? 1000 : this.first + MAX_PLAYERS;
     this.fenced = true;
@@ -257,7 +337,8 @@ export class CrowdRoom extends Room {
         outside: p.zone === "outside", body: !!p.body, poses: p.poseSeq || 0 });
     }
     return { run, at, owner: this.home, partitioned: !!this.motion, inspected: !!this.env.CROWD_INSPECTOR,
-      motion: this.motion?.stats() ?? null, exhausted: this.motionLimit?.(), used: this.motionUsed?.(), rows };
+      motion: this.motion?.stats() ?? null, exhausted: this.motionLimit?.(),
+      rejections: this.motionRejections?.(), movement: this.movementDiagnostics?.(), used: this.motionUsed?.(), rows };
   }
 
   fixtureCounts(run) {

@@ -967,6 +967,31 @@ test("regression: generator loss distinguishes an unstarted, restarted and fence
   assert.deepEqual(await wake().pulse(plan.run), stopped("fenced"));
 });
 
+test("regression: a refused renewal survives later calls and keeps only bounded command diagnostics", async () => {
+  const { observedMovement } = await loadRoom();
+  const error = new Error("Network connection lost on private-123");
+  const refused = { ok: false, code: "recover" };
+  const wrapper = observedMovement({ command(q) {
+    if (q.op === "renew") return Promise.resolve(refused);
+    if (q.op === "read") return { ok: true, recover: 1234 };
+    if (q.op === "admit") throw error;
+    return Promise.reject(error);
+  } });
+  assert.equal(await wrapper.command({ op: "renew" }), refused);
+  assert.equal(wrapper.command({ op: "read" }).recover, 1234);
+  assert.throws(() => wrapper.command({ op: "admit" }), e => e === error);
+  for (const op of ["read-other", "socketRenew", "release", "private-123", "recover"])
+    await assert.rejects(wrapper.command({ op }), e => e === error);
+  const { rejected, refused: log } = wrapper.diagnostics();
+  assert.equal(log.first.op, "renew");
+  assert.equal(log.first.code, "recover");
+  assert.equal(log.recent[0].recover, true);
+  assert.equal(rejected.count, 6);
+  assert.equal(rejected.first.source, "call");
+  assert.deepEqual(rejected.recent.map(r => r.method), ["release", "other", "recover"]);
+  assert.doesNotMatch(JSON.stringify(wrapper.diagnostics()), /private|1234"/);
+});
+
 test("regression: each home reports dispatched units and burns unused credit on wake without charging observations", async t => {
   const { limitedMotion } = await loadRoom();
   const { DatabaseSync } = await import("node:sqlite");
@@ -983,6 +1008,9 @@ test("regression: each home reports dispatched units and burns unused credit on 
   const live = wake();
   const before = live.used();
   assert.throws(() => live.input(), /lost reply/);
+  assert.equal(live.rejections().first.source, "call");
+  assert.equal(live.rejections().first.method, "input");
+  assert.equal(live.rejections().first.message, "lost reply");
   live.pickHome(1, [2, 2, 3].map(owner => ({ key: { owner } })));
   for (let i = 0; i < 63; i++) live.pickMany();
   const count = queries;
@@ -993,6 +1021,35 @@ test("regression: each home reports dispatched units and burns unused credit on 
   assert.deepEqual(next.used(), { batches: 128, picks: 256 });
   assert.throws(() => next.input(), /allowance/);
   assert.throws(() => next.pickMany(), /allowance/);
+  assert.equal(next.rejections().first.source, "budget");
+  assert.equal(next.rejections().first.method, "input");
+
+  // regression: both homes reported "other" at 100 s without naming the rejected operation.
+  const error = Object.assign(new Error("The RPC was canceled: fixture-7 /private/secret abcdef0123456789 " +
+    "connection ".repeat(20)), { remote: true, retryable: true });
+  service.sync = () => Promise.reject(error);
+  const fresh = wake();
+  assert.equal(fresh.rejections(), null);
+  // workerd rejects then(undefined, onRejected) before the RPC response arrives.
+  const response = { value: 1 };
+  service.shared = () => ({ then(resolve, reject) {
+    assert.equal(typeof resolve, "function");
+    return Promise.resolve(response).then(resolve, reject);
+  } });
+  assert.equal(await fresh.shared(), response);
+  assert.equal(fresh.rejections(), null);
+  await assert.rejects(fresh.sync(), e => e === error);
+  const first = fresh.rejections().first;
+  assert.equal(first.method, "sync");
+  assert.equal(first.source, "reply");
+  assert.equal(first.name, "Error");
+  assert.deepEqual([first.remote, first.retryable, first.overloaded, first.disconnected], [true, true, false, false]);
+  assert.match(first.message, /^the rpc was canceled/);
+  assert.doesNotMatch(first.message, /fixture|secret|abcdef|[0-9]/);
+  assert.ok(first.message.length <= 120 && first.at > 0);
+  assert.throws(() => fresh.input(), /allowance/);
+  assert.deepEqual(fresh.rejections().first, first);
+  assert.equal(fresh.rejections().recent[0].source, "budget");
   assert.deepEqual(next.used(), { batches: 128, picks: 256 });
 });
 
