@@ -1595,7 +1595,16 @@
       }
       g.restore();
     };
-    return {step,view,concourse:follow,light,block,near,title,use,dispose,floorBase,floorGuide,floorPlaces,get floorName(){return floorName();},liveGeometry(set){for(const g of scenery)set.add(g);},get open(){return dialog.open;},get aboard(){return aboard;},get insideCoach(){return aboard && coach.root.visible;},
+    // At the gallery landing the first view already looks out through glass.
+    // Prepare the exterior there without opening or building the carriages.
+    const prepareExterior=function* (slice){
+      while(!valley){
+        prepare();
+        yield* BL.buildTasks.pause(slice);
+      }
+      valley.root.visible=true;
+    };
+    return {step,prepareExterior,view,concourse:follow,light,block,near,title,use,dispose,floorBase,floorGuide,floorPlaces,get floorName(){return floorName();},liveGeometry(set){for(const g of scenery)set.add(g);},get open(){return dialog.open;},get aboard(){return aboard;},get insideCoach(){return aboard && coach.root.visible;},
       get watching(){return avatar.camp.seat?.kind==="rail" || bay>=0 || speaker!==null && speaker<0 || preview>=0 || tour>=0;},get dazed(){return tumble>=impact && tumble<recover;},get moving(){return transfer>=0 || tumble>=0;},get area(){return aboard?locations[car]:p.x<edge?"":p.x<edge+25?p.z<0?"Platform 21":"Station 21":"Mining foundry";},
       get valley(){return valley?.root || null;},get stock(){return valley?.stock;},get interestCars(){return extra;},get profile(){return {slices,peak,total,exterior:!!valley?.root.visible,cabins:!!coach};},get ticket(){return t;}};
   };

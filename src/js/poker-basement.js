@@ -986,20 +986,30 @@
     // The ground floor has no view of the B2 displays. Paint one per frame at the lift, with all
     // remaining screens ready before the first view through B1's glass, including a direct arrival.
     let nextScreen=0;
-    root.prepare=(lowerView,vaultView,nearLift,nearVault)=>{
-      if(nearLift || lowerView)while(nextScreen<root.slots.length){
-        const display=root.slots[nextScreen++].display;
-        if(!display.surface.version)display.paint(null,0,false,false);
-        if(!lowerView)break;
+    const paintNext=()=>{
+      const display=root.slots[nextScreen++].display;
+      if(!display.surface.version)display.paint(null,0,false,false);
+    };
+    // A direct gallery arrival has no lift ride to build during. Drain the same
+    // builders in entry slices, before the renderer walks the visible meshes.
+    root.prepareArrival=function* (slice){
+      while(nextScreen<root.slots.length){
+        paintNext();
+        if(slice)yield* BL.buildTasks.pause(slice);
       }
-      if(!water && !rooms && !seaUpload && !roomUpload)return;
+      while(water && !M.withScope("poker",advance,water))if(slice)yield* BL.buildTasks.pause(slice);
+      while(rooms && !M.withScope("poker",advance,rooms))if(slice)yield* BL.buildTasks.pause(slice);
+      water=rooms=seaUpload=roomUpload=root.pendingUploads=null;
+      seaMeshes.length=0;
+    };
+    root.prepare=(lowerView,vaultView,nearLift,nearVault)=>{
+      if(!water && !rooms && !seaUpload && !roomUpload && nextScreen===root.slots.length)return;
       if(lowerView){
-        while(water && !M.withScope("poker",advance,water)){}
-        while(rooms && !M.withScope("poker",advance,rooms)){}
-        water=rooms=seaUpload=roomUpload=root.pendingUploads=null;
-        seaMeshes.length=0;
+        root.prepareArrival().next();
         return;
       }
+      if(nearLift && nextScreen<root.slots.length)paintNext();
+      if(!water && !rooms && !seaUpload && !roomUpload)return;
       if(vaultView && (water || seaUpload)){
         while(water && !M.withScope("poker",advance,water)){}
         water=seaUpload=null;

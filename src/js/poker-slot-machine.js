@@ -279,6 +279,11 @@
     S.addChild(node,button);
     const deck=mount(switchCap,.377*width,1.094,.534);
     deck.scale.x=width*1.12;deck.scale.z=1.12;deck.scale.y=.54;
+    // The tower has its final height. Motion moves the whole lever or
+    // stool and the chase changes lamp glow, never a face on these parts.
+    if(BL.compactGeometry?.enabled)for(const part of [frame,node,lever,deck,...bulbs]){
+      if(part)BL.compactGeometry.pack(part.geometry,{immutable:true,renderOnly:true,precision:64});
+    }
     return {root,face,frame,seat,lever,display,place,game,button,bulbs,deck};
   };
   // The WebP symbols sit on a navy matte. Key it out once on decode,

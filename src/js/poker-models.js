@@ -960,9 +960,15 @@
     out.x = s.edgeX + s.nx * (d - fwd); out.z = s.edgeZ + s.nz * (d - fwd);
     return out;
   };
-  // The December display's footprint. `holidays()` hands the current set to the crowd, whose page-long lattice is laid
-  // with it. `build` takes an optional date (tests); anything that is not a Date means now.
-  let holidayTrees = BL.pokerHoliday.treesFor();
+  // Cache the same slab edges for every stride and path query. Furniture,
+  // staff and seasonal props share one shape. Only the lift needs its arc.
+  const blocker = f => ({
+    x0: f.x - f.hx, x1: f.x + f.hx, z0: f.z - f.hz, z1: f.z + f.hz,
+    lift: f.kind === "lift" ? f : null
+  });
+  // Keep the crowd's original December footprint separate from the walk blockers.
+  const treeBlocks = trees => trees.length ? trees.concat(BL.pokerWesternTree.FOOT).map(blocker) : [];
+  let holidayTrees = BL.pokerHoliday.treesFor(), holidayBlocks = treeBlocks(holidayTrees);
   const holidays = () => holidayTrees;
   const dealerAgent = (group, geo, z) => {
     const agent = BL.agent.create({ groundAt: () => 0, x: 0, z, managed: true, scale: DEALER_SCALE });
@@ -1026,7 +1032,7 @@
   };
   const roomSteps = function* (date, slice) {
     const trees = BL.pokerHoliday.treesFor(date instanceof Date ? date : undefined);
-    if (trees !== holidayTrees) { holidayTrees = trees; spotList = null; }
+    if (trees !== holidayTrees) { holidayTrees = trees; holidayBlocks = treeBlocks(trees); spotList = null; }
     const geo = yield* geometrySteps(slice), root = S.createNode(), environment = S.createNode(), tables = [], wallSeats = [];
     const fixtures = S.createNode();
     S.addChild(root, environment, fixtures);
@@ -1190,22 +1196,27 @@
   const solids = FURNITURE.filter(f => f.solid).concat(BL.blackjackFloor.blocks(BLACKJACK), GAMES.map(g => {
     const p = BL.pokerGames.STAFF[g.kind], c = Math.cos(g.yaw), s = Math.sin(g.yaw);
     return { x: g.x + c*p.x + s*p.z, z: g.z - s*p.x + c*p.z, hx: BL.pokerGames.STAFF_HALF, hz: BL.pokerGames.STAFF_DEPTH };
-  }));
+  })).map(blocker);
   // Most crowd queries are a single stride. Overlap the 6 m cells by 1 m so a short
   // step across a seam still has every possible blocker in its starting cell's list.
   const CELL = 6, PAD = 1, COLS = 8 + BL.pokerFloor.WEST_EXTENSION / CELL, ROWS = 12, GRID_X = -24 - BL.pokerFloor.WEST_EXTENSION, GRID_Z = -36;
   const solidCells = Array.from({ length: COLS * ROWS }, (_, i) => {
     const x = GRID_X + i % COLS * CELL, z = GRID_Z + Math.floor(i / COLS) * CELL;
-    return solids.filter(f => f.x + f.hx >= x - PAD && f.x - f.hx <= x + CELL + PAD &&
-      f.z + f.hz >= z - PAD && f.z - f.hz <= z + CELL + PAD);
+    return solids.filter(f => f.x1 >= x - PAD && f.x0 <= x + CELL + PAD &&
+      f.z1 >= z - PAD && f.z0 <= z + CELL + PAD);
   });
   // The room is rebuilt per visit but this module lives for the page, so the scene puts lite back off in `leave`.
   const setLite = on => { lite = on; K.setLite(on); };
   const F = BL.pokerFountain;
   // Whether the segment, grown by r, crosses box f: a slab test on t in [0, 1], so a zero-length step tests its point.
-  const crosses = (ax, az, bx, bz, r, f) => {
+  // Terrace and gallery callers supply their own (sometimes moving) boxes.
+  const crosses = (ax, az, bx, bz, r, f) => slab(ax, az, bx, bz, r,
+    f.x - f.hx - r, f.x + f.hx + r, f.z - f.hz - r, f.z + f.hz + r, f.kind === "lift" ? f : null);
+  const crossesBlock = (ax, az, bx, bz, r, box) => slab(ax, az, bx, bz, r,
+    box.x0 - r, box.x1 + r, box.z0 - r, box.z1 + r, box.lift);
+  const slab = (ax, az, bx, bz, r, x0, x1, z0, z1, f) => {
     let lo = 0, hi = 1;
-    const dx = bx - ax, dz = bz - az, x0 = f.x - f.hx - r, x1 = f.x + f.hx + r, z0 = f.z - f.hz - r, z1 = f.z + f.hz + r;
+    const dx = bx - ax, dz = bz - az;
     if (dx === 0) { if (ax <= x0 || ax >= x1) return false; } else {
       const p = (x0 - ax) / dx, q = (x1 - ax) / dx;
       lo = Math.max(lo, Math.min(p, q)); hi = Math.min(hi, Math.max(p, q));
@@ -1216,7 +1227,7 @@
       lo = Math.max(lo, Math.min(p, q)); hi = Math.min(hi, Math.max(p, q));
       if (lo >= hi) return false;
     }
-    if (f.kind !== "lift") return true;
+    if (!f) return true;
     // Only the two front corners are rounded. In a corner, sweep the
     // segment against the same arc as the ice, expanded by the body.
     const bend = BL.pokerVault.LIFT.bend, z = f.z + f.hz - bend;
@@ -1295,14 +1306,13 @@
         if ((ax + k * vx - sx) ** 2 + (az + k * vz - sz) ** 2 < chairRadius2) return false;
       }
     }
-    for (const tree of holidayTrees) if (crosses(ax, az, bx, bz, r, tree)) return false;
-    if (holidayTrees.length && crosses(ax, az, bx, bz, r, BL.pokerWesternTree.FOOT)) return false;
+    for (let i = 0; i < holidayBlocks.length; i++) if (crossesBlock(ax, az, bx, bz, r, holidayBlocks[i])) return false;
     let blockers = solids;
     if (Math.abs(vx) + r <= PAD && Math.abs(vz) + r <= PAD) {
       const col = Math.floor((ax - GRID_X) / CELL), row = Math.floor((az - GRID_Z) / CELL);
       if (col >= 0 && col < COLS && row >= 0 && row < ROWS) blockers = solidCells[row * COLS + col];
     }
-    for (let i = 0; i < blockers.length; i++) if (crosses(ax, az, bx, bz, r, blockers[i])) return false;
+    for (let i = 0; i < blockers.length; i++) if (crossesBlock(ax, az, bx, bz, r, blockers[i])) return false;
     // The swept step must clear the Charging Bull’s plinth, including the walker’s own radius.
     // A climber may stand on it wherever its top is within a step of the feet.
     if (climbing) return plinthUnder(bx, bz, r) <= y + CLIMB;

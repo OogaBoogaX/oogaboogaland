@@ -969,7 +969,29 @@
         }
       }
     };
-    return {update,server,guests,liveGeometry:skating.liveGeometry,dispose:skating.dispose};
+    // On a direct gallery visit even a later missed lift can be the first
+    // switch to code. Idle weld preparation alone does not dress that form.
+    const prepareTransfer=function* (slice,renderer){
+      if(!server.body)return;
+      // The deepest lean is a moving spiral. Fit the whole turn before the first service round.
+      yield* BL.clankerDress.leanRangeSteps("waiter",.14+.17+.43,slice);
+      if(!beam || beam.still)return;
+      yield* BL.clankerModel.prepareSteps("code",slice,true);
+      yield* BL.clankerDress.outfitSteps("waiter",slice,"code");
+      // The rig, its outlines and the first pose belong to this waiter.
+      // Restore the arrival form even if the scene leaves during an upload.
+      const form=server.form;
+      try{
+        server.setForm("code");
+        server.body.sync(landing.world);
+        yield* BL.buildTasks.pause(slice);
+        yield* renderer.prepareSteps(server.body.rig.root,false,slice);
+      }finally{
+        server.setForm(form);
+        server.body.sync(landing.world);
+      }
+    };
+    return {update,server,guests,prepareTransfer,liveGeometry:skating.liveGeometry,dispose:skating.dispose};
   };
   BL.pokerSlotGuests={create};
 })();
