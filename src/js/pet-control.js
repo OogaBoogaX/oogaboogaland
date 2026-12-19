@@ -59,7 +59,10 @@
         owner.root.poseOffset = null;
         pet.mount = null;
       }
-      pet.drive = null;
+      if (pet.solo?.hop) {
+        pet.feet += pet.solo.hop; pet.fall = Math.min(0, pet.solo.hopV); pet.mode = 2;
+      }
+      pet.solo = pet.drive = null;
       pet.node.rotation.x = pet.restPitch;
       camera.near = near; camera.up = up; camera.orthoMix = ortho;
       if (driven === owner) driven = null;
@@ -73,6 +76,7 @@
       pet = c.pet;
       near = camera.near; up = camera.up; ortho = camera.orthoMix;
       pet.mount = m;
+      pet.solo = m ? null : { hop: 0, hopV: 0, jumps: 0, clearance: Math.max(.5, pet.lift + pet.eye.y * pet.node.scale.y) };
       third = ride || !!thirdPerson;
       if (!third) BL.scene.hideFromCamera(pet.node, camera, true);
       pet.drive = new Float64Array([pet.x, pet.feet, pet.z, angle(pet.heading), 0]);
@@ -191,18 +195,32 @@
 
   // Both copies walk through the same posing code. Only the driver's inputs
   // are checked against terrain; peers interpolate the accepted coordinates.
-  const update = (cave, dt, groundAt, walkable) => {
+  const update = (cave, dt, ceilingAt) => {
     const p = cave.pet, node = p.node, a = p.drive || p.remote;
     const dx = a[0] - p.x, dz = a[2] - p.z, distance = Math.hypot(dx, dz);
     let moved = 0;
     if (p.drive) {
       // The room's bounds on a position, taken from the middle of the area its Ooga is in (net.js `sendPose`).
       const o = BL.zoneMap.offsetOf(BL.net.state.zone);
-      const floor = !distance ? p.feet : p.mount ? p.ridePath(cave, p.x, p.z, p.feet, a[0], a[2], p.mount.clearance + (cave.hop || 0))
-        : groundAt(a[0], a[2], p.feet + .45, p.feet + .45, cave);
-      if (distance && Number.isFinite(floor) && Math.abs(floor - p.feet) <= .45
-        && Math.abs(a[0] - o.x) <= 360 && Math.abs(a[2] - o.z) <= 360 && floor >= -130 && floor <= 100
-        && (p.mount || walkable(p.x, p.z, a[0], a[2], p.feet, .5, cave) && walkable(a[0], a[2], a[0], a[2], floor, .5, cave))) {
+      const jump = p.solo || cave, clearance = (p.mount || p.solo).clearance;
+      if (p.solo && (jump.hop || jump.hopV)) {
+        jump.hopV -= BL.pilot.WALK.gravity * dt;
+        jump.hop = Math.max(0, jump.hop + jump.hopV * dt);
+        if (ceilingAt) {
+          const limit = Math.max(0, ceilingAt(p.x, p.z, p.feet + jump.hop, cave) - p.feet - clearance);
+          if (jump.hop > limit) { jump.hop = limit; jump.hopV = 0; }
+        }
+        if (!jump.hop) jump.jumps = jump.hopV = 0;
+      }
+      const rise = jump.hop || 0;
+      const floor = distance ? p.ridePath(cave, p.x, p.z, p.feet, a[0], a[2], clearance, rise) : p.feet;
+      if (distance && Number.isFinite(floor) && Math.abs(a[0] - o.x) <= 360 && Math.abs(a[2] - o.z) <= 360
+        && floor >= -130 && floor <= 100) {
+        // A raised rim changes the support height, never the jump arc.
+        if (rise || p.feet - floor > BL.pilot.WALK.step) {
+          jump.hop = Math.max(0, p.feet + rise - floor);
+          if (p.solo && !rise) jump.jumps = 1;
+        }
         p.x = a[0]; p.z = a[2]; p.feet = floor; moved = distance;
       }
       a[0] = p.x; a[1] = p.feet; a[2] = p.z;
@@ -232,15 +250,13 @@
       p.wag += dt;
       BL.crew.poseQuadruped(node, 0, 0, Math.sin(p.step) * gait.swing * Math.min(1, p.speed / gait.pace), .2 * Math.sin(p.wag * 7), 0);
     }
-    if (p.mount) {
-      // Keep the support height for the next ground query. Other players see
-      // the airborne feet through the existing pet position in the room pose.
-      const rise = cave.hop || 0;
+    if (p.drive) {
+      // Share airborne feet while keeping support for the next ground query.
+      const rise = (p.solo || cave).hop || 0;
       node.position.y += rise;
       a[1] += rise;
-      carry(cave, dt);
-    }
-    else if (p.remoteRide) rider(cave, p.remoteMount, p.remoteSide);
+      if (p.mount) carry(cave, dt);
+    } else if (p.remoteRide) rider(cave, p.remoteMount, p.remoteSide);
   };
   BL.petControl = { create, update, sample, rideable, gait, remoteRider };
 })();

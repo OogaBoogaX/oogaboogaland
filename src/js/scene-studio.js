@@ -37,7 +37,7 @@
   const VIEW = { yaw: 0, pitch: 0.2, dist: 5.2 };
   const HOME = { x: 0, z: 1.2 };
   // The fire's places to sit on the ground: the island's ring of six (scene-hub.js `FIRE_SEATS`, `FIRE_SEAT_RADIUS`).
-  const CHAIR = { x: 4.7, z: -1.4, top: 0.5, ry: Math.atan2(-4.7, 1.4) }, FIRE = { x: 3.3, z: 3.5, r: 0.85, seats: 6, out: 1.8 };
+  const CHAIR = { x: 4.7, z: -1.4, top: 0.5, ry: Math.atan2(-4.7, 1.4) }, FIRE = { x: 3.3, z: 3.5, r: 0.85, top: .6, seats: 6, out: 1.8 };
   const BED = { x: -4.9, z: 0.6 }, HAMMOCK = { z: -5, half: 2.7, post: 0.13, tall: 3.5, wide: 0.575, reach: 0.3 };
   const DAY = 13, NIGHT = 22.5, DAY_OF_YEAR = 80;
   const PLACES = ["stand", "chair", "bed", "hammock", "fire", "physics", "pond"];
@@ -106,11 +106,12 @@
   let night = false, combatShown = null, nearKey = "", spoken = 0, watchTimer = 0, watchVersion = null, watchError = "", broken = "", homeLink = null, homeTitle = "", homeWords = "", pick = null, titled = false;
   let wardrobe = null;
 
-  // What stands in a walker's way: the chair, the fire and the hammock's posts, each a circle.
-  const blocked = (x, z, r) => {
+  // The fire ring blocks walking. A jump can clear it or land on top.
+  // Hammock posts still block the full height of a crossing.
+  const blocked = (x, z, r, feet = 0) => {
     for (let i = 0; i < blocks.length; i++) {
       const b = blocks[i], dx = x - b.x, dz = z - b.z;
-      if (dx * dx + dz * dz < (b.r + r) * (b.r + r)) return true;
+      if (dx * dx + dz * dz < (b.r + r) * (b.r + r) && feet < (b.top ?? Infinity)) return true;
     }
     return false;
   };
@@ -126,7 +127,7 @@
   };
   // Leave room to walk out from the cloth or reach a pet's place beside it.
   const onCloth = (x, z, margin) => Math.abs(x - hammock.plan.x) < hammock.plan.swing.body.half + margin && Math.abs(z - hammock.plan.z) < HAMMOCK.wide + margin;
-  const walkable = (fromX, fromZ, toX, toZ, y, height, actor) => toX * toX + toZ * toZ < WALL * WALL && !blocked(toX, toZ, actor ? actor.bodyRadius : 0.35)
+  const walkable = (fromX, fromZ, toX, toZ, y, height, actor) => toX * toX + toZ * toZ < WALL * WALL && !blocked(toX, toZ, actor ? actor.bodyRadius : 0.35, y)
     && (!onCloth(toX, toZ, HAMMOCK.reach) || onCloth(fromX, fromZ, HAMMOCK.reach) || y >= clothTop(toX));
   // The lawn, or the mattress under feet that have stepped up onto it, as in the headquarters.
   const onBed = (x, z) => Math.abs(x - BED.x) < bed.width / 2 && Math.abs(z - BED.z) < bed.depth / 2;
@@ -141,6 +142,7 @@
   const groundAt = (x, z, y, previous, who) => {
     // Only the cloth supports a short landing. The approach margin is air.
     let floor = padAt(x, z);
+    if (who === cave && Math.hypot(x - FIRE.x, z - FIRE.z) < FIRE.r + cave.bodyRadius) floor = FIRE.top;
     if (who === cave && hammock && onCloth(x, z, 0)) floor = Math.max(floor, clothTop(x));
     return physics && who === cave && Number.isFinite(y) ? Math.max(floor, physics.supportAt(x, z, Math.max(y, previous ?? y), 0.6)) : floor;
   };
@@ -718,11 +720,11 @@
     petRow.note.setAttribute("aria-live", "polite");
     const petHint = (pet, size) => {
       const canRide = BL.petControl.rideable;
-      if (canRide(pet)) return "Press P to ride and steer your pet. Zoom in for your pet’s view. Space jumps, X switches Carry and Combat, and 1/2 choose your weapon. Press P again to get off. Shift+P drives the pet alone.";
+      if (canRide(pet)) return "Press P to ride or get off. Shift+P drives solo. Tap Space twice to double jump. Zoom in for pet eyes. Zoom out wide in Carry or to the shoulder in Combat. X switches modes. 1/2 select weapons.";
       for (let v = W.PET.min; v <= W.PET.max; v++) {
         if (canRide(pet, v / size)) return "Press P to drive your pet. Set its size to " + v + "% to ride it with P.";
       }
-      return "Press P to drive your pet while your Ooga stays put. Press P again to return.";
+      return "Press P to drive your pet while your Ooga stays put. Space jumps. Press P again to return.";
     };
     // The Ooga's own colours choose from swatches over the list: its own colour first, then the palette. Their colours
     // are the pieces' own, so they are painted once the pieces' chunk is here (equipment.js `loadWardrobe`).
@@ -1443,7 +1445,7 @@
     fillPanel(state.name, built, ctx.signal);
     hooks = {};
     input = interactMod.create({ canvas: ctx.canvas, renderer, camera, hooks });
-    pilot = pilotMod.create({ renderer, canvas: ctx.canvas, camera, hud, presets: { studio: { ...VIEW, target: { x: HOME.x, y: 1, z: HOME.z } } }, landing: "studio", pitch: [-0.1, 1.3], dist: [1.5, 14],
+    pilot = pilotMod.create({ renderer, canvas: ctx.canvas, camera, hud, presets: { studio: { ...VIEW, target: { x: HOME.x, y: 1, z: HOME.z } } }, landing: "studio", pitch: [-0.1, 1.3], dist: [1.5, 14], petMaxDistance: PAD + 9,
       follow: { y: 0.9, min: 1.5, max: 10, pitch: [0.05, 0.9] }, clampTarget, clampCamera, ceilingAt: () => 14, coarse: COARSE,
       jetpackStatus: (who) => { JETPACK.equipped = !!(who && who.jet); JETPACK.fuel = who ? who.jetFuel : 1; return JETPACK; },
       close: { eyeHeight: 1.1, eyeRatio: 0.95, eyeForward: 0.16, pitch: [-1.35, 1.35], trailingDist: 4, orbitDist: 5, maxStep: 0.6, groundAt } });
@@ -1463,7 +1465,7 @@
     timber.frontClearance = .155; timber.seatFront = .22;
     const pit = createNode({ geometry: hubModels.firepit(), position: { x: FIRE.x, y: 0, z: FIRE.z } });
     addChild(root, pit);
-    blocks.push({ x: FIRE.x, z: FIRE.z, r: FIRE.r });
+    blocks.push(FIRE);
     // Round the fire, places on the ground facing it, as the island's Oogas sit: the first on the pad's side of it.
     const toward = Math.atan2(-FIRE.x, -FIRE.z);
     for (let i = 0; i < FIRE.seats; i++) {
