@@ -4,6 +4,8 @@ import { sameString, sha256Hex } from "./crypto.js";
 
 const origin = "https://private.invalid";
 const id = value => typeof value === "string" && /^[a-f0-9]{32}$/.test(value);
+const arrivals = ["fixtureView", "renew", "outsideEvents", "duelPose", "duelDelivery",
+  "hubFrame", "hubProp", "reportIslandCpu", "inspectWatch"];
 const count = value => Number.isSafeInteger(value) && value >= 0;
 const deny = () => new Response(null, { status: 404 });
 const motionStages = new Set(["reconcile", "renew", "topology", "input", "view", "resync"]);
@@ -74,6 +76,11 @@ async function placement(env, run) {
         view.rows.length !== seats || seats > 32 || typeof view.inspected !== "boolean")
       throw new Error("Incomplete home");
     if (!count(view.used?.batches) || !count(view.used?.picks)) throw new Error("Missing motion usage");
+    const inbound = {};
+    for (const key of arrivals) {
+      if (!count(view.inbound?.[key])) throw new Error("Missing motion stats");
+      inbound[key] = view.inbound[key];
+    }
     const { motionReady, propsFrame } = view.callbacks || {};
     if (![motionReady, propsFrame, view.motion?.failures, view.motion?.tracked, view.motion?.notified, view.motion?.served,
       view.motion?.since, view.motion?.inputHedges, view.motion?.viewHedges].every(count)) throw new Error("Missing motion stats");
@@ -82,7 +89,7 @@ async function placement(env, run) {
     // movement owners, so a rescued hold is not read as a clean one.
     const mine = [];
     used.push({ home, batches: view.used.batches, picks: view.used.picks, hedges: view.motion.inputHedges,
-      viewHedges: view.motion.viewHedges, motionReady, propsFrame, owners: mine });
+      viewHedges: view.motion.viewHedges, motionReady, propsFrame, inbound, owners: mine });
     hedges += view.motion.inputHedges;
     viewHedges += view.motion.viewHedges;
     if (view.motion.failures) {

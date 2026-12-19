@@ -1,9 +1,9 @@
 // Private operations host, combined checkout only. No public deployment,
 // grant creation or implicit network access. The two control planes share
 // one maximum and the same cost reading, never each other's credentials.
-import { setTimeout as wait } from "node:timers/promises";
 import { watchCampaign } from "./multiplayer-rollout.mjs";
 
+const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
 const requireProof = (ok, message) => { if (!ok) throw new Error(message); };
 const all = (n, fn) => Promise.all(Array.from({ length: n }, (_, i) => fn(i)));
 const clear = (row, run) => row?.run === run && row.fenced === true &&
@@ -83,6 +83,28 @@ export async function primeVoice(audio, windowEnd) {
     requireProof(Date.now() < latest, "Expired RTP readiness window");
   } finally { clearTimeout(timer); }
   await settleVoice(Date.now(), windowEnd);
+}
+
+// A slow media reply must not postpone the next cost and safety observation.
+// Keep both clocks fixed. Audio stays serial, and both operations must finish
+// before another renewal. A failed observation interrupts the hold immediately.
+export async function voiceRound(audio, stopped, { due, end, changed, samples, receivers, maxLagMs }, observe) {
+  const lagMs = Math.max(0, Date.now() - due);
+  requireProof(lagMs <= maxLagMs, "Late media renewal by " + lagMs + " ms");
+  async function voice() {
+    requireProof(await audio("renew", { lagMs }) === true, "Media renewal refused");
+    if (!samples) await primeVoice(audio, end);
+    else await settleVoice(changed, end);
+    requireProof(!stopped() && Date.now() < end + 5000, "Expired voice sample window");
+    const sample = await audio("sample");
+    requireProof(!stopped() && Date.now() < end + 5000, "Expired voice sample window");
+    requireProof(sample.receivers === receivers && !sample.wrong && !sample.unexpected &&
+      !sample.missing && sample.matching === sample.expected, "Voice mismatch");
+    await audio((samples + 1) % 10 === 9 ? "quiet" : "rotate");
+    return { sample, changed: Date.now() };
+  }
+  const [result, placement] = await Promise.all([voice(), observe?.(true)]);
+  return { ...result, lagMs, ahead: observe ? { due: end + 2000, placement } : null };
 }
 
 // Keep ticking during the two media calls. A gap longer than maxLagMs
@@ -225,6 +247,7 @@ export async function runCase(id, file, host) {
       const requested = Date.now();
       const { readings, hazards, placement, end = requested } = await host.window(run, at, requested, rows, holding);
       requireProof(end >= requested && end <= Date.now(), "Bad sample time");
+      requireProof(!stopping, "Aborted");
       const decision = await watch({ usage: { run, start: at, end, readings }, generators: rows, hazards, preparing });
       if (decision.action !== "watch") throw new Error(stopLine(decision.action, decision.fault || decision.reason, placement));
       if (holding) requireProof(decision.online === spec.players && placement?.run === run &&
@@ -234,6 +257,7 @@ export async function runCase(id, file, host) {
         (spec.layout !== "two-homes" || placement.homes === 2) &&
         (spec.layout !== "two-owners" || placement.owners === 2),
         "Layout lost");
+      requireProof(!stopping, "Aborted");
       at = end;
       const replies = await Promise.all(commands("heartbeat"));
       requireProof(replies.every((s, i) => s?.plan?.run === pair[i].plan.run && !s.reason &&
@@ -266,10 +290,11 @@ export async function runCase(id, file, host) {
       await audio("rotate");
       let changed = Date.now();
       const approach = changed + 30000;
-      let until, crossed = false, returned = false, reached = false;
+      let ahead, until, crossed = false, returned = false, reached = false;
       do {
-        const due = samples ? at + 2000 : firstDue;
-        const placement = await monitor(reached);
+        const due = ahead?.due ?? (samples ? at + 2000 : firstDue);
+        const placement = ahead ? ahead.placement : await monitor(reached);
+        ahead = null;
         if (reached && !until)
           until = holdDeadline(Date.now(), duration, Math.min(p.plan.deadline, m.plan.deadline));
         allowance?.(placement, until);
@@ -282,22 +307,20 @@ export async function runCase(id, file, host) {
           else if (crossed && placement.outside === spec.players) returned = true;
         }
         requireProof(!stopping, "Aborted");
-        lagMs = Math.max(0, Date.now() - due);
-        requireProof(lagMs <= m.plan.maxLagMs, "Late media renewal by " + lagMs + " ms");
-        requireProof(await audio("renew", { lagMs }) === true, "Media renewal refused");
-        if (!samples) await primeVoice(audio, at);
-        else await settleVoice(changed, at);
-        requireProof(!stopping && Date.now() < at + 5000, "Expired voice sample window");
-        const sample = await audio("sample");
-        requireProof(!stopping && Date.now() < at + 5000, "Expired voice sample window");
-        requireProof(sample.receivers === spec.receivers && !sample.wrong && !sample.unexpected &&
-          !sample.missing && sample.matching === sample.expected, "Voice mismatch");
-        if (sample.expected === 0) quiet++;
-        else heard += sample.matching;
+        // Use one observation ahead only in a prepaid hold, outside the
+        // final two sample windows. Approach and drain are strictly serial.
+        const next = budget.prepaid && until > at + 10000 ? monitor : null;
+        const round = await voiceRound(audio, () => stopping, {
+          due, end: at, changed, samples, receivers: spec.receivers, maxLagMs: m.plan.maxLagMs
+        }, next);
+        ahead = round.ahead;
+        changed = round.changed;
+        lagMs = round.lagMs;
+        if (round.sample.expected === 0) quiet++;
+        else heard += round.sample.matching;
         samples++;
-        await audio(samples % 10 === 9 ? "quiet" : "rotate");
-        changed = Date.now();
       } while (!until || Date.now() < until);
+      requireProof(!ahead, "Unconsumed observation");
       requireProof(phase !== "cross" || returned, "Missing outbound or return crossing");
       requireProof(heard > 0 && quiet > 0, "No audible or quiet interval");
     };

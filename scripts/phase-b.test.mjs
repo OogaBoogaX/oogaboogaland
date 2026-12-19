@@ -80,6 +80,44 @@ test("regression: a quick renewal cannot sample the previous speaker after rotat
   await assert.rejects(settleVoice(11800, 8400), /Expired voice sample window/);
 });
 
+test("regression: a 4290 ms media reply leaves the next observation on its original clock", async t => {
+  const { voiceRound } = await import("./phase-b.mjs");
+  t.mock.timers.enable({ apis: ["Date", "setTimeout"], now: 10550 });
+  const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
+  const tick = async ms => { t.mock.timers.tick(ms); await new Promise(resolve => setImmediate(resolve)); };
+  const window = { due: 10000, end: 10000, changed: 9000, samples: 2, receivers: 4, maxLagMs: 3000 };
+  const calls = [];
+  const audio = async (action, config) => {
+    calls.push([action, Date.now(), config?.lagMs]);
+    if (action === "renew") { await wait(4290); return true; }
+    if (action === "sample") return { receivers: 4, matching: 1, expected: 1 };
+  };
+  let observed;
+  const monitor = async holding => {
+    assert.equal(holding, true);
+    await wait(1450);
+    observed = Date.now();
+    await wait(550);
+    return { ready: true };
+  };
+  const round = voiceRound(audio, () => false, window, monitor);
+  await tick(1450);
+  assert.equal(observed, 12000);
+  await tick(550);
+  assert.deepEqual(calls, [["renew", 10550, 550]]);
+  await tick(2290);
+  const { ahead } = await round;
+  assert.deepEqual(ahead, { due: 12000, placement: { ready: true } });
+  assert.deepEqual(calls.map(row => row[0]), ["renew", "sample", "rotate"]);
+  const next = voiceRound(audio, () => false, { ...window, due: ahead.due, end: observed }, null);
+  assert.deepEqual(calls.at(-1), ["renew", 14840, 2840]);
+  const late = assert.rejects(next, /Expired voice sample window/);
+  await tick(4290);
+  await late;
+  await assert.rejects(voiceRound(audio, () => false, window, monitor), /Late media renewal/);
+  assert.equal(calls.length, 4);
+});
+
 test("regression: a slow media drain keeps generator pulses alive and cannot hide a pump failure", async t => {
   t.mock.timers.enable({ apis: ["setInterval"] });
   let pulses = 0, finish, abort;
@@ -188,10 +226,13 @@ test("contract: only the correct private key can operate its assigned lane", asy
       health: { since: 5, commands: 3, slowest: 7, schedule: 0, effects: 0, alarms: 0,
         caught: 2, renewal: { at: 19, step: "extend", reason: renewalReason, remote: false, retryable: true, raw: "private" } } } };
   env.P_GUARD = { getByName: () => ({ alerts: () => ({}) }) };
+  const inbound = { fixtureView: 10, renew: 3, outsideEvents: 1, duelPose: 2, duelDelivery: 1,
+    hubFrame: 0, hubProp: 0, reportIslandCpu: 0, inspectWatch: 0 };
   let exhausted, early = 1, broken = false, missing = false, uncounted = false, unviewed = false, blind = false;
   env.ROOMS = { getByName: name => ({ fixtureView(run) {
     const owner = Number(name.split(":")[1]);
     return { run, owner, at: Date.now(), partitioned: !broken, inspected: false,
+      inbound: { ...inbound, extra: "private" },
       callbacks: blind ? undefined : { motionReady: owner - 1, propsFrame: 2 - owner, extra: "private" },
       used: missing ? null : { batches: 20 + owner, picks: 40 + owner, extra: "private" },
       rejections: owner === 1 ? { count: 1, recent: [], first: { method: "input", source: "reply", at: 29, name: "Error", message: "rpc canceled",
@@ -220,8 +261,8 @@ test("contract: only the correct private key can operate its assigned lane", asy
     counters.directorySlowest, counters.directoryFaults], [2, 8, 11, 22, 5, 7, 0]);
   // regression: series 19's copied inputs were answered in time and counted nowhere in the record.
   // A copied view read is counted apart: it leaves no durable receipt to check it against.
-  assert.deepEqual(counters.used, [{ home: 1, batches: 21, picks: 41, hedges: 1, viewHedges: 3, motionReady: 0, propsFrame: 1, owners: [1] },
-    { home: 2, batches: 22, picks: 42, hedges: 2, viewHedges: 4, motionReady: 1, propsFrame: 0, owners: [] }]);
+  assert.deepEqual(counters.used, [{ home: 1, batches: 21, picks: 41, hedges: 1, viewHedges: 3, motionReady: 0, propsFrame: 1, inbound, owners: [1] },
+    { home: 2, batches: 22, picks: 42, hedges: 2, viewHedges: 4, motionReady: 1, propsFrame: 0, inbound, owners: [] }]);
   assert.deepEqual([counters.hedges, counters.viewHedges], [3, 7]);
   exhausted = "picks";
   assert.equal((await (await inspect()).json()).result.counters.stage, "picks");
@@ -256,6 +297,10 @@ test("contract: only the correct private key can operate its assigned lane", asy
   const absent = await inspect();
   assert.deepEqual([absent.status, absent.headers.get("x-refusal")], [503, "stats"]);
   blind = false;
+  inbound.hubFrame = -1;
+  const negative = await inspect();
+  assert.deepEqual([negative.status, negative.headers.get("x-refusal")], [503, "stats"]);
+  inbound.hubFrame = 0;
   broken = true;
   const refused = await inspect();
   assert.deepEqual([refused.status, refused.headers.get("x-refusal")], [503, "home"]);
