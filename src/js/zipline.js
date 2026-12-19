@@ -98,12 +98,26 @@
   };
   // Frame code hands numbers on through scratch objects rather than as arguments, so nothing is boxed per frame.
   const SWING = { v: 0 };
-  const armsUp = (cave) => {
+  // Lean back under the bar so it clears the forehead. Measure the shoulder after
+  // that turn, then use the same distance to place the body and solve both wrists.
+  const LEAN = .36, C = Math.cos(LEAN), S = Math.sin(LEAN), GRIP = .28;
+  const hangOf = cave => {
+    if (!cave.parts.loin?.studyWrap) return Math.min(HANG_MAX, cave.bodyHeight * REACH);
+    const a = cave.parts.armL.position, r = BL.oogaRig.reach(cave), dx = a.x - GRIP, dz = a.z * C - a.y * S;
+    return Math.min(HANG_MAX, cave.hip + a.y * C + a.z * S + Math.sqrt(Math.max(0, r * r - dx * dx - dz * dz)));
+  };
+  const armsUp = (cave, hang) => {
     const p = cave.parts, swing = SWING.v, tuck = clamp((cave.bodyHeight * REACH - HANG_MAX) / 0.4, 0, 1) * -1.1;
     p.armL.quaternion = p.armR.quaternion = null;
     p.armL.rotation.x = p.armR.rotation.x = -2.95;
     p.armL.rotation.y = p.armR.rotation.y = 0;
     p.armL.rotation.z = -0.12; p.armR.rotation.z = 0.12;
+    if (p.loin?.studyWrap) {
+      const rise = hang - cave.hip;
+      cave.root.rotation.x = -LEAN;
+      p.club.visible = p.gun.visible = false;
+      BL.oogaRig.bar(cave, GRIP, rise * C, rise * S);
+    }
     p.legL.rotation.x = 0.25 + swing + tuck; p.legR.rotation.x = -0.1 - swing + tuck;
     p.legL.rotation.z = p.legR.rotation.z = 0;
   };
@@ -152,6 +166,7 @@
     };
     const land = () => {
       const cave = rider;
+      if (cave.parts.loin?.studyWrap) cave.root.rotation.x = 0;
       rider = null; R.phase = IDLE; R.v = 0;
       if (cave === crew.player) crew.relocatePlayer({ x: spot.x, y: R.floor, z: spot.z }, landYaw === null ? l.yaw : landYaw);
       else {
@@ -175,7 +190,8 @@
       else { cave.root.position.x = plan.stand.x; cave.root.position.y = R.standFloor + cave.baseY; cave.root.position.z = plan.stand.z; }
       spot.x = plan.stand.x; spot.z = plan.stand.z;
       rider = cave; R.phase = LIFT; R.timer = 0; R.s = plan.grabS; R.v = 0;
-      R.hang = Math.min(HANG_MAX, cave.bodyHeight * REACH);
+      if (cave.parts.loin?.studyWrap) BL.bodyFrameV2.poseSeatedLegs(cave.parts, "stand");
+      R.hang = hangOf(cave);
       return true;
     };
     const letGo = () => {
@@ -187,7 +203,7 @@
       const r = cave.root;
       r.position.x = body.x; r.position.y = body.y + cave.baseY; r.position.z = body.z;
       r.rotation.x = r.rotation.z = 0; r.rotation.y = l.yaw;
-      armsUp(cave);
+      armsUp(cave, R.hang);
       cave.parts.head.rotation.x = 0.15;
     };
     // The crew's per-Ooga hook: true while it holds `cave`, which then skips its walk, weapons and AI this frame.
@@ -225,13 +241,17 @@
     };
     // Another page's Ooga on this line, by its ordinary pose: hanging from the bar where the room puts it.
     const poseRemote = (cave, feetY) => {
+      // Remote riders have no land() callback. Release the previous
+      // frame's lean before checking whether the bar still holds them.
+      if (cave.parts.loin?.studyWrap && cave.root.rotation.x === -LEAN) cave.root.rotation.x = 0;
       const p = cave.root.position, dx = p.x - l.ax, dz = p.z - l.az;
       remote.d = dx * l.ux + dz * l.uz;
       if (remote.d < plan.grabS - 0.3 || remote.d > R.endS + 0.3 || Math.abs(dx * l.uz - dz * l.ux) > 0.45) return false;
       onCable(remote);
-      if (Math.abs(remote.y - TROLLEY() - Math.min(HANG_MAX, cave.bodyHeight * REACH) - feetY) > 0.6) return false;
+      const hang = hangOf(cave);
+      if (Math.abs(remote.y - TROLLEY() - hang - feetY) > 0.6) return false;
       SWING.v = 0;
-      armsUp(cave);
+      armsUp(cave, hang);
       return true;
     };
     const footing = dress.footing, yc = Math.cos(l.yaw), ys = Math.sin(l.yaw);

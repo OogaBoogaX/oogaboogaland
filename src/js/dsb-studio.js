@@ -124,7 +124,7 @@
     // Top is 1.04 above the stage; Yellow's seated face starts at 1.28.
     const hostDesk=prop("host-desk",4.2,.65,-13.5);hostDesk.scale.y=.6;hostDesk.scale.x=.85;
     prop("armchair",4.2,.6,-15.2).rotation.y=Math.PI;
-    const hostSeat={counterHeight:1.04,x:4.2,y:1.25,z:-15.2,ry:0,viewYaw:Math.PI,floor:.6,walkAt:{x:6.85,z:-13.5},sitter:null,allowWeapons:true,lockMovement:true};
+    const hostSeat={counterHeight:1.04,counterEdge:.85,x:4.2,y:1.25,z:-15.2,ry:0,viewYaw:Math.PI,floor:.6,walkAt:{x:6.85,z:-13.5},sitter:null,allowWeapons:true,lockMovement:true};
     seats.push(hostSeat,...guestSeats);
     const stageSeats=[...guestSeats,hostSeat];
     // The anchors are at the cushion centre. The audience chairs have a three-quarter height scale.

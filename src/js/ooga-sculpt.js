@@ -82,17 +82,17 @@
     }
     for(let j=0;j<3;j++){
       const d=(j-1)*pitch,r=widths[j],len=lengths[j],curl=.42+.14*j,u=j===1?.32:.22;
-      const digit=[[u,-.68,-d*.98,r*1.07],[u-.054,-.49*len,-d,r*.97],
+      const digit=[[u,-.68,-d*.98,r*1.09],[u-.054,-.49*len,-d,r*.97],
         [u-.058,-.64*len,-d*1.032,r*1.02],[.035,-.79*len,-d*1.04,r*.94],
         [-curl*.41,-.91*len,-d*1.03-.03,r*.97],[-curl,-len,-d-.075,r*.95]];
       if(!held){
-        blend([[.02,.22,-d*.64,.55],[u*.76,-.36,-d*.85,r*1.22],[u,-.72,-d*.98,r*1.09]],.21);
+        blend([[.02,.22,-d*.64,.55],[u*.76,-.36,-d*.85,r*1.22],[u,-.72,-d*.98,r*1.11]],.21);
         blend(digit,.06);
         continue;
       }
       // Bend each span around the handle without changing its length.
       // The last pad stops wherever the relaxed finger actually ends.
-      const path=[[d*.71,.25,-1.12,.55],[d*.9,.66,-.82,.492]];
+      const path=[[d*.71,.25,-1.12,.55],[d*.9,.66,-.82,.50]];
       if(trigger&&j===0){
         // Work back from the front of the trigger through the guard.
         // Keep each span of the relaxed index and bend the last joint inward.
@@ -120,6 +120,20 @@
       }
       blend(path,.092);
     }
+    // The gap between pads can fall entirely between two samples. Keep
+    // one outside sample across each gap, starting just past the palm.
+    // Do this before adding the thumb, which crosses those planes.
+    for(const side of [-1,1]){
+      const cut=Math.round((side*pitch*.5-start)/step);
+      for(let a=0;a<N;a++){
+        const reach=held?start+a*step+.51:-start-a*step-.77;
+        if(reach<=0)continue;
+        for(let b=0;b<N;b++){
+          const i=held?cut+b*N+a*row:b+a*N+cut*row;
+          field[i]=max(field[i],min(.085,reach));
+        }
+      }
+    }
     const thumb=slim?[[-.12,.58,.49,.55],[-.39,.24,.97,.465],[-.63,-.37,1.32,.39],[-.8,-.99,1.29,.36]]:
       [[-.12,.58,.49,.55],[-.39,.24,.97,.465],[-.6,-.32,1.27,.38],[-.76,-.94,1.235,.35]];
     if(held){
@@ -135,9 +149,15 @@
       }
       blend(path,.12);
     }else blend(thumb,.28);
-    if(held)for(let i=0;i<field.length;i++){
-      const y=start+step*(Math.floor(i/N)%N),z=start+step*Math.floor(i/row);
-      field[i]=max(field[i],contact-sqrt(y*y+z*z));
+    // Leave daylight between the thumb and index in both poses, including
+    // on the coarsest grid. The thumb turns under the shaft when gripping.
+    const halfGap=max(.065,step*.54);
+    for(let i=0;i<field.length;i++){
+      if(field[i]>(held?contact:halfGap))continue;
+      const x=start+step*(i%N),y=start+step*(Math.floor(i/N)%N),z=start+step*Math.floor(i/row);
+      const gap=held?min(-.31-x,z-.28,halfGap-abs(y+.17)):min(-.56-y,y+1.4,z-.6,halfGap-abs(x+.29));
+      field[i]=max(field[i],gap);
+      if(held)field[i]=max(field[i],contact-sqrt(y*y+z*z));
     }
     // Surface nets. One vertex per cut cell, one quad per crossing grid edge.
     const v=[],faces=[],stride=[1,N,row];
@@ -304,7 +324,7 @@
         const p=[x+sin(t)*max(0,a),y,z+cos(t)*max(0,b)];
         return warp?warp(p,t,v):p;
       });
-      if(f||mat!=="skin")return;
+      if(mat!=="skin"||f&&part.name!=="torso")return;
       // Sample the same triangle diagonal as grid so even very fine hair
       // stays against the skin when switching between mesh resolutions.
       const {v,n:normals}=part;
@@ -700,7 +720,9 @@
       const flank=.11*ribs*soft((across-2.54)/.86);
       let relief=collar+flank;
       if(f){
-        relief+=.13*soft((h-3.47)/1.03)*soft((across-1.36)/1.25);
+        // Carry the two rounded sides through the hide and its print.
+        const round=soft((h-3.5)/1.28);
+        relief+=.36*round*(soft((x-1.48)/1.16)+soft((x+1.48)/1.16));
       }else{
         const pec=Math.exp(-(((h-5.15+.06*across)/1.23)**4));
         relief+=pec*(.29+.44*(x/3.6)**2-.145*soft(x/.35));
@@ -753,36 +775,63 @@
     }
     // The hide print follows the cloth parametrically, including the slant of the neckline.
     function cloth(map,top){
-      const hem=part.v.length;
-      grid("hide",64,top?24:10,(u,v)=>map(u*TAU,v,0));
+      const hem=part.v.length,rows=top?24:10,edgeStart=hem+rows*64;
+      grid("hide",64,rows,(u,v)=>map(u*TAU,v,0));
       if(top){
         capRing("hide",hem,64);
         // Turn the neckline in under the trim until it meets the chest.
         grid("hide",64,1,(u,v,i)=>{
-          const edge=part.v[hem+24*64+i];
+          const edge=part.v[edgeStart+i];
           return v?[edge[0]*.76,edge[1]-.37,edge[2]*.76]:edge.slice();
         });
       }
+      // Keep each spot anchored to its panel when the skirt folds under
+      // the seated thighs. The rig reuses the grid and its diagonal.
+      const spots=part.v.length,uv=[];
       for(let j=0;j<3;j++)for(let i=0;i<12;i++){
-        const a=(i+j*.41+.11*sin(i*7+j))*TAU/12,b=.18+j*.302+.041*sin(31*i+j*7);
+        const a=(i+j*.41+.11*sin(i*7+j))*TAU/12;
+        // Keep the top row of spots below the turn over the shoulder.
+        const b=.18+j*.302+.041*sin(31*i+j*7)-(top&&j===2?.09*max(0,sin(a))**8:0);
         if((i+7*j)%9===6)continue;
         grid("spot",res(13),3,(u,v)=>{
           const t=u*TAU,k=v*(1+.108*sin(3*t+i)+.125*cos(5*t-j)),dv=.128*k*cos(t);
-          return map(a+.137*k*sin(t)+.075*k*cos(t),b+dv,.066);
+          const angle=a+.137*k*sin(t)+.075*k*cos(t);
+          if(!top)uv.push((angle/TAU+1)%1*64,(b+dv)*rows);
+          return map(angle,b+dv,top?.047:.066);
         },true);
       }
+      // Run the trim through the same edge the lining folds over.
+      // Keep all three in one range for the rig's neckline adjustments.
       const p=[];
-      for(let i=0;i<=64;i++)p.push([...map(i*TAU/64,top?1:0,.012),.048]);
+      for(let i=0;i<=64;i++){
+        const edge=top?part.v[edgeStart+i%64]:map(i*TAU/64,0,.012);
+        p.push([...edge,.048]);
+      }
+      const trim=part.v.length;
       sweep("rim",p,6,1);
+      if(top)part.top={start:hem,end:part.v.length};
+      else part.wrap={panels:[{hem,rows,spots,uv,trim,side:0}],cols:res(6),lining:part.v.length};
     }
     if(f)cloth((a,v,d)=>{
       // Roll the high side of the garment over the shoulder and down the back.
-      const sa=sin(a),ca=cos(a),rise=v*(5.55+1.66*sa),y=B+rise;
+      const sa=sin(a),ca=cos(a),rise=v*(5.55+1.66*sa-.65*max(0,sa)*ca*ca),y=B+rise;
       const i=chest.findIndex(q=>q[0]>=min(y,B+7)),l=chest[i-1],h=chest[i],t=min(1,(y-l[0])/(h[0]-l[0]));
       const roll=max(0,(rise-5.76)/1.45),cap=roll**3;
       const width=rise<5.76?mix(l[1],h[1],t)+.17:3.75-.39*roll-1.54*cap;
-      const depth=rise<5.76?mix(l[2],h[2],t)+.18:2.14-.43*roll;
-      return trunkShape([sa*(width+d*(1-cap)),y+d*cap,ca*(depth+d)+mix(l[4]||0,h[4]||0,t)],a);
+      // Ease the front over the fullest ring of the bust. Straight
+      // interpolation on either side leaves a ridge through the print.
+      const crest=ca>0?ca*ca*t*(1-t):0;
+      const along=i===5?t+crest:i===6?t-crest:t;
+      const depth=rise<5.76?mix(l[2],h[2],along)+.18:2.14-.43*roll;
+      const cloth=trunkShape([sa*(width+d*(1-cap)),y+d*cap,ca*(depth+d)+mix(l[4]||0,h[4]||0,along)],a);
+      // Turn the last rows of the covered shoulder in to the actual
+      // neck so the lining disappears behind the stitched edge.
+      if(sa>0&&v>.88){
+        const t=min(1,(v-.88)/.12)*min(1,sa*1.8);
+        const {p,n}=trunk(a,y);
+        return sum(mul(cloth,1-t*t),mul(sum(p,mul(n,.055+d)),t*t));
+      }
+      return cloth;
     },true);
     part.skirt=part.faces.length;
     const fit=hip/7;
@@ -807,6 +856,7 @@
         [4.02,4.55,5.05,4.56,4.28,3.88,4.16,4.52,4.11,3.52,3.71,3.4,3.08,3.63,3.35,2.98,3.46,
          3.8,3.28,3.11,3.57,3.28,3.89,4.14,3.85,3.55,4.18,4.71,4.39,4.1,4.44,4.62,4.17]
       ];
+      const panels=[];
       for(const s of S){
         const hem=hems[s<0?0:1];
         function panel(u,v,d){
@@ -820,12 +870,14 @@
           const fold=s<0?.155*abs(cos(a))**6:0;
           return skirt(a,v,d+fold-.045*v,drop);
         }
+        const start=part.v.length,uv=[];
         grid("hide",32,12,(u,v)=>panel(u,v,0),false,s<0);
-        const trim=[];
+        const trim=[],rim=part.v.length;
         for(let i=12;i>0;i--)trim.push([...panel(0,i/12,.012),.043]);
         for(let i=0;i<=32;i++)trim.push([...panel(i/32,0,.012),.046]);
         for(let i=1;i<=12;i++)trim.push([...panel(1,i/12,.012),.043]);
         sweep("rim",trim,6,1);
+        panels.push({hem:start,rows:12,spots:part.v.length,uv,trim:rim,side:s});
         for(let j=0;j<3;j++)for(let i=0;i<6;i++){
           const seed=i+6*(s>0)+7*j;
           if(seed===11||seed===16||seed===22)continue;
@@ -834,10 +886,13 @@
           const y=.18+j*.302+.026*sin(31*seed+j);
           grid("spot",res(13),3,(u,v)=>{
             const a=u*TAU,k=v*(1+.108*sin(3*a+seed)+.125*cos(5*a-j));
-            return panel(x+(.123*sin(a)+s*.047*cos(a))*k/PI,y+.12*k*cos(a),.066);
+            const px=x+(.123*sin(a)+s*.047*cos(a))*k/PI,py=y+.12*k*cos(a);
+            uv.push(px*32,py*12);
+            return panel(px,py,.066);
           },true,s<0);
         }
       }
+      part.wrap={panels,cols:res(6),lining:part.v.length};
       // Keep the opaque lining behind the overlap, even on a long step.
       grid("hide",64,6,(u,v)=>skirt(u*TAU,.2+.8*v,-.105));
     }
@@ -1188,7 +1243,7 @@
   make.stone=(identity,f,seat)=>{
     if(typeof identity!=="string"||!/^(?:(?:gh|x|sample):[1-9][0-9]{0,19}|(?:obl|character):[^\s]+)$/.test(identity))throw Error("Expected a namespaced Ooga identity");
     const {colors:rgb,hash}=scope.BL.lifehash.make("obl/stone/v1/"+identity);
-    const P=f?13.08:13.14,{base:Z,slope}=seat;
+    const P=f?13.08:13.14,{base:Z,slope,vertical=1}=seat;
     const verts=[],faces=[];
     const cut=Array.from({length:8},(_,i)=>.94+parseInt(hash.slice(2*i,2*i+2),16)/2050);
     function point(x,y,side){
@@ -1196,7 +1251,8 @@
       const sx=Math.sign(u),sy=Math.sign(v);
       const corner=min(h,k)*.754*cut[sy>0?(sx>0?1:3):(sx>0?7:5)];
       const X=sx*(corner+(r-k)*cut[sx>0?0:4])/16;
-      const Y=sy*(corner+(r-h)*cut[sy>0?2:6])/16;
+      const height=sy*(corner+(r-h)*cut[sy>0?2:6])/16;
+      const Y=height*vertical+.93*(1-vertical); // Pivot at the hoop.
       const bevel=r<11?1-.012*r:.176*(16-r);
       return [X,P+Y,Z+slope*Y+(side>0?.27:f?-.145:-.43)*bevel];
     }

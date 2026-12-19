@@ -179,6 +179,7 @@
         d = Math.max(row.d, d - 0.05);
       }
       const place = K.seat(x, z, s.heading + Math.PI, R.seatTop, s.floor, -FRONT);
+      Object.assign(place, { armTop: .59, armX: .395, armFront: .34 });
       K.node(null, chair(), x, s.floor, z, { ry: s.heading, target: { kind: "chair", tip: "Lounge chair", radius: 0.6, index: place.index } });
       K.solid({ x, z, r: CHAIR_R });
       const y = s.floor;

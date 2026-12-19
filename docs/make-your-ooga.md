@@ -347,7 +347,9 @@ comments you need kept (the bundle rewrites the file from its data).
   - `frame`: set to `2` to opt into [Body Frame V2](#body-frame-v2), or omit it to keep the standard body.
   - `build`: `"slim"` (female) or `"normal"` (male, the default);
   - `face`: `"nose"`, `"beard"`, `"smirk"` or `"none"`;
-  - `height` from 0.8 to 1.3 (a hashed Ooga is 0.92 to 1.16);
+  - `height` from 0.8 to 1.3. Generated defaults get 1.00 to 1.10 for the
+    female build and 1.10 to 1.20 for the male build. Authored characters
+    without a height get 0.92 to 1.16.
   - `eyeGlow` from 0 to 1, with `eyeColor`, for eyes that shine;
   - true or false: `bald`, `hairless`, `cleanShaven`, `noBrow`, `wideEyes`, `noPupils`;
   - `portrait` (`min` and `max` corners), which only frames the face icon;

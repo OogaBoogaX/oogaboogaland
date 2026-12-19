@@ -197,7 +197,7 @@
     const penHandPoint = new Float64Array(3);
     const penViewInverse = BL.math.mat4.create(), penCameraView = BL.math.mat4.create();
     const penCameraUp = { x: 0, y: 1, z: 0 };
-    const seat = { kind: "architect-chair", combatView: true, x: 0, y: FLOOR + SEAT_TOP, z: 0, ry: 0, floor: FLOOR,
+    const seat = { kind: "architect-chair", handProp: true, combatView: true, x: 0, y: FLOOR + SEAT_TOP, z: 0, ry: 0, floor: FLOOR,
       walkAt: { x: 0, z: 1.7 }, sitter: null, releaseEquipment: () => removePen() };
     const seated = () => active && seat.sitter === pilot.player && !!seat.sitter && seat.sitter.camp.seat === seat;
     const restorePenArm = () => {
@@ -324,7 +324,10 @@
       const actor = seat.sitter;
       penArm = actor.parts.armR;
       // Run the barrel through the fist's depth center, behind the thumb on its palm side.
-      if (actor.modelled && actor.fist) {
+      if (actor.parts.loin?.studyWrap) {
+        pen.position.x = pen.position.y = pen.position.z = 0;
+        pen.scale.x = pen.scale.y = pen.scale.z = actor.traits.height / actor.armScale;
+      } else if (actor.modelled && actor.fist) {
         const unit = actor.fist.palm / (1.1 * actor.armScale);
         pen.position.x = -0.16 * unit; pen.position.y = -0.35 * unit; pen.position.z = 0;
         pen.scale.x = pen.scale.y = pen.scale.z = 14 * unit;
