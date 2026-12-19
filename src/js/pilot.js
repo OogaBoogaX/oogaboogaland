@@ -919,9 +919,13 @@
     // The view ray aims, but cover counts only from the muzzle's depth on: a palm or rock
     // between the camera and the Ooga must not stop the aim point behind the gun.
     const aimAlongView = (out, x, y, z, dx, dy, dz) => {
-      crew.weaponOrigin(targetOrigin, player(), false);
-      const skip = Math.max(0, (targetOrigin.x - x) * dx + (targetOrigin.y - y) * dy + (targetOrigin.z - z) * dz);
-      x += dx * skip; y += dy * skip; z += dz * skip;
+      // The mounted eye looks from below the barrel. A nearby target
+      // can be visible there even before the ray reaches muzzle depth.
+      if (!petView?.mounted || petView.third) {
+        crew.weaponOrigin(targetOrigin, player(), false);
+        const skip = Math.max(0, (targetOrigin.x - x) * dx + (targetOrigin.y - y) * dy + (targetOrigin.z - z) * dz);
+        x += dx * skip; y += dy * skip; z += dz * skip;
+      }
       if (!targetAlongAim(out, x, y, z, dx, dy, dz)) pointAlongAim(out, x, y, z, dx, dy, dz);
     };
     const aimTarget = (out, spread = false) => {
@@ -1657,6 +1661,7 @@
         if (petView.mounted) {
           if (player()?.hop || player()?.hopV) hud.toast("Land before getting off");
           else if (!petView.dismount()) hud.toast("No room to get off · Move to open ground");
+          else if (!petView.third) exitClose();
           return;
         }
         if (petView.active) { stopPet(); return; }
@@ -1921,9 +1926,10 @@
       aimAtCursor = true; aimPreserveFacing = false;
       aimScreenX = aimScreenY = 0;
     };
-    // First person is always an Ooga's own eyes.
+    // Carry uses the pet camera directly. Combat keeps the reticle and zooms to the same eye.
     const enterClose = (combat = false, preserveZoom = false) => {
       const cave = player();
+      if (petCamera()) { petView.setThird(false); return; }
       if (!close || closeWanted || !cave) return;
       clearRightGesture();
       closeWanted = true;
@@ -1949,6 +1955,7 @@
     // offers it; in carry along the view's own ray back out to its near orbit.
     const exitClose = (shoulder = true) => {
       const cave = player();
+      if (petCamera()) { if (petView.setThird(true)) petOrbitFromView(); return; }
       if (!closeWanted || firstOnly || !cave) return;
       clearRightGesture();
       shoulderView = cave.weapon.aiming && (shoulder || noOverhead());
@@ -2280,6 +2287,11 @@
         hud.hint(crew.sleeping ? "Wake this Ooga Booga before entering shooter mode" : "Stand up before entering shooter mode");
         return true;
       }
+      if (petView?.mounted && !cave.weapon.aiming) {
+        closeWanted = !petView.third;
+        closeMix = closeWanted ? 1 : 0;
+        closeVelocity = 0;
+      }
       const enteringOrbit = !cave.weapon.aiming && !closeWanted && !shoulderView;
       const enteringView = enteringOrbit ? noOverhead() ? "shoulder" : combatEntryView(camera.position, cave.root.position) : null;
       if (enteringOrbit) {
@@ -2320,7 +2332,14 @@
       }
       crew.poseWeapon(cave);
       syncAim();
-      if (petView?.mounted && !armed()) petOrbitFromView();
+      if (petView?.mounted && !armed()) {
+        // Carry owns its own eye switch. Don't leave combat's close view
+        // latched when the rider zooms out or gets off.
+        closeWanted = false; closeCave = null;
+        closeMix = closeVelocity = 0;
+        petOrbitFromView();
+        if (!petView.third) cave.pet.drive[4] = -orbit.pitch;
+      }
       if (leavingOverhead) beginCenteredCarry(cave);
       if (enteringOrbit) {
         // Native aim/orbit solvers own the arc and collision constraints.
@@ -3145,6 +3164,18 @@
       // The outward dolly is an orbit path. Keep it unrestricted throughout
       // the handoff instead of dropping physical clearance only at mix zero.
       clampCamera(camera.position, closeMix, eyeClearance, false, dt, false, true, false, !closeWanted);
+      // Use the actual pet eye for the viewing ray. The rider and the AK
+      // stay in world space, so a shot still starts at the muzzle above it.
+      if (petView?.mounted) {
+        petView.setThird(!closeWanted);
+        if (closeMix) {
+          petView.eyePosition(petAnchor);
+          const pos = camera.position;
+          pos.x += (petAnchor.x - pos.x) * closeMix;
+          pos.y += (petAnchor.y - pos.y) * closeMix;
+          pos.z += (petAnchor.z - pos.z) * closeMix;
+        }
+      }
       camera.fov = Math.min(MAX_FOV, Math.max(BASE_FOV, 2 * Math.atan(Math.tan(MIN_HFOV / 2) / (renderer.size.width / Math.max(1, renderer.size.height))))) * (1 - 0.2 * adsMix);
       setOverheadProjection(cave, aimEntryOrtho * (1 - aimMix));
       if (aimAtCursor && !overheadExit) {
@@ -3232,7 +3263,7 @@
       // Keep the world hold for reflections; the renderer applies the sight
       // pose only while uploading the player's camera view.
       crew.poseWeapon(cave, camera, 0);
-      cave.gunSightMix = adsMix * closeMix * aimMix;
+      cave.gunSightMix = petView?.mounted ? 0 : adsMix * closeMix * aimMix;
       if (reticle.dataset.sight !== String(cave.gunSightMix > 0.95)) reticle.dataset.sight = String(cave.gunSightMix > 0.95);
       if (armed()) updateFeedback(cave, dt);
       syncHeadVisibility(cave);
