@@ -229,7 +229,7 @@ test("contract: only the correct private key can operate its assigned lane", asy
   assert.deepEqual(calls, ["status", "start", "status", "status"]);
   // The first fault is the earliest one, whatever its home number.
   env.ENVIRONMENT = config.vars.ENVIRONMENT;
-  for (const label of ["deploy", "cpu", "transient", "reset", "network", "subrequests", "cancel", "never", "dispose",
+  for (const label of ["depth", "deploy", "cpu", "transient", "reset", "network", "subrequests", "cancel", "never", "dispose",
     "timeout", "memory", "overload", "disconnect", "storage", "clone", "internal", "type", "range", "other", "private"]) {
     renewalReason = label;
     const { renewal } = (await (await inspect()).json()).result.counters;

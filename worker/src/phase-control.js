@@ -7,7 +7,7 @@ const id = value => typeof value === "string" && /^[a-f0-9]{32}$/.test(value);
 const count = value => Number.isSafeInteger(value) && value >= 0;
 const deny = () => new Response(null, { status: 404 });
 const motionStages = new Set(["reconcile", "renew", "topology", "input", "view", "resync"]);
-const reasons = new Set(["overload", "disconnect", "timeout", "pending", "departure", "admission",
+const reasons = new Set(["depth", "overload", "disconnect", "timeout", "pending", "departure", "admission",
   "membership", "renewal", "topology", "pose", "view", "resync", "other",
   "allowance", "scope", "cpu", "deploy", "reset", "network", "subrequests", "internal", "type", "range"]);
 // Which cross-check refused an inspection. A fixed label, never the text of
