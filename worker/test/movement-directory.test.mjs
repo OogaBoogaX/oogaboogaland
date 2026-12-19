@@ -964,6 +964,53 @@ test("regression: a throwing encounter sweep cannot stop lease expiry or reset t
   assert.deepEqual([counts.health.effects, counts.health.alarms], [1, 0]);
 });
 
+test("regression: a lost owner extension stays uncertain and leaves a bounded renewal diagnosis", async t => {
+  const h = guarded();
+  const a = await h.directory.command(admit(1));
+  const request = { op: "renew", owner: a.owner, members: [{ ...a, session: admit(1).session }] };
+  const extend = MovementOwner.prototype.extend;
+  const mock = t.mock.method(MovementOwner.prototype, "extend", async function (...args) {
+    await extend.apply(this, args);
+    throw Object.assign(new Error("Network connection lost: synthetic-private-detail"), { retryable: true });
+  });
+  assert.deepEqual(await h.directory.command(request), { ok: false, code: "recover" });
+  assert.equal(mock.mock.callCount(), 1);
+  const counts = () => h.directory.command({ op: "counts" });
+  const fault = (await counts()).health.renewal;
+  assert.equal((await counts()).health.caught, 1);
+  assert.ok(fault.at > 0);
+  assert.deepEqual(fault, { at: fault.at, step: "extend", reason: "network", remote: false, retryable: true });
+  mock.mock.restore();
+  assert.deepEqual((await h.directory.command(request)).accepted, [a.id]);
+  assert.deepEqual((await counts()).health.renewal, fault);
+  assert.equal(h.escaped(), 0);
+});
+
+test("regression: a directory rejection retains its fixed reason and never borrows the previous renewal step", async t => {
+  const h = guarded();
+  const a = await h.directory.command(admit(1));
+  const q = { op: "renew", owner: a.owner, members: [{ ...a, session: admit(1).session }] };
+  let failure;
+  const renew = MovementBook.prototype.renew;
+  t.mock.method(MovementBook.prototype, "renew", function (...args) {
+    if (failure) throw failure;
+    return renew.apply(this, args);
+  });
+  for (const [message, reason] of [["code has been updated", "deploy"], ["transient issue", "transient"],
+    ["canceled", "cancel"], ["will never generate", "never"], ["disposed", "dispose"], ["timed out", "timeout"],
+    ["memory limit", "memory"], ["storage timeout", "timeout"], ["SQLite", "storage"], ["serialize", "clone"],
+    ["queued", "overload"], ["disconnected", "disconnect"], [null, "range"]]) {
+    const directory = h.open();
+    failure = null;
+    assert.deepEqual((await directory.command(q)).accepted, [a.id]);
+    failure = message ? new Error(message) : new RangeError();
+    assert.equal((await directory.command(q)).code, "recover");
+    const { renewal } = (await directory.command({ op: "counts" })).health;
+    assert.deepEqual([renewal.step, renewal.reason], ["book", reason]);
+  }
+  assert.equal(h.escaped(), 0);
+});
+
 test("contract: counts tells a restarted directory from a clean one", async t => {
   let now = 100000;
   t.mock.method(Date, "now", () => now);

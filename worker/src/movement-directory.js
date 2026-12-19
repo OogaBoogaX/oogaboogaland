@@ -13,6 +13,29 @@ const NAME = "outside-v1";
 const disabled = () => ({ ok: false, code: "disabled" });
 const recover = () => ({ ok: false, code: "recover" });
 
+const renewalLabels = [
+  ["deploy", /code (?:was|has been) updated|upgraded/i], ["cpu", /cpu time limit/i],
+  ["transient", /transient/i], ["reset", /reset/i], ["network", /network connection lost/i],
+  ["subrequests", /subrequests/i], ["cancel", /cancel/i], ["never", /never (?:generate|complete)/i],
+  ["dispose", /disposed/i], ["timeout", /timed out|timeout/i], ["memory", /memory/i],
+  ["overload", /overloaded|queued|back off/i], ["disconnect", /disconnected/i],
+  ["storage", /storage|sqlite|database/i], ["clone", /clone|serializ/i], ["internal", /internal error/i]
+];
+// A failed heartbeat still returns recover. The private counts reader can
+// distinguish a rejected extension from a balance or storage failure.
+function renewalFault(step, error) {
+  const at = Date.now();
+  try {
+    const text = typeof error?.message === "string" ? error.message : "";
+    const reason = renewalLabels.find(([, pattern]) => pattern.test(text))?.[0] ??
+      (error?.overloaded ? "overload" : error?.disconnected ? "disconnect" :
+        error instanceof TypeError ? "type" : error instanceof RangeError ? "range" : "other");
+    return { at, step, reason, remote: error?.remote === true, retryable: error?.retryable === true };
+  } catch {
+    return { at, step, reason: "other", remote: false, retryable: false };
+  }
+}
+
 export class MovementControl extends WorkerEntrypoint {
   command(request) {
     if (!enabled(this.env) || !this.env.MOVEMENT) return disabled();
@@ -35,9 +58,10 @@ export class MovementDirectory extends DurableObject {
   #seats;
   #effects;
   #scheduled = 0;
+  #renewStep;
   // Bounded counters for the private operator. `since` changes when the object
   // restarts. No account, session or owner name is recorded.
-  #health = { since: Date.now(), commands: 0, slowest: 0, schedule: 0, effects: 0, alarms: 0 };
+  #health = { since: Date.now(), commands: 0, caught: 0, slowest: 0, schedule: 0, effects: 0, alarms: 0 };
 
   #init() {
     if (this.#book) return;
@@ -92,8 +116,13 @@ export class MovementDirectory extends DurableObject {
     // not call back into the directory. On an uncertain reply recover from SQLite.
     return this.ctx.blockConcurrencyWhile(async () => {
       const began = Date.now();
+      this.#renewStep = "route";
       try { return await this.#route(request); }
-      catch { return recover(); }
+      catch (error) {
+        this.#health.caught++;
+        if (request?.op === "renew") this.#health.renewal ??= renewalFault(this.#renewStep, error);
+        return recover();
+      }
       finally {
         // A throw from this callback would reset the object under every home.
         // The next command or alarm schedules again.
@@ -151,18 +180,23 @@ export class MovementDirectory extends DurableObject {
     }
     if (q?.op === "read") return issue(q);
     if (q?.op === "renew") {
+      // The exclusive command block serializes these stages.
+      this.#renewStep = "book";
       const answer = issue(q);
       if (!answer.ok || !answer.accepted.length) return answer;
       const rows = answer.accepted.map(id => this.#book.row(id));
+      this.#renewStep = "extend";
       answer.accepted = await rpcValue(this.#owner(q.owner).extend(q.owner,
         rows.map(p => ({ id: p.id, generation: p.generation, session: p.session, until: p.until })), answer.expiresAt));
       if (this.#book.balance && (q.sample || q.occupancy === true)) {
+        this.#renewStep = "balance";
         const plan = this.#book.balance.sample(this.#book.pool(), q.owner, q.sample, Date.now());
         answer.decision = plan?.decision || "unknown";
         if (plan?.destination) {
           const p = q.members.find(m => m?.movable === true && answer.accepted.includes(m.id) &&
             m.session === this.#book.row(m.id)?.session && m.generation === this.#book.row(m.id)?.generation);
           if (p) {
+            this.#renewStep = "transfer";
             const moved = await this.#route({ op: "move", id: p.id, session: p.session, generation: p.generation,
               owner: q.owner, destination: plan.destination, transfer: crypto.randomUUID() });
             if (moved.ok) {
