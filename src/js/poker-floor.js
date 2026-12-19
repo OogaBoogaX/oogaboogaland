@@ -219,7 +219,7 @@
   const bridgeSlab = (w,h,d,runner,seed,lite) => {
     // Set the stone back a centimetre so its inner face cannot flicker through the animated lining.
     const y=h/2, hd=d/2, edge=runner+.01, shoulder=w/2-edge, rand=BL.math.mulberry32(seed*7919);
-    const parts=[M.box({w:edge*2,h:.025,d,color:NERO,offset:{y:.0125-y}})];
+    const parts=[M.box({w:edge*2,h:.025,d,color:lite?K.WHITE:NERO,offset:{y:.0125-y}})];
     for(const side of [-1,1]){
       const x=side*(edge+shoulder/2);
       const g=M.box({w:shoulder,h:h+TOP,d,color:K.WHITE,offset:{x,y:TOP/2}});
@@ -228,6 +228,14 @@
       parts.push(g);
     }
     return M.merge(...parts);
+  };
+  // The channel's bed under the open ink, in the deck's marble and with its soft glow. Its top is at y 0.
+  const bridgeBed = (half,d,seed) => {
+    const g=M.geometry(), rand=BL.math.mulberry32(seed*7919);
+    rect(g,-half,-d/2,half,d/2,0,K.WHITE);
+    veins(g,rand,0,0,half-.05,d/2-.05,LIFT,Math.round(half*10),VEINS.field,null,FINE);
+    for(const f of g.faces)f.emissive=.36;
+    return g;
   };
   // Canvas 2D's field tile: the pattern cut into its top side by side (an octagon, or a diamond, in `middle` and the four
   // corner triangles in `corner`), since its painter's sort cannot draw a flat laid over a larger one; plain sides, no veins.
@@ -673,5 +681,5 @@
     const dispose = () => { while (root.children.length) S.removeChild(root, root.children[root.children.length - 1]); };
     return { root, gloss, medallions, dispose };
   };
-  BL.pokerFloor = Object.freeze({ gallery, lakeSectors, poolBed, bridgeSlab, chapelFlag, LOCK_WELL, WEST_EXTENSION, GLOSS, Y, TOP, CLOTH, SQUARE, seamX, RUNNER_HALF, MEDALLIONS, ARRIVAL_DIAMOND, INLAYS, STRIP, ORANGE, TILE, MARK, REACH, COIN_X, entrancePair, coinMark, build, tiles, tilesSteps, mark, rosette });
+  BL.pokerFloor = Object.freeze({ gallery, lakeSectors, poolBed, bridgeSlab, bridgeBed, chapelFlag, LOCK_WELL, WEST_EXTENSION, GLOSS, Y, TOP, CLOTH, SQUARE, seamX, RUNNER_HALF, MEDALLIONS, ARRIVAL_DIAMOND, INLAYS, STRIP, ORANGE, TILE, MARK, REACH, COIN_X, entrancePair, coinMark, build, tiles, tilesSteps, mark, rosette });
 })();

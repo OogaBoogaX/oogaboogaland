@@ -2241,7 +2241,6 @@
       onTap,
       ...pilot.hooks
     });
-    hud.onPreset(pilot.goPreset);
     hud.onAction(onAction);
     hud.setStats(game.state);
     hud.setPanelsHidden(phase === "run");

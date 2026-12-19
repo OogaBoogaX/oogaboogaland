@@ -6,18 +6,30 @@ GitHub Actions keeps three PRs open against `rock`, each title saying how many c
 |---|---|---|
 | [Batch] Character data updates | Bounded literal character data in the documented wrapper | First successful run after the next full hour (UTC) |
 | [Batch] Character updates · maintainer review required | Custom code that passes the preliminary screen and ownership checks | w-s-bitcoin or 2140data approves the current head, then an authorized human merges |
-| [Batch] Character display names · maintainer review required | Operator-submitted display names matching the existing GitHub owner; all other bytes unchanged | Same exact-head approval and manual merge as custom code |
+| [Batch] Character display names · Watchtower review and auto-merge | Operator-submitted display names matching the existing GitHub owner; all other bytes unchanged | Watchtower reviews the current head and queues it after checks pass |
 
-The automation never merges the manual or rename lanes. A queued update invalidates old
-approval; operator requests for changes block every lane. After a PR
+Custom code always needs a human merge. Each new head needs fresh review
+where required. Operator requests for changes block every lane. After a PR
 merges, its replacement opens. An idle PR has a small
 `.github/character-bundles/<lane>.json` manifest as its only change, since GitHub
 cannot open a PR with an identical tree. Valid empty bundles pass identity
 validation but keep their merge gates pending; the automatic merger also refuses them. The first
 submission to a reused data placeholder starts its UTC hour (the lane keeps its `daily` id and branch names).
 
-Where the repository variable `CHARACTER_OPEN_JOINING` is `true`, a PR that adds a new character is refused with
-how to join instead: players join by signing in ([open-joining.md](open-joining.md)). Maintainers may still add one.
+## Which designs can be hosted here
+
+The cast through [#1175](https://github.com/OogaBoogaX/oogaboogaland/pull/1175), including
+Nobyar (Raybon), can keep using the lanes above. `HOSTED_CAST` pins that tree. Later
+automatic contributor defaults do not expand it. This limit also applies to maintainers,
+overrides and revalidation of queued revisions. Deletion remains available.
+A [verified account rename](account-rename-operator-path.md) carries the exception
+to the same owner under their new login. The operator records the first handle in
+`FORMER` before the file moves. A new holder of the old login gains no exception.
+
+Publish every new custom Ooga from [your own repository](make-your-ooga.md#10-your-own-character-repository).
+This covers plain data, custom code and baked JSON. With `CHARACTER_OPEN_JOINING=true`,
+join by signing in. Otherwise a new player can send only a joining file named for their
+login containing `handle`, `joined` and `lastCommit`.
 
 ## Intake and ownership
 
@@ -134,8 +146,19 @@ using the same indentation, LF line endings and a trailing comma. Its new value
 must exactly match the existing `github` (or `handle` when `github` is absent).
 The stable handle, owner, appearance, dates, hooks and all other bytes stay intact.
 New characters, code edits, identity changes and ordinary contributor submissions
-keep their existing lanes. The rename bundle still needs current-head operator
-approval and is never automatically merged.
+keep their existing lanes.
+
+For a nonempty display-name batch, the coordinator accepts the latest Watchtower
+report from `w-s-bitcoin` with the pinned account ID and current Maintain/Admin
+permission. The review must be a comment with a single clean verdict. Its commit
+and Watchtower marker must both match the current head. The existing manual path
+with an operator's approval of that head remains available.
+
+The maintainer's local Watchtower job queues only the App's display-name batch
+with that clean report, passing character checks and green CI. A human approval
+alone never triggers automatic queueing. Add `hold` before queueing to pause it.
+A branch update requires a fresh review. Actual account migrations follow the
+[separate operator process](account-rename-operator-path.md).
 
 An identical rename previously queued in the manual bundle can move to this lane
 when its author, base blob and complete file hash match. The bot restores only
@@ -430,7 +453,7 @@ running, without bundle or page mutations.
 
 ## Maintainer override PRs
 
-A maintainer can make any character change in an ordinary PR: corrections,
+A maintainer can repair the grandfathered cast in an ordinary PR: corrections,
 reverts, additions, deletions, renames and identity corrections, including
 replacing a malformed or hostile file and a competing queued version that a
 contributor's fork does not let us edit. To opt in:

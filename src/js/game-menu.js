@@ -174,7 +174,7 @@
     const render = () => {
       const scene = document.body.dataset.activeScene || "";
       // A game with no line under the banner's title (Ooga Drop, Orbit, Mine, Block Frenzy) goes by its title card's name.
-      const card = scene && document.querySelector(`[data-intro="${scene}"][aria-label], #${CSS.escape(scene)}-intro[aria-label]`);
+      const card = scene ? document.querySelector(`[data-intro="${scene}"][aria-label], #${CSS.escape(scene)}-intro[aria-label]`) : null;
       const name = visibleText(`.brand > p[data-scene="${scene}"]`) || card?.getAttribute("aria-label") || "Ooga Booga Land";
       carve(place, name);
       listHere(scene, name);

@@ -983,7 +983,15 @@
     root.pendingUploads=[];
     queue(root,root.pendingUploads);
     const advance=steps=>steps.next().done;
+    // The ground floor has no view of the B2 displays. Paint one per frame at the lift, with all
+    // remaining screens ready before the first view through B1's glass, including a direct arrival.
+    let nextScreen=0;
     root.prepare=(lowerView,vaultView,nearLift,nearVault)=>{
+      if(nearLift || lowerView)while(nextScreen<root.slots.length){
+        const display=root.slots[nextScreen++].display;
+        if(!display.surface.version)display.paint(null,0,false,false);
+        if(!lowerView)break;
+      }
       if(!water && !rooms && !seaUpload && !roomUpload)return;
       if(lowerView){
         while(water && !M.withScope("poker",advance,water)){}

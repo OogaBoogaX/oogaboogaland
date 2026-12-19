@@ -95,7 +95,7 @@
   // there. She hovers between the view and the landmark, off to its right, and her beam lands on `look`.
   const STOPS = [
     { id: "pile", title: "The pile", eye: [6, 8, 11], look: [0, 1.2, 0], lines: ["pile", "crew"] },
-    { id: "jumbotron", title: "Jumbotron", eye: [7, 8, 7], look: [0, 5, 26], lines: ["jumbotron"] },
+    { id: "jumbotron", title: "Jumbotron", eye: [7, 8, 7], look: [0, 9, 28.5], lines: ["jumbotron"] },
     { id: "repos", title: "Merge Rock", eye: [7, 12, 26], look: [0, 3, 62], lines: ["repos", "reposLit"] },
     { id: "timechain", title: "Timechain Sphere", eye: [-15, 16, 4], look: [-42, 5, 17], lines: ["timechain", "timechainWalls", "timechainBoards", "timechainShare"] },
     { id: "bca", title: "B.C.A.", eye: [-11, 9.5, -6.5], look: [-19, 4.5, -11], lines: ["bca", "bcaInside", "bcaMotto"] },
@@ -137,7 +137,7 @@
   // beam on `aim`.
   const WORK = [
     { at: [2.6, 3.6, 2.8], aim: [0.6, 0.9, 0.6] },
-    { at: [2.4, 7.6, 24.6], aim: [0.6, 6.6, 28.2] },
+    { at: [2.4, 10, 24.6], aim: [0.6, 9, 28.2] },
     { at: [5.6, 6.6, 16.4], aim: [7.6, 5.6, 18.3] },
     { at: [7, 3, 5.6], aim: [8.8, 0.5, 7.4] },
     { at: [-2.8, 5.2, 17], aim: [-4.6, 4.2, 19.3] }

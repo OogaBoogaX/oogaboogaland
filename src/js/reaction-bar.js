@@ -242,7 +242,7 @@
         const up = net.state.hand, text = up ? net.state.handEmoji || P.HANDS[net.state.handTone] : persistentEmoji();
         P.show(bar.hand, text);
         bar.hand.setAttribute("aria-pressed", String(up));
-        const words = P.HANDS.includes(text) ? up ? "Lower your hand" : "Raise your hand" : `${up ? "Unpin" : "Pin"} ${P.name(text)}`;
+        const words = up ? P.lowerWords(text) : P.HANDS.includes(text) ? "Raise your hand" : `Pin ${P.name(text)}`;
         bar.hand.setAttribute("aria-label", words);
         bar.hand.title = `${words}: stays over your Ooga until toggled off${net.state.customHand ? " · long-press to change" : ""}`;
         bar.hand.setAttribute("aria-haspopup", net.state.customHand ? "dialog" : "false");

@@ -435,7 +435,7 @@
           return result;
         } },
       contributors: () => adapter.contributors(),
-      reactions: { bars, onPop(fn) { pops.add(fn); return () => pops.delete(fn); } },
+      reactions: { bars, lower: () => link.setHand(false, link.state.handTone), onPop(fn) { pops.add(fn); return () => pops.delete(fn); } },
       // The island a chat's Go there opens (the bootstrap's `island`), or null.
       island: () => state.mode === "live" && state.boot ? state.boot.island || null : null,
       chats: { call: (name, ...a) => adapter[name](state.boot, ...a), open: enterRoom, leave: (kind = null) => leaveRoom(kind),

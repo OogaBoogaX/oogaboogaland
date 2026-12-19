@@ -6,7 +6,7 @@
 // that view (`audience-view`) wherever the visitor's Ooga stands, which never moves the Ooga or their microphone.
 // One roster of circles, Ooga Chat's own (audience-tiles.js, which the app draws with too): speakers, then listeners,
 // the whole list scrolling in its slab, each a portrait (the Ooga's face for a world speaker with a character the server
-// names; else, for a GitHub account, its GitHub picture from this origin, the Worker's `/api/avatar/<id>`; else, or when
+// names or the apple's own GitHub account; else the GitHub picture from this origin, the Worker's `/api/avatar/<id>`; else, or when
 // that does not load, the native Ooga face; audience.js leaves out the room's own picture paths), the name, and Speaker or
 // Listener under it after a speaker's microphone. A speaker's portrait carries the ring of where they speak from: green
 // for the island, purple for Ooga Chat. The visitor's own microphone mutes them as M does; anyone else's mutes that
@@ -85,8 +85,11 @@
     const look = !speaker ? "" : muted ? "muted" : speaking ? "speaking" : "on";
     const blocked = speaker && !row.self && voice.mutedLocally(row.login);
     t.id = id; t.display = row.display; t.role = row.role; t.source = row.source || ""; t.self = row.self; t.rank = t.request = ""; t.chat = false; t.reconnecting = false;
-    t.face = row.character && BL.characters.get(row.character) ? faceUrl(row.character) : key ? `/api/avatar/${key}` : "";
+    const handle = BL.audienceTiles.applePortrait(row) ? "w-s-bitcoin" : row.character;
+    t.face = handle && BL.characters.get(handle) ? faceUrl(handle) : key ? `/api/avatar/${key}` : "";
     t.look = look; t.hand = row.hand; t.micPressed = blocked;
+    // A hand raised from this page: one raised in Ooga Chat's app is that page's to lower.
+    t.lower = row.self && row.source === "world" && net.state.hand;
     // The visitor's own button works their microphone, so only while they are in voice.
     t.micDisabled = row.self && !voice.stats.enabled && !voice.stats.returning;
     t.micWords = speaker ? `${row.display}: ${BL.hud.voiceWords(look, row.self, blocked, row.login)}` : "";
@@ -94,19 +97,23 @@
   // A hosted chat's row (Ooga Chat's roster, ooga-chat-roster.js) as the tiles draw it, from the chat's own voice: an
   // island account's portrait is its Ooga, or its GitHub picture; never Ooga Chat's own picture paths.
   const myId = () => { const me = calls.identity(); return me ? me.participant : null; };
+  const chatFace = (p) => BL.audienceTiles.applePortrait(p) ? faceUrl("w-s-bitcoin")
+    : p.character && BL.characters.get(p.character) ? faceUrl(p.character)
+    : !calls.fixture && /^gh:\d+$/.test(p.id) ? `/api/avatar/${p.id.slice(3)}` : "";
   const chatDescribe = (p, t) => {
     const m = calls.state.voice, speaker = p.role === "speaker", self = p.id === myId(), own = self && m.role === "speaker";
     const muted = own ? m.muted : p.muted;
     const look = !speaker ? "" : muted ? "muted" : (own ? m.speaking : m.talking.includes(p.id)) ? "speaking" : "on";
     const blocked = speaker && !self && calls.media.mutedLocally(p.id);
     t.id = p.id; t.display = p.display; t.role = p.role; t.source = speaker ? "chat" : ""; t.self = self;
-    t.face = p.character && BL.characters.get(p.character) ? faceUrl(p.character) : !calls.fixture && /^gh:\d+$/.test(p.id) ? `/api/avatar/${p.id.slice(3)}` : "";
-    t.look = look; t.hand = p.hand || ""; t.micPressed = blocked; t.micDisabled = self && !own;
+    t.face = chatFace(p);
+    t.look = look; t.hand = p.hand || ""; t.lower = own; t.micPressed = blocked; t.micDisabled = self && !own;
     t.micWords = speaker ? `${p.display}: ${BL.hud.voiceWords(look, self, blocked, p.login)}` : "";
     t.rank = p.rank || ""; t.request = p.request || ""; t.chat = true; t.walking = speaker && !!p.walking; t.reconnecting = !!p.reconnecting;
   };
   let menu = null;
-  const tiles = BL.audienceTiles.create(list, { menu: (...a) => menu?.(...a), mic(id) {
+  const lower = () => { const link = inChat() ? chatLink : net; return link.setHand(false, link.state.handTone); };
+  const tiles = BL.audienceTiles.create(list, { menu: (...a) => menu?.(...a), lower, mic(id) {
     if (inChat()) {
       const m = calls.media;
       if (id === myId()) m.mute(); else m.muteLocal(id, !m.mutedLocally(id));
@@ -287,7 +294,7 @@
       if (on) hosts = BL.chatHosts.create({ node: panel, head: panel.querySelector(".panel-title"), space: spaceOf(), chats: { list: calls.list, start: calls.start, preview: calls.preview, open: (entry) => openChat(entry), leave: () => calls.leave(), request: calls.request, hear: calls.hear },
         joinVoice: () => calls.media.join(), faceOf: (c) => BL.characters.get(c) ? faceUrl(c) : "", startZone, toast: (text) => BL.hud.toast(text), shown: () => showing,
         // A preview's portraits as this panel draws a chat's: the Ooga, else the GitHub picture, never Ooga Chat's paths.
-        rowFace: (p) => p.character && BL.characters.get(p.character) ? faceUrl(p.character) : !calls.fixture && /^gh:\d+$/.test(p.id) ? `/api/avatar/${p.id.slice(3)}` : "",
+        rowFace: chatFace,
         speakNow: true,
         // Go there: the speaker's own Ooga onto the chat's island (chat-copy.js), the island's page alone.
         goThere: { state: (room) => BL.chatCopy.button(room), press: () => BL.chatCopy.toggle(), subscribe: BL.chatCopy.subscribe },

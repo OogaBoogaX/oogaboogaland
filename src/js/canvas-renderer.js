@@ -5,6 +5,8 @@
   const { updateWorld, traverseVisible, matrixModeOf, hiddenFromCamera, hiddenFromCutaway } = BL.scene;
   const DEFAULT_SKY = [0.5, 0.52, 0.58];
   const DEFAULT_GROUND = [0.22, 0.2, 0.19];
+  // Same indirect-light curve as the mesh shader, before mixing emissive paint.
+  const bodyFill = (light) => light * (1 + 0.9 * Math.max(0, 0.86 - light));
   // The depth one face `layer` sorts before the next (view metres): far below anything a stack's layers could be told from.
   const LAYER_DEPTH = 1e-5;
   // Approximate near-side outlines, north up and east right, matching SKY_FS.
@@ -264,17 +266,19 @@
     // Six cave planes, height limits, eight five-plane cut prisms and the
     // near plane can add at most 49 vertices to an original 16-vertex face.
     const CLIP_VERTICES = 72, CUTAWAY_REGIONS = 8;
-    const V = Array.from({ length: CLIP_VERTICES }, () => new Float32Array(3));
-    const CLIP_IN = new Float32Array(CLIP_VERTICES * 3);
-    const CLIP_OUT = new Float32Array(CLIP_VERTICES * 3);
-    const MIRROR_CLIP_IN = new Float32Array(CLIP_VERTICES * 3);
-    const MIRROR_CLIP_OUT = new Float32Array(CLIP_VERTICES * 3);
-    const permanentFace = new Float32Array(CLIP_VERTICES * 3);
+    // Corners are 64-bit: a land can stand kilometres from its origin, where 32-bit ones each round on their own and the
+    // thin layers of a face sort through one another (gl-renderer.js FROM_EYE_GLSL is the WebGL half).
+    const V = Array.from({ length: CLIP_VERTICES }, () => new Float64Array(3));
+    const CLIP_IN = new Float64Array(CLIP_VERTICES * 3);
+    const CLIP_OUT = new Float64Array(CLIP_VERTICES * 3);
+    const MIRROR_CLIP_IN = new Float64Array(CLIP_VERTICES * 3);
+    const MIRROR_CLIP_OUT = new Float64Array(CLIP_VERTICES * 3);
+    const permanentFace = new Float64Array(CLIP_VERTICES * 3);
     const cutawayPlanes = new Float64Array(CUTAWAY_REGIONS * 20);
-    const cutawayStack = Array.from({ length: CUTAWAY_REGIONS * 4 + 1 }, () => new Float32Array(CLIP_VERTICES * 3));
+    const cutawayStack = Array.from({ length: CUTAWAY_REGIONS * 4 + 1 }, () => new Float64Array(CLIP_VERTICES * 3));
     const cutawayCounts = new Uint8Array(cutawayStack.length), cutawayNext = new Uint8Array(cutawayStack.length);
-    const cutawayA = new Float32Array(CLIP_VERTICES * 3), cutawayB = new Float32Array(CLIP_VERTICES * 3);
-    const lineWorld = new Float32Array(6), lineRanges = new Float64Array((CUTAWAY_REGIONS + 1) * 2);
+    const cutawayA = new Float64Array(CLIP_VERTICES * 3), cutawayB = new Float64Array(CLIP_VERTICES * 3);
+    const lineWorld = new Float64Array(6), lineRanges = new Float64Array((CUTAWAY_REGIONS + 1) * 2);
     let cutawayUsed = 0, cutawayCount = 0, cutawaySurface = null, cutawayRegionCount = 0, lineRangeCount = 0, cutawayFade = 0;
     const rippleView = mat4.create();
     const rippleCircle = new Float32Array(98);
@@ -285,15 +289,15 @@
     const BATCH_NODE = { geometry: null, world: new Float32Array(16), glow: 1, highlight: 0, scorch: 0, ember: 0, tip: 0, smokeOpacity: 1, depthBias: 0, matrixLiving: false, matrixEmissiveLiving: false, matrixCloud: false, matrixFullCave: 0 };
     // Per-vertex transform memo inside one shadeNode call: welded geometry
     // (island, water, boxes) references each vertex once per face, and the
-    // world and view stages round through Float32Array storage either way, so
-    // cached Float32Array copies are bit-identical to recomputing. Each vertex
-    // needs one slot, or two when lake and ordinary faces deform differently.
-    let wCache = new Float32Array(0), vCache = new Float32Array(0), screenCache = new Float32Array(0);
+    // world and view copies are 64-bit like V, so a cached one is bit-identical
+    // to recomputing. Each vertex needs one slot, or two when lake and ordinary
+    // faces deform differently.
+    let wCache = new Float64Array(0), vCache = new Float64Array(0), screenCache = new Float32Array(0);
     let wStamp = new Int32Array(0), vStamp = new Int32Array(0), vertexGen = 0;
     const growVertexCache = (slots) => {
       let capacity = Math.max(4096, wStamp.length);
       while (capacity < slots) capacity *= 2;
-      const wNext = new Float32Array(capacity * 3), vNext = new Float32Array(capacity * 3);
+      const wNext = new Float64Array(capacity * 3), vNext = new Float64Array(capacity * 3);
       const wsNext = new Int32Array(capacity), vsNext = new Int32Array(capacity);
       const projected = new Float32Array(capacity * 2); projected.set(screenCache); screenCache = projected;
       wNext.set(wCache); vNext.set(vCache); wsNext.set(wStamp); vsNext.set(vStamp);
@@ -1101,7 +1105,8 @@
                 const diffuse = Math.max(diffuseFloor, nx * lightDir[0] + ny * lightDir[1] + nz * lightDir[2]);
                 const hemi = Math.max(ambientFloor, lerp(groundLuma, skyLuma, ny * 0.5 + 0.5));
                 const relit = relitCount ? relitAt(centerX, centerY, centerZ) : 1;
-                k = lerp(Math.min(1, (hemi + diffuse * 0.7 * directStrength) * relit), 1.1, Math.min(1, emissive));
+                const light = Math.min(1, (hemi + diffuse * 0.7 * directStrength) * relit);
+                k = lerp(node.oogaBody ? bodyFill(light) : light, 1.1, Math.min(1, emissive));
               }
               k = lerp(k, 1.3, node.scorch > 0 ? 0 : node.highlight * 0.4);
               const c = cursor ? cursor.color.data : face.color, colorStart = cursor ? cursor.color.start : 0;
@@ -1200,7 +1205,10 @@
                 const range=Math.hypot(eye.x-centerX,eye.z-centerZ);
                 const swell=(.5+.31*Math.sin(centerX*.24-centerZ*.17+waterTime*.54)
                   +.19*Math.sin(centerX*.11+centerZ*.31-waterTime*.32))/(1+range*.027);
-                red=13+18*swell; green=45+53*swell; blue=71+48*swell;
+                const haze=eye.y>centerY?smooth((range-160)/660):0;
+                red=lerp(13+18*swell,skyInts[0],haze);
+                green=lerp(45+53*swell,skyInts[1],haze);
+                blue=lerp(71+48*swell,skyInts[2],haze);
                 rec.smokeOpacity=Math.min(.98,opacity+.44*range/(range+8));
               } else if (face.lake && node.geometry.lakeWaves?.basin) {
                 BL.poolWater.sampleWaves(waterWave,centerX,centerZ,node.geometry.lakeWaves);
@@ -1447,7 +1455,7 @@
     // The per-frame gather callback is module-level: render() re-arms the two
     // scratch fields instead of allocating a closure each frame.
     let gatheredMirror = null;
-    const layerFrame = {};
+    const layerFrame = { bodyFill };
     let solids = null;
     const gatherLayerGlass = node => {
       if ((node.geometry?.glassOpacity || node.geometry?.glass) && !outsideView(node) && !pastFog(node)) shadeNode(node);

@@ -442,7 +442,6 @@
       hud.setDetachedView(name, true);
       return true;
     };
-    hud.onPreset(presetView);
     hud.onAction((action, value) => {
       if (action === "reset") resetDemo();
       else if (action === "act") pilot.action();

@@ -34,6 +34,8 @@
 // glyph stream (sleep-beam.js), its body kept for the beam after the room lets it go (`leave` with `reason: "travel"`),
 // and one coming back beams in (a `join` with `travel`); while away its Ooga's NPC is a ghost (`net.state.away`), as a
 // cloud speaker's is. A player in a hosted chat's voice carries no mark of it.
+// A player lying in a headquarters bed (`rec.rest`, its seat past 0) is laid there by the hub's `posed` hook, through the
+// crew's own sleeping poses (crew.js `poseSleeper`), on the side they lie on.
 // One pool per scene visit: `create` in enter, `dispose` in leave, before the crew's.
 (() => {
   "use strict";
@@ -219,15 +221,32 @@
     // keeps no old part alive and never shrinks or reallocates once it has grown to the most meshes the bodies have shown.
     const pickTargets = [], picker = BL.weaponTargets.create(pickTargets);
     let pickCount = 0;
-    const gatherPicks = (node, owner) => {
+    // Power changes only the drawing. Give the picker its own matrices down from the head, inheriting the live
+    // pose, geometry and visibility (including gear put on later) but always using the head's authored scale.
+    const headPicks = new WeakMap();
+    const gatherPicks = (node, owner, parentPick = null) => {
       if (!node.visible) return;
+      const head = owner.cave.power && node === owner.cave.parts.head;
+      if (head || parentPick) {
+        let pick = headPicks.get(node);
+        if (!pick) {
+          pick = Object.create(node);
+          pick.pickSource = node;
+          pick.local = BL.math.mat4.create();
+          pick.world = BL.math.mat4.create();
+          headPicks.set(node, pick);
+        }
+        pick.parent = parentPick || node.parent;
+        pick.scale = head ? owner.cave.template.parts.head.scale : node.scale;
+        node = parentPick = pick;
+      }
       // Instanced batches (breath puffs) are effects, not the body.
       if (node.geometry && !node.instanceData) {
         if (pickCount === pickTargets.length) pickTargets.push({ node, owner, radius: 0 });
         else { const slot = pickTargets[pickCount]; slot.node = node; slot.owner = owner; }
         pickCount++;
       }
-      for (const child of node.children) gatherPicks(child, owner);
+      for (const child of node.children) gatherPicks(child, owner, parentPick);
     };
     const idlePicks = (from) => {
       for (let i = from; i < pickTargets.length; i++) { const slot = pickTargets[i]; slot.node = IDLE_PICK; slot.owner = IDLE_OWNER; }
@@ -299,13 +318,13 @@
       cave.root.sightHidden = true;
       // Measured as built, before it is placed: feet at the root's own height, as the crew measures its Oogas.
       const height = BL.crew.bodyHeightOf(cave);
+      cave.sleepParts = { armRX: parts.armR.position.x, armLX: parts.armL.position.x, headX: parts.head.position.x, headY: parts.head.position.y, headZ: parts.head.position.z };
       addChild(root, cave.root);
       cave.baseY = cave.root.position.y; cave.bodyHeight = height; cave.jetFuel = 1; cave.hopV = 0;
       cave.attachCompanion = () => {
         // The shared terrain queries read the owner's standing envelope and passenger origin.
         cave.bodyRadius = BL.crew.bodyRadiusOf(cave); cave.hop = 0;
         cave.riding = { support: null, outside: null, x, y: y + cave.baseY, z };
-        cave.sleepParts = { headX: cave.parts.head.position.x, headZ: cave.parts.head.position.z };
         pets.attach(cave);
         // Detached from the sightHidden root, and as late to the outline registry as the body it follows.
         cave.pet.node.sightHidden = true;
@@ -436,11 +455,12 @@
       BL.crew.rideBoard(cave, dt, riding, Math.hypot(entry.dx, entry.dz), air);
     };
 
-    // A player's signature as their page plays it (crew.js `signatureFlags`): the colourway they wear, and a mask
-    // puff each time their count moves; the count first seen is only noted, so arriving never replays an old one.
+    // A player's signature as their page plays it (crew.js `signatureFlags`): the colourway they wear or
+    // the form they are in, and a mask puff each time their count moves; the count first seen is only noted, so arriving never replays an old one.
     const signature = (entry, rec) => {
       const cave = entry.cave, flags = rec.signature | 0, count = flags >> 1 & 63;
-      if (cave.tint) BL.crew.wearTint(cave, flags & 1);
+      if (cave.traits.power) cave.powered = !!(flags & 1);
+      else if (cave.tint) BL.crew.wearTint(cave, flags & 1);
       if (count === entry.puffs) return;
       if (entry.puffs >= 0 && cave.traits.gasMask && cave.root.visible) cave.maskBreath?.cue();
       entry.puffs = count;
@@ -516,7 +536,7 @@
       const headEase = 1 - Math.exp(-EASE * dt);
       parts.head.rotation.x += ((v ? v[0] / 100 : 0) - parts.head.rotation.x) * headEase;
       // Settled in the hammock, the head turns as its owner looks round (hub-hammock.js `poseRemote` keeps it through the bed's pose).
-      parts.head.rotation.y += ((v && rec.rest && rec.rest[1] === 2 ? v[2] / 100 : 0) - parts.head.rotation.y) * headEase;
+      parts.head.rotation.y += ((v && rec.rest && rec.rest[0] === 0 && rec.rest[1] === 2 ? v[2] / 100 : 0) - parts.head.rotation.y) * headEase;
       w.aimPitch = v ? v[1] / 100 : parts.head.rotation.x;
       w.aimYaw = v ? v[2] / 100 : 0;
       w.recoil = held === 2 ? Math.max(v ? v[4] / 1000 - age : 0, 0.24 - (now - entry.shotAt) / 1000, 0) : 0;
@@ -561,6 +581,7 @@
         w.primaryEquipped = true; w.meleeTime = entry.swing;
       }
       BL.crew.poseEquipment(cave, true, now / 1000);
+      if (parts.loin?.studyWrap) BL.oogaRig.drape(cave, dt);
       // Weights hung from the weapon (Joe's scales' pans) swing on this page from the arm's own movement: nothing is sent.
       if (parts.hangers) BL.crew.swingHangers(cave, dt);
       if (parts.chuk) {
@@ -808,6 +829,7 @@
             BL.bitcoinSmoke.breathe(entry.cave, root, fx, jetClock, !entry.cloud && !entry.beamIn);
           }
           if (entry.cave.parts.torch || entry.cave.parts.sigil || entry.cave.traits.pixieDust) BL.characterAura.update(entry.cave, fx, dt, jetClock, !entry.cloud && !entry.beamIn, (rec.jet >> 1) > 0);
+          if (entry.cave.traits.power || entry.cave.power) BL.characterPower.update(entry.cave, !!entry.cave.powered, dt);
           if (entry.cave.pet) {
             const p = entry.cave.root.position, riding = entry.cave.riding;
             riding.x = p.x; riding.y = p.y; riding.z = p.z;
@@ -902,6 +924,7 @@
     const pick = (out, ox, oy, oz, dx, dy, dz, maxDistance, clear = null) => {
       syncPicks();
       if (!pickCount || !picker.ray(out, ox, oy, oz, dx, dy, dz, maxDistance, null, null, true)) return missed(out);
+      if (out.node.pickSource) out.node = out.node.pickSource;
       if (clear) {
         const near = Math.max(0, out.distance - PICK_MARGIN) / Math.hypot(dx, dy, dz);
         if (!clear(ox, oy, oz, ox + dx * near, oy + dy * near, oz + dz * near)) return missed(out);

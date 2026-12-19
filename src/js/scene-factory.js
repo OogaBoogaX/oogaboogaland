@@ -1965,7 +1965,6 @@
       hud.setDetachedView(name, true);
       return true;
     };
-    hud.onPreset(presetView);
     hud.onAction((action, value) => {
       if (action === "reset") { game.resetAll(); location.reload(); }
       else if (action === "leave") hud.toast("Walk through the shield to return to the island.");

@@ -116,38 +116,80 @@
     };
   };
 
+  // One rigid axle per pair. The tread sits on the rail head, the flange
+  // runs inside it and the axle boxes stay with the sprung frame.
+  const driverRadius=.9,trailerRadius=.56;
+  const trailerAxle=lite=>{
+    const n=lite?12:20,round=[],web=[];
+    const shaft=(x,profile,col,count=n)=>M.turnedY(spindle(0,0,x,profile,col,count),pi/2);
+    round.push(shaft(0,[[.072,-1.57],[.072,1.57]],steel,8));
+    for(const s of [-1,1]){
+      const tyre=spindle(0,0,0,[[.415,-.12],[.59,-.12],[.59,-.086],[trailerRadius,-.07],
+        [trailerRadius,.079],[.525,.108],[.415,.108],[.415,-.12]],steel,n);
+      round.push(M.moved(M.turnedY(tyre,s*pi/2),s*1.33,0,0),
+        shaft(s*1.33,[[.072,-.113],[.154,-.113],[.154,.113],[.072,.113]],brass,10));
+      for(let j=0;j<3;j++)web.push(M.turnedX(box(s*1.33,0,0,.103,.077,.868,"#963e2f",.46),j*pi/3));
+      web.push(box(s*1.395,-.34,0,.052,.069,.083,edge,.56));
+    }
+    return casting(round,web,.63);
+  };
+
   // Each side is a slider-crank. The crosshead can move only along the guide,
   // so its stroke is set by the crankpin and the fixed length of the main rod.
   const runningGear=function* (loco,lite){
-    const n=lite?16:28,throwR=.416,length=3.61,axle=1.02;
-    const tyre=spindle(0,0,0,[[.76,-.091],[.884,-.091],[.9,-.074],[.9,.071],[.871,.092],[.76,.092],[.76,-.091]],steel,n);
+    const n=lite?24:40,throwR=.416,length=3.61,first=-2.64,spacing=1.83;
+    const axle=first+2*spacing,middle=first+1.5*spacing;
+    const tyre=spindle(0,0,0,[[.76,-.091],[.884,-.091],[driverRadius,-.074],[driverRadius,.071],[.871,.092],[.76,.092],[.76,-.091]],steel,n);
     const rim=spindle(0,0,0,[[.697,.02],[.775,.02],[.775,.094],[.697,.094]],brass,n);
     const hub=spindle(0,0,0,[[.18,-.05],[.18,.11],[.145,.144],[0,.144]],copper,12);
-    const spokes=[box(0,.233,.08,.195,.44,.075,copper),box(0,-.557,.054,.689,.203,.102,copper)];
-    for(let j=0;j<7;j++)spokes.push(M.turnedZ(box(0,0,.012,.063,1.46,.104,"#963934",.44),j*pi/7));
-    const driver=casting([tyre,rim,hub,pin(0,0,.143,.093),pin(0,throwR,.107,.115)],spokes,.68);
+    // A crescent opposite the crank makes a full turn readable even when
+    // the repeated spokes appear to stand still at the display's frame rate.
+    const weight=[],spokes=[],round=[tyre,rim,hub,pin(0,0,.143,.077),
+      spindle(0,0,0,[[.782,.093],[.803,.093]],edge,n),
+      spindle(0,throwR,0,[[.136,.066],[.136,.124],[.083,.155],[.083,.26]],brass,12)];
+    for(let j=-5;j<=5;j++)weight.push([.728*Math.sin(j*.176),-.728*Math.cos(j*.176)]);
+    spokes.push(M.moved(M.prism(weight,.122,"#be693d",.5),0,0,.052));
+    for(let j=0;j<10;j++){
+      const a=j*tau/10;
+      spokes.push(M.turnedZ(M.prism([[-.065,.124],[.065,.124],[.037,.719],[-.037,.719]],.113,"#a1372c",.44),a));
+      if(!lite)round.push(pin(.735*Math.sin(a),.735*Math.cos(a),.094,.024));
+    }
+    spokes.push(box(0,.277,.073,.19,.385,.071,brass));
+    for(const x of [-.32,0,.32])round.push(pin(x,-.561,.113,.042));
+    const driver=casting(round,spokes,.68);
     yield;
     const links=[box(0,0,0,.093,.128,5.6,gold,.53),box(0,0,0,.107,.046,5.486,ebony)];
     for(let j=0;j<4;j++){
-      const z=(j-1.5)*1.83;
-      links.push(box(0,0,z,.137,.212,.227,steel),box(0,0,z,.169,.127,.141,edge));
+      const z=(j-1.5)*spacing;
+      links.push(M.moved(M.turnedY(spindle(0,0,0,[[0,-.071],[.137,-.071],[.137,.071],[0,.071]],brass,12),pi/2),0,0,z),
+        box(0,.143,z,.083,.049,.091,copper),box(0,0,z,.172,.131,.131,edge,.65));
+      if(j===2)links.push(M.moved(M.turnedY(spindle(0,0,0,[[.081,-.245],[.081,.245]],steel,10),pi/2),0,0,z));
+    }
+    const ends=[];
+    for(const z of [0,length]){
+      ends.push(M.moved(M.turnedY(spindle(0,0,0,[[0,-.073],[.137,-.073],[.137,.073],[0,.073]],brass,14),pi/2),0,0,z),
+        M.moved(M.turnedZ(M.turn([[0,-.09],[.085,-.09],[.085,.09],[0,.09]],6,edge,.64),pi/2),0,0,z));
     }
     const sideRod=R.mesh(...links),main=R.mesh(box(0,0,length/2,.088,.143,length,"#b6c0c1",.58),
-      box(0,0,length/2,.094,.063,length-.244,ebony),box(0,0,length,.124,.216,.228,brass),
-      box(0,0,length,.153,.112,.111,edge));
+      box(0,0,length/2,.094,.049,length-.244,ebony),...ends);
     const slide=casting([spindle(0,0,-1.12,[[.054,0],[.054,1.12]],steel,8)],
       [box(0,0,0,.178,.245,.321,brass),box(0,0,0,.194,.136,.146,steel)]);
     sideRod.tintedMetal=.76;main.tintedMetal=.84;
     const wheels=[],rods=[],pistons=[],cranks=[],guides=[],pipes=[];
     for(const s of [-1,1]){
-      for(let j=0;j<4;j++)wheels.push(add(loco,driver,s*1.327,.9,-2.64+j*1.83,s*pi/2));
-      rods.push(add(loco,sideRod,s*1.563,.9,.105));
+      for(let j=0;j<4;j++)wheels.push(add(loco,driver,s*1.327,.9,first+j*spacing,s*pi/2));
+      rods.push(add(loco,sideRod,s*1.563,.9,middle));
       pistons.push(add(loco,slide,s*1.726,.9));
-      cranks.push(add(loco,main,s*1.726,.9));
+      cranks.push(add(loco,main,s*1.866,.9));
       for(const dy of [-.16,.16])guides.push(box(s*1.726,.9+dy,-2.621,.106,.044,1.427,steel));
       pipes.push(spindle(s*1.726,.9,-4.146,[[0,0],[.198,0],[.222,.042],[.222,.824],[.145,.901],[0,.901]],patina,14));
       for(const z of [-4.105,-3.446,-3.335])pipes.push(spindle(s*1.726,.9,z,[[.226,0],[.226,.05]],brass,14));
+      // The cylinder saddle ties into the frame ahead of the first tyre.
+      guides.push(box(s*1.395,.97,-3.79,.51,.284,.52,iron));
+      pipes.push(lathe(s*1.71,1.09,-3.76,[[.14,0],[.14,.118],[.095,.162],[.095,.741],[.148,.759],[.148,.799]],copper,12));
+      for(const y of [1.26,1.67,1.76])pipes.push(lathe(s*1.71,y,-3.76,[[.096,0],[.125,.01],[.125,.062],[.096,.077]],gold,12));
     }
+    for(let j=0;j<4;j++)pipes.push(M.moved(M.turnedY(spindle(0,0,0,[[.102,-1.31],[.102,1.31]],steel,10),pi/2),0,.9,first+j*spacing));
     add(loco,casting(pipes,guides));yield;
     return spin=>{
       for(let i=0;i<2;i++){
@@ -155,7 +197,7 @@
         const a=spin+i*pi/2,dy=throwR*Math.cos(a),dz=-throwR*Math.sin(a);
         const slideZ=axle+dz-Math.sqrt(length*length-dy*dy);
         for(let j=i*4;j<i*4+4;j++)wheels[j].rotation.z=i?-a:a;
-        rods[i].position.y=.9+dy;rods[i].position.z=.105+dz;
+        rods[i].position.y=.9+dy;rods[i].position.z=middle+dz;
         pistons[i].position.z=cranks[i].position.z=slideZ;
         cranks[i].rotation.x=-Math.atan2(dy,axle+dz-slideZ);
       }
@@ -280,7 +322,7 @@
     }
     const pipes=[],steps=[];
     for(const s of [-1,1]){
-      for(const [dy,r,col] of [[1.842,.052,copper],[2.762,.032,gold],[2.879,.024,steel]]){
+      for(const [dy,r,col] of [[2.036,.052,copper],[2.762,.032,gold],[2.879,.024,steel]]){
         pipes.push(spindle(s*1.234,dy,-3.836,[[r,0],[r,5.759]],col,8));
         for(let j=0;j<5;j++){
           const z=j*1.14-3.396;
@@ -299,7 +341,7 @@
         steps.push(beam(s*1.646,3.745+.434*Math.sin(a),2.18+.44*(1-Math.cos(a)),
           s*1.646,3.745+.434*Math.sin(b),2.18+.44*(1-Math.cos(b)),.056,edge));
       }
-      pipes.push(spindle(s*1.772,1.494,-3.932,[[.042,0],[.042,5.931]],brass,8));
+      pipes.push(spindle(s*1.772,1.879,-3.932,[[.042,0],[.042,5.931]],brass,8));
     }
     add(loco,casting(pipes,steps));yield;
     // A pair of sprung buffer lamps, polished handrails and twin feed pumps.
@@ -312,16 +354,16 @@
         lathe(x,1.75,-4.694,[[.151,0],[.151,.051],[.08,.112],[.043,.123],[0,.159]],brass,12));
       lenses.push(spindle(x,1.57,-4.89,[[0,0],[.157,.034],[.161,.085]],cream,16));
       for(const z of [-3.16,1.28]){
-        fittings.push(lathe(x,1.73,z,[[.17,0],[.218,.06],[.218,.17],[.13,.236],[.13,.58],
+        fittings.push(lathe(x,1.916,z,[[.17,0],[.218,.06],[.218,.17],[.13,.236],[.13,.58],
           [.194,.63],[.2,.77],[.165,.834],[0,.859]],patina,14));
-        for(const y of [1.82,2.011,2.125,2.239,2.451])
+        for(const y of [2.006,2.197,2.311,2.425,2.637])
           fittings.push(lathe(x,y,z,[[.13,0],[.225,.013],[.225,.05],[.13,.064]],brass,12));
-        catwalk.push(beam(x,2.55,z,x,2.88,z,.062,copper),beam(x,2.88,z,s*1.05,2.88,z,.068,brass));
+        catwalk.push(beam(x,2.74,z,x,2.88,z,.062,copper),beam(x,2.88,z,s*1.05,2.88,z,.068,brass));
       }
       for(const z of [-3.8,-2.32,.23,1.86]){
-        fittings.push(lathe(s*1.68,1.46,z,[[.07,0],[.071,.081],[.03,.12],[.03,.489],[.059,.531],[0,.565]],brass,8));
+        fittings.push(lathe(s*1.68,1.91,z,[[.07,0],[.071,.081],[.03,.12],[.03,.489],[.059,.531],[0,.565]],brass,8));
       }
-      fittings.push(spindle(s*1.68,1.981,-3.81,[[.033,0],[.033,5.71]],gold,8));
+      fittings.push(spindle(s*1.68,2.431,-3.81,[[.033,0],[.033,5.71]],gold,8));
       // Cambered copper roof with standing seams and a curved fascia.
       for(let k=0;k<10;k++){
         const x=k*.196,u=x+.196,y=5.404-.119*x*x,v=5.404-.119*u*u;
@@ -1110,5 +1152,5 @@
       }
     }};
   };
-  BL.pokerRailwayModels={runningGear,engine,escapement,fanlight,canopy,cab,regulator};
+  BL.pokerRailwayModels={driverRadius,trailerRadius,trailerAxle,runningGear,engine,escapement,fanlight,canopy,cab,regulator};
 })();

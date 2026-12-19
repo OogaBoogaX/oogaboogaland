@@ -1237,7 +1237,7 @@
       // Asked afresh: the radar's own reading of it is up to `HIDE_CHECK_MS` old, and a Map pressed as the Controls panel
       // closes would otherwise open the old dialog.
       const scene = current();
-      if (fullOpen || !mode || !scene || blockedIn(scene)) return false;
+      if (fullOpen || !mode || !scene || blockedIn(scene) || document.querySelector("dialog:modal")) return false;
       owner = current();
       buildPlaces(); setTab("places");
       for (const key of down) swallowed.add(key);
@@ -1317,10 +1317,10 @@
       sampled = shaded = painted = recheckAt = hideAt = 0; under = false;
       pin.on = false; tracked = selected.kind = ""; playerCount = 0;
     };
-    // A game, game mode or a modal dialog over the radar keep it hidden and the full map closed.
+    // Games and game mode block both maps.
     const blockedIn = scene => {
       const body = document.body.classList;
-      return body.contains("game-mode") || body.contains("cloud-hopper-active") || body.contains("arcade-game") || GAMES.has(scene.id) || !fullOpen && !!document.querySelector("dialog:modal");
+      return body.contains("game-mode") || body.contains("cloud-hopper-active") || body.contains("arcade-game") || GAMES.has(scene.id);
     };
     const update = (now, layoutOnly = false) => {
       // The radar's work runs only while it shows or the full map is open; otherwise the place is only kept known, so
@@ -1336,7 +1336,8 @@
       // Ghost Hunt keeps its own radar through dawn, after game mode ends.
       if (!fullOpen && !ghostMap.hidden) { show(false); return; }
       const p = BL.destinationMap.position?.() || scene.camera.target;
-      at.x = p.x; at.y = p.y; at.z = p.z;
+      // Studio has one floor. A jump or jetpack flight leaves its survey plane in place.
+      at.x = p.x; at.y = scene.id === "studio" ? 0 : p.y; at.z = p.z;
       const zone = BL.net?.state.zone || "";
       if (now >= hideAt || zone !== lastZone) {
         hideAt = now + HIDE_CHECK_MS;
@@ -1345,7 +1346,8 @@
           clearSurvey(); lastZone = zone; floorTitle = place; recheckAt = 0;
         }
         refresh(now);
-        blocked = blockedIn(scene);
+        // Let visitors see the radar as they switch it on or off in Controls.
+        blocked = blockedIn(scene) || !fullOpen && !!document.querySelector("dialog:modal:not(#controls-help)");
         // Under the ground (HQ, its basement, a chamber under a lake) the surface's map says nothing true: the floor plan.
         const top = map ? map.surfaceAt(at.x, at.z) : NaN;
         const here = scene.navigationLevel?.(zone) || null;

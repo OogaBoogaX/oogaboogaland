@@ -5,6 +5,9 @@
   const { boundsOf, updateWorld, hideFromCamera } = BL.scene;
   const { create: createControls } = BL.controls;
   const { ACTION: PAD, state: pad } = BL.gamepad, padActions = pad.actions;
+  // The midpoint of the apple's two eye openings is 3.335 model units
+  // above its head pivot. Keep the horizon there as the player looks down.
+  const appleEye = cave => cave.baseY + cave.parts.head.position.y + 3.335 * cave.traits.height / 16;
   const BASE_FOV = 48 * Math.PI / 180;
   const MAX_FOV = 64 * Math.PI / 180;
   const MIN_HFOV = 58 * Math.PI / 180;
@@ -1906,7 +1909,7 @@
       closeWanted = true;
       shoulderView = false;
       closeExitScale = 1;
-      if (cave?.camp.seat?.lying && closeMix === 0) {
+      if (restingView(cave) && closeMix === 0) {
         restOrbitCave = cave; restOrbitYaw = orbit.yaw; restOrbitPitch = orbit.pitch;
       }
       if (combat && weaponViewReady(cave)) {
@@ -1973,7 +1976,7 @@
       closeExitScale = 1;
       closeCave = null;
       orbit.tDist = carryNear;
-      if (cave.camp.seat?.lying) {
+      if (restingView(cave)) {
         // A reclining head's ray and roll belong only to first person. Let the normal
         // close-view blend return to a world-up orbit instead of holding that head basis.
         headOrbit = exitAngleHold = shoulderView = false;
@@ -3080,7 +3083,8 @@
         return;
       }
       const cp = Math.cos(orbit.pitch), sp = Math.sin(orbit.pitch), sy = Math.sin(orbit.yaw), cy = Math.cos(orbit.yaw);
-      const eyeClearance = cave.headOffset * 0.95 + cave.viewLift;
+      const shoulderHeight = cave.headOffset * 0.95 + cave.viewLift;
+      const eyeClearance = closeMix && BL.crew.appleRig(cave) ? shoulderHeight + closeMix * (appleEye(cave) - shoulderHeight) : shoulderHeight;
       const eyeY = p.y - cave.baseY + eyeClearance;
       // Aiming down the sights narrows the view only: the eye holds its place,
       // so the zoom spreads the actor out from the crosshair rather than in.
@@ -3274,7 +3278,7 @@
       if (centeredCarry && cave && !closeWanted && !shoulderView) { updateCenteredCarry(cave, dt); return; }
       endCenteredCarry();
       camera.orthoMix = 0;
-      if (!cave?.camp.seat?.lying) restOrbitCave = null;
+      if (!restingView(cave)) restOrbitCave = null;
       const sleeping = !!(cave && restingView(cave) && cave.root.quaternion);
       const rolling = !!(cave && cave.camp.rolling && cave.root.quaternion);
       const lying = syncLyingView(cave);
@@ -3457,7 +3461,7 @@
         } else if (cave) {
           const heading = cave.root.rotation.y, forward = close.eyeForward;
           eyeX = cave.root.position.x + Math.sin(heading) * forward;
-          eyeY = cave.root.position.y - cave.baseY + cave.headOffset * close.eyeRatio + cave.viewLift;
+          eyeY = cave.root.position.y - cave.baseY + (BL.crew.appleRig(cave) ? appleEye(cave) : cave.headOffset * close.eyeRatio + cave.viewLift);
           eyeZ = cave.root.position.z + Math.cos(heading) * forward;
           eyeClearance = eyeY - close.groundAt(eyeX, eyeZ, cave.root.position.y - cave.baseY - cave.hop);
         }

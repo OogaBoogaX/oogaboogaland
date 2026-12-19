@@ -45,7 +45,7 @@
       || row.handle.includes("--") || BL.characters.get(row.handle)
       || !Number.isSafeInteger(row.joined) || !Number.isSafeInteger(row.lastCommit)
       || row.joined <= 0 || row.lastCommit < row.joined || row.lastCommit * 1000 > Date.now()) return false;
-    BL.characters.add({ handle: row.handle, joined: row.joined, lastCommit: row.lastCommit, temporary: true });
+    BL.characters.add({ handle: row.handle, joined: row.joined, lastCommit: row.lastCommit, temporary: true, generated: true });
     temporary = { name: row.handle, display: row.handle, lastCommitAt: row.lastCommit * 1000,
       lastContributionAt: row.lastCommit * 1000, activity: new Map(), maintainer: false, temporary: true };
     if (row.player === true) Object.assign(temporary, { lastCommitAt: 0, lastContributionAt: 0, local: true, invited: true });

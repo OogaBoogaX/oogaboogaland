@@ -7,6 +7,7 @@ In an empty folder, ask it to do one thing.
 make me a character in ooga booga land
 ```
 
+You don't need to know how to code or have used an AI assistant before.
 You choose how your Ooga looks, what it says and whether it has a pet. You can
 use photos or just describe what you want. You'll see the result in the character
 studio on your computer and can change it before deciding whether to share it.
@@ -16,25 +17,59 @@ Making an Ooga lets you play. To be listed as a contributor too, see
 
 **For the assistant.** This is the official guide for that request, including
 "add me to the game" and "make my Ooga". Start at section 1 and follow it in order.
+Before setup, check [the current guide on rock](https://github.com/OogaBoogaX/oogaboogaland/blob/rock/docs/make-your-ooga.md)
+and the agent instructions below, even when starting outside a checkout. After
+cloning or reusing a copy, follow **Check for updated instructions** in
+`AGENTS.md` yourself on each request and before sharing. Never ask the player
+to install hooks, manage versions or update a branch for this.
+
 Build the character and pet together in `src/characters/<handle>.js` in a local copy of
 [OogaBoogaX/oogaboogaland](https://github.com/OogaBoogaX/oogaboogaland).
-The player keeps the finished design in their public `<login>/ooga-characters`
+Publishing a new custom Ooga requires the player’s public `<login>/ooga-characters`
 repository. While joining is open (check it in section 1) nothing goes to the island: the
 player signs in with GitHub and the island wears the Ooga from their repository. Otherwise a
 small joining file goes to the island (section 8), and the player signs in once it merges and
 the site deploys. Later changes go straight to their repository (section 10).
 
-Read the [build rules](https://github.com/OogaBoogaX/oogaboogaland/blob/rock/AGENTS.md)
-under **A contributor**, the [contribution rules](https://github.com/OogaBoogaX/oogaboogaland/blob/rock/CONTRIBUTING.md),
+Read the [agent instructions](https://github.com/OogaBoogaX/oogaboogaland/blob/rock/AGENTS.md),
+the [build rules under **A contributor**](https://github.com/OogaBoogaX/oogaboogaland/blob/rock/docs/adding-things.md),
+the [contribution rules](https://github.com/OogaBoogaX/oogaboogaland/blob/rock/CONTRIBUTING.md),
 the [character repository guide](https://github.com/OogaBoogaX/oogaboogaland/blob/rock/docs/character-repos.md)
 and the [submission rules](https://github.com/OogaBoogaX/oogaboogaland/blob/rock/docs/character-bundles.md).
 
 ## 1. Get set up
 
-Keep it direct. Ask one or two short questions at a time and wait for the answers.
-Skip the pep talk, emojis, praise and long checklist. A first message can be as
-short as "I'll help you set up the studio and show you the result before you
-decide whether to share it. Do you have a GitHub account?"
+### The first conversation
+
+Use what they've already said or done. "Where do I paste that?" is a cue
+to walk through the next step. Someone who writes code may still be new to
+AI assistants or GitHub. If you can't tell how much help they want, ask once
+and wait for the answer.
+
+> Have you tried coding, building with an AI helper, or both?
+> "Neither" is fine too.
+
+If they skip the question, start simple and carry on. Never make them pass a
+quiz or record a skill level. Follow their lead if they want more or less detail.
+
+- **New to this or "just make it work".** Use everyday language. Ask one short
+  question at a time, then wait. Recommend one way forward. If a choice matters,
+  describe what they'll see and offer at most two options at once. Handle the
+  rest yourself. Keep commands, error logs and the checklists below on your side.
+- **Want to learn as they go?** Give a sentence about why the next step matters.
+  Explain a new term when they first need it. Still do the work for them.
+- **Comfortable with the tools?** Match their vocabulary and pace. Skip familiar
+  explanations and get straight to the decisions or technical details they want.
+
+Speak naturally throughout. Skip baby talk, caveman speech and pep talks.
+If something fails, try to fix it yourself. If you need their help, tell
+them what went wrong, give one action and say what they should see next.
+
+### Character setup
+
+Start with what they'll get. For someone new, try "I'll set things up and show
+you your Ooga before you decide whether to share it. The game uses a free
+GitHub account to know which Ooga is yours. Do you have one?"
 
 Do the technical work yourself where you can. Check what's already installed,
 reuse what works and troubleshoot errors. When the player needs to act, give
@@ -49,9 +84,9 @@ what they already decided.
 
 **A GitHub account.** The Ooga belongs to one: its handle is the account's login, only that
 account (or a maintainer) can change it, and signing in on the island with it is what hands
-the player their own Ooga to drive. Ask whether they have one. If not, they make it
-themselves at [github.com/signup](https://github.com/signup): it is free, with their own
-email and password, and the email confirmed. The login is their Ooga's name on the island
+the player their own Ooga to drive. Ask whether they have one if you don't already
+know. If they need one, they can [sign up for free](https://github.com/signup)
+with their own email and password and confirm the email. The login is their Ooga's name on the island
 (a display name can differ), so suggest one they are happy to be called.
 
 **Sign in on this computer.** GitHub's own tool, `gh`, signs them in once for everything
@@ -72,7 +107,9 @@ gh auth setup-git
 
 Tell them what happens: a one-time code shows here, a page opens on github.com, and they
 sign in there and type the code. That is all. If your shell cannot wait on a prompt, ask
-them to run those two lines in their own terminal. Then ask GitHub who they are:
+them to run the commands themselves. Show them how to open the terminal on
+their computer, give them one line to paste at a time and tell them what
+they should see next. Then ask GitHub who they are:
 
 ```bash
 gh api user --jq .login
@@ -111,6 +148,10 @@ GitHub spells it, for `<login>` (the account: its repositories and branches), an
 handle for `<handle>` (the Ooga: its files, its name and its repository's folder). The
 handle is the same login, in lower case while joining is open (above).
 
+> May I make a public copy of the game on your GitHub account and download
+> it so we can work on your Ooga? Your design will stay on this computer
+> until you choose to share it.
+
 ```bash
 gh repo fork OogaBoogaX/oogaboogaland --clone --default-branch-only -- --depth 1
 cd oogaboogaland
@@ -148,10 +189,10 @@ for comparison before editing. Ask "What would you like to change?"
 
 ## 2. Interview first
 
-Ask whether they have a photo, avatar, drawing or outfit in mind, or want to
-start from scratch. Pictures are optional. Keep reference images and private
-details out of the repository and submission. If you can't see an image, ask
-for a description. Confirm details you're unsure of and skip questions already
+Start with one detail. "What's one thing you'd love your Ooga to wear?"
+They can describe it or show a photo, avatar or drawing. Pictures are optional.
+Keep reference images and private details out of the repository and submission.
+If you can't see an image, ask for a description. Confirm details you're unsure of and skip questions already
 answered. The studio's list at the top right puts any Ooga on the pad for
 comparison.
 
@@ -192,9 +233,14 @@ is baked with the Ooga in their repository. New behaviours need a game change
 
 ## 3. Sort every wish before you build
 
-If they're undecided, offer two or three designs and let them mix details.
-Summarise the chosen look, pet and dialogue in a few lines. Explain how their
-choices fit the game, offer alternatives and **wait for a yes before building**.
+If they're undecided, suggest a look based on one thing they like. Let them
+mix details or leave the rest to you. Sort the work using the table yourself.
+Explain any limits in terms of what they'll see in the game. Summarise the
+look, pet and dialogue in a few lines and **wait for a yes before building**.
+
+> You said you love the beach. I'd give your Ooga a straw hat and a little
+> crab that follows you around. When you tap your Ooga it'll say "Tide's in!"
+> Shall I make that version so you can see it?
 
 | | What it covers | How it reaches the island |
 |---|---|---|
@@ -202,9 +248,8 @@ choices fit the game, offer alternatives and **wait for a yes before building**.
 | **Custom code** | Any shape the stock Ooga does not have: clothes, hair, a hat, a held item, a pet, a bag (section 5) | Baked into their repository. The island never runs the code: it draws the baked file, which the bake tool and the island check alike |
 | **Not from a character file** | Anything that happens over time or that the game must know about (section 6) | Needs a change to the game itself: ask a maintainer first |
 
-Both of the first two columns are written as the same character file and shown in the same
-studio; only the bake (section 8) turns them into what the island reads. Only the way
-without a repository (section 8, at its end) still sends custom code to a maintainer.
+Use the same character file and studio for plain data and custom code. Bake either
+one into the player's own repository (section 10).
 
 ## 4. Plain data
 
@@ -241,7 +286,7 @@ comments you need kept (the bundle rewrites the file from its data).
   - true or false: `bald`, `hairless`, `cleanShaven`, `noBrow`, `wideEyes`, `noPupils`;
   - `portrait` (`min` and `max` corners), which only frames the face icon;
   - `signatureKey`: `"c"` (the default), `"b"`, `"k"`, `"o"`, `"u"` or `"z"`, the key that plays the
-    Ooga's signature move, if it has one (a gas mask's ₿ puff, a second colourway, nunchaku). Every
+    Ooga's signature move, if it has one (a second form, a gas mask's ₿ puff, a second colourway, nunchaku). Every
     player nearby sees the move.
 - `voice` is `poke` and 1 to 24 `idle` lines, plain text, 160 characters at most.
 
@@ -250,8 +295,15 @@ false, but each only switches on behaviour for a part that custom code builds (a
 ride, a mask to breathe through). On a plain-data Ooga they add nothing to see.
 
 `pixieDust: true` has small soft orbs of light rise round the Ooga from the ground to its waist, for an Ooga baked
-from its player's own repository (section 10); the intake does not take it in a cast file yet. A
-flame that burns is custom code: build each tongue of flame as a node of its own, its foot
+from its player's own repository (section 10); the intake does not take it in a cast file yet.
+
+`power`, a number from 0.25 to 50, gives the Ooga a second form as its signature move: its key
+(`signatureKey`) has energy gather round the head and burst it to that many times its own size, and
+the same key brings it back. Every player nearby sees it. It only changes how the Ooga is drawn, and the
+head at that size must still pass the bake's reach check. Like `pixieDust` it is for an Ooga baked from
+its player's own repository; the intake does not take it in a cast file yet.
+
+A flame that burns is custom code: build each tongue of flame as a node of its own, its foot
 at the node's origin, and list the nodes as `k.parts.torch` (section 5). A circle laid flat on
 the ground under the Ooga turns slowly when its node is `k.parts.sigil`.
 
@@ -284,13 +336,20 @@ markers intact. The builder splits them once into these named parts on each side
 Preview both seats and a full stride before baking. V2 is a frame choice within
 the existing `hero-1` file format. Players can keep their current published files.
 
+For a wide body, short legs, oversized gloves or a head that doubles as the torso,
+use the [custom character fit checklist](https://github.com/OogaBoogaX/oogaboogaland/blob/rock/docs/custom-character-fit.md).
+Start with the hips, soles, shoulders and eye line. Try a chair and a two-handed
+grip before detailing the face. A taller head can change what fits under a doorway
+while the torso still determines how close you can stand to a wall.
+
 ## 5. Custom code
 
-Custom code is a `dress` object of hooks beside the data. `AGENTS.md` lists them and what
-each means under the modelled look. In short: `torso` and `gear` paint blocks that the
-body wears as bands of colour; `crown`, `skull`, `eyes` and `mark` build the head in
-blocks; `club`, `headgear` and `extras` add pieces; `model(k, wear)` builds what blocks
-cannot say and lifts it off the body with `BL.heroBody.trunk(slim)`.
+Custom code is a `dress` object of hooks beside the data. [Adding things](https://github.com/OogaBoogaX/oogaboogaland/blob/rock/docs/adding-things.md)
+lists the hooks under the modelled look. Use `torso` and `gear` to paint blocks
+that the body wears as bands of colour. Use `crown`, `skull`, `eyes` and `mark`
+to build the head in blocks. Add pieces with `club`, `headgear` and `extras`.
+For a custom mesh, use `model(k, wear)`. The helper `BL.heroBody.trunk(slim)`
+can fit a garment to the stock body.
 
 Put removable headwear in `dress.hat(k, v)` (hat voxels on the authored head grid)
 or `dress.hatNodes(k)` (hat nodes attached to `k.parts.head`). Keep hair, glasses,
@@ -300,11 +359,17 @@ preserves the character underneath. These hooks still belong in your one file.
 If your hat is already available in the shared wardrobe, submit changes only to
 your character file. Normal builds use the committed wearable archives; changes
 to your voice, body or hat do not require you to edit the shared catalog. Your
-authored Ooga changes with the reviewed character release. A maintainer separately
-reviews and publishes any shared hat update, retaining older wearable versions
-for players who keep them; see [Live character hats](https://github.com/OogaBoogaX/oogaboogaland/blob/rock/docs/character-equipment.md).
+authored Ooga changes with the reviewed character release. For characters hosted
+on the island, the equipment workflow proposes shared hats that pass fitting and
+sizing checks. Watchtower reviews and queues the batch. Broken hats and special
+fits that need a definition go to a maintainer issue. Players can keep older
+versions. See [Live character hats](https://github.com/OogaBoogaX/oogaboogaland/blob/rock/docs/character-equipment.md).
 
-The limits a maintainer cannot waive:
+**Which limit applies?** For a personal repository, the island checks the baked
+`character.json` (up to 2 MiB, with separate geometry limits). Your source can
+be larger than 32,768 bytes. Bake early, especially with detailed hands, both
+eye states and a separate head without a hat. The source rules below apply
+to files submitted to the island by pull request, including a joining file.
 
 - **One file, 32,768 bytes**, comments included. The check prints how full it is.
 - **The screen reads comments and strings too.** None of these words anywhere, in any
@@ -319,17 +384,25 @@ The limits a maintainer cannot waive:
   copy of another character's file: a commit that holds someone else's handle closes the PR.
 - **Nothing else in the PR.** A character PR changes its one file.
 
-Leave comments out. They count toward the 32,768 bytes, the screen reads them, and they ship
+In a file submitted to the island, leave comments out. They count toward the 32,768 bytes, the screen reads them, and they ship
 in every visitor's page. Say what each part is for in the PR's description instead.
+
+For sculpted characters, use [Sculpting an Ooga for movement](https://github.com/OogaBoogaX/oogaboogaland/blob/rock/docs/sculpting-oogas.md)
+to shape the body, shade the skin and fit the hands, clothing and gear. Try
+a simple version through a full stride and a weapon swap before adding detail.
 
 What tends to go wrong, from the Oogas already here:
 
 - **Clothes floating or cut by the body.** A garment is a piece of its own that follows the
   trunk a little off it. Loft it through `trunk().ring(y)` with a ring at each of
   `trunk().heights`, and lift flat pieces with `trunk().lift`.
+- **Hair or fabric vanishing from below.** Give thin pieces a coloured back
+  face. Close thicker edges and cover openings between locks or panels.
+  Check both eye states and the inside of the clothes while moving.
 - **A held thing that does not sit in the fist.** Keep its butt short, set `rest` and `carry`,
   and say how it lies on the back: `slingTurn` lays a blade flat, `slingHiltUp` puts the
-  grip over the shoulder. A slim build's fist is three quarters the size.
+  grip over the shoulder. Match the handle to this build’s palm.
+  Keep finger lengths and wrist thickness consistent as the grip changes.
 - **A pet that slides.** Build it as `parts.dog`, standing at `-k.legH`, and list its four
   `legs` (hinged at the hips) and its `tail` on the node, with `packAt` for its jetpack.
   The crew then walks it, wags it, flies it and lays it down beside the hammock. A pet
@@ -353,7 +426,9 @@ What tends to go wrong, from the Oogas already here:
   the modelled body is one flat colour.
 - **Random detail that moves other Oogas.** Vary by a fixed hash of the cell, never by
   drawing from `k.rand` out of turn.
-- **Rounded, bubbly shapes.** The look is flat planes with crisp bevels.
+- **A seam across otherwise smooth skin.** Check which triangles share vertex
+  indices. Smooth continuous skin separately from hard edges. Preserve the
+  stock body’s flat planes and crisp bevels on pieces designed to match it.
 
 ## 6. What a character file cannot do
 
@@ -389,7 +464,15 @@ for the whole session. It serves the repository to this machine only (127.0.0.1)
 every live feed off; `--no-open` prints the address instead of opening it, and Ctrl+C
 stops it. Its address is the studio and nothing else (the island is not there):
 `?scene=studio&character=<handle>`. A handle with no file yet shows the default Ooga,
-and `<handle>:slim` its female build.
+and `<handle>:slim` its female build. The [generated defaults](contributor-onboarding.md)
+use the sculpted bodies. A custom file takes over the design, including its
+jewellery. Compare the first custom preview to the default with the player.
+
+To study two worked examples, add `--studies` after the handle or run
+`npm run character:studio -- --studies` from the repository. Pick either
+[sculpted Ooga](https://github.com/OogaBoogaX/oogaboogaland/blob/rock/docs/sculpting-oogas.md#try-both-studies)
+to examine the grips, clothing and joints. Switch back to the player’s
+own character before previewing their design.
 
 - The buttons down the left side put the Ooga in each place without the walk: **Stand**,
   **Chair**, **Bed**, **Hammock**, **Fire** (sitting on the ground beside it, as the
@@ -403,9 +486,11 @@ and `<handle>:slim` its female build.
   jetpack (or J) and what it holds (1 and 2: the rifle puts the held thing on its back).
   The list at the top right puts any other Ooga on the pad, A to Z, in the same place
   and view and with no reload: useful for seeing how others solved the same problem.
-- The player can walk it too: W A S D, Space beside a place to sit, sleep or rest and again
-  to get up, the wheel to zoom in to its own eyes, a drag to look round it. Asleep, the
-  movement keys turn it over.
+- Walk with W A S D. Stand still beside the furniture and press Space to sit,
+  sleep or rest. Press it again to get up. While moving, press Space to jump
+  over the hammock. The minimap stays at floor height. Drag to look around
+  and use the wheel to zoom into the Ooga’s eyes. Asleep, use the movement
+  keys to turn over. Zoom back out to check the previous orbit angle.
 - **This Ooga**, the panel on the right, lists everything the file gives the Ooga on the
   pad: its plain-data look and voice (a click on a colour copies its value), each custom
   hook (its name's tooltip says what such a hook does), and the parts it builds (a pet, its
@@ -431,6 +516,11 @@ pack over hair and clothes and a pet's flight or ride; the chair and the ground 
 fire, for hems, skirts and legs; the bed, on each side, for hair and hats on the pillow and the gear
 stood beside it; the hammock, for the pet lying down beside it; night, for anything that
 glows; its own eyes, for what the hand holds.
+
+Use the [Studio fit checklist](https://github.com/OogaBoogaX/oogaboogaland/blob/rock/docs/custom-character-fit.md#a-first-pass-in-the-studio)
+for a custom build. Match the player’s problem angle first. Check the
+opposite side, underside, moving joints and gear in shade as well as sunlight.
+Compare the same frame after each change.
 
 **Show the still and spin every round.** Run this for the default Ooga and
 again after each round of edits.
@@ -460,10 +550,9 @@ node --check src/characters/<handle>.js
 npm run test:unit
 ```
 
-The character check reports size and how intake would treat the whole file.
-With a personal repository, the bake checks the design and only the joining
-file goes through intake. GitHub checks
-ownership on the pull request. The unit tests build every Ooga and check its
+The character check reports size and screens the source. Its lane describes how the
+bundles handle existing island files. A new design goes through the bake in section 10.
+The unit tests build every Ooga and check its
 stowed gear. Fix problems and repeat affected checks. Report any gaps. The
 unit tests must pass before submission. If they name the player's handle
 under `characters:`, check `joined` and `lastCommit` first (section 4).
@@ -479,23 +568,39 @@ one detail doesn't count.
 
 **Send it once, finished.** Keep design rounds local. Ask separately before
 creating a public repository, committing locally, pushing to GitHub and
-submitting the joining PR. Explain what each step will share and stop where
+submitting a joining PR if needed. Explain what each step will share and stop where
 the player chooses. Check the author and staged files before each commit.
 Keep private details, reference photos and previews out of both repositories.
+
+If they prefer to keep the design private, stop here. They can keep their local preview
+and play with the default Ooga where joining is open.
+
+Use plain words for each decision as it comes up. "You decide" about the
+design gives no permission to commit or share it. For example, ask each of
+these separately when you reach that step.
+
+- "May I create a public space on your GitHub account for your Ooga? Anyone
+  will be able to see what goes in it."
+- "May I save this version in the project history on your computer? It stays
+  here for now."
+- "May I put the design and the code that makes it on GitHub? Anyone can
+  see them. I won't include your photos."
 
 **1. Their repository.** Make `<login>/ooga-characters` as section 10 says (**Make it**),
 then bake the Ooga into it and push (**Bake and push a change**, steps 2 and 3). Bake from
 the character file you built in sections 4 to 7; the bake copies that file into the
 repository too, so it is kept there, in the player's own hands, from now on.
 
-Give them a link to their repository after the push. Ask "Would you like me
-to submit your Ooga to the game for review?"
+Give them a link to their repository after the push.
 
 **Is joining open?** You checked in section 1. If it is, there is **no joining PR**. The player
 signs in on the island with GitHub and has an Ooga at once. Their repository's Ooga shows on it
 within about a minute of their signing in. Skip the rest of this section and go to section 9.
 
-Without it, they join the older way:
+Only if joining is closed and they have no cast entry, ask permission to submit a joining file.
+
+> May I send a public request to add your GitHub name to the island?
+> You'll be able to play as your Ooga once it's accepted and the game updates.
 
 **2. The joining PR.** The island reads a repository only for a handle already in its cast,
 and signs in only an account whose Ooga it has. One small file puts them there. On the
@@ -534,22 +639,17 @@ nothing happens to it, however long the player waits.
 - The bot takes at most three versions of one character a day (UTC), and a newer PR from the
   same account replaces their version still waiting. With the look in the repository there
   should be no second one.
-- The bot reads the file as text and never runs it. It copies an accepted file into one of
-  two standing bundle PRs, says which and why, and **closes your PR on purpose**: the
-  bundle carries the change from there.
-- Plain data rides the daily bundle. Custom code waits in the manual bundle for
-  w-s-bitcoin or 2140data.
+- The bot reads the joining file as text, copies it into the automatic data bundle and
+  closes the source PR with a link to the bundle.
 - A refusal is a policy finding, with the reason in the bot's comment. Fix it and reopen,
   or, when an earlier commit is what was refused, open a new PR from a fresh branch that
   adds only the file.
 - Only the GitHub owner of a character, or a maintainer, can change it.
 
-**Without a repository.** A player who does not want a repository of their own sends the
-whole character file instead of the joining one, and their Ooga changes only through more
-pull requests. Plain data still merges with the next daily bundle, but custom code waits:
-a maintainer is asked to review it only after it has sat unchanged for 24 hours, and reads
-every version sent, so send one version, finished. Use the same commands, with the whole
-file and the plan from section 2, sorted as section 3 sorts it, as the PR's description.
+**Existing island characters.** Characters in the cast through [#1175](https://github.com/OogaBoogaX/oogaboogaland/pull/1175)
+can keep using [character bundles](character-bundles.md) for edits or move to their own
+repositories. A default added later for a new contributor does not qualify. Publish all
+new designs from the player's repository, including simple colour or voice changes.
 
 ## 9. Tell them what happens next
 
@@ -561,8 +661,7 @@ Give the player the PR link. Explain what happens next and verify the live
 site before saying their Ooga is playable.
 
 - **It is sent, not live.** The bot's comment on the PR says which bundle took it. The
-  joining file merges within about an hour, after the next full hour UTC (a whole file sent without a
-  repository: plain data the same, custom code when a maintainer has read it).
+  joining file is eligible to merge after the next full hour UTC once its checks pass.
   `gh pr view <number> --repo OogaBoogaX/oogaboogaland --comments` shows the bot's answer,
   so read it before you say it went through.
 - **Then the island has to deploy.** The maintainers deploy
@@ -611,8 +710,10 @@ The island looks for exactly one repository per player and never anywhere else:
   way anyone can read a public repository. A private repository is invisible to it, and
   making one private, deleting it, or transferring it to another account takes back
   everything it published: the island shows its own copy again.
-- **Branch:** the default branch (usually `main`). The island reads its newest commit and
-  nothing else, so a change shows only once it is pushed there.
+- **Branch.** Use `rock` as the default branch for every new or empty character
+  repository. The island reads the newest commit on GitHub’s default branch.
+  For a repository with existing commits, work on that branch unless the owner
+  asks to rename it. Pushing a second branch alone will leave the old Ooga live.
 - **The island's App.** The island's own GitHub App, installed on this repository alone
   (**Make it**, below), tells the island the moment the player pushes and lets the studio's
   Save commit to it. Nothing else: no collaborators, deploy keys, tokens, secrets, other
@@ -657,6 +758,7 @@ in as the player and their OK, since it puts the repository on GitHub in public:
 ```bash
 gh repo create ooga-characters --public --description "My Oogas for Ooga Booga Land" --clone
 cd ooga-characters
+if [ "$(git branch --show-current)" != rock ]; then git branch -m rock; fi
 git config user.name "$(gh api user --jq .login)"
 git config user.email "$(gh api user --jq '"\(.id)+\(.login)@users.noreply.github.com"')"
 mkdir -p characters/<handle>/src
@@ -665,7 +767,7 @@ cd ..
 ```
 
 `gh repo create` with a bare name makes it on the signed-in account. Check the owner it
-printed is the player's login.
+printed is the player's login. The branch command only applies to this new empty clone.
 
 Then the player installs the island's GitHub App on this one repository:
 [github.com/apps/obl-characters/installations/new](https://github.com/apps/obl-characters/installations/new),
@@ -702,9 +804,10 @@ a change to the character file's own code.
 1. Edit the Ooga in the island's clone as sections 4 to 7 describe, in
    `src/characters/<handle>.js`, and show it in the studio. If the island's clone holds only
    the joining file (section 8), or none, put the player's source there from their
-   repository's `src/`. A
-   `src/characters-baked/<handle>.json` beside it is the revision the island last published,
-   and may stay. Do not commit either change to the island's clone.
+   repository's `src/`. Work in a scratch copy. For a source preview, move
+   `src/characters-baked/<handle>.json` aside there before building. Otherwise
+   the published version can hide your edits. The bake command itself selects
+   the source. Keep both preview files out of island commits.
 2. Bake it straight into their repository:
 
    ```bash
@@ -718,10 +821,9 @@ a change to the character file's own code.
    It also checks that a shared hat still fits the head: a head no hat can be fitted to
    fails the bake.
 
-   The baked file records the hash of the code it was baked from. Until that same code
-   reaches the island's cast (the usual pull request, section 9), the island shows this
-   revision exactly as baked, and its studio can change the hat, mask, pet species and pet size
-   over it. Tell the player so.
+   When the island has no matching source, it shows the revision exactly as baked.
+   The studio can change the hat, mask, pet species and pet size over it. Bake other
+   changes locally and push them to the player's repository.
 3. With the player's permission, commit the files locally. Ask before pushing
    the commit to their public repository.
 
@@ -729,8 +831,20 @@ a change to the character file's own code.
    cd ../ooga-characters
    git add ooga.json characters/<handle>/character.json characters/<handle>/src/<handle>.js
    git commit -m "Update <login>'s Ooga"
-   git push
+   git push -u origin HEAD
    ```
+
+   On the **first push** of a new repository, set and verify its default branch
+   once `rock` exists on GitHub. Run these inside the character repository.
+
+   ```bash
+   gh repo edit <login>/ooga-characters --default-branch rock
+   gh repo view <login>/ooga-characters --json defaultBranchRef --jq .defaultBranchRef.name
+   git ls-remote --symref origin HEAD
+   ```
+
+   Expect `rock`, then `refs/heads/rock` and the commit from `git rev-parse HEAD`.
+   On subsequent updates check that the local branch tracks the default branch.
 
 ### When the island shows it
 

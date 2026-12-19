@@ -24,7 +24,9 @@ nobody is asked whose Ooga is already published.
 **Copy message for my clanker** is the whole of it. It copies a message that asks the player's own agent to do the job
 (`promptOf`), and downloads `<handle>-ooga.json`: their Ooga baked in the page from the cast's own code, in the look
 saved with their account (`bakeOwn`), checked by the same validator. The agent makes the public repository and pushes
-that file and `ooga.json`. It needs `gh`, and no build, clone or GitHub App. While the tab shows, the page then asks
+that file and `ooga.json`. The message asks the agent to use `rock` as the default branch for a new or empty
+repository and verify the published commit on GitHub. Repositories with commits keep their default branch.
+It needs `gh`, and no build, clone or GitHub App. While the tab shows, the page then asks
 `POST /api/characters/repo/sync` every 20 s for up to 20 minutes, passes on anything the island refused, and drops the
 notice once the Ooga is published. The browser remembers for two days that this account copied the message
 (localStorage `oogaboogaland.move-asked.<id>`, gone once the Ooga has moved), so a page loaded meanwhile looks too.

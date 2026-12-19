@@ -7,6 +7,7 @@ import { tmpdir } from "node:os";
 import vm from "node:vm";
 import { prepareCatalogRenderer, portraitResponse, portraitResult, portraitConsoleError, rendererArguments, renderCatalog } from "../../scripts/character-catalog-render.mjs";
 import { seedCatalog, encodeCatalog } from "../../scripts/character-catalog.mjs";
+import { characterSource } from "../../scripts/character-default.mjs";
 import { safeCharacterSource } from "../../scripts/character-safety.mjs";
 import { encode } from "../../scripts/distribution-icons.mjs";
 
@@ -15,18 +16,19 @@ const source = (handle, extra = {}) => safeCharacterSource({ handle, joined: 179
 const file = (handle, source, kind = "data") => ({ path: `src/characters/${handle}.js`, source, kind,
   blob: createHash("sha1").update(`blob ${Buffer.byteLength(source)}\0${source}`).digest("hex") });
 const seed = (sources) => seedCatalog({ environment: "production", engine, baseline, sources });
-const fixture = () => {
+const original = (handle) => file(handle, characterSource({ handle, joined: 1790000000, lastCommit: 1790000000 }));
+const fixture = (extra = []) => {
   const root = mkdtempSync(join(tmpdir(), "catalog-render-"));
   mkdirSync(join(root, "src/characters"), { recursive: true }); mkdirSync(join(root, "src/js"));
-  const files = [file("Alice", source("Alice")), file("Artist", '(() => { const BL = window.BL; BL.characters.add({ handle: "Artist", github: "Painter", joined: 1780000000, lastCommit: 1790000000, dress: { extras() { return "approved hook"; } } }); })();', "custom")];
+  const files = [original("Alice"), file("Artist", '(() => { const BL = window.BL; BL.characters.add({ handle: "Artist", github: "Painter", joined: 1780000000, lastCommit: 1790000000, dress: { extras() { return "approved hook"; } } }); })();', "custom"), ...extra];
   for (const f of files) writeFileSync(join(root, f.path), f.source);
   writeFileSync(join(root, "src/index.html"), '<meta content="connect-src \'self\' https: wss:;"><script src="js/characters.gen.js"></script><script src="js/contributors.js"></script>');
-  const updated = seed([file("Alice", source("Alice", { look: { hair: "#abcdef" } })), files[1], file("NewArt", source("NewArt", { github: "NewOwner" }))]);
+  const updated = seed([file("Alice", source("Alice", { look: { hair: "#abcdef" } })), files[1], file("NewArt", source("NewArt", { github: "NewOwner" })), ...extra]);
   return { root, files, updated, close: () => rmSync(root, { recursive: true, force: true }) };
 };
 
 test("portrait preparation overlays validated rows before contributors and executes only baseline custom hooks", () => {
-  const f = fixture();
+  const f = fixture([original("Default")]);
   try {
     const prepared = prepareCatalogRenderer(f.root, f.updated.json);
     const ctx = vm.createContext({}); vm.runInContext("window=globalThis", ctx);
@@ -34,7 +36,10 @@ test("portrait preparation overlays validated rows before contributors and execu
     vm.runInContext(prepared.script, ctx);
     assert.equal(vm.runInContext("BL.characters.get('Alice').look.hair", ctx), "#abcdef");
     assert.equal(vm.runInContext("BL.characters.get('Artist').dress.extras()", ctx), "approved hook");
-    assert.deepEqual(prepared.names, ["Alice", "Artist", "NewArt"]);
+    assert.deepEqual(prepared.names, ["Alice", "Artist", "Default", "NewArt"]);
+    assert.equal(ctx.BL.characters.get("Default").generated, true);
+    assert.equal(ctx.BL.characters.get("Alice").generated, undefined);
+    assert.equal(ctx.BL.characters.get("NewArt").generated, undefined);
     assert.match(prepared.html, /connect-src 'none';/);
     assert.equal(readFileSync(join(f.root, "src/characters/Alice.js"), "utf8"), f.files[0].source);
   } finally { f.close(); }

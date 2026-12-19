@@ -1025,7 +1025,7 @@
   const roomSteps = function* (date, slice) {
     const trees = BL.pokerHoliday.treesFor(date instanceof Date ? date : undefined);
     if (trees !== holidayTrees) { holidayTrees = trees; spotList = null; }
-    const geo = geometry(), root = S.createNode(), environment = S.createNode(), tables = [], wallSeats = [];
+    const geo = yield* geometrySteps(slice), root = S.createNode(), environment = S.createNode(), tables = [], wallSeats = [];
     const fixtures = S.createNode();
     S.addChild(root, environment, fixtures);
     for (let i = 0; i < TABLES.length; i++) {

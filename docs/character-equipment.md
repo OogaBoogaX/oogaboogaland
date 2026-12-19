@@ -117,6 +117,13 @@ later change makes a new item, and the old one stays registered, retired, for
 whoever wears it. There is no update offer for wardrobe pieces; choosing the
 piece again in the studio wears the current one.
 
+On a generated Ooga, the regular and slim builds use the shared sculpt.
+Choosing a painted garment or a shaped body brings back the body those
+pieces were made for. A custom face or hairstyle uses the wardrobe head.
+The owner keeps the same LifeHash stone. Clearing the choices restores the
+sculpt. Saving a look as a repository bake uses the portable wardrobe body,
+which does not include the live rig or glass pendant.
+
 The studio shows a tile for each slot, two to a row: its pixel mark and its name,
 in the accent colour when something other than the Ooga's own is worn there.
 Choosing a tile opens its editor across the grid under that tile's row: a dropdown
@@ -241,7 +248,7 @@ Taking a piece off leaves the body's own shape bare: its blocks turn skin, a
 belt's turn the cloth over (or under) it, and only what was built out past the
 trunk goes, so a row never reads another slot's blocks.
 
-`scripts/equipment-wardrobe.mjs --author` (maintainer only) runs the character
+`scripts/equipment-wardrobe.mjs --author` runs the character
 files in a sandbox, as the hat's script does, and writes each piece under
 `src/equipment/wardrobe/<hash>.json` with `catalog.json`; `labels.json` holds the
 reviewed names of pieces whose generated name says too little. Every build checks
@@ -252,25 +259,42 @@ first time a body on the page wears one, in the studio the first one previewed).
 
 ### The equipment pipeline
 
-New pieces reach the studio through `.github/workflows/equipment-pieces.yml`, which runs
-after every push to `rock` that touches a character file or the equipment data (and by hand).
-Its first job runs `node scripts/equipment-pieces.mjs --author`: the wardrobe's authoring
-above, in the sandbox, with a read-only token and no secrets, plus the hats' source check.
-Its second job takes only the authored data (`--apply`: piece files named by their hash, the
-catalog and `labels.json`; an existing piece is never replaced), checks it as every build
-does without running any character's code, and opens or refreshes one PR from
-`automation/equipment-pieces` listing the new, retired and renamed pieces. A maintainer
-reviews the pieces in the studio, gives any generic name ("X's shirt") a reviewed one in
-`labels.json` on that branch, and merges. While the PR is open the next run keeps the names
-added, changed or taken away on the branch and takes every other name from rock (`--labels`). With nothing new the
-open PR closes.
+After character or equipment changes reach `rock`, `.github/workflows/equipment-pieces.yml`
+opens or refreshes one PR from `automation/equipment-pieces`. The read-only job runs
+`node scripts/equipment-pieces.mjs --author untracked/equipment-pieces` without secrets.
+It counts each wardrobe
+piece once, including new, restored, retired and renamed pieces and changes to creator
+credits. The report shows the old and new credits even when the geometry stays the same.
 
-Hats are never published there. Each reviewed hat is built on its own, and any that draws
-something new, no longer builds, or a character's hat hook no reviewed definition names is
-listed in one issue, "Equipment: hats waiting on a maintainer" (and in the PR when there is
-one), which closes by itself once no hat is waiting. Publishing a hat offers its wearers
-an update, so a maintainer decides, as under "Updating an authored hat" below, and a new hat
-must pass the apple fitting check in `worker/test/equipment-hats.test.mjs` first.
+The same job tries each changed hat separately. Existing items keep their identity,
+profile and ancestry. A new character hat hook with an unambiguous owner can start a
+new item named `<lowercase-login>-hat`. The job tries the closed cap and standard
+profiles in that order. A special fit or a fork needs an explicit definition in
+`src/equipment/hats/sources.json`. Before including a hat, the job checks the generated
+wearable and its sizing on normal, slim, custom and apple heads using the tests in
+`worker/test/equipment-hats.test.mjs`.
+
+When a hat fails to build or fit, the job keeps the previous version and lists the
+problem in **Equipment: hats waiting on a maintainer**. Other passing items can proceed.
+Fix the hook or fitting definition and let the workflow retry. The issue closes when
+no hats need attention. The job never fetches or runs a player's personal repository.
+
+A separate job updates the issue even if a broken source later stops wardrobe extraction.
+The PR writer applies only JSON from the authoring job. It checks retained archives
+and verifies each new owner, hat hook and source hash against the checkout of `rock`.
+It regenerates the browser and Worker files without executing
+character code. With no changes to publish, the workflow closes the PR.
+
+The maintainer's local Watchtower job reviews nonempty equipment batches from
+`obl-character-bundles[bot]` targeting `rock`. Each new revision needs a clean review,
+a complete equipment-only diff and passing checks, including the Worker tests, before
+Watchtower sends it to the merge queue.
+
+To preview a piece in the studio (`npm run character:studio -- <handle>`) or give a
+generic name ("X's shirt") a better one, add the `hold` label before Watchtower queues
+the PR. Edit names in `labels.json` on that branch. The next run keeps names added,
+changed or taken away on the branch and takes every other name from `rock` (`--labels`).
+Remove `hold` when the batch can proceed.
 
 The wardrobe is kept in `player_equipment.wardrobe` (migration
 `0014_player_wardrobe.sql`), checked JSON under the hat's revision, so a save of
@@ -293,7 +317,7 @@ Ordinary builds generate shared wearable data from the committed catalog and
 immutable archives. They validate archive hashes, size, schema and retained
 history without reading or executing creator files for this step. A voice,
 body, date or hat edit therefore does not force a contributor to change shared
-files. Wearers keep the published geometry until a maintainer publishes an update.
+files. Wearers keep their saved version until they accept an update.
 
 After reviewing local source changes, a maintainer can check for drift:
 
@@ -311,7 +335,7 @@ a hat. Normal builds and contributor CI do not run this source-executing check.
 The `sources` hashes in `catalog.json` record the files used at the last explicit
 authoring operation; they are provenance, not a build freshness requirement.
 
-Review every reported geometry change before publishing. The reviewed definitions
+For manual repairs and special fits, check the definitions before publishing. The definitions
 in `src/equipment/hats/sources.json` identify each item's creator, fitting profile,
 parent item/version and source. A `character` source names the allowlisted character
 file whose hat hooks the authoring operation may execute. A `reuse` source names an
@@ -335,8 +359,7 @@ records under `src/equipment/hats/`. Identical content reuses its existing hash;
 a no-op authoring pass leaves the current version unchanged. A changed hat advances
 only that item's current version in `catalog.json`. The stable item ID
 does not change. All previous archives and their index entries stay committed.
-The maintainer commits the updated catalog and new archives in a separately
-reviewed change. A source edit alone never advances a wearable version.
+The equipment batch or a separate reviewed PR carries the updated catalog and archives. A source edit alone never advances a wearable version.
 
 These initial hats come from custom JavaScript, so creator changes still require
 an approved manual code release and character-catalog baseline handoff. The
@@ -443,6 +466,11 @@ equipment revision. It never appears in equipment messages or public metadata.
 
 - Try every supported hat, restore authored headwear, remove it, and verify
   hair, face, motion and gameplay state remain intact.
+- Check [hair and clothing from both sides](sculpting-oogas.md#hair-and-clothing-from-both-sides)
+  on each supported build. Look behind the ears, under the top and along the
+  shoulder strap. Walk, sit and roll over. Check coverage with gear on and off.
+  Compare the grip with gloves equipped and the [back mount](sculpting-oogas.md#gear-and-rest-poses)
+  with the jetpack equipped. Restore the original outfit and repeat.
 - Save from the studio while another tab remains in the world; a nearby player
   sees the change without refreshing. A distant player catches up on arrival.
 - Refresh, reconnect and restore the Room with the same saved equipment.

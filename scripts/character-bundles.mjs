@@ -25,12 +25,14 @@ const IDENTITY_STATUS = "Character identity ownership";
 const IDENTITY_WORKFLOW = ".github/workflows/character-identities.yml";
 const title = (lane, { entries }) => {
   const [name, merge] = lane === "daily" ? ["Character data updates", "automatic every hour"]
-    : [lane === "rename" ? "Character display names" : "Character updates", "maintainer review required"];
+    : lane === "rename" ? ["Character display names", "Watchtower review and auto-merge"]
+    : ["Character updates", "maintainer review required"];
   return `[Batch] ${name} (${entries.length} waiting) · ${merge}`;
 };
 const body = (lane, state) => [
   lane === "daily" ? "Validated data-only character changes. Eligible nonempty bundles merge at the first successful run after the next full hour (UTC)."
-    : `${lane === "rename" ? "Display names matching existing GitHub owners; all other character bytes are unchanged." : "Custom character code."} A maintainer must review the exact diff and merge this PR manually. The automation never merges this lane.`,
+    : lane === "rename" ? "Display names must match existing GitHub owners. All other character bytes stay unchanged. Watchtower queues nonempty batches after a clean review of this revision and passing checks. Add the `hold` label before queueing to pause."
+    : "Custom character code. A maintainer must review the exact diff and merge this PR manually. The automation never merges this lane.",
   "An empty bundle stays open for the next submission. The manifest is bookkeeping, not a character contribution.",
   ...state.entries.map((entry) => `- ${entry.path} — ${entry.pr ? `#${entry.pr}` : "standalone commit"} at ${entry.head}`)
 ].join("\n\n");
@@ -334,17 +336,22 @@ export const createCoordinator = (gh, bot, now = () => new Date()) => {
       try {
         const checked = await validateBundle(gh, pr, bot, rock);
         // The data lane is brought up to rock only once it is due to merge (mergeDaily): each update reruns the whole
-        // unit lane, and rock moves many times an hour. Manual lanes keep their head current for review.
+        // unit lane, and rock moves many times an hour. The other lanes keep their heads current for review.
         if ((checked.lane !== "daily" || due(checked.state, now())) && await updateBase(pr, rock)) return;
-        const review = await reviewDecision(gh, pr);
+        // Refresh an existing display-name placeholder when the policy changes.
+        if (checked.lane === "rename" && pr.title?.endsWith(" · maintainer review required"))
+          await gh.api(`pulls/${pr.number}`, "PATCH", describe(checked.lane, checked.state));
+        const review = await reviewDecision(gh, pr, checked.lane);
         await status(pr.head.sha, STATUS, "success", "System bundle: source ownership revalidated");
         await status(pr.head.sha, IDENTITY_STATUS, checked.entries.length ? "success" : "pending", checked.entries.length ? "Bundled identities and immutable sources verified" : "Empty placeholder; waiting for submissions");
         // Custom code is put to a maintainer once its author has stopped changing it; their
         // approval of this exact head is the review, so it never waits on the settle.
         const settles = checked.lane === "manual" ? settledAt(checked.state) : 0, settling = settles > now().getTime();
-        const ready = checked.entries.length > 0 && !review.changesRequested && (checked.lane === "daily" || review.approved);
+        const ready = checked.entries.length > 0 && !review.changesRequested && (checked.lane === "daily" || review.approved || review.watchtower);
         await status(pr.head.sha, BUNDLE_STATUS, ready ? "success" : "pending", ready ? "Scanned provenance and review policy satisfied"
           : !checked.entries.length ? "Empty bundle waiting for character submissions"
+          : review.changesRequested ? "An operator requested changes"
+          : checked.lane === "rename" ? "Waiting for a clean Watchtower review of this exact head or operator approval"
           : settling ? `Settling until ${new Date(settles).toISOString().slice(0, 16).replace("T", " ")} UTC: a version changed in the last ${SETTLE_HOURS} hours`
           : "Waiting for w-s-bitcoin or 2140data to approve this exact head");
       } catch (error) {
@@ -482,7 +489,7 @@ export const createCoordinator = (gh, bot, now = () => new Date()) => {
         ], dropped, `Bundle character changes from ${pr ? `PR #${pr.number}` : submission.head}`);
         await gh.api(`pulls/${bundle.number}`, "PATCH", describe(state.lane, next));
       }
-      if (additions.length) destinations.push(`#${bundle.number} (${state.lane === "daily" ? "daily automatic" : "manual review"})`);
+      if (additions.length) destinations.push(`#${bundle.number} (${state.lane === "daily" ? "daily automatic" : state.lane === "rename" ? "Watchtower review and auto-merge" : "manual review"})`);
       // Bot-authored commits do not start pull_request workflows. Publish the
       // required checks in this run after validating the freshly saved head.
       if (additions.length) await intake({ pr: bundle.number });
@@ -678,7 +685,7 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
     const run = event.workflow_run;
     if (run.event === "pull_request_review") {
       // workflow_run can omit pull_requests for fork/review events. Only the
-      // trusted bundle PRs need their operator review gate refreshed.
+      // trusted bundle PRs need their review gate refreshed.
       await coordinator.refreshReviews();
     }
     if (run.event === "push" && run.head_branch === "rock") await coordinator.auditRock(run.head_sha);

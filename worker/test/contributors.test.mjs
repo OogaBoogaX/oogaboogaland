@@ -8,7 +8,7 @@ import { missingCharacters, characterSource, retiredCharacters, queuedDefaults }
 import { checkCharacterIdentities, identityAdvice } from "../../scripts/contributor-pr.mjs";
 import { declaredIdentity, mayAuthorIdentity } from "../../scripts/character-identity.mjs";
 import { CharacterRejection, parseSafeCharacter, scanCharacter, screenFinding, safeCharacterSource, checkOwner, isGitHubDisplayRename } from "../../scripts/character-safety.mjs";
-import { LANES, MAINTAINER_UPDATES, digest, due, inspectSubmission, manifestPath, readManifest, queuedCharacters, reviewDecision, trustedHead } from "../../scripts/character-submissions.mjs";
+import { HOSTED_CAST, LANES, MAINTAINER_UPDATES, checkHosting, digest, due, inspectSubmission, manifestPath, readManifest, queuedCharacters, reviewDecision, trustedHead } from "../../scripts/character-submissions.mjs";
 import { createCoordinator, runAccountRenameChecks } from "../../scripts/character-bundles.mjs";
 import { BOT, OPERATORS, isOperator } from "../../scripts/character-operators.mjs";
 import { inspectAccountRename, onlyAccountLoginChanged } from "../../scripts/character-account-rename.mjs";
@@ -464,7 +464,7 @@ test("GitHub lists read a full last page to its end and refuse only rows past th
   assert.deepEqual(sweep.pages, [1, 2]);
 });
 
-test("rule: an Ooga is named by its owner's GitHub login, and the rename command writes one that is", async () => {
+test("rule: an Ooga is named by its owner's GitHub login, and the rename command writes one that is", async (t) => {
   const { checkHandle } = await import("../../scripts/character-identity.mjs"), { renameSource: named, renameSql } = await import("../../scripts/character-rename.mjs");
   for (const row of [{ handle: "owner" }, { handle: "Owner", github: "owner" }, { handle: "bc1gui", github: "ottoz0r" }]) assert.doesNotThrow(() => checkHandle(row));
   for (const row of [{ handle: "cave-name", github: "owner" }, { handle: "bc1gui", github: "owner" }]) assert.throws(() => checkHandle(row), /must be named by its owner's GitHub login/);
@@ -473,6 +473,19 @@ test("rule: an Ooga is named by its owner's GitHub login, and the rename command
   // The five renamed at once: what the migration does is what the command writes.
   const five = [["Bitcoin-Bill", "Bitclank-Bill"], ["joecarlasare", "jcarlasare2186"], ["itsLiran", "LiranCohen"], ["NickDaGreek", "nickdagreek1"], ["bc1gui", "ottoz0r"]];
   assert.ok(readFileSync(new URL("../migrations/0029_match_ooga_names.sql", import.meta.url), "utf8").includes(renameSql(five)));
+  // The same eligibility check runs on the rename override and later edits.
+  const identities = globalThis.BL.contributorIdentities;
+  const cast = new Map([...five.map(([, name]) => name), "Nobyar"].map((name) => [`src/characters/${name}.js`, {}]));
+  const gh = { tree: async (ref) => { assert.equal(ref, HOSTED_CAST); return cast; } };
+  const FORMER = Object.fromEntries(five.map(([first, name]) => [name.toLowerCase(), first]));
+  t.after(() => { globalThis.BL.contributorIdentities = identities; });
+  globalThis.BL.contributorIdentities = { ...identities, FORMER, formerOf: (login) => FORMER[login.toLowerCase()] || null };
+  for (const [, handle] of five) await checkHosting(gh, { handle });
+  delete FORMER["bitclank-bill"];
+  Object.assign(FORMER, { renamed: "Nobyar", again: "Bitcoin-Bill", newcomer: "outside" });
+  for (const handle of ["Renamed", "Again"]) await checkHosting(gh, { handle });
+  for (const handle of ["Nobyar", "Bitcoin-Bill", "Bitclank-Bill", "newcomer"])
+    await assert.rejects(checkHosting(gh, { handle }), /ooga-characters/);
 });
 
 test("verified account rename refuses competing queued work and another character's login", async () => {
@@ -663,17 +676,18 @@ test("an otherwise validated overdue daily bundle never calls merge when conflic
 test("the scanner checks earlier character revisions and extracts only character files from mixed PRs", async () => {
   const path = "src/characters/owner.js", head = "a".repeat(40), old = "b".repeat(40), rock = "c".repeat(40), base = "d".repeat(40);
   const source = characterSource({ handle: "owner", joined: 1, lastCommit: 2 });
-  let poisoned = true, author = "owner", current = null;
+  let poisoned = true, author = "owner", current = null, proposed = source, permission = "read";
   const gh = {
+    tree: async (ref) => { assert.equal(ref, HOSTED_CAST); return new Map(); },
     list: async () => [{ sha: old }, { sha: head }],
     api: async (url) => {
       if (url === "pulls/7") return { number: 7, user: { login: "owner" }, base: { ref: "rock" }, head: { sha: head } };
-      if (url.startsWith("collaborators/")) return { permission: "read" };
+      if (url.startsWith("collaborators/")) return { permission };
       if (url.startsWith("compare/")) return { merge_base_commit: { sha: base }, total_commits: 2, files: [{ filename: path, status: "added" }, { filename: "README.md", status: "modified" }] };
       if (url.startsWith("commits/")) return { author: { login: author }, parents: [{ sha: base }], files: [{ filename: path, status: "added" }] };
       throw new Error("Unexpected API call");
     },
-    file: async (ref) => ref === base ? null : ref === rock ? current : { source: ref === old && poisoned ? source + 'fetch("/api/me");' : source, sha: ref }
+    file: async (ref) => ref === base ? null : ref === rock ? current : { source: ref === old && poisoned ? source + 'fetch("/api/me");' : proposed, sha: ref }
   };
   await assert.rejects(inspectSubmission(gh, { pr: 7, head }, rock), CharacterRejection);
   poisoned = false;
@@ -688,9 +702,17 @@ test("the scanner checks earlier character revisions and extracts only character
   await assert.rejects(inspectSubmission(gh, { pr: 7, head }, rock), CharacterRejection);
   // Once anyone joins by signing in, a new character is sent there instead; a change to one in the cast still lands.
   author = "owner";
+  for (permission of ["read", "admin"]) {
+    for (proposed of [safeCharacterSource({ handle: "owner", joined: 1, lastCommit: 2, look: { bald: true } }), renameBase]) {
+      await assert.rejects(inspectSubmission(gh, { pr: 7, head }, rock), /ooga-characters/);
+    }
+  }
+  proposed = source;
   process.env.CHARACTER_OPEN_JOINING = "true";
-  try { await assert.rejects(inspectSubmission(gh, { pr: 7, head }, rock), /don't need a pull request to join/); }
-  finally { delete process.env.CHARACTER_OPEN_JOINING; }
+  try {
+    for (permission of ["read", "admin"])
+      await assert.rejects(inspectSubmission(gh, { pr: 7, head }, rock), /don't need a pull request to join/);
+  } finally { delete process.env.CHARACTER_OPEN_JOINING; }
 });
 
 const renameBase = `(() => {
@@ -726,6 +748,7 @@ test("rename intake requires immutable operator authority and cosmetic-only hist
   const rock = "a".repeat(40), head = "b".repeat(40), old = "c".repeat(40), path = "src/characters/owner.js";
   let user = { ...OPERATORS[0], type: "User" }, permission = "admin", earlier = false;
   const gh = {
+    tree: async () => new Map([[path, {}]]),
     list: async () => [...(earlier ? [{ sha: old }] : []), { sha: head }],
     api: async (url) => {
       if (url === "pulls/7") return { number: 7, user, base: { ref: "rock" }, head: { sha: head } };
@@ -747,7 +770,7 @@ test("rename intake requires immutable operator authority and cosmetic-only hist
   await assert.rejects(lane, /Only the GitHub owner/);
 });
 
-test("rename migration preserves held custom submissions, revalidates provenance and requires fresh approval", async () => {
+test("rename migration preserves held custom submissions and needs fresh Watchtower review or operator approval", async () => {
   const repo = "example/land", bot = "private-app[bot]", rock = "a".repeat(40), sourceHead = "b".repeat(40);
   const user = { ...OPERATORS[0], type: "User" }, path = "src/characters/owner.js", heldPath = "src/characters/held.js";
   const heldSource = safeCharacterSource({ handle: "held", joined: 1, lastCommit: 2 });
@@ -804,15 +827,33 @@ test("rename migration preserves held custom submissions, revalidates provenance
   assert.equal(renameFiles.get(path).source, renameSource);
   assert.equal(JSON.parse(renameFiles.get(manifestPath("rename")).source).entries[0].head, sourceHead);
   assert.deepEqual([manual.title, rename.title], ["[Batch] Character updates (1 waiting) · maintainer review required",
-    "[Batch] Character display names (1 waiting) · maintainer review required"], "a title counts what waits after an entry arrives or leaves");
+    "[Batch] Character display names (1 waiting) · Watchtower review and auto-merge"], "a title counts what waits after an entry arrives or leaves");
   assert.equal(sourcePr.state, "closed");
   const gate = () => statuses.get(`statuses/${rename.head.sha}:Character bundle safety`);
   assert.equal(gate(), "pending");
+  const report = { user, state: "COMMENTED", commit_id: rename.head.sha,
+    body: `### Watchtower\n**Verdict:** \`No required fixes\`\n<!-- watchtower:reviewed=${rename.head.sha} -->` };
+  reviews = [report];
+  await coordinator.intake({ pr: rename.number }); assert.equal(gate(), "success");
+  assert.equal((await reviewDecision(gh, rename, "manual")).watchtower, false);
+  for (const change of [{ commit_id: "old" }, { state: "DISMISSED" }, { user: { ...user, id: 1 } },
+    { user: OPERATORS[1] }, { body: report.body.replace(rename.head.sha, "old") },
+    { body: report.body.replace("No required fixes", "1 required fix") },
+    { body: report.body + "\n**Verdict:** `1 required fix`" }]) {
+    reviews = [{ ...report, ...change }];
+    await coordinator.intake({ pr: rename.number }); assert.equal(gate(), "pending");
+  }
+  reviews = [report, { ...report, body: report.body.replace("No required fixes", "1 required fix") }];
+  await coordinator.intake({ pr: rename.number }); assert.equal(gate(), "pending");
+  const revoked = { ...gh, api: async () => ({ permission: "read" }) };
+  reviews = [report];
+  assert.equal((await reviewDecision(revoked, rename, "rename")).watchtower, false);
   reviews = [{ user, state: "APPROVED", commit_id: "old" }];
   await coordinator.intake({ pr: rename.number }); assert.equal(gate(), "pending");
   reviews[0].commit_id = rename.head.sha;
   await coordinator.intake({ pr: rename.number }); assert.equal(gate(), "success");
   reviews[0].state = "CHANGES_REQUESTED";
+  reviews.push(report);
   // The held submission's source is deliberately unavailable in this fixture.
   // Report its failed validation while still refreshing the rename gate.
   await assert.rejects(coordinator.refreshReviews()); assert.equal(gate(), "pending");
@@ -1447,6 +1488,9 @@ const overrideFixture = () => {
   };
   const f = { repo, bot, char, custom, sources, commits, commit, blob, permission: { maint: "admin" }, statuses: [], comments: new Map(), writes: [], calls: [], updates: [] };
   f.rock = commit([], { [char("kept")]: characterSource({ handle: "kept", joined: 1, lastCommit: 2 }), [char("bad-actor")]: sources.bad, "README.md": "readme\n" });
+  // These old cast members can be restored even after their files have left rock.
+  commits.set(HOSTED_CAST, { tree: new Map(["kept", "bad-actor", "repaired", "natalievarty", "tiffanyvarty", "held"]
+    .map((name) => [char(name), custom(name)])) });
   const r0 = f.r0 = f.rock;
   const source = (number, login, path, text) => {
     const head = commit([r0], { [path]: text }, login, false);
@@ -1680,6 +1724,15 @@ test("regression: ordinary PR checks bypass the writer queue only with complete 
   });
 });
 
+test("rule: automatic contributor defaults never grant island hosting, even in a queued revision", async () => {
+  const f = overrideFixture(), path = f.char("new");
+  f.rock = f.commit([f.rock], { [path]: characterSource({ handle: "new", joined: 1, lastCommit: 2 }) });
+  const entry = f.enqueue(710, "new", path, f.custom("new"));
+  f.gh.list = async (url) => { assert.equal(url, "pulls/710/commits"); return [{ sha: entry.head }]; };
+  for (const archived of [false, true])
+    await assert.rejects(inspectSubmission(f.gh, { pr: entry.pr, head: entry.head, archived }, f.rock), /ooga-characters/);
+});
+
 test("a maintainer override PR is verified and audited without parsing replaced sources or touching the queue before merge", async () => {
   const f = overrideFixture();
   // The queued Natalie revision is unreadable as an identity; ordinary readers still refuse it.
@@ -1721,6 +1774,7 @@ test("maintainer overrides refuse nonmaintainers, forks, bots, drafts, mixed or 
   await denied((f) => { f.override.head.sha = f.commit([f.override.head.sha], { "worker/src/auth.js": "export {};\n" }, "maint"); }, /only src\/characters/);
   await denied((f) => { f.override.head.sha = f.commit([f.override.head.sha], { [f.char("tiffanyvarty")]: "BL.characters.add({ handle: tiffany });" }, "maint"); }, /literal character identity/);
   await denied((f) => { f.override.head.sha = f.commit([f.override.head.sha], { [f.char("tiffanyvarty")]: f.custom("held") }, "maint"); }, /different character file/);
+  await denied((f) => { f.override.head.sha = f.commit([f.override.head.sha], { [f.char("new")]: f.custom("new") }, "maint"); }, /ooga-characters/);
   // Rock replaced a file after the override was written: update the branch first.
   await denied((f) => { f.rock = f.commit([f.rock], { [f.char("bad-actor")]: f.custom("bad-actor") }, "maint"); }, /update the branch/, "error");
   await denied((f) => {
@@ -1931,6 +1985,10 @@ test("the identity check lets a verified override delete a malformed character w
   await assert.rejects(checkCharacterIdentities(pr("character-override/varty")), /character-override/);
   permission = "admin"; addedSource = 'BL.characters.add({ handle: "natalievarty", github: "w-s-bitcoin", joined: 1, lastCommit: 2 });';
   await assert.rejects(checkCharacterIdentities(pr("character-override/varty")), /duplicate character handle or GitHub owner/, "the resulting registry stays coherent");
+  for (const status of ["added", "renamed"]) {
+    files = [{ filename: "src/characters-baked/new.json", status }];
+    await assert.rejects(checkCharacterIdentities(pr("baked")), /ooga-characters/);
+  }
   for (const change of [{ filename: "scripts/ci-priority.mjs", status: "modified" },
     { filename: "scripts/renamed.mjs", previous_filename: "scripts/ci-priority.mjs", status: "renamed" }]) {
     files = [change];

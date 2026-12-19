@@ -86,6 +86,8 @@
   ));
   const shortRest = own(() => merge(...[-1, 1].map(s => box({ w: .15, h: .055, d: .21, color: C.frame, offset: { x: s * .13 } }))));
   const crankMount = own(() => box({ w: .07, h: .08, d: .29, color: C.amber }));
+  // Join the two short grips with a transverse bar for the wider gloves.
+  const bikeBar = own(() => box({ w: .84, h: .05, d: .055, color: C.black }));
   const rowHandle = own(() => box({ w: 0.5, h: 0.04, d: 0.05, color: C.black }));
   // The bench's padded halves, a seat each, on its frame.
   const benchPad = own(() => box({ w: 0.78, h: 0.1, d: 0.42, color: C.frame }));
@@ -250,6 +252,7 @@
       const seat = K.seat(x, z + SADDLE.z, Math.PI, SADDLE.y, 0, BACK);
       seat.grip = { x: .22, y: .103, z: .58 };
       K.node("bike" + i, bike(), x, 0, z, { target: { kind: "chair", tip: "Exercise bike", radius: 0.8, index: seat.index } });
+      K.node("bar" + i, bikeBar(), 0, .95, -.34, { parent: "bike" + i });
       K.node("mount" + i, crankMount(), 0, .565, .025, { parent: "bike" + i });
       K.node("crank" + i, crank(), 0, 0.33, 0.05, { parent: "bike" + i, rx: i * 0.9 });
       K.node("screen" + i, pictures.idle, 0, 1.045, -0.395, { parent: "bike" + i, rx: -0.35, glow: true });
@@ -307,8 +310,8 @@
   // What moves: a ridden bike's cranks and its screen hashing, and the rower's handle while someone rows.
   const animate = (nodes, built) => {
     const pictures = screens(), canvas = pictures.active.imageSurface.canvas.getContext("2d"), bikes = [];
-    for (let i = 0; i < BIKES; i++) bikes.push({ mount: nodes["mount" + i], crank: nodes["crank" + i], screen: nodes["screen" + i], seat: built.seats[i], on: false });
-    for (const b of bikes) { b.seat.crank = b.crank; b.mount.visible = false; }
+    for (let i = 0; i < BIKES; i++) bikes.push({ bar: nodes["bar" + i], mount: nodes["mount" + i], crank: nodes["crank" + i], screen: nodes["screen" + i], seat: built.seats[i], on: false });
+    for (const b of bikes) { b.seat.crank = b.crank; b.bar.visible = b.mount.visible = false; }
     nodes.hashing.visible = false;
     const handle = nodes.rowHandle, rowSeat = built.seats[ROW_SEAT];
     // The hashing screen moves on a line every quarter second; a fake block turns up every 24 lines of pedalling
@@ -319,9 +322,11 @@
         let riding = false;
         for (let i = 0; i < bikes.length; i++) {
           const b = bikes[i], on = !!b.seat.sitter;
-          if (on !== b.on) {
+          const apple = on && BL.crew.appleRig(b.seat.sitter);
+          if (on !== b.on || b.bar.visible !== apple) {
             b.on = on; b.screen.geometry = on ? pictures.active : pictures.idle;
-            const short = !!b.seat.sitter && BL.models.deepBody(b.seat.sitter);
+            b.bar.visible = apple;
+            const short = b.bar.visible || on && BL.models.deepBody(b.seat.sitter);
             b.mount.visible = short;
             b.crank.scale.x = short ? .62 : 1;
             b.crank.scale.y = b.crank.scale.z = short ? .31 : 1;
@@ -342,9 +347,11 @@
         }
         // The rower's handle: pulled to the chest and let back while the seat is taken, home otherwise.
         row = rowSeat.sitter ? row + dt * 2.2 : 0;
-        nodes.shortRest.visible = !!rowSeat.sitter && BL.models.deepBody(rowSeat.sitter);
+        const apple = rowSeat.sitter && BL.crew.appleRig(rowSeat.sitter);
+        handle.scale.x = apple ? 1.68 : 1;
+        nodes.shortRest.visible = !!rowSeat.sitter && (apple || BL.models.deepBody(rowSeat.sitter));
         if (nodes.shortRest.visible) {
-          rowSeat.grip.z = .61 + .085 * Math.cos(row);
+          rowSeat.grip.z = apple ? .515 + .04 * Math.cos(row) : .61 + .085 * Math.cos(row);
           handle.position.z = .3 - rowSeat.grip.z;
         } else handle.position.z = -0.95 + 0.7 * (0.5 - 0.5 * Math.cos(row));
       }

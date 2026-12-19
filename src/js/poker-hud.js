@@ -118,22 +118,29 @@
   // A practice table's Auto deal (the Options pane), this browser's choice; the scene reads it as the visitor sits.
   const AUTO_KEY = "ooga-poker-auto-deal";
   const position = (seat, own) => (seat - Math.max(0, own) + R.SEATS) % R.SEATS;
-  // Only public, revealed winners contribute highlights. Pick one deterministic
-  // best five per winner; the board shows their union for split and side pots.
+  // The table highlights and the terrace use the same five, even when several picks tie.
+  // Bits 0 and 1 are the hole cards, the next five the board in deal order.
+  const showdownFive = (s, i) => {
+    if (!s.result?.revealed || s.board.length !== 5 || !s.board.every(Number.isInteger)) return null;
+    const p = s.seats[i];
+    if (!p?.inHand || p.folded || p.cards.length !== 2 || !p.cards.every(Number.isInteger)) return null;
+    const all = p.cards.concat(s.board);
+    let best = -1, mask = 0;
+    for (let a = 0; a < 3; a++) for (let b = a + 1; b < 4; b++) for (let c = b + 1; c < 5; c++)
+      for (let d = c + 1; d < 6; d++) for (let e = d + 1; e < 7; e++) {
+        const score = R.evaluate([all[a], all[b], all[c], all[d], all[e]]).score;
+        if (score > best) { best = score; mask = (1 << a) | (1 << b) | (1 << c) | (1 << d) | (1 << e); }
+      }
+    return { seat: i, score: best, mask, cards: all.filter((_, j) => mask & (1 << j)) };
+  };
+  // Only public, revealed winners contribute highlights. The board shows their union for split and side pots.
   const winningCards = s => {
     const masks = new Uint8Array(R.SEATS), winners = new Set(); let board = 0;
-    if (!s.result?.revealed || s.board.length !== 5 || !s.board.every(Number.isInteger)) return { board, seats: masks };
+    if (!s.result?.revealed) return { board, seats: masks };
     for (const pot of s.result.pots) if (!pot.refund) for (const i of pot.winners) winners.add(i);
     for (const i of winners) {
-      const p = s.seats[i];
-      if (!p?.inHand || p.folded || p.cards.length !== 2 || !p.cards.every(Number.isInteger)) continue;
-      const all = p.cards.concat(s.board); let best = -1, mask = 0;
-      for (let a = 0; a < 3; a++) for (let b = a + 1; b < 4; b++) for (let c = b + 1; c < 5; c++)
-        for (let d = c + 1; d < 6; d++) for (let e = d + 1; e < 7; e++) {
-          const score = R.evaluate([all[a], all[b], all[c], all[d], all[e]]).score;
-          if (score > best) { best = score; mask = (1 << a) | (1 << b) | (1 << c) | (1 << d) | (1 << e); }
-        }
-      masks[i] = mask & 3; board |= mask >> 2;
+      const five = showdownFive(s, i);
+      if (five) { masks[i] = five.mask & 3; board |= five.mask >> 2; }
     }
     return { board, seats: masks };
   };
@@ -1288,5 +1295,5 @@
     };
     return { openLock, openPay, refuse, hold, dispose, get lockOpen() { return lock.open; }, get shown() { return lock.open || card.open; } };
   };
-  BL.pokerHud = { create, leaveWarning, holdToFold, FOLD_HOLD_MS, htlc, betAmount, potChips, preDecision, position, resultText, winningCards, CREDIT_NOTE, AUTO_KEY };
+  BL.pokerHud = { create, leaveWarning, holdToFold, FOLD_HOLD_MS, htlc, betAmount, potChips, preDecision, position, resultText, showdownFive, winningCards, CREDIT_NOTE, AUTO_KEY };
 })();

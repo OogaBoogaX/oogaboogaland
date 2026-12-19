@@ -279,6 +279,7 @@
     if (!identity.participant || list.some((p) => p.id === identity.participant)) return list;
     const me = { id: identity.participant, role: "listener", source: "app", login: identity.login, display: identity.display || identity.login, face: identity.avatar,
       muted: false, hand: "" };
+    me.face = BL.oogaChatPortraits.participantImage(me) || me.face;
     const at = list.findIndex((p) => p.role === "listener");
     return at < 0 ? [...list, me] : [...list.slice(0, at), me, ...list.slice(at)];
   };
@@ -363,13 +364,14 @@
       const speaker = p.role === "speaker", you = p.id === self;
       t.id = p.id; t.display = p.display; t.role = p.role; t.source = !speaker ? "" : p.source === "world" && !p.via ? "world" : "chat";
       t.face = p.face || sheetFace(p.character); t.hand = p.hand || ""; t.self = you; t.rank = p.rank || ""; t.request = p.request || ""; t.chat = !!p.via; t.walking = speaker && !!p.walking; t.reconnecting = !!p.reconnecting;
+      t.lower = you && ctx.media.state.role === "speaker";
       describeMic(ctx, p, you, t);
     };
     let menu = null;
     // A portrait opens that person's Character Profile, outside a hosted chat (whose tile menu offers it beside its own
     // actions, chat-hosts.js): their Ooga, or a GitHub account's by its login. An X account has none.
     const profileOf = (id) => { const p = people.find((p) => p.id === id); return p ? p.character || (p.id.startsWith("gh:") ? p.login : null) : null; };
-    const tiles = BL.audienceTiles.create(list, { mic: (id) => pressMic(ctx, id, id === self), menu: (id, tile) => {
+    const tiles = BL.audienceTiles.create(list, { mic: (id) => pressMic(ctx, id, id === self), lower: () => ctx.reactions.lower(), menu: (id, tile) => {
       if (menu) return menu(id, tile, profileOf(id));
       const who = profileOf(id);
       if (who && ctx.profile) ctx.profile.open(who);
