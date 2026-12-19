@@ -1,10 +1,10 @@
 # Make your Ooga Booga Land character
 
 Open an AI coding assistant that can search the web and work on your computer.
-In an empty folder, ask it to do one thing.
+In an empty folder, paste this prompt.
 
 ```text
-make me a character in ooga booga land
+Make me an Ooga for https://oogabooga.land using the guide at https://raw.githubusercontent.com/OogaBoogaX/oogaboogaland/rock/docs/make-your-ooga.md and ask one simple question at a time. If you can't read the guide, tell me and help me plan my look only. Wait for my approval before creating anything.
 ```
 
 You don't need to know how to code or have used an AI assistant before.
@@ -22,6 +22,12 @@ and the agent instructions below, even when starting outside a checkout. After
 cloning or reusing a copy, follow **Check for updated instructions** in
 `AGENTS.md` yourself on each request and before sharing. Never ask the player
 to install hooks, manage versions or update a branch for this.
+
+If the check fails, use a read-only GitHub file tool or the web to read
+this guide on `OogaBoogaX/oogaboogaland` at `rock`. If you still can't verify
+it, say so briefly and help plan the look in chat. Ask one simple question,
+such as "What would you love your Ooga to wear?" Leave setup, files and
+unverified rules for when you can read the current guide.
 
 Build the character and pet together in `src/characters/<handle>.js` in a local copy of
 [OogaBoogaX/oogaboogaland](https://github.com/OogaBoogaX/oogaboogaland).

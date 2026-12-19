@@ -4,17 +4,17 @@ A WebGL2 floating island whose cliff caves hold projects and an arcade of games.
 
 ## Make your own Ooga
 
-You can start here even if you've never coded or used AI before. Open an AI coding assistant that can search the web and work on your computer. Start in an empty folder and paste this sentence.
+You can start here even if you've never coded or used AI before. Open an AI coding assistant that can search the web and work on your computer. Start in an empty folder and paste this prompt.
 
 ```text
-make me a character in ooga booga land
+Make me an Ooga for https://oogabooga.land using the guide at https://raw.githubusercontent.com/OogaBoogaX/oogaboogaland/rock/docs/make-your-ooga.md and ask one simple question at a time. If you can't read the guide, tell me and help me plan my look only. Wait for my approval before creating anything.
 ```
 
 Your assistant can handle the setup and show you your Ooga in the game's character studio. You can start with a favourite colour, a photo or an idea for a pet. It's fine to say "you pick" or "show me another one."
 
 You decide when the design is finished and whether to make it public on GitHub in your own project (`<you>/ooga-characters`). Sign in at [oogabooga.land](https://oogabooga.land) with GitHub to play. While joining is open, you get an Ooga straight away. Your published design appears within about a minute.
 
-If the assistant needs directions, give it the [character guide](https://github.com/OogaBoogaX/oogaboogaland/blob/rock/docs/make-your-ooga.md). **For AI assistants**, start at [section 1](docs/make-your-ooga.md#1-get-set-up) and follow the guide in order.
+**For AI assistants**, start at [section 1](docs/make-your-ooga.md#1-get-set-up) and follow the guide in order. If you can't check the current guide, stick to planning the look until you can.
 
 Want a short, round Ooga, long arms or a head that doubles as the body? Use the [custom character fit checklist](docs/custom-character-fit.md) to check movement, gear, seats and the view through your Ooga’s eyes. For smooth skin, natural grips and hair and clothing that hold up from every angle, see [Sculpting an Ooga for movement](docs/sculpting-oogas.md).
 

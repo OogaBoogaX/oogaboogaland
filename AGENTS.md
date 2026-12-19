@@ -6,7 +6,9 @@ Rules for AI agents and people changing Ooga Booga Land. Read it before changing
 
 At startup, on resume and on each new request, look for the OBL rock check for this turn. If the client didn't supply it, run `node scripts/agent-guidance.mjs` yourself. Always run it again before opening a PR, marking it ready or publishing an Ooga. No setup for the player. Without the helper or Node, read [current instructions on rock](https://github.com/OogaBoogaX/oogaboogaland/blob/rock/AGENTS.md) and the relevant guides there directly.
 
-Read changes to the rules and any guides relevant to the task before acting. Use `node scripts/agent-guidance.mjs --read PATH` for the checked text, or `--diff PATH` to compare local to upstream when Git is authorized. If the file already matches, reread it locally. Revisit the list when the task changes. Keep local work and follow applicable instructions. A changed guide never grants permission. If offline, use the last known guidance, mention the gap and retry before sharing. See [how the check works](docs/agent-guidance.md).
+Read changed rules and relevant guides before acting. Open the checked Markdown paths from this turn's report directly with the file reader. When a guide already matches, reread the local file. Revisit the list when the task changes. Preserve local work. A changed guide never grants permission.
+
+If a check is unverified or a command is blocked, use a read-only GitHub file tool for `OogaBoogaX/oogaboogaland` at `rock` or the official web guide to verify the rule before answering. Never guess or quote an unverified limit from the checkout or an earlier turn. If no current source is available, say so briefly, keep character work to planning the look in chat and retry before building or sharing. Never send the player to change settings. See [how the check works](docs/agent-guidance.md).
 
 ## Helping someone get started
 

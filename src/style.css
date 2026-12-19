@@ -7328,6 +7328,7 @@ body.dsb-menu-open .rescue-equipment { visibility: hidden; pointer-events: none;
 }
 
 .recipe {
+  overflow-wrap: anywhere;
   -webkit-user-select: text;
   user-select: text;
   margin: 10px 0 0;
