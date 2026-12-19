@@ -55,7 +55,7 @@ test("rule: Phase B rotates two sources and stops on a missing subscribed signal
   const active = new Set();
   assert.ok(await s.begin((machine, slot) => {
     assert.ok(slot >= Math.floor(machine * 16 / 3) && slot < Math.floor((machine + 1) * 16 / 3));
-    return { close() {}, subscribe: () => true, rtpBytes: () => now, speak(on) {
+    return { close() {}, subscribe: defer => defer, prime: () => true, rtpBytes: () => now, speak(on) {
       if (on) active.add(slot); else active.delete(slot);
       return true;
     }, sample(ids) {
@@ -65,6 +65,7 @@ test("rule: Phase B rotates two sources and stops on a missing subscribed signal
     } };
   }));
   await s.change();
+  assert.equal(await s.prime(), true);
   assert.equal((await s.sample()).matching, 15);
   now += 903000;
   await s.change();
@@ -75,4 +76,40 @@ test("rule: Phase B rotates two sources and stops on a missing subscribed signal
   await assert.rejects(s.sample());
   assert.equal(s.sampleFailure, "missing");
   assert.equal(stopped, 1);
+});
+
+test("regression: Phase B cannot sample before every receiver has its first packet", async () => {
+  const plan = { run: "b".repeat(32), players: 2, publishers: 2, machines: 1, deadline: Date.now() + 60000 };
+  let samples = 0, fences = 0;
+  async function open(last) {
+    const session = voiceRun({ ...plan, environment: "crowd-staging", scenario: "phase-b",
+      controller: { command: () => ({ plan, monitor: { samples: 1 }, mediaScenario: "phase-b" }) },
+      inventory: { fence() { fences++; } } });
+    await session.begin((machine, slot) => ({ close() {}, subscribe: () => true, speak: () => true,
+      prime: () => slot ? last : true, rtpBytes: () => 1, sample(ids) {
+        samples++;
+        return { expected: ids.length, matching: ids.length, missing: 0, wrong: 0, unexpected: 0,
+          received: 1, mutedOrAbsent: 0 };
+      } }));
+    await session.change();
+    return session;
+  }
+  const skipped = await open(true);
+  await assert.rejects(skipped.sample());
+  assert.equal(skipped.sampleFailure, "unprimed");
+  const expired = await open(false);
+  await assert.rejects(expired.prime());
+  assert.equal(fences, 2);
+  let admit, complete = false;
+  const delayed = await open(new Promise(resolve => { admit = resolve; }));
+  const ready = delayed.prime().then(ok => { complete = ok; });
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(complete, false);
+  assert.equal(samples, 0);
+  admit(true);
+  await ready;
+  assert.equal(complete, true);
+  assert.equal((await delayed.sample()).matching, 1);
+  assert.equal(samples, 2);
+  delayed.stop();
 });

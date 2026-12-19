@@ -59,9 +59,22 @@ export function voiceRun({ run, scenario, players = 200, machines, deadline, env
         if (stopped) { await call.close(); return failure(); }
         calls.set(slot, call);
       }));
-      const ready = await Promise.all(slots.map(slot => calls.get(slot).subscribe()));
+      const ready = await Promise.all(slots.map(slot => calls.get(slot).subscribe(pilot)));
       if (!ready.every(v => v === true)) return failure();
       started = Date.now();
+      return true;
+    });
+  }
+  // Only Phase B defers the RTP check until after the first renewal.
+  // A rejected slot must fence immediately, even if another is pending.
+  let primed = !pilot;
+  function prime() {
+    return bounded(async () => {
+      if (!started || primed || !active.size) return failure();
+      await Promise.all(slots.map(async slot => {
+        if (await calls.get(slot).prime() !== true) return failure();
+      }));
+      primed = true;
       return true;
     });
   }
@@ -86,6 +99,10 @@ export function voiceRun({ run, scenario, players = 200, machines, deadline, env
   function sample() {
     return bounded(async () => {
       const at = Date.now();
+      if (!primed) {
+        sampleFailure = "unprimed";
+        return failure();
+      }
       if (!started || at <= last || at - started > duration) {
         sampleFailure = "clock";
         return failure();
@@ -121,5 +138,5 @@ export function voiceRun({ run, scenario, players = 200, machines, deadline, env
       return row;
     });
   }
-  return { begin, change, sample, stop, get sampleFailure() { return sampleFailure; } };
+  return { begin, change, prime, sample, stop, get sampleFailure() { return sampleFailure; } };
 }
