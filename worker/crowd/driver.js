@@ -41,7 +41,7 @@ export function fixtureDriver(controller, rooms, firstLease, micros) {
 
   // Bound all RPC waits to the current slice. If a late upgrade succeeds
   // after cancellation its Room also fences the socket at the lease deadline.
-  async function attach(next, replace, deadline) {
+  async function attach(next, replace, deadline, timing) {
     stage = "invalid-lease";
     if (ended || next?.run !== run || next.machine !== machine || next.first !== first || next.end !== end ||
         ![next.issued, next.until, next.serial, first, end].every(Number.isSafeInteger) ||
@@ -71,7 +71,9 @@ export function fixtureDriver(controller, rooms, firstLease, micros) {
       while (i < Math.min(end, home * 32)) items.push({ slot: i++ });
       const room = rooms.getByName("fixtures:" + run + ":" + home);
       stage = "issue";
+      const issuedAt = timing && Date.now();
       const batch = await controller.issueFixtures({ run, machine, serial: lease.serial, items });
+      if (timing) timing.issueMs += Date.now() - issuedAt;
       if (!batch || ended) throw new Error("Ticket unavailable");
       const keep = [], pending = [];
       for (const { slot, ticket } of batch.items) {
@@ -118,9 +120,19 @@ export function fixtureDriver(controller, rooms, firstLease, micros) {
         if (ended) throw new Error("Expired lease");
       }
       stage = "room-rpc";
-      if (keep.length && !await room.renew({ ...batch, items: keep })) {
-        fail("room-refused");
-        throw new Error("Renewal refused");
+      if (keep.length) {
+        const request = { ...batch, items: keep }, start = timing && Date.now();
+        const reply = timing ? await room.renew(request, true) : await room.renew(request);
+        if (timing ? reply?.ok !== true : !reply) {
+          fail("room-refused");
+          throw new Error("Renewal refused");
+        }
+        if (timing) {
+          timing.roomMs += Date.now() - start;
+          timing.redeemMs += reply.redeemMs;
+          timing.saveMs += reply.saveMs;
+          timing.alarmMs += reply.alarmMs;
+        }
       }
     }
     stage = "occupancy";
@@ -141,16 +153,19 @@ export function fixtureDriver(controller, rooms, firstLease, micros) {
     }
     if (continuing.size) {
       stage = "media";
-      const renewals = [];
+      const renewals = [], started = timing && Date.now();
       for (const [slot, call] of continuing) {
         media.add(slot);
         renewals.push(call.renew(next, meter));
       }
       if (!(await Promise.all(renewals)).every(Boolean)) throw new Error("Media renewal failed");
+      if (timing) timing.mediaMs = Date.now() - started;
     }
   }
 
-  async function advance(want, lagMs, replace) {
+  // Only the isolated media supervisor requests durations. A machine can
+  // span multiple homes, so accumulate sequential calls into fixed fields.
+  async function advance(want, lagMs, replace, timing) {
     if (busy || ended) return false;
     busy = true;
     let timeout;
@@ -162,15 +177,19 @@ export function fixtureDriver(controller, rooms, firstLease, micros) {
       let next = firstLease;
       if (meter) {
         stage = "prepare";
+        const start = timing && Date.now();
         const ready = await Promise.race([Promise.all(Array.from(continuing.values(), call => call.prepare())), deadline]);
         if (!ready.every(v => v === true)) throw new Error("Media not ready");
         meter.signal.removeEventListener("abort", expired);
         const request = { ...meter.retire(), want, lagMs };
         stage = "reserve";
+        const prepared = timing && Date.now();
         next = await Promise.race([controller.reserve(request), deadline]);
         if (!next) { fail("reserve-refused"); return false; }
+        if (timing) Object.assign(timing, { prepareMs: prepared - start, reserveMs: Date.now() - prepared,
+          issueMs: 0, roomMs: 0, redeemMs: 0, saveMs: 0, alarmMs: 0, mediaMs: 0 });
       }
-      await Promise.race([attach(next, replace, expiry), deadline]);
+      await Promise.race([attach(next, replace, expiry, timing), deadline]);
       return true;
     } catch (e) {
       fail(e?.overloaded ? "overloaded" : e?.disconnected ? "disconnected" : stage);

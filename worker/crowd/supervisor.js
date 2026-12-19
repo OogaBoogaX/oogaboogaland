@@ -26,6 +26,7 @@ export default {
 export class BrowserSupervisor extends DurableObject {
   #links = new Map();
   #drivers = [];
+  #commit = {};
   #session;
   #config;
   #busy = false;
@@ -75,7 +76,7 @@ export class BrowserSupervisor extends DurableObject {
         !Number.isSafeInteger(config.micros) || config.micros <= 0) return false;
     const provider = mediaProvider(this.env);
     const broker = mediaBroker({ environment: "crowd-staging", origin: CROWD_ORIGIN,
-      run: this.#run, controller, provider, players: plan.players });
+      run: this.#run, controller, provider, players: plan.players, commit: this.#commit });
     if (!broker) return false;
     this.#config = { plan, want: config.want };
     this.#session = voiceRun({ ...plan, scenario: media.scenario, environment: "crowd-staging",
@@ -95,7 +96,7 @@ export class BrowserSupervisor extends DurableObject {
     if (this.#sealed || this.#busy || run !== this.#run) return null;
     this.#busy = true;
     try {
-      let result;
+      let result, machines, started;
       if (action === "begin") result = await this.#begin(config);
       else if (action === "prime") result = await this.#session.prime();
       else if (action === "rotate") result = await this.#session.change();
@@ -114,7 +115,11 @@ export class BrowserSupervisor extends DurableObject {
           this.#draining = true;
           await this.env.CROWD_CONTROLLER.getByName("campaign").command(run, "drain");
         }
-        const replies = await Promise.all(this.#drivers.map(d => d.advance(want, lag)));
+        if (action === "renew") {
+          machines = this.#drivers.map(() => ({}));
+          started = Date.now();
+        }
+        const replies = await Promise.all(this.#drivers.map((d, i) => d.advance(want, lag, undefined, machines?.[i])));
         if (action === "drain") {
           const row = await this.env.CROWD_CONTROLLER.getByName("campaign").command(run, "status");
           await this.fence(run);
@@ -125,7 +130,15 @@ export class BrowserSupervisor extends DurableObject {
       if (result === false || result == null || this.#sealed) throw new Error();
       const until = Math.min(...this.#drivers.map(d => d.window().until));
       if (until <= Date.now()) throw new Error();
+      const advanced = machines && Date.now();
       await this.ctx.storage.setAlarm(until);
+      // The shared commit is inside each machine's media round. Compare
+      // readings from this supervisor only, never clocks across services.
+      if (machines) {
+        const { start, verified, authorizeMs, registryMs, verifyMs } = this.#commit;
+        return { result, until, timing: { machines, beforeCommitMs: start - started,
+          authorizeMs, registryMs, verifyMs, replyMs: advanced - verified, alarmMs: Date.now() - advanced } };
+      }
       return { result, until };
     } catch {
       const failure = action === "sample" && this.#session?.sampleFailure;

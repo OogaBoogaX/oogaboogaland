@@ -96,7 +96,10 @@ const room = {
       items: [{ slot: +get("slot"), ticket: get("ticket") }] }));
     return { status: 101, webSocket: new SocketPairEnd() };
   },
-  renew: q => controller.redeemFixtures(q)
+  async renew(q, measure) {
+    if (!await controller.redeemFixtures(q)) return false;
+    return measure ? { ok: true, redeemMs: 0, saveMs: 0, alarmMs: 0 } : true;
+  }
 };
 class SocketPairEnd extends EventTarget { accept() {} close() {} }
 const host = new BrowserSupervisor(ctx, { ...common, CROWD_RUN: run, CROWD_CONTROLLER: env.CROWD_CONTROLLER,
@@ -144,7 +147,11 @@ try {
   assert.equal((await host.step(run, "rotate")).result, 1);
   now += 6000;
   assert.ok(await observe());
-  assert.equal((await host.step(run, "renew", { lagMs: 0 }))?.result, true);
+  const renewal = await host.step(run, "renew", { lagMs: 0 });
+  assert.equal(renewal?.result, true);
+  assert.deepEqual(renewal.timing, { machines: Array.from({ length: plan.machines }, () => ({
+    prepareMs: 0, reserveMs: 0, issueMs: 0, roomMs: 0, redeemMs: 0, saveMs: 0, alarmMs: 0, mediaMs: 0
+  })), beforeCommitMs: 0, authorizeMs: 0, registryMs: 0, verifyMs: 0, replyMs: 0, alarmMs: 0 });
   const sample = (await host.step(run, "sample")).result;
   assert.equal(sample.matching, 199);
   assert.equal(sample.rtpBytes, 19900);

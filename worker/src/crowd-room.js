@@ -304,8 +304,9 @@ export class CrowdRoom extends Room {
   }
 
   // A new proof extends an existing connection without resetting token buckets.
-  async renew(batch) {
+  async renew(batch, measure = false) {
     this.#inbound.renew++;
+    const start = measure && Date.now();
     const proof = await this.#redeem(batch);
     if (!proof) return false;
     const players = proof.items.map(item => this.players.get(idOf(item.slot))), now = Date.now();
@@ -315,8 +316,11 @@ export class CrowdRoom extends Room {
       p.fixtureUntil = proof.until;
       p.ws.serializeAttachment(this.attachment(p));
     }
+    const saved = measure && Date.now();
     await this.scheduleAlarm();
-    return !this.fenced && Date.now() < proof.until;
+    const done = Date.now();
+    if (this.fenced || done >= proof.until) return false;
+    return measure ? { ok: true, redeemMs: now - start, saveMs: saved - now, alarmMs: done - saved } : true;
   }
 
   async stopFixtures(run) {

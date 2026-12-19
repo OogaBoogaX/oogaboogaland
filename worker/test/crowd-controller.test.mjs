@@ -1139,7 +1139,13 @@ test("contract: private generator sockets use real Room admission, body claims, 
   assert.ok(driver.send(0, JSON.stringify({ t: "pose", x: 3, y: 0, z: 2, yaw: 1 })));
   assert.equal(actor.x, 3);
   h.advance(1000);
-  assert.equal(await driver.advance(want, 0), true);
+  // A slow storage read must not be charged to the browser round or redemption.
+  const timing = {}, readAlarm = ctx.storage.getAlarm;
+  ctx.storage.getAlarm = async () => { h.advance(37); return readAlarm(); };
+  assert.equal(await driver.advance(want, 0, undefined, timing), true);
+  ctx.storage.getAlarm = readAlarm;
+  assert.deepEqual(timing, { prepareMs: 0, reserveMs: 0, issueMs: 0, roomMs: 37,
+    redeemMs: 0, saveMs: 0, alarmMs: 37, mediaMs: 0 });
   assert.equal(h.stored().actual.frames, 3);
   assert.equal(driver.stats().opened, 5);
   assert.equal(actor.fixtureUntil, lease.until + 1000);
@@ -1254,9 +1260,10 @@ async function voiceHost(t, scenario = "all", publishers = 200, continuous = fal
     arm: q => q.run === config.run && q.until > Date.now(),
     register(q, session) { owners.set(session, q.slot); return true; }, fence: inventory, status: inventory };
   const args = { environment: provider.environment, origin, run: config.run, controller, provider, players };
-  const broker = mediaBroker(args);
+  const commit = {};
+  const broker = mediaBroker({ ...args, commit });
   t.after(() => broker.fence(config.run));
-  return { ...h, broker, controller, lease, key, redeem, provider, offers, counts, options: n => mediaPlan({ ...media, players }, n), args };
+  return { ...h, broker, commit, controller, lease, key, redeem, provider, offers, counts, options: n => mediaPlan({ ...media, players }, n), args };
 }
 
 function fakeMedia(t, h) {
@@ -1459,6 +1466,7 @@ test("contract: ten simulated minutes renew a 200-slot announcement in place unt
       assert.equal(next.until, previous.until + 6000);
       assert.equal(next.slot, previous.slot);
     }
+    if (!rotations) h.advance(17);
     return ++rotations <= 100;
   };
   const driver = fixtureDriver(controller, { getByName: () => room }, lease, 1);
@@ -1471,10 +1479,12 @@ test("contract: ten simulated minutes renew a 200-slot announcement in place unt
   assert.ok(calls[0].speak(true));
   speaking.add(0);
   for (let i = 0; i <= 100; i++) {
-    h.advance(6000);
+    // The first registry call already consumed 17 ms of the second interval.
+    h.advance(i === 1 ? 5983 : 6000);
     assert.ok(await h.observe());
     assert.equal((await h.post("heartbeat")).status, 200);
     assert.equal(await driver.advance(want, 0), i < 100);
+    if (i < 100) assert.equal(h.commit.registryMs, i === 0 ? 17 : 0);
     if (i < 100) {
       assert.equal(peers(), 200);
       assert.equal(h.counts.opened, 200);

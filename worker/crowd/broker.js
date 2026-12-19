@@ -12,7 +12,7 @@ const same = (a, b) => ["run", "slot", "machine", "serial", "until"].every(k => 
 // One supervised process per run. The independently fenced provider must
 // own a dedicated app, arm expiry before allocation and inventory even lost
 // replies. An in-memory session count alone can never certify deletion.
-export function mediaBroker({ environment, origin, run, controller, provider, players = 200 }) {
+export function mediaBroker({ environment, origin, run, controller, provider, players = 200, commit }) {
   if (!Number.isInteger(players) || players < 2 || players > 200 || environment !== "crowd-staging" || origin !== CROWD_ORIGIN || typeof run !== "string" ||
       !/^[a-f0-9]{32}$/.test(run) || provider?.environment !== environment || provider.run !== run ||
       !["arm", "register", "fence", "status"].every(k => typeof provider[k] === "function") ||
@@ -135,6 +135,7 @@ export function mediaBroker({ environment, origin, run, controller, provider, pl
     const valid = () => round === current && rows.every(r => live(r.m));
     pending++;
     try {
+      const start = commit && Date.now();
       if (await controller.renewMedia({ run, keys }) !== true || !valid()) throw new Error();
       const changes = [], sessions = [];
       for (const { m, next } of rows) for (const s of m.sessions) {
@@ -143,8 +144,15 @@ export function mediaBroker({ environment, origin, run, controller, provider, pl
         changes.push({ id: s.id, previous: s.arm, next: { ...next, batch: s.batch, until } });
         sessions.push(s);
       }
-      if (await provider.renew(run, changes) !== true || !valid() ||
-          await controller.renewMedia({ run, keys, verify: true }) !== true || !valid()) throw new Error();
+      const authorized = commit && Date.now();
+      if (await provider.renew(run, changes) !== true || !valid()) throw new Error();
+      const registered = commit && Date.now();
+      if (await controller.renewMedia({ run, keys, verify: true }) !== true || !valid()) throw new Error();
+      if (commit) {
+        const verified = Date.now();
+        Object.assign(commit, { start, verified, authorizeMs: authorized - start,
+          registryMs: registered - authorized, verifyMs: verified - registered });
+      }
       for (let i = 0; i < sessions.length; i++) sessions[i].arm = changes[i].next;
       for (const { m, next, resolve } of rows) {
         clearTimeout(m.timer);
