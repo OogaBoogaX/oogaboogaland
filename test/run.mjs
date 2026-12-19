@@ -62658,11 +62658,20 @@ const pokerAquariumChecks = BL => {
     // The island's local z is world x, and its local x is negative world z.
     const stormBounds=[cloud,...arcs].map(n=>BL.scene.boundsOf(n.geometry));
     const coast=tank.coast, second=coast.breach, sky=second.cloud.position;
-    const coastalStrikes=new Set();
+    const coastalStrikes=new Set(), openWaterSites=new Set();
+    let openWaterWake=true;
     let separated=Infinity, coastalClear=true, alternate=true, coastalMeals=0;
     let rolling=true,feeding=true,fallSpeed=0,approach=0;
     const landing=(track,whale,age)=>{
-      const {foam,spray}=track.breach;
+      const {foam,spray,crest,spill}=track.breach;
+      // The four southern main sites and all three coast sites face open sea.
+      // Follow each entire breach, including the former waterfall interval.
+      if(whale.offsetZ>0){
+        openWaterSites.add(whale);
+        openWaterWake &&= whale.spillZ===null && !spill.visible;
+        if(age===18.75)openWaterWake &&= crest.visible && crest.position.z>-50;
+        if(age===22)openWaterWake &&= !crest.visible;
+      }
       if(age===10){
         const angle=-whale.jaw.rotation.z*180/Math.PI;
         feeding &&= angle>=77 && angle<=80 && whale.pouch.visible && whale.pouch.scale.y>3;
@@ -62713,7 +62722,7 @@ const pokerAquariumChecks = BL => {
         if(coastAge===11.25 && second.school.visible && second.school.children.every(n=>!n.visible))coastalMeals++;
         if(coastAge===13)alternate &&= whale.body.position.y>top+3.2 && !second.school.visible;
         if(coastAge===16)alternate &&= second.crown.visible && second.crest.visible && second.spray.visible && second.ring.visible;
-        if(coastAge===22)alternate &&= second.spill.visible && Math.abs(second.spill.position.z+whale.offsetZ-whale.spillZ)<.11;
+        if(coastAge===22)alternate &&= !second.spill.visible && !second.crest.visible;
       }
       // More clearance than the maximum movement between quarter-second samples.
       for(const {min,max} of stormBounds){
@@ -62755,8 +62764,9 @@ const pokerAquariumChecks = BL => {
         if(since===18)splash &&= !crown.visible && !tank.breach.spray.visible && ring.visible;
         if(spill.visible && !whale.offsetX)splash &&= spill.position.x-spill.scale.x>=48;
         if (since === 16) sequence &&= crown.visible && crown.scale.y > 7 && crest.visible && !spill.visible;
-        if (since === 18.75) sequence &&= crest.visible && crest.scale.y > 4 && spill.visible;
-        if (since === 22) sequence &&= !crest.visible && spill.visible && spill.scale.y > 30 &&
+        if (since === 18.75) sequence &&= crest.visible && crest.scale.y > 4 && spill.visible===(whale.offsetZ<0);
+        if (since === 22 && whale.offsetZ<0) sequence &&= !crest.visible && spill.visible && spill.scale.y > 30 &&
+          whale.spillZ===(whale.offsetX?rear-150:rear) &&
           Math.abs(spill.position.z+whale.offsetZ-whale.spillZ-Math.sign(whale.spillZ+50-whale.offsetZ)*.10)<.01;
         if (since === 29) sequence &&= !school.visible && !crown.visible && !spill.visible;
       }
@@ -62811,10 +62821,12 @@ const pokerAquariumChecks = BL => {
     record("Whale Watch: the flank hits before the spray peaks and the wake outlasts the spray ("+(lite?"lite":"full")+")",splash);
     record("Whale Watch: the coastal storm stays clear of the original cloud, island and hall ("+(lite?"lite":"full")+")",
       coastalClear && separated>48 && coastalStrikes.size===3,JSON.stringify({separated,coastalClear,sites:coastalStrikes.size}));
-    record("Whale Watch: a second strike, orange school, breach, spray and spill on every half minute ("+(lite?"lite":"full")+")",
+    record("Whale Watch: all seven open-water breaches send a wave past the impact without a waterfall ("+(lite?"lite":"full")+")",
+      openWaterWake && openWaterSites.size===7,JSON.stringify({openWaterWake,sites:openWaterSites.size}));
+    record("Whale Watch: a second strike, orange school, breach and spray on every half minute ("+(lite?"lite":"full")+")",
       alternate && coastalMeals===residents.length+1 && second.cloud.geometry===cloud.geometry &&
       second.school.children[0].geometry===school.children[0].geometry,JSON.stringify({alternate,coastalMeals}));
-    record("Whale Watch: one continuous storm track brings each resident a feeding, breach and spill on its minute (" +
+    record("Whale Watch: each resident feeds and breaches on its minute and only the bar and rear weirs spill (" +
       (lite ? "lite" : "full") + ")", residents.length === 12 && sequence && Math.min(...strikes)<westWall-500 && strikes.size>=9 && fed === (residents.length+1)*school.children.length);
   }
 };
