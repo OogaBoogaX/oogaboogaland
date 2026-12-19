@@ -262,6 +262,42 @@ test("contract: only a private terminal result exposes settled machine and occup
   assert.ok(!JSON.stringify(closed).includes(operatorSha256));
 });
 
+test("regression: clock skew cannot spend an early slice or renew past the previous deadline", async t => {
+  const { fixtureDriver } = await import("../crowd/driver.js");
+  const h = host(t);
+  await h.post("start");
+  const lease = await h.reserve(ask(0));
+  let issued = 0, advance = 4, requests = 0;
+  const rooms = { getByName: () => ({ renew: () => true }) };
+  const controller = {
+    issueFixtures() { issued = Date.now(); return { items: [] }; },
+    reserve() {
+      requests++;
+      return { ...lease, serial: lease.serial + 1, issued: lease.until - 1, until: lease.until + 9999 };
+    }
+  };
+  t.mock.method(globalThis, "setTimeout", (fn, ms) => {
+    if (ms === 4) { h.advance(advance); fn(); }
+  });
+  h.advance(-4);
+  const driver = fixtureDriver(controller, rooms, lease, 1);
+  t.after(driver.stop);
+  const first = await driver.advance();
+  assert.equal(issued, lease.issued);
+  assert.equal(first, true);
+  assert.equal(driver.window().until, lease.until);
+  advance = 5;
+  h.advance(9995);
+  assert.equal(await driver.advance(want, 0), false);
+  assert.equal(driver.stats().failure, "expired-lease");
+  assert.equal(issued, lease.issued);
+  assert.equal(requests, 1);
+  const early = fixtureDriver(controller, rooms, { ...lease, issued: Date.now() + 101, until: Date.now() + 10101 }, 1);
+  assert.equal(await early.advance(), false);
+  assert.equal(early.stats().failure, "early-lease");
+  assert.equal(issued, lease.issued);
+});
+
 test("rule: idle leases abort on the deadline and cancelled reports cannot settle", async t => {
   const h = host(t);
   await h.post("start");

@@ -106,7 +106,11 @@ the result before changing grants.
 Only a trusted service with the private namespace can call `reserve`. The controller
 assigns each machine a disjoint half-open range of fixture slots and the publisher
 subset. It reserves the full next batch against all three limits before returning a
-lease valid for at most ten seconds. Use one `meter` per lease and call `take` before
+lease valid for at most ten seconds. A generator seeing an issue time up to 100 ms
+ahead waits once for its clock, then checks issuance and both the previous and
+new expiries before use. A larger offset, early wake or late reply stops the
+generator. No timestamp moves and no reservation is retried.
+Use one `meter` per lease and call `take` before
 each batch. Retire the meter before exchanging its serial, measured usage, lag and
 next request. Replaying an old serial grants nothing. A drain accepts final reports
 without issuing new leases. Status distinguishes reported usage from still-reserved

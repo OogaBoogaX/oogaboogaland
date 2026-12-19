@@ -39,13 +39,27 @@ export function fixtureDriver(controller, rooms, firstLease, micros) {
 
   // Bound all RPC waits to the current slice. If a late upgrade succeeds
   // after cancellation its Room also fences the socket at the lease deadline.
-  async function attach(next, replace) {
-    stage = "lease";
+  async function attach(next, replace, deadline) {
+    stage = "invalid-lease";
     if (ended || next?.run !== run || next.machine !== machine || next.first !== first || next.end !== end ||
-        next.issued > Date.now() || next.first < 0 || next.end > 1000 || next.end <= next.first || next.serial <= (lease?.serial || 0))
+        ![next.issued, next.until, next.serial, first, end].every(Number.isSafeInteger) ||
+        first < 0 || end > 1000 || end <= first || next.serial <= (lease?.serial || 0) ||
+        next.until <= next.issued || next.until - next.issued > 10000)
       throw new Error("Invalid lease");
+    // Controller and generator clocks can briefly disagree after RPC.
+    // Never spend early, shift an expiry or request another reservation.
+    const before = Math.min(deadline, next.until);
+    const ahead = next.issued - Date.now();
+    stage = "early-lease";
+    if (ahead > 100 || next.issued >= before) throw new Error("Lease outside slice");
+    if (ahead > 0) await new Promise(resolve => setTimeout(resolve, ahead));
+    const now = Date.now();
+    if (now < next.issued) throw new Error("Lease not yet valid");
+    stage = "expired-lease";
+    if (ended || now >= before) throw new Error("Expired slice");
     lease = next;
     media.clear();
+    stage = "aborted-lease";
     meter = watchLease(lease);
     const signal = meter.signal;
     if (signal.aborted) throw new Error("Expired lease");
@@ -139,8 +153,9 @@ export function fixtureDriver(controller, rooms, firstLease, micros) {
     busy = true;
     let timeout;
     try {
+      const expiry = (lease || firstLease).until;
       const deadline = new Promise((_, reject) => {
-        timeout = setTimeout(() => reject(new Error("Slice timed out")), Math.max(0, (lease || firstLease).until - Date.now()));
+        timeout = setTimeout(() => reject(new Error("Slice timed out")), Math.max(0, expiry - Date.now()));
       });
       let next = firstLease;
       if (meter) {
@@ -153,7 +168,7 @@ export function fixtureDriver(controller, rooms, firstLease, micros) {
         next = await Promise.race([controller.reserve(request), deadline]);
         if (!next) { fail("reserve-refused"); return false; }
       }
-      await Promise.race([attach(next, replace), deadline]);
+      await Promise.race([attach(next, replace, expiry), deadline]);
       return true;
     } catch (e) {
       fail(e?.overloaded ? "overloaded" : e?.disconnected ? "disconnected" : stage);
