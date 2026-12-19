@@ -71,6 +71,40 @@ export function monitorBudget(minutes, monitors) {
   };
 }
 
+// Track the signed allowance for each home separately. Never average across
+// homes or use a newly opened block as a proxy for actual dispatches.
+export function motionAllowance(limits) {
+  const homes = new Map();
+  return ({ at, used }, until) => {
+    requireProof(Array.isArray(used), "Missing motion usage");
+    for (const row of used) {
+      const { home } = row;
+      requireProof(Number.isInteger(home) && home >= 1 && home <= limits.homes, "Unexpected motion home=" + home);
+      const prior = homes.get(home);
+      const first = prior?.first ?? { ...row, at };
+      const elapsed = at - first.at;
+      for (const key of ["batches", "picks"]) {
+        const value = row[key], cap = limits[key];
+        requireProof(Number.isSafeInteger(value) && value >= (prior?.[key] ?? 0) && value <= cap, "Invalid motion " + key + " home=" + home);
+        if (until > at && elapsed >= 60000) {
+          const forecast = value + Math.ceil((value - first[key]) * (until - at) / elapsed);
+          requireProof(forecast <= cap, "Motion allowance " + key + " home=" + home + " used=" + value +
+            " projected=" + forecast + " limit=" + cap);
+        }
+      }
+      homes.set(home, { ...row, first });
+    }
+  };
+}
+
+export function holdDeadline(start, duration, deadline) {
+  // Keep the controller's ten-second drain margin and room for a last
+  // five-second observation plus ten seconds for the generator drain.
+  const until = start + duration;
+  requireProof(until + 15000 < deadline - 10000, "Hold cannot finish before the plan deadline");
+  return until;
+}
+
 // The line a hazard ends a run with. The operator keeps about 155 characters,
 // so the cause, the home and the age of the earliest fault come first.
 export function stopLine(action, cause, placement) {
@@ -83,7 +117,7 @@ export function stopLine(action, cause, placement) {
 }
 
 export async function runCase(id, file, host) {
-  const { phaseCase } = await import("./phase-cases.mjs");
+  const { phaseCase, phaseLimits } = await import("./phase-cases.mjs");
   const { reserveJob, meter, prepaidMeter, campaignLimits } = await import("./phase-budget.mjs");
   const spec = phaseCase(id);
   const { protocol: p, media: m, budget, evidence } = host;
@@ -106,6 +140,7 @@ export async function runCase(id, file, host) {
     requireProof(budget.policy === undefined || typeof p.generator.tick === "function", "Missing grouped pulse");
   }
   const chargeMonitor = budget.prepaid ? monitorBudget(spec.minutes, budget.monitors) : null;
+  const allowance = budget.prepaid ? motionAllowance(phaseLimits(spec)) : null;
   const job = reserveJob(file, run, budget.maximum, budget.policy);
   const commands = action => pair.map(h => Promise.resolve().then(() => h.controller.command(h.plan.run, action)));
   const machines = fn => all(spec.machines, fn);
@@ -202,7 +237,9 @@ export async function runCase(id, file, host) {
       do {
         const due = samples ? at + 2000 : firstDue;
         const placement = await monitor(reached);
-        if (reached && !until) until = Date.now() + duration;
+        if (reached && !until)
+          until = holdDeadline(Date.now(), duration, Math.min(p.plan.deadline, m.plan.deadline));
+        allowance?.(placement, until);
         if (!reached) {
           requireProof(Date.now() < approach, "Layout never reached");
           reached = placement?.ready === true || !budget.prepaid && samples > 0;

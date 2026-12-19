@@ -668,6 +668,14 @@ A campaign stop records the failing observation, generator, hazard, cost deliver
 
 The runner checks browser assignment, cost and guard receipts, pulses private generators, rotates speakers, checks quiet intervals and drains both controllers. The first sample follows at least 1.6 seconds of playback after the first rotation. Metering and renewal continue on schedule. A lost sample receipt, a decoder failure, a byte counter violation and a changed inventory each stop the case with distinct diagnostics. On uncertainty the controller and guard expiries still apply. Do not provision a grant if any preflight item is missing. Independently validate the wire-rate ceilings and prior spend, including idle objects and storage. The media cohort tests private delivery. Public account sign-in, zone permissions and physical device coverage remain separate.
 
+Before starting the hold, leave time on both plans for its full length,
+the last observation, generator shutdown and the controller's drain margin.
+After one minute of observations for a home, project each counter from
+its own average rate through the rest of the hold. Include units already
+spent during approach. Stop if either projection exceeds that home's
+allowance, retaining its number, the counter, usage, forecast and limit.
+Never pool capacity across homes or shorten the hold.
+
 #### Connect the private Phase B host
 
 Generate the private operations Worker with `phaseBindings` in

@@ -320,6 +320,27 @@ test("regression: a hazard stop names the first fault's home and age, and a faul
   assert.equal(stopLine("drain", "cost-delivery"), "Campaign drain cost-delivery");
 });
 
+test("regression: project both limits per home from the first minute, including approach costs", async () => {
+  const { motionAllowance, holdDeadline } = await import("./phase-b.mjs");
+  const sample = (at, batches, picks) => ({ at, used: [
+    { home: 1, batches: 8, picks: 16 }, { home: 2, batches, picks }
+  ] });
+  const check = () => motionAllowance({ homes: 2, batches: 17152, picks: 81664 });
+  const report = check();
+  report(sample(1000, 52, 64), 901000);
+  report(sample(60999, 1140, 5440), 901000);
+  report(sample(61000, 1192, 5504), 901000);
+  assert.throws(() => report(sample(63000, 1191, 5504), 901000), /Invalid motion batches home=2/);
+  for (const [batches, picks, reason] of [[1252, 5504, "batches"], [1192, 5584, "picks"]]) {
+    const observe = check();
+    observe(sample(1000, 52, 64), 901000);
+    assert.throws(() => observe(sample(61000, batches, picks), 901000),
+      new RegExp("Motion allowance " + reason + " home=2 used="));
+  }
+  assert.equal(holdDeadline(94000, 900000, 1020000), 994000);
+  assert.throws(() => holdDeadline(95000, 900000, 1020000), /Hold cannot finish/);
+});
+
 test("contract: a series review binds the ordered ledger, case expiry and permitted prefix", t => {
   const dir = mkdtempSync(join(tmpdir(), "phase-review-")), ledger = join(dir, "ledger");
   t.after(() => rmSync(dir, { recursive: true }));
