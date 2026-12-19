@@ -58,8 +58,7 @@ async function installGraph(env, snapshot, edges, retired, rotation) {
       zone: p.zone, awaiting: p.awaiting, expiresAt: p.expiresAt
     }));
     const expiresAt = Math.min(...group.map(p => p.expiresAt));
-    const homes = [...new Set(members.filter(p => p.owner === route.owner && home(p.home)).map(p => p.home))];
-    jobs.push(peer(env, route.owner).install({ ...route, homes, epoch, revision, members: group, expiresAt, ok: true }));
+    jobs.push(peer(env, route.owner).install({ ...route, epoch, revision, members: group, expiresAt, ok: true }));
   }
   const installed = await Promise.allSettled(jobs);
   const abort = async () => {
@@ -227,30 +226,9 @@ export class MotionNode extends DurableObject {
   #published = new Map();
   #received = 0;
   #messages = 0;
-  #nextWake = 0;
-  #wakeTimer = null;
 
-  // Only wake subscribed island sockets when fresh movement arrives. Hints
-  // carry no identities or poses, and cannot grant a listener access.
-  #wake() {
-    if (!this.env.ISLAND_ROOMS || !this.#plan?.homes?.length || this.#wakeTimer !== null) return;
-    const wait = this.#nextWake - Date.now();
-    if (wait > 0) {
-      // A final background change arriving near the end of the throttled
-      // interval can be due after the current home polling window ends.
-      this.#wakeTimer = setTimeout(() => {
-        this.#wakeTimer = null;
-        if (this.#plan?.expiresAt > Date.now()) this.#wake();
-      }, wait);
-      return;
-    }
-    this.#nextWake = Date.now() + 800;
-    for (const home of this.#plan.homes) {
-      const stub = this.env.ISLAND_ROOMS.getByName("island:" + home);
-      this.ctx.waitUntil(stub.motionReady(this.#plan.epoch).catch(() => {}));
-    }
-  }
-
+  // Never call back to the homes. Even a notification that returns immediately
+  // can lend its request depth to overlapping RPCs from the receiving Room.
   constructor(ctx, env) {
     super(ctx, env);
     ctx.blockConcurrencyWhile(async () => {
@@ -294,8 +272,6 @@ export class MotionNode extends DurableObject {
   }
 
   #stop() {
-    clearTimeout(this.#wakeTimer);
-    this.#wakeTimer = null;
     this.#plan = null;
     for (const link of this.#outgoing.values()) link.stop();
     this.#outgoing.clear();
@@ -344,7 +320,6 @@ export class MotionNode extends DurableObject {
     }
     this.#received = 0;
     this.#messages = 0;
-    this.#nextWake = 0;
     this.#plan = plan;
   }
 
@@ -398,10 +373,7 @@ export class MotionNode extends DurableObject {
         const reply = this.#view.receive(origin, data, now);
         if (!reply) return server.close(1008, "invalid");
         replies.push(reply);
-        if (!reply.baseline && this.#view.changed(origin).length) {
-          this.#relay(origin, edge.grant);
-          this.#wake();
-        }
+        if (!reply.baseline && this.#view.changed(origin).length) this.#relay(origin, edge.grant);
       }
       this.#received += packets.length;
       this.#messages++;
@@ -427,7 +399,6 @@ export class MotionNode extends DurableObject {
     this.#local.tick(at);
     for (const link of this.#outgoing.values()) if (link.closed) return refuse("resync");
     for (const link of this.#forward.get(this.#plan.owner) || []) link.offer(this.#plan.owner, batch);
-    if (batch.accepted.length) this.#wake();
     for (const p of batch.accepted) this.#published.set(p.id, p);
     return { ok: true, accepted: batch.accepted.length };
   }

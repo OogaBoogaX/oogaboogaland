@@ -274,13 +274,13 @@ a movement transfer. The node skips ranking an unchanged view until a
 delayed pose comes due, a listener moves, a target changes, or a cursor
 requires repair. The membership and lease checks still run on every read.
 
-An optional private `ISLAND_ROOMS` namespace binding to the staging island
-Worker's Room class carries a wake hint on activity, limited to once per
-800 ms per participating home and movement node. A trailing hint covers the
-last change during that window. A relay queues only rows with advancing
-sequences, including during a repair. Duplicate baselines get acknowledged
-without waking quiet Rooms. The epoch has no authority.
-The host can also catch up on the regular renewal. `drained(owner)` reports
+Movement nodes never call a socket home. A callback can cause an overlapping
+call from that home to inherit a deeper request chain. The combined profile
+retains the private `ISLAND_ROOMS` binding for compatibility with older nodes.
+Each occupied home checks for changes through its own alarm every 800 ms
+while idle. Remote poses extend a 1,250 ms burst of reads 75 ms apart.
+A relay queues only rows with advancing sequences, including during repair.
+Duplicate baselines get acknowledged without triggering a new burst. `drained(owner)` reports
 active plans and open or opening links separately. Never infer that a retired
 population has drained simply because nobody is moving.
 

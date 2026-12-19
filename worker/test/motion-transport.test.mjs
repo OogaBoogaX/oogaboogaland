@@ -86,6 +86,20 @@ async function network(t) {
   return { a: await wake(1), b: await wake(2), members, control, pairs, wake, directory, stores };
 }
 
+test("regression: neither publication nor a peer frame calls back into a socket home", async t => {
+  const { control, members, a, b } = await network(t);
+  const callbacks = [];
+  a.env.ISLAND_ROOMS = { getByName(name) { return { async motionReady() { callbacks.push(name); } }; } };
+  a.ctx.waitUntil = b.ctx.waitUntil = () => {};
+  for (const member of members) member.home = member.id;
+  const { epoch } = await control.shared();
+  assert.equal((await control.input(1, epoch, [{ ...members[0], ...at, sequence: 1 }])).accepted, 1);
+  await until(() => a.stats().transport.replies === 1);
+  const result = await control.pickHome(epoch, [{ key: members[1], position: at, ack: 0 }]);
+  assert.equal(result.views[0].rows[0].id, members[0].id);
+  assert.deepEqual(callbacks, []);
+});
+
 test("contract: a rebalanced home checks one revision across owners and still rejects stale listeners", async t => {
   const { control, members, directory } = await network(t);
   const { epoch } = await control.shared();
