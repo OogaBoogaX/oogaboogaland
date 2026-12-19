@@ -493,6 +493,9 @@ test("rule: one durable write covers a full input batch and a cold owner keeps o
   const repeat = wake().input(1, moves, true);
   assert.deepEqual(repeat.accepted, full.accepted);
   assert.equal(repeat.frameWrites, 0);
+  assert.equal(repeat.confirmedPriorWrite, true);
+  assert.equal(full.confirmedPriorWrite, false);
+  assert.equal(stale.confirmedPriorWrite, false);
   for (const patch of [{ session: "another" }, { generation: 2 }, { sequence: 0 }, { yaw: 0.1 }, { x: 7 }])
     assert.deepEqual(wake().input(1, [{ ...moves[0], ...patch }], true).accepted, []);
   assert.equal(writes() - before, 1);

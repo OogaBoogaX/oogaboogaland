@@ -311,7 +311,9 @@ Lease rows still govern admission, freeze and expiry. A cold baseline overlays
 the current frame on the transfer checkpoints. Expiry, replacement and retirement remove
 the matching entries. The private home counters `inputBatches` and `frameWrites`
 count acknowledged nonempty batches and their SQLite frame writes, even on a
-relay resync. They reset on wake and omit lost receipts, lease writes and
+relay resync. An exact copy can confirm the original write while making zero
+new writes. Only the winning receipt reaches the counters. They reset on wake
+and omit lost receipts, lease writes and
 cleanup. Compare them with provider totals before estimating spend.
 Drain before reverting to code that only reads checkpoints.
 Measure write cost and batching before any live use. Do not forward private session fields to the page.

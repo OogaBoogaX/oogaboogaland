@@ -139,7 +139,8 @@ export class MovementOwner extends DurableObject {
       }
       // One durable write regardless of how many coalesced samples arrived.
       if (changed) this.#save(frame);
-      return { ok: true, accepted: [...accepted.values()], frameWrites: changed ? 1 : 0 };
+      return { ok: true, accepted: [...accepted.values()], frameWrites: changed ? 1 : 0,
+        confirmedPriorWrite: !changed && accepted.size > 0 };
     });
   }
 
