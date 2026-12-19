@@ -37,7 +37,7 @@ void main() {
   vEye=inverseBasis*eye/uRadius;
   vec3 ray=normalize(eye-basis*aPos);
   vRay=inverseBasis*ray;
-  gl_Position=uViewProj*vec4(uEye-ray*length(eye),1.);
+  gl_Position=uViewProj*vec4(-ray*length(eye),1.);
 }`;
   const fragment = `#version 300 es
 precision highp float;

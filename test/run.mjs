@@ -58695,6 +58695,26 @@ const qualityFramebufferChecks = async () => {
   })()`, { ...context, countCreated: () => created, countWrites: () => writes, isLive: handle => live.has(handle), liveCount: () => live.size });
   record("quality framebuffer: capped tiers and repeated resizes preserve identical targets, every changed attachment configuration rebuilds and disposal permits fresh restoration", Object.values(r).every(Boolean), JSON.stringify({ ...r, created, deleted, writes }));
 };
+// Regression: Cold Storj's cave stands 2.9 km from its land's origin, and corners multiplied there by a whole view matrix
+// each rounded on their own, so the layers of a face cut through one another. Every shader places its corners from the eye
+// (gl-renderer.js FROM_EYE_GLSL), so a land may stand far out: this reads every module for one that does not.
+const eyeViewChecks = () => {
+  // From the eye, the black hole's sheet along its own ray, the sun's shadow map, or a place on the screen itself.
+  const PLACED = [/^uViewProj \* vec4\(fromEye\(/, /^uViewProj\*vec4\(-ray\*length\(eye\),1\.\)$/, /^uLightViewProj \* world$/, /^vec4\([^*]*(?:\* 2\.0 - 1\.0)?[^*]*\)$/];
+  const problems = file => {
+    const source = readFileSync(join(root, "src/js", file), "utf8"), found = [];
+    const line = at => source.slice(0, at).split("\n").length, report = (at, what) => found.push(`src/js/${file}:${line(at)} ${what}`);
+    for (const m of source.matchAll(/gl_Position\s*=\s*([^;]+);/g)) if (!PLACED.some(form => form.test(m[1]))) report(m.index, `gl_Position = ${m[1]}`);
+    for (const m of source.matchAll(/\buViewProj\s*\*\s*([^;]+);/g)) if (!/^vec4\((?:fromEye\(|e[ab], 1\.0\)|-ray\*length\(eye\))/.test(m[1])) report(m.index, `uViewProj * ${m[1]}`);
+    // One helper uploads the matrix and its eye together, and only a view from the eye goes through it.
+    for (const m of source.matchAll(/\bu\.uViewProj\b/g)) if (!source.slice(0, m.index).endsWith("gl.uniformMatrix4fv(program.")) report(m.index, "uploads uViewProj without applyView");
+    for (const m of source.matchAll(/\bapplyView\(\w+(?:\.\w+)?, ([^;]+)\);/g)) if (/\b(?:viewProj|mirrorViewProj)\b/.test(m[1])) report(m.index, `applyView with ${m[1]}`);
+    if (!["gl-renderer.js", "island-view.js"].includes(file)) for (const m of source.matchAll(/getContext\(\s*["'`](?:webgl|experimental-webgl|webgpu)/g)) report(m.index, "draws 3D outside gl-renderer.js");
+    return found;
+  };
+  const found = readdirSync(join(root, "src/js")).filter(file => file.endsWith(".js")).flatMap(problems);
+  record("steady far lands: every shader places its corners from the eye (gl-renderer.js fromEye), never by a world position", !found.length, found.join("; "));
+};
 const tileGpuChecks = async () => {
   const source = await readFile(new URL("../src/js/gl-renderer.js", import.meta.url), "utf8");
   const helper = source.slice(source.indexOf("  const APPLE_SILICON ="), source.indexOf("  const isSupported ="));
@@ -59010,6 +59030,11 @@ const raceRigChecks = async () => {
   // recover every previous byte, including the opt-in material paths below.
   const [vertex, fragment] = context.window.__ordinaryRigProof;
   const untagged = vertex.replace("aParams.w != 2.0 && ", "");
+  // The vertex shader, re-baselined on purpose: it places its corners from the eye (gl-renderer.js FROM_EYE_GLSL; was
+  // f5b794a0). Placing them from the world's origin again must recover every previous byte.
+  const fromOrigin = untagged.replace(/\n\nuniform mat4 uViewProj;\nvec3 fromEye\([\s\S]*?\n\}/, "")
+    .replace("uniform mat4 uLightViewProj;", "uniform mat4 uViewProj;\n$&").replace("  vec3 rest = w.xyz;\n", "")
+    .replace("uViewProj * vec4(fromEye(m, pos) + (w.xyz - rest), 1.0)", "uViewProj * w");
   const withoutFill = fragment.replace(/  \/\/ Lift weak light on bodies[^\n]*\n  \/\/ full darkness[^\n]*\n  if \(vParams\.w > 1\.5 && vParams\.z < 5\.5\) \{\n[^\n]*\n[^\n]*\n  \}\n/, "");
   const withoutMarblePath = withoutFill
     .replace(/  \/\/ Cut-out code keeps only its ink\.\n[^\n]*\n/, "")
@@ -59018,10 +59043,10 @@ const raceRigChecks = async () => {
     .replace(/uniform bool uQuartzSkin;\n[\s\S]*?(?=\/\/ Solid ice seen from outside)/, "")
     .replace(/  if \(uQuartzSkin\) \{\n[\s\S]*?\n  \}\n/, "");
   record("race rig strategy: ordinary mesh, fragment and shadow shader bytes retain the pre-rig fast path",
-    ordinaryHashes[0] === "f5b794a09f3c7760ed2431ebea3e56a9ac154dbc90e4f0a50ed71f79733aeeba" &&
+    ordinaryHashes[0] === "daff0d80a55044dd14aadae59b070c2a79b277acf56516c5f630fd17469bd4cb" &&
     ordinaryHashes[1] === "44c7dcddd21a005837605c87b333a098cb5a5afdaf05a2d0131b3c389b5f0e92" &&
     ordinaryHashes[2] === expectedOrdinaryHashes[2] &&
-    createHash("sha256").update(untagged).digest("hex") === expectedOrdinaryHashes[0] &&
+    createHash("sha256").update(fromOrigin).digest("hex") === expectedOrdinaryHashes[0] &&
     createHash("sha256").update(withoutFill).digest("hex") === expectedOrdinaryHashes[1] &&
     createHash("sha256").update(withoutQuartz).digest("hex") === "05366f5a3f225125028de5c1e8e8d166852510a308df04104d5a7f5effbda76f", JSON.stringify(ordinaryHashes));
   // Remove only the gallery additions from the pre-quartz fragment. Both snapshots include the vault materials.
@@ -59675,7 +59700,7 @@ this.rigProgramsReady = rigProgramsReady; this.collectForRender = collectForRend
 // pins markers on the derived bytes, and demands init-time throws naming the pattern on drift.
 const shaderDerivationProof = async () => {
   const source = await readFile(join(root, "src/js/gl-renderer.js"), "utf8");
-  const block = source.slice(source.indexOf("  const VIEW_DIRECTION_GLSL"), source.indexOf("  const LINE_VS"));
+  const block = source.slice(source.indexOf("  const FROM_EYE_GLSL"), source.indexOf("  const LINE_VS"));
   const context = { window: {}, BL: { dsbWater: { shader: "<<STUB>>" } } };
   runInNewContext(`window.OUT = (() => { ${block} return { v: ORDINARY_MESH_VS, f: ORDINARY_MESH_FS, sh: ORDINARY_SHADOW_VS }; })();`, context);
   const out = context.window.OUT;
@@ -60154,7 +60179,7 @@ const studioVideoSecurityProof = async () => {
     createTexture:()=>++texture,deleteTexture:()=>calls.deletes++,generateMipmap:()=>calls.mipmaps++,uniform1i:(key,value)=>{if(key==="ready")calls.ready.push(value);},
     drawArraysInstanced:(...args)=>{calls.draws++;calls.arrays.push(args);},drawElementsInstanced:(...args)=>{calls.draws++;calls.elements.push(args);},
     texImage2D:()=>{calls.uploads++;if(failure)throw Object.assign(Error("synthetic upload failure"),{name:failure});},texSubImage2D:()=>{calls.uploads++;if(failure)throw Object.assign(Error("synthetic update failure"),{name:failure});}};
-  const context={gl,programs:{image:{prog:"image",u:{uReady:"ready"}},mesh:{prog:"mesh"}},res:{matrixTexture:"fallback"},viewProj:[],mirrorViewProj:[],applyCutaway:noop,cutawayMaxY:1e6};
+  const context={gl,programs:{image:{prog:"image",u:{uReady:"ready"}},mesh:{prog:"mesh"}},res:{matrixTexture:"fallback"},eyeViewProj:[],mirrorEyeViewProj:[],pictureEye:null,mirrorEye:null,applyView:noop,applyCutaway:noop,cutawayMaxY:1e6};
   runInNewContext("let imageTextures=0,blendPass=false,pictureDim=1,pictureFog=false,fogVeil=0;const countDraw=()=>{};"+source.slice(partStart,partEnd)+source.slice(start,end)+";globalThis.draw=(rec,count,cameraPass)=>drawImageSurface(rec,count,cameraPass,programs.mesh);globalThis.partDraw=drawPart;globalThis.textures=()=>imageTextures;globalThis.resetTextureCount=()=>{imageTextures=0;};",context);
   let image={readyState:2,seeking:false,videoWidth:320,videoHeight:180,currentTime:0,currentSrc:"file:///synthetic.mp4"};const surface={dynamic:true,asset:{load:()=>image},rect:[0,0,7,3.5]},rec={geometry:{imageSurface:surface},mesh:{vao:{},count:6}};
   context.draw(rec,1,true);const fallback=rec.imageTexture===null&&context.textures()===0&&calls.deletes===1&&calls.draws===1&&calls.ready.at(-1)===0&&surface.mediaErrorCode==="video-security";
@@ -64058,6 +64083,7 @@ record("character visibility source bakes: ownership wrappers share exact immuta
   await raceRigChecks();
   meshIndexChecks();
   await qualityFramebufferChecks();
+  eyeViewChecks();
   await tileGpuChecks();
   await hubScratchChecks();
   const north = await northTrajectoryProof();

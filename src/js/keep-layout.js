@@ -659,12 +659,10 @@
       ? GALLEON.ports.map((a) => [a * s, side * (galleonHalf(a) - 1.5) * s, GALLEON.portY * s, GALLEON.gun * s])
       : G.at.map((a) => [a * s, side * (longshipHalf(a) - 1.1 * G.size) * s, (LONGSHIP.deck + G.lift + 0.78 * G.size) * s, G.size * s]));
     ship.helm = galleon ? { a: GALLEON.helm * s, y: GALLEON.quarter.top * s } : { a: LONGSHIP.helm * s, y: LONGSHIP.deck * s };
-    // Where she is mended when she is hurt (scene-keep.js `REPAIR`): places about her deck, each [along, across, the
-    // deck's height over the waterline there], more on a bigger ship. A longship's stand at her bow, forward of her
-    // guns, so a ring's reach never meets a gunner's (`SHIP_GUN.reach`); the galleon's guns are below, on her gun deck.
-    ship.mend = (galleon ? [[18, 0], [7, 3.6], [1, -3.8], [-12.5, 3.4], [-16, -3.2], [-23, 0]] : s < 0.2 ? [[30, 0]] : [[31, 3.5], [31, -3.5]])
-      .map(([a, c]) => [a * s, c * s, (galleon ? galleonTop(a, c) : longshipTop(a, c)) * s]);
   };
+  /** The height of ship `g`'s deck over the waterline at (along `a`, across `c`) in her own frame, in metres: where a
+   * mending ring stands where she was hit (scene-keep.js `hurtAt`). */
+  const deckHeight = (g, a, c) => (g.kind === "galleon" ? galleonTop(a / g.scale, c / g.scale) : longshipTop(a / g.scale, c / g.scale)) * g.scale;
   for (const ship of SHIPS) fitShip(ship);
   // The visitors' own ships (scene-keep.js `spawnShip`), each made from a stand's measures (`makeInstance`) and kept
   // here by the scene while its page shows it, so a body stands on her deck and the boat keeps off her as off any
@@ -2344,7 +2342,7 @@
     return true;
   };
 
-  BL.keepLayout = { dockDist, GALLERY, GALLERIES, galleryAt, galleryAir, galleryExit, galleryAngle, wellAt, wellPlace, TURRET, TURRETS, LADDERS, turretAt, turretDeck, LANE, CANDLES, EDGE, inLane, BANNERS, CZ, CASTLE, KEEP, BALCONY, TORCHES, HUNG, balconyAt, balconyClear, balconyBlocks, inKeep, archTop, arcadeTop, arcadeAt, arcadeClear, MOAT, GATE, YARD, TOWER_DOORS, inYard, LEAF, ABUTMENT, COURT, STAIRS, QUAY, ISLET, DOCK, ISLET_PATH, FERRY, LONGSHIP, longshipHalf, longshipSheer, SHIP, SHIPS, INSTANCES, PARKED, makeInstance, shipHalf, shipTop, shipLevels, shipCeiling, inGunDeck, inHatch, hatchFloor, LEVELS, hullClear, navigable, ARCH, ARRIVE, CITADEL_ARCH, CITADEL_ARRIVE, archCross, STATUES, KNIGHT, GUARDS, CRYSTAL, LEVEL_SIGN, BOUNDS, TERRAIN, BLOCKS, LANTERNS, ISLET_TORCHES,
+  BL.keepLayout = { dockDist, GALLERY, GALLERIES, galleryAt, galleryAir, galleryExit, galleryAngle, wellAt, wellPlace, TURRET, TURRETS, LADDERS, turretAt, turretDeck, LANE, CANDLES, EDGE, inLane, BANNERS, CZ, CASTLE, KEEP, BALCONY, TORCHES, HUNG, balconyAt, balconyClear, balconyBlocks, inKeep, archTop, arcadeTop, arcadeAt, arcadeClear, MOAT, GATE, YARD, TOWER_DOORS, inYard, LEAF, ABUTMENT, COURT, STAIRS, QUAY, ISLET, DOCK, ISLET_PATH, FERRY, LONGSHIP, longshipHalf, deckHeight, longshipSheer, SHIP, SHIPS, INSTANCES, PARKED, makeInstance, shipHalf, shipTop, shipLevels, shipCeiling, inGunDeck, inHatch, hatchFloor, LEVELS, hullClear, navigable, ARCH, ARRIVE, CITADEL_ARCH, CITADEL_ARRIVE, archCross, STATUES, KNIGHT, GUARDS, CRYSTAL, LEVEL_SIGN, BOUNDS, TERRAIN, BLOCKS, LANTERNS, ISLET_TORCHES,
     SEA, ISLAND, STEP, LOW, TERRAIN_UNIT,
     wanderOut, inCourtyard, courtyardRoute, WEST, westArchTop, fold, ARMORY, SHIPWARS, WEST_BRIDGE, WEST_STAIR, bridgeY, bridgeSoffit, westStairY, wayY, westAt, westHit, SHIPYARD, HALL, HALLS, WRIGHT, hallAt, hallRoof, SEATS, GALLEON, galleonHalf, galleonTop, galleonSheer, shipyardDeck,
     hash2, noise, smooth, moatDist, playDist, heightAt, standable, coastDist, isletDist, onIsletPath, stairsAt, deckAt, nearDock, parapetAt, seaAt, terrainTop, landTop, OUTPOST, OUTPOST_KEEP, outpostDist, outpostHeight, outpostArm, nearOutpost, outpostWall, outpostTowerTop, outpostKeepTop, spanY, spanSoffit, FUD, fudDist, fudPeak, fudSolid, fudChannel, fudHeight, fudMouth, SHARDS, shardsDist, shardsHeight, onShardsWay, shardsTrench, inShardsNotch, VOLCANO, volcanoDist, volcanoHeight, onVolcanoCourt, inVolcanoMouth, lavaStream, lavaAt, caveAt, mouthArch, bigBtcAt, bigBtcHit, bigBtcWalkY, bigBtcSoffit, wallPlace, STORJ, storjHeight, storjPath, storjSpires, storjLand, storjCoast, storjCaveAt, inStorjMouth, storjArch, storjArm, storjTread, storjClimb, storjBigDie, storjGate, storjDoorArch, storjDoorAt, inWard, wardTop, waterAt, supportAt, inBounds, walkClear, flyClear };

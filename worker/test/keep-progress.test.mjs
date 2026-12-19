@@ -158,6 +158,23 @@ test("rule: the Keep hands on each player's ship, weapon and attacks, checked, a
   assert.deepEqual(game.state().ships, [], "sunk or put away, she is gone");
 });
 
+test("contract: the Keep hands on where each ship was struck and where each player stands aboard her, checked", () => {
+  const game = keep.create(), a = { id: 1, display: "Ann" }, b = { id: 2, display: "Bo" };
+  const hurt = keep.parse({ t: "ship", k: "small", x: 10, z: 0, yaw: 0, v: 0, hp: 1, sink: -1, helm: 1, dm: [3.456, -1, 1, -9, 2, 1] });
+  assert.deepEqual(hurt.dm, [3.46, -1, 1, -9, 2, 1], "each ring her place and the points lost there");
+  assert.deepEqual(game.message(a, hurt).relay.dm, [3.46, -1, 1, -9, 2, 1]);
+  for (const dm of [[1, 2], [1, 2, 0], [1, 2, 1.5], [1, "x", 1], Array.from({ length: 27 }, () => 1)])
+    assert.equal(keep.parse({ t: "ship", k: "small", x: 10, z: 0, yaw: 0, v: 0, hp: 1, sink: -1, dm }).dm, undefined, "a ring list that cannot be read is none");
+  assert.deepEqual(game.message(b, keep.parse({ t: "mend", o: 1, k: "small", n: 1, i: 1 })), { relay: { t: "mend", o: 1, k: "small", n: 1, i: 1 } }, "a crewmate's point says the ring it was mended at");
+  assert.equal(keep.parse({ t: "mend", o: 1, k: "small", n: 1, i: 8 }).i, undefined, "no such ring");
+  assert.deepEqual(game.message(b, keep.parse({ t: "deck", o: 1, k: "small", a: 2.5, c: -0.4, y: 1.1, ry: 0.3 })), { relay: { t: "deck", o: 1, k: "small", a: 2.5, c: -0.4, y: 1.1, ry: 0.3 } });
+  assert.deepEqual(game.message(b, keep.parse({ t: "deck", s: 3, a: 1, c: 0, y: 1, ry: 0 })), { relay: { t: "deck", s: 3, a: 1, c: 0, y: 1, ry: 0 } }, "aboard a ShipWars ship, by her number");
+  assert.deepEqual(game.message(b, keep.parse({ t: "deck", off: 1 })), { relay: { t: "deck", off: true } });
+  assert.equal(keep.parse({ t: "deck", o: 1, k: "row", a: 0, c: 0, y: 0, ry: 0 }), null, "nobody walks a rowboat's deck");
+  assert.equal(keep.parse({ t: "deck", o: 1, k: "small", a: "bow", c: 0, y: 0, ry: 0 }), null);
+  assert.equal(keep.parse({ t: "deck", a: 0, c: 0, y: 0, ry: 0 }), null, "aboard no ship at all");
+});
+
 test("rule: one ship and one rowboat a player, kept an hour past their last use and through a restart, and a gun manned by one player alone", () => {
   const game = keep.create(), a = { id: 1, display: "Ann" }, b = { id: 2, display: "Bo" }, c = { id: 3 };
   let now = 1e9;

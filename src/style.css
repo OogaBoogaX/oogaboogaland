@@ -19318,9 +19318,10 @@ body[data-ui="next"] :is(.modal-close:not(.board-filter), .sound-mixer-close, .n
 }
 
 /* Valhodl's menu runs along the foot of the view on a wide screen, so the bottom stack (its messages, the Space
-   action, the boat's hull and the helm) stands over it rather than under it. */
+   action, the boat's hull and the helm) stands over it rather than under it: while that menu shows, on foot or at a
+   helm (the sailing column at the right, the other `.keep-side`, is always hidden while it shows, so it is no test). */
 @media (min-width: 721px) {
-  body:is([data-active-scene="keep"], [data-active-scene="keephalls"]):not(:has(.keep-side[hidden])) .bottom-hud {
+  body:is([data-active-scene="keep"], [data-active-scene="keephalls"]):has(.keep-side:not(.keep-sail-side):not([hidden])) .bottom-hud {
     bottom: calc(132px + var(--safe-bottom));
   }
 }
