@@ -228,6 +228,11 @@ no pet. The size slider runs from 50 to 150 percent. The account stores a shared
 choice as `{ item: "custom", version: null, species: "bearded-dragon", size: 100 }`.
 The crocodile uses `"crocodile"`. Existing size-only choices still size the native pet.
 
+The Pet editor explains what **P** does at the selected size. At 79% or
+larger, a crocodile can carry its Ooga. **Shift+P** keeps the Ooga standing
+while you drive the pet. See [Ride a pet](make-your-ooga.md#ride-a-pet)
+for the controls and how to fit a custom pet.
+
 Both reptiles walk on the shared articulated gait. With a jetpack equipped, the
 crocodile gets its own pack. The bearded dragon hops onto the head or hat and stands
 still facing forward, opposite the leaf on the apple head, with its tail hanging

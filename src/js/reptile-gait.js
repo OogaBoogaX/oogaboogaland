@@ -74,11 +74,21 @@
   // Intersect two spheres at the ankle and hip. The authored elbow/knee chooses the bend plane.
   const solve = (rig, leg, x, y, z) => {
     const a = leg.knee.position, b = leg.foot.position, la = leg.la, lb = leg.lb;
+    if (rig.sprawl) {
+      // A turn or a sideways step can carry the hip past a planted ankle. Keep
+      // the foot outboard in the moving girdle's frame and shorten the stride
+      // before the leg straightens and the elbow flips beneath the belly.
+      const side = Math.sign(a.x), reach = (la + lb) * .97;
+      x = side * clamp(side * x, Math.abs(a.x), Math.abs(a.x + b.x) * 1.12);
+      const fore = Math.sqrt(Math.max(0, reach*reach - x*x - y*y));
+      z = clamp(z, -fore, fore);
+    }
     const radius = Math.max(1e-6, Math.hypot(x, y, z)), d = clamp(radius, Math.abs(la - lb) + 1e-5, la + lb - 1e-5);
     x /= radius; y /= radius; z /= radius;
     const along = (d*d + la*la - lb*lb) / (2*d), bend = Math.sqrt(Math.max(0, la*la - along*along));
-    const dot = a.x*x + a.y*y + a.z*z;
-    let px = a.x - dot*x, py = a.y - dot*y, pz = a.z - dot*z;
+    const outward = rig.sprawl ? 1.6 * a.x : a.x;
+    const dot = outward*x + a.y*y + a.z*z;
+    let px = outward - dot*x, py = a.y - dot*y, pz = a.z - dot*z;
     if (Math.hypot(px, py, pz) < 1e-6) {
       if (Math.abs(y) < 0.9) { px = -z; py = 0; pz = x; }
       else { px = 0; py = -z; pz = y; }
@@ -117,6 +127,7 @@
   const pose = (cave, distance, dt) => {
     const pet = cave.pet, rig = pet.reptile, node = pet.node, scale = node.scale;
     const run = pet.runMix, large = node.petSize === "large", h = pet.heading;
+    rig.sprawl = large && !!rig.spine;
     const sh = Math.sin(h), ch = Math.cos(h), floor = cave.baseY + pet.feet + pet.lift;
     const reach = rig.legs[0].la + rig.legs[0].lb;
     const stride = reach * (1.30 + 0.40 * run), turn = rig.warm ? Math.atan2(Math.sin(h-rig.heading), Math.cos(h-rig.heading)) : 0;

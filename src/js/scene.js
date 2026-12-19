@@ -49,6 +49,11 @@
     // A node carrying a quaternion turns by it instead of its Euler rotation
     if (node.quaternion) mat4.fromTQS(node.local, node.position, node.quaternion, node.scale);
     else mat4.fromTRS(node.local, node.position, node.rotation, node.scale);
+    // A rider follows the animated saddle while its collision and presence stay at ground level.
+    const offset = node.poseOffset;
+    if (offset) {
+      node.local[12] += offset.x; node.local[13] += offset.y; node.local[14] += offset.z;
+    }
     // A body pose turns both the part and its pivot in the parent's frame.
     // It must not change the authored gait or the character's facing direction.
     if (node.poseYaw) {
