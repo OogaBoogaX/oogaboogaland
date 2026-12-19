@@ -537,7 +537,7 @@
     addChild(root, body, createNode({ geometry: FL.mast() }), inner, createNode({ geometry: FL.fittings() }), lit,
       ...wheels, carriage, ...links, steering, stick, needle, speedo, beacon, button, cover, key, screen, ...doors, ...decals.body.map(picture));
     const sn = Math.sin(turn), cs = Math.cos(turn), [, sy, sz] = P.seat.map((v) => v * FL.SCALE);
-    const seat = { appleForward: .625, appleLift: .28, frontClearance: .4, grip: { x: .24, y: .213, z: .775 }, counterHeight: sy + FL.CUSHION * FL.SCALE + .21, x: x + sz * sn, y: sy + FL.CUSHION * FL.SCALE, z: z + sz * cs, ry: turn + Math.PI, floor: 0, sitter: null, walkAt: { x: 0, z: 0 } };
+    const seat = { footFloor: P.floor * FL.SCALE, appleForward: .625, appleLift: .28, frontClearance: .4, grip: { x: .24, y: .213, z: .775 }, counterHeight: sy + FL.CUSHION * FL.SCALE + .21, x: x + sz * sn, y: sy + FL.CUSHION * FL.SCALE, z: z + sz * cs, ry: turn + Math.PI, floor: 0, sitter: null, walkAt: { x: 0, z: 0 } };
     const f = { root, body, cushion, wheels, inner, carriage, links, lift: 0, liftTo: -1, lifting: false, stick, needle, speedo, steering, helm, steer: 0, speed: 0, side: 1, getInZ: 0, beacon, button, cover, doors, key, screen, lit, seat, x, z, sn, cs, buttonY: P.button[1], pressT: -1, on: false, startT: -1, keyTo: 0, sweep: 0 };
     // Space in the seat starts it; running, Space gets out (and switches it off) beside the cab wherever it stands.
     seat.act = () => {

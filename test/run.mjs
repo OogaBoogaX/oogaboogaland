@@ -55369,6 +55369,112 @@ const frameV2Checks = BL => {
     record("Body Frame V2: a live revision keeps the thigh joined to the new knee through walking, sitting and running " + traits.name,
       swapped && lap && joined() && other.parts.legR.skins.stand === standing);
   }
+  {
+    // Rule: extending the apple moves the hip by exactly the extra leg length. A turn mid-growth,
+    // a seat and a return to the original length must leave another copy of that build untouched.
+    const small = { ...BL.characters.traitsFor("frame-check-legs"), frame: 2, height: .74 };
+    const actor = BL.models.caveman(small), copy = BL.models.caveman(small), p = actor.parts;
+    const original = p.legR.skins, hip = actor.hip, knee = p.shinR.position.y;
+    actor.baseY = hip;
+    actor.camp = { seat: null };
+    const socket = p.legR.position.y;
+    // Regression: long strides pulled the hip out of the body by up to 26 cm.
+    const ankles = { L: [], R: [] };
+    const clearSole = side => {
+      for (const shoe of [p["foot" + side], p["toes" + side]]) {
+        const m = shoe.world, verts = shoe.geometry.verts;
+        for (let j = 0; j < verts.length; j += 3) {
+          if (!(m[1] * verts[j] + m[5] * verts[j + 1] + m[9] * verts[j + 2] + m[13] >= -1e-5)) return false;
+        }
+      }
+      return true;
+    };
+    const attached = (track = false) => {
+      for (const mix of [0, .5, 1]) for (let i = 0; i < 48; i++) {
+        poseGait(actor, GAIT.walk, i * Math.PI / 24, mix);
+        BL.scene.updateWorld(actor.root);
+        for (const side of ["R", "L"]) {
+          const leg = p["leg" + side], shin = p["shin" + side], v = leg.geometry.verts;
+          if (track && !mix) ankles[side].push(p["foot" + side].world[14] - leg.world[14]);
+          let seam = Infinity;
+          for (let j = 1; j < v.length; j += 3) seam = Math.min(seam, v[j]);
+          if (leg.position.y !== socket || Math.abs(seam - shin.position.y) > 1e-6) return false;
+          if (!clearSole(side)) return false;
+        }
+      }
+      poseGait(actor, GAIT.stand);
+      return true;
+    };
+    BL.appleLegs.start(actor, true);
+    BL.appleLegs.step(actor, .4);
+    const half = actor.hip, growing = attached();
+    BL.appleLegs.start(actor, false);
+    BL.appleLegs.step(actor, .15);
+    const reversing = hip < actor.hip && actor.hip < half;
+    BL.appleLegs.start(actor, true);
+    BL.appleLegs.step(actor, 1);
+    const extendedStride = attached(true);
+    record("Body Frame V2: changing length keeps both hips and knees joined and walking and running shoes above ground",
+      growing && extendedStride && Math.abs(actor.root.position.y + BL.appleLegs.eyeOffset(actor) - 1.71) < 1e-6);
+    // Regression: the extended shoes went through the ground beside the crocodile.
+    actor.pet = { node: BL.scene.createNode(), lift: -actor.baseY };
+    actor.root.poseOffset = { x: 0, y: .65 - actor.baseY, z: 0 };
+    BL.crew.poseRider(actor, 1, 1, 1, 0, 0, 0);
+    BL.scene.updateWorld(actor.root);
+    record("Body Frame V2: both extended shoes clear the floor beside a low saddle", clearSole("L") && clearSole("R"));
+    actor.root.poseOffset = actor.pet = null;
+    poseGait(actor, GAIT.stand);
+    // Regression: at toe-off a long shoe snapped backwards by a fifth of its whole
+    // travel in one of 48 samples. Include the wrap from the last pose to the first.
+    const smoothStep = path => {
+      const span = Math.max(...path) - Math.min(...path);
+      const steps = path.map((z, i) => z - path[(i + path.length - 1) % path.length]);
+      const turns = steps.filter((dz, i) => dz * steps[(i + steps.length - 1) % steps.length] < 0);
+      return turns.length === 2 && steps.every(dz => Math.abs(dz) < span / 8);
+    };
+    record("Body Frame V2: each extended walking shoe sweeps back and forward once without flicking at toe-off",
+      smoothStep(ankles.L) && smoothStep(ankles.R), JSON.stringify(ankles));
+    let sole = Infinity;
+    const v = p.legR.geometry.verts;
+    for (let i = 1; i < v.length; i += 3) sole = Math.min(sole, v[i] + actor.root.position.y);
+    p.legR.seatHeight = .44;
+    BL.bodyFrameV2.poseSeatedLegs(p, "seated");
+    const bent = p.shinR.visible && p.shinR.rotation.x > 0 && p.kneeR.every(b => b.visible);
+    BL.bodyFrameV2.poseSeatedLegs(p, "stand");
+    // Regression: the lounge kept the table booster and bent the shins below the floor.
+    const poker = BL.pokerModels;
+    poker.sitPose(actor, true);
+    const lounge = p.legR.seatHeight, angle = p.shinR.rotation.x;
+    poker.standPose(actor);
+    poker.sitPose(actor);
+    const raised = p.legR.seatHeight > lounge;
+    poker.standPose(actor);
+    poker.sitPose(actor, true);
+    record("Body Frame V2: leaving a boosted poker table restores the lounge knee bend",
+      raised && p.legR.seatHeight === lounge && p.shinR.rotation.x === angle);
+    poker.standPose(actor);
+    BL.appleLegs.set(actor, false);
+    record("Body Frame V2: reverse extension, keep the soles down, bend for a chair and recover the original joints",
+      reversing && Math.abs(sole) < 1e-5 && bent && actor.hip === hip && Math.abs(actor.root.position.y - hip) < 1e-6 &&
+      p.legR.skins === original && copy.parts.legR.skins.stand === original.stand && p.shinR.position.y === knee && !p.shinR.visible);
+    // Contract: arrival takes the current form, a later change can reverse before it lands,
+    // and a hit test never changes the drawing or follows the lifted body.
+    copy.baseY = copy.hip;
+    const rootPick = Object.create(copy.root), legPick = Object.create(copy.parts.legR), L = BL.appleLegs;
+    const unchanged = () => {
+      const at = copy.root.position.y;
+      L.pickPart(copy, copy.root, rootPick);
+      L.pickPart(copy, copy.parts.legR, legPick);
+      return Math.abs(rootPick.position.y - hip) < 1e-6 && at === copy.root.position.y && legPick.geometry === original.stand;
+    };
+    L.remote(copy, true, false, .01);
+    const arrived = !copy.legDirection && copy.hip > half && unchanged();
+    L.remote(copy, false, false, .4);
+    const returning = !L.extended(copy) && Math.abs(copy.hip - half) < 1e-6 && unchanged();
+    L.remote(copy, true, false, .1);
+    record("Body Frame V2: remote legs arrive settled, reverse on cue and keep ordinary combat contacts",
+      arrived && returning && L.extended(copy) && copy.hip > half && unchanged());
+  }
   // Simulate a prior release with a stale shared mesh, then a character-authored replacement.
   const name = "frame-check-bake", traits = BL.characters.traitsFor(name);
   const template = BL.models.templateFor(traits), standard = template.skins.gun.default;

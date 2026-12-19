@@ -1459,7 +1459,8 @@
     // The chair itself is a loose prop (buildProps), sat in only while it stands where it belongs.
     const chairRy = CHAIR.ry;
     // Its stand-up spot is clear of it for the roster's widest body.
-    seat(CHAIR.x + Math.sin(chairRy) * 0.04, CHAIR.z + Math.cos(chairRy) * 0.04, CHAIR.top, chairRy, 1.1, false).frontClearance = .155;
+    const timber = seat(CHAIR.x + Math.sin(chairRy) * 0.04, CHAIR.z + Math.cos(chairRy) * 0.04, CHAIR.top, chairRy, 1.1, false);
+    timber.frontClearance = .155; timber.seatFront = .22;
     const pit = createNode({ geometry: hubModels.firepit(), position: { x: FIRE.x, y: 0, z: FIRE.z } });
     addChild(root, pit);
     blocks.push({ x: FIRE.x, z: FIRE.z, r: FIRE.r });

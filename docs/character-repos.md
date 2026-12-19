@@ -51,8 +51,11 @@ agent sets one up is section 10 of [make-your-ooga.md](make-your-ooga.md).
     the gzip stored in D1 and sends plain JSON, leaving transport compression to the edge. The older
     `/api/characters/published/<digest>` path stays for tabs that were already open. The room's
     `charactersPublished` tells every live page of a change.
-- `src/js/character-live.js`: a page whose Worker reads repositories reads the list once and the room's notices after,
-  fetches a revision it lacks by digest, checks it with the same validator and puts it in the registry. A portable
+- `src/js/character-live.js`: when the Worker reads repositories, the page reads the cast list at startup and listens
+  for changes from the room. It fetches missing revisions by digest. If a list or revision read fails, the page
+  tries again after each delay in `RETRY_MS`. A newer revision or a withdrawal stops retries for the old file.
+  The page checks each file with the same validator as the Worker and puts it in the registry if it passes.
+  A failed character check ends the attempt without a retry. A portable
   single-file build embeds its baked looks. A hosted build starts with the coded look and loads the baked copy from
   its own `/art/` directory; its digest is recorded only when applied. An already shown Ooga takes the new look even
   if no live service has started. The visitor's own Ooga and every other player's are rebuilt in place on their next

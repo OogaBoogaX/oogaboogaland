@@ -182,6 +182,28 @@ changes. Try a normal approach, action and exit as well as any direct preview.
 | Proof of Work-out bike and rower, hangar forklift | Watch the full pedal turn or rowing stroke from the side. Check both hands at the farthest reach, both feet at the closest point and the view past the wheel while moving. |
 | Rowboat, ship’s wheel, tower cannon, ship gun and arcade rail | Check movement with the seat, aiming over nearby obstacles and where the feet land on exit. |
 
+**Try both lengths on the articulated apple.** Press C in the studio, hub or
+lab. The standing eye reaches 1.71 m, about 12 cm below a six-foot crown.
+Walk, sprint and reverse the growth in first person. The view should follow
+the eyes through the change and stay at chair height if you toggle while
+seated. Check the hip joints from the side and watch the shoes roll from
+heel to toe. Mount a crocodile and check both soles beside the saddle
+through the hop on and off. Reduced motion switches lengths immediately.
+Press again to shorten the legs. The choice lasts for the page. A bed,
+chaise or hammock folds the legs away until the Ooga gets up.
+
+**Fit the knees to the seat.** For a static chair, set `seatFront` to the
+distance in metres from its anchor to the front edge. The crew checks
+both V2 seated skins below the cushion and leaves a centimetre in front.
+The extended apple bends its articulated legs to the floor, using
+`footFloor` when the footwell and exit have different heights. Keep
+moving seats aligned with their controls. Check full extension beside
+the table rail, then stand and walk to catch a stale ankle or knee.
+
+Thanks to @stacktoshi for identifying the shared knee-bend path in
+[#1172](https://github.com/OogaBoogaX/oogaboogaland/pull/1172). Its
+poker and chess work can call the same V2 seated pose.
+
 **Separate seat depth from eye height.** If the shoes disappear into a deep
 chair, inspect the hip’s distance from the front edge first. A short
 character’s feet can dangle naturally. If the table hides the face, compare
