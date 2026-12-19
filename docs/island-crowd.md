@@ -675,10 +675,17 @@ the last totals, sample count, longest interval and drain cause. A truncated wor
 is not evidence of a successful capacity run.
 
 Each accepted observation also updates the independent guard before the controller
-confirms it. A private operations consumer can read `alerts(run)` from the guard stub
+confirms it. If the write reply is pending after one second, the controller may check
+the same guard once through a fresh stub. Only a live receipt matching run, timestamp,
+spent and tail exactly can confirm the reading. The check never submits another
+observation or extends the original three-second limit. The monitor counts these
+checks and confirmations as `receiptChecks` and `confirmedByRead` when nonzero.
+It records the duration of the last successful lookup in `lastReceiptReadMs`.
+A private operations consumer can read `alerts(run)` from the guard stub
 even after grant removal or campaign loss. It reports the peak observed spend plus
 unbilled reserve, whether that peak exceeded the forecast or reached the $25 review
-point, the last reading time, terminal cause and cleanup status. A failed cleanup
+point, the last reading time, the guard's own time when it recorded that reading
+(`lastCostRecordedMs`), terminal cause and cleanup status. A failed cleanup
 stays pending, and after the final retry interval it is also marked blocked. A fresh
 independent recovery readback can still clear it. The alert state follows the guard's retention
 and expires on successful replacement or collection. Read it before replacing the grant.

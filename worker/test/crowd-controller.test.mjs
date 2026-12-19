@@ -575,6 +575,66 @@ test("contract: budget alerts are guard-owned and persist after controller and g
   assert.equal((await h.alerts(plan.run)).cleanupPending, false);
 });
 
+test("regression: a committed cost reading can be confirmed while its only write reply is in flight", async t => {
+  const h = host(t);
+  await h.post("start");
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const guard = h.env.CROWD_GUARD.getByName("guard"), cost = guard.cost.bind(guard);
+  let writes = 0;
+  guard.cost = async (...args) => {
+    writes++;
+    h.advance(17);
+    await cost(...args);
+    return new Promise(() => {});
+  };
+  h.advance(10);
+  const at = Date.now();
+  const pending = h.observe({ spentMicros: 2, tailMicros: 3 });
+  const tick = async ms => {
+    h.advance(ms);
+    t.mock.timers.tick(ms);
+    await new Promise(resolve => setImmediate(resolve));
+  };
+  await tick(0);
+  await tick(999);
+  assert.equal(h.stored().monitor.samples, 1);
+  await tick(1);
+  await tick(2000);
+  assert.equal(await pending, true);
+  assert.equal(writes, 1);
+  const m = h.stored().monitor;
+  assert.deepEqual([m.samples, m.receiptChecks, m.confirmedByRead, m.lastReceiptReadMs], [2, 1, 1, 0]);
+  h.wake();
+  const receipt = await h.alerts(plan.run);
+  assert.deepEqual([receipt.lastCostMs, receipt.lastCostRecordedMs], [at, at + 17]);
+  const fresh = h.env.CROWD_GUARD.getByName("guard");
+  assert.equal(await fresh.costRecorded(plan.run, at, 2, 3), true);
+  assert.equal(await fresh.costRecorded(plan.run, at, 3, 2), false);
+  assert.equal(await fresh.costRecorded(plan.run, at - 1, 2, 3), false);
+  assert.equal(await fresh.costRecorded("b".repeat(32), at, 2, 3), false);
+  await h.post("stop");
+  assert.equal(await fresh.costRecorded(plan.run, at, 2, 3), false);
+});
+
+test("rule: a missing write cannot use the prior guard receipt or extend the cost deadline", async t => {
+  const h = host(t);
+  await h.post("start");
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const guard = h.env.CROWD_GUARD.getByName("guard");
+  guard.cost = () => new Promise(() => {});
+  h.advance(10);
+  const pending = h.observe({});
+  await new Promise(resolve => setImmediate(resolve));
+  t.mock.timers.tick(1000);
+  await new Promise(resolve => setImmediate(resolve));
+  t.mock.timers.tick(2000);
+  assert.equal(await pending, false);
+  assert.equal(h.stored().reason, "emergency");
+  assert.equal(h.stored().monitor.receiptChecks, 1);
+  assert.equal(h.stored().monitor.confirmedByRead, undefined);
+  assert.equal(await h.reserve(ask(0)), null);
+});
+
 test("rule: losing the guard receipt while recording a reading ends future spend authority", async t => {
   const h = host(t);
   await h.post("start");

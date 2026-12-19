@@ -109,6 +109,7 @@ export class CrowdGuard extends DurableObject {
       if (!isolated(this.env) || this.ctx.id.name !== WATCH || !s || s.run !== run) return null;
       const { until, lastCostMs, peakMicros, forecastMicros, capMicros, cause, attempts, confirmedMs } = s;
       return { run, until, lastCostMs, peakMicros, forecastMicros, capMicros, cause, attempts, confirmedMs,
+        lastCostRecordedMs: s.lastCostRecordedMs ?? 0,
         forecastExceeded: peakMicros > forecastMicros, review25: peakMicros >= 25000000,
         recoveredMs: s.recoveredMs ?? null,
         cleanupPending: !cleared(s) && (attempts > 0 || Date.now() >= until),
@@ -136,9 +137,23 @@ export class CrowdGuard extends DurableObject {
           now >= s.until || !Number.isSafeInteger(at) || at > now || at <= s.lastCostMs ||
           !Number.isSafeInteger(spent) || spent < 0 || !Number.isSafeInteger(tail) || tail < 0) return false;
       s.lastCostMs = at;
+      s.lastCostRecordedMs = now;
+      s.lastSpentMicros = spent;
+      s.lastTailMicros = tail;
       s.peakMicros = Math.max(s.peakMicros, Math.min(Number.MAX_SAFE_INTEGER, spent + tail));
       await storage.put(WATCH, s);
       return true;
+    });
+  }
+
+  // A timestamp or the high-water mark alone cannot prove which
+  // reading was stored. This lookup cannot write or rearm the guard.
+  costRecorded(run, at, spent, tail) {
+    return this.ctx.blockConcurrencyWhile(async () => {
+      const s = await this.ctx.storage.get(WATCH);
+      return isolated(this.env) && this.ctx.id.name === WATCH && !!s && s.run === run &&
+        !s.attempts && Date.now() < s.until && s.lastCostMs === at && at > 0 &&
+        s.lastSpentMicros === spent && s.lastTailMicros === tail;
     });
   }
 
@@ -258,6 +273,32 @@ export class CrowdController extends DurableObject {
     return this.#change(run, "result", null);
   }
 
+  // One write, one possible read on a fresh stub, one three-second
+  // deadline. Only a positive read can stand in for a pending reply.
+  // A refusal or exception on the write still ends the observation.
+  async #recordCost(guard, run, m) {
+    const { at, spentMicros, tailMicros } = m;
+    let timer, sent;
+    const confirmed = Symbol();
+    try {
+      const check = new Promise(resolve => {
+        timer = setTimeout(async () => {
+          sent = Date.now();
+          m.receiptChecks = (m.receiptChecks || 0) + 1;
+          try {
+            const reader = this.env.CROWD_GUARD.getByName(WATCH);
+            if (await reader.costRecorded(run, at, spentMicros, tailMicros) === true) resolve(confirmed);
+          } catch { /* The original reply is still required. */ }
+        }, 1000);
+      });
+      const result = await bounded(() => Promise.race([guard.cost(run, at, spentMicros, tailMicros), check]));
+      if (result !== confirmed) return result === true;
+      m.confirmedByRead = (m.confirmedByRead || 0) + 1;
+      m.lastReceiptReadMs = Date.now() - sent;
+      return true;
+    } finally { clearTimeout(timer); }
+  }
+
   // Trusted cost observer only. This action is deliberately absent from the HTTP surface.
   observe(reading) {
     return this.#change(reading?.run, "observe", reading);
@@ -346,7 +387,7 @@ export class CrowdController extends DurableObject {
             reply = observe(s, request, now);
             const m = s.monitor;
             if (reply) {
-              const recorded = await bounded(() => guard.cost(run, m.at, m.spentMicros, m.tailMicros));
+              const recorded = await this.#recordCost(guard, run, m);
               if (recorded !== true) {
                 control(s, "stop", now);
                 reply = false;
