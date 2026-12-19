@@ -1223,6 +1223,58 @@ test("contract: two concurrent 199-source listeners detect suppression, recovery
   assert.equal(h.broker.bind(h.lease, 0), null);
 });
 
+test("regression: continuous receivers require payload on every inbound track before admission", async t => {
+  const { fixtureMedia } = await import("../crowd/media.js");
+  const h = await voiceHost(t, "phase-b", 2, true, 4), slots = [0, 1, 2, 3];
+  await h.redeem(h.lease, slots);
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  h.provider.renew = assert.fail;
+  const budget = watchLease(h.lease), { peers } = fakeMedia(t, h);
+  t.after(() => budget.cancel());
+  const calls = await Promise.all(slots.map(n => fixtureMedia(h.lease, budget, n,
+    { ...h.options(n), continuous: true, broker: h.broker.bind(h.lease, n) })));
+  assert.ok(calls.every(Boolean));
+  const pc = RTCPeerConnection.prototype, stats = pc.getStats;
+  let mode = "short";
+  t.mock.method(pc, "getStats", async function () {
+    const rows = await stats.call(this);
+    if (rows.length) {
+      if (mode === "short") rows.pop();
+      if (mode === "empty") rows[0].bytesReceived = 0;
+      if (mode === "extra") rows.push(rows[0]);
+    }
+    return rows;
+  });
+  const flush = () => new Promise(resolve => setImmediate(resolve));
+  let ready;
+  const joining = calls[2].subscribe().then(ok => { ready = ok; });
+  await flush();
+  assert.equal(ready, undefined);
+  mode = "empty";
+  t.mock.timers.tick(50);
+  await flush();
+  assert.equal(ready, undefined);
+  mode = "full";
+  t.mock.timers.tick(50);
+  await joining;
+  assert.equal(ready, true);
+  assert.equal(await calls[2].rtpBytes(), 200);
+  mode = "short";
+  assert.equal(await calls[2].rtpBytes(), null, "no waiting or cached counters during sampling");
+  mode = "extra";
+  assert.equal(await calls[3].subscribe(), false);
+  assert.equal(calls[3].sample([]), null);
+  mode = "short";
+  const pending = calls[0].subscribe();
+  await flush();
+  const remaining = h.lease.until - Date.now();
+  h.advance(remaining);
+  t.mock.timers.tick(remaining);
+  assert.equal(await pending, false);
+  assert.equal(calls[0].sample([]), null);
+  assert.equal(peers(), 0);
+});
+
 test("contract: the small voice profile authenticates the exact group and refuses partial renewals", async t => {
   const { mediaGrant } = await import("../crowd/matrix.js");
   const input = { scenario: "phase-b", unit: want, continuous: true };
