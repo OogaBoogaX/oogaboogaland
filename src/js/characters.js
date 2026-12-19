@@ -122,12 +122,15 @@
   const FURS = ["#d98a2e", "#cc7f28", "#c98936", "#e09a40", "#c27a24", "#d4913a"];
   // A character's look overrides the hashed skin, hair and fur and carries its
   // flags into the traits; its dress hooks go to models.buildCaveman.
-  const traitsFor = (name, display = "", preview = false) => {
+  const traitsFor = (name, display = "", preview = false, local = false) => {
     const { fnv1a, mulberry32 } = BL.math, character = get(name), seed = seedOf(name);
     const look = character?.look || {};
     const slim = look.build === "slim";
     const rand = mulberry32(fnv1a(seed));
     const sculpted = !character?.baked && (character?.generated || character?.met || character?.studio || (!character && preview));
+    // Signed-out players can have a local roster entry without a character file.
+    // Keep the old range for scenery and authored characters.
+    const defaultBuild = sculpted || (!character && local);
     const skins = sculpted ? DEFAULT_SKINS : SKINS;
     const skin = skins[Math.floor(rand() * skins.length)];
     // Either build's hashed hair is one of the same browns.
@@ -140,7 +143,7 @@
       skin: look.skin || skin,
       hair: look.hair || hashedHair,
       fur: look.fur || FURS[Math.floor(rand() * FURS.length)],
-      height: 0.92 + rand() * 0.24,
+      height: defaultBuild ? (slim ? 1 : 1.1) + rand() * 0.1 : 0.92 + rand() * 0.24,
       belly: (0.9 + rand() * 0.35) * (slim ? 0.8 : 1),
       rand: mulberry32(fnv1a(seed + "/body")),
       dress: character?.dress,

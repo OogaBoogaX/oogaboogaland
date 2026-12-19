@@ -117,9 +117,15 @@ later change makes a new item, and the old one stays registered, retired, for
 whoever wears it. There is no update offer for wardrobe pieces; choosing the
 piece again in the studio wears the current one.
 
-On a generated Ooga, the regular and slim builds use the shared sculpt.
-Choosing a painted garment or a shaped body brings back the body those
-pieces were made for. A custom face or hairstyle uses the wardrobe head.
+On a generated Ooga, both the regular and slim builds use the shared sculpt.
+The Body slot offers thin (`lean`), normal and large (`big`) shapes for each.
+The cheeks, jaw, torso, arms, legs and fitted hide change together. Within each
+build, the skeleton, hands, feet and height stay the same.
+Switching builds keeps an automatically sized Ooga in the same relative
+position in the new range (1.00–1.10 female, 1.10–1.20 male). A player’s
+chosen height or one specified in a character file takes priority.
+Choosing a painted garment brings back the body the garment was made for.
+A custom face or hairstyle uses the wardrobe head.
 The owner keeps the same LifeHash stone. Clearing the choices restores the
 sculpt. Saving a look as a repository bake uses the portable wardrobe body,
 which does not include the live rig or glass pendant.
@@ -151,7 +157,7 @@ need the stock head (no `skull`, `hat`, `crown`, `eyes`, `mark`, `refine` or
 body the character does not model, the mask a head it did not shape, and the
 weapon a hand without a nunchaku. The studio says so on the row.
 
-The body is the build an Ooga is drawn in: **Male** or **Female** (the regular and
+On the original wardrobe body, the options are **Male** and **Female** (the regular and
 slim builds), each also **lean** (a narrower trunk, thinner limbs, and on the male build smaller feet) or **big-boned**
 (a bigger, softer frame: the waist filled out, the chest's step and the limbs'
 swells evened, the arms only a little thicker, sloped shoulders domed over the top (`dome`, extra rings between

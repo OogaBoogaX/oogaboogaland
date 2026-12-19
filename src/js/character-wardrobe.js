@@ -51,6 +51,12 @@
   };
   const EYES = Object.freeze({ eyeColor: undefined, eyeGlow: undefined, wideEyes: false, noPupils: false, eyeSize: undefined, eyeIn: undefined });
   const MOUTH = Object.freeze({ flatMouth: false, snout: false });
+  // Preserve the owner's place in the generated height range when switching builds.
+  // Authored heights and the player's height slider take priority.
+  const originalHeight = (base, slim = base.slim) => {
+    if (!base.stoneIdentity || slim === base.slim || BL.characters.get(base.name)?.look?.height) return base.height;
+    return base.height + (slim ? -0.1 : 0.1);
+  };
   // What a saved wardrobe means for this body: the build's `wardrobe` trait and its key, and the mask apart. Null while
   // a piece it wears is not on this page yet.
   const resolve = (cave, value) => {
@@ -61,7 +67,7 @@
     if (bodyChoice && !bodyPiece) return null;
     const slim = bodyPiece ? bodyPiece.build === "slim" : !!base.slim;
     // A chosen height builds everything at that height, the pieces too.
-    const tall = value && value.height && supports(cave, "height") ? value.height.height : 0, h = tall ? tall / 100 : base.height;
+    const tall = value && value.height && supports(cave, "height") ? value.height.height : 0, h = tall ? tall / 100 : originalHeight(base, slim);
     for (const id of W.WORN) {
       const choice = value && value[id];
       if (!choice || !supports(cave, id, slim)) continue;
@@ -70,7 +76,7 @@
       const piece = choice.item === "none" ? "none" : choice.item === "custom" ? { color: choice.color } : W.content(choice.version);
       if (!piece) return null;
       if (id === "mask") { mask = { piece, version: choice.version, size: choice.size || 100 }; continue; }
-      if (id === "body") { keys.push("body:" + choice.version); body = { ...body, slim: piece.build === "slim", bodyShape: piece.shape }; continue; }
+      if (id === "body") { keys.push("body:" + choice.version); body = { ...body, slim, bodyShape: piece.shape, height: h }; continue; }
       // The Ooga's own colours are its traits: the whole build is drawn from them.
       if (id === "skin" || id === "hairColor" || id === "eyeColor") {
         keys.push(id + ":" + piece.color);
@@ -240,6 +246,11 @@
     // Where the crew puts the arms and head back after a pose (crew.js `sleepParts`): the new build's own places.
     const shownOf = (key) => { const node = cave.parts[key], source = node && BL.models.templateNode(node); return source ? at(mapTo, source) : null; };
     const rest = cave.sleepParts, armR = shownOf("armR"), armL = shownOf("armL"), head = shownOf("head");
+    // The gait restores the resting arm angles on its next step. Leave
+    // the current pose alone while a seat or grip is driving the arms.
+    if (armR && armL) {
+      cave.armRZ = armR.rotation.z; cave.armLZ = armL.rotation.z;
+    }
     if (rest && armR && armL && head) {
       rest.armRX = armR.position.x; rest.armLX = armL.position.x;
       rest.headX = head.position.x; rest.headY = head.position.y; rest.headZ = head.position.z;
@@ -405,5 +416,5 @@
     return BL.characterBaked.bake(body.template, body.bareHead(), character, split(look, false) || {});
   };
   // `forget` drops what this module kept of a body whose nodes its holder has just replaced with a fresh build (crew.js `renewBody`).
-  BL.characterWardrobe = { apply, clear: (cave) => apply(cave, null), forget: (cave) => worn.delete(cave), supports, wearing, rebuild, reset, bake, compose, split, bakedWorn, EQUIPPED };
+  BL.characterWardrobe = { apply, clear: (cave) => apply(cave, null), forget: (cave) => worn.delete(cave), supports, originalHeight, wearing, rebuild, reset, bake, compose, split, bakedWorn, EQUIPPED };
 })();

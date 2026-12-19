@@ -111,7 +111,7 @@
     // Measured in the sitting pose at the origin, whatever the figure is doing, and put back as it was.
     const r = cave.root, p = cave.parts, x = r.position.x, y = r.position.y, z = r.position.z, yaw = r.rotation.y, q = r.quaternion;
     const legs = [p.legL, p.legR].filter(Boolean), limbs = [p.legL, p.legR, p.armL, p.armR].filter(Boolean), held = limbs.map(l => [l.geometry, l.rotation.x]);
-    sitPose(cave);
+    sitLegs(cave, false);
     r.position.x = r.position.z = 0; r.position.y = tableSitY(cave); r.rotation.y = 0; r.quaternion = null;
     S.updateWorld(r, null);
     let back = Infinity;
@@ -1493,7 +1493,7 @@
     if (p.legL) p.legL.rotation.x = angle;
     if (p.legR) p.legR.rotation.x = angle;
   };
-  const sitPose = (cave, lounge = false) => {
+  const sitLegs = (cave, lounge) => {
     const p = cave.parts;
     if (cave.legForm && !cave.camp?.seat) {
       if (!lounge) p.legR.seatHeight = tableSitY(cave);
@@ -1501,12 +1501,25 @@
       else if (cave.camp || p.legR.seatHeight === undefined) p.legR.seatHeight = SEAT_TOP + .08 * cave.traits.height;
     }
     spectatorLegs(p, true);
+  };
+  const sitPose = (cave, lounge = false) => {
+    const p = cave.parts;
+    sitLegs(cave, lounge);
     const angle = lounge && p.shinR ? BL.bodyFrameV2.restArm : SIT_ARMS;
     if (p.armL) p.armL.rotation.x = angle; if (p.armR) p.armR.rotation.x = angle;
+    if (p.loin?.studyWrap) {
+      const top = lounge ? undefined : RAIL_TOP - tableSitY(cave);
+      // Reach straight across the rail on either side of the cards.
+      // The distance to its outer edge depends on the sitter's legs.
+      const edge = lounge ? 0 : CHAIR_SEATED - seatFwd(cave);
+      if (!p.armL.quaternion) BL.oogaRig.supportArm(cave, 1, top, 0, edge, 0);
+      if (!p.armR.quaternion) BL.oogaRig.supportArm(cave, -1, top, 0, edge, 0);
+    }
   };
   const standPose = cave => {
     const p = cave.parts;
     spectatorLegs(p, false);
+    if (p.loin?.studyWrap) BL.oogaRig.releaseSupport(cave);
     if (p.armL) p.armL.rotation.x = STAND_ARMS; if (p.armR) p.armR.rotation.x = STAND_ARMS;
   };
   // The point lights the hall changes every frame: one a table, the selected table's first, then the three chandeliers'

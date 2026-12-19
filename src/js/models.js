@@ -2170,7 +2170,8 @@
         {
           const surface = BL.heroBody.dressed(traits, () => BL.heroBody.trunk(ownSlim)), moved = rebuilt, mine = surface.own;
           for (const laid of parts.torso.children) {
-            if (laid.fittedStone) continue;
+            // The sculpt already fits both the pendant and the lap to its own trunk.
+            if (laid.fittedStone || (traits.stoneIdentity && laid === parts.loin)) continue;
             // Where a piece is: its node, or the middle of its mesh where the mesh was drawn away from the node (SatsMason's
             // pockets), so it is moved by where it shows.
             const box = laid.geometry && laid.geometry.verts.length ? BL.scene.boundsOf(laid.geometry) : null, mid = (i) => box ? (box.min[i] + box.max[i]) / 2 * [laid.scale.x, laid.scale.y, laid.scale.z][i] : 0;

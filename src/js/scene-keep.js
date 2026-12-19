@@ -711,7 +711,7 @@
       s.halls.push({ at: h, roof, ceiling, walls });
     }
     // The seats, as the crew sits its player in one.
-    s.seats = L.SEATS.map((q, i) => ({ kind: "chair", seatFront: i < 3 ? .26 : i < 9 ? .2 : .3, counterHeight: i < 3 ? 1.14 : i < 9 ? .85 : 0, frontClearance: i < 9 ? 0 : .16, x: q.x, y: q.y, z: q.z, floor: q.floor, ry: q.ry, ground: false, sitter: null, walkAt: q.walk }));
+    s.seats = L.SEATS.map((q, i) => ({ kind: "chair", seatFront: i < 3 ? .26 : i < 9 ? .2 : .3, counterHeight: i < 3 ? 1.14 : i < 9 ? .85 : 0, counterEdge: i < 3 ? .675 : .45, frontClearance: i < 9 ? 0 : .16, x: q.x, y: q.y, z: q.z, floor: q.floor, ry: q.ry, ground: false, sitter: null, walkAt: q.walk }));
   };
   // The alchemist's brew: bubbles welling up over each cauldron and bursting, each on its own clock, only while the
   // view is near enough to see them.
@@ -6520,14 +6520,34 @@
   // finish, then lifted clear and carried back.
   const row = (r, k, pull) => {
     const drive = k < 0.55, u = drive ? k / 0.55 : (k - 0.55) / 0.45, sweep = (drive ? 0.55 - 1.1 * u : -0.55 + 1.1 * u) * pull, lift = drive ? -0.16 * pull : 0.1 * pull + (1 - pull) * 0.18;
-    r.oars[0].rotation.y = sweep; r.oars[0].rotation.z = lift;
-    r.oars[1].rotation.y = -sweep; r.oars[1].rotation.z = -lift;
+    // Shorter inboard shafts keep the two handles apart and in front of the rower.
+    const fitted = r.state === "paddling" && r.seat?.sitter?.parts.loin?.studyWrap;
+    const turn = fitted ? .49 + .42 * sweep : sweep, tilt = fitted ? .55 * lift - .11 : lift;
+    r.oars[0].scale.x = r.oars[1].scale.x = fitted ? .66 : 1;
+    r.oars[0].rotation.y = turn; r.oars[0].rotation.z = tilt;
+    r.oars[1].rotation.y = -turn; r.oars[1].rotation.z = -tilt;
   };
   // The paddler's arms with the oars, once the crew has posed them sitting: reaching forward to the handles and
   // pushing them through each stroke.
   const paddleArms = (f) => {
     const cave = f.seat.sitter;
     if (!cave || f.state !== "paddling") return;
+    if (cave.parts.loin?.studyWrap) {
+      const p = cave.parts, boat = f.boat, root = cave.root.position, sin = Math.sin(f.yaw), cos = Math.cos(f.yaw);
+      p.club.visible = p.gun.visible = false;
+      // Read the actual handle including the hull's pitch, roll and bob. The seated body only yaws.
+      BL.scene.updateLocal(boat);
+      for (let i = 0; i < 2; i++) {
+        const oar = f.oars[i], side = i ? -1 : 1, m = oar.world;
+        BL.scene.updateLocal(oar);
+        BL.math.mat4.multiply(m, boat.local, oar.local);
+        const dx = m[12] - root.x, dz = m[14] - root.z, grip = -.865 * side;
+        const x = m[0] * cos - m[2] * sin, z = m[0] * sin + m[2] * cos;
+        BL.oogaRig.grasp(cave, side, dx * cos - dz * sin + grip * x, m[13] - root.y + grip * m[1],
+          dx * sin + dz * cos + grip * z, x, m[1], z);
+      }
+      return;
+    }
     const k = f.stroke, drive = k < 0.55, u = drive ? k / 0.55 : (k - 0.55) / 0.45, reach = drive ? u : 1 - u, pull = Math.min(1, (Math.abs(f.v) + Math.abs(f.w) * 3) / FERRY.speed + 0.25);
     for (const [arm, side] of [[cave.parts.armL, 1], [cave.parts.armR, -1]]) {
       if (!arm) continue;
@@ -10035,8 +10055,19 @@
     P.club.visible = P.gun.visible = false;
     if (P.chuk) P.chuk.visible = false;
     if (!R.mallet) R.mallet = createNode({ geometry: KM.mallet(), sightHidden: true });
-    const hand = P.forearmR || P.armR;
-    if (R.mallet.parent !== hand) { if (R.mallet.parent) removeChild(R.mallet.parent, R.mallet); addChild(hand, R.mallet); R.mallet.position.y = -cave.traits.height * (P.forearmR ? 0.2 : 0.36); R.mallet.rotation.x = Math.PI / 2; }
+    const sculpted = P.loin?.studyWrap, hand = sculpted ? P.fingersR : P.forearmR || P.armR;
+    if (sculpted) {
+      P.armR.quaternion = null;
+      BL.oogaRig.hold(cave);
+    }
+    if (R.mallet.parent !== hand) {
+      if (R.mallet.parent) removeChild(R.mallet.parent, R.mallet);
+      addChild(hand, R.mallet);
+      R.mallet.position.x = sculpted ? .08 : 0;
+      R.mallet.position.y = sculpted ? 0 : -cave.traits.height * (P.forearmR ? 0.2 : 0.36);
+      R.mallet.rotation.x = sculpted ? 0 : Math.PI / 2;
+      R.mallet.rotation.z = sculpted ? -Math.PI / 2 : 0;
+    }
     R.mallet.visible = true;
   };
   const ESCORT_BACK = { after: 5, time: 3, speed: 3, slow: 0.4 };

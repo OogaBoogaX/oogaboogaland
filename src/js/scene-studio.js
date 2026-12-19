@@ -800,7 +800,8 @@
       return petHeight;
     };
     const SLIDERS = {
-      height: { field: "height", range: W.HEIGHT, label: "Height", own: () => Math.round(BL.contributors.traitsFor(state.name).height * 100),
+      height: { field: "height", range: W.HEIGHT, label: "Height",
+        own: () => Math.round(BL.characterWardrobe.originalHeight(BL.contributors.traitsFor(state.name), cave?.template.traits.slim) * 100),
         show: (v) => (crownOf(cave.template) * v / 100).toFixed(2) + " m" },
       pet: { field: "size", range: W.PET, label: "Pet height", own: () => 100, show: (v) => view.worn?.pet?.species ? v + "%" : petTall() ? (petTall() * v / 100).toFixed(2) + " m" : "No pet" }
     };

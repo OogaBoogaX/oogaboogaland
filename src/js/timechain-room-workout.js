@@ -87,7 +87,10 @@
   const shortRest = own(() => merge(...[-1, 1].map(s => box({ w: .15, h: .055, d: .21, color: C.frame, offset: { x: s * .13 } }))));
   const crankMount = own(() => box({ w: .07, h: .08, d: .29, color: C.amber }));
   // Join the two short grips with a transverse bar for the wider gloves.
-  const bikeBar = own(() => box({ w: .84, h: .05, d: .055, color: C.black }));
+  const bikeBar = own(() => merge(
+    box({ w: .84, h: .05, d: .055, color: C.black }),
+    ...[-1, 1].map(s => box({ w: .046, h: .046, d: .16, color: C.black, offset: { x: s * .22, z: -.08 } }))
+  ));
   const rowHandle = own(() => box({ w: 0.5, h: 0.04, d: 0.05, color: C.black }));
   // The bench's padded halves, a seat each, on its frame.
   const benchPad = own(() => box({ w: 0.78, h: 0.1, d: 0.42, color: C.frame }));
@@ -250,7 +253,7 @@
     let i = 0;
     for (const z of BIKE_Z) for (const x of BIKE_X) {
       const seat = K.seat(x, z + SADDLE.z, Math.PI, SADDLE.y, 0, BACK);
-      seat.grip = { x: .22, y: .103, z: .58 };
+      seat.grip = { x: .22, y: .103, z: .58, above: .95 - SADDLE.y, moving: true, overhand: true };
       K.node("bike" + i, bike(), x, 0, z, { target: { kind: "chair", tip: "Exercise bike", radius: 0.8, index: seat.index } });
       K.node("bar" + i, bikeBar(), 0, .95, -.34, { parent: "bike" + i });
       K.node("mount" + i, crankMount(), 0, .565, .025, { parent: "bike" + i });
@@ -262,7 +265,7 @@
     // The hashing picture, kept with the room's geometry (hidden here) for the first bike ridden.
     K.node("hashing", pictures.active, 0, -2, 0, { glow: true });
     // The rowing machine on the right, a seat facing the front.
-    K.seat(ROWER.x, ROWER.z + 0.3, Math.PI, 0.38, 0, 1.9).grip = { x: .21, y: .093, z: .58 };
+    K.seat(ROWER.x, ROWER.z + 0.3, Math.PI, 0.38, 0, 1.9).grip = { x: .21, y: .093, z: .58, above: .26, moving: true, overhand: true };
     K.node("rower", rower(), ROWER.x, 0, ROWER.z, { target: { kind: "chair", tip: "Rowing machine", radius: 1, index: ROW_SEAT } });
     K.node("shortRest", shortRest(), 0, .18, .01, { parent: "rower" });
     K.node("rowHandle", rowHandle(), 0, 0.55, -0.95, { parent: "rower" });
@@ -322,16 +325,24 @@
         let riding = false;
         for (let i = 0; i < bikes.length; i++) {
           const b = bikes[i], on = !!b.seat.sitter;
-          const apple = on && BL.crew.appleRig(b.seat.sitter);
-          if (on !== b.on || b.bar.visible !== apple) {
+          const rider = b.seat.sitter, sculpted = !!rider?.parts.loin?.studyWrap;
+          const apple = on && BL.crew.appleRig(rider), short = apple || on && BL.models.deepBody(rider);
+          if (on !== b.on || b.bar.visible !== (apple || sculpted) || b.mount.visible !== short) {
             b.on = on; b.screen.geometry = on ? pictures.active : pictures.idle;
-            b.bar.visible = apple;
-            const short = b.bar.visible || on && BL.models.deepBody(b.seat.sitter);
+            b.bar.visible = apple || sculpted;
+            b.bar.position.z = -.34;
             b.mount.visible = short;
             b.crank.scale.x = short ? .62 : 1;
             b.crank.scale.y = b.crank.scale.z = short ? .31 : 1;
             b.crank.position.y = short ? .565 : .33;
             b.crank.position.z = short ? -.105 : .05;
+          }
+          if (sculpted) {
+            // The crossbar slides along the grips. Keep the knuckles outside the console.
+            const y = b.seat.y + b.seat.grip.above - rider.root.position.y, x = .29;
+            const z = Math.min(.52, BL.oogaRig.barReach(rider, x, y));
+            b.bar.position.z = SADDLE.z - z;
+            BL.oogaRig.bar(rider, x, y, z, b.seat.grip);
           }
           if (on) { b.crank.rotation.x -= dt * CADENCE; riding = true; }
         }
@@ -350,7 +361,16 @@
         const apple = rowSeat.sitter && BL.crew.appleRig(rowSeat.sitter);
         handle.scale.x = apple ? 1.68 : 1;
         nodes.shortRest.visible = !!rowSeat.sitter && (apple || BL.models.deepBody(rowSeat.sitter));
-        if (nodes.shortRest.visible) {
+        const sitter = rowSeat.sitter;
+        handle.position.y = .55;
+        if (sitter?.parts.loin?.studyWrap) {
+          // Both grips follow this very stroke, after the crew update. Keep the bar above the knees.
+          const x = .19, y = rowSeat.y + rowSeat.grip.above - sitter.root.position.y;
+          const z = BL.oogaRig.barReach(sitter, x, y) - .085 * (1 - Math.cos(row));
+          handle.position.y = rowSeat.y + rowSeat.grip.above;
+          handle.position.z = .3 - z;
+          BL.oogaRig.bar(sitter, x, y, z, rowSeat.grip);
+        } else if (nodes.shortRest.visible) {
           rowSeat.grip.z = apple ? .515 + .04 * Math.cos(row) : .61 + .085 * Math.cos(row);
           handle.position.z = .3 - rowSeat.grip.z;
         } else handle.position.z = -0.95 + 0.7 * (0.5 - 0.5 * Math.cos(row));

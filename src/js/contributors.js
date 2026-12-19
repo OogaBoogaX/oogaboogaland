@@ -257,6 +257,9 @@
   };
   // The look an Ooga is built from (characters.js `traitsFor`, which Ooga Chat's 3D view shares), named here as the
   // roster names it.
-  const traitsFor = (name) => BL.characters.traitsFor(name, byName.get(name.toLowerCase())?.display);
+  const traitsFor = (name) => {
+    const entry = byName.get(name.toLowerCase());
+    return BL.characters.traitsFor(name, entry?.display, false, entry?.local);
+  };
   BL.contributors = { roster, activeRoster, players, solo, debugState, debugRoster, addTemporary, addLocal, addInvited, stateFor, ageLabel, contributionStateFor, contributionAgeLabel, traitsFor, voiceFor, hasRecentActivity, applyActivity, applySnapshot, subscribe, seedDebugActivity };
 })();

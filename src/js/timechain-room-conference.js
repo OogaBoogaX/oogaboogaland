@@ -138,7 +138,7 @@
       const a = (k + 0.5) * 2 * Math.PI / SEATS, x = Math.sin(a) * chairR, z = -Math.cos(a) * chairR;
       K.node(null, chair(), x, 0, z, { ry: -a, target: { kind: "chair", tip: "Chair", radius: 0.6 } });
       K.solid({ x, z, r: 0.48 });
-      K.seat(x, z, -a);
+      Object.assign(K.seat(x, z, -a), { armTop: .62, armX: .36, armFront: .37 });
     }
     // The holdings desk on the left wall, its terminal a live picture.
     const dx = -(L.r0 - 1.8);

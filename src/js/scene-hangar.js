@@ -537,7 +537,9 @@
     addChild(root, body, createNode({ geometry: FL.mast() }), inner, createNode({ geometry: FL.fittings() }), lit,
       ...wheels, carriage, ...links, steering, stick, needle, speedo, beacon, button, cover, key, screen, ...doors, ...decals.body.map(picture));
     const sn = Math.sin(turn), cs = Math.cos(turn), [, sy, sz] = P.seat.map((v) => v * FL.SCALE);
-    const seat = { footFloor: P.floor * FL.SCALE, appleForward: .625, appleLift: .28, frontClearance: .4, grip: { x: .24, y: .213, z: .775 }, counterHeight: sy + FL.CUSHION * FL.SCALE + .21, x: x + sz * sn, y: sy + FL.CUSHION * FL.SCALE, z: z + sz * cs, ry: turn + Math.PI, floor: 0, sitter: null, walkAt: { x: 0, z: 0 } };
+    const wheel = P.steering, grip = { x: .24, y: .213, z: .775, shift: -wheel[0] * FL.SCALE,
+      above: (wheel[1] - P.seat[1] - FL.CUSHION) * FL.SCALE, ay: Math.sin(wheel[3]), az: Math.cos(wheel[3]) };
+    const seat = { footFloor: P.floor * FL.SCALE, appleForward: .625, appleLift: .28, frontClearance: .4, grip, counterHeight: sy + FL.CUSHION * FL.SCALE + .21, x: x + sz * sn, y: sy + FL.CUSHION * FL.SCALE, z: z + sz * cs, ry: turn + Math.PI, floor: 0, sitter: null, walkAt: { x: 0, z: 0 } };
     const f = { root, body, cushion, wheels, inner, carriage, links, lift: 0, liftTo: -1, lifting: false, stick, needle, speedo, steering, helm, steer: 0, speed: 0, side: 1, getInZ: 0, beacon, button, cover, doors, key, screen, lit, seat, x, z, sn, cs, buttonY: P.button[1], pressT: -1, on: false, startT: -1, keyTo: 0, sweep: 0 };
     // Space in the seat starts it; running, Space gets out (and switches it off) beside the cab wherever it stands.
     seat.act = () => {
@@ -604,6 +606,18 @@
     // the seat faces.
     pilot.navigate({ position: { x: w.x, y: 0, z: w.z }, yaw: f.seat.ry - Math.PI, pitch: BL.crew.appleRig(cave) ? 0 : pilot.orbit.tPitch, dist: pilot.orbit.tDist });
     if (!people.sitPlayer(f.seat)) { SEAT_VIEW.mode = null; return false; }
+    // Slide the cushion to put both hands in reach while the wheel stays on its column.
+    const FL = BL.forkliftModels, P = FL.PLACES, g = f.seat.grip, sculpted = !!cave.parts.loin?.studyWrap;
+    g.z = sculpted ? BL.oogaRig.barReach(cave, g.x, f.seat.y + g.above - cave.root.position.y, g.shift) : .775;
+    const forward = (P.seat[2] - P.steering[2]) * FL.SCALE - g.z;
+    f.seat.forward = sculpted ? forward : 0;
+    f.cushion.position.y = P.seat[1] + FL.CUSHION + (sculpted ? -.125 : .12);
+    f.cushion.position.z = P.seat[2] - (sculpted ? .5 * forward / FL.SCALE + .13 : .39);
+    f.cushion.scale.z = sculpted ? (forward / FL.SCALE + .28) / .59 : 1;
+    if (sculpted) {
+      cave.root.position.x = f.seat.x - f.sn * forward;
+      cave.root.position.z = f.seat.z - f.cs * forward;
+    }
     pilot.enterClose();
     return true;
   };
@@ -700,7 +714,7 @@
   // steer, turn toward where they are going (left, `steer` above 0, the rear wheels' fronts turned out to the right).
   const steerLife = (f, dt) => {
     const running = f.on && f.startT < 0 && people && people.player && people.player.camp.seat === f.seat;
-    f.cushion.visible = !!f.seat.sitter && BL.crew.appleRig(f.seat.sitter);
+    f.cushion.visible = !!f.seat.sitter && (BL.crew.appleRig(f.seat.sitter) || !!f.seat.sitter.parts.loin?.studyWrap);
     f.seat.lockMovement = running;
     const want = running ? -pilot.controls.axes.x * STEER.max : 0;
     f.steer += clamp(want - f.steer, -STEER.rate * dt, STEER.rate * dt);
@@ -760,7 +774,8 @@
     const sz = P.seat[2] * S, seat = f.seat;
     seat.x = nx + sz * f.sn; seat.z = nz + sz * f.cs; seat.ry = nt + Math.PI;
     if (seat.sitter) {
-      const forward = BL.crew.appleRig(seat.sitter) ? seat.appleForward : BL.models.deepBody(seat.sitter) ? seat.frontClearance : 0;
+      const forward = seat.sitter.parts.loin?.studyWrap ? seat.forward
+        : BL.crew.appleRig(seat.sitter) ? seat.appleForward : BL.models.deepBody(seat.sitter) ? seat.frontClearance : 0;
       seat.sitter.root.position.x = seat.x - f.sn * forward;
       seat.sitter.root.position.z = seat.z - f.cs * forward;
       seat.sitter.root.rotation.y = seat.ry;

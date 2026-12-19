@@ -298,8 +298,14 @@
         if (p.legL) p.legL.rotation.x = -Math.PI / 2;
         if (p.legR) p.legR.rotation.x = -Math.PI / 2;
       }
-      if (p.armL) sitArm(cave, p.armL, p.forearmL);
-      if (p.armR) sitArm(cave, p.armR, p.forearmR);
+      if (p.loin?.studyWrap) {
+        const h = cave.traits.height, span = (cave.traits.slim ? .35 : .405) * h;
+        BL.oogaRig.supportArm(cave, -1, -SIT_ROOT * h, span, h);
+        BL.oogaRig.supportArm(cave, 1, -SIT_ROOT * h, span, h);
+      } else {
+        if (p.armL) sitArm(cave, p.armL, p.forearmL);
+        if (p.armR) sitArm(cave, p.armR, p.forearmR);
+      }
       if (p.head) { p.head.quaternion = null; p.head.rotation.x = p.head.rotation.y = 0; }
     };
     // Seats the clouds' speakers at the copy's moment `t`: each cloud on its track, a bench on each with someone on it,
