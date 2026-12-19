@@ -8,7 +8,14 @@ const count = value => Number.isSafeInteger(value) && value >= 0;
 const deny = () => new Response(null, { status: 404 });
 const motionStages = new Set(["reconcile", "renew", "topology", "input", "view", "resync"]);
 const reasons = new Set(["overload", "disconnect", "timeout", "pending", "departure", "admission",
-  "membership", "renewal", "topology", "pose", "view", "resync", "other"]);
+  "membership", "renewal", "topology", "pose", "view", "resync", "other",
+  "allowance", "scope", "cpu", "deploy", "reset", "network", "subrequests", "internal", "type", "range"]);
+// Which cross-check refused an inspection. A fixed label, never the text of
+// an error this service did not raise itself.
+const refusals = new Map([["Incomplete directory", "directory"], ["Missing directory count", "directory"],
+  ["Incomplete home", "home"], ["Missing motion stats", "stats"], ["Missing motion stage", "labels"],
+  ["Missing first motion fault", "labels"], ["Bad seat", "seat"], ["Bad movement owner", "owner"],
+  ["Placement changed", "changed"]]);
 const commands = new Set(["start", "heartbeat", "hold", "cross", "drain", "stop"]);
 const steps = new Set(["begin", "renew", "rotate", "quiet", "sample", "drain"]);
 const reads = new Set(["status", "alerts", "result", "inspect", "verify", "admission"]);
@@ -20,10 +27,12 @@ const bindings = new Set(["ENVIRONMENT", "PROTOCOL_RUN", "MEDIA_RUN", "READER_HA
 // per-player observations leave the private service.
 async function placement(env, run) {
   const [routing, movement] = await Promise.all(["socketCounts", "counts"].map(op => env.MOVE.command({ op })));
+  const health = movement?.health;
   if (!routing?.ok || !movement?.ok || !count(movement.balancing?.repairs) ||
+      ![health?.since, health?.slowest, health?.schedule, health?.effects, health?.alarms].every(count) ||
       !Array.isArray(routing.homes) || routing.homes.length !== 32 ||
       !Array.isArray(movement.owners) || !movement.owners.length) throw new Error("Incomplete directory");
-  let assigned = 0, tracked = 0, stage = "none";
+  let assigned = 0, tracked = 0, notified = 0, served = 0, homeStarted = 0, stage = "none";
   for (const owner of movement.owners) {
     if (!count(owner.active)) throw new Error("Missing directory count");
     assigned += owner.active;
@@ -38,17 +47,22 @@ async function placement(env, run) {
         Math.abs(Date.now() - view.at) > 3000 || !Array.isArray(view.rows) ||
         view.rows.length !== seats || seats > 32 || typeof view.inspected !== "boolean")
       throw new Error("Incomplete home");
-    if (!count(view.motion?.failures) || !count(view.motion.tracked)) throw new Error("Missing motion stats");
+    if (![view.motion?.failures, view.motion?.tracked, view.motion?.notified, view.motion?.served,
+      view.motion?.since].every(count)) throw new Error("Missing motion stats");
     if (view.motion.failures) {
       const code = view.motion.failureStage;
       if (!motionStages.has(code)) throw new Error("Missing motion stage");
-      const { firstStage, firstReason } = view.motion;
-      if (!motionStages.has(firstStage) || !reasons.has(firstReason)) throw new Error("Missing first motion fault");
-      faults.push({ home, firstStage, firstReason, latest: code, count: view.motion.failures });
+      const { firstStage, firstReason, firstAt } = view.motion;
+      if (!motionStages.has(firstStage) || !reasons.has(firstReason) || !count(firstAt))
+        throw new Error("Missing first motion fault");
+      faults.push({ home, firstStage, firstReason, firstAt, latest: code, count: view.motion.failures });
       const reason = view.exhausted === "batches" || view.exhausted === "picks" ? view.exhausted : code;
       stage = stage === "none" || stage === reason ? reason : "mixed";
     }
     tracked += view.motion.tracked;
+    notified += view.motion.notified;
+    served += view.motion.served;
+    homeStarted = Math.max(homeStarted, view.motion.since);
     failures += view.motion.failures;
     excess += Math.max(0, view.motion.tracked - 32);
     if (view.inspected) inspected++;
@@ -72,8 +86,12 @@ async function placement(env, run) {
     }
   }
   if (inspected && inspected !== active.length || slots.size + duplicates !== routing.total) throw new Error("Placement changed");
+  // The earliest fault comes first. Home order says nothing about time.
+  faults.sort((a, b) => a.firstAt - b.firstAt || a.home - b.home);
   return { players: slots.size, homes: active.length, owners: owners.size, inspect: inspected > 0,
-    outside, moving, inner, outer, duplicates, excess, assigned, tracked, stage, failures, faults, repairs: movement.balancing.repairs };
+    outside, moving, inner, outer, duplicates, excess, assigned, tracked, stage, failures, faults, repairs: movement.balancing.repairs,
+    notified, served, homeStarted, directoryStarted: health.since, directorySlowest: health.slowest,
+    directoryFaults: health.schedule + health.effects + health.alarms };
 }
 
 async function operate(env, side, run, op, data) {
@@ -132,6 +150,9 @@ export default {
           !sameString(hash, reads.has(op) ? reader : operator)) return deny();
       const result = await operate(env, side, run, op, data);
       return Response.json({ run, op, result }, { headers: { "cache-control": "no-store" } });
-    } catch { return new Response(null, { status: 503 }); }
+    } catch (error) {
+      const label = refusals.get(error?.message);
+      return new Response(null, { status: 503, headers: label ? { "x-refusal": label } : {} });
+    }
   }
 };

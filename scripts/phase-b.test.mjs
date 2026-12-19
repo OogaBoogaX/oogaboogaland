@@ -87,13 +87,15 @@ test("contract: only the correct private key can operate its assigned lane", asy
   assert.deepEqual(ticks, [0, 1]);
   const homes = Array.from({ length: 32 }, (_, i) => ({ home: i + 1, seats: i < 2 ? 1 : 0 }));
   env.MOVE = { command: ({ op }) => op === "socketCounts" ? { ok: true, homes, total: 2 } :
-    { ok: true, owners: [{ active: 2 }], balancing: { repairs: 0 } } };
+    { ok: true, owners: [{ active: 2 }], balancing: { repairs: 0 },
+      health: { since: 5, commands: 3, slowest: 7, schedule: 0, effects: 0, alarms: 0 } } };
   env.P_GUARD = { getByName: () => ({ alerts: () => ({}) }) };
-  let exhausted;
+  let exhausted, early = 1, broken = false;
   env.ROOMS = { getByName: name => ({ fixtureView(run) {
     const owner = Number(name.split(":")[1]);
-    return { run, owner, at: Date.now(), partitioned: true, inspected: false,
-      exhausted, motion: { failures: 1, tracked: 1, firstStage: "input", firstReason: "timeout", failureStage: owner === 1 ? "renew" : "view" },
+    return { run, owner, at: Date.now(), partitioned: !broken, inspected: false,
+      exhausted, motion: { failures: 1, tracked: 1, notified: 1, served: 4, since: 20 + owner,
+        firstStage: "input", firstReason: "timeout", firstAt: owner === early ? 30 : 40, failureStage: owner === 1 ? "renew" : "view" },
       rows: [{ slot: owner - 1, outside: true, movementOwner: null }] };
   } }) };
   const inspect = () => controls.fetch(new Request("https://private.invalid/protocol", { method: "POST",
@@ -102,12 +104,25 @@ test("contract: only the correct private key can operate its assigned lane", asy
   const { counters } = (await (await inspect()).json()).result;
   assert.deepEqual([counters.assigned, counters.tracked, counters.owners, counters.stage], [2, 2, 0, "mixed"]);
   assert.deepEqual(calls, ["status", "start", "status"]);
-  assert.deepEqual(counters.faults[0], { home: 1, firstStage: "input", firstReason: "timeout", latest: "renew", count: 1 });
+  assert.deepEqual(counters.faults[0], { home: 1, firstStage: "input", firstReason: "timeout", firstAt: 30, latest: "renew", count: 1 });
+  assert.deepEqual([counters.notified, counters.served, counters.homeStarted, counters.directoryStarted,
+    counters.directorySlowest, counters.directoryFaults], [2, 8, 22, 5, 7, 0]);
   exhausted = "picks";
   assert.equal((await (await inspect()).json()).result.counters.stage, "picks");
   env.ENVIRONMENT = "production";
   assert.equal(await request(operator, "start"), 404);
   assert.deepEqual(calls, ["status", "start", "status", "status"]);
+  // The first fault is the earliest one, whatever its home number.
+  env.ENVIRONMENT = config.vars.ENVIRONMENT;
+  early = 2;
+  assert.equal((await (await inspect()).json()).result.counters.faults[0].home, 2);
+  // A refused inspection names the cross-check that refused it, and nothing else.
+  broken = true;
+  const refused = await inspect();
+  assert.deepEqual([refused.status, refused.headers.get("x-refusal")], [503, "home"]);
+  env.ROOMS = { getByName: () => ({ fixtureView() { throw new Error("simulated internal detail"); } }) };
+  const unlabelled = await inspect();
+  assert.deepEqual([unlabelled.status, unlabelled.headers.get("x-refusal")], [503, null]);
 });
 
 test("rule: live observations require paired guards, a reviewed ledger and measured placement", async t => {
@@ -115,7 +130,8 @@ test("rule: live observations require paired guards, a reviewed ledger and measu
   t.mock.method(Date, "now", () => now);
   const spec = { receivers: 4, radius: 5, layout: "packed", players: 16 };
   const observed = { players: 16, homes: 1, owners: 1, outside: 16, moving: 16, inner: 14, outer: 2,
-    inspect: false, duplicates: 0, excess: 0, failures: 0, repairs: 0, assigned: 16, tracked: 16, stage: "none" };
+    inspect: false, duplicates: 0, excess: 0, failures: 0, repairs: 0, assigned: 16, tracked: 16, stage: "none",
+    notified: 16, served: 0, homeStarted: 1, directoryStarted: 1, directorySlowest: 0, directoryFaults: 0 };
   const inventory = { sessions: 6, tracks: 8, unknown: 0 };
   const side = (run, counters) => ({ run, at: now, counters,
     state: { plan: { run }, reason: null, heartbeatUntil: now + 1000, actual: { micros: 1 },
@@ -184,6 +200,17 @@ test("rule: live observations require paired guards, a reviewed ledger and measu
   const report = await sample();
   assert.deepEqual(report.readings.map(r => r.observed), [{ upgrades: 16, received: 12 },
     { mediaBytes: 654 }, { workerRequests: 8 }]);
+  // A restarted home or directory reports clean counters. Refuse the hold window.
+  observed.homeStarted++;
+  await assert.rejects(sample(), /Restarted home during hold/);
+  observed.homeStarted--;
+  observed.directoryStarted++;
+  await assert.rejects(sample(), /Restarted directory during hold/);
+  observed.directoryStarted--;
+  // A failure the directory guarded is still a hazard.
+  observed.directoryFaults++;
+  assert.equal((await sample()).hazards.overloadErrors, 1);
+  observed.directoryFaults--;
   observed.duplicates++;
   assert.equal((await sample()).hazards.duplicateOwners, 1);
   observed.inner = 2;
@@ -198,6 +225,11 @@ test("rule: live observations require paired guards, a reviewed ledger and measu
   await assert.rejects(sample(), /moving=15 inner=13 outer=2/);
   Object.assign(observed, { inner: 0, outer: 0, moving: 0, owners: 0, failures: 1, stage: "renew" });
   await assert.rejects(sample(), /owners=0 active=16 tracked=16 stage=renew streaming=true/);
+  // The operator keeps about 155 characters. Cause, home, age and counts come first.
+  observed.faults = [{ home: 12, firstStage: "view", firstReason: "network", firstAt: now - 4000 }];
+  await assert.rejects(sample(), error => error.message.slice(0, 155).startsWith("Unobserved layout packed " +
+    "first=view/network home=12 age=4000 last=renew failures=1 repairs=0 notified=16 slowest=0 players="));
+  delete observed.faults;
   Object.assign(observed, { inner: 14, outer: 2, moving: 16, owners: 1, failures: 0, stage: "none" });
   delete inventory.sessions;
   await assert.rejects(sample(), /counters/);
@@ -281,4 +313,21 @@ test("contract: a series review binds the ordered ledger, case expiry and permit
   rows[0].peak++;
   review.digest = seriesDigest(series);
   assert.throws(() => get(0), /threshold/);
+});
+
+test("regression: a refusal's fixed label reaches the operator and nothing else from the header does", async t => {
+  const { connect } = await import("./phase-live.mjs");
+  const original = globalThis.fetch;
+  t.after(() => { globalThis.fetch = original; });
+  let label;
+  globalThis.fetch = async () => new Response("", { status: 503, headers: label ? { "x-refusal": label } : {} });
+  const link = connect({ port: 1024, protocol: "a".repeat(32), media: "b".repeat(32), reader: "r".repeat(43),
+    machines: ["m".repeat(43)] });
+  const message = () => link.p.inspect().then(() => null, e => e.message);
+  label = "home";
+  assert.equal(await message(), "Private operation failed inspect (503 home)");
+  label = "simulated internal detail";
+  assert.equal(await message(), "Private operation failed inspect (503)");
+  label = "";
+  assert.equal(await message(), "Private operation failed inspect (503)");
 });

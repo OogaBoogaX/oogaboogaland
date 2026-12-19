@@ -79,7 +79,10 @@ export function connect({ port, protocol, media, reader, operator, machines }) {
     const response = await fetch(url, { method: "POST", redirect: "error",
       headers: { authorization: "Bearer " + token, "content-type": "application/json" },
       body: JSON.stringify({ run, op, data }), signal: AbortSignal.timeout(op === "audio" ? 9500 : 3500) });
-    check(response.ok, "Private operation failed " + op + " (" + response.status + ")");
+    // Print only a label from the private service's fixed table.
+    const refusal = response.headers.get("x-refusal") || "";
+    check(response.ok, "Private operation failed " + op + " (" + response.status +
+      (/^(directory|home|stats|labels|seat|owner|changed)$/.test(refusal) ? " " + refusal : "") + ")");
     const reply = await response.json();
     check(reply.run === run && reply.op === op && Object.hasOwn(reply, "result"), "Unexpected operation receipt");
     return reply.result;
@@ -306,7 +309,7 @@ export function liveHost(link, input, review, warn) {
   const profile = structuredClone(input);
   const { protocol, media, budget, evidence } = profile;
   const devices = fleet(link);
-  let spec, bytes = 0, streaming = false;
+  let spec, bytes = 0, streaming = false, started = null;
   const browser = { async step(run, action, config) {
     const reply = await link.m.browser.step(run, action, config);
     if (action === "begin") streaming = reply?.result === true;
@@ -353,10 +356,16 @@ export function liveHost(link, input, review, warn) {
       const a = current(p, run, start, end, "protocol"), b = current(m, link.media, start, end, "media");
       check(p.at >= requested && m.at >= requested && end - start <= 5000 &&
         ["players", "homes", "owners", "outside", "moving", "inner", "outer", "duplicates", "excess",
-          "failures", "repairs", "assigned", "tracked"].every(k => valid(a[k])) && typeof a.inspect === "boolean" &&
+          "failures", "repairs", "assigned", "tracked", "notified", "served", "homeStarted", "directoryStarted",
+          "directorySlowest", "directoryFaults"].every(k => valid(a[k])) && typeof a.inspect === "boolean" &&
         (a.failures ? /^(reconcile|renew|topology|input|view|resync|batches|picks|mixed)$/.test(a.stage) : a.stage === "none") &&
         a.inner + a.outer === a.moving && a.moving <= a.outside && a.outside <= a.players &&
         [b.sessions, b.tracks, b.unknown].every(valid), "Missing live counters");
+      // A restarted directory or home forgets its failure counters. Refuse the
+      // window instead of reading a clean zero from a new object.
+      if (holding && started) check(a.directoryStarted === started.directory && a.homeStarted <= started.home,
+        "Restarted " + (a.directoryStarted !== started.directory ? "directory" : "home") + " during hold");
+      started = { directory: a.directoryStarted, home: a.homeStarted };
       const observed = { upgrades: 0, received: 0 };
       for (const row of rows) {
         check(valid(row.frames) && valid(row.opened), "Missing generator counters");
@@ -372,7 +381,7 @@ export function liveHost(link, input, review, warn) {
         unauthorizedMedia: b.unknown + Number(badMedia), duplicateOwners: a.duplicates,
         lostSettlements: Number([p, m].some(s => !valid(s.state.actual?.micros) || !valid(s.state.reserved?.micros))),
         unboundedQueues: a.excess + Number(rows.some(r => r.saturated)), shadowWrites: evidence.shadowWriteBindings,
-        overloadErrors: a.failures + a.repairs, ordinaryAudioRestarts: Number(devices.failed()),
+        overloadErrors: a.failures + a.repairs + a.directoryFaults, ordinaryAudioRestarts: Number(devices.failed()),
         leftoverResources: Number(!rows.length && !!(a.players || b.sessions || b.tracks))
       };
       // Players walk from their actual spawn under collision authority.
@@ -382,7 +391,9 @@ export function liveHost(link, input, review, warn) {
         (spec.radius === 14 ? a.outer > a.inner : a.inner > a.outer);
       if (holding && !ready) throw new Error("Unobserved layout " + spec.layout +
         (a.failures ? " first=" + a.faults?.[0]?.firstStage + "/" + a.faults?.[0]?.firstReason +
-          " last=" + a.stage + " failures=" + a.failures + " repairs=" + a.repairs : "") +
+          " home=" + a.faults?.[0]?.home + " age=" + (p.at - a.faults?.[0]?.firstAt) +
+          " last=" + a.stage + " failures=" + a.failures + " repairs=" + a.repairs +
+          " notified=" + a.notified + " slowest=" + a.directorySlowest : "") +
         " players=" + a.players + " outside=" + a.outside + " moving=" + a.moving +
         " inner=" + a.inner + " outer=" + a.outer + " owners=" + a.owners +
         " active=" + a.assigned + " tracked=" + a.tracked + " stage=" + a.stage + " streaming=" + streaming);
