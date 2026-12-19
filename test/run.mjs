@@ -39101,6 +39101,29 @@ const studioPlaces = { name: "studio places", why: "playthrough: the studio is w
     B.advance(.8, 1 / 60);
     return c.pet.mount?.t === 1 && !c.hop && c.pet.drive[1] === c.pet.feet && !c.weapon.aiming && B.pilot.view === "orbit";
   })()`);
+  // The pet's eyes stay below the rider's gun, even in first-person combat.
+  const petEyes = await b.evaluate(`(() => {
+    const B = __ooga, P = B.pilot, c = B.studio.cave, pet = c.pet, w = c.weapon;
+    const zoom = factor => { P.hooks.onZoom(factor, {}); B.advance(1, 1 / 60); };
+    zoom(.001); zoom(.8);
+    const carry = P.view === "first-person" && pet.node.cameraHidden;
+    const y = B.camera.position.y;
+    P.modeAction("mode-toggle"); B.advance(1, 1 / 60);
+    const muzzle = {};
+    B.crew.weaponOrigin(muzzle, c);
+    const aim = P.view === "first-person" && !document.getElementById("weapon-reticle").hidden
+      && Math.abs(B.camera.position.y - y) < .05 && muzzle.y > B.camera.position.y;
+    const count = w.shotsFired;
+    P.weaponAction("weapon-secondary"); B.advance(.3, 1 / 60);
+    const fire = w.shotsFired > count && w.burstPlayerAim;
+    zoom(2);
+    const back = P.view === "shoulder" && !pet.node.cameraHidden;
+    zoom(.8);
+    const again = P.view === "first-person" && pet.node.cameraHidden;
+    P.modeAction("mode-toggle"); B.advance(.5, 1 / 60); zoom(2);
+    return { carry, aim, fire, back, again, orbit: P.view === "orbit" && !pet.node.cameraHidden };
+  })()`);
+  record("studio places: zoom between the pet's eyes and the rider, keeping the crosshair and firing from above", Object.values(petEyes).every(Boolean), JSON.stringify(petEyes));
   record("studio places: a rider changes weapons and view, jumps with the pet and stays seated through landing", combat && airborne && landed, JSON.stringify({ combat, airborne, landed }));
 } };
 scene("studio", { query: `character=${STUDIO_OOGA}`, steps: [studioPlaces, trip("studio")] });

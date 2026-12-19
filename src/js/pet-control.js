@@ -1,7 +1,6 @@
-// P drives a companion alone or carries its owner along at ground level. Only the visual pose rises.
-// Solo control can use the pet's eyes. For riders and third-person solo control the pilot keeps its own orbit
-// (angle and zoom, shared with the Ooga's) and only moves its centre to the pet (`view`'s out); the pet walks
-// relative to that camera and turns to face its way.
+// P drives a companion alone or carries its owner. Both jump together.
+// The pet and rider share an orbit or the pet's eyes. In combat the pilot
+// keeps the aiming camera and uses the same eye position at full zoom.
 (() => {
   "use strict";
   const BL = window.BL, { clamp, lerp } = BL.math;
@@ -52,10 +51,10 @@
     return true;
   };
   const create = camera => {
-    let owner, pet, near, up, ortho, hidden, third = false;
+    let owner, pet, near, up, ortho, third = false;
     const stop = () => {
       if (!pet) return;
-      pet.node.cameraHidden = hidden;
+      BL.scene.hideFromCamera(pet.node, camera, false);
       if (pet.mount) {
         owner.root.poseOffset = null;
         pet.mount = null;
@@ -73,10 +72,9 @@
       owner = driven = c;
       pet = c.pet;
       near = camera.near; up = camera.up; ortho = camera.orthoMix;
-      hidden = pet.node.cameraHidden;
       pet.mount = m;
       third = ride || !!thirdPerson;
-      if (!third) pet.node.cameraHidden = true;
+      if (!third) BL.scene.hideFromCamera(pet.node, camera, true);
       pet.drive = new Float64Array([pet.x, pet.feet, pet.z, angle(pet.heading), 0]);
       pet.speed = 0;
       return true;
@@ -93,18 +91,26 @@
       if (!pet) return false;
       if (!valid(c)) { stop(); return false; }
       if (pet.mount && (pet.mount.t < 1 || pet.mount.off)) return true;
-      if (!third) turn(axes.yaw * 2.7 * dt, -axes.pitch * 1.9 * dt);
-      const p = pet.drive, f = third ? facing : p[3], s = Math.sin(f), co = Math.cos(f);
+      if (!third && !aiming) turn(axes.yaw * 2.7 * dt, -axes.pitch * 1.9 * dt);
+      const p = pet.drive, f = third || aiming ? facing : p[3], s = Math.sin(f), co = Math.cos(f);
       const walk = BL.pilot.WALK;
       const step = walk.speed * (axes.sprint ? walk.run : 1) * dt / Math.max(1, Math.hypot(x, y));
       const dx = step * (y * s - x * co), dz = step * (y * co + x * s);
       p[0] = pet.x + dx;
       p[2] = pet.z + dz;
-      if (third && (aiming || dx || dz)) {
+      if (aiming && !third) p[3] = angle(facing);
+      else if (third && (aiming || dx || dz)) {
         const target = aiming ? facing : Math.atan2(dx, dz);
         p[3] = angle(p[3] + angle(target - p[3]) * (1 - Math.exp(-12 * dt)));
       }
       return true;
+    };
+    const eyePosition = pos => {
+      const node = pet.node, eye = pet.eye, s = Math.sin(pet.heading), co = Math.cos(pet.heading);
+      const x = eye.x * node.scale.x, z = eye.z * node.scale.z;
+      pos.x = node.position.x + x * co + z * s;
+      pos.y = node.position.y + eye.y * node.scale.y;
+      pos.z = node.position.z - x * s + z * co;
     };
     // First person places the camera; third person writes the orbit's centre, the pet at eye height, into `out`.
     const view = (c, out) => {
@@ -122,10 +128,7 @@
         out.x = node.position.x; out.y = node.position.y + eye.y * node.scale.y; out.z = node.position.z;
         return true;
       }
-      const x = eye.x * node.scale.x, z = eye.z * node.scale.z;
-      pos.x = node.position.x + x * co + z * s;
-      pos.y = node.position.y + eye.y * node.scale.y;
-      pos.z = node.position.z - x * s + z * co;
+      eyePosition(pos);
       camera.target.x = pos.x + cp * s;
       camera.target.y = pos.y + Math.sin(a[4]);
       camera.target.z = pos.z + cp * co;
@@ -133,9 +136,9 @@
     };
     // Zoom moves between the pet's eyes and the orbit. Into the eyes it looks along the pet's heading.
     const setThird = on => {
-      if (!pet || pet.mount || third === on) return false;
+      if (!pet || third === on || !on && pet.mount && (pet.mount.off || pet.mount.t < 1)) return false;
       third = on;
-      pet.node.cameraHidden = on ? hidden : true;
+      BL.scene.hideFromCamera(pet.node, camera, !on);
       pet.drive[4] = 0;
       return true;
     };
@@ -144,7 +147,7 @@
       stop();
       return true;
     };
-    return { start, stop, turn, view, input, setThird, dismount: getOff,
+    return { start, stop, turn, view, input, setThird, eyePosition, dismount: getOff,
       get mounted() { return !!pet?.mount; }, get active() { return !!pet; }, get third() { return third; } };
   };
 

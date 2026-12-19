@@ -614,6 +614,14 @@
       pet.restPitch = node.rotation.x;
       const bounds = node.geometry && BL.scene.boundsOf(node.geometry);
       pet.eye = bounds ? { x: bounds.center[0], y: bounds.max[1] * 0.84, z: bounds.max[2] * 0.82 } : { x: 0, y: 0.18, z: 0 };
+      // The articulated reptiles keep their head in the third spine joint.
+      // Place the eye near the back of the skull without inheriting gait sway.
+      const skull = node.reptile && node.spine?.[2];
+      if (skull?.geometry) {
+        const head = BL.scene.boundsOf(skull.geometry);
+        pet.eye.y = skull.parent.position.y + skull.position.y + head.max[1] * .86;
+        pet.eye.z = skull.parent.position.z + skull.position.z + head.max[2] * .2;
+      }
       if (node.skins?.neck) pet.python = BL.pythonPet.create(cave);
       pet.reptile = node.reptile ? BL.reptileGait.create(node) : null;
       pet.hop = node.hop && !node.reptile ? { t: 0, air: 0, wait: 0, rest: 0, v: 0, high: 0, blocked: false } : null;
@@ -1446,7 +1454,7 @@
     const sz = w.aiming ? 0.274 : gun.position.z + MUZZLE[2];
     const arc = w.aiming ? 0 : reach * (1 - reach);
     reachArm(holder, parts.armL, parts.forearmL, holder.reachL, lerp(sx, node.position.x, reach) + 0.255 * h * arc,
-      lerp(sy, node.position.y, reach) - 0.17 * h * arc, lerp(sz, node.position.z, reach) + 0.155 * h * arc, 1, -1, 0);
+      lerp(sy, node.position.y, reach) - 0.17 * h * arc, lerp(sz, node.position.z, reach) + 0.155 * h * arc, w.aiming ? 1 : reach, -1, 0);
   };
   const poseMagazine = (holder, index) => {
     if (index >= holder.weapon.spareAmmo.length) {
@@ -2332,11 +2340,12 @@
       reachArm(cave, parts.armR, parts.forearmR, cave.reachR, rx, ry, rz, -0.8, -1, -0.4);
     }
     if (both && appleRig(cave)) {
-      // The new gloves wrap around a shaft. Put each grip on the wood's axis.
+      // Let the elbows hang below the shoulders. Flaring them out forces
+      // both wrists to bend sideways to line the gloves up with the stock.
       math.quat.rotateVec(MUZZLE, g, 0, -0.02 * h, APPLE_STOCK * h);
-      reachArm(cave, parts.armR, parts.forearmR, cave.reachR, p.x + MUZZLE[0], p.y + MUZZLE[1], p.z + MUZZLE[2], -1, -1, 0);
+      reachArm(cave, parts.armR, parts.forearmR, cave.reachR, p.x + MUZZLE[0], p.y + MUZZLE[1], p.z + MUZZLE[2], 0, -1, 0);
       math.quat.rotateVec(MUZZLE, g, 0, -0.012 * h, APPLE_GUARD * h);
-      reachArm(cave, parts.armL, parts.forearmL, cave.reachL, p.x + MUZZLE[0], p.y + MUZZLE[1], p.z + MUZZLE[2], 1, -1, 0);
+      reachArm(cave, parts.armL, parts.forearmL, cave.reachL, p.x + MUZZLE[0], p.y + MUZZLE[1], p.z + MUZZLE[2], 0, -1, 0);
       return;
     }
     if (both) {
@@ -3039,7 +3048,7 @@
         gripRifle(cave, true);
         math.quat.rotateVec(MUZZLE, gun.quaternion, 0, -0.012 * k, APPLE_GUARD * k);
         reachArm(cave, parts.armL, parts.forearmL, cave.reachL, lerp(p.x + MUZZLE[0], 0.414, tuck),
-          lerp(p.y + MUZZLE[1], 0.064, tuck), lerp(p.z + MUZZLE[2], 0.422, tuck), 1, -1, 0);
+          lerp(p.y + MUZZLE[1], 0.064, tuck), lerp(p.z + MUZZLE[2], 0.422, tuck), tuck, -1, 0);
       } else if (appleRig(cave) && !celebrating && (w.reloading || w.reloadHandoff)) {
         // Locate the pistol grip first, with the butt clear of the elbow.
         const tuck = w.reloadHandoff ? reloadHandoffBlend(w) : 0;
@@ -3061,7 +3070,7 @@
         // from aim keeps the hand around the vertical pistol grip instead.
         const k = h * size;
         math.quat.rotateVec(MUZZLE, gun.quaternion, 0, (w.aiming ? -0.14 : -0.02) * k, (w.aiming ? -0.184 : APPLE_STOCK) * k);
-        reachArm(cave, parts.armR, parts.forearmR, cave.reachR, x + MUZZLE[0], y + MUZZLE[1], z + MUZZLE[2], w.aiming ? -1 : lerp(-1, 0.06, blend), -1, 0);
+        reachArm(cave, parts.armR, parts.forearmR, cave.reachR, x + MUZZLE[0], y + MUZZLE[1], z + MUZZLE[2], w.aiming ? -1 : 0.06 * blend, -1, 0);
       } else if (!celebrating && (w.swapTime > 0 || w.reloadHandoff)) {
         // Lower the right hand diagonally across the body, bringing the
         // rifle's magazine toward the spare on the anatomical left hip.

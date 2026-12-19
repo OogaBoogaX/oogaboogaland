@@ -255,6 +255,10 @@ Ooga standing and explore with the pet alone.
 3. Press **Space** or tap **Jump** to jump together. Use the Carry/Combat
    button or **X** to change modes while riding. Pick your primary or
    secondary weapon with its button or **1** or **2**. **G** swaps weapons.
+   Scroll or pinch all the way in to see through your pet's eyes. Zoom
+   back out to see yourself riding. In Combat the crosshair stays on
+   screen. Shots start at your weapon above the pet, so watch for cover
+   between the barrel and the target.
 4. Once back on the ground, press **P** or **Escape** to get off. If both sides are
    blocked, move to open ground and try again. Pressing P during the
    mount reverses it.
@@ -461,6 +465,10 @@ What tends to go wrong, from the Oogas already here:
   and say how it lies on the back: `slingTurn` lays a blade flat, `slingHiltUp` puts the
   grip over the shoulder. Match the handle to this build’s palm.
   Keep finger lengths and wrist thickness consistent as the grip changes.
+  Check every grip from the front and side, standing and riding. Trace each
+  forearm through the wrist into the palm. Switch weapons, aim up and down,
+  and watch the reload. If a hand twists or separates, adjust the elbow
+  and the grip together so the fingers stay wrapped around the handle.
 - **A pet that slides.** Build it as `parts.dog`, standing at `-k.legH`, and list its four
   `legs` (hinged at the hips) and its `tail` on the node, with `packAt` for its jetpack.
   The crew then walks it, wags it, flies it and lays it down beside the hammock. A pet
