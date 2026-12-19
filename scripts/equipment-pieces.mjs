@@ -1,5 +1,5 @@
 // The equipment pipeline (.github/workflows/equipment-pieces.yml): after character files reach rock, what the wardrobe
-// and the hats would publish from them, for a maintainer to review in a PR. Two modes, run in two jobs so the job that
+// and the hats would publish from them, for the wardrobe PR and the hats issue. Two modes, run in two jobs so the job that
 // runs character code never holds a write token:
 //   --author <dir>   runs the wardrobe's authoring (scripts/equipment-wardrobe.mjs, which runs every character file in a
 //                    sandbox) and the hats' source check, and writes the report to <dir> (report.md, report.json).

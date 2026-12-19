@@ -12,7 +12,8 @@
 // cabinet's inverted world matrix, answers `screen` or `rear` for a display so the hub opens the
 // shared board dialog (`hud.openBoard`), and pages only from the rails; `prevView`, `goToView` and
 // `boardToWorld` do the rest, and any manual change restarts the auto-rotate timer. `canvas`,
-// `version`, `index`, `count`, `caption` and `goToView` are all that dialog reads.
+// `version`, `index`, `count`, `caption` and `goToView` describe the cabinet. Each floating reader
+// owns its canvas and adjusts its column widths independently of the cabinet and other readers.
 // `refreshData` accepts a live payload; a stable curved surface samples the repainted canvas, so refreshes
 // change one texture revision without rebuilding meshes. Hosted pages can fill the baked recent list from a separate file.
 // The bridge side has its own clock and rail controls. Its close-up reads the same canvas,
@@ -112,14 +113,12 @@
     };
   };
 
-  const clearBoard = (ctx, resolution = 1) => {
-    if (ctx.canvas.width !== BOARD_W * resolution || ctx.canvas.height !== BOARD_H * resolution) {
-      ctx.canvas.width = BOARD_W * resolution;
-      ctx.canvas.height = BOARD_H * resolution;
-    }
+  const clearBoard = (ctx, resolution = 1, width = BOARD_W) => {
+    if (ctx.canvas.width !== width * resolution) ctx.canvas.width = width * resolution;
+    if (ctx.canvas.height !== BOARD_H * resolution) ctx.canvas.height = BOARD_H * resolution;
     ctx.setTransform(resolution, 0, 0, resolution, 0, 0);
     ctx.fillStyle = PALETTE.screenBg;
-    ctx.fillRect(0, 0, BOARD_W, BOARD_H);
+    ctx.fillRect(0, 0, width, BOARD_H);
   };
   // Keep both ends of long handles and repository names so shared prefixes stay distinguishable.
   const shortLabel = (text, width) => {
@@ -129,25 +128,25 @@
   const countText = n => String(n).replace(/\B(?=(\d{3})+(?!\d))/g, ",");
   const rightText = (ctx, text, x, y, color, scale = 1) =>
     drawText(ctx, text, x - measureText(text, scale), y, color, scale);
-  const emptyBoard = (ctx, text) => drawText(ctx, text, Math.round((BOARD_W - measureText(text)) / 2), 50, PALETTE.dim);
-  const header = (ctx, title, right, color = PALETTE.accent) => {
+  const emptyBoard = (ctx, text, width = BOARD_W) => drawText(ctx, text, Math.round((width - measureText(text)) / 2), 50, PALETTE.dim);
+  const header = (ctx, title, right, color = PALETTE.accent, width = BOARD_W) => {
     ctx.fillStyle = PALETTE.grid;
-    ctx.fillRect(0, 0, BOARD_W, 13);
+    ctx.fillRect(0, 0, width, 13);
     ctx.fillStyle = color;
     ctx.fillRect(0, 0, 2, 13);
     drawText(ctx, title, 6, 3, color);
-    rightText(ctx, right, BOARD_W - 4, 3, PALETTE.dim);
+    rightText(ctx, right, width - 4, 3, PALETTE.dim);
   };
 
   // Shared body for the org (Live Wire) and per-repo totals boards:
   // headline counts left, weekly activity sparkline right.
-  const renderTotalsBoard = (ctx, scope, totals, weeklyTotals) => {
+  const renderTotalsBoard = (ctx, scope, totals, weeklyTotals, width) => {
     const resolution = 5, spark = weeklyTotals.slice(-10);
-    clearBoard(ctx, resolution);
+    clearBoard(ctx, resolution, width);
     const week = spark.length ? shortLabel(spark[spark.length - 1].week, 72) : "";
-    header(ctx, `${shortLabel(scope, BOARD_W - 58 - measureText(week))} TOTALS`, week);
+    header(ctx, `${shortLabel(scope, width - 58 - measureText(week))} TOTALS`, week, PALETTE.accent, width);
     const rows = [
-      ["CONTRIBUTORS", totals.contributors, PALETTE.accent],
+      ["PARTICIPANTS", totals.contributors, PALETTE.accent],
       ["COMMITS", totals.commits, PALETTE.commits],
       ["PULL REQUESTS", totals.prs, PALETTE.prs],
       ["REVIEWS", totals.reviews, PALETTE.reviews],
@@ -155,60 +154,62 @@
       ["COMMENTS", totals.comments, PALETTE.comments]
     ];
     // Use the whole width when a contributor filter rules out a weekly series.
-    const edge = spark.length ? 153 : BOARD_W - 6;
+    const extra = width - BOARD_W, shift = Math.round(extra / 2);
+    const edge = spark.length ? 153 + shift : width - 6;
     for (let i = 0; i < rows.length; i++) {
       const [label, value, color] = rows[i], y = 18 + 15 * i, v = countText(value);
       ctx.fillStyle = color;
       ctx.fillRect(4, y, 2, 10);
-      const size = Math.min(1.4, Math.floor(51 * resolution / measureText(v)) / resolution);
+      const size = Math.min(1.4, Math.floor((51 + shift) * resolution / measureText(v)) / resolution);
       drawText(ctx, label, 10, y + 1, PALETTE.text, 1.2);
       rightText(ctx, v, edge, y + Math.round((10 - 7 * size) / 2), color, size);
     }
     if (spark.length > 0) {
       const peak = Math.max(...spark.map(w => w.total), 1), latest = countText(spark[spark.length - 1].total);
+      const x = 165 + shift, span = width - x - 8, step = (span + 3) / 10;
       ctx.fillStyle = PALETTE.grid;
-      ctx.fillRect(160, 17, 77, 87);
-      drawText(ctx, "WEEKLY", 165, 22, PALETTE.dim);
-      drawText(ctx, "ACTIVITY", 165, 32, PALETTE.dim);
-      drawText(ctx, latest, 165, 44, PALETTE.accent, Math.min(1.6, Math.floor(67 * resolution / measureText(latest)) / resolution));
+      ctx.fillRect(x - 5, 17, span + 10, 87);
+      drawText(ctx, "WEEKLY", x, 22, PALETTE.dim);
+      drawText(ctx, "ACTIVITY", x, 32, PALETTE.dim);
+      drawText(ctx, latest, x, 44, PALETTE.accent, Math.min(1.6, Math.floor(span * resolution / measureText(latest)) / resolution));
       ctx.fillStyle = PALETTE.track;
-      for (let y = 63; y <= 99; y += 12) ctx.fillRect(165, y, 67, 1);
+      for (let y = 63; y <= 99; y += 12) ctx.fillRect(x, y, span, 1);
       for (let i = 0; i < spark.length; i++) {
         const h = spark[i].total ? Math.max(1, Math.round(spark[i].total / peak * 36)) : 0;
         ctx.fillStyle = i === spark.length - 1 ? PALETTE.accent : PALETTE.prs;
-        if (h) ctx.fillRect(227 - (spark.length - 1 - i) * 7, 99 - h, 5, h);
+        if (h) ctx.fillRect(width - 6 - (spark.length - i) * step, 99 - h, step - 2, h);
       }
     }
     return false;
   };
 
-  const renderTotals = (ctx, model, params) =>
+  const renderTotals = (ctx, model, params, nowMs, width = BOARD_W) =>
     renderTotalsBoard(ctx, params?.scope === "multi" ? "MULTI" : model.filtered ? "FILTERED"
-      : (model.org || "OOGABOOGAX").toUpperCase(), model.totals, model.weeklyTotals);
+      : (model.org || "OOGABOOGAX").toUpperCase(), model.totals, model.weeklyTotals, width);
 
-  const renderRepo = (ctx, model, params) => {
+  const renderRepo = (ctx, model, params, nowMs, width = BOARD_W) => {
     const repo = model.repos.find((r) => r.name === (params && params.name)) || model.repos[0];
     if (!repo) {
-      clearBoard(ctx);
-      emptyBoard(ctx, "NO REPOS");
+      clearBoard(ctx, 1, width);
+      emptyBoard(ctx, "NO REPOS", width);
       return false;
     }
-    return renderTotalsBoard(ctx, repo.name.toUpperCase(), repo.totals, repo.weeklyTotals);
+    return renderTotalsBoard(ctx, repo.name.toUpperCase(), repo.totals, repo.weeklyTotals, width);
   };
 
-  const renderLeaderboard = (ctx, model, params) => {
+  const renderLeaderboard = (ctx, model, params, nowMs, width = BOARD_W) => {
     const type = params && params.type || "commits";
     // Without a repo param the board uses the current org or multi-repo aggregate.
     const repo = params && params.repo ? model.repos.find((r) => r.name === params.repo) : null;
     const board = (repo ? repo.leaderboards : model.leaderboards)[type] || [];
     const color = PALETTE[type] || PALETTE.accent;
-    clearBoard(ctx);
+    clearBoard(ctx, 1, width);
     const scope = repo ? repo.name : params?.scope === "multi" ? "MULTI" : model.filtered ? "FILTERED" : model.org;
-    header(ctx, `TOP ${type.toUpperCase()}`, shortLabel(scope.toUpperCase(), 128), color);
+    header(ctx, `TOP ${type.toUpperCase()}`, shortLabel(scope.toUpperCase(), 128 + width - BOARD_W), color, width);
     const top = board.slice(0, 7);
-    if (!top.length) emptyBoard(ctx, "NO ACTIVITY");
+    if (!top.length) emptyBoard(ctx, "NO ACTIVITY", width);
     const maxV = Math.max(...top.map((e) => e.count), 1);
-    const barX = 119, barMax = BOARD_W - barX - 10 - Math.max(29, measureText(countText(maxV)));
+    const barX = 119 + Math.round((width - BOARD_W) / 2), barMax = width - barX - 10 - Math.max(29, measureText(countText(maxV)));
     top.forEach((e, i) => {
       const c = model.byLogin.get(e.login), y = 18 + i * 13;
       const label = shortLabel(displayLabel(c || e).toUpperCase(), barX - 22);
@@ -220,7 +221,7 @@
       ctx.fillRect(barX, y + 1, barMax, 5);
       ctx.fillStyle = color;
       if (e.count) ctx.fillRect(barX, y + 1, Math.max(1, Math.round(e.count / maxV * barMax)), 5);
-      rightText(ctx, countText(e.count), BOARD_W - 4, y, color);
+      rightText(ctx, countText(e.count), width - 4, y, color);
     });
     return false;
   };
@@ -269,16 +270,18 @@
 
   // The latest ten matching events, newest first, with no age cutoff.
   // Readers filter the complete history before this display limit is applied.
-  const renderRecent = (ctx, model, params, nowMs) => {
-    clearBoard(ctx);
+  const renderRecent = (ctx, model, params, nowMs, width = BOARD_W) => {
+    clearBoard(ctx, 1, width);
     // In a single-repo reader, name the project once and give that column to the handles.
-    const repoX = 79, typeX = 163, repo = params?.repo;
-    header(ctx, repo ? "RECENT / " + shortLabel(repo.toUpperCase(), 97) : params?.multi ? "MULTI RECENT" : "RECENT", "AGE");
-    if (!repo) drawText(ctx, "REPOSITORY", repoX, 3, PALETTE.dim);
+    const extra = width - BOARD_W, repo = params?.repo;
+    const repoX = 79 + Math.round(extra / 2), typeX = 163 + extra;
+    header(ctx, "RECENT ACTIVITY", "AGE", PALETTE.accent, width);
+    // Right-align the scope above the repository column to leave the full title clear.
+    rightText(ctx, repo ? shortLabel(repo.toUpperCase(), 59 + extra) : params?.multi ? "MULTI REPO" : "REPOSITORY", typeX - 5, 3, PALETTE.dim);
     drawText(ctx, "ACTION", typeX, 3, PALETTE.dim);
     const rows = params?.rows || model.recent;
     if (!rows.length) {
-      emptyBoard(ctx, "NO ACTIVITY");
+      emptyBoard(ctx, "NO ACTIVITY", width);
       return false;
     }
     // Keep the ten-row spacing so shorter lists stay at the top.
@@ -290,12 +293,12 @@
       const color = draft ? PALETTE.dim : PALETTE[TYPE_COLOR[e.type]] || PALETTE.accent;
       if (i % 2) {
         ctx.fillStyle = PALETTE.grid;
-        ctx.fillRect(0, y - 1, BOARD_W, 9);
+        ctx.fillRect(0, y - 1, width, 9);
       }
-      drawText(ctx, shortLabel(displayLabel(e).toUpperCase(), repo ? 151 : 72), 6, y, PALETTE.text);
-      if (!repo) drawText(ctx, shortLabel(e.repo.toUpperCase(), 77), repoX, y, PALETTE.dim);
+      drawText(ctx, shortLabel(displayLabel(e).toUpperCase(), repo ? typeX - 12 : repoX - 7), 6, y, PALETTE.text);
+      if (!repo) drawText(ctx, shortLabel(e.repo.toUpperCase(), typeX - repoX - 7), repoX, y, PALETTE.dim);
       const age = recentAge(Date.parse(e.occurredAt), nowMs);
-      const ageX = BOARD_W - 4 - measureText(age, 1);
+      const ageX = width - 4 - measureText(age, 1);
       const label = draft ? "DRAFT PR" : e.type.toUpperCase() + (e.rolledCount > 1 ? "+" : "");
       const scale = Math.min(1, (ageX - typeX - 3) / measureText(label));
       drawText(ctx, label, typeX, y + (GLYPH_H * (1 - scale)) / 2, color, scale);
@@ -666,7 +669,7 @@
     let lastSwitchAt = 0;
     let resetRotation = false;
     let dirty = true;
-    // All canvases use one minute-aligned age sample, even when painted at different times or paused on RECENT.
+    // All canvases use one minute-aligned age sample, even when painted at different times or paused on Recent Activity.
     let recentNow = Math.floor(Date.now() / 60000) * 60000;
     // World->local for board taps, cached: the cabinet never moves once placed.
     const tapInverse = new Float32Array(16);
@@ -766,6 +769,8 @@
     });
     // Drawn at board size then scaled in to clear the rails; z is left alone.
     const screenNode = createNode({ geometry: screenGeometryFrom(worldContext, curved), scale: { x: FX, y: FY, z: 1 } });
+    // The renderer can upload the screen before its first repaint.
+    screenNode.geometry.imageSurface.pixelScale = worldCanvas.width / canvas.width;
     addChild(node, screenNode);
     const frontChrome = mountChrome(node, curved, false);
     const rear = mergeRockBoard(node, curved);
@@ -773,8 +778,9 @@
     let version = 0;
     const refresh = () => {
       renderBoard(ctx);
-      // Copy at whole pixel multiples, keeping the same opaque texture through every slide.
+      // Keep one texture through every slide. Tell WebGL how many texels make one source pixel.
       worldContext.drawImage(canvas, 0, 0, worldCanvas.width, worldCanvas.height);
+      screenNode.geometry.imageSurface.pixelScale = worldCanvas.width / canvas.width;
       screenNode.geometry.imageSurface.version++;
       dirty = false;
       version++;
@@ -810,8 +816,8 @@
 
     // The slide's name for a caption: the view and, for a repository or a leaderboard, whose.
     const captionOf = (v) => {
-      if (v.name === "recent") return v.params?.repo ? `${v.params.repo} · recent`
-        : v.params?.scope === "multi" ? "Multi recent" : "Recent activity";
+      if (v.name === "recent") return v.params?.repo ? `${v.params.repo} · recent activity`
+        : v.params?.scope === "multi" ? "Multi · recent activity" : "Recent activity";
       if (v.name === "totals") return v.params?.scope === "multi" ? "Multi totals" : "Org totals";
       if (v.name === "repo") return `${v.params.name} totals`;
       return `${v.params.repo || (v.params.scope === "multi" ? "multi" : "org")} · ${v.params.type}`;
@@ -883,13 +889,22 @@
         let index = indexOfView(state ? state.screen : view, pages), selected = pages[index], seenModel = model;
         let filterVersion = 0;
         let paused = state?.paused ?? false, dirty = true, version = 0, switchAt = lastElapsed;
-        let shownRecentNow = -1;
+        let shownRecentNow = -1, readerWidth = BOARD_W;
         const reader = {
           title: "Oogatron", floating: true, help: "", note: "", canvas,
           get count() { return pages.length; },
           get index() { return index; },
           get view() { return selected; },
           get caption() { return captionOf(selected); },
+          pageCaption(i) { return captionOf(pages[i]); },
+          // Widen the drawing grid, keeping the rows and glyphs at their original height.
+          setAspect(factor) {
+            const next = Math.round(BOARD_W * factor);
+            if (readerWidth === next) return false;
+            readerWidth = next;
+            dirty = true;
+            return true;
+          },
           get version() { return version; },
           get paused() { return paused; },
           get filters() { return filters; },
@@ -931,10 +946,10 @@
             if (!paused && rotateEvery > 0 && elapsed - switchAt >= rotateEvery) reader.go((index + 1) % pages.length);
             if (selected.name === "recent" && shownRecentNow !== recentNow) dirty = true;
             if (!dirty) return;
-            if (source) (VIEWS[selected.name] || VIEWS.totals)(context, source, selected.name === "recent" ? recentParams : selected.params, recentNow);
+            if (source) (VIEWS[selected.name] || VIEWS.totals)(context, source, selected.name === "recent" ? recentParams : selected.params, recentNow, readerWidth);
             else {
-              clearBoard(context);
-              drawText(context, "AWAITING DATA", 57, 48, PALETTE.dim, 1);
+              clearBoard(context, 1, readerWidth);
+              emptyBoard(context, "AWAITING DATA", readerWidth);
             }
             dirty = false;
             shownRecentNow = recentNow;
