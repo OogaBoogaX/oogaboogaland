@@ -188,10 +188,11 @@ test("contract: only the correct private key can operate its assigned lane", asy
       health: { since: 5, commands: 3, slowest: 7, schedule: 0, effects: 0, alarms: 0,
         caught: 2, renewal: { at: 19, step: "extend", reason: renewalReason, remote: false, retryable: true, raw: "private" } } } };
   env.P_GUARD = { getByName: () => ({ alerts: () => ({}) }) };
-  let exhausted, early = 1, broken = false, missing = false, uncounted = false, unviewed = false;
+  let exhausted, early = 1, broken = false, missing = false, uncounted = false, unviewed = false, blind = false;
   env.ROOMS = { getByName: name => ({ fixtureView(run) {
     const owner = Number(name.split(":")[1]);
     return { run, owner, at: Date.now(), partitioned: !broken, inspected: false,
+      callbacks: blind ? undefined : { motionReady: owner - 1, propsFrame: 2 - owner, extra: "private" },
       used: missing ? null : { batches: 20 + owner, picks: 40 + owner, extra: "private" },
       rejections: owner === 1 ? { count: 1, recent: [], first: { method: "input", source: "reply", at: 29, name: "Error", message: "rpc canceled",
         remote: true, overloaded: false, disconnected: false, retryable: false, extra: "private" } } : null,
@@ -219,8 +220,8 @@ test("contract: only the correct private key can operate its assigned lane", asy
     counters.directorySlowest, counters.directoryFaults], [2, 8, 11, 22, 5, 7, 0]);
   // regression: series 19's copied inputs were answered in time and counted nowhere in the record.
   // A copied view read is counted apart: it leaves no durable receipt to check it against.
-  assert.deepEqual(counters.used, [{ home: 1, batches: 21, picks: 41, hedges: 1, viewHedges: 3, owners: [1] },
-    { home: 2, batches: 22, picks: 42, hedges: 2, viewHedges: 4, owners: [] }]);
+  assert.deepEqual(counters.used, [{ home: 1, batches: 21, picks: 41, hedges: 1, viewHedges: 3, motionReady: 0, propsFrame: 1, owners: [1] },
+    { home: 2, batches: 22, picks: 42, hedges: 2, viewHedges: 4, motionReady: 1, propsFrame: 0, owners: [] }]);
   assert.deepEqual([counters.hedges, counters.viewHedges], [3, 7]);
   exhausted = "picks";
   assert.equal((await (await inspect()).json()).result.counters.stage, "picks");
@@ -251,6 +252,10 @@ test("contract: only the correct private key can operate its assigned lane", asy
   const unread = await inspect();
   assert.deepEqual([unread.status, unread.headers.get("x-refusal")], [503, "stats"]);
   unviewed = false;
+  blind = true;
+  const absent = await inspect();
+  assert.deepEqual([absent.status, absent.headers.get("x-refusal")], [503, "stats"]);
+  blind = false;
   broken = true;
   const refused = await inspect();
   assert.deepEqual([refused.status, refused.headers.get("x-refusal")], [503, "home"]);
@@ -265,7 +270,7 @@ test("rule: live observations require paired guards, a reviewed ledger and measu
   const spec = { receivers: 4, radius: 5, layout: "packed", players: 16 };
   const observed = { players: 16, homes: 1, owners: 1, outside: 16, moving: 16, inner: 14, outer: 2,
     inspect: false, duplicates: 0, excess: 0, failures: 0, hedges: 2, viewHedges: 1, repairs: 0, assigned: 16, tracked: 16, stage: "none",
-    used: [{ home: 1, batches: 10, picks: 20, hedges: 2, viewHedges: 1, owners: [1] }],
+    used: [{ home: 1, batches: 10, picks: 20, hedges: 2, viewHedges: 1, motionReady: 0, propsFrame: 0, owners: [1] }],
     notified: 16, served: 0, poses: 16, homeStarted: 1, directoryStarted: 1, directorySlowest: 0, directoryFaults: 0 };
   const inventory = { sessions: 6, tracks: 8, unknown: 0 };
   const side = (run, counters) => ({ run, at: now, counters,
@@ -340,10 +345,8 @@ test("rule: live observations require paired guards, a reviewed ledger and measu
   walking = false;
   const saved = observed.used;
   for (const bad of [undefined, [], [{ home: 1, batches: -1, picks: 20 }], [{ home: 1, batches: 2 }],
-    [{ home: 1, batches: 10, picks: 20, viewHedges: 1, owners: [1] }], [{ home: 1, batches: 10, picks: 20, hedges: 2, viewHedges: 1 }],
-    [{ home: 1, batches: 10, picks: 20, hedges: 2, viewHedges: 1, owners: [65] }],
-    [{ home: 1, batches: 10, picks: 20, hedges: 1, viewHedges: 1, owners: [1] }],
-    [{ home: 1, batches: 10, picks: 20, hedges: 2, owners: [1] }], [{ home: 1, batches: 10, picks: 20, hedges: 2, viewHedges: 2, owners: [1] }]]) {
+    ...[{ hedges: undefined }, { owners: undefined }, { owners: [65] }, { hedges: 1 }, { viewHedges: undefined },
+      { viewHedges: 2 }, { motionReady: undefined }, { propsFrame: -1 }].map(change => [{ ...saved[0], ...change }])]) {
     observed.used = bad;
     await assert.rejects(sample(), /motion usage/);
   }

@@ -74,14 +74,15 @@ async function placement(env, run) {
         view.rows.length !== seats || seats > 32 || typeof view.inspected !== "boolean")
       throw new Error("Incomplete home");
     if (!count(view.used?.batches) || !count(view.used?.picks)) throw new Error("Missing motion usage");
-    if (![view.motion?.failures, view.motion?.tracked, view.motion?.notified, view.motion?.served,
+    const { motionReady, propsFrame } = view.callbacks || {};
+    if (![motionReady, propsFrame, view.motion?.failures, view.motion?.tracked, view.motion?.notified, view.motion?.served,
       view.motion?.since, view.motion?.inputHedges, view.motion?.viewHedges].every(count)) throw new Error("Missing motion stats");
     // A copied input or view read that is answered in time is no failure. Count the copies of each
     // kind apart (an input leaves a durable receipt, a view read none), and name each home's
     // movement owners, so a rescued hold is not read as a clean one.
     const mine = [];
     used.push({ home, batches: view.used.batches, picks: view.used.picks, hedges: view.motion.inputHedges,
-      viewHedges: view.motion.viewHedges, owners: mine });
+      viewHedges: view.motion.viewHedges, motionReady, propsFrame, owners: mine });
     hedges += view.motion.inputHedges;
     viewHedges += view.motion.viewHedges;
     if (view.motion.failures) {

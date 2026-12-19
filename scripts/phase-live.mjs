@@ -363,7 +363,8 @@ export function liveHost(link, input, review, warn) {
         [b.sessions, b.tracks, b.unknown].every(valid), "Missing live counters");
       check(Array.isArray(a.used) && a.used.length === a.homes && a.homes <= 32 &&
         a.used.every(u => valid(u?.home) && u.home >= 1 && u.home <= 32 && valid(u.batches) && valid(u.picks) &&
-          valid(u.hedges) && valid(u.viewHedges) && Array.isArray(u.owners) && u.owners.length <= 32 && u.owners.every(o => valid(o) && o >= 1 && o <= 64)) &&
+          valid(u.hedges) && valid(u.viewHedges) && valid(u.motionReady) && valid(u.propsFrame) &&
+          Array.isArray(u.owners) && u.owners.length <= 32 && u.owners.every(o => valid(o) && o >= 1 && o <= 64)) &&
         new Set(a.used.map(u => u.home)).size === a.homes &&
         a.used.reduce((n, u) => n + u.hedges, 0) === a.hedges &&
         a.used.reduce((n, u) => n + u.viewHedges, 0) === a.viewHedges, "Missing motion usage");
