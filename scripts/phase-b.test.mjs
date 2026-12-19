@@ -8,7 +8,7 @@ import { createHash } from "node:crypto";
 import { liveHost, reviewDigest, requestBudget, authorizeCase, seriesDigest } from "./phase-live.mjs";
 import { phaseBindings } from "./phase-bindings.mjs";
 import controls from "../worker/src/phase-control.js";
-import { beginCase, monitorBudget, preflight } from "./phase-b.mjs";
+import { beginCase, monitorBudget, preflight, stopLine } from "./phase-b.mjs";
 
 test("rule: a different layout or an absent cost review cannot authorize the next Phase B case", () => {
   const spec = { id: "32-packed", machines: 2, receivers: 8, inspect: false };
@@ -244,6 +244,19 @@ test("rule: live observations require paired guards, a reviewed ledger and measu
   m.state.reason = null;
   p.guard.until = now;
   await assert.rejects(sample(), /Stale protocol guard expiry \(0 ms\)/);
+});
+
+test("regression: a hazard stop names the first fault's home and age, and a fault only the directory saw", () => {
+  const placement = { at: 9000, stage: "renew", failures: 3, repairs: 1, directoryFaults: 0, directorySlowest: 40, notified: 16,
+    faults: [{ home: 12, firstStage: "view", firstReason: "network", firstAt: 5000, latest: "renew", count: 3 }] };
+  // The operator keeps about 155 characters.
+  assert.equal(stopLine("stop", "overloadErrors", placement).slice(0, 155), "Campaign stop overloadErrors first=view/network home=12 age=4000 " +
+    "stage=renew failures=3 repairs=1 directory=0 slowest=40 notified=16");
+  // Series 17 ended on this line with no home, no age and no way to tell a directory fault from a home's.
+  assert.equal(stopLine("stop", "overloadErrors", { ...placement, stage: "none", failures: 0, repairs: 0, directoryFaults: 2, faults: [] }),
+    "Campaign stop overloadErrors first=none/none stage=none failures=0 repairs=0 directory=2 slowest=40 notified=16");
+  assert.equal(stopLine("stop", "duplicateOwners", placement), "Campaign stop duplicateOwners");
+  assert.equal(stopLine("drain", "cost-delivery"), "Campaign drain cost-delivery");
 });
 
 test("contract: a series review binds the ordered ledger, case expiry and permitted prefix", t => {

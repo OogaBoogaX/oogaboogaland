@@ -52,6 +52,17 @@ export function monitorBudget(minutes, monitors) {
   };
 }
 
+// The line a hazard ends a run with. The operator keeps about 155 characters,
+// so the cause, the home and the age of the earliest fault come first.
+export function stopLine(action, cause, placement) {
+  if (cause !== "overloadErrors" || !placement) return "Campaign " + action + " " + cause;
+  const first = placement.faults?.[0];
+  return "Campaign " + action + " " + cause + " first=" + (first?.firstStage || "none") + "/" + (first?.firstReason || "none") +
+    (first ? " home=" + first.home + " age=" + (placement.at - first.firstAt) : "") +
+    " stage=" + placement.stage + " failures=" + placement.failures + " repairs=" + placement.repairs +
+    " directory=" + placement.directoryFaults + " slowest=" + placement.directorySlowest + " notified=" + placement.notified;
+}
+
 export async function runCase(id, file, host) {
   const { phaseCase } = await import("./phase-cases.mjs");
   const { reserveJob, meter, prepaidMeter, campaignLimits } = await import("./phase-budget.mjs");
@@ -123,13 +134,7 @@ export async function runCase(id, file, host) {
       const { readings, hazards, placement, end = requested } = await host.window(run, at, requested, rows, holding);
       requireProof(end >= requested && end <= Date.now(), "Bad sample time");
       const decision = await watch({ usage: { run, start: at, end, readings }, generators: rows, hazards, preparing });
-      if (decision.action !== "watch") {
-        const cause = decision.fault || decision.reason;
-        const detail = cause === "overloadErrors" && placement ?
-          " first=" + (placement.faults?.[0]?.firstStage || "none") + "/" + (placement.faults?.[0]?.firstReason || "none") +
-          " stage=" + placement.stage + " failures=" + placement.failures + " repairs=" + placement.repairs : "";
-        throw new Error("Campaign " + decision.action + " " + cause + detail);
-      }
+      if (decision.action !== "watch") throw new Error(stopLine(decision.action, decision.fault || decision.reason, placement));
       if (holding) requireProof(decision.online === spec.players && placement?.run === run &&
         placement.at >= at && placement.at <= end && placement.layout === spec.layout &&
         placement.inspect === spec.inspect && placement.players === spec.players &&
