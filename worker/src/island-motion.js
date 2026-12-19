@@ -61,24 +61,25 @@ export function islandMotion(room) {
   const peers = room.islandName ? outsidePeers(room) : null;
   let timer = null, until = 0, failed = 0;
   const entries = new Map(), retired = new Set();
-  // At most one outstanding pair per owner. Both dispatches use the same
-  // sequence and pose, each pays the ordinary input charge. An explicit
-  // error wins the race just like a successful reply. Never restart the clock.
+  // One outstanding pair per input owner and one for the whole home's view.
+  // Reuse the captured request, including sequence or listener acknowledgments.
+  // Both pay the full charge. Only the first result (including refusal) applies.
   const hedged = new Set();
-  async function input(owner, epoch, updates) {
-    const send = async () => rpcValue(streams.input(owner, epoch, updates));
+  async function dispatch(scope, send) {
     const before = revision, expires = Date.now() + 2000;
     const first = send();
-    if (!peers || hedged.has(owner)) return deadline(first);
+    if (!peers || hedged.has(scope)) return deadline(first);
     let timer;
     try {
       const copy = new Promise(resolve => {
         timer = setTimeout(() => {
           if (before !== revision || Date.now() >= expires) return;
-          hedged.add(owner);
-          stats.inputHedges++;
+          if (scope === "view" && plan.expiresAt <= Date.now()) return;
+          hedged.add(scope);
+          if (scope === "view") stats.viewHedges++;
+          else stats.inputHedges++;
           const second = send();
-          Promise.allSettled([first, second]).then(() => hedged.delete(owner));
+          Promise.allSettled([first, second]).then(() => hedged.delete(scope));
           resolve(second);
         }, 1000);
       });
@@ -91,7 +92,8 @@ export function islandMotion(room) {
   // exception text or the members of the affected group.
   let stage = "reconcile";
   const stats = { admissions: 0, renewals: 0, moves: 0, routed: 0, served: 0, failures: 0,
-    inputBatches: 0, frameWrites: 0, inputHedges: 0, failureStage: "none", firstStage: "none", firstReason: "none",
+    inputBatches: 0, frameWrites: 0, inputHedges: 0, viewHedges: 0,
+    failureStage: "none", firstStage: "none", firstReason: "none",
     firstAt: 0, lastAt: 0, resyncs: 0, since: Date.now() };
   const current = e => matches(e, room.players.get(e.id)) && !e.player.held &&
     (!peers || e.player.seat?.until > Date.now());
@@ -266,7 +268,8 @@ export function islandMotion(room) {
         sent.push([e, seq]);
       }
       if (updates.length) {
-        const result = await input(owner, plan.epoch, updates);
+        const epoch = plan.epoch;
+        const result = await dispatch(owner, async () => rpcValue(streams.input(owner, epoch, updates)));
         // Count the durable receipt even if the relay needs a new epoch.
         // An RPC with no reply contributes to failures, never an inferred write.
         if (result.inputBatches === 1) stats.inputBatches++;
@@ -323,7 +326,8 @@ export function islandMotion(room) {
     if (peers && byOwner.size && !replaceGraph) {
       const listeners = [];
       for (const group of byOwner.values()) for (const e of group) listeners.push(listener(e));
-      serve(await bounded(streams.pickHome(plan.epoch, listeners)));
+      const epoch = plan.epoch;
+      serve(await dispatch("view", async () => rpcValue(streams.pickHome(epoch, listeners))));
     } else if (!peers) {
       const reads = await Promise.allSettled([...byOwner.values()].map(async group =>
         serve(await bounded(streams.pickMany(plan.epoch, group.map(listener))))));

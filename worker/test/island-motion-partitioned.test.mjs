@@ -1,5 +1,5 @@
 // The partitioned path of the Room's motion adapter (island-motion.js) under injected failures: one shared plan
-// and one view read per home, remote views, resync counting, several players and owners in one home. A fake
+// and batched views per home, remote views, resync counting, several players and owners in one home. A fake
 // Room, directory, owners and transport, each with a switch that fails one call. room-guards.test.mjs drives
 // the older single-Room path. The clock is mocked, and nothing here reaches the network or storage.
 import { test } from "node:test";
@@ -131,6 +131,53 @@ test("rule: a synchronous allowance refusal on the second dispatch is still a fa
   await pass;
   assert.equal(h.motion.stats().firstReason, "allowance");
   finish({ ok: true, accepted: 1 });
+});
+
+test("regression: one pending home view gets an identical copy and only the winning cursor advances", async t => {
+  const h = home(t), a = await h.join(1), calls = [], replies = [];
+  h.streams.pickHome = (epoch, listeners) => new Promise(resolve => {
+    calls.push({ epoch, listeners: structuredClone(listeners) });
+    replies.push(cursor => resolve({ ok: true, views: [{ id: a.id, rows: [], cursor }] }));
+  });
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const flush = () => new Promise(resolve => setImmediate(resolve));
+  const pass = h.pass();
+  await flush();
+  a.x = 7;
+  t.mock.timers.tick(999);
+  assert.equal(calls.length, 1);
+  t.mock.timers.tick(1);
+  await flush();
+  assert.equal(calls.length, 2);
+  assert.deepEqual(calls[1], calls[0]);
+  replies[1](9);
+  await pass;
+  const next = h.pass();
+  await flush();
+  assert.equal(calls[2].listeners[0].ack, 9);
+  assert.equal(calls[2].listeners[0].position.x, 7);
+  t.mock.timers.tick(1000);
+  await flush();
+  assert.equal(calls.length, 3, "no new copy while the first pair is outstanding");
+  replies[2](10);
+  await next;
+  replies[0](8);
+  await flush();
+  const last = h.pass();
+  await flush();
+  assert.equal(calls[3].listeners[0].ack, 10);
+  t.mock.timers.tick(1000);
+  await flush();
+  assert.equal(calls.length, 5);
+  assert.equal(h.motion.stats().failures, 0);
+  t.mock.timers.tick(1000);
+  await last;
+  const s = h.motion.stats();
+  assert.deepEqual([s.firstStage, s.firstReason, s.failures, s.viewHedges, s.inputHedges],
+    ["view", "timeout", 1, 2, 0]);
+  replies[3](11);
+  replies[4](12);
+  await flush();
 });
 
 test("regression: one lost view reply keeps every assignment and remote view in the home", async t => {
