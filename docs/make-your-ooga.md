@@ -306,9 +306,11 @@ preserves the character underneath. These hooks still belong in your one file.
 If your hat is already available in the shared wardrobe, submit changes only to
 your character file. Normal builds use the committed wearable archives; changes
 to your voice, body or hat do not require you to edit the shared catalog. Your
-authored Ooga changes with the reviewed character release. A maintainer separately
-reviews and publishes any shared hat update, retaining older wearable versions
-for players who keep them; see [Live character hats](https://github.com/OogaBoogaX/oogaboogaland/blob/rock/docs/character-equipment.md).
+authored Ooga changes with the reviewed character release. For characters hosted
+on the island, the equipment workflow proposes shared hats that pass fitting and
+sizing checks. Watchtower reviews and queues the batch. Broken hats and special
+fits that need a definition go to a maintainer issue. Players can keep older
+versions. See [Live character hats](https://github.com/OogaBoogaX/oogaboogaland/blob/rock/docs/character-equipment.md).
 
 **Which limit applies?** For a personal repository, the island checks the baked
 `character.json` (up to 2 MiB, with separate geometry limits). Your source can
