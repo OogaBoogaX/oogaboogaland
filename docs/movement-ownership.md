@@ -85,6 +85,11 @@ Keep an opaque movement session in the attachment through a socket hold.
 A replacement record or new claim gets a different session. Never expose the
 session to the page or use its connection token for this purpose.
 
+The private motion counters identify the last failed operation as
+`reconcile`, `renew`, `topology`, `input`, `view` or `resync`. A new Room
+reports `none` until a pass fails. Recovery retains the code for inspection.
+No exception text or session identifiers are included.
+
 The existing Room alarm renews active groups every three seconds. One background
 pass coalesces concurrent changes, sends at most one pose per changed member
 per owner and reads ranked views in groups. New topology, transfer and expiry

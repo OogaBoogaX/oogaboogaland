@@ -30,8 +30,11 @@ export function islandMotion(room) {
   const entries = new Map(), retired = new Set();
   let plan = null, refresh = false, running = null, pending = false, retry = 0, renew = 0;
   let revision = 0, backoff = 500, resyncs = 0;
+  // Only one pass runs per home. Keep the failed operation, never the
+  // exception text or the members of the affected group.
+  let stage = "reconcile";
   const stats = { admissions: 0, renewals: 0, moves: 0, routed: 0, served: 0, failures: 0,
-    inputBatches: 0, frameWrites: 0 };
+    inputBatches: 0, frameWrites: 0, failureStage: "none" };
   const current = e => matches(e, room.players.get(e.id)) && !e.player.held &&
     (!peers || e.player.seat?.until > Date.now());
   const active = e => current(e) && e.lease?.state === "active" && !e.lease.awaiting && e.lease.expiresAt > Date.now();
@@ -126,6 +129,7 @@ export function islandMotion(room) {
     }
     if (pending && refresh) return;
     if (now >= renew) {
+      stage = "renew";
       if (entries.size && room.authority) room.serverProps?.refreshCover();
       for (const [owner, group] of groups()) {
         const sample = room.motionPressure?.(owner);
@@ -146,6 +150,7 @@ export function islandMotion(room) {
       renew = now + RENEW;
     }
     if (refresh || plan && plan.expiresAt <= now + RENEW) {
+      stage = "topology";
       const before = revision;
       const result = await bounded(peers ? streams.shared(failed, [...retired]) : streams.sync(null, [...retired]));
       if (!result.ok) throw new Error("Topology unavailable");
@@ -160,6 +165,7 @@ export function islandMotion(room) {
     if (!plan || refresh) return;
     const before = revision;
     let replaceGraph = false;
+    stage = "input";
     const byOwner = groups();
     const batches = await Promise.allSettled([...byOwner].map(async ([owner, group]) => {
       const updates = [], sent = [];
@@ -186,6 +192,7 @@ export function islandMotion(room) {
     }));
     if (batches.some(r => r.status === "rejected")) throw new Error("Incomplete input");
     if (before !== revision) return;
+    stage = "view";
     const serve = result => {
       if (before !== revision) return;
       if (peers && result.code === "resync") { replaceGraph = true; return; }
@@ -228,6 +235,7 @@ export function islandMotion(room) {
     if (!replaceGraph) resyncs = 0;
     else if (before === revision) {
       failed = plan.epoch;
+      stage = "resync";
       if (++resyncs > 2) throw new Error("Repeated topology loss");
       invalidate();
       pending = true;
@@ -248,6 +256,7 @@ export function islandMotion(room) {
       pending = false;
       const prior = renew;
       try {
+        stage = "reconcile";
         room.actionBatch?.(true);
         try { await pass(); }
         finally { room.actionBatch?.(false); }
@@ -255,6 +264,7 @@ export function islandMotion(room) {
         retry = 0;
       } catch {
         stats.failures++;
+        stats.failureStage = stage;
         peers?.reset();
         invalidate();
         for (const e of entries.values()) {

@@ -448,6 +448,7 @@ test("contract: accepted Room bodies drive private leases, wake, hold, resume, t
   room.webSocketClose(b, 1000, "", true);
   await room.motion.settled();
   assert.equal(room.motion.stats().failures, 1);
+  assert.equal(room.motion.stats().failureStage, "reconcile");
   h.advance(501);
   await room.alarm();
   await room.motion.settled();
