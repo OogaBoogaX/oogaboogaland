@@ -898,3 +898,72 @@ test("regression: a seat that lapses with no answer from the directory closes wi
   assert.equal(evictions.length, 3);
   assert.equal(kept.seat.until, now + 45000);
 });
+
+// The cases above build a new directory for every command and run its exclusive block inline, so they cannot
+// see an error leaving that block or anything the object keeps between commands.
+// One long-lived directory whose block reports any error that leaves it.
+function guarded(effects) {
+  let escaped = 0, refuseAlarm = false;
+  const contexts = new Map();
+  const ctx = name => {
+    if (!contexts.has(name)) contexts.set(name, { id: { name }, storage: storage(),
+      async blockConcurrencyWhile(fn) {
+        try { return await fn(); }
+        catch (error) { escaped++; throw error; }
+      } });
+    return contexts.get(name);
+  };
+  const env = { ENVIRONMENT: "staging", MOVEMENT_PILOT: "1", DENSITY_BALANCE: "1",
+    MOVEMENT_OWNERS: { getByName: name => new MovementOwner(ctx(name), env) } };
+  const c = ctx("outside-v1"), set = c.storage.setAlarm.bind(c.storage);
+  c.storage.setAlarm = async at => {
+    if (refuseAlarm) throw new Error("simulated storage failure");
+    return set(at);
+  };
+  class Directory extends MovementDirectory { static interactions = effects; }
+  const open = () => new Directory(c, env);
+  return { directory: open(), open, escaped: () => escaped, refuseAlarm(on) { refuseAlarm = on; } };
+}
+
+test("regression: a failed alarm write after a command never leaves the directory's block", async t => {
+  let now = 100000;
+  t.mock.method(Date, "now", () => now);
+  const h = guarded();
+  h.refuseAlarm(true);
+  // The command may answer `recover`. It must answer, and the object must survive.
+  const answer = await h.directory.command(admit(1));
+  assert.equal(typeof answer.ok, "boolean");
+  assert.equal(h.escaped(), 0);
+  h.refuseAlarm(false);
+  const counts = await h.directory.command({ op: "counts" });
+  assert.ok(counts.health.schedule >= 1, "and the failure is counted for the operator");
+  assert.equal(h.escaped(), 0);
+});
+
+test("regression: a throwing encounter sweep cannot stop lease expiry or reset the directory", async t => {
+  let now = 100000;
+  t.mock.method(Date, "now", () => now);
+  const h = guarded(() => ({ command: () => ({ ok: false }), deadline: () => Infinity,
+    sweep() { throw new Error("simulated encounter failure"); } }));
+  const a = await h.directory.command(admit(1));
+  assert.equal(a.state, "active");
+  now += 46000;
+  await h.directory.alarm();
+  assert.equal(h.escaped(), 0);
+  assert.equal((await h.directory.command({ ...a, session: admit(1).session, op: "read" })).code, "stale");
+  const counts = await h.directory.command({ op: "counts" });
+  assert.deepEqual([counts.health.effects, counts.health.alarms], [1, 0]);
+});
+
+test("contract: counts tells a restarted directory from a clean one", async t => {
+  let now = 100000;
+  t.mock.method(Date, "now", () => now);
+  const h = guarded();
+  await h.directory.command(admit(1));
+  const first = (await h.directory.command({ op: "counts" })).health;
+  assert.deepEqual([first.since, first.commands], [100000, 1]);
+  // The same storage under a new object: memory is gone, and the start time says so.
+  now += 5000;
+  const second = (await h.open().command({ op: "counts" })).health;
+  assert.deepEqual([second.since, second.commands], [105000, 0]);
+});

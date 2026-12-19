@@ -35,6 +35,9 @@ export class MovementDirectory extends DurableObject {
   #seats;
   #effects;
   #scheduled = 0;
+  // Bounded counters for the private operator. `since` changes when the object
+  // restarts. No account, session or owner name is recorded.
+  #health = { since: Date.now(), commands: 0, slowest: 0, schedule: 0, effects: 0, alarms: 0 };
 
   #init() {
     if (this.#book) return;
@@ -88,9 +91,17 @@ export class MovementDirectory extends DurableObject {
     // Serialize low-frequency control transitions, never the pose stream. Owner RPCs do
     // not call back into the directory. On an uncertain reply recover from SQLite.
     return this.ctx.blockConcurrencyWhile(async () => {
+      const began = Date.now();
       try { return await this.#route(request); }
       catch { return recover(); }
-      finally { await this.#schedule(); }
+      finally {
+        // A throw from this callback would reset the object under every home.
+        // The next command or alarm schedules again.
+        try { await this.#schedule(); }
+        catch { this.#health.schedule++; }
+        this.#health.commands++;
+        this.#health.slowest = Math.max(this.#health.slowest, Date.now() - began);
+      }
     });
   }
 
@@ -118,8 +129,10 @@ export class MovementDirectory extends DurableObject {
     if (q?.op === "interaction") return this.env.INTERACTION_PILOT === "1" && this.#effects ?
       this.#effects.command(q) : disabled();
     const issue = request => this.#book.command(request, Date.now());
-    if (q?.op === "counts" && this.#book.balance) {
+    if (q?.op === "counts") {
       const result = issue(q);
+      result.health = { ...this.#health };
+      if (!this.#book.balance) return result;
       const repairs = this.ctx.storage.sql.exec("select count(*) as n from repair").one().n;
       result.balancing = this.#book.balance.summary(Date.now(), repairs);
       return result;
@@ -136,7 +149,7 @@ export class MovementDirectory extends DurableObject {
       }
       return result;
     }
-    if (q?.op === "counts" || q?.op === "read") return issue(q);
+    if (q?.op === "read") return issue(q);
     if (q?.op === "renew") {
       const answer = issue(q);
       if (!answer.ok || !answer.accepted.length) return answer;
@@ -225,32 +238,43 @@ export class MovementDirectory extends DurableObject {
   // A disable still permits cleanup. Each read enforces expiry even when delivery of an alarm was delayed.
   async alarm() {
     this.#init();
+    let failed = null;
     const run = async () => {
-      this.#scheduled = 0;
-      const now = Date.now(), sql = this.ctx.storage.sql;
-      this.ctx.storage.transactionSync(() => {
-        this.#seats.sweep(now, this.#book);
-        this.#book.sweep(now);
-      });
-      this.#effects?.sweep(now);
-      sql.exec("delete from repair where id not in (select id from member)");
-      if (!enabled(this.env) || !this.env.MOVEMENT_OWNERS) {
-        // Retain revocation fences through lease expiry, including disable/re-enable.
-        sql.exec("delete from repair where stop is null");
-        sql.exec("update repair set due=(select until from member where id=repair.id)");
-      }
-      for (const job of sql.exec("select * from repair where due<=? order by due limit 4", now).toArray()) {
-        const p = this.#book.row(job.id);
-        if (!p || p.state !== "active" && job.stop !== "release") { this.#done(job.id); continue; }
-        sql.exec("update repair set attempts=attempts+1,due=? where id=?",
-          now + Math.min(8000, 1000 * 2 ** Math.min(3, job.attempts)), job.id);
-        const op = job.stop && p.generation === job.generation ? job.stop : "recover";
-        try { await this.#route({ op, id: p.id, session: p.session, owner: p.owner, generation: p.generation }); }
-        catch { /* Next alarm retries only while the lease remains valid. */ }
-      }
-      await this.#schedule();
+      try {
+        this.#scheduled = 0;
+        const now = Date.now(), sql = this.ctx.storage.sql;
+        this.ctx.storage.transactionSync(() => {
+          this.#seats.sweep(now, this.#book);
+          this.#book.sweep(now);
+        });
+        // Encounter cleanup must not be able to stop lease expiry or repairs.
+        try { this.#effects?.sweep(now); }
+        catch { this.#health.effects++; }
+        sql.exec("delete from repair where id not in (select id from member)");
+        if (!enabled(this.env) || !this.env.MOVEMENT_OWNERS) {
+          // Retain revocation fences through lease expiry, including disable/re-enable.
+          sql.exec("delete from repair where stop is null");
+          sql.exec("update repair set due=(select until from member where id=repair.id)");
+        }
+        for (const job of sql.exec("select * from repair where due<=? order by due limit 4", now).toArray()) {
+          const p = this.#book.row(job.id);
+          if (!p || p.state !== "active" && job.stop !== "release") { this.#done(job.id); continue; }
+          sql.exec("update repair set attempts=attempts+1,due=? where id=?",
+            now + Math.min(8000, 1000 * 2 ** Math.min(3, job.attempts)), job.id);
+          const op = job.stop && p.generation === job.generation ? job.stop : "recover";
+          try { await this.#route({ op, id: p.id, session: p.session, owner: p.owner, generation: p.generation }); }
+          catch { /* Next alarm retries only while the lease remains valid. */ }
+        }
+        await this.#schedule();
+      } catch (error) { failed = error; }
     };
-    return this.env.MOVEMENT_OWNERS ? this.ctx.blockConcurrencyWhile(run) : run();
+    await (this.env.MOVEMENT_OWNERS ? this.ctx.blockConcurrencyWhile(run) : run());
+    // Raise after the block: the platform retries the alarm, and the object
+    // keeps serving every home in the meantime.
+    if (failed) {
+      this.#health.alarms++;
+      throw failed;
+    }
   }
 
   async #schedule() {

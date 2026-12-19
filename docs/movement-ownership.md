@@ -277,6 +277,10 @@ combat and movement do not depend on the Commons writer.
   prior generation. Sign-out and revocation use `release` on the exact assignment.
 * The service sweeps expired records on each command and schedules the earliest outstanding expiry. An alarm
   can still clean up after disable. No idle polling or pose traffic reaches the directory.
+* `counts` also carries `health`: when the object started, how many commands it has run, the slowest one in
+  milliseconds, and how often scheduling after a command, the encounter sweep or the alarm failed. Such a failure is
+  counted and never leaves the directory's exclusive block. An alarm failure is raised after the block, so the
+  platform retries it. No account, session or owner name is recorded.
 
 ## Transferring a player
 
