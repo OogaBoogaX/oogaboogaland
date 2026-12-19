@@ -121,13 +121,50 @@ test("regression: a motion hint cannot carry its request chain back into movemen
   timers.shift()();
   await h.motion.settled();
   assert.equal(timers.length, 0);
-  assert.equal(h.motion.deadline(), 103000);
+  assert.equal(h.motion.deadline(), 102250);
+  assert.deepEqual(alarms, [100075, 102250]);
   // An ordinary pass can serve an idle hint first and must consume the deadline.
   context.run("hint", () => h.motion.ready(1));
-  assert.equal(alarms.length, 2);
+  assert.deepEqual(alarms, [100075, 102250, 101525]);
   await h.pass(10);
-  assert.equal(h.motion.deadline(), 103000);
+  assert.equal(h.motion.deadline(), 102250);
   assert.equal(h.motion.stats().failures, 0);
+});
+
+test("regression: an idle home finds a new neighbour and its final pose without a node callback", async t => {
+  const h = home(t), timers = [];
+  const schedule = globalThis.setTimeout;
+  t.mock.method(globalThis, "setTimeout", (fn, delay, ...args) => {
+    if (delay !== 75) return schedule(fn, delay, ...args);
+    timers.push(fn);
+    return timers.length;
+  });
+  const p = await h.join(1);
+  assert.equal(h.motion.deadline(), Date.now() + 800);
+  assert.equal(timers.length, 0);
+  const other = { id: 2, owner: 2, generation: 1, home: 2, login: "b", body: "fixture-2" };
+  const shared = h.streams.shared;
+  h.streams.shared = async () => ({ ...await shared(), profiles: [other] });
+  let x = 4;
+  h.streams.pickHome = async epoch => epoch === 1 ? { ok: false, code: "resync" } :
+    { ok: true, views: [{ id: p.id, rows: x ? [{ ...other, x, y: 0, z: 0, yaw: 0 }] : [], cursor: x || 5 }] };
+  await h.pass(800);
+  assert.equal(h.motion.stats().served, 1);
+  assert.equal(timers.length, 1);
+  for (const next of [5, 0]) {
+    x = next;
+    h.advance(next ? 75 : 1300);
+    timers.shift()();
+    await h.motion.settled();
+  }
+  assert.equal(h.motion.stats().served, 2);
+  assert.equal(h.motion.stats().failures, 0);
+  assert.equal(timers.length, 0);
+  assert.equal(h.motion.deadline(), Date.now() + 800);
+  h.room.players.delete(1);
+  h.motion.changed(p);
+  await h.motion.settled();
+  assert.equal(h.motion.deadline(), Infinity);
 });
 
 test("regression: one slow input gets an exact copy within the same deadline, two slow replies still stop", async t => {

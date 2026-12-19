@@ -168,9 +168,13 @@ the numbered home is allowed. For selective drain keep the venue enabled
 and set `DESTINATION_DRAIN` to the comma-separated physical Room names.
 Remove a route only after its active, held and pending counts reach zero.
 
-Enable density placement and the shared motion graph together. Bind
-`ISLAND_ROOMS` on the motion service to the island's Room class for prompt
-change notifications. The combined profile includes destination admission,
+Enable density placement and the shared motion graph together. A numbered
+home uses the Room alarm to check for remote changes every 800 ms while
+idle, including the arrival of a second home. New poses start a 1,250 ms
+burst of reads 75 ms apart. The regular three-second lease renewal stays
+independent. New nodes never call back to a home. The receiving method
+remains available for older nodes during a rolling upgrade.
+The combined profile includes destination admission,
 the casino, Sphere, Studio and Arcade switches and site private messaging.
 The numbered home serializes travel. The directory holds the current physical
 Room and one revision per seat. A successful transfer compares the seat key,
@@ -227,8 +231,12 @@ frames. At most 48 nearby walkers enter each solver pass, rotating under
 contention. These transient physical effects cannot grant a score or an entitlement.
 
 Each interested home renews a nine-second subscription with the hub
-report. The writer keeps one pending absolute frame per slow home. An
-arrival, failed delivery or restart gets a new baseline. A restart of
+report. Each home requests the latest absolute frame with its subscription
+token and last received sequence. Only one read may wait at the writer
+per home, for at most one second or until expiry. Changes answer the read
+immediately. A slow reader skips to the newest frame. An interrupted read
+resumes on the next update. The writer never calls a home to deliver a frame.
+An arrival or restart gets a fresh baseline. A restart of
 the writer returns the pieces to their starting points. Lost impulses
 are never retried. With no further inputs the pieces return after 15
 seconds and the solver stops. Full terrain voxels and permanent cave

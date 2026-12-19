@@ -3,7 +3,7 @@
 import "../../src/js/physics.js";
 import "../../src/js/prop-sync.js";
 import { pieces, signature } from "./prop-catalog.js";
-import { homeName } from "./socket-home.js";
+import { homeName, rpcValue } from "./socket-home.js";
 const { physics, propSync } = globalThis.BL;
 
 export const PROP_ROOM = "island-props";
@@ -36,22 +36,28 @@ export function propWorld(room, surface) {
     out.setUint8(9, count);
     return buffer.slice(0, HEADER + RECORD * count);
   }
-  // Every frame is absolute. Retain only one replacement per slow home.
-  async function pump(h, data) {
-    h.busy = true;
-    try {
-      while (data && h.until > Date.now() && homes.get(h.home) === h) {
-        h.pending = null;
-        const received = await room.env.ROOM.getByName(homeName(h.home)).propsFrame(h.token, ++h.seq, data);
-        h.repair = !received;
-        data = h.pending;
-      }
-    } catch { h.repair = true; }
-    finally { h.busy = false; h.pending = null; }
-  }
+  // A home pulls absolute frames. Calling it back would let the writer's
+  // request depth leak into overlapping work there. Keep just the newest
+  // frame and one bounded read per subscription, never an impulse history.
   function send(h, data) {
-    if (h.busy) h.pending = data;
-    else room.background(pump(h, data));
+    h.seq = Math.max(h.seq + 1, h.request * 256);
+    h.data = data;
+    h.finish?.();
+  }
+  function read(h, q, now) {
+    if (!h || h.token !== q.token || h.until <= now || h.finish ||
+        !Number.isSafeInteger(q.after) || q.after < 0 || q.after > h.seq) return false;
+    if (q.after < h.seq) return { seq: h.seq, data: h.data.slice(0) };
+    return new Promise(resolve => {
+      const timeout = setTimeout(finish, Math.min(1000, h.until - now));
+      h.finish = finish;
+      function finish() {
+        clearTimeout(timeout);
+        h.finish = null;
+        if (homes.get(q.home) !== h || h.until <= Date.now()) resolve(false);
+        else resolve(q.after < h.seq ? { seq: h.seq, data: h.data.slice(0) } : { seq: h.seq });
+      }
+    });
   }
   function tick() {
     timer = null;
@@ -117,19 +123,22 @@ export function propWorld(room, surface) {
   }
   function update(q) {
     const now = Date.now();
-    if (!homeName(q.home) || !fresh(q, now) || q.actions.length > 32 || q.walkers.length > 32) return false;
+    if (!homeName(q.home)) return false;
     let h = homes.get(q.home);
-    if (!h || h.token !== q.token) {
-      h = { home: q.home, token: q.token, seq: 0, request: 0, walkUntil: 0, repair: true };
+    if (q.after !== undefined) return read(h, q, now);
+    if (!fresh(q, now) || q.actions.length > 32 || q.walkers.length > 32) return false;
+    if (!h || h.token !== q.token || h.until <= now) {
+      const prior = h;
+      h = { home: q.home, token: q.token, seq: 0, request: 0, walkUntil: 0 };
       homes.set(q.home, h);
+      prior?.finish?.();
     }
     if (h.request >= q.request) return false;
     h.request = q.request;
     // There are fewer than 256 frames per nine-second lease. The request
     // counter is held at the home, so sequences advance across writer wakes.
-    h.seq = q.request * 256;
     h.until = q.until;
-    if (q.refresh || h.repair) send(h, frame());
+    if (q.refresh || !h.data) send(h, frame());
     if (now - (q.until - LIFE) > 250) return true;
     if (q.walkers.length) {
       restUntil = now + 15000;
@@ -181,6 +190,18 @@ export function propHome(room) {
   function schedule() {
     if (!timer && !busy) timer = setTimeout(flush, 35);
   }
+  let reading = false, subscribed = 0;
+  async function readFrames() {
+    reading = true;
+    try {
+      while (Date.now() < subscribed) {
+        const reply = await rpcValue(room.env.ROOM.getByName(PROP_ROOM).propsUpdate({ home, token, after: seen }));
+        if (!reply || Date.now() >= subscribed) break;
+        if (reply.data && !client.receive(token, reply.seq, reply.data)) break;
+      }
+    } catch { /* A lost read is repaired from the last delivered sequence on renewal. */ }
+    finally { reading = false; }
+  }
   async function flush() {
     timer = null;
     const now = Date.now(), q = { home, token, request: ++request, until: now + LIFE, refresh, actions: [], walkers: [] };
@@ -193,14 +214,17 @@ export function propHome(room) {
     renew = false;
     busy = true;
     try {
-      await room.env.ROOM.getByName(PROP_ROOM).propsUpdate(q);
+      if (await room.env.ROOM.getByName(PROP_ROOM).propsUpdate(q) === true) {
+        subscribed = q.until;
+        if (!reading) room.background(readFrames());
+      }
     } catch { /* Do not replay a possibly committed impulse. */ }
     finally {
       busy = false;
       if (renew || refresh || actions.length || walks.size) schedule();
     }
   }
-  return {
+  const client = {
     support(x, z, feet) {
       return Date.now() < validUntil ? mirror.supportAt(x, z, feet, .08) : -Infinity;
     },
@@ -267,10 +291,11 @@ export function propHome(room) {
         near[i].x += view.getInt16(o + 2, true) / 256;
         near[i].z += view.getInt16(o + 6, true) / 256;
       }
-      seen = seq;
       if (room.authority) apply(data);
+      seen = seq;
       for (const p of room.players.values()) if (eligible(p)) room.send(p.ws, data);
       return true;
     }
   };
+  return client;
 }

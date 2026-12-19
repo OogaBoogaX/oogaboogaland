@@ -59,7 +59,7 @@ export function islandMotion(room) {
   const command = q => bounded(room.env.MOVEMENT_CONTROL.command(q));
   const streams = room.env.MOTION_CONTROL;
   const peers = room.islandName ? outsidePeers(room) : null;
-  let timer = null, until = 0, wake = Infinity, failed = 0;
+  let timer = null, until = 0, wake = Infinity, probe = Infinity, failed = 0;
   const entries = new Map(), retired = new Set();
   // One outstanding pair per input owner and one for the whole home's view.
   // Reuse the captured request, including sequence or listener acknowledgments.
@@ -302,6 +302,7 @@ export function islandMotion(room) {
         if (!receiver || !active(receiver)) continue;
         if (peers) {
           const count = peers.receive(receiver.player, view.rows, view.cursor);
+          if (count) until = Date.now() + 1250;
           stats.routed += count;
           stats.served += count;
           continue;
@@ -347,8 +348,9 @@ export function islandMotion(room) {
     }
   }
 
-  // A private hint wakes a short series of reads for deliberately tiered final
-  // poses. There is no permanent movement timer. Renewal repairs a missed hint.
+  // Follow changing remote poses in short bursts. An idle home checks the
+  // directory revision and its views on the shared alarm, even if its last
+  // plan had no remote listeners. This also discovers a newly occupied home.
   function poll() {
     if (!peers || timer || Date.now() >= until || !entries.size || retry) return;
     timer = setTimeout(() => { timer = null; kick(); }, 75);
@@ -395,7 +397,12 @@ export function islandMotion(room) {
         running = null;
         poll();
         if (pending && !retry) kick();
-        else if (retry || renew !== prior) await room.scheduleAlarm();
+        else {
+          const now = Date.now(), due = probe;
+          if (!peers || !entries.size || retry) probe = Infinity;
+          else if (probe <= now || probe === Infinity) probe = now + 800;
+          if (retry || renew !== prior || probe !== due) await room.scheduleAlarm();
+        }
       }
     });
     room.background(running);
@@ -408,6 +415,7 @@ export function islandMotion(room) {
       if (plan?.epoch !== epoch) refresh = true;
       const now = Date.now();
       until = now + 1250;
+      // Older nodes may still call during a rolling upgrade.
       // A hint comes from a publication. Starting a timer here can inherit
       // that RPC chain, then publish again when a pose arrives before the
       // poll. Only a home event or alarm may start a new burst. A pass in
@@ -427,7 +435,7 @@ export function islandMotion(room) {
     },
     deadline() {
       if (running) return Date.now() + RENEW;
-      return retry || (entries.size ? Math.min(wake, renew || Date.now() + RENEW) : Infinity);
+      return retry || (entries.size ? Math.min(probe, wake, renew || Date.now() + RENEW) : Infinity);
     },
     assignment(p) {
       const e = entries.get(p.id);

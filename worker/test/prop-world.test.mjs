@@ -9,16 +9,74 @@ const die = pieces[0];
 const poke = { k: "k", a: [0, 4096, 4096, 4096, 0, 0], x: die.x - 1, y: 0, z: die.z };
 function writer(t) {
   t.mock.timers.enable({ apis: ["Date", "setTimeout"], now: 1000 });
-  const frames = [], jobs = [];
-  const room = { background(job) { jobs.push(job); }, env: { ROOM: { getByName(name) {
-    return { propsFrame(token, seq, data) { frames.push({ name, token, seq, data }); return true; } };
-  } } } };
-  const world = propWorld(room, surface);
-  const send = (home, request, actions = []) => world.update({ home, token: "t" + home, request, until: Date.now() + 9000,
-    refresh: request === 1, actions, walkers: [] });
-  async function step() { t.mock.timers.tick(67); await Promise.all(jobs); }
-  return { frames, send, step };
+  const frames = [], readers = new Map();
+  const world = propWorld({ env: { ROOM: { getByName() { assert.fail("writer called a home"); } } } }, surface);
+  function collect(home) {
+    const r = readers.get(home);
+    if (r.waiting) return;
+    const reply = world.update({ home, token: "t" + home, after: r.seq });
+    const accept = value => {
+      r.waiting = false;
+      if (!value) readers.delete(home);
+      else if (value.data) {
+        assert.ok(value.seq > r.seq);
+        r.seq = value.seq;
+        frames.push({ name: "island:" + home, ...value });
+      }
+    };
+    if (reply?.then) { r.waiting = true; reply.then(accept); }
+    else accept(reply);
+  }
+  function send(home, request, actions = []) {
+    const ok = world.update({ home, token: "t" + home, request, until: Date.now() + 9000,
+      refresh: request === 1, actions, walkers: [] });
+    if (ok && !readers.has(home)) {
+      readers.set(home, { seq: 0 });
+      collect(home);
+    }
+    return ok;
+  }
+  async function step() {
+    for (const home of readers.keys()) collect(home);
+    t.mock.timers.tick(67);
+    await Promise.resolve();
+  }
+  return { frames, send, step, world };
 }
+
+test("regression: one outstanding prop read per subscription, no callback, stale reader or lost final frame", async t => {
+  const { world, send, frames } = writer(t);
+  assert.ok(send(1, 1));
+  const read = { home: 1, token: "t1", after: frames[0].seq };
+  assert.equal(world.update({ ...read, token: "wrong" }), false);
+  const pending = world.update(read);
+  assert.equal(world.update(read), false);
+  t.mock.timers.tick(1000);
+  assert.deepEqual(await pending, { seq: read.after });
+  const again = world.update(read);
+  assert.ok(send(1, 2, [poke]));
+  t.mock.timers.tick(67);
+  const first = await again;
+  assert.ok(first.data.byteLength > 10);
+  assert.deepEqual(world.update(read), first);
+  const stale = world.update({ ...read, after: first.seq });
+  assert.ok(world.update({ home: 1, token: "next", request: 1, until: Date.now() + 9000, actions: [], walkers: [] }));
+  assert.equal(await stale, false);
+  assert.equal(world.update(read), false);
+  t.mock.timers.tick(9001);
+  assert.equal(world.update({ home: 1, token: "next", after: 0 }), false);
+  // A returning home may reuse its token. Expiry discards its old request
+  // fence and forces a new baseline even if the solver has gone to sleep.
+  for (const home of [1, 2]) {
+    const q = { home, token: "next", request: 1, actions: [], walkers: [], until: Date.now() + 9000 };
+    assert.ok(world.update(q));
+    const baseline = world.update({ home, token: q.token, after: 0 });
+    assert.ok(baseline.data);
+    t.mock.timers.tick(16000);
+    assert.ok(world.update({ ...q, until: Date.now() + 9000, request: 2 }));
+    assert.ok(world.update({ home, token: q.token, after: baseline.seq }).data);
+  }
+});
 
 test("contract: the server drives the same die on two homes including the NPC host, then returns it and sleeps", async t => {
   const { frames, send, step } = writer(t);
