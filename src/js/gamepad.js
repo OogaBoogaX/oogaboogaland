@@ -101,7 +101,7 @@
     playstation: ["✕", "○", "□", "△", "L1", "R1", "L2", "R2", "Create", "Options", "L3", "R3", "↑", "↓", "←", "→", "PS", "Touchpad"],
     nintendo: ["B", "A", "Y", "X", "L", "R", "ZL", "ZR", "−", "+", "LS", "RS", "↑", "↓", "←", "→", "Home", "Capture"],
     stadia: ["A", "B", "X", "Y", "L1", "R1", "L2", "R2", "Options", "Menu", "L3", "R3", "↑", "↓", "←", "→", "Stadia", "Assistant"],
-    generic: ["South", "East", "West", "North", "L1", "R1", "L2", "R2", "Select", "Start", "L3", "R3", "↑", "↓", "←", "→", "Home", "Extra"]
+    generic: ["A", "B", "X", "Y", "LB", "RB", "LT", "RT", "Select", "Start", "LS", "RS", "↑", "↓", "←", "→", "Home", "Extra"]
   };
   const FAMILIES = { xbox: "Xbox", playstation: "PlayStation", nintendo: "Switch", stadia: "Stadia", generic: "Other" };
   // Chrome writes "Vendor: 054c"; Firefox and Safari a "54c-ce6-" prefix. Chrome on macOS and Safari give no vendor

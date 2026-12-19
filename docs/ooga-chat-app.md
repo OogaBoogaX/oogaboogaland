@@ -46,7 +46,7 @@ is unchanged and never stages the app.
 | `src/ooga-chat/ooga-chat-http.js` | `BL.oogaChatHttp`: the production adapter |
 | `src/ooga-chat/ooga-chat-media.js` | `BL.oogaChatMedia`: voice (#654), one controller apart from the views: hearing the zone through the server's media operations and speaking from it (Voice, below) |
 | `src/ooga-chat/ooga-chat-faces.js` | `BL.oogaChatFaces`: the bundled fallback index for `art/ooga-faces.png`, by handle, with a default face. Generated with the sheet by `npm run ooga-chat:faces` (`scripts/ooga-chat-faces.mjs`, the island's own renderer in the suite's Chrome), never edited |
-| `src/ooga-chat/ooga-chat-portraits.js` | `BL.oogaChatPortraits`: lazy face crops from the bundled fallback or a validated catalog's same-origin immutable atlas. The index and image change together after the image loads; failed reads retry at a bounded cadence while the last complete pair remains usable. Visible signed-in Listen views refresh even when their speaker crops are cached |
+| `src/ooga-chat/ooga-chat-portraits.js` | `BL.oogaChatPortraits`: the full [apple portrait](#artwork) and lazy face crops from the bundled fallback or a validated catalog's same-origin immutable atlas. The index and image change together after the image loads; failed reads retry at a bounded cadence while the last complete pair remains usable. Visible signed-in Listen views refresh even when their speaker crops are cached |
 | `src/ooga-chat/ooga-chat-commons.js` | `BL.oogaChatCommons`: what the island's Room tells a community member (#670), checked and kept for The Commons: who you are, whether lines may be sent, everyone online without a position, and the last 100 lines |
 | `src/ooga-chat/ooga-chat-donor.js` | `BL.oogaChatDonor`: who Feed the Oogas says a tip is from (the name and message last given, and the names this browser's own paid tips used), the `game` the shared donation popup reads, in this app's own storage. Reopening Feed starts from the name last given, never the login or "anon" over it; a GitHub account's login is the starting name only until one is given |
 | `src/ooga-chat/ooga-chat-fixtures.js` | `BL.oogaChatFixtures`: the offline adapter, review only. Its Bananas demo takes the simulated kiosk's payments (`demo.receive`, heard through `demo.subscribe`), counted as the kiosk quoted them, so a receipt shows |
@@ -254,7 +254,7 @@ app's prefix and any older unversioned `ooga-chat.` key, so no saved screen, rol
 storage holds one thing, for the tab alone and at most a minute: a speaker's word to the page that replaces it (Voice,
 Staying a speaker).
 
-**Faces.** A face is the account's `avatar`, loaded once at a fixed 56px circle, or the island's own Ooga face
+**Faces.** Apart from the [apple portrait](#artwork), a face is the account's `avatar`, loaded once at a fixed 56px circle, or the island's own Ooga face
 (`nativeIcons` `roster`) when there is none or it fails: never a broken image, a generated pattern or another
 person's picture, and never retried. A rename changes the words, not the face. Full names stay in the title and the
 accessible name when the line is cut short.
@@ -299,9 +299,9 @@ ties alphabetical by login, case-insensitive, then by id; then app speakers, the
 alphabetical; then listeners, the visitor first and the rest alphabetical. The visitor never moves ahead of a world
 speaker. Totals sort; they grant nothing.
 
-**Tiles.** A circle portrait (the server's same-origin picture, the island's Ooga face when there is none or it fails,
+**Tiles.** A circle portrait (the [apple portrait](#artwork) for `w-s-bitcoin`, otherwise the server's same-origin picture, the island's Ooga face when there is none or it fails,
 asked for once and only as it scrolls near), a speaker's 3px source ring outside a 3px dark gap (green `#22c55e` from
-the island, purple `#b18aff` from Ooga Chat; listeners neutral), the hand over the portrait's centre (#655), the name without `@` on one
+the island, purple `#b18aff` from Ooga Chat; listeners neutral), the hand over the portrait's centre (#655; a press on the visitor's own lowers it), the name without `@` on one
 line cut short with its whole self in the title and the accessible name (the ring alone says where a speaker speaks
 from), and under it a speaker's voice mark (crossed and red when source-muted) with Speaker, or Listener. The visitor's own voice
 mark mutes or unmutes them while they speak here; anyone else's mutes that voice for this visitor alone. The same
@@ -609,6 +609,15 @@ when first asked rather than at load (the island and the Worker load it first an
 to a HEAD, on a page the service worker does not keep) offers Reload.
 
 ## Artwork
+
+The apple portrait for `w-s-bitcoin` shows the whole standing character, from leaf to shoes.
+The island draws it from the character template in `hud.js` and caches it per template.
+Standalone Chat uses `src/ooga-chat/art/w-s-bitcoin.png` because the portrait sheets
+can predate the published model. Refresh that transparent 80 px image with
+`BL.hud.renderFaceIcon` at 1× from the published character when the design changes.
+The current image uses `w-s-bitcoin/ooga-characters` at `cf3593dd427b`.
+Both clients use the apple for its character and for the matching GitHub account
+when the room supplies no character. Other accounts keep their usual portraits.
 
 `src/ooga-chat/art/sign-in-island.webp` (1005x670, 3:2) is the approved original illustration, sized for a Retina
 display at the picture's widest (506 CSS pixels) and laid flat on the slab's own colour (`--slab-dark`, #161412), which

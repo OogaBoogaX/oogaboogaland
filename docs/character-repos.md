@@ -113,20 +113,19 @@ Setting up the App (once, by the maintainer):
    installs it needs no repository webhook of their own.
 
 
-Today every character is a file in `src/characters/`, merged through the bundle
-PRs (`docs/character-bundles.md`). Plain data merges itself each night. Custom code,
-about half the cast, waits 24 hours and then for a maintainer to read and approve
-it, because that code runs in every visitor's browser.
+## Who hosts the design
 
-This proposal hands each character to the person it belongs to. A contributor keeps
-their characters in a GitHub repository of their own, built to one standard. The
-island reads it when they sign in and shows the change to everyone around them. No
-maintainer approves anything. The rules are strict enough, and simple enough to
-check, that a small validator is the whole review.
+New custom Oogas live in the player's own public repository. Signing in and playing with
+a default Ooga needs no character repository where joining is open. The cast through
+[#1175](https://github.com/OogaBoogaX/oogaboogaland/pull/1175) may keep using
+[character bundles](character-bundles.md). Moving those designs is optional.
+
+**Future possibility.** We may offer hosting on our servers to premium members under
+terms and conditions that have yet to be written. This option is unavailable today.
 
 ## The one idea that makes it safe
 
-**The island never runs a contributor's code.** It accepts only *baked* characters:
+**The island never runs code from a player’s repository.** It accepts only *baked* characters:
 plain data that the game's own code draws and animates. A contributor may write as
 much code as they like to make their Ooga, in their own repository, with our kit,
 on their own machine or in their own GitHub Actions. What reaches us is the output:
@@ -137,7 +136,11 @@ server's work is one validator over one file, and an approval is never needed.
 
 ## The repository standard
 
-A contributor keeps one public repository, `<login>/ooga-characters`, on their own GitHub account. Its layout:
+A contributor keeps one public repository, `<login>/ooga-characters`, on their own GitHub account.
+Start a new repository on `rock`. After the first push, verify that GitHub lists `rock` as its default branch.
+The reader and studio follow the actual default branch, so existing repositories can keep their branch names.
+
+Its layout:
 
 ```
 ooga.json                      the manifest
@@ -217,6 +220,47 @@ once. It carries no secret and is never believed: it only says which repository 
 - `voice`: the poke line and idle lines.
 
 Nothing else. No functions, no URLs, no fields the standard does not list.
+
+### Checking a sculpted character after baking
+
+[The baker](../src/js/character-baked.js) stores indexed faces, colours,
+the `smooth` flag and explicit vertex normals. Give thin pieces their inner
+faces in the geometry. A viewer’s two-sided material setting cannot travel
+in their place. Budget for those faces, both eye shapes and extra poses.
+Keep a usable shape for each supported pose. A custom update loop for
+fingers or fabric stays in the game that implements it.
+
+Compare the source and restored character at the same zoom in Studio.
+If shading changes, check shared indices and normals first. If an underside
+disappears, check the winding and the pose mesh being selected. See
+[sculpting for movement](sculpting-oogas.md) and the
+[fit checklist](custom-character-fit.md#share-what-you-checked).
+
+### Framing the character button
+
+A tall leaf or a wide hat can pull a face off centre in the character button. To frame
+that button yourself, add a skin named `portraitFrame` to the head in your character’s
+`dress.model(k)` hook. Give it two opposite corners in the same local coordinates as
+the finished head. It needs no faces. This example centres a face at the origin.
+
+```js
+const frame = BL.models.geometry();
+BL.models.pushVert(frame, -5 * k.u, -4 * k.u, 0);
+BL.models.pushVert(frame,  5 * k.u,  4 * k.u, 0);
+const head = k.parts.head;
+head.skins = { ...head.skins, portraitFrame: frame };
+```
+
+The midpoint sets the centre. Move both corners together to pan, or spread them
+apart to show more of the head. The game draws the full portrait in that frame,
+so details outside the button can be clipped. Other portraits keep their usual
+framing. Omit the skin to fit the button to the portrait again.
+
+The [apple portrait](ooga-chat-app.md#artwork) for `w-s-bitcoin` fits the whole body in every icon and skips the head frame.
+
+Preview the button in the studio, then bake and push the source and `character.json`
+to your own repository as usual. The corners travel in the existing head skins.
+Older clients ignore them. No game change is needed for each new crop.
 
 ## Airtight, cheap rules
 

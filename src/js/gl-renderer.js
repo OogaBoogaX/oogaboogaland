@@ -163,6 +163,15 @@
   const MESH_WORDS = 6;
   const LINE_STRIDE = 12;
   const MATRIX_MASKS = new Int32Array([630678, 497559, 988959, 495513, 1009263, 288049, 456438, 616809]);
+  // Every camera pass places its vertices from the eye, and `uViewProj` is the view from there (`viewFromEye`). A land
+  // can stand kilometres from its origin (Cold Storj's cave is past x 2880), where a 32-bit world position is good to a
+  // quarter of a millimetre: multiplied straight through, each corner lands a little off on its own, and the thin
+  // layers of a face cut through one another. A node's own place less the eye's is exact, so its corners keep together.
+  const FROM_EYE_GLSL = `
+uniform mat4 uViewProj;
+vec3 fromEye(mat4 m, vec3 p) {
+  return mat3(m) * p + (m[3].xyz - uEye);
+}`;
   // Projection-weighted rays stay parallel in orthographic views and retain
   // the eye-to-surface direction in perspective, including mirror captures.
   const VIEW_DIRECTION_GLSL = `
@@ -213,6 +222,8 @@ mat4 rigMatrix(mat4 ordinary) {
   return visible ? m : mat4(vec4(0.0), vec4(0.0), vec4(0.0), m[3]);
 }
 `;
+  // params.w carries a portal reveal, a batch facing sign (+/-1) or this body tag.
+  const BODY_TAG = 2;
   const MESH_VS = `#version 300 es
 precision highp float;
 // The depth pre-pass draws these vertices through its own program; invariance keeps both programs' depths equal.
@@ -231,10 +242,10 @@ layout(location=7) in vec4 aParams;
 ${RIG_GLSL}
 uniform vec4 uVoxel;
 flat out vec4 vVoxel;
-uniform mat4 uViewProj;
 uniform mat4 uLightViewProj;
 uniform float uCanvasSurface;
 ${VIEW_DIRECTION_GLSL}
+${FROM_EYE_GLSL}
 uniform float uWindTime;
 uniform float uSway;
 uniform float uSwing;
@@ -294,6 +305,7 @@ void main() {
   vPortalView = vec4(0.0);
   if (params.z > 5.5) pos.y += portalHeight(aPos.xz, params.x, params.y, step(6.5, params.z));
   vec4 w = m * vec4(pos, 1.0);
+  vec3 rest = w.xyz;
   if (params.z > 5.5) {
     vec3 toward = viewTowardEye(w.xyz);
     vPortalView = vec4(dot(toward, normalize(aM0.xyz)), dot(toward, normalize(aM1.xyz)),
@@ -403,8 +415,8 @@ void main() {
   // Smooth body normals may oppose across a cap; interpolation must not change their material.
   vLocalNormal = waterBody ? vec3(0.0, 6.0, 0.0) : aNormal;
   vInstanceFacing = uRigCount > 0 ? normalize(uRigMatrices[int(aJoint)][2].xyz) : normalize(aM2.xyz);
-  gl_Position = uViewProj * w;
-  if (params.w != 0.0 && params.z < 5.5) {
+  gl_Position = uViewProj * vec4(fromEye(m, pos) + (w.xyz - rest), 1.0);
+  if (params.w != 0.0 && params.w != ${BODY_TAG}.0 && params.z < 5.5) {
     vec3 facing = normalize(aM2.xyz) * sign(params.w);
     if (dot(facing, viewTowardEye(aM3.xyz)) <= 0.0) gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
   }
@@ -482,6 +494,24 @@ ${FOLIAGE_UV_GLSL}
 void main() {
   if (vWorld.y < uClipMinY || dot(uObjectClip, vec4(vWorld, 1.0)) > 0.0) discard;
   if (texture(uCanvasImage, foliageUV(vLocal, vLocalNormal, uCanvasAtlasMin, uCanvasAtlasMax)).a <= 0.5) discard;
+}`;
+  // Both the shell and the lens sample the same two cuts in island coordinates.
+  const QUARTZ_GLSL = `// Intersecting growth bands and hairline fractures. Their coordinates stay fixed in
+// the crystal as the eye moves. Sample a second, finer cut across the first one.
+vec3 quartzGrain(vec2 p, float pixel) {
+  p += .046*sin(7.*p.yx+sin(11.*p)) + .008*sin(37.*p.yx);
+  vec3 cuts=vec3(p.x, .5*p.x+.866*p.y, .5*p.x-.866*p.y);
+  vec3 layers=abs(fract(cuts)-.5);
+  float edge=min(layers.x,min(layers.y,layers.z));
+  float vein=(1.-smoothstep(.001,.013+pixel,edge))*(.013/(.013+pixel));
+  float band=.5+.5*cos(12.*edge+1.2*sin(7.*p.y));
+  return vec3(band,vein,layers.x-layers.z);
+}
+vec3 quartzBands(vec3 p, float pixel) {
+  return quartzGrain(p.xz*2.3+p.y*vec2(.72,-.94),2.3*pixel);
+}
+vec3 quartzDetail(vec3 p, float pixel) {
+  return quartzGrain(p.zy*5.1+p.x*vec2(1.87,3.63),5.1*pixel);
 }`;
   const MESH_FS = `#version 300 es
 precision highp float;
@@ -648,6 +678,8 @@ uniform float uGlassGrazing;
 uniform float uChrome;
 uniform bool uPolishedStone;
 uniform bool uCarvedIce;
+uniform bool uQuartzSkin;
+${QUARTZ_GLSL}
 // Solid ice seen from outside (a geometry's \`frostSkin\`) takes the look the composite gives it from inside
 // (\`throughIce\`): the same mineral grain, anchored in the same world cuts, as deep teal frost clearing to
 // pale blue with bright veins, so passing through the wall keeps the ice it showed.
@@ -813,7 +845,7 @@ float shadowAt(vec3 p, float bias) {
   return mix(mix(texture(uShadow, vec3(lo, depth)), texture(uShadow, vec3(hi.x, lo.y, depth)), weight.x),
              mix(texture(uShadow, vec3(lo.x, hi.y, depth)), texture(uShadow, vec3(hi, depth)), weight.x), weight.y);
 }
-vec3 lightFactorAt(vec3 n) {
+vec3 lightFactorAt(vec3 n, out float sunlit) {
   float lam = dot(n, uLightDir);
   float ndl = max(max(lam, 0.0), uDiffuseFloor);
   vec3 sp = (uProjective > 0.5 ? vShadow.xyz / vShadow.w : vShadow.xyz) * 0.5 + 0.5;
@@ -825,6 +857,7 @@ vec3 lightFactorAt(vec3 n) {
   float lit = 1.0;
   if (uShadowStrength != 0.0 && uShadowFloor != 1.0 && uDirectStrength != 0.0 && toon != 0.0)
     lit = mix(1.0, max(shadowAt(sp, bias), uShadowFloor), uShadowStrength);
+  sunlit = lit;
   factor += uSun * toon * uDirectStrength * lit;
   // Painted shadows: what the sun misses takes a cool violet fill instead of only going dark.
   factor += vec3(0.05, 0.04, 0.11) * uDirectStrength * (1.0 - lit * toon);
@@ -1051,13 +1084,15 @@ vec3 moonlitWater(out vec3 bright) {
     float ripple=1.-smoothstep(.02,.17,abs(roll-crossSea+.55*chop));
     float silver=pow(max(0.,dot(normalize(ray-1.8*vec3(slope.x,0.,slope.y)),
       vec3(-.32,.93,.18))),55.);
-    float south=smoothstep(0.,54.,p.y);
+    // The casino's own (uSummitZ set): its south basin dims and its volcano's vent glows; other seas have neither.
+    bool casino=uSummitZ>0.;
+    float south=casino?smoothstep(0.,54.,p.y):0.;
     vec3 reef=mix(vec3(.012,.095,.185),vec3(.035,.48,.57),.34+.52*crest+.14*setWave*swell);
     vec3 sky=mix(vec3(.12,.53,.69),vec3(.56,.95,.95),.72*cloud+.28*facing);
     vec3 sea=mix(reef,sky,openSky)*(1.-.71*south);
     vec3 shine=vec3(.68,.96,1.)*(.74*silver+.21*ripple*fine+.25*crest)*(1.-.65*south);
     vec2 vent=(p-vec2(-6.,uSummitZ))+slope*13.;
-    shine+=vec3(1.,.24,.042)*exp2(-.0025*dot(vent,vent))*(.25+.75*crest);
+    if (casino) shine+=vec3(1.,.24,.042)*exp2(-.0025*dot(vent,vent))*(.25+.75*crest);
     bright=shine*.36;
     return sea+shine;
   }
@@ -1124,13 +1159,13 @@ vec3 moonlitWater(out vec3 bright) {
   float bloomBand=1.0-smoothstep(.01,.23,abs(setWave+.78*crossSea-.44*roll));
   light+=vec3(.012,.32,.29)*bloomBand*(.24+crest+fine*smoothstep(.29,.47,chop))*swell;
   // Break the volcanic glow into streaks along the south basin's chop.
-  if (p.y>38. && p.y<uSummitZ+12. && abs(p.x+6.)<32. && uEye.y>0.) {
+  if (uSummitZ>0. && p.y>38. && p.y<uSummitZ+12. && abs(p.x+6.)<32. && uEye.y>0.) {
     float reach=uSummitZ-9.-p.y;
     float x=p.x+6.+reach*(slope.x*1.84+(p.x-uEye.x)/max(8.,length(p-uEye.xz)));
     float ripples=smoothstep(-.24,.41,roll+.84*crossSea+chop+.16*setWave);
     float pool=exp2(-.019*x*x-.006*reach*reach);
     float glints=exp2(-.042*x*x-.0028*reach*reach)*ripples;
-    light+=vec3(1.,.124,.012)*(.17*pool+glints*(.25+.79*ripples));
+    light+=vec3(1.,.235,.025)*(.115*pool+glints*(.14+.54*ripples));
   }
   // Only the nearest lamp along the bank contributes. Break its warm pool
   // into fragments with the same wave normals that catch the moon.
@@ -1204,25 +1239,25 @@ vec3 waterShade(vec3 lit, vec3 n, out vec3 bright) {
 }
 // The casino spillway frays along its rivulets. Sample the same type as the mirror
 // in world metres, so adjoining faces and the whale's moving surge agree.
-vec3 codefall(vec3 lit, vec3 n, out vec3 bright, out float alpha) {
+vec3 codefall(vec3 lit, vec3 n, float ice, out vec3 bright, out float alpha) {
   float depth = max(0.0, -vWorld.y);
-  float across = (vWorld.x + vWorld.z) / 1.05;
-  across += .15 * smoothstep(8.,45.,depth) * sin(across*.31+depth*.1-uWindTime*.27);
+  float across = (vWorld.x + vWorld.z) / 1.18;
+  across += .15 * smoothstep(1.,24.,depth) * sin(across*.31+depth*.1-uWindTime*.27);
   int col = int(floor(across));
   float seed = matrixHash(col), speed = mix(1.7, 3.6, matrixHash(col + 43));
-  float row = depth / 1.35 - uWindTime * speed + seed * 59.0;
+  float row = depth / 1.52 - uWindTime * speed + seed * 59.0;
   float channel = vnoise(vec2(across*.21, depth*.043));
-  float wet = 1.0 - smoothstep(5.0 + channel * 6.0, 28.0 + channel * 13.0, depth);
+  float wet = 1.0 - smoothstep(2.5 + channel * 5.0, 18.0 + channel * 12.0, depth);
   float end = 73.0 + 75.0 * matrixHash(col + 19);
-  float reach = 1.0 - smoothstep(28.0, end, depth);
-  float phase = mod(row, 18.0 + floor(seed * 14.0));
-  float train = smoothstep(1.0, 6.0, phase) * (1.0 - smoothstep(17.0, 19.5, phase));
+  float reach = 1.0 - smoothstep(36.0, end, depth);
+  float phase = mod(row, 20.0 + floor(seed * 9.0));
+  float train = smoothstep(0.0, 4.0, phase) * (1.0 - smoothstep(17.0, 19.5, phase));
   float tip = smoothstep(13.0, 18.0, phase);
   vec2 grid = vec2(fract(across) * 6.0, fract(row) * 8.0);
   int glyph = int(8.0 * matrixHash(col * 73 + int(floor(row)) * 151));
   // Filter across neighbouring ink pixels before the glyph becomes subpixel.
   // Keep the empty row between letters even when looking straight down the sheet.
-  vec2 footprint = max(fwidth(vec2(across, depth / 1.35))*vec2(6.,8.),vec2(.04));
+  vec2 footprint = max(fwidth(vec2(across, depth / 1.52))*vec2(6.,8.),vec2(.04));
   vec2 cell = floor(grid-.5), blend = clamp((fract(grid-.5)-.5)/min(footprint,vec2(1.0))+.5,0.,1.);
   ivec2 at = ivec2(glyph*6,0) + ivec2(0,6- int(cell.y));
   int x0=clamp(int(cell.x),0,5),x1=clamp(int(cell.x)+1,0,5);
@@ -1234,15 +1269,26 @@ vec3 codefall(vec3 lit, vec3 n, out vec3 bright, out float alpha) {
   float resolve = 1.0-smoothstep(1.6,5.0,max(footprint.x,footprint.y));
   float filament = .13*(1.0-smoothstep(.12,.46,abs(fract(across)-.5)));
   ink = mix(filament,ink,resolve);
-  float code = ink * train * reach * smoothstep(5.0, 24.0, depth);
-  vec3 glyphColor = mix(vec3(.15,.53,.65),vec3(.48,.88,.91),tip);
-  float sheet = wet * (.85 + .11 * channel);
+  // The white roll stays intact. Stagger the first letters down the
+  // rivulets, then let their light show through the translucent sheet.
+  float start = .35 + .85*seed;
+  float emerge = smoothstep(start, start+2.1+1.7*channel, depth) * (1.0-smoothstep(.4,.8,abs(n.y)));
+  // Cool the water behind each stream over the pale terrace ice. Leave
+  // the foam between streams and let the ordinary blue return below the rock.
+  float frost = ice * (1.0-smoothstep(18.,29.,depth));
+  train = mix(train, .22+.78*train, frost);
+  float stream = train * reach * emerge;
+  float code = ink * stream;
+  vec3 glyphColor = mix(vec3(.19,.79,.91),vec3(.83,1.,.96),tip);
+  float shade = frost * stream * (1.0-smoothstep(.10,.68,abs(fract(across)-.5)));
+  float sheet = mix(wet * (.85 + .11 * channel),1.,shade) * (1.0-(.82+.18*frost)*code);
   alpha = sheet + (1.0-sheet)*code;
   if (alpha < .004) discard;
   vec3 water=vec3(0.0);
   bright=vec3(0.0);
   if(sheet>.001) water=waterShade(lit,n,bright);
-  bright = (bright * sheet + glyphColor * code * .15) / max(alpha,.01);
+  water *= 1.0-.72*shade;
+  bright = (bright * sheet * (1.0-shade) + glyphColor * code * (.19+.17*tip+.19*frost)) / max(alpha,.01);
   return (water * sheet + glyphColor * code * (1.0-sheet)) / alpha;
 }
 ${BL.dsbWater.shader}
@@ -1377,11 +1423,16 @@ vec3 magmaShade(bool slope, out vec3 bright) {
   float bank = abs(crossFlow);
   float source = slope ? 1.-smoothstep(.02,.29,vColor.g) : 0.;
   float seed = slope ? floor(vColor.b*8.) : sign(vLocal.x);
+  // Above the sea the short, steep drops need folds measured in metres.
+  // Keep speed constant down a channel so its pattern never tears over time.
+  float cone = slope ? smoothstep(uSummitZ-22.,uSummitZ-12.,vWorld.z) : 0.;
+  along += cone * min(3.6,3.2-vWorld.y)*1.8;
   float speed = slope ? .82 : .76;
   // Two currents avoid accumulating shear over long visits. The faster core
   // pulls folds into the slower plates that gather at either side.
   float core = 1.-smoothstep(.06,.94,bank);
   vec2 p = vec2(crossFlow*(slope?2.84:1.72)+seed*9.,along);
+  p.x -= 1.48*crossFlow*cone;
   float pixel = length(fwidth(p));
   float fine = 1.-smoothstep(.09,.47,pixel);
   vec2 q = p - vec2(0.,t*speed+1.32*core);
@@ -1405,6 +1456,12 @@ vec3 magmaShade(bool slope, out vec3 bright) {
   heat += (.42+.16*core)*hot+.22*hair+.39*rim;
   heat -= .27*smoothstep(.115,.35,split)*(1.-.63*plunge);
   heat = mix(heat,.54+.24*surge+.11*core,smoothstep(.3,1.5,pixel));
+  // Dark rafts ride the current. Cool the slow outer banks first, with
+  // brief incandescent breaks as fresh melt pushes through at sea level.
+  float crust = smoothstep(.08,.27,split+.11*bank+.05*grain);
+  float quench = 1.-smoothstep(-.18,.32,vWorld.y+.14*(eddy-.5));
+  float liquid = .43+.34*core+.15*surge+.34*hot+.16*hair-.34*crust-.20*shear;
+  heat = mix(heat,liquid-.36*quench,cone);
   vec3 col = mix(vec3(.033,.012,.013),vec3(.38,.024,.006),smoothstep(.03,.41,heat));
   col = mix(col,vec3(1.04,.095,.004),smoothstep(.34,.64,heat));
   col = mix(col,vec3(1.2,.48,.023),smoothstep(.59,.94,heat));
@@ -1412,9 +1469,10 @@ vec3 magmaShade(bool slope, out vec3 bright) {
   float fade = 1.-smoothstep(16.,62.,drop);
   // Light from the submerged channels loses its reds with depth.
   if (slope) {
-    float deep=(1.-exp2(-.28*max(0.,-vWorld.y)))*smoothstep(0.,2.,uEye.y);
-    col=mix(col,vec3(.025,.083,.13),deep);
-    fade*=1.-.84*deep;
+    float deep=(1.-exp2(-mix(.28,3.6,cone)*max(0.,-vWorld.y)))*smoothstep(0.,1.,uEye.y);
+    // From above, cooled channels take on the same blue as adjacent basalt.
+    col=mix(col,vec3(.023,.071,.124),deep);
+    fade*=1.-.84*deep*(1.-smoothstep(48.,70.,vWorld.z));
   }
   bright = vec3(.5,.16,.008)*fade*smoothstep(.55,1.,heat);
   return col*fade*clamp(vParams.x,.9,1.1);
@@ -1466,6 +1524,8 @@ float matrixPermanentAt(vec3 point, float caveIndex) {
 }
 // Every cut a fragment takes, also the whole of the depth pre-pass's shader, so both passes keep the same pixels.
 bool clipped() {
+  // Cut-out code keeps only its ink.
+  if (uCanvasSurface > 0.5 && uCanvasCurve.x == -3.0 && uRainLayout.w < 0.0 && canvasColor().g > 0.8) return true;
   if (uCanvasSurface > 0.5 && uCanvasCurve.x >= 0.0 && canvasColor().a <= (uCanvasAtlas > 0.5 ? 0.5 : 0.0)) return true;
   vWorld = uProjective > 0.5 ? vWorldH.xyz / vWorldH.w : vWorldH.xyz;
   if (vWorld.y < uClipMinY || dot(uObjectClip, vec4(vWorld, 1.0)) > 0.0 || abs(dot(uObjectSlab.xyz, vWorld) + uObjectSlab.w) > 1.0 || abs(dot(uObjectSlab2.xyz, vWorld) + uObjectSlab2.w) > 1.0 || cutaway(vWorld, vSmokeOpacity)) return true;
@@ -1686,7 +1746,8 @@ void main() {
   // The offshore surface shades its own sky and lamps. Skip the shadow
   // lookup and the room light loop whose result it would overwrite.
   bool offshore = nl > 58.0 && nl < 70.0;
-  if (emissive < 1.0 && !offshore) lightFactor = lightFactorAt(n);
+  float sunlit = 0.0;
+  if (emissive < 1.0 && !offshore) lightFactor = lightFactorAt(n, sunlit);
   // Clouds are lit like cartoon cumulus: sky fill everywhere, the sun on every face that sees it, no hard shade.
   if (cloud > 0.5) lightFactor = uSky * 0.85 + uSun * uDirectStrength * (0.4 + 0.45 * max(dot(n, uLightDir), 0.0)) + vec3(0.18) * uDirectStrength;
   // Sky rim: a grazing view picks up the sky's fill, which lifts silhouettes off the ground behind them.
@@ -1698,8 +1759,21 @@ void main() {
     vec2 d = vWorld.xz - b.xy;
     if (dot(d, d) < b.z * b.z && vWorld.y > b.w && vWorld.y < uRelitTop[i]) { lightFactor *= uRelit; break; }
   }
+  // Lift weak light on bodies before adding emission. Preserve the hue,
+  // full darkness and sunlit highlights.
+  if (vParams.w > 1.5 && vParams.z < 5.5) {
+    float light = dot(lightFactor, vec3(0.2126, 0.7152, 0.0722));
+    lightFactor *= 1.0 + 0.9 * max(0.0, 0.86 - light);
+  }
   vec3 lit = base * lightFactor;
   vec3 col = mix(lit, base * 1.15, emissive);
+  // Smooth wax finish, packed normal length 1.5. Use the actual sun visibility.
+  if (nl > 2.05 && nl < 2.5 && sunlit > 0.0 && uDirectStrength > 0.0) {
+    sunlit *= smoothstep(0.0, 0.22, dot(n, uLightDir));
+    vec3 view = normalize(viewTowardEye(vWorld));
+    float spec = clamp(dot(reflect(-uLightDir, n), view), 0.0, 1.0);
+    col += uSun * uDirectStrength * sunlit * (0.62 * pow(spec, 86.0) + 0.15 * pow(spec, 9.0));
+  }
   col = mix(col, vec3(1.0, 0.86, 0.45), vParams.y * 0.4);
   float tip = clamp(vParams.z, 0.0, 1.0) * (1.0 - step(1.5, vParams.z));
   col = mix(col, vec3(0.84, 1.0, 0.89), tip * 0.88);
@@ -1710,7 +1784,7 @@ void main() {
 #else
   bool lake = nl > 30.0 && nl < 42.0;
   if (offshore) col = moonlitWater(surfaceBright);
-  else if (nl > 55.0 && nl < 58.0) col = codefall(col, n, surfaceBright, fallAlpha);
+  else if (nl > 55.0 && nl < 58.0) col = codefall(col, n, step(56.7,nl), surfaceBright, fallAlpha);
   else if (nl > 45.0 && nl < 55.0) col = dsbWaterShade(surfaceBright);
   else if (nl > 42.0 && nl < 45.0) col = basaltShade(surfaceBright);
   else if (lake) col = lakeShade(col, surfaceBright, lakeAlpha);
@@ -1854,6 +1928,27 @@ void main() {
     // Compress the bright facets and open the midtones inside the clear carving.
     vec3 x=max(col,vec3(0.))*.84;
     col=pow(clamp(x*(2.51*x+.03)/(x*(2.43*x+.59)+.14),0.,1.),vec3(.74));
+  } else if (uPolishedStone && uChrome > 0.0) {
+    // Polished marble cut as a block: veins run through the solid, and its faces carry
+    // the night sky, the warm deck below and the lamps along both rails.
+    vec3 q=vLocal*vec3(2.1,2.7,2.3);
+    vec2 a=q.xy+q.zx*vec2(.83,-.61);
+    float cloud=vnoise(a+3.7), fine=vnoise(a*3.1+cloud*2.6);
+    float seam=abs(cloud+.27*fine-.6);
+    float thread=1.-smoothstep(.008,.045+fwidth(seam),seam);
+    float near=1.-smoothstep(.1,.6,length(fwidth(q)));
+    // Keep the stone's own white in the strong garden light, with the sides falling into shade.
+    col=min(col,vec3(1.02,.99,.95));
+    float side=1.-smoothstep(.3,.8,abs(n.y));
+    col*=1.-side*mix(.5,.2,smoothstep(-.5,.45,vLocal.y));
+    col*=1.+near*(.12*(cloud-.5)-.36*thread);
+    vec3 eye=normalize(viewTowardEye(vWorld)), ray=reflect(-eye,n);
+    float fresnel=pow(1.-clamp(dot(n,eye),0.,1.),4.);
+    vec3 sky=mix(vec3(.78,.84,.95),vec3(.34,.40,.52),smoothstep(0.,.55,ray.y));
+    vec3 scene=mix(vec3(.74,.66,.57),sky,smoothstep(-.12,.04,ray.y));
+    float bay=abs(fract(atan(ray.z,ray.x)*2.4+vWorld.x*.2)-.5);
+    float lamp=(1.-smoothstep(.03,.1,bay))*(1.-smoothstep(.1,.34,abs(ray.y-.08)));
+    col=mix(col,scene,uChrome*(.3+.7*fresnel))+vec3(1.,.80,.5)*lamp*uChrome*.8;
   } else if (uPolishedStone) {
     // Clouding within each slab, underneath the cut veins and gloss sheet.
     vec2 q=vLocal.xz*vec2(.78,1.65)+vWorld.xz*.13;
@@ -1901,6 +1996,20 @@ void main() {
     }
     col = mix(col, metal * (0.8 + 0.2 * edge) + vec3(glint * 0.45), abs(uChrome));
   }
+  if (uQuartzSkin) {
+    // Let fine fractures disappear before they alias. The lit overlay's existing
+    // emission carries both the distance falloff and the pulse of its source pole.
+    float pixel = length(fwidth(vLocal));
+    float fade = 1. - smoothstep(.025,.11,pixel);
+    if (fade > 0.) {
+      vec3 grain = quartzBands(vLocal,pixel);
+      vec3 detail = quartzDetail(vLocal,pixel);
+      float band = .7*grain.x + .3*detail.x - .5;
+      float vein = (grain.y + .36*detail.y)*(.35 + .65*detail.x);
+      float strength = fade*(.10 + .42*emissive);
+      col += strength*(col*band*.65 + vec3(.65,.79,1.)*vein);
+    }
+  }
   // Pale pigments fluoresce independently of the dim violet illumination. Keep their
   // hue, with a green fluorescence for whites; dark materials and transparent glass stay dark.
   if (uBlacklight.w > 0.0 && uGlass >= 1.0 && uGlassOpacity <= 0.0) {
@@ -1922,18 +2031,23 @@ void main() {
     vec2 reach = uEye.xz - vWorld.xz;
     glassAlpha = mix(glassAlpha, 1.0, smoothstep(144.0, 1936.0, dot(reach, reach)));
     // Let the near flank show through the water beyond the south terrace.
-    // Keep the wave highlights and the offshore haze beyond the crater.
-    if (vWorld.z>37.) {
+    // Keep the wave highlights and the offshore haze beyond the crater. The casino's alone (uSummitZ set).
+    if (uSummitZ>0. && vWorld.z>37.) {
       // Follow the whole crossing, narrowing the clear water at the crater.
       float flank=smoothstep(60.,uSummitZ,vWorld.z);
       float across=abs(vWorld.x+6.)/mix(54.,27.,flank);
       float clear=(1.-smoothstep(.68,1.,across))*smoothstep(37.,43.,vWorld.z)
         *(1.-smoothstep(uSummitZ+4.,uSummitZ+20.,vWorld.z));
-      glassAlpha=mix(glassAlpha,.39,clear);
-      // Ease the distant water and spill into the open night sky.
-      float horizon=smoothstep(0.,1.,max((vWorld.z-uSummitZ-9.)/63.,(-vWorld.x-33.)/27.))
-        *smoothstep(58.,80.,vWorld.z)*(1.-smoothstep(56.,84.,abs(vWorld.x+6.)));
-      normalColor=mix(normalColor,vec3(.031,.026,.054),horizon);
+      // Keep the whale channel clear. Hide the submerged lava bed behind
+      // the rippling reflections at the base of the cone.
+      float shore=smoothstep(uSummitZ-30.,uSummitZ-10.,vWorld.z);
+      float grazing=1.-smoothstep(.025,.18,uEye.y/max(1.,length(reach)));
+      glassAlpha=mix(glassAlpha,mix(.39,.91,max(shore,grazing)),clear);
+    }
+    // Fade the open sea by distance from the eye, independent of the shape of the volcanic bay.
+    if (nl>62.) {
+      float horizon=smoothstep(160.,820.,length(reach))*min(1.,uFogPierce/.76);
+      normalColor=mix(normalColor,vec3(.038,.030,.046),horizon);
       normalBright*=1.-horizon;
     }
   }
@@ -2059,7 +2173,7 @@ void main() {
   const ORDINARY_MESH_FS = derive(MESH_FS, ["flat in vec4 vVoxel;", "uniform vec4 uVoxel;"], [/\bvVoxel\b/g, "uVoxel"]);
   // The camera's depth pre-pass: the mesh shader's cuts and nothing else, the rest compiled away.
   const DEPTH_MESH_FS = ORDINARY_MESH_FS.slice(0, ORDINARY_MESH_FS.indexOf("void main() {")) + "void main() {\n  if (clipped()) discard;\n}";
-  const MESH_UNIFORMS = ["uRigCount", "uRigPass", "uRigMatrices", "uRigParams", "uRigVoxels", "uRigVisibility", "uViewProj", "uLightViewProj", "uEye", "uViewDirection", "uLightDir", "uSky", "uGround", "uSun", "uDirectStrength", "uAmbientFloor", "uRelit", "uRelitCount", "uRelitA", "uRelitTop", "uDiffuseFloor", "uShadowStrength", "uShadowFloor", "uShadowBias", "uShadow", "uShadowTexel", "uLights", "uLightCount", "uSpotLight", "uFog", "uFogRange", "uFogPierce", "uBlacklight", "uFirelight", "uMatrixParams", "uMatrixOrigin", "uMatrixGlyph", "uMatrixCave", "uMatrixCaves", "uMatrixCaveBounds", "uMatrixCaveNear", "uMatrixPermanentCave", "uMatrixPermanentPlane", "uMatrixPermanentAperture", "uMatrixLivingGlobal", "uMatrixGlyphTex", "uMatrixSamples", "uClipMinY", "uClipMaxY", "uObjectClip", "uObjectSlab", "uObjectSlab2", "uProjective", "uMatrixGlyphOpacity", "uGlassOpacity", "uGlassGrazing", "uWaterLamps", "uWaterShore", "uSummitZ", "uChrome", "uPolishedStone", "uCarvedIce", "uFrostSkin", "uFrostZ", "uVoxel", "uWindTime", "uSway", "uSwing", "uGlass", "uLightBeam", "uLakeWaveCount", "uLakeWaves", "uLakeSurface", "uLakeBasin", "uLakeSuction", "uLakeFlowEnabled", "uLakeFlowU", "uLakeFlowV", "uLakeCharge", "uLakeChargeRise", "uLakeChargeCenter", "uLakeClear", "uLakeOcclude", "uLakeWaveEnd", "uLakeBodyShape", "uLakeBodyBend", "uDSBSurface", "uDSBDepth", "uDSBEnvironment", "uCanvasSurface", "uCanvasFeed", "uCanvasBlend", "uCanvasPrevious", "uCanvasImage", "uCanvasRect", "uCanvasCurve", "uCanvasBackground", "uCanvasScale", "uRainLayout", "uRainShifts", "uRainContact", "uCanvasAtlas", "uCanvasAtlasMin", "uCanvasAtlasMax"];
+  const MESH_UNIFORMS = ["uRigCount", "uRigPass", "uRigMatrices", "uRigParams", "uRigVoxels", "uRigVisibility", "uViewProj", "uLightViewProj", "uEye", "uViewDirection", "uLightDir", "uSky", "uGround", "uSun", "uDirectStrength", "uAmbientFloor", "uRelit", "uRelitCount", "uRelitA", "uRelitTop", "uDiffuseFloor", "uShadowStrength", "uShadowFloor", "uShadowBias", "uShadow", "uShadowTexel", "uLights", "uLightCount", "uSpotLight", "uFog", "uFogRange", "uFogPierce", "uBlacklight", "uFirelight", "uMatrixParams", "uMatrixOrigin", "uMatrixGlyph", "uMatrixCave", "uMatrixCaves", "uMatrixCaveBounds", "uMatrixCaveNear", "uMatrixPermanentCave", "uMatrixPermanentPlane", "uMatrixPermanentAperture", "uMatrixLivingGlobal", "uMatrixGlyphTex", "uMatrixSamples", "uClipMinY", "uClipMaxY", "uObjectClip", "uObjectSlab", "uObjectSlab2", "uProjective", "uMatrixGlyphOpacity", "uGlassOpacity", "uGlassGrazing", "uWaterLamps", "uWaterShore", "uSummitZ", "uChrome", "uPolishedStone", "uCarvedIce", "uQuartzSkin", "uFrostSkin", "uFrostZ", "uVoxel", "uWindTime", "uSway", "uSwing", "uGlass", "uLightBeam", "uLakeWaveCount", "uLakeWaves", "uLakeSurface", "uLakeBasin", "uLakeSuction", "uLakeFlowEnabled", "uLakeFlowU", "uLakeFlowV", "uLakeCharge", "uLakeChargeRise", "uLakeChargeCenter", "uLakeClear", "uLakeOcclude", "uLakeWaveEnd", "uLakeBodyShape", "uLakeBodyBend", "uDSBSurface", "uDSBDepth", "uDSBEnvironment", "uCanvasSurface", "uCanvasFeed", "uCanvasBlend", "uCanvasPrevious", "uCanvasImage", "uCanvasRect", "uCanvasCurve", "uCanvasBackground", "uCanvasScale", "uRainLayout", "uRainShifts", "uRainContact", "uCanvasAtlas", "uCanvasAtlasMin", "uCanvasAtlasMax"];
   const ORDINARY_SHADOW_VS = derive(SHADOW_VS, [RIG_GLSL, ""], ["rigMatrix(mat4(aM0, aM1, aM2, aM3))", "mat4(aM0, aM1, aM2, aM3)"],
     ["layout(location=6) in vec4 aM3;\n\n", "layout(location=6) in vec4 aM3;\n"]);
   const LINE_VS = `#version 300 es
@@ -2073,7 +2187,8 @@ layout(location=5) in vec4 aM2;
 layout(location=6) in vec4 aM3;
 layout(location=7) in vec4 aParams;
 layout(location=8) in vec4 aColor;
-uniform mat4 uViewProj;
+uniform vec3 uEye;
+${FROM_EYE_GLSL}
 uniform vec2 uViewport;
 uniform float uWidth;
 uniform float uClipMaxY;
@@ -2087,10 +2202,11 @@ void main() {
     gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
     return;
   }
-  if (wa.y > uClipMaxY) wa = mix(wa, wb, (uClipMaxY - wa.y) / (wb.y - wa.y));
-  if (wb.y > uClipMaxY) wb = mix(wb, wa, (uClipMaxY - wb.y) / (wa.y - wb.y));
-  vec4 ca = uViewProj * wa;
-  vec4 cb = uViewProj * wb;
+  vec3 ea = fromEye(m, aA), eb = fromEye(m, aB);
+  if (wa.y > uClipMaxY) { float t = (uClipMaxY - wa.y) / (wb.y - wa.y); wa = mix(wa, wb, t); ea = mix(ea, eb, t); }
+  if (wb.y > uClipMaxY) { float t = (uClipMaxY - wb.y) / (wa.y - wb.y); wb = mix(wb, wa, t); eb = mix(eb, ea, t); }
+  vec4 ca = uViewProj * vec4(ea, 1.0);
+  vec4 cb = uViewProj * vec4(eb, 1.0);
   vColor = aColor;
   vParams = aParams;
   vColor.rgb *= 1.0 - clamp(-aParams.y, 0.0, 1.0) * 0.88;
@@ -2142,7 +2258,8 @@ layout(location=4) in vec4 aM1;
 layout(location=5) in vec4 aM2;
 layout(location=6) in vec4 aM3;
 layout(location=7) in vec4 aParams;
-uniform mat4 uViewProj;
+uniform vec3 uEye;
+${FROM_EYE_GLSL}
 uniform vec4 uRect;
 #ifdef LEADED_GLASS
 layout(location=1) in vec3 aNormal;
@@ -2157,8 +2274,8 @@ void main() {
   vOpacity = aParams.z < 0.0 ? -aParams.z - 1.0 : 1.0;
   vUv = (aPos.xy - uRect.xy) / uRect.zw;
   vUv.y = 1.0 - vUv.y;
-  vec4 world = mat4(aM0, aM1, aM2, aM3) * vec4(aPos, 1.0);
-  vWorld = world.xyz;
+  mat4 model = mat4(aM0, aM1, aM2, aM3);
+  vWorld = (model * vec4(aPos, 1.0)).xyz;
 #ifdef LEADED_GLASS
   vec3 normal=normalize(mat3(aM0.xyz,aM1.xyz,aM2.xyz)*aNormal);
   vec3 along=aM0.xyz-normal*dot(aM0.xyz,normal);
@@ -2167,7 +2284,7 @@ void main() {
   vGlassDown*=dot(vGlassDown,aM1.xyz)>0.0?-1.0:1.0;
   vGlassNormal=normal;
 #endif
-  gl_Position = uViewProj * world;
+  gl_Position = uViewProj * vec4(fromEye(model, aPos), 1.0);
 }`;
   const IMAGE_FS = `#version 300 es
 precision highp float;
@@ -2175,6 +2292,7 @@ in vec2 vUv;
 in vec3 vWorld;
 flat in float vOpacity;
 uniform sampler2D uImage;
+uniform float uPixelScale;
 uniform bool uReady;
 uniform bool uCutout;
 uniform bool uSoft;
@@ -2189,6 +2307,24 @@ uniform float uClipMaxY;
 uniform vec4 uPictureFog;
 uniform vec2 uPictureFogRange;
 uniform vec3 uPictureEye;
+// A pixel display can repeat each source pixel across several texels. Sample the two texels
+// either side of the nearest grid line, blending only over the projected edge of the stroke.
+vec4 pixelPicture(vec2 uv, vec2 dx, vec2 dy) {
+  vec2 size = vec2(textureSize(uImage, 0));
+  vec2 grid = size / uPixelScale;
+  vec2 footprint = (abs(dx) + abs(dy)) * grid;
+  float fade = smoothstep(1.04, 1.75, max(footprint.x, footprint.y));
+  vec4 ink = vec4(0.0);
+  if (fade < 1.0) {
+    vec2 at = uv * grid, edge = floor(at + 0.5);
+    vec2 offset = clamp((at - edge) / max(footprint * 0.83, 0.001), -0.5, 0.5);
+    ink = textureLod(uImage, (edge * uPixelScale + offset) / size, 0.0);
+    if (fade == 0.0) return ink;
+  }
+  // Below one display pixel per stroke, ease into mipmaps with a half-level bias for legibility.
+  vec4 distant = textureGrad(uImage, uv, dx * 0.72, dy * 0.72);
+  return mix(ink, distant, fade);
+}
 #ifdef LEADED_GLASS
 in vec3 vGlassTangent;
 in vec3 vGlassDown;
@@ -2284,7 +2420,8 @@ void main() {
 #ifdef RELIEF_PICTURE
   vec4 texel = uReady ? reliefPicture(vUv) : vec4(.30, .41, .40, 1.0);
 #else
-  vec4 texel = uReady && inside ? textureGrad(uImage, vUv, dx, dy) : vec4(0.0, 0.0, 0.0, 1.0);
+  vec4 texel = vec4(0.0, 0.0, 0.0, 1.0);
+  if (uReady && inside) texel = uPixelScale > 0.0 ? pixelPicture(vUv, dx, dy) : textureGrad(uImage, vUv, dx, dy);
   if (uFeatherEdge) {
     // A coarse mip can carry mist or light into a clear margin. Keep the
     // silhouette transparent even where only part of a pixel covers the quad.
@@ -2324,7 +2461,8 @@ layout(location=6) in vec4 aM3;
 layout(location=7) in vec4 aParams;
 layout(location=9) in vec3 aMirrorSource;
 layout(location=10) in float aGlossScale;
-uniform mat4 uViewProj;
+uniform vec3 uEye;
+${FROM_EYE_GLSL}
 uniform mat4 uReflectionViewProj;
 uniform mat4 uMirrorWorld;
 uniform float uShard;
@@ -2353,7 +2491,7 @@ void main() {
   vOpacity = aParams.z < 0.0 ? -aParams.z - 1.0 : 1.0;
   vGlossScale = aGlossScale;
   vMirrorNormal = normalize(model[2].xyz);
-  gl_Position = uViewProj * world;
+  gl_Position = uViewProj * vec4(fromEye(model, aPos), 1.0);
   vClipDepth = gl_Position.zw;
   // Clip the aperture in x/y/w, preserving its physical depth for the fragment
   // shader. Clamping individual vertices to the near plane bends the pane and
@@ -2906,8 +3044,12 @@ uniform vec3 uShaftColor;
 uniform float uIce, uIceLight;
 uniform vec3 uIceMin, uIceMax, uIceEye;
 uniform mat4 uIceInverse;
+// Quartz uses the rotating island's local frame and the prism's outward facet planes.
+uniform vec4 uQuartz; // cosine, sine, hue, lens reach (zero for ordinary ice)
+uniform vec4 uQuartzPlanes[19];
 out vec4 oColor;
 uniform sampler2D uIceGrain;
+${QUARTZ_GLSL}
 float iceGrain(vec2 p) {
   // Mirror the mineral photograph at each tile edge. Sample the first of the
   // three atlas views with a small inset so filtering stays within that view.
@@ -2918,26 +3060,58 @@ vec3 throughIce(vec3 scene) {
   vec4 a=uIceInverse*vec4(vUv*2.0-1.0,-1.0,1.0);
   vec4 b=uIceInverse*vec4(vUv*2.0-1.0, 1.0,1.0);
   vec3 ray=normalize(b.xyz/b.w-a.xyz/a.w);
-  vec3 side=mix(uIceMin,uIceMax,step(vec3(0),ray));
-  vec3 steps=abs(side-uIceEye)/max(abs(ray),vec3(.00001));
-  float travel=clamp(min(steps.x,min(steps.y,steps.z)),.0,5.0);
+  float entry=0., travel=5., strength=uIce;
+  bool quartz=uQuartz.w>0.;
+  if(quartz){
+    // Include the sliver between the eye and the near plane, but only on rays
+    // that enter the crystal. A grazing view keeps the sky clear beside it.
+    ray.xz=mat2(uQuartz.x,uQuartz.y,-uQuartz.y,uQuartz.x)*ray.xz;
+    for(int i=0;i<19;i++){
+      vec4 plane=uQuartzPlanes[i];
+      float rate=dot(plane.xyz,ray), gap=plane.w-dot(plane.xyz,uIceEye);
+      if(rate>0.)travel=min(travel,gap/rate);
+      else if(rate<0.)entry=max(entry,gap/rate);
+      else if(gap<0.)return scene;
+    }
+    if(entry>=travel || entry>=uQuartz.w)return scene;
+    strength*=1.-smoothstep(.0,uQuartz.w,entry);
+    travel-=entry;
+  } else {
+    vec3 side=mix(uIceMin,uIceMax,step(vec3(0),ray));
+    vec3 steps=abs(side-uIceEye)/max(abs(ray),vec3(.00001));
+    travel=clamp(min(steps.x,min(steps.y,steps.z)),.0,5.0);
+  }
   // Integrate intersecting sheets of grain along the sightline. Anchoring both
   // cuts in world space gives the mineral depth as the lens travels through it.
   float cloud=0.0, vein=0.0;
   vec2 slope=vec2(0);
   for(int i=0;i<4;i++){
     float t=(float(i)+.5)*.25;
-    vec3 q=uIceEye+ray*t*travel;
+    vec3 q=uIceEye+ray*(entry+t*travel);
+    if(quartz){
+      vec3 grain=quartzBands(q,0.);
+      vec3 detail=quartzDetail(q,0.);
+      cloud+=.25*(.7*grain.x+.3*detail.x);
+      vein=max(vein,(grain.y+.36*detail.y)*(.35+.65*detail.x)*(.9-.46*t));
+      slope+=vec2(grain.z,detail.z);
+      continue;
+    }
     vec2 cut=q.xz*.31+q.y*vec2(.46,-.28);
     float g=iceGrain(cut),crossGrain=iceGrain(q.zy*.41+q.x*vec2(.15,.39));
     cloud+=.25*(.65*g+.35*crossGrain);
     vein=max(vein,smoothstep(.56,.92,g)*(.35+.65*crossGrain)*(1.0-.55*t));
     slope+=vec2(iceGrain(cut+vec2(.009,0))-g,iceGrain(cut+vec2(0,.009))-g);
   }
-  float scatter=uIce*(1.0-exp(-1.3*travel));
+  if(quartz)travel*=2.8;
+  float scatter=strength*(1.0-exp(-1.3*travel));
   vec2 uv=clamp(vUv+scatter*(.024*slope+.003*vec2(ray.z,-ray.x)),.003,.997);
   vec2 spread=vec2(.0018,.0011)*scatter;
   vec3 refracted=(texture(uScene,uv).rgb*2.0+texture(uScene,uv+spread).rgb+texture(uScene,uv-spread).rgb)*.25;
+  if(quartz){
+    vec3 tint=uQuartz.z<.5?vec3(.53,.32,.96):uQuartz.z<1.5?vec3(.87,.34,.77):vec3(.28,.52,.97);
+    vec3 mineral=tint*(.19+.76*cloud)+vec3(.65,.79,1.)*vein*.63;
+    return mix(scene,mix(refracted,mineral,.86*(1.-exp(-1.6*travel))),strength);
+  }
   vec3 transmission=exp(-travel*(.66+.95*cloud)*vec3(1.50,.66,.42));
   vec3 frost=mix(vec3(.030,.135,.205),vec3(.37,.61,.70),smoothstep(.22,.74,cloud));
   return mix(scene,refracted*transmission+uIceLight*(frost+vec3(.26,.37,.40)*vein)*(1.0-transmission),uIce);
@@ -2979,6 +3153,11 @@ void main() {
   // A scene can opt back in for measured high-overdraw views such as Station 21.
   const depthPrepassEnabled = (settings, tileBased, override, rigMode, heavyOverdraw = false) => !rigMode
     && (override === "1" || override !== "0" && settings.prepass && (!tileBased || heavyOverdraw));
+  // For layered scenery on a tile GPU, replace a single LESS pass only.
+  // Leave existing depth passes (including the partial hall pass) alone.
+  const orderedDepthEnabled = (settings, tileBased, override, rigMode, opts) => opts.orderedDepth === true &&
+    tileBased && !rigMode && settings.prepass && override !== "0" && override !== "1" &&
+    !opts.heavyOverdraw && !opts.roomDepth && !opts.tiledLighting && !opts.singlePassLighting && !opts.characterProjection;
   const isSupported = () => {
     try {
       const probe = document.createElement("canvas");
@@ -2987,6 +3166,8 @@ void main() {
       return false;
     }
   };
+  // A second renderer may visit the same tree with its own frame count.
+  let traversal = 0;
   const createRenderer = (canvas, { quality = "high" } = {}) => {
     const gl = canvas.getContext("webgl2", { antialias: false, alpha: false, powerPreference: "high-performance" });
     if (!gl) throw new Error("WebGL2 unavailable");
@@ -3012,7 +3193,7 @@ void main() {
     const size = { width: 0, height: 0 };
     const view = mat4.create();
     const proj = mat4.create();
-    const viewProj = mat4.create();
+    const viewProj = mat4.create(), eyeView = mat4.create(), eyeViewProj = mat4.create(), mirrorEyeViewProj = mat4.create();
     const lightView = mat4.create();
     const lightProj = mat4.create();
     const lightViewProj = mat4.create();
@@ -3096,35 +3277,23 @@ void main() {
     // scene.js's three ancestor-flag walks, memoised per render: the flags they read are set by scene updates and
     // stay frozen while a frame renders. Walking up to a cached ancestor serves every descendant of that chain. The
     // memo lives on the node, stamped with the render it belongs to, so a render starts with one increment.
+    // Bits 0-2 hold the nearest native/living/cloud mode (or partial emission
+    // when none overrides it). Camera and cutaway hides propagate independently.
     let memoFrame = 0;
-    const matrixModeOf = (node) => {
-      if (node.modeFrame === memoFrame) return node.modeMemo;
-      let mode;
+    const memoOf = (node) => {
+      if (node.renderMemo === memoFrame) return node.renderFlags;
+      const parent = node.parent ? memoOf(node.parent) : 0;
+      let mode = parent & 7;
       if (node.matrixNative) mode = 5;
       else if (node.matrixLiving) mode = 2;
       else if (node.matrixCloud) mode = 4;
-      else {
-        const ancestor = node.parent ? matrixModeOf(node.parent) : 0;
-        mode = ancestor === 5 || ancestor === 2 || ancestor === 4 ? ancestor : node.matrixEmissiveLiving || node.matrixSignLiving ? 3 : ancestor;
-      }
-      node.modeFrame = memoFrame;
-      node.modeMemo = mode;
-      return mode;
+      else if (!mode && (node.matrixEmissiveLiving || node.matrixSignLiving)) mode = 3;
+      node.renderMemo = memoFrame;
+      return node.renderFlags = mode | (parent & 24) | (node.cameraHidden ? 8 : 0) | (node.cutawayWholeHidden ? 16 : 0);
     };
-    const hiddenFromCamera = (node) => {
-      if (node.cameraFrame === memoFrame) return node.cameraMemo;
-      const hidden = !!(node.cameraHidden || node.parent && hiddenFromCamera(node.parent));
-      node.cameraFrame = memoFrame;
-      node.cameraMemo = hidden;
-      return hidden;
-    };
-    const hiddenFromCutaway = (node) => {
-      if (node.cutawayFrame === memoFrame) return node.cutawayMemo;
-      const hidden = !!(node.cutawayWholeHidden || node.parent && hiddenFromCutaway(node.parent));
-      node.cutawayFrame = memoFrame;
-      node.cutawayMemo = hidden;
-      return hidden;
-    };
+    const matrixModeOf = node => memoOf(node) & 7;
+    const hiddenFromCamera = node => !!(memoOf(node) & 8);
+    const hiddenFromCutaway = node => !!(memoOf(node) & 16);
     let dsbGPU=null;
     // PROTOTYPE: a scene at sea level can switch off the hub's dropped haze horizon (`hazeDrop: 0`).
     let skyHaze=1;
@@ -3145,7 +3314,7 @@ void main() {
     // without. Each picture takes it as a mesh does, less its fogPierce (`fogKeep` and the veil as `uFogPierce` has them).
     let pictureFog = false, pictureFogColor = null, pictureFogA = 0, pictureFogB = 1;
     let canvasSurfaceSerial = 0;
-    const res = { programs: {}, fbo: null, shadow: null, bloom: null, quadVao: null, matrixTexture: null };
+    const res = { programs: {}, fbo: null, stencil: false, shadow: null, bloom: null, quadVao: null, matrixTexture: null };
     const mirror = { node: null, record: null, geometry: null, program: null, programReady: false, fb: null, tex: null, depth: null, width: 0, height: 0, renderWidth: 0, renderHeight: 0, capturedWidth: 0, capturedHeight: 0, portal: false, reveal: 0, frontFacing: false, walkThrough: false, captureValid: false, readable: false, bodyTex: null, bodyState: null, bodyVersion: -1, shards: 0, query: null, queryPending: false, occluded: false, frame: 0, cadence: 1 };
     const environment = { program: null, ready: false, fb: null, tex: null, depth: null, size: 0, next: 0, valid: 0, frame: 0, origin: new Float32Array(3) };
     // Reflectors: plain planar mirrors a scene may hold several of (the factory's peer shields), each with a capture
@@ -3205,6 +3374,20 @@ void main() {
     let ready = false, cutawayMaxY = 1e6, cutawayCount = 0, cutawayFade = 0, cutawayFrame = 0, cutawayCloudY = 0, cutawayCloudMix = 0;
     const cutawayRegions = new Float32Array(32), cutawayBounds = new Float32Array(32);
     let failure = null;
+    // Strip expensive material branches only from plain, opaque faces. Keep
+    // clipping, the lighting math and the matching vertex shader intact.
+    const unpainted = fs => derive(fs,
+      ["uniform float uCanvasSurface;", "const float uCanvasSurface = 0.0;"],
+      ["uniform vec4 uFrostSkin;", "const vec4 uFrostSkin = vec4(0.0);"],
+      ["uniform vec4 uFrostZ;", "const vec4 uFrostZ = vec4(0.0);"]);
+    const solidFragment = fs => derive(unpainted(fs),
+      ["uniform bool uCarvedIce;", "const bool uCarvedIce = false;"],
+      ["uniform bool uPolishedStone;", "const bool uPolishedStone = false;"],
+      ["uniform bool uQuartzSkin;", "const bool uQuartzSkin = false;"],
+      ["uniform float uChrome;", "const float uChrome = 0.0;"],
+      ["uniform float uGlassOpacity;", "const float uGlassOpacity = 0.0;"],
+      ["uniform float uGlass;", "const float uGlass = 1.0;"],
+      ["uniform vec2 uLightBeam;", "const vec2 uLightBeam = vec2(0.0);"]);
     const compile = (vs, fs, uniforms) => {
       const make = (type, src) => {
         const sh = gl.createShader(type);
@@ -3260,7 +3443,7 @@ void main() {
     };
     const ensureMirrorProgram = () => {
       if (!mirror.program) {
-        mirror.program = compile(MIRROR_VS, MIRROR_FS, ["uViewProj", "uReflectionViewProj", "uMirrorWorld", "uShard", "uReflection", "uReflectionScale", "uTint", "uPortal", "uReveal", "uRippleOnly", "uCrestTint", "uMatrixGlyphTex", "uRippleActive", "uRippleTime", "uRipples", "uBodyField", "uBodyBounds", "uBodyTexel", "uBodyContacts", "uBodyActive", "uBodyWaves", "uClipMaxY", "uGloss", "uPolishRegion"]);
+        mirror.program = compile(MIRROR_VS, MIRROR_FS, ["uViewProj", "uEye", "uReflectionViewProj", "uMirrorWorld", "uShard", "uReflection", "uReflectionScale", "uTint", "uPortal", "uReveal", "uRippleOnly", "uCrestTint", "uMatrixGlyphTex", "uRippleActive", "uRippleTime", "uRipples", "uBodyField", "uBodyBounds", "uBodyTexel", "uBodyContacts", "uBodyActive", "uBodyWaves", "uClipMaxY", "uGloss", "uPolishRegion"]);
         mirrorDebug.resources++;
       }
       if (mirror.programReady) return true;
@@ -3277,19 +3460,21 @@ void main() {
       failure = null;
       const matrixSampling = gl.getExtension("OES_shader_multisample_interpolation");
       const meshFragment = matrixSampling ? ORDINARY_MESH_FS.replace("#version 300 es", "#version 300 es\n#extension GL_OES_shader_multisample_interpolation : require\n#define MATRIX_SAMPLE_INTERPOLATION") : ORDINARY_MESH_FS;
+      const plainFragment = meshFragment.replace("#version 300 es", "#version 300 es\n#define PLAIN");
       res.programs = {
-        image: compile(IMAGE_VS, IMAGE_FS, ["uViewProj", "uRect", "uImage", "uReady", "uCutout", "uSoft", "uFeatherEdge", "uMistHeight", "uBlend", "uBright", "uDim", "uClipMaxY", "uPictureFog", "uPictureFogRange", "uPictureEye"]),
+        image: compile(IMAGE_VS, IMAGE_FS, ["uViewProj", "uEye", "uRect", "uImage", "uPixelScale", "uReady", "uCutout", "uSoft", "uFeatherEdge", "uMistHeight", "uBlend", "uBright", "uDim", "uClipMaxY", "uPictureFog", "uPictureFogRange", "uPictureEye"]),
         mesh: compile(ORDINARY_MESH_VS, meshFragment, MESH_UNIFORMS),
         depth: compile(ORDINARY_MESH_VS, DEPTH_MESH_FS, MESH_UNIFORMS),
-        plain: compile(ORDINARY_MESH_VS, meshFragment.replace("#version 300 es", "#version 300 es\n#define PLAIN"), MESH_UNIFORMS),
+        plain: compile(ORDINARY_MESH_VS, plainFragment, MESH_UNIFORMS),
+        solid: compile(ORDINARY_MESH_VS, solidFragment(plainFragment), MESH_UNIFORMS),
         foliageShadow: compile(FOLIAGE_SHADOW_VS, FOLIAGE_SHADOW_FS, MESH_UNIFORMS),
         shadow: compile(ORDINARY_SHADOW_VS, SHADOW_FS, ["uRigCount", "uRigPass", "uRigMatrices", "uRigVisibility", "uLightViewProj", "uClipMinY", "uClipMaxY", "uObjectClip"]),
-        line: compile(LINE_VS, LINE_FS, ["uViewProj", "uViewport", "uWidth", "uClipMaxY", "uObjectClip"]),
+        line: compile(LINE_VS, LINE_FS, ["uViewProj", "uEye", "uViewport", "uWidth", "uClipMaxY", "uObjectClip"]),
         sky: compile(QUAD_VS, SKY_FS, ["uBlockSky", "uInvViewProj", "uHorizon", "uZenith", "uSun", "uSunDir", "uMoonDir", "uMoonSunDir", "uStarMatrix", "uStars", "uTime", "uHazeDrop", "uClouds", "uSea", "uSeaEye", "uSeaFog", "uSeaFogColor", "uFogVeil"]),
-        frost: compile(IMAGE_VS, FROST_FS, ["uViewProj", "uPixel", "uBackdrop"]),
+        frost: compile(IMAGE_VS, FROST_FS, ["uViewProj", "uEye", "uPixel", "uBackdrop"]),
         blur: compile(QUAD_VS, BLUR_FS, ["uTex", "uDir"]),
         shaft: compile(QUAD_VS, SHAFT_FS, ["uDepth", "uShaft"]),
-        composite: compile(QUAD_VS, COMPOSITE_FS, ["uScene", "uBloom", "uBloomWide", "uBloomStrength", "uDepth", "uShaft", "uShaftColor", "uIce", "uIceLight", "uIceMin", "uIceMax", "uIceEye", "uIceInverse", "uIceGrain"])
+        composite: compile(QUAD_VS, COMPOSITE_FS, ["uScene", "uBloom", "uBloomWide", "uBloomStrength", "uDepth", "uShaft", "uShaftColor", "uIce", "uIceLight", "uIceMin", "uIceMax", "uIceEye", "uIceInverse", "uIceGrain", "uQuartz", "uQuartzPlanes"])
       };
       programs = res.programs;
       rigPrograms = null; rigProgramsReady = false; rigFailure = null;
@@ -3302,17 +3487,21 @@ void main() {
       const fragment = matrixSampling ? MESH_FS.replace("#version 300 es", "#version 300 es\n#extension GL_OES_shader_multisample_interpolation : require\n#define MATRIX_SAMPLE_INTERPOLATION") : MESH_FS;
       rigPrograms = { ...res.programs,
         mesh: compile(MESH_VS, fragment, res.programs.mesh.sourceUniforms),
+        // Preserve the rig vertex interface and the full Matrix and surface
+        // calculations. Only unused material branches drop out of the track.
+        solid: compile(MESH_VS, solidFragment(fragment), MESH_UNIFORMS),
         shadow: compile(SHADOW_VS, SHADOW_FS, res.programs.shadow.sourceUniforms) };
     };
     const pollRigPrograms = () => {
       if (rigProgramsReady) return true;
       if (!rigPrograms || failure || rigFailure) return false;
-      const mesh = rigPrograms.mesh, shadow = rigPrograms.shadow;
+      const mesh = rigPrograms.mesh, shadow = rigPrograms.shadow, solid = rigPrograms.solid;
       if (parallel && (!gl.getProgramParameter(mesh.prog, parallel.COMPLETION_STATUS_KHR)
+        || !gl.getProgramParameter(solid.prog, parallel.COMPLETION_STATUS_KHR)
         || !gl.getProgramParameter(shadow.prog, parallel.COMPLETION_STATUS_KHR))) return false;
       // An optional rig link failure (GPU uniform pressure) costs only rig mode: the
       // renderer-wide failure state stays clean and the CPU path draws the same geometry.
-      try { finishProgram(mesh); finishProgram(shadow); rigProgramsReady = true; }
+      try { finishProgram(mesh); finishProgram(shadow); finishProgram(solid); rigProgramsReady = true; }
       catch (err) { rigFailure = err; }
       return rigProgramsReady;
     };
@@ -3570,10 +3759,15 @@ void main() {
     const buildFbo = () => {
       const samples = Math.min(settings.msaa, maxSamples);
       const previous = res.fbo;
-      if (previous && previous.width === pw && previous.height === ph && previous.samples === samples &&
+      if (previous && (!res.stencil || previous.stencil) && previous.width === pw && previous.height === ph && previous.samples === samples &&
           previous.bloom === settings.bloom && previous.shafts === settings.shafts) return;
       destroyFbo();
-      const f = { textures: [], renderbuffers: [], framebuffers: [], samples,
+      // Only upgrade on demand. Reuse the packed target on leaving the
+      // galleries until the next natural resize or quality change. Depth
+      // and its single-sample resolve must use the same 24-bit format.
+      const depthFormat = res.stencil ? gl.DEPTH24_STENCIL8 : gl.DEPTH_COMPONENT24;
+      const depthAttachment = res.stencil ? gl.DEPTH_STENCIL_ATTACHMENT : gl.DEPTH_ATTACHMENT;
+      const f = { stencil: res.stencil, textures: [], renderbuffers: [], framebuffers: [], samples,
         width: pw, height: ph, bloom: settings.bloom, shafts: settings.shafts };
       f.color = createTexture(pw, ph, gl.RGBA8, gl.LINEAR);
       // Low has neither bloom nor MSAA. Drop the second full-size color target
@@ -3592,26 +3786,26 @@ void main() {
         gl.bindFramebuffer(gl.FRAMEBUFFER, f.scene);
         const c0 = createRenderbuffer(pw, ph, gl.RGBA8, samples);
         const c1 = createRenderbuffer(pw, ph, gl.RGBA8, samples);
-        const d = createRenderbuffer(pw, ph, gl.DEPTH_COMPONENT24, samples);
+        const d = createRenderbuffer(pw, ph, depthFormat, samples);
         f.renderbuffers.push(c0, c1, d);
         gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.RENDERBUFFER, c0);
         gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT1, gl.RENDERBUFFER, c1);
-        gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.RENDERBUFFER, d);
+        gl.framebufferRenderbuffer(gl.FRAMEBUFFER, depthAttachment, gl.RENDERBUFFER, d);
         if (settings.shafts) {
           // Sun shafts read a single-sample copy of the depth, blitted after the scene resolves.
-          f.depth = createTexture(pw, ph, gl.DEPTH_COMPONENT24, gl.NEAREST);
+          f.depth = createTexture(pw, ph, depthFormat, gl.NEAREST);
           f.depthFb = gl.createFramebuffer();
           f.textures.push(f.depth);
           f.framebuffers.push(f.depthFb);
           gl.bindFramebuffer(gl.FRAMEBUFFER, f.depthFb);
-          gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.TEXTURE_2D, f.depth, 0);
+          gl.framebufferTexture2D(gl.FRAMEBUFFER, depthAttachment, gl.TEXTURE_2D, f.depth, 0);
           gl.drawBuffers([gl.NONE]);
         }
       } else {
         f.scene = f.resolve;
-        f.depth = createTexture(pw, ph, gl.DEPTH_COMPONENT24, gl.NEAREST);
+        f.depth = createTexture(pw, ph, depthFormat, gl.NEAREST);
         f.textures.push(f.depth);
-        gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.TEXTURE_2D, f.depth, 0);
+        gl.framebufferTexture2D(gl.FRAMEBUFFER, depthAttachment, gl.TEXTURE_2D, f.depth, 0);
       }
       gl.bindFramebuffer(gl.FRAMEBUFFER, f.scene);
       gl.drawBuffers(f.bright ? DRAW_BOTH : DRAW_COLOR);
@@ -3805,7 +3999,8 @@ void main() {
         const offset = rec.streamFirst * INSTANCE_FLOATS;
         // Borrow batch storage only during this copy; no alias survives a frame or overwrites the caller's array.
         // Copy only live floats without allocating a subarray view for every record.
-        for (let k = 0; k < count; k++) stream.data[offset + k] = source[k];
+        if (count === source.length) stream.data.set(source, offset);
+        else for (let k = 0; k < count; k++) stream.data[offset + k] = source[k];
       }
       gl.bindBuffer(gl.ARRAY_BUFFER, stream.buffer);
       // bufferData with a live source span replaces storage in one call. A second pose
@@ -3910,13 +4105,14 @@ void main() {
     // that reaches this geometry meanwhile can build its record normally.
     const meshSteps = function* (geometry, ibo, dataOnly, slice) {
       const { verts, faces } = geometry;
-      const cursor = geometry.compactGeometry ? BL.compactGeometry.createCursor(geometry) : null;
+      const packed = geometry.compactGeometry && BL.compactGeometry.storageOf(geometry);
+      const cursor = packed ? BL.compactGeometry.createCursor(geometry) : null;
       const readFace = index => cursor ? BL.compactGeometry.readFace(geometry, index, cursor) : faces[index];
       let triCount = 0, corners = 0;
       for (let index = 0; index < faces.length; index++) {
         if (slice && !(index & 255)) yield* BL.buildTasks.pause(slice);
-        const f = readFace(index);
-        if (f.i.length > 2) { triCount += f.i.length - 2; corners += f.i.length; }
+        const size = packed ? packed.offsets[index + 1] - packed.offsets[index] : faces[index].i.length;
+        if (size > 2) { triCount += size - 2; corners += size; }
       }
       if (!triCount) return null;
       const source = geometry.mirrorSource, stride = source ? MESH_WORDS + 3 : MESH_WORDS;
@@ -3933,7 +4129,7 @@ void main() {
       let gridded = 0;
       // A face's corners are written once and its triangles fan out of them through the indices.
       const out = new ArrayBuffer(corners * stride * 4), words = new Uint32Array(out), floats = new Float32Array(out), bytes = new Uint8ClampedArray(out);
-      const indices = indexArray(corners, triCount * 3);
+      let indices = indexArray(corners, triCount * 3);
       let n = 0;
       // A `smooth` geometry shades with vertex normals: each face's area-weighted Newell normal summed into the
       // vertices it uses, once at upload (cartoon foliage reads as soft round clumps, not facets).
@@ -3961,46 +4157,69 @@ void main() {
       const cornerOf = dynamic ? new Int32Array(corners) : null;
       // Optional per-corner colour data shares the existing RGB slot.
       const pigment = geometry.vertexPigment;
+      const glossFaces = geometry.glossFaces || 0;
+      // A smooth vertex has one shading normal, but can meet several colours and materials.
+      // Remember its last written corner (plus one). Sharing only within the same source
+      // index also keeps coincident points free to separate on a later dynamic revision.
+      const last = smooth && !glossFaces && corners > verts.length / 3 ? new Uint32Array(verts.length / 3) : null;
+      let wax = false;
       const put = (idx, nx, ny, nz, c, e) => {
         const b = idx * 3;
-        if (cornerOf) cornerOf[o / stride] = idx;
-        floats[o] = verts[b];
-        floats[o + 1] = verts[b + 1];
-        floats[o + 2] = verts[b + 2];
-        if (given && (given[b] || given[b + 1] || given[b + 2])) {
-          nx = given[b]; ny = given[b + 1]; nz = given[b + 2];
-        } else if (smooth) {
-          const l = Math.hypot(smooth[b], smooth[b + 1], smooth[b + 2]) || 1;
-          nx = smooth[b] / l; ny = smooth[b + 1] / l; nz = smooth[b + 2] / l;
-        }
-        const length = Math.hypot(nx, ny, nz), unit = length ? 511 / length : 0;
-        words[o + 3] = (Math.round(nx * unit) & 1023) | (Math.round(ny * unit) & 1023) << 10 | (Math.round(nz * unit) & 1023) << 20;
+        const prior = last ? last[idx] - 1 : -1;
         const at = (o + 4) * 4;
         bytes[at] = pigment ? pigment[b] : c[0];
         bytes[at + 1] = pigment ? pigment[b+1] : c[1];
         bytes[at + 2] = pigment ? pigment[b+2] : c[2];
-        bytes[at + 3] = length * 32;
         floats[o + 5] = e;
+        if (prior >= 0) {
+          const prev = prior * stride;
+          bytes[at + 3] = bytes[(prev + 4) * 4 + 3];
+          if (words[prev + 4] === words[o + 4] && words[prev + 5] === words[o + 5]) return prior;
+          words[o + 3] = words[prev + 3];
+        }
+        if (cornerOf) cornerOf[o / stride] = idx;
+        floats[o] = verts[b];
+        floats[o + 1] = verts[b + 1];
+        floats[o + 2] = verts[b + 2];
+        if (prior < 0) {
+          if (given && (given[b] || given[b + 1] || given[b + 2])) {
+            nx = given[b]; ny = given[b + 1]; nz = given[b + 2];
+          } else if (smooth) {
+            const l = Math.hypot(smooth[b], smooth[b + 1], smooth[b + 2]) || 1;
+            nx = smooth[b] / l; ny = smooth[b + 1] / l; nz = smooth[b + 2] / l;
+          }
+          const length = Math.hypot(nx, ny, nz), unit = length ? 511 / length : 0;
+          words[o + 3] = (Math.round(nx * unit) & 1023) | (Math.round(ny * unit) & 1023) << 10 | (Math.round(nz * unit) & 1023) << 20;
+          bytes[at + 3] = wax ? 48 : length * 32;
+        }
         if (source) { floats[o + 6] = source[b]; floats[o + 7] = source[b + 1]; floats[o + 8] = source[b + 2]; }
         o += stride;
+        if (last) last[idx] = o / stride;
+        return o / stride - 1;
       };
-      const writeFace = (f) => {
+      const writeFace = (f, index) => {
+        wax = index < glossFaces;
         // Newell's method, stable when leading vertices coincide.
         let nx = 0, ny = 0, nz = 0;
-        for (let k = 0, m = f.i.length; k < m; k++) {
-          const a = f.i[k] * 3, b = f.i[(k + 1) % m] * 3;
-          nx += (verts[a + 1] - verts[b + 1]) * (verts[a + 2] + verts[b + 2]);
-          ny += (verts[a + 2] - verts[b + 2]) * (verts[a] + verts[b]);
-          nz += (verts[a] - verts[b]) * (verts[a + 1] + verts[b + 1]);
+        // Smooth normals above already include this face. Surface and voxel flags
+        // still run below, as gridded faces determine the part's voxel uniform.
+        if (!smooth) {
+          for (let k = 0, m = f.i.length; k < m; k++) {
+            const a = f.i[k] * 3, b = f.i[(k + 1) % m] * 3;
+            nx += (verts[a + 1] - verts[b + 1]) * (verts[a + 2] + verts[b + 2]);
+            ny += (verts[a + 2] - verts[b + 2]) * (verts[a] + verts[b]);
+            nz += (verts[a] - verts[b]) * (verts[a + 1] + verts[b + 1]);
+          }
+          const len = Math.hypot(nx, ny, nz) || 1;
+          nx /= len;
+          ny /= len;
+          nz /= len;
         }
-        const len = Math.hypot(nx, ny, nz) || 1;
-        nx /= len;
-        ny /= len;
-        nz /= len;
         // Water, lava, roads and transparent lake water: three, four, five and six times over.
         // The two molten surfaces flank ordinary lava at 120, 128 and 136 in the packed length byte.
         const surface = f.water === "basalt" ? 211/32 : f.water === "magma" ? 3.75 : f.water === "magmaFall" ? 4.25 :
-          f.water === "codefall" ? 7.5 : f.water === "undersea" ? 7.75 : f.water === "moonlit" ? 8 : f.water === "aegean" ? 7 : f.lake ? 6 : f.water === "lava" ? 4 : f.water ? 3 : f.road ? 5 : 0;
+          // Length bytes 240 and 242 share the spillway shader, with stronger contrast over ice.
+          f.water === "codefall" ? 7.5 : f.water === "icefall" ? 242/32 : f.water === "undersea" ? 7.75 : f.water === "moonlit" ? 8 : f.water === "aegean" ? 7 : f.lake ? 6 : f.water === "lava" ? 4 : f.water ? 3 : f.road ? 5 : 0;
         if (surface) {
           nx *= surface;
           ny *= surface;
@@ -4027,11 +4246,20 @@ void main() {
             words[o + 3] = words[start + 3]; words[o + 4] = words[start + 4]; words[o + 5] = words[start + 5];
             o += stride;
           }
-        } else for (const idx of f.i) put(idx, nx, ny, nz, f.color, material);
-        for (let k = 1; k < f.i.length - 1; k++) {
-          indices[n++] = first;
-          indices[n++] = first + k;
-          indices[n++] = first + k + 1;
+          for (let k = 1; k < f.i.length - 1; k++) {
+            indices[n++] = first;
+            indices[n++] = first + k;
+            indices[n++] = first + k + 1;
+          }
+        } else {
+          const a = put(f.i[0], nx, ny, nz, f.color, material);
+          let b = put(f.i[1], nx, ny, nz, f.color, material);
+          for (let k = 2; k < f.i.length; k++) {
+            indices[n++] = a;
+            indices[n++] = b;
+            b = put(f.i[k], nx, ny, nz, f.color, material);
+            indices[n++] = b;
+          }
         }
       };
       // Faces the plain shader variant can draw (no special water, no Matrix cave or glyph tags) lead, so a camera
@@ -4041,37 +4269,60 @@ void main() {
       if (dataOnly || geometry.glass || geometry.glassOpacity || geometry.matrixGlyph || geometry.matrixRevealBacking) {
         for (let index = 0; index < faces.length; index++) {
           if (slice && !(index & 255)) yield* BL.buildTasks.pause(slice);
-          const f = readFace(index); if (plainGlass && special(f)) plainGlass = false; writeFace(f);
+          const f = readFace(index); if (plainGlass && special(f)) plainGlass = false; writeFace(f, index);
         }
       } else {
+        let firstSpecial = faces.length;
         for (let index = 0; index < faces.length; index++) {
           if (slice && !(index & 255)) yield* BL.buildTasks.pause(slice);
           const f = readFace(index);
           if (f.road) road = true;
-          if (!special(f)) writeFace(f);
+          if (!special(f)) writeFace(f, index);
+          else if (firstSpecial === faces.length) firstSpecial = index;
         }
         plainCount = n;
-        for (let index = 0; index < faces.length; index++) {
+        for (let index = firstSpecial; index < faces.length; index++) {
           if (slice && !(index & 255)) yield* BL.buildTasks.pause(slice);
-          const f = readFace(index); if (special(f)) writeFace(f);
+          const f = readFace(index); if (special(f)) writeFace(f, index);
         }
       }
-      if (dataOnly) return { data: words, indices, voxel: gridded ? voxel : null };
+      corners = o / stride;
+      const used = o === words.length ? words : words.subarray(0, o);
+      if (corners <= 65535 && indices.BYTES_PER_ELEMENT === 4) indices = new Uint16Array(indices);
+      if (dataOnly) return { data: used, indices, voxel: gridded ? voxel : null };
+      // A large baked mesh can straddle the whole view. Bound consecutive runs
+      // of complete triangles in upload order, before a shared page rebases them.
+      // No extra GPU storage, triangle sorting or second copy of the geometry.
+      const span = 3072;
+      const boxes = n >= 4 * span && !dynamic && !source && !geometry.characterPart && !geometry.imageSurface
+        ? new Float32Array(Math.ceil(n / span) * 6) : null;
+      if (boxes) for (let begin = 0, at = 0; begin < n; begin += span, at += 6) {
+        if (slice) yield* BL.buildTasks.pause(slice);
+        const end = Math.min(n, begin + span);
+        let x0 = Infinity, y0 = Infinity, z0 = Infinity, x1 = -Infinity, y1 = -Infinity, z1 = -Infinity;
+        for (let i = begin; i < end; i++) {
+          const v = indices[i] * stride, x = floats[v], y = floats[v + 1], z = floats[v + 2];
+          x0 = Math.min(x0, x); y0 = Math.min(y0, y); z0 = Math.min(z0, z);
+          x1 = Math.max(x1, x); y1 = Math.max(y1, y); z1 = Math.max(z1, z);
+        }
+        boxes[at] = x0; boxes[at + 1] = y0; boxes[at + 2] = z0;
+        boxes[at + 3] = x1; boxes[at + 4] = y1; boxes[at + 5] = z1;
+      }
       const upload = (buffer) => {
         const ordinary = crowdEnabled && !dynamic && !source && !road && n === plainCount && !geometry.lines.length;
         const far = ordinary && geometry.characterPart && n >= 3000 && !geometry.imageSurface &&
           !geometry.glassOpacity && !geometry.glass && !geometry.meshRig && !geometry.projective && !geometry.depthOffset
-          ? distantCostume(geometry, floats, indices) : null;
+          ? distantCostume(geometry, floats.subarray(0, o), indices) : null;
         const page = ordinary && !far && !voxel && (geometry.characterPart || geometry.compactGeometry) &&
           Object.keys(geometry).every(crowdField) ? crowdStorage(corners, indices.length) : null;
         // A near chair can still be tiny in the floor. Append the authored low mesh
         // once so either pass can draw the same instance stream with no extra VAO.
         const lod = geometry.smallDetail;
-        let vertices = out, elements = far || indices;
+        let vertices = used, elements = far || indices;
         if (ordinary && !page && !far && lod?.owner === geometry && lod.floorPixels) {
           const low = buildMeshPart(lod.small, null, true);
-          const combined = new Uint32Array(words.length + low.data.length);
-          combined.set(words); combined.set(low.data, words.length);
+          const combined = new Uint32Array(used.length + low.data.length);
+          combined.set(used); combined.set(low.data, used.length);
           vertices = combined.buffer;
           elements = indexArray(combined.length / stride, n + low.indices.length);
           elements.set(indices);
@@ -4080,14 +4331,36 @@ void main() {
         const part = makePart(vertices, stride * 4, meshLayout(source ? [9, 3] : null), buffer, elements, page);
         if (elements !== indices) { part.farCount = elements.length - n; part.count = n; }
         part.voxel = gridded ? voxel : null;
+        part.boxes = boxes;
+        part.span = span;
         part.plainCount = plainCount;
         part.road = road;
         // Glass with no such face: the plain variant can shade it too, whole and in its own order (`drawGlass`).
         part.plainGlass = plainGlass;
-        if (dynamic) part.dynamic = { floats, words, cornerOf, smooth, stride, revision: geometry.revision };
+        if (dynamic) {
+          // A clanker's sleeve has four private points per quad. Prove both
+          // ownership and upload order once, using the spent normal scratch.
+          let privateQuads = corners === faces.length * 4 && !packed;
+          smooth.fill(0);
+          for (let i = 0; privateQuads && i < faces.length; i++) {
+            const ids = faces[i].i;
+            if (ids.length !== 4) { privateQuads = false; break; }
+            for (let k = 0; k < 4; k++) {
+              const id = ids[k];
+              if (smooth[id] || cornerOf[i * 4 + k] !== id) { privateQuads = false; break; }
+              smooth[id] = 1;
+            }
+          }
+          part.dynamic = { floats: floats.subarray(0, o), words: used, cornerOf: cornerOf.subarray(0, corners),
+            smooth: privateQuads ? null : smooth, stride, revision: geometry.revision };
+        }
         return part;
       };
       return slice ? upload : upload(ibo);
+    };
+    const packDynamic = (x, y, z) => {
+      const unit = 511 / (Math.hypot(x, y, z) || 1);
+      return (Math.round(x * unit) & 1023) | (Math.round(y * unit) & 1023) << 10 | (Math.round(z * unit) & 1023) << 20;
     };
     // A dynamic geometry whose `revision` moved: its positions and vertex normals rewritten into its buffer, nothing allocated.
     const refreshDynamic = (rec) => {
@@ -4095,7 +4368,7 @@ void main() {
       if (!dyn || dyn.revision === geometry.revision) return;
       dyn.revision = geometry.revision;
       const verts = geometry.verts, faces = geometry.faces, smooth = dyn.smooth, floats = dyn.floats, words = dyn.words, cornerOf = dyn.cornerOf, stride = dyn.stride;
-      smooth.fill(0);
+      if (smooth) smooth.fill(0);
       for (let index = 0; index < faces.length; index++) {
         const f = faces[index].i;
         let nx = 0, ny = 0, nz = 0;
@@ -4105,13 +4378,20 @@ void main() {
           ny += (verts[a + 2] - verts[b + 2]) * (verts[a] + verts[b]);
           nz += (verts[a] - verts[b]) * (verts[a + 1] + verts[b + 1]);
         }
-        for (let k = 0; k < f.length; k++) { const idx = f[k] * 3; smooth[idx] += nx; smooth[idx + 1] += ny; smooth[idx + 2] += nz; }
+        if (!smooth) {
+          // Match the Float32 accumulator before normalizing, even at a fold.
+          const normal = packDynamic(Math.fround(nx), Math.fround(ny), Math.fround(nz));
+          for (let k = 0, o = index * 4 * stride; k < 4; k++, o += stride) {
+            const b = f[k] * 3;
+            floats[o] = verts[b]; floats[o + 1] = verts[b + 1]; floats[o + 2] = verts[b + 2];
+            words[o + 3] = normal;
+          }
+        } else for (let k = 0; k < f.length; k++) { const idx = f[k] * 3; smooth[idx] += nx; smooth[idx + 1] += ny; smooth[idx + 2] += nz; }
       }
-      for (let c = 0, o = 0; c < cornerOf.length; c++, o += stride) {
+      if (smooth) for (let c = 0, o = 0; c < cornerOf.length; c++, o += stride) {
         const b = cornerOf[c] * 3;
         floats[o] = verts[b]; floats[o + 1] = verts[b + 1]; floats[o + 2] = verts[b + 2];
-        const l = Math.hypot(smooth[b], smooth[b + 1], smooth[b + 2]) || 1, unit = 511 / l;
-        words[o + 3] = (Math.round(smooth[b] * unit) & 1023) | (Math.round(smooth[b + 1] * unit) & 1023) << 10 | (Math.round(smooth[b + 2] * unit) & 1023) << 20;
+        words[o + 3] = packDynamic(smooth[b], smooth[b + 1], smooth[b + 2]);
       }
       gl.bindBuffer(gl.ARRAY_BUFFER, part.vbo);
       gl.bufferSubData(gl.ARRAY_BUFFER, 0, floats);
@@ -4615,7 +4895,7 @@ void main() {
         rig.params[p] = node.ember > 0 ? -node.ember : node.glow;
         rig.params[p + 1] = node.scorch > 0 ? -node.scorch : node.highlight;
         rig.params[p + 2] = node.smokeOpacity === undefined ? matrixModeOf(node) : -1 - node.smokeOpacity;
-        rig.params[p + 3] = 0;
+        rig.params[p + 3] = node.oogaBody ? BODY_TAG : 0;
       }
       if (moved) rec.shadowChanged = shadowFrame;
     };
@@ -4734,8 +5014,8 @@ void main() {
         if (d[o + 18] !== mode) { d[o + 18] = mode; dirty = true; }
         if (isLiving(mode)) living = true;
         if (mode < 0 || mode > 5.5) instanceClip = true;
-        const reveal = portal ? Math.fround(n.portalReveal) : 0;
-        if (d[o + 19] !== reveal) { d[o + 19] = reveal; dirty = true; }
+        const tag = portal ? Math.fround(n.portalReveal) : n.oogaBody ? BODY_TAG : 0;
+        if (d[o + 19] !== tag) { d[o + 19] = tag; dirty = true; }
         if (dirty) {
           if (o < lo) lo = o;
           if (o + INSTANCE_FLOATS > hi) hi = o + INSTANCE_FLOATS;
@@ -5266,9 +5546,6 @@ uniform float uDiffuseFloor;`)
           ["uLakeWaveCount > 0 || uLakeSurface.z > 0.0", "false"],
           ["uLakeChargeRise > 0.0", "false"]);
         const roomFS = derive(fs,
-          ["uniform float uCanvasSurface;", "const float uCanvasSurface = 0.0;"],
-          ["uniform vec4 uFrostSkin;", "const vec4 uFrostSkin = vec4(0.0);"],
-          ["uniform vec4 uFrostZ;", "const vec4 uFrostZ = vec4(0.0);"],
           ["if (clipped()) discard;", "vWorld = vWorldH.xyz;"]);
         // A joined draw has at most four consecutive parts, one pose each.
         // The shared index buffer addresses the whole page. Select the pose
@@ -5294,11 +5571,14 @@ void main() {
 #define aParams pose
 `]);
         const plainUniforms=joined ? uniforms.concat(["uEnds","uCrowd"]) : uniforms;
-        const plain=compile(plainVS,roomFS.replace("#version 300 es","#version 300 es\n#define PLAIN"),plainUniforms);
+        const fragment = roomFS.replace("#version 300 es","#version 300 es\n#define PLAIN");
+        const plain = compile(plainVS, unpainted(fragment), plainUniforms);
         // The depth pre-pass draws plain faces through plainVS too: the ordinary depth program's vertex shader is not
         // this one, and two different shaders need not agree on a depth to the last bit. Rigs draw no pre-pass.
         const own=rig ? [] : [compile(plainVS,DEPTH_MESH_FS,plainUniforms)];
-        sets.set(key,{...parent,mesh,plain,plainDepth:own[0],own:[mesh,plain,...own]});
+        const solid = rig ? null : compile(plainVS, solidFragment(fragment), plainUniforms);
+        if (solid) own.push(solid);
+        sets.set(key,{...parent,mesh,plain,solid,plainDepth:own[0],own:[mesh,plain,...own]});
       }
       const set=sets.get(key);
       if(!set.projectionReady){
@@ -5319,6 +5599,10 @@ void main() {
       gl.uniform3fv(program.u.uProjectionDirection,projection.direction);
     };
     let imageTextures = 0, rippleBodyTextures = 0;
+    const applyView = (program, matrix, eye) => {
+      gl.uniformMatrix4fv(program.u.uViewProj, false, matrix);
+      gl.uniform3f(program.u.uEye, eye.x, eye.y, eye.z);
+    };
     const applyViewDirection = (program, projection, cameraView) => {
       const depth = projection[15];
       gl.uniform4f(program.u.uViewDirection, depth * cameraView[2], depth * cameraView[6], depth * cameraView[10], -projection[11]);
@@ -5362,8 +5646,8 @@ void main() {
         imageTextures++;
         gl.bindTexture(gl.TEXTURE_2D, rec.imageTexture);
         gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, canvas);
-        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, surface.atlas || surface.smooth ? gl.LINEAR : gl.NEAREST);
-        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, surface.atlas || surface.smooth ? gl.LINEAR : gl.NEAREST);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, surface.pixelScreen ? gl.LINEAR_MIPMAP_LINEAR : surface.atlas || surface.smooth ? gl.LINEAR : gl.NEAREST);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, surface.atlas || surface.smooth || surface.pixelScale ? gl.LINEAR : gl.NEAREST);
         gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
         gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
         rec.canvasWidth = canvas.width; rec.canvasHeight = canvas.height; rec.canvasVersion = version;
@@ -5375,8 +5659,10 @@ void main() {
         } else if (rec.canvasVersion !== version) {
           gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, gl.RGBA, gl.UNSIGNED_BYTE, canvas);
           rec.canvasVersion = version;
-        }
+        } else return;
       }
+      // Pixel screens keep sharp edges up close and stable strokes in the distance, even after a warm upload.
+      if (surface.pixelScreen) gl.generateMipmap(gl.TEXTURE_2D);
     };
     const bindCanvasSurface = (rec, program) => {
       const surface = rec.geometry.imageSurface;
@@ -5427,7 +5713,7 @@ void main() {
       const rain=surface.rain;
       if(rain && (program.rainId!==identity || program.rainRevision!==rain.revision)){
         gl.uniform4iv(program.u.uRainShifts,rain.shifts);
-        gl.uniform4f(program.u.uRainLayout,rain.period,rain.rows,rain.start||0,rain.frost);
+        gl.uniform4f(program.u.uRainLayout,rain.period,rain.rows,rain.start||0,rain.cutout?-1:rain.frost);
         if(!rain.frost)gl.uniform4fv(program.u.uRainContact,rain.contacts);
         program.rainId=identity;program.rainRevision=rain.revision;
       }
@@ -5454,11 +5740,9 @@ void main() {
       }
       const p = res.programs.accretion;
       gl.useProgram(p.prog);
-      gl.uniformMatrix4fv(p.u.uViewProj, false, cameraPass ? viewProj : mirrorViewProj);
+      applyView(p, cameraPass ? eyeViewProj : mirrorEyeViewProj, cameraPass ? pictureEye : mirrorEye);
       gl.uniform1f(p.u.uRadius, surface.radius);
       gl.uniform1f(p.u.uTime, surface.time);
-      const eye = cameraPass ? pictureEye : mirrorEye;
-      gl.uniform3f(p.u.uEye, eye.x, eye.y, eye.z);
       gl.uniform1i(p.u.uDetail, cameraPass && qualityName === "high" ? 1 : 0);
       gl.uniform1f(p.u.uFlare, surface.flare);
       gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
@@ -5477,7 +5761,7 @@ void main() {
       if (surface.glazing) {
         if (!res.programs.glazingImage) {
           const define = "#version 300 es\n#define LEADED_GLASS";
-          const glazed = compile(IMAGE_VS.replace("#version 300 es",define), IMAGE_FS.replace("#version 300 es",define), p.sourceUniforms.concat("uReliefMap","uEye","uFire","uSkyGain","uTime"));
+          const glazed = compile(IMAGE_VS.replace("#version 300 es",define), IMAGE_FS.replace("#version 300 es",define), p.sourceUniforms.concat("uReliefMap","uFire","uSkyGain","uTime"));
           finishProgram(glazed); res.programs.glazingImage = glazed;
         }
         p = res.programs.glazingImage;
@@ -5500,7 +5784,8 @@ void main() {
       if (dynamic && rec.imageBlocked) ready = false;
       gl.activeTexture(gl.TEXTURE6);
       try {
-        if (!rec.imageTexture && ready) {
+        if (surface.pixelScreen) uploadCanvas(rec, surface, image, surface.version);
+        else if (!rec.imageTexture && ready) {
           rec.imageTexture = gl.createTexture();
           imageTextures++;
           gl.bindTexture(gl.TEXTURE_2D, rec.imageTexture);
@@ -5551,10 +5836,10 @@ void main() {
         gl.bindTexture(gl.TEXTURE_2D, res.matrixTexture);
       }
       gl.useProgram(p.prog);
-      gl.uniformMatrix4fv(p.u.uViewProj, false, cameraPass ? viewProj : mirrorViewProj);
+      applyView(p, cameraPass ? eyeViewProj : mirrorEyeViewProj, cameraPass ? pictureEye : mirrorEye);
       gl.uniform4fv(p.u.uRect, surface.rect);
       if (surface.glazing) {
-        const material = surface.glazing, eye = cameraPass ? pictureEye : mirrorEye;
+        const material = surface.glazing;
         gl.activeTexture(gl.TEXTURE11);
         if (!rec.glazingTexture) {
           const map = material.map;
@@ -5567,12 +5852,17 @@ void main() {
           gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE);
         } else gl.bindTexture(gl.TEXTURE_2D,rec.glazingTexture);
         gl.activeTexture(gl.TEXTURE0);
-        gl.uniform1i(p.u.uReliefMap,11); gl.uniform3f(p.u.uEye,eye.x,eye.y,eye.z);
+        gl.uniform1i(p.u.uReliefMap,11);
         gl.uniform3fv(p.u.uFire,material.fire); gl.uniform1f(p.u.uSkyGain,material.sky);
         gl.uniform1f(p.u.uTime,pictureTime);
       }
       if (surface.nadir) gl.uniform2fv(p.u.uNadir, surface.nadir);
       gl.uniform1i(p.u.uImage, 6);
+      const pixelScale = surface.pixelScale || 0;
+      if (p.pixelScale !== pixelScale) {
+        gl.uniform1f(p.u.uPixelScale, pixelScale);
+        p.pixelScale = pixelScale;
+      }
       gl.uniform1i(p.u.uReady, rec.imageTexture && (!dynamic || ready) ? 1 : 0);
       gl.uniform1i(p.u.uCutout, surface.cutout ? 1 : 0);
       gl.uniform1i(p.u.uSoft, surface.soft ? 1 : 0);
@@ -5734,12 +6024,47 @@ void main() {
       gl.uniform4i(program.u.uEnds, 0, 0, 0, 0);
       return draws;
     };
+    // Pull the camera planes back through the exact uploaded pose. A range
+    // is outside only if even its furthest corner misses a plane. Keep the
+    // renderer's world-space margin for rounding, and join adjacent survivors.
+    const localPlanes = new Float64Array(24);
+    const drawRanges = (part, first, count, w, planes) => {
+      const p = localPlanes, boxes = part.boxes, span = part.span;
+      for (let i = 0; i < 24; i += 4) {
+        const x = planes[i], y = planes[i + 1], z = planes[i + 2];
+        p[i] = x*w[0] + y*w[1] + z*w[2];
+        p[i + 1] = x*w[4] + y*w[5] + z*w[6];
+        p[i + 2] = x*w[8] + y*w[9] + z*w[10];
+        p[i + 3] = x*w[12] + y*w[13] + z*w[14] + planes[i + 3] + CULL_MARGIN;
+      }
+      const end = first + count;
+      let start = first;
+      for (let block = Math.floor(first / span); block * span < end; block++) {
+        const at = block * 6;
+        for (let i = 0; i < 24; i += 4) {
+          const x = p[i], y = p[i + 1], z = p[i + 2];
+          if (x * boxes[at + (x > 0 ? 3 : 0)] + y * boxes[at + (y > 0 ? 4 : 1)] +
+              z * boxes[at + (z > 0 ? 5 : 2)] + p[i + 3] < 0) {
+            if (start < block * span) drawPart(part, start, block * span - start, 1);
+            start = (block + 1) * span;
+            break;
+          }
+        }
+      }
+      if (start < end) drawPart(part, start, end - start, 1);
+    };
     // A batch supplies its own instance modes. Fades, road corners, portal
     // apertures and cutaways all need the fragment shader's coverage test.
     const roomOpaque = (rec, g, part) => !rec.batch && !rec.instanceClip && !part.road && rec !== mirror.record &&
       !cutawayCount && cutawayMaxY === 1e6 && !g.cutawayHide && !g.clipPlane && !g.clipSlab && !g.clipSlab2 &&
       g.clipMinY === undefined && g.clipMaxY === undefined && !g.projective && !g.imageSurface && !g.frostSkin && !g.frostZ &&
       !g.matrixCave && !g.portalSurface && !g.lakeBody && !g.lakeOcclude && !g.lakeWaves && !g.lakeChargeRise;
+    // Matches the material constants in solidFragment. Glass also has its
+    // own pass, with the original blending order and shader.
+    const solidMaterial = g => !g.imageSurface && !g.frostSkin && !g.frostZ && !g.carvedIce && !g.polishedStone &&
+      !g.quartzSkin && !g.chrome && !g.polishedMetal && !g.tintedMetal && !g.glass && !g.glassOpacity && !g.lightBeam;
+    const ordinaryRecord = (rec, g, part) => !g.meshRig && !g.portalSurface && !g.lakeBody && !g.matrixCave &&
+      (!rec.living || rec.livingClear) && part.plainCount === part.count;
     const drawParts = (kind, useProgram, excludeMirror = false, cull = false, matrixStage = 0, records = null, floorCapture = false) => {
       // The depth pre-pass's and the plain variant's programs take every per-draw setting the mesh program does.
       const depthPlain = useProgram === "plainDepth";
@@ -5747,6 +6072,9 @@ void main() {
       const drawRecords = records || cameraFeedSource?.captureRecords || (kind === "line" ? lineRecords : stageRecords[matrixStage]
         || (glassPass ? glassRecords : blendPass ? blendRecords : activeRecords));
       const room = floorCapture || (useProgram === "plain" || depthPlain) && programs.projectionReady;
+      const scenery = rigMode && programs === rigPrograms && useProgram === "mesh" && cull && !glassPass && !blendPass && matrixStage === 0;
+      const paint = useProgram === "mesh" && plainFilter < 0 && programs === res.programs;
+      const opaque = useProgram === "plain" && !glassPass && cull && !floorCapture;
       const initial = programs[useProgram];
       let program = initial;
       for (let i = 0; i < drawRecords.length; i++) {
@@ -5795,10 +6123,19 @@ void main() {
         if (stage !== matrixStage) continue;
         // Switch in place to preserve equal-depth ordering, including in
         // the reflection where a mixed record is drawn as one complete mesh.
-        if (room) {
-          const simple = (!floorCapture || part.plainCount === part.count) && roomOpaque(rec, g, part);
-          // The pre-pass makes the same choice, so each face draws through the same vertex shader in both passes.
-          const next = depthPlain ? simple ? programs.plainDepth : programs.depth : simple ? programs.plain : programs.mesh;
+        if (paint) {
+          // Keep painted surfaces in their original draw order. Unlike the
+          // room variant, ordinary plain retains canvas sampling and cutouts.
+          const next = g.imageSurface && ordinaryRecord(rec, g, part) ? programs.plain : initial;
+          if (program !== next) { program = next; gl.useProgram(program.prog); }
+        } else if (opaque || room || scenery) {
+          // Room depth and colour must select the same vertex shader. The
+          // reflection and transparent passes keep their original programs.
+          const simple = !room || (!floorCapture || part.plainCount === part.count) && roomOpaque(rec, g, part);
+          let next = initial;
+          if (!simple) next = depthPlain ? programs.depth : programs.mesh;
+          else if ((opaque || scenery && ordinaryRecord(rec, g, part)) && solidMaterial(g)) next = programs.solid;
+          else if (floorCapture) next = programs.plain;
           if (program !== next) { program = next; gl.useProgram(program.prog); }
         }
         applyCutaway(program, g);
@@ -5853,7 +6190,7 @@ void main() {
           continue;
         }
         if (kind === "mesh" && meshPass) {
-          if (g.imageSurface && (g.imageSurface.glazing || !g.imageSurface.canvas && !g.imageSurface.atlas)) { drawImageSurface(rec, n, cull, program); continue; }
+          if (g.imageSurface && (g.imageSurface.pixelScreen || g.imageSurface.glazing || !g.imageSurface.canvas && !g.imageSurface.atlas)) { drawImageSurface(rec, n, cull, program); continue; }
           if (blendPass) gl.blendFunc(gl.SRC_ALPHA, g.imageSurface.blend === "add" ? gl.ONE : gl.ONE_MINUS_SRC_ALPHA);
           bindCanvasSurface(rec, program);
           const mesh = program, glyph = stage === 1 ? 3 : stage === 2 ? 1 : g.matrixLocalGlyphSurface ? 2 : 0, cave = g.matrixCave || 0;
@@ -5882,6 +6219,11 @@ void main() {
           if (carvedIce !== mesh.carvedIce) {
             gl.uniform1i(mesh.u.uCarvedIce, carvedIce ? 1 : 0);
             mesh.carvedIce = carvedIce;
+          }
+          const quartzSkin = !!g.quartzSkin;
+          if (quartzSkin !== mesh.quartzSkin) {
+            gl.uniform1i(mesh.u.uQuartzSkin, quartzSkin ? 1 : 0);
+            mesh.quartzSkin = quartzSkin;
           }
           const frostSkin = Number(g.frostSkin) || 0;
           const layers = g.frostLayers || null;
@@ -6067,10 +6409,24 @@ void main() {
           continue;
         }
         gl.bindVertexArray(part.vao);
-        drawPart(part, first, count, n);
+        // Rigid, single-pose meshes only. Shadow bakes, multi-pose runs and
+        // every vertex displacement path keep their original ranges.
+        if (part.boxes && n === 1 && meshPass && !rec.batch && !part.farCount && !g.projective &&
+            !g.sway && !g.swing && !g.portalSurface && !g.lakeWaves && !g.lakeBody && !g.lakeChargeRise &&
+            !g.frostPlane && !rec.instanceClip && !cameraFeedCapture) {
+          drawRanges(part, first, count, rec.data, cull ? FRUSTUM : MIRROR_FRUSTUM);
+        } else drawPart(part, first, count, n);
         if (offset) gl.disable(gl.POLYGON_OFFSET_FILL);
       }
       if (program !== initial) gl.useProgram(initial.prog);
+    };
+    // The view and projection for positions taken from the eye (FROM_EYE_GLSL): the view turned, and moved only by what
+    // the eye's own place loses on its way to a 32-bit uniform.
+    const viewFromEye = (out, projection, cameraView, eye) => {
+      const x = Math.fround(eye.x) - eye.x, y = Math.fround(eye.y) - eye.y, z = Math.fround(eye.z) - eye.z;
+      eyeView.set(cameraView);
+      for (let i = 12; i < 15; i++) eyeView[i] = cameraView[i - 12] * x + cameraView[i - 8] * y + cameraView[i - 4] * z;
+      mat4.multiply(out, projection, eyeView);
     };
     // Celestial rays depend only on orientation: strip translation before inversion to avoid altitude-dependent
     // cancellation in the star shader.
@@ -6099,6 +6455,7 @@ void main() {
       const cube = environmentFace >= 0;
       if (target !== mirror) ensureReflectorTarget(target);
       else if (!cube) ensureMirrorTarget();
+      viewFromEye(mirrorEyeViewProj, mirrorProj, mirrorView, mirrorEye);
       extractFrustum(mirrorViewProj, MIRROR_FRUSTUM);
       markMirrorVisible(qualityName === "high" && (target.record?.geometry.trimReflectionInstances || trimPassInstances && target === mirror) && !cameraFeedCapture,
         qualityName !== "high" && target.record?.geometry.trimReflectionInstances && !cameraFeedCapture);
@@ -6121,9 +6478,8 @@ void main() {
       for (let k = floorCapture ? 0 : 1; k < 2; k++) {
         const mp = k ? pg.mesh : pg.plain;
         gl.useProgram(mp.prog);
-        gl.uniformMatrix4fv(mp.u.uViewProj, false, mirrorViewProj);
+        applyView(mp, mirrorEyeViewProj, mirrorEye);
         gl.uniformMatrix4fv(mp.u.uLightViewProj, false, lightViewProj);
-        gl.uniform3f(mp.u.uEye, mirrorEye.x, mirrorEye.y, mirrorEye.z);
         applyViewDirection(mp, mirrorProj, mirrorView);
         gl.uniform3f(mp.u.uLightDir, lx, ly, lz);
         gl.uniform3fv(mp.u.uSky, sky);
@@ -6201,7 +6557,7 @@ void main() {
       gl.depthMask(true);
       gl.disable(gl.BLEND);
       gl.useProgram(pg.line.prog);
-      gl.uniformMatrix4fv(pg.line.u.uViewProj, false, mirrorViewProj);
+      applyView(pg.line, mirrorEyeViewProj, mirrorEye);
       gl.uniform2f(pg.line.u.uViewport, captureWidth, captureHeight);
       gl.disable(gl.CULL_FACE);
       drawParts("line", "line", true);
@@ -6252,7 +6608,7 @@ void main() {
         gl.useProgram(pg.prog);
         gl.uniform1f(pg.u.uClipMaxY, cutawayMaxY);
         applyCutaway(pg, rec.geometry);
-        gl.uniformMatrix4fv(pg.u.uViewProj, false, viewProj);
+        applyView(pg, eyeViewProj, pictureEye);
         gl.uniformMatrix4fv(pg.u.uReflectionViewProj, false, mirrorCapturedViewProj);
         gl.uniformMatrix4fv(pg.u.uMirrorWorld, false, mirror.node.world);
         gl.uniform1f(pg.u.uShard, 0);
@@ -6318,9 +6674,8 @@ void main() {
         gl.useProgram(shardProgram.prog);
         gl.uniform1f(shardProgram.u.uClipMaxY, cutawayMaxY);
         applyCutaway(shardProgram);
-        gl.uniformMatrix4fv(shardProgram.u.uViewProj, false, viewProj);
+        applyView(shardProgram, eyeViewProj, camera.position);
         gl.uniform1f(shardProgram.u.uShard, 1);
-        gl.uniform3f(shardProgram.u.uEye, camera.position.x, camera.position.y, camera.position.z);
         applyViewDirection(shardProgram, proj, view);
         gl.uniform3f(shardProgram.u.uTint, 0.56, 0.62, 0.67);
         gl.activeTexture(gl.TEXTURE5);
@@ -6345,7 +6700,7 @@ void main() {
       const pg = mirror.program;
       gl.useProgram(pg.prog);
       gl.uniform1f(pg.u.uClipMaxY, cutawayMaxY);
-      gl.uniformMatrix4fv(pg.u.uViewProj, false, viewProj);
+      applyView(pg, eyeViewProj, pictureEye);
       gl.uniform1f(pg.u.uShard, 0);
       gl.uniform3f(pg.u.uTint, 0.56, 0.62, 0.67);
       gl.uniform1f(pg.u.uPortal, 0);
@@ -6423,7 +6778,7 @@ void main() {
           gl.useProgram(pg.prog);
           gl.uniform1f(pg.u.uClipMaxY, cutawayMaxY);
           applyCutaway(pg);
-          gl.uniformMatrix4fv(pg.u.uViewProj, false, viewProj);
+          applyView(pg, eyeViewProj, pictureEye);
           gl.uniformMatrix4fv(pg.u.uReflectionViewProj, false, viewProj);
           gl.uniform1f(pg.u.uShard, 0);
           gl.uniform1f(pg.u.uPortal, 0);
@@ -6509,7 +6864,7 @@ void main() {
       gl.bindFramebuffer(gl.FRAMEBUFFER,f.scene);
       const pg=programs.frost;
       gl.useProgram(pg.prog);
-      gl.uniformMatrix4fv(pg.u.uViewProj,false,viewProj);
+      applyView(pg, eyeViewProj, pictureEye);
       gl.uniform2f(pg.u.uPixel,1/pw,1/ph);
       gl.activeTexture(gl.TEXTURE0);
       gl.bindTexture(gl.TEXTURE_2D,f.ping[0].tex);
@@ -6568,7 +6923,7 @@ void main() {
       pictureTime = Number.isFinite(opts.windTime) ? opts.windTime : performance.now() * .001;
       pictureDim = opts.pictureDim === undefined ? 1 : opts.pictureDim;
       // The scene's ancestor flags (matrix modes, camera/cutaway hides) were settled by the scene's update.
-      memoFrame++;
+      memoFrame = ++traversal;
       rigMode = !!meshRigs && !!rigPrograms && !rigFailure;
       if (rigMode && !pollRigPrograms()) { if (rigFailure) rigMode = false; else return false; }
       programs = rigMode ? rigPrograms : res.programs;
@@ -6647,7 +7002,10 @@ void main() {
       const clear = fogVeil > 0 ? veiledClear : clearOpt;
       // A scene with many overlapping painted layers can opt in even on
       // tile GPUs. Preserve the debug override and rig exclusions.
-      const prepass = depthPrepassEnabled(settings, tileBased, prepassOverride, rigMode, opts.heavyOverdraw);
+      const orderedDepth = orderedDepthEnabled(settings, tileBased, prepassOverride, rigMode, opts);
+      res.stencil = orderedDepth;
+      if (orderedDepth && !res.fbo.stencil) buildFbo();
+      const prepass = orderedDepth || depthPrepassEnabled(settings, tileBased, prepassOverride, rigMode, opts.heavyOverdraw);
       // The fast opaque shader has its own vertex path; plainDepth draws plain faces through the same vertex shader
       // when depth is drawn first, so tiled lighting stays depth-exact across all GPUs.
       const useTiles = opts.tiledLighting === true || (opts.singlePassLighting === true &&
@@ -6665,6 +7023,7 @@ void main() {
       mat4.lookAt(view, camera.position, camera.target, camera.up || UP);
       BL.scene.cameraProjection(proj, camera, width / height);
       mat4.multiply(viewProj, proj, view);
+      viewFromEye(eyeViewProj, proj, view, camera.position);
       extractFrustum(viewProj);
       const llen = Math.hypot(light.x, light.y, light.z) || 1;
       const lx = light.x / llen, ly = light.y / llen, lz = light.z / llen;
@@ -7194,7 +7553,7 @@ void main() {
       gl.bindFramebuffer(gl.FRAMEBUFFER, f.scene);
       gl.viewport(0, 0, pw, ph);
       gl.clearColor(clear[0], clear[1], clear[2], 1);
-      gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+      gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT | (orderedDepth ? gl.STENCIL_BUFFER_BIT : 0));
       if (f.bright) gl.clearBufferfv(gl.COLOR, 1, ZERO4);
       // With no Matrix wave running, meshes the mirror cave's standing Matrix cannot reach (no cave or glyph faces, no
       // cave of their own, no living instances) and with no special water shade through the plain variant: the mesh
@@ -7203,12 +7562,16 @@ void main() {
       const tiled = tiledLighting && mainLights > 8;
       if (tiled) packLights(viewProj, mainLights);
       const plainFrame = !rigMode && !(matrix && matrix.active > 0);
-      for (let k = plainFrame ? 0 : 1; k < 2; k++) {
-        const mp = k ? pg.mesh : pg.plain;
+      // Keep mixed records and joint poses on the rig program. Whole ordinary
+      // track meshes can use the same solid pass without reordering any draws.
+      const rigScenery = rigMode && pg === rigPrograms;
+      for (let k = plainFrame || rigScenery ? -1 : 1; k < 2; k++) {
+        if (k === 0 && rigScenery) continue;
+        const mp = k < 0 ? pg.solid : k ? pg.mesh : pg.plain;
         gl.useProgram(mp.prog);
-        gl.uniformMatrix4fv(mp.u.uViewProj, false, viewProj);
+        if (k < 0) gl.uniform1f(mp.u.uWindTime, windTime);
+        applyView(mp, eyeViewProj, camera.position);
         gl.uniformMatrix4fv(mp.u.uLightViewProj, false, lightViewProj);
-        gl.uniform3f(mp.u.uEye, camera.position.x, camera.position.y, camera.position.z);
         applyViewDirection(mp, proj, view);
         gl.uniform3f(mp.u.uLightDir, lx, ly, lz);
         gl.uniform3fv(mp.u.uSky, sky);
@@ -7240,7 +7603,8 @@ void main() {
         mp.firelight = opts.firelight || 0;
         mp.skipFirelight = false;
         gl.uniform1f(mp.u.uFirelight, mp.firelight);
-        if (opts.summitZ) gl.uniform1f(mp.u.uSummitZ, opts.summitZ);
+        // Cleared off the casino, so its crater's features stay on its own water (`moonlitWater`).
+        gl.uniform1f(mp.u.uSummitZ, opts.summitZ || 0);
         gl.uniform4f(mp.u.uBlacklight, blacklight ? blacklight[0] : 0, blacklight ? blacklight[1] : 0, blacklight ? blacklight[2] : 0, blacklight ? blacklight[3] : 0);
         // With no matrix running these resolve to the same constants — its readers stay unreachable behind
         // uMatrixParams.x 0 and uMatrixPermanentCave 0 — so only the wave's arrivals move them again.
@@ -7269,10 +7633,16 @@ void main() {
         for (let k = exact ? 0 : 1; k < 2; k++) {
           const dp = k ? pg.depth : pg.plainDepth;
           gl.useProgram(dp.prog);
-          gl.uniformMatrix4fv(dp.u.uViewProj, false, viewProj);
-          gl.uniform3f(dp.u.uEye, camera.position.x, camera.position.y, camera.position.z);
+          applyView(dp, eyeViewProj, camera.position);
           applyViewDirection(dp, proj, view);
           gl.uniform1f(dp.u.uWindTime, windTime);
+        }
+        // Mark only samples that actually passed LESS. A fragment exactly
+        // on the far plane must not match the cleared depth during colour.
+        if (orderedDepth) {
+          gl.enable(gl.STENCIL_TEST);
+          gl.stencilFunc(gl.ALWAYS, 1, 1);
+          gl.stencilOp(gl.KEEP, gl.KEEP, gl.REPLACE);
         }
         gl.colorMask(false, false, false, false);
         // Hundreds of small costume meshes cost more to submit twice than
@@ -7292,6 +7662,12 @@ void main() {
         gl.colorMask(true, true, true, true);
         gl.depthFunc(roomDepth ? gl.LEQUAL : gl.EQUAL);
         gl.depthMask(roomDepth);
+        if (orderedDepth) {
+          // EQUAL alone lets the last coplanar fragment win. Consume each
+          // marked sample on its first colour write in the original order.
+          gl.stencilFunc(gl.EQUAL, 1, 1);
+          gl.stencilOp(gl.KEEP, gl.KEEP, gl.ZERO);
+        }
         roomDepth = false;
         gl.useProgram(pg.mesh.prog);
       }
@@ -7304,6 +7680,7 @@ void main() {
       }
       drawParts("mesh", "mesh", true, true);
       plainFilter = 0;
+      if (orderedDepth) gl.disable(gl.STENCIL_TEST);
       gl.depthFunc(gl.LESS);
       gl.depthMask(true);
       drawMirrorSurface(camera);
@@ -7325,7 +7702,7 @@ void main() {
       gl.disable(gl.BLEND);
       drawRippleSurfaces();
       gl.useProgram(pg.line.prog);
-      gl.uniformMatrix4fv(pg.line.u.uViewProj, false, viewProj);
+      applyView(pg.line, eyeViewProj, camera.position);
       gl.uniform2f(pg.line.u.uViewport, pw, ph);
       gl.disable(gl.CULL_FACE);
       drawParts("line", "line", false, true);
@@ -7364,20 +7741,27 @@ void main() {
         fullscreen(pg.blur, f.wide[1].fb, ww, wh);
       }
       gl.useProgram(pg.composite.prog);
-      const ice=opts.iceAt && opts.iceAt(camera.position), strength=ice?ice.strength:0;
+      const ice=opts.iceAt && opts.iceAt(camera.position,camera.near), strength=ice?ice.strength:0;
       if(pg.composite.iceStrength!==strength){
         gl.uniform1f(pg.composite.u.uIce,strength);pg.composite.iceStrength=strength;
       }
       if(strength){
-        gl.activeTexture(gl.TEXTURE3);
-        const grain = atlasRecords.get(ice.grain.imageSurface?.canvas) || recordFor(ice.grain);
-        gl.bindTexture(gl.TEXTURE_2D,grain.imageTexture || res.matrixTexture);
-        gl.uniform1i(pg.composite.u.uIceGrain,3);
-        gl.uniform1f(pg.composite.u.uIceLight,ice.light??1);
         mat4.invert(invViewProj,viewProj);
         gl.uniformMatrix4fv(pg.composite.u.uIceInverse,false,invViewProj);
-        gl.uniform3f(pg.composite.u.uIceEye,camera.position.x,camera.position.y,camera.position.z);
-        gl.uniform3fv(pg.composite.u.uIceMin,ice.min);gl.uniform3fv(pg.composite.u.uIceMax,ice.max);
+        if (ice.planes) {
+          gl.uniform4f(pg.composite.u.uQuartz,ice.cos,ice.sin,ice.hue,ice.reach);
+          gl.uniform4fv(pg.composite.u.uQuartzPlanes,ice.planes);
+          gl.uniform3fv(pg.composite.u.uIceEye,ice.eye);
+        } else {
+          gl.uniform4f(pg.composite.u.uQuartz,0,0,0,0);
+          gl.activeTexture(gl.TEXTURE3);
+          const grain = atlasRecords.get(ice.grain.imageSurface?.canvas) || recordFor(ice.grain);
+          gl.bindTexture(gl.TEXTURE_2D,grain.imageTexture || res.matrixTexture);
+          gl.uniform1i(pg.composite.u.uIceGrain,3);
+          gl.uniform1f(pg.composite.u.uIceLight,ice.light??1);
+          gl.uniform3f(pg.composite.u.uIceEye,camera.position.x,camera.position.y,camera.position.z);
+          gl.uniform3fv(pg.composite.u.uIceMin,ice.min);gl.uniform3fv(pg.composite.u.uIceMax,ice.max);
+        }
       }
       gl.activeTexture(gl.TEXTURE0);
       gl.bindTexture(gl.TEXTURE_2D, f.color);
@@ -7481,7 +7865,7 @@ void main() {
       if (res.matrixTexture) gl.deleteTexture(res.matrixTexture);
       for (const p of Object.values(res.programs)) gl.deleteProgram(p.prog);
       if (rigPrograms) {
-        for (const p of [rigPrograms.mesh, rigPrograms.shadow]) {
+        for (const p of [rigPrograms.mesh, rigPrograms.shadow, rigPrograms.solid]) {
           // A canceled entry can leave these lazy variants linking. Release
           // their shaders even when context loss is unavailable.
           for (const shader of p.shaders) gl.deleteShader(shader);

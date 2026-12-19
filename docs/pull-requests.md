@@ -29,6 +29,11 @@ a person's to do and you have told them exactly what that is. Nobody should have
 
 ## Before you mark it ready
 
+Before opening the draft and again before marking it ready, have the assistant
+[refresh the instructions](agent-guidance.md) and apply relevant changes. The
+**Check upstream guidance** job also flags guides changed on `rock` since the
+branch diverged. Read its summary. A warning alone needs no branch update.
+
 Watchtower reviews only PRs that are ready, so a draft gets no review however long you wait. About half of first
 reviews ask for fixes, and each round costs a push, a CI run and another review. Look for what it finds most, by
 reading your whole diff (`git diff origin/rock...HEAD`) as a reviewer would:

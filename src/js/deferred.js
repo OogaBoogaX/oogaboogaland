@@ -27,7 +27,7 @@
   const BL = window.BL = window.BL || {};
   const TIMEOUT_MS = 20000, CHECK_MS = 60000;
   // How each group shows it has arrived: the module that runs last in it.
-  const PRESENT = { "hat-archives": () => !!BL.characterEquipment?.seeded, wardrobe: () => !!BL.equipmentWardrobe?.seeded, "cloud-hopper": () => !!BL.cloudHopper, "terrain-cache": () => !!BL.terrainCache, "lab-wallpaper": () => !!BL.labWallpaper?.src, "hq-den": () => !!BL.headquartersDenShell, canvas: () => !!BL.canvasRenderer, timechain: () => !!BL.timechainInterior, "timechain-genesis": () => !!BL.timechainGenesis, "party-radio": () => !!BL.timechainPartyRadio, dsb: () => !!BL.dsbCollision, arcade: () => !!BL.carnivalAudio, poker: () => !!BL.pokerHud, drop: () => !!BL.dropAudio,
+  const PRESENT = { "hat-archives": () => !!BL.characterEquipment?.seeded, wardrobe: () => !!BL.equipmentWardrobe?.seeded, "cloud-hopper": () => !!BL.cloudHopper, "terrain-cache": () => !!BL.terrainCache, "lab-wallpaper": () => !!BL.labWallpaper?.src, "hq-den": () => !!BL.headquartersDenShell, "hq-office": () => !!BL.headquartersOffice, canvas: () => !!BL.canvasRenderer, timechain: () => !!BL.timechainInterior, "timechain-genesis": () => !!BL.timechainGenesis, "party-radio": () => !!BL.timechainPartyRadio, dsb: () => !!BL.dsbCollision, arcade: () => !!BL.carnivalAudio, poker: () => !!BL.pokerHud, glacier: () => !!BL.pokerReef, drop: () => !!BL.dropAudio,
     block: () => !!BL.blockModels, "block-viewer": () => !!BL.blockViewer, race: () => !!BL.raceAudio, mine: () => !!BL.mineCrew, orbit: () => !!BL.rocketAudio,
     // Each lecture of the Lecture Hall's course, a group of its own (lecture-btc.js names them a to n).
     ...Object.fromEntries([..."abcdefghijklmn"].map((k, i) => [`lecture-btc-${k}`, () => !!(BL.lectures && BL.lectures.get(`btc-${String(i + 1).padStart(2, "0")}`))])),
@@ -37,7 +37,9 @@
   // The arcade and Block Frenzy share a base. The Timechain rooms depend on the Block Party's radio, which
   // the keypad outside loads alone to start it early; no base group depends on a scene shell. The Lightning Jet
   // Hangar, walked into from the Factory and left back into it, builds on the Factory's scene group.
-  const SCENE_BASE = { arcade: "block", "block-scene": "block", "poker-scene": "poker", "arcade-scene": "arcade", "carnival-scene": "arcade", "raid-scene": "arcade", "drop-scene": "drop", "race-scene": "race", "mine-scene": "mine", "orbit-scene": "orbit", "hangar-scene": "factory-scene", timechain: "party-radio", "timechain-genesis": "timechain" };
+  // The Ember Den's glacier ice and its reef (`glacier`) are the poker group's base and the Keep's, whose Cold Storj
+  // cave is built of them.
+  const SCENE_BASE = { poker: "glacier", "keep-scene": "glacier", arcade: "block", "block-scene": "block", "poker-scene": "poker", "arcade-scene": "arcade", "carnival-scene": "arcade", "raid-scene": "arcade", "drop-scene": "drop", "race-scene": "race", "mine-scene": "mine", "orbit-scene": "orbit", "hangar-scene": "factory-scene", timechain: "party-radio", "timechain-genesis": "timechain" };
   const loading = new Map(), attempts = new Map(), loadedStyles = new Set();
   const styleReady = (group) => !(BL.deferredStyles && BL.deferredStyles[group]) || loadedStyles.has(group);
   const present = (group) => PRESENT[group]() && styleReady(group);

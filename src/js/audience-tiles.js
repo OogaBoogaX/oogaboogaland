@@ -5,10 +5,11 @@
 // island with their Ooga, `walking`, else purple) and, over its centre, a raised hand or a reaction; then
 // the name on one line, cut short with its whole self in the title; then
 // the role, a speaker's voice mark first. Reads nothing at load but window.BL, so Ooga Chat shares it.
-// `create(list, { mic(id), menu(id, tile) })` takes the <ul>, what a press on a voice mark does and, optionally, on a
-// portrait or Enter or Space on a focused tile (a hosted chat's tile menu). Returns:
+// `create(list, { mic(id), menu(id, tile), lower() })` takes the <ul>, what a press on a voice mark does and, optionally,
+// on a portrait or Enter or Space on a focused tile (a hosted chat's tile menu) and on a raised hand whose tile says
+// `lower`, the visitor's own (it returns whether the hand comes down); any other hand's press is its portrait's. Returns:
 //   draw(items, describe)  one pass in the list's order: `describe(item, tile)` writes each item into one scratch tile
-//                          ({ id, display, role, source, walking, face, look, hand, self, micDisabled, micPressed, micWords, and
+//                          ({ id, display, role, source, walking, face, look, hand, lower, self, micDisabled, micPressed, micWords, and
 //                          and a hosted chat's `rank` and `request` as `data-` attributes, `chat` saying "speaking",
 //                          and `reconnecting`: a dropped one's tile dimmed in its place, Reconnecting… for its role).
 //                          A tile's nodes are kept by id, only changed fields are written, a tile moves only when out
@@ -34,17 +35,17 @@
     if (className) el.className = className;
     return el;
   };
-  const create = (list, { mic = () => {}, menu = null } = {}) => {
+  const create = (list, { mic = () => {}, menu = null, lower = () => false } = {}) => {
     const tiles = new Map();
-    const tile = { id: "", display: "", role: "listener", source: "", walking: false, face: "", look: "", hand: "", self: false, micDisabled: true, micPressed: false, micWords: "", rank: "", request: "", chat: false, reconnecting: false };
+    const tile = { id: "", display: "", role: "listener", source: "", walking: false, face: "", look: "", hand: "", lower: false, self: false, micDisabled: true, micPressed: false, micWords: "", rank: "", request: "", chat: false, reconnecting: false };
     let mark = 0, current = null;
     const build = (id) => {
       const li = make("li", "cloud-tile"), face = make("span", "cloud-face"), portrait = make("span", "cloud-portrait");
-      const react = make("span", "cloud-react"), hand = make("span", "cloud-hand"), name = make("span", "cloud-name");
+      const react = make("span", "cloud-react"), hand = make("button", "cloud-hand"), name = make("span", "cloud-name");
       const popped = make("span", "cloud-pop");
       const text = make("span", "cloud-name-text"), role = make("span", "cloud-role");
       const voice = make("button", "roster-voice cloud-mic"), word = make("span", "");
-      voice.type = "button";
+      voice.type = hand.type = "button";
       voice.append(BL.nativeIcons.voice());
       popped.hidden = true;
       popped.setAttribute("aria-hidden", "true");
@@ -99,7 +100,11 @@
       if ((entry.li.dataset.reconnecting || "") !== (t.reconnecting ? "true" : "")) { if (t.reconnecting) entry.li.dataset.reconnecting = "true"; else delete entry.li.dataset.reconnecting; }
       picture(entry, t.face);
       BL.reactionPolicy.show(entry.hand, t.hand);
-      set(entry.hand, "title", t.hand ? `${t.display} has ${BL.reactionPolicy.name(t.hand)} up` : "");
+      const up = !t.hand ? "" : t.lower ? BL.reactionPolicy.lowerWords(t.hand) : `${t.display} has ${BL.reactionPolicy.name(t.hand)} up`;
+      set(entry.hand, "hidden", !t.hand);
+      set(entry.hand, "disabled", !t.lower);
+      set(entry.hand, "title", up);
+      attr(entry.hand, "aria-label", up);
       set(entry.voice, "hidden", !speaker || t.reconnecting);
       if (speaker) {
         BL.nativeIcons.setVoiceLook(entry.voice, t.look);
@@ -124,7 +129,7 @@
       const active = document.activeElement, held = active && active.parentElement === list ? active : null;
       let i = 0;
       for (const item of items) {
-        tile.walking = false;
+        tile.walking = tile.lower = false;
         describe(item, tile);
         let entry = tiles.get(tile.id);
         if (!entry) tiles.set(tile.id, entry = build(tile.id));
@@ -142,7 +147,7 @@
     };
     const repaint = (describe) => {
       for (const entry of tiles.values()) if (entry.li.dataset.role === "speaker") {
-        tile.walking = false;
+        tile.walking = tile.lower = false;
         describe(entry.item, tile);
         paint(entry);
       }
@@ -196,6 +201,12 @@
     const onClick = (event) => {
       const button = event.target.closest(".cloud-mic"), li = button && button.closest(".cloud-tile");
       if (li && !button.disabled) mic(li.dataset.id);
+      // Only the visitor's own hand takes a press (style.css). From the keyboard the focus goes to the tile, as the hand goes.
+      const hand = event.target.closest(".cloud-hand");
+      if (hand) {
+        if (lower() && !event.detail) hand.closest(".cloud-tile").focus({ preventScroll: true });
+        return;
+      }
       const face = menu && event.target.closest(".cloud-face");
       if (face && list.contains(face)) menu(face.parentElement.dataset.id, face.parentElement);
     };
@@ -210,5 +221,9 @@
     };
     return { draw, repaint, levels, prune, pop, clear, dispose, get count() { return tiles.size; } };
   };
-  BL.audienceTiles = { create };
+  // A listener has no world body. Only the matching GitHub login can
+  // stand in for the apple, never a display name or an X namesake.
+  const applePortrait = (p) => p.character ? typeof p.character === "string" && p.character.toLowerCase() === "w-s-bitcoin"
+    : p.id.startsWith("gh:") && p.login.toLowerCase() === "w-s-bitcoin";
+  BL.audienceTiles = { create, applePortrait };
 })();

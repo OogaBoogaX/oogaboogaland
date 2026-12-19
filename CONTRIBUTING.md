@@ -168,13 +168,11 @@ Update the PR you have instead of opening another for the same change. Keep it
 a draft until it is finished, as the [README](README.md#contributing) describes.
 The PR form and the **Proposal** issue form ask for what a maintainer needs.
 
-Your own Ooga is the same: finish it on your machine in the character studio and
-send it once. It goes to your own `ooga-characters` repository, and later changes
-go there too, with no PR. The PR that joins you to the cast is one small file;
-the bot closes it when it takes the file, and at most three a day are taken. A
-whole character file sent without a repository still works: each new version of
-a custom Ooga restarts a 24-hour wait before review
-([make-your-ooga.md](docs/make-your-ooga.md), section 8).
+Publish a new custom Ooga and its updates in your own public `ooga-characters`
+repository. With open joining, sign in with GitHub to play, even without a
+custom look. Where joining is closed, only a small joining file goes in a PR.
+Characters already in the cast through [#1175](https://github.com/OogaBoogaX/oogaboogaland/pull/1175)
+can keep using [character bundles](docs/character-bundles.md).
 
 ## When a PR is closed
 

@@ -18,6 +18,8 @@ Three lists in `src/js/contributor-identities.js` are public, in the source and 
 
 After **Copy message for my clanker**, this browser keeps the time it was copied under the account's id (localStorage `oogaboogaland.move-asked.<id>`), only to look for the repository when the page is next loaded. It is removed once the Ooga has moved and ignored after two days. It is never sent.
 
+A poker seat held while its player is away from the Ember Den is kept in this browser under the account's id (localStorage `oogaboogaland.held-seat.<id>`: the table's name, when the hold ends and how long it was), only to show its card again after a reload. It is removed when the hold ends, is given up or the player is back in the den, and ignored once its time has passed. It is never sent.
+
 ## Aquarium Lounge slots
 
 The hosted slot floor uses the existing poker chip account. While a pull settles, including a timed free round, the game keeps the player id, a random sitting id and the pending debit or payout so a restart can retry it once safely. The private account record holds the spin’s end time and cabinet ID so the player can reconnect during the reveal. The record is removed on account deletion or after 30 days of inactivity. The shared floor retains each cabinet's last result and jackpot indefinitely, with no player identifier. The result includes the bet, time, serial number, selected line count and pattern or group, reel symbols or board draw, bonus route and stops, replay flag, any pending free round and deadline, payout and meter values. Spectators receive these public results. The Aquarium Room uses existing body positions to check B2 occupancy and free stools. It sends only the scheduled turn number to the slot host, which keeps the last credited turn to prevent duplicate contributions from regulars. A player's own socket also receives their available chips and settlement status. Standalone play uses the existing browser poker total. Recent plays shows up to five completed results in this browser’s memory for the slot visit. The list has no account identifier and is never saved or sent.
@@ -94,3 +96,7 @@ do not enter the public ring. No new chat history goes to disk. In this
 pilot the in-memory retry cache keeps up to 100 message keys and digests
 times the configured player capacity (at most 100,000 on the public writer).
 Rate limits retain up to twice the venue capacity in account buckets.
+
+## The Ooga Deep
+
+The Tribe’s Wall saves a mark only when the player taps it. It keeps up to 24 recent marks in this browser’s local storage: the Ooga name (a GitHub handle for named Oogas), the UTC day and the block height. Marks are not sent to the server or shared with other devices. Anyone using the same browser profile can see its wall. Entries have no automatic expiry; older marks are replaced as new ones arrive, and clearing the site’s local data removes them. The first-dive guide also remembers its dismissal or completion in this browser.

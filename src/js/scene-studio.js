@@ -114,11 +114,20 @@
     }
     return false;
   };
-  // The hammock's bed is a wall to walk into, as an occupied one is on the island (hub-hammock.js `blocks`, with the
-  // island's own reach): whoever is within it already may move, so a pet reaches its spot close beside the cloth.
-  const onCloth = (x, z) => Math.abs(x - hammock.plan.x) < hammock.plan.swing.body.half + HAMMOCK.reach && Math.abs(z - hammock.plan.z) < HAMMOCK.wide + HAMMOCK.reach;
+  // The Studio hammock runs along X. Its low centre can be cleared before
+  // its raised ends. Interpolate the near edge of the collision shell.
+  const clothTop = (x) => {
+    const p = hammock.plan, { along, top } = p.shell, row = top.length / along.length;
+    const dx = clamp(x - p.x, along[0], along[along.length - 1]);
+    let i = 1;
+    while (along[i] < dx) i++;
+    const t = (dx - along[i - 1]) / (along[i] - along[i - 1]);
+    return p.y + top[(i - 1) * row] * (1 - t) + top[i * row] * t;
+  };
+  // Leave room to walk out from the cloth or reach a pet's place beside it.
+  const onCloth = (x, z, margin) => Math.abs(x - hammock.plan.x) < hammock.plan.swing.body.half + margin && Math.abs(z - hammock.plan.z) < HAMMOCK.wide + margin;
   const walkable = (fromX, fromZ, toX, toZ, y, height, actor) => toX * toX + toZ * toZ < WALL * WALL && !blocked(toX, toZ, actor ? actor.bodyRadius : 0.35)
-    && (!onCloth(toX, toZ) || onCloth(fromX, fromZ));
+    && (!onCloth(toX, toZ, HAMMOCK.reach) || onCloth(fromX, fromZ, HAMMOCK.reach) || y >= clothTop(toX));
   // The lawn, or the mattress under feet that have stepped up onto it, as in the headquarters.
   const onBed = (x, z) => Math.abs(x - BED.x) < bed.width / 2 && Math.abs(z - BED.z) < bed.depth / 2;
   // The pond's rim is a step up; inside it the floor is the pad.
@@ -130,7 +139,9 @@
   };
   // Where the studio's own Ooga stands: the pad, or a loose prop's top it has climbed onto (physics.js `supportAt`).
   const groundAt = (x, z, y, previous, who) => {
-    const floor = padAt(x, z);
+    // Only the cloth supports a short landing. The approach margin is air.
+    let floor = padAt(x, z);
+    if (who === cave && hammock && onCloth(x, z, 0)) floor = Math.max(floor, clothTop(x));
     return physics && who === cave && Number.isFinite(y) ? Math.max(floor, physics.supportAt(x, z, Math.max(y, previous ?? y), 0.6)) : floor;
   };
   // The loose props' world: the pad, nothing past its edge, and the furniture's circles in the way.
@@ -285,7 +296,9 @@
       const vx = Number.isNaN(propX) ? 0 : (p.x - propX) / dt, vz = Number.isNaN(propZ) ? 0 : (p.z - propZ) / dt;
       physics.actor(p.x, p.y - cave.baseY, p.z, cave.bodyRadius || 0.3, cave.bodyHeight, Math.abs(vx) < 20 ? vx : 0, Math.abs(vz) < 20 ? vz : 0);
       // Walking into the hammock pushes it, as on the island (scene-hub.js `rockHammock`).
-      if (!Number.isNaN(propX) && hammock.bump(0, p.x, p.y - cave.baseY, p.z, vx, vz) > 0) crew.pushPose(cave);
+      const feet = p.y - cave.baseY;
+      const above = onCloth(p.x, p.z, HAMMOCK.reach) && feet >= clothTop(p.x);
+      if (!Number.isNaN(propX) && hammock.bump(0, p.x, feet, p.z, vx, above ? 0 : vz) > 0) crew.pushPose(cave);
       pondOoga(dt, vx, vz);
     } else pondFeet = NaN;
     propX = p.x; propZ = p.z;
@@ -354,7 +367,7 @@
   const useNear = (x, z, reach, feet) => {
     const seat = seatNear(x, z, feet);
     if (seat) return crew.sitPlayer(seat);
-    const rest = hammockNear(x, z, feet);
+    const rest = !pilot.moving && hammockNear(x, z, feet);
     if (rest) return hammock.enter(cave, rest, crew.sitPlayer);
     return bedNear(x, z, feet) && crew.sleepPlayer(bed);
   };
@@ -529,6 +542,11 @@
     remember();
   };
   const thirdPerson = () => {
+    // Leave a reclining Ooga's eyes along the same path as zooming out.
+    if (pilot.view === "first-person" && (crew.sleeping || cave.camp.seat?.lying)) {
+      pilot.exitClose();
+      return;
+    }
     const view = pilot.viewState(), combat = !!cave.weapon.aiming;
     if (view) pilot.adopt({ view: combat ? "shoulder" : "orbit", combat, relYaw: Math.PI, pitch: THIRD.pitch, distance: THIRD.dist, height: view.height, side: view.side });
   };
@@ -1210,24 +1228,24 @@
   const showSize = (r, hooked) => {
     if (!r || r.file !== true || !Number.isFinite(r.bytes)) {
       panel.size.textContent = "No file yet";
-      panel.note.textContent = "This is the Ooga this login gets by default. Plain data merges on its own the next day.";
+      panel.note.textContent = "This is your default Ooga. Publish new designs in your own ooga-characters repository.";
       return;
     }
     const limit = Number.isFinite(r.limit) && r.limit > 0 ? r.limit : LIMIT;
     panel.fill.style.width = `${clamp(r.bytes / limit * 100, 0, 100).toFixed(1)}%`;
     if (r.bytes > limit) panel.bar.dataset.state = "full"; else delete panel.bar.dataset.state;
     panel.size.textContent = `${bytes(r.bytes)} of ${limit.toLocaleString("en")} · ${Math.round(r.bytes / limit * 100)}%`;
-    // A file with hooks says nothing more here; why one without is custom code is news: a plain-data field it got wrong.
+    // Without hooks, explain which field kept a file out of the plain-data format.
     const why = typeof r.why === "string" ? r.why : "", at = r.finding && Number.isInteger(r.finding.line) ? ` (line ${r.finding.line}: "${r.finding.text}")` : "";
-    panel.note.textContent = r.refused ? `The intake would refuse it: ${why}${at}` : r.lane === "daily" ? "Plain data: it merges on its own with the next daily bundle."
-      : hooked ? "" : why;
+    panel.note.textContent = r.refused ? `The intake would refuse it: ${why}${at}` : r.lane === "manual" && !hooked ? why
+      : "Publish new designs in your own ooga-characters repository.";
     panel.note.hidden = !panel.note.textContent;
     if (r.refused) panel.note.dataset.state = "bad"; else delete panel.note.dataset.state;
     if (hooked) panel.parts.replaceChildren(item("Appearance & equipment code", undefined, bytes(hooked)), item("Settings, dialog, & other code", undefined, bytes(Math.max(0, r.bytes - hooked))));
   };
   const fillPanel = (name, built, signal) => {
     const fill = ++panelFill, row = BL.characters.get(name) || {}, look = row.look || {}, dress = row.dress || {};
-    panel.who.textContent = row.studio ? `${name} · no file yet` : `${row.display || name} · src/characters/${name}.js`;
+    panel.who.textContent = row.study ? `${row.display} · scripts/ooga-studies/` : row.studio ? `${name} · no file yet` : `${row.display || name} · src/characters/${name}.js`;
     panel.fill.style.width = "0%";
     panel.size.textContent = "";
     panel.note.textContent = "";
@@ -1268,6 +1286,11 @@
       for (const [part, words] of BUILDS) if (built.parts[part]) builds.push(item("", part === "dog" && built.parts.dog.legs ? "A pet that walks on four legs" : words));
     } else builds.push(item("", "Its build threw: the foot of the page says where"));
     panel.groups.replaceChildren(...group("Look", looks), ...group("Voice", lines), ...group("Custom code", hooks), ...group("Builds", builds));
+    if (row.study) {
+      panel.size.textContent = "Local study";
+      panel.note.textContent = "This example uses the Studio rig and a sample LifeHash. It has no contributor file.";
+      return;
+    }
     if (row.studio) { showSize(null, 0); return; }
     if (!WATCH) {
       panel.size.textContent = "Size unknown here";
@@ -1508,6 +1531,7 @@
     light();
     // Restore the held weapon while standing: the crew refuses weapon changes once in bed or a hammock.
     if (saved && saved.held) pilot.weaponMode(saved.held);
+    else if (!saved && cave.parts.loin?.studyWrap) pilot.weaponMode(1);
     // On its feet it stands where it stood, if that spot is still clear.
     if (saved && saved.place === "stand" && walkable(saved.x, saved.z, saved.x, saved.z, 0, cave.bodyHeight, cave)) stand(saved.x, saved.z, saved.heading);
     else place(saved ? saved.place : "stand");
@@ -1568,6 +1592,7 @@
     fx.update(dt, elapsed);
     stepTweens(dt);
     pilot.update(dt);
+    if (!free.on && cave.parts.loin?.studyWrap) BL.oogaRig.clearFeet(cave, pilot, camera);
     if (free.on) flyFree(dt);
   };
   const overlay = (dt) => fx.drawOverlay(dt, drawExtra);

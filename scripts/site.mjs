@@ -171,11 +171,17 @@ writeFileSync(join(out, "llms.txt"), `# ${name}
 
 > A floating island in the browser where cavemen, the Oogas, stand for the contributors of OogaBoogaX, with caves of projects and an arcade of games. Its source is ${repo}.
 
+## Getting started
+
+Before setup, check the [current agent instructions](${repo}/blob/rock/AGENTS.md) and the relevant guides on rock. For character requests use the current [GitHub guide](${repo}/blob/rock/docs/make-your-ooga.md) if the site copy is older. Handle the checks yourself.
+
+For a first conversation about making an Ooga or contributing to the game, match the player's experience. If unclear, ask once whether they've coded or built anything with an AI helper before. Default to everyday language, one short question at a time. Handle the technical work yourself. For a first contribution, follow [Helping someone get started](${repo}/blob/rock/AGENTS.md#helping-someone-get-started).
+
 ## Make a character
 
 For "make me a character in ooga booga land" or a similar request, read the [official character guide](${site}/${guide}) and follow it from section 1. Ask short questions, offer an optional pet and show actual studio previews. Wait for approval before committing, publishing or submitting.
 
-Keep design rounds local. With permission, publish the finished design to the player's own ooga-characters repository. Then they sign in at ${site} with GitHub: any GitHub account has an Ooga at once, named by its login in lower case, and the island wears the one in their repository within about a minute. The guide's section 1 checks first whether joining is open.
+Keep design rounds local. With permission, publish the finished design to the player's own ooga-characters repository. For a new or empty repository, push the first commit to rock and verify that rock is the default branch. If it already has commits, follow its default branch. Then they sign in at ${site} with GitHub: any GitHub account has an Ooga at once, named by its login in lower case, and the island wears the one in their repository within about a minute. The guide's section 1 checks first whether joining is open.
 
 - [Guide on GitHub](${repo}/blob/rock/docs/make-your-ooga.md)
 - [Raw Markdown](https://raw.githubusercontent.com/OogaBoogaX/oogaboogaland/rock/docs/make-your-ooga.md)
@@ -188,7 +194,7 @@ Keep design rounds local. With permission, publish the finished design to the pl
 `);
 const headers = process.argv.indexOf("--headers");
 if (headers > 0) {
-  const files = ["js", "css", "audio"].flatMap((dir) => existsSync(join(out, dir)) ? readdirSync(join(out, dir)).sort().map((file) => `/${dir}/${file}${dir === "audio" && /^(?:quartet|jazz|keep|ghost)-/.test(file) ? "/*" : ""}`) : []);
+  const files = ["js", "css", "audio"].flatMap((dir) => existsSync(join(out, dir)) ? readdirSync(join(out, dir)).sort().map((file) => `/${dir}/${file}${dir === "audio" && /^(?:quartet|jazz|keep|ghost|poker)-/.test(file) ? "/*" : ""}`) : []);
   // Cloudflare reads at most 100 rules from _headers.
   const rules = readFileSync(resolve(root, process.argv[headers + 1]), "utf8").trimEnd();
   if (files.length + rules.split("\n").filter((line) => line.startsWith("/")).length > 100) throw new Error("_headers: more than 100 rules");

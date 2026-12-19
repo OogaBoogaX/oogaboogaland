@@ -113,18 +113,23 @@ export function stageJazz(text, out) {
   }) + ";";
 }
 
-// The table pack has a tiny deferred descriptor; only the enabled table player fetches its recordings.
+// The table pack has a tiny deferred descriptor; only the enabled table player fetches its recordings, which share one
+// hashed folder and so one _headers rule.
 export function externalizePokerFoley(text, out) {
   const context = { window: {} };
   vm.runInNewContext(text, context);
-  const data = context.window.BL.pokerFoleyData, clips = {};
-  mkdirSync(join(out, "audio"), { recursive: true });
+  const data = context.window.BL.pokerFoleyData, digest = createHash("sha256"), files = [], clips = {};
   for (const [key, encoded] of Object.entries(data.clips)) {
     const bytes = Buffer.from(encoded, "base64");
     if (!/^[a-z]+$/.test(key) || bytes.toString("ascii", 0, 3) !== "ID3") throw new Error("Invalid poker recording: " + key);
-    const name = `poker-${key}-${hash(bytes, "hex").slice(0, 16)}.mp3`;
-    writeFileSync(join(out, "audio", name), bytes);
-    clips[key] = `/audio/${name}`;
+    digest.update(key).update("\0").update(bytes);
+    files.push([key, bytes]);
+  }
+  const folder = `poker-${digest.digest("hex").slice(0, 16)}`;
+  mkdirSync(join(out, "audio", folder), { recursive: true });
+  for (const [key, bytes] of files) {
+    writeFileSync(join(out, "audio", folder, `${key}.mp3`), bytes);
+    clips[key] = `/audio/${folder}/${key}.mp3`;
   }
   return `window.BL.pokerFoleyData ||= ${JSON.stringify({ external: true, clips })};`;
 }

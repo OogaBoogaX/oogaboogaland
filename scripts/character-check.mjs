@@ -1,4 +1,4 @@
-// Says where a character file would go in the intake before it is pushed: `npm run character:check -- <handle> ...`
+// Screens the source format without deciding eligibility for island hosting. `npm run character:check -- <handle> ...`
 // takes handles or paths, and with none reads every file in src/characters. It runs the intake's own screen
 // (scripts/character-safety.mjs) on each file as text and never runs the file. It cannot say who owns a character:
 // the intake settles that from the PR's author and every commit's author on GitHub. `describe(file)` is the same
@@ -27,11 +27,11 @@ export const describe = (file) => {
     const scanned = scanCharacter(source), row = scanned.row;
     const who = row.github && row.github.toLowerCase() !== row.handle.toLowerCase() ? `${row.handle}, owned by ${row.github}` : row.handle;
     if (scanned.lane === "daily") {
-      return { refused: false, brief: `${name}: plain data, the automatic lane · ${full}% of the size limit`,
-        lines: [`${name}: automatic lane, for ${who}. Plain data: it merges with the next daily bundle, rewritten from its data (comments are not kept). ${size}.`], ...data, lane: "daily", why: "" };
+      return { refused: false, brief: `${name}: plain data · ${full}% of the size limit`,
+        lines: [`${name}: plain data for ${who}. Publish new designs in your own ooga-characters repository. Eligible cast edits use the automatic lane. ${size}.`], ...data, lane: "daily", why: "" };
     }
-    return { refused: false, brief: `${name}: custom code, a maintainer's review · ${full}% of the size limit`,
-      lines: [`${name}: manual review, for ${who}. Custom code: a maintainer reads and merges it. ${size}.`, `  Not plain data because: ${scanned.why}`], ...data, lane: "manual", why: scanned.why };
+    return { refused: false, brief: `${name}: custom code · ${full}% of the size limit`,
+      lines: [`${name}: custom code for ${who}. Bake new designs into your own ooga-characters repository. Eligible cast edits require manual review. ${size}.`, `  Not plain data because: ${scanned.why}`], ...data, lane: "manual", why: scanned.why };
   } catch (error) {
     if (!(error instanceof CharacterRejection)) throw error;
     const hit = screenFinding(source), lines = [`${name}: refused. ${error.message} ${size}.`];

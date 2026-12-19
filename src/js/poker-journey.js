@@ -125,7 +125,7 @@
     const start=(name,title)=>{
       if(brakeView || guiding)caption.hidden=true;
       guiding=false;directionsUntil=-Infinity;
-      brakeView=false;audio.quietRail(false);leaveBay();restoreBody();
+      brakeView=false;leaveBay();restoreBody();
       if(avatar.root.visible && (name==="machine" || name==="engine" || name==="portrait" || name==="desk" || name==="halving" || name==="case")){
         avatar.root.visible=false;portraitHidden=true;
       }
@@ -154,7 +154,7 @@
     };
     const land=(x,z)=>{
       close();if(avatar.camp.seat)people.standPlayer(avatar);
-      if(scenic || brakeView){brakeView=scenic=false;caption.hidden=true;restoreBody();audio.quietRail(false);}
+      if(scenic || brakeView){brakeView=scenic=false;caption.hidden=true;restoreBody();}
       exit.hidden=true;
       aboard=false;car=0;transfer=-1;dialog.classList.remove("rail-transit");position(edge+x,z);pilot.setActive(true);pilot.controls.reset();
       pilot.resetCamera();turnToward(edge+4,1.2,4);
@@ -1109,7 +1109,6 @@
       // The entire east wall is glass. Distance to the pier gates the cabins
       // and interactions, never the skyline seen from the gaming floor.
       if(!roof && !hall){
-        audio.quietRail(false);
         if(guiding){guiding=false;directionsUntil=-Infinity;caption.hidden=true;}
         if(valley)valley.root.visible=false;
         return;
@@ -1198,7 +1197,6 @@
       if(brakeView && (b>=12 || !aboard || pilot.controls.moving() || Math.abs(p.z+1.92)>.22)){
         brakeView=false;caption.hidden=true;restoreBody();
       }
-      audio.quietRail(brakeView && b>=2 && b<5.3);
       const tone=b<2?0:b<5?1:b<9?2:3;
       if(tone!==brakeBeat){
         brakeBeat=tone;
@@ -1533,7 +1531,7 @@
       }
     };
     const dispose=()=>{
-      audio.quietRail(false);restoreBody();exit.remove();caption.remove();dialog.remove();
+      restoreBody();exit.remove();caption.remove();dialog.remove();
       for(const n of badges)if(n?.parent)BL.scene.removeChild(n.parent,n);
     };
     // Project the real stops, keeping labels upright as the radar turns.

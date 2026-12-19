@@ -60,7 +60,7 @@
       tables[i] = want; swapped(i);
     };
     // The table version a move was sent at, until the server's state answers it (moved on, or `you.ack` refusing it).
-    let link = null, selected = 0, last = null, failed = false, account = null, summaryTimer = 0, pending = -1;
+    let link = null, selected = 0, last = null, failed = false, account = null, summaryTimer = 0, pending = -1, venueName = "";
     // Seated and in the game: not watching from the chair, sitting out or leaving. Only then does a hidden page play on.
     const playing = () => {
       const you = last && last.you, seat = you && you.seat >= 0 ? last.game.seats[you.seat] : null;
@@ -79,7 +79,8 @@
     };
     const openLink = i => {
       const at = venue ? venue.index : room >= 0 ? BL.pokerRules.TABLES + room + (room >= 4 ? 4 : 0) : i < publicCount ? i : i + 4;
-      link = BL.gameNet.open("poker", venue?.name || (room >= 0 ? `suite-p${room + 1}` : i<publicCount?`table-${i + 1}`:`hr-p${i-publicCount+1}`), { keep: playing, state: msg => {
+      venueName = venue?.name || (room >= 0 ? `suite-p${room + 1}` : i<publicCount?`table-${i + 1}`:`hr-p${i-publicCount+1}`);
+      link = BL.gameNet.open("poker", venueName, { keep: playing, state: msg => {
         const s = msg.s;
         if (!s || s.v !== 1 || s.table !== at) return;
         if (pending >= 0 && (s.game.version !== pending || s.you && s.you.ack === pending)) pending = -1;
@@ -161,6 +162,8 @@
         else if (name === "raise") act("raise", expectedVersion, value);
         else throw new Error("The server deals at these tables; there is nothing to " + name);
       },
+      // The server's name for the table followed (game-host.js's venue), "" before the first; whether its state has come.
+      get venue() { return venueName; }, get heard() { return !!last; },
       get identity() { return link && link.id > 0 ? `u${link.id}` : resting() && account ? `u${account}` : ""; },
       get table() { return selected; }, get account() { return account; },
       // A wish to sit out (1) or come back (2) at the next deal, and when a seat sitting out is let go (s on the server's

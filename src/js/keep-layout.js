@@ -320,7 +320,7 @@
   // An arched bridge `B`, along `z` from `z0` down to `z1`, `x` its middle line: its deck by its `profile` ([z, y]
   // points it runs straight between, `peak` the highest), pointed `arches` ([e, w] pairs) under it (`spans`, solid
   // between them), `pillars` along it either side with a cresset on each (`cressets`), parapets `rail` high whose
-  // outer faces stand `halfW` out. Outpost Island's four are, in their own frames (`OUTPOST.bridge`).
+  // outer faces stand `halfW` out, open over any `gaps`. Outpost Island's four are, in their own frames (`OUTPOST.bridge`).
   /** Its deck at `z` along it. */
   const spanY = (B, z) => {
     const P = B.profile;
@@ -346,6 +346,8 @@
     const dx = Math.abs(x - B.x);
     if (z > B.z0 + r || z < B.z1 - r || dx < B.half - r || dx > B.pillarZ + B.pillarR + r) return null;
     if (dx >= B.pillarZ - B.pillarR - r) for (let i = 0; i < B.pillars.length; i++) if (Math.abs(z - B.pillars[i]) <= B.pillarR + r) return spanY(B, B.pillars[i]) + B.rail + B.pillar;
+    // Open where a side stair gives off the deck (`gaps`, [from, to] along it), but for a body grown into its ends.
+    if (B.gaps) for (let i = 0; i < B.gaps.length; i++) if (z <= B.gaps[i][0] - r && z >= B.gaps[i][1] + r) return null;
     return dx <= B.halfW + r ? spanY(B, z) + B.rail : null;
   };
   /** What it gives feet at `feet` to stand on: its deck or a parapet's top from above, null under it or off it. */
@@ -657,12 +659,10 @@
       ? GALLEON.ports.map((a) => [a * s, side * (galleonHalf(a) - 1.5) * s, GALLEON.portY * s, GALLEON.gun * s])
       : G.at.map((a) => [a * s, side * (longshipHalf(a) - 1.1 * G.size) * s, (LONGSHIP.deck + G.lift + 0.78 * G.size) * s, G.size * s]));
     ship.helm = galleon ? { a: GALLEON.helm * s, y: GALLEON.quarter.top * s } : { a: LONGSHIP.helm * s, y: LONGSHIP.deck * s };
-    // Where she is mended when she is hurt (scene-keep.js `REPAIR`): places about her deck, each [along, across, the
-    // deck's height over the waterline there], more on a bigger ship. A longship's stand at her bow, forward of her
-    // guns, so a ring's reach never meets a gunner's (`SHIP_GUN.reach`); the galleon's guns are below, on her gun deck.
-    ship.mend = (galleon ? [[18, 0], [7, 3.6], [1, -3.8], [-12.5, 3.4], [-16, -3.2], [-23, 0]] : s < 0.2 ? [[30, 0]] : [[31, 3.5], [31, -3.5]])
-      .map(([a, c]) => [a * s, c * s, (galleon ? galleonTop(a, c) : longshipTop(a, c)) * s]);
   };
+  /** The height of ship `g`'s deck over the waterline at (along `a`, across `c`) in her own frame, in metres: where a
+   * mending ring stands where she was hit (scene-keep.js `hurtAt`). */
+  const deckHeight = (g, a, c) => (g.kind === "galleon" ? galleonTop(a / g.scale, c / g.scale) : longshipTop(a / g.scale, c / g.scale)) * g.scale;
   for (const ship of SHIPS) fitShip(ship);
   // The visitors' own ships (scene-keep.js `spawnShip`), each made from a stand's measures (`makeInstance`) and kept
   // here by the scene while its page shows it, so a body stands on her deck and the boat keeps off her as off any
@@ -701,14 +701,14 @@
   // the beach rises `beach` a metre inland from the waterline and the sea bed falls `bed` a metre out from it. Its north
   // end, under the court, is a sea cliff: the beach steepens and the shore wanders less toward it.
   const ISLAND = { z: -75, a: 80, b: 99, p: 4, wobble: 14, beach: 0.42, bed: 0.35 };
-  // The terrain grids, one an island (the castle's, the islet's, the volcano's, Cold Storj's, Shards', Outpost's), and how far out a
-  // body may go (`BOUNDS`, `roam` in from its edge).
-  const TERRAIN = [{ x0: -120, x1: 120, z0: -210, z1: 56 }, { x0: -40, x1: 40, z0: ISLET.z - 40, z1: ISLET.z + 40 }, { x0: 870, x1: 1030, z0: -130, z1: 30 }, { x0: -1252, x1: -772, z0: -286, z1: 186 },
+  // The terrain grids, one an island (the castle's, the islet's, the volcano's, Cold Storj's, Shards' and Outpost's),
+  // and how far out a body may go (`BOUNDS`, `roam` in from its edge).
+  const TERRAIN = [{ x0: -120, x1: 120, z0: -210, z1: 56 }, { x0: -40, x1: 40, z0: ISLET.z - 40, z1: ISLET.z + 40 }, { x0: 870, x1: 1030, z0: -130, z1: 30 }, { x0: -1390, x1: -1003, z0: -175, z1: 75 },
     { x0: 490, x1: 630, z0: 260, z1: 400 }, { x0: -920, x1: -772, z0: 401, z1: 549 }];
   // West and east, past the first grid's edges, the sea is the water's flat sheet alone, out to `x0` beyond the
   // shipyard and Cold Storj and `z0` behind the castle island and FUD Island beyond it, open water to sail in, and, past the Armory
   // and the volcano's island, to `x`.
-  const BOUNDS = { x: 1040, x0: -1420, z0: -1095, z1: 760, low: SEA - 1, high: 13, roam: 14 };
+  const BOUNDS = { x: 1040, x0: -1500, z0: -1095, z1: 760, low: SEA - 1, high: 13, roam: 14 };
 
   const clamp01 = (v) => v < 0 ? 0 : v > 1 ? 1 : v;
   const smooth = (v) => { const t = clamp01(v); return t * t * (3 - 2 * t); };
@@ -1241,222 +1241,271 @@
   };
 
   // ---------- Cold Storj ----------
-  // The ice island far to the west of the castle's, past the shipyard, as the volcano's is east: an oblong about its
-  // middle, `a` east and west and `b` north and south (its shore wandering by `wobble`), a sea cliff all round (the
-  // ground leaps from the water to `cliff` over the sea, so nothing lands on it) up to a rolling plateau of ice and
-  // ice shards (`plain`, wandering by `roll`). Straight through it from its east shore to its west runs the `fjord`, a
-  // channel `half` either side of its line, deep (`deep` under the sea) as the sea is right up to every cliff, its two
-  // halves mirrored about the island's middle, so the island is two strips of land, north and south. On each strip
-  // stands a mountain (`mountains`), a massif `foot` round its middle rising `top` high (a cone whose sides curve by
-  // `curve`) with lesser `peaks` and jagged by `jag`; the terrain's blocks carry it up to their cap, a model of its own
-  // in blocks `unit` across over that (`grid`). Round each a path climbs from the plateau (`path`: `w` either side of
-  // its line, `turns` round the mountain from bearing `from`, `dir` the way round, from `y0` to `y1`), cut into its
-  // flank as a ledge, a cave's mouth on its uphill side partway up and at its end (`caves`). Each strip has its dock on
-  // the channel at the island's middle, with a short boardwalk, three houses behind it on a level terrace and a way up
-  // to its mountain's path (`docks`). Towers stand along both banks (`turrets`), two great stone knights on the
-  // headlands either side of each mouth (`statues`); its enemies are spread over both strips (keep-foes-sim.js `storjPosts`).
-  const STORJ = {
-    x: -1012, z: -50, a: 232, b: 225, p: 3, wobble: 5, cliff: 7.2, plain: 4.2, roll: 3.2, deep: 5,
-    fjord: { half: 50 },
-    terrace: { depth: 22, half: 64 },
-    mountains: [
-      { x: -1012, z: -212, foot: 46, top: 60, curve: 1.3, jag: 3, peaks: [[12, -10, 51, 10], [-11, 9, 47, 9], [3, 13, 43, 8]], from: Math.PI, dir: 1 },
-      { x: -1012, z: 112, foot: 46, top: 58, curve: 1.3, jag: 3, peaks: [[12, 10, 50, 10], [-11, -9, 46, 9], [2, -13, 41, 8]], from: Math.PI, dir: -1 }
-    ],
-    unit: 1, path: { w: 2, turns: 1.25, y0: 6, y1: 30, shoulder: 3, end: 7 }, caves: [0.46, 1], caveBack: 6
-  };
-  STORJ.east = STORJ.x + STORJ.a; STORJ.west = STORJ.x - STORJ.a;
-  /** The x mirrored about the island's middle, east half to west. */
-  const storjMirror = (x) => 2 * STORJ.x - x;
+  // The island far to the west of the castle's, past the shipyard, as the volcano's is east: one mountain of ice on a
+  // foundation of Portal Island's slate, larger. The foundation is round about its middle, `r` to its shore (wandering
+  // by `wobble`, but straight along its dock's face), a level `plateau` at 0 with hummocks round its edge and a beach
+  // rising `beach` a metre in from the sea. On it stands the mountain: one great `peak` and the `spikes` on its
+  // shoulders (kept within `spread` of the middle), each a fluted cone `foot` round its middle rising `top` high (its
+  // sides curving by `curve`), jagged by `jag`. Both are smooth meshes (keep-storj-mountain.js), the ground's blocks
+  // under them only the sea and its bed. Everything of it is placed from its middle (`x`, `z`).
+  const STORJ = { x: -1265, z: -50, r: 102, plateau: 88, wobble: 5, beach: 0.6, deep: 5, jag: 2.4 };
+  STORJ.peak = { x: STORJ.x - 12, z: STORJ.z, top: 110, foot: 52, curve: 1.3, spread: 66 };
+  // The dock on the east shore, facing the castle island, in the shipyard's style: a stone `quay` along the shore at
+  // `y`, the sea `deep` off it out to `harbour` so any ship, the galleon
+  // too, berths there. In the mountain's east face a sheer `wall` of ice (`top` high, `half` either side of the
+  // island's line, rising from `x`, running `back` metres back into the mountain), and cut into it the `mouth` of the
+  // tunnel down into its cave: an arch `half` either side of its middle, its floor at `y`, springing `spring` over it
+  // and rising `rise` more to its crown, `deep` into the wall, fronted by a gate of the castle's stone (`gate`) whose lining carries the wall over it
+  // (keep-models.js `storjGate`, its curtain and inscription `storjMouth`); a walker past `ice` into it and within `go` of its middle goes underground. A stone
+  // `bridge` runs from the mouth to the quay. The rowboat moors at the middle of the quay's face (`FERRY.storj`).
+  STORJ.dock = { y: SEA + 1.1, quay: { x0: STORJ.x + 90, x1: STORJ.x + 126, z0: STORJ.z - 14, z1: STORJ.z + 14 } };
+  STORJ.east = STORJ.dock.quay.x1; STORJ.west = STORJ.x - STORJ.r - 20;
+  STORJ.harbour = { x1: STORJ.east + 40, half: 16, fade: 8 };
+  STORJ.wall = { x: STORJ.x + 21, half: 26, top: 48, back: 30 };
+  STORJ.mouth = { x: STORJ.x + 22, y: 0, z: STORJ.z, half: 5.5, spring: 4.5, rise: 8.5, deep: 18, ice: 10, go: 4.5 };
+  // The mouth's gate, in the castle's own stone as its curtain's west and east gates are (keep-models.js `storjGate`):
+  // a face `back` into the wall and `front` out of it, `wing` either side of the arch, `cap` over its crown to its
+  // parapet (`merlon` high); and the passage lined `lining` thick back through the mouth's whole depth.
+  STORJ.gate = { back: 1, front: 2, wing: 4, cap: 2.5, merlon: 2.5, lining: 2 };
+  STORJ.gate.top = STORJ.mouth.y + STORJ.mouth.spring + STORJ.mouth.rise + STORJ.gate.cap;
+  // The door set into it: a wall of the same stone filling the gate's arch flush with its face (`x`), solid from there
+  // to the passage's end but for a walker's arch through it, `half` either side of the middle, springing `spring` over
+  // the floor and rising `rise` more, ringed `ring` deep in dressed stone (keep-models.js `storjGate`; its inscription
+  // and curtain `storjMouth`).
+  STORJ.door = { x: STORJ.mouth.x + STORJ.gate.front, half: 2.6, spring: 4.2, rise: 2.6, ring: 0.5 };
+  // From the gate to the quay, a bridge as Outpost Island's are (`OUTPOST.bridge`'s form, read by `spanY` and the rest),
+  // in its own frame: `at` its foot at the gate's plinth, along -z east from there onto the quay `land` in from its
+  // shore (`u`, the
+  // land's `at.x - x`), `x` across (`v`, `at.z - z`), turned `yaw` onto the land. Level with the passage at the gate, it
+  // rises over the plateau and comes down onto the quay; a gap in either parapet over its level stretch (`gaps`) gives
+  // onto a flight of `steps` down to the ground on either side, `half` either way along it, `n` treads `tread` deep.
   {
-    const half = [[-740, -50], [-815, -45], [-870, -57], [-925, -46], [-975, -50]];
-    STORJ.fjord.pts = [...half, ...half.slice().reverse().map(([x, z]) => [storjMirror(x), z])];
+    const Q = STORJ.dock.quay, land = 6, at = { x: STORJ.mouth.x + STORJ.gate.front + 0.5, z: STORJ.z }, z1 = at.x - (Q.x0 + land);
+    STORJ.bridge = { x: 0, half: 5, halfW: 5.7, rail: 1.1, thick: 0.9, z0: 0, z1, peak: 3, at, yaw: Math.PI,
+      profile: [[0, 0], [-3, 0], [-11, 3], [-28, 3], [z1, STORJ.dock.y]], arches: [], pillars: [-1.5, -9, -15.5, -25, -33, -41, -49, -57, -64, z1 + 1],
+      pillar: 5, pillarZ: 6, pillarR: 0.9, spans: [], cressets: [], gaps: [] };
+    STORJ.steps = { u: -20, half: 2, n: 7, tread: 0.45 };
+    STORJ.bridge.gaps.push([STORJ.steps.u + STORJ.steps.half, STORJ.steps.u - STORJ.steps.half]);
+    spanInit(STORJ.bridge);
   }
-  for (const m of STORJ.mountains) m.grid = { x0: m.x - m.foot - 2, x1: m.x + m.foot + 2, y0: BOUNDS.high - 1, y1: m.top + 8, z0: m.z - m.foot - 2, z1: m.z + m.foot + 2 };
-  // The two docks, one on each bank at the island's middle, each in the shipyard's style: a stone `quay` along the bank,
-  // an oak `pier` out into the channel from its middle, and a timber `boardwalk` on stilts along the waterfront either
-  // side, all at `y`; `face` is the way the bank looks out over the channel (+1, toward +z, from the north strip; the north dock first).
-  // Behind each on its terrace stand three of the shipyard's longhouses (`houses`, each `hx` by `hz` about its middle,
-  // its door to the channel, a walker's wall up to `top`), and from the terrace's back a way climbs to the foot of that
-  // strip's mountain path (`spurs`). The rowboat moors along each quay's face east of the pier (`FERRY.storjN`,
-  // `FERRY.storjS`).
-  {
-    const y = SEA + 1.1, x = STORJ.x, Q = 12;
-    STORJ.houses = [];
-    STORJ.docks = [1, -1].map((face) => {
-      const bank = STORJ.z - face * STORJ.fjord.half, back = bank - face * 5;
-      const zs = (a, b) => ({ z0: Math.min(a, b), z1: Math.max(a, b) });
-      const d = { face, bank, y, quay: { x0: x - Q, x1: x + Q, ...zs(back, bank) }, pier: { x0: x - 1.3, x1: x + 1.3, ...zs(bank, bank + face * 14) },
-        boardwalk: [{ x0: x + Q, x1: x + 52, ...zs(back + face * 1.5, bank) }, { x0: x - 52, x1: x - Q, ...zs(back + face * 1.5, bank) }],
-        terrace: zs(bank, bank - face * STORJ.terrace.depth) };
-      for (const dx of [-40, -18, 36]) STORJ.houses.push({ x: x + dx, z: bank - face * 13, hx: 8.5, hz: 6, y: y - 0.1, yaw: face > 0 ? 0 : Math.PI, top: y + 6.4 });
-      return d;
-    });
-    FERRY.storjN = { x: x + 6.6, z: STORJ.docks[0].bank + 1.15, deck: y, walkZ: STORJ.docks[0].bank - 1.2, side: 1, faceZ: 1 };
-    FERRY.storjS = { x: x + 6.6, z: STORJ.docks[1].bank - 1.15, deck: y, walkZ: STORJ.docks[1].bank + 1.2, side: 1, faceZ: -1 };
-  }
-  /** The nearest distance from (x, z) to the polyline `pts`. */
-  const lineDist = (pts, x, z) => {
-    let best = Infinity;
-    for (let i = 0; i + 1 < pts.length; i++) {
-      const [ax, az] = pts[i], [bx, bz] = pts[i + 1], dx = bx - ax, dz = bz - az, t = clamp01(((x - ax) * dx + (z - az) * dz) / (dx * dx + dz * dz));
-      best = Math.min(best, Math.hypot(x - ax - dx * t, z - az - dz * t));
-    }
-    return best;
-  };
-  /** How far (x, z) lies inland of Cold Storj's sea shore, about, negative out at sea (the channel not counted). */
-  const storjCoast = (x, z) => {
-    const n = Math.pow(Math.pow(Math.abs(x - STORJ.x) / STORJ.a, STORJ.p) + Math.pow(Math.abs(z - STORJ.z) / STORJ.b, STORJ.p), 1 / STORJ.p);
-    return (1 - n) * 228 + (noise(x * 0.06 + 71, z * 0.06 + 3) - 0.5) * 2 * STORJ.wobble;
-  };
-  /** How far (x, z) lies from the channel's water, negative in it; straight along the docks' banks, so each quay meets it. */
-  const storjInlet = (x, z) => {
-    const near = Math.abs(x - STORJ.x) < STORJ.terrace.half + 6;
-    return lineDist(STORJ.fjord.pts, x, z) - STORJ.fjord.half - (near ? 0 : (noise(x * 0.09 + 5, z * 0.09 + 17) - 0.5) * 4);
-  };
-  /** Whether (x, z) is Cold Storj's land, and whether it is the water of its channel inside its shore. */
-  const storjLand = (x, z) => x < STORJ.east + 12 && x > STORJ.west - 12 && storjCoast(x, z) > 0 && storjInlet(x, z) > 0;
-  const storjInner = (x, z) => x < STORJ.east + 30 && x > STORJ.west - 30 && storjInlet(x, z) <= 0;
-  /** Mountain `m`'s own height over (x, z), absolute, or -Infinity off its foot: the main cone, its lesser peaks and
-   *  their jag. */
-  const massif = (m, x, z) => {
-    const dx = x - m.x, dz = z - m.z, d = Math.hypot(dx, dz);
-    if (d >= m.foot) return -Infinity;
-    let h = m.top * Math.pow(1 - d / m.foot, m.curve);
-    for (const [px, pz, top, foot] of m.peaks) { const e = Math.hypot(dx - px, dz - pz); if (e < foot) h = Math.max(h, top * Math.pow(1 - e / foot, 1.15)); }
-    return h + (noise(x * 0.11 + 33, z * 0.11 + 9) - 0.5) * 2 * m.jag * clamp01(h / 12);
-  };
-  /** How far out from mountain `m`'s middle its path runs at height `y`: where its main cone stands that high. */
-  const pathRadius = (m, y) => m.foot * (1 - Math.pow(clamp01(y / m.top), 1 / m.curve));
-  /** Where along its path mountain `m`'s path is at share `t` (0 to 1): its height and bearing, and where it is. */
-  const pathPoint = (m, t, out = {}) => {
-    const P = STORJ.path, y = P.y0 + (P.y1 - P.y0) * t, a = m.from + m.dir * t * P.turns * Math.PI * 2, d = pathRadius(m, y);
-    out.y = y; out.a = a; out.d = d; out.x = m.x + Math.cos(a) * d; out.z = m.z + Math.sin(a) * d; return out;
-  };
-  /** The path round mountain `m` at (x, z): `{ y, off, t }` for the pass nearest, where `off` is how far out from its
-   *  line (positive downhill), or null where no pass runs within reach. `end` pass a little past its far end too. */
-  const PASS = { y: 0, off: 0, t: 0 };
-  const pathAt = (m, x, z, reach, end = 0) => {
-    const P = STORJ.path, dx = x - m.x, dz = z - m.z, d = Math.hypot(dx, dz);
-    if (d > m.foot) return null;
-    let a = Math.atan2(dz, dx), best = Infinity;
-    const span = P.turns * Math.PI * 2, extra = end / Math.max(8, pathRadius(m, P.y1));
-    for (let k = -1; k <= 2; k++) {
-      const u = (m.dir * (a + k * Math.PI * 2 - m.from)) / span;
-      if (u < 0 || u > 1 + extra) continue;
-      const tc = Math.min(u, 1), y = P.y0 + (P.y1 - P.y0) * tc, off = d - pathRadius(m, y);
-      if (Math.abs(off) < Math.abs(best) && Math.abs(off) < reach) { best = off; PASS.y = y; PASS.off = off; PASS.t = u; }
-    }
-    return best === Infinity ? null : PASS;
-  };
-  /** The floor of a cave's notch at (x, z), or null outside them all: each cut `CAVE.deep` into the mountain behind
-   *  its mouth, `CAVE.half` either side; a walker past `CAVE.ice` in goes underground (`storjCaveAt`). */
-  const CAVE = { deep: 3.9, half: 2.1, lip: 0.5, ice: 2.7 };
-  const caveNotch = (x, z) => {
-    for (let i = 0; i < STORJ.caveAt.length; i++) {
-      const c = STORJ.caveAt[i], dx = x - c.x, dz = z - c.z, sn = Math.sin(c.yaw), cs = Math.cos(c.yaw), along = dx * sn + dz * cs, side = dx * cs - dz * sn;
-      if (along > -CAVE.deep && along < CAVE.lip && Math.abs(side) < CAVE.half) return c.y;
-    }
-    return null;
-  };
-  /** Which of Cold Storj's caves (`STORJ.caveAt`, named by `STORJ.caveNames`) a walker at (x, z) has gone in under
-   *  the mouth of far enough to go underground, or -1. */
-  const storjCaveAt = (x, z) => {
-    for (let i = 0; i < STORJ.caveAt.length; i++) {
-      const c = STORJ.caveAt[i], dx = x - c.x, dz = z - c.z, sn = Math.sin(c.yaw), cs = Math.cos(c.yaw), along = dx * sn + dz * cs, side = dx * cs - dz * sn;
-      if (along > -CAVE.deep && along < -CAVE.ice && Math.abs(side) < CAVE.half) return i;
-    }
-    return -1;
-  };
-  // From the back of each dock's terrace a graded way runs to the foot of its strip's mountain path (`spurs`: from, to,
-  // and the heights at either end), `half` either side of its line, the ground blending into it over `fade`.
-  STORJ.spurs = STORJ.mountains.map((m, i) => {
-    const p = pathPoint(m, 0), d = STORJ.docks[i];
-    return { ax: STORJ.x, az: d.bank - d.face * STORJ.terrace.depth, ay: d.y - 0.1, bx: p.x, bz: p.z, by: STORJ.path.y0, half: 3, fade: 6 };
+  // The cannon turrets round its plateau (`TURRETS`, these on its own ground, `turretTall` times a turret's height, and
+  // `guard`, keep-scene's `defendUpdate`): each in the slot of the dice's ring below nearest bearing `a` degrees from
+  // the island's middle, its open quarter out to sea and its ladder on the landward side.
+  STORJ.turretTall = 1.625;
+  // A wall of ice dice round the plateau (keep-models.js `iceDie`): `n` slots round a ring `R` from the middle, a die
+  // `size` on a side in each, sunk `sink` into the lowest of the ground under it (its middle `y`, its `top`), turned
+  // square to the ring; a slot is left open where
+  // the bridge runs out through the ring and where a turret stands in it, so the turrets are the wall's towers, the
+  // dice either side of each meeting its drum. The two
+  // Every other slot's die, counting both ways out from the bridge so its two sides match, has another stacked on it
+  // (`stack`), so the wall's top is crenellated; the dice next to the bridge stand single. The stacked ones in the
+  // stretch either side of the bridge, out to the first turret, carry the spectral light and dust (`gate`,
+  // scene-keep.js).
+  // Walked and flown round, never through (`storjBigDie`); its tops stood on.
+  STORJ.bigDice = { size: 6, sink: 0.5, R: 80, n: 83, slots: [], list: [] };
+  STORJ.turrets = [30, 90, 150, 210, 270, 330].map((a) => {
+    const K = STORJ.bigDice, slot = Math.round(a / 360 * K.n), t = slot * 2 * Math.PI / K.n;
+    return { slot, x: STORJ.x + Math.cos(t) * K.R, z: STORJ.z + Math.sin(t) * K.R, yaw: Math.atan2(Math.cos(t), Math.sin(t)) };
   });
-  const SPUR = { k: 0, y: 0, e: 0 };
-  /** How much (x, z) is on a spur (1 on it, fading off), the spur's height there and how far off its line. */
-  const onSpur = (x, z) => {
-    SPUR.k = 0;
-    if (x > STORJ.x + 30 || x < STORJ.x - 80) return SPUR;
-    for (const p of STORJ.spurs) {
-      const dx = p.bx - p.ax, dz = p.bz - p.az, t = clamp01(((x - p.ax) * dx + (z - p.az) * dz) / (dx * dx + dz * dz)), e = Math.hypot(x - p.ax - dx * t, z - p.az - dz * t);
-      const k = 1 - smooth((e - p.half) / p.fade);
-      if (k > SPUR.k) { SPUR.k = k; SPUR.y = p.ay + (p.by - p.ay) * t; SPUR.e = e; }
+  {
+    const K = STORJ.bigDice, open = STORJ.bridge.halfW + 1 + K.size / 2;
+    for (let i = 0; i < K.n; i++) {
+      const t = i * 2 * Math.PI / K.n, x = STORJ.x + Math.cos(t) * K.R, z = STORJ.z + Math.sin(t) * K.R;
+      if (x > STORJ.x && Math.abs(z - STORJ.z) < open) { K.slots.push(null); continue; }
+      if (STORJ.turrets.some((a) => a.slot === i)) { K.slots.push(null); continue; }
+      const die = { x, z, yaw: -t, y: 0, top: 0, gate: false, stack: Math.min(i, K.n - i) % 2 === 1 };
+      K.slots.push(die); K.list.push(die);
     }
-    return SPUR;
-  };
-  /** The height of a spur's walked surface at (x, z), or null off them all. */
-  const storjWay = (x, z) => { const s = onSpur(x, z); return s.k > 0 && s.e < 3 ? s.y : null; };
-  /** The path's walked height at (x, z), or null off every path's ribbon: a mountain path, a cave's notch, or a spur. */
-  const storjPath = (x, z) => {
-    if (x > STORJ.east || x < STORJ.west || !storjLand(x, z)) return null;
-    const notch = caveNotch(x, z);
-    if (notch !== null) return notch;
-    for (const m of STORJ.mountains) { const p = pathAt(m, x, z, STORJ.path.w); if (p && p.t <= 1) return p.y; }
-    return storjWay(x, z);
-  };
-  /** How much (x, z) is on a dock's terrace behind its waterfront (1 on it, fading off behind and at its ends). */
-  const onTerrace = (x, z) => {
-    if (Math.abs(x - STORJ.x) > STORJ.terrace.half + 4) return 0;
-    let k = 0;
-    for (const d of STORJ.docks) {
-      const into = (d.bank - z) * d.face;
-      if (into < -6 || into > STORJ.terrace.depth + 6) continue;
-      k = Math.max(k, (1 - smooth((into - STORJ.terrace.depth) / 5)) * (1 - smooth((Math.abs(x - STORJ.x) - STORJ.terrace.half) / 4)));
+    // The lit ones: the stacked dice from the bridge's gap out to the first turret, either side.
+    for (const dir of [1, -1]) {
+      let seen = false;
+      for (let k = 1; k < K.n; k++) {
+        const d = K.slots[(dir * k + K.n) % K.n];
+        if (!d) { if (seen) break; continue; }
+        seen = true;
+        if (d.stack) d.gate = true;
+      }
     }
-    return k;
-  };
-  /** Cold Storj's own ground: the sea bed, deep in the channel and right up to every cliff; the sea cliff up from the
-   *  water; the plateau; the mountains on it; each dock's quay and terrace; the paths cut into the mountains as
-   *  ledges, and the ways up to them. */
-  const storjHeight = (x, z) => {
-    if (x > STORJ.east + 40 || x < STORJ.west - 40) return -Infinity;
-    const c = storjCoast(x, z), inlet = storjInlet(x, z), wall = Math.min(c, inlet);
-    // The quays' stone stands on the bed out from the bank.
-    for (const d of STORJ.docks) { const Q = d.quay; if (x > Q.x0 + 0.1 && x < Q.x1 - 0.1 && z > Q.z0 + 0.1 && z < Q.z1 - 0.1) return d.y - 0.6; }
-    // Off the cliffs the bed is deep at once, so any ship, the galleon too, can sail along under them.
-    if (wall <= 0) return SEA - STORJ.deep - 1;
-    let h = SEA + STORJ.cliff + Math.min(wall, 18) * 0.12 + STORJ.plain * smooth((wall - 4) / 30) + (noise(x * 0.05 + 3, z * 0.05 + 61) - 0.5) * 2 * STORJ.roll * smooth(wall / 12);
-    for (const m of STORJ.mountains) h = Math.max(h, massif(m, x, z));
-    const t = onTerrace(x, z);
-    if (t > 0) h += (SEA + 1.1 - 0.15 - h) * t;
-    const spur = onSpur(x, z);
-    if (spur.k > 0) h += (spur.y - h) * spur.k;
-    const way = storjWay(x, z);
-    if (way !== null) h = way - 0.3;
-    // The mountain paths: the ribbon at the path's height (a little under, for the blocks to round under it), a
-    // shoulder outside it cut lower so the ledge reads, and past each path's end the mountain left standing high.
-    for (const m of STORJ.mountains) {
-      const P = STORJ.path, p = pathAt(m, x, z, P.w + P.shoulder, P.end);
-      if (!p) continue;
-      if (p.t > 1) { if (Math.abs(p.off) < P.w + 0.5) h = Math.max(h, p.y + 4); continue; }
-      if (Math.abs(p.off) <= P.w) h = p.y - 0.3;
-      else if (p.off > 0) h = Math.min(h, p.y - 0.3 - (p.off - P.w) * 1.2);
-    }
-    const notch = caveNotch(x, z);
-    return notch !== null ? notch - 0.3 : h;
-  };
-  // The caves along the paths: [x, z, y, yaw] at each one's mouth, on the path's uphill side facing out.
-  STORJ.caveAt = [];
-  // Their names, in `caveAt`'s order: up the north mountain's path Dice then Entropy, up the south's Seed then
-  // Derivation (keep-halls-layout.js `ICE_CAVES`).
-  STORJ.caveNames = ["Dice", "Entropy", "Seed", "Derivation"];
-  // One at the path's very end is set back `caveBack` metres along it, so its doorway and the way up to it stand
-  // clear of the rock across the path's end.
-  for (const m of STORJ.mountains) for (const at of STORJ.caves) {
-    const t = Math.min(at, 1 - STORJ.caveBack / (STORJ.path.turns * Math.PI * 2 * pathPoint(m, 1).d)), p = pathPoint(m, t), d = p.d - STORJ.path.w - 0.4;
-    STORJ.caveAt.push({ x: m.x + Math.cos(p.a) * d, z: m.z + Math.sin(p.a) * d, y: p.y, yaw: Math.atan2(Math.cos(p.a), Math.sin(p.a)) });
   }
-  // The great stone knights on the headlands either side of each mouth, facing out to sea: each `r` round its middle
-  // in a flier's way up to `top`.
-  STORJ.statues = [[-796, -117], [-799, 17]].flatMap(([x, z]) => [{ x, z, yaw: Math.PI / 2 }, { x: storjMirror(x), z, yaw: -Math.PI / 2 }]).map((st) => ({ ...st, r: 8, scale: 12.5 }));
-  /** The house (x, z) is in, grown by `r`, or null. */
-  const storjHouse = (x, z, r = 0) => {
-    if (Math.abs(x - STORJ.x) > STORJ.terrace.half + 2) return null;
-    for (const h of STORJ.houses) if (Math.abs(x - h.x) < h.hx + r && Math.abs(z - h.z) < h.hz + r) return h;
-    return null;
+  FERRY.storj = { x: STORJ.dock.quay.x1 + 1.15, z: STORJ.z, deck: STORJ.dock.y, walkX: STORJ.dock.quay.x1 - 1.2, side: 1 };
+  /** How far (x, z) lies inland of Cold Storj's shore, negative out at sea; straight along the quay's landward face, the
+   *  quay standing out in the water. */
+  const storjCoast = (x, z) => {
+    const S = STORJ, dz = Math.abs(z - S.z), c = S.r - Math.hypot(x - S.x, z - S.z) + (noise(x * 0.045 + 71, z * 0.045 + 3) - 0.5) * 2 * S.wobble;
+    if (x < S.x || dz > 30) return c;
+    const k = 1 - smooth((dz - 22) / 8);
+    return c + (S.dock.quay.x0 - x - c) * k;
   };
+  /** Whether (x, z) is Cold Storj's land. */
+  const storjLand = (x, z) => x < STORJ.east + 2 && x > STORJ.west && storjCoast(x, z) > 0;
+  /** Whether (x, z) is under the arch of the tunnel's mouth, and how high the arch's underside stands over its floor at z. */
+  const inStorjMouth = (x, z) => { const M = STORJ.mouth; return x > M.x - M.deep && x <= M.x + STORJ.gate.front + 0.1 && Math.abs(z - M.z) < M.half; };
+  /** Whether (x, z) is in the stone of the mouth's gate, either side of its passage. */
+  const storjGate = (x, z) => { const M = STORJ.mouth, G = STORJ.gate, dz = Math.abs(z - M.z); return x > M.x - G.back - 0.3 && x < M.x + G.front + 0.6 && dz < M.half + G.wing + 0.3 && dz >= M.half; };
+  const storjArch = (z) => { const M = STORJ.mouth, k = clamp01(Math.abs(z - M.z) / M.half); return M.spring + M.rise * Math.sqrt(1 - k * k); };
+  /** How high the door's arch stands over the floor at z (`STORJ.door`). */
+  const storjDoorArch = (z) => { const D = STORJ.door, k = clamp01(Math.abs(z - STORJ.mouth.z) / D.half); return D.spring + D.rise * Math.sqrt(1 - k * k); };
+  /** Whether (x, z) is in the passage behind the door's face: in its arch (1), in its stone (-1), or neither (0). */
+  const storjDoorAt = (x, z) => !inStorjMouth(x, z) || x >= STORJ.door.x + 0.3 ? 0 : Math.abs(z - STORJ.mouth.z) < STORJ.door.half ? 1 : -1;
+  /** The top of the ice the mouth's model carries over the arch at (x, z), or null off it. */
+  const storjSlotTop = (x, z) => inStorjMouth(x, z) ? STORJ.wall.top : null;
+  /** Which of Cold Storj's caves a walker at (x, z) has gone in under the mouth of far enough to go underground (its
+   *  only one, 0), or -1. */
+  const storjCaveAt = (x, z) => { const M = STORJ.mouth; return x < M.x - M.ice && x > M.x - M.deep && Math.abs(z - M.z) < M.go ? 0 : -1; };
+  // The mountain's shoulders, made once below and found by the square of the grid `SPIKE_CELL` across they reach into.
+  STORJ.spikes = [];
+  const SPIKE_CELL = 40, spikeCells = new Map(), spikeKey = (cx, cz) => (cx + 128) * 512 + cz + 256;
+  /** The mountain's own height over (x, z), absolute, or -Infinity off it: the peak, its shoulders and the sheer
+   *  wall the mouth is cut into, with a forecourt cut back to the plateau before it. */
+  const storjSpires = (x, z) => {
+    let h = -Infinity;
+    const list = spikeCells.get(spikeKey(Math.floor(x / SPIKE_CELL), Math.floor(z / SPIKE_CELL)));
+    if (list) for (let i = 0; i < list.length; i++) {
+      const s = STORJ.spikes[list[i]], dx = x - s.x, dz = z - s.z, e = Math.hypot(dx, dz);
+      if (e >= s.reach) continue;
+      const a = Math.atan2(dz, dx), f = s.foot * (1 + 0.22 * Math.sin(5 * a + s.seed) + 0.12 * Math.sin(9 * a - 2 * s.seed));
+      if (e < f) h = Math.max(h, s.top * Math.pow(1 - e / f, s.curve));
+    }
+    const P = STORJ.peak, e = Math.hypot(x - P.x, z - P.z);
+    if (e < P.foot * 1.3) {
+      const a = Math.atan2(z - P.z, x - P.x), f = P.foot * (1 + 0.18 * Math.sin(4 * a + 1.3) + 0.1 * Math.sin(11 * a));
+      if (e < f) h = Math.max(h, P.top * Math.pow(1 - e / f, P.curve));
+    }
+    // In front of the wall the mountain is cut back to the plateau, a forecourt before its sheer face.
+    const W = STORJ.wall, dz = Math.abs(z - STORJ.z);
+    if (h > 0 && x > W.x && dz < W.half + 18) h *= 1 - smooth(x - W.x) * (1 - smooth((dz - W.half) / 18));
+    if (x < W.x && x > W.x - W.back - 12 && dz < W.half + 18) h = Math.max(h, W.top * smooth((W.x - x) / 5) * (1 - smooth((W.x - W.back - x) / 12)) * (1 - smooth((dz - W.half) / 18)));
+    return h <= 0.05 ? -Infinity : h + (noise(x * 0.21 + 33, z * 0.21 + 9) - 0.5) * 2 * STORJ.jag * clamp01(h / 14);
+  };
+  /** Cold Storj's own ground: Portal Island's, larger (its plateau, hummocks round it, the beach and the sea bed),
+   *  the sea deep off the quay, the mountain on it, the quay, the mouth's floor and the ramp down from the plateau. */
+  const storjHeight = (x, z) => {
+    const S = STORJ, D = S.dock, Q = D.quay;
+    if (x > S.harbour.x1 || x < S.west - 20 || Math.abs(z - S.z) > S.r + 40) return -Infinity;
+    // The quay's stone stands on the bed out from the shore.
+    if (x > Q.x0 + 0.1 && x < Q.x1 - 0.1 && z > Q.z0 + 0.1 && z < Q.z1 - 0.1) return D.y - 0.6;
+    if (inStorjMouth(x, z)) return S.mouth.y - 0.3;
+    const c = storjCoast(x, z), d = Math.hypot(x - S.x, z - S.z);
+    let h;
+    if (c < 0) h = SEA + 0.4 + c * ISLAND.bed;
+    else {
+      h = d < S.plateau ? 0 : smooth((d - S.plateau) / 7) * (1.4 + 2.2 * noise(x * 0.09 + 9, z * 0.09 + 1));
+      h = Math.min(h, SEA + 0.4 + c * S.beach * (0.8 + 0.4 * noise(x * 0.07 + 2, z * 0.07 + 7)));
+      h = Math.max(h, storjSpires(x, z));
+    }
+    // Under the bridge the ground is cut down below its deck, banked up either side, so it never stands over the road.
+    { const B = S.bridge, u = B.at.x - x, v = Math.abs(B.at.z - z);
+      if (u < 0 && u > B.z1 && v < B.halfW + 8) h = Math.min(h, spanY(B, u) - 0.2 + Math.max(0, v - B.halfW - 0.5)); }
+    // Off the quay's face the sea is deep at once.
+    const H = S.harbour, dz = Math.abs(z - S.z);
+    if (x > Q.x1 - 0.5 && x < H.x1 && dz < H.half + H.fade) {
+      const deep = SEA - S.deep - 1, k = (1 - smooth((dz - H.half) / H.fade)) * (1 - smooth((x - H.x1 + 10) / 10));
+      if (deep < h) h += (deep - h) * k;
+    }
+    return h;
+  };
+  /** The walked height at (x, z), or null off it: the mouth's floor. */
+  const storjPath = (x, z) => inStorjMouth(x, z) ? STORJ.mouth.y : null;
+  // Its bridge and side stairs underfoot and in the air, in the bridge's frame (`storjArm`); each answers null, 0 or
+  // false away from them.
+  const ARM = { u: 0, v: 0 };
+  /** (x, z) in the bridge's frame, or null away from it and its stairs. */
+  const storjArm = (x, z) => {
+    const B = STORJ.bridge, St = STORJ.steps;
+    ARM.u = B.at.x - x; ARM.v = B.at.z - z;
+    return ARM.u <= B.z0 + 1 && ARM.u >= B.z1 - 1 && Math.abs(ARM.v) <= B.halfW + St.n * St.tread + 1.5 ? ARM : null;
+  };
+  /** The side stairs at `u` along the bridge, `d` out from its middle line: the tread's top there, null off them. */
+  const storjTread = (u, d) => {
+    const B = STORJ.bridge, St = STORJ.steps, out = d - B.halfW;
+    if (Math.abs(u - St.u) >= St.half || out <= 0 || out >= St.n * St.tread) return null;
+    return spanY(B, St.u) * (1 - Math.min(St.n, Math.ceil(out / St.tread)) / St.n);
+  };
+  /** Whether (u, d) grown by `r` is in a side stair's walls: their top, or null off them. */
+  const storjStairWall = (u, d, r) => {
+    const B = STORJ.bridge, St = STORJ.steps, out = d - B.halfW, du = Math.abs(u - St.u);
+    if (du < St.half - r || du > St.half + 0.62 + r || out <= -r || out >= St.n * St.tread + r) return null;
+    return spanY(B, St.u) * (1 - Math.min(St.n, Math.max(1, Math.ceil(out / St.tread))) / St.n) + B.rail;
+  };
+  const storjSupport = (x, z, feet) => {
+    const top = storjBigDie(x, z, 0);
+    if (top) return feet >= top - STEP ? top : null;
+    if (x > STORJ.dock.quay.x1 || x < STORJ.mouth.x) return null;
+    const A = storjArm(x, z);
+    if (!A) return null;
+    const b = spanSupport(STORJ.bridge, A.v, A.u, feet);
+    if (b !== null) return b;
+    const t = storjTread(A.u, Math.abs(A.v));
+    return t !== null && feet >= t - STEP ? t : null;
+  };
+  /** A step on foot to (x, z) on the bridge or its stairs: 1 to take it, -1 to refuse it, 0 where they have no say. */
+  /** The top of the die of the wall round the plateau a body `r` across at (x, z) is in, or 0 in none: off the ring's
+   *  band at once, else in the frame of the slots either side of its bearing. */
+  const storjBigDie = (x, z, r) => {
+    const K = STORJ.bigDice, h = K.size / 2 + r, dx = x - STORJ.x, dz = z - STORJ.z, d = Math.hypot(dx, dz);
+    if (Math.abs(d - K.R) > h * 1.5) return false;
+    const at = Math.round(Math.atan2(dz, dx) / (2 * Math.PI) * K.n);
+    for (let k = at - 1; k <= at + 1; k++) {
+      const die = K.slots[((k % K.n) + K.n) % K.n];
+      if (!die) continue;
+      const c = Math.cos(die.yaw), s = Math.sin(die.yaw), ex = x - die.x, ez = z - die.z;
+      if (Math.abs(ex * c - ez * s) < h && Math.abs(ex * s + ez * c) < h) return die.top;
+    }
+    return 0;
+  };
+  const storjWalk = (x, z, feet, r) => {
+    const die = storjBigDie(x, z, r);
+    if (die && feet < die) return -1;
+    if (x > STORJ.dock.quay.x1 || x < STORJ.mouth.x) return 0;
+    const A = storjArm(x, z);
+    if (!A) return 0;
+    const b = spanWalk(STORJ.bridge, A.v, A.u, feet, r);
+    if (b !== 0) return b;
+    const d = Math.abs(A.v), wall = storjStairWall(A.u, d, r);
+    if (wall !== null && wall > feet + STEP) return -1;
+    const t = storjTread(A.u, d);
+    if (t === null) return 0;
+    return t <= feet + STEP && t >= feet - DROP ? 1 : -1;
+  };
+  /** Whether a body in the air at `y` meets the bridge or its stairs at (x, z). */
+  const storjFly = (x, z, y, r) => {
+    const die = storjBigDie(x, z, r);
+    if (die && y < die) return true;
+    if (x > STORJ.dock.quay.x1 || x < STORJ.mouth.x) return false;
+    const A = storjArm(x, z);
+    if (!A) return false;
+    if (spanFly(STORJ.bridge, A.v, A.u, y, r)) return true;
+    const d = Math.abs(A.v), wall = storjStairWall(A.u, d, r);
+    if (wall !== null && y < wall - 1e-3) return true;
+    const t = storjTread(A.u, d);
+    return t !== null && y < t - 1e-3;
+  };
+  /** Whether the point (x, y, z) lies in the bridge's stone. */
+  const storjHit = (x, y, z) => { const die = storjBigDie(x, z, 0); if (die && y < die) return true; if (x > STORJ.dock.quay.x1 || x < STORJ.mouth.x) return false; const A = storjArm(x, z); return !!A && spanHit(STORJ.bridge, A.v, y, A.u); };
+  /** Whether a walker at (x, z) would climb the mountain: it is flown to, never walked up (the way in under the arch
+   *  excepted, but for the stone of its door either side of the door's arch). */
+  const storjClimb = (x, z) => x < STORJ.wall.x + 40 && x > STORJ.west && (inStorjMouth(x, z) ? storjDoorAt(x, z) < 0 : storjGate(x, z) || storjSpires(x, z) > STORJ.mouth.y + 1.5);
+  // The shoulders. A seeded draw of its own (the Worker reads this layout too): round the peak, each kept on the
+  // plateau, under the peak's own crown and out of the mouth's face.
+  {
+    let seed = 9157;
+    const rand = () => { seed = (seed + 0x6d2b79f5) | 0; let t = Math.imul(seed ^ (seed >>> 15), 1 | seed); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
+    const S = STORJ, P = S.peak;
+    for (let k = 0; k < 16; k++) {
+      const a = k / 16 * Math.PI * 2 + (rand() - 0.5) * 0.3, r = 18 + rand() * 26, x = P.x + Math.cos(a) * r, z = P.z + Math.sin(a) * r, foot = 9 + rand() * 11;
+      if (Math.cos(a) > 0.5 && Math.abs(z - S.z) < S.wall.half + foot) continue;
+      if (Math.hypot(x - S.x, z - S.z) > P.spread - foot * 0.6) continue;
+      const cone = P.top * Math.pow(Math.max(0, 1 - r / P.foot), P.curve);
+      S.spikes.push({ x, z, top: Math.min(P.top * 0.8, cone + 8 + rand() * 14), foot, curve: 1.5 + rand() * 0.4, seed: rand() * 6.283, reach: foot * 1.35 });
+    }
+    S.spikes.forEach((s, i) => {
+      for (let cx = Math.floor((s.x - s.reach) / SPIKE_CELL); cx <= Math.floor((s.x + s.reach) / SPIKE_CELL); cx++) for (let cz = Math.floor((s.z - s.reach) / SPIKE_CELL); cz <= Math.floor((s.z + s.reach) / SPIKE_CELL); cz++) {
+        const key = spikeKey(cx, cz);
+        if (!spikeCells.has(key)) spikeCells.set(key, []);
+        spikeCells.get(key).push(i);
+      }
+    });
+  }
   /** The ground's height, before the terrain rounds it to its blocks: level where a traveller walks, hills rising away
    *  from it to the castle island's shore and its cliff, cut back under the stair, the moat dug out round the castle;
    *  and the islet across the water. */
@@ -1597,19 +1646,6 @@
         S.foes.goblins.push({ x, z, y, yaw: Math.atan2(nx - x, nz - z), patrol, aggro: 18, leash: 60 });
       }
     }
-    // Cold Storj's: up both sides of each way from a dock to its mountain, and along the downhill edge of each mountain path,
-    // with one either side of every cave's mouth.
-    {
-      const S = STORJ;
-      for (const p of S.spurs) { const len = Math.hypot(p.bx - p.ax, p.bz - p.az), n = Math.floor(len / 7); for (let k = 1; k < n; k++) { const t = k / n, nx = -(p.bz - p.az) / len, nz = (p.bx - p.ax) / len; for (const sg of [-1, 1]) ISLET_TORCHES.push([p.ax + (p.bx - p.ax) * t + nx * sg * 3.6, p.az + (p.bz - p.az) * t + nz * sg * 3.6, p.ay + (p.by - p.ay) * t]); } }
-      for (const m of S.mountains) {
-        const len = S.path.turns * Math.PI * 2 * (pathPoint(m, 0).d + pathPoint(m, 1).d) / 2, n = Math.round(len / 15);
-        for (let k = 1; k <= n; k++) { const p = pathPoint(m, k / n), d = p.d + S.path.w - 0.5; ISLET_TORCHES.push([m.x + Math.cos(p.a) * d, m.z + Math.sin(p.a) * d, p.y]); }
-      }
-      for (const c of S.caveAt) for (const sg of [-1, 1]) { const ax = Math.cos(c.yaw) * sg * 3.1, az = -Math.sin(c.yaw) * sg * 3.1; ISLET_TORCHES.push([c.x + ax + Math.sin(c.yaw) * 0.9, c.z + az + Math.cos(c.yaw) * 0.9, c.y]); }
-      // Before each house, between it and the boardwalk.
-      for (const h of S.houses) for (const sg of [-1, 1]) ISLET_TORCHES.push([h.x + sg * (h.hx + 1.2), h.z + (h.z > S.z ? -1 : 1) * (h.hz - 0.5), h.y]);
-    }
     for (const [x, z] of ISLET_TORCHES) BLOCKS.push([x, z, 0.22]);
     for (const s of [-1, 1]) LANTERNS.push([s * (QUAY.halfW - 0.3), QUAY.z1 - 0.4, "pier", 0, QUAY.y]);
     for (const z of [STAIRS.b0 - 1, STAIRS.z0 + 0.4]) for (const s of [-1, 1]) LANTERNS.push([s * (STAIRS.halfW - 0.25), z, "pier", 0, stairsAt(0, z)]);
@@ -1628,11 +1664,12 @@
       for (const s of [-1, 1]) { const [x, z] = at(D.at + 0.6, s * (OUTPOST.bridge.halfW + 1.2)); LANTERNS.push([x, z, "post", turn, D.y]); }
       for (const s of [-1, 1]) { const [x, z] = at(D.at + D.w + D.pier.len - 0.5, s * (D.pier.half - 0.35)); LANTERNS.push([x, z, "post", turn, D.y]); }
     }
-    // And Cold Storj's: two posts on its quay's landward edge, their arms out over the quay.
-    for (const d of STORJ.docks) {
-      const land = d.face > 0 ? d.quay.z0 + 0.6 : d.quay.z1 - 0.6, turn = d.face > 0 ? 0 : Math.PI;
-      for (const s of [-1, 1]) LANTERNS.push([STORJ.x + s * 8.5, land, "post", turn, d.y]);
-      for (const b of d.boardwalk) for (const k of [0.3, 0.75]) LANTERNS.push([b.x0 + (b.x1 - b.x0) * k, land, "post", turn, d.y]);
+    // And Cold Storj's: either side of its bridge's foot on the quay, their arms over the bridge, and either side of
+    // the foot of each of its side stairs, their arms over the stair.
+    {
+      const B = STORJ.bridge, St = STORJ.steps, foot = B.halfW + St.n * St.tread + 0.6;
+      for (const s of [-1, 1]) LANTERNS.push([B.at.x - B.z1 + 0.6, B.at.z + s * (B.halfW + 1.2), "post", -Math.PI / 2, STORJ.dock.y]);
+      for (const s of [-1, 1]) for (const e of [-1, 1]) LANTERNS.push([B.at.x - St.u - e * (St.half + 1), B.at.z + s * foot, "post", e * Math.PI / 2, storjHeight(B.at.x - St.u - e * (St.half + 1), B.at.z + s * foot)]);
     }
     // A standing banner either side of the top of the islet's path down to the dock, facing the arch, its arm reaching
     // out away from the path.
@@ -1664,19 +1701,17 @@
   /** The top of the land at (x, z): the terrain's blocks, or, where the volcano's cone stands over their cap, the top
    *  of the cone's own block there. */
   const landTop = (x, z) => {
-    // Cold Storj's mountain paths: their own smooth height, over the blocks cut under them.
-    if (x < STORJ.east) { const path = storjPath(x, z); if (path !== null) return path; }
+    // Cold Storj is a smooth mesh over blocks of sea bed alone: the mouth's floor and its own ground.
+    if (x < STORJ.east && x > STORJ.west) {
+      const path = storjPath(x, z);
+      if (path !== null) return path;
+      if (storjCoast(x, z) > 0) return storjHeight(x, z);
+    }
     const top = terrainTop(x, z);
     if (top < BOUNDS.high) return top;
-    // Over the cap on Cold Storj, its mountain's own block there.
-    if (x < STORJ.east) {
-      const u = STORJ.unit, cx = (Math.floor(x / u) + 0.5) * u, cz = (Math.floor(z / u) + 0.5) * u, h = storjHeight(cx, cz);
-      return h >= BOUNDS.high - 1 ? Math.round(h) : top;
-    }
     const G = VOLCANO.cone.grid, u = VOLCANO.cone.unit, h = volcanoHeight(G.x0 + (Math.floor((x - G.x0) / u) + 0.5) * u, G.z0 + (Math.floor((z - G.z0) / u) + 0.5) * u);
     return h >= VOLCANO.cone.base ? Math.round(h) : top;
   };
-  for (const st of STORJ.statues) { st.y = terrainTop(st.x, st.z) + 1.6; st.top = st.y + 3.2 * st.scale; }
   /** Whether a body with its feet at `feet` stands in lava at (x, z): a stream's channel, or the crater's lake. */
   const lavaAt = (x, z, feet) => {
     if (x < VOLCANO.x - VOLCANO.r - 2) return false;
@@ -1684,14 +1719,13 @@
     return s !== 0 && !seaAt(x, z) && feet < landTop(x, z) + 0.6;
   };
   /** Which cave a walker at (x, z) has gone in under the mouth of far enough to go underground (`cave` under the
-   *  volcano, `shards` under Shards' lintel, `storj-<i>` into one of Cold Storj's), or null. */
+   *  volcano, `shards` under Shards' lintel, `storj-0` down into Cold Storj), or null. */
   const caveAt = (x, z) => {
     if (x > VOLCANO.mouth.enter && inVolcanoMouth(x, z)) return "cave";
     if (x > SHARDS.mouth.enter && inShardsNotch(x, z)) return "shards";
-    if (x < STORJ.east) { const i = storjCaveAt(x, z); if (i >= 0) return STORJ_CAVE_IDS[i]; }
+    if (x < STORJ.east && storjCaveAt(x, z) === 0) return "storj-0";
     return null;
   };
-  const STORJ_CAVE_IDS = STORJ.caveNames.map((_, i) => `storj-${i}`);
   /** The underside of the cave mouth's arch over (x, z), where the cone stands over it, or Infinity. */
   const mouthArch = (x, z) => {
     if (!inVolcanoMouth(x, z)) return Infinity;
@@ -1923,7 +1957,7 @@
   };
   /** Whether the point (x, y, z) lies in either way's stone or in a hall, for whatever flies into them. */
   const westHit = (x, y, z) => {
-    if (bigBtcHit(x, y, z) || outpostHit(x, y, z)) return true;
+    if (bigBtcHit(x, y, z) || outpostHit(x, y, z) || storjHit(x, y, z)) return true;
     const B = WEST_BRIDGE, fx = fold(x);
     if (fx <= B.x0 && fx >= WEST_STAIR.x1 && Math.abs(z - B.z) <= B.halfW && y <= wayY(fx) && y >= bridgeSoffit(fx)) return true;
     const h = hallAt(x, z, HALL.over);
@@ -1943,7 +1977,7 @@
     for (const d of [SHARDS.dock.quay, SHARDS.dock.pier]) DECKS.push({ ...d, y: SHARDS.dock.y });
     for (const d of OUTPOST.decks) DECKS.push({ ...d, y: OUTPOST.dock.y });
     for (const d of FAR_PLANKS) DECKS.push({ y: DOCK.y, ...d });
-    for (const k of STORJ.docks) for (const d of [k.quay, k.pier, ...k.boardwalk]) DECKS.push({ ...d, y: k.y });
+    DECKS.push({ ...STORJ.dock.quay, y: STORJ.dock.y });
   }
   /** The deck of the shipyard or the Armory under (x, z), each grown by `pad`, or null off them all. */
   const shipyardDeck = (x, z, pad = 0) => {
@@ -2085,14 +2119,16 @@
   // And the Armory's two at the ends of its piers, standing in the water on the quay's level, their ladders onto the
   // piers' ends (`deck`) and their open quarters out to sea.
   for (const a of ARMORY.turrets) TURRETS.push({ x: a.x, z: a.z, y: ARMORY.y, r: TURRET.r, top: ARMORY.y + TURRET.rise, yaw: a.yaw, deck: true });
-  // Cold Storj's turrets, down both sides of its fjord on the cliffs' tops, each looking across the water.
-  STORJ.turrets = [];
-  for (const i of [1, 2, 3, 5, 6, 7]) for (const s of [-1, 1]) {
-    const [ax, az] = STORJ.fjord.pts[i], [bx, bz] = STORJ.fjord.pts[i + 1], len = Math.hypot(bx - ax, bz - az), nx = -(bz - az) / len, nz = (bx - ax) / len;
-    const x = ax + (bx - ax) * 0.5 + nx * s * (STORJ.fjord.half + 10), z = az + (bz - az) * 0.5 + nz * s * (STORJ.fjord.half + 10), y = terrainTop(x, z);
-    STORJ.turrets.push({ x, z, y, r: TURRET.r, rise: TURRET.rise * 3, top: y + TURRET.rise * 3, yaw: Math.atan2(-nx * s, -nz * s), ledge: false, red: true, storj: true });
+  // Cold Storj's wall of dice, each sat on the lowest of its own ground.
+  for (const d of STORJ.bigDice.list) {
+    const K = STORJ.bigDice, h = K.size / 2, c = Math.cos(d.yaw), s = Math.sin(d.yaw);
+    let lo = 0;
+    for (const [a, b] of [[-h, -h], [h, -h], [h, h], [-h, h]]) lo = Math.min(lo, storjHeight(d.x + a * c + b * s, d.z - a * s + b * c));
+    d.y = lo - K.sink + h; d.top = d.y + h + (d.stack ? K.size : 0);
   }
-  const DRUMS = [...TURRETS, ...VOLCANO.wall.turrets, ...STORJ.turrets];
+  // And Cold Storj's ring of them, whose guns fire on their own at raiders and BIG BTC's ships (`guard`).
+  for (const a of STORJ.turrets) { const y = terrainTop(a.x, a.z); TURRETS.push({ x: a.x, z: a.z, y, r: TURRET.r, top: y + TURRET.rise * STORJ.turretTall, yaw: a.yaw, guard: true }); }
+  const DRUMS = [...TURRETS, ...VOLCANO.wall.turrets];
   // Each drum's turn, for the tests in its own frame (its ladder on its -z, its open quarter toward its +z).
   for (const t of DRUMS) { t.cy = Math.cos(t.yaw || 0); t.sy = Math.sin(t.yaw || 0); }
   /** (x, z) in the turret `t`'s own frame, into `TURRET_AT`: `x` across it and `z` out toward its open quarter. */
@@ -2150,6 +2186,8 @@
     if (gallery) return gallery.floor;
     const outpost = outpostSupport(x, z, feet);
     if (outpost !== null) return outpost;
+    const storj = storjSupport(x, z, feet);
+    if (storj !== null) return storj;
     if (inWard(x, z)) {
       if (inKeep(x, z)) { const level = arcadeAt(feet); if (level) return level.floor; }
       const top = wardTop(x, z);
@@ -2163,8 +2201,8 @@
     if (hall && feet >= hallRoof(hall, x, z) - STEP) return hallRoof(hall, x, z);
     const deck = deckAt(x, z);
     if (deck !== null) return deck;
-    const house = storjHouse(x, z);
-    if (house && feet >= house.top - STEP) return house.top;
+    // Over Cold Storj's mouth, the top of the ice its arch carries.
+    if (x < STORJ.east) { const slot = storjSlotTop(x, z); if (slot !== null && feet >= slot - STEP) return slot; }
     const wall = parapetAt(x, z);
     if (wall !== null) return feet >= wall - STEP ? wall : stairsAt(x, z);
     if (stairsAt(x, z) !== null) return stairsAt(x, z);
@@ -2216,6 +2254,9 @@
     // Outpost Island's bridges, walls, towers and keep.
     const outpost = outpostWalk(bx, bz, feet, r);
     if (outpost !== 0) return outpost > 0;
+    // Cold Storj's bridge and its side stairs.
+    const storj = storjWalk(bx, bz, feet, r);
+    if (storj !== 0) return storj > 0;
     // Out of the west or east gate: along the bridge and down its stair between their parapets, or under its arches.
     const west = westWalk(bx, bz, feet, r);
     if (west !== 0) return west > 0;
@@ -2225,11 +2266,6 @@
     // A hall's walls, under its eaves.
     const hall = hallAt(bx, bz, r);
     if (hall && feet < SHIPYARD.y + hall.eaves && hallWall(hall, bx, bz, r)) return false;
-    // Cold Storj: its houses' walls, and its ice wall but for the tunnel into it; nothing goes behind the wall.
-    if (bx < STORJ.east) {
-      const house = storjHouse(bx, bz, r);
-      if (house && feet < house.top - STEP) return false;
-    }
     if (feet < LOW) {
       if (inWard(bx, bz, r)) return standable(bx, bz, r);
       for (let i = 0; i < BLOCKS.length; i++) if (Math.hypot(bx - BLOCKS[i][0], bz - BLOCKS[i][1]) < BLOCKS[i][2] + r) return false;
@@ -2251,6 +2287,8 @@
     const wall = parapetAt(bx, bz, r);
     if (wall !== null && wall > feet + STEP) return false;
     if (waterAt(bx, bz) !== null) return false;
+    // Cold Storj's mountain is flown to, never climbed.
+    if (storjClimb(bx, bz)) return false;
     const g = supportAt(bx, bz, feet);
     return g <= feet + STEP && g >= feet - DROP;
   };
@@ -2267,17 +2305,14 @@
       if (d - r >= gallery.r + 0.45) return true;
       return d + r <= gallery.inner || Math.abs(galleryAngle(gallery, bx, bz)) < GALLERY.open - r / Math.max(d, 1);
     }
-    if (westFly(bx, bz, y, r) || hallFly(bx, bz, y, r) || bigBtcFly(bx, bz, y, r) || outpostFly(bx, bz, y, r)) return false;
+    if (westFly(bx, bz, y, r) || hallFly(bx, bz, y, r) || bigBtcFly(bx, bz, y, r) || outpostFly(bx, bz, y, r) || storjFly(bx, bz, y, r)) return false;
     // FUD Island is a wall to a flier at any height: its skull and mountain are nowhere to land, and the channel in
     // through its mouth is open only under the palate.
     if (bz < FUD.face + 12 && (fudSolid(bx, bz, r) || (y > SEA + FUD.channel.top && fudChannel(bx, bz, -r - 1)))) return false;
-    // Cold Storj is come to by its fjord alone: none flies onto it from the open sea, only from its own land or water.
-    if (bx < STORJ.east + 12) {
-      if (storjLand(bx, bz) && !storjLand(ax, az) && !storjInner(ax, az)) return false;
-      for (const st of STORJ.statues) if (y < st.top && Math.hypot(bx - st.x, bz - st.z) < st.r + r) return false;
-      const house = storjHouse(bx, bz, r);
-      if (house && y < house.top - 1e-3) return false;
-    }
+    // Under Cold Storj's arch, nothing rises into the stone and ice it carries, nor flies through its gate's face.
+    if (inStorjMouth(bx, bz) && y > STORJ.mouth.y + storjArch(bz) - HEAD && y < STORJ.wall.top) return false;
+    { const door = storjDoorAt(bx, bz); if (door < 0 || (door > 0 && y > STORJ.mouth.y + storjDoorArch(bz) - HEAD)) return false; }
+    if (storjGate(bx, bz) && y < STORJ.gate.top + STORJ.gate.merlon) return false;
     if (inWard(bx, bz, r)) {
       // Round the keep's balconies: under their decks, over their parapets, and on them clear of the keep's face.
       const kd = Math.hypot(bx - KEEP.x, bz - KEEP.z);
@@ -2307,8 +2342,8 @@
     return true;
   };
 
-  BL.keepLayout = { dockDist, GALLERY, GALLERIES, galleryAt, galleryAir, galleryExit, galleryAngle, wellAt, wellPlace, TURRET, TURRETS, LADDERS, turretAt, turretDeck, LANE, CANDLES, EDGE, inLane, BANNERS, CZ, CASTLE, KEEP, BALCONY, TORCHES, HUNG, balconyAt, balconyClear, balconyBlocks, inKeep, archTop, arcadeTop, arcadeAt, arcadeClear, MOAT, GATE, YARD, TOWER_DOORS, inYard, LEAF, ABUTMENT, COURT, STAIRS, QUAY, ISLET, DOCK, ISLET_PATH, FERRY, LONGSHIP, longshipHalf, longshipSheer, SHIP, SHIPS, INSTANCES, PARKED, makeInstance, shipHalf, shipTop, shipLevels, shipCeiling, inGunDeck, inHatch, hatchFloor, LEVELS, hullClear, navigable, ARCH, ARRIVE, CITADEL_ARCH, CITADEL_ARRIVE, archCross, STATUES, KNIGHT, GUARDS, CRYSTAL, LEVEL_SIGN, BOUNDS, TERRAIN, BLOCKS, LANTERNS, ISLET_TORCHES,
+  BL.keepLayout = { dockDist, GALLERY, GALLERIES, galleryAt, galleryAir, galleryExit, galleryAngle, wellAt, wellPlace, TURRET, TURRETS, LADDERS, turretAt, turretDeck, LANE, CANDLES, EDGE, inLane, BANNERS, CZ, CASTLE, KEEP, BALCONY, TORCHES, HUNG, balconyAt, balconyClear, balconyBlocks, inKeep, archTop, arcadeTop, arcadeAt, arcadeClear, MOAT, GATE, YARD, TOWER_DOORS, inYard, LEAF, ABUTMENT, COURT, STAIRS, QUAY, ISLET, DOCK, ISLET_PATH, FERRY, LONGSHIP, longshipHalf, deckHeight, longshipSheer, SHIP, SHIPS, INSTANCES, PARKED, makeInstance, shipHalf, shipTop, shipLevels, shipCeiling, inGunDeck, inHatch, hatchFloor, LEVELS, hullClear, navigable, ARCH, ARRIVE, CITADEL_ARCH, CITADEL_ARRIVE, archCross, STATUES, KNIGHT, GUARDS, CRYSTAL, LEVEL_SIGN, BOUNDS, TERRAIN, BLOCKS, LANTERNS, ISLET_TORCHES,
     SEA, ISLAND, STEP, LOW, TERRAIN_UNIT,
     wanderOut, inCourtyard, courtyardRoute, WEST, westArchTop, fold, ARMORY, SHIPWARS, WEST_BRIDGE, WEST_STAIR, bridgeY, bridgeSoffit, westStairY, wayY, westAt, westHit, SHIPYARD, HALL, HALLS, WRIGHT, hallAt, hallRoof, SEATS, GALLEON, galleonHalf, galleonTop, galleonSheer, shipyardDeck,
-    hash2, noise, smooth, moatDist, playDist, heightAt, standable, coastDist, isletDist, onIsletPath, stairsAt, deckAt, nearDock, parapetAt, seaAt, terrainTop, landTop, OUTPOST, OUTPOST_KEEP, outpostDist, outpostHeight, outpostArm, nearOutpost, outpostWall, outpostTowerTop, outpostKeepTop, spanY, spanSoffit, FUD, fudDist, fudPeak, fudSolid, fudChannel, fudHeight, fudMouth, SHARDS, shardsDist, shardsHeight, onShardsWay, shardsTrench, inShardsNotch, VOLCANO, volcanoDist, volcanoHeight, onVolcanoCourt, inVolcanoMouth, lavaStream, lavaAt, caveAt, mouthArch, bigBtcAt, bigBtcHit, bigBtcWalkY, bigBtcSoffit, wallPlace, STORJ, storjHeight, storjPath, onSpur, onTerrace, storjMirror, storjHouse, storjLand, storjInner, storjCoast, storjInlet, storjCaveAt, pathPoint, pathAt, massif, inWard, wardTop, waterAt, supportAt, inBounds, walkClear, flyClear };
+    hash2, noise, smooth, moatDist, playDist, heightAt, standable, coastDist, isletDist, onIsletPath, stairsAt, deckAt, nearDock, parapetAt, seaAt, terrainTop, landTop, OUTPOST, OUTPOST_KEEP, outpostDist, outpostHeight, outpostArm, nearOutpost, outpostWall, outpostTowerTop, outpostKeepTop, spanY, spanSoffit, FUD, fudDist, fudPeak, fudSolid, fudChannel, fudHeight, fudMouth, SHARDS, shardsDist, shardsHeight, onShardsWay, shardsTrench, inShardsNotch, VOLCANO, volcanoDist, volcanoHeight, onVolcanoCourt, inVolcanoMouth, lavaStream, lavaAt, caveAt, mouthArch, bigBtcAt, bigBtcHit, bigBtcWalkY, bigBtcSoffit, wallPlace, STORJ, storjHeight, storjPath, storjSpires, storjLand, storjCoast, storjCaveAt, inStorjMouth, storjArch, storjArm, storjTread, storjClimb, storjBigDie, storjGate, storjDoorArch, storjDoorAt, inWard, wardTop, waterAt, supportAt, inBounds, walkClear, flyClear };
 })();

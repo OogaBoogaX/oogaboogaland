@@ -388,7 +388,8 @@
         "fnbip",
         "pdubl22",
         "unclejim7",
-        "mikeinspace"
+        "mikeinspace",
+        "DickWhitmanBTC"
       ],
       "version": "9ab19128051a4ed1c2ebcefdd249576fd73953178000ab39e2b3c03b41b00bfb"
     },
@@ -418,7 +419,8 @@
         "dani69654",
         "doggyballs",
         "cypherboxllc",
-        "yuri-svb"
+        "yuri-svb",
+        "max-radin"
       ],
       "version": "c1f33358e2d6e46f38d78790eb340b02c910e79a8f63cb4e5a0547b550e630b7"
     },
@@ -430,10 +432,13 @@
         "shitnobi",
         "j25dunn",
         "hero-gamer",
+        "bitcoinubuntu",
         "beeforbacon",
         "fractalencrypt",
         "defenwycke",
-        "marc26z"
+        "marc26z",
+        "HomerHodl",
+        "cursoragent"
       ],
       "version": "133898a22d1a23e59a336ba390514cb1a326f20f277a762f3ff5314a38d8a36c"
     },
@@ -494,10 +499,12 @@
       "slot": "hair",
       "label": "Light brown cap of hair",
       "creators": [
+        "100megasats",
         "korg1970",
         "knorrium",
         "bortlesboat",
-        "payals"
+        "payals",
+        "LaptopsPlural"
       ],
       "version": "d226900fc498bb66cdb899b2e6d6f012506149979841676e71e5a5c7c8256189"
     },
@@ -581,6 +588,15 @@
         "NEEDcreations"
       ],
       "version": "51b619d2ababc113755e9e445e5cf0c1ef35db1b6187a58f8305f2de28ba7730"
+    },
+    {
+      "id": "eyes-07368014061e638c",
+      "slot": "eyes",
+      "label": "Teal eyes",
+      "creators": [
+        "Nobyar"
+      ],
+      "version": "07368014061e638cc02b3725131844372f765aebccd648bd75cdbbc12000283c"
     },
     {
       "id": "eyes-223f1b9e1f119d83",
@@ -785,7 +801,8 @@
         "fnbip",
         "pdubl22",
         "unclejim7",
-        "mikeinspace"
+        "mikeinspace",
+        "DickWhitmanBTC"
       ],
       "version": "4c68414c16b6c6f0e57350aee1dff448f1cf361b362650bef99cf658c1b76ec6"
     },
@@ -825,7 +842,8 @@
         "dani69654",
         "doggyballs",
         "cypherboxllc",
-        "yuri-svb"
+        "yuri-svb",
+        "max-radin"
       ],
       "version": "5230d6bb6ee2ac6625dc23edda28595d0f998a07740203221f0360de61f00c84"
     },
@@ -846,10 +864,13 @@
         "shitnobi",
         "j25dunn",
         "hero-gamer",
+        "bitcoinubuntu",
         "beeforbacon",
         "fractalencrypt",
         "defenwycke",
-        "marc26z"
+        "marc26z",
+        "HomerHodl",
+        "cursoragent"
       ],
       "version": "a15b866a96ee32537dfef808b31d7ce760384c434391a9341f3408e5b8dadab6"
     },
@@ -901,11 +922,13 @@
       "slot": "beard",
       "label": "Light brown beard",
       "creators": [
+        "100megasats",
         "Tmmmemcee",
         "korg1970",
         "knorrium",
         "bortlesboat",
-        "payals"
+        "payals",
+        "LaptopsPlural"
       ],
       "version": "043705e6b1b5bddc41b5a61792a31dfa78f860036bdc6c69dc9a5110e998b21f"
     },
@@ -1045,6 +1068,15 @@
         "RandyMcMillan"
       ],
       "version": "abd30424d896210659a0cf5c0e10c02a0cc33c082b06ef2f3aaca5bbcccb4157"
+    },
+    {
+      "id": "shirt-ae776f7b359b8e08",
+      "slot": "shirt",
+      "label": "Raybon's shirt",
+      "creators": [
+        "Nobyar"
+      ],
+      "version": "ae776f7b359b8e083d11f0574ac988112d432db627da3d09c76cbea0aeba6b27"
     },
     {
       "id": "shirt-c89e96b6e4e6d225",
@@ -1323,6 +1355,15 @@
         "ibrihamturay-coder"
       ],
       "version": "14364aa1b437721d82a7f50b1ac17f97760a221848d38fc6ce7b691036d2559f"
+    },
+    {
+      "id": "pants-d0579f5c0a8aeece",
+      "slot": "pants",
+      "label": "Raybon's pants",
+      "creators": [
+        "Nobyar"
+      ],
+      "version": "d0579f5c0a8aeecee8f9b085b505c97feffe64275218f5ec482822238e421ccc"
     },
     {
       "id": "pants-9f9cc3eb6f12b4ea",

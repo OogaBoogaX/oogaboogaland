@@ -14,6 +14,26 @@ export const hourOf = (date = new Date()) => date.toISOString().slice(0, 13);
 export const due = (state, now = new Date()) => state.lane === "daily" && state.entries.length > 0
   && (state.openedOn.length === 10 ? `${state.openedOn}T23` : state.openedOn) < hourOf(now);
 const reject = (reason) => { throw new CharacterRejection(reason); };
+// The cast through #1175, including Nobyar. The tree is cached by the GitHub client.
+// Later onboarding creates default files on rock, never new permission to host a design.
+export const HOSTED_CAST = "8d1ee3e1c97ffc552ddeb073b0cd0f8d529b2937";
+// FORMER keeps the first handle across successive account renames. These five
+// already had a different filename at the cutoff (migration 0029).
+const atCutoff = new Map([
+  ["Bitcoin-Bill", "Bitclank-Bill"], ["joecarlasare", "jcarlasare2186"], ["itsLiran", "LiranCohen"],
+  ["NickDaGreek", "nickdagreek1"], ["bc1gui", "ottoz0r"]
+]);
+const hostedName = (first) => atCutoff.get(first) || first;
+export const checkHosting = async (gh, row) => {
+  const { FORMER, formerOf } = globalThis.BL.contributorIdentities;
+  const login = (row.github || row.handle).toLowerCase(), first = formerOf(login);
+  // A login vacated by a rename cannot confer the same exception a second time.
+  const vacated = !first && Object.values(FORMER).some((name) => hostedName(name).toLowerCase() === login);
+  const cast = await gh.tree(HOSTED_CAST);
+  if (vacated || login !== row.handle.toLowerCase() || !cast.has(`src/characters/${first ? hostedName(first) : row.handle}.js`))
+    reject("New custom Oogas must be published from your own <login>/ooga-characters repository. See docs/make-your-ooga.md, section 10.");
+};
+
 export const isMaintainer = async (gh, login) => {
   const permission = await gh.api(`collaborators/${encodeURIComponent(login)}/permission`, "GET", undefined, true);
   return permission?.permission === "admin" || permission?.role_name === "maintain";
@@ -79,10 +99,6 @@ export const inspectSubmission = async (gh, submission, rock) => {
     const base = await gh.file(comparison.merge_base_commit.sha, file.filename);
     checkOwner(scanned.row, base ? declaredIdentity(base.source) : null, author, maintainer);
     const current = await gh.file(rock, file.filename);
-    // Nobody joins by pull request once the island takes anyone who signs in (docs/open-joining.md): the repository
-    // variable CHARACTER_OPEN_JOINING, set when production's OPEN_JOINING is. One already queued still lands.
-    if (process.env.CHARACTER_OPEN_JOINING === "true" && !base && !current && !maintainer && !submission.archived)
-      reject("You don't need a pull request to join any more. Sign in with GitHub at https://oogabooga.land and your Ooga is there. To give it your own look, publish it from your own ooga-characters repository (docs/make-your-ooga.md, section 8); the island shows it within about a minute.");
     const lane = operator && !notRename.has(file.filename) && base && isGitHubDisplayRename(base.source, original.source)
       ? "rename" : lanes.get(file.filename) || scanned.lane;
     // Manual code must already declare its alias; never rewrite unparsed code.
@@ -92,6 +108,15 @@ export const inspectSubmission = async (gh, submission, rock) => {
     // A previously merged identical contribution is a no-op, not a new bundle item.
     if (current?.source === source) continue;
     if ((current?.sha || null) !== (base?.sha || null)) throw new Error("Character changed on rock since this submission; rebase before extraction");
+    // Catalog replay verifies a past merge under its original manifest. Pending bundles
+    // still need today's hosting check, even when their source PR has closed.
+    if (!submission.mergedCatalog) {
+      const joining = !current && lane === "daily" && Object.keys(scanned.row).every((key) => ["handle", "joined", "lastCommit"].includes(key))
+        && file.filename === `src/characters/${scanned.row.handle}.js`;
+      if (joining && process.env.CHARACTER_OPEN_JOINING === "true")
+        reject("You don't need a pull request to join. Sign in at https://oogabooga.land and publish your look in your own ooga-characters repository (docs/make-your-ooga.md, section 10).");
+      if (!joining) await checkHosting(gh, scanned.row);
+    }
     entries.push({ pr: pr?.number || null, head: submission.head, author, path: file.filename,
       base: current?.sha || null, hash: digest(source), lane, source });
     // Why a file needs a maintainer, for the comment on its PR: the automatic lane's own finding, never the
@@ -202,9 +227,14 @@ export const queuedCharacters = async (gh, bot, rock) => {
   return queued;
 };
 
-export const reviewDecision = async (gh, pr) => {
+// Watchtower posts a COMMENTED review as the pinned maintainer. Keep it separate
+// from human decisions so a clean report cannot clear a request for changes.
+export const reviewDecision = async (gh, pr, lane) => {
   const latest = new Map();
+  let report;
   for (const review of await gh.list(`pulls/${pr.number}/reviews`)) {
+    if (lane === "rename" && review.user.login === "w-s-bitcoin" && isOperator(review.user)
+      && review.body?.includes("watchtower:reviewed=")) report = review;
     if (["APPROVED", "CHANGES_REQUESTED", "DISMISSED"].includes(review.state)) latest.set(review.user.login, review);
   }
   let approved = false, changesRequested = false;
@@ -212,7 +242,11 @@ export const reviewDecision = async (gh, pr) => {
     if (review.state === "CHANGES_REQUESTED") changesRequested = true;
     if (review.state === "APPROVED" && review.commit_id === pr.head.sha) approved = true;
   }
-  return { approved: approved && !changesRequested, changesRequested };
+  const watchtower = !changesRequested && report?.state === "COMMENTED" && report.commit_id === pr.head.sha
+    && report.body.split(/\r?\n/).includes(`<!-- watchtower:reviewed=${pr.head.sha} -->`)
+    && report.body.match(/^\*\*Verdict:\*\*.*$/gm)?.join("\n").trim() === "**Verdict:** `No required fixes`"
+    && await isMaintainer(gh, report.user.login);
+  return { approved: approved && !changesRequested, changesRequested, watchtower };
 };
 
 export const validateBundle = async (gh, pr, bot, rock) => {

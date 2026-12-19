@@ -390,7 +390,6 @@
       hud.setDetachedView(name, true);
       return true;
     };
-    hud.onPreset(presetView);
     hud.onAction((action, value) => {
       if (action === "leave") hud.toast("Walk through the doors to return to the island.");
       else if (action === "reset-view") pilot.resetCamera();

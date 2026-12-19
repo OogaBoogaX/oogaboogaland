@@ -366,6 +366,53 @@
     geo.matrixGlyph = true;
     return geo;
   });
+  // Code rain on a canvas (the Ember Den's floor and walls, Cold Storj's curtain): `rect` is the surface's local xy;
+  // `scroll(time, calm)` once a frame repaints (Canvas) or shifts (`gpu`, at most 72 columns) on a 1/20 s tick.
+  const codeRain = (columns,rows,period,seed,rect,background,tones,gpu=false) => {
+    // Paint a repeating strip per column once. Scrolling windows into those strips
+    // gives each stream its own pace on both renderers without rebuilding any glyphs.
+    const cell=6, glyphs=MATRIX_GLYPHS;
+    const canvas=document.createElement("canvas"), atlas=document.createElement("canvas");
+    canvas.width=atlas.width=columns*cell; canvas.height=rows;
+    atlas.height=period+canvas.height;
+    const ctx=canvas.getContext("2d"), ink=atlas.getContext("2d"), rand=BL.math.mulberry32(seed);
+    const speeds=[], offsets=[];
+    ink.fillStyle=background; ink.fillRect(0,0,atlas.width,atlas.height);
+    for(let i=0;i<columns;i++){
+      speeds.push(7+rand()*13); offsets.push(Math.floor(rand()*period));
+      let age=0, length=7;
+      for(let y=0;y<period;y+=8){
+        if(age>=length){age=0;length=5+Math.floor(rand()*10);}
+        const glyph=glyphs[Math.floor(rand()*glyphs.length)];
+        ink.fillStyle=tones[Math.min(4,Math.floor(5*(age/Math.max(1,length-1))**2))];
+        for(let r=0;r<glyph.length;r++)for(let c=0;c<glyph[r].length;c++)
+          if(glyph[r][c]==="1")ink.fillRect(i*cell+1+c,y+1+r,1,1);
+        age++;
+      }
+    }
+    ink.drawImage(atlas,0,0,atlas.width,canvas.height,0,period,atlas.width,canvas.height);
+    const surface={canvas,version:0,rect,smooth:false};
+    const shifts=gpu?new Int32Array(72):null;
+    if(gpu){
+      surface.rain={shifts,period,rows,revision:0,contacts:new Float32Array(8),frost:0};
+      surface.canvas=atlas;
+    }
+    let painted=-1;
+    const scroll=(time,calm)=>{
+      const tick=calm?0:Math.floor(time*20);
+      if(tick===painted)return false;
+      painted=tick;
+      for(let i=0;i<columns;i++){
+        const y=(period-(Math.floor(tick*speeds[i]/20)+offsets[i])%period)%period;
+        if(gpu)shifts[i]=y;
+        else ctx.drawImage(atlas,i*cell,y,cell,canvas.height,i*cell,0,cell,canvas.height);
+      }
+      if(gpu)surface.rain.revision++;
+      else surface.version++;
+      return true;
+    };
+    return {surface,scroll,ctx};
+  };
   // Gateway arch over the pass; the trail runs along z.
   const gate = cached(() => {
     const rand = mulberry32(67);
@@ -1755,5 +1802,5 @@
     byGeo.set(key, out);
     return out;
   };
-  BL.hubModels = { cloudSeatGlow, benchCloud, SIGN_GLYPHS, CARVED_M, SIGN_ICONS, SIGN_PLANKS, SIGN_INK, SIGN_CELL, SIGN_PAD, SIGN_FRONT, AMMO_BANANA, buildJetpack, jetpack, jetFuel, jetFlame, caveMouthRim, mirrorPanel, matrixPrisonBars, sealedCaveFace, matrixLeverPlate, matrixLeverLights, matrixLeverHub, matrixLeverArm, matrixLeverGrip, matrixLeverLabels, MATRIX_GLYPHS, matrixGlyph, caveSign, postSign, CAVE_SIGN_WIDTH, CAVE_SIGN_HEIGHT, gate, caveShelves, libraryNook, libraryLamp, LIBRARY_SHELF_Y, entropyLab, bedroll, tree, bush, rock, breakableRock, voxelRock, puff, clumped, leafy, pointedLeaf, flower, FLOWER_INKS, limb, padNormals, flatInto, canopySupport, withJungle, liana, sagPoints, sprig, garland, bamboo, lashing, log, thatch, altarSlab, altarBlock, woodCrate, barrel, flowerTuft, torch, grass, lawnTuft, firepit, butterfly, firefly, ember, vine, cloud, ladder, dock, TREE_HEIGHT };
+  BL.hubModels = { cloudSeatGlow, benchCloud, SIGN_GLYPHS, CARVED_M, SIGN_ICONS, SIGN_PLANKS, SIGN_INK, SIGN_CELL, SIGN_PAD, SIGN_FRONT, AMMO_BANANA, buildJetpack, jetpack, jetFuel, jetFlame, caveMouthRim, mirrorPanel, matrixPrisonBars, sealedCaveFace, matrixLeverPlate, matrixLeverLights, matrixLeverHub, matrixLeverArm, matrixLeverGrip, matrixLeverLabels, MATRIX_GLYPHS, matrixGlyph, codeRain, caveSign, postSign, CAVE_SIGN_WIDTH, CAVE_SIGN_HEIGHT, gate, caveShelves, libraryNook, libraryLamp, LIBRARY_SHELF_Y, entropyLab, bedroll, tree, bush, rock, breakableRock, voxelRock, puff, clumped, leafy, pointedLeaf, flower, FLOWER_INKS, limb, padNormals, flatInto, canopySupport, withJungle, liana, sagPoints, sprig, garland, bamboo, lashing, log, thatch, altarSlab, altarBlock, woodCrate, barrel, flowerTuft, torch, grass, lawnTuft, firepit, butterfly, firefly, ember, vine, cloud, ladder, dock, TREE_HEIGHT };
 })();

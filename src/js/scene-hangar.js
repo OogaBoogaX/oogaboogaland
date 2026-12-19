@@ -502,6 +502,8 @@
   // two doors on theirs; its decals as pictures, drawn before the faces they sit on on Canvas 2D, DO NOT PRESS on the
   // cover so it lifts with it; and its driver's seat for the crew's `sitPlayer`, in metres, facing the forks, stood up
   // from beside the cab (`walkAt`, set as an Ooga gets in, on its side).
+  // A sliding cushion supports the short driver when sitting forward at the wheel.
+  const cabCushion = models.cached(() => models.bevelBox({ w: .55, h: .25, d: .59, color: "#24232c", bevel: .04 }));
   const forklift = ({ x, z, turn }) => {
     const FL = BL.forkliftModels, P = FL.PLACES, W = FL.wheel(), D = FL.doors(), decals = FL.decals();
     const at = (geometry, [px, py, pz], options = {}) => createNode({ position: { x: px, y: py, z: pz }, geometry, ...options });
@@ -511,6 +513,8 @@
     // The steering wheel turns on its own axis (`helm`) inside its column's tilt (`steering`).
     const carriage = at(FL.carriage(), [0, P.lift, P.face]), steering = at(null, P.steering, { rotation: { x: P.steering[3], y: 0, z: 0 } }), helm = createNode({ geometry: FL.steering() });
     addChild(steering, helm);
+    const cushion = at(cabCushion(), [0, P.seat[1] + FL.CUSHION + .12, P.seat[2] - .39], { visible: false });
+    addChild(root, cushion);
     const beacon = at(FL.beacon(), P.beacon, { sightHidden: true }), button = at(FL.button(), P.button), cover = at(FL.cover(), P.hinge, { sightHidden: true });
     const doors = D.map((geometry, i) => at(geometry, [(i ? 1 : -1) * P.doorX, 0, P.back]));
     const picture = ([geometry, px, py, pz, rx, ry = 0]) => at(geometry, [px, py, pz], { rotation: { x: rx, y: ry, z: 0 }, sightHidden: true, depthBias: -0.15 });
@@ -533,8 +537,8 @@
     addChild(root, body, createNode({ geometry: FL.mast() }), inner, createNode({ geometry: FL.fittings() }), lit,
       ...wheels, carriage, ...links, steering, stick, needle, speedo, beacon, button, cover, key, screen, ...doors, ...decals.body.map(picture));
     const sn = Math.sin(turn), cs = Math.cos(turn), [, sy, sz] = P.seat.map((v) => v * FL.SCALE);
-    const seat = { frontClearance: .4, grip: { x: .24, y: .213, z: .775 }, counterHeight: sy + FL.CUSHION * FL.SCALE + .21, x: x + sz * sn, y: sy + FL.CUSHION * FL.SCALE, z: z + sz * cs, ry: turn + Math.PI, floor: 0, sitter: null, walkAt: { x: 0, z: 0 } };
-    const f = { root, body, wheels, inner, carriage, links, lift: 0, liftTo: -1, lifting: false, stick, needle, speedo, steering, helm, steer: 0, speed: 0, side: 1, getInZ: 0, beacon, button, cover, doors, key, screen, lit, seat, x, z, sn, cs, buttonY: P.button[1], pressT: -1, on: false, startT: -1, keyTo: 0, sweep: 0 };
+    const seat = { appleForward: .625, appleLift: .28, frontClearance: .4, grip: { x: .24, y: .213, z: .775 }, counterHeight: sy + FL.CUSHION * FL.SCALE + .21, x: x + sz * sn, y: sy + FL.CUSHION * FL.SCALE, z: z + sz * cs, ry: turn + Math.PI, floor: 0, sitter: null, walkAt: { x: 0, z: 0 } };
+    const f = { root, body, cushion, wheels, inner, carriage, links, lift: 0, liftTo: -1, lifting: false, stick, needle, speedo, steering, helm, steer: 0, speed: 0, side: 1, getInZ: 0, beacon, button, cover, doors, key, screen, lit, seat, x, z, sn, cs, buttonY: P.button[1], pressT: -1, on: false, startT: -1, keyTo: 0, sweep: 0 };
     // Space in the seat starts it; running, Space gets out (and switches it off) beside the cab wherever it stands.
     seat.act = () => {
       if (!f.on) { powerOn(f); return true; }
@@ -598,7 +602,7 @@
     SEAT_VIEW.mode = pilot.view;
     // The view turns down the forks from beside the cab at its own zoom and pitch, so first person enters looking where
     // the seat faces.
-    pilot.navigate({ position: { x: w.x, y: 0, z: w.z }, yaw: f.seat.ry - Math.PI, pitch: pilot.orbit.tPitch, dist: pilot.orbit.tDist });
+    pilot.navigate({ position: { x: w.x, y: 0, z: w.z }, yaw: f.seat.ry - Math.PI, pitch: BL.crew.appleRig(cave) ? 0 : pilot.orbit.tPitch, dist: pilot.orbit.tDist });
     if (!people.sitPlayer(f.seat)) { SEAT_VIEW.mode = null; return false; }
     pilot.enterClose();
     return true;
@@ -696,6 +700,7 @@
   // steer, turn toward where they are going (left, `steer` above 0, the rear wheels' fronts turned out to the right).
   const steerLife = (f, dt) => {
     const running = f.on && f.startT < 0 && people && people.player && people.player.camp.seat === f.seat;
+    f.cushion.visible = !!f.seat.sitter && BL.crew.appleRig(f.seat.sitter);
     f.seat.lockMovement = running;
     const want = running ? -pilot.controls.axes.x * STEER.max : 0;
     f.steer += clamp(want - f.steer, -STEER.rate * dt, STEER.rate * dt);
@@ -755,7 +760,7 @@
     const sz = P.seat[2] * S, seat = f.seat;
     seat.x = nx + sz * f.sn; seat.z = nz + sz * f.cs; seat.ry = nt + Math.PI;
     if (seat.sitter) {
-      const forward = BL.models.deepBody(seat.sitter) ? seat.frontClearance : 0;
+      const forward = BL.crew.appleRig(seat.sitter) ? seat.appleForward : BL.models.deepBody(seat.sitter) ? seat.frontClearance : 0;
       seat.sitter.root.position.x = seat.x - f.sn * forward;
       seat.sitter.root.position.z = seat.z - f.cs * forward;
       seat.sitter.root.rotation.y = seat.ry;
@@ -1673,7 +1678,6 @@
       hud.setDetachedView(name, true);
       return true;
     };
-    hud.onPreset(presetView);
     hud.onAction((action, value) => {
       if (action === "leave") hud.toast("Walk through the exit to return to the Factory.");
       else if (action === "reset-view") pilot.resetCamera();

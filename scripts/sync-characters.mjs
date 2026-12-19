@@ -3,6 +3,8 @@
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { characterSource } from "./character-default.mjs";
+export { characterSource };
 import { readCharacters } from "./characters.mjs";
 import { MAX_CHARACTERS, contributorRows, readContributorSnapshot } from "../worker/src/contributor-policy.js";
 import { checkCharacterIdentities, mergedPull } from "./contributor-pr.mjs";
@@ -20,18 +22,6 @@ export const missingCharacters = (rows, existing, pending = []) => {
   }
   return rows.filter((row) => !taken.has(row.handle.toLowerCase()));
 };
-export const characterSource = (row) => `// Default Ooga from Oogatron; customize this file to give it a look or voice.
-(() => {
-  "use strict";
-  const BL = window.BL;
-  BL.characters.add({
-    handle: ${JSON.stringify(row.handle)},
-    joined: ${row.joined},
-    lastCommit: ${row.lastCommit}
-  });
-})();
-`;
-
 // Recover a default created while a new custom character waited in a bundle.
 // Existing-profile edits keep their base; only exact, untouched generator output
 // for an identity reserved by a queued addition can be withdrawn automatically.

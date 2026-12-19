@@ -15,6 +15,7 @@ import { runInNewContext } from "node:vm";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { checkBaked, sourceOf } from "./character-bake.mjs";
+import { generatedDefault } from "./character-default.mjs";
 import { checkHandle, declaredIdentity } from "./character-identity.mjs";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
@@ -41,8 +42,10 @@ export const writeCharacters = () => {
   // Each code file's source, by the hash a bake made from it records (character-bake.mjs `sourceOf`).
   const coding = files.map((f) => {
     const source = readFileSync(join(dir, f), "utf8");
-    checkHandle(declaredIdentity(source));
-    return `// ---- characters/${f} ----\n${source.trim().replace(/\r\n/g, "\n")}\nwindow.BL.characters.setSource(${JSON.stringify(f.slice(0, -3))}, "${sourceOf(source)}");`;
+    const identity = declaredIdentity(source);
+    checkHandle(identity);
+    const generated = generatedDefault(source, identity.handle);
+    return `// ---- characters/${f} ----\n${source.trim().replace(/\r\n/g, "\n")}\nwindow.BL.characters.setSource(${JSON.stringify(f.slice(0, -3))}, "${sourceOf(source)}"${generated ? ", true" : ""});`;
   });
   const body = [...coding, ...bakedBody].join("\n\n");
   // Left alone when it already says this, and otherwise replaced whole by a rename, so a page or build reading it

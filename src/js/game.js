@@ -40,7 +40,20 @@
   const validWin = (w,morning,now) => w && Number.isSafeInteger(w.at) && w.at>=morning && w.at<=now &&
     Number.isSafeInteger(w.amount) && w.amount>=100 && Number.isInteger(w.table) && w.table>=0 && (w.game==="blackjack" ? w.table<7 : w.table<12) &&
     typeof w.name==="string" && w.name.length>0 && w.name.length<=32;
-  const defaults = () => ({ emberDen: { visits: 0, lounge: false, pass: false, bigWin: false, wins: [] }, handle: "", message: "", recentHandles: [], recentDonations: [], handFed: 0, totalSats: 0, donations: 0, bananas: 0, lastTip: 0, tipDays: [], donors: [], race: { best: {}, cup: null }, drop: { best: null, jumps: 0 }, orbit: { best: null, build: null }, mine: { best: null }, raid: { best: null, cheats: [], start: 0 }, cloudHopper: { unlocked: 1, last: 0, players: [] }, block: { wins: 0, games: 0, best: 0, mined: 0, home: 0, splats: 0, splatted: 0, mvps: 0 }, arcade: { skee: 0, hoops: 0, shy: 0, claw: 0, hockey: 0, billiards: 0, darts: 0, pinball: 0, ride: 0, invaders: 0, snake: 0, pong: 0, stampede: 0, flap: 0, breaker: 0, dash: 0, stacker: 0, machines: {}, tickets: 0, prizes: [] } });
+  // The terrace keeps two anonymous showdowns. The rules load with the room, so keep only
+  // the public cards here and derive hand names and scores from them when needed.
+  const denPoker = (p,morning) => {
+    if(!p || p.morning!==morning || ![p.hands,p.showdowns,p.splits,p.largest].every(n=>Number.isSafeInteger(n) && n>=0) ||
+        p.hands>1e7 || p.showdowns>p.hands || p.splits>p.showdowns)return null;
+    const five=a=>Array.isArray(a) && a.length===5 && a.every(c=>Number.isInteger(c) && c>=0 && c<52) && new Set(a).size===5;
+    const hand=(h,beat)=>{
+      if(!h || !Number.isInteger(h.table) || h.table<0 || h.table>=12 || !Number.isSafeInteger(h.pot) || h.pot<1 ||
+          h.pot>p.largest || !five(h.cards) || beat && !five(h.against))return null;
+      return {table:h.table,pot:h.pot,cards:h.cards,against:beat?h.against:null,river:beat && h.river===true};
+    };
+    return {morning,hands:p.hands,showdowns:p.showdowns,splits:p.splits,largest:p.largest,best:hand(p.best,false),beat:hand(p.beat,true)};
+  };
+  const defaults = () => ({ emberDen: { visits: 0, lounge: false, pass: false, bigWin: false, wins: [], poker: null }, handle: "", message: "", recentHandles: [], recentDonations: [], handFed: 0, totalSats: 0, donations: 0, bananas: 0, lastTip: 0, tipDays: [], donors: [], race: { best: {}, cup: null }, drop: { best: null, jumps: 0 }, orbit: { best: null, build: null }, mine: { best: null }, raid: { best: null, cheats: [], start: 0 }, cloudHopper: { unlocked: 1, last: 0, players: [] }, block: { wins: 0, games: 0, best: 0, mined: 0, home: 0, splats: 0, splatted: 0, mvps: 0 }, arcade: { skee: 0, hoops: 0, shy: 0, claw: 0, hockey: 0, billiards: 0, darts: 0, pinball: 0, ride: 0, invaders: 0, snake: 0, pong: 0, stampede: 0, flap: 0, breaker: 0, dash: 0, stacker: 0, machines: {}, tickets: 0, prizes: [] } });
   // Ooga Arcade's carnival bests, each capped past the most its game can score (nine doubled 100s; the round games
   // run on), the retro cabinets' bests (`retro-games.js`, capped past any run), the ticket balance, and the prizes
   // (`ARCADE_PRIZES` ids) redeemed at the counter.
@@ -88,8 +101,9 @@
       const parsed = JSON.parse(raw);
       const den = parsed.emberDen;
       if (den && typeof den === "object") {
+        const now=Date.now(), morning=denMorning(now);
+        state.emberDen.poker=denPoker(den.poker,morning);
         if(Array.isArray(den.wins)){
-          const now=Date.now(), morning=denMorning(now);
           state.emberDen.wins=den.wins.slice(0,3).filter(w=>validWin(w,morning,now)).sort((a,b)=>b.amount-a.amount);
         }
         if (Number.isSafeInteger(den.visits)) state.emberDen.visits = Math.min(21, Math.max(0, den.visits));
@@ -467,9 +481,17 @@
       return `${(seconds / 3600).toFixed(1)}h`;
     };
     const expireDenWins = (now=Date.now()) => {
-      const wins=state.emberDen.wins, morning=denMorning(now);
-      if(!wins.some(w=>w.at<morning))return false;
-      state.emberDen.wins=wins.filter(w=>w.at>=morning);save(state);return true;
+      const den=state.emberDen, morning=denMorning(now);
+      const expired=den.poker && den.poker.morning!==morning;
+      if(!expired && !den.wins.some(w=>w.at<morning))return false;
+      if(expired)den.poker=null;
+      den.wins=den.wins.filter(w=>w.at>=morning);save(state);return true;
+    };
+    const recordDenPoker = (table,snapshot) => {
+      const den=state.emberDen, morning=denMorning(Date.now());
+      const previous=den.poker?.morning===morning?den.poker:null;
+      den.poker=BL.pokerClub.pokerNight(previous,morning,table,snapshot);
+      save(state);
     };
     const recordDenWin = (name,amount,table,game) => {
       const at=Date.now(), win={name:String(name||"").trim().slice(0,32),amount,table,at};
@@ -489,7 +511,7 @@
       save(state);
     };
     const coldStorageOpen = () => { const den = state.emberDen; return den.pass || den.bigWin || den.visits >= 21; };
-    const api = { state, recordDen, coldStorageOpen, recordDenWin, expireDenWins, resetAll, recordDonation, rememberHandle, tipsWithin, recordHandFed, recordRace, recordCup, recordJump, recordDrop, recordOrbit, recordBlock, recordMine, recordRaid, raidUnlocked, setRaidCheat, setRaidStart, settleRaid, recordCloudHopper, playCloudHopper, cloudHopperBest, cloudHopperPlayer, recordArcade, arcadeBest, addTickets, spendTickets, redeem, setOrbitBuild, setIdentity, forecast, formatDuration };
+    const api = { state, recordDen, coldStorageOpen, recordDenWin, recordDenPoker, expireDenWins, resetAll, recordDonation, rememberHandle, tipsWithin, recordHandFed, recordRace, recordCup, recordJump, recordDrop, recordOrbit, recordBlock, recordMine, recordRaid, raidUnlocked, setRaidCheat, setRaidStart, settleRaid, recordCloudHopper, playCloudHopper, cloudHopperBest, cloudHopperPlayer, recordArcade, arcadeBest, addTickets, spendTickets, redeem, setOrbitBuild, setIdentity, forecast, formatDuration };
     return api;
   };
   BL.game = { create, RAID_CHEATS, RAID_LOOKS, RAID_STAGES, raidCheated, ARCADE_KINDS: Object.keys(ARCADE_MAX), SATS_PER_BANANA, bananasFor, formatLarge, formatThree, formatFeeRate };

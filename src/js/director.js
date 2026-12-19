@@ -307,6 +307,35 @@
     } else t.redirect = answer || null;
   };
   let cabinetView = null;
+  const deepCrossingStatus = $("deep-crossing-status"), deepCrossingText = $("deep-crossing-text");
+  // A released Deep return blocks travel, so Safari must not wait for the idle
+  // timeout between slices. Keep this scheduler local to that crossing; the
+  // regular builder is also a source for the offline DSB route bake.
+  const runCrossingBuild = async (steps, scope, signal, foreground) => {
+    const tasks = BL.buildTasks;
+    if (!foreground || typeof globalThis.scheduler?.postTask === "function") return tasks.run(steps, scope, signal);
+    const { port1, port2 } = new MessageChannel();
+    const advance = () => models.withScope(scope, () => steps.next());
+    try {
+      for (;;) {
+        if (signal.aborted) throw signal.reason || new DOMException("Build cancelled", "AbortError");
+        const step = tasks.measure(advance);
+        if (step.done) return step.value;
+        await new Promise(resolve => {
+          port1.onmessage = resolve;
+          port2.postMessage(0);
+        });
+      }
+    } finally {
+      port1.close(); port2.close();
+      tasks.measure(() => models.withScope(scope, () => steps.return()));
+    }
+  };
+  const showDeepCrossing = (text, preparing = false) => {
+    deepCrossingStatus.toggleAttribute("data-preparing", preparing);
+    deepCrossingStatus.hidden = !text;
+    deepCrossingText.textContent = text;
+  };
   const go = (id, place = null, instant = false) => {
     if (cabinetView?.route(id, place)) return true;
     // Public game links take the same cabinet entrance; debug scene fixtures remain isolated.
@@ -319,7 +348,12 @@
     // settles, whatever the old scene's last frames report (outdoor-scope.js `hold`); the next scene reports after.
     window.BL.outdoorScope.hold(true);
     controlsHelp.close();
-    transition = { next, place, out: true, t: 0, instant, ready: true, redirect: null, failed: null, controller: new AbortController() };
+    const deepReturn = active?.id === "deep" && id === "hub" && place === "timechain";
+    const gentleDive = active?.id === "hub" && id === "deep" && place === "dive" && reduced.matches;
+    transition = { next, place, out: true, t: 0, instant, ready: true, redirect: null, failed: null, controller: new AbortController(),
+      deepReturn, deepArrival: gentleDive ? "Splash · you’re in the Deep" : deepReturn && reduced.matches ? "Pop · back on the Sphere bridge" : "" };
+    if (deepReturn) showDeepCrossing(KEEP_HUB ? "Bubble rising · returning to the Sphere bridge…" : "Preparing the bridge…");
+    if (gentleDive) showDeepCrossing("Splash · diving into the Deep…");
     if (next.prepare) {
       try { settle(transition, models.withScope(next.id, () => next.prepare(place, { ...ctx, signal: transition.controller.signal }, next.id))); }
       catch (error) { transition.failed = error; }
@@ -343,6 +377,8 @@
   const ctx = { renderer, pulse, canvas: sceneCanvas, overlay: overlayCanvas, game, world, go, agentPlay, hubPolicy: KEEP_HUB ? "keep" : "release", from: null, place: null, signal: null };
   cabinetView = window.BL.arcadeView.create({ canvas: sceneCanvas, renderer, go });
   ctx.cabinet = cabinetView;
+  // A held poker seat's card in every place but the Ember Den, which hands it over and takes it back (held-seat.js).
+  window.BL.heldSeat = window.BL.heldSeat.create({ go });
   const sceneSections = [...document.querySelectorAll("[data-scene]")];
   // The banner's line under its title says where the visitor is (zone-map.js `line`) in every place that carries
   // `data-zone-line`; a game keeps its own words. A line's own markup (the Arcade's abbreviation on a phone) stands
@@ -386,7 +422,7 @@
     ctx.from = active ? active.id : null;
     ctx.place = place;
     positionDebug.removeEventListener("click", copyPositionDebug);
-    for (const el of sceneSections) el.hidden = el.classList.contains("hub-presets") || el.dataset.scene !== next.id;
+    for (const el of sceneSections) el.hidden = el.dataset.scene !== next.id;
     zoneLine = sceneSections.find((el) => el.dataset.scene === next.id && zoneLines.has(el)) || null;
     zoneLineFor = "";
     // Off the zipline the sides board is the arrival: no title card first.
@@ -507,6 +543,7 @@
     active = null;
     window.BL.net.leaveCabinet();
     if (t) t.entering = t.building = true;
+    if (!deepCrossingStatus.hidden) showDeepCrossing("");
     visitController?.abort();
     holdInput(true);
     window.BL.hud.offerReload("Ooga Booga Land could not be opened");
@@ -555,7 +592,7 @@
       yield;
       yield* renderer.prepareSteps(next.root, next.renderOpts?.meshRigs === true, { until: performance.now() + window.BL.buildTasks.SLICE_MS / 2 }, next.renderOpts?.crowdBatches);
     })();
-    window.BL.buildTasks.run(rest, next.id, visitController.signal).then(() => {
+    runCrossingBuild(rest, next.id, visitController.signal, t.deepReturn && !KEEP_HUB).then(() => {
       finish();
       t.entering = t.building = false;
       done();
@@ -583,13 +620,15 @@
     const { next, place } = landing(t);
     if (!next.buildSteps) return true;
     t.building = true;
+    const deepRebuild = t.deepReturn && !KEEP_HUB;
+    if (deepRebuild) showDeepCrossing("Preparing the bridge…", true);
     holdInput(true);
     t.ready = false;
     const buildCtx = { ...ctx, place, from: active.id, signal: t.controller.signal };
     let steps;
     try { steps = models.withScope(next.id, () => next.buildSteps(buildCtx)); }
     catch (error) { t.failed = error; t.ready = true; t.building = false; return true; }
-    window.BL.buildTasks.run(steps, next.id, t.controller.signal).then(() => {
+    runCrossingBuild(steps, next.id, t.controller.signal, deepRebuild).then(() => {
       t.ready = true;
       t.building = false;
     }, error => {
@@ -604,7 +643,9 @@
     return false;
   };
   const settled = () => {
-    const failed = transition.failed;
+    const { failed, deepArrival } = transition;
+    if (!deepCrossingStatus.hidden) showDeepCrossing("");
+    if (!failed && deepArrival) BL.hud.toast(deepArrival);
     transition.controller.abort();
     transition = null;
     window.BL.outdoorScope.hold(false);
@@ -630,7 +671,10 @@
     if (transition.out) {
       fade = Math.min(1, transition.t / FADE);
       if (fade < 1 || !transition.ready || !buildLanding(transition)) return;
-      const t = transition, fadeIn = () => { t.out = false; t.t = 0; };
+      const t = transition, fadeIn = () => {
+        if (t.deepReturn && !t.failed) showDeepCrossing("Bubble rising · returning to the Sphere bridge…");
+        t.out = false; t.t = 0;
+      };
       if (transition.failed) abandon();
       else { const { next, place } = landing(transition); if (!swap(next, place, fadeIn)) return; }
       fadeIn();
@@ -1073,6 +1117,7 @@
   let unsubscribeDonations = null;
   accountReady.then(() => {
     if (destroyed) return;
+    window.BL.heldSeat.restore();
     if (net.state.donations) donations.useOrigin();
     // A Worker's page whose look went unanswered knows nothing of its API: no made-up tips under the visitor's own name.
     else if (net.state.started && !net.state.backend && document.documentElement.dataset.workerPage === "1") donations.config.simulate = false;
@@ -1398,7 +1443,7 @@
         return world.level;
       }
     };
-    for (const key of ["slots", "drops", "core", "shell", "delivery", "spillEffect", "cavemen", "lab", "headquarters", "hud", "demoTip", "setPileLevel", "refreshStates", "trimPool", "shown", "island", "mouths", "labels", "camera", "cameraCave", "crew", "fx", "controls", "props", "altar", "path", "scenery", "jetpack", "magazine", "mirrorCave", "matrixCave", "matrixGate", "pilot", "renderOpts", "lamps", "lighting", "fireSeats", "critters", "storm", "daylight", "setHour", "track", "racers", "items", "race", "audio", "weather", "drop", "diver", "plane", "course", "jumbotron", "repoIsland", "physics", "fireworks", "fireworksPending", "orbit", "flight", "site", "agent", "poolIsland", "mine", "block", "dsb", "clankers", "clankerPlay", "factory", "hangar", "cleanroom", "bifrost", "arcade", "carnival", "npcSync", "footsteps", "timechain", "studio", "raid", "secretPortal", "halloween" /* HALLOWEEN */]) {
+    for (const key of ["slots", "drops", "core", "shell", "delivery", "spillEffect", "cavemen", "lab", "headquarters", "hud", "demoTip", "setPileLevel", "refreshStates", "trimPool", "shown", "island", "mouths", "labels", "camera", "cameraCave", "crew", "fx", "controls", "props", "altar", "path", "scenery", "jetpack", "magazine", "mirrorCave", "matrixCave", "matrixGate", "pilot", "renderOpts", "lamps", "lighting", "fireSeats", "critters", "storm", "daylight", "setHour", "track", "racers", "items", "race", "audio", "weather", "drop", "diver", "plane", "course", "jumbotron", "repoIsland", "physics", "fireworks", "fireworksPending", "orbit", "flight", "site", "agent", "poolIsland", "mine", "block", "dsb", "clankers", "clankerPlay", "factory", "hangar", "cleanroom", "bifrost", "arcade", "carnival", "npcSync", "footsteps", "timechain", "deep", "studio", "raid", "secretPortal", "halloween" /* HALLOWEEN */]) {
       Object.defineProperty(ooga, key, { get: () => active && active.debug && active.debug[key], enumerable: true });
     }
     ooga.minimap = minimap;

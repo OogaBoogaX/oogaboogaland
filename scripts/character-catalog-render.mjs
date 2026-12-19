@@ -6,6 +6,8 @@ import { createServer } from "node:http";
 import { existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, statSync, writeFileSync } from "node:fs";
 import { extname, join, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
+import { sourceOf } from "./character-bake.mjs";
+import { characterSource } from "./character-default.mjs";
 import { catalogBaseline } from "./character-catalog-build.mjs";
 import { readCatalog, CATALOG_MAX_BYTES } from "./character-catalog.mjs";
 import { createPortraitManifest, pngDimensions, PORTRAIT_MAX_BYTES } from "../worker/src/character-portraits-format.js";
@@ -50,7 +52,13 @@ export const prepareCatalogRenderer = (baselineDir, json) => {
       throw new Error("Catalog changes approved custom code");
   }
   const scripts = catalog.entries.map((entry) => {
-    if (entry.kind === "data") return `window.BL.characters.add(${JSON.stringify(entry.row)});`;
+    if (entry.kind === "data") {
+      const add = `window.BL.characters.add(${JSON.stringify(entry.row)});`;
+      // Only restore the island's default marker when the approved file and the overlay both match the generator.
+      const source = characterSource(entry.row);
+      if (compiled.get(entry.path)?.hash !== entry.hash || hash(source) !== entry.hash) return add;
+      return `${add}\nwindow.BL.characters.setSource(${JSON.stringify(entry.identity.handle)}, "${sourceOf(source)}", true);`;
+    }
     if (!compiled.has(entry.path) || compiled.get(entry.path).kind !== "custom") throw new Error("Catalog introduces custom code");
     const file = realpathSync(join(baselineDir, entry.path));
     if (!within(root, file) || !statSync(file).isFile()) throw new Error("Custom source is outside the approved baseline");
