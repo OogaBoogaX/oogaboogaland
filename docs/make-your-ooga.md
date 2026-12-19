@@ -17,6 +17,12 @@ Making an Ooga lets you play. To be listed as a contributor too, see
 
 **For the assistant.** This is the official guide for that request, including
 "add me to the game" and "make my Ooga". Start at section 1 and follow it in order.
+Before setup, check [the current guide on rock](https://github.com/OogaBoogaX/oogaboogaland/blob/rock/docs/make-your-ooga.md)
+and the agent instructions below, even when starting outside a checkout. After
+cloning or reusing a copy, follow **Check for updated instructions** in
+`AGENTS.md` yourself on each request and before sharing. Never ask the player
+to install hooks, manage versions or update a branch for this.
+
 Build the character and pet together in `src/characters/<handle>.js` in a local copy of
 [OogaBoogaX/oogaboogaland](https://github.com/OogaBoogaX/oogaboogaland).
 Publishing a new custom Ooga requires the player’s public `<login>/ooga-characters`

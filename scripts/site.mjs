@@ -173,6 +173,8 @@ writeFileSync(join(out, "llms.txt"), `# ${name}
 
 ## Getting started
 
+Before setup, check the [current agent instructions](${repo}/blob/rock/AGENTS.md) and the relevant guides on rock. For character requests use the current [GitHub guide](${repo}/blob/rock/docs/make-your-ooga.md) if the site copy is older. Handle the checks yourself.
+
 For a first conversation about making an Ooga or contributing to the game, match the player's experience. If unclear, ask once whether they've coded or built anything with an AI helper before. Default to everyday language, one short question at a time. Handle the technical work yourself. For a first contribution, follow [Helping someone get started](${repo}/blob/rock/AGENTS.md#helping-someone-get-started).
 
 ## Make a character
