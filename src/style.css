@@ -331,13 +331,6 @@ body[data-active-scene="hub"] .home-link {
   gap: 6px;
 }
 
-.presets[data-scene="hub"] {
-  grid-column: 2 / -1;
-  min-width: 0;
-  flex-wrap: wrap;
-  justify-content: flex-end;
-}
-
 .presets button,
 .sheet-toggle {
   cursor: pointer;
@@ -356,13 +349,6 @@ body[data-active-scene="hub"] .home-link {
   text-transform: uppercase;
   text-shadow: 0 1px 0 rgba(0, 0, 0, 0.5);
   box-shadow: 0 3px 0 var(--nail);
-}
-
-.presets[data-scene="hub"] button {
-  min-width: 44px;
-  min-height: 34px;
-  padding: 0 10px;
-  white-space: nowrap;
 }
 
 .presets button:hover,
@@ -7063,10 +7049,6 @@ body.dsb-menu-open .rescue-equipment { visibility: hidden; pointer-events: none;
   body.tess-touring .greeter-menu.greeter-tour {
     top: calc(64px + var(--safe-top));
   }
-
-  body.tess-touring .topbar:has(.presets[data-scene="hub"]:not([hidden]))~.greeter-menu.greeter-tour {
-    top: calc(96px + var(--safe-top));
-  }
 }
 
 /* On tour the heading is two lines on purpose: where in the tour, then the stop's name. */
@@ -9756,23 +9738,6 @@ body[data-ui="next"][data-active-scene] .mic-note { left: var(--mic-x, 50%); top
     font-size: 10px;
   }
 
-  .presets[data-scene="hub"] {
-    grid-column: 1 / -1;
-    width: 100%;
-    justify-content: flex-start;
-    flex-wrap: nowrap;
-    overflow-x: auto;
-    overscroll-behavior-x: contain;
-    scrollbar-width: thin;
-    -webkit-overflow-scrolling: touch;
-  }
-
-  .presets[data-scene="hub"] button {
-    flex: 1 0 52px;
-    min-height: 32px;
-    padding: 0 6px;
-  }
-
   .presets .leave span {
     display: none;
   }
@@ -9827,10 +9792,6 @@ body[data-ui="next"][data-active-scene] .mic-note { left: var(--mic-x, 50%); top
     overflow: hidden;
     text-shadow: 0 1px 2px #000, 0 0 6px rgba(0, 0, 0, 0.85);
     transition: opacity 0.3s ease, transform 0.3s ease, max-height 0.3s ease, margin-top 0.3s ease;
-  }
-
-  .topbar:has(.presets[data-scene="hub"]:not([hidden]))~.bottom-hud>.message-stack {
-    top: calc(94px + var(--safe-top));
   }
 
   #equipment-hud:has(.weapon-hud:not([hidden]), .magazine-hud:not([hidden]), .jetpack-hud:not([hidden]), .gorilla-hud:not([hidden]))~.bottom-hud>.message-stack {
@@ -10005,11 +9966,6 @@ body[data-ui="next"][data-active-scene] .mic-note { left: var(--mic-x, 50%); top
     max-width: calc(100vw - 340px);
   }
 
-  .topbar:has(.presets[data-scene="hub"]:not([hidden]))~.toast,
-  .topbar:has(.presets[data-scene="hub"]:not([hidden]))~.hint {
-    top: auto;
-  }
-
   :root {
     --stick-inset: 70px;
     --stick-size: 96px;
@@ -10063,10 +10019,6 @@ body[data-ui="next"][data-active-scene] .mic-note { left: var(--mic-x, 50%); top
 @media (max-width: 720px) and (max-height: 500px) and (orientation: landscape) {
   .equipment-hud {
     top: calc(64px + var(--safe-top));
-  }
-
-  .topbar:has(.presets[data-scene="hub"]:not([hidden]))~.equipment-hud {
-    top: calc(96px + var(--safe-top));
   }
 }
 
@@ -16204,8 +16156,6 @@ body[data-active-scene="studio"] :is(.world-clock, .world-block) { visibility: h
   }
 }
 
-/* Cave stations cycle through the OBL land button instead of a second camera toolbar. */
-.topbar .presets:is([data-scene="lab"], [data-scene="factory"], [data-scene="hangar"], [data-scene="bifrost"], [data-scene="arcade"]) [data-preset] { display: none; }
 body[data-active-scene="arcade"] #destination-hud:not([hidden]) { display: flex; }
 /* Below the title the land button sits at the screen's edge, so a long place name starts under it. */
 .equipment-hud[data-banner="below"] .detached-destination-name { left: 0; transform: none; text-align: left; }

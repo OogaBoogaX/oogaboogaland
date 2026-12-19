@@ -323,7 +323,7 @@
     footsteps=BL.footsteps.create(null, footSurface);
     document.addEventListener("focusin",sheetFocus,{signal:ctx.signal});
     Object.assign(avatar.root.position,{x:-45,y:land.heightAt(-45,-43)+avatar.baseY,z:-43});avatar.root.rotation.y=0;
-    Object.assign(hooks,pilot.hooks);hud.onAction(action);hud.onPreset(presetView);
+    Object.assign(hooks,pilot.hooks);hud.onAction(action);
     // Shared timing/input/transport; DSB alone uses the marble's rectangular clear aperture.
     const floor=land.heightAt(-45,-48),aperture=BL.dsbAtmosphere.portaraAperture;
     yield* BL.buildTasks.pause(slice);
