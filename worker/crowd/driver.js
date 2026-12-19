@@ -28,6 +28,8 @@ export function fixtureDriver(controller, rooms, firstLease, micros) {
     stop();
   }
 
+  function expired() { fail("lease"); }
+
   function stop() {
     if (ended) return;
     ended = true;
@@ -63,7 +65,7 @@ export function fixtureDriver(controller, rooms, firstLease, micros) {
     meter = watchLease(lease);
     const signal = meter.signal;
     if (signal.aborted) throw new Error("Expired lease");
-    signal.addEventListener("abort", stop, { once: true });
+    signal.addEventListener("abort", expired, { once: true });
     for (let i = first; i < end;) {
       const home = Math.floor(i / 32) + 1, items = [];
       while (i < Math.min(end, home * 32)) items.push({ slot: i++ });
@@ -162,7 +164,7 @@ export function fixtureDriver(controller, rooms, firstLease, micros) {
         stage = "prepare";
         const ready = await Promise.race([Promise.all(Array.from(continuing.values(), call => call.prepare())), deadline]);
         if (!ready.every(v => v === true)) throw new Error("Media not ready");
-        meter.signal.removeEventListener("abort", stop);
+        meter.signal.removeEventListener("abort", expired);
         const request = { ...meter.retire(), want, lagMs };
         stage = "reserve";
         next = await Promise.race([controller.reserve(request), deadline]);

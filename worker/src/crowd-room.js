@@ -40,13 +40,19 @@ export function limitedMotion(storage, service, limits, home) {
       batches > 48 * 1920 || picks > 144 * 1920 ||
       ![batches, picks].every(n => Number.isInteger(n) && n > 0 && n % 128 === 0))
     throw new Error("Invalid private motion limits");
-  const credit = { batches: 0, picks: 0 };
+  const credit = { batches: 0, picks: 0 }, used = { batches: 0, picks: 0 };
+  // A wake loses the whole unspent balance. Read the durable high-water
+  // marks once, then count attempted dispatches, including lost replies.
+  const sql = storage.sql;
+  if (home <= homes) {
+    sql.exec("create table if not exists fixture_budget (id integer primary key, used integer not null)");
+    for (const row of sql.exec("select id, used from fixture_budget").toArray())
+      used[row.id === 1 ? "batches" : "picks"] = row.used;
+  }
   let exhausted;
   function spend(key, units) {
     if (home > homes || !Number.isInteger(units) || units < 1 || units > 33) throw new Error("Private motion scope");
     if (credit[key] < units) {
-      const sql = storage.sql;
-      sql.exec("create table if not exists fixture_budget (id integer primary key, used integer not null)");
       const reserved = sql.exec(`insert into fixture_budget values (?,128) on conflict(id)
         do update set used=used+128 where used+128<=? returning used`, key === "batches" ? 1 : 2, limits[key]).toArray();
       if (!reserved.length) {
@@ -56,9 +62,11 @@ export function limitedMotion(storage, service, limits, home) {
       credit[key] += 128;
     }
     credit[key] -= units;
+    used[key] += units;
   }
   return {
     exhausted: () => exhausted,
+    used: () => ({ ...used }),
     shared: (...args) => service.shared(...args),
     sync: (...args) => service.sync(...args),
     input(owner, epoch, moves) {
@@ -108,6 +116,7 @@ export class CrowdRoom extends Room {
     this.home = Number(split ? home[1] : name[2]);
     this.overLimit = limits && this.home > limits.homes;
     this.motionLimit = limits && env.MOTION_CONTROL.exhausted;
+    this.motionUsed = limits && env.MOTION_CONTROL.used;
     this.first = split ? 0 : (this.home - 1) * MAX_PLAYERS;
     this.end = split ? 1000 : this.first + MAX_PLAYERS;
     this.fenced = true;
@@ -248,7 +257,7 @@ export class CrowdRoom extends Room {
         outside: p.zone === "outside", body: !!p.body, poses: p.poseSeq || 0 });
     }
     return { run, at, owner: this.home, partitioned: !!this.motion, inspected: !!this.env.CROWD_INSPECTOR,
-      motion: this.motion?.stats() ?? null, exhausted: this.motionLimit?.(), rows };
+      motion: this.motion?.stats() ?? null, exhausted: this.motionLimit?.(), used: this.motionUsed?.(), rows };
   }
 
   fixtureCounts(run) {

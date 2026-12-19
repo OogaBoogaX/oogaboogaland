@@ -310,6 +310,13 @@ test("rule: idle leases abort on the deadline and cancelled reports cannot settl
   callback();
   assert.ok(guard.signal.aborted);
   assert.equal(guard.take(0, false, want), false);
+  const { fixtureDriver } = await import("../crowd/driver.js");
+  const driver = fixtureDriver({ issueFixtures: () => ({ items: [] }) },
+    { getByName: () => ({ renew: () => true }) }, lease, 1);
+  assert.equal(await driver.advance(), true);
+  callback();
+  assert.equal(driver.stats().failure, "lease");
+  assert.equal(driver.stats().ended, true);
   await h.reserve({ ...guard.retire(), lagMs: 0 });
   assert.equal(h.stored().reason, "invalid-report");
 });
@@ -868,7 +875,9 @@ test("contract: leased synthetic WebRTC uses no microphone, charges before negot
 
 // Exercise the real Worker Room and protocol. The host only supplies Worker
 // globals, generated JSON module handling and paired in-memory WebSockets.
-test("contract: private generator sockets use real Room admission, body claims, movement, renewal and expiry", async t => {
+let roomModule;
+async function loadRoom() {
+  if (roomModule) return roomModule;
   const { register } = await import("node:module");
   const loader = `import { readFile } from "node:fs/promises";
     export async function load(url, ctx, next) {
@@ -876,7 +885,59 @@ test("contract: private generator sockets use real Room admission, body claims, 
       return { format: "module", shortCircuit: true, source: "export default " + await readFile(new URL(url), "utf8") };
     }`;
   register("data:text/javascript," + encodeURIComponent(loader));
-  const { CrowdRoom } = await import("../src/crowd-room.js");
+  roomModule = import("../src/crowd-room.js");
+  return roomModule;
+}
+
+test("regression: generator loss distinguishes an unstarted, restarted and fenced machine without exposing state", async () => {
+  await loadRoom();
+  const { GeneratorMachine } = await import("../crowd/host.js");
+  let state;
+  const ctx = { id: { name: "generator:1" }, storage: { get: async () => state, put: async (_, v) => { state = v; } } };
+  const wake = () => new GeneratorMachine(ctx, { CROWD_RUN: plan.run });
+  const stopped = failure => ({ run: plan.run, machine: 1, stopped: true, failure });
+  const machine = wake();
+  assert.equal(await machine.pulse("wrong"), null);
+  assert.deepEqual(await machine.pulse(plan.run), stopped("unstarted"));
+  state = "started";
+  const restarted = wake();
+  assert.deepEqual(await restarted.pulse(plan.run), stopped("restarted"));
+  await restarted.fence(plan.run);
+  assert.deepEqual(await restarted.pulse(plan.run), stopped("fenced"));
+  assert.deepEqual(await wake().pulse(plan.run), stopped("fenced"));
+});
+
+test("regression: each home reports dispatched units and burns unused credit on wake without charging observations", async t => {
+  const { limitedMotion } = await loadRoom();
+  const { DatabaseSync } = await import("node:sqlite");
+  const db = new DatabaseSync(":memory:");
+  t.after(() => db.close());
+  let queries = 0;
+  const storage = { sql: { exec(text, ...values) {
+    queries++;
+    const rows = db.prepare(text).all(...values);
+    return { toArray: () => rows };
+  } } };
+  const service = { input() { throw new Error("lost reply"); }, pickHome() {}, pickMany() {} };
+  const wake = () => limitedMotion(storage, service, { homes: 2, batches: 128, picks: 256 }, 1);
+  const live = wake();
+  const before = live.used();
+  assert.throws(() => live.input(), /lost reply/);
+  live.pickHome(1, [2, 2, 3].map(owner => ({ key: { owner } })));
+  for (let i = 0; i < 63; i++) live.pickMany();
+  const count = queries;
+  assert.deepEqual(before, { batches: 0, picks: 0 });
+  for (let i = 0; i < 3; i++) assert.deepEqual(live.used(), { batches: 1, picks: 129 });
+  assert.equal(queries, count);
+  const next = wake();
+  assert.deepEqual(next.used(), { batches: 128, picks: 256 });
+  assert.throws(() => next.input(), /allowance/);
+  assert.throws(() => next.pickMany(), /allowance/);
+  assert.deepEqual(next.used(), { batches: 128, picks: 256 });
+});
+
+test("contract: private generator sockets use real Room admission, body claims, movement, renewal and expiry", async t => {
+  const { CrowdRoom } = await loadRoom();
   const { fixtureDriver } = await import("../crowd/driver.js");
   const { generator } = await import("../crowd/generator.js");
   const globals = { Response, WebSocketPair: globalThis.WebSocketPair,

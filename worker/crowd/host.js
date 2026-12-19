@@ -11,6 +11,15 @@ const named = (env, run, machine) => env.ENVIRONMENT === "crowd-staging" && env.
   env.CROWD_RUN === run && typeof run === "string" && /^[0-9a-f]{32}$/.test(run) &&
   Number.isSafeInteger(machine) && machine >= 0 && machine < 200 && machine < Number(env.CROWD_GENERATORS);
 
+// Only local, fixed labels cross the binding. Never forward error text.
+const pulseCodes = new Map([
+  ["Generator not available", "unavailable"], ["Generator clock or lease lost", "lease"],
+  ["Generator saturated", "saturated"], ["Lease unavailable", "lease"],
+  ["Run unavailable", "run"], ["Reservation refused", "reservation"],
+  ["Admission failed", "admission"], ["Expired generator", "expired"],
+  ["Invalid collision result", "collision"], ["Delivery stopped", "delivery"]
+]);
+
 export class GeneratorMachine extends DurableObject {
   #generator;
   #stopped = false;
@@ -34,15 +43,26 @@ export class GeneratorMachine extends DurableObject {
       return true;
     });
   }
+  #lost(run, failure) {
+    return { run, machine: Number(this.ctx.id.name.slice(10)), stopped: true, failure };
+  }
   async pulse(run) {
-    if (this.#stopped || run !== this.env.CROWD_RUN || !this.#generator) return null;
-    try { return await this.#generator.pulse(); }
-    catch {
+    if (run !== this.env.CROWD_RUN) return null;
+    if (this.#stopped || !this.#generator) {
+      const state = this.#stopped ? "fenced" : await this.ctx.storage.get("state");
+      const failure = state === "started" ? "restarted" : state === "fenced" ? "fenced" : "unstarted";
+      return this.#lost(run, failure);
+    }
+    try {
+      const row = await this.#generator.pulse();
+      if (row.stopped && !row.failure) row.failure = "drained";
+      return row;
+    } catch (error) {
       // Send only a fixed stage code. A failed pulse still fences the
       // machine and can never count toward the active cohort.
-      const failure = this.#generator?.stats().failure || "pulse";
+      const failure = this.#generator?.stats().failure || pulseCodes.get(error?.message) || "pulse";
       await this.fence(run);
-      return { run, stopped: true, failure };
+      return this.#lost(run, failure);
     }
   }
   async alarm() { await this.fence(this.env.CROWD_RUN); }

@@ -739,8 +739,15 @@ read plus one call per owner group. A lost reply or a cold wake cannot
 recover spent blocks. Exceeding a limit fails the exercise. Other writes,
 including renewals and cleanup, still need their own allowances.
 
+Each occupied home's private view reports cumulative input batches and
+selection units used, including failed dispatches. On wake any unused
+credit in a reserved block counts as spent. Reading the view consumes no
+credit. A lost generator reports its machine number and a fixed reason,
+including `restarted` when its durable start survived but its sockets did
+not. It cannot resume a lost lease.
+
 The per-home input and selection budgets are separate. At 16–48, 64,
-80 and 100 players the budgets allow 12/56, 28/96, 34/112 and 40/128
+80 and 100 players the budgets allow 18/80, 28/96, 34/112 and 40/128
 units per second respectively. For the 15-minute holds the input allowance
 covers 900 seconds plus 50 seconds for approach and teardown. The longer
 crossing uses 48/144 for the entire signed interval. Selections always use
