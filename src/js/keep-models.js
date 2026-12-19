@@ -4615,6 +4615,15 @@
       gunFar[1].push(put(lid)); gunNear[1].push(put(lid));
       for (const part of [...GUN.carriage, ...GUN.bolts]) gunNear[1].push(put(part));
     }
+    // The same guns near the view, each a node of its own so it kicks back as it fires (scene-keep.js `kickGun`): one
+    // gun alone turned in full (`gunNear`), its muzzle out to +x (port) about its trunnions' place at the port; where each stands
+    // (`gunAt`, [x, y, z, side, size] in keep-layout.js `ship.guns`'s order, port's from the bow aft, then starboard's),
+    // turned half round on starboard; and the lids, which stay put (`gunLids`).
+    const one = (part) => { const b = models.turnedY(merge(part), Math.PI / 2), v = b.verts; for (let i = 0; i < v.length; i++) v[i] *= S; return b; };
+    const gunAt = [1, -1].flatMap((sx) => PORTS.map((p) => [sx * (half(p) - 1.5), PORT_Y - 0.05, p, sx, S]));
+    const lids = [];
+    for (const [x, y, z, sx] of gunAt) { const b = models.turnedY(merge(lid), sx * Math.PI / 2), v = b.verts; for (let i = 0; i < v.length; i++) v[i] *= S; lids.push(moved(b, x, y, z)); }
+    const gunOneNear = noShadow(shaded([...GUN.near, ...GUN.rope].map(one), [...GUN.carriage, ...GUN.bolts].map(one))), gunLids = noShadow(merge(...lids));
     yield* pause(slice);
 
     // ---- The fine detail a near view gets: the running rigging and ratlines gathered above, and her deck's fittings.
@@ -4644,7 +4653,7 @@
     }
     for (const x of [-0.65, 0.65]) for (const y of [G.deck + 1.1, G.quarter.top + 1.2]) fine.push(moved(turnedX(lathe({ profile: [[0, -0.04], [0.1, -0.04], [0.13, 0], [0.1, 0.04], [0, 0.04]], segments: 8, color: GOLD }), Math.PI / 2), x, y, -G.bow + 0.12));
     const detail = noShadow(shaded(fine, [lines, ...fineFlat]));
-    return { hull, skin, rig, sails: sailsOf(0), bigBtcSails: sailsOf(1), blackSails: sailsOf(2), guns: noShadow(shaded(gunFar[0], gunFar[1])), gunsNear: noShadow(shaded(gunNear[0], gunNear[1])), detail };
+    return { hull, skin, rig, sails: sailsOf(0), bigBtcSails: sailsOf(1), blackSails: sailsOf(2), guns: noShadow(shaded(gunFar[0], gunFar[1])), gunsNear: noShadow(shaded(gunNear[0], gunNear[1])), gunNear: gunOneNear, gunAt, gunLids, detail };
   });
   // A longship's deck guns (keep-layout.js `LONGSHIP.guns`), in the hull's own frame: `n` a side, each a ship's gun
   // (`shipGun`) on its carriage with the gunner's stool behind it, its muzzle out over the rail, on a low stand where
@@ -4664,6 +4673,27 @@
     return shaded(round, flat);
   };
   const longshipGuns = variants((n) => longshipGunsOf(n, false)), longshipGunsNear = variants((n) => longshipGunsOf(n, true));
+  // The same guns near the view, each a node of its own so it kicks back as it fires (scene-keep.js `kickGun`):
+  // `longshipGunNear(n)` one gun alone, turned in full, its muzzle out to +x (port) about its foot on the deck;
+  // `longshipGunAt(n)` where each stands in the hull's frame, [x, y, z, side, size], in keep-layout.js `ship.guns`'s
+  // order (port's from the bow aft, then starboard's), turned half round on starboard; `longshipGunBase(n)` what stays
+  // put about them (the gunners' stools, the stands under a lifted rail).
+  const longshipGunNear = variants((n) => {
+    const G = L.LONGSHIP.guns[n], GUN = shipGun(-CANNON.y);
+    const put = (part) => { const b = models.turnedY(moved(merge(part), 0, CANNON.y, 0.25), Math.PI / 2), v = b.verts; for (let i = 0; i < v.length; i++) v[i] *= G.size; return b; };
+    return shaded(GUN.near.map(put), GUN.carriage.map(put));
+  });
+  const longshipGunAt = (n) => { const G = L.LONGSHIP.guns[n]; return [1, -1].flatMap((sx) => G.at.map((a) => [sx * (L.longshipHalf(a) - 1.35 * G.size), L.LONGSHIP.deck + G.lift, a, sx, G.size])); };
+  const longshipGunBase = variants((n) => {
+    const G = L.LONGSHIP.guns[n], round = [], flat = [];
+    for (const a of G.at) for (const sx of [-1, 1]) {
+      const x = sx * (L.longshipHalf(a) - 1.35 * G.size), b = models.turnedY(moved(merge(lathe({ profile: [[0, 0], [0.26, 0], [0.24, 0.36], [0.28, 0.4], [0, 0.4]], segments: 10, color: "#2f2016" })), 0, 0, CANNON.stool.z), sx * Math.PI / 2), v = b.verts;
+      for (let i = 0; i < v.length; i++) v[i] *= G.size;
+      round.push(moved(b, x, L.LONGSHIP.deck + G.lift, a));
+      if (G.lift > 0) flat.push(box({ w: 2.7 * G.size, h: G.lift, d: 1.5 * G.size, color: "#34261a", offset: { x: x - sx * 0.3 * G.size, y: L.LONGSHIP.deck + G.lift / 2, z: a } }));
+    }
+    return shaded(round, flat);
+  });
   // A ship's helm, a part, its foot at the origin on the deck and the bow toward +z: a spoked wheel on an oak post,
   // and the helmsman's stool behind it (`HELM`: the stool's top and how far behind the post it stands).
   const HELM = { y: 0.5, z: -1.05 };
@@ -5256,5 +5286,5 @@
   }));
 
   BL.keepModels = { blockFace, doorArrow, banker, dirtClod, fudSkull, fudMountain, SKULL_GRID, fudEye, fudGlow, fudLaser, fudSmoke, fudRock, fudCandle, fudHeadline, fudPaint, FUD_HEADLINES, ironBall, kit, sunBeam, swooshTint, pulseDisc, pulseWave, lightOrb, runeCircle, auroraBeam, fireSwirl, FROST, bladeFlame, lightning, LIGHTNING_LEN, fireSwoosh, keepSpire, storjWays, storjCave, storjGate, storjMouth, storjDock, storjShards, storjDice, iceDie, iceDiePips, storjBridge, storjSteps, snowFlake, captain, questMark, raiderFlag, bigBtcFlag, bigBtcWall, mallet, longshipGuns, helm, HELM, fireGlow, ashPuff, troll, TROLL, yellowOgre, YELLOW_OGRE, goblin, GOBLIN, wraith, WRAITH, greenFireball, bowWave, wolf, WOLF, volcanoCone, volcanoDock, shardsDock, outpostBridge, outpostDocks, shardsWays, shardsCrystals, groundTorch, TORCH_FLAME, spireFlag, SPIRE_FLAG, plebFlag, zoneRect, shard, shardGlow, SHARD_HEX, shieldWall, knightCape, KNIGHT_CAPE, greenRing, swoosh, slash, SLASH, whiteOrb, whiteDisc, whiteRing, turret, cannon, CANNON, fireball, aimDot, questCrystal, keepWeapon, heldWeapon, HELD, skeleton, SKELETON, GREEN_SKELETON, ogre, OGRE, smash, waterCandle, CANDLE, drip, hangChain, balcony, banner, BANNER, paved, layBlocks, BIG_BLOCKS, BIG, glowBeam, greenBeam, whiteBeam, lavaFlame, lavaPool, brewBubble, brewMist, foam, glowDisc, glowRing, boardRing, BOARD_R, standRing, STAND_R, castleParts, porch, PORCH, doorLeaf, U, ARENA, PIER_H, CHAIN_LINK, TERRAIN_UNIT, buildSteps, terrain, wall, tower, gatehouse, keep, plinth, towerSkirt, stairs, dock, boat, oar, BOAT, abutment, ruin, flags, pine, farPine, forest, water,
-    lanternPost, standLantern, hangLantern, fireArrow, arrowFlame, ARROW, warship, WARSHIP_LIGHTS, westBridge, westPortcullis, shipyard, armoryDock, longhouse, wrightHouse, hallHouse, yardProp, COUNTER_SHIPS, FURNACE, wordSign, galleon, GALLEON_LIGHTS, GALLEON_MASTS, longshipGunsNear, WARSHIP_MASTS, barkeep, shipwright, smith, alchemist, leaf, chainLink, portcullis, knight, KNIGHT_UNIT, viking, GUARD_UNIT, firefly, wallBracket, BRACKET, yard, crow, gargoyle };
+    lanternPost, standLantern, hangLantern, fireArrow, arrowFlame, ARROW, warship, WARSHIP_LIGHTS, westBridge, westPortcullis, shipyard, armoryDock, longhouse, wrightHouse, hallHouse, yardProp, COUNTER_SHIPS, FURNACE, wordSign, galleon, GALLEON_LIGHTS, GALLEON_MASTS, longshipGunsNear, longshipGunNear, longshipGunAt, longshipGunBase, WARSHIP_MASTS, barkeep, shipwright, smith, alchemist, leaf, chainLink, portcullis, knight, KNIGHT_UNIT, viking, GUARD_UNIT, firefly, wallBracket, BRACKET, yard, crow, gargoyle };
 })();

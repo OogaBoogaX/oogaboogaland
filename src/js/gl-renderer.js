@@ -163,6 +163,15 @@
   const MESH_WORDS = 6;
   const LINE_STRIDE = 12;
   const MATRIX_MASKS = new Int32Array([630678, 497559, 988959, 495513, 1009263, 288049, 456438, 616809]);
+  // Every camera pass places its vertices from the eye, and `uViewProj` is the view from there (`viewFromEye`). A land
+  // can stand kilometres from its origin (Cold Storj's cave is past x 2880), where a 32-bit world position is good to a
+  // quarter of a millimetre: multiplied straight through, each corner lands a little off on its own, and the thin
+  // layers of a face cut through one another. A node's own place less the eye's is exact, so its corners keep together.
+  const FROM_EYE_GLSL = `
+uniform mat4 uViewProj;
+vec3 fromEye(mat4 m, vec3 p) {
+  return mat3(m) * p + (m[3].xyz - uEye);
+}`;
   // Projection-weighted rays stay parallel in orthographic views and retain
   // the eye-to-surface direction in perspective, including mirror captures.
   const VIEW_DIRECTION_GLSL = `
@@ -233,10 +242,10 @@ layout(location=7) in vec4 aParams;
 ${RIG_GLSL}
 uniform vec4 uVoxel;
 flat out vec4 vVoxel;
-uniform mat4 uViewProj;
 uniform mat4 uLightViewProj;
 uniform float uCanvasSurface;
 ${VIEW_DIRECTION_GLSL}
+${FROM_EYE_GLSL}
 uniform float uWindTime;
 uniform float uSway;
 uniform float uSwing;
@@ -296,6 +305,7 @@ void main() {
   vPortalView = vec4(0.0);
   if (params.z > 5.5) pos.y += portalHeight(aPos.xz, params.x, params.y, step(6.5, params.z));
   vec4 w = m * vec4(pos, 1.0);
+  vec3 rest = w.xyz;
   if (params.z > 5.5) {
     vec3 toward = viewTowardEye(w.xyz);
     vPortalView = vec4(dot(toward, normalize(aM0.xyz)), dot(toward, normalize(aM1.xyz)),
@@ -405,7 +415,7 @@ void main() {
   // Smooth body normals may oppose across a cap; interpolation must not change their material.
   vLocalNormal = waterBody ? vec3(0.0, 6.0, 0.0) : aNormal;
   vInstanceFacing = uRigCount > 0 ? normalize(uRigMatrices[int(aJoint)][2].xyz) : normalize(aM2.xyz);
-  gl_Position = uViewProj * w;
+  gl_Position = uViewProj * vec4(fromEye(m, pos) + (w.xyz - rest), 1.0);
   if (params.w != 0.0 && params.w != ${BODY_TAG}.0 && params.z < 5.5) {
     vec3 facing = normalize(aM2.xyz) * sign(params.w);
     if (dot(facing, viewTowardEye(aM3.xyz)) <= 0.0) gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
@@ -2177,7 +2187,8 @@ layout(location=5) in vec4 aM2;
 layout(location=6) in vec4 aM3;
 layout(location=7) in vec4 aParams;
 layout(location=8) in vec4 aColor;
-uniform mat4 uViewProj;
+uniform vec3 uEye;
+${FROM_EYE_GLSL}
 uniform vec2 uViewport;
 uniform float uWidth;
 uniform float uClipMaxY;
@@ -2191,10 +2202,11 @@ void main() {
     gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
     return;
   }
-  if (wa.y > uClipMaxY) wa = mix(wa, wb, (uClipMaxY - wa.y) / (wb.y - wa.y));
-  if (wb.y > uClipMaxY) wb = mix(wb, wa, (uClipMaxY - wb.y) / (wa.y - wb.y));
-  vec4 ca = uViewProj * wa;
-  vec4 cb = uViewProj * wb;
+  vec3 ea = fromEye(m, aA), eb = fromEye(m, aB);
+  if (wa.y > uClipMaxY) { float t = (uClipMaxY - wa.y) / (wb.y - wa.y); wa = mix(wa, wb, t); ea = mix(ea, eb, t); }
+  if (wb.y > uClipMaxY) { float t = (uClipMaxY - wb.y) / (wa.y - wb.y); wb = mix(wb, wa, t); eb = mix(eb, ea, t); }
+  vec4 ca = uViewProj * vec4(ea, 1.0);
+  vec4 cb = uViewProj * vec4(eb, 1.0);
   vColor = aColor;
   vParams = aParams;
   vColor.rgb *= 1.0 - clamp(-aParams.y, 0.0, 1.0) * 0.88;
@@ -2246,7 +2258,8 @@ layout(location=4) in vec4 aM1;
 layout(location=5) in vec4 aM2;
 layout(location=6) in vec4 aM3;
 layout(location=7) in vec4 aParams;
-uniform mat4 uViewProj;
+uniform vec3 uEye;
+${FROM_EYE_GLSL}
 uniform vec4 uRect;
 #ifdef LEADED_GLASS
 layout(location=1) in vec3 aNormal;
@@ -2261,8 +2274,8 @@ void main() {
   vOpacity = aParams.z < 0.0 ? -aParams.z - 1.0 : 1.0;
   vUv = (aPos.xy - uRect.xy) / uRect.zw;
   vUv.y = 1.0 - vUv.y;
-  vec4 world = mat4(aM0, aM1, aM2, aM3) * vec4(aPos, 1.0);
-  vWorld = world.xyz;
+  mat4 model = mat4(aM0, aM1, aM2, aM3);
+  vWorld = (model * vec4(aPos, 1.0)).xyz;
 #ifdef LEADED_GLASS
   vec3 normal=normalize(mat3(aM0.xyz,aM1.xyz,aM2.xyz)*aNormal);
   vec3 along=aM0.xyz-normal*dot(aM0.xyz,normal);
@@ -2271,7 +2284,7 @@ void main() {
   vGlassDown*=dot(vGlassDown,aM1.xyz)>0.0?-1.0:1.0;
   vGlassNormal=normal;
 #endif
-  gl_Position = uViewProj * world;
+  gl_Position = uViewProj * vec4(fromEye(model, aPos), 1.0);
 }`;
   const IMAGE_FS = `#version 300 es
 precision highp float;
@@ -2448,7 +2461,8 @@ layout(location=6) in vec4 aM3;
 layout(location=7) in vec4 aParams;
 layout(location=9) in vec3 aMirrorSource;
 layout(location=10) in float aGlossScale;
-uniform mat4 uViewProj;
+uniform vec3 uEye;
+${FROM_EYE_GLSL}
 uniform mat4 uReflectionViewProj;
 uniform mat4 uMirrorWorld;
 uniform float uShard;
@@ -2477,7 +2491,7 @@ void main() {
   vOpacity = aParams.z < 0.0 ? -aParams.z - 1.0 : 1.0;
   vGlossScale = aGlossScale;
   vMirrorNormal = normalize(model[2].xyz);
-  gl_Position = uViewProj * world;
+  gl_Position = uViewProj * vec4(fromEye(model, aPos), 1.0);
   vClipDepth = gl_Position.zw;
   // Clip the aperture in x/y/w, preserving its physical depth for the fragment
   // shader. Clamping individual vertices to the near plane bends the pane and
@@ -3179,7 +3193,7 @@ void main() {
     const size = { width: 0, height: 0 };
     const view = mat4.create();
     const proj = mat4.create();
-    const viewProj = mat4.create();
+    const viewProj = mat4.create(), eyeView = mat4.create(), eyeViewProj = mat4.create(), mirrorEyeViewProj = mat4.create();
     const lightView = mat4.create();
     const lightProj = mat4.create();
     const lightViewProj = mat4.create();
@@ -3429,7 +3443,7 @@ void main() {
     };
     const ensureMirrorProgram = () => {
       if (!mirror.program) {
-        mirror.program = compile(MIRROR_VS, MIRROR_FS, ["uViewProj", "uReflectionViewProj", "uMirrorWorld", "uShard", "uReflection", "uReflectionScale", "uTint", "uPortal", "uReveal", "uRippleOnly", "uCrestTint", "uMatrixGlyphTex", "uRippleActive", "uRippleTime", "uRipples", "uBodyField", "uBodyBounds", "uBodyTexel", "uBodyContacts", "uBodyActive", "uBodyWaves", "uClipMaxY", "uGloss", "uPolishRegion"]);
+        mirror.program = compile(MIRROR_VS, MIRROR_FS, ["uViewProj", "uEye", "uReflectionViewProj", "uMirrorWorld", "uShard", "uReflection", "uReflectionScale", "uTint", "uPortal", "uReveal", "uRippleOnly", "uCrestTint", "uMatrixGlyphTex", "uRippleActive", "uRippleTime", "uRipples", "uBodyField", "uBodyBounds", "uBodyTexel", "uBodyContacts", "uBodyActive", "uBodyWaves", "uClipMaxY", "uGloss", "uPolishRegion"]);
         mirrorDebug.resources++;
       }
       if (mirror.programReady) return true;
@@ -3448,16 +3462,16 @@ void main() {
       const meshFragment = matrixSampling ? ORDINARY_MESH_FS.replace("#version 300 es", "#version 300 es\n#extension GL_OES_shader_multisample_interpolation : require\n#define MATRIX_SAMPLE_INTERPOLATION") : ORDINARY_MESH_FS;
       const plainFragment = meshFragment.replace("#version 300 es", "#version 300 es\n#define PLAIN");
       res.programs = {
-        image: compile(IMAGE_VS, IMAGE_FS, ["uViewProj", "uRect", "uImage", "uPixelScale", "uReady", "uCutout", "uSoft", "uFeatherEdge", "uMistHeight", "uBlend", "uBright", "uDim", "uClipMaxY", "uPictureFog", "uPictureFogRange", "uPictureEye"]),
+        image: compile(IMAGE_VS, IMAGE_FS, ["uViewProj", "uEye", "uRect", "uImage", "uPixelScale", "uReady", "uCutout", "uSoft", "uFeatherEdge", "uMistHeight", "uBlend", "uBright", "uDim", "uClipMaxY", "uPictureFog", "uPictureFogRange", "uPictureEye"]),
         mesh: compile(ORDINARY_MESH_VS, meshFragment, MESH_UNIFORMS),
         depth: compile(ORDINARY_MESH_VS, DEPTH_MESH_FS, MESH_UNIFORMS),
         plain: compile(ORDINARY_MESH_VS, plainFragment, MESH_UNIFORMS),
         solid: compile(ORDINARY_MESH_VS, solidFragment(plainFragment), MESH_UNIFORMS),
         foliageShadow: compile(FOLIAGE_SHADOW_VS, FOLIAGE_SHADOW_FS, MESH_UNIFORMS),
         shadow: compile(ORDINARY_SHADOW_VS, SHADOW_FS, ["uRigCount", "uRigPass", "uRigMatrices", "uRigVisibility", "uLightViewProj", "uClipMinY", "uClipMaxY", "uObjectClip"]),
-        line: compile(LINE_VS, LINE_FS, ["uViewProj", "uViewport", "uWidth", "uClipMaxY", "uObjectClip"]),
+        line: compile(LINE_VS, LINE_FS, ["uViewProj", "uEye", "uViewport", "uWidth", "uClipMaxY", "uObjectClip"]),
         sky: compile(QUAD_VS, SKY_FS, ["uBlockSky", "uInvViewProj", "uHorizon", "uZenith", "uSun", "uSunDir", "uMoonDir", "uMoonSunDir", "uStarMatrix", "uStars", "uTime", "uHazeDrop", "uClouds", "uSea", "uSeaEye", "uSeaFog", "uSeaFogColor", "uFogVeil"]),
-        frost: compile(IMAGE_VS, FROST_FS, ["uViewProj", "uPixel", "uBackdrop"]),
+        frost: compile(IMAGE_VS, FROST_FS, ["uViewProj", "uEye", "uPixel", "uBackdrop"]),
         blur: compile(QUAD_VS, BLUR_FS, ["uTex", "uDir"]),
         shaft: compile(QUAD_VS, SHAFT_FS, ["uDepth", "uShaft"]),
         composite: compile(QUAD_VS, COMPOSITE_FS, ["uScene", "uBloom", "uBloomWide", "uBloomStrength", "uDepth", "uShaft", "uShaftColor", "uIce", "uIceLight", "uIceMin", "uIceMax", "uIceEye", "uIceInverse", "uIceGrain", "uQuartz", "uQuartzPlanes"])
@@ -5585,6 +5599,10 @@ void main() {
       gl.uniform3fv(program.u.uProjectionDirection,projection.direction);
     };
     let imageTextures = 0, rippleBodyTextures = 0;
+    const applyView = (program, matrix, eye) => {
+      gl.uniformMatrix4fv(program.u.uViewProj, false, matrix);
+      gl.uniform3f(program.u.uEye, eye.x, eye.y, eye.z);
+    };
     const applyViewDirection = (program, projection, cameraView) => {
       const depth = projection[15];
       gl.uniform4f(program.u.uViewDirection, depth * cameraView[2], depth * cameraView[6], depth * cameraView[10], -projection[11]);
@@ -5722,11 +5740,9 @@ void main() {
       }
       const p = res.programs.accretion;
       gl.useProgram(p.prog);
-      gl.uniformMatrix4fv(p.u.uViewProj, false, cameraPass ? viewProj : mirrorViewProj);
+      applyView(p, cameraPass ? eyeViewProj : mirrorEyeViewProj, cameraPass ? pictureEye : mirrorEye);
       gl.uniform1f(p.u.uRadius, surface.radius);
       gl.uniform1f(p.u.uTime, surface.time);
-      const eye = cameraPass ? pictureEye : mirrorEye;
-      gl.uniform3f(p.u.uEye, eye.x, eye.y, eye.z);
       gl.uniform1i(p.u.uDetail, cameraPass && qualityName === "high" ? 1 : 0);
       gl.uniform1f(p.u.uFlare, surface.flare);
       gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
@@ -5745,7 +5761,7 @@ void main() {
       if (surface.glazing) {
         if (!res.programs.glazingImage) {
           const define = "#version 300 es\n#define LEADED_GLASS";
-          const glazed = compile(IMAGE_VS.replace("#version 300 es",define), IMAGE_FS.replace("#version 300 es",define), p.sourceUniforms.concat("uReliefMap","uEye","uFire","uSkyGain","uTime"));
+          const glazed = compile(IMAGE_VS.replace("#version 300 es",define), IMAGE_FS.replace("#version 300 es",define), p.sourceUniforms.concat("uReliefMap","uFire","uSkyGain","uTime"));
           finishProgram(glazed); res.programs.glazingImage = glazed;
         }
         p = res.programs.glazingImage;
@@ -5820,10 +5836,10 @@ void main() {
         gl.bindTexture(gl.TEXTURE_2D, res.matrixTexture);
       }
       gl.useProgram(p.prog);
-      gl.uniformMatrix4fv(p.u.uViewProj, false, cameraPass ? viewProj : mirrorViewProj);
+      applyView(p, cameraPass ? eyeViewProj : mirrorEyeViewProj, cameraPass ? pictureEye : mirrorEye);
       gl.uniform4fv(p.u.uRect, surface.rect);
       if (surface.glazing) {
-        const material = surface.glazing, eye = cameraPass ? pictureEye : mirrorEye;
+        const material = surface.glazing;
         gl.activeTexture(gl.TEXTURE11);
         if (!rec.glazingTexture) {
           const map = material.map;
@@ -5836,7 +5852,7 @@ void main() {
           gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE);
         } else gl.bindTexture(gl.TEXTURE_2D,rec.glazingTexture);
         gl.activeTexture(gl.TEXTURE0);
-        gl.uniform1i(p.u.uReliefMap,11); gl.uniform3f(p.u.uEye,eye.x,eye.y,eye.z);
+        gl.uniform1i(p.u.uReliefMap,11);
         gl.uniform3fv(p.u.uFire,material.fire); gl.uniform1f(p.u.uSkyGain,material.sky);
         gl.uniform1f(p.u.uTime,pictureTime);
       }
@@ -6404,6 +6420,14 @@ void main() {
       }
       if (program !== initial) gl.useProgram(initial.prog);
     };
+    // The view and projection for positions taken from the eye (FROM_EYE_GLSL): the view turned, and moved only by what
+    // the eye's own place loses on its way to a 32-bit uniform.
+    const viewFromEye = (out, projection, cameraView, eye) => {
+      const x = Math.fround(eye.x) - eye.x, y = Math.fround(eye.y) - eye.y, z = Math.fround(eye.z) - eye.z;
+      eyeView.set(cameraView);
+      for (let i = 12; i < 15; i++) eyeView[i] = cameraView[i - 12] * x + cameraView[i - 8] * y + cameraView[i - 4] * z;
+      mat4.multiply(out, projection, eyeView);
+    };
     // Celestial rays depend only on orientation: strip translation before inversion to avoid altitude-dependent
     // cancellation in the star shader.
     const skyInverse = (out, projection, cameraView) => {
@@ -6431,6 +6455,7 @@ void main() {
       const cube = environmentFace >= 0;
       if (target !== mirror) ensureReflectorTarget(target);
       else if (!cube) ensureMirrorTarget();
+      viewFromEye(mirrorEyeViewProj, mirrorProj, mirrorView, mirrorEye);
       extractFrustum(mirrorViewProj, MIRROR_FRUSTUM);
       markMirrorVisible(qualityName === "high" && (target.record?.geometry.trimReflectionInstances || trimPassInstances && target === mirror) && !cameraFeedCapture,
         qualityName !== "high" && target.record?.geometry.trimReflectionInstances && !cameraFeedCapture);
@@ -6453,9 +6478,8 @@ void main() {
       for (let k = floorCapture ? 0 : 1; k < 2; k++) {
         const mp = k ? pg.mesh : pg.plain;
         gl.useProgram(mp.prog);
-        gl.uniformMatrix4fv(mp.u.uViewProj, false, mirrorViewProj);
+        applyView(mp, mirrorEyeViewProj, mirrorEye);
         gl.uniformMatrix4fv(mp.u.uLightViewProj, false, lightViewProj);
-        gl.uniform3f(mp.u.uEye, mirrorEye.x, mirrorEye.y, mirrorEye.z);
         applyViewDirection(mp, mirrorProj, mirrorView);
         gl.uniform3f(mp.u.uLightDir, lx, ly, lz);
         gl.uniform3fv(mp.u.uSky, sky);
@@ -6533,7 +6557,7 @@ void main() {
       gl.depthMask(true);
       gl.disable(gl.BLEND);
       gl.useProgram(pg.line.prog);
-      gl.uniformMatrix4fv(pg.line.u.uViewProj, false, mirrorViewProj);
+      applyView(pg.line, mirrorEyeViewProj, mirrorEye);
       gl.uniform2f(pg.line.u.uViewport, captureWidth, captureHeight);
       gl.disable(gl.CULL_FACE);
       drawParts("line", "line", true);
@@ -6584,7 +6608,7 @@ void main() {
         gl.useProgram(pg.prog);
         gl.uniform1f(pg.u.uClipMaxY, cutawayMaxY);
         applyCutaway(pg, rec.geometry);
-        gl.uniformMatrix4fv(pg.u.uViewProj, false, viewProj);
+        applyView(pg, eyeViewProj, pictureEye);
         gl.uniformMatrix4fv(pg.u.uReflectionViewProj, false, mirrorCapturedViewProj);
         gl.uniformMatrix4fv(pg.u.uMirrorWorld, false, mirror.node.world);
         gl.uniform1f(pg.u.uShard, 0);
@@ -6650,9 +6674,8 @@ void main() {
         gl.useProgram(shardProgram.prog);
         gl.uniform1f(shardProgram.u.uClipMaxY, cutawayMaxY);
         applyCutaway(shardProgram);
-        gl.uniformMatrix4fv(shardProgram.u.uViewProj, false, viewProj);
+        applyView(shardProgram, eyeViewProj, camera.position);
         gl.uniform1f(shardProgram.u.uShard, 1);
-        gl.uniform3f(shardProgram.u.uEye, camera.position.x, camera.position.y, camera.position.z);
         applyViewDirection(shardProgram, proj, view);
         gl.uniform3f(shardProgram.u.uTint, 0.56, 0.62, 0.67);
         gl.activeTexture(gl.TEXTURE5);
@@ -6677,7 +6700,7 @@ void main() {
       const pg = mirror.program;
       gl.useProgram(pg.prog);
       gl.uniform1f(pg.u.uClipMaxY, cutawayMaxY);
-      gl.uniformMatrix4fv(pg.u.uViewProj, false, viewProj);
+      applyView(pg, eyeViewProj, pictureEye);
       gl.uniform1f(pg.u.uShard, 0);
       gl.uniform3f(pg.u.uTint, 0.56, 0.62, 0.67);
       gl.uniform1f(pg.u.uPortal, 0);
@@ -6755,7 +6778,7 @@ void main() {
           gl.useProgram(pg.prog);
           gl.uniform1f(pg.u.uClipMaxY, cutawayMaxY);
           applyCutaway(pg);
-          gl.uniformMatrix4fv(pg.u.uViewProj, false, viewProj);
+          applyView(pg, eyeViewProj, pictureEye);
           gl.uniformMatrix4fv(pg.u.uReflectionViewProj, false, viewProj);
           gl.uniform1f(pg.u.uShard, 0);
           gl.uniform1f(pg.u.uPortal, 0);
@@ -6841,7 +6864,7 @@ void main() {
       gl.bindFramebuffer(gl.FRAMEBUFFER,f.scene);
       const pg=programs.frost;
       gl.useProgram(pg.prog);
-      gl.uniformMatrix4fv(pg.u.uViewProj,false,viewProj);
+      applyView(pg, eyeViewProj, pictureEye);
       gl.uniform2f(pg.u.uPixel,1/pw,1/ph);
       gl.activeTexture(gl.TEXTURE0);
       gl.bindTexture(gl.TEXTURE_2D,f.ping[0].tex);
@@ -7000,6 +7023,7 @@ void main() {
       mat4.lookAt(view, camera.position, camera.target, camera.up || UP);
       BL.scene.cameraProjection(proj, camera, width / height);
       mat4.multiply(viewProj, proj, view);
+      viewFromEye(eyeViewProj, proj, view, camera.position);
       extractFrustum(viewProj);
       const llen = Math.hypot(light.x, light.y, light.z) || 1;
       const lx = light.x / llen, ly = light.y / llen, lz = light.z / llen;
@@ -7546,9 +7570,8 @@ void main() {
         const mp = k < 0 ? pg.solid : k ? pg.mesh : pg.plain;
         gl.useProgram(mp.prog);
         if (k < 0) gl.uniform1f(mp.u.uWindTime, windTime);
-        gl.uniformMatrix4fv(mp.u.uViewProj, false, viewProj);
+        applyView(mp, eyeViewProj, camera.position);
         gl.uniformMatrix4fv(mp.u.uLightViewProj, false, lightViewProj);
-        gl.uniform3f(mp.u.uEye, camera.position.x, camera.position.y, camera.position.z);
         applyViewDirection(mp, proj, view);
         gl.uniform3f(mp.u.uLightDir, lx, ly, lz);
         gl.uniform3fv(mp.u.uSky, sky);
@@ -7610,8 +7633,7 @@ void main() {
         for (let k = exact ? 0 : 1; k < 2; k++) {
           const dp = k ? pg.depth : pg.plainDepth;
           gl.useProgram(dp.prog);
-          gl.uniformMatrix4fv(dp.u.uViewProj, false, viewProj);
-          gl.uniform3f(dp.u.uEye, camera.position.x, camera.position.y, camera.position.z);
+          applyView(dp, eyeViewProj, camera.position);
           applyViewDirection(dp, proj, view);
           gl.uniform1f(dp.u.uWindTime, windTime);
         }
@@ -7680,7 +7702,7 @@ void main() {
       gl.disable(gl.BLEND);
       drawRippleSurfaces();
       gl.useProgram(pg.line.prog);
-      gl.uniformMatrix4fv(pg.line.u.uViewProj, false, viewProj);
+      applyView(pg.line, eyeViewProj, camera.position);
       gl.uniform2f(pg.line.u.uViewport, pw, ph);
       gl.disable(gl.CULL_FACE);
       drawParts("line", "line", false, true);
