@@ -396,17 +396,15 @@ export function liveHost(link, input, review, warn) {
       const ready = streaming && a.players === spec.players && a.moving > 0 && a.moving === a.outside &&
         (spec.layout === "cross" || a.outside === spec.players) &&
         (spec.radius === 14 ? a.outer > a.inner : a.inner > a.outer);
-      if (holding && !ready) throw new Error("Unobserved layout " + spec.layout +
-        (a.failures ? " first=" + a.faults?.[0]?.firstStage + "/" + a.faults?.[0]?.firstReason +
-          " home=" + a.faults?.[0]?.home + " age=" + (p.at - a.faults?.[0]?.firstAt) +
-          " last=" + a.stage + " failures=" + a.failures + " repairs=" + a.repairs +
-          " notified=" + a.notified + " slowest=" + a.directorySlowest : "") +
+      // Let watchCampaign classify a hazard in this same window, even when
+      // its effects include a lost layout or a stalled pose count.
+      const unsafe = Object.values(hazards).some(Boolean);
+      if (!unsafe && holding && !ready) throw new Error("Unobserved layout " + spec.layout +
         " players=" + a.players + " outside=" + a.outside + " moving=" + a.moving +
         " inner=" + a.inner + " outer=" + a.outer + " owners=" + a.owners +
         " active=" + a.assigned + " tracked=" + a.tracked + " stage=" + a.stage + " streaming=" + streaming);
-      // A hazard explains more than its effect, and ends the same window.
-      check(!stalled || Object.values(hazards).some(Boolean), "Movement stalled poses=" + a.poses + " was=" + was);
-      return { readings, end, hazards, placement: { ...a, at: p.at, run, ready, layout: ready ? spec.layout : null } };
+      check(!stalled || unsafe, "Movement stalled poses=" + a.poses + " was=" + was);
+      return { readings, end, hazards, placement: { ...a, at: p.at, run, streaming, ready, layout: ready ? spec.layout : null } };
     }
   };
 }

@@ -274,6 +274,7 @@ test("rule: live observations require paired guards, a reviewed ledger and measu
   observed.directoryFaults--;
   observed.duplicates++;
   assert.equal((await sample()).hazards.duplicateOwners, 1);
+  observed.duplicates--;
   observed.inner = 2;
   observed.outer = 14;
   const approach = await host.window(protocol, start, now - 5, [{ opened: 16, frames: 12 }], false);
@@ -285,12 +286,26 @@ test("rule: live observations require paired guards, a reviewed ledger and measu
   observed.moving = 15;
   await assert.rejects(sample(), /moving=15 inner=13 outer=2/);
   Object.assign(observed, { inner: 0, outer: 0, moving: 0, owners: 0, failures: 1, stage: "renew" });
-  await assert.rejects(sample(), /owners=0 active=16 tracked=16 stage=renew streaming=true/);
+  // A hazard must reach the watchdog even when the same window loses the layout.
+  const failed = await sample();
+  assert.equal(failed.hazards.overloadErrors, 1);
+  assert.equal(failed.placement.layout, null);
+  assert.equal(failed.placement.ready, false);
+  assert.deepEqual([failed.placement.owners, failed.placement.assigned, failed.placement.tracked,
+    failed.placement.stage, failed.placement.streaming], [0, 16, 16, "renew", true]);
   // The operator keeps about 155 characters. Cause, home, age and counts come first.
   observed.faults = [{ home: 12, firstStage: "view", firstReason: "network", firstAt: now - 4000 }];
-  await assert.rejects(sample(), error => error.message.slice(0, 155).startsWith("Unobserved layout packed " +
-    "first=view/network home=12 age=4000 last=renew failures=1 repairs=0 notified=16 slowest=0 players="));
+  const fault = await sample();
+  assert.equal(fault.hazards.overloadErrors, 1);
+  assert.ok(stopLine("stop", "overloadErrors", fault.placement).slice(0, 155).startsWith(
+    "Campaign stop overloadErrors first=view/network home=12 age=4000 stage=renew failures=1 repairs=0"));
   delete observed.faults;
+  observed.failures = 0;
+  observed.stage = "none";
+  observed.directoryFaults++;
+  assert.equal((await sample()).hazards.overloadErrors, 1);
+  observed.directoryFaults--;
+  await assert.rejects(sample(), /owners=0 active=16 tracked=16 stage=none streaming=true/);
   Object.assign(observed, { inner: 14, outer: 2, moving: 16, owners: 1, failures: 0, stage: "none" });
   delete inventory.sessions;
   await assert.rejects(sample(), /counters/);
