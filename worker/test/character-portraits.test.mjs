@@ -253,11 +253,12 @@ test("a quiet Listen view refreshes cached faces and stops its polling while hid
   const render = () => { for (const [id, fn] of [...frames]) { frames.delete(id); fn(); } };
   const noop = () => {};
   BL.signGlyphs = { letter: noop }; BL.oogaChatAuth = { gates: () => ({ joinVoice: false }) }; BL.nativeIcons = { label: (el, text) => { el.textContent = text; } };
-  BL.audienceTiles = { create: () => {
+  runInNewContext(readFileSync(new URL("../../src/js/audience-tiles.js", import.meta.url), "utf8"), f.context);
+  BL.audienceTiles.create = () => {
     let people = [];
     const paint = (describe) => { for (const person of people) { const tile = {}; describe(person, tile); drawn.set(person.id, tile); } };
     return { draw(list, describe) { people = list; paint(describe); }, repaint: paint, pop: noop, dispose: noop };
-  } };
+  };
   BL.oogaChatPortraits.configure(async () => { calls++; return answer; });
   runInNewContext(readFileSync(new URL("../../src/js/microphone-picker.js", import.meta.url), "utf8"), f.context);
   runInNewContext(readFileSync(new URL("../../src/ooga-chat/ooga-chat-views.js", import.meta.url), "utf8"), f.context);
@@ -272,6 +273,13 @@ test("a quiet Listen view refreshes cached faces and stops its polling while hid
   view.update(state); await drain(); render();
   f.images.at(-1).load(); render();
   const original = drawn.get("gh:2").face;
+  // A listener waiting for a roster row gets the apple by GitHub login alone.
+  const apple = { ...state.session.identity, login: "w-s-bitcoin", avatar: "/avatars/listener.png" };
+  view.update({ ...state, session: { identity: { ...apple, participant: "gh:3" } } }); render();
+  assert.equal(drawn.get("gh:3").face, "art/w-s-bitcoin.png");
+  view.update({ ...state, session: { identity: { ...apple, participant: "x:3" } } }); render();
+  assert.equal(drawn.get("x:3").face, apple.avatar);
+  view.update(state); render();
   assert.ok(original.includes(revision)); assert.equal(calls, 1); assert.equal(timers.size, 1);
   assert.equal([...timers.values()][0].ms, 120000);
   for (let i = 0; i < 50; i++) view.update(state);

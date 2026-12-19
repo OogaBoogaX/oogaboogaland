@@ -1184,7 +1184,10 @@ body[data-active-scene="block"] .view-hud {
   position: absolute; inset: 0; display: grid; place-items: center; padding-top: 0.09em;
   font-size: calc(var(--face) * 0.75); line-height: 1; pointer-events: none;
 }
-.cloud-hand { grid-area: 1 / 1; }
+.cloud-hand { grid-area: 1 / 1; padding: 0; border: 0; background: none; color: inherit; font: inherit; }
+/* The visitor's own lowers as it is pressed; anyone else's lets the press through to the portrait. */
+.cloud-hand:enabled { pointer-events: auto; cursor: pointer; }
+.cloud-hand:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; border-radius: 50%; }
 /* The pop (reaction-bar.js) rises 7px as it goes and fades over its last quarter, so what the eye follows is the first
    three quarters: started 3.25px low, it crosses the circle's centre a fifth of the way through and spends the rest of
    its bright time above it. Under Calm it only fades, so it stays centred. */
@@ -2043,7 +2046,18 @@ body[data-active-scene="block"] .view-hud {
 .players-mark > * { grid-area: 1 / 1; }
 
 .players-hand {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
   font: 13px/1 "Apple Color Emoji", "Segoe UI Emoji", "Noto Color Emoji", sans-serif;
+}
+
+/* The visitor's own, a button that lowers it. */
+button.players-hand { cursor: pointer; }
+button.players-hand:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+@media (pointer: coarse) {
+  button.players-hand { padding: 6px; margin: -6px; }
 }
 
 .players-react {

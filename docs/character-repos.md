@@ -256,6 +256,8 @@ apart to show more of the head. The game draws the full portrait in that frame,
 so details outside the button can be clipped. Other portraits keep their usual
 framing. Omit the skin to fit the button to the portrait again.
 
+The [apple portrait](ooga-chat-app.md#artwork) for `w-s-bitcoin` fits the whole body in every icon and skips the head frame.
+
 Preview the button in the studio, then bake and push the source and `character.json`
 to your own repository as usual. The corners travel in the existing head skins.
 Older clients ignore them. No game change is needed for each new crop.

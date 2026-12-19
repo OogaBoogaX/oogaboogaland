@@ -263,7 +263,72 @@
     for (const child of source.children) if (child.visible && !child.portraitHidden && !excluded?.has(child)) addChild(copy, copyPortraitNode(child, portraitRoot, portraitGeometry, excluded));
     return copy;
   };
+  // The apple's face is its body. Start with the standing template so a seat, a
+  // blink or a weapon in the player's hands can't change the silhouette.
+  const appleIcons = new WeakMap();
+  const renderAppleIcon = (canvas, template, px, unlit) => {
+    let icons = appleIcons.get(template);
+    if (!icons) appleIcons.set(template, icons = {});
+    const key = unlit ? "unlit" : "lit";
+    if (!icons[key]) {
+      const copies = new Map(), body = BL.models.cloneArticulated(template.root, copies), p = template.parts;
+      for (const part of [p.club, p.gun, p.snack, p.dog]) if (part) copies.get(part).visible = false;
+      // In the reference portrait the arms hang straight down, the open
+      // gloves reaching just below the shoes. The older body has no gloves.
+      const gloves = p.fingersR?.skins?.open && p.fingersL?.skins?.open;
+      const armWidth = 0.75;
+      for (const arm of [p.armR, p.armL]) {
+        const shoulder = copies.get(arm);
+        shoulder.rotation.x = shoulder.rotation.z = 0;
+        if (gloves) {
+          shoulder.position.x *= 0.96;
+          shoulder.position.y *= 0.84;
+          shoulder.position.z = 0;
+          shoulder.scale.x *= armWidth;
+          shoulder.scale.z *= armWidth;
+        }
+      }
+      for (const fore of [p.forearmR, p.forearmL]) if (fore) copies.get(fore).rotation.x = 0;
+      // Cancel the inherited arm scale at the wrists to keep the gloves full size.
+      if (gloves) for (const hand of [p.fingersR, p.fingersL]) {
+        const glove = copies.get(hand);
+        glove.geometry = hand.skins.open;
+        glove.scale.x /= armWidth;
+        glove.scale.z /= armWidth;
+      }
+      // Fit the projected silhouette inside the round badges, including the
+      // off-centre leaf and both gloves. The camera looks straight down -Z.
+      const camera = createCamera({ fov: 18 }), point = new Float32Array(3);
+      const top = body.position.y + p.head.position.y + boundsOf(template.headOpen).max[1];
+      camera.position.y = camera.target.y = top * (gloves ? 0.45 : 0.49);
+      const slope = 0.95 * Math.tan(camera.fov / 2);
+      let distance = 0;
+      BL.scene.updateWorld(body, null);
+      BL.scene.traverseVisible(body, node => {
+        if (!node.geometry) return;
+        // Lift the shadows so the face and leaf read at 34 px on the dark rail.
+        if (!unlit) node.highlight = 1.35;
+        const v = node.geometry.verts;
+        for (let i = 0; i < v.length; i += 3) {
+          BL.math.mat4.transformPoint(point, node.world, v[i], v[i + 1], v[i + 2]);
+          distance = Math.max(distance, point[2] + Math.hypot(point[0], point[1] - camera.target.y) / slope);
+        }
+      });
+      camera.position.z = distance;
+      const icon = document.createElement("canvas");
+      const renderer = iconRendererMod.createRenderer(icon, { width: 192, height: 192, unlit });
+      renderer.render(body, camera);
+      renderer.dispose();
+      icons[key] = icon;
+    }
+    const size = Math.round(px * Math.min(window.devicePixelRatio || 1, 2));
+    canvas.width = canvas.height = size;
+    const ctx = canvas.getContext("2d");
+    ctx.imageSmoothingQuality = "high";
+    ctx.drawImage(icons[key], 0, 0, size, size);
+  };
   const renderFaceIcon = (canvas, cave, gorilla = null, px = ICON_PX, unlit = false, frame = null) => {
+    if (!gorilla && cave.traits.name === "w-s-bitcoin") return renderAppleIcon(canvas, cave.template || cave, px, unlit);
     const renderer = iconRendererMod.createRenderer(canvas, { width: px, height: px, transparent: true, unlit });
     const source = gorilla ? gorilla.visualHead || gorilla.parts.head : cave.parts.head, geometry = gorilla ? source.geometry : cave.portraitHead;
     const root = createNode(), head = copyPortraitNode(source, source, geometry);
