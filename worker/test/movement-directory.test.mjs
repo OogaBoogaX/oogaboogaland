@@ -482,6 +482,8 @@ test("rule: one durable write covers a full input batch and a cold owner keeps o
   }
   const writes = () => ctx.storage.db.prepare("select total_changes() as n").get().n;
   const before = writes();
+  assert.equal(wake().extend(1, moves, now + 45000).length, 32);
+  assert.equal(writes(), before);
   const full = wake().input(1, moves), stale = wake().input(1, moves);
   assert.equal(full.accepted.length, 32);
   assert.equal(full.frameWrites, 1);
@@ -526,6 +528,25 @@ test("contract: two private owners transfer the last accepted pose, fence stale 
   assert.equal((await service.input(b.owner, [live])).accepted.length, 0);
   assert.ok((await send({ ...live, op: "release" })).ok);
   assert.equal((await service.input(b.owner, [{ ...live, sequence: 10 }])).accepted.length, 0);
+});
+
+test("contract: mixed-age renewals preserve individual expiry across directory and owner wakes", async t => {
+  let now = 100000;
+  t.mock.method(Date, "now", () => now);
+  const { service, send } = pilot();
+  const a = move(await send(admit(1)));
+  now += 6000;
+  const b = move(await send(admit(2))), c = move(await send(admit(3)));
+  const young = b.owner === a.owner ? b : c;
+  assert.equal(young.owner, a.owner);
+  assert.equal((await service.input(a.owner, [a, young].map(p => ({ ...p, ...final.motion, sequence: 1 })))).accepted.length, 2);
+  now += 9000;
+  const answer = await send({ op: "renew", owner: a.owner, members: [a, young] });
+  assert.deepEqual(answer.accepted, [a.id, young.id]);
+  assert.equal(answer.expiresAt, young.expiresAt);
+  now = young.expiresAt + 1;
+  assert.deepEqual((await service.baseline(a.owner)).accepted.map(p => p.id), [a.id]);
+  assert.deepEqual((await send({ op: "renew", owner: a.owner, members: [young] })).accepted, []);
 });
 
 test("rule: uncertain source or destination RPC blocks both writers until recovery", async () => {
@@ -775,8 +796,11 @@ test("contract: delivery revision follows membership, not snapshot reads, reserv
   const empty = snap(), a = move(send(admit(1))), initial = snap();
   assert.ok(empty.revision > 0 && initial.revision > empty.revision);
   wait(1000);
-  send({ op: "renew", owner: a.owner, members: [a] });
+  const renew = () => send({ op: "renew", owner: a.owner, members: [a] });
+  assert.equal(renew().expiresAt, initial.members[0].expiresAt);
   wake();
+  wait(14000);
+  assert.equal(renew().expiresAt, initial.members[0].expiresAt + 15000);
   const again = snap();
   assert.ok(again.epoch > initial.epoch);
   assert.equal(again.revision, initial.revision);

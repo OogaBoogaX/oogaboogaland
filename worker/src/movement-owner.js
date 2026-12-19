@@ -96,9 +96,15 @@ export class MovementOwner extends DurableObject {
     return this.ctx.storage.transactionSync(() => {
       const accepted = [];
       for (const q of members) {
-        const rows = this.ctx.storage.sql.exec("update pose set until=? where id=? and generation=? and session=? and live=1 and until>? returning id",
-          until, q.id, q.generation, q.session, Date.now());
-        if (rows.toArray().length) accepted.push(q.id);
+        const sql = this.ctx.storage.sql;
+        const row = sql.exec("select until from pose where id=? and generation=? and session=? and live=1 and until>?",
+          q.id, q.generation, q.session, Date.now()).toArray()[0];
+        if (!row) continue;
+        // The group deadline is the earliest member expiry. A late
+        // heartbeat cannot shorten or revive the installed generation.
+        const deadline = q.until ?? until;
+        if (deadline > row.until) sql.exec("update pose set until=? where id=?", deadline, q.id);
+        accepted.push(q.id);
       }
       return accepted;
     });

@@ -142,7 +142,7 @@ export class MovementDirectory extends DurableObject {
       if (!answer.ok || !answer.accepted.length) return answer;
       const rows = answer.accepted.map(id => this.#book.row(id));
       answer.accepted = await rpcValue(this.#owner(q.owner).extend(q.owner,
-        rows.map(p => ({ id: p.id, generation: p.generation, session: p.session })), answer.expiresAt));
+        rows.map(p => ({ id: p.id, generation: p.generation, session: p.session, until: p.until })), answer.expiresAt));
       if (this.#book.balance && (q.sample || q.occupancy === true)) {
         const plan = this.#book.balance.sample(this.#book.pool(), q.owner, q.sample, Date.now());
         answer.decision = plan?.decision || "unknown";

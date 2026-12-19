@@ -253,7 +253,10 @@ combat and movement do not depend on the Commons writer.
   drains and the source of a transfer are excluded. When every eligible seat is taken, the directory returns
   `full`. The current owner keeps its assignment.
 * Active leases last 45 seconds. An owner sends a bounded `renew` batch for its current members before expiry.
-  Only the returned IDs have the new `expiresAt`. A writer must stop before its local safe deadline, allowing
+  Each heartbeat checks every generation at the directory and owner and samples pressure as before.
+  A lease with over 30 seconds remaining keeps its stored deadline. At 30 seconds or less the directory
+  renews it to 45 seconds and the owner persists the matching deadline. Only accepted IDs may use the
+  returned `expiresAt`, the earliest deadline in the batch. A writer must stop before its local safe deadline, allowing
   for clock uncertainty. Never infer renewal from sending a request. `hold` keeps a disconnected seat for ten
   seconds and `travel` keeps a return seat for a minute. Both cancel pending transfers. `resume` fences the
   prior generation. Sign-out and revocation use `release` on the exact assignment.

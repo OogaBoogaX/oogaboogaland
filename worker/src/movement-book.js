@@ -213,14 +213,19 @@ export class MovementBook {
   renew(q, now) {
     if (!Array.isArray(q.members) || q.members.length > SEATS) return fail("batch");
     const accepted = [];
+    let expiresAt = now + LIVE;
     for (const m of q.members) {
       if (!positive(m?.id)) continue;
       const p = this.row(m.id);
       if (p && !p.stopping && p.state === "active" && !p.checkpoint && p.owner === q.owner && same(p, m)) {
-        this.storage.sql.exec("update member set until=? where id=?", now + LIVE, p.id);
+        // Check pressure and authority every heartbeat. A young lease
+        // already covers the next 30 seconds, even across a cold start.
+        if (p.until <= now + 30000)
+          this.storage.sql.exec("update member set until=? where id=?", now + LIVE, p.id);
+        else expiresAt = Math.min(expiresAt, p.until);
         accepted.push(p.id);
       }
     }
-    return { ok: true, accepted, expiresAt: now + LIVE };
+    return { ok: true, accepted, expiresAt };
   }
 }
