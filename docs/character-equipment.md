@@ -266,11 +266,21 @@ above, in the sandbox, with a read-only token and no secrets, plus the hats' sou
 Its second job takes only the authored data (`--apply`: piece files named by their hash, the
 catalog and `labels.json`; an existing piece is never replaced), checks it as every build
 does without running any character's code, and opens or refreshes one PR from
-`automation/equipment-pieces` listing the new, retired and renamed pieces. A maintainer
-reviews the pieces in the studio, gives any generic name ("X's shirt") a reviewed one in
-`labels.json` on that branch, and merges. While the PR is open the next run keeps the names
-added, changed or taken away on the branch and takes every other name from rock (`--labels`). With nothing new the
-open PR closes.
+`automation/equipment-pieces` listing the new, retired and renamed pieces. When there
+is no diff left to publish, the workflow closes the PR.
+
+The maintainer's local Watchtower job runs separately from GitHub Actions. It reviews
+batches from `obl-character-bundles[bot]` on that branch targeting `rock` with at least
+one new, retired or renamed piece. Each new revision needs a clean review and passing
+checks. Watchtower sends it to the merge queue only if the catalog changes and the
+diff stays within the wardrobe data and its generated files. A PR with zero pieces
+waiting, such as a credits-only update, stays out of automatic queueing.
+
+To preview a piece in the studio (`npm run character:studio -- <handle>`) or give a
+generic name ("X's shirt") a better one, add the `hold` label before Watchtower queues
+the PR. Edit names in `labels.json` on that branch. The next run keeps names added,
+changed or taken away on the branch and takes every other name from `rock` (`--labels`).
+Remove `hold` when the batch can proceed.
 
 Hats are never published there. Each reviewed hat is built on its own, and any that draws
 something new, no longer builds, or a character's hat hook no reviewed definition names is

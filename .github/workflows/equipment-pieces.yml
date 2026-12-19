@@ -1,7 +1,7 @@
 name: Propose equipment pieces
 
 # After character files reach rock, authors the wardrobe pieces they make and opens (or refreshes) one PR,
-# automation/equipment-pieces, with any new ones for a maintainer to review and merge. Hats are only reported
+# automation/equipment-pieces, for Watchtower to review and queue when eligible. Hats are only reported
 # (docs/character-equipment.md, "The equipment pipeline"). Nothing here deploys.
 on:
   push:
@@ -125,7 +125,7 @@ jobs:
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git commit -q -m "Publish the equipment pieces the characters make at ${GITHUB_SHA::8}"
           git push -f origin "HEAD:refs/heads/$branch"
-          { cat "$report"; printf '\nAuthored from `%s` by the Propose equipment pieces workflow. Check each new piece in the studio (`npm run character:studio -- <handle>`), then merge. A later merge to rock refreshes this PR.\n' "$GITHUB_SHA"; } > "$RUNNER_TEMP/body.md"
+          { cat "$report"; printf '\nAuthored from `%s` by the Propose equipment pieces workflow. Watchtower reviews nonempty wardrobe batches and queues eligible changes for merge after a clean review and passing checks. To pause before queueing for a studio preview (`npm run character:studio -- <handle>`) or a name change in `labels.json`, add the `hold` label. The next equipment run refreshes this PR.\n' "$GITHUB_SHA"; } > "$RUNNER_TEMP/body.md"
           waiting="$(jq '[.added, .retired, .renamed | length] | add' "${report%.md}.json")"
           title="[Batch] Equipment ($waiting waiting): publish new wardrobe pieces"
           if [ -n "$open" ]; then

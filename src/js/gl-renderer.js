@@ -2279,6 +2279,7 @@ in vec2 vUv;
 in vec3 vWorld;
 flat in float vOpacity;
 uniform sampler2D uImage;
+uniform float uPixelScale;
 uniform bool uReady;
 uniform bool uCutout;
 uniform bool uSoft;
@@ -2293,6 +2294,24 @@ uniform float uClipMaxY;
 uniform vec4 uPictureFog;
 uniform vec2 uPictureFogRange;
 uniform vec3 uPictureEye;
+// A pixel display can repeat each source pixel across several texels. Sample the two texels
+// either side of the nearest grid line, blending only over the projected edge of the stroke.
+vec4 pixelPicture(vec2 uv, vec2 dx, vec2 dy) {
+  vec2 size = vec2(textureSize(uImage, 0));
+  vec2 grid = size / uPixelScale;
+  vec2 footprint = (abs(dx) + abs(dy)) * grid;
+  float fade = smoothstep(1.04, 1.75, max(footprint.x, footprint.y));
+  vec4 ink = vec4(0.0);
+  if (fade < 1.0) {
+    vec2 at = uv * grid, edge = floor(at + 0.5);
+    vec2 offset = clamp((at - edge) / max(footprint * 0.83, 0.001), -0.5, 0.5);
+    ink = textureLod(uImage, (edge * uPixelScale + offset) / size, 0.0);
+    if (fade == 0.0) return ink;
+  }
+  // Below one display pixel per stroke, ease into mipmaps with a half-level bias for legibility.
+  vec4 distant = textureGrad(uImage, uv, dx * 0.72, dy * 0.72);
+  return mix(ink, distant, fade);
+}
 #ifdef LEADED_GLASS
 in vec3 vGlassTangent;
 in vec3 vGlassDown;
@@ -2388,7 +2407,8 @@ void main() {
 #ifdef RELIEF_PICTURE
   vec4 texel = uReady ? reliefPicture(vUv) : vec4(.30, .41, .40, 1.0);
 #else
-  vec4 texel = uReady && inside ? textureGrad(uImage, vUv, dx, dy) : vec4(0.0, 0.0, 0.0, 1.0);
+  vec4 texel = vec4(0.0, 0.0, 0.0, 1.0);
+  if (uReady && inside) texel = uPixelScale > 0.0 ? pixelPicture(vUv, dx, dy) : textureGrad(uImage, vUv, dx, dy);
   if (uFeatherEdge) {
     // A coarse mip can carry mist or light into a clear margin. Keep the
     // silhouette transparent even where only part of a pixel covers the quad.
@@ -3418,7 +3438,7 @@ void main() {
       const matrixSampling = gl.getExtension("OES_shader_multisample_interpolation");
       const meshFragment = matrixSampling ? ORDINARY_MESH_FS.replace("#version 300 es", "#version 300 es\n#extension GL_OES_shader_multisample_interpolation : require\n#define MATRIX_SAMPLE_INTERPOLATION") : ORDINARY_MESH_FS;
       res.programs = {
-        image: compile(IMAGE_VS, IMAGE_FS, ["uViewProj", "uRect", "uImage", "uReady", "uCutout", "uSoft", "uFeatherEdge", "uMistHeight", "uBlend", "uBright", "uDim", "uClipMaxY", "uPictureFog", "uPictureFogRange", "uPictureEye"]),
+        image: compile(IMAGE_VS, IMAGE_FS, ["uViewProj", "uRect", "uImage", "uPixelScale", "uReady", "uCutout", "uSoft", "uFeatherEdge", "uMistHeight", "uBlend", "uBright", "uDim", "uClipMaxY", "uPictureFog", "uPictureFogRange", "uPictureEye"]),
         mesh: compile(ORDINARY_MESH_VS, meshFragment, MESH_UNIFORMS),
         depth: compile(ORDINARY_MESH_VS, DEPTH_MESH_FS, MESH_UNIFORMS),
         plain: compile(ORDINARY_MESH_VS, meshFragment.replace("#version 300 es", "#version 300 es\n#define PLAIN"), MESH_UNIFORMS),
@@ -5507,7 +5527,7 @@ void main() {
         gl.bindTexture(gl.TEXTURE_2D, rec.imageTexture);
         gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, canvas);
         gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, surface.pixelScreen ? gl.LINEAR_MIPMAP_LINEAR : surface.atlas || surface.smooth ? gl.LINEAR : gl.NEAREST);
-        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, surface.atlas || surface.smooth ? gl.LINEAR : gl.NEAREST);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, surface.atlas || surface.smooth || surface.pixelScale ? gl.LINEAR : gl.NEAREST);
         gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
         gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
         rec.canvasWidth = canvas.width; rec.canvasHeight = canvas.height; rec.canvasVersion = version;
@@ -5720,6 +5740,11 @@ void main() {
       }
       if (surface.nadir) gl.uniform2fv(p.u.uNadir, surface.nadir);
       gl.uniform1i(p.u.uImage, 6);
+      const pixelScale = surface.pixelScale || 0;
+      if (p.pixelScale !== pixelScale) {
+        gl.uniform1f(p.u.uPixelScale, pixelScale);
+        p.pixelScale = pixelScale;
+      }
       gl.uniform1i(p.u.uReady, rec.imageTexture && (!dynamic || ready) ? 1 : 0);
       gl.uniform1i(p.u.uCutout, surface.cutout ? 1 : 0);
       gl.uniform1i(p.u.uSoft, surface.soft ? 1 : 0);
