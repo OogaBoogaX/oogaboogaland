@@ -189,7 +189,8 @@ test("contract: only the correct private key can operate its assigned lane", asy
         caught: 2, renewal: { at: 19, step: "extend", reason: renewalReason, remote: false, retryable: true, raw: "private" } } } };
   env.P_GUARD = { getByName: () => ({ alerts: () => ({}) }) };
   const inbound = { fixtureView: 10, renew: 3, outsideEvents: 1, duelPose: 2, duelDelivery: 1,
-    hubFrame: 0, hubProp: 0, reportIslandCpu: 0, inspectWatch: 0 };
+    hubFrame: 0, hubProp: 0, reportIslandCpu: 0, inspectWatch: 0, rpc: 18, propsUpdate: 0,
+    fixtureCounts: 0, stopFixtures: 0, fetch: 2, alarm: 1, messages: 92, closes: 0, errors: 0 };
   let exhausted, early = 1, broken = false, missing = false, uncounted = false, unviewed = false, blind = false;
   env.ROOMS = { getByName: name => ({ fixtureView(run) {
     const owner = Number(name.split(":")[1]);
@@ -259,6 +260,10 @@ test("contract: only the correct private key can operate its assigned lane", asy
   const absent = await inspect();
   assert.deepEqual([absent.status, absent.headers.get("x-refusal")], [503, "stats"]);
   blind = false;
+  delete inbound.messages;
+  const missingMessageCount = await inspect();
+  assert.deepEqual([missingMessageCount.status, missingMessageCount.headers.get("x-refusal")], [503, "stats"]);
+  inbound.messages = 92;
   inbound.hubFrame = -1;
   const negative = await inspect();
   assert.deepEqual([negative.status, negative.headers.get("x-refusal")], [503, "stats"]);

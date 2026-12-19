@@ -5,7 +5,8 @@ import { sameString, sha256Hex } from "./crypto.js";
 const origin = "https://private.invalid";
 const id = value => typeof value === "string" && /^[a-f0-9]{32}$/.test(value);
 const arrivals = ["fixtureView", "renew", "outsideEvents", "duelPose", "duelDelivery",
-  "hubFrame", "hubProp", "reportIslandCpu", "inspectWatch"];
+  "hubFrame", "hubProp", "reportIslandCpu", "inspectWatch", "rpc", "propsUpdate", "fixtureCounts",
+  "stopFixtures", "fetch", "alarm", "messages", "closes", "errors"];
 const count = value => Number.isSafeInteger(value) && value >= 0;
 const deny = () => new Response(null, { status: 404 });
 const motionStages = new Set(["reconcile", "renew", "topology", "input", "view", "resync"]);
