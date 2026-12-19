@@ -136,6 +136,7 @@ test("continuation preserves strict CSP and the opt-in report build hash across 
     const blocks = { "js/characters.gen.js": "window.order.push('compiled');",
       "js/character-catalog.js": "window.BL.characterCatalog={configure(){},start(fn){window.resume=fn;}};",
       "js/deferred.js": "window.order.push('deferred');", "js/contributors.js": "window.order.push('contributors'); window.BL.net=window.net;",
+      "js/hud.js": "window.BL.hud={toast(text){window.notice=text;},clearToast(){window.notice=null;}};",
       "js/connection-reports.js": js("connection-reports") };
     const sources = Object.keys(blocks), block = (path) => `// ${path}\n${blocks[path]}`;
     const script = `\nwindow.BL={};window.order=[];\n${catalogContinuation(sources, block, [])}\n`, css = "body{}";
@@ -166,6 +167,7 @@ test("continuation preserves strict CSP and the opt-in report build hash across 
     const [timer, pending] = [...timers].find(([, value]) => value.ms === 2000);
     timers.delete(timer); await pending.fn();
     assert.equal(requests.length, 1); assert.equal(requests[0].url, "/api/connection-reports");
+    assert.equal(ctx.notice, "Dropout diagnostics sent to Cloudflare.");
     const report = JSON.parse(requests[0].body);
     assert.equal(report.clientBuild, main.slice(5, -3)); assert.equal(report.consent, true);
     assert.ok(!requests[0].body.includes("private-query") && !requests[0].body.includes("https://site.test"));

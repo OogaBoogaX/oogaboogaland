@@ -17,7 +17,7 @@ const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 // across and its middle, north (-z) up. Round it the picture carries `PAD` more pixels of the same sea at the same
 // scale each side (left and right, top and bottom), so a strip wider or taller than 4:3 shows the ocean itself out to
 // its edges (island-view.js); the matrix is the inner 4:3's, as before.
-const W = 512, H = 384, SPAN = 96, MIDDLE = { x: 0, z: 0 }, PAD = [448, 128], TW = W + PAD[0] * 2, TH = H + PAD[1] * 2;
+const W = 512, H = 384, SPAN = 144, MIDDLE = { x: 0, z: 0 }, PAD = [448, 128], TW = W + PAD[0] * 2, TH = H + PAD[1] * 2;
 const page = `file://${join(root, "oogaboogaland.html")}?debug=1&nosim=1&net=0&pos=0&welcome=0&hour=12&time=1200&day=80&rain=0&solo=1&islandworld=0`;
 process.env.TZ = "UTC";
 const b = await launch({ w: TW * 2, h: TH * 2 + 240 });
@@ -40,7 +40,9 @@ try {
     // Nothing that moves or speaks: the clouds (the island's own and the Mempool island's deck), Tess and any Ooga or gorilla (solo=1 with no character builds none).
     const hidden = [];
     const hide = (node) => { if (node && node.visible) { node.visible = false; hidden.push(node); } };
-    const walk = (node) => { if (node.matrixCloud) hide(node); else for (const child of node.children) walk(child); };
+    // A perspective window still holds the previous eye's relief when the capture switches
+    // to a straight-down projection. Leave those batches out as in the Live scenery bake.
+    const walk = (node) => { if (node.matrixCloud || node.geometry?.projective) hide(node); else for (const child of node.children) walk(child); };
     walk(root);
     d.weather.hold(true);
     hide(d.tess && d.tess.root);

@@ -619,10 +619,12 @@
     };
     const api = {
       setPlaying,
+      windowTop(x) { return ceiling(viewport(), "free", x); },
       setBanner(foot, corner, edge) {
-        if (foot === banner.foot && corner === banner.corner && edge === banner.edge) return;
+        if (foot === banner.foot && corner === banner.corner && edge === banner.edge) return false;
         banner.foot = foot; banner.corner = corner; banner.edge = edge;
         refresh();
+        return true;
       },
       // `viewed`, as a tab's own press, says the visitor opened it, so its count clears (`sheetview`).
       selectTab(name, viewed = false) { finish(); show(name, viewed); },

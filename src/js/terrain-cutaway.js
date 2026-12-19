@@ -190,7 +190,7 @@
         for (let i = 0; i < columns.length; i++) {
           const column = columns[i];
           const range = info.ranges[column];
-          if (!range || y < (((info.cavities[column] >> 4) & 63) - info.offset) * unit) continue;
+          if (!range || y < origin.y + (info.cavities[column] & 255) * unit) continue;
           for (let n = 0; n < (range & 3); n++) {
             const face = faces[source.rampFaceOffset + (range >>> 2) + n]; let count = 0;
             for (let edge = 0; edge < 3; edge++) {

@@ -1,7 +1,8 @@
-// Cached geometry for the underground HQ and its basement: `room`, `entranceRamp`, `roomEntrance`,
+// Geometry for the underground HQ and its basement. Hall and passage finishes follow the terrain profile.
+// Cached pieces include `room`, `entranceRamp`, `roomEntrance`,
 // `rampEntrance`, `mattress` (blanket plus a pillow carrying the same LifeHash a quarter turn round),
-// `roomSign` (the first eight hex of that hash), `MATTRESS` and `ROOM_RADIUS`. Eleven HQ and eight basement
-// slots reuse their geometry across visits.
+// `roomSign` (the first eight hex of that hash), `MATTRESS` and `ROOM_RADIUS`. Signs and beds reuse geometry
+// by the stable room key, independent of the tier and the order of doors.
 (() => {
   "use strict";
   const BL = window.BL = window.BL || {};
@@ -14,9 +15,8 @@
   };
   const STONE = ["#7d6f61", "#5e5449", "#877869"];
   const MOSS = ["#6f7d3e", "#7b8945", "#65733a"];
-  const ROOM_RADIUS = 14;
+  const ROOM_RADIUS = 24.5;
   const MATTRESS = { width: 1.45, depth: 2.45, height: 0.345, wallInset: 0.65, surface: 0.245, pillowTop: 0.345, pillowZ: -0.82 };
-  // 19 room slots: eleven HQ plus eight basement.
   // Static geometry is reused across visits without retaining a departed room or scene.
   const mattressCache = BL.models.scopedMap();
   const roomSignCache = BL.models.scopedMap();
@@ -64,10 +64,11 @@
     } }
     return geo;
   };
+  // Only the studio practice bed has no island room. Keep its coordinate seed.
+  const keyOf = room => room.roomKey ?? [room.x, room.floor, room.z].map(n => Number(n.toFixed(6))).join(",");
   const mattressSteps = function* (room, slice = null) {
-    const roomKey = [room.x, room.floor, room.z].map((n) => Number(n.toFixed(6))).join(",");
-    const slot = room.index + (room.basement ? 11 : 0), cached = mattressCache.get(slot);
-    if (cached && cached.mattress.roomKey === roomKey) return cached;
+    const roomKey = keyOf(room), cached = mattressCache.get(roomKey);
+    if (cached) return cached;
     const sheet = { seed: `room:${roomKey}:sheet` };
     sheet.pattern = BL.lifehash.make(sheet.seed);
     // The pillow carries the same LifeHash rotated a quarter turn, following the bedding's long axis.
@@ -86,7 +87,7 @@
       (yield* fabricSteps(pillow.pattern, 0.9, 0.5, MATTRESS.pillowTop, MATTRESS.surface, MATTRESS.pillowZ, "pillow", slice))
     );
     geo.mattress = { roomKey, width: MATTRESS.width, depth: MATTRESS.depth, height: MATTRESS.height, sheet, pillow };
-    mattressCache.set(slot, geo);
+    mattressCache.set(roomKey, geo);
     return geo;
   };
   const finishSteps = (steps) => { let next; do { next = steps.next(); } while (!next.done); return next.value; };
@@ -94,7 +95,7 @@
   const mattress = (room) => finishSteps(mattressSteps(room));
   // A plain sheet and pillow have exactly the finished bed's support and silhouette. Only the LifeHash ink waits.
   const mattressPlaceholder = (room) => {
-    const roomKey = [room.x, room.floor, room.z].map(n => Number(n.toFixed(6))).join(",");
+    const roomKey = keyOf(room);
     const seed = `room:${roomKey}:sheet`, pattern = { width: 1, height: 1, colors: new Uint8Array([198, 185, 151]), hash: BL.lifehash.hash(seed) };
     const sheet = { seed, pattern }, pillow = { seed, pattern };
     const base = box({ w: MATTRESS.width - 0.02, h: 0.035, d: MATTRESS.depth - 0.02, color: "#c6b997", offset: { y: 0.0175 } });
@@ -105,10 +106,10 @@
     return geo;
   };
   const roomSign = (room, lightweight = false) => {
-    const roomKey = [room.x, room.floor, room.z].map(n => Number(n.toFixed(6))).join(",");
-    const bedding = lightweight ? { roomKey, sheet: { pattern: { hash: BL.lifehash.hash(`room:${roomKey}:sheet`) } } } : mattress(room).mattress, slot = room.index + (room.basement ? 11 : 0), cached = roomSignCache.get(slot);
-    if (cached && cached.roomLifehashSign.roomKey === bedding.roomKey) return cached;
-    const hash = bedding.sheet.pattern.hash, text = hash.slice(0, 8).toUpperCase(), width = 2.12, height = 0.72, cell = 0.055, pixel = 0.047;
+    const roomKey = keyOf(room), cached = roomSignCache.get(roomKey);
+    if (cached) return cached;
+    const hash = lightweight ? BL.lifehash.hash(`room:${roomKey}:sheet`) : mattress(room).mattress.sheet.pattern.hash;
+    const text = hash.slice(0, 8).toUpperCase(), width = 2.12, height = 0.72, cell = 0.055, pixel = 0.047;
     const geo = merge(
       box({ w: width, h: height, d: 0.08, color: "#4a3319" }),
       box({ w: width - 0.08, h: 0.345, d: 0.025, color: "#8f6538", offset: { y: 0.1775, z: 0.04 } }),
@@ -137,9 +138,9 @@
       geo.verts[i + 1] = (geo.verts[i + 1] - 0.63) * size;
       geo.verts[i + 2] = (geo.verts[i + 2] + 0.08) * size;
     }
-    geo.roomLifehashSign = { roomKey: bedding.roomKey, hash, lines: [text], width: width * size, height: height * size,
+    geo.roomLifehashSign = { roomKey, hash, lines: [text], width: width * size, height: height * size,
       board: new Float64Array([-width * size / 2, (-height / 2 - 0.63) * size, 0.04 * size, width * size / 2, (height / 2 - 0.63) * size, 0.1455 * size]) };
-    roomSignCache.set(slot, geo);
+    roomSignCache.set(roomKey, geo);
     return geo;
   };
   const RAMP_MARKER_GLYPHS = {
@@ -196,18 +197,165 @@
     geometry.rampMarker = { kind: "arrow", direction: "+z" };
     return geometry;
   });
-  const room = cached(() => {
-    const parts = [box({ w: 1.3, h: 0.04, d: 1.3, color: "#39352d", offset: { y: 0.025 } })];
-    for (let i = 0; i < 10; i++) {
-      const angle = i * Math.PI / 5;
-      parts.push(box({ w: 0.48, h: 0.22 + i % 3 * 0.045, d: 0.44, color: STONE[i % STONE.length], offset: { x: Math.sin(angle) * 0.95, y: 0.11, z: Math.cos(angle) * 0.95 } }));
+  // Local +z faces the fire. Both the timber and the seats use this frame.
+  const benches = Array.from({ length: 6 }, (_, i) => {
+    const angle = i * Math.PI / 3, sx = Math.sin(angle), cz = Math.cos(angle);
+    return { x: 4.2 * sx, z: -4.2 * cz, sx, cz, yaw: -angle };
+  });
+  const seatHeight = 0.58;
+  // A course goes round the axis like a lathe, but the stones can change colour at each joint.
+  // Share the seam and omit the buried faces between courses.
+  const course = (geo, outer, high, inner, low, count, ink, emissive) => {
+    const first = geo.verts.length / 3;
+    for (let i = 0; i < count; i++) {
+      const a = i * Math.PI * 2 / count, x = Math.cos(a), z = Math.sin(a);
+      geo.verts.push(x * outer, high, z * outer, x * inner, low, z * inner);
+      const j = first + i * 2, next = i + 1 < count ? j + 2 : first;
+      BL.models.face(geo, [j, j + 1, next + 1, next], ink(i), { emissive });
     }
-    for (const x of [-2.6, 2.6]) {
-      parts.push(box({ w: 0.52, h: 0.2, d: 2.15, color: "#735338", offset: { x, y: 0.48 } }));
-      for (const z of [-0.8, 0.8]) parts.push(box({ w: 0.58, h: 0.38, d: 0.45, color: STONE[1], offset: { x, y: 0.19, z } }));
+  };
+  const inks = (...hex) => hex.map(BL.math.hexToRgb);
+  const disc = ({ radius, innerRadius }) => {
+    const geo = BL.models.geometry(), rand = BL.math.mulberry32(1541);
+    const tiles = inks("#ab9276", "#9e836a", "#8a715c", "#ae946f"), [brass, dark, light] = inks("#be8950", "#635547", "#786858");
+    const stone = () => tiles[Math.floor(rand() * tiles.length)], band = () => brass;
+    for (let i = 0; i < 12; i++) {
+      const r = innerRadius + i;
+      course(geo, i === 11 ? radius : r + 1, 0, r, 0, 144, i === 0 || i === 6 || i === 11 ? band : stone, 0.09);
     }
-    parts.push(box({ w: 0.85, h: 0.17, d: 0.18, color: "#51402d", offset: { y: 0.1, z: -0.15 } }), box({ w: 0.18, h: 0.14, d: 0.92, color: "#63472f", offset: { x: 0.15, y: 0.23 } }));
+    course(geo, innerRadius, 0, innerRadius, -0.72, 144, band, 0.09);
+    course(geo, innerRadius, -0.72, radius, -0.72, 144, i => i % 2 ? dark : light, 0.09);
+    course(geo, radius, -0.72, radius, 0, 144, band, 0.09);
+    return geo;
+  };
+  // The walk stays bare above the drop. The lip, coloured stripe and studs all face into the hall
+  // below the balcony floor. Inlays sit just above the solid voxel floor, clear of the shaft bevel.
+  const hall = ({ innerRadius: r, floor, balconyFloor: top, hole }) => {
+    const geo = BL.models.geometry(), rand = BL.math.mulberry32(1904);
+    const [oak, wood, lip, gold, tone, ray, bronze, umber] = inks("#765133", "#7e583b", "#dca65c", "#ecad4e",
+      hole ? "#267979" : "#a6452a", "#966339", "#a77b4d", "#916a42");
+    const tiles = inks("#493932", "#514037", "#483830", "#4d3b32", "#54433a");
+    const edge = (a, b, depth, color, glow) => course(geo, r - depth, top - a, r - depth, top - b, 360, color, glow);
+    course(geo, r + 0.25, top + 0.009, r - 0.18, top + 0.009, 360, () => lip, 0.3);
+    edge(-0.009, 1.24, 0.18, i => i % 3 ? oak : wood, 0.16);
+    edge(0.035, 0.17, 0.2, () => lip, 0.3);
+    edge(1.075, 1.21, 0.2, () => lip, 0.3);
+    edge(0.46, 0.91, 0.195, () => tone, 0.22);
+    course(geo, r - 0.18, top - 1.24, r + 0.25, top - 1.24, 360, () => oak, 0.16);
+    const arc = (a, b, ri, ro, y, h, color, emissive) => {
+      const n = geo.verts.length / 3;
+      for (const t of [a, b]) geo.verts.push(ro * Math.cos(t), y, ro * Math.sin(t), ri * Math.cos(t), y - h, ri * Math.sin(t));
+      BL.models.face(geo, [n, n + 1, n + 3, n + 2], color, { emissive });
+    };
+    for (let i = 0; i < 72; i++) {
+      const a = i * Math.PI / 36;
+      arc(a, a + 0.16 / r, r - 0.21, r - 0.21, top - 0.6, 0.16, gold, 0.75);
+    }
+    const start = hole ? hole.mouthRadius : 1.5;
+    for (let d = start; d < r; d++) {
+      course(geo, Math.min(r, d + 1), floor + 0.006, d, floor + 0.006, 120, () => tiles[Math.floor(rand() * tiles.length)], 0.075);
+    }
+    for (let i = 0; i < 40; i++) {
+      const a = i * Math.PI / 20;
+      arc(a, a + 0.014, 4.55, r - 0.2, floor + 0.014, 0, ray, 0.14);
+    }
+    for (const d of [5.05, r - 0.65]) course(geo, d + 0.15, floor + 0.022, d, floor + 0.022, 200, () => tone, 0.38);
+    if (hole) {
+      const rim = i => i % 4 ? bronze : umber;
+      course(geo, hole.mouthRadius + 0.12, floor + 0.025, hole.mouthRadius - 0.18, floor + 0.025, 120, rim, 0.23);
+      course(geo, hole.mouthRadius - 0.18, floor + 0.025, hole.radius, floor - hole.rimDepth + 0.17, 120, rim, 0.23);
+      course(geo, hole.mouthRadius + 0.12, floor + 0.031, hole.mouthRadius, floor + 0.031, 120, () => gold, 0.78);
+    }
+    geo.castShadow = false;
+    return geo;
+  };
+
+  // Lay the preview's five courses and two guide strips across the actual curved route. Use the
+  // playable support mesh for the height at each joint, including the tighter inside bends.
+  const passage = (island, ramp) => {
+    const geo = BL.models.geometry(), route = ramp.samples, w = ramp.width;
+    const tiles = inks("#907564", "#836755", "#96775c", "#8e6d52", "#88725c");
+    const tint = BL.math.hexToRgb(ramp.basement ? "#35daca" : "#ecad4e");
+    const offsets = [-0.45, -0.3, -0.1, 0.1, 0.3, 0.45, -0.435, -0.416, 0.416, 0.435];
+    const stride = offsets.length;
+    for (let i = 0; i < route.length; i++) {
+      const p = route[i], a = route[Math.max(0, i - 1)], b = route[Math.min(route.length - 1, i + 1)];
+      const dx = b.x - a.x, dz = b.z - a.z, unit = w / Math.hypot(dx, dz);
+      for (let k = 0; k < stride; k++) {
+        const d = offsets[k] * unit, x = p.x - d * dz, z = p.z + d * dx;
+        const y = island.supportAt(x, z, p.y, 0.3);
+        geo.verts.push(x, (Math.abs(y - p.y) < 0.2 ? y : p.y) + (k < 6 ? 0.012 : 0.026), z);
+      }
+      if (!i) continue;
+      for (const k of [0, 1, 2, 3, 4, 6, 8]) {
+        const j = (i - 1) * stride + k, tile = tiles[(k * 3 + Math.floor(p.s * 1.25)) % 5];
+        BL.models.face(geo, [j, j + 1, j + 1 + stride, j + stride], k < 5 ? tile : tint, { emissive: k < 5 ? 0.08 : 0.65 });
+      }
+    }
+    geo.castShadow = false;
+    return geo;
+  };
+  const windowFrame = (opening) => {
+    const parts = [], half = opening.width / 2, height = opening.height;
+    const bar = (x, y, z, endX, endY, size, color, light = 0) => parts.push(BL.models.beam(x, y, z, endX, endY, z, size, color, light));
+    for (const side of [-1, 1]) {
+      const x = side * (half + 0.06);
+      bar(x, -0.16, 0, x, height + 0.19, 0.21, "#583521");
+      for (const y of [0.08, height - 0.07]) bar(x, y - 0.08, 0.03, x, y + 0.08, 0.26, "#a86d35", 0.15);
+    }
+    for (const y of [-0.075, height + 0.08]) {
+      bar(-half - 0.32, y, 0, half + 0.32, y, 0.22, "#704727");
+      bar(-half - 0.26, y - 0.02, 0.128, half + 0.26, y - 0.02, 0.055, opening.basement ? "#40cdbb" : "#efaf52", 0.72);
+    }
     return merge(...parts);
+  };
+  const room = cached(() => {
+    const { bevelBox, turnedY, moved } = BL.models;
+    const parts = [];
+    for (const log of benches) {
+      const add = piece => parts.push(moved(turnedY(piece, log.yaw), log.x, 0, log.z));
+      for (const x of [-0.8, 0.8]) {
+        add(bevelBox({ w: 0.45, h: 0.38, d: 0.58, bevel: 0.045, color: STONE[1], offset: { x, y: 0.19 } }));
+      }
+      // Bark under the split face, with a lighter heartwood stripe along the grain.
+      add(bevelBox({ w: 2.15, h: 0.16, d: 0.52, bevel: 0.045, color: "#5c3826", offset: { y: seatHeight - 0.12 } }));
+      for (const [z, d, color] of [[-0.18, 0.11, "#af7543"], [-0.085, 0.08, "#c38c55"], [0.095, 0.28, "#af7543"]]) {
+        add(box({ w: 2.15, h: 0.04, d, color, offset: { y: seatHeight - 0.02, z } }));
+      }
+    }
+    return merge(...parts);
+  });
+  // Cold Storj's dry surround (scene-keep-halls.js), without loading the deferred
+  // halls. The same bevelled mesh supplies the collision shell, including the coping.
+  const hearth = cached(() => {
+    const { bevelBox, turnedY, moved } = BL.models;
+    const parts = [], stone = ["#17181b", "#1d1e22", "#121316"];
+    const r = 1.5, rim = 0.6, count = 16, ch = (0.45 - 0.12) / 2;
+    const width = 2 * (r + rim) * Math.sin(Math.PI / count) - 0.02;
+    for (let row = 0; row < 3; row++) for (let i = 0; i < count; i++) {
+      const angle = (i + (row === 1 ? 0.5 : 0)) * Math.PI * 2 / count;
+      const block = row < 2
+        ? bevelBox({ w: width, h: ch + 0.01, d: rim, color: stone[(i + row) % stone.length], bevel: 0.06 })
+        : bevelBox({ w: width + 0.04, h: 0.12, d: rim + 0.12, color: "#2c2d32", bevel: 0.04 });
+      parts.push(turnedY(moved(block, 0, row < 2 ? (row + 0.5) * ch : 2 * ch + 0.06, r + rim / 2), angle));
+    }
+    parts.push(BL.models.lathe({ profile: [[r, 0], [r, 0.23], [0, 0.23]], segments: 32, color: "#45170d", emissive: 0.12 }));
+    const surround = merge(...parts), rand = BL.math.mulberry32(1904);
+    const coals = ["#ff6924", "#431912", "#bb3311", "#ffab31"];
+    for (let i = 0; i < 170; i++) {
+      const a = i * 2.4, radius = Math.sqrt(rand()) * 1.37;
+      parts.push(turnedY(box({ w: 0.115 + rand() * 0.14, h: 0.06 + rand() * 0.1, d: 0.12 + rand() * 0.14,
+        offset: { x: radius, y: 0.26 }, color: coals[i % 4], emissive: i % 4 === 1 ? 0.1 : 0.81 }), a));
+    }
+    const point = (r, a, y) => [r * Math.sin(a), y, -r * Math.cos(a)];
+    for (let k = 0; k < 9; k++) {
+      const a = k * Math.PI * 2 / 9;
+      parts.push(BL.models.beam(...point(1.29, a, 0.43), ...point(0.33, a + 2.25, 0.89 + rand() * 0.18), 0.26, k % 2 ? "#452116" : "#251d19"));
+      parts.push(BL.models.beam(...point(1.24, a, 0.52), ...point(0.57, a + 0.11, 0.75), 0.05, "#eb4515", 0.8));
+    }
+    const geo = merge(...parts);
+    geo.collisionGeometry = surround;
+    return geo;
   });
   // Rough cairns sit outside the clear entrance at x = +/-2.3; the slope begins between them.
   const entranceRamp = cached(() => {
@@ -285,5 +433,5 @@
     geo.bunk = { ...BUNK, ladder: { x: ladderX, z: ladderZ } };
     return geo;
   });
-  BL.headquartersModels = { room, entranceRamp, roomEntrance, rampEntrance, mattress, mattressSteps, mattressPlaceholder, roomSign, rampMarkerLabel, rampMarkerArrow, bunkFrame, BUNK, MATTRESS, ROOM_RADIUS };
+  BL.headquartersModels = { hall, passage, windowFrame, disc, room, hearth, benches, seatHeight, entranceRamp, roomEntrance, rampEntrance, mattress, mattressSteps, mattressPlaceholder, roomSign, rampMarkerLabel, rampMarkerArrow, bunkFrame, BUNK, MATTRESS, ROOM_RADIUS };
 })();

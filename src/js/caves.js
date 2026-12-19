@@ -1,4 +1,4 @@
-// The eight cave slots round the island and the gate. Each slot has a clock position, status, scene, name
+// The cave slots round the island and the gate. Each slot has a clock position, status, scene, name
 // and repository, plus `theme` for the facade the hub dresses it with and `soon` for a sealed cave that
 // already wears one (c2 is the Lightning Factory). The director seals a slot whose scene is `wip` and
 // closed. A slot with no scene of its own but a `place` is a room inside the hub, reached by the hub's
@@ -19,7 +19,8 @@
     { ...slot("c2", 2, "factory", "open", "Lightning Factory", "oogaboogax/lightningfoundry"), additionalRepo: "oogaboogax/bananapayserver", theme: "lightning" },
     // Its sign links its repository; with no work there yet it is no work site (`repo`).
     { ...slot("c3", 3, "arcade", "open", "Ooga Arcade"), link: "oogaboogax/oogaarcade", theme: "arcade" },
-    slot("c5", 4.75, null, "headquarters", "Headquarters")
+    slot("c5", 4.75, null, "headquarters", "Headquarters"),
+    slot("c930", 9.5), slot("c1030", 10.5), slot("c130", 1.5), slot("c230", 2.5)
   ];
   BL.caves = { slots, gate: { name: "The old gate" } };
 })();

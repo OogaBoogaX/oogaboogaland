@@ -31,8 +31,8 @@
   const BL = window.BL = window.BL || {};
   const SLOTS = 32, SEATS = 32, TAU = Math.PI * 2;
   // Where the camera starts (south of the island and above it, looking at the meadow) and how far it may go.
-  const HOME = Object.freeze({ yaw: 0, pitch: 0.69, distance: 94, x: 0, y: -2, z: 2 });
-  const DISTANCE_MIN = 10, DISTANCE_MAX = 170, PITCH_MIN = 0.12, PITCH_MAX = 1.5, REACH = 75;
+  const HOME = Object.freeze({ yaw: 0, pitch: 0.69, distance: 141, x: 0, y: -2, z: 2 });
+  const DISTANCE_MIN = 10, DISTANCE_MAX = 255, PITCH_MIN = 0.12, PITCH_MAX = 1.5, REACH = 75;
   let scenery = null;
   const prepare = (dir, tier = null) => scenery ||= BL.islandScene.load(dir, tier).catch((error) => { scenery = null; throw error; });
   // A walk's swing: the stride (radians a metre walked) and how far the legs and arms reach.

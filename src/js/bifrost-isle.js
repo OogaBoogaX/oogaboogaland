@@ -43,7 +43,7 @@
 
   // Where it stands: the axis's bearing (x = sin b, z = -cos b), where the search along it for the pass's end starts,
   // how far inland of the rim the pass's floor is read, and how long the crystal deck runs from the head to the islet.
-  const AXIS = { bearing: 0, from: 29, floor: 0.7, deck: 16 };
+  const AXIS = { bearing: 0, floor: 0.7, deck: 16 };
   // The bridge head, a short stone abutment at the pass's end: from `back` inland of the rim out `over` past it, `half`
   // either side where the ridge walls have ended and `tongue` either side between them, its top `lift` above the
   // pass's floor. Its slab is `slab` deep, edged with a row of blocks `kerb` thick; under it `corbels` courses `course`
@@ -372,7 +372,7 @@
     if (s) return s;
     const ux = Math.sin(AXIS.bearing), uz = -Math.cos(AXIS.bearing), px = -uz, pz = ux, H = HEAD;
     const ground = (a, c) => island.surfaceAt(ux * a + px * c, uz * a + pz * c);
-    let rim = AXIS.from;
+    let rim = island.radius - 3;
     while (ground(rim + 0.05, 0) > 0.5) rim += 0.05;
     const floor = ground(rim - AXIS.floor, 0), level = floor + 0.05;
     // The pass's floor, wherever the tongue lies on land, is level.

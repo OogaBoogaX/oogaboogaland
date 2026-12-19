@@ -14,14 +14,15 @@ suite (`test/run.mjs` adds it to every page it opens) and the character studio d
   views, a game's buttons), the strip follows it on the same row, or goes under it. The title, the zone line, the clock
   and the block height are gone from the screen; the menu says where the visitor is and when. No shade runs behind
   the buttons: the view goes up to the screen's top edge. The buttons stand one small gap (6px, style.css `--ui-gap`)
-  in from the screen's top and sides, and the messages line up with them. They are as tall as the
+  in from the screen's top and sides. They are as tall as the
   rail's buttons on every screen (hud.js `fitNext`). The face and the
   touch screen's target, which switches between carry and combat, show only where the player can switch: not in a game with no Ooga to walk (Drop, Orbit, Mine, the hall's
   machines and cabinets), while a game keeps the Ooga in combat (the ghost hunt), or at a card table; Cloud Hopper keeps
   it. In either layout.
-- **Messages** (who came online, Commons lines, notices) come down from the top left, under all of that. The newest is
-  at the foot. At most six lines show, four on a phone, and the oldest leave first. On a phone, a hint or notice in the
-  same corner stands above them.
+- **Temporary messages** share a stack at the bottom centre. The newest message pushes older ones up. The stack
+  fits ten lines of text or half the visible screen height, whichever is smaller. Wrapped lines count separately.
+  Timed hints and dropout notices share this space with gameplay and Commons messages. If a new entry
+  needs more room, the oldest entries leave first. Reload and character setup prompts stay separate.
 - **Top right**, the rail, left to right:
   - Sign in, a gold button as tall as the others, shown only while signed out where the page has a backend;
     on a phone (720px or narrower) its icon alone
@@ -36,7 +37,7 @@ suite (`test/run.mjs` adds it to every page it opens) and the character studio d
   Commons, a review of the visitor's pull request). Each goes after six seconds, or stays while the pointer rests on
   the cards; a click opens it as its row under the bell would, × puts the card away and leaves it unread there, and
   opening the bell puts every card away. The bell stays the place for what was missed. The "… is online" line that
-  would also come down at the top left does not there. A phone, a tablet and the classic layout have no cards.
+  would otherwise appear in the bottom stack stays off it when there is a card. A phone, a tablet and the classic layout have no cards.
 - **The menu**, under its button. Its header names the place, carved in the island's letters as the panels' titles
   are, and gives the time and block height. Below that it lists:
   - Map, which in ₿IFRÖST also lists the other lands and the independent sites
@@ -106,7 +107,7 @@ Someone else's Ooga or gorilla, tapped, simply stays put: the refusal that it is
 
 - `src/js/game-menu.js`: `choose(params)` (the director's, before any HUD is made) and `create()` (the rail and the
   menu; it does nothing under the classic layout)
-- `src/js/hud.js` `fitNext`: places the equipment row, the place's strip, the messages and the drawer's top under the
+- `src/js/hud.js` `fitNext`: places the equipment row, the place's strip and the drawer's top under the
   new layout
 - `src/js/sheet.js` `toggle`, `opened`, `names` (the panels on offer), `unread` (one panel's count) and `selectTab`'s
   `viewed`
@@ -120,4 +121,3 @@ Someone else's Ooga or gorilla, tapped, simply stays put: the refusal that it is
   still measure the classic banner.
 - The games' own HUDs, title cards and dialogs keep their wood. Only what reads the shared tokens has turned to glass.
 - Escape does not open the menu.
-- A game whose own HUD stands at the top left may meet the messages there.

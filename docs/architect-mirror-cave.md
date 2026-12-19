@@ -207,12 +207,11 @@ with no catch-up burst. Rotation also pauses during face broadcasts, prewarming 
 slot retains its last captured picture until the replacement has rendered; switches
 do not insert a CONNECTING or blank frame. Initial startup still needs a first capture.
 
-The catalog in `observatory-cameras.js` currently contains **34 views**: the
-original eleven (pile, lake, Merge Rock, Bifrost chamber, five cave entrances,
-Sphere exterior and Bifrost islet), seven public Timechain rooms, B.C.A. office,
-EntropyLab floor, HQ, HQ basement, Mempool chamber, Library nook, HQ window gallery
-and north pass, plus three Factory views, three Arcade views and two Hangar views.
-These are 34 camera views, not 34 distinct protocol zones.
+The catalog in `observatory-cameras.js` covers the pile, lake, Merge Rock,
+Bifrost chamber, five cave entrances, Sphere exterior, Bifrost islet,
+public Timechain rooms, B.C.A. office, EntropyLab floor, HQ, B1, Mempool
+chamber, HQ window gallery and north pass, plus three Factory views,
+three Arcade views and two Hangar views. Views can share a protocol zone.
 The wall mixes single screens with 2×2 and 3×3 mosaics. Each mosaic divides one
 image across its panels, allowing for the bezel gaps and cropping without
 stretching. Labels beneath the screens are removed. Independent groups share

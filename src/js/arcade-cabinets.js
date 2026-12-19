@@ -15,7 +15,7 @@
   // shows is the page's own reading of the plays (`arcade-popular.js`), so the seat belongs to the game (`<id>@out`,
   // separate from the one in the hall, so the two play at once and share its board) and `slot` says where it stands.
   // In the mouth's frame, +z out of the cave; MOUTH is where terrain.js puts the 3 o'clock mouth (the suite checks it).
-  const OUTDOOR = "@out", MOUTH = Object.freeze({ x: 22, z: 0, ry: -Math.PI / 2 });
+  const OUTDOOR = "@out", MOUTH = Object.freeze({ x: 33, z: 0, ry: -Math.PI / 2 });
   // Just inside the mouth, well short of the doors, at the hall's own spacing; the terrain's shallow alcoves (`ARCADE_CAVE`) take their backs.
   const NICHE = Object.freeze({ along: Object.freeze([1.15, 2.65]), x: 3.37 });
   const sr = Math.sin(MOUTH.ry), cr = Math.cos(MOUTH.ry);

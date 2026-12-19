@@ -53,6 +53,10 @@ test("rule: pausing joining stops new accounts and nobody who has joined", async
 });
 
 const BAKED = JSON.parse(readFileSync(new URL("../../src/characters-baked/w-s-bitcoin.json", import.meta.url), "utf8"));
+// Use the cast rig with small stand-ins for its detailed head and pet meshes.
+// The newcomer budget is smaller than the one for the original cast file.
+const small = BAKED.geometries[BAKED.nodes[BAKED.parts.snack].geometry];
+for (const id of [BAKED.build.headOpen, BAKED.build.headClosed, BAKED.nodes[BAKED.parts.dog].geometry]) BAKED.geometries[id] = small;
 const character = (handle, poke = "hi") => {
   const data = structuredClone(BAKED);
   data.character = { ...data.character, handle, voice: { ...data.character.voice, poke } };
@@ -103,10 +107,11 @@ test("rule: a newcomer publishes only under their own login, with no display nam
   assert.match(refused(character("Newcomer"), "Newcomer", "Newcomer"), /lower case/);
   const named = JSON.parse(character("newcomer")); named.character.display = "w-s-bitcoin";
   assert.match(refused(JSON.stringify(named), "newcomer", "newcomer"), /display/);
-  const heavy = JSON.parse(character("newcomer")), g = heavy.geometries[0];
+  const heavy = JSON.parse(character("newcomer")), g = heavy.geometries.reduce((a, b) => a.verts.length > b.verts.length ? a : b);
   while (heavy.geometries.length < 90) heavy.geometries.push(g);
   const verts = heavy.geometries.reduce((n, x) => n + Buffer.from(x.verts, "base64").length / 12, 0);
-  if (verts > 40000) assert.match(refused(JSON.stringify(heavy), "newcomer", "newcomer"), /too detailed|larger/);
+  assert.ok(verts > 40000);
+  assert.match(refused(JSON.stringify(heavy), "newcomer", "newcomer"), /too detailed|larger/);
   assert.throws(() => checkCharacter(character("newcomer"), "newcomer", "newcomer"), /not in the island's cast/);
 });
 

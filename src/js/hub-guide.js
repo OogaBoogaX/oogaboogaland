@@ -95,15 +95,15 @@
   // there. She hovers between the view and the landmark, off to its right, and her beam lands on `look`.
   const STOPS = [
     { id: "pile", title: "The pile", eye: [6, 8, 11], look: [0, 1.2, 0], lines: ["pile", "crew"] },
-    { id: "jumbotron", title: "Jumbotron", eye: [7, 8, 7], look: [0, 9, 28.5], lines: ["jumbotron"] },
-    { id: "repos", title: "Merge Rock", eye: [7, 12, 26], look: [0, 3, 62], lines: ["repos", "reposLit"] },
-    { id: "timechain", title: "Timechain Sphere", eye: [-15, 16, 4], look: [-42, 5, 17], lines: ["timechain", "timechainWalls", "timechainBoards", "timechainShare"] },
-    { id: "bca", title: "B.C.A.", eye: [-11, 9.5, -6.5], look: [-19, 4.5, -11], lines: ["bca", "bcaInside", "bcaMotto"] },
-    { id: "lab", title: "EntropyLab", eye: [-6.5, 9.5, -11], look: [-11, 4.5, -19], lines: ["lab", "labInside", "labCrew"] },
-    { id: "bifrost", title: "₿IFRÖST", eye: [3, 11, -8], look: [0, 9, -34], lines: ["bifrost"] },
-    { id: "factory", title: "Lightning Factory", eye: [11, 9.5, -6.5], look: [19, 4.5, -11], lines: ["factory", "factoryLines", "factoryForge"] },
-    { id: "arcade", title: "Ooga Arcade", eye: [10, 7, 3], look: [22, 4, 0], lines: ["arcade"] },
-    { id: "mempool", title: "Mempool island", eye: [24, 14, 4], look: [46, 6, 16], lines: ["mempool", "mempoolWeather", "mempoolLake", "mempoolBlock", "mempoolChamber"] }
+    { id: "jumbotron", title: "Jumbotron", eye: [7, 8, 22], look: [0, 9, 43.5], lines: ["jumbotron"] },
+    { id: "repos", title: "Merge Rock", eye: [7, 12, 41], look: [0, 3, 77], lines: ["repos", "reposLit"] },
+    { id: "timechain", title: "Timechain Sphere", eye: [-29, 16, 10], look: [-56, 5, 23], lines: ["timechain", "timechainWalls", "timechainBoards", "timechainShare"] },
+    { id: "bca", title: "B.C.A.", eye: [-20.5, 9.5, -12], look: [-28.58, 4.5, -16.5], lines: ["bca", "bcaInside", "bcaMotto"] },
+    { id: "lab", title: "EntropyLab", eye: [-12, 9.5, -20.5], look: [-16.5, 4.5, -28.58], lines: ["lab", "labInside", "labCrew"] },
+    { id: "bifrost", title: "₿IFRÖST", eye: [3, 11, -23], look: [0, 9, -49], lines: ["bifrost"] },
+    { id: "factory", title: "Lightning Factory", eye: [20.5, 9.5, -12], look: [28.58, 4.5, -16.5], lines: ["factory", "factoryLines", "factoryForge"] },
+    { id: "arcade", title: "Ooga Arcade", eye: [21, 7, 3], look: [33, 4, 0], lines: ["arcade"] },
+    { id: "mempool", title: "Mempool island", eye: [38, 14, 9], look: [60, 6, 21], lines: ["mempool", "mempoolWeather", "mempoolLake", "mempoolBlock", "mempoolChamber"] }
   ];
   // What is new on the island, newest first: the day it shipped, the stop it is shown at (none for what is everywhere)
   // and her line. A new feature worth showing a returning visitor is one entry here, added at the top: a visitor's news

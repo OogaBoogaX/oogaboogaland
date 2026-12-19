@@ -1231,8 +1231,7 @@
         const ready = window.BL.deferred.load("terrain-cache"); if (ready) await ready;
         const factory = first.id === "hub" && window.BL.caves.slots.find(slot => slot.status === "open" && slot.scene === "factory");
         const roofHole = factory ? { id: factory.id, ...window.BL.factoryModels.ROOF_TUBE } : null;
-        const nook = first.id === "hub" ? first.libraryNook || null : null;
-        terrainOptions = { seed: 1, roofHole, nook };
+        terrainOptions = { seed: 1, roofHole };
         await BL.terrainCache.prepare(terrainOptions, first.id, terrainController.signal);
         // On a cold hub visit the Worker can build the ground while this
         // thread prepares the other islands, collision trees and costumes.

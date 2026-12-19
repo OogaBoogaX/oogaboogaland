@@ -35,6 +35,17 @@
       edges[edgeCount] = b; costs[edgeCount] = length; next[edgeCount] = heads[a]; heads[a] = edgeCount++;
       edges[edgeCount] = a; costs[edgeCount] = length; next[edgeCount] = heads[b]; heads[b] = edgeCount++;
     };
+    // Keep complete trips for passive walkers and the shared simulation, but put
+    // the common portion of forked trails in the routing graph only once.
+    const forks = path.centerlines.map((line, i) => {
+      for (let j = 0; j < i; j++) {
+        const trunk = path.centerlines[j];
+        let n = 0;
+        while (n < line.length && n < trunk.length && line[n].x === trunk[n].x && line[n].z === trunk[n].z) n++;
+        if (n > 1) return { group: j + 1, start: n - 1 };
+      }
+      return null;
+    });
     const rebuild = () => {
       version = path.version; count = edgeCount = 0;
       // Through traffic stays in the outer half in either direction;
@@ -54,9 +65,17 @@
         if (first >= 0 && previous >= 0 && first !== previous) connect(first, previous);
       }
       for (let line = 0; line < path.centerlines.length; line++) {
-        const points = path.centerlines[line];
+        const points = path.centerlines[line], fork = forks[line];
         let previous = -1;
-        for (let n = 1; n < points.length; n++) {
+        if (fork) {
+          const p = points[fork.start];
+          // The growing ring can swallow the junction. In that case the
+          // clipped branch gets its own ring connection below.
+          for (let i = count - 1; i >= 0; i--) {
+            if (groups[i] === fork.group && Math.abs(xs[i] - p.x) < 1e-6 && Math.abs(zs[i] - p.z) < 1e-6) { previous = i; break; }
+          }
+        }
+        for (let n = fork ? fork.start + 1 : 1; n < points.length; n++) {
           const a = points[n - 1], b = points[n], dx = b.x - a.x, dz = b.z - a.z;
           const steps = Math.ceil(Math.hypot(dx, dz) / SPACING);
           for (let k = n === 1 ? 0 : 1; k <= steps; k++) {
@@ -89,10 +108,14 @@
       // Join curve ends at the ring and at the frontage/pass junctions.
       // Do not connect parallel curves merely because their path masks overlap.
       for (let i = 0; i < count; i++) {
-        if (!groups[i] || heads[i] < 0 || next[heads[i]] >= 0) continue;
+        if (!groups[i] || heads[i] < 0) continue;
+        // A fork can be the first point outside a growing ring. It still
+        // needs an inward link even with several outward neighbours.
+        const nearRing = path.debug.active && Math.hypot(xs[i], zs[i]) < radius + SPACING * 2;
+        if (next[heads[i]] >= 0 && !(nearRing && groups[i - 1] !== groups[i])) continue;
         let closest = -1, best = 0.75 ** 2;
         for (let j = 0; j < count; j++) {
-          if (groups[j] === groups[i]) continue;
+          if (groups[j] === groups[i] || nearRing && groups[j]) continue;
           const distance = (xs[i] - xs[j]) ** 2 + (zs[i] - zs[j]) ** 2;
           if (distance < best) { closest = j; best = distance; }
         }
@@ -349,6 +372,13 @@
       // samples (a leg begun from a route point, or replanned mid-spoke when its slot or the ring changes) would step
       // back to it and turn round, and a goal between two samples would be overshot and walked back to. Start at the
       // first sample ahead of the walker and stop at the last one short of the goal.
+      // A replan on the common trunk can pick the first matching line. Stay
+      // on the destination branch instead of going back to the pile to turn.
+      if (from && to && from.line !== to.line) {
+        const a = from.line[from.i], b = to.line[to.i];
+        if (to.line[from.i]?.x === a.x && to.line[from.i].z === a.z) from.line = to.line;
+        else if (from.line[to.i]?.x === b.x && from.line[to.i].z === b.z) to.line = from.line;
+      }
       if (from && to && from.line === to.line) {
         // Same-spoke travel follows its existing samples directly in either direction.
         const line = from.line, step = from.i <= to.i ? 1 : -1;

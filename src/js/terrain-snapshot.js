@@ -3,19 +3,24 @@
   "use strict";
   const BL = window.BL;
   const validate = state => {
-    const c = state?.constants;
-    if (state?.version !== 1 || c?.SX !== 248 || c?.SY !== 156 || c?.SZ !== 248 || c?.UNIT !== 0.25) throw new Error("Unknown terrain snapshot");
+    const c = state?.constants, grid = BL.terrain.SNAPSHOT;
+    if (state?.version !== grid.version || c?.SX !== grid.SX || c.SY !== grid.SY || c.SZ !== grid.SZ
+      || c.UNIT !== grid.UNIT || c.SURFACE !== grid.SURFACE) throw new Error("Unknown terrain snapshot");
     const columns = c.SX * c.SZ, cells = columns * c.SY;
+    // Keep the original per-area limits on the mesh and its object graph.
+    // Derive them only from the running builder, never the stored record.
+    const area = grid.SX * grid.SZ / (248 * 248);
     const arrays = { gridData: [Uint8Array, cells], cavities: [Uint16Array, columns], lowerCavities: [Uint16Array, columns],
+      hqFloors: [Uint16Array, columns], b1Floors: [Uint16Array, columns],
       basementCavities: [Uint16Array, columns], basementCells: [Uint8Array, columns], basementCollision: [Uint32Array, columns],
       basementHeights: [Float32Array, (c.SX + 1) * (c.SZ + 1)], rampCells: [Uint8Array, columns],
       rampHeights: [Float32Array, (c.SX + 1) * (c.SZ + 1)], rampCollision: [Uint32Array, columns], frontageCells: [Uint8Array, columns],
       height: [Float32Array, columns], surface: [Float32Array, columns], land: [Uint8Array, columns], meadow: [Uint8Array, columns],
-      birdseyeWindowMask: [Uint8Array, columns], birdseyeWindowTops: [Float32Array, columns * 2],
-      birdseyeWindowCeilings: [Float32Array, 2], sightColumnWork: [Uint8Array, columns] };
+      birdseyeWindowMask: [Uint8Array, columns], birdseyeWindowTops: [Float32Array, columns * 4],
+      birdseyeWindowCeilings: [Float32Array, 4], sightColumnWork: [Uint8Array, columns] };
     for (const [name, [Type, count]] of Object.entries(arrays)) if (!(state[name] instanceof Type) || state[name].length !== count) throw new Error(`Invalid terrain ${name}`);
     if (!Array.isArray(state.windowColumns) || state.windowColumns.length !== columns || !(state.geometry?.verts instanceof Float64Array)
-      || state.geometry.verts.length % 3 || !Array.isArray(state.geometry.faces) || state.geometry.faces.length > 200000) throw new Error("Invalid terrain geometry");
+      || state.geometry.verts.length % 3 || !Array.isArray(state.geometry.faces) || state.geometry.faces.length > 200000 * area) throw new Error("Invalid terrain geometry");
     const vertices = state.geometry.verts.length / 3;
     for (const face of state.geometry.faces) if (!Array.isArray(face.i) || face.i.length < 3 || face.i.length > 72
       || !face.i.every(i => Number.isInteger(i) && i >= 0 && i < vertices)) throw new Error("Invalid terrain face");
@@ -41,7 +46,7 @@
       const value = pending.pop();
       if (typeof value === "function" || typeof value === "symbol") throw new Error("Executable terrain snapshot");
       if (!value || typeof value !== "object" || seen.has(value)) continue;
-      seen.add(value); if (seen.size > 1000000) throw new Error("Oversized terrain snapshot");
+      seen.add(value); if (seen.size > 1000000 * area) throw new Error("Oversized terrain snapshot");
       if (ArrayBuffer.isView(value) || value instanceof ArrayBuffer) {
         const buffer = value instanceof ArrayBuffer ? value : value.buffer;
         if (!buffers.has(buffer)) { buffers.add(buffer); bytes += buffer.byteLength; } continue;

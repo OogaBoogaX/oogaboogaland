@@ -7370,6 +7370,19 @@
         let remaining = dt * 2 * (inBananas(cave) ? 0.5 : 1), recoveryChecked = false;
         while (remaining > 1e-8 && travel.index < travel.route.length) {
           const target = travel.route[travel.index], dx = target.x - p.x, dz = target.z - p.z, distance = Math.hypot(dx, dz);
+          // HQ flight links are validated in both directions when the graph
+          // is built. Follow the vertical and horizontal legs without snapping
+          // to support under the open balcony.
+          if (target.flight || travel.route[travel.index - 1]?.flight) {
+            const dy = target.y + cave.baseY - p.y, length = Math.hypot(distance, dy);
+            const t = length > 1e-6 ? Math.min(1, remaining * 2 / length) : 1;
+            p.x += dx * t; p.y += dy * t; p.z += dz * t;
+            if (distance > 1e-6) cave.root.rotation.y = Math.atan2(dx, dz);
+            if (t === 1) travel.index++;
+            travel.blocked = 0;
+            standPose(cave);
+            return;
+          }
           if (distance < 1e-6) { travel.index++; continue; }
           if (travel.index + 1 < travel.route.length && ctx.npcRouteBlocked && ctx.npcRouteBlocked(cave, target.x, target.y, target.z)
             && ctx.bedRouteClear(cave, travel.route[travel.index + 1])) { travel.index++; continue; }

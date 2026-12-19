@@ -296,21 +296,39 @@
     if (reuse) {
       beds.forEach((bed, i) => bedNodes.set(bed, cached.bedIds[i]));
     } else {
-      surface.push(...ring(17, 0, 72));
-      const upper = ring(11, H.floor, 48), lower = ring(7, H.basement.floor, 48);
+      surface.push(...ring(island.meadowRadius - 5, 0, 72));
+      // A sleeping crew member can cross the open edge in either direction.
+      // Keep the vertical leg a full metre inside the lip, clear of the slab.
+      const hallRings = hall => {
+        const radius = (hall.innerRadius + hall.room.radius) / 2;
+        const floor = ring(radius, hall.floor, 64), balcony = ring(radius, hall.balconyFloor, 64);
+        for (let i = 0; i < 64; i += 16) {
+          const a = i * Math.PI / 32, x = (hall.innerRadius - 1) * Math.sin(a), z = -(hall.innerRadius - 1) * Math.cos(a);
+          const foot = node(x, hall.floor, z), air = points.length;
+          points.push({ x, y: hall.balconyFloor, z, flight: true }); edges.push([]);
+          requireLink(floor[i], foot);
+          for (const id of [foot, balcony[i]]) {
+            const p = points[id], cost = Math.hypot(p.x - x, p.y - hall.balconyFloor, p.z - z);
+            if (!island.voxelSegmentClearAt(x, hall.balconyFloor + 0.01, z, p.x, p.y + 0.01, p.z, RADIUS, HEIGHT)) throw new Error("Blocked HQ flight");
+            edges[id].push({ to: air, cost }); edges[air].push({ to: id, cost });
+          }
+        }
+        return { floor, balcony };
+      };
+      const upper = hallRings(H), lower = hallRings(H.basement);
       for (const ramp of H.ramps) {
         const m = island.mouths.find((mouth) => mouth.id === ramp.id), apron = node(m.apron.x, 0, m.apron.z), route = chain(ramp.samples);
         exits.push(apron);
-        joinRing(apron, surface); requireLink(apron, route.first); joinRing(route.last, upper);
+        joinRing(apron, surface); requireLink(apron, route.first); joinRing(route.last, upper.balcony);
       }
       for (const ramp of H.basement.ramps) {
         const route = chain(ramp.samples);
-        joinRing(route.first, upper); joinRing(route.last, lower);
+        joinRing(route.first, upper.floor); joinRing(route.last, lower.balcony);
       }
       for (const bed of beds) {
         const room = bed.room, approach = node(room.approach.x, room.floor, room.approach.z), entrance = node(room.entrance.x, room.floor, room.entrance.z), center = node(room.x, room.floor, room.z), at = bed.walkAt;
         const end = node(at.x, room.floor, at.z);
-        joinRing(approach, room.basement ? lower : upper);
+        joinRing(approach, (room.basement ? lower : upper)[room.balcony ? "balcony" : "floor"]);
         requireLink(approach, entrance); requireLink(entrance, center); requireLink(center, end);
         bedNodes.set(bed, end);
       }
@@ -324,6 +342,7 @@
       const result = [route[0]];
       for (let i = 1; i < route.length - 1; i++) {
         const before = route[i - 1], corner = route[i], after = route[i + 1];
+        if (before.flight || corner.flight || after.flight) { result.push(corner); continue; }
         const ax = corner.x - before.x, az = corner.z - before.z, bx = after.x - corner.x, bz = after.z - corner.z;
         const incoming = Math.hypot(ax, az), outgoing = Math.hypot(bx, bz);
         if (incoming < 1e-6 || outgoing < 1e-6 || (ax * bx + az * bz) / (incoming * outgoing) > 0.999) { result.push(corner); continue; }
@@ -358,6 +377,7 @@
       const count = size;
       for (let j = 0; j < count; j++) {
         const id = j, p = points[id];
+        if (p.flight) continue;
         if (onlySurface && p.y < -1e-7) continue;
         if (!onlySurface && Math.abs(p.y - from.y) > STEP + 1e-6) continue;
         const d = Math.hypot(p.x - from.x, p.y - from.y, p.z - from.z);
@@ -411,6 +431,7 @@
         simplified.push(p);
         while (simplified.length >= 3) {
           const n = simplified.length, a = simplified[n - 3], b = simplified[n - 2];
+          if (a.flight || b.flight || p.flight) break;
           const ax = b.x - a.x, az = b.z - a.z, bx = p.x - b.x, bz = p.z - b.z;
           const almostFlat = Math.max(a.y, b.y, p.y) - Math.min(a.y, b.y, p.y) < 0.04;
           const straight = ax * bx + az * bz > Math.hypot(ax, az) * Math.hypot(bx, bz) * 0.99;

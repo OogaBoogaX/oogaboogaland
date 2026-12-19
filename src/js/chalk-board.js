@@ -26,11 +26,14 @@
   // Where the board stands on the island, its foot's middle and the way its face looks, and how near an Ooga's
   // feet must be to write: within REACH in front, within RISE of its foot. The hub places the board from the lab's
   // mouth and checks it matches this; the room checks the last pose a writer sent against it.
-  const AT = Object.freeze({ x: -4.279, y: 0, z: -20.231, frontX: 0.207, frontZ: 0.978 });
+  const AT = Object.freeze({ x: -8.92275, y: 0, z: -29.93854, frontX: 0.207089, frontZ: 0.978322 });
   const REACH = 2.4, RISE = 1.2;
   const near = (x, feet, z) => {
     const dx = x - AT.x, dz = z - AT.z;
-    return dx * dx + dz * dz < REACH * REACH && dx * AT.frontX + dz * AT.frontZ > 0 && Math.abs(feet - AT.y) < RISE;
+    // Measure from the nearest point on the writing surface, including at either end of its 36 cells.
+    const front = dx * AT.frontX + dz * AT.frontZ;
+    const beyond = Math.max(0, Math.abs(dx * AT.frontZ - dz * AT.frontX) - 18 / 16 * 2.1);
+    return front > 0 && front * front + beyond * beyond < REACH * REACH && Math.abs(feet - AT.y) < RISE;
   };
   // A first-layout board's marks on this one: the old face is two thirds of the new one each way, in its middle, so
   // what was drawn keeps its size and place on the board with a new margin all round.
