@@ -89,20 +89,24 @@ test("contract: only the correct private key can operate its assigned lane", asy
   env.MOVE = { command: ({ op }) => op === "socketCounts" ? { ok: true, homes, total: 2 } :
     { ok: true, owners: [{ active: 2 }], balancing: { repairs: 0 } } };
   env.P_GUARD = { getByName: () => ({ alerts: () => ({}) }) };
+  let exhausted;
   env.ROOMS = { getByName: name => ({ fixtureView(run) {
     const owner = Number(name.split(":")[1]);
     return { run, owner, at: Date.now(), partitioned: true, inspected: false,
-      motion: { failures: 1, tracked: 1, failureStage: owner === 1 ? "renew" : "view" },
+      exhausted, motion: { failures: 1, tracked: 1, failureStage: owner === 1 ? "renew" : "view" },
       rows: [{ slot: owner - 1, outside: true, movementOwner: null }] };
   } }) };
-  const read = await controls.fetch(new Request("https://private.invalid/protocol", { method: "POST",
+  const inspect = () => controls.fetch(new Request("https://private.invalid/protocol", { method: "POST",
     headers: { authorization: "Bearer " + reader, "content-type": "application/json" },
     body: JSON.stringify({ run: protocol, op: "inspect" }) }), env);
-  const { counters } = (await read.json()).result;
+  const { counters } = (await (await inspect()).json()).result;
   assert.deepEqual([counters.assigned, counters.tracked, counters.owners, counters.stage], [2, 2, 0, "mixed"]);
+  assert.deepEqual(calls, ["status", "start", "status"]);
+  exhausted = "picks";
+  assert.equal((await (await inspect()).json()).result.counters.stage, "picks");
   env.ENVIRONMENT = "production";
   assert.equal(await request(operator, "start"), 404);
-  assert.deepEqual(calls, ["status", "start", "status"]);
+  assert.deepEqual(calls, ["status", "start", "status", "status"]);
 });
 
 test("rule: live observations require paired guards, a reviewed ledger and measured placement", async t => {

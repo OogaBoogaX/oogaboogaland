@@ -310,13 +310,23 @@ test("contract: an operations window charges once and latches stop on generator 
   now += 2000;
   assert.equal((await monitor(report(rows))).online, 1);
   now += 2000;
-  assert.equal((await monitor(report(rows))).action, "stop", "stalled generator");
+  const stalled = await monitor(report(rows));
+  assert.equal(stalled.action, "stop", "stalled generator");
+  assert.equal(stalled.fault, "generator");
   assert.equal((await monitor(report([]))).confirmed, true);
   assert.equal(stop, 1);
   assert.equal(charged, 3);
   const lost = watchCampaign(controller, guard, { ...settings, startMs: now - 2000 }, () => { throw new Error(); });
-  assert.equal((await lost(report([]))).action, "stop");
+  const stopped = await lost(report([]));
+  assert.equal(stopped.action, "stop");
+  assert.equal(stopped.fault, "cost-delivery");
   assert.equal(stop, 2);
+  const unsafe = watchCampaign(controller, guard, { ...settings, startMs: now - 2000 }, () => { charged++; });
+  const failure = await unsafe({ ...report([]), hazards: { ...hazards, overloadErrors: 1 } });
+  assert.equal(failure.action, "stop");
+  assert.equal(failure.fault, "overloadErrors");
+  assert.equal(charged, 3);
+  assert.equal(stop, 3);
 });
 
 test("contract: on-call observer can only watch, drain or latch an emergency stop for its own run", async t => {

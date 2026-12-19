@@ -40,7 +40,8 @@ async function placement(env, run) {
     if (view.motion.failures) {
       const code = view.motion.failureStage;
       if (!motionStages.has(code)) throw new Error("Missing motion stage");
-      stage = stage === "none" || stage === code ? code : "mixed";
+      const reason = view.exhausted === "batches" || view.exhausted === "picks" ? view.exhausted : code;
+      stage = stage === "none" || stage === reason ? reason : "mixed";
     }
     tracked += view.motion.tracked;
     failures += view.motion.failures;

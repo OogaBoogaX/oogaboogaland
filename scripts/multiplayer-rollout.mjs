@@ -223,15 +223,23 @@ export function watchCampaign(controller, guard, limits, deliver) {
     if (busy) throw new Error("Observation already pending");
     if (terminal?.confirmed) return terminal;
     busy = true;
-    let timer;
+    let timer, fault = "window";
     try {
       if (terminal) return terminal = await supervise(null);
       const now = Date.now();
       if (usage?.run !== runId || usage.start !== through || !count(usage.end) || usage.end <= through ||
           usage.end > now || now - usage.end >= 5000 || usage.end - through > 5000 ||
-          !HAZARDS.every(k => hazards?.[k] === 0) || !Array.isArray(generators) ||
+          !Array.isArray(generators) ||
           (preparing && (admitted || usage.end - startMs > 30000)) ||
           generators.length !== (previous && !preparing ? machines : 0)) throw new Error("Incomplete window");
+      // Only fixed diagnostic labels leave the watchdog. Never pass a
+      // transport exception or caller-supplied field into campaign logs.
+      const hazard = HAZARDS.find(k => hazards?.[k] !== 0);
+      if (hazard) {
+        fault = hazard;
+        throw new Error("Unsafe window");
+      }
+      fault = "generator";
       const rows = new Array(machines);
       let peakLagMs = 0, online = 0;
       for (const row of generators) {
@@ -250,12 +258,14 @@ export function watchCampaign(controller, guard, limits, deliver) {
         peakLagMs = Math.max(peakLagMs, row.peakLag);
       }
       if (online > 1000) throw new Error("Unexpected occupancy");
+      fault = "cost-delivery";
       const { reading } = await Promise.race([deliver(usage), new Promise((_, reject) => {
         timer = setTimeout(() => reject(new Error("Cost timeout")), 4500);
       })]);
       if (reading?.run !== runId || reading.startMs !== startMs || reading.at !== usage.end ||
           !count(reading.spentMicros) || !count(reading.tailMicros))
         throw new Error("Unmatched reading");
+      fault = "supervision";
       const decision = await supervise({ runId, at: usage.end, hazards, venue });
       through = usage.end;
       if (generators.length) admitted = true;
@@ -264,7 +274,7 @@ export function watchCampaign(controller, guard, limits, deliver) {
       if (decision.action === "stop") terminal = result;
       return result;
     } catch {
-      terminal = await supervise(null);
+      terminal = { ...await supervise(null), fault };
       return terminal;
     } finally { clearTimeout(timer); busy = false; }
   };

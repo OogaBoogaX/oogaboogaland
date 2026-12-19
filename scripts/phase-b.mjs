@@ -122,7 +122,12 @@ export async function runCase(id, file, host) {
       const { readings, hazards, placement, end = requested } = await host.window(run, at, requested, rows, holding);
       requireProof(end >= requested && end <= Date.now(), "Bad sample time");
       const decision = await watch({ usage: { run, start: at, end, readings }, generators: rows, hazards, preparing });
-      requireProof(decision.action === "watch", "Campaign " + decision.action);
+      if (decision.action !== "watch") {
+        const cause = decision.fault || decision.reason;
+        const detail = cause === "overloadErrors" && placement ?
+          " stage=" + placement.stage + " failures=" + placement.failures + " repairs=" + placement.repairs : "";
+        throw new Error("Campaign " + decision.action + " " + cause + detail);
+      }
       if (holding) requireProof(decision.online === spec.players && placement?.run === run &&
         placement.at >= at && placement.at <= end && placement.layout === spec.layout &&
         placement.inspect === spec.inspect && placement.players === spec.players &&

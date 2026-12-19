@@ -350,7 +350,7 @@ export function liveHost(link, input, review, warn) {
       check(p.at >= requested && m.at >= requested && end - start <= 5000 &&
         ["players", "homes", "owners", "outside", "moving", "inner", "outer", "duplicates", "excess",
           "failures", "repairs", "assigned", "tracked"].every(k => valid(a[k])) && typeof a.inspect === "boolean" &&
-        (a.failures ? /^(reconcile|renew|topology|input|view|resync|mixed)$/.test(a.stage) : a.stage === "none") &&
+        (a.failures ? /^(reconcile|renew|topology|input|view|resync|batches|picks|mixed)$/.test(a.stage) : a.stage === "none") &&
         a.inner + a.outer === a.moving && a.moving <= a.outside && a.outside <= a.players &&
         [b.sessions, b.tracks, b.unknown].every(valid), "Missing live counters");
       const observed = { upgrades: 0, received: 0 };
