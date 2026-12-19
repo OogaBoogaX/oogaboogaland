@@ -88,7 +88,8 @@ session to the page or use its connection token for this purpose.
 The private motion counters identify the last failed operation as
 `reconcile`, `renew`, `topology`, `input`, `view` or `resync`. A new Room
 reports `none` until a pass fails. Recovery retains the code for inspection.
-The first failed stage and a fixed reason code survive later recovery failures alongside the latest stage.
+The first failed stage, a fixed reason code and the time of that failure survive later recovery failures alongside the latest stage.
+The counters carry the time the adapter started. They reset on wake, so a later start means earlier failures were forgotten.
 No exception text or session identifiers are included.
 
 The existing Room alarm renews active groups every three seconds. One background
@@ -96,7 +97,15 @@ pass coalesces concurrent changes, sends at most one pose per changed member
 per owner and reads ranked views in groups. New topology, transfer and expiry
 require a fresh graph. An uncertain reply invalidates the cached views. Read
 the original session, recover the committed owner, rebuild the graph and send
-current poses again with increasing sequences. Individual private calls have a
+current poses again with increasing sequences. A lost renewal, or an owner
+that answers without taking every pose, leaves that owner's members uncertain.
+A refused view read leaves every listener in the home uncertain. Only
+uncertain members lose the voice and action adapters, until each is read
+back. A pose write, view read or topology read with no answer changes no
+assignment: the pass counts as failed and waits. A listener's remote view
+survives one failed pass and replays from its acknowledged cursor. A second
+failure in a row clears it. A member the directory refuses does not stop
+renewal or delivery for the rest of the home. Individual private calls have a
 two-second deadline. Retry delays range from half a second to five seconds.
 Hold, exit and revocation invalidate the voice and action adapters immediately.
 The optional interaction subclass can supply a receipt service and its expiry
@@ -173,7 +182,10 @@ renewal of a crowded home can share a single directory command.
 The socket home remains stable while movement ownership changes. A remote
 state delta carries only public membership changes and eligible outside
 poses. Local players win over delayed remote membership. A missing graph
-clears the remote view. Repeated resync requests back off. A new generation
+clears the remote view. Repeated resync requests back off. Three in a row on
+the same membership fail the pass. A newer membership revision restarts that
+count, and more than eight in a row with no view served fail it whatever the
+cause. A new generation
 replaces the previous interpolation history. The home acknowledges a listener
 cursor after queuing each state change on the page socket. A failed send
 clears that listener's membership and requests the latest poses again.
@@ -394,7 +406,7 @@ Never start a second authority to recover a failed directory.
 
 ## Inexpensive checks
 
-Run `node --test worker/test/partition-policy.test.mjs worker/test/movement-directory.test.mjs` with Node 22.
+Run `node --test worker/test/partition-policy.test.mjs worker/test/movement-directory.test.mjs worker/test/island-motion-partitioned.test.mjs` with Node 22.
 The offline host runs the actual SQL in memory. It covers the final seat, held and returning players, tab replacement,
 single-use grants, interrupted commits, missed freezes, lost replies, alarm recovery, disabled
 environments, sustained overload and quiet consolidation. The same book was exercised with

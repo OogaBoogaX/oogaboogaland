@@ -1,0 +1,226 @@
+// The partitioned path of the Room's motion adapter (island-motion.js) under injected failures: one shared plan
+// and one view read per home, remote views, resync counting, several players and owners in one home. A fake
+// Room, directory, owners and transport, each with a switch that fails one call. room-guards.test.mjs drives
+// the older single-Room path. The clock is mocked, and nothing here reaches the network or storage.
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { islandMotion } from "../src/island-motion.js";
+
+// A socket home with only what the adapter touches. `ownerOf` places a player on a movement owner.
+function home(t, ownerOf = () => 1) {
+  let now = 100000, epoch = 0, revision = 1, generation = 0;
+  t.mock.method(Date, "now", () => now);
+  const leases = new Map(), calls = [], voice = [], frames = [], players = new Map();
+  const fail = { view: 0, error: null, refuse: 0, resync: 0, bump: false, reads: false,
+    renew: new Set(), admit: new Set() };
+  let picks = 0;
+  const room = {
+    islandName: "island:1", players,
+    env: {
+      MOVEMENT_HOST: "partitioned",
+      MOVEMENT_CONTROL: { async command(q) {
+        calls.push(q.op);
+        if (q.op === "renew") {
+          if (fail.renew.delete(q.owner)) throw new Error("simulated lost reply");
+          return { ok: true, accepted: q.members.map(m => m.id), expiresAt: now + 45000 };
+        }
+        if (fail.reads && (q.op === "read" || q.op === "recover")) throw new Error("simulated network loss");
+        if (q.op === "admit") {
+          if (fail.admit.has(q.id)) return { ok: false, code: "full" };
+          if (!leases.has(q.id)) leases.set(q.id, { ok: true, id: q.id, state: "active", owner: ownerOf(q.id),
+            generation: ++generation, expiresAt: now + 45000 });
+        }
+        return { ...(leases.get(q.id) || { ok: false, code: "stale" }) };
+      } },
+      MOTION_CONTROL: {
+        async shared() {
+          if (fail.bump) revision++;
+          return { ok: true, epoch: ++epoch, revision, expiresAt: now + 45000, profiles: [] };
+        },
+        async input(owner, at, updates) { return { ok: true, accepted: updates.length, inputBatches: 1, frameWrites: 1 }; },
+        async pickHome(at, listeners) {
+          picks++;
+          if (fail.view) { fail.view--; throw fail.error || new Error("simulated lost reply"); }
+          if (fail.refuse) { fail.refuse--; return { ok: false, code: "stale" }; }
+          if (fail.resync) { fail.resync--; return { ok: false, code: "resync" }; }
+          return { ok: true, views: listeners.map(l => ({ id: l.key.id, rows: [], cursor: epoch })) };
+        }
+      }
+    },
+    send(ws, frame) { frames.push(frame); return true; },
+    saveAttachment() {}, background() {}, async scheduleAlarm() {},
+    voiceMovement(p, lease) { voice.push([p.id, lease ? lease.owner : null]); }
+  };
+  const motion = islandMotion(room);
+  return {
+    motion, calls, voice, frames, fail, picks: () => picks,
+    advance(ms) { now += ms; },
+    async join(id) {
+      const p = { id, body: "fixture-" + id, zone: "outside", x: 0, y: 0, z: 0, yaw: 0, poseSeq: 1,
+        seat: { until: now + 45000 }, ws: {} };
+      players.set(id, p);
+      motion.changed(p);
+      await motion.settled();
+      return p;
+    },
+    async pass(ms = 0) {
+      now += ms;
+      motion.tick();
+      await motion.settled();
+    },
+    lost: () => voice.filter(v => v[1] === null).map(v => v[0]),
+    resets: () => frames.filter(f => f.outside?.reset).length
+  };
+}
+
+test("regression: one lost view reply keeps every assignment and remote view in the home", async t => {
+  const h = home(t), a = await h.join(1), b = await h.join(2);
+  assert.equal(h.motion.stats().failures, 0);
+  const calls = h.calls.length, resets = h.resets();
+  h.fail.view = 1;
+  await h.pass(100);
+  const s = h.motion.stats();
+  assert.deepEqual([s.failures, s.firstStage, s.firstReason, s.failureStage], [1, "view", "other", "view"]);
+  // The directory still holds both assignments, so voice and actions keep theirs.
+  assert.equal(h.motion.assignment(a)?.owner, 1);
+  assert.equal(h.motion.assignment(b)?.owner, 1);
+  assert.deepEqual(h.lost(), []);
+  assert.equal(s.notified, 2);
+  assert.equal(h.resets(), resets, "a first failure does not wipe the page's remote view");
+  // The retry needs no directory command at all: nothing was in doubt.
+  await h.pass(600);
+  assert.equal(h.calls.length, calls);
+  assert.equal(h.motion.stats().failures, 1);
+});
+
+test("regression: a second failure in a row still clears every remote view", async t => {
+  const h = home(t);
+  await h.join(1); await h.join(2);
+  const resets = h.resets();
+  h.fail.view = 2;
+  await h.pass(100);
+  await h.pass(600);
+  assert.equal(h.motion.stats().failures, 2);
+  assert.equal(h.resets(), resets + 2);
+  assert.deepEqual(h.lost(), [], "and still no assignment was withdrawn");
+});
+
+test("contract: an explicit refusal of the view still withdraws every listener and reads each one back", async t => {
+  const h = home(t), a = await h.join(1), b = await h.join(2);
+  h.fail.refuse = 1;
+  await h.pass(100);
+  const s = h.motion.stats();
+  assert.deepEqual([s.failures, s.firstStage, s.firstReason], [1, "view", "view"]);
+  // The service answered and said no. An assignment may have changed, so fail closed.
+  assert.deepEqual(h.lost().sort(), [1, 2]);
+  assert.equal(h.motion.assignment(a), null);
+  assert.equal(h.motion.assignment(b), null);
+  const before = h.calls.length;
+  await h.pass(600);
+  const after = h.calls.slice(before);
+  assert.equal(after.filter(op => op === "read").length, 2);
+  assert.equal(h.motion.assignment(a)?.owner, 1);
+  assert.equal(h.motion.assignment(b)?.owner, 1);
+});
+
+test("contract: an unreachable directory is asked once per pass, not once per player", async t => {
+  const h = home(t);
+  for (const id of [1, 2, 3, 4]) await h.join(id);
+  // Put all four leases in doubt, then make the directory stop answering.
+  h.fail.renew.add(1);
+  await h.pass(3001);
+  assert.deepEqual(h.lost().sort(), [1, 2, 3, 4]);
+  h.fail.reads = true;
+  const before = h.calls.length;
+  await h.pass(600);
+  assert.equal(h.calls.slice(before).filter(op => op === "read").length, 1);
+  assert.equal(h.motion.stats().failures, 2);
+  // When it answers again every player is read back and nobody was admitted twice.
+  h.fail.reads = false;
+  await h.pass(1100);
+  assert.equal(h.motion.stats().notified, 4);
+  assert.equal(h.calls.filter(op => op === "admit").length, 4);
+});
+
+test("regression: a player the directory cannot admit does not stop the others", async t => {
+  const h = home(t), a = await h.join(1), b = await h.join(2);
+  const picks = h.picks();
+  h.fail.admit.add(3);
+  const c = await h.join(3);
+  const s = h.motion.stats();
+  assert.deepEqual([s.failures, s.firstStage, s.firstReason], [1, "reconcile", "admission"]);
+  assert.equal(h.picks(), picks + 1, "the pass still delivered a view to the admitted players");
+  assert.equal(h.motion.assignment(a)?.owner, 1);
+  assert.equal(h.motion.assignment(b)?.owner, 1);
+  assert.equal(h.motion.assignment(c), null);
+  assert.deepEqual(h.lost(), []);
+  // The refused player is retried after the backoff and admitted once the directory allows it.
+  h.fail.admit.clear();
+  await h.pass(600);
+  assert.equal(h.motion.assignment(c)?.owner, 1);
+  assert.equal(h.motion.stats().failures, 1);
+});
+
+test("contract: a lost renewal withdraws only that owner's group, and reads it back before use", async t => {
+  const h = home(t, id => id <= 2 ? 1 : 2);
+  const p = [];
+  for (const id of [1, 2, 3, 4]) p.push(await h.join(id));
+  h.fail.renew.add(1);
+  await h.pass(3001);
+  const s = h.motion.stats();
+  assert.deepEqual([s.failures, s.firstStage], [1, "renew"]);
+  assert.deepEqual(h.lost().sort(), [1, 2]);
+  assert.equal(h.motion.assignment(p[0]), null);
+  assert.equal(h.motion.assignment(p[2])?.owner, 2);
+  assert.equal(h.motion.assignment(p[3])?.owner, 2);
+  const before = h.calls.length;
+  await h.pass(600);
+  const after = h.calls.slice(before);
+  assert.equal(after.filter(op => op === "read").length, 2);
+  assert.equal(after.filter(op => op === "recover").length, 2);
+  assert.equal(h.motion.assignment(p[0])?.owner, 1);
+  assert.equal(h.motion.stats().failures, 1);
+});
+
+test("regression: membership changes are not counted as repeated topology loss", async t => {
+  const h = home(t);
+  await h.join(1); await h.join(2);
+  // Three reads in a row each find a newer membership revision, as an arrival burst produces.
+  h.fail.bump = true;
+  h.fail.resync = 3;
+  await h.pass(100);
+  let s = h.motion.stats();
+  assert.deepEqual([s.failures, s.resyncs], [0, 3]);
+  // The same membership lost three times is still a failure.
+  h.fail.bump = false;
+  h.fail.resync = 3;
+  await h.pass(100);
+  s = h.motion.stats();
+  assert.deepEqual([s.failures, s.firstStage, s.firstReason], [1, "resync", "resync"]);
+});
+
+test("contract: resyncs with no view served are bounded even when membership keeps changing", async t => {
+  const h = home(t);
+  await h.join(1); await h.join(2);
+  // Every read finds a newer membership revision and no view is ever served.
+  h.fail.bump = true;
+  h.fail.resync = 9;
+  await h.pass(100);
+  const s = h.motion.stats();
+  assert.deepEqual([s.failures, s.firstStage, s.firstReason, s.resyncs], [1, "resync", "resync", 9]);
+});
+
+test("contract: the first fault has a fixed label, a time and the adapter's start, and no error text", async t => {
+  for (const [error, label] of [[new Error("Private motion allowance exhausted"), "allowance"],
+    [new TypeError("simulated internal detail"), "type"], [new Error("simulated internal detail"), "other"]]) {
+    const h = home(t);
+    await h.join(1);
+    h.fail.error = error;
+    h.fail.view = 1;
+    await h.pass(100);
+    const s = h.motion.stats();
+    assert.deepEqual([s.firstStage, s.firstReason, s.firstAt, s.since], ["view", label, 100100, 100000]);
+    assert.ok(!JSON.stringify(s).includes("simulated") && !JSON.stringify(s).includes("exhausted"));
+    t.mock.restoreAll();
+  }
+});

@@ -20,6 +20,26 @@ const reasons = new Map([
   ["Topology unavailable", "topology"], ["Lost pose", "pose"],
   ["Lost view", "view"], ["Repeated topology loss", "resync"]
 ]);
+// Fixed labels for failures the adapter did not raise itself: a fragment of a
+// known platform or harness message, else the error class. The text itself
+// never leaves the adapter, and an unknown message stays "other".
+const foreign = [
+  ["Private motion allowance", "allowance"], ["Private motion scope", "scope"],
+  ["CPU time limit", "cpu"], ["code was updated", "deploy"], ["code has been updated", "deploy"],
+  ["Durable Object reset", "reset"], ["Network connection lost", "network"],
+  ["overloaded", "overload"], ["subrequests", "subrequests"], ["internal error", "internal"]
+];
+// Errors that mean the directory answered about one player. Anything else
+// from a control command means it did not answer at all.
+const answered = new Set(["Pending recovery", "Unconfirmed departure", "Admission unavailable"]);
+function classify(error) {
+  const text = typeof error?.message === "string" ? error.message : "";
+  if (reasons.has(text)) return reasons.get(text);
+  if (error?.overloaded) return "overload";
+  if (error?.disconnected) return "disconnect";
+  for (const [fragment, label] of foreign) if (text.includes(fragment)) return label;
+  return error instanceof TypeError ? "type" : error instanceof RangeError ? "range" : "other";
+}
 
 // A slow private service cannot hold the island pass open forever. Late writes
 // are reconciled by session and generation, and old epoch installs cannot win.
@@ -39,12 +59,13 @@ export function islandMotion(room) {
   let timer = null, until = 0, failed = 0;
   const entries = new Map(), retired = new Set();
   let plan = null, refresh = false, running = null, pending = false, retry = 0, renew = 0;
-  let revision = 0, backoff = 500, resyncs = 0;
+  let revision = 0, backoff = 500, resyncs = 0, unserved = 0;
   // Only one pass runs per home. Keep the failed operation, never the
   // exception text or the members of the affected group.
   let stage = "reconcile";
   const stats = { admissions: 0, renewals: 0, moves: 0, routed: 0, served: 0, failures: 0,
-    inputBatches: 0, frameWrites: 0, failureStage: "none", firstStage: "none", firstReason: "none" };
+    inputBatches: 0, frameWrites: 0, failureStage: "none", firstStage: "none", firstReason: "none",
+    firstAt: 0, lastAt: 0, resyncs: 0, since: Date.now() };
   const current = e => matches(e, room.players.get(e.id)) && !e.player.held &&
     (!peers || e.player.seat?.until > Date.now());
   const active = e => current(e) && e.lease?.state === "active" && !e.lease.awaiting && e.lease.expiresAt > Date.now();
@@ -121,7 +142,9 @@ export function islandMotion(room) {
 
   function groups() {
     const byOwner = new Map();
-    for (const e of entries.values()) if (active(e)) {
+    // A lease whose last control operation has no confirmed result is not
+    // renewed, written or served until it has been read back.
+    for (const e of entries.values()) if (active(e) && !e.uncertain) {
       const owner = e.lease.owner;
       if (!byOwner.has(owner)) byOwner.set(owner, []);
       byOwner.get(owner).push(e);
@@ -130,14 +153,38 @@ export function islandMotion(room) {
   }
 
   async function pass() {
-    const now = Date.now();
-    for (const e of entries.values()) if (e.uncertain || !active(e)) await reconcile(e);
+    // One player the directory refuses must not stop renewal and delivery for
+    // the rest of the home. Keep the first error and raise it after the pass,
+    // so it is still counted and backed off. No answer at all means the
+    // service is unreachable: ask no further player in this pass.
+    let deferred = null, reachable = true;
+    const attempt = async e => {
+      if (!reachable) return;
+      try { await reconcile(e); }
+      catch (error) {
+        e.uncertain = true;
+        notify(e, null);
+        deferred ??= error;
+        reachable = answered.has(error?.message);
+      }
+    };
+    for (const e of entries.values()) if (e.uncertain || !active(e)) await attempt(e);
     for (const p of room.players.values()) if (!entries.has(p.id) && eligible(p) && !p.held && p.motionSession) {
       const e = { player: p, id: p.id, session: p.motionSession, body: p.body, sent: -1, sequence: 0, rows: new Map() };
       entries.set(p.id, e);
-      await reconcile(e);
+      await attempt(e);
     }
+    await deliver();
+    if (deferred) {
+      stage = "reconcile";
+      throw deferred;
+    }
+  }
+
+  async function deliver() {
     if (pending && refresh) return;
+    // Reconciliation can take seconds. Read the clock again for the lease gates.
+    const now = Date.now();
     if (now >= renew) {
       stage = "renew";
       if (entries.size && room.authority) room.serverProps?.refreshCover();
@@ -168,6 +215,9 @@ export function islandMotion(room) {
       failed = 0;
       peers?.install(result);
       retired.clear();
+      // A newer membership revision explains the last resync. Count only
+      // epochs that are lost again on the same membership.
+      if (peers && plan && result.revision !== plan.revision) resyncs = 0;
       plan = result;
       refresh = false;
       for (const e of entries.values()) e.rows.clear();
@@ -195,7 +245,11 @@ export function islandMotion(room) {
         if (result.inputBatches === 1) stats.inputBatches++;
         if (result.frameWrites === 1) stats.frameWrites++;
         if (peers && result.code === "resync") { replaceGraph = true; return; }
-        if (!result.ok || result.accepted !== updates.length) throw new Error("Lost pose");
+        if (!result.ok || result.accepted !== updates.length) {
+          // The owner answered and did not take every pose: its members are in doubt.
+          for (const e of group) e.uncertain = true;
+          throw new Error("Lost pose");
+        }
         for (const [e, seq] of sent) e.sent = seq;
         stats.moves += updates.length;
       }
@@ -207,7 +261,12 @@ export function islandMotion(room) {
     const serve = result => {
       if (before !== revision) return;
       if (peers && result.code === "resync") { replaceGraph = true; return; }
-      if (!result.ok) throw new Error("Lost view");
+      if (!result.ok) {
+        // An explicit refusal can mean an assignment changed. Fail closed for
+        // every listener. A call with no answer says nothing.
+        for (const group of byOwner.values()) for (const e of group) e.uncertain = true;
+        throw new Error("Lost view");
+      }
       for (const view of result.views) {
         const receiver = entries.get(view.id);
         if (!receiver || !active(receiver)) continue;
@@ -244,11 +303,14 @@ export function islandMotion(room) {
       const lost = reads.find(r => r.status === "rejected");
       if (lost) throw lost.reason;
     }
-    if (!replaceGraph) resyncs = 0;
+    if (!replaceGraph) resyncs = unserved = 0;
     else if (before === revision) {
       failed = plan.epoch;
       stage = "resync";
-      if (++resyncs > 2) throw new Error("Repeated topology loss");
+      stats.resyncs++;
+      // Membership changes excuse a resync, not an endless one: more than eight
+      // in a row with no view served is a loss whatever explains each of them.
+      if (++resyncs > 2 || ++unserved > 8) throw new Error("Repeated topology loss");
       invalidate();
       pending = true;
     }
@@ -277,17 +339,23 @@ export function islandMotion(room) {
       } catch (error) {
         if (!stats.failures) {
           stats.firstStage = stage;
-          stats.firstReason = error?.overloaded ? "overload" : error?.disconnected ? "disconnect" :
-            reasons.get(error?.message) || "other";
+          stats.firstReason = classify(error);
+          stats.firstAt = Date.now();
         }
         stats.failures++;
         stats.failureStage = stage;
-        peers?.reset();
+        stats.lastAt = Date.now();
+        // A second failure in a row clears every remote view. One lost reply
+        // repairs itself from each listener's acknowledged cursor.
+        if (backoff > 500) peers?.reset();
         invalidate();
         for (const e of entries.values()) {
-          notify(e, null);
-          e.uncertain = true;
           e.sent = -1;
+          // Only a lease this pass left in doubt loses its voice and action
+          // consumers. A failed pose write or view read changes no assignment.
+          if (!e.uncertain) continue;
+          notify(e, null);
+          peers?.clear(e.player);
         }
         retry = Date.now() + backoff;
         backoff = Math.min(5000, backoff * 2);
@@ -341,7 +409,11 @@ export function islandMotion(room) {
       }
       return true;
     },
-    stats: () => ({ ...stats, tracked: entries.size }),
+    stats: () => {
+      let notified = 0;
+      for (const e of entries.values()) if (e.notified) notified++;
+      return { ...stats, tracked: entries.size, notified };
+    },
     async settled() { while (running) await running; }
   };
 }
