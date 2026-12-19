@@ -1304,6 +1304,18 @@
   const signatureKey = (cave) => SIGNATURE_KEYS.includes(cave?.traits.signatureKey) ? cave.traits.signatureKey : "c";
   const signatureMatch = (e, cave) => !e.metaKey && !e.ctrlKey && !e.altKey && !!signatureOf(cave) && e.key.toLowerCase() === signatureKey(cave);
   const signatureOf = (cave) => !cave ? null : cave.traits.power ? "power" : cave.traits.gasMask ? "puff" : cave.tint ? "tint" : cave.traits.nunchaku ? "twirl" : null;
+  // The places past the island share these two: the key's press, asked for after their own keys (true when it was the
+  // signature's), and its row in the controls help.
+  const signatureKeyDown = (e, crew) => {
+    if (!crew || !signatureMatch(e, crew.player)) return false;
+    if (!e.repeat) crew.signature();
+    return true;
+  };
+  const signatureHelp = (help, player, touch) => {
+    const kind = touch ? null : signatureOf(player);
+    if (kind) help.rows.push(BL.controlsHelp.row([signatureKey(player)], SIGNATURES[kind]));
+    return help;
+  };
   // A sleeper is never powered up: its head would not fit the bed.
   const poweredUp = (cave) => cave.powered && cave.state !== "sleeping";
   const signatureFlags = (cave) => !cave ? 0 : (cave.traits.power ? poweredUp(cave) : cave.tintState & 1) | (cave.signatureCount & 63) << 1 | (cave.rocketJumpTime > 0 ? 128 : 0);
@@ -5233,6 +5245,11 @@
     // B puffs the Bitcoin mark from a gas mask now (bitcoin-smoke.js `cue`) rather than at its next turn, unless one
     // is already in the air. Only this page sees it: every bit of the pose's visual flags is taken (64 is the poker peek).
     const puff = (cave = player) => !!cave && !!cave.traits.gasMask && cave.state !== "sleeping" && !!cave.maskBreath?.cue();
+    // The ceiling a powered-up head fits under, at any body here (a scene's `headCeiling(x, z, feet)`; outdoors none).
+    const headCeiling = (cave, baseY) => {
+      const p = cave.root.position;
+      return ctx.headCeiling ? ctx.headCeiling(p.x, p.z, p.y - baseY) : Infinity;
+    };
     // The signature key plays the driven Ooga's signature (`signatureOf`); a puff is counted so other pages play it too.
     const signature = (cave = player) => {
       const kind = signatureOf(cave);
@@ -9595,7 +9612,7 @@
         if (cave.parts.torch || cave.parts.sigil || cave.traits.pixieDust) BL.characterAura.update(cave, ctx.fx, dt, now,
           cave === player || (!npcPaused && (cave.state === "working" || cave.state === "chilling")));
         // Only its player powers an Ooga up; left to itself it goes back to its own size.
-        if (cave.traits.power || cave.power) BL.characterPower.update(cave, cave === player && poweredUp(cave), dt);
+        if (cave.traits.power || cave.power) BL.characterPower.update(cave, cave === player && poweredUp(cave), dt, headCeiling(cave, cave.baseY));
       }
       // A paused NPC's companion waits too; the driven Ooga's pet still follows.
       for (let i = 0; i < members.length; i++) if (members[i].pet && (!npcPaused || members[i] === player)) updatePet(members[i], dt);
@@ -9721,7 +9738,7 @@
       get weaponsEnabled() { return weaponsEnabled; },
       cavemen, list: crewList, fanSlots, stateOf, stateCounts, workingCavemen, refreshStates, resumeFromHost, sleepDiagnostics, refreshRosterRow, updateFan, rush, pokeCave, idleSay, drawDrops,
       throwTomato, clearProjectiles, control, release, relocatePlayer, sleepPlayer, wakePlayer, poseSleeper, wakeSleeper, sitPlayer, standPlayer, clearHeadLook, prepareDragged, recoverDragged, ignite, soot, dropRoll, damage, stun, fillAmmo, setAmmo, fireView, steer: steerPlayer, look: lookPlayer, elevate: elevatePlayer, playerAction, jumpPlayer, poseWeapon, wearJetpack, removeJetpack, setJetpackOwnership, cutJet, thrust, holdRocketJump, update, pause, dispose, stats,
-      actorClear, outsideSupportAt, builtInJetpack, toggleTint, twirl, puff, signature, pushPose, toggleWeapon, selectWeapon, configureWeapon, parkWeapons, unparkWeapons, setClub, swingWeapon, bashWeapon, releaseSwing, fireWeapon, setWeaponTrigger, aimTrigger, canFire, weaponOrigin, meleeReach, meleePower, nearReload, canReload, startReload, stopReload, stopBurst, canSwapMagazine, swapMagazine, collectMagazine, collectGroundMagazine, collectAmmo, removeMagazines, hasMagazine, magazineCount, magazineAmmo, totalAmmo, workSites,
+      actorClear, outsideSupportAt, builtInJetpack, toggleTint, twirl, puff, signature, headCeiling, pushPose, toggleWeapon, selectWeapon, configureWeapon, parkWeapons, unparkWeapons, setClub, swingWeapon, bashWeapon, releaseSwing, fireWeapon, setWeaponTrigger, aimTrigger, canFire, weaponOrigin, meleeReach, meleePower, nearReload, canReload, startReload, stopReload, stopBurst, canSwapMagazine, swapMagazine, collectMagazine, collectGroundMagazine, collectAmmo, removeMagazines, hasMagazine, magazineCount, magazineAmmo, totalAmmo, workSites,
       get sleeping() { return !!(player && player.bedTravel.manual && player.state === "sleeping"); },
       // The driven Ooga's steering as last set, the world direction in `x` and `z`; live, not a copy.
       get steering() { return steer; },
@@ -9730,5 +9747,5 @@
       }
     };
   };
-  BL.crew = { appleRig, seatPad, strikeOf, create, createPets, rideBoard, hatRide, refreshHatRide, refreshBody, refreshPet, poseHatRide, poseStomachRide, HAT_RIDE, createMagazineModel, poseMagazine, visualState, VISUAL_SIZE, VISUAL_BODY, GAIT, poseGait, poseCloseWalk, poseGroundSit, showJetFuel, seatJetpack, jetSparks, preparePresentation, poseEquipment, poseReload, reachArm, strikeTime, bodyHeightOf, bodyRadiusOf, SLEEP_POSES, jetpackNode, jetFlags, weaponFlags, SIGNATURES, SIGNATURE_KEYS, signatureOf, signatureKey, signatureMatch, signatureFlags, wearTint, flyCompanion, COMPANION_FLIGHT, COMPANION_FOLLOW, QUAD_GAIT, poseQuadruped, LAND_DUST, JET_SPARKS, EAT_RATE, AMMO_MAX, AMMO_PER_BANANA, RELOAD_PERIOD, BURST_ROUNDS, CHUK_FOLD, layHangers, swingHangers, BURST_STEP, MELEE_CHARGE_DELAY, HEALTH_MAX, HEALTH_REGEN_DELAY, HEALTH_REGEN_RATE, JUMP_SPEED, JET_ACCEL, JET_SPEED, JET_RISE, JET_PUFF, JET_FUEL_SECONDS, JET_MOVE_SECONDS, JET_REFILL_SECONDS, JET_LAUNCH_FUEL };
+  BL.crew = { appleRig, seatPad, strikeOf, create, createPets, rideBoard, hatRide, refreshHatRide, refreshBody, refreshPet, poseHatRide, poseStomachRide, HAT_RIDE, createMagazineModel, poseMagazine, visualState, VISUAL_SIZE, VISUAL_BODY, GAIT, poseGait, poseCloseWalk, poseGroundSit, showJetFuel, seatJetpack, jetSparks, preparePresentation, poseEquipment, poseReload, reachArm, strikeTime, bodyHeightOf, bodyRadiusOf, SLEEP_POSES, jetpackNode, jetFlags, weaponFlags, SIGNATURES, SIGNATURE_KEYS, signatureOf, signatureKey, signatureMatch, signatureKeyDown, signatureHelp, signatureFlags, wearTint, flyCompanion, COMPANION_FLIGHT, COMPANION_FOLLOW, QUAD_GAIT, poseQuadruped, LAND_DUST, JET_SPARKS, EAT_RATE, AMMO_MAX, AMMO_PER_BANANA, RELOAD_PERIOD, BURST_ROUNDS, CHUK_FOLD, layHangers, swingHangers, BURST_STEP, MELEE_CHARGE_DELAY, HEALTH_MAX, HEALTH_REGEN_DELAY, HEALTH_REGEN_RATE, JUMP_SPEED, JET_ACCEL, JET_SPEED, JET_RISE, JET_PUFF, JET_FUEL_SECONDS, JET_MOVE_SECONDS, JET_REFILL_SECONDS, JET_LAUNCH_FUEL };
 })();

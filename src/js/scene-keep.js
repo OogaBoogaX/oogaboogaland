@@ -10653,7 +10653,7 @@
     world.pilot = null;
     if (playerName) {
       playerWorld = { level: 0, weapons: world.weapons, magazine: world.magazine };
-      const shared = { root, input, hud, game, world: playerWorld, playerName, weaponsEnabled: true, fx, onSwing: (cave, charge, step) => scene && scene.foes.swung(cave, charge, step), onCast: (cave, charge) => scene && scene.foes.cast(cave, charge, shared.aimTarget), onSpell: (cave, phase, lead) => scene && scene.foes && scene.foes.spell(cave, phase, lead), viewYaw: 0, outsideActors: () => remotes ? remotes.actors() : NO_ACTORS, outsideActorHeight: BL.remotePlayers.BODY_HEIGHT,
+      const shared = { headCeiling: L.shipCeiling, root, input, hud, game, world: playerWorld, playerName, weaponsEnabled: true, fx, onSwing: (cave, charge, step) => scene && scene.foes.swung(cave, charge, step), onCast: (cave, charge) => scene && scene.foes.cast(cave, charge, shared.aimTarget), onSpell: (cave, phase, lead) => scene && scene.foes && scene.foes.spell(cave, phase, lead), viewYaw: 0, outsideActors: () => remotes ? remotes.actors() : NO_ACTORS, outsideActorHeight: BL.remotePlayers.BODY_HEIGHT,
         groundAt: groundFor, walkable: walkableFor, flyable: flyableFor, ceilingAt: shipCeil, deckAt: (x, z, feet) => { const w = scene && deckOf(scene, x, z, feet); return w ? w.at : null; }, jetpackAllowed: () => true,
         ladders: L.LADDERS,
         useNear: (x, z, reach, feet = 0) => {
@@ -11324,7 +11324,7 @@
       pilot.escape();
       return true;
     }
-    return false;
+    return !leaving && BL.crew.signatureKeyDown(e, people);
   };
   const onDonation = (donation, counted = null) => {
     game.recordDonation(donation, counted && counted.exact);

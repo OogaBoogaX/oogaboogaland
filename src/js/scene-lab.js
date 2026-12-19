@@ -11,7 +11,7 @@
   const preloadedAmmo = DEBUG ? params.get("ammo") : null;
   const preloadedEquipment = preloadedWeapon === 1 || preloadedWeapon === 2 || preloadedAmmo === "unlimited"
     || preloadedAmmo !== null && preloadedAmmo.trim() !== "" && Number.isFinite(Number(preloadedAmmo));
-  const ROOM_HALF = 10;
+  const ROOM_HALF = 10, ROOM_H = 4.6;
   const PITCH = [0.12, 1.1], DIST = [4.5, 9.2];
   const FOLLOW = { y: 0.9, min: 3, max: 7, pitch: [0.25, 0.8] };
   const WALL = ROOM_HALF - 0.6;
@@ -350,7 +350,7 @@
     const slice = { until: 0, budget: 20, work: 0 };
     prepared.clear();
     // Keep the room with this visit's models, before any live crew or input exists.
-    prepared.set(models.labRoom, models.labRoom({ half: ROOM_HALF }));
+    prepared.set(models.labRoom, models.labRoom({ half: ROOM_HALF, wallH: ROOM_H }));
     festoons();
     yield* BL.buildTasks.pause(slice);
     for (const contributor of contributors.activeRoster.slice()) {
@@ -364,7 +364,7 @@
     ({ renderer, game, world, go, agentPlay } = ctx);
     camera = createCamera({ fov: 48, near: 0.25, far: 60 });
     root = createNode();
-    lab = prepared.get(models.labRoom) || models.labRoom({ half: ROOM_HALF });
+    lab = prepared.get(models.labRoom) || models.labRoom({ half: ROOM_HALF, wallH: ROOM_H });
     addChild(root, lab.room);
     const dressed = festoons();
     addChild(lab.room, ...BL.dressing.nodes(dressed, { glow: 1 }));
@@ -376,7 +376,7 @@
     hooks = {};
     input = interactMod.create({ canvas: ctx.canvas, renderer, camera, hooks });
     pilot = pilotMod.create({ renderer, canvas: ctx.canvas, camera, hud, presets: PRESETS, landing: "pile", pitch: PITCH, dist: DIST, follow: FOLLOW, clampTarget, clampCamera, ceilingAt: () => 4.3, coarse: COARSE, mayPossess: (cave) => cave.contributor ? BL.net.mayDrive(cave.traits.name) : null, close: { eyeHeight: 1.1, eyeRatio: 0.95, eyeForward: 0.16, pitch: [-1.35, 1.35], trailingDist: 4, orbitDist: 5, maxStep: 0.6, groundAt: () => 0 } });
-    const shared = { root, input, hooks, hud, game, world, renderer, camera, overlay: ctx.overlay, tickerAt: TICKER_AT, buildSpots: BUILD_SPOTS.slice(), walkIn: WALK_IN, clampDrag, viewYaw: PRESETS.pile.yaw, bedrolls: lab.bedrolls, pileScale: 0.45, weaponsEnabled: true, onShown: (shown) => { lab.equipment.abacus.setValue(shown); }, walkable, reticleTarget: () => "object" };
+    const shared = { headCeiling: () => ROOM_H, root, input, hooks, hud, game, world, renderer, camera, overlay: ctx.overlay, tickerAt: TICKER_AT, buildSpots: BUILD_SPOTS.slice(), walkIn: WALK_IN, clampDrag, viewYaw: PRESETS.pile.yaw, bedrolls: lab.bedrolls, pileScale: 0.45, weaponsEnabled: true, onShown: (shown) => { lab.equipment.abacus.setValue(shown); }, walkable, reticleTarget: () => "object" };
     shared.onWeaponImpact = (source, hit, dx, dy, dz, power) => {
       if (hit.owner.kind === "caveman") crew.damage(hit.owner.cave, power, source === crew.player);
     };

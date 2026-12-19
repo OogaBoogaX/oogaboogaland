@@ -11,7 +11,7 @@ const withPower = (power) => { const data = sample(); data.character.look.power 
 
 const load = (calm = false) => {
   const createNode = (o = {}) => ({ position: {}, rotation: {}, scale: { x: 1, y: 1, z: 1 }, children: [], visible: true, ...o });
-  const BL = { scene: { createNode, addChild: (p, c) => p.children.push(c) }, models: { particleGeometry: () => ({ verts: [], faces: [] }) } };
+  const BL = { scene: { createNode, addChild: (p, c) => p.children.push(c), boundsOf: (g) => g }, models: { particleGeometry: () => ({ verts: [], faces: [] }) } };
   const window = { BL, matchMedia: () => ({ matches: calm }) };
   vm.runInNewContext(readFileSync(new URL("../../src/js/character-power.js", import.meta.url), "utf8"), { window, Float32Array, Math });
   const head = createNode({ world: new Float32Array(16) });
@@ -67,4 +67,33 @@ test("a bed, or a look without the form, puts the head back at once", () => {
   P.update(cave, true, 1 / 60);
   assert.equal(head.scale.y, 1);
   assert.equal(cave.power, null);
+});
+
+test("a ceiling holds the head, hat and all, just under it, and the head eases to fit another", () => {
+  const { P, cave, head } = load(), hat = { position: { y: 0.3 }, scale: { y: 1 }, geometry: { max: [0, 0.2, 0] }, children: [] };
+  cave.root.position.y = 0.3; head.position.y = 0.6; head.geometry = { max: [0, 0.4, 0] }; head.children.push(hat);
+  const run = (on, seconds, ceiling) => { for (let t = 0; t < seconds; t += 1 / 60) P.update(cave, on, 1 / 60, ceiling); return 0.9 + 0.5 * head.scale.y; };
+  run(false, 0.1, 5);
+  let most = 0;
+  for (let t = 0; t < 3; t += 1 / 60) most = Math.max(most, run(true, 1 / 120, 5));
+  assert.ok(most < 5 && most > 4.8, String(most));
+  const first = run(true, 1 / 120, 3);
+  assert.ok(first < most && first > 3, "eased, not snapped");
+  assert.ok(run(true, 2, 3) < 3);
+  assert.equal((run(true, 3, 100), head.scale.y), 20, "its whole size where there is room");
+  assert.equal((run(true, 3, 1), head.scale.y), 1, "never under its own size");
+  assert.equal((run(false, 3, 1), head.scale.y), 1);
+});
+
+test("the shared key plays the driven Ooga's signature once a press, and no other key or Ooga", () => {
+  const source = readFileSync(new URL("../../src/js/crew.js", import.meta.url), "utf8");
+  const from = source.indexOf("  const SIGNATURE_KEYS = "), to = source.indexOf("  // A sleeper is never powered up", from);
+  const { signatureKeyDown: press } = vm.runInNewContext(`(() => { const SIGNATURES = {}, BL = {};\n${source.slice(from, to)}\nreturn { signatureKeyDown }; })()`);
+  let plays = 0;
+  const crew = (traits) => ({ player: traits && { traits }, signature: () => plays++ }), B = { key: "B" };
+  assert.equal(press(B, crew({ power: 20, signatureKey: "b" })), true);
+  assert.equal(press({ key: "b", repeat: true }, crew({ power: 20, signatureKey: "b" })), true);
+  assert.equal(plays, 1, "a held key plays once");
+  for (const [e, c] of [[B, null], [B, crew(null)], [B, crew({})], [B, crew({ power: 20 })], [{ key: "b", ctrlKey: true }, crew({ power: 20, signatureKey: "b" })]]) assert.equal(press(e, c), false);
+  assert.equal(plays, 1);
 });

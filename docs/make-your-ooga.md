@@ -299,7 +299,8 @@ from its player's own repository (section 10); the intake does not take it in a 
 
 `power`, a number from 0.25 to 50, gives the Ooga a second form as its signature move: its key
 (`signatureKey`) has energy gather round the head and burst it to that many times its own size, and
-the same key brings it back. Every player nearby sees it. It only changes how the Ooga is drawn, and the
+the same key brings it back, in every place an Ooga walks on foot. Every player nearby sees it. Indoors the head stops just
+under the ceiling, and at a seat in the Ember Den it goes back to its own size. It only changes how the Ooga is drawn, and the
 head at that size must still pass the bake's reach check. Like `pixieDust` it is for an Ooga baked from
 its player's own repository; the intake does not take it in a cast file yet.
 

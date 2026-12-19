@@ -1306,7 +1306,7 @@
       pilot.escape();
       return true;
     }
-    return false;
+    return BL.crew.signatureKeyDown(e, people);
   };
   // A tip, wherever the visitor stands in the hall: counted at once, its bananas on the shared level, thanked, and
   // queued for the cooker, which turns it into those bananas before everyone's eyes.
@@ -2010,7 +2010,7 @@
       // Keep the visitor's weapons and magazines across the doorway. The
       // factory has no banana pile, so its private pile level stays zero.
       playerWorld = { level: 0, weapons: world.weapons, magazine: world.magazine };
-      const shared = { root, input, hud, game, world: playerWorld, playerName, weaponsEnabled: true, fx, viewYaw: 0, outsideActors: () => remotes ? remotes.actors() : NO_ACTORS, outsideActorHeight: BL.remotePlayers.BODY_HEIGHT, groundAt: groundFor, walkable: walkableFor, flyable: flyableFor, ceilingAt: ceilingFor, ladders: LAYOUT.ladders, onBodyMove: resolveLanding, clipProjectileTarget, absorbProjectile, reloadPolicy, useNear: (x, z, reach, feet) => {
+      const shared = { headCeiling: () => HALL.h, root, input, hud, game, world: playerWorld, playerName, weaponsEnabled: true, fx, viewYaw: 0, outsideActors: () => remotes ? remotes.actors() : NO_ACTORS, outsideActorHeight: BL.remotePlayers.BODY_HEIGHT, groundAt: groundFor, walkable: walkableFor, flyable: flyableFor, ceilingAt: ceilingFor, ladders: LAYOUT.ladders, onBodyMove: resolveLanding, clipProjectileTarget, absorbProjectile, reloadPolicy, useNear: (x, z, reach, feet) => {
         if (nearKiosk(x, z, reach, feet)) return true;
         // Space talks to the guide when she offers it (she flies, so she judges her reach), or pokes Kortik beside his
         // stool; on a ladder, or anywhere else, it stays the visitor's own.
@@ -2705,7 +2705,7 @@
     }
   });
   BL.scenes = BL.scenes || {};
-  factoryScene.controlsHelp = touch => { const help = pilot.controlsHelp(touch); help.title = "Lightning Factory · " + help.title; return help; };
+  factoryScene.controlsHelp = touch => { const help = BL.crew.signatureHelp(pilot.controlsHelp(touch), pilot.player, touch); help.title = "Lightning Factory · " + help.title; return help; };
   factoryScene.controlsHelpHold = on => { pilot.controls.reset(); pilot.setMenuOpen(on, false); };
   BL.scenes.factory = factoryScene;
 })();

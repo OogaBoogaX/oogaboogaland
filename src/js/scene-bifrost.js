@@ -440,7 +440,7 @@
       pilot.escape();
       return true;
     }
-    return false;
+    return !leaving && BL.crew.signatureKeyDown(e, people);
   };
   // In real mode `counted` is the API's `{ exact, rounded }`, which the tally counts (the pile itself follows the API's).
   const onDonation = (donation, counted = null) => {
@@ -778,7 +778,7 @@
     if (playerName) {
       // The visitor's weapons and rounds are the page's (`world.weapons`), so none come back refilled at the door.
       playerWorld = { level: 0, weapons: world.weapons, magazine: world.magazine };
-      const shared = { root, input, hud, game, world: playerWorld, playerName, weaponsEnabled: true, fx, viewYaw: 0, outsideActors: () => remotes ? remotes.actors() : NO_ACTORS, outsideActorHeight: BL.remotePlayers.BODY_HEIGHT, groundAt: groundFor, walkable: walkableFor };
+      const shared = { headCeiling: () => HALL.apex, root, input, hud, game, world: playerWorld, playerName, weaponsEnabled: true, fx, viewYaw: 0, outsideActors: () => remotes ? remotes.actors() : NO_ACTORS, outsideActorHeight: BL.remotePlayers.BODY_HEIGHT, groundAt: groundFor, walkable: walkableFor };
       people = shared.crew = BL.crew.create(shared);
       world.weapons = playerWorld.weapons;
       world.magazine = playerWorld.magazine;
@@ -1254,7 +1254,7 @@
       return !!scene && !!(leaving || gateWalk?.active || pilot?.controls.axes.x || pilot?.controls.axes.y || pilot?.player?.hop);
     }
   });
-  bifrostScene.controlsHelp = touch => { const help = pilot.controlsHelp(touch); help.title = "₿IFRÖST · " + help.title; return help; };
+  bifrostScene.controlsHelp = touch => { const help = BL.crew.signatureHelp(pilot.controlsHelp(touch), pilot.player, touch); help.title = "₿IFRÖST · " + help.title; return help; };
   bifrostScene.controlsHelpHold = on => { pilot.controls.reset(); pilot.setMenuOpen(on, false); };
   // Map lists the worlds reached on foot and the independent sites of the reviewed registry (cave-directory.js, docs/cave-connections.md), each a
   // same-tab link that carries nothing of OBL with it, and its source repository.
