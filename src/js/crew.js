@@ -7301,7 +7301,11 @@
         }
         return;
       }
-      const bed = cave.bedroll;
+      moveSleeper(cave, dt);
+    };
+    // A body in its bed: lying down, at rest, or turning over.
+    const moveSleeper = (cave, dt) => {
+      const travel = cave.bedTravel, p = cave.root.position, bed = cave.bedroll;
       if (travel.mode === "lie") {
         travel.phase = Math.min(1, travel.phase + dt / 0.85);
         const k = ease.inOutQuad(travel.phase), angle = bed.node.rotation.y;
@@ -7345,7 +7349,7 @@
           p.y += lift;
         }
       }
-      if (cave.animation.due) {
+      if (!cave.animation || cave.animation.due) {
         cave.parts.torso.scale.y = 1 + Math.sin(elapsed * 1.4 + cave.phase) * 0.015;
         updateSleepHead(cave);
       }
@@ -7354,6 +7358,86 @@
         if (cave.zzzTimer <= 0) { cave.zzzTimer = 1.6; ctx.fx.zzzAt(cave.sleepHead.x, cave.sleepHead.y + 0.35, cave.sleepHead.z, cave); }
       }
     };
+    // Another player's Ooga in a bed (remote-players.js bodies, by net.js `rest`): lying on the side its own page has
+    // it on, over the pose the pool gave it this frame. One first seen `settled` is there at once; otherwise it lies
+    // down from where it stands. It holds the bed against everyone here until `wakeSleeper`.
+    const poseSleeper = (cave, bed, pose, settled, dt) => {
+      const travel = cave.bedTravel, r = cave.root;
+      if (cave.bedroll !== bed) {
+        wakeSleeper(cave);
+        cave.sleepRotation ||= math.quat.create(); cave.sleepFromRotation ||= math.quat.create(); cave.sleepTargetRotation ||= math.quat.create();
+        cave.sleepHead ||= { x: 0, y: 0, z: 0 };
+        if (!cave.sleepWeapons.children) cave.sleepWeapons = createNode({ visible: false, sightHidden: true });
+        cave.bedroll = bed;
+        cave.state = "sleeping";
+        cave.zzzTimer = 0;
+        addChild(root, cave.sleepWeapons);
+        cave.restEquipment = SLEEPER_GEAR;
+        parkSleeperGear(cave);
+        travel.fromX = r.position.x; travel.fromY = r.position.y; travel.fromZ = r.position.z;
+        math.quat.fromEuler(cave.sleepFromRotation, 0, r.rotation.y, 0);
+        math.quat.copy(cave.sleepRotation, cave.sleepFromRotation);
+        fitSleepPose(cave, pose);
+        travel.mode = settled ? "rest" : "lie";
+        travel.phase = settled ? 1 : 0;
+        travel.roll = 1;
+        if (settled) cave.parts.head.geometry = cave.headClosed;
+      }
+      if (!bed.sleeper) bed.sleeper = cave;
+      if (cave.jet && !builtInJetpack(cave) && cave.jet.node.parent !== cave.sleepWeapons) parkSleeperGear(cave);
+      if (builtInJetpack(cave)) cave.parts.jetpack.visible = false;
+      cave.sleepWeapons.visible = r.visible;
+      r.quaternion = cave.sleepRotation;
+      holdSleeper(cave, 0);
+      if (travel.mode === "rest" && travel.pose !== pose) turnSleep(cave, pose);
+      holdSleeper(cave, dt);
+    };
+    // The pool stands the body up every frame, so the whole pose is laid again, then moved on by `dt`.
+    const holdSleeper = (cave, dt) => {
+      const travel = cave.bedTravel, bed = cave.bedroll, angle = bed.node.rotation.y;
+      if (travel.mode === "rest") {
+        sleepParts(cave, 1);
+        setVec(cave.root.position, bed.x + Math.sin(angle) * travel.restZ, bed.y + travel.restY, bed.z + Math.cos(angle) * travel.restZ);
+        math.quat.copy(cave.sleepRotation, cave.sleepTargetRotation);
+      }
+      moveSleeper(cave, dt);
+      if (cave.parts.loin?.studyWrap) BL.oogaRig.restPose(cave);
+    };
+    // Its weapons and pack stand at the bed as a sleeper's do; the pool's pack goes back on as it was worn.
+    const parkSleeperGear = (cave) => {
+      const jet = cave.jet;
+      if (jet && !builtInJetpack(cave)) {
+        const { node } = jet;
+        cave.bedPack = { node, position: { ...node.position }, rotation: { ...node.rotation }, quaternion: node.quaternion };
+      }
+      putBedWeapons(cave);
+    };
+    const wakeSleeper = (cave) => {
+      if (cave.restEquipment !== SLEEPER_GEAR) return;
+      const { parts, root: r, sleepParts: rest } = cave, pack = cave.bedPack;
+      takeBedWeapons(cave);
+      if (pack) {
+        if (pack.node.parent) removeChild(pack.node.parent, pack.node);
+        addChild(r, pack.node);
+        Object.assign(pack.node.position, pack.position); Object.assign(pack.node.rotation, pack.rotation);
+        pack.node.quaternion = pack.quaternion;
+        cave.bedPack = null;
+      }
+      removeChild(root, cave.sleepWeapons);
+      releaseBedroll(cave);
+      cave.restEquipment = null;
+      cave.state = "chilling";
+      cave.bedTravel.mode = "";
+      r.quaternion = null;
+      r.rotation.x = r.rotation.z = 0;
+      setVec(parts.head.position, rest.headX, rest.headY, rest.headZ);
+      parts.armR.position.x = rest.armRX; parts.armL.position.x = rest.armLX;
+      parts.torso.scale.y = 1;
+      parts.head.geometry = cave.headOpen;
+      if (parts.loin?.studyWrap) BL.oogaRig.restPose(cave);
+    };
+    // What the pool lets go of with a body it drops (`restEquipment.release`).
+    const SLEEPER_GEAR = { release: wakeSleeper };
     // Keep backward and lateral steps readable in a mirror without turning the body.
     const closeWalkPose = (cave) => poseCloseWalk(cave, steer.strafe, steer.forward < -0.05);
     const posePeek = (cave, dt) => {
@@ -9625,7 +9709,7 @@
       get combatEnabled() { return combatEnabled; },
       get weaponsEnabled() { return weaponsEnabled; },
       cavemen, list: crewList, fanSlots, stateOf, stateCounts, workingCavemen, refreshStates, resumeFromHost, sleepDiagnostics, refreshRosterRow, updateFan, rush, pokeCave, idleSay, drawDrops,
-      throwTomato, clearProjectiles, control, release, relocatePlayer, sleepPlayer, wakePlayer, sitPlayer, standPlayer, clearHeadLook, prepareDragged, recoverDragged, ignite, soot, dropRoll, damage, stun, fillAmmo, setAmmo, fireView, steer: steerPlayer, look: lookPlayer, elevate: elevatePlayer, playerAction, jumpPlayer, poseWeapon, wearJetpack, removeJetpack, setJetpackOwnership, cutJet, thrust, holdRocketJump, update, pause, dispose, stats,
+      throwTomato, clearProjectiles, control, release, relocatePlayer, sleepPlayer, wakePlayer, poseSleeper, wakeSleeper, sitPlayer, standPlayer, clearHeadLook, prepareDragged, recoverDragged, ignite, soot, dropRoll, damage, stun, fillAmmo, setAmmo, fireView, steer: steerPlayer, look: lookPlayer, elevate: elevatePlayer, playerAction, jumpPlayer, poseWeapon, wearJetpack, removeJetpack, setJetpackOwnership, cutJet, thrust, holdRocketJump, update, pause, dispose, stats,
       actorClear, outsideSupportAt, builtInJetpack, toggleTint, twirl, puff, signature, pushPose, toggleWeapon, selectWeapon, configureWeapon, parkWeapons, unparkWeapons, setClub, swingWeapon, bashWeapon, releaseSwing, fireWeapon, setWeaponTrigger, aimTrigger, canFire, weaponOrigin, meleeReach, meleePower, nearReload, canReload, startReload, stopReload, stopBurst, canSwapMagazine, swapMagazine, collectMagazine, collectGroundMagazine, collectAmmo, removeMagazines, hasMagazine, magazineCount, magazineAmmo, totalAmmo, workSites,
       get sleeping() { return !!(player && player.bedTravel.manual && player.state === "sleeping"); },
       // The driven Ooga's steering as last set, the world direction in `x` and `z`; live, not a copy.
@@ -9635,5 +9719,5 @@
       }
     };
   };
-  BL.crew = { appleRig, seatPad, strikeOf, create, createPets, rideBoard, hatRide, refreshHatRide, refreshBody, refreshPet, poseHatRide, poseStomachRide, HAT_RIDE, createMagazineModel, poseMagazine, visualState, VISUAL_SIZE, VISUAL_BODY, GAIT, poseGait, poseCloseWalk, poseGroundSit, showJetFuel, seatJetpack, jetSparks, preparePresentation, poseEquipment, poseReload, reachArm, strikeTime, bodyHeightOf, bodyRadiusOf, jetpackNode, jetFlags, weaponFlags, SIGNATURES, SIGNATURE_KEYS, signatureOf, signatureKey, signatureMatch, signatureFlags, wearTint, flyCompanion, COMPANION_FLIGHT, COMPANION_FOLLOW, QUAD_GAIT, poseQuadruped, LAND_DUST, JET_SPARKS, EAT_RATE, AMMO_MAX, AMMO_PER_BANANA, RELOAD_PERIOD, BURST_ROUNDS, CHUK_FOLD, layHangers, swingHangers, BURST_STEP, MELEE_CHARGE_DELAY, HEALTH_MAX, HEALTH_REGEN_DELAY, HEALTH_REGEN_RATE, JUMP_SPEED, JET_ACCEL, JET_SPEED, JET_RISE, JET_PUFF, JET_FUEL_SECONDS, JET_MOVE_SECONDS, JET_REFILL_SECONDS, JET_LAUNCH_FUEL };
+  BL.crew = { appleRig, seatPad, strikeOf, create, createPets, rideBoard, hatRide, refreshHatRide, refreshBody, refreshPet, poseHatRide, poseStomachRide, HAT_RIDE, createMagazineModel, poseMagazine, visualState, VISUAL_SIZE, VISUAL_BODY, GAIT, poseGait, poseCloseWalk, poseGroundSit, showJetFuel, seatJetpack, jetSparks, preparePresentation, poseEquipment, poseReload, reachArm, strikeTime, bodyHeightOf, bodyRadiusOf, SLEEP_POSES, jetpackNode, jetFlags, weaponFlags, SIGNATURES, SIGNATURE_KEYS, signatureOf, signatureKey, signatureMatch, signatureFlags, wearTint, flyCompanion, COMPANION_FLIGHT, COMPANION_FOLLOW, QUAD_GAIT, poseQuadruped, LAND_DUST, JET_SPARKS, EAT_RATE, AMMO_MAX, AMMO_PER_BANANA, RELOAD_PERIOD, BURST_ROUNDS, CHUK_FOLD, layHangers, swingHangers, BURST_STEP, MELEE_CHARGE_DELAY, HEALTH_MAX, HEALTH_REGEN_DELAY, HEALTH_REGEN_RATE, JUMP_SPEED, JET_ACCEL, JET_SPEED, JET_RISE, JET_PUFF, JET_FUEL_SECONDS, JET_MOVE_SECONDS, JET_REFILL_SECONDS, JET_LAUNCH_FUEL };
 })();

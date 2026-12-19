@@ -31076,11 +31076,11 @@ const bifrostDsb = { name: "bifrost dsb round trip", why: "playthrough: the same
   const pictured = await untilPage(b, 'B.scene === "bifrost" && !B.transitioning && B.bifrost.scene.windows.filter(w => w.kind === "travel").every(w => w.picture.owned)', 15000);
   if (!pictured) throw new Error("Bifrost previews did not finish before the destination failure fixture");
   await b.evaluate(`(() => {
-    const probe = window.__bifrostDsb = { load: BL.deferred.load, calls: 0 };
-    BL.deferred.load = group => {
-      if (group !== "dsb") return probe.load(group);
+    // The source page already carries DSB. Fail the actual preparation the director awaits on a cold download.
+    const probe = window.__bifrostDsb = { prepare: BL.scenes.dsb.prepare, calls: 0 };
+    BL.scenes.dsb.prepare = function (...args) {
       if (++probe.calls === 1) return Promise.reject(new Error("503"));
-      return probe.load(group);
+      return probe.prepare.apply(this, args);
     };
   })()`);
   try {
@@ -31104,12 +31104,14 @@ const bifrostDsb = { name: "bifrost dsb round trip", why: "playthrough: the same
         x: p?.x ?? null, z: p?.z ?? null, inside: !!p && !!w && p.x * w.sn + p.z * w.c - BL.bifrostModels.HALL.r <= BL.bifrostModels.WINDOW.plane };
     })()`);
     await walkToward(b, outKey[0], outKey[1], 1.5);
-    const there = await b.evaluate(`(() => { const B = window.__ooga; for (let i = 0; i < 240 && (B.transitioning || B.scene !== "dsb"); i++) B.advance(1 / 30, 1 / 30); return { scene: B.scene, ooga: B.dsb ? B.dsb.avatar.traits.name : null, loads: window.__bifrostDsb.calls }; })()`);
+    // Geometry and uploads run in separate tasks. Fixed steps alone can leave the director between scenes.
+    const arrived = await untilPage(b, 'B.scene === "dsb" && !B.transitioning', 15000);
+    const there = await b.evaluate(`(() => { const B = window.__ooga; return { scene: B.scene, ooga: B.dsb ? B.dsb.avatar.traits.name : null, loads: window.__bifrostDsb.calls }; })()`);
     record("bifrost dsb destination: a refused download returns control to the same Ooga without another attempt in the field, and walking back then crossing retries once",
       recovered && refused.scene === "bifrost" && !refused.transitioning && refused.loads === 1 && refused.ooga === "portlandhodl"
       && moved.scene === "bifrost" && moved.loads === 1 && moved.ooga === "portlandhodl" && moved.inside
       && refused.at && Math.hypot(moved.x - refused.at.x, moved.z - refused.at.z) > 0.3
-      && there.scene === "dsb" && there.ooga === "portlandhodl" && there.loads === 2, JSON.stringify({ refused, moved, there }));
+      && arrived && there.scene === "dsb" && there.ooga === "portlandhodl" && there.loads === 2, JSON.stringify({ refused, moved, arrived, there }));
     if (there.scene === "dsb") {
       await b.evaluate(`(() => { window.dispatchEvent(new KeyboardEvent("keydown", { key: "w" })); BL.scenes.dsb.update(__ooga.audio.duration + 1, 1); window.dispatchEvent(new KeyboardEvent("keyup", { key: "w" })); document.querySelector('[data-action="dsb-skip"]').click(); })()`);
       await dsbExit(b, "bifrost");
@@ -31117,7 +31119,7 @@ const bifrostDsb = { name: "bifrost dsb round trip", why: "playthrough: the same
     const back = await b.evaluate(`(() => { const B = window.__ooga, d = B.scene === "bifrost" && B.bifrost, a = d && d.avatar, w = d && d.scene.windows.find((w) => w.row.scene === "dsb"), p = a && a.root.position; return { scene: B.scene, ooga: a ? a.traits.name : null, along: p ? +(p.x * w.sn + p.z * w.c - window.BL.bifrostModels.HALL.r).toFixed(2) : null, across: p ? +(p.x * w.c - p.z * w.sn).toFixed(2) : null }; })()`);
     record("bifrost dsb round trip: walking through the DSB window takes the same Ooga into DSB Land, and DSB's gate home brings it back into the chamber, standing before the DSB window", there.scene === "dsb" && there.ooga === "portlandhodl" && back.scene === "bifrost" && back.ooga === "portlandhodl" && back.along > -3.5 && back.along < -2 && Math.abs(back.across) < 0.5, JSON.stringify({ there, back }));
   } finally {
-    await b.evaluate(`(() => { const probe = window.__bifrostDsb; if (probe) { BL.deferred.load = probe.load; delete window.__bifrostDsb; } })()`);
+    await b.evaluate(`(() => { const probe = window.__bifrostDsb; if (probe) { BL.scenes.dsb.prepare = probe.prepare; delete window.__bifrostDsb; } })()`);
   }
 } };
 // The poker room's window: from the chamber straight into the room, without the fade, as the room's mirror back does,
@@ -31147,12 +31149,22 @@ const bifrostPoker = { name: "bifrost poker round trip", why: "playthrough: the 
         B.advance(1 / 60, 1 / 60);
         if (started < 0 && B.transitioning) started = i;
         fade = Math.max(fade, B.fade);
-        if (building) { await building; building = null; }
+        if (building) {
+          await building;
+          building = null;
+          // Let runCrossingBuild forward the result and the director settle it before the next fixed step.
+          await new Promise(resolve => queueMicrotask(resolve));
+        }
         if (B.scene === "poker") arrived = i;
       }
     } finally { tasks.run = run; key(false); }
     return { scene: B.scene, ooga: B.crew && B.crew.player ? B.crew.player.traits.name : null, steps: arrived - started, started, fade }; })()`);
   if (there.scene === "poker") {
+    // The portrait painters survive the crossing. A painter closing over the visit kept its input and audio alive.
+    await b.evaluate(`(() => {
+      const room = BL.scenes.poker;
+      window.__denVisit = [new WeakRef(room.input), new WeakRef(room.debug.poker.audio)];
+    })()`);
     // The poker scene's debug handle carries no camera, so the key that walks toward its mirror (+z) on screen is read
     // from the scene's own.
     const out = await b.evaluate(`(() => { const B = window.__ooga; B.pilot.navigate({ position: { x: 0, y: 0, z: 31 }, target: { x: 0, y: 1, z: 35 }, yaw: Math.PI, pitch: 0.15, dist: 4 }); B.advance(0.5, 1 / 60);
@@ -31165,6 +31177,15 @@ const bifrostPoker = { name: "bifrost poker round trip", why: "playthrough: the 
   }
   const back = await b.evaluate(`(() => { const B = window.__ooga; for (let i = 0; i < 60 && (B.transitioning || B.scene !== "bifrost"); i++) B.advance(1 / 30, 1 / 30); const d = B.scene === "bifrost" && B.bifrost, a = d && d.avatar, w = d && d.scene.windows.find((w) => w.row.scene === "poker"), p = a && a.root.position; return { scene: B.scene, ooga: a ? a.traits.name : null, along: p ? +(p.x * w.sn + p.z * w.c - window.BL.bifrostModels.HALL.r).toFixed(2) : null, across: p ? +(p.x * w.c - p.z * w.sn).toFixed(2) : null }; })()`);
   record("bifrost poker round trip: walking through the poker window takes the same Ooga straight into the poker room, without the fade, and the room's mirror brings it back into the chamber, standing before that window", there.scene === "poker" && there.ooga === "portlandhodl" && there.started >= 0 && there.steps >= 0 && there.steps <= 2 && there.fade === 0 && back.scene === "bifrost" && back.ooga === "portlandhodl" && back.along > -3.5 && back.along < -2 && Math.abs(back.across) < 0.5, JSON.stringify({ there, back }));
+  if (there.scene === "poker" && back.scene === "bifrost") {
+    await b.send("HeapProfiler.collectGarbage");
+    const retained = await b.evaluate(`(() => {
+      const [input, audio] = window.__denVisit;
+      delete window.__denVisit;
+      return { input: !!input.deref(), audio: !!audio.deref() };
+    })()`);
+    record("bifrost poker round trip: the departed room releases its input and audio", !retained.input && !retained.audio, JSON.stringify(retained));
+  }
 } };
 // ₿IFRÖST's secret way, the ring under the islet's back (bifrost-isle.js `secret`): an Ooga jetting up into it on a
 // locked save is told once that Cold Storage is sealed and falls on; the address's place alone never opens it; once the
@@ -58534,7 +58555,10 @@ const qualityFramebufferChecks = async () => {
   let created = 0, deleted = 0, writes = 0;
   const allocate = () => { const handle = { id: ++created }; live.add(handle); return handle; };
   const release = handle => { if (!live.delete(handle)) throw new Error("Framebuffer resource released twice"); deleted++; };
-  const gl = new Proxy({ getParameter: () => 2, createFramebuffer: allocate, deleteFramebuffer: release, deleteTexture: release, deleteRenderbuffer: release }, {
+  const storage = (w, h, format) => Object.assign(allocate(), { format });
+  const attach = (target, attachment, type, handle) => { handle.attachment = attachment; };
+  const gl = new Proxy({ getParameter: () => 2, createFramebuffer: allocate, deleteFramebuffer: release, deleteTexture: release, deleteRenderbuffer: release,
+    framebufferTexture2D: attach, framebufferRenderbuffer: attach }, {
     get: (target, name) => name in target ? target[name] : /^[A-Z_0-9]+$/.test(name) ? name : () => {}
   });
   const canvas = { clientWidth: 1920, clientHeight: 1080 };
@@ -58544,7 +58568,7 @@ const qualityFramebufferChecks = async () => {
   }
   const context = { gl, canvas, window: { devicePixelRatio: 2 }, MAX_PIXELS: 2.6e6,
     settings: { dpr: 1.5, msaa: 2, bloom: true, shafts: true }, maxSamples: 2, res: {}, size: {},
-    createTexture: allocate, createRenderbuffer: allocate, DRAW_BOTH: [], DRAW_COLOR: [] };
+    createTexture: storage, createRenderbuffer: storage, DRAW_BOTH: [], DRAW_COLOR: [] };
   const r = runInNewContext(`(() => {
     let width, height, dpr, pw, ph, scale = 1;
     ${extract("destroyFbo", "    const buildFbo =")}
@@ -58553,6 +58577,12 @@ const qualityFramebufferChecks = async () => {
     resize(); const first = res.fbo, initialCreates = countCreated(), initialWrites = countWrites();
     settings = { ...settings, dpr: 1.25 }; resize();
     const reused = res.fbo === first && countCreated() === initialCreates && countWrites() === initialWrites;
+    const packed = handle => handle.format === gl.DEPTH24_STENCIL8 && handle.attachment === gl.DEPTH_STENCIL_ATTACHMENT;
+    res.stencil = true; buildFbo();
+    const upgraded = res.fbo;
+    const paired = upgraded !== first && upgraded.stencil && upgraded.renderbuffers.some(packed) && packed(upgraded.depth);
+    res.stencil = false; buildFbo();
+    const retained = res.fbo === upgraded;
     let replacements = true;
     for (const change of [{ msaa: 0 }, { bloom: false }, { shafts: false }]) {
       const before = res.fbo; settings = { ...settings, ...change }; resize();
@@ -58562,9 +58592,12 @@ const qualityFramebufferChecks = async () => {
     const resized = res.fbo !== beforeLow && canvas.width === 1920 && canvas.height === 1080;
     const compact = !res.fbo.bright && res.fbo.ping.length === 1 && !res.fbo.wide && !!res.fbo.depth;
     const beforeRepeat = res.fbo; resize(); const repeated = res.fbo === beforeRepeat;
+    const unpacked = res.fbo.depth.format === gl.DEPTH_COMPONENT24 && res.fbo.depth.attachment === gl.DEPTH_ATTACHMENT;
+    res.stencil = true; buildFbo();
+    const single = !res.fbo.samples && packed(res.fbo.depth);
     destroyFbo(); const disposed = liveCount() === 0 && res.fbo === null;
     resize(); const restored = res.fbo !== beforeRepeat && liveCount() > 0;
-    destroyFbo(); return { reused, replacements, resized, compact, repeated, disposed, restored, released: liveCount() === 0 };
+    destroyFbo(); return { paired, retained, unpacked, single, reused, replacements, resized, compact, repeated, disposed, restored, released: liveCount() === 0 };
   })()`, { ...context, countCreated: () => created, countWrites: () => writes, isLive: handle => live.has(handle), liveCount: () => live.size });
   record("quality framebuffer: capped tiers and repeated resizes preserve identical targets, every changed attachment configuration rebuilds and disposal permits fresh restoration", Object.values(r).every(Boolean), JSON.stringify({ ...r, created, deleted, writes }));
 };
@@ -58603,6 +58636,15 @@ const tileGpuChecks = async () => {
   ].map(([prepass, tile, override, rig, expected, heavy]) => ({ prepass, tile, override, rig, expected, heavy, got: enabled({ prepass }, tile, override, rig, heavy) }));
   record("tile-based GPU: named Apple silicon skips the prepass by default on every tier, heavy overdraw can opt in, explicit overrides apply and rigs retain their own path",
     rows.every(row => row.got === row.expected) && asked === 9 && policy.every(row => row.got === row.expected), JSON.stringify({ classification: rows.filter(row => row.got !== row.expected), policy }));
+
+  const ordered = new Function(`${helper}; return orderedDepthEnabled;`)();
+  const lower = { orderedDepth: true };
+  const selects = (opts = lower, tile = true, override = null, rig = false, prepass = true) =>
+    ordered({ prepass }, tile, override, rig, opts);
+  record("ordered depth: only a single-pass tile view can opt in, preserving overrides, rigs and specialised passes",
+    selects() && !selects({}) && !selects(lower, false) && !selects(lower, true, null, true) && !selects(lower, true, null, false, false) &&
+    !selects(lower, true, "0") && !selects(lower, true, "1") &&
+    ["heavyOverdraw", "roomDepth", "tiledLighting", "singlePassLighting", "characterProjection"].every(key => !selects({ ...lower, [key]: true })));
 
   // A lamp can illuminate both sides of a tile edge or surround the eye.
   // Reuse the same storage for a reflected view and then an empty pass.
@@ -58647,6 +58689,18 @@ const tileGpuChecks = async () => {
     !accepts({ batch: {} },{}, {}) && !accepts({},{},{ road: true }) && !accepts({}, { clipMinY: 0 }, {}) &&
     !accepts({}, { clipMaxY: 0 }, {}) && !makeGuard(surface,1,1e6)({},{},{}) && !makeGuard(surface,0,0)({},{},{}) &&
     !missed.length, JSON.stringify({ missed }));
+  const solid = new Function(`${guard} return solidMaterial;`)();
+  const ordinary = new Function(`${guard} return ordinaryRecord;`)();
+  const whole = { plainCount: 6, count: 6 }, painted = { imageSurface: {} };
+  record("paint and track lighting: keep mixed faces, joints, portals, water and Matrix occupants on the full shader",
+    ordinary({}, painted, whole) && ordinary({ living: true, livingClear: true }, {}, whole) &&
+    !ordinary({ living: true }, painted, whole) && !ordinary({}, painted, { ...whole, plainCount: 3 }) &&
+    ["meshRig","portalSurface","lakeBody","matrixCave"].every(key => !ordinary({}, { [key]: true }, whole)));
+  const materials = ["imageSurface","frostSkin","frostZ","carvedIce","polishedStone","quartzSkin","chrome",
+    "polishedMetal","tintedMetal","glass","glassOpacity","lightBeam"];
+  const stripped = materials.filter(key => solid({ [key]: 1 }));
+  record("opaque lighting: specialize ordinary faces but keep painted, icy, reflective and transparent materials",
+    solid({}) && solid({ clipPlane: [1,0,0,0], sway: 1 }) && !stripped.length, JSON.stringify({ stripped }));
   const crowd = source.slice(source.indexOf("    const crowdEnds ="), source.indexOf("    const roomOpaque ="));
   const slots = [], draws = [];
   const gl = { uniform4iv() {}, uniform4i() {}, bindVertexArray() {},
@@ -58727,6 +58781,17 @@ ${extract("buildRigPart", "    const LINE_CORNERS =")}
       }
     }
   }
+  // Equal positions alone are insufficient. The last two triangles reuse
+  // the same source vertices with a new colour, then a new light level.
+  const fan = { smooth: true, verts: [0,0,0, 1,0,0, 1,1,0, 0,1,0], faces: [
+    triangle, { ...triangle, i: [0,2,3] }, { ...triangle, color: [80,90,100] },
+    { ...triangle, color: [80,90,100], emissive: .5 }
+  ] };
+  const shared = writers.buildMeshPart(fan, null, true);
+  const colors = new Uint8Array(shared.data.buffer), values = new Float32Array(shared.data.buffer);
+  record("smooth mesh: only matching colours and emissive values share corners across a seam",
+    shared.indices.join() === "0,1,2,0,2,3,4,5,6,7,8,9" && colors[16] === 255 && colors[4*24+16] === 80 &&
+    values[4*6+5] === 0 && values[7*6+5] === .5, shared.indices.join());
   // The small floor mesh shares the near mesh's vertex buffer. Its first
   // vertex can push the combined index range past the 16-bit restart value.
   writerContext.crowdEnabled = true;
@@ -59381,14 +59446,15 @@ const raceRigDisposalProof = async () => {
   const disposeSource = source.slice(start, source.indexOf("    // Drop unreferenced buffers", start));
   const outcomes = [];
   for (const pending of [true, false]) {
-    const shaders = new Set(pending ? Array.from({ length: 4 }, () => ({})) : []);
-    const programs = new Set(Array.from({ length: 9 }, () => ({})));
+    const shaders = new Set(pending ? Array.from({ length: 6 }, () => ({})) : []);
+    const programs = new Set(Array.from({ length: 10 }, () => ({})));
     const handles = [...programs], shaderHandles = [...shaders], base = {};
     for (let i = 0; i < 7; i++) base["program" + i] = { prog: handles[i], shaders: [] };
     const mesh = { prog: handles[7], shaders: shaderHandles.slice(0, 2) };
-    const shadow = { prog: handles[8], shaders: shaderHandles.slice(2) };
+    const shadow = { prog: handles[8], shaders: shaderHandles.slice(2, 4) };
+    const solid = { prog: handles[9], shaders: shaderHandles.slice(4) };
     // Shared ordinary entries must be deleted once, not again via the rig map.
-    const rig = { ...base, mesh, shadow };
+    const rig = { ...base, mesh, shadow, solid };
     let duplicateDeletes = 0;
     const context = {
       dsbGPU: null,
@@ -59407,7 +59473,7 @@ const raceRigDisposalProof = async () => {
     };
     runInNewContext(disposeSource + "\ndispose(); dispose();", context);
     outcomes.push({ pending, programs: programs.size, shaders: shaders.size, duplicateDeletes,
-      arraysCleared: !mesh.shaders.length && !shadow.shaders.length,
+      arraysCleared: !mesh.shaders.length && !shadow.shaders.length && !solid.shaders.length,
       aliasesReleased: context.rigPrograms === null && context.programs === context.res.programs && !context.rigMode });
   }
   return outcomes;
@@ -59475,13 +59541,14 @@ const rigFailureIsolationProof = async () => {
   const poll = source.slice(source.indexOf("    const pollRigPrograms = () => {"), source.indexOf("    const createRendererRig ="));
   const gate = source.slice(source.indexOf("      rigMode = !!meshRigs"), source.indexOf("      cutawayMaxY ="));
   const outcomes = [];
-  for (const linkFails of [true, false]) {
+  for (const failAt of [1, 2, 3, 0]) {
+    const linkFails = failAt !== 0;
     let linkAttempts = 0;
     const context = {
       failure: null, rigFailure: null, rigProgramsReady: false, rigMode: false, parallel: null,
-      finishProgram() { linkAttempts++; if (linkFails) throw new Error("Program link failed: uniform pressure"); },
+      finishProgram() { linkAttempts++; if (linkAttempts === failAt) throw new Error("Program link failed: uniform pressure"); },
       gl: { getProgramParameter: () => true, activeTexture() {}, bindTexture() {} },
-      rigPrograms: { mesh: {}, shadow: {} }, res: { programs: "ordinary", matrixTexture: {} }, programs: null,
+      rigPrograms: { mesh: {}, shadow: {}, solid: {} }, res: { programs: "ordinary", matrixTexture: {} }, programs: null,
       collect: "cpu", collectRig: "rig", writeCullSphere: "cpu-cull", writeRigCullSphere: "rig-cull",
       uploadInstances: "cpu-upload", uploadRigInstances: "rig-upload",
       meshRigs: true, collectForRender: null, cullForRender: null, uploadForRender: null,
@@ -59491,7 +59558,7 @@ const renderGate = () => {${gate}};
 this.frame1 = renderGate(); this.frame2 = renderGate(); this.rigFailure = rigFailure; this.failure = failure;
 this.rigProgramsReady = rigProgramsReady; this.collectForRender = collectForRender; this.programs = programs; this.rigMode = rigMode;`, context);
     outcomes.push({
-      linkFails,
+      linkFails, failAt,
       failureClean: context.failure === null,
       rigFailureSet: context.rigFailure instanceof Error,
       framesContinued: context.frame1 === undefined && context.frame2 === undefined,
@@ -59505,8 +59572,8 @@ this.rigProgramsReady = rigProgramsReady; this.collectForRender = collectForRend
   }
   return {
     cases: outcomes.length * 6, failures: outcomes.filter(o =>
-      o.linkFails ? !(o.failureClean && o.rigFailureSet && o.framesContinued && o.cpuPath && o.linkAttempts === 1 && o.latched && o.rigMode === false)
-        : !(o.failureClean && !o.rigFailureSet && o.rigProgramsReady && o.path === "rig" && o.rigMode === true)).length,
+      o.linkFails ? !(o.failureClean && o.rigFailureSet && o.framesContinued && o.cpuPath && o.linkAttempts === o.failAt && o.latched && o.rigMode === false)
+        : !(o.failureClean && !o.rigFailureSet && o.linkAttempts === 3 && o.rigProgramsReady && o.path === "rig" && o.rigMode === true)).length,
   };
 };
 
@@ -63878,7 +63945,7 @@ const sourceChecks = async () => {
   record("renderer readiness: selected race programs must link after restoration, while unused rigs do not block ordinary scenes", readiness.cases === 6 && readiness.failures === 0, JSON.stringify(readiness));
 
   const rigIsolation = await rigFailureIsolationProof();
-  record("rig program link failure: an optional rig failure disables only rig mode, leaves the renderer-wide failure state clean and draws the frame through the ordinary path", rigIsolation.cases === 12 && rigIsolation.failures === 0, JSON.stringify(rigIsolation));
+  record("rig program link failure: an optional rig failure disables only rig mode, leaves the renderer-wide failure state clean and draws the frame through the ordinary path", rigIsolation.cases === 24 && rigIsolation.failures === 0, JSON.stringify(rigIsolation));
   const shaderDerivation = await shaderDerivationProof();
   record("shader derivation: ordinary shader rewrites assert every pattern matched, throw naming the failed pattern on drift, and keep the derived markers exact", shaderDerivation.cases === 3 && !!(shaderDerivation.markers && shaderDerivation.threw && shaderDerivation.helper), JSON.stringify(shaderDerivation));
 

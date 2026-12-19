@@ -338,7 +338,7 @@
       }
       surface.version++;
     };
-    paint(null,0,false,false);
+    // The basement schedules the first paint on approach. A live round can paint first instead.
     return {surface,paint,kind,family,slant,labels,boardY,boardH,tap:fixed?(x,y,path)=>board.tap(x,y*592/boardH,path):board.tap,action:board?.action??action,progress:board?.progress??progress};
   };
   BL.pokerSlotFaces={create};

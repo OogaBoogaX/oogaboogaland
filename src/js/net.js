@@ -474,12 +474,15 @@
     for (let k = 0; k < 5; k++) pose[k] = a[offset+k];
     rec.pet = pose;
   };
-  const restSent = new Int16Array(6);
+  // A rest (the room's `validRest`): seat 0 the hammock, or 1 and up a headquarters bed (its place in the hub's
+  // `mattresses`, plus 1), where the third number is the side lain on (crew.js `SLEEP_POSES`) and the rest are 0.
+  const BEDS_MAX = 64, restSent = new Int16Array(6);
   let restKnown = false, restActive = false;
   const validRest = r => {
     if (r === 0) return true;
     if (!r || r.length !== 6) return false;
     for (let i = 0; i < 6; i++) if (!Number.isInteger(r[i])) return false;
+    if (r[0] > 0) return r[0] <= BEDS_MAX && (r[1] === 1 || r[1] === 2) && r[2] >= 0 && r[2] <= 3 && r[3] === 0 && r[4] === 0 && r[5] === 0;
     return r[0] === 0 && r[1] >= 1 && r[1] <= 3 && r[2] >= 0 && r[2] <= 255
       && Math.abs(r[3]) <= 1000 && Math.abs(r[4]) <= 1000 && Math.abs(r[5]) <= 1000
       && r[3] ** 2 + r[4] ** 2 + r[5] ** 2 <= 1002001;

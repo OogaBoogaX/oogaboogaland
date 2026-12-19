@@ -24,6 +24,9 @@
     cullY: 0,
     cullZ: 0,
     cullR: 0,
+    // One WebGL traversal stamp and the inherited visibility and Matrix flags.
+    renderMemo: -1,
+    renderFlags: 0,
     world: mat4.create(),
     local: mat4.create(),
     ...options
@@ -90,7 +93,8 @@
   const traverseVisible = (node, fn) => {
     if (!node.visible) return;
     fn(node);
-    for (const child of node.children) traverseVisible(child, fn);
+    const children = node.children;
+    for (let i = 0; i < children.length; i++) traverseVisible(children[i], fn);
   };
   const createCamera = ({ fov = 50, near = 0.2, far = 60, orthoMix = 0, orthoHeight = 0 } = {}) => ({
     fov: fov * Math.PI / 180,

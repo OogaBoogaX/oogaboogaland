@@ -208,7 +208,19 @@
     const normal = (t) => { const e1 = [t[1][0] - t[0][0], t[1][1] - t[0][1], t[1][2] - t[0][2]], e2 = [t[2][0] - t[0][0], t[2][1] - t[0][1], t[2][2] - t[0][2]], n = [e1[1] * e2[2] - e1[2] * e2[1], e1[2] * e2[0] - e1[0] * e2[2], e1[0] * e2[1] - e1[1] * e2[0]], l = Math.hypot(...n) || 1; return n.map((v) => v / l); };
     // the outermost crossing of a horizontal ray from (0, y, cz) toward (dx, dz), with the outward normal flattened
     const side = (y, cz, dx, dz, withLegs = false) => { y = Math.max(y0 + 0.005, Math.min(y1 - 0.005, y)); const l = Math.hypot(dx, dz) || 1, d = [dx / l, 0, dz / l], o = [0, y, cz]; let best = null;
-      const scan = (list) => { if (list) for (const t of list) { const k = rayHit(o, d, t); if (k > 0 && (!best || k > best.t)) best = { t: k, tri: t }; } };
+      // A horizontal fitting ray cannot meet a triangle entirely to one side of its vertical plane.
+      // Leave seam and grazing hits to the original intersection test, in the original order.
+      const scan = (list) => {
+        if (!list) return;
+        for (const t of list) {
+          const a = t[0][0] * d[2] - (t[0][2] - cz) * d[0];
+          const b = t[1][0] * d[2] - (t[1][2] - cz) * d[0];
+          const c = t[2][0] * d[2] - (t[2][2] - cz) * d[0];
+          if (Math.min(a, b, c) > 1e-9 || Math.max(a, b, c) < -1e-9) continue;
+          const k = rayHit(o, d, t);
+          if (k > 0 && (!best || k > best.t)) best = { t: k, tri: t };
+        }
+      };
       const row = Math.floor(y / BIN); scan((dx < 0 ? negative : bins).get(row)); if (withLegs) scan((dx < 0 ? negativeLegs : legBins).get(row));
       if (!best) return null; let n = normal(best.tri); n = [n[0], 0, n[2]]; const nl = Math.hypot(n[0], n[2]) || 1; n = [n[0] / nl, 0, n[2] / nl]; if (n[0] * d[0] + n[2] * d[2] < 0) n = [-n[0], 0, -n[2]];
       return { y, p: [d[0] * best.t, y, cz + d[2] * best.t], n }; };
