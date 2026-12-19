@@ -8,7 +8,7 @@ import { createHash } from "node:crypto";
 import { liveHost, reviewDigest, requestBudget, authorizeCase, seriesDigest } from "./phase-live.mjs";
 import { phaseBindings } from "./phase-bindings.mjs";
 import controls from "../worker/src/phase-control.js";
-import { beginCase, preflight } from "./phase-b.mjs";
+import { beginCase, monitorBudget, preflight } from "./phase-b.mjs";
 
 test("rule: a different layout or an absent cost review cannot authorize the next Phase B case", () => {
   const spec = { id: "32-packed", machines: 2, receivers: 8, inspect: false };
@@ -37,6 +37,10 @@ test("regression: media and generators share startup time without extending the 
 });
 
 test("rule: failed calls use credit and a full ingress lane still permits bounded cleanup", () => {
+  assert.throws(() => monitorBudget(15, 600), /ceiling/);
+  const charge = monitorBudget(15, 510);
+  for (let i = 0; i < 510; i++) charge();
+  assert.throws(charge, /exhausted/);
   const count = requestBudget();
   count.take();
   assert.throws(() => count.pulse(1), /pulse ceiling/);

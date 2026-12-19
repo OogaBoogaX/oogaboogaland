@@ -758,3 +758,7 @@ for different failures or `none` when no home reported a failure. Keep
 the failed sample. The separate pulse counter charges every machine
 before dispatch, including individual drain calls and lost replies. Exhaustion
 stops the run. Keep the original tick cadence and per-machine limits.
+The prepaid plan charges each observation before dispatch, including browser
+attachment, approach and hold. The allowance covers the signed interval at
+one observation every two seconds. Cleanup has a separate polling allowance
+and cannot extend the observation budget.

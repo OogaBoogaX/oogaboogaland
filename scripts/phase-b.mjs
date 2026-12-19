@@ -40,6 +40,18 @@ export async function beginCase(windowEnd, startGenerators, startMedia) {
   } finally { clearTimeout(timeout); }
 }
 
+// One counter covers startup, approach and the entire hold. A failed
+// observation has already used its allowance. Cleanup has separate polls.
+export function monitorBudget(minutes, monitors) {
+  requireProof(Number.isSafeInteger(monitors) && monitors > 0 &&
+    monitors === Math.ceil((minutes * 60 + 120) / 2), "Unmatched observation ceiling");
+  let remaining = monitors;
+  return () => {
+    requireProof(remaining > 0, "Observation ceiling exhausted");
+    remaining--;
+  };
+}
+
 export async function runCase(id, file, host) {
   const { phaseCase } = await import("./phase-cases.mjs");
   const { reserveJob, meter, prepaidMeter, campaignLimits } = await import("./phase-budget.mjs");
@@ -62,6 +74,7 @@ export async function runCase(id, file, host) {
     await host.verify(spec, file);
     requireProof(budget.policy === undefined || typeof p.generator.tick === "function", "Missing grouped pulse");
   }
+  const chargeMonitor = budget.prepaid ? monitorBudget(spec.minutes, budget.monitors) : null;
   const job = reserveJob(file, run, budget.maximum, budget.policy);
   const commands = action => pair.map(h => Promise.resolve().then(() => h.controller.command(h.plan.run, action)));
   const machines = fn => all(spec.machines, fn);
@@ -104,6 +117,7 @@ export async function runCase(id, file, host) {
     async function monitor(holding, preparing = false) {
       await wait(Math.max(0, at + 2000 - Date.now()));
       requireProof(!stopping, "Aborted");
+      chargeMonitor?.();
       const requested = Date.now();
       const { readings, hazards, placement, end = requested } = await host.window(run, at, requested, rows, holding);
       requireProof(end >= requested && end <= Date.now(), "Bad sample time");
