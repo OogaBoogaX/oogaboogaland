@@ -7,6 +7,8 @@ const id = value => typeof value === "string" && /^[a-f0-9]{32}$/.test(value);
 const count = value => Number.isSafeInteger(value) && value >= 0;
 const deny = () => new Response(null, { status: 404 });
 const motionStages = new Set(["reconcile", "renew", "topology", "input", "view", "resync"]);
+const reasons = new Set(["overload", "disconnect", "timeout", "pending", "departure", "admission",
+  "membership", "renewal", "topology", "pose", "view", "resync", "other"]);
 const commands = new Set(["start", "heartbeat", "hold", "cross", "drain", "stop"]);
 const steps = new Set(["begin", "renew", "rotate", "quiet", "sample", "drain"]);
 const reads = new Set(["status", "alerts", "result", "inspect", "verify", "admission"]);
@@ -28,7 +30,7 @@ async function placement(env, run) {
   }
   const active = routing.homes.filter(h => h.seats);
   const rows = await Promise.all(active.map(({ home }) => env.ROOMS.getByName("island:" + home).fixtureView(run)));
-  const slots = new Set(), owners = new Set();
+  const slots = new Set(), owners = new Set(), faults = [];
   let failures = 0, excess = 0, outside = 0, moving = 0, duplicates = 0, inspected = 0, inner = 0, outer = 0;
   for (const [i, view] of rows.entries()) {
     const { home, seats } = active[i];
@@ -40,6 +42,9 @@ async function placement(env, run) {
     if (view.motion.failures) {
       const code = view.motion.failureStage;
       if (!motionStages.has(code)) throw new Error("Missing motion stage");
+      const { firstStage, firstReason } = view.motion;
+      if (!motionStages.has(firstStage) || !reasons.has(firstReason)) throw new Error("Missing first motion fault");
+      faults.push({ home, firstStage, firstReason, latest: code, count: view.motion.failures });
       const reason = view.exhausted === "batches" || view.exhausted === "picks" ? view.exhausted : code;
       stage = stage === "none" || stage === reason ? reason : "mixed";
     }
@@ -68,7 +73,7 @@ async function placement(env, run) {
   }
   if (inspected && inspected !== active.length || slots.size + duplicates !== routing.total) throw new Error("Placement changed");
   return { players: slots.size, homes: active.length, owners: owners.size, inspect: inspected > 0,
-    outside, moving, inner, outer, duplicates, excess, assigned, tracked, stage, failures, repairs: movement.balancing.repairs };
+    outside, moving, inner, outer, duplicates, excess, assigned, tracked, stage, failures, faults, repairs: movement.balancing.repairs };
 }
 
 async function operate(env, side, run, op, data) {

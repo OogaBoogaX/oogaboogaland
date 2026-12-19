@@ -93,7 +93,7 @@ test("contract: only the correct private key can operate its assigned lane", asy
   env.ROOMS = { getByName: name => ({ fixtureView(run) {
     const owner = Number(name.split(":")[1]);
     return { run, owner, at: Date.now(), partitioned: true, inspected: false,
-      exhausted, motion: { failures: 1, tracked: 1, failureStage: owner === 1 ? "renew" : "view" },
+      exhausted, motion: { failures: 1, tracked: 1, firstStage: "input", firstReason: "timeout", failureStage: owner === 1 ? "renew" : "view" },
       rows: [{ slot: owner - 1, outside: true, movementOwner: null }] };
   } }) };
   const inspect = () => controls.fetch(new Request("https://private.invalid/protocol", { method: "POST",
@@ -102,6 +102,7 @@ test("contract: only the correct private key can operate its assigned lane", asy
   const { counters } = (await (await inspect()).json()).result;
   assert.deepEqual([counters.assigned, counters.tracked, counters.owners, counters.stage], [2, 2, 0, "mixed"]);
   assert.deepEqual(calls, ["status", "start", "status"]);
+  assert.deepEqual(counters.faults[0], { home: 1, firstStage: "input", firstReason: "timeout", latest: "renew", count: 1 });
   exhausted = "picks";
   assert.equal((await (await inspect()).json()).result.counters.stage, "picks");
   env.ENVIRONMENT = "production";
@@ -267,6 +268,17 @@ test("contract: a series review binds the ordered ledger, case expiry and permit
   review.digest = seriesDigest(series);
   assert.equal(get(0).profile.budget.policy, series.policy);
   rows[0].before = 54000000;
+  review.digest = seriesDigest(series);
+  assert.throws(() => get(0), /threshold/);
+  series.policy = rows[0].profile.budget.policy = "prepaid200";
+  writeFileSync(ledger, JSON.stringify({ kind: "setup", usage: {}, policy: series.policy }) + "\n");
+  review.digest = seriesDigest(series);
+  assert.throws(() => get(0), /private plan/);
+  for (const side of ["protocol", "media"]) rows[0].profile[side].plan.limit.micros = 200000000;
+  rows[0].peak = 199999999;
+  review.digest = seriesDigest(series);
+  assert.equal(get(0).profile.budget.policy, series.policy);
+  rows[0].peak++;
   review.digest = seriesDigest(series);
   assert.throws(() => get(0), /threshold/);
 });

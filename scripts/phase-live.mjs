@@ -240,19 +240,23 @@ export function authorizeCase(series, review, spec, ledger, opens) {
     opens >= series.from && valid(series.until), "Series not approved");
   const runs = new Set();
   const policy = series.policy, twoBlocks = policy === "reviewed60-two-blocks";
+  const prepaid = policy === "prepaid200";
   const longer = twoBlocks || policy === "reviewed60";
-  const extended = longer || policy === "reviewed48";
+  const extended = prepaid || longer || policy === "reviewed48";
+  const hold = prepaid ? 200000000 : twoBlocks ? 54000000 : extended ? 40000000 : 20000000;
+  const drain = prepaid ? 200000000 : longer ? 56000000 : extended ? 44000000 : 22000000;
+  const stop = prepaid ? 200000000 : longer ? 60000000 : 48000000;
   check(policy === undefined || extended, "Unknown campaign policy");
   let expected = JSON.stringify({ kind: "setup", usage: series.setup, policy }) + "\n";
   for (let i = 0; i < review.through; i++) {
     const row = series.rows[i], profile = structuredClone(row.profile);
     const { protocol: p, media: m } = profile;
     check(profile.operator === series.operator && profile.tree === series.tree &&
-      profile.budget.policy === policy && valid(row.before) && row.before < (twoBlocks ? 54000000 : extended ? 40000000 : 20000000) &&
-      valid(row.peak) && row.peak < (longer ? 56000000 : extended ? 44000000 : 22000000) &&
+      profile.budget.policy === policy && valid(row.before) && row.before < hold &&
+      valid(row.peak) && row.peak < drain &&
       (i === 0 || series.rows[i - 1].peak === row.before), "Campaign threshold");
     for (const { plan } of [p, m]) {
-      check((!extended || plan.limit?.micros === (longer ? 60000000 : 48000000)) && id(plan.run) && !runs.has(plan.run) && plan.opens === 0 &&
+      check((!extended || plan.limit?.micros === stop) && id(plan.run) && !runs.has(plan.run) && plan.opens === 0 &&
         valid(plan.startBefore) && plan.startBefore <= 45000 &&
         plan.deadline === row.spec.minutes * 60000 + 120000, "Wrong private plan");
       runs.add(plan.run);
@@ -377,6 +381,8 @@ export function liveHost(link, input, review, warn) {
         (spec.layout === "cross" || a.outside === spec.players) &&
         (spec.radius === 14 ? a.outer > a.inner : a.inner > a.outer);
       if (holding && !ready) throw new Error("Unobserved layout " + spec.layout +
+        (a.failures ? " first=" + a.faults?.[0]?.firstStage + "/" + a.faults?.[0]?.firstReason +
+          " last=" + a.stage + " failures=" + a.failures + " repairs=" + a.repairs : "") +
         " players=" + a.players + " outside=" + a.outside + " moving=" + a.moving +
         " inner=" + a.inner + " outer=" + a.outer + " owners=" + a.owners +
         " active=" + a.assigned + " tracked=" + a.tracked + " stage=" + a.stage + " streaming=" + streaming);

@@ -69,6 +69,7 @@ export async function runCase(id, file, host) {
     m.plan.players === spec.receivers && m.plan.publishers === 2 &&
     m.config.media.scenario === "phase-b" && m.config.media.continuous === true &&
     budget.bounds.tracks >= 2 * (spec.receivers - 1), "Unmatched private plans");
+  requireProof(budget.policy !== "prepaid200" || budget.prepaid === true, "Full prepayment required");
   if (budget.prepaid) {
     requireProof(host.reviewed === true && typeof host.verify === "function", "Missing reserve verification");
     await host.verify(spec, file);
@@ -125,6 +126,7 @@ export async function runCase(id, file, host) {
       if (decision.action !== "watch") {
         const cause = decision.fault || decision.reason;
         const detail = cause === "overloadErrors" && placement ?
+          " first=" + (placement.faults?.[0]?.firstStage || "none") + "/" + (placement.faults?.[0]?.firstReason || "none") +
           " stage=" + placement.stage + " failures=" + placement.failures + " repairs=" + placement.repairs : "";
         throw new Error("Campaign " + decision.action + " " + cause + detail);
       }

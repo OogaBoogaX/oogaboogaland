@@ -748,7 +748,12 @@ caps and grouped generator ticks. A new independent review can authorize
 `reviewed60` with $60 caps for the final duration block. Both require
 starting below $40. If a second duration block is reserved before
 the last case, `reviewed60-two-blocks` permits reviewed starts below $54
-with the same $56 drain and $60 stop. A change of policy invalidates approval. One private tick advances up to seven
+with the same $56 drain and $60 stop. The separate `prepaid200` policy
+requires explicit approval of a cumulative $200 ceiling and the full
+reservation for every case including its shutdown. Both controllers
+must carry that ceiling. The entire projected peak must stay below it.
+Prior attempts and the diagnostic allowance carry forward unchanged.
+A change of policy invalidates approval. One private tick advances up to seven
 generators in parallel and returns each response in machine order. Partial
 batches stop the run. If the requested layout fails during a hold,
 record aggregate population, outdoor, moving, inner and outer counts,
