@@ -24,7 +24,7 @@
   // Distance in rig units from the combat grip centre to the trigger face.
   const triggerReach=(.184-.106)*.8*16,triggerRoll=-.32,indexPitch=.936;
   function handSurface(held,detail,slim,trigger=false){
-    const n=held?(detail<.65?44:detail<1?56:64):detail<.65?32:detail<1?44:52;
+    const n=detail<.5?(held?30:24):held?(detail<.65?44:detail<1?56:64):detail<.65?32:detail<1?44:52;
     const key=n*6+3*Number(slim)+(trigger?2:Number(held));
     if(handCache.has(key))return handCache.get(key);
     // Offset the relaxed hand's sampling box for the longer fingertips
@@ -1189,7 +1189,7 @@
     if(typeof identity!=="string"||!/^(?:(?:gh|x|sample):[1-9][0-9]{0,19}|(?:obl|character):[^\s]+)$/.test(identity))throw Error("Expected a namespaced Ooga identity");
     const {colors:rgb,hash}=scope.BL.lifehash.make("obl/stone/v1/"+identity);
     const P=f?13.08:13.14,{base:Z,slope}=seat;
-    const part={name:"stone",parent:"torso",pivot:[0,P,Z],v:[],n:[],faces:[]},colors={};
+    const verts=[],faces=[];
     const cut=Array.from({length:8},(_,i)=>.94+parseInt(hash.slice(2*i,2*i+2),16)/2050);
     function point(x,y,side){
       const u=x-16,v=16-y,h=abs(u),k=abs(v),r=max(h,k);
@@ -1200,24 +1200,22 @@
       const bevel=r<11?1-.012*r:.176*(16-r);
       return [X,P+Y,Z+slope*Y+(side>0?.27:f?-.145:-.43)*bevel];
     }
-    function facet(a,b,c,key){
-      const n=unit(cross(sub(b,a),sub(c,a))),i=part.v.length;
-      part.v.push(a,b,c);part.n.push(n,n,n);
-      part.faces.push([i,i+1,i+2,key]);
+    // Two indexed grids share corners between adjacent cells. Colour is
+    // per face, preserving the full LifeHash resolution at the bevels.
+    for(const side of [1,-1])for(let y=0;y<=32;y++)for(let x=0;x<=32;x++){
+      const [px,py,pz]=point(x,y,side);
+      verts.push(px,py-(f?7:7.9),pz);
     }
     for(let y=0;y<32;y++)for(let x=0;x<32;x++){
-      const p=(32*y+x)*3;
-      const hex=(0x1000000+rgb[p]*65536+rgb[p+1]*256+rgb[p+2]).toString(16).slice(1);
-      const key="gem"+hex;colors[key]=hex;
-      for(const side of [1,-1]){
-        const a=point(x,y+1,side),b=point(x+1,y+1,side),c=point(x+1,y,side),d=point(x,y,side);
-        // Follow the facet ridge on diagonal cells.
+      const p=(32*y+x)*3,color=[rgb[p],rgb[p+1],rgb[p+2]];
+      for(let side=0;side<2;side++){
+        const d=side*1089+33*y+x,a=d+33,b=a+1,c=d+1;
         const [i,j,k,l]=x===y?[b,c,d,a]:[a,b,c,d];
-        if(side>0){facet(i,j,k,key);facet(i,k,l,key);}
-        else {facet(i,k,j,key);facet(i,l,k,key);}
+        faces.push({i:side?[i,k,j]:[i,j,k],color,emissive:.72},
+          {i:side?[i,l,k]:[i,k,l],color,emissive:.72});
       }
     }
-    return {part,colors,hash};
+    return {verts,faces,lines:[],glassOpacity:.82,glassGrazing:.45,castShadow:false};
   };
   scope.BL.oogaSculpt=make;
 })(window);

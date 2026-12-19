@@ -48,7 +48,12 @@
   const unmeet = (handle) => { const c = get(handle); return !!(c && c.met) && byHandle.delete(String(handle).toLowerCase()); };
   // A character file's source hash (scripts/characters.mjs), which a bake made from it records: the island can make that
   // bake again from this file (character-baked.js `reproducible`) and dress it anew.
-  const setSource = (handle, source) => { const c = get(handle); if (c && c.handle.toLowerCase() === String(handle).toLowerCase()) c.source = source; };
+  const setSource = (handle, source, generated = false) => {
+    const c = get(handle);
+    if (!c || c.handle.toLowerCase() !== String(handle).toLowerCase()) return;
+    c.source = source;
+    if (generated) c.generated = true;
+  };
   // A baked revision its owner published for a character this page has the code of (scripts/characters.mjs): shown in
   // its place, worn over that code where it was made from it.
   const publish = (published) => {
@@ -85,6 +90,7 @@
           throw new Error("Character catalog needs different custom code");
         character = old.character;
       } else if (old && old.entry.kind !== "data") throw new Error("Character catalog replaces custom code");
+      else if (old?.character.generated && old.entry.hash === entry.hash) character = old.character;
       if (!character || character.handle !== entry.identity.handle || (character.github || character.handle) !== entry.identity.github)
         throw new Error("Character catalog has an invalid identity");
       for (const name of new Set([character.handle, character.github || character.handle].map((value) => value.toLowerCase()))) {
@@ -113,7 +119,7 @@
   const FURS = ["#d98a2e", "#cc7f28", "#c98936", "#e09a40", "#c27a24", "#d4913a"];
   // A character's look overrides the hashed skin, hair and fur and carries its
   // flags into the traits; its dress hooks go to models.buildCaveman.
-  const traitsFor = (name, display = "") => {
+  const traitsFor = (name, display = "", preview = false) => {
     const { fnv1a, mulberry32 } = BL.math, character = get(name), seed = seedOf(name);
     const look = character?.look || {};
     const slim = look.build === "slim";
@@ -133,6 +139,9 @@
       belly: (0.9 + rand() * 0.35) * (slim ? 0.8 : 1),
       rand: mulberry32(fnv1a(seed + "/body")),
       dress: character?.dress,
+      // Stable across temporary sign-in, promotion to the roster and display name changes.
+      stoneIdentity: !character?.baked && (character?.generated || character?.met || character?.studio || (!character && preview))
+        ? "character:github:" + ownerOf(name) : null,
       // A baked character (character-baked.js) is shown from its data; its hooks are names only.
       baked: character?.baked,
       // The hash of the code it has (characters.mjs), against which a baked revision is `reproducible`.

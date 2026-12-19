@@ -22,13 +22,11 @@ Press **1** for the club, **2** for the rifle, **X** to switch between
 carry and combat and **J** for the jetpack. Walk with **W A S D** and
 try the **Bed** and **Hammock** buttons. Use **Free cam** for low angles.
 
-The examples use fixed sample identities for their stones. They load only
-with this flag and leave the shared defaults and contributor files alone.
-Edit [the sculpt](../scripts/ooga-studies/sculpt.js) for shape and colour or
-[the Studio rig](../scripts/ooga-studies/rig.js) for joint fit, cloth and
-grips. Saving reloads the preview. If either file goes missing or fails
-the syntax check, the server keeps the last pair that parsed until you
-fix the file. Stop the server with **Ctrl+C**.
+The local examples have fixed sample stones and more triangles for close
+inspection. The island uses the same [sculpt](../src/js/ooga-sculpt.js) and
+[rig](../src/js/ooga-rig.js) with fewer triangles for the crowd. Only the
+two sample names require the flag. Open a real generated handle without it
+to see that contributor’s colours, height and stone. Stop with **Ctrl+C**.
 
 **What travels with a character?** A character can supply shapes, colours,
 pivots, measurements and supported poses. Use the stock body or
@@ -137,7 +135,7 @@ motion can be two nearly coincident outer surfaces or a lining left behind.
   in the same way, with the stone resting on the chest. Keep any glow or
   translucency on the stone alone.
 
-For the study’s LifeHash pendant, the pattern covers the cut stone, including
+For a default Ooga’s LifeHash pendant, the pattern covers the cut stone, including
 the bevel. Both sides meet at the same rim. Fit its slope to the chest and
 test the cord in profile. For repeatable details, keep the seed independent
 of the outfit and body. Use a stable, namespaced owner key where one is

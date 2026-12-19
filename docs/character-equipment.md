@@ -117,6 +117,13 @@ later change makes a new item, and the old one stays registered, retired, for
 whoever wears it. There is no update offer for wardrobe pieces; choosing the
 piece again in the studio wears the current one.
 
+On a generated Ooga, the regular and slim builds use the shared sculpt.
+Choosing a painted garment or a shaped body brings back the body those
+pieces were made for. A custom face or hairstyle uses the wardrobe head.
+The owner keeps the same LifeHash stone. Clearing the choices restores the
+sculpt. Saving a look as a repository bake uses the portable wardrobe body,
+which does not include the live rig or glass pendant.
+
 The studio shows a tile for each slot, two to a row: its pixel mark and its name,
 in the accent colour when something other than the Ooga's own is worn there.
 Choosing a tile opens its editor across the grid under that tile's row: a dropdown

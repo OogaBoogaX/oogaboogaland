@@ -146,7 +146,9 @@ Ooga Chat receives revision-matched portrait metadata with its cast. The index
 and PNG switch together, with immutable bytes served through the app's own
 origin. The app does not load the island's renderer. `scripts/character-catalog-render.mjs`
 reads an approved baseline checkout, overlays serialized validated data rows and
-unchanged custom source, and draws the atlas with that baseline's renderer. It
+unchanged custom source, and draws the atlas with that baseline's renderer. For
+a generated Ooga the atlas uses the island's sculpt and personal stone only
+when the approved file and catalog still match the generator. The renderer
 never writes the checkout or runs submitted source. Run it in a separate job
 without publication credentials. Portrait objects live under
 `portraits/<catalog-revision>/manifest.json` and

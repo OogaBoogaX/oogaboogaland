@@ -410,7 +410,9 @@ for the whole session. It serves the repository to this machine only (127.0.0.1)
 every live feed off; `--no-open` prints the address instead of opening it, and Ctrl+C
 stops it. Its address is the studio and nothing else (the island is not there):
 `?scene=studio&character=<handle>`. A handle with no file yet shows the default Ooga,
-and `<handle>:slim` its female build.
+and `<handle>:slim` its female build. The [generated defaults](contributor-onboarding.md)
+use the sculpted bodies. A custom file takes over the design, including its
+jewellery. Compare the first custom preview to the default with the player.
 
 To study two worked examples, add `--studies` after the handle or run
 `npm run character:studio -- --studies` from the repository. Pick either

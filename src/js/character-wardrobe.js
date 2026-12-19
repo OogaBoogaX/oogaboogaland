@@ -112,7 +112,15 @@
     const known = maps.get(other);
     if (known && known.base === base) return known.map;
     const map = new Map();
+    const painted = base.traits.stoneIdentity && other.traits.stoneIdentity && base.parts.shinR && !other.parts.shinR;
     const walk = (a, b) => {
+      // Painted clothes use the original trunk. Only the sculpt's auxiliary
+      // stride and hem nodes are absent, parked by oogaRig.refit below.
+      if (painted && (a === base.parts.torso || a === base.parts.legR || a === base.parts.legL)) {
+        map.set(a, b);
+        if (a === base.parts.torso) map.set(a.children.find(n => n.fittedStone), b.children.find(n => n.fittedStone));
+        return true;
+      }
       if (a.children.length !== b.children.length) return false;
       map.set(a, b);
       for (let i = 0; i < a.children.length; i++) if (!walk(a.children[i], b.children[i])) return false;
@@ -192,6 +200,7 @@
       for (const child of node.children) visit(child, petBranch);
     };
     visit(cave.root);
+    if (base.traits.stoneIdentity && base.parts.shinR && target.traits.stoneIdentity) BL.oogaRig.refit(cave.parts, target.parts);
     // While a place's weapon is in the hand (crew.js `setClub`), the character's own club is put by: the new build's goes
     // there, for when it comes back, and the weapon in the hand keeps its own hold.
     const own = cave.ownClub;
@@ -386,7 +395,9 @@
     if (!character?.source) throw new Error("This Ooga is not built from code this page has");
     const r = resolve(cave, split(look, false));
     if (!r) return null;
-    const traits = { ...fresh, baked: undefined, ...(r.body || null), wardrobe: r.traits, wardrobeKey: r.key || undefined, ...(r.axe === undefined ? null : { stoneAxe: r.axe }) };
+    // Repository bakes use the portable wardrobe body. The live sculpt's
+    // cloth, articulated arms and glass are runtime effects outside that format.
+    const traits = { ...fresh, baked: undefined, stoneIdentity: null, ...(r.body || null), wardrobe: r.traits, wardrobeKey: r.key || undefined, ...(r.axe === undefined ? null : { stoneAxe: r.axe }) };
     const body = BL.models.caveman(traits);
     return BL.characterBaked.bake(body.template, body.bareHead(), character, split(look, false) || {});
   };

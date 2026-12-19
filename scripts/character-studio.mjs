@@ -29,7 +29,7 @@ const src = join(root, "src"), characters = join(src, "characters"), bundle = jo
 const args = process.argv.slice(2), studies = args.includes("--studies");
 const named = args.find((arg) => !arg.startsWith("--")) || (studies && "ooga-study-male");
 const studyDir = join(root, "scripts", "ooga-studies");
-const examples = ["sculpt.js", "rig.js"];
+const examples = ["examples.js"];
 if (!named || !/^[A-Za-z0-9-]{1,39}(:slim)?$/.test(named)) {
   console.error("Name the character: npm run character:studio -- <handle>   (a handle is letters, digits and hyphens; <handle>:slim shows a new Ooga's female build)");
   process.exit(1);
@@ -104,7 +104,7 @@ watch(src, { recursive: true }, (event, name) => {
   }, 100);
 });
 
-// Publish the pair together. During a rename or a broken save, keep serving the last working pair.
+// During a rename or a broken save, keep serving the last valid example registrations.
 let studySources = new Map(), studyError = "";
 if (studies) {
   const loadStudies = () => {
@@ -201,7 +201,7 @@ server.on("error", (e) => {
 server.on("listening", () => {
   const at = `http://${HOST}:${server.address().port}/?scene=studio&character=${handle}${slim ? "&build=slim" : ""}`;
   console.log(`\nCharacter studio for ${handle}: ${at}`);
-  if (studies) console.log("Edit scripts/ooga-studies/ to reload the studies. Ctrl+C stops the server.");
+  if (studies) console.log("Edit src/js/ooga-sculpt.js or src/js/ooga-rig.js to reload the studies. Ctrl+C stops the server.");
   else console.log(`Save src/characters/${handle}.js and the page reloads where it was. Ctrl+C stops it.\n`);
   if (!args.includes("--no-open")) open(at);
 });

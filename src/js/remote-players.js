@@ -558,6 +558,7 @@
         w.primaryEquipped = true; w.meleeTime = entry.swing;
       }
       BL.crew.poseEquipment(cave, true, now / 1000);
+      if (parts.loin?.studyWrap) BL.oogaRig.drape(cave, dt);
       // Weights hung from the weapon (Joe's scales' pans) swing on this page from the arm's own movement: nothing is sent.
       if (parts.hangers) BL.crew.swingHangers(cave, dt);
       if (parts.chuk) {

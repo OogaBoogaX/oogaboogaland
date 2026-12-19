@@ -1,13 +1,13 @@
-// Local Character Studio hooks. Load sculpt.js after LifeHash and before this file.
+// Shared default Ooga meshes and poses. Load after LifeHash, Body Frame V2 and ooga-sculpt.js.
 // The game owns the pose, weapon slots, grip, rifle and sling.
 (function(scope){
   "use strict";
   const models=[],poses=new WeakMap(),elbows=new WeakMap();
   // Rigid turns from the club grip into the stock, handguard and pistol grip.
   const stockTurn=[0,Math.SQRT1_2,0,Math.SQRT1_2],guardTurn=[-.5,-.5,-.5,.5],pistolTurn=[-.5,.5,-.5,.5];
-  function template(slim){
-    const m=scope.BL.oogaSculpt(slim,.8,false,false), byName=Object.fromEntries(m.parts.map(p=>[p.name,p]));
-    const posed=scope.BL.oogaSculpt(slim,.8,true,true);
+  function template(slim,detail){
+    const m=scope.BL.oogaSculpt(slim,detail,false,false), byName=Object.fromEntries(m.parts.map(p=>[p.name,p]));
+    const posed=scope.BL.oogaSculpt(slim,detail,true,true);
     byName.closed=posed.parts.find(p=>p.name==="head");
     byName.club=posed.parts.find(p=>p.name==="club");
     const sourceSide=slim?1:-1;
@@ -15,6 +15,20 @@
     byName.loose=posed.parts.find(p=>p.name.startsWith("fingers")&&p!==byName.hold);
     const colors={};
     for(const [key,c] of Object.entries(m.palette))colors[key]=c.match(/../g).map(x=>parseInt(x,16));
+    // Keep the same colour draws as the old default. Never recolour an
+    // existing template in place when another owner or outfit is built.
+    const original={...colors};
+    function palette(traits){
+      if(!traits.stoneIdentity){Object.assign(colors,original);return;}
+      const skin=scope.BL.math.hexToRgb(traits.skin),hair=scope.BL.math.hexToRgb(traits.hair);
+      const tint=(rgb,r,g,b)=>rgb.map((c,i)=>Math.min(255,Math.round(c*[r,g,b][i])));
+      Object.assign(colors,{skin,hair,beard:hair,hide:scope.BL.math.hexToRgb(traits.fur),
+        sheen:hair.map(c=>Math.min(255,c+24)),warm:tint(skin,1.04,.96,.97),
+        crease:tint(skin,.65,.47,.51),lip:tint(skin,.74,.54,.62),
+        areola:tint(skin,.83,.69,.76),bodyHair:tint(skin,.61,.51,.54)});
+    }
+    // A change of stature or colour can reuse all of the triangle indices.
+    const topology=new Map();
     function mesh(key,unit,map,mirror=false){
       const p=byName[key],verts=[];
       const pivot=key==="hold"?byName.club.pivot:p.pivot;
@@ -23,7 +37,13 @@
         const [x,y,z]=map?map(...local):local;
         verts.push(unit*x,unit*y,unit*z);
       }
-      return {verts,faces:p.faces.map(([a,b,c,k])=>({i:mirror?[a,c,b]:[a,b,c],color:colors[k],emissive:0})),lines:[]};
+      const id=mirror?key+"-mirror":key;
+      let indices=topology.get(id);
+      if(!indices){
+        indices=p.faces.map(([a,b,c])=>mirror?[a,c,b]:[a,b,c]);
+        topology.set(id,indices);
+      }
+      return {verts,faces:p.faces.map((f,i)=>({i:indices[i],color:colors[f[3]],emissive:0})),lines:[]};
     }
     // Faces and torsos share a mesh with hair, eyes, hide and metal.
     // Supply the sculpt's normals only on skin. The renderer keeps its
@@ -41,7 +61,7 @@
         if(mat!=="skin"&&mat!=="warm"&&mat!=="areola"&&mat!=="crease")continue;
         normals.set(p.n[a],3*a);normals.set(p.n[b],3*b);normals.set(p.n[c],3*c);
       }
-      return g;
+      return key==="torso"?g:rigid(g);
     }
     // Project both the club and curled fingers into the SAME handle frame.
     // In OBL the wrist turns the thumb toward the tip, along local +/-X.
@@ -59,24 +79,27 @@
       hold.heel=[-side*.12*size,.52*m.scale*unit+.60*size,-.16*size];
       const pair={hold,loose};
       if(side<0){
-        const t=scope.BL.oogaSculpt.triggerHand(slim,.8),verts=[];
+        const t=scope.BL.oogaSculpt.triggerHand(slim,detail),verts=[];
         for(const [a,b,d] of t.v)verts.push(a*size,-d*size,-b*size);
         pair.trigger={verts,lines:[],heel:hold.heel,roll:t.roll,reach:t.reach/16,drop:t.pitch*m.scale*(slim?1:1.14)/16,
           faces:t.faces.map(([a,b,c])=>({i:[a,c,b],color:colors.skin,emissive:0}))};
       }
       for(const g of Object.values(pair)){
         g.characterPart=g.smooth=true;
-        poses.set(g,pair);
+        poses.set(rigid(g),pair);
       }
       return side<0?hold:loose;
     }
-    return {m,mesh,skinMesh,grip,hand,byName};
+    return {m,mesh,skinMesh,grip,hand,byName,palette};
   }
-  function shape(slim){
-    return models[+slim]??(models[+slim]=template(slim));
+  function shape(traits){
+    // The two close-up examples keep their original sampling. The cast
+    // reuses a lighter surface of the same sculpt across every scene.
+    const slim=!!traits.slim,cast=!!traits.stoneIdentity,index=+slim+(cast?2:0);
+    return models[index]??(models[index]=template(slim,cast?.46:.8));
   }
   function club(k){
-    const {mesh,grip}=shape(!!k.traits.slim);
+    const {mesh,grip}=shape(k.traits);
     return {default:mesh("club",k.u,grip),rest:{x:.36,z:0}};
   }
   // The V2 lap hinge is for sitting. For walking, keep a continuous piece of
@@ -191,7 +214,7 @@
   function flexElbow(fore,hand){
     const joint=fore.studyElbow,x=fore.rotation.x,z=fore.rotation.z;
     const geo=joint.geo,v=geo.verts,p=joint.pattern;
-    const heel=hand?.geometry.heel,rest=heel?p.straight:p.rest;
+    const heel=hand?.quaternion&&hand.geometry?.heel,rest=heel?p.straight:p.rest;
     let dx=0,dy=0,dz=0;
     if(heel){
       scope.BL.math.quat.rotateVec(offset,hand.quaternion,heel[0],heel[1],heel[2]);
@@ -226,14 +249,47 @@
   }
   // Called only when the studio installs a body. Clones share the pattern but
   // each keeps its own vertex buffer and the last motion of each thigh.
-  function fitSkirt(cave){
-    const p=cave.parts,pattern=wraps.get(p.torso.skins?.moving);
+  function fitSkirt(p){
+    const pattern=wraps.get(p.torso.skins?.moving);
     if(!pattern)return;
     fitElbow(p.armR,p.forearmR);fitElbow(p.armL,p.forearmL);
     if(p.loin.studyWrap?.pattern===pattern)return;
     const geo={verts:pattern.rest.slice(),faces:pattern.faces,lines:[],characterPart:true,
       dynamic:true,smooth:true,revision:0};
     p.loin.studyWrap={pattern,geo,right:0,left:0,tuck:0,resting:restRig(pattern.slim)};
+  }
+  // Wardrobe swaps keep the live nodes. Reset private meshes before fitting
+  // the new joints. A painted outfit uses the original knees and hem, so
+  // park the V2 children until the sculpted body is worn again.
+  function refit(p,target){
+    for(const key of ["armR","armL","forearmR","forearmL","fingersR","fingersL","legR","legL","torso"]){
+      p[key].geometry=target[key].geometry;
+      p[key].skins=target[key].skins;
+    }
+    p.forearmR.studyElbow=p.forearmL.studyElbow=p.loin.studyWrap=null;
+    for(const key of ["loin","fringeL","fringeR","fringeBack"]){
+      p[key].visible=false;
+      if(target[key]){
+        p[key].geometry=target[key].geometry;
+        p[key].skins=target[key].skins;
+      }
+    }
+    for(const s of ["R","L"]){
+      const key="shin"+s,leg=p["leg"+s],shin=p[key]||leg.parkedShin;
+      scope.BL.bodyFrameV2.setStrideLift(leg,0);
+      shin.visible=false;
+      for(const node of p["knee"+s])node.visible=false;
+      if(!target[key]){
+        leg.parkedShin=shin;
+        p[key]=null;
+      }else{
+        p[key]=shin;
+        shin.skins=target[key].skins;
+        for(const node of p["knee"+s])node.skins=target["knee"+s][0].skins;
+        for(const part of ["foot"+s,"toes"+s])p[part].geometry=target[part].geometry;
+      }
+    }
+    if(target.shinR)fitSkirt(p);
   }
   function drape(cave,dt){
     const p=cave.parts,cloth=p.loin.studyWrap;
@@ -366,10 +422,14 @@
         p.forearmL.rotation.x=p.forearmR.rotation.x=-.14;
         q.fromEuler(p.fingersR.quaternion,0,Math.PI,0);
         q.fromEuler(p.fingersL.quaternion,0,Math.PI,0);
+        flexElbow(p.forearmR);flexElbow(p.forearmL);
       }
       return;
     }
-    const target=rig[t.pose],v=rig.state,bed=cave.bedroll,root=cave.root;
+    // Outdoor bedrolls and remote presentations have no fitted pillow.
+    const bed=cave.bedroll;
+    if(!bed?.sleep||bed.outdoor)return;
+    const target=rig[t.pose],v=rig.state,root=cave.root;
     const k=smooth(t.mode==="lie"?t.phase:t.roll);
     if(rig.pose!==t.pose){
       if(rig.pose)rig.from.set(v);
@@ -386,16 +446,22 @@
     // the sheet without the standard full-hair bounds lifting the shoulders.
     const pos=root.position;
     q.copy(cave.sleepRotation,cave.sleepFromRotation);
-    q.slerpTo(cave.sleepRotation,target.rot,k);
+    const yaw=bed.node.rotation.y;
+    q.fromEuler(foreTurn,0,yaw,0);
+    q.multiply(foreTurn,foreTurn,target.rot);
+    q.slerpTo(cave.sleepRotation,foreTurn,k);
     root.quaternion=cave.sleepRotation;
     const y=bed.y+bed.sleep.surface+target.v[0]*u;
     pos.y=t.fromY+(y-t.fromY)*k+(t.mode==="rest"?.085:.12)*Math.sin(Math.PI*k);
-    pos.z=t.fromZ+(bed.z+bed.sleep.pillowZ+cave.sleepParts.headY+3.05*u-t.fromZ)*k;
+    const along=bed.sleep.pillowZ+cave.sleepParts.headY+3.05*u;
+    pos.x=t.fromX+(bed.x+Math.sin(yaw)*along-t.fromX)*k;
+    pos.z=t.fromZ+(bed.z+Math.cos(yaw)*along-t.fromZ)*k;
     const head=p.head;
     head.position.x=v[1]*u;head.position.y=cave.sleepParts.headY+v[11]*u;head.position.z=v[2]*u;
     head.rotation.y=v[3];
     restArm(p.armR,p.forearmR,p.fingersR,v,4,u);
     restArm(p.armL,p.forearmL,p.fingersL,v,12,u);
+    flexElbow(p.forearmR);flexElbow(p.forearmL);
     restLeg(p.legR,p.kneeR,p.shinR,p.footR,p.toesR,v,20);
     restLeg(p.legL,p.kneeL,p.shinL,p.footL,p.toesL,v,25);
     q.rotateVec(rig.offset,cave.sleepRotation,head.position.x,head.position.y+3.5*u,head.position.z);
@@ -450,13 +516,13 @@
   const slingTilt=new Float32Array(4);
   function seatGear(cave){
     const {club,gun}=cave.parts,jet=cave.jet,h=cave.traits.height;
-    const packed=jet&&jet.node.parent===cave.root&&jet.side;
+    const packed=jet?.node?.parent===cave.root&&jet.side;
     const slung=club.visible&&club.parent===cave.root;
     if(!packed){
       if(!slung)return;
       // The head is thicker than the grip. Tip the handle in toward
       // the waist around the middle of the sling, preserving its roll.
-      const tilt=cave.traits.slim?-.20:-.12,dy=club.position.y-.28*h;
+      const tilt=cave.template.traits.slim?-.20:-.12,dy=club.position.y-.28*h;
       club.position.z=-cave.back-.034*h+dy*Math.sin(tilt);
       club.position.y+=dy*(Math.cos(tilt)-1);
       if(club.quaternion){
@@ -478,20 +544,19 @@
       club.position.z=z;
     }
   }
-  function poseStudio(cave,dt){
+  function poseGrip(cave){
     const p=cave.parts,r=poses.get(p.fingersR.geometry);
     if(!r||!p.loin?.studyWrap)return;
-    drape(cave,dt);
     const l=poses.get(p.fingersL.geometry),w=cave.weapon,gun=w.carry==="hands";
     seatGear(cave);
-    const rifle=gun&&w.equipped&&p.gun.visible&&!cave.gunSkin&&p.gunBody.visible&&!w.reloading&&!w.reloadHandoff&&
+    const rifle=gun&&p.armR.quaternion&&p.gun.quaternion&&w.equipped&&p.gun.visible&&!cave.gunSkin&&p.gunBody.visible&&!w.reloading&&!w.reloadHandoff&&
       !w.swapTime&&!w.bashTime&&!cave.health.stunned&&!cave.grabbedBy;
-    const carry=rifle&&!w.aiming&&!w.recoil&&!w.burstRemaining;
+    const carry=rifle&&p.armL.quaternion&&!w.aiming&&!w.recoil&&!w.burstRemaining;
     p.fingersR.geometry=rifle&&!carry?r.trigger:gun||p.club.visible&&p.club.parent===p.armR?r.hold:r.loose;
     p.fingersL.geometry=carry||p.snack.visible||p.club.visible&&p.club.parent===p.armL?l.hold:l.loose;
     if(carry){
       // Give the wider knuckles room beside the receiver.
-      const slim=cave.traits.slim;
+      const slim=cave.template.traits.slim;
       wrapRifle(cave,p.armR,p.forearmR,p.fingersR,stockTurn,-.023,slim?-.315:-.342);
       wrapRifle(cave,p.armL,p.forearmL,p.fingersL,guardTurn,.004,slim?.242:.256);
     }else{
@@ -507,15 +572,16 @@
     seatShoulder(p.armL,p.forearmL,carry?1:0);
     flexElbow(p.forearmR,p.fingersR);flexElbow(p.forearmL,p.fingersL);
   }
-  // Stable sample identities keep the same stone across changes of pose.
-  function pendant(k,identity){
-    const {part,colors}=scope.BL.oogaSculpt.stone(identity,!!k.traits.slim,shape(!!k.traits.slim).m.seat);
-    const rgb={};
-    for(const [key,c] of Object.entries(colors))rgb[key]=c.match(/../g).map(x=>parseInt(x,16));
-    const verts=[];
-    for(const [x,y,z] of part.v)verts.push(k.u*x,k.u*(y-(k.traits.slim?7:7.9)),k.u*z);
-    return {verts,faces:part.faces.map(([a,b,c,cid])=>({i:[a,b,c],color:rgb[cid],emissive:.72})),lines:[],
-      glassOpacity:.82,glassGrazing:.45,castShadow:false};
+  // Only finished, rigid skins may be packed. Elbows and hems have
+  // clone-owned vertex buffers that stay editable during the animation.
+  function rigid(g){
+    if(scope.BL.compactGeometry?.enabled)scope.BL.compactGeometry.pack(g,{immutable:true,renderOnly:true});
+    return g;
+  }
+  function pendant(k,identity,seat){
+    const g=scope.BL.oogaSculpt.stone(identity,!!k.traits.slim,seat);
+    for(let i=0;i<g.verts.length;i++)g.verts[i]*=k.u;
+    return rigid(g);
   }
   // The stride builder splits triangles into separate corners. Restore
   // shared vertices within each rigid piece after its final fit, so the
@@ -539,8 +605,28 @@
     g.smooth=true;
   }
   function model(k,wear,identity){
-    const slim=!!k.traits.slim,{m,mesh,skinMesh,hand,byName}=shape(slim);
-    const stock=scope.BL.heroBody.build(k,{skin:"#"+m.palette.skin,slim}),u=k.u,scale=m.scale;
+    const slim=!!k.traits.slim,{m,mesh,skinMesh,hand,byName,palette}=shape(k.traits);
+    palette(k.traits);
+    const u=k.u,scale=m.scale;
+    // Saved block garments and shaped bodies were fitted on the wardrobe's
+    // original trunk. Keep that fit, including the arms, gloves and footwear.
+    if(k.traits.wardrobe?.paint||k.traits.bodyShape){
+      const body=wear(),BL=scope.BL,profile=BL.heroBody.trunk(slim,k.traits.bodyShape);
+      const y=slim?6.08:5.24,base=profile.front(y)+.12,slope=(profile.front(y+.82)-profile.front(y-.82))/1.64;
+      const cord=BL.models.tube({rings:32,segments:6,radius:()=>.078*u,colorFn:()=>"#763e24",
+        path:t=>{
+          const a=2*t-1,h=y+.87+Math.abs(a)*(8.25-y);
+          return {x:a*(slim?1.91:2.41)*u,y:h*u,z:(profile.front(h)+.12)*u};
+        }});
+      body.torso=BL.models.merge(body.torso,cord);
+      BL.scene.addChild(k.parts.torso,BL.scene.createNode({geometry:pendant(k,identity,{base,slope}),fittedStone:true}));
+      if(!k.traits.wardrobe?.head){
+        body.portrait=body.headOpen=skinMesh("head",u);
+        body.headClosed=skinMesh("closed",u);
+      }
+      return body;
+    }
+    const stock=scope.BL.heroBody.build(k,{skin:k.traits.skin,slim});
     // Match the game's hand target (10 down, 2.4 forward) in unscaled arm space.
     const reach=Math.hypot(10,2.4), ratio=Math.hypot(9.18,1.31)/reach;
     const armScale=scale*ratio,ey=-4.38/ratio,ez=-.39/ratio;
@@ -608,11 +694,11 @@
       g.toes=byName[key].toes;
       return g;
     }
-    const headOpen=skinMesh("head",u);
+    const headOpen=k.traits.wardrobe?.head?null:skinMesh("head",u);
     const torso=skinMesh("torso",u);
     // Keep the translucent stone out of both opaque torso skins.
     const scene=scope.BL.scene;
-    scene.addChild(k.parts.torso,scene.createNode({geometry:pendant(k,identity)}));
+    scene.addChild(k.parts.torso,scene.createNode({geometry:pendant(k,identity,m.seat),fittedStone:true}));
     // Preserve the V2 seated lap. The walking torso omits the entire wrap.
     const panel=[],fixed=[],cut=byName.torso,source={...torso},upperFaces=[];
     torso.faces.forEach((face,i)=>{
@@ -630,7 +716,7 @@
     torso.fringe=torso.belt=0;
     torso.flap=fixed.length;
     torso.buckle=torso.faces.length;
-    const body={...stock,torso,headOpen,headClosed:skinMesh("closed",u),portrait:headOpen,
+    const body={...stock,torso,headOpen,headClosed:headOpen&&skinMesh("closed",u),portrait:headOpen,
       arm:upper(-1),armL:upper(1),forearm:fore(-1),forearmL:fore(1),
       handR:hand(-1,u/armScale),handL:hand(1,u/armScale),
       fist:{palm:stock.fist.palm*size,span:stock.fist.span*size,tip:stock.fist.tip.map(v=>v*size)},
@@ -654,20 +740,9 @@
     const pattern=wrapPattern(source,cut,u,k.parts.loin.position,m);
     pattern.upper={...source,faces:upperFaces,characterPart:true};
     wraps.set(k.parts.torso.skins.moving,pattern);
+    rigid(torso);rigid(skins.moving);rigid(pattern.upper);
     return body;
   }
-  // These examples exist only on the opt-in local server. Keep a real
-  // character with a matching handle and leave the generated bundle alone.
-  const BL=scope.BL;
-  for(const slim of [false,true]){
-    const sex=slim?"Female":"Male",handle="ooga-study-"+sex.toLowerCase();
-    if(BL.characters.get(handle))continue;
-    const identity=slim?"sample:2":"sample:1";
-    BL.characters.add({
-      handle,display:"Ooga Study "+sex,temporary:true,study:true,joined:1,lastCommit:1,
-      look:{build:slim?"slim":"normal",height:1,skin:slim?"#d88b5d":"#d28755",hair:"#201926"},
-      dress:{model:(k,wear)=>model(k,wear,identity),club}
-    });
-  }
-  BL.oogaStudy={fitSkirt,restPose,poseStudio,clearFeet};
+  const dress={model:(k,wear)=>model(k,wear,k.traits.stoneIdentity),club};
+  scope.BL.oogaRig={model,club,dress,fitSkirt,refit,restPose,drape,poseGrip,clearFeet};
 })(window);

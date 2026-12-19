@@ -2523,6 +2523,12 @@
   };
   const reloadHandoffBlend = (w) => ease.inOutQuad(1 - Math.abs(1 - 2 * Math.min(RELOAD_HANDOFF_TIME, w.reloadHandoffTime) / RELOAD_HANDOFF_TIME));
   const poseEquipment = (cave, controlled, elapsed, hooks = null, sightCamera = null, sightMix = 0) => {
+    poseHeld(cave, controlled, elapsed, hooks, sightCamera, sightMix);
+    // First-person aim places the weapon again. Always fit the fingers last,
+    // without advancing the cloth or the sleep transition a second time.
+    if (cave.parts.loin?.studyWrap) BL.oogaRig.poseGrip(cave);
+  };
+  const poseHeld = (cave, controlled, elapsed, hooks, sightCamera, sightMix) => {
     if (cave.health.stunned || cave.grabbedBy) return;
     const w = cave.weapon, parts = cave.parts, gun = parts.gun, h = cave.traits.height;
     clearGunBashThrust(cave);
@@ -9355,6 +9361,10 @@
         }
       }
       if (cave.ladder && cave.ladder.plane) ladderPose(cave);
+      if (cave.parts.loin?.studyWrap && (cave.animation.due || cave.bedTravel.mode)) {
+        BL.oogaRig.restPose(cave);
+        BL.oogaRig.drape(cave, cave.animation.dt);
+      }
       if (weaponContactsEnabled() && bashBefore > GUN_BASH_IMPACT && w.bashTime <= GUN_BASH_IMPACT && cave === player && w.equipped && !w.reloading && !w.swapTime && !w.reloadHandoff && !cave.health.stunned && !cave.camp.seat && !cave.bedTravel.mode) {
         weaponOrigin(weaponStart, cave, true);
         hitMeleeTarget(cave, GUN_BASH_POWER);
