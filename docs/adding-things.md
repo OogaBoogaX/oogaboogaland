@@ -107,5 +107,6 @@ A zone with no route of its own (a passage such as the land between, `none`, a g
 | Goblin sorcerer | 4 | `GOBLIN` | `KM.goblin()` | green fireball from his staff's head, cast with the staff raised and thrust out at the visitor (`shot.green`, `KM.greenFireball()`) |
 | Ember wraith | 4 | `WRAITH` | `KM.wraith()` | a chain of three cuts with our level 2 sword (`combo`): a cross slash, a backhand sweep, and a spin that strikes all round, 1 each (a level 2 blow); strikes as soon as it is in reach |
 | Ice wraith | 3 | `ICE_WRAITH` | `KM.wraith("ice")` | the ember wraith in light blue and white with our level 3 sword, 2 a cut |
+| Green Ooga | 3 | `GREEN_OOGA` | the default Ooga in green (`greenOogaBody`, `models.caveman`) | our level 2 sword's own three cuts, posed by the crew as another player's Ooga is, 1 each (a level 2 blow); runs at a player's walking pace and strikes as soon as it is in reach |
 | Blue ogre | 4 | `OGRE` | `KM.ogre()` | axe swing, and a leap whose landing strikes and stuns 1 s |
 | Red troll | 4 | `TROLL` | `KM.troll()` | cannon fireball |

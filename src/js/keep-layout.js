@@ -199,6 +199,10 @@
   };
   // The yard inside the curtain, and the keep's great door.
   const YARD = { half: CASTLE.half - CASTLE.wall - 0.3, halfZ: CASTLE.halfZ - CASTLE.wall - 0.3, door: { x: 0, z: KEEP.front } };
+  // Who keeps the yard: two green Oogas (keep-foes-sim.js `greenooga`), either side of the way from the gate to the
+  // keep's door a third of the way in, facing the gate. Each is `eager`, striking the moment it comes within reach,
+  // and comes after whoever walks the yard until they leave it (`inYard`, keep-foes-sim.js `chase` "yard").
+  YARD.foes = { oogas: [{ x: 7, z: -46, y: 0, yaw: 0, eager: true }, { x: -7, z: -46, y: 0, yaw: 0, eager: true }] };
   // The drawbridge: hinged at the plinth's edge, `length` long out to the abutment, `halfW` either side, always
   // down.
   const LEAF = { hinge: CZ + CASTLE.halfZ + CASTLE.plinthTop, length: 9.5, halfW: 2.2, thick: 0.28 };

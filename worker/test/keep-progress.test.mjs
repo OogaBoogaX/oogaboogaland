@@ -308,6 +308,30 @@ test("rule: the Keep runs the land's enemies for whoever stands near them, and n
   game.message(a, keep.parse({ t: "pos", off: 1 }));
 });
 
+test("rule: Citadel Island's green Oogas come after whoever walks its yard and cut in a level 2 sword's chain of three, and leave alone whoever stays outside", () => {
+  const F = globalThis.BL.keepFoesSim, L = globalThis.BL.keepLayout, f = F.posts().findIndex((p) => p.kind === "greenooga"), q = F.posts()[f].post;
+  assert.ok(f >= 0 && F.posts()[f].chase === "yard", "the yard keeps them, after every other enemy");
+  const run = (x, z) => {
+    const game = keep.create(), a = { id: 1 };
+    game.join(a);
+    game.message(a, keep.parse({ t: "pos", x, y: 0, z }));
+    const cuts = [];
+    let now = 1e6, row = null;
+    for (let i = 0; i < 60; i++) {
+      game.step(now += 100);
+      row = game.state().land.rows.find((r) => r[0] === f) || row;
+      if (row && row[6] >= 0 && cuts.at(-1) !== row[7]) cuts.push(row[7]);
+    }
+    game.message(a, keep.parse({ t: "pos", off: 1 }));
+    return { row, cuts };
+  };
+  const inside = run(q.x, q.z - 6);
+  assert.ok(L.inYard(q.x, q.z - 6, 0), "that stand is in the yard");
+  assert.equal(inside.row[10], 1, "it hunts the player in the yard at once");
+  assert.deepEqual(inside.cuts.slice(0, 3), [0, 1, 2], "its cuts come as a chain: slash, sweep, spin");
+  const outside = run(0, L.GATE.front + 4);
+  assert.ok(!outside.row || outside.row[10] === 0, "one outside the gate is left alone");
+});
 test("rule: a saved copy keeps the sailing weapons bought and refuses one it does not know", () => {
   const P = globalThis.BL.keepProgress;
   assert.deepEqual(P.load({ xp: 0, shipXp: 0, gear: ["thor"] }).gear, ["thor"]);
