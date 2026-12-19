@@ -29,8 +29,10 @@ export function phaseLimits(spec) {
   const homes = spec.layout === "two-homes" ? 2 : Math.max(2, Math.ceil(spec.players / 28));
   // Size input and selection separately. Quiet poses still need reads,
   // and the crossing fixture changes ownership during its longer hold.
+  // With real sockets a 75 ms final-pose poll can separate updates
+  // that the single-process rehearsal grouped into one 100 ms tick.
   const [input, selection] = spec.layout === "cross" ? [48, 144] :
-    spec.players < 64 ? [12, 56] : spec.players === 64 ? [28, 96] :
+    spec.players < 64 ? [18, 80] : spec.players === 64 ? [28, 96] :
     spec.players === 80 ? [34, 112] : [40, 128];
   // Only generators with admitted sockets produce inputs. For a hold
   // budget an extra 50 seconds of movement for approach and teardown.

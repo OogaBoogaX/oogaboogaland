@@ -41,6 +41,7 @@ export function limitedMotion(storage, service, limits, home) {
       ![batches, picks].every(n => Number.isInteger(n) && n > 0 && n % 128 === 0))
     throw new Error("Invalid private motion limits");
   const credit = { batches: 0, picks: 0 };
+  let exhausted;
   function spend(key, units) {
     if (home > homes || !Number.isInteger(units) || units < 1 || units > 33) throw new Error("Private motion scope");
     if (credit[key] < units) {
@@ -48,12 +49,16 @@ export function limitedMotion(storage, service, limits, home) {
       sql.exec("create table if not exists fixture_budget (id integer primary key, used integer not null)");
       const reserved = sql.exec(`insert into fixture_budget values (?,128) on conflict(id)
         do update set used=used+128 where used+128<=? returning used`, key === "batches" ? 1 : 2, limits[key]).toArray();
-      if (!reserved.length) throw new Error("Private motion allowance exhausted");
+      if (!reserved.length) {
+        exhausted ??= key;
+        throw new Error("Private motion allowance exhausted");
+      }
       credit[key] += 128;
     }
     credit[key] -= units;
   }
   return {
+    exhausted: () => exhausted,
     shared: (...args) => service.shared(...args),
     sync: (...args) => service.sync(...args),
     input(owner, epoch, moves) {
@@ -102,6 +107,7 @@ export class CrowdRoom extends Room {
     this.run = split ? env.CROWD_RUN : name[1];
     this.home = Number(split ? home[1] : name[2]);
     this.overLimit = limits && this.home > limits.homes;
+    this.motionLimit = limits && env.MOTION_CONTROL.exhausted;
     this.first = split ? 0 : (this.home - 1) * MAX_PLAYERS;
     this.end = split ? 1000 : this.first + MAX_PLAYERS;
     this.fenced = true;
@@ -242,7 +248,7 @@ export class CrowdRoom extends Room {
         outside: p.zone === "outside", body: !!p.body, poses: p.poseSeq || 0 });
     }
     return { run, at, owner: this.home, partitioned: !!this.motion, inspected: !!this.env.CROWD_INSPECTOR,
-      motion: this.motion?.stats() ?? null, rows };
+      motion: this.motion?.stats() ?? null, exhausted: this.motionLimit?.(), rows };
   }
 
   fixtureCounts(run) {
