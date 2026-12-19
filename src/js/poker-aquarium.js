@@ -24,6 +24,9 @@
   // The deep spill returns gradually beyond the chapel frontage.
   const spillHeight=(x,z)=>BL.pokerWhaleBreach.smooth(0,40,
     Math.max(chapelCove.x0-x,x-west,chapelCove.z0-20-z,z-chapelCove.z1-20));
+  // West of the chapel the basin meets open water. A luminous spill here
+  // draws a straight line to the horizon when seen from the roof.
+  const westSeam=(a,b)=>a[1]===G.END_Z && b[1]===G.END_Z;
   // Continue the two falls around the ice below the terrace rail. The last
   // six metres of the station lip climb the same slope as the bay surface.
   const lip=outline[0][0],spillX=54,spillWidth=12;
@@ -233,7 +236,7 @@
     // farther down the curtain separates into translucent streams against open sky.
     for(const {a,b,nx,nz,from,to} of spillRuns){
       const dx=b[0]-a[0],dz=b[1]-a[1],len=Math.hypot(dx,dz);
-      const beyondCove=a[1]>south || b[1]>south;
+      const beyondCove=a[1]>south || b[1]>south || westSeam(a,b);
       const ice=a[0]===lip && b[0]===lip;
       const shallow=spillHeight(...a)===0 && spillHeight(...b)===0;
       const n=Math.ceil(len/(len>600?(lite?32:18):len>180?(lite?12:6):(lite?3.1:1.6)));
@@ -487,7 +490,7 @@
       return bitmap;
     }};
     for(const {a,b,from,to} of spillRuns){
-      if(!spillHeight(...a) && !spillHeight(...b))continue;
+      if(westSeam(a,b) || !spillHeight(...a) && !spillHeight(...b))continue;
       const dx=b[0]-a[0],dz=b[1]-a[1],len=Math.hypot(dx,dz);
       const tx=dx/len,tz=dz/len,steps=Math.ceil(len/width),join=1.05;
       const offset=from*join,span=len-offset+to*join;

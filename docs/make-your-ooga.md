@@ -240,7 +240,7 @@ comments you need kept (the bundle rewrites the file from its data).
   - true or false: `bald`, `hairless`, `cleanShaven`, `noBrow`, `wideEyes`, `noPupils`;
   - `portrait` (`min` and `max` corners), which only frames the face icon;
   - `signatureKey`: `"c"` (the default), `"b"`, `"k"`, `"o"`, `"u"` or `"z"`, the key that plays the
-    Ooga's signature move, if it has one (a gas mask's ₿ puff, a second colourway, nunchaku). Every
+    Ooga's signature move, if it has one (a second form, a gas mask's ₿ puff, a second colourway, nunchaku). Every
     player nearby sees the move.
 - `voice` is `poke` and 1 to 24 `idle` lines, plain text, 160 characters at most.
 
@@ -249,8 +249,15 @@ false, but each only switches on behaviour for a part that custom code builds (a
 ride, a mask to breathe through). On a plain-data Ooga they add nothing to see.
 
 `pixieDust: true` has small soft orbs of light rise round the Ooga from the ground to its waist, for an Ooga baked
-from its player's own repository (section 10); the intake does not take it in a cast file yet. A
-flame that burns is custom code: build each tongue of flame as a node of its own, its foot
+from its player's own repository (section 10); the intake does not take it in a cast file yet.
+
+`power`, a number from 0.25 to 50, gives the Ooga a second form as its signature move: its key
+(`signatureKey`) has energy gather round the head and burst it to that many times its own size, and
+the same key brings it back. Every player nearby sees it. It only changes how the Ooga is drawn, and the
+head at that size must still pass the bake's reach check. Like `pixieDust` it is for an Ooga baked from
+its player's own repository; the intake does not take it in a cast file yet.
+
+A flame that burns is custom code: build each tongue of flame as a node of its own, its foot
 at the node's origin, and list the nodes as `k.parts.torch` (section 5). A circle laid flat on
 the ground under the Ooga turns slowly when its node is `k.parts.sigil`.
 
