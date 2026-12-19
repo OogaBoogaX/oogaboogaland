@@ -894,6 +894,9 @@ test("contract: private generator sockets use real Room admission, body claims, 
   assert.equal(driver.stats().opened, 5);
   assert.ok(h.stored().actual.frames > 3);
   assert.equal(room.players.size, 5);
+  const restored = room.fixtureView(plan.run).rows;
+  assert.equal(restored.find(p => p.slot === 0).poses, 1);
+  assert.ok(restored.filter(p => p.slot !== 0).every(p => p.poses === 0));
   const hostEnv = { ENVIRONMENT: "crowd-staging", SITE_ORIGIN: origin, CROWD_CONTROLLER: env.CROWD_CONTROLLER,
     CROWD_ROOMS: rooms };
   const config = { plan, machine: 1, want, micros: 2, latencyTicks: 1, lossPerThousand: 0,

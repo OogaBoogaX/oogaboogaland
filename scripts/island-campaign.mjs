@@ -114,6 +114,10 @@ function namespace(Type, env) {
   const { storage } = context("private-dispatch");
   const service = { input() { throw new Error("Lost reply"); }, pickHome() { return true; } };
   const limited = () => limitedMotion(storage, service, { homes: 2, batches: 128, picks: 128 }, 1);
+  const cross = phaseLimits(phaseCase("100-cross"));
+  limitedMotion(storage, service, cross, 1);
+  for (const key of ["batches", "picks"])
+    assert.throws(() => limitedMotion(storage, service, { ...cross, [key]: cross[key] + 128 }, 1), /limits/);
   const calls = limited();
   assert.throws(() => calls.input(), /Lost reply/);
   assert.throws(() => limited().input(), /allowance/);

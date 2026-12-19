@@ -257,7 +257,9 @@ sockets renew in one group per home without reopening. The driver sends the
 ordinary metered `here` frame to keep quiet participants present, alternating
 even and odd slots at the first renewal after each 20-second interval.
 The private Room counts the last saved activity after a wake. It still
-removes silent sockets and expires missing leases. A failed generator
+removes silent sockets and expires missing leases. The saved fixture pose
+sequence lets the reader distinguish a quiet player after wake from a slot
+that never supplied a pose. A failed generator
 pulse fences the machine and returns a fixed failure code distinguishing
 a refused renewal, lost socket or failed RPC without logging ticket contents.
 An abandoned response requires waiting for the next slice. Drain, loss of
@@ -728,6 +730,13 @@ Input reserves one possible frame write and selection reserves a directory
 read plus one call per owner group. A lost reply or a cold wake cannot
 recover spent blocks. Exceeding a limit fails the exercise. Other writes,
 including renewals and cleanup, still need their own allowances.
+
+The per-home input and selection budgets are separate. At 16–48, 64,
+80 and 100 players the budgets allow 14/56, 28/96, 34/112 and 40/128
+units per second respectively. The longer crossing uses 48/144. Multiply
+by the signed interval and round each total up to a block of 128. These
+are whole-run ceilings. They do not change generator cadence or discard
+updates to stay within budget.
 
 The private Worker configurations set a 30 ms CPU limit per invocation.
 Continuous synthetic senders request 32 kbps. This encoder setting cannot

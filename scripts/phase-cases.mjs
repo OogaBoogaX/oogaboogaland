@@ -27,10 +27,12 @@ export function phaseCase(id) {
 export function phaseLimits(spec) {
   const seconds = spec.minutes * 60 + 120;
   const homes = spec.layout === "two-homes" ? 2 : Math.max(2, Math.ceil(spec.players / 28));
-  // The largest measured cohorts regularly exceed 24 batches per home
-  // per second as assignments spread across independent movement owners.
-  const rate = spec.players < 64 ? 24 : spec.players === 64 ? 36 : 48;
-  const batches = 128 * Math.ceil(seconds * rate / 128);
-  const picks = 128 * Math.ceil(seconds * Math.max(48, rate * 2) / 128);
+  // Size input and selection separately. Quiet poses still need reads,
+  // and the crossing fixture changes ownership during its longer hold.
+  const [input, selection] = spec.layout === "cross" ? [48, 144] :
+    spec.players < 64 ? [14, 56] : spec.players === 64 ? [28, 96] :
+    spec.players === 80 ? [34, 112] : [40, 128];
+  const batches = 128 * Math.ceil(seconds * input / 128);
+  const picks = 128 * Math.ceil(seconds * selection / 128);
   return { seconds, homes, batches, picks };
 }

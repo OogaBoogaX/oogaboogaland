@@ -37,7 +37,8 @@ export class CrowdInspector extends Inspector {
 export function limitedMotion(storage, service, limits, home) {
   const { homes, batches, picks } = limits;
   if (!Number.isInteger(homes) || homes < 2 || homes > 4 ||
-      ![batches, picks].every(n => Number.isInteger(n) && n > 0 && n <= 184320 && n % 128 === 0))
+      batches > 48 * 1920 || picks > 144 * 1920 ||
+      ![batches, picks].every(n => Number.isInteger(n) && n > 0 && n % 128 === 0))
     throw new Error("Invalid private motion limits");
   const credit = { batches: 0, picks: 0 };
   function spend(key, units) {
@@ -118,7 +119,9 @@ export class CrowdRoom extends Room {
   }
 
   attachment(p) {
-    return { ...super.attachment(p), fixtureUntil: p.fixtureUntil, fixtureSerial: p.fixtureSerial };
+    // The layout reader requires an observed pose even for a quiet player.
+    // Preserve the sequence alongside its saved coordinates through a wake.
+    return { ...super.attachment(p), fixtureUntil: p.fixtureUntil, fixtureSerial: p.fixtureSerial, poseSeq: p.poseSeq || 0 };
   }
 
   liveFixture(p, at) {
