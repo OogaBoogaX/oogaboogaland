@@ -849,3 +849,52 @@ test("regression: losing the freeze request still invalidates every old delivery
   await h.alarm();
   assert.ok((await h.send({ op: "snapshot" })).revision > after.revision);
 });
+
+// The page stops reconnecting on `replaced` and dials again on `stale` (src/js/net.js).
+test("regression: a seat that lapses with no answer from the directory closes with a reason the page retries", async t => {
+  let now = 1000, directory = "down";
+  t.mock.method(Date, "now", () => now);
+  const evictions = [], players = new Map();
+  const home = socketHome({
+    players,
+    saveAttachment() {},
+    evict(p, reason) { evictions.push([p.id, reason]); players.delete(p.id); },
+    env: { MOVEMENT_CONTROL: { async command({ seats }) {
+      if (directory === "down") throw new Error("simulated directory outage");
+      return { ok: true, accepted: directory === "refuse" ? [] : seats.map(s => s.id), expiresAt: now + 45000 };
+    } } }
+  });
+  const seat = id => {
+    const p = { id, seat: { id, until: now + 25000 } };
+    players.set(id, p);
+    home.changed(p);
+    return p;
+  };
+  seat(1);
+  seat(2);
+
+  // The directory is away and both seats are still alive: nobody leaves, and the home asks again in 2 s.
+  await home.tick();
+  assert.deepEqual(evictions, []);
+  assert.equal(home.deadline(), 3000);
+
+  // Twenty-five seconds without one answer. Both seats have lapsed. The sockets close, as today.
+  now = 26001;
+  await home.tick();
+  assert.deepEqual(evictions.map(([id]) => id), [1, 2]);
+  // The defect: this reads "replaced" today, which the page never recovers from.
+  assert.deepEqual(evictions, [[1, "stale"], [2, "stale"]]);
+
+  // An explicit refusal is still a replacement. This half passes before and after the patch.
+  directory = "refuse";
+  seat(3);
+  await home.tick();
+  assert.deepEqual(evictions.at(-1), [3, "replaced"]);
+
+  // A healthy answer evicts nobody.
+  directory = "up";
+  const kept = seat(4);
+  await home.tick();
+  assert.equal(evictions.length, 3);
+  assert.equal(kept.seat.until, now + 45000);
+});

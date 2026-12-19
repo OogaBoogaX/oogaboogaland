@@ -321,7 +321,8 @@ export class Room extends DurableObject {
     this.inspect.woke(this.players.size);
     if (this.motion) for (const p of this.players.values()) this.motion.changed(p);
     if (this.socketHome) for (const p of this.players.values()) {
-      if (!p.seat || p.seat.until <= Date.now()) this.evict(p, "replaced");
+      // A lapsed or missing seat is not a newer tab. Close with a reason the page retries.
+      if (!p.seat || p.seat.until <= Date.now()) this.evict(p, "stale");
       else this.socketHome.changed(p);
     }
     if (this.hubRelay && this.players.size) this.hubRelay.changed();
@@ -1552,7 +1553,7 @@ export class Room extends DurableObject {
       return;
     }
     this.countLoad(pokerSuites.zoneOf(p), true);
-    if (this.socketHome && !(p.seat?.until > Date.now())) { this.evict(p, "replaced"); return; }
+    if (this.socketHome && !(p.seat?.until > Date.now())) { this.evict(p, "stale"); return; }
     this.inspect.count("in");
     this.inspect.count("inBytes", typeof message === "string" ? message.length : message.byteLength);
     if (this.flooded(p, message)) return;

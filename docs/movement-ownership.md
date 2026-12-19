@@ -158,7 +158,9 @@ expire after 15 seconds. A confirmed account renews in a batch about every
 20 seconds, with a 45-second lease. An account holds one home through
 reconnects and travel, including its return seat while in a destination.
 The alarm and every incoming action enforce expiry. Directory failure
-closes admission. Switching to `drain` allows existing reservations to
+closes admission. A seat that lapses with no answer from the directory closes
+its socket with `stale`, which the page retries. A seat the directory answered
+and did not accept closes with `replaced`. Switching to `drain` allows existing reservations to
 return but stops new accounts. Wait for zero socket and movement counts
 before changing between numbered and single Room operation. Drain also
 blocks new venue entries. A reconnect to the same place or a return to

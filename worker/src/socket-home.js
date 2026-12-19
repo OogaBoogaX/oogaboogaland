@@ -140,8 +140,14 @@ export function socketHome(room) {
               seat.until = r.expiresAt;
               changed(p);
               room.saveAttachment(p);
-            } else if (r.ok || seat.until <= now()) room.evict(p, "replaced");
-            else next = Math.min(next, now() + 2000, seat.until);
+            } else if (r.ok) {
+              // Answered and not accepted: another home holds this seat, or it was revoked.
+              room.evict(p, "replaced");
+            } else if (seat.until <= now()) {
+              // No answer before the seat lapsed. `stale` lets the page dial again, where the
+              // directory decides admission afresh; `replaced` stops it for good.
+              room.evict(p, "stale");
+            } else next = Math.min(next, now() + 2000, seat.until);
           }
         }
       }
