@@ -252,7 +252,7 @@
     const parts=[], hip=f?7:7.9, shoulder=hip+(f?6.82:7.16);
     const palette = {
       ink:"15111b", hair:"201926", sheen:"423141", beard:"241923", skin:f?"d88b5d":"d28755",
-      warm:f?"df845c":"dc8053", crease:"873f31", lip:"9b4937", eye:"fff7de", ivory:"ffedc2",
+      warm:f?"df845c":"dc8053", crease:"873f31", lip:"9b4937", eye:"fff7de", iris:"64351f", ivory:"ffedc2",
       hide:"e5a049", spot:"4c291f", rim:"763e24", leather:"9e4c28", thread:"f8c580", metal:"463e42",
       steel:"706265", gun:"242331", gold:"ffc45a", stone:"4fc4ae", wood:"9c4b27", grain:"64351f", bark:"c16b34",
       wrap:"542c23", wrapEdge:"ae7042", wrapSeam:"311b19"
@@ -492,7 +492,7 @@
           const t=s*(2*u-1),x=X+s*W*t,y=mix(lower(t),upper(t),v);
           return [x,y,eyeZ(x,y,t)];
         },false);
-        // A warm iris just visible below the lid, with a single catchlight.
+        // The iris sits just below the lid, with a single catchlight.
         const gaze=f?s*.095:-.052;
         function iris(mat,width,height,d){
           grid(mat,res(16),3,(u,v)=>{
@@ -501,7 +501,7 @@
             return [x,y,eyeZ(x,y,t)+d];
           },false);
         }
-        iris("grain",.404,f?.365:.294,.018);
+        iris("iris",.404,f?.365:.294,.018);
         iris("ink",.298,f?.282:.223,.032);
         const t=gaze+s*.083,x=X+s*W*t,y=upper(t)-(f?.143:.119);
         oval("eye",x,y,eyeZ(x,y,t)+.049,.042,.042,.024,0,9);
@@ -522,7 +522,7 @@
       const brow=f?[[.13,.59,.025],[.21,.63,.154],[.46,.73,.23],[1.4,1.05,.29],[1.96,1,.21],[2.39,.72,0]]:
         [[.145,.61,.075],[.48,.86,.49],[1.16,.93,.61],[1.98,.79,.66],[2.54,.57,.46],[2.69,.48,.05]];
       const base=part.v.length;
-      sweep("ink",brow.map(([x,y,r])=>onFace(s*x*F,E+y,r,.17)),13,4,.72);
+      sweep("hair",brow.map(([x,y,r])=>onFace(s*x*F,E+y,r,.17)),13,4,.72);
       // A few tapered hairs follow the brow rather than changing its outline.
       if(detail>=.65){
         const cols=res(13);
@@ -538,7 +538,7 @@
       }
       if(!f)for(let j=0;j<5;j++){
         const x=.46+j*.43;
-        sweep("ink",[onFace(s*x,E+.78,.24,.25),onFace(s*(x+.14),E+1.24-.05*j,.2,.27),onFace(s*(x+.38),E+1.57-.04*j,0,.3)],7,2);
+        sweep("hair",[onFace(s*x,E+.78,.24,.25),onFace(s*(x+.14),E+1.24-.05*j,.2,.27),onFace(s*(x+.38),E+1.57-.04*j,0,.3)],7,2);
       }
       for(const [x,y,r] of [[2.04,2.31,.056],[2.33,2.12,.053],[2.18,2.02,.04],[2.41,2.35,.038],[1.98,2.12,.031]]){
         const X=x*F*s,Y=H+y+s*.044*sin(x*24);
