@@ -969,9 +969,10 @@
         }
       }
     };
+    let transferRoot=null;
     // On a direct gallery visit even a later missed lift can be the first
     // switch to code. Idle weld preparation alone does not dress that form.
-    const prepareTransfer=function* (slice,renderer){
+    const prepareTransfer=function* (slice){
       if(!server.body)return;
       // The deepest lean is a moving spiral. Fit the whole turn before the first service round.
       yield* BL.clankerDress.leanRangeSteps("waiter",.14+.17+.43,slice);
@@ -979,19 +980,30 @@
       yield* BL.clankerModel.prepareSteps("code",slice,true);
       yield* BL.clankerDress.outfitSteps("waiter",slice,"code");
       // The rig, its outlines and the first pose belong to this waiter.
-      // Restore the arrival form even if the scene leaves during an upload.
       const form=server.form;
       try{
         server.setForm("code");
         server.body.sync(landing.world);
-        yield* BL.buildTasks.pause(slice);
-        yield* renderer.prepareSteps(server.body.rig.root,false,slice);
+        transferRoot=server.body.rig.root;
       }finally{
         server.setForm(form);
         server.body.sync(landing.world);
       }
+      yield* BL.buildTasks.pause(slice);
     };
-    return {update,server,guests,prepareTransfer,liveGeometry:skating.liveGeometry,dispose:skating.dispose};
+    // Only visible meshes upload. Expose the prepared rig just for this walk,
+    // without changing the waiter's arrival pose or form across yields.
+    const uploadTransfer=function* (slice,renderer){
+      if(!transferRoot)return;
+      const visible=transferRoot.visible;
+      try{
+        transferRoot.visible=true;
+        yield* renderer.prepareSteps(transferRoot,false,slice);
+      }finally{
+        transferRoot.visible=visible;
+      }
+    };
+    return {update,server,guests,prepareTransfer,uploadTransfer,liveGeometry:skating.liveGeometry,dispose:skating.dispose};
   };
   BL.pokerSlotGuests={create};
 })();

@@ -44040,6 +44040,25 @@ scene("poker", {label:"gallery lift circuit",opts:{initScript:pokerSavedSpot({x:
   const walkAway=await trip('go("s","z",-27)');
   record("Ember Den: cancelling the floor picker releases movement on the same deck",cancel.ok && walkAway.ok,JSON.stringify({cancel,walkAway}));
 }}]});
+// The director finishes construction before it uploads the scene root. A direct
+// gallery boot must upload the alternate waiter rig within that same upload phase.
+scene("poker", {label:"gallery boot uploads",opts:{motion:true,initScript:pokerSavedSpot({x:34.15,y:-14.4,z:-37})+`;
+  document.addEventListener("DOMContentLoaded",()=>{
+    const renderer=__ooga.renderer,prepare=renderer.prepareSteps,uploads=window.__galleryUploads=[];
+    renderer.prepareSteps=function*(root,...args){
+      uploads.push({root,visible:root.visible});
+      yield* prepare.call(this,root,...args);
+    };
+  });`},steps:[{name:"Gallery waiter upload",why:"regression: the alternate waiter rig upload counted towards the opening quality tier",run:async b=>{
+  const state=await b.evaluate(`(()=>{
+    const scene=BL.scenes.poker,rigs=scene.debug.poker.slotGuests.server.body.rigs;
+    const room=__galleryUploads.findIndex(u=>u.root===scene.root);
+    const waiter=__galleryUploads.filter(u=>rigs.includes(u.root));
+    return {room,at:__galleryUploads.indexOf(waiter[0]),count:waiter.length,visible:waiter[0]?.visible};
+  })()`);
+  record("Ember Den: the alternate waiter rig uploads once, visible, after scene construction",
+    state.room>=0 && state.at>state.room && state.count===1 && state.visible,JSON.stringify(state));
+}}]});
 // The gallery checks start from a fresh save. None may depend on a particular
 // car being parked, or on a previous passenger having opened a floor picker.
 scene("poker", {label:"gallery lift circuit interiors",opts:{initScript:pokerSavedSpot({x:34.15,y:-14.4,z:-37})},steps:[{name:"Visit the underwater galleries",why:"playthrough: both floors support a visit from the lift through the suites to the volcano windows",run:async b=>{
