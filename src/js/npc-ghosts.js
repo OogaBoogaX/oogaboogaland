@@ -20,7 +20,7 @@
   const MAX = (BL.remotePlayers?.MAX || 32) + 1, LINGER = 1, PRUNE = 2;
   const create = ({ renderer }) => {
     const ghosts = new Set(), twins = new Map(), sources = new Map(), rounds = new Map(), used = new Set();
-    const painted = [];
+    const painted = [], hiddenPets = [];
     let disposed = false, clock = 0, pruneIn = PRUNE, marking = false;
     const twin = (source) => {
       let geometry = twins.get(source);
@@ -45,11 +45,13 @@
       }
       for (let i = 0; i < node.children.length; i++) paintNode(node.children[i]);
     };
-    // An Ooga's bed gear and pet live beside its body under the crew's root; a gorilla is its rig alone.
+    // Only the live body shows a pet. Hide the roster's follower for drawing, including its pack,
+    // and leave an already hidden follower alone. A replacement pet is picked up on the next paint.
     const paintActor = (actor) => {
       paintNode(actor.root);
       if (actor.sleepWeapons) paintNode(actor.sleepWeapons);
-      if (actor.pet) paintNode(actor.pet.node);
+      const pet = actor.pet?.node;
+      if (pet?.visible) { hiddenPets.push(pet); pet.visible = false; }
     };
     const restore = () => {
       for (let i = 0; i < painted.length; i++) {
@@ -57,6 +59,8 @@
         if (source) node.geometry = source;
       }
       painted.length = 0;
+      for (let i = 0; i < hiddenPets.length; i++) hiddenPets[i].visible = true;
+      hiddenPets.length = 0;
     };
     const release = (geometry) => {
       const source = sources.get(geometry);

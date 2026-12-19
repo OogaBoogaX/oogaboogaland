@@ -12565,7 +12565,9 @@
   const takePreparedCharacter = (name) => {
     const cave = preparedCharacters.get(name);
     preparedCharacters.delete(name);
-    return cave || models.caveman(contributors.traitsFor(name));
+    // Preparation yields between characters, before the crew subscribes to publications.
+    if (cave && cave.traits.baked === BL.characters.get(name)?.baked) return cave;
+    return models.caveman(contributors.traitsFor(name));
   };
   // Half the construction slice: an enter's steps are coarser than a builder's, and a slice runs to its next pause.
   const ENTER_SLICE_MS = 20;

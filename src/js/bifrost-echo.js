@@ -15,7 +15,8 @@
 // The double is the visitor's own Ooga, cloned from its model (`models.caveman`, sharing the shape of every part) in a
 // spectral copy of each part's geometry: its colours turned to a blue and violet glow by their brightness, drawn as
 // glass, which brightens at its rim, and casting no shadow. A copy is made once a page for each part and reused, and a
-// visit that will have one builds its double while it is entered, behind the fade.
+// visit that will have one builds its double while it is entered, behind the fade. A new character revision
+// replaces the double even in flight, keeping its pose and its place in the crossing.
 //
 // Whether a visit gets one is rolled when it starts (`roll`): `FIRST` until this browser has seen one and `CHANCE` after,
 // never within `COOLDOWN` of the last one seen, which counts from the moment a double appears, so one cut short by
@@ -87,6 +88,8 @@
   // The double: a clone of the Ooga in spectral copies, with every node of it listed (`nodes`) for its fade and glow.
   const ghostOf = (traits) => {
     const figure = models.caveman(traits), stack = [figure.root], nodes = [];
+    const pet = figure.parts.dog;
+    if (pet) removeChild(pet.parent, pet);
     while (stack.length) {
       const node = stack.pop();
       if (node.geometry) node.geometry = spectral(node.geometry);
@@ -159,7 +162,7 @@
       for (let i = 0; i < windows.length; i++) if (windows[i].near < 0.35 && Math.random() * ++count < 1) best = windows[i];
       if (!best) for (let i = 0; i < windows.length; i++) if (!best || windows[i].near < best.near) best = windows[i];
       to = best;
-      figure = built || ghostOf(avatar.traits);
+      figure = built && built.traits.baked === avatar.traits.baked ? built : ghostOf(avatar.traits);
       built = null;
       dress();
       const g = figure.root;
@@ -178,7 +181,6 @@
         const part = parts[key], mine = own[key];
         if (part && mine && typeof part.visible === "boolean" && typeof mine.visible === "boolean") part.visible = mine.visible;
       }
-      if (parts.dog) parts.dog.visible = false;
     };
     // The double's whole figure at `k` of its full presence, glowing `glow`.
     const setFade = (k, glow = 1) => {
@@ -207,15 +209,30 @@
       glyph.glow = 1;
     };
 
+    const refresh = () => {
+      const old = figure;
+      figure = build();
+      dress();
+      const g = figure.root;
+      Object.assign(g.position, old.root.position);
+      Object.assign(g.rotation, old.root.rotation);
+      Object.assign(g.scale, old.root.scale);
+      for (const key of ["head", "armL", "armR", "legL", "legR"]) Object.assign(figure.parts[key].rotation, old.parts[key].rotation);
+      setFade(presence, old.root.glow);
+      removeChild(root, old.root);
+      addChild(root, g);
+    };
     const update = (dt) => {
       if (t < 0) {
         if (!pending) return;
+        if (built.traits.baked !== avatar.traits.baked) built = build();
         if (!hall.inHall(avatar.root.position) || mine() > QUIET || busy()) return;
         if ((wait -= dt) > 0) return;
         pending = false;
         start();
         return;
       }
+      if (figure.traits.baked !== avatar.traits.baked) refresh();
       t += dt;
       const g = figure.root, gp = g.position, eye = camera.position;
       // The Ooga walking up to a window itself before the double has looked back: it dissolves, and lets go its pull.

@@ -22348,7 +22348,21 @@ const hubLiveRebuild = { name: "hub live rebuild", why: "rule: a character, ward
     };
     const npc = plain[0], selected = B.pilot.possess(npc); B.advance(0.5, 1 / 60);
     const me = crew.player, root = me.root, torso = me.parts.torso, npcTorso = npc.parts.torso, hits = me.hitNodes.slice(), x = me.root.position.x, z = me.root.position.z;
+    // The echo already in flight must change on the same publication without starting its crossing again.
+    const hall = BL.scene.createNode(), echo = BL.bifrostEcho.create({
+      root: hall, avatar: me, camera: BL.scene.createCamera(), pilot: B.pilot, glyph: {}, hall: { r: 10 },
+      windows: [{ sn: 0, c: 1, near: 0 }], fx: { spawnParticle() {} }, cue() {}, prepare() {}, mine: () => 0, nearness: () => 0
+    });
+    echo.trigger(); echo.update(1); echo.update(4);
+    const oldEcho = hall.children[0];
     await publish(me.traits.name, "b".repeat(64)); B.advance(0.5, 1 / 60);
+    echo.update(0);
+    const double = hall.children[0], meshes = new Set();
+    echo.liveGeometry(meshes);
+    const renewedEcho = hall.children.length === 1 && !oldEcho.parent && echo.time === 5 && double.smokeOpacity === oldEcho.smokeOpacity
+      && double.position.x === oldEcho.position.x && double.position.z === oldEcho.position.z
+      && [...meshes].some(g => g.verts === me.headOpen.verts) && ![...meshes].some(g => g.verts === me.parts.dog.geometry.verts);
+    echo.dispose();
     const shown = (c) => c.traits.baked === BL.characters.get(c.traits.name).baked && !!c.pet && !!c.pet.node.parent;
     const driven = { selected, still: crew.player === me, sameRoot: me.root === root, rebuilt: me.parts.torso !== torso && npc.parts.torso !== npcTorso, shown: shown(me) && shown(npc),
       hits: me.hitNodes.length > 0 && !hits.some((n) => me.hitNodes.includes(n)) && me.modelNodes.every((n) => n.parent === root || n === me.parts.dog), stood: Math.hypot(me.root.position.x - x, me.root.position.z - z) < 1 };
@@ -22376,7 +22390,10 @@ const hubLiveRebuild = { name: "hub live rebuild", why: "rule: a character, ward
         samePet: c.pet === pet && c.parts.dog === pet.node && pet.node.parent === parent && pet.pack === pack && pack.parent === pet.node,
         newGeometry: mesh !== (geometry.restyled || geometry) && mesh === c.template.parts.dog.geometry
           && mesh.faces[0].color.join(",") === "5,211,245",
-        styled: !!rendered.restyled === !!c.ghostTrack, ghost: !!c.ghostTrack,
+        petHidden: !rendered.restyled && (!c.ghostTrack || !pet.node.visible), ghost: !!c.ghostTrack,
+        head: (c.parts.head.geometry.restyled || c.parts.head.geometry) === c.headOpen ||
+          (c.parts.head.geometry.restyled || c.parts.head.geometry) === c.headClosed,
+        styled: !!c.parts.head.geometry.restyled === !!c.ghostTrack,
         newSide: Math.abs(pet.side - side - 0.025) < 0.000001,
         authoredAxes: pet.node.rotation.x === 0.11 && pet.node.legs[0].rotation.y === 0.18 && pet.node.legs[0].rotation.z === 0.09
           && pet.node.tail.rotation.z === -0.24,
@@ -22386,16 +22403,17 @@ const hubLiveRebuild = { name: "hub live rebuild", why: "rule: a character, ward
     const sameRemote = BL.remotePlayers.body(rec.id) === after;
     BL.net.remotes.delete(rec.id); B.advance(0.2, 1 / 60);
     window.fetch = real; window.removeEventListener("error", heard);
-    return { driven, remote, bed, edited, sameRemote, gone: !after.root.parent && !after.pet.node.parent, errors };
+    return { driven, remote, bed, edited, sameRemote, renewedEcho, gone: !after.root.parent && !after.pet.node.parent, errors };
   })()`);
   const d = out.driven, r = out.remote, s = out.bed;
+  record("hub live rebuild: the flying ₿IFRÖST echo takes the new head without the pet and continues its crossing", out.renewedEcho, JSON.stringify(out));
   record("hub live rebuild: a published character with a pet its old build lacks rebuilds the driven Ooga and its NPC copy in place, on the same root and spot, with fresh hit targets, and another player's copy where it stands, which leaves with its pet",
     d.selected && d.still && d.sameRoot && d.rebuilt && d.shown && d.hits && d.stood && r.rebuilt && r.shown && r.stood && out.gone && !out.errors.length, JSON.stringify(out));
   record("hub live rebuild: an Ooga asleep in a bed is rebuilt with its new club and gun standing at the bed in place of the old pair",
     !!s && s.rebuilt && s.atBed && s.oldGone && s.count, JSON.stringify(s));
-  record("hub live rebuild: changing an existing pet updates its mesh, follower offset and authored angles without replacing the owner, NPC or remote pet or its pack",
+  record("hub live rebuild: changing an existing pet updates its mesh, follower offset and authored angles, while only the NPC's Ooga is drawn as a ghost",
     out.sameRemote && out.edited.length === 3 && out.edited[1].ghost &&
-    out.edited.every((p) => p.samePet && p.newGeometry && p.styled && p.newSide && p.authoredAxes && p.shown) && !out.errors.length, JSON.stringify(out.edited));
+    out.edited.every((p) => p.samePet && p.newGeometry && p.petHidden && p.head && p.styled && p.newSide && p.authoredAxes && p.shown) && !out.errors.length, JSON.stringify(out.edited));
 } };
 const hubLargePetRun = { name: "hub large pet run", why: "rule: large ground pets run with their Ooga or catch up before using safe relocation", run: async (b) => {
   const out = await b.evaluate(`(() => {
@@ -65142,7 +65160,10 @@ const unitChecks = async () => {
     let retries = 0, refuse = false, unchanged = false, searching = false;
     const site = { repo: "oogaboogax/entropylab", route: [{ x: 0, z: 6 }], approachDistance: 2.5,
       position: (c, out, retry) => { if (retry) retries++; if (retry && searching && retries === 1) return false; if (retry && unchanged) return; Object.assign(out, { x: retry ? 2.2 : -2.2, y: 0, z: 5.504 }); if (retry && refuse) { out.x = NaN; c.work.place = 99; return false; } return true; } };
-    const crew = BL.crew.create({ root, world: { level: 0 }, npcPaths, workSites: [site],
+    let offset = 0;
+    const target = (c, out) => Object.assign(out, { x: c.root.position.x + offset, y: 1.5, z: c.root.position.z + 5 });
+    site.target = target;
+    const crew = BL.crew.create({ root, world: { level: 0 }, npcPaths, workSites: [site], workTarget: target,
       input: { add: noop, remove: noop }, hud: { setRosterRow: noop }, game: { state: {} },
       pile: { footprintEdge: 1, pileEdge: () => 1 }, viewYaw: 0, buildSpots: [], walkIn: { x: 0, z: 3 },
       groundAt: () => 0, walkable: () => true, bedrolls: [],
@@ -65182,6 +65203,25 @@ const unitChecks = async () => {
           && [rows[0], rows[2]].every(r => r.phase === "shoot" && r.frames < 160 && r.retries === (r.scenario === "searching" ? 2 : 1) && r.targetX === 2.2 && !r.navigation)
           && rows[1].phase === "shoot" && !rows[1].retries && rows[1].targetX === -2.2
           && [rows[3], rows[4]].every(r => r.phase === "station" && r.retries > 0 && r.targetX === -2.2 && r.place === 0), JSON.stringify(rows));
+      // Change the aim point while the worker holds a station. Both the local and world-followed
+      // shooter should turn over several frames, even when the world keeps sending the same heading.
+      blocker.root.visible = false;
+      const turns = [false, true].map(follow => {
+        Object.assign(c.work, { phase: "shoot", timer: 10, blocked: false, blockedTime: 0 });
+        Object.assign(c.work.position, c.root.position);
+        c.weapon.ammo = 30;
+        c.follow = follow ? { ...c.root.position, heading: 0, site: 0, act: BL.islandSim.ACT.AIM } : null;
+        offset = 0;
+        for (let i = 0; i < 60; i++) crew.update(1 / 60, 10 + i / 60);
+        const start = c.root.rotation.y;
+        offset = 2;
+        crew.update(1 / 60, 11);
+        const first = c.root.rotation.y;
+        for (let i = 1; i <= 30; i++) crew.update(1 / 60, 11 + i / 60);
+        return { start, first, end: c.root.rotation.y };
+      });
+      record("NPC station: the shooter turns partway on the first frame and settles on the new aim point in both island modes",
+        turns.every(t => Math.abs(t.start) < .01 && t.first > 0 && t.first < t.end / 2 && t.end > .3), JSON.stringify(turns));
     } finally { crew.dispose(); roster.splice(0, roster.length, ...savedRoster); }
   }
   {
