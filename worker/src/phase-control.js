@@ -6,6 +6,7 @@ const origin = "https://private.invalid";
 const id = value => typeof value === "string" && /^[a-f0-9]{32}$/.test(value);
 const count = value => Number.isSafeInteger(value) && value >= 0;
 const deny = () => new Response(null, { status: 404 });
+const motionStages = new Set(["reconcile", "renew", "topology", "input", "view", "resync"]);
 const commands = new Set(["start", "heartbeat", "hold", "cross", "drain", "stop"]);
 const steps = new Set(["begin", "renew", "rotate", "quiet", "sample", "drain"]);
 const reads = new Set(["status", "alerts", "result", "inspect", "verify", "admission"]);
@@ -20,6 +21,11 @@ async function placement(env, run) {
   if (!routing?.ok || !movement?.ok || !count(movement.balancing?.repairs) ||
       !Array.isArray(routing.homes) || routing.homes.length !== 32 ||
       !Array.isArray(movement.owners) || !movement.owners.length) throw new Error("Incomplete directory");
+  let assigned = 0, tracked = 0, stage = "none";
+  for (const owner of movement.owners) {
+    if (!count(owner.active)) throw new Error("Missing directory count");
+    assigned += owner.active;
+  }
   const active = routing.homes.filter(h => h.seats);
   const rows = await Promise.all(active.map(({ home }) => env.ROOMS.getByName("island:" + home).fixtureView(run)));
   const slots = new Set(), owners = new Set();
@@ -31,6 +37,12 @@ async function placement(env, run) {
         view.rows.length !== seats || seats > 32 || typeof view.inspected !== "boolean")
       throw new Error("Incomplete home");
     if (!count(view.motion?.failures) || !count(view.motion.tracked)) throw new Error("Missing motion stats");
+    if (view.motion.failures) {
+      const code = view.motion.failureStage;
+      if (!motionStages.has(code)) throw new Error("Missing motion stage");
+      stage = stage === "none" || stage === code ? code : "mixed";
+    }
+    tracked += view.motion.tracked;
     failures += view.motion.failures;
     excess += Math.max(0, view.motion.tracked - 32);
     if (view.inspected) inspected++;
@@ -55,7 +67,7 @@ async function placement(env, run) {
   }
   if (inspected && inspected !== active.length || slots.size + duplicates !== routing.total) throw new Error("Placement changed");
   return { players: slots.size, homes: active.length, owners: owners.size, inspect: inspected > 0,
-    outside, moving, inner, outer, duplicates, excess, failures, repairs: movement.balancing.repairs };
+    outside, moving, inner, outer, duplicates, excess, assigned, tracked, stage, failures, repairs: movement.balancing.repairs };
 }
 
 async function operate(env, side, run, op, data) {

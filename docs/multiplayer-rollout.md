@@ -750,6 +750,11 @@ with the same $56 drain and $60 stop. A change of policy invalidates approval. O
 generators in parallel and returns each response in machine order. Partial
 batches stop the run. If the requested layout fails during a hold,
 record aggregate population, outdoor, moving, inner and outer counts,
-owner count and streaming state. Keep the failed sample. The separate pulse counter charges every machine
+owner count and streaming state. Compare the directory's active memberships
+with the number of entries tracked by the socket homes. These two reads
+are sequential and cannot replace a live assignment. The last failed
+operation from each home is summarized as a fixed stage code, `mixed`
+for different failures or `none` when no home reported a failure. Keep
+the failed sample. The separate pulse counter charges every machine
 before dispatch, including individual drain calls and lost replies. Exhaustion
 stops the run. Keep the original tick cadence and per-machine limits.

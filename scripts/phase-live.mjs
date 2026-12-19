@@ -344,7 +344,8 @@ export function liveHost(link, input, review, warn) {
       const a = current(p, run, start, end, "protocol"), b = current(m, link.media, start, end, "media");
       check(p.at >= requested && m.at >= requested && end - start <= 5000 &&
         ["players", "homes", "owners", "outside", "moving", "inner", "outer", "duplicates", "excess",
-          "failures", "repairs"].every(k => valid(a[k])) && typeof a.inspect === "boolean" &&
+          "failures", "repairs", "assigned", "tracked"].every(k => valid(a[k])) && typeof a.inspect === "boolean" &&
+        (a.failures ? /^(reconcile|renew|topology|input|view|resync|mixed)$/.test(a.stage) : a.stage === "none") &&
         a.inner + a.outer === a.moving && a.moving <= a.outside && a.outside <= a.players &&
         [b.sessions, b.tracks, b.unknown].every(valid), "Missing live counters");
       const observed = { upgrades: 0, received: 0 };
@@ -372,7 +373,8 @@ export function liveHost(link, input, review, warn) {
         (spec.radius === 14 ? a.outer > a.inner : a.inner > a.outer);
       if (holding && !ready) throw new Error("Unobserved layout " + spec.layout +
         " players=" + a.players + " outside=" + a.outside + " moving=" + a.moving +
-        " inner=" + a.inner + " outer=" + a.outer + " owners=" + a.owners + " streaming=" + streaming);
+        " inner=" + a.inner + " outer=" + a.outer + " owners=" + a.owners +
+        " active=" + a.assigned + " tracked=" + a.tracked + " stage=" + a.stage + " streaming=" + streaming);
       return { readings, end, hazards, placement: { ...a, at: p.at, run, ready, layout: ready ? spec.layout : null } };
     }
   };

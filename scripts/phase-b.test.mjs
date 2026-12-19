@@ -81,9 +81,24 @@ test("contract: only the correct private key can operate its assigned lane", asy
   assert.equal(await request(operator, "tick", protocol, { machines: 8 }), 503);
   assert.equal(await request(operator, "tick", protocol, { machines: 2 }), 200);
   assert.deepEqual(ticks, [0, 1]);
+  const homes = Array.from({ length: 32 }, (_, i) => ({ home: i + 1, seats: i < 2 ? 1 : 0 }));
+  env.MOVE = { command: ({ op }) => op === "socketCounts" ? { ok: true, homes, total: 2 } :
+    { ok: true, owners: [{ active: 2 }], balancing: { repairs: 0 } } };
+  env.P_GUARD = { getByName: () => ({ alerts: () => ({}) }) };
+  env.ROOMS = { getByName: name => ({ fixtureView(run) {
+    const owner = Number(name.split(":")[1]);
+    return { run, owner, at: Date.now(), partitioned: true, inspected: false,
+      motion: { failures: 1, tracked: 1, failureStage: owner === 1 ? "renew" : "view" },
+      rows: [{ slot: owner - 1, outside: true, movementOwner: null }] };
+  } }) };
+  const read = await controls.fetch(new Request("https://private.invalid/protocol", { method: "POST",
+    headers: { authorization: "Bearer " + reader, "content-type": "application/json" },
+    body: JSON.stringify({ run: protocol, op: "inspect" }) }), env);
+  const { counters } = (await read.json()).result;
+  assert.deepEqual([counters.assigned, counters.tracked, counters.owners, counters.stage], [2, 2, 0, "mixed"]);
   env.ENVIRONMENT = "production";
   assert.equal(await request(operator, "start"), 404);
-  assert.deepEqual(calls, ["status", "start"]);
+  assert.deepEqual(calls, ["status", "start", "status"]);
 });
 
 test("rule: live observations require paired guards, a reviewed ledger and measured placement", async t => {
@@ -91,7 +106,7 @@ test("rule: live observations require paired guards, a reviewed ledger and measu
   t.mock.method(Date, "now", () => now);
   const spec = { receivers: 4, radius: 5, layout: "packed", players: 16 };
   const observed = { players: 16, homes: 1, owners: 1, outside: 16, moving: 16, inner: 14, outer: 2,
-    inspect: false, duplicates: 0, excess: 0, failures: 0, repairs: 0 };
+    inspect: false, duplicates: 0, excess: 0, failures: 0, repairs: 0, assigned: 16, tracked: 16, stage: "none" };
   const inventory = { sessions: 6, tracks: 8, unknown: 0 };
   const side = (run, counters) => ({ run, at: now, counters,
     state: { plan: { run }, reason: null, heartbeatUntil: now + 1000, actual: { micros: 1 },
@@ -163,8 +178,9 @@ test("rule: live observations require paired guards, a reviewed ledger and measu
   observed.outer = 2;
   observed.moving = 15;
   await assert.rejects(sample(), /moving=15 inner=13 outer=2/);
-  observed.inner = 14;
-  observed.moving = 16;
+  Object.assign(observed, { inner: 0, outer: 0, moving: 0, owners: 0, failures: 1, stage: "renew" });
+  await assert.rejects(sample(), /owners=0 active=16 tracked=16 stage=renew streaming=true/);
+  Object.assign(observed, { inner: 14, outer: 2, moving: 16, owners: 1, failures: 0, stage: "none" });
   delete inventory.sessions;
   await assert.rejects(sample(), /counters/);
   m.guard.lastCostMs--;
