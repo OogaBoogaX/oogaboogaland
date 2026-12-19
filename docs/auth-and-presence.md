@@ -186,7 +186,7 @@ The hub works the zone out every frame from the driven Ooga or gorilla (`zoneOf`
 
 | Zone | Address | Arrival |
 |---|---|---|
-| `outside` | `/` | round the pile, or where the visitor last stood free in this browser |
+| `outside` | `/` | round the pile |
 | `rainforest`, `rainforest-under` | `/rainforest`, `/mempool` | the bridge court off the vine bridge, looking in toward the lake; the chamber floor under the lake |
 | `bifrost`, `bifrost.chamber` | `/bifrost-isle`, `/bifrost` | the foot of the islet's gate stairs, facing out toward the bridge; the chamber |
 | `repos`, `sphere`, `sphere-0` … `sphere-8` | `/repos`, `/sphere`, `/sphere-0` … | Merge Rock's lip at its bridge's end; the Sphere's doors and keypad; a room's guided arrival |
@@ -197,10 +197,10 @@ The hub works the zone out every frame from the driven Ooga or gorilla (`zoneOf`
 | `arcade.hall` and `arcade.haunt`, `ghost-arena` and `ghost-arena.haunt` | `/oogaarcade`, `/ghost-arena` | the hall inside its doors; just inside the arena from the haunted hallway, facing its middle (walked out to the hallway as any spectator is while a hunt runs) |
 | `dsb-outside`, `dsb-<venue>` | `/dsb`, `/dsb-studio`, `/dsb-maxis-club` … | DSB Land's arrival; inside the venue at its door |
 | `emberden` | `/emberden` | the poker room's own arrival |
-| `emberden-aquarium` | `/emberden-aquarium` | the B1 lift landing or the last saved gallery position |
+| `emberden-aquarium` | `/emberden-aquarium` | the B1 lift landing |
 | `emberden-p1` through `emberden-p6` | `/emberden-p1` through `/emberden-p6` | the numbered B1 door for signed-in players, just inside for solo play |
 
-A reload stands the Ooga where it last stood free instead (`src/js/visit-spot.js`, kept under the route's place), and the bare address resumes the last place it was noted in, on the island too. A new zone comes with its route, arrival, World Map place and a row here: the checklist is **A zone** in `AGENTS.md`.
+Opening or editing a zone address starts the Ooga at that zone’s entrance. Removing the zone returns to the main island. A reload of the same history entry can restore the last free standing position for that place (`src/js/visit-spot.js`). A new zone comes with its route, arrival, World Map place and a row here: the checklist is **A zone** in `AGENTS.md`.
 
 Each remote visitor driving an Ooga in the same zone, or anywhere in the main world for a visitor on the island, appears as that Ooga (`src/js/remote-players.js`, in the island and every scene with Oogas to drive), eased toward the room's poses, with their name above their head and, while they are in voice, a speaker below it (green while speaking, red with a cross when they muted their microphone). Ordinary scenes show no health bars; games can opt into a bar from the room's `hp`. The local crew's copy of the same Ooga steps `away` while someone else drives it and comes back when they let go, so no Ooga stands twice (the Arcade hides its crowd's copy the same way); the NPC crew keeps working and walks round remote bodies. The island instead keeps that copy on its own track as a ghost (see NPC ghost tracks below).
 

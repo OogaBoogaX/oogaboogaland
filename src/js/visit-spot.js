@@ -4,8 +4,7 @@
 // the view it was seen in (`pilot.viewState()`, read only as the page hides). The scene the visitor walks in notes it
 // every frame while its Ooga stands free (`note`), the director forgets it on every scene change (`clear`), and it is
 // written when the page hides or closes. The casino also checkpoints movement while visible, since a discarded
-// page need not get a last event. The page opened at the bare address goes back to
-// that scene and place (`resume`, read by the director), and a page that opens on that same scene and place takes the
+// page need not get a last event. A reload of the same scene and place takes the
 // spot once (`take`) and stands its Ooga there if its own floor is still under it and it could walk on from there
 // (`holds`); another place or a spot nobody can stand on arrives as it always did. Debug pages neither read nor write
 // it, so fixtures and the suite arrive at each scene's own spot.
@@ -14,6 +13,9 @@
   const BL = window.BL = window.BL || {};
   const KEY = "ooga-visit-spot", MAX = 1e3, SLACK = 0.02, REACH = 0.3, NAME = /^[a-z0-9.-]{0,40}$/;
   const KEEP = !new URLSearchParams(location.search).has("debug");
+  // The router stamps each arrival in history. A fresh address (including an edited hash) has no such entry.
+  // A discarded tab may have lost its history state as well as its last pagehide.
+  const restoring = !!window.history?.state?.scene || document.wasDiscarded === true;
   const SPOT = { scene: "", place: "", x: 0, y: 0, z: 0, yaw: 0, view: null };
   const VIEWS = ["first-person", "shoulder", "orbit"];
   // The pilot the spot was last noted with, asked for its view only as the page hides.
@@ -41,7 +43,7 @@
   };
   if (KEEP) {
     let v = null;
-    try { v = JSON.parse(window.localStorage.getItem(KEY)); } catch { /* Storage may be unavailable. */ }
+    if (restoring) try { v = JSON.parse(window.localStorage.getItem(KEY)); } catch { /* Storage may be unavailable. */ }
     if (v && typeof v.scene === "string" && NAME.test(v.scene) && v.scene && typeof v.place === "string" && NAME.test(v.place)
       && [v.x, v.y, v.z, v.yaw].every(Number.isFinite) && Math.max(Math.abs(v.x), Math.abs(v.y), Math.abs(v.z)) < MAX)
       held = { scene: v.scene, place: v.place, x: v.x, y: v.y, z: v.z, yaw: v.yaw, view: viewOk(v.view) ? v.view : null };
@@ -67,7 +69,7 @@
     return spot;
   };
   const clear = () => { cancelCheckpoint(); held = null; noted = false; touched = true; viewOf = null; };
-  /** Where the page opened at the bare address goes back to: the scene and place the spot was noted in, or null. */
+  /** A returning visit skips the island introduction. */
   const resume = () => held ? { scene: held.scene, place: held.place } : null;
   /**
    * Whether `cave` left at `spot` could walk on from it: one of eight short steps away passes the scene's own step test
@@ -82,5 +84,5 @@
     return false;
   };
   // SLACK: how much nearer than its own width a remembered body may stand to a wall it was left resting against.
-  BL.visitSpot = { note, take, clear, resume, holds, SLACK };
+  BL.visitSpot = { note, take, clear, resume, restoring, holds, SLACK };
 })();

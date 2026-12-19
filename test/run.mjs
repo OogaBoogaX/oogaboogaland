@@ -21204,9 +21204,9 @@ const donationClientChecks = async () => {
   record("donation popup: signed-out visitors can quote a payment, edits on the details screen save automatically on the same invoice, Tab goes between its fields, a failed save keeps the screen with its error until it is tried again or given up on for the details the invoice holds, and a saved one goes back to the quote with the keys on the popup's screen, Lightning returns to its quote without replacing the invoice, unrelated donations keep its invoice open, its settlement reveals the scene immediately, an on-chain payment can be left waiting, and disposal cancels frames, timers, listeners and late replies",
     anonymous && signedIn && edited && detailsDone && keptSaved && invoiceEdited && lightningBack && sameLightning && other && settled && popupSeen && leftWaiting && disposed, JSON.stringify({ anonymous, signedIn, edited, detailsDone, keptSaved, invoiceEdited, lightningBack, sameLightning, other, settled, popupSeen, leftWaiting, disposed }));
 
-  const routeLocation = { protocol: "https:", pathname: "/donate", search: "", hash: "" }, routeDocument = { title: "" };
+  const routeLocation = new URL("https://example.org/donate"), routeDocument = { title: "" };
   const routeHistory = { state: null, url: "", replaceState(state, _title, url) {
-    this.state = state; this.url = url; routeLocation.pathname = url;
+    this.state = state; this.url = url; routeLocation.href = new URL(url, routeLocation).href;
   }, pushState() {} };
   const routeContext = { window: { BL: {}, addEventListener() {}, removeEventListener() {} }, location: routeLocation,
     document: routeDocument, history: routeHistory, URLSearchParams };
@@ -21234,6 +21234,36 @@ const donationClientChecks = async () => {
     record("router: the address follows the visitor's zone in place, a place keeping its own address within its zone and the last one over the land between",
       kept && moved && between && home, JSON.stringify({ kept, moved, between, home, url: routeHistory.url }));
   }
+  // Editing a hash can fire popstate and hashchange for the same unstamped history entry.
+  for (const served of [true, false]) {
+    const listeners = new Map(), trips = [], reloads = [];
+    const location = new URL(served ? "https://example.org/emberden" : "file:///island.html#/emberden");
+    const history = { state: null, replaceState(state, title, url) { this.state = state; location.href = new URL(url, location).href; } };
+    const window = { BL: {}, addEventListener: (type, fn) => listeners.set(type, fn), removeEventListener: type => listeners.delete(type) };
+    const context = { window, location, history, document: {}, URLSearchParams };
+    for (const file of ["routes", "router"]) runInNewContext(await readFile(new URL(`../src/js/${file}.js`, import.meta.url), "utf8"), context);
+    const router = window.BL.router.create({ hub: {}, poker: {}, dsb: {} }, window.BL.routes, scene => trips.push(scene));
+    location.reload = () => reloads.push(router.current()?.path || "");
+    const edit = hash => {
+      location.hash = hash;
+      history.state = null;
+      listeners.get("popstate")({ state: null });
+      listeners.get("hashchange")();
+    };
+    router.arrive("poker", null, true);
+    edit("#/emberden-aquarium");
+    const gallery = router.current()?.place === "galleries";
+    edit("#/emberden");
+    edit(served ? "#/" : "");
+    const home = !location.hash && (!served || location.pathname === "/");
+    edit("#/dsb-studio");
+    const studio = router.current()?.place === "dsb-studio";
+    if (served) edit("#suite=1-2");
+    router.dispose();
+    record(`router: edited ${served ? "hosted" : "portable"} addresses enter each zone once and clearing Ember Den goes home`,
+      gallery && home && studio && !trips.length && !listeners.size && reloads.join(",") === "emberden-aquarium,emberden,,dsb-studio",
+      JSON.stringify({ gallery, home, studio, trips, reloads }));
+  }
   // Back pressed while a trip is still building: the director refuses the second trip, so the router queues it and
   // takes it once that trip settles, never dropping it.
   {
@@ -21252,6 +21282,23 @@ const donationClientChecks = async () => {
     const taken = trips.length === 3 && trips[2].scene === "lab" && !trips[2].busy;
     popRouter.settled();
     record("router: Back or Forward pressed while a trip builds is queued and taken once the director settles, once", refused && early && taken && trips.length === 3, JSON.stringify(trips));
+    popRouter.dispose();
+    let pushes = 0;
+    routeHistory.pushState = () => { pushes++; };
+    const steps = [];
+    const historyRouter = popContext.window.BL.router.create({ hub: {}, lab: {} }, routes, scene => { steps.push(scene); return true; });
+    historyRouter.arrive("hub", null, true);
+    const home = routeHistory.state;
+    listeners.get("popstate")({ state: routeHistory.state = { scene: "lab", place: null } });
+    listeners.get("popstate")({ state: routeHistory.state = home });
+    const waiting = steps.length === 1;
+    historyRouter.arrive("lab", null, false);
+    historyRouter.settled();
+    historyRouter.arrive("hub", null, false);
+    historyRouter.settled();
+    record("router: Forward during a Back arrival returns home without pushing the unfinished destination over it",
+      waiting && steps.join(",") === "lab,hub" && !pushes && routeHistory.state === home, JSON.stringify({ steps, pushes }));
+    historyRouter.dispose();
   }
 };
 const wallPerformance = async (b) => {
@@ -64269,10 +64316,10 @@ const pokerRoomChecks = async (BL) => {
     const source = readFileSync(join(root, "src/js/visit-spot.js"), "utf8");
     let saved = null, writes = 0, timer = 0;
     const pending = new Map(), storage = { getItem: () => saved, setItem(key, value) { saved = value; writes++; } };
-    const open = () => {
-      const window = { localStorage: storage, addEventListener() {},
+    const open = (state = null, wasDiscarded = false) => {
+      const window = { history: { state }, localStorage: storage, addEventListener() {},
         setTimeout(fn) { pending.set(++timer, fn); return timer; }, clearTimeout(id) { pending.delete(id); } };
-      runInNewContext(source, { window, document: { addEventListener() {} }, location: { search: "" }, URLSearchParams });
+      runInNewContext(source, { window, document: { wasDiscarded, addEventListener() {} }, location: { search: "" }, URLSearchParams });
       return window.BL.visitSpot;
     };
     const visit = open(), rootNode = { position: { x: 3.8, y: 1, z: 31.9 }, rotation: { y: 1.2 } };
@@ -64284,7 +64331,10 @@ const pokerRoomChecks = async (BL) => {
     cave.camp.seat = {}; rootNode.position.z = 18;
     visit.note("poker", "", cave);
     for (const save of [...pending.values()]) save();
-    const spot = open().take("poker");
+    const spot = open(null, true).take("poker");
+    const fresh = open(), reload = open({ scene: "poker", place: null });
+    record("visit spot: a fresh address ignores the old casino position and a reload restores it once",
+      !fresh.restoring && !fresh.resume() && !fresh.take("poker") && reload.take("poker")?.z === 22 && !reload.take("poker"));
     cave.camp.seat = null; rootNode.position.z = 22;
     visit.note("poker", "", cave);
     const idle = pending.size === 0;
