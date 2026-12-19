@@ -199,6 +199,26 @@ try {
   else assert.ok(owners.size >= Math.ceil(players / 32));
   if (job?.layout === "two-owners") assert.equal(owners.size, 2);
   if (job?.inspect) assert.ok(settings.CROWD_INSPECTOR.getByName("global").rows.size >= views.length);
+  // regression: the first post-wake read saw populated homes with
+  // zero owners while their asynchronous directory claims were in flight.
+  if (!job && !gameplay) {
+    for (const room of homes) {
+      await room.motion.settled();
+      room.savePoses();
+      const name = "island:" + room.home;
+      rooms.instances.delete(name);
+      const restored = rooms.getByName(name);
+      for (const ws of context(name).getWebSockets()) ws.room = restored;
+    }
+    for (const room of homes) {
+      const name = "island:" + room.home;
+      await context(name).ready;
+      const fresh = rooms.getByName(name).fixtureView(run);
+      assert.equal(fresh.rows.length, room.players.size);
+      assert.ok(fresh.rows.every(p => p.movementOwner && p.poses));
+      assert.equal(fresh.motion.failures, 0);
+    }
+  }
   const counts = await movement.command({ op: "socketCounts" });
   assert.equal(counts.total, players);
   const motion = homes.map(room => room.motion.stats());

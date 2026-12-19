@@ -259,7 +259,11 @@ even and odd slots at the first renewal after each 20-second interval.
 The private Room counts the last saved activity after a wake. It still
 removes silent sockets and expires missing leases. The saved fixture pose
 sequence lets the reader distinguish a quiet player after wake from a slot
-that never supplied a pose. A failed generator
+that never supplied a pose. A private home waking with live sockets waits
+up to 1.5 seconds for its first ownership pass before serving requests.
+The first inspection still requires actual assignments. The wait grants
+no extra measurement time and cannot turn a failed pass into a success.
+A failed generator
 pulse fences the machine and returns a fixed failure code distinguishing
 a refused renewal, lost socket or failed RPC without logging ticket contents.
 An abandoned response requires waiting for the next slice. Drain, loss of

@@ -108,6 +108,15 @@ export class CrowdRoom extends Room {
     ctx.blockConcurrencyWhile(async () => {
       this.fenced = !!await ctx.storage.get(closed);
       this.expireFixtures();
+      // Room restores sockets synchronously but reclaims their movement
+      // assignments in the background. Include that first pass in cold
+      // startup. Leave time for inspection within the original deadline.
+      if (!this.fenced && this.motion && this.players.size) {
+        let timer;
+        try {
+          await Promise.race([this.motion.settled(), new Promise(resolve => { timer = setTimeout(resolve, 1500); })]);
+        } finally { clearTimeout(timer); }
+      }
       await this.scheduleAlarm();
     });
   }
