@@ -332,11 +332,11 @@ export class CrowdRoom extends Room {
   #propsFrame = 0;
   motionReady(epoch) {
     this.#motionReady++;
-    return super.motionReady(epoch);
+    if (this.socketHome) return super.motionReady(epoch);
   }
   propsFrame(token, seq, data) {
     this.#propsFrame++;
-    return super.propsFrame(token, seq, data);
+    return this.socketHome ? super.propsFrame(token, seq, data) : false;
   }
 
   // Private point-in-time view for a trusted operator. Synthetic ordinals
