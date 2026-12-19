@@ -82,9 +82,12 @@ export async function fixtureMedia(lease, meter, slot, { publish, listen, reserv
     return { expected: wanted.length, received, matching, publishing: !!track?.enabled };
   }
 
-  async function rtpBytes() {
+  const rtpBytes = () => readRtp(false);
+  // Only admission can wait for a first packet. A missing row at sample
+  // time still fails immediately, and malformed counters always fail.
+  async function readRtp(starting) {
     if (!live()) return null;
-    let bytes = 0, tracks = 0;
+    let bytes = 0, tracks = 0, empty = false;
     for (const peer of peers) {
       const stats = await peer.getStats();
       if (!live()) return null;
@@ -92,11 +95,14 @@ export async function fixtureMedia(lease, meter, slot, { publish, listen, reserv
         if (row.type !== "inbound-rtp" || (row.kind || row.mediaType) !== "audio") continue;
         if (!Number.isSafeInteger(row.bytesReceived) || row.bytesReceived < 0 ||
             !Number.isSafeInteger(row.headerBytesReceived) || row.headerBytesReceived < 0) return null;
+        if (!row.bytesReceived) empty = true;
         bytes += row.bytesReceived + row.headerBytesReceived;
         tracks++;
       }
     }
-    return tracks === wanted.length && Number.isSafeInteger(bytes) ? bytes : null;
+    if (tracks > wanted.length || !Number.isSafeInteger(bytes)) return null;
+    if (starting && (tracks < wanted.length || empty)) return undefined;
+    return tracks === wanted.length ? bytes : null;
   }
   function makePeer() {
     const pc = new RTCPeerConnection({ iceServers: [] });
@@ -170,13 +176,28 @@ export async function fixtureMedia(lease, meter, slot, { publish, listen, reserv
     const sdp = await local(pc, await pc.createAnswer());
     if (await broker.accept({ ...key, batch, type: "answer", sdp }) !== true || !live()) throw new Error();
   }
+  // An accepted SDP answer can precede inbound RTP. Keep the same
+  // startup and lease deadlines while Chrome populates the counters.
+  async function primed() {
+    while (live()) {
+      const bytes = await readRtp(true);
+      if (bytes !== undefined) return bytes !== null;
+      await new Promise(resolve => setTimeout(resolve, 50));
+    }
+    return false;
+  }
   let subscribed = false, complete = false;
   async function subscribe() {
     if (!live() || subscribed) return false;
     subscribed = true;
     try {
       const calls = Array.from({ length: Math.ceil(wanted.length / BATCH) }, (_, i) => receive(i));
-      complete = !!await Promise.race([Promise.all(calls), ended]) && live();
+      if (!await Promise.race([Promise.all(calls), ended]) || !live()) return false;
+      if (continuous && wanted.length && !await Promise.race([primed(), ended])) {
+        close();
+        return false;
+      }
+      complete = live();
       return complete;
     } catch { close(); return false; }
   }

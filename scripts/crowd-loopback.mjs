@@ -45,19 +45,29 @@ async function wire(slot) {
     tx.then(call => { if (!call) resolve(null); });
   })`);
   assert.ok(offer);
+  // Signaling may finish before any inbound RTP appears. Keep the answer
+  // back so the receiver has a negotiated track but cannot receive a packet.
   const sdp = await b.evaluate(`(async () => {
+    let answer;
+    const ready = new Promise(resolve => { answer = resolve; });
     window.rx = await fixture(lease, budget, ${1 - slot}, { publish: false, listen: [${slot}], continuous: true,
       reserve: { micros: 1 }, broker: { ...broker,
         pull: async k => ({ ...k, sdp: ${JSON.stringify(offer.sdp)}, mids: [${JSON.stringify(offer.mid)}] }),
-        accept: async k => { window.localAnswer = k.sdp; return true; } } });
-    if (!rx || !await rx.subscribe()) throw Error("Receiver failed");
-    return localAnswer;
+        accept: async k => { answer(k.sdp); return true; } } });
+    if (!rx) throw Error("Receiver failed");
+    window.subscribed = false;
+    window.joined = rx.subscribe().then(ok => window.subscribed = ok);
+    return Promise.race([ready, joined.then(() => null)]);
   })()`);
+  assert.ok(sdp);
+  assert.equal(await b.evaluate("subscribed"), false, "negotiation alone cannot certify RTP readiness");
   assert.ok(await a.evaluate(`(async () => {
     answer(${JSON.stringify(sdp)});
     window.sender = await tx;
     return sender && await sender.subscribe();
   })()`));
+  assert.ok(await b.evaluate("joined"));
+  assert.ok(await b.evaluate("rx.rtpBytes()") > 0, "a silent publisher must already have an inbound counter");
 }
 
 await new Promise(resolve => server.listen(0, "127.0.0.1", resolve));
