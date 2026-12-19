@@ -252,18 +252,22 @@ Ooga standing and explore with the pet alone.
    leg across and settle before moving. **WASD** works just as it does on
    foot, relative to the camera. Hold **Shift** to sprint. **Q/E** turns and
    **R/F** looks down or up. While riding, drag to look around your Ooga.
-3. Press **Space** or tap **Jump** to jump together. Use the Carry/Combat
-   button or **X** to change modes while riding. Pick your primary or
+3. Press **Space** or tap **Jump** to jump together. Press again in the air
+   for a second jump. Try walking over the Studio pond rim and jumping
+   over the fire. Leave room above the rider under low ceilings.
+   Use the Carry/Combat button or **X** to change modes while riding. Pick your primary or
    secondary weapon with its button or **1** or **2**. **G** swaps weapons.
    Scroll or pinch all the way in to see through your pet's eyes. Zoom
-   back out to see yourself riding. In Combat the crosshair stays on
-   screen. Shots start at your weapon above the pet, so watch for cover
+   out for a wide view in Carry. Combat uses the same shoulder limit as
+   on foot. The crosshair stays on screen even in the pet's view.
+   Shots start at your weapon above the pet, so watch for cover
    between the barrel and the target.
 4. Once back on the ground, press **P** or **Escape** to get off. If both sides are
    blocked, move to open ground and try again. Pressing P during the
    mount reverses it.
 5. Try **Shift+P** to leave your Ooga in place while you drive. **P** alone
    does this for small pets and in first-person-only or combat-only scenes.
+   The same steps, jumps and zoom work when driving alone.
    **P** or **Escape** returns you to your Ooga.
 6. Sign in and choose **Save my look** to wear the pet in the world.
    **Original look** restores your character's own companion.

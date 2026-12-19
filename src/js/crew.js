@@ -491,17 +491,24 @@
     // away, and are never stood or walked onto it. `reach` is half the pet's width, as it waits side on.
     const PET_KEEP_MOVE = 1.5, KEEP = { x: 0, z: 0, yaw: 0 };
     const keptOff = (pet, x, z, feet) => !!ctx.petKeepOff && ctx.petKeepOff(x, z, feet, pet.reach, KEEP);
-    // On a mount both bodies must fit. Sample the whole crossing to a flank, including the landing.
-    const ridePath = (cave, x, z, y, tx, tz, clearance) => {
-      const n = Math.max(1, Math.ceil(Math.hypot(tx - x, tz - z) / 0.16));
+    // Mounting checks the short crossing to a flank. While driving, use
+    // the Ooga's step and airborne sweep, keeping a jump at world height.
+    const ridePath = (cave, x, z, y, tx, tz, clearance, rise = null) => {
+      const driving = rise !== null, air = rise > 0, feet = air ? y + rise : y;
+      const step = driving ? WALK.step : PET_STEP, clear = air && ctx.flyable ? ctx.flyable : walkable;
+      const n = Math.max(1, Math.ceil(Math.hypot(tx - x, tz - z) / PLAYER_STEP));
       let ax = x, az = z;
       for (let i = 1; i <= n; i++) {
         const bx = lerp(x, tx, i / n), bz = lerp(z, tz, i / n);
-        const floor = groundAt(bx, bz, y + PET_STEP, y + PET_STEP, cave);
-        if (!Number.isFinite(floor) || Math.abs(floor - y) > PET_STEP || keptOff(cave.pet, bx, bz, floor)
-          || !walkable(ax, az, bx, bz, y, clearance, cave) || !walkable(bx, bz, bx, bz, floor, clearance, cave)
-          || ctx.ceilingAt && ctx.ceilingAt(bx, bz, floor, cave) < floor + clearance
-          || bodyClear && !bodyClear(cave, ax, az, bx, bz, floor, clearance)) return NaN;
+        const probe = air ? feet : driving ? y : y + PET_STEP;
+        const floor = groundAt(bx, bz, probe, probe, cave), bottom = air ? feet : floor;
+        if (!Number.isFinite(floor) || (air ? floor > feet : floor - y > step || !driving && y - floor > step)
+          || driving && ctx.abyssAt && ctx.abyssAt(bx, bz, floor, cave)
+          || keptOff(cave.pet, bx, bz, floor)
+          || !clear(ax, az, bx, bz, air ? feet : y, clearance, cave)
+          || !air && !walkable(bx, bz, bx, bz, floor, clearance, cave)
+          || ctx.ceilingAt && ctx.ceilingAt(bx, bz, bottom, cave) < bottom + clearance
+          || bodyClear && !bodyClear(cave, ax, az, bx, bz, bottom, clearance, air)) return NaN;
         ax = bx; az = bz; y = floor;
       }
       return y;
@@ -605,7 +612,7 @@
         // viewing deck does for a pet whose Ooga is down on the lab floor): it then turns up only at that spot.
         // A hold that says `walk` (the Ember Den lift's seats) is walked to and back from instead, and is snapped to only
         // when the way there stays blocked.
-        hold: null, held: null, ridePath, mount: null, rider: { x: 0, y: 0, z: 0 },
+        hold: null, held: null, ridePath, mount: null, solo: null, rider: { x: 0, y: 0, z: 0 },
         // Its Ooga's facing, eased: an Ooga at work snaps its aim about, and the spot a step behind it would swing with it.
         yaw: NaN, realign: false, course: 0, reach: 0.3, halfWidth: 0, keeping: false, keepX: 0, keepZ: 0, keepYaw: 0,
         // The ship it is aboard and how she lay last frame (`carryPet`), and the place on her deck it keeps beside a
@@ -710,7 +717,7 @@
       if (ctx.deckAt) carryPet(cave);
       if ((pet.drive || pet.remote) && cave.root.visible) {
         pet.node.visible = true;
-        BL.petControl.update(cave, dt, groundAt, walkable);
+        BL.petControl.update(cave, dt, ctx.ceilingAt);
       } else followPet(cave, dt, resting);
       if (pet.python) pet.python.update(dt);
       if (ctx.deckAt) boardPet(cave);
@@ -3531,8 +3538,8 @@
     const groundAt = ctx.groundAt || (() => 0);
     const walkable = ctx.walkable || (() => true);
     const npcWalkable = ctx.npcWalkable || walkable;
-    const pets = createPets(ctx, root, (c, ax, az, x, z, y, height) =>
-      shoulderClear(c, x, z) && outsideClear(ax, az, x, z, y, height, c.bodyRadius));
+    const pets = createPets(ctx, root, (c, ax, az, x, z, y, height, air) =>
+      (air || shoulderClear(c, x, z)) && outsideClear(ax, az, x, z, y, height, c.bodyRadius, false, air));
     const attachPet = pets.attach, updatePet = pets.update;
     const inBananas = ctx.inBananas || (() => false);
     const npcDestinationBlocked = ctx.npcDestinationBlocked || inBananas;
@@ -9341,18 +9348,17 @@
         ctx.onJump?.(player);
         return true;
       }
-      // One shared takeoff, even with a stowed jetpack. The rider's usual
-      // gravity, ceiling and landing also govern the companion beneath it.
-      const mount = player.pet?.mount;
-      if (mount) {
-        if (mount.t < 1 || mount.off || !grounded(player)) return false;
-        elevatePlayer(0);
-        player.jumps = 1; player.hopV = JUMP_SPEED;
-        ctx.onJump?.(player);
+      // Solo jumps move only the pet. A rider uses the usual jump counter
+      // and gravity below, leaving any jetpack or foot rockets stowed.
+      const solo = player.pet?.solo, mount = player.pet?.mount;
+      if (solo) {
+        if (solo.jumps >= 2) return false;
+        solo.jumps++; solo.hopV = JUMP_SPEED;
         return true;
       }
-      if (player.jet && !player.jetRecovering) return false;
-      if (player.traits.footRockets && !player.jet && jetpackRefills(player)) {
+      if (mount && (mount.t < 1 || mount.off)) return false;
+      if (!mount && player.jet && !player.jetRecovering) return false;
+      if (!mount && player.traits.footRockets && !player.jet && jetpackRefills(player)) {
         if (!grounded(player)) return false;
         elevatePlayer(0);
         player.jumps = 1;
