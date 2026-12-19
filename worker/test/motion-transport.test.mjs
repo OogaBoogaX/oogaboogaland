@@ -1,0 +1,316 @@
+// In-process Worker bindings. Each socket dispatches asynchronously to its opposite endpoint.
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { setTimeout as wait } from "node:timers/promises";
+import { readJsonc } from "./cloudflare-host.mjs";
+import { routesFor } from "../motion/routes.js";
+import { pack, unpack } from "../motion/envelope.js";
+const { MotionControl, MotionNode, MotionTopology, default: worker } = await import("../motion/transport.js");
+const actor = id => ({ ok: true, owner: id, id, generation: id, session: "test-connection-" + id,
+  state: "active", awaiting: false, expiresAt: Date.now() + 45000, zone: "outside" });
+const at = { x: 1, y: 0, z: 2, yaw: 0 };
+const batch = accepted => ({ ok: true, accepted });
+const until = async f => {
+  for (let n = 0; n < 100; n++) { if (f()) return; await wait(20); }
+  assert.fail("missing transport event");
+};
+
+async function network(t) {
+  const pairs = [], members = [actor(1), actor(2)], nodes = new Map(), stores = new Map(), poses = new Map();
+  const original = globalThis.Response, previous = globalThis.WebSocketPair;
+  globalThis.Response = class extends original {
+    constructor(body, options) {
+      if (options.status !== 101) { super(body, options); return; }
+      super(null);
+      Object.defineProperty(this, "status", { value: 101 });
+      this.webSocket = options.webSocket;
+    }
+  };
+  class Socket extends EventTarget {
+    readyState = 1;
+    accept() {}
+    send(data) { queueMicrotask(() => this.peer.dispatchEvent(new MessageEvent("message", { data }))); }
+    close() {
+      if (this.readyState !== 1) return;
+      this.readyState = this.peer.readyState = 3;
+      this.dispatchEvent(new Event("close"));
+      this.peer.dispatchEvent(new Event("close"));
+    }
+  }
+  globalThis.WebSocketPair = class {
+    constructor() {
+      const a = new Socket(), b = new Socket();
+      a.peer = b;
+      b.peer = a;
+      pairs.push(a);
+      return [a, b];
+    }
+  };
+  let epoch = 0;
+  const directory = {
+    revision: 1,
+    command(q) {
+      if (q.op === "revision") return { ok: true, revision: this.revision };
+      if (q.op === "snapshot") return { ok: true, epoch: ++epoch, revision: this.revision, members };
+      if (q.op === "renew") return { ok: true, moved: members[0] };
+      return { revision: this.revision, ...members.find(p => p.id === q.id && p.session === q.session) };
+    },
+    input(owner, moves) { poses.set(owner, moves); return batch(moves); },
+    baseline(owner) { return batch(structuredClone(poses.get(owner) || [])); }
+  };
+  const env = { ENVIRONMENT: "staging", MOTION_STREAMS: "1", MOVEMENT_CONTROL: directory,
+    MOTION: { getByName: name => nodes.get(name) } };
+  const control = new MotionControl({}, env);
+  const saved = new Map();
+  const topology = new MotionTopology({ id: { name: "outside" }, storage: {
+    get: k => saved.get(k), put: (k, v) => saved.set(k, v), setAlarm: at => saved.set("alarm", at)
+  } }, env);
+  env.MOTION_TOPOLOGY = { getByName: () => topology };
+  async function wake(owner) {
+    const name = "motion-" + owner;
+    const storage = stores.get(owner) || { async get(k) { return this[k]; }, async delete(k) { delete this[k]; },
+      async setAlarm(at) { this.alarm = at; }, async put(k, v) { if (typeof k === "string") this[k] = v; else Object.assign(this, k); } };
+    stores.set(owner, storage);
+    const ctx = { storage, id: { name }, blockConcurrencyWhile(f) { return this.ready = f(); } };
+    const node = new MotionNode(ctx, env);
+    await ctx.ready;
+    nodes.set(name, node);
+    return node;
+  }
+  t.after(async () => {
+    for (const node of nodes.values()) await node.abort(node.stats().epoch ?? epoch);
+    globalThis.Response = original;
+    if (previous) globalThis.WebSocketPair = previous;
+    else delete globalThis.WebSocketPair;
+  });
+  return { a: await wake(1), b: await wake(2), members, control, pairs, wake, directory, stores };
+}
+
+test("contract: a rebalanced home checks one revision across owners and still rejects stale listeners", async t => {
+  const { control, members, directory } = await network(t);
+  const { epoch } = await control.shared();
+  const read = t.mock.method(directory, "command");
+  const listeners = members.map(key => ({ key, position: at }));
+  const result = await control.pickHome(epoch, listeners);
+  assert.deepEqual(result.views.map(v => v.id), [1, 2]);
+  assert.equal(read.mock.callCount(), 1);
+  assert.equal((await control.pickHome(epoch, [listeners[0], listeners[0]])).code, "stale");
+  const late = structuredClone(listeners);
+  late[1].key.generation++;
+  assert.equal((await control.pickHome(epoch, late)).code, "stale");
+  directory.revision++;
+  assert.equal((await control.pickHome(epoch, listeners)).code, "resync");
+});
+
+test("contract: socket homes share one epoch and a delayed recovery cannot replace its successor", async t => {
+  const { control, members, directory } = await network(t);
+  for (const p of members) Object.assign(p, { home: p.id, login: "actor" + p.id, display: "player", body: "actor" + p.id });
+  const first = await Promise.all(Array.from({ length: 32 }, () => control.shared()));
+  assert.ok(first.every(x => x.ok && x.epoch === first[0].epoch));
+  assert.equal(first[0].profiles.length, 2);
+  assert.ok(!JSON.stringify(first[0]).includes(members[0].session));
+  assert.equal((await control.shared()).epoch, first[0].epoch);
+  const recovered = await control.shared(first[0].epoch);
+  assert.ok(recovered.epoch > first[0].epoch);
+  assert.equal((await control.shared(first[0].epoch)).epoch, recovered.epoch);
+  members.pop();
+  directory.revision++;
+  assert.deepEqual((await control.shared()).owners, [1]);
+  assert.deepEqual(await control.drained(2), { ok: true, active: false, incoming: 0, outgoing: 0 });
+  assert.equal((await control.drained(1)).active, true);
+});
+
+test("rule: no public upgrades, mixed audiences, repeated edges or partially installed epochs", async t => {
+  const { a, b, control, members, stores, directory } = await network(t);
+  const config = readJsonc(new URL("../../wrangler.motion.staging.jsonc", import.meta.url));
+  assert.equal(config.vars.MOTION_STREAMS, "0");
+  assert.equal(config.workers_dev, false);
+  assert.equal(worker.fetch().status, 404);
+  assert.equal((await new MotionControl({}, config.vars).sync()).code, "disabled");
+  assert.equal((await control.sync([[1, 2], [1, 2]])).code, "routes");
+  members[0].suite = { index: 2 };
+  assert.equal((await control.sync()).code, "directory");
+  delete members[0].suite;
+  const first = await control.sync();
+  assert.ok(first.ok);
+  assert.equal(b.fetch(new Request("https://motion.internal/stream", { headers: {
+    Upgrade: "websocket", "x-owner": "1", "x-epoch": String(first.epoch), "x-grant": "wrong"
+  } })).status, 404);
+  directory.baseline = () => { throw new Error("owner unreachable"); };
+  assert.equal((await control.sync()).code, "resync");
+  assert.equal(a.stats().ok, false);
+  assert.equal(b.stats().ok, false);
+  assert.equal(stores.get(1).plan, undefined);
+  assert.equal(await a.install({ epoch: first.epoch, owner: 1, retired: true }), false);
+});
+
+test("rule: a transferred actor still shares the local Room path with players on its original home", async t => {
+  const { control, members, a } = await network(t);
+  const [source, viewer] = members;
+  source.home = viewer.home = 1;
+  const { epoch } = await control.sync();
+  assert.equal((await control.input(1, epoch, [{ ...source, ...at, sequence: 1 }])).accepted, 1);
+  await until(() => a.stats().transport.replies === 1);
+  const result = await control.pickHome(epoch, [{ key: viewer, position: at, ack: 0 }]);
+  assert.deepEqual(result.views, [{ id: viewer.id, rows: [], cursor: 0 }]);
+});
+
+test("regression: a delayed identical input gets its publication receipt without a second delivery", async t => {
+  const { control, directory, members, a } = await network(t), { epoch } = await control.sync();
+  const move = { ...members[0], ...at, sequence: 9 };
+  const write = t.mock.method(directory, "input");
+  assert.equal((await control.input(1, epoch, [move])).accepted, 1);
+  await until(() => a.stats().transport.replies === 1);
+  write.mock.mockImplementationOnce(() => ({ ...batch([move]), frameWrites: 0, confirmedPriorWrite: true }));
+  const copy = await control.input(1, epoch, [{ ...move }]);
+  assert.deepEqual([copy.inputBatches, copy.frameWrites], [1, 1]);
+  assert.equal(copy.accepted, 1);
+  assert.equal(write.mock.calls[1].arguments[2], true);
+  assert.equal(a.stats().transport.batches, 1);
+  const late = patch => a.publish(epoch, batch([{ ...move, ...patch }]));
+  for (const patch of [{ session: "different" }, { generation: 2 }, { x: 7 }, { sequence: 8 }, { owner: 2 }])
+    assert.equal(late(patch).ok, false);
+  assert.equal(a.publish(epoch + 1, batch([move])).ok, false);
+  assert.equal((await control.input(1, epoch, [{ ...move, sequence: 10 }])).accepted, 1);
+  assert.equal(late({}).ok, false);
+});
+
+test("regression: losing a home reply cannot suppress the last resting pose for that listener", async t => {
+  const { control, members, a } = await network(t);
+  const [source, viewer] = members, { epoch } = await control.sync();
+  assert.equal((await control.input(1, epoch, [{ ...source, ...at, sequence: 1 }])).accepted, 1);
+  await until(() => a.stats().transport.replies === 1);
+  const request = { key: viewer, position: at, ack: 0, target: source.id };
+  const read = async () => (await control.pickHome(epoch, [request])).views[0];
+  const lost = await read(), repaired = await read();
+  assert.deepEqual(repaired.rows.map(p => p.id), [source.id]);
+  assert.ok(repaired.cursor > lost.cursor);
+  request.ack = repaired.cursor;
+  assert.deepEqual((await read()).rows, []);
+  request.ack = lost.cursor;
+  assert.equal((await read()).rows[0].sequence, 1);
+  for (const patch of [{ ack: -1 }, { target: [1, 2] }])
+    assert.equal((await control.pickHome(epoch, [{ ...request, ...patch }])).code, "stale");
+});
+
+test("contract: reconnect from a full frame, rebuild quiet views and fence the old sender on automatic transfer", async t => {
+  const { control, members, pairs, a, wake, stores, directory } = await network(t);
+  const [source, viewer] = members;
+  const { epoch } = await control.sync();
+  assert.equal(JSON.stringify(stores.get(2).plan).includes(source.session), false);
+  assert.equal((await control.input(1, epoch, [{ ...source, ...at, sequence: 1 }])).accepted, 1);
+  await until(() => a.stats().transport.replies === 1);
+  const one = { key: viewer, position: at };
+  assert.equal((await control.pickMany(epoch, [one, one])).code, "stale");
+  assert.equal((await control.pickMany(epoch, [one, { key: source, position: at }])).code, "stale");
+  assert.equal((await control.pick(epoch, viewer, at)).rows[0].id, source.id);
+  pairs[0].close();
+  await until(() => a.stats().transport.replies === 2);
+  assert.equal(a.stats().transport.baselines, 2);
+  assert.equal(a.stats().transport.reconnects, 1);
+  pairs[1].close();
+  await wake(2);
+  assert.equal((await control.pick(epoch, viewer, at)).rows[0].sequence, 1);
+  const moved = { ...source, owner: 2, generation: 3 };
+  members[0] = moved;
+  directory.revision++;
+  assert.equal((await control.pick(epoch, viewer, at)).code, "resync");
+  directory.input(2, [{ ...moved, ...at, sequence: 1 }]);
+  const { streams } = await control.renew({ owner: 1 });
+  assert.ok(streams.ok);
+  assert.equal(stores.get(1).plan, undefined);
+  assert.equal((await control.pick(epoch, source, at)).code, "stale");
+  assert.equal((await control.pick(streams.epoch, viewer, at)).rows[0].generation, 3);
+  assert.equal(a.publish(epoch, batch([])).code, "resync");
+});
+
+test("rule: every size through 64 owners has one authorized path per pair in at most two hops", () => {
+  for (let n = 1; n <= 64; n++) {
+    const owners = Array.from({ length: n }, (_, i) => 64 - i);
+    const routes = routesFor(owners, null);
+    for (const [id, r] of routes) {
+      assert.ok(r.outgoing.length <= 8 && r.incoming.length <= 8);
+      const seen = new Set([id]);
+      for (const edge of r.incoming) for (const source of edge.sources) {
+        assert.ok(!seen.has(source));
+        seen.add(source);
+        const via = routes.get(edge.owner);
+        assert.ok(via.outgoing.some(p => p.owner === id && p.grant === edge.grant && p.sources.includes(source)));
+        if (source !== via.owner) assert.ok(via.incoming.some(p => p.owner === source && p.sources.includes(source)));
+      }
+      assert.deepEqual(seen, new Set(owners));
+    }
+  }
+  const narrow = routesFor([1, 2, 3], [[1, 2], [2, 3]]);
+  assert.deepEqual(narrow.get(3).incoming[0].sources, [2]);
+});
+
+test("rule: reject malformed envelopes, duplicate origins and stale grants before routing", () => {
+  const packet = id => {
+    const view = new DataView(new ArrayBuffer(16));
+    view.setUint8(0, 1);
+    view.setUint8(1, id);
+    view.setFloat64(4, 7, true);
+    return view.buffer;
+  };
+  const a = packet(32), b = packet(1), both = pack([a, b]);
+  assert.equal(pack([a]), a);
+  assert.deepEqual(unpack(both, [1, 32], 7).map(p => p.origin), [32, 1]);
+  assert.equal(unpack(both, [2, 32], 7), null);
+  assert.equal(unpack(both, [1, 32], 8), null);
+  assert.equal(unpack(pack([a, a]), [1, 32], 7), null);
+  const high = packet(64);
+  assert.deepEqual(unpack(pack([a, high]), [32, 64], 7).map(p => p.origin), [32, 64]);
+  assert.equal(unpack(pack([high, high]), [32, 64], 7), null);
+  assert.equal(unpack(both.slice(0, -1), [1, 32], 7), null);
+  assert.throws(() => pack(Array(9).fill(a)), RangeError);
+});
+
+for (const size of [32, 64]) test("contract: multiplex " + size + " origins, reconnect shared edges and deliver a final pose through the relay", async t => {
+  const { a, b, wake, members, control, pairs } = await network(t);
+  const nodes = [a, b];
+  for (let i = 3; i <= size; i++) {
+    members.push(actor(i));
+    nodes.push(await wake(i));
+  }
+  const { epoch } = await control.sync();
+  for (const key of members) await control.input(key.owner, epoch, [{ ...key, ...at, sequence: 1 }]);
+  await until(() => nodes.every(node => node.stats().receivedBatches === size - 1));
+  const total = key => nodes.reduce((sum, node) => sum + node.stats().transport[key], 0);
+  const physical = nodes.reduce((sum, node) => sum + node.stats().receivedMessages, 0);
+  assert.equal(total("batches"), size * (size - 1));
+  assert.equal(total("messages"), physical);
+  assert.ok(physical < total("batches"));
+  await until(() => total("replies") === physical);
+  assert.ok(pairs.length <= size * Math.ceil(Math.sqrt(size)));
+  for (const key of members) {
+    const { rows } = await control.pick(epoch, key, at);
+    assert.equal(rows.length, size - 1);
+    assert.equal(new Set(rows.map(p => p.id)).size, size - 1);
+    assert.ok(rows.every(p => p.id !== key.id && !p.session));
+  }
+  const first = pairs.length;
+  for (const socket of pairs.slice()) socket.close();
+  await until(() => pairs.length === first * 2 && nodes.every(node => node.stats().receivedBatches >= 2 * (size - 1)));
+  await control.input(1, epoch, [{ ...members[0], ...at, sequence: 2 }]);
+  await until(() => nodes.slice(1).every(node => node.stats().receivedBatches >= 2 * (size - 1) + 1));
+  for (const key of members.slice(1)) {
+    const { rows } = await control.pick(epoch, key, at);
+    assert.equal(rows[0].sequence, 2);
+  }
+});
+
+test("regression: a refused installation leaves the node on the epoch it is serving", async t => {
+  const { a, control } = await network(t);
+  const first = await control.sync();
+  assert.ok(first.ok);
+  assert.deepEqual([a.stats().ok, a.stats().epoch], [true, first.epoch]);
+  // A later epoch whose plan has already lapsed, or carries no usable expiry, is refused.
+  for (const expiresAt of [Date.now() - 1, undefined]) {
+    assert.equal(await a.install({ epoch: first.epoch + 1, owner: 1, expiresAt }), false);
+    assert.deepEqual([a.stats().ok, a.stats().epoch], [true, first.epoch]);
+  }
+  // Kept behaviour: a retirement the node accepts still stops it.
+  assert.equal(await a.install({ epoch: first.epoch + 1, owner: 1, retired: true }), true);
+  assert.equal(a.stats().ok, false);
+});

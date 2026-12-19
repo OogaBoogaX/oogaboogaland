@@ -1,0 +1,477 @@
+// Private staging transport. Only the named service reads movement assignments. No public upgrade.
+// The source and destination get an identical, ordered epoch and a distinct server-generated link grant.
+import { multiplayerRuntime } from "../src/multiplayer-runtime.js";
+import { DurableObject, WorkerEntrypoint } from "cloudflare:workers";
+import { outsideDestination, outsideSender } from "../src/outside-motion.js";
+import { MAX_OWNERS } from "../src/motion-batches.js";
+import { channel } from "./channel.js";
+import { unpack } from "./envelope.js";
+import { routesFor } from "./routes.js";
+
+function grants(route) {
+  const map = new Map();
+  for (const edge of route.incoming) for (const id of edge.sources) map.set(id, edge.grant);
+  return map;
+}
+
+const active = env => multiplayerRuntime(env) && env.MOTION_STREAMS === "1" && !!env.MOTION;
+const valid = owner => Number.isInteger(owner) && owner >= 1 && owner <= MAX_OWNERS;
+const home = n => valid(n) && n <= 32;
+const name = owner => "motion-" + owner;
+const peer = (env, id) => env.MOTION.getByName(name(id));
+const refuse = code => ({ ok: false, code });
+const no = () => new Response("Not found", { status: 404 });
+export default { fetch: no };
+
+// These RPCs carry value records exclusively. Release the result wrapper
+// before retaining or forwarding the data. Never use this for a WebSocket.
+async function record(call) {
+  const result = await call;
+  result?.[Symbol.dispose]?.();
+  return result;
+}
+
+async function installGraph(env, snapshot, edges, retired, rotation) {
+  const { epoch, revision, members } = snapshot;
+  if (!Number.isSafeInteger(revision) || revision < 1) return refuse("directory");
+  const owners = new Set();
+  for (const p of members) {
+    if (!valid(p.owner) || p.suite != null || p.pokerVoice != null || p.zone !== "outside" ||
+        p.state !== "active" || p.awaiting !== false || !(p.expiresAt > Date.now())) return refuse("directory");
+    owners.add(p.owner);
+  }
+  const ordered = [...owners].sort((a, b) => a - b);
+  // Re-index after an exhausted link so two-hop streams can use different intermediaries.
+  if (rotation && ordered.length > 9) ordered.push(...ordered.splice(0, rotation % ordered.length));
+  const routes = routesFor(ordered, edges);
+  if (!routes) return refuse("routes");
+  const jobs = [];
+  for (const owner of new Set(retired)) if (!routes.has(owner))
+    jobs.push(peer(env, owner).install({ owner, epoch, retired: true }));
+  for (const route of routes.values()) {
+    // Only the local owner authenticates a listener. Bind neighbours to the directed
+    // grant instead of copying their private connection credentials across owners.
+    const sources = grants(route);
+    const group = members.filter(p => p.owner === route.owner || sources.has(p.owner)).map(p => ({
+      id: p.id, generation: p.generation, session: sources.get(p.owner) ?? p.session, owner: p.owner, state: p.state,
+      home: home(p.home) ? p.home : 0,
+      zone: p.zone, awaiting: p.awaiting, expiresAt: p.expiresAt
+    }));
+    const expiresAt = Math.min(...group.map(p => p.expiresAt));
+    const homes = [...new Set(members.filter(p => p.owner === route.owner && home(p.home)).map(p => p.home))];
+    jobs.push(peer(env, route.owner).install({ ...route, homes, epoch, revision, members: group, expiresAt, ok: true }));
+  }
+  const installed = await Promise.allSettled(jobs);
+  const abort = async () => {
+    await Promise.allSettled([...routes.keys()].map(async id => peer(env, id).abort(epoch)));
+    return refuse("resync");
+  };
+  if (installed.some(r => r.status !== "fulfilled" || r.value !== true)) return abort();
+  const seeded = await Promise.allSettled([...routes.keys()].map(async owner =>
+    record(peer(env, owner).publish(epoch, await record(env.MOVEMENT_CONTROL.baseline(owner))))));
+  if (seeded.some(r => r.status !== "fulfilled" || !r.value.ok)) return abort();
+  return { ok: true, epoch, owners: [...routes.keys()],
+    expiresAt: members.length ? Math.min(...members.map(p => p.expiresAt)) : null };
+}
+
+// Socket homes must share one committed graph. Independent sync calls would
+// continually supersede each other. Only changes and failed epochs rebuild links.
+export class MotionTopology extends DurableObject {
+  #current;
+  #running;
+  #rotation = 0;
+
+  alarm() {
+    if (this.#current?.expiresAt > Date.now()) return this.ctx.storage.setAlarm(this.#current.expiresAt);
+    this.#current = null;
+  }
+
+  async shared(failed, retired) {
+    if (!active(this.env) || this.ctx.id.name !== "outside" || !this.env.MOVEMENT_CONTROL) return refuse("disabled");
+    // Join an installation in progress. No new permission can come from an
+    // old snapshot: the directory revision is checked again on each group read.
+    if (this.#running) return this.#running;
+    this.#running = this.#refresh(failed, retired);
+    try { return await this.#running; }
+    finally { this.#running = null; }
+  }
+
+  async #refresh(failed, retired) {
+    // Coalesce joins and exits spanning several socket homes before minting
+    // another epoch. No previous graph can pass a mismatched revision.
+    await new Promise(resolve => setTimeout(resolve, 80));
+    const snapshot = await record(this.env.MOVEMENT_CONTROL.command({ op: "snapshot" }));
+    if (!snapshot.ok || !Array.isArray(snapshot.members)) return refuse("directory");
+    const prior = this.#current;
+    if (prior && prior.epoch !== failed && prior.revision === snapshot.revision &&
+        prior.expiresAt > Date.now() + 5000) return prior;
+    if (prior && prior.epoch === failed && prior.revision === snapshot.revision) this.#rotation++;
+    const previous = await this.ctx.storage.get("owners") || [];
+    const result = await installGraph(this.env, snapshot, null, [...previous, ...retired], this.#rotation);
+    if (!result.ok) { this.#current = null; return result; }
+    // Persist only the list of nodes to retire after a cold start. No member
+    // profile, credential, grant or plan is stored at the coordinator.
+    await this.ctx.storage.put("owners", result.owners);
+    if (result.expiresAt) await this.ctx.storage.setAlarm(result.expiresAt);
+    result.revision = snapshot.revision;
+    result.profiles = snapshot.members.filter(p => home(p.home)).map(p => ({
+      id: p.id, generation: p.generation, owner: p.owner, home: p.home,
+      login: p.login, display: p.display, body: p.body
+    }));
+    this.#current = result;
+    return result;
+  }
+}
+
+export class MotionControl extends WorkerEntrypoint {
+  shared(failed = 0, retired = []) {
+    if (!active(this.env) || !this.env.MOTION_TOPOLOGY) return refuse("disabled");
+    if (!Number.isSafeInteger(failed) || failed < 0 || !Array.isArray(retired) ||
+        retired.length > MAX_OWNERS || !retired.every(valid)) return refuse("routes");
+    return record(this.env.MOTION_TOPOLOGY.getByName("outside").shared(failed, retired));
+  }
+
+  drained(owner) {
+    if (!active(this.env) || !valid(owner)) return refuse("disabled");
+    return record(peer(this.env, owner).drained());
+  }
+
+  // Authorize directed links on the trusted control path. Supply retiring owners so they
+  // are invalidated even when the new snapshot no longer contains their last member.
+  async sync(edges = null, retired = []) {
+    if (!active(this.env) || !this.env.MOVEMENT_CONTROL) return refuse("disabled");
+    if (edges !== null && (!Array.isArray(edges) || edges.length > 256) || !Array.isArray(retired) ||
+        retired.length > MAX_OWNERS || !retired.every(valid)) return refuse("routes");
+    const snapshot = await record(this.env.MOVEMENT_CONTROL.command({ op: "snapshot" }));
+    if (!snapshot.ok || !Array.isArray(snapshot.members)) return refuse("directory");
+    return installGraph(this.env, snapshot, edges, retired, 0);
+  }
+
+  // Keep the committed assignment even if network installation failed. The trusted
+  // caller retries sync, never the move, and stops using the previous epoch.
+  async renew(heartbeat) {
+    if (!active(this.env) || !this.env.MOVEMENT_CONTROL || !valid(heartbeat?.owner)) return refuse("disabled");
+    const result = await record(this.env.MOVEMENT_CONTROL.command({ ...heartbeat, op: "renew" }));
+    if (result.recover) return { ...result, streams: refuse("recover") };
+    if (!result.moved) return result;
+    const streams = await this.sync(null, [heartbeat.owner]).catch(() => refuse("resync"));
+    return { ...result, streams };
+  }
+
+  async input(owner, epoch, moves) {
+    if (!active(this.env) || !valid(owner) || !this.env.MOVEMENT_CONTROL) return refuse("disabled");
+    const batch = await record(this.env.MOVEMENT_CONTROL.input(owner, moves, true));
+    if (!batch.ok) return refuse("input");
+    const result = await record(peer(this.env, owner).publish(epoch, batch));
+    // The authority can commit even if delivery needs a new graph.
+    // The home consumes only the winning receipt. A matching durable frame
+    // confirms the original write even when its reply is still in flight.
+    const frameWrites = batch.confirmedPriorWrite && batch.frameWrites === 0 ? 1 : batch.frameWrites;
+    return { ...result, inputBatches: batch.accepted.length ? 1 : 0, frameWrites };
+  }
+
+  async pick(epoch, key, position) {
+    const result = await this.pickMany(epoch, [{ key, position }]);
+    return result.ok ? { ok: true, rows: result.views[0].rows } : result;
+  }
+
+  // One membership revision check per listener group. The plan authenticates every
+  // key locally, and can never outlive even the shortest assignment in the group.
+  async pickMany(epoch, listeners) {
+    if (!Array.isArray(listeners) || !listeners.length || listeners.length > 32) return refuse("listeners");
+    const key = listeners[0]?.key;
+    if (!active(this.env) || !valid(key?.owner) || !this.env.MOVEMENT_CONTROL) return refuse("disabled");
+    const a = await record(this.env.MOVEMENT_CONTROL.command({ op: "read", id: key.id, session: key.session }));
+    if (!a.ok || a.owner !== key.owner || a.generation !== key.generation || a.state !== "active" || a.awaiting)
+      return refuse("stale");
+    return record(peer(this.env, key.owner).pickMany(epoch, listeners, a.revision));
+  }
+
+  // A socket home may now contain listeners from every movement owner. Read
+  // the revision only once for the entire home. Each recipient node still
+  // authenticates its own listeners and enforces the earliest lease deadline.
+  async pickHome(epoch, listeners) {
+    if (!active(this.env) || !this.env.MOVEMENT_CONTROL) return refuse("disabled");
+    if (!Array.isArray(listeners) || !listeners.length || listeners.length > 32) return refuse("listeners");
+    const groups = new Map(), ids = new Set();
+    for (const item of listeners) {
+      const key = item?.key;
+      if (!valid(key?.owner) || ids.has(key.id)) return refuse("stale");
+      ids.add(key.id);
+      if (!groups.has(key.owner)) groups.set(key.owner, []);
+      groups.get(key.owner).push(item);
+    }
+    const r = await record(this.env.MOVEMENT_CONTROL.command({ op: "revision" }));
+    if (!r.ok || !Number.isSafeInteger(r.revision) || r.revision < 1) return refuse("directory");
+    const parts = await Promise.all([...groups].map(([owner, group]) =>
+      record(peer(this.env, owner).pickMany(epoch, group, r.revision))));
+    const failed = parts.find(p => !p.ok);
+    return failed || { ok: true, views: parts.flatMap(p => p.views) };
+  }
+
+  stats(owner) {
+    if (!active(this.env) || !valid(owner)) return refuse("disabled");
+    return record(peer(this.env, owner).stats());
+  }
+}
+
+export class MotionNode extends DurableObject {
+  #plan;
+  #view;
+  #incoming = new Map();
+  #outgoing = new Map();
+  #forward = new Map();
+  #local;
+  // At most one receipt per installed local member. The first copy can arrive
+  // after a second one has already published this exact committed frame.
+  #published = new Map();
+  #received = 0;
+  #messages = 0;
+  #nextWake = 0;
+  #wakeTimer = null;
+
+  // Only wake subscribed island sockets when fresh movement arrives. Hints
+  // carry no identities or poses, and cannot grant a listener access.
+  #wake() {
+    if (!this.env.ISLAND_ROOMS || !this.#plan?.homes?.length || this.#wakeTimer !== null) return;
+    const wait = this.#nextWake - Date.now();
+    if (wait > 0) {
+      // A final background change arriving near the end of the throttled
+      // interval can be due after the current home polling window ends.
+      this.#wakeTimer = setTimeout(() => {
+        this.#wakeTimer = null;
+        if (this.#plan?.expiresAt > Date.now()) this.#wake();
+      }, wait);
+      return;
+    }
+    this.#nextWake = Date.now() + 800;
+    for (const home of this.#plan.homes) {
+      const stub = this.env.ISLAND_ROOMS.getByName("island:" + home);
+      this.ctx.waitUntil(stub.motionReady(this.#plan.epoch).catch(() => {}));
+    }
+  }
+
+  constructor(ctx, env) {
+    super(ctx, env);
+    ctx.blockConcurrencyWhile(async () => {
+      const saved = await ctx.storage.get("plan");
+      if (!saved) return;
+      if (!active(env) || !saved.revision || saved.expiresAt <= Date.now() ||
+          [...saved.incoming, ...saved.outgoing].some(p => !p.sources)) await ctx.storage.delete("plan");
+      else {
+        this.#activate(saved);
+        // Only the plan survives eviction. Rebuild from authoritative absolute positions,
+        // including stationary neighbours, before admitting the first read or socket.
+        try {
+          const origins = grants(saved);
+          await Promise.all([saved.owner, ...origins.keys()].map(async owner => {
+            const batch = await record(env.MOVEMENT_CONTROL.baseline(owner));
+            if (!batch.ok || !this.#live(saved.epoch)) throw new Error("Missing baseline");
+            if (owner === saved.owner) {
+              if (!this.publish(saved.epoch, batch).ok) throw new Error("Stale local owner");
+              return;
+            }
+            const grant = origins.get(owner);
+            for (const pose of batch.accepted) pose.session = grant;
+            const replay = this.#loopback(saved, owner);
+            const now = Date.now();
+            if (replay.offer(batch, now) !== batch.accepted.length) throw new Error("Stale neighbour");
+            replay.tick(now);
+            replay.close();
+            this.#view.restart(owner);
+            this.#relay(owner, grant);
+          }));
+        } catch {
+          this.#stop();
+          await ctx.storage.delete("plan");
+        }
+      }
+    });
+  }
+
+  #live(epoch) {
+    return active(this.env) && !!this.#plan && this.#plan.epoch === epoch && this.#plan.expiresAt > Date.now();
+  }
+
+  #stop() {
+    clearTimeout(this.#wakeTimer);
+    this.#wakeTimer = null;
+    this.#plan = null;
+    for (const link of this.#outgoing.values()) link.stop();
+    this.#outgoing.clear();
+    this.#forward.clear();
+    for (const ws of this.#incoming.values()) ws.close(1000, "replaced");
+    this.#incoming.clear();
+    this.#published.clear();
+    this.#local?.close();
+    this.#view?.close();
+  }
+
+  #loopback(plan, owner) {
+    const source = outsideSender(plan, owner, () => ({
+      enqueue: bytes => source.reply(this.#view.receive(owner, bytes, Date.now()), Date.now()),
+      close() {}
+    }));
+    return source;
+  }
+
+  #relay(origin, grant) {
+    const links = this.#forward.get(origin);
+    if (!links) return;
+    // Re-encode only validated poses. Never relay a packet, listener priority,
+    // grant or connection credential as data. Senders coalesce by sequence.
+    const accepted = [];
+    for (const p of this.#view.changed(origin)) accepted.push({ ...p, session: grant });
+    if (!accepted.length) return;
+    const batch = { ok: true, accepted };
+    for (const link of links) link.offer(origin, batch);
+  }
+
+  #activate(plan) {
+    const { owner, outgoing, epoch } = plan;
+    this.#view = outsideDestination(plan, owner, [owner, ...grants(plan).keys()]);
+    this.#local = this.#loopback(plan, owner);
+    for (const p of outgoing) {
+      const connect = () => peer(this.env, p.owner).fetch(new Request("https://motion.internal/stream", { headers: {
+        Upgrade: "websocket", "x-owner": String(owner), "x-epoch": String(epoch), "x-grant": p.grant
+      } }));
+      const link = channel(plan, p.sources, connect);
+      this.#outgoing.set(p.owner, link);
+      for (const id of p.sources) {
+        if (!this.#forward.has(id)) this.#forward.set(id, []);
+        this.#forward.get(id).push(link);
+      }
+    }
+    this.#received = 0;
+    this.#messages = 0;
+    this.#nextWake = 0;
+    this.#plan = plan;
+  }
+
+  async install(plan) {
+    if (!active(this.env) || !valid(plan.owner) || this.ctx.id.name !== name(plan.owner) ||
+        !Number.isSafeInteger(plan.epoch) || plan.epoch < 1) return false;
+    return this.ctx.blockConcurrencyWhile(async () => {
+      const storage = this.ctx.storage;
+      if ((await storage.get("epoch") || 0) >= plan.epoch) return false;
+      // Refuse before touching the working plan. A refused installation must
+      // not stop the epoch this node is still serving.
+      if (!plan.retired && (!Number.isSafeInteger(plan.expiresAt) || plan.expiresAt <= Date.now())) return false;
+      this.#stop();
+      if (plan.retired) {
+        await storage.delete("plan");
+        await storage.put("epoch", plan.epoch);
+        return true;
+      }
+      this.#activate(plan);
+      await storage.setAlarm(plan.expiresAt);
+      await storage.put({ epoch: plan.epoch, plan });
+      return true;
+    });
+  }
+
+  async abort(epoch) {
+    if (this.#plan?.epoch !== epoch) return;
+    this.#stop();
+    await this.ctx.storage.delete("plan");
+  }
+
+  fetch(request) {
+    const owner = Number(request.headers.get("x-owner")), epoch = Number(request.headers.get("x-epoch"));
+    if (!this.#live(epoch) || request.headers.get("Upgrade")?.toLowerCase() !== "websocket") return no();
+    const edge = this.#plan.incoming.find(p => p.owner === owner && p.grant === request.headers.get("x-grant"));
+    if (!edge) return no();
+    const [client, server] = Object.values(new WebSocketPair());
+    this.#incoming.get(owner)?.close(1000, "superseded");
+    this.#incoming.set(owner, server);
+    for (const id of edge.sources) this.#view.restart(id);
+    const forget = () => { if (this.#incoming.get(owner) === server) this.#incoming.delete(owner); };
+    server.binaryType = "arraybuffer";
+    server.addEventListener("close", forget);
+    server.addEventListener("error", forget);
+    server.addEventListener("message", event => {
+      if (this.#incoming.get(owner) !== server || !this.#live(epoch)) return server.close(1008, "stale");
+      const packets = unpack(event.data, edge.sources, epoch);
+      if (!packets) return server.close(1008, "source");
+      const replies = [], now = Date.now();
+      for (const { origin, data } of packets) {
+        const reply = this.#view.receive(origin, data, now);
+        if (!reply) return server.close(1008, "invalid");
+        replies.push(reply);
+        if (!reply.baseline && this.#view.changed(origin).length) {
+          this.#relay(origin, edge.grant);
+          this.#wake();
+        }
+      }
+      this.#received += packets.length;
+      this.#messages++;
+      server.send(JSON.stringify(replies.length === 1 ? replies[0] : replies));
+    });
+    server.accept();
+    return new Response(null, { status: 101, webSocket: client });
+  }
+
+  publish(epoch, batch) {
+    if (!this.#live(epoch) || !batch?.ok || !Array.isArray(batch.accepted) || batch.accepted.length > 32) return refuse("resync");
+    const at = Date.now();
+    if (batch.accepted.length && batch.accepted.every(p => {
+      const prev = this.#published.get(p.id);
+      return prev && prev.session === p.session && prev.generation === p.generation &&
+        prev.owner === p.owner && prev.zone === p.zone && prev.sequence === p.sequence &&
+        prev.x === p.x && prev.y === p.y && prev.z === p.z && prev.yaw === p.yaw;
+    })) {
+      for (const link of this.#outgoing.values()) if (link.closed) return refuse("resync");
+      return { ok: true, accepted: batch.accepted.length };
+    }
+    if (this.#local.offer(batch, at) !== batch.accepted.length) return refuse("resync");
+    this.#local.tick(at);
+    for (const link of this.#outgoing.values()) if (link.closed) return refuse("resync");
+    for (const link of this.#forward.get(this.#plan.owner) || []) link.offer(this.#plan.owner, batch);
+    if (batch.accepted.length) this.#wake();
+    for (const p of batch.accepted) this.#published.set(p.id, p);
+    return { ok: true, accepted: batch.accepted.length };
+  }
+
+  pickMany(epoch, listeners, revision) {
+    if (!this.#live(epoch) || this.#plan.revision !== revision) return refuse("resync");
+    for (const link of this.#outgoing.values()) if (link.closed) return refuse("resync");
+    const seen = new Set();
+    for (const item of listeners) {
+      const key = item?.key, p = item?.position;
+      if (!this.#view.allows(key) || seen.has(key.id) || !Number.isFinite(p?.x) ||
+          !Number.isFinite(p.y) || !Number.isFinite(p.z) ||
+          item.ack !== undefined && (!Number.isSafeInteger(item.ack) || item.ack < 0) ||
+          item.target !== undefined && (!Number.isSafeInteger(item.target) || item.target < 1)) return refuse("stale");
+      seen.add(key.id);
+    }
+    const now = Date.now();
+    this.#local.tick(now);
+    const views = listeners.map(({ key, position, target, ack }) => {
+      const rows = this.#view.pick(key, now, position, target, ack);
+      return { id: key.id, rows, cursor: this.#view.cursor(key) };
+    });
+    return { ok: true, views };
+  }
+
+  drained() {
+    let outgoing = 0;
+    for (const link of this.#outgoing.values()) if (link.connected) outgoing++;
+    return { ok: true, active: !!this.#plan && this.#live(this.#plan.epoch), incoming: this.#incoming.size, outgoing };
+  }
+
+  stats() {
+    if (!this.#plan || !this.#live(this.#plan.epoch)) return refuse("resync");
+    const transport = { opens: 0, messages: 0, batches: 0, bytes: 0, replies: 0, failures: 0, baselines: 0, reconnects: 0 };
+    for (const link of this.#outgoing.values()) {
+      const s = link.stats();
+      for (const key of Object.keys(transport)) transport[key] += s[key];
+    }
+    return { ok: true, transport, receivedBatches: this.#received, receivedMessages: this.#messages, epoch: this.#plan.epoch };
+  }
+
+  async alarm() {
+    if (this.#plan && this.#live(this.#plan.epoch)) return this.ctx.storage.setAlarm(this.#plan.expiresAt);
+    this.#stop();
+    await this.ctx.storage.delete("plan");
+  }
+}

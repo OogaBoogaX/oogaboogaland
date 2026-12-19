@@ -1,5 +1,31 @@
 # Networking inventory
 
+### Enlarged staging destinations
+
+The opt-in venue capacity in the combined checkout selects `venue-motion.js`.
+The venue still owns the games and admission. It groups poses by private
+suite and generation. A public audience entirely within the near radius
+with no table interests shares one rotating cursor and one encoding per
+tick. A single failed socket gets a private roster repair. This path
+uses the welcome baseline from #1500, excludes incomplete crossings and
+falls back to independent delivery when the crowd spreads out. Each socket
+receives at most one absolute state frame per snapshot with at most 96
+changed bodies.
+Up to 32 rows favor nearby walkers and table peers. Remaining slots rotate
+through the audience, including a dense pile of walkers in the same spot.
+Far casino walkers wait at least three ticks between steps. A seated player
+at an unrelated table only sends a changed spot. A listener moving closer
+can receive the latest animation even if that actor has since stopped.
+
+The last successful send controls each cursor. A failed write gets one
+scheduled retry, and an outstanding final step keeps the flush awake.
+Disconnect releases slot state. Socket replacement, audience change and
+Room wake rebuild from absolute poses. At 1,000 live sockets the delivery
+arrays use about 12 MB in total. The Inspector counters count ticks,
+successful recipient frames, pose rows, deferred row opportunities, wire
+bytes and failed sends since wake. No new pose history goes to storage.
+These budgets need calibration before enabling any larger venue.
+
 What the OBL-Audio prototype (`rules-without-rulers/OBL-Audio`, branch `lab`) already proves, and what this repository has to change to host live players. Line numbers are from the prototype's `lab` branch as of 2026-09-26 and will drift; the file names will not.
 
 ## The prototype
@@ -80,3 +106,214 @@ An `HTMLAudioElement` looping `audio/campfire.wav` (from `scripts/fetch-audio.sh
 - Local possession goes through `pilot.possess` → `crew.control`, which refuses unless the Ooga is working, chilling or sleeping and built in the active roster (`crew.js` ~4734); a non-contributor needs its own body from the pool.
 - The hub has no sound gate; only `weather.js` checks `navigator.userActivation`. The pile loop and voice need an "Enable sound" control.
 - `net.js` is started by `director.js` behind `nosim` and `net=0`, as the other feeds are, so the suite stays offline.
+
+## Cross-owner motion prototype (#1486)
+
+`worker/src/motion-batches.js` and `worker/src/motion-interest.js` are isolated
+Worker modules. The island still uses its current JSON snapshots. No new connection,
+storage, deployment, client flag, identity or private data stream is enabled.
+
+- A trusted control snapshot gives an authorized destination group a unique positive
+  safe-integer epoch and at most 1,000 grants. Each actor has a positive safe-integer
+  ID and generation, owner 1–64, private session string, zone, frame, explicit suite
+  (null for public) and admission decision. Group only listeners with identical
+  access and seat filters. Intersect those grants with `seenTogether`, matching
+  frames and `pokerSuites.together` **before** assigning slots in ascending ID order.
+  A different frame needs an explicit coordinate transform before admission.
+- Close each old publisher and view, discard cached poses and rotate the epoch before
+  changing ownership, session, audience, zone, frame, suite, seat or grant. Rebuild on
+  wake or restart. Session strings stay private to the owner. The receiver can resolve
+  aliases from the approved ID and generation map alone. Authenticate both directions
+  and bind the epoch and owner out of band. Never reuse an epoch for a different map.
+- Version 1 is little endian. Its 16-byte header holds version and owner (one byte each),
+  row count (two), epoch (eight, exact integer in binary64) and serial (four, high bit
+  marks a full baseline). Each 21-byte row holds slot (two), nonnegative sequence
+  (eight, binary64), signed x/y/z millimetres (three each) and heading (signed two,
+  ±32767 for ±π). Maximum error is 0.5 mm per axis and π/65534 radians. Reject wrong
+  versions, invalid bounds, duplicate slots and stale revisions before committing rows.
+- Queue only the newest pose per slot. Flush on the caller's schedule, test 50–100 ms
+  first. The first batch and the first change after two seconds without a baseline
+  carry all available poses. On a gap request a baseline. Return cumulative
+  acknowledgements. Schedule `repairAt` even when motion stops so a lost last step
+  recovers. Three unacknowledged repairs at 250 ms intervals close the publisher on
+  the next timeout. Reauthorize with backoff on reconnect. Close idle transports.
+- Call `pick` for listener or movement changes and at the returned view's `due` tick.
+  The 30 Hz timebase expresses 15/10/5/2/1 Hz for the first 12, next 20, 40, 60
+  and remaining bodies across **all** owners. Prioritize eligible targets and active
+  table peers, slightly favor existing tiers, and preserve the Room's held chair
+  filter and distant walker reduction. Serialize the borrowed rows immediately.
+  A quiet stream has no repair or pending movement after acknowledgement and delivery.
+- Keep admission, handoff, appearance, equipment, seats, grabs, damage, rest and other
+  reliable actions on an ordered control path. No such action is carried by a
+  supersedable motion row. Unsupported versions stay on the established transport.
+
+Local checks use `npm run build:worker-data` followed by
+`node --test worker/test/{motion-batches,outside-motion,motion-transport}.test.mjs`.
+They exercise an in-process stream and paired socket endpoints.
+The combined profile exercises the connection lifecycle locally. Device
+quality, live failure recovery, billing and deployed throughput remain open.
+
+### Local comparison
+
+`node scripts/motion-comparison.mjs` drives two seconds of synthetic motion at 10 Hz
+for 16, 32, 48, 64, 80, 100 and 200 players with seed 1486. The packed audience
+sees every owner. In the dispersed fixture each cell sees itself and immediate
+neighbours. The harness sends and decodes each owner batch once per destination.
+Listeners share decoded poses with separate delivery cursors. `streams` includes local
+samples. `remote` counts only distinct source-to-destination movement batches.
+The JSON comparison uses the position-only shape of `Room.stateOf` on the same
+records. It excludes reliable state, authentication and transport headers.
+
+`selectedRows` counts deliveries during movement. `finalRows` counts remaining
+changes after stopping. `full15HzRows` is the theoretical full-rate delivery count.
+`localCpuMs` covers the whole Node simulation, including ranking,
+setup and validation. It cannot predict Durable Object CPU. The hop model assumes
+one acknowledgement per batch, carried in the RPC response or as another incoming
+stream message at the planning 20:1 ratio. The ideal relay figure assumes one
+ingress and one aggregated egress per owner per tick when compatible audiences
+permit it. The direct route uses a local link. The ideal relay remains a projection.
+
+### Trusted outside delivery
+
+`worker/src/outside-motion.js` takes the #1485 directory snapshot. Supply only authorized
+outside neighbours to `outsideDestination`. A listener must match its current private
+session and owner generation. Never return this control snapshot to a browser. Close all
+old senders and views before installing a higher epoch on transfer, revocation, or any
+membership change. A snapshot expires at its earliest member deadline. A missing grant,
+private seat, suite or another zone cannot participate in a shared outside stream.
+
+One `outsideSender` per required source and destination accepts the batch returned from
+the source owner's private input handler. Its transport opens on the first changed pose.
+Pump `tick(now)` with server milliseconds. Only a synchronous `enqueue(bytes)` result of
+`true` accepts a batch. The adapter owns transport accounting. Page sockets still use
+`Room.send`. On backpressure, drop the link, retain the newest poses and resend a baseline
+with bounded backoff. Deliver acknowledgements separately to `reply`. After two quiet
+seconds the next tick closes the link. The next update starts from a full baseline.
+On repair exhaustion rebuild from a new directory snapshot and the latest source positions.
+
+### Private WebSockets
+
+`wrangler.motion.staging.jsonc` leaves `MOTION_STREAMS` disabled. The public handler
+returns 404. Only a trusted staging service can use the named `MotionControl` entrypoint
+with the #1485 movement pilot. The combined staging profile connects numbered
+island Rooms over private bindings. Clients continue to use their Room socket.
+
+1. Call `sync()` after a batch of admissions. The automatic outside graph supports
+   up to 64 occupied movement owners, independently of the 32 socket homes.
+   Up to nine use direct links. Above nine, each owner opens at most eight
+   outgoing links and accepts at most eight incoming links. A shared edge can
+   relay nine origins, split over two messages at the eight-record wire limit. For a narrower
+   authorized graph use `sync([[source, destination], ...], retiredOwners)`.
+   Supply vacated owners for immediate retirement. Oversized graphs fail explicitly.
+   Do not use sparse edges to hide a member of the same crowd.
+2. Install the returned epoch only after success. Every directed edge gets a fresh
+   random grant. Partial installation aborts that epoch without closing newer ones.
+   Seeding from the owner baselines schedules delivery asynchronously. A successful
+   sync does not imply the first remote frame has arrived.
+3. Submit authenticated poses via `input(owner, epoch, moves)`. Only movement owner
+   acceptances feed the private links. A pending input and its identical copy
+   share the same durable frame. Within the same live epoch a node confirms an
+   exact repeat of its last published poses without another fanout. A changed
+   session, generation, coordinate or sequence cannot use that receipt.
+   Each source pumps at 50 ms while active.
+   Four failed upgrades exhaust a link. A replacement socket needs a full frame
+   and cannot roll back a slot sequence. On wake each node rebuilds quiet poses from
+   private owner baselines. `stats(owner)` gives per-epoch, in-memory link counts.
+4. Use `pickMany(epoch, [{key, position}, ...])` for up to 32 distinct listeners
+   on one owner. One directory revision read fences the group. Check each session
+   and generation against the installed plan before advancing any cursor.
+5. The dense pilot's `renew(heartbeat)` calls the balancer. A confirmed move also
+   builds a new graph, even for stationary players. Retain the committed assignment
+   on a network failure. Stop the old epoch, recover uncertain membership via the
+   directory, then retry sync. Never repeat a committed move to repair transport.
+   On release, replacement or other membership changes sync again. Refresh before
+   `expiresAt` even when heartbeats have extended the underlying leases.
+
+For dense groups above nine, sort the occupied owners and index them from zero.
+With n owners, set d to the ceiling of the square root of n. Index i connects to
+(di + j) modulo n for j from zero through d − 1, excluding itself. Two steps reach
+d² consecutive indices modulo n. Prefer a direct edge, otherwise select one of
+the two-hop paths. No extra relay service is required. Each link has an explicit
+list of permitted origins. Explicit sparse routes never acquire indirect access.
+
+The intermediate owner validates batches into its own view, then offers the latest
+absolute poses to each authorized next hop. Acknowledgements, serials, coalescing
+and recovery are independent per origin on the shared socket. A first-hop reply
+proves receipt at the intermediate owner only. Closing a shared socket repairs all
+its active streams. An exhausted link requests a new plan on the next read or write.
+When several origins are ready on one link in the same 50 ms flush, send
+one binary envelope and one reply array. A single batch stays in v1 format.
+The v2 prefix is two bytes (version and count from 2 through 8) followed by
+complete v1 frames. Validate each source, epoch and boundary before delivery.
+Count `transport.messages`, `transport.replies` and `receivedMessages` on the
+wire. The logical counts are `transport.batches` and `receivedBatches`.
+Allow for a second flush interval, decoding and additional baseline reads on wake.
+
+In the partitioned island mode, use `MotionControl.shared(failedEpoch, retired)`
+instead of independent sync calls. Migration v2 adds one private MotionTopology
+object for the outside graph. It coalesces simultaneous installations and reuses
+the current graph while its revision and leases remain valid. Give a failed epoch
+only after link exhaustion. A late report cannot replace a newer graph. Recovery
+rotates the route ordering to vary the intermediate hops. The coordinator
+collects simultaneous requests for 80 ms before reading the directory, so
+several homes joining together share a snapshot. A membership change alone
+does not rotate relays. Each read still checks
+the current directory revision before sharing poses. For a numbered island
+Room, `pickHome` reads the revision once for up to 32 listeners, then queries
+each affected movement node in parallel. Each node validates local sessions,
+generations and the shortest lease. A mismatch invalidates the home read.
+
+An upgraded home echoes each listener's last delivered cursor on its next
+read. If it loses a group reply or cannot queue the result for the page,
+the movement node selects a fresh baseline of current permitted rows for
+that listener. No history or extra acknowledgement RPC is required. Older
+readers omit the cursor. A server-confirmed duel opponent can take a
+priority slot among already visible bodies. It cannot widen membership.
+Bodies served by the same numbered Room stay on its local path after
+a movement transfer. The node skips ranking an unchanged view until a
+delayed pose comes due, a listener moves, a target changes, or a cursor
+requires repair. The membership and lease checks still run on every read.
+
+An optional private `ISLAND_ROOMS` namespace binding to the staging island
+Worker's Room class carries a wake hint on activity, limited to once per
+800 ms per participating home and movement node. A trailing hint covers the
+last change during that window. A relay queues only rows with advancing
+sequences, including during a repair. Duplicate baselines get acknowledged
+without waking quiet Rooms. The epoch has no authority.
+The host can also catch up on the regular renewal. `drained(owner)` reports
+active plans and open or opening links separately. Never infer that a retired
+population has drained simply because nobody is moving.
+
+The host owns authenticated connection lifetimes and client delivery.
+Keep the pilot off until admission, recovery and capacity are verified end to end.
+The RPCs for input, view reads, cold baselines and control still count separately
+from the socket traffic. No deployed performance or price follows from local counts.
+
+### Reproduce the combined review
+
+From a checkout of the motion draft (#1496) with the eleven remote-tracking
+branches and `origin/rock` available, run the following locally. The export
+uses Git's merge machinery in a temporary object directory. It refuses
+conflicts, leaves the original checkout and refs alone, and records the base,
+ordered heads and result tree in `heads.json` beside the exported source.
+The command never fetches. Refresh the remote-tracking refs before using it
+to assess newer commits.
+
+```sh
+review=$(node scripts/multiplayer-review.mjs) || exit 1
+cd "$review" || exit 1
+npm run build:worker-data
+npm run build
+node scripts/partition-flow.mjs --combined
+node scripts/island-routing.mjs --combined --players 1000
+node scripts/island-supervision.mjs .
+node --test --test-concurrency=3 scripts/island-crowd.test.mjs scripts/island-costs.test.mjs scripts/multiplayer-rollout.test.mjs worker/test/*.test.mjs
+```
+
+With the existing Worker dependencies available in the export, run
+`node scripts/partition-journey.mjs` for local workerd handoffs, session
+continuity and match isolation. See `docs/destination-ownership.md`.
+The source tree includes the staging profile renderer and the operator guide
+in `docs/multiplayer-rollout.md`. Keep the generated profiles separate from the
+default configs. Local checks provide no provider accounting, real microphone,
+device or production evidence.
