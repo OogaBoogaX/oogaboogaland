@@ -1,22 +1,7 @@
 {
   "version": 1,
   "lane": "manual",
-  "openedOn": "2026-12-15T18",
-  "round": "54a27aff9a1cf5b3bcd1c3996ba458810c4e8ad0",
-  "entries": [
-    {
-      "pr": 1409,
-      "head": "17123d79eebef19f75dfa3732adb8389ab5b58ff",
-      "author": "Nobyar",
-      "path": "src/characters/Nobyar.js",
-      "base": null,
-      "hash": "0af7948849334e89101ef186715a8132cf752cd8c3cefd8e7963b804f4602394",
-      "lane": "manual",
-      "queuedAt": "2026-12-15T18:35:04.831Z",
-      "versions": {
-        "day": "2026-12-15",
-        "count": 1
-      }
-    }
-  ]
+  "openedOn": "2026-12-19T00",
+  "round": "3a86574f6c3f9acb0301a1f031be60fb164d63c7",
+  "entries": []
 }
