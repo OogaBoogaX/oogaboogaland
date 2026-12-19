@@ -30,7 +30,10 @@
 // caused them, zone and host changes and voice failures as they happen, and its state with the time since its last
 // report, riding snapshots and the sweep; it adds no timer. Off, every call returns at once.
 
+import { multiplayerRuntime } from "./multiplayer-runtime.js";
 import { DurableObject } from "cloudflare:workers";
+import { roomVoiceReceiver, receiverOffer, answerReceiver, cancelReceiverOffer } from "./room-voice-receiver.js";
+import { wideAttachment, retireReceiver, restoreReceivers, saveVoiceJobs, loadVoiceJobs } from "./receiver-state.js";
 import {
   rollers, pokerSuites, pokerService, pokerSlotFloor, TREASURY, CABINETS, hockey, block, BLOCK, duel, tessQueue, CLOSE_KICK, CLOSE_PROTOCOL, CLOSE_ERROR, CLOSE_RECONNECT, HOLD_MS, MAX_PLAYERS, MOVE_HZ, STALE_MS, SWEEP_MS, MEMBER_SWEEP_MS, CLEANUP_MS, TICK_HZ,
   NPC_FRAME_MAX, NPC_HZ, PROP_MAGIC, PROP_FEATURE, PROP_FRAME_MAX, PROP_HZ, POSE_SAVE_MS, OUTSIDE, HP_HZ, VOICE_TRACK, CHAT_HZ, CHAT_BURST, CHAT_BUCKET_KEEP, CHAT_RETRY_KEEP, CHAT_FEATURE,
@@ -181,10 +184,16 @@ export class Room extends DurableObject {
         this.studio.hands = [...new Set((Array.isArray(this.studio.hands) ? this.studio.hands : []).filter(seated))].slice(0, MAX_PLAYERS);
         this.studio.invited = this.studio.mode === "qa" ? [...new Set((Array.isArray(this.studio.invited) ? this.studio.invited : []).filter(seated))].slice(0, MAX_PLAYERS) : [];
       }, () => { this.studio = studioState(); });
-      await this.restoring("voiceCleanup", (jobs) => {
+      await this.restoring("voiceCleanup", async (jobs) => {
+        if (jobs?.individual === true) jobs = await loadVoiceJobs(this, "individual");
+        if (Number.isSafeInteger(jobs?.slots) && jobs.slots > 0 && jobs.slots <= CLEANUP_JOBS_MAX + 2 * MAX_PLAYERS)
+          jobs = await loadVoiceJobs(this, jobs.slots);
         if (jobs !== undefined && (!Array.isArray(jobs) || !jobs.every(cleanupJob))) throw new InvalidStoredValue("voiceCleanup is not a list of jobs");
         this.cleanupJobs = jobs || [];
       });
+      if (this.wideReceiver() || multiplayerRuntime(this.env) && this.env.VOICE_WIDE === "drain" ||
+          [...this.players.values()].some(p => p.voice?.wide))
+        await restoreReceivers(this);
       // Ooga Chat's speakers the island's open outdoor grants hear (#666), as the Audience last sent them.
       await this.restoring("chatVoices", (stored) => {
         this.chatVoices = new Map((Array.isArray(stored) ? stored : []).filter((e) => Array.isArray(e) && Number.isSafeInteger(e[0]) && typeof e[1] === "string"));
@@ -240,6 +249,8 @@ export class Room extends DurableObject {
       // word, held back until now, goes with every linked partner in it.
       this.linksReady = true;
       audienceRoom.restore(this);
+      // A rollback must reach even a quiet receiver that survived a deployment.
+      if ([...this.players.values()].some(p => p.voice?.suppress)) this.updateVoice();
       await this.restoring("chalk", async (chalk) => {
         const marks = chalk && CHALK.restore(chalk.marks);
         // A board stored before the board grew (no `v`) is widened as it loads; the next save stores it widened.
@@ -359,6 +370,13 @@ export class Room extends DurableObject {
   }
 
   attachment(p) {
+    const data = this.playerAttachment(p);
+    this.attachmentSession?.(p, data);
+    this.attachmentReceiver?.(p, data);
+    return data;
+  }
+
+  playerAttachment(p) {
     const equipment = this.env?.EQUIPMENT_ENABLED === "1" ? { equipment: p.equipment || null, equipmentSession: p.equipmentSession || null } : {};
     return { ...(p.suiteEntry ? {suiteEntry:p.suiteEntry} : {}), ...(p.suite ? {suite:p.suite, suiteResumed:!!p.suiteResumed} : {}), ...(p.exhibit ? {exhibit:p.exhibit} : {}), cabinet: p.cabinet || null, cabinetBucket: p.cabinetBucket || null, hockey: p.hockey || null, hockeyBuckets: p.hockeyBuckets || null, block: p.block || null, id: p.id, login: p.login, display: p.display, contributor: p.contributor, body: p.body, connectionToken: p.connectionToken, resumeKey: p.resumeKey, studioSeat: p.studioSeat, studioRevoked: !!p.studioRevoked, x: p.x, y: p.y, z: p.z, yaw: p.yaw, g: p.g, gx: p.gx, j: p.j, f: p.f, pet: p.pet, w: p.w, sg: p.sg, v: p.v, va: p.va, r: p.r, d: p.d, voice: p.voice, muted: p.muted, call: !!p.call, hand: p.hand, handTone: p.handTone, handEmoji: p.handEmoji, hp: p.hp, ko: p.ko, sent: p.sent, zone: p.zone, pokerVoice: p.pokerVoice, pokerNear: p.pokerNear, inHub: p.inHub, props: !!p.props, crew: !!p.crew, hereAt: p.hereAt, ...(p.catalogRoster ? { catalogRoster: p.catalogRoster } : {}), visible: p.visible, joinedAt: p.joinedAt, door: p.door, passes: p.passes, roomLock: p.roomLock, pinTries: this.pinTries.get(p.id) || null, blendTo: p.blendTo, blendK: p.blendK, pm: p.pm, audienceZone: p.audienceZone || null, outdoor: p.outdoor || null, ...(p.travel ? { travel: true } : {}), ...equipment, ...duel.saved(p) };
   }
@@ -1308,6 +1326,7 @@ export class Room extends DurableObject {
     this.send(server, { t: "welcome", you: this.view(p), players: others, connectionToken: p.connectionToken, resume: p.resumeKey, ...(resumed ? { resumed: true } : {}), tickHz: TICK_HZ, now: Date.now(), loopEpoch: this.loopEpoch, host: this.hostId, followers: this.followers, crew: this.crewFollowers, locks: this.lockedRooms(),
       ...(this.aquarium ? { features: [DANCE_FEATURE, CHAT_FEATURE, ...callFeatures(this.env), PM_FEATURE, REACT_FEATURE, HAND_EMOJI_FEATURE, LINK_FEATURE, ...shared] }
         : copied ? { features: copied } : { features: [PROP_FEATURE, tessQueue.FEATURE, CABINETS.FEATURE, CABINETS.OUTDOOR_FEATURE, "door", ROOM_LOCK_FEATURE, DANCE_FEATURE, CHAT_FEATURE, ...callFeatures(this.env), ...chatMembersRoom.features(this), PM_FEATURE, CHALK_FEATURE, "hockey-v4", BLOCK.FEATURE, duel.FEATURE, REACT_FEATURE, HAND_EMOJI_FEATURE, LINK_FEATURE, ...audienceRoom.features(this), ...(copyRoom.copies(this.env) ? [TRAVEL_FEATURE] : []), ...shared] }),
+      ...(!this.copy && this.wideReceiver() ? { wideVoice: true } : {}),
       // The account speaks from Ooga Chat on another device: this page's own voice waits for the visitor's word.
       ...(audienceRoom.elsewhere(this, p.id) || this.onChatStage(p.id) && !p.call ? { voiceElsewhere: true } : {}), ...(catalog ? { catalog } : {}),
       // A copy says whose and of what; the island, who is away in one.
@@ -2520,10 +2539,14 @@ export class Room extends DurableObject {
       const tables = Array.isArray(p.pokerNear) && table.length ? table.map((id) => this.players.get(id).pokerVoice) : [];
       const near = tableListeners(this.players.values(), p);
       const sig = peers.map((id, i) => `${id}:${gens[i]}`).join(",") + (listeners === undefined ? "" : `|${listeners}`) + (ears ? `+${ears}` : "") + (rail.length ? `r${rail.join()}` : "") + (near ? `n${near}` : "") + (table.length ? `t${table.join()}` : "") + (tables.length ? `T${tables.join()}` : "");
-      if (p.sent === sig) continue;
+      const suppress = multiplayerRuntime(this.env) && this.env.VOICE_SUPPRESS === "1" &&
+        !!p.voice.sub && !p.voice.passive && p.zone === "outside" && !p.call && !this.copy && !this.aquarium;
+      if (p.sent === sig && !!p.voice.suppress === suppress) continue;
+      if (suppress) p.voice.suppress = true;
+      else delete p.voice.suppress;
       p.sent = sig;
       p.ws.serializeAttachment(this.attachment(p));
-      this.send(p.ws, { t: "voice", peers, gens, ...(this.aquarium ? { zone: pokerSuites.zoneOf(p) } : {}), ...(listeners === undefined ? {} : { listeners }), ...(ears ? { ears } : {}), ...(rail.length ? { rail } : {}), ...(near ? { near } : {}), ...(table.length ? { table } : {}), ...(tables.length ? { tables } : {}) });
+      this.send(p.ws, { t: "voice", peers, gens, ...(suppress ? { suppress: true } : {}), ...(this.aquarium ? { zone: pokerSuites.zoneOf(p) } : {}), ...(listeners === undefined ? {} : { listeners }), ...(ears ? { ears } : {}), ...(rail.length ? { rail } : {}), ...(near ? { near } : {}), ...(table.length ? { table } : {}), ...(tables.length ? { tables } : {}) });
     }
   }
 
@@ -2698,6 +2721,24 @@ export class Room extends DurableObject {
     return result;
   }
 
+  wideReceiver() { return multiplayerRuntime(this.env) && this.env.VOICE_WIDE === "1"; }
+  cleanupCapacity() { return this.capacity > 32 ? 2 * this.capacity : CLEANUP_JOBS_MAX; }
+
+  receiverSignalling() {
+    const env = this.env;
+    return multiplayerRuntime(env) && (env.VOICE_WIDE === "1" || env.VOICE_VERIFY_ROOM === "1" ||
+      env.VOICE_SUPPRESS === "1" || env.SITE_VOICE === "1");
+  }
+
+  attachmentReceiver(p, data) {
+    // Neither the complete live MID map nor the peer signature fits a busy socket.
+    if (this.wideReceiver() || p.voice?.wide) wideAttachment(this, p, data);
+  }
+
+  receiverChanged(p) {
+    if (p.voice.wide) p.voice.wideRevision = (p.voice.wideRevision || 0) + 1;
+  }
+
   async voiceOperation(op, request, expected) {
     const json = (data, status = 200) => new Response(JSON.stringify(data), { status, headers: { "content-type": "application/json" } });
     const started = Date.now();
@@ -2725,6 +2766,7 @@ export class Room extends DurableObject {
     const current = () => {
       const authority = this.catalog.current();
       return this.players.get(p.id) === p && p.voice === voice && (voice.version || 0) === generation
+        && (cleanup || !this.socketHome || p.seat?.until > Date.now() && p.seat.source === this.ctx.id.name)
         && (cleanup || authority && !!ownedBody(authority, p.login, p.contributor, p.id));
     };
     if (this.studio && this.studio.hostId && !studioHostAllowed(this.env, this.studio.hostId)) this.suspendStudio();
@@ -2788,8 +2830,13 @@ export class Room extends DurableObject {
       }
       if (op === "pull") {
         if (!p.voice.sub || !Array.isArray(body.ids)) return json({ error: "bad pull" }, 400);
-        const allowed = new Set(this.voicePlan().get(p.id) || []);
-        if (Object.keys(p.voice.mids || {}).length >= 64) return json({ error: "close old subscriptions first" }, 409);
+        if (p.receiverOffer) return json({ error: "answer pending" }, 409);
+        const verify = this.env?.ENVIRONMENT === "staging" && this.env.VOICE_VERIFY_ROOM === "1";
+        const capacity = this.wideReceiver() ? 1200 : 64;
+        if ((verify || capacity > 64) && body.ids.length > 64) return json({ error: "too many subscriptions" }, 409);
+        const batch = new Set(body.ids.slice(0, 64));
+        const allowed = new Set(this.voicePlan(p, batch).get(p.id) || []);
+        if (Object.keys(p.voice.mids || {}).length >= capacity) return json({ error: "close old subscriptions first" }, 409);
         const tracks = [], requested = new Map();
         for (const id of [...new Set(body.ids.slice(0, 64))]) {
           const src = this.voiceSource(id);
@@ -2800,19 +2847,25 @@ export class Room extends DurableObject {
           requested.set(pub, { id, track, gen: src.gen });
         }
         if (!tracks.length) return json({ tracks: [], requiresImmediateRenegotiation: false });
-        if (Object.keys(p.voice.mids || {}).length + tracks.length > 64) return json({ error: "close old subscriptions first" }, 409);
+        if (Object.keys(p.voice.mids || {}).length + tracks.length > capacity) return json({ error: "close old subscriptions first" }, 409);
         const receivingSession = p.voice.sub;
+        const check = verify && roomVoiceReceiver(this, p, requested);
+        if (check && (!await check() || !current() || p.voice.sub !== receivingSession))
+          return json({ error: "voice membership changed" }, 409);
         let res;
         try { res = await this.sfu.newTracks(receivingSession, { tracks }); } catch (err) {
           // Unknown MIDs after timeout: abandon this receiver and inspect its server allocations.
-          if (p.voice.sub === receivingSession) { p.voice.sub = null; p.voice.mids = {}; p.sent = null; p.ws.serializeAttachment(this.attachment(p)); }
+          if (p.voice.sub === receivingSession) {
+            if (p.voice.wide) retireReceiver(this, p.voice);
+            p.voice.sub = null; p.voice.mids = {}; p.sent = null; p.ws.serializeAttachment(this.attachment(p));
+          }
           await this.queueClose(receivingSession, [], true, true); throw err;
         }
         // A zone, body, socket, permission or publication can change while the SFU request is in flight. Keep
         // only the tracks still eligible (same publisher session and track) and close every other one, through
         // the retried cleanup queue, before its descriptor reaches the page.
-        const live = current() && p.voice.sub === receivingSession;
-        const allowedNow = live ? new Set(this.voicePlan().get(p.id) || []) : new Set();
+        const live = (!check || await check()) && current() && p.voice.sub === receivingSession;
+        const allowedNow = live ? new Set(this.voicePlan(p, batch).get(p.id) || []) : new Set();
         const kept = [], close = [];
         for (const t of res.tracks || []) {
           const asked = requested.get(t.sessionId), src = asked && this.voiceSource(asked.id);
@@ -2825,11 +2878,18 @@ export class Room extends DurableObject {
         if (live) {
           p.voice.mids = p.voice.mids || {};
           for (const t of kept) if (!t.errorCode && typeof t.mid === "string") p.voice.mids[t.mid] = t.id;
+          this.receiverChanged(p);
           p.ws.serializeAttachment(this.attachment(p));
         }
         if (close.length) await this.queueClose(receivingSession, close);
         if (!live) return json({ error: "voice membership changed" }, 409);
+        let offer;
+        if (this.receiverSignalling() && res.requiresImmediateRenegotiation) {
+          if (!current() || p.voice.sub !== receivingSession) return json({ error: "voice membership changed" }, 409);
+          offer = receiverOffer(this, p, requested, kept);
+        }
         return json({
+          ...(offer ? { offer } : {}),
           tracks: kept,
           sessionDescription: res.sessionDescription,
           requiresImmediateRenegotiation: !!res.requiresImmediateRenegotiation,
@@ -2837,6 +2897,10 @@ export class Room extends DurableObject {
       }
       if (op === "renegotiate") {
         if (!p.voice.sub || typeof body.sdp !== "string") return json({ error: "bad renegotiate" }, 400);
+        if (this.receiverSignalling() || p.receiverOffer || body.offer !== undefined) {
+          if (!await answerReceiver(this, p, body, current)) return json({ error: "voice offer expired" }, 409);
+          return json({ ok: true });
+        }
         await this.sfu.renegotiate(p.voice.sub, body.sdp);
         return json({ ok: true });
       }
@@ -2845,6 +2909,7 @@ export class Room extends DurableObject {
         const mids = body.mids.filter((m) => typeof m === "string" && Object.hasOwn(p.voice.mids || {}, m)).slice(0, 64);
         if (mids.length) await this.queueClose(p.voice.sub, mids);
         for (const mid of mids) delete p.voice.mids[mid];
+        this.receiverChanged(p);
         p.ws.serializeAttachment(this.attachment(p));
         return json({ ok: true });
       }
@@ -3145,6 +3210,7 @@ export class Room extends DurableObject {
         const reopened = p.voice.reopened ||= {};
         for (const id of Object.keys(reopened)) if (!this.players.has(Number(id))) delete reopened[id];
         for (const mid of mids) { reopened[p.voice.mids[mid]] = (reopened[p.voice.mids[mid]] || 0) + 1; delete p.voice.mids[mid]; }
+        this.receiverChanged(p);
         p.ws.serializeAttachment(this.attachment(p));
       }
     }
@@ -3154,18 +3220,27 @@ export class Room extends DurableObject {
   background(task) { if (this.ctx && this.ctx.waitUntil) this.ctx.waitUntil(task); else task.catch(() => {}); }
 
   async clearVoiceKind(p, kind) {
+    if (kind === "sub" && p.receiverOffer) cancelReceiverOffer(p);
     const v = p.voice;
     v.version = (v.version || 0) + 1;
     const mids = kind === "pub" ? (v.pubMid ? [v.pubMid] : []) : Object.keys(v.mids || {});
     const session = v[kind]; v[kind] = null;
     if (kind === "pub") { v.track = v.pending = v.pubMid = null; } else v.mids = {};
     await this.queueClose(session, mids, !!session && !mids.length, true);
+    if (kind === "sub" && v.wide) retireReceiver(this, v);
   }
 
   async clearVoice(p) {
+    if (p.receiverOffer) cancelReceiverOffer(p);
     const old = p.voice;
     p.voice = { pub: null, sub: null, track: null, pending: null, gen: old.gen || 0, mids: {}, pubMid: null };
     await Promise.all([this.queueClose(old.pub, old.pubMid ? [old.pubMid] : [], !!old.pub && !old.pubMid, true), this.queueClose(old.sub, Object.keys(old.mids || {}), !!old.sub && !Object.keys(old.mids || {}).length, true)]);
+    if (old.wide) retireReceiver(this, old);
+  }
+
+  saveCleanup() {
+    if (this.wideReceiver() || this.voiceSlots || this.voiceLedger || this.capacity > 32) return saveVoiceJobs(this);
+    return this.ctx.storage.put("voiceCleanup", this.cleanupJobs);
   }
 
   async queueClose(session, mids, inspect = false, deferred = false) {
@@ -3176,7 +3251,7 @@ export class Room extends DurableObject {
     // kept refusing never reached CLEANUP_MS.
     if (existing) { existing.revision = (existing.revision || 0) + 1; existing.mids = [...new Set(existing.mids.concat(mids))]; existing.midVersions = existing.midVersions || {}; for (const mid of mids) existing.midVersions[mid] = existing.revision; existing.inspect = existing.inspect || inspect; if (inspect) existing.inspectUntil = Date.now() + 20000; }
     else this.cleanupJobs.push({ session, at: Date.now(), revision: 0, mids: [...new Set(mids)], midVersions: Object.fromEntries(mids.map(mid => [mid, 0])), inspect, inspectUntil: inspect ? Date.now() + 20000 : 0 });
-    if (this.ctx && this.ctx.storage) await this.ctx.storage.put("voiceCleanup", this.cleanupJobs);
+    if (this.ctx && this.ctx.storage) await this.saveCleanup();
     for (const p of this.players.values()) if (p.zone === STUDIO_ZONE) this.sendStudio(p);
     // Persist and arm the retry before upstream I/O. Retired sessions never hold up a new one.
     if (!this.cleanupAt) this.cleanupAt = Date.now() + SWEEP_MS;
@@ -3191,16 +3266,17 @@ export class Room extends DurableObject {
   // a queue full of those refuses. True when there is room.
   async shedCleanup() {
     const jobs = this.cleanupJobs || [];
-    if (jobs.length < CLEANUP_JOBS_MAX) return true;
+    const limit = this.cleanupCapacity();
+    if (jobs.length < limit) return true;
     const held = new Set();
     for (const p of this.players.values()) { if (p.voice.pub) held.add(p.voice.pub); if (p.voice.sub) held.add(p.voice.sub); }
     const busy = this.cleanupTasks || new Map();
     const free = jobs.filter(job => !held.has(job.session) && !busy.has(job.session)).sort((a, b) => (a.at || 0) - (b.at || 0));
-    const shed = free.slice(0, jobs.length - CLEANUP_JOBS_MAX + 1);
+    const shed = free.slice(0, jobs.length - limit + 1);
     if (!shed.length) return false;
     // In place: a cleanup run walking the queue checks each job is still in it before taking it.
     for (const job of shed) jobs.splice(jobs.indexOf(job), 1);
-    if (this.ctx && this.ctx.storage) await this.ctx.storage.put("voiceCleanup", this.cleanupJobs);
+    if (this.ctx && this.ctx.storage) await this.saveCleanup();
     return true;
   }
 
@@ -3241,7 +3317,7 @@ export class Room extends DurableObject {
           // even if those closes succeed: the timed-out allocation may still have left other tracks behind.
         }
       }
-      const mids = job.mids.slice();
+      const mids = job.mids.slice(0, 64);
       const versions = { ...(job.midVersions || {}) };
       if (mids.length) attempt.operation = "close";
       const res = mids.length ? await this.sfu.closeTracks(job.session, mids, background) : { tracks: [] };
@@ -3274,7 +3350,7 @@ export class Room extends DurableObject {
       if (!this.cleanupJobs.length) this.cleanupAt = 0;
       else if (!this.cleanupAt || this.cleanupAt <= Date.now()) this.cleanupAt = Date.now() + SWEEP_MS;
       if (this.ctx && this.ctx.storage) {
-        await this.ctx.storage.put("voiceCleanup", this.cleanupJobs);
+        await this.saveCleanup();
         if (this.cleanupJobs.length) await this.ensureSweep();
       }
       for (const p of this.players.values()) if (p.zone === STUDIO_ZONE) this.sendStudio(p);
