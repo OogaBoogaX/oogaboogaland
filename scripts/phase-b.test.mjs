@@ -182,15 +182,20 @@ test("contract: only the correct private key can operate its assigned lane", asy
   assert.equal(await request(operator, "tick", protocol, { machines: 2 }), 200);
   assert.deepEqual(ticks, [0, 1]);
   const homes = Array.from({ length: 32 }, (_, i) => ({ home: i + 1, seats: i < 2 ? 1 : 0 }));
+  let renewalReason = "network";
   env.MOVE = { command: ({ op }) => op === "socketCounts" ? { ok: true, homes, total: 2 } :
     { ok: true, owners: [{ active: 2 }], balancing: { repairs: 0 },
-      health: { since: 5, commands: 3, slowest: 7, schedule: 0, effects: 0, alarms: 0 } } };
+      health: { since: 5, commands: 3, slowest: 7, schedule: 0, effects: 0, alarms: 0,
+        caught: 2, renewal: { at: 19, step: "extend", reason: renewalReason, remote: false, retryable: true, raw: "private" } } } };
   env.P_GUARD = { getByName: () => ({ alerts: () => ({}) }) };
   let exhausted, early = 1, broken = false, missing = false, uncounted = false, unviewed = false;
   env.ROOMS = { getByName: name => ({ fixtureView(run) {
     const owner = Number(name.split(":")[1]);
     return { run, owner, at: Date.now(), partitioned: !broken, inspected: false,
       used: missing ? null : { batches: 20 + owner, picks: 40 + owner, extra: "private" },
+      rejections: owner === 1 ? { count: 1, recent: [], first: { method: "input", source: "reply", at: 29, name: "Error", message: "rpc canceled",
+        remote: true, overloaded: false, disconnected: false, retryable: false, extra: "private" } } : null,
+      movement: { refused: { count: 1, recent: [], first: { op: "renew", code: "recover", recover: false, at: 19, id: "private" } } },
       exhausted, motion: { failures: 1, tracked: 1, notified: 1, served: 4, since: 20 + owner,
         inputHedges: uncounted ? undefined : owner, viewHedges: unviewed ? undefined : owner + 2,
         firstStage: "input", firstReason: "timeout", firstAt: owner === early ? 30 : 40, failureStage: owner === 1 ? "renew" : "view" },
@@ -202,7 +207,14 @@ test("contract: only the correct private key can operate its assigned lane", asy
   const { counters } = (await (await inspect()).json()).result;
   assert.deepEqual([counters.assigned, counters.tracked, counters.owners, counters.stage], [2, 2, 1, "mixed"]);
   assert.deepEqual(calls, ["status", "start", "status"]);
-  assert.deepEqual(counters.faults[0], { home: 1, firstStage: "input", firstReason: "timeout", firstAt: 30, latest: "renew", count: 1 });
+  assert.deepEqual(counters.faults[0], { home: 1, firstStage: "input", firstReason: "timeout", firstAt: 30, latest: "renew", count: 1,
+    since: 21, rejections: { count: 1, recent: [], first: { method: "input", source: "reply", at: 29, name: "Error", message: "rpc canceled",
+      remote: true, overloaded: false, disconnected: false, retryable: false } }, commandErrors: null,
+    refusals: { count: 1, recent: [], first: { op: "renew", code: "recover", recover: false, at: 19 } } });
+  assert.equal(counters.faults[1].since, 22);
+  assert.equal(counters.faults[1].rejections, null);
+  assert.equal(counters.directoryCaught, 2);
+  assert.deepEqual(counters.renewal, { at: 19, step: "extend", reason: "network", remote: false, retryable: true });
   assert.deepEqual([counters.notified, counters.served, counters.poses, counters.homeStarted, counters.directoryStarted,
     counters.directorySlowest, counters.directoryFaults], [2, 8, 11, 22, 5, 7, 0]);
   // regression: series 19's copied inputs were answered in time and counted nowhere in the record.
@@ -217,6 +229,13 @@ test("contract: only the correct private key can operate its assigned lane", asy
   assert.deepEqual(calls, ["status", "start", "status", "status"]);
   // The first fault is the earliest one, whatever its home number.
   env.ENVIRONMENT = config.vars.ENVIRONMENT;
+  for (const label of ["deploy", "cpu", "transient", "reset", "network", "subrequests", "cancel", "never", "dispose",
+    "timeout", "memory", "overload", "disconnect", "storage", "clone", "internal", "type", "range", "other", "private"]) {
+    renewalReason = label;
+    const { renewal } = (await (await inspect()).json()).result.counters;
+    if (label === "private") assert.deepEqual(renewal, { invalid: true });
+    else assert.equal(renewal.reason, label);
+  }
   early = 2;
   assert.equal((await (await inspect()).json()).result.counters.faults[0].home, 2);
   // A refused inspection names the cross-check that refused it, and nothing else.
@@ -389,7 +408,13 @@ test("rule: live observations require paired guards, a reviewed ledger and measu
     failed.placement.stage, failed.placement.streaming], [0, 16, 16, "renew", true]);
   // The operator keeps about 155 characters. Cause, home, age and counts come first.
   observed.faults = [{ home: 12, firstStage: "view", firstReason: "network", firstAt: now - 4000 }];
+  observed.renewal = { step: "extend", reason: "transient", at: 19, remote: true, retryable: false };
+  observed.faults[0].since = 5;
+  observed.faults[0].rejections = { count: 1, first: { method: "input", source: "reply", at: 29 }, recent: [] };
   const fault = await sample();
+  const record = JSON.parse(JSON.stringify({ placement: fault.placement, faults: fault.placement.faults }));
+  assert.deepEqual(record.placement.renewal, observed.renewal);
+  assert.deepEqual(record.faults, observed.faults);
   assert.equal(fault.hazards.overloadErrors, 1);
   assert.ok(stopLine("stop", "overloadErrors", fault.placement).slice(0, 155).startsWith(
     "Campaign stop overloadErrors first=view/network home=12 age=4000 stage=renew failures=1 hedges=2 viewHedges=1 repairs=0"));

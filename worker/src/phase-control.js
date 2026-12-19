@@ -25,6 +25,32 @@ const bindings = new Set(["ENVIRONMENT", "PROTOCOL_RUN", "MEDIA_RUN", "READER_HA
 
 // Only inspect occupied homes. No handles, session IDs, coordinates or
 // per-player observations leave the private service.
+const commandOps = new Set("admit read renew recover resume move hold release travel counts snapshot revision interaction socketLookup socketMove socketRenew socketRevoke socketRoute socketVerify socketCounts other".split(" "));
+const commandCodes = new Set("disabled identity no-pose operation recover stale batch busy checkpoint claim claimed confirm-first destination full inactive ineligible missing receipt ticket transfer unprepared other".split(" "));
+const motionOps = new Set(["input", "pickHome", "pickMany", "shared", "sync"]);
+const renewalSteps = new Set(["route", "book", "extend", "balance", "transfer"]);
+const renewalReasons = new Set([...reasons, "transient", "cancel", "never", "dispose", "memory", "storage", "clone"]);
+function diagnostic(log, ops) {
+  if (log == null) return null;
+  function read(item) {
+    if (!count(item?.at)) return null;
+    if (!ops) {
+      const { at, op, code, recover } = item;
+      return commandOps.has(op) && commandCodes.has(code) && typeof recover === "boolean" ? { at, op, code, recover } : null;
+    }
+    const { at, method, source, name, message, remote, retryable, overloaded, disconnected } = item;
+    if (!ops.has(method) || !["budget", "call", "reply"].includes(source) ||
+        typeof name !== "string" || !/^[A-Za-z]{1,20}$/.test(name) ||
+        typeof message !== "string" || !/^[a-z ?]{0,120}$/.test(message)) return null;
+    return { at, method, source, name, message, remote: remote === true, retryable: retryable === true,
+      overloaded: overloaded === true, disconnected: disconnected === true };
+  }
+  if (!count(log.count) || !log.count || !Array.isArray(log.recent) ||
+      log.recent.length !== Math.min(3, log.count - 1)) return { invalid: true };
+  const first = read(log.first), recent = log.recent.map(read);
+  return first && recent.every(Boolean) ? { first, count: log.count, recent } : { invalid: true };
+}
+
 async function placement(env, run) {
   const [routing, movement] = await Promise.all(["socketCounts", "counts"].map(op => env.MOVE.command({ op })));
   const health = movement?.health;
@@ -64,7 +90,11 @@ async function placement(env, run) {
       const { firstStage, firstReason, firstAt } = view.motion;
       if (!motionStages.has(firstStage) || !reasons.has(firstReason) || !count(firstAt))
         throw new Error("Missing first motion fault");
-      faults.push({ home, firstStage, firstReason, firstAt, latest: code, count: view.motion.failures });
+      // A rejected RPC can precede or differ from the adapter fault, e.g. a late copy.
+      // Keep its own timestamp and only the synthetic fixture's diagnostic fields.
+      faults.push({ home, firstStage, firstReason, firstAt, latest: code, count: view.motion.failures,
+        since: view.motion.since, rejections: diagnostic(view.rejections, motionOps),
+        commandErrors: diagnostic(view.movement?.rejected, commandOps), refusals: diagnostic(view.movement?.refused) });
       const reason = view.exhausted === "batches" || view.exhausted === "picks" ? view.exhausted : code;
       stage = stage === "none" || stage === reason ? reason : "mixed";
     }
@@ -100,10 +130,17 @@ async function placement(env, run) {
   for (const u of used) u.owners.sort((a, b) => a - b);
   // The earliest fault comes first. Home order says nothing about time.
   faults.sort((a, b) => a.firstAt - b.firstAt || a.home - b.home);
+  let renewal = null;
+  if (health.renewal) {
+    const { at, step, reason, remote, retryable } = health.renewal;
+    if (count(at) && renewalSteps.has(step) && renewalReasons.has(reason))
+      renewal = { at, step, reason, remote: remote === true, retryable: retryable === true };
+    else renewal = { invalid: true };
+  }
   return { players: slots.size, homes: active.length, owners: owners.size, inspect: inspected > 0,
     outside, moving, inner, outer, duplicates, excess, assigned, tracked, stage, failures, faults, hedges, viewHedges, repairs: movement.balancing.repairs,
     used, notified, served, poses, homeStarted, directoryStarted: health.since, directorySlowest: health.slowest,
-    directoryFaults: health.schedule + health.effects + health.alarms };
+    renewal, directoryCaught: count(health.caught) ? health.caught : null, directoryFaults: health.schedule + health.effects + health.alarms };
 }
 
 async function operate(env, side, run, op, data) {
