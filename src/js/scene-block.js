@@ -2809,36 +2809,43 @@
   // only glitches away. Reduced motion and Low detail keep the tint and the phantoms but drop the drift and the jitter.
   const MIRAGE = { on: false, spin: 0, jx: 0, jz: 0 };
   const PHANTOMS = 3;
-  // A copy of an Ooga's built body, sharing its geometry, every node in `list` (to flicker them).
-  const ghostCopy = (src, list, copies) => {
-    const n = createNode({ geometry: src.geometry, position: { x: src.position.x, y: src.position.y, z: src.position.z }, rotation: { x: src.rotation.x, y: src.rotation.y, z: src.rotation.z }, scale: { x: src.scale.x, y: src.scale.y, z: src.scale.z }, sightHidden: true });
-    if (src.quaternion) n.quaternion = src.quaternion.slice ? src.quaternion.slice() : src.quaternion;
-    n.visible = src.visible;
-    list.push(n); copies.set(src, n);
-    for (const c of src.children) if (c.visible) addChild(n, ghostCopy(c, list, copies));
-    return n;
+  // A fresh clone from the published build, independent of the rival's match equipment and pose.
+  // Replacing only its body keeps a phantom on its circuit, including its timeout after a hit.
+  let stopMirageUpdates = null;
+  const fitPhantom = (P) => {
+    const cave = models.caveman(contributors.traitsFor(P.name)), body = cave.root, parts = cave.parts;
+    if (P.body) removeChild(P.root, P.body);
+    for (const part of [parts.dog, parts.club, parts.gun, parts.snack, parts.jetpack]) if (part?.parent) removeChild(part.parent, part);
+    for (const arm of [parts.armL, parts.armR]) { arm.quaternion = null; arm.rotation.x = -Math.PI; arm.rotation.z = 0; }
+    parts.forearmL.rotation.x = parts.forearmR.rotation.x = 0;
+    P.legL = parts.legL; P.legR = parts.legR;
+    P.legL.rotation.z = P.legR.rotation.z = 0;
+    P.block.position.y = body.position.y + parts.armR.position.y + (cave.elbow.length - cave.elbow.y) * cave.armScale + 0.48;
+    P.block.position.z = -cave.elbow.z * cave.armScale;
+    P.body = body;
+    addChild(P.root, body);
+    P.list.length = 0;
+    P.list.push(body, P.block);
+    for (const node of P.list) {
+      node.sightHidden = true;
+      for (const child of node.children) P.list.push(child);
+    }
+  };
+  const refreshPhantoms = (handle) => {
+    if (clankNodes?.phantoms) for (const P of clankNodes.phantoms) if (P.name === handle) fitPhantom(P);
   };
   const buildPhantoms = () => {
     const out = [], rivals = [];
     for (let i = 0; i < actors.length; i++) if (sim.actors[i].team !== sim.team && actors[i].cave) rivals.push(i);
     if (!rivals.length) return out;
     for (let k = 0; k < PHANTOMS; k++) {
-      const actor = actors[rivals[k % rivals.length]], cave = actor.cave, list = [], copies = new Map(), root = createNode();
-      const body = ghostCopy(cave.root, list, copies), parts = cave.parts;
-      body.position.y = actor.hip; body.rotation.x = body.rotation.z = 0; body.quaternion = null;
-      // A phantom carries a block, never a copied gun, jetpack, splat or mid-shot arm pose.
-      for (const part of [parts.club, parts.gun, actor.gun, actor.gunL, actor.jet]) if (copies.has(part)) copies.get(part).visible = false;
-      for (const part of [parts.armL, parts.armR]) { const n = copies.get(part); n.quaternion = null; n.rotation.x = -Math.PI; n.rotation.z = 0; }
-      for (const part of [parts.forearmL, parts.forearmR]) copies.get(part).rotation.x = 0;
-      const legL = copies.get(parts.legL), legR = copies.get(parts.legR);
-      legL.rotation.z = legR.rotation.z = 0;
-      addChild(root, body); root.visible = false;
+      const name = actors[rivals[k % rivals.length]].name, root = createNode({ visible: false });
       const block = createNode({ geometry: BM.block(TEAM_INDEX[sim.team]), sightHidden: true });
-      block.position.y = actor.hip + parts.armR.position.y + (cave.elbow.length - cave.elbow.y) * cave.armScale + 0.48;
-      block.position.z = -cave.elbow.z * cave.armScale;
-      addChild(root, block); list.push(block);
+      addChild(root, block);
+      const P = { name, root, list: [], block, r: 3 + k * 1.9, speed: 3.6 + k * 0.5, ang: k * 2.1, gone: 0, x: 0, z: 0 };
+      fitPhantom(P);
       addChild(mapRoot, root);
-      out.push({ root, list, legL, legR, block, r: 3 + k * 1.9, speed: 3.6 + k * 0.5, ang: k * 2.1, gone: 0, x: 0, z: 0 });
+      out.push(P);
     }
     return out;
   };
@@ -3003,6 +3010,7 @@
     audio = BL.blockAudio.create();
     live.block = 0;
     unfeed = BL.mempool.subscribe(onFeed);
+    stopMirageUpdates = BL.characterLive?.subscribe(refreshPhantoms);
     root = createNode();
     clock = daylight.createClock({ hour: hourParam, day: dayParam, now: new Date() });
     hud = hudMod.create({ roster: contributors.activeRoster });
@@ -3304,6 +3312,7 @@
     BL.net.setBody(null);
     audio.dispose();
     audio = null;
+    stopMirageUpdates?.(); stopMirageUpdates = null;
     unfeed();
     unfeed = null;
     window.clearInterval(stateTimer);

@@ -3441,6 +3441,11 @@
   const JOIN_S = 15;
   let joinAt = null, floorAt = null, noteCode = null, noteText = null, claimedBy = null, seek = "", found = null;
   const playerTraits = new Map();
+  let stopSeatUpdates = null, seatsChanged = false;
+  const refreshSeats = handle => {
+    for (const [login, traits] of playerTraits) if (traits.name === handle) playerTraits.delete(login);
+    seatsChanged = true;
+  };
   const seekBody = rec => { if (rec.login === seek) { const b = remotes.body(rec.id); if (b && b.root.visible) found = b; } };
   const onFloor = login => { seek = login; found = null; BL.net.remotes.forEach(seekBody); return found; };
   const traitsOf = login => {
@@ -3510,7 +3515,7 @@
     }
   };
   // A held seat's ghost: its figure redrawn in the replay ghosts' look (ghost-style.js), one twin a source mesh for the visit.
-  const ghostTwins = new Map();
+  let ghostTwins = new WeakMap();
   const ghostly = node => {
     if (node.geometry && !node.instanceData) { let g = ghostTwins.get(node.geometry); if (!g) ghostTwins.set(node.geometry, g = BL.ghostStyle(node.geometry)); node.geometry = g; }
     for (const c of node.children) ghostly(c);
@@ -3557,7 +3562,11 @@
         // Held a little up in the hand, clear of the seat it would rest in.
         else if (actor.parts.club?.visible) actor.parts.club.position.y += 0.11;
         if (actor.parts.gun) actor.parts.gun.visible = false;
-        if (held) ghostly(actor.root);
+        if (held) {
+          const pet = actor.parts.dog;
+          if (pet) S.removeChild(pet.parent, pet);
+          ghostly(actor.root);
+        }
         view.actors[j] = actor; S.addChild(view.root, actor.root);
       }
     }
@@ -4662,6 +4671,7 @@
     presenceInput = { tables: pokerPlaces, seats: BL.pokerModels.SEATS, remotes: BL.net.remotes, zone: null, live: false, heroId: null, followed: -1, seatOf, npcIdle: (t, j) => !guests() && !npcPlays(t, j) };
     sat = new Uint8Array(CHAIRS); arriving = new Float64Array(CHAIRS);
     joinAt = new Float64Array(CHAIRS); floorAt = new Uint8Array(CHAIRS); noteCode = new Uint8Array(CHAIRS); noteText = new Array(CHAIRS).fill(""); claimedBy = new Array(CHAIRS).fill(""); playerTraits.clear();
+    stopSeatUpdates = BL.characterLive?.subscribe(refreshSeats);
     emoteBy = new Array(CHAIRS).fill(null); emoteEmoji = new Array(CHAIRS).fill(""); emoteTime = new Float32Array(CHAIRS); emoteCount = new Int32Array(CHAIRS);
     gestureKind = new Uint8Array(CHAIRS); gestureT = new Float32Array(CHAIRS); shownChair = new Int16Array(9).fill(-1); shownCount = new Int32Array(9); heroChair = -1;
     nearTable = new Uint8Array(TABLE_N); lifted = new Float32Array(CHAIRS); liftE = new Float32Array(CHAIRS * 2); flatGeo = new Array(CHAIRS * 2).fill(null); bentGeo = new Array(CHAIRS * 2).fill(null);
@@ -5713,7 +5723,7 @@
     // whose seated remote changed Ooga) rebuilds its figures, and the panel follows once.
     let rehoused = false;
     for (let i = 0; i < TABLE_N; i++) {
-      let changed = false;
+      let changed = seatsChanged;
       for (let k = i * 9; k < i * 9 + 9; k++) {
         const rec = owner[k], body = rec ? rec.body : null;
         // The chair's tell is dropped first, while `emoteBy` still names the remote leaving, so a turned arm is put back
@@ -5724,6 +5734,7 @@
       }
       if (changed) { seatFigures(i); rehoused = true; }
     }
+    seatsChanged = false;
     if (rehoused) updatePanel();
     // Emotes: a chair that changed hands or emptied (the visitor's own once they stand) drops its emote and gesture; the
     // rest count down, a gesture ending the frame after it was posed at its end. The selected table's seats show what is
@@ -6364,7 +6375,8 @@
     slots?.dispose();slots=null;
     galleryLifts?.dispose();galleryLifts=null;
     journey?.dispose();journey=null;
-    ghostTwins.clear(); heldText.length = heldLeft.length = 0;
+    stopSeatUpdates?.(); stopSeatUpdates = null; seatsChanged = false; playerTraits.clear();
+    ghostTwins = new WeakMap(); heldText.length = heldLeft.length = 0;
     stopTableObserver(); blackjack.dispose(); blackjack = null;
     for (const t of room.blackjack) t.agent.dispose();
     visit++; pendingLive?.dispose(); pendingLive = null;

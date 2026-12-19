@@ -462,7 +462,8 @@ drops the dressing (slogans, cables, the miners' fans, status LEDs and hot air, 
   block (on the mini-map too, while you're inside), with a faint scan-line flicker as the tell, which glitch away
   with an apology when shot or touched; phantom stacks of miners shimmering in and out; the mini-map drifting round
   and its own-stand marker jittering; and a pink-and-teal tint with slow scan lines and an edge ring (`#block-mirage`).
-  The keys are never touched. Reduced motion and Low detail keep the tint and the phantoms and drop the drift, the
+  A phantom uses the rival's current published Ooga without its pet. A new revision keeps the phantom's path
+  and the time left before it reappears. The keys are never touched. Reduced motion and Low detail keep the tint and the phantoms and drop the drift, the
   jitter and the moving lines. The shared sim only knows that a bot inside may chase a phantom for a moment, by its
   skill (`mirageBot`).
 

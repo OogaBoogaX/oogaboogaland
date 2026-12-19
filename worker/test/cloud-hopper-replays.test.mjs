@@ -212,7 +212,9 @@ test("the actual recorder snapshots appearance, stages on elevated clouds withou
   BL.contributors = { traitsFor: () => { throw Error("Must use recorded appearance"); } };
   let released = 0;
   const ghost = BL.cloudHopperGhost.create({ root, renderer: { releaseGeometry: () => released++ } });
-  const actor = { root: body, parts: { head }, traits: { name: "winner", height: 1 }, baseY: .75 };
+  const dog = S.createNode({ geometry: head.geometry });
+  S.addChild(body, dog);
+  const actor = { root: body, parts: { head, dog }, traits: { name: "winner", height: 1 }, baseY: .75 };
   Object.assign(body.position, { x: 40, y: 200.75, z: 60 });
   ghost.begin(actor);
   const original = head.geometry.verts[0]; head.geometry.verts[0] = 50;
@@ -221,6 +223,7 @@ test("the actual recorder snapshots appearance, stages on elevated clouds withou
   assert.ok(run.count <= 12001); assert.equal(run.samples[0], 0);
   assert.ok(Math.abs(run.samples[(run.count - 1) * codec.STRIDE] - 602.55) < .001);
   assert.equal(run.appearance.geometries[0].verts[0], original);
+  assert.equal(run.appearance.nodes.filter(n => n.parent === 0).length, 2); // Head and jetpack only.
   const full = { ...run, version: 1, game: GAME, playerId: 1, courseVersion: 1, seed: 1, driftTime: 0 };
   assert.ok(codec.encode(full));
   const decoded = codec.decode(codec.encode(full)), originalSamples = decoded.samples.slice();
@@ -240,7 +243,31 @@ test("the actual recorder snapshots appearance, stages on elevated clouds withou
   assert.deepEqual({ ...rig.position }, { x: 40, y: 200.75, z: 60 });
   assert.deepEqual(decoded.samples, originalSamples);
   assert.deepEqual({ ...body.position }, { x: 40, y: 200.75, z: 60 }); // Capture never relocates the live actor.
+  // With a current owner, publication changes the body on the rim and mid-race without restarting the run.
+  let owner = { handle: "winner", height: 1 }, notify;
+  BL.net = { characterOf: (login, id) => login === "winner" && id === 1 ? owner : null };
+  BL.characterLive = { subscribe(fn) { notify = fn; return () => { notify = null; }; } };
+  BL.contributors.traitsFor = () => ({ ...owner });
+  BL.models.caveman = traits => {
+    const root = S.createNode(), head = S.createNode({ geometry: BL.models.box({ w: traits.height, h: 1, d: 1, color: "#339955" }) });
+    const dog = S.createNode({ geometry: head.geometry });
+    root.position.y = .75 * traits.height;
+    S.addChild(root, head, dog);
+    return { root, parts: { head, dog }, traits };
+  };
+  BL.crew = { jetpackNode(parent) { const jet = S.createNode(); S.addChild(parent, jet); S.addChild(jet, S.createNode()); return jet; } };
+  ghost.play(decoded, { x: 42, y: 200, z: 62 }, .5);
+  owner = { handle: "winner", height: 1.2 }; notify("winner");
+  const waiting = root.children[1];
+  assert.equal(waiting.children.length, 2);
+  assert.equal(waiting.position.y, 200.9);
+  ghost.update(100);
+  owner.height = 1.4; owner.baked = {}; notify("winner");
+  assert.equal(waiting.parent, null);
+  assert.deepEqual({ ...root.children[1].position }, { x: 40, y: 201.05, z: 60 });
+  assert.deepEqual(decoded.samples, originalSamples);
   ghost.clear(); assert.equal(root.children.length, 1); assert.ok(released > 0);
+  assert.equal(notify, null);
 });
 
 test("late replay responses after level changes cannot resurrect the prior ghost", async () => {
@@ -325,13 +352,24 @@ test("island NPC ghosts render without loading the deferred Cloud Hopper game", 
   const BL = context.window.BL;
   assert.equal(BL.cloudHopperGhost, undefined);
   const geometry = BL.models.box({ w: 1, h: 1, d: 1, color: "#ff0000" });
-  const actor = { root: BL.scene.createNode({ geometry }) };
+  const pet = BL.scene.createNode({ geometry });
+  const actor = { root: BL.scene.createNode({ geometry }), pet: { node: pet } };
   const ghosts = BL.npcGhosts.create({ renderer: { releaseGeometry() {} } });
   assert.equal(ghosts.set(actor, true), true);
   ghosts.paint(.016);
   assert.notEqual(actor.root.geometry, geometry);
   assert.equal(actor.root.geometry.glass, .3);
+  assert.equal(pet.visible, false);
+  assert.equal(pet.geometry, geometry);
   ghosts.restore();
   assert.equal(actor.root.geometry, geometry);
+  assert.equal(pet.visible, true);
+  ghosts.paint(.016);
+  ghosts.set(actor, false);
+  assert.equal(pet.visible, true);
+  pet.visible = false;
+  ghosts.set(actor, true);
+  ghosts.paint(.016);
   ghosts.dispose();
+  assert.equal(pet.visible, false);
 });
