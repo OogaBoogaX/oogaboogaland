@@ -2,13 +2,17 @@
   "use strict";
   const BL = window.BL = window.BL || {};
   const { mat4 } = BL.math;
+  // Nodes acquire many different shapes. Give the optional pose fields
+  // general slots before writing the numeric defaults. Otherwise V8 boxes
+  // the angles on each read in updateLocal, even on unposed scenery.
+  const restPose = { poseYaw: 0, poseLean: 0, poseLeanY: 0, poseTip: 0 };
   const createNode = (options = {}) => ({
     position: { x: 0, y: 0, z: 0 },
     rotation: { x: 0, y: 0, z: 0 },
-    poseYaw: 0,
-    poseLean: 0,
-    poseLeanY: 0,
-    poseTip: 0,
+    poseYaw: null,
+    poseLean: null,
+    poseLeanY: null,
+    poseTip: null,
     scale: { x: 1, y: 1, z: 1 },
     geometry: null,
     glow: 1,
@@ -27,8 +31,10 @@
     // One WebGL traversal stamp and the inherited visibility and Matrix flags.
     renderMemo: -1,
     renderFlags: 0,
-    world: mat4.create(),
-    local: mat4.create(),
+    // A clone or pool may supply its own matrix storage.
+    world: options?.world ?? mat4.create(),
+    local: options?.local ?? mat4.create(),
+    ...restPose,
     ...options
   });
   const addChild = (parent, ...children) => {

@@ -329,18 +329,41 @@
         && !geometry.mirrorRippleOnly && !node.mirrorRippleOnly && !node.mirrorPortal
         && !(node.smokeOpacity < 1) && !(renderOpts?.birdsEyeCutaway && geometry.cutawayHide);
     };
-    const visit = (node) => {
+    // A near speaker cannot be hidden by scenery behind its farthest
+    // vertex. Reject whole transformed boxes before caching individual
+    // instance poses. A second speaker gets the complete list below.
+    const behind = (b, m, i, limit) => {
+      if (m[i+3] || m[i+7] || m[i+11] || m[i+15] !== 1) return false;
+      const x = view[2], y = view[6], z = view[10];
+      const a = x*m[i] + y*m[i+1] + z*m[i+2];
+      const c = x*m[i+4] + y*m[i+5] + z*m[i+6];
+      const d = x*m[i+8] + y*m[i+9] + z*m[i+10];
+      const nearZ = -(x*m[i+12] + y*m[i+13] + z*m[i+14] + view[14])
+        - a*(a > 0 ? b.max[0] : b.min[0]) - c*(c > 0 ? b.max[1] : b.min[1]) - d*(d > 0 ? b.max[2] : b.min[2]);
+      return nearZ > limit;
+    };
+    let limited = false;
+    const visit = (node, limit = Infinity) => {
       if (!node.visible || node.cameraHidden) return;
       if (blockerGeometry(node)) {
         if (node.instanceData) {
           const data = node.instanceData, count = node.drawInstanceCount === undefined ? node.instanceCount : Math.min(node.instanceCount, node.drawInstanceCount);
-          for (let i = 0; i < count; i++) if (data[i * 20 + 18] >= -1) add(node, data, i * 20, i);
-        } else add(node, node.world);
+          const bounds = limit < Infinity && !node.matrixCloud && count ? boundsOf(node.geometry) : null;
+          for (let i = 0; i < count; i++) if (data[i * 20 + 18] >= -1 &&
+            (!bounds || !behind(bounds, data, i * 20, limit))) add(node, data, i * 20, i);
+        } else if (limit === Infinity || node.matrixCloud || !behind(boundsOf(node.geometry), node.world, 0, limit)) add(node, node.world);
       }
-      for (const child of node.children) visit(child);
+      for (const child of node.children) visit(child, limit);
     };
     const prepare = owner => {
-      if (prepared) return true;
+      if (prepared) {
+        if (limited) {
+          active.length = 0;
+          visit(root);
+          limited = false;
+        }
+        return true;
+      }
       active.length = 0;
       const size = renderer.size, tangent = Math.tan(camera.fov / 2);
       const mix = camera.orthoHeight > 0 ? Math.max(0, Math.min(1, camera.orthoMix || 0)) : 0;
@@ -359,8 +382,11 @@
       // same conservative part bounds as the full visit, then restore its order.
       visit(owner);
       if (!active.length) return false;
+      actorBack = -Infinity;
+      boundActor(owner);
       active.length = 0;
-      visit(root);
+      limited = actorBack < 16 && actorBack > 0;
+      visit(root, limited ? actorBack + 0.1 : Infinity);
       prepared = true;
       return true;
     };

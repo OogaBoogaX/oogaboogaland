@@ -70,7 +70,10 @@
     surface.seed = seed;
     // A curve holds its last value between steps. Fade the last 5 ms to exact silence.
     for (let j = 0; j < 240; j++) data[data.length - 1 - j] *= j / 240;
-    return data;
+    // Keep Float32 rounding throughout synthesis. Chrome's Web Audio
+    // sequence conversion can create a weak handle per sample on every
+    // typed-array submission. Convert once per take, outside playback.
+    return Array.from(data);
   };
 
   const create = (ear = null, surfaceAt = null) => {

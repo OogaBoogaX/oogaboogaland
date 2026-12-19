@@ -284,17 +284,24 @@
         const reach = b.radius * scale + 0.5;
         const wx = m[0] * c[0] + m[4] * c[1] + m[8] * c[2] + m[12], wy = m[1] * c[0] + m[5] * c[1] + m[9] * c[2] + m[13], wz = m[2] * c[0] + m[6] * c[1] + m[10] * c[2] + m[14];
         if (wy - reach > sCut || !sWide && (Math.abs(wx - sX) > SURVEY_HALF + reach || Math.abs(wz - sZ) > SURVEY_HALF + reach)) continue;
+        // The bounding sphere of a wide ceiling or gallery can reach well
+        // below its floor. The lowest transformed box corner is a tighter
+        // bound on every vertex, including under rotation or reflection.
+        if (m[1] * (m[1] < 0 ? b.max[0] : b.min[0]) + m[5] * (m[5] < 0 ? b.max[1] : b.min[1]) +
+            m[9] * (m[9] < 0 ? b.max[2] : b.min[2]) + m[13] > sCut + 0.4) continue;
         // A mirrored node turns its faces' winding round.
         const det = m[0] * (m[5] * m[10] - m[9] * m[6]) - m[4] * (m[1] * m[10] - m[9] * m[2]) + m[8] * (m[1] * m[6] - m[5] * m[2]);
         const data = CG?.storageOf(g), count = data ? data.count : g.faces.length, cursor = data ? CG.createCursor(g) : null, v = g.verts;
         for (let f = 0; f < count; f++) {
           if ((++work & 255) === 0) yield;
-          const face = data ? CG.readFace(g, f, cursor) : g.faces[f];
-          const ids = face?.i, n = ids ? ids.length : 0;
+          // Packed indices suffice for the facing and height tests. Only
+          // unpack the material for a face that actually enters the picture.
+          const ids = data ? data.indices : g.faces[f]?.i;
+          const start = data ? data.offsets[f] : 0, n = data ? data.offsets[f + 1] - start : ids ? ids.length : 0;
           if (n < 3 || n > 64) continue;
           // The first three corners say which way the face looks: only one looking up is transformed whole.
           for (let k = 0; k < 3; k++) {
-            const o = ids[k] * 3, x = v[o], y = v[o + 1], z = v[o + 2];
+            const o = ids[start + k] * 3, x = v[o], y = v[o + 1], z = v[o + 2];
             corners[k * 3] = m[0] * x + m[4] * y + m[8] * z + m[12];
             corners[k * 3 + 1] = m[1] * x + m[5] * y + m[9] * z + m[13];
             corners[k * 3 + 2] = m[2] * x + m[6] * y + m[10] * z + m[14];
@@ -305,7 +312,7 @@
           if (!len || (det < 0 ? -ny : ny) / len < 0.3) continue;
           let top = Math.max(corners[1], corners[4], corners[7]), sum = corners[1] + corners[4] + corners[7];
           for (let k = 3; k < n; k++) {
-            const o = ids[k] * 3, x = v[o], y = v[o + 1], z = v[o + 2];
+            const o = ids[start + k] * 3, x = v[o], y = v[o + 1], z = v[o + 2];
             const Y = m[1] * x + m[5] * y + m[9] * z + m[13];
             corners[k * 3] = m[0] * x + m[4] * y + m[8] * z + m[12]; corners[k * 3 + 1] = Y; corners[k * 3 + 2] = m[2] * x + m[6] * y + m[10] * z + m[14];
             if (Y > top) top = Y;
@@ -321,6 +328,7 @@
             continue;
           }
           // A face's colour (a painted picture's own face is plain white: a neutral floor stands for it; glass a pale tint).
+          const face = data ? CG.readFace(g, f, cursor) : g.faces[f];
           const col = face.color, plain = !col || g.imageSurface && col[0] > 240 && col[1] > 240 && col[2] > 240;
           let r = plain ? 92 : col[0], gr = plain ? 98 : col[1], bl = plain ? 104 : col[2];
           if (g.glass) { r = 120 + r * 0.3; gr = 150 + gr * 0.3; bl = 170 + bl * 0.3; }
@@ -688,10 +696,17 @@
         g.beginPath(); g.arc(x, y, r0, 0, TAU);
         g.fillStyle = INK.poi; g.fill();
         const ink = GROUP_INK[p.group] || groupInk.get(p.name);
-        g.lineWidth = (chosen ? 3 : ink ? 2 : 1) * k * size; g.strokeStyle = chosen ? INK.select : ink || INK.rim; g.stroke();
+        const width = (chosen ? 3 : ink ? 2 : 1) * k * size, rim = chosen ? INK.select : ink || INK.rim;
+        g.lineWidth = width; g.strokeStyle = rim; g.stroke();
         const icon = icons.get(p.icon || iconName(p.name, p.group)) || pinIcon, s = r0 * (1.3 + 0.5 * (1 - size)) / 24;
-        g.save(); g.translate(x - 12 * s, y - 12 * s); g.scale(s, s);
-        g.lineWidth = Math.max(2.2, 0.8 * k / s); g.strokeStyle = INK.poiInk; g.lineJoin = "round"; g.lineCap = "round"; g.stroke(icon); g.restore();
+        // Both maps draw in device pixels. Restore just the icon's transform
+        // and stroke instead of saving a copy of the clipped canvas state.
+        // Read the join here because a preceding label may have changed it.
+        const join = g.lineJoin, cap = g.lineCap;
+        g.translate(x - 12 * s, y - 12 * s); g.scale(s, s);
+        g.lineWidth = Math.max(2.2, 0.8 * k / s); g.strokeStyle = INK.poiInk; g.lineJoin = "round"; g.lineCap = "round"; g.stroke(icon);
+        g.setTransform(1, 0, 0, 1, 0, 0);
+        g.lineWidth = width; g.strokeStyle = rim; g.lineJoin = join; g.lineCap = cap;
         if (labels) {
           const name = p.mapLabel || p.label || BL.destinationMap.label(p.name);
           if (name && (chosen || roomForLabel(v, points, i, x, y, name))) {
@@ -1306,7 +1321,18 @@
     };
     setZoom(zoomIndex, false);
 
+    // On the gallery floors, fill the same survey between frames. Leave
+    // time for input and guarantee progress even when no idle time arrives.
+    let idleSurvey = 0;
+    const surveyIdle = deadline => {
+      idleSurvey = 0;
+      if (surveyScene === current() && ready() && on && !blocked && !fullOpen) {
+        surveyStep(Math.min(4, deadline.timeRemaining() - 1));
+      }
+    };
     const clearSurvey = () => {
+      if (idleSurvey) window.cancelIdleCallback(idleSurvey);
+      idleSurvey = 0;
       survey = surveyScene = floorPlaces = null; stack.length = 0;
       overviewReady = planReady = planPending = false; planRows = BAKE;
     };
@@ -1373,7 +1399,10 @@
       if (mode === "terrain" && painted < TERRAIN) bakeStep();
       else {
         if (planReady && !overviewReady && !survey && !planPending && (fullOpen || !map || RANGES[zoomIndex] > SURVEY_HALF)) startSurvey(scene, at, sOpen, true);
-        surveyStep(fullOpen ? BAKE_FULL_MS : BAKE_MS);
+        if (!fullOpen && scene.id === "poker" && level && window.requestIdleCallback && (survey || planPending)) {
+          surveyStep(0.4);
+          if (!idleSurvey && (survey || planPending)) idleSurvey = window.requestIdleCallback(surveyIdle);
+        } else surveyStep(fullOpen ? BAKE_FULL_MS : BAKE_MS);
       }
       if (facesWanted.length) drawOneFace();
       const cam = scene.camera;

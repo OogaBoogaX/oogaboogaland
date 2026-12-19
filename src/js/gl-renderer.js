@@ -3461,10 +3461,22 @@ void main() {
       const matrixSampling = gl.getExtension("OES_shader_multisample_interpolation");
       const meshFragment = matrixSampling ? ORDINARY_MESH_FS.replace("#version 300 es", "#version 300 es\n#extension GL_OES_shader_multisample_interpolation : require\n#define MATRIX_SAMPLE_INTERPOLATION") : ORDINARY_MESH_FS;
       const plainFragment = meshFragment.replace("#version 300 es", "#version 300 es\n#define PLAIN");
+      // The ordered gallery passes agree on both position and coverage. These
+      // instances have no vertex displacement, facing clip or fragment cuts.
+      const rigidVS = derive(ORDINARY_MESH_VS,
+        ["uniform float uCanvasSurface;", "const float uCanvasSurface = 0.0;"],
+        ["uLakeBodyShape.z > 0.0", "false"],
+        ["uLakeWaveCount > 0 || uLakeSurface.z > 0.0", "false"],
+        ["uLakeChargeRise > 0.0", "false"],
+        ["uSway > 0.0", "false"], ["uSwing > 0.0", "false"],
+        [/aParams.z > 5.5/g, "false"], ["aParams.w != 0.0", "false"]);
+      const rigidFS = derive(solidFragment(plainFragment), ["if (clipped()) discard;", "vWorld = vWorldH.xyz;"]);
       res.programs = {
         image: compile(IMAGE_VS, IMAGE_FS, ["uViewProj", "uEye", "uRect", "uImage", "uPixelScale", "uReady", "uCutout", "uSoft", "uFeatherEdge", "uMistHeight", "uBlend", "uBright", "uDim", "uClipMaxY", "uPictureFog", "uPictureFogRange", "uPictureEye"]),
         mesh: compile(ORDINARY_MESH_VS, meshFragment, MESH_UNIFORMS),
         depth: compile(ORDINARY_MESH_VS, DEPTH_MESH_FS, MESH_UNIFORMS),
+        rigid: compile(rigidVS, rigidFS, MESH_UNIFORMS),
+        solidDepth: compile(rigidVS, "#version 300 es\nvoid main() {}", MESH_UNIFORMS),
         plain: compile(ORDINARY_MESH_VS, plainFragment, MESH_UNIFORMS),
         solid: compile(ORDINARY_MESH_VS, solidFragment(plainFragment), MESH_UNIFORMS),
         foliageShadow: compile(FOLIAGE_SHADOW_VS, FOLIAGE_SHADOW_FS, MESH_UNIFORMS),
@@ -4069,6 +4081,20 @@ void main() {
     };
     // Indices for `vertices` corners, reserving the type's maximum index for WebGL 2 primitive restart.
     const indexArray = (vertices, length) => vertices <= 65535 ? new Uint16Array(length) : new Uint32Array(length);
+    // A renderer keeps one staging buffer. Take it out of circulation before
+    // the first yield that writes it. A draw while preparation is paused, or
+    // a second sliced build, must have its own bytes until upload completes.
+    const STAGING_LIMIT = 4 * 1024 * 1024;
+    let spareMesh = null;
+    const takeMeshBuffer = size => {
+      if (size > STAGING_LIMIT) return new ArrayBuffer(size);
+      const held = spareMesh;
+      spareMesh = null;
+      if (held && held.byteLength >= size) return held;
+      let capacity = 16384;
+      while (capacity < size) capacity *= 2;
+      return new ArrayBuffer(capacity);
+    };
     // A packed mesh vertex (MESH_WORDS), and an extra float attribute after it: [location, size].
     const meshLayout = (extra) => {
       const layout = [[0, 3, gl.FLOAT, false, 0], [1, 4, gl.INT_2_10_10_10_REV, true, 12], [2, 4, gl.UNSIGNED_BYTE, true, 16], [10, 1, gl.FLOAT, false, 20]];
@@ -4128,8 +4154,14 @@ void main() {
       };
       let gridded = 0;
       // A face's corners are written once and its triangles fan out of them through the indices.
-      const out = new ArrayBuffer(corners * stride * 4), words = new Uint32Array(out), floats = new Float32Array(out), bytes = new Uint8ClampedArray(out);
-      let indices = indexArray(corners, triCount * 3);
+      // Rig sources are read later and dynamic parts retain their vertices.
+      // Static uploads overwrite every corner and index, even after page rebasing.
+      const dynamic = !dataOnly && geometry.dynamic === true, staged = !dataOnly && !dynamic;
+      const size = corners * stride, indexCount = triCount * 3;
+      const Index = corners <= 65535 ? Uint16Array : Uint32Array;
+      const out = staged ? takeMeshBuffer(size * 4 + indexCount * Index.BYTES_PER_ELEMENT) : new ArrayBuffer(size * 4);
+      const words = new Uint32Array(out, 0, size), floats = new Float32Array(out, 0, size), bytes = new Uint8ClampedArray(out, 0, size * 4);
+      let indices = staged ? new Index(out, size * 4, indexCount) : new Index(indexCount);
       let n = 0;
       // A `smooth` geometry shades with vertex normals: each face's area-weighted Newell normal summed into the
       // vertices it uses, once at upload (cartoon foliage reads as soft round clumps, not facets).
@@ -4152,7 +4184,6 @@ void main() {
       let o = 0;
       // A `dynamic` geometry (smooth, plain faces) rewrites its vertices in place, bumping `revision`: each corner's vertex
       // is kept so `refreshDynamic` can write new positions and vertex normals into the same buffer.
-      const dynamic = !dataOnly && geometry.dynamic === true;
       if (dynamic && (!smooth || source)) throw new Error("A dynamic geometry must be smooth, with no mirror source");
       const cornerOf = dynamic ? new Int32Array(corners) : null;
       // Optional per-corner colour data shares the existing RGB slot.
@@ -4293,8 +4324,10 @@ void main() {
       // A large baked mesh can straddle the whole view. Bound consecutive runs
       // of complete triangles in upload order, before a shared page rebases them.
       // No extra GPU storage, triangle sorting or second copy of the geometry.
-      const span = 3072;
-      const boxes = n >= 4 * span && !dynamic && !source && !geometry.characterPart && !geometry.imageSurface
+      // Tighter ranges pay on large packed scenery and painted walls. Paint
+      // changes coverage, never the bounds of an undisplaced triangle.
+      const span = geometry.compactGeometry || geometry.imageSurface ? 768 : 3072;
+      const boxes = n >= 12288 && !dynamic && !source && !geometry.characterPart
         ? new Float32Array(Math.ceil(n / span) * 6) : null;
       if (boxes) for (let begin = 0, at = 0; begin < n; begin += span, at += 6) {
         if (slice) yield* BL.buildTasks.pause(slice);
@@ -4329,6 +4362,7 @@ void main() {
           for (let i = 0; i < low.indices.length; i++) elements[n+i] = corners + low.indices[i];
         }
         const part = makePart(vertices, stride * 4, meshLayout(source ? [9, 3] : null), buffer, elements, page);
+        if (staged && out.byteLength <= STAGING_LIMIT && (!spareMesh || spareMesh.byteLength < out.byteLength)) spareMesh = out;
         if (elements !== indices) { part.farCount = elements.length - n; part.count = n; }
         part.voxel = gridded ? voxel : null;
         part.boxes = boxes;
@@ -4567,6 +4601,7 @@ void main() {
     // The node in slot i takes the next slot of the draw region, its sphere with it.
     const drawSlot = (rec, i) => {
       const j = rec.drawCount++, nodes = rec.nodes, s = rec.spheres, node = nodes[i];
+      if (i === j) return;
       nodes[i] = nodes[j];
       nodes[j] = node;
       for (let k = 0; k < 4; k++) {
@@ -5729,16 +5764,13 @@ void main() {
       uploadCanvas(rec, surface, canvas, version);
       gl.activeTexture(gl.TEXTURE0);
     };
-    // The black hole is procedural at eyepiece resolution. Compile its program
-    // only in a renderer that actually sees it and release it with that GL context.
+    // Start linking during sliced entry uploads. Only a renderer that
+    // draws this surface needs to wait for the link or query its uniforms.
+    const accretionProgram = surface => res.programs.accretion || (res.programs.accretion =
+      compile(surface.vertex, surface.accretion, ["uViewProj", "uRadius", "uTime", "uEye", "uDetail", "uFlare"]));
     const drawAccretion = (rec, count, cameraPass, resume) => {
-      const surface = rec.geometry.imageSurface;
-      if (!res.programs.accretion) {
-        const p = compile(surface.vertex, surface.accretion, ["uViewProj", "uRadius", "uTime", "uEye", "uDetail", "uFlare"]);
-        finishProgram(p);
-        res.programs.accretion = p;
-      }
-      const p = res.programs.accretion;
+      const surface = rec.geometry.imageSurface, p = accretionProgram(surface);
+      if (p.shaders.length) finishProgram(p);
       gl.useProgram(p.prog);
       applyView(p, cameraPass ? eyeViewProj : mirrorEyeViewProj, cameraPass ? pictureEye : mirrorEye);
       gl.uniform1f(p.u.uRadius, surface.radius);
@@ -6063,9 +6095,11 @@ void main() {
     // own pass, with the original blending order and shader.
     const solidMaterial = g => !g.imageSurface && !g.frostSkin && !g.frostZ && !g.carvedIce && !g.polishedStone &&
       !g.quartzSkin && !g.chrome && !g.polishedMetal && !g.tintedMetal && !g.glass && !g.glassOpacity && !g.lightBeam;
+    const solidCoverage = (rec, g, part) => roomOpaque(rec, g, part) && solidMaterial(g) && !g.sway && !g.swing &&
+      ordinaryRecord(rec, g, part);
     const ordinaryRecord = (rec, g, part) => !g.meshRig && !g.portalSurface && !g.lakeBody && !g.matrixCave &&
       (!rec.living || rec.livingClear) && part.plainCount === part.count;
-    const drawParts = (kind, useProgram, excludeMirror = false, cull = false, matrixStage = 0, records = null, floorCapture = false) => {
+    const drawParts = (kind, useProgram, excludeMirror = false, cull = false, matrixStage = 0, records = null, floorCapture = false, rigidProgram = null) => {
       // The depth pre-pass's and the plain variant's programs take every per-draw setting the mesh program does.
       const depthPlain = useProgram === "plainDepth";
       const meshPass = useProgram === "mesh" || useProgram === "depth" || useProgram === "plain" || depthPlain;
@@ -6123,7 +6157,19 @@ void main() {
         if (stage !== matrixStage) continue;
         // Switch in place to preserve equal-depth ordering, including in
         // the reflection where a mixed record is drawn as one complete mesh.
-        if (paint) {
+        if (rigidProgram && !opaque) {
+          // Unsplit depth and reflection passes fall back to the full shader
+          // for every span whose coverage can vary.
+          const next = solidCoverage(rec, g, part) ? rigidProgram : initial;
+          if (program !== next) { program = next; gl.useProgram(program.prog); }
+          if (next === programs.solidDepth && !g.depthOffset && !part.farCount) {
+            // No material uniforms, offsets or alternate silhouettes in this path.
+            gl.bindVertexArray(part.vao);
+            if (part.boxes && n === 1) drawRanges(part, first, count, rec.data, FRUSTUM);
+            else drawPart(part, first, count, n);
+            continue;
+          }
+        } else if (paint) {
           // Keep painted surfaces in their original draw order. Unlike the
           // room variant, ordinary plain retains canvas sampling and cutouts.
           const next = g.imageSurface && ordinaryRecord(rec, g, part) ? programs.plain : initial;
@@ -6134,6 +6180,7 @@ void main() {
           const simple = !room || (!floorCapture || part.plainCount === part.count) && roomOpaque(rec, g, part);
           let next = initial;
           if (!simple) next = depthPlain ? programs.depth : programs.mesh;
+          else if (rigidProgram && solidCoverage(rec, g, part)) next = rigidProgram;
           else if ((opaque || scenery && ordinaryRecord(rec, g, part)) && solidMaterial(g)) next = programs.solid;
           else if (floorCapture) next = programs.plain;
           if (program !== next) { program = next; gl.useProgram(program.prog); }
@@ -6475,8 +6522,11 @@ void main() {
       const captureLights = lightsInView(lights, lightCount, MIRROR_FRUSTUM);
       if (tiledLighting && captureLights > 8) packLights(mirrorViewProj, captureLights);
       const floorCapture = tiledLighting && target.record?.geometry.gloss && !matrix && !rigMode;
-      for (let k = floorCapture ? 0 : 1; k < 2; k++) {
-        const mp = k ? pg.mesh : pg.plain;
+      // A whole, ordinary record also needs no clipping in the reflection.
+      // Preserve the unsplit order here, including mixed meshes and glass.
+      const rigidMirror = res.stencil && !matrix && !cube && !cameraFeedCapture && pg === res.programs;
+      for (let k = floorCapture || rigidMirror ? 0 : 1; k < 2; k++) {
+        const mp = k ? pg.mesh : rigidMirror ? pg.rigid : pg.plain;
         gl.useProgram(mp.prog);
         applyView(mp, mirrorEyeViewProj, mirrorEye);
         gl.uniformMatrix4fv(mp.u.uLightViewProj, false, lightViewProj);
@@ -6529,7 +6579,7 @@ void main() {
       const previousReducedCapture = reducedCapture;
       reducedCapture = cameraFeedCapture || cube || qualityName !== "high";
       try {
-      drawParts("mesh", "mesh", true, false, 0, null, floorCapture);
+      drawParts("mesh", "mesh", true, false, 0, null, floorCapture, rigidMirror ? pg.rigid : null);
       if (skyOn) drawSky(mirrorInvViewProj, mirrorEye.y);
       if (reflectedFrost.length && !cameraFeedCapture) {
         // The virtual eye can see slabs outside the main view. Composite their ice grain
@@ -7565,9 +7615,10 @@ void main() {
       // Keep mixed records and joint poses on the rig program. Whole ordinary
       // track meshes can use the same solid pass without reordering any draws.
       const rigScenery = rigMode && pg === rigPrograms;
-      for (let k = plainFrame || rigScenery ? -1 : 1; k < 2; k++) {
+      const rigidPass = orderedDepth && plainFrame;
+      for (let k = rigidPass ? -2 : plainFrame || rigScenery ? -1 : 1; k < 2; k++) {
         if (k === 0 && rigScenery) continue;
-        const mp = k < 0 ? pg.solid : k ? pg.mesh : pg.plain;
+        const mp = k === -2 ? pg.rigid : k < 0 ? pg.solid : k ? pg.mesh : pg.plain;
         gl.useProgram(mp.prog);
         if (k < 0) gl.uniform1f(mp.u.uWindTime, windTime);
         applyView(mp, eyeViewProj, camera.position);
@@ -7640,6 +7691,11 @@ void main() {
         // Mark only samples that actually passed LESS. A fragment exactly
         // on the far plane must not match the cleared depth during colour.
         if (orderedDepth) {
+          if (rigidPass) {
+            gl.useProgram(pg.solidDepth.prog);
+            applyView(pg.solidDepth, eyeViewProj, camera.position);
+            gl.useProgram(pg.depth.prog);
+          }
           gl.enable(gl.STENCIL_TEST);
           gl.stencilFunc(gl.ALWAYS, 1, 1);
           gl.stencilOp(gl.KEEP, gl.KEEP, gl.REPLACE);
@@ -7658,7 +7714,7 @@ void main() {
           plainFilter = -1;
           drawParts("mesh", "depth", true, true);
           plainFilter = 0;
-        } else drawParts("mesh", "depth", true, true);
+        } else drawParts("mesh", "depth", true, true, 0, null, false, rigidPass ? pg.solidDepth : null);
         gl.colorMask(true, true, true, true);
         gl.depthFunc(roomDepth ? gl.LEQUAL : gl.EQUAL);
         gl.depthMask(roomDepth);
@@ -7674,7 +7730,7 @@ void main() {
       if (plainFrame) {
         gl.useProgram(pg.plain.prog);
         plainFilter = 1;
-        drawParts("mesh", "plain", true, true);
+        drawParts("mesh", "plain", true, true, 0, null, false, rigidPass ? pg.rigid : null);
         gl.useProgram(pg.mesh.prog);
         plainFilter = -1;
       }
@@ -7844,6 +7900,7 @@ void main() {
       resize();
     };
     const dispose = () => {
+      spareMesh = null;
       if(dsbGPU){dsbGPU.dispose();dsbGPU=null;}
       canvas.removeEventListener("webglcontextlost", onLost);
       canvas.removeEventListener("webglcontextrestored", onRestored);
@@ -7863,7 +7920,10 @@ void main() {
       destroyFbo();
       destroyShadow();
       if (res.matrixTexture) gl.deleteTexture(res.matrixTexture);
-      for (const p of Object.values(res.programs)) gl.deleteProgram(p.prog);
+      for (const p of Object.values(res.programs)) {
+        for (const shader of p.shaders) gl.deleteShader(shader);
+        gl.deleteProgram(p.prog);
+      }
       if (rigPrograms) {
         for (const p of [rigPrograms.mesh, rigPrograms.shadow, rigPrograms.solid]) {
           // A canceled entry can leave these lazy variants linking. Release
@@ -7914,6 +7974,7 @@ void main() {
     };
     const prepareGeometrySteps = function* (geometry, slice, crowd = crowdEnabled) {
       if (lost || !pollPrograms() || records.has(geometry)) return;
+      if (geometry.imageSurface?.accretion) accretionProgram(geometry.imageSurface);
       let upload = null;
       if (slice && !geometry.dynamic && !geometry.meshRig && geometry.faces.length >= 1024) {
         upload = yield* meshSteps(geometry, null, false, slice);

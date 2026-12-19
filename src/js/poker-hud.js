@@ -433,7 +433,7 @@
         n.setAttribute("role", "img"); n.setAttribute("aria-label", key === "empty" ? "Community card not dealt" : BL.pokerCards.label(c));
         n.replaceChildren();
         delete n.dataset.face; delete n.dataset.rank; delete n.dataset.suit; delete n.dataset.red;
-        if (key !== "empty") n.appendChild(BL.pokerCards.svg(c, true));
+        if (key !== "empty") n.appendChild(BL.pokerCards.svg(c, true, focused || !!viewerId));
         if (Number.isInteger(c)) {
           const face = R.cardName(c).replace(/^T/, "10");
           n.dataset.face = face; n.dataset.rank = face.slice(0, -1); n.dataset.suit = face.slice(-1);
@@ -786,7 +786,7 @@
       if (!focused) { setChairView(false); if (leaveDialog.open) leaveDialog.close(); closeEmoteMenu(); closeSheet(); }
       else if (snapshot && lastIndex >= 0) era.update(lastIndex,true);
       el.dataset.tableView = String(focused);
-      if (focused) { document.body.dataset.pokerTableView = "true"; by("title").focus({ preventScroll: true }); }
+      if (focused) { BL.pokerCards.warm(true); document.body.dataset.pokerTableView = "true"; by("title").focus({ preventScroll: true }); }
       else { document.body.removeAttribute("data-poker-table-view"); if (leaving) document.getElementById("scene").focus({ preventScroll: true }); }
     };
     // What the visitor's seat can be topped up to now, 0 while it can't (a hand under way, or nothing to bring).

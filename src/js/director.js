@@ -752,6 +752,17 @@
   // whose refresh does not divide the cap still averages it (a 144 Hz screen draws on its second or third callback by
   // turns, 60 a second, rather than every third, 48); one that falls behind starts again from now.
   let lastRender = 0, capAt = 0;
+  // A 60 Hz source ticking every 16666 microseconds gains 40 parts per million
+  // on 1000/60. Left to accumulate, even a perfect run loses a refresh about
+  // every 25 seconds. Track that rounding only on accepted early callbacks,
+  // by at most 50 ppm. Keep the remainder on faster displays (e.g. 144 Hz).
+  const frameDue = (now, interval) => {
+    if (!interval) return true;
+    if (now < capAt - 1) return false;
+    if (now < capAt) capAt = Math.max(now, capAt - interval * .00005);
+    capAt = (now - capAt > interval ? now : capAt) + interval;
+    return true;
+  };
   let renderedFrames = 0;
   let firstDraw = false, firstPlayable = false;
   const openCurtain = () => {
@@ -898,11 +909,7 @@
   };
   const frame = (now) => {
     raf = window.requestAnimationFrame(frame);
-    const interval = frameInterval();
-    if (interval) {
-      if (now < capAt - 1) return;
-      capAt = now - capAt > interval ? now + interval : capAt + interval;
-    }
+    if (!frameDue(now, frameInterval())) return;
     const delivered = now - lastRender;
     lastRender = now;
     renderedFrames++;

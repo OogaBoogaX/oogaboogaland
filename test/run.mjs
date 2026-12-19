@@ -5542,6 +5542,12 @@ const characterChecks = async () => {
   for (const form of ["ape", "code"]) {
     const M = BL.clankerModel, rig = M.rig(M.sets.B, form);
     collect(rig.root);
+    // The first weld's back can be repainted. Static face data in subsequent
+    // poses is shared, but their contours and lighting must move independently.
+    const first = M.weld(rig, 0), low = M.weld(rig, 1), high = M.weld(rig, rig.weldGeos.length - 1);
+    record("clanker " + form + ": welds share static faces and keep the moving surface separate",
+      low.faces === high.faces && first.faces !== low.faces && first.faces[0].color !== low.faces[0].color &&
+      low.verts !== high.verts && low.normals !== high.normals && low.verts.some((v, i) => v !== high.verts[i]));
     if (rig.rainHosts) for (let f = 0; f < 60; f++) {
       rig.rain((f + 0.5) / 12);
       for (const [, layer] of rig.rainHosts) if (layer.geometry) { rainFrames.add(layer.geometry); mirrorGeometries.add(layer.geometry); }
@@ -8608,6 +8614,9 @@ const environmentSoundChecks = async () => {
     walk.update(body);
   }
   const stepContext = contexts.at(-1), curves = stepContext.curves;
+  record("footsteps: schedule cached dense curves without typed-array conversion at each plant",
+    curves.length === 36 && curves.every(curve => Array.isArray(curve) && curve.length === 14881 &&
+      curve.every(value => Number.isFinite(value) && Math.fround(value) === value)));
   const peaks = curves.map(curve => curve.reduce((p, v) => Math.max(p, Math.abs(v)), 0) * stepContext.gains[0].gain.value);
   walk.dispose();
   record("footsteps: sample at foot height once per plant and reuse eight quiet barefoot takes per floor on two voices",
@@ -21591,6 +21600,26 @@ const hubRetentionProof = async () => {
   return { cases, failures };
 };
 const adaptiveQualityChecks = async () => {
+  const source = await readFile(join(root, "src/js/director.js"), "utf8");
+  const clock = source.slice(source.indexOf("  const frameDue ="), source.indexOf("  let renderedFrames ="));
+  const cadence = (period, cap, count) => {
+    const due = runInNewContext("let capAt = 0;\n" + clock + "\nframeDue");
+    let draws = 0, last = -1, longest = 0;
+    for (let i = 0; i < count; i++) {
+      const now = 1000 + Math.round(i * period * 10) / 10;
+      if (!due(now, cap ? 1000 / cap : 0)) continue;
+      longest = Math.max(longest, i - last);
+      last = i; draws++;
+    }
+    return { draws, longest };
+  };
+  const focused = cadence(16.666, 60, 18000), battery = cadence(16.666, 30, 18000);
+  const doubled = cadence(8.333, 60, 36000), fast = cadence(1000 / 144, 60, 43200);
+  record("frame cap: five minutes of rounded refresh ticks lose no beats at 60, 30 or double refresh",
+    focused.draws === 18000 && battery.draws === 9000 && battery.longest === 2 &&
+    doubled.draws === 18000 && doubled.longest === 2, JSON.stringify({ focused, battery, doubled }));
+  record("frame cap: fractional refresh keeps its remainder, an uncapped display accepts every tick",
+    fast.draws === 18000 && fast.longest === 3 && cadence(1000 / 144, 0, 1440).draws === 1440, JSON.stringify(fast));
   const r = autoQualityProbe();
   record("memory policy: devices below 8 GiB release the hub, 8 GiB retains it, unknown memory retains it with a fine pointer and releases it with a coarse one, and the explicit policy overrides either; the island cache's second build follows the same rule unless `terrainworker` forces it", r.hubMemory && r.cacheMemory, JSON.stringify(r));
   record("adaptive quality: a GPU-bound machine is seen through delivered frames and loses a tier within two seconds", r.healthy && r.gpuBound && r.reactsFast, JSON.stringify(r));
@@ -29872,11 +29901,17 @@ const sharedCameraRendering = { name: "shared camera rendering", why: "rule: gam
       const landmark = BL.bifrostGate.landmark(), arch = S.createNode({ geometry: landmark.stone }); S.addChild(root, arch);
       const small = BL.models.box({ w: 0.3, h: 0.3, d: 0.3, color: "#ffffff" }), speaker = S.createNode({ sightHidden: true }), mouth = S.createNode({ geometry: small });
       S.addChild(speaker, mouth); S.addChild(root, speaker); actor.visible = false;
+      const near = S.createNode({ geometry: small }); S.addChild(root, near);
       const archRows = [];
       for (const [name, x, y, shown] of [["lintel", 0.75, 5.5, false], ["tower", landmark.opening.half + 0.6, 2, false], ["opening", 0, landmark.opening.spring / 2, true], ["opening off centre", 0.75, landmark.opening.spring / 2, true]]) {
         Object.assign(camera.position, { x, y, z: 8 }); Object.assign(camera.target, { x, y, z: -3 }); Object.assign(speaker.position, { x, y, z: -3 });
+        Object.assign(near.position, { x: x + 0.45, y, z: 5 });
         B.renderer.render(root, camera, opts); visibility.begin();
-        archRows.push({ name, shown, visible: visibility.anchor({ root: speaker, parts: { head: mouth } }, {}) });
+        const front = visibility.anchor({ root: near, parts: { head: near } }, {});
+        const behind = { root: speaker, parts: { head: mouth } };
+        const second = visibility.anchor(behind, {});
+        visibility.begin();
+        archRows.push({ name, shown, front, second, visible: visibility.anchor(behind, {}) });
       }
       B.renderer.releaseGeometry(small);
       return { rows, archRows };
@@ -29886,7 +29921,7 @@ const sharedCameraRendering = { name: "shared camera rendering", why: "rule: gam
     const expected = r.name !== "covered";
     return r.visible === expected && (!expected || r.error < 0.002);
   }), JSON.stringify(anchors.rows));
-  record("speech anchors: the ₿IFRÖST arch's offset stone hides a speaker behind its lintel and towers, and one seen through the opening stays visible", anchors.archRows.length === 4 && anchors.archRows.every(r => r.visible === r.shown), JSON.stringify(anchors.archRows));
+  record("speech anchors: the ₿IFRÖST arch's offset stone hides a speaker behind its lintel and towers, and one seen through the opening stays visible", anchors.archRows.length === 4 && anchors.archRows.every(r => r.front && r.second === r.shown && r.visible === r.shown), JSON.stringify(anchors.archRows));
 } };
 
 const hubShoulderReplay = { name: "shoulder replay", why: "contract: supported shoulder replay links preserve camera, actor and equipment state", run: async (b) => {
@@ -43901,7 +43936,13 @@ scene("poker", {label:"gallery lift circuit",opts:{initScript:pokerSavedSpot({x:
     Math.abs(restored.x-34.15)<.02 && Math.abs(restored.y+14.4)<.02 && Math.abs(restored.z+37)<.02,JSON.stringify(restored));
   const water=await b.evaluate(`(()=>{
     const poker=BL.scenes.poker.debug.poker,tank=poker.room.hall.aquarium.root;
-    const surface=tank.children.find(n=>n.geometry?.glass===.53 && n.geometry.verts[0]<-100 && Math.abs(n.geometry.verts[1]-BL.pokerFloor.TOP)<1e-5);
+    // The offshore slope now starts at pool height too. Only the basin
+    // stays at that height across the entire width of the landings.
+    const surface=tank.children.find(n=>{
+      if(n.geometry?.glass!==.53)return false;
+      const {min,max}=BL.scene.boundsOf(n.geometry),top=BL.pokerFloor.TOP;
+      return min[0]<-100 && Math.abs(min[1]-top)<1e-5 && Math.abs(max[1]-top)<1e-5;
+    });
     const lid=poker.terrace.root.children.find(n=>n.ocean).reef.lid;
     const dry=BL.pokerGalleryLifts.shells,wet=dry[0].x0-1,sampleZ=-30;
     const inspect=node=>{
@@ -44002,6 +44043,20 @@ scene("poker", {label:"gallery lift circuit",opts:{initScript:pokerSavedSpot({x:
 // The gallery checks start from a fresh save. None may depend on a particular
 // car being parked, or on a previous passenger having opened a floor picker.
 scene("poker", {label:"gallery lift circuit interiors",opts:{initScript:pokerSavedSpot({x:34.15,y:-14.4,z:-37})},steps:[{name:"Visit the underwater galleries",why:"playthrough: both floors support a visit from the lift through the suites to the volcano windows",run:async b=>{
+  // Regression: the minute sweep painted every unused belly pose in the room.
+  // Keep the steps a second wearer has shown even when the first is standing.
+  const retained=await b.evaluate(`(()=>{
+    const server=BL.scenes.poker.debug.poker.slotGuests.server,rig=server.body.rig;
+    const peer=BL.clankerDress.look(rig.look,()=>{}), live=new Set();
+    const k=peer.weldGeos.findIndex(g=>!g), mesh=BL.clankerModel.weld(peer,k<0?0:k);
+    const count=()=>rig.weldGeos.filter(Boolean).length;
+    const before=count();
+    server.liveGeometry(live);
+    return {before,after:count(),total:rig.weldGeos.length,kept:live.has(mesh),
+      owned:rig.weldGeos.every(g=>!g || live.has(g)),separate:peer.sleeveNode.geometry!==rig.sleeveNode.geometry};
+  })()`);
+  record("Ember Den: cleanup retains used waiter poses without painting the rest or sharing moving sleeves",
+    retained.before<retained.total && retained.after===retained.before && retained.kept && retained.owned && retained.separate,JSON.stringify(retained));
   const thresholds=await b.evaluate(`(()=>{
     const d=BL.scenes.poker.debug,rows=[];
     for(const x of [-34.1,22.1])for(const y of [-14.4,-27.6])for(const z of [-34.55,-33.85]){
@@ -44234,8 +44289,17 @@ scene("poker", {label:"gallery lift circuit interiors",opts:{initScript:pokerSav
             (rims.length!==4 || rims[0]!==rims[2] || rims[1]!==rims[3]))outside.push([game.id,rims]);
       }
     }
-    return {checked,stages,legacy,outside};
+    // Cabinets are stretched to their individual height before packing.
+    // The lever and seat move by their nodes, leaving the stored mesh intact.
+    const C=BL.compactGeometry;
+    const cabinets=slots.every(({frame,seat,lever,deck,bulbs})=>[frame,seat.node,lever,deck,...bulbs].every(n=>{
+      if(!n)return true;
+      const g=n.geometry,data=C.storageOf(g);
+      return C.enabled?data?.positions instanceof Float64Array && data.count>0 && data.positions.every(Number.isFinite):!data;
+    }));
+    return {checked,stages,legacy,outside,cabinets};
   })()`);
+  record("Ember Den: all cabinet parts retain full precision after fitting",stops.cabinets,JSON.stringify(stops));
   record("Ember Den: all 18 boards describe wins and misses from older reel spins",stops.legacy===18,JSON.stringify(stops));
   record("Ember Den: bonus artwork, moving markers and result outlines stay on the glass",
     stops.checked>0 && stops.stages===60 && !stops.outside.length,JSON.stringify(stops));
@@ -54716,7 +54780,14 @@ const pokerAudioChecks = (BL) => {
     t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t;
     return ((t ^ t >>> 14) >>> 0) / 4294967296;
   } });
-  const context = { window, document, navigator: { userActivation: activation }, AudioContext: Ctx, Math: seeded, Float32Array,
+  let primed = 0, revoked = 0, played = 0;
+  class Audio {
+    play() { played++; }
+    removeAttribute() {}
+    load() {}
+  }
+  window.URL = { createObjectURL() { primed++; return "blob:local"; }, revokeObjectURL() { revoked++; } };
+  const context = { window, document, Audio, Blob, URL: window.URL, navigator: { userActivation: activation }, AudioContext: Ctx, Math: seeded, Float32Array,
     setTimeout: (fn) => { timers.set(++timerId, fn); return timerId; }, clearTimeout: id => { timers.delete(id); } };
   const tick = () => { const [id, fn] = [...timers][0]; timers.delete(id); fn(); };
   runInNewContext(readFileSync(join(root, "src/js/math.js"), "utf8"), context);
@@ -54726,7 +54797,7 @@ const pokerAudioChecks = (BL) => {
   const before = snap();
   mute(true); activation.hasBeenActive = true;
   fire("window", "pointerdown"); A.update(1 / 60, ear);
-  const mutedFirst = snap();
+  const mutedFirst = snap(), cancelled = revoked;
   mute(false); A.update(1 / 60, ear);
   const after = snap(), nodesAfterInit = nodes, ctx = ctxs[0], panel = realSound.channels().map(c => c.id).join();
   for (let i = 0; i < 3600; i++) { if (ctx) ctx.currentTime += 1 / 60; A.update(1 / 60, ear); }
@@ -54757,11 +54828,12 @@ const pokerAudioChecks = (BL) => {
   const mutedAtCreate = ctxs.length - 1;
   M.dispose(); sound.muted = false;
   record("poker audio: no context before a gesture or while muted, one after, none after dispose; the music on the shared Music channel, so the place lists only Room hum",
+    primed === 1 && !played && cancelled === 1 && revoked === 1 &&
     before.contexts === 0 && mutedFirst.contexts === 0 && after.contexts === 1 && after.open &&
     after.tones === 10 && after.noises === 5 && closed === 1 && held.join() === "music,room,music,room" && released === 4 &&
     panel === "room" && panelAfter === 0 &&
     leftListening === 0 && mutedAtCreate === 0 && entries.length === 0 && toDestination === 0,
-    JSON.stringify({ before, mutedFirst, after, closed, held, released, panel, panelAfter, leftListening, mutedAtCreate, toDestination, open: A.stats.open, tones: window.BL.pokerAudio.TONES, noises: window.BL.pokerAudio.NOISES }));
+    JSON.stringify({ primed, played, revoked, cancelled, before, mutedFirst, after, closed, held, released, panel, panelAfter, leftListening, mutedAtCreate, toDestination, open: A.stats.open, tones: window.BL.pokerAudio.TONES, noises: window.BL.pokerAudio.NOISES }));
   const E = window.BL.pokerAudio.create(), entered = E.stats.open;
   E.dispose();
   record("poker audio: entering after a gesture opens the sound without a second gesture", entered);
@@ -59199,6 +59271,12 @@ const tileGpuChecks = async () => {
   const stripped = materials.filter(key => solid({ [key]: 1 }));
   record("opaque lighting: specialize ordinary faces but keep painted, icy, reflective and transparent materials",
     solid({}) && solid({ clipPlane: [1,0,0,0], sway: 1 }) && !stripped.length, JSON.stringify({ stripped }));
+  const coverage = new Function("mirror","cutawayCount","cutawayMaxY",`${guard} return solidCoverage;`)(surface,0,1e6);
+  record("ordered depth: only rigid opaque spans with unconditional coverage skip fragment clipping",
+    coverage({}, {}, whole) && !coverage(surface.record, {}, whole) && !coverage({ instanceClip: true }, {}, whole) &&
+    !coverage({ batch: {} }, {}, whole) && !coverage({}, {}, { ...whole, road: true }) &&
+    !coverage({ living: true }, {}, whole) && !coverage({}, {}, { ...whole, plainCount: 3 }) &&
+    [...special, ...materials, "meshRig", "sway", "swing", "clipMinY", "clipMaxY"].every(key => !coverage({}, { [key]: 1 }, whole)));
   const crowd = source.slice(source.indexOf("    const crowdEnds ="), source.indexOf("    const roomOpaque ="));
   const slots = [], draws = [];
   const gl = { uniform4iv() {}, uniform4i() {}, bindVertexArray() {},
@@ -59241,7 +59319,11 @@ const meshIndexChecks = () => {
   runInNewContext(readFileSync(join(root, "src/js/build-tasks.js"), "utf8"), context);
   const writerContext = {
     BL: context.window.BL, crowdEnabled: false, meshLayout: () => [],
-    makePart: (data, _stride, _layout, _ibo, indices) => ({ data: new Uint8Array(data), indices, count: indices.length })
+    // Like bufferData, capture exactly the bytes in each view before staging is reused.
+    makePart: (data, _stride, _layout, _ibo, indices) => ({
+      data: new Uint8Array(data.buffer || data, data.byteOffset || 0, data.byteLength).slice(),
+      indices: indices.slice(), count: indices.length
+    })
   };
   const writers = runInNewContext(`${source.match(/const MESH_WORDS = \d+;/)[0]}
 ${extract("indexArray", "    const meshLayout =")}
@@ -59285,7 +59367,19 @@ ${extract("buildRigPart", "    const LINE_CORNERS =")}
     triangle, { ...triangle, i: [0,2,3] }, { ...triangle, color: [80,90,100] },
     { ...triangle, color: [80,90,100], emissive: .5 }
   ] };
+  // A geometry can be encountered by a draw while another scene has
+  // suspended a build, including after its last yield and before upload.
+  const held = writers.meshSteps(fan, null, false, { until: 0, budget: 0 });
+  const other = geometry(513);
+  let pending = held.next();
+  while (!pending.done) { writers.buildMeshPart(other, null); pending = held.next(); }
+  writers.buildMeshPart(other, null);
+  const resume = pending.value(null);
   const shared = writers.buildMeshPart(fan, null, true);
+  const expectedBytes = new Uint8Array(shared.data.buffer, shared.data.byteOffset, shared.data.byteLength);
+  record("mesh staging: interrupted smooth upload retains every vertex byte and index",
+    resume.data.length === expectedBytes.length && resume.data.every((v, i) => v === expectedBytes[i]) &&
+    resume.indices.length === shared.indices.length && resume.indices.every((v, i) => v === shared.indices[i]));
   const colors = new Uint8Array(shared.data.buffer), values = new Float32Array(shared.data.buffer);
   record("smooth mesh: only matching colours and emissive values share corners across a seam",
     shared.indices.join() === "0,1,2,0,2,3,4,5,6,7,8,9" && colors[16] === 255 && colors[4*24+16] === 80 &&
@@ -63203,6 +63297,11 @@ const pokerChipChecks = (BL) => {
   // the low values lie at the bottom and the high ones on top. Past one stack of 10Ks, plaques pile on their own.
   {
     const { chips } = make(), tb = chips.tables[0], bad = [];
+    const pool = tb.holder.children, transforms = pool[0].world.buffer;
+    record("poker chips: every slot has independent world and local matrices before the first deal",
+      pool.length === tb.cap && pool.every((n, i) => n.world.buffer === transforms && n.local.buffer === transforms &&
+        n.world.byteOffset === i * 128 && n.local.byteOffset === i * 128 + 64 &&
+        n.world.length === 16 && n.local.length === 16 && n.world.every((v, k) => v === n.local[k] && v === +(k % 5 === 0))));
     let plaques = 0, shared = 0, varied = 0, worst = 0;
     for (const blinds of [[5, 10], [10, 20], [50, 100]]) for (let style = 0; style < R.STYLES; style++) for (const stack of [5, 7, 10, 12, 45, 50, 95, 100, 130, 250, 640, 1000, 1995, 2735, 9950, 9999, 10000, 12340, 23455, 99999, 190000, 345675, 999995]) {
       const least = R.chipOf(blinds[0]), chosen = R.STYLE_STACKS[style];
