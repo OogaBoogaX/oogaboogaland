@@ -13,7 +13,7 @@ const reasons = new Set(["overload", "disconnect", "timeout", "pending", "depart
 // Which cross-check refused an inspection. A fixed label, never the text of
 // an error this service did not raise itself.
 const refusals = new Map([["Incomplete directory", "directory"], ["Missing directory count", "directory"],
-  ["Incomplete home", "home"], ["Missing motion stats", "stats"], ["Missing motion stage", "labels"],
+  ["Missing motion usage", "usage"], ["Incomplete home", "home"], ["Missing motion stats", "stats"], ["Missing motion stage", "labels"],
   ["Missing first motion fault", "labels"], ["Bad seat", "seat"], ["Bad movement owner", "owner"],
   ["Placement changed", "changed"]]);
 const commands = new Set(["start", "heartbeat", "hold", "cross", "drain", "stop"]);
@@ -39,7 +39,7 @@ async function placement(env, run) {
   }
   const active = routing.homes.filter(h => h.seats);
   const rows = await Promise.all(active.map(({ home }) => env.ROOMS.getByName("island:" + home).fixtureView(run)));
-  const slots = new Set(), owners = new Set(), faults = [];
+  const slots = new Set(), owners = new Set(), faults = [], used = [];
   let failures = 0, excess = 0, outside = 0, moving = 0, duplicates = 0, inspected = 0, inner = 0, outer = 0, poses = 0;
   for (const [i, view] of rows.entries()) {
     const { home, seats } = active[i];
@@ -47,6 +47,8 @@ async function placement(env, run) {
         Math.abs(Date.now() - view.at) > 3000 || !Array.isArray(view.rows) ||
         view.rows.length !== seats || seats > 32 || typeof view.inspected !== "boolean")
       throw new Error("Incomplete home");
+    if (!count(view.used?.batches) || !count(view.used?.picks)) throw new Error("Missing motion usage");
+    used.push({ home, batches: view.used.batches, picks: view.used.picks });
     if (![view.motion?.failures, view.motion?.tracked, view.motion?.notified, view.motion?.served,
       view.motion?.since].every(count)) throw new Error("Missing motion stats");
     if (view.motion.failures) {
@@ -91,7 +93,7 @@ async function placement(env, run) {
   faults.sort((a, b) => a.firstAt - b.firstAt || a.home - b.home);
   return { players: slots.size, homes: active.length, owners: owners.size, inspect: inspected > 0,
     outside, moving, inner, outer, duplicates, excess, assigned, tracked, stage, failures, faults, repairs: movement.balancing.repairs,
-    notified, served, poses, homeStarted, directoryStarted: health.since, directorySlowest: health.slowest,
+    used, notified, served, poses, homeStarted, directoryStarted: health.since, directorySlowest: health.slowest,
     directoryFaults: health.schedule + health.effects + health.alarms };
 }
 

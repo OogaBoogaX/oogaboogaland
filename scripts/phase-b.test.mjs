@@ -116,10 +116,11 @@ test("contract: only the correct private key can operate its assigned lane", asy
     { ok: true, owners: [{ active: 2 }], balancing: { repairs: 0 },
       health: { since: 5, commands: 3, slowest: 7, schedule: 0, effects: 0, alarms: 0 } } };
   env.P_GUARD = { getByName: () => ({ alerts: () => ({}) }) };
-  let exhausted, early = 1, broken = false;
+  let exhausted, early = 1, broken = false, missing = false;
   env.ROOMS = { getByName: name => ({ fixtureView(run) {
     const owner = Number(name.split(":")[1]);
     return { run, owner, at: Date.now(), partitioned: !broken, inspected: false,
+      used: missing ? null : { batches: 20 + owner, picks: 40 + owner, extra: "private" },
       exhausted, motion: { failures: 1, tracked: 1, notified: 1, served: 4, since: 20 + owner,
         firstStage: "input", firstReason: "timeout", firstAt: owner === early ? 30 : 40, failureStage: owner === 1 ? "renew" : "view" },
       rows: [{ slot: owner - 1, outside: true, movementOwner: null, poses: 4 + owner }] };
@@ -133,6 +134,7 @@ test("contract: only the correct private key can operate its assigned lane", asy
   assert.deepEqual(counters.faults[0], { home: 1, firstStage: "input", firstReason: "timeout", firstAt: 30, latest: "renew", count: 1 });
   assert.deepEqual([counters.notified, counters.served, counters.poses, counters.homeStarted, counters.directoryStarted,
     counters.directorySlowest, counters.directoryFaults], [2, 8, 11, 22, 5, 7, 0]);
+  assert.deepEqual(counters.used, [{ home: 1, batches: 21, picks: 41 }, { home: 2, batches: 22, picks: 42 }]);
   exhausted = "picks";
   assert.equal((await (await inspect()).json()).result.counters.stage, "picks");
   env.ENVIRONMENT = "production";
@@ -143,6 +145,10 @@ test("contract: only the correct private key can operate its assigned lane", asy
   early = 2;
   assert.equal((await (await inspect()).json()).result.counters.faults[0].home, 2);
   // A refused inspection names the cross-check that refused it, and nothing else.
+  missing = true;
+  const incomplete = await inspect();
+  assert.deepEqual([incomplete.status, incomplete.headers.get("x-refusal")], [503, "usage"]);
+  missing = false;
   broken = true;
   const refused = await inspect();
   assert.deepEqual([refused.status, refused.headers.get("x-refusal")], [503, "home"]);
@@ -157,6 +163,7 @@ test("rule: live observations require paired guards, a reviewed ledger and measu
   const spec = { receivers: 4, radius: 5, layout: "packed", players: 16 };
   const observed = { players: 16, homes: 1, owners: 1, outside: 16, moving: 16, inner: 14, outer: 2,
     inspect: false, duplicates: 0, excess: 0, failures: 0, repairs: 0, assigned: 16, tracked: 16, stage: "none",
+    used: [{ home: 1, batches: 10, picks: 20 }],
     notified: 16, served: 0, poses: 16, homeStarted: 1, directoryStarted: 1, directorySlowest: 0, directoryFaults: 0 };
   const inventory = { sessions: 6, tracks: 8, unknown: 0 };
   const side = (run, counters) => ({ run, at: now, counters,
@@ -226,6 +233,19 @@ test("rule: live observations require paired guards, a reviewed ledger and measu
   await assert.rejects(sample(), /clock unstable/);
   p.at = now;
   const report = await sample();
+  assert.deepEqual(report.placement.used, observed.used);
+  walking = false;
+  const saved = observed.used;
+  for (const bad of [undefined, [], [{ home: 1, batches: -1, picks: 20 }], [{ home: 1, batches: 2 }]]) {
+    observed.used = bad;
+    await assert.rejects(sample(), /motion usage/);
+  }
+  observed.homes = 2;
+  observed.used = [saved[0], saved[0]];
+  await assert.rejects(sample(), /motion usage/);
+  observed.homes = 1;
+  observed.used = saved;
+  walking = true;
   assert.deepEqual(report.readings.map(r => r.observed), [{ upgrades: 16, received: 12 },
     { mediaBytes: 654 }, { workerRequests: 8 }]);
   // regression: one pose accepted long ago kept every player "moving". A hold whose

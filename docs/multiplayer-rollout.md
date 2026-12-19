@@ -775,3 +775,8 @@ The prepaid plan charges each observation before dispatch, including browser
 attachment, approach and hold. The allowance covers the signed interval at
 one observation every two seconds. Cleanup has a separate polling allowance
 and cannot extend the observation budget.
+
+Keep the cumulative `used` counters for every occupied home in each
+window. Each entry includes only its home number, input batches and
+selection units (picks). A missing or duplicate home invalidates the
+reading. Lost replies and credit discarded on wake remain charged.

@@ -82,7 +82,7 @@ export function connect({ port, protocol, media, reader, operator, machines }) {
     // Print only a label from the private service's fixed table.
     const refusal = response.headers.get("x-refusal") || "";
     check(response.ok, "Private operation failed " + op + " (" + response.status +
-      (/^(directory|home|stats|labels|seat|owner|changed)$/.test(refusal) ? " " + refusal : "") + ")");
+      (/^(directory|home|usage|stats|labels|seat|owner|changed)$/.test(refusal) ? " " + refusal : "") + ")");
     const reply = await response.json();
     check(reply.run === run && reply.op === op && Object.hasOwn(reply, "result"), "Unexpected operation receipt");
     return reply.result;
@@ -361,6 +361,9 @@ export function liveHost(link, input, review, warn) {
         (a.failures ? /^(reconcile|renew|topology|input|view|resync|batches|picks|mixed)$/.test(a.stage) : a.stage === "none") &&
         a.inner + a.outer === a.moving && a.moving <= a.outside && a.outside <= a.players &&
         [b.sessions, b.tracks, b.unknown].every(valid), "Missing live counters");
+      check(Array.isArray(a.used) && a.used.length === a.homes && a.homes <= 32 &&
+        a.used.every(u => valid(u?.home) && u.home >= 1 && u.home <= 32 && valid(u.batches) && valid(u.picks)) &&
+        new Set(a.used.map(u => u.home)).size === a.homes, "Missing motion usage");
       // A restarted directory or home forgets its failure counters. Refuse the
       // window instead of reading a clean zero from a new object.
       if (holding && started) check(a.directoryStarted === started.directory && a.homeStarted <= started.home,
