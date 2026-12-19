@@ -1215,6 +1215,7 @@
     for (const child of node.children) measureSleeper(child, head || child === headNode, headNode, feet || child === legR || child === legL, legR, legL);
   };
   const measureSleepPitch = (cave, pitch) => {
+    BL.characterPower.rest(cave);
     const scale = cave.parts.torso.scale.y;
     cave.parts.torso.scale.y = 0.985;
     math.quat.fromAxisAngle(SLEEP_TILT, 1, 0, 0, pitch);
@@ -1291,18 +1292,21 @@
   // What other pages need to draw a caveman's jetpack (`net.sendPose`'s `jet`): 1 while worn, plus its flame's power
   // (0 to 3) times 2.
   const jetFlags = (cave) => cave && cave.jet ? 1 | cave.jet.power << 1 : 0;
-  // A character's signature: the one move its key plays for it, chosen from what it has, a gas mask before a second
-  // colourway before nunchaku (`SIGNATURES`). `signatureFlags` is what other pages need to show it, sent as the
-  // pose's `sg` (net.js): the colourway worn (1), a count of the puffs played (2 to 126, wrapping), and a foot
-  // rocket's burn (128), which is no signature but has no other way to reach them. The twirl rides the visual flags.
-  const SIGNATURES = Object.freeze({ puff: "Puff a ₿ from your mask", tint: "Change colourway", twirl: "Twirl nunchaku" });
+  // A character's signature: the one move its key plays for it, chosen from what it has, a second form before a gas mask
+  // before a second colourway before nunchaku (`SIGNATURES`). `signatureFlags` is what other pages need to show it, sent
+  // as the pose's `sg` (net.js): the colourway worn or the form powered up (1), a count of the puffs played (2 to 126,
+  // wrapping), and a foot rocket's burn (128), which is no signature but has no other way to reach them. The twirl rides
+  // the visual flags.
+  const SIGNATURES = Object.freeze({ power: "Power up or down", puff: "Puff a ₿ from your mask", tint: "Change colourway", twirl: "Twirl nunchaku" });
   // Its key is C unless the character's `look.signatureKey` names another of the letters nothing else takes on foot
   // (the character schema allows the same ones).
   const SIGNATURE_KEYS = Object.freeze(["c", "b", "k", "o", "u", "z"]);
   const signatureKey = (cave) => SIGNATURE_KEYS.includes(cave?.traits.signatureKey) ? cave.traits.signatureKey : "c";
   const signatureMatch = (e, cave) => !e.metaKey && !e.ctrlKey && !e.altKey && !!signatureOf(cave) && e.key.toLowerCase() === signatureKey(cave);
-  const signatureOf = (cave) => !cave ? null : cave.traits.gasMask ? "puff" : cave.tint ? "tint" : cave.traits.nunchaku ? "twirl" : null;
-  const signatureFlags = (cave) => !cave ? 0 : (cave.tintState & 1) | (cave.signatureCount & 63) << 1 | (cave.rocketJumpTime > 0 ? 128 : 0);
+  const signatureOf = (cave) => !cave ? null : cave.traits.power ? "power" : cave.traits.gasMask ? "puff" : cave.tint ? "tint" : cave.traits.nunchaku ? "twirl" : null;
+  // A sleeper is never powered up: its head would not fit the bed.
+  const poweredUp = (cave) => cave.powered && cave.state !== "sleeping";
+  const signatureFlags = (cave) => !cave ? 0 : (cave.traits.power ? poweredUp(cave) : cave.tintState & 1) | (cave.signatureCount & 63) << 1 | (cave.rocketJumpTime > 0 ? 128 : 0);
   // Every voxel part is paired with its twin both ways, so one pass over the body changes the colourway and a
   // second pass changes it back. `wearTint` puts on the one asked for, on a crew's body or another page's copy.
   const swapTint = (cave) => {
@@ -3581,7 +3585,7 @@
       weapon.stick = cave.traits.stoneAxe ? 1 : 0;
       Object.assign(cave, {
         weapon,
-        tintTime: cave.tint ? tintWait() : 0, tintState: 0, tintHold: 0, signatureCount: 0,
+        tintTime: cave.tint ? tintWait() : 0, tintState: 0, tintHold: 0, signatureCount: 0, powered: false,
         chukAngle: CHUK_FOLD,
         meleeOut: false,
         meleeSwap: swapWait(false),
@@ -5232,6 +5236,11 @@
     // The signature key plays the driven Ooga's signature (`signatureOf`); a puff is counted so other pages play it too.
     const signature = (cave = player) => {
       const kind = signatureOf(cave);
+      if (kind === "power") {
+        if (cave.state === "sleeping" || BL.characterPower.busy(cave)) return false;
+        cave.powered = !cave.powered;
+        return true;
+      }
       if (kind === "puff") {
         if (!puff(cave)) return false;
         cave.signatureCount = cave.signatureCount + 1 & 63;
@@ -9585,6 +9594,8 @@
           cave === player || (!npcPaused && (cave.state === "working" || cave.state === "chilling")));
         if (cave.parts.torch || cave.parts.sigil || cave.traits.pixieDust) BL.characterAura.update(cave, ctx.fx, dt, now,
           cave === player || (!npcPaused && (cave.state === "working" || cave.state === "chilling")));
+        // Only its player powers an Ooga up; left to itself it goes back to its own size.
+        if (cave.traits.power || cave.power) BL.characterPower.update(cave, cave === player && poweredUp(cave), dt);
       }
       // A paused NPC's companion waits too; the driven Ooga's pet still follows.
       for (let i = 0; i < members.length; i++) if (members[i].pet && (!npcPaused || members[i] === player)) updatePet(members[i], dt);

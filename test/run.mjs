@@ -20620,23 +20620,91 @@ const highscoreClientChecks = async () => {
 };
 // A page that has heard no donation yet still names where to resume from: a tip paid while its socket is down is replayed.
 const donationResumeCheck = async () => {
-  const sockets = [], timers = [];
-  const context = { window: { setTimeout: fn => { const t = { fn }; timers.push(t); return t; }, clearTimeout: () => {} }, location: { protocol: "https:", origin: "https://site.test" },
+  const sockets = [], timers = new Set(), played = [], seen = [], document = new EventTarget();
+  const window = Object.assign(new EventTarget(), {
+    setTimeout(fn, ms) { const t = { fn, ms }; timers.add(t); return t; },
+    clearTimeout(t) { timers.delete(t); }
+  });
+  const fire = () => { const [t] = timers; timers.delete(t); t.fn(); };
+  const context = { window, document, location: { protocol: "https:", origin: "https://site.test" },
+    fetch: async path => ({ ok: true, json: async () => path === "/donations/onchain" ? { address: "syntheticAddress", sats: 1000 }
+      : { request: "request", invoice: { id: "tip", expires: Date.now() / 1000 + 600, bolt11: "lnbc-test" } } }),
     WebSocket: class { constructor(url) { this.url = url; sockets.push(this); } close() { this.closed = true; } } };
   runInNewContext(await readFile(new URL("../src/js/donations.js", import.meta.url), "utf8"), context);
   const D = context.window.BL.donations;
   D.useOrigin();
-  const stop = D.subscribe(() => {});
+  const stop = D.subscribe(d => { played.push(d.id); D.receivedOwnInvoice(d.id); }, { onSeen: (id, sats, due, left) => seen.push([id, sats, due, left]) });
   const first = sockets.at(-1), row = (id, seq) => ({ id, sats: 1000, handle: "a", message: "", at: Date.now(), bananas: 0.25, seq });
   first.onmessage({ data: JSON.stringify({ type: "recent", entries: [row("older", 8), row("newest", 9)] }) });
   first.onclose();
-  timers.at(-1).fn();
+  fire();
   record("donation socket: a page that has played no donation resumes from the newest row of its snapshot", sockets.at(-1) !== first && sockets.at(-1).url.endsWith("?after=newest"), sockets.at(-1).url);
+  // Regression: a wallet switch or a silent connection could leave the last tally labelled live indefinitely.
+  const message = data => sockets.at(-1).onmessage({ data: JSON.stringify(data) });
+  const tally = count => message({ type: "tally", count, sats: count * 1000, bananas: count * 0.25, last: 1000, hours: [] });
+  const second = sockets.at(-1);
+  second.onopen(); tally(9);
+  const quiet = [...timers][0].ms;
+  const quote = await D.invoice({ sats: 1000 });
+  const paying = timers.size === 1 && [...timers][0].ms < quiet;
+  fire();
+  const third = sockets.at(-1);
+  const recovering = !second.closed && third !== second && third.url.endsWith("?after=newest")
+    && !D.state.synced && D.state.tally.count === 9;
+  third.onopen(); tally(9);
+  const recovered = recovering && second.closed && !second.onmessage && [...timers][0].ms < quiet;
+  // Back can return to the same Lightning QR both before an address arrives and after it is shown.
+  const kioskContext = { window: { BL: { jumbotronFont: { GLYPH_W: 5, GLYPH_H: 7, TRACKING: 1 }, qr: { encode: () => ({ size: 1, modules: [1] }) }, donations: D } },
+    document: { createElement: () => ({ getContext: () => ({}) }) } };
+  for (const name of ["factory-kiosk-core", "factory-kiosk"]) runInNewContext(await readFile(new URL(`../src/js/${name}.js`, import.meta.url), "utf8"), kioskContext);
+  let address;
+  const kiosk = kioskContext.window.BL.factoryKiosk.create({ real: true, open: () => true, link: () => "/lightning", testNetwork: () => "signet",
+    bananasFor: () => 1, invoice: async () => quote, onchain: request => (address = D.onchain(request)), waitFor: D.waitFor });
+  const press = key => kiosk.key({ key });
+  kiosk.start();
+  for (const k of ["Enter", "1", "0", "0", "0", "Enter"]) press(k);
+  await Promise.resolve();
+  press("O"); press("Escape"); press("Enter");
+  await address;
+  const late = kiosk.state === "invoice" && kiosk.invoice.id === "tip" && [...timers][0].ms < quiet;
+  press("Escape"); press("O"); await address;
+  const shown = kiosk.state === "chain";
+  press("Escape"); press("Enter");
+  const switched = late && shown && kiosk.state === "invoice" && kiosk.invoice.id === "tip" && timers.size === 1 && [...timers][0].ms < quiet;
+  kiosk.stop();
+  document.hidden = true; document.dispatchEvent(new Event("visibilitychange"));
+  const listening = !third.closed;
+  document.hidden = false; document.dispatchEvent(new Event("visibilitychange"));
+  // A failed replacement must leave the original listener in place. A partial payment seen
+  // before the next tally isn't replayed, and the previous socket's tally can't finish the switch.
+  const failed = sockets.at(-1);
+  failed.onclose();
+  fire();
+  const fourth = sockets.at(-1);
+  fourth.onopen();
+  third.onmessage({ data: JSON.stringify({ type: "tally", count: 9, sats: 9000, bananas: 2.25, last: 1000, hours: [] }) });
+  third.onmessage({ data: JSON.stringify({ type: "seen", id: "tip", sats: 400, due: 1000, left: 600 }) });
+  const during = failed !== third && !third.closed && !D.state.synced && seen.length === 1 && seen[0].join() === "tip,400,1000,600";
+  tally(10);
+  const returned = during && third.closed && !third.onmessage && fourth.url.endsWith("?after=newest");
+  const tip = row("tip", 10);
+  message({ type: "recent", entries: [tip, row("newest", 9)] });
+  const replay = { type: "donation", donation: tip, bananas: { exact: 0.25, rounded: 0 }, seq: 10 };
+  message(replay); message(replay);
+  const caughtUp = D.state.synced && D.state.tally.count === 10 && D.state.recent.map(r => r.id).join() === "tip,newest"
+    && played.join() === "tip" && timers.size === 1 && [...timers][0].ms === quiet;
+  window.dispatchEvent(new Event("online"));
+  const online = !fourth.closed && sockets.at(-1).url.endsWith("?after=tip") && !D.state.synced;
   stop();
+  const count = sockets.length;
+  window.dispatchEvent(new Event("online")); document.dispatchEvent(new Event("visibilitychange"));
+  record("donation socket: Back preserves the Lightning wait, wallet return and network recovery preserve on-chain notices, catch up once and release both sockets on stop",
+    paying && recovered && switched && listening && returned && caughtUp && online && sockets.length === count && fourth.closed && sockets.at(-1).closed && !timers.size,
+    JSON.stringify({ paying, recovered, switched, listening, returned, caughtUp, online, played, seen, timers: timers.size }));
 };
 const donationClientChecks = async () => {
   const sockets = [], timers = [], received = [], seen = [], requests = [];
-  const context = { window: { setTimeout: fn => { const t = { fn }; timers.push(t); return t; }, clearTimeout: () => {} },
+  const context = { document: new EventTarget(), window: Object.assign(new EventTarget(), { setTimeout: fn => { const t = { fn }; timers.push(t); return t; }, clearTimeout: () => {} }),
     location: { protocol: "https:", origin: "https://site.test" },
     fetch: async (path, options) => { requests.push({ path, body: JSON.parse(options.body) }); return { status: 200, ok: true,
       json: async () => ({ request: "request", invoice: { id: "invoice", expires: 1 }, bananas: null, rate: null, lightning: "unavailable" }) }; },
@@ -58406,6 +58474,25 @@ const integrationChecks = async BL => {
     BL.scene.addChild(gear,item);const gearBack=along(gearPoint)&&liveHit.node===item;
     BL.scene.removeChild(live.root,gear);const gearOff=!along(gearPoint)&&cleared()&&along(livePoint)&&liveHit.owner.cave===live;
     const lateGear=gearFound&&gearHidden&&gearCameraHidden&&gearBlocked&&gearReplaced&&gearMoved&&gearBack&&gearOff;
+    // Regression: a powered head took duel hits metres above the player. The same rays must still meet the
+    // ordinary head and its gear at the same distance, even during the shake, without disturbing the drawing.
+    gear.position.x=2/remoteHead.scale.x;BL.scene.addChild(remoteHead,gear);BL.scene.updateWorld(ghostRoot);
+    const itemPoint=()=>[item.world[12],item.world[13],item.world[14]],atRest=itemPoint(),traits=live.traits;
+    const headDistance=along(livePoint)&&liveHit.distance,gearDistance=along(atRest)&&liveHit.distance;
+    live.traits={...traits,power:20};
+    const samePick=(on,dt)=>{
+      BL.characterPower.update(live,on,dt);BL.scene.updateWorld(ghostRoot);
+      const drawn=itemPoint();
+      return along(livePoint)&&liveHit.distance===headDistance&&along(atRest)&&liveHit.node===item&&liveHit.distance===gearDistance
+        &&drawn.every((v,i)=>v===item.world[12+i]);
+    };
+    const large=samePick(true,0)&&remoteHead.scale.x>live.template.parts.head.scale.x&&!along(itemPoint())&&cleared();
+    const charging=samePick(false,.3),normal=samePick(false,3);
+    live.traits.power=.25;
+    const small=samePick(true,3)&&remoteHead.scale.x<live.template.parts.head.scale.x;
+    live.traits=traits;BL.characterPower.update(live,false,0);BL.scene.removeChild(remoteHead,gear);BL.scene.updateWorld(ghostRoot);
+    record("integration remotes: a powered head and its gear keep their ordinary contacts through growth, charge and shrink",
+      large&&charging&&normal&&small,JSON.stringify({large,charging,normal,small,headDistance,gearDistance}));
     // A body taken out of the scene keeps its visible, parentless meshes, which must not be found as the player.
     BL.scene.removeChild(ghostRoot,live.root);const detached=!along(livePoint)&&cleared();BL.scene.addChild(ghostRoot,live.root);
     ghostCrew.player={traits:{name:"w-s-bitcoin"}};ghostPool.update(.1);

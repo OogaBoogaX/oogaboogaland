@@ -152,7 +152,8 @@
     const place = (n) => {
       const x = N[n], from = held.has(n) ? [0, P.armR, P.armL] : n ? [x.parent] : [];
       const scale = Math.max(1 * !n, ...from.map((id) => size[id]));
-      size[n] = scale * Math.max(least.get(n) || 0, ...x.scale.map(Math.abs)) * (n === P.dog ? PET_MOST : 1);
+      // A head is counted at the size its second form takes it to (character-power.js `look.power`).
+      size[n] = scale * Math.max(least.get(n) || 0, ...x.scale.map(Math.abs)) * (n === P.dog ? PET_MOST : n === P.head ? Math.max(1, data.character.look.power || 1) : 1);
       away[n] = n ? Math.max(...from.map((id) => away[id])) + scale * Math.hypot(...x.position) : 0;
       let far = 0, most = 0, heavy = 0;
       for (const g of [x.geometry, ...Object.values(x.skins || {}), ...worn.get(n) || []]) if (g !== undefined) {
@@ -190,6 +191,7 @@
     for (const [k, v] of Object.entries(c.look)) if (!KEY.test(k) || !(finite(v) || typeof v === "boolean" || text(v, 64) || measures(v))) return fail("look." + k);
     // The look the page reads as a size, a colour or a pair of corners, whatever the build beside it says.
     if (c.look.height !== undefined && !(finite(c.look.height) && c.look.height > 0.5 && c.look.height < 2)) return fail("look.height");
+    if (c.look.power !== undefined && !(finite(c.look.power) && c.look.power >= 0.25 && c.look.power <= LIMITS.scale)) return fail("look.power");
     for (const k of ["skin", "hair", "fur", "eyeColor"]) if (c.look[k] !== undefined && !(typeof c.look[k] === "string" && /^#[0-9a-f]{6}$/i.test(c.look[k]))) return fail("look." + k);
     if (c.look.portrait !== undefined && !(plain(c.look.portrait) && ["min", "max"].every((k) => numbers(c.look.portrait[k], 3)))) return fail("look.portrait");
     if (c.voice !== undefined) {

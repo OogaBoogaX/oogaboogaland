@@ -1131,20 +1131,20 @@
     yield* BL.pokerRailwayModels.engine(loco,lite);
     for(const s of [-1,1]){
       for(const z of [2,4.25])p.push(box(s*1.57,3.3,z,.17,2.76,.17,gold));
-      p.push(box(s*1.26,2,-1,.17,.17,6.2,copper),box(s*1.31,1.24,-3.53,.29,.27,.84,red),
+      p.push(box(s*1.26,2,-1,.17,.17,6.2,copper),box(s*1.31,1.24,-3.86,.29,.27,.55,red),
         beam(s*1.7,1.32,-4.5,s*1.7,.26,-5,.14,copper));
       for(let k=0;k<7;k++)p.push(beam(s*k*.24,1.2,-4.51,s*k*.24,.31,-5.19+k*.04,.093,gold));
     }
     for(const s of [-1,1]){
-      for(const y of [1.61,2.59])p.push(beam(s*1.24,y,-3.95,s*1.24,y,1.98,.093,gold),
+      for(const y of [1.87,2.59])p.push(beam(s*1.24,y,-3.95,s*1.24,y,1.98,.093,gold),
         beam(s*1.24,y,-3.95,s*.7,y,-4.23,.093,copper));
-      for(let j=0;j<15;j++)p.push(box(s*1.734,1.385,-4.1+j*.58,.068,.085,.087,gold));
+      for(let j=0;j<15;j++)p.push(box(s*1.734,1.855,-4.1+j*.58,.068,.085,.087,gold));
       p.push(box(s*1.67,4.36,3.14,.12,.32,2.4,red),box(s*1.67,4.19,3.14,.15,.054,2.4,gold),
         box(s*1.43,1.53,-4.64,.29,.28,.15,cream,1),box(s*1.02,3.69,1.62,.16,.81,.18,copper));
     }
     p.push(box(0,.29,-5.05,3.63,.17,.28,red));
     for(const s of [-1,1]){
-      p.push(box(s*1.48,1.42,-.97,.52,.071,5.93,iron),box(s*1.73,1.416,-.97,.04,.054,5.93,gold),
+      p.push(box(s*1.48,1.88,-.97,.52,.071,5.93,iron),box(s*1.73,1.876,-.97,.04,.054,5.93,gold),
         box(s*.377,3.79,-1.28,.073,.733,.105,copper),
         box(s*1.61,3.65,2.07,.198,1.08,.29,red),box(s*1.61,3.65,4.128,.198,1.08,.29,red),
         box(s*1.805,4.87,3.07,.061,.048,3.09,gold));
@@ -1153,7 +1153,7 @@
         const z=-.63+j*.154;
         p.push(drum(s*.68,3.25,z,.058,.57+j*.13,gold,1,8),drum(s*.68,3.78+j*.13,z,.078,.082,copper,.7,8));
       }
-      for(const z of [-3.29,1.54])p.push(drum(s*1.455,1.47,z,.182,.23,copper),drum(s*1.455,1.7,z,.2,.041,gold));
+      for(const z of [-3.16,1.28])p.push(drum(s*1.42,1.91,z,.196,.042,gold));
     }
     p.push(box(0,4.143,-1.28,.84,.08,.107,gold),box(0,4.959,3.09,2.61,.14,1.63,blue),
       box(0,5.037,3.09,2.72,.06,1.7,copper),drum(0,4.065,.41,.16,.042,gold));
@@ -1195,18 +1195,33 @@
         beam(s*1.52,1.33,4.74,s*1.52,2.22,5.72,.05,copper),beam(s*1.52,2.22,6.26,s*1.52,1.33,7.26,.05,copper));
       for(let j=0;j<6;j++)for(const y of [1.34,2.2])
         tender.push(box(s*1.57,y,4.73+j*.51,.053,.066,.065,gold));
-      for(const z of [5.32,6.68]){
-        const tyre=M.lathe({profile:[[0,0],[.53,0],[.56,.025],[.56,.194],[.49,.235],[.42,.235],[.4,.19],[0,.19]],
-          segments:lite?14:24,color:t=>t>.23 && t<.73?"#979398":iron,emissive:.47});
-        tender.push(M.moved(M.turnedZ(tyre,-s*pi/2),s*1.22,.56,z),
-          box(s*1.52,.59,z,.21,.27,.28,copper),box(s*1.64,.59,z,.055,.14,.15,gold),
-          box(s*1.555,.736,z,.136,.063,.59,iron));
-        if(!lite)for(let j=0;j<5;j++)
-          tender.push(M.moved(M.turnedX(box(0,0,0,.044,.053,.808,"#793831"),pi*j/5),s*1.427,.56,z));
-      }
     }
     const bunker=mesh(...tender);bunker.tintedMetal=.42;add(loco,bunker);yield;
-    const gear=yield* BL.pokerRailwayModels.runningGear(loco,lite);
+    const {driverRadius,trailerRadius,trailerAxle,runningGear}=BL.pokerRailwayModels;
+    const gear=yield* runningGear(loco,lite);
+    // Keep the bogies in metres, outside the length scale of the coachwork.
+    // Each frame pivots under the body, with two independently rolling axles.
+    const axle=trailerAxle(lite),bogies=[];
+    const frame=half=>{
+      const parts=[];
+      for(const s of [-1,1]){
+        parts.push(box(s*1.56,.656,0,.148,.133,2*half+.37,iron),
+          box(s*1.635,.733,0,.054,.044,2*half+.34,copper));
+        for(let j=0;j<3;j++)parts.push(box(s*1.63,.547-j*.047,0,.081,.038,1.26*half-j*.18,"#687278"));
+        parts.push(box(s*1.654,.552,0,.081,.264,.096,gold),box(s*1.53,.783,0,.18,.172,.42,iron));
+        for(const z of [-half,half]){
+          parts.push(box(s*1.58,trailerRadius,z,.192,.297,.318,copper),
+            box(s*1.686,trailerRadius,z,.048,.22,.23,iron),box(s*1.722,trailerRadius,z,.04,.134,.134,gold));
+        }
+      }
+      return mesh(...parts);
+    };
+    const bogie=(parent,body,z,half)=>{
+      const pivot=add(parent,body,0,0,z);
+      bogies.push({pivot,front:add(pivot,axle,0,trailerRadius,-half),rear:add(pivot,axle,0,trailerRadius,half)});
+    };
+    bogie(loco,frame(.68),6,.68);
+    const base=2.82*pitch/10,half=.58*pitch/10,truck=frame(half);yield;
     // Brass sill and louvred firebox. The firelight stays inside the cab.
     const live=add(loco,mesh(box(0,2.77,2.22,2.9,.53,.09,fire,1)));
     const grate=[];
@@ -1255,18 +1270,6 @@
       for(const side of [-1,1]){
         coach.push(box(side*1.57,2.35,s*4.723,.077,2.83,.085,gold),
           box(side*1.24,2.28,s*4.74,.274,.37,.17,iron),box(side*1.24,2.28,s*4.84,.16,.23,.058,"#ff5932",1));
-      }
-      // Trussed bogie frames, steel tyres and brass axle boxes.
-      for(const end of [-1,1]){
-        underframe.push(box(s*1.51,.64,end*2.82,.18,.167,1.86,"#556064"),
-          box(s*1.61,.731,end*2.82,.087,.045,1.82,copper));
-        for(const j of [2.24,3.4]){
-          const wheel=M.lathe({profile:[[0,0],[.49,0],[.58,.024],[.58,.18],[.49,.213],[.42,.213],[.42,.175],[0,.175]],
-            segments:lite?10:16,color:t=>t>.23 && t<.69?"#81868a":iron,emissive:.44});
-          for(let k=2;k<wheel.verts.length;k+=3)wheel.verts[k]*=10/pitch;
-          underframe.push(M.moved(M.turnedZ(wheel,-s*pi/2),s*1.23,.56,end*j),
-            box(s*1.61,.57,end*j,.19,.33,.32,iron),box(s*1.72,.57,end*j,.073,.19,.19,gold));
-        }
       }
       underframe.push(beam(s*1.44,.87,-1.94,s*1.44,.34,0,.079,copper),
         beam(s*1.44,.34,0,s*1.44,.87,1.94,.079,copper),box(s*1.44,.59,0,.082,.54,.082,gold));
@@ -1364,7 +1367,10 @@
     for(let i=1;i<maxCars;i++){
       links.push(add(root,i===1?hitch:gangway));
       const last=i===cars.length-1,interest=i>=cars.length;
-      const n=add(root,last?saloon:body);n.scale.z=pitch/10;train.push(n);if(i%4===0)yield;
+      const n=add(root,last?saloon:body);n.scale.z=pitch/10;train.push(n);
+      const car=add(n,null);car.scale.z=10/pitch;
+      bogie(car,truck,-base,half);bogie(car,truck,base,half);
+      if(i%4===0)yield;
       if(last){
         const face=add(n,dial,0,4.51,4.13);
         clockHands.push(add(face,mesh(box(0,.141,0,.052,.35,.04,wood)),0,0,.025),
@@ -1406,8 +1412,10 @@
     for(let i=0;i<(lite?4:10);i++)jets.push(add(loco,plume));
     const move=(distance,t,brake,extra,calm,impact=-1,age=-1,open=0)=>{
       door.position.z=3.1-2.47*open;
-      const front=hiddenArc-((distance+hiddenArc-62)%circuit+circuit)%circuit,spin=-front/.9;
-      const headZ=trackZ(front);
+      // Arc length already accounts for braking. With travel toward -Z,
+      // negative rotation about X cancels that motion at the rail head.
+      const front=hiddenArc-((distance+hiddenArc-62)%circuit+circuit)%circuit;
+      const headZ=trackZ(front),spin=-front/driverRadius;
       for(let i=0;i<train.length;i++){
         // Braking acts on the whole train. The red coaches are coupled
         // from their first visible frame, including during the cutaway.
@@ -1436,6 +1444,17 @@
           }
         }
         n.position.x=trackX(z);n.position.y=4.1;n.position.z=z;n.rotation.y=Math.atan(.006*z);
+        // Curvature of the parabola at this car. Offset the pivot from
+        // the tangent and turn the wheelsets into the bend together.
+        const slope=.006*z,curve=.006/((1+slope*slope)*Math.sqrt(1+slope*slope));
+        const roll=(front+i*pitch)/trailerRadius;
+        for(let j=i?2*i-1:0;j<=2*i;j++){
+          const b=bogies[j],offset=b.pivot.position.z;
+          b.pivot.position.x=.5*curve*offset*offset;
+          b.pivot.rotation.y=curve*offset;
+          b.front.rotation.x=roll;
+          b.rear.rotation.x=roll+pi/6;
+        }
         if(i && links[i-1].visible){
           // Bisect the adjoining tangents at the two buffer faces. The
           // midpoint of the car centres would drift outside on bends.
@@ -1448,7 +1467,7 @@
       }
       if(loco.visible){
         bell.rotation.x=calm?0:.46*Math.sin(t*4.8);
-        gear(spin+(calm?0:brake*.047*Math.sin(t*36)));
+        gear(spin);
         for(let j=0;j<vents.length;j++){
           const n=vents[j],side=j%2?1:-1,u=(t*1.63+j*.32)%1;
           n.visible=!calm && (brake>.24 || Math.sin(spin+side*1.8)>.41);
@@ -1464,10 +1483,13 @@
         live.glow=calm?1:1.3+.3*Math.sin(t*11);
         for(let i=0;i<jets.length;i++){
           const n=jets[i],s=i%2?1:-1,u=(t*1.86+i*.39)%1;
-          n.visible=!calm && (brake>.05 || Math.sin(spin*2+s)>.32 || u>.44);
-          n.position.x=s*(1.65+u*1.73);n.position.y=.73+u*u*.93;n.position.z=-3.62+u*1.69;
+          // Quartered cylinders exhaust alternately. Let each puff fade as
+          // it leaves the drain cock instead of blinking the whole jet off.
+          const release=.5+.5*s*Math.cos(2*spin-2*pi*u);
+          n.visible=!calm;
+          n.position.x=s*(1.78+u*1.27);n.position.y=.714+u*u*.88;n.position.z=-3.62+u*1.69;
           n.rotation.y=-pi*.27;n.rotation.z=i+u;
-          n.scale.x=n.scale.y=.16+u*(.78+brake);n.smokeOpacity=(1-u)*(.38+brake*.46);
+          n.scale.x=n.scale.y=.104+u*(.65+brake);n.smokeOpacity=(1-u)*(.07+.39*release*release+brake*.38);
         }
         driver.pose(t,calm,false,brake+.63*open,-.2+.2*open);
       }
