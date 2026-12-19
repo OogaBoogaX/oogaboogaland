@@ -17,7 +17,7 @@ const refusals = new Map([["Incomplete directory", "directory"], ["Missing direc
   ["Missing first motion fault", "labels"], ["Bad seat", "seat"], ["Bad movement owner", "owner"],
   ["Placement changed", "changed"]]);
 const commands = new Set(["start", "heartbeat", "hold", "cross", "drain", "stop"]);
-const steps = new Set(["begin", "renew", "rotate", "quiet", "sample", "drain"]);
+const steps = new Set(["begin", "renew", "rotate", "quiet", "prime", "sample", "drain"]);
 const reads = new Set(["status", "alerts", "result", "inspect", "verify", "admission"]);
 const bindings = new Set(["ENVIRONMENT", "PROTOCOL_RUN", "MEDIA_RUN", "READER_HASH", "OPERATOR_HASH",
   "P_CONTROL", "P_GUARD", "P_CLEANUP", "M_CONTROL", "M_GUARD", "M_CLEANUP", "ROOMS", "MOVE",

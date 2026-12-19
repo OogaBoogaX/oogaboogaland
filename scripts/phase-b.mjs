@@ -59,6 +59,23 @@ export async function beginCase(windowEnd, startGenerators, startMedia) {
   } finally { clearTimeout(timeout); }
 }
 
+// Packet arrival overlaps rotation, observation and renewal. Leave the
+// entire loopback tone interval after the last receiver reports payload.
+export async function primeVoice(audio, windowEnd) {
+  const tone = 1600, latest = windowEnd + 5000 - tone;
+  const remaining = latest - Date.now();
+  requireProof(remaining > 0, "Expired RTP readiness window");
+  let timer;
+  try {
+    const expired = new Promise((_, reject) => {
+      timer = setTimeout(() => reject(new Error("RTP readiness deadline")), remaining);
+    });
+    requireProof(await Promise.race([audio("prime"), expired]) === true, "RTP readiness rejected");
+    requireProof(Date.now() < latest, "Expired RTP readiness window");
+  } finally { clearTimeout(timer); }
+  await wait(tone);
+}
+
 // Keep ticking during the two media calls. A gap longer than maxLagMs
 // saturates the generator even after a good hold. Join its last tick before
 // the protocol controller drains so no grouped pulse races the drain pulses.
@@ -238,10 +255,6 @@ export async function runCase(id, file, host) {
       }, () => audio("begin", m.config));
       requireProof(!stopping, "Aborted");
       await audio("rotate");
-      // A slow connection setup can consume most of the initial meter
-      // interval. Let the first tone decode for the same time as loopback.
-      // Observe and renew on schedule, with no extension to any deadline.
-      const firstSample = Date.now() + 1600;
       const approach = Date.now() + 30000;
       let until, crossed = false, returned = false, reached = false;
       do {
@@ -261,10 +274,11 @@ export async function runCase(id, file, host) {
         requireProof(!stopping, "Aborted");
         lagMs = Math.max(0, Date.now() - due);
         requireProof(lagMs <= m.plan.maxLagMs, "Late media renewal by " + lagMs + " ms");
-        await audio("renew", { lagMs });
-        if (!samples && Date.now() < firstSample) await wait(firstSample - Date.now());
+        requireProof(await audio("renew", { lagMs }) === true, "Media renewal refused");
+        if (!samples) await primeVoice(audio, at);
         requireProof(!stopping && Date.now() < at + 5000, "Expired voice sample window");
         const sample = await audio("sample");
+        requireProof(!stopping && Date.now() < at + 5000, "Expired voice sample window");
         requireProof(sample.receivers === spec.receivers && !sample.wrong && !sample.unexpected &&
           !sample.missing && sample.matching === sample.expected, "Voice mismatch");
         if (sample.expected === 0) quiet++;

@@ -36,6 +36,33 @@ test("regression: media and generators share startup time without extending the 
   await assert.rejects(beginCase(now, async () => [true, false], async () => true), /Startup admission/);
 });
 
+test("regression: the first payload leaves a full tone inside the original sample window", async t => {
+  const { primeVoice } = await import("./phase-b.mjs");
+  t.mock.timers.enable({ apis: ["Date", "setTimeout"], now: 10000 });
+  const tick = async ms => {
+    t.mock.timers.tick(ms);
+    await new Promise(resolve => setImmediate(resolve));
+  };
+  let done = false, release;
+  const first = primeVoice(action => {
+    assert.equal(action, "prime");
+    return new Promise(resolve => { release = resolve; });
+  }, 10000).then(() => { done = true; });
+  await tick(1100);
+  release(true);
+  await tick(0);
+  await tick(1599);
+  assert.equal(done, false);
+  await tick(1);
+  await first;
+  assert.equal(done, true);
+  await assert.rejects(primeVoice(() => false, 10000), /RTP readiness rejected/);
+  const late = assert.rejects(primeVoice(() => new Promise(() => {}), 10000), /RTP readiness deadline/);
+  await tick(700);
+  await late;
+  await assert.rejects(primeVoice(assert.fail, 10000), /Expired RTP readiness window/);
+});
+
 test("regression: a slow media drain keeps generator pulses alive and cannot hide a pump failure", async t => {
   t.mock.timers.enable({ apis: ["setInterval"] });
   let pulses = 0, finish, abort;
@@ -213,7 +240,7 @@ test("rule: live observations require paired guards, a reviewed ledger and measu
   let walking = true;
   const link = { protocol, media, setLimit: n => assert.equal(n, 1000), requests: () => 8,
     p: { inspect() { if (walking) observed.poses += 16; return p; } },
-    m: { inspect: () => m, browser: { step: (_, action) => ({ result: action === "begin" ||
+    m: { inspect: () => m, browser: { step: (_, action) => ({ result: action === "begin" || action === "prime" ||
       { ...inventory, rtpBytes: 654 } }) } }, probe: () => ({ authenticatedMachines: 2, controlKey: true }) };
   const profile = { budget: { maximum: { workerRequests: 1000, mediaBytes: 800 } }, protocol: { plan: { run: protocol, machines: 1,
     startBefore: now + 10000 }, config: { x: 0, z: 0, arrivalMs: 0 } },
@@ -243,6 +270,7 @@ test("rule: live observations require paired guards, a reviewed ledger and measu
   wrong = false;
   await verify();
   await host.media.browser.step(media, "begin");
+  assert.equal((await host.media.browser.step(media, "prime")).result, true);
   await host.media.browser.step(media, "sample");
   const step = link.m.browser.step;
   link.m.browser.step = () => null;
