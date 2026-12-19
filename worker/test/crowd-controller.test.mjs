@@ -1,0 +1,1536 @@
+// A dedicated namespace in memory. Import the same controller and grant gate a Worker would run.
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import "./cloudflare-host.mjs";
+import { sha256Hex } from "../src/crypto.js";
+import { meter, watchLease } from "../src/crowd-budget.js";
+import { islandDrain, venueDrain, venueWindow } from "../src/island-drain.js";
+const { CrowdCleanup } = await import("../src/crowd-cleanup.js");
+const { default: edge, CrowdController, CrowdGuard } = await import("../src/crowd-controller.js");
+
+const origin = "https://oogaboogaland-crowd-staging.wickedsmartbitcoin.workers.dev";
+const bearer = "x".repeat(43), operatorSha256 = await sha256Hex(bearer);
+const plan = {
+  run: "a".repeat(32), seed: 1482, players: 1000, publishers: 200, machines: 200, opens: 100000, startBefore: 150000,
+  deadline: 3700000, maxLagMs: 500, forecastMicros: 2000000, limit: { frames: 100000, bytes: 10000000, micros: 3000000 }
+};
+const want = { frames: 500, bytes: 50000, micros: 15000 };
+const ask = machine => ({ run: plan.run, machine, serial: 0, want, lagMs: 1 });
+
+const host = (t, config = plan, feed = true) => {
+  let now = plan.opens, stored, alarmAt, controller, queue = Promise.resolve();
+  t.mock.method(Date, "now", () => now);
+  const ctx = {
+    id: { name: "campaign" },
+    blockConcurrencyWhile(fn) { queue = queue.then(fn); return queue; },
+    storage: {
+      async get() { return structuredClone(stored); },
+      async put(key, value) { stored = structuredClone(value); },
+      async delete() { stored = undefined; },
+      async getAlarm() { return alarmAt ?? null; },
+      async setAlarm(at) { alarmAt = at; }
+    }
+  };
+  let guardState, guardDue, guard, guardQueue = Promise.resolve();
+  const guardCtx = {
+    id: { name: "guard" },
+    blockConcurrencyWhile(fn) { guardQueue = guardQueue.then(fn); return guardQueue; },
+    storage: {
+      async get() { return structuredClone(guardState); },
+      async put(key, value) { guardState = structuredClone(value); },
+      async delete() { guardState = undefined; },
+      async getAlarm() { return guardDue ?? null; },
+      async setAlarm(at) { guardDue = at; }
+    }
+  };
+  const calls = [], remaining = { machines: 0, grants: 0, leases: 0, sessions: 0, tracks: 0 };
+  const env = {
+    CROWD_GUARD: { getByName(name) { assert.equal(name, "guard"); return guard; } },
+    CROWD_CLEANUP: { async release(run) {
+      calls.push(run);
+      return { run, fenced: true, remaining };
+    } },
+    SITE_ORIGIN: origin, ENVIRONMENT: "crowd-staging", CROWD_GRANT: JSON.stringify({ operatorSha256, plan: config }),
+    CROWD_CONTROLLER: { getByName(name) { assert.equal(name, ctx.id.name); return controller; } }
+  };
+  const wake = () => { controller = new CrowdController(ctx, env); guard = new CrowdGuard(guardCtx, env); };
+  wake();
+  const send = (action, changes = {}, init = {}) => edge.fetch(new Request(origin + "/" + action, {
+    method: "POST", headers: { origin, authorization: "Bearer " + bearer }, ...init
+  }), { ...env, ...changes });
+  const observe = fields => controller.observe({ run: config.run, startMs: plan.opens, at: now,
+    spentMicros: 0, tailMicros: 0, ...fields });
+  const post = async (...args) => {
+    const response = await send(...args);
+    if (feed && args[0] === "start" && response.ok) await observe();
+    return response;
+  };
+  return { post, observe, alerts: run => guard.alerts(run), wake, calls, remaining, env, loseCampaign() { stored = undefined; }, guardDue: () => guardDue,
+    guardState: () => guardState, cleanup: () => guard.alarm(), result: () => controller.result(config.run), configure(p) { env.CROWD_GRANT = JSON.stringify({ operatorSha256, plan: p }); }, advance(ms) { now += ms; }, alarm: () => controller.alarm(), due: () => alarmAt,
+    stored: () => stored, reserve: req => controller.reserve(req) };
+};
+
+test("rule: production, shared staging, unknown callers and invalid budgets cannot obtain authority", async t => {
+  const h = host(t);
+  for (const changes of [{ ENVIRONMENT: "production" }, { ENVIRONMENT: "staging" }, { SITE_ORIGIN: "https://example.org" },
+    { CROWD_GUARD: null }, { CROWD_CLEANUP: {} }, { CROWD_GRANT: "oops" }, { DB: {} }, { ROOM: {} }, { REALTIME_SECRET: "placeholder" }]) {
+    assert.equal((await h.post("start", changes)).status, 404);
+  }
+  for (const invalid of [{ publishers: 201 }, { players: 1001 }, { machines: 0 }, { forecastMicros: 3000001 },
+    { startBefore: 999999 }, { deadline: 999999999 }, { limit: { ...plan.limit, bytes: -1 } }]) {
+    const grant = JSON.stringify({ operatorSha256, plan: { ...plan, ...invalid } });
+    assert.equal((await h.post("start", { CROWD_GRANT: grant })).status, 404);
+  }
+  for (const init of [{ headers: { origin } }, { headers: { origin: "https://example.org", authorization: "Bearer " + bearer } },
+    { headers: { origin, authorization: "Bearer " + "z".repeat(43) } }, { body: "{}" }]) {
+    assert.equal((await h.post("start", {}, init)).status, 404);
+  }
+  assert.equal((await h.post("reserve")).status, 404);
+  assert.equal(await h.reserve(ask(0)), null);
+  assert.equal(h.stored(), undefined);
+  h.advance(50000);
+  assert.equal((await h.post("start")).status, 404);
+});
+
+test("contract: only the isolated private generator lease can issue and consume its own fixture slots once", async t => {
+  const h = host(t), controller = () => h.env.CROWD_CONTROLLER.getByName("campaign");
+  h.env.CROWD_GRANT = JSON.stringify({ operatorSha256, plan, fixtures: true });
+  assert.equal((await h.post("start")).status, 200);
+  assert.equal((await h.post("issueFixtures")).status, 404);
+  assert.equal((await h.post("redeemFixtures")).status, 404);
+  const lease = await h.reserve(ask(0));
+  const request = { run: plan.run, machine: 0, serial: lease.serial, items: [{ slot: 0 }, { slot: 1 }] };
+  const issue = args => controller().issueFixtures({ ...request, ...args });
+  const redeem = batch => controller().redeemFixtures(batch);
+  assert.equal(await issue({ items: [{ slot: 5 }] }), null);
+  assert.equal(await issue({ items: [{ slot: 0 }, { slot: 0 }] }), null);
+  const batch = await issue();
+  assert.equal(batch.until, lease.until);
+  assert.equal(await issue(), null);
+  assert.ok(!JSON.stringify(h.stored()).includes(batch.items[0].ticket));
+  assert.ok(!(await (await h.post("status")).text()).includes("proofs"));
+  assert.ok(!(await (await h.post("status")).text()).includes(h.stored().fixtureKey));
+  const swapped = structuredClone(batch);
+  [swapped.items[0].ticket, swapped.items[1].ticket] = [swapped.items[1].ticket, swapped.items[0].ticket];
+  assert.equal(await redeem(swapped), null);
+  const bad = structuredClone(batch);
+  bad.items[1].ticket = "q".repeat(43);
+  assert.equal(await redeem(bad), null);
+  assert.equal(await redeem({ ...batch, machine: 1 }), null);
+  h.wake();
+  const [first, second] = await Promise.all([redeem(batch), redeem(batch)]);
+  assert.equal(second, null);
+  assert.deepEqual(first.items[0], { slot: 0, fixture: "fixture-1", display: "Test Ooga 1", publisherSlot: true });
+  assert.equal(await issue(), null);
+  const pending = await issue({ items: [{ slot: 3 }] });
+  const next = await h.reserve({ ...meter(lease).retire(), lagMs: 1, want });
+  assert.ok(next.serial > lease.serial);
+  assert.equal(await redeem(pending), null);
+  const last = await h.reserve(ask(199));
+  const audience = await issue({ machine: 199, serial: last.serial, items: [{ slot: 999 }] });
+  assert.equal((await redeem(audience)).items[0].publisherSlot, false);
+  const stop = await issue({ serial: next.serial, items: [{ slot: 4 }] });
+  await h.post("drain");
+  assert.equal(await redeem(stop), null);
+  assert.equal(await issue({ serial: next.serial }), null);
+});
+
+test("contract: a thousand disjoint slots, 200 publisher slots and one shared budget across wakes", async t => {
+  const h = host(t);
+  assert.equal((await h.post("start")).status, 200);
+  const leases = await Promise.all(Array.from({ length: 200 }, (_, i) => h.reserve(ask(i))));
+  const slots = [], publishers = [];
+  for (const lease of leases) {
+    for (let i = lease.first; i < lease.end; i++) slots.push(i);
+    for (let i = lease.first; i < lease.publisherEnd; i++) publishers.push(i);
+  }
+  assert.deepEqual(slots, Array.from({ length: 1000 }, (_, i) => i));
+  assert.deepEqual(publishers, slots.slice(0, 200));
+  assert.deepEqual(h.stored().reserved, plan.limit);
+  assert.equal(await h.env.CROWD_CONTROLLER.getByName("campaign").issueFixtures({
+    run: plan.run, machine: 0, serial: leases[0].serial, items: [{ slot: 1 }] }), null);
+  assert.ok(!JSON.stringify(h.stored()).includes(operatorSha256));
+  h.wake();
+  assert.equal(await h.reserve(ask(0)), null);
+  assert.equal(await h.reserve(ask(200)), null);
+  const local = meter(leases[199]);
+  assert.equal(local.take(999, true, want), false);
+  assert.equal(local.take(0, false, want), false);
+  assert.equal(local.take(999, false, want), true);
+  assert.equal(local.take(999, false, want), false);
+  const report = local.retire();
+  assert.equal(local.take(999, false, want), false);
+  assert.equal(await h.reserve({ ...report, lagMs: 1, want }), null);
+  assert.equal(h.stored().reason, "budget-frames");
+  assert.deepEqual(h.stored().actual, want);
+});
+
+test("contract: renew once, switch phases and drain with final usage instead of spendable slots", async t => {
+  const h = host(t);
+  await h.post("start");
+  const first = await h.reserve(ask(0)), local = meter(first);
+  assert.ok(local.take(0, true, want));
+  await h.post("gather");
+  const renew = { ...local.retire(), want, lagMs: 100 };
+  const second = await h.reserve(renew);
+  assert.equal(second.phase, "gather");
+  assert.equal(await h.reserve(renew), null);
+  await h.post("drain");
+  assert.equal(await h.reserve(ask(1)), null);
+  assert.equal(await h.reserve({ ...meter(second).retire(), lagMs: 1 }), null);
+  const final = await (await h.post("status")).json();
+  assert.equal(final.reason, "drained");
+  assert.equal(final.machines, 0);
+  assert.deepEqual(final.actual, want);
+  assert.equal(final.reserved.bytes, 0);
+  assert.equal((await h.post("start")).status, 404);
+});
+
+test("rule: a lost generator cannot renew or spend past its lease, even before the alarm arrives", async t => {
+  const h = host(t);
+  await h.post("start");
+  const lease = await h.reserve(ask(0)), local = meter(lease);
+  assert.equal(h.due(), lease.until);
+  h.advance(10000);
+  assert.equal(local.take(0, false, want), false);
+  assert.equal(await h.reserve(ask(1)), null);
+  assert.equal(h.stored().reason, "generator-lost");
+  assert.deepEqual(h.stored().reserved, want);
+  h.advance(25 * 3600000);
+  await h.alarm();
+  assert.equal(h.stored(), undefined);
+});
+
+for (const reason of ["deadline", "controller-lost", "saturated", "emergency", "invalid-report", "budget-bytes", "budget-micros"]) {
+  test("rule: stop the entire run on " + reason, async t => {
+    const h = host(t, reason === "deadline" ? { ...plan, startBefore: 101000, deadline: 105000 } : plan);
+    await h.post("start");
+    if (reason === "emergency") await h.post("stop");
+    else if (reason === "saturated") await h.reserve({ ...ask(0), lagMs: 501 });
+    else if (reason === "invalid-report") {
+      const lease = await h.reserve(ask(0));
+      await h.reserve({ ...ask(0), serial: lease.serial, used: { ...want, bytes: 50001 } });
+    } else if (reason.startsWith("budget-")) {
+      const key = reason.slice(7);
+      await h.reserve({ ...ask(0), want: { ...want, [key]: plan.limit[key] + 1 } });
+    } else {
+      h.advance(reason === "deadline" ? 5000 : 30000);
+      await h.alarm();
+    }
+    assert.equal(h.stored().reason, reason);
+    assert.equal(await h.reserve(ask(1)), null);
+  });
+}
+
+test("rule: a replacement grant waits for the previous run to release its last outstanding lease", async t => {
+  const h = host(t, { ...plan, startBefore: 101000 });
+  await h.post("start");
+  const lease = await h.reserve(ask(1));
+  const stopped = await (await h.post("stop")).json();
+  assert.equal(stopped.releaseAt, lease.until);
+  h.advance(2000);
+  h.configure({ ...plan, run: "b".repeat(32) });
+  assert.equal((await h.post("start")).status, 404);
+  h.advance(8000);
+  assert.equal((await h.post("start")).status, 404);
+  await h.cleanup();
+  assert.equal((await h.post("start")).status, 200);
+  assert.equal(await h.reserve(ask(1)), null);
+});
+
+test("contract: only a private terminal result exposes settled machine and occupancy time", async t => {
+  const h = host(t);
+  await h.post("start");
+  assert.equal(await h.result(), null);
+  const local = meter(await h.reserve(ask(0)));
+  local.occupancy(3);
+  h.advance(100);
+  local.occupancy(2);
+  h.advance(200);
+  await h.post("drain");
+  await h.reserve({ ...local.retire(), lagMs: 1 });
+  h.wake();
+  assert.equal((await h.result()).cleanup.confirmedMs, null);
+  await h.cleanup();
+  const closed = await h.result();
+  assert.deepEqual(closed.cleanup, { attempts: 1, confirmedMs: plan.opens + 300 });
+  assert.equal(closed.source, "crowd-staging");
+  assert.equal(closed.playerMs, 700);
+  assert.equal(closed.machineMs, 300);
+  assert.equal(closed.participating, 1);
+  assert.equal((await h.post("result")).status, 404);
+  assert.ok(!JSON.stringify(closed).includes(operatorSha256));
+});
+
+test("regression: clock skew cannot spend an early slice or renew past the previous deadline", async t => {
+  const { fixtureDriver } = await import("../crowd/driver.js");
+  const h = host(t);
+  await h.post("start");
+  const lease = await h.reserve(ask(0));
+  let issued = 0, advance = 4, requests = 0;
+  const rooms = { getByName: () => ({ renew: () => true }) };
+  const controller = {
+    issueFixtures() { issued = Date.now(); return { items: [] }; },
+    reserve() {
+      requests++;
+      return { ...lease, serial: lease.serial + 1, issued: lease.until - 1, until: lease.until + 9999 };
+    }
+  };
+  t.mock.method(globalThis, "setTimeout", (fn, ms) => {
+    if (ms === 4) { h.advance(advance); fn(); }
+  });
+  h.advance(-4);
+  const driver = fixtureDriver(controller, rooms, lease, 1);
+  t.after(driver.stop);
+  const first = await driver.advance();
+  assert.equal(issued, lease.issued);
+  assert.equal(first, true);
+  assert.equal(driver.window().until, lease.until);
+  advance = 5;
+  h.advance(9995);
+  assert.equal(await driver.advance(want, 0), false);
+  assert.equal(driver.stats().failure, "expired-lease");
+  assert.equal(issued, lease.issued);
+  assert.equal(requests, 1);
+  const early = fixtureDriver(controller, rooms, { ...lease, issued: Date.now() + 101, until: Date.now() + 10101 }, 1);
+  assert.equal(await early.advance(), false);
+  assert.equal(early.stats().failure, "early-lease");
+  assert.equal(issued, lease.issued);
+});
+
+test("rule: idle leases abort on the deadline and cancelled reports cannot settle", async t => {
+  const h = host(t);
+  await h.post("start");
+  const lease = await h.reserve(ask(0));
+  let callback, delay;
+  t.mock.method(globalThis, "setTimeout", (fn, ms) => { callback = fn; delay = ms; });
+  const guard = watchLease(lease);
+  assert.equal(delay, 10000);
+  assert.equal(guard.signal.aborted, false);
+  callback();
+  assert.ok(guard.signal.aborted);
+  assert.equal(guard.take(0, false, want), false);
+  const { fixtureDriver } = await import("../crowd/driver.js");
+  const driver = fixtureDriver({ issueFixtures: () => ({ items: [] }) },
+    { getByName: () => ({ renew: () => true }) }, lease, 1);
+  assert.equal(await driver.advance(), true);
+  callback();
+  assert.equal(driver.stats().failure, "lease");
+  assert.equal(driver.stats().ended, true);
+  await h.reserve({ ...guard.retire(), lagMs: 0 });
+  assert.equal(h.stored().reason, "invalid-report");
+});
+
+test("rule: changing the immutable plan ends outstanding authority even if the old grant returns", async t => {
+  const h = host(t);
+  await h.post("start");
+  h.configure({ ...plan, seed: plan.seed + 1 });
+  await h.alarm();
+  h.configure(plan);
+  assert.equal(await h.reserve(ask(0)), null);
+  assert.equal((await h.result()).reason, "emergency");
+});
+
+test("rule: the independent alarm survives campaign loss, blocks replay and cleans after grant removal", async t => {
+  const h = host(t);
+  await h.post("start");
+  h.advance(12000);
+  await h.post("heartbeat");
+  assert.equal(h.guardDue(), plan.opens + 42000);
+  h.loseCampaign();
+  h.wake();
+  assert.equal((await h.post("start")).status, 404);
+  delete h.env.CROWD_GRANT;
+  h.advance(17999);
+  await h.cleanup();
+  assert.deepEqual(h.calls, []);
+  h.advance(12001);
+  await h.cleanup();
+  h.wake();
+  await h.cleanup();
+  assert.deepEqual(h.calls, [plan.run]);
+  assert.equal(h.guardState().confirmedMs, plan.opens + 42000);
+  assert.equal((await h.alerts(plan.run)).cause, "controller-expired");
+  h.advance(25 * 3600000);
+  await h.cleanup();
+  assert.equal(h.guardState(), undefined);
+});
+
+test("rule: lost replies and remaining resources retry the same fence across wakes", async t => {
+  const h = host(t);
+  await h.post("start");
+  await h.post("stop");
+  const service = h.env.CROWD_CLEANUP, release = service.release;
+  service.release = async run => { await release(run); throw new Error("reply lost"); };
+  await h.cleanup();
+  h.wake();
+  assert.equal(h.guardDue(), plan.opens + 1000);
+  service.release = release;
+  h.remaining.tracks = 1;
+  h.advance(1000);
+  await h.cleanup();
+  assert.equal((await h.result()).cleanup.confirmedMs, null);
+  h.remaining.tracks = 0;
+  h.advance(2000);
+  await h.cleanup();
+  assert.deepEqual(h.calls, Array(3).fill(plan.run));
+  assert.deepEqual((await h.result()).cleanup, { attempts: 3, confirmedMs: plan.opens + 3000 });
+});
+
+test("rule: both authorities must see an unused grant and may never expose its bearer", async t => {
+  const h = host(t), key = "a".repeat(36);
+  const read = () => Promise.all([h.env.CROWD_CONTROLLER.getByName("campaign"), h.env.CROWD_GUARD.getByName("guard")]
+    .map(service => service.admission(plan.run, key)));
+  const grant = JSON.stringify({ plan, fixtures: true, operatorSha256 });
+  delete h.env.CROWD_GRANT;
+  assert.ok((await read()).every(r => r.empty && r.alarm === null && r.state === "absent"));
+  h.env.CROWD_GRANT = grant;
+  const results = await read();
+  assert.ok(results.every(r => r.empty && r.state === "ready" && r.challenge === key && r.plan.run === plan.run));
+  const proof = await sha256Hex(key + operatorSha256);
+  assert.ok(results.every(r => r.proof === proof));
+  assert.ok(!JSON.stringify(results).includes(operatorSha256));
+  assert.ok((await h.post("start")).ok);
+  h.wake();
+  delete h.env.CROWD_GRANT;
+  assert.ok((await read()).every(r => !r.empty && r.alarm > 0 && r.state === "used"));
+});
+
+test("contract: a late media closure can still be verified by the last guard pass", async t => {
+  const config = { ...plan, machines: 2, players: 4, publishers: 2 };
+  const h = host(t, config);
+  h.env.CROWD_GRANT = JSON.stringify({ operatorSha256, plan: config, fixtures: true,
+    media: { scenario: "phase-b", continuous: true, unit: want } });
+  assert.ok((await h.post("start")).ok);
+  await h.post("stop");
+  h.remaining.sessions = 1;
+  for (const delay of [0, 1000, 2000]) {
+    h.advance(delay);
+    await h.cleanup();
+  }
+  assert.equal(h.guardDue(), plan.opens + 92000);
+  h.wake();
+  h.advance(60000);
+  await h.cleanup();
+  assert.equal(h.guardState().attempts, 3);
+  for (const due of [92000, 101000]) {
+    h.advance(plan.opens + due - Date.now());
+    await h.cleanup();
+  }
+  assert.equal(h.guardState().attempts, 5);
+  assert.equal(h.guardDue(), plan.opens + 110000);
+  h.advance(9000);
+  h.remaining.sessions = 0;
+  await h.cleanup();
+  assert.equal((await h.alerts(plan.run)).confirmedMs, Date.now());
+});
+
+test("regression: one lost cleanup reply after the resources clear does not strand the run", async t => {
+  const config = { ...plan, machines: 2, players: 4, publishers: 2 };
+  const h = host(t, config);
+  h.env.CROWD_GRANT = JSON.stringify({ operatorSha256, plan: config, fixtures: true,
+    media: { scenario: "phase-b", continuous: true, unit: want } });
+  assert.ok((await h.post("start")).ok);
+  await h.post("stop");
+  const service = h.env.CROWD_CLEANUP, release = service.release;
+  h.remaining.sessions = 1;
+  let lost = 0;
+  for (let pass = 0; pass < 6 && !h.guardState().confirmedMs; pass++) {
+    h.advance(h.guardDue() - Date.now());
+    // The registry's eighth and last provider read starts 85 seconds after the fence.
+    if (Date.now() >= plan.opens + 87000) h.remaining.sessions = 0;
+    service.release = h.remaining.sessions || lost ? release :
+      async run => { lost++; await release(run); throw new Error("reply lost"); };
+    await h.cleanup();
+  }
+  assert.equal(lost, 1);
+  assert.deepEqual((await h.result()).cleanup, { attempts: 5, confirmedMs: plan.opens + 101000 });
+});
+
+test("rule: the protocol guard leaves three passes after the longest socket seat and blocks 32 seconds after the last", async t => {
+  const config = { ...plan, machines: 2, players: 4, publishers: 0 };
+  const h = host(t, config);
+  h.env.CROWD_RUN = config.run;
+  h.env.CROWD_GENERATORS = "2";
+  h.env.CROWD_GRANT = JSON.stringify({ operatorSha256, plan: config, fixtures: true });
+  assert.ok((await h.post("start")).ok);
+  await h.post("stop");
+  h.remaining.machines = 1;
+  const passes = [];
+  while (h.guardState().attempts < 6) {
+    h.advance(h.guardDue() - Date.now());
+    await h.cleanup();
+    passes.push(Date.now() - plan.opens);
+  }
+  assert.deepEqual(passes, [0, 1000, 3000, 57000, 66000, 75000]);
+  assert.equal((await h.alerts(plan.run)).cleanupBlocked, false);
+  h.advance(32000);
+  assert.equal((await h.alerts(plan.run)).cleanupBlocked, true);
+});
+
+test("rule: a stale run receipt never frees a namespace and cleanup retries are bounded", async t => {
+  const h = host(t);
+  await h.post("start");
+  await h.post("stop");
+  const service = h.env.CROWD_CLEANUP, release = service.release;
+  service.release = async run => ({ ...await release(run), run: "b".repeat(32) });
+  for (let i = 0; i < 8; i++) { await h.cleanup(); h.advance(32000); }
+  assert.equal(h.calls.length, 6);
+  assert.equal((await h.alerts(plan.run)).cleanupBlocked, true);
+  assert.equal(h.guardState().confirmedMs, null);
+  h.configure({ ...plan, run: "b".repeat(32), opens: Date.now(), startBefore: Date.now() + 10000 });
+  assert.equal((await h.post("start")).status, 404);
+});
+
+test("rule: a hung adapter cannot block retries or apply a late receipt", async t => {
+  const h = host(t), late = Promise.withResolvers(), service = h.env.CROWD_CLEANUP;
+  await h.post("start");
+  await h.post("stop");
+  const release = service.release;
+  service.release = () => late.promise;
+  await h.cleanup();
+  assert.equal(h.guardDue(), plan.opens + 1000);
+  late.resolve(await release(plan.run));
+  await Promise.resolve();
+  assert.equal(h.guardState().confirmedMs, null);
+  service.release = release;
+  h.advance(1000);
+  h.wake();
+  await h.cleanup();
+  assert.equal(h.guardState().attempts, 2);
+  assert.equal(h.guardState().confirmedMs, Date.now());
+});
+
+test("rule: manual recovery verifies a fresh readback without reissuing cleanup or approving the failed case", async t => {
+  const h = host(t), service = h.env.CROWD_CLEANUP;
+  const verify = () => h.env.CROWD_GUARD.getByName("guard").reconcile(plan.run);
+  let checks = 0;
+  service.verify = async (run, challenge) => ({ run, challenge: ++checks === 1 ? "old" : challenge,
+    at: Date.now(), fenced: true, remaining: h.remaining });
+  await h.post("start");
+  await h.post("stop");
+  assert.equal((await h.post("reconcile")).status, 404);
+  assert.equal(await verify(), false);
+  assert.equal(checks, 0);
+  h.remaining.sessions = 1;
+  for (let i = 0; i < 6; i++) { await h.cleanup(); h.advance(32000); }
+  h.remaining.sessions = 0;
+  assert.equal(await verify(), false, "stale answer");
+  h.wake();
+  assert.equal(await verify(), false, "rate limit survives restart");
+  assert.equal(checks, 1);
+  h.advance(60000);
+  h.remaining.machines = 1;
+  assert.equal(await verify(), false);
+  h.advance(60000);
+  h.remaining.machines = 0;
+  assert.ok(await verify());
+  assert.equal(h.calls.length, 6);
+  assert.equal((await h.alerts(plan.run)).recoveredMs, Date.now());
+  assert.equal((await h.result()).cleanup.confirmedMs, null);
+  assert.equal(await verify(), false);
+  h.configure({ ...plan, run: "b".repeat(32), opens: Date.now(), startBefore: Date.now() + 10000 });
+  assert.equal((await h.post("start")).status, 200);
+});
+
+test("rule: a private cumulative observation fences leases, late packets and lost cost supervision", async t => {
+  const h = host(t, plan, false);
+  await h.post("start");
+  assert.equal((await h.post("observe")).status, 404);
+  assert.equal(await h.reserve(ask(0)), null);
+  assert.equal(await h.observe({ at: plan.opens + 1 }), false);
+  assert.equal(await h.observe({ startMs: plan.opens - 1 }), false);
+  assert.ok(await h.observe({ spentMicros: 10 }));
+  h.advance(10000);
+  assert.equal(await h.observe({ at: plan.opens }), false);
+  assert.equal((await h.reserve(ask(0))).until, plan.opens + 15000);
+  h.wake();
+  h.advance(5000);
+  await h.alarm();
+  assert.equal(await h.observe({}), false);
+  assert.equal(await h.reserve(ask(1)), null);
+  assert.ok(h.stored().reason);
+});
+
+test("contract: budget alerts are guard-owned and persist after controller and grant loss", async t => {
+  const h = host(t, { ...plan, limit: { ...plan.limit, micros: 30000000 } });
+  await h.post("start");
+  assert.equal((await h.post("alerts")).status, 404);
+  assert.equal(await h.alerts("0".repeat(32)), null);
+  h.advance(1);
+  assert.ok(await h.observe({ spentMicros: 10000000, tailMicros: 15000000 }));
+  h.advance(1);
+  assert.ok(await h.observe({ spentMicros: 11000000, tailMicros: 0 }));
+  h.loseCampaign();
+  h.wake();
+  delete h.env.CROWD_GRANT;
+  const alert = await h.alerts(plan.run);
+  assert.equal(alert.forecastExceeded, true);
+  assert.equal(alert.review25, true);
+  assert.equal(alert.peakMicros, 25000000);
+  assert.equal(alert.cleanupPending, false);
+  h.advance(30000);
+  assert.equal((await h.alerts(plan.run)).cleanupPending, true);
+  await h.cleanup();
+  assert.equal((await h.alerts(plan.run)).cleanupPending, false);
+});
+
+test("regression: a committed cost reading can be confirmed while its only write reply is in flight", async t => {
+  const h = host(t);
+  await h.post("start");
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const guard = h.env.CROWD_GUARD.getByName("guard"), cost = guard.cost.bind(guard);
+  let writes = 0;
+  guard.cost = async (...args) => {
+    writes++;
+    h.advance(17);
+    await cost(...args);
+    return new Promise(() => {});
+  };
+  h.advance(10);
+  const at = Date.now();
+  const pending = h.observe({ spentMicros: 2, tailMicros: 3 });
+  const tick = async ms => {
+    h.advance(ms);
+    t.mock.timers.tick(ms);
+    await new Promise(resolve => setImmediate(resolve));
+  };
+  await tick(0);
+  await tick(999);
+  assert.equal(h.stored().monitor.samples, 1);
+  await tick(1);
+  await tick(2000);
+  assert.equal(await pending, true);
+  assert.equal(writes, 1);
+  const m = h.stored().monitor;
+  assert.deepEqual([m.samples, m.receiptChecks, m.confirmedByRead, m.lastReceiptReadMs], [2, 1, 1, 0]);
+  h.wake();
+  const receipt = await h.alerts(plan.run);
+  assert.deepEqual([receipt.lastCostMs, receipt.lastCostRecordedMs], [at, at + 17]);
+  const fresh = h.env.CROWD_GUARD.getByName("guard");
+  assert.equal(await fresh.costRecorded(plan.run, at, 2, 3), true);
+  assert.equal(await fresh.costRecorded(plan.run, at, 3, 2), false);
+  assert.equal(await fresh.costRecorded(plan.run, at - 1, 2, 3), false);
+  assert.equal(await fresh.costRecorded("b".repeat(32), at, 2, 3), false);
+  await h.post("stop");
+  assert.equal(await fresh.costRecorded(plan.run, at, 2, 3), false);
+});
+
+test("rule: a missing write cannot use the prior guard receipt or extend the cost deadline", async t => {
+  const h = host(t);
+  await h.post("start");
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const guard = h.env.CROWD_GUARD.getByName("guard");
+  guard.cost = () => new Promise(() => {});
+  h.advance(10);
+  const pending = h.observe({});
+  await new Promise(resolve => setImmediate(resolve));
+  t.mock.timers.tick(1000);
+  await new Promise(resolve => setImmediate(resolve));
+  t.mock.timers.tick(2000);
+  assert.equal(await pending, false);
+  assert.equal(h.stored().reason, "emergency");
+  assert.equal(h.stored().monitor.receiptChecks, 1);
+  assert.equal(h.stored().monitor.confirmedByRead, undefined);
+  assert.equal(await h.reserve(ask(0)), null);
+});
+
+test("rule: losing the guard receipt while recording a reading ends future spend authority", async t => {
+  const h = host(t);
+  await h.post("start");
+  const guard = h.env.CROWD_GUARD.getByName("guard"), cost = guard.cost.bind(guard);
+  guard.cost = async (...args) => { await cost(...args); throw new Error("lost receipt"); };
+  h.advance(10);
+  assert.equal(await h.observe({ spentMicros: 1 }), false);
+  h.wake();
+  assert.equal(await h.reserve(ask(0)), null);
+  assert.equal(h.stored().reason, "emergency");
+  assert.equal((await h.alerts(plan.run)).cause, "stopped");
+});
+
+test("rule: independent cost alarm survives wake while operator heartbeat continues", async t => {
+  const h = host(t);
+  await h.post("start");
+  h.advance(12000);
+  await h.post("heartbeat");
+  h.wake();
+  h.advance(3000);
+  await h.alarm();
+  assert.equal(h.stored().reason, "meter-lost");
+  await h.cleanup();
+  assert.equal((await h.result()).cleanup.confirmedMs, Date.now());
+});
+
+test("contract: observed cost and unbilled tail can drain a healthy run before the next slice", async t => {
+  const h = host(t);
+  await h.post("start");
+  const lease = await h.reserve(ask(0));
+  h.advance(1000);
+  assert.ok(await h.observe({ spentMicros: 2950000, tailMicros: 30000 }));
+  assert.equal(await h.reserve(ask(1)), null);
+  assert.equal(h.stored().phase, "drain");
+  h.wake();
+  await h.reserve({ ...meter(lease).retire(), lagMs: 0 });
+  await h.cleanup();
+  const result = await h.result();
+  assert.equal(result.reason, "drained");
+  assert.deepEqual(result.monitor, { samples: 2, at: plan.opens + 1000, maxGapMs: 1000, spentMicros: 2950000,
+    tailMicros: 30000, mode: "cost", drainAt: plan.opens + 1000 });
+});
+
+test("rule: nearing the deadline starts an irreversible drain before outstanding leases expire", async t => {
+  const h = host(t, { ...plan, startBefore: 101000, deadline: 116000 });
+  await h.post("start");
+  const lease = await h.reserve(ask(0));
+  assert.equal(h.due(), 106000);
+  h.advance(6000);
+  await h.alarm();
+  await h.post("gather");
+  assert.equal(h.stored().phase, "drain");
+  await h.reserve({ ...meter(lease).retire(), lagMs: 0 });
+  assert.equal((await h.result()).monitor.mode, "deadline");
+});
+
+test("rule: provider overrun and counter reset each stop the campaign", async t => {
+  for (const [value, reason] of [[3000001, "provider-budget"], [0, "invalid-spend"]])
+    await t.test(reason, async child => {
+      const h = host(child, plan, false);
+      await h.post("start");
+      await h.observe({ spentMicros: 5 });
+      h.advance(1);
+      await h.observe({ spentMicros: value });
+      assert.equal(h.stored().reason, reason);
+    });
+});
+
+test("contract: guard coordinates independent cleanup after campaign loss and checks all providers again", async t => {
+  const h = host(t);
+  const calls = new Set(), run = plan.run;
+  let tracks = 1, machines = 2, leaked = true, reads = 0;
+  const env = { SITE_ORIGIN: origin, ENVIRONMENT: "crowd-staging", CROWD_GUARD: h.env.CROWD_GUARD,
+    CROWD_MACHINES: {
+      fence(id) { assert.equal(id, run); machines = 0; return this.status(id); },
+      status(id) { return { run: id, fenced: true, machines }; }
+    },
+    CROWD_MEDIA: {
+      fence() { throw new Error("provider unavailable"); },
+      status(id) { return { run: id, fenced: true, sessions: 0, tracks }; }
+    },
+    CROWD_ROOMS: { getByName(name) { return {
+      stopFixtures(id) { calls.add(name); return this.fixtureCounts(id); },
+      fixtureCounts(id) { reads++; return { run: id, fenced: true, players: 0,
+        sockets: leaked && name.endsWith(":32") ? 1 : 0 }; }
+    }; } }
+  };
+  const cleanup = h.env.CROWD_CLEANUP = new CrowdCleanup({}, env);
+  await h.post("start");
+  assert.ok(await h.reserve(ask(1)));
+  assert.equal(await cleanup.release(run), null);
+  assert.equal(calls.size, 0);
+  await h.post("stop");
+  h.loseCampaign();
+  await h.cleanup();
+  assert.equal(machines, 0);
+  assert.equal(calls.size, 32);
+  assert.ok(calls.has("fixtures:" + run + ":32"));
+  assert.equal(h.guardState().confirmedMs, null);
+  env.CROWD_MEDIA.fence = env.CROWD_MEDIA.status;
+  leaked = false;
+  assert.equal(await cleanup.release(run), null, "lease is still outstanding");
+  h.advance(10000);
+  leaked = true;
+  assert.equal(await cleanup.release(run), null, "one Room has a socket");
+  leaked = false;
+  await h.cleanup();
+  assert.equal(h.guardState().confirmedMs, null, "one track remains");
+  tracks = 0;
+  h.advance(2000);
+  await h.cleanup();
+  assert.equal(h.guardState().confirmedMs, Date.now());
+  calls.clear();
+  reads = 0;
+  const challenge = crypto.randomUUID();
+  assert.equal((await cleanup.verify(run, challenge)).challenge, challenge);
+  assert.equal(calls.size, 0);
+  assert.equal(reads, 32);
+  assert.equal(await cleanup.release("b".repeat(32)), null);
+  env.ROOM = {};
+  assert.equal(await cleanup.release(run), null);
+});
+
+test("rule: venue evidence must cover one enabled Room, one wake and complete motion counters", async t => {
+  let at = 10000;
+  t.mock.method(Date, "now", () => at);
+  const active = { ok: true, venue: "timechain-sphere", home: 0, capacity: 200, connected: 198, held: 1,
+    occupied: 200, doors: 2, locks: 1, since: 100, draining: false,
+    wire: { sends: 900, sentBytes: 75000, failed: 0, welcome: 200, welcomeBytes: 10000,
+      legacy: 0, legacyBytes: 0, roster: 200, rosterBytes: 5000, site: 0, siteBytes: 0,
+      voice: 0, voiceBytes: 0, extra: "secret" },
+    venueMotion: { ticks: 100, receivers: 500, rows: 8000, deferred: 10, failures: 0, bytes: 60000, key: "secret" } };
+  const env = { ENVIRONMENT: "staging", DESTINATION_ADMISSION: "1", DESTINATION_CAPACITY: "200",
+    DESTINATION_SPHERE: "1", MOVEMENT_HOST: "partitioned", ROOM: { getByName(name) {
+      assert.equal(name, active.venue);
+      return { islandOperations: () => ({ ...active, at }) };
+    } } };
+  for (const change of [{ DESTINATION_CAPACITY: "0200" }, { DESTINATION_CAPACITY: "1001" },
+    { DESTINATION_SPHERE: "0" }, { MOVEMENT_HOST: "drain" }, { ENVIRONMENT: "production" }])
+    assert.throws(() => venueWindow({ ...env, ...change }, plan.run, active.venue), /enabled/i);
+  assert.throws(() => venueWindow(env, plan.run, "island:1"), /enabled/i);
+  const observe = venueWindow(env, plan.run, active.venue);
+  await observe();
+  at += 1000;
+  active.venueMotion.rows += 300;
+  active.wire.sends += 20;
+  active.wire.sentBytes += 5000;
+  active.wire.voice += 20;
+  active.wire.voiceBytes += 5000;
+  active.connected = 190;
+  const row = await observe();
+  assert.equal(row.rows, 300);
+  assert.equal(row.wire.voiceBytes, 5000);
+  assert.equal(row.wire.sends, 20);
+  assert.equal(row.wire.welcome, 0);
+  assert.equal(row.samples, 2);
+  assert.equal(row.maxGapMs, 1000);
+  assert.equal(row.peakConnected, 198);
+  assert.doesNotMatch(JSON.stringify(row), /secret/);
+  const regressed = venueWindow(env, plan.run, active.venue);
+  await regressed();
+  at += 1000;
+  active.wire.voice--;
+  await assert.rejects(regressed(), /reset/);
+  active.wire.voice++;
+  active.since = at++;
+  await assert.rejects(observe(), /reset/);
+  await assert.rejects(observe(), /unavailable/);
+});
+
+test("contract: only a fenced, empty directory and two complete physical and motion scans confirm drain", async () => {
+  const homes = Array.from({ length: 32 }, (_, i) => ({ home: i + 1, seats: 0 }));
+  const owners = homes.map(({ home }) => ({ owner: home, seats: 0, active: 0, held: 0, pending: 0, returning: 0 }));
+  const empty = { sockets: 0, connected: 0, held: 0, reserved: 0, pending: 0, joining: 0,
+    releasing: 0, upgrading: 0, cleanup: 0, busy: 0 };
+  let reads = 0, leak = 1;
+  const env = { ENVIRONMENT: "staging", MOVEMENT_HOST: "drain",
+    MOVEMENT_CONTROL: { command: ({ op }) => op === "socketCounts" ? { ok: true, homes, total: 0 } :
+      { ok: true, owners, balancing: { enabled: true, repairs: 0 } } },
+    ROOM: { getByName: name => ({ islandOperations() {
+      reads++;
+      if (!name.startsWith("island:")) return { ...empty, ok: true, at: Date.now(),
+        home: 0, venue: name, draining: true, pending: leak, occupied: 0, doors: 0, locks: 0 };
+      const home = Number(name.slice(7));
+      return { ok: true, at: Date.now(), home, draining: true, ...empty, held: home === 32 ? leak : 0 };
+    } }) },
+    MOTION_CONTROL: { drained: () => ({ ok: true, active: false, incoming: 0, outgoing: 0 }) }
+  };
+  assert.equal(await islandDrain({ ...env, ENVIRONMENT: "production" }, plan.run), null);
+  assert.equal(await islandDrain({ ...env, MOVEMENT_HOST: "partitioned" }, plan.run), null);
+  homes[0].home = 2;
+  assert.equal(await islandDrain(env, plan.run), null);
+  assert.equal(reads, 0);
+  homes[0].home = 1;
+  assert.equal(await islandDrain(env, plan.run), null);
+  leak = 0;
+  reads = 0;
+  const result = await islandDrain(env, plan.run);
+  assert.equal(reads, 64);
+  assert.equal(result.passes, 2);
+  assert.equal(result.homes, 32);
+  assert.equal(result.runId, plan.run);
+  assert.ok(result.confirmedMs >= result.firstMs + 1000);
+  const all = { ...env, DESTINATION_ADMISSION: "1", DESTINATION_SPHERE: "1", DESTINATION_STUDIO: "1" };
+  const some = { ...all, MOVEMENT_HOST: "partitioned", DESTINATION_DRAIN: "dsb-studio, timechain-sphere" };
+  for (const invalid of ["arcade", "dsb-studio,dsb-studio", "", "island:3"])
+    assert.equal(await venueDrain({ ...some, DESTINATION_DRAIN: invalid }, plan.run), null);
+  leak = 1;
+  assert.equal(await venueDrain(some, plan.run), null);
+  leak = 0;
+  reads = 0;
+  const [global, selective] = await Promise.all([islandDrain(all, plan.run), venueDrain(some, plan.run)]);
+  assert.equal(reads, 74);
+  assert.deepEqual(global.venues, ["emberden-aquarium", "timechain-sphere", "dsb-studio"]);
+  assert.equal(selective.homes, 0);
+  assert.deepEqual(selective.venues, ["dsb-studio", "timechain-sphere"]);
+});
+
+test("contract: leased synthetic WebRTC uses no microphone, charges before negotiation and closes on retirement", async t => {
+  const { fixtureMedia } = await import("../crowd/media.js");
+  const h = host(t);
+  await h.post("start");
+  const first = await h.reserve(ask(0)), meter = watchLease(first);
+  t.after(() => meter.cancel());
+  let closed = 0, peers = 0, oscillator, sent, ended;
+  const wires = [], track = () => ({ kind: "audio", readyState: "live", stop() { this.readyState = "ended"; } });
+  const node = () => ({ connect(n) { return n; }, disconnect() {} });
+  const browser = {
+    Audio: class {
+      async play() { assert.ok(this.srcObject && this.muted); }
+      pause() { assert.ok(this.muted); }
+    },
+    MediaStream: class {},
+    AudioContext: class {
+      sampleRate = 48000;
+      currentTime = 0;
+      async resume() {}
+      async close() { closed++; }
+      createOscillator() { return oscillator = { ...node(), frequency: {}, start() {}, stop(t) { ended = t; } }; }
+      createGain() { return { ...node(), gain: {} }; }
+      createMediaStreamDestination() { return { ...node(), stream: { getAudioTracks: () => [sent = track()] } }; }
+      createMediaStreamSource() { return node(); }
+      createAnalyser() { return { ...node(), frequencyBinCount: 4096, getFloatFrequencyData(b) {
+        b.fill(-Infinity);
+        b[55] = -12;
+      } }; }
+    },
+    RTCPeerConnection: class {
+      iceGatheringState = "complete";
+      constructor() { peers++; }
+      addTransceiver(source, opts) {
+        const t = { source, ...opts };
+        wires.push(t);
+        return t;
+      }
+      async createOffer() { return { sdp: "test-offer" }; }
+      async setLocalDescription(offer) { this.localDescription = offer; }
+      async setRemoteDescription() {
+        for (const transceiver of wires) if (transceiver.direction === "recvonly")
+          this.ontrack({ transceiver, track: track() });
+      }
+      close() { peers--; }
+    }
+  };
+  for (const [key, stub] of Object.entries(browser)) {
+    const prior = Object.getOwnPropertyDescriptor(globalThis, key);
+    globalThis[key] = stub;
+    t.after(() => { if (prior) Object.defineProperty(globalThis, key, prior); else delete globalThis[key]; });
+  }
+  const releases = [], reserve = { frames: 1, bytes: 2048, micros: 100 };
+  const broker = { environment: "crowd-staging", answer: q => ({ ...q, sdp: "test-answer" }),
+    close: key => releases.push(key) };
+  const request = { publish: true, listen: [1], reserve, broker };
+  for (const fields of [{ broker: { ...broker, environment: "production" } }, { listen: [0] },
+    { reserve: want, listen: [200] }, { reserve: { ...reserve, micros: 999999 } }])
+    assert.equal(await fixtureMedia(first, meter, 0, { ...request, ...fields }), null);
+  assert.equal(peers, 0);
+  const call = await fixtureMedia(first, meter, 0, request);
+  assert.equal(oscillator.frequency.value, 300);
+  assert.equal(ended, 10);
+  assert.equal(sent.enabled, false);
+  assert.ok(call.speak(true));
+  assert.deepEqual(call.sample(), { expected: 1, received: 1, matching: 1, publishing: true });
+  assert.deepEqual(meter.retire().used, reserve);
+  await Promise.resolve();
+  assert.equal(peers, 0);
+  assert.equal(closed, 1);
+  assert.equal(sent.readyState, "ended");
+  assert.equal(releases[0].serial, first.serial);
+  assert.equal(call.speak(true), false);
+  const silent = await h.reserve(ask(40)), observer = watchLease(silent);
+  t.after(() => observer.cancel());
+  assert.equal(await fixtureMedia(silent, observer, 200, request), null);
+  broker.answer = q => ({ ...q, serial: first.serial });
+  assert.equal(await fixtureMedia(silent, observer, 200, { ...request, publish: false }), null);
+  assert.equal(peers, 0);
+});
+
+// Exercise the real Worker Room and protocol. The host only supplies Worker
+// globals, generated JSON module handling and paired in-memory WebSockets.
+let roomModule;
+async function loadRoom() {
+  if (roomModule) return roomModule;
+  const { register } = await import("node:module");
+  const loader = `import { readFile } from "node:fs/promises";
+    export async function load(url, ctx, next) {
+      if (!url.endsWith(".json")) return next(url, ctx);
+      return { format: "module", shortCircuit: true, source: "export default " + await readFile(new URL(url), "utf8") };
+    }`;
+  register("data:text/javascript," + encodeURIComponent(loader));
+  roomModule = import("../src/crowd-room.js");
+  return roomModule;
+}
+
+test("regression: generator loss distinguishes an unstarted, restarted and fenced machine without exposing state", async () => {
+  await loadRoom();
+  const { GeneratorMachine } = await import("../crowd/host.js");
+  let state;
+  const ctx = { id: { name: "generator:1" }, storage: { get: async () => state, put: async (_, v) => { state = v; } } };
+  const wake = () => new GeneratorMachine(ctx, { CROWD_RUN: plan.run });
+  const stopped = failure => ({ run: plan.run, machine: 1, stopped: true, failure });
+  const machine = wake();
+  assert.equal(await machine.pulse("wrong"), null);
+  assert.deepEqual(await machine.pulse(plan.run), stopped("unstarted"));
+  state = "started";
+  const restarted = wake();
+  assert.deepEqual(await restarted.pulse(plan.run), stopped("restarted"));
+  await restarted.fence(plan.run);
+  assert.deepEqual(await restarted.pulse(plan.run), stopped("fenced"));
+  assert.deepEqual(await wake().pulse(plan.run), stopped("fenced"));
+});
+
+test("regression: a refused renewal survives later calls and keeps only bounded command diagnostics", async () => {
+  const { observedMovement } = await loadRoom();
+  const error = new Error("Network connection lost on private-123");
+  const refused = { ok: false, code: "recover" };
+  const wrapper = observedMovement({ command(q) {
+    if (q.op === "renew") return Promise.resolve(refused);
+    if (q.op === "read") return { ok: true, recover: 1234 };
+    if (q.op === "admit") throw error;
+    return Promise.reject(error);
+  } });
+  assert.equal(await wrapper.command({ op: "renew" }), refused);
+  assert.equal(wrapper.command({ op: "read" }).recover, 1234);
+  assert.throws(() => wrapper.command({ op: "admit" }), e => e === error);
+  for (const op of ["read-other", "socketRenew", "release", "private-123", "recover"])
+    await assert.rejects(wrapper.command({ op }), e => e === error);
+  const { rejected, refused: log } = wrapper.diagnostics();
+  assert.equal(log.first.op, "renew");
+  assert.equal(log.first.code, "recover");
+  assert.equal(log.recent[0].recover, true);
+  assert.equal(rejected.count, 6);
+  assert.equal(rejected.first.source, "call");
+  assert.deepEqual(rejected.recent.map(r => r.method), ["release", "other", "recover"]);
+  assert.doesNotMatch(JSON.stringify(wrapper.diagnostics()), /private|1234"/);
+});
+
+test("regression: each home reports dispatched units and burns unused credit on wake without charging observations", async t => {
+  const { limitedMotion } = await loadRoom();
+  const { DatabaseSync } = await import("node:sqlite");
+  const db = new DatabaseSync(":memory:");
+  t.after(() => db.close());
+  let queries = 0;
+  const storage = { sql: { exec(text, ...values) {
+    queries++;
+    const rows = db.prepare(text).all(...values);
+    return { toArray: () => rows };
+  } } };
+  const service = { input() { throw new Error("lost reply"); }, pickHome() {}, pickMany() {} };
+  const wake = () => limitedMotion(storage, service, { homes: 2, batches: 128, picks: 256 }, 1);
+  const live = wake();
+  const before = live.used();
+  assert.throws(() => live.input(), /lost reply/);
+  assert.equal(live.rejections().first.source, "call");
+  assert.equal(live.rejections().first.method, "input");
+  assert.equal(live.rejections().first.message, "lost reply");
+  live.pickHome(1, [2, 2, 3].map(owner => ({ key: { owner } })));
+  for (let i = 0; i < 63; i++) live.pickMany();
+  const count = queries;
+  assert.deepEqual(before, { batches: 0, picks: 0 });
+  for (let i = 0; i < 3; i++) assert.deepEqual(live.used(), { batches: 1, picks: 129 });
+  assert.equal(queries, count);
+  const next = wake();
+  assert.deepEqual(next.used(), { batches: 128, picks: 256 });
+  assert.throws(() => next.input(), /allowance/);
+  assert.throws(() => next.pickMany(), /allowance/);
+  assert.equal(next.rejections().first.source, "budget");
+  assert.equal(next.rejections().first.method, "input");
+
+  // regression: both homes reported "other" at 100 s without naming the rejected operation.
+  const error = Object.assign(new Error("The RPC was canceled: fixture-7 /private/secret abcdef0123456789 " +
+    "connection ".repeat(20)), { remote: true, retryable: true });
+  service.sync = () => Promise.reject(error);
+  const fresh = wake();
+  assert.equal(fresh.rejections(), null);
+  // workerd rejects then(undefined, onRejected) before the RPC response arrives.
+  const response = { value: 1 };
+  service.shared = () => ({ then(resolve, reject) {
+    assert.equal(typeof resolve, "function");
+    return Promise.resolve(response).then(resolve, reject);
+  } });
+  assert.equal(await fresh.shared(), response);
+  assert.equal(fresh.rejections(), null);
+  await assert.rejects(fresh.sync(), e => e === error);
+  const first = fresh.rejections().first;
+  assert.equal(first.method, "sync");
+  assert.equal(first.source, "reply");
+  assert.equal(first.name, "Error");
+  assert.deepEqual([first.remote, first.retryable, first.overloaded, first.disconnected], [true, true, false, false]);
+  assert.match(first.message, /^the rpc was canceled/);
+  assert.doesNotMatch(first.message, /fixture|secret|abcdef|[0-9]/);
+  assert.ok(first.message.length <= 120 && first.at > 0);
+  assert.throws(() => fresh.input(), /allowance/);
+  assert.deepEqual(fresh.rejections().first, first);
+  assert.equal(fresh.rejections().recent[0].source, "budget");
+  assert.deepEqual(next.used(), { batches: 128, picks: 256 });
+});
+
+test("contract: private generator sockets use real Room admission, body claims, movement, renewal and expiry", async t => {
+  const { CrowdRoom } = await loadRoom();
+  const { fixtureDriver } = await import("../crowd/driver.js");
+  const { generator } = await import("../crowd/generator.js");
+  const globals = { Response, WebSocketPair: globalThis.WebSocketPair,
+    WebSocketRequestResponsePair: globalThis.WebSocketRequestResponsePair };
+  t.after(() => Object.assign(globalThis, globals));
+  globalThis.WebSocketRequestResponsePair = (await import("cloudflare:workers")).WebSocketRequestResponsePair;
+  globalThis.Response = class extends globals.Response {
+    constructor(body, options) {
+      if (options?.status !== 101) { super(body, options); return; }
+      super(null);
+      Object.defineProperty(this, "status", { value: 101 });
+      this.webSocket = options.webSocket;
+    }
+  };
+  class Wire extends EventTarget {
+    readyState = 1;
+    pending = [];
+    serializeAttachment(value) { this.stored = structuredClone(value); }
+    deserializeAttachment() { return structuredClone(this.stored); }
+    send(data) {
+      if (this.peer.server) room.webSocketMessage(this.peer, data);
+      else if (this.peer.accepted) this.peer.dispatchEvent(new MessageEvent("message", { data }));
+      else this.peer.pending.push(data);
+    }
+    accept() {
+      this.accepted = true;
+      for (const data of this.pending.splice(0)) this.dispatchEvent(new MessageEvent("message", { data }));
+    }
+    close() {
+      if (this.readyState !== 1) return;
+      this.readyState = this.peer.readyState = 3;
+      this.peer.dispatchEvent(new Event("close"));
+      if (this.peer.server) room.webSocketClose(this.peer, 1000, "", true);
+    }
+  }
+  globalThis.WebSocketPair = class {
+    constructor() {
+      const client = new Wire(), server = new Wire();
+      client.peer = server;
+      server.peer = client;
+      server.server = true;
+      return [client, server];
+    }
+  };
+  const h = host(t), controller = h.env.CROWD_CONTROLLER.getByName("campaign");
+  h.env.CROWD_GRANT = JSON.stringify({ operatorSha256, plan, fixtures: true });
+  await h.post("start");
+  let room, alarm, queue = Promise.resolve();
+  const stored = new Map(), accepted = [];
+  const ctx = { id: { name: "fixtures:" + plan.run + ":1" }, setWebSocketAutoResponse() {}, waitUntil() {},
+    getWebSocketAutoResponseTimestamp: () => null,
+    acceptWebSocket: ws => accepted.push(ws), getWebSockets: () => accepted.filter(ws => ws.readyState === 1),
+    blockConcurrencyWhile(fn) { return queue = queue.then(fn); },
+    storage: {
+      async get(k) { return Array.isArray(k) ? new Map() : structuredClone(stored.get(k)); },
+      async put(k, value) { stored.set(k, structuredClone(value)); }, async delete(k) { stored.delete(k); },
+      async setAlarm(at) { alarm = at; }, async getAlarm() { return alarm ?? null; }
+    } };
+  // The media Worker binds its own private namespace alongside the controller.
+  const rooms = { getByName(name) { assert.equal(name, ctx.id.name); return room; } };
+  const env = { ENVIRONMENT: "crowd-staging", SITE_ORIGIN: origin, CROWD_ROOM_MODE: "isolated",
+    CROWD_CONTROLLER: h.env.CROWD_CONTROLLER, CROWD_ROOMS: rooms };
+  for (const change of [{ ENVIRONMENT: "staging" }, { ENVIRONMENT: "production" }, { SITE_ORIGIN: "" },
+    { DB: {} }, { ROOM: {} }, { REALTIME_SECRET: "x" }, { CROWD_ROOM_MODE: "enabled" }])
+    assert.throws(() => new CrowdRoom(ctx, { ...env, ...change }), /Isolated/);
+  const wake = async () => { room = new CrowdRoom(ctx, env); await queue; };
+  await wake();
+  assert.equal((await room.fetch(new Request(origin + "/fixture", {
+    headers: { Upgrade: "websocket", "x-player-id": "1", "x-player-login": "someone" } }))).status, 404);
+  const lease = await h.reserve(ask(0)), driver = fixtureDriver(controller, rooms, lease, 1);
+  t.after(() => driver.stop());
+  assert.equal(await driver.advance(), true);
+  assert.equal(driver.stats().welcomes, 5);
+  assert.equal(alarm, lease.until);
+  assert.equal(driver.send(5, "{}"), false);
+  assert.ok(driver.send(0, JSON.stringify({ t: "body", name: "fixture-2" })));
+  const actor = [...room.players.values()][0];
+  assert.equal(actor.body, null);
+  assert.ok(driver.send(0, JSON.stringify({ t: "body", name: "fixture-1" })));
+  assert.equal(actor.body, "fixture-1");
+  assert.equal(actor.contributor, false);
+  assert.ok(driver.send(0, JSON.stringify({ t: "pose", x: 3, y: 0, z: 2, yaw: 1 })));
+  assert.equal(actor.x, 3);
+  h.advance(1000);
+  assert.equal(await driver.advance(want, 0), true);
+  assert.equal(h.stored().actual.frames, 3);
+  assert.equal(driver.stats().opened, 5);
+  assert.equal(actor.fixtureUntil, lease.until + 1000);
+  // The staging media cohort was evicted as silent at Room's second sweep.
+  // Advance real leases and alarms with no pose or interaction messages.
+  for (let n = 1; n <= 24; n++) {
+    h.advance(5000);
+    assert.ok(await h.observe());
+    assert.equal((await h.post("heartbeat")).status, 200);
+    assert.ok(await driver.advance(want, 0));
+    if (n === 24) await wake();
+    if (n % 12 === 0) await room.alarm();
+  }
+  assert.equal(driver.stats().online, 5);
+  assert.equal(driver.stats().opened, 5);
+  assert.ok(h.stored().actual.frames > 3);
+  assert.equal(room.players.size, 5);
+  const restored = room.fixtureView(plan.run).rows;
+  assert.equal(restored.find(p => p.slot === 0).poses, 1);
+  assert.ok(restored.filter(p => p.slot !== 0).every(p => p.poses === 0));
+  const hostEnv = { ENVIRONMENT: "crowd-staging", SITE_ORIGIN: origin, CROWD_CONTROLLER: env.CROWD_CONTROLLER,
+    CROWD_ROOMS: rooms };
+  const config = { plan, machine: 1, want, micros: 2, latencyTicks: 1, lossPerThousand: 0,
+    arrivalMs: 0, x: 0, z: 0, radius: 4 };
+  const project = frame => { frame.z = 4; };
+  assert.throws(() => generator({ ...hostEnv, ENVIRONMENT: "production" }, config, project));
+  assert.throws(() => generator(hostEnv, config, null));
+  const machine = generator(hostEnv, config, project);
+  t.after(() => machine.stop());
+  assert.equal((await machine.pulse()).welcomes, 5);
+  assert.equal(room.fixtureView("wrong"), null);
+  assert.ok(room.fixtureView(plan.run).rows.slice(5).every(p => p.body && !p.poses));
+  h.advance(100);
+  assert.equal((await machine.pulse()).sequence, 2);
+  const view = room.fixtureView(plan.run);
+  assert.equal(view.owner, 1);
+  assert.equal(view.rows.length, 10);
+  assert.ok(view.rows.slice(5).every(p => p.z === 4 && p.poses === 1));
+  assert.doesNotMatch(JSON.stringify(view), /ticket|fixture-|login|lease/);
+  await wake();
+  assert.equal(room.players.size, 10);
+  h.advance(10000);
+  await room.alarm();
+  assert.equal(room.players.size, 0);
+  assert.equal(driver.stats().online, 0);
+  assert.equal(driver.stats().failure, "socket-refused");
+  assert.equal((await room.stopFixtures(plan.run)).sockets, 0);
+  await wake();
+  assert.ok(room.fixtureCounts(plan.run).fenced);
+  assert.equal(room.fixtureView(plan.run), null);
+  await assert.rejects(machine.pulse(), /lease lost/);
+});
+
+// No service, browser, network or credentials. The real controller and
+// broker negotiate through deliberately reordered provider responses.
+async function voiceHost(t, scenario = "all", publishers = 200, continuous = false, players = 200) {
+  const { mediaBroker } = await import("../crowd/broker.js");
+  const { mediaPlan } = await import("../crowd/matrix.js");
+  const config = { ...plan, players, publishers, machines: 1 };
+  const media = { scenario, continuous, unit: { frames: 2, bytes: 100, micros: 8 } };
+  const h = host(t, config), controller = h.env.CROWD_CONTROLLER.getByName("campaign");
+  h.env.CROWD_GRANT = JSON.stringify({ operatorSha256, plan: config, fixtures: true, media });
+  assert.equal((await h.post("start")).status, 200);
+  // Continuous runs must leave headroom for the next provider observation.
+  const lease = await h.reserve({ ...ask(0), want: continuous ? want : config.limit });
+  const key = (slot, l = lease) => ({ slot, run: config.run, machine: l.machine, serial: l.serial, until: l.until });
+  const redeem = async (l, ids) => {
+    for (let i = 0; i < ids.length; i += 32) {
+      const batch = await controller.issueFixtures({ ...key(ids[i], l), items: ids.slice(i, i + 32).map(slot => ({ slot })) });
+      assert.ok(await controller.redeemFixtures(batch));
+    }
+  };
+  const sessions = new Map(), offers = new Map(), counts = { opened: 0, closed: 0, answers: 0 };
+  const owners = new Map();
+  const client = {
+    async newSession() { return { sessionId: "private-" + ++counts.opened }; },
+    async newTracks(session, { tracks, sessionDescription }) {
+      assert.ok(tracks.length && tracks.length <= 32);
+      const rows = tracks.map((track, i) => ({ ...track, mid: "" + i })).reverse();
+      sessions.set(session, rows);
+      if (sessionDescription) return { sessionDescription: { type: "answer", sdp: "v=0" }, tracks: rows };
+      const sdp = "v=0\r\ns=" + offers.size;
+      offers.set(sdp, rows.map(r => ({ mid: r.mid, slot: owners.get(r.sessionId) })));
+      return { sessionDescription: { type: "offer", sdp }, tracks: rows };
+    },
+    async renegotiate(session) { assert.ok(sessions.has(session)); counts.answers++; },
+    async getSession(session) { return { tracks: sessions.get(session) }; },
+    async closeTracks(session, mids) {
+      for (const t of sessions.get(session)) assert.ok(mids.includes(t.mid));
+      sessions.delete(session);
+      counts.closed++;
+    }
+  };
+  const inventory = run => ({ run, fenced: true, sessions: sessions.size, tracks: [...sessions.values()].flat().length });
+  const provider = { environment: "crowd-staging", run: config.run, client,
+    arm: q => q.run === config.run && q.until > Date.now(),
+    register(q, session) { owners.set(session, q.slot); return true; }, fence: inventory, status: inventory };
+  const args = { environment: provider.environment, origin, run: config.run, controller, provider, players };
+  const broker = mediaBroker(args);
+  t.after(() => broker.fence(config.run));
+  return { ...h, broker, controller, lease, key, redeem, provider, offers, counts, options: n => mediaPlan({ ...media, players }, n), args };
+}
+
+function fakeMedia(t, h) {
+  const speaking = new Set(), wrong = new Set(), muted = new Set();
+  let peers = 0;
+  const tones = [];
+  const node = () => ({ connect(n) { return n; }, disconnect() {} });
+  const track = slot => ({ kind: "audio", slot, readyState: "live", stop() { this.readyState = "ended"; },
+    get muted() { return muted.has(slot); } });
+  const browser = {
+    Audio: class {
+      async play() { assert.ok(this.srcObject && this.muted); }
+      pause() { assert.ok(this.muted); }
+    },
+    MediaStream: class { constructor([input]) { this.input = input; } addTrack(track) { assert.ok(track); } },
+    AudioContext: class {
+      sampleRate = 48000;
+      currentTime = 0;
+      async resume() {}
+      async close() {}
+      createOscillator() { const frequency = {}; tones.push(frequency); return { ...node(), frequency, start() {}, stop() {} }; }
+      createGain() { return { ...node(), gain: {} }; }
+      createMediaStreamDestination() { return { ...node(), stream: { getAudioTracks: () => [track()] } }; }
+      createMediaStreamSource(stream) {
+        return { ...node(), connect(analyser) { analyser.slot = stream.input.slot; } };
+      }
+      createAnalyser() { return { ...node(), frequencyBinCount: 4096, getFloatFrequencyData(bins) {
+        bins.fill(-Infinity);
+        if (speaking.has(this.slot)) bins[wrong.has(this.slot) ? 5 : Math.round(tones[this.slot].value * 8192 / 48000)] = -12;
+      } }; }
+    },
+    RTCPeerConnection: class {
+      iceGatheringState = "complete";
+      constructor() { peers++; }
+      addTransceiver() { return { mid: "0" }; }
+      async createOffer() { return { sdp: "v=0" }; }
+      async createAnswer() { return { sdp: "v=0" }; }
+      async setLocalDescription(d) { this.localDescription = d; }
+      async setRemoteDescription(d) {
+        assert.doesNotMatch(JSON.stringify(d), /private-/);
+        if (d.type === "offer") for (const { slot, mid } of h.offers.get(d.sdp))
+          this.ontrack({ transceiver: { mid }, track: track(slot) });
+        this.tracks = d.type === "offer" ? h.offers.get(d.sdp).length : 0;
+      }
+      async getStats() {
+        return Array.from({ length: this.tracks }, () => ({
+          type: "inbound-rtp", kind: "audio", bytesReceived: 90, headerBytesReceived: 10 }));
+      }
+      close() { peers--; }
+    }
+  };
+  for (const [key, stub] of Object.entries(browser)) {
+    const prior = Object.getOwnPropertyDescriptor(globalThis, key);
+    globalThis[key] = stub;
+    t.after(() => { if (prior) Object.defineProperty(globalThis, key, prior); else delete globalThis[key]; });
+  }
+  return { speaking, wrong, muted, peers: () => peers };
+}
+
+test("contract: two concurrent 199-source listeners detect suppression, recovery and wrong tones across seven peers each", async t => {
+  const { fixtureMedia } = await import("../crowd/media.js");
+  const h = await voiceHost(t), ids = Array.from({ length: 200 }, (_, n) => n);
+  await h.redeem(h.lease, ids);
+  const meter = watchLease(h.lease);
+  t.after(() => meter.cancel());
+  const { speaking, wrong, muted, peers } = fakeMedia(t, h);
+  const calls = await Promise.all(ids.map(n => fixtureMedia(h.lease, meter, n,
+    { ...h.options(n), broker: h.broker.bind(h.lease, n) })));
+  assert.ok(calls.every(Boolean));
+  assert.deepEqual(await Promise.all([calls[0].subscribe(), calls[199].subscribe()]), [true, true]);
+  assert.equal(await calls[0].subscribe(), false);
+  assert.equal(peers(), 214);
+  assert.equal(await calls[0].rtpBytes(), 19900);
+  assert.equal(await calls[100].rtpBytes(), null);
+  assert.equal(h.counts.answers, 14);
+  assert.equal(calls[0].sample([]).unexpected, 0);
+  for (const n of ids) { assert.ok(calls[n].speak(true)); speaking.add(n); }
+  for (const n of [0, 199]) assert.equal(calls[n].sample().matching, 199);
+  const targets = ids.slice(1);
+  speaking.delete(1);
+  wrong.add(33);
+  muted.add(199);
+  assert.deepEqual(calls[0].sample(targets), { expected: 199, matching: 196, wrong: 1, unexpected: 0, missing: 2,
+    received: 198, mutedOrAbsent: 1 });
+  assert.equal(calls[0].sample([]).unexpected, 197);
+  wrong.clear();
+  muted.clear();
+  speaking.add(1);
+  assert.equal(calls[0].sample(targets).matching, 199);
+  assert.equal(calls[0].sample([0]), null);
+  const report = meter.retire();
+  assert.deepEqual(report.used, h.stored().slots[0].mediaCost);
+  assert.equal(peers(), 0);
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(h.counts.closed, 214);
+  assert.deepEqual(await h.broker.fence(plan.run), { run: plan.run, fenced: true, sessions: 0, tracks: 0 });
+  assert.equal(h.broker.bind(h.lease, 0), null);
+});
+
+test("regression: continuous receivers require payload on every inbound track before admission", async t => {
+  const { fixtureMedia } = await import("../crowd/media.js");
+  const h = await voiceHost(t, "phase-b", 2, true, 4), slots = [0, 1, 2, 3];
+  await h.redeem(h.lease, slots);
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  h.provider.renew = assert.fail;
+  const budget = watchLease(h.lease), { peers } = fakeMedia(t, h);
+  t.after(() => budget.cancel());
+  const calls = await Promise.all(slots.map(n => fixtureMedia(h.lease, budget, n,
+    { ...h.options(n), continuous: true, broker: h.broker.bind(h.lease, n) })));
+  assert.ok(calls.every(Boolean));
+  const pc = RTCPeerConnection.prototype, stats = pc.getStats;
+  let mode = "short";
+  t.mock.method(pc, "getStats", async function () {
+    const rows = await stats.call(this);
+    if (rows.length) {
+      if (mode === "short") rows.pop();
+      if (mode === "empty") rows[0].bytesReceived = 0;
+      if (mode === "extra") rows.push(rows[0]);
+    }
+    return rows;
+  });
+  const flush = () => new Promise(resolve => setImmediate(resolve));
+  let ready;
+  const joining = calls[2].subscribe().then(ok => { ready = ok; });
+  await flush();
+  assert.equal(ready, undefined);
+  mode = "empty";
+  t.mock.timers.tick(50);
+  await flush();
+  assert.equal(ready, undefined);
+  mode = "full";
+  t.mock.timers.tick(50);
+  await joining;
+  assert.equal(ready, true);
+  assert.equal(await calls[2].rtpBytes(), 200);
+  mode = "short";
+  assert.equal(await calls[2].rtpBytes(), null, "no waiting or cached counters during sampling");
+  mode = "extra";
+  assert.equal(await calls[3].subscribe(), false);
+  assert.equal(calls[3].sample([]), null);
+  mode = "short";
+  assert.equal(await calls[0].subscribe(true), true);
+  const pending = calls[0].prime();
+  await flush();
+  const remaining = h.lease.until - Date.now();
+  h.advance(remaining);
+  t.mock.timers.tick(remaining);
+  assert.equal(await pending, false);
+  assert.equal(calls[0].sample([]), null);
+  assert.equal(peers(), 0);
+});
+
+test("contract: the small voice profile authenticates the exact group and refuses partial renewals", async t => {
+  const { mediaGrant } = await import("../crowd/matrix.js");
+  const input = { scenario: "phase-b", unit: want, continuous: true };
+  assert.equal(mediaGrant({ ...plan, players: 16 }, input), null);
+  assert.equal(mediaGrant({ ...plan, players: 200, publishers: 2 }, input), null);
+  assert.equal(mediaGrant({ ...plan, players: 16, publishers: 2 }, { ...input, continuous: false }), null);
+  const h = await voiceHost(t, "phase-b", 2, true, 16);
+  const slots = Array.from({ length: 16 }, (_, n) => n);
+  assert.equal((await (await h.post("status")).json()).mediaScenario, "phase-b");
+  await h.redeem(h.lease, slots);
+  assert.equal(h.options(16), null);
+  assert.deepEqual(h.options(0).listen, [1]);
+  assert.deepEqual(h.options(15).listen, [0, 1]);
+  const keys = slots.map(n => h.key(n));
+  const renew = keys => h.controller.renewMedia({ run: plan.run, keys });
+  assert.equal(await renew(keys.slice(1)), null);
+  assert.equal(await renew([...keys.slice(0, 15), keys[0]]), null);
+  assert.equal(await renew(keys), true);
+  assert.equal(await renew(keys), null);
+});
+
+test("contract: ten simulated minutes renew a 200-slot announcement in place until the independent fence refuses", async t => {
+  const { fixtureDriver } = await import("../crowd/driver.js");
+  const h = await voiceHost(t, "announcement", 1, true), { controller, lease } = h;
+  const { speaking, peers } = fakeMedia(t, h);
+  let active = 0, peak = 0;
+  const room = {
+    async fetch(req) {
+      peak = Math.max(peak, ++active);
+      await Promise.resolve();
+      active--;
+      const get = k => req.headers.get("x-" + k);
+      if (!await controller.redeemFixtures({ run: get("run"), serial: +get("serial"), machine: +get("machine"),
+        items: [{ slot: +get("slot"), ticket: get("ticket") }] })) return { status: 403 };
+      return { status: 101, webSocket: { addEventListener() {}, accept() {}, close() {},
+        send(data) { assert.deepEqual(JSON.parse(data), { t: "here" }); } } };
+    },
+    renew: q => controller.redeemFixtures(q)
+  };
+  let rotations = 0;
+  h.provider.renew = (run, rows) => {
+    assert.equal(run, lease.run);
+    assert.equal(rows.length, 200);
+    assert.equal(new Set(rows.map(r => r.id)).size, 200);
+    for (const { previous, next } of rows) {
+      assert.equal(previous.serial, rotations + 1);
+      assert.equal(next.serial, previous.serial + 1);
+      assert.equal(next.until, previous.until + 6000);
+      assert.equal(next.slot, previous.slot);
+    }
+    return ++rotations <= 100;
+  };
+  const driver = fixtureDriver(controller, { getByName: () => room }, lease, 1);
+  t.after(driver.stop);
+  assert.ok(await driver.advance());
+  assert.equal(peak, 4);
+  const calls = await Promise.all(Array.from({ length: 200 }, (_, n) =>
+    driver.matrixAudio(n, { ...h.options(n), continuous: true }, h.broker)));
+  assert.ok((await Promise.all(calls.map(c => c.subscribe()))).every(Boolean));
+  assert.ok(calls[0].speak(true));
+  speaking.add(0);
+  for (let i = 0; i <= 100; i++) {
+    h.advance(6000);
+    assert.ok(await h.observe());
+    assert.equal((await h.post("heartbeat")).status, 200);
+    assert.equal(await driver.advance(want, 0), i < 100);
+    if (i < 100) {
+      assert.equal(peers(), 200);
+      assert.equal(h.counts.opened, 200);
+      assert.equal(h.counts.closed, 0);
+      assert.equal(calls[199].sample([0]).matching, 1);
+      assert.equal(h.stored().slots[0].mediaCost.frames, 400);
+    }
+  }
+  assert.equal(rotations, 101);
+  assert.equal(peers(), 0);
+  assert.equal(calls[0].speak(true), false);
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(h.counts.closed, 200);
+  assert.equal((await h.broker.status(lease.run)).sessions, 0);
+});
+
+test("rule: media burns only redeemed slots, checks linked sources, reopens on renewal and rejects understated usage", async t => {
+  const { mediaBroker } = await import("../crowd/broker.js");
+  const h = await voiceHost(t, "linked", 100), { controller, lease, key, broker } = h;
+  assert.equal((await h.post("claimMedia")).status, 404);
+  assert.equal((await h.post("renewMedia")).status, 404);
+  assert.equal(await controller.renewMedia({ run: lease.run, keys: Array.from({ length: 200 }, (_, i) => key(i)) }), null);
+  assert.equal(mediaBroker({ ...h.args, environment: "production" }), null);
+  assert.equal(mediaBroker({ ...h.args, provider: { ...h.provider, fence: null } }), null);
+  assert.equal(await controller.claimMedia(key(0)), null);
+  await h.redeem(lease, [0, 5, 100, 105]);
+  assert.deepEqual(h.options(100).listen, [0, 1, 2, 3, 4]);
+  assert.equal(await controller.claimMedia({ ...key(0), machine: 3 }), null);
+  const sender = broker.bind(lease, 0), listener = broker.bind(lease, 100);
+  assert.ok(await sender.begin({ ...key(0), ...h.options(0) }));
+  assert.equal(await controller.claimMedia(key(0)), null);
+  assert.ok(await listener.begin({ ...key(100), ...h.options(100) }));
+  assert.equal(await controller.checkMedia({ ...key(100), sources: [key(0)] }), true);
+  assert.ok(await controller.claimMedia(key(5)));
+  assert.equal(await controller.checkMedia({ ...key(100), sources: [key(5)] }), null);
+  const unauthorized = broker.bind(lease, 105);
+  assert.equal(await unauthorized.begin({ ...key(105), ...h.options(105), listen: [0] }), null);
+  assert.equal(h.counts.opened, 0);
+  sender.close(key(0));
+  listener.close(key(100));
+  const next = await h.reserve({ ...ask(0), serial: lease.serial, used: h.stored().slots[0].mediaCost, playerMs: 0 });
+  assert.equal(await controller.checkMedia({ ...key(100), sources: [key(0)] }), null);
+  assert.equal(await controller.claimMedia(key(0, next)), null);
+  await h.redeem(next, [0]);
+  const fresh = broker.bind(next, 0);
+  assert.ok(await fresh.begin({ ...key(0, next), ...h.options(0) }));
+  sender.close(key(0));
+  const offer = { ...key(0, next), type: "offer", sdp: "v=0", mid: "0" };
+  assert.ok(await fresh.publish(offer));
+  assert.ok(await fresh.ready(key(0, next)));
+  assert.equal(await h.reserve({ ...ask(0), serial: next.serial, used: { frames: 0, bytes: 0, micros: 0 }, playerMs: 0 }), null);
+  assert.equal(h.stored().reason, "invalid-report");
+});
+
+test("regression: late synthetic sessions are swept after a fence and cannot produce a zero receipt in flight", async t => {
+  const h = await voiceHost(t, "announcement", 1), { broker, lease, key } = h;
+  await h.redeem(lease, [0]);
+  const sender = broker.bind(lease, 0);
+  assert.ok(await sender.begin({ ...key(0), ...h.options(0) }));
+  let finish;
+  const delayed = new Promise(resolve => { finish = resolve; });
+  h.provider.client.newSession = () => delayed;
+  let inspected;
+  h.provider.client.getSession = async id => { inspected = id; return { tracks: [] }; };
+  const reply = sender.publish({ ...key(0), type: "offer", sdp: "v=0", mid: "0" });
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(await broker.fence("b".repeat(32)), null);
+  assert.equal(await broker.fence(plan.run), null);
+  finish({ sessionId: "late" });
+  assert.equal(await reply, null);
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(inspected, "late");
+  assert.equal(h.counts.answers, 0);
+  assert.equal((await broker.status(plan.run)).sessions, 0);
+});

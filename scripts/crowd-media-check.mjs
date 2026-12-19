@@ -1,0 +1,167 @@
+// Combined private profile rehearsal. Real controller, supervisor, slot
+// channels, broker and SQLite registry. No browser, network, SFU or secrets.
+import "../worker/test/cloudflare-host.mjs";
+import assert from "node:assert/strict";
+const { DatabaseSync } = await import("node:sqlite");
+const { CrowdController, CrowdGuard } = await import("../worker/src/crowd-controller.js");
+const { BrowserSupervisor } = await import("../worker/crowd/supervisor.js");
+const { CrowdMediaRegistry } = await import("../worker/crowd/registry.js");
+const { browserAgent } = await import("../worker/crowd/browser-wire.js");
+const { CROWD_ORIGIN } = await import("../worker/src/crowd-fixtures.js");
+
+const db = new DatabaseSync(":memory:");
+function context(name) {
+  const data = new Map();
+  return { id: { name }, waitUntil() {}, blockConcurrencyWhile(fn) {
+    return this.ready = (this.ready || Promise.resolve()).then(fn);
+  }, storage: {
+    sql: { exec(q, ...p) {
+      const rows = db.prepare(q).all(...p);
+      return { one() { assert.equal(rows.length, 1); return rows[0]; }, toArray: () => rows };
+    } },
+    transactionSync(fn) {
+      db.exec("begin");
+      try { fn(); db.exec("commit"); }
+      catch (e) { db.exec("rollback"); throw e; }
+    },
+    async sync() {}, async setAlarm(at) { this.alarm = at; },
+    async get(k) { return structuredClone(data.get(k)); },
+    async put(k, v) { data.set(k, structuredClone(v)); },
+    async delete(k) { data.delete(k); }
+  } };
+}
+class Socket extends EventTarget {
+  accept() {}
+  send(data) { queueMicrotask(() => this.peer.dispatchEvent(new MessageEvent("message", { data }))); }
+  close() {
+    if (this.closed) return;
+    this.closed = this.peer.closed = true;
+    this.peer.dispatchEvent(new Event("close"));
+  }
+}
+globalThis.WebSocketPair = class {
+  constructor() {
+    const a = new Socket(), b = new Socket();
+    a.peer = b;
+    b.peer = a;
+    return [a, b];
+  }
+};
+const Reply = globalThis.Response;
+globalThis.Response = class extends Reply {
+  constructor(body, opts) {
+    if (opts?.status !== 101) { super(body, opts); return; }
+    super(null);
+    Object.defineProperty(this, "status", { value: 101 });
+    this.webSocket = opts.webSocket;
+  }
+};
+let now = 100000, opens = 0, stopped = 0;
+Date.now = () => now;
+const sessions = new Map();
+globalThis.fetch = async (url, init) => {
+  if (url.endsWith("/sessions/new")) {
+    const sessionId = "fake-" + ++opens;
+    sessions.set(sessionId, []);
+    return Reply.json({ sessionId });
+  }
+  const id = url.split("/sessions/")[1].split("/")[0];
+  if (!sessions.has(id)) return Reply.json({}, { status: 410 });
+  if (url.endsWith("/tracks/new")) {
+    const { tracks, sessionDescription } = JSON.parse(init.body);
+    const rows = tracks.map((r, n) => ({ ...r, mid: String(n) }));
+    sessions.set(id, rows);
+    return Reply.json({ tracks: rows, sessionDescription: { sdp: "v=0", type: sessionDescription ? "answer" : "offer" } });
+  }
+  return Reply.json({ tracks: sessions.get(id) });
+};
+
+const run = "a".repeat(32), common = { SITE_ORIGIN: CROWD_ORIGIN, ENVIRONMENT: "crowd-staging" };
+const plan = { run, players: 200, publishers: 1, machines: 10, opens: now, startBefore: now + 5000,
+  deadline: now + 120000, seed: 1482, maxLagMs: 200, forecastMicros: 500,
+  limit: { micros: 100000, bytes: 1000000, frames: 100000 } };
+const media = { scenario: "announcement", continuous: true, unit: { frames: 2, bytes: 100, micros: 5 } };
+const env = { ...common, CROWD_GRANT: JSON.stringify({ plan, media, fixtures: true, operatorSha256: "0".repeat(64) }),
+  CROWD_CLEANUP: { release: async () => null } };
+const controller = new CrowdController(context("campaign"), env), guard = new CrowdGuard(context("guard"), env);
+env.CROWD_CONTROLLER = { getByName: () => controller };
+env.CROWD_GUARD = { getByName: () => guard };
+const registry = new CrowdMediaRegistry(context(run), { ...common, CROWD_RUN: run,
+  CROWD_SFU_APP: "b".repeat(32), CROWD_SFU_SECRET: "fake", CROWD_MACHINES: { fence: name => host.fence(name) } });
+const ctx = context(run);
+const room = {
+  async fetch(req) {
+    const get = k => req.headers.get("x-" + k);
+    assert.ok(await controller.redeemFixtures({ run, serial: +get("serial"), machine: +get("machine"),
+      items: [{ slot: +get("slot"), ticket: get("ticket") }] }));
+    return { status: 101, webSocket: new SocketPairEnd() };
+  },
+  renew: q => controller.redeemFixtures(q)
+};
+class SocketPairEnd extends EventTarget { accept() {} close() {} }
+const host = new BrowserSupervisor(ctx, { ...common, CROWD_RUN: run, CROWD_CONTROLLER: env.CROWD_CONTROLLER,
+  CROWD_REGISTRY: { getByName: () => registry }, CROWD_ROOMS: { getByName: () => room } });
+await ctx.ready;
+assert.equal((await controller.command(run, "start")).heartbeatUntil, now + 30000);
+const observe = () => controller.observe({ run, at: now, startMs: plan.opens, spentMicros: 0, tailMicros: 5 });
+assert.ok(await observe());
+
+async function peer(lease, budget, slot, options) {
+  const { broker } = options;
+  let key = { ...lease, slot };
+  assert.ok(await broker.begin({ ...key, ...options }));
+  if (slot === 0) {
+    assert.ok(await broker.publish({ ...key, mid: "0", type: "offer", sdp: "v=0" }));
+    assert.ok(await broker.ready(key));
+  }
+  return {
+    async subscribe() {
+      if (!slot) return true;
+      assert.ok(await broker.pull({ ...key, batch: 0 }));
+      return broker.accept({ ...key, batch: 0, type: "answer", sdp: "v=0" });
+    },
+    prepare: () => true,
+    async renew(next) {
+      const fresh = { ...next, slot };
+      assert.ok(await broker.renew(key, fresh));
+      key = fresh;
+      return true;
+    },
+    sample: list => ({ expected: list.length, matching: list.length, received: slot ? 1 : 0, mutedOrAbsent: 0,
+      missing: 0, wrong: 0, unexpected: 0 }),
+    rtpBytes: () => slot ? 100 : 0, speak: () => true, close() { stopped++; }
+  };
+}
+
+try {
+  for (let slot = 0; slot < 200; slot++) {
+    const response = await host.fetch(new Request(CROWD_ORIGIN + "/browser", { headers: { "x-slot": String(slot), "x-run": run } }));
+    assert.equal(response.status, 101);
+    browserAgent(response.webSocket, peer);
+  }
+  const start = { media, speech: true, micros: 1, want: { bytes: 6000, frames: 500, micros: 1000 } };
+  assert.equal((await host.step(run, "begin", start))?.result, true);
+  assert.equal((await host.step(run, "rotate")).result, 1);
+  now += 6000;
+  assert.ok(await observe());
+  assert.equal((await host.step(run, "renew", { lagMs: 0 }))?.result, true);
+  const sample = (await host.step(run, "sample")).result;
+  assert.equal(sample.matching, 199);
+  assert.equal(sample.rtpBytes, 19900);
+  assert.equal(sample.sessions, 200);
+  assert.equal(sample.tracks, 200);
+  assert.equal(opens, 200);
+  assert.equal(await host.step(run, "drain", { lagMs: 0 }), true);
+  assert.equal(stopped, 200);
+  assert.equal(host.status(run), null);
+  assert.equal(await host.confirm(run, { run, at: now - 1, fenced: true, machines: 0 }), false);
+  assert.ok(await host.confirm(run, { run, at: now, fenced: true, machines: 0 }));
+  assert.equal(host.status(run).machines, 0);
+  sessions.clear();
+  for (let i = 0; i < 5; i++) await registry.alarm();
+  assert.equal(registry.status(run).sessions, 0);
+  console.log(JSON.stringify({ source: "offline", opens, stopped, matching: sample.matching, renewed: true }));
+} finally {
+  await host.fence(run);
+  db.close();
+}

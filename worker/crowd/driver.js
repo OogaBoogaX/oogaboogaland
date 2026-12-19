@@ -1,0 +1,213 @@
+// Trusted generator loop adapter. Only private Room stubs can open sockets.
+// No public URL, login, identity or ticket leaves the isolated bindings.
+import { watchLease } from "../src/crowd-budget.js";
+import { fixtureMedia } from "./media.js";
+import { CROWD_ORIGIN } from "../src/crowd-fixtures.js";
+
+const encoder = new TextEncoder();
+export function fixtureDriver(controller, rooms, firstLease, micros) {
+  if (!Number.isSafeInteger(micros) || micros < 0 || typeof rooms?.getByName !== "function")
+    throw new Error("Invalid generator configuration");
+  const { run, machine, first, end } = firstLease;
+  const peers = new Map(), media = new Set();
+  const continuing = new Map();
+  let failure, stage, meter, lease, busy = false, ended = false;
+  let hereAt = firstLease.issued + 20000, group = 0;
+  let opened = 0, closed = 0, frames = 0, bytes = 0, welcomes = 0;
+
+  function remove(slot) {
+    const ws = peers.get(slot);
+    if (!ws) return;
+    peers.delete(slot);
+    closed++;
+    try { ws.close(1000, "fixture done"); } catch { /* Already closed. */ }
+  }
+
+  function fail(reason) {
+    if (!ended) failure = reason;
+    stop();
+  }
+
+  function expired() { fail("lease"); }
+
+  function stop() {
+    if (ended) return;
+    ended = true;
+    for (const call of continuing.values()) call.close();
+    continuing.clear();
+    for (const slot of peers.keys()) remove(slot);
+    meter?.cancel();
+  }
+
+  // Bound all RPC waits to the current slice. If a late upgrade succeeds
+  // after cancellation its Room also fences the socket at the lease deadline.
+  async function attach(next, replace, deadline) {
+    stage = "invalid-lease";
+    if (ended || next?.run !== run || next.machine !== machine || next.first !== first || next.end !== end ||
+        ![next.issued, next.until, next.serial, first, end].every(Number.isSafeInteger) ||
+        first < 0 || end > 1000 || end <= first || next.serial <= (lease?.serial || 0) ||
+        next.until <= next.issued || next.until - next.issued > 10000)
+      throw new Error("Invalid lease");
+    // Controller and generator clocks can briefly disagree after RPC.
+    // Never spend early, shift an expiry or request another reservation.
+    const before = Math.min(deadline, next.until);
+    const ahead = next.issued - Date.now();
+    stage = "early-lease";
+    if (ahead > 100 || next.issued >= before) throw new Error("Lease outside slice");
+    if (ahead > 0) await new Promise(resolve => setTimeout(resolve, ahead));
+    const now = Date.now();
+    if (now < next.issued) throw new Error("Lease not yet valid");
+    stage = "expired-lease";
+    if (ended || now >= before) throw new Error("Expired slice");
+    lease = next;
+    media.clear();
+    stage = "aborted-lease";
+    meter = watchLease(lease);
+    const signal = meter.signal;
+    if (signal.aborted) throw new Error("Expired lease");
+    signal.addEventListener("abort", expired, { once: true });
+    for (let i = first; i < end;) {
+      const home = Math.floor(i / 32) + 1, items = [];
+      while (i < Math.min(end, home * 32)) items.push({ slot: i++ });
+      const room = rooms.getByName("fixtures:" + run + ":" + home);
+      stage = "issue";
+      const batch = await controller.issueFixtures({ run, machine, serial: lease.serial, items });
+      if (!batch || ended) throw new Error("Ticket unavailable");
+      const keep = [], pending = [];
+      for (const { slot, ticket } of batch.items) {
+        if (ended) throw new Error("Expired lease");
+        if (replace?.(slot, next)) {
+          if (continuing.has(slot)) throw new Error("Cannot replace a continuous media fixture");
+          remove(slot);
+        }
+        if (peers.has(slot)) { keep.push({ slot, ticket }); continue; }
+        pending.push({ slot, ticket });
+      }
+      // Route and upgrade independent tickets in bounded lanes. Keep the
+      // original home batch and lease, and close late arrivals on any failure.
+      if (pending.length) {
+        stage = "upgrade";
+        let index = 0;
+        async function lane() {
+          try {
+            while (index < pending.length && !ended) {
+              const { slot, ticket } = pending[index++];
+              const response = await room.fetch(new Request(CROWD_ORIGIN + "/fixture", { headers: {
+                Upgrade: "websocket", "x-run": run, "x-machine": String(machine), "x-slot": String(slot),
+                "x-serial": String(lease.serial), "x-ticket": ticket } }));
+              const ws = response.webSocket;
+              if (response.status !== 101 || !ws) throw new Error("Fixture refused");
+              if (ended) { ws.close(1000, "expired"); throw new Error("Expired lease"); }
+              peers.set(slot, ws);
+              opened++;
+              ws.addEventListener("close", () => { if (peers.get(slot) === ws) fail("socket-close"); });
+              ws.addEventListener("error", () => { if (peers.get(slot) === ws) fail("socket-error"); });
+              ws.addEventListener("message", event => {
+                if (typeof event.data !== "string") return;
+                const message = JSON.parse(event.data);
+                if (message.t === "welcome") welcomes++;
+                rooms.observeFixture?.(slot, message);
+                if (message.t === "kick" || message.t === "refused") fail("socket-refused");
+              });
+              ws.accept();
+              if (!meter.occupancy(peers.size)) throw new Error("Expired lease");
+            }
+          } catch (e) { fail("upgrade"); throw e; }
+        }
+        await Promise.all(Array.from({ length: Math.min(4, pending.length) }, lane));
+        if (ended) throw new Error("Expired lease");
+      }
+      stage = "room-rpc";
+      if (keep.length && !await room.renew({ ...batch, items: keep })) {
+        fail("room-refused");
+        throw new Error("Renewal refused");
+      }
+    }
+    stage = "occupancy";
+    if (ended || !meter.occupancy(peers.size)) throw new Error("Generator stopped");
+    // A lease is not a socket heartbeat. Silent listeners need the same
+    // "here" as the page. Split the cohort across slices to bound the burst.
+    if (Date.now() >= hereAt) {
+      stage = "presence";
+      const text = '{"t":"here"}';
+      for (const [slot, ws] of peers) if ((slot & 1) === group) {
+        if (!meter.take(slot, false, { frames: 1, bytes: text.length, micros })) throw new Error("Heartbeat refused");
+        ws.send(text);
+        frames++;
+        bytes += text.length;
+      }
+      group ^= 1;
+      hereAt = Date.now() + 20000;
+    }
+    if (continuing.size) {
+      stage = "media";
+      const renewals = [];
+      for (const [slot, call] of continuing) {
+        media.add(slot);
+        renewals.push(call.renew(next, meter));
+      }
+      if (!(await Promise.all(renewals)).every(Boolean)) throw new Error("Media renewal failed");
+    }
+  }
+
+  async function advance(want, lagMs, replace) {
+    if (busy || ended) return false;
+    busy = true;
+    let timeout;
+    try {
+      const expiry = (lease || firstLease).until;
+      const deadline = new Promise((_, reject) => {
+        timeout = setTimeout(() => reject(new Error("Slice timed out")), Math.max(0, expiry - Date.now()));
+      });
+      let next = firstLease;
+      if (meter) {
+        stage = "prepare";
+        const ready = await Promise.race([Promise.all(Array.from(continuing.values(), call => call.prepare())), deadline]);
+        if (!ready.every(v => v === true)) throw new Error("Media not ready");
+        meter.signal.removeEventListener("abort", expired);
+        const request = { ...meter.retire(), want, lagMs };
+        stage = "reserve";
+        next = await Promise.race([controller.reserve(request), deadline]);
+        if (!next) { fail("reserve-refused"); return false; }
+      }
+      await Promise.race([attach(next, replace, expiry), deadline]);
+      return true;
+    } catch (e) {
+      fail(e?.overloaded ? "overloaded" : e?.disconnected ? "disconnected" : stage);
+      return false;
+    }
+    finally { clearTimeout(timeout); busy = false; }
+  }
+
+  return {
+    advance, stop,
+    window() { return { issued: lease.issued, until: lease.until, phase: lease.phase }; },
+    // The coordinator binds an endpoint to this exact lease. Give the
+    // browser the slot capability alone. Retirement normally aborts the peer.
+    async matrixAudio(slot, options, coordinator, browser) {
+      if (ended || busy || !peers.has(slot) || media.has(slot) || !options) return null;
+      const broker = coordinator.bind(lease, slot);
+      if (!broker) return null;
+      media.add(slot);
+      const call = browser ? await browser.open(lease, meter, slot, { ...options, broker }) :
+        await fixtureMedia(lease, meter, slot, { ...options, broker });
+      if (call && options.continuous === true) continuing.set(slot, call);
+      return call;
+    },
+    async audio(slot, options) {
+      if (ended || busy || !peers.has(slot) || media.has(slot) || !options) return null;
+      media.add(slot);
+      return fixtureMedia(lease, meter, slot, options);
+    },
+    send(slot, text) {
+      if (ended || busy || typeof text !== "string" || text.length > 16384 || !peers.has(slot)) return false;
+      const n = encoder.encode(text).byteLength;
+      if (!meter.take(slot, false, { frames: 1, bytes: n, micros })) { fail("frame-budget"); return false; }
+      try { peers.get(slot).send(text); } catch { fail("send"); return false; }
+      frames++;
+      bytes += n;
+      return true;
+    },
+    stats() { return { opened, closed, frames, bytes, welcomes, online: peers.size, ended, ...(failure ? { failure } : {}) }; }
+  };
+}
