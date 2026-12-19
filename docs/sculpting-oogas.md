@@ -28,6 +28,10 @@ inspection. The island uses the same [sculpt](../src/js/ooga-sculpt.js) and
 two sample names require the flag. Open a real generated handle without it
 to see that contributor’s colours, height and stone. Stop with **Ctrl+C**.
 
+Both default builds get their skin tone, hair and iris colour from the
+handle. The eyebrows match the hair, including when a player changes
+hair colour in the Studio. Worn eyes and colour choices take precedence.
+
 **What travels with a character?** A character can supply shapes, colours,
 pivots, measurements and supported poses. Use the stock body or
 [Body Frame V2](make-your-ooga.md#body-frame-v2) where it fits. The studies also

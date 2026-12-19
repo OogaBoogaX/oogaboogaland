@@ -15,14 +15,14 @@
     byName.loose=posed.parts.find(p=>p.name.startsWith("fingers")&&p!==byName.hold);
     const colors={};
     for(const [key,c] of Object.entries(m.palette))colors[key]=c.match(/../g).map(x=>parseInt(x,16));
-    // Keep the same colour draws as the old default. Never recolour an
-    // existing template in place when another owner or outfit is built.
+    // Never recolour an existing template in place when another owner or outfit is built.
     const original={...colors};
     function palette(traits){
       if(!traits.stoneIdentity){Object.assign(colors,original);return;}
       const skin=scope.BL.math.hexToRgb(traits.skin),hair=scope.BL.math.hexToRgb(traits.hair);
       const tint=(rgb,r,g,b)=>rgb.map((c,i)=>Math.min(255,Math.round(c*[r,g,b][i])));
       Object.assign(colors,{skin,hair,beard:hair,hide:scope.BL.math.hexToRgb(traits.fur),
+        iris:scope.BL.math.hexToRgb(traits.iris),
         sheen:hair.map(c=>Math.min(255,c+24)),warm:tint(skin,1.04,.96,.97),
         crease:tint(skin,.65,.47,.51),lip:tint(skin,.74,.54,.62),
         areola:tint(skin,.83,.69,.76),bodyHair:tint(skin,.61,.51,.54)});
@@ -53,7 +53,7 @@
       const normals=g.normals=new Float32Array(g.verts.length);
       for(const [a,b,c,mat] of p.faces){
         // Studio culls back faces. Give the mane, beard, highlights and
-        // inked brows/lashes a matching inside on both head expressions.
+        // brows and lashes a matching inside on both head expressions.
         if(mat==="hair"||mat==="beard"||mat==="sheen"||mat==="ink"){
           g.faces.push({i:[a,c,b],color:colors[mat],emissive:0});
           continue;
