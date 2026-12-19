@@ -755,7 +755,13 @@ must carry that ceiling. The entire projected peak must stay below it.
 Prior attempts and the diagnostic allowance carry forward unchanged.
 A change of policy invalidates approval. One private tick advances up to seven
 generators in parallel and returns each response in machine order. Partial
-batches stop the run. If the requested layout fails during a hold,
+batches stop the run. Record a lost generator by machine number and fixed
+code. During operator drain the controller retires a final lease without
+issuing a new one. Only a stopped generator with no sockets and a
+`drained` or `reserve-refused` result can finish this step. Both controllers
+must confirm the drain. A restarted machine always fails the case.
+
+If the requested layout fails during a hold,
 record aggregate population, outdoor, moving, inner and outer counts,
 owner count and streaming state. Compare the directory's active memberships
 with the number of entries tracked by the socket homes. These two reads

@@ -36,6 +36,32 @@ test("regression: media and generators share startup time without extending the 
   await assert.rejects(beginCase(now, async () => [true, false], async () => true), /Startup admission/);
 });
 
+test("regression: a lost generator names its machine and a fixed code and cannot pass for a clean drain", async () => {
+  const { generatorStatus } = await import("./phase-b.mjs");
+  const run = "a".repeat(32);
+  const row = { machine: 1, run, stopped: false, saturated: false, ended: false };
+  assert.equal(generatorStatus(row, run, 1), false);
+  row.stopped = true;
+  for (const failure of ["restarted", "fenced", "lease", "delivery", "socket-close", "expired", "saturated"]) {
+    row.failure = failure;
+    for (const draining of [false, true])
+      assert.throws(() => generatorStatus(row, run, 1, draining), { message: "Generator lost machine=1 code=" + failure });
+  }
+  row.failure = "internal detail";
+  assert.throws(() => generatorStatus(row, run, 1), { message: "Generator lost machine=1 code=invalid" });
+  assert.throws(() => generatorStatus(null, run, 1), /code=missing/);
+  assert.throws(() => generatorStatus(row, run, 2), /code=identity/);
+  // The last lease is retired without a replacement during an operator drain.
+  row.failure = "reserve-refused";
+  assert.throws(() => generatorStatus(row, run, 1, true), /code=reserve-refused/);
+  Object.assign(row, { ended: true, online: 0, sequence: 4 });
+  assert.equal(generatorStatus(row, run, 1, true), true);
+  assert.throws(() => generatorStatus(row, run, 1), /code=reserve-refused/);
+  row.failure = "drained";
+  assert.throws(() => generatorStatus(row, run, 1), /code=drained/);
+  assert.equal(generatorStatus(row, run, 1, true), true);
+});
+
 test("rule: failed calls use credit and a full ingress lane still permits bounded cleanup", () => {
   assert.throws(() => monitorBudget(15, 600), /ceiling/);
   const charge = monitorBudget(15, 510);

@@ -9,6 +9,25 @@ const all = (n, fn) => Promise.all(Array.from({ length: n }, (_, i) => fn(i)));
 const clear = (row, run) => row?.run === run && row.fenced === true &&
   ["grants", "leases", "machines", "sessions", "tracks"].every(k => row.remaining?.[k] === 0);
 
+const generatorFailures = new Set(["unavailable", "lease", "saturated", "run", "reservation", "admission", "expired",
+  "collision", "delivery", "pulse", "fenced", "restarted", "unstarted", "drained", "invalid-lease",
+  "early-lease", "expired-lease", "aborted-lease", "issue", "upgrade", "socket-close", "socket-error",
+  "socket-refused", "room-rpc", "room-refused", "occupancy", "presence", "media", "prepare", "reserve",
+  "reserve-refused", "overloaded", "disconnected", "frame-budget", "send"]);
+
+export function generatorStatus(row, run, machine, draining = false) {
+  const valid = row?.machine === machine && row.run === run;
+  // exchange settles the last slice and refuses its replacement during drain.
+  // Only a full stopped row can take this path. Both controllers must still
+  // confirm drained and both guards must confirm cleanup.
+  if (valid && draining && row.stopped === true && row.saturated === false && row.ended === true &&
+      row.online === 0 && row.sequence > 0 && (row.failure === "drained" || row.failure === "reserve-refused")) return true;
+  if (valid && row.stopped === false && row.saturated === false && !row.ended && !row.failure) return false;
+  const code = !row ? "missing" : !valid ? "identity" : generatorFailures.has(row.failure) ? row.failure :
+    row.saturated ? "saturated" : row.ended ? "ended" : "invalid";
+  throw new Error("Generator lost machine=" + machine + " code=" + code);
+}
+
 export function preflight(spec, evidence) {
   const issues = [];
   if (!evidence?.priorReceipt) issues.push("prior charges");
@@ -101,9 +120,11 @@ export async function runCase(id, file, host) {
   async function drive() {
     while (!stopping) {
       const at = Date.now();
-      rows = p.generator.tick ? await p.generator.tick(run, spec.machines) :
+      const batch = p.generator.tick ? await p.generator.tick(run, spec.machines) :
         await machines(i => p.generator.pulse(run, i));
-      requireProof(Array.isArray(rows) && rows.length === spec.machines && rows.every((r, i) => r?.machine === i && r?.run === run && !r.stopped && !r.saturated && !r.ended), "Generator lost");
+      requireProof(Array.isArray(batch) && batch.length === spec.machines, "Generator lost code=batch");
+      for (let i = 0; i < batch.length; i++) generatorStatus(batch[i], run, i);
+      rows = batch;
       await wait(Math.max(0, 100 - (Date.now() - at)));
     }
   }
@@ -164,7 +185,10 @@ export async function runCase(id, file, host) {
       const firstDue = await beginCase(at, async () => {
         const ready = await machines(machine => p.generator.start({ ...p.config, plan: p.plan, machine,
           radius: spec.radius, gameplay: phase === "hold" }));
-        if (!stopping && ready.every(ok => ok === true)) pump = drive().catch(abort);
+        if (!stopping && ready.every(ok => ok === true)) {
+          pump = drive();
+          pump.catch(abort);
+        }
         return ready;
       }, () => audio("begin", m.config));
       requireProof(!stopping, "Aborted");
@@ -214,11 +238,12 @@ export async function runCase(id, file, host) {
     const active = new Set(rows.map(r => r.machine));
     while (active.size && Date.now() < end) {
       await Promise.all([...active].map(async i => {
-        if ((await p.generator.pulse(run, i))?.stopped) active.delete(i);
+        if (generatorStatus(await p.generator.pulse(run, i), run, i, true)) active.delete(i);
       }));
       if (active.size) await wait(100);
     }
-    requireProof((await Promise.all(commands("status"))).every(s => s?.reason === "drained"), "Unclean drain");
+    requireProof(!active.size && (await Promise.all(commands("status"))).every((s, i) =>
+      s?.plan?.run === pair[i].plan.run && s.reason === "drained"), "Unclean drain");
     await host.close(run, media);
     const final = await host.reconcile(run, media);
     requireProof(clear(final.protocol, run) && clear(final.media, media), "Missing cleanup");
