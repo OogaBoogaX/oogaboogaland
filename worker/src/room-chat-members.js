@@ -50,10 +50,10 @@ const entry = (title, speakers, listeners, ids, people = []) => {
 };
 const message = (chat, e) => ({ t: "chat-summary", chat, title: e ? e.title : "", speakers: e ? e.speakers : 0, listeners: e ? e.listeners : 0 });
 /** In chats through the app and not on the island, each account once. */
-const inChats = (room) => {
+const inChats = (room, players = room.players) => {
   const seen = new Set();
   for (const e of room.chatRosters ? room.chatRosters.values() : []) for (const id of e.ids) {
-    if (id.startsWith("gh:") && room.players.has(Number(id.slice(3)))) continue;
+    if (id.startsWith("gh:") && players.has(Number(id.slice(3)))) continue;
     seen.add(id);
   }
   return seen;
@@ -102,6 +102,7 @@ export const chatMembersRoom = {
     const shown = JSON.stringify(message(chat, before)) !== JSON.stringify(message(chat, e));
     if (e) room.chatRosters.set(chat, e); else room.chatRosters.delete(chat);
     chatMembersRoom.keep(room);
+    room.roster?.changed();
     if (on(room) && shown) room.broadcast(message(chat, e));
     chatMembersRoom.players(room);
     return { ok: true };
@@ -126,6 +127,8 @@ export const chatMembersRoom = {
   },
   /** Who is in chats through the app and not on the island, as the welcome and `chat-people` name them. */
   people: (room) => peopleOf(room),
+  // Only the aggregate goes to the site directory. Individual app IDs and chat membership stay here.
+  siteCount: (room, players) => on(room) ? inChats(room, players).size : 0,
   /** Whether a GitHub account is among the number in chats: an Ooga Chat member's own pages then add nobody for it. */
   counted(room, id) { return inChats(room).has(`gh:${id}`); },
   /** What a page's welcome carries: every chat's, only where the feature is on. */

@@ -26,6 +26,27 @@ The hosted slot floor uses the existing poker chip account. While a pull settles
 
 ## Ember Den Aquarium
 
+When the staging site roster is enabled, signed-in players in registered Rooms can see the other Rooms' account IDs,
+display names and group headings, including admitted suite numbers under the same rule as the World Map.
+For public players the synchronized roster also carries their public profile handle and, when available,
+the current outfit revision. Held seats, transfer markers, private suites, pending suite entries and locked
+rooms omit both fields. The profile opens through the existing public endpoint. Neither the driven body,
+wardrobe contents nor coordinates enter the directory. The same restrictions apply to an opted-in release.
+The directory compares join times internally to resolve transfers. A reconnect hold flag stays internal for
+aggregate counts per owner in the private Inspector. It keeps player records in memory, including a
+display-only grace period of up to three seconds during travel. A disconnected client discards its directory.
+The only value written to directory storage is a revision counter. Hosted chat participation contributes an aggregate
+count. The directory receives no chat text, invitations, grant lists, coordinates, audio descriptors or session keys.
+The optional staging private conversation relay adds a random socket identifier to private directory samples.
+The directory resolves the two account IDs on demand, keeping up to 32 blocked IDs per account in memory
+for up to 2,560 accounts until eviction or sleep. The socket's existing blocks also apply. The two Rooms hold
+invitation tickets for up to a minute and mutual consent until either leaves or after 15 idle minutes. They
+exchange account logins to check pad files on acceptance. Only the two Rooms relay sealed messages. No tickets,
+message frames or partner data from this relay enter the panel, Inspector, attachments or permanent storage.
+The optional staging voice bridge adds link availability, voice, mute and call marks for public rows. The
+source Room name, publication generation and listener eligibility stay internal to the registered Rooms.
+No such marks or route are supplied for held sessions, transfer placeholders or poker suites.
+
 The two underwater floors share a separate room. Its player positions and voice sessions stay in that room. In a private B1 suite, only other occupants of the same session receive your poses, reactions, voice and room chat, except that a player you have a mutual voice link with hears you, and you them, from anywhere in the aquarium. While a suite is unlocked the aquarium's room keeps who is in it (account ids, and for a minute anyone whose connection dropped). Suite chat is excluded from gallery history. A private game's guest list (account ids: whoever was in the room as it locked, and whoever its host allows or an invitation admits) is kept with the suite until its table empties; a page hears only whether its own player is on it. Its table also keeps the game's standings (the account id, name and login of up to 100 players who bought in, and the chips each brought and took away) until the next game is opened there: everyone in the room sees them while the game goes on, and afterwards only its players. Deleting an account removes it from both. The aquarium roster shows your name and suite number. The World Map includes each suite under the same visibility rules as the gallery. Public viewers see counts and signed-in viewers can also see names. The map receives no player coordinates. The aquarium stores the latest trip of each lift and shares it with the island room. Each record contains only the two stops, start time and travel duration.
 
 A room, game instance or Ooga Chat that puts an account out for sending far too many messages keeps its id, in memory only, to refuse it for a minute. The id goes at the next connection there after that minute, or when the instance sleeps, whichever is first.

@@ -45,6 +45,7 @@ export { Room } from "./room.js";
 export { GameHost } from "./game-host.js";
 export { Inspector } from "./inspector.js";
 export { WorldWatch } from "./world-watch.js";
+export { SiteRoster } from "./site-roster.js";
 // Ooga Chat's private door (docs/ooga-chat-backend.md): reachable only through a service binding that names it.
 export { ChatBridge } from "./chat-bridge.js";
 // Ooga Chat's audience (#665): both outdoor zones' listeners and speakers, apart from the Room's 32 players.

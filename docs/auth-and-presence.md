@@ -163,6 +163,103 @@ The extension adds at most 88 JSON characters for `v` at its declared bounds (th
 
 Old open pages still understand Ooga poses but interpret `gorilla:<handle>` as an unknown Ooga handle. They can show a hashed Ooga alongside their still-active local gorilla, rather than the remote companion. Refresh all participating pages together for multiplayer companion play; the room does not negotiate client versions. The extension carries locomotion, not attacks, captive Oogas, throws or authoritative combat damage.
 
+### Online Oogas across rooms
+
+The staging Worker has an optional `site-roster-v1` feature (#1483). Migration v7 creates `SiteRoster` and the
+`ROSTER` binding names its one instance `site`. The checked-in `SITE_ROSTER_ENABLED` is `"0"`. A separately approved
+staging deployment can set it to `"1"`. Restore zero and reconnect to roll back, leaving the migration in place.
+Production needs a separate binding and migration plus `MULTIPLAYER_RELEASE=partitioned-v1`.
+Without that release even the island and aquarium keep their local lists. Older pages ignore
+the extra fields. No World Map viewer or second socket is needed.
+
+The island and aquarium Rooms register by default. On staging, `MOVEMENT_HOST=partitioned` or `drain` also registers
+`island:1` through `island:32`. With `DESTINATION_ADMISSION=1`, the individual staging switches
+`DESTINATION_CASINO`, `DESTINATION_SPHERE`, `DESTINATION_STUDIO` and `DESTINATION_ARCADE` set to `1`
+add `emberden-casino`, `timechain-sphere`, `dsb-studio` and `arcade` respectively.
+Each signals changes after a 100 ms debounce. The directory batches for
+500 ms, reads the latest rows from changed sources and sends at most one ordinary delta to each occupied Room. A missing
+baseline gets a snapshot. No position, media, grant, credential or per-person chat data goes through the directory.
+Hosted copies stay local. Travel into a copy keeps the existing private return seat. The previous public row and
+its voice route go away. A participating account counts once in the hosted-chat total until it returns to the site.
+The island calculates the number in hosted chats through the app, excluding all site players.
+It returns only that count. The Commons and the standalone Ooga Chat app keep their separate delivery and access rules.
+
+Numbered island homes and enlarged destinations keep the personal welcome small.
+They send `pending` followed by one cached public roster frame if synchronized.
+Each Room serializes this frame once per revision and reuses it on repairs.
+It is discarded on revision change, loss of synchronization or last departure.
+Each new socket still receives the names of all public accounts.
+
+During a public zone change, an open Online Oogas panel keeps its last count and rows
+read-only until the destination welcomes the player. Opening it without a current list
+shows “Moving…” while the socket changes. The old Room loses its controls immediately.
+Failed connections, sign-outs and travel to or from hosted copies use the usual connection states.
+
+With `SITE_PM` enabled the binding in `worker/src/site-private.js` uses the
+directory only to locate each active mailbox. The two Rooms enforce consent
+and limits. A roster row grants no message access. An encrypted data frame
+is never retried by the directory.
+
+* The welcome's `siteRoster` contains `{full:true, revision, changes, chatOnline}` or `{pending:true}` during initial synchronization. The browser pins self separately. Each row includes account `id`, session `generation`, `display` and logical `zone`. The Room supplies the suite heading only after admission. The optional voice bridge adds `audio` bits for links (1), voice (2), mute (4) and calls (8) on eligible public rows. These support remote link and local mute buttons.
+* A public row carries the authenticated owner's `profile` handle and optional `outfit` revision. Selecting it loads the existing public profile with its current appearance. Both Online Oogas and Contributing Oogas use this reference. The crosshair can point to the next public door. Direct aim and distance still require a matching visible pose in shared coordinates. Controls recheck the account generation and zone at activation. Private, locked, held and transferring rows omit the reference. Older display-only rows still work.
+* Subsequent `{t:"site-roster", revision, changes, chatOnline}` frames advance by one per batch. Each account has at most one upsert or `{id,generation,left:true}` removal. A clean travel close or replacement keeps the old display entry eligible for three seconds. A live owner wins immediately. No seat, body or voice is reserved by that display hold. The existing reconnect hold remains independent.
+* The browser ignores replays and older generations, retaining at most 2,560 departure generations until the next snapshot. On a gap it shows a labelled local list and asks for `{t:"site-roster-resync"}` on its own socket. The Room rate limits this to once per two seconds per player. A welcome or resync is silent. A directory wake reserves a higher revision range and reconstructs from the Rooms. A full frame with `reconcile:true` lets an already synchronized viewer announce just the accounts gained or lost.
+* An unavailable source triggers local-only mode, bounded retries and recovery on the normal sweep. A failed relay leaves the other deliveries intact. The directory rechecks samples older than a minute on a subsequent flush. Empty rosters generate no continuous polling.
+
+Only one dirty signal can be in flight from each Room. Changes during that call request one more batch. A rejected
+snapshot counts as a failed relay. If the destination reports a newer arrival first, the directory discards the
+previous owner's cached row so a subsequent departure cannot restore it. The private Inspector can request
+`SiteRoster.inspectorSummary()` for the last completed batch. The reply gives its revision, per-owner sample
+times, counts of connected, held and transferring accounts, the separate chat count and synchronization status.
+A cold read returns a warming status without polling either Room. Player frames contain none of this operator detail.
+
+Each internal RPC waits at most three seconds. The caller can stop waiting before the peer finishes. A private
+batch number therefore orders both successful deliveries and failure notices, even on a retry with no visible
+change. Each Room also supplies a random identifier per wake so an old reply cannot populate a replacement
+relay. Neither value goes to the browser or storage. An unconfirmed delivery forces a fresh read and snapshot.
+After three automatic retries, the next ordinary change or sweep rechecks every suspect source. A failed
+source read never counts as a departure. A missed acknowledgement cannot generate a duplicate notification.
+
+After a minute without a roster update, the next ordinary directory read has the Room send
+`{t:"site-roster", verify:true, revision}` to its connected players. This catches a missed last delta even
+when nobody else arrives. Matching revisions require no reply. A gap requests a snapshot. A pending welcome,
+an unavailable directory or a missing snapshot permits three retries on that same socket after 2.5, 5 and 10
+seconds. The next revision check can restart recovery. A complete snapshot, socket close or replacement
+welcome cancels outstanding retries. This adds no Worker timer and sends no positions or player IDs.
+The private Inspector can read a relay's current revision, readiness and aggregate checks, accepted
+repair requests and unavailability notices since wake without triggering a check itself.
+
+#### Local size check
+
+Using synthetic IDs 1 through N, names like Ooga 2, the outside zone and nine-digit revisions, the real serializer and
+browser decoder gave these uncompressed sizes. A single move to the aquarium dirtied one mock source. The rest of the
+sources kept their previous snapshots. Each relay serializes once for its player sockets.
+
+| Accounts | Mock owners | Snapshot bytes per viewer | Single change bytes per viewer | Source reads for change | Relay calls for change |
+| ---: | ---: | ---: | ---: | ---: | ---: |
+| 500 | 16 | 35,880 | 145 | 1 | 16 |
+| 1,000 | 32 | 71,882 | 145 | 1 | 32 |
+
+These are membership messages only. Name length and simultaneous changes affect the sizes. The browser keeps the
+directory while the panel is hidden, with row layout deferred until it opens. A 2,560-entry ceiling bounds
+unique account IDs and departure generations. A traveller retains the same admission while away from a
+numbered island, so the five destinations share that pool. The admitted destination capacity from #1488
+also bounds its three-second display holds (32 by default, up to 1,000 in the staging pilot). A Room uses
+one expiry timer across those holds. Actual phone rendering and server capacity still require acceptance.
+
+The optional `SITE_PM=1` staging pilot uses the enabled site roster for the existing private conversation protocol.
+It keeps the existing Ooga Chat controls. Both Rooms resolve the current socket independently before a sealed frame
+is delivered. The receiver acknowledges successful socket sends only. Neither side retries frames. Conversations
+end on transfer, replacement, disconnection, server restart or 15 minutes of inactivity. Invitations last one minute.
+One conversation and up to four invitations in each direction fit per endpoint. A new destination must have an
+eligible live socket. Locked rooms, copies, suites and pending seats cannot use the bridge. Turn off the switch
+to restore Room-local routing. Site conversations never fall back to another connection.
+
+On a cold directory the first private lookup and any pending membership update share one bounded
+rebuild. A failed read denies delivery. Existing socket blocks are always checked at both endpoints.
+The additional directory block cache expires on sleep. Account deletion triggers a private link
+refresh at populated Rooms even when the canonical island has no local players.
+
 ### Zones
 
 Where a signed-in player is decides whom they hear and see. A zone is `<group>` or `<group>.<place>`: voice is shared within a group, and players are shown only to others in the same zone, since a hall has coordinates of its own.
@@ -222,7 +319,7 @@ On the island the visitor's own driving works the same way (`separateBodies` in 
 
 The Ooga Boogas panel shows every signed-in player online, in every scene: the row of their own Ooga and the row of the Ooga they drive get the green dot, and online rows lead the list. One who disconnects drops back to their activity's place.
 
-The live players tab beside it (`src/js/players.js`), shown only to a signed-in visitor, lists everyone in the room by zone: the visitor's own zone first with their own row at its head, then the other zones by name and everyone in each by name (`src/js/zone-map.js` names the groups). For others in the visitor's own coordinates (their zone, or anywhere in the main world from inside it) it shows how many metres away they stand, from the last position the visitor's page reported; a player who no longer drives an Ooga (in a game, say) keeps the last position they reported there, shown in red as their last known location, and a player who changed zone has no position there until they move. Its crosshair turns the camera toward a player in those coordinates, or toward the door the route to anywhere else takes first (zones form a tree rooted at the island; the island names its doors, and the halls will name theirs). It moves nothing but the camera, and a click does nothing if the player left or changed zone since the row was drawn. Each player's name opens their profile by keyboard or touch. Another player's profile holds a Mute, the same setting as their row's mic mark, and their volume slider (0–200%, with 100% as normal), greyed out once they leave the room; the crosshair stays separate. These controls remain available before joining voice and while the player is in another environment; changing them never joins voice or asks for the microphone. The hearing range is always available too, including when alone, and keeps its selection across joins, reconnects and environments. Nothing new is sent: the tab reads the room's existing snapshots.
+The live players tab beside it (`src/js/players.js`), shown only to a signed-in visitor, lists the signed-in accounts by zone across the site when the staging directory is synchronized, or in the current Room otherwise: the visitor's own zone first with their own row at its head, then the other zones by name and everyone in each by name (`src/js/zone-map.js` names the groups). For others in the visitor's own coordinates (their zone, or anywhere in the main world from inside it) it shows how many metres away they stand, from the last position the visitor's page reported; a player who no longer drives an Ooga (in a game, say) keeps the last position they reported there, shown in red as their last known location, and a player who changed zone has no position there until they move. Its crosshair turns the camera toward a player in those coordinates, or toward the door the route to anywhere else takes first (zones form a tree rooted at the island; the island names its doors, and the halls will name theirs). It moves nothing but the camera, and a click does nothing if the player left or changed zone since the row was drawn. Each local player's name opens their profile by keyboard or touch. Another player's profile holds a Mute, the same setting as their row's mic mark, and their volume slider (0–200%, with 100% as normal), greyed out once they leave the room; the crosshair stays separate. These controls remain available before joining voice and while the player is in another environment; changing them never joins voice or asks for the microphone. The hearing range is always available too, including when alone, and keeps its selection across joins, reconnects and environments. Nothing new is sent: the tab reads the room's existing snapshots.
 
 The World Map at `/map` (`src/map/`, `worker/src/world.js`) places the same players on a diagram of every place, by the zone each reports. It listens on `/api/world/live` while it shows, where WorldWatch (`worker/src/world-watch.js`) pushes the same answer as the room reports each join, leave and zone change, and the room reports nothing while no map is open; it asks `/api/world` every 2 s only to start and while that socket is not open. A viewer never holds a socket on the room, so it takes none of its player slots. What it is told depends on its session:
 - anyone: how many stand in each zone;

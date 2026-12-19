@@ -58330,8 +58330,8 @@ const persistentSlotChecks = async BL => {
 // Online Oogas columns: every row, built by the real players.js on a small DOM, holds its cells in one order, and the
 // stylesheet puts each icon in a column of fixed width (lock, voice, distance as wide as "999 m", crosshair), so they
 // line up down the whole tab, in every group and on the visitor's own row.
-const playersColumnChecks = async () => {
-  const rowsOf = async (chatPeople = []) => {
+const playersColumnChecks = async BL => {
+  const rowsOf = async (chatPeople = [], live = null) => {
     const ids = new Map(), handlers = {};
     let top = null;
     const make = (tag = "div") => {
@@ -58365,6 +58365,7 @@ const playersColumnChecks = async () => {
       hud: { voiceIcon: make("svg"), voiceWords: () => "In voice", toast() {} },
       voice: { stats: { enabled: true, muted: false, speaking: false, radius: 0 }, fades: false, RADIUS_MIN: 5, RADIUS_MAX: 60, VOLUME_MAX: 2, subscribe() {}, subscribeLevels() {}, level: () => 0, ownLevel: () => 0, speaking: () => false, inEarshot: () => true, mutedLocally: () => false, mutedByDuel: () => false, duel() {}, setMuteDuels() {}, volumeOf: () => 1, setVolume() {}, setRadius() {} },
       sheet: { visible: () => true, setBadge() {}, watchViews() {}, attending: () => true }, sound: { muted: false, subscribe() {} }, pilot: { turnToward() {} } });
+    if (live) window.BL.net = live;
     runInNewContext(await readFile(join(root, "src/js/players.js"), "utf8"), context);
     handlers.sheetchange();
     const list = ids.get("players-list");
@@ -58375,8 +58376,43 @@ const playersColumnChecks = async () => {
     // Each row's name, the heading of its group and its presence dot.
     const label = (li) => li.querySelector(".roster-label")?.textContent || "";
     const where = lis.map((li) => [label(li), li.parentNode?.parentNode?.children[0]?.textContent || "", li.querySelector(".roster-presence")?.dataset.online || ""]);
-    return { rows: lis.length, shapes: lis.map(shape), where };
+    const bea = lis.find(li => label(li) === "Bea");
+    const viewOnly = bea?.querySelector(".players-name-toggle").disabled && bea.querySelector(".players-look").hidden &&
+      bea.querySelector(".players-link").hidden && bea.querySelector(".roster-voice").hidden;
+    const display = () => ({ chip: ids.get("players-count").textContent, hidden: list.hidden, inert: list.inert,
+      heading: list.firstChild?.firstChild?.textContent, peer: bea?.isConnected });
+    return { rows: lis.length, shapes: lis.map(shape), where, viewOnly, chip: display().chip, display };
   };
+  // Regression #1483. A hidden panel misses the lift, then opens after the source Room removed the body.
+  const f = netFixture(BL, () => ({ ok: true, headers: { get: () => "application/json" }, json: async () => ({ player: { id: 71, login: "Tester" } }) }), 0);
+  runInNewContext(await readFile(join(root, "src/js/site-roster.js"), "utf8"), { BL: f.BL });
+  await f.net.start();
+  const message = v => f.sockets[0].onmessage({ data: JSON.stringify(v) });
+  const notices = [], peer = { id: 2, generation: 1, display: "Bea", zone: "emberden" };
+  f.net.subscribePresence((p, joined) => notices.push([p.id, joined]), true);
+  message({ t: "welcome", you: { id: 71 }, now: Date.now(), features: ["site-roster-v1"], players: [{ ...peer, login: "bea" }],
+    siteRoster: { revision: 1, full: true, changes: [peer] } });
+  message({ t: "leave", id: 2 });
+  const during = f.net.state.online;
+  message({ t: "site-roster", revision: 2, changes: [{ ...peer, generation: 2, zone: "emberden-aquarium" }] });
+  const below = await rowsOf([], f.net), bodies = f.net.remotes.size;
+  // Now take the lift ourselves. The destination replaces the list, and
+  // a real socket failure on the way back must release the read-only view.
+  f.net.setZone("emberden-aquarium");
+  const moving = below.display();
+  f.sockets.at(-1).onmessage({ data: JSON.stringify({ t: "welcome", you: { id: 71 }, now: Date.now(),
+    features: ["site-roster-v1"], players: [], siteRoster: { revision: 3, full: true, changes: [] } }) });
+  const arrived = below.display();
+  f.net.setZone("outside");
+  f.sockets.at(-1).onclose({ code: 1006 });
+  const failed = below.display();
+  record("Online Oogas: a lift keeps the count, opens under the aquarium and creates neither a body nor a sign-out",
+    during === 2 && below.chip === "2 online" && below.rows === 2 && below.viewOnly && !notices.length && !bodies &&
+      below.where.some(([name, group]) => name === "Bea" && group === "Ember Den Aquarium") &&
+      moving.chip === "2 online" && moving.peer && moving.inert && !moving.hidden &&
+      arrived.chip === "1 online" && !arrived.peer && !arrived.inert && !arrived.hidden && arrived.heading === "Ember Den Aquarium" &&
+      failed.chip === "Offline" && failed.hidden && !failed.inert, JSON.stringify({ during, below, notices, moving, arrived, failed }));
+  f.net.dispose();
   const cells = await rowsOf();
   const inChats = await rowsOf([{ id: "gh:2", login: "bea", display: "Bea", speaking: false }, { id: "gh:9", login: "zed", display: "Zed", speaking: true }, { id: "x:5", login: "xo", display: "Xo", speaking: false }]);
   const app = inChats.where.filter(([, group]) => group === "Ooga Chat");
@@ -64804,7 +64840,7 @@ const unitChecks = async () => {
   await chatMembersNetChecks(BL);
   await cloudPanelChecks(BL);
   await privatePadChecks();
-  await playersColumnChecks();
+  await playersColumnChecks(BL);
   await reactionWireChecks(BL);
   await renameWireChecks(BL);
   await persistentSlotChecks(BL);

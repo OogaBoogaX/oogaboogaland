@@ -1,5 +1,6 @@
 import { tessQueue } from "./tess-queue.js";
 export { tessQueue };
+export { multiplayerRuntime } from "./multiplayer-runtime.js";
 import * as pokerSuites from "./poker-suites.js";
 export {pokerSuites};
 import * as rollers from "./high-rollers.js";
@@ -34,6 +35,7 @@ import { bridgeFeatures } from "./chat-bridge-protocol.js";
 export { inspectReporter, INSPECT_FEATURE } from "./inspect-report.js";
 // The World Map's reporter (world-report.js), likewise.
 export { worldReporter } from "./world-report.js";
+export { roomRoster, ROSTER_FEATURE } from "./room-roster.js";
 import { BACK_WHY } from "./inspect-report.js";
 // The voice cleanup queue's rules (sfu.js), here so the room takes them with the rest.
 export { sessionGone, cleanupPass } from "./sfu.js";
@@ -343,7 +345,7 @@ export const SWING_HZ = 4;
 export const SWING_BURST = 4;
 // The frames that change who sees and hears whom, each fanned out to the whole room: well over anything a page sends,
 // and low enough that one account cannot saturate the island's only room.
-export const CONTROL_FRAMES = new Set(["lift", "gallery-lift", "suite", "hub", "visible", "zone", "poker-voice", "mute", "call", "travel", "body", "audience-view", "audience-resync"]);
+export const CONTROL_FRAMES = new Set(["lift", "gallery-lift", "site-roster-resync", "suite", "hub", "visible", "zone", "poker-voice", "mute", "call", "travel", "body", "audience-view", "audience-resync"]);
 export const TRAVEL_FEATURE = "travel-v1";
 // A page in a hosted chat's voice (docs/ooga-chat-hosts.md) says so, and its Ooga carries the mark on every page.
 export const CALL_FEATURE = "call-v1";
@@ -431,6 +433,7 @@ export const parseClientMessage = (text) => {
   if (!msg || typeof msg !== "object" || Array.isArray(msg)) return false;
   // Only chat and private frames earn the longer frame: a repeated key could make a prefixed frame parse as anything.
   if (text.length > MESSAGE_MAX && msg.t !== "chat" && msg.t !== "pm") return false;
+  if (msg.t === "site-roster-resync") return { t: msg.t };
   if (msg.t === "cabinet") {
     const seat = CABINETS.get(msg.id);
     if (!seat || (msg.op !== "take" && msg.op !== "leave") || !Number.isSafeInteger(msg.q) || msg.q <= 0) return null;

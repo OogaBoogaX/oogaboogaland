@@ -698,7 +698,7 @@
       // The visitor's own mark mutes and unmutes their microphone; anyone else's mutes them for this visitor.
       voice: (button) => {
         if (button.dataset.self === "true") BL.voice.toggle();
-        else BL.voice.muteLocal(button.dataset.login, button.getAttribute("aria-pressed") !== "true");
+        else BL.voice.muteLocal(Number(button.dataset.player), button.getAttribute("aria-pressed") !== "true");
       }
     });
     const rosterRows = rosterPanel.rows, setRosterRow = rosterPanel.setRow, showOnline = rosterPanel.showOnline;
@@ -2650,13 +2650,15 @@
     return canvas;
   };
   const paintMarks = (row) => {
-    const blocked = !!row.nextLogin && BL.voice.mutedLocally(row.nextLogin);
-    if (row.look !== row.nextLook || row.login !== row.nextLogin || row.blocked !== blocked || row.self !== row.nextSelf) {
+    const blocked = !!row.nextLogin && BL.voice.mutedLocally(row.voiceId);
+    if (row.look !== row.nextLook || row.login !== row.nextLogin || row.blocked !== blocked || row.self !== row.nextSelf || row.markId !== row.voiceId) {
       row.look = row.nextLook;
       row.login = row.nextLogin;
       row.blocked = blocked;
       row.self = row.nextSelf;
       const button = row.voice;
+      row.markId = row.voiceId;
+      button.dataset.player = String(row.voiceId);
       button.hidden = !row.look;
       BL.nativeIcons.setVoiceLook(button, row.look);
       button.dataset.login = row.login;
@@ -2690,6 +2692,17 @@
     liveSignedIn = signedIn;
     if (net.room === "live" && net.me) {
       markOnline(net.me.login, net.body);
+      if (net.siteRoster?.rows) for (const rec of net.siteRoster.rows.values()) {
+        if (!rec.profile) continue;
+        const character = BL.characters.get(rec.profile), row = character && liveRows.get(character.handle);
+        if (!row) continue;
+        row.nextOnline = true;
+        if (rec.audio & 2 && !BL.net.remotes.has(rec.id)) {
+          row.nextLook = rec.audio & 4 ? "muted" : BL.voice.speaking(rec.id) ? "speaking" : "on";
+          row.nextLogin = rec.profile;
+          row.voiceId = rec.id;
+        }
+      }
       for (const rec of BL.net.remotes.values()) markOnline(rec.login, rec.body);
       const self = voiceRowOf(net.me.login, net.body);
       if (self) {

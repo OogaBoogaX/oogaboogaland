@@ -202,14 +202,18 @@
     for (const r of model.rows.values()) {
       if (r.role !== "listener" || r.self) continue;
       const gh = r.id.startsWith("gh:") ? Number(r.id.slice(3)) : 0;
-      if (gh && (gh === net.state.selfId || net.remotes.has(gh))) continue;
+      if (gh && (gh === net.state.selfId || (net.state.siteRoster?.rows || net.remotes).has(gh))) continue;
       out.push(r);
     }
     return out;
   };
   // How many are in hosted chats through Ooga Chat's app and not on the island, each once (the room's `state.chatOnline`),
   // for every "N online": the island's own in a chat are its players already.
-  const inChats = () => (net.state.room === "live" ? net.state.chatOnline || 0 : 0);
+  const inChats = () => {
+    const s = net.state;
+    if (s.room !== "live") return 0;
+    return s.siteRoster?.rows ? s.siteRoster.chatOnline : s.chatOnline || 0;
+  };
   // The roster changed: every place that lists or counts its listeners hears it.
   const listenersChanged = () => {
     if (BL.players) BL.players.refresh();

@@ -262,6 +262,11 @@
               if (own && own.handle.toLowerCase() === handle) { player = rec.id; break; }
               if (!driver && rec.body && rec.body.toLowerCase() === handle) driver = rec.id;
             }
+            if (!player && BL.net.state?.siteRoster?.rows) {
+              for (const rec of BL.net.state.siteRoster.rows.values()) {
+                if (rec.profile?.toLowerCase() === handle) { player = rec.id; break; }
+              }
+            }
             if (!player) player = driver;
           }
           BL.profileOpen(row.contributor.name, player ? { player } : undefined);

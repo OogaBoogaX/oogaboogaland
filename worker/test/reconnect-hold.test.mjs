@@ -5,6 +5,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { runInNewContext } from "node:vm";
 import * as protocol from "../src/protocol.js";
+import { Directory } from "../src/site-directory.js";
 import { sha256Hex } from "../src/crypto.js";
 import { getPlayer } from "../src/db.js";
 import { sfuClient } from "../src/sfu.js";
@@ -13,7 +14,7 @@ import * as studio from "../src/studio-policy.js";
 
 const { CLOSE_KICK, CLOSE_RECONNECT, HOLD_MS } = protocol;
 
-const host = () => {
+const host = (name = "island", env = {}) => {
   const accepted = [], timers = new Map();
   let timerId = 0;
   const socket = () => ({
@@ -38,12 +39,13 @@ const host = () => {
   runInNewContext(source, context);
   let restoring;
   const ctx = {
+    id: { name }, waitUntil() {},
     setWebSocketAutoResponse() {}, blockConcurrencyWhile: (fn) => (restoring = fn()), acceptWebSocket: (ws) => accepted.push(ws),
     getWebSockets: () => accepted.filter((ws) => !ws.closed), getWebSocketAutoResponseTimestamp: () => null,
     storage: { get: async () => undefined, put: async () => {}, delete: async () => {}, getAlarm: async () => 0, setAlarm: async () => {} },
   };
   const room = () => {
-    const r = new context.Room(ctx, {}), ready = restoring;
+    const r = new context.Room(ctx, env), ready = restoring;
     for (const name of ["fetch", "alarm"]) {
       const handle = r[name];
       r[name] = async function (...args) { await ready; return handle.apply(this, args); };
@@ -64,6 +66,85 @@ const welcomeOf = (ws) => ws.sent.find((m) => m.t === "welcome");
 const heard = (ws, t) => ws.sent.filter((m) => m.t === t);
 // A socket lost without a close frame, as the runtime reports a network blip or an edge restart.
 const lose = (r, ws) => { ws.closed = { code: 1006, reason: "" }; r.webSocketClose(ws, 1006, "", false); };
+
+test("regression #1483: the actual Room keeps only a display row on travel, then recovers through resync", async () => {
+  const env = { SITE_ROSTER_ENABLED: "1", ROSTER: { getByName: () => ({ changed: async () => {} }) } };
+  const island = host("island", env), aquarium = host("emberden-aquarium", env);
+  const up = island.room(), down = aquarium.room();
+  const directory = new Directory({ getByName: name => name === "island" ? up : down }, 1);
+  const observer = await island.join(up, 4, "new-contributor");
+  const peer = await island.join(up, 5, "another-one");
+  assert.ok(welcomeOf(observer).features.includes("site-roster-v1"));
+  assert.deepEqual(welcomeOf(observer).siteRoster, { pending: true });
+  await directory.flush();
+  const first = heard(observer, "site-roster").at(-1);
+  assert.equal(first.changes.length, 2);
+  peer.closed = { code: 1000 };
+  up.webSocketClose(peer, 1000, "travel", true);
+  assert.equal(up.players.size, 1);
+  directory.invalidate("island");
+  await directory.flush();
+  assert.equal(heard(observer, "site-roster").length, 1);
+  const below = await aquarium.join(down, 5, "another-one");
+  directory.invalidate("emberden-aquarium");
+  await directory.flush();
+  const crossed = heard(observer, "site-roster").at(-1);
+  assert.equal(crossed.changes[0].zone, "emberden-aquarium");
+  assert.equal(heard(below, "site-roster").at(-1).changes.length, 2);
+  for (let n = 0; n < 2; n++) await down.webSocketMessage(below, '{"t":"site-roster-resync","id":4}');
+  assert.equal(heard(below, "site-roster").length, 2, "resync is per caller and rate limited");
+  assert.equal(heard(observer, "site-roster").length, 2);
+  const late = await island.join(up, 6, "third-one");
+  assert.equal(welcomeOf(late).players.length, 1);
+  assert.equal(welcomeOf(late).siteRoster.changes.find(row => row.id === 5).zone, "emberden-aquarium");
+});
+
+test("contract: the public handle follows the authenticated seat and disappears during travel", async () => {
+  const env = { ENVIRONMENT: "staging", SITE_ROSTER_ENABLED: "1", ROSTER: { getByName: () => ({ changed: async () => {} }) } };
+  const island = host("island", env), up = island.room();
+  const peer = await island.join(up, 5, "another-one");
+  const p = up.players.get(5);
+  p.display = "Misleading Name";
+  assert.equal(up.rosterView().rows[0].profile, "another-one");
+  p.roomLock = { pin: "private" };
+  assert.equal(up.rosterView().rows[0].profile, undefined);
+  p.roomLock = null;
+  peer.closed = { code: 1000 };
+  up.webSocketClose(peer, 1000, "travel", true);
+  assert.equal(up.rosterView().rows[0].profile, undefined);
+});
+
+test("contract: travel into a hosted copy reserves the seat privately and keeps one aggregate count until return", async () => {
+  const env = { SITE_ROSTER_ENABLED: "1", OOGA_CHAT_FEATURES: "chats,copies",
+    ROSTER: { getByName: () => ({ changed: async () => {} }) } };
+  const island = host("island", env), up = island.room();
+  const directory = new Directory({ getByName: () => up }, 1, ["island"]);
+  const observer = await island.join(up, 4, "new-contributor");
+  const peer = await island.join(up, 5, "another-one");
+  up.chatRosters.set("private-chat", { ids: ["gh:5"], speakers: 1, listeners: 0 });
+  const refresh = async () => {
+    directory.invalidate("island");
+    await directory.flush();
+    return heard(observer, "site-roster").at(-1);
+  };
+  assert.equal((await refresh()).chatOnline, 0);
+  await up.webSocketMessage(peer, '{"t":"travel"}');
+  peer.closed = { code: 1000 };
+  up.webSocketClose(peer, 1000, "travel", true);
+  const away = await refresh();
+  assert.equal(up.away.has(5), true);
+  assert.equal(up.players.has(5), false);
+  assert.equal(up.roster.voices().has(5), false);
+  assert.equal(away.changes[0].left, true);
+  assert.equal(away.chatOnline, 1);
+  assert.doesNotMatch(JSON.stringify(away), /private-chat|another-one|character/);
+  await island.join(up, 5, "another-one");
+  const back = await refresh();
+  assert.equal(up.away.has(5), false);
+  assert.equal(back.chatOnline, 0);
+  assert.equal(back.changes[0].id, 5);
+  assert.equal(directory.summary().accounts, 2);
+});
 
 test("a socket lost without a word is held: nobody else hears a leave, and the player still stands in their view", async () => {
   const { room, join } = host(), r = room();

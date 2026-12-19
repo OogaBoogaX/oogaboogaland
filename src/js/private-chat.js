@@ -61,8 +61,8 @@
   let drawn = -1;
 
   const who = (id) => {
-    const rec = net.remotes.get(id);
-    return { login: rec ? rec.login : "", name: rec ? rec.display || rec.login : "someone" };
+    const rec = net.remotes.get(id) || net.state.siteRoster?.rows?.get(id);
+    return { login: rec?.login || "", name: rec ? rec.display || rec.login : "someone" };
   };
   const me = () => net.state.me ? net.state.me.login : "";
   const available = () => !!(net.state.privateChat && net.state.me && subtle && P);
@@ -282,6 +282,9 @@
       if ((c.phase !== "inviting" && c.phase !== "accepting") || msg.with !== c.peer) { net.sendPrivate("end", msg.with); return; }
       const asked = c.phase === "inviting";
       begin("open", msg.with);
+      // A partner outside this Room has no drawable record. The consenting pair alone
+      // receives the server's account login needed for the existing pad-file check.
+      if (typeof msg.login === "string" && /^[A-Za-z0-9-]{1,39}$/.test(msg.login)) c.login = msg.login;
       c.invites = c.invites.filter((id) => id !== msg.with);
       nudge(asked ? `${c.name} said yes. Load or make your pad to talk privately.` : `Your private conversation with ${c.name} is open. Load or make your pad to talk.`);
     } else if (msg.op === "declined" && c.phase === "inviting" && from === c.peer) {
