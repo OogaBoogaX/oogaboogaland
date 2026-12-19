@@ -59,6 +59,15 @@ export async function beginCase(windowEnd, startGenerators, startMedia) {
   } finally { clearTimeout(timeout); }
 }
 
+// Keep ticking during the two media calls. A gap longer than maxLagMs
+// saturates the generator even after a good hold. Join its last tick before
+// the protocol controller drains so no grouped pulse races the drain pulses.
+export async function endCase(audio, lagMs, fail, stopPump) {
+  requireProof(await Promise.race([audio("quiet"), fail]) === 0, "Mute");
+  await Promise.race([audio("drain", { lagMs }), fail]);
+  await stopPump();
+}
+
 // One counter covers startup, approach and the entire hold. A failed
 // observation has already used its allowance. Cleanup has separate polls.
 export function monitorBudget(minutes, monitors) {
@@ -267,10 +276,10 @@ export async function runCase(id, file, host) {
       requireProof(heard > 0 && quiet > 0, "No audible or quiet interval");
     };
     await Promise.race([hold(), fail]);
-    stopping = true;
-    await pump;
-    requireProof(await audio("quiet") === 0, "Mute");
-    await audio("drain", { lagMs });
+    await endCase(audio, lagMs, fail, async () => {
+      stopping = true;
+      await pump;
+    });
     await p.controller.command(run, "drain");
     const end = Date.now() + 10000;
     const active = new Set(rows.map(r => r.machine));

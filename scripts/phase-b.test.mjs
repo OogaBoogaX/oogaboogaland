@@ -8,7 +8,7 @@ import { createHash } from "node:crypto";
 import { liveHost, reviewDigest, requestBudget, authorizeCase, seriesDigest } from "./phase-live.mjs";
 import { phaseBindings } from "./phase-bindings.mjs";
 import controls from "../worker/src/phase-control.js";
-import { beginCase, monitorBudget, preflight, stopLine } from "./phase-b.mjs";
+import { beginCase, endCase, monitorBudget, preflight, stopLine } from "./phase-b.mjs";
 
 test("rule: a different layout or an absent cost review cannot authorize the next Phase B case", () => {
   const spec = { id: "32-packed", machines: 2, receivers: 8, inspect: false };
@@ -34,6 +34,32 @@ test("regression: media and generators share startup time without extending the 
   await assert.rejects(beginCase(10000, start, media), /Expired startup window/);
   await assert.rejects(beginCase(10000, assert.fail, assert.fail), /Expired startup window/);
   await assert.rejects(beginCase(now, async () => [true, false], async () => true), /Startup admission/);
+});
+
+test("regression: a slow media drain keeps generator pulses alive and cannot hide a pump failure", async t => {
+  t.mock.timers.enable({ apis: ["setInterval"] });
+  let pulses = 0, finish, abort;
+  const pump = setInterval(() => pulses++, 100);
+  const fail = new Promise((_, reject) => { abort = reject; });
+  const audio = async (action, config) => {
+    if (action === "quiet") return 0;
+    assert.deepEqual([action, config], ["drain", { lagMs: 50 }]);
+    return new Promise(resolve => { finish = resolve; });
+  };
+  const done = endCase(audio, 50, fail, () => clearInterval(pump));
+  await new Promise(resolve => setImmediate(resolve));
+  t.mock.timers.tick(3200);
+  assert.equal(pulses, 32);
+  finish(true);
+  await done;
+  t.mock.timers.tick(100);
+  assert.equal(pulses, 32);
+
+  const lost = endCase(audio, 50, fail, assert.fail);
+  await new Promise(resolve => setImmediate(resolve));
+  abort(new Error("Generator lost"));
+  await assert.rejects(lost, /Generator lost/);
+  finish(true);
 });
 
 test("regression: a lost generator names its machine and a fixed code and cannot pass for a clean drain", async () => {
