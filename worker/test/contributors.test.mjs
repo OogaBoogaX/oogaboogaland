@@ -1204,7 +1204,7 @@ test("confirmed aliases roll up across stats without increasing event totals or 
 
 test("onboarding rejects bot aliases, unresolved identities, malformed dates and stale snapshots", () => {
   const rows = contributorRows(snapshot(person("New-Ooga"), person("NEW-OOGA"), person("robotics-human"),
-    person("claude"), person("CODEX"), person("dependabot[bot]"), person("email:123"), person("../x"),
+    person("claude"), person("CODEX"), person("CursorAgent", { type: "User" }), person("dependabot[bot]"), person("email:123"), person("../x"),
     person("machine", { type: "Bot" }), person("automation", { is_bot: true }), person("bad--login"),
     person("comments-only", { counts: { commits: 0, comments: 50, prs: 3, reviews: 2 } }),
     person("unknown-count", { counts: null }), person("string-count", { counts: { commits: "1" } }),

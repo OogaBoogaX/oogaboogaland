@@ -6,12 +6,16 @@
 // account, voice or position.
 
 import { BridgeRefusal } from "./chat-bridge-protocol.js";
+import { excludedContributor } from "./contributor-policy.js";
 import "../../src/js/contributor-identities.js";
 
 const CAST_MAX = 4096;
 
-// An invited guest (contributor-identities.js) has an Ooga but is no contributor, so the panel leaves them out.
-export const castRows = (cast) => cast.filter((row) => !globalThis.BL.contributorIdentities.invited(row.github_login || row.handle))
+// Invited guests and known automated accounts are not contributors, even if an older catalog still lists them.
+export const castRows = (cast) => cast.filter((row) => {
+  const login = row.github_login || row.handle;
+  return !excludedContributor(login) && !globalThis.BL.contributorIdentities.invited(login);
+})
   .slice(0, CAST_MAX).map((row) => ({
   handle: row.handle,
   github: row.github_login || row.handle,

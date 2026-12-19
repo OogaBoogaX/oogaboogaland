@@ -37,9 +37,9 @@ test("work in any repository makes a player a contributor; a character alone doe
 });
 
 test("an issue a merged pull request closed credits its reporter, whoever wrote the fix", () => {
-  const issue = (login, merged, __typename = "User") => ({ author: login && { login, __typename }, closedByPullRequestsReferences: { nodes: merged.map((m) => ({ merged: m })) } });
+  const issue = (login, merged, __typename = "User", databaseId) => ({ author: login && { login, __typename, databaseId }, closedByPullRequestsReferences: { nodes: merged.map((m) => ({ merged: m })) } });
   assert.deepEqual(reporters([issue("Finder", [false, true]), issue("finder", [true]), issue("asker", []), issue("unlucky", [false]),
-    issue("dependabot", [true]), issue("helper", [true], "Bot"), issue(null, [true])]), ["finder"]);
+    issue("dependabot", [true]), issue("CursorAgent", [true]), issue("renamed-agent", [true], "User", 199161495), issue("helper", [true], "Bot"), issue(null, [true])]), ["finder"]);
   const reporter = "100megasats", person = (login, commits) => ({ login, first_seen_at: seen, last_seen_at: seen, counts: { commits } });
   const stats = { meta: { org: "OogaBoogaX", schema_version: 3, generated_at: seen }, contributors: [person(reporter, 0), person("commenter", 0), person("coder", 1)] };
   const rows = contributorRows(stats, now), expected = [...[...CREDITED].filter(([, day]) => Date.parse(day) <= now).map(([login]) => login), "coder"].sort();

@@ -69,7 +69,8 @@ non-User account types when supplied, invalid/future dates, and snapshots older
 than a day. It deduplicates casing and preserves the earliest first contribution
 and latest last contribution. The exact exclusion list includes the AI author
 aliases currently present in Oogatron (`claude` and `codex`) and known automation
-names. It does not guess from substrings such as `bot` in a human's name.
+names (including GitHub’s regular User account for Cursor Agent). Known automated
+accounts do not get a roster entry or an Ooga through open joining. It does not guess from substrings such as `bot` in a human's name.
 
 Oogatron currently does not supply a verified account type for every contributor.
 Consequently this cannot detect every automated account using a normal GitHub

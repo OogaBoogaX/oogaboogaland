@@ -1,6 +1,6 @@
 # Open joining
 
-Anyone with a GitHub account can play: they sign in and have an Ooga at once, with no pull request, no invite and no
+People with a GitHub account can play: they sign in and have an Ooga at once, with no pull request, no invite and no
 wait. A custom look comes from a repository of their own ([character-repos.md](character-repos.md)), with no pull
 request either. This page is the design, its limits, and how it is turned on.
 
@@ -23,7 +23,7 @@ players at once for now ([A full island](#a-full-island)).
   (`chat-capability.js`).
 
 An account is decided by `accountDecision` (`worker/src/open-joining.js`): the cast's owner, else a contributor Oogatron
-vouches for, else open joining. An Oogatron outage cannot stop a newcomer. Display names are free
+vouches for, else open joining. Known automated accounts cannot receive an Ooga by any of these paths. An Oogatron outage cannot stop a newcomer. Display names are free
 to match; only the GitHub login tells two accounts apart. Every Ooga in the cast is named for its owner's login
 too (`scripts/character-rename.mjs` follows a rename), so a clash needs an owner who renamed their GitHub account and a
 stranger who then took the old login before the cast followed. That stranger gets no Ooga until it has

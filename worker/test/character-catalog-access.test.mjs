@@ -21,6 +21,17 @@ const loader = (initial) => {
 const principal = (login = "Alice", id = "101") => ({ provider: "github", providerUserId: id, login });
 const fallback = (rows = {}, fresh = true) => Object.assign(async (login) => rows[login] || null, { fresh: () => fresh });
 
+test("AI accounts do not get an Ooga from a stale cast, contributor fallback, or open joining", async () => {
+  const catalog = loader(snapshot("old", [row("cursoragent"), row("cursor-human")]));
+  const lookup = createCatalogContributorLookup(catalog, fallback());
+  const denied = { character: null, fresh: true };
+  assert.deepEqual(await lookup.check("CursorAgent", 1), denied);
+  assert.deepEqual(await lookup.check("renamed-agent", "199161495"), denied);
+  assert.equal(catalog.reads, 0);
+  assert.equal((await lookup.check("cursor-human", 2)).character.handle, "cursor-human");
+  assert.equal((await lookup.check("another-person", 3)).open, true);
+});
+
 test("published owners and aliases update without replacing the environment lookup", async () => {
   const catalog = loader(snapshot("first", [row("Alice")]));
   let external = 0;
@@ -85,7 +96,7 @@ test("environment lookups keep their contribution feeds and availability separat
 });
 
 test("public cast caches follow revision and generation, remain environment-specific and refuse unavailable reads", async () => {
-  const prod = {}, staging = {}, a = loader(snapshot("p1", [row("Alice")])), b = loader(snapshot("s1", [row("Bob")]));
+  const prod = {}, staging = {}, a = loader(snapshot("p1", [row("Alice"), row("Agent", "CursorAgent")])), b = loader(snapshot("s1", [row("Bob")]));
   const op = publicOps({ catalogFor: (env) => env === prod ? a : b }).cast;
   const first = await op.run(prod), second = await op.run(staging);
   assert.deepEqual(first.rows.map((c) => c.handle), ["Alice"]); assert.deepEqual(second.rows.map((c) => c.handle), ["Bob"]);

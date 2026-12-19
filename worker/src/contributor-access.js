@@ -1,4 +1,4 @@
-import { createContributorLookup, createOwnedCharacterLookup, LOGIN } from "./contributor-policy.js";
+import { createContributorLookup, createOwnedCharacterLookup, excludedContributor, LOGIN } from "./contributor-policy.js";
 import { catalogFor } from "./character-catalog.js";
 import CAST_ROWS from "./characters.gen.json" with { type: "json" };
 
@@ -10,7 +10,7 @@ export const contributorFor = createOwnedCharacterLookup(CAST_ROWS);
 export const createCatalogContributorLookup = (catalog, contributions = createContributorLookup()) => {
   let revision = null, owned = null, reserved = null;
   const check = async (login, id, via) => {
-    if (typeof login !== "string" || !LOGIN.test(login) || login.includes("--")) return { character: null, fresh: true };
+    if (typeof login !== "string" || !LOGIN.test(login) || login.includes("--") || excludedContributor(login, id)) return { character: null, fresh: true };
     const snapshot = await catalog.read();
     if (!snapshot) return { character: null, fresh: false };
     if (revision !== snapshot.revision || !owned) {
