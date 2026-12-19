@@ -6,6 +6,10 @@ name: Deploy OBL staging
 on:
   workflow_dispatch:
     inputs:
+      multiplayer_tree:
+        description: Optional reviewed tree from the eleven-draft heads.json on codex/1491-rollout
+        type: string
+        required: false
       catalog_preview:
         description: Deploy this approved staging revision through the character catalog handoff
         type: boolean
@@ -28,8 +32,23 @@ concurrency:
   queue: max
 
 jobs:
+  preview-guard:
+    if: inputs.multiplayer_tree != ''
+    runs-on: ubuntu-latest
+    steps:
+      - name: Require the isolated staging path and explicit multiplayer profile
+        env:
+          TREE: ${{ inputs.multiplayer_tree }}
+          PROFILE: ${{ vars.MULTIPLAYER_STAGING_PROFILE }}
+          CATALOG: ${{ vars.CHARACTER_CATALOG_STAGING_RUNTIME_ENABLED == 'true' || inputs.catalog_preview || inputs.catalog_resume_sha != '' || inputs.catalog_replace_held_sha != '' }}
+        run: |
+          test "$GITHUB_REF" = refs/heads/codex/1491-rollout
+          test "$CATALOG" = false
+          test -n "$PROFILE"
+          [[ "$TREE" =~ ^[0-9a-f]{40}$ ]]
   catalog:
     if: >-
+      inputs.multiplayer_tree == '' &&
       (vars.CHARACTER_CATALOG_STAGING_RUNTIME_ENABLED == 'true' || inputs.catalog_preview || inputs.catalog_resume_sha != '' || inputs.catalog_replace_held_sha != '')
     uses: ./.github/workflows/cloudflare-catalog-release.yml
     with:
@@ -39,18 +58,33 @@ jobs:
       replace_held_target: ${{ inputs.catalog_replace_held_sha }}
     secrets: inherit
   deploy:
+    needs: preview-guard
     if: >-
+      !cancelled() && (inputs.multiplayer_tree == '' || needs.preview-guard.result == 'success') &&
       vars.CHARACTER_CATALOG_STAGING_RUNTIME_ENABLED != 'true' && !inputs.catalog_preview && inputs.catalog_resume_sha == '' && inputs.catalog_replace_held_sha == ''
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v6
         with:
+          fetch-depth: 0
           persist-credentials: false
       - uses: actions/setup-node@v6
         with:
           node-version: '22'
           package-manager-cache: false
+      - name: Materialize the exact reviewed multiplayer tree in the ephemeral runner
+        if: inputs.multiplayer_tree != ''
+        id: preview
+        env:
+          TREE: ${{ inputs.multiplayer_tree }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse origin/codex/1491-rollout)" = "$GITHUB_SHA"
+          revision=$(node scripts/multiplayer-stage.mjs "$TREE")
+          git switch --detach "$revision"
+          test "$(git rev-parse HEAD^{tree})" = "$TREE"
+          echo "revision=$revision" >> "$GITHUB_OUTPUT"
       - name: Refresh Oogatron activity snapshot
         run: node scripts/jumbotron-data.mjs "$OOGATRON_STATS_URL"
         env:
@@ -70,10 +104,19 @@ jobs:
           accountId: 1e5c1e8f7c343bf6cabced151b1ae2c6
           wranglerVersion: '4.153.0'
           command: d1 migrations apply DB --remote --config wrangler.staging.jsonc
+      - name: Prepare the reviewed multiplayer release
+        id: multiplayer
+        if: vars.MULTIPLAYER_STAGING_PROFILE != ''
+        uses: ./.github/actions/multiplayer
+        with:
+          target: staging
+          revision: ${{ steps.preview.outputs.revision || github.sha }}
+          profile: ${{ vars.MULTIPLAYER_STAGING_PROFILE }}
+          token: ${{ secrets.CLOUDFLARE_API_TOKEN }}
       - name: Deploy staging Worker
         uses: cloudflare/wrangler-action@953926a2e2182532811c01a25e53647d93bf07c0 # v4.1.3
         with:
           apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           accountId: 1e5c1e8f7c343bf6cabced151b1ae2c6
           wranglerVersion: '4.153.0'
-          command: deploy --config wrangler.staging.jsonc
+          command: deploy --config ${{ steps.multiplayer.outputs.config || 'wrangler.staging.jsonc' }}

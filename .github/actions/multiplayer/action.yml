@@ -1,0 +1,61 @@
+name: Prepare multiplayer services
+description: Validate and bundle the reviewed Workers before publishing private services
+inputs:
+  target:
+    required: true
+    description: staging or production
+  revision:
+    required: true
+    description: SHA of the actual Worker checkout
+  profile:
+    required: true
+    description: Reviewed environment-specific JSON
+  token:
+    required: true
+    description: Cloudflare deployment token
+  directory:
+    description: Checkout of the approved release
+    default: '.'
+outputs:
+  config:
+    description: Rendered island configuration beside the existing assets
+    value: ${{ steps.prepare.outputs.config }}
+runs:
+  using: composite
+  steps:
+    - name: Render and check the release
+      id: prepare
+      shell: bash
+      working-directory: ${{ inputs.directory }}
+      env:
+        RELEASE_SHA: ${{ inputs.revision }}
+        MULTIPLAYER_PROFILE: ${{ inputs.profile }}
+        TARGET: ${{ inputs.target }}
+        ROOT: ${{ inputs.directory }}
+        WRANGLER_SEND_METRICS: 'false'
+      run: |
+        set -euo pipefail
+        test "$(git rev-parse HEAD)" = "$RELEASE_SHA"
+        args=()
+        if [[ "$ROOT" == release ]]; then args+=(--catalog); fi
+        node scripts/multiplayer-release.mjs "$TARGET" prepare "${args[@]}"
+        npm ci --prefix worker --include=dev
+        node --test scripts/multiplayer-release.test.mjs
+        for role in movement motion island; do
+          config=".multiplayer-$role.json"
+          if [[ -f "$config" ]]; then
+            worker/node_modules/.bin/wrangler deploy --dry-run --config "$config" --outdir "$RUNNER_TEMP/check-$role"
+          fi
+        done
+        echo 'config=.multiplayer-island.json' >> "$GITHUB_OUTPUT"
+    - name: Publish private placement then motion
+      if: ${{ fromJSON(inputs.profile).mode == 'partitioned' }}
+      shell: bash
+      working-directory: ${{ inputs.directory }}
+      env:
+        CLOUDFLARE_API_TOKEN: ${{ inputs.token }}
+        CLOUDFLARE_ACCOUNT_ID: 1e5c1e8f7c343bf6cabced151b1ae2c6
+      run: |
+        set -euo pipefail
+        worker/node_modules/.bin/wrangler deploy --config .multiplayer-movement.json
+        worker/node_modules/.bin/wrangler deploy --config .multiplayer-motion.json

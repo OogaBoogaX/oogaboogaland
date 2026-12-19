@@ -1,0 +1,330 @@
+// Private operations host, combined checkout only. No public deployment,
+// grant creation or implicit network access. The two control planes share
+// one maximum and the same cost reading, never each other's credentials.
+import { setTimeout as wait } from "node:timers/promises";
+import { watchCampaign } from "./multiplayer-rollout.mjs";
+
+const requireProof = (ok, message) => { if (!ok) throw new Error(message); };
+const all = (n, fn) => Promise.all(Array.from({ length: n }, (_, i) => fn(i)));
+const clear = (row, run) => row?.run === run && row.fenced === true &&
+  ["grants", "leases", "machines", "sessions", "tracks"].every(k => row.remaining?.[k] === 0);
+
+const generatorFailures = new Set(["unavailable", "lease", "saturated", "run", "reservation", "admission", "expired",
+  "collision", "delivery", "pulse", "fenced", "restarted", "unstarted", "drained", "invalid-lease",
+  "early-lease", "expired-lease", "aborted-lease", "issue", "upgrade", "socket-close", "socket-error",
+  "socket-refused", "room-rpc", "room-refused", "occupancy", "presence", "media", "prepare", "reserve",
+  "reserve-refused", "overloaded", "disconnected", "frame-budget", "send"]);
+
+export function generatorStatus(row, run, machine, draining = false) {
+  const valid = row?.machine === machine && row.run === run;
+  // exchange settles the last slice and refuses its replacement during drain.
+  // Only a full stopped row can take this path. Both controllers must still
+  // confirm drained and both guards must confirm cleanup.
+  if (valid && draining && row.stopped === true && row.saturated === false && row.ended === true &&
+      row.online === 0 && row.sequence > 0 && (row.failure === "drained" || row.failure === "reserve-refused")) return true;
+  if (valid && row.stopped === false && row.saturated === false && !row.ended && !row.failure) return false;
+  const code = !row ? "missing" : !valid ? "identity" : generatorFailures.has(row.failure) ? row.failure :
+    row.saturated ? "saturated" : row.ended ? "ended" : "invalid";
+  throw new Error("Generator lost machine=" + machine + " code=" + code);
+}
+
+export function preflight(spec, evidence) {
+  const issues = [];
+  if (!evidence?.priorReceipt) issues.push("prior charges");
+  if (!evidence?.reviewedReserve) issues.push("independent reserve review");
+  if (!evidence?.ownerFeed) issues.push("complete owner metering");
+  if (!evidence?.hazardFeed) issues.push("independent hazards");
+  if (!evidence?.privateBrowsers) issues.push("authenticated browser fleet");
+  if (evidence?.caseId !== spec.id || evidence?.inspector !== spec.inspect ||
+      evidence?.machines !== spec.machines || evidence?.receivers !== spec.receivers)
+    issues.push("case-specific deployment");
+  return issues;
+}
+
+// The first media lease cannot exist before begin is dispatched. Its
+// renewal clock starts there, while the meter keeps its previous deadline.
+export async function beginCase(windowEnd, startGenerators, startMedia) {
+  let timeout;
+  const remaining = windowEnd + 5000 - Date.now();
+  requireProof(remaining > 0, "Expired startup window");
+  const due = Date.now() + 2000;
+  try {
+    const deadline = new Promise((_, reject) => {
+      timeout = setTimeout(() => reject(new Error("Startup meter deadline")), remaining);
+    });
+    const [ready, machines] = await Promise.race([Promise.all([startMedia(), startGenerators()]), deadline]);
+    requireProof(ready === true && machines.every(ok => ok === true), "Startup admission");
+    requireProof(Date.now() < windowEnd + 5000, "Expired startup window");
+    return due;
+  } finally { clearTimeout(timeout); }
+}
+
+// A delayed first sample can put the next observation just after a
+// speaker change. Let the previous tone clear before testing silence.
+const toneMs = 1600;
+export async function settleVoice(changed, windowEnd) {
+  const due = changed + toneMs;
+  requireProof(due < windowEnd + 5000, "Expired voice sample window");
+  while (Date.now() < due) await new Promise(resolve => setTimeout(resolve, due - Date.now()));
+}
+
+// Packet arrival overlaps rotation, observation and renewal. Leave the
+// entire loopback tone interval after the last receiver reports payload.
+export async function primeVoice(audio, windowEnd) {
+  const latest = windowEnd + 5000 - toneMs;
+  const remaining = latest - Date.now();
+  requireProof(remaining > 0, "Expired RTP readiness window");
+  let timer;
+  try {
+    const expired = new Promise((_, reject) => {
+      timer = setTimeout(() => reject(new Error("RTP readiness deadline")), remaining);
+    });
+    requireProof(await Promise.race([audio("prime"), expired]) === true, "RTP readiness rejected");
+    requireProof(Date.now() < latest, "Expired RTP readiness window");
+  } finally { clearTimeout(timer); }
+  await settleVoice(Date.now(), windowEnd);
+}
+
+// Keep ticking during the two media calls. A gap longer than maxLagMs
+// saturates the generator even after a good hold. Join its last tick before
+// the protocol controller drains so no grouped pulse races the drain pulses.
+export async function endCase(audio, lagMs, fail, stopPump) {
+  requireProof(await Promise.race([audio("quiet"), fail]) === 0, "Mute");
+  await Promise.race([audio("drain", { lagMs }), fail]);
+  await stopPump();
+}
+
+// One counter covers startup, approach and the entire hold. A failed
+// observation has already used its allowance. Cleanup has separate polls.
+export function monitorBudget(minutes, monitors) {
+  requireProof(Number.isSafeInteger(monitors) && monitors > 0 &&
+    monitors === Math.ceil((minutes * 60 + 120) / 2), "Unmatched observation ceiling");
+  let remaining = monitors;
+  return () => {
+    requireProof(remaining > 0, "Observation ceiling exhausted");
+    remaining--;
+  };
+}
+
+// Track the signed allowance for each home separately. Never average across
+// homes or use a newly opened block as a proxy for actual dispatches.
+export function motionAllowance(limits) {
+  const homes = new Map();
+  return ({ at, used }, until) => {
+    requireProof(Array.isArray(used), "Missing motion usage");
+    for (const row of used) {
+      const { home } = row;
+      requireProof(Number.isInteger(home) && home >= 1 && home <= limits.homes, "Unexpected motion home=" + home);
+      const prior = homes.get(home);
+      const first = prior?.first ?? { ...row, at };
+      const elapsed = at - first.at;
+      for (const key of ["batches", "picks"]) {
+        const value = row[key], cap = limits[key];
+        requireProof(Number.isSafeInteger(value) && value >= (prior?.[key] ?? 0) && value <= cap, "Invalid motion " + key + " home=" + home);
+        if (until > at && elapsed >= 60000) {
+          const forecast = value + Math.ceil((value - first[key]) * (until - at) / elapsed);
+          requireProof(forecast <= cap, "Motion allowance " + key + " home=" + home + " used=" + value +
+            " projected=" + forecast + " limit=" + cap);
+        }
+      }
+      homes.set(home, { ...row, first });
+    }
+  };
+}
+
+export function holdDeadline(start, duration, deadline) {
+  // Keep the controller's ten-second drain margin and room for a last
+  // five-second observation plus ten seconds for the generator drain.
+  const until = start + duration;
+  requireProof(until + 15000 < deadline - 10000, "Hold cannot finish before the plan deadline");
+  return until;
+}
+
+// The line a hazard ends a run with. The operator keeps about 155 characters,
+// so the cause, the home and the age of the earliest fault come first.
+export function stopLine(action, cause, placement) {
+  if (cause !== "overloadErrors" || !placement) return "Campaign " + action + " " + cause;
+  const first = placement.faults?.[0];
+  return "Campaign " + action + " " + cause + " first=" + (first?.firstStage || "none") + "/" + (first?.firstReason || "none") +
+    (first ? " home=" + first.home + " age=" + (placement.at - first.firstAt) : "") +
+    " stage=" + placement.stage + " failures=" + placement.failures + " hedges=" + placement.hedges + " viewHedges=" + placement.viewHedges +
+    " repairs=" + placement.repairs +
+    " directory=" + placement.directoryFaults + " slowest=" + placement.directorySlowest + " notified=" + placement.notified;
+}
+
+export async function runCase(id, file, host) {
+  const { phaseCase, phaseLimits } = await import("./phase-cases.mjs");
+  const { reserveJob, meter, prepaidMeter, campaignLimits } = await import("./phase-budget.mjs");
+  const spec = phaseCase(id);
+  const { protocol: p, media: m, budget, evidence } = host;
+  const limits = campaignLimits(budget.policy);
+  const blockers = preflight(spec, evidence);
+  requireProof(!blockers.length, blockers.join(", "));
+  const run = p.plan.run, media = m.plan.run, duration = spec.minutes * 60000;
+  const pair = [p, m];
+  requireProof(run !== media && pair.every(h => h.environment === "crowd-staging" &&
+    /^[a-f0-9]{32}$/.test(h.plan.run) && h.plan.limit.micros === limits.stop &&
+    h.plan.deadline > Date.now() + duration + 60000) && p.plan.machines === spec.machines &&
+    p.plan.players === spec.players && p.plan.publishers === 0 && p.plan.seed === spec.seed &&
+    m.plan.players === spec.receivers && m.plan.publishers === 2 &&
+    m.config.media.scenario === "phase-b" && m.config.media.continuous === true &&
+    budget.bounds.tracks >= 2 * (spec.receivers - 1), "Unmatched private plans");
+  requireProof(budget.policy !== "prepaid200" || budget.prepaid === true, "Full prepayment required");
+  if (budget.prepaid) {
+    requireProof(host.reviewed === true && typeof host.verify === "function", "Missing reserve verification");
+    await host.verify(spec, file);
+    requireProof(budget.policy === undefined || typeof p.generator.tick === "function", "Missing grouped pulse");
+  }
+  const chargeMonitor = budget.prepaid ? monitorBudget(spec.minutes, budget.monitors) : null;
+  const allowance = budget.prepaid ? motionAllowance(phaseLimits(spec)) : null;
+  const job = reserveJob(file, run, budget.maximum, budget.policy);
+  const commands = action => pair.map(h => Promise.resolve().then(() => h.controller.command(h.plan.run, action)));
+  const machines = fn => all(spec.machines, fn);
+  const audio = async (action, config) => {
+    const reply = await m.browser.step(media, action, config);
+    if (action === "drain") requireProof(reply === true, "Media drain");
+    else requireProof(reply?.until > Date.now() && reply.result != null, "Media lease rejected during " + action);
+    return reply?.result;
+  };
+  let abort, pump, settled = false, stopping = false, rows = [], samples = 0, heard = 0, quiet = 0;
+  const fail = new Promise((_, reject) => { abort = reject; });
+  async function drive() {
+    while (!stopping) {
+      const at = Date.now();
+      const batch = p.generator.tick ? await p.generator.tick(run, spec.machines) :
+        await machines(i => p.generator.pulse(run, i));
+      requireProof(Array.isArray(batch) && batch.length === spec.machines, "Generator lost code=batch");
+      for (let i = 0; i < batch.length; i++) generatorStatus(batch[i], run, i);
+      rows = batch;
+      await wait(Math.max(0, 100 - (Date.now() - at)));
+    }
+  }
+  try {
+    const [start, side] = await Promise.all(commands("start"));
+    for (const [h, s] of [[p, start], [m, side]]) {
+      requireProof(s?.phase === "arrive" && ["run", "seed", "players", "machines", "deadline", "maxLagMs", "publishers"]
+        .every(k => s.plan[k] === h.plan[k]) && s.plan.limit.micros === limits.stop, "Unmatched grant");
+    }
+    let at = start.started;
+    const read = (budget.prepaid ? prepaidMeter : meter)(job, { ...budget, run, media, start: at });
+    const watch = watchCampaign(p.controller, p.guard, { ...p.plan, environment: p.environment, runId: run,
+      startMs: at, capMicros: limits.stop, drainMicros: limits.drain }, async usage => {
+      const result = read(usage), { reading } = result;
+      if (result.warn) host.warn(id, reading);
+      requireProof(result.action === "watch" && await p.controller.observe(reading) &&
+        await m.controller.observe({ ...reading, run: media, startMs: side.started }), "Cost cutoff");
+      const guard = await m.guard.alerts(media);
+      requireProof(guard?.run === media && guard.lastCostMs === reading.at && guard.until > Date.now() &&
+        guard.attempts === 0 && guard.cleanupPending === false, "Media guard");
+      return result;
+    });
+    async function monitor(holding, preparing = false) {
+      await wait(Math.max(0, at + 2000 - Date.now()));
+      requireProof(!stopping, "Aborted");
+      chargeMonitor?.();
+      const requested = Date.now();
+      const { readings, hazards, placement, end = requested } = await host.window(run, at, requested, rows, holding);
+      requireProof(end >= requested && end <= Date.now(), "Bad sample time");
+      const decision = await watch({ usage: { run, start: at, end, readings }, generators: rows, hazards, preparing });
+      if (decision.action !== "watch") throw new Error(stopLine(decision.action, decision.fault || decision.reason, placement));
+      if (holding) requireProof(decision.online === spec.players && placement?.run === run &&
+        placement.at >= at && placement.at <= end && placement.layout === spec.layout &&
+        placement.inspect === spec.inspect && placement.players === spec.players &&
+        placement.homes >= Math.ceil(spec.players / 32) && placement.owners >= Math.ceil(spec.players / 32) &&
+        (spec.layout !== "two-homes" || placement.homes === 2) &&
+        (spec.layout !== "two-owners" || placement.owners === 2),
+        "Layout lost");
+      at = end;
+      const replies = await Promise.all(commands("heartbeat"));
+      requireProof(replies.every((s, i) => s?.plan?.run === pair[i].plan.run && !s.reason &&
+        s.phase !== "drain" && s.heartbeatUntil > Date.now()), "Heartbeat");
+      return placement;
+    }
+    await monitor(false);
+    // Opening browsers can span several meter windows. Do not allow the
+    // watchdog to expire while waiting for a slow or absent device.
+    let attached;
+    const attach = Promise.resolve(host.attach(media, spec.receivers)).then(ok => { attached = ok === true; },
+      () => { attached = false; });
+    while (attached === undefined && Date.now() - start.started < 30000) await monitor(false, true);
+    requireProof(attached, "Missing browsers");
+    await attach;
+    const phase = spec.layout === "cross" ? "cross" : "hold";
+    requireProof((await p.controller.command(run, phase))?.phase === phase, "Phase refused");
+    let lagMs = 0;
+    const hold = async () => {
+      const firstDue = await beginCase(at, async () => {
+        const ready = await machines(machine => p.generator.start({ ...p.config, plan: p.plan, machine,
+          radius: spec.radius, gameplay: phase === "hold" }));
+        if (!stopping && ready.every(ok => ok === true)) {
+          pump = drive();
+          pump.catch(abort);
+        }
+        return ready;
+      }, () => audio("begin", m.config));
+      requireProof(!stopping, "Aborted");
+      await audio("rotate");
+      let changed = Date.now();
+      const approach = changed + 30000;
+      let until, crossed = false, returned = false, reached = false;
+      do {
+        const due = samples ? at + 2000 : firstDue;
+        const placement = await monitor(reached);
+        if (reached && !until)
+          until = holdDeadline(Date.now(), duration, Math.min(p.plan.deadline, m.plan.deadline));
+        allowance?.(placement, until);
+        if (!reached) {
+          requireProof(Date.now() < approach, "Layout never reached");
+          reached = placement?.ready === true || !budget.prepaid && samples > 0;
+        }
+        if (until && phase === "cross") {
+          if (placement.outside < spec.players) crossed = true;
+          else if (crossed && placement.outside === spec.players) returned = true;
+        }
+        requireProof(!stopping, "Aborted");
+        lagMs = Math.max(0, Date.now() - due);
+        requireProof(lagMs <= m.plan.maxLagMs, "Late media renewal by " + lagMs + " ms");
+        requireProof(await audio("renew", { lagMs }) === true, "Media renewal refused");
+        if (!samples) await primeVoice(audio, at);
+        else await settleVoice(changed, at);
+        requireProof(!stopping && Date.now() < at + 5000, "Expired voice sample window");
+        const sample = await audio("sample");
+        requireProof(!stopping && Date.now() < at + 5000, "Expired voice sample window");
+        requireProof(sample.receivers === spec.receivers && !sample.wrong && !sample.unexpected &&
+          !sample.missing && sample.matching === sample.expected, "Voice mismatch");
+        if (sample.expected === 0) quiet++;
+        else heard += sample.matching;
+        samples++;
+        await audio(samples % 10 === 9 ? "quiet" : "rotate");
+        changed = Date.now();
+      } while (!until || Date.now() < until);
+      requireProof(phase !== "cross" || returned, "Missing outbound or return crossing");
+      requireProof(heard > 0 && quiet > 0, "No audible or quiet interval");
+    };
+    await Promise.race([hold(), fail]);
+    await endCase(audio, lagMs, fail, async () => {
+      stopping = true;
+      await pump;
+    });
+    await p.controller.command(run, "drain");
+    const end = Date.now() + 10000;
+    const active = new Set(rows.map(r => r.machine));
+    while (active.size && Date.now() < end) {
+      await Promise.all([...active].map(async i => {
+        if (generatorStatus(await p.generator.pulse(run, i), run, i, true)) active.delete(i);
+      }));
+      if (active.size) await wait(100);
+    }
+    requireProof(!active.size && (await Promise.all(commands("status"))).every((s, i) =>
+      s?.plan?.run === pair[i].plan.run && s.reason === "drained"), "Unclean drain");
+    await host.close(run, media);
+    const final = await host.reconcile(run, media);
+    requireProof(clear(final.protocol, run) && clear(final.media, media), "Missing cleanup");
+    const micros = job.settle(budget.prepaid ? budget.maximum : final.usage, final.protocol);
+    settled = true;
+    return { id, samples, heard, quiet, micros };
+  } finally {
+    stopping = true;
+    if (!settled) await Promise.allSettled([...commands("stop"), Promise.resolve().then(() => host.close(run, media))]);
+  }
+}

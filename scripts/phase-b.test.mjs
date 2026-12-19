@@ -1,0 +1,562 @@
+// A preflight must reject incomplete private inventory before starting either controller.
+import test from "node:test";
+import assert from "node:assert/strict";
+import { mkdtempSync, writeFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { createHash } from "node:crypto";
+import { liveHost, reviewDigest, requestBudget, authorizeCase, seriesDigest } from "./phase-live.mjs";
+import { phaseBindings } from "./phase-bindings.mjs";
+import controls from "../worker/src/phase-control.js";
+import { beginCase, endCase, monitorBudget, preflight, stopLine } from "./phase-b.mjs";
+
+test("rule: a different layout or an absent cost review cannot authorize the next Phase B case", () => {
+  const spec = { id: "32-packed", machines: 2, receivers: 8, inspect: false };
+  const evidence = { priorReceipt: "baseline", reviewedReserve: "review", ownerFeed: true, hazardFeed: true,
+    privateBrowsers: true, caseId: spec.id, machines: 2, receivers: 8, inspector: false };
+  assert.deepEqual(preflight(spec, evidence), []);
+  for (const key of Object.keys(evidence)) assert.ok(preflight(spec, { ...evidence, [key]: null }).length);
+  assert.ok(preflight({ ...spec, inspect: true }, evidence).length);
+  assert.ok(preflight({ ...spec, id: "32-distributed" }, evidence).length);
+});
+
+test("regression: media and generators share startup time without extending the previous observation window", async t => {
+  let now = 10700, resolve;
+  t.mock.method(Date, "now", () => now);
+  const media = () => new Promise(done => { resolve = done; });
+  const start = async () => {
+    assert.ok(resolve);
+    now += 3100;
+    resolve(true);
+    return [true, true];
+  };
+  assert.equal(await beginCase(10000, start, media), 12700);
+  await assert.rejects(beginCase(10000, start, media), /Expired startup window/);
+  await assert.rejects(beginCase(10000, assert.fail, assert.fail), /Expired startup window/);
+  await assert.rejects(beginCase(now, async () => [true, false], async () => true), /Startup admission/);
+});
+
+test("regression: the first payload leaves a full tone inside the original sample window", async t => {
+  const { primeVoice } = await import("./phase-b.mjs");
+  t.mock.timers.enable({ apis: ["Date", "setTimeout"], now: 10000 });
+  const tick = async ms => {
+    t.mock.timers.tick(ms);
+    await new Promise(resolve => setImmediate(resolve));
+  };
+  let done = false, release;
+  const first = primeVoice(action => {
+    assert.equal(action, "prime");
+    return new Promise(resolve => { release = resolve; });
+  }, 10000).then(() => { done = true; });
+  await tick(1100);
+  release(true);
+  await tick(0);
+  await tick(1599);
+  assert.equal(done, false);
+  await tick(1);
+  await first;
+  assert.equal(done, true);
+  await assert.rejects(primeVoice(() => false, 10000), /RTP readiness rejected/);
+  const late = assert.rejects(primeVoice(() => new Promise(() => {}), 10000), /RTP readiness deadline/);
+  await tick(700);
+  await late;
+  await assert.rejects(primeVoice(assert.fail, 10000), /Expired RTP readiness window/);
+});
+
+test("regression: a quick renewal cannot sample the previous speaker after rotation or mute", async t => {
+  const { settleVoice } = await import("./phase-b.mjs");
+  t.mock.timers.enable({ apis: ["Date", "setTimeout"], now: 10600 });
+  let done = false;
+  const sample = settleVoice(10000, 10400).then(() => { done = true; });
+  t.mock.timers.tick(999);
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(done, false);
+  t.mock.timers.tick(1);
+  await sample;
+  assert.equal(Date.now(), 11600);
+  t.mock.timers.tick(200);
+  await settleVoice(10000, 10400);
+  assert.equal(Date.now(), 11800);
+  await assert.rejects(settleVoice(11800, 8400), /Expired voice sample window/);
+});
+
+test("regression: a slow media drain keeps generator pulses alive and cannot hide a pump failure", async t => {
+  t.mock.timers.enable({ apis: ["setInterval"] });
+  let pulses = 0, finish, abort;
+  const pump = setInterval(() => pulses++, 100);
+  const fail = new Promise((_, reject) => { abort = reject; });
+  const audio = async (action, config) => {
+    if (action === "quiet") return 0;
+    assert.deepEqual([action, config], ["drain", { lagMs: 50 }]);
+    return new Promise(resolve => { finish = resolve; });
+  };
+  const done = endCase(audio, 50, fail, () => clearInterval(pump));
+  await new Promise(resolve => setImmediate(resolve));
+  t.mock.timers.tick(3200);
+  assert.equal(pulses, 32);
+  finish(true);
+  await done;
+  t.mock.timers.tick(100);
+  assert.equal(pulses, 32);
+
+  const lost = endCase(audio, 50, fail, assert.fail);
+  await new Promise(resolve => setImmediate(resolve));
+  abort(new Error("Generator lost"));
+  await assert.rejects(lost, /Generator lost/);
+  finish(true);
+});
+
+test("regression: a lost generator names its machine and a fixed code and cannot pass for a clean drain", async () => {
+  const { generatorStatus } = await import("./phase-b.mjs");
+  const run = "a".repeat(32);
+  const row = { machine: 1, run, stopped: false, saturated: false, ended: false };
+  assert.equal(generatorStatus(row, run, 1), false);
+  row.stopped = true;
+  for (const failure of ["restarted", "fenced", "lease", "delivery", "socket-close", "expired", "saturated"]) {
+    row.failure = failure;
+    for (const draining of [false, true])
+      assert.throws(() => generatorStatus(row, run, 1, draining), { message: "Generator lost machine=1 code=" + failure });
+  }
+  row.failure = "internal detail";
+  assert.throws(() => generatorStatus(row, run, 1), { message: "Generator lost machine=1 code=invalid" });
+  assert.throws(() => generatorStatus(null, run, 1), /code=missing/);
+  assert.throws(() => generatorStatus(row, run, 2), /code=identity/);
+  // The last lease is retired without a replacement during an operator drain.
+  row.failure = "reserve-refused";
+  assert.throws(() => generatorStatus(row, run, 1, true), /code=reserve-refused/);
+  Object.assign(row, { ended: true, online: 0, sequence: 4 });
+  assert.equal(generatorStatus(row, run, 1, true), true);
+  assert.throws(() => generatorStatus(row, run, 1), /code=reserve-refused/);
+  row.failure = "drained";
+  assert.throws(() => generatorStatus(row, run, 1), /code=drained/);
+  assert.equal(generatorStatus(row, run, 1, true), true);
+});
+
+test("rule: failed calls use credit and a full ingress lane still permits bounded cleanup", () => {
+  assert.throws(() => monitorBudget(15, 600), /ceiling/);
+  const charge = monitorBudget(15, 510);
+  for (let i = 0; i < 510; i++) charge();
+  assert.throws(charge, /exhausted/);
+  const count = requestBudget();
+  count.take();
+  assert.throws(() => count.pulse(1), /pulse ceiling/);
+  count.set(258, 8);
+  count.pulse(7);
+  assert.throws(() => count.pulse(2), /pulse ceiling/);
+  count.pulse(1);
+  assert.throws(() => count.pulse(1), /pulse ceiling/);
+  count.take();
+  assert.throws(() => count.take(), /ceiling/);
+  assert.throws(() => count.set(512), /ceiling/);
+  for (let i = 0; i < 256; i++) count.take(true);
+  assert.equal(count.calls(), 258);
+  assert.throws(() => count.take(true), /ceiling/);
+});
+
+const protocol = "a".repeat(32), media = "b".repeat(32);
+test("contract: only the correct private key can operate its assigned lane", async () => {
+  const reader = "r".repeat(43), operator = "o".repeat(43);
+  const hash = key => createHash("sha256").update(key).digest("hex");
+  const config = phaseBindings(protocol, media, hash(reader));
+  assert.ok(!config.vars.OPERATOR_HASH && !config.services.some(s => s.binding === "GENERATORS"));
+  const calls = [];
+  const env = { ...config.vars, P_CONTROL: { getByName: () => ({
+    command(run, op) { calls.push(op); return { run }; }
+  }) } };
+  async function request(key, op, run = protocol, data) {
+    const req = new Request("https://private.invalid/protocol", { method: "POST",
+      headers: { authorization: "Bearer " + key, "content-type": "application/json" },
+      body: JSON.stringify({ run, op, data }) });
+    return (await controls.fetch(req, env)).status;
+  }
+  assert.equal(await request(reader, "status"), 200);
+  assert.equal(await request(operator, "start"), 404);
+  env.OPERATOR_HASH = hash(operator);
+  assert.equal(await request(reader, "start"), 404);
+  assert.equal(await request(operator, "start", media), 404);
+  assert.equal(await request(operator, "start"), 200);
+  const ticks = [];
+  env.GENERATORS = { pulse(run, i) { assert.equal(run, protocol); ticks.push(i); return { machine: i }; } };
+  assert.equal(await request(reader, "tick", protocol, { machines: 2 }), 404);
+  assert.equal(await request(operator, "tick", protocol, { machines: 8 }), 503);
+  assert.equal(await request(operator, "tick", protocol, { machines: 2 }), 200);
+  assert.deepEqual(ticks, [0, 1]);
+  const homes = Array.from({ length: 32 }, (_, i) => ({ home: i + 1, seats: i < 2 ? 1 : 0 }));
+  let renewalReason = "network";
+  env.MOVE = { command: ({ op }) => op === "socketCounts" ? { ok: true, homes, total: 2 } :
+    { ok: true, owners: [{ active: 2 }], balancing: { repairs: 0 },
+      health: { since: 5, commands: 3, slowest: 7, schedule: 0, effects: 0, alarms: 0,
+        caught: 2, renewal: { at: 19, step: "extend", reason: renewalReason, remote: false, retryable: true, raw: "private" } } } };
+  env.P_GUARD = { getByName: () => ({ alerts: () => ({}) }) };
+  let exhausted, early = 1, broken = false, missing = false, uncounted = false, unviewed = false;
+  env.ROOMS = { getByName: name => ({ fixtureView(run) {
+    const owner = Number(name.split(":")[1]);
+    return { run, owner, at: Date.now(), partitioned: !broken, inspected: false,
+      used: missing ? null : { batches: 20 + owner, picks: 40 + owner, extra: "private" },
+      rejections: owner === 1 ? { count: 1, recent: [], first: { method: "input", source: "reply", at: 29, name: "Error", message: "rpc canceled",
+        remote: true, overloaded: false, disconnected: false, retryable: false, extra: "private" } } : null,
+      movement: { refused: { count: 1, recent: [], first: { op: "renew", code: "recover", recover: false, at: 19, id: "private" } } },
+      exhausted, motion: { failures: 1, tracked: 1, notified: 1, served: 4, since: 20 + owner,
+        inputHedges: uncounted ? undefined : owner, viewHedges: unviewed ? undefined : owner + 2,
+        firstStage: "input", firstReason: "timeout", firstAt: owner === early ? 30 : 40, failureStage: owner === 1 ? "renew" : "view" },
+      rows: [{ slot: owner - 1, outside: true, movementOwner: owner === 1 ? 1 : null, poses: 4 + owner }] };
+  } }) };
+  const inspect = () => controls.fetch(new Request("https://private.invalid/protocol", { method: "POST",
+    headers: { authorization: "Bearer " + reader, "content-type": "application/json" },
+    body: JSON.stringify({ run: protocol, op: "inspect" }) }), env);
+  const { counters } = (await (await inspect()).json()).result;
+  assert.deepEqual([counters.assigned, counters.tracked, counters.owners, counters.stage], [2, 2, 1, "mixed"]);
+  assert.deepEqual(calls, ["status", "start", "status"]);
+  assert.deepEqual(counters.faults[0], { home: 1, firstStage: "input", firstReason: "timeout", firstAt: 30, latest: "renew", count: 1,
+    since: 21, rejections: { count: 1, recent: [], first: { method: "input", source: "reply", at: 29, name: "Error", message: "rpc canceled",
+      remote: true, overloaded: false, disconnected: false, retryable: false } }, commandErrors: null,
+    refusals: { count: 1, recent: [], first: { op: "renew", code: "recover", recover: false, at: 19 } } });
+  assert.equal(counters.faults[1].since, 22);
+  assert.equal(counters.faults[1].rejections, null);
+  assert.equal(counters.directoryCaught, 2);
+  assert.deepEqual(counters.renewal, { at: 19, step: "extend", reason: "network", remote: false, retryable: true });
+  assert.deepEqual([counters.notified, counters.served, counters.poses, counters.homeStarted, counters.directoryStarted,
+    counters.directorySlowest, counters.directoryFaults], [2, 8, 11, 22, 5, 7, 0]);
+  // regression: series 19's copied inputs were answered in time and counted nowhere in the record.
+  // A copied view read is counted apart: it leaves no durable receipt to check it against.
+  assert.deepEqual(counters.used, [{ home: 1, batches: 21, picks: 41, hedges: 1, viewHedges: 3, owners: [1] },
+    { home: 2, batches: 22, picks: 42, hedges: 2, viewHedges: 4, owners: [] }]);
+  assert.deepEqual([counters.hedges, counters.viewHedges], [3, 7]);
+  exhausted = "picks";
+  assert.equal((await (await inspect()).json()).result.counters.stage, "picks");
+  env.ENVIRONMENT = "production";
+  assert.equal(await request(operator, "start"), 404);
+  assert.deepEqual(calls, ["status", "start", "status", "status"]);
+  // The first fault is the earliest one, whatever its home number.
+  env.ENVIRONMENT = config.vars.ENVIRONMENT;
+  for (const label of ["deploy", "cpu", "transient", "reset", "network", "subrequests", "cancel", "never", "dispose",
+    "timeout", "memory", "overload", "disconnect", "storage", "clone", "internal", "type", "range", "other", "private"]) {
+    renewalReason = label;
+    const { renewal } = (await (await inspect()).json()).result.counters;
+    if (label === "private") assert.deepEqual(renewal, { invalid: true });
+    else assert.equal(renewal.reason, label);
+  }
+  early = 2;
+  assert.equal((await (await inspect()).json()).result.counters.faults[0].home, 2);
+  // A refused inspection names the cross-check that refused it, and nothing else.
+  missing = true;
+  const incomplete = await inspect();
+  assert.deepEqual([incomplete.status, incomplete.headers.get("x-refusal")], [503, "usage"]);
+  missing = false;
+  uncounted = true;
+  const silent = await inspect();
+  assert.deepEqual([silent.status, silent.headers.get("x-refusal")], [503, "stats"]);
+  uncounted = false;
+  unviewed = true;
+  const unread = await inspect();
+  assert.deepEqual([unread.status, unread.headers.get("x-refusal")], [503, "stats"]);
+  unviewed = false;
+  broken = true;
+  const refused = await inspect();
+  assert.deepEqual([refused.status, refused.headers.get("x-refusal")], [503, "home"]);
+  env.ROOMS = { getByName: () => ({ fixtureView() { throw new Error("simulated internal detail"); } }) };
+  const unlabelled = await inspect();
+  assert.deepEqual([unlabelled.status, unlabelled.headers.get("x-refusal")], [503, null]);
+});
+
+test("rule: live observations require paired guards, a reviewed ledger and measured placement", async t => {
+  const now = 10000, start = now - 2000;
+  t.mock.method(Date, "now", () => now);
+  const spec = { receivers: 4, radius: 5, layout: "packed", players: 16 };
+  const observed = { players: 16, homes: 1, owners: 1, outside: 16, moving: 16, inner: 14, outer: 2,
+    inspect: false, duplicates: 0, excess: 0, failures: 0, hedges: 2, viewHedges: 1, repairs: 0, assigned: 16, tracked: 16, stage: "none",
+    used: [{ home: 1, batches: 10, picks: 20, hedges: 2, viewHedges: 1, owners: [1] }],
+    notified: 16, served: 0, poses: 16, homeStarted: 1, directoryStarted: 1, directorySlowest: 0, directoryFaults: 0 };
+  const inventory = { sessions: 6, tracks: 8, unknown: 0 };
+  const side = (run, counters) => ({ run, at: now, counters,
+    state: { plan: { run }, reason: null, heartbeatUntil: now + 1000, actual: { micros: 1 },
+      reserved: { micros: 1 }, monitor: { samples: 1, at: start } },
+    guard: { run, until: now + 1000, attempts: 0, cleanupPending: false, lastCostMs: start } });
+  const p = side(protocol, observed), m = side(media, inventory);
+  let walking = true;
+  const link = { protocol, media, setLimit: n => assert.equal(n, 1000), requests: () => 8,
+    p: { inspect() { if (walking) observed.poses += 16; return p; } },
+    m: { inspect: () => m, browser: { step: (_, action) => ({ result: action === "begin" || action === "prime" ||
+      { ...inventory, rtpBytes: 654 } }) } }, probe: () => ({ authenticatedMachines: 2, controlKey: true }) };
+  const profile = { budget: { maximum: { workerRequests: 1000, mediaBytes: 800 } }, protocol: { plan: { run: protocol, machines: 1,
+    startBefore: now + 10000 }, config: { x: 0, z: 0, arrivalMs: 0 } },
+    media: { plan: { run: media, players: 4, machines: 2, startBefore: now + 10000 }, config: { media: { scenario: "phase-b" } } }, tree: "e".repeat(40), operator: "fixture",
+    evidence: { isolated: true, shadowWriteBindings: 0, priorReceipt: "offline", reviewedReserve: "test" } };
+  const review = { reviewer: "fixture2", digest: reviewDigest(spec, profile, new URL(import.meta.url)) };
+  const host = liveHost(link, profile, review, () => {});
+  await assert.rejects(host.verify(spec, new URL("./phase-live.mjs", import.meta.url)), /Unreviewed/);
+  let alarm = 42, idle = true, wrong = false;
+  for (const [peer, lane] of [[link.p, profile.protocol], [link.m, profile.media]]) {
+    peer.admission = (machines, challenge) => {
+      assert.equal(machines, lane.plan.machines);
+      const get = name => ({ name, challenge, run: lane.plan.run, at: now, empty: true,
+        alarm: name === "guard" ? alarm : null, state: "ready", media: lane.config.media && { ...lane.config.media, players: 4 },
+        plan: wrong && peer === link.m ? { ...lane.plan, machines: 1 } : lane.plan });
+      return { campaign: get("campaign"), watch: get("guard"), idle };
+    };
+  }
+  const verify = () => host.verify(spec, new URL(import.meta.url));
+  await assert.rejects(verify(), /Unverified admission/);
+  alarm = null;
+  idle = false;
+  await assert.rejects(verify(), /Previous machine/);
+  idle = true;
+  wrong = true;
+  await assert.rejects(verify(), /Wrong deployed/);
+  wrong = false;
+  await verify();
+  await host.media.browser.step(media, "begin");
+  assert.equal((await host.media.browser.step(media, "prime")).result, true);
+  await host.media.browser.step(media, "sample");
+  const step = link.m.browser.step;
+  link.m.browser.step = () => null;
+  await assert.rejects(host.media.browser.step(media, "sample"), /Missing media sample receipt/);
+  link.m.browser.step = () => ({ failure: "missing" });
+  await assert.rejects(host.media.browser.step(media, "sample"), /Voice sample rejected missing/);
+  link.m.browser.step = step;
+  inventory.tracks--;
+  await assert.rejects(host.media.browser.step(media, "sample"), /Media inventory changed/);
+  inventory.tracks++;
+  const sample = () => host.window(protocol, start, now - 5, [{ opened: 16, frames: 12 }], true);
+  // The first wake is one millisecond early. The same snapshots must
+  // survive a second clock read without fabricating a later end time.
+  const clock = Date.now.mock;
+  let wakes = 0;
+  p.at = now + 2;
+  clock.mockImplementation(() => now + Math.min(2, wakes++));
+  assert.equal((await sample()).end, p.at);
+  assert.equal(wakes, 3);
+  clock.mockImplementation(() => now);
+  p.at = now + 251;
+  await assert.rejects(sample(), /observation deadline/);
+  p.at = now + 2;
+  await assert.rejects(host.window(protocol, now - 4999, now - 5, [], false), /observation deadline/);
+  clock.mockImplementationOnce(() => now);
+  clock.mockImplementationOnce(() => now - 1);
+  await assert.rejects(sample(), /clock unstable/);
+  p.at = now;
+  const report = await sample();
+  assert.deepEqual(report.placement.used, observed.used);
+  walking = false;
+  const saved = observed.used;
+  for (const bad of [undefined, [], [{ home: 1, batches: -1, picks: 20 }], [{ home: 1, batches: 2 }],
+    [{ home: 1, batches: 10, picks: 20, viewHedges: 1, owners: [1] }], [{ home: 1, batches: 10, picks: 20, hedges: 2, viewHedges: 1 }],
+    [{ home: 1, batches: 10, picks: 20, hedges: 2, viewHedges: 1, owners: [65] }],
+    [{ home: 1, batches: 10, picks: 20, hedges: 1, viewHedges: 1, owners: [1] }],
+    [{ home: 1, batches: 10, picks: 20, hedges: 2, owners: [1] }], [{ home: 1, batches: 10, picks: 20, hedges: 2, viewHedges: 2, owners: [1] }]]) {
+    observed.used = bad;
+    await assert.rejects(sample(), /motion usage/);
+  }
+  observed.homes = 2;
+  observed.used = [saved[0], saved[0]];
+  await assert.rejects(sample(), /motion usage/);
+  observed.homes = 1;
+  observed.used = saved;
+  delete observed.hedges;
+  await assert.rejects(sample(), /live counters/);
+  observed.hedges = 2;
+  delete observed.viewHedges;
+  await assert.rejects(sample(), /live counters/);
+  observed.viewHedges = 1;
+  walking = true;
+  assert.deepEqual(report.readings.map(r => r.observed), [{ upgrades: 16, received: 12 },
+    { mediaBytes: 654 }, { workerRequests: 8 }]);
+  // regression: one pose accepted long ago kept every player "moving". A hold whose
+  // homes accept none between two windows has stalled, whatever its layout shows.
+  walking = false;
+  await assert.rejects(sample(), error => error.message === "Movement stalled poses=" + observed.poses + " was=" + observed.poses);
+  observed.poses -= 5;
+  await assert.rejects(sample(), error => error.message === "Movement stalled poses=" + observed.poses + " was=" + (observed.poses + 5));
+  // A hazard in the same window reaches the campaign's decision instead.
+  observed.directoryFaults++;
+  assert.equal((await sample()).hazards.overloadErrors, 1);
+  observed.directoryFaults--;
+  // An approach is not yet a hold.
+  assert.equal((await host.window(protocol, start, now - 5, [{ opened: 16, frames: 12 }], false)).placement.ready, true);
+  walking = true;
+  // A restarted home or directory reports clean counters. Refuse the hold window.
+  observed.homeStarted++;
+  await assert.rejects(sample(), /Restarted home during hold/);
+  observed.homeStarted--;
+  observed.directoryStarted++;
+  await assert.rejects(sample(), /Restarted directory during hold/);
+  observed.directoryStarted--;
+  // A failure the directory guarded is still a hazard.
+  observed.directoryFaults++;
+  assert.equal((await sample()).hazards.overloadErrors, 1);
+  observed.directoryFaults--;
+  observed.duplicates++;
+  assert.equal((await sample()).hazards.duplicateOwners, 1);
+  observed.duplicates--;
+  observed.inner = 2;
+  observed.outer = 14;
+  const approach = await host.window(protocol, start, now - 5, [{ opened: 16, frames: 12 }], false);
+  assert.equal(approach.placement.ready, false);
+  assert.equal(approach.placement.layout, null);
+  await assert.rejects(sample(), /Unobserved layout packed players=16 outside=16 moving=16 inner=2 outer=14/);
+  observed.inner = 13;
+  observed.outer = 2;
+  observed.moving = 15;
+  await assert.rejects(sample(), /moving=15 inner=13 outer=2/);
+  Object.assign(observed, { inner: 0, outer: 0, moving: 0, owners: 0, failures: 1, stage: "renew" });
+  // A hazard must reach the watchdog even when the same window loses the layout.
+  const failed = await sample();
+  assert.equal(failed.hazards.overloadErrors, 1);
+  assert.equal(failed.placement.layout, null);
+  assert.equal(failed.placement.ready, false);
+  assert.deepEqual([failed.placement.owners, failed.placement.assigned, failed.placement.tracked,
+    failed.placement.stage, failed.placement.streaming], [0, 16, 16, "renew", true]);
+  // The operator keeps about 155 characters. Cause, home, age and counts come first.
+  observed.faults = [{ home: 12, firstStage: "view", firstReason: "network", firstAt: now - 4000 }];
+  observed.renewal = { step: "extend", reason: "transient", at: 19, remote: true, retryable: false };
+  observed.faults[0].since = 5;
+  observed.faults[0].rejections = { count: 1, first: { method: "input", source: "reply", at: 29 }, recent: [] };
+  const fault = await sample();
+  const record = JSON.parse(JSON.stringify({ placement: fault.placement, faults: fault.placement.faults }));
+  assert.deepEqual(record.placement.renewal, observed.renewal);
+  assert.deepEqual(record.faults, observed.faults);
+  assert.equal(fault.hazards.overloadErrors, 1);
+  assert.ok(stopLine("stop", "overloadErrors", fault.placement).slice(0, 155).startsWith(
+    "Campaign stop overloadErrors first=view/network home=12 age=4000 stage=renew failures=1 hedges=2 viewHedges=1 repairs=0"));
+  delete observed.faults;
+  observed.failures = 0;
+  observed.stage = "none";
+  observed.directoryFaults++;
+  assert.equal((await sample()).hazards.overloadErrors, 1);
+  observed.directoryFaults--;
+  await assert.rejects(sample(), /owners=0 active=16 tracked=16 stage=none streaming=true/);
+  Object.assign(observed, { inner: 14, outer: 2, moving: 16, owners: 1, failures: 0, stage: "none" });
+  delete inventory.sessions;
+  await assert.rejects(sample(), /counters/);
+  m.guard.lastCostMs--;
+  await assert.rejects(sample(), /Stale media guard timestamp \(-1 ms\)/);
+  m.guard.lastCostMs++;
+  p.state.monitor.at++;
+  await assert.rejects(sample(), /Stale protocol monitor timestamp \(1 ms\)/);
+  p.state.monitor.at--;
+  m.state.reason = "emergency";
+  await assert.rejects(sample(), /Stale media controller stopped/);
+  m.state.reason = null;
+  p.guard.until = now;
+  await assert.rejects(sample(), /Stale protocol guard expiry \(0 ms\)/);
+});
+
+test("regression: a hazard stop names the first fault's home and age, and a fault only the directory saw", () => {
+  const placement = { at: 9000, stage: "renew", failures: 3, hedges: 2, viewHedges: 1, repairs: 1, directoryFaults: 0, directorySlowest: 40, notified: 16,
+    faults: [{ home: 12, firstStage: "view", firstReason: "network", firstAt: 5000, latest: "renew", count: 3 }] };
+  // The operator keeps about 155 characters.
+  assert.equal(stopLine("stop", "overloadErrors", placement).slice(0, 155), "Campaign stop overloadErrors first=view/network home=12 age=4000 " +
+    "stage=renew failures=3 hedges=2 viewHedges=1 repairs=1 directory=0 slowest=40 notified=16");
+  // Series 17 ended on this line with no home, no age and no way to tell a directory fault from a home's.
+  assert.equal(stopLine("stop", "overloadErrors", { ...placement, stage: "none", failures: 0, repairs: 0, directoryFaults: 2, faults: [] }),
+    "Campaign stop overloadErrors first=none/none stage=none failures=0 hedges=2 viewHedges=1 repairs=0 directory=2 slowest=40 notified=16");
+  assert.equal(stopLine("stop", "duplicateOwners", placement), "Campaign stop duplicateOwners");
+  assert.equal(stopLine("drain", "cost-delivery"), "Campaign drain cost-delivery");
+});
+
+test("regression: project both limits per home from the first minute, including approach costs", async () => {
+  const { motionAllowance, holdDeadline } = await import("./phase-b.mjs");
+  const sample = (at, batches, picks) => ({ at, used: [
+    { home: 1, batches: 8, picks: 16 }, { home: 2, batches, picks }
+  ] });
+  const check = () => motionAllowance({ homes: 2, batches: 17152, picks: 81664 });
+  const report = check();
+  report(sample(1000, 52, 64), 901000);
+  report(sample(60999, 1140, 5440), 901000);
+  report(sample(61000, 1192, 5504), 901000);
+  assert.throws(() => report(sample(63000, 1191, 5504), 901000), /Invalid motion batches home=2/);
+  for (const [batches, picks, reason] of [[1252, 5504, "batches"], [1192, 5584, "picks"]]) {
+    const observe = check();
+    observe(sample(1000, 52, 64), 901000);
+    assert.throws(() => observe(sample(61000, batches, picks), 901000),
+      new RegExp("Motion allowance " + reason + " home=2 used="));
+  }
+  assert.equal(holdDeadline(94000, 900000, 1020000), 994000);
+  assert.throws(() => holdDeadline(95000, 900000, 1020000), /Hold cannot finish/);
+});
+
+test("contract: a series review binds the ordered ledger, case expiry and permitted prefix", t => {
+  const dir = mkdtempSync(join(tmpdir(), "phase-review-")), ledger = join(dir, "ledger");
+  t.after(() => rmSync(dir, { recursive: true }));
+  const side = i => ({ plan: { run: i.toString(16).padStart(32, "0"), opens: 0, startBefore: 45000, deadline: 1020000 } });
+  const rows = Array.from({ length: 19 }, (_, i) => ({
+    spec: { id: "case-" + i, minutes: 15 }, before: i, peak: i + 1,
+    profile: { tree: "x", operator: "fixture", protocol: side(2 * i), media: side(2 * i + 1), budget: { maximum: {} } }
+  }));
+  const series = { tree: "x", operator: "fixture", from: 1, until: 1300000, setup: {}, rows };
+  const review = { reviewer: "other", decision: "approve", through: 2, digest: seriesDigest(series) };
+  const get = (n, opens = 10) => authorizeCase(series, review, rows[n].spec, ledger, opens);
+  const first = JSON.stringify({ kind: "setup", usage: {} }) + "\n";
+  writeFileSync(ledger, first);
+  assert.equal(get(0).profile.protocol.plan.deadline, 1020010);
+  assert.throws(() => get(0, 100001), /billing/);
+  assert.throws(() => get(1), /ledger/);
+  const run = rows[0].profile.protocol.plan.run;
+  const next = first + JSON.stringify({ kind: "reserve", run, maximum: {}, peak: 1 }) + "\n";
+  writeFileSync(ledger, next);
+  assert.throws(() => get(1), /ledger/);
+  writeFileSync(ledger, next + JSON.stringify({ kind: "settle", run, usage: {} }) + "\n");
+  assert.equal(get(1).profile.media.plan.run, side(3).plan.run);
+  assert.throws(() => get(2), /prefix/);
+  rows[1].peak++;
+  assert.throws(() => get(1), /approved/);
+  series.policy = "reviewed48";
+  rows[0].before = 25000000;
+  rows[0].peak = 26000000;
+  rows[0].profile.budget.policy = series.policy;
+  for (const side of ["protocol", "media"]) rows[0].profile[side].plan.limit = { micros: 48000000 };
+  review.digest = seriesDigest(series);
+  assert.throws(() => get(0), /ledger/);
+  writeFileSync(ledger, JSON.stringify({ kind: "setup", usage: {}, policy: series.policy }) + "\n");
+  assert.equal(get(0).profile.budget.policy, series.policy);
+  rows[0].peak = 54000000;
+  review.digest = seriesDigest(series);
+  assert.throws(() => get(0), /threshold/);
+  series.policy = rows[0].profile.budget.policy = "reviewed60";
+  writeFileSync(ledger, JSON.stringify({ kind: "setup", usage: {}, policy: series.policy }) + "\n");
+  review.digest = seriesDigest(series);
+  assert.throws(() => get(0), /private plan/);
+  for (const side of ["protocol", "media"]) rows[0].profile[side].plan.limit.micros = 60000000;
+  assert.throws(() => get(0), /approved/);
+  review.digest = seriesDigest(series);
+  assert.equal(get(0).profile.budget.policy, series.policy);
+  rows[0].before = 53000000;
+  review.digest = seriesDigest(series);
+  assert.throws(() => get(0), /threshold/);
+  series.policy = rows[0].profile.budget.policy = "reviewed60-two-blocks";
+  writeFileSync(ledger, JSON.stringify({ kind: "setup", usage: {}, policy: series.policy }) + "\n");
+  assert.throws(() => get(0), /approved/);
+  review.digest = seriesDigest(series);
+  assert.equal(get(0).profile.budget.policy, series.policy);
+  rows[0].before = 54000000;
+  review.digest = seriesDigest(series);
+  assert.throws(() => get(0), /threshold/);
+  series.policy = rows[0].profile.budget.policy = "prepaid200";
+  writeFileSync(ledger, JSON.stringify({ kind: "setup", usage: {}, policy: series.policy }) + "\n");
+  review.digest = seriesDigest(series);
+  assert.throws(() => get(0), /private plan/);
+  for (const side of ["protocol", "media"]) rows[0].profile[side].plan.limit.micros = 200000000;
+  rows[0].peak = 199999999;
+  review.digest = seriesDigest(series);
+  assert.equal(get(0).profile.budget.policy, series.policy);
+  rows[0].peak++;
+  review.digest = seriesDigest(series);
+  assert.throws(() => get(0), /threshold/);
+});
+
+test("regression: a refusal's fixed label reaches the operator and nothing else from the header does", async t => {
+  const { connect } = await import("./phase-live.mjs");
+  const original = globalThis.fetch;
+  t.after(() => { globalThis.fetch = original; });
+  let label;
+  globalThis.fetch = async () => new Response("", { status: 503, headers: label ? { "x-refusal": label } : {} });
+  const link = connect({ port: 1024, protocol: "a".repeat(32), media: "b".repeat(32), reader: "r".repeat(43),
+    machines: ["m".repeat(43)] });
+  const message = () => link.p.inspect().then(() => null, e => e.message);
+  label = "home";
+  assert.equal(await message(), "Private operation failed inspect (503 home)");
+  label = "simulated internal detail";
+  assert.equal(await message(), "Private operation failed inspect (503)");
+  label = "";
+  assert.equal(await message(), "Private operation failed inspect (503)");
+});
