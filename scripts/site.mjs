@@ -179,7 +179,7 @@ For a first conversation about making an Ooga or contributing to the game, match
 
 ## Make a character
 
-For "make me a character in ooga booga land" or a similar request, read the [official character guide](${site}/${guide}) and follow it from section 1. Ask short questions, offer an optional pet and show actual studio previews. Wait for approval before committing, publishing or submitting.
+For "make me a character in ooga booga land" or a similar request, read the [official character guide](${site}/${guide}) and follow it from section 1. If you cannot verify the current guide on rock, say so and help plan the look in chat only. Ask one short question at a time, offer an optional pet and show actual studio previews when available. Wait for approval before creating, committing, publishing or submitting.
 
 Keep design rounds local. With permission, publish the finished design to the player's own ooga-characters repository. For a new or empty repository, push the first commit to rock and verify that rock is the default branch. If it already has commits, follow its default branch. Then they sign in at ${site} with GitHub: any GitHub account has an Ooga at once, named by its login in lower case, and the island wears the one in their repository within about a minute. The guide's section 1 checks first whether joining is open.
 

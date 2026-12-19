@@ -1,8 +1,9 @@
 # Current instructions for assistants
 
-A player can start with the usual character request. There is no installer,
-account connection, configuration step or command for the player. This check
-runs in a development checkout. The game and Worker never run it.
+The **Add an Ooga** prompt includes the project and the official guide URL
+so it works from an empty folder. It needs no project-specific setup. Clients
+may still ask for folder trust or access to the web. The check runs in a
+development checkout. The game and Worker never run it.
 
 ## How it starts
 
@@ -35,7 +36,12 @@ Read the changed rules and choose guides by task. For a pet, check the
 character guide and contributor build rules. For a renderer change, check
 architecture and testing. Revisit the list if the task changes. When a
 changed guide already matches the checkout, reread the relevant section.
-Otherwise read the checked text with a command like this one.
+Otherwise the report lists the changes first, then the checked Markdown
+paths. A long hook report points to the full list from
+`node scripts/agent-guidance.mjs`. Open the relevant files directly with
+the client's file reader. This avoids
+another command that may need permission. When commands are available
+the same text can also be read with the helper.
 
 ```sh
 node scripts/agent-guidance.mjs --read docs/make-your-ooga.md
@@ -60,10 +66,15 @@ files nor credentials go to GitHub. The hook returns revision and path
 information to the assistant. Remote prose stays out of hook instructions.
 
 The ignored `untracked/agent-guidance.json` holds one public snapshot per
-checkout. Offline, timed out or rate limited checks report unverified
-guidance. Use cached copies or local guides and retry before sharing.
-If a particular text is unavailable, retry or read the file at the
-reported revision on GitHub. A later prompt checks again.
+checkout. A differing guide's `untracked/agent-guide-<blob-id>.md` is tied
+to its published contents. The next successful refresh retires obsolete
+copies. Use only the paths in the current report.
+
+Offline, timed out or rate limited checks report unverified guidance.
+Use a read-only GitHub file tool or a web reader to check the relevant file
+on the official `rock` branch. If that fails too, explain the gap and defer
+uncertain facts. Help plan the Ooga's look in chat until you can check the
+guide. Leave client settings alone. A later prompt checks again.
 
 ## Pull requests
 
