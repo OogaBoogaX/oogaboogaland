@@ -59525,7 +59525,10 @@ const raceRigChecks = async () => {
   ];
   // Pin the tagged shaders too. Removing just the new body tag and fill must
   // recover every previous byte, including the opt-in material paths below.
-  const [vertex, fragment] = context.window.__ordinaryRigProof;
+  // Glass on smooth heads, packed normal length 1.25, is opt-in. The whole fragment is pinned below with it (was
+  // 44c7dcdd); removing just its block must recover every previous byte.
+  const [vertex, glassFragment] = context.window.__ordinaryRigProof;
+  const fragment = glassFragment.replace(/  \/\/ Glass, packed normal length 1\.25\.[^\n]*\n  \/\/ Even a glowing lens[^\n]*\n  if \(nl > 1\.15 && nl < 1\.65 && uDirectStrength > 0\.26\) \{\n[\s\S]*?\n  \}\n/, "");
   const untagged = vertex.replace("aParams.w != 2.0 && ", "");
   // The vertex shader, re-baselined on purpose: it places its corners from the eye (gl-renderer.js FROM_EYE_GLSL; was
   // f5b794a0). Placing them from the world's origin again must recover every previous byte.
@@ -59541,7 +59544,7 @@ const raceRigChecks = async () => {
     .replace(/  if \(uQuartzSkin\) \{\n[\s\S]*?\n  \}\n/, "");
   record("race rig strategy: ordinary mesh, fragment and shadow shader bytes retain the pre-rig fast path",
     ordinaryHashes[0] === "daff0d80a55044dd14aadae59b070c2a79b277acf56516c5f630fd17469bd4cb" &&
-    ordinaryHashes[1] === "44c7dcddd21a005837605c87b333a098cb5a5afdaf05a2d0131b3c389b5f0e92" &&
+    ordinaryHashes[1] === "85f07aeb7ef9894c8b6ee8897366b58b9ccf14fbba15af3380b868cfb975f96a" &&
     ordinaryHashes[2] === expectedOrdinaryHashes[2] &&
     createHash("sha256").update(fromOrigin).digest("hex") === expectedOrdinaryHashes[0] &&
     createHash("sha256").update(withoutFill).digest("hex") === expectedOrdinaryHashes[1] &&

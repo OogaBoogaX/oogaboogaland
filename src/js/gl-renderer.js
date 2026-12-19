@@ -1774,6 +1774,20 @@ void main() {
     float spec = clamp(dot(reflect(-uLightDir, n), view), 0.0, 1.0);
     col += uSun * uDirectStrength * sunlit * (0.62 * pow(spec, 86.0) + 0.15 * pow(spec, 9.0));
   }
+  // Glass, packed normal length 1.25. Reflect a bright sky down to the horizon and a darker ground below.
+  // Even a glowing lens can catch the sun. The fade starts above moonlight's 0.26, so at night it keeps its own colour.
+  if (nl > 1.15 && nl < 1.65 && uDirectStrength > 0.26) {
+    if (emissive >= 1.0) lightFactorAt(n, sunlit);
+    vec3 v = normalize(viewTowardEye(vWorld)), r = reflect(-v, n);
+    float fres = pow(1.0 - clamp(dot(v, n), 0.0, 1.0), 3.0);
+    float sky = smoothstep(-0.04, 0.04, r.y);
+    vec3 skyc = uSky * (2.0 - 0.95 * smoothstep(0.0, 0.2, r.y));
+    vec3 env = mix(uGround * 0.55, skyc, sky);
+    float day = smoothstep(0.26, 0.6, uDirectStrength);
+    col = mix(col, env, day * (0.12 + 0.4 * sky + 0.36 * fres));
+    float spec = clamp(dot(r, uLightDir), 0.0, 1.0);
+    col += uSun * uDirectStrength * day * sunlit * (3.2 * pow(spec, 180.0) + 0.45 * pow(spec, 24.0));
+  }
   col = mix(col, vec3(1.0, 0.86, 0.45), vParams.y * 0.4);
   float tip = clamp(vParams.z, 0.0, 1.0) * (1.0 - step(1.5, vParams.z));
   col = mix(col, vec3(0.84, 1.0, 0.89), tip * 0.88);
@@ -4188,12 +4202,12 @@ void main() {
       const cornerOf = dynamic ? new Int32Array(corners) : null;
       // Optional per-corner colour data shares the existing RGB slot.
       const pigment = geometry.vertexPigment;
-      const glossFaces = geometry.glossFaces || 0;
+      const glossFaces = geometry.glossFaces || 0, glassFaces = geometry.glassFaces || 0;
       // A smooth vertex has one shading normal, but can meet several colours and materials.
       // Remember its last written corner (plus one). Sharing only within the same source
       // index also keeps coincident points free to separate on a later dynamic revision.
-      const last = smooth && !glossFaces && corners > verts.length / 3 ? new Uint32Array(verts.length / 3) : null;
-      let wax = false;
+      const last = smooth && !glossFaces && !glassFaces && corners > verts.length / 3 ? new Uint32Array(verts.length / 3) : null;
+      let finish = 0;
       const put = (idx, nx, ny, nz, c, e) => {
         const b = idx * 3;
         const prior = last ? last[idx] - 1 : -1;
@@ -4221,7 +4235,7 @@ void main() {
           }
           const length = Math.hypot(nx, ny, nz), unit = length ? 511 / length : 0;
           words[o + 3] = (Math.round(nx * unit) & 1023) | (Math.round(ny * unit) & 1023) << 10 | (Math.round(nz * unit) & 1023) << 20;
-          bytes[at + 3] = wax ? 48 : length * 32;
+          bytes[at + 3] = finish || length * 32;
         }
         if (source) { floats[o + 6] = source[b]; floats[o + 7] = source[b + 1]; floats[o + 8] = source[b + 2]; }
         o += stride;
@@ -4229,7 +4243,7 @@ void main() {
         return o / stride - 1;
       };
       const writeFace = (f, index) => {
-        wax = index < glossFaces;
+        finish = index < glassFaces ? 40 : index < glossFaces ? 48 : 0;
         // Newell's method, stable when leading vertices coincide.
         let nx = 0, ny = 0, nz = 0;
         // Smooth normals above already include this face. Surface and voxel flags
