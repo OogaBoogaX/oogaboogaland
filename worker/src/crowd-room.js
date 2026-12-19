@@ -305,6 +305,7 @@ export class CrowdRoom extends Room {
 
   // A new proof extends an existing connection without resetting token buckets.
   async renew(batch) {
+    this.#inbound.renew++;
     const proof = await this.#redeem(batch);
     if (!proof) return false;
     const players = proof.items.map(item => this.players.get(idOf(item.slot))), now = Date.now();
@@ -328,6 +329,39 @@ export class CrowdRoom extends Room {
 
   // Count arrivals before dispatch, including ignored hints and stale frames.
   // Like motion stats these reset on a cold start, which invalidates a hold.
+  // Include routine inspections and renewals in the comparison with the
+  // provider's total. A local duel can use the same methods as a remote one.
+  #inbound = { fixtureView: 0, renew: 0, outsideEvents: 0, duelPose: 0, duelDelivery: 0,
+    hubFrame: 0, hubProp: 0, reportIslandCpu: 0, inspectWatch: 0 };
+  outsideEvents(events) {
+    this.#inbound.outsideEvents++;
+    return this.socketHome ? super.outsideEvents(events) : 0;
+  }
+  duelPose(id, actor, generation) {
+    this.#inbound.duelPose++;
+    return this.socketHome ? super.duelPose(id, actor, generation) : null;
+  }
+  duelDelivery(target, actor, revision, frames) {
+    this.#inbound.duelDelivery++;
+    if (this.socketHome) return super.duelDelivery(target, actor, revision, frames);
+  }
+  hubFrame(frame) {
+    this.#inbound.hubFrame++;
+    return this.socketHome ? super.hubFrame(frame) : false;
+  }
+  hubProp(input) {
+    this.#inbound.hubProp++;
+    return this.socketHome ? super.hubProp(input) : false;
+  }
+  reportIslandCpu(reading) {
+    this.#inbound.reportIslandCpu++;
+    return this.socketHome ? super.reportIslandCpu(reading) : false;
+  }
+  inspectWatch(until) {
+    this.#inbound.inspectWatch++;
+    return super.inspectWatch(until);
+  }
+
   #motionReady = 0;
   #propsFrame = 0;
   motionReady(epoch) {
@@ -342,6 +376,7 @@ export class CrowdRoom extends Room {
   // Private point-in-time view for a trusted operator. Synthetic ordinals
   // only, never a public identity or a position history. Read on demand.
   fixtureView(run) {
+    this.#inbound.fixtureView++;
     if (run !== this.run || this.fenced) return null;
     const at = Date.now(), rows = [];
     for (const p of this.players.values()) {
@@ -350,6 +385,7 @@ export class CrowdRoom extends Room {
         outside: p.zone === "outside", body: !!p.body, poses: p.poseSeq || 0 });
     }
     return { run, at, owner: this.home, partitioned: !!this.motion, inspected: !!this.env.CROWD_INSPECTOR,
+      inbound: { ...this.#inbound },
       callbacks: { motionReady: this.#motionReady, propsFrame: this.#propsFrame },
       motion: this.motion?.stats() ?? null, exhausted: this.motionLimit?.(),
       rejections: this.motionRejections?.(), movement: this.movementDiagnostics?.(), used: this.motionUsed?.(), rows };

@@ -1184,6 +1184,15 @@ test("contract: private generator sockets use real Room admission, body claims, 
   room.motionReady(0);
   assert.deepEqual(room.fixtureView(plan.run).callbacks, { motionReady: 2, propsFrame: 1 });
   assert.equal(view.callbacks.motionReady, 0);
+  // Distinguish the operator's inspections and rejected socket renewals
+  // from unsolicited deliveries. An earlier snapshot must stay immutable.
+  assert.equal(await room.renew({ run: "wrong" }), false);
+  assert.equal(room.outsideEvents([]), 0);
+  const after = room.fixtureView(plan.run).inbound;
+  assert.equal(after.fixtureView, view.inbound.fixtureView + 2);
+  assert.equal(after.renew, view.inbound.renew + 1);
+  assert.equal(after.outsideEvents, 1);
+  assert.equal(view.inbound.outsideEvents, 0);
   assert.ok(view.rows.slice(5).every(p => p.z === 4 && p.poses === 1));
   assert.doesNotMatch(JSON.stringify(view), /ticket|fixture-|login|lease/);
   await wake();
