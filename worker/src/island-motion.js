@@ -25,7 +25,7 @@ const reasons = new Map([
 // never leaves the adapter, and an unknown message stays "other".
 const foreign = [
   ["Private motion allowance", "allowance"], ["Private motion scope", "scope"],
-  ["CPU time limit", "cpu"], ["code was updated", "deploy"], ["code has been updated", "deploy"],
+  ["depth limit exceeded", "depth"], ["CPU time limit", "cpu"], ["code was updated", "deploy"], ["code has been updated", "deploy"],
   ["Durable Object reset", "reset"], ["to be reset", "reset"], ["was reset", "reset"],
   ["Network connection lost", "network"], ["overloaded", "overload"], ["back off", "overload"],
   ["subrequests", "subrequests"], ["internal error", "internal"]
@@ -59,7 +59,7 @@ export function islandMotion(room) {
   const command = q => bounded(room.env.MOVEMENT_CONTROL.command(q));
   const streams = room.env.MOTION_CONTROL;
   const peers = room.islandName ? outsidePeers(room) : null;
-  let timer = null, until = 0, failed = 0;
+  let timer = null, until = 0, wake = Infinity, failed = 0;
   const entries = new Map(), retired = new Set();
   // One outstanding pair per input owner and one for the whole home's view.
   // Reuse the captured request, including sequence or listener acknowledgments.
@@ -357,6 +357,7 @@ export function islandMotion(room) {
   function kick() {
     pending = true;
     if (running || retry > Date.now()) return;
+    wake = Infinity;
     running = Promise.resolve().then(async () => {
       pending = false;
       const prior = renew;
@@ -405,8 +406,16 @@ export function islandMotion(room) {
     ready(epoch) {
       if (!peers || !entries.size || epoch < (plan?.epoch || 0)) return;
       if (plan?.epoch !== epoch) refresh = true;
-      until = Date.now() + 1250;
-      poll();
+      const now = Date.now();
+      until = now + 1250;
+      // A hint comes from a publication. Starting a timer here can inherit
+      // that RPC chain, then publish again when a pose arrives before the
+      // poll. Only a home event or alarm may start a new burst. A pass in
+      // progress already schedules its own polls, as does a pending retry.
+      if (timer === null && !running && !retry && wake === Infinity) {
+        wake = now + 75;
+        room.background(room.scheduleAlarm());
+      }
     },
     tick() { if (entries.size || refresh || retry) kick(); },
     outsideProfiles() {
@@ -416,7 +425,10 @@ export function islandMotion(room) {
       return !!(peers && !refresh && plan?.expiresAt > Date.now() && this.assignment(p) &&
         peers.sees(p, id, generation));
     },
-    deadline() { return running ? Date.now() + RENEW : retry || (entries.size ? renew || Date.now() + RENEW : Infinity); },
+    deadline() {
+      if (running) return Date.now() + RENEW;
+      return retry || (entries.size ? Math.min(wake, renew || Date.now() + RENEW) : Infinity);
+    },
     assignment(p) {
       const e = entries.get(p.id);
       return e && e.player === p && active(e) && e.notified ? e.lease : null;

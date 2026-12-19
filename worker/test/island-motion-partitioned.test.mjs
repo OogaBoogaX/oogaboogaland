@@ -53,7 +53,7 @@ function home(t, ownerOf = () => 1) {
   };
   const motion = islandMotion(room);
   return {
-    motion, calls, voice, frames, fail, streams: room.env.MOTION_CONTROL, picks: () => picks,
+    room, motion, calls, voice, frames, fail, streams: room.env.MOTION_CONTROL, picks: () => picks,
     advance(ms) { now += ms; },
     async join(id) {
       const p = { id, body: "fixture-" + id, zone: "outside", x: 0, y: 0, z: 0, yaw: 0, poseSeq: 1,
@@ -72,6 +72,63 @@ function home(t, ownerOf = () => 1) {
     resets: () => frames.filter(f => f.outside?.reset).length
   };
 }
+
+test("regression: a motion hint cannot carry its request chain back into movement or directory RPCs", async t => {
+  const h = home(t), player = await h.join(1);
+  const { AsyncLocalStorage } = await import("node:async_hooks");
+  const context = new AsyncLocalStorage(), calls = [], alarms = [], timers = [];
+  const before = h.picks();
+  h.room.scheduleAlarm = async () => { alarms.push(h.motion.deadline()); };
+  for (const [service, method] of [[h.streams, "input"], [h.streams, "pickHome"], [h.room.env.MOVEMENT_CONTROL, "command"]]) {
+    const original = service[method];
+    service[method] = (...args) => {
+      calls.push([method, context.getStore()]);
+      if (context.getStore() === "hint") throw new Error("Loop depth limit exceeded");
+      return original(...args);
+    };
+  }
+  const schedule = globalThis.setTimeout;
+  t.mock.method(globalThis, "setTimeout", (callback, ms, ...args) => {
+    if (ms !== 75) return schedule(callback, ms, ...args);
+    const origin = context.getStore();
+    timers.push(() => context.run(origin, callback));
+    return timers.length;
+  });
+  // A pose arrives while a remote notification is due. A poll in the
+  // notification's own timer context used to publish another notification.
+  player.poseSeq++;
+  context.run("hint", () => {
+    h.motion.ready(1);
+    h.motion.ready(1);
+  });
+  h.advance(75);
+  if (timers.length) timers.shift()();
+  if (h.motion.deadline() <= Date.now()) context.run("alarm", () => h.motion.tick());
+  await h.motion.settled();
+  assert.equal(h.motion.stats().failures, 0);
+  assert.deepEqual(calls, [["input", "alarm"], ["pickHome", "alarm"]]);
+  assert.deepEqual(alarms, [100075]);
+  assert.equal(h.picks(), before + 1);
+  // A second hint during an active poll burst just extends the read window.
+  context.run("hint", () => h.motion.ready(1));
+  assert.equal(alarms.length, 1);
+  h.advance(75);
+  timers.shift()();
+  await h.motion.settled();
+  assert.deepEqual(calls.at(-1), ["pickHome", "alarm"]);
+  assert.equal(h.picks(), before + 2);
+  h.advance(1300);
+  timers.shift()();
+  await h.motion.settled();
+  assert.equal(timers.length, 0);
+  assert.equal(h.motion.deadline(), 103000);
+  // An ordinary pass can serve an idle hint first and must consume the deadline.
+  context.run("hint", () => h.motion.ready(1));
+  assert.equal(alarms.length, 2);
+  await h.pass(10);
+  assert.equal(h.motion.deadline(), 103000);
+  assert.equal(h.motion.stats().failures, 0);
+});
 
 test("regression: one slow input gets an exact copy within the same deadline, two slow replies still stop", async t => {
   const h = home(t), a = await h.join(1), calls = [], replies = [];
@@ -330,6 +387,7 @@ test("contract: the first fault has a fixed label, a time and the adapter's star
     [new Error("Internal error in Durable Object storage write caused object to be reset; reference = 0"), "reset"],
     [new Error("Your account is generating too much load on Durable Objects. Please back off and try again later."), "overload"],
     [new Error("Your account is doing too many concurrent storage operations. Please back off and try again later."), "overload"],
+    [new Error("Loop depth limit exceeded"), "depth"],
     [new Error("Durable Object reset because its code was updated."), "deploy"]]) {
     const h = home(t);
     await h.join(1);

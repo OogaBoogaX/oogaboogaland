@@ -14,7 +14,7 @@ const disabled = () => ({ ok: false, code: "disabled" });
 const recover = () => ({ ok: false, code: "recover" });
 
 const renewalLabels = [
-  ["deploy", /code (?:was|has been) updated|upgraded/i], ["cpu", /cpu time limit/i],
+  ["depth", /depth limit exceeded/i], ["deploy", /code (?:was|has been) updated|upgraded/i], ["cpu", /cpu time limit/i],
   ["transient", /transient/i], ["reset", /reset/i], ["network", /network connection lost/i],
   ["subrequests", /subrequests/i], ["cancel", /cancel/i], ["never", /never (?:generate|complete)/i],
   ["dispose", /disposed/i], ["timeout", /timed out|timeout/i], ["memory", /memory/i],

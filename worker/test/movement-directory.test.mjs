@@ -996,7 +996,7 @@ test("regression: a directory rejection retains its fixed reason and never borro
     if (failure) throw failure;
     return renew.apply(this, args);
   });
-  for (const [message, reason] of [["code has been updated", "deploy"], ["transient issue", "transient"],
+  for (const [message, reason] of [["Loop depth limit exceeded", "depth"], ["code has been updated", "deploy"], ["transient issue", "transient"],
     ["canceled", "cancel"], ["will never generate", "never"], ["disposed", "dispose"], ["timed out", "timeout"],
     ["memory limit", "memory"], ["storage timeout", "timeout"], ["SQLite", "storage"], ["serialize", "clone"],
     ["queued", "overload"], ["disconnected", "disconnect"], [null, "range"]]) {
