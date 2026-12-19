@@ -536,6 +536,7 @@
     state.room = room;
     if (room !== "paused") state.pauseReason = "";
     if (room !== "live") { cabinetSeats.clear(); cabinetSeat = null; state.cabinets = false; finishCabinetRequest("Connection to the arcade was lost"); }
+    if (room !== "live") { state.interactions = null; actionBatch = ""; }
     if (room !== "live") state.tessGuide = null;
     if (room !== "live") state.chatUnicode = state.privateChat = state.audience = state.chats = state.travel = false;
     if (room !== "live") { state.voiceLinks = false; state.linkWants.clear(); state.linked.clear(); state.linkApp = linkApp(null); peersHeard = []; gensHeard = null; waitingVoice = null; }
@@ -556,6 +557,15 @@
     if (ws && ws.readyState === WebSocket.OPEN) ws.send(text);
   };
 
+  // Staging practice marker. An entire replacement is installed before acknowledging.
+  // A replay replaces HP and prop state, never incrementally applies damage.
+  let actionBatch = "";
+  const practiceProp = op => {
+    if (!actionBatch || state.room !== "live" || (op !== "grab" && op !== "release")) return false;
+    send(JSON.stringify({ t: "action-reply", batch: actionBatch, op }));
+    actionBatch = "";
+    return true;
+  };
   const PLACED = { op: "placed" };
   const placed = () => { state.placed++; if (state.outdoorVoice) outdoorHeard(PLACED); };
   const sendBody = () => { send(JSON.stringify({ t: "body", name: body })); placed(); };
@@ -758,6 +768,11 @@
     }
     if (msg.t === "equipment") {
       BL.equipment?.receive(msg);
+    } else if (msg.t === "action-state" && state.room === "live") {
+      state.interactions = msg.state;
+      actionBatch = msg.state ? msg.batch : "";
+      if (msg.state?.results.length || msg.state?.duelResults) send(JSON.stringify({ t: "action-reply", batch: actionBatch, op: "ack" }));
+      return;
     } else if (msg.t === "cabinets") {
       cabinetSeats.clear();
       if (Array.isArray(msg.seats)) for (const seat of msg.seats) if (BL.arcadeCabinets.get(seat.id)) cabinetSeats.set(seat.id, seat);
@@ -2219,4 +2234,5 @@
   };
 
   BL.net = { subscribeIdle, wake: noteInput, galleryOrder, subscribeGallery, get idle() { return idle; }, callLift, leaveLift, subscribeRollers, suiteCommand, subscribeSuites, useExhibit, subscribeExhibits, inviteChair, subscribeChairInvites, poseNow, travel, sendProps, sendPropInput, subscribeProps, sendDuel, subscribeDuel, sendTess, connectionDiagnostics, subscribeConnection, lockRoom, unlockRoom, tryRoomPin, voiceLink, toggleVoiceLink, linkEveryone, cabinetSeats, takeCabinet, leaveCabinet, get cabinet() { return cabinetSeat; }, handoffBody, hockeyTables, subscribeHockey, sendHockey, subscribeBf, subscribeBfFrame, sendBf, sendBfInput, sendBfFrame, subscribeHighscores, subscribeReviews, subscribeCharacters, subscribeStudio, studioCommand, start, recheck, subscribe, subscribeRoster, subscribeMoves, subscribeChat, subscribeAudience, subscribeClouds, subscribeChatMembers, sendAudience, subscribePrivate, subscribeChalk, subscribeWallets, sendOutdoor, subscribeOutdoor, OUTDOOR_FEATURE, subscribeShots, subscribeSwings, subscribePresence, subscribeDoor, dispose, login, logout, setDisplay, rejoin, probe, setBody, setZone, setBlend, setPokerVoice, setHub, setMuted, setCall, setHealth, sendNpc, sendChat, sendPrivate, sendReaction, subscribeReactions, setHand, sendPose, takeChalk, dropChalk, chalkEdit, flushChalk, sendWallet, sendShot, sendSwing, askDoor, goDoor, doneDoor, cancelDoor, passDoor, mayDrive, mayDriveGorilla, unsaid, ownCharacter, preferredCharacter, prepareLocalCharacter, ownAmong, characterOf, gorillaBody, bodyName, bodyKind, serverNow, remotes, state, CHAT_MAX, CHAT_KEEP, get npcFrame() { return npcFrame; } };
+  BL.net.practiceProp = practiceProp;
 })();

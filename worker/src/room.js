@@ -30,6 +30,7 @@
 // caused them, zone and host changes and voice failures as they happen, and its state with the time since its last
 // report, riding snapshots and the sweep; it adds no timer. Off, every call returns at once.
 
+import { multiplayerRuntime } from "./multiplayer-runtime.js";
 import { DurableObject } from "cloudflare:workers";
 import {
   rollers, pokerSuites, pokerService, pokerSlotFloor, TREASURY, CABINETS, hockey, block, BLOCK, duel, tessQueue, CLOSE_KICK, CLOSE_PROTOCOL, CLOSE_ERROR, CLOSE_RECONNECT, HOLD_MS, MAX_PLAYERS, MOVE_HZ, STALE_MS, SWEEP_MS, MEMBER_SWEEP_MS, CLEANUP_MS, TICK_HZ,
@@ -45,6 +46,11 @@ import {
   copyRoom, COPY_FEATURE, TRAVEL_FEATURE,
 } from "./protocol.js";
 import { randomToken, sha256Hex } from "./crypto.js";
+import { actionBatch, recoverInteractions, interactionMessage } from "./interaction-recovery.js";
+import { shareOutside, receiveOutside } from "./outside-events.js";
+import { routeDuel, duelPose, duelDelivery, rememberDuelPose, admitDuelShot, admitDuelSwing } from "./outside-duels.js";
+import { ground, clear, arrival } from "./prop-ground.js";
+import { sweep, rockClear } from "./duel-sight.js";
 import { getPlayer } from "./db.js";
 import { deliverHighscores } from "./highscore-store.js";
 import { sfuClient, turnCredentials } from "./sfu.js";
@@ -77,6 +83,8 @@ const AQUARIUM_LOCAL = new Set(["hand", "hp", "vstate", "call", "body"]);
 const AQUARIUM_MESSAGES = new Set(["gallery-lift", "back", "body", "pose", "hp", "visible", "suite", "mute", "call", "chat", "pm", "react", "hand", "link", "link-all"]);
 
 export class Room extends DurableObject {
+  static get propSurface() { return { ground, clear, sweep, ray: rockClear, arrival }; }
+
   constructor(ctx, env) {
     super(ctx, env);
     // A hosted chat's copy of its zone (room-copy.js), `chat:<id>`, or null for the island itself.
@@ -1516,6 +1524,10 @@ export class Room extends DurableObject {
       if (!p.backSaid) { p.backSaid = true; this.inspect.event("back", p, { why: msg.why, code: msg.code, clean: msg.clean, down: msg.down }); }
       return;
     }
+    if (msg.t === "action-reply") {
+      if (multiplayerRuntime(this.env) && this.env.INTERACTION_PILOT === "1") interactionMessage(this, p, msg);
+      return;
+    }
     if (msg.t === "cabinet") { this.cabinetMessage(p, msg); return; }
     // While playing, the room owns the floor pose and body, regardless of game-scene reports.
     if (p.cabinet && ["pose", "zone", "body", "blend", "hp", "shot", "swing", "prop", "hockey", "bf", "duel"].includes(msg.t)) return;
@@ -1533,7 +1545,12 @@ export class Room extends DurableObject {
       return;
     }
     if (msg.t === "treasury") { this.startExhibit(p,msg.index); return; }
-    if (msg.t === "duel") { duel.message(this, p, msg); return; }
+    if (msg.t === "duel") {
+      if (this.islandName && routeDuel(this, p, msg)) return;
+      if (msg.op === "wind" || msg.op === "relax") return;
+      duel.message(this, p, msg);
+      return;
+    }
     if (msg.t === "hockey") { hockey.message(this, p, msg); ws.serializeAttachment(this.attachment(p)); return; }
     if (CONTROL_FRAMES.has(msg.t)) {
       if (!p.controlBucket) p.controlBucket = { tokens: CONTROL_BURST, at: p.seenAt };
@@ -1569,6 +1586,7 @@ export class Room extends DurableObject {
       p.r = p.pet ? 0 : ooga ? msg.r : undefined;
       p.d = ooga ? msg.d : undefined;
       if (p.duelRec) duel.pose(this, p);
+      if (p.sharedFight) rememberDuelPose(this, p);
       p.poseSeq = (p.poseSeq || 0) + 1;
       const seatLost = Number.isInteger(p.studioSeat) && !studioSeatAllowed(p, p.studioSeat, this.players.values());
       if (seatLost) { delete p.studioSeat; this.removeStudioSpeaker(p.id); this.studio.revision++; this.persistStudio(); this.enforceStudio(); }
@@ -1696,6 +1714,7 @@ export class Room extends DurableObject {
     } else if (msg.t === "react") {
       // A reaction over a driven body, for the players who can see it to draw; nothing is kept.
       if (!p.body || !this.reactToken(p)) return;
+      if (this.islandName && this.env.INTERACTION_PILOT === "1") shareOutside(this, p, msg);
       const out = JSON.stringify({ t: "react", id: p.id, e: msg.e });
       for (const other of this.players.values()) if (other !== p && pokerSuites.together(p,other) && seenTogether(other.zone, p.zone)) this.send(other.ws, out);
       // Speaking outdoors, Ooga Chat's audience sees it too (#668).
@@ -1737,12 +1756,21 @@ export class Room extends DurableObject {
       // Nothing in the attachment changes: a room that sleeps forgets the wallets, which end within a minute anyway.
       return this.walletMessage(p, msg);
     } else if (msg.t === "shot" || msg.t === "swing") {
-      // A driven Ooga's own shot or strike, for the players in its zone to draw; nothing is hit and nothing is kept.
+      // Cosmetic by default. In the staging pilot the same rate-admitted
+      // attack drives physics, duel resolution and the relayed visual.
       if (!p.body || p.body.startsWith("gorilla:")) return;
       const shot = msg.t === "shot", burst = shot ? SHOT_BURST : SWING_BURST;
       const bucket = shot ? p.shotBucket || (p.shotBucket = { tokens: burst, at: p.seenAt })
         : p.swingBucket || (p.swingBucket = { tokens: burst, at: p.seenAt });
-      if (!takeToken(bucket, shot ? SHOT_HZ : SWING_HZ, p.seenAt, burst)) return;
+      if (!takeToken(bucket, shot ? SHOT_HZ : SWING_HZ, p.seenAt, burst)) {
+        if (shot) p.duelShotIntent = null;
+        else p.duelSwing = p.duelWind = null;
+        return;
+      }
+      if (this.authority && p.zone === "outside" && !this.authority.weapon(p, msg)) return;
+      if (shot && (p.duelShotIntent || this.authority && p.sharedFight)) admitDuelShot(this, p, msg.a);
+      if (!shot && p.sharedFight) admitDuelSwing(this, p, msg.bash);
+      if (this.islandName && this.env.INTERACTION_PILOT === "1") shareOutside(this, p, msg);
       const out = JSON.stringify(shot ? { t: "shot", id: p.id, a: msg.a } : { t: "swing", id: p.id });
       // HALLOWEEN (#422): one fired in the ghost arena also reaches its hallway's spectators (`watchesGhost`), who see and
       // hear the hunt; one from the hallway stays there.
@@ -2109,7 +2137,9 @@ export class Room extends DurableObject {
     }
     const at = Date.now();
     // Ids follow the clock and only grow, so a restarted room does not reuse one, as voice counts do not.
-    this.chatId = Math.max(at, this.chatId + 1);
+    // Distinct numeric IDs for messages accepted on different homes in the same millisecond.
+    this.chatId = this.islandName ? Math.max(at * 32 + Number(this.islandName.slice(7)) - 1, this.chatId + 32) :
+      Math.max(at, this.chatId + 1);
     return { id: this.chatId, at, login: p.login, name: p.display, text };
   }
 
@@ -2173,6 +2203,7 @@ export class Room extends DurableObject {
     }
     if(!p.suite)this.chat.push(line);
     const message={ t: "chat", ...line };
+    if (this.islandName && this.env.INTERACTION_PILOT === "1") shareOutside(this, p, message);
     if(this.aquarium){
       for(const q of this.players.values())if(pokerSuites.together(p,q))this.send(q.ws,message);
     }else this.broadcast(message);
@@ -2457,6 +2488,20 @@ export class Room extends DurableObject {
     this.crewFollowers = crew;
     this.broadcast({ t: "host", id, followers, crew });
   }
+
+  actionBatch(open) {
+    if (multiplayerRuntime(this.env) && this.env.INTERACTION_PILOT === "1")
+      actionBatch(this, open);
+  }
+
+  actionMovement(p, assignment) {
+    if (multiplayerRuntime(this.env) && this.env.INTERACTION_PILOT === "1")
+      recoverInteractions(this, p, assignment);
+  }
+
+  outsideEvents(events) { return receiveOutside(this, events); }
+  duelPose(id, actor, generation) { return duelPose(this, id, actor, generation); }
+  duelDelivery(target, actor, revision, frames) { duelDelivery(this, target, actor, revision, frames); }
 
   // The host's frame of the island's loose props that move (src/js/prop-sync.js): taken only from the current host,
   // capped in size and rate, and relayed unchanged to the other pages showing the island that read them. Nothing is

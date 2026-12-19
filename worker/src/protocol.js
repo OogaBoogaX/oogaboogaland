@@ -1,5 +1,6 @@
 import { tessQueue } from "./tess-queue.js";
 export { tessQueue };
+export { multiplayerRuntime } from "./multiplayer-runtime.js";
 import * as pokerSuites from "./poker-suites.js";
 export {pokerSuites};
 import * as rollers from "./high-rollers.js";
@@ -438,6 +439,8 @@ export const parseClientMessage = (text) => {
     if (!seat.outdoor) return { t: "cabinet", op: msg.op, id: msg.id, q: msg.q };
     return Number.isInteger(msg.slot) && CABINETS.slot(msg.slot) ? { t: "cabinet", op: msg.op, id: msg.id, q: msg.q, slot: msg.slot } : null;
   }
+  if (msg.t === "action-reply") return typeof msg.batch === "string" && /^[a-f0-9-]{36}$/.test(msg.batch) &&
+    (msg.op === "ack" || msg.op === "grab" || msg.op === "release") ? { t: msg.t, batch: msg.batch, op: msg.op } : null;
   if (msg.t === "tess-guide") return tessQueue.parse(msg);
   // Ooga Chat's panel (#665, room-audience.js): a zone to see, or a fresh snapshot of it.
   if (msg.t === "audience-view" || msg.t === "audience-resync") return audienceRoom.parse(msg);
