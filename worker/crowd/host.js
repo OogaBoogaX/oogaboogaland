@@ -2,6 +2,7 @@
 // A wake cannot recreate sockets or recover an already-issued first lease.
 import { DurableObject, WorkerEntrypoint } from "cloudflare:workers";
 import { Room } from "../src/room.js";
+import { orderedTicks } from "./generator.js";
 import { partitionedGenerator } from "./partitioned.js";
 import { CROWD_ORIGIN } from "../src/crowd-fixtures.js";
 
@@ -22,6 +23,7 @@ const pulseCodes = new Map([
 
 export class GeneratorMachine extends DurableObject {
   #generator;
+  #ticks;
   #stopped = false;
   async unused(run, count) {
     const index = Number(this.ctx.id.name.split(":")[1]);
@@ -40,11 +42,18 @@ export class GeneratorMachine extends DurableObject {
       await this.ctx.storage.put("state", "started");
       await this.ctx.storage.setAlarm(plan.deadline);
       this.#generator = driver;
+      this.#ticks = orderedTicks(plan.run, machine, () => this.pulse(plan.run));
       return true;
     });
   }
   #lost(run, failure) {
     return { run, machine: Number(this.ctx.id.name.slice(10)), stopped: true, failure };
+  }
+  tick(run, ordinal) {
+    if (this.#ticks) return this.#ticks(run, ordinal);
+    // Keep the receipt tied to its tick even when a wake lost the driver.
+    if (!Number.isSafeInteger(ordinal) || ordinal < 1) return null;
+    return this.pulse(run).then(row => row && { ...row, ordinal });
   }
   async pulse(run) {
     if (run !== this.env.CROWD_RUN) return null;
@@ -71,6 +80,7 @@ export class GeneratorMachine extends DurableObject {
     this.#stopped = true;
     this.#generator?.stop();
     this.#generator = null;
+    this.#ticks = null;
     await this.ctx.storage.put("state", "fenced");
     return true;
   }
@@ -83,9 +93,10 @@ export class GeneratorControl extends WorkerEntrypoint {
     if (!named(this.env, config?.plan?.run, config?.machine)) return false;
     return this.env.GENERATORS.getByName("generator:" + config.machine).start(config);
   }
-  pulse(run, machine) {
+  pulse(run, machine, ordinal) {
     if (!named(this.env, run, machine)) return null;
-    return this.env.GENERATORS.getByName("generator:" + machine).pulse(run);
+    const stub = this.env.GENERATORS.getByName("generator:" + machine);
+    return ordinal === undefined ? stub.pulse(run) : stub.tick(run, ordinal);
   }
   stop(run, machine) {
     if (!named(this.env, run, machine)) return false;

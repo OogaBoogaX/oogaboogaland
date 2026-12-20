@@ -949,6 +949,36 @@ async function loadRoom() {
   return roomModule;
 }
 
+test("regression: delayed copies of a grouped tick can neither replay movement nor fence a later tick", async t => {
+  const { orderedTicks } = await import("../crowd/generator.js");
+  let replies = 0, complete, now = 5000;
+  t.mock.method(Date, "now", () => now);
+  const tick = orderedTicks(plan.run, 0, () => {
+    replies++;
+    return new Promise(resolve => { complete = resolve; });
+  });
+  assert.equal(await tick("wrong", 1), null);
+  for (const bad of [0, 2, -1, 1.5, undefined]) assert.equal(await tick(plan.run, bad), null);
+  const first = tick(plan.run, 1);
+  now = 6000;
+  const copy = tick(plan.run, 1);
+  assert.equal(await tick(plan.run, 2), null);
+  assert.equal(replies, 1);
+  complete({ sequence: 1 });
+  const receipt = await first;
+  // The receipt carries when the machine began the ordinal, not when a copy joined it.
+  assert.deepEqual(receipt, { sequence: 1, ordinal: 1, at: 5000 });
+  assert.equal(await copy, receipt);
+  assert.equal(await tick(plan.run, 1), receipt);
+  const next = tick(plan.run, 2);
+  assert.deepEqual(await tick(plan.run, 1), { run: plan.run, machine: 0, ordinal: 1, stale: true });
+  assert.equal(replies, 2);
+  complete({ stopped: true, failure: "lease" });
+  assert.equal((await next).failure, "lease");
+  assert.equal((await tick(plan.run, 2)).failure, "lease");
+  assert.equal(replies, 2);
+});
+
 test("regression: generator loss distinguishes an unstarted, restarted and fenced machine without exposing state", async () => {
   await loadRoom();
   const { GeneratorMachine } = await import("../crowd/host.js");
@@ -958,12 +988,16 @@ test("regression: generator loss distinguishes an unstarted, restarted and fence
   const stopped = failure => ({ run: plan.run, machine: 1, stopped: true, failure });
   const machine = wake();
   assert.equal(await machine.pulse("wrong"), null);
+  assert.equal(await machine.tick("wrong", 1), null);
   assert.deepEqual(await machine.pulse(plan.run), stopped("unstarted"));
+  assert.deepEqual(await machine.tick(plan.run, 1), { ...stopped("unstarted"), ordinal: 1 });
   state = "started";
   const restarted = wake();
   assert.deepEqual(await restarted.pulse(plan.run), stopped("restarted"));
+  assert.deepEqual(await restarted.tick(plan.run, 2), { ...stopped("restarted"), ordinal: 2 });
   await restarted.fence(plan.run);
   assert.deepEqual(await restarted.pulse(plan.run), stopped("fenced"));
+  assert.deepEqual(await restarted.tick(plan.run, 3), { ...stopped("fenced"), ordinal: 3 });
   assert.deepEqual(await wake().pulse(plan.run), stopped("fenced"));
 });
 
@@ -1156,16 +1190,29 @@ test("contract: private generator sockets use real Room admission, body claims, 
   at += 6200;
   const since = snapshot.gauges.since;
   assert.deepEqual(entry.fixtureView(plan.run).gauges, { since, confirm: 0, confirmSlow: 0, confirmLast: 0,
-    confirmAt: 0, confirmPending: 6200, gap: 200, gapSlow: 0, gapLast: 0, gapAt: 0 });
+    confirmAt: 0, confirmPending: 6200, gap: 200, gapSlow: 0, gapLast: 0, gapAt: 0, alarmSets: 0, alarmEarlier: 0 });
   confirm();
   await confirmed;
   entry.webSocketMessage(wire, "{}");
   const settled = { since, confirm: 6200, confirmSlow: 1, confirmLast: 6200, confirmAt: at,
-    confirmPending: 0, gap: 6200, gapSlow: 1, gapLast: 6200, gapAt: at };
+    confirmPending: 0, gap: 6200, gapSlow: 1, gapLast: 6200, gapAt: at, alarmSets: 0, alarmEarlier: 0 };
   assert.deepEqual(entry.fixtureView(plan.run).gauges, settled);
   // The counts are the one read left after a stop fences the home, so they carry the same record.
   const counts = entry.fixtureCounts(plan.run);
   assert.deepEqual([counts.sockets, counts.gauges, counts.outbound], [0, settled, { propsReads: 0, propsSends: 0 }]);
+  // regression: a home pulled its alarm earlier about once a second and nothing counted those writes. Every
+  // alarm write is counted where it reaches storage, with the ones that moved the alarm ahead of the one in
+  // place or set one where there was none.
+  const writes = () => { const g = entry.fixtureView(plan.run).gauges; return [alarm, g.alarmSets, g.alarmEarlier]; };
+  await ctx.storage.setAlarm(at + 3000);
+  await ctx.storage.setAlarm(at + 800);
+  await ctx.storage.setAlarm(at + 1600);
+  assert.deepEqual(writes(), [at + 1600, 3, 2]);
+  // An alarm run that sets none leaves none in place, so the next write is of that kind again.
+  await entry.alarm();
+  await ctx.storage.setAlarm(at + 5000);
+  assert.deepEqual(writes(), [at + 5000, 4, 3]);
+  alarm = undefined;
   confirmed = Promise.resolve();
   Date.now = clock;
   // A home's calls to the props room are counted on their way out. Any other room is the binding's own.
@@ -1208,7 +1255,9 @@ test("contract: private generator sockets use real Room admission, body claims, 
     h.advance(13);
     return reply;
   };
-  ctx.storage.getAlarm = async () => { h.advance(37); return readAlarm(); };
+  // The room's writes are confirmed 37 ms after the renewal arrived, and its reply says so.
+  confirmed = new Promise(resolve => { confirm = resolve; });
+  ctx.storage.getAlarm = async () => { h.advance(37); confirm(); return readAlarm(); };
   assert.equal(await driver.advance(want, 0, undefined, timing), true);
   ctx.storage.getAlarm = readAlarm;
   room.renew = renew;
@@ -1216,7 +1265,7 @@ test("contract: private generator sockets use real Room admission, body claims, 
   assert.deepEqual(timing, { prepareMs: 0, reserveMs: 0, issueMs: 0, roomMs: 117,
     redeemMs: 0, saveMs: 0, alarmMs: 37, mediaMs: 0,
     longest: { sent: dispatched, entered: dispatched + 67, left: dispatched + 104, received: dispatched + 117,
-      since: dispatched - 1000, alarms: 0, stall: 17 } });
+      since: dispatched - 1000, alarms: 0, confirm: 37, confirming: 0, stall: 17 } });
   assert.equal(h.stored().actual.frames, 3);
   assert.equal(driver.stats().opened, 5);
   assert.equal(actor.fixtureUntil, lease.until + 1000);

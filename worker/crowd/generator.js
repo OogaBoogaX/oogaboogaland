@@ -9,6 +9,28 @@ import { CROWD_ORIGIN } from "../src/crowd-fixtures.js";
 const within = (v, limit) => Number.isSafeInteger(v) && v >= 0 && v <= limit;
 const tick = 1000 / HZ;
 
+// One grouped tick may arrive twice, even after later ticks. Only the next
+// ordinal can run. A delayed request cannot advance or fence the machine.
+// The receipt says when this machine began the ordinal, so a copied tick
+// shows whether the request or the reply was the slow leg.
+export function orderedTicks(run, machine, pulse) {
+  let last = 0, reply, busy = false;
+  return (key, ordinal) => {
+    if (key !== run || !Number.isSafeInteger(ordinal) || ordinal < 1) return null;
+    if (ordinal < last) return { run, machine, ordinal, stale: true };
+    if (ordinal === last) return reply;
+    if (busy || ordinal !== last + 1) return null;
+    last = ordinal;
+    busy = true;
+    const at = Date.now();
+    reply = (async () => {
+      try { return { ...await pulse(), ordinal, at }; }
+      finally { busy = false; }
+    })();
+    return reply;
+  };
+}
+
 // Independent of visual ticks. Keep all interactions on the same metered
 // socket as the pose. No claimed damage, shot origin, prop impulse or reward.
 export function actions(p, phase, at, frame, send) {

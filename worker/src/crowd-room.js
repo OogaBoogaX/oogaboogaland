@@ -164,6 +164,11 @@ export function limitedMotion(storage, service, limits, home) {
 export class CrowdRoom extends Room {
   #since = Date.now();
   #alarms = 0;
+  // The longest wait for storage.sync() since this object started: the writes then outstanding, the alarm
+  // they set and the output gate that holds this object's replies behind them. One sample at a time, taken
+  // as a measured renewal arrives. sync() writes nothing and holds no input lock.
+  #confirm = 0;
+  #confirming = 0;
 
   static initialCast(ctx) {
     if (ctx.id.name.startsWith("island:"))
@@ -311,6 +316,14 @@ export class CrowdRoom extends Room {
   async renew(batch, measure = false) {
     this.#inbound.renew++;
     const start = measure && Date.now();
+    if (measure && !this.#confirming) {
+      this.#confirming = start;
+      const confirmed = () => {
+        this.#confirm = Math.max(this.#confirm, Date.now() - start);
+        this.#confirming = 0;
+      };
+      this.ctx.storage.sync().then(confirmed, confirmed);
+    }
     const proof = await this.#redeem(batch);
     if (!proof) return false;
     const players = proof.items.map(item => this.players.get(idOf(item.slot))), now = Date.now();
@@ -325,7 +338,8 @@ export class CrowdRoom extends Room {
     const done = Date.now();
     if (this.fenced || done >= proof.until) return false;
     return measure ? { ok: true, redeemMs: now - start, saveMs: saved - now, alarmMs: done - saved,
-      entered: start, left: done, since: this.#since, alarms: this.#alarms } : true;
+      entered: start, left: done, since: this.#since, alarms: this.#alarms,
+      confirm: this.#confirm, confirming: this.#confirming && done - this.#confirming } : true;
   }
 
   async stopFixtures(run) {

@@ -146,7 +146,8 @@ export function fixtureDriver(controller, rooms, firstLease, micros) {
           const received = Date.now(), longest = timing.longest;
           if (!longest || received - start > longest.received - longest.sent)
             timing.longest = { sent: start, entered: reply.entered, left: reply.left, received,
-              since: reply.since, alarms: reply.alarms, stall: Math.max(stall, received - tick - 50) };
+              since: reply.since, alarms: reply.alarms, confirm: reply.confirm, confirming: reply.confirming,
+              stall: Math.max(stall, received - tick - 50) };
           timing.roomMs += received - start;
           timing.redeemMs += reply.redeemMs;
           timing.saveMs += reply.saveMs;

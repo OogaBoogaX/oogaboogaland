@@ -16,6 +16,10 @@ export class CrowdRoom extends DurableObject {
   // latest of those. confirmPending is how long the sample in flight has waited when the gauges are read.
   #gauges = { since: Date.now(), confirm: 0, confirmSlow: 0, confirmLast: 0, confirmAt: 0, confirmPending: 0,
     gap: 0, gapSlow: 0, gapLast: 0, gapAt: 0 };
+  // Alarm writes, counted where they reach storage. Earlier counts a write that moved the alarm ahead of
+  // the one in place, or set one where there was none: the platform confirms that kind before this
+  // object's replies and calls go on.
+  #alarm = { at: Infinity, sets: 0, earlier: 0 };
   // This home's calls to the shared props room, counted where they are sent.
   #outbound = { propsReads: 0, propsSends: 0 };
   #confirming = 0;
@@ -41,6 +45,14 @@ export class CrowdRoom extends DurableObject {
 
   constructor(ctx, env) {
     super(ctx, env);
+    const storage = ctx.storage, setAlarm = storage.setAlarm.bind(storage);
+    storage.setAlarm = (at, ...options) => {
+      const alarm = this.#alarm;
+      alarm.sets++;
+      if (at < alarm.at) alarm.earlier++;
+      alarm.at = at;
+      return setAlarm(at, ...options);
+    };
     this.#room = new Fixture(ctx, env.CROWD_ROOMS ?
       { ...env, CROWD_ROOMS: CrowdRoom.counted(env.CROWD_ROOMS, this.#outbound) } : env);
   }
@@ -68,7 +80,14 @@ export class CrowdRoom extends DurableObject {
   }
 
   fetch(request) { this.#events.fetch++; return this.#room.fetch(request); }
-  alarm() { this.#watch(); this.#events.alarm++; return this.#room.alarm(); }
+  async alarm() {
+    this.#watch();
+    this.#events.alarm++;
+    const sets = this.#alarm.sets;
+    try { return await this.#room.alarm(); }
+    // A run that set no alarm leaves none in place.
+    finally { if (this.#alarm.sets === sets) this.#alarm.at = Infinity; }
+  }
   webSocketMessage(ws, data) {
     const now = this.#watch();
     this.#events.messages++;
@@ -85,7 +104,8 @@ export class CrowdRoom extends DurableObject {
   // The fixture reports the nine method counters and two callbacks. Count
   // the remaining three RPCs here, and compare their sum to the entry count.
   #read(now) {
-    return { gauges: { ...this.#gauges, confirmPending: this.#confirming && Math.max(0, now - this.#confirming) },
+    return { gauges: { ...this.#gauges, confirmPending: this.#confirming && Math.max(0, now - this.#confirming),
+      alarmSets: this.#alarm.sets, alarmEarlier: this.#alarm.earlier },
       outbound: { ...this.#outbound } };
   }
   fixtureView(run) {
