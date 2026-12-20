@@ -374,6 +374,11 @@ test("rule: live observations require paired guards, a reviewed ledger and measu
   await assert.rejects(host.media.browser.step(media, "sample"), /Missing media sample receipt/);
   link.m.browser.step = () => ({ failure: "missing" });
   await assert.rejects(host.media.browser.step(media, "sample"), /Voice sample rejected missing/);
+  for (const band of ["near", "publisher", "other", "mixed", "private"]) {
+    link.m.browser.step = () => ({ failure: "wrong-" + band });
+    await assert.rejects(host.media.browser.step(media, "sample"), { message: band === "private" ?
+      "Missing media sample receipt" : "Voice sample rejected wrong-" + band });
+  }
   link.m.browser.step = step;
   inventory.tracks--;
   await assert.rejects(host.media.browser.step(media, "sample"), /Media inventory changed/);

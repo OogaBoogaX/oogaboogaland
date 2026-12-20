@@ -351,7 +351,8 @@ export function liveHost(link, input, review, warn) {
     if (action === "sample") {
       const row = reply?.result;
       const failure = reply?.failure;
-      if (["clock", "unprimed", "rtp", "missing", "wrong", "unexpected"].includes(failure))
+      if (["clock", "unprimed", "rtp", "missing", "wrong", "unexpected",
+        "wrong-near", "wrong-publisher", "wrong-other", "wrong-mixed"].includes(failure))
         throw new Error("Voice sample rejected " + failure);
       check(streaming && row && !failure, "Missing media sample receipt");
       check(valid(row.rtpBytes) && row.rtpBytes >= bytes && row.rtpBytes <= budget.maximum.mediaBytes,
