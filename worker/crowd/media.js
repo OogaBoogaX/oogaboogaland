@@ -3,7 +3,14 @@
 // independently enforce the lease, publisher and listener roster and run fence.
 import { syllables } from "./syllables.js";
 import { BATCH } from "./matrix.js";
-const hz = slot => 300 + slot * 20;
+// Put each isolated matrix marker halfway between its two analyser
+// bins. This keeps the one-bin allowance symmetric and leaves at least
+// one rejected bin between any two publishers.
+const fftSize = 8192, sampleRate = 48000, stepHz = sampleRate / fftSize;
+function hz(slot, matrix) {
+  const target = 300 + slot * 20;
+  return matrix ? (Math.floor(target / stepHz) + .5) * stepHz : target;
+}
 
 export async function fixtureMedia(lease, meter, slot, { publish, listen, reserve, broker, speech = false, continuous = false }) {
   const matrix = broker?.protocol === "isolated-sfu-v1";
@@ -65,7 +72,7 @@ export async function fixtureMedia(lease, meter, slot, { publish, listen, reserv
     const active = speaking === undefined ? null : new Set(speaking);
     if (active && (active.size !== speaking.length ||
         speaking.some(slot => !wanted.includes(slot)))) return null;
-    let received = 0, matching = 0, unexpected = 0, wrong = 0;
+    let received = 0, matching = 0, unexpected = 0, wrong = 0, wrongBand;
     for (const r of receivers.values()) if (r.track?.readyState === "live" && !r.track.muted) {
       received++;
       r.analyser.getFloatFrequencyData(r.bins);
@@ -74,11 +81,20 @@ export async function fixtureMedia(lease, meter, slot, { publish, listen, reserv
       const step = audio.sampleRate / r.analyser.fftSize;
       if (!Number.isFinite(r.bins[peak]) || r.bins[peak] < -60) continue;
       if (active && !active.has(r.slot)) unexpected++;
-      else if (Math.abs(peak * step - hz(r.slot)) <= step) matching++;
-      else wrong++;
+      else if (Math.abs(peak * step - hz(r.slot, matrix)) <= step) matching++;
+      else {
+        wrong++;
+        // Phase B alternates two publishers. Only classify a failed peak.
+        // No peak, level or source number leaves the browser.
+        if (continuous && active?.size === 1 && r.slot < 2) {
+          const other = hz(1 - r.slot, matrix);
+          wrongBand = Math.abs(peak * step - other) <= step ? "publisher" :
+            Math.abs(peak * step - hz(r.slot, matrix)) <= 2 * step ? "near" : "other";
+        }
+      }
     }
     if (active) return { expected: active.size, matching, wrong, unexpected, missing: active.size - matching - wrong,
-      received, mutedOrAbsent: wanted.length - received };
+      received, mutedOrAbsent: wanted.length - received, ...(wrongBand ? { wrongBand } : {}) };
     return { expected: wanted.length, received, matching, publishing: !!track?.enabled };
   }
 
@@ -135,7 +151,7 @@ export async function fixtureMedia(lease, meter, slot, { publish, listen, reserv
       } else sink.srcObject.addTrack(event.track);
       entry.node = audio.createMediaStreamSource(stream);
       entry.analyser = audio.createAnalyser();
-      entry.analyser.fftSize = 8192;
+      entry.analyser.fftSize = fftSize;
       entry.analyser.smoothingTimeConstant = 0;
       entry.bins = new Float32Array(entry.analyser.frequencyBinCount);
       entry.node.connect(entry.analyser);
@@ -256,14 +272,14 @@ export async function fixtureMedia(lease, meter, slot, { publish, listen, reserv
       sent = true;
       if (await broker.begin({ ...key, publish, listen: wanted, reserve, continuous }) !== true || !live()) throw new Error();
     }
-    audio = new AudioContext({ sampleRate: 48000 });
+    audio = new AudioContext({ sampleRate });
     await audio.resume();
     if (!live()) return null;
     const peer = !matrix || publish ? makePeer() : null;
     let sender;
     if (publish) {
       source = audio.createOscillator();
-      source.frequency.value = hz(slot);
+      source.frequency.value = hz(slot, matrix);
       gain = audio.createGain();
       gain.gain.value = 0.05;
       output = audio.createMediaStreamDestination();

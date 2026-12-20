@@ -1197,12 +1197,26 @@ test("contract: private generator sockets use real Room admission, body claims, 
   assert.equal(actor.x, 3);
   h.advance(1000);
   // A slow storage read must not be charged to the browser round or redemption.
-  const timing = {}, readAlarm = ctx.storage.getAlarm;
+  const timing = {}, readAlarm = ctx.storage.getAlarm, renew = room.renew, dispatched = Date.now();
+  // A delay before dispatch or after the answer must stay separate from
+  // the time spent in the room. Preserve both clocks in the receipt.
+  t.mock.timers.enable({ apis: ["setInterval"] });
+  room.renew = async function (...args) {
+    h.advance(67);
+    t.mock.timers.tick(50); // The caller's first beat ran 17 ms late.
+    const reply = await renew.call(this, ...args);
+    h.advance(13);
+    return reply;
+  };
   ctx.storage.getAlarm = async () => { h.advance(37); return readAlarm(); };
   assert.equal(await driver.advance(want, 0, undefined, timing), true);
   ctx.storage.getAlarm = readAlarm;
-  assert.deepEqual(timing, { prepareMs: 0, reserveMs: 0, issueMs: 0, roomMs: 37,
-    redeemMs: 0, saveMs: 0, alarmMs: 37, mediaMs: 0 });
+  room.renew = renew;
+  t.mock.timers.reset();
+  assert.deepEqual(timing, { prepareMs: 0, reserveMs: 0, issueMs: 0, roomMs: 117,
+    redeemMs: 0, saveMs: 0, alarmMs: 37, mediaMs: 0,
+    longest: { sent: dispatched, entered: dispatched + 67, left: dispatched + 104, received: dispatched + 117,
+      since: dispatched - 1000, alarms: 0, stall: 17 } });
   assert.equal(h.stored().actual.frames, 3);
   assert.equal(driver.stats().opened, 5);
   assert.equal(actor.fixtureUntil, lease.until + 1000);
@@ -1324,7 +1338,7 @@ async function voiceHost(t, scenario = "all", publishers = 200, continuous = fal
 }
 
 function fakeMedia(t, h) {
-  const speaking = new Set(), wrong = new Set(), muted = new Set();
+  const speaking = new Set(), wrong = new Set(), muted = new Set(), shifts = new Map();
   let peers = 0;
   const tones = [];
   const node = () => ({ connect(n) { return n; }, disconnect() {} });
@@ -1349,7 +1363,8 @@ function fakeMedia(t, h) {
       }
       createAnalyser() { return { ...node(), frequencyBinCount: 4096, getFloatFrequencyData(bins) {
         bins.fill(-Infinity);
-        if (speaking.has(this.slot)) bins[wrong.has(this.slot) ? 5 : Math.round(tones[this.slot].value * 8192 / 48000)] = -12;
+        const marker = tones[this.slot].value + (shifts.get(this.slot) || 0);
+        if (speaking.has(this.slot)) bins[wrong.has(this.slot) ? 5 : Math.round(marker * 8192 / 48000)] = -12;
       } }; }
     },
     RTCPeerConnection: class {
@@ -1377,7 +1392,7 @@ function fakeMedia(t, h) {
     globalThis[key] = stub;
     t.after(() => { if (prior) Object.defineProperty(globalThis, key, prior); else delete globalThis[key]; });
   }
-  return { speaking, wrong, muted, peers: () => peers };
+  return { speaking, wrong, muted, shifts, peers: () => peers };
 }
 
 test("contract: two concurrent 199-source listeners detect suppression, recovery and wrong tones across seven peers each", async t => {
@@ -1386,7 +1401,7 @@ test("contract: two concurrent 199-source listeners detect suppression, recovery
   await h.redeem(h.lease, ids);
   const meter = watchLease(h.lease);
   t.after(() => meter.cancel());
-  const { speaking, wrong, muted, peers } = fakeMedia(t, h);
+  const { speaking, wrong, muted, shifts, peers } = fakeMedia(t, h);
   const calls = await Promise.all(ids.map(n => fixtureMedia(h.lease, meter, n,
     { ...h.options(n), broker: h.broker.bind(h.lease, n) })));
   assert.ok(calls.every(Boolean));
@@ -1399,6 +1414,13 @@ test("contract: two concurrent 199-source listeners detect suppression, recovery
   assert.equal(calls[0].sample([]).unexpected, 0);
   for (const n of ids) { assert.ok(calls[n].speak(true)); speaking.add(n); }
   for (const n of [0, 199]) assert.equal(calls[n].sample().matching, 199);
+  // Both directions must match within one bin (5 Hz) and fail just
+  // beyond it (7 Hz) or at a neighbour's nominal spacing (20 Hz).
+  for (const offset of [-5, 5, -7, 7, -20, 20]) {
+    for (const id of ids) shifts.set(id, offset);
+    for (const n of [0, 199]) assert.equal(calls[n].sample().matching, Math.abs(offset) === 5 ? 199 : 0);
+  }
+  shifts.clear();
   const targets = ids.slice(1);
   speaking.delete(1);
   wrong.add(33);
@@ -1426,7 +1448,7 @@ test("regression: continuous receivers require payload on every inbound track be
   await h.redeem(h.lease, slots);
   t.mock.timers.enable({ apis: ["setTimeout"] });
   h.provider.renew = assert.fail;
-  const budget = watchLease(h.lease), { peers } = fakeMedia(t, h);
+  const budget = watchLease(h.lease), { peers, speaking, shifts } = fakeMedia(t, h);
   t.after(() => budget.cancel());
   const calls = await Promise.all(slots.map(n => fixtureMedia(h.lease, budget, n,
     { ...h.options(n), continuous: true, broker: h.broker.bind(h.lease, n) })));
@@ -1456,6 +1478,17 @@ test("regression: continuous receivers require payload on every inbound track be
   await joining;
   assert.equal(ready, true);
   assert.equal(await calls[2].rtpBytes(), 200);
+  // A wrong signal always fails. Only its broad relation to the two
+  // expected markers can leave the browser.
+  speaking.add(0);
+  for (const [offset, band] of [[-7, "near"], [7, "near"], [20, "publisher"], [-12, "other"], [60, "other"]]) {
+    shifts.set(0, offset);
+    const sample = calls[2].sample([0]);
+    assert.equal(sample.wrong, 1);
+    assert.equal(sample.wrongBand, band);
+  }
+  speaking.clear();
+  shifts.clear();
   mode = "short";
   assert.equal(await calls[2].rtpBytes(), null, "no waiting or cached counters during sampling");
   mode = "extra";

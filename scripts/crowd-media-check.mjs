@@ -98,7 +98,8 @@ const room = {
   },
   async renew(q, measure) {
     if (!await controller.redeemFixtures(q)) return false;
-    return measure ? { ok: true, redeemMs: 0, saveMs: 0, alarmMs: 0 } : true;
+    return measure ? { ok: true, redeemMs: 0, saveMs: 0, alarmMs: 0,
+      entered: now, left: now, since: plan.opens, alarms: 0 } : true;
   }
 };
 class SocketPairEnd extends EventTarget { accept() {} close() {} }
@@ -150,7 +151,8 @@ try {
   const renewal = await host.step(run, "renew", { lagMs: 0 });
   assert.equal(renewal?.result, true);
   assert.deepEqual(renewal.timing, { machines: Array.from({ length: plan.machines }, () => ({
-    prepareMs: 0, reserveMs: 0, issueMs: 0, roomMs: 0, redeemMs: 0, saveMs: 0, alarmMs: 0, mediaMs: 0
+    prepareMs: 0, reserveMs: 0, issueMs: 0, roomMs: 0, redeemMs: 0, saveMs: 0, alarmMs: 0, mediaMs: 0,
+    longest: { sent: now, entered: now, left: now, received: now, since: plan.opens, alarms: 0, stall: 0 }
   })), beforeCommitMs: 0, authorizeMs: 0, registryMs: 0, verifyMs: 0, replyMs: 0, alarmMs: 0 });
   const sample = (await host.step(run, "sample")).result;
   assert.equal(sample.matching, 199);

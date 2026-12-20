@@ -162,6 +162,9 @@ export function limitedMotion(storage, service, limits, home) {
 }
 
 export class CrowdRoom extends Room {
+  #since = Date.now();
+  #alarms = 0;
+
   static initialCast(ctx) {
     if (ctx.id.name.startsWith("island:"))
       return Array.from({ length: 1000 }, (_, i) => ({ handle: "fixture-" + (i + 1) }));
@@ -246,6 +249,7 @@ export class CrowdRoom extends Room {
   }
 
   async alarm() {
+    this.#alarms++;
     this.expireFixtures();
     await super.alarm();
   }
@@ -320,7 +324,8 @@ export class CrowdRoom extends Room {
     await this.scheduleAlarm();
     const done = Date.now();
     if (this.fenced || done >= proof.until) return false;
-    return measure ? { ok: true, redeemMs: now - start, saveMs: saved - now, alarmMs: done - saved } : true;
+    return measure ? { ok: true, redeemMs: now - start, saveMs: saved - now, alarmMs: done - saved,
+      entered: start, left: done, since: this.#since, alarms: this.#alarms } : true;
   }
 
   async stopFixtures(run) {

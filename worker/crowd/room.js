@@ -3,7 +3,6 @@
 // The same context owns the sockets, alarm and storage. No extra RPC hop.
 import { DurableObject } from "cloudflare:workers";
 import { CrowdRoom as Fixture } from "../src/crowd-room.js";
-import { PROP_ROOM } from "../src/prop-world.js";
 export { default, CrowdInspector } from "../src/crowd-room.js";
 
 export class CrowdRoom extends DurableObject {
@@ -29,7 +28,7 @@ export class CrowdRoom extends DurableObject {
       outbound[q?.after === undefined ? "propsSends" : "propsReads"]++;
       return stub.propsUpdate(q);
     } });
-    const getByName = name => name === PROP_ROOM ? props(rooms.getByName(name)) : rooms.getByName(name);
+    const getByName = name => name === "island-props" ? props(rooms.getByName(name)) : rooms.getByName(name);
     const bound = new Map();
     return new Proxy(rooms, { get(target, key) {
       if (key === "getByName") return getByName;

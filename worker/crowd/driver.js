@@ -11,7 +11,7 @@ export function fixtureDriver(controller, rooms, firstLease, micros) {
   const { run, machine, first, end } = firstLease;
   const peers = new Map(), media = new Set();
   const continuing = new Map();
-  let failure, stage, meter, lease, busy = false, ended = false;
+  let failure, stage, meter, lease, beat, busy = false, ended = false;
   let hereAt = firstLease.issued + 20000, group = 0;
   let opened = 0, closed = 0, frames = 0, bytes = 0, welcomes = 0;
 
@@ -33,6 +33,7 @@ export function fixtureDriver(controller, rooms, firstLease, micros) {
   function stop() {
     if (ended) return;
     ended = true;
+    if (beat !== undefined) clearInterval(beat);
     for (const call of continuing.values()) call.close();
     continuing.clear();
     for (const slot of peers.keys()) remove(slot);
@@ -122,13 +123,31 @@ export function fixtureDriver(controller, rooms, firstLease, micros) {
       stage = "room-rpc";
       if (keep.length) {
         const request = { ...batch, items: keep }, start = timing && Date.now();
-        const reply = timing ? await room.renew(request, true) : await room.renew(request);
+        // The caller can also stall. Measure its late ticks during a timed
+        // call, including the tail if the reply beats a delayed tick.
+        let reply, tick = start, stall = 0;
+        if (timing) beat = setInterval(() => {
+          const now = Date.now();
+          stall = Math.max(stall, now - tick - 50);
+          tick = now;
+        }, 50);
+        try { reply = timing ? await room.renew(request, true) : await room.renew(request); }
+        finally {
+          if (beat !== undefined) clearInterval(beat);
+          beat = undefined;
+        }
         if (timing ? reply?.ok !== true : !reply) {
           fail("room-refused");
           throw new Error("Renewal refused");
         }
         if (timing) {
-          timing.roomMs += Date.now() - start;
+          // Keep the slowest pair of caller and room intervals. Only
+          // subtract timestamps taken on the same clock.
+          const received = Date.now(), longest = timing.longest;
+          if (!longest || received - start > longest.received - longest.sent)
+            timing.longest = { sent: start, entered: reply.entered, left: reply.left, received,
+              since: reply.since, alarms: reply.alarms, stall: Math.max(stall, received - tick - 50) };
+          timing.roomMs += received - start;
           timing.redeemMs += reply.redeemMs;
           timing.saveMs += reply.saveMs;
           timing.alarmMs += reply.alarmMs;
@@ -186,7 +205,7 @@ export function fixtureDriver(controller, rooms, firstLease, micros) {
         const prepared = timing && Date.now();
         next = await Promise.race([controller.reserve(request), deadline]);
         if (!next) { fail("reserve-refused"); return false; }
-        if (timing) Object.assign(timing, { prepareMs: prepared - start, reserveMs: Date.now() - prepared,
+        if (timing) Object.assign(timing, { prepareMs: prepared - start, reserveMs: Date.now() - prepared, longest: null,
           issueMs: 0, roomMs: 0, redeemMs: 0, saveMs: 0, alarmMs: 0, mediaMs: 0 });
       }
       await Promise.race([attach(next, replace, expiry, timing), deadline]);
