@@ -62,6 +62,8 @@ import { sweepRepositories } from "./character-repos.js";
 
 // The voice cleanup queue's bound (`shedCleanup`).
 const CLEANUP_JOBS_MAX = 64;
+// A missed wake cannot wait for a minute-long sweep. A seat has 25 seconds left when its renewal falls due.
+const SEAT_ALARM_GRACE_MS = 2500;
 // A held player's socket while its page is away (`hold`): anything written to it goes nowhere, as to a socket closing,
 // so every path that sends to a player or saves its attachment needs no word about holds.
 const GONE = Object.freeze({ readyState: 3, send() { throw new Error("held"); }, serializeAttachment() {}, deserializeAttachment() { return null; }, close() {} });
@@ -1577,6 +1579,10 @@ export class Room extends DurableObject {
     }
     p.seenAt = p.hereAt = Date.now();
     if (!msg) return;
+    // If the wake never arrived, service the same due batch from a live socket. tick takes its
+    // busy flag before yielding, so neither a second message nor a late alarm can duplicate the call.
+    if (this.socketHome && p.seenAt > this.socketHome.deadline() + SEAT_ALARM_GRACE_MS)
+      this.background(this.socketHome.tick().then(() => this.scheduleAlarm()));
     // Kept now, so a room that sleeps until its next sweep still knows it.
     if (msg.t === "here") { ws.serializeAttachment(this.attachment(p)); return; }
     // Crossing sea level requires a new socket. A zone message cannot move a player between objects.
@@ -3468,8 +3474,8 @@ export class Room extends DurableObject {
     this.alarmRegisteredAt = set;
     const now = Date.now();
     // An old registered deadline is not proof that its callback will run: platform retries are finite. A wake or
-    // new cleanup job repairs an alarm overdue by a sweep interval instead of preserving that stale deadline forever.
-    if (set === null || set > next || set < now - SWEEP_MS) {
+    // new cleanup job repairs it after a sweep interval, sooner in rooms that must renew seats.
+    if (set === null || set > next || set < now - (this.socketHome ? SEAT_ALARM_GRACE_MS : SWEEP_MS)) {
       this.alarmRegisteredAt = Math.max(next, now);
       await this.ctx.storage.setAlarm(this.alarmRegisteredAt);
     }
