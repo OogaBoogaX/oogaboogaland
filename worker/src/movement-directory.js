@@ -190,11 +190,16 @@ export class MovementDirectory extends DurableObject {
         rows.map(p => ({ id: p.id, generation: p.generation, session: p.session, until: p.until })), answer.expiresAt));
       if (this.#book.balance && (q.sample || q.occupancy === true)) {
         this.#renewStep = "balance";
-        const plan = this.#book.balance.sample(this.#book.pool(), q.owner, q.sample, Date.now());
+        // The member a move would take. A split asks for its home, from an unexpired seat this directory issued.
+        const mover = () => q.members.find(m => m?.movable === true && answer.accepted.includes(m.id) &&
+          m.session === this.#book.row(m.id)?.session && m.generation === this.#book.row(m.id)?.generation);
+        const plan = this.#book.balance.sample(this.#book.pool(), q.owner, q.sample, Date.now(), () => {
+          const p = mover();
+          return p && this.ctx.storage.sql.exec("select home from socket_home where id=? and until>?", p.id, Date.now()).toArray()[0]?.home;
+        });
         answer.decision = plan?.decision || "unknown";
         if (plan?.destination) {
-          const p = q.members.find(m => m?.movable === true && answer.accepted.includes(m.id) &&
-            m.session === this.#book.row(m.id)?.session && m.generation === this.#book.row(m.id)?.generation);
+          const p = mover();
           if (p) {
             this.#renewStep = "transfer";
             const moved = await this.#route({ op: "move", id: p.id, session: p.session, generation: p.generation,
@@ -211,6 +216,7 @@ export class MovementDirectory extends DurableObject {
       return answer;
     }
     if (!Number.isSafeInteger(q?.id) || q.id <= 0 || typeof q.session !== "string") return { ok: false, code: "identity" };
+    // The home chooses the owner of a first claim, so only a seat this directory issued may name it.
     if (q.op === "admit" && q.seat) {
       const { home, key } = q.seat;
       if (!Number.isInteger(home) || typeof key !== "string" || !this.ctx.storage.sql.exec(
@@ -218,7 +224,7 @@ export class MovementDirectory extends DurableObject {
         q.id, home, key, Date.now(), q.seat.revision ?? 0, "island:" + home
       ).toArray().length) return { ok: false, code: "stale" };
       q = { ...q, near: home };
-    }
+    } else if (q.op === "admit" && q.near !== undefined) q = { ...q, near: undefined };
     const prior = this.#book.row(q.id);
     const stopping = prior?.stopping && prior.until > Date.now();
     if (stopping && q.op !== prior.stopping && q.op !== "release") return recover();

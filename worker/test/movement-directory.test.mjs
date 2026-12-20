@@ -223,7 +223,9 @@ test("contract: isolated staging binding is off by default, production and alter
 });
 
 // Recreate the objects on each call, sharing only their separate SQLite databases.
-function pilot(auto = false) {
+function pilot(auto = false, drill) {
+  // Only the crowd fixture's own directory class may restrict a pool for a drill.
+  const Directory = drill ? class extends MovementDirectory { static privateCrowd = true; } : MovementDirectory;
   const contexts = new Map();
   const ctx = name => {
     if (!contexts.has(name)) contexts.set(name, { id: { name }, storage: storage(), blockConcurrencyWhile: fn => fn() });
@@ -231,7 +233,7 @@ function pilot(auto = false) {
   };
   let lose = "";
   const env = { ENVIRONMENT: "staging", MOVEMENT_PILOT: "1",
-    MOVEMENT: { getByName: name => new MovementDirectory(ctx(name), env) },
+    MOVEMENT: { getByName: name => new Directory(ctx(name), env) },
     MOVEMENT_OWNERS: { getByName(name) {
       const obj = new MovementOwner(ctx(name), env);
       for (const op of ["freeze", "install"]) {
@@ -248,6 +250,7 @@ function pilot(auto = false) {
   };
   const service = new MovementControl({}, env);
   if (auto) env.DENSITY_BALANCE = "1";
+  if (drill) env.CROWD_LAYOUT = drill;
   return { service, send: q => service.command(q), drop(op) { lose = op; },
     configure(limit) { env.MOVEMENT_OWNER_LIMIT = limit; },
     book: () => new MovementBook(ctx("outside-v1").storage),
@@ -698,6 +701,158 @@ test("rule: co-located admissions add capacity, and switching balancing off drai
   disable();
   assert.ok((await send(admit(201))).owner <= 2);
   assert.equal((await send({ op: "snapshot" })).members.length, 201);
+});
+
+// Seat a crowd the way the edge does. Each socket claims movement through its own home: as it is seated,
+// once all are seated and in reverse, or when the test calls claim.
+async function seated(send, players, claims) {
+  const seats = [], members = [];
+  const claim = async (id, hints) => {
+    const q = { ...admit(id), seat: seats[id], ...hints }, a = await send(q);
+    assert.ok(a.ok);
+    members.push({ ...a, session: q.session, home: seats[id].home, movable: true });
+  };
+  for (let id = 1; id <= players; id++) {
+    const r = await send({ op: "socketRoute", id, login: "u" + id, display: "u" + id });
+    seats[id] = { id, home: r.home, key: r.key };
+    if (claims === "seated") await claim(id);
+  }
+  if (claims === "delayed") for (let id = players; id >= 1; id--) await claim(id);
+  return { seats, members, claim };
+}
+// One list per input stream: the players of one socket home on one movement owner.
+function streams(members) {
+  const groups = new Map();
+  for (const m of members) {
+    const key = m.home + ":" + m.owner;
+    if (!groups.has(key)) groups.set(key, []);
+    groups.get(key).push(m);
+  }
+  return [...groups.values()];
+}
+const ownersOf = (members, home) => new Set(members.filter(m => m.home === home).map(m => m.owner));
+
+test("regression: every Phase B crowd keeps a socket home to two movement owners, in either claim order", async () => {
+  for (const [players, drill] of [[16], [32], [48], [64], [80], [100], [64, "two-homes"], [64, "two-owners"]]) for (const claims of ["seated", "delayed"]) {
+    const { send, configure } = pilot(true, drill);
+    configure("48");
+    const { members } = await seated(send, players, claims);
+    for (const home of new Set(members.map(m => m.home)))
+      assert.ok(ownersOf(members, home).size <= 2, players + " players" + (drill ? ", " + drill : "") + ", claims " + claims + ": home " + home);
+  }
+});
+
+test("regression: fifteen minutes of occupancy heartbeats move nobody in the largest Phase B crowd", async t => {
+  let now = 100000;
+  t.mock.method(Date, "now", () => now);
+  const { service, send, configure } = pilot(true);
+  configure("48");
+  const { seats, members } = await seated(send, 100, "seated");
+  const homes = new Set(members.map(m => m.home)), groups = streams(members);
+  // Every player is free to move and holds a pose to move with.
+  for (const list of groups) await service.input(list[0].owner, list.map(m => ({ ...m, sequence: 1, ...final.motion })));
+  for (let round = 0; round < 300; round++, now += 3000) {
+    for (const home of homes)
+      await send({ op: "socketRenew", seats: members.filter(m => m.home === home).map(m => seats[m.id]) });
+    for (const list of groups) {
+      const a = await send({ op: "renew", owner: list[0].owner, members: list, occupancy: true });
+      assert.equal(a.accepted.length, list.length);
+      assert.equal(a.moved, undefined, "moved at " + round * 3 + " s");
+    }
+  }
+  assert.equal((await send({ op: "counts" })).balancing.moves, 0);
+});
+
+// Home 1's 28 players on owner 1, three of them by a prior owner: that outranks the pair, and is how an
+// owner comes to stand in the split band. Then a heartbeat every 3 s, with reading() choosing what each
+// owner's stream reports.
+async function shed(clock, reading) {
+  const { service, send, configure } = pilot(true);
+  configure("48");
+  const { seats, members, claim } = await seated(send, 56);
+  const first = [];
+  for (let id = 1; id <= 56; id++) if (seats[id].home === 1) first.push(id);
+  for (const [i, id] of first.entries()) await claim(id, i < 25 ? {} : { last: 1 });
+  assert.deepEqual(members.map(m => m.owner), Array(28).fill(1));
+  await service.input(1, members.map(m => ({ ...m, sequence: 1, ...final.motion })));
+  const moves = [];
+  for (let round = 0; round < 60; round++, clock.now += 3000) {
+    await send({ op: "socketRenew", seats: members.map(m => seats[m.id]) });
+    for (const list of streams(members)) {
+      const a = await send({ op: "renew", owner: list[0].owner, members: list, ...reading(list[0].owner) });
+      if (!a.moved) continue;
+      moves.push(a.moved.owner);
+      Object.assign(members.find(m => m.id === a.moved.id), a.moved);
+    }
+  }
+  return { moves, seats: (await send({ op: "counts" })).owners.filter(p => p.seats).map(p => [p.owner, p.seats]) };
+}
+const calm = at => ({ sample: { at, cpu: .05, incoming: .1, outgoing: .1, tickLate: 0, snapshotAge: 0, backlog: 0 } });
+
+test("regression: a split moves a player to its home's other owner before it opens a third", async t => {
+  const clock = { now: 100000 };
+  t.mock.method(Date, "now", () => clock.now);
+  // The first move opens owner 33 on seats alone. The next two need its current resource reading.
+  const { moves, seats } = await shed(clock, owner => owner === 33 ? calm(clock.now) : { occupancy: true });
+  assert.deepEqual(moves, [33, 33, 33]);
+  assert.deepEqual(seats, [[1, 25], [33, 3]]);
+});
+
+test("rule: an occupied owner of the pair takes a split only on a current resource reading", async t => {
+  const clock = { now: 100000 };
+  t.mock.method(Date, "now", () => clock.now);
+  // On seats alone, and on one reading left to age, the later moves open owners as they always did.
+  assert.deepEqual((await shed(clock, () => ({ occupancy: true }))).moves, [33, 2, 3]);
+  let fed = false;
+  const once = owner => owner === 33 && !fed ? (fed = true, calm(clock.now)) : { occupancy: true };
+  assert.deepEqual((await shed(clock, once)).moves, [33, 2, 3]);
+});
+
+test("rule: the pair a split tries first is its mover's, not the first member's", async t => {
+  let now = 100000;
+  t.mock.method(Date, "now", () => now);
+  const { service, send, configure } = pilot(true);
+  configure("48");
+  const { seats, members, claim } = await seated(send, 100);
+  // Owner 1 holds 25 of home 1 and, by a prior owner, three of home 4. Only those three may move.
+  const of = home => seats.filter(s => s?.home === home).map(s => s.id);
+  for (const id of of(1).slice(0, 25)) await claim(id);
+  for (const id of of(4).slice(0, 3)) await claim(id, { last: 1 });
+  assert.deepEqual(members.map(m => m.owner), Array(28).fill(1));
+  await service.input(1, members.map(m => ({ ...m, sequence: 1, ...final.motion })));
+  const list = members.map(m => ({ ...m, movable: m.home === 4 }));
+  let moved;
+  for (let round = 0; round < 20 && !moved; round++, now += 3000) {
+    for (const home of [1, 4]) await send({ op: "socketRenew", seats: list.filter(m => m.home === home).map(m => seats[m.id]) });
+    moved = (await send({ op: "renew", owner: 1, members: list, occupancy: true })).moved;
+  }
+  // Home 4 keeps to owners 4 and 34. The first member's home would say 33, and pool order 2.
+  assert.deepEqual([moved.id, moved.owner], [list[25].id, 4]);
+});
+
+test("rule: a home's pair needs a seat this directory issued, and yields to a party, a prior owner and a pool without overflow owners", async () => {
+  const { send, configure } = pilot(true);
+  configure("48");
+  assert.equal((await send({ ...admit(900), near: 7 })).owner, 1);
+  const { seats, members, claim } = await seated(send, 4, "seated");
+  assert.deepEqual(members.map(m => [m.home, m.owner]), [[1, 1], [2, 2], [1, 1], [2, 2]]);
+  const two = [];
+  for (let id = 5; id <= 12; id++) {
+    const r = await send({ op: "socketRoute", id, login: "u" + id, display: "u" + id });
+    seats[id] = { id, home: r.home, key: r.key };
+    if (r.home === 2) two.push(id);
+  }
+  await claim(two[0], { party: 1 });
+  await claim(two[1], { last: 1 });
+  await claim(two[2]);
+  assert.deepEqual(members.slice(4).map(m => m.owner), [1, 1, 2]);
+
+  // The default pool has no owner above the homes. A third home still starts on its own owner.
+  const small = pilot(true);
+  const crowd = await seated(small.send, 64, "delayed");
+  assert.deepEqual((await small.send({ op: "counts" })).owners.filter(p => p.seats).map(p => [p.owner, p.seats]),
+    [[1, 28], [2, 28], [3, 8]]);
+  assert.deepEqual([...ownersOf(crowd.members, 3)], [3]);
 });
 
 test("contract: alarm recovers abandoned moves but never revives a revoked owner", async t => {

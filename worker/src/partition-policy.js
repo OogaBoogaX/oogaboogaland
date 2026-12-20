@@ -4,6 +4,13 @@
 // independently up to the transport's two-hop limit of 8 × 8.
 export const SEATS = 32, HOMES = 32, OWNERS = 64;
 export const SOFT = 28;
+// Seats alone reach the split band at SPLIT of an owner. CALM is the most seats that stay under it.
+export const SPLIT = .8, CALM = Math.ceil(SEATS * SPLIT) - 1;
+// Every (socket home, owner) pair is an input stream of its own, so a home's first claims keep to two owners:
+// the one numbered as the home, then an overflow owner above the homes, which SHARE full homes fill between
+// them. A pool that ends below a home's overflow owner leaves the rest of that home to the shared pool.
+export const SHARE = Math.floor(CALM / (SEATS - CALM));
+export const overflow = home => HOMES + 1 + Math.floor((home - 1) / SHARE);
 const MAX_AGE = 5000, SUSTAIN = 10000, COOL = 30000, MERGE = 180000;
 const VALID = ["cpu", "tickLate", "incoming", "outgoing", "backlog", "snapshotAge"];
 
@@ -27,7 +34,7 @@ export function pressure(previous, sample, now, occupancyOnly = false) {
   }
   const since = (key, active) => !active ? null :
     previous && at - previous.at <= MAX_AGE ? previous[key] ?? at : at;
-  return { at, peak, occupancyOnly, prepare: since("prepare", peak >= .7), split: since("split", peak >= .8),
+  return { at, peak, occupancyOnly, prepare: since("prepare", peak >= .7), split: since("split", peak >= SPLIT),
     divert: since("divert", peak >= .9), quiet: since("quiet", !occupancyOnly && peak < .25) };
 }
 

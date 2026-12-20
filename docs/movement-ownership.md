@@ -370,6 +370,17 @@ capacity guarantee. Disabling only `DENSITY_BALANCE` keeps existing assignments 
 two readable and renewable while draining. New placements and transfer destinations then
 use the original two owners.
 
+A claim that carries a socket seat goes to its home's two owners first, because every pair of a
+socket home and an owner is an input stream of its own. The first is the owner numbered as the
+home. The second is an overflow owner above the homes that three homes share: 33 for homes 1
+to 3, up to 43 for homes 31 and 32. Each takes at most 25 seats, one under the split band, so
+occupancy alone moves nobody afterwards. Pairing all 32 homes needs 43 owners, and staging has 48. A
+pool that ends below a home's overflow owner sends the rest of that home to the shared pool as
+before. So does a claim that names a party or a prior owner, or one whose two owners are full
+or diverted. Only a seat this directory issued names a home. The two-owner result is for
+admission and steady renewal as measured. Churn, a full pair, resource pressure, a party or a
+prior owner can add a stream.
+
 The combined profile sets `MOVEMENT_OWNER_LIMIT=48`. To choose a value from
 32 to 64, set this environment variable for all invocations of the renderer
 and keep it unchanged during the corresponding drain. An omitted binding on an
@@ -392,7 +403,9 @@ The trial thresholds need calibrated budgets and the #1481 adapter.
 
 Only an accepted member marked `movable: true` can move automatically. The host must exclude
 players in protected actions or venues. One sample can move at most one eligible player. A
-split prefers an available lower-load destination or unused capacity. A merge moves a player
+split prefers an available lower-load destination or unused capacity. A split tries its
+mover's home's own two owners before the rest, under the same rules: an occupied one needs a
+current resource reading, an empty one may open. A merge moves a player
 from an overflow owner to a lower-numbered occupied owner after both stay below 25% for three
 minutes. A successful move clears the two histories and starts a 30-second cooldown. Use
 `moved` in the reply to replace the prior assignment. On `recover` or an uncertain reply,
