@@ -6,7 +6,8 @@ import { setTimeout as wait } from "node:timers/promises";
 import { localMachineClient, runMachine } from "./campaign-browser.mjs";
 
 const valid = x => Number.isSafeInteger(x) && x >= 0;
-const gaugeKeys = ["since", "confirm", "confirmSlow", "confirmLast", "confirmAt", "confirmPending", "gap", "gapSlow", "gapLast", "gapAt"];
+const gaugeKeys = ["since", "confirm", "confirmSlow", "confirmLast", "confirmAt", "confirmPending", "gap", "gapSlow", "gapLast", "gapAt",
+  "alarmSets", "alarmEarlier"];
 const check = (ok, reason) => { if (!ok) throw new Error(reason); };
 const credential = x => typeof x === "string" && /^[A-Za-z0-9_-]{43}$/.test(x);
 const id = x => typeof x === "string" && /^[a-f0-9]{32}$/.test(x);
@@ -100,7 +101,7 @@ export function connect({ port, protocol, media, reader, operator, machines }) {
     const refusal = /^(directory|home|usage|stats|labels|seat|owner|changed)$/.test(label) ? label : null;
     return { start, end, status, refusal, homes };
   }
-  async function invoke(run, op, data, nonce) {
+  async function invoke(run, op, data, nonce, signal) {
     const token = read.has(op) ? reader : operator;
     check((run === protocol || run === media) && token, "Wrong operation scope");
     const url = "http://127.0.0.1:" + port + (run === protocol ? "/protocol" : "/media");
@@ -108,7 +109,7 @@ export function connect({ port, protocol, media, reader, operator, machines }) {
     const response = await fetch(url, { method: "POST", redirect: "error",
       headers: { authorization: "Bearer " + token, "content-type": "application/json",
         ...(nonce ? { "x-inspection-key": nonce } : {}) },
-      body: JSON.stringify({ run, op, data }), signal: AbortSignal.timeout(op === "audio" ? 9500 : 3500) });
+      body: JSON.stringify({ run, op, data }), signal: signal ?? AbortSignal.timeout(op === "audio" ? 9500 : 3500) });
     // Print only a label from the private service's fixed table.
     const refusal = response.headers.get("x-refusal") || "";
     check(response.ok, "Private operation failed " + op + " (" + response.status +
@@ -157,10 +158,10 @@ export function connect({ port, protocol, media, reader, operator, machines }) {
     requests.pulse(1);
     return invoke(run, "pulse", { machine });
   } };
-  p.generator.tick = (run, machines) => {
+  p.generator.tick = (run, machines, ordinal, signal) => {
     check(run === protocol && valid(machines) && machines > 0 && machines <= 7, "Generator scope");
     requests.pulse(machines);
-    return invoke(run, "tick", { machines });
+    return invoke(run, "tick", { machines, ordinal }, undefined, signal);
   };
   m.browser = { step: (run, action, config) => {
     check(run === media, "Media scope");
@@ -434,7 +435,8 @@ export function liveHost(link, input, review, warn) {
       };
       // Players walk from their actual spawn under collision authority.
       // Never count that approach as time spent in the requested layout.
-      const ready = streaming && a.players === spec.players && a.moving > 0 && a.moving === a.outside &&
+      // A packed group can reach the target before it has served a single view.
+      const ready = streaming && a.served > 0 && a.players === spec.players && a.moving > 0 && a.moving === a.outside &&
         (spec.layout === "cross" || a.outside === spec.players) &&
         (spec.radius === 14 ? a.outer > a.inner : a.inner > a.outer);
       // Let watchCampaign classify a hazard in this same window, even when

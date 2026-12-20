@@ -28,6 +28,86 @@ export function generatorStatus(row, run, machine, draining = false) {
   throw new Error("Generator lost machine=" + machine + " code=" + code);
 }
 
+// Each hold tick gets one deadline across both routes. Send the same group
+// once more only while the first call is unanswered. Every machine deduplicates
+// by ordinal. Keep watching the other route for an explicit failure until the
+// original deadline. A null latency means no receipt by that deadline.
+export function groupedTicks(run, machines, minutes, send, abort) {
+  let ordinal = 0, failure;
+  const copies = [], pending = new Set();
+  function next(holding) {
+    if (failure) return Promise.reject(failure);
+    const id = ++ordinal, sent = Date.now(), controller = new AbortController();
+    return new Promise((resolve, reject) => {
+      let ended = false, answered = false, second, record, done;
+      const finish = () => {
+        ended = true;
+        clearTimeout(second);
+        clearTimeout(limit);
+        controller.abort();
+        done?.();
+      };
+      function fail(error) {
+        if (ended) return;
+        failure = error;
+        finish();
+        if (answered) abort(error);
+        else reject(error);
+      }
+      function expire() {
+        if (answered) finish();
+        else fail(new Error("Generator tick deadline ordinal=" + id));
+      }
+      const limit = setTimeout(expire, 3500);
+      async function dispatch(copy) {
+        const start = Date.now();
+        try {
+          const rows = await send(run, machines, id, controller.signal);
+          if (ended) return;
+          if (Date.now() - sent >= 3500) return expire();
+          requireProof(Array.isArray(rows) && rows.length === machines, "Generator lost code=batch");
+          for (let i = 0; i < machines; i++) {
+            const row = rows[i];
+            requireProof(row?.ordinal === id && row.run === run && row.machine === i, "Wrong tick receipt");
+            if (row.stale === true) requireProof(answered, "Generator tick stale");
+            else generatorStatus(row, run, i);
+          }
+          if (record) {
+            record[copy ? "copyMs" : "originalMs"] = Date.now() - start;
+            record.began ??= rows.map(row => Number.isSafeInteger(row.at) ? row.at - sent : null);
+          }
+          if (answered) return finish();
+          answered = true;
+          if (record) record.winner = copy ? "copy" : "original";
+          else finish();
+          resolve(rows);
+        } catch (error) { fail(error); }
+      }
+      function duplicate() {
+        const elapsed = Date.now() - sent;
+        if (ended || !holding()) return;
+        if (elapsed < 1000) { second = setTimeout(duplicate, 1000 - elapsed); return; }
+        if (elapsed >= 3500) return expire();
+        if (copies.length >= minutes) return fail(new Error("Generator tick copy ceiling"));
+        // The request and pulse meters charge the entire group again.
+        record = { ordinal: id, machines, sent, copyAfter: elapsed, originalMs: null, copyMs: null, winner: null,
+          began: null };
+        copies.push(record);
+        const settled = new Promise(resolve => { done = resolve; });
+        pending.add(settled);
+        settled.then(() => pending.delete(settled));
+        dispatch(true);
+      }
+      if (holding()) second = setTimeout(duplicate, 1000);
+      dispatch(false);
+    });
+  }
+  return { next, copies, async finish() {
+    await Promise.all(pending);
+    if (failure) throw failure;
+  } };
+}
+
 export function preflight(spec, evidence) {
   const issues = [];
   if (!evidence?.priorReceipt) issues.push("prior charges");
@@ -188,10 +268,13 @@ export async function runCase(id, file, host) {
   };
   let abort, pump, settled = false, stopping = false, rows = [], samples = 0, heard = 0, quiet = 0;
   const fail = new Promise((_, reject) => { abort = reject; });
+  let inHold = false;
+  const ticking = () => inHold && !stopping;
+  const ticks = p.generator.tick && groupedTicks(run, spec.machines, spec.minutes, p.generator.tick, abort);
   async function drive() {
     while (!stopping) {
       const at = Date.now();
-      const batch = p.generator.tick ? await p.generator.tick(run, spec.machines) :
+      const batch = ticks ? await ticks.next(ticking) :
         await machines(i => p.generator.pulse(run, i));
       requireProof(Array.isArray(batch) && batch.length === spec.machines, "Generator lost code=batch");
       for (let i = 0; i < batch.length; i++) generatorStatus(batch[i], run, i);
@@ -270,8 +353,10 @@ export async function runCase(id, file, host) {
       do {
         const due = samples ? at + 2000 : firstDue;
         const placement = await monitor(reached);
-        if (reached && !until)
+        if (reached && !until) {
           until = holdDeadline(Date.now(), duration, Math.min(p.plan.deadline, m.plan.deadline));
+          inHold = true;
+        }
         allowance?.(placement, until);
         if (!reached) {
           requireProof(Date.now() < approach, "Layout never reached");
@@ -302,9 +387,11 @@ export async function runCase(id, file, host) {
       requireProof(heard > 0 && quiet > 0, "No audible or quiet interval");
     };
     await Promise.race([hold(), fail]);
+    inHold = false;
     await endCase(audio, lagMs, fail, async () => {
       stopping = true;
       await pump;
+      await ticks?.finish();
     });
     await p.controller.command(run, "drain");
     const end = Date.now() + 10000;
@@ -322,7 +409,7 @@ export async function runCase(id, file, host) {
     requireProof(clear(final.protocol, run) && clear(final.media, media), "Missing cleanup");
     const micros = job.settle(budget.prepaid ? budget.maximum : final.usage, final.protocol);
     settled = true;
-    return { id, samples, heard, quiet, micros };
+    return { id, samples, heard, quiet, micros, tickCopies: ticks?.copies || [] };
   } finally {
     stopping = true;
     if (!settled) await Promise.allSettled([...commands("stop"), Promise.resolve().then(() => host.close(run, media))]);

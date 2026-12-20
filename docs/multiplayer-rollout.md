@@ -797,6 +797,30 @@ issuing a new one. Only a stopped generator with no sockets and a
 `drained` or `reserve-refused` result can finish this step. Both controllers
 must confirm the drain. A restarted machine always fails the case.
 
+A packed group can reach its target before the first view. Wait for
+positive `served` as well as the layout before starting a timed hold.
+Keep every approach sample and the original approach deadline.
+
+Each grouped tick has a consecutive ordinal. During the timed hold only,
+a group still waiting after one second can send the same ordinal once more.
+The whole group shares the original 3.5-second deadline. A machine joins
+the outstanding operation or returns its saved reply for that ordinal.
+An older request cannot fence the machine or apply movement again.
+An explicit failure on either path before the deadline stops the run.
+A late stale reply is expected only after the group has a valid answer.
+
+Reserve one extra group per hold minute. Charge each extra ingress and
+every machine in the group before dispatch. Stop if another copy would
+exceed this allowance. Record `tickCopies` with the ordinal, group size,
+send time, delay before copying, both latencies and the winning path.
+`began` is when each machine started that ordinal, in milliseconds after
+the operator's first send, comparing two clocks. Allow for clock offset.
+A value near zero suggests a slow operation or reply. A value near the
+copy delay suggests the first request was slow to arrive.
+A null latency means no answer arrived before the deadline. Report the
+number of copies for each machine, including zero. Individual drain calls,
+startup and observation windows never use this mechanism.
+
 If the requested layout fails during a hold,
 record aggregate population, outdoor, moving, inner and outer counts,
 owner count and streaming state. Compare the directory's active memberships

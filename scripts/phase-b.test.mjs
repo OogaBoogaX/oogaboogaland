@@ -154,6 +154,79 @@ test("rule: failed calls use credit and a full ingress lane still permits bounde
 });
 
 const protocol = "a".repeat(32), media = "b".repeat(32);
+test("regression: the first grouped tick delayed twelve seconds cannot advance a machine twice", async t => {
+  const { groupedTicks } = await import("./phase-b.mjs");
+  t.mock.timers.enable({ apis: ["setTimeout", "Date"], now: 10000 });
+  const calls = [], failures = [];
+  const receipt = (ordinal, at, machine = 0) => ({ run: protocol, machine, ordinal, at, stopped: false, saturated: false });
+  const fire = (run, count, ordinal, signal) => {
+    calls.push([ordinal, Date.now(), signal]);
+    if (calls.length === 1) return new Promise(resolve => setTimeout(() => resolve([receipt(ordinal, Date.now())]), 12000));
+    return Promise.resolve([receipt(ordinal, Date.now())]);
+  };
+  const ticks = groupedTicks(protocol, 1, 1, fire, e => failures.push(e));
+  const first = ticks.next(() => true);
+  t.mock.timers.tick(999);
+  assert.equal(calls.length, 1);
+  t.mock.timers.tick(1);
+  assert.deepEqual(await first, [receipt(1, 11000)]);
+  assert.equal(calls[0][2], calls[1][2]);
+  assert.deepEqual(await ticks.next(() => true), [receipt(2, 11000)]);
+  t.mock.timers.tick(2500);
+  await ticks.finish();
+  assert.equal(calls[0][2].aborted, true);
+  t.mock.timers.tick(8500);
+  assert.deepEqual(calls.map(r => r.slice(0, 2)), [[1, 10000], [1, 11000], [2, 11000]]);
+  assert.deepEqual(failures, []);
+  // The machine began the ordinal a second after the first send: the request was the slow leg.
+  assert.deepEqual(ticks.copies, [{ ordinal: 1, machines: 1, sent: 10000, copyAfter: 1000,
+    originalMs: null, copyMs: 0, winner: "copy", began: [1000] }]);
+});
+
+test("rule: tick copies cannot mask failures, bypass the ceiling, copy startup or extend a stalled machine's deadline", async t => {
+  const { groupedTicks } = await import("./phase-b.mjs");
+  t.mock.timers.enable({ apis: ["setTimeout", "Date"], now: 10000 });
+  let calls = 0, problem;
+  const send = () => { calls++; return new Promise(() => {}); };
+  const drive = (fn = send, cap = 1) => groupedTicks(protocol, 1, cap, fn, e => { problem = e; });
+  for (const active of [false, true]) {
+    calls = 0;
+    const ticks = drive(), task = ticks.next(() => active);
+    t.mock.timers.tick(3499);
+    assert.equal(calls, active ? 2 : 1);
+    t.mock.timers.tick(1);
+    await assert.rejects(task, /deadline/);
+  }
+  calls = 0;
+  const capped = drive(send, 0).next(() => true);
+  t.mock.timers.tick(1000);
+  await assert.rejects(capped, /ceiling/);
+  assert.equal(calls, 1);
+  const refused = drive(async () => { throw new Error("refused"); });
+  await assert.rejects(refused.next(() => true), /refused/);
+  t.mock.timers.tick(1000);
+  assert.equal(refused.copies.length, 0);
+  const stale = drive(async () => [{ run: protocol, machine: 0, stale: true, ordinal: 1 }]);
+  await assert.rejects(stale.next(() => true), /stale/);
+  for (const late of [false, true]) {
+    let reject, count = 0;
+    const ticks = drive(async () => {
+      if (++count === 1) return new Promise((_, fail) => { reject = fail; });
+      if (!late) throw new Error("copy failed");
+      return [{ run: protocol, machine: 0, ordinal: 1, stopped: false, saturated: false }];
+    });
+    const task = ticks.next(() => true);
+    t.mock.timers.tick(1000);
+    if (!late) await assert.rejects(task, /copy failed/);
+    else {
+      await task;
+      reject(new Error("late refusal"));
+      await assert.rejects(ticks.finish(), /late refusal/);
+      assert.equal(problem.message, "late refusal");
+    }
+  }
+});
+
 test("contract: only the correct private key can operate its assigned lane", async () => {
   const reader = "r".repeat(43), operator = "o".repeat(43);
   const hash = key => createHash("sha256").update(key).digest("hex");
@@ -176,11 +249,13 @@ test("contract: only the correct private key can operate its assigned lane", asy
   assert.equal(await request(operator, "start", media), 404);
   assert.equal(await request(operator, "start"), 200);
   const ticks = [];
-  env.GENERATORS = { pulse(run, i) { assert.equal(run, protocol); ticks.push(i); return { machine: i }; } };
-  assert.equal(await request(reader, "tick", protocol, { machines: 2 }), 404);
-  assert.equal(await request(operator, "tick", protocol, { machines: 8 }), 503);
-  assert.equal(await request(operator, "tick", protocol, { machines: 2 }), 200);
-  assert.deepEqual(ticks, [0, 1]);
+  env.GENERATORS = { pulse(run, i, ordinal) { assert.equal(run, protocol); ticks.push([i, ordinal]); return { machine: i }; } };
+  assert.equal(await request(reader, "tick", protocol, { machines: 2, ordinal: 1 }), 404);
+  assert.equal(await request(operator, "tick", protocol, { machines: 8, ordinal: 1 }), 503);
+  for (const ordinal of [0, -1, 1.5, undefined])
+    assert.equal(await request(operator, "tick", protocol, { machines: 2, ordinal }), 503);
+  assert.equal(await request(operator, "tick", protocol, { machines: 2, ordinal: 1 }), 200);
+  assert.deepEqual(ticks, [[0, 1], [1, 1]]);
   const homes = Array.from({ length: 32 }, (_, i) => ({ home: i + 1, seats: i < 2 ? 1 : 0 }));
   let renewalReason = "network";
   env.MOVE = { command: ({ op }) => op === "socketCounts" ? { ok: true, homes, total: 2 } :
@@ -189,7 +264,7 @@ test("contract: only the correct private key can operate its assigned lane", asy
         caught: 2, renewal: { at: 19, step: "extend", reason: renewalReason, remote: false, retryable: true, raw: "private" } } } };
   env.P_GUARD = { getByName: () => ({ alerts: () => ({}) }) };
   const gauges = { since: 22, confirm: 5700, confirmSlow: 1, confirmLast: 5300, confirmAt: 9050, confirmPending: 1100,
-    gap: 1600, gapSlow: 1, gapLast: 1600, gapAt: 8000 };
+    gap: 1600, gapSlow: 1, gapLast: 1600, gapAt: 8000, alarmSets: 900, alarmEarlier: 3 };
   const outbound = { propsReads: 32, propsSends: 1 };
   const inbound = { fixtureView: 10, renew: 3, outsideEvents: 1, duelPose: 2, duelDelivery: 1,
     hubFrame: 0, hubProp: 0, reportIslandCpu: 0, inspectWatch: 0, rpc: 18, propsUpdate: 0,
@@ -322,7 +397,7 @@ test("rule: live observations require paired guards, a reviewed ledger and measu
   t.mock.method(Date, "now", () => now);
   const spec = { receivers: 4, radius: 5, layout: "packed", players: 16 };
   const gauges = { since: 22, confirm: 5700, confirmSlow: 1, confirmLast: 5300, confirmAt: 9050, confirmPending: 1100,
-    gap: 1600, gapSlow: 1, gapLast: 1600, gapAt: 8000 };
+    gap: 1600, gapSlow: 1, gapLast: 1600, gapAt: 8000, alarmSets: 900, alarmEarlier: 3 };
   const outbound = { propsReads: 32, propsSends: 1 };
   const observed = { players: 16, homes: 1, owners: 1, outside: 16, moving: 16, inner: 14, outer: 2,
     inspect: false, duplicates: 0, excess: 0, failures: 0, hedges: 2, viewHedges: 1, repairs: 0, assigned: 16, tracked: 16, stage: "none",
@@ -384,6 +459,9 @@ test("rule: live observations require paired guards, a reviewed ledger and measu
   await assert.rejects(host.media.browser.step(media, "sample"), /Media inventory changed/);
   inventory.tracks++;
   const sample = () => host.window(protocol, start, now - 5, [{ opened: 16, frames: 12 }], true);
+  // The packed group can be in place before either home serves a single view.
+  assert.equal((await host.window(protocol, start, now - 5, [], false)).placement.ready, false);
+  observed.served = 1;
   // The first wake is one millisecond early. The same snapshots must
   // survive a second clock read without fabricating a later end time.
   const clock = Date.now.mock;

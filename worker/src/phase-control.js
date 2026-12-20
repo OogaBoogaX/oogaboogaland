@@ -8,7 +8,8 @@ const arrivals = ["fixtureView", "renew", "outsideEvents", "duelPose", "duelDeli
   "hubFrame", "hubProp", "reportIslandCpu", "inspectWatch", "rpc", "propsUpdate", "fixtureCounts",
   "stopFixtures", "fetch", "alarm", "messages", "closes", "errors"];
 const count = value => Number.isSafeInteger(value) && value >= 0;
-const gaugeKeys = ["since", "confirm", "confirmSlow", "confirmLast", "confirmAt", "confirmPending", "gap", "gapSlow", "gapLast", "gapAt"];
+const gaugeKeys = ["since", "confirm", "confirmSlow", "confirmLast", "confirmAt", "confirmPending", "gap", "gapSlow", "gapLast", "gapAt",
+  "alarmSets", "alarmEarlier"];
 const propsKeys = ["propsReads", "propsSends"];
 
 function counters(source, keys) {
@@ -200,8 +201,9 @@ async function operate(env, side, run, op, data, trace) {
   if (op === "observe" && data.run === run) return controller.observe(data);
   if (op === "generator" && side === "P" && data.plan?.run === run && data.plan.players <= 100)
     return env.GENERATORS.start(data);
-  if (op === "tick" && side === "P" && count(data.machines) && data.machines > 0 && data.machines <= 7)
-    return Promise.all(Array.from({ length: data.machines }, (_, i) => env.GENERATORS.pulse(run, i)));
+  if (op === "tick" && side === "P" && count(data.machines) && data.machines > 0 && data.machines <= 7 &&
+      count(data.ordinal) && data.ordinal > 0)
+    return Promise.all(Array.from({ length: data.machines }, (_, i) => env.GENERATORS.pulse(run, i, data.ordinal)));
   if (op === "pulse" && side === "P" && count(data.machine) && data.machine < 7)
     return env.GENERATORS.pulse(run, data.machine);
   if (op === "audio" && side === "M" && steps.has(data.action))
