@@ -34,6 +34,14 @@ const refusals = new Map([["Incomplete directory", "directory"], ["Missing direc
 const commands = new Set(["start", "heartbeat", "hold", "cross", "drain", "stop"]);
 const steps = new Set(["begin", "renew", "rotate", "quiet", "prime", "sample", "drain"]);
 const reads = new Set(["status", "alerts", "result", "inspect", "verify", "admission", "finalTimings"]);
+// The operator checks a read's reply against the time it asked. Its clock can
+// run just ahead of this one. Wait once until this clock has reached that
+// time, as the cost path does, and change no timestamp and no check.
+async function operatorClock(sent) {
+  const now = Date.now();
+  if (Number.isSafeInteger(sent) && sent > now && sent <= now + 100)
+    await new Promise(resolve => setTimeout(resolve, sent - now));
+}
 const bindings = new Set(["ENVIRONMENT", "PROTOCOL_RUN", "MEDIA_RUN", "READER_HASH", "OPERATOR_HASH",
   "P_CONTROL", "P_GUARD", "P_CLEANUP", "M_CONTROL", "M_GUARD", "M_CLEANUP", "ROOMS", "MOVE",
   "GENERATORS", "BROWSERS", "REGISTRY", "MACHINES", "HOSTS"]);
@@ -246,9 +254,10 @@ export default {
     try {
       const raw = await request.text();
       if (raw.length > 8192) return deny();
-      const { run, op, data } = JSON.parse(raw);
+      const { run, op, data, sent } = JSON.parse(raw);
       if (run !== (side === "P" ? protocol : media) ||
           !sameString(hash, reads.has(op) ? reader : operator)) return deny();
+      if (reads.has(op)) await operatorClock(sent);
       if (side === "P" && op === "inspect") trace = { start: Date.now(), rows: [] };
       const result = await operate(env, side, run, op, data, trace);
       return Response.json({ run, op, result }, { headers: timing({ "cache-control": "no-store" }, trace, 200) });

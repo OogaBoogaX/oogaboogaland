@@ -739,3 +739,65 @@ test("regression: a timed out protocol read keeps one timing receipt without sup
   assert.equal((await read(key, reader)).status, 404);
   assert.equal(link.requests(), 1);
 });
+
+test("regression: a read asked while the operator's clock runs ahead is stamped no earlier than it was asked", async t => {
+  const { connect } = await import("./phase-live.mjs");
+  t.mock.timers.enable({ apis: ["Date", "setTimeout"], now: 50000 });
+  const reader = "r".repeat(43), operator = "o".repeat(43);
+  const hash = key => createHash("sha256").update(key).digest("hex");
+  const asked = [];
+  let stale = 0, fenced = true;
+  const env = { ...phaseBindings(protocol, media, hash(reader)).vars, OPERATOR_HASH: hash(operator),
+    M_CONTROL: { getByName: () => ({ command(run, op) { asked.push([op, Date.now()]); return { run }; } }) },
+    M_GUARD: { getByName: () => ({ alerts: () => ({}) }) },
+    REGISTRY: { getByName: () => ({ counts: () => ({}) }) },
+    M_CLEANUP: { verify(run, challenge) {
+      asked.push(["verify", Date.now()]);
+      return { run, challenge, fenced, at: Date.now() - stale };
+    } } };
+  const link = connect({ port: 1024, protocol, media, reader, operator, machines: ["m".repeat(43)] });
+  // The private service's clock reads `lead` ms less than the operator's when a call arrives.
+  let lead = 5;
+  t.mock.method(globalThis, "fetch", (url, init) => {
+    t.mock.timers.setTime(Date.now() - lead);
+    return controls.fetch(new Request("https://private.invalid" + new URL(url).pathname, init), env);
+  });
+  // Give a call real time to get as far as it can, then let the service's one wait elapse.
+  async function waited(call, ms) {
+    let reply, failure;
+    call().then(r => { reply = r; }, e => { failure = e; });
+    const idle = async limit => {
+      for (const end = performance.now() + limit; performance.now() < end && !reply && !failure;)
+        await new Promise(resolve => setImmediate(resolve));
+    };
+    const before = asked.length;
+    await idle(25);
+    assert.deepEqual([reply, failure, asked.length], [undefined, undefined, before]);
+    t.mock.timers.tick(ms);
+    await idle(2000);
+    assert.equal(failure, undefined);
+    return reply;
+  }
+  // Both reads are asked at 50,000 on the operator's clock while the service reads 49,995.
+  assert.equal((await waited(() => link.m.inspect(), 5)).at, 50000);
+  assert.equal((await waited(() => link.m.cleanup(), 5)).at, 50000);
+  assert.deepEqual(asked, [["status", 50000], ["verify", 50000]]);
+  // More than 100 ms ahead is not waited for, and the operator's own checks still refuse the reply.
+  lead = 101;
+  assert.equal((await link.m.inspect()).at, 49899);
+  await assert.rejects(link.m.cleanup(), /Unverified cleanup/);
+  // With the clocks agreed, a matching challenge still cannot carry stale or unfenced evidence.
+  lead = 0;
+  stale = 1;
+  await assert.rejects(link.m.cleanup(), /Unverified cleanup/);
+  stale = 0;
+  fenced = false;
+  await assert.rejects(link.m.cleanup(), /Unverified cleanup/);
+  fenced = true;
+  assert.equal((await link.m.cleanup()).at, 49798);
+  // A command carries no send time and never waits.
+  lead = 5;
+  await link.m.controller.command(media, "heartbeat");
+  assert.deepEqual(asked.slice(2), [["status", 49899], ["verify", 49798], ["verify", 49798], ["verify", 49798],
+    ["verify", 49798], ["heartbeat", 49793]]);
+});

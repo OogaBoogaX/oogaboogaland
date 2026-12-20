@@ -109,7 +109,10 @@ export function connect({ port, protocol, media, reader, operator, machines }) {
     const response = await fetch(url, { method: "POST", redirect: "error",
       headers: { authorization: "Bearer " + token, "content-type": "application/json",
         ...(nonce ? { "x-inspection-key": nonce } : {}) },
-      body: JSON.stringify({ run, op, data }), signal: signal ?? AbortSignal.timeout(op === "audio" ? 9500 : 3500) });
+      // A read carries the time it was sent. The private service waits for its own
+      // clock to reach it, so a reply is never stamped before the question.
+      body: JSON.stringify(read.has(op) ? { run, op, data, sent: Date.now() } : { run, op, data }),
+      signal: signal ?? AbortSignal.timeout(op === "audio" ? 9500 : 3500) });
     // Print only a label from the private service's fixed table.
     const refusal = response.headers.get("x-refusal") || "";
     check(response.ok, "Private operation failed " + op + " (" + response.status +
