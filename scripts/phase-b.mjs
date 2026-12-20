@@ -12,6 +12,7 @@ const clear = (row, run) => row?.run === run && row.fenced === true &&
 const generatorFailures = new Set(["unavailable", "lease", "saturated", "run", "reservation", "admission", "expired",
   "collision", "delivery", "pulse", "fenced", "restarted", "unstarted", "drained", "invalid-lease",
   "early-lease", "expired-lease", "aborted-lease", "issue", "upgrade", "socket-close", "socket-error",
+  "kick-stale", "kick-replaced", "kick-expired", "kick-revoked", "kick-flood", "kick-protocol", "kick-other",
   "socket-refused", "room-rpc", "room-refused", "occupancy", "presence", "media", "prepare", "reserve",
   "reserve-refused", "overloaded", "disconnected", "frame-budget", "send"]);
 

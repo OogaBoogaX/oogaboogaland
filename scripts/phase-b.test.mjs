@@ -112,7 +112,8 @@ test("regression: a lost generator names its machine and a fixed code and cannot
   const row = { machine: 1, run, stopped: false, saturated: false, ended: false };
   assert.equal(generatorStatus(row, run, 1), false);
   row.stopped = true;
-  for (const failure of ["restarted", "fenced", "lease", "delivery", "socket-close", "expired", "saturated"]) {
+  for (const failure of ["restarted", "fenced", "lease", "delivery", "socket-close", "expired", "saturated",
+    "socket-refused", "kick-stale", "kick-replaced", "kick-expired", "kick-revoked", "kick-flood", "kick-protocol", "kick-other"]) {
     row.failure = failure;
     for (const draining of [false, true])
       assert.throws(() => generatorStatus(row, run, 1, draining), { message: "Generator lost machine=1 code=" + failure });
