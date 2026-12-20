@@ -167,6 +167,93 @@ test("regression: an idle home finds a new neighbour and its final pose without 
   assert.equal(h.motion.deadline(), Infinity);
 });
 
+// The Room's side of the adapter's alarm, as room.js has it. An alarm run starts a due adapter and registers
+// what the adapter gives while that pass is still running. A later scheduleAlarm() moves the alarm only when
+// it is too late, and `earlier` keeps each time the adapter needed that.
+function alarmed(h) {
+  const earlier = [], runs = [];
+  let registered = h.motion.deadline();
+  h.room.scheduleAlarm = async () => { if (h.motion.deadline() < registered) earlier.push(registered = h.motion.deadline()); };
+  return { earlier, runs, registered: () => registered,
+    alarm() {
+      h.advance(registered - Date.now());
+      runs.push(Date.now());
+      if (h.motion.deadline() <= Date.now()) h.motion.tick();
+      registered = h.motion.deadline();
+    },
+    // Holds the next view reply open until the returned function is called.
+    slow() {
+      const view = h.streams.pickHome;
+      let reply;
+      h.streams.pickHome = (...args) => new Promise(resolve => {
+        h.streams.pickHome = view;
+        reply = () => resolve(view(...args));
+      });
+      return () => reply();
+    } };
+}
+const reached = () => new Promise(resolve => setImmediate(resolve));
+const renewals = h => h.calls.filter(op => op === "renew").length;
+
+test("regression: a home run by its alarm alone keeps its probes and renewals without pulling the alarm earlier", async t => {
+  const h = home(t);
+  await h.join(1);
+  const a = alarmed(h);
+  for (let i = 0; i < 5; i++) {
+    a.alarm();
+    await h.motion.settled();
+  }
+  // Probes 800 ms apart, and the renewal on its own three seconds.
+  assert.deepEqual(a.runs, [100800, 101600, 102400, 103000, 103200]);
+  assert.deepEqual([h.picks(), renewals(h)], [6, 2]);
+  assert.deepEqual(a.earlier, []);
+  // A pass slower than the probe. The alarm keeps its pace, and the probe it met runs as the slow pass ends.
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const release = a.slow();
+  a.alarm();
+  await reached();
+  a.alarm();
+  assert.deepEqual(a.runs.slice(5), [104000, 104800]);
+  release();
+  await h.motion.settled();
+  assert.deepEqual([h.picks(), h.motion.deadline()], [8, a.registered()]);
+  assert.deepEqual(a.earlier, []);
+  assert.equal(h.motion.stats().failures, 0);
+});
+
+for (const moving of [false, true]) test("regression: a renewal that falls due while a slow pass runs is made as that pass ends, " +
+  (moving ? "with" : "without") + " movement", async t => {
+  const h = home(t);
+  await h.join(1);
+  const a = alarmed(h);
+  for (let i = 0; i < 2; i++) {
+    a.alarm();
+    await h.motion.settled();
+  }
+  // The 2.4 s pass checks the renewal, then its view reply is held past the three seconds.
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const release = a.slow();
+  a.alarm();
+  await reached();
+  // Movement keeps flushing into the adapter while the pass is slow.
+  if (moving) {
+    h.advance(380);
+    h.motion.tick();
+  }
+  a.alarm();
+  assert.deepEqual(a.runs, [100800, 101600, 102400, 103000]);
+  h.advance(50);
+  release();
+  await h.motion.settled();
+  // One more pass, and it renews 50 ms after the three seconds, not at the 3.2 s probe.
+  assert.deepEqual([Date.now(), h.picks(), renewals(h), a.registered(), h.motion.deadline()], [103050, 5, 2, 103200, 103200]);
+  a.alarm();
+  await h.motion.settled();
+  assert.deepEqual([a.runs.at(-1), h.picks(), renewals(h), a.registered()], [103200, 6, 2, 104000]);
+  assert.deepEqual(a.earlier, []);
+  assert.equal(h.motion.stats().failures, 0);
+});
+
 test("regression: one slow input gets an exact copy within the same deadline, two slow replies still stop", async t => {
   const h = home(t), a = await h.join(1), calls = [], replies = [];
   h.streams.input = (owner, epoch, moves) => new Promise(resolve => {

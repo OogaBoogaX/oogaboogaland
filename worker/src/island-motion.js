@@ -396,7 +396,9 @@ export function islandMotion(room) {
       } finally {
         running = null;
         poll();
-        if (pending && !retry) kick();
+        // A renewal that fell due while this pass ran was not made by it, and
+        // its alarm found the pass running. It needs one more pass at once.
+        if ((pending || entries.size && renew <= Date.now()) && !retry) kick();
         else {
           const now = Date.now(), due = probe;
           if (!peers || !entries.size || retry) probe = Infinity;
@@ -425,7 +427,15 @@ export function islandMotion(room) {
         room.background(room.scheduleAlarm());
       }
     },
-    tick() { if (entries.size || refresh || retry) kick(); },
+    // A probe that is due is named again as its pass starts, so the alarm that
+    // started it registers the next one itself. Named when the pass ended, the
+    // probe pulled the alarm earlier about once a second, and the home's replies
+    // and calls wait while the platform confirms an alarm moved earlier.
+    tick() {
+      const now = Date.now();
+      if (probe <= now) probe = now + 800;
+      if (entries.size || refresh || retry) kick();
+    },
     outsideProfiles() {
       return peers && !refresh && plan?.expiresAt > Date.now() ? plan.profiles : [];
     },
@@ -434,7 +444,12 @@ export function islandMotion(room) {
         peers.sees(p, id, generation));
     },
     deadline() {
-      if (running) return Date.now() + RENEW;
+      // A pass in progress asks for its own alarm when it ends. Until then the
+      // room keeps what is already named: the next probe and the next renewal,
+      // or a wake within one renewal. A renewal already due is the pass's own,
+      // or runs as it ends.
+      const now = Date.now();
+      if (running) return Math.min(probe, renew > now ? renew : Infinity, now + RENEW);
       return retry || (entries.size ? Math.min(probe, wake, renew || Date.now() + RENEW) : Infinity);
     },
     assignment(p) {
