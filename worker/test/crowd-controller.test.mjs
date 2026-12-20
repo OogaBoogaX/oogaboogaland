@@ -1230,7 +1230,18 @@ test("contract: private generator sockets use real Room admission, body claims, 
     headers: { Upgrade: "websocket", "x-player-id": "1", "x-player-login": "someone" } }))).status, 404);
   const lease = await h.reserve(ask(0)), driver = fixtureDriver(controller, rooms, lease, 1);
   t.after(() => driver.stop());
+  // regression: every player of a case joins in the first tick, and a home took the joins one at a time,
+  // each behind its own ticket and seat checks. The checks of the driver's four lanes now overlap, and
+  // only the admission itself holds the home.
+  let redeeming = 0, together = 0;
+  controller.redeemFixtures = async function (...args) {
+    together = Math.max(together, ++redeeming);
+    try { return await Object.getPrototypeOf(this).redeemFixtures.apply(this, args); }
+    finally { redeeming--; }
+  };
   assert.equal(await driver.advance(), true);
+  delete controller.redeemFixtures;
+  assert.equal(together, 4);
   assert.equal(driver.stats().welcomes, 5);
   assert.equal(alarm, lease.until);
   assert.equal(driver.send(5, "{}"), false);
@@ -1328,7 +1339,19 @@ test("contract: private generator sockets use real Room admission, body claims, 
   assert.equal(room.players.size, 0);
   assert.equal(driver.stats().online, 0);
   assert.equal(driver.stats().failure, "socket-refused");
+  // rule: a stop that lands while a join waits for the home refuses that join. Its ticket was good when
+  // checked, so the fence is read again once the home is taken.
+  let open;
+  ctx.blockConcurrencyWhile(() => new Promise(resolve => { open = resolve; }));
+  controller.redeemFixtures = async () => ({ serial: 9, until: Date.now() + 60000,
+    items: [{ slot: 0, fixture: "fixture-0", display: "Fixture 0" }] });
+  const late = room.fetch(new Request(origin + "/fixture", { headers: { Upgrade: "websocket",
+    "x-run": plan.run, "x-machine": "0", "x-slot": "0", "x-serial": "9", "x-ticket": "late" } }));
+  await new Promise(resolve => setImmediate(resolve));
+  delete controller.redeemFixtures;
   assert.equal((await room.stopFixtures(plan.run)).sockets, 0);
+  open();
+  assert.equal((await late).status, 404);
   await wake();
   assert.ok(room.fixtureCounts(plan.run).fenced);
   assert.equal(room.fixtureView(plan.run), null);

@@ -282,31 +282,38 @@ export class CrowdRoom extends Room {
   }
 
   // Bound only to a trusted generator. Never forward the incoming request to Room.
-  fetch(request) {
+  // The ticket and the seat are checked before the home is taken, so a burst
+  // of joins does not queue behind each other's remote calls. Only the
+  // admission itself holds the home.
+  async fetch(request) {
     if (this.ctx.id.name === "island-props") return refused();
-    return this.ctx.blockConcurrencyWhile(() => this.#join(request));
+    const who = await this.#admit(request);
+    return who ? this.ctx.blockConcurrencyWhile(() => this.#join(who)) : refused();
   }
 
-  async #join(request) {
+  async #admit(request) {
     if (request.method !== "GET" || request.url !== CROWD_ORIGIN + "/fixture" ||
         request.headers.get("Upgrade")?.toLowerCase() !== "websocket" || request.headers.has("Origin"))
-      return refused();
+      return null;
     const h = request.headers;
-    if (!["x-machine", "x-slot", "x-serial"].every(key => /^\d{1,15}$/.test(h.get(key)))) return refused();
+    if (!["x-machine", "x-slot", "x-serial"].every(key => /^\d{1,15}$/.test(h.get(key)))) return null;
     const proof = await this.#redeem({ run: h.get("x-run"), machine: Number(h.get("x-machine")),
       serial: Number(h.get("x-serial")), items: [{ slot: Number(h.get("x-slot")), ticket: h.get("x-ticket") }] });
-    if (!proof) return refused();
+    if (!proof) return null;
     const { slot, fixture, display } = proof.items[0], id = idOf(slot);
-    if (this.players.get(id)?.fixtureSerial >= proof.serial) return refused();
     const headers = new Headers();
     if (this.socketHome) {
-      if (Number(h.get("x-player-home")) !== this.home || !h.get("x-player-home-key")) return refused();
+      if (Number(h.get("x-player-home")) !== this.home || !h.get("x-player-home-key")) return null;
       headers.set("x-player-home", String(this.home));
       headers.set("x-player-home-key", h.get("x-player-home-key"));
     }
     const who = { id, login: fixture, display, contributor: false, fixtureUntil: proof.until, fixtureSerial: proof.serial };
-    if (this.socketHome && !await this.socketHome.verify(who, headers)) return refused();
-    if (this.fenced || Date.now() >= proof.until) return refused();
+    return !this.socketHome || await this.socketHome.verify(who, headers) ? who : null;
+  }
+
+  async #join(who) {
+    if (this.players.get(who.id)?.fixtureSerial >= who.fixtureSerial || this.fenced ||
+        Date.now() >= who.fixtureUntil) return refused();
     const result = await super.acceptPlayer(new Request(CROWD_ORIGIN + "/room"), who);
     this.expireFixtures();
     return result;
