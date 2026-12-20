@@ -3,21 +3,80 @@
 // The same context owns the sockets, alarm and storage. No extra RPC hop.
 import { DurableObject } from "cloudflare:workers";
 import { CrowdRoom as Fixture } from "../src/crowd-room.js";
+import { PROP_ROOM } from "../src/prop-world.js";
 export { default, CrowdInspector } from "../src/crowd-room.js";
 
 export class CrowdRoom extends DurableObject {
   #room;
   #events = { rpc: 0, propsUpdate: 0, fixtureCounts: 0, stopFixtures: 0,
     fetch: 0, alarm: 0, messages: 0, closes: 0, errors: 0 };
+  // Kept since the object started, so a read that arrives late still finds them. confirm is the longest
+  // wait for storage.sync(): the writes then outstanding, the output gate that holds this object's replies
+  // and calls behind them, and the alarm those writes set. gap is the longest pause between two socket
+  // messages. Slow counts the ones that reached a second. Last and At are the size and the end of the
+  // latest of those. confirmPending is how long the sample in flight has waited when the gauges are read.
+  #gauges = { since: Date.now(), confirm: 0, confirmSlow: 0, confirmLast: 0, confirmAt: 0, confirmPending: 0,
+    gap: 0, gapSlow: 0, gapLast: 0, gapAt: 0 };
+  // This home's calls to the shared props room, counted where they are sent.
+  #outbound = { propsReads: 0, propsSends: 0 };
+  #confirming = 0;
+  #sampled = 0;
+  #message = 0;
+
+  // The binding itself, except that a call to the props room is counted on its way out.
+  static counted(rooms, outbound) {
+    const props = stub => ({ propsUpdate(q) {
+      outbound[q?.after === undefined ? "propsSends" : "propsReads"]++;
+      return stub.propsUpdate(q);
+    } });
+    const getByName = name => name === PROP_ROOM ? props(rooms.getByName(name)) : rooms.getByName(name);
+    const bound = new Map();
+    return new Proxy(rooms, { get(target, key) {
+      if (key === "getByName") return getByName;
+      const value = Reflect.get(target, key, target);
+      if (typeof value !== "function") return value;
+      if (!bound.has(key)) bound.set(key, value.bind(target));
+      return bound.get(key);
+    } });
+  }
 
   constructor(ctx, env) {
     super(ctx, env);
-    this.#room = new Fixture(ctx, env);
+    this.#room = new Fixture(ctx, env.CROWD_ROOMS ?
+      { ...env, CROWD_ROOMS: CrowdRoom.counted(env.CROWD_ROOMS, this.#outbound) } : env);
+  }
+
+  // One sample at a time, at most ten a second, taken as an event arrives. sync() writes nothing and
+  // holds no input lock: it settles when the writes made before it are confirmed.
+  #watch() {
+    const now = Date.now();
+    if (this.#confirming || now - this.#sampled < 100) return now;
+    this.#confirming = this.#sampled = now;
+    const done = () => {
+      this.#confirming = 0;
+      this.#note("confirm", Date.now() - now);
+    };
+    this.ctx.storage.sync().then(done, done);
+    return now;
+  }
+  #note(key, ms) {
+    const g = this.#gauges;
+    if (ms > g[key]) g[key] = ms;
+    if (ms < 1000) return;
+    g[key + "Slow"]++;
+    g[key + "Last"] = ms;
+    g[key + "At"] = Date.now();
   }
 
   fetch(request) { this.#events.fetch++; return this.#room.fetch(request); }
-  alarm() { this.#events.alarm++; return this.#room.alarm(); }
-  webSocketMessage(ws, data) { this.#events.messages++; return this.#room.webSocketMessage(ws, data); }
+  alarm() { this.#watch(); this.#events.alarm++; return this.#room.alarm(); }
+  webSocketMessage(ws, data) {
+    const now = this.#watch();
+    this.#events.messages++;
+    if (this.#message) this.#note("gap", now - this.#message);
+    this.#message = now;
+    return this.#room.webSocketMessage(ws, data);
+  }
   webSocketClose(ws, code, reason, clean) {
     this.#events.closes++;
     return this.#room.webSocketClose(ws, code, reason, clean);
@@ -26,16 +85,24 @@ export class CrowdRoom extends DurableObject {
 
   // The fixture reports the nine method counters and two callbacks. Count
   // the remaining three RPCs here, and compare their sum to the entry count.
+  #read(now) {
+    return { gauges: { ...this.#gauges, confirmPending: this.#confirming && Math.max(0, now - this.#confirming) },
+      outbound: { ...this.#outbound } };
+  }
   fixtureView(run) {
+    const now = this.#watch();
     this.#events.rpc++;
     const view = this.#room.fixtureView(run);
     if (view) Object.assign(view.inbound, this.#events);
-    return view;
+    return view && Object.assign(view, this.#read(now));
   }
+  // A fenced home has no view left. Its counts still carry the gauges, for the read after a stop.
   fixtureCounts(run) {
+    const now = this.#watch();
     this.#events.rpc++;
     this.#events.fixtureCounts++;
-    return this.#room.fixtureCounts(run);
+    const counts = this.#room.fixtureCounts(run);
+    return counts && Object.assign(counts, this.#read(now));
   }
   stopFixtures(run) {
     this.#events.rpc++;

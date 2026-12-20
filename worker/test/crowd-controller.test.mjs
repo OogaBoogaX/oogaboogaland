@@ -1102,7 +1102,7 @@ test("contract: private generator sockets use real Room admission, body claims, 
   const h = host(t), controller = h.env.CROWD_CONTROLLER.getByName("campaign");
   h.env.CROWD_GRANT = JSON.stringify({ operatorSha256, plan, fixtures: true });
   await h.post("start");
-  let room, alarm, queue = Promise.resolve();
+  let room, alarm, queue = Promise.resolve(), confirmed = Promise.resolve();
   const stored = new Map(), accepted = [];
   const ctx = { id: { name: "fixtures:" + plan.run + ":1" }, setWebSocketAutoResponse() {}, waitUntil() {},
     getWebSocketAutoResponseTimestamp: () => null,
@@ -1111,7 +1111,7 @@ test("contract: private generator sockets use real Room admission, body claims, 
     storage: {
       async get(k) { return Array.isArray(k) ? new Map() : structuredClone(stored.get(k)); },
       async put(k, value) { stored.set(k, structuredClone(value)); }, async delete(k) { stored.delete(k); },
-      async setAlarm(at) { alarm = at; }, async getAlarm() { return alarm ?? null; }
+      async setAlarm(at) { alarm = at; }, async getAlarm() { return alarm ?? null; }, sync: () => confirmed
     } };
   // The media Worker binds its own private namespace alongside the controller.
   const rooms = { getByName(name) { assert.equal(name, ctx.id.name); return room; } };
@@ -1144,6 +1144,39 @@ test("contract: private generator sockets use real Room admission, body claims, 
   assert.deepEqual(snapshot.inbound, { fixtureView: 2, renew: 1, outsideEvents: 1, duelPose: 0, duelDelivery: 0,
     hubFrame: 0, hubProp: 0, reportIslandCpu: 0, inspectWatch: 0, rpc: 7, propsUpdate: 0,
     fixtureCounts: 1, stopFixtures: 1, fetch: 1, alarm: 1, messages: 1, closes: 1, errors: 1 });
+  // regression: in series 31 a home held a status reply for six seconds and no counter said why. A slow
+  // confirmation of its writes shows while it is still pending, then leaves its size and its end. So does
+  // a long pause between two messages.
+  const clock = Date.now;
+  let at = clock(), confirm;
+  Date.now = () => at;
+  confirmed = new Promise(resolve => { confirm = resolve; });
+  at += 200;
+  entry.webSocketMessage(wire, "{}");
+  at += 6200;
+  const since = snapshot.gauges.since;
+  assert.deepEqual(entry.fixtureView(plan.run).gauges, { since, confirm: 0, confirmSlow: 0, confirmLast: 0,
+    confirmAt: 0, confirmPending: 6200, gap: 200, gapSlow: 0, gapLast: 0, gapAt: 0 });
+  confirm();
+  await confirmed;
+  entry.webSocketMessage(wire, "{}");
+  const settled = { since, confirm: 6200, confirmSlow: 1, confirmLast: 6200, confirmAt: at,
+    confirmPending: 0, gap: 6200, gapSlow: 1, gapLast: 6200, gapAt: at };
+  assert.deepEqual(entry.fixtureView(plan.run).gauges, settled);
+  // The counts are the one read left after a stop fences the home, so they carry the same record.
+  const counts = entry.fixtureCounts(plan.run);
+  assert.deepEqual([counts.sockets, counts.gauges, counts.outbound], [0, settled, { propsReads: 0, propsSends: 0 }]);
+  confirmed = Promise.resolve();
+  Date.now = clock;
+  // A home's calls to the props room are counted on their way out. Any other room is the binding's own.
+  const sent = { propsReads: 0, propsSends: 0 }, reached = [];
+  const binding = Entry.counted({ getByName: name => ({ propsUpdate: q => reached.push([name, q]) }),
+    idFromName(name) { return this.getByName && name; } }, sent);
+  binding.getByName("island-props").propsUpdate({ after: 0 });
+  binding.getByName("island-props").propsUpdate({ request: 1 });
+  binding.getByName("island:1").propsUpdate({});
+  assert.deepEqual([sent, reached.length, binding.idFromName("island:2"), snapshot.outbound],
+    [{ propsReads: 1, propsSends: 1 }, 3, "island:2", { propsReads: 0, propsSends: 0 }]);
   const wake = async () => { room = new CrowdRoom(ctx, env); await queue; };
   await wake();
   assert.equal((await room.fetch(new Request(origin + "/fixture", {
