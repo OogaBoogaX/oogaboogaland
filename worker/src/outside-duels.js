@@ -146,6 +146,9 @@ async function route(room, p, msg, at, ws, lease, fight, shot, swing, admitted) 
   if (!profile || !sees(room, p, id, profile.generation)) return "offline";
   const peer = room.players.has(id) ? room : room.env.ROOM.getByName("island:" + profile.home);
   const other = await peer.duelPose(id, p.id, lease.generation);
+  // These replies contain records only. Release each RPC wrapper even
+  // when the answer is stale or the caller has already timed out.
+  other?.[Symbol.dispose]?.();
   const current = duelPose(room, p.id, id, profile.generation);
   if (!other || other.generation !== profile.generation || !current || current.session !== lease.session ||
       current.generation !== lease.generation || p.ws !== ws) return "offline";
@@ -155,6 +158,7 @@ async function route(room, p, msg, at, ws, lease, fight, shot, swing, admitted) 
   actor.at = at;
   const result = await room.env.MOVEMENT_CONTROL.command({ op: "interaction", mode: "duel", frame: msg,
     actor, peer: other, duel: fight?.id, shot, swing, admitted: !!admitted });
+  result?.[Symbol.dispose]?.();
   if (!result?.ok) return result?.code || "offline";
   const [own, theirs] = result.frames;
   if (own.length) duelDelivery(room, actor, other, result.rev, own);

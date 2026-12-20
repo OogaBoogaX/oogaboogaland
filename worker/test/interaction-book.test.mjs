@@ -110,11 +110,14 @@ function arenaHost(t, authority = false) {
       latest = q;
       const result = host.command(q);
       if (lose) { lose = false; throw new Error("lost response"); }
+      if (q.mode === "duel" && result)
+        Object.defineProperty(result, Symbol.dispose, { value() { released.decision++; } });
       return result;
     } } };
   const wake = () => { host = interactionService(storage, directory, env); };
   wake();
   const rooms = new Map(), jobs = [];
+  const released = { pose: 0, decision: 0 };
   env.ROOM = { getByName: name => rooms.get(name) };
   const c = { ...a, id: 3, body: "viewer", session: "test-connection-3" };
   people.set(3, c);
@@ -127,7 +130,11 @@ function arenaHost(t, authority = false) {
       background(work) { jobs.push(work); },
       motion: { outsideProfiles: () => [a, b], assignment: s => people.get(s.id),
         sees: (s, id, generation) => people.get(id)?.generation === generation },
-      duelPose(...args) { return duelPose(this, ...args); },
+      duelPose(...args) {
+        const pose = duelPose(this, ...args);
+        if (pose) Object.defineProperty(pose, Symbol.dispose, { value() { released.pose++; } });
+        return pose;
+      },
       duelDelivery(...args) { return duelDelivery(this, ...args); },
       send(ws, m) { ws.push(m); }
     });
@@ -147,7 +154,7 @@ function arenaHost(t, authority = false) {
     else recoverInteractions(room, p, p);
     while (jobs.length) await jobs.shift();
   };
-  return { a, b, c, db, env, wake, invoke, advance(ms) { now += ms; }, lose() { lose = true; },
+  return { a, b, c, db, env, wake, invoke, released, advance(ms) { now += ms; }, lose() { lose = true; },
     replay: () => host.command(latest), sweep: () => host.sweep(now) };
 }
 
@@ -155,6 +162,8 @@ test("contract: outside authority ignores all hit claims and resolves the admitt
   const f = arenaHost(t, true), { a, b, invoke } = f;
   await invoke(a, { op: "challenge", to: b.id });
   await invoke(b, { op: "accept", to: a.id });
+  // regression: each cross-home action left two record-only RPC results to the garbage collector.
+  assert.deepEqual(f.released, { pose: 2, decision: 2 });
   f.advance(3000);
   a.yaw = -Math.PI / 2;
   await invoke(a, { op: "hit", kind: "head" });
