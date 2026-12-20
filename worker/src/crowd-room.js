@@ -162,7 +162,8 @@ export function limitedMotion(storage, service, limits, home) {
 }
 
 export class CrowdRoom extends Room {
-  #transition = false;
+  // Set while the latest lab crossing waits for its movement pass, the first to begin after it.
+  #settling = null;
   #since = Date.now();
   #alarms = 0;
   // The longest wait for storage.sync() since this object started: the writes then outstanding, the alarm
@@ -242,7 +243,12 @@ export class CrowdRoom extends Room {
     super.roomZoneChanged(p, from);
     if (from === p.zone) return;
     if (p.zone === "lab") p.visits = (p.visits || 0) + 1;
-    if (p.zone === "lab" || from === "lab") this.#transition = true;
+    if (this.motion && (p.zone === "lab" || from === "lab")) {
+      // The pass in flight may have begun before this crossing. The one behind it cannot have, and with
+      // none in flight this change starts its own before the turn ends.
+      const settling = this.#settling = Promise.resolve(this.motion.passing()).then(() => this.motion.passing());
+      this.background(settling.then(() => { if (this.#settling === settling) this.#settling = null; }));
+    }
   }
 
   liveFixture(p, at) {
@@ -417,17 +423,18 @@ export class CrowdRoom extends Room {
   fixtureView(run) {
     this.#inbound.fixtureView++;
     if (run !== this.run || this.fenced) return null;
-    if (this.motion && this.#transition) return this.#afterTransition(run);
+    if (this.#settling) return this.#afterTransition(run);
     return this.#snapshot(run, 0);
   }
 
   // The zone changes synchronously, the same change's movement admission or release does not.
   // Take one snapshot after that work within the original inspection deadline. Never re-read a
   // failed sample or initiate a pass. The snapshot still includes all failures and missing owners.
+  // Wait for that one pass, never for passes to stop: Room snapshots keep them chained for as long as
+  // players move. A crossing made during the wait has a later pass, and the snapshot follows it there.
   async #afterTransition(run) {
     const start = Date.now();
-    await this.motion.settled();
-    this.#transition = false;
+    while (this.#settling) await this.#settling;
     return this.#snapshot(run, Date.now() - start);
   }
 

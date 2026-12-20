@@ -1449,23 +1449,60 @@ test("contract: private generator sockets use real Room admission, body claims, 
   assert.equal(view.inbound.outsideEvents, 0);
   assert.ok(view.rows.slice(5).every(p => p.z === 4 && p.poses === 1));
   assert.doesNotMatch(JSON.stringify(view), /ticket|fixture-|login|lease/);
-  // A snapshot must not split the lab return from the admission it has already started.
+  // A snapshot must not split the lab return from the admission it has already started: it waits for the
+  // first pass to begin after the return. It never waits for passes to stop, which a busy home's do not.
   const traveller = room.players.get(2 ** 40);
   const priorMotion = room.motion;
-  let finishAdmission, owner = null;
-  const wait = new Promise(resolve => { finishAdmission = resolve; });
-  room.motion = { changed() {}, stats: () => ({}), assignment: () => owner, settled: () => wait };
+  let owner = null, flight = null, taken = false;
+  const begin = () => { let end; flight = new Promise(resolve => { end = resolve; }); return end; };
+  const turns = async () => { for (let i = 0; i < 20; i++) await null; };
+  room.motion = { changed() {}, stats: () => ({}), assignment: () => owner, passing: () => flight };
+  const early = begin();
   assert.ok(driver.send(0, '{"t":"zone","name":"lab"}'));
   assert.equal(traveller.zone, "lab");
   assert.ok(driver.send(0, '{"t":"zone","name":"outside"}'));
   const taking = room.fixtureView(plan.run);
+  taking.then(() => { taken = true; });
+  const admitting = begin();
+  early();
+  await turns();
+  assert.equal(taken, false, "the pass in flight may have begun before the return");
   owner = { owner: 1 };
-  finishAdmission();
+  const busy = begin();
+  admitting();
+  await turns();
+  assert.equal(taken, true, "later passes on a busy home cannot hold the snapshot");
   const returned = (await taking).rows.find(row => row.slot === 0);
   assert.equal(returned.movementOwner, 1);
   assert.equal(returned.lab, false);
   assert.equal(returned.visits, 1);
   assert.equal(traveller.ws.deserializeAttachment().visits, 1);
+  // A return made while a snapshot waits is admitted by a later pass, and the snapshot follows it there.
+  owner = null;
+  taken = false;
+  assert.ok(driver.send(0, '{"t":"zone","name":"lab"}'));
+  const again = room.fixtureView(plan.run);
+  again.then(() => { taken = true; });
+  const releasing = begin();
+  busy();
+  await turns();
+  assert.ok(driver.send(0, '{"t":"zone","name":"outside"}'));
+  const readmitting = begin();
+  releasing();
+  await turns();
+  assert.equal(taken, false);
+  owner = { owner: 1 };
+  readmitting();
+  const second = (await again).rows.find(row => row.slot === 0);
+  assert.deepEqual([second.movementOwner, second.lab, second.visits], [1, false, 2]);
+  // A failed alarm write at the end of a pass must reach the reader without an unhandled rejection.
+  const background = [], waitUntil = ctx.waitUntil;
+  ctx.waitUntil = task => background.push(task.catch(error => error));
+  flight = Promise.reject(new Error("Alarm write failed"));
+  assert.ok(driver.send(0, '{"t":"zone","name":"lab"}'));
+  await assert.rejects(room.fixtureView(plan.run), /Alarm write failed/);
+  assert.ok((await Promise.all(background)).some(error => error?.message === "Alarm write failed"));
+  ctx.waitUntil = waitUntil;
   room.motion = priorMotion;
   await wake();
   assert.equal(room.players.size, 10);
