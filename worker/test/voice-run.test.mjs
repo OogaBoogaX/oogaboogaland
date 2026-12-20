@@ -78,6 +78,28 @@ test("rule: Phase B rotates two sources and stops on a missing subscribed signal
   assert.equal(stopped, 1);
 });
 
+test("regression: a wrong Phase B signal fences the run and retains only an aggregate category", async () => {
+  for (const [labels, expected] of [[["near", "near"], "near"], [["publisher", "publisher"], "publisher"],
+    [["other", "near"], "mixed"], [["private", "private"], "other"]]) {
+    const plan = { run: "b".repeat(32), players: 4, publishers: 2, machines: 2, deadline: Date.now() + 60000 };
+    let fences = 0;
+    const s = voiceRun({ ...plan, environment: "crowd-staging", scenario: "phase-b",
+      controller: { command: () => ({ plan, monitor: { samples: 1 }, mediaScenario: "phase-b" }) },
+      inventory: { fence() { fences++; } } });
+    assert.ok(await s.begin((machine, slot) => ({ close() {}, subscribe: () => true, prime: () => true,
+      rtpBytes: () => 1, speak: () => true, sample(ids) {
+        const wrong = slot >= 2 ? 1 : 0;
+        return { expected: ids.length, matching: ids.length - wrong, missing: 0, received: slot < 2 ? 1 : 2,
+          wrong, wrongBand: labels[slot - 2], unexpected: 0, mutedOrAbsent: 0 };
+      } })));
+    await s.change();
+    assert.equal(await s.prime(), true);
+    await assert.rejects(s.sample());
+    assert.equal(fences, 1);
+    assert.equal(s.sampleFailure, "wrong-" + expected);
+  }
+});
+
 test("regression: Phase B cannot sample before every receiver has its first packet", async () => {
   const plan = { run: "b".repeat(32), players: 2, publishers: 2, machines: 1, deadline: Date.now() + 60000 };
   let samples = 0, fences = 0;

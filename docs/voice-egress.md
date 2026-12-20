@@ -148,6 +148,14 @@ identifiers. After ten minutes end the measurement and drain the controller.
 Use `stop()` on cancellation and verify the independent cleanup receipt in
 either case. None of this code runs in a player's page.
 
+For Phase B each synthetic marker sits halfway between its two accepted
+frequency bins. A wrong marker still ends the run immediately. The operator
+sees one aggregate category. `wrong-near` means the peak was one bin outside
+the accepted pair. `wrong-publisher` puts it in the other publisher's band, which
+alone cannot identify its source. `wrong-other` covers the remainder and
+`wrong-mixed` means the receivers saw different categories. No receiver,
+source number, frequency or level is recorded.
+
 ## Release gates
 
 Run the independent #1482 and #669 matrices with real encoded synthetic signals before activation. Verify first intelligible audio after unmute, low-volume starts, double talk, interruptions, speaking marks, levels, per-player controls, stage and table boundaries, repeated setup and teardown, and publication replacement on weak links. Include Safari, Chrome, phones, Bluetooth, device switches and battery and thermal measurements. Preserve continuous subscriptions if restoration or speaker indicators regress. Publisher suspension, distance-based prefetch, codec changes and a new transport are outside this experiment.
