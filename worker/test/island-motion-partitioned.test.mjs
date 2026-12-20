@@ -73,6 +73,42 @@ function home(t, ownerOf = () => 1) {
   };
 }
 
+test("regression: on a busy home a change is applied by the pass behind the one in flight, which passing() names while settled() waits for traffic to stop", async t => {
+  const h = home(t), first = await h.join(1);
+  const idle = () => new Promise(resolve => setImmediate(resolve));
+  // Hold every pick open, and tick as a Room snapshot does while each pass is in flight.
+  const open = [], pick = h.streams.pickHome;
+  h.streams.pickHome = (...args) => new Promise(resolve => open.push(() => resolve(pick(...args))));
+  first.poseSeq++;
+  h.motion.tick();
+  await idle();
+  assert.equal(open.length, 1);
+  const p = { id: 2, body: "fixture-2", zone: "outside", x: 0, y: 0, z: 0, yaw: 0, poseSeq: 1,
+    seat: { until: Date.now() + 45000 }, ws: {} };
+  h.room.players.set(2, p);
+  const applied = Promise.resolve(h.motion.passing()).then(() => h.motion.passing());
+  h.motion.changed(p);
+  let settled = false, done = false;
+  h.motion.settled().then(() => { settled = true; });
+  applied.then(() => { done = true; });
+  assert.equal(h.motion.assignment(p), null);
+  for (let i = 0; i < 2; i++) {
+    assert.equal(done, false);
+    h.motion.tick();
+    open.shift()();
+    await idle();
+  }
+  assert.equal(done, true);
+  assert.ok(h.motion.assignment(p));
+  assert.equal(settled, false);
+  assert.equal(open.length, 1);
+  open.shift()();
+  await idle();
+  assert.equal(settled, true);
+  assert.equal(h.motion.passing(), null);
+  assert.equal(h.motion.stats().failures, 0);
+});
+
 test("regression: a motion hint cannot carry its request chain back into movement or directory RPCs", async t => {
   const h = home(t), player = await h.join(1);
   const { AsyncLocalStorage } = await import("node:async_hooks");

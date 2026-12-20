@@ -480,6 +480,10 @@ export function islandMotion(room) {
       for (const e of entries.values()) if (e.notified) notified++;
       return { ...stats, tracked: entries.size, notified };
     },
-    async settled() { while (running) await running; }
+    async settled() { while (running) await running; },
+    // The pass in flight, or null. Room snapshots keep passes chained while players move, so settled() may
+    // not return on a busy home. A caller that needs only a change it has already made awaits this
+    // twice: the pass in flight may have begun before the change, the one chained behind it cannot have.
+    passing: () => running
   };
 }
