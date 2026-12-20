@@ -1449,6 +1449,24 @@ test("contract: private generator sockets use real Room admission, body claims, 
   assert.equal(view.inbound.outsideEvents, 0);
   assert.ok(view.rows.slice(5).every(p => p.z === 4 && p.poses === 1));
   assert.doesNotMatch(JSON.stringify(view), /ticket|fixture-|login|lease/);
+  // A snapshot must not split the lab return from the admission it has already started.
+  const traveller = room.players.get(2 ** 40);
+  const priorMotion = room.motion;
+  let finishAdmission, owner = null;
+  const wait = new Promise(resolve => { finishAdmission = resolve; });
+  room.motion = { changed() {}, stats: () => ({}), assignment: () => owner, settled: () => wait };
+  assert.ok(driver.send(0, '{"t":"zone","name":"lab"}'));
+  assert.equal(traveller.zone, "lab");
+  assert.ok(driver.send(0, '{"t":"zone","name":"outside"}'));
+  const taking = room.fixtureView(plan.run);
+  owner = { owner: 1 };
+  finishAdmission();
+  const returned = (await taking).rows.find(row => row.slot === 0);
+  assert.equal(returned.movementOwner, 1);
+  assert.equal(returned.lab, false);
+  assert.equal(returned.visits, 1);
+  assert.equal(traveller.ws.deserializeAttachment().visits, 1);
+  room.motion = priorMotion;
   await wake();
   assert.equal(room.players.size, 10);
   h.advance(10000);

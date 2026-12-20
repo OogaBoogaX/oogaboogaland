@@ -162,6 +162,7 @@ export function limitedMotion(storage, service, limits, home) {
 }
 
 export class CrowdRoom extends Room {
+  #transition = false;
   #since = Date.now();
   #alarms = 0;
   // The longest wait for storage.sync() since this object started: the writes then outstanding, the alarm
@@ -233,7 +234,15 @@ export class CrowdRoom extends Room {
   attachment(p) {
     // The layout reader requires an observed pose even for a quiet player.
     // Preserve the sequence alongside its saved coordinates through a wake.
-    return { ...super.attachment(p), fixtureUntil: p.fixtureUntil, fixtureSerial: p.fixtureSerial, poseSeq: p.poseSeq || 0 };
+    return { ...super.attachment(p), fixtureUntil: p.fixtureUntil, fixtureSerial: p.fixtureSerial,
+      poseSeq: p.poseSeq || 0, visits: p.visits || 0 };
+  }
+
+  roomZoneChanged(p, from) {
+    super.roomZoneChanged(p, from);
+    if (from === p.zone) return;
+    if (p.zone === "lab") p.visits = (p.visits || 0) + 1;
+    if (p.zone === "lab" || from === "lab") this.#transition = true;
   }
 
   liveFixture(p, at) {
@@ -408,14 +417,30 @@ export class CrowdRoom extends Room {
   fixtureView(run) {
     this.#inbound.fixtureView++;
     if (run !== this.run || this.fenced) return null;
+    if (this.motion && this.#transition) return this.#afterTransition(run);
+    return this.#snapshot(run, 0);
+  }
+
+  // The zone changes synchronously, the same change's movement admission or release does not.
+  // Take one snapshot after that work within the original inspection deadline. Never re-read a
+  // failed sample or initiate a pass. The snapshot still includes all failures and missing owners.
+  async #afterTransition(run) {
+    const start = Date.now();
+    await this.motion.settled();
+    this.#transition = false;
+    return this.#snapshot(run, Date.now() - start);
+  }
+
+  #snapshot(run, transitionMs) {
+    if (this.fenced) return null;
     const at = Date.now(), rows = [];
     for (const p of this.players.values()) {
       if (!this.liveFixture(p, at)) continue;
       rows.push({ slot: slotOf(p.id), movementOwner: this.motion?.assignment(p)?.owner ?? null, x: p.x, z: p.z, held: !!p.held, crossing: !!p.blendTo,
-        outside: p.zone === "outside", body: !!p.body, poses: p.poseSeq || 0 });
+        outside: p.zone === "outside", lab: p.zone === "lab", visits: p.visits || 0, body: !!p.body, poses: p.poseSeq || 0 });
     }
     return { run, at, owner: this.home, partitioned: !!this.motion, inspected: !!this.env.CROWD_INSPECTOR,
-      inbound: { ...this.#inbound },
+      transitionMs, inbound: { ...this.#inbound },
       callbacks: { motionReady: this.#motionReady, propsFrame: this.#propsFrame },
       motion: this.motion?.stats() ?? null, exhausted: this.motionLimit?.(),
       rejections: this.motionRejections?.(), movement: this.movementDiagnostics?.(), used: this.motionUsed?.(), rows };

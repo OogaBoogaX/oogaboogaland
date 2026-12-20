@@ -153,7 +153,15 @@ const base = { ...common, CROWD_CONTROLLER: control.CROWD_CONTROLLER, CROWD_RUN:
 const settings = { ...base, CROWD_ROOM_MODE: "partitioned", MOTION_CONTROL: new MotionControl({}, env), MOVEMENT_OWNER_LIMIT: "48" };
 if (job) settings.CROWD_MOTION_LIMITS = JSON.stringify(phaseLimits(job));
 if (job?.inspect) settings.CROWD_INSPECTOR = namespace(CrowdInspector, settings);
-const rooms = settings.CROWD_ROOMS = namespace(CrowdRoom, settings);
+// The runtime holds the first incoming upgrade until constructor restoration finishes.
+// Ticket redemption now runs before the join's own blockConcurrencyWhile.
+class LocalRoom extends CrowdRoom {
+  async fetch(request) {
+    await this.ctx.ready;
+    return super.fetch(request);
+  }
+}
+const rooms = settings.CROWD_ROOMS = namespace(LocalRoom, settings);
 // A real cross-Worker RPC wraps even a synchronous notification in a promise.
 env.ISLAND_ROOMS = { getByName: name => ({ motionReady: async epoch => rooms.getByName(name).motionReady(epoch) }) };
 for (const change of [{ ENVIRONMENT: "production" }, { ROOM: {} }, { DB: {} }, { CROWD_RUN: "" }])
@@ -176,16 +184,19 @@ try {
   let batch;
   for (let i = 0; i < (crossing ? 68 : gameplay ? 22 : 8); i++) {
     batch = await generator.pulse(run);
+    assert.ok(!batch?.failure, "Generator stopped at tick " + (i + 1) + " with " + batch?.failure);
     assert.equal(batch?.online, players, "All seats admitted");
     if (crossing && i === 27) {
-      const all = [...rooms.instances.values()].filter(r => r.socketHome).flatMap(r => r.fixtureView(run).rows);
-      assert.equal(all.filter(row => !row.outside).length, 5, "All five travellers reached the lab");
+      const visiting = await Promise.all([...rooms.instances.values()].filter(r => r.socketHome).map(r => r.fixtureView(run)));
+      const all = visiting.flatMap(view => view.rows);
+      assert.equal(all.filter(row => !row.outside).length, 5);
+      assert.equal(all.filter(row => row.lab && row.visits === 1).length, 5, "All five travellers reached the lab");
     }
     await wait(105);
   }
   if (gameplay) assert.ok(batch.attempts > 0);
   const homes = [...rooms.instances.values()].filter(r => r.socketHome);
-  const views = homes.map(r => r.fixtureView(run));
+  const views = await Promise.all(homes.map(r => r.fixtureView(run)));
   assert.ok(views.every(view => view.inspected === !!job?.inspect));
   const rows = views.flatMap(view => view.rows);
   if (!job) assert.ok(views.length > 1);
@@ -193,7 +204,10 @@ try {
   if (job?.layout === "two-homes") assert.equal(views.length, 2);
   assert.equal(rows.length, players);
   assert.ok(rows.every(row => row.poses > 1 && row.body && row.movementOwner));
-  if (crossing) assert.ok(rows.every(row => row.outside), "All travellers returned");
+  if (crossing) {
+    assert.ok(rows.every(row => row.outside), "All travellers returned");
+    assert.equal(rows.filter(row => row.visits === 1).length, 5);
+  }
   const owners = new Set(rows.map(r => r.movementOwner));
   if (!job) assert.ok(owners.size > 1);
   else assert.ok(owners.size >= Math.ceil(players / 32));
@@ -213,7 +227,7 @@ try {
     for (const room of homes) {
       const name = "island:" + room.home;
       await context(name).ready;
-      const fresh = rooms.getByName(name).fixtureView(run);
+      const fresh = await rooms.getByName(name).fixtureView(run);
       assert.equal(fresh.rows.length, room.players.size);
       assert.ok(fresh.rows.every(p => p.movementOwner && p.poses));
       assert.equal(fresh.motion.failures, 0);

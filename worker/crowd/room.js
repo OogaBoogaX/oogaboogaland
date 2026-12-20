@@ -109,11 +109,14 @@ export class CrowdRoom extends DurableObject {
       outbound: { ...this.#outbound } };
   }
   fixtureView(run) {
-    const now = this.#watch();
+    this.#watch();
     this.#events.rpc++;
     const view = this.#room.fixtureView(run);
+    return view instanceof Promise ? view.then(result => this.#measured(result)) : this.#measured(view);
+  }
+  #measured(view) {
     if (view) Object.assign(view.inbound, this.#events);
-    return view && Object.assign(view, this.#read(now));
+    return view && Object.assign(view, this.#read(Date.now()));
   }
   // A fenced home has no view left. Its counts still carry the gauges, for the read after a stop.
   fixtureCounts(run) {
