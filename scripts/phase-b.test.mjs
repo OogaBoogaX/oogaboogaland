@@ -106,6 +106,31 @@ test("regression: a slow media drain keeps generator pulses alive and cannot hid
   finish(true);
 });
 
+test("regression: a lab crossing accounts for every seat, every outdoor listener and repeated returns by all five", async () => {
+  const { crossingProof } = await import("./phase-b.mjs");
+  const row = (lab, trips, visitors = 5) => ({
+    players: 100, outside: 100 - lab, moving: 100 - lab, notified: 100 - lab, tracked: 100 - lab,
+    assigned: 100 - lab, lab, trips, visitors, minTrips: Math.floor(trips / visitors), maxTrips: Math.ceil(trips / visitors)
+  });
+  const proof = crossingProof(100);
+  proof.observe(row(5, 0));
+  proof.observe({ ...row(0, 5), assigned: 97 }); // Directory read landed partway through the returns.
+  assert.throws(() => proof.finish(), /Repeated/);
+  proof.observe(row(5, 5));
+  proof.observe(row(0, 10));
+  proof.finish();
+  const one = crossingProof(100);
+  one.observe(row(1, 0, 1));
+  one.observe(row(0, 10, 1));
+  assert.throws(() => one.finish(), /Repeated/);
+  for (const bad of [{ notified: 94 }, { tracked: 96 }, { players: 99 }, { moving: 94 },
+    { lab: 4 }, { assigned: 94 }, { assigned: 96 }, { visitors: 6 }, { trips: 0 }]) {
+    const drill = crossingProof(100);
+    drill.observe(row(5, 5));
+    assert.throws(() => drill.observe({ ...row(5, 5), ...bad }), /Crossing/);
+  }
+});
+
 test("regression: a lost generator names its machine and a fixed code and cannot pass for a clean drain", async () => {
   const { generatorStatus } = await import("./phase-b.mjs");
   const run = "a".repeat(32);
@@ -273,7 +298,7 @@ test("contract: only the correct private key can operate its assigned lane", asy
   let exhausted, early = 1, broken = false, missing = false, uncounted = false, unviewed = false, blind = false;
   env.ROOMS = { getByName: name => ({ fixtureView(run) {
     const owner = Number(name.split(":")[1]);
-    return { run, owner, at: Date.now(), partitioned: !broken, inspected: false,
+    return { run, owner, at: Date.now(), partitioned: !broken, inspected: false, transitionMs: 7,
       inbound: { ...inbound, extra: "private" },
       gauges: { ...gauges, extra: "private" }, outbound: { ...outbound, extra: "private" },
       callbacks: blind ? undefined : { motionReady: owner - 1, propsFrame: 2 - owner, extra: "private" },
@@ -284,13 +309,15 @@ test("contract: only the correct private key can operate its assigned lane", asy
       exhausted, motion: { failures: 1, tracked: 1, notified: 1, served: 4, since: 20 + owner,
         inputHedges: uncounted ? undefined : owner, viewHedges: unviewed ? undefined : owner + 2,
         firstStage: "input", firstReason: "timeout", firstAt: owner === early ? 30 : 40, failureStage: owner === 1 ? "renew" : "view" },
-      rows: [{ slot: owner - 1, outside: true, movementOwner: owner === 1 ? 1 : null, poses: 4 + owner }] };
+      rows: [{ slot: owner - 1, outside: owner === 1, lab: owner === 2, visits: owner, body: true,
+        movementOwner: owner === 1 ? 1 : null, poses: 4 + owner }] };
   } }) };
   const inspect = () => controls.fetch(new Request("https://private.invalid/protocol", { method: "POST",
     headers: { authorization: "Bearer " + reader, "content-type": "application/json" },
     body: JSON.stringify({ run: protocol, op: "inspect" }) }), env);
   const { counters } = (await (await inspect()).json()).result;
   assert.deepEqual([counters.assigned, counters.tracked, counters.owners, counters.stage], [2, 2, 1, "mixed"]);
+  assert.deepEqual([counters.lab, counters.visitors, counters.trips, counters.minTrips, counters.maxTrips], [1, 2, 2, 1, 1]);
   assert.deepEqual(calls, ["status", "start", "status"]);
   assert.deepEqual(counters.faults[0], { home: 1, firstStage: "input", firstReason: "timeout", firstAt: 30, latest: "renew", count: 1,
     since: 21, rejections: { count: 1, recent: [], first: { method: "input", source: "reply", at: 29, name: "Error", message: "rpc canceled",

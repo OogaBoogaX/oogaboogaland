@@ -109,6 +109,7 @@ async function placement(env, run, trace) {
     }
   }));
   const slots = new Set(), owners = new Set(), faults = [], used = [];
+  let lab = 0, visitors = 0, trips = 0, minTrips = Infinity, maxTrips = 0, transitionMs = 0;
   let failures = 0, excess = 0, outside = 0, moving = 0, duplicates = 0, inspected = 0, inner = 0, outer = 0, poses = 0, hedges = 0, viewHedges = 0;
   for (const [i, view] of rows.entries()) {
     const { home, seats } = active[i];
@@ -117,6 +118,8 @@ async function placement(env, run, trace) {
         view.rows.length !== seats || seats > 32 || typeof view.inspected !== "boolean")
       throw new Error("Incomplete home");
     if (!count(view.used?.batches) || !count(view.used?.picks)) throw new Error("Missing motion usage");
+    if (!count(view.transitionMs)) throw new Error("Incomplete home");
+    transitionMs = Math.max(transitionMs, view.transitionMs);
     const inbound = counters(view.inbound, arrivals), gauges = counters(view.gauges, gaugeKeys);
     const outbound = counters(view.outbound, propsKeys);
     const { motionReady, propsFrame } = view.callbacks || {};
@@ -156,6 +159,16 @@ async function placement(env, run, trace) {
       if (slots.has(row.slot)) duplicates++;
       slots.add(row.slot);
       poses += row.poses;
+      if (typeof row.lab !== "boolean" || row.lab === row.outside || !count(row.visits) ||
+          row.lab && (!row.visits || !row.body || !row.poses || row.movementOwner !== null)) throw new Error("Bad seat");
+      if (row.lab) lab++;
+      if (row.visits) {
+        const complete = row.visits - Number(row.lab);
+        visitors++;
+        trips += complete;
+        minTrips = Math.min(minTrips, complete);
+        maxTrips = Math.max(maxTrips, complete);
+      }
       if (!row.outside) continue;
       outside++;
       if (row.movementOwner !== null) {
@@ -184,6 +197,7 @@ async function placement(env, run, trace) {
     else renewal = { invalid: true };
   }
   return { players: slots.size, homes: active.length, owners: owners.size, inspect: inspected > 0,
+    lab, visitors, trips, minTrips: visitors ? minTrips : 0, maxTrips, transitionMs,
     outside, moving, inner, outer, duplicates, excess, assigned, tracked, stage, failures, faults, hedges, viewHedges, repairs: movement.balancing.repairs,
     used, notified, served, poses, homeStarted, directoryStarted: health.since, directorySlowest: health.slowest,
     renewal, directoryCaught: count(health.caught) ? health.caught : null, directoryFaults: health.schedule + health.effects + health.alarms };

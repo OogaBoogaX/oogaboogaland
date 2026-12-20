@@ -213,6 +213,31 @@ export function motionAllowance(limits) {
   };
 }
 
+// Only outdoor seats subscribe to outdoor movement. The directory is read before the homes.
+// Its active count must be reachable from the previous snapshot by the recorded departures
+// and returns. The homes themselves must account for every seat at the instant of their read.
+export function crossingProof(players) {
+  let prior, start, repeated = false;
+  return {
+    observe(p) {
+      const { lab, visitors, trips, minTrips, maxTrips, outside, assigned } = p;
+      requireProof([lab, visitors, trips, minTrips, maxTrips, outside, assigned].every(n => Number.isSafeInteger(n) && n >= 0) &&
+        p.players === players && lab + outside === players && lab <= visitors && visitors <= 5 &&
+        p.moving === outside && p.tracked === outside && p.notified === outside &&
+        minTrips <= maxTrips && minTrips * visitors <= trips && trips <= maxTrips * visitors &&
+        assigned >= players - visitors && assigned <= players, "Crossing membership");
+      if (prior) {
+        const returns = trips - prior.trips, departures = returns + lab - prior.lab;
+        requireProof(returns >= 0 && departures >= 0 && visitors >= prior.visitors && maxTrips >= prior.maxTrips &&
+          assigned >= prior.outside - departures && assigned <= prior.outside + returns, "Crossing directory");
+      } else start = maxTrips;
+      if (visitors === 5 && minTrips >= start + 2) repeated = true;
+      prior = p;
+    },
+    finish() { requireProof(repeated, "Repeated lab returns missing"); }
+  };
+}
+
 export function holdDeadline(start, duration, deadline) {
   // Keep the controller's ten-second drain margin and room for a last
   // five-second observation plus ten seconds for the generator drain.
@@ -350,6 +375,7 @@ export async function runCase(id, file, host) {
       await audio("rotate");
       let changed = Date.now();
       const approach = changed + 30000;
+      const proof = phase === "cross" ? crossingProof(spec.players) : null;
       let until, crossed = false, returned = false, reached = false;
       do {
         const due = samples ? at + 2000 : firstDue;
@@ -363,6 +389,7 @@ export async function runCase(id, file, host) {
           requireProof(Date.now() < approach, "Layout never reached");
           reached = placement?.ready === true || !budget.prepaid && samples > 0;
         }
+        if (reached) proof?.observe(placement);
         if (until && phase === "cross") {
           if (placement.outside < spec.players) crossed = true;
           else if (crossed && placement.outside === spec.players) returned = true;
@@ -385,6 +412,7 @@ export async function runCase(id, file, host) {
         changed = Date.now();
       } while (!until || Date.now() < until);
       requireProof(phase !== "cross" || returned, "Missing outbound or return crossing");
+      proof?.finish();
       requireProof(heard > 0 && quiet > 0, "No audible or quiet interval");
     };
     await Promise.race([hold(), fail]);
