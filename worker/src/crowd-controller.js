@@ -79,6 +79,16 @@ async function armHeartbeat(guard, s, issued, renew) {
   return true;
 }
 
+// A private cost sample can arrive just ahead of the receiving object's clock.
+// Wait once inside the existing delivery deadline. Keep the original timestamp
+// and check expiry, freshness and ordering against the clock after the wait.
+async function costClock(at) {
+  const now = Date.now();
+  if (!Number.isSafeInteger(at) || at <= now || at > now + 100) return now;
+  await new Promise(resolve => setTimeout(resolve, at - now));
+  return Date.now();
+}
+
 export class CrowdGuard extends DurableObject {
   admission(run, challenge) { return admission(this.ctx, this.env, WATCH, WATCH, run, challenge); }
 
@@ -144,7 +154,7 @@ export class CrowdGuard extends DurableObject {
 
   cost(run, at, spent, tail) {
     return this.ctx.blockConcurrencyWhile(async () => {
-      const storage = this.ctx.storage, s = await storage.get(WATCH), now = Date.now();
+      const storage = this.ctx.storage, s = await storage.get(WATCH), now = await costClock(at);
       if (!isolated(this.env) || this.ctx.id.name !== WATCH || !s || s.run !== run || s.attempts ||
           now >= s.until || !Number.isSafeInteger(at) || at > now || at <= s.lastCostMs ||
           !Number.isSafeInteger(spent) || spent < 0 || !Number.isSafeInteger(tail) || tail < 0) return false;
@@ -351,7 +361,7 @@ export class CrowdController extends DurableObject {
     return this.ctx.blockConcurrencyWhile(async () => {
       const storage = this.ctx.storage, g = grant(this.env);
       let s = await storage.get(KEY);
-      const now = Date.now(), alarm = !action && !request;
+      const now = action === "observe" ? await costClock(request?.at) : Date.now(), alarm = !action && !request;
       if (this.ctx.id.name !== NAME) return null;
       if (s) {
         expire(s, now);

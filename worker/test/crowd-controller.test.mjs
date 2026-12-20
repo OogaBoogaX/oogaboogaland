@@ -575,6 +575,58 @@ test("contract: budget alerts are guard-owned and persist after controller and g
   assert.equal((await h.alerts(plan.run)).cleanupPending, false);
 });
 
+test("regression: one early cost packet waits for both clocks without changing its time or being redelivered", async t => {
+  const h = host(t);
+  await h.post("start");
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const guard = h.env.CROWD_GUARD.getByName("guard"), cost = guard.cost.bind(guard);
+  let writes = 0;
+  guard.cost = (...args) => {
+    writes++;
+    h.advance(-3);
+    return cost(...args);
+  };
+  const tick = async ms => {
+    h.advance(ms);
+    t.mock.timers.tick(ms);
+    await new Promise(resolve => setImmediate(resolve));
+  };
+  h.advance(2000);
+  const at = Date.now() + 5;
+  const pending = h.observe({ at, spentMicros: 10, tailMicros: 4 });
+  await tick(0);
+  assert.equal(writes, 0);
+  assert.equal(h.stored().monitor.samples, 1);
+  await tick(5);
+  assert.equal(writes, 1);
+  assert.equal(h.guardState().lastCostMs, plan.opens);
+  await tick(3);
+  assert.equal(await pending, true);
+  h.wake();
+  assert.equal(h.stored().monitor.at, at);
+  assert.equal(h.stored().monitor.samples, 2);
+  assert.equal(h.guardState().lastCostMs, at);
+  assert.equal(h.guardState().lastCostRecordedMs, at);
+  assert.equal(await h.observe({ at }), false);
+  assert.equal(writes, 1);
+});
+
+test("rule: an early reading cannot cross the previous cost deadline or revive an expired guard", async t => {
+  const h = host(t);
+  await h.post("start");
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  assert.equal(await h.observe({ at: Date.now() + 101 }), false);
+  h.advance(14999);
+  const pending = h.observe({ at: Date.now() + 1, spentMicros: 1 });
+  await new Promise(resolve => setImmediate(resolve));
+  h.advance(1);
+  t.mock.timers.tick(1);
+  assert.equal(await pending, false);
+  assert.equal(h.stored().reason, "meter-lost");
+  assert.equal(h.guardState().lastCostMs, plan.opens);
+  assert.equal(await h.env.CROWD_GUARD.getByName("guard").cost(plan.run, Date.now(), 1, 0), false);
+});
+
 test("regression: a committed cost reading can be confirmed while its only write reply is in flight", async t => {
   const h = host(t);
   await h.post("start");
