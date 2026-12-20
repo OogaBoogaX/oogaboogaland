@@ -94,7 +94,7 @@ export const readinessOps = {
 };
 
 // Hosted chats (docs/ooga-chat-hosts.md): the list for any signed-in principal, and starting one for a GitHub account the
-// directory verifies as an active organization member. Keep ban and identity checks independent.
+// directory finds on the hosting allowlist. Keep ban and identity checks independent.
 export const chatOps = ({ contributorForEnv: lookup }) => ({
   chats: { run: async (env, envelope) => {
     if (!bridgeFeatures(env).chats || !env.CHATS) throw new BridgeRefusal("unavailable", true);

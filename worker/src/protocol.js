@@ -15,6 +15,8 @@ import "../../src/js/poker-slot-floor.js";
 export const pokerSlotFloor=globalThis.BL.pokerSlotFloor;
 import "../../src/js/poker-treasury-layout.js";
 export const TREASURY=globalThis.BL.pokerTreasuryLayout;
+import "../../src/js/broadcast-wire.js";
+export const broadcastWire = globalThis.BL.broadcastWire;
 import "../../src/js/hockey-wire.js";
 export const HOCKEY = globalThis.BL.hockeyWire;
 export { block } from "./block.js";
@@ -174,7 +176,7 @@ import "../../src/js/reaction-policy.js";
 // storage: a room that sleeps, restarts or is redeployed has forgotten them) and hands them to each socket
 // that joins. A line is CHAT_MAX UTF-16 units at most under the shared chat policy. A chat frame gets its own size
 // limit: one that starts with CHAT_PREFIX, as the page sends it, may run to CHAT_FRAME_MAX and is ignored past
-// it, so a long line is dropped rather than closing the socket; every other frame keeps MESSAGE_MAX.
+// it, so a long line is dropped rather than closing the socket. Only a validated camera suffix may extend a pose.
 // Private (#188): two players agree to talk (an invite, then its accept) and the room relays each `data` frame from
 // one to the other while both still hold the conversation, answering `ok` once it went. A frame is base64 the room
 // cannot read, sealed and opened with a one-time pad the two swapped outside Ooga (src/js/one-time-pad.js); it is
@@ -208,6 +210,9 @@ export const MAX_PLAYERS = 32;
 // a column and 22 m across, so from anywhere at most two are in reach, and a third covers a blackjack table beside them.
 export const POKER_NEAR_MAX = 3;
 export const MESSAGE_MAX = 256;
+// A loaded avatar can use the full pose budget. Only allow the exact additional
+// bounded camera array, never spare padding, a repeated type or another payload.
+const CAMERA_MAX = 84, POSE_PREFIX = '{"t":"pose",';
 // The sweep only catches half-open sockets (a clean disconnect closes at once), and every alarm wakes the
 // room, so it runs once a minute; three missed 10 s pings make a socket stale.
 export const STALE_MS = 90000;
@@ -418,7 +423,10 @@ const validHammock = r => r[1] >= 1 && r[1] <= 3 && r[2] >= 0 && r[2] <= 255
 /** A parsed client message, `null` for one to ignore, or `false` for one that should close the socket. */
 export const parseClientMessage = (text) => {
   if (typeof text !== "string") return false;
-  if (text.length > MESSAGE_MAX) {
+  const extendedPose = text.length > MESSAGE_MAX && text.startsWith(POSE_PREFIX);
+  if (extendedPose) {
+    if (text.length > MESSAGE_MAX + CAMERA_MAX) return false;
+  } else if (text.length > MESSAGE_MAX) {
     if (!text.startsWith(CHAT_PREFIX) && !text.startsWith(PM_PREFIX)) return false;
     if (text.length > CHAT_FRAME_MAX) return null;
   }
@@ -429,8 +437,11 @@ export const parseClientMessage = (text) => {
     return false;
   }
   if (!msg || typeof msg !== "object" || Array.isArray(msg)) return false;
-  // Only chat and private frames earn the longer frame: a repeated key could make a prefixed frame parse as anything.
-  if (text.length > MESSAGE_MAX && msg.t !== "chat" && msg.t !== "pm") return false;
+  if (extendedPose) {
+    if (msg.t !== "pose" || !broadcastWire.valid(msg.bc)) return false;
+    const suffix = ',"bc":[' + msg.bc.join(",") + ']}';
+    if (!text.endsWith(suffix) || text.length - suffix.length + 1 > MESSAGE_MAX) return false;
+  } else if (text.length > MESSAGE_MAX && msg.t !== "chat" && msg.t !== "pm") return false;
   if (msg.t === "cabinet") {
     const seat = CABINETS.get(msg.id);
     if (!seat || (msg.op !== "take" && msg.op !== "leave") || !Number.isSafeInteger(msg.q) || msg.q <= 0) return null;
@@ -509,6 +520,7 @@ export const parseClientMessage = (text) => {
       if (!Number.isInteger(msg.sg) || msg.sg < 0 || msg.sg > 255) return null;
       if (msg.sg) pose.sg = msg.sg;
     }
+    if (broadcastWire.valid(msg.bc)) pose.bc = msg.bc;
     return pose;
   }
   if (msg.t === "body") {

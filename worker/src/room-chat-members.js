@@ -82,6 +82,7 @@ export const chatMembersRoom = {
       const kept = raw[1], named = Array.isArray(kept.members) ? kept.members : null;
       const e = named ? entry(kept.title, named.filter((m) => m && m.role === "speaker").length, named.filter((m) => m && m.role !== "speaker").length + count(kept.more), [])
         : entry(kept.title, kept.speakers, kept.listeners, kept.ids, kept.people);
+      if (e && typeof kept.publisher === "string" && /^gh:[1-9][0-9]{0,15}$/.test(kept.publisher)) e.publisher = kept.publisher;
       if (e) room.chatRosters.set(raw[0], e);
     }
     // Not worked out here: the woken Room's players come back after this, so the next change works it out afresh and
@@ -91,10 +92,12 @@ export const chatMembersRoom = {
   },
   keep(room) { room.later(room.ctx.storage.put("chatMembers", [...room.chatRosters])); },
   /** A chat's word: its title and counts now, replacing what was kept; nobody in it drops it. Every page hears a change. */
-  update(room, chat, title, speakers, listeners, ids, people = []) {
+  update(room, chat, title, speakers, listeners, ids, people = [], publisher = null) {
     if (typeof chat !== "string" || !CHAT.test(chat)) return { ok: false };
     if (!room.chatRosters) room.chatRosters = new Map();
     const e = on(room) ? entry(title, speakers, listeners, ids, people) : null;
+    // Internal only. Never expose the account id in a roster message.
+    if (e && typeof publisher === "string" && /^gh:[1-9][0-9]{0,15}$/.test(publisher)) e.publisher = publisher;
     const before = room.chatRosters.get(chat);
     if (!e && !before) return { ok: true };
     if (e && !before && room.chatRosters.size >= CHATS_KEPT) return { ok: true };

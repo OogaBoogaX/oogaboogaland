@@ -140,7 +140,10 @@
   const start = (body) => transport() ? transport().startChat(boot(), body) : Promise.resolve({});
   const preview = (id) => transport() ? transport().chatPreview(boot(), id) : Promise.resolve({});
   const request = (type, fields = {}) => room && feed ? feed.request(type, fields) : 0;
-  const setStatus = (next) => { status = next; controller().status(next); emit(); };
+  const setStatus = (next) => {
+    if (status === "live" && next !== "live" && room?.zone === "live") BL.gameplayCapture.pause();
+    status = next; controller().status(next); emit();
+  };
   // What the chat says, as Ooga Chat's app hears it (ooga-chat-app.js): the visitor's standing, notices and answers to
   // the chat views, a host's mute on the microphone here, and the roster's snapshots and deltas.
   const message = (chat) => (msg) => {

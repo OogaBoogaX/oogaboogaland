@@ -340,3 +340,96 @@ test("equipment Room: what a player wears besides the hat reaches visible peers,
   assert.deepEqual(plain(h.room.players.get(1).equipment.selection), hat());
   assert.deepEqual(h.errors, []);
 });
+
+test("equipment Room: one pet trip survives wake and only a visitor inside a claimed bedroom sees the resting pet", async t => {
+  const h = await host(t);
+  for (const file of ["0022_character_repos.sql", "0028_open_joining.sql", "0033_main_room_claims.sql", "0034_main_room_holds.sql"])
+    h.db.sql.exec(readFileSync(new URL(`../migrations/${file}`, import.meta.url), "utf8"));
+  h.env.CHARACTER_REPOS = "1";
+  const a = (await h.join()).ws, b = (await h.join(2)).ws, c = (await h.join(3)).ws;
+  const home = ws => frames(ws).filter(m => m.kind === "home");
+  const visit = (ws, id) => {
+    h.room.players.get(id).body = "owner" + id;
+    h.send(ws, { t: "zone", name: "hq-basement" });
+    h.send(ws, { t: "pose", x: 6.837, y: -23.5, z: -19.856, yaw: 0 });
+  };
+  visit(b, 2);
+  const pet = { item: "custom", version: null, species: "crocodile", size: 100 };
+  assert.equal((await h.save(1, { revision: 0, wardrobe: { pet } })).status, 200);
+  const first = await h.save(1, { revision: 1, away: true });
+  assert.equal(first.equipment.trip, 2);
+  assert.deepEqual(first.equipment.wardrobe.pet, pet);
+  assert.equal(home(b).length, 0, "no room yet");
+  assert.equal((await h.save(1, { revision: 1, away: false })).status, 409);
+  assert.equal((await h.save(2, { revision: 0, away: false, id: 1 })).status, 400);
+  assert.equal((await h.save(1, { revision: 2, away: false })).equipment.trip, -3);
+  h.db.sql.exec("INSERT INTO character_repos(player_id,repo_id) VALUES(1,11); INSERT INTO main_room_claims(room_key,player_id,repo_id) VALUES('B1-10',1,11)");
+  await h.save(1, { revision: 3, away: true });
+  assert.equal(home(b).length, 1);
+  assert.equal(home(b)[0].move, 4);
+  assert.ok(!frames(b).some(m => m.id === 1 && m.move), "the bedroom never replays a surface glyph");
+  assert.equal(frames(c).filter(m => m.id === 1 && m.move === 4).length, 1);
+  assert.deepEqual(home(b)[0].home.pet, pet);
+  assert.equal(home(a).length + home(c).length, 0);
+  assert.ok(!JSON.stringify(frames(c)).includes("B1-10"));
+  assert.equal(frames(c).filter(m => m.id === 1).at(-1).trip, 4, "the observer at the owner sees only the follower leave");
+  const roster = ws => frames(ws).filter(m => m.kind === "roster").at(-1);
+  assert.deepEqual(plain(roster(c)), { t: "equipment", kind: "roster", away: ["owner1"] });
+  h.send(b, { t: "zone", name: "outside" });
+  assert.equal(home(b).at(-1).home, null);
+  h.send(b, { t: "zone", name: "hq-basement" });
+  assert.equal(home(b).at(-1).home, null, "the last zone’s position cannot admit a visitor");
+  visit(b, 2);
+  assert.equal(home(b).at(-1).move, 0);
+  visit(a, 1);
+  assert.equal(home(a).at(-1).move, 0, "entry is settled");
+  await h.save(1, { revision: 4, selection: hat() });
+  assert.equal(home(b).at(-1).move, 0);
+  assert.equal(home(b).at(-1).home.trip, 4);
+  h.room.savePoses();
+  const arrivals = home(b).length;
+  await h.wake();
+  assert.equal(h.room.players.get(1).equipment.trip, 4);
+  assert.equal(home(b).length, arrivals + 1);
+  assert.equal(home(b).at(-1).move, 0);
+  assert.equal(home(b).at(-1).home.trip, 4);
+  // Neither stationary visitor sends another pose between hibernation and recall.
+  const recall = await h.save(1, { revision: 5, away: false });
+  assert.equal(recall.equipment.trip, -6);
+  assert.deepEqual(recall.equipment.wardrobe.pet, pet);
+  for (const ws of [a, b]) {
+    assert.equal(home(ws).filter(m => m.move === -6).length, 1);
+    assert.equal(home(ws).at(-1).home, null);
+  }
+  assert.deepEqual(plain(roster(c).away), []);
+  await h.save(1, { revision: 6, away: true });
+  h.db.sql.exec("DELETE FROM main_room_claims");
+  await equipmentRoom.refreshAll(h.room);
+  assert.equal(home(b).at(-1).home, null);
+  assert.equal(h.room.players.get(1).equipment.trip, 7);
+  h.room.evict(h.room.players.get(1), "revoked");
+  c.sent.length = 0;
+  await h.wake();
+  assert.deepEqual(plain(roster(c).away), ["owner1"], "a disconnected owner without a claim still has no follower");
+  assert.deepEqual(h.errors, []);
+});
+
+test("equipment Room: committed trips reach the aquarium socket and only its current suite once", async t => {
+  const h = await host(t);
+  const a = (await h.join()).ws, b = (await h.join(2)).ws, c = (await h.join(3)).ws;
+  h.room.aquarium = true;
+  for (const p of h.room.players.values()) p.zone = "emberden-aquarium";
+  h.room.players.get(3).suite = { index: 2, generation: 1 };
+  const island = { env: h.env, players: new Map(), equipmentCharacter: login => login };
+  for (const revision of [0, 1]) {
+    const answer = await equipmentRoom.request(island, 1, h.accounts[0].session.token_hash, { revision, away: !revision });
+    const trip = revision ? -2 : 1;
+    assert.equal(answer.equipment.trip, trip);
+    if (revision) await equipmentRoom.refreshAll(h.room, true);
+    await h.room.petTrip(1, trip);
+    await h.room.petTrip(1, trip);
+    for (const ws of [a, b]) assert.equal(frames(ws).filter(m => m.move === trip && m.trip === trip).length, 1);
+    assert.ok(!frames(c).some(m => m.trip));
+  }
+  assert.deepEqual(h.errors, []);
+});

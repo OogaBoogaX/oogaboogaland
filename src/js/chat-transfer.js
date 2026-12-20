@@ -45,7 +45,7 @@
   };
 
   const destination = (calls, origin, tab) => {
-    let invited = null, joined = null, checking = false, ready = false, card = null, done = false;
+    let invited = null, joined = null, checking = false, ready = false, card = null, previous = null, done = false;
     const until = setTimeout(() => finish(false), TIMEOUT);
     const finish = (ok) => {
       if (done) return;
@@ -54,9 +54,15 @@
       off();
       window.removeEventListener("message", receive);
       window.removeEventListener("pagehide", cancel);
+      const restore = card && (card.node.contains(document.activeElement) || document.activeElement === document.body);
       card?.node.remove();
       if (!ok && joined && calls.room === joined) calls.leave();
       if (joined) calls.media.holdPlayback(false);
+      if (restore) {
+        const target = previous !== document.body && previous?.isConnected && previous.getClientRects().length
+          ? previous : document.querySelector(ok ? "#cloud-panel .hc-room-back" : "#cloud-panel .hc-chats-head .foot-primary");
+        target?.focus({ preventScroll: true });
+      }
       if (!ok && !tab.closed) send(tab, origin, "cancel", invited?.room);
     };
     const cancel = () => finish(false);
@@ -79,9 +85,14 @@
           card = BL.voiceHandoff.build({ onSwitch: move, onDismiss: cancel });
           card.node.querySelector(".voice-handoff-title").textContent = "Move audio here?";
           card.node.querySelector(".voice-handoff-body").textContent = "Ooga Chat will keep playing in the other tab until you move.";
-          card.node.querySelector(".foot-primary").textContent = "Move audio here";
+          const take = card.node.querySelector(".foot-primary");
+          take.textContent = "Move audio here";
+          card.node.classList.add("hc-transfer");
+          card.node.setAttribute("data-own-escape", "");
+          previous = document.activeElement;
           document.body.append(card.node);
           card.open();
+          take.focus({ preventScroll: true });
         }
         return;
       }

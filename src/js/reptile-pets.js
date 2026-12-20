@@ -715,14 +715,14 @@
     node.scale.x = node.scale.y = node.scale.z = dragon ? .18 : 1;
     return node;
   };
-  // Four short jets against the flanks, inside the fore and hind legs. Build upright from
+  // One or two pairs of jets inside the fore and hind legs. Build upright from
   // the nozzle plane, then seat the harness in the same frame as the pet's usual pack.
-  const crocJets = BL.models.cached(() => {
+  const harness = along => {
     const { bevelBox, box, characterGeometry, lathe, merge, moved, turnedX } = BL.models;
-    const side = 0.316, along = 0.16, drop = 0.205, centre = 0.247;
+    const side = 0.316, drop = 0.205, centre = along ? 0.247 : 0;
     const steel = "#aab4ba", dark = "#303944", red = "#cc5029";
     const parts = [], flames = [];
-    for (const z of [-along, along]) {
+    for (const z of along ? [-along, along] : [0]) {
       // One continuous strap through the collars, higher over the scutes than under the belly.
       const strap = lathe({ segments: 24, color: dark,
         profile: [[0.269, -0.026], [0.296, -0.026], [0.296, 0.026], [0.269, 0.026], [0.269, -0.026]] });
@@ -747,6 +747,8 @@
     const flame = characterGeometry(merge(...flames));
     flame.castShadow = false;
     return { pack, flame, side, along, centre, drop };
-  });
-  BL.reptilePets = { create, crocJets };
+  };
+  const crocJets = BL.models.cached(() => harness(.16));
+  const waistJets = BL.models.cached(() => harness(0));
+  BL.reptilePets = { create, crocJets, waistJets };
 })();

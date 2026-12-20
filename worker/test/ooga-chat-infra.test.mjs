@@ -213,7 +213,13 @@ test("the configs keep staging and production apart, and the edge apart from the
     // Each environment turns its switches on in the runbook's order, and only known ones.
     for (const flag of chat.vars.FEATURES.split(",").filter(Boolean)) assert.ok(["github", "x", "listen", "speak", "feed", "commons", "cloud", "chats"].includes(flag), `${env} ${flag}`);
     for (const flag of isle.vars.OOGA_CHAT_FEATURES.split(",").filter(Boolean)) assert.ok(["bridge", "outdoor", "cloud", "commons", "commons-send", "chats"].includes(flag), `${env} ${flag}`);
-    for (const path of ["/api/*", "/auth/*", "/donations/*"]) assert.ok(chat.assets.run_worker_first.includes(path), path);
+    // Regression: testing route() alone missed the asset layer answering shared links with 404.html.
+    const [all, ...assets] = chat.assets.run_worker_first;
+    assert.equal(all, "/*", "the Worker receives root room codes and all service paths before the static 404");
+    for (const path of ["!/", "!/js/*", "!/css/*", "!/art/*", "!/icons/*", "!/sw.js"]) assert.ok(assets.includes(path), path);
+    for (const path of assets) {
+      assert.match(path, /^!\/(?:|(?:js|css|art|icons)\/\*|[\w-]+\.[\w-]+)$/, "only static assets can bypass the Worker");
+    }
     const obl = chat.services.find((s) => s.binding === "OBL"), pay = chat.services.find((s) => s.binding === "DONATIONS");
     assert.deepEqual(obl, { binding: "OBL", service: isle.name, entrypoint: "ChatBridge" });
     assert.deepEqual(pay, isle.services.find((s) => s.binding === "DONATIONS"), "the same payment service the island uses");
@@ -237,10 +243,11 @@ test("the configs keep staging and production apart, and the edge apart from the
 
 test("a canonical room path serves the app in place without disclosing the room or redirecting to the island", async () => {
   const env = edge({ ASSETS: { fetch: async (request) => new Response(new URL(request.url).pathname) } });
-  for (const path of ["/abc1234567890_-Z", "/short", "/abcdefghijklmnop/other"]) {
+  for (const [path, target] of [["/abc1234567890_-Z", "/"], ["/fixtureChatOak01?share=1", "/"],
+    ["/short", "/short"], ["/abcdefghijklmnop/other", "/abcdefghijklmnop/other"]]) {
     const response = await route(new Request("https://ooga.chat" + path), env);
     assert.equal(response.status, 200);
     assert.equal(response.headers.get("location"), null);
-    assert.equal(await response.text(), path.length === 17 ? "/" : path);
+    assert.equal(await response.text(), target);
   }
 });

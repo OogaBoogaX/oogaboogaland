@@ -136,9 +136,10 @@ The app's own contract (`docs/ooga-chat-app.md`) is the source of truth for shap
 | `POST /api/chat/commons/name` | `{ display }` → `{ display }`: the member's name, saved as their island display name through the bridge's `display` and kept as the account's chosen name here (`chosen_display`), from the app's own page, for an eligible GitHub contributor while the Commons is on: 401 no session, 403 not eligible now, 429 too many saves (`CHAT_AUTH_LIMITER`), 400 a name the island refuses, 503 off or unanswered. The app then joins the Commons again, so the Room's welcome and every later line carry the new name. Every other live connection takes it at once (**Live renames**, below) |
 | any other `/api/*`, `/auth/*`, `/donations/*` | a JSON 404 (`{ error: { code: "not_found" } }`), never the app's HTML |
 
-Every other path is served from the staged app. Only `/api/*`, `/auth/*` and `/donations/*` run the Worker
-(`run_worker_first`); the app's `_headers` (its content policy, `frame-ancestors 'none'`, the microphone for its own
-origin only) apply to everything else. No route adds `unsafe-inline`, `unsafe-eval`, a non-`self` script or style
+Cloudflare serves the home page and static files directly. The Worker receives other paths first
+(`run_worker_first`), including the API routes and `/<chat-code>`. A room link serves the staged home page in
+place so the app can read the code before sign-in. Other unknown page paths keep the static 404. The app's
+`_headers` apply to staged pages, including room links (content policy, `frame-ancestors 'none'`, microphone for its own origin only). No route adds `unsafe-inline`, `unsafe-eval`, a non-`self` script or style
 origin, or credentialed CORS.
 
 ## Sign-in and accounts (#663)
@@ -391,7 +392,7 @@ shape later is welcome.
 
 ## Hosted chats
 
-Hosts, co-hosts, speakers and listeners in chats a contributor starts are their own design, in
+Hosts, co-hosts, speakers and listeners in chats an approved host starts are their own design, in
 [ooga-chat-hosts.md](ooga-chat-hosts.md): the roles and requests, the `ChatDirectory` object (migration `v6`), one
 `Audience` object a chat (`chat:<id>`) speaking audience protocol 2, the island's `/api/chats` routes and the edge's
 `/api/chat/chats`, and the `chats` switch on both sides (`OOGA_CHAT_FEATURES` on the island, `FEATURES` on the edge). A
@@ -729,7 +730,6 @@ Names only; values live in Workers secrets and the owner's password manager (`wo
 | `X_CLIENT_ID` | var | edge | the X app's OAuth 2.0 client id (confidential web app) |
 | `X_CLIENT_SECRET` | secret | edge | that app's secret |
 | `AUDIENCE_LISTENERS`, `AUDIENCE_SPEAKERS`, `AUDIENCE_FANOUT` | var | island | the audience's caps a zone and its reaction fan-out budget (`docs/ooga-chat-operations.md`) |
-| `CHAT_MEMBERS_TOKEN` | secret | island only | Read OogaBoogaX organization membership, including private members. Required for new starts without a recent verified snapshot. No change to visitor OAuth scopes. |
 | `REALTIME_APP_ID`, `REALTIME_SECRET` | var, secret | island only | the environment's one SFU app, shared with Ooga Chat through the bridge; never on the edge |
 
 CI deploys with the repository's account-owned `CLOUDFLARE_API_TOKEN` (Workers Scripts and D1 edit). Frontend

@@ -178,8 +178,7 @@
     not_host: () => "Only a host can do that", not_allowed: () => "You can't do that here", not_removed: () => "They can join already" };
   const STARTS = { streams_full: () => "Both gameplay streams are busy. Voice Only is still available.", bad_title: () => "Give it a title of 1–60 characters.", zone_unavailable: () => "Open the island to start gameplay.",
     already_hosting: () => "You're hosting a chat already.", rate_limited: (s) => `You started one a moment ago. Try again in ${s || 300} s.`,
-    chats_full: () => "Every chat spot is taken. Try again soon.", capability_required: () => "Only OogaBoogaX organization members can start chats.",
-    membership_unavailable: () => "Can’t verify GitHub membership right now. Try again soon.",
+    chats_full: () => "Every chat spot is taken. Try again soon.", capability_required: () => "This GitHub account doesn’t have permission to host chats.",
     auth_required: () => "Sign in again to start a chat." };
 
   // The Start a chat dialog: `open(name)` prefills the title, `close()`; `submit({ title, zone })` resolves to "" when the
@@ -209,6 +208,10 @@
     let zone = first;
     const choose = (value, focus = false) => {
       zone = value;
+      if (camera) {
+        camera.show(value === "live");
+        if (value !== "live") BL.broadcastCamera.reset();
+      }
       label.hidden = !!openIsland && value === "live";
       title.disabled = label.hidden;
       go.textContent = label.hidden ? "Open Ooga Booga Land" : value === "live" ? "Start" : "Start chat";
@@ -231,22 +234,36 @@
     why.setAttribute("role", "alert");
     go.type = "submit";
     const form = make("form", "slab hc-start-slab", label, cards, why, make("div", "hc-start-go", cancel, go));
+    const camera = !openIsland && BL.broadcastCamera?.menu(make,button,true);
+    if (camera) {
+      cards.after(camera.box);
+      dialog.addEventListener("close", () => { camera.show(false); if (!started) BL.broadcastCamera.reset(); });
+    }
+    let started = false;
     dialog.append(heading, form);
-    cancel.addEventListener("click", () => dialog.close());
-    dialog.addEventListener("click", (event) => { if (event.target === dialog) dialog.close(); });
+    // Keep the confirmed view while Start is in flight. Escape and backdrop
+    // clicks reach the dialog even when the form itself is inert.
+    dialog.addEventListener("cancel", (event) => { if (form.inert) event.preventDefault(); });
+    cancel.addEventListener("click", () => { if (!form.inert) dialog.close(); });
+    dialog.addEventListener("click", (event) => { if (event.target === dialog && !form.inert) dialog.close(); });
     form.addEventListener("submit", async (event) => {
       event.preventDefault();
       const text = title.disabled ? "Live" : title.value.trim();
       if (!text || text.length > TITLE_MAX) { why.textContent = STARTS.bad_title(); title.focus(); return; }
       if (go.disabled) return;
       go.disabled = true;
-      why.textContent = "";
-      const words = await submit({ title: text, zone });
-      go.disabled = false;
+      form.inert = !!camera && zone === "live";
+      why.textContent = form.inert ? "Starting…" : "";
+      let words;
+      try { words = await submit({ title: text, zone }); }
+      finally { go.disabled = form.inert = false; }
+      if (!dialog.open) return;
       if (words) why.textContent = words;
-      else dialog.close();
+      else { started = true; dialog.close(); }
     });
     const open = (name, zone = first) => {
+      if (form.inert) return;
+      started = false;
       title.value = `${name}'s chat`.slice(0, TITLE_MAX);
       why.textContent = "";
       choose(ZONES.includes(zone) ? zone : first);
@@ -335,7 +352,7 @@
         if (previewing && previewing.id === c.id && previewFrom && rows.contains(previewFrom)) previewFrom = pick;
         return make("li", "", pick);
       }));
-      set(listNote, "textContent", shownRows.length ? "" : !entries ? "" : github ? "Nobody is chatting right now. Start one and others can join." : "Nobody is chatting right now. An OogaBoogaX member can start one; you can join and ask to speak.");
+      set(listNote, "textContent", shownRows.length ? "" : !entries ? "" : "Nobody is chatting right now. When a host starts a chat, you can join and ask to speak.");
     };
     const read = async (force = false) => {
       if (reading || !force && Date.now() - readAt < LIST_MS) return;
@@ -371,13 +388,14 @@
     const gameplay = BL.chatGameplay.create(chats, space.parts.list, make, button, !openIsland, signal);
     const starter = startDialog({ openIsland, submit: async (body) => {
       if (body.zone === "live" && openIsland) return openIsland();
+      const placed = body.zone === "live" && BL.broadcastCamera.detached;
       const answer = await chats.start(body);
-      if (listeners.signal.aborted) return "";
+      if (listeners.signal.aborted || !starter.node.open) return "";
       if (!answer.chat) return (STARTS[answer.code] || (() => "The chat couldn't start. Try again."))(answer.retryAfter);
       const entry = parseEntry({ ...answer.chat, host: { login: state.session.identity.login } });
       // The host is on stage from the start, muted, as in X Spaces: once the snapshot is here they speak (`update`),
       // the microphone asked for on the strength of this Start chat press.
-      if (entry) { if (entry.zone === "live") gameplay.start(entry.id); wantSpeak = entry.id; chats.open(entry); }
+      if (entry) { if (entry.zone === "live") gameplay.start(entry.id, placed); wantSpeak = entry.id; chats.open(entry); }
       return "";
     } });
     startOpen.addEventListener("click", () => starter.open(state.session.identity.display, startZone()), { signal });

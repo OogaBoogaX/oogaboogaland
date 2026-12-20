@@ -174,7 +174,7 @@
     // powered head or extended body, inheriting the live pose, visibility and newly attached gear.
     const formPicks = new WeakMap();
     const gatherPicks = (node, owner, parentPick = null) => {
-      if (!node.visible) return;
+      if (!node.visible || node.broadcastProp) return;
       const cave = owner.cave, head = cave.power && node === cave.parts.head;
       if (head || parentPick || cave.legForm) {
         let pick = formPicks.get(node);
@@ -327,6 +327,7 @@
     };
 
     const drop = (entry) => {
+      if (entry.broadcast) entry.broadcast.dispose();
       // Its slots let go of its parts now, not at the next pick.
       idlePicks(0);
       pickCount = 0;
@@ -707,6 +708,7 @@
           if (bodies.size >= MAX) continue;
           entry = build(rec);
         }
+        if (entry.broadcast) entry.broadcast.restore();
         if (!entry.gorilla && BL.characterLive?.outdated(entry.cave)) renew(entry);
         if (!entry.gorilla) {
           const cave = entry.cave;
@@ -783,9 +785,13 @@
               const at = pet.remote = entry.petAt || (entry.petAt = new Float64Array(5));
               at.set(rec.pet); at[0] += o.x; at[2] += o.z;
             }
-            if (rec.pet || pet.remoteRide) BL.petControl.remoteRider(entry.cave, rec.visualBody && rec.visual?.[17], t);
+            if (rec.pet || pet.remoteRide || pet.remoteFlight) BL.petControl.remoteRider(entry.cave, rec.visualBody && rec.visual?.[17], t);
             pets.update(entry.cave, dt, !!entry.cave.hammockRest && (!rec.rest || rec.rest[1] === 2));
           } else entry.cave.root.poseOffset = null;
+        }
+        if (rec.camera || entry.broadcast) {
+          const rig = entry.broadcast ||= BL.broadcastGear.observer(root);
+          rig.update(entry.cave,rec,dt,entry.gorilla);
         }
         // The top's move carries a player standing on it; a snap carries nobody.
         const height = entry.gorilla ? entry.cave.bodyHeight : entry.height, top = entry.y + height;

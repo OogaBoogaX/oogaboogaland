@@ -228,6 +228,8 @@ reads its hip and height from the body. A pet keeps the size its file built it a
 whatever height its Ooga is worn at: the swap leaves the pet's node alone and keeps it
 on the ground (the crew's `pet.lift` follows the hip).
 
+[Pet presence](https://github.com/OogaBoogaX/oogaboogaland/issues/1635) uses the existing authenticated equipment PUT with just `revision` and boolean `away`. Migration `0039_pet_presence.sql` starts every existing pet in follow mode. An accepted change records its new revision as `trip`, positive for away and negative for following. Older clients and unrelated outfit changes preserve it. A snapshot settles without replaying travel. A valid claim in HQ or B1 allows the Room to send an equipment `home` view to an occupant. Reservations and special project rooms are excluded. A missing claim leaves the pet away until recalled. The island sends a separate list of roster handles without followers to signed-in clients, so a logout or outfit refresh cannot restore an away pet. On wake the Room settles each bedroom again from its last accepted pose. After a trip the aquarium reads the committed state for its own authenticated socket and routes the visual change only within the same suite.
+
 A [personal pet collection](character-repos.md#personal-pets) overrides the account pet. **No pet** puts away even an Ooga's built-in companion. **Save my look** writes the collection through the GitHub App. Outfits then leave the active pet alone.
 
 The Pet section offers Crocodile and Bearded dragon to every Ooga. Original look

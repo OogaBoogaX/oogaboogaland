@@ -489,6 +489,12 @@
     neutral();
     emit("disconnected");
   };
+  const cameraStick = v => Math.abs(v) < .16 ? 0 : v;
+  // The sticks fire no DOM event. Both camera and play input count for presence.
+  const markActive = () => {
+    state.activeAt = Date.now();
+    if (BL.net && BL.net.idle) BL.net.wake();
+  };
   const poll = () => {
     const pad = plugged && focused ? pick() : null;
     const was = state.connected;
@@ -527,6 +533,10 @@
     if (fresh) state.lastAt = typeof performance === "undefined" ? 0 : performance.now();
     // The controller screen listens to raw presses while it waits for one; nothing reaches play meanwhile.
     if (capture) { if (fresh) capture(fresh); blocked = held; if (state.held || state.lx || state.ly) neutral(); return; }
+    if (BL.broadcastCamera?.controlling) {
+      if (held || cameraStick(state.rawLx) || cameraStick(state.rawLy) || cameraStick(state.rawRx) || cameraStick(state.rawRy)) markActive();
+      blocked = held; neutral(); return;
+    }
     // View and Menu together open the controller screen from anywhere.
     if (fresh & (BUTTON.view | BUTTON.menu) && (held & (BUTTON.view | BUTTON.menu)) === (BUTTON.view | BUTTON.menu)) {
       blocked = held;
@@ -546,11 +556,7 @@
     // (the look a seated HUD leaves the right stick, whose buttons take the pad as a menu)
     state.lookX = state.rx; state.lookY = state.ry;
     // (the player at the pad, for net.js's idle check)
-    if (held || state.lx || state.ly || state.rx || state.ry) {
-      state.activeAt = Date.now();
-      // (an idle page comes back on pad input as on a key or a click: the sticks fire no DOM event)
-      if (BL.net && BL.net.idle) BL.net.wake();
-    }
+    if (held || state.lx || state.ly || state.rx || state.ry) markActive();
     if (context === "menus") { state.lx = state.ly = state.rx = state.ry = 0; menuStick(performance.now() / 1000); }
     const pressed = held & ~state.held, released = state.held & ~held;
     if (!pressed && !released && !state.pressed && !state.released) return;
@@ -643,7 +649,7 @@
   const glyph = (place, family = familyNow()) => NAMES[family][typeof place === "number" ? place : PLACE.indexOf(place)];
 
   BL.gamepad = { BUTTON, PLACE, ACTION, RESERVED, FIXED, CONTEXTS, DEFAULT_BINDINGS, FAMILIES, NAMES, MENU,
-    state, feel, poll, hold, requireNeutral, bind, bindings, resetBindings, snapshot, restore, setFeel, setFamily, setContext, setMenu, listen,
+    state, feel, poll, hold, requireNeutral, cameraStick, bind, bindings, resetBindings, snapshot, restore, setFeel, setFamily, setContext, setMenu, listen,
     raw, learn, forget, familyOf, nameOf, profileKey, glyph, subscribe, tap,
     rumble, stop, setStrength, canRumble, get strength() { return strength; },
     get family() { return familyNow(); }, get detectedFamily() { return detected; }, get familyOverride() { return saved.family; },

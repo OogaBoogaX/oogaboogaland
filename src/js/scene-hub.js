@@ -9779,7 +9779,11 @@
     if (levelOf(p.x, feet, p.z, zone, LEVEL_AT)) BL.net.setBlend(LEVEL_AT.to, LEVEL_AT.t);
     else BL.net.setBlend(null, 0);
   };
+  // Placed cameras stay on the Mainland. The public voice scope also includes
+  // bridges and other islets, and the roster zone lags a crossing by ZONE_HOLD.
+  let mainlandBody = null;
   const shareDrivenActor = (dt) => {
+    mainlandBody = null;
     if (cloudHopper?.active) {
       const reason = BL.outdoorScope.seatReason("game");
       BL.outdoorScope.report(reason === "outdoor" ? "main" : null, reason);
@@ -9790,6 +9794,7 @@
     BL.net.setBody(gorilla ? gorilla.netBody : driven ? driven.traits.name : null);
     if (!driven) { BL.outdoorScope.report(null, "no-body"); BL.net.setBlend(null, 0); return; }
     const zone = zoneOf(driven, !!gorilla);
+    if (zone === "outside") mainlandBody = driven;
     // The outdoor scope follows this frame's zone, before any pose or voice state is published; the panels' zone waits.
     shareScope(driven, !!gorilla, zone);
     if (zone === BL.net.state.zone) zoneHeld = null;
@@ -11905,6 +11910,21 @@
     const bananaActor = bananaCover.prepare(camera, player, player ? player.root.position.y - (gorilla ? 0 : player.baseY) : 0, gorilla ? player.gorilla.bodyHeight : player?.bodyHeight);
     uiGuideObjects = null; uiGuidesReady = true;
     try { fx.drawOverlay(dt, drawExtra); } finally { uiGuidesReady = false; }
+    const layer = BL.gameplayCapture.cover(overlayCanvas);
+    if (layer) cameraCover.layer(layer);
+    try {
+      drawWorldCover(player, gorilla, closeWanted, closeMix, bananaActor, dt);
+    } finally {
+      if (layer) {
+        cameraCover.layer(null);
+        const ctx = overlayCanvas.getContext("2d");
+        ctx.save(); ctx.resetTransform(); ctx.drawImage(layer.canvas,0,0); ctx.restore();
+      }
+    }
+    bananaCover.draw(camera, player, dt, guideActorVisibleAt, bananaGuides.state, null);
+    drawFirstPersonFire(crew.player);
+  };
+  const drawWorldCover = (player, gorilla, closeWanted, closeMix, bananaActor, dt) => {
     let occluded = false, guides = null, exteriorRamp = false, cap = null;
     const eye = camera.position, tangent = Math.tan(camera.fov / 2), aspect = renderer.size.width / Math.max(1, renderer.size.height);
     const radius = camera.near * Math.sqrt(1 + tangent * tangent * (1 + aspect * aspect));
@@ -11971,8 +11991,6 @@
     }
     cameraCover.state.opacity = 0.22 * (1 - closeMix);
     cameraCover.draw(camera, bananaActor ? null : player?.root, touchesRock, occluded, solidAt, materialAt, cutawayPool && player ? null : guides, dt, 0, null, exteriorRamp ? guideActorVisibleAt : null, false, cap);
-    bananaCover.draw(camera, player, dt, guideActorVisibleAt, bananaGuides.state, null);
-    drawFirstPersonFire(crew.player);
   };
 
   // A demo tip is the simulation's alone: in real mode it would count a tip nobody paid.
@@ -13852,6 +13870,7 @@
     terrainRampRoof = pathNode = altar = lawn = life = hud = hooks = input = pilot = fx = cameraCover = bananaCover = solids = totemSolids = rockGuides = objectGuides = sightGuides = bananaGuides = pileGuides = platformGuides = mirrorGuides = pile = crew = critters = clock = presets = mirrorCave = matrixCave = matrixControl = fire = headquarters = positionDebug = overlayCanvas = null;
     beasts.clear();
     magazineState = weather = footsteps = petReactions = mempoolIsland = timechainIsland = clankers = clankerPlay = null;
+    mainlandBody = null;
     hubScene.input = hubScene.debug = null;
     doorIsland = doorZones = null;
     island = chalkboardDressing = chalkboardClearance = null;
@@ -13929,6 +13948,27 @@
     // The Lightning Factory's builders stay warm while the island runs, since its shield walks straight in.
     keeps: ["factory", "arcade"],
     root: null, camera: null, input: null, debug: null,
+    broadcast: {
+      ready: () => !!pilot?.player && pilot.player === mainlandBody && !playerCaveIndex && !cameraCaveIndex && !cloudPlaying() && !clankerPlay.active &&
+        !RENDER_OPTS.cutawayFade && !RENDER_OPTS.birdsEyeCutaway && !deepCrossing && !factoryWalk.phase &&
+        !architectCave?.crossing && !architectCave?.active && !timechainIsland.gate.busy,
+      ground: (x,z) => island.onLand(x,z) ? island.surfaceAt(x,z) : NaN,
+      clear: (a,b) => island.onLand(b.x,b.z) && b.y >= island.surfaceAt(b.x,b.z) + .24 &&
+        !insideSphere(b.x,b.y,b.z) && !(island.cavityAt(b.x,b.z,CAMERA_COLUMN,0,b.y) && b.y < CAMERA_COLUMN.ceiling+.22 && b.y > CAMERA_COLUMN.floor-.22) &&
+        island.voxelSegmentClearAt(a.x,a.y-.22,a.z,b.x,b.y-.22,b.z,.22,.44) &&
+        physicalClearAt(b.x,b.y-.22,b.z,.22,.44) &&
+        solids.segmentClear(a.x,a.y-.22,a.z,b.x,b.y-.22,b.z,.22,.44) &&
+        !crossesSealedCave(a.x,a.z,b.x,b.z,b.y),
+      surface: (x,y,z) => island.onLand(x,z) && (island.solidAt(x,y,z) || !solids.clearAt(x,y-.04,z,.065,.08)),
+      tree: (x,y,z) => {
+        for (let i=0;i<props.length;i++) {
+          const t = props[i];
+          if (t.prop === "palm" && t.active && y > t.node.position.y && y < t.node.position.y+2.4 &&
+              Math.hypot(t.x-x,t.z-z) < .55) return true;
+        }
+        return false;
+      }
+    },
     get inMotion() {
       // A crossing through the Timechain Sphere's doors keeps full rate, so its walk and swoop finish smoothly, and so
       // does a walk through the Factory's shield and its dissolve.

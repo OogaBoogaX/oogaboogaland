@@ -347,16 +347,61 @@
   // Equipment changes are events, not frame work. Keep the pet's loop phase, quaternion and leap state while
   // measuring the newly visible headwear; clones with the same version and size share the bounded cached seat.
   const refreshHatRide = (cave) => { if (cave.pet?.ride) cave.pet.ride.seat = hatSeatOf(cave); };
+  // A one-piece waist between two leg pairs, or two separate girdles
+  // on an articulated torso. Measure at attachment and on size changes only.
+  const fitHarness = (pet, pack) => {
+    const n = pet.node, at = n.packAt, legs = n.legs;
+    if (!at || !pet.saddle || pet.ride || n.petSize === "small" || !BL.petControl.rideable(pet) && n.petSize !== "large") return null;
+    let front = Infinity, rear = -Infinity;
+    for (let i = 0; i < legs.length; i++) {
+      const leg = legs[i], bounds = BL.scene.boundsOf(leg.geometry);
+      const z = leg.position.z + (leg.parent === n ? 0 : leg.parent.position.z);
+      if (i < 2) front = Math.min(front, z + bounds.min[2] * leg.scale.z);
+      else rear = Math.max(rear, z + bounds.max[2] * leg.scale.z);
+    }
+    const body = BL.scene.boundsOf(n.geometry);
+    if (n.spine) {
+      const jets = BL.reptilePets.crocJets(), size = Math.max(at.scale, 1.5);
+      const mid = at.z + jets.centre * at.scale, reach = (jets.along + .072) * size;
+      if (front - rear >= .95 * (body.max[0] - body.min[0]) && mid - reach >= rear && mid + reach <= front) return jets;
+    }
+    // Slice the torso at the waist. Ears, muzzle and tail never size the belt.
+    const z = (front + rear) / 2, v = n.geometry.verts;
+    if (front <= rear || Math.abs(at.z - z) > (front - rear) / 2) return null;
+    let width = 0, low = Infinity, high = -Infinity;
+    for (const face of n.geometry.faces) {
+      const ids = face.i;
+      for (let i = 0, j = ids.length - 1; i < ids.length; j = i++) {
+        const a = ids[j] * 3, b = ids[i] * 3;
+        if ((v[a+2] < z) === (v[b+2] < z)) continue;
+        const t = (z - v[a+2]) / (v[b+2] - v[a+2]), y = lerp(v[a+1], v[b+1], t);
+        width = Math.max(width, Math.abs(lerp(v[a], v[b], t)));
+        low = Math.min(low, y); high = Math.max(high, y);
+      }
+    }
+    const size = width / .25, depth = (high - low) / .34;
+    // Leave a collar radius beyond each side of the tank for leg swing.
+    // Retain the baked pack's validated reach, including the plume.
+    if (!(size > 0 && depth > 0) || front - rear < .288 * size || high > at.y + .04
+      || Math.hypot(.40 * size, .665 * depth, Math.abs(z - at.z) + .072 * size) > 1.2 * at.scale) return null;
+    pack.position.y = high; pack.position.z = z;
+    pack.scale.x = pack.scale.y = size; pack.scale.z = depth;
+    return BL.reptilePets.waistJets();
+  };
   // Use the authored pack anchor or sit on top of the rendered mesh.
-  const fitPetPack = (node, pack, flame) => {
+  const fitPetPack = pet => {
+    const { node, pack, flame } = pet;
     const at = node.packAt, authored = at ? at.scale : 0.25;
-    const jets = at && node.reptile && node.petSize === "large" ? BL.reptilePets.crocJets() : null;
+    const jets = pet.jets = fitHarness(pet, pack);
     pack.geometry = jets ? jets.pack : BL.hubModels.jetpack();
+    if (!jets) addJetGauge(pack);
+    else showJetFuel(pack, 0);
     flame.geometry = jets ? jets.flame : BL.hubModels.jetFlame();
-    // Scale all four plumes together about the nozzle plane, straight down.
+    // Scale the plumes together about the nozzle plane, straight down.
     flame.rotation.x = jets ? -Math.PI / 2 : 0;
     flame.position.y = jets ? jets.centre : 0;
     flame.position.z = jets ? jets.drop : 0;
+    if (jets && !jets.along) return;
     // Published crocodiles can still carry the miniature dragon's pack dimensions.
     // Enlarge the tanks about their centre so the exhaust stays behind the shoulders.
     const size = jets ? Math.max(authored, 1.5) : authored;
@@ -369,7 +414,6 @@
       pack.position.z -= (size - authored) * (bounds.min[1] + bounds.max[1]) / 2;
     }
     pack.scale.x = pack.scale.y = pack.scale.z = size;
-    return jets;
   };
   // Only substantial pets with four modelled legs use the ground run; measure the body without its tail or pack.
   const measurePetRun = (pet) => {
@@ -393,13 +437,14 @@
   // A published revision changes the pet's authored fit, not its position, gait or ride state in this scene.
   const refreshPet = (cave, source) => {
     const pet = cave.pet, node = pet.node;
-    pet.pitch = source.rotation.x;
+    pet.stopControl?.();
+    pet.restPitch = pet.pitch = source.rotation.x;
     if (pet.reptile) BL.reptileGait.measure(pet.reptile);
     pet.side = source.position.x;
     pet.lift = source.position.y;
     pet.drop = node.legs ? 0.75 * node.legs[0].position.y * node.scale.y : 0;
-    pet.jets = fitPetPack(node, pet.pack, pet.flame);
     measurePetRun(pet);
+    fitPetPack(pet);
   };
   // A worn wardrobe (character-wardrobe.js) gave this body new geometry: what was measured from the old is measured again.
   const refreshBody = (cave) => {
@@ -607,11 +652,10 @@
       // The pack sits on top of the pet, or where the pet's file puts it (`packAt`: its height, how far along, its size).
       const pack = createNode({ rotation: { x: Math.PI / 2, y: 0, z: 0 }, visible: false });
       const flame = createNode({ visible: false });
-      const jets = fitPetPack(node, pack, flame);
       addChild(pack, flame); addChild(node, pack);
       // Its spot: `back` behind its Ooga, as DSB's adopted dogs keep (`COMPANION_FOLLOW`), and `side` to its own side.
       const pet = cave.pet = { node, pack, flame, side: p.x, back: COMPANION_FOLLOW.back, lift: p.y, x: 0, y: 0, z: 0, feet: 0, heading: 0, step: 0, wag: 0, puff: 0,
-        jets, outlet: 0, speed: 0, phase: 0, mode: 0, fall: 0, stuck: 0, warm: false, ride: (node.petSize ? node.petSize === "small" : cave.traits.petRidesHat) ? hatRide(cave) : null,
+        jets: null, outlet: 0, speed: 0, phase: 0, mode: 0, fall: 0, stuck: 0, warm: false, ride: (node.petSize ? node.petSize === "small" : cave.traits.petRidesHat) ? hatRide(cave) : null,
         // How far it has lain down (0 standing, 1 down), how far its body comes down when it has, and how long a step
         // it could not take has kept it from its spot by the bed.
         down: 0, sit: 0, pitch: node.rotation.x, drop: node.legs ? 0.75 * node.legs[0].position.y * node.scale.y : 0, wait: 0,
@@ -640,10 +684,11 @@
         pet.eye.y = skull.parent.position.y + skull.position.y + head.max[1] * .86;
         pet.eye.z = skull.parent.position.z + skull.position.z + head.max[2] * .2;
       }
-      if (node.skins?.neck) pet.python = BL.pythonPet.create(cave);
       pet.reptile = node.reptile ? BL.reptileGait.create(node) : null;
       pet.hop = node.hop && !node.reptile ? { t: 0, air: 0, wait: 0, rest: 0, v: 0, high: 0, blocked: false } : null;
       measurePetRun(pet);
+      fitPetPack(pet);
+      if (node.skins?.neck) pet.python = BL.pythonPet.create(cave);
       resetPetRun(pet);
       pet.floorAt = (x, z, y) => groundAt(x, z, y, y, cave);
       pet.clear = (ax, az, bx, bz, y) => (ctx.flyable || walkable)(ax, az, bx, bz, y, PET_HEIGHT, cave);
@@ -725,12 +770,15 @@
     };
     const updatePet = (cave, dt, resting = undefined) => {
       const pet = cave.pet;
+      if (cave.petAway) { pet.node.visible = pet.warm = false; return; }
       if (ctx.deckAt) carryPet(cave);
       if ((pet.drive || pet.remote) && cave.root.visible) {
         pet.node.visible = true;
         BL.petControl.update(cave, dt, ctx.ceilingAt);
       } else followPet(cave, dt, resting);
+      if (!pet.jets && pet.pack.visible) showJetFuel(pet.pack, cave.jetFuel);
       if (pet.python) pet.python.update(dt);
+      if (pet.arriving) BL.petPresence.arrive(pet);
       if (ctx.deckAt) boardPet(cave);
     };
     const followPet = (cave, dt, resting) => {
@@ -865,7 +913,7 @@
             const size = pack.scale.x;
             side = (pet.outlet & 1 ? jets.side : -jets.side) * size * node.scale.x;
             back = (pack.position.z + (jets.centre + (pet.outlet & 2 ? jets.along : -jets.along)) * size) * node.scale.z;
-            height -= (jets.drop + 0.12 * pet.flame.scale.y) * size * k;
+            height -= (jets.drop + 0.12 * pet.flame.scale.y) * pack.scale.z * k;
             pet.outlet = (pet.outlet + 1) & 3;
           }
           ctx.fx.burst(node.position.x + sin * back + cos * side, node.position.y + height, node.position.z + cos * back - sin * side, 1, JET_SPARKS, 0.8, cave);
@@ -1302,6 +1350,11 @@
       }
     });
   };
+  const addJetGauge = node => {
+    if (node.jetFuel) return;
+    node.jetFuel = createNode({ geometry: BL.hubModels.jetFuel(), position: { x: 0, y: 0.132, z: 0 }, visible: false });
+    addChild(node, node.jetFuel);
+  };
   const showJetFuel = (node, level) => {
     const fill = node?.jetFuel;
     if (!fill) return;
@@ -1319,10 +1372,7 @@
   // On a modelled body the pack sits on the back itself; `side` and `depth` on its `jet` are how far it reaches to
   // either side and behind, for what is slung beside it and over it. Shared with other players' copies.
   const seatJetpack = (cave, node, geometry, jet) => {
-    if (!node.jetFuel) {
-      node.jetFuel = createNode({ geometry: BL.hubModels.jetFuel(), position: { x: 0, y: 0.132, z: 0 } });
-      addChild(node, node.jetFuel);
-    }
+    addJetGauge(node);
     showJetFuel(node, cave.jetFuel ?? 1);
     if (!cave.modelled) return;
     // Align the cap with the unposed shoulder crown, independent of tank size.
@@ -3619,6 +3669,7 @@
       else if (leg.geometry === leg.skins.ground) v[17] = 1003;
     }
     if (cave.pet?.mount) v[17] = BL.petControl.gait(cave.pet.mount);
+    else if (cave.pet?.solo?.flight) v[17] = 1300;
     v[18] = Math.round(clamp((cave.peek || 0) * 0.5, -0.5, 0.5) * 100);
     v[19] = Math.round(clamp(cave.closeSide || 0, -1, 1) * 100);
     v[20] = cave.closeBack ? 1 : 0;
@@ -3992,7 +4043,7 @@
       const old = cave.parts, root = cave.root, flash = old.gunFlash, lift = fresh.root.position.y - cave.template.root.position.y;
       for (const node of cave.hitNodes) input.remove(node);
       const oldPet = cave.pet;
-      if (oldPet) { removeChild(oldPet.node.parent, oldPet.node); cave.pet = null; }
+      if (oldPet) { oldPet.stopControl?.(); removeChild(oldPet.node.parent, oldPet.node); cave.pet = null; }
       if (cave.jet && cave.jet.node === old.jetpack) cave.jet = null;
       removeChild(flash.parent, flash);
       for (const node of cave.modelNodes) removeChild(root, node);
@@ -8361,8 +8412,12 @@
       const jet = cave.jet;
       if (!jetpackRefills(cave)) cave.jetRecovering = false;
       if (cave.jetRecovering) jet.thrust = false;
-      const moving = !liftOnly && driving && !cave.jetRecovering && (cave.hop > 0 || cave.hopV > 0) && Math.hypot(steer.x, steer.z) > 0.05;
-      jet.power = (jet.thrust ? 2 : 0) + (moving ? 1 : 0);
+      const hover = cave.pet?.solo?.flight && cave.jetFuel > 0 && !cave.jetRecovering;
+      const moving = !liftOnly && driving && !cave.jetRecovering && (cave.hop > 0 || cave.hopV > 0) && (cave.pet?.mount || hover
+        ? Math.hypot(cave.pet.drive[0] - cave.pet.x, cave.pet.drive[2] - cave.pet.z) > 0
+        : Math.hypot(steer.x, steer.z) > 0.05);
+      // One tank. The parked pilot burns at idle even with the pet throttle released.
+      jet.power = hover && !jet.thrust ? 1 : (jet.thrust ? 2 : 0) + (moving ? 1 : 0);
       jet.spending = jet.power > 0;
       // A character's own thrusters can hold less than the standard pack: the gauge
       // still reads its own tank, that tank is just a shorter burn.
@@ -8370,7 +8425,7 @@
       if (cave.jetFuel < 1e-10) { cave.jetFuel = 0; jet.thrust = false; jet.power = 0; }
       // A throw can already be rising faster than the pack's powered speed.
       // Thrust must not erase that momentum when the visitor first presses it.
-      if (jet.thrust && cave.hopV < JET_RISE) {
+      if (!hover && jet.thrust && cave.hopV < JET_RISE) {
         cave.hopV = Math.min(cave.hopV + JET_ACCEL * dt, JET_RISE);
       }
       if (jet.power) {
@@ -8425,7 +8480,8 @@
     const clampPlayerCeiling = (cave, ground, feet = cave.root.position.y - cave.baseY) => {
       if (!ctx.ceilingAt) return;
       const p = cave.root.position, ceiling = ctx.ceilingAt(p.x, p.z, feet, cave);
-      const height = cave.pet?.mount?.clearance ?? cave.bodyHeight + Math.max(0, cave.viewLift);
+      const m = cave.pet?.mount;
+      const height = m ? m.clearance + (m.t < 1 || m.off ? .3 * cave.traits.height : 0) : cave.bodyHeight + Math.max(0, cave.viewLift);
       const limit = Math.max(0, ceiling - (ground - cave.baseY) - height);
       // Held thrust keeps contact instead of integrating a gravity drop between impulses; a higher roof releases it.
       const held = cave.jet && cave.jet.thrust && feet + height >= ceiling - 1e-7;
@@ -8530,7 +8586,7 @@
       else if (cave.traits.footRockets) runRocketJump(cave, dt);
       clampPlayerCeiling(cave, wasGround);
       p.y = wasGround + cave.hop;
-      if (!liftOnly && cave.jet && cave.jet.thrust && ctx.glideJetCeiling && ctx.glideJetCeiling(cave, dt)) cave.hopV = Math.max(cave.hopV, JET_RISE);
+      if (!liftOnly && !cave.pet?.drive && cave.jet && cave.jet.thrust && ctx.glideJetCeiling && ctx.glideJetCeiling(cave, dt)) cave.hopV = Math.max(cave.hopV, JET_RISE);
       // A lift-only pack leaves walking, sprinting and ordinary air control intact.
       const flying = !liftOnly && !!cave.jet && !cave.jetRecovering && cave.jetFuel > 0 && (cave.jet.thrust || cave.hop > 0.05);
       const len = driving ? Math.hypot(steer.x, steer.z) : 0;
@@ -8573,7 +8629,7 @@
         standPose(cave);
         cave.parts.torso.scale.y = 1 + Math.sin(elapsed * 2.2 + cave.phase) * 0.015;
       }
-      if (cave.hop > 0 && (leap.vx || leap.vz) && !jetSteering) {
+      if (cave.hop > 0 && !cave.pet?.drive && (leap.vx || leap.vz) && !jetSteering) {
         const dx = leap.vx * dt, dz = leap.vz * dt;
         movePlayer(cave, flying, dx, dz);
         if (!leap.thrown) {
@@ -8762,7 +8818,8 @@
           cave.tintTime = tintWait();
         }
       }
-      if (!(cave.ladder && cave.ladder.plane) && (cave.hopV > 0 || cave.hop > 0)) {
+      const hovering = cave.pet?.solo?.flight && cave.jet && !cave.jetRecovering && cave.jetFuel > 0;
+      if (!hovering && !(cave.ladder && cave.ladder.plane) && (cave.hopV > 0 || cave.hop > 0)) {
         // The slam's jump (`COMBO`'s `rise` and `drop`) is pulled down harder than any other, up and on the way down.
         cave.hopV -= WALK.gravity * (cave.slamming ? (cave.hopV > 0 ? COMBO_RISE : COMBO_DROP) : 1) * dt;
         // Fruit halves vertical travel without changing ballistic momentum; leaving restores normal movement at once.
@@ -9442,6 +9499,7 @@
       return true;
     };
     const release = () => {
+      player?.pet?.stopControl?.();
       if (player?.grabbedBy && ctx.releaseGrabbed) ctx.releaseGrabbed(player);
       if (player) clearHeadLook(player);
       if (!player) return;
@@ -9550,6 +9608,7 @@
     const relocatePlayer = (position, heading) => {
       const cave = player;
       if (!cave) return;
+      cave.pet?.stopControl?.();
       if (cave.grabbedBy && ctx.releaseGrabbed) ctx.releaseGrabbed(cave);
       if (cave.ladder) { cave.ladder.plane = null; cave.ladder.mix = 0; cave.ladder.cooldown = 0; }
       stopReload(cave);
@@ -9663,7 +9722,7 @@
         return true;
       }
       // Solo jumps move only the pet. A rider uses the usual jump counter
-      // and gravity below, leaving any jetpack or foot rockets stowed.
+      // and gravity below unless a ready pack took the press.
       const solo = player.pet?.solo, mount = player.pet?.mount;
       if (solo) {
         if (solo.jumps >= 2) return false;
@@ -9671,7 +9730,7 @@
         return true;
       }
       if (mount && (mount.t < 1 || mount.off)) return false;
-      if (!mount && player.jet && !player.jetRecovering) return false;
+      if (player.jet && !player.jetRecovering) return false;
       if (!mount && player.traits.footRockets && !player.jet && jetpackRefills(player)) {
         if (!grounded(player)) return false;
         elevatePlayer(0);
@@ -9696,8 +9755,24 @@
     };
     // The pack's weight halves a tap jump; holding continues thrust.
     // A nearby action consumes the press, and airborne presses add no impulse.
+    // The same launch impulse and held throttle on foot and in the saddle.
+    const launchJet = () => {
+      if (player.jetFuel > 0 && grounded(player)) {
+        elevatePlayer(0);
+        player.jumps = 1;
+        player.hopV = JUMP_SPEED * Math.SQRT1_2;
+        ctx.onJump?.(player);
+      }
+      return false;
+    };
     const playerAction = () => {
       if (!player || player.grabbedBy || player.health.stunned) return false;
+      const mount = player.pet?.mount;
+      if (mount) {
+        if (player.jet && !player.jetRecovering) return launchJet();
+        jumpPlayer();
+        return true;
+      }
       if (player.camp.burning) return dropRoll();
       // A seat may take the act itself (`seat.act`, true when it did), as the forklift's starts it; else it stands up.
       if (player.camp.seat) return player.camp.seat.act && player.camp.seat.act() || standPlayer(player, true);
@@ -9711,15 +9786,7 @@
       }
       const p = player.root.position, feet = p.y - player.baseY;
       if (!player.weapon.reloading && !player.weapon.swapTime && !player.weapon.reloadHandoff && ctx.useNear && ctx.useNear(p.x, p.z, REACH + 0.6, feet)) return true;
-      if (player.jet && !player.jetRecovering) {
-        if (player.jetFuel > 0 && grounded(player)) {
-          elevatePlayer(0);
-          player.jumps = 1;
-          player.hopV = JUMP_SPEED * Math.SQRT1_2;
-          ctx.onJump?.(player);
-        }
-        return false;
-      }
+      if (player.jet && !player.jetRecovering) return launchJet();
       const jumped = jumpPlayer();
       // Let the held Space reach the rocket jump after the initial press.
       return !(jumped && player.traits.footRockets && !player.jet && jetpackRefills(player));
@@ -9977,7 +10044,7 @@
         }
       }
       const refills = jetpackRefills(cave);
-      if (refills && cave.jetFuel < 1 && grounded(cave)) {
+      if (refills && !cave.pet?.solo?.flight && cave.jetFuel < 1 && grounded(cave)) {
         if (cave.jet && cave.jetFuel < JET_LAUNCH_FUEL) cave.jetRecovering = true;
         if (!cave.jet || !cave.jet.spending) cave.jetFuel = Math.min(1, cave.jetFuel + dt / (JET_REFILL_SECONDS * jetTank(cave)));
       }
@@ -10171,5 +10238,5 @@
       }
     };
   };
-  BL.crew = { get longLegs() { return longLegs; }, stretches, appleRig, seatPad, strikeOf, create, createPets, rideBoard, hatRide, refreshHatRide, refreshBody, refreshPet, poseHatRide, poseStomachRide, HAT_RIDE, createMagazineModel, poseMagazine, visualState, VISUAL_SIZE, VISUAL_BODY, GAIT, poseGait, poseRider, poseCloseWalk, poseGroundSit, showJetFuel, seatJetpack, jetSparks, preparePresentation, poseEquipment, poseReload, reachArm, alignGrip, strikeTime, bodyHeightOf, bodyRadiusOf, SLEEP_POSES, jetpackNode, jetFlags, weaponFlags, SIGNATURES, SIGNATURE_KEYS, signatureOf, signatureKey, signatureMatch, signatureFlags, wearTint, flyCompanion, COMPANION_FLIGHT, COMPANION_FOLLOW, QUAD_GAIT, poseQuadruped, LAND_DUST, JET_SPARKS, EAT_RATE, AMMO_MAX, AMMO_PER_BANANA, RELOAD_PERIOD, BURST_ROUNDS, CHUK_FOLD, layHangers, swingHangers, BURST_STEP, MELEE_CHARGE_DELAY, HEALTH_MAX, HEALTH_REGEN_DELAY, HEALTH_REGEN_RATE, JUMP_SPEED, JET_ACCEL, JET_SPEED, JET_RISE, JET_PUFF, JET_FUEL_SECONDS, JET_MOVE_SECONDS, JET_REFILL_SECONDS, JET_LAUNCH_FUEL };
+  BL.crew = { get longLegs() { return longLegs; }, stretches, appleRig, seatPad, strikeOf, create, createPets, rideBoard, hatRide, refreshHatRide, refreshBody, refreshPet, fitPetPack, poseHatRide, poseStomachRide, HAT_RIDE, createMagazineModel, poseMagazine, visualState, VISUAL_SIZE, VISUAL_BODY, GAIT, poseGait, poseRider, poseCloseWalk, poseGroundSit, showJetFuel, seatJetpack, jetSparks, preparePresentation, poseEquipment, poseReload, reachArm, alignGrip, strikeTime, bodyHeightOf, bodyRadiusOf, SLEEP_POSES, jetpackNode, jetFlags, weaponFlags, SIGNATURES, SIGNATURE_KEYS, signatureOf, signatureKey, signatureMatch, signatureFlags, wearTint, flyCompanion, COMPANION_FLIGHT, COMPANION_FOLLOW, QUAD_GAIT, poseQuadruped, LAND_DUST, JET_SPARKS, EAT_RATE, AMMO_MAX, AMMO_PER_BANANA, RELOAD_PERIOD, BURST_ROUNDS, CHUK_FOLD, layHangers, swingHangers, BURST_STEP, MELEE_CHARGE_DELAY, HEALTH_MAX, HEALTH_REGEN_DELAY, HEALTH_REGEN_RATE, JUMP_SPEED, JET_ACCEL, JET_SPEED, JET_RISE, JET_PUFF, JET_FUEL_SECONDS, JET_MOVE_SECONDS, JET_REFILL_SECONDS, JET_LAUNCH_FUEL };
 })();

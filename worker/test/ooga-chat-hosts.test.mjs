@@ -3,7 +3,8 @@
 // and succession, the end, one voice an account across chats, and the bridge reaching only a live chat.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import "./cloudflare-host.mjs";
+import { memoryD1, readJsonc } from "./cloudflare-host.mjs";
+import { readFileSync } from "node:fs";
 
 const NodeResponse = globalThis.Response;
 globalThis.Response = class extends NodeResponse {
@@ -54,13 +55,16 @@ const fakeCtx = () => {
 };
 
 // One world: a directory and as many chat objects as are asked for, wired to each other by name.
-const world = async () => {
+const islandDb = () => memoryD1(new URL("../migrations/", import.meta.url));
+const fixtures = islandDb();
+for (const id of [1, 2, 3, 4, ...Array.from({ length: CHATS_MAX }, (_, i) => 100 + i)])
+  fixtures.raw.prepare("INSERT INTO chat_host_access (github_id, allowed, change_ref) VALUES (?, 1, 'fixture')").run(id);
+const world = async (DB = fixtures) => {
   const objects = new Map();
   const env = { OOGA_CHAT_FEATURES: "bridge,chats", ENVIRONMENT: "staging" };
   const dirCtx = fakeCtx();
-  const directory = new ChatDirectory(dirCtx, env);
+  const directory = new ChatDirectory(dirCtx, { ...env, DB });
   await dirCtx.ready;
-  directory.checkMembership = async () => true;
   env.CHATS = { getByName: () => directory };
   env.AUDIENCE = { getByName: (name) => {
     if (!objects.has(name)) {
@@ -113,55 +117,77 @@ test("a title through the island's chat policy, at most 60 characters", () => {
   assert.equal(chatTitle(42), null);
 });
 
-test("both entry points require an active organization ID at start and retain only a 24h outage fallback", async () => {
-  const { checkMembership, MEMBER_TTL } = await import("../src/chat-host-membership.js");
-  const w = await world(), h = host(1), body = { title: "Private member", zone: "none" };
-  w.env.CHAT_MEMBERS_TOKEN = "test";
-  let reply = { state: "active", user: { id: 1 } }, calls = 0, redirect;
-  w.directory.checkMembership = (env, login, id) => checkMembership(env, login, id,
-    async (url, init) => {
-      calls++;
-      redirect = init.redirect;
-      return typeof reply === "number" ? new Response(null, { status: reply }) : Response.json(reply);
-    });
-  const start = () => startChat(w.env, h, body);
-  assert.equal((await startChat(w.env, host(9), body)).code, "capability_required");
-  const live = (await start()).chat;
-  assert.ok(live);
-  assert.equal(redirect, "manual");
-  reply = { state: "pending", user: { id: 1 } };
-  assert.equal((await start()).code, "already_hosting");
-  assert.equal(w.directory.has(live.id), true);
-  await w.directory.end(live.id);
-  assert.equal((await start()).code, "rate_limited");
-  assert.equal(calls, 1, "cheap refusals spend no GitHub quota");
+test("contract: both signed-in start routes use the island D1 seed without organization credentials", async (t) => {
+  const island = await import("../src/chats.js"), edge = await import("../chat/src/chats.js");
+  const { handleEnvelope, OPS } = await import("../src/chat-bridge.js");
+  const db = await import("../src/db.js"), auth = await import("../chat/src/session.js");
+  const config = (suffix) => readJsonc(new URL("../../wrangler." + suffix + "production.jsonc", import.meta.url));
+  const production = config(""), DB = islandDb(), w = await world(DB);
+  assert.ok(production.d1_databases.some((d) => d.binding === "DB" && d.migrations_dir === "worker/migrations"));
+  Object.assign(w.env, production.vars, { DB, REALTIME_SECRET: "fixture", OOGATRON: { fetch: async () => Response.json({ contributors: [] }) } });
+  const oc = { ...config("ooga-chat.").vars, DB: memoryD1(new URL("../chat/migrations/", import.meta.url)),
+    GITHUB_CLIENT_SECRET: "fixture", OBL: { call: (envelope) => handleEnvelope(w.env, envelope, OPS) } };
+  t.after(() => { DB.raw.close(); oc.DB.raw.close(); });
+  const post = (url, cookie, zone) => new Request(url, { method: "POST", headers: { origin: new URL(url).origin, cookie },
+    body: JSON.stringify({ title: "Team", zone, id: "gh:95375789", login: "w-s-bitcoin" }) });
+  const startIsland = async (id, login) => {
+    await db.upsertPlayerFromGitHub(DB, { id, login });
+    const token = await db.createSession(DB, id, "test");
+    const req = post(w.env.SITE_ORIGIN + "/api/chats", "__Host-obl_session=" + token, "live");
+    return island.handleChats(req, w.env, new URL(req.url));
+  };
+  const startChatApp = async (id, login) => {
+    const p = await auth.upsertPrincipal(oc.DB, { provider: "github", providerUserId: String(id), login, display: login, avatarUrl: null });
+    const token = await auth.createSession(oc.DB, p.id, "test");
+    return edge.handleChats(post(oc.SITE_ORIGIN + "/api/chat/chats", "__Host-ooga_chat_session=" + token, "none"), oc, {});
+  };
+  const seed = readFileSync(new URL("../migrations/0038_chat_hosts.sql", import.meta.url), "utf8");
+  DB.raw.exec(seed);
+  assert.equal(DB.raw.prepare("SELECT COUNT(*) AS n FROM chat_host_access").get().n, 10);
+  const live = await startIsland(95375789, "w-s-bitcoin");
+  assert.equal(live.status, 201);
+  const { chat } = await live.json();
+  assert.equal(chat.zone, "live");
+  assert.equal((await startChatApp(3104223, "portlandhodl")).status, 201);
+  assert.equal((await startIsland(51, "test-guest")).status, 403);
+  assert.equal((await startChatApp(51, "test-guest")).status, 403);
+  DB.raw.exec("INSERT INTO chat_host_access (github_id, allowed, change_ref) VALUES (95375789, 0, 'revoke')");
+  DB.raw.exec(seed);
+  const ctx = w.directory.ctx;
+  await ctx.storage.put("members", [[95375789, now]]);
+  const again = new ChatDirectory(ctx, w.env);
+  await ctx.ready;
+  assert.equal(await ctx.storage.get("members"), undefined);
+  w.env.CHATS.getByName = () => again;
+  assert.ok(again.has(chat.id));
+  assert.equal((await startChatApp(95375789, "w-s-bitcoin")).status, 409);
+  await again.end(chat.id);
   now += START_GAP_MS;
-  assert.equal((await start()).code, "capability_required");
-  reply = 503;
-  assert.equal((await start()).code, "membership_unavailable");
-  reply = { state: "active", user: { id: 2 } };
-  assert.equal((await start()).code, "capability_required");
-  reply.user.id = 1;
-  await w.directory.end((await start()).chat.id);
-  reply = 503;
-  now += MEMBER_TTL;
-  await w.directory.end((await start()).chat.id);
-  now += START_GAP_MS;
-  assert.equal((await start()).code, "membership_unavailable");
-  reply = 404;
-  assert.equal((await start()).code, "capability_required");
+  assert.equal((await startIsland(95375789, "w-s-bitcoin")).status, 403);
+  assert.equal((await startChatApp(95375789, "w-s-bitcoin")).status, 403);
+  DB.raw.exec("DROP TABLE chat_host_access");
+  assert.equal((await startIsland(95375789, "w-s-bitcoin")).status, 503);
+  assert.equal((await startChatApp(95375789, "w-s-bitcoin")).status, 503);
 });
 
-test("refused membership lookups spend the same bounded budget across both surfaces and a directory wake", async () => {
-  const w = await world(), body = { title: "Budget", zone: "none" };
+test("hosting follows only a numeric GitHub session ID, never a login or a different provider", async () => {
+  const w = await world(), body = { title: "Pilot", zone: "none" };
+  assert.equal((await startChat(w.env, { ...host(1), id: "gh:01" }, body)).code, "malformed");
+  for (const id of ["x:1", "gh:51", "gh:9007199254740992"])
+    assert.equal((await startChat(w.env, { ...host(1), id }, body)).code, "capability_required");
+  assert.ok((await startChat(w.env, { ...host(1), login: "renamed" }, body)).ok);
+});
+
+test("refused allowlist reads spend the same bounded budget across both surfaces and a directory wake", async (t) => {
+  const source = islandDb();
+  t.after(() => source.raw.close());
   let calls = 0;
-  const deny = async () => { calls++; return false; };
-  w.directory.checkMembership = deny;
+  const DB = { prepare(sql) { calls++; return source.prepare(sql); } };
+  const w = await world(DB), body = { title: "Budget", zone: "none" };
   const start = (n, island) => startChat(w.env, host(n), body, island);
   for (let i = 0; i < 4; i++) assert.equal((await start(1, i % 2 === 0)).code, "capability_required");
-  const ctx = w.directory.ctx, again = new ChatDirectory(ctx, w.env);
+  const ctx = w.directory.ctx, again = new ChatDirectory(ctx, { ...w.env, DB });
   await ctx.ready;
-  again.checkMembership = deny;
   w.env.CHATS.getByName = () => again;
   assert.equal((await start(1, true)).code, "rate_limited");
   assert.equal(calls, 4);
@@ -1193,7 +1219,9 @@ test("gameplay reserves the last seat once, releases failed peers and pauses wit
     { action, token: "token123", sdp, mids: ["0", "1"], playable: true, mbps: 2, ...extra });
   assert.equal((await call(app, "publish")).status, 403);
   assert.equal((await call(island, "publish")).status, 200);
+  assert.equal(a.summaryOf().publisher, undefined);
   await call(island, "ready");
+  assert.equal(a.summaryOf().publisher, host(1).id);
   assert.equal((await call(viewers[0], "watch", { mbps: 0.1 })).status, 409);
   assert.equal((await call(viewers[0], "watch", { playable: false })).status, 409);
   assert.equal(sessions, 1);
@@ -1220,6 +1248,7 @@ test("gameplay reserves the last seat once, releases failed peers and pauses wit
   assert.ok(lease);
   await call(island, "pause");
   assert.equal(a.chatInfo().gameplay.phase, "paused");
+  assert.equal(a.summaryOf().publisher, undefined);
   assert.equal((await call(viewers[1], "watch")).status, 409);
   await call(island, "stop");
   assert.equal(a.chatInfo().zone, "none");

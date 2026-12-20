@@ -277,7 +277,10 @@
     // Planted feet are stored in world space. Replant them at the new reach on the next pose.
     if (cave.pet?.reptile && node.scale.x !== state.petScale.x * k) BL.reptileGait.release(cave.pet.reptile);
     node.scale.x = state.petScale.x * k; node.scale.y = state.petScale.y * k; node.scale.z = state.petScale.z * k;
-    if (cave.pet && node.legs) cave.pet.drop = 0.75 * node.legs[0].position.y * node.scale.y;
+    if (cave.pet && node.legs) {
+      cave.pet.drop = 0.75 * node.legs[0].position.y * node.scale.y;
+      BL.crew.fitPetPack(cave.pet);
+    }
   };
   // A native companion can already be following its owner in the scene. Keep that rig for Original.
   const setSpecies = (cave, state, species) => {
@@ -288,6 +291,7 @@
       state.nativePet = cave.pet;
       state.nativeParent = cave.parts.dog?.parent;
     }
+    cave.pet?.stopControl?.();
     if (cave.pet?.remoteRide) {
       cave.pet.remoteRide = false;
       cave.root.poseOffset = null;

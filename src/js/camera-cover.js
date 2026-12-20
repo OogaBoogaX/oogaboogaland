@@ -71,7 +71,11 @@
   // The island is solid but its surface mesh has no interior faces: cap the solid/near-plane intersection.
   // Keeps the driven Ooga's silhouette; shared overlay uses the same world transforms in both renderers.
   const create = (overlay, interiorTextureAt = null) => {
-    const ctx = overlay.getContext("2d");
+    const screen = overlay.getContext("2d");
+    let ctx = screen;
+    // Route just the world cover (including prepareRock's clip path) through
+    // a transparent layer for My View. Never copy chat, names or HUD pixels.
+    const layer = target => { ctx = target || screen; };
     // The overlay's CSS size, read on resize rather than every frame: a per-frame read forces layout after the HUD writes.
     let cssW = overlay.clientWidth, cssH = overlay.clientHeight;
     const sizeObserver = new ResizeObserver(() => {
@@ -903,7 +907,7 @@
       glyphMaterial = textureMaterial = null;
       actorDepth = new Float32Array(0); actorColumns = new Int32Array(0); clipActor = false;
     };
-    return { draw, prepareRock, dispose, state };
+    return { draw, prepareRock, layer, dispose, state };
   };
   BL.cameraCover = { create };
 })();

@@ -727,7 +727,7 @@
     petRow.note.setAttribute("aria-live", "polite");
     const petHint = (pet, size) => {
       const canRide = BL.petControl.rideable;
-      if (canRide(pet)) return "Press P to ride or get off. Shift+P drives solo. Tap Space twice to double jump. Zoom in for pet eyes. Zoom out wide in Carry or to the shoulder in Combat. X switches modes. 1/2 select weapons.";
+      if (canRide(pet)) return "Press P to ride or get off. Shift+P drives solo. Hold Space to jet while riding with a pack. Otherwise tap twice to double jump. Zoom in for pet eyes. Zoom out wide in Carry or to the shoulder in Combat. X switches modes. 1/2 select weapons.";
       for (let v = W.PET.min; v <= W.PET.max; v++) {
         if (canRide(pet, v / size)) return "Press P to drive your pet. Set its size to " + v + "% to ride it with P.";
       }

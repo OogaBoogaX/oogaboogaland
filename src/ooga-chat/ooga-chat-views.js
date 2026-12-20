@@ -177,7 +177,7 @@
       el.addEventListener("click", () => actions.signIn(provider), { signal });
       return [provider, el];
     }));
-    // Its words follow the service: with hosted chats anyone signed in may ask to speak and contributors start chats.
+    // Its words follow the service: with hosted chats anyone signed in may ask to speak and approved hosts start chats.
     const ledeOne = make("span", ""), ledeTwo = make("span", ""), lede = make("p", "oc-lede", ledeOne, make("br"), ledeTwo);
     const noteText = make("span", ""), foot = make("p", "oc-foot");
     const signedOut = make("div", "slab oc-slab oc-signin",
@@ -190,7 +190,7 @@
       wordsFor = chats;
       ledeOne.textContent = chats ? "Voice chats from the island." : "Listen to the island.";
       ledeTwo.textContent = chats ? "Join one and ask to speak." : "Speak from the clouds.";
-      noteText.textContent = chats ? "Anyone signed in can ask to speak. Team Ooga Booga contributors signed in with GitHub can also start a chat."
+      noteText.textContent = chats ? "Anyone signed in can ask to speak. Approved hosts can start a chat with their GitHub account."
         : "Team Ooga Booga contributors signed in with GitHub can also speak from a cloud.";
       foot.textContent = chats ? "" : "X accounts join as listeners.";
       foot.hidden = chats;

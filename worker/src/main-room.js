@@ -38,6 +38,27 @@ export const roomKeys = [
   "3.434562,-12.5,17.669289", "-10.065472,-12.5,14.922676",
   ...Array.from({ length: 8 }, (_, i) => "B1-" + (10 + i))
 ];
+// The same four tiers as terrain.js bedrooms. The legacy keys are names, not current positions.
+// A bed reservation or the corridor outside the door grants no room presence.
+const bedrooms = new Map();
+let slot = 0;
+const tier = (zone, floor, radius, degrees) => {
+  for (const bearing of degrees) {
+    const a = bearing * Math.PI / 180;
+    bedrooms.set(roomKeys[slot++], { zone, floor, radius, sin: Math.sin(a), cos: Math.cos(a) });
+  }
+};
+tier("hq", -12.5, 33, [91, 160, -173.5, -160, -37, 37, -91, 10, -10, 23.5, -23.5, 50.5, -50.5, 64, -64, 77.5, -77.5]);
+tier("hq", -7, 37, [22.75, -22.75, 34.25, -34.25, 45.75, -45.75, 57.25, -57.25, 68.75, -68.75, 162, -162, 174, -174]);
+tier("hq-basement", -18, 28.25, [-43, -27, -11, 11, 27, 43]);
+tier("hq-basement", -23.5, 21, [90, -90, 19, -19, 43, -43]);
+tier("hq-basement", -18, 28.25, [59, -59, 172, -172]);
+export const insideBedroom = (key, p) => {
+  const room = bedrooms.get(key);
+  return !!room && p.zone === room.zone && p.y >= room.floor && p.y < room.floor + 4.25
+    && Math.abs(p.x * room.sin - p.z * room.cos - room.radius) < 4.5
+    && Math.abs(p.x * room.cos + p.z * room.sin) < 3;
+};
 const day = 86400, inactive = 30 * day;
 const keys = JSON.stringify(roomKeys);
 const full = "(SELECT count(*) FROM main_room_claims WHERE room_key IN (SELECT value FROM json_each('" + keys + "'))) = " + roomKeys.length;

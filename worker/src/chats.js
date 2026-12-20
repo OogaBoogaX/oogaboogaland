@@ -1,6 +1,6 @@
 // Hosted chats from the island's own page (docs/ooga-chat-hosts.md): the list, starting one, a chat's socket and its
 // media, each from the island session. Ooga Chat reaches the same chats through the bridge (chat-bridge.js), so the
-// list, the rules and each chat's object are one. ChatDirectory verifies organization membership on each start; the
+// list, the rules and each chat's object are one. ChatDirectory checks the hosting allowlist on each start; the
 // principal handed to a chat is the island's own (`ob_<GitHub id>`), so a chat tells it apart from an Ooga Chat one.
 //   GET  /api/chats                 the live chats, through a short edge cache
 //   POST /api/chats                 start one: `{ title, zone }`
@@ -61,7 +61,7 @@ export const handleChats = async (request, env, url) => {
     try { body = JSON.parse(raw); } catch { return json({ error: { code: "malformed" } }, 400); }
     const res = await startChat(env, { id: `gh:${found.player.id}`, login: found.player.login, display: found.player.display, character: found.character ? found.character.handle : null }, body, true);
     if (res.ok) return json({ chat: res.chat }, 201);
-    return json({ error: { code: res.code, retryable: !!res.retryable, ...(res.retryAfter ? { retryAfter: res.retryAfter } : {}) } }, res.code === "capability_required" ? 403 : res.code === "membership_unavailable" ? 503 : res.code === "already_hosting" ? 409 : res.retryable ? 429 : 400);
+    return json({ error: { code: res.code, retryable: !!res.retryable, ...(res.retryAfter ? { retryAfter: res.retryAfter } : {}) } }, res.code === "capability_required" ? 403 : res.code === "unavailable" ? 503 : res.code === "already_hosting" ? 409 : res.retryable ? 429 : 400);
   }
   if (parts.length === 1 && request.method === "GET") {
     const preview = await previewChat(env, id);

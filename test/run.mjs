@@ -23060,8 +23060,17 @@ const hubLargePetRun = { name: "hub large pet run", why: "rule: large ground pet
     for (let i = 0; i < 20; i++) tick();
     const solo = owner.root.position.z === parkedZ && mount.z > beforeSolo && mount.node.cameraHidden;
     const soloRim = stopsAtRim();
+    axes.y = 0;
+    for (let i = 0; i < 60; i++) tick();
+    const yaw = owner.root.rotation.y, head = owner.parts.head;
+    const watching = Math.abs(Math.sin(yaw) * (mount.z - parkedZ) - Math.cos(yaw) * (mount.x - owner.root.position.x)) < .02
+      && head.rotation.x > 0;
+    mount.x = owner.root.position.x; mount.z = parkedZ;
+    mount.solo.hop = 3;
+    for (let i = 0; i < 12; i++) tick();
+    const overhead = owner.root.rotation.y === yaw && head.rotation.x < 0 && head.rotation.x >= -.8;
     driver.stop();
-    const riding = { reversed, mounted, seated, together, mountedRim, directions, spread, landed, solo, soloRim, restored: !mount.node.cameraHidden,
+    const riding = { reversed, mounted, seated, together, mountedRim, directions, spread, landed, solo, soloRim, watching, overhead, released: !head.rotation.x, restored: !mount.node.cameraHidden,
       small: !BL.petControl.rideable(dragon.pet) };
     const low = BL.reptilePets.create("crocodile", cave);
     delete low.petSize; low.scale.y = 0.2;
@@ -23094,6 +23103,16 @@ const hubLargePetRun = { name: "hub large pet run", why: "rule: large ground pet
     for (let i = 0; i < plume.length; i += 3) {
       if (plume[i + 1] < 0) corners |= 1 << ((plume[i] > 0 ? 1 : 0) + (plume[i + 2] > 0 ? 2 : 0));
     }
+    const pup = make("getfoxy").pet;
+    const original = pup.pack.geometry;
+    const belted = [1.45, 1.5, 1].every(size => {
+      pup.node.scale.x = pup.node.scale.y = pup.node.scale.z = size;
+      BL.crew.fitPetPack(pup);
+      if (size === 1) return !pup.jets && pup.pack.geometry === original;
+      const plume = BL.scene.boundsOf(pup.flame.geometry);
+      return pup.jets?.along === 0 && plume.min[0] < 0 && plume.max[0] > 0 && plume.max[2] < .06
+        && pup.pack.position.z > pup.node.legs[2].position.z && pup.pack.position.z < pup.node.legs[0].position.z;
+    });
     const fitted = corners === 15 && frame[5] > 0 && Math.hypot(frame[4], frame[6]) < 1e-6
       && scale.x >= 2 * anchor.scale && scale.x === scale.y && scale.y === scale.z
       && Math.abs(pet.pack.position.z + centre * scale.y - (anchor.z + centre * anchor.scale)) < 1e-6;
@@ -23104,7 +23123,7 @@ const hubLargePetRun = { name: "hub large pet run", why: "rule: large ground pet
     const observer = BL.remotePlayers.create({ root: createNode(), visible: () => true });
     const id = 930005, rec = { id, login: "timechainb", body: "timechainb", display: "Lion", zone: "outside",
       x: 0, y: 0, z: 0, yaw: 0, jet: 0, weapon: 0 };
-    let remoteSprint = false, remoteWalk = false, remoteGap = Infinity;
+    let remoteSprint = false, remoteWalk = false, remoteGap = Infinity, remoteReturn = false;
     try {
       BL.net.remotes.set(id, rec);
       observer.update(dt);
@@ -23120,9 +23139,18 @@ const hubLargePetRun = { name: "hub large pet run", why: "rule: large ground pet
         observer.update(dt);
       }
       remoteWalk = !pet.running && pet.runMix < 0.05;
+      // Returning from solo flight omits the pet pose, even if the pilot still wears the pack.
+      rec.body = rec.login = "getfoxy"; rec.jet = 5; rec.jetFuel = .6;
+      rec.visual = new Int16Array(BL.crew.VISUAL_SIZE); rec.visualBody = true; rec.visualAt = BL.net.serverNow();
+      rec.visual[17] = 1300; rec.pet = [rec.x, 2, rec.z, 0, 0];
+      observer.update(dt);
+      const small = observer.body(id).pet, flying = small.remoteFlight && small.pack.visible && small.flame.visible;
+      rec.pet = null; rec.visual[17] = 0; rec.jet = 1;
+      observer.update(dt);
+      remoteReturn = flying && !small.remoteFlight && !small.remote && !small.flame.visible;
     } finally { BL.net.remotes.delete(id); observer.dispose(); }
-    return { riding, gait, circled, resumed, maxStep, stayedDown, climbed, descended, flies, fitted, rides, broad, sprinting, speed, sprint, maxGap, foreSwing, walking, caughtByRunning, easedToWalk, graceBeforeSnap, gaveItTime,
-      snappedSafely, relocated, smallUnchanged: !small.pet.running, leglessUnchanged: !legless.pet.running, remoteSprint, remoteWalk, remoteGap };
+    return { riding, gait, circled, resumed, maxStep, stayedDown, climbed, descended, flies, fitted, belted, rides, broad, sprinting, speed, sprint, maxGap, foreSwing, walking, caughtByRunning, easedToWalk, graceBeforeSnap, gaveItTime,
+      snappedSafely, relocated, smallUnchanged: !small.pet.running, leglessUnchanged: !legless.pet.running, remoteSprint, remoteWalk, remoteGap, remoteReturn };
   })()`);
   record("hub large pet run: mount smoothly, travel with the crocodile, land beside it and drive it alone",
     Object.values(out.riding).every(Boolean), JSON.stringify(out.riding));
@@ -23130,7 +23158,7 @@ const hubLargePetRun = { name: "hub large pet run", why: "rule: large ground pet
     out.circled && out.resumed, JSON.stringify(out));
   record("hub large pet run: a published crocodile keeps flying while its owner rises after a tap and a miniature dragon still perches",
     out.stayedDown && out.climbed && out.descended && out.flies && out.rides && out.broad, JSON.stringify(out));
-  record("hub large pet run: four downward jets stay centred over the crocodile's original mount", out.fitted, JSON.stringify(out));
+  record("hub large pet run: two jets on a large pup and four centred on the crocodile", out.belted && out.fitted, JSON.stringify(out));
   const g = out.gait;
   record("hub large pet run: a crocodile keeps pace, rounds a corner and settles with bounded turns, cadence and sway",
     g.follows && g.turn > 0 && g.turn < 0.08 && g.bend > 0 && g.bend < 0.07 && g.beat > 3 && g.beat < 5 && g.lateral < 0.02, JSON.stringify(g));
@@ -23140,6 +23168,8 @@ const hubLargePetRun = { name: "hub large pet run", why: "rule: large ground pet
     out.caughtByRunning && out.easedToWalk && out.graceBeforeSnap && out.gaveItTime && out.snappedSafely && out.relocated && out.smallUnchanged && out.leglessUnchanged, JSON.stringify(out));
   record("hub large pet run: an observer sees the run and return to walking from sampled remote poses alone",
     out.remoteSprint && out.remoteWalk && out.remoteGap < 3, JSON.stringify(out));
+  record("hub large pet run: ending solo flight clears the observer’s pet flight state and flame",
+    out.remoteReturn, JSON.stringify(out));
 } };
 const hubPetRides = { name: "hub pet rides", why: "regression: a dog leaving a body at rest hopped to the lying body's heel spot, landed on the cloth and stood stuck at its edge, on the owner's page and every other", run: async (b) => {
   const setup = `const B=__ooga,D=BL.scenes.hub.debug,H=D.hammock,s=H.seats[0],M=BL.math.mat4,bill=B.crew.player,pet=bill.pet,dog=pet.node;
@@ -23938,7 +23968,11 @@ const hubHostedDen = { name: "hub hosted den", label: "den", refuse: "/js/hq-den
 // Basement room 8 (LifeHash 9F6320F3): the HQ's own single mattress, dressed as a mid-century office only once the visitor
 // is near, and still only while that room is in view. Room 6 stays the den.
 const hubOffice = { name: "hq office", why: "rule: basement room 8 keeps one LifeHash mattress with no bunk, dresses it on approach without new solids, and its lamp and phone are poked where they stand and move only while the room is in view", run: async (b) => {
-  const { roomKeys } = await import("../worker/src/main-room.js");
+  const { roomKeys, insideBedroom } = await import("../worker/src/main-room.js");
+  const rooms = await b.evaluate(`__ooga.headquarters.hangingSigns.map(({ room: r }) =>
+    ({ key: r.roomKey, zone: r.basement ? "hq-basement" : "hq", x: r.x, y: r.floor, z: r.z }))`);
+  record("hq office: each eligible bedroom admits the pet view at its own center and no other door",
+    roomKeys.every(key => rooms.some(r => r.key === key) && rooms.every(r => insideBedroom(key, r) === (r.key === key))));
   const personal = await b.evaluate(`(async () => {
     const keys = ${JSON.stringify(roomKeys)}, H = __ooga.headquarters, M = H.mainRooms, net = BL.net.state;
     const saved = window.fetch, me = net.me, enabled = net.characterRepos, door = H.hangingSigns[0];
@@ -39898,6 +39932,32 @@ const studioPlaces = { name: "studio places", why: "playthrough: the studio is w
   })()`);
   record("studio places: zoom between the pet's eyes and the rider, keeping the crosshair and firing from above", Object.values(petEyes).every(Boolean), JSON.stringify(petEyes));
   record("studio places: a rider changes weapons and view, jumps with the pet and stays seated through landing", combat && airborne && landed, JSON.stringify({ combat, airborne, landed }));
+  // Regression: P hid the pet pack and consumed held Space before it could reach the throttle.
+  const jets = await b.evaluate(`(() => {
+    const B = __ooga, c = B.studio.cave, p = c.pet, note = document.getElementById("pet-note");
+    const step = t => B.advance(t, 1 / 60);
+    const press = (key, down) => document.body.dispatchEvent(new KeyboardEvent(down ? "keydown" : "keyup",
+      { key, code: key === " " ? "Space" : "Key" + key.toUpperCase(), bubbles: true, cancelable: true }));
+    const tap = k => { press(k, true); press(k, false); };
+    tap("j"); step(.1);
+    const equipped = !!c.jet && p.pack.visible && !note.hidden;
+    const x = c.root.position.x, z = c.root.position.z;
+    press(" ", true); step(.6);
+    const up = c.hop > 1 && p.flame.visible && c.jet.flame.visible && c.jetFuel < 1 && c.jetFuel > .9
+      && Math.abs(c.root.position.y - c.baseY - p.drive[1]) < .001;
+    note.click(); step(1.1);
+    const free = !p.drive && note.hidden && c.hopV > 0 && p.pack.visible;
+    const fuel = c.jetFuel;
+    tap("p"); step(1.1);
+    const joined = p.mount?.t === 1 && Math.hypot(x - c.root.position.x, z - c.root.position.z) < .01
+      && c.jetFuel < fuel && c.hopV > 0 && p.flame.visible;
+    press(" ", false); step(4);
+    const landed = !c.hop && !p.flame.visible && !c.jet.flame.visible && p.pack.visible;
+    tap("j"); step(.1);
+    return { equipped, up, free, joined, landed, off: !p.pack.visible && !c.jet };
+  })()`);
+  record("studio places: one jet burn through an airborne dismount and remount, then coast and land together",
+    Object.values(jets).every(Boolean), JSON.stringify(jets));
   // Regression: a 45 cm ground check stopped the croc at the 55 cm rim even at the top of a jump.
   const crossing = await b.evaluate(`(() => {
     const B = __ooga, P = B.pilot, c = B.studio.cave, pet = c.pet;
@@ -39928,6 +39988,38 @@ const studioPlaces = { name: "studio places", why: "playthrough: the studio is w
   })()`);
   record("studio places: ride into the pond, clear the fire only by jumping and double jump solo with the Ooga parked",
     crossing.pond > 7 && crossing.stop < 3 && crossing.fire > 5 && crossing.first > .5 && crossing.second > crossing.first && crossing.parked && crossing.landed, JSON.stringify(crossing));
+  const shared = await b.evaluate(`(() => {
+    const B = __ooga, c = B.studio.cave, note = document.getElementById("pet-note");
+    const step = t => B.advance(t, 1 / 60);
+    const key = (key, down = true) => document.body.dispatchEvent(new KeyboardEvent(down ? "keydown" : "keyup",
+      { key, code: key === " " ? "Space" : "Key" + key.toUpperCase(), bubbles: true, cancelable: true }));
+    const tap = k => { key(k); key(k, false); };
+    note.click(); B.studio.place("stand");
+    const select = document.getElementById("studio-slot-pet");
+    select.value = select.querySelector('option[data-value="bearded-dragon"]').value;
+    select.dispatchEvent(new Event("change", { bubbles: true })); document.activeElement.blur();
+    step(1); tap("j"); step(.4); key(" "); step(.7);
+    const p = c.pet, y = c.root.position.y, fuel = c.jetFuel;
+    tap("p"); key("w"); step(.5); key("w", false);
+    const parked = !!p.solo?.flight && p.drive[1] > c.hop && c.hop > 1 && c.root.position.y === y
+      && c.jetFuel < fuel && p.flame.visible && c.jet.flame.visible
+      && p.pack.jetFuel.visible && p.pack.jetFuel.scale.y === c.jet.node.jetFuel.scale.y;
+    key(" ", false); step(.3);
+    const idle = c.jetFuel;
+    step(.2);
+    const hover = c.jetFuel < idle && c.root.position.y === y && !p.flame.visible;
+    tap("p"); step(.1); tap("p"); step(.1);
+    const resumed = !!p.solo?.flight && c.jetFuel < idle;
+    c.jetFuel = .01; step(.5);
+    const falling = !c.jetFuel && !p.flame.visible && !c.jet.flame.visible && c.hopV < 0
+      && !p.pack.jetFuel.visible && !c.jet.node.jetFuel.visible;
+    step(3);
+    const held = !c.hop && p.solo?.hop === 0 && !c.jetFuel && !note.hidden && note.textContent.includes("Return to Ooga");
+    note.click(); step(.2);
+    return { parked, hover, resumed, falling, held, returned: !p.drive && note.hidden };
+  })()`);
+  record("studio places: a small pet shares hover fuel, falls with the pilot at empty and keeps control until return",
+    Object.values(shared).every(Boolean), JSON.stringify(shared));
 } };
 scene("studio", { query: `character=${STUDIO_OOGA}`, steps: [studioPlaces, trip("studio")] });
 // Valhodl (scene-keep.js, scene-keep-halls.js), a `wip` land behind ₿IFRÖST's west window.
@@ -69045,10 +69137,16 @@ const equipmentAppChecks = async () => {
         E.receive({t:"equipment",kind:"snapshot",rows:[{id:72,revision:2,selection:${JSON.stringify(straw)},size:115}]});
         E.applyRemote(peer,72,track);E.applyRoster(track);
         const remote=BL.characterEquipment.size(track)===115 && BL.characterEquipment.selection(track)?.item===${JSON.stringify(item.id)};
+        E.receive({t:"equipment",kind:"roster",away:["w-s-bitcoin","getfoxy"]});
         E.receive({t:"equipment",kind:"remove",ids:[72]});E.applyRoster(track);
         const away=BL.characterEquipment.size(track)===110 && BL.characterEquipment.selection(track)?.item===${JSON.stringify(helmet.item)};
-        E.clear(peer);
-        return {offline,local,remote,away};
+        const native=BL.models.caveman(BL.contributors.traitsFor("getfoxy"));
+        E.applyRoster(native);
+        const absent=track.petAway && native.petAway;
+        E.receive({t:"equipment",kind:"roster",away:[]});E.applyRoster(track);E.applyRoster(native);
+        const recalled=!track.petAway && !native.petAway;
+        E.clear(peer);E.clear(native);
+        return {offline,local,remote,away,absent,recalled};
       } finally {stop();E.clear(track);}
     })()`);
     record("contract: a named outfit saves separately and the roster follows public, local and remote equipment",

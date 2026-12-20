@@ -199,6 +199,40 @@
     care = { box, said };
   };
   V.subscribe(paintVoice); net.subscribe(paintVoice); net.subscribeRoster(paintVoice); net.subscribeDuel(paintVoice);
+  // Reuse the profile's existing aside. Re-check the live player on click, including
+  // after a model refresh or an account change while the editor is open.
+  const petBox = document.createElement("section"), petButton = document.createElement("button");
+  const petHint = document.createElement("p");
+  petBox.className = "profile-section";
+  petButton.className = "profile-voice-mute"; petButton.type = "button";
+  petHint.className = "profile-voice-away"; petHint.setAttribute("role", "status");
+  petBox.append(petButton, petHint);
+  const petOwner = handle => {
+    const c = BL.petPresence.player, name = mine()?.toLowerCase();
+    return name && name === handle.toLowerCase() && c?.traits.name.toLowerCase() === name ? c : null;
+  };
+  const paintPet = () => {
+    if (!petBox.isConnected) return;
+    const c = petOwner(dialog.handle), s = BL.equipment.state;
+    petBox.hidden = !c || !s.supported;
+    petButton.disabled = !c?.pet || !s.loaded || s.busy;
+    petButton.textContent = s.record.trip > 0 ? "Show pet" : "Hide pet";
+    petHint.textContent = s.busy ? "Saving…" : s.error || (!c?.pet ? "No pet selected" : "");
+    petHint.hidden = !petHint.textContent;
+  };
+  petButton.addEventListener("click", async () => {
+    const c = petOwner(dialog.handle), pet = c?.pet;
+    if (!pet || !petBox.isConnected || !dialog.node?.open) return;
+    const away = BL.equipment.state.record.trip > 0;
+    const hint = pet.mount ? "Land and dismount first" : pet.solo ? "Return to Ooga first"
+      : c.hop || c.hopV || c.jet?.thrust ? "Land first"
+      : c.camp?.seat || c.grabbedBy || c.ladder?.plane || pet.hold || !away && (!pet.warm || !pet.node.visible || pet.mode) ? "Stand on open ground first" : "";
+    if (hint) { petHint.textContent = hint; petHint.hidden = false; return; }
+    await BL.equipment.setAway(!away);
+    paintPet();
+  });
+  BL.equipment?.subscribe(paintPet);
+  net.subscribe(paintPet);
   BL.profileOpen = (handle, options) => {
     participant = options?.participantId || "";
     if (options?.commons && BL.chatCall.room) {
@@ -217,7 +251,9 @@
       voice.box.append(care.box);
     } else if (care) care.box.remove();
     voiceFor = player;
-    const opened = dialog.open(own ? own.profile ? own.profile.handle : handle : handle, { ...options, ...own, aside: player ? voice.box : null });
+    const aside = player ? voice.box : BL.equipment?.state.supported && petOwner(handle) ? petBox : null;
+    const opened = dialog.open(own ? own.profile ? own.profile.handle : handle : handle, { ...options, ...own, aside });
+    if (aside === petBox) paintPet();
     paintVoice();
     return opened;
   };

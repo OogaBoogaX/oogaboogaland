@@ -8,7 +8,7 @@ const script = (name) => readFileSync(new URL("../../src/js/" + name + ".js", im
 const room = { id: "fixtureChatOak01", zone: "live" }, participant = "gh:23";
 const tick = () => new Promise((resolve) => setImmediate(resolve));
 const pair = async ({ account = participant, play = async () => {}, listed = true } = {}) => {
-  const events = [], tabs = [];
+  const events = [], tabs = [], focus = [];
   const tab = (origin) => {
     const handlers = new Map(), BL = {};
     const window = { BL, origin, addEventListener: (k, fn) => handlers.set(k, fn), removeEventListener: (k) => handlers.delete(k),
@@ -19,7 +19,7 @@ const pair = async ({ account = participant, play = async () => {}, listed = tru
         queueMicrotask(() => window.receive({ data, source, origin: source.origin }));
       } };
     tabs.push(window);
-    runInNewContext(script("chat-transfer"), { window, document: { body: { append() {} } }, setTimeout, clearTimeout });
+    runInNewContext(script("chat-transfer"), { window, document: { body: { append() {} }, activeElement: { isConnected: true, getClientRects: () => [{}], focus: () => focus.push("return") } }, setTimeout, clearTimeout });
     return window;
   };
   const app = tab("https://ooga.chat"), game = tab("https://oogabooga.land");
@@ -34,7 +34,8 @@ const pair = async ({ account = participant, play = async () => {}, listed = tru
   let prompt;
   game.BL.voiceHandoff = { build(handlers) {
     prompt = handlers;
-    return { node: { querySelector: () => ({}), remove() {} }, open() { events.push("ask"); } };
+    return { node: { querySelector: () => ({ focus: () => focus.push("move") }), classList: { add() {} },
+      contains: () => true, setAttribute(name) { assert.equal(name, "data-own-escape"); }, remove() {} }, open() { events.push("ask"); } };
   } };
   game.BL.chatHosts = { parseList: (list) => list };
   game.BL.cloudPanel = { preview: (id) => events.push(id) };
@@ -46,13 +47,13 @@ const pair = async ({ account = participant, play = async () => {}, listed = tru
     leave() { this.room = null; events.push("leave island"); } };
   game.BL.chatTransfer.destination(calls, app.origin, app);
   await tick();
-  return { app, game, prompt, events, calls, state };
+  return { app, game, prompt, events, calls, state, focus };
 };
 
 test("only the invited tab can move a listener, after a gesture and successful playback, with source stopped first", async () => {
   let resolve;
   const pending = new Promise((ok) => { resolve = ok; });
-  const { app, game, prompt, events, calls } = await pair({ play: () => pending });
+  const { app, game, prompt, events, calls, focus } = await pair({ play: () => pending });
   assert.deepEqual(events, ["hold", room.id, "ask"]);
   const data = { type: "ooga-listener", step: "ready", room: room.id, participant };
   app.receive({ data, origin: game.origin, source: {} });
@@ -66,6 +67,7 @@ test("only the invited tab can move a listener, after a gesture and successful p
   await tick();
   assert.deepEqual(events.slice(3), ["release source", "unhold"]);
   assert.equal(calls.room.id, room.id);
+  assert.deepEqual(focus, ["move", "return"]);
 });
 
 test("cancel, denied playback, mismatched identity, missing room and speaker changes keep original audio and video", async () => {

@@ -580,6 +580,7 @@
     wakeAudio();
     agentPlay.stop(true);
     let left;
+    BL.petPresence.leave();
     try { left = leaving.leave(); }
     finally { visitController.abort(); }
     // Where the Ooga stood belongs to the scene just left (visit-spot.js); the next one notes its own.
@@ -846,6 +847,7 @@
   let raf = 0;
   // Shared by the display loop and the debug `advance`, so a stepped frame is exactly a displayed one.
   const step = (dt, now) => {
+    BL.broadcastGear.restore();
     gamepad.poll();
     BL.destinationMap.update(now);
     minimap.update(now);
@@ -875,7 +877,9 @@
       const reason = window.BL.outdoorScope.seatReason("scene");
       window.BL.outdoorScope.report(reason === "outdoor" ? "main" : null, reason);
     }
-    if (active.id !== "studio") BL.equipment.applyLocal(active.debug?.pilot?.player || active.debug?.crew?.player);
+    const wearer = active.id !== "studio" ? active.debug?.pilot?.player || active.debug?.crew?.player : null;
+    if (wearer) BL.equipment.applyLocal(wearer);
+    BL.petPresence.step(active.root, sceneDt, wearer);
     showZoneLine();
     if (!transition) followZone();
     cabinetView.update(dt, active, !!openIntro() || !!active.cabinetMenu, !!transition);
@@ -886,6 +890,7 @@
     if (!helpHeld) agentPlay.update(sceneDt);
     updateWorldClock(now);
     // The view is final now: judge the driven heads from it, whatever moved it after the pilot did (pilot.js `settle`).
+    if (!transition && firstPlayable) BL.gameplayCapture.prepare(active, sceneCanvas, renderer, activeMeshRigs, dt);
     BL.pilot.settle(active.camera);
     // An opaque crossing still advances the old simulation and controls.
     // No 3D pass can contribute a pixel while a deferred route is loading.
@@ -893,7 +898,6 @@
       active.input.update(); drawFade(); return;
     }
     const drawn = renderer.render(active.root, active.camera, active.renderOpts, activeMeshRigs);
-    if (!transition && firstPlayable) BL.gameplayCapture.frame(active, sceneCanvas, drawn);
     if (drawn && !firstPlayable && !curtain.isConnected && !inputHeld && !transition) {
       firstPlayable = true;
       mark("first-playable");
@@ -925,6 +929,7 @@
     }
     active.input.update();
     active.overlay(sceneDt);
+    if (!transition && firstPlayable) BL.gameplayCapture.frame(active, sceneCanvas, drawn);
     cabinetView.afterDraw();
     if (fade > 0 || transition && transition.instant && !transition.ready) drawFade();
   };
@@ -1571,6 +1576,7 @@
     window.removeEventListener("online", checkVersion);
     positionDebug.removeEventListener("click", copyPositionDebug);
     try {
+      BL.petPresence.leave();
       if (active) active.leave(true);
       if (scenes.hub.retained) scenes.hub.leave(true);
     }

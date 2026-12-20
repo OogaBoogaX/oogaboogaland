@@ -227,7 +227,9 @@ test("equipment: immutable selections reject unknown versions and unbounded/extr
 test("equipment: HTTP authentication, bounds, flag and server-owned identity", async t => {
   const { db, account } = await setup(t), routes = routeFixture({ cast: [{ handle: "owner1" }] });
   const room = { env: { DB: db, EQUIPMENT_ENABLED: "1" }, players: new Map(), equipmentCharacter: login => login };
+  const trips = [];
   const env = { SITE_ORIGIN: SITE, DB: db, EQUIPMENT_ENABLED: "1", ROOM: { getByName: name => {
+    if (name === "emberden-aquarium") return { petTrip: (id, trip) => trips.push([id, trip]) };
     assert.equal(name, "island"); return { equipmentFor: (...args) => equipmentRoom.request(room, ...args) };
   } } };
   const send = (body, options = {}) => routes.worker.fetch(new Request(SITE + "/api/equipment", { method: options.method || "PUT",
@@ -254,6 +256,10 @@ test("equipment: HTTP authentication, bounds, flag and server-owned identity", a
   const fitted = await send({ revision: 3, selection: helmet(), size: 80 });
   assert.equal(fitted.status, 200); assert.equal((await fitted.json()).equipment.size, 100);
   assert.equal(db.sql.prepare("SELECT size FROM player_equipment WHERE player_id = 1").get().size, 100);
+  assert.equal((await send({ revision: 4, away: true })).status, 200);
+  assert.equal((await send({ revision: 4, away: false })).status, 409);
+  assert.equal((await send({ revision: 5, away: false })).status, 200);
+  assert.deepEqual(trips, [[1, 5], [1, -6]]);
 });
 
 test("equipment: only known immutable hat archives are public, digest checked and cacheable", async () => {

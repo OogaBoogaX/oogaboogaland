@@ -33,11 +33,14 @@
     status.setAttribute("role", "status");
     Object.assign(volume, { type: "range", min: "0", max: "1", step: "0.05", value: "1" });
     volume.setAttribute("aria-label", "Soundscape volume");
+    const camera = island && BL.broadcastCamera?.menu(make,button,false);
+    if (camera) box.append(camera.box);
     list.before(box);
-    let room = null, host = false, peer = null, startId = "", localMute = false, globalMute = false;
+    let room = null, host = false, peer = null, startId = "", startPlaced = false, localMute = false, globalMute = false;
     let waiting = "", retry = 0, attempts = 0, poor = false, paused = false, full = false, connection = "";
     const control = (action, fields) => chats.media(room.id).call("gameplay", { connection, action, ...fields });
     const paint = () => {
+      if (camera) camera.show(!!room && host);
       box.hidden = !room;
       if (!room) return;
       const game = room.chat?.gameplay, phase = game?.phase || "paused";
@@ -92,6 +95,8 @@
     };
     const lost = (p) => {
       if (p !== peer) return;
+      // A reconnect destroys the placed lens. Never silently put My View on air.
+      if (host && BL.broadcastCamera.detached) return privacy();
       cancel();
       waiting = "Gameplay reconnecting";
       if (++attempts <= 3 && !paused) retry = setTimeout(() => {
@@ -168,6 +173,8 @@
           try {
             await call("ready");
             if (peer !== p) return;
+            p.confirmed = true;
+            if (p.capture && room.chat?.gameplay?.phase === "live") BL.broadcastCamera.publish();
             clearTimeout(p.deadline);
             waiting = "";
             attempts = 0;
@@ -271,16 +278,24 @@
         poor = paused = localMute = false;
         globalMute = !!room?.chat?.gameplay?.muted;
       }
+      if (host && peer?.confirmed && room.chat?.gameplay?.phase === "live" && !BL.broadcastCamera.active) BL.broadcastCamera.publish();
+      if (host && peer?.capture && BL.broadcastCamera.active && room.chat?.gameplay?.phase !== "live") privacy();
       if (!host) {
         full = !!room?.chat?.gameplay?.full;
         globalMute = !!room?.chat?.gameplay?.muted;
         if (room?.chat?.gameplay?.phase !== "live") { cancel(); waiting = ""; }
       }
       paint();
-      if (host && connection && startId === room.id) { startId = ""; connect(); }
+      if (host && connection && startId === room.id) {
+        startId = "";
+        // A scene or safety change can remove the selected lens between
+        // Start and the first room snapshot. Require explicit resume then.
+        if (startPlaced && !BL.broadcastCamera.detached) { paused = true; paint(); }
+        else connect();
+      }
     };
-    signal.addEventListener("abort", () => { cancel(); box.remove(); }, { once: true });
-    return { update, close: cancel, start(id) { startId = id; } };
+    signal.addEventListener("abort", () => { if (camera) { camera.show(false); BL.broadcastCamera.stop(); } cancel(); box.remove(); }, { once: true });
+    return { update, close: cancel, start(id, placed) { startId = id; startPlaced = placed; } };
   };
   BL.chatGameplay = { create, reason };
 })();

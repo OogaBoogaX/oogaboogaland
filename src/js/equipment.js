@@ -7,7 +7,7 @@
   const BL = window.BL = window.BL || {};
   const HASH = /^[a-f0-9]{64}$/, ITEM = /^[a-z0-9][a-z0-9-]{0,79}$/;
   const EMPTY = Object.freeze({ selection: null, size: 100, revision: 0, declined: null, update: null, wardrobe: null });
-  const state = { supported: false, record: EMPTY, busy: false, error: "" };
+  const state = { supported: false, loaded: false, record: EMPTY, busy: false, error: "" };
   const subscribers = new Set(), remotes = new Map(), applied = new WeakMap(), loading = new Map();
   const READY = Promise.resolve(true), FAILED = Promise.resolve(false), RETRY_MS = [1000, 4000, 15000, 30000];
   let account = 0, epoch = 0, reading = null, geometryEpoch = 0, intent = 0, retryTimer = 0, wardrobeLoad = null, wardrobeRetryAt = 0;
@@ -39,17 +39,20 @@
     && (r.declined === null || HASH.test(r.declined)) && (r.update === null || selection(r.update) && r.update.item !== "none"
       && r.selection && r.update.item === r.selection.item && r.update.version !== r.selection.version);
   const emit = () => { notice(); for (const fn of subscribers) fn(state); };
-  const adopt = (r) => {
+  const adopt = (r, move = 0) => {
     if (!record(r) || r.revision < state.record.revision) return false;
+    if (r.trip !== undefined && (!Number.isSafeInteger(r.trip) || Math.abs(r.trip) > r.revision)) return false;
     // A pet-only save must also carry slots added since this page loaded, even ones it cannot draw.
     savedWardrobe = r.wardrobe || null;
-    state.record = { ...r, size: sizeOf(r), wardrobe: wardrobeOf(r.wardrobe) };
+    const live = state.loaded && move && move === r.trip ? move : 0;
+    state.loaded = true;
+    state.record = { ...r, move: live, size: sizeOf(r), wardrobe: wardrobeOf(r.wardrobe) };
     ensure(r.selection);
     if (!wardrobeReady(state.record.wardrobe)) loadWardrobe();
     scheduleRetry();
     return true;
   };
-  const roster = new Map(), remoteTracks = new WeakMap();
+  const roster = new Map(), remoteTracks = new WeakMap(), away = new Set();
   const wanted = (s) => {
     if (!state.supported) return false;
     const same = (other) => other && other.item === s.item && other.version === s.version;
@@ -139,7 +142,7 @@
       const data = await response.json();
       if (own !== epoch) return false;
       if (response.status === 409) { adopt(data.equipment); state.error = "Your equipment changed in another tab. Review it and try again."; return false; }
-      if (!response.ok || !adopt(data.equipment)) { state.error = "Equipment could not be saved. Try again."; return false; }
+      if (!response.ok || !adopt(data.equipment, change.away !== undefined ? data.equipment?.trip : 0)) { state.error = "Equipment could not be saved. Try again."; return false; }
       return true;
     } catch { if (own === epoch) state.error = "Equipment could not be saved. Try again."; return false; }
     finally { if (own === epoch) { state.busy = false; emit(); } }
@@ -171,6 +174,13 @@
   };
   const receive = (msg) => {
     if (!state.supported || !msg || msg.t !== "equipment") return;
+    if (msg.kind === "home") { BL.petPresence.receive(msg); return; }
+    if (msg.kind === "roster") {
+      if (!Array.isArray(msg.away) || msg.away.length > 256 || msg.away.some(name => typeof name !== "string")) return;
+      away.clear();
+      for (const name of msg.away) away.add(BL.characters.get(name)?.handle || name);
+      return;
+    }
     if (msg.kind === "snapshot") {
       if (!Array.isArray(msg.rows) || msg.rows.length > 32) return;
       const next = new Map();
@@ -185,8 +195,8 @@
       if (Array.isArray(msg.ids) && msg.ids.length <= 32) for (const id of msg.ids) remotes.delete(id);
     } else if (Number.isSafeInteger(msg.id) && msg.id > 0 && Number.isSafeInteger(msg.revision) && msg.revision >= 0 && selection(msg.selection) && sizeOf(msg) !== null) {
       if (msg.id === account) {
-        if (msg.equipment) adopt(msg.equipment);
-        else if (msg.revision > state.record.revision) adopt({ selection: msg.selection, size: sizeOf(msg), revision: msg.revision, declined: null, update: null, wardrobe: msg.wardrobe });
+        if (msg.equipment) adopt(msg.equipment, msg.move);
+        else if (msg.revision > state.record.revision) adopt({ selection: msg.selection, size: sizeOf(msg), revision: msg.revision, declined: null, update: null, trip: msg.trip, wardrobe: msg.wardrobe });
       } else {
         const old = remotes.get(msg.id);
         if ((!old || msg.revision > old.revision) && (remotes.has(msg.id) || remotes.size < 32)) {
@@ -199,7 +209,7 @@
     scheduleRetry();
     emit();
   };
-  const apply = (cave, value) => {
+  const apply = (cave, value, absent = value?.trip > 0) => {
     if (!cave || !BL.characterEquipment) return;
     // A character published anew from its owner's repository rebuilds this body first (character-live.js), and then
     // everything it wears goes back on.
@@ -208,23 +218,25 @@
     const pet = BL.characterLive?.pet?.(cave.traits.baked);
     const old = applied.get(cave);
     // A body still waiting on the wardrobe's chunk asks again once its retry step has passed (`loadWardrobe` keeps it).
-    if (!renewed && old && old.value === value && old.pet === pet && old.geometryEpoch === geometryEpoch) { if (old.wardrobe) loadWardrobe(); return; }
+    if (!renewed && old && old.value === value && old.absent === absent && old.pet === pet && old.geometryEpoch === geometryEpoch) { if (old.wardrobe) loadWardrobe(); return; }
+    BL.petPresence?.apply(cave, value, old?.value, absent);
     // A character published from its owner's repository wears the look kept there, the account's equipment over it.
     const s = value ? value.selection : null, saved = value ? value.wardrobe || null : null;
     const wardrobe = BL.characterWardrobe ? BL.characterWardrobe.compose(cave, saved, pet) : saved;
     if (!wardrobeReady(wardrobe)) {
-      applied.set(cave, { value, pet, geometryEpoch, pending: true, wardrobe: true });
+      applied.set(cave, { value, pet, absent, geometryEpoch, pending: true, wardrobe: true });
       loadWardrobe(); return;
     }
     if (s && s.item !== "none" && !BL.equipmentHats.loaded(s.item, s.version)) {
       // A pending choice waits on the shared retry timer. Only installed geometry advances
       // the epoch and lets this same wearer try again; failed reads never wake the frame loop.
-      applied.set(cave, { value, pet, geometryEpoch, pending: true });
+      applied.set(cave, { value, pet, absent, geometryEpoch, pending: true });
       ensure(s); return;
     }
     BL.characterWardrobe?.apply(cave, wardrobe);
     BL.characterEquipment.apply(cave, s, value ? value.size : 100);
-    applied.set(cave, { value, pet, geometryEpoch, pending: false });
+    if (cave.petAway && cave.pet) cave.pet.node.visible = false;
+    applied.set(cave, { value, pet, absent, geometryEpoch, pending: false });
   };
   const applyLocal = (cave) => apply(cave, account && state.supported ? state.record : EMPTY);
   const applyRemote = (cave, id, track) => {
@@ -239,8 +251,8 @@
     const live = cave.localBody && account && state.supported ? state.record
       : cave.ghostTrack && remotes.get(remoteTracks.get(cave));
     const value = live || saved;
-    if (value) apply(cave, value);
-    else if (applied.has(cave) || BL.characterLive?.pet?.(cave.traits.baked)) apply(cave, EMPTY);
+    const absent = live ? live.trip > 0 : away.has(cave.traits.name);
+    if (value || absent || applied.has(cave) || BL.characterLive?.pet?.(cave.traits.baked)) apply(cave, value || EMPTY, absent);
     if (!cave.ghostTrack && remoteTracks.has(cave)) remoteTracks.delete(cave);
   };
   // Only the hub with separate bodies needs offline appearances. The poll
@@ -280,7 +292,7 @@
     listen();
     return () => { stopped = true; off(); clearInterval(timer); roster.clear(); scheduleRetry(); };
   };
-  const clear = (cave) => { applied.delete(cave); BL.characterWardrobe?.clear(cave); BL.characterEquipment?.apply(cave, null); };
+  const clear = (cave) => { cave.petAway = false; applied.delete(cave); BL.characterWardrobe?.clear(cave); BL.characterEquipment?.apply(cave, null); };
   const notice = () => {
     const box = document.getElementById("equipment-update");
     if (!box) return;
@@ -302,11 +314,12 @@
     const id = net.me ? net.me.id : 0, supported = net.equipment === true;
     if (id !== account || supported !== state.supported) {
       account = id; epoch++; intent++; reading = null;
+      BL.petPresence?.reset(); state.loaded = false;
       state.supported = supported; state.record = EMPTY; savedWardrobe = null; state.busy = false; state.error = "";
-      remotes.clear(); loading.clear(); clearTimeout(retryTimer); retryTimer = 0; emit();
+      away.clear(); remotes.clear(); loading.clear(); clearTimeout(retryTimer); retryTimer = 0; emit();
       if (account && supported) refresh();
     }
   });
-  BL.equipment = { state, refresh, save, accept, decline, receive, onPetPublication, applyLocal, applyRemote, watchRoster, applyRoster, clear, wardrobeReady, loadWardrobe: () => { wardrobeRetryAt = 0; loadWardrobe(); return wardrobeLoad; },
+  BL.equipment = { state, setAway: away => write({ away }), refresh, save, accept, decline, receive, onPetPublication, applyLocal, applyRemote, watchRoster, applyRoster, clear, wardrobeReady, loadWardrobe: () => { wardrobeRetryAt = 0; loadWardrobe(); return wardrobeLoad; },
     subscribe: (fn) => { subscribers.add(fn); return () => subscribers.delete(fn); } };
 })();

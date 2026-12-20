@@ -517,10 +517,6 @@ body { background: radial-gradient(ellipse at 50% 0, #1e2924, transparent 70%), 
 .oc .cloud-role { font-size: 11px; }
 .oc .cloud-foot .hc-leave { color: #ffb4a6; background: #ef6a5514; }
 .oc .cloud-foot .hc-leave:hover { background: #ef6a552b; }
-.oc :is(.hc-preview, .hc-start) { font: 14px var(--ui-font); border: 1px solid var(--ui-face-edge); border-radius: var(--ui-r); background: var(--wood); }
-.oc :is(.hc-preview, .hc-start) h2 { font-size: 18px; }
-.oc :is(.hc-preview-count, .hc-start-label) { font-size: 13px; }
-.oc .hc-start-title { font: 16px var(--ui-font); }
 /* Start speaking and Not now already answer the invitation. Keep the ordinary controls while browsing. */
 .oc-chat[data-space="on"] > .hc-invite:not(.hc-offer, [hidden]) ~ .oc-chat-foot :is(.cloud-mute, .cloud-voice) { display: none; }
 .oc:not(.oc-wide) .panel[data-space="on"] > .panel-title > :is(.hc-requests, .hc-share) { width: 40px; height: 40px; }

@@ -30,8 +30,6 @@ The content policy in `src/index.html` lets fetches and sockets reach any `https
 
 Plain links (citations, shop and project pages) open only when a visitor follows them, so they aren't listed. Neither are images credited to another site, such as Stackchain Magazine's art or Without Rulers' products, which ship as `data:` images.
 
-When a signed-in GitHub user tries to start either kind of chat, the island Worker sends their login to `api.github.com` to check active OogaBoogaX membership. It compares the numeric account ID locally. The organization credential stays on the island Worker.
-
 The island Worker asks `api.github.com` for its authenticated App installations
 and checks selection for a matching public Ooga repository, including before
 the owner's first visit. Installation IDs, public repository names and IDs

@@ -29,6 +29,7 @@ suite (`test/run.mjs` adds it to every page it opens) and the character studio d
   - a live player's microphone: grey before voice, where a press joins it, then green while open, filling with their
     voice, and red and crossed while muted, where a press mutes or unmutes it. A desktop without touch also has the mic
     note in the middle of the top: Join voice, a button too (not over an arcade game), then whether the mic is muted
+  - during pet control, Dismount or Return to Ooga below the microphone note, with the P shortcut on desktop
   - the bell, with every notification (`docs/review-notices.md`); signed out it shows too, and its list says what signing
     in brings, with Sign in where the page can
   - the menu, which holds Map, so the rail has no Map of its own and no place shows the classic Map tile

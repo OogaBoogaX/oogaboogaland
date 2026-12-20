@@ -360,6 +360,7 @@
         const room = hq.hangingSigns[i].room;
         if (eligible.has(room) && holds(room, p.x, feet, p.z, 1)) { closest = room; break; }
       }
+      if (BL.petPresence?.home) BL.petPresence.visit(root, sites.get(closest), closest && viewed(closest) && holds(closest, p.x, feet, p.z, 0));
       if (closest !== near) { near = closest; folded = !!own && !own.expiresAt && own.room === near; render(); }
       for (let i = 0; i < visible.length; i++) {
         const site = visible[i];

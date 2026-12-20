@@ -2610,11 +2610,11 @@
     const note = $("mic-note"), den = $("poker-now"), music = den && !den.hidden ? den : $("keep-now");
     const playing = music && !music.hidden;
     if (!micRow || document.body.dataset.ui !== "next") return;
-    const noted = note.offsetWidth > 0;
-    if (!noted && !playing) { placeDuel(0); return; }
-    // Size the two as one column. Only the first item sits in the rail.
-    const w = Math.max(note.offsetWidth, playing ? music.offsetWidth : 0);
-    const h = (playing ? music : note).offsetHeight, { left, right, width } = micRow, gap = 12, mid = width / 2;
+    const pet = $("pet-note"), noted = note.offsetWidth > 0;
+    if (!noted && !playing && pet.hidden) { placeDuel(0); return; }
+    // Size the controls as one column. Only the first item sits in the rail.
+    const w = Math.max(note.offsetWidth, pet.offsetWidth, playing ? music.offsetWidth : 0);
+    const h = (playing ? music : noted ? note : pet).offsetHeight, { left, right, width } = micRow, gap = 12, mid = width / 2;
     const fits = right - left - 2 * gap >= w, centred = mid - w / 2 >= left + gap && mid + w / 2 <= right - gap;
     const row = fits ? "banner" : "below", x = `${fits && !centred ? (left + right) / 2 : mid}px`;
     const y = fits ? (micRow.top + micRow.bottom - h) / 2 : micRow.below;
@@ -2626,7 +2626,9 @@
     if (playing) place(music, y + "px");
     const noteTop = playing ? y + h + 5 : y;
     if (noted) place(note, noteTop + "px");
-    placeDuel(noted ? noteTop + note.offsetHeight : y + h);
+    const petTop = noted ? noteTop + note.offsetHeight + 6 : noteTop;
+    if (!pet.hidden) place(pet, petTop + "px");
+    placeDuel(!pet.hidden ? petTop + pet.offsetHeight : noted ? noteTop + note.offsetHeight : y + h);
   };
   // Why the microphone's last try failed. Voices the browser will not play yet (`blocked`) are no failure of it.
   const micFailure = (voice) => voice.micWanted || voice.joining ? "" : voice.micError || (voice.blocked ? "" : voice.error) || "";
@@ -2662,7 +2664,7 @@
     note.dataset.look = look;
     note.disabled = look !== "join" && look !== "failed";
     if (shown && look !== "on") note.hidden = false;
-    else if (shown && was && !note.hidden) micTimer = window.setTimeout(() => { note.hidden = true; }, MIC_ON_MS);
+    else if (shown && was && !note.hidden) micTimer = window.setTimeout(() => { note.hidden = true; placeMic(); }, MIC_ON_MS);
     else note.hidden = true;
     placeMic();
   };

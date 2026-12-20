@@ -19,7 +19,7 @@ export const chatParam = (url) => {
   return CHAT_ID.test(id) ? id : null;
 };
 
-const STATUS = { membership_unavailable: 503, auth_required: 401, capability_required: 403, already_hosting: 409, bad_title: 400, zone_unavailable: 400, malformed: 400 };
+const STATUS = { unavailable: 503, auth_required: 401, capability_required: 403, already_hosting: 409, bad_title: 400, zone_unavailable: 400, malformed: 400 };
 
 export const handleChats = async (request, env, deps) => {
   if (request.method !== "GET" && request.method !== "POST") return refusal("method_not_allowed", 405);

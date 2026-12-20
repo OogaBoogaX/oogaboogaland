@@ -684,8 +684,10 @@ name Ooga Chat, background and theme `#0a0a0b`, icons at 192, 512 and 512 maskab
 and the 180px Apple touch icon linked from the page. Every icon is Ooga Chat's mark (`nativeIcons.cloud`: the cloud
 under three dots in the purple of its speakers) drawn pixel for pixel by whole-number scaling, with its outline taking
 the colour of what it outlines so it reads on black: the manifest's icons on the theme colour, the maskable one inside
-the platform's safe circle, and the favicons on a rounded square of it (`cloudIcon` and `favicon` in the build). Direct navigation, reload and an installed launch all land on `/`;
-an unknown path gets `404.html`, which sends it home. The sign-in return is `/` with a result code, so it works from
+the platform's safe circle, and the favicons on a rounded square of it (`cloudIcon` and `favicon` in the build).
+An installed launch opens `/`. A direct room link loads the app at `/<chat-code>`. The app remembers the code in
+that tab for the preview after sign-in and clears it from the address bar. An unknown path gets `404.html`,
+which sends it home. The sign-in return is `/` with a result code, so it works from
 the browser and from the installed app alike (on iOS an installed app may finish OAuth in its own browser sheet).
 
 **Install help** follows what the browser offers: Install Ooga Chat (the browser's own prompt) where it sends
