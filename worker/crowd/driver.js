@@ -5,6 +5,11 @@ import { fixtureMedia } from "./media.js";
 import { CROWD_ORIGIN } from "../src/crowd-fixtures.js";
 
 const encoder = new TextEncoder();
+// Only fixed labels may reach the operator. A fixture lease and a room seat expire independently.
+const kicks = new Map([
+  ["stale", "kick-stale"], ["replaced", "kick-replaced"], ["expired", "kick-expired"],
+  ["revoked", "kick-revoked"], ["flood", "kick-flood"], ["fixture protocol", "kick-protocol"]
+]);
 export function fixtureDriver(controller, rooms, firstLease, micros) {
   if (!Number.isSafeInteger(micros) || micros < 0 || typeof rooms?.getByName !== "function")
     throw new Error("Invalid generator configuration");
@@ -110,7 +115,8 @@ export function fixtureDriver(controller, rooms, firstLease, micros) {
                 const message = JSON.parse(event.data);
                 if (message.t === "welcome") welcomes++;
                 rooms.observeFixture?.(slot, message);
-                if (message.t === "kick" || message.t === "refused") fail("socket-refused");
+                if (message.t === "kick") fail(kicks.get(message.reason) || "kick-other");
+                else if (message.t === "refused") fail("socket-refused");
               });
               ws.accept();
               if (!meter.occupancy(peers.size)) throw new Error("Expired lease");

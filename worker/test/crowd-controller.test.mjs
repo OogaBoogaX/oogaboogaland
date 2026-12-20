@@ -298,6 +298,28 @@ test("regression: clock skew cannot spend an early slice or renew past the previ
   assert.equal(issued, lease.issued);
 });
 
+test("regression: a fixture kick identifies the failing gate without copying arbitrary socket text", async t => {
+  const { fixtureDriver } = await import("../crowd/driver.js");
+  const h = host(t);
+  await h.post("start");
+  const lease = await h.reserve(ask(0));
+  for (const [type, reason, expected] of [
+    ["kick", "stale", "kick-stale"], ["kick", "replaced", "kick-replaced"], ["kick", "expired", "kick-expired"],
+    ["kick", "revoked", "kick-revoked"], ["kick", "flood", "kick-flood"], ["kick", "fixture protocol", "kick-protocol"],
+    ["kick", "sensitive text", "kick-other"], ["kick", "__proto__", "kick-other"], ["refused", "stale", "socket-refused"]
+  ]) {
+    const ws = Object.assign(new EventTarget(), { accept() {}, close() {} });
+    const driver = fixtureDriver({ issueFixtures: () => ({ items: [{ slot: 0, ticket: "local" }] }) },
+      { getByName: () => ({ fetch: () => ({ status: 101, webSocket: ws }) }) }, lease, 1);
+    t.after(driver.stop);
+    assert.ok(await driver.advance());
+    ws.dispatchEvent(new MessageEvent("message", { data: JSON.stringify({ t: type, reason }) }));
+    ws.dispatchEvent(new Event("close"));
+    assert.equal(driver.stats().failure, expected);
+    assert.equal(driver.stats().online, 0);
+  }
+});
+
 test("rule: idle leases abort on the deadline and cancelled reports cannot settle", async t => {
   const h = host(t);
   await h.post("start");
@@ -1433,7 +1455,7 @@ test("contract: private generator sockets use real Room admission, body claims, 
   await room.alarm();
   assert.equal(room.players.size, 0);
   assert.equal(driver.stats().online, 0);
-  assert.equal(driver.stats().failure, "socket-refused");
+  assert.equal(driver.stats().failure, "kick-expired");
   // rule: a stop that lands while a join waits for the home refuses that join. Its ticket was good when
   // checked, so the fence is read again once the home is taken.
   let open;
