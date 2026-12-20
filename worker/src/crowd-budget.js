@@ -19,8 +19,10 @@ export const validPlan = p => !!p && typeof p.run === "string" && /^[a-f0-9]{32}
   && within(p.deadline, p.startBefore + 1, p.opens + 8 * HOURS + 120000)
   && within(p.maxLagMs, 1, 5000) && valid(p.limit, 1) && within(p.forecastMicros, 1, p.limit.micros);
 
+export const heartbeatEnd = (plan, now) => Math.min(plan.deadline, now + HEARTBEAT_MS);
+
 export const start = (plan, now) => ({
-  plan, phase: "arrive", started: now, heartbeatUntil: Math.min(plan.deadline, now + HEARTBEAT_MS),
+  plan, phase: "arrive", started: now, heartbeatUntil: heartbeatEnd(plan, now),
   serial: 0, slots: Array(plan.machines).fill(null), actual: empty(), reserved: empty(),
   playerMs: 0, machineMs: 0, participating: 0, peakLagMs: 0, reason: null
 });
@@ -94,7 +96,7 @@ export const control = (s, action, now) => {
   if (s.reason || action === "status") return;
   if (action === "stop") return stop(s, "emergency", now);
   if (s.phase === "drain") return;
-  if (action === "heartbeat") s.heartbeatUntil = Math.min(s.plan.deadline, now + HEARTBEAT_MS);
+  if (action === "heartbeat") s.heartbeatUntil = heartbeatEnd(s.plan, now);
   else if (action === "drain") drain(s, "operator", now);
   else s.phase = action;
 };

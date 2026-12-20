@@ -648,6 +648,49 @@ test("rule: losing the guard receipt while recording a reading ends future spend
   assert.equal((await h.alerts(plan.run)).cause, "stopped");
 });
 
+// Model only the remote call's clock, leaving observations and the operator alone.
+function lagGuard(h, ms) {
+  const guard = h.env.CROWD_GUARD.getByName("guard"), arm = guard.arm;
+  guard.arm = async function (...args) {
+    h.advance(-ms);
+    try { return await arm.apply(this, args); }
+    finally { h.advance(ms); }
+  };
+}
+
+test("regression: a guard one millisecond behind cannot cancel a healthy heartbeat or extend it past either clock", async t => {
+  const h = host(t);
+  assert.equal((await h.post("start")).status, 200);
+  lagGuard(h, 1);
+  h.advance(2000);
+  const next = await (await h.post("heartbeat")).json();
+  assert.equal(next.reason, null);
+  assert.equal(next.heartbeatUntil, h.guardDue());
+  assert.equal(next.heartbeatUntil, Date.now() + 29999);
+  h.wake();
+  assert.equal(h.stored().heartbeatUntil, h.guardState().until);
+  assert.ok(await h.observe());
+  assert.ok(await h.reserve(ask(0)));
+});
+
+test("rule: start and renewal require a live guard expiry bounded by both clocks and the plan", async t => {
+  const h = host(t, plan, false), guard = h.env.CROWD_GUARD.getByName("guard");
+  h.advance(2000);
+  const issued = Date.now();
+  assert.equal(await guard.arm(plan.run, issued + 30001, false, issued), false);
+  assert.equal(await guard.arm(plan.run, issued + 30101, false, issued + 101), false);
+  assert.equal(h.guardState(), undefined);
+  lagGuard(h, 100);
+  const first = await (await h.post("start")).json();
+  assert.equal(first.heartbeatUntil, issued + 29900);
+  assert.equal(h.guardDue(), first.heartbeatUntil);
+  assert.ok(await h.observe({ startMs: issued }));
+  h.advance(2000);
+  guard.arm = () => Date.now() + 30001;
+  assert.equal((await (await h.post("heartbeat")).json()).reason, "emergency");
+  assert.equal(await h.reserve(ask(0)), null);
+});
+
 test("rule: independent cost alarm survives wake while operator heartbeat continues", async t => {
   const h = host(t);
   await h.post("start");

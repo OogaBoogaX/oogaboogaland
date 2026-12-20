@@ -5,7 +5,7 @@ import { mediaGrant, mediaAuthority, renewMatrix } from "../crowd/matrix.js";
 import { DurableObject } from "cloudflare:workers";
 import { fixtureBatch, CROWD_ORIGIN as ORIGIN } from "./crowd-fixtures.js";
 import { sameString, sha256Hex } from "./crypto.js";
-import { control, exchange, expire, observe, record, settlement, start, supervise, validPlan, wakeAt } from "./crowd-budget.js";
+import { control, exchange, expire, heartbeatEnd, observe, record, settlement, start, supervise, validPlan, wakeAt } from "./crowd-budget.js";
 
 const NAME = "campaign", KEY = "run";
 const BINDINGS = new Set(["ENVIRONMENT", "SITE_ORIGIN", "CROWD_CONTROLLER", "CROWD_GUARD", "CROWD_CLEANUP", "CROWD_GRANT", "CROWD_RUN", "CROWD_GENERATORS"]);
@@ -71,25 +71,37 @@ function admission(ctx, env, name, key, run, challenge) {
   });
 }
 
+// The guard may shorten the controller's offer. Publish only the expiry it actually armed.
+async function armHeartbeat(guard, s, issued, renew) {
+  const until = await guard.arm(s.plan.run, s.heartbeatUntil, renew, issued);
+  if (!Number.isSafeInteger(until) || until <= Date.now() || until > s.heartbeatUntil) return false;
+  s.heartbeatUntil = until;
+  return true;
+}
+
 export class CrowdGuard extends DurableObject {
   admission(run, challenge) { return admission(this.ctx, this.env, WATCH, WATCH, run, challenge); }
 
   // A replayed start cannot resurrect the campaign after controller storage loss.
-  arm(run, until, renew) {
+  arm(run, offered, renew, issued) {
     return this.ctx.blockConcurrencyWhile(async () => {
       const g = grant(this.env), storage = this.ctx.storage;
       if (this.ctx.id.name !== WATCH || !g || g.plan.run !== run) return false;
       const old = await storage.get(WATCH), now = Date.now();
-      if (!Number.isSafeInteger(until) || now < g.plan.opens || until <= now ||
-          until > Math.min(now + 30000, g.plan.deadline)) return false;
+      // As in the generator, reject a clock more than 100 ms ahead. Even a 1 ms
+      // disagreement must not extend the watchdog on either clock.
+      if (!Number.isSafeInteger(issued) || issued > now + 100 || Math.min(issued, now) < g.plan.opens ||
+          offered !== heartbeatEnd(g.plan, issued)) return false;
+      const until = Math.min(offered, heartbeatEnd(g.plan, now)), latest = Math.max(issued, now);
+      if (until <= latest) return false;
       if (renew === true) {
-        if (old?.run !== run || old.until <= now || old.attempts || until < old.until ||
+        if (old?.run !== run || old.until <= latest || old.attempts || until < old.until ||
             old.deadline !== g.plan.deadline) return false;
         old.until = until;
         await storage.setAlarm(until);
         await storage.put(WATCH, old);
       } else {
-        if (renew !== false || now >= g.plan.startBefore || (old && (old.run === run ||
+        if (renew !== false || latest >= g.plan.startBefore || (old && (old.run === run ||
             !cleared(old) || now < old.startBefore || now < old.releaseAt))) return false;
         await storage.setAlarm(until);
         await storage.put(WATCH, { run, until, deadline: g.plan.deadline, startBefore: g.plan.startBefore,
@@ -97,7 +109,7 @@ export class CrowdGuard extends DurableObject {
           protocolMachines: this.env.CROWD_RUN === run ? g.plan.machines : null, media: !!g.media,
           forecastMicros: g.plan.forecastMicros, capMicros: g.plan.limit.micros, lastCostMs: 0, peakMicros: 0 });
       }
-      return true;
+      return until;
     });
   }
 
@@ -371,7 +383,7 @@ export class CrowdController extends DurableObject {
           if (g.media) fresh.media = g.media;
           if (this.env.CROWD_RUN === run) fresh.generatorHost = "durable-object";
           supervise(fresh);
-          if (!await guard.arm(run, fresh.heartbeatUntil, false)) return null;
+          if (!await armHeartbeat(guard, fresh, now, false)) return null;
           s = fresh;
           reply = record(s);
         } else if (s && action !== "start") {
@@ -395,7 +407,7 @@ export class CrowdController extends DurableObject {
             }
           } else if (action) {
             control(s, action, now);
-            if (!s.reason && action === "heartbeat" && !await guard.arm(run, s.heartbeatUntil, true))
+            if (!s.reason && s.phase !== "drain" && action === "heartbeat" && !await armHeartbeat(guard, s, now, true))
               control(s, "stop", now);
             reply = record(s);
             if (action === "status" && s.media) reply.mediaScenario = s.media.scenario;
