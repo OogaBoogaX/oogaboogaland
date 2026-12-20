@@ -188,6 +188,9 @@ test("contract: only the correct private key can operate its assigned lane", asy
       health: { since: 5, commands: 3, slowest: 7, schedule: 0, effects: 0, alarms: 0,
         caught: 2, renewal: { at: 19, step: "extend", reason: renewalReason, remote: false, retryable: true, raw: "private" } } } };
   env.P_GUARD = { getByName: () => ({ alerts: () => ({}) }) };
+  const gauges = { since: 22, confirm: 5700, confirmSlow: 1, confirmLast: 5300, confirmAt: 9050, confirmPending: 1100,
+    gap: 1600, gapSlow: 1, gapLast: 1600, gapAt: 8000 };
+  const outbound = { propsReads: 32, propsSends: 1 };
   const inbound = { fixtureView: 10, renew: 3, outsideEvents: 1, duelPose: 2, duelDelivery: 1,
     hubFrame: 0, hubProp: 0, reportIslandCpu: 0, inspectWatch: 0, rpc: 18, propsUpdate: 0,
     fixtureCounts: 0, stopFixtures: 0, fetch: 2, alarm: 1, messages: 92, closes: 0, errors: 0 };
@@ -196,6 +199,7 @@ test("contract: only the correct private key can operate its assigned lane", asy
     const owner = Number(name.split(":")[1]);
     return { run, owner, at: Date.now(), partitioned: !broken, inspected: false,
       inbound: { ...inbound, extra: "private" },
+      gauges: { ...gauges, extra: "private" }, outbound: { ...outbound, extra: "private" },
       callbacks: blind ? undefined : { motionReady: owner - 1, propsFrame: 2 - owner, extra: "private" },
       used: missing ? null : { batches: 20 + owner, picks: 40 + owner, extra: "private" },
       rejections: owner === 1 ? { count: 1, recent: [], first: { method: "input", source: "reply", at: 29, name: "Error", message: "rpc canceled",
@@ -224,8 +228,8 @@ test("contract: only the correct private key can operate its assigned lane", asy
     counters.directorySlowest, counters.directoryFaults], [2, 8, 11, 22, 5, 7, 0]);
   // regression: series 19's copied inputs were answered in time and counted nowhere in the record.
   // A copied view read is counted apart: it leaves no durable receipt to check it against.
-  assert.deepEqual(counters.used, [{ home: 1, batches: 21, picks: 41, hedges: 1, viewHedges: 3, motionReady: 0, propsFrame: 1, inbound, owners: [1] },
-    { home: 2, batches: 22, picks: 42, hedges: 2, viewHedges: 4, motionReady: 1, propsFrame: 0, inbound, owners: [] }]);
+  assert.deepEqual(counters.used, [{ home: 1, batches: 21, picks: 41, hedges: 1, viewHedges: 3, motionReady: 0, propsFrame: 1, inbound, gauges, outbound, owners: [1] },
+    { home: 2, batches: 22, picks: 42, hedges: 2, viewHedges: 4, motionReady: 1, propsFrame: 0, inbound, gauges, outbound, owners: [] }]);
   assert.deepEqual([counters.hedges, counters.viewHedges], [3, 7]);
   exhausted = "picks";
   assert.equal((await (await inspect()).json()).result.counters.stage, "picks");
@@ -268,21 +272,61 @@ test("contract: only the correct private key can operate its assigned lane", asy
   const negative = await inspect();
   assert.deepEqual([negative.status, negative.headers.get("x-refusal")], [503, "stats"]);
   inbound.hubFrame = 0;
+  delete gauges.confirmPending;
+  assert.equal((await inspect()).headers.get("x-refusal"), "stats");
+  gauges.confirmPending = 1100;
+  outbound.propsReads = -1;
+  assert.equal((await inspect()).headers.get("x-refusal"), "stats");
+  outbound.propsReads = 32;
   broken = true;
   const refused = await inspect();
   assert.deepEqual([refused.status, refused.headers.get("x-refusal")], [503, "home"]);
+  const [start, end, status, rows] = JSON.parse(refused.headers.get("x-inspection-timing"));
+  assert.equal(status, 503);
+  assert.equal(rows.length, 2);
+  for (const [home, sent, at, received, confirm, gap, pending, last, ended] of rows) {
+    assert.ok(home >= 1 && home <= 2 && start <= sent && sent <= at && at <= received && received <= end);
+    assert.deepEqual([confirm, gap, pending, last, ended], [5700, 1600, 1100, 5300, 9050]);
+  }
   env.ROOMS = { getByName: () => ({ fixtureView() { throw new Error("simulated internal detail"); } }) };
   const unlabelled = await inspect();
   assert.deepEqual([unlabelled.status, unlabelled.headers.get("x-refusal")], [503, null]);
+  const failed = JSON.parse(unlabelled.headers.get("x-inspection-timing"))[3];
+  assert.ok(failed.length > 0 && failed.every(row => row[2] === null && row[3] >= row[1]));
+  // A final live inspection sees no occupied homes after a stop. Distinguish
+  // a previously unanswered confirmation from a clean sample on a new home.
+  let fenced = false, stale = false, visits = 0;
+  env.ROOMS = { getByName: name => ({ fixtureCounts(run) {
+    visits++;
+    assert.equal(name, "island:2");
+    return { run: stale ? media : run, fenced, gauges: { ...gauges, raw: "private" },
+      outbound: { ...outbound, raw: "private" }, players: 0, sockets: 0 };
+  } }) };
+  assert.equal(await request(operator, "finalTimings", protocol, [2]), 404);
+  for (const homes of [[], [0], [33], [2, 2], [2, 3, 4, 5, 6], ["2"]])
+    assert.equal(await request(reader, "finalTimings", protocol, homes), 503);
+  assert.equal(visits, 0);
+  const final = async () => (await (await controls.fetch(new Request("https://private.invalid/protocol", {
+    method: "POST", headers: { authorization: "Bearer " + reader, "content-type": "application/json" },
+    body: JSON.stringify({ run: protocol, op: "finalTimings", data: [2] }) }), env)).json()).result;
+  assert.deepEqual(await final(), [null]);
+  fenced = stale = true;
+  assert.deepEqual(await final(), [null]);
+  stale = false;
+  assert.deepEqual(await final(), [{ home: 2, gauges, outbound }]);
+  assert.equal(visits, 3);
 });
 
 test("rule: live observations require paired guards, a reviewed ledger and measured placement", async t => {
   const now = 10000, start = now - 2000;
   t.mock.method(Date, "now", () => now);
   const spec = { receivers: 4, radius: 5, layout: "packed", players: 16 };
+  const gauges = { since: 22, confirm: 5700, confirmSlow: 1, confirmLast: 5300, confirmAt: 9050, confirmPending: 1100,
+    gap: 1600, gapSlow: 1, gapLast: 1600, gapAt: 8000 };
+  const outbound = { propsReads: 32, propsSends: 1 };
   const observed = { players: 16, homes: 1, owners: 1, outside: 16, moving: 16, inner: 14, outer: 2,
     inspect: false, duplicates: 0, excess: 0, failures: 0, hedges: 2, viewHedges: 1, repairs: 0, assigned: 16, tracked: 16, stage: "none",
-    used: [{ home: 1, batches: 10, picks: 20, hedges: 2, viewHedges: 1, motionReady: 0, propsFrame: 0, owners: [1] }],
+    used: [{ home: 1, batches: 10, picks: 20, hedges: 2, viewHedges: 1, motionReady: 0, propsFrame: 0, gauges, outbound, owners: [1] }],
     notified: 16, served: 0, poses: 16, homeStarted: 1, directoryStarted: 1, directorySlowest: 0, directoryFaults: 0 };
   const inventory = { sessions: 6, tracks: 8, unknown: 0 };
   const side = (run, counters) => ({ run, at: now, counters,
@@ -358,7 +402,8 @@ test("rule: live observations require paired guards, a reviewed ledger and measu
   const saved = observed.used;
   for (const bad of [undefined, [], [{ home: 1, batches: -1, picks: 20 }], [{ home: 1, batches: 2 }],
     ...[{ hedges: undefined }, { owners: undefined }, { owners: [65] }, { hedges: 1 }, { viewHedges: undefined },
-      { viewHedges: 2 }, { motionReady: undefined }, { propsFrame: -1 }].map(change => [{ ...saved[0], ...change }])]) {
+      { viewHedges: 2 }, { motionReady: undefined }, { propsFrame: -1 },
+      { gauges: { ...gauges, confirmLast: -1 } }, { outbound: {} }].map(change => [{ ...saved[0], ...change }])]) {
     observed.used = bad;
     await assert.rejects(sample(), /motion usage/);
   }
@@ -574,4 +619,40 @@ test("regression: a refusal's fixed label reaches the operator and nothing else 
   assert.equal(await message(), "Private operation failed inspect (503)");
   label = "";
   assert.equal(await message(), "Private operation failed inspect (503)");
+});
+
+test("regression: a timed out protocol read keeps one timing receipt without supplying a window", async t => {
+  const { connect } = await import("./phase-live.mjs");
+  const bridge = (await import("../worker/src/phase-loopback.js")).default;
+  const reader = "r".repeat(43);
+  const link = connect({ port: 1024, protocol, media, reader, machines: ["m".repeat(43)] });
+  let key, finish, delivery, observer;
+  const ctx = { waitUntil(task) { observer = task; } };
+  const env = { CONTROL: { fetch(request) {
+    assert.ok(!request.headers.has("x-inspection-key"));
+    return new Promise(resolve => { finish = resolve; });
+  } } };
+  t.mock.method(globalThis, "fetch", async (url, init) => {
+    const request = new Request(url, init);
+    if (url.endsWith("/inspection")) return bridge.fetch(request, env, ctx);
+    key = request.headers.get("x-inspection-key");
+    delivery = bridge.fetch(request, env, ctx);
+    throw new Error("client timeout");
+  });
+  await assert.rejects(link.p.inspect(), /client timeout/);
+  // The first local lookup can beat the late response. Keep the key alive.
+  assert.equal(await link.inspectionReceipt(), null);
+  finish(new Response(null, { status: 503, headers: { "x-refusal": "home",
+    "x-inspection-timing": "[100,6100,503,[[2,110,120,6090,5900,42,1500,5100,6000]]]" } }));
+  await Promise.all([delivery, observer]);
+  const read = (nonce, token) => bridge.fetch(new Request("http://127.0.0.1:1024/inspection", {
+    method: "POST", headers: { authorization: "Bearer " + token, "x-inspection-key": nonce }
+  }), env, ctx);
+  assert.equal((await read("a".repeat(36), reader)).status, 404);
+  assert.equal((await read(key, "wrong")).status, 404);
+  assert.deepEqual(await link.inspectionReceipt(), { start: 100, end: 6100, status: 503, refusal: "home",
+    homes: [{ home: 2, sent: 110, at: 120, received: 6090, confirm: 5900, gap: 42, confirmPending: 1500, confirmLast: 5100, confirmAt: 6000 }] });
+  assert.equal(await link.inspectionReceipt(), null);
+  assert.equal((await read(key, reader)).status, 404);
+  assert.equal(link.requests(), 1);
 });

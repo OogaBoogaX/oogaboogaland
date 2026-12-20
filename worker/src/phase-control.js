@@ -8,6 +8,17 @@ const arrivals = ["fixtureView", "renew", "outsideEvents", "duelPose", "duelDeli
   "hubFrame", "hubProp", "reportIslandCpu", "inspectWatch", "rpc", "propsUpdate", "fixtureCounts",
   "stopFixtures", "fetch", "alarm", "messages", "closes", "errors"];
 const count = value => Number.isSafeInteger(value) && value >= 0;
+const gaugeKeys = ["since", "confirm", "confirmSlow", "confirmLast", "confirmAt", "confirmPending", "gap", "gapSlow", "gapLast", "gapAt"];
+const propsKeys = ["propsReads", "propsSends"];
+
+function counters(source, keys) {
+  const selected = {};
+  for (const key of keys) {
+    if (!count(source?.[key])) throw new Error("Missing motion stats");
+    selected[key] = source[key];
+  }
+  return selected;
+}
 const deny = () => new Response(null, { status: 404 });
 const motionStages = new Set(["reconcile", "renew", "topology", "input", "view", "resync"]);
 const reasons = new Set(["depth", "overload", "disconnect", "timeout", "pending", "departure", "admission",
@@ -21,7 +32,7 @@ const refusals = new Map([["Incomplete directory", "directory"], ["Missing direc
   ["Placement changed", "changed"]]);
 const commands = new Set(["start", "heartbeat", "hold", "cross", "drain", "stop"]);
 const steps = new Set(["begin", "renew", "rotate", "quiet", "prime", "sample", "drain"]);
-const reads = new Set(["status", "alerts", "result", "inspect", "verify", "admission"]);
+const reads = new Set(["status", "alerts", "result", "inspect", "verify", "admission", "finalTimings"]);
 const bindings = new Set(["ENVIRONMENT", "PROTOCOL_RUN", "MEDIA_RUN", "READER_HASH", "OPERATOR_HASH",
   "P_CONTROL", "P_GUARD", "P_CLEANUP", "M_CONTROL", "M_GUARD", "M_CLEANUP", "ROOMS", "MOVE",
   "GENERATORS", "BROWSERS", "REGISTRY", "MACHINES", "HOSTS"]);
@@ -54,7 +65,14 @@ function diagnostic(log, ops) {
   return first && recent.every(Boolean) ? { first, count: log.count, recent } : { invalid: true };
 }
 
-async function placement(env, run) {
+// A failed or late read may supply timing evidence, never a replacement
+// sample. Keep only the numeric fields from the private home snapshot.
+function timing(headers, trace, status) {
+  if (trace) headers["x-inspection-timing"] = JSON.stringify([trace.start, Date.now(), status, trace.rows]);
+  return headers;
+}
+
+async function placement(env, run, trace) {
   const [routing, movement] = await Promise.all(["socketCounts", "counts"].map(op => env.MOVE.command({ op })));
   const health = movement?.health;
   if (!routing?.ok || !movement?.ok || !count(movement.balancing?.repairs) ||
@@ -67,7 +85,20 @@ async function placement(env, run) {
     assigned += owner.active;
   }
   const active = routing.homes.filter(h => h.seats);
-  const rows = await Promise.all(active.map(({ home }) => env.ROOMS.getByName("island:" + home).fixtureView(run)));
+  const rows = await Promise.all(active.map(async ({ home }) => {
+    const sent = Date.now();
+    let view;
+    try {
+      view = await env.ROOMS.getByName("island:" + home).fixtureView(run);
+      return view;
+    } finally {
+      if (count(home) && home >= 1 && home <= 32) {
+        const { confirm, gap, confirmPending, confirmLast, confirmAt } = view?.gauges || {};
+        trace.rows.push([home, sent, view?.at, Date.now(), confirm, gap, confirmPending, confirmLast, confirmAt]
+          .map(value => count(value) ? value : null));
+      }
+    }
+  }));
   const slots = new Set(), owners = new Set(), faults = [], used = [];
   let failures = 0, excess = 0, outside = 0, moving = 0, duplicates = 0, inspected = 0, inner = 0, outer = 0, poses = 0, hedges = 0, viewHedges = 0;
   for (const [i, view] of rows.entries()) {
@@ -77,11 +108,8 @@ async function placement(env, run) {
         view.rows.length !== seats || seats > 32 || typeof view.inspected !== "boolean")
       throw new Error("Incomplete home");
     if (!count(view.used?.batches) || !count(view.used?.picks)) throw new Error("Missing motion usage");
-    const inbound = {};
-    for (const key of arrivals) {
-      if (!count(view.inbound?.[key])) throw new Error("Missing motion stats");
-      inbound[key] = view.inbound[key];
-    }
+    const inbound = counters(view.inbound, arrivals), gauges = counters(view.gauges, gaugeKeys);
+    const outbound = counters(view.outbound, propsKeys);
     const { motionReady, propsFrame } = view.callbacks || {};
     if (![motionReady, propsFrame, view.motion?.failures, view.motion?.tracked, view.motion?.notified, view.motion?.served,
       view.motion?.since, view.motion?.inputHedges, view.motion?.viewHedges].every(count)) throw new Error("Missing motion stats");
@@ -90,7 +118,7 @@ async function placement(env, run) {
     // movement owners, so a rescued hold is not read as a clean one.
     const mine = [];
     used.push({ home, batches: view.used.batches, picks: view.used.picks, hedges: view.motion.inputHedges,
-      viewHedges: view.motion.viewHedges, motionReady, propsFrame, inbound, owners: mine });
+      viewHedges: view.motion.viewHedges, motionReady, propsFrame, inbound, gauges, outbound, owners: mine });
     hedges += view.motion.inputHedges;
     viewHedges += view.motion.viewHedges;
     if (view.motion.failures) {
@@ -152,7 +180,7 @@ async function placement(env, run) {
     renewal, directoryCaught: count(health.caught) ? health.caught : null, directoryFaults: health.schedule + health.effects + health.alarms };
 }
 
-async function operate(env, side, run, op, data) {
+async function operate(env, side, run, op, data, trace) {
   const controller = env[side + "_CONTROL"].getByName("campaign");
   if (op === "admission") {
     if (!count(data?.machines) || !data.machines || data.machines > 7) throw new Error("Wrong inventory");
@@ -178,10 +206,22 @@ async function operate(env, side, run, op, data) {
     return env.GENERATORS.pulse(run, data.machine);
   if (op === "audio" && side === "M" && steps.has(data.action))
     return env.BROWSERS.step(run, data.action, data.config);
+  // Once both guards stop the run there are no occupied homes left to
+  // inspect. Use the last observed homes, at most four in the 100-player
+  // campaign. Timing data is neither a live window nor a shutdown receipt.
+  if (op === "finalTimings" && side === "P") {
+    if (!Array.isArray(data) || !data.length || data.length > 4 || new Set(data).size !== data.length ||
+        !data.every(home => count(home) && home >= 1 && home <= 32)) throw new Error("Wrong inventory");
+    return Promise.all(data.map(async home => {
+      const row = await env.ROOMS.getByName("island:" + home).fixtureCounts(run);
+      if (row?.run !== run || row.fenced !== true) return null;
+      return { home, gauges: counters(row.gauges, gaugeKeys), outbound: counters(row.outbound, propsKeys) };
+    }));
+  }
   if (op === "inspect") {
     const [state, guard, counters] = await Promise.all([controller.command(run, "status"),
       env[side + "_GUARD"].getByName("guard").alerts(run),
-      side === "P" ? placement(env, run) : env.REGISTRY.getByName(run).counts(run)]);
+      side === "P" ? placement(env, run, trace) : env.REGISTRY.getByName(run).counts(run)]);
     return { run, at: Date.now(), state, guard, counters };
   }
   throw new Error("Unknown action");
@@ -200,17 +240,19 @@ export default {
         Number(request.headers.get("content-length")) > 8192) return deny();
     const hash = await sha256Hex(token[1]);
     if (!sameString(hash, reader) && !sameString(hash, operator)) return deny();
+    let trace;
     try {
       const raw = await request.text();
       if (raw.length > 8192) return deny();
       const { run, op, data } = JSON.parse(raw);
       if (run !== (side === "P" ? protocol : media) ||
           !sameString(hash, reads.has(op) ? reader : operator)) return deny();
-      const result = await operate(env, side, run, op, data);
-      return Response.json({ run, op, result }, { headers: { "cache-control": "no-store" } });
+      if (side === "P" && op === "inspect") trace = { start: Date.now(), rows: [] };
+      const result = await operate(env, side, run, op, data, trace);
+      return Response.json({ run, op, result }, { headers: timing({ "cache-control": "no-store" }, trace, 200) });
     } catch (error) {
       const label = refusals.get(error?.message);
-      return new Response(null, { status: 503, headers: label ? { "x-refusal": label } : {} });
+      return new Response(null, { status: 503, headers: timing(label ? { "x-refusal": label } : {}, trace, 503) });
     }
   }
 };

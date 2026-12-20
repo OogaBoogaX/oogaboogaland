@@ -689,6 +689,34 @@ from `scripts/phase-live.mjs` with one distinct key per media host.
 Call `probe()` to check each assignment, both controllers, both guards
 and empty inventories. A successful probe establishes access only.
 
+A rejected protocol inspection can still supply timing evidence. The local
+bridge remembers the last two sets of numeric home timings in memory. A
+one-time key scoped to the original reader retrieves the failed inspection
+after the stop. Times record dispatch, the home's own snapshot and the
+arrival of its reply. The snapshot also records the longest confirmation
+wait and message gap, the current pending wait, and the duration and end
+time of the last slow confirmation. A stall after sampling may only show
+up on a later read. A delayed response can expire before retrieval, and
+a bridge restart loses both records. Missing evidence stays unknown.
+The client still stops at 3.5 seconds. A receipt can never satisfy a window.
+
+Each occupied home in a live observation reports confirmation and socket
+message gap timings in `gauges`. For each, record the maximum, the count
+of intervals reaching one second, and the duration and end time of the
+most recent such interval. Durations and epoch times are in milliseconds.
+`confirmPending` measures the age of an outstanding confirmation at the
+snapshot. Compare `outbound.propsReads` and `outbound.propsSends` with
+the separate inbound counters when attributing calls to the props room.
+
+After a stop, read the local receipt at the end of shutdown. A miss while
+the original request is still in flight leaves the local key available.
+For the final protocol probe use the private reader's `finalTimings`
+operation with the last occupied home numbers (at most four in Phase B).
+It reads only their fenced fixture counts. Compare `gauges.since` with
+the live observation before comparing timings or totals, since a restart
+resets these values. Keep a missing response unknown. This diagnostic
+does not replace the two independent cleanup receipts.
+
 For delayed provider reports, collect a reviewed profile containing the
 combined tree, operator, protocol and media plans and config, their
 `crowd-staging` environment, budget bounds and maximum, and preflight

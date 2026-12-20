@@ -6,10 +6,11 @@ import { setTimeout as wait } from "node:timers/promises";
 import { localMachineClient, runMachine } from "./campaign-browser.mjs";
 
 const valid = x => Number.isSafeInteger(x) && x >= 0;
+const gaugeKeys = ["since", "confirm", "confirmSlow", "confirmLast", "confirmAt", "confirmPending", "gap", "gapSlow", "gapLast", "gapAt"];
 const check = (ok, reason) => { if (!ok) throw new Error(reason); };
 const credential = x => typeof x === "string" && /^[A-Za-z0-9_-]{43}$/.test(x);
 const id = x => typeof x === "string" && /^[a-f0-9]{32}$/.test(x);
-const read = new Set(["status", "alerts", "inspect", "result", "verify", "admission"]);
+const read = new Set(["status", "alerts", "inspect", "result", "verify", "admission", "finalTimings"]);
 
 // Node timers may fire one millisecond early. Read the clock again rather
 // than assuming the requested sleep elapsed. Never change a provider time.
@@ -71,13 +72,42 @@ export function connect({ port, protocol, media, reader, operator, machines }) {
         client.tunnel(slot, socket, key, stop);
       } };
   });
-  async function invoke(run, op, data) {
+  let failedInspection;
+  // Local evidence only. A receipt cannot satisfy an observation or request
+  // any work from the provider. Consume once after stopping the campaign.
+  async function inspectionReceipt() {
+    const nonce = failedInspection;
+    if (!nonce) return null;
+    // A local miss can mean the original inspection is still in flight.
+    const response = await fetch("http://127.0.0.1:" + port + "/inspection", {
+      method: "POST", redirect: "error", signal: AbortSignal.timeout(1000),
+      headers: { authorization: "Bearer " + reader, "x-inspection-key": nonce }
+    });
+    if (!response.ok) return null;
+    failedInspection = undefined;
+    const [start, end, status, rows] = await response.json();
+    check(valid(start) && valid(end) && end >= start && (status === 200 || status === 503) &&
+      Array.isArray(rows) && rows.length <= 32, "Invalid inspection receipt");
+    const homes = rows.map(row => {
+      const [home, sent, at, received, confirm, gap, confirmPending, confirmLast, confirmAt] = row;
+      check(Array.isArray(row) && row.length === 9 && valid(home) && home >= 1 && home <= 32 &&
+        valid(sent) && valid(received) && start <= sent && sent <= received && received <= end &&
+        [at, confirm, gap, confirmPending, confirmLast, confirmAt].every(v => v === null || valid(v)), "Invalid inspection timing");
+      return { home, sent, at, received, confirm, gap, confirmPending, confirmLast, confirmAt };
+    });
+    check(new Set(homes.map(r => r.home)).size === homes.length, "Duplicate inspection timing");
+    const label = response.headers.get("x-refusal") || "";
+    const refusal = /^(directory|home|usage|stats|labels|seat|owner|changed)$/.test(label) ? label : null;
+    return { start, end, status, refusal, homes };
+  }
+  async function invoke(run, op, data, nonce) {
     const token = read.has(op) ? reader : operator;
     check((run === protocol || run === media) && token, "Wrong operation scope");
     const url = "http://127.0.0.1:" + port + (run === protocol ? "/protocol" : "/media");
     requests.take(op === "stop" || op === "verify" || op === "drain" || op === "alerts");
     const response = await fetch(url, { method: "POST", redirect: "error",
-      headers: { authorization: "Bearer " + token, "content-type": "application/json" },
+      headers: { authorization: "Bearer " + token, "content-type": "application/json",
+        ...(nonce ? { "x-inspection-key": nonce } : {}) },
       body: JSON.stringify({ run, op, data }), signal: AbortSignal.timeout(op === "audio" ? 9500 : 3500) });
     // Print only a label from the private service's fixed table.
     const refusal = response.headers.get("x-refusal") || "";
@@ -95,7 +125,12 @@ export function connect({ port, protocol, media, reader, operator, machines }) {
     return {
       controller: { command, observe: row => command(row.run, "observe", row) },
       guard: { alerts: key => command(key, "alerts") },
-      inspect: () => command(run, "inspect"),
+      async inspect() {
+        if (run !== protocol) return command(run, "inspect");
+        const nonce = randomUUID();
+        try { return await invoke(run, "inspect", undefined, nonce); }
+        catch (error) { failedInspection ??= nonce; throw error; }
+      },
       async admission(machines, challenge) {
         const result = await command(run, "admission", { machines, challenge });
         for (const entry of [result?.campaign, result?.watch]) {
@@ -140,7 +175,7 @@ export function connect({ port, protocol, media, reader, operator, machines }) {
       b.counters?.sessions === 0 && b.counters.tracks === 0 && b.counters.unknown === 0, "Unclean preflight");
     return { protocol: a, media: b, authenticatedMachines: seats.length, controlKey: !!operator };
   }
-  return { p, m, protocol, media, clients, probe, requests: requests.calls, setLimit: requests.set };
+  return { p, m, protocol, media, clients, probe, inspectionReceipt, requests: requests.calls, setLimit: requests.set };
 }
 
 // Keep per-slot attachment local to the managed hosts. The independent
@@ -364,6 +399,7 @@ export function liveHost(link, input, review, warn) {
       check(Array.isArray(a.used) && a.used.length === a.homes && a.homes <= 32 &&
         a.used.every(u => valid(u?.home) && u.home >= 1 && u.home <= 32 && valid(u.batches) && valid(u.picks) &&
           valid(u.hedges) && valid(u.viewHedges) && valid(u.motionReady) && valid(u.propsFrame) &&
+          gaugeKeys.every(k => valid(u.gauges?.[k])) && valid(u.outbound?.propsReads) && valid(u.outbound?.propsSends) &&
           Array.isArray(u.owners) && u.owners.length <= 32 && u.owners.every(o => valid(o) && o >= 1 && o <= 64)) &&
         new Set(a.used.map(u => u.home)).size === a.homes &&
         a.used.reduce((n, u) => n + u.hedges, 0) === a.hedges &&
