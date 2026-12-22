@@ -1,5 +1,6 @@
 // Private staging transport. Only the named service reads movement assignments. No public upgrade.
 // The source and destination get an identical, ordered epoch and a distinct server-generated link grant.
+import { copyOnce } from "../crowd/copy.js";
 import { multiplayerRuntime } from "../src/multiplayer-runtime.js";
 import { DurableObject, WorkerEntrypoint } from "cloudflare:workers";
 import { outsideDestination, outsideSender } from "../src/outside-motion.js";
@@ -31,7 +32,13 @@ async function record(call) {
   return result;
 }
 
-async function installGraph(env, snapshot, edges, retired, rotation) {
+// Only metered shared builds have a deadline from a socket home. Every
+// stage and its optional copy fit inside that same control operation.
+const call = (round, send) => round ? copyOnce(() => record(send()), round.until, round.copied) : record(send());
+const current = q => typeof q?.id === "string" && q.id.length === 36 && Number.isSafeInteger(q.until) &&
+  q.until > Date.now() && q.until <= Date.now() + 2500;
+
+async function installGraph(env, snapshot, edges, retired, rotation, round) {
   const { epoch, revision, members } = snapshot;
   if (!Number.isSafeInteger(revision) || revision < 1) return refuse("directory");
   const owners = new Set();
@@ -46,8 +53,9 @@ async function installGraph(env, snapshot, edges, retired, rotation) {
   const routes = routesFor(ordered, edges);
   if (!routes) return refuse("routes");
   const jobs = [];
+  const install = plan => call(round, () => peer(env, plan.owner).install(plan, round?.request));
   for (const owner of new Set(retired)) if (!routes.has(owner))
-    jobs.push(peer(env, owner).install({ owner, epoch, retired: true }));
+    jobs.push(install({ owner, epoch, retired: true }));
   for (const route of routes.values()) {
     // Only the local owner authenticates a listener. Bind neighbours to the directed
     // grant instead of copying their private connection credentials across owners.
@@ -58,7 +66,7 @@ async function installGraph(env, snapshot, edges, retired, rotation) {
       zone: p.zone, awaiting: p.awaiting, expiresAt: p.expiresAt
     }));
     const expiresAt = Math.min(...group.map(p => p.expiresAt));
-    jobs.push(peer(env, route.owner).install({ ...route, epoch, revision, members: group, expiresAt, ok: true }));
+    jobs.push(install({ ...route, epoch, revision, members: group, expiresAt, ok: true }));
   }
   const installed = await Promise.allSettled(jobs);
   const abort = async () => {
@@ -66,8 +74,10 @@ async function installGraph(env, snapshot, edges, retired, rotation) {
     return refuse("resync");
   };
   if (installed.some(r => r.status !== "fulfilled" || r.value !== true)) return abort();
-  const seeded = await Promise.allSettled([...routes.keys()].map(async owner =>
-    record(peer(env, owner).publish(epoch, await record(env.MOVEMENT_CONTROL.baseline(owner))))));
+  const seeded = await Promise.allSettled([...routes.keys()].map(async owner => {
+    const batch = await call(round, () => env.MOVEMENT_CONTROL.baseline(owner));
+    return call(round, () => peer(env, owner).publish(epoch, batch));
+  }));
   if (seeded.some(r => r.status !== "fulfilled" || !r.value.ok)) return abort();
   return { ok: true, epoch, owners: [...routes.keys()],
     expiresAt: members.length ? Math.min(...members.map(p => p.expiresAt)) : null };
@@ -79,34 +89,54 @@ export class MotionTopology extends DurableObject {
   #current;
   #running;
   #rotation = 0;
+  #copies = 0;
+  #requests = new Map();
 
   alarm() {
     if (this.#current?.expiresAt > Date.now()) return this.ctx.storage.setAlarm(this.#current.expiresAt);
     this.#current = null;
   }
 
-  async shared(failed, retired) {
+  async shared(failed, retired, request) {
     if (!active(this.env) || this.ctx.id.name !== "outside" || !this.env.MOVEMENT_CONTROL) return refuse("disabled");
+    if (request === undefined) return this.#join(failed, retired);
+    if (this.env.ENVIRONMENT !== "staging" || !current(request)) return refuse("routes");
+    // A delayed second send must not rotate the graph again. A request
+    // never outlives the home deadline, even if an installation is busy.
+    const { id, until } = request;
+    for (const [key, row] of this.#requests) if (row.until <= Date.now()) this.#requests.delete(key);
+    const seen = this.#requests.get(id);
+    if (seen) return seen.until === until && seen.failed === failed && JSON.stringify(seen.retired) === JSON.stringify(retired) ?
+      seen.reply : refuse("routes");
+    if (this.#requests.size >= 64) return refuse("routes");
+    const round = { until, request, copied: () => this.#copies++ };
+    const reply = this.#join(failed, retired, round).then(result => ({ ...result, copies: this.#copies }));
+    this.#requests.set(id, { until, failed, retired, reply });
+    return reply;
+  }
+
+  async #join(failed, retired, round) {
     // Join an installation in progress. No new permission can come from an
     // old snapshot: the directory revision is checked again on each group read.
     if (this.#running) return this.#running;
-    this.#running = this.#refresh(failed, retired);
+    this.#running = this.#refresh(failed, retired, round);
     try { return await this.#running; }
     finally { this.#running = null; }
   }
 
-  async #refresh(failed, retired) {
+  async #refresh(failed, retired, round) {
     // Coalesce joins and exits spanning several socket homes before minting
     // another epoch. No previous graph can pass a mismatched revision.
     await new Promise(resolve => setTimeout(resolve, 80));
-    const snapshot = await record(this.env.MOVEMENT_CONTROL.command({ op: "snapshot" }));
+    const query = round ? { op: "snapshot", request: round.request } : { op: "snapshot" };
+    const snapshot = await call(round, () => this.env.MOVEMENT_CONTROL.command(query));
     if (!snapshot.ok || !Array.isArray(snapshot.members)) return refuse("directory");
     const prior = this.#current;
     if (prior && prior.epoch !== failed && prior.revision === snapshot.revision &&
         prior.expiresAt > Date.now() + 5000) return prior;
     if (prior && prior.epoch === failed && prior.revision === snapshot.revision) this.#rotation++;
     const previous = await this.ctx.storage.get("owners") || [];
-    const result = await installGraph(this.env, snapshot, null, [...previous, ...retired], this.#rotation);
+    const result = await installGraph(this.env, snapshot, null, [...previous, ...retired], this.#rotation, round);
     if (!result.ok) { this.#current = null; return result; }
     // Persist only the list of nodes to retire after a cold start. No member
     // profile, credential, grant or plan is stored at the coordinator.
@@ -123,11 +153,11 @@ export class MotionTopology extends DurableObject {
 }
 
 export class MotionControl extends WorkerEntrypoint {
-  shared(failed = 0, retired = []) {
+  shared(failed = 0, retired = [], request) {
     if (!active(this.env) || !this.env.MOTION_TOPOLOGY) return refuse("disabled");
     if (!Number.isSafeInteger(failed) || failed < 0 || !Array.isArray(retired) ||
         retired.length > MAX_OWNERS || !retired.every(valid)) return refuse("routes");
-    return record(this.env.MOTION_TOPOLOGY.getByName("outside").shared(failed, retired));
+    return record(this.env.MOTION_TOPOLOGY.getByName("outside").shared(failed, retired, request));
   }
 
   drained(owner) {
@@ -216,6 +246,7 @@ export class MotionControl extends WorkerEntrypoint {
 
 export class MotionNode extends DurableObject {
   #plan;
+  #installation;
   #view;
   #incoming = new Map();
   #outgoing = new Map();
@@ -273,6 +304,7 @@ export class MotionNode extends DurableObject {
 
   #stop() {
     this.#plan = null;
+    this.#installation = null;
     for (const link of this.#outgoing.values()) link.stop();
     this.#outgoing.clear();
     this.#forward.clear();
@@ -323,12 +355,18 @@ export class MotionNode extends DurableObject {
     this.#plan = plan;
   }
 
-  async install(plan) {
+  async install(plan, request) {
     if (!active(this.env) || !valid(plan.owner) || this.ctx.id.name !== name(plan.owner) ||
         !Number.isSafeInteger(plan.epoch) || plan.epoch < 1) return false;
     return this.ctx.blockConcurrencyWhile(async () => {
       const storage = this.ctx.storage;
-      if ((await storage.get("epoch") || 0) >= plan.epoch) return false;
+      const epoch = await storage.get("epoch") || 0;
+      if (request !== undefined && (this.env.ENVIRONMENT !== "staging" || !current(request))) return false;
+      if (epoch >= plan.epoch) {
+        const last = this.#installation;
+        return !!request && epoch === plan.epoch && last?.id === request.id && last.until === request.until &&
+          (last.plan.retired || this.#live(epoch)) && JSON.stringify(last.plan) === JSON.stringify(plan);
+      }
       // Refuse before touching the working plan. A refused installation must
       // not stop the epoch this node is still serving.
       if (!plan.retired && (!Number.isSafeInteger(plan.expiresAt) || plan.expiresAt <= Date.now())) return false;
@@ -336,11 +374,13 @@ export class MotionNode extends DurableObject {
       if (plan.retired) {
         await storage.delete("plan");
         await storage.put("epoch", plan.epoch);
+        if (request) this.#installation = { ...request, plan };
         return true;
       }
       this.#activate(plan);
       await storage.setAlarm(plan.expiresAt);
       await storage.put({ epoch: plan.epoch, plan });
+      if (request) this.#installation = { ...request, plan };
       return true;
     });
   }

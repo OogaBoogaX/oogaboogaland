@@ -134,6 +134,49 @@ test("contract: socket homes share one epoch and a delayed recovery cannot repla
   assert.equal((await control.drained(1)).active, true);
 });
 
+for (const op of ["snapshot", "install", "baseline", "publish"]) test(
+  "regression: a delayed shared " + op + " reply seeds one graph without reinstalling it", async t => {
+    const { a, members, control, directory, stores } = await network(t);
+    members.pop();
+    let now = Date.now(), calls = 0, release, started;
+    t.mock.method(Date, "now", () => now);
+    t.mock.timers.enable({ apis: ["setTimeout"] });
+    const held = new Promise(resolve => { release = resolve; });
+    const waiting = new Promise(resolve => { started = resolve; });
+    const target = op === "snapshot" || op === "baseline" ? directory : a;
+    const name = op === "snapshot" ? "command" : op;
+    const invoke = target[name].bind(target);
+    let first;
+    t.mock.method(target, name, async (...args) => {
+      if (++calls === 1) {
+        first = await invoke(...args);
+        started();
+        await held;
+        return first;
+      }
+      return op === "snapshot" ? first : invoke(...args);
+    });
+    const request = { id: crypto.randomUUID(), until: now + 2000 };
+    const pending = control.shared(0, [], request);
+    now += 80;
+    t.mock.timers.tick(80);
+    await waiting;
+    now += 1000;
+    t.mock.timers.tick(1000);
+    assert.equal(calls, 2);
+    const reply = await pending;
+    release();
+    assert.ok(reply.ok);
+    assert.equal(reply.copies, 1);
+    assert.deepEqual(await control.shared(0, [], { ...request }), reply);
+    assert.equal((await control.shared(1, [], request)).code, "routes");
+    const saved = stores.get(1).plan;
+    assert.equal(await a.install({ ...saved, revision: saved.revision + 1 }, request), false);
+    assert.equal(await a.install(structuredClone(saved), request), true);
+    await a.abort(reply.epoch);
+    assert.equal(await a.install(saved, request), false);
+  });
+
 test("rule: no public upgrades, mixed audiences, repeated edges or partially installed epochs", async t => {
   const { a, b, control, members, stores, directory } = await network(t);
   const config = readJsonc(new URL("../../wrangler.motion.staging.jsonc", import.meta.url));
