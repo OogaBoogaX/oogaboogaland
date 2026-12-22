@@ -108,6 +108,48 @@ test("regression: a page joins after its first paint, and a machine reports only
   assert.ok(broken.every(page => !page.running));
 });
 
+test("regression: a machine opens its next page while the one before connects, and a page lost there ends them all", async () => {
+  // Eight pages in turn took 3.4 of a start's 30 seconds, most of it one network handshake after another.
+  const media = "d".repeat(32), stages = [];
+  const machine = pages => fleet({ media, clients: [{ run: media, machine: 0, progress: (...row) => stages.push(row),
+    claim: async () => ({ run: media, machine: 0, first: 0, end: pages.length, deadline: Date.now() + 60000, until: Date.now() + 20000 }),
+    closed: async () => ({ accepted: true }) }] }, pages);
+  const pages = [0, 1, 2].map(browser), named = stage => stages.filter(row => row[1] === stage).map(row => row[0]);
+  // No handshake is answered before the last page has opened.
+  for (const page of pages) {
+    const { evaluate } = page;
+    page.evaluate = async expression => !(expression.includes("Attached") && !pages[2].opened.length) && evaluate(expression);
+  }
+  const devices = machine(pages);
+  assert.equal(await devices.attach(media, 3), true);
+  assert.deepEqual(named("navigate"), [0, 1, 2]);
+  assert.deepEqual(named("attached").sort(), [0, 1, 2]);
+  await devices.close();
+
+  // The first page goes while the second waits for its paint, then the last one with none behind it.
+  for (const gone of [0, 2]) {
+    stages.length = 0;
+    const lost = [0, 1, 2].map(browser), { evaluate } = lost[gone];
+    lost[gone].evaluate = async expression => {
+      if (!expression.includes("Attached")) return evaluate(expression);
+      if (gone === 2 || lost[1].opened.length) throw new Error("Chrome is gone");
+    };
+    // The second page's paint shows just as the machine ends. No key may follow.
+    let late = false;
+    if (!gone) Object.assign(lost[1], { async send() { late = true; }, async evaluate() {
+      for (let look = 0; look < 200 && !named("setup-failed").length; look++) await new Promise(resolve => setTimeout(resolve, 10));
+      return true;
+    } });
+    const broken = machine(lost);
+    assert.equal(await broken.attach(media, 3), false);
+    await assert.rejects(broken.close(), /Unconfirmed browser shutdown/);
+    assert.deepEqual(named("setup-failed"), [gone]);
+    assert.equal(lost[2].opened.length, gone ? 1 : 0);
+    assert.equal(late, false);
+    assert.ok(lost.every(page => !page.running));
+  }
+});
+
 test("regression: a voice start leaves the direction of its first chunks for each page, and passes every one whole", async t => {
   // The far end answers every chunk, as the voice room does. Each page
   // asks 20 times, so 40 chunks pass and only the first 24 are noted.

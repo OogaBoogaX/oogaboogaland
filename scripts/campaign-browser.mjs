@@ -189,6 +189,7 @@ export async function runMachine(client, browsers, signal) {
     arm(claim.until);
     await new Promise((resolve, reject) => server.once("error", reject).listen(0, "127.0.0.1", resolve));
     base = "127.0.0.1:" + server.address().port;
+    const joining = [];
     for (let slot = claim.first; slot < claim.end && !stopped; slot++) {
       pending = slot;
       const nonce = randomBytes(24).toString("hex"), page = browsers[slot - claim.first];
@@ -198,7 +199,8 @@ export async function runMachine(client, browsers, signal) {
       const ready = async expression => {
         const deadline = Date.now() + 10000;
         while (!stopped && Date.now() < deadline) {
-          if (await page.evaluate(expression)) return;
+          // A neighbour can end the machine while this page answers.
+          if (await page.evaluate(expression) && !stopped) return;
           await wait(50);
         }
         throw new Error("Browser unavailable");
@@ -214,12 +216,16 @@ export async function runMachine(client, browsers, signal) {
       const space = { key: " ", code: "Space", windowsVirtualKeyCode: 32 };
       await page.send("Input.dispatchKeyEvent", { ...space, type: "rawKeyDown" });
       await page.send("Input.dispatchKeyEvent", { ...space, type: "keyUp" });
-      await ready('document.title === "Attached"');
-      if (!stopped) {
+      // What is left is the tunnel's handshake over the network. The next
+      // page opens beside it: 16 pages in turn took a whole meter window more.
+      const joined = ready('document.title === "Attached"').then(() => {
         progress(slot, "attached");
         client.attached?.(slot);
-      }
+      });
+      joined.catch(() => lost(slot, "setup-failed"));
+      joining.push(joined);
     }
+    await Promise.all(joining);
     await done;
   } catch (error) {
     lost(pending, "setup-failed");

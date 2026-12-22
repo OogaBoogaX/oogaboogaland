@@ -593,7 +593,10 @@ claim and none after it. macOS can hold a program's start while it scans the
 application, which took 11.0 s when it ended a case on 20 December 2026. The
 driver allows a start ten seconds.
 The private page focuses Join when ready. Once the page records its first
-paint, one native Space press must produce a trusted activation. Machine clients
+paint, one native Space press must produce a trusted activation. The machine
+opens its next page as soon as that press has gone out, while the page before
+it connects over the network. Eight pages in turn took 3.4 of the 30 seconds of
+a preparation. Machine clients
 can record the synthetic slot and fixed setup stages with `progress(slot, stage)`.
 Keep browser errors, local URLs and credentials out of that record.
 With `step(slot, way)` they can also note when each of a slot's first 24
