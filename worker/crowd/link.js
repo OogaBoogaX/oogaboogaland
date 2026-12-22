@@ -1,7 +1,7 @@
 // One private socket for a call that repeats many times a second (#1485, #1486). A received message is
 // billed at a twentieth of an RPC. The object that answers runs the method an RPC would, with its checks,
 // so a link carries no authority of its own. Only calls that are safe to repeat belong here: when a link
-// is late or lost, the same call goes by RPC.
+// is late or lost, the home may send the same call once more by RPC. Nothing past the home repeats one.
 const RETRY = 5000, LATE = 1000;
 
 // The calling side. ask() is null while no socket is open. The caller then uses RPC.
@@ -52,21 +52,6 @@ export function linkTo(connect) {
         catch { drop(); }
       });
     }
-  };
-}
-
-// One pair at most, as with two RPCs. The second is always an RPC, and the first then ends with its answer.
-export function either(ask, stalled, rpc) {
-  let copy = null;
-  const again = () => copy ??= rpc();
-  return late => {
-    if (late) {
-      const sent = again();
-      stalled();
-      return sent;
-    }
-    const sent = ask();
-    return sent ? sent.catch(again) : rpc();
   };
 }
 

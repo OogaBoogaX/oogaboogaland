@@ -288,6 +288,49 @@ test("contract: links are off unless set, and a linked home gets RPC's answers b
   assert.ok(pairs.length >= 3);
 });
 
+test("regression: a node never repeats an owner's call, and an errored home link frees the owner's", async t => {
+  const { control, members, directory, a } = await network(t);
+  for (const p of members) p.home = 1;
+  a.env.MOTION_LINKS = "1";
+  const { epoch } = await control.shared(1), asked = [], owners = [], clock = Date.now;
+  let ahead = 0;
+  t.mock.method(Date, "now", () => clock() + ahead);
+  directory.fetch = () => {
+    const [client, server] = Object.values(new WebSocketPair());
+    owners.push(client);
+    server.addEventListener("message", e => asked.push(JSON.parse(e.data)[1]));
+    return { webSocket: client };
+  };
+  const rpc = t.mock.method(directory, "input"), move = { ...members[0], ...at };
+  const open = async () => {
+    const link = linkTo(() => control.fetch(new Request("https://motion.internal/link",
+      { headers: { Upgrade: "websocket", "x-owner": "1", "x-home": "1" } })));
+    await link.open();
+    return link;
+  };
+  // The owner is slow. The home's copy goes by RPC and it leaves, or the owner's link is lost.
+  for (const [n, end] of [[1, link => link.drop()], [2, () => owners.at(-1).close()]]) {
+    const link = await open();
+    await link.ask("input", epoch, [{ ...move, sequence: 10 * n }]);
+    await wait(0);
+    const calls = rpc.mock.callCount(), slow = link.ask("input", epoch, [{ ...move, sequence: 10 * n + 1 }]);
+    await wait(0);
+    end(link);
+    await assert.rejects(slow, /connection lost/);
+    await wait(0);
+    assert.equal(asked.length, n);
+    assert.equal(rpc.mock.callCount(), calls, "Only the home may send it again");
+    assert.equal(link.ready, false);
+    ahead += 6000;
+  }
+  const link = await open();
+  await link.ask("input", epoch, [{ ...move, sequence: 30 }]);
+  await wait(0);
+  assert.equal(owners.at(-1).readyState, 1);
+  a.webSocketError(a.ctx.getWebSockets("home:1").at(-1));
+  assert.equal(owners.at(-1).readyState, 3);
+});
+
 test("regression: a delayed identical input gets its publication receipt without a second delivery", async t => {
   const { control, directory, members, a } = await network(t), { epoch } = await control.sync();
   const move = { ...members[0], ...at, sequence: 9 };

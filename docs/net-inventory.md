@@ -226,7 +226,8 @@ island Rooms over private bindings. Clients continue to use their Room socket.
    send `input` and `pickMany` to a node over one private socket instead
    (`worker/crowd/link.js`). `MotionControl.fetch` opens it, or one to the directory for
    revision checks. The node still asks the owner before it publishes, over a link of its
-   own that closes with the last home's. Remove the setting to return every call to RPC.
+   own that closes with the last home's. It never repeats a call: a lost link closes the
+   home's, and the home may send the call once more. Remove the setting to return every call to RPC.
 5. The dense pilot's `renew(heartbeat)` calls the balancer. A confirmed move also
    builds a new graph, even for stationary players. Retain the committed assignment
    on a network failure. Stop the old epoch, recover uncertain membership via the

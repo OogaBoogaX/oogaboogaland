@@ -418,20 +418,28 @@ export class MotionNode extends DurableObject {
 
   webSocketClose(ws) {
     ws.close(1000, "done");
+    this.#left(ws);
+  }
+
+  // Not every lost socket reports a close. An open link to the owner would keep this node awake.
+  webSocketError(ws) { this.#left(ws); }
+
+  #left(ws) {
     if (this.ctx.getWebSockets().some(other => other !== ws && other.readyState === 1)) return;
     this.#authority?.drop();
     this.#authority = null;
   }
 
+  // Never repeat a call to the owner here. If its link is late or lost, answer() closes the home's,
+  // and the home sends the one repeat it is allowed, and counts it.
   async #input(epoch, moves) {
     if (!this.#live(epoch)) return refuse("resync");
     const { owner } = this.#plan, authority = this.env.MOVEMENT_CONTROL;
     this.#authority ??= linkTo(() => authority.fetch(new Request("https://motion.internal/link",
       { headers: { Upgrade: "websocket", "x-owner": String(owner) } })));
     this.#authority.open();
-    const rpc = () => record(authority.input(owner, moves, true));
-    const sent = this.#authority.ask("input", owner, moves);
-    return receipt(await (sent ? sent.catch(rpc) : rpc()), batch => this.publish(epoch, batch));
+    const batch = await (this.#authority.ask("input", owner, moves) || record(authority.input(owner, moves, true)));
+    return receipt(batch, accepted => this.publish(epoch, accepted));
   }
 
   fetch(request) {
