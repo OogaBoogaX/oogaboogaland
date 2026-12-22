@@ -474,10 +474,14 @@ export function liveHost(link, input, review, warn, browsers) {
   const profile = structuredClone(input);
   const { protocol, media, budget, evidence } = profile;
   const devices = fleet(link, browsers);
-  let spec, bytes = 0, streaming = false, started = null, moved = -1;
+  let spec, bytes = 0, sessions = 0, streaming = false, started = null, moved = -1;
   const browser = { async step(run, action, config) {
     const reply = await link.m.browser.step(run, action, config);
-    if (action === "begin") streaming = reply?.result === true;
+    if (action === "begin" && reply?.result === true) sessions = 2;
+    if (action === "join" && reply?.result) {
+      sessions = reply.result.joined + 2;
+      streaming = sessions === spec.receivers + 2 && reply.result.late === 0;
+    }
     if (action === "renew" && reply && Object.hasOwn(reply, "failure")) {
       check(renewalFailures.has(reply.failure), "Media lease rejected during renew");
       throw new Error("Voice renewal rejected " + reply.failure.slice(6));
@@ -518,7 +522,7 @@ export function liveHost(link, input, review, warn, browsers) {
       check(review.digest === reviewDigest(target, profile, file), "Ledger changed during preflight");
       spec = target;
     },
-    async window(run, start, requested, rows, holding) {
+    async window(run, start, requested, rows, holding, preparing = false) {
       check(spec && run === link.protocol && requested > start, "Unverified window");
       const [p, m] = await Promise.all([link.p.inspect(), link.m.inspect()]);
       // Keep the unmodified remote timestamps. Allow the operator clock to
@@ -559,19 +563,24 @@ export function liveHost(link, input, review, warn, browsers) {
       const reading = (owner, at, observed) => ({ owner, run, media: link.media, start, end, at, observed });
       const readings = [reading("protocol", p.at, observed), reading("media", m.at, { mediaBytes: bytes }),
         reading("operator", end, { workerRequests: link.requests() })];
-      const badMedia = streaming ? b.sessions !== spec.receivers + 2 || b.tracks !== 2 * spec.receivers :
-        !!(b.sessions || b.tracks);
+      // During preparation only the two publishers and exactly the
+      // acknowledged listeners may own sessions. Each publisher listens
+      // to the other, so the first pair adds two tracks, later pairs four.
+      const expected = preparing ? sessions : streaming ? spec.receivers + 2 : 0;
+      const tracks = expected ? Math.max(2, 2 * (expected - 2)) : 0;
+      const badMedia = b.sessions !== expected || b.tracks !== tracks;
       const hazards = {
         unauthorizedMedia: b.unknown + Number(badMedia), duplicateOwners: a.duplicates,
         lostSettlements: Number([p, m].some(s => !valid(s.state.actual?.micros) || !valid(s.state.reserved?.micros))),
         unboundedQueues: a.excess + Number(rows.some(r => r.saturated)), shadowWrites: evidence.shadowWriteBindings,
         overloadErrors: a.failures + a.repairs + a.directoryFaults, ordinaryAudioRestarts: Number(devices.failed()),
-        leftoverResources: Number(!rows.length && !!(a.players || b.sessions || b.tracks))
+        leftoverResources: Number(preparing ? !!(rows.length || a.players || badMedia || b.unknown) :
+          !rows.length && !!(a.players || b.sessions || b.tracks))
       };
       // Players walk from their actual spawn under collision authority.
       // Never count that approach as time spent in the requested layout.
       // A packed group can reach the target before it has served a single view.
-      const ready = streaming && a.served > 0 && a.players === spec.players && a.moving > 0 && a.moving === a.outside &&
+      const ready = !preparing && streaming && a.served > 0 && a.players === spec.players && a.moving > 0 && a.moving === a.outside &&
         (spec.layout === "cross" || a.outside === spec.players) &&
         (spec.radius === 14 ? a.outer > a.inner : a.inner > a.outer);
       // Let watchCampaign classify a hazard in this same window, even when

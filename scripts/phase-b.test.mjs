@@ -294,7 +294,9 @@ test("contract: only the correct private key can operate its assigned lane", asy
   assert.equal(await voice(operator, { action: "replay", ordinal: 1 }), 503);
   assert.deepEqual(steps, []);
   assert.equal(await voice(operator, { action: "renew", config: { lagMs: 2 }, ordinal: 1 }), 200);
-  assert.deepEqual(steps, [[media, "renew", { lagMs: 2 }, 1]]);
+  assert.equal(await voice(reader, { action: "join", ordinal: 2 }), 404);
+  assert.equal(await voice(operator, { action: "join", ordinal: 2 }), 200);
+  assert.deepEqual(steps, [[media, "renew", { lagMs: 2 }, 1], [media, "join", undefined, 2]]);
   assert.equal(await request(operator, "tick", protocol, { machines: 2, ordinal: 1 }), 200);
   assert.deepEqual(ticks, [[0, 1], [1, 1]]);
   const homes = Array.from({ length: 32 }, (_, i) => ({ home: i + 1, seats: i < 2 ? 1 : 0 }));
@@ -516,7 +518,33 @@ test("rule: live observations require paired guards, a reviewed ledger and measu
   }
   browsers[3] = last;
   await verify();
+  let complete = false;
+  const preparing = async (sessions, tracks, unknown = 0, rows = []) => {
+    Object.assign(inventory, { sessions, tracks, unknown });
+    const { hazards, placement } = await host.window(protocol, start, now - 5, rows, false, true);
+    assert.deepEqual([placement.ready, placement.streaming], [false, complete]);
+    return [hazards.unauthorizedMedia, hazards.leftoverResources];
+  };
+  const beforeJoin = p.counters;
+  p.counters = { ...observed, players: 0, moving: 0, outside: 0, inner: 0, outer: 0, tracked: 0, assigned: 0, notified: 0 };
+  assert.deepEqual(await preparing(0, 0), [0, 0]);
+  assert.deepEqual(await preparing(2, 2), [1, 1]);
   await host.media.browser.step(media, "begin");
+  assert.deepEqual(await preparing(2, 2), [0, 0]);
+  const original = link.m.browser.step;
+  for (const [joined, late] of [[2, 2], [4, 1], [4, 0]]) {
+    complete = joined === 4 && !late;
+    link.m.browser.step = () => ({ result: { joined, late } });
+    await host.media.browser.step(media, "join");
+    assert.deepEqual(await preparing(joined + 2, 2 * joined), [0, 0]);
+    assert.deepEqual(await preparing(joined + 1, 2 * joined), [1, 1]);
+    assert.deepEqual(await preparing(joined + 2, 2 * joined + 1), [1, 1]);
+    assert.deepEqual(await preparing(joined + 2, 2 * joined, 1), [1, 1]);
+  }
+  assert.deepEqual(await preparing(6, 8, 0, [{ frames: 0, opened: 0 }]), [0, 1]);
+  p.counters = beforeJoin;
+  assert.deepEqual(await preparing(6, 8), [0, 1]);
+  link.m.browser.step = original;
   assert.equal((await host.media.browser.step(media, "prime")).result, true);
   await host.media.browser.step(media, "sample");
   const step = link.m.browser.step;
@@ -932,7 +960,7 @@ test("rule: a copied operator call keeps its deadline, its ceiling and any refus
     asks.open(2);
   }
   // A step that starts, primes or ends the calls is asked once even in the hold.
-  for (const action of ["begin", "prime", "drain"]) {
+  for (const action of ["begin", "join", "prime", "drain"]) {
     answer = link.m.browser.step(media, action);
     tick(9000);
     assert.equal(sends.length, 1);

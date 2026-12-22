@@ -122,22 +122,29 @@ export function preflight(spec, evidence) {
   return issues;
 }
 
-// The first media lease cannot exist before begin is dispatched. Its
-// renewal clock starts there, while the meter keeps its previous deadline.
-export async function beginCase(windowEnd, startGenerators, startMedia) {
+// Every preparation step has to fit the preceding observation. Re-read
+// the clock after it finishes in case the deadline timer ran late.
+async function startup(end, step) {
   let timeout;
-  const remaining = windowEnd + 5000 - Date.now();
-  requireProof(remaining > 0, "Expired startup window");
-  const due = Date.now() + 2000;
+  const now = Date.now();
+  requireProof(now < end, "Expired startup window");
   try {
     const deadline = new Promise((_, reject) => {
-      timeout = setTimeout(() => reject(new Error("Startup meter deadline")), remaining);
+      timeout = setTimeout(() => reject(new Error("Startup meter deadline")), end - now);
     });
-    const [ready, machines] = await Promise.race([Promise.all([startMedia(), startGenerators()]), deadline]);
-    requireProof(ready === true && machines.every(ok => ok === true), "Startup admission");
-    requireProof(Date.now() < windowEnd + 5000, "Expired startup window");
-    return due;
+    await Promise.race([step(), deadline]);
+    requireProof(Date.now() < end, "Expired startup window");
+    return now + 2000;
   } finally { clearTimeout(timeout); }
+}
+
+// The last preparation renewal and generator start share a window. The
+// next renewal is due two seconds after dispatch, regardless of latency.
+export function beginCase(windowEnd, startGenerators, renew, until = Infinity) {
+  return startup(Math.min(windowEnd + 5000, until), async () => {
+    const [ready, machines] = await Promise.all([renew(), startGenerators()]);
+    requireProof(ready === true && machines.every(ok => ok === true), "Startup admission");
+  });
 }
 
 // A delayed first sample can put the next observation just after a
@@ -310,6 +317,7 @@ export async function runCase(id, file, host) {
   const fail = new Promise((_, reject) => { abort = reject; });
   let inHold = false;
   const ticking = () => inHold && !stopping;
+  const firstTick = Promise.withResolvers();
   const ticks = p.generator.tick && groupedTicks(run, spec.machines, spec.minutes, p.generator.tick, abort);
   async function drive() {
     while (!stopping) {
@@ -318,6 +326,7 @@ export async function runCase(id, file, host) {
         await machines(i => p.generator.pulse(run, i));
       requireProof(Array.isArray(batch) && batch.length === spec.machines, "Generator lost code=batch");
       for (let i = 0; i < batch.length; i++) generatorStatus(batch[i], run, i);
+      if (!rows.length) firstTick.resolve();
       rows = batch;
       await timers.setTimeout(Math.max(0, 100 - (Date.now() - at)));
     }
@@ -352,12 +361,12 @@ export async function runCase(id, file, host) {
       // Inspection and the first speaker change use independent services.
       // Neither can authorize a cost reading or heartbeat by itself.
       const [{ readings, hazards, placement, end = requested }] = await Promise.all([
-        host.window(run, at, requested, rows, holding), beside?.()]);
+        host.window(run, at, requested, rows, holding, preparing), beside?.()]);
       requireProof(!stopping, "Aborted");
       requireProof(end >= requested && end <= Date.now(), "Bad sample time");
-      // The voice start and its first renewal have the least time left. Neither waits
-      // for this window's cost or heartbeat, and a failed one stops the case at once.
-      const step = voice?.(end);
+      // No new pair or generator may start on a rejected inventory.
+      // Let the watchdog classify the fault before any further work.
+      const step = preparing && Object.values(hazards).some(Boolean) ? null : voice?.(end);
       step?.catch(abort);
       const decision = await watch({ usage: { run, start: at, end, readings }, generators: rows, hazards, preparing });
       if (decision.action !== "watch") throw new Error(stopLine(decision.action, decision.fault || decision.reason, placement));
@@ -397,14 +406,46 @@ export async function runCase(id, file, host) {
         }
         return ready;
       };
-      // The start has to end inside the window before it, so it leaves once that window is read.
-      const begin = async end => {
-        if (attached) firstDue = await beginCase(end, startGenerators, () => audio("begin", m.config));
+      const renew = async due => {
+        requireProof(!stopping, "Aborted");
+        lagMs = Math.max(0, Date.now() - due);
+        requireProof(lagMs <= m.plan.maxLagMs, "Late media renewal by " + lagMs + " ms");
+        requireProof(await audio("renew", { lagMs }) === true, "Media renewal refused");
+        return true;
       };
-      while (!firstDue && attached !== false && Date.now() - start.started < 30000) await monitor(false, true, begin);
+      // Series 45 sent all six connection checks together. Open just
+      // the two publishers first, then two listeners per metered window.
+      const prepareUntil = start.started + 30000;
+      let due, joined = 0, complete = false;
+      const prepare = async end => {
+        if (!attached) return;
+        const before = Math.min(end + 5000, prepareUntil);
+        if (!due) {
+          due = await startup(before, async () => {
+            requireProof(await audio("begin", m.config) === true, "Startup admission");
+          });
+        } else if (!complete) {
+          due = await startup(before, async () => {
+            await renew(due);
+            requireProof(!stopping && Date.now() < before, "Expired startup window");
+            const row = await audio("join");
+            requireProof(row?.joined === Math.min(joined + 2, spec.receivers) &&
+              Number.isSafeInteger(row.late) && row.late >= 0 && row.late <= row.joined, "Listener admission");
+            joined = row.joined;
+            complete = joined === spec.receivers && row.late === 0;
+          });
+        } else {
+          // One more inspection proves the full inventory before movement.
+          firstDue = await beginCase(end, startGenerators, () => renew(due), prepareUntil);
+        }
+      };
+      while (!firstDue && attached !== false && Date.now() < prepareUntil) await monitor(false, true, prepare);
       requireProof(firstDue, "Missing browsers");
       requireProof(!stopping, "Aborted");
       const approach = Date.now() + 30000;
+      // The first tick for 100 players took 2,617 ms. Wait for every
+      // machine inside this same window before reading the live layout.
+      if (!rows.length) await startup(at + 5000, () => Promise.race([firstTick.promise, fail]));
       const proof = phase === "cross" ? crossingProof(spec.players) : null;
       let changed, until, crossed = false, returned = false, reached = false, next;
       const observe = () => monitor(reached);
@@ -424,13 +465,6 @@ export async function runCase(id, file, host) {
           if (placement.outside < spec.players) crossed = true;
           else if (crossed && placement.outside === spec.players) returned = true;
         }
-      };
-      const renew = async due => {
-        requireProof(!stopping, "Aborted");
-        lagMs = Math.max(0, Date.now() - due);
-        requireProof(lagMs <= m.plan.maxLagMs, "Late media renewal by " + lagMs + " ms");
-        requireProof(await audio("renew", { lagMs }) === true, "Media renewal refused");
-        return true;
       };
       const settle = ({ placement, due }) => {
         accept(placement);

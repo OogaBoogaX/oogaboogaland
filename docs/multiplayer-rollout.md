@@ -754,17 +754,40 @@ both guards, placement, browser inventory, received RTP bytes, generator
 frames and upgrades and operator requests. These cumulative counters are
 lower bounds. The prepaid meter retains the entire unused reserve and
 charges the full maximum after both fresh cleanup challenges succeed.
-Once every browser is attached, send the media negotiation and the phase
-command as soon as the current window has been read, beside its cost
-readings and heartbeats. Start the generators once the phase is admitted. A
-refused voice start or renewal stops the case at once, without waiting for
-those readings, and no generator starts or ticks after a stop. When the
+
+Once every browser attaches, `begin` claims all slots and connects the
+two publishers. At each following preparation observation renew the
+leases, then issue one numbered `join`. Two more listeners request tracks.
+After all listeners have joined, any further `join` checks for missing
+payload without opening more connections. Record `joined` and `late`
+from every reply. Reject a skipped pair or an impossible count. This
+exercises sustained voice after staggered joins. Simultaneous voice
+startup from one address remains unproven.
+
+Before `begin` both inventories must be empty. During preparation require
+no protocol players, no generator reports, no unknown sessions and
+exactly two publisher sessions plus the joined listeners. Require two
+tracks before the first pair, then twice the joined count. Check the full
+inventory again in the observation after every receiver has reported
+payload. Only then request the movement phase and start the generators,
+alongside one final preparation renewal.
+
+The whole preparation has 30 seconds. Each step must finish within five
+seconds of its inspection. Count each preparation renewal from two seconds
+after the previous dispatch of `begin` or `renew`. Keep the three-second
+lag limit. Charge every observation and require both cost readings and
+heartbeats throughout. A refusal stops the case immediately. No generator
+starts or ticks after a stop. When the
 supervisor reports a failed driver, the operator records a known renewal
 stage such as `media` or `room-refused`, or `browser-closed` when a page left
 before a driver could name one. An absent reply or an unknown label still
 stops the case without copying remote error text. The first
-renewal is due two seconds after dispatch of the media request. The previous
-observation still expires after five seconds. Run the first speaker change
+live renewal is due two seconds after the final preparation renewal
+was dispatched. Preparation contributes no hold time or samples. The previous
+observation still expires after five seconds. Require the first full batch
+of generator rows before reading the live layout, inside that same window.
+A fast renewal can finish before the machines return their first tick.
+Run the first speaker change
 alongside the first live inspection. Wait for both. Then send the first
 renewal, and beside it the same cost reading to the two controllers in
 parallel. Require both acknowledgments before checking the guards and
@@ -881,7 +904,7 @@ waits two seconds before its copy, because the calls inside it are repeated
 after one. The first answer decides. Each heartbeat names the cost reading it follows, so the
 controller renews nothing twice. The operator numbers every voice step, and
 the voice supervisor runs each number once. The run supervisor's tighter
-bounds on its own `status` and `alerts` calls still apply. `begin`, `prime`,
+bounds on its own `status` and `alerts` calls still apply. `begin`, `join`, `prime`,
 `drain` and every call outside the timed hold go out once.
 
 Allow one copy of each operation per hold minute, both lanes together, and

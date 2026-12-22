@@ -32,7 +32,7 @@ const refusals = new Map([["Incomplete directory", "directory"], ["Missing direc
   ["Missing first motion fault", "labels"], ["Bad seat", "seat"], ["Bad movement owner", "owner"],
   ["Placement changed", "changed"], ["Aged home", "aged"]]);
 const commands = new Set(["start", "heartbeat", "hold", "cross", "drain", "stop"]);
-const steps = new Set(["begin", "renew", "rotate", "quiet", "prime", "sample", "drain"]);
+const steps = new Set(["begin", "join", "renew", "rotate", "quiet", "prime", "sample", "drain"]);
 const reads = new Set(["status", "alerts", "result", "inspect", "verify", "admission", "finalTimings"]);
 // The operator checks a read's reply against the time it asked. Its clock can
 // run just ahead of this one. Wait once until this clock has reached that

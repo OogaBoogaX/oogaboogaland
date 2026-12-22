@@ -17,7 +17,8 @@ test("contract: the real voice supervisor renews, samples and drains 200 slots a
   const report = JSON.parse(execFileSync(process.execPath, ["--no-warnings", script], { encoding: "utf8", stdio: "pipe" }));
   assert.deepEqual([report.opens, report.stopped, report.matching, report.repeated], [200, 200, 199, true]);
   // A renewal a browser refuses, or during which its page leaves, names that, fences all peers and cannot be retried.
-  for (const how of ["--reject-renewal", "--close-page"]) assert.equal(execFileSync(process.execPath,
+  // Listeners joining two at a time keep the exact inventory, and nothing else is accepted before the last packet.
+  for (const how of ["--reject-renewal", "--close-page", "--pairs"]) assert.equal(execFileSync(process.execPath,
     ["--no-warnings", script, how], { encoding: "utf8", stdio: "pipe" }), "");
 });
 
@@ -34,8 +35,9 @@ test("regression: slow and late voice starts keep the first renewals and their s
     const file = join(dir, fault);
     openCampaign(file, zeroUsage(), "prepaid200");
     const started = Date.now(), deadline = started + 1020000;
-    const renewals = [], samples = [], receipts = [], beats = [], stops = [], asks = [];
-    let window = 0, rotations = 0, generator = "idle", open = false, begun, busy = false, changed, done, closed = false;
+    const prep = [], renewals = [], samples = [], receipts = [], beats = [], stops = [], asks = [];
+    let window = 0, rotations = 0, generator = "idle", open = false, busy = false, changed, done, closed = false;
+    let joined = 0, late = 0, first, dispatch, due, begun;
     function lane(id, players, publishers) {
       const plan = { run: id, players, publishers, seed: 1482, deadline, machines: 1,
         maxLagMs: 3000, limit: { micros: 200000000 } };
@@ -44,12 +46,15 @@ test("regression: slow and late voice starts keep the first renewals and their s
         controller: {
           async command(key, action, data) {
             if (action === "stop") stops.push(key);
-            if (action === "hold") await wait(127);
-            if (action === "status") await wait(window === 3 ? 112 : 101);
+            if (action === "hold") {
+              assert.deepEqual([joined, late], [4, 0]);
+              await wait(127);
+            }
+            if (action === "status") await wait(window === 6 ? 112 : 101);
             if (action === "heartbeat") {
               assert.equal(data.at, at);
               beats.push(window);
-              await wait(window === 3 ? 252 : 211);
+              await wait(window === 6 ? 252 : 211);
             }
             return { plan, started, heartbeatUntil: deadline, reason: null, actual: { micros: 0 }, reserved: { micros: 0 },
               phase: action === "start" || fault === "phase" ? "arrive" : action === "stop" ? "stopped" : action,
@@ -58,14 +63,14 @@ test("regression: slow and late voice starts keep the first renewals and their s
           async observe(reading) {
             receipts.push(window);
             if (window === 2 && fault === "cut") return false;
-            await wait(window === 3 ? publishers ? 166 : 190 : publishers ? 109 : 145);
-            if (window === 3 && fault === (publishers ? "media" : "protocol")) return false;
+            await wait(window === 6 ? publishers ? 166 : 190 : publishers ? 109 : 145);
+            if (window === 6 && fault === (publishers ? "media" : "protocol")) return false;
             at = reading.at;
             return true;
           }
         },
         guard: { async alerts() {
-          await wait(window === 3 && publishers ? 113 : 101);
+          await wait(window === 6 && publishers ? 113 : 101);
           return { run: id, attempts: 0, until: deadline, cleanupPending: false, lastCostMs: at,
             capMicros: plan.limit.micros, peakMicros: exposure(maximum) };
         } }
@@ -73,39 +78,76 @@ test("regression: slow and late voice starts keep the first renewals and their s
     }
     const protocol = lane(run, 16, 0), voice = lane(media, 4, 2);
     protocol.generator = {
-      async start() { generator = "started"; await wait(424); return true; },
+      async start() {
+        generator = "started";
+        await wait(fault === "delayed" ? 1800 : fault === "arriving" ? 527 : 424);
+        return true;
+      },
       async tick(run, machines, ordinal) {
         generator = "driven";
-        await wait(ordinal === 1 ? 1149 : 130);
+        // Series 42's seven generators took 2,617 ms for their first tick.
+        await wait(ordinal !== 1 ? 130 : fault === "lost" ? 5000 : fault === "delayed" ? 3300 : fault === "arriving" ? 2617 : 1149);
         return [{ run, machine: 0, ordinal, sequence: ordinal, online: 16, stopped: false, saturated: false, peakLag: 0 }];
       }
     };
     voice.browser = { async step(key, action, config) {
       assert.equal(busy, false, action + " beside another voice call");
       busy = true;
-      if (action === "begin") {
-        assert.ok(open, "begin before every browser is attached");
+      if (action === "join") {
+        assert.equal(generator, "idle");
+        assert.equal(prep.length, window - first);
+        const firstPair = !joined;
+        await wait(fault === "timeout" ? 4600 : 1200);
+        joined = Math.min(4, joined + 2);
+        late = fault === "waiting" || fault === "caught" && prep.length === 2 || fault === "brim" && prep.length < 10 ? 1 : 0;
+        busy = false;
+        return { until: deadline, result: { joined: firstPair && fault === "skipped" ? 4 : joined,
+          late: fault === "count" ? joined + 1 : late } };
+      }
+      const opening = action === "renew" && !begun;
+      if (opening) {
+        assert.equal(config.lagMs, Math.max(0, Date.now() - due));
+        due = Date.now() + 2000;
+        prep.push(config.lagMs);
+        if (joined !== 4 || late) {
+          await wait(549);
+          busy = false;
+          if (fault === "prepare") return null;
+          return { until: deadline, result: true };
+        }
         begun = Date.now();
-        if (fault === "begin" || fault === "refused") {
-          await wait(fault === "begin" ? 60 : 210);
+        if (fault === "refused") {
+          await wait(210);
           throw new Error("Voice refused");
         }
       }
-      if (action === "renew") renewals.push(config.lagMs);
+      if (action === "begin") {
+        assert.ok(open, "begin before every browser is attached");
+        first = window;
+        dispatch = Date.now();
+        due = Date.now() + 2000;
+        if (fault === "begin") {
+          await wait(60);
+          throw new Error("Voice refused");
+        }
+      }
+      if (action === "renew" && !opening) renewals.push(config.lagMs);
       if (action === "sample") {
         samples.push(Date.now() - changed);
         if (fault === "late") await wait(1600);
         if (samples.length === 8) throw new Error("End of trace");
       }
       if (action === "rotate") rotations++;
-      // In series 40 the last listener heard its first sound 6.4 seconds after begin was sent.
-      await wait({ begin: fault === "slow" ? 4700 : 3545, sample: 343,
+      // Keep the old slow handoff at generator admission. Before then
+      // the publishers and each pair have their own five-second windows.
+      const fast = ["arriving", "lost", "delayed"].includes(fault);
+      await wait({ begin: fault === "slow" ? 4700 : 2450, sample: 343,
         rotate: rotations > 1 ? 150 : fault === "turn" ? 1500 : 251,
-        renew: fault === "silent" && renewals.length === 1 ? 1500 : 549,
+        renew: opening ? (fault === "slow" ? 4700 : fast ? 549 : 3545) : fault === "silent" && renewals.length === 1 ? 1500 : 549,
         prime: fault === "silent" ? begun + 6750 - Date.now() : 882 }[action]);
       busy = false;
       if (action === "rotate" && fault === action) throw new Error("Rotation failed");
-      if (action === "renew" && fault === "protocol") return null;
+      if (action === "renew" && !opening && fault === "protocol") return null;
       if (action === "rotate" || action === "prime") changed = Date.now();
       return { until: deadline, result: action === "sample" ? { receivers: 4, matching: 2, expected: 2 } : true };
     } };
@@ -117,19 +159,22 @@ test("regression: slow and late voice starts keep the first renewals and their s
       asks: { open: minutes => asks.push([window, minutes]), close: () => asks.push("closed") },
       async attach() { await wait(fault === "slow" ? 5000 : 1439); open = true; return fault !== "absent"; },
       close() { closed = true; },
-      async window(run, start) {
+      async window(run, start, requested, rows, holding, preparing) {
         window++;
-        await wait(window === 3 ? 215 : 148);
-        if (window === 3 && fault === "inspect") throw new Error("Inspection failed");
+        if (preparing) assert.deepEqual([rows.length, holding, generator], [0, false, "idle"]);
+        await wait(window === 6 ? 215 : 148);
+        if (window === 6 && fault === "inspect") throw new Error("Inspection failed");
         const end = Date.now();
         return { end, readings: [{ run, media, start, end, at: end, owner: "test", observed: { http: 0 } }],
-          hazards: { unauthorizedMedia: 0, duplicateOwners: 0, lostSettlements: 0, unboundedQueues: 0,
+          hazards: { unauthorizedMedia: Number(fault === "inventory" && window === 5), duplicateOwners: 0, lostSettlements: 0, unboundedQueues: 0,
             shadowWrites: 0, overloadErrors: 0, ordinaryAudioRestarts: 0, leftoverResources: 0 },
-          placement: { run, at: end, ready: window >= 4, layout: "distributed", inspect: false, players: 16,
+          placement: { run, at: end, ready: window >= 7, layout: "distributed", inspect: false, players: 16,
             homes: 2, owners: 2, used: [1, 2].map(home => ({ home, batches: window, picks: window })) } };
       }
     }).then(() => "Unexpected pass", error => error.message).then(message => { done = message; });
-    for (let i = 0; !done && i < 35000; i++) {
+    // Keep the original trace budget, plus the simulated time spent
+    // joining pairs. The operator still cuts preparation off at 30 s.
+    for (let i = 0; !done && i < 35000 + (begun ? begun - dispatch : 0); i++) {
       t.mock.timers.tick(1);
       await new Promise(resolve => setImmediate(resolve));
     }
@@ -141,7 +186,7 @@ test("regression: slow and late voice starts keep the first renewals and their s
       await new Promise(resolve => setImmediate(resolve));
     }
     assert.ok(closed && stops.includes(run) && stops.includes(media));
-    return { done, renewals, samples, receipts, beats, asks, generator };
+    return { done, prep, renewals, samples, receipts, beats, asks, generator };
   }
   const twice = windows => Array.from({ length: 2 * windows }, (_, i) => 1 + (i >> 1));
   const startup = await replay("complete");
@@ -149,19 +194,49 @@ test("regression: slow and late voice starts keep the first renewals and their s
   // The second renewal leaves during the first tone. After its sample it would be 3,083 ms late.
   const silent = await replay("silent");
   assert.deepEqual(silent.renewals, [1796, 1696, 706, 706, 706, 1873, 1818, 2195]);
-  // The voice start leaves with the first window read after every browser is attached. When it waited
+  // The last preparation renewal leaves with the first window read after every listener has payload. When it waited
   // for that window's cost, heartbeats and the phase command, no start over 4,082 ms could fit.
   const slow = await replay("slow");
   assert.equal(slow.renewals[0], 2951);
   for (const run of [startup, silent, slow]) {
     assert.equal(run.done, "End of trace");
+    assert.equal(run.prep.length, 3);
     assert.equal(run.samples.length, 8);
     assert.ok(run.samples.every(ms => ms >= 1600));
-    assert.deepEqual(run.receipts, twice(run === slow ? 12 : 10));
+    assert.deepEqual(run.receipts, twice(run === slow ? 15 : 13));
     assert.deepEqual(run.beats, run.receipts);
     // Calls may be repeated from the first counted window until the case ends, however it ends.
-    assert.deepEqual(run.asks, [[run === slow ? 6 : 5, 15], "closed"]);
+    assert.deepEqual(run.asks, [[run === slow ? 9 : 8, 15], "closed"]);
   }
+  // A fast renewal must not send an empty row to the first live observation.
+  const arriving = await replay("arriving");
+  assert.equal(arriving.done, "End of trace");
+  assert.equal(arriving.samples.length, 8);
+  assert.deepEqual(arriving.receipts, arriving.beats);
+  assert.equal(arriving.renewals[0], 1522);
+  for (const [fault, reason] of [["lost", "Generator tick deadline ordinal=1"], ["delayed", "Startup meter deadline"]]) {
+    const lost = await replay(fault);
+    assert.equal(lost.done, reason);
+    assert.deepEqual(lost.renewals, []);
+    assert.deepEqual(lost.samples, []);
+    assert.deepEqual(lost.receipts, twice(5));
+    assert.deepEqual(lost.beats, lost.receipts);
+  }
+  const caught = await replay("caught");
+  assert.equal(caught.done, "End of trace");
+  assert.equal(caught.prep.length, 4);
+  assert.deepEqual(caught.receipts, twice(14));
+  assert.deepEqual(caught.beats, caught.receipts);
+  const waiting = await replay("waiting");
+  assert.equal(waiting.generator, "idle");
+  assert.equal(waiting.done, "Startup meter deadline");
+  assert.deepEqual(waiting.samples, []);
+  assert.deepEqual(waiting.receipts, waiting.beats);
+  // The last packet arrives in time for one more step. That step may not end after the thirty seconds either.
+  const brim = await replay("brim");
+  assert.equal(brim.generator, "driven");
+  assert.equal(brim.done, "Startup meter deadline");
+  assert.deepEqual(brim.samples, []);
   const late = await replay("late");
   assert.equal(late.done, "Expired voice sample window");
   assert.equal(late.samples.length, 1);
@@ -171,20 +246,28 @@ test("regression: slow and late voice starts keep the first renewals and their s
     // A refused voice start or cost stops the case at once. No machine starts after that, or is driven.
     ["begin", "Voice refused", 2, 1, [], "idle"],
     ["cut", "Campaign stop cost-delivery", 2, 1, [], "idle"],
-    ["phase", "Phase refused", 2, 1, [], "idle"],
-    ["refused", "Voice refused", 2, 1, [], "started"],
-    ["rotate", "Rotation failed", 2, 2, [], "driven"],
-    ["inspect", "Inspection failed", 2, 2, [], "driven"],
-    ["turn", "Late media renewal by 3045 ms", 3, 2, [], "driven"],
-    ["media", "Campaign stop cost-delivery", 3, 2, [1796], "driven"],
-    ["protocol", "Campaign stop cost-delivery", 3, 2, [1796], "driven"]
+    ["skipped", "Listener admission", 3, 3, [], "idle"],
+    ["count", "Listener admission", 3, 3, [], "idle"],
+    ["timeout", "Startup meter deadline", 3, 3, [], "idle"],
+    ["inventory", "Campaign stop unauthorizedMedia", 4, 4, [], "idle"],
+    // The lease refusal arrives at 549 ms, after the heartbeat was sent.
+    ["prepare", "Media lease rejected during renew", 3, 3, [], "idle"],
+    ["phase", "Phase refused", 5, 4, [], "idle"],
+    ["refused", "Voice refused", 5, 4, [], "started"],
+    ["rotate", "Rotation failed", 5, 5, [], "driven"],
+    ["inspect", "Inspection failed", 5, 5, [], "driven"],
+    ["turn", "Late media renewal by 3045 ms", 6, 5, [], "driven"],
+    ["media", "Campaign stop cost-delivery", 6, 5, [1796], "driven"],
+    ["protocol", "Campaign stop cost-delivery", 6, 5, [1796], "driven"]
   ]) {
     const failed = await replay(fault);
     assert.equal(failed.done, done);
     assert.deepEqual(failed.receipts, twice(costs));
-    assert.deepEqual(failed.beats, twice(beats));
+    assert.deepEqual(failed.beats, twice(beats), fault);
     assert.deepEqual(failed.renewals, renewals);
     assert.deepEqual(failed.samples, []);
     assert.equal(failed.generator, generator);
+    // No further pair joins on a rejected inventory.
+    if (fault === "inventory") assert.equal(failed.prep.length, 2);
   }
 });
