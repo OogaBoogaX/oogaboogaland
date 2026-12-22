@@ -1176,6 +1176,28 @@ test("rule: with HOME_TIMER an island home's passes keep their time from a timer
   assert.ok(plain >= 20 && plainSets >= 20);
   assert.ok(timed >= 20 && gap <= 3100, `${timed} passes, ${gap} ms apart`);
   assert.ok(timedSets <= 4, `${timedSets} alarms`);
+  // An object that lost its memory lost its timer, and the alarm brings the passes back.
+  const inTime = () => registered > Date.now() && registered <= Date.now() + 20000;
+  assert.ok(inTime());
+  clearTimeout(room.nextTimer);
+  passes.length = 0;
+  await run(20100);
+  assert.ok(passes.length >= 1);
+  // Named twice, the next pass still runs once.
+  await run(3000);
+  passes.length = 0;
+  due = Date.now() + 500;
+  await room.scheduleAlarm(true);
+  await room.scheduleAlarm(true);
+  await run(1000);
+  assert.equal(passes.length, 1);
+  // Without the setting even its own work goes by the alarm.
+  room.homeTimer = false;
+  registered = null;
+  due = Date.now() + 500;
+  await room.scheduleAlarm(true);
+  assert.equal(registered, due);
+  room.homeTimer = true;
   // Set off by another object's call, a nearer deadline goes to the alarm.
   registered = Date.now() + 15000;
   due = Date.now() + 500;
@@ -1190,8 +1212,10 @@ test("rule: with HOME_TIMER an island home's passes keep their time from a timer
   due = Date.now();
   await room.scheduleAlarm(true);
   await run(5000);
+  registered = null;
   await room.alarm();
   assert.equal(passes.length, before);
+  assert.ok(inTime(), "A pass that never ends must not be the last");
   hold = null;
   release();
   await settle();

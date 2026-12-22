@@ -133,6 +133,7 @@ test("rule: the pages that could run the crew are chosen the same way from memor
     };
     w.directory.ran.length = 0;
     assert.equal((await report(near[0])).id, near[0]);
+    assert.ok(w.directory.alarm <= Date.now() + 9000, "An unanswered claim still ends");
     assert.deepEqual((await report(far)).homes.map(h => h.home), [1, 2]);
     // The host's own page went quiet: its claim ends in nine seconds.
     for (let i = 0; i < 4; i++) { t.mock.timers.tick(2500); await report(far); }
