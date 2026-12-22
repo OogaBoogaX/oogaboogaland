@@ -3,9 +3,10 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
+import { createServer, request } from "node:http";
 import { fileURLToPath } from "node:url";
 import { prepareBrowsers } from "./campaign-browser.mjs";
-import { fleet } from "./phase-live.mjs";
+import { connect, fleet } from "./phase-live.mjs";
 
 // One running Chrome. It answers the driver's own expressions from a page
 // whose first paint only shows at the third look, and later ones exit later.
@@ -80,4 +81,47 @@ test("regression: a page joins after its first paint, and a machine reports only
   assert.equal(broken[3].opened.length, 0);
   assert.deepEqual(receipts.sort(), [[0, false], [1, false]]);
   assert.ok(broken.every(page => !page.running));
+});
+
+test("regression: a voice start leaves the direction of its first chunks for each page, and passes every one whole", async t => {
+  // The far end answers every chunk, as the voice room does. Each page
+  // asks 20 times, so 40 chunks pass and only the first 24 are noted.
+  const media = "c".repeat(32), sockets = new Set();
+  const room = createServer().on("upgrade", (req, socket) => {
+    sockets.add(socket);
+    socket.on("error", () => {}).on("data", text => socket.write("answer " + text));
+    socket.write("HTTP/1.1 101 Switching Protocols\r\nConnection: Upgrade\r\nUpgrade: websocket\r\n" +
+      "Sec-WebSocket-Accept: " + "a".repeat(27) + "=\r\n\r\n");
+  });
+  await new Promise(resolve => room.listen(0, "127.0.0.1", resolve));
+  t.after(() => { for (const socket of sockets) socket.destroy(); room.close(); });
+  const steps = [], stages = [], heard = [];
+  const link = connect({ port: room.address().port, protocol: "a".repeat(32), media, reader: "r".repeat(43), machines: ["m".repeat(43)] });
+  Object.assign(link.clients[0], { step: (...row) => { steps.push(row); }, progress: (slot, stage) => stages.push(stage),
+    claim: async () => ({ run: media, machine: 0, first: 0, end: 2, deadline: Date.now() + 60000, until: Date.now() + 20000 }),
+    closed: async () => ({ accepted: true }) });
+  const page = slot => {
+    let socket, joined = false;
+    return { close: async () => socket?.destroy(), evaluate: async expression => !expression.includes("Attached") || joined,
+      async send() {}, open: url => new Promise(resolve => {
+        const { host } = new URL(url);
+        request(url + "signal", { headers: { Connection: "Upgrade", Upgrade: "websocket", Origin: "http://" + host,
+          "Sec-WebSocket-Key": "e".repeat(22) + "==" } }).on("upgrade", async (res, opened) => {
+          socket = opened.on("error", () => {});
+          for (let i = 0; i < 20; i++) {
+            const answer = new Promise(done => socket.once("data", text => done(String(text))));
+            socket.write(slot + "/" + i);
+            heard.push(await answer);
+          }
+          joined = true;
+          resolve();
+        }).end();
+      }) };
+  };
+  const devices = fleet(link, [page(0), page(1)]);
+  assert.equal(await devices.attach(media, 2), true);
+  await devices.close();
+  assert.deepEqual(heard, [0, 1].flatMap(slot => Array.from({ length: 20 }, (_, i) => "answer " + slot + "/" + i)));
+  assert.deepEqual(steps, [0, 1].flatMap(slot => Array.from({ length: 24 }, (_, i) => [slot, i % 2 ? "received" : "sent"])));
+  assert.equal(stages.length, 11);
 });

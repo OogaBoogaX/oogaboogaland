@@ -47,7 +47,7 @@ function transport(origin, run, machine, token, connect) {
     return response.json();
   }
   return { run, machine, probe: () => read("/probe"), claim: () => read("/claim"), watch: () => read("/watch"), closed: () => read("/closed"),
-    tunnel(slot, client, key, stop) {
+    tunnel(slot, client, key, stop, step) {
       // Forward only the handshake key. No cookies, browser origin or control
       // credentials cross into a media page. Chrome verifies the response.
       const req = connect(origin + "/peer/" + slot, { headers: { ...headers,
@@ -70,6 +70,10 @@ function transport(origin, run, machine, token, connect) {
           "Sec-WebSocket-Accept: " + accept + "\r\n\r\n");
         if (head.length) client.write(head);
         client.pipe(upstream).pipe(client);
+        if (step) {
+          client.on("data", () => step("sent"));
+          upstream.on("data", () => step("received"));
+        }
       });
       req.once("close", () => clearTimeout(timer));
       req.end();
@@ -167,7 +171,11 @@ export async function runMachine(client, browsers, signal) {
     const disconnected = () => lost(slot, "page-disconnected");
     socket.on("error", disconnected).once("close", disconnected);
     progress(slot, "tunnel");
-    client.tunnel(slot, socket, key, () => lost(slot, "tunnel-disconnected"));
+    // A voice start has one total and many steps, any of which can wait at
+    // the provider. Note the direction of the first few chunks, no more.
+    let steps = 0;
+    client.tunnel(slot, socket, key, () => lost(slot, "tunnel-disconnected"),
+      way => { if (steps++ < 24) client.step?.(slot, way); });
   });
   signal.addEventListener("abort", stop, { once: true });
   try {

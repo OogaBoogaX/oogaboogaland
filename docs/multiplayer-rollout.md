@@ -595,6 +595,11 @@ The private page focuses Join when ready. Once the page records its first
 paint, one native Space press must produce a trusted activation. Machine clients
 can record the synthetic slot and fixed setup stages with `progress(slot, stage)`.
 Keep browser errors, local URLs and credentials out of that record.
+With `step(slot, way)` they can also note when each of a slot's first 24
+chunks passed the tunnel, `sent` by the page or `received` by it. That shows
+where a voice start waited, which otherwise has only one total. A chunk can
+hold part of a message or several, so it never proves that one arrived. The
+record carries no content, size or provider name.
 Microphone and camera access are disabled.
 Keep observations and heartbeats current throughout attachment and renewal.
 Attach within 60 seconds of the first connection. Begin the provider session

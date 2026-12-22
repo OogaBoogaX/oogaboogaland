@@ -68,9 +68,9 @@ export function connect({ port, protocol, media, reader, operator, machines }) {
       return client[key]();
     };
     return { ...client, claim: call("claim"), probe: call("probe"), watch: call("watch"), closed: call("closed"),
-      tunnel(slot, socket, key, stop) {
+      tunnel(slot, socket, key, stop, step) {
         try { requests.take(); } catch { socket.destroy(); stop(); return; }
-        client.tunnel(slot, socket, key, stop);
+        client.tunnel(slot, socket, key, stop, step);
       } };
   });
   let failedInspection;
