@@ -351,7 +351,7 @@
   // on an articulated torso. Measure at attachment and on size changes only.
   const fitHarness = (pet, pack) => {
     const n = pet.node, at = n.packAt, legs = n.legs;
-    if (!at || !pet.saddle || pet.ride || n.petSize === "small" || !BL.petControl.rideable(pet) && n.petSize !== "large") return null;
+    if (!pet.saddle || pet.ride || n.petSize === "small" || !BL.petControl.rideable(pet) && n.petSize !== "large") return null;
     let front = Infinity, rear = -Infinity;
     for (let i = 0; i < legs.length; i++) {
       const leg = legs[i], bounds = BL.scene.boundsOf(leg.geometry);
@@ -360,33 +360,25 @@
       else rear = Math.max(rear, z + bounds.max[2] * leg.scale.z);
     }
     const body = BL.scene.boundsOf(n.geometry);
-    if (n.spine) {
+    if (at && n.spine) {
       const jets = BL.reptilePets.crocJets(), size = Math.max(at.scale, 1.5);
       const mid = at.z + jets.centre * at.scale, reach = (jets.along + .072) * size;
       if (front - rear >= .95 * (body.max[0] - body.min[0]) && mid - reach >= rear && mid + reach <= front) return jets;
     }
     // Slice the torso at the waist. Ears, muzzle and tail never size the belt.
-    const z = (front + rear) / 2, v = n.geometry.verts;
-    if (front <= rear || Math.abs(at.z - z) > (front - rear) / 2) return null;
-    let width = 0, low = Infinity, high = -Infinity;
-    for (const face of n.geometry.faces) {
-      const ids = face.i;
-      for (let i = 0, j = ids.length - 1; i < ids.length; j = i++) {
-        const a = ids[j] * 3, b = ids[i] * 3;
-        if ((v[a+2] < z) === (v[b+2] < z)) continue;
-        const t = (z - v[a+2]) / (v[b+2] - v[a+2]), y = lerp(v[a+1], v[b+1], t);
-        width = Math.max(width, Math.abs(lerp(v[a], v[b], t)));
-        low = Math.min(low, y); high = Math.max(high, y);
-      }
-    }
-    const size = width / .25, depth = (high - low) / .34;
-    // Leave a collar radius beyond each side of the tank for leg swing.
-    // Retain the baked pack's validated reach, including the plume.
-    if (!(size > 0 && depth > 0) || front - rear < .288 * size || high > at.y + .04
-      || Math.hypot(.40 * size, .665 * depth, Math.abs(z - at.z) + .072 * size) > 1.2 * at.scale) return null;
+    if (front <= rear) return null;
+    const z = (front + rear) / 2, jets = BL.reptilePets.waistJets(n.geometry, z, front - rear);
+    if (!jets || jets.high > pet.saddle.y + .04) return null;
+    const { size, depth, high } = jets;
+    // character-baked validates reach from the pet's origin. The plume extends down
+    // toward the feet, so charging its whole length above the back rejects deep chests.
+    // Without an anchor the top of the mesh is a lower bound on its validated radius.
+    const reach = at ? Math.hypot(at.y, at.z) + 1.2 * at.scale : body.max[1] + .3;
+    const vertical = Math.max(Math.abs(high + .04 * depth), Math.abs(high - .42 * depth));
+    if (Math.hypot(.40 * size, vertical, Math.abs(z) + .072 * size) > reach) return null;
     pack.position.y = high; pack.position.z = z;
     pack.scale.x = pack.scale.y = size; pack.scale.z = depth;
-    return BL.reptilePets.waistJets();
+    return jets;
   };
   // Use the authored pack anchor or sit on top of the rendered mesh.
   const fitPetPack = pet => {
@@ -10300,5 +10292,5 @@
       }
     };
   };
-  BL.crew = { get longLegs() { return longLegs; }, stretches, appleRig, seatPad, strikeOf, create, createPets, rideBoard, hatRide, refreshHatRide, refreshBody, refreshPet, fitPetPack, poseHatRide, poseStomachRide, HAT_RIDE, createMagazineModel, poseMagazine, visualState, VISUAL_SIZE, VISUAL_BODY, GAIT, poseGait, poseRider, poseCloseWalk, poseGroundSit, showJetFuel, seatJetpack, jetSparks, preparePresentation, poseEquipment, poseReload, reachArm, alignGrip, strikeTime, bodyHeightOf, bodyRadiusOf, SLEEP_POSES, jetpackNode, jetFlags, weaponFlags, SIGNATURES, SIGNATURE_KEYS, signatureOf, signatureKey, signatureMatch, signatureKeyDown, signatureHelp, signatureFlags, wearTint, flyCompanion, COMPANION_FLIGHT, COMPANION_FOLLOW, QUAD_GAIT, poseQuadruped, LAND_DUST, JET_SPARKS, EAT_RATE, AMMO_MAX, AMMO_PER_BANANA, RELOAD_PERIOD, BURST_ROUNDS, CHUK_FOLD, layHangers, swingHangers, BURST_STEP, MELEE_CHARGE_DELAY, HEALTH_MAX, HEALTH_REGEN_DELAY, HEALTH_REGEN_RATE, JUMP_SPEED, JET_ACCEL, JET_SPEED, JET_RISE, JET_PUFF, JET_FUEL_SECONDS, JET_MOVE_SECONDS, JET_REFILL_SECONDS, JET_LAUNCH_FUEL };
+  BL.crew = { get longLegs() { return longLegs; }, stretches, appleRig, seatPad, strikeOf, create, createPets, rideBoard, hatRide, refreshHatRide, refreshBody, refreshPet, fitPetPack, poseHatRide, poseStomachRide, HAT_RIDE, createMagazineModel, poseMagazine, visualState, VISUAL_SIZE, VISUAL_BODY, GAIT, poseGait, poseRider, poseCloseWalk, poseGroundSit, addJetGauge, showJetFuel, seatJetpack, jetSparks, preparePresentation, poseEquipment, poseReload, reachArm, alignGrip, strikeTime, bodyHeightOf, bodyRadiusOf, SLEEP_POSES, jetpackNode, jetFlags, weaponFlags, SIGNATURES, SIGNATURE_KEYS, signatureOf, signatureKey, signatureMatch, signatureKeyDown, signatureHelp, signatureFlags, wearTint, flyCompanion, COMPANION_FLIGHT, COMPANION_FOLLOW, QUAD_GAIT, poseQuadruped, LAND_DUST, JET_SPARKS, EAT_RATE, AMMO_MAX, AMMO_PER_BANANA, RELOAD_PERIOD, BURST_ROUNDS, CHUK_FOLD, layHangers, swingHangers, BURST_STEP, MELEE_CHARGE_DELAY, HEALTH_MAX, HEALTH_REGEN_DELAY, HEALTH_REGEN_RATE, JUMP_SPEED, JET_ACCEL, JET_SPEED, JET_RISE, JET_PUFF, JET_FUEL_SECONDS, JET_MOVE_SECONDS, JET_REFILL_SECONDS, JET_LAUNCH_FUEL };
 })();

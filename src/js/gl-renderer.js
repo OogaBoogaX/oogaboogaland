@@ -167,6 +167,8 @@
   // can stand kilometres from its origin (Cold Storj's cave is past x 2880), where a 32-bit world position is good to a
   // quarter of a millimetre: multiplied straight through, each corner lands a little off on its own, and the thin
   // layers of a face cut through one another. A node's own place less the eye's is exact, so its corners keep together.
+  // Projected windows also need the mesh's homogeneous w. fromEye already subtracts one eye, so the
+  // mesh shader adds (1 - w) more to subtract w * eye in all. For ordinary meshes w is exactly one.
   const FROM_EYE_GLSL = `
 uniform mat4 uViewProj;
 vec3 fromEye(mat4 m, vec3 p) {
@@ -415,7 +417,7 @@ void main() {
   // Smooth body normals may oppose across a cap; interpolation must not change their material.
   vLocalNormal = waterBody ? vec3(0.0, 6.0, 0.0) : aNormal;
   vInstanceFacing = uRigCount > 0 ? normalize(uRigMatrices[int(aJoint)][2].xyz) : normalize(aM2.xyz);
-  gl_Position = uViewProj * vec4(fromEye(m, pos) + (w.xyz - rest), 1.0);
+  gl_Position = uViewProj * vec4(fromEye(m, pos) + (w.xyz - rest) + uEye * (1.0 - w.w), w.w);
   if (params.w != 0.0 && params.w != ${BODY_TAG}.0 && params.z < 5.5) {
     vec3 facing = normalize(aM2.xyz) * sign(params.w);
     if (dot(facing, viewTowardEye(aM3.xyz)) <= 0.0) gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
@@ -5952,7 +5954,7 @@ void main() {
         imageTextures++;
         gl.bindTexture(gl.TEXTURE_2D, rec.imageTexture);
         gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, canvas);
-        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, surface.pixelScreen ? gl.LINEAR_MIPMAP_LINEAR : surface.atlas || surface.smooth ? gl.LINEAR : gl.NEAREST);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, surface.pixelScreen || surface.mips ? gl.LINEAR_MIPMAP_LINEAR : surface.atlas || surface.smooth ? gl.LINEAR : gl.NEAREST);
         gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, surface.atlas || surface.smooth || surface.pixelScale ? gl.LINEAR : gl.NEAREST);
         gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
         gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
@@ -5968,7 +5970,8 @@ void main() {
         } else return;
       }
       // Pixel screens keep sharp edges up close and stable strokes in the distance, even after a warm upload.
-      if (surface.pixelScreen) gl.generateMipmap(gl.TEXTURE_2D);
+      // So does fine artwork seen from far off (`mips`: the Cursed's sails).
+      if (surface.pixelScreen || surface.mips) gl.generateMipmap(gl.TEXTURE_2D);
     };
     const canvasOwner = (rec, surface) => {
       if (surface.sharedAtlas) {

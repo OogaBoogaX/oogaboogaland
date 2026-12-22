@@ -213,6 +213,39 @@ chat, or end it, first, and offered only Stay.
 
 Chat-only speakers remain in the panel with normal stage audio. The cloud seating helpers are retained with spawning disabled in this pilot.
 
+## Poop throws
+
+In a hosted chat, select another host, co-host or speaker from the stage or Room chat. Choose **💩 Lob poop**
+to throw and dismiss the menu, **Volume for you** to adjust a speaker's level, or **View profile** for their Ooga. The same menu shows
+your cooldown and their meter. Anyone in the room can throw once every 10 seconds across their
+tabs and devices. Throws are free and silent. Several listeners can hit the same speaker at once. The sender's
+portrait is the launch point when visible. Offscreen throws enter at the bottom of the visible roster in the
+sender's column. Flights take 0.55 to 1 second based on visible distance and follow the target as the roster
+scrolls. Each volley lands at random spots inside the portrait, spaced apart and clear of the countdown.
+After five hits, throws reuse those spots with slight variation. Reduced motion skips the arc.
+With the stage hidden, throws travel between visible Room chat bylines, or show a short notice if either is missing. There is no personal switch.
+
+Only the host sees **Room settings** beside Requests. Throws start enabled. Set **Poops to mute** to Off for
+cosmetic throws or choose 3, 5 (the default), 10, 20, 50 or 100. Turning off throws hides the action. A change
+announces the new rule to the room and clears unfinished meters. Cooldowns, active mutes and recovery continue.
+The participant menu still shows an active mute or recovery countdown when throws are off.
+
+The server counts a hit when it accepts the throw. The portrait and menu show each hit on landing, with
+the mute countdown appearing on the threshold hit. The countdown shows the time left on the server,
+so the flight never extends a mute. If there is no animation, the meter updates immediately.
+Each hit adds one second to the remaining queue. The portrait shows the actual count and the five newest
+splats. Older hits drain from the count first, one per second. Once five or fewer remain, each visible
+splat fades over its last second, oldest first.
+At threshold, the speaker's voice stops reaching the room for 10 seconds. Their own microphone setting and
+the host's mute are independent. Then they have 10 seconds of recovery. During both intervals, throws still
+fly and cost the sender a cooldown, but cannot add to the meter or extend the silence.
+
+The hosted socket accepts `throw` with `item: "poop"` and `to`, or `throwSettings` with `enabled` and
+`threshold` (0 for cosmetic). Both use the ordinary request id. The server batches live `throws` frames for
+up to 40 ms or 64 hits. A snapshot contains the latest serial, clock, sender deadline and target timers only.
+Try `fixture.html?state=contributor&chats=on&throws=demo` and lob one at Sample Oak to see a volley.
+Add `&roster=crowd` to have all the sample listeners throw at your target at the same instant.
+
 ## Notifications
 
 | Event | Who | What |
@@ -235,18 +268,18 @@ toast and the region.
 ## Accessibility and phones
 
 - The Chats list is a list of buttons. The roster has one tab stop and supports arrow keys. Enter or Space on a
-  tile opens the same profile or moderation menu as a press on its portrait or name. Escape dismisses the menu
+  tile opens the same profile or participant menu as a press on its portrait or name. Escape dismisses the menu
   and returns focus to the tile or message author. On the island, the room panel stays open while Escape leaves
   the message editor or dismisses a confirmation, the reaction tray or the emoji picker.
 - The queue is a list whose rows each have two named buttons ("Approve bea", "Decline bea").
 - The invite card takes focus when it opens (it is the one thing waiting on the person) and closes on Not now or
   Escape.
-- On both the island and in Ooga Chat, listeners open a participant's profile directly from the portrait or name. Other speakers have a
-  personal volume slider in their profile. Its arrow keys change the level. A host or co-host can open the same
-  moderation menu from a Room chat message as from the stage. The current roster and ranks determine the actions,
-  even on earlier messages. The Commons always opens the profile directly. Moderation controls and the volume
-  control for a speaker without a profile open beside the tile on desktop or in a bottom sheet at 680 px and below.
-  The Make host confirmation uses the same placement.
+- On both the island and in Ooga Chat, the stage and Room chat use the same participant menu for throws
+  and moderation. The current roster and ranks determine the actions, even on earlier messages. The menu opens
+  beside the tile or author on desktop and in a bottom sheet at 680 px and below. Make host uses the same placement.
+  Every other speaker's menu has a personal volume slider, even when throws are off. Its arrow keys change
+  the same level as the slider in their profile. When no actions are available, a press opens the profile
+  directly. The Commons always opens profiles directly.
 - Every pop-up follows AGENTS.md's look (wood frame, words on slabs, one amber action) and joins `pad-focus.js`.
 
 ## Server

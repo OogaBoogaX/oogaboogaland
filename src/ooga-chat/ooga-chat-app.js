@@ -244,7 +244,8 @@
             room.chat = msg.chat;
             if (msg.chat.zone === "none") room.zone = "none";
           }
-          if (room && msg?.type === "snapshot") room.connection = msg.connection;
+          if (room && msg?.type === "snapshot") { room.connection = msg.connection; room.throwState = msg.throws; }
+          if (room && msg?.type === "throws") { media.heard(msg); for (const fn of heardChat) fn(msg); return; }
           if (room && /^(notice|result|removed|chat)$/.test(msg?.type)) {
             if (msg.kind === "muted" && state.voice.role === "speaker" && !state.voice.muted) media.mute();
             for (const fn of heardChat) fn(msg);

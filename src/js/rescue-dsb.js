@@ -87,6 +87,7 @@
     const ownOoga=()=>{const own=BL.net.ownCharacter(),cave=own?crew.cavemen.get(own.handle):DEBUG&&!BL.net.state.me?crew.player:null;return cave&&!BL.net.mayDrive(cave.traits.name)?cave:null;};
     let changes=0,saveTimer=0,shownFor=undefined,lastLine=null,pick=null,inRoom=null,disposed=false;
     let migrationAttempted=false,migrationPersisted=false;
+    let shareFuel=false;
     let client=null,sharedOwn=null,sharedCave=null,sharedSelected=null,sharedAccount,sharedZone,poseTimer=0,poseSequence=0,sequence=0,pending=null,ready=false,scoops=0,wasLive=false;
     const persist=()=>{dogs.writeStore();save(store);changes=dogs.changes;saveTimer=0;};
     // The visitor's own line, in the dialog and on the board over the dog houses (in sign letters, so without the name).
@@ -172,7 +173,11 @@
       button.update();
       if(client&&ready&&sharedOwn&&(poseTimer-=dt)<=0){
         poseTimer=.25;const pose=dogs.companionPose(++poseSequence);
-        if(pose)client.send({t:"pose",zone:sharedZone,pose,dog:sharedOwn.id});
+        if(pose){
+          const message={t:"pose",zone:sharedZone,pose,dog:sharedOwn.id};
+          if(shareFuel)message.fuel=sharedCave.jet?Math.round(sharedCave.jetFuel*100):-1;
+          client.send(message);
+        }
       }
       if((saveTimer+=dt)>=SAVE_EVERY){saveTimer=0;if(sharedOwn||!client&&(dogs.own||dogs.changes!==changes))persist();}
     };
@@ -192,7 +197,7 @@
     };
     const clearPrivate=()=>{
       dogs.clearCompanions();sharedOwn=sharedCave=null;dogs.setOwn(null,null);
-      ready=false;scoops=sequence=poseSequence=0;sharedZone=null;lastLine=null;line();
+      ready=shareFuel=false;scoops=sequence=poseSequence=0;sharedZone=null;lastLine=null;line();
     };
     const syncShared=()=>{
       const net=BL.net.state,enabled=params.get("rescue")!=="0"&&net.games?.includes("dsb-rescue");
@@ -235,7 +240,9 @@
       const owner=s.owner,zone=BL.net.state.zone;
       if(!s.context)return;
       ready=wasLive=true;sequence=owner.sequence;scoops=owner.scooped;
-      if(s.context.zone===zone)dogs.acceptCompanions(s.companions,s.context);
+      // Older rescue hosts reject unknown fields on a pose.
+      shareFuel=Array.isArray(s.fuel);
+      if(s.context.zone===zone)dogs.acceptCompanions(s.companions,s.context,s.fuel);
       const cave=ownOoga(),dog=owner.dog,who=login(),cached=store.dogs[who];
       if(sharedOwn?.id!==dog?.id||sharedCave!==cave){
         const sameDog=cached&&dog&&cached.name===dog.name&&cached.breed===dog.breed;
