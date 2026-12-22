@@ -219,6 +219,20 @@
     };
     // Speaking: the join's ticket, the microphone, the publishing connection, the lease's generation and the mute.
     let joinTicket = 0, mic = null, pub = null, lease = 0, speaker = false, muted = true, renewTimer = 0, pubDropTimer = 0;
+    // Silence the outgoing track while the server removes subscriptions. This clock never changes the owner's
+    // mute choice. Returning from a drop, replacing the input and unmuting all respect the same hold.
+    let quietTimer = 0;
+    const quietFor = (ms) => {
+      timers.clear(quietTimer);
+      quietTimer = 0;
+      if (ms > 0) {
+        if (speaker && mic) mic.track.enabled = false;
+        quietTimer = timers.set(() => {
+          quietTimer = 0;
+          if (speaker && mic && !muted) mic.track.enabled = true;
+        }, ms);
+      }
+    };
     // Staying a speaker: `again` from the server's acknowledgement until the visitor leaves or the server refuses,
     // `stales` the connections a lease may still be held under at the server (the last speaker's, and any a join was
     // under way on when its socket dropped), `resumes` the tries in a row, `resumeAt` when the next may be made, and the
@@ -758,7 +772,7 @@
         deviceId = String(id || "");
         saveInput(deviceId);
         hold(got); got = null;
-        mic.track.enabled = !muted;
+        mic.track.enabled = !muted && !quietTimer;
         return true;
       } catch {
         if (valid()) switchError = "Could not switch microphones. Your previous microphone is still selected.";
@@ -938,7 +952,7 @@
       const open = resumed && reopen && Date.now() - lostAt < RETURN_MS && track.readyState !== "ended";
       reopen = false;
       muted = !open;
-      track.enabled = open;
+      track.enabled = open && !quietTimer;
       phase = open ? "open" : "muted";
       if (open) request("setMic", { muted: false });
       if (resumed) notice = open ? NOTICE.reopened : NOTICE.resumed;
@@ -987,7 +1001,7 @@
         muted = true;
       }
       muted = !muted;
-      mic.track.enabled = !muted;
+      mic.track.enabled = !muted && !quietTimer;
       phase = muted ? "muted" : "open";
       request("setMic", { muted });
       emit();
@@ -1008,6 +1022,10 @@
     // --- the feed ---
     const heard = (msg) => {
       if (!msg || typeof msg !== "object" || disposed) return;
+      if (msg.type === "throws") {
+        for (const [id, meter] of msg.meters) if (id === who && meter?.mute > msg.at && !quietTimer) quietFor(meter.mute - msg.at);
+        return;
+      }
       if (msg.type === "result") {
         const done = waiters.get(msg.requestId);
         if (!done) return;
@@ -1023,6 +1041,10 @@
         return;
       }
       if (msg.type !== "snapshot" || msg.zone !== zone) return;
+      if (msg.throws) {
+        const meter = msg.throws.meters.find(([id]) => id === msg.you?.id)?.[1];
+        if (meter?.mute > msg.throws.at) quietFor(meter.mute - msg.throws.at);
+      }
       if (typeof msg.connection === "string" && msg.connection !== connection) {
         // A new audience connection: nothing held under the old one is ours at the server any more. A speaker keeps
         // their microphone, off, and speaks again under this one once it may (`resume`).
@@ -1082,6 +1104,7 @@
       endSpeaking("");
     };
     const stop = () => {
+      quietFor(0);
       stopSpeaking();
       forgetWaiters();
       closeReceive();

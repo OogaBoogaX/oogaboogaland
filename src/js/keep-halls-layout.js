@@ -376,12 +376,16 @@
       Q.at.push({ x, z, ry: a + Math.PI });
       SEATS.push({ x, z, y: deep + Q.seat - 0.05, floor: deep, ry: a + Math.PI });
     }
+    // The blue mage (keep-mage.js) who keeps the hall, between the tunnel's foot and the portal, to one side of the way
+    // and facing whoever comes down: his place, and `at` where he floats now, in a walker's way (`standMage`).
+    C.mage = { x: C.x + 74, z: C.z - 6, yaw: -Math.PI / 2, r: KL.MAGE.r, top: KL.MAGE.top, at: { x: C.x + 74, z: C.z - 6 } };
     C.torches = [];
     for (let j = 0, along = C.torch.first; along < E.len - 3; j++, along += C.torch.every) {
       const side = j % 2 ? 1 : -1, floor = deep * along / E.len;
       C.torches.push([C.x + along, floor + C.torch.y, C.z + side * (E.half - 0.05), Math.atan2(0, -side)]);
     }
   }
+  const standMage = (x, z) => { STORJ_CAVE.mage.at.x = x; STORJ_CAVE.mage.at.z = z; };
   /** Cold Storj's tunnel's floor at lx along it (an even slope from the mouth down to the hall), and its vault over
    *  the floor at k across it (-1 to 1 wall to wall): straight walls `side` high under a round vault to `tall`. */
   const storjEntryFloor = (lx) => -STORJ_CAVE.entry.drop * clamp01(lx / STORJ_CAVE.entry.len);
@@ -641,8 +645,9 @@
     if (cave) {
       if (caveAir(x, z)) {
         addAir(CAVE_AIR.floor, CAVE_AIR.ceil);
-        // Cold Storj's portal and the dice round it, in a walker's way.
-        const Q = cave.circle;
+        // Cold Storj's mage, its portal and the dice round it, in a walker's way.
+        const Q = cave.circle, W = cave.mage;
+        if (W && !visual && Math.hypot(x - W.at.x, z - W.at.z) < W.r) addSolid(CAVE_AIR.floor, CAVE_AIR.floor + W.top);
         if (Q && !visual) {
           if (Math.hypot(x - Q.x, z - Q.z) < Q.portal.r + Q.portal.rim) addSolid(CAVE_AIR.floor, CAVE_AIR.floor + Q.portal.h);
           else for (let i = 0; i < Q.at.length; i++) if (Math.abs(x - Q.at[i].x) < Q.seat / 2 + 0.1 && Math.abs(z - Q.at[i].z) < Q.seat / 2 + 0.1) addSolid(CAVE_AIR.floor, CAVE_AIR.floor + Q.seat - 0.05);
@@ -788,6 +793,6 @@
     return z > KC.z + RW - 0.35 && Math.abs(x) < KEEP.door.half ? "door" : null;
   };
 
-  BL.keepHallsLayout = { TABLE, FUD_LOBBY, FUD_END, VESSELS, FUD_ROOMS, FUD_AT, FUD_PASS, FUD_KIND, fudNear, fudRoom, setFudDoor, MERCHANT, CAVE, SHARDS_CAVE, STORJ_CAVE, storjEntryFloor, storjEntryRoof, CAVES, shardsRoom, caveNear, caveAir, CAVE_AIR, lavaAt, LEVEL_NAMES, TOWER_PROPS, U, T, STEP, RAIL, LEVELS, ROOF, SKY, K, OUT, KC, R, R_EYE, RW, STAIR, HOLES, ROOMS, ROOM, DOORS, STONES, SEGS, CELLS, WINDOWS, ARCADES, HEARTHS, PROPS, SIZE, BOXES, SEATS, FIRE_AT, HEARTH_AT, BREAST, TOWERS, TOWER_SPAN, RI, RO, R_IN, PER, DT, A0, DOOR_ANGLE, FLOOR_SECTOR, SLAB, DOME, TOWER_DOOR,
+  BL.keepHallsLayout = { TABLE, FUD_LOBBY, FUD_END, VESSELS, FUD_ROOMS, FUD_AT, FUD_PASS, FUD_KIND, fudNear, fudRoom, setFudDoor, MERCHANT, CAVE, SHARDS_CAVE, STORJ_CAVE, standMage, storjEntryFloor, storjEntryRoof, CAVES, shardsRoom, caveNear, caveAir, CAVE_AIR, lavaAt, LEVEL_NAMES, TOWER_PROPS, U, T, STEP, RAIL, LEVELS, ROOF, SKY, K, OUT, KC, R, R_EYE, RW, STAIR, HOLES, ROOMS, ROOM, DOORS, STONES, SEGS, CELLS, WINDOWS, ARCADES, HEARTHS, PROPS, SIZE, BOXES, SEATS, FIRE_AT, HEARTH_AT, BREAST, TOWERS, TOWER_SPAN, RI, RO, R_IN, PER, DT, A0, DOOR_ANGLE, FLOOR_SECTOR, SLAB, DOME, TOWER_DOOR,
     ceilAt, inRoom, archTop, aroundK, treadOf, stairPart, around, columns, supportAt, ceilingAt, clearAt, airAt, placeAt, exitAt, ARRIVE, towerArrive, towerTopArrive, LANDING_DOOR };
 })();

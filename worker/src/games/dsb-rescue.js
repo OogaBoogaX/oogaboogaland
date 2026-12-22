@@ -1,8 +1,9 @@
 // The outdoor world sleeps without players. Persistent account data never enters its public snapshot.
+import "../../../src/js/math.js";
 import { RESCUE_ROUTES as routes, RESCUE_ROUTE_REVISION as layout } from "../rescue-routes.js";
 import { addPile, initialRescue, validateRescue, advanceRescue, projectRescue, rescueCommand, validAction } from "../rescue-world.js";
 
-const { exact, integer, zoneId, delta } = globalThis.BL.rescueShared;
+const { exact, integer, zoneId, delta, companionBody } = globalThis.BL.rescueShared;
 const poses = new Set(["follow", "sit", "eat", "poop", "sleep", "fly", "land"]);
 const emptyOwner = () => ({ dog: null, sequence: 0, command: "", result: null, scooped: 0, migrated: false, lastDrop:0 });
 
@@ -12,7 +13,9 @@ function parse(m) {
   if (m.t === "zone") return exact(m, ["t","zone"]) && zoneId(m.zone) ? m : false;
   if (m.t !== "pose") return validAction(m) ? m : false;
   const p = m.pose;
-  return exact(m, ["t","zone","pose","dog"]) && zoneId(m.zone) && typeof m.dog === "string" &&
+  const fields = exact(m, ["t","zone","pose","dog"]) ||
+    exact(m, ["t","zone","pose","dog","fuel"]) && Number.isInteger(m.fuel) && m.fuel >= -1 && m.fuel <= 100;
+  return fields && zoneId(m.zone) && typeof m.dog === "string" &&
     exact(p, ["sequence","x","y","z","yaw","activity"]) && integer(p.sequence) && p.sequence > 0 &&
     [p.x,p.y,p.z].every(v => Number.isFinite(v) && Math.abs(v) <= 200) &&
     Number.isFinite(p.yaw) && Math.abs(p.yaw) <= 2*Math.PI && poses.has(p.activity) ? m : false;
@@ -37,7 +40,8 @@ function create(start, env, world) {
       // Earlier private saves used an account-derived desk dog id. Keep outstanding
       // owner commands valid and give visiting peers a separate public dog id.
       const legacyDog = /^adopted:[0-9]+:/.test(owner.dog?.id) ? {...owner.dog, id:"adopted:"+crypto.randomUUID()} : null;
-      peers.set(p.id, {owner, legacyDog, generation: ++generation, zone: "dsb-outside", pose: null, at: 0, sent: 0});
+      const bodyId = companionBody(epoch, ++generation, p.login);
+      peers.set(p.id, {owner, legacyDog, generation, bodyId, zone: "dsb-outside", pose: null, at: 0, sent: 0});
       if (peers.size === 1) advanceRescue(sim, routes, now, true);
       roster++;
     },
@@ -64,7 +68,7 @@ function create(start, env, world) {
       if (m.t === "pose") {
         if (peer.owner.dog?.id === m.dog && peer.zone === m.zone && (!peer.pose || m.pose.sequence > peer.pose.sequence)) {
           const squat = m.pose.activity === "poop" && peer.pose?.activity !== "poop";
-          peer.pose = m.pose; peer.at = now;
+          peer.pose = m.pose; peer.fuel = m.fuel ?? null; peer.at = now;
           if (squat && peer.zone === "dsb-outside" && now - peer.owner.lastDrop >= 120000) {
             addPile(sim, [m.pose.x, m.pose.y, m.pose.z].map(n => Math.round(n * 100)));
             peer.owner.lastDrop = now; writes.set(p.id, {...peer.owner}); invalidate();
@@ -82,14 +86,17 @@ function create(start, env, world) {
       return true;
     },
     stateFor(p, now) {
-      const peer = peers.get(p.id), snapshot = frame(now), companions = [];
+      // Keep the strict v1 companion rows readable by older pages. Each private
+      // row has one matching fuel percentage, -1 for no pack or null for a legacy sender.
+      const peer = peers.get(p.id), snapshot = frame(now), companions = [], fuel = [];
       for (const [id, other] of peers) {
         if (id === p.id || !other.owner.dog || !other.pose || other.zone !== peer.zone || now-other.at > 2000) continue;
         const dog = other.legacyDog || other.owner.dog;
-        companions.push({sessionId:other.generation, generation:other.generation, bodyId:"player:"+other.generation, zone:other.zone, dog, pose:other.pose, at:other.at});
+        companions.push({sessionId:other.generation, generation:other.generation, bodyId:other.bodyId, zone:other.zone, dog, pose:other.pose, at:other.at});
+        fuel.push(other.fuel);
       }
-      const context = {world, epoch, revision:roster, rescueRevision:revision, sessionId:peer.generation, generation:peer.generation, bodyId:"player:"+peer.generation, zone:peer.zone};
-      const state = {owner:peer.owner, context, companions:{v:1, world, epoch, revision:roster, rescueRevision:revision, zone:peer.zone, at:now, companions}};
+      const context = {world, epoch, revision:roster, rescueRevision:revision, sessionId:peer.generation, generation:peer.generation, bodyId:peer.bodyId, zone:peer.zone};
+      const state = {owner:peer.owner, context, fuel, companions:{v:1, world, epoch, revision:roster, rescueRevision:revision, zone:peer.zone, at:now, companions}};
       if (peer.sent !== revision) {
         if (patch && peer.sent === patch.base) state.delta = patch;
         else state.frame = snapshot;

@@ -600,8 +600,6 @@ body { background: radial-gradient(ellipse at 50% 0, #1e2924, transparent 70%), 
   grid-template-columns: repeat(auto-fill, minmax(108px, 1fr)); gap: 12px 6px; padding: 16px;
 }
 .oc-wide .oc-chat > .cloud-roster .cloud-tile { --face: 52px; }
-.oc .oc-chat > .cloud-roster [data-role="speaker"] + [data-role="listener"] { grid-column-start: 1; }
-.oc .oc-chat > .cloud-roster .cloud-tile[data-role="listener"] { --face: 42px; }
 .oc .cloud-roster .oc-self .cloud-name { color: var(--ui-gold-bright); }
 .oc .cloud-roster .oc-self .cloud-role::after { content: "· You"; color: var(--ui-gold); }
 .oc-wide .cloud-roster .oc-volume-toggle:hover { text-decoration: underline; text-underline-offset: 3px; }

@@ -155,7 +155,8 @@
       chat.chat = msg.chat;
       if (msg.chat.zone === "none") chat.zone = "none";
     }
-    if (msg.type === "snapshot") chat.connection = msg.connection;
+    if (msg.type === "snapshot") { chat.connection = msg.connection; chat.throwState = msg.throws; }
+    if (msg.type === "throws") { m.heard(msg); for (const fn of heard) fn(msg); return; }
     if (msg.type === "roomText") {
       const line = BL.oogaChatRoster.roomLine(chat, msg, roster.get(msg.participantId));
       if (!line || chat.textIds.includes(line.id)) return;

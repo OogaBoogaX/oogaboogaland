@@ -228,7 +228,7 @@
   const set = (el, key, value) => { if (el[key] !== value) el[key] = value; };
   const attr = (el, key, value) => { if (el.getAttribute(key) !== value) el.setAttribute(key, value); };
   // Independent logs and composers keep drafts and acknowledgements tied to the destination that owns them.
-  const stream = ({ reactions, profile, actions }, label, prompt, options, moderated = null) => {
+  const stream = ({ reactions, profile, actions }, label, prompt, options, menus = null) => {
     const { paintFace, emojiReady, ...settings } = options;
     const log = make("ol", "chat-log slab");
     log.setAttribute("role", "log");
@@ -239,7 +239,7 @@
       const author = event.target.closest(".oc-author-profile");
       if (!author) return;
       const { participant: participantId, handle } = author.dataset;
-      if (moderated?.has(participantId)) actions.roomMenu(participantId, author);
+      if (menus?.has(participantId)) actions.roomMenu(participantId, author);
       else if (handle) profile.open(handle, { participantId });
     });
     const statusText = make("span", ""), status = make("p", "help chat-status", statusText);
@@ -294,7 +294,7 @@
       if (!latest.hidden && log.scrollHeight - log.scrollTop <= log.clientHeight + 1) latest.hidden = true;
     }, { passive: true });
     const conversation = create({ log, form, input, left, send, status, statusText, announcement },
-      { decorate: (row, line) => decorate(row, line, moderated, paintFace), ...settings });
+      { decorate: (row, line) => decorate(row, line, menus, paintFace), ...settings });
     const heard = (lines, joined, receipt) => {
       const fresh = conversation.heard(lines, joined, receipt);
       if (fresh && log.clientHeight && log.scrollHeight - log.scrollTop > log.clientHeight + 1) latest.hidden = false;
@@ -309,7 +309,7 @@
       for (const face of log.querySelectorAll(".oc-author-face[data-handle]")) paintFace(face);
     };
     const refreshAuthors = () => {
-      for (const author of log.querySelectorAll(".oc-author-profile")) authorAction(author, moderated);
+      for (const author of log.querySelectorAll(".oc-author-profile")) authorAction(author, menus);
     };
     const show = (visible) => {
       if (!visible) closeEmoji();
@@ -328,15 +328,14 @@
     for (let i = 0; i < login.length; i++) hash = Math.imul(hash ^ login.charCodeAt(i), 16777619);
     return String((hash >>> 16) % 5);
   };
-  const authorAction = (author, moderated) => {
-    const manage = moderated?.has(author.dataset.participant);
-    const verb = manage ? "Manage" : author.dataset.handle ? "View Ooga profile for" : "";
+  const authorAction = (author, menus) => {
+    const verb = menus?.get(author.dataset.participant) || (author.dataset.handle ? "View Ooga profile for" : "");
     const title = verb ? `${verb} ${author.dataset.name}` : "";
     set(author, "disabled", !verb);
     set(author, "title", title);
     attr(author, "aria-label", title || author.dataset.name);
   };
-  const decorate = (row, line, moderated, paintFace) => {
+  const decorate = (row, line, menus, paintFace) => {
     const face = make("span", "oc-author-face"), login = row.querySelector(".chat-login-name");
     const handle = line.login.toLowerCase();
     // Resolve the author from the message, even after they leave or change their display name.
@@ -365,7 +364,7 @@
       if (hasProfile) author.dataset.handle = who;
       if (line.participantId) author.dataset.participant = line.participantId;
       author.dataset.name = login.hidden ? line.name : `${line.name} (@${line.login})`;
-      authorAction(author, moderated);
+      authorAction(author, menus);
       author.setAttribute("aria-haspopup", "dialog");
       author.append(face, name, login);
       by.append(author);

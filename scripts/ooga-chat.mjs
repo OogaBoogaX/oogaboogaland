@@ -30,7 +30,7 @@ const app = join(root, "src", "ooga-chat");
 export const SHARED = ["../js/microphone-picker.js", "../js/sign-glyphs.js", "../js/native-icons.js", "../js/donations.js", "../js/qr.js", "../js/banana-icon.js",
   "../js/jumbotron-font.js", "../js/factory-kiosk-core.js", "../js/factory-kiosk.js", "../js/donation-popup.js", "../js/chat-policy.js", "../js/emoji-data.js", "../js/reaction-policy.js",
   "../js/commons-log.js",
-  "../js/audience-tiles.js", "../js/emoji-keywords.js", "../js/reaction-bar.js", "../js/voice-handoff.js", "../js/duel-listening.js", "../js/chat-transfer.js", "../js/chat-gameplay.js", "../js/chat-hosts.js", "../js/profile-policy.js", "../js/character-profile.js", "../js/character-preview.js",
+  "../js/audience-tiles.js", "../js/emoji-keywords.js", "../js/reaction-bar.js", "../js/voice-handoff.js", "../js/duel-listening.js", "../js/chat-transfer.js", "../js/chat-gameplay.js", "../js/chat-throw-policy.js", "../js/chat-throws.js", "../js/chat-hosts.js", "../js/profile-policy.js", "../js/character-profile.js", "../js/character-preview.js",
   "../js/math.js", "../js/daylight.js", "../js/scene.js", "../js/compact-geometry.js",
   "../js/mirror-ripples.js", "../js/mirror-body.js", "../js/dsb-water.js", "../js/gl-renderer.js", "../js/build-tasks.js", "../js/models.js", "../js/blaze.js",
   "../js/hero-body.js", "../js/body-frame-v2.js", "../js/lifehash.js", "../js/ooga-sculpt.js", "../js/ooga-rig.js", "../js/contributor-identities.js", "../js/characters.js", "../js/character-baked.js", "../js/characters.gen.js", "../js/character-catalog-schema.js", "../js/equipment-hats.js",

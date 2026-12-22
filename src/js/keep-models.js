@@ -1,5 +1,5 @@
 // The Byzantine Keep's geometry, built once a visit from keep-layout.js: the land's terrain and forest, the castle in
-// its moat, the two bridges, the lanterns and the sentinels.
+// its moat, the two bridges, and the lanterns.
 //
 // Two kinds of stone, as the castle is built. Its dressed masonry is fine voxels, an eighth of a metre (`U`; the keep
 // itself three sixteenths, `UK`): walls, towers and the gatehouse are cut from dense grids (`tools`) and meshed by the
@@ -24,7 +24,7 @@
   // The heavy grid-meshed builders answer from the land's snapshot when it has them (keep-snapshot.js).
   const snap = (name, build) => BL.keepSnapshot ? BL.keepSnapshot.wrap(name, build) : build;
   const TAU = Math.PI * 2, UP = [0, 1, 0];
-  const { CZ, CASTLE, KEEP, MOAT, GATE, YARD, LEAF, ABUTMENT, COURT, STAIRS, QUAY, DOCK, ISLET, ARCH, ARRIVE, STATUES, BOUNDS, TERRAIN } = L;
+  const { CZ, CASTLE, KEEP, MOAT, GATE, YARD, LEAF, ABUTMENT, COURT, STAIRS, QUAY, DOCK, ISLET, ARCH, ARRIVE, BOUNDS, TERRAIN } = L;
 
   // The ghost arena's rock (arcade-scene-models.js `STONE`) taken darker, and the night flagstones in the same warm stone.
   const ARENA = ["#17181b", "#1d1e22", "#121316"];
@@ -934,7 +934,7 @@
   });
   // The court's flags and the passage's, in the land's frame.
   const flags = cached(() => {
-    const court = paved((x, z) => Math.hypot(x - COURT.x, z - COURT.z) < COURT.r - 0.3 && !STATUES.some((s) => Math.hypot(x - s.x, z - s.z) < 1.1), -COURT.r, COURT.r, COURT.z - COURT.r, COURT.z + COURT.r, 1.1, 5401);
+    const court = paved((x, z) => Math.hypot(x - COURT.x, z - COURT.z) < COURT.r - 0.3, -COURT.r, COURT.r, COURT.z - COURT.r, COURT.z + COURT.r, 1.1, 5401);
     const sill = paved((x, z) => Math.abs(x) < GATE.passage - 0.15 && z < LEAF.hinge - 0.1 && z > GATE.back - 0.4, -GATE.passage, GATE.passage, GATE.back - 0.4, LEAF.hinge, 0.9, 5413);
     return merge(court, sill);
   });
@@ -2651,8 +2651,8 @@
     }
     return { strips: strips.map((p) => merge(...p)), strip: sh };
   });
-  // The knight, every one in the Keep (the court's two that turn, the rooftop's guardians, the armory's suits, the
-  // merchant and, in stone, Cold Storj's), from the maintainer's concept art: his feet at the origin, facing +z, 3.2 m
+  // The knight, every one in the Keep but the court's (keep-knight.js): the rooftop's guardians, the armory's suits, the
+  // merchant (and, in stone, Cold Storj's), from the maintainer's concept art: his feet at the origin, facing +z, 3.2 m
   // to the helm's point. Battered white plate flecked with chips, a pointed great helm with a T of dark visor (an eye
   // slit cut into it either side of a slot down to the chin), a heavy dark fur mantle over the shoulders and round the
   // neck, white pauldrons under it over banded upper arms, white vambraces brought in before him and black gloves, a
@@ -4756,17 +4756,17 @@
   // border, the Ooga Booga logo in white on both faces, each read the right way round.
   const SPIRE_FLAG = { pole: 3.4, top: 3.15, w: 2.4, h: 1.5, cols: 10, border: 0.1 };
   const flagOf = variants((skull) => {
-    const bigBtc = skull === "bigbtc", pleb = skull === "pleb", LOGO = bigBtc ? BIG_BTC_MARK : skull && !pleb ? SKULL : SAIL_LOGO, EDGE_A = pleb ? "#141216" : skull ? "#cfc9bb" : "#d9611a", EDGE_B = pleb ? "#1f1c22" : skull ? "#e2dccd" : "#e06a1f";
+    const bigBtc = skull === "bigbtc", pleb = skull === "pleb", cursed = skull === "cursed", LOGO = bigBtc ? BIG_BTC_MARK : skull && !pleb ? SKULL : SAIL_LOGO, EDGE_A = pleb || cursed ? "#141216" : skull ? "#cfc9bb" : "#d9611a", EDGE_B = pleb || cursed ? "#1f1c22" : skull ? "#e2dccd" : "#e06a1f";
     const F = SPIRE_FLAG, cw = F.w / F.cols, IRONB = "#1f2024", cols = Array.from({ length: F.cols }, () => []);
     const pole = merge(box({ w: 0.1, h: F.pole, d: 0.1, color: IRONB, offset: { y: F.pole / 2 } }), moved(lathe({ profile: [[0, 0], [0.08, 0], [0.11, 0.08], [0.06, 0.2], [0, 0.3]], segments: 8, color: "#a8873c" }), 0, F.pole, 0));
     const y0 = -F.h / 2;
     for (let k = 0; k < F.cols; k++) {
-      const parts = cols[k], x = cw / 2, edgeX = k === F.cols - 1;
-      parts.push(box({ w: cw + 0.004, h: F.h - 2 * F.border, d: 0.035, color: pleb ? (k & 1 ? "#e6e2d9" : "#f4f1ea") : bigBtc ? (k & 1 ? "#a01912" : "#b82117") : k & 1 ? "#141216" : "#18151a", offset: { x, y: y0 } }));
-      for (const sy of [-1, 1]) parts.push(box({ w: cw + 0.004, h: F.border, d: 0.045, color: k & 1 ? EDGE_A : EDGE_B, offset: { x, y: y0 + sy * (F.h - F.border) / 2 } }));
-      if (edgeX) parts.push(box({ w: F.border, h: F.h, d: 0.045, color: EDGE_B, offset: { x: cw - F.border / 2, y: y0 } }));
+      const parts = cols[k], x = cw / 2, edgeX = k === F.cols - 1, tall = cursed ? F.h * (1 - 0.075 * k) : F.h;
+      parts.push(box({ w: cw + 0.004, h: tall - 2 * F.border, d: 0.035, color: pleb ? (k & 1 ? "#e6e2d9" : "#f4f1ea") : bigBtc ? (k & 1 ? "#a01912" : "#b82117") : k & 1 ? "#141216" : "#18151a", offset: { x, y: y0 } }));
+      for (const sy of [-1, 1]) parts.push(box({ w: cw + 0.004, h: F.border, d: 0.045, color: k & 1 ? EDGE_A : EDGE_B, offset: { x, y: y0 + sy * (tall - F.border) / 2 } }));
+      if (edgeX) parts.push(box({ w: F.border, h: tall, d: 0.045, color: EDGE_B, offset: { x: cw - F.border / 2, y: y0 } }));
     }
-    const px = Math.min((F.w * 0.66) / LOGO[0].length, bigBtc ? (F.h - 2 * F.border) * 0.8 / LOGO.length : Infinity), n = LOGO[0].length, x0 = (F.w - n * px) / 2, ly0 = y0 + LOGO.length * px / 2;
+    const px = Math.min((F.w * (cursed ? 0.4 : 0.66)) / LOGO[0].length, bigBtc ? (F.h - 2 * F.border) * 0.8 / LOGO.length : Infinity), n = LOGO[0].length, x0 = cursed ? 0.2 : (F.w - n * px) / 2, ly0 = y0 + LOGO.length * px / 2;
     LOGO.forEach((line, r) => {
       const y = ly0 - (r + 0.5) * px;
       for (const side of [1, -1]) {
@@ -4788,6 +4788,8 @@
   const spireFlag = () => flagOf(false);
   // A raider's flag: the same, its mark a skull over crossed bones and its border bone white.
   const raiderFlag = () => flagOf(true);
+  // The Cursed's pennant: black to its edges, narrowing to the fly, a small skull near the pole.
+  const cursedFlag = () => flagOf("cursed");
   // BIG BTC's: red under a white border, BIG BTC in white.
   const bigBtcFlag = () => flagOf("bigbtc");
   // PLEB ARMY's (ShipWars): white under a black border, the Ooga Booga logo in black.
@@ -4822,9 +4824,8 @@
     const s = side ? -1 : 1, wood = "#5c4430";
     return merge(beam(-0.8 * s, 0, 0, 2.05 * s, 0, 0, 0.045, wood), box({ w: 0.6, h: 0.035, d: 0.17, color: "#4a3624", offset: { x: 2.3 * s, y: 0, z: 0 } }), beam(-0.95 * s, 0, 0, -0.78 * s, 0, 0, 0.055, "#2a1f15"));
   });
-  // ---------- the knights' beam ----------
-  // The light that comes down on each knight as the two first face each other, as the ghost hunt's drops are called
-  // down (ghost-models.js `beamOf`, `glowDisc`, `ringOf`): soft pictures drawn in light, `beam` one unit tall on its
+  // ---------- the sun beam ----------
+  // Light that comes down on whoever it is for, as the ghost hunt's drops are called down (ghost-models.js `beamOf`, `glowDisc`, `ringOf`): soft pictures drawn in light, `beam` one unit tall on its
   // foot and brightest down its middle, `disc` and `ring` one unit across about their middle, each turned to the view
   // or laid on the ground by the scene.
   const BEAM_GLOW = [255, 140, 30], BEAM_CORE = [255, 236, 190];
@@ -4859,7 +4860,7 @@
     g.globalCompositeOperation = "destination-in"; g.fillStyle = up; g.fillRect(0, 0, w, h);
   }));
   // The sword slam's light: a white orb, a unit across about its middle, soft at its heart and brighter at its rim so
-  // it reads as a sphere, and the knights' ground ring and glow in white.
+  // it reads as a sphere, and the ground ring and glow in white.
   const SLAM_WHITE = [240, 246, 255];
   const whiteOrb = cached(() => lightPicture(128, 128, 64, (g, w, h) => {
     const grad = g.createRadialGradient(w / 2, h / 2, 0, w / 2, h / 2, w / 2);
@@ -5285,6 +5286,6 @@
     g.beginPath(); g.arc(w / 2, w / 2, w * 0.45, 0, Math.PI * 2); g.stroke();
   }));
 
-  BL.keepModels = { blockFace, doorArrow, banker, dirtClod, fudSkull, fudMountain, SKULL_GRID, fudEye, fudGlow, fudLaser, fudSmoke, fudRock, fudCandle, fudHeadline, fudPaint, FUD_HEADLINES, ironBall, kit, sunBeam, swooshTint, pulseDisc, pulseWave, lightOrb, runeCircle, auroraBeam, fireSwirl, FROST, bladeFlame, lightning, LIGHTNING_LEN, fireSwoosh, keepSpire, storjWays, storjCave, storjGate, storjMouth, storjDock, storjShards, storjDice, iceDie, iceDiePips, storjBridge, storjSteps, snowFlake, captain, questMark, raiderFlag, bigBtcFlag, bigBtcWall, mallet, longshipGuns, helm, HELM, fireGlow, ashPuff, troll, TROLL, yellowOgre, YELLOW_OGRE, goblin, GOBLIN, wraith, WRAITH, greenFireball, bowWave, wolf, WOLF, volcanoCone, volcanoDock, shardsDock, outpostBridge, outpostDocks, shardsWays, shardsCrystals, groundTorch, TORCH_FLAME, spireFlag, SPIRE_FLAG, plebFlag, zoneRect, shard, shardGlow, SHARD_HEX, shieldWall, knightCape, KNIGHT_CAPE, greenRing, swoosh, slash, SLASH, whiteOrb, whiteDisc, whiteRing, turret, cannon, CANNON, fireball, aimDot, questCrystal, keepWeapon, heldWeapon, HELD, skeleton, SKELETON, GREEN_SKELETON, ogre, OGRE, smash, waterCandle, CANDLE, drip, hangChain, balcony, banner, BANNER, paved, layBlocks, BIG_BLOCKS, BIG, glowBeam, greenBeam, whiteBeam, lavaFlame, lavaPool, brewBubble, brewMist, foam, glowDisc, glowRing, boardRing, BOARD_R, standRing, STAND_R, castleParts, porch, PORCH, doorLeaf, U, ARENA, PIER_H, CHAIN_LINK, TERRAIN_UNIT, buildSteps, terrain, wall, tower, gatehouse, keep, plinth, towerSkirt, stairs, dock, boat, oar, BOAT, abutment, ruin, flags, pine, farPine, forest, water,
+  BL.keepModels = { shipKit: { cord, ribbon, shipGun, tone, faceN, quadN, turnAt }, blockFace, doorArrow, banker, dirtClod, fudSkull, fudMountain, SKULL_GRID, fudEye, fudGlow, fudLaser, fudSmoke, fudRock, fudCandle, fudHeadline, fudPaint, FUD_HEADLINES, ironBall, kit, sunBeam, swooshTint, pulseDisc, pulseWave, lightOrb, runeCircle, auroraBeam, fireSwirl, FROST, bladeFlame, lightning, LIGHTNING_LEN, fireSwoosh, keepSpire, storjWays, storjCave, storjGate, storjMouth, storjDock, storjShards, storjDice, iceDie, iceDiePips, storjBridge, storjSteps, snowFlake, captain, questMark, raiderFlag, cursedFlag, bigBtcFlag, bigBtcWall, mallet, longshipGuns, helm, HELM, fireGlow, ashPuff, troll, TROLL, yellowOgre, YELLOW_OGRE, goblin, GOBLIN, wraith, WRAITH, greenFireball, bowWave, wolf, WOLF, volcanoCone, volcanoDock, shardsDock, outpostBridge, outpostDocks, shardsWays, shardsCrystals, groundTorch, TORCH_FLAME, spireFlag, SPIRE_FLAG, plebFlag, zoneRect, shard, shardGlow, SHARD_HEX, shieldWall, knightCape, KNIGHT_CAPE, greenRing, swoosh, slash, SLASH, whiteOrb, whiteDisc, whiteRing, turret, cannon, CANNON, fireball, aimDot, questCrystal, keepWeapon, heldWeapon, HELD, skeleton, SKELETON, GREEN_SKELETON, ogre, OGRE, smash, waterCandle, CANDLE, drip, hangChain, balcony, banner, BANNER, paved, layBlocks, BIG_BLOCKS, BIG, glowBeam, greenBeam, whiteBeam, lavaFlame, lavaPool, brewBubble, brewMist, foam, glowDisc, glowRing, boardRing, BOARD_R, standRing, STAND_R, castleParts, porch, PORCH, doorLeaf, U, ARENA, PIER_H, CHAIN_LINK, TERRAIN_UNIT, buildSteps, terrain, wall, tower, gatehouse, keep, plinth, towerSkirt, stairs, dock, boat, oar, BOAT, abutment, ruin, flags, pine, farPine, forest, water,
     lanternPost, standLantern, hangLantern, fireArrow, arrowFlame, ARROW, warship, WARSHIP_LIGHTS, westBridge, westPortcullis, shipyard, armoryDock, longhouse, wrightHouse, hallHouse, yardProp, COUNTER_SHIPS, FURNACE, wordSign, galleon, GALLEON_LIGHTS, GALLEON_MASTS, longshipGunsNear, longshipGunNear, longshipGunAt, longshipGunBase, WARSHIP_MASTS, barkeep, shipwright, smith, alchemist, leaf, chainLink, portcullis, knight, KNIGHT_UNIT, viking, GUARD_UNIT, firefly, wallBracket, BRACKET, yard, crow, gargoyle };
 })();
