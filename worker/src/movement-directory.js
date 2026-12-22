@@ -105,7 +105,7 @@ export class MovementDirectory extends DurableObject {
     const high = sql.exec("select max(max(owner,coalesce(destination,0))) as n from member").one().n;
     this.#book.count = Math.max(capacity, high || 0);
     this.#book.drainAbove = target;
-    if (auto) this.#book.balance = new Balance(sql, target, this.#book.count);
+    if (auto) this.#book.balance = new Balance(sql, target, this.#book.count, !!this.#ahead);
   }
 
   // Stored deadlines run ahead of the true ones, which a new object can only guess at. With nobody calling, each
@@ -264,7 +264,7 @@ export class MovementDirectory extends DurableObject {
         // The member a move would take. A split asks for its home, from an unexpired seat this directory issued.
         const mover = () => q.members.find(m => m?.movable === true && answer.accepted.includes(m.id) &&
           m.session === this.#book.row(m.id)?.session && m.generation === this.#book.row(m.id)?.generation);
-        const plan = this.#book.balance.sample(this.#book.pool(), q.owner, q.sample, Date.now(), () => {
+        const plan = this.#book.balance.sample(this.#book.counted(), q.owner, q.sample, Date.now(), () => {
           const p = mover();
           return p && this.#seats.seat(p.id, Date.now())?.home;
         });

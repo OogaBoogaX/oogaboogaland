@@ -423,6 +423,37 @@ test("regression: a home run by its alarm alone keeps its probes and renewals wi
   assert.equal(h.motion.stats().failures, 0);
 });
 
+test("contract: with PROBE_TIMER a home probes as often from its own timer, and its alarm runs for renewals alone", async t => {
+  const h = home(t, undefined, { env: { PROBE_TIMER: "1" } });
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  await h.join(1);
+  const a = alarmed(h), first = h.picks(), probes = [];
+  const until = async at => {
+    while (Date.now() < at) {
+      h.advance(100);
+      const before = h.picks();
+      t.mock.timers.tick(100);
+      await h.motion.settled();
+      if (h.picks() > before) probes.push(Date.now());
+      if (a.registered() <= Date.now()) { a.alarm(); await h.motion.settled(); }
+    }
+  };
+  await until(106000);
+  assert.deepEqual(a.runs, [103000, 106000]);
+  assert.deepEqual(probes, [100800, 101600, 102400, 103200, 104000, 104800, 105600]);
+  assert.deepEqual([h.picks() - first, renewals(h), a.earlier.length], [9, 3, 0]);
+  // Everyone gone: nothing left to wake for.
+  h.room.players.clear();
+  h.motion.tick();
+  await h.motion.settled();
+  const last = h.picks();
+  h.advance(5000);
+  t.mock.timers.tick(5000);
+  await h.motion.settled();
+  assert.deepEqual([h.picks(), h.motion.deadline()], [last, Infinity]);
+  assert.equal(h.motion.stats().failures, 0);
+});
+
 for (const moving of [false, true]) test("regression: a renewal that falls due while a slow pass runs is made as that pass ends, " +
   (moving ? "with" : "without") + " movement", async t => {
   const h = home(t);

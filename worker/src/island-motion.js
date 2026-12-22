@@ -77,6 +77,11 @@ export function islandMotion(room) {
   const links = peers && (charge || !metered) ? motionLinks(streams, room.islandName.slice(7), charge, () => stats.linkOpens++) : null;
   let flow = 0;
   let timer = null, until = 0, wake = Infinity, probe = Infinity, failed = 0;
+  // PROBE_TIMER=1: a timer in this object starts the probes, and the alarm only the renewals. Each alarm is a billed
+  // write and request, and a probe comes round every 800 ms. The timer is set as a home event's or an alarm's own pass
+  // ends, never from a hint, and one lost with the object costs at most the wait for the next renewal.
+  const timed = peers && room.env.PROBE_TIMER === "1";
+  let probing = null;
   const entries = new Map(), retired = new Set();
   // One outstanding pair per input owner and one for the whole home's view.
   // Reuse the captured request, including sequence or listener acknowledgments.
@@ -448,6 +453,10 @@ export function islandMotion(room) {
           const now = Date.now(), due = probe;
           if (!peers || !entries.size || retry) probe = Infinity;
           else if (probe <= now || probe === Infinity) probe = now + 800;
+          if (timed) {
+            clearTimeout(probing);
+            probing = probe === Infinity ? null : setTimeout(() => { probing = null; tick(); }, probe - now);
+          }
           if (retry || renew !== prior || probe !== due) await room.scheduleAlarm();
         }
       }
@@ -455,8 +464,19 @@ export function islandMotion(room) {
     room.background(running);
   }
 
+  // A probe that is due is named again as its pass starts, so the alarm that
+  // started it registers the next one itself. Named when the pass ended, the
+  // probe pulled the alarm earlier about once a second, and the home's replies
+  // and calls wait while the platform confirms an alarm moved earlier.
+  function tick() {
+    const now = Date.now();
+    if (probe <= now) probe = now + 800;
+    if (entries.size || refresh || retry) kick();
+  }
+
   return {
     changed,
+    tick,
     ready(epoch) {
       if (!peers || !entries.size || epoch < (plan?.epoch || 0)) return;
       if (plan?.epoch !== epoch) refresh = true;
@@ -472,15 +492,6 @@ export function islandMotion(room) {
         room.background(room.scheduleAlarm());
       }
     },
-    // A probe that is due is named again as its pass starts, so the alarm that
-    // started it registers the next one itself. Named when the pass ended, the
-    // probe pulled the alarm earlier about once a second, and the home's replies
-    // and calls wait while the platform confirms an alarm moved earlier.
-    tick() {
-      const now = Date.now();
-      if (probe <= now) probe = now + 800;
-      if (entries.size || refresh || retry) kick();
-    },
     outsideProfiles() {
       return peers && !refresh && plan?.expiresAt > Date.now() ? plan.profiles : [];
     },
@@ -493,9 +504,9 @@ export function islandMotion(room) {
       // room keeps what is already named: the next probe and the next renewal,
       // or a wake within one renewal. A renewal already due is the pass's own,
       // or runs as it ends.
-      const now = Date.now();
-      if (running) return Math.min(probe, renew > now ? renew : Infinity, now + RENEW);
-      return retry || (entries.size ? Math.min(probe, wake, renew || Date.now() + RENEW) : Infinity);
+      const now = Date.now(), next = timed ? Infinity : probe;
+      if (running) return Math.min(next, renew > now ? renew : Infinity, now + RENEW);
+      return retry || (entries.size ? Math.min(next, wake, renew || Date.now() + RENEW) : Infinity);
     },
     assignment(p) {
       const e = entries.get(p.id);

@@ -25,6 +25,8 @@ const checkpoint = (p, q) => {
 };
 
 export class MovementBook {
+  #counted = null;
+
   constructor(storage, count = 2, ahead = 0) {
     if (!Number.isInteger(count) || count < 2 || count > OWNERS) throw new Error("Invalid movement owner count");
     this.count = count;
@@ -74,6 +76,7 @@ export class MovementBook {
   // across membership changes. Advance it in the same transaction as the change.
   revision() { return this.storage.sql.exec("select value from revision where k=2").one().value; }
   changed() {
+    this.#counted = null;
     this.storage.sql.exec("update revision set value=value+1 where k=2 and value<9007199254740991 returning value").one();
   }
 
@@ -86,7 +89,8 @@ export class MovementBook {
       sql.exec("delete from member where id=?", id);
     }
     if (ended.length) this.changed();
-    sql.exec("update member set destination=null,transfer=null,ticket=null,deadline=null,ready=null where deadline<=?", now);
+    if (sql.exec("update member set destination=null,transfer=null,ticket=null,deadline=null,ready=null where deadline<=? returning id", now)
+      .toArray().length) this.#counted = null;
   }
 
   pool() {
@@ -103,6 +107,10 @@ export class MovementBook {
     }
     return pool;
   }
+
+  // The same, for the heartbeats, which mostly find what the last one did. Every write that moves a count drops it.
+  // Call it outside a transaction, so that it never holds a count that was rolled back.
+  counted() { return this.#counted ||= this.pool(); }
 
   command(q, now) {
     return this.storage.transactionSync(() => {
@@ -161,6 +169,7 @@ export class MovementBook {
       if (!ongoing(p, q)) return fail("missing");
       if (q.op === "cancel") {
         sql.exec("update member set destination=null,transfer=null,ticket=null,deadline=null,ready=null where id=?", p.id);
+        this.#counted = null;
         return assignment(p);
       }
       if (q.op === "prepare") {
@@ -217,6 +226,7 @@ export class MovementBook {
       if (to.seats >= SEATS) return fail("full");
       this.storage.sql.exec("update member set destination=?,transfer=?,ticket=?,deadline=? where id=?",
         to.owner, q.transfer, crypto.randomUUID(), Math.min(now + RESERVE, p.until), p.id);
+      this.#counted = null;
       p = this.row(q.id, now);
     }
     return { ok: true, transfer: p.transfer, destination: p.destination, ticket: p.ticket, deadline: p.deadline };

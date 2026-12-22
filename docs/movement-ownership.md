@@ -172,7 +172,10 @@ Enable density placement and the shared motion graph together. A numbered
 home uses the Room alarm to check for remote changes every 800 ms while
 idle, including the arrival of a second home. New poses start a 1,250 ms
 burst of reads 75 ms apart. The regular three-second lease renewal stays
-independent. New nodes never call back to a home. The receiving method
+independent. With `PROBE_TIMER=1` on the island Worker, a timer in the Room makes
+that check and the alarm only runs the renewals, since each alarm is a billed
+write and request. The timer is set as a pass ends. One lost with the Room is set
+again by the next renewal. To go back, unset it. New nodes never call back to a home. The receiving method
 remains available for older nodes during a rolling upgrade.
 The combined profile includes destination admission,
 the casino, Sphere, Studio and Arcade switches and site private messaging.
@@ -296,6 +299,9 @@ combat and movement do not depend on the Commons writer.
     loses its memory after ten. An abandoned directory therefore still empties on time.
   * Each owner keeps its renewed deadlines beside the poses in its frame row. It never stores one the
     directory did not give. A crowd at rest has a save made for it while 30 seconds are left.
+  * Each owner's load reading stays in memory too, since every heartbeat replaces it. After a restart the directory
+    has none, so an advised move waits out ten seconds of pressure, or three minutes of quiet, from the start.
+    When an owner last changed is still stored.
   * To go back to code without this, set it to 0, wait two leases or the old setting, whichever is longer,
     then deploy. Older owner code ignores the deadlines in the frame and would drop those poses.
 * The service sweeps expired records on each command and schedules the earliest outstanding expiry. An alarm
@@ -491,11 +497,12 @@ Never start a second authority to recover a failed directory.
 
 ## Inexpensive checks
 
-Run `node --test worker/test/partition-policy.test.mjs worker/test/movement-directory.test.mjs worker/test/lease-ahead.test.mjs worker/test/pose-resend.test.mjs worker/test/island-motion-partitioned.test.mjs` with Node 22.
+Run `node --test worker/test/partition-policy.test.mjs worker/test/movement-directory.test.mjs worker/test/lease-ahead.test.mjs worker/test/pose-resend.test.mjs worker/test/directory-memory.test.mjs worker/test/island-motion-partitioned.test.mjs` with Node 22.
 The offline host runs the actual SQL in memory. It covers the final seat, held and returning players, tab replacement,
 single-use grants, interrupted commits, missed freezes, lost replies, alarm recovery, disabled
 environments, sustained overload and quiet consolidation. `lease-ahead.test.mjs` covers restarts, rollbacks and
-an abandoned directory with `LEASE_AHEAD_MS` set, and `pose-resend.test.mjs` owner restarts with `POSE_RESEND` set. The same book was exercised with
+an abandoned directory with `LEASE_AHEAD_MS` set, and `pose-resend.test.mjs` owner restarts with `POSE_RESEND` set. `directory-memory.test.mjs`
+covers the member counts and load readings the directory keeps between heartbeats. The same book was exercised with
 200 accounts across seven owners, 500 across 16 and 1,000 across 32. These are allocation checks. They establish
 no capacity, latency, audio or rendering guarantee for real users.
 
