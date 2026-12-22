@@ -333,6 +333,25 @@ cleanup. Compare them with provider totals before estimating spend.
 Drain before reverting to code that only reads checkpoints.
 Measure write cost and batching before any live use. Do not forward private session fields to the page.
 
+### Links for repeated calls
+
+A partitioned home repeats four calls while poses flow: input and publication for each owner, one
+directory revision and one view per owner. Each is billed as a request. When the topology's answer
+carries `links: true` (`MOTION_LINKS=1` on the motion Worker, #1496), the home opens a private WebSocket to
+the directory and to each of its nodes, and sends those calls as messages, billed at a twentieth of a request
+each way (`worker/src/motion-links.js`, `worker/crowd/link.js`). Everything else stays an RPC. Without the
+offer nothing opens.
+
+- The answering object runs the same method an RPC would, so sessions, generations, epochs and
+  revisions are checked as before. The owner accepts only `input` on a link and the directory only `revision`.
+- A home sends its input to the node, and the node asks the owner itself. It publishes what the owner accepted,
+  never what the home sent.
+- The first pass of a burst uses RPC while links open. A link that closes under a call repeats it by RPC.
+  An answer a second late does the same and drops the link. Either way the call is sent twice at most. A lost
+  link is not opened again within five seconds.
+- Links close 1.25 seconds after the last pose, so a resting home, owner or node can sleep. Its probes use RPC.
+- Links hold no player data and are never reachable from a page.
+
 Send `move` with the source identity, a fresh transfer ID and destination. The directory performs the table above,
 freezes the source before reading its final pose, installs an inactive copy, confirms, then activates the destination.
 It ignores caller-supplied poses and action counters. A `recover` response requires a session-scoped `recover` command.

@@ -574,6 +574,41 @@ test("rule: a moving crowd writes one frame every five seconds and its last step
   assert.equal(owner.baseline(1).accepted[0].sequence, 245);
 });
 
+test("contract: a link reaches one owner's input or the directory's revision and nothing else", async () => {
+  const env = { ENVIRONMENT: "staging", MOVEMENT_PILOT: "1" }, reached = [];
+  const names = { getByName: name => ({ fetch: () => reached.push(name) }) };
+  const control = new MovementControl({}, { ...env, MOVEMENT: names, MOVEMENT_OWNERS: names });
+  const open = (owner, home, upgrade = "websocket") => control.fetch(new Request("https://motion.internal/link",
+    { headers: { Upgrade: upgrade, "x-owner": String(owner), "x-home": String(home) } }));
+  open(0, 1);
+  open(0, 32);
+  open(64, "");
+  assert.deepEqual(reached, ["outside-v1", "outside-v1", "outside-owner-64"]);
+  for (const args of [[0, 0], [0, 33], [0, ""], [65, 1], [1.5, 1], [-1, 1], ["x", 1], [1, 1, "none"]])
+    assert.equal(open(...args).status, 404);
+  assert.equal(new MovementControl({}, { ...env, MOVEMENT_PILOT: "0", MOVEMENT: names }).fetch(new Request("https://motion.internal/link",
+    { headers: { Upgrade: "websocket", "x-owner": "0", "x-home": "1" } })).status, 404);
+  assert.equal(reached.length, 3);
+
+  const call = async (object, ...message) => {
+    const ws = { readyState: 1, send(data) { this.value = JSON.parse(data)[1]; }, close(code) { this.value = code; } };
+    await object.webSocketMessage(ws, JSON.stringify([1, ...message]));
+    return ws.value;
+  };
+  const owner = new MovementOwner({ storage: storage(), id: { name: "outside-owner-1" } }, env);
+  const seat = { ...admit(1), owner: 1, generation: 1, expiresAt: Date.now() + 45000, sequence: 0 };
+  assert.ok(await owner.install(seat));
+  const step = { ...seat, ...final.motion, sequence: 1 };
+  assert.equal((await call(owner, "input", 1, [step])).accepted.length, 1);
+  assert.equal((await call(owner, "input", 1, [step])).accepted.length, 1, "An exact repeat gets its receipt");
+  assert.deepEqual((await call(owner, "input", 1, [{ ...step, sequence: 2, session: "another-connection-1" }])).accepted, []);
+  assert.equal((await call(owner, "input", 2, [step])).code, "batch");
+  const directory = new MovementDirectory({ storage: storage(), id: { name: "outside-v1" } }, env);
+  assert.deepEqual(await call(directory, "revision"), await directory.command({ op: "revision" }));
+  for (const [object, op] of [[owner, "install"], [owner, "retire"], [owner, "baseline"], [directory, "command"], [directory, "input"]])
+    assert.equal(await call(object, op, seat), 1011);
+});
+
 test("regression: naming the save alarm while a lease alarm is read keeps the earlier one", async t => {
   let now = 100000;
   t.mock.method(Date, "now", () => now);

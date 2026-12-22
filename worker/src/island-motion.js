@@ -2,6 +2,7 @@
 // One coalesced pass at a time. Holds, releases and entry changes invalidate local consumers
 // synchronously, even when a private RPC is still in flight. Room remains the fallback.
 import { copyOnce } from "../crowd/copy.js";
+import { motionLinks } from "./motion-links.js";
 import { outsidePeers } from "./outside-peers.js";
 import { SAVE_MS } from "./partition-policy.js";
 import { rpcValue } from "./socket-home.js";
@@ -71,6 +72,10 @@ export function islandMotion(room) {
   const command = q => control(request => room.env.MOVEMENT_CONTROL.command(request ? { ...q, request } : q));
   const streams = room.env.MOTION_CONTROL;
   const peers = room.islandName ? outsidePeers(room) : null;
+  // A metered home without a charge for them keeps to RPC. Its limits must see every call.
+  const charge = metered ? streams.charge : null;
+  const links = peers && (charge || !metered) ? motionLinks(streams, room.islandName.slice(7), charge) : null;
+  let flow = 0;
   let timer = null, until = 0, wake = Infinity, probe = Infinity, failed = 0;
   const entries = new Map(), retired = new Set();
   // One outstanding pair per input owner and one for the whole home's view.
@@ -79,7 +84,7 @@ export function islandMotion(room) {
   const hedged = new Set();
   async function dispatch(scope, send) {
     const before = revision, expires = Date.now() + 2000;
-    const first = send();
+    const first = send(false);
     if (!peers || hedged.has(scope)) return deadline(first);
     let timer;
     try {
@@ -90,7 +95,7 @@ export function islandMotion(room) {
           hedged.add(scope);
           if (scope === "view") stats.viewHedges++;
           else stats.inputHedges++;
-          const second = send();
+          const second = send(true);
           Promise.allSettled([first, second]).then(() => hedged.delete(scope));
           resolve(second);
         }, 1000);
@@ -274,6 +279,8 @@ export function islandMotion(room) {
     let replaceGraph = false;
     stage = "input";
     const byOwner = groups();
+    if (plan.links && now < flow) links?.keep(byOwner.keys());
+    else links?.close();
     const batches = await Promise.allSettled([...byOwner].map(async ([owner, group]) => {
       const updates = [], sent = [];
       for (const e of group) {
@@ -287,7 +294,9 @@ export function islandMotion(room) {
       }
       if (updates.length) {
         const epoch = plan.epoch;
-        const result = await dispatch(owner, async () => rpcValue(streams.input(owner, epoch, updates)));
+        const rpc = async () => rpcValue(streams.input(owner, epoch, updates));
+        flow = now + 1250;
+        const result = await dispatch(owner, links ? links.input(owner, epoch, updates, rpc) : rpc);
         // Count the durable receipt even if the relay needs a new epoch.
         // An RPC with no reply contributes to failures, never an inferred write.
         if (result.inputBatches === 1) stats.inputBatches++;
@@ -323,7 +332,7 @@ export function islandMotion(room) {
         if (!receiver || !active(receiver)) continue;
         if (peers) {
           const count = peers.receive(receiver.player, view.rows, view.cursor);
-          if (count) until = Date.now() + 1250;
+          if (count) until = flow = Date.now() + 1250;
           stats.routed += count;
           stats.served += count;
           continue;
@@ -346,10 +355,11 @@ export function islandMotion(room) {
       return item;
     };
     if (peers && byOwner.size && !replaceGraph) {
-      const listeners = [];
-      for (const group of byOwner.values()) for (const e of group) listeners.push(listener(e));
+      const listeners = new Map();
+      for (const [owner, group] of byOwner) listeners.set(owner, group.map(listener));
       const epoch = plan.epoch;
-      serve(await dispatch("view", async () => rpcValue(streams.pickHome(epoch, listeners))));
+      const rpc = async () => rpcValue(streams.pickHome(epoch, [...listeners.values()].flat()));
+      serve(await dispatch("view", links ? links.view(epoch, listeners, rpc) : rpc));
     } else if (!peers) {
       const reads = await Promise.allSettled([...byOwner.values()].map(async group =>
         serve(await bounded(streams.pickMany(plan.epoch, group.map(listener))))));
@@ -416,6 +426,7 @@ export function islandMotion(room) {
         backoff = Math.min(5000, backoff * 2);
       } finally {
         running = null;
+        if (retry || !entries.size) links?.close();
         poll();
         // A renewal that fell due while this pass ran was not made by it, and
         // its alarm found the pass running. It needs one more pass at once.

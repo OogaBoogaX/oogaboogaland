@@ -2,18 +2,20 @@
 // coordinate ranges. There is no public upgrade, socket, login or caller-chosen object name here.
 import { DurableObject, WorkerEntrypoint } from "cloudflare:workers";
 import { copyOnce } from "../crowd/copy.js";
+import { acceptLink, answer } from "../crowd/link.js";
 import { MovementReceipts } from "./movement-receipts.js";
 import { MovementBook } from "./movement-book.js";
 import { SocketSeats } from "./socket-seats.js";
 import { rpcValue } from "./socket-home.js";
 import { Balance } from "./movement-balance.js";
-import { OWNERS } from "./partition-policy.js";
+import { HOMES, OWNERS } from "./partition-policy.js";
 import { enabled, ownerName } from "./movement-owner.js";
 export { MovementOwner } from "./movement-owner.js";
 
 const NAME = "outside-v1";
 const disabled = () => ({ ok: false, code: "disabled" });
 const recover = () => ({ ok: false, code: "recover" });
+const missing = () => new Response("Not found", { status: 404 });
 
 const renewalLabels = [
   ["depth", /depth limit exceeded/i], ["deploy", /code (?:was|has been) updated|upgraded/i], ["cpu", /cpu time limit/i],
@@ -52,6 +54,16 @@ export class MovementControl extends WorkerEntrypoint {
   baseline(owner) {
     if (!enabled(this.env) || !this.env.MOVEMENT_OWNERS || !Number.isInteger(owner) || owner < 1 || owner > OWNERS) return disabled();
     return rpcValue(this.env.MOVEMENT_OWNERS.getByName(ownerName(owner)).baseline(owner));
+  }
+
+  // A socket for the one call each side repeats (worker/crowd/link.js): a node's input to its owner, or a
+  // home's revision check. Only the motion Worker's private binding reaches this entrypoint.
+  fetch(request) {
+    const owner = Number(request.headers.get("x-owner")), home = Number(request.headers.get("x-home"));
+    if (!enabled(this.env) || request.headers.get("Upgrade")?.toLowerCase() !== "websocket") return missing();
+    if (owner === 0) return home >= 1 && home <= HOMES ? this.env.MOVEMENT.getByName(NAME).fetch(request) : missing();
+    return owner >= 1 && owner <= OWNERS && Number.isInteger(owner) && this.env.MOVEMENT_OWNERS ?
+      this.env.MOVEMENT_OWNERS.getByName(ownerName(owner)).fetch(request) : missing();
   }
 }
 
@@ -103,6 +115,12 @@ export class MovementDirectory extends DurableObject {
   }
 
   #done(id) { this.ctx.storage.sql.exec("delete from repair where id=?", id); }
+
+  fetch(request) { return acceptLink(this.ctx, "home:" + request.headers.get("x-home")); }
+
+  webSocketMessage(ws, data) { return answer(ws, data, { revision: () => this.command({ op: "revision" }) }); }
+
+  webSocketClose(ws) { ws.close(1000, "done"); }
 
   async command(request) {
     if (!enabled(this.env) || this.ctx.id.name !== NAME) return disabled();

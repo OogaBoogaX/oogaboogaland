@@ -7,7 +7,7 @@ import assert from "node:assert/strict";
 import { islandMotion } from "../src/island-motion.js";
 
 // A socket home with only what the adapter touches. `ownerOf` places a player on a movement owner.
-function home(t, ownerOf = () => 1) {
+function home(t, ownerOf = () => 1, { env, streams } = {}) {
   let now = 100000, epoch = 0, revision = 1, generation = 0;
   t.mock.method(Date, "now", () => now);
   const leases = new Map(), calls = [], voice = [], frames = [], players = new Map();
@@ -17,7 +17,7 @@ function home(t, ownerOf = () => 1) {
   const room = {
     islandName: "island:1", players,
     env: {
-      MOVEMENT_HOST: "partitioned",
+      MOVEMENT_HOST: "partitioned", ...env,
       MOVEMENT_CONTROL: { async command(q) {
         calls.push(q.op);
         if (q.op === "renew") {
@@ -44,7 +44,8 @@ function home(t, ownerOf = () => 1) {
           if (fail.refuse) { fail.refuse--; return { ok: false, code: "stale" }; }
           if (fail.resync) { fail.resync--; return { ok: false, code: "resync" }; }
           return { ok: true, views: listeners.map(l => ({ id: l.key.id, rows: [], cursor: epoch })) };
-        }
+        },
+        ...streams
       }
     },
     send(ws, frame) { frames.push(frame); return true; },
@@ -72,6 +73,91 @@ function home(t, ownerOf = () => 1) {
     resets: () => frames.filter(f => f.outside?.reset).length
   };
 }
+
+// The far side of a home's links: each call's owner and name, in order. A hook can keep an answer back.
+function linked(h, hook = () => true) {
+  const calls = [], open = new Set(), shared = h.streams.shared;
+  let opened = 0;
+  h.streams.shared = async () => ({ ...await shared(), links: true, copies: 0 });
+  h.streams.fetch = async request => {
+    const owner = Number(request.headers.get("x-owner")), on = { message: [], close: [], error: [] };
+    assert.equal(request.headers.get("x-home"), "1");
+    opened++;
+    const ws = { accept() { open.add(ws); }, addEventListener(type, f) { on[type].push(f); },
+      close() { if (open.delete(ws)) for (const f of on.close) f(); },
+      send(data) {
+        const [n, op, ...args] = JSON.parse(data);
+        calls.push(owner + ":" + op);
+        if (!hook(ws, op)) return;
+        const value = op === "revision" ? { ok: true, revision: 1 } :
+          op === "input" ? { ok: true, accepted: args[1].length, inputBatches: 1, frameWrites: 0 } :
+          { ok: true, views: args[1].map(l => ({ id: l.key.id, rows: [], cursor: 1 })) };
+        queueMicrotask(() => { for (const f of on.message) f({ data: JSON.stringify([n, value]) }); });
+      } };
+    return { webSocket: ws };
+  };
+  return { calls, open, opened: () => opened };
+}
+async function stroll(h, p, passes) {
+  for (let i = 0; i < passes; i++) { p.x += .1; p.poseSeq++; await h.pass(100); }
+}
+
+test("rule: a busy home repeats its calls over links, keeps to RPC without an offer and closes them at rest", async t => {
+  const plain = home(t, id => id);
+  let asked = 0;
+  plain.streams.fetch = () => { asked++; };
+  await stroll(plain, await plain.join(1), 5);
+  assert.equal(asked, 0);
+
+  const h = home(t, id => id), link = linked(h), rpc = t.mock.method(h.streams, "input");
+  const p = await h.join(1);
+  await h.join(2);
+  await stroll(h, p, 3);
+  assert.equal(link.open.size, 3, "Two nodes and the directory");
+  const inputs = rpc.mock.callCount(), picks = h.picks();
+  link.calls.length = 0;
+  await stroll(h, p, 5);
+  assert.equal(rpc.mock.callCount(), inputs);
+  assert.equal(h.picks(), picks);
+  assert.deepEqual(link.calls.slice(0, 4), ["1:input", "0:revision", "1:pick", "2:pick"]);
+  assert.equal(link.calls.length, 20);
+  assert.equal(link.opened(), 3);
+  await h.pass(1300);
+  assert.equal(link.open.size, 0, "An open socket would hold a resting home awake");
+  assert.equal(h.motion.stats().failures, 0);
+});
+
+test("rule: a link that closes under a call costs one RPC, never the pass", async t => {
+  let cut = null;
+  const h = home(t), link = linked(h, (ws, op) => op !== cut || void ws.close());
+  const rpc = t.mock.method(h.streams, "input"), p = await h.join(1);
+  await stroll(h, p, 3);
+  const inputs = rpc.mock.callCount(), picks = h.picks();
+  cut = "input";
+  await stroll(h, p, 1);
+  assert.equal(rpc.mock.callCount(), inputs + 1);
+  cut = null;
+  await stroll(h, p, 10);
+  assert.equal(link.opened(), 2, "A lost link is not opened again at once");
+  assert.equal(rpc.mock.callCount(), inputs + 11);
+  assert.ok(h.picks() > picks);
+  await stroll(h, p, 45);
+  assert.equal(link.opened(), 3);
+  assert.equal(h.motion.stats().failures, 0);
+});
+
+test("rule: a metered home pays for each linked call first, and stays on RPC if it cannot", async t => {
+  const env = { ENVIRONMENT: "staging", CROWD_MOTION_LIMITS: "{}" }, paid = { batches: 0, picks: 0 };
+  const unpaid = home(t, () => 1, { env }), never = linked(unpaid);
+  await stroll(unpaid, await unpaid.join(1), 5);
+  assert.equal(never.opened(), 0);
+
+  const h = home(t, () => 1, { env, streams: { charge(key, units) { paid[key] += units; } } }), link = linked(h);
+  await stroll(h, await h.join(1), 8);
+  const count = op => link.calls.filter(call => call.endsWith(op)).length;
+  assert.ok(count("input") >= 5);
+  assert.deepEqual(paid, { batches: count("input"), picks: count("revision") + count("pick") });
+});
 
 test("regression: a player who stops is sent once more after the owner's save, so an owner that restarted before it cannot leave them behind", async t => {
   const h = home(t), sent = [], input = h.streams.input;

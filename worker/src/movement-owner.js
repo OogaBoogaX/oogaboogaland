@@ -3,6 +3,7 @@
 import { MovementReceipts } from "./movement-receipts.js";
 import { multiplayerRuntime } from "./multiplayer-runtime.js";
 import { DurableObject } from "cloudflare:workers";
+import { acceptLink, answer } from "../crowd/link.js";
 import { SEATS, OWNERS, SAVE_MS } from "./partition-policy.js";
 
 export const enabled = env => multiplayerRuntime(env) && env.MOVEMENT_PILOT === "1";
@@ -142,6 +143,13 @@ export class MovementOwner extends DurableObject {
       return accepted;
     });
   }
+
+  // The owner's own motion node repeats this one call. Every check is input()'s.
+  fetch() { return acceptLink(this.ctx, "node"); }
+
+  webSocketMessage(ws, data) { return answer(ws, data, { input: (owner, moves) => this.input(owner, moves, true) }); }
+
+  webSocketClose(ws) { ws.close(1000, "done"); }
 
   // Private validated input, never a client-supplied owner or session. A stale entry cannot
   // overwrite a newer one even when two batches race. Return only the latest accepted row per id.
