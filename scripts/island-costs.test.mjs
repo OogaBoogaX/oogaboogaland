@@ -376,6 +376,7 @@ test("contract: provider windows meter SQLite rows once, forward physical CPU an
     const priced = poseStorage({ ...storage, ...input.rows, inputBatches, frameWrites });
     assert.deepEqual([priced.inputBatches, priced.frameWrites, priced.unassignedWrites], [inputBatches, frameWrites, 6 - frameWrites]);
   }
+  assert.throws(() => poseStorage({ ...storage, ...input.rows, inputBatches: 40000, frameWrites: 0 }), /storage/);
   now += 2000;
   input.counters.ordinary += 5;
   input.counters.otherUnits.durationGBs += .5;

@@ -336,10 +336,11 @@ export async function reportCost(controller, sample) {
 // discounts. Only charge the provider's count. Lost acknowledgments can make
 // the observed motion counters lower than the corresponding provider usage.
 // An owner saves many input batches as one frame, and a transfer without any.
+// It saves the first batch after a rest at once, so batches without a save are a fault.
 export function poseStorage({ inputBatches, frameWrites, rowsWritten, rowsRead, freeWrites, freeReads,
   writeMillion, readMillion }) {
   if (![inputBatches, frameWrites, rowsWritten, rowsRead, freeWrites, freeReads].every(counter) ||
-      frameWrites > rowsWritten)
+      frameWrites > rowsWritten || inputBatches && !frameWrites)
     throw new Error("Invalid pose storage counters");
   const cost = (n, free, rate) => nonnegative(Math.max(0, n - free) * nonnegative(rate, "row rate") / 1e6, "storage");
   const writesUsd = cost(rowsWritten, freeWrites, writeMillion);
