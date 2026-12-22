@@ -95,9 +95,15 @@ export function socketHome(room) {
       const home = Number(headers.get("x-player-home")), key = headers.get("x-player-home-key");
       if (!valid(home) || !key || room.islandName && room.islandName !== homeName(home)) return false;
       const seat = { id: who.id, home, key };
-      const r = await seatCommand(room.env, { op: "socketVerify", ...seat });
+      const r = await seatCommand(room.env, { op: "socketVerify", ...seat, connecting: true });
       if (!r.ok) return false;
-      who.seat = { ...seat, source: r.source, revision: r.revision, until: r.expiresAt };
+      who.seat = { ...seat, source: r.source, revision: r.revision, connection: r.connection, until: r.expiresAt };
+      // This home may still refuse the socket. The one it has stays the account's latest.
+      const p = room.players.get(who.id);
+      if (p?.seat) {
+        p.seat.connection = r.connection;
+        room.saveAttachment(p);
+      }
       return true;
     },
     async move(who, destination) {
@@ -142,13 +148,13 @@ export function socketHome(room) {
               seat.until = r.expiresAt;
               changed(p);
               room.saveAttachment(p);
-            } else if (r.ok) {
-              // Answered and not accepted: another home holds this seat, or it was revoked.
-              room.evict(p, "replaced");
-            } else if (seat.until <= now()) {
-              // No answer before the seat lapsed. `stale` lets the page dial again, where the
-              // directory decides admission afresh; `replaced` stops it for good.
+            } else if (seat.until <= now() && !r.elsewhere?.includes(p.id)) {
+              // The seat lapsed, unanswered or while this home was held up. `stale` lets the page dial
+              // again, where the directory decides admission afresh; `replaced` stops it for good.
               room.evict(p, "stale");
+            } else if (r.ok) {
+              // Answered and not accepted: the account holds another seat, or this one was revoked.
+              room.evict(p, "replaced");
             } else next = Math.min(next, now() + 2000, seat.until);
           }
         }
