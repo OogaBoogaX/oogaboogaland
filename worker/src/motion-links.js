@@ -8,21 +8,29 @@ const DIRECTORY = 0;
 // input() and view() send one call and are null without every link they need. The home then uses RPC.
 export function motionLinks(streams, home, charge, opening) {
   const links = new Map();
+  // The owner each link was opened for, by every owner it serves. Owners on one node share a link and one view read.
+  const via = new Map([[DIRECTORY, DIRECTORY]]);
   const connect = owner => {
     opening();
     return streams.fetch(new Request("https://motion.internal/link", { headers: {
       Upgrade: "websocket", "x-home": home, "x-owner": String(owner) } }));
   };
-  const ready = owners => owners.every(owner => links.get(owner)?.ready);
+  const ready = owners => owners.every(owner => links.get(via.get(owner))?.ready);
   // An answer that is lost, or that finds its link closed, rejects.
   const ask = async (owner, ...call) => {
-    const sent = links.get(owner)?.ask(...call);
+    const sent = links.get(via.get(owner))?.ask(...call);
     if (!sent) throw new Error("Network connection lost");
     return sent;
   };
   return {
-    keep(owners) {
-      const wanted = new Set([DIRECTORY, ...owners]);
+    keep(owners, nodes) {
+      const first = new Map();
+      for (const owner of [...owners].sort((a, b) => a - b)) {
+        const node = nodes?.get(owner) ?? owner;
+        if (!first.has(node)) first.set(node, owner);
+        via.set(owner, first.get(node));
+      }
+      const wanted = new Set([DIRECTORY, ...first.values()]);
       for (const [owner, link] of links) if (!wanted.has(owner)) {
         link.drop();
         links.delete(owner);
@@ -47,8 +55,10 @@ export function motionLinks(streams, home, charge, opening) {
     },
     view(epoch, groups) {
       if (!ready([DIRECTORY, ...groups.keys()])) return null;
-      charge?.("picks", 1 + groups.size);
-      return readHome(() => ask(DIRECTORY, "revision"), groups,
+      const reads = new Map();
+      for (const [owner, group] of groups) reads.set(via.get(owner), [...reads.get(via.get(owner)) || [], ...group]);
+      charge?.("picks", 1 + reads.size);
+      return readHome(() => ask(DIRECTORY, "revision"), reads,
         (owner, group, revision) => ask(owner, "pick", epoch, group, revision));
     }
   };

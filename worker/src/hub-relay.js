@@ -47,6 +47,8 @@ export function hubRelay(room) {
         queued = false;
         const before = version, catalog = roster();
         const players = [...room.players.values()].filter(eligible);
+        if (players.some(p => p.props)) room.islandRelay?.open();
+        else room.islandRelay?.close();
         if (room.serverProps && players.some(p => p.props)) room.serverProps.renew(players);
         const id = electHost(players, room.hostId, eligible);
         const p = room.players.get(id);

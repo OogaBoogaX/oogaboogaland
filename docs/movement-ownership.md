@@ -240,6 +240,7 @@ token and last received sequence. Only one read may wait at the writer
 per home, for at most one second or until expiry. Changes answer the read
 immediately. A slow reader skips to the newest frame. An interrupted read
 resumes on the next update. The writer never calls a home to deliver a frame.
+A home with an open relay socket is sent each frame instead (below).
 An arrival or restart gets a fresh baseline. A restart of
 the writer returns the pieces to their starting points. Lost impulses
 are never retried. With no further inputs the pieces return after 15
@@ -388,6 +389,25 @@ offer nothing opens.
   their link was lost). A late call's copy counts in `inputHedges` or `viewHedges` as before, never in both.
 - Links close 1.25 seconds after the last pose, so a resting home, owner or node can sleep. Its probes use RPC.
 - Links hold no player data and are never reachable from a page.
+
+- When the topology's answer also carries `nodes` (`MOTION_GROUPS`, #1496), several owners share a node. A home
+  then opens one link to it, and one view read covers its players on all of them.
+
+### One relay between homes
+
+With `HOME_RELAY=1` beside `SERVER_PROPS=1`, off by default, each numbered home keeps one private WebSocket to
+the `island-props` Room while a player there follows the pieces (`worker/src/island-relay.js`). It replaces two
+kinds of call, each billed as a request:
+
+- Loose pieces. A home sends its updates over the socket and is sent every new frame, with no read waiting.
+- Public events between homes (#1487), whose calls grow with the square of the number of homes. A home sends one
+  message with each home's own batch, and the props Room passes them on.
+
+The props Room forwards what a home sent and decides nothing. The receiving home checks an event's actor, recipient
+and age exactly as for a call. The props Room calls a home that has no open socket, and a home that cannot send makes
+the calls itself. When a socket is lost the home reads frames by RPC at once and tries another after five seconds.
+An update left unanswered for two seconds drops the socket at the next report. The socket keeps a home awake no
+longer than the waiting read did. No page can reach it. Remove the setting to return everything to RPC.
 
 Send `move` with the source identity, a fresh transfer ID and destination. The directory performs the table above,
 freezes the source before reading its final pose, installs an inactive copy, confirms, then activates the destination.

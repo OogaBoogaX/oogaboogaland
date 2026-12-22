@@ -37,12 +37,14 @@ export function propWorld(room, surface) {
     return buffer.slice(0, HEADER + RECORD * count);
   }
   // A home pulls absolute frames. Calling it back would let the writer's
-  // request depth leak into overlapping work there. Keep just the newest
+  // request depth leak into overlapping work there. An open socket carries
+  // none, so a linked home is sent each frame (island-relay.js). Keep just the newest
   // frame and one bounded read per subscription, never an impulse history.
   function send(h, data) {
     h.seq = Math.max(h.seq + 1, h.request * 256);
     h.data = data;
     h.finish?.();
+    room.homeLinks?.push(h.home, "props", [h.token, h.seq], data);
   }
   function read(h, q, now) {
     if (!h || h.token !== q.token || h.until <= now || h.finish ||
@@ -194,7 +196,9 @@ export function propHome(room) {
   async function readFrames() {
     reading = true;
     try {
-      while (Date.now() < subscribed) {
+      // Read once more after the socket opens. A frame just before that was not sent on it.
+      for (let linked = false; Date.now() < subscribed && !linked;) {
+        linked = !!room.islandRelay?.ready;
         const reply = await rpcValue(room.env.ROOM.getByName(PROP_ROOM).propsUpdate({ home, token, after: seen }));
         if (!reply || Date.now() >= subscribed) break;
         if (reply.data && !client.receive(token, reply.seq, reply.data)) break;
@@ -214,9 +218,9 @@ export function propHome(room) {
     renew = false;
     busy = true;
     try {
-      if (await room.env.ROOM.getByName(PROP_ROOM).propsUpdate(q) === true) {
+      if (await (room.islandRelay?.props(q) || room.env.ROOM.getByName(PROP_ROOM).propsUpdate(q)) === true) {
         subscribed = q.until;
-        if (!reading) room.background(readFrames());
+        if (!reading && !room.islandRelay?.ready) room.background(readFrames());
       }
     } catch { /* Do not replay a possibly committed impulse. */ }
     finally {

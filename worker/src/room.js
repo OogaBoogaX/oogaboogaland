@@ -54,6 +54,7 @@ import { movementAuthority } from "./movement-authority.js";
 import { socketHome, splitIsland, venueName } from "./socket-home.js";
 import { hubRelay } from "./hub-relay.js";
 import { propWorld, propHome, PROP_ROOM } from "./prop-world.js";
+import { relayHome, relayHub } from "./island-relay.js";
 import { occupiedRooms } from "./world-homes.js";
 import { publicCommons } from "./public-commons.js";
 import { STUDIO_TRANSPORT, STUDIO_ZONE, studioState, studioHostAllowed, studioCanSpeak, studioPosition, studioSeatAllowed, studioSource } from "./studio-policy.js";
@@ -117,9 +118,13 @@ export class Room extends DurableObject {
         this.motion = islandMotion(this);
         if (env.MOVEMENT_AUTHORITY === "1") this.authority = movementAuthority(this, this.constructor.propSurface);
         if (env.ROOM) this.hubRelay = hubRelay(this);
-        if (env.ROOM && env.SERVER_PROPS === "1" && this.constructor.propSurface) this.serverProps = propHome(this);
+        if (env.ROOM && env.SERVER_PROPS === "1" && this.constructor.propSurface) {
+          this.serverProps = propHome(this);
+          this.islandRelay = relayHome(this);
+        }
       }
       if (this.islandName || venueName(ctx.id.name)) this.socketHome = socketHome(this);
+      if (env.ROOM && env.SERVER_PROPS === "1") this.homeLinks = relayHub(this);
     }
     if (ctx.id?.name === "island" && multiplayerRuntime(env) && env.MOVEMENT_CONTROL && env.MOTION_CONTROL &&
         (env.MOVEMENT_HOST === "shadow" || env.MOVEMENT_HOST === "live")) this.motion = islandMotion(this);
@@ -1215,6 +1220,7 @@ export class Room extends DurableObject {
 
   async fetch(request) {
     const path = new URL(request.url).pathname;
+    if (this.homeLinks) return path === "/link" ? this.homeLinks.accept(request) : new Response("Not found", { status: 404 });
     // A copy has no voice and no Ooga Chat members.
     if (this.copy && (path.startsWith("/voice/") || path === "/community")) return new Response("Not found", { status: 404 });
     const cleanup = ["/voice/leave", "/voice/unpublish", "/voice/close"].includes(path);
@@ -1514,6 +1520,8 @@ export class Room extends DurableObject {
   // A message whose handling throws, at once or in the promise it returns, ends the socket that sent it and nothing else:
   // uncaught, it would reach the runtime, which may reset the object and drop every player and Ooga Chat member with it.
   webSocketMessage(ws, message) {
+    // The props room has no players. Its sockets are the island homes' own.
+    if (this.homeLinks) return this.homeLinks.message(ws, message);
     let out;
     try { out = this.handleMessage(ws, message); } catch (error) { this.messageFailed(ws, message, error); return; }
     if (out && typeof out.then === "function") return out.catch((error) => this.messageFailed(ws, message, error));
@@ -1913,6 +1921,7 @@ export class Room extends DurableObject {
   // The prototype's note stands: on this compatibility date close handlers must not call ws.close().
   // A clean close is a leave; one without a close frame, or the page's own CLOSE_RECONNECT, is held for its page (`hold`).
   webSocketClose(ws, code, reason, wasClean) {
+    if (this.homeLinks) return;
     if (commonsRoom.closed(this, ws)) return;
     const p = this.byWs(ws);
     if (!p) return;

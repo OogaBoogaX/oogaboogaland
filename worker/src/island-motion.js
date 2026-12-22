@@ -301,7 +301,7 @@ export function islandMotion(room) {
     let replaceGraph = false;
     stage = "input";
     const byOwner = groups();
-    if (plan.links && now < flow) links?.keep(byOwner.keys());
+    if (plan.links && now < flow) links?.keep(byOwner.keys(), plan.nodes);
     else links?.close();
     const batches = await Promise.allSettled([...byOwner].map(async ([owner, group]) => {
       const updates = [], sent = [];
