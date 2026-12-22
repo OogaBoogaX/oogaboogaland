@@ -153,6 +153,9 @@ export function limitedMotion(storage, service, limits, home) {
     exhausted: () => exhausted,
     used: () => ({ ...used }),
     rejections: () => rejected,
+    // A linked call passes no method here. The home charges it before it is sent.
+    fetch: request => service.fetch(request),
+    charge: spend,
     shared() { return dispatch("shared", arguments); },
     sync() { return dispatch("sync", arguments); },
     input() { return dispatch("input", arguments, "batches", 1); },
