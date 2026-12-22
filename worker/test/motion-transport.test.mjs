@@ -158,6 +158,8 @@ for (const op of ["snapshot", "install", "baseline", "publish"]) test(
     });
     const request = { id: crypto.randomUUID(), until: now + 2000 };
     const pending = control.shared(0, [], request);
+    // A second home joins the round that is running.
+    const joined = control.shared(0, [], { ...request, id: crypto.randomUUID() });
     now += 80;
     t.mock.timers.tick(80);
     await waiting;
@@ -167,9 +169,14 @@ for (const op of ["snapshot", "install", "baseline", "publish"]) test(
     const reply = await pending;
     release();
     assert.ok(reply.ok);
-    assert.equal(reply.copies, 1);
+    assert.deepEqual([reply.copies, (await joined).copies], [1, 1]);
     assert.deepEqual(await control.shared(0, [], { ...request }), reply);
     assert.equal((await control.shared(1, [], request)).code, "routes");
+    // The next round made none, whether or not the service kept its memory.
+    const later = control.shared(0, [], { ...request, id: crypto.randomUUID() });
+    now += 80;
+    t.mock.timers.tick(80);
+    assert.equal((await later).copies, 0);
     const saved = stores.get(1).plan;
     assert.equal(await a.install({ ...saved, revision: saved.revision + 1 }, request), false);
     assert.equal(await a.install(structuredClone(saved), request), true);

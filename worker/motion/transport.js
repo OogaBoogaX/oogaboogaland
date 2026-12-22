@@ -89,7 +89,6 @@ export class MotionTopology extends DurableObject {
   #current;
   #running;
   #rotation = 0;
-  #copies = 0;
   #requests = new Map();
 
   alarm() {
@@ -108,9 +107,9 @@ export class MotionTopology extends DurableObject {
     const seen = this.#requests.get(id);
     if (seen) return seen.until === until && seen.failed === failed && JSON.stringify(seen.retired) === JSON.stringify(retired) ?
       seen.reply : refuse("routes");
-    if (this.#requests.size >= 64) return refuse("routes");
-    const round = { until, request, copied: () => this.#copies++ };
-    const reply = this.#join(failed, retired, round).then(result => ({ ...result, copies: this.#copies }));
+    if (this.#requests.size >= 1024) return refuse("routes");
+    const round = { until, request, copies: 0, copied() { round.copies++; } };
+    const reply = this.#join(failed, retired, round);
     this.#requests.set(id, { until, failed, retired, reply });
     return reply;
   }
@@ -119,7 +118,10 @@ export class MotionTopology extends DurableObject {
     // Join an installation in progress. No new permission can come from an
     // old snapshot: the directory revision is checked again on each group read.
     if (this.#running) return this.#running;
-    this.#running = this.#refresh(failed, retired, round);
+    // Name what this round alone copied. A total could restart between rounds:
+    // the platform may drop this object's memory once it has been idle.
+    this.#running = this.#refresh(failed, retired, round)
+      .then(result => round ? { ...result, copies: round.copies } : result);
     try { return await this.#running; }
     finally { this.#running = null; }
   }
