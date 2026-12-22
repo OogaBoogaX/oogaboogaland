@@ -12,13 +12,15 @@ const markup = '<!doctype html><meta charset="utf-8"><title>Private audio fixtur
   '<button type="button" disabled>Join</button><script type="module" src="start.js"></script>';
 const start = `import { browserAgent } from "./browser-wire.js";
 const button = document.querySelector("button");
-button.onclick = () => {
+button.onclick = event => {
+  if (button.disabled || !event.isTrusted || !navigator.userActivation.isActive) return;
   button.disabled = true;
   const socket = new WebSocket("ws://" + location.host + location.pathname + "signal");
   socket.onopen = () => { browserAgent(socket); document.title = "Attached"; };
   socket.onclose = () => { document.title = "Closed"; };
 };
-button.disabled = false;`;
+button.disabled = false;
+button.focus();`;
 
 export function machineClient(origin, run, machine, token) {
   const url = new URL(origin);
@@ -80,8 +82,12 @@ export async function runMachine(client, maxPages, signal, openBrowser = launch)
   const files = new Map([["", markup], ["start.js", start]]);
   for (const file of ["browser-wire.js", "media.js", "syllables.js", "matrix.js"])
     files.set(file, readFileSync(new URL("../worker/crowd/" + file, import.meta.url)));
+  // Report only synthetic slots and fixed stages. Browser errors can include
+  // local URLs, profile paths and the one-use nonce.
+  const progress = (slot, stage) => client.progress?.(slot, stage);
+  progress(null, "claim");
   const claim = await client.claim(), pages = [], slots = new Map(), pipes = new Set();
-  let base, expired, poll, stopped = false, end;
+  let base, expired, poll, stopped = false, end, pending = null;
   const done = new Promise(resolve => { end = resolve; });
   const server = createServer((req, res) => {
     if (req.url === "/favicon.ico") { res.writeHead(204).end(); return; }
@@ -102,17 +108,22 @@ export async function runMachine(client, maxPages, signal, openBrowser = launch)
     for (const page of pages) void page.close(true);
     end();
   }
+  function lost(slot, stage) {
+    if (stopped) return;
+    stop();
+    progress(slot, stage);
+  }
   function arm(until) {
     const now = Date.now();
     if (!Number.isSafeInteger(until) || until <= now || until > now + 30000 || until > claim.deadline)
       throw new Error("Invalid host heartbeat");
     clearTimeout(expired);
-    expired = setTimeout(stop, until - now);
+    expired = setTimeout(() => lost(null, "lease-expired"), until - now);
     poll = setTimeout(async () => {
       try {
         const status = await client.watch();
         if (!stopped) arm(status.until);
-      } catch { stop(); }
+      } catch { lost(null, "watch-failed"); }
     }, Math.min(4000, Math.max(500, until - now - 3000)));
   }
   server.on("upgrade", (req, socket, head) => {
@@ -122,8 +133,10 @@ export async function runMachine(client, maxPages, signal, openBrowser = launch)
         !/^[a-zA-Z0-9+/]{22}==$/.test(key)) { socket.destroy(); return; }
     slots.delete(path[1]);
     pipes.add(socket);
-    socket.on("error", stop).once("close", stop);
-    client.tunnel(slot, socket, key, stop);
+    const disconnected = () => lost(slot, "page-disconnected");
+    socket.on("error", disconnected).once("close", disconnected);
+    progress(slot, "tunnel");
+    client.tunnel(slot, socket, key, () => lost(slot, "tunnel-disconnected"));
   });
   signal.addEventListener("abort", stop, { once: true });
   try {
@@ -135,11 +148,14 @@ export async function runMachine(client, maxPages, signal, openBrowser = launch)
     await new Promise((resolve, reject) => server.once("error", reject).listen(0, "127.0.0.1", resolve));
     base = "127.0.0.1:" + server.address().port;
     for (let slot = claim.first; slot < claim.end && !stopped; slot++) {
+      pending = slot;
       const nonce = randomBytes(24).toString("hex");
       slots.set(nonce, slot);
+      progress(slot, "launch");
       const page = await openBrowser({ w: 400, h: 300, perf: true });
       pages.push(page);
       if (stopped) break;
+      progress(slot, "navigate");
       await page.open("http://" + base + "/" + nonce + "/");
       const ready = async expression => {
         const deadline = Date.now() + 10000;
@@ -149,12 +165,24 @@ export async function runMachine(client, maxPages, signal, openBrowser = launch)
         }
         throw new Error("Browser unavailable");
       };
-      await ready('document.querySelector("button")?.disabled === false');
-      await page.click(20, 15);
+      progress(slot, "button");
+      await ready('document.activeElement?.matches("button:enabled") === true');
+      // One native Space press on the focused Join button. A pointer aimed
+      // at a fixed pixel can miss while a fresh page is laying out.
+      progress(slot, "gesture");
+      const space = { key: " ", code: "Space", windowsVirtualKeyCode: 32 };
+      await page.send("Input.dispatchKeyEvent", { ...space, type: "rawKeyDown" });
+      await page.send("Input.dispatchKeyEvent", { ...space, type: "keyUp" });
       await ready('document.title === "Attached"');
-      if (!stopped) client.attached?.(slot);
+      if (!stopped) {
+        progress(slot, "attached");
+        client.attached?.(slot);
+      }
     }
     await done;
+  } catch (error) {
+    lost(pending, "setup-failed");
+    throw error;
   } finally {
     stop();
     signal.removeEventListener("abort", stop);

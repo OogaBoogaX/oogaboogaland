@@ -6,9 +6,11 @@ import { runMachine } from "./campaign-browser.mjs";
 import { launch } from "../test/browser.mjs";
 
 const controller = new AbortController();
+const stages = [];
 let page, attached = false, connected = false, exited = false, reported = false;
 const run = "0".repeat(32);
 const local = { run, machine: 0,
+  progress(slot, stage) { stages.push([slot, stage]); },
   async claim() { return { run, machine: 0, first: 0, end: 1, deadline: Date.now() + 30000, until: Date.now() + 15000 }; },
   async watch() { return { until: Date.now() + 5000 }; },
   tunnel(slot, socket, key) {
@@ -24,6 +26,13 @@ const host = runMachine(local, 1, controller.signal, async options => {
   const { close, evaluate } = page;
   page.evaluate = async expression => {
     const result = await evaluate(expression);
+    // Regression: displacing Join after readiness used to lose the gesture.
+    if (result && expression.includes("button") && !attached) {
+      await evaluate('document.body.prepend("Private voice fixture ")');
+      assert.ok(await evaluate('document.querySelector("button").getBoundingClientRect().left > 20'));
+      await evaluate('document.querySelector("button").click()');
+      assert.equal(await evaluate('document.querySelector("button").disabled'), false);
+    }
     if (result && expression === 'document.title === "Attached"') attached = true;
     return result;
   };
@@ -43,4 +52,6 @@ try {
   await host;
 }
 assert.ok(reported);
+assert.deepEqual(stages, [[null, "claim"], [0, "launch"], [0, "navigate"], [0, "button"],
+  [0, "gesture"], [0, "tunnel"], [0, "attached"]]);
 process.stdout.write("Passed private browser attachment, activation and confirmed exit on loopback.\n");

@@ -586,7 +586,11 @@ node scripts/campaign-browser.mjs "$PRIVATE_ORIGIN" "$RUN" "$MACHINE" "$MAX_PAGE
 Set the local browser ceiling to the approved allocation. Machine `m` of
 `n` owns slots from `floor(m * 200 / n)` up to, excluding,
 `floor((m + 1) * 200 / n)`. Each slot gets a fresh browser, a user gesture
-and one loopback connection. Microphone and camera access are disabled.
+and one loopback connection. The private page focuses Join when ready.
+One native Space press must produce a trusted activation. Machine clients
+can record the synthetic slot and fixed setup stages with `progress(slot, stage)`.
+Keep browser errors, local URLs and credentials out of that record.
+Microphone and camera access are disabled.
 Keep observations and heartbeats current throughout attachment and renewal.
 Attach within 60 seconds of the first connection. Begin the provider session
 only once all hosts are ready. The first negotiation must fit its 10-second
