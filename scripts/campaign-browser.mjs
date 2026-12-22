@@ -38,15 +38,19 @@ export function localMachineClient(port, run, machine, token) {
   return transport("http://127.0.0.1:" + port, run, machine, token, loopbackRequest);
 }
 
+// A machine's lease ends in the future, at most thirty seconds ahead and never past its claim.
+export const leased = (until, deadline, now = Date.now()) =>
+  Number.isSafeInteger(until) && until > now && until <= now + 30000 && until <= deadline;
+
 function transport(origin, run, machine, token, connect) {
   const headers = { authorization: "Bearer " + token, "x-run": run, "x-machine": String(machine) };
-  async function read(path) {
+  async function read(path, signal = AbortSignal.timeout(2000)) {
     const response = await fetch(origin + path, { method: path === "/closed" ? "POST" : "GET",
-      redirect: "error", headers, signal: AbortSignal.timeout(2000) });
+      redirect: "error", headers, signal });
     if (!response.ok) throw new Error("Host request denied");
     return response.json();
   }
-  return { run, machine, probe: () => read("/probe"), claim: () => read("/claim"), watch: () => read("/watch"), closed: () => read("/closed"),
+  return { run, machine, probe: () => read("/probe"), claim: () => read("/claim"), watch: signal => read("/watch", signal), closed: () => read("/closed"),
     tunnel(slot, client, key, stop, step) {
       // Forward only the handshake key. No cookies, browser origin or control
       // credentials cross into a media page. Chrome verifies the response.
@@ -150,8 +154,7 @@ export async function runMachine(client, browsers, signal) {
   }
   function arm(until) {
     const now = Date.now();
-    if (!Number.isSafeInteger(until) || until <= now || until > now + 30000 || until > claim.deadline)
-      throw new Error("Invalid host heartbeat");
+    if (!leased(until, claim.deadline, now)) throw new Error("Invalid host heartbeat");
     clearTimeout(expired);
     expired = setTimeout(() => lost(null, "lease-expired"), until - now);
     poll = setTimeout(async () => {

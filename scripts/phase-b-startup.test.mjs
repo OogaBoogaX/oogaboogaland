@@ -2,11 +2,21 @@
 // prepaid meter. Only a temporary test file, no browser or network.
 import test from "node:test";
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { runCase } from "./phase-b.mjs";
 import { openCampaign, zeroUsage, exposure } from "./phase-budget.mjs";
+
+// The voice rehearsal needs modules from three branches and replaces the clock and the
+// network, so it runs in a process of its own. Run by hand only, it had stopped passing unnoticed.
+test("contract: the real voice supervisor renews, samples and drains 200 slots and repeats no step", () => {
+  const script = fileURLToPath(new URL("./crowd-media-check.mjs", import.meta.url));
+  const report = JSON.parse(execFileSync(process.execPath, ["--no-warnings", script], { encoding: "utf8", stdio: "pipe" }));
+  assert.deepEqual([report.opens, report.stopped, report.matching, report.repeated], [200, 200, 199, true]);
+});
 
 test("regression: series 39 startup keeps the first four renewals and their voice samples inside their windows", async t => {
   const dir = mkdtempSync(join(tmpdir(), "phase-start-"));

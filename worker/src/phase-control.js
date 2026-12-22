@@ -30,7 +30,7 @@ const reasons = new Set(["depth", "overload", "disconnect", "timeout", "pending"
 const refusals = new Map([["Incomplete directory", "directory"], ["Missing directory count", "directory"],
   ["Missing motion usage", "usage"], ["Incomplete home", "home"], ["Missing motion stats", "stats"], ["Missing motion stage", "labels"],
   ["Missing first motion fault", "labels"], ["Bad seat", "seat"], ["Bad movement owner", "owner"],
-  ["Placement changed", "changed"]]);
+  ["Placement changed", "changed"], ["Aged home", "aged"]]);
 const commands = new Set(["start", "heartbeat", "hold", "cross", "drain", "stop"]);
 const steps = new Set(["begin", "renew", "rotate", "quiet", "prime", "sample", "drain"]);
 const reads = new Set(["status", "alerts", "result", "inspect", "verify", "admission", "finalTimings"]);
@@ -85,7 +85,7 @@ async function placement(env, run, trace) {
   const [routing, movement] = await Promise.all(["socketCounts", "counts"].map(op => env.MOVE.command({ op })));
   const health = movement?.health;
   if (!routing?.ok || !movement?.ok || !count(movement.balancing?.repairs) ||
-      ![health?.since, health?.slowest, health?.schedule, health?.effects, health?.alarms].every(count) ||
+      ![health?.since, health?.slowest, health?.schedule, health?.effects, health?.alarms, health?.copies].every(count) ||
       !Array.isArray(routing.homes) || routing.homes.length !== 32 ||
       !Array.isArray(movement.owners) || !movement.owners.length) throw new Error("Incomplete directory");
   let assigned = 0, tracked = 0, notified = 0, served = 0, homeStarted = 0, stage = "none";
@@ -111,12 +111,14 @@ async function placement(env, run, trace) {
   const slots = new Set(), owners = new Set(), faults = [], used = [];
   let lab = 0, visitors = 0, trips = 0, minTrips = Infinity, maxTrips = 0, transitionMs = 0;
   let failures = 0, excess = 0, outside = 0, moving = 0, duplicates = 0, inspected = 0, inner = 0, outer = 0, poses = 0, hedges = 0, viewHedges = 0;
+  let aged = false;
   for (const [i, view] of rows.entries()) {
     const { home, seats } = active[i];
     if (!view?.partitioned || view.run !== run || view.owner !== home || !count(view.at) ||
-        Math.abs(Date.now() - view.at) > 3000 || !Array.isArray(view.rows) ||
+        view.at - Date.now() > 3000 || !Array.isArray(view.rows) ||
         view.rows.length !== seats || seats > 32 || typeof view.inspected !== "boolean")
       throw new Error("Incomplete home");
+    aged ||= Date.now() - view.at > 3000;
     if (!count(view.used?.batches) || !count(view.used?.picks)) throw new Error("Missing motion usage");
     if (!count(view.transitionMs)) throw new Error("Incomplete home");
     transitionMs = Math.max(transitionMs, view.transitionMs);
@@ -124,13 +126,16 @@ async function placement(env, run, trace) {
     const outbound = counters(view.outbound, propsKeys);
     const { motionReady, propsFrame } = view.callbacks || {};
     if (![motionReady, propsFrame, view.motion?.failures, view.motion?.tracked, view.motion?.notified, view.motion?.served,
-      view.motion?.since, view.motion?.inputHedges, view.motion?.viewHedges].every(count)) throw new Error("Missing motion stats");
+      view.motion?.since, view.motion?.inputHedges, view.motion?.viewHedges, view.motion?.controlHedges,
+      view.motion?.topologyCopies].every(count)) throw new Error("Missing motion stats");
     // A copied input or view read that is answered in time is no failure. Count the copies of each
     // kind apart (an input leaves a durable receipt, a view read none), and name each home's
-    // movement owners, so a rescued hold is not read as a clean one.
+    // movement owners, so a rescued hold is not read as a clean one. Homes that share a graph
+    // round each count the calls it repeated, so a sum of topology copies is an upper bound.
     const mine = [];
     used.push({ home, batches: view.used.batches, picks: view.used.picks, hedges: view.motion.inputHedges,
-      viewHedges: view.motion.viewHedges, motionReady, propsFrame, inbound, gauges, outbound, owners: mine });
+      viewHedges: view.motion.viewHedges, controlHedges: view.motion.controlHedges, topologyCopies: view.motion.topologyCopies,
+      motionReady, propsFrame, inbound, gauges, outbound, owners: mine });
     hedges += view.motion.inputHedges;
     viewHedges += view.motion.viewHedges;
     if (view.motion.failures) {
@@ -186,6 +191,8 @@ async function placement(env, run, trace) {
     }
   }
   if (inspected && inspected !== active.length || slots.size + duplicates !== routing.total) throw new Error("Placement changed");
+  // Last, so that this label says age alone refused the reading.
+  if (aged) throw new Error("Aged home");
   for (const u of used) u.owners.sort((a, b) => a - b);
   // The earliest fault comes first. Home order says nothing about time.
   faults.sort((a, b) => a.firstAt - b.firstAt || a.home - b.home);
@@ -200,7 +207,7 @@ async function placement(env, run, trace) {
     lab, visitors, trips, minTrips: visitors ? minTrips : 0, maxTrips, transitionMs,
     outside, moving, inner, outer, duplicates, excess, assigned, tracked, stage, failures, faults, hedges, viewHedges, repairs: movement.balancing.repairs,
     used, notified, served, poses, homeStarted, directoryStarted: health.since, directorySlowest: health.slowest,
-    renewal, directoryCaught: count(health.caught) ? health.caught : null, directoryFaults: health.schedule + health.effects + health.alarms };
+    renewal, directoryCopies: health.copies, directoryCaught: count(health.caught) ? health.caught : null, directoryFaults: health.schedule + health.effects + health.alarms };
 }
 
 async function operate(env, side, run, op, data, trace) {
@@ -228,8 +235,8 @@ async function operate(env, side, run, op, data, trace) {
     return Promise.all(Array.from({ length: data.machines }, (_, i) => env.GENERATORS.pulse(run, i, data.ordinal)));
   if (op === "pulse" && side === "P" && count(data.machine) && data.machine < 7)
     return env.GENERATORS.pulse(run, data.machine);
-  if (op === "audio" && side === "M" && steps.has(data.action))
-    return env.BROWSERS.step(run, data.action, data.config);
+  if (op === "audio" && side === "M" && steps.has(data.action) && count(data.ordinal) && data.ordinal > 0)
+    return env.BROWSERS.step(run, data.action, data.config, data.ordinal);
   // Once both guards stop the run there are no occupied homes left to
   // inspect. Use the last observed homes, at most four in the 100-player
   // campaign. Timing data is neither a live window nor a shutdown receipt.

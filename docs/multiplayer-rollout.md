@@ -851,22 +851,39 @@ startup and observation windows never use this mechanism.
 The operator's own `status`, `alerts`, `inspect`, `observe` and `heartbeat`
 calls follow the same rule during the timed hold. One still unanswered after
 one second is sent once more, unchanged, inside its original 3.5 seconds.
-The first answer decides. Each heartbeat names the cost reading it follows,
-so the controller renews nothing twice. The supervisor's tighter bounds on
-its own `status` and `alerts` calls still apply.
+So are the voice steps `renew`, `sample`, `rotate` and `quiet`, inside their
+9.5 seconds, and each browser machine's `watch`, inside its two. A renewal
+waits two seconds before its copy, because the calls inside it are repeated
+after one. The first answer decides. Each heartbeat names the cost reading it follows, so the
+controller renews nothing twice. The operator numbers every voice step, and
+the voice supervisor runs each number once. The run supervisor's tighter
+bounds on its own `status` and `alerts` calls still apply. `begin`, `prime`,
+`drain` and every call outside the timed hold go out once.
 
 Allow one copy of each operation per hold minute, both lanes together, and
 stop at the next. Every copy takes a request from the case's ceiling.
 `callCopies` lists each one with its lane, send time, delay before copying,
-both latencies and the winning path.
+both latencies and the winning path, and with the `ordinal` of a voice step
+or the `machine` of a watch.
 
 The slower send is followed to the same deadline and must be sound too: a
-refusal, a stopped run or a wrong receipt stops the case. Only lateness
-excuses two answers, recorded under `late`. `superseded` is a cost reading
-or heartbeat refused after a newer reading was sent. `aged` is an
-inspection refused because a home's view was over three seconds old.
+refusal, a stopped run or a wrong receipt stops the case. A voice step's
+second answer must equal its first, and a machine's lease must meet the
+machine's own limits. Only lateness excuses two answers, recorded under
+`late`. `superseded` is a cost reading, heartbeat or voice step refused
+after a newer one was sent. `aged` is a protocol inspection refused because
+a home's view was over three seconds old, and for no other reason.
 A copied inspection of a crossing hides how long the first one waited.
 Treat it as a wait of over one second.
+
+The private services repeat their own calls in the same way, once, after one
+second and inside the first deadline. Each home in `used` counts its second
+sends since it started: `hedges` for inputs, `viewHedges` for views,
+`controlHedges` for calls to the directory and the shared graph.
+`topologyCopies` counts the calls repeated inside the graph rounds that home
+took part in. Homes that share a round all count it, so compare each home's
+own figure with its ceiling and use the sum only as an upper bound.
+`directoryCopies` counts the directory's repeated calls to movement owners.
 
 If the requested layout fails during a hold,
 record aggregate population, outdoor, moving, inner and outer counts,

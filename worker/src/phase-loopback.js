@@ -3,7 +3,7 @@
 // Keep three timing receipts in memory so the shutdown probe cannot replace
 // a late inspection or its copy. No response body, credential or per-player data.
 const recent = [];
-const refusal = /^(directory|home|usage|stats|labels|seat|owner|changed)$/;
+const refusal = /^(directory|home|usage|stats|labels|seat|owner|changed|aged)$/;
 async function key(request, nonce) {
   const bytes = new TextEncoder().encode(nonce + ":" + request.headers.get("Authorization"));
   return new Uint8Array(await crypto.subtle.digest("SHA-256", bytes)).join(".");

@@ -282,13 +282,26 @@ test("contract: only the correct private key can operate its assigned lane", asy
   assert.equal(await request(operator, "tick", protocol, { machines: 8, ordinal: 1 }), 503);
   for (const ordinal of [0, -1, 1.5, undefined])
     assert.equal(await request(operator, "tick", protocol, { machines: 2, ordinal }), 503);
+  // A voice step needs its number too. Without one the supervisor could not tell a copy from a new step.
+  const steps = [];
+  env.M_CONTROL = env.P_CONTROL;
+  env.BROWSERS = { step(...args) { steps.push(args); return { until: 1, result: true }; } };
+  const voice = async (key, data) => (await controls.fetch(new Request("https://private.invalid/media", { method: "POST",
+    headers: { authorization: "Bearer " + key, "content-type": "application/json" },
+    body: JSON.stringify({ run: media, op: "audio", data }) }), env)).status;
+  assert.equal(await voice(reader, { action: "renew", ordinal: 1 }), 404);
+  for (const ordinal of [0, -1, 1.5, undefined]) assert.equal(await voice(operator, { action: "renew", ordinal }), 503);
+  assert.equal(await voice(operator, { action: "replay", ordinal: 1 }), 503);
+  assert.deepEqual(steps, []);
+  assert.equal(await voice(operator, { action: "renew", config: { lagMs: 2 }, ordinal: 1 }), 200);
+  assert.deepEqual(steps, [[media, "renew", { lagMs: 2 }, 1]]);
   assert.equal(await request(operator, "tick", protocol, { machines: 2, ordinal: 1 }), 200);
   assert.deepEqual(ticks, [[0, 1], [1, 1]]);
   const homes = Array.from({ length: 32 }, (_, i) => ({ home: i + 1, seats: i < 2 ? 1 : 0 }));
-  let renewalReason = "network";
-  env.MOVE = { command: ({ op }) => op === "socketCounts" ? { ok: true, homes, total: 2 } :
+  let renewalReason = "network", directoryCopies = 6, total = 2;
+  env.MOVE = { command: ({ op }) => op === "socketCounts" ? { ok: true, homes, total } :
     { ok: true, owners: [{ active: 2 }], balancing: { repairs: 0 },
-      health: { since: 5, commands: 3, slowest: 7, schedule: 0, effects: 0, alarms: 0,
+      health: { since: 5, commands: 3, slowest: 7, schedule: 0, effects: 0, alarms: 0, copies: directoryCopies,
         caught: 2, renewal: { at: 19, step: "extend", reason: renewalReason, remote: false, retryable: true, raw: "private" } } } };
   env.P_GUARD = { getByName: () => ({ alerts: () => ({}) }) };
   const gauges = { since: 22, confirm: 5700, confirmSlow: 1, confirmLast: 5300, confirmAt: 9050, confirmPending: 1100,
@@ -297,10 +310,10 @@ test("contract: only the correct private key can operate its assigned lane", asy
   const inbound = { fixtureView: 10, renew: 3, outsideEvents: 1, duelPose: 2, duelDelivery: 1,
     hubFrame: 0, hubProp: 0, reportIslandCpu: 0, inspectWatch: 0, rpc: 18, propsUpdate: 0,
     fixtureCounts: 0, stopFixtures: 0, fetch: 2, alarm: 1, messages: 92, closes: 0, errors: 0 };
-  let exhausted, early = 1, broken = false, missing = false, uncounted = false, unviewed = false, blind = false;
+  let exhausted, early = 1, broken = false, missing = false, uncounted = false, unviewed = false, blind = false, age = 0, changed = {};
   env.ROOMS = { getByName: name => ({ fixtureView(run) {
     const owner = Number(name.split(":")[1]);
-    return { run, owner, at: Date.now(), partitioned: !broken, inspected: false, transitionMs: 7,
+    return { run, owner, at: Date.now() - (owner === 1 ? age : 0), partitioned: !broken, inspected: false, transitionMs: 7,
       inbound: { ...inbound, extra: "private" },
       gauges: { ...gauges, extra: "private" }, outbound: { ...outbound, extra: "private" },
       callbacks: blind ? undefined : { motionReady: owner - 1, propsFrame: 2 - owner, extra: "private" },
@@ -310,6 +323,7 @@ test("contract: only the correct private key can operate its assigned lane", asy
       movement: { refused: { count: 1, recent: [], first: { op: "renew", code: "recover", recover: false, at: 19, id: "private" } } },
       exhausted, motion: { failures: 1, tracked: 1, notified: 1, served: 4, since: 20 + owner,
         inputHedges: uncounted ? undefined : owner, viewHedges: unviewed ? undefined : owner + 2,
+        controlHedges: owner + 4, topologyCopies: 9 - owner, ...changed,
         firstStage: "input", firstReason: "timeout", firstAt: owner === early ? 30 : 40, failureStage: owner === 1 ? "renew" : "view" },
       rows: [{ slot: owner - 1, outside: owner === 1, lab: owner === 2, visits: owner, body: true,
         movementOwner: owner === 1 ? 1 : null, poses: 4 + owner }] };
@@ -330,11 +344,12 @@ test("contract: only the correct private key can operate its assigned lane", asy
   assert.equal(counters.directoryCaught, 2);
   assert.deepEqual(counters.renewal, { at: 19, step: "extend", reason: "network", remote: false, retryable: true });
   assert.deepEqual([counters.notified, counters.served, counters.poses, counters.homeStarted, counters.directoryStarted,
-    counters.directorySlowest, counters.directoryFaults], [2, 8, 11, 22, 5, 7, 0]);
+    counters.directorySlowest, counters.directoryCopies, counters.directoryFaults], [2, 8, 11, 22, 5, 7, 6, 0]);
   // regression: series 19's copied inputs were answered in time and counted nowhere in the record.
   // A copied view read is counted apart: it leaves no durable receipt to check it against.
-  assert.deepEqual(counters.used, [{ home: 1, batches: 21, picks: 41, hedges: 1, viewHedges: 3, motionReady: 0, propsFrame: 1, inbound, gauges, outbound, owners: [1] },
-    { home: 2, batches: 22, picks: 42, hedges: 2, viewHedges: 4, motionReady: 1, propsFrame: 0, inbound, gauges, outbound, owners: [] }]);
+  assert.deepEqual(counters.used, [{ home: 1, batches: 21, picks: 41, hedges: 1, viewHedges: 3, controlHedges: 5, topologyCopies: 8,
+    motionReady: 0, propsFrame: 1, inbound, gauges, outbound, owners: [1] },
+  { home: 2, batches: 22, picks: 42, hedges: 2, viewHedges: 4, controlHedges: 6, topologyCopies: 7, motionReady: 1, propsFrame: 0, inbound, gauges, outbound, owners: [] }]);
   assert.deepEqual([counters.hedges, counters.viewHedges], [3, 7]);
   exhausted = "picks";
   assert.equal((await (await inspect()).json()).result.counters.stage, "picks");
@@ -365,6 +380,26 @@ test("contract: only the correct private key can operate its assigned lane", asy
   const unread = await inspect();
   assert.deepEqual([unread.status, unread.headers.get("x-refusal")], [503, "stats"]);
   unviewed = false;
+  for (const key of ["controlHedges", "topologyCopies"]) {
+    changed = { [key]: undefined };
+    assert.equal((await inspect()).headers.get("x-refusal"), "stats");
+  }
+  changed = {};
+  directoryCopies = undefined;
+  assert.equal((await inspect()).headers.get("x-refusal"), "directory");
+  directoryCopies = 6;
+  // Age is named only when it is the one thing wrong. The operator may excuse a late answer for it.
+  age = 3500;
+  assert.equal((await inspect()).headers.get("x-refusal"), "aged");
+  missing = true;
+  assert.equal((await inspect()).headers.get("x-refusal"), "usage");
+  missing = false;
+  total = 3;
+  assert.equal((await inspect()).headers.get("x-refusal"), "changed");
+  total = 2;
+  age = -3500;
+  assert.equal((await inspect()).headers.get("x-refusal"), "home");
+  age = 0;
   blind = true;
   const absent = await inspect();
   assert.deepEqual([absent.status, absent.headers.get("x-refusal")], [503, "stats"]);
@@ -431,8 +466,8 @@ test("rule: live observations require paired guards, a reviewed ledger and measu
   const outbound = { propsReads: 32, propsSends: 1 };
   const observed = { players: 16, homes: 1, owners: 1, outside: 16, moving: 16, inner: 14, outer: 2,
     inspect: false, duplicates: 0, excess: 0, failures: 0, hedges: 2, viewHedges: 1, repairs: 0, assigned: 16, tracked: 16, stage: "none",
-    used: [{ home: 1, batches: 10, picks: 20, hedges: 2, viewHedges: 1, motionReady: 0, propsFrame: 0, gauges, outbound, owners: [1] }],
-    notified: 16, served: 0, poses: 16, homeStarted: 1, directoryStarted: 1, directorySlowest: 0, directoryFaults: 0 };
+    used: [{ home: 1, batches: 10, picks: 20, hedges: 2, viewHedges: 1, controlHedges: 0, topologyCopies: 0, motionReady: 0, propsFrame: 0, gauges, outbound, owners: [1] }],
+    notified: 16, served: 0, poses: 16, homeStarted: 1, directoryStarted: 1, directorySlowest: 0, directoryCopies: 0, directoryFaults: 0 };
   const inventory = { sessions: 6, tracks: 8, unknown: 0 };
   const side = (run, counters) => ({ run, at: now, counters,
     state: { plan: { run }, reason: null, heartbeatUntil: now + 1000, actual: { micros: 1 },
@@ -525,7 +560,7 @@ test("rule: live observations require paired guards, a reviewed ledger and measu
   const saved = observed.used;
   for (const bad of [undefined, [], [{ home: 1, batches: -1, picks: 20 }], [{ home: 1, batches: 2 }],
     ...[{ hedges: undefined }, { owners: undefined }, { owners: [65] }, { hedges: 1 }, { viewHedges: undefined },
-      { viewHedges: 2 }, { motionReady: undefined }, { propsFrame: -1 },
+      { viewHedges: 2 }, { controlHedges: undefined }, { topologyCopies: undefined }, { motionReady: undefined }, { propsFrame: -1 },
       { gauges: { ...gauges, confirmLast: -1 } }, { outbound: {} }].map(change => [{ ...saved[0], ...change }])]) {
     observed.used = bad;
     await assert.rejects(sample(), /motion usage/);
@@ -541,6 +576,9 @@ test("rule: live observations require paired guards, a reviewed ledger and measu
   delete observed.viewHedges;
   await assert.rejects(sample(), /live counters/);
   observed.viewHedges = 1;
+  delete observed.directoryCopies;
+  await assert.rejects(sample(), /live counters/);
+  observed.directoryCopies = 0;
   walking = true;
   assert.deepEqual(report.readings.map(r => r.observed), [{ upgrades: 16, received: 12 },
     { mediaBytes: 654 }, { workerRequests: 8 }]);
@@ -765,7 +803,7 @@ test("regression: a timed out protocol read keeps one timing receipt without sup
   await assert.rejects(link.p.inspect(), /client timeout/);
   // The first local lookup can beat the late response. Keep the key alive.
   assert.equal(await link.inspectionReceipt(), null);
-  finish(new Response(null, { status: 503, headers: { "x-refusal": "home",
+  finish(new Response(null, { status: 503, headers: { "x-refusal": "aged",
     "x-inspection-timing": "[100,6100,503,[[2,110,120,6090,5900,42,1500,5100,6000]]]" } }));
   await Promise.all([delivery, observer]);
   const read = (nonce, token) => bridge.fetch(new Request("http://127.0.0.1:1024/inspection", {
@@ -773,7 +811,7 @@ test("regression: a timed out protocol read keeps one timing receipt without sup
   }), env, ctx);
   assert.equal((await read("a".repeat(36), reader)).status, 404);
   assert.equal((await read(key, "wrong")).status, 404);
-  assert.deepEqual(await link.inspectionReceipt(), { start: 100, end: 6100, status: 503, refusal: "home",
+  assert.deepEqual(await link.inspectionReceipt(), { start: 100, end: 6100, status: 503, refusal: "aged",
     homes: [{ home: 2, sent: 110, at: 120, received: 6090, confirm: 5900, gap: 42, confirmPending: 1500, confirmLast: 5100, confirmAt: 6000 }] });
   assert.equal(await link.inspectionReceipt(), null);
   assert.equal((await read(key, reader)).status, 404);
@@ -803,8 +841,10 @@ async function operator(t) {
   }));
   const state = { plan: { run: protocol }, reason: null, phase: "hold" };
   const guard = { run: protocol, attempts: 0, cleanupPending: false };
+  const step = result => ({ until: 30000, result });
   const good = { status: state, heartbeat: state, observe: true, alerts: { ...guard, run: media },
-    inspect: { run: protocol, state, guard } };
+    inspect: { run: protocol, state, guard }, get watch() { return { until: Date.now() + 14000 }; },
+    renew: step(true), sample: step({ matching: 2 }), rotate: step(1), quiet: step(0) };
   return { sends, good, tick: ms => t.mock.timers.tick(ms), settle: () => new Promise(resolve => setImmediate(resolve)),
     open(minutes = 1) {
       const link = connect({ port: 1024, protocol, media, reader: "r".repeat(43), operator: "o".repeat(43), machines: ["m".repeat(43)] });
@@ -814,32 +854,58 @@ async function operator(t) {
         alerts: () => link.m.guard.alerts(media),
         inspect: () => link.p.inspect(),
         observe: (at = 9000) => link.p.controller.observe({ run: protocol, at }),
-        heartbeat: (at = 9000) => link.p.controller.command(protocol, "heartbeat", { at })
+        heartbeat: (at = 9000) => link.p.controller.command(protocol, "heartbeat", { at }),
+        watch: () => link.clients[0].watch(),
+        renew: () => link.m.browser.step(media, "renew", { lagMs: 1 }),
+        sample: () => link.m.browser.step(media, "sample"),
+        rotate: () => link.m.browser.step(media, "rotate"),
+        quiet: () => link.m.browser.step(media, "quiet")
       } };
     } };
 }
+
+// How long the operator waits for each kind of call, and what its record says about where it went.
+const voiced = ["renew", "sample", "rotate", "quiet"];
+const span = op => voiced.includes(op) ? 9500 : op === "watch" ? 2000 : 3500;
+const pause = op => op === "renew" ? 2000 : 1000;
+const send = (request, op, reply) => op === "watch" ? request.reply(reply) : request.answer(reply);
 
 test("regression: series 40's stalled heartbeat, and any other repeatable call in the hold, is answered by one identical copy", async t => {
   const { open, sends, good, tick } = await operator(t), { link, asks, calls } = open();
   for (const op of Object.keys(calls)) {
     const sent = Date.now(), before = link.requests(), answer = calls[op]();
-    tick(999);
+    tick(pause(op) - 1);
     assert.equal(sends.length, 1);
     tick(1);
     const [first, copy] = sends.splice(0);
-    assert.equal(copy.body, first.body);
+    assert.deepEqual([copy.url, copy.body], [first.url, first.body]);
     // Each inspection keeps its own timing receipt.
     assert.ok(op === "inspect" ? first.key && copy.key && copy.key !== first.key : !first.key && !copy.key);
     tick(120);
-    copy.answer(good[op]);
+    send(copy, op, good[op]);
     assert.deepEqual(await answer, good[op]);
-    tick(2380);
+    tick(span(op) - pause(op) - 120);
     await asks.finish();
-    assert.deepEqual(asks.copies.at(-1), { op, lane: op === "alerts" ? "media" : "protocol",
-      sent, copyAfter: 1000, originalMs: null, copyMs: 120, winner: "copy" });
+    const ordinal = voiced.indexOf(op) + 1;
+    assert.deepEqual(asks.copies.at(-1), { op, lane: ordinal || op === "alerts" || op === "watch" ? "media" : "protocol",
+      ...(ordinal && { ordinal }), ...(op === "watch" && { machine: 0 }),
+      sent, copyAfter: pause(op), originalMs: null, copyMs: 120, winner: "copy" });
+    if (ordinal) assert.equal(JSON.parse(first.body).data.ordinal, ordinal);
     assert.equal(link.requests() - before, 2);
   }
-  assert.equal(asks.copies.length, 5);
+  assert.equal(asks.copies.length, 10);
+  // Both sends unanswered end each call where its one send always did.
+  for (const op of ["watch", "renew"]) {
+    const { asks, calls } = open(), answer = calls[op]();
+    let done = false;
+    answer.catch(() => { done = true; });
+    tick(span(op) - 1);
+    await new Promise(resolve => setImmediate(resolve));
+    assert.deepEqual([done, sends.splice(0).length], [false, 2]);
+    tick(1);
+    await assert.rejects(answer, new RegExp("No reply " + op));
+    assert.equal(asks.copies.length, 1);
+  }
 });
 
 test("rule: a copied operator call keeps its deadline, its ceiling and any refusal, and never outlasts the hold", async t => {
@@ -855,6 +921,14 @@ test("rule: a copied operator call keeps its deadline, its ceiling and any refus
     sends.pop().answer("slow");
     assert.equal(await answer, "slow");
     asks.open(2);
+  }
+  // A step that starts, primes or ends the calls is asked once even in the hold.
+  for (const action of ["begin", "prime", "drain"]) {
+    answer = link.m.browser.step(media, action);
+    tick(9000);
+    assert.equal(sends.length, 1);
+    sends.pop().answer(action);
+    assert.equal(await answer, action);
   }
   // Two silent sends still end 3.5 seconds after the first, and both leave a receipt to collect.
   answer = calls.inspect();
@@ -916,10 +990,10 @@ test("rule: a copied operator call keeps its deadline, its ceiling and any refus
 
 test("rule: the slower of two operator answers stops the hold unless lateness alone explains it", async t => {
   const { open, sends, good, tick, settle } = await operator(t);
-  const refused = (label, age) => r => r.reply(null, 503, { "x-refusal": label,
-    "x-inspection-timing": JSON.stringify([10000, 13200, 503, [[1, 10010, 13100, 13110], [2, 10010, age && 13200 - age, 13190]]]) });
+  const refused = label => r => r.reply(null, 503, { "x-refusal": label });
   const stopped = { ...good.status, reason: "generator-lost", phase: "stopped" };
-  // The operation, its slower answer, the code kept for it, and whether a newer reading is on its way.
+  const lease = ms => r => r.reply({ until: Date.now() + ms });
+  // The operation, its slower answer, the code kept for it, and whether a newer reading or step is on its way.
   for (const [op, late, code, newer] of [
     ["observe", r => r.answer(true)],
     ["observe", r => r.answer(false), "superseded", true],
@@ -933,19 +1007,37 @@ test("rule: the slower of two operator answers stops the hold unless lateness al
     ["alerts", r => r.answer({ ...good.alerts, attempts: 1 }), null],
     ["inspect", r => r.answer({ ...good.inspect, state: stopped }), null],
     ["inspect", r => r.answer(good.inspect, media), null],
-    ["inspect", refused("home", 3001), "aged"],
-    ["inspect", refused("home", 3000), null],
-    ["inspect", refused("home", null), null],
-    ["inspect", refused("owner", 3001), null]
+    ["inspect", refused("aged"), "aged"],
+    ["inspect", refused("home"), null],
+    ["inspect", r => r.reply(null, 502, { "x-refusal": "aged" }), null],
+    ["heartbeat", refused("aged"), null, true],
+    ["alerts", refused("aged"), null],
+    // The machine's own rule: not over and at most thirty seconds ahead.
+    ["watch", lease(1)],
+    ["watch", lease(30000)],
+    ["watch", lease(0), null],
+    ["watch", lease(30001), null],
+    ["watch", lease(1.5), null],
+    ["watch", r => r.reply(null, 404), null],
+    ["watch", r => r.reply({}), null],
+    ["renew", r => r.answer(good.renew)],
+    ["renew", r => r.answer({ ordinal: 1, stale: true }), "superseded", true],
+    ["renew", r => r.answer({ ordinal: 1, stale: true }), null],
+    ["renew", r => r.answer({ ordinal: 2, stale: true }), null, true],
+    ["renew", r => r.answer({ ordinal: 1, stale: true, failure: "missing" }), null, true],
+    ["renew", r => r.answer(null), null],
+    ["renew", r => r.reply(null, 503), null],
+    ["sample", r => r.answer({ ...good.sample, result: { matching: 1 } }), null],
+    ["sample", r => r.answer({ failure: "missing" }), null]
   ]) {
     const { asks, calls } = open(), answer = calls[op]();
-    tick(1000);
-    sends.pop().answer(good[op]);
+    tick(pause(op));
+    send(sends.pop(), op, good[op]);
     await answer;
     const original = sends.pop();
     if (newer) {
-      const next = calls.observe(11000);
-      sends.pop().answer(true);
+      const step = voiced.includes(op), next = step ? calls.rotate() : calls.observe(11000);
+      sends.pop().answer(step ? good.rotate : true);
       await next;
     }
     late(original);
@@ -957,13 +1049,33 @@ test("rule: the slower of two operator answers stops the hold unless lateness al
       continue;
     }
     // The next such call reports it, and so does the end of the hold. Cleanup can still ask.
-    await assert.rejects(calls.status(), /Unsound late reply|failed|Unexpected/);
-    await assert.rejects(asks.finish(), /Unsound late reply|failed|Unexpected/);
+    await assert.rejects(calls.status(), /Unsound late reply|failed|Unexpected|denied/);
+    await assert.rejects(asks.finish(), /Unsound late reply|failed|Unexpected|denied/);
     assert.equal(sends.length, 0);
     asks.close();
     const cleanup = calls.status();
     sends.pop().answer("cleanup");
     assert.equal(await cleanup, "cleanup");
+  }
+  // The media lane reads no homes, so their age cannot excuse it.
+  const other = open(), read = other.link.m.inspect();
+  tick(1000);
+  sends.pop().answer(good.inspect);
+  await read;
+  refused("aged")(sends.pop());
+  await assert.rejects(other.asks.finish(), /503 aged/);
+  // A machine's lease never reaches past its claim.
+  const { link, asks, calls } = open(2), claim = link.clients[0].claim(), deadline = Date.now() + 9000;
+  sends.pop().reply({ deadline });
+  await claim;
+  for (const until of [deadline, deadline + 1]) {
+    const answer = calls.watch();
+    tick(1000);
+    sends.pop().reply({ until: deadline });
+    await answer;
+    sends.pop().reply({ until });
+    if (until === deadline) await asks.finish();
+    else await assert.rejects(asks.finish(), /Unsound late reply watch/);
   }
 });
 

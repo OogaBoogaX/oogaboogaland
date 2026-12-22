@@ -3,7 +3,7 @@
 import { readFileSync } from "node:fs";
 import { createHash, randomUUID } from "node:crypto";
 import { setTimeout as wait } from "node:timers/promises";
-import { browsersReady, localMachineClient, runMachine } from "./campaign-browser.mjs";
+import { browsersReady, leased, localMachineClient, runMachine } from "./campaign-browser.mjs";
 
 const valid = x => Number.isSafeInteger(x) && x >= 0;
 const gaugeKeys = ["since", "confirm", "confirmSlow", "confirmLast", "confirmAt", "confirmPending", "gap", "gapSlow", "gapLast", "gapAt",
@@ -12,11 +12,19 @@ const check = (ok, reason) => { if (!ok) throw new Error(reason); };
 const credential = x => typeof x === "string" && /^[A-Za-z0-9_-]{43}$/.test(x);
 const id = x => typeof x === "string" && /^[a-f0-9]{32}$/.test(x);
 const read = new Set(["status", "alerts", "inspect", "result", "verify", "admission", "finalTimings"]);
+const refusals = /^(directory|home|usage|stats|labels|seat|owner|changed|aged)$/;
+// How long each kind of call may take. A machine's keep-alive must leave its browsers' lease time to spare.
+const bound = op => op === "audio" ? 9500 : op === "watch" ? 2000 : 3500;
+// When to ask again. The calls inside a voice renewal are themselves repeated after one second, so the
+// operator gives it two. Neither one of those nor sixteen slow voices then costs a second copy.
+const pause = kind => kind === "renew" ? 2000 : 1000;
 // Asked twice, none of these acts twice. The controller answers a repeated cost reading, and a repeated
-// heartbeat for that reading, as it did the first time.
-const repeatable = new Set(["status", "alerts", "inspect", "observe", "heartbeat"]);
+// heartbeat for that reading, as it did the first time. The voice supervisor runs each numbered step once.
+const repeatable = new Set(["status", "alerts", "inspect", "observe", "heartbeat", "watch",
+  "renew", "sample", "rotate", "quiet"]);
 // What a run in its hold answers. The case's own gates judge the first answer, this only the slower one.
-function sound(run, op, reply) {
+function sound(run, op, reply, data) {
+  if (op === "watch") return leased(reply?.until, data.deadline);
   if (op === "observe") return reply === true;
   if (op === "alerts") return reply?.run === run && reply.attempts === 0 && reply.cleanupPending === false;
   if (op === "inspect") return reply?.run === run && sound(run, "status", reply.state) && sound(run, "alerts", reply.guard);
@@ -73,11 +81,18 @@ export function connect({ port, protocol, media, reader, operator, machines }) {
   const requests = requestBudget();
   const clients = machines.map((token, i) => {
     const client = localMachineClient(port, media, i, token);
-    const call = key => async () => {
+    let deadline = Infinity;
+    const call = key => async signal => {
       requests.take(key === "closed");
-      return client[key]();
+      return client[key](signal);
     };
-    return { ...client, claim: call("claim"), probe: call("probe"), watch: call("watch"), closed: call("closed"),
+    return { ...client, probe: call("probe"), closed: call("closed"),
+      async claim() {
+        const claim = await call("claim")();
+        deadline = claim?.deadline;
+        return claim;
+      },
+      watch: () => ask(media, "watch", { machine: i, deadline }, call("watch")),
       tunnel(slot, socket, key, stop, step) {
         try { requests.take(); } catch { socket.destroy(); stop(); return; }
         client.tunnel(slot, socket, key, stop, step);
@@ -111,7 +126,7 @@ export function connect({ port, protocol, media, reader, operator, machines }) {
     });
     check(new Set(homes.map(r => r.home)).size === homes.length, "Duplicate inspection timing");
     const label = response.headers.get("x-refusal") || "";
-    const refusal = /^(directory|home|usage|stats|labels|seat|owner|changed)$/.test(label) ? label : null;
+    const refusal = refusals.test(label) ? label : null;
     return { start, end, status, refusal, homes };
   }
   async function invoke(run, op, data, nonce, signal, sent = Date.now()) {
@@ -125,27 +140,28 @@ export function connect({ port, protocol, media, reader, operator, machines }) {
       // A read carries the time it was sent. The private service waits for its own
       // clock to reach it, so a reply is never stamped before the question.
       body: JSON.stringify(read.has(op) ? { run, op, data, sent } : { run, op, data }),
-      signal: signal ?? AbortSignal.timeout(op === "audio" ? 9500 : 3500) });
+      signal: signal ?? AbortSignal.timeout(bound(op)) });
     // Print only a label from the private service's fixed table.
     const refusal = response.headers.get("x-refusal") || "";
     if (!response.ok) {
       const error = new Error("Private operation failed " + op + " (" + response.status +
-        (/^(directory|home|usage|stats|labels|seat|owner|changed)$/.test(refusal) ? " " + refusal : "") + ")");
-      // Staging refuses a home's view over three seconds old. Its receipt shows when each view was taken.
-      const [, end, , rows] = JSON.parse(response.headers.get("x-inspection-timing") || "[]");
-      error.aged = refusal === "home" && rows?.some(row => row[2] && end - row[2] > 3000);
+        (refusals.test(refusal) ? " " + refusal : "") + ")");
+      // Staging refuses a home's view over three seconds old, and names it so only when nothing else is wrong.
+      // The same label on any other reply explains nothing.
+      error.aged = run === protocol && op === "inspect" && response.status === 503 && refusal === "aged";
       throw error;
     }
     const reply = await response.json();
     check(reply.run === run && reply.op === op && Object.hasOwn(reply, "result"), "Unexpected operation receipt");
     return reply.result;
   }
-  // During the timed hold only, send a repeatable call unanswered after one second once more, unchanged and
-  // inside the first send's 3.5 seconds. The first answer decides. Follow the slower send to that deadline.
-  // It must be sound too, with two exceptions that only lateness causes: a cost reading or heartbeat refused
-  // once a newer reading is on its way, and a home's view refused for its age. Anything else stops the case.
+  // During the timed hold only, send a repeatable call still unanswered after its pause once more, unchanged
+  // and inside the first send's limit. The first answer decides. Follow the slower send to that deadline.
+  // It must be sound too, a voice step's the same as the first, with two exceptions that only lateness causes:
+  // a cost reading, heartbeat or voice step overtaken by a newer one, and a home's view refused for its age.
+  // Anything else stops the case.
   const copies = [], followed = [], newest = {};
-  let minutes = 0, broken;
+  let minutes = 0, steps = 0, broken;
   const asks = {
     copies,
     // The hold's length in minutes is also the most copies of one operation, over both lanes.
@@ -156,25 +172,30 @@ export function connect({ port, protocol, media, reader, operator, machines }) {
       if (broken) throw broken;
     }
   };
-  function ask(run, op, data, key) {
+  function ask(run, op, data, call = (signal, sent) => invoke(run, op, data, undefined, signal, sent)) {
+    const { ordinal, machine } = data || {}, kind = op === "audio" ? data.action : op, span = bound(op), wait = pause(kind);
     if (op === "observe") newest[run] = data.at;
-    if (!minutes || !repeatable.has(op)) return invoke(run, op, data, key?.());
+    if (!minutes || !repeatable.has(kind)) return call();
     if (broken) return Promise.reject(broken);
     const sent = Date.now(), stop = new AbortController();
-    const row = { op, lane: run === protocol ? "protocol" : "media", sent, copyAfter: null,
-      originalMs: null, copyMs: null, winner: null };
+    const row = { op: kind, lane: run === protocol ? "protocol" : "media", ...(op === "audio" ? { ordinal } : {}),
+      ...(op === "watch" ? { machine } : {}), sent, copyAfter: null, originalMs: null, copyMs: null, winner: null };
     return new Promise((resolve, reject) => {
-      let waiting = 0, ended, second = setTimeout(copy, 1000);
-      const expire = () => stop.abort(new Error("No reply " + op));
-      const limit = setTimeout(expire, 3500);
+      let waiting = 0, first, ended, second = setTimeout(copy, wait);
+      const expire = () => stop.abort(new Error("No reply " + kind));
+      const limit = setTimeout(expire, span);
+      const agrees = reply => op === "audio" ? JSON.stringify(reply) === first : sound(run, op, reply, data);
+      const overtaken = reply => op === "audio" ?
+        steps > ordinal && JSON.stringify(reply) === JSON.stringify({ ordinal, stale: true }) :
+        data?.at < newest[run] && reply === (op === "observe" ? false : null);
       async function send(way) {
         const at = Date.now();
         let reply, error;
         waiting++;
-        try { reply = await invoke(run, op, data, key?.(), stop.signal, sent); }
+        try { reply = await call(stop.signal, sent); }
         catch (e) { error = e; }
         // A late timer cannot admit a late answer.
-        if (Date.now() - sent >= 3500) expire();
+        if (Date.now() - sent >= span) expire();
         const { aborted, reason } = stop.signal;
         if (!error && !aborted) row[way + "Ms"] = Date.now() - at;
         if (!row.winner) {
@@ -183,12 +204,13 @@ export function connect({ port, protocol, media, reader, operator, machines }) {
             stop.abort();
           } else {
             row.winner = way;
+            if (op === "audio") first = JSON.stringify(reply);
             resolve(reply);
           }
-        } else if (!aborted && (error || !sound(run, op, reply))) {
+        } else if (!aborted && (error || !agrees(reply))) {
           if (error?.aged) row.late = "aged";
-          else if (!error && data?.at < newest[run] && reply === (op === "observe" ? false : null)) row.late = "superseded";
-          else broken = error || new Error("Unsound late reply " + op);
+          else if (!error && overtaken(reply)) row.late = "superseded";
+          else broken = error || new Error("Unsound late reply " + kind);
         }
         clearTimeout(second);
         if (--waiting) return;
@@ -197,9 +219,9 @@ export function connect({ port, protocol, media, reader, operator, machines }) {
       }
       function copy() {
         const elapsed = Date.now() - sent;
-        if (!minutes || elapsed >= 3500) return;
-        if (elapsed < 1000) { second = setTimeout(copy, 1000 - elapsed); return; }
-        if (copies.filter(c => c.op === op).length >= minutes) return stop.abort(new Error("Copy ceiling " + op));
+        if (!minutes || elapsed >= span) return;
+        if (elapsed < wait) { second = setTimeout(copy, wait - elapsed); return; }
+        if (copies.filter(c => c.op === kind).length >= minutes) return stop.abort(new Error("Copy ceiling " + kind));
         row.copyAfter = elapsed;
         copies.push(row);
         followed.push(new Promise(done => { ended = done; }));
@@ -219,11 +241,11 @@ export function connect({ port, protocol, media, reader, operator, machines }) {
       async inspect() {
         if (run !== protocol) return command(run, "inspect");
         const nonces = [];
-        const key = () => {
+        const call = (signal, sent) => {
           nonces.push(randomUUID());
-          return nonces.at(-1);
+          return invoke(run, "inspect", undefined, nonces.at(-1), signal, sent);
         };
-        try { return await ask(run, "inspect", undefined, key); }
+        try { return await ask(run, "inspect", undefined, call); }
         catch (error) { if (!failed.length) failed = nonces; throw error; }
       },
       async admission(machines, challenge) {
@@ -259,7 +281,7 @@ export function connect({ port, protocol, media, reader, operator, machines }) {
   };
   m.browser = { step: (run, action, config) => {
     check(run === media, "Media scope");
-    return invoke(run, "audio", { action, config });
+    return ask(run, "audio", { action, config, ordinal: ++steps });
   } };
   async function probe() {
     const seats = await Promise.all(clients.map(c => c.probe()));
@@ -493,13 +515,14 @@ export function liveHost(link, input, review, warn, browsers) {
       check(p.at >= requested && m.at >= requested && end - start <= 5000 &&
         ["players", "homes", "owners", "outside", "moving", "inner", "outer", "duplicates", "excess",
           "failures", "hedges", "viewHedges", "repairs", "assigned", "tracked", "notified", "served", "poses", "homeStarted", "directoryStarted",
-          "directorySlowest", "directoryFaults"].every(k => valid(a[k])) && typeof a.inspect === "boolean" &&
+          "directorySlowest", "directoryCopies", "directoryFaults"].every(k => valid(a[k])) && typeof a.inspect === "boolean" &&
         (a.failures ? /^(reconcile|renew|topology|input|view|resync|batches|picks|mixed)$/.test(a.stage) : a.stage === "none") &&
         a.inner + a.outer === a.moving && a.moving <= a.outside && a.outside <= a.players &&
         [b.sessions, b.tracks, b.unknown].every(valid), "Missing live counters");
       check(Array.isArray(a.used) && a.used.length === a.homes && a.homes <= 32 &&
         a.used.every(u => valid(u?.home) && u.home >= 1 && u.home <= 32 && valid(u.batches) && valid(u.picks) &&
-          valid(u.hedges) && valid(u.viewHedges) && valid(u.motionReady) && valid(u.propsFrame) &&
+          valid(u.hedges) && valid(u.viewHedges) && valid(u.controlHedges) && valid(u.topologyCopies) &&
+          valid(u.motionReady) && valid(u.propsFrame) &&
           gaugeKeys.every(k => valid(u.gauges?.[k])) && valid(u.outbound?.propsReads) && valid(u.outbound?.propsSends) &&
           Array.isArray(u.owners) && u.owners.length <= 32 && u.owners.every(o => valid(o) && o >= 1 && o <= 64)) &&
         new Set(a.used.map(u => u.home)).size === a.homes &&
