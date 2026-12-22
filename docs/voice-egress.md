@@ -169,6 +169,37 @@ counters, an unexpected signal, a wrong source or a missing signal. No slot
 identity or browser error text is included. The speaker and silence checks
 remain mandatory.
 
+Phase B listeners share the operator's network connection. Each asks Chrome
+for a 1,000 ms `jitterBufferTarget` to keep playing during a brief stall.
+Chrome ignores the target for a stream that the offer does not name. When an
+audio section has no `a=ssrc` line, the page takes the number from the report
+that shows the first payload and applies the completed offer to itself once
+more. The provider sees no second exchange. If the number changes later, the
+reading is invalid.
+Chrome can buffer less, especially at startup. One local trial measured
+635 ms on the fourth reading and another measured 983 ms on the tenth.
+All checks apply from the start. The 200-receiver scenarios and normal
+player audio retain their original settings. These trials cannot establish
+the latency a player hears.
+
+A tone check looks at the last 8,192 samples a page has played. Each sample also
+covers all the time since the one before it, on every track, in quiet intervals
+too. A track whose decoder made up at least 8,192 samples in that time stops the
+run with `concealed`, even if its tone is back. It makes up sound that came too
+late and sound that never came.
+
+Each receipt gives the highest count of concealed samples (`concealed`),
+the highest increase in packets lost (`lost`) and the lowest average wait
+for playout in milliseconds (`buffered`) across all tracks. The first read
+sets the baseline for the two counts. A repeated or missing track, missing
+counters, or a decrease in cumulative concealment, emitted samples or buffer
+delay invalidates the reading. Loss can decrease when a packet arrives late.
+
+Review every increase of nine or more lost packets. Nine 20 ms packets span
+180 ms. The decoder may only report the gap on the next observation. If the
+last reading shows nine or more lost, accept the case only with evidence
+that reordering alone caused that count. Never add another observation.
+
 For a missing marker, the browser checks the expected track in the same
 RTP report used to count bytes. The operator sees `missing-<kind>-<extent>`
 when details are available. For example, `missing-gap-one` means one
@@ -176,10 +207,11 @@ listener missed the tone and its last packet was at least one analyser
 span old (8,192 samples, about 171 ms at 48 kHz). A fresh packet on a
 different track cannot hide that gap.
 
-For a newer packet, `late` means the decoder concealed at least 8,192
-samples on that track since the previous observation. A delayed command
-can reach the browser just as packets resume. Otherwise `recent` describes
-the packet age alone, including when concealment counters are unavailable.
+If no gap is visible, `late` means the decoder concealed at least 8,192
+samples on that track since the previous observation. A packet can arrive
+during the stats read and carry a time just after the report timestamp.
+The concealment count still applies. Otherwise `recent` requires a known,
+nonnegative packet age shorter than one analyser span.
 `track` means the track was absent, ended or muted. `context`
 means the audio context was not running. `unknown` covers unavailable
 details and `mixed` combines different reports. The extent is `one`,

@@ -121,13 +121,42 @@ test("regression: a missing marker fences once and reports only the kind and ext
         reads++;
         if (kinds[slot - 1] === "gone") return null;
         return [{ expected: ids.length, matching: ids.length - missing, missing, missingKind: kinds[slot - 1],
-          received: slot < 2 ? 1 : 2, wrong: 0, unexpected: 0, mutedOrAbsent: 0 }, 100];
+          received: slot < 2 ? 1 : 2, wrong: 0, unexpected: 0, mutedOrAbsent: 0, concealed: 0, lost: 0, buffered: 1000 }, 100];
       } }));
     await joinAll(s, 4);
     await s.change();
     await s.prime();
     await assert.rejects(s.sample());
     assert.deepEqual([fences, reads, s.sampleFailure], [1, 4, code === "rtp" ? code : "missing-" + code]);
+  }
+});
+
+test("regression: sound missed between two samples stops Phase B even when the tone is back", async t => {
+  const plan = { run: "b".repeat(32), players: 4, publishers: 2, machines: 2, deadline: Date.now() + 60000 };
+  let now = Date.now();
+  t.mock.method(Date, "now", () => now);
+  const page = (concealed, lost, buffered) => ({ concealed, lost, buffered });
+  for (const [bad, code] of [[page(8192, 0, 1003), "concealed"], [page(0, 0), null], [page(0, undefined, 1003), null]]) {
+    let fences = 0, since;
+    const s = voiceRun({ ...plan, environment: "crowd-staging", scenario: "phase-b",
+      controller: { command: () => ({ plan, monitor: { samples: 1 }, mediaScenario: "phase-b" }) },
+      inventory: { fence() { fences++; } } });
+    await s.begin((machine, slot) => ({ close() {}, subscribe: () => true, prime: () => true, speak: () => true,
+      observe: ids => [{ expected: ids.length, matching: ids.length, missing: 0, received: slot < 2 ? 1 : 2,
+        wrong: 0, unexpected: 0, mutedOrAbsent: 0, ...since[slot] }, 100] }));
+    await joinAll(s, 4);
+    await s.change();
+    await s.prime();
+    now += 2000;
+    since = [page(0, 0, 1010), page(8191, 2, 1000), page(480, 30, 1003), page(0, 0, 640)];
+    // One figure for the whole run, the worst of its pages.
+    const row = await s.sample();
+    assert.deepEqual([row.concealed, row.lost, row.buffered, row.matching], [8191, 30, 640, 3]);
+    assert.equal(await s.change(true), 0);
+    now += 2000;
+    since[2] = bad;
+    await assert.rejects(s.sample());
+    assert.deepEqual([fences, s.sampleFailure], [1, code]);
   }
 });
 

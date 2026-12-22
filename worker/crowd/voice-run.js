@@ -3,6 +3,9 @@
 const plans = { quiet: [20, 3], social: [80, 12], busy: [120, 25],
   announcement: [1, 1], linked: [100, 30], all: [200, 200] };
 const whole = n => Number.isSafeInteger(n) && n >= 0;
+// The samples one tone check looks at. A listener who missed that much of a
+// track would have failed a check at that moment.
+const span = 8192;
 
 // browser.open receives a one-slot endpoint from #1482 and must implement
 // its fixtureMedia contract, including lease abort, on the isolated host.
@@ -139,7 +142,7 @@ export function voiceRun({ run, scenario, players = 200, machines, deadline, env
       }
       let wrongBand, missingKind;
       const row = { at, receivers: players, publishers, speakers: active.size, rtpBytes: 0, expected: 0, matching: 0,
-        missing: 0, wrong: 0, unexpected: 0, mutedOrAbsent: 0 };
+        missing: 0, wrong: 0, unexpected: 0, mutedOrAbsent: 0, ...(pilot ? { concealed: 0, lost: 0, buffered: Infinity } : {}) };
       await Promise.all(slots.map(async slot => {
         const expected = [...active].filter(n => n !== slot &&
           (scenario !== "linked" || Math.floor(slot % 100 / 5) === Math.floor(n / 5)));
@@ -158,6 +161,12 @@ export function voiceRun({ run, scenario, players = 200, machines, deadline, env
           const band = s.wrongBand === "near" || s.wrongBand === "publisher" ? s.wrongBand : "other";
           wrongBand = wrongBand && wrongBand !== band ? "mixed" : band;
         }
+        if (pilot && c.observe) {
+          if (!whole(s.concealed) || !whole(s.lost) || !whole(s.buffered)) return failure();
+          row.concealed = Math.max(row.concealed, s.concealed);
+          row.lost = Math.max(row.lost, s.lost);
+          row.buffered = Math.min(row.buffered, s.buffered);
+        }
         if (pilot && s.missing && s.missingKind !== undefined) {
           const kind = ["gap", "recent", "late", "track", "context"].includes(s.missingKind) ? s.missingKind : "unknown";
           missingKind = missingKind && missingKind !== kind ? "mixed" : kind;
@@ -170,8 +179,8 @@ export function voiceRun({ run, scenario, players = 200, machines, deadline, env
         }
       }));
       last = at;
-      if (row.unexpected || row.wrong || pilot && row.missing) {
-        sampleFailure = row.unexpected ? "unexpected" : row.wrong ? "wrong" : "missing";
+      if (row.unexpected || row.wrong || pilot && (row.missing || row.concealed >= span)) {
+        sampleFailure = row.unexpected ? "unexpected" : row.wrong ? "wrong" : row.missing ? "missing" : "concealed";
         if (sampleFailure === "wrong" && wrongBand) sampleFailure += "-" + wrongBand;
         if (sampleFailure === "missing" && missingKind) {
           const extent = row.missing === 1 ? "one" : row.missing === row.expected ? "all" : "some";
