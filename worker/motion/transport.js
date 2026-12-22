@@ -1,6 +1,7 @@
 // Private staging transport. Only the named service reads movement assignments. No public upgrade.
 // The source and destination get an identical, ordered epoch and a distinct server-generated link grant.
 import { copyOnce } from "../crowd/copy.js";
+import { acceptLink, answer, linkTo, readHome } from "../crowd/link.js";
 import { multiplayerRuntime } from "../src/multiplayer-runtime.js";
 import { DurableObject, WorkerEntrypoint } from "cloudflare:workers";
 import { outsideDestination, outsideSender } from "../src/outside-motion.js";
@@ -16,6 +17,8 @@ function grants(route) {
 }
 
 const active = env => multiplayerRuntime(env) && env.MOTION_STREAMS === "1" && !!env.MOTION;
+// Off unless set. Homes then hold sockets for the calls they repeat (worker/crowd/link.js).
+const linked = env => active(env) && env.MOTION_LINKS === "1";
 const valid = owner => Number.isInteger(owner) && owner >= 1 && owner <= MAX_OWNERS;
 const home = n => valid(n) && n <= 32;
 const name = owner => "motion-" + owner;
@@ -35,6 +38,15 @@ async function record(call) {
 // Only metered shared builds have a deadline from a socket home. Every
 // stage and its optional copy fit inside that same control operation.
 const call = (round, send) => round ? copyOnce(() => record(send()), round.until, round.copied) : record(send());
+// The authority can commit even if delivery needs a new graph.
+// The home consumes only the winning receipt. A matching durable frame
+// confirms the original write even when its reply is still in flight.
+async function receipt(batch, publish) {
+  if (!batch.ok) return refuse("input");
+  const result = await publish(batch);
+  const frameWrites = batch.confirmedPriorWrite && batch.frameWrites === 0 ? 1 : batch.frameWrites;
+  return { ...result, inputBatches: batch.accepted.length ? 1 : 0, frameWrites };
+}
 const current = q => typeof q?.id === "string" && q.id.length === 36 && Number.isSafeInteger(q.until) &&
   q.until > Date.now() && q.until <= Date.now() + 2500;
 
@@ -149,6 +161,7 @@ export class MotionTopology extends DurableObject {
       id: p.id, generation: p.generation, owner: p.owner, home: p.home,
       login: p.login, display: p.display, body: p.body
     }));
+    if (linked(this.env)) result.links = true;
     this.#current = result;
     return result;
   }
@@ -192,13 +205,17 @@ export class MotionControl extends WorkerEntrypoint {
   async input(owner, epoch, moves) {
     if (!active(this.env) || !valid(owner) || !this.env.MOVEMENT_CONTROL) return refuse("disabled");
     const batch = await record(this.env.MOVEMENT_CONTROL.input(owner, moves, true));
-    if (!batch.ok) return refuse("input");
-    const result = await record(peer(this.env, owner).publish(epoch, batch));
-    // The authority can commit even if delivery needs a new graph.
-    // The home consumes only the winning receipt. A matching durable frame
-    // confirms the original write even when its reply is still in flight.
-    const frameWrites = batch.confirmedPriorWrite && batch.frameWrites === 0 ? 1 : batch.frameWrites;
-    return { ...result, inputBatches: batch.accepted.length ? 1 : 0, frameWrites };
+    return receipt(batch, () => record(peer(this.env, owner).publish(epoch, batch)));
+  }
+
+  // A home's link to one node, or to the directory for its revision checks (owner 0). This entrypoint
+  // has no public route: only a home's private binding reaches it.
+  fetch(request) {
+    const owner = Number(request.headers.get("x-owner"));
+    if (!linked(this.env) || !home(Number(request.headers.get("x-home"))) ||
+        request.headers.get("Upgrade")?.toLowerCase() !== "websocket") return no();
+    if (owner === 0) return this.env.MOVEMENT_CONTROL.fetch(request);
+    return valid(owner) ? peer(this.env, owner).fetch(request) : no();
   }
 
   async pick(epoch, key, position) {
@@ -232,12 +249,8 @@ export class MotionControl extends WorkerEntrypoint {
       if (!groups.has(key.owner)) groups.set(key.owner, []);
       groups.get(key.owner).push(item);
     }
-    const r = await record(this.env.MOVEMENT_CONTROL.command({ op: "revision" }));
-    if (!r.ok || !Number.isSafeInteger(r.revision) || r.revision < 1) return refuse("directory");
-    const parts = await Promise.all([...groups].map(([owner, group]) =>
-      record(peer(this.env, owner).pickMany(epoch, group, r.revision))));
-    const failed = parts.find(p => !p.ok);
-    return failed || { ok: true, views: parts.flatMap(p => p.views) };
+    return readHome(() => record(this.env.MOVEMENT_CONTROL.command({ op: "revision" })), groups,
+      (owner, group, revision) => record(peer(this.env, owner).pickMany(epoch, group, revision)));
   }
 
   stats(owner) {
@@ -259,6 +272,8 @@ export class MotionNode extends DurableObject {
   #published = new Map();
   #received = 0;
   #messages = 0;
+  // This node's own link to its owner, open only while a home is linked here.
+  #authority;
 
   // Never call back to the homes. Even a notification that returns immediately
   // can lend its request depth to overlapping RPCs from the receiving Room.
@@ -393,7 +408,35 @@ export class MotionNode extends DurableObject {
     await this.ctx.storage.delete("plan");
   }
 
+  // Linked calls from homes. This node asks the owner itself and publishes only what the owner
+  // accepted, so a home can no more supply an accepted pose here than it can by RPC.
+  webSocketMessage(ws, data) {
+    if (!linked(this.env)) return ws.close(1000, "disabled");
+    return answer(ws, data, { input: (epoch, moves) => this.#input(epoch, moves),
+      pick: (epoch, listeners, revision) => this.pickMany(epoch, listeners, revision) });
+  }
+
+  webSocketClose(ws) {
+    ws.close(1000, "done");
+    if (this.ctx.getWebSockets().some(other => other !== ws && other.readyState === 1)) return;
+    this.#authority?.drop();
+    this.#authority = null;
+  }
+
+  async #input(epoch, moves) {
+    if (!this.#live(epoch)) return refuse("resync");
+    const { owner } = this.#plan, authority = this.env.MOVEMENT_CONTROL;
+    this.#authority ??= linkTo(() => authority.fetch(new Request("https://motion.internal/link",
+      { headers: { Upgrade: "websocket", "x-owner": String(owner) } })));
+    this.#authority.open();
+    const rpc = () => record(authority.input(owner, moves, true));
+    const sent = this.#authority.ask("input", owner, moves);
+    return receipt(await (sent ? sent.catch(rpc) : rpc()), batch => this.publish(epoch, batch));
+  }
+
   fetch(request) {
+    if (new URL(request.url).pathname === "/link") return linked(this.env) ?
+      acceptLink(this.ctx, "home:" + request.headers.get("x-home")) : no();
     const owner = Number(request.headers.get("x-owner")), epoch = Number(request.headers.get("x-epoch"));
     if (!this.#live(epoch) || request.headers.get("Upgrade")?.toLowerCase() !== "websocket") return no();
     const edge = this.#plan.incoming.find(p => p.owner === owner && p.grant === request.headers.get("x-grant"));

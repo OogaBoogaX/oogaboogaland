@@ -5,6 +5,7 @@ import { setTimeout as wait } from "node:timers/promises";
 import { readJsonc } from "./cloudflare-host.mjs";
 import { routesFor } from "../motion/routes.js";
 import { pack, unpack } from "../motion/envelope.js";
+import { linkTo } from "../crowd/link.js";
 const { MotionControl, MotionNode, MotionTopology, default: worker } = await import("../motion/transport.js");
 const actor = id => ({ ok: true, owner: id, id, generation: id, session: "test-connection-" + id,
   state: "active", awaiting: false, expiresAt: Date.now() + 45000, zone: "outside" });
@@ -71,7 +72,14 @@ async function network(t) {
     const storage = stores.get(owner) || { async get(k) { return this[k]; }, async delete(k) { delete this[k]; },
       async setAlarm(at) { this.alarm = at; }, async put(k, v) { if (typeof k === "string") this[k] = v; else Object.assign(this, k); } };
     stores.set(owner, storage);
-    const ctx = { storage, id: { name }, blockConcurrencyWhile(f) { return this.ready = f(); } };
+    const held = new Map();
+    const ctx = { storage, id: { name }, blockConcurrencyWhile(f) { return this.ready = f(); },
+      getWebSockets: tag => [...held.keys()].filter(ws => !tag || held.get(ws) === tag),
+      acceptWebSocket(ws, [tag]) {
+        held.set(ws, tag);
+        ws.addEventListener("message", e => node.webSocketMessage(ws, e.data));
+        ws.addEventListener("close", () => { node.webSocketClose(ws); held.delete(ws); });
+      } };
     const node = new MotionNode(ctx, env);
     await ctx.ready;
     nodes.set(name, node);
@@ -217,6 +225,67 @@ test("rule: a transferred actor still shares the local Room path with players on
   await until(() => a.stats().transport.replies === 1);
   const result = await control.pickHome(epoch, [{ key: viewer, position: at, ack: 0 }]);
   assert.deepEqual(result.views, [{ id: viewer.id, rows: [], cursor: 0 }]);
+});
+
+test("contract: links are off unless set, and a linked home gets RPC's answers but never publishes past its owner", async t => {
+  const { control, members, directory, a, pairs } = await network(t);
+  for (const p of members) p.home = 1;
+  const request = (owner, home, upgrade = "websocket") => new Request("https://motion.internal/link",
+    { headers: { Upgrade: upgrade, "x-owner": String(owner), "x-home": String(home) } });
+  assert.equal((await control.shared()).links, undefined);
+  assert.equal(control.fetch(request(1, 1)).status, 404);
+  assert.equal((await a.fetch(request(1, 1))).status, 404);
+  a.env.MOTION_LINKS = "1";
+  const { epoch, links } = await control.shared(1);
+  assert.equal(links, true);
+  for (const args of [[65, 1], [1.5, 1], [1, 0], [1, 33], [1, 1, "none"]]) assert.equal(control.fetch(request(...args)).status, 404);
+
+  // The owner's own link: the node opens it on the first linked input and uses RPC until then.
+  const opened = [], linked = [];
+  directory.fetch = r => {
+    const [client, server] = Object.values(new WebSocketPair());
+    opened.push([r.headers.get("x-owner"), client]);
+    server.addEventListener("message", e => {
+      const [n, op, owner, moves] = JSON.parse(e.data);
+      linked.push([op, owner]);
+      server.send(JSON.stringify([n, directory.input(owner, moves)]));
+    });
+    return { webSocket: client };
+  };
+  const link = linkTo(() => control.fetch(request(1, 1)));
+  await link.open();
+  const rpc = t.mock.method(directory, "input"), move = { ...members[0], ...at, sequence: 1 };
+  assert.deepEqual(await link.ask("input", epoch, [move]), { ok: true, accepted: 1, inputBatches: 1 });
+  assert.equal(linked.length, 0);
+  await until(() => a.stats().transport.replies === 1);
+  assert.equal((await link.ask("input", epoch, [{ ...move, sequence: 2 }])).accepted, 1);
+  assert.deepEqual(linked, [["input", 1]]);
+  assert.deepEqual(opened.map(o => o[0]), ["1"]);
+
+  // A pose the owner refuses never reaches a listener, whatever the home sent.
+  const count = a.stats().transport.batches;
+  rpc.mock.mockImplementationOnce(() => batch([]));
+  assert.deepEqual([(await link.ask("input", epoch, [{ ...move, sequence: 3, x: 9 }])).accepted], [0]);
+  rpc.mock.mockImplementationOnce(() => ({ ok: false }));
+  assert.deepEqual(await link.ask("input", epoch, [{ ...move, sequence: 4, x: 9 }]), { ok: false, code: "input" });
+  await wait(120);
+  assert.equal(a.stats().transport.batches, count + 1);
+  const written = rpc.mock.callCount();
+  assert.equal((await link.ask("input", epoch + 1, [{ ...move, sequence: 5 }])).code, "resync");
+  assert.equal(rpc.mock.callCount(), written);
+
+  const listeners = [{ key: members[0], position: at }];
+  assert.deepEqual(await link.ask("pick", epoch, listeners, 1), await control.pickHome(epoch, listeners));
+  assert.equal((await link.ask("pick", epoch, listeners, 2)).code, "resync");
+  // One link per home. The last to close takes the owner's link with it, so the node can sleep.
+  const next = linkTo(() => control.fetch(request(1, 1)));
+  await next.open();
+  assert.equal(link.ready, false);
+  assert.equal(opened[0][1].readyState, 1);
+  await assert.rejects(next.ask("install", { owner: 1 }), /connection lost/);
+  await wait(0);
+  assert.equal(opened[0][1].readyState, 3);
+  assert.ok(pairs.length >= 3);
 });
 
 test("regression: a delayed identical input gets its publication receipt without a second delivery", async t => {

@@ -222,6 +222,11 @@ island Rooms over private bindings. Clients continue to use their Room socket.
 4. Use `pickMany(epoch, [{key, position}, ...])` for up to 32 distinct listeners
    on one owner. One directory revision read fences the group. Check each session
    and generation against the installed plan before advancing any cursor.
+   With `MOTION_LINKS=1`, off by default, `shared` offers links and a numbered home can
+   send `input` and `pickMany` to a node over one private socket instead
+   (`worker/crowd/link.js`). `MotionControl.fetch` opens it, or one to the directory for
+   revision checks. The node still asks the owner before it publishes, over a link of its
+   own that closes with the last home's. Remove the setting to return every call to RPC.
 5. The dense pilot's `renew(heartbeat)` calls the balancer. A confirmed move also
    builds a new graph, even for stationary players. Retain the committed assignment
    on a network failure. Stop the old epoch, recover uncertain membership via the
