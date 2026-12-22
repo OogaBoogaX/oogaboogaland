@@ -19,7 +19,7 @@ const renewalLabels = [
   ["depth", /depth limit exceeded/i], ["deploy", /code (?:was|has been) updated|upgraded/i], ["cpu", /cpu time limit/i],
   ["transient", /transient/i], ["reset", /reset/i], ["network", /network connection lost/i],
   ["subrequests", /subrequests/i], ["cancel", /cancel/i], ["never", /never (?:generate|complete)/i],
-  ["dispose", /disposed/i], ["timeout", /timed out|timeout/i], ["memory", /memory/i],
+  ["dispose", /disposed/i], ["timeout", /timed out|timeout|deadline/i], ["memory", /memory/i],
   ["overload", /overloaded|queued|back off/i], ["disconnect", /disconnected/i],
   ["storage", /storage|sqlite|database/i], ["clone", /clone|serializ/i], ["internal", /internal error/i]
 ];

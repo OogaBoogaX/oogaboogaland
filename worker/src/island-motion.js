@@ -15,7 +15,7 @@ const RENEW = 3000;
 // Preserve the original failure across recovery attempts. Raw RPC
 // messages can contain deployment details and never leave the adapter.
 const reasons = new Map([
-  ["Movement service timeout", "timeout"], ["Pending recovery", "pending"],
+  ["Movement service timeout", "timeout"], ["Renewal deadline", "timeout"], ["Pending recovery", "pending"],
   ["Unconfirmed departure", "departure"], ["Admission unavailable", "admission"],
   ["Lost membership", "membership"], ["Missing renewal", "renewal"],
   ["Topology unavailable", "topology"], ["Lost pose", "pose"],
@@ -250,8 +250,8 @@ export function islandMotion(room) {
       const result = peers ? await control(request => streams.shared(epoch, previous, request)) :
         await bounded(streams.sync(null, previous));
       if (metered && result.ok) {
-        if (!Number.isSafeInteger(result.copies) || result.copies < stats.topologyCopies) throw new Error("Topology unavailable");
-        stats.topologyCopies = result.copies;
+        if (!Number.isSafeInteger(result.copies) || result.copies < 0) throw new Error("Topology unavailable");
+        stats.topologyCopies += result.copies;
       }
       if (!result.ok) throw new Error("Topology unavailable");
       if (revision !== before) return;

@@ -43,7 +43,7 @@ test("regression: late home and owner replies preserve one renewal, seat, genera
   const room = { env, islandName: "island:1", players: new Map([[1, p]]),
     saveAttachment() {}, background() {}, async scheduleAlarm() {}, send() { return true; } };
   const submitted = [];
-  let delay, start, blocked;
+  let delay, start, blocked, copies = 0;
   env.MOVEMENT_CONTROL = { async command(q) {
     if (q.op === "renew") submitted.push(q);
     const value = await directory.command(q);
@@ -51,7 +51,7 @@ test("regression: late home and owner replies preserve one renewal, seat, genera
     return value;
   } };
   env.MOTION_CONTROL = {
-    shared() { return { ok: true, epoch: 1, revision: 1, profiles: [], copies: 0, expiresAt: now + 45000 }; },
+    shared() { return { ok: true, epoch: 1, revision: 1, profiles: [], copies, expiresAt: now + 45000 }; },
     input() { return { ok: true, accepted: 1 }; },
     pickHome() { return { ok: true, views: [] }; }
   };
@@ -90,6 +90,28 @@ test("regression: late home and owner replies preserve one renewal, seat, genera
   assert.equal(extend.mock.callCount(), 2);
   assert.equal(motion.stats().failures, 0);
   assert.equal(motion.stats().controlHedges, 2);
+  // The shared service may lose its memory between two rounds. Each reply says what its own round
+  // copied, so a home adds them up and never mistakes a fresh service for a lost one.
+  for (copies of [1, 0, 1]) {
+    now += 200;
+    motion.changed(p);
+    await motion.settled();
+  }
+  assert.deepEqual([motion.stats().failures, motion.stats().topologyCopies], [0, 2]);
+  // An expired control call keeps the label it had before it could be sent twice.
+  const answers = env.MOVEMENT_CONTROL.command;
+  env.MOVEMENT_CONTROL.command = () => new Promise(() => {});
+  now += 3000;
+  motion.tick();
+  await new Promise(resolve => setImmediate(resolve));
+  for (let i = 0; i < 2; i++) {
+    now += 1000;
+    t.mock.timers.tick(1000);
+    await new Promise(resolve => setImmediate(resolve));
+  }
+  await motion.settled();
+  assert.deepEqual([motion.stats().failures, motion.stats().firstStage, motion.stats().firstReason], [1, "renew", "timeout"]);
+  env.MOVEMENT_CONTROL.command = answers;
   assert.deepEqual(submitted[0], submitted[1]);
   assert.deepEqual(submitted[2], submitted[3]);
   assert.notEqual(submitted[0].request.id, submitted[2].request.id);
@@ -103,6 +125,17 @@ test("regression: late home and owner replies preserve one renewal, seat, genera
   assert.equal((await new MovementDirectory(ctx, env).command(q)).code, "recover");
   now += 2000;
   assert.equal((await directory.command(q)).code, "recover");
+  // An owner that answers neither send ends the renewal at the home's deadline, named as a timeout.
+  t.mock.method(owner, "transition", () => new Promise(() => {}));
+  const silent = directory.command({ ...submitted.at(-1), request: { id: crypto.randomUUID(), until: now + 2000 } });
+  for (let i = 0; i < 2; i++) {
+    await new Promise(resolve => setImmediate(resolve));
+    now += 1000;
+    t.mock.timers.tick(1000);
+  }
+  assert.equal((await silent).code, "recover");
+  const { health } = await directory.command({ op: "counts" });
+  assert.deepEqual([health.copies, health.renewal.step, health.renewal.reason], [2, "extend", "timeout"]);
 });
 
 test("regression: a delayed freeze or install cannot undo rollback or retirement", async t => {
