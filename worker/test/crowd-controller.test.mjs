@@ -2099,14 +2099,15 @@ for (const late of ["request", "reply"]) test("regression: a delayed " + late +
   const { mediaBroker } = await import("../crowd/broker.js");
   const h = await voiceHost(t, "phase-b", 2, true, 16), { controller, lease } = h, { speaking } = fakeMedia(t, h);
   const slots = Array.from({ length: 16 }, (_, n) => n), sends = [];
-  let stall, release;
+  let stall, release, first;
   // Hold the first send of one leg, before or after the work it asks for.
   const leg = (kind, work) => {
     sends.push(kind);
     if (stall !== kind) return work();
     stall = null;
     const held = new Promise(resolve => { release = resolve; });
-    return late === "request" ? held.then(work) : Promise.resolve(work()).then(reply => held.then(() => reply));
+    first = late === "request" ? held.then(work) : Promise.resolve(work()).then(reply => held.then(() => reply));
+    return first;
   };
   const renewMedia = controller.renewMedia.bind(controller), requests = [], rounds = [];
   controller.renewMedia = q => {
@@ -2143,6 +2144,11 @@ for (const late of ["request", "reply"]) test("regression: a delayed " + late +
     t.mock.timers.tick(ms);
     for (let i = 0; i < 10; i++) await new Promise(resolve => setImmediate(resolve));
   };
+  // Tickets are signed for real, and a slow machine needs more turns for that than a quick one.
+  const reach = async ready => {
+    for (let i = 0; i < 100000 && !ready(); i++) await new Promise(resolve => setImmediate(resolve));
+    assert.ok(ready());
+  };
   for (const [i, kind] of ["claim", "registry", "verify"].entries()) {
     sends.length = requests.length = rounds.length = 0;
     await tick(5000);
@@ -2150,18 +2156,20 @@ for (const late of ["request", "reply"]) test("regression: a delayed " + late +
     assert.equal((await h.post("heartbeat")).status, 200);
     stall = kind;
     let done;
+    const sent = () => sends.filter(k => k === kind).length;
     driver.advance(want, 0).then(ok => { done = ok; });
-    await tick(0);
+    await reach(() => sent() === 1);
     await tick(999);
-    assert.deepEqual([done, sends.filter(k => k === kind).length], [undefined, 1]);
+    assert.deepEqual([done, sent()], [undefined, 1]);
     await tick(1);
+    await reach(() => done !== undefined);
     assert.equal(done, true);
     assert.deepEqual(sends, ["claim", "registry", "verify"].flatMap(k => k === kind ? [k, k] : [k]));
     assert.match(requests[0].round, /^[0-9a-f-]{36}$/);
     assert.ok(rounds.every(([id]) => id === requests[0].round));
     const charged = structuredClone(h.stored().slots[0].mediaCost);
     release();
-    await tick(0);
+    await first;
     // The late first send changes nothing. Both sends were the same, and only this leg went twice.
     assert.deepEqual(h.stored().slots[0].mediaCost, charged);
     assert.equal(charged.frames, 36);
@@ -2178,10 +2186,12 @@ for (const late of ["request", "reply"]) test("regression: a delayed " + late +
   await tick(5000);
   assert.ok(await h.observe());
   const until = driver.window().until;
-  h.provider.renew = () => new Promise(() => {});
+  let silent = 0;
+  h.provider.renew = () => { silent++; return new Promise(() => {}); };
   const last = driver.advance(want, 0);
-  await tick(0);
+  await reach(() => silent === 1);
   await tick(1000);
+  await reach(() => silent === 2);
   await tick(until - Date.now());
   assert.equal(await last, false);
   assert.equal(commit.registryCopies, 2);
