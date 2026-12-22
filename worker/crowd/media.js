@@ -12,9 +12,9 @@ function hz(slot, matrix) {
   return matrix ? (Math.floor(target / stepHz) + .5) * stepHz : target;
 }
 
-export async function fixtureMedia(lease, meter, slot, { publish, listen, reserve, broker, speech = false, continuous = false, early = false }) {
+export async function fixtureMedia(lease, meter, slot, { publish, listen, reserve, broker, speech = false, continuous = false }) {
   const matrix = broker?.protocol === "isolated-sfu-v1";
-  if (typeof continuous !== "boolean" || continuous && !matrix || typeof early !== "boolean" || early && !continuous ||
+  if (typeof continuous !== "boolean" || continuous && !matrix ||
       typeof speech !== "boolean" || typeof publish !== "boolean" || !Number.isInteger(slot) || !Array.isArray(listen) ||
       listen.length > (matrix ? 199 : 64) || !publish && !listen.length || new Set(listen).size !== listen.length ||
       listen.some(n => !Number.isInteger(n) || n < 0 || n >= 200 || n === slot) ||
@@ -25,7 +25,7 @@ export async function fixtureMedia(lease, meter, slot, { publish, listen, reserv
   let { serial, until } = lease, { signal } = meter;
   let deadline = Math.min(until, meter.deadline ?? until);
   const key = { run, machine, serial, slot, ...(matrix ? { until } : {}) }, wanted = listen.slice(), receivers = new Map();
-  const peers = [], sinks = [], links = new Map(), batches = Math.ceil(wanted.length / BATCH);
+  const peers = [], sinks = [];
   let audio, source, gain, output, track, phrase, sent = false, stopped = false, cancel;
   let rotation, prepared = false;
   const ended = new Promise(resolve => { cancel = resolve; });
@@ -175,40 +175,19 @@ export async function fixtureMedia(lease, meter, slot, { publish, listen, reserv
         matrix && reply.until !== until || typeof reply.sdp !== "string" || !reply.sdp || reply.sdp.length > 131072)
       throw new Error();
   }
-  // Applying the provider's answer only starts the handshake.
-  async function connected(pc, limit) {
+  // Applying the publisher answer only starts the handshake. Do not let
+  // another session subscribe until the publisher actually has a transport.
+  async function advertise(pc) {
     if (pc.connectionState !== "connected") {
-      let arrive, timer;
-      const arrival = new Promise(resolve => { arrive = resolve; });
+      let arrive;
+      const connected = new Promise(resolve => { arrive = resolve; });
       const changed = () => { if (pc.connectionState === "connected") arrive(); };
       pc.addEventListener("connectionstatechange", changed);
-      if (limit) timer = setTimeout(arrive, limit);
-      await Promise.race([arrival, ended]);
-      clearTimeout(timer);
+      await Promise.race([connected, ended]);
       pc.removeEventListener("connectionstatechange", changed);
     }
-    return live() && pc.connectionState === "connected";
-  }
-  // Do not let another session subscribe until the publisher actually has a transport.
-  async function advertise(pc) {
-    return await connected(pc) && await broker.ready(key) === true && live() && pc.connectionState === "connected";
-  }
-  // Observed on staging: listeners that answered the provider's offer waited
-  // up to three seconds for a connection, publishers that made their own
-  // offer a third of one. The cause is not established. So a listener opens
-  // its transport the publishers' way, on the channel the provider reserves
-  // for that, and asks for its tracks over it.
-  async function link(batch) {
-    const pc = makePeer(true);
-    links.set(batch, pc);
-    pc.createDataChannel("server-events", { negotiated: true, id: 0 });
-    const sdp = await local(pc, await pc.createOffer());
-    const reply = await broker.establish({ ...key, batch, type: "offer", sdp });
-    check(reply);
-    await pc.setRemoteDescription({ type: "answer", sdp: reply.sdp });
-    // Twice what a publisher needed. The exchange is complete, so one late
-    // transport need not hold up the group. prime() still waits for its sound.
-    await connected(pc, 600);
+    if (!live() || pc.connectionState !== "connected") return false;
+    return await broker.ready(key) === true && live() && pc.connectionState === "connected";
   }
   // Take the provider's addresses out of its offer. Without one, this
   // browser gathers and answers as usual but has nowhere to connect to.
@@ -225,10 +204,9 @@ export async function fixtureMedia(lease, meter, slot, { publish, listen, reserv
   }
   async function receive(batch) {
     const start = batch * BATCH, slots = wanted.slice(start, start + BATCH);
-    // Without a transport of its own, gather locally while the broker requests
-    // the remote tracks. The peer already belongs to close() if the offer fails
-    // or arrives late.
-    const pc = links.get(batch) ?? makePeer(true);
+    // Gather locally while the broker requests the remote tracks. The
+    // peer already belongs to close() if the offer fails or arrives late.
+    const pc = makePeer(true);
     const offer = await broker.pull({ ...key, batch });
     check(offer);
     if (!Array.isArray(offer.mids) || offer.mids.length !== slots.length ||
@@ -268,7 +246,7 @@ export async function fixtureMedia(lease, meter, slot, { publish, listen, reserv
     if (!live() || subscribed) return false;
     subscribed = true;
     try {
-      const calls = Array.from({ length: batches }, (_, i) => receive(i));
+      const calls = Array.from({ length: Math.ceil(wanted.length / BATCH) }, (_, i) => receive(i));
       if (!await Promise.race([Promise.all(calls), ended]) || !live()) return false;
       // SDP is enough to renew the lease. Phase B overlaps the first
       // renewal with packet arrival, then joins this same check before
@@ -289,7 +267,8 @@ export async function fixtureMedia(lease, meter, slot, { publish, listen, reserv
   // The driver hands off its meter during exchange. Enforce the old
   // deadline independently while the new Room tickets and peer grants settle.
   function prepare() {
-    if (!complete || !live() || prepared || typeof broker.renew !== "function") return false;
+    // A page may renew before its turn to join, but not halfway through joining.
+    if (subscribed !== complete || !live() || prepared || typeof broker.renew !== "function") return false;
     prepared = true;
     rotation = setTimeout(close, deadline - Date.now());
     signal.removeEventListener("abort", close);
@@ -328,10 +307,8 @@ export async function fixtureMedia(lease, meter, slot, { publish, listen, reserv
     if (!live()) return null;
     if (matrix) {
       sent = true;
-      if (await broker.begin({ ...key, publish, listen: wanted, reserve, continuous, early }) !== true || !live()) throw new Error();
+      if (await broker.begin({ ...key, publish, listen: wanted, reserve, continuous }) !== true || !live()) throw new Error();
     }
-    // Beside a publisher's own handshake, so neither waits for the other.
-    const linked = Promise.all(Array.from({ length: early ? batches : 0 }, (_, i) => link(i))).catch(close);
     audio = new AudioContext({ sampleRate });
     await audio.resume();
     if (!live()) return null;
@@ -368,8 +345,6 @@ export async function fixtureMedia(lease, meter, slot, { publish, listen, reserv
       if (!live()) return null;
       if (matrix && !await advertise(peer)) throw new Error();
     }
-    await linked;
-    if (!live()) return null;
     return { close, sample, rtpBytes, ...(matrix ? { subscribe } : {}), ...(continuous ? { prepare, renew, prime } : {}), speak(on) {
       if (!live() || !track || typeof on !== "boolean") return false;
       track.enabled = on;

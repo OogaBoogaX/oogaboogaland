@@ -84,7 +84,7 @@ export class BrowserSupervisor extends DurableObject {
     const provider = mediaProvider(this.env);
     const broker = mediaBroker({ environment: "crowd-staging", origin: CROWD_ORIGIN,
       run: this.#run, controller, controllers: this.env.CROWD_CONTROLLER, provider, players: plan.players,
-      commit: this.#commit });
+      paced: media.scenario === "phase-b", commit: this.#commit });
     if (!broker) return false;
     this.#config = { plan, want: config.want };
     this.#session = voiceRun({ ...plan, scenario: media.scenario, environment: "crowd-staging",
@@ -112,6 +112,7 @@ export class BrowserSupervisor extends DurableObject {
     try {
       let result, machines, started;
       if (action === "begin") result = await this.#begin(config);
+      else if (action === "join") result = await this.#session.join();
       else if (action === "prime") result = await this.#session.prime();
       else if (action === "rotate") result = await this.#session.change();
       else if (action === "quiet") result = await this.#session.change(true);

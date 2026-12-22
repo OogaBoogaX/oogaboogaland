@@ -2,7 +2,7 @@
 // service token, SFU app secret, provider ID or generic RPC dispatcher.
 import { fixtureMedia } from "./media.js";
 
-const signaling = ["begin", "publish", "ready", "establish", "pull", "accept", "renew", "close"];
+const signaling = ["begin", "publish", "ready", "pull", "accept", "renew", "close"];
 function channel(ws, handlers, dispose) {
   let next = 0, seen = 0, ended = false, busy = 0;
   const pending = new Map();
@@ -69,7 +69,7 @@ export function browserLink(ws, lost) {
     async open(lease, meter, slot, options) {
       if (broker || !options.continuous || !meter.take(slot, options.publish, options.reserve)) return null;
       broker = options.broker;
-      const { publish, listen, reserve, speech = false, early = false } = options;
+      const { publish, listen, reserve, speech = false } = options;
       const attach = budget => {
         signal = budget.signal;
         if (signal.aborted) return false;
@@ -78,7 +78,7 @@ export function browserLink(ws, lost) {
       };
       const key = l => ({ run: l.run, serial: l.serial, machine: l.machine, issued: l.issued, until: l.until });
       if (!attach(meter) || await call("open", key(lease), slot,
-        { publish, listen, reserve, speech, early, continuous: true }) !== true) return null;
+        { publish, listen, reserve, speech, continuous: true }) !== true) return null;
       return { close: stop, subscribe: defer => call("subscribe", defer === true), prime: () => call("prime"),
         speak: on => call("speak", on),
         sample: expected => call("sample", expected), rtpBytes: () => call("rtpBytes"),

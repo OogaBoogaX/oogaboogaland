@@ -38,13 +38,6 @@ function local(t) {
     }
     const id = url.split("/sessions/")[1].split("/")[0];
     if (!active.has(id)) return Response.json({}, { status: 410 });
-    if (url.endsWith("/datachannels/establish")) {
-      assert.deepEqual([req.method, JSON.parse(req.body), active.get(id)], ["POST", {
-        dataChannel: { location: "remote", dataChannelName: "server-events" },
-        sessionDescription: { type: "offer", sdp: "offer" } }, []]);
-      return Response.json({ requiresImmediateRenegotiation: false, dataChannel: { dataChannelName: "server-events", id: 0 },
-        sessionDescription: { type: "answer", sdp: "answer" } });
-    }
     if (url.endsWith("/tracks/new")) active.set(id, [{ mid: "0", status: "active" }]);
     if (url.endsWith("/tracks/close")) {
       assert.equal(JSON.parse(req.body).force, true);
@@ -75,15 +68,9 @@ test("contract: isolated SFU ownership survives wake, atomically renews the enti
     h.wake();
     assert.ok(await p.register(k, id));
     assert.equal(await p.client.newSession(k), null);
-    assert.equal((await p.client.establish(id, "offer")).sessionDescription.sdp, "answer");
-    assert.deepEqual({ ...h.wake().counts(run) }, { sessions: i + 1, tracks: i, unknown: 0 }, "a transport alone is no track");
     assert.ok(await p.client.newTracks(id, { tracks: [{ location: "local", trackName: "tone", mid: "0" }] }));
     changes.push({ id, previous: k, next: { ...k, serial: 2, until: 26000 } });
   }
-  // Only a session of this run, and never by a name that an object's stub answers itself.
-  for (const [id, sdp] of [["other", "offer"], [changes[0].id, null], [changes[0].id, "v".repeat(131073)]])
-    assert.equal(await p.client.establish(id, sdp), null);
-  assert.equal(CrowdMediaRegistry.prototype.connect, undefined);
   h.advance(6000);
   assert.equal(await p.renew(run, changes.slice(0, 1)), false);
   assert.equal(await p.renew(run, [changes[0], changes[0]]), false);
@@ -95,7 +82,6 @@ test("contract: isolated SFU ownership survives wake, atomically renews the enti
   await h.wake().alarm();
   assert.ok(h.machineStops());
   assert.equal(h.closed.size, 2);
-  assert.equal(await p.client.establish(changes[0].id, "offer"), null);
   assert.equal(await p.status(run), null);
   h.active.clear();
   await h.wake().alarm();

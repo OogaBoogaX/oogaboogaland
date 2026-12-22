@@ -74,71 +74,9 @@ async function wire(slot) {
   assert.ok(await b.evaluate("rx.rtpBytes()") > 0, "a silent publisher must already have an inbound counter");
 }
 
-// A small group's listener connects first, by its own offer and without a
-// track. The other device stands in for the provider. It answers that offer
-// and later offers a sound over the same connection.
-async function join(slot) {
-  const a = pages[slot], b = pages[1 - slot];
-  const offer = await b.evaluate(`new Promise(resolve => {
-    window.asked = Promise.withResolvers();
-    window.replied = Promise.withResolvers();
-    window.early = fixture(lease, budget, ${1 - slot}, { publish: false, listen: [${slot}], continuous: true, early: true,
-      reserve: { micros: 1 }, broker: { ...broker,
-        establish: k => new Promise(done => {
-          window.answer = sdp => done({ ...k, sdp });
-          resolve(k.sdp);
-        }),
-        pull: k => new Promise(done => {
-          window.offered = row => done({ ...k, ...row });
-          asked.resolve(true);
-        }),
-        accept: async k => { replied.resolve(k.sdp); return true; } } });
-    early.then(call => { if (!call) resolve(null); });
-  })`);
-  assert.ok(offer);
-  const own = await a.evaluate(`(async () => {
-    window.provider = new RTCPeerConnection();
-    window.described = async description => {
-      await provider.setLocalDescription(description);
-      while (provider.iceGatheringState !== "complete") await new Promise(resolve => setTimeout(resolve, 10));
-      return provider.localDescription.sdp;
-    };
-    await provider.setRemoteDescription({ type: "offer", sdp: ${JSON.stringify(offer)} });
-    return described(await provider.createAnswer());
-  })()`);
-  assert.ok(await b.evaluate(`(async () => {
-    answer(${JSON.stringify(own)});
-    window.early = await early;
-    if (!early) return false;
-    window.subscribed = early.subscribe(true);
-    return Promise.race([asked.promise, subscribed.then(() => false)]);
-  })()`), "a listener's own transport must connect before it asks for a track");
-  const tracks = await a.evaluate(`(async () => {
-    const audio = new AudioContext(), tone = audio.createOscillator(), out = audio.createMediaStreamDestination();
-    window.retire = async () => {
-      provider.close();
-      tone.stop();
-      await audio.close();
-      return provider.connectionState === "closed" && audio.state === "closed";
-    };
-    await audio.resume();
-    tone.connect(out);
-    tone.start();
-    const sender = provider.addTransceiver(out.stream.getAudioTracks()[0], { direction: "sendonly" });
-    const sdp = await described(await provider.createOffer());
-    return { sdp, mids: [sender.mid] };
-  })()`);
-  const sdp = await b.evaluate(`(offered(${JSON.stringify(tracks)}), Promise.race([replied.promise, subscribed.then(() => null)]))`);
-  assert.ok(sdp);
-  assert.ok(await a.evaluate(`provider.setRemoteDescription({ type: "answer", sdp: ${JSON.stringify(sdp)} }).then(() => true)`));
-  assert.ok(await b.evaluate("(async () => await subscribed && await early.prime())()"), "its track must arrive over that transport");
-  assert.ok(await a.evaluate("retire()"));
-}
-
 await new Promise(resolve => server.listen(0, "127.0.0.1", resolve));
 try {
   for (const n of [0, 1]) await device(n);
-  await join(0);
   for (const n of [0, 1]) await wire(n);
   for (const active of [0, 1, -1]) {
     for (const [i, page] of pages.entries()) assert.ok(await page.evaluate("sender.speak(" + (i === active) + ")"));
@@ -159,11 +97,10 @@ try {
       return (await Promise.all(calls.map(c => c.renew(lease, budget)))).every(Boolean);
     })()`));
   }
-  for (const [n, p] of pages.entries()) assert.ok(await p.evaluate(
-    `controller.abort(); [sender, rx${n ? ", early" : ""}].every(c => c.sample([]) === null)`));
+  for (const p of pages) assert.ok(await p.evaluate("controller.abort(); [sender, rx].every(c => c.sample([]) === null)"));
 } finally {
   await Promise.all(pages.map(p => p.close(true)));
   server.close();
   server.closeAllConnections();
 }
-console.log("Passed two local WebRTC devices, a listener that connects first, speaker rotation, lease renewal, silence and shutdown.");
+console.log("Passed two local WebRTC devices, speaker rotation, lease renewal, silence and shutdown.");

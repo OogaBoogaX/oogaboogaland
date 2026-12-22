@@ -14,7 +14,7 @@ const same = (a, b) => ["run", "slot", "machine", "serial", "until"].every(k => 
 // own a dedicated app, arm expiry before allocation and inventory even lost
 // replies. An in-memory session count alone can never certify deletion.
 export function mediaBroker({ environment, origin, run, controller, controllers = { getByName: () => controller },
-  provider, players = 200, commit }) {
+  provider, players = 200, paced = false, commit }) {
   if (!Number.isInteger(players) || players < 2 || players > 200 || environment !== "crowd-staging" || origin !== CROWD_ORIGIN || typeof run !== "string" ||
       !/^[a-f0-9]{32}$/.test(run) || provider?.environment !== environment || provider.run !== run ||
       !["arm", "register", "fence", "status"].every(k => typeof provider[k] === "function") ||
@@ -22,7 +22,7 @@ export function mediaBroker({ environment, origin, run, controller, controllers 
       typeof provider.client.release !== "function" &&
         !["getSession", "closeTracks"].every(k => typeof provider.client[k] === "function") ||
       !["claimMedia", "checkMedia"].every(k => typeof controller?.[k] === "function")) return null;
-  const client = provider.client, members = new Map(), ends = new Map();
+  const client = provider.client, members = new Map();
   let fenced = false, pending = 0;
   const live = m => !fenced && members.get(m.key.slot) === m && Date.now() < m.key.until;
 
@@ -79,54 +79,29 @@ export function mediaBroker({ environment, origin, run, controller, controllers 
   // queue across all publishers and all seven receiver batches.
   const waiting = [];
   let allocating = 0;
-  async function turn(fn) {
+  async function open(m, s, tracks, offer) {
     if (allocating >= 96) {
       if (waiting.length >= 1600) throw new Error();
       await new Promise(resolve => waiting.push(resolve));
     } else allocating++;
-    try { return await fn(); }
+    try { return await negotiate(m, s, tracks, offer); }
     finally {
       if (waiting.length) waiting.shift()();
       else allocating--;
     }
   }
-  function open(m, s, tracks, offer) {
-    return turn(async () => {
-      if (!s.established) await create(m, s);
-      return tracks ? negotiate(m, s, tracks, offer) : establish(m, s, offer);
-    });
-  }
 
-  // The provider session alone. A close during the calls must still reach
-  // a session that arrives late, so check again before leaving it.
-  async function create(m, s) {
+  async function negotiate(m, s, tracks, offer) {
     m.sessions.push(s);
     await authorized(m, s);
-    const key = { ...m.key, batch: s.batch, until: s.until ?? Math.min(m.key.until, ...s.sources.map(p => p.key.until)) };
+    const key = { ...m.key, batch: s.batch, until: Math.min(m.key.until, ...s.sources.map(p => p.key.until)) };
     s.arm = key;
     if (await provider.arm(key) !== true) throw new Error();
     await authorized(m, s);
     const result = await client.newSession(key);
     if (!id(result?.sessionId)) throw new Error();
     s.id = result.sessionId;
-    if (await provider.register(key, s.id) !== true || !live(m) || s.closed) throw new Error();
-  }
-
-  // A listener's own transport, before any source is ready. No track yet.
-  async function establish(m, s, offer) {
-    await authorized(m, s);
-    const reply = await client.establish(s.id, offer), channel = reply?.dataChannel;
-    const sdp = description(reply?.sessionDescription, "answer");
-    // The page has already opened this channel. Any other allocation, or a
-    // further exchange still to come, is not the transport it asked for.
-    if (!sdp || channel?.errorCode || channel?.id !== 0 || channel.dataChannelName !== "server-events" ||
-        reply.requiresImmediateRenegotiation) throw new Error();
-    await authorized(m, s);
-    s.established = true;
-    return { ...m.key, sdp };
-  }
-
-  async function negotiate(m, s, tracks, offer) {
+    if (await provider.register(key, s.id) !== true) throw new Error();
     await authorized(m, s);
     const reply = await client.newTracks(s.id, offer ?
       { sessionDescription: { type: "offer", sdp: offer }, tracks } : { tracks });
@@ -207,8 +182,7 @@ export function mediaBroker({ environment, origin, run, controller, controllers 
         slot < lease.first || slot >= lease.end || !Number.isSafeInteger(lease.until) ||
         lease.until <= Date.now() || lease.until > Date.now() + 10000) return null;
     const key = { run, machine: lease.machine, serial: lease.serial, until: lease.until, slot };
-    const m = { key, sessions: [], batches: new Map(), early: new Map(), ready: false };
-    ends.set(slot, lease.until);
+    const m = { key, sessions: [], batches: new Map(), ready: false };
     let used = false;
     async function invoke(q, fn, session) {
       if (round || !same(q, key) || !live(m)) return null;
@@ -233,7 +207,6 @@ export function mediaBroker({ environment, origin, run, controller, controllers 
           const config = await controller.claimMedia(key);
           if (!live(m) || !config || config.publish !== q.publish || !Array.isArray(q.listen) ||
               !!config.continuous !== !!q.continuous || config.continuous && typeof provider.renew !== "function" ||
-              !!config.early !== !!q.early || config.early && typeof client.establish !== "function" ||
               q.listen.length !== config.listen.length || config.listen.some((n, i) => n !== q.listen[i]) ||
               !["frames", "bytes", "micros"].every(k => q.reserve?.[k] === config.reserve[k])) throw new Error();
           m.config = config;
@@ -257,28 +230,15 @@ export function mediaBroker({ environment, origin, run, controller, controllers 
           return true;
         });
       },
-      // One transport for each batch, opened while the publishers connect.
-      // It ends with the first of the leases that batch will need.
-      establish(q) {
-        const s = { batch: q?.batch, sources: [], mids: [] };
-        return invoke(q, () => {
-          const start = s.batch * BATCH;
-          if (!m.config?.early || !Number.isInteger(s.batch) || s.batch < 0 || start >= m.config.listen.length ||
-              m.early.has(s.batch) || !description(q, "offer")) throw new Error();
-          m.early.set(s.batch, s);
-          s.until = Math.min(key.until, ...m.config.listen.slice(start, start + BATCH).map(n => ends.get(n)));
-          return open(m, s, null, q.sdp);
-        }, s);
-      },
       pull(q) {
-        const s = m.early.get(q?.batch) ?? { batch: q?.batch, sources: [], mids: [] };
+        const s = { batch: q?.batch, sources: [], mids: [] };
         return invoke(q, async () => {
           const start = s.batch * BATCH;
           if (!m.config || !Number.isInteger(s.batch) || s.batch < 0 || start >= m.config.listen.length ||
-              m.batches.has(s.batch) || m.config.early && !s.established) throw new Error();
+              m.batches.has(s.batch)) throw new Error();
           m.batches.set(s.batch, s);
           s.sources = m.config.listen.slice(start, start + BATCH).map(n => members.get(n));
-          if (!s.sources.every(p => p?.ready) || s.sources.some(p => p.key.until < s.until)) throw new Error();
+          if (!s.sources.every(p => p?.ready)) throw new Error();
           const reply = await open(m, s, s.sources.map(p =>
             ({ location: "remote", sessionId: p.sender.id, trackName: "tone" })));
           s.offered = true;
@@ -298,8 +258,10 @@ export function mediaBroker({ environment, origin, run, controller, controllers 
         });
       },
       renew(q, next) {
+        // A Phase B page whose turn to join has not come has nothing to listen with yet.
+        const waiting = paced && !m.batches.size;
         if (!live(m) || !same(q, key) || pending || members.size !== players || !m.config?.continuous ||
-            m.sessions.length !== Number(m.config.publish) + Math.ceil(m.config.listen.length / BATCH) ||
+            m.sessions.length !== Number(m.config.publish) + (waiting ? 0 : Math.ceil(m.config.listen.length / BATCH)) ||
             round?.rows[slot] || typeof provider.renew !== "function" || typeof controller.renewMedia !== "function" ||
             next?.run !== run || next.slot !== slot || next.machine !== key.machine ||
             !Number.isSafeInteger(next.serial) || next.serial <= key.serial ||

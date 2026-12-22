@@ -77,10 +77,13 @@ globalThis.fetch = async (url, init) => {
 };
 
 const run = "a".repeat(32), common = { SITE_ORIGIN: CROWD_ORIGIN, ENVIRONMENT: "crowd-staging" };
-const plan = { run, players: 200, publishers: 1, machines: 10, opens: now, startBefore: now + 5000,
+// The small profile, whose listeners join two to a step.
+const pairs = process.argv.includes("--pairs");
+const plan = { run, ...(pairs ? { players: 4, publishers: 2, machines: 2 } : { players: 200, publishers: 1, machines: 10 }),
+  opens: now, startBefore: now + 5000,
   deadline: now + 120000, seed: 1482, maxLagMs: 200, forecastMicros: 500,
   limit: { micros: 100000, bytes: 1000000, frames: 100000 } };
-const media = { scenario: "announcement", continuous: true, unit: { frames: 2, bytes: 100, micros: 5 } };
+const media = { scenario: pairs ? "phase-b" : "announcement", continuous: true, unit: { frames: 2, bytes: 100, micros: 5 } };
 const env = { ...common, CROWD_GRANT: JSON.stringify({ plan, media, fixtures: true, operatorSha256: "0".repeat(64) }),
   CROWD_CLEANUP: { release: async () => null } };
 const controller = new CrowdController(context("campaign"), env), guard = new CrowdGuard(context("guard"), env);
@@ -113,21 +116,23 @@ assert.ok(await observe());
 // A renewal one browser refuses, or during which its page leaves.
 const leave = process.argv.includes("--close-page"), refuse = leave || process.argv.includes("--reject-renewal");
 let page;
+// The last page's first packet is late.
+const packet = Promise.withResolvers();
 async function peer(lease, budget, slot, options) {
-  const { broker } = options;
+  const { broker, publish, listen } = options;
   let key = { ...lease, slot };
   assert.ok(await broker.begin({ ...key, ...options }));
-  if (slot === 0) {
+  if (publish) {
     assert.ok(await broker.publish({ ...key, mid: "0", type: "offer", sdp: "v=0" }));
     assert.ok(await broker.ready(key));
   }
   return {
     async subscribe() {
-      if (!slot) return true;
+      if (!listen.length) return true;
       assert.ok(await broker.pull({ ...key, batch: 0 }));
       return broker.accept({ ...key, batch: 0, type: "answer", sdp: "v=0" });
     },
-    prepare: () => true,
+    prepare: () => true, prime: () => slot < 3 || packet.promise,
     async renew(next) {
       if (leave && !slot) { page.close(); return new Promise(() => {}); }
       const fresh = { ...next, slot };
@@ -137,15 +142,15 @@ async function peer(lease, budget, slot, options) {
     },
     sample(list) {
       if (!slot) taken++;
-      return { expected: list.length, matching: list.length, received: slot ? 1 : 0, mutedOrAbsent: 0,
+      return { expected: list.length, matching: list.length, received: listen.length, mutedOrAbsent: 0,
         missing: 0, wrong: 0, unexpected: 0 };
     },
     rtpBytes: () => slot ? 100 : 0, speak: () => true, close() { stopped++; }
   };
 }
 
-async function rehearse() {
-  for (let slot = 0; slot < 200; slot++) {
+async function open() {
+  for (let slot = 0; slot < plan.players; slot++) {
     const response = await host.fetch(new Request(CROWD_ORIGIN + "/browser", { headers: { "x-slot": String(slot), "x-run": run } }));
     assert.equal(response.status, 101);
     page ??= response.webSocket;
@@ -153,6 +158,37 @@ async function rehearse() {
   }
   const start = { media, speech: true, micros: 1, want: { bytes: 6000, frames: 500, micros: 1000 } };
   assert.equal((await host.step(run, "begin", start, 1))?.result, true);
+}
+
+async function rehearsePairs() {
+  await open();
+  let ordinal = 1;
+  const step = async (action, config) => (await host.step(run, action, config, ++ordinal))?.result;
+  const renew = async () => {
+    now += 2000;
+    assert.ok(await observe());
+    assert.equal(await step("renew", { lagMs: 0 }), true);
+  };
+  const counts = () => ({ ...registry.counts(run) });
+  assert.deepEqual(counts(), { sessions: 2, tracks: 2, unknown: 0 });
+  for (const row of [{ joined: 2, late: 2 }, { joined: 4, late: 1 }, { joined: 4, late: 0 }]) {
+    await renew();
+    if (!row.late) packet.resolve(true);
+    assert.deepEqual(await step("join"), row);
+    assert.deepEqual(counts(), { sessions: row.joined + 2, tracks: 2 * row.joined, unknown: 0 });
+  }
+  await renew();
+  assert.equal(await step("rotate"), 1);
+  await renew();
+  assert.equal(await step("prime"), true);
+  const { matching, sessions, tracks } = await step("sample");
+  assert.deepEqual([matching, sessions, tracks, opens], [3, 6, 8, 6]);
+  assert.equal(await host.step(run, "drain", { lagMs: 0 }, ++ordinal), true);
+  assert.equal(stopped, 4);
+}
+
+async function rehearse() {
+  await open();
   // The operator may send a numbered step twice. The next speaker is chosen once.
   const rotations = await Promise.all([host.step(run, "rotate", undefined, 2), host.step(run, "rotate", undefined, 2)]);
   assert.deepEqual(rotations.map(r => r.result), [1, 1]);
@@ -203,7 +239,7 @@ async function rehearse() {
   console.log(JSON.stringify({ source: "offline", opens, stopped, matching: sample.matching, renewed: true, repeated: true }));
 }
 try {
-  await rehearse();
+  await (pairs ? rehearsePairs() : rehearse());
 } finally {
   await host.fence(run);
   db.close();

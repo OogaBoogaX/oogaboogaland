@@ -155,12 +155,6 @@ export class CrowdMediaRegistry extends DurableObject {
     const reply = await this.#client.newTracks(id, offer);
     return this.#ready(id) ? reply : null;
   }
-  // A transport without a track. A stub keeps the name `connect` for itself.
-  async establish(id, sdp) {
-    if (!this.#ready(id) || typeof sdp !== "string" || sdp.length > 131072) return null;
-    const reply = await this.#client.establish(id, sdp);
-    return this.#ready(id) ? reply : null;
-  }
   async answer(id, sdp) {
     if (!this.#ready(id) || typeof sdp !== "string" || sdp.length > 131072) return false;
     await this.#client.renegotiate(id, sdp);
@@ -270,7 +264,6 @@ export function mediaProvider(env) {
     client: {
       newSession: k => get().allocate(k),
       newTracks: (id, offer) => get().publish(id, offer),
-      establish: (id, sdp) => get().establish(id, sdp),
       async renegotiate(id, sdp) { if (!await get().answer(id, sdp)) throw new Error("Media answer refused"); },
       release: id => get().release(id)
     } };

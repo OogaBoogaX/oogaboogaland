@@ -490,6 +490,7 @@ late machine readback rejection and final inventory. It sends no packets.
    reservation per slice. This opens isolated Room sockets and waits for a
    common publisher barrier before subscribing. Session negotiation caps
    active allocations at 96. The initial slice keeps its hard deadline.
+   Phase B subscribes in later steps, described under its fixtures.
    If network setup cannot fit, report a failed workload and stop.
 4. Serialize control steps and number them from one, without a gap. The
    last argument is that number. Sending the latest number again joins its
@@ -779,7 +780,11 @@ Pass `--two-homes` or `--two-owners` after the checkout path and before optional
 
 Chrome may count inbound RTP while delivering zero decoded samples. The private receiver keeps one muted media element per peer batch to drive the decoder, releases it on close and still requires each track's expected tone. No microphone, audible output or recording is used.
 
-The private broker advertises a publisher only after the browser reports a connected transport. A lease expiring during the handshake closes the peer. Each continuous receiver starts gathering one set of local candidates while the broker requests the remote tracks. In the `phase-b` profile a receiver opens its own transport first, with its own offer on the provider's reserved `server-events` channel, while the publishers still connect. That session has no tracks and expires with the earliest of its own and both publishers' leases. The receiver waits up to 600 ms for the connection. The request for tracks also waits for both publishers, checks them again and adds the tracks to the same transport. In the other profiles a receiver answers the provider's offer and holds back the provider's addresses until its answer has been accepted, so a handshake never starts before it can be answered. No step extends the startup window.
+The private broker advertises a publisher only after the browser reports a connected transport. A lease expiring during the handshake closes the peer. Each continuous receiver starts gathering one set of local candidates while the broker requests the remote tracks. A receiver holds back the provider's addresses until the provider has accepted its answer, so a handshake never starts before it can be answered. No step extends the startup window.
+
+For Phase B, `begin` opens every page under its lease and connects only the two publishers. In one run six connections opened together. The connection checks of three were answered at once and those of the others about a second apart, too late for a single five-second window. What held them back is not known. So each following `join` step lets the next two pages, in slot order, request their tracks and answer. It returns `joined`, the pages that have joined, and `late`, those of them still without a packet. A pair just joined usually counts as late, and no pair waits for another. Once all have joined, the step waits up to 1,500 ms for the missing packets, enough for a connection that comes a second late. Another `join` only waits again. The start is complete when all have joined and `late` is zero. Before that `rotate`, `prime`, `sample` and `quiet` end the run, and after it `join` does.
+
+Renewals cover every slot from the first one on, so a page waiting for its turn holds the same ten-second lease as the others. A page halfway through joining refuses one. Between steps the registry holds `joined` plus two sessions and twice `joined` tracks, at least two. These runs show sustained voice after staggered joins. They do not show that all pages can connect at once.
 
 For Phase B, accepting the SDP answer starts a check for inbound payload on every requested track. The first lease renewal can finish while that check is pending. After renewal, the private operator calls `prime` once, requires every browser to confirm and allows a full 1,600 ms of tone before the first sample. The five-second observation window still applies. Every sample reads fresh counters and fails immediately on a missing row.
 
