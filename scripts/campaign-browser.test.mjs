@@ -2,11 +2,36 @@
 // worker/crowd. No Chrome, provider or network beyond the machine's loopback port.
 import test from "node:test";
 import assert from "node:assert/strict";
-import { spawnSync } from "node:child_process";
+import childProcess, { spawnSync } from "node:child_process";
+import { EventEmitter } from "node:events";
+import { syncBuiltinESMExports } from "node:module";
 import { createServer, request } from "node:http";
 import { fileURLToPath } from "node:url";
 import { prepareBrowsers } from "./campaign-browser.mjs";
 import { connect, fleet } from "./phase-live.mjs";
+
+test("regression: an updater inheriting Chrome stderr cannot hold the operator open after browser exit", async t => {
+  // The helper keeps the writing end open. Startup errors still reach the operator.
+  const chrome = Object.assign(new EventEmitter(), { kill() {}, stderr: new EventEmitter() });
+  let exited = false, held = true;
+  chrome.stderr.unref = () => { if (exited) held = false; };
+  const mock = t.mock.method(childProcess, "spawn", () => {
+    queueMicrotask(() => {
+      chrome.stderr.emit("data", "startup diagnostic");
+      exited = true;
+      chrome.emit("exit", 7);
+    });
+    return chrome;
+  });
+  syncBuiltinESMExports();
+  try {
+    await assert.rejects(prepareBrowsers(1), /exit 7\nstartup diagnostic/);
+    assert.equal(held, false);
+  } finally {
+    mock.mock.restore();
+    syncBuiltinESMExports();
+  }
+});
 
 // One running Chrome. It answers the driver's own expressions from a page
 // whose first paint only shows at the third look, and later ones exit later.

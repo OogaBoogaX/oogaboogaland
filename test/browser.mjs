@@ -116,6 +116,9 @@ const startChrome = async ({ w = 1440, h = 900, mobile = false, perf = false, mo
     stopTransport?.();
   });
   chrome.on("exit", (code, signal) => {
+    // A crash reporter or updater may inherit stderr and outlive Chrome.
+    // Keep reading diagnostics without holding Node open for that helper.
+    chrome.stderr?.unref?.();
     exit = signal ? `signal ${signal}` : `exit ${code}`;
     state.alive = false;
     stopped();
