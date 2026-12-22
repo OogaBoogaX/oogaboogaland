@@ -17,7 +17,7 @@ function hz(slot, matrix) {
 
 export async function fixtureMedia(lease, meter, slot, {
   publish, listen, reserve, broker, speech = false, continuous = false, pilot = false
-}) {
+}, pageAudio) {
   const matrix = broker?.protocol === "isolated-sfu-v1";
   if (typeof continuous !== "boolean" || continuous && !matrix || typeof pilot !== "boolean" || pilot && !continuous ||
       typeof speech !== "boolean" || typeof publish !== "boolean" || !Number.isInteger(slot) || !Array.isArray(listen) ||
@@ -32,7 +32,7 @@ export async function fixtureMedia(lease, meter, slot, {
   const key = { run, machine, serial, slot, ...(matrix ? { until } : {}) }, wanted = listen.slice(), receivers = new Map();
   const peers = [], sinks = [];
   const byTrack = new Map();
-  let audio, source, gain, output, track, phrase, sent = false, stopped = false, cancel;
+  let audio = pageAudio, source, gain, output, track, phrase, sent = false, stopped = false, cancel;
   let rotation, prepared = false, unnamed;
   const ended = new Promise(resolve => { cancel = resolve; });
 
@@ -64,7 +64,7 @@ export async function fixtureMedia(lease, meter, slot, {
     receivers.clear();
     byTrack.clear();
     unnamed = null;
-    if (audio) audio.close().catch(() => {});
+    if (audio && audio.state !== "closed") audio.close().catch(() => {});
     // Include the serial. Closing a delayed response may never touch a
     // subsequent lease. The independent cleanup check verifies remote loss.
     if (sent) Promise.resolve().then(() => broker.close(key)).catch(() => {});
@@ -401,8 +401,14 @@ export async function fixtureMedia(lease, meter, slot, {
       sent = true;
       if (await broker.begin({ ...key, publish, listen: wanted, reserve, continuous }) !== true || !live()) throw new Error();
     }
-    audio = new AudioContext({ sampleRate });
-    await audio.resume();
+    // Only the local page can supply the context it resumed on Join.
+    // Keep peers, sources and tracks behind the original broker claim.
+    if (audio) {
+      if (audio.state !== "running" || audio.sampleRate !== sampleRate) throw new Error();
+    } else {
+      audio = new AudioContext({ sampleRate });
+      await audio.resume();
+    }
     if (!live()) return null;
     const peer = !matrix || publish ? makePeer() : null;
     let sender;

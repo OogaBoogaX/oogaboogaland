@@ -2080,6 +2080,24 @@ test("regression: a listener gets the provider's address only once the provider 
   assert.deepEqual([added, peers()], [all, open], "a refused answer connects nothing");
 });
 
+test("regression: the pilot reuses the page's running audio context after the broker accepts", async t => {
+  const { fixtureMedia } = await import("../crowd/media.js");
+  const { peers } = fakeMedia(t, {});
+  for (const [state, sampleRate] of [["running", 48000], ["suspended", 48000], ["closed", 48000], ["running", 44100]]) {
+    const audio = new AudioContext();
+    let closed = 0, claimed = 0;
+    Object.assign(audio, { state, sampleRate, resume: assert.fail, async close() { closed++; } });
+    const broker = { environment: "crowd-staging", protocol: "isolated-sfu-v1",
+      begin() { claimed++; return true; }, close() {} };
+    const meter = { signal: new AbortController().signal, take: () => true };
+    const call = await fixtureMedia({ run: "f".repeat(32), serial: 1, machine: 0, until: Date.now() + 10000 },
+      meter, 2, { broker, publish: false, listen: [0, 1], reserve: { micros: 1 }, pilot: true, continuous: true }, audio);
+    assert.equal(!!call, state === "running" && sampleRate === 48000);
+    call?.close();
+    assert.deepEqual([claimed, closed, peers()], [1, state === "closed" ? 0 : 1, 0]);
+  }
+});
+
 test("regression: an offer without an audio SSRC gets its buffer locally from the first payload", async t => {
   const { fixtureMedia } = await import("../crowd/media.js");
   const offers = new Map(), { peers } = fakeMedia(t, { offers });
