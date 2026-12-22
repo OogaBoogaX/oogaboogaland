@@ -240,7 +240,7 @@ island Rooms over private bindings. Clients continue to use their Room socket.
    with its own grant, sequence and repair. `2` to `4` put that many groups in a node. Every node ranks all poses for
    each of its own players on one thread, so measure its CPU before raising it. `shared` returns `nodes`, a map
    from owner to node, so a home can open one link to each. Explicit edges are refused while it is set.
-   With `HOME_SEATS=64`, set as on the islands (`docs/movement-ownership.md`), a group is one home's three owners.
+   With `HOME_SEATS=64`, set as on the movement Worker (`docs/movement-ownership.md`), a group is one home's three owners.
    A changed setting takes effect with the next graph, which retires the nodes it no longer uses.
    `stats` answers for the whole node, so read one owner of each.
 5. The dense pilot's `renew(heartbeat)` calls the balancer. A confirmed move also
