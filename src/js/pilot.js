@@ -1196,7 +1196,7 @@
       // Hop is measured from support, which can switch to the abyss floor
       // before the body falls. Aim and cut planes follow the actual body.
       const feet = cave.root.position.y - cave.baseY;
-      overheadCeiling = ctx.birdsEyeCeiling ? ctx.birdsEyeCeiling(cave) : feet + cave.bodyHeight + 0.4;
+      overheadCeiling = ctx.birdsEyeCeiling ? ctx.birdsEyeCeiling(cave) : feet + (cave.visualHeight ?? cave.bodyHeight) + 0.4;
       mat4.lookAt(cursorView, camera.position, camera.target, camera.up || cursorUp);
       mat4.rayFromView(cursorRay, cursorView, renderer.size.width, renderer.size.height, camera.fov, camera.position, x, y, camera.orthoMix, camera.orthoHeight);
       // Roofs above the revealed level must not steal either the zoom anchor
@@ -4303,7 +4303,7 @@
         headBounds[3] = headBounds[4] = headBounds[5] = -Infinity;
         includeHeadPart(cave.parts.head);
         const base = from.y - cave.baseY + follow.y + cave.viewLift;
-        const top = Number.isFinite(headBounds[4]) ? headBounds[4] : from.y + cave.bodyHeight;
+        const top = Number.isFinite(headBounds[4]) ? headBounds[4] : from.y + (cave.visualHeight ?? cave.bodyHeight);
         const distance = orbit.tDist, sx = dx / horizontal, sz = dz / horizontal;
         const aspect = renderer.size.width / Math.max(1, renderer.size.height);
         const fov = clamp(2 * Math.atan(Math.tan(MIN_HFOV / 2) / aspect), BASE_FOV, MAX_FOV);

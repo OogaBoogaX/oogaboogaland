@@ -390,7 +390,7 @@
   const renderBodyIcon = (canvas, cave, w, h, weapons = true) => {
     const renderer = iconRendererMod.createRenderer(canvas, { width: w, height: h, transparent: true });
     const excluded = weapons ? null : new Set([cave.parts.club, cave.parts.gun]);
-    const root = createNode(), body = copyPortraitNode(cave.root, null, null, excluded), tall = cave.bodyHeight;
+    const root = createNode(), body = copyPortraitNode(cave.root, null, null, excluded), tall = (cave.visualHeight ?? cave.bodyHeight);
     body.visible = true;
     body.position.x = body.position.z = 0;
     body.position.y = cave.baseY;

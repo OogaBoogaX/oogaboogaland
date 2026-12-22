@@ -2190,7 +2190,7 @@
       const shared = { headCeiling, root, input, hud, game, world: playerWorld, playerName, fx, viewYaw: 0, outsideActors: () => remotes ? remotes.actors() : NO_ACTORS, outsideActorHeight: BL.remotePlayers.BODY_HEIGHT, groundAt: groundFor, walkable: walkableFor, flyable: flyableFor, useNear,
         // The rifle and club work in the ghost arena alone (`arm`); there they wake the herald and fight the hunt.
         weaponsEnabled: true, onWeaponImpact: weaponImpact, weaponInteraction,
-        onShot: (cave, from, to) => { if (ghosts && cave === people.player) ghosts.shot(from, to); },
+        onPlayerShot: (cave, from, to) => { if (ghosts) ghosts.shot(from, to); },
         shotGeometry: () => ghosts && ghosts.hunting ? ghosts.shotGeometry() : null };
       people = shared.crew = BL.crew.create(shared);
       world.weapons = playerWorld.weapons;

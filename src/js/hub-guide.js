@@ -471,7 +471,7 @@
       const actor = visitor();
       if (actor) {
         const p = actor.root.position, ax = Math.sin(actor.root.rotation.y), az = Math.cos(actor.root.rotation.y);
-        spot.x = p.x - az + ax * 1.8; spot.z = p.z + ax + az * 1.8; spot.y = p.y - actor.baseY + (actor.bodyHeight || 1.2) * 0.8;
+        spot.x = p.x - az + ax * 1.8; spot.z = p.z + ax + az * 1.8; spot.y = p.y - actor.baseY + ((actor.visualHeight ?? actor.bodyHeight) || 1.2) * 0.8;
         return;
       }
       const e = camera.position, t = camera.target, fx0 = t.x - e.x, fy0 = t.y - e.y, fz0 = t.z - e.z, f = Math.hypot(fx0, fy0, fz0) || 1;
@@ -933,7 +933,7 @@
       rig.steady = state.phase === "offer" || state.phase === "tour" && at < 0;
       rig.calm = rig.steady || state.phase === "tour";
       rig.watching = state.phase !== "work";
-      if (actor) { const p = actor.root.position; rig.watch.x = p.x; rig.watch.y = p.y - actor.baseY + (actor.bodyHeight || 1.2) * 0.8; rig.watch.z = p.z; }
+      if (actor) { const p = actor.root.position; rig.watch.x = p.x; rig.watch.y = p.y - actor.baseY + ((actor.visualHeight ?? actor.bodyHeight) || 1.2) * 0.8; rig.watch.z = p.z; }
       else { rig.watch.x = camera.position.x; rig.watch.y = camera.position.y; rig.watch.z = camera.position.z; }
       rig.update(dt, elapsed);
       if (active() && elapsed - poseAt >= 0.25) {

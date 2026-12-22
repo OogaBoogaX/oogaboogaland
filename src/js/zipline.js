@@ -102,12 +102,12 @@
   // that turn, then use the same distance to place the body and solve both wrists.
   const LEAN = .36, C = Math.cos(LEAN), S = Math.sin(LEAN), GRIP = .28;
   const hangOf = cave => {
-    if (!cave.parts.loin?.studyWrap) return Math.min(HANG_MAX, cave.bodyHeight * REACH);
+    if (!cave.parts.loin?.studyWrap) return Math.min(HANG_MAX, (cave.visualHeight ?? cave.bodyHeight) * REACH);
     const a = cave.parts.armL.position, r = BL.oogaRig.reach(cave), dx = a.x - GRIP, dz = a.z * C - a.y * S;
     return Math.min(HANG_MAX, cave.hip + a.y * C + a.z * S + Math.sqrt(Math.max(0, r * r - dx * dx - dz * dz)));
   };
   const armsUp = (cave, hang) => {
-    const p = cave.parts, swing = SWING.v, tuck = clamp((cave.bodyHeight * REACH - HANG_MAX) / 0.4, 0, 1) * -1.1;
+    const p = cave.parts, swing = SWING.v, tuck = clamp(((cave.visualHeight ?? cave.bodyHeight) * REACH - HANG_MAX) / 0.4, 0, 1) * -1.1;
     p.armL.quaternion = p.armR.quaternion = null;
     p.armL.rotation.x = p.armR.rotation.x = -2.95;
     p.armL.rotation.y = p.armR.rotation.y = 0;

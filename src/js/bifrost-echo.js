@@ -151,12 +151,12 @@
       fx2 /= l; fz2 /= l;
       // Where the view sees it: beside the Ooga's head, or ahead of the eye in first person.
       const first = pilot.mode === "first-person", o = first ? EYE : SPOT, base = q.y - avatar.baseY;
-      const headY = base + avatar.bodyHeight * 0.9;
+      const headY = base + (avatar.visualHeight ?? avatar.bodyHeight) * 0.9;
       S.x = (first ? eye.x : q.x) + fx2 * o.ahead - fz2 * o.side;
       S.z = (first ? eye.z : q.z) + fz2 * o.ahead + fx2 * o.side;
       const r = Math.hypot(S.x, S.z), fit = clamp(r, ORBIT * 0.7, hall.r - 2) / (r || 1);
       S.x *= fit; S.z *= fit;
-      S.y = clamp((first ? eye.y : headY) + o.up - avatar.bodyHeight * 0.75, base + HOVER, base + 2.6);
+      S.y = clamp((first ? eye.y : headY) + o.up - (avatar.visualHeight ?? avatar.bodyHeight) * 0.75, base + HOVER, base + 2.6);
       // The world it goes to: one of the open windows the Ooga is not standing at, else the one it is nearest to least.
       let best = null, count = 0;
       for (let i = 0; i < windows.length; i++) if (windows[i].near < 0.35 && Math.random() * ++count < 1) best = windows[i];
@@ -275,7 +275,7 @@
         if (t - dt < PHASES.out) { cue("echo-look"); setFade(1); }
         gp.y = S.y + avatar.baseY + Math.sin((t - PHASES.out) * 2.6) * 0.06;
         turnTo(g.rotation, yawTo(gp.x, gp.z, eye.x, eye.z), dt * 6);
-        const head = figure.parts.head, dy = eye.y - (gp.y - avatar.baseY + avatar.bodyHeight * 0.85), dh = Math.hypot(eye.x - gp.x, eye.z - gp.z) || 1;
+        const head = figure.parts.head, dy = eye.y - (gp.y - avatar.baseY + (avatar.visualHeight ?? avatar.bodyHeight) * 0.85), dh = Math.hypot(eye.x - gp.x, eye.z - gp.z) || 1;
         head.rotation.x = -clamp(Math.atan2(dy, dh), -0.5, 0.5) * 0.7;
         pose(0.5, 0.15, 0);
       } else if (t < PHASES.fly) {

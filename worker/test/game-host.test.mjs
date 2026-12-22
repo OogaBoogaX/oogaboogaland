@@ -339,7 +339,7 @@ test("a hunter's monkeys fire with them from where the rules have them, and a pa
   const { H, a } = fight();
   const me = H.sim.playerById(1), from = [0, 1.2, 4], at = { x: 0, y: 0, z: 0 }, aim = { x: 0, y: 0, z: 0 };
   // The left monkey stands where the rules have it; a ghost its rock reaches, and the hunter's own line 1.2 m beside it.
-  SIM.monkeyOrigin(0, 0, 4, 0, 1.5, 1, at);
+  SIM.monkeyOrigin(0, 0, 4, 0, 1, at);
   const m = aimAt(H, [at.x, at.y, at.z]);
   assert.ok(m);
   let end = m.then.slice();
@@ -351,6 +351,9 @@ test("a hunter's monkeys fire with them from where the rules have them, and a pa
   H.shoot(a, from, end, H.S.now);
   assert.equal(monkey().length, 0, "no monkeys, no monkey's rock");
   me.monkeys = 1;
+  const pose = (height) => ({ t: "pose", p: [0, 0, 4, 0, height] });
+  assert.deepEqual(ghostHunt.parse(pose(3)), ghostHunt.parse(pose(0.5)));
+  H.say(a, pose(3));
   H.shoot(a, from, end, H.S.now);
   const [c] = monkey();
   assert.ok(c && c[2] === (m.id & 0xffff), "the left monkey's rock meets what its aim lines up on");

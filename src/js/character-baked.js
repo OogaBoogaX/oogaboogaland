@@ -770,9 +770,35 @@
       gunHeadBounds: BL.scene.boundsOf(G[b.headOpen]), baked: true, bare };
   };
 
+  // Project a validated file onto the visual vocabulary of its version.
+  // Preserve the original bytes for identity, packing and older authoring tools.
+  // In particular, never spread an open-ended look into the runtime registry.
+  const HERO_FLAGS = ["bald", "cleanShaven", "hairless", "noBrow", "noPupils", "wideEyes", "cigarette", "gasMask",
+    "stoneAxe", "skater", "pumpkin", "noFlaps", "petRidesHat", "pixieDust", "snout", "noTeeth", "recipe"];
+  const heroLook = data => {
+    const look = {}, raw = data.character.look;
+    for (const key of HERO_FLAGS) if (typeof raw[key] === "boolean") look[key] = raw[key];
+    // These fields have their own type and range checks in validate().
+    for (const key of ["skin", "hair", "fur", "eyeColor", "height", "power", "shell"]) if (raw[key] !== undefined) look[key] = raw[key];
+    if (raw.portrait) look.portrait = { min: raw.portrait.min, max: raw.portrait.max };
+    if (raw.frame === 2) look.frame = 2;
+    if (["normal", "slim"].includes(raw.build)) look.build = raw.build;
+    if (["none", "nose", "beard", "smirk"].includes(raw.face)) look.face = raw.face;
+    if (["lean", "big", "beer-belly"].includes(raw.bodyShape)) look.bodyShape = raw.bodyShape;
+    if (["b", "c", "k", "o", "u", "z"].includes(raw.signatureKey)) look.signatureKey = raw.signatureKey;
+    if (finite(raw.eyeGlow) && raw.eyeGlow >= 0 && raw.eyeGlow <= 1) look.eyeGlow = raw.eyeGlow;
+    if (finite(raw.noseShade) && raw.noseShade >= 0 && raw.noseShade <= 2) look.noseShade = raw.noseShade;
+    for (const key of ["headGlossFaces", "headGlassFaces"]) if (Number.isInteger(raw[key]) && raw[key] > 0) look[key] = raw[key];
+    return look;
+  };
+  const visualLook = data => {
+    if (data.standard === 1 && data.body === "hero-1") return heroLook(data);
+    throw new Error("Unsupported character look version");
+  };
+
   // The registry row a baked file stands for: its character with the hooks it was baked from, by name only.
   // `digest`, the SHA-256 of its JSON, is what the Worker publishes it under (character-live.js compares it).
-  const entry = (data, digest) => ({ ...data.character, dress: Object.freeze(Object.fromEntries(data.hooks.map((h) => [h, true]))), baked: data, ...(digest ? { digest } : null) });
+  const entry = (data, digest) => ({ ...data.character, look: visualLook(data), dress: Object.freeze(Object.fromEntries(data.hooks.map((h) => [h, true]))), baked: data, ...(digest ? { digest } : null) });
 
   // Hosted pages stage baked revisions under /art/ so main.js stays lean: keep the coded rig ready for frame 1,
   // record the digest only once the data is validated and applied, ask character-live to retry on failure,
@@ -801,5 +827,5 @@
       .catch(retry);
   };
 
-  BL.characterBaked = Object.freeze({ STANDARD, BODY, LIMITS, JOIN_LIMITS, HOOKS, validate, bake, restore, pack, unpack, read, readText, entry, reproducible, publishDeferred });
+  BL.characterBaked = Object.freeze({ STANDARD, BODY, LIMITS, JOIN_LIMITS, HOOKS, validate, bake, restore, pack, unpack, read, readText, entry, visualLook, reproducible, publishDeferred });
 })();

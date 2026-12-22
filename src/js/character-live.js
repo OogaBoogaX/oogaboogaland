@@ -56,7 +56,18 @@
   const codeOf = (own) => own && own.source ? { ...own, baked: undefined, digest: undefined } : null;
   // A revision as this page shows it: over its code where it has that, else on its own.
   // Its name, look and lines are the revision's own; its code stays the page's.
-  const revision = (own, data, digest) => own && own.source ? { ...own, ...data.character, handle: own.handle, github: own.github, dress: own.dress, source: own.source, baked: data, digest } : { ...BL.characterBaked.entry(data, digest), handle: own.handle, github: own.github };
+  const revision = (own, data, digest) => {
+    if (!own.source) return { ...BL.characterBaked.entry(data, digest), handle: own.handle, github: own.github };
+    const look = BL.characterBaked.visualLook(data);
+    // These actions belong to reviewed island characters. Only a compatible
+    // rig can show them. A recipe hash is a fitting hint, never a grant.
+    const base = own.look;
+    if (base?.maintainer) look.maintainer = true;
+    if (base?.jetTank) look.jetTank = base.jetTank;
+    if (base?.footRockets && data.parts.jetpack !== undefined) look.footRockets = true;
+    if (base?.nunchaku && data.parts.chuk !== undefined) look.nunchaku = true;
+    return { ...own, ...data.character, look, handle: own.handle, github: own.github, baked: data, digest };
+  };
   // The registry back to the page's own character, or on to a published revision of it.
   const loads = BL.characterLoads, failed = new Map(), owners = new WeakMap();
   let staging = null;
@@ -333,7 +344,7 @@
     if (!fx || !cave || !cave.root.visible) return;
     try { if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return; } catch { /* Shown. */ }
     sparks ||= ["#fff6d8", "#f5c542", "#9fe7ff"].map((c) => BL.models.particleGeometry(c, 0.05, 1));
-    const p = cave.root.position, h = cave.bodyHeight || cave.traits.height || 1, base = p.y - (cave.baseY || 0);
+    const p = cave.root.position, h = (cave.visualHeight ?? cave.bodyHeight) || cave.traits.height || 1, base = p.y - (cave.baseY || 0);
     for (let i = 0; i < 18; i++) {
       const a = i / 18 * Math.PI * 2 + Math.random() * 0.3, r = 0.25 + Math.random() * 0.2, y = base + h * (0.1 + Math.random() * 0.85);
       fx.spawnParticle(sparks[i % sparks.length], p.x + Math.cos(a) * r, y, p.z + Math.sin(a) * r, Math.cos(a) * 0.3, 0.6 + Math.random() * 0.6, Math.sin(a) * 0.3, 0.7 + Math.random() * 0.4, 4, 0, -Infinity);

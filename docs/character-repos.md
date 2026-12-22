@@ -142,6 +142,29 @@ Keep executable builders, install steps and workflow files out of this path.
 A source hash links a recipe to a local version. It cannot establish authorship,
 prove that the recipe made a given mesh or grant permission to run it.
 
+For standard 1, `hero-1`, the reader copies known visual fields into the
+registry. Older files can retain extra fields in their verified JSON. Those
+fields stay inert even if the engine later adds a trait with the same name.
+Only the island's reviewed character definitions can supply work roles,
+fuel settings or special weapon and movement rules.
+
+### Gameplay measurements
+
+An Ooga moves in the same cylinder whatever the design, 1.6 m high and
+0.3 m in radius, measured from the feet. Walking, jumping under a roof,
+collecting gear and reloading use that body. Personal clubs have 1.6 m
+of reach. A weapon issued by the Keep uses its own reach. The island
+tests the line of fire from 1.2 m above the feet and draws the round
+from the rifle. Duel hits use the same cylinder and head boundary for
+everyone. Ghost Hunt places the monkeys' shots independently of the
+height in a player's pose.
+
+The camera, portraits, seated poses, equipment, effects and nameplates
+still fit the drawing. Players can stand on the visible tops of other
+players' heads. Animals ridden as mounts keep their own clearance.
+An oversized hat can pass through a low ceiling and a shot through its
+brim alone misses. Extending the legs gives no extra reach.
+
 ### Reviewing extensions
 
 - Keep each new setting in a versioned data format. Check allowed fields, types,
@@ -610,10 +633,10 @@ once. It carries no secret and is never believed: it only says which repository 
   a palette, in the part's own frame, the frame the game animates. No part may reach
   past its envelope in that body version (a torso cannot be a wall, a hat cannot be a
   tower).
-- `behaviours`: switches from a fixed list the game's own code implements:
-  `petRidesHat`, `skater`, `gasMask`, `stoneAxe`, `nunchaku`, a worn jetpack, a pet
-  with legs... A new behaviour is a game change we make once, and then anyone can
-  turn it on.
+- Visual choices such as `petRidesHat`, `skater`, `gasMask` and `stoneAxe`
+  use animations supplied by the island. A drawing of a jetpack or nunchaku
+  grants no equipment or special attacks. The island decides which Oogas
+  have built-in packs, foot rockets and nunchaku moves.
 - `voice`: the poke line and idle lines.
 
 Nothing else. No functions, no URLs, no fields the standard does not list.

@@ -57869,9 +57869,9 @@ const petChecks = BL => {
 const standInChecks = (BL) => {
   const S = BL.scene, C = BL.contributors, noop = () => {}, now = Date.now(), HOUR = 3600000;
   const saved = C.roster.map((c) => [c.lastCommitAt, c.lastContributionAt, c.maintainer]), savedNet = BL.net, crews = [];
-  const make = (standIns) => {
+  const make = (standIns, playerName = null) => {
     const targets = new Set(), root = S.createNode(), told = { mirror: 0, guides: 0 };
-    const crew = BL.crew.create({ root, standIns, world: { level: 0 }, input: { add: (n) => targets.add(n), remove: (n) => targets.delete(n) }, hud: { setRosterRow: noop },
+    const crew = BL.crew.create({ root, standIns, playerName, ceilingAt: playerName ? () => 2 : null, world: { level: 0 }, input: { add: (n) => targets.add(n), remove: (n) => targets.delete(n) }, hud: { setRosterRow: noop },
       game: { state: {} }, pile: { footprintEdge: 1, pileEdge: () => 1 }, viewYaw: 0, buildSpots: [], walkIn: { x: 0, z: 3 }, groundAt: () => 0, walkable: () => true,
       bedrolls: C.roster.map((_, i) => ({ x: 30 + i * 2, y: 0, z: 30 })), refreshMirrorObject: () => told.mirror++, onModelChange: () => told.guides++,
       fx: { say: noop, zzzAt: noop, burst: noop, puff: noop, spawnParticle: noop, damageNumber: noop } });
@@ -57880,7 +57880,7 @@ const standInChecks = (BL) => {
   };
   const round = (v) => typeof v === "number" ? Math.round(v * 1e6) / 1e6 : v;
   // What the crew measured or hung on a body: the same however late the body came.
-  const measures = (cave) => ({ height: round(cave.bodyHeight), radius: round(cave.bodyRadius), baseY: round(cave.baseY), y: round(cave.root.position.y), rest: [cave.sleepParts.armRX, cave.sleepParts.headY, cave.sleepParts.headZ].map(round),
+  const measures = (cave) => ({ height: round(cave.bodyHeight), radius: round(cave.bodyRadius), visual: [cave.visualHeight, cave.visualRadius].map(round), baseY: round(cave.baseY), y: round(cave.root.position.y), rest: [cave.sleepParts.armRX, cave.sleepParts.headY, cave.sleepParts.headZ].map(round),
     arms: [cave.armRZ, cave.armLZ, cave.strideBend].map(round), gear: cave.sleepParts.equipment.length, hits: cave.hitNodes.length, nodes: cave.root.children.length, view: cave.gunViewNodes.length, birds: round(cave.stunBirds.position.y),
     axe: cave.weapon.axeIdle, stick: cave.weapon.stick, pet: !!cave.pet, jet: !!cave.jet, tint: !!cave.tint && cave.tintTime > 0, reach: JSON.stringify(cave.meleePoints), torso: JSON.stringify(cave.clubTorsoBounds) });
   try {
@@ -57901,6 +57901,47 @@ const standInChecks = (BL) => {
     const a = gone[0], b = full.crew.list[6];
     record("crew: an away Ooga shares one plain hidden body and comes back in its own, the same in every measure as one built at arrival",
       shared && present && quiet && off.length === 0 && heard && targets, JSON.stringify({ gone: gone.length, shared, present, quiet, off: off.slice(0, 8), heard: late.told, targets: [late.targets.size, full.targets.size], ...(off.length ? { a: measures(a), b: measures(b) } : {}) }).slice(0, 1800));
+    // Rule: the same walk, jump under a low roof and turn must give the same
+    // feet, shoulder and reach, including when the apple extends its legs.
+    const replay = (model, extend = false) => {
+      const { crew } = make(false, model.traits.name), actor = crew.list[0], trace = [], origin = {};
+      crew.control(actor);
+      crew.relocatePlayer({ x: 0, y: 0, z: 3 }, 0);
+      if (extend) BL.appleLegs.set(actor, true);
+      crew.elevate(0.35); // Step smoothing is clamped to the drawn head.
+      let peak = 0;
+      for (let i = 0; i < 60; i++) {
+        crew.steer(i < 30 ? 1 : 0, i < 30 ? 0 : 1);
+        if (i === 8) crew.jumpPlayer();
+        crew.update(1 / 60, i / 60);
+        const p = actor.root.position, feet = p.y - actor.baseY;
+        crew.weaponOrigin(origin, actor, true);
+        peak = Math.max(peak, feet);
+        trace.push([p.x, feet, p.z, origin.x, origin.y, origin.z, crew.meleeReach(), actor.bodyRadius].map(round));
+      }
+      // Regression: adding the hip to the drop moved the pickup window
+      // twice as far as the hip moved. Reach the same ledge in both forms.
+      crew.setCombatEnabled(true);
+      crew.configureWeapon(actor, 0, 0);
+      crew.steer(0, 0);
+      const drop = actor.stunGear.drops[0];
+      drop.node = S.createNode(); drop.active = true; drop.ammo = 1;
+      for (const y of [-1.1, -0.5]) {
+        Object.assign(drop.node.position, actor.root.position, { y });
+        crew.update(1 / 60, 1);
+        trace.push(actor.weapon.ammo);
+      }
+      const collected = trace.at(-2) === 0 && trace.at(-1) === 1;
+      return { trace: JSON.stringify(trace), collected, peak, moved: trace[59][0] > 0 && trace[59][2] > 3, visual: actor.visualHeight };
+    };
+    const sizes = full.crew.list.slice().sort((a, b) => a.visualHeight - b.visualHeight);
+    const apple = sizes.find(c => c.traits.name === "w-s-bitcoin");
+    const runs = [sizes[0], sizes[sizes.length >> 1], sizes.at(-1), apple].map(c => replay(c));
+    runs.push(replay(apple, true));
+    record("crew: movement, ceiling clearance and reach are independent of the drawn body",
+      runs[0].visual < runs[2].visual && runs[4].visual > runs[3].visual
+        && runs.every(r => r.collected && r.moved && r.peak > 0 && r.peak < 0.5 && r.trace === runs[0].trace),
+      JSON.stringify(runs.map(r => [r.visual, r.peak, r.moved, r.collected, r.trace === runs[0].trace])));
     // On the island's world (what brings one back in the hub), the bodies come first: one Ooga's a frame, each with the
     // scene told of it, all while it is still hidden, so none is built in the frame that shows it.
     C.roster.forEach((c, i) => { if (i >= 6) c.lastCommitAt = c.lastContributionAt = now - 24 * 90 * HOUR; });
@@ -61283,10 +61324,20 @@ const integrationChecks = async BL => {
       return along(livePoint)&&liveHit.distance===headDistance&&along(atRest)&&liveHit.node===item&&liveHit.distance===gearDistance
         &&drawn.every((v,i)=>v===item.world[12+i]);
     };
+    const duelTarget=()=>{
+      const p=live.root.position,y=p.y-live.baseY;
+      const across=(x,h,clear)=>ghostPool.target(liveHit,p.x+x,y+h,p.z-3,0,0,1,5,clear);
+      return across(0,1)&&liveHit.owner.cave===live&&!across(0,1,()=>false)&&cleared()
+        &&!across(0,2)&&!across(.5,1)&&ghostPool.target(liveHit,p.x,y+3,p.z,0,-1,0,4)
+        &&Math.abs(liveHit.y-y-BL.crew.PLAY_BODY.height)<1e-6;
+    };
+    const ordinaryTarget=duelTarget();
     const large=samePick(true,0)&&remoteHead.scale.x>live.template.parts.head.scale.x&&!along(itemPoint())&&cleared();
-    const charging=samePick(false,.3),normal=samePick(false,3);
+    const poweredTarget=duelTarget(),charging=samePick(false,.3),normal=samePick(false,3);
     live.traits.power=.25;
     const small=samePick(true,3)&&remoteHead.scale.x<live.template.parts.head.scale.x;
+    record("integration remotes: duel shots respect cover and the same cylinder at every head size",
+      ordinaryTarget&&poweredTarget&&duelTarget(),JSON.stringify({ordinaryTarget,poweredTarget}));
     live.traits=traits;BL.characterPower.update(live,false,0);BL.scene.removeChild(remoteHead,gear);BL.scene.updateWorld(ghostRoot);
     record("integration remotes: a powered head and its gear keep their ordinary contacts through growth, charge and shrink",
       large&&charging&&normal&&small,JSON.stringify({large,charging,normal,small,headDistance,gearDistance}));

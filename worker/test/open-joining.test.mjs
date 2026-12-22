@@ -429,7 +429,9 @@ test("contract: hosted bodies keep the last good revision and only live updates 
 
 test("rule: a newcomer's own character is asked for again when the room returns, and one that cannot be built is never shown", async () => {
   const asked = [], heard = [], subscribers = [];
-  let body = character("newcomer"), build = () => ({}), digest = hash(body), changes = null, movements = null, pets = null, delay = null;
+  const legacy = JSON.parse(character("newcomer"));
+  Object.assign(legacy.character.look, { eyeColor: "#abcdef", eyeGlow: 0.5, futureFlag: true, maintainer: true, jetTank: 3, wardrobeKey: "other" });
+  let body = JSON.stringify(legacy), build = () => ({}), digest = hash(body), changes = null, movements = null, pets = null, delay = null;
   const me = { handle: "newcomer" }, net = { characterRepos: true, room: "connecting" };
   const context = createContext({ window: {}, crypto, TextDecoder, TextEncoder, URLSearchParams, AbortController, AbortSignal, setTimeout: (fn) => { queueMicrotask(fn); }, fetch: async (url) => {
     asked.push(url);
@@ -450,6 +452,14 @@ test("rule: a newcomer's own character is asked for again when the room returns,
   assert.equal(characters.get("newcomer").digest, digest);
   const baked = characters.get("newcomer").baked;
   const priorTag = characterLive.owner(me.handle, baked);
+  assert.equal(JSON.stringify(baked), body, "the original revision is retained");
+  const traits = characters.traitsFor(me.handle);
+  assert.equal(traits.eyeColor, "#abcdef");
+  assert.equal(traits.eyeGlow, 0.5);
+  for (const key of ["futureFlag", "maintainer", "jetTank", "wardrobeKey"]) {
+    assert.ok(!Object.hasOwn(characters.get(me.handle).look, key));
+    assert.ok(!Object.hasOwn(traits, key));
+  }
   const budget = context.BL.characterLoads.stats();
   assert.equal(budget.bodies, 1);
   assert.equal(budget.bytes, Buffer.byteLength(body));

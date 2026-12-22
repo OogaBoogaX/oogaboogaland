@@ -2123,7 +2123,7 @@
         if(mp.hug && body){
           // In the air it stands upright behind the Ooga, arms round it, their middles level.
           const head=rig.drawn("head").world[13]-p.y+.2;
-          p.y+=((body.bodyHeight||1.5)-head)/2;S.updateWorld(rig.root,rig.root.parent.world);
+          p.y+=(((body.visualHeight ?? body.bodyHeight)||1.5)-head)/2;S.updateWorld(rig.root,rig.root.parent.world);
         }
         rig.grip("armL",dragHand);
         if(hidden)rig.root.visible=false;
@@ -2403,7 +2403,7 @@
   const clampCamera = (p, mix) => {
     const x = p.x, y = p.y, z = p.z;
     if(inTreasury() && (z< -38.5 || avatar.hop>.18)){
-      const a=avatar.root.position,dx=x-a.x,dz=z-a.z,eye=a.y-avatar.baseY+avatar.bodyHeight*.85;
+      const a=avatar.root.position,dx=x-a.x,dz=z-a.z,eye=a.y-avatar.baseY+(avatar.visualHeight ?? avatar.bodyHeight)*.85;
       const ice=treasury.glacier;
       p.y=clamp(y,.35,Math.max(.35,ice.ceilingAt(x,z,.13)-.15));
       const dy=p.y-eye;

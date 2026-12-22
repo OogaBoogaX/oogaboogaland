@@ -328,7 +328,7 @@
     // stopping where its head first meets it (the crew's `glideJetCeiling`, after the hub's under its island). A deck's
     // flat underside over it stops it as before, and so does anything in the way of the slide.
     const glideJetCeiling = (cave, dt) => {
-      const p = cave.root.position, feet = p.y - cave.baseY, height = cave.bodyHeight + Math.max(0, cave.viewLift), r = cave.bodyRadius || 0.35;
+      const p = cave.root.position, feet = p.y - cave.baseY, height = cave.bodyHeight, r = cave.bodyRadius || 0.35;
       const radius = Math.hypot(p.x, p.z), dome = roof(p.x, p.z, 0.3), head = feet + height;
       if (guided || radius < 0.05 || head <= L.c || dome - head > 0.15 || overhead(p.x, p.z, feet, r) < dome - 1e-6) return false;
       const step = Math.min(BL.crew.JET_SPEED * dt, BL.crew.JET_RISE * dt * (head - L.c) / radius, radius - 0.05), k = 1 - step / radius;

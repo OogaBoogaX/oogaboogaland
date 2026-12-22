@@ -89,7 +89,8 @@
     if (cave.baseY !== undefined) cave.baseY = t.root.position.y + (on ? form.lift : 0);
     cave.hip = t.hip + (on ? form.lift : 0);
     cave.headOffset = t.headOffset + (on ? form.lift : 0);
-    if (cave.bodyHeight !== undefined) cave.bodyHeight += delta;
+    if (cave.visualHeight !== undefined) cave.visualHeight += delta;
+    else if (cave.bodyHeight !== undefined) cave.bodyHeight += delta;
     if (cave.pet) cave.pet.lift -= delta;
     cave.seatBuild = null;
     cave.seatFwd = undefined;

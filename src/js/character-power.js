@@ -91,7 +91,7 @@
   // refreshes that measurement. Only the pivot moves with the live pose.
   const fitted = (cave, most, ceiling) => {
     if (most <= 1 || ceiling === Infinity) return most;
-    const rest = cave.template, reach = cave.bodyHeight - rest.root.position.y - rest.parts.head.position.y;
+    const rest = cave.template, reach = (cave.visualHeight ?? cave.bodyHeight) - rest.root.position.y - rest.parts.head.position.y;
     const pivot = cave.root.position.y + cave.parts.head.position.y;
     return reach > 0 ? Math.max(1, Math.min(most, (ceiling - GAP - pivot) / reach)) : most;
   };

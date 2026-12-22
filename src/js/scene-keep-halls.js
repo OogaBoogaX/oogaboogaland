@@ -627,7 +627,7 @@
   const clampCamera = (p) => {
     const a = avatar && avatar.root.position;
     if (!a) return false;
-    HEAD.x = a.x; HEAD.y = a.y - avatar.baseY + avatar.bodyHeight * 0.85; HEAD.z = a.z;
+    HEAD.x = a.x; HEAD.y = a.y - avatar.baseY + (avatar.visualHeight ?? avatar.bodyHeight) * 0.85; HEAD.z = a.z;
     if (!L.airAt(HEAD.x, HEAD.y, HEAD.z)) return false;
     const dx = p.x - HEAD.x, dy = p.y - HEAD.y, dz = p.z - HEAD.z, d = Math.hypot(dx, dy, dz);
     if (d < 1e-6) return false;

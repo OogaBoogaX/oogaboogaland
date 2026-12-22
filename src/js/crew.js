@@ -445,13 +445,14 @@
     if (cave.clubSlingProfile) cave.clubSlingProfile = clubSlingProfile(cave.parts.club.geometry);
     if (cave.meleePoints) cave.meleePoints = meleeExtremes(cave.parts.club.geometry);
     if (cave.clubTorsoBounds) cave.clubTorsoBounds = BL.scene.boundsOf(cave.parts.torso.geometry);
-    if (cave.bodyRadius !== undefined) { BL.scene.updateWorld(cave.root); cave.bodyRadius = bodyRadiusOf(cave); }
+    if (cave.visualRadius !== undefined) { BL.scene.updateWorld(cave.root); cave.visualRadius = bodyRadiusOf(cave); }
     if (cave.slingRoll !== undefined) cave.slingRoll = undefined;
     if (cave.pet?.ride) { cave.pet.ride.seat = hatSeatOf(cave); cave.pet.ride.stomach = stomachSeatOf(cave); }
     // At a new height what the crew hung on the body at its old one stands where it would at this one.
     const h = cave.traits.height;
     // Measured on the build at rest, feet at 0, so neither the ground under the body nor its pose counts.
-    if (cave.bodyHeight !== undefined) cave.bodyHeight = bodyHeightOf(cave.template) + (cave.legForm?.lift || 0);
+    if (cave.visualHeight !== undefined) cave.visualHeight = bodyHeightOf(cave.template) + (cave.legForm?.lift || 0);
+    else if (cave.bodyHeight !== undefined) cave.bodyHeight = bodyHeightOf(cave.template) + (cave.legForm?.lift || 0);
     const flash = cave.parts.gunFlash;
     if (flash) { flash.position.y = GUN_MUZZLE_Y * h; flash.position.z = 0.695 * h; flash.scale.x = flash.scale.y = flash.scale.z = h; }
     const birds = cave.stunBirds;
@@ -1454,7 +1455,14 @@
     if (w.equipped && seatStowsGun(cave)) return rounds << 3;
     return (w.equipped ? 2 : w.primaryEquipped ? 1 : 0) | (w.aiming ? 4 : 0) | rounds << 3;
   };
-  // Cache the head's full pitch envelope once, attachments included; ceiling look-up must fit the movement body.
+  // Standing and moving Oogas share one island cylinder, anchored at the
+  // feet. Hats, extensions and live swaps change only the measured drawing.
+  const PLAY_BODY = Object.freeze({ height: 1.6, radius: 0.3, shoulder: 1.2, reach: 1.6 });
+  const playOrigin = (out, cave) => {
+    const p = cave.root.position;
+    return setVec(out, p.x, p.y - cave.baseY + PLAY_BODY.shoulder, p.z);
+  };
+  // Cache the head's full pitch envelope for fitting and presentation.
   const bodyHeightOf = (cave) => {
     BL.scene.updateWorld(cave.root);
     const head = cave.parts.head, pivotY = head.world[13], pivotZ = head.world[14];
@@ -1476,8 +1484,7 @@
     inspect(cave.headClosed, head.world);
     return pivotY + reach;
   };
-  // The interaction footprint is the torso's alone: the arms, legs and head pass through things, so none of them holds
-  // the body off anything or catches on it, and they stay with the body. Its standing envelope is stable through a walk.
+  // Measured torso width for fitting, previews and water effects.
   const bodyRadiusOf = (cave) => {
     let radius2 = 0;
     const part = cave.parts.torso, verts = part.geometry.verts, m = part.world;
@@ -1644,7 +1651,16 @@
   };
   // The local and remote third-person equipment use one pose path. Only the local crew supplies
   // hooks for its inventory models, work targets and camera presentation.
-  const backPack = (cave) => !!cave.jet && !cave.parts.jetpack;
+  const builtInJetpack = (cave) => !!cave.parts.jetpack && (!cave.traits.baked || !!cave.traits.footRockets);
+  // A mesh alone never equips a pack. The reviewed built-in pack starts
+  // worn, while foot rockets wait for their normal activation.
+  const prepareJetpack = (cave) => {
+    const { jetpack, jetFlame } = cave.parts;
+    if (!jetpack) return;
+    if (!builtInJetpack(cave)) jetpack.visible = jetFlame.visible = false;
+    else if (!cave.traits.footRockets && !cave.jet) cave.jet = { node: jetpack, flame: jetFlame, thrust: false, spending: false, power: 0, puff: 0 };
+  };
+  const backPack = (cave) => !!cave.jet && !builtInJetpack(cave);
   // Whether the primary is held, planted and slung as an axe: the character's own is, by its `stoneAxe` trait; a place's
   // weapon in its stead (`setClub`) never is, and is carried as on any other Ooga.
   const heldAsAxe = (cave) => cave.traits.stoneAxe && !cave.ownClub;
@@ -3665,7 +3681,7 @@
     v[1] = Math.round(clamp(w.aimPitch, -1.57, 1.57) * 100);
     v[2] = Math.round(clamp(lying ? cave.restLookYaw : w.aimYaw, -3.14, 3.14) * 100);
     const handoff = w.reloadHandoff < 0 ? 1 : w.reloadHandoff === 1 ? 2 : w.reloadHandoff === 2 ? 3 : 0;
-    v[3] = (w.primaryOwned ? 1 : 0) | (w.secondaryOwned && !seatStowsGun(cave) ? 2 : 0) | (cave.jetpackOwned || cave.parts.jetpack ? 4 : 0)
+    v[3] = (w.primaryOwned ? 1 : 0) | (w.secondaryOwned && !seatStowsGun(cave) ? 2 : 0) | (cave.jetpackOwned || cave.jet || cave.traits.footRockets ? 4 : 0)
       | (w.reloading ? 8 : 0) | (w.reloadSpare ? 16 : 0) | (w.meleeHeld ? 32 : 0) | (cave.skate > 0 && cave.skateRiding ? 8192 : 0)
       | handoff << 8 | (cave.twirlHand ? 1024 : 0) | (w.reloadMagazine ? 2048 : 0) | (w.swapMagazine ? 4096 : 0);
     v[4] = visualMillis(w.recoil, GUN_HOLD);
@@ -3955,8 +3971,8 @@
         baseY: cave.root.position.y,
         restLower: 0,
         camp: { seat: null, burning: false, rolling: false, burnAge: 0, reactionDelay: 0, ignitions: 0, contactBurning: false, contactBounds: new Float64Array(6), panic: { active: false, threat: null, remembered: false, memory: new Float64Array(contributors.roster.length * 4), gorillaMemory: new Float64Array(contributors.roster.length * 4), speed: 0, heading: 0, turnAt: 0, phase: 0, escapeX: 0, escapeZ: 0, resumeSleep: false, resumeWalk: null, rand: math.mulberry32(math.fnv1a(contributor.name + "/panic")) }, rollTime: 0, soot: 0, fadeTime: 0, puff: 0, smokeTime: 0, cooldown: 0, spread: new Float32Array(BODY_PARTS.length), burnTime: new Float32Array(BODY_PARTS.length), scorch: new Float32Array(BODY_PARTS.length), rollScorch: new Float32Array(BODY_PARTS.length), x: 0, z: 0, floor: 0, heading: 0, rotation: math.quat.create(), base: math.quat.create(), turn: math.quat.create() },
-        bodyHeight: bodyHeightOf(cave),
-        bodyRadius: bodyRadiusOf(cave),
+        bodyHeight: PLAY_BODY.height, bodyRadius: PLAY_BODY.radius,
+        visualHeight: bodyHeightOf(cave), visualRadius: bodyRadiusOf(cave),
         shoulder: { phase: 0, other: null, outside: null, outsideId: null, rear: false, prop: false, side: 1, dodge: 1, amount: 0, yaw: 0, targetYaw: 0, attempted: false, originX: 0, originZ: 0, forwardX: 0, forwardZ: 1, heading: 0, snapX: 0, snapZ: 0, motionX: 0, motionZ: 0, snapVX: 0, snapVZ: 0, propOffset: 0, obstacle: { node: null, minAlong: 0, maxAlong: 0, minAcross: 0, maxAcross: 0, minContactAcross: 0, maxContactAcross: 0 } },
         state: "away",
         humanControlled: false,
@@ -4021,9 +4037,7 @@
       // A separate player body (`cave.npc`) is never a passive NPC, from its first placement check on.
       interactionGetter(cave, "nonInteractive", () => passiveNpcs && !ctx.playerName && !cave.npc
         && !cave.humanControlled && !cave.remoteControlled);
-      // A character built with its own pack wears it from the first frame and
-      // uses the same flight, fuel, recovery and toggle as every other pack.
-      if (cave.parts.jetpack && !cave.traits.footRockets) cave.jet = { node: cave.parts.jetpack, flame: cave.parts.jetFlame, thrust: false, spending: false, power: 0, puff: 0 };
+      prepareJetpack(cave);
       cave.root.visible = false;
       addChild(root, cave.root);
       addChild(root, cave.sleepWeapons);
@@ -4090,7 +4104,7 @@
       cave.weapon.axeIdle = cave.traits.stoneAxe ? AXE_STICK_DELAY + AXE_STICK_BLEND : 0;
       cave.weapon.stick = cave.traits.stoneAxe ? 1 : 0;
       cave.slingRoll = undefined;
-      if (parts.jetpack && !cave.traits.footRockets && !cave.jet) cave.jet = { node: parts.jetpack, flame: parts.jetFlame, thrust: false, spending: false, power: 0, puff: 0 };
+      prepareJetpack(cave);
       if (parts.dog) { attachPet(cave); pets.resume(cave.pet, oldPet); cave.pet.node.visible = root.visible; }
       refreshBody(cave);
       if (cave === player && longLegs && stretches(cave) && cave.state !== "sleeping" && !cave.camp.seat?.lying) BL.appleLegs.set(cave, true);
@@ -5037,13 +5051,18 @@
     const weaponCover = { node: null, owner: null, x: 0, y: 0, z: 0, distance: 0, type: "none" };
     const weaponStart = { x: 0, y: 0, z: 0 };
     const weaponOrigin = (out, cave = player, melee = false) => {
+      if (melee) return playOrigin(out, cave);
       BL.scene.updateWorld(cave.root);
-      const node = melee ? cave.parts.armR : cave.parts.gun, h = cave.traits.height;
-      math.mat4.transformPoint(MUZZLE, node.world, 0, melee ? 0 : GUN_MUZZLE_Y * h, melee ? 0 : GUN_MUZZLE_Z * h);
+      const h = cave.traits.height;
+      math.mat4.transformPoint(MUZZLE, cave.parts.gun.world, 0, GUN_MUZZLE_Y * h, GUN_MUZZLE_Z * h);
       return setVec(out, MUZZLE[0], MUZZLE[1], MUZZLE[2]);
     };
-    // A weapon drawn smaller than it strikes gives its own `reach` (keep-models.js `heldWeapon`).
-    const meleeReach = (cave = player) => Math.hypot(0.625, 0.15) * cave.traits.height + (cave.parts.club.geometry.reach || BL.scene.boundsOf(cave.parts.club.geometry).max[1]);
+    // Only a scene-issued weapon (the Keep) can set a different reach.
+    const meleeReach = (cave = player) => {
+      if (!cave.placeClub) return PLAY_BODY.reach;
+      const geometry = cave.placeClub.geometry;
+      return Math.hypot(0.625, 0.15) + (geometry.reach || BL.scene.boundsOf(geometry).max[1]);
+    };
     const findMeleeTarget = (cave) => {
       const hit = cave.weapon.meleeTarget;
       if (!weaponContactsEnabled() || !ctx.meleeTarget || !ctx.meleeTarget(hit, cave) || !weaponContactAllowed(hit)) hit.node = hit.owner = null;
@@ -5051,6 +5070,7 @@
     const weaponContactClear = (from, hit, melee = false) => {
       if (melee && input.weaponTargets) {
         const dx = hit.x - from.x, dy = hit.y - from.y, dz = hit.z - from.z, distance = Math.hypot(dx, dy, dz);
+        if (distance > meleeReach() + 0.1) return false;
         if (distance > 1e-6 && input.weaponTargets.ray(weaponCover, from.x, from.y, from.z, dx / distance, dy / distance, dz / distance, distance + 1e-5, player, combatEnabled ? null : ctx.weaponInteraction)) {
           if (weaponCover.owner !== hit.owner && (!hit.owner.cave || weaponCover.owner.cave !== hit.owner.cave)) return false;
           // A club can touch several faces of the same object at once. Test
@@ -5079,7 +5099,7 @@
       const w = cave.weapon, hit = w.meleeTarget;
       if (!hit.node) return false;
       const dx = hit.x - weaponStart.x, dy = hit.y - weaponStart.y, dz = hit.z - weaponStart.z, distance = Math.hypot(dx, dy, dz);
-      if (!weaponContactAllowed(hit) || !input.weaponTargets.valid(hit, cave) || distance > meleeReach(cave) + 0.1 || !weaponContactClear(weaponStart, hit, true)) {
+      if (!weaponContactAllowed(hit) || !input.weaponTargets.valid(hit, cave) || !weaponContactClear(weaponStart, hit, true)) {
         hit.node = hit.owner = null;
         return false;
       }
@@ -5129,7 +5149,7 @@
       const cave = player; if (!(combatEnabled || weaponsEnabled && ctx.tomatoContact) || !cave || cave.grabbedBy || throwCooldown > 0 || cave.health.stunned || cave.state === "sleeping") return false;
       if (!tomatoGeometry) tomatoGeometry = models.merge(models.box({ w: .28, h: .24, d: .28, color: "#e34d32" }), models.box({ w: .13, h: .07, d: .13, color: "#578544", offset: { x: 0, y: .15, z: 0 } }));
       const b = bulletPool[bulletIdx++ % bulletPool.length], p = cave.root.position;
-      setVec(b.from, p.x, p.y + cave.traits.height * .45, p.z);
+      playOrigin(b.from, cave);
       if (ctx.aimTarget) ctx.aimTarget(b.to); else setVec(b.to, p.x + Math.sin(cave.root.rotation.y) * 16, b.from.y, p.z + Math.cos(cave.root.rotation.y) * 16);
       const dx = b.to.x - b.from.x, dy = b.to.y - b.from.y, dz = b.to.z - b.from.z, k = Math.min(1, 22 / (Math.hypot(dx, dy, dz) || 1));
       setVec(b.to, b.from.x + dx * k, b.from.y + dy * k - 1.4, b.from.z + dz * k);
@@ -5146,6 +5166,7 @@
     // Doorway sweeps and ghost tracks show only the flight. The host records it for followers like any
     // other visual replay, with no hits, reach or reactions.
     const visibleWorkShot = (cave) => cave.ghostTrack || cave.work.phase === "shoot" && workSites?.[cave.work.site]?.aimLoops;
+    const shotStart = { x: 0, y: 0, z: 0 };
     const fireBullet = (cave, spot) => {
       if (cave.nonInteractive) {
         if (!visibleWorkShot(cave)) return;
@@ -5168,7 +5189,10 @@
       const h = cave.traits.height;
       BL.scene.updateWorld(cave.root);
       math.mat4.transformPoint(MUZZLE, cave.parts.gun.world, 0, GUN_MUZZLE_Y * h, GUN_MUZZLE_Z * h);
-      const from = setVec(bullet.from, MUZZLE[0], MUZZLE[1], MUZZLE[2]);
+      // Test aim, cover and competitive hits from the island shoulder. The
+      // visible round and its replay still leave the fitted muzzle.
+      const muzzle = setVec(bullet.from, MUZZLE[0], MUZZLE[1], MUZZLE[2]);
+      const from = cave === player ? playOrigin(shotStart, cave) : muzzle;
       const to = setVec(bullet.to, spot.x, spot.y === undefined ? groundAt(spot.x, spot.z) + 0.75 : spot.y, spot.z);
       bullet.workShot = cave !== player && !!workBodyTarget && cave.weapon.burstWork;
       bullet.site = cave.work.site;
@@ -5198,15 +5222,16 @@
         }
         to.x = lerp(from.x, to.x, lo); to.y = lerp(from.y, to.y, lo); to.z = lerp(from.z, to.z, lo);
       }
-      aimRound(node, to.x - from.x, to.y - from.y, to.z - from.z);
-      setVec(node.position, from.x, from.y, from.z);
+      aimRound(node, to.x - muzzle.x, to.y - muzzle.y, to.z - muzzle.z);
+      setVec(node.position, muzzle.x, muzzle.y, muzzle.z);
       node.visible = true;
       bullet.life = 0.22;
       bullet.source = cave; bullet.feedback = false; bullet.visual = false;
       // The room's NPC host records each shot for the pages following it (npc-sync.js).
-      if (ctx.onShot) ctx.onShot(cave, from, to);
+      if (cave === player && ctx.onPlayerShot) ctx.onPlayerShot(cave, from, to);
+      if (ctx.onShot) ctx.onShot(cave, muzzle, to);
       // Other players see the visitor's own shots fly (remote-players.js replays them with no hits).
-      if (cave === player && BL.net) BL.net.sendShot(from.x, from.y, from.z, to.x, to.y, to.z);
+      if (cave === player && BL.net) BL.net.sendShot(muzzle.x, muzzle.y, muzzle.z, to.x, to.y, to.z);
     };
     // A shot replayed from the NPC host: the same flight, with no hits, no mirror crossing and no gorilla
     // impact (the host's events carry those).
@@ -6479,7 +6504,7 @@
     const updateFireSpread = (cave) => {
       const c = cave.camp;
       BL.scene.updateWorld(cave.root, cave.root.parent ? cave.root.parent.world : undefined);
-      const front = cave.root.position.y - cave.baseY + cave.bodyHeight * Math.min(1.05, 0.12 + c.burnAge * 0.09);
+      const front = cave.root.position.y - cave.baseY + (cave.visualHeight ?? cave.bodyHeight) * Math.min(1.05, 0.12 + c.burnAge * 0.09);
       for (let i = 0; i < BODY_PARTS.length; i++) {
         const part = cave.parts[BODY_PARTS[i]], b = BL.scene.boundsOf(part.geometry), m = part.world;
         const center = m[1] * b.center[0] + m[5] * b.center[1] + m[9] * b.center[2] + m[13];
@@ -8518,7 +8543,8 @@
       (cave !== player || !ctx.lounge?.dragging || ctx.lounge.canTow(toX, toZ)) && clearStep(cave, flying, fromX, fromZ, toX, toZ);
     const clearStep = (cave, flying, fromX, fromZ, toX, toZ) => {
       const y = cave.root.position.y - cave.baseY;
-      const height = cave.bodyHeight + Math.max(0, cave.viewLift);
+      // Step smoothing raises the drawing only.
+      const height = cave.bodyHeight;
       // On foot, the scene's own walkers are bodies to walk round, not through.
       if (!flying && cave.hop <= 0 && (!shoulderClear(cave, toX, toZ)
         || !outsideClear(fromX, fromZ, toX, toZ, y, height, cave.bodyRadius, false, false, cave === player))) return false;
@@ -8556,7 +8582,7 @@
       if (!ctx.ceilingAt) return;
       const p = cave.root.position, ceiling = ctx.ceilingAt(p.x, p.z, feet, cave);
       const m = cave.pet?.mount;
-      const height = m ? m.clearance + (m.t < 1 || m.off ? .3 * cave.traits.height : 0) : cave.bodyHeight + Math.max(0, cave.viewLift);
+      const height = m ? m.clearance + (m.t < 1 || m.off ? PLAY_BODY.radius : 0) : cave.bodyHeight;
       const limit = Math.max(0, ceiling - (ground - cave.baseY) - height);
       // Held thrust keeps contact instead of integrating a gravity drop between impulses; a higher roof releases it.
       const held = cave.jet && cave.jet.thrust && feet + height >= ceiling - 1e-7;
@@ -9172,7 +9198,7 @@
             }
             drop.returnTime = Math.min(HEALTH_PICKUP_TIME, drop.returnTime + dt);
             const k = ease.inOutQuad(drop.returnTime / HEALTH_PICKUP_TIME);
-            setVec(drop.node.position, lerp(drop.sx, target.x, k), lerp(drop.sy, target.y + owner.bodyHeight * 0.46, k), lerp(drop.sz, target.z, k));
+            setVec(drop.node.position, lerp(drop.sx, target.x, k), lerp(drop.sy, target.y + (owner.visualHeight ?? owner.bodyHeight) * 0.46, k), lerp(drop.sz, target.z, k));
             drop.node.rotation.y += dt * 8;
             if (drop.returnTime >= HEALTH_PICKUP_TIME) {
               const collected = collectStunDrop(drop, owner);
@@ -9187,7 +9213,7 @@
           for (let caveIndex = 0; caveIndex < members.length; caveIndex++) {
             const cave = members[caveIndex], q = cave.root.position;
             if ((cave === owner && owner.health.stunned) || !cave.root.visible || cave.health.stunned) continue;
-            if (Math.hypot(q.x - p.x, q.z - p.z) <= GEAR_PICKUP_RADIUS + cave.bodyRadius && Math.abs(q.y - p.y) <= cave.bodyHeight
+            if (Math.hypot(q.x - p.x, q.z - p.z) <= GEAR_PICKUP_RADIUS + cave.bodyRadius && Math.abs(q.y - cave.baseY + cave.bodyHeight * 0.5 - p.y) <= cave.bodyHeight
               && collectStunDrop(drop, cave)) break;
           }
         }
@@ -9244,7 +9270,7 @@
       const p = cave.root.position;
       const dealt = power * 4;
       health.value = Math.max(0, health.value - dealt);
-      if (showDamage) ctx.fx.damageNumber(p.x, p.y - cave.baseY + cave.bodyHeight + 0.15, p.z, dealt);
+      if (showDamage) ctx.fx.damageNumber(p.x, p.y - cave.baseY + (cave.visualHeight ?? cave.bodyHeight) + 0.15, p.z, dealt);
       health.delay = HEALTH_REGEN_DELAY;
       if (health.value <= 0) {
         health.stunned = true;
@@ -9327,7 +9353,6 @@
       seatJetpack(cave, node, geometry, cave.jet);
       return node;
     };
-    const builtInJetpack = (cave) => !!cave.parts.jetpack;
     // Put the jetpack on a caveman's back
     const wearJetpack = (cave, geometry, flameGeometry) => {
       if (cave.jet || ctx.jetpackAllowed && !ctx.jetpackAllowed(cave)) return null;
@@ -9773,7 +9798,7 @@
       // Step smoothing moves the rendered head after physics; clamp the lift to the same full-footprint ceiling.
       if (lift > 0 && ctx.ceilingAt) {
         const p = cave.root.position, feet = p.y - cave.baseY;
-        lift = Math.min(lift, Math.max(0, ctx.ceilingAt(p.x, p.z, feet, cave) - feet - cave.bodyHeight));
+        lift = Math.min(lift, Math.max(0, ctx.ceilingAt(p.x, p.z, feet, cave) - feet - (cave.visualHeight ?? cave.bodyHeight)));
       }
       const delta = lift - cave.viewLift;
       if (!delta) return;
@@ -10316,5 +10341,5 @@
       }
     };
   };
-  BL.crew = { get longLegs() { return longLegs; }, stretches, shellRig, seatPad, strikeOf, create, createPets, rideBoard, hatRide, refreshHatRide, refreshBody, refreshPet, fitPetPack, poseHatRide, poseStomachRide, HAT_RIDE, createMagazineModel, poseMagazine, visualState, VISUAL_SIZE, VISUAL_BODY, GAIT, poseGait, poseRider, poseCloseWalk, poseGroundSit, addJetGauge, showJetFuel, seatJetpack, jetSparks, preparePresentation, poseEquipment, poseReload, reachArm, alignGrip, strikeTime, bodyHeightOf, bodyRadiusOf, SLEEP_POSES, jetpackNode, jetFlags, weaponFlags, SIGNATURES, SIGNATURE_KEYS, signatureOf, signatureKey, signatureMatch, signatureKeyDown, signatureHelp, signatureFlags, wearTint, flyCompanion, COMPANION_FLIGHT, COMPANION_FOLLOW, QUAD_GAIT, poseQuadruped, LAND_DUST, JET_SPARKS, EAT_RATE, AMMO_MAX, AMMO_PER_BANANA, RELOAD_PERIOD, BURST_ROUNDS, CHUK_FOLD, layHangers, swingHangers, BURST_STEP, MELEE_CHARGE_DELAY, HEALTH_MAX, HEALTH_REGEN_DELAY, HEALTH_REGEN_RATE, JUMP_SPEED, JET_ACCEL, JET_SPEED, JET_RISE, JET_PUFF, JET_FUEL_SECONDS, JET_MOVE_SECONDS, JET_REFILL_SECONDS, JET_LAUNCH_FUEL };
+  BL.crew = { get longLegs() { return longLegs; }, stretches, shellRig, seatPad, strikeOf, create, createPets, rideBoard, hatRide, refreshHatRide, refreshBody, refreshPet, fitPetPack, poseHatRide, poseStomachRide, HAT_RIDE, createMagazineModel, poseMagazine, visualState, VISUAL_SIZE, VISUAL_BODY, GAIT, poseGait, poseRider, poseCloseWalk, poseGroundSit, addJetGauge, showJetFuel, seatJetpack, jetSparks, preparePresentation, poseEquipment, poseReload, reachArm, alignGrip, strikeTime, PLAY_BODY, bodyHeightOf, bodyRadiusOf, SLEEP_POSES, jetpackNode, builtInJetpack, jetFlags, weaponFlags, SIGNATURES, SIGNATURE_KEYS, signatureOf, signatureKey, signatureMatch, signatureKeyDown, signatureHelp, signatureFlags, wearTint, flyCompanion, COMPANION_FLIGHT, COMPANION_FOLLOW, QUAD_GAIT, poseQuadruped, LAND_DUST, JET_SPARKS, EAT_RATE, AMMO_MAX, AMMO_PER_BANANA, RELOAD_PERIOD, BURST_ROUNDS, CHUK_FOLD, layHangers, swingHangers, BURST_STEP, MELEE_CHARGE_DELAY, HEALTH_MAX, HEALTH_REGEN_DELAY, HEALTH_REGEN_RATE, JUMP_SPEED, JET_ACCEL, JET_SPEED, JET_RISE, JET_PUFF, JET_FUEL_SECONDS, JET_MOVE_SECONDS, JET_REFILL_SECONDS, JET_LAUNCH_FUEL };
 })();
