@@ -15,7 +15,12 @@ body {
   -webkit-text-size-adjust: 100%;
 }
 
-body { background: radial-gradient(ellipse at 50% 0, #1e2924, transparent 70%), var(--bg); }
+/* The mainland's colours (style.css, docs/hud-layout.md): teal for what is selected or on, orange for the main action and
+   focus, green only for someone live or present. */
+body[data-ui="next"] {
+  --ui-highlight: var(--accent);
+  --ui-on: #5cbab6; --ui-on-text: #c5f1ee; --ui-on-face: #287c7a33; --ui-on-ring: inset 0 0 0 1px #5cbab655; --ui-on-solid: #132526;
+}
 .oc [hidden] { display: none !important; }
 
 .oc {
@@ -84,12 +89,11 @@ body { background: radial-gradient(ellipse at 50% 0, #1e2924, transparent 70%), 
   -webkit-tap-highlight-color: transparent;
 }
 .oc-bar-button:hover { background: #1a1f1d; border-color: #ffffff4d; }
-.oc-bar-button:focus-visible { outline: 2px solid var(--ui-gold-bright); outline-offset: 2px; }
-.oc-bar-button[aria-expanded="true"] { color: var(--ui-on-text); background: #13241c; border-color: var(--ui-on); box-shadow: var(--ui-on-ring), 0 6px 18px #0006; }
+.oc-bar-button:focus-visible { outline: 2px solid var(--ui-highlight, var(--ui-gold-bright)); outline-offset: 2px; }
+.oc-bar-button[aria-expanded="true"] { color: var(--ui-on-text); background: var(--ui-on-solid); border-color: var(--ui-on); box-shadow: var(--ui-on-ring), 0 6px 18px #0006; }
 .oc-bar-button svg { width: 22px; height: 22px; }
 .oc-back { padding: 0 14px 0 10px; }
 .oc-back span { font-size: 20px; line-height: 1; }
-.oc-face { margin-left: auto; }
 /* The face centred in its button, as the island's face button is (style.css `#mode-hud`). */
 .oc-face { width: 44px; }
 .oc-face canvas { display: block; width: 34px; height: 34px; image-rendering: pixelated; }
@@ -110,7 +114,7 @@ body { background: radial-gradient(ellipse at 50% 0, #1e2924, transparent 70%), 
   padding: 12px;
   border: 1px solid var(--ui-edge);
   border-radius: var(--ui-r);
-  background: #0f1211f7;
+  background: #131715;
   box-shadow: 0 14px 40px #0009;
   color: var(--ui-text);
   font: 500 13px/1.4 var(--ui-font);
@@ -118,6 +122,7 @@ body { background: radial-gradient(ellipse at 50% 0, #1e2924, transparent 70%), 
 }
 .oc .game-menu[hidden] { display: none; }
 .oc .game-menu :is(.game-menu-close, .game-menu-account button) { min-width: 40px; min-height: 40px; }
+.oc .game-menu :focus-visible { outline-color: var(--ui-highlight); }
 .oc .game-menu-list > button:disabled { opacity: 0.45; cursor: default; background: none; }
 .oc .game-menu-list > button:disabled > svg { color: var(--ui-muted); }
 
@@ -131,13 +136,11 @@ body { background: radial-gradient(ellipse at 50% 0, #1e2924, transparent 70%), 
 .microphone-dialog .foot-button {
   min-height: 44px; border-radius: var(--ui-r-btn); font: 700 13px var(--ui-font); text-transform: none; letter-spacing: normal;
 }
-.microphone-dialog .foot-primary { background: var(--ui-gold); color: var(--ui-gold-ink); text-shadow: none; box-shadow: none; }
-.microphone-dialog .foot-primary:hover { background: var(--ui-gold-bright); }
-.oc-sound { --accent: var(--ui-gold); }
+.oc-sound { --accent: var(--ui-on); }
 .oc-sound .oc-sound-row { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; font-size: 14px; }
-.oc-sound-value { color: var(--ui-gold); font-variant-numeric: tabular-nums; }
+.oc-sound-value { color: var(--ui-on-text); font-variant-numeric: tabular-nums; }
 .oc-sound .oc-sound-check { display: flex; align-items: center; gap: 10px; min-height: 44px; border-top: 1px solid var(--ui-edge); font-size: 14px; cursor: pointer; }
-.oc-sound-check input { margin: 0; width: 20px; height: 20px; accent-color: var(--ui-gold); }
+.oc-sound-check input { margin: 0; width: 20px; height: 20px; accent-color: var(--ui-on); }
 .oc-sound p { color: var(--ui-muted); font-size: 13px; }
 
 .oc > .oc-frame {
@@ -164,7 +167,8 @@ body { background: radial-gradient(ellipse at 50% 0, #1e2924, transparent 70%), 
 
 .oc-slab { padding: 20px 22px; }
 
-.oc-signin {
+.oc .oc-signin {
+  border: 0; background: none; box-shadow: none;
   display: flex;
   flex-direction: column;
   gap: 16px;
@@ -176,7 +180,7 @@ body { background: radial-gradient(ellipse at 50% 0, #1e2924, transparent 70%), 
 .oc-signin .oc-providers { margin: 0; }
 .oc-signin .oc-note { margin: 0; font: 14px var(--ui-font); }
 .oc-signin .oc-note strong { font-size: 14px; }
-.oc-signin .oc-art { flex: none; max-height: 34dvh; object-fit: contain; background: #161412; }
+.oc-signin .oc-art { flex: none; max-height: 34dvh; object-fit: contain; }
 
 .oc-art {
   display: block;
@@ -234,23 +238,17 @@ body { background: radial-gradient(ellipse at 50% 0, #1e2924, transparent 70%), 
   cursor: pointer;
 }
 
-.oc-provider[data-provider="github"]:enabled { background: var(--ui-gold); color: var(--ui-gold-ink); }
 .oc-provider:hover:not(:disabled) { background: var(--ui-face-hover); border-color: #ffffff4d; }
-.oc-provider[data-provider="github"]:enabled:hover { background: var(--ui-gold-bright); }
-.oc-provider:focus-visible { outline: 2px solid var(--ui-gold-bright); outline-offset: 2px; }
+.oc-provider:focus-visible { outline: 2px solid var(--ui-highlight, var(--ui-gold-bright)); outline-offset: 2px; }
 .oc-provider:disabled { opacity: 0.4; cursor: default; }
 
 .oc-note {
   display: grid;
-  gap: 6px;
+  gap: 4px;
   margin: 8px 0 1px;
-  padding: 13px;
-  border: 1px solid var(--ui-edge);
-  border-radius: var(--ui-r-btn);
-  background: var(--slab-dark);
 }
 
-.oc-note strong { color: var(--ui-gold-bright); font-size: 12px; }
+.oc-note strong { color: var(--ui-text); font-size: 12px; }
 
 /* In the account row, the sign-in button spans the panel as it does on the sign-in screen. */
 .account > .oc-account-signin { flex: 1 1 100%; }
@@ -396,8 +394,12 @@ body { background: radial-gradient(ellipse at 50% 0, #1e2924, transparent 70%), 
   line-height: 1.5;
 }
 
-.oc-device { display: grid; gap: 6px; margin: 12px 4px 0; color: rgba(243, 239, 228, 0.78); font-size: 12px; }
-.oc-device-line { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; margin: 0; }
+.oc-device { display: grid; justify-items: center; gap: 6px; margin: 12px 4px 0; color: var(--ui-text); font: 500 13px var(--ui-font); }
+.oc-device-line {
+  display: flex; align-items: center; gap: 4px 12px; margin: 0; padding: 5px 6px 5px 16px;
+  border: 1px solid var(--ui-face-edge); border-radius: var(--ui-r); background: #171c19;
+}
+.oc-device-line .link { min-height: 32px; color: var(--ui-gold); font: 700 13px var(--ui-font); letter-spacing: normal; text-transform: none; }
 /* Each line's ×, at its end. */
 .oc-device-close {
   margin-left: auto; width: 28px; height: 28px; padding: 0; border: 0; border-radius: 50%; background: none;
@@ -461,28 +463,27 @@ body { background: radial-gradient(ellipse at 50% 0, #1e2924, transparent 70%), 
   position: relative;
   isolation: isolate;
   overflow: hidden;
-  flex-direction: column;
-  align-items: flex-start;
-  justify-content: center;
-  min-height: clamp(134px, 30vw, 194px);
-  margin: 0 calc(-1 * var(--inset));
-  padding: 0 var(--inset);
+  justify-content: space-between;
+  min-height: calc(44px + var(--inset));
+  box-sizing: border-box;
+  padding-top: var(--inset);
   gap: 16px;
-  background: radial-gradient(ellipse 55% 110% at left bottom, #352a18, #161412);
-  border-bottom: 1px solid var(--ui-edge);
 }
-.oc-island {
-  position: absolute;
-  right: 0;
-  z-index: -1;
-  width: 55%;
-  height: 86%;
-  object-fit: contain;
-  mask-image: linear-gradient(to right, transparent, black 18%);
+/* The picture's own dark ground fades at its edges, so the island floats on the panel. */
+.oc-island, .oc-art {
+  mask: linear-gradient(to right, transparent, black 5% 95%, transparent), linear-gradient(transparent, black 2% 94%, transparent);
+  mask-composite: intersect;
 }
+.oc-island { display: none; width: min(100%, 420px); height: auto; aspect-ratio: 3 / 2; }
+/* Nobody chatting: the island over the words, with nothing to search or filter. */
+.oc .hc-chats[data-empty="true"] { grid-template-rows: auto; align-content: stretch; justify-items: center; }
+.oc .hc-chats[data-empty="true"] > .hc-chats-head { justify-self: stretch; align-self: start; }
+.oc .hc-chats[data-empty="true"] > :is(.oc-search, .oc-browse) { display: none; }
+.oc .hc-chats[data-empty="true"] > .oc-island { display: block; align-self: end; }
+.oc .hc-chats[data-empty="true"] > .hc-chats-status { max-width: 40ch; font-size: 15px; line-height: 1.5; text-align: center; text-wrap: balance; }
 .oc .hc-chats-head .section-head {
   flex: none; padding: 0; border: 0; margin: 0; color: var(--ui-text);
-  font: 800 clamp(26px, 6vw, 36px)/1.1 var(--ui-font); letter-spacing: -0.04em; text-transform: none;
+  font: 800 clamp(24px, 5vw, 28px)/1.1 var(--ui-font); letter-spacing: -0.03em; text-transform: none;
 }
 .oc-search { display: flex; position: relative; align-items: center; color: var(--ui-muted); }
 .oc-search::before, .oc-search::after { content: ""; position: absolute; pointer-events: none; }
@@ -493,7 +494,7 @@ body { background: radial-gradient(ellipse at 50% 0, #1e2924, transparent 70%), 
   border-radius: var(--ui-r-btn); background: #0003; color: var(--ui-text); font: 16px var(--ui-font); color-scheme: dark;
 }
 .oc-search input::placeholder { color: var(--ui-muted); font-size: 14px; }
-.oc-search input:focus { outline: 2px solid var(--ui-gold); outline-offset: 1px; }
+.oc-search input:focus { outline: 2px solid var(--ui-highlight, var(--ui-gold-bright)); outline-offset: 1px; }
 .oc-results { margin: 0; font-size: 14px; color: var(--ui-muted); }
 .oc-results:empty { display: none; }
 .oc-reset-search {
@@ -501,7 +502,7 @@ body { background: radial-gradient(ellipse at 50% 0, #1e2924, transparent 70%), 
   border-radius: var(--ui-r-btn); background: var(--ui-face); color: var(--ui-gold); font: 700 13px var(--ui-font); cursor: pointer;
 }
 .oc-reset-search:hover { background: var(--ui-face-hover); }
-.oc-reset-search:focus-visible { outline: 2px solid var(--ui-gold-bright); }
+.oc-reset-search:focus-visible { outline: 2px solid var(--ui-highlight, var(--ui-gold-bright)); }
 .oc .oc-chat[data-space="list"] > .panel-foot { border-top: 1px solid var(--ui-edge); padding: 6px 14px; }
 .oc .cloud-foot-who { font: 13px var(--ui-font); }
 .oc .cloud-foot-who > :is(.cloud-foot-name, .link) { font: 600 13px var(--ui-font); text-transform: none; letter-spacing: normal; min-height: 32px; }
@@ -567,24 +568,24 @@ body { background: radial-gradient(ellipse at 50% 0, #1e2924, transparent 70%), 
   background: var(--ui-gold); box-shadow: 10px 0 var(--ui-gold), 0 10px var(--ui-gold), 10px 10px var(--ui-gold);
 }
 .oc-side-button:hover { background: var(--ui-face-hover); }
-.oc-side-button:focus-visible, .oc-level input:focus-visible { outline: 2px solid var(--ui-gold); outline-offset: 1px; }
-.oc:has(.oc-chat[data-space="list"]) .oc-side-button[aria-pressed=true] { background: #dfbe771c; box-shadow: inset 0 0 0 1px #dfbe7740; color: var(--ui-gold-bright); }
+.oc-side-button:focus-visible, .oc-level input:focus-visible { outline: 2px solid var(--ui-highlight, var(--ui-gold-bright)); outline-offset: 1px; }
+.oc:has(.oc-chat[data-space="list"]) .oc-side-button[aria-pressed=true] { background: var(--ui-on-face); box-shadow: var(--ui-on-ring); color: var(--ui-on-text); }
 .hc-chats .oc-browse {
-  grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 4px; padding: 0;
+  display: flex; gap: 8px; padding: 0;
 }
 .hc-chats .oc-browse :is(h2, .oc-total) { display: none; }
 .hc-chats .oc-side-button {
-  flex-direction: column; justify-content: center; gap: 5px; min-width: 0; padding: 8px 0;
-  color: var(--ui-muted); font-size: clamp(11px, 3vw, 13px); white-space: nowrap;
+  flex: 1 1 auto; justify-content: center; gap: 7px; min-width: 0; padding: 0 8px;
+  border: 1px solid var(--ui-edge); color: var(--ui-muted); font-size: 13px; white-space: nowrap;
 }
-.hc-chats .oc-side-button svg { width: 22px; height: 22px; }
-.hc-chats .oc-grid-icon { margin: 2px 10px 12px 0; }
+.hc-chats .oc-side-button svg { width: 20px; height: 20px; }
+.hc-chats .oc-grid-icon { margin: -10px 11px 0 0; }
 .oc-total { margin-left: auto; color: var(--ui-muted); font: 600 12px var(--ui-font); }
 .oc-wide:has(.oc-chat[data-space="on"]) .oc-total { display: none; }
 .oc-audio { margin-top: auto; }
 .oc-level { display: grid; grid-template-columns: 1fr auto; gap: 8px; padding: 0 10px 10px; font-weight: 600; }
-.oc-level output { color: var(--ui-gold-bright); font-variant-numeric: tabular-nums; }
-.oc-level input { grid-column: 1 / -1; width: 100%; min-width: 0; margin: 0; accent-color: var(--ui-gold); cursor: pointer; }
+.oc-level output { color: var(--ui-on-text); font-variant-numeric: tabular-nums; }
+.oc-level input { grid-column: 1 / -1; width: 100%; min-width: 0; margin: 0; accent-color: var(--ui-on); cursor: pointer; }
 .oc-wide .hc-chats { container-type: inline-size; }
 @container (min-width: 790px) {
   .oc-wide .hc-chats-list { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
@@ -625,9 +626,9 @@ body { background: radial-gradient(ellipse at 50% 0, #1e2924, transparent 70%), 
 .oc .oc-chat-foot .oc-reaction-toggle:hover, .oc .commons-emoji:enabled:hover { background: var(--ui-face-hover); }
 .oc .commons-emoji:disabled { opacity: 0.45; cursor: default; }
 .oc .oc-chat-foot .oc-reaction-toggle[aria-expanded="true"], .oc .commons-emoji[aria-expanded="true"] {
-  color: #6fe0a4; background: #2e7d5b4d; border-color: currentColor;
+  color: var(--ui-on-text); background: var(--ui-on-face); border-color: var(--ui-on);
 }
-.oc :is(.oc-reaction-toggle, .commons-emoji):focus-visible { outline: 2px solid var(--ui-gold-bright); outline-offset: 2px; }
+.oc :is(.oc-reaction-toggle, .commons-emoji):focus-visible { outline: 2px solid var(--ui-highlight, var(--ui-gold-bright)); outline-offset: 2px; }
 .oc .oc-chat[data-space="on"] .oc-chat-foot .reactions { display: contents; }
 .oc .oc-reaction-toggle[aria-expanded="false"] + .reactions .reaction-bar { display: none; }
 /* Ten 44px cells and the island's fixed divider and hand. The shared grid scrolls inside this width. */
@@ -666,11 +667,11 @@ body { background: radial-gradient(ellipse at 50% 0, #1e2924, transparent 70%), 
 }
 .oc-destinations svg { width: 17px; height: 17px; flex: none; }
 .oc-destinations button[aria-pressed=false]:hover:enabled { background: var(--ui-face-hover); color: var(--paper); }
-.oc-destinations button[aria-pressed=true] { background: #dfbe771f; border-color: #dfbe7759; color: var(--ui-gold-bright); }
+.oc-destinations button[aria-pressed=true] { background: var(--ui-on-face); border-color: var(--ui-on); color: var(--ui-on-text); }
 .oc-destinations button:disabled { opacity: .6; cursor: default; }
-.oc-destinations button:focus-visible { outline: 2px solid var(--ui-gold); }
+.oc-destinations button:focus-visible { outline: 2px solid var(--ui-highlight, var(--ui-gold-bright)); }
 .oc-commons .oc-room-title { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.oc-room-count { flex: none; color: var(--ui-on); font: 500 12px var(--ui-font); }
+.oc-room-count { flex: none; color: #4fd08f; font: 500 12px var(--ui-font); }
 .oc-room-count:is([data-tone="idle"], [data-tone="closed"]) { color: var(--ui-muted); }
 .oc-room-count::before { content: ""; display: inline-block; width: 6px; height: 6px; border-radius: 50%; background: currentColor; margin-right: 6px; vertical-align: 1px; }
 .oc .oc-commons { padding: 18px 16px 16px; gap: 12px; font: 14px/1.45 var(--ui-font); }
@@ -698,26 +699,37 @@ body { background: radial-gradient(ellipse at 50% 0, #1e2924, transparent 70%), 
 .oc .chat-row[data-own=true] { margin-left: 0; padding-left: 8px; }
 .oc .chat-login-name, .oc .chat-time { font-size: 11px; color: var(--ui-muted); }
 .oc .chat-text { font-size: 14px; }
-.oc .chat-form { container: composer / inline-size; border-top: 1px solid var(--ui-edge); padding-top: 14px; }
-.oc .chat-form input { min-height: 44px; padding-right: 38px; font: 14px var(--ui-font); }
+/* One field holds the message, the smiley and Send. */
+.oc .chat-form {
+  container: composer / inline-size; align-items: center; gap: 2px; padding: 4px;
+  border: 1px solid var(--ui-face-edge); border-radius: var(--ui-r); background: #0003;
+}
+.oc .chat-form:focus-within { border-color: var(--ui-highlight, var(--ui-gold-bright)); }
+.oc .chat-form input { min-height: 44px; padding-right: 38px; border: 0; background: none; box-shadow: none; font: 14px var(--ui-font); }
+.oc .chat-form input:placeholder-shown + .chat-left { display: none; }
+.oc .chat-form .commons-emoji { border-color: transparent; background: none; }
+.oc .chat-form .chat-send { min-height: 44px; border-radius: 9px; }
 @container composer (max-width: 359px) {
   .oc .chat-send { padding-inline: 7px; }
   .oc .chat-form input:placeholder-shown { padding-inline: 6px; }
   .oc .chat-form input:placeholder-shown + .chat-left { display: none; }
   .oc .chat-form input::placeholder { font-size: clamp(12px, 4.5cqi, 14px); }
 }
-.oc .chat-form input:focus { border-color: var(--ui-gold); }
 .oc .chat-send:disabled { background: var(--ui-face); color: var(--ui-muted); opacity: 1; box-shadow: none; border: 1px solid var(--ui-edge); }
-.oc .chat-send:enabled { background: var(--ui-gold); color: var(--ui-gold-ink); text-shadow: none; box-shadow: none; }
-.oc .chat-send:enabled:hover { background: var(--ui-gold-bright); }
-.oc .chat-send:focus-visible, .oc-edit-name:focus-visible, .oc-latest:focus-visible { outline: 2px solid var(--ui-gold); outline-offset: 2px; }
+/* One amber for every main action, as Start a chat has it. */
+.oc :is(.chat-send, .oc-provider[data-provider="github"]):enabled, .microphone-dialog .foot-primary {
+  background: linear-gradient(var(--action-top, #e2a04a), var(--action-bottom, #d8892b)); border-color: transparent;
+  color: var(--accent-ink, #23180b); text-shadow: none; box-shadow: none;
+}
+.oc :is(.chat-send, .oc-provider[data-provider="github"]):enabled:hover, .microphone-dialog .foot-primary:hover { --action-top: #f0b05a; --action-bottom: #e2a04a; }
+.oc .chat-send:focus-visible, .oc-edit-name:focus-visible, .oc-latest:focus-visible { outline: 2px solid var(--ui-highlight, var(--ui-gold-bright)); outline-offset: 2px; }
 
 /* The shared picker lives under body, outside the app's hidden rule. Reset belongs to slot editing only. */
 .reaction-picker [hidden] { display: none !important; }
 .reaction-picker { background: #111513; box-shadow: 0 10px 40px #000b, 0 0 0 1px var(--ui-edge); }
 .reaction-picker-title { color: var(--ui-text); font: 700 15px var(--ui-font); letter-spacing: normal; text-transform: none; }
 .reaction-picker-search { font: 16px var(--ui-font); height: 40px; border-radius: var(--ui-r-btn); }
-.reaction-picker-search:focus-visible { outline-color: var(--ui-gold); }
+.reaction-picker-search:focus-visible { outline-color: var(--ui-highlight, var(--ui-gold-bright)); }
 .reaction-picker-close { width: 36px; height: 36px; }
 .reaction-picker-group { font: 700 11px var(--ui-font); }
 
@@ -760,9 +772,8 @@ body { background: radial-gradient(ellipse at 50% 0, #1e2924, transparent 70%), 
   .oc .oc-bar { padding-block: 3px; }
   .oc .game-menu { top: calc(50px + var(--safe-top)); max-height: calc(100dvh - 58px - var(--safe-top) - var(--safe-bottom)); }
   .oc .hc-chats { gap: 8px; }
-  .oc .hc-chats-head { min-height: 68px; flex-direction: row; align-items: center; justify-content: space-between; }
-  .oc .hc-chats-head .section-head { font-size: 24px; }
-  .oc-island { display: none; }
+  .oc .hc-chats-head { padding-top: 8px; }
+  .oc .hc-chats[data-empty="true"] > .oc-island { display: none; }
   .oc .oc-chat[data-space="on"] > .cloud-roster { min-height: 54px; padding-block: 6px; }
   .oc .oc-chat[data-space="on"] .oc-chat-foot { padding-block: 3px; }
   .oc .oc-chat:has(> .hc-invite:not([hidden])) > .cloud-roster { min-height: 32px; }
@@ -777,18 +788,45 @@ body { background: radial-gradient(ellipse at 50% 0, #1e2924, transparent 70%), 
   .oc .hc-invite-go { grid-column: 2; grid-row: 1 / 3; }
 }
 
+/* A room's title and count head the voice panel beside it, so the docked messages start with who can read them. */
+.oc-docked .oc-room-head { display: none; }
+.oc-docked .oc-room-head + .oc-scope { margin-top: 0; }
+.oc .panel-chip { font-family: var(--ui-font); }
+
+/* The way to the island stands in the room's bar beside Share: its words where there is room, else its icon. */
+.oc .oc-chat .hc-open-island {
+  display: flex; align-items: center; justify-content: center; flex: none; gap: 7px; min-width: 32px; min-height: 32px; margin: 0; padding: 0 10px;
+  border: 0; border-radius: 6px; background: rgba(36, 32, 28, 0.72); box-shadow: inset 0 0 0 1px rgba(243, 239, 228, 0.12);
+  color: var(--paper); font: 650 12px var(--ui-font); letter-spacing: normal; text-shadow: none; text-transform: none;
+}
+.oc .oc-chat .hc-open-island:hover { background: var(--ui-face-hover); }
+.oc .oc-chat .hc-open-island svg { width: 18px; height: 18px; }
+.oc:not(.oc-wide) .oc-chat .hc-open-island { width: 40px; height: 40px; padding: 0; }
+.oc:not(.oc-wide) .oc-chat .hc-open-island span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+@media (pointer: coarse) { .oc:not(.oc-wide) .oc-chat .hc-open-island { width: 44px; height: 44px; } }
+
+/* The dialogs' one frame is their own: the slab inside draws none, and what is chosen is teal and focus is orange, as in the panels. */
+.oc :is(.hc-preview, .hc-start) { padding: 20px; }
+.oc :is(.hc-preview, .hc-start) .hc-start-slab { gap: 14px; padding: 0; border: 0; background: none; box-shadow: none; }
+.oc :is(.hc-preview, .hc-start) .hc-start-go { margin-top: 6px; }
+.oc .hc-preview-stage { grid-template-columns: repeat(auto-fit, minmax(84px, 1fr)); padding: 12px 8px; border-radius: var(--ui-r-btn); background: var(--ui-face); }
+.oc :is(.hc-start-title, .hc-zone-card) { border: 1px solid var(--ui-face-edge); border-radius: var(--ui-r-btn); }
+.oc .hc-start-title:focus { outline: 2px solid var(--ui-highlight, var(--ui-gold-bright)); outline-offset: 1px; }
+.oc .hc-zone-card[aria-checked="true"] { border-color: var(--ui-on); background: var(--ui-on-face); color: var(--ui-on-text); }
+
+/* With nothing but the account in it, the menu shows no empty list. */
+.oc .game-menu-list:not(:has(> button:not([hidden]))) { display: none; }
+
 /* Signed out, the two halves are the island and the ways to join it. */
 .oc-wide:has(.oc-signin:not([hidden])) { max-width: 1220px; }
 .oc-wide .oc-signin {
   display: grid; grid-template-columns: 1.15fr 1fr; gap: 20px 5%; align-content: center; justify-items: center;
   padding: 4%; border: 0; background: none; box-shadow: none;
 }
-.oc-wide .oc-signin .oc-art { grid-row: 1 / span 4; max-height: none; background: none; border-radius: var(--ui-r); }
+.oc-wide .oc-signin .oc-art { grid-row: 1 / span 4; max-height: none; }
 .oc-wide .oc-signin > :not(.oc-art) { grid-column: 2; }
 .oc-wide .oc-signin .oc-lede { text-align: left; font-size: 16px; }
 .oc-wide .oc-lede span:first-child { font-size: 28px; letter-spacing: -0.025em; }
 @media (max-height: 760px) {
-  .oc-wide .hc-chats-head { min-height: 142px; }
-  .oc-wide .hc-chats-head .section-head { font-size: 30px; }
   .oc-wide .oc-chat > .cloud-roster { padding-block: 14px; row-gap: 10px; }
 }

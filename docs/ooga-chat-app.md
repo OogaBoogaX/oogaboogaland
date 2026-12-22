@@ -126,11 +126,13 @@ display name field. New messages jumps to the latest line when a message arrives
 In both conversations the smiley beside Send opens the island's searchable emoji picker. On desktop it
 opens just above the smiley in the sidebar. A choice replaces the selection or inserts at the cursor.
 The message stays in the draft until sent.
-The central panel keeps the voice controls and Reactions together. The menu holds the account name and Sign out.
+The central panel keeps the voice controls and Reactions together. Its bar holds the room's title and count, so the
+docked Room chat shows neither again, and the way to the island beside Share. Signed in, the menu holds only the
+account name, Sign out and any install offer, since the left column and the bar already hold its other rows.
 Full-screen island view hides both sides until exit. Signed out, the two columns show the island and sign-in options.
 
-**Single column.** The same four filters sit under search. A filter stays selected when the layout changes.
-In a single column, joining a chat opens Messages on Room chat. Room chat and The Commons share the desktop layout
+**Single column.** The same three filters sit in a row under search. A filter stays selected when the layout changes.
+In a single column, joining a chat opens its stage, and Messages in the bar opens Room chat. Room chat and The Commons share the desktop layout
 with larger touch targets. The back button and the menu return to Room or Chats, keeping the voice connection.
 When a host signs out from Messages the confirmation appears in the conversation. Cancel keeps the draft.
 Short landscape windows use a compact directory and place invitation actions beside the invitation when space allows.
@@ -168,10 +170,11 @@ takes the page's height (up to 900px), the panel the frame's, and the panel's sl
 scrolling its own overflow. The account name and Sign out live in the menu at every width. The page wears the island's
 current look (`body data-ui="next"`: native.css turns the wood and stone tokens to glass).
 
-**Live chats.** The standalone directory shows the small 520w island illustration alongside Start a chat when
-hosting is available. Search filters the displayed titles and host names on this device, ignoring case. It follows
+**Live chats.** The standalone directory opens with its title and Start a chat (when hosting is available) in one
+row. While nobody is chatting the small 520w island illustration stands over the words that say so, with no search or
+filters. Search filters the displayed titles and host names on this device, ignoring case. It follows
 the shared list through refreshes and portrait changes, clears on sign-out or a change of account, and saves and
-sends nothing. Desktop filters use the same directory's land tags and counts. Choosing a filter while listening
+sends nothing. Filters use the same directory's land tags. On desktop they show counts, never a zero. Choosing a filter while listening
 opens the list without leaving voice. The current chat stays at the top even when filtered out. Changing the
 window width keeps the filter and search text. When nothing matches, Show all chats clears both.
 

@@ -359,6 +359,8 @@
   const CURVE_HALF = (OUTER_W + 0.2) / 2, CURVE_SAG = 0.07, CURVE_STEP = CURVE_HALF / 6;
   const curveOffset = (x, curved) => curved ? CURVE_SAG * (x / CURVE_HALF) ** 2 : 0;
   const FRAME_Z = 0.02 + DEPTH / 2 - FRAME_D / 2;
+  // The curved cabinet's front in its own space, for tracing it: half its width, its foot and its cap, and how far forward it is at `x`.
+  const FACE = { x: OUTER_W / 2, bottom: -OUTER_H / 2, top: TOP, front: (x) => 0.02 + DEPTH / 2 + curveOffset(x, true) };
   const cabinetGeometry = (drop) => {
     const outerW = OUTER_W, outerH = OUTER_H;
     const t = RAIL;
@@ -1150,5 +1152,5 @@
 
   // The 5x7 bitmap font and its helpers are the island's only readable type; the Mempool cave
   // carves its wall panels with the same glyphs so both boards read alike.
-  BL.jumbotron = { create, parseStats, PALETTE, DROP, TOP, text: BL.jumbotronFont };
+  BL.jumbotron = { create, parseStats, PALETTE, DROP, TOP, FACE, text: BL.jumbotronFont };
 })();

@@ -61,12 +61,11 @@ agent sets one up is section 10 of [make-your-ooga.md](make-your-ooga.md).
   A failed character check ends the attempt without a retry. A portable
   single-file build embeds its baked looks. A hosted build starts with the coded look and loads the baked copy from
   its own `/art/` directory; its digest is recorded only when applied. An already shown Ooga takes the new look even
-  if no live service has started. The visitor's own Ooga and every other player's are rebuilt in place on their next
+  if no live service has started. The visitor's own Ooga and every other player's are rebuilt in place on a scheduled
   equipment pass when the new build has the same shape (new
   meshes, colours or proportions, including an existing pet's mesh even while it follows its Ooga separately);
   a revision that adds or removes parts (a hat drawn on, a pet) is built anew where
-  each body stands, the visitor's own Ooga, its NPC copies and other players' copies alike, in the same frame and with
-  a brief sparkle, so everyone sees it without a reload or a change of zone.
+  each body stands, the visitor's own Ooga, its NPC copies and other players' copies alike. Copies may update over several frames. The brief sparkle is omitted under reduced motion.
 - A baked revision records what it was made from (`made`: the SHA-256 of the cast's code file and the wardrobe it
   wore). Where a page has that same code (`reproducible`), the revision is that code wearing that look, so the wardrobe
   works on it as on any Ooga: a change is built from the code with the new look. A revision made from other code is
@@ -630,6 +629,30 @@ It is exact: `unpack` gives back the same JSON to the byte, and `pack` checks th
 look different packed. The page runs the same `validate` on it. A file that would not come back the same has no packed
 copy, and the Worker answers its JSON at the packed address. The page asks for the JSON itself where the packed copy is
 missing or damaged, and in a browser without `DecompressionStream`.
+
+Hosted and live bodies share a bounded queue. Each handle has one current
+request. A newer digest or withdrawal cancels older work, including a
+pending JSON fallback. The local player and nearby visible players go
+first when a slot opens. Decoding and building take separate frame turns.
+The existing appearance stays on screen while a replacement waits.
+
+The page budgets downloaded templates by count, UTF-8 bytes of the
+verified JSON, vertices and faces. For both mesh counts it charges the
+larger of stored detail and the validator's worst drawn pose. Replacing a
+revision reuses its slot. On a tight budget the page can return a less
+visible character to its local look, keeping the same player, name and
+position. It can request their publication again on return. An update
+that cannot fit or build leaves the prior body in place. Limits in
+`character-loads.js` are smaller below 8 GiB of reported device memory
+or, with no memory hint, on a coarse pointer. They bound the downloaded
+cast. A template already shipped in the page, a copy still on screen
+during a swap and GPU buffers awaiting housekeeping have separate lifetimes.
+
+If a shown revision fails to restore, prepare for WebGL or draw in Canvas,
+the page falls back to its local character or a stock body. The fallback
+also works under reduced motion. A late failure from an older mesh cannot
+remove a replacement. The page remembers a failed digest locally and can
+accept a different revision. No failure report leaves the page.
 
 Live and hosted readers cap streamed bytes before parsing, including both
 sides of gzip. The decoder checks counts, shared mesh prefixes, indices,

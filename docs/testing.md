@@ -6,6 +6,8 @@
 
 **Scenes are the unit of testing.** `npm test -- race mine` runs the global tier plus those two scenes, one Chrome each, side by side. Pick scenes from the files you touched:
 
+Run `ONLY="dsb lifecycle" npm test -- dsb` to check six DSB round trips with normal fades. Both the focused and full suites compare the two heap graphs and the JS, embedder and backing storage counters after garbage collection. Weak references check that each visit releases its avatar and interiors.
+
 | Files | Scene |
 |---|---|
 | `scene-hub.js`, `main-room.js`, `hq21*`, `hub-*`, `duel.js`, `duel-rules.js`, `voice-blend.js`, `outdoor-scope.js`, `outdoor-voice.js` (and `dsb`), `repo-island*`, `repo-feed.js`, `bca-models.js`, `headquarters*`, `critters.js`, `pool-*`, `chain.js`, `mempool.js`, `totem-*`, `timechain-models.js`, `timechain-gate.js`, `timechain-rooms.js`, `weather*`, `jumbotron*`, `npc-paths.js`, `npc-ghosts.js`, `pilot.js` | `hub` |
@@ -21,7 +23,7 @@
 | `scene-factory.js`, `factory-*`, `kortik*`, `door-ready.js` | `factory` (and `hub` when the mouth's entrance in `scene-hub.js` changes) |
 | `scene-hangar.js`, `hangar-*`, `jet-*`, `forklift-models.js`, `sis-models.js`, `sis.js` | `hangar` (and `factory` for its door, landing and walkway) |
 | `scene-cleanroom.js`, `cleanroom-*` (its models, suit, kit, lessons, stations, staff and sound), `lab-doors.js` | `cleanroom` (and `hub` for the island lab's doors and room) |
-| `tess.js` | `factory` and `hub`, where she flies |
+| `tess.js`; `tess-round.js` | `factory` and `hub`, where she flies; `hub` and `hangar`, whose rounds it lays |
 | `scene-timechain.js`, `timechain-interior.js`, `timechain-math.js`, `timechain-rules.js`, `timechain-class.js`, `timechain-studio.js`, `timechain-projection.js`, `timechain-curve.js`, `model-viewer.js`, `timechain-room-models.js`, `timechain-room-*.js`, `timechain-genesis-models.js`, `timechain-genesis-map.js`, `timechain-genesis-first.js`, `timechain-genesis-shows.js`, `timechain-genesis-shows-*.js`, `whitepaper-pages.js`, `timechain-party-radio.js`, `timechain-charts.js`, `timechain-blocks.js`, `timechain-data.js`, `timechain-rooms.js` | `timechain` (and `hub`, whose doorway enters it) |
 | `scene-bifrost.js`, `bifrost-*`, and the arch's or the islet's wiring in `scene-hub.js` | `bifrost` (and `hub`, since every hub page builds the arch and the islet) |
 | `scene-keep.js`, `scene-keep-halls.js`, `keep-*` | `keep` and `keephalls` (and `bifrost` for the window into it); `keep-fud.js`, `keep-fud-stages.js` and `keep-foes-sim.js` also the Worker's checks (`worker/test/keep-fud.test.mjs`) |

@@ -37,6 +37,15 @@
   const status = $("cloud-status"), statusText = $("cloud-status-text"), retry = $("cloud-retry");
   const footer = $("account"), mute = $("account-mute"), voiceButton = $("account-voice");
   const params = new URLSearchParams(location.search);
+  // A Go Live chat named in Ooga Chat: its name waits in this tab, through a sign-in too, until Start a chat opens with it.
+  const TITLE_KEY = "ooga-go-live-title";
+  if (params.get("goLive") === "1" && location.hash.startsWith("#title=")) {
+    try { sessionStorage.setItem(TITLE_KEY, new URLSearchParams(location.hash.slice(1)).get("title")); } catch {}
+    history.replaceState(history.state, "", location.pathname + location.search);
+  }
+  const takeTitle = () => {
+    try { const title = sessionStorage.getItem(TITLE_KEY) || ""; sessionStorage.removeItem(TITLE_KEY); return title; } catch { return ""; }
+  };
   const fixture = params.get("debug") === "1" && params.get("audience") === "fixture";
   const calls = BL.chatCall;
   // Hosted chats on (a chat already open stays through the room's reconnect), and the chat chosen (none while the list shows).
@@ -354,7 +363,8 @@
     const update = (state, me) => {
       if (state.room !== room) {
         room = state.room;
-        reading = !!room;
+        // A room opens on its stage, as in Ooga Chat; the Room chat button counts what is said meanwhile.
+        reading = false;
         count = request = 0;
         retry = connection = "";
         rank = null;
@@ -434,7 +444,7 @@
       const url = new URL(location.href);
       url.searchParams.delete("goLive");
       history.replaceState(history.state, "", url);
-      queueMicrotask(() => { showPanel(); hosts?.setupLive(); });
+      queueMicrotask(() => { showPanel(); hosts?.setupLive(takeTitle()); });
     }
     if (menuLevel?.node.isConnected) menuLevel.refresh();
     // The status line: the chat's socket, then what voice last said, then an empty chat.

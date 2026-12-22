@@ -1464,7 +1464,20 @@
       const rec=acquire();rec.tile=canvas;rec.tileScale=scale;rec.band=solids && above ? 3 : 0;rec.depth=depth;rec.depthOffset=rec.matrixGlyph=rec.line=false;
       rec.pts[0]=x;rec.pts[1]=y;rec.pts[2]=w;rec.pts[3]=h;
     };
-    const gatherNode = (node) => {
+    // A personal part can fail during culling as well as shading. Roll back
+    // this part's draw list and let traversal continue with the other actors.
+    const gatherPersonal = (node, gather) => {
+      const owner = node.geometry.personalBody;
+      if (owner.failed) return;
+      const before = poolUsed;
+      try { gather(node); }
+      catch {
+        poolUsed = before;
+        BL.characterLive.failMesh(owner);
+      }
+    };
+    const gatherNode = node => node.geometry?.personalBody ? gatherPersonal(node, gatherPart) : gatherPart(node);
+    const gatherPart = (node) => {
       if(node.canvasLayer){
         if(outsideView(node) || pastFog(node))return;
         const layer=node.canvasLayer;
@@ -1833,7 +1846,8 @@
     const originalView = mat4.create(), actorReflection = mat4.create(), actorView = mat4.create();
     const reflectedEye = { x: 0, y: 0, z: 0 }, actorPlane = new Float64Array(4);
     let actorGlassFace = null;
-    const gatherReflectedPart = part => {
+    const gatherReflectedPart = part => part.geometry?.personalBody ? gatherPersonal(part, reflectPart) : reflectPart(part);
+    const reflectPart = part => {
       const g = part.geometry;
       if (!g || g.meshRig || hiddenFromCutaway(part)) return;
       const bounds = BL.scene.boundsOf(g), face = actorGlassFace;

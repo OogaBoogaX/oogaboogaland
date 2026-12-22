@@ -4,11 +4,9 @@ Only DSB Studio is added to the reusable DSB interior registry. The Meme Factory
 
 ## Visit and controls
 
-The Studio exterior door uses Space / the existing action button / the contextual touch button. The room begins at elevation 3 in a dim corridor, with the DSB Spaces jukebox (decoration only) to the left and an enterable ticket booth with a corridor-facing service window to the right. A rear gallery overlooks four rows of eight audience seats and central/side stairs. Two side balconies add four sittable lounge chairs with small tables; their entrances connect to the rear landing. The lower stage has a brick sign wall, stand-up microphone and stool, two audience-facing talk-show chairs, a coffee table, mugs and rug, a separate wooden host desk with its own chair, plus a visible ceiling lighting rig.
+Use Space or the action button at the Studio door. The landing has a decorative jukebox to the left and an open passage to the right. Take the centre stairs to the flat audience floor, lounge and stage. The west stair leads up to the loft.
 
-Approach the front of a seat and use the same interaction to sit. Space or the single normal **STAND UP!** action button returns to the clear row aisle. Seated walking input is ignored; look, weapon selection, aiming and fire remain available. In these venues, **2** equips the AK-47 and **V** fires harmless shots; DSB hides the shared gun HUD. The seated view uses the existing first-person camera and restores the follow/shoulder view on standing. **T** or **Throw tomato** uses the shared crew projectile pool. Lighting is authored; there is no stage-light control.
-
-Audience and balcony seats use the existing crew seat contract with opt-in `allowWeapons` and `lockMovement`. Camp seating retains its prior behavior. All three stage chairs use that same contract. The guest chairs turn 0.3 radians (about 17°) toward the host while presenting to the audience. Each has a clear outside approach/stand point; the host uses the open right side of the desk, with its existing seated anchor behind the desk.
+Approach an open seat and use the same action to sit. The view comes forward, walking locks and looking around and throwing tomatoes remain available. Space or the single touch stand button returns the player to the aisle. The host stands to the right of the desk and the guests stand on the outside of their chairs. See [shared Studio seating](dsb-studio-session.md#user-behavior) for how a sitter appears across different versions of the room.
 
 ## DSB Spaces archive (removed)
 
@@ -16,13 +14,20 @@ Removed on 2026-10-21. The jukebox used to open a player for the DSB Spaces reco
 
 ## Rendering and lifecycle
 
-Room geometry builds lazily once per DSB scene visit. Shared dressing meshes cache each chair/prop type; repeated seats and brick colors use the renderer's existing geometry instancing. There are three non-shadow-casting point lights, no new framebuffer and no decoration updates per frame. Existing low-quality light limits comfortably include all three lights. Scene exit releases room nodes and player/seat references. Audio and projectiles do not cross the door transition.
+Room geometry builds lazily on the first visit. Repeated seats share meshes. The first ten lights cover the low graphics tier. The window, ferry and moving highlights use the normal scene pass. The disconnected preview uses a still on the program screen. Audio and projectiles stay in the room, and leaving DSB disposes the room.
+
+## Review views
+
+With `net=0` on the Studio route, use `view=studio-reveal`, `studio-records`, `studio-harbour`, `studio-seat`, `studio-host` or `studio-private-bed`. These are local views for inspection. Networked visits use the ordinary entrance.
+
+## Earlier Studio design and validation
+
+The notes below describe previous layouts and their checks.
 
 ## Correction design references
 
 The host desk adapts the broad wooden front, shallow top and host-behind-desk arrangement from the [Carson set](https://entertainment.ha.com/itm/movie-tv-memorabilia/memorabilia/johnny-carson-s-iconic-home-base-interview-desk-swivel-chair-guest-chair-guest-couch-coffee-table-and-full-array-of-set-el-total-17/a/7318-89236.s), [Leno desk](https://entertainment.ha.com/itm/movie-tv-memorabilia/props/jay-leno-s-home-base-interview-desk-from-the-tonight-show-with-jay-leno-nbc-tv-1992-2014-/a/7318-89237.s) and [Conan interview composition](https://www.newscaststudio.com/2018/01/16/conan-new-set/). It uses original block geometry, not copied set imagery.
 
-Review views (with `scene=dsb&debug=1&interior=dsb-studio`): default corridor, `studio-reveal`, `studio-balcony`, `studio-stage`, `studio-seat`, `studio-host`, `studio-booth`, `studio-mic`. Use the named `dsb-preview/index.html` deployment route.
 
 ## Concept polish — pending browser validation
 

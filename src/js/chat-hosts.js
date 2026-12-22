@@ -224,9 +224,8 @@
         camera.show(value === "live");
         if (value !== "live") BL.broadcastCamera.reset();
       }
-      label.hidden = !!openIsland && value === "live";
-      title.disabled = label.hidden;
-      go.textContent = label.hidden ? "Open Ooga Booga Land" : value === "live" ? "Start" : "Start chat";
+      // Ooga Chat only names a Go Live chat; the island's own dialog opens with the name and starts it.
+      go.textContent = openIsland && value === "live" ? "Open Ooga Booga Land" : value === "live" ? "Start" : "Start chat";
       for (const card of zones) {
         const on = card.dataset.zone === value;
         card.setAttribute("aria-checked", String(on));
@@ -246,7 +245,7 @@
     why.setAttribute("role", "alert");
     go.type = "submit";
     const form = make("form", "slab hc-start-slab", label, cards, why, make("div", "hc-start-go", cancel, go));
-    const camera = !openIsland && BL.broadcastCamera?.menu(make,button,true);
+    const camera = !openIsland && BL.broadcastCamera?.menu(make,button);
     if (camera) {
       cards.after(camera.box);
       dialog.addEventListener("close", () => { camera.show(false); if (!started) BL.broadcastCamera.reset(); });
@@ -260,7 +259,7 @@
     dialog.addEventListener("click", (event) => { if (event.target === dialog && !form.inert) dialog.close(); });
     form.addEventListener("submit", async (event) => {
       event.preventDefault();
-      const text = title.disabled ? "Live" : title.value.trim();
+      const text = title.value.trim();
       if (!text || text.length > TITLE_MAX) { why.textContent = STARTS.bad_title(); title.focus(); return; }
       if (go.disabled) return;
       go.disabled = true;
@@ -273,10 +272,10 @@
       if (words) why.textContent = words;
       else { started = true; dialog.close(); }
     });
-    const open = (name, zone = first) => {
+    const open = (name, zone = first, called = "") => {
       if (form.inert) return;
       started = false;
-      title.value = `${name}'s chat`.slice(0, TITLE_MAX);
+      title.value = (called.trim() || `${name}'s chat`).slice(0, TITLE_MAX);
       why.textContent = "";
       choose(ZONES.includes(zone) ? zone : first);
       dialog.showModal();
@@ -399,7 +398,7 @@
     }
     const gameplay = BL.chatGameplay.create(chats, space.parts.list, make, button, !openIsland, signal);
     const starter = startDialog({ openIsland, submit: async (body) => {
-      if (body.zone === "live" && openIsland) return openIsland();
+      if (body.zone === "live" && openIsland) return openIsland(body.title);
       const placed = body.zone === "live" && BL.broadcastCamera.detached;
       const answer = await chats.start(body);
       if (listeners.signal.aborted || !starter.node.open) return "";
@@ -1193,7 +1192,7 @@
       confirm(at, cohostsOf().length ? "Sign out? You'll leave your chat, and a co-host takes it over in about a minute."
         : "Sign out? Your chat ends in about a minute unless you sign back in.", "Sign out", out, true);
     };
-    return { setupLive: () => starter.open(state.session.identity.display, "live"), update: (next) => { attach(); update(next); }, redraw: () => drawList(), preview: (entry, from = null) => showPreview(entry, from), invitationsBefore, endFrom, leaveFrom, signOutFrom, dispose };
+    return { setupLive: (called) => starter.open(state.session.identity.display, "live", called), update: (next) => { attach(); update(next); }, redraw: () => drawList(), preview: (entry, from = null) => showPreview(entry, from), invitationsBefore, endFrom, leaveFrom, signOutFrom, dispose };
   };
-  BL.chatHosts = { shareUrl, create, startDialog, mainIsland, ZONE_NAMES, ZONE_TAGS, tagged, rosterZone, order, parseRemoved, parsePreview, parseEntry, parseList, canModerate, authorMenus, actionsFor, noticeText, joinNames, REFUSED, STARTS, LIST_MS, ASKED_MS, COHOST_SLOTS };
+  BL.chatHosts = { shareUrl, create, startDialog, mainIsland, icon, ZONE_NAMES, ZONE_TAGS, tagged, rosterZone, order, parseRemoved, parsePreview, parseEntry, parseList, canModerate, authorMenus, actionsFor, noticeText, joinNames, REFUSED, STARTS, LIST_MS, ASKED_MS, COHOST_SLOTS };
 })();

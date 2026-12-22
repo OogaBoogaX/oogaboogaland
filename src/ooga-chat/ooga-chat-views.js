@@ -76,7 +76,9 @@
     art.alt = "";
     art.loading = "lazy";
     art.src = "art/sign-in-island-520.webp";
-    head.append(art);
+    // The island stands over the empty list's words, not over a list of chats (ooga-chat.css `data-empty`).
+    const note = node.querySelector(".hc-chats-note"), unread = note.parentElement.querySelector(".link");
+    note.parentElement.before(art);
     const field = make("input", "");
     field.type = "search";
     field.placeholder = "Search by chat or host";
@@ -92,12 +94,12 @@
     const rail = node.closest(".oc-frame").querySelector(".oc-rail");
     const browse = make("nav", "oc-side-group oc-browse", make("h2", "", "Browse chats"));
     browse.setAttribute("aria-label", "Browse chats");
-    const { ZONE_NAMES, mainIsland } = BL.chatHosts;
+    const { ZONE_NAMES, ZONE_TAGS, mainIsland } = BL.chatHosts;
     const grid = make("span", "oc-grid-icon");
     grid.setAttribute("aria-hidden", "true");
     const choices = [
       ["", "All chats", grid],
-      ["live", ZONE_NAMES.live, mainIsland()],
+      ["live", ZONE_TAGS.live, mainIsland()],
       ["none", ZONE_NAMES.none, BL.nativeIcons.svg("cloud")]
     ];
     let query = "", land = "";
@@ -129,14 +131,18 @@
       }
       for (const f of filters) {
         attr(f.pick, "aria-pressed", String(f.id === land));
-        set(f.count, "textContent", String(f.total));
+        set(f.count, "textContent", f.total ? String(f.total) : "");
       }
       const empty = !matches && rows.childElementCount > 0;
       set(result, "textContent", empty ? "No matching chats." : "");
       set(reset, "hidden", !empty);
+      const bare = String(!rows.childElementCount && !!note.textContent && unread.hidden);
+      if (head.parentElement.dataset.empty !== bare) head.parentElement.dataset.empty = bare;
     };
     const changes = new MutationObserver(filter);
     changes.observe(rows, { childList: true });
+    changes.observe(note, { childList: true });
+    changes.observe(unread, { attributes: true, attributeFilter: ["hidden"] });
     changes.observe(rail, { attributes: true, attributeFilter: ["hidden"] });
     field.addEventListener("input", () => { query = field.value.trim().toLowerCase(); filter(); }, { signal });
     signal.addEventListener("abort", () => { changes.disconnect(); browse.remove(); }, { once: true });

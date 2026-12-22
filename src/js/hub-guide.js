@@ -14,6 +14,12 @@
 // Another place she guides hands `create` its own tables as `guide` (the Lightning Jet Hangar's `hangar-guide.js`): its
 // stops, lines, work spots, answers and suggestions, what she calls it, the keys she remembers it by, and what the
 // Worker hears it is about; it has no news, and offers its tour to everyone until this browser has answered it.
+//
+// Deprecated for now: her pop-up (the greeting, the offer with its tour and questions, and the shared queue) is off on
+// the island and in the hangar until #1700 settles what replaces it. She greets nobody and can't be tapped, but can
+// still be lent, and flies her round of the place's sights (`tess-round.js`: the place's own `round`, or one of its work
+// spots) on the room's clock, so every live player sees her alike. `debug=1&tesspopup=1` brings the pop-up back
+// (`POPUP`), with her old work spots.
 (() => {
   "use strict";
   const BL = window.BL = window.BL || {};
@@ -300,6 +306,14 @@
     return params.get("debug") === "1" && day && DAY.test(day) ? day : null;
   })();
 
+  // Whether her deprecated pop-up is on (see the header).
+  const POPUP = (() => {
+    const params = new URLSearchParams(location.search);
+    return params.get("debug") === "1" && params.get("tesspopup") === "1";
+  })();
+  // With her pop-up off, nothing of her is registered for a tap or a hover.
+  const NO_INPUT = { add() {}, remove() {} };
+
   // The island's own tables, as another place hands its own (see the header): the place's name in her offer's heading
   // and the tour's, the box's prompt, the `world` flag that says she has greeted this page and the localStorage key that
   // says this browser has answered her tour, and what the Worker hears a question is about.
@@ -308,10 +322,10 @@
     title: "island guide", tour: "Island tour", ask: "Ask me about the island", greeted: "tessGreeted", toured: TOURED, about: (stop) => stop.id
   };
 
-  const create = ({ parent, input, fx, camera, pilot, visitor, world, hud, busy, coarse, quality, landing, targets = {}, guide = ISLAND_GUIDE }) => {
+  const create = ({ parent, input, fx, camera, pilot, visitor, world, hud, busy, coarse, quality, landing, targets = {}, guide = ISLAND_GUIDE, popup = POPUP, round = null }) => {
     const G = guide, LN = G.lines, PLACE = G.stops, VIEWS = PLACE.map((stop) => viewOf(stop, pose())), SPOTS = PLACE.map(() => [0, 0, 0]);
     const TOUR = PLACE.map((stop, i) => legOf(i, stop.title, stop.lines, LN)), WORKS = G.work;
-    const rig = BL.tess.create({ parent, input, fx, camera, kind: "tess", coarse, quality }), position = rig.position;
+    const rig = BL.tess.create({ parent, input: popup ? input : NO_INPUT, fx, camera, kind: "tess", coarse, quality }), position = rig.position;
     const state = {
       phase: "work", stage: "beam", timer: 3, site: 0, seen: 0, again: false, kind: "island", legs: TOUR, welcome: null,
       stop: -1, arrived: false, closing: null, holding: false, tourGuest: false, glide: 0, glideTime: GLIDE,
@@ -320,7 +334,7 @@
     const spot = { x: 0, y: 0, z: 0 }, home = pose(), from = pose(), to = pose();
     const net = BL.net, sharedPose = new Array(12).fill(0);
     let sharedToken = "", sharedConnection = "", queueShown = false, queueRoom = "", queueSeen = null, queueVisible = false, queueHere = true, sharedDone = "", poseAt = 0, touchAt = 0, wasShared = false, sharedIdle = false;
-    const shared = () => G === ISLAND_GUIDE && !!net.state.me && net.state.tessShared;
+    const shared = () => popup && G === ISLAND_GUIDE && !!net.state.me && net.state.tessShared;
     const queue = () => net.state.tessGuide;
     const active = () => shared() && net.state.room === "live" && queue()?.phase === "active" && queue().token !== sharedDone && queue().until > net.serverNow();
     const queueAction = op => net.sendTess({ op, token: queue()?.token || "" });
@@ -368,7 +382,7 @@
     // On the stage beside the sheet and the sticks, so it inherits the drawer's live --drawer-height that sheet.js
     // writes there for a resized drawer, and rides over the sticks that height lifts.
     const stage = document.getElementById("stage");
-    stage.append(panel);
+    if (popup) stage.append(panel);
     // A question out with the Worker: Ask and the suggestions wait until her answer is in.
     const pending = (ask) => {
       state.ask = ask; send.disabled = !!ask;
@@ -714,6 +728,54 @@
       }
       lender = driver;
     };
+    // Her round: she keeps to where the room's clock has her, catching up smoothly after anything that took her off it,
+    // sweeps her beam over what stands there, and then looks up at whoever is nearest, if anyone is close.
+    const course = popup ? null : round || BL.tessRound.create({ stops: BL.tessRound.patches(WORKS) }), on = BL.tessRound.pose();
+    const CATCH_UP = 6, CATCH_MAX = 14, SNAP = 25, NEAR = 10;
+    const calmMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
+    let started = false, turned = -1, lit = -1, looked = -1, met = null;
+    const nearest = (actor) => {
+      let best = NEAR, found = null;
+      if (actor) {
+        const p = actor.root.position, d = Math.hypot(p.x - position.x, p.y - position.y, p.z - position.z);
+        if (d < best) { best = d; found = p; }
+      }
+      for (const p of net.remotes.values()) {
+        if (!p.body || p.zone !== net.state.zone) continue;
+        const d = Math.hypot(p.x - position.x, p.y - position.y, p.z - position.z);
+        if (d < best) { best = d; found = p; }
+      }
+      return found;
+    };
+    const patrol = (dt, elapsed) => {
+      course.at(net.serverNow() / 1000, on);
+      const dx = on.x - position.x, dy = on.y - position.y, dz = on.z - position.z, d = Math.hypot(dx, dy, dz);
+      if (!started || d > SNAP) {
+        started = true;
+        position.x = on.x; position.y = on.y; position.z = on.z;
+        rig.stop();
+      } else if (dt > 0) {
+        const step = d > 1e-6 ? Math.min(d * (1 - Math.exp(-dt * CATCH_UP)), CATCH_MAX * dt) / d : 0;
+        position.x += dx * step; position.y += dy * step; position.z += dz * step;
+        rig.vel.x = dx * step / dt; rig.vel.y = dy * step / dt; rig.vel.z = dz * step / dt;
+      }
+      const flying = on.stage === "fly", scanning = on.stage === "scan" && on.k > 0;
+      rig.mode = scanning ? 1 : 0;
+      if (!flying) { rig.aim.x = on.aim.x; rig.aim.y = on.aim.y; rig.aim.z = on.aim.z; }
+      // Still at her stop, she faces her work, not her drift.
+      rig.steady = !flying && d < 1; rig.calm = false;
+      if (flying && on.flip && turned !== on.slot && on.k > 0.45) {
+        turned = on.slot;
+        if (on.k < 0.6 && !calmMotion.matches) rig.flip();
+      }
+      if (scanning && lit !== on.slot) { lit = on.slot; rig.flare(); }
+      if (on.stage === "look") {
+        if (looked !== on.slot) { looked = on.slot; met = nearest(visitor()); if (met) rig.nod(); }
+      } else met = null;
+      rig.watching = !!met;
+      if (met) { rig.watch.x = met.x; rig.watch.y = met.y + 0.4; rig.watch.z = met.z; }
+      rig.update(dt, elapsed);
+    };
     // Queue state never carries conversation text or a view. Only the lease holder runs the private
     // guide above; other visitors follow Tess's visible pose without touching their pilot or camera.
     const sharedUpdate = (dt, elapsed) => {
@@ -785,6 +847,7 @@
     };
     const update = (dt, elapsed) => {
       if (lender) { lender(rig, dt); rig.update(dt, elapsed); return; }
+      if (!popup) { patrol(dt, elapsed); return; }
       if (sharedUpdate(dt, elapsed)) return;
       go.hidden = false; go.disabled = false;
       yieldToMovement();
@@ -902,7 +965,7 @@
     const resume = () => {
       if (!suspended) return;
       suspended = false;
-      stage.append(panel);
+      if (popup) stage.append(panel);
       window.addEventListener("keydown", captureKey, true);
     };
     const dispose = () => { suspend(); rig.dispose(); };

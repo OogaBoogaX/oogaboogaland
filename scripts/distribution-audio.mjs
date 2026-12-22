@@ -34,7 +34,9 @@ export function externalizeAudio(html, root, out) {
 export function stageHuntTrack(group, parts, out) {
   const key = group.slice("halloween-track-".length);
   if (parts.length !== 1 || !/^[a-z]+$/.test(key)) throw new Error("Invalid hunt group: " + group);
-  const found = [...parts[0].matchAll(/^ *\(BL\.ghostMusic = BL\.ghostMusic \|\| \{\}\)\.([a-z]+) = "([A-Za-z0-9+/=]+)";$/gm)];
+  // Site builds keep the assignment on its own line. In the packed portable
+  // page the same statement follows the BL declaration on a single line.
+  const found = [...parts[0].matchAll(/(?:^ *|(?<=;))\(BL\.ghostMusic *= *BL\.ghostMusic *\|\| *\{\}\)\.([a-z]+) *= *"([A-Za-z0-9+/=]+)";(?=$|\})/gm)];
   if (found.length !== 1 || found[0][1] !== key) throw new Error("Invalid hunt recording: " + key);
   const encoded = found[0][2], bytes = Buffer.from(encoded, "base64");
   if (bytes.toString("ascii", 0, 3) !== "ID3" || bytes.toString("base64") !== encoded) throw new Error("Invalid hunt recording: " + key);

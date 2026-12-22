@@ -130,6 +130,14 @@
   const NO_OFFSET = Object.freeze({ x: 0, z: 0 });
   /** What to add to a position reported in `zone` for the scene's own coordinates (nothing for most zones). */
   const offsetOf = (zone) => ORIGINS.get(zone) || NO_OFFSET;
+  // A seat can report from a fixed Room anchor across layouts. Undo that shift
+  // for both ends, just as the scene does for a remote body.
+  const distance = (me, rec, localOffset) => {
+    const a = offsetOf(rec.zone), b = offsetOf(me.zone);
+    const from = localOffset && localOffset(me), to = localOffset && localOffset(rec);
+    return Math.hypot(rec.x + a.x - me.x - b.x + (from?.x ?? 0) - (to?.x ?? 0),
+      rec.y - me.y + (from?.y ?? 0) - (to?.y ?? 0), rec.z + a.z - me.z - b.z + (from?.z ?? 0) - (to?.z ?? 0));
+  };
   /** Whether two zones are areas of one scene (one set of `FRAME_SETS`), so positions in them, each with its area's
    *  middle added back (`offsetOf`), are in one set of coordinates. */
   const sharedFrame = (a, b) => {
@@ -152,5 +160,5 @@
   };
   // Every zone the tables name, for the World Map (scripts/world-map.mjs), which places each one or drops it by name.
   const zones = Object.freeze([...new Set([ROOT, ...Object.keys(LANDS), ...Object.keys(PARENTS), ...Object.keys(HEADINGS), ...ORIGINS.keys()])]);
-  BL.zoneMap = { ROOT, zones, landOf, groupOf, heading, line, parentOf, routeFrom, next, arrange, FRAME_SETS, originOf, offsetOf, sharedFrame, frameZone, keepPlace };
+  BL.zoneMap = { ROOT, zones, landOf, groupOf, heading, line, parentOf, routeFrom, next, arrange, FRAME_SETS, originOf, offsetOf, distance, sharedFrame, frameZone, keepPlace };
 })();

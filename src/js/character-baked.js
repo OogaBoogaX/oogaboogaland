@@ -233,7 +233,8 @@
   // The Worker hashes the canonical JSON, never its gzip or wire representation.
   // A former handle belongs here only with its confirmed old or current login.
   const verified = async (data, expected, digest) => {
-    if (validate(data)) return null;
+    const cost = {};
+    if (validate(data, LIMITS, cost)) return null;
     const c = data.character, login = (expected.github || expected.handle).toLowerCase(), owner = (c.github || c.handle).toLowerCase();
     if (c.handle === expected.handle) {
       if (owner !== login) return null;
@@ -241,23 +242,48 @@
       const former = BL.contributorIdentities.formerOf(login);
       if (!former || c.handle !== former || owner !== login && owner !== former.toLowerCase()) return null;
     }
-    return await BL.characterCatalogSchema.sha256(JSON.stringify(data)) === digest ? data : null;
+    const json = JSON.stringify(data);
+    if (await BL.characterCatalogSchema.sha256(json) !== digest) return null;
+    cost.bytes = new TextEncoder().encode(json).byteLength;
+    BL.characterLoads?.measure(data, cost);
+    return data;
+  };
+  // Keep the timeout per transfer. Timing out the pack must not cancel
+  // the job's JSON fallback or the live reader's later retries.
+  const readSignal = signal => {
+    const timeout = AbortSignal.timeout(15000);
+    if (!signal) return timeout;
+    if (signal.aborted) return signal;
+    if (AbortSignal.any) return AbortSignal.any([signal, timeout]);
+    const transfer = new AbortController();
+    const abort = () => transfer.abort();
+    const options = { once: true, signal: transfer.signal };
+    signal.addEventListener("abort", abort, options);
+    timeout.addEventListener("abort", abort, options);
+    return transfer.signal;
   };
   // A missing or unreadable pack can fall back to JSON. Verify either form before publication.
-  const read = async (packedUrl, url, expected, digest) => {
-    const get = (from, accept) => fetch(from, { credentials: "same-origin", headers: { accept }, signal: AbortSignal.timeout(15000) });
+  const read = async (packedUrl, url, expected, digest, job) => {
+    const get = (from, accept) => fetch(from, { credentials: "same-origin", headers: { accept }, signal: readSignal(job?.signal) });
+    const ready = async () => {
+      await BL.characterLoads.turn(job);
+      if (job.signal.aborted) throw job.signal.reason;
+    };
     let reply = typeof DecompressionStream === "function" ? await get(packedUrl, "application/octet-stream, application/json") : null;
     if (reply && reply.ok && !/json/.test(reply.headers.get("content-type"))) {
       try {
         const gzip = await bounded(reply.body, PACK_BYTES + 65536);
-        const stream = new Blob([gzip]).stream().pipeThrough(new DecompressionStream("gzip"));
-        const data = unpack(await bounded(stream, PACK_BYTES));
+        const stream = new Blob([gzip]).stream().pipeThrough(new DecompressionStream("gzip"), job ? { signal: job.signal } : undefined);
+        const bytes = await bounded(stream, PACK_BYTES);
+        if (job) await ready();
+        const data = unpack(bytes);
         return await verified(data, expected, digest);
-      } catch { reply = null; }
+      } catch { if (job?.signal.aborted) return null; reply = null; }
     }
     if (!reply || reply.status === 404) reply = await get(url, "application/json");
     if (!reply.ok) throw new Error(`${url}: ${reply.status}`);
     const text = await readText(reply, LIMITS.bytes);
+    if (job) await ready();
     try { return await verified(JSON.parse(text), expected, digest); } catch { return null; }
   };
 
@@ -396,7 +422,7 @@
   // The most a player may enlarge their pet (equipment-wardrobe.js `PET`), and how far the stock rifle the page puts on
   // a body baked without its own (models.js, the `gear` hook) reaches from its origin, of the body's height (0.4 drawn).
   const PET_MOST = 1.5, STOCK_RIFLE = 0.7;
-  const drawnProblem = (data, budget, radius, corners, detail) => {
+  const drawnProblem = (data, budget, radius, corners, detail, cost) => {
     const { geometries: G, nodes: N, parts: P, build: b } = data, kin = G.map((_, g) => g);
     const of = (g) => { while (kin[g] !== g) g = kin[g]; return g; };
     const join = (g, other) => { if (other !== undefined) kin[of(g)] = of(other); };
@@ -451,9 +477,13 @@
     const waits = (n) => held.has(n) || n > 0 && late.includes(N[n].parent);
     for (let n = 0; n < N.length; n++) if (waits(n)) late.push(n); else if (!place(n)) return "character: node " + n + " reaches too far";
     for (const n of late) if (!place(n)) return "character: node " + n + " reaches too far";
+    if (cost) {
+      cost.verts = Math.max(cost.verts, verts);
+      cost.faces = Math.max(cost.faces, faces);
+    }
     return verts > budget.verts || faces > budget.faces ? "character: too detailed" : null;
   };
-  const validate = (data, budget = LIMITS) => {
+  const validate = (data, budget = LIMITS, cost = null) => {
     const fail = (where) => "character: " + where;
     if (!plain(data) || !only(data, ["standard", "body", "character", "hooks", "geometries", "nodes", "parts", "build", "bare", "made"])) return fail("fields");
     if (data.standard !== STANDARD) return fail("standard");
@@ -603,7 +633,8 @@
     if (!geo(b.skins.club?.default) || !geo(b.skins.gun?.default)) return fail("build.skins");
     if (b.tint !== null && (!Array.isArray(b.tint) || b.tint.length > G.length || !b.tint.every((p) => Array.isArray(p) && p.length === 2 && geo(p[0]) && geo(p[1])))) return fail("build.tint");
     if (data.bare !== null && (!plain(data.bare) || !only(data.bare, ["headOpen", "headClosed", "portraitHead"]) || !["headOpen", "headClosed", "portraitHead"].every((k) => geo(data.bare[k])))) return fail("bare heads");
-    return drawnProblem(data, budget, radius, corners, detail);
+    if (cost) { cost.verts = verts; cost.faces = faces; }
+    return drawnProblem(data, budget, radius, corners, detail, cost);
   };
 
   // ---- baking (page only) ----
@@ -685,6 +716,7 @@
   // ---- restoring (page only): the template, as models.buildCaveman returns it ----
   const restore = (data, traits) => {
     const { createNode, addChild } = BL.scene;
+    const owner = BL.characterLive?.owner?.(traits.name, data);
     const G = data.geometries.map((x) => {
       const v = fromBase64(x.verts, Float32Array), sizes = fromBase64(x.sizes, Uint8Array), index = fromBase64(x.index, Uint32Array), colors = fromBase64(x.colors, Uint8Array);
       const emissive = x.emissive ? fromBase64(x.emissive, Float64Array) : null, faces = new Array(sizes.length);
@@ -695,6 +727,8 @@
         faces[f] = face; at += sizes[f];
       }
       const g = { verts: Array.from(v), faces, lines: [] };
+      // Keep this runtime tag out of mesh signatures, batching keys and bakes.
+      if (owner) Object.defineProperty(g, "personalBody", { value: owner });
       if (x.normals) g.normals = Array.from(fromBase64(x.normals, Float32Array));
       if (x.voxel) g.voxel = Float32Array.from(x.voxel);
       for (const k of [...GEO_NUMBERS, ...GEO_FLAGS]) if (x[k] !== undefined) g[k] = x[k];
@@ -752,12 +786,14 @@
         BL.characterLive.retryDeferred(handle, digest);
       }
     };
-    return read(url.replace(/json$/, "pack"), url, c, digest)
+    return BL.characterLoads.request(url.replace(/json$/, "pack"), url, c, digest)
       .then((data) => {
         if (!data || data.character.handle !== handle) { retry(); return; }
         const live = BL.characters.get(handle);
         if (!live || live.digest === digest) return;
         if (BL.characterLive && !BL.characterLive.accepts(handle, digest)) return;
+        if (BL.characterLive?.hosted) return BL.characterLive.hosted(live, data, digest);
+        if (!BL.characterLoads.admit(handle, data)) return;
         BL.characters.publish(entry(data, digest));
         if (BL.models && BL.models.forgetBaked) BL.models.forgetBaked(live.handle);
         if (BL.characterLive && BL.characterLive.notify) BL.characterLive.notify(live.handle);

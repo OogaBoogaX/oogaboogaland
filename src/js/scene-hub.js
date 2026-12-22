@@ -13672,11 +13672,18 @@
     updatePoolEffectsActivity();
     if (DEBUG_POOL_BLOCK) mempoolIsland.preview.block();
     yield* pause(slice);
-    // Tess greets a newcomer once a page and shows them round; nothing she does starts while the island is busy. She
-    // greets only a visit that lands on the island's own view, not one sent to a place or walked back out of a cave.
+    // Tess flies her round of the island's sights where they stand, on the room's clock. With her deprecated pop-up on
+    // (`tesspopup=1`) she greets a newcomer once a page instead: only a visit that lands on the island's own view, not
+    // one sent to a place or walked back out of a cave, and never while the island is busy.
+    const openCaves = new Set(BL.caves.slots.filter((slot) => slot.status === "open" || slot.status === "mirror").map((slot) => slot.id)), pileBounds = BL.scene.boundsOf(pile.core.geometry);
+    const tessRound = BL.tessRound.create({ orbit: true, stops: BL.tessRound.island({
+      mouths: island.mouths.filter((m) => openCaves.has(m.id)), rim: { geometry: hubModels.caveMouthRim(), position: { y: -RIM_SEAM_DROP, z: PORTAL_Z } },
+      signOf: (m) => signDetails.find((d) => Math.hypot(d.x - m.x, d.z - m.z) < 1).node, gate, board: jumbotron.node, fires: firePositions,
+      pile: { geometry: pile.core.geometry, radius: () => pile.core.scale.x * pileBounds.max[0], top: () => pile.core.position.y + pile.core.scale.y * pileBounds.max[1] }
+    }) });
     cloudNodeStart = root.children.length;
     islandGuide = BL.hubGuide.create({
-      parent: root, input, fx, camera, pilot, visitor: () => crew.player, world, hud, coarse: COARSE,
+      parent: root, input, fx, camera, pilot, visitor: () => crew.player, world, hud, coarse: COARSE, round: tessRound,
       landing: !ctx.place && !preloadedView && !returningCharacter && ctx.from !== "bifrost",
       quality: () => renderer.quality, busy: () => chalkboard.openNow || clankerPlay.active || factoryDeparting || bifrostDeparting,
     });
@@ -13686,6 +13693,10 @@
     // Explicit setup for the portable engine fixtures; observation never builds a game.
     hubScene.debug.prepareCloudHopper = () => models.withScope("hub", () => ensureCloudHopper(ctx));
     hubScene.debug.tess = islandGuide;
+    hubScene.debug.tessRound = tessRound;
+    // Whether her body has room to fly from one point to the next.
+    hubScene.debug.tessClear = (x, y, z, toX, toY, toZ) => island.sightClearAt(x, y, z, toX, toY, toZ)
+      && solids.segmentClear(x, y - BL.tess.RADIUS, z, toX, toY - BL.tess.RADIUS, toZ, BL.tess.RADIUS, BL.tess.RADIUS * 2);
     hubScene.debug.factoryReady = factoryReady;
     hubScene.debug.factoryWalk = factoryWalk;
     hubScene.debug.secretPortal = { get site() { return bifrostIsle ? bifrostIsle.site.secret : null; }, get sealedSaid() { return secretWay.sealed; }, get ready() { return pokerReady; } };
@@ -14109,15 +14120,6 @@
         if (!island.solidAt(p.x,p.y,p.z) && island.clearAt(p.x,p.y-r,p.z,r,2*r) &&
             entranceSegmentClear(p.x,p.y,p.z,p.x,p.y,p.z,r)) return null;
         return cameraCover.stoneFrame(lens,island.rockMaterialAt,w,h);
-      },
-      surface: (x,y,z) => island.onLand(x,z) && (island.solidAt(x,y,z) || !solids.clearAt(x,y-.04,z,.065,.08)),
-      tree: (x,y,z) => {
-        for (let i=0;i<props.length;i++) {
-          const t = props[i];
-          if (t.prop === "palm" && t.active && y > t.node.position.y && y < t.node.position.y+2.4 &&
-              Math.hypot(t.x-x,t.z-z) < .55) return true;
-        }
-        return false;
       }
     },
     get inMotion() {

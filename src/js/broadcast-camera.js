@@ -1,13 +1,13 @@
-// Host only. A private candidate never aliases the published lens. The local
+// Host only. One drone: fly it, and it hovers wherever it is left. Before the broadcast it flies a private
+// candidate that never aliases the published lens; on air it flies the published lens itself. The local
 // game is always drawn last, restoring the renderer's picking matrices.
 (() => {
   "use strict";
   const BL=window.BL, F=BL.broadcastFlight, shot=F.create(), draft=F.create();
   const host={x:0,y:0,z:0}, probe={x:0,y:0,z:0}, start={x:0,y:0,z:0};
-  const mount={kind:0,length:0}, candidate={kind:0,length:0};
   let scene=null, owner=null, editor=null, editing=false, manual=false, fixed=false, returning=false;
-  let live=false, fade=0, blocked=0, notify=null, reason="", prepared=false, available=false;
-  const mode=()=> returning ? "Returning to My View" : manual ? "Manual Flight" : fixed ? "Fixed Shot" : "My View";
+  let live=false, fade=0, blocked=0, notify=null, reason="", available=false;
+  const mode=()=> returning ? "Returning to My View" : manual ? "Flying the drone" : fixed ? "Drone" : "My View";
   let badge=null;
   const update=()=>{
     if (live && !badge) {
@@ -46,15 +46,14 @@
     if (live && fixed) { returning=true; shot.reset(); update(); BL.sheet.closePanel("cloud"); }
     else reset();
   };
-  const lock=()=>{
-    if (!editing || !prepared) return;
+  // Done, Escape, A and B all leave the drone where it is.
+  const leave=()=>{
+    if (!editing) return;
     if (!manual) F.read(shot.camera,draft.camera);
-    Object.assign(mount,candidate); mount.kind=editor.mount;
     fixed=true; returning=false; fade=0; shot.reset(); release(); update();
     if (live) BL.sheet.closePanel("cloud");
   };
   const cancel=()=>{
-    if (manual) return home();
     release();
     if (!fixed) owner=null;
     update();
@@ -82,45 +81,28 @@
     point.y=p.y+3*(Math.sin(c.pitch)+v*k*Math.cos(c.pitch));
     if (F.distance(host,point)<=F.LIMIT && clear(p,point)) { Object.assign(p,point); draft.reset(); F.aim(c); }
     else blocked=.7;
-    prepared=false;
   };
-  const begin=onAir=>{
-    if (editing || returning || !available || onAir && !live) return;
+  const begin=()=>{
+    if (editing || returning || !available) return;
     const player=scene.debug.pilot.player;
     Object.assign(host,player.root.position); host.y-=player.baseY;
-    const flight=onAir ? shot : draft, c=flight.camera;
+    const flight=live ? shot : draft, c=flight.camera;
     if (fixed) F.read(c,shot.camera);
     else {
       F.read(c,scene.camera);
       Object.assign(point,host); point.y+=1.65;
-      if (!clear(point,point)) { reason="Move to a public area to place a camera."; update(); return; }
+      if (!clear(point,point)) { reason="Move to a public area to fly the drone."; update(); return; }
       if (F.distance(host,c.position)>F.LIMIT || !clear(point,c.position)) {
         Object.assign(c.position,point); c.pitch=0; F.aim(c);
       }
     }
-    reason=""; flight.reset(); prepared=false; blocked=0; owner=scene.debug.pilot.player;
-    editor ||= BL.broadcastControls.create(lock,cancel,home,place);
+    reason=""; flight.reset(); blocked=0; owner=scene.debug.pilot.player;
+    editor ||= BL.broadcastControls.create(leave,home,place);
     if (document.pointerLockElement) document.exitPointerLock();
-    editing=true; manual=onAir;
+    editing=true; manual=live;
     if (manual) fixed=true;
     scene.input.reset();
-    editor.show(manual,live); update();
-  };
-  // Probe behind the lens, never snap the view. Prefer a foot on solid
-  // ground within one Ooga height. Only attach to a vertical span.
-  const support=(c,out)=>{
-    const p=c.position, space=scene.broadcast, h=p.y-space.ground(p.x,p.z);
-    out.length=0;
-    if(h>=.38 && h<=2.1) { out.length=h; return 1; }
-    const s=Math.sin(c.yaw), t=Math.cos(c.yaw);
-    for(let i=3;i<=8;i++){
-      const d=i*.1, x=p.x-d*s, z=p.z+d*t;
-      if (!space.surface(x,p.y,z)) continue;
-      if (!space.surface(x,p.y-.12,z) || !space.surface(x,p.y+.12,z)) break;
-      out.length=d;
-      return space.tree(x,p.y,z) ? 3 : 2;
-    }
-    return 0;
+    editor.show(manual); update();
   };
   const draw=(camera,renderer,rigs,source)=>{
     // Never render or copy a view through the back of the island shell.
@@ -137,7 +119,7 @@
     const player=scene.debug?.pilot?.player;
     if (live) BL.broadcastGear.track(scene);
     const ok=!!scene.broadcast?.ready() && !!player && renderer.kind!=="canvas2d" && source.width/source.height<5;
-    if (ok!==available) { available=ok; reason=ok?"":"Placed Camera needs a public outdoor Ooga view."; update(); }
+    if (ok!==available) { available=ok; reason=ok?"":"The drone needs a public outdoor Ooga view."; update(); }
     if (!fixed && !editing) { fade=Math.max(0,fade-elapsed/F.FADE); return true; }
     if (!ok || player!==owner) return false;
     Object.assign(host,player.root.position); host.y-=player.baseY;
@@ -152,8 +134,7 @@
         if (!flight.fly(dt,host,clear,editor.axes)) blocked=.6;
         blocked=Math.max(0,blocked-dt);
         const c=flight.camera;
-        editor.status(F.distance(host,c.position),support(c,candidate),blocked?"Outside the public camera area":"");
-        prepared=!blocked;
+        editor.status(F.distance(host,c.position),blocked?"Outside the public camera area":"");
         if (manual) BL.broadcastGear.pose(player,editor.axes,c.position,dt);
       }
     }
@@ -176,21 +157,17 @@
     }
     return true;
   };
-  const menu=(make,button,setup)=>{
-    const choose=button("foot-button","Placed Camera"), fly=button("foot-button","Control camera live");
-    const back=button("foot-button","My View"), label=make("strong","bc-label");
-    const box=make("div","bc-menu",label,back,choose,fly);
+  const menu=(make,button)=>{
+    const fly=button("foot-button","Fly the drone"), back=button("foot-button","My View"), label=make("strong","bc-label");
+    const box=make("div","bc-menu",label,back,fly);
     const paint=(name,on,ok,note)=>{
-      if (!ok && !note) note="Placed Camera needs a public outdoor Ooga view.";
-      label.textContent=(on?"● ON AIR · ":"Camera · ")+name+(note?" · "+note:"");
-      label.classList.toggle("bc-air",on);
-      back.textContent=setup?"My View":"Return to My View";
-      back.disabled=!fixed || returning;
-      choose.textContent=setup?"Placed Camera":"Preview a new shot";
-      choose.disabled=fly.disabled=!ok || returning;
-      fly.hidden=setup || !on;
+      if (!ok && !note) note="The drone needs a public outdoor Ooga view.";
+      label.textContent="Camera · "+name+(note?" · "+note:"");
+      back.disabled=returning; back.hidden=!fixed;
+      fly.disabled=!ok || returning;
     };
-    choose.onclick=()=>begin(false); fly.onclick=()=>begin(true); back.onclick=home;
+    back.setAttribute("aria-label","Return to My View");
+    fly.onclick=begin; back.onclick=home;
     return {box,show(on){
       box.hidden=!on;
       if(on) { notify=paint; update(); }
@@ -201,6 +178,6 @@
     publish(){ live=true; update(); },
     get available(){return available;}, get controlling(){return editing;}, get detached(){return fixed;}, get fade(){return fade;},
     get active(){return live;}, get lens(){return fixed?shot.camera:null;},
-    get mount(){return manual||returning?null:mount;}, get actions(){return manual?editor.axes:null;}
+    get actions(){return manual?editor.axes:null;}
   };
 })();

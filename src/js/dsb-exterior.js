@@ -5,12 +5,48 @@
   const VENUES=[
     ["Meme Factory House",5.8,"MEME FACTORY","HOUSE","#3778a1"],
     ["DSB Studio Stage",4.4,"DSB STUDIO","STAGE","#367f87"],
-    ["Maxis Club Theater",6,"MAXIS CLUB","THEATER","#73618c"],
+    ["Maxis Club Theater",6,"MAXIS CLUB","THEATER","#153831"],
     ["Without Rulers Shop",4.6,"WITHOUT RULERS","SHOP","#467d83"],
     ["Big Bitcoin",6.5,"BIG BITCOIN","COMPLIANCE IS DEFIANCE","#b53c39"],
     ["Stackchain Magazine",5,"STACKCHAIN","MAGAZINE","#416e94"],
     ["Proof Of Ink",4.5,"PROOF OF INK","","#354c67"]
   ];
+  // Brass and dark timber from the screening room. Keep the door inside
+  // the existing jambs and put the illuminated name on the canopy fascia.
+  const cinema=(g,z)=>{
+    const parts=[],gold="#d5a358",green="#153831",wood="#63342a";
+    // The Canvas painter must sort a facade as one plane against the broad
+    // wall behind it. Keep the trim in construction order on that plane.
+    const panel=(color,x,y,depth,w,h,d,emissive=0)=>{
+      const part=BL.models.box({color,w,h,d,emissive,offset:{x,y:y-1.35,z:depth-.32}});
+      for(const face of part.faces)face.layer=parts.length;
+      parts.push(part);
+    };
+    for(const side of [-1,1]){
+      const x=side*.332;
+      panel(wood,x,1.24,.10,.65,1.99,.06);
+      panel(green,x,1.58,.139,.47,.93,.025);
+      panel("#351e1a",x,.75,.139,.47,.54,.025);
+      for(const y of [.46,1.04,2.06])panel(gold,x,y,.16,.51,.031,.024);
+      for(const dx of [-.25,.25])panel(gold,x+dx,1.26,.16,.025,1.62,.022);
+      panel(gold,x,1.58,.16,.025,.92,.02);
+      panel(gold,x,1.65,.16,.49,.026,.02);
+      panel(gold,side*.105,1.18,.19,.045,.34,.08,.18);
+      panel(green,side*.78,1.28,.115,.22,2.3,.095);
+      panel(gold,side*.78,1.31,.174,.026,2.17,.025);
+      panel(green,side*1.10,1.82,.09,.23,.69,.12);
+      panel("#ffe1a1",side*1.10,1.82,.193,.14,.49,.115,.8);
+      for(const y of [1.55,2.09])panel(gold,side*1.10,y,.18,.22,.05,.17);
+    }
+    panel(green,0,2.35,.135,1.80,.24,.15);
+    panel(gold,0,2.3,.222,1.80,.044,.023);
+    S.addChild(g,S.createNode({geometry:BL.models.merge(...parts),position:{x:0,y:1.35,z:z+.32},sightHidden:true}));
+    BL.dsbModels.block(g,green,0,2.8,z+.955,3.42,.56,.13);
+    for(const y of [2.52,3.08])BL.dsbModels.block(g,gold,0,y,z+.96,3.42,.046,.18);
+    for(let i=-4;i<=4;i++)BL.dsbModels.block(g,"#ffdc97",i*.38,2.49,z+.88,.065,.05,.065,.95);
+    const name=BL.dsbModels.sign(g,"MAXIS CLUB",.038,2.65,z+1.055,.46,"#ffe2a3");
+    name.canvasDecal=true;
+  };
   const distance=(line,x,z)=>{let best=Infinity;for(let i=1;i<line.length;i++){const a=line[i-1],b=line[i],dx=b[0]-a[0],dz=b[1]-a[1],t=Math.max(0,Math.min(1,((x-a[0])*dx+(z-a[1])*dz)/(dx*dx+dz*dz)));best=Math.min(best,Math.hypot(x-a[0]-dx*t,z-a[1]-dz*t));}return best;};
   const create=({root,land,nature})=>{
     const group=S.createNode({sightHidden:true}),placements=[],facades=[],glows=[],fields=new Map();S.addChild(root,group);
@@ -44,13 +80,16 @@
       const b=land.buildings[index];if(b.name==="Noderunner waterfront")continue;
       const brand=VENUES.find(v=>v[0]===b.name),h=brand?brand[1]:b.name==="Harbor workshop"?4.5:b.name.startsWith("Harbor")?4:([4,4.6,4.8,4.4,4,5,4.5,5.5,4.5,5,4.5,5,5.5,4.5,4,5,4.5,4,4,4.5,4][index-7]??b.h);
       const g=S.createNode({position:{x:b.x,y:b.floor,z:b.z},rotation:{x:0,y:b.yaw,z:0},sightHidden:true});S.addChild(group,g);
+      const theater=b.name==="Maxis Club Theater";
       const blue=brand?brand[4]:index%3===0?"#507e99":"#346e9c",front=b.d/2;
       // Raised details remain above walking height; all low trim is flush with the existing shell.
       for(const x of [-b.w/2+.12,b.w/2-.12])block(g,"#f6f2e8",x,h+.23,0,.24,.46,b.d);
       for(const z of [-front+.12,front-.12])block(g,"#f6f2e8",0,h+.23,z,b.w,.46,.24);
       block(g,blue,0,h-.16,front+.045,b.w,.18,.08);
-      for(const x of [-.69,.69])block(g,"#fbf8f1",x,1.18,front+.07,.18,2.36,.1);
-      block(g,blue,0,2.35,front+.09,1.56,.18,.14);
+      if(!theater){
+        for(const x of [-.69,.69])block(g,"#fbf8f1",x,1.18,front+.07,.18,2.36,.1);
+        block(g,blue,0,2.35,front+.09,1.56,.18,.14);
+      }
       node(g,BL.dressing.chora("vent"),-b.w*.3,h,-b.d*.27);
       for(const side of [-1,1]){
         if(b.w>=5.5)node(g,BL.dressing.chora("window"),side*b.w*.32,1.75,front+.09,0,.72);
@@ -64,18 +103,25 @@
         for(const z of [-b.d*.28,b.d*.28])block(g,blue,0,top-.12,z,b.w*.72,.13,.12);
       }
       if(brand){
-        const width=b.w-.45,scale=Math.min(.65,(width-.3)/(brand[2].length*.64));
-        block(g,blue,0,h-1.05,front+.12,width,.95,.18);
-        BL.dsbModels.sign(g,brand[2],0,h-1.25,front+.24,scale,"#fff4df");
-        if(brand[3]){const s=Math.min(.35,(width-.25)/(brand[3].length*.64));BL.dsbModels.sign(g,brand[3],0,h-1.8,front+.21,s,"#fff4df");block(g,blue,0,h-1.67,front+.1,width,.38,.15);}
+        const title=theater?brand[3]:brand[2];
+        const width=theater?3.42:b.w-.45,scale=theater?.44:Math.min(.65,(width-.3)/(title.length*.64));
+        const signY=theater?3.86:h-1.05;
+        block(g,blue,0,signY,front+.12,width,theater?.58:.95,.18);
+        const name=BL.dsbModels.sign(g,title,0,signY-(theater?.14:.2),front+.24,scale,"#fff4df");
+        if(theater)name.canvasDecal=true;
+        else if(brand[3]){const s=Math.min(.35,(width-.25)/(brand[3].length*.64));BL.dsbModels.sign(g,brand[3],0,h-1.8,front+.21,s,"#fff4df");block(g,blue,0,h-1.67,front+.1,width,.38,.15);}
         const awningY=2.85;
-        for(let i=0;i<7;i++)block(g,i%2?"#fbf8f1":blue,(i-3)*(b.w-.6)/7,awningY,front+.47,(b.w-.6)/7,.13,.85);
+        if(theater)block(g,blue,0,awningY,front+.47,3.42,.13,.85);
+        else for(let i=0;i<7;i++)block(g,i%2?"#fbf8f1":blue,(i-3)*(b.w-.6)/7,awningY,front+.47,(b.w-.6)/7,.13,.85);
         for(const side of [-1,1]){
           block(g,"#425360",side*(b.w/2-.35),2.75,front+.16,.14,.52,.2);
           const lamp=block(g,"#ffe0a0",side*(b.w/2-.35),2.77,front+.28,.16,.28,.15,.6);glows.push(lamp);
         }
         if(index===1){for(let i=0;i<5;i++){const height=.25+(i%3)*.18;block(g,blue,(i-2)*.27,h+height/2,front-.7,.12,height,.12);}}
-        if(index===2){for(const side of [-1,1])block(g,blue,side*(b.w/2-.18),h/2,front+.08,.23,h-.6,.13);}
+        if(theater){
+          cinema(g,front);
+          for(const side of [-1,1])block(g,blue,side*(b.w/2-.18),h/2,front+.08,.23,h-.6,.13);
+        }
         if(index===4){block(g,blue,0,h+.26,front-.12,3.2,.52,.25);BL.dsbModels.sign(g,"21M",0,h+.14,front+.04,.45,"#ffffff");}
         if(index===5)for(let i=0;i<3;i++)block(g,i%2?blue:"#e8dfc8",b.w*.34,1.35+i*.22,front+.2,.8,.12,.12);
         if(index===6){block(g,blue,-b.w*.32,1.65,front+.1,.45,1,.12);block(g,"#fbf8f1",-b.w*.32,1.65,front+.18,.08,.72,.05);}

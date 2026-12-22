@@ -3,6 +3,8 @@
   "use strict";
   const BL=window.BL, S=BL.scene, daylight=BL.daylight;
   const params=new URLSearchParams(location.search), DEBUG=params.has("debug"), LATITUDE=37;
+  // Native room viewpoints for the local, disconnected Studio walkthrough.
+  const studioTour=params.get("net")==="0"&&params.get("view")?.startsWith("studio-");
   let navigationViews = null;
   let interiorView = null, interiorFocused = false;
   const OVERVIEW={yaw:-0.08,pitch:1.22,dist:207,target:{x:-2,y:10,z:-1}};
@@ -21,7 +23,16 @@
   let inkMenu,inkTools,inkPick=null,inkReview=false,inkMenuReview=0,inkLayoutObserver,inkLayoutPending=false;
   let farmerMenu,farmerPick=null;
   let svrnMenu,svrnPick=null,svrnReview=false;
-  let rescue=null,exitPick=null;
+  let rescue=null,exitPick=null,program=null,show=null,snacks=null,aimButton=null,studioProgram=null;
+  const throwTomato=()=>{
+    if(interiors.transitioning||leaving)return;
+    if(snacks)snacks.toss();else if(seatRoom())crew.throwTomato();
+  };
+  const leaveSnacks=()=>{
+    if(!snacks)return;
+    input.remove(snacks.popper);snacks.dispose();snacks=null;
+    show?.dispose();show=null;aimButton.hidden=true;
+  };
   let wallets=null,unheardWallets=null,walletsMenu=null,walletsPick=null,walletsReview=false,walletTools=null,walletText=null,walletLines=null,walletLine=null,walletSpace=0;
   let memeMenu,memeReview=false,contextReview=false,stackchainMenu,stackchainReview=false;
   let bigMenu,bigPick=null,bigReview=false,bigMenuReview=0;
@@ -98,7 +109,11 @@
     const driven=!travelling&&crew.player;
     BL.net.setZone(travelling?"dsb-transit":voiceZone());
     BL.net.setBody(driven?driven.traits.name:null);
-    if(driven){const p=driven.root.position;BL.net.sendPose(p.x,p.y-driven.baseY,p.z,driven.root.rotation.y,null,BL.crew.jetFlags(driven),BL.crew.weaponFlags(driven),BL.crew.visualState(driven));BL.net.setHealth(driven.health.value,driven.health.stunned);}
+    if(driven){
+      const p=driven.root.position,offset=studioRoom()&&driven.camp.seat?.roomOffset;
+      BL.net.sendPose(p.x+(offset?.x??0),p.y-driven.baseY+(offset?.y??0),p.z+(offset?.z??0),driven.root.rotation.y,null,BL.crew.jetFlags(driven),BL.crew.weaponFlags(driven),BL.crew.visualState(driven));
+      BL.net.setHealth(driven.health.value,driven.health.stunned);
+    }
   };
   const accountChanged=()=>{
     if(!avatar)return;
@@ -110,10 +125,10 @@
   };
   const sheetFocus=e=>{if(!e.target.closest(".sheet"))return;pilot.controls.reset();input.reset();crew.setWeaponTrigger(false);};
   const drawExtra=(ctx2d,project)=>{
-    remotes?.drawNames(ctx2d,project);rescue?.drawOverlay(ctx2d,project);wallets?.drawOverlay(ctx2d,project);
+    remotes?.drawNames(ctx2d,project);rescue?.drawOverlay(ctx2d,project);wallets?.drawOverlay(ctx2d,project);snacks?.draw(ctx2d,project);
     const overlay=overlayCanvas.getContext("2d");entrance?.overlay(overlay,overlayCanvas.clientWidth,overlayCanvas.clientHeight);
     if(interiors?.fade){overlay.save();overlay.fillStyle=`rgba(0,0,0,${interiors.fade})`;overlay.fillRect(0,0,overlayCanvas.clientWidth,overlayCanvas.clientHeight);overlay.restore();}
-    if(!DEBUG||!weather)return;
+    if(!DEBUG||!weather||show||program?.visible||context?.classList.contains("maxis-entry")||context?.classList.contains("farmer-entry"))return;
     const c=overlayCanvas.getContext("2d"),s=weather.state;
     c.save();c.font="12px monospace";c.fillStyle="rgba(5,20,30,.8)";c.fillRect(12,160,350,78);c.fillStyle="#e7f3fa";
     c.fillText(`Weather: ${s.mode} · ${s.quality}`,20,176);
@@ -160,6 +175,28 @@
   const TV_SEEN_M=60;
   const tvSeen=()=>{if(interiors.active)return false;const w=noderunner.screen.world,c=camera.position,t=camera.target,vx=w[12]-c.x,vy=w[13]-c.y,vz=w[14]-c.z,fx=t.x-c.x,fy=t.y-c.y,fz=t.z-c.z,d=Math.hypot(vx,vy,vz);return d<TV_SEEN_M&&vx*fx+vy*fy+vz*fz>d*Math.hypot(fx,fy,fz)*Math.cos(camera.fov);};
   const studioRoom=()=>interiors?.active?.room.id==="dsb-studio"?interiors.active.room:null;
+  // Keep a third-person eye on the player's side of the walls, even when
+  // the orbit ends beyond a whole house. Never move a detached or overhead view.
+  const doorwayEye=p=>{
+    if(!collision||!avatar||pilot?.player!==avatar||pilot.looking||pilot.birdsEye)return;
+    const at=avatar.root.position,maxis=interiors.registry.get("maxis-club")?.entry,farm=interiors.registry.get("farmer-bills")?.entry;
+    if(!maxis||!farm||Math.abs(at.y-maxis.y)>7&&Math.abs(at.y-farm.y)>7)return;
+    if((at.x-maxis.x)**2+(at.z-maxis.z)**2>64&&(at.x-farm.x)**2+(at.z-farm.z)**2>64)return;
+    const x=at.x,y=at.y-avatar.baseY+avatar.bodyHeight*.78,z=at.z,dx=p.x-x,dy=p.y-y,dz=p.z-z;
+    if(dx*dx+dz*dz<.25)return;
+    const walls=collision.solids;
+    if(walls.segmentClear(x,y-.16,z,p.x,p.y-.16,p.z,.24,.36))return;
+    let lo=0,hi=1;
+    for(let i=0;i<7;i++){
+      const t=(lo+hi)*.5;
+      if(walls.segmentClear(x,y-.16,z,x+dx*t,y+dy*t-.16,z+dz*t,.24,.36))lo=t;
+      else hi=t;
+    }
+    // During a step up against a wall even the starting volume can be
+    // blocked. Keep the pilot's view instead of putting the eye on its target.
+    if(!lo)return;
+    p.x=x+dx*lo;p.y=y+dy*lo;p.z=z+dz*lo;
+  };
   const maxisRoom=()=>interiors?.active?.room.id==="maxis-club"?interiors.active.room:null;
   const shopRoom=()=>interiors?.active?.room.id==="without-rulers"?interiors.active.room:null;
   const inkRoom=()=>interiors?.active?.room.id==="proof-of-ink"?interiors.active.room:null;
@@ -198,25 +235,49 @@
   const venueMenu=()=>farmerRoom()?farmerMenu:rescue?.menuForRoom(interiors?.active?.room)||(walletsRoom()?walletsMenu:svrnRoom()?svrnMenu:stackchainRoom()?stackchainMenu:memeRoom()?memeMenu:shopRoom()?shopMenu:inkRoom()?inkMenu:bigRoom()?bigMenu:null);
   const menuZone=()=>{const room=interiors?.active?.room;if(room?.id==="free-wallets"&&(avatar.hop>0||avatar.root.position.y-avatar.baseY>.3))return null;return room&&venueMenu()?BL.dsbMenuZones.resolve(room,avatar.root.position):null;};
   const openVenue=()=>{const menu=venueMenu(),zone=menuZone();return menu&&zone?menu.open(zone.route):false;};
-  const menuOpen=()=>farmerMenu?.isOpen||tv?.isOpen||studioSession?.isOpen||shopMenu?.isOpen||inkMenu?.isOpen||bigMenu?.isOpen||memeMenu?.isOpen||stackchainMenu?.isOpen||svrnMenu?.isOpen||rescue?.isOpen||walletsMenu?.isOpen;
+  const menuOpen=()=>show?.open||farmerMenu?.isOpen||tv?.isOpen||studioSession?.isOpen||shopMenu?.isOpen||inkMenu?.isOpen||bigMenu?.isOpen||memeMenu?.isOpen||stackchainMenu?.isOpen||svrnMenu?.isOpen||rescue?.isOpen||walletsMenu?.isOpen;
   const nearShop=()=>{const q=shopRoom()?.mediaAt,p=avatar.root.position;return !!q&&Math.hypot(p.x-q.x,p.z-q.z)<2;};
   const nearMaxis=()=>{const q=maxisRoom()?.mediaAt,p=avatar.root.position;return !!q&&Math.hypot(p.x-q.x,p.z-q.z)<2;};
+  const privateFurnitureNear=(room,seat,p,feet)=>Math.hypot(p.x-seat.walkAt.x,p.z-seat.walkAt.z)<1.25&&Math.abs(feet-seat.floor)<.45&&room.walkable(p.x,p.z,seat.walkAt.x,seat.walkAt.z,seat.floor,avatar.bodyHeight,avatar);
   const seatNear=()=>{
-    const room=seatRoom();if(!room||avatar.camp.seat)return null;
-    const p=avatar.root.position;
-    for(const seat of room.seats)if(!seat.sitter&&Math.hypot(p.x-seat.walkAt.x,p.z-seat.walkAt.z)<1.25&&Math.abs(p.y-avatar.baseY-seat.floor)<.45)return seat;
+    const room=seatRoom();if(!room||avatar.camp.seat||crew.sleeping)return null;
+    const p=avatar.root.position,feet=p.y-avatar.baseY;
+    for(const seat of room.seats)if(!seat.sitter&&Math.hypot(p.x-seat.walkAt.x,p.z-seat.walkAt.z)<1.25&&Math.abs(feet-seat.floor)<.45)return seat;
+    // Private furniture uses the same floor checks as public seats, but must
+    // be reached on foot from this side of the partition. No new wire IDs.
+    if(room.privateSeats)for(const seat of room.privateSeats)if(!seat.sitter&&privateFurnitureNear(room,seat,p,feet))return seat;
+    const bed=room.privateBed;if(bed&&!bed.sleeper&&privateFurnitureNear(room,bed,p,feet))return bed;
     return null;
   };
   const sit=seat=>{
     if(!seat)return false;
     if(pilot.player!==avatar)pilot.possess(avatar);
     input.reset();
+    if(seat===studioRoom()?.privateBed){
+      // The headquarters mattress' real sleeping/rest contract: the body
+      // eases onto the pillow, rolls on movement keys and Space wakes it.
+      if(!studioRoom().walkable(seat.walkAt.x,seat.walkAt.z,seat.standAt.x,seat.standAt.z,seat.floor,avatar.bodyHeight,avatar))return false;
+      pilot.navigate({position:{x:seat.walkAt.x,y:seat.floor,z:seat.walkAt.z},yaw:seat.viewYaw??Math.PI/2,pitch:.23,dist:3.8});
+      const rested=crew.sleepPlayer(seat);if(rested)pilot.showAct();return rested;
+    }
     pilot.navigate({position:{x:seat.walkAt.x,y:seat.floor,z:seat.walkAt.z},yaw:seat.viewYaw??Math.atan2(seat.x,seat.z+13),pitch:.12,dist:3});
-    const seated=crew.sitPlayer(seat);if(seated){pilot.enterClose();pilot.showAct();if(studioRoom())studioSession?.seat(seat.studioId);}return seated;
+    if(!crew.sitPlayer(seat))return false;
+    pilot.enterClose();pilot.showAct();
+    if(studioRoom()&&Number.isInteger(seat.studioId)){
+      // The room checks the latest pose when it receives the claim. The
+      // approach is still on the flat floor and may be outside that radius.
+      BL.net.poseNow();sharePresence();
+      studioSession.seat(seat.studioId);
+    }
+    show?.centerSeat();
+    return true;
   };
   const studioAct=()=>{
+    if(show?.ticket)return true;
     if(!seatRoom()&&!venueMenu())return false;
-    if(avatar.camp.seat){input.reset();const stood=crew.standPlayer();if(stood){pilot.exitClose();pilot.showAct();if(studioRoom())studioSession?.seat(null);}return stood;}
+    if(crew.sleeping&&avatar.bedroll===studioRoom()?.privateBed){input.reset();const woke=crew.wakePlayer();if(woke){pilot.exitClose();pilot.showAct();}return woke;}
+    if(avatar.camp.seat){const shared=Number.isInteger(avatar.camp.seat.studioId);input.reset();const stood=crew.standPlayer();if(stood){pilot.exitClose();pilot.showAct();if(studioRoom()&&shared){studioSession.seat(null);BL.net.poseNow();sharePresence();}}return stood;}
+    if(snacks?.take())return true;
     const seat=seatNear();if(seat)return sit(seat);
     if(nearBlacklight()){toggleWalletLights();return true;}
     if(interiors.target(avatar.root.position))return false;
@@ -283,7 +344,7 @@
       // A falling body's edge can meet a roof or stair while its centre is still outside the top face.
       return collision?Math.max(ground,collision.solids.supportAt(x,z,at,STEP,actor?.bodyRadius||0)):ground;
     };
-    pilot=BL.pilot.create({carry:true,renderer:ctx.renderer,canvas:ctx.canvas,camera,hud,mayPossess,jetpackStatus,presets:(navigationViews={...BL.dsbEnrichment.REVIEWS,...BL.dsbVacancies.REVIEWS,...BL.rescueRoom.VIEWS,...BL.walletsRoom.VIEWS,portara:{yaw:0,pitch:.08,dist:17,target:{x:-45,y:land.heightAt(-45,-48)+BL.dsbAtmosphere.portaraAperture.height/2,z:-48}},"water-falls":{yaw:-.65,pitch:.48,dist:37,target:{x:-37,y:25,z:-16}},"water-pool":{yaw:-.9,pitch:.75,dist:22,target:{x:-45,y:14,z:0}},overview:OVERVIEW,chora:{yaw:.62,pitch:.12,dist:18,target:{x:31,y:7,z:33}}}),landing:"overview",pitch:[.1,1.45],dist:[3,270],follow:{y:1,min:3,max:9,pitch:[.1,.8]},clampCamera:p=>{if(interiors)interiors.clampCamera(p,avatar?.root.position);else p.y=Math.max(p.y,land.heightAt(p.x,p.z)+1);if(!interiors?.active&&land.heightAt(p.x,p.z)<BL.dsbCoast.LEVEL)p.y=Math.max(p.y,BL.dsbCoast.LEVEL+.12);},coarse:matchMedia("(pointer: coarse)").matches,onPlayerAction:act,close:{eyeHeight:1.7,eyeRatio:.95,eyeForward:.16,maxStep:.6,pitch:[-1.2,1.2],orbitDist:12,trailingDist:6,groundAt:(x,z)=>groundAt(x,z,avatar?avatar.root.position.y-avatar.baseY:undefined)}});
+    pilot=BL.pilot.create({carry:true,renderer:ctx.renderer,canvas:ctx.canvas,camera,hud,mayPossess,jetpackStatus,presets:(navigationViews={...BL.dsbEnrichment.REVIEWS,...BL.dsbVacancies.REVIEWS,...BL.rescueRoom.VIEWS,...BL.walletsRoom.VIEWS,portara:{yaw:0,pitch:.08,dist:17,target:{x:-45,y:land.heightAt(-45,-48)+BL.dsbAtmosphere.portaraAperture.height/2,z:-48}},"water-falls":{yaw:-.65,pitch:.48,dist:37,target:{x:-37,y:25,z:-16}},"water-pool":{yaw:-.9,pitch:.75,dist:22,target:{x:-45,y:14,z:0}},overview:OVERVIEW,chora:{yaw:.62,pitch:.12,dist:18,target:{x:31,y:7,z:33}}}),landing:"overview",pitch:[.1,1.45],dist:[3,270],follow:{y:1,min:3,max:9,pitch:[.1,.8]},clampCamera:(p,close)=>{if(interiors){interiors.clampCamera(p,avatar?.root.position,avatar?avatar.root.position.y-avatar.baseY:undefined,avatar);if(!interiors.active&&!close)doorwayEye(p);}else p.y=Math.max(p.y,land.heightAt(p.x,p.z)+1);if(!interiors?.active&&land.heightAt(p.x,p.z)<BL.dsbCoast.LEVEL)p.y=Math.max(p.y,BL.dsbCoast.LEVEL+.12);},coarse:matchMedia("(pointer: coarse)").matches,onPlayerAction:act,close:{eyeHeight:1.7,eyeRatio:.95,eyeForward:.16,maxStep:.6,pitch:[-1.2,1.2],orbitDist:12,trailingDist:6,groundAt:(x,z)=>groundAt(x,z,avatar?avatar.root.position.y-avatar.baseY:undefined)}});
     fx=BL.fx.create({root,renderer:ctx.renderer,camera,overlay:ctx.overlay,hud,tickerAt:{x:-45,y:42,z:-44}});
     const splatGeometry=BL.models.particleGeometry("#e34d32",.12,0);
     const walkable=(ax,az,bx,bz,y,h=1.5,a)=>{
@@ -310,9 +371,9 @@
       return !solids||solids.segmentClear(ax,y+1e-5,az,bx,y+1e-5,bz,r,h-1e-5)||solids.escapeSegmentClear(ax,y+1e-5,az,bx,y+1e-5,bz,r,h-1e-5);
     };
     const shared={
-      headCeiling:()=>interiors?.active?.room.ceiling??Infinity,
+      headCeiling:(x,z,feet)=>{const room=interiors?.active?.room;return room?.ceilingAt?.(x,z,feet)??room?.ceiling??Infinity;},
       tomatoContact:(x,y,z,p)=>seatRoom()?.tomatoContact(x,y,z,p,avatar.camp.seat),
-      onTomatoImpact:p=>{if(!seatRoom())return;for(let i=0;i<7;i++){const a=i*Math.PI*2/7;fx.spawnParticle(splatGeometry,p.x,p.y,p.z,Math.cos(a)*1.8,.8+(i%3)*.3,Math.sin(a)*1.8,.4,3,5,interiors.groundAt(p.x,p.z)+.06);}},
+      onTomatoImpact:p=>{if(!seatRoom())return;for(let i=0;i<7;i++){const a=i*Math.PI*2/7;fx.spawnParticle(splatGeometry,p.x,p.y,p.z,Math.cos(a)*1.8,.8+(i%3)*.3,Math.sin(a)*1.8,.4,3,5,interiors.groundAt(p.x,p.z,interiors.active.room.layered?p.y:undefined)+.06);}},
       outsideActors:()=>remotes?remotes.actors():[],outsideActorHeight:BL.remotePlayers.BODY_HEIGHT,
       root,input,hud,game:ctx.game,world:{level:0,weapons:ctx.world.weapons||(ctx.world.weapons=new Map()),magazine:ctx.world.magazine||(ctx.world.magazine={owned:false,count:0,ammo:0,carrier:null})},playerName:name,weaponsEnabled:true,reloadPolicy:{near:()=>false,available:()=>false},fx,viewYaw:Math.PI,groundAt,walkable,flyable,jetpackAllowed,
       ceilingAt:(x,z,y,a)=>interiors?.active?(interiors.active.room.ceilingAt?.(x,z,y,a)??Infinity):collision?.solids.ceilingAt(x,z,y,a?.bodyRadius||.4)??Infinity};
@@ -320,7 +381,19 @@
     crew=shared.crew=BL.crew.create(shared);pilot.bind(shared);avatar=crew.cavemen.get(name);
     crew.setJetpackOwnership(avatar,true,BL.hubModels.jetpack(),BL.hubModels.jetFlame());
     crew.wearJetpack(avatar,BL.hubModels.jetpack(),BL.hubModels.jetFlame());
-    remotes=BL.remotePlayers.create({root,crew,fx,unarmed:true,visible:rec=>rec.zone===voiceZone()&&(!entrance||entrance.phase==="done")});
+    const localOffset=rec=>{
+      const room=studioRoom(),assigned=BL.net.state.studio?.seats;
+      if(!room||rec.zone!==room.id)return null;
+      if(rec===BL.net.state.self)return crew.player?.camp?.seat?.roomOffset;
+      if(!assigned||rec.poseZone&&rec.poseZone!==room.id)return null;
+      // A pose can arrive before the next occupancy snapshot, in either direction.
+      const gait=rec.visual?.[17];
+      if(gait&&gait!==1002&&!(gait>=1100&&gait<=1199))return null;
+      for(let i=0;i<assigned.length;i++)if(assigned[i].id===rec.id)return room.seats[assigned[i].seat]?.roomOffset;
+      return null;
+    };
+    BL.net.state.localOffset=localOffset;
+    remotes=BL.remotePlayers.create({root,crew,fx,unarmed:true,localOffset,visible:rec=>rec.zone===voiceZone()&&(!entrance||entrance.phase==="done")});
     footsteps=BL.footsteps.create(null, footSurface);
     document.addEventListener("focusin",sheetFocus,{signal:ctx.signal});
     Object.assign(avatar.root.position,{x:-45,y:land.heightAt(-45,-43)+avatar.baseY,z:-43});avatar.root.rotation.y=0;
@@ -359,7 +432,12 @@
       for(const d of [.5,0]){const x=p.x+Math.sin(h)*d,z=p.z+Math.cos(h)*d;if(walletFloor(x,z)){walkWallet(x,z,-1);return;}}
       hud.toast("No room there. Tap open ground.");
     };
-    const tap=hooks.onTap;hooks.onTap=(hit,p)=>{if(hit?.owner?.kind==="provisions"&&farmerPick&&!interiors.transitioning&&!avatar.camp.seat){farmerMenu.open(hit.owner.route);return;}if(hit?.owner?.kind==="dsb-exit"&&interiors.active){exitHint();return;}if(rescue.onTap(hit))return;if(hit?.owner?.kind==="wallet-blacklight"&&walletsRoom()){toggleWalletLights();return;}if(hit?.owner?.kind==="studio-screen"&&studioRoom()){studioSession.open();return;}const held=wallets.held();if(held>=0&&!hit){placeWallet(p);return;}if(held>=0&&(hit.owner?.kind==="caveman"&&hit.owner.cave===crew.player||hit.owner?.kind==="wallet"&&hit.owner.wallet===held)){placeAtFeet();return;}if(hit?.owner?.kind==="wallet"){if(!wallets.tap(hit.owner.wallet)&&wallets.where(hit.owner.wallet,walletAt))walkWallet(walletAt.x,walletAt.z,hit.owner.wallet);return;}if(hit?.owner?.kind==="wallet-vendor"&&walletsRoom()){openVenue();return;}if(hit?.owner?.kind==="svrn-kiosk"&&svrnRoom()){openVenue();return;}if(hit?.owner?.kind==="big-terminal"&&bigRoom()){openVenue();return;}if(hit?.owner?.kind==="ink-kiosk"&&inkRoom()){openVenue();return;}if(hit?.owner?.kind==="rulers-kiosk"&&shopRoom()){openVenue();return;}if(hit?.owner?.kind==="dsb-tv"){if(nearTv())act();return;}tap?.(hit,p);};
+    const tap=hooks.onTap;hooks.onTap=(hit,p)=>{
+      if(hit?.owner?.kind==="popper"&&snacks&&!interiors.transitioning){
+        if(!snacks.take())hud.toast("Walk up to the popcorn machine.");
+        return;
+      }
+      if(hit?.owner?.kind==="provisions"&&farmerPick&&!interiors.transitioning&&!avatar.camp.seat){farmerMenu.open(hit.owner.route);return;}if(hit?.owner?.kind==="dsb-exit"&&interiors.active){exitHint();return;}if(rescue.onTap(hit))return;if(hit?.owner?.kind==="wallet-blacklight"&&walletsRoom()){toggleWalletLights();return;}if(hit?.owner?.kind==="studio-screen"&&studioRoom()){studioSession.open();return;}const held=wallets.held();if(held>=0&&!hit){placeWallet(p);return;}if(held>=0&&(hit.owner?.kind==="caveman"&&hit.owner.cave===crew.player||hit.owner?.kind==="wallet"&&hit.owner.wallet===held)){placeAtFeet();return;}if(hit?.owner?.kind==="wallet"){if(!wallets.tap(hit.owner.wallet)&&wallets.where(hit.owner.wallet,walletAt))walkWallet(walletAt.x,walletAt.z,hit.owner.wallet);return;}if(hit?.owner?.kind==="wallet-vendor"&&walletsRoom()){openVenue();return;}if(hit?.owner?.kind==="svrn-kiosk"&&svrnRoom()){openVenue();return;}if(hit?.owner?.kind==="big-terminal"&&bigRoom()){openVenue();return;}if(hit?.owner?.kind==="ink-kiosk"&&inkRoom()){openVenue();return;}if(hit?.owner?.kind==="rulers-kiosk"&&shopRoom()){openVenue();return;}if(hit?.owner?.kind==="dsb-tv"){if(nearTv())act();return;}tap?.(hit,p);};
     yield* BL.buildTasks.pause(slice);
     tv=BL.dsbTv.create(noderunner.screen,ctx.renderer,{play:()=>noderunner.audio?.play(),radioStatus:()=>noderunner.audio?.status||"Press Play radio to enable sound",onOpen:open=>{pilot.setActive(!open);pilot.controls.reset();input.reset();}});
     yield* BL.buildTasks.pause(slice);
@@ -398,15 +476,27 @@
     };
     pilot.bind({...shared,crew:waterInteraction.steering(crew,()=>!interiors?.active&&!interiors?.transitioning)});
     yield* BL.buildTasks.pause(slice);
+    if(DEBUG&&params.get("net")==="0"&&params.get("screening")==="1")program=BL.maxisEvents.create();
     interiors=BL.dsbInteriors.create({root,exterior,land,weather,
       relocate:(position,yaw,dist)=>{
         pilot.setActive(true);
         if(pilot.player!==avatar)pilot.possess(avatar);
         const doorstep=position===interiors.registry.get("farmer-bills")?.entry;
+        // The vacant house across the lane is only a couple of metres away.
+        // Look past its eastern corner on arrival, with room for the whole entrance.
+        const theater=position===interiors.registry.get("maxis-club")?.entry;
+        if((theater||doorstep)&&(!interiorView||interiorView.view==="orbit"||theater&&params.get("view")==="maxis-ticket")){
+          // At the shop stay in front of the olive canopy on the west path.
+          const distance=theater?7.6:5.35,pitch=theater?.105:.115;
+          pilot.navigate({position,yaw:theater?yaw+.74:yaw,pitch,dist:distance,framed:true});
+          if(interiorView)pilot.adopt({...interiorView,view:"orbit",relYaw:-Math.PI,distance,pitch},false);
+          pilot.setActive(!interiors.transitioning);
+          return;
+        }
         const first=interiorView?.view==="first-person";
         const pitch=first?interiorView.pitch:doorstep ? .18 : farmerRoom() ? .12 : interiorView?.pitch??.22;
         pilot.navigate({position,target:{x:position.x,y:position.y+1.7,z:position.z},yaw:first?yaw+Math.PI+interiorView.relYaw:yaw,pitch,
-          dist:doorstep?7.8:farmerRoom()?dist:interiorView?.distance??dist});
+          dist:doorstep?5.35:farmerRoom()?dist:interiorView?.distance??dist});
         if(interiorView)pilot.adopt(interiorView, false);
         pilot.setActive(!interiors?.transitioning);
       },
@@ -424,6 +514,28 @@
         else if(!interiors.active&&jetpackBeforeInterior){jetpackBeforeInterior=false;crew.wearJetpack(avatar,BL.hubModels.jetpack(),BL.hubModels.jetFlame());}
         crew.clearProjectiles();crew.setWeaponTrigger(false);if(studioScreen){input.remove(studioScreen);studioScreen=null;}
         if(studioRoom()){studioSession?.enter(studioRoom());studioScreen=studioRoom().screen;input.add(studioScreen,{kind:"studio-screen"});}else {studioSession?.leave();}
+        leaveSnacks();
+        if(maxisRoom()){
+          // An isolated rehearsal never joins the room or claims hosting rights.
+          if(program){
+            const tickets=params.get("view")==="maxis-ticket"&&["127.0.0.1","localhost"].includes(location.hostname);
+            show=BL.maxisShow.create({camera,renderer:ctx.renderer,plan:program.plan,
+              collect:()=>snacks.take(true),release:()=>{pilot.endLook();if(avatar.camp.seat)crew.standPlayer();},
+              exit:tickets?()=>{
+                pilot.endLook();
+                if(avatar.camp.seat)crew.standPlayer();
+                interiors.request(maxisRoom().exit);
+              }:null,select:seat=>{
+              if(avatar.camp.seat&&!crew.standPlayer())return false;
+              return sit(seat);
+            },room:maxisRoom(),audio:interiors.audio,reels:BL.maxisReels,pilot,avatar,
+              onOpen:on=>{pilot.setActive(!on&&!interiors.transitioning);pilot.controls.reset();input.reset();}});
+          }
+          snacks=BL.maxisSnacks.create({room:maxisRoom(),renderer:ctx.renderer,avatar,camera,crew,wallets,hud,fx,audio:interiors.audio,remotes,show});
+          input.add(snacks.popper,{kind:"popper"});
+          aimButton.hidden=false;aimButton.disabled=false;aimButton.setAttribute("aria-pressed","false");aimButton.textContent="Aim tomatoes";
+        }
+        studioProgram.hidden=!!snacks;
         if(shopPick){input.remove(shopPick.screen);shopPick=null;}
         if(shopRoom()){shopMenu?.enter();shopPick=shopRoom();input.add(shopPick.screen,{kind:"rulers-kiosk"});}else shopMenu?.leave();
         if(inkPick){input.remove(inkPick.screen);inkPick=null;}
@@ -473,7 +585,7 @@
     const throwButton=document.createElement("button");throwButton.type="button";throwButton.className="wallet-throw";throwButton.textContent="Throw";throwButton.title="Throw it (Y)";throwButton.onclick=()=>{throwButton.blur();wallets.throwCarried();};
     walletTools.append(walletText," ",throwButton);document.body.appendChild(walletTools);walletLine=null;walletSpace=0;walletWalk.on=false;
     stackchainMenu=BL.stackchainMenu.create({onOpen:on=>{pilot.setActive(!on&&!interiors.transitioning);pilot.controls.reset();input.reset();crew.setWeaponTrigger(false);}});
-    studioSession=BL.studioSession.create({onSeatRejected:()=>{if(studioRoom()&&avatar.camp.seat){crew.standPlayer();pilot.exitClose();pilot.showAct();hud.toast("That Studio seat is unavailable. Choose another.");}},onOpen:on=>{pilot.setActive(!on&&!interiors.transitioning);pilot.controls.reset();input.reset();crew.setWeaponTrigger(false);}});
+    studioSession=BL.studioSession.create({onSeatRejected:()=>{if(studioRoom()&&Number.isInteger(avatar.camp.seat?.studioId)){crew.standPlayer();pilot.exitClose();pilot.showAct();BL.net.poseNow();sharePresence();hud.toast("That Studio seat is unavailable. Choose another.");}},onOpen:on=>{pilot.setActive(!on&&!interiors.transitioning);pilot.controls.reset();input.reset();crew.setWeaponTrigger(false);}});
     shopMenu=BL.withoutRulersMenu.create({onOpen:on=>{pilot.setActive(!on&&!interiors.transitioning);pilot.controls.reset();input.reset();crew.setWeaponTrigger(false);}});
     shopTools=document.createElement("div");shopTools.className="rulers-tools";shopTools.hidden=true;
     const shopButton=document.createElement("button");shopButton.type="button";shopButton.textContent="Browse Without Rulers";shopButton.onclick=openVenue;shopTools.appendChild(shopButton);document.body.appendChild(shopTools);
@@ -486,13 +598,16 @@
     for(const el of [document.getElementById("act"),document.querySelector(".bottom-hud"),document.documentElement])inkLayoutObserver.observe(el);
     window.addEventListener("resize",requestInkLayout,{signal:ctx.signal});requestInkLayout();
     studioTools=document.createElement("div");studioTools.className="dsb-studio-tools";studioTools.hidden=true;
-    const tomato=document.createElement("button");tomato.type="button";tomato.textContent="Throw tomato · T";tomato.onclick=()=>{if(seatRoom())crew.throwTomato();};studioTools.appendChild(tomato);
-    const program=document.createElement("button");program.type="button";program.textContent="Studio screen / audio";program.onclick=()=>{if(studioRoom())studioSession.open();};studioTools.appendChild(program);
+    const tomato=document.createElement("button");tomato.type="button";tomato.textContent=matchMedia("(pointer: coarse)").matches?"Throw tomato":"Throw tomato · T";tomato.onclick=()=>{tomato.blur();throwTomato();};studioTools.appendChild(tomato);
+    aimButton=document.createElement("button");aimButton.type="button";aimButton.hidden=true;
+    aimButton.onclick=()=>{aimButton.blur();if(snacks&&!interiors.transitioning)snacks.toggle();};
+    studioTools.appendChild(aimButton);
+    studioProgram=document.createElement("button");studioProgram.type="button";studioProgram.textContent="Studio screen / audio";studioProgram.onclick=()=>{if(studioRoom())studioSession.open();};studioTools.appendChild(studioProgram);
     document.body.appendChild(studioTools);
     studioReview=false;maxisReview=false;shopReview=false;shopMenuReview=0;inkReview=false;inkMenuReview=0;
     bigReview=false;bigMenuReview=0;memeReview=false;contextReview=false;stackchainReview=false;svrnReview=false;walletsReview=false;
     scene.renderOpts=renderOpts;
-    Object.assign(scene,{root,camera,input,setInterior:weather.setInterior,debug:{get audio(){return entrance?.audio;},weather:weather.shared,renderOpts,daylight:clock,camera,pilot,crew,controls:pilot.controls,hud,dsb:{get presence(){return {zone:BL.net.state.zone,body:crew.player?.traits.name||null,...remotes.stats()};},land,vacancies,water,waterInteraction,weather,nature,detail,enrichment,groundAt:(x,z,feet)=>groundAt(x,z,feet,undefined,avatar),get town(){return town;},get atmosphere(){return atmosphere;},get entrance(){return entrance;},get olympus(){return olympus;},noderunner,tv,studioSession,shopMenu,inkMenu,bigMenu,memeMenu,stackchainMenu,svrnMenu,farmerMenu,get wallets(){return wallets?.debug;},walletsMenu,takeWallet,get walletLine(){return walletLine;},get walletWalk(){return walletWalk.on?[walletWalk.x,walletWalk.z,walletWalk.slot]:null;},get rescue(){return rescue?.debug;},menuZone,openVenue,interiors,exterior,setInterior:weather.setInterior,gate,avatar,get phase(){return interiors?.active?"interior":"land";},overview:OVERVIEW}}});
+    Object.assign(scene,{root,camera,input,setInterior:weather.setInterior,debug:{get audio(){return entrance?.audio;},weather:weather.shared,renderOpts,daylight:clock,camera,pilot,crew,controls:pilot.controls,hud,dsb:{get screening(){return show?.stats();},get snacks(){return snacks?.stats();},get presence(){return {zone:BL.net.state.zone,body:crew.player?.traits.name||null,...remotes.stats()};},land,vacancies,water,waterInteraction,weather,nature,detail,enrichment,groundAt:(x,z,feet)=>groundAt(x,z,feet,undefined,avatar),get town(){return town;},get atmosphere(){return atmosphere;},get entrance(){return entrance;},get olympus(){return olympus;},noderunner,tv,studioSession,remotes,shopMenu,inkMenu,bigMenu,memeMenu,stackchainMenu,svrnMenu,farmerMenu,get wallets(){return wallets?.debug;},walletsMenu,takeWallet,get walletLine(){return walletLine;},get walletWalk(){return walletWalk.on?[walletWalk.x,walletWalk.z,walletWalk.slot]:null;},get rescue(){return rescue?.debug;},menuZone,openVenue,interiors,exterior,setInterior:weather.setInterior,gate,avatar,get phase(){return interiors?.active?"interior":"land";},overview:OVERVIEW}}});
     walk();
     // A reload of this tab stands where the Ooga stood, in the venue it stood in (visit-spot.js), while the floor is
     // still there to walk on from; a venue whose floor is not is entered at its door. A venue's own address (routes.js,
@@ -544,22 +659,33 @@
   };
   const update=(dt,time)=>{
     if(leaving)return;
-    if(entrance?.update(dt,time)){sharePresence();remotes.update(dt);return;}sampleDaylight();renderOpts.time=time;if(!interiors.active){water.update(time);gate.update();}interiors.update(dt);collision.sync();
-    if(DEBUG&&!studioReview&&studioRoom()&&!interiors.transitioning){
+    if(entrance?.update(dt,time)){sharePresence();remotes.update(dt);return;}sampleDaylight();renderOpts.time=time;if(!interiors.active){water.update(time);gate.update();}interiors.update(dt);interiors.active?.room.updateNeon?.(time);
+    const cat=interiors.rooms.get("dsb-studio")?.zuzu;if(cat)cat.update(time,studioRoom()&&!interiors.transitioning&&crew.player===avatar&&avatar.root.visible?avatar.root.position:null,weather.shared.state.muted);
+    collision.sync();
+    if((DEBUG||studioTour)&&!studioReview&&studioRoom()&&!interiors.transitioning){
       studioReview=true;const room=studioRoom(),view=params.get("view");
       if(view==="studio-seat")sit(room.seats[19]);
       if(view==="studio-host")sit(room.hostSeat);
-      if(view==="studio-booth")pilot.navigate({position:{x:4,y:3,z:14.8},yaw:Math.PI/2,pitch:.12,dist:3});
-      if(view==="studio-mic")pilot.navigate({position:{x:8,y:.6,z:-10.9},yaw:0,pitch:.12,dist:3});
-      if(view==="studio-jukebox")pilot.navigate({position:room.jukeboxAt,yaw:Math.PI/2,pitch:.12,dist:3});
-      if(view==="studio-reveal")pilot.navigate({position:{x:0,y:3,z:8.5},yaw:0,pitch:.24,dist:4});
-      if(view==="studio-balcony")pilot.navigate({position:{x:13.5,y:3,z:7.5},yaw:.45,pitch:.12,dist:3});
-      if(view==="studio-stage")pilot.navigate({position:{x:-1,y:0,z:-5.8},yaw:0,pitch:-.1,dist:5});
+      if(view==="studio-toilet")sit(room.privateSeats[0]);
+      else if(view==="studio-rest")sit(room.privateBed);
+      else if(Object.hasOwn(room.reviews,view)){
+        pilot.navigate(room.reviews[view]);
+        if(studioTour&&(view==="studio-reveal"||view==="studio-records"||view==="studio-harbour"||view==="studio-private-bed"))pilot.enterClose();
+      }
+      else if(view==="studio-mic")pilot.navigate({position:{x:8,y:.6,z:-10.9},yaw:0,pitch:.12,dist:3});
+      else if(view==="studio-jukebox")pilot.navigate({position:room.jukeboxAt,yaw:Math.PI,pitch:.12,dist:3});
+      else if(view==="studio-reveal")pilot.navigate({position:{x:0,y:3,z:8.5},yaw:0,pitch:.24,dist:4});
+      else if(view==="studio-balcony")pilot.navigate({position:{x:13.5,y:3,z:7.5},yaw:.45,pitch:.12,dist:3});
+      else if(view==="studio-stage")pilot.navigate({position:{x:-1,y:0,z:-5.8},yaw:0,pitch:-.1,dist:5});
     }
     if(DEBUG&&!maxisReview&&maxisRoom()&&!interiors.transitioning){
       maxisReview=true;const room=maxisRoom(),view=params.get("view");
-      if(view==="maxis-seat")sit(room.seats[34]);
-      else if(room.reviews[view])pilot.navigate(room.reviews[view]);
+      if(view==="maxis-seat")sit(room.seats[show?32:34]);
+      else if(show&&view==="maxis-host"){
+        pilot.navigate({position:{x:-1.6,y:2.4,z:6.25},yaw:0,pitch:.13,dist:3});
+        show.screenView();
+      }
+      else if(room.reviews[view]){pilot.navigate(room.reviews[view]);if(view==="maxis-popcorn")pilot.enterClose();}
     }
     if(DEBUG&&!shopReview&&shopRoom()&&!interiors.transitioning){
       shopReview=true;const room=shopRoom(),view=params.get("view");
@@ -615,8 +741,8 @@
     studioTools.hidden=!(studioRoom()||maxisRoom())||interiors.transitioning;
     studioSession.setMuted(weather.shared.state.muted);studioSession.update(dt);
     Object.assign(before,avatar.root.position);before.y+=avatar.bodyHeight/2-avatar.baseY;
-    wallets.releasePose();
-    if(!gate.isOpen&&!menuOpen()&&!interiors.transitioning){pilot.readInput(dt);steerWallet(dt);if(crew.player===avatar&&!interiors.transitioning)crew.update(dt,time);if(!interiors.active&&deepWaterReturn()){Object.assign(before,avatar.root.position);before.y+=avatar.bodyHeight/2-avatar.baseY;}pilot.update(dt);}
+    snacks?.releasePose();wallets.releasePose();
+    if(!gate.isOpen&&!menuOpen()&&!interiors.transitioning){if(!show?.ticket)pilot.readInput(dt);steerWallet(dt);if(crew.player===avatar&&!interiors.transitioning)crew.update(dt,time);if(!interiors.active&&deepWaterReturn()){Object.assign(before,avatar.root.position);before.y+=avatar.bodyHeight/2-avatar.baseY;}pilot.update(dt);}
     wallets.update(dt,time,walletSpace);showWalletLine();
     // A blast's flash leads the Chora's point lights for its moment (the lamp it displaces goes last); the store keeps
     // a slot for it after its own lamps.
@@ -635,25 +761,38 @@
     const farmer=farmerRoom();
     if(farmer){farmer.update(dt,time,avatar.root.position);farmerMenu.update();}
     const nearDoor=interiors.target(avatar.root.position),door=interiors.target(avatar.root.position,avatar.root.rotation.y);
+    program?.outside(!interiors.active&&!interiors.transitioning&&nearDoor?.id==="maxis-club");
     const nearbySeat=seatRoom()?seatNear():null,zone=menuZone();
-    const studioLabel=avatar.camp.seat?"Stand up":nearbySeat?"Sit":nearBlacklight()?(walletsRoom().blacklightMode?"Turn blacklights off":"Turn blacklights on"):!nearDoor&&zone?zone.label:null;
+    const studioLabel=crew.sleeping?"Wake up":avatar.camp.seat?"Stand up":snacks?.near()?(snacks.full?"Return popcorn":"Get popcorn"):nearbySeat?(nearbySeat===studioRoom()?.privateBed?"Rest on bed":nearbySeat.kind==="chair"&&studioRoom()?.privateSeats?.includes(nearbySeat)?"Sit at Yellow's desk":"Sit"):nearBlacklight()?(walletsRoom().blacklightMode?"Turn blacklights off":"Turn blacklights on"):!nearDoor&&zone?zone.label:null;
     const label=studioLabel||(door&&door===farmer?.portal?door.label:door?.parent?"Return to shop":nearTv()?"Open DSB TV":door?`${interiors.active?"Exit":"Enter"} ${door.label||door.building.name}`:"Dial Portara → Bifrost");
     if(context.textContent!==label){
       context.textContent=label;
       context.classList.toggle("farmer-entry",!interiors.active&&door?.id==="farmer-bills");
     }
+    context.classList.toggle("maxis-entry",!interiors.active&&door?.id==="maxis-club");
     context.classList.toggle("ink-context-browse",!!inkRoom()&&!!zone&&!nearbySeat&&!door);
     if(inkLayoutPending&&inkRoom()){inkLayoutPending=false;layoutInkBrowse();}
     sharePresence();footsteps.update(crew.player);
+    // Resolve Maxis impacts against this frame's remote poses before adding local recoil.
+    if(snacks&&!interiors.transitioning){
+      show?.update(dt,weather.shared.state.muted||BL.sound.muted);
+      snacks.update(dt);
+      const disabled=show?.policy.tomatoes===false;
+      if(aimButton.disabled!==disabled)aimButton.disabled=disabled;
+      const title=aimButton.disabled?"Tomatoes off":snacks.aiming?"Stop aiming":"Aim tomatoes";
+      if(aimButton.textContent!==title){aimButton.textContent=title;aimButton.setAttribute("aria-pressed",String(snacks.aiming));}
+    }
     if(crew.player===avatar&&!leaving&&!interiors.transitioning&&!gate.isOpen)BL.visitSpot.note("dsb",interiors.active?interiors.active.definition.id:"",avatar);
-    context.hidden=!!avatar.camp.seat||crew.player!==avatar||pilot.looking||interiors.transitioning||gate.isOpen||menuOpen()||(!studioLabel&&!nearTv()&&!door&&(interiors.active||!nearGate()));fx.update(dt);
+    context.hidden=!!avatar.camp.seat||!!show?.ticket||crew.player!==avatar||pilot.looking||interiors.transitioning||gate.isOpen||menuOpen()||(!studioLabel&&!nearTv()&&!door&&(interiors.active||!nearGate()));fx.update(dt);
   };
   const leave=()=>{
     world.pilot=pilot.player?pilot.player.traits.name:null;
+    BL.net.state.localOffset=null;
     unsubscribeAccount();unsubscribeAccount=null;BL.net.setBody(null);BL.net.setZone("scene-transition");
+    leaveSnacks();program?.dispose();program=null;aimButton=studioProgram=null;
     document.removeEventListener("focusin",sheetFocus);remotes.dispose();remotes=null;footsteps.dispose();footsteps=null;
     inkLayoutObserver.disconnect();inkLayoutObserver=null;window.removeEventListener("resize",requestInkLayout);
-    context.classList.remove("ink-context-browse");
+    context.classList.remove("ink-context-browse","maxis-entry");
     memeMenu.dispose();memeMenu=null;
     clearFarmer();farmerMenu.dispose();farmerMenu=null;context.classList.remove("farmer-entry");
     svrnMenu.dispose();svrnMenu=null;if(svrnPick){input.remove(svrnPick.screen);svrnPick=null;}
@@ -673,7 +812,7 @@
     navigationViews=interiorView=null;interiorFocused=false;scene.setInterior=scene.debug=scene.input=null;land=avatar=crew=pilot=gate=fx=hud=input=game=null;return {targets};
   };
   // ₿IFRÖST's deferred code (the poker room's, for its window) did not arrive: DSB Land stays, and its ways home work again.
-  Object.assign(scene,{enter,enterSteps,update,stay:()=>{leaving=false;},leave,onKey:e=>{if(farmerMenu?.isOpen){if(e.key==="Escape")farmerMenu.close();return true;}if(studioSession?.isOpen){if(e.key==="Escape")studioSession.close();return true;}if(entrance?.onKey(e))return true;if(rescue?.onKey(e))return true;if(walletsMenu?.isOpen){if(e.key==="Escape")walletsMenu.close();return true;}if(BL.controls.matches(e,"throwWallet")&&!e.repeat&&!e.metaKey&&!e.ctrlKey&&!e.altKey&&wallets.throwCarried()){e.preventDefault();return true;}if(svrnMenu?.isOpen){if(e.key==="Escape")svrnMenu.close();return true;}if(stackchainMenu?.isOpen){if(e.key==="Escape")stackchainMenu.close();return true;}if(memeMenu?.isOpen){if(e.key==="Escape")memeMenu.close();return true;}if(tv?.isOpen){if(e.key==="Escape")tv.close();return true;}if(bigMenu?.isOpen){if(e.key==="Escape")bigMenu.close();return true;}if(inkMenu?.isOpen){if(e.key==="Escape")inkMenu.close();return true;}if(shopMenu?.isOpen){if(e.key==="Escape")shopMenu.close();return true;}if(e.key==="0"&&!e.repeat&&!e.metaKey&&!e.ctrlKey&&!e.altKey&&!leaving&&!gate.isOpen&&!interiors.transitioning)return pilot.resetCamera();if(BL.controls.matches(e, "view")&&!e.repeat&&!e.metaKey&&!e.ctrlKey&&!e.altKey&&modeAction("mode-toggle")){e.preventDefault();return true;}if(BL.controls.matches(e,"tomato")&&seatRoom()){crew.throwTomato();return true;}if(tv?.isOpen){if(e.key==="Escape")tv.close();return true;}if(e.key.toLowerCase()==="m"){mute();return true;}if(BL.controls.matches(e, "jetpack")&&!e.repeat)return toggleJetpack();if(e.key==="Escape"&&!gate.isOpen)return escapeView();return !leaving&&!gate.isOpen&&!interiors.transitioning&&BL.crew.signatureKeyDown(e,crew);},overlay:dt=>{const dpr=Math.min(devicePixelRatio||1,2),w=Math.round(overlayCanvas.clientWidth*dpr),h=Math.round(overlayCanvas.clientHeight*dpr);if(overlayCanvas.width!==w||overlayCanvas.height!==h){overlayCanvas.width=w;overlayCanvas.height=h;}overlayCanvas.getContext("2d").setTransform(dpr,0,0,dpr,0,0);fx.drawOverlay(dt,drawExtra);},stats:()=>({targets:input.targetCount,tweens:0,...remotes.stats(),...rescue.stats(),...wallets.stats()}),liveGeometry:set=>{remotes.liveGeometry(set);if(avatar)set.add(avatar.headOpen).add(avatar.headClosed);},onDonation:(donation,counted=null)=>{game.recordDonation(donation,counted&&counted.exact);world.level=Math.min(BL.pile.MAX_BANANAS,world.level+(counted?counted.exact:BL.game.bananasFor(donation.sats)));},onLootCleared:()=>{}});
+  Object.assign(scene,{enter,enterSteps,update,stay:()=>{leaving=false;},leave,onKey:e=>{if(show?.open){if(e.key==="Escape")show.close();return true;}if(farmerMenu?.isOpen){if(e.key==="Escape")farmerMenu.close();return true;}if(studioSession?.isOpen){if(e.key==="Escape")studioSession.close();return true;}if(entrance?.onKey(e))return true;if(rescue?.onKey(e))return true;if(walletsMenu?.isOpen){if(e.key==="Escape")walletsMenu.close();return true;}if(BL.controls.matches(e,"throwWallet")&&!e.repeat&&!e.metaKey&&!e.ctrlKey&&!e.altKey&&wallets.throwCarried()){e.preventDefault();return true;}if(svrnMenu?.isOpen){if(e.key==="Escape")svrnMenu.close();return true;}if(stackchainMenu?.isOpen){if(e.key==="Escape")stackchainMenu.close();return true;}if(memeMenu?.isOpen){if(e.key==="Escape")memeMenu.close();return true;}if(tv?.isOpen){if(e.key==="Escape")tv.close();return true;}if(bigMenu?.isOpen){if(e.key==="Escape")bigMenu.close();return true;}if(inkMenu?.isOpen){if(e.key==="Escape")inkMenu.close();return true;}if(shopMenu?.isOpen){if(e.key==="Escape")shopMenu.close();return true;}if(e.key==="0"&&!e.repeat&&!e.metaKey&&!e.ctrlKey&&!e.altKey&&!leaving&&!gate.isOpen&&!interiors.transitioning)return pilot.resetCamera();if(BL.controls.matches(e, "view")&&!e.repeat&&!e.metaKey&&!e.ctrlKey&&!e.altKey&&modeAction("mode-toggle")){e.preventDefault();return true;}if(BL.controls.matches(e,"tomato")&&seatRoom()){throwTomato();return true;}if(tv?.isOpen){if(e.key==="Escape")tv.close();return true;}if(e.key.toLowerCase()==="m"){mute();return true;}if(BL.controls.matches(e, "jetpack")&&!e.repeat)return toggleJetpack();if(e.key==="Escape"&&!gate.isOpen)return escapeView();return !leaving&&!gate.isOpen&&!interiors.transitioning&&BL.crew.signatureKeyDown(e,crew);},overlay:dt=>{const dpr=Math.min(devicePixelRatio||1,2),w=Math.round(overlayCanvas.clientWidth*dpr),h=Math.round(overlayCanvas.clientHeight*dpr);if(overlayCanvas.width!==w||overlayCanvas.height!==h){overlayCanvas.width=w;overlayCanvas.height=h;}overlayCanvas.getContext("2d").setTransform(dpr,0,0,dpr,0,0);fx.drawOverlay(dt,drawExtra);},stats:()=>({targets:input.targetCount,tweens:0,...remotes.stats(),...rescue.stats(),...wallets.stats()}),liveGeometry:set=>{remotes.liveGeometry(set);if(avatar)set.add(avatar.headOpen).add(avatar.headClosed);},onDonation:(donation,counted=null)=>{game.recordDonation(donation,counted&&counted.exact);world.level=Math.min(BL.pile.MAX_BANANAS,world.level+(counted?counted.exact:BL.game.bananasFor(donation.sats)));},onLootCleared:()=>{}});
   // The menu's Leave (game-menu.js): the HUD's own `leave`, named for where it goes.
   scene.wayOut=()=>null;
   scene.controlsHelp = touch => {
@@ -707,15 +846,7 @@
     ready: () => !!crew?.player && !interiors.active && !interiors.transitioning && !held && !leaving && !!collision,
     ground: (x,z) => land.heightAt(x,z),
     // Interiors are separate from the exterior and gated by ready(). Only the scene edge limits flight here.
-    clear: (a,b) => Math.hypot(b.x,b.z) < 124,
-    surface: (x,y,z) => !collision.solids.clearAt(x,y-.04,z,.065,.08),
-    tree: (x,y,z) => {
-      for(let i=0;i<nature.placements.length;i++){
-        const t=nature.placements[i];
-        if((t.kind==="olive"||t.kind==="cypress") && y>t.y && y<t.y+1.4*t.scale && Math.hypot(x-t.x,z-t.z)<.5*t.scale)return true;
-      }
-      return false;
-    }
+    clear: (a,b) => Math.hypot(b.x,b.z) < 124
   };
   scene.controlsHelpHold = on => { if (on) { walletWalk.on = false; crew.steer(0, 0, 0, 0, 0); } pilot.controls.reset(); pilot.setMenuOpen(on, false); };
   Object.defineProperty(scene,"navigationReady",{get:()=>!leaving&&!gate?.isOpen&&!interiors?.transitioning&&!menuOpen()&&(!entrance||entrance.phase==="done")});

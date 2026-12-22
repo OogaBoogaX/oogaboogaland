@@ -3,6 +3,7 @@
 // finds a file gone and a failed build leaves the last good site in place. Everything outside `/src/` uses the Worker’s shared assets, so
 // /rally answers from rally.html and an unknown path from 404.html; `/src/` is the unbundled source tree,
 // which gives DevTools real file names while the same flags apply to both.
+import { maxisRoom } from "./maxis-room.mjs";
 import { previewResponse } from "./preview-response.mjs";
 import { spawn } from "node:child_process";
 import { existsSync, readFileSync, renameSync, rmSync, statSync, watch } from "node:fs";
@@ -148,6 +149,7 @@ async function lectureAudio(req, res, file, folder = "lectures", at = "lectures"
   }
 }
 
+const screening = process.argv.includes("--maxis") && host === "127.0.0.1" ? maxisRoom() : null;
 const server = createServer((req, res) => {
   // A malformed escape such as `/src/%` throws here; that is the request's fault, not the server's.
   let pathname;
@@ -155,6 +157,12 @@ const server = createServer((req, res) => {
     pathname = decodeURIComponent(new URL(req.url, "http://localhost").pathname);
   } catch {
     return send(res, 400, "bad request");
+  }
+  if (screening && pathname === "/__maxis") return void screening.serve(req, res);
+  if (screening && pathname === "/__maxis/capture.js") return serveFile(req, res, join(root, "scripts/maxis-capture.js"));
+  if (screening && pathname === "/maxis") {
+    res.writeHead(302, { Location: "/?debug=1&net=0&nosim=1&chain=0&pos=0&scene=dsb&interior=maxis-club&screening=1&view=maxis-ticket" });
+    return res.end();
   }
   if (pathname === "/api/repo-totems" || /^\/api\/totems\/[0-3]$/.test(pathname)) return void totemFeed(req, res, pathname);
   const lecture = lectureFile.exec(pathname);

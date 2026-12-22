@@ -1759,7 +1759,7 @@
       targets.push(n);
     }));
     // The rooms' door keypads (`hangar-keypad.js`), dimmed with the glass; the Ooga stands still while one is open, and
-    // Tess, if she is coming over or offering, goes back to work.
+    // Tess, if her pop-up is on and she is coming over or offering, goes back to work.
     const pads = [{ ...HM.controlRoom().keypad, name: "Control room" }, ...HM.sideRooms().map((r, i) => ({ ...r.keypad, name: `Crew room ${i + 1}` })),
       { ...HM.commandRoom().keypad, name: "Command & Observation", bias: DETAIL_BIAS - 0.2 }];
     scene.keypad = BL.hangarKeypad.create({ audio, hud, pads, hold: (on) => {
@@ -1778,9 +1778,9 @@
     input.add(scene.terminals.projector, { kind: "projector", preset: null }, { radius: 1.2 });
     input.add(scene.terminals.screen, { kind: "screen", preset: null }, { radius: 4.5 });
     targets.push(scene.terminals.projector, scene.terminals.screen);
-    // Tess, the Factory's guide, helping out in here (`hangar-guide.js`): she greets whoever walks in once a page and
-    // shows them round, answers questions about the Jet, and flies to distract Kortik's Sis while she smashes it. Her
-    // beam finds Sis wherever she is (`sisHead`), and the projector and its screen.
+    // Tess, the Factory's guide, helping out in here (`hangar-guide.js`): she flies her round of its work spots
+    // and goes to distract Kortik's Sis while she smashes the Jet. With her pop-up on she also greets, shows visitors
+    // round and answers questions, her beam finding Sis wherever she is (`sisHead`), and the projector and its screen.
     scene.sisHead = { x: 0, y: 0, z: 0 };
     scene.guide = BL.hangarGuide.create({
       parent: root, input, fx, camera, pilot, visitor: () => people && people.player, world, hud, coarse: COARSE, landing: true,

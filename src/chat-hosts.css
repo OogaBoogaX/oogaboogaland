@@ -280,7 +280,7 @@
 :is(.oc, [data-panel="cloud"]) :is(.hc-pop-head, .hc-invite strong) { font: 700 15px/1.3 var(--ui-font); }
 :is(.oc, [data-panel="cloud"]) .hc-invite strong { color: var(--ui-gold); }
 :is(.oc, [data-panel="cloud"]) .hc-open-switch { min-height: 40px; font-size: 13px; }
-:is(.oc, [data-panel="cloud"]) .hc-open-switch input { flex: none; width: 20px; height: 20px; accent-color: var(--ui-gold); }
+:is(.oc, [data-panel="cloud"]) .hc-open-switch input { flex: none; width: 20px; height: 20px; accent-color: var(--ui-on); }
 :is(.oc, [data-panel="cloud"]) .hc-pop-close, :is(.oc, [data-panel="cloud"]) .hc-pop .hc-queue-row .foot-button.hc-round { width: 40px; height: 40px; }
 :is(.oc, [data-panel="cloud"]) .hc-pop .hc-queue-row .foot-button.hc-allow { min-height: 40px; font: 700 13px var(--ui-font); text-transform: none; letter-spacing: normal; }
 :is(.oc, [data-panel="cloud"]) :is(.hc-invite, .hc-alone) .foot-button, :is(.oc, [data-panel="cloud"]) .hc-pop-slab > .foot-button {
@@ -356,7 +356,7 @@ body[data-ui="next"] .hc-transfer { max-height: calc(100dvh - 92px - var(--safe-
   border-radius: var(--ui-r-btn); min-height: 44px; padding: 0 14px;
   font: 700 13px var(--ui-font); letter-spacing: normal; text-transform: none;
 }
-:is(.oc .oc-chat, #cloud-panel) :is(.foot-button, .hc-chat-row, .hc-leave):focus-visible { outline: 2px solid var(--ui-gold-bright); outline-offset: 2px; }
+:is(.oc .oc-chat, #cloud-panel) :is(.foot-button, .hc-chat-row, .hc-leave):focus-visible { outline: 2px solid var(--ui-highlight, var(--ui-gold-bright)); outline-offset: 2px; }
 :where(.oc, #cloud-panel) .hc-chats-status { margin: 0; font-size: 14px; color: var(--ui-muted); }
 :where(.oc, #cloud-panel) .hc-chats-list:empty { display: none; }
 :where(.oc, #cloud-panel) .hc-chats-list { gap: 10px; grid-template-columns: minmax(0, 1fr); }
@@ -365,12 +365,12 @@ body[data-ui="next"] .hc-transfer { max-height: calc(100dvh - 92px - var(--safe-
   border-radius: var(--ui-r); background: var(--ui-face);
 }
 :where(.oc, #cloud-panel) .hc-chat-here { background: #b18aff17; }
-:where(.oc, #cloud-panel) .hc-chat-row:hover { background: var(--ui-face-hover); border-color: var(--ui-gold); }
+:where(.oc, #cloud-panel) .hc-chat-row:hover { background: var(--ui-face-hover); border-color: var(--ui-highlight, var(--ui-gold)); }
 :where(.oc, #cloud-panel) .hc-chat-row > .cloud-portrait { width: 100%; height: auto; aspect-ratio: 1; image-rendering: pixelated; }
 :where(.oc, #cloud-panel) .hc-chat-row-title { font-size: 17px; letter-spacing: -0.02em; }
 :where(.oc, #cloud-panel) .hc-chat-row :is(.hc-chat-row-count, .hc-chat-row-host) { grid-column: 2; overflow-wrap: anywhere; font-size: 13px; }
 :where(.oc, #cloud-panel) .hc-chat-row-count { white-space: normal; }
-:where(.oc, #cloud-panel) .hc-chat-row-count::before { content: ""; display: inline-block; width: 7px; height: 7px; margin-right: 7px; border-radius: 50%; background: var(--ui-on); vertical-align: 1px; }
+:where(.oc, #cloud-panel) .hc-chat-row-count::before { content: ""; display: inline-block; width: 7px; height: 7px; margin-right: 7px; border-radius: 50%; background: #4fd08f; vertical-align: 1px; }
 :where(.oc, #cloud-panel) .hc-chat-row .panel-chip { color: var(--ui-gold-bright); border-color: #dfbe7740; background: #dfbe7712; font: 700 10px/16px var(--ui-font); }
 :where(.oc, #cloud-panel) .hc-chat-row::after {
   content: ""; grid-column: 3; grid-row: 2 / 4; place-self: center end; margin-right: 5px;
@@ -400,7 +400,7 @@ body[data-ui="next"] :is(#cloud-panel, #chat-panel).panel { background: #101411f
   font: 650 13px var(--ui-font);
 }
 .cloud-views button:hover { background: var(--ui-face-hover); color: var(--ui-text); }
-.cloud-views button[aria-pressed="true"] { background: #dfbe7725; color: var(--ui-gold-bright); }
+.cloud-views button[aria-pressed="true"] { background: var(--ui-on-face); box-shadow: var(--ui-on-ring); color: var(--ui-on-text); }
 #cloud-panel.cloud-reading > :is(#cloud-roster, .hc-alone) { display: none; }
 #cloud-panel[data-space="on"] [data-self="true"] .cloud-name { color: var(--ui-gold-bright); }
 #cloud-panel[data-space="on"] [data-self="true"] .cloud-role::after { content: "· You"; color: var(--ui-gold); }
@@ -447,7 +447,7 @@ body[data-ui="next"] :is(#cloud-panel, #chat-panel).panel { background: #101411f
   width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round;
 }
 #account .cloud-foot .oc-reaction-toggle[aria-expanded="true"], #cloud-messages .commons-emoji[aria-expanded="true"] {
-  color: #6fe0a4; border-color: currentColor; background: #2e7d5b4d;
+  color: var(--ui-on-text); border-color: var(--ui-on); background: var(--ui-on-face);
 }
 #account .reactions:not([hidden]) { display: contents; }
 #account[data-chat="true"] #cloud-reactions,
@@ -508,7 +508,7 @@ body[data-ui="next"] :is(#cloud-panel, #chat-panel).panel { background: #101411f
   :is(#chat-panel, #cloud-messages) > .chat-form input:placeholder-shown { padding-inline: 6px; }
   :is(#chat-panel, #cloud-messages) > .chat-form input:placeholder-shown + .chat-left { display: none; }
 }
-:is(#chat-panel, #cloud-messages) > .chat-form input:focus { border-color: var(--ui-gold); }
+:is(#chat-panel, #cloud-messages) > .chat-form input:focus { border-color: var(--ui-highlight, var(--ui-gold-bright)); }
 :is(#chat-panel, #cloud-messages) > .chat-form .chat-send {
   min-height: 44px; font: 650 13px var(--ui-font); border-radius: var(--ui-r-btn); letter-spacing: normal;
   text-transform: none; text-shadow: none; box-shadow: none; background: var(--ui-gold); color: var(--ui-gold-ink);
@@ -540,51 +540,63 @@ body[data-ui="next"] :is(#cloud-panel, #chat-panel).panel { background: #101411f
   }
 }
 
-/* A stable viewing area as the publisher turns a phone. The source retains its own framing. */
-.hc-gameplay { display: grid; flex: 0 0 auto; gap: 6px; margin: 6px 12px; min-width: 0; }
+/* Gameplay is one frame: the picture, then one row of controls. The viewing area keeps its size while the host drops, pauses
+   or turns a phone; words stand where the picture was. The source retains its own framing. */
+.hc-gameplay { flex: 0 0 auto; margin: 8px 12px; min-width: 0; }
 .hc-gameplay [hidden], .hc-gameplay[hidden], .panel[data-space="list"] .hc-gameplay { display: none; }
-.hc-live-controls { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; }
-.hc-live-controls .foot-button { min-height: 44px; margin: 0; }
-/* A game-sound tile shares the stage portrait size but has no participant, mic or moderation menu. */
-.hc-gameplay:has(.hc-sound:not([hidden])) { grid-template-columns: minmax(0, 1fr) auto; align-items: center; }
-.hc-gameplay .hc-screen { grid-column: 1 / -1; }
-.hc-sound {
-  --face: 40px; grid-column: 2; grid-row: 2 / 4; display: grid; justify-items: center; gap: 3px;
-  min-width: 82px; padding: 6px; color: var(--paper); cursor: pointer; font: 600 11px var(--ui-font);
+.hc-gameplay:has(.hc-screen:not([hidden])) { overflow: hidden; border-radius: 10px; background: var(--ui-face, #242628); }
+.hc-live-controls { display: flex; align-items: center; gap: 4px; min-height: 44px; }
+.hc-screen:not([hidden]) + .hc-live-controls { padding: 0 4px 0 12px; }
+.hc-live-controls .help { display: flex; flex: 1 1 0; align-items: center; gap: 8px; min-width: 0; }
+.hc-live-controls .help::before { content: ""; flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--accent, #d8892b); }
+.hc-gameplay[data-live="true"] .help::before { background: #4fd08f; }
+.hc-live-controls .foot-button { flex: none; min-height: 40px; margin: 0; }
+.hc-tool {
+  display: grid; place-items: center; flex: none; width: 40px; height: 44px; padding: 0; color: var(--paper); cursor: pointer;
   background: transparent; border: 0; border-radius: var(--ui-r-btn);
 }
-.hc-sound .cloud-portrait { margin-bottom: 3px; }
-.hc-sound[aria-pressed="true"] .cloud-portrait { box-shadow: 0 0 0 2px var(--lagoon, #5cbab6); }
-.hc-sound[aria-pressed="false"] .cloud-portrait { filter: grayscale(1); }
-.hc-sound:disabled { cursor: default; }
+.hc-tool:hover:enabled { background: rgba(243, 239, 228, 0.1); }
+.hc-tool:disabled { cursor: default; opacity: 0.4; }
+.hc-tool svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.hc-sound[aria-pressed="true"] svg + svg, .hc-sound[aria-pressed="false"] svg:first-child { display: none; }
 .hc-gameplay .foot-primary:disabled { background: var(--stone-dk, #222); color: var(--paper, #fff); opacity: 0.7; }
-.hc-gameplay:has(.hc-sound:not([hidden])) > :is(.help, .hc-live-controls) { grid-column: 1; }
-.hc-gameplay:has(.hc-screen[hidden]) .hc-sound { grid-row: 1 / 3; }
-.hc-sound-level { width: min(108px, 30%); min-height: 44px; accent-color: var(--lagoon, #5cbab6); }
-.hc-screen { display: grid; width: 100%; height: min(28dvh, 260px); background: #080d10; border-radius: 10px; overflow: hidden; }
+.hc-sound-level { flex: 0 1 84px; width: 84px; min-width: 48px; min-height: 44px; margin: 0; accent-color: var(--ui-on); }
+.hc-screen { position: relative; width: 100%; height: min(28dvh, 260px); background: #080d10; overflow: hidden; }
+.hc-screen:fullscreen { height: 100%; }
+.hc-screen-note {
+  position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; padding: 12px;
+  text-align: center; background: #080d10;
+}
+.hc-screen-note p { max-width: 32ch; margin: 0; font: 500 13px/1.4 var(--ui-font); color: rgba(243, 239, 228, 0.78); text-wrap: balance; }
+.hc-screen-note .foot-button { flex: none; min-height: 40px; margin: 0; }
 .hc-picture { display: block; width: 100%; height: 100%; min-height: 0; min-width: 0; object-fit: contain; background: #080d10; }
 @media (max-height: 520px) {
   .hc-gameplay { max-height: 38dvh; overflow: auto; }
   .hc-screen { height: 22dvh; }
 }
 .hc-start-label[hidden] { display: none; }
-:is(.oc, #cloud-panel) .hc-live-controls .foot-button {
+:is(.oc, #cloud-panel) .hc-gameplay .foot-button {
   border-radius: var(--ui-r-btn); font: 650 13px var(--ui-font); text-transform: none; letter-spacing: normal; padding: 0 10px;
 }
 :is(.hc-transfer, .hc-start-go) .foot-primary:enabled:not(.hc-danger),
 :is(.oc, #account) .cloud-foot .hc-ask:enabled,
-:is(.oc, #cloud-panel) :is(.hc-start-go, .hc-chats-head, .hc-live-controls, .hc-invite, .hc-alone, .hc-pop) .foot-primary:enabled:not(.hc-danger) {
+:is(.oc, #cloud-panel) :is(.hc-start-go, .hc-chats-head, .hc-invite, .hc-alone, .hc-pop) .foot-primary:enabled:not(.hc-danger) {
   background: linear-gradient(var(--action-top, #e2a04a), var(--action-bottom, #d8892b));
   color: var(--accent-ink, #23180b); border-color: transparent; text-shadow: none; box-shadow: none;
 }
+/* Watch gameplay stays quiet: asking to speak is the room's one amber action. */
+:is(.oc, #cloud-panel) .hc-live-controls .foot-primary:enabled {
+  border: 1px solid #dfbe7759; background: #dfbe771f; color: var(--ui-gold-bright, #f0d79a); text-shadow: none; box-shadow: none;
+}
+:is(.oc, #cloud-panel) .hc-live-controls .foot-primary:enabled:hover { background: #dfbe7733; }
 :is(.oc-chat, #cloud-panel, .hc-transfer, .hc-preview) :is(.foot-button, .hc-zone-card):focus-visible {
   outline: 2px solid var(--accent, #d8892b); outline-offset: 2px;
 }
 .hc-gameplay .help { font: 500 13px var(--ui-font); margin: 0; }
 /* The composer, stage and moderation actions must remain reachable even in a short floating panel. */
 :is(#cloud-panel, .oc-chat)[data-space="on"]:has(.hc-gameplay:not([hidden])) { overflow-y: auto; }
-#cloud-panel:has(.hc-picture) .panel-foot { position: sticky; bottom: 0; z-index: 1; background: var(--ui-surface, #131412); }
-.hc-gameplay .hc-sound:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+#cloud-panel:has(.hc-screen:not([hidden])) .panel-foot { position: sticky; bottom: 0; z-index: 1; background: var(--ui-surface, #131412); }
+.hc-tool:focus-visible { outline: 2px solid var(--accent); outline-offset: -3px; }
 /* An open picture needs more than the default thumb drawer. Restore its saved size on close. */
 @media (pointer: coarse) and (max-width: 720px), (pointer: coarse) and (max-height: 500px) {
   .sheet[data-open="true"][data-dock="bottom"]:has(#cloud-panel:not([hidden])[data-space="on"] .hc-gameplay:not([hidden])) {
@@ -594,13 +606,6 @@ body[data-ui="next"] :is(#cloud-panel, #chat-panel).panel { background: #101411f
   body[data-thumbs]:has(.sheet[data-open="true"][data-dock="bottom"]:not([hidden]) #cloud-panel:not([hidden])[data-space="on"] .hc-gameplay:not([hidden]))
     :is(#act, #attack-hud, .joysticks) { visibility: hidden; }
   .hc-gameplay .hc-screen { height: min(22dvh, 205px); }
-}
-@media (pointer: coarse) and (max-height: 500px) {
-  .hc-gameplay:has(.hc-picture):has(.hc-sound:not([hidden])) { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto; }
-  .hc-gameplay:has(.hc-picture):has(.hc-sound:not([hidden])) .hc-screen { grid-column: 1; }
-  .hc-gameplay:has(.hc-picture):has(.hc-sound:not([hidden])) > :is(.help, .hc-live-controls) { grid-column: 2; }
-  .hc-gameplay:has(.hc-picture):has(.hc-sound:not([hidden])) .hc-sound { grid-column: 3; grid-row: 1 / 3; }
-  .hc-gameplay .hc-screen { grid-row: span 2; height: 35dvh; }
 }
 .oc-chat .hc-open-island { flex: none; min-height: 44px; margin: 4px 12px; border-radius: var(--ui-r-btn); font: 650 13px var(--ui-font); text-transform: none; }
 .oc-chat .hc-open-island[hidden] { display: none; }
@@ -628,10 +633,11 @@ body[data-ui="next"] :is(#cloud-panel, #chat-panel).panel { background: #101411f
 .bc-pad { bottom: max(74px,calc(env(safe-area-inset-bottom) + 66px)); touch-action: none; user-select: none; }
 .bc-select { background: var(--stone); color: var(--paper); font: inherit; border: 1px solid var(--stone-dk); border-radius: 6px; padding: 6px; }
 .bc-editor :is(button,select) { min-height: 40px; min-width: 42px; font-size: 12px; }
-.bc-fit .bc-pad, .bc-editor button[hidden], .bc-menu[hidden], .bc-guide[hidden] { display: none; }
+.bc-fit .bc-pad, :is(.bc-editor, .bc-menu) button[hidden], .bc-menu[hidden], .bc-guide[hidden] { display: none; }
 .bc-pad button:active, .bc-editor button[aria-pressed=true] { color: #142320; background: #87e5db; }
 .bc-menu { display: flex; gap: 5px; flex-wrap: wrap; align-items: center; }
-.bc-menu .foot-button { flex: 1 1 auto; min-height: 36px; }
+.bc-menu .foot-button { flex: none; min-height: 40px; margin: 0; }
+.bc-menu .bc-label { flex: 1 1 auto; font: 500 13px var(--ui-font); color: rgba(243, 239, 228, 0.78); }
 @media (max-width: 720px) {
   .bc-pad { bottom: calc(121px + env(safe-area-inset-bottom)); display: grid; grid-template-columns: repeat(4,1fr); }
   .bc-editor :is(button,select) { padding: 5px; min-height: 42px; font-size: 11px; }
@@ -663,7 +669,7 @@ body[data-ui="next"] :is(#cloud-panel, #chat-panel).panel { background: #101411f
 }
 .hc-lob-icon { font: 23px/1 system-ui; }
 .hc-lob-button:hover:enabled { background: #ffdc9a; }
-.hc-lob-button:focus-visible, .hc-throw-count:focus-visible { outline: 2px solid var(--ui-gold-bright); outline-offset: 2px; }
+.hc-lob-button:focus-visible, .hc-throw-count:focus-visible { outline: 2px solid var(--ui-highlight, var(--ui-gold-bright)); outline-offset: 2px; }
 .hc-lob-button:disabled { background: #362e23; color: #f6d99e; cursor: default; }
 .hc-lob-bar { position: absolute; inset: auto 0 0; height: 3px; transform-origin: left; background: #efbf64; }
 .hc-lob-hint, .hc-throw-help { margin: 0; font: 500 12px/1.45 var(--ui-font); color: #c9cbc7; }
@@ -671,7 +677,7 @@ body[data-ui="next"] :is(#cloud-panel, #chat-panel).panel { background: #101411f
 .hc-throw-settings { width: 100%; padding: 5px 0 10px; }
 .hc-throw-toggle, .hc-throw-threshold { display: flex; gap: 10px; align-items: center; min-height: 44px; color: var(--paper); font: 600 14px var(--ui-font); }
 .hc-throw-toggle { cursor: pointer; }
-.hc-throw-toggle input { margin: 0; width: 21px; height: 21px; accent-color: var(--ui-gold); }
+.hc-throw-toggle input { margin: 0; width: 21px; height: 21px; accent-color: var(--ui-on); }
 .hc-throw-count { margin-left: auto; min-width: 88px; height: 44px; border-radius: 10px; border: 1px solid #ffffff30; color: var(--ui-gold-bright); background: #262927; font: inherit; padding: 0 10px; }
 .hc-throw-count:disabled { opacity: .5; }
 .hc-flights, .hc-throw-banner { position: fixed; z-index: 970; pointer-events: none; }

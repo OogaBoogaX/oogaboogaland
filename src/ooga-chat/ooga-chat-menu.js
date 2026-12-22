@@ -261,10 +261,9 @@
       if (room !== activeRoom) {
         const leaving = activeRoom && !room;
         activeRoom = room;
-        if (room) {
-          pinned = true;
-          if (!split) shell.select("commons");
-        } else if (leaving) shell.select("chat");
+        // A room opens on its stage at every width: who is speaking first, its messages one press away.
+        if (room) pinned = true;
+        if (room || leaving) shell.select("chat");
         const title = room ? "Messages" : "The Commons";
         commons.lastElementChild.textContent = title;
         for (const button of [commons, messagesTab]) {
@@ -319,6 +318,8 @@
       note("island", "Ooga Booga Land, in a new tab");
       const way = state.device?.install;
       set(rows.install, "hidden", !way);
+      // The rail and the bar already hold these on desktop, which leaves the menu the account and the install offer.
+      for (const name of ["feed", "commons", "mic", "sound", "island"]) set(rows[name], "hidden", !rail.hidden);
       note("install", way === "ios" ? "How to add it to your Home Screen" : "Keep it on your home screen");
       set(whoLabel, "textContent", session ? "Signed in as" : "Not signed in");
       set(who, "textContent", session ? session.identity.display : "");

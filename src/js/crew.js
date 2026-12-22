@@ -4130,15 +4130,20 @@
     const renewed = new Set();
     const stopRenewing = BL.characterLive ? BL.characterLive.subscribe((handle) => renewed.add(handle.toLowerCase())) : null;
     const renewNamed = () => {
-      for (const name of renewed) for (const cave of members) {
-        // A stand-in has nothing of the old build to renew.
-        if (cave.standIn || cave.traits.name.toLowerCase() !== name) continue;
-        BL.equipment?.clear(cave);
-        BL.characterLive.refresh(cave);
-        if (BL.characterLive.outdated(cave)) renewBody(cave);
-        if (ctx.fx) BL.characterLive.sparkle(ctx.fx, cave);
+      for (const name of renewed) {
+        for (const cave of members) {
+          // A stand-in has nothing of the old build to renew.
+          if (cave.standIn || cave.traits.name.toLowerCase() !== name) continue;
+          const current = BL.characters.get(name);
+          if ((current?.baked || null) === (cave.traits.baked || null) && !BL.characterLive.outdated(cave)) continue;
+          if (BL.characterLoads.full()) return; // leave this and later names for the next frame
+          BL.equipment?.clear(cave);
+          BL.characterLive.refresh(cave, true);
+          if (BL.characterLive.outdated(cave)) renewBody(cave);
+          if (ctx.fx) BL.characterLive.sparkle(ctx.fx, cave);
+        }
+        renewed.delete(name);
       }
-      renewed.clear();
     };
     contributors.roster.forEach((contributor, i) => {
       if (ctx.playerName ? contributor.name !== ctx.playerName : !contributors.activeRoster.includes(contributor)) return;

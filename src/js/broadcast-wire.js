@@ -1,5 +1,5 @@
-// Cosmetic pose only. Centimetres, centiradians, mount and length. Manual
-// Flight adds six signed stick percentages and planted body yaw/head pitch.
+// Cosmetic pose only. Centimetres, centiradians, mount and length. Flying
+// the drone adds six signed stick percentages and planted body yaw/head pitch.
 (() => {
   "use strict";
   const BL = globalThis.BL ||= {};

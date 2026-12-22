@@ -4080,30 +4080,42 @@ void main() {
     // `indices` the part is drawn through them, and its `count` and every range drawn from it count indices.
     const makePart = (data, stride, layout, ibo, indices = null, page = null) => {
       const vao = gl.createVertexArray();
-      gl.bindVertexArray(vao);
-      const vbo = page ? page.vbo : gl.createBuffer(), firstIndex = page ? page.indices : 0;
-      gl.bindBuffer(gl.ARRAY_BUFFER, vbo);
-      if (page) {
-        if (!page.live) gl.bufferData(gl.ARRAY_BUFFER, PAGE_VERTICES * stride, gl.STATIC_DRAW);
-        gl.bufferSubData(gl.ARRAY_BUFFER, page.vertices * stride, data);
-      } else gl.bufferData(gl.ARRAY_BUFFER, data, gl.STATIC_DRAW);
-      for (const [loc, size, type, normalized, offset] of layout) {
-        gl.enableVertexAttribArray(loc);
-        gl.vertexAttribPointer(loc, size, type, normalized, stride, offset);
-      }
-      bindInstanceAttribs(ibo);
-      let ebo = null;
-      if (indices) {
-        ebo = page ? page.ebo : gl.createBuffer();
-        gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, ebo);
+      const firstIndex = page ? page.indices : 0;
+      let vbo = null, ebo = null;
+      try {
+        gl.bindVertexArray(vao);
+        vbo = page ? page.vbo : gl.createBuffer();
+        gl.bindBuffer(gl.ARRAY_BUFFER, vbo);
         if (page) {
-          if (!page.live) gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, PAGE_INDICES * 2, gl.STATIC_DRAW);
-          for (let i = 0; i < indices.length; i++) indices[i] += page.vertices;
-          gl.bufferSubData(gl.ELEMENT_ARRAY_BUFFER, firstIndex * 2, indices);
-          page.vertices += data.byteLength / stride;
-          page.indices += indices.length;
-          page.live++;
-        } else gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, indices, gl.STATIC_DRAW);
+          if (!page.live) gl.bufferData(gl.ARRAY_BUFFER, PAGE_VERTICES * stride, gl.STATIC_DRAW);
+          gl.bufferSubData(gl.ARRAY_BUFFER, page.vertices * stride, data);
+        } else gl.bufferData(gl.ARRAY_BUFFER, data, gl.STATIC_DRAW);
+        for (const [loc, size, type, normalized, offset] of layout) {
+          gl.enableVertexAttribArray(loc);
+          gl.vertexAttribPointer(loc, size, type, normalized, stride, offset);
+        }
+        bindInstanceAttribs(ibo);
+        if (indices) {
+          ebo = page ? page.ebo : gl.createBuffer();
+          gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, ebo);
+          if (page) {
+            if (!page.live) gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, PAGE_INDICES * 2, gl.STATIC_DRAW);
+            for (let i = 0; i < indices.length; i++) indices[i] += page.vertices;
+            gl.bufferSubData(gl.ELEMENT_ARRAY_BUFFER, firstIndex * 2, indices);
+            page.vertices += data.byteLength / stride;
+            page.indices += indices.length;
+            page.live++;
+          } else gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, indices, gl.STATIC_DRAW);
+        }
+      } catch (error) {
+        gl.bindVertexArray(null);
+        gl.deleteVertexArray(vao);
+        if (!page || !page.live) {
+          if (page) crowdPage = null;
+          gl.deleteBuffer(page ? page.vbo : vbo);
+          gl.deleteBuffer(page ? page.ebo : ebo);
+        }
+        throw error;
       }
       gl.bindVertexArray(null);
       return { vao, vbo, ebo, page, firstIndex, endVertex: page ? page.vertices : 0, index: indices ? (indices.BYTES_PER_ELEMENT === 2 ? gl.UNSIGNED_SHORT : gl.UNSIGNED_INT) : 0,
@@ -4628,7 +4640,14 @@ void main() {
       let rec = records.get(geometry);
       if (!rec) {
         const ibo = gl.createBuffer();
-        rec = { geometry, ibo, instanceBuffer: ibo, instanceFirst: 0, instanceChanged: 0, instanceCount: 0, streaming: false, streamFirst: 0, streamFrame: -1, streamSlots: 0, streamLayout: 0, capacity: 0, mesh: upload ? upload(ibo) : geometry.meshRig ? buildRigPart(geometry.meshRig, ibo) : buildMeshPart(geometry, ibo, false, cacheUploads?.()), line: buildLinePart(geometry, ibo), nodes: [], spheres: new Float64Array(4), count: 0, viewCount: 0, drawCount: 0, cameraHiddenCount: 0, floorHiddenCount: 0, offscreen: false, instanceClip: false, livingClear: false, trimShadow: false, lightMask: null, shadowMobile: false, active: false, data: null, batch: null, batchVersion: -1, lightVisible: true, mirrorVisible: true, living: false, imageTexture: null, rippleBodyTexture: null, rippleBodyState: null, rippleBodyVersion: -1, shadowChanged: 0, shadowSettle: SHADOW_SETTLE, shadowCount: -1, shadowClip: NaN, shadowStatic: false, shadowBake: -1 };
+        try {
+          rec = { geometry, ibo, instanceBuffer: ibo, instanceFirst: 0, instanceChanged: 0, instanceCount: 0, streaming: false, streamFirst: 0, streamFrame: -1, streamSlots: 0, streamLayout: 0, capacity: 0, mesh: upload ? upload(ibo) : geometry.meshRig ? buildRigPart(geometry.meshRig, ibo) : buildMeshPart(geometry, ibo, false, cacheUploads?.()), line: buildLinePart(geometry, ibo), nodes: [], spheres: new Float64Array(4), count: 0, viewCount: 0, drawCount: 0, cameraHiddenCount: 0, floorHiddenCount: 0, offscreen: false, instanceClip: false, livingClear: false, trimShadow: false, lightMask: null, shadowMobile: false, active: false, data: null, batch: null, batchVersion: -1, lightVisible: true, mirrorVisible: true, living: false, imageTexture: null, rippleBodyTexture: null, rippleBodyState: null, rippleBodyVersion: -1, shadowChanged: 0, shadowSettle: SHADOW_SETTLE, shadowCount: -1, shadowClip: NaN, shadowStatic: false, shadowBake: -1 };
+        } catch (error) {
+          gl.deleteBuffer(ibo);
+          if (!geometry.personalBody) throw error;
+          if (!lost && !gl.isContextLost()) BL.characterLive.failMesh(geometry.personalBody);
+          return null;
+        }
         records.set(geometry, rec);
       }
       return rec;
@@ -5040,7 +5059,9 @@ void main() {
         mirrorDebug.portal = mirror.portal;
         mirrorDebug.reveal = mirror.reveal;
       }
+      if (node.geometry.personalBody?.failed) return;
       const rec = recordFor(detailGeometry(node));
+      if (!rec) return;
       if (!collectingCapture && (node.mirror || node.mirrorPortal)) mirror.record = rec;
       if (!collectingCapture && node.geometry.reflector) {
         reflectorNodes.push(node);
@@ -8383,12 +8404,18 @@ void main() {
       if (!records.size) destroyInstanceStream();
     };
     const prepareGeometrySteps = function* (geometry, slice, crowd = crowdEnabled, restore = null) {
-      if (lost || !pollPrograms() || records.has(geometry)) return;
+      if (lost || !pollPrograms() || records.has(geometry) || geometry.personalBody?.failed) return;
       if (geometry.imageSurface?.accretion) accretionProgram(geometry.imageSurface);
       let upload = null;
-      if (restore) upload = yield* replaySteps(geometry, restore, slice);
-      if (!upload && slice && !geometry.dynamic && !geometry.meshRig && geometry.faces.length >= 1024) {
-        upload = yield* meshSteps(geometry, null, false, slice, cacheUploads?.());
+      try {
+        if (restore) upload = yield* replaySteps(geometry, restore, slice);
+        if (!upload && slice && !geometry.dynamic && !geometry.meshRig && geometry.faces.length >= 1024) {
+          upload = yield* meshSteps(geometry, null, false, slice, cacheUploads?.());
+        }
+      } catch (error) {
+        if (!geometry.personalBody) throw error;
+        if (!lost && !gl.isContextLost()) BL.characterLive.failMesh(geometry.personalBody);
+        return;
       }
       if (slice && (restore || upload)) {
         yield* BL.buildTasks.pause(slice);
@@ -8420,7 +8447,9 @@ void main() {
       // Owners of bounded, alternating meshes may prepare every variant before their first visible swap.
       prepareGeometry: (geometry, warmCanvas = false) => {
         if (lost || !pollPrograms()) return false;
+        if (geometry.personalBody?.failed) return false;
         const rec = recordFor(geometry), surface = geometry.imageSurface;
+        if (!rec) return false;
         if (warmCanvas === true && surface?.nadir) {
           reliefProgram();
           if (!rec.imageTexture && !rec.decoding) prepareSurvey(rec, surface);

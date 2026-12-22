@@ -32,9 +32,15 @@
     ["VACANT 20",26,60,4,4,4.5,true], ["VACANT 21",5,51,4,4,4,true]
   ];
   const closest = (line,x,z) => {
-    let d=Infinity, px=0,pz=0,y=0;
-    for(let i=1;i<line.length;i++) { const a=line[i-1],b=line[i],dx=b[0]-a[0],dz=b[1]-a[1],t=Math.max(0,Math.min(1,((x-a[0])*dx+(z-a[1])*dz)/(dx*dx+dz*dz))),qx=a[0]+dx*t,qz=a[1]+dz*t,dist=Math.hypot(x-qx,z-qz); if(dist<d){d=dist;px=qx;pz=qz;y=(a[2]||0)+((b[2]||0)-(a[2]||0))*t;} }
-    return {d,x:px,z:pz,y};
+    // Terrain painting asks this for every triangle. Measure only the winning segment in metres.
+    let best=Infinity,px=0,pz=0,y=0;
+    for(let i=1;i<line.length;i++){
+      const a=line[i-1],b=line[i],dx=b[0]-a[0],dz=b[1]-a[1];
+      const t=Math.max(0,Math.min(1,((x-a[0])*dx+(z-a[1])*dz)/(dx*dx+dz*dz)));
+      const qx=a[0]+dx*t,qz=a[1]+dz*t,ex=x-qx,ez=z-qz,d2=ex*ex+ez*ez;
+      if(d2<best){best=d2;px=qx;pz=qz;y=(a[2]||0)+((b[2]||0)-(a[2]||0))*t;}
+    }
+    return {d:Math.hypot(x-px,z-pz),x:px,z:pz,y};
   };
   const edge = [...coast,coast[0]];
   const inside = (x,z) => {let hit=false;for(let i=0,j=coast.length-1;i<coast.length;j=i++){const a=coast[i],b=coast[j];if((a[1]>z)!==(b[1]>z)&&x<(b[0]-a[0])*(z-a[1])/(b[1]-a[1])+a[0])hit=!hit;}return hit;};
@@ -47,6 +53,11 @@
     ["VACANT 29",2.5,-6,4.5,4.5,4,1],["VACANT 30",-4.8,-9.4,4.5,4.5,4,1],["VACANT 31",-10.1,-11.7,4.5,4,4,1],["VACANT 32",13,-12,4.5,4.5,4,1],["VACANT 33",5,-22,4.5,4.5,4,1]
   ];
   lanes.push(...HILL_LANES);
+  // Even at the widest noise offset the lane paint reaches only 1.75 + .35 metres.
+  const laneBounds=lanes.map(line=>{
+    const xs=line.map(p=>p[0]),zs=line.map(p=>p[1]);
+    return {line,left:Math.min(...xs)-2.1,right:Math.max(...xs)+2.1,back:Math.min(...zs)-2.1,front:Math.max(...zs)+2.1};
+  });
   // Every lot's centre and half-size, for the stone courts the terrain paints around them.
   const PLOTS=[...properties,...hillside].map(q=>[q[1],q[2],Math.max(q[3],q[4])/2]).concat([[-61,27,5.5],[-48,25,3.5],[-35,26,4],[-68,38,3]]);
   let cached;
@@ -140,7 +151,11 @@
         if(summit<11+n2*2)c=mix(c,MARBLE,.85);
         if(h>.7&&steep<.34){
           // Stone-paved courts round every lot, in place of lawn.
-          let near=Infinity;for(const q of PLOTS)near=Math.min(near,Math.hypot(x-q[0],z-q[1])-q[2]);
+          let near=15;
+          for(const q of PLOTS){
+            const dx=x-q[0],dz=z-q[1],reach=near+q[2];
+            if(Math.abs(dx)<reach&&Math.abs(dz)<reach)near=Math.min(near,Math.hypot(dx,dz)-q[2]);
+          }
           // A greener belt where the town's water runs off, then the courts themselves.
           if(near<15&&soil)c=mix(c,GREEN,(1-near/15)*.55+.05);
           if(near<4.6+(n2-.5)*3.2){const tile=hash(Math.floor(x/1.5)*7.1+3,Math.floor(z/1.5)*3.3+1);c=mix(c,tile>.55?[208,197,178]:tile>.2?[194,183,164]:[181,170,152],near<3.2?.92:.55);}
@@ -148,7 +163,8 @@
         if(h>0){
           const t=closest(trail,x,z).d+(n2-.5)*1.3;
           if(t<2.5)c=mix(c,EARTH,t<1.9?.92:.5);
-          let lane=Infinity;for(const l of lanes)lane=Math.min(lane,closest(l,x,z).d);
+          let lane=Infinity;
+          for(const b of laneBounds)if(x>=b.left&&x<=b.right&&z>=b.back&&z<=b.front)lane=Math.min(lane,closest(b.line,x,z).d);
           if(lane+(n2-.5)*.7<1.75)c=mix(c,FLAG,lane<1.25?.95:.55);
           const front=closest(waterfront,x,z).d+(n2-.5)*.9;
           if(front<3.3)c=mix(c,PROM,front<2.7?.95:.55);

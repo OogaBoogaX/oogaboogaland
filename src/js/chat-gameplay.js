@@ -1,5 +1,7 @@
 // Shared Go Live controls. Nothing opens a video receiver until Watch gameplay. A socket change, room exit
 // or privacy pause destroys the old peer and video element, including the decoder's last painted frame.
+// The viewing area stays its size until the viewer closes it: a dropped or paused host leaves words in the picture's
+// place, and the picture comes back by itself once the host is live again.
 (() => {
   "use strict";
   const BL = window.BL;
@@ -19,50 +21,72 @@
     pc.addEventListener("icegatheringstatechange", change);
   });
   const create = (chats, list, make, button, island, signal) => {
-    const watch = button("foot-button foot-primary", "Watch gameplay"), expand = button("foot-button", "Fullscreen");
-    const stop = button("foot-button", "Stop gameplay"), sound = button("hc-sound", "");
-    const soundState = make("span", "cloud-role"), portrait = make("span", "cloud-portrait");
-    portrait.setAttribute("aria-hidden", "true");
-    portrait.append(BL.chatHosts.mainIsland());
-    sound.append(portrait, make("span", "cloud-name", "Soundscape"), soundState);
+    const { icon } = BL.chatHosts;
+    const tool = (className, label, ...paths) => {
+      const el = button("hc-tool " + className, "");
+      el.append(...paths.map(icon));
+      el.title = label;
+      el.setAttribute("aria-label", label);
+      return el;
+    };
+    const watch = button("foot-button foot-primary", "Watch gameplay"), stop = button("foot-button", "Stop");
+    stop.setAttribute("aria-label", "Stop gameplay");
+    const again = button("foot-button", "Try again");
+    const sound = tool("hc-sound", "Soundscape", "M4 9.5v5h3.5L12 18.5v-13L7.5 9.5zM15.5 9a4.2 4.2 0 0 1 0 6M18 6.5a8 8 0 0 1 0 11",
+      "M4 9.5v5h3.5L12 18.5v-13L7.5 9.5zM16 9.5l5 5M21 9.5l-5 5");
+    const expand = tool("hc-expand", "Fullscreen", "M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5");
+    const close = tool("hc-close", "Close gameplay", "M6 6l12 12M18 6L6 18");
     const volume = make("input", "hc-sound-level"), status = make("span", "help"), screen = make("div", "hc-screen");
-    const row = make("div", "hc-live-controls", watch, expand, volume, stop);
-    const box = make("section", "hc-gameplay", screen, status, row, sound);
+    const words = make("p", ""), note = make("div", "hc-screen-note", words, again);
+    const row = make("div", "hc-live-controls", status, watch, sound, volume, expand, stop, close);
+    const box = make("section", "hc-gameplay", screen, row);
+    screen.append(note);
     box.hidden = screen.hidden = true;
     box.setAttribute("aria-label", "Gameplay");
     status.setAttribute("role", "status");
     Object.assign(volume, { type: "range", min: "0", max: "1", step: "0.05", value: "1" });
     volume.setAttribute("aria-label", "Soundscape volume");
-    const camera = island && BL.broadcastCamera?.menu(make,button,false);
+    const camera = island && BL.broadcastCamera?.menu(make,button);
     if (camera) box.append(camera.box);
     list.before(box);
     let room = null, host = false, peer = null, startId = "", startPlaced = false, localMute = false, globalMute = false;
     let waiting = "", retry = 0, attempts = 0, poor = false, paused = false, full = false, connection = "";
+    // `wanted`: this viewer pressed Watch and has not closed it. `halted`: why their picture waits for Try again.
+    let wanted = false, halted = "";
     const control = (action, fields) => chats.media(room.id).call("gameplay", { connection, action, ...fields });
     const paint = () => {
       if (camera) camera.show(!!room && host);
       box.hidden = !room;
       if (!room) return;
       const game = room.chat?.gameplay, phase = game?.phase || "paused";
-      const viewing = !!peer?.video, blocked = !host && !viewing && (reason() || (poor ? "Connection too weak for gameplay." :
+      const viewing = !!peer?.video, playing = viewing && peer.ready, live = phase === "live";
+      const blocked = !host && !viewing && (reason() || (poor ? "Connection too weak for gameplay." :
         full || game?.full ? "All 25 places are taken. Voice and chat are still available." : ""));
       const muted = globalMute || !host && localMute;
-      const live = phase === "live";
-      status.textContent = blocked || waiting || (paused || phase === "paused" ? "Gameplay paused" :
-        !live ? "Gameplay reconnecting" : host ? "On air" : viewing ? "Watching gameplay" : "Video off");
-      status.hidden = !status.textContent;
-      watch.hidden = host && !!peer || !!retry;
-      watch.disabled = !connection || !!blocked || !host && !viewing && !live;
-      watch.textContent = host ? "Resume gameplay" : viewing ? "Close gameplay" : "Watch gameplay";
+      const state = !host && !live ? phase === "paused" ? "Gameplay paused" : "Gameplay reconnecting" : "";
+      box.dataset.live = String(host ? live && !paused : wanted ? playing && live : live);
+      status.textContent = host ? waiting || (paused || phase === "paused" ? "Paused" : live ? "On air" : "Reconnecting")
+        : wanted ? playing ? "Live" : state ? phase === "paused" ? "Paused" : "Reconnecting" : halted ? "Not playing" : attempts ? "Reconnecting" : "Connecting"
+          : blocked || state || "Gameplay is live";
+      screen.hidden = host || !wanted;
+      note.hidden = playing;
+      words.textContent = phase === "paused" ? "The host paused gameplay. It comes back here when they resume."
+        : !live ? "The host is reconnecting. Gameplay comes back here by itself." : halted || waiting || "Connecting gameplay…";
+      again.hidden = !live || !halted;
+      again.disabled = !connection || !!reason() || !!game?.full;
+      watch.hidden = host ? !!peer || !!retry : wanted;
+      watch.disabled = !connection || !!blocked || !host && !live;
+      watch.textContent = host ? "Resume" : "Watch gameplay";
+      watch.setAttribute("aria-label", host ? "Resume gameplay" : "Watch gameplay");
       stop.hidden = !host;
-      expand.hidden = !viewing || !peer.ready || !document.fullscreenEnabled && !peer.video.webkitEnterFullscreen;
-      sound.hidden = !host && !viewing;
+      close.hidden = volume.hidden = host || !wanted;
+      expand.hidden = close.hidden || !document.fullscreenEnabled && !HTMLVideoElement.prototype.webkitEnterFullscreen;
+      expand.disabled = !playing;
+      sound.hidden = !host && !wanted;
       sound.disabled = !host && globalMute;
-      soundState.textContent = muted ? "Muted" : "On";
-      sound.title = (muted ? "Unmute" : "Mute") + " game sounds " + (host ? "for everyone" : "for me");
-      sound.setAttribute("aria-label", "Soundscape · " + (sound.disabled ? "Muted by host" : sound.title));
+      sound.title = sound.disabled ? "Game sounds muted by the host" : (muted ? "Unmute" : "Mute") + " game sounds " + (host ? "for everyone" : "for me");
+      sound.setAttribute("aria-label", sound.title);
       sound.setAttribute("aria-pressed", String(!muted));
-      volume.hidden = !viewing;
       volume.disabled = globalMute;
       if (viewing) { peer.video.muted = muted; if (peer.video.volume !== Number(volume.value)) peer.video.volume = Number(volume.value); }
     };
@@ -80,7 +104,6 @@
         old.video.pause();
         old.video.srcObject = null;
         old.video.remove();
-        screen.hidden = true;
       }
       old.pc?.close();
       if (notify) old.call("close").catch(() => {});
@@ -98,13 +121,13 @@
       // A reconnect destroys the placed lens. Never silently put My View on air.
       if (host && BL.broadcastCamera.detached) return privacy();
       cancel();
-      waiting = "Gameplay reconnecting";
+      waiting = host ? "Reconnecting" : "Reconnecting to gameplay…";
       if (++attempts <= 3 && !paused) retry = setTimeout(() => {
         retry = 0;
         if (!host && room?.chat?.gameplay?.phase !== "live") { waiting = ""; paint(); return; }
         connect();
       }, attempts * 2000);
-      else waiting = "Gameplay interrupted. Try again.";
+      else waiting = halted = "Gameplay was interrupted.";
       paint();
     };
     const monitor = (p) => {
@@ -135,6 +158,7 @@
           } else if (!host && reason()) {
             cancel();
             poor = true;
+            halted = reason();
             paint();
           } else lost(p);
         } catch { lost(p); }
@@ -144,12 +168,16 @@
     const connect = async () => {
       if (peer || !room || !connection) return;
       if (host && !BL.gameplayCapture?.safe) { paused = true; waiting = "Gameplay paused · return to a public area."; paint(); return; }
-      if (!host && (reason() || room.chat?.gameplay?.full)) return paint();
+      if (!host && (reason() || room.chat?.gameplay?.full)) {
+        halted = reason() || "All 25 places are taken. Voice and chat are still available.";
+        return paint();
+      }
+      halted = "";
       const broker = chats.media(room.id), key = connection, token = crypto.randomUUID();
       const call = (action, fields) => broker.call("gameplay", { connection: key, token, action, ...fields });
       const p = peer = { call, ready: false, low: attempts > 0 || rate() !== null && rate() < 2 };
       paused = false;
-      waiting = attempts ? "Gameplay reconnecting" : "Connecting gameplay…";
+      waiting = !attempts ? "Connecting gameplay…" : host ? "Reconnecting" : "Reconnecting to gameplay…";
       p.deadline = setTimeout(() => lost(p), 22000);
       try {
         if (host) {
@@ -160,8 +188,7 @@
           const video = p.video = make("video", "hc-picture");
           video.playsInline = true;
           video.disablePictureInPicture = true;
-          screen.append(video);
-          screen.hidden = false;
+          screen.prepend(video);
         }
         paint();
         const ice = await broker.call("ice", { connection: key }).catch(() => ({}));
@@ -229,14 +256,26 @@
         if (error.code === "viewers_full" || error.name === "NotAllowedError" || error.name === "NotSupportedError") {
           cancel();
           full = error.code === "viewers_full";
-          waiting = full ? "" : "Playback unavailable. Try again.";
+          halted = full ? "All 25 places are taken. Voice and chat are still available." : "Playback is unavailable.";
+          waiting = host ? halted : "";
           paint();
         } else lost(p);
       }
     };
     watch.onclick = () => {
-      if (peer) { cancel(); waiting = ""; paint(); }
-      else { attempts = 0; connect(); }
+      wanted = !host;
+      attempts = 0;
+      connect();
+      if (wanted) close.focus({ preventScroll: true });
+    };
+    again.onclick = () => { attempts = 0; poor = full = false; connect(); };
+    close.onclick = () => {
+      if (document.fullscreenElement === screen) document.exitFullscreen().catch(() => {});
+      wanted = false;
+      waiting = halted = "";
+      cancel();
+      paint();
+      watch.focus({ preventScroll: true });
     };
     stop.onclick = async () => {
       cancel(false);
@@ -255,9 +294,10 @@
     };
     volume.oninput = paint;
     expand.onclick = () => {
-      const video = peer?.video;
-      if (document.fullscreenEnabled) video?.requestFullscreen().catch(() => {});
-      else video?.webkitEnterFullscreen();
+      // The viewing area, not the picture, so a reconnect does not throw the viewer out of fullscreen.
+      if (document.fullscreenElement === screen) document.exitFullscreen().catch(() => {});
+      else if (document.fullscreenEnabled) screen.requestFullscreen().catch(() => {});
+      else peer?.video?.webkitEnterFullscreen();
     };
     const network = () => { poor = false; paint(); };
     navigator.connection?.addEventListener("change", network, { signal });
@@ -271,11 +311,14 @@
       const key = next?.connection || "";
       if (room !== next || owner !== host || connection !== key) {
         cancel();
+        // The same chat on a new connection keeps what this viewer was watching.
+        if (owner || next?.id !== room?.id) wanted = localMute = false;
         connection = key;
         room = next;
         host = owner;
-        waiting = "";
-        poor = paused = localMute = false;
+        waiting = halted = "";
+        attempts = 0;
+        poor = paused = false;
         globalMute = !!room?.chat?.gameplay?.muted;
       }
       if (host && peer?.confirmed && room.chat?.gameplay?.phase === "live" && !BL.broadcastCamera.active) BL.broadcastCamera.publish();
@@ -283,7 +326,8 @@
       if (!host) {
         full = !!room?.chat?.gameplay?.full;
         globalMute = !!room?.chat?.gameplay?.muted;
-        if (room?.chat?.gameplay?.phase !== "live") { cancel(); waiting = ""; }
+        if (room?.chat?.gameplay?.phase !== "live") { cancel(); waiting = halted = ""; attempts = 0; }
+        else if (wanted && !retry && !halted) connect();
       }
       paint();
       if (host && connection && startId === room.id) {

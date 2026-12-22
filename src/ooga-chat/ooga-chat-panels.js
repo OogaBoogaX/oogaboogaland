@@ -168,7 +168,7 @@
     switcher.setAttribute("role", "group");
     switcher.setAttribute("aria-label", "Message destination");
     const title = make("h2", "oc-room-title"), here = make("span", "oc-room-count");
-    const roomHead = make("header", "panel-title", title, here);
+    const roomHead = make("header", "panel-title oc-room-head", title, here);
     const roomScope = make("p", "oc-scope", "Only people in this room can see messages.");
     let room = null, inRoom = null, last = null, request = 0, retry = "", shown = "", connection = "";
     // The name field at its top, as the island's Commons has it (index.html `chat-identity`, chat.js): the account's island

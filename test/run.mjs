@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { maxisRoom } from "../scripts/maxis-room.mjs";
 import { load as loadLectures } from "../scripts/lecture-check.mjs";
 import { AsyncLocalStorage } from "node:async_hooks";
 import { spawn, spawnSync } from "node:child_process";
@@ -4612,7 +4613,7 @@ const SCENE_FILES = [
   [/^(scene-race|racers)\.js$|^race-/, ["race"]], [/^(scene-drop|skydiver)\.js$|^drop-/, ["drop"]], [/^(scene-block\.js|block-)/, ["block"]],
   [/^(scene-orbit\.js|rocket)/, ["orbit"]], [/^(scene-mine\.js|mine-)/, ["mine"]], [/^(scene-raid\.js|raid-)/, ["raid"]],
   [/^(scene-factory|door-ready)\.js$|^(factory-|kortik)/, ["factory"]], [/^(scene-hangar|forklift-models|sis-models|sis)\.js$|^(hangar-|jet-)/, ["hangar"]],
-  [/^(scene-cleanroom\.js|cleanroom-)/, ["cleanroom"]], [/^tess\.js$/, ["factory", "hub"]],
+  [/^(scene-cleanroom\.js|cleanroom-)/, ["cleanroom"]], [/^tess\.js$/, ["factory", "hub"]], [/^tess-round\.js$/, ["hub", "hangar"]],
   [/^(scene-timechain|model-viewer|whitepaper-pages)\.js$|^timechain-/, ["timechain"]],
   [/^(scene-bifrost\.js|bifrost-)/, ["bifrost", "hub"]], [/^(scene-keep|scene-keep-halls)\.js$|^keep-/, ["keep", "keephalls", "bifrost"]],
   [/^(scene-arcade|game-net|game-wire|game-timeline)\.js$|^(arcade-|ghost-)/, ["arcade", "hub"]],
@@ -20137,9 +20138,9 @@ const oogaChatAppChecks = async () => {
     const row = (b, n) => b.evaluate(`document.querySelectorAll(".hc-chat-row")[${n}].click()`);
     const waitFor = async (b, test, ms = 8000) => { let at; for (let t = 0; t < ms && !test(at = await chatNow(b)); t += 200) await b.sleep(200); return at; };
     const showStage = async (b) => {
-      const first = await waitFor(b, (s) => s.messages === "Room chat");
-      await click(b, ".oc-back");
-      return first.messages;
+      // A room opens on its stage, with no press and no messages over it.
+      const first = await waitFor(b, (s) => s.space === "on" && s.backShown === 1);
+      return first.backShown === 1 && !first.messages;
     };
     const hostedRuns = {};
     for (const w of [1024, 390]) {
@@ -20369,7 +20370,7 @@ const oogaChatAppChecks = async () => {
       accountVoice: r.contributorList.space === "list" && r.contributorList.accountVoice === 0 && r.hosting.accountVoice > 0 && r.hosting.accountLeave === 0,
       preview: r.preview.preview.title === "Sample Oak's chat" && r.preview.preview.stage === "sample-oak,sample-fern,sample-reed" && /^4 listening · 2 waiting to speak$/.test(r.preview.preview.count)
         && !r.preview.preview.tag && r.preview.preview.inside && !r.cancelled.preview && r.cancelled.focus.startsWith("Sample Oak's chat"),
-      joined: r.first === "Room chat" && r.joined.space === "on" && r.joined.title === "Sample Oak's chat" && r.joined.foot.includes("Request to speak") && !r.joined.foot.includes("End chat") && r.joined.ranks === "host,cohost" && r.joined.asked === 2
+      joined: r.first && r.joined.space === "on" && r.joined.title === "Sample Oak's chat" && r.joined.foot.includes("Request to speak") && !r.joined.foot.includes("End chat") && r.joined.ranks === "host,cohost" && r.joined.asked === 2
         && r.joined.names === "sample-oak,sample-fern,sample-reed,sample-wren,sample-kite,sample-lark,sample-heron,sample contributor" && r.joined.rings === "chat,chat,chat" && /sample-fern, co-host, speaking, reconnecting/.test(r.joined.tiles),
       openStage: r.openSpeaking.invite === 0 && r.openSpeaking.openTag === 1 && r.openSpeaking.captures === 1,
       offer: r.offer.offer === 1 && r.offer.offerHead === "The host invited you to co-host" && r.offer.focus === "Accept" && r.offer.offerInside
@@ -24696,7 +24697,7 @@ const buildHostedPage = (out, keepGeometry) => {
   // A hosted-only group (the lounge's recordings) is not in the page at all: its bundle comes from the source, as
   // scripts/site.mjs builds it.
   const block = (src) => { const start = html.indexOf(`// ---- ${src} ----\n`); return start < 0 ? `// ---- ${src} ----\n${readFileSync(join(root, "src", src), "utf8").trim()}` : html.slice(start, html.indexOf("\n\n// ---- ", start + 1)); };
-  return externalizePage(externalizeModules(html, out, deferred, block, null, undefined, [], null, keepGeometry), out, block, ["js/jumbotron-data.js"]);
+  return externalizePage(externalizeModules(html, out, deferred, block, null, (src, text) => /^js\/ghost-(track-|boss-audio)/.test(src) ? readFileSync(join(root, "src", src), "utf8") : text, [], null, keepGeometry), out, block, ["js/jumbotron-data.js"]);
 };
 // Share only the read-only build. Each test owns its origin, failures and request history.
 const hostedSite = async ({ page, out }) => {
@@ -34251,9 +34252,9 @@ const hostedChatsIsland = (phone) => ({ name: phone ? "hosted chats island phone
   const row = (n) => b.evaluate(`document.querySelectorAll(".hc-chat-row")[${n}].click()`);
   const until = async (test, ms = 8000) => { let at; for (let t = 0; t < ms && !test(at = await now()); t += 200) await b.sleep(200); return at; };
   const showStage = async () => {
-    const first = await until((s) => s.reading);
-    await press("#cloud-panel .cloud-views button", "Stage");
-    return first.reading;
+    // A room opens on its stage, its messages one press away.
+    const first = await until((s) => s.space === "on" && s.tiles.length > 0);
+    return first.tiles.length > 0 && !first.reading;
   };
   await b.evaluate(`document.getElementById("cloud-tab").click()`);
   const list = await until((s) => s.rows === 2);
@@ -34342,7 +34343,7 @@ const hostedChatsIsland = (phone) => ({ name: phone ? "hosted chats island phone
   await row(0);
   await until((s) => !!s.preview);
   await press("dialog.hc-preview button", "Join as listener");
-  const openedMessages = await showStage();
+  const openedStage = await showStage();
   const joined = await until((s) => s.space === "on" && s.tiles.length > 0);
   const liveLink = await sharedRoomLink(b);
   await b.screenshot(join(shots, `order-${w}.png`));
@@ -34392,7 +34393,7 @@ const hostedChatsIsland = (phone) => ({ name: phone ? "hosted chats island phone
     ended: ended.space === "list" && !ended.call && ended.toast === "The chat ended",
     preview: preview.preview.title === "Sample Oak's chat" && preview.preview.stage === "sample-oak,sample-fern,sample-reed" && /4 listening · 2 waiting to speak/.test(preview.preview.count)
       && preview.preview.inside && !preview.preview.tag && preview.layer && !cancelled.preview && cancelled.focus.startsWith("Sample Oak's chat"),
-    joined: openedMessages && joined.title === "Sample Oak's chat" && joined.foot.includes("Request to speak") && /co-host/.test(joined.tiles)
+    joined: openedStage && joined.title === "Sample Oak's chat" && joined.foot.includes("Request to speak") && /co-host/.test(joined.tiles)
       && joined.names === "sample-oak,sample-fern,sample-reed,sample-wren,sample-kite,sample-lark,sample-heron,sample-contributor" && /sample-wren, listening(,| \|)/.test(joined.tiles) && /sample-fern, co-host, speaking, reconnecting/.test(joined.tiles),
     requested: requested.space === "on" && requested.invite === 0, invited: invited.invite === 1 && invited.focus === "Start speaking", speaking: speaking.invite === 0 && speaking.call,
     openStage: openSpeaking.invite === 0 && openSpeaking.openTag === 1 && openSpeaking.foot.includes("Speak") === false,
@@ -34584,6 +34585,7 @@ const sharedFooter = (phone) => ({ name: "shared footer", why: "rule: the lowest
   if (phone) {
     await b.send("Emulation.setDeviceMetricsOverride", { width: 320, height: 720, deviceScaleFactor: 2, mobile: true });
     await untilPage(b, 'innerWidth === 320');
+    await click("#cloud-panel .cloud-views button:last-child");
     const fits = await b.evaluate(`(() => {
       const field = document.querySelector("#cloud-messages input");
       field.focus();
@@ -36867,7 +36869,7 @@ const droneScenery = { name: "drone scenery", why: "regression: crossing ordinar
     const menu = camera.menu(make, (cls,label) => make("button",cls,label), false);
     try {
       camera.publish(); step(); menu.show(true);
-      Array.from(menu.box.children).find(el => el.textContent === "Control camera live").click();
+      Array.from(menu.box.children).find(el => el.textContent === "Fly the drone").click();
       if (!camera.controlling) return {scene:B.scene,ready:space.ready(),ground};
       const p = camera.lens.position;
       camera.lens.pitch = -1.4;
@@ -36885,7 +36887,7 @@ const droneScenery = { name: "drone scenery", why: "regression: crossing ordinar
       const up = move("KeyE",32) && p.y > ground && !covered;
       const tree = (B.dsb ? B.dsb.nature.placements : scene.debug.props).some(t => {
         const trunk = {x:t.x, z:t.z, y:space.ground(t.x,t.z)+.5};
-        return space.tree(trunk.x,trunk.y,trunk.z) && space.clear(trunk,trunk);
+        return ["palm","olive","cypress"].includes(t.prop || t.kind) && space.clear(trunk,trunk);
       });
       const edge = !space.clear(p,{x:500,y:0,z});
       let building = true, underground = true;
@@ -48244,11 +48246,36 @@ const pokerSteadyPanel = { name: "poker steady panel", why: "rule: within a scre
 scene("poker", { label: "steady panel", query: "character=portlandhodl", opts: PHONE_SIZE, steps: [pokerSteadyPanel] });
 // The island world (island-world.js) decides an NPC's state where it runs, over the `override`s this check sets by hand to
 // test the gorillas' beds; off, the crew's own state decides, as the gorillas read it either way.
+const hubTessRound = { name: "hub Tess round", why: "regression: her work spots kept to an old layout, her beam on empty air where the Oogatron had stood; her stops now follow the island's own things, and nothing on it may stand in her way", run: async (b) => {
+  const r = await b.evaluate(`(() => {
+    const D = BL.scenes.hub.debug, R = D.tessRound, P = BL.tessRound.pose(), n = R.stops.length, hits = [];
+    let from = null, samples = 0;
+    // Enough rounds for most pairs of stops to be flown between.
+    for (let t = 0; t < BL.tessRound.SLOT * n * 12; t += 0.2) {
+      R.at(1.8e9 + t, P);
+      if (from && !D.tessClear(from.x, from.y, from.z, P.x, P.y, P.z) && hits.length < 12) hits.push([P.stop, P.stage, +P.k.toFixed(2), +P.x.toFixed(1), +P.y.toFixed(1), +P.z.toFixed(1)]);
+      from = { x: P.x, y: P.y, z: P.z }; samples++;
+    }
+    // Her beam goes round the Oogatron's own frame, in its own space: to within a tenth of its edges, and never off them.
+    const J = D.jumbotron.node, F = BL.jumbotron.FACE, spot = {}, reach = [Infinity, -Infinity, Infinity, -Infinity], uv = [0, 0], c = Math.cos(J.rotation.y), s = Math.sin(J.rotation.y);
+    const board = R.stops.find(o => Math.hypot(o.x - J.position.x, o.z - J.position.z) < 12);
+    for (let k = 0; k <= 1; k += 0.002) {
+      board.scans[0](k, uv); board.place(uv[0], uv[1], spot);
+      const dx = spot.x - J.position.x, dz = spot.z - J.position.z, x = (c * dx - s * dz) / J.scale.x, y = (spot.y - J.position.y) / J.scale.y;
+      reach[0] = Math.min(reach[0], x); reach[1] = Math.max(reach[1], x); reach[2] = Math.min(reach[2], y); reach[3] = Math.max(reach[3], y);
+    }
+    const edges = [-F.x, F.x, F.bottom, F.top], bordered = edges.every((e, i) => { const inside = (i % 2 ? 1 : -1) * (e - reach[i]); return inside >= 0 && inside < 0.1; });
+    const tess = D.tess.root.position; R.at(BL.net.serverNow() / 1000, P);
+    return { n, samples, hits, bordered, reach, off: Math.hypot(tess.x - P.x, tess.y - P.y, tess.z - P.z), panel: !!document.querySelector(".greeter-menu") };
+  })()`);
+  record("hub Tess round: she calls at the island's sights clear of everything on it, on the room's clock, with no pop-up, her beam bordering the Oogatron", r.bordered && r.n >= 8 && r.samples > 1000 && !r.hits.length && r.off < 6 && !r.panel, JSON.stringify(r));
+} };
+scene("hub", { label: "Tess round", query: "pos=0", steps: [hubTessRound] });
 scene("hub", { label: "gorilla population restoration", query: "status=clankin&islandworld=0", opts: { motion: true }, steps: [hubGorillaPopulation] });
 scene("hub", { label: "weapons", query: "ooga=portlandhodl:clank:lab,obl,lf&character=portlandhodl&weapon=2&mag=1&ammo=6&jetpack=1&gorillarage=1", steps: [hubCombatGate, ...[hubAk, hubMelee, hubJetpack].map(gameCombat)] });
 // Her greeting comes once a page, to a fresh landing nothing has moved, so the guide has its own page.
-scene("hub", { label: "guide", query: "ooga=portlandhodl:clank:lab,obl,lf&character=portlandhodl&jetpack=1", steps: [hubGuide, hubAsk, hubTourInput, hubSharedGuide] });
-scene("hub", { label: "shared guide phone", opts: { w: 390, h: 844, mobile: true }, query: "ooga=portlandhodl:clank:lab,obl,lf&character=portlandhodl&jetpack=1", steps: [hubSharedGuide] });
+scene("hub", { label: "guide", query: "ooga=portlandhodl:clank:lab,obl,lf&character=portlandhodl&jetpack=1&tesspopup=1", steps: [hubGuide, hubAsk, hubTourInput, hubSharedGuide] });
+scene("hub", { label: "shared guide phone", opts: { w: 390, h: 844, mobile: true }, query: "ooga=portlandhodl:clank:lab,obl,lf&character=portlandhodl&jetpack=1&tesspopup=1", steps: [hubSharedGuide] });
 // Native pointer-lock assertions need sole focus; another browser lane can
 // steal capture and spend this long scenario's deadline waiting for it back.
 scene("hub", { label: "camera modes", exclusive: true, opts: { sampleAdvance: true }, query: "solo=1&character=portlandhodl&weapon=1&mode=shoulder&combat=1", steps: [hubCameraModes] });
@@ -49021,7 +49048,7 @@ const hubTourTouch = { name: "hub tour touch", why: "regression: the touch stick
 } };
 scene("hub", { label: "live nameplates phone", query: "ooga=portlandhodl:clank:lab,obl,lf&solo=1&character=portlandhodl&pos=0", opts: PHONE_SIZE, steps: [hubNameplates] });
 // Debug skips the local character assignment. Drive an Ooga so Jump is present for the drawer checks.
-scene("hub", { query: "pos=0&character=w-s-bitcoin", opts: PHONE_SIZE, steps: [phone("hub", { required: ["#joy-move", "#act", "#sheet-toggle", "#sheet-bananas"], sheet: true }), hubTourTouch, { name: "hub home screen", why: "rule: an iPhone home-screen web app is named OogaBoogaLand and carries its own icon", run: async (b) => {
+scene("hub", { query: "pos=0&character=w-s-bitcoin&tesspopup=1", opts: PHONE_SIZE, steps: [phone("hub", { required: ["#joy-move", "#act", "#sheet-toggle", "#sheet-bananas"], sheet: true }), hubTourTouch, { name: "hub home screen", why: "rule: an iPhone home-screen web app is named OogaBoogaLand and carries its own icon", run: async (b) => {
   const meta = await b.evaluate(`(() => {
     const title = document.querySelector('meta[name="apple-mobile-web-app-title"]')?.content;
     const capable = document.querySelector('meta[name="apple-mobile-web-app-capable"]')?.content;
@@ -49381,8 +49408,20 @@ for (const ready of [false, true]) scene("dsb", { label: "entrance audio " + rea
       await b.evaluate(`AudioContext.prototype.createBufferSource = __entranceLeave.original; AudioContext.prototype.createGain = __entranceLeave.gainOriginal; delete window.__entranceLeave;`);
     }
   } }] });
-scene("dsb", { label: "dsb feeds and audio", url: hubPage(src, "scene=dsb"), steps: [{ name: "dsb feeds and audio", why: "contract: preserve DSB scene behavior independently of the hub entrance", run: async (b) => {
+// Keep the empty-hand assertion on a regular rig. The offline default has a
+// deliberately visible can, so check its identity and try both weapon slots too.
+scene("dsb", { label: "dsb direct route", url: hubPage(src, "scene=dsb&character=rules-without-rulers"), steps: [{ name: "dsb direct route", why: "rule: entering without the hub must still park both weapons", run: async (b) => {
   record("dsb direct route: a visitor who lands straight in DSB Land has no weapon in hand, on their body or as a button", await b.evaluate(unarmedInPage("__ooga.dsb.avatar")));
+} }] });
+scene("dsb", { label: "dsb feeds and audio", url: hubPage(src, "scene=dsb"), steps: [{ name: "dsb feeds and audio", why: "contract: preserve DSB scene behavior independently of the hub entrance", run: async (b) => {
+  record("dsb direct route: Yellow keeps the can but cannot arm, swing or fire", await b.evaluate(`(() => {
+    const c = __ooga.dsb.avatar, w = c.weapon, crew = __ooga.crew;
+    return c.traits.name === "YellowBrokeIt" && c.parts.club.visible && c.parts.club.geometry.keptInHand === true &&
+      !!w.parked && !w.primaryOwned && !w.secondaryOwned && !w.equipped && !w.primaryEquipped && !c.parts.gun.visible &&
+      !crew.selectWeapon(1, c) && !crew.selectWeapon(2, c) && !crew.swingWeapon(c) && !crew.canFire(c) &&
+      ["primary-hud", "weapon-hud", "magazine-hud"].every(id => document.getElementById(id).hidden) &&
+      document.getElementById("weapon-reticle").dataset.unarmed === "true";
+  })()`));
   const feed = await b.evaluate(`(async () => {
     const fetchOriginal = window.fetch, originalChain = BL.chain; let sockets = 0, stopped = 0, listener;
     const socketOriginal = window.WebSocket, now = Date.now();
@@ -49407,7 +49446,19 @@ scene("dsb", { label: "dsb feeds and audio", url: hubPage(src, "scene=dsb"), ste
     AudioContext.prototype.createBufferSource = function() {
       const source = original.call(this), start = source.start.bind(source), ctx = this;
       window.__dsbSoundProbe.context = ctx;
-      source.start = (...args) => { if (!source.loop) window.__dsbSoundProbe.starts.push({ at: ctx.currentTime, duration: source.buffer.duration }); else window.__dsbSoundProbe.loops.push(source.buffer.duration); start(...args); };
+      source.start = (...args) => {
+        if (source.loop) window.__dsbSoundProbe.loops.push(source.buffer.duration);
+        else {
+          // The four recordings alone exceed the scene budget at normal speed. Keep the real
+          // buffers, clock and ended events, speeding up only the probe's one-shot sources.
+          const clip = { at: ctx.currentTime, duration: source.buffer.duration, rate: source.playbackRate.value, ended: null };
+          window.__dsbSoundProbe.starts.push(clip);
+          source.addEventListener("ended", () => { clip.ended = ctx.currentTime; }, { capture: true, once: true });
+          source.playbackRate.value = 3;
+          clip.seconds = clip.duration / source.playbackRate.value;
+        }
+        start(...args);
+      };
       return source;
     };
   })()`);
@@ -49439,7 +49490,9 @@ scene("dsb", { label: "dsb feeds and audio", url: hubPage(src, "scene=dsb"), ste
     record("dsb music: speech ducks the soundtrack without reducing voice gain", ducked.music < 0.019 && ducked.speech === 1, JSON.stringify(ducked));
     await untilPage(b, 'window.__dsbSoundProbe.starts.length === 4 && !__entranceAudio.pending', 40000);
     const sound = await b.evaluate(`(() => { __entranceAudio.update(0, 2); __entranceAudio.update(1, 3); return { starts: __dsbSoundProbe.starts, fired: Array.from(__entranceAudio.fired) }; })()`);
-    record("dsb audio: four supplied clips play sequentially once despite reversing", sound.starts.length === 4 && sound.fired.every((f) => f === 1) && sound.starts.every((s, i, a) => !i || s.at >= a[i - 1].at + a[i - 1].duration - 0.01), JSON.stringify(sound));
+    record("dsb audio: four supplied clips play sequentially once despite reversing", sound.starts.length === 4 && sound.fired.every((f) => f === 1) && sound.starts.every((s, i, a) =>
+      s.rate === 1 && s.duration === supplied.durations[i] && s.ended >= s.at + s.seconds - 0.01 &&
+      (!i || s.at >= a[i - 1].ended)), JSON.stringify(sound));
     await b.evaluate(`__entranceAudio.dispose()`);
     record("dsb audio: component disposal closes its audio context", await b.evaluate(`__dsbSoundProbe.context.state === "closed"`));
   } finally { await b.evaluate(`__entranceAudio?.dispose(); delete window.__entranceAudio; AudioContext.prototype.createBufferSource = __dsbSoundProbe.original; delete window.__dsbSoundProbe;`); }
@@ -50031,6 +50084,15 @@ const dsbSoak = async (b, { factory = false } = {}) => {
     await b.send("HeapProfiler.collectGarbage");
     // Count the page before Chrome's heap-snapshot machinery can add an inspector node.
     const dom = (await b.send("Memory.getDOMCounters")).result;
+    // Compare JS, embedder objects and ArrayBuffer backing stores independently.
+    const pools = {};
+    if (!factory) {
+      const usage = (await b.send("Runtime.getHeapUsage")).result;
+      for (const name of ["usedSize", "embedderHeapUsedSize", "backingStorageSize"]) {
+        if (!(Number.isFinite(usage[name]) && usage[name] > 0)) throw new Error("Missing heap counter " + name);
+        pools[name] = usage[name];
+      }
+    }
     // Heap snapshots can exceed Node's string limit. Count the same node
     // records as chunks arrive, retaining only the header and one number.
     let header = "", token = "", fields = null, types = null, done = false;
@@ -50066,7 +50128,7 @@ const dsbSoak = async (b, { factory = false } = {}) => {
     finally { b.on("HeapProfiler.addHeapSnapshotChunk", null); }
     if (!done || values !== expected || iType < 0 || iSize <= iType || code < 0)
       throw new Error("Incomplete heap node accounting");
-    return { used: (await b.send("Runtime.getHeapUsage")).result.usedSize, objects: total - compiled, code: compiled, nodes: dom.nodes, listeners: dom.jsEventListeners };
+    return { pools, used: (await b.send("Runtime.getHeapUsage")).result.usedSize, objects: total - compiled, code: compiled, nodes: dom.nodes, listeners: dom.jsEventListeners };
   };
   const snapshot = async () => {
     // Freeze only for the two measurements that span separate stats, DOM and heap reads.
@@ -50091,12 +50153,16 @@ const dsbSoak = async (b, { factory = false } = {}) => {
       throw new Error("The return to the hub was blocked");
     return result;
   };
-  const heapDetail = (a, z) => `objects ${mb(a.objects)} -> ${mb(z.objects)} MB (used ${mb(a.used)} -> ${mb(z.used)} MB, code ${mb(a.code)} -> ${mb(z.code)} MB)`;
-  const within = (a, z, share) => Math.abs(z.objects - a.objects) <= a.objects * share;
+  const heapDetail = (a, z) => Object.keys(a.pools).map(k => `${k} ${mb(a.pools[k])} -> ${mb(z.pools[k])} MB`).join(", ")
+    + ` objects ${mb(a.objects)} -> ${mb(z.objects)} MB (used ${mb(a.used)} -> ${mb(z.used)} MB, code ${mb(a.code)} -> ${mb(z.code)} MB)`;
+  const within = (a, z, share) => Object.keys(a.pools).every(k => Math.abs(z.pools[k] - a.pools[k]) <= a.pools[k] * share)
+    && Math.abs(z.objects - a.objects) <= a.objects * share;
   return { until, rendered, snapshot, travel: visit, heapDetail, within, warmHubGeometry, warmWindowBatches };
 };
 
-scene("dsb", { label: "lifecycle", url: hubPage(src, "repospin=0"), steps: [{ name: "dsb lifecycle", why: "contract: repeated DSB visits release nodes, listeners and GPU resources", run: async (b) => {
+// Like Factory, measure both retained heaps on the staged page in a dedicated foreground
+// renderer. Freezing for the baseline can otherwise throttle construction after resume.
+scene("dsb", { label: "lifecycle", exclusive: true, opts: { hosted: true, heapSnapshots: true }, url: hubPage(src, "repospin=0&quality=low"), steps: [{ name: "dsb lifecycle", why: "contract: repeated DSB visits release nodes, listeners and GPU resources", run: async (b) => {
   const { until, rendered, snapshot, travel, heapDetail, within, warmHubGeometry, warmWindowBatches } = await dsbSoak(b);
   // The weather deck is sized by tier on each visit. Compare the same tier;
   // low is terminal, so the governor cannot change capacity during the soak.
@@ -50105,14 +50171,20 @@ scene("dsb", { label: "lifecycle", url: hubPage(src, "repospin=0"), steps: [{ na
   await travel("dsb"); await travel("hub"); await rendered(2);
   if (!await until("(() => { const s = BL.scenes.hub.debug.repoIsland?.stats(); return !s || s.built >= s.chunks && !s.pending; })()", 60000)) throw new Error("Merge Rock construction did not finish");
   const hubWarm = await warmHubGeometry(), beforeWindows = await warmWindowBatches(), before = await snapshot();
-  for (let i = 0; i < 6; i++) { await travel("dsb"); await travel("hub"); }
+  await b.evaluate("void (window.__dsbVisits = [])");
+  for (let i = 0; i < 6; i++) {
+    await travel("dsb");
+    await b.evaluate("void __dsbVisits.push(new WeakRef(__ooga.dsb.avatar), new WeakRef(__ooga.dsb.interiors))");
+    await travel("hub");
+  }
   const afterWindows = await warmWindowBatches(), after = await snapshot();
   const same = (key) => before.stats[key] === after.stats[key];
   record("soak: dsb cycles: six round trips retain node, target, tween and DOM counts", same("allNodes") && same("targets") && same("tweens") && same("dom") && after.stats.tweens === 0, JSON.stringify({ before: before.stats, after: after.stats }));
-  const bounded = hubWarm.frames === 0 && hubWarm.characters > 0 && hubWarm.prepared
+  const retained = await b.evaluate("__dsbVisits.filter(ref => ref.deref()).length");
+  const bounded = retained === 0 && hubWarm.frames === 0 && hubWarm.characters > 0 && hubWarm.prepared
     && [beforeWindows, afterWindows].every(w => w.noRoof && w.batches === 9 && w.warmed && w.restored)
     && Math.abs(after.stats.gl.records - before.stats.gl.records) <= 3 && before.nodes === after.nodes && before.listeners === after.listeners && within(before, after, 0.1);
-  record("soak: dsb cycles: GPU records, listeners and heap remain bounded", bounded, heapDetail(before, after)
+  record("soak: dsb cycles: GPU records, listeners and heap remain bounded", bounded, heapDetail(before, after) + `, retained visit objects ${retained}`
     + `, GPU ${before.stats.gl.records} -> ${after.stats.gl.records}, DOM ${before.nodes} -> ${after.nodes}, listeners ${before.listeners} -> ${after.listeners}`
     + (bounded ? "" : `, hub warmup ${JSON.stringify(hubWarm)}, geometry ${JSON.stringify(gpuGeometryDelta(before.geometry, after.geometry))}`));
 } }] });
@@ -50236,10 +50308,11 @@ const sharedTessNewsChecks = (BL) => {
   globalThis.localStorage = { getItem: (k) => store.has(k) ? store.get(k) : null, setItem: (k, v) => store.set(k, String(v)), removeItem: (k) => store.delete(k) };
   const size = { innerWidth: globalThis.innerWidth, innerHeight: globalThis.innerHeight };
   Object.assign(globalThis, { innerWidth: 1280, innerHeight: 800 });
+  let taps = 0;
   const calls = [], seen = () => JSON.parse(store.get(visitKey) || "{}")["news-fixture"] || null;
   N.sendTess = (m) => { calls.push({ ...m, a: m.a?.slice() }); return true; };
   const v = (x, y, z) => ({ x, y, z });
-  const make = () => H.create({ parent: BL.scene.createNode(), input: { add() {}, remove() {} }, fx: new Proxy({}, { get: () => () => {} }), camera: { position: v(0, 4, -12), target: v(0, 2, 0), fov: 1 },
+  const make = (options = { popup: true }) => H.create({ ...options, parent: BL.scene.createNode(), input: { add() { taps++; }, remove() {} }, fx: new Proxy({}, { get: () => () => {} }), camera: { position: v(0, 4, -12), target: v(0, 2, 0), fov: 1 },
     pilot: { controls: { moving: () => false } }, visitor: () => null, world: {}, hud: {}, busy: () => false, coarse: false, quality: () => 1, landing: true });
   const guide = make();
   const s = guide.state, turn = (token) => { N.state.tessGuide = { phase: "active", position: 0, token, count: 1, until: N.serverNow() + 60000, busy: true, pose: null }; guide.update(0.016, 1); };
@@ -50277,12 +50350,41 @@ const sharedTessNewsChecks = (BL) => {
     away.dispose(); N.state.zone = "outside";
     record("shared Tess greeting: she offers her queue unasked to a visitor who lands on the island's ground, until the account has answered Not now in this browser; after that, or off the island, only a tap on her opens it",
       greeted && quiet && tapped && awayQuiet && awayTapped, JSON.stringify({ greeted, quiet, tapped, awayQuiet, awayTapped }));
+    // Her pop-up is deprecated: as the page makes her, she flies her round, takes no tap and asks the room for nothing.
+    const sent = calls.length, tapsBefore = taps, retired = make({});
+    for (let i = 0; i < 400; i++) retired.update(0.016, i * 0.016);
+    record("Tess's pop-up is deprecated: as the page makes her she flies her round, greets nobody, takes no tap and sends the room nothing",
+      retired.state.phase === "work" && taps === tapsBefore && calls.length === sent, JSON.stringify({ phase: retired.state.phase, taps: taps - tapsBefore, sent: calls.length - sent }));
+    retired.dispose();
     const poses = calls.filter(m => m.op === "pose");
     record("shared Tess privacy: without a driven Ooga, the visual pose does not publish the private camera as a look target",
       poses.length > 0 && poses.every(m => m.a[10] === 0 && m.a.slice(7, 10).some((n, i) => n !== [0, 4, -12][i])), JSON.stringify(poses));
   } finally {
     guide.dispose(); globalThis.localStorage = savedStorage; Object.assign(N.state, savedState); N.sendTess = savedSend; Object.assign(globalThis, size);
   }
+};
+// Tess's round in Node, through the module's own functions: two visits' rounds of one place, read in a different order.
+const tessRoundChecks = (BL) => {
+  const R = BL.tessRound, works = [{ at: [10, 4, 0], aim: [16, 3, 0] }, { at: [0, 5, 12], aim: [0, 4, 18] }, { at: [-12, 4, 2], aim: [-18, 3, 3] }, { at: [2, 6, -14], aim: [2, 5, -20] }];
+  const one = R.create({ orbit: true, stops: R.patches(works) }), two = R.create({ orbit: true, stops: R.patches(works) }), a = R.pose(), b = R.pose();
+  const start = 1.8e9, rows = [], seen = new Set(), key = (p) => JSON.stringify([p.x, p.y, p.z, p.slot, p.stage, p.stage === "fly" || p.aim]);
+  let fastest = 0, repeats = 0, still = 0, last = null, slot = -1, stop = -1, low = null, high = null;
+  const swept = () => { if (low && Math.hypot(high.x - low.x, high.y - low.y, high.z - low.z) < 0.5) still++; };
+  for (let t = 0; t < R.SLOT * 24; t += 0.1) {
+    one.at(start + t, a); rows.push([start + t, key(a)]); seen.add(a.stop);
+    if (last) fastest = Math.max(fastest, Math.hypot(a.x - last.x, a.y - last.y, a.z - last.z) / 0.1);
+    last = { x: a.x, y: a.y, z: a.z };
+    if (a.slot !== slot) { if (a.stop === stop) repeats++; swept(); slot = a.slot; stop = a.stop; low = high = null; }
+    if (a.stage === "scan") {
+      const p = a.aim;
+      low = low ? { x: Math.min(low.x, p.x), y: Math.min(low.y, p.y), z: Math.min(low.z, p.z) } : { ...p };
+      high = high ? { x: Math.max(high.x, p.x), y: Math.max(high.y, p.y), z: Math.max(high.z, p.z) } : { ...p };
+    }
+  }
+  swept();
+  const shared = rows.reverse().every(([t, was]) => { two.at(t, b); return key(b) === was; });
+  record("Tess's round: any page at the same moment of the room's clock has her at the same place with the same beam, she calls at every stop, never twice running, without a jump, and every scan sweeps its thing",
+    shared && seen.size === works.length && !repeats && fastest < 16 && !still, JSON.stringify({ shared, seen: seen.size, repeats, fastest, still }));
 };
 // The Lightning Factory in Node: the feed's two contracts, the demo node that stands in for a real one, and the
 // walkable floor of the hall, each through the module's own functions.
@@ -54817,8 +54919,8 @@ const vacancyChecks = async BL => {
   record("Vacancies: frozen initial IDs are unique and contiguous 1 through 35",R.length===35&&new Set(R.map(p=>p.number)).size===35&&Array.from({length:35},(_,i)=>i+1).every(n=>V.resolve(n))&&Object.isFrozen(R)&&R.every(Object.isFrozen));
   record("Vacancies: published identities cannot silently renumber",JSON.stringify(R.map(p=>p.buildingId))===JSON.stringify([21,20,19,4,1,5,2,3,11,10,9,8,7,6,25,24,23,22,15,12,13,14,17,18,16,32,26,33,27,28,31,30,29].map(n=>"VACANT "+n).concat(["olympus-mill-east","olympus-mill-west"])));
   record("Vacancies: one two-part world sign belongs to each registered address",V.group.children.length===35&&P.every(p=>p.node.parent===V.group&&p.node.children.length===2&&p.plaque.parent===p.node&&p.lettering.parent===p.node)&&new Set(P.map(p=>p.building)).size===35);
-  const OCCUPIED={1:"Free Puppies Rescue",2:"Free Hardware Wallets",3:"Farmer Bill\'s",7:"SVRN Society"};
-  record("Vacancies: actual lettering preserves VAC numbers with only VAC 1, VAC 2, VAC 3 and VAC 7 occupied",P.every(p=>p.text===(OCCUPIED[p.address.number]||"VAC "+p.address.number)&&p.lettering.geometry===BL.dsbModels.text(p.text,"#fff4df")&&(p.address.status==="occupied")===!!OCCUPIED[p.address.number]));
+  const OCCUPIED={1:"Free Puppies Rescue",2:"Free Hardware Wallets",6:"Farmer Bill\'s",7:"SVRN Society"};
+  record("Vacancies: actual lettering preserves VAC numbers with only VAC 1, VAC 2, VAC 6 and VAC 7 occupied",P.every(p=>p.text===(OCCUPIED[p.address.number]||"VAC "+p.address.number)&&p.lettering.geometry===BL.dsbModels.text(p.text,"#fff4df")&&(p.address.status==="occupied")===!!OCCUPIED[p.address.number]));
   S.updateWorld(W.root);
   const bounds=node=>{const lo=[Infinity,Infinity,Infinity],hi=[-Infinity,-Infinity,-Infinity],q=[];for(let i=0;i<node.geometry.verts.length;i+=3){BL.math.mat4.transformPoint(q,node.local,...node.geometry.verts.slice(i,i+3));for(let j=0;j<3;j++){lo[j]=Math.min(lo[j],q[j]);hi[j]=Math.max(hi[j],q[j]);}}return {lo,hi};};
   const placement=P.map(p=>{const b=p.building,a=bounds(p.plaque),t=bounds(p.lettering),house=p.address.type==="house",front=house?b.d/2:2.1;
@@ -58000,6 +58102,35 @@ const hammockSidewaysChecks = BL => {
 
 // Rule: the authored Maxis routes and stand points must fit the real Yellow actor, not a guessed radius.
 const maxisChecks = BL => {
+  {
+    // One stream owns one ticket. A chair next to a speaker grants no access.
+    const house=maxisRoom(),join=resume=>{
+      const inbox=[],leave=house.join(msg=>inbox.push(msg),resume),{id,key}=inbox[0];
+      return {id,leave,last:()=>inbox.at(-1),act:(op,fields)=>house.act({key,op,...fields})};
+    };
+    const one=join(),two=join(),three=join();
+    const reserve=(p,seat)=>p.act("reserve",{seat});
+    const reservations=reserve(one,-1)===400&&reserve(one,50)===400&&reserve(one,2)===409
+      &&reserve(one,16)===200&&reserve(two,16)===409&&reserve(one,16)===200&&reserve(one,20)===409
+      &&reserve(two,20)===200&&reserve(three,19)===200;
+    const arrival=()=>three.last().occupied.find(v=>v.id===one.id);
+    const entryTime=arrival()?.start,walk=Number.isFinite(entryTime)&&arrival().arrived===false
+      &&one.act("arrived")===200&&arrival().start===entryTime&&arrival().arrived&&arrival().seat===16;
+    const pair=(from,to,op="voice")=>from.act(op,op==="voice"?{peer:[to.id],audio:"A".repeat(5462)+"==",rate:48000}:{peer:to.id});
+    const privateLink=pair(one,two)===403&&pair(one,two,"link")===200&&two.last().incoming.includes(one.id)
+      &&pair(two,one)===403&&pair(two,one,"link")===200&&one.last().mutual.includes(two.id)
+      &&pair(one,two)===200&&two.last().peer===one.id&&!!two.last().audio&&!three.last().audio&&pair(one,three)===403
+      &&pair(two,one,"unlink")===200&&pair(one,two)===403&&pair(two,one)===403;
+    one.leave();one.leave();
+    const released=!arrival()&&reserve(one,16)===401;
+    const ticket={seat:16,arrived:true,popcorn:true},back=join(ticket),late=join(ticket);
+    const restored=back.last().occupied.some(v=>v.id===back.id&&v.seat===16&&v.arrived&&v.popcorn)
+      &&!late.last().occupied.some(v=>v.id===late.id)&&reserve(late,16)===409&&reserve(late,0)===200
+      &&!back.last().mutual.length&&pair(back,two)===403;
+    back.leave();late.leave();
+    record("Maxis tickets: atomic reservation, shared arrival, mutual voice only and release on disconnect",
+      reservations&&walk&&privateLink&&released&&restored,JSON.stringify({reservations,walk,privateLink,released,restored}));
+  }
   const noop=()=>{},S=BL.scene,root=S.createNode(),targets=new Set();
   const land={buildings:[{name:"Maxis Club Theater",x:0,z:0,yaw:0,d:2}],heightAt:()=>0,walkable:()=>true};
   const I=BL.dsbInteriors.create({root,exterior:{visible:true},land,weather:{shared:{state:{muted:true}},setInterior:noop},relocate:noop,lock:noop,onChange:noop});
@@ -58040,6 +58171,143 @@ const maxisChecks = BL => {
   const geometries=new Set();let nodes=0,finite=true;S.updateWorld(R.root);const visit=n=>{nodes++;if(n.geometry){geometries.add(n.geometry);finite&&=n.geometry.verts.every(Number.isFinite);}n.children.forEach(visit);};visit(R.root);
   record("Maxis: shared geometry, finite transforms and five authored lights",finite&&geometries.size<90&&nodes<2200&&R.lighting.lightCount===5,JSON.stringify({nodes,geometries:geometries.size}));
   record("Maxis: main theater gain exceeds lobby and physical screen changes state",R.gainAt(0,0)>R.gainAt(-5.6,16)&&R.gainAt(-5.6,16)>0&&typeof R.setMedia==="function");
+  // Rule: picking up popcorn, eating and throwing never release the seat or leave a hand occupied on exit.
+  const point=R.reviews["maxis-popcorn"].position,chair=R.seats[32],children=A.root.children.length,roomChildren=R.root.children.length;
+  const camera={position:{x:0,y:2,z:0},target:{x:0,y:2,z:-1}},cues=[],peers=[];
+  const visitor={root:S.createNode()},remotes={actors:()=>peers,body:id=>id===1&&peers.length?visitor:null};
+  const snacks=BL.maxisSnacks.create({room:R,avatar:A,camera,crew:C,wallets:{held:()=>-1},hud:{toast:noop},audio:{cue:name=>cues.push(name)},fx:{spawnParticle:noop},remotes});
+  const run=n=>{for(let i=0;i<n;i++){snacks.releasePose();snacks.update(1/60);}};
+  Object.assign(A.root.position,point,{y:point.y+A.baseY});
+  const collected=reachable(point.x,point.z)&&!clear(R.popper.position.x,R.popper.position.z)&&snacks.take();
+  run(120);const standing=snacks.stats().portions;
+  snacks.releasePose();Object.assign(A.root.position,chair.walkAt,{y:chair.floor+A.baseY});
+  const seated=C.sitPlayer(chair);run(100);
+  const ate=cues.includes("crunch")&&!snacks.take(true)&&snacks.stats().portions===standing-1;
+  for(let i=0;i<60;i++){snacks.toss();run(1);}
+  run(70);const thrown=snacks.stats();run(190);const clearAgain=snacks.stats();
+  // Regression: the sight used to pass through the person who intercepted the throw.
+  const peer={id:1,x:chair.x-.23,y:chair.floor,z:chair.z-1.8,radius:.3,height:2.2};
+  peers.push({...peer,id:2,z:peer.z-.3},peer);
+  Object.assign(visitor.root.position,{x:peer.x,y:peer.y+.75,z:peer.z});
+  let endZ=null;
+  snacks.toggle();
+  snacks.draw({save:noop,restore:noop,beginPath:noop,arc:noop,stroke:noop,fill:noop},(x,y,z)=>{endZ=z;return {x,y};});
+  snacks.toss();run(14);
+  const intercepted=snacks.stats().hits===1&&endZ>peer.z&&endZ<peer.z+.5&&visitor.root.poseOffset?.z<0&&visitor.root.position.z===peer.z;
+  run(24);const recovered=!visitor.root.poseOffset&&snacks.stats().splats===1;
+  peers.length=0;run(1);
+  record("Maxis: aim and throw stop at the nearest player, recoil leaves their place intact and the mark leaves with them",intercepted&&recovered&&!snacks.stats().splats,JSON.stringify({intercepted,recovered,endZ,peer,stats:snacks.stats()}));
+  snacks.dispose();
+  record("Maxis: popcorn waits for a seat, a burst caps at three throws and all splats and props clear",collected&&standing>0&&seated&&ate&&thrown.shot===3&&thrown.splats===3&&cues.includes("splat")&&!clearAgain.splats&&!clearAgain.flight&&A.camp.seat===chair&&A.root.children.length===children&&R.root.children.length===roomChildren&&!R.popper.children.length,JSON.stringify({collected,standing,seated,ate,thrown,clearAgain,cues}));
+  C.standPlayer();
+  // Rule: the offline crowd yields the visitor's chair and cannot carry lighting or actors into a new visit.
+  const original=R.lighting.lights,ambient=R.lighting.ambientFloor;
+  const crowd=BL.maxisShow.audience(R),house=BL.maxisShow.house(R,{readyState:0});
+  for(let i=0;i<60;i++)crowd.update(1/60);
+  const filled=new Set(crowd.actors.map(a=>a.id)).size===50&&R.seats.every(s=>!s.sitter);
+  C.sitPlayer(chair);crowd.update(1/60);
+  const yielded=A.camp.seat===chair&&crowd.actors.length===49&&!crowd.body(32).root.visible;
+  crowd.toggle();const empty=!crowd.actors.length&&chair.sitter===A;
+  C.standPlayer();crowd.toggle();crowd.update(1/60);
+  const back=crowd.actors.length===50&&crowd.body(32).root.visible;
+  // Rule: the map agrees with the real seats, and simulated guests can leave and return without claiming one.
+  // Regression: the picture was cropped on phones and the heads in row A
+  // crossed its lower edge from the rear. Project the real corners at every seat.
+  const M=BL.math.mat4,view=M.create(),vp=M.create(),clip=[],cropped=[];
+  for(const [width,height] of [[1320,810],[390,844],[844,390]]){
+    for(const [i,seat] of R.seats.entries()){
+      const aspect=width/height,{yaw,pitch,dist,target,fov}=BL.maxisStage.sightline(seat,aspect,height<=530);
+      const flat=dist*Math.cos(pitch);
+      const eye={x:target.x+Math.sin(yaw)*flat,y:target.y+Math.sin(pitch)*dist,z:target.z+Math.cos(yaw)*flat};
+      M.lookAt(view,eye,target,{x:0,y:1,z:0});
+      M.perspective(vp,fov,aspect,.1,750);M.multiply(vp,vp,view);
+      const z=R.screen.position.z+.04;
+      for(const x of [-6.7,6.7])for(const y of [.725,7.775]){
+        M.transformPoint4(clip,vp,x,y,z);
+        if(!(Math.max(Math.abs(clip[0]),Math.abs(clip[1]))<clip[3]))cropped.push([width,i,x,y]);
+      }
+      for(const a of crowd.actors){
+        if(a.z>=eye.z||a.id===i||Math.abs(a.x)>6.7)continue;
+        const ray=.725+(eye.y-.725)*(a.z-z)/(eye.z-z);
+        if(a.y+a.height>=ray)cropped.push([width,i,a.id]);
+      }
+    }
+  }
+  record("Maxis: all four corners fit and seated heads clear the screen from every place",!cropped.length,JSON.stringify(cropped.slice(0,5)));
+  const labels=new Set(),blocked=[];
+  R.seats.forEach((s,i)=>{
+    const path=BL.maxisStage.route(R,s,i);
+    labels.add(BL.maxisStage.label(i));
+    for(let j=1;j<path.length-1;j++)if(!clear(path[j-1].x,path[j-1].z,path[j].x,path[j].z))blocked.push([i,j]);
+  });
+  crowd.half();crowd.update(1/60);
+  const half=crowd.actors.length===25&&crowd.actors.every(actor=>crowd.taken(actor.id));
+  crowd.moving(-1);for(let n=0;n<600;n++)crowd.update(.05);
+  const departed=!crowd.busy&&crowd.actors.length===0;
+  crowd.moving(1);for(let n=0;n<600;n++)crowd.update(.05);
+  const arrived=!crowd.busy&&crowd.actors.length===50&&crowd.actors.every(actor=>{
+    const s=R.seats[actor.id];return !s.sitter&&Math.hypot(actor.x-s.x,actor.z-s.z)<.001;
+  });
+  crowd.react("ovation");crowd.update(.5);
+  const stood=crowd.body(0).root.position.y>R.seats[0].y+.25;
+  const staggered=crowd.body(4).root.position.y-R.seats[4].y<crowd.body(0).root.position.y-R.seats[0].y-.1;
+  for(let n=0;n<65;n++)crowd.update(.05,true);
+  record("Maxis: numbered seats, walk-in routes and ovations preserve occupancy",
+    labels.size===50&&!blocked.length&&half&&departed&&arrived&&stood&&staggered&&crowd.body(0).root.position.y<R.seats[0].y+.2,
+    JSON.stringify({labels:labels.size,blocked,half,departed,arrived,stood,staggered}));
+  // Contract: recover the host's current position, and discard an old host's delayed play after takeover.
+  const sim=BL.maxisPlayback.clock();
+  sim.anchor(1000,10,true);sim.update(1100,200,50);sim.update(1600,200,50);
+  const lost=sim.dropped===1&&sim.target(1700)===null;
+  sim.update(1800,200,50);
+  const caught=Math.abs(sim.target(1800)-10.8)<.001;
+  sim.disconnect();sim.update(2000,0,0);
+  const offline=sim.target(2000)===null;
+  sim.join();sim.update(5000,100,0);sim.update(5100,100,0);
+  const recent=Math.abs(sim.target(5100)-14.1)<.001;
+  sim.update(5600,800,0);sim.lose(5700);sim.takeover(6000);
+  sim.update(6100,100,0);sim.update(6500,100,0);
+  record("Maxis: delayed snapshots recover a viewer and a host change holds the film paused",
+    lost&&caught&&offline&&recent&&sim.backup&&sim.connected&&!sim.running&&Math.abs(sim.target(6500)-14.7)<.001);
+  // Rule: a reservation owns only its time slot. Adjacent shows may share an endpoint.
+  const plan=BL.maxisEvents.schedule(),phase=BL.maxisEvents.phase;
+  const later=plan.book("Second","",720000,1,0),earlier=plan.book("First","",600000,2,0);
+  const overlap=plan.book("Double booking","",660000,3,0),first=plan.shows[0];
+  const phases=phase(first,0)==="Up next"&&phase(first,590000)==="Doors open"&&phase(first,600000)==="Showtime";
+  first.interval=true;
+  const interval=phase(first,610000)==="Intermission";
+  plan.prune(720000);
+  const boundary=plan.shows.length===1&&plan.shows[0].title==="Second";
+  plan.cancel(plan.shows[0]);
+  record("Maxis: rehearsal slots reject conflicts, advance through doors and intermission and release on time or cancellation",
+    !later&&!earlier&&!!overlap&&phases&&interval&&boundary&&!plan.shows.length);
+  // Rule: the busiest rehearsal must drain every shot, pose and splatter, even if throwing is then disabled.
+  const stress=BL.maxisSnacks.trial(),policy={muted:true,tomatoes:true};
+  const show={actors:()=>crowd.actors,body:crowd.body,stress,policy};
+  const burst=BL.maxisSnacks.create({room:R,avatar:A,camera,crew:C,wallets:{held:()=>-1},hud:{toast:noop},audio:{cue:noop},fx:{spawnParticle:noop},remotes,show});
+  stress.start();crowd.react("clap");
+  let dodged=false;
+  for(let i=0;i<480;i++){
+    crowd.update(1/60);burst.releasePose();burst.update(1/60);
+    if(!dodged)dodged=crowd.actors.some(a=>Math.abs(crowd.body(a.id).parts.head.rotation.z)>.1);
+  }
+  const result=stress.stats();
+  policy.tomatoes=false;burst.toggle();burst.toss();
+  for(let i=0;i<20;i++){burst.releasePose();burst.update(1/60);}
+  record("Maxis: fifty throwers drain nine volleys and the host can disable player throws",
+    !result.running&&result.launched===450&&result.impacts===450&&burst.stats().spills>0&&!burst.aiming&&!burst.stats().shot&&!burst.stats().splats&&
+    dodged&&crowd.actors.every(a=>!crowd.body(a.id).root.poseOffset&&!crowd.body(a.id).parts.head.rotation.z),JSON.stringify({result,dodged}));
+  burst.dispose();
+  house.set(true);house.update(.7);
+  const mid=R.lighting.ambientFloor;
+  house.update(.8);
+  const dimmed=R.lighting.ambientFloor<mid&&mid<ambient&&R.lighting.lightCount===5;
+  house.set(false);house.update(1.5);
+  const restored=R.lighting.ambientFloor===ambient&&R.lighting.lights.every((v,i)=>v===original[i]);
+  house.set(true);house.update(.8);house.dispose();crowd.dispose();
+  record("Maxis: a full rehearsal yields a seat, fades lights in both directions and restores the room on exit",
+    filled&&yielded&&empty&&back&&dimmed&&restored&&R.lighting.lights===original&&R.root.children.length===roomChildren,
+    JSON.stringify({filled,yielded,empty,back,dimmed,restored}));
   const roomRoot=R.root;C.dispose();I.dispose();record("Maxis: actor and room disposal remove input targets and scene children",targets.size===0&&!root.children.includes(roomRoot));
 };
 
@@ -58068,10 +58336,16 @@ const rulersChecks = BL => {
   C.dispose();I.dispose();record("Without Rulers: three entry/exit cycles reuse one room, suppress exterior, stop room audio and dispose",lifecycle&&targets.size===0&&!root.children.includes(roomRoot)&&!I.audio.stats.contexts);
   // Rule: real ambience routing stays local and reuses its existing three-source audio pool.
   const savedAudio=window.AudioContext,activation=Object.getOwnPropertyDescriptor(navigator,"userActivation"),audioNodes=[],contexts=[];
+  // The menu-only order can inherit a muted master. Exercise both gates explicitly.
+  const masterMuted=BL.sound.muted;
   const node=()=>{const n={connected:false,stopped:false,gain:{value:0,setTargetAtTime(v){this.value=v;}},frequency:{value:0,setTargetAtTime(v){this.value=v;}},Q:{value:0},connect(){this.connected=true;},disconnect(){this.connected=false;},start(){},stop(){this.stopped=true;}};audioNodes.push(n);return n;};
   window.AudioContext=class {constructor(){this.destination={};this.currentTime=1;this.sampleRate=8000;this.state="running";contexts.push(this);}createGain(){return node();}createOscillator(){return node();}createBufferSource(){return node();}createBiquadFilter(){return node();}createBuffer(c,n){return {getChannelData:()=>new Float32Array(n)};}close(){this.state="closed";return Promise.resolve();}};
   Object.defineProperty(navigator,"userActivation",{configurable:true,value:{hasBeenActive:true}});
-  try{const audio=BL.dsbInteriorAudio.create();let clean=true;for(let i=0;i<3;i++){audio.setActive(true,"shop");audio.update(false);clean&&=audio.stats.contexts===1&&audio.stats.sources===3&&audio.stats.connected&&audioNodes[0].gain.value===.12;audio.setActive(false);clean&&=!audio.stats.connected;}audio.setActive(true,"shop");audio.update(true);clean&&=!audio.stats.connected;audio.dispose();record("Without Rulers audio: quiet shop gain, mute, three visits and disposal never duplicate contexts or leak connections",clean&&contexts.length===1&&contexts[0].state==="closed"&&audioNodes.every(n=>!n.connected));}finally{window.AudioContext=savedAudio;if(activation)Object.defineProperty(navigator,"userActivation",activation);else delete navigator.userActivation;}
+  try{const audio=BL.dsbInteriorAudio.create();
+    BL.sound.setMuted(true);audio.setActive(true,"shop");audio.update(false);
+    let clean=!audio.stats.connected;
+    BL.sound.setMuted(false);
+    for(let i=0;i<3;i++){audio.setActive(true,"shop");audio.update(false);clean&&=audio.stats.contexts===1&&audio.stats.sources===3&&audio.stats.connected&&audioNodes[0].gain.value===.12;audio.setActive(false);clean&&=!audio.stats.connected;}audio.setActive(true,"shop");audio.update(true);clean&&=!audio.stats.connected;audio.dispose();record("Without Rulers audio: quiet shop gain, mute, three visits and disposal never duplicate contexts or leak connections",clean&&contexts.length===1&&contexts[0].state==="closed"&&audioNodes.every(n=>!n.connected));}finally{BL.sound.setMuted(masterMuted);window.AudioContext=savedAudio;if(activation)Object.defineProperty(navigator,"userActivation",activation);else delete navigator.userActivation;}
   const D=BL.withoutRulersData;
   record("Without Rulers catalog: all categories and five themes contain real bounded official product previews",D.products.length===14&&D.categories.every(c=>D.filter(c.id).length>0)&&D.collections.every(c=>D.filter("home","",c.id).length>0)&&D.products.every(p=>D.official(p.url)&&p.title&&p.price>0&&/^data:image\/(png|jpeg|webp);base64,/.test(p.image))&&D.collections.every(c=>D.official(c.url)));
   record("Without Rulers catalog: local search is case insensitive and outbound links reject lookalikes and unsafe URLs",D.filter("home","BiP-85").map(p=>p.id).sort().join() === ["nyknyc-bip-85-t-shirt","nyknyc-bip-85-hoodie-black-and-white","bip-85-bucket-hat"].sort().join()&&D.filter("home","impossible nonproduct").length===0&&["javascript:alert(1)","https://www.without-rulers.com.evil.test/products/a","https://without-rulers.com/products/a","https://user:pass@www.without-rulers.com/","https://www.without-rulers.com/cart","https://www.without-rulers.com/?email=private"].every(u=>!D.official(u)));
@@ -58329,7 +58603,7 @@ const farmerChecks = BL => {
   record("Farmer Bill’s: no substitution of missing products or more expensive packs",
     !catalog({items:shelf}).order(custom.code)&&catalog({items:[...shelf,{...sampler,price:9999}]}).order("OGDS").total===79.8&&
     catalog({items:[{...special,stock:"out"}]}).order("#50001").blocked&&!catalog({items:[]}).order("HAUL"));
-  const v=BL.dsbVacancies.REGISTRY[2],e=I.registry.get("farmer-bills"),use=p=>{I.request(p);I.update(.4);};
+  const v=BL.dsbVacancies.REGISTRY.find(a=>a.number===6),old=BL.dsbVacancies.REGISTRY.find(a=>a.number===3),e=I.registry.get("farmer-bills"),use=p=>{I.request(p);I.update(.4);};
   record("Farmer Bill’s: neighboring doors choose the right venue",["maxis-club","farmer-bills","free-wallets"].every(id=>I.target(I.registry.get(id).entry).id===id));
   use(e.entry);
   const shop=I.active.room,clear=(x,z,bx,bz)=>I.walkable(x,z,bx,bz,0,1.75,{bodyRadius:.44});
@@ -58339,8 +58613,9 @@ const farmerChecks = BL => {
   shop.stock(catalog({items:[special,{...shelf[0],stock:"out"}]}));const empty=visible();
   shop.stock(live);shop.pack(custom,special,0);
   record("Farmer Bill’s: shelves reflect stock changes without losing targets",full===3&&low===1&&empty===0&&visible()===3);
-  record("Farmer Bill’s: permanent VAC 3, packing table collision and clear east aisle to the ranch",
-    v.status==="occupied"&&v.interiorId===shop.id&&e.building.name==="VACANT 19"&&e.building.x===57&&e.building.z===57&&
+  record("Farmer Bill’s: VAC 6 occupied and VAC 3 released, packing table collision and clear east aisle to the ranch",
+    v.status==="occupied"&&v.interiorId===shop.id&&e.building.name==="VACANT 5"&&e.building.x===4&&e.building.z===44&&
+    old.status==="vacant"&&!old.interiorId&&old.buildingId==="VACANT 19"&&e.entry.x<0&&Math.abs(e.entry.z-44)<1e-6&&
     !clear(0,4,0,1)&&clear(0,6,3.42,6)&&clear(3.42,6,3.42,-6)&&clear(3.42,-6,5,-9)&&shop.seats.every(s=>clear(s.walkAt.x,s.walkAt.z,s.walkAt.x,s.walkAt.z)));
   use(shop.portal.point);const r=I.active.room;
   r.release();const locked=!r.opened;r.pump();r.update(2,2,point);r.release();r.update(16,18,point);
@@ -61162,13 +61437,16 @@ const distributionAudioChecks = async () => {
     const module = `// ---- ${track} ----\n${readFileSync(join(root, "src", track), "utf8").trim()}`;
     const player = { window: {} }, music = `\n${module}\n`;
     runInNewContext(music, player);
-    const fixture = `<meta content="script-src 'sha256-${hash(music)}'"><script>${music}</script>`;
-    const pageWithTrack = externalizeModules(fixture, out, new Map([[group, [track]]]), () => module);
-    const url = JSON.parse(pageWithTrack.match(/deferredScripts = (\{[^}]*\})/)[1])[group];
     const recording = Buffer.from(player.window.BL.ghostMusic.boss, "base64");
-    record("distribution audio: the hosted hunt track is exactly the portable MP3, under its own content hash",
-      url === `/audio/${group}-${createHash("sha256").update(recording).digest("hex").slice(0, 16)}.mp3`
-      && readFileSync(join(out, url)).equals(recording) && !pageWithTrack.includes(player.window.BL.ghostMusic.boss));
+    for (const block of [module, pack(module, "js")]) {
+      const script = "\n" + block + "\n";
+      const fixture = `<meta content="script-src 'sha256-${hash(script)}'"><script>${script}</script>`;
+      const pageWithTrack = externalizeModules(fixture, out, new Map([[group, [track]]]), () => block);
+      const url = JSON.parse(pageWithTrack.match(/deferredScripts = (\{[^}]*\})/)[1])[group];
+      record("distribution audio: the hosted hunt track is exactly the portable MP3, under its own content hash" + (block === module ? "" : " (packed)"),
+        url === `/audio/${group}-${createHash("sha256").update(recording).digest("hex").slice(0, 16)}.mp3`
+        && readFileSync(join(out, url)).equals(recording) && !pageWithTrack.includes(player.window.BL.ghostMusic.boss));
+    }
     // The DSB rooms' pictures leave the deferred dsb bundle as same-origin files of the same bytes; the bundle still evaluates.
     const blocks = new Map(PICTURE_MODULES.map(src => [src, `// ---- ${src} ----\n${readFileSync(join(root, "src", src), "utf8").trim()}`]));
     const pictures = [...blocks.values()].flatMap(text => [...text.matchAll(/data:image\/(jpeg|png|webp|avif);base64,([A-Za-z0-9+/=]+)/g)]);
@@ -63225,7 +63503,12 @@ const studioSessionProof = async () => {
   for(let i=0;i<8;i++)await Promise.resolve();voice.stats.publishing=true;voice.stats.muted=true;voiceEvent();
   panel.querySelector("[data-mic]").fire("click");const mutedPublisherUnmutes=calls.toggle===1&&!voice.stats.muted&&calls.enable===1;
   voice.stats.publishing=false;
-  session.seat("audience-0");accept({t:"studio-result",action:"seat",ok:false,error:"occupied"});
+  session.seat(0);const oldSeat=calls.commands.at(-1).commandId;
+  session.seat(null);session.seat(1);const newSeat=calls.commands.at(-1).commandId;
+  accept({t:"studio-result",action:"seat",commandId:oldSeat,ok:false,error:"occupied"});
+  accept({t:"studio",state:{...snapshot,revision:3,mode:"discussion",playbackRevision:6}});
+  const lateReply=calls.rejected===0&&oldSeat!==newSeat;
+  accept({t:"studio-result",action:"seat",commandId:newSeat,ok:false,error:"occupied"});
   const rejection=calls.rejected===1&&panel.querySelector("[data-error]").textContent==="occupied"&&calls.commands.at(-1).playback===6&&calls.commands.at(-1).revision===undefined;
   accept({t:"studio",state:snapshot});const stale=session.stats.mode==="discussion";
   panel.querySelector("[data-next]").fire("click");const nextCommand=calls.commands.at(-1).action==="source"&&calls.commands.at(-1).source==="sample-quiet";
@@ -63252,7 +63535,7 @@ const studioSessionProof = async () => {
   net.state.room="live";session.leave();video.readyState=2;video.fire("canplay");const staleMetadataIgnored=video.currentTime===0;const cleaned=!room.screen.geometry.imageSurface&&video.paused&&video.muted&&!video.src&&session.stats.media===0;
   for(let i=0;i<3;i++){session.enter(room);session.leave();}
   session.dispose();accept({t:"studio",state:snapshot});
-  return {initial,connecting,listening,environmentMute,audible,micErrorKeepsSound,pendingPreviewRelease,previewReleaseDisabledForPublication,blocked,forbidden,discussion,mutedPublisherUnmutes,rejection,stale,nextCommand,catalogueSwap,qaWaiting,invitationConsent,finishQuestion,orderedQueue,buffering,bufferingClears,metadataRecovery,latestSourceSeek,onePendingSeek,latestSeekWaits,latestSeekAfterSettlement,seekSettles,staleMetadataIgnored,disconnected,cleaned,disposed:panel.removed&&calls.unsub===3&&body.children.length===1&&video.loads>=4};
+  return {initial,connecting,listening,environmentMute,audible,micErrorKeepsSound,pendingPreviewRelease,previewReleaseDisabledForPublication,blocked,forbidden,discussion,mutedPublisherUnmutes,lateReply,rejection,stale,nextCommand,catalogueSwap,qaWaiting,invitationConsent,finishQuestion,orderedQueue,buffering,bufferingClears,metadataRecovery,latestSourceSeek,onePendingSeek,latestSeekWaits,latestSeekAfterSettlement,seekSettles,staleMetadataIgnored,disconnected,cleaned,disposed:panel.removed&&calls.unsub===3&&body.children.length===1&&video.loads>=4};
 };
 
 const studioPreviewRangeProof = async () => {
@@ -67483,6 +67766,7 @@ const unitChecks = async () => {
   factoryChecks(BL);
   tessAnswerChecks(BL);
   sharedTessNewsChecks(BL);
+  tessRoundChecks(BL);
   const clearance = claimClearanceProof();
   record("hub footprint clearance: conservative rejection preserves circular boundaries, live reservations and exceptional numbers", clearance.failures === 0 && clearance.cases >= 4000, JSON.stringify(clearance));
   await unitPart("hopper", BL);
@@ -69042,7 +69326,7 @@ scene("dsb",{label:"SVRN visual review",query:"&view=svrn-door&weather=clear&tim
 
 scene("dsb",{label:"vacancy checkpoint",query:"&view=vac-overview&weather=clear&time=1200",opts:{w:640,h:400,readyMs:45000},steps:[{name:"dsb shoreline vacancy review",why:"contract: the integrated scene draws every vacancy sign and preserves review evidence",run:async b=>{
   const out=join(root,"untracked/vacancy-review");mkdirSync(out,{recursive:true});
-  const state=await b.evaluate('(()=>{const V=__ooga.dsb.vacancies;return {count:V.properties.length,signs:V.group.children.length,ids:V.properties.map(p=>p.address.number),texts:V.properties.every(p=>p.text===({1:"Free Puppies Rescue",2:"Free Hardware Wallets",3:"Farmer Bill\'s",7:"SVRN Society"}[p.address.number]||"VAC "+p.address.number)),visible:V.group.visible&&__ooga.dsb.exterior.visible};})()');
+  const state=await b.evaluate('(()=>{const V=__ooga.dsb.vacancies;return {count:V.properties.length,signs:V.group.children.length,ids:V.properties.map(p=>p.address.number),texts:V.properties.every(p=>p.text===({1:"Free Puppies Rescue",2:"Free Hardware Wallets",6:"Farmer Bill\'s",7:"SVRN Society"}[p.address.number]||"VAC "+p.address.number)),visible:V.group.visible&&__ooga.dsb.exterior.visible};})()');
   record("Vacancy browser: 35 registered signs are attached to the visible exterior",state.count===35&&state.signs===35&&state.texts&&state.visible&&new Set(state.ids).size===35,JSON.stringify(state));
   for(const name of ["vac-overview","vac-lower","vac-central","vac-upper","vac-windmills"]){
     await b.evaluate(`__ooga.pilot.goPreset(${JSON.stringify(name)});__shoreline.advance(.3)`);
@@ -69680,14 +69964,59 @@ const dsbStudioCheckpoint = {name:"dsb studio checkpoint",why:"playthrough: Stud
   };
   await b.key(" ");await step();
   const layout=await b.evaluate(`(()=>{const B=__ooga,D=B.dsb,R=D.interiors.active?.room;return {id:R?.id,seats:R?.seats.length,entry:R?.groundAt(0,17),lower:R?.groundAt(0,-6),stage:R?.groundAt(0,-12),exterior:D.exterior.visible,rain:D.weather.shared.state.drops,master:D.weather.shared.state.masterLevel,lights:R?.lighting.lightCount};})()`);
-  record("Studio: correct door reveals upper entrance, descending room and isolated stage",layout.id==="dsb-studio"&&layout.seats===39&&layout.entry===3&&layout.lower===0&&layout.stage===.6&&!layout.exterior&&layout.rain===0&&layout.master===0&&layout.lights===3&&!await b.evaluate("__ooga.crew.combatEnabled"),JSON.stringify(layout));
+  record("Studio: correct door reveals upper entrance, descending room and isolated stage",layout.id==="dsb-studio"&&layout.seats===39&&layout.entry===1.4&&layout.lower===0&&layout.stage===.6&&!layout.exterior&&layout.rain===0&&layout.master===0&&layout.lights===13&&!await b.evaluate("__ooga.crew.combatEnabled"),JSON.stringify(layout));
   const viewport=await b.evaluate('({action:!!document.getElementById("act").getClientRects().length,height:innerHeight,bodyHeight:document.body.scrollHeight,stageTop:document.querySelector(".stage").getBoundingClientRect().top})');
   record("Studio: the bottom action is touch-only and closed panels cannot scroll the scene",viewport.action===coarse&&viewport.bodyHeight<=viewport.height&&viewport.stageTop===0,JSON.stringify(viewport));
-  const routes=await b.evaluate(`(()=>{const B=__ooga,D=B.dsb,R=D.interiors.active.room,A=D.avatar,clear=(a,b)=>D.interiors.walkable(a[0],a[1],b[0],b[1],3,2,A);return {left:R.jukeboxAt.x<0,booth:clear([0,12],[5,12])&&clear([5,12],[5,15.5]),corridor:clear([0,17],[0,8.5]),balcony:clear([0,8.5],[13.5,8.5])&&clear([13.5,8.5],[12.5,6.8]),seats:R.seats.every(s=>clear([s.walkAt.x,s.walkAt.z],[s.walkAt.x,s.walkAt.z]))};})()`);
-  record("Studio: left archive, enterable right booth, corridor and balcony approaches stay clear",Object.values(routes).every(Boolean),JSON.stringify(routes));
-  const seatRoundTrip=await b.evaluate(`(()=>{const B=__ooga,R=B.dsb.interiors.active.room;return R.seats.every(s=>{B.pilot.navigate({position:{x:s.walkAt.x,y:s.floor,z:s.walkAt.z},yaw:s.viewYaw??0,pitch:.12,dist:3});return B.crew.sitPlayer(s)&&B.crew.standPlayer()&&!s.sitter;});})()`);
-  record("Studio: every audience, balcony and stage seat sits and stands safely",seatRoundTrip);
-  await b.evaluate('__ooga.pilot.navigate({position:{x:0,y:3,z:13},yaw:0,pitch:.12,dist:3})');
+  const routes=await b.evaluate(`(()=>{const B=__ooga,D=B.dsb,R=D.interiors.active.room,A=D.avatar,
+    clear=(a,b)=>D.interiors.walkable(a[0],a[1],b[0],b[1],R.groundAt(...a),2,A);
+    const cap=y=>B.crew.headCeiling({powered:true,traits:{power:2},baseY:1,root:{position:{x:-17,y:y+1,z:-15}}});
+    return {loft:Math.abs(cap(0)-7.58)<.001,bedroom:Math.abs(cap(8.1)-12.39)<.001,left:R.jukeboxAt.x<0,landing:clear([0,18],[5,18])&&clear([5,18],[5,21]),corridor:clear([0,17],[0,8.5]),
+      lounge:clear([0,8.5],[13.5,8.5])&&clear([13.5,8.5],[12.5,6.8]),stairs:clear([-21.25,11.5],[-21.25,-11]),
+      seats:R.seats.every(s=>clear([s.walkAt.x,s.walkAt.z],[s.walkAt.x,s.walkAt.z]))};})()`);
+  record("Studio: layered headroom, decorative jukebox, open landing, corridor, lounge and loft approaches stay clear",Object.values(routes).every(Boolean),JSON.stringify(routes));
+  // Capture what a real sit sends, including the fitted body. Check the same envelopes
+  // with the production Room policy, then play the assigned poses on the other page.
+  const trips=await b.evaluate(`(()=>{
+    const B=__ooga,D=B.dsb,R=D.interiors.active.room,A=D.avatar,N=BL.net,events=[],trips=[];
+    const id=9834,body=A.traits.name==="YellowBrokeIt"?"hotpixelgroup":"YellowBrokeIt";
+    const remote={id,login:body,display:body,body,zone:R.id,poseZone:R.id,yaw:0,hp:100,ko:false,jet:0,weapon:0};
+    BL.net={...N,state:{...N.state,room:"live",studio:{seats:[]}},poseNow:()=>events.push("flush"),
+      sendPose:(x,y,z)=>events.push({x,y,z}),studioCommand:(action,fields)=>{events.push({action,...fields});return true;}};
+    try{
+      for(const s of R.seats){
+        B.pilot.navigate({position:{x:s.walkAt.x,y:s.floor,z:s.walkAt.z},yaw:s.viewYaw??0,pitch:.12,dist:3});
+        events.length=0;B.pilot.action();
+        const p=A.root.position,pose=events[1],row={id:s.studioId,pose,claim:events[2],sit:A.camp.seat===s&&s.sitter===A&&events[0]==="flush"};
+        if(!row.sit){trips.push(row);break;}
+        const state=BL.net.state,other=R.seats[(s.studioId+2)%R.seats.length],o=other.roomOffset;
+        state.self={...pose,zone:R.id};
+        const distance=()=>BL.zoneMap.distance(state.self,remote,state.localOffset);
+        Object.assign(remote,{x:p.x+1,y:p.y-A.baseY,z:p.z});
+        state.studio.seats=[];
+        row.range=Math.abs(distance()-1)<.001;
+        Object.assign(remote,{x:other.x+o.x,y:other.floor+o.y,z:other.z+o.z});
+        state.studio.seats=[{id,seat:other.studioId}];
+        row.range&&=Math.abs(distance()-Math.hypot(other.x-p.x,other.floor-(p.y-A.baseY),other.z-p.z))<.001;
+        Object.assign(remote,pose);N.remotes.set(id,remote);
+        BL.net.state.studio.seats=[{id,seat:s.studioId}];D.remotes.update(1);
+        const q=D.remotes.body(id).root.position,actor=D.remotes.actors().find(a=>a.id===id);
+        row.mirror=!!actor&&Math.hypot(q.x-p.x,q.z-p.z,actor.x-p.x,actor.y-(p.y-A.baseY),actor.z-p.z)<.001;
+        events.length=0;B.pilot.action();
+        row.stand=!s.sitter&&!A.camp.seat&&events[0]?.action==="stand"&&events[1]==="flush"&&Math.hypot(events[2].x-p.x,events[2].y-(p.y-A.baseY),events[2].z-p.z)<.001;
+        trips.push(row);
+      }
+      return trips;
+    }finally{N.remotes.delete(id);BL.net=N;D.remotes.update(1/60);}
+  })()`);
+  const {studioSeatAllowed,studioSeats,parseStudioCommand}=await import("../worker/src/studio-policy.js");
+  const bad=trips.filter(({id,pose,claim,sit,mirror,stand,range},index)=>{
+    const p={...pose,zone:layout.id,body:"visitor"},a=studioSeats[index];
+    return !sit||!mirror||!stand||!range||id!==index||parseStudioCommand(claim)?.seat!==id
+      ||Math.hypot(p.x-a.x,p.z-a.z)>.75||!studioSeatAllowed(p,id,[])
+      ||studioSeatAllowed(p,id,[{...p,studioSeat:id}])||studioSeatAllowed({...p,x:a.x+4},id,[]);
+  });
+  record("Studio: every audience, lounge and stage seat claims, mirrors, measures local distance, excludes a second sitter and releases safely",trips.length===39&&!bad.length,JSON.stringify(bad.slice(0,3)));
+  await b.evaluate('__ooga.pilot.navigate({position:{x:0,y:1.4,z:17},yaw:0,pitch:.12,dist:3})');
   await b.send("Input.dispatchKeyEvent",{type:"keyDown",key:"w",code:"KeyW"});await step();await b.send("Input.dispatchKeyEvent",{type:"keyUp",key:"w",code:"KeyW"});
   await tap("#act");await step();await step();
   const cues=await b.evaluate('__ooga.dsb.interiors.audio.stats');
@@ -69716,7 +70045,7 @@ const dsbStudioCheckpoint = {name:"dsb studio checkpoint",why:"playthrough: Stud
     const standControls=await b.evaluate('Array.from(document.querySelectorAll("button")).filter(e=>/stand up/i.test(e.textContent)&&e.getClientRects().length&&getComputedStyle(e).visibility!=="hidden").length');
     record("Studio: seated control "+cycle+" shows one touch stand action and no desktop action or lighting button",standControls===(coarse?1:0)&&!await b.evaluate('Array.from(document.querySelectorAll("button")).some(e=>/stage lights|studio lights/i.test(e.textContent))'));
     await tap("#act");
-    const stood=await b.evaluate('({seat:!!__ooga.dsb.avatar.camp.seat,close:__ooga.pilot.closeWanted,clear:__ooga.dsb.interiors.walkable(__ooga.dsb.avatar.root.position.x,__ooga.dsb.avatar.root.position.z,__ooga.dsb.avatar.root.position.x,__ooga.dsb.avatar.root.position.z,0,2,__ooga.dsb.avatar)})');
+    const stood=await b.evaluate('({seat:!!__ooga.dsb.avatar.camp.seat,close:__ooga.pilot.closeWanted,clear:__ooga.dsb.interiors.walkable(__ooga.dsb.avatar.root.position.x,__ooga.dsb.avatar.root.position.z,__ooga.dsb.avatar.root.position.x,__ooga.dsb.avatar.root.position.z,.6,2,__ooga.dsb.avatar)})');
     record("Studio: "+(coarse?"touch":"keyboard")+" stand "+cycle+" restores clear ground and follow camera",!stood.seat&&!stood.close&&stood.clear,JSON.stringify(stood));
     await b.evaluate('__ooga.pilot.navigate({position:__ooga.dsb.interiors.active.room.spawn,yaw:Math.PI,pitch:.22,dist:3})');await step();await tap("#dsb-context");
     const snapshot=await b.evaluate(`(()=>{const B=__ooga,D=B.dsb;return {end:{indoor:!!D.interiors.active,seat:!!D.avatar.camp.seat,weather:D.weather.state.exterior,trigger:D.avatar.weapon.triggerHeld,projectiles:B.crew.stats().projectiles,rooms:D.interiors.rooms.size,records:B.renderer.stats.records},geometry:${gpuGeometryPageSnapshot}};})()`),end=snapshot.end;

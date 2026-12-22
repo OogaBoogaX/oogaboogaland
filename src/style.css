@@ -14738,6 +14738,15 @@ body:is([data-poker-seated="true"], [data-poker-table-view="true"], :has(#blackj
 .dsb-studio-tools button { min-height: 42px; background: #352a33; border: 1px solid #d5aa69; border-radius: 6px; color: #ffdfad; padding: 8px 12px; font: 12px system-ui; white-space: nowrap; }
 @media (max-width: 600px) { .dsb-studio-tools { top: 170px; right: 10px; } }
 
+/* Leave the harbour and sightlines to the program clear in the Studio. */
+.dsb-studio-active .dsb-studio-tools { top: calc(58px + env(safe-area-inset-top)); right: 10px; flex-direction: row; }
+.dsb-studio-active .dsb-studio-tools button { background: #181b2cde; border-color: #dbb07d8c; border-radius: 10px; }
+.dsb-studio-active .scanlines { opacity: .28; }
+@media (max-width: 600px) {
+  .dsb-studio-active .dsb-studio-tools { gap: 5px; }
+  .dsb-studio-active .dsb-studio-tools button { font-size: 11px; padding: 7px 9px; }
+}
+
 /* Equip expands the mobile HUD onto a second row: keep its fire target stable between taps. */
 .dsb-studio-active .weapon-hud { transition: background .15s ease; touch-action: manipulation; }
 
@@ -20016,7 +20025,7 @@ body.farmer-active #dsb-context:not([hidden]), #dsb-context.farmer-entry { backg
 @media (max-height:480px) {
   body.farmer-active #dsb-context:not([hidden]), #dsb-context.farmer-entry { bottom: 116px; }
 }
-/* VAC 3. Leave the 3D crate visible beside the packing slip, or above it in portrait. */
+/* VAC 6. Leave the 3D crate visible beside the packing slip, or above it in portrait. */
 .farmer-menu { color-scheme: light; color: #18354a; background: #fff3dc; border: 1px solid #dbb97b; border-radius: 12px; }
 #farmer-panel.farmer-menu.dsb-menu-shell.dsb-menu-engaged:not(:fullscreen):not(.maxis-fullscreen) { width: min(432px,calc(var(--menu-w) - 2 * var(--menu-edge))); scrollbar-gutter: auto; }
 #farmer-panel.farmer-menu.fb-table.dsb-menu-engaged.dsb-menu-shell:not(:fullscreen):not(.maxis-fullscreen) {

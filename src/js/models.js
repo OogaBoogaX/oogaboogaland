@@ -2391,7 +2391,12 @@
       const name = traits.name + "\0baked";
       let baked = cavemen.get(name);
       if (!baked) {
-        baked = BL.characterBaked.restore(traits.baked, { ...traits, wardrobeKey: undefined, equipmentBare: undefined });
+        try {
+          baked = BL.characterBaked.restore(traits.baked, { ...traits, wardrobeKey: undefined, equipmentBare: undefined });
+        } catch (error) {
+          if (!BL.characterLive?.failBuild(traits)) throw error;
+          return templateFor((BL.contributors || BL.characters).traitsFor(traits.name));
+        }
         // Older files embed the shared prop. Refresh just the default once per template, leaving
         // hidden parts, character-specific meshes and alternate skins alone.
         const node = baked.parts.gunBody;
@@ -2443,7 +2448,11 @@
     node.oogaBody = true;
     for (const child of node.children) markBody(child, parts);
   };
-  const caveman = (traits, template = templateFor(traits)) => {
+  const caveman = (traits, template) => {
+    if (!template) {
+      template = templateFor(traits);
+      if (traits.baked && !template.baked && !traits.wardrobeKey) traits = template.traits;
+    }
     // A baked one is drawn at the height and build it was baked at (a worn height in its owner's repository).
     if (template.baked && (template.traits.height !== traits.height || !!template.traits.slim !== !!traits.slim)) traits = { ...traits, height: template.traits.height, slim: template.traits.slim };
     const copies = new Map(), root = cloneArticulated(template.root, copies), parts = {};

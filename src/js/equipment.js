@@ -213,7 +213,7 @@
     if (!cave || !BL.characterEquipment) return;
     // A character published anew from its owner's repository rebuilds this body first (character-live.js), and then
     // everything it wears goes back on.
-    const renewed = BL.characterLive?.refresh(cave);
+    const renewed = BL.characterLive?.refresh(cave, true);
     // The repository can change just the pet, leaving the equipment and body untouched.
     const pet = BL.characterLive?.pet?.(cave.traits.baked);
     const old = applied.get(cave);

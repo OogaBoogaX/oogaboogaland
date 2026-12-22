@@ -115,7 +115,7 @@ On the mainland, the controls and controller guides, Tess's choices, map, donati
 voice picker and interaction prompts use the same glass, text and button states as the rail. Lagoon teal identifies
 selected tools, tabs, enabled settings and slider levels. Green still signals presence, a live microphone
 or success. Primary buttons use the orange gradient from Feed the Oogas. Highlighted borders and focus rings
-use its deeper orange. The Ember Den keeps gold for primary buttons and focus rings and green for selections.
+use its deeper orange. Standalone Ooga Chat uses the same colours on a plain near-black page. The Ember Den keeps gold for primary buttons and focus rings and green for selections.
 The chalkboard keeps its wooden frame, tool ledge and lettering. The donation screen, board art and character
 portraits keep their own artwork.
 

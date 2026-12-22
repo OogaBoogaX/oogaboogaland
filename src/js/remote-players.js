@@ -139,7 +139,9 @@
   // A scene with `ghost(cave, on)` (the hub, npc-ghosts.js) keeps the crew's copy on its own track instead: never
   // sent away nor marked `remoteControlled`, only drawn as a ghost while the remote body stands beside it.
   // `unarmed` is a place with no weapons: however a body's last pose reads, it shows neither club nor gun there.
-  const create = ({ root, crew = null, fx = null, player = null, posed = null, worldY = null, visible = sameZone, shortlist = null, hide = null, createGorilla = null, hideGorilla = null, ghost = null, unarmed = false, cloudSeat = null, cloudsShown = null }) => {
+  // An interior can present the same shared seat in a different layout. Apply
+  // its translation before easing so body, collisions and nameplate agree.
+  const create = ({ root, crew = null, fx = null, player = null, posed = null, localOffset = null, worldY = null, visible = sameZone, shortlist = null, hide = null, createGorilla = null, hideGorilla = null, ghost = null, unarmed = false, cloudSeat = null, cloudsShown = null }) => {
     const net = BL.net;
     // (Node's checks make pools with no document to measure in.)
     if (!nameFont && !plateQueued && typeof document !== "undefined" && typeof getComputedStyle === "function") {
@@ -305,8 +307,9 @@
     };
     const build = (rec) => {
       // A land's areas report from their own middles (zone-map.js `offsetOf`); this scene's coordinates add it back.
-      const o = BL.zoneMap.offsetOf(rec.poseZone || rec.zone), rx = rec.x + o.x, rz = rec.z + o.z;
-      const ry = worldY ? worldY(rx, rec.y, rz) : rec.y;
+      const o = BL.zoneMap.offsetOf(rec.poseZone || rec.zone), shift = localOffset && localOffset(rec);
+      const rx = rec.x + o.x - (shift ? shift.x : 0), rz = rec.z + o.z - (shift ? shift.z : 0);
+      const y = rec.y - (shift ? shift.y : 0), ry = worldY ? worldY(rx, y, rz) : y;
       const gorilla = rec.bodyKind === "gorilla" || rec.body.startsWith("gorilla:");
       const decoded = rec.bodyName || (gorilla ? rec.body.slice(8) : rec.body);
       // Claims are case-insensitive; scene maps use the contributor's canonical handle.
@@ -712,6 +715,7 @@
         const rec = net.remotes.get(entry.id);
         if (!rec || rec.body !== entry.body || selected && !selected.includes(rec)) drop(entry);
       }
+      const eye = (player ? player() : crew?.player)?.root?.position;
       const k = 1 - Math.exp(-EASE * dt);
       let n = 0;
       for (const rec of selected || net.remotes.values()) {
@@ -752,8 +756,9 @@
           entry.x = entry.cave.root.position.x; entry.y = entry.cave.root.position.y - entry.baseY; entry.z = entry.cave.root.position.z;
         }
         entry.restPhase = restPhase;
-        const o = BL.zoneMap.offsetOf(rec.poseZone || rec.zone), rx = rec.x + o.x, rz = rec.z + o.z;
-        const ry = worldY ? worldY(rx, rec.y, rz) : rec.y;
+        const o = BL.zoneMap.offsetOf(rec.poseZone || rec.zone), shift = localOffset && localOffset(rec);
+        const rx = rec.x + o.x - (shift ? shift.x : 0), rz = rec.z + o.z - (shift ? shift.z : 0);
+        const y = rec.y - (shift ? shift.y : 0), ry = worldY ? worldY(rx, y, rz) : y;
         const far = Math.hypot(rx - entry.x, ry - entry.y, rz - entry.z) > SNAP;
         const t = far ? 1 : k;
         entry.dx = (rx - entry.x) * t;
@@ -768,6 +773,7 @@
         entry.cave.root.visible = visible(rec) && !(!entry.gorilla && crew && crew.player && crew.player.traits.name === entry.name);
         if (entry.gorilla) poseGorilla(entry, rec, dt);
         else {
+          BL.characterLoads?.view(entry.name, entry.cave.root.visible, entry.cave.root.position, eye);
           pose(entry, rec, dt);
           showJet(entry, rec, dt);
           showWeapon(entry, rec, dt);

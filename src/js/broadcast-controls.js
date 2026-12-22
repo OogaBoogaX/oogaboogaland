@@ -3,8 +3,7 @@
 (() => {
   "use strict";
   const BL = window.BL;
-  const names = ["Hover", "Tripod", "Wall", "Tree"];
-  const create = (commit, cancel, home, place) => {
+  const create = (leave, home, place) => {
     const node = (tag, cls, text = "") => {
       const el = document.createElement(tag);
       el.className = cls; el.textContent = text;
@@ -18,18 +17,15 @@
     const dialog = node("dialog","bc-editor"), frame = node("div","bc-frame"), picture = node("canvas","bc-picture");
     dialog.setAttribute("aria-label","Broadcast camera");
     const guide = node("div","bc-guide"), line = node("div","bc-line"), tools = node("div","bc-tools slab");
-    const badge = node("strong","bc-badge"), info = node("span","bc-info"), mount = node("select","bc-select");
-    const back = button("Cancel",cancel), use = button("Use camera",commit), reset = button("Return to My View",home);
-    use.classList.add("foot-primary");
-    mount.setAttribute("aria-label","Camera mount");
-    mount.add(new Option("Auto","-1"));
-    names.forEach((name,i) => mount.add(new Option(name,i)));
+    const badge = node("strong","bc-badge"), info = node("span","bc-info");
+    const done = button("Done",leave), reset = button("Return to My View",home);
+    done.classList.add("foot-primary");
     const device = node("select","bc-select"), fit = button("Preview fit",() => { fitting = !fitting; layout(); });
     device.setAttribute("aria-label","Crop guide or preview device");
     for (const label of ["Full feed","Phone portrait","Phone landscape","Desktop"]) device.add(new Option(label));
-    const hint = node("span","bc-hint","Drag to aim · tap to move · WASD fly · Q/E height · arrows aim · +/− zoom");
+    const hint = node("span","bc-hint","");
     const aspect = [0,9/19.5,19.5/9,16/10];
-    let fitting = false, ratio = 1, onAir = false;
+    let fitting = false, ratio = 1;
     const layout = () => {
       const i = device.selectedIndex, sample = aspect[i] || ratio, box = fitting ? sample : ratio;
       dialog.classList.toggle("bc-fit",fitting);
@@ -40,7 +36,7 @@
       fit.textContent = fitting ? "Show guides" : "Preview fit";
       fit.setAttribute("aria-pressed",String(fitting));
       hint.textContent = fitting ? "Viewer fit · full outgoing frame" : i ? "Crop guide only · sends full frame" :
-        (onAir ? "Drag to aim" : "Drag to aim · tap to move") + " · WASD fly · Q/E height · arrows aim · +/− zoom";
+        (matchMedia("(pointer: coarse)").matches ? "Drag to aim" : "WASD fly · Q/E height · drag or arrows aim · +/− zoom") + " · it stays where you leave it";
       // Fit the whole viewer frame between the bars, including safe-area insets.
       const top = fitting ? hint.getBoundingClientRect().bottom + 8 : 0;
       const bottom = fitting ? tools.getBoundingClientRect().top - 8 : innerHeight;
@@ -86,7 +82,7 @@
       }
       if (e.type==="keyup") keys.delete(e.code);
       if (!dialog.open || e.metaKey || e.ctrlKey || e.altKey) return;
-      if (e.key==="Escape") { if (e.type==="keydown") cancel(); }
+      if (e.key==="Escape") { if (e.type==="keydown") leave(); }
       else if (e.key==="Tab" || e.key==="Enter" || e.target.tagName==="SELECT" && e.key.startsWith("Arrow")) return;
       else if (e.type==="keydown") keys.add(e.code);
       e.stopImmediatePropagation(); e.preventDefault();
@@ -101,8 +97,7 @@
     const read = () => {
       const g = BL.gamepad.state, b = BL.gamepad.BUTTON, bits = g.physical, fresh = bits & ~lastPad;
       lastPad = bits;
-      if (fresh & b.b) { cancel(); return; }
-      if (fresh & b.a) { if (!use.disabled) commit(); return; }
+      if (fresh & (b.a|b.b)) { leave(); return; }
       axes[0]=stick(g.rawLx); axes[1]=-stick(g.rawLy);
       axes[2]=!!(bits&b.rb)-!!(bits&b.lb);
       axes[3]=stick(g.rawRx)+dx/12; axes[4]=-stick(g.rawRy)+dy/12;
@@ -113,22 +108,20 @@
       for (let i=0;i<6;i++) axes[i]=Math.min(1,Math.max(-1,axes[i]));
     };
     line.append(badge,info);
-    tools.append(device,fit,mount,back,reset,use);
+    tools.append(device,fit,reset,done);
     frame.append(picture,guide);
     dialog.append(frame,line,hint,pad,tools);
     document.body.append(dialog);
-    dialog.oncancel = e => { e.preventDefault(); cancel(); };
+    dialog.oncancel = e => { e.preventDefault(); leave(); };
     window.addEventListener("keydown",key,true);
     window.addEventListener("keyup",key,true);
     const ctx = picture.getContext("2d",{alpha:false});
-    let oldRange, oldMount, oldIssue;
-    const show = (manual,live) => {
-      clear(); onAir=manual; fitting=false; device.selectedIndex=0; mount.selectedIndex=0;
-      oldRange=oldMount=oldIssue=null;
-      badge.textContent=manual ? "● ON AIR · Manual Flight" : live ? "Private preview · previous shot on air" : "Private setup";
+    let oldRange, oldIssue;
+    const show = manual => {
+      clear(); fitting=false; device.selectedIndex=0;
+      oldRange=oldIssue=null;
+      badge.textContent=manual ? "● ON AIR" : "Not on air";
       badge.classList.toggle("bc-air",manual);
-      use.textContent=manual ? "Lock camera" : "Use camera";
-      use.disabled=true; back.hidden=manual;
       lastPad=BL.gamepad.state.physical;
       dialog.showModal(); dialog.focus(); layout(); window.addEventListener("resize",layout);
       window.addEventListener("blur",clear);
@@ -145,23 +138,14 @@
       }
       ctx.drawImage(frame,0,0,picture.width,picture.height);
     };
-    const status = (r,available,issue) => {
-      const n=Math.round(r), chosen=+mount.value;
-      if (chosen>0 && chosen!==available) mount.value="-1";
-      const type=+mount.value<0 ? available : +mount.value;
-      if ((!!issue || r>=45)!==info.classList.contains("bc-warn") || n!==oldRange || available!==oldMount || issue!==oldIssue || type!==last) {
-        oldRange=n; oldMount=available; oldIssue=issue;
-        for(let i=1;i<4;i++) mount.options[i+1].disabled=i!==available;
-        info.textContent=issue || names[type]+" · "+n+" / 55 m"+(r>=45?" · Range limit":"");
-        info.classList.toggle("bc-warn",!!issue || r>=45);
-        use.disabled=!!issue;
-      }
-      last=type;
-      return type;
+    const status = (r,issue) => {
+      const n=Math.round(r), warn=!!issue || r>=45;
+      if (n===oldRange && issue===oldIssue && warn===info.classList.contains("bc-warn")) return;
+      oldRange=n; oldIssue=issue;
+      info.textContent=issue || n+" / 55 m"+(r>=45?" · Range limit":"");
+      info.classList.toggle("bc-warn",warn);
     };
-    mount.onchange=()=>{ if(!oldIssue) status(oldRange,oldMount,oldIssue); };
-    let last=-1;
-    return { show,hide,draw,status,read,axes,get mount(){return last;},dispose() {
+    return { show,hide,draw,status,read,axes,dispose() {
       hide(); dialog.remove(); window.removeEventListener("keydown",key,true); window.removeEventListener("keyup",key,true);
     }};
   };

@@ -182,7 +182,7 @@
     const scope=BL.outdoorScope.state.scope;
     if(scene.id==="hub" ? scope!=="main" : scene.id==="dsb" ? scope!=="dsb" : !scene.gameplayPublic) return null;
     const camera=controller.lens || BL.broadcastFlight.read(view,scene.camera), p=camera.position;
-    const pilot=scene.debug.pilot, mount=controller.mount, a=controller.actions;
+    const pilot=scene.debug.pilot, a=controller.actions;
     let x=p.x,y=p.y,z=p.z;
     if(!controller.lens && pilot?.view==="first-person" && pilot.player) {
       const feet=pilot.player.root.position, radius=scene.id==="hub"?4:3;
@@ -193,8 +193,9 @@
     out.length=a?15:7;
     out[0]=Math.round(100*x); out[1]=Math.round(100*y); out[2]=Math.round(100*z);
     out[3]=Math.round(camera.yaw*100); out[4]=Math.round(camera.pitch*100);
-    out[5]=controller.lens ? mount?.kind || 0 : 4;
-    out[6]=controller.lens && mount ? Math.round(100*mount.length) : 0;
+    // The last two are the mount and its length: always a hovering drone (4 behind a first-person host), no length.
+    out[5]=controller.lens ? 0 : 4;
+    out[6]=0;
     if(a) {
       if(!local?.gaze.active) { out.length=7; return out; }
       for(let i=0;i<6;i++) out[i+7]=Math.round(a[i]*100);
@@ -260,7 +261,7 @@
     );
   });
   const observer=parent=>{
-    const root=group(parent), air=group(root), lens=group(root), legs=group(root), bracket=group(root);
+    const root=group(parent), air=group(root), lens=group(root);
     const arms=remote(), actions=new Float32Array(6), rotors=[];
     air.geometry=airframe();
     lens.geometry=cameraHead();
@@ -272,13 +273,6 @@
       Object.assign(blade.position,{x:side*motorX,y:.327+clearance,z:side*end*motorZ});
       rotors.push(blade);
     }
-    for(let i=0;i<3;i++) {
-      const pivot=group(legs); pivot.rotation.y=i*2*Math.PI/3;
-      part(pivot,0,-.5,.14,.038,1.035,.038,steel).rotation.x=-.27;
-      part(pivot,0,-.99,.276,.079,.05,.075,rubber);
-    }
-    part(bracket,0,0,.5,.08,.09,1,steel);
-    const plate=part(bracket,0,0,1,.26,.32,.055,gold);
     const update=(cave,rec,dt,gorilla)=>{
       const now=BL.net.serverNow(), a=rec.camera, age=now-rec.cameraAt;
       if(!a || age>800 || age< -200 || rec.zone!==rec.cameraZone || !cave.root.visible) {
@@ -295,9 +289,6 @@
       const turn=-a[3]/100-root.rotation.y;
       root.rotation.y+=Math.atan2(Math.sin(turn),Math.cos(turn))*k;
       lens.rotation.x+=(a[4]/100-lens.rotation.x)*k;
-      air.visible=a[5]===0 || a[5]===4; legs.visible=a[5]===1; bracket.visible=a[5]===2 || a[5]===3;
-      legs.scale.y=bracket.scale.z=Math.max(.01,a[6]/100);
-      plate.scale.x=a[5]===3?.48:.26;
       tally.visible=tail.visible=now%1000<650;
       for(let i=0;i<4;i++) rotors[i].rotation.y+=dt*(i%2?32:-32);
       if(a.length===15 && !gorilla && cave.parts?.armL) {

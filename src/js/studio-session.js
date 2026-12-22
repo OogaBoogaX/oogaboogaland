@@ -13,7 +13,7 @@
     const catalogue=BL.studioMedia;
     for(const source of catalogue.sources){const option=document.createElement("option");option.value=source.id;option.textContent=source.title;sourceSelect.appendChild(option);}
     video.muted=true;
-    let active=false,disposed=false,room=null,state=null,soundEnabled=false,soundWanted=false,soundAttempt=false,soundGeneration=0,soundFailure="",muted=false,attempting=false,playBlocked=false,buffering=false,elapsed=0,returnFocus=null,visit=0,playGeneration=0,seatClaim=null,awaitingSeat=false,micRequested=false,micRequestGeneration=0,programGain=1,personalProgram=1,selectedSource=null,captions=false;
+    let active=false,disposed=false,room=null,state=null,soundEnabled=false,soundWanted=false,soundAttempt=false,soundGeneration=0,soundFailure="",muted=false,attempting=false,playBlocked=false,buffering=false,elapsed=0,returnFocus=null,visit=0,playGeneration=0,seatClaim=null,awaitingSeat=null,micRequested=false,micRequestGeneration=0,programGain=1,personalProgram=1,selectedSource=null,captions=false;
     const mediaUrl=path=>location.protocol==="file:"?new URL((location.pathname.endsWith("/src/index.html")?"":"src/")+path.slice(1),location.href).href:path;
     const currentSource=()=>catalogue.byId[state?.source]||catalogue.sources[0];
     const isHost=()=>state?.hostId===BL.net.state.selfId;
@@ -28,7 +28,10 @@
     };
     const command=(action,fields={})=>{
       error.textContent="";
-      if(!BL.net.studioCommand(action,{...fields,playback:state?.playbackRevision,commandId:`studio-${++sequence}`}))error.textContent="The room is disconnected. Rejoin before changing the session.";
+      const commandId=`studio-${++sequence}`;
+      if(BL.net.studioCommand(action,{...fields,playback:state?.playbackRevision,commandId}))return commandId;
+      error.textContent="The room is disconnected. Rejoin before changing the session.";
+      return null;
     };
     const syncSound=()=>{soundEnabled=soundWanted&&BL.voice.stats.ready===true&&BL.voice.stats.enabled===true&&!BL.voice.stats.blocked&&!playBlocked&&!BL.voice.stats.error&&!soundFailure&&BL.voice.stats.receiveState!=="failed"&&BL.voice.stats.receiveState!=="disconnected";video.muted=!soundEnabled||muted||BL.sound.muted;};
     const offSound=BL.sound.subscribe(syncSound);
@@ -100,7 +103,18 @@
     };
     const accept=message=>{
       if(!active)return;
-      if(message.t==="studio-result"){if(message.action==="seat")awaitingSeat=false;if(!message.ok){error.textContent=message.error||"The room rejected this action.";if(message.action==="seat"){seatClaim=null;onSeatRejected();}}return;}
+      if(message.t==="studio-result"){
+        if(message.action==="seat"){
+          // A delayed refusal for an earlier chair must not evict a later sitter.
+          if(!awaitingSeat||message.commandId!==awaitingSeat)return;
+          awaitingSeat=null;
+        }
+        if(!message.ok){
+          error.textContent=message.error||"The room rejected this action.";
+          if(message.action==="seat"){seatClaim=null;onSeatRejected();}
+        }
+        return;
+      }
       const incoming=message.state;
       if(state&&incoming&&(incoming.epoch<state.epoch||(incoming.epoch===state.epoch&&incoming.revision<state.revision)))return;state=incoming;
       if(!state){video.pause();if(BL.voice.stats.publishing||micRequested){micRequestGeneration++;micRequested=false;BL.voice.dropMic();}reflect();return;}
@@ -109,7 +123,7 @@
       reconcile();reflect();
     };
     const unsubscribeVoice=BL.voice.subscribe(()=>{if(active){reflect();}});
-    const unsubscribe=BL.net.subscribeStudio(accept),unsubscribeAccount=BL.net.subscribe(()=>{if(active){if(BL.net.state.room!=="live"){state=null;awaitingSeat=false;video.pause();}reflect();}});
+    const unsubscribe=BL.net.subscribeStudio(accept),unsubscribeAccount=BL.net.subscribe(()=>{if(active){if(BL.net.state.room!=="live"){state=null;awaitingSeat=null;video.pause();}reflect();}});
     const listen=(el,event,fn)=>el.addEventListener(event,fn,{signal:events.signal});
     const refreshDevices=async()=>{const token=visit;try{const devices=await BL.voice.devices();if(!active||token!==visit)return;deviceSelect.replaceChildren();const fallback=document.createElement("option");fallback.value="";fallback.textContent="Default microphone";deviceSelect.appendChild(fallback);for(const device of devices){if(!device.deviceId)continue;const option=document.createElement("option");option.value=device.deviceId;option.textContent=device.label||"Microphone";deviceSelect.appendChild(option);}deviceSelect.value=BL.voice.stats.deviceId||"";}catch{if(active&&token===visit)error.textContent="Microphone device list unavailable. Default microphone remains usable.";}};
     listen(q("[data-close]"),"click",()=>close());listen(dialog,"cancel",e=>{e.preventDefault();close();});
@@ -135,13 +149,18 @@
     listen(document,"visibilitychange",()=>{if(active&&!document.hidden){reconcile();reflect();}});
     const close=()=>{if(dialog.open){dialog.close();BL.dsbMenuShell?.present(dialog,false);onOpen(false);returnFocus?.focus();returnFocus=null;}};
     const leave=()=>{
-      if(!active)return;visit++;soundGeneration++;playGeneration++;attempting=false;active=false;micRequestGeneration++;micRequested=false;programGain=1;close();state=null;seatClaim=null;awaitingSeat=false;soundEnabled=false;soundWanted=false;soundAttempt=false;soundFailure="";playBlocked=false;buffering=false;selectedSource=null;video.pause();video.muted=true;video.removeAttribute("src");video.querySelectorAll("track").forEach(track=>track.remove());video.load();
+      if(!active)return;visit++;soundGeneration++;playGeneration++;attempting=false;active=false;micRequestGeneration++;micRequested=false;programGain=1;close();state=null;seatClaim=null;awaitingSeat=null;soundEnabled=false;soundWanted=false;soundAttempt=false;soundFailure="";playBlocked=false;buffering=false;selectedSource=null;video.pause();video.muted=true;video.removeAttribute("src");video.querySelectorAll("track").forEach(track=>track.remove());video.load();
       if(room?.screen)delete room.screen.geometry.imageSurface;room=null;BL.voice.stop();
     };
     return {
-      enter:r=>{if(disposed)return;visit++;attempting=false;active=true;room=r;state=BL.net.state.studio||null;loadSource();r.screen.geometry.imageSurface={dynamic:true,asset:{width:320,height:180,load:()=>video},rect:[-3.5,-1.75,7,3.5]};reconcile();reflect();},
+      enter:r=>{if(disposed)return;visit++;attempting=false;active=true;room=r;state=BL.net.state.studio||null;loadSource();r.screen.geometry.imageSurface=r.previewStandby&&new URLSearchParams(location.search).get("net")==="0"?r.previewStandby:{dynamic:true,asset:{width:320,height:180,load:()=>video},rect:[-3.5,-1.75,7,3.5]};reconcile();reflect();},
       leave,open:()=>{if(!active||dialog.open)return;returnFocus=document.activeElement;dialog.showModal();BL.dsbMenuShell?.present(dialog,true);onOpen(true);reflect();},close,
-      seat:seat=>{seatClaim=seat;awaitingSeat=seat!==null;command(seat===null?"stand":"seat",seat===null?{}:{seat});},
+      seat:seat=>{
+        seatClaim=seat;awaitingSeat=null;
+        if(BL.net.state.room!=="live")return;
+        if(seat===null)command("stand");
+        else awaitingSeat=command("seat",{seat});
+      },
       update:dt=>{if(!active)return;const talking=state?.hostId&&(isHost()?BL.voice.stats.speaking:BL.voice.speaking?.(state.hostId));const target=talking?0.35:1;programGain+=(target-programGain)*(1-Math.exp(-Math.min(dt,.1)/(talking?0.08:0.45)));if(state)video.volume=Math.max(0,Math.min(1,state.volume*programGain*personalProgram));elapsed+=dt;if(elapsed>.5){elapsed=0;reconcile();reflect();}},
       setMuted:on=>{muted=!!on;syncSound();},
       get isOpen(){return dialog.open;},get playing(){return active&&!video.paused;},

@@ -27,13 +27,19 @@
     const c = ctx.chats, chats = { media: (id) => c.call("media", id), list: () => c.call("chats"), start: (body) => c.call("startChat", body), preview: (id) => c.call("chatPreview", id),
       island: ctx.island, open: c.open, leave: c.leave, request: c.request, hear: c.hear };
     let last = null;
-    const openIsland = () => {
+    // The chat's name goes in the address's fragment, which the browser keeps from every server (cloud-panel.js reads it).
+    const openIsland = (title) => {
       const island = ctx.island();
       if (!island) return "The island can't be reached from here.";
-      location.assign(new URL("/?goLive=1", island));
+      location.assign(new URL("/?goLive=1#title=" + encodeURIComponent(title), island));
       return "";
     };
     const view = BL.chatHosts.create({ node, head, space, chats, joinVoice: () => ctx.actions.joinVoice(), mute: () => ctx.actions.mute(), faceOf, openIsland });
+    // Playing along on the island: beside Share in the room's bar, its words folding to an icon on a narrow screen.
+    const toIsland = node.querySelector(".hc-open-island"), words = document.createElement("span");
+    words.textContent = toIsland.title = toIsland.textContent;
+    toIsland.replaceChildren(BL.oogaChatMenu.icon("island"), words);
+    head.querySelector(".hc-share").before(toIsland);
     // The list tabs' footers end or leave the chat as the Ooga Chat tab's does (ooga-chat-panels.js `accountRow`).
     ctx.actions.endChat = (at) => view.endFrom(at);
     ctx.actions.leaveChat = (at) => view.leaveFrom(at);
