@@ -158,9 +158,10 @@ expire after 15 seconds. A confirmed account renews in a batch about every
 20 seconds, with a 45-second lease. An account holds one home through
 reconnects and travel, including its return seat while in a destination.
 The alarm and every incoming action enforce expiry. Directory failure
-closes admission. A seat that lapses with no answer from the directory closes
-its socket with `stale`, which the page retries. A seat the directory answered
-and did not accept closes with `replaced`. Switching to `drain` allows existing reservations to
+closes admission. A seat that lapses closes its socket with `stale`,
+which the page retries, whether the directory gave no answer or the home itself was
+held up. A seat the directory refuses before its end, or whose account has another seat by
+then, closes with `replaced`. Switching to `drain` allows existing reservations to
 return but stops new accounts. Wait for zero socket and movement counts
 before changing between numbered and single Room operation. Drain also
 blocks new venue entries. A reconnect to the same place or a return to
@@ -269,6 +270,10 @@ combat and movement do not depend on the Commons writer.
 * `admit` takes the verified `id`, `session`, `body`, `zone` and `replace` (zero for a new arrival, exact prior generation
   for a replacement). The account and the case-insensitive character claim are unique. A gorilla and its Ooga
   share one claim. Retrying for the same session reads the existing assignment.
+  A `stale` refusal names the existing generation when the home sends the account's verified seat on the
+  account's latest connection, which the directory counts. A restarted home can then replace the membership
+  its lost connection left, instead of waiting for that lease to end. A replaced copy of that home knows only
+  an older connection: it is told nothing, and a replacement it asks for is refused.
 * `counts` reports active, held, returning and pending slots per owner. Each owner has 32 seats. A destination
   reservation already costs one seat. A held player or a returning traveller also occupies one seat.
 * The trusted pool prefers a party member's owner, then a previous healthy owner and a nearby owner within a fill
