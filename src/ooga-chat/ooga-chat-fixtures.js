@@ -214,7 +214,8 @@
     if (!CHATS.includes(offered)) throw new Error(`Unknown fixture chats "${offered}" (${CHATS.join(", ")})`);
     // The directory: each chat's roles as chat-roles.js keeps them, its members, and the feeds open on it.
     const rooms = new Map();
-    const room = (id, title, zone, ago, cast, roles = {}) => rooms.set(id, { id, title, zone, startedAt: now() - ago, cast, host: roles.host, cohosts: new Map((roles.cohosts || []).map((c) => [c, now() - 500000])),
+    const volleys = typeof location === "object" && new URLSearchParams(location.search).get("throws") === "demo";
+    const room = (id, title, zone, ago, cast, roles = {}) => rooms.set(id, { id, title, zone, startedAt: now() - ago, cast, throws: { enabled: true, threshold: 5 }, meters: new Map(), ready: new Map(), serial: 0, host: roles.host, cohosts: new Map((roles.cohosts || []).map((c) => [c, now() - 500000])),
       queue: new Map(roles.queue || []), invites: new Map(roles.invites || []), offers: new Map(), stage: new Set(), removed: new Set(), removedInfo: new Map(), cooldown: new Map(), ended: false, sample: true, feeds: new Set() });
     if (offered === "on" || offered === "mine") {
       // Listening and speaking from both apps (`via`), each here or on the stage since a different moment (`since`).
@@ -224,6 +225,12 @@
         member(4, "sample-wren", "listener", { via: "island", since: ago(500) }), member(5, "sample-kite", "listener", { via: "app", since: ago(200) }),
         member(6, "sample-lark", "listener", { via: "app", since: ago(100) }), member(7, "sample-heron", "listener", { via: "island", since: ago(550) })],
       { host: "gh:9001", cohosts: ["gh:9002"], queue: [["gh:9004", now() - 30000], ["gh:9005", now() - 10000]], invites: [["gh:9006", now() + 60000]] });
+      if (volleys) {
+        const oak = rooms.get("fixtureChatOak01");
+        const names = ["ash", "pebble", "otter", "pine"];
+        if (roster === "crowd") names.push("moss", "elm", "swift", "birch", "hare", "sage", "finch", "ivy", "fox", "maple", "cedar", "eagle", "wolf");
+        for (const [i, name] of names.entries()) oak.cast.push(member(8 + i, "sample-" + name, "listener", { via: "app", since: ago(90 - i) }));
+      }
       room("fixtureChatDune1", "Building DSB Land", "none", 120000, [member(11, "sample-dune", "speaker", { via: "island", since: ago(110) }),
         member(12, "sample-gull", "listener", { via: "app", since: ago(60) })], { host: "gh:9011" });
       // Its stage is open: a request there is approved the moment it is made.
@@ -246,7 +253,7 @@
       return { id: r.id, title: r.title, zone: r.zone, startedAt: r.startedAt, host: { login: host.login, display: host.display || host.login, character: null }, speakers, listeners: r.cast.length + r.feeds.size - speakers, open: !!r.open };
     }).sort((a, b) => b.speakers + b.listeners - a.speakers - a.listeners || b.startedAt - a.startedAt);
     const chats = async () => ({ chats: listing() });
-    const chatInfo = (r) => ({ id: r.id, title: r.title, zone: r.zone, startedAt: r.startedAt, ...(r.zone === "live" ? { gameplay: { phase: r.sample ? "live" : "paused" } } : {}), host: r.host, cohosts: [...r.cohosts.keys()], offers: [...r.offers.keys()], open: !!r.open });
+    const chatInfo = (r) => ({ throws: r.throws, id: r.id, title: r.title, zone: r.zone, startedAt: r.startedAt, ...(r.zone === "live" ? { gameplay: { phase: r.sample ? "live" : "paused" } } : {}), host: r.host, cohosts: [...r.cohosts.keys()], offers: [...r.offers.keys()], open: !!r.open });
     // How a sample answers a co-host offer, a moment after it is made: Sample Pebble accepts, Sample Otter says not now,
     // and everyone else leaves it open, so a host sees every state (docs/ooga-chat-hosts.md, Roles).
     const COHOST_ANSWERS = { "sample-pebble": true, "sample-otter": false };
@@ -335,7 +342,7 @@
       const after = (ms, fn) => { const id = setTimeout(() => { timers.delete(id); if (!closed) fn(); }, ms); timers.add(id); };
       const clear = () => { for (const id of timers) clearTimeout(id); timers.clear(); };
       const snapshot = () => message({ type: "snapshot", zone, epoch, revision, participants: people, you: you(), connection,
-        ...(r ? { chat: chatInfo(r), roomText: true } : {}) });
+        ...(r ? { chat: chatInfo(r), roomText: true, throws: { at: now(), ready: r.ready.get(self()[0]?.id) || 0, meters: [...r.meters], serial: r.serial } } : {}) });
       // A delta changes the fixture's own list too, so a resync's snapshot matches it; `skip` leaves a gap.
       const delta = (upsert, remove = [], skip = 0) => {
         const gone = new Set([...remove, ...upsert].map((p) => p.id));
@@ -511,6 +518,25 @@
           default: return no("malformed");
         }
       };
+      const lob = (from, to, crowd = false) => {
+        const P = BL.chatThrowPolicy, at = now(), wait = r.ready.get(from) - at;
+        if (!r.throws.enabled || from === to || !P.eligible(people.find((p) => p.id === to))) return { ok: false, error: { code: "not_allowed" } };
+        if (wait > 0) return { ok: false, error: { code: "cooldown", retryAfter: Math.ceil(wait / 1000) } };
+        // Mirror a single server batch with one timestamp and the target's final meter.
+        const hits = [[from, to, at]];
+        if (crowd) for (const p of r.cast) {
+          if (p.role === "listener" && p.id !== to && !(r.ready.get(p.id) > at)) hits.push([p.id, to, at]);
+        }
+        let m = r.meters.get(to);
+        for (const [id] of hits) {
+          r.ready.set(id, at + P.GAP);
+          m = P.hit(m, r.throws.threshold, at);
+        }
+        if (m) r.meters.set(to, m);
+        r.serial += hits.length;
+        message({ type: "throws", serial: r.serial, at, hits, meters: [[to, m]] });
+        return { ok: true };
+      };
       const join = () => {
         clear();
         status("connecting");
@@ -625,6 +651,23 @@
           if (closed || !zone) return 0;
           const requestId = ++requests, mine = self()[0], me = mine && people.find((p) => p.id === mine.id);
           after(120, () => {
+            if (type === "throwSettings" && r && me) {
+              if (me.id !== r.host || !BL.chatThrowPolicy.thresholds.includes(fields.threshold) || typeof fields.enabled !== "boolean")
+                return message({ type: "result", requestId, ok: false, error: { code: "not_allowed" } });
+              for (const [id, m] of r.meters) if (!m.mute) r.meters.delete(id);
+              r.throws = { enabled: fields.enabled, threshold: fields.threshold };
+              message({ type: "chat", chat: chatInfo(r) });
+              return message({ type: "result", requestId, ok: true });
+            }
+            if (type === "throw" && r && me && fields.item === "poop") {
+              const demo = volleys && r.id === "fixtureChatOak01";
+              const answer = lob(me.id, fields.to, demo && roster === "crowd");
+              // On the demo page other listeners join in after the visitor throws. Two splats clear before the last wave.
+              if (answer.ok && demo && roster !== "crowd") {
+                [160, 280, 2200, 2380, 2530, 2690].forEach((delay, i) => after(delay, () => lob("gh:" + (9004 + i), fields.to)));
+              }
+              return message({ type: "result", requestId, ...answer });
+            }
             if (type === "roomText" && r && me && fields.chatId === r.id) {
               const at = now();
               message({ type, chatId: r.id, id: at, at, participantId: me.id, text: fields.text });

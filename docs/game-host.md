@@ -451,7 +451,7 @@ longer relays the hunt.
 
 ## Privacy
 
-The hosted DSB rescue keeps its world checkpoint indefinitely, including stray routes and generations, simulation time, and outstanding piles. It contains no account ownership. Its private `account:<id>` record keeps the adopted dog (id, name and breed), scoop count, migration status, last drop time, and the last command, sequence and result for reconnects. It has no inactivity expiry. Account deletion closes rescue admission, evicts the socket and erases the record. Same-zone peers receive the dog and its current pose under a session identifier. Companion poses live only in memory.
+The hosted DSB rescue keeps its world checkpoint indefinitely, including stray routes and generations, simulation time, and outstanding piles. It contains no account ownership. Its private `account:<id>` record keeps the adopted dog (id, name and breed), scoop count, migration status, last drop time, and the last command, sequence and result for reconnects. It has no inactivity expiry. Account deletion closes rescue admission, evicts the socket and erases the record. Same-zone peers receive the dog, its current pose and its jetpack fuel percentage or unequipped state under a session identifier. The private body label includes a hash of the host epoch, session generation and lowercase login. Peers can match it to a player on the room roster to display the same fuel level. The label, poses and fuel readings live only in memory.
 
 While a hunt runs, its object's storage holds the hunt as the rules snapshot it, which includes its players' numeric
 account ids. The record is deleted when the hunt ends. An alarm set with its first save deletes one left 10 minutes
