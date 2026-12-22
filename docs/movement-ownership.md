@@ -309,8 +309,13 @@ With the private `MOVEMENT_OWNERS` binding, use `MovementControl.command` for ad
 The directory serializes these changes while `input(owner, moves)` goes directly to the assigned object. Its
 batch of up to 32 validated outside inputs returns only the most recent accepted pose for each changed account.
 Sequence numbers start above zero. One SQLite row per owner holds the latest accepted
-poses by generation. A nonempty input batch writes that row once. Stale batches write
-nothing. For partitioned homes, an input still pending after one second may send one
+poses by generation. The owner keeps that frame in memory, answers every read from it and
+saves the row at most once every five seconds (`SAVE_MS`) while poses arrive, with an alarm
+for the last one. A freeze, a departure and an expiry save it at once, so a transfer
+always starts from the exact pose. A restart can lose up to five seconds of accepted
+poses. The next input replaces a moving player's. A home sends a resting player's last
+pose once more, a second after the save was due, so nobody stays behind. Stale batches
+write nothing. For partitioned homes, an input still pending after one second may send one
 identical copy inside the original two-second deadline. Both calls spend batch credit.
 Only the live generation and session with exactly the same sequence and coordinates
 can recover a frame receipt without another write. One outstanding pair per owner
@@ -318,9 +323,11 @@ per home is allowed. A refusal or error that arrives first still fails the pass.
 Lease rows still govern admission, freeze and expiry. A cold baseline overlays
 the current frame on the transfer checkpoints. Expiry, replacement and retirement remove
 the matching entries. The private home counters `inputBatches` and `frameWrites`
-count acknowledged nonempty batches and their SQLite frame writes, even on a
-relay resync. An exact copy can confirm the original write while making zero
-new writes. Only the winning receipt reaches the counters. They reset on wake
+count acknowledged nonempty batches and the owner's SQLite frame saves, even on a
+relay resync. A receipt names every save since the one before it, including an alarm's,
+so `frameWrites` is normally far below `inputBatches`. An exact copy can confirm a
+saved frame while making zero new writes. Only the winning receipt reaches the
+counters. Each save alarm is billed as one more row, which neither counter includes. They reset on wake
 and omit lost receipts, lease writes and
 cleanup. Compare them with provider totals before estimating spend.
 Drain before reverting to code that only reads checkpoints.

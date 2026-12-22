@@ -3,6 +3,7 @@
 // synchronously, even when a private RPC is still in flight. Room remains the fallback.
 import { copyOnce } from "../crowd/copy.js";
 import { outsidePeers } from "./outside-peers.js";
+import { SAVE_MS } from "./partition-policy.js";
 import { rpcValue } from "./socket-home.js";
 
 const eligible = p => p?.body && p.zone === "outside" && !p.suite && !p.pokerVoice && !p.travel;
@@ -11,6 +12,9 @@ const matches = (entry, p) => entry.player === p && eligible(p) && entry.body ==
 const key = e => ({ id: e.id, session: e.session, generation: e.lease.generation, owner: e.lease.owner });
 const position = p => ({ x: p.x, y: p.y, z: p.z, yaw: p.yaw });
 const RENEW = 3000;
+// An owner saves within SAVE_MS and a restart before then loses the pose. Send a
+// resting player's last pose once more after that, so it cannot stay behind.
+const REPEAT = SAVE_MS + 1000;
 
 // Preserve the original failure across recovery attempts. Raw RPC
 // messages can contain deployment details and never leave the adapter.
@@ -207,7 +211,7 @@ export function islandMotion(room) {
     };
     for (const e of entries.values()) if (e.uncertain || !active(e)) await attempt(e);
     for (const p of room.players.values()) if (!entries.has(p.id) && eligible(p) && !p.held && p.motionSession) {
-      const e = { player: p, id: p.id, session: p.motionSession, body: p.body, sent: -1, sequence: 0, rows: new Map() };
+      const e = { player: p, id: p.id, session: p.motionSession, body: p.body, sent: -1, again: Infinity, sequence: 0, rows: new Map() };
       entries.set(p.id, e);
       await attempt(e);
     }
@@ -276,7 +280,7 @@ export function islandMotion(room) {
         const p = e.player;
         room.authority?.settle(p, Date.now());
         const seq = p.poseSeq || 0;
-        if (seq === e.sent) continue;
+        if (seq === e.sent && now < e.again) continue;
         e.sequence = Math.max(Date.now(), e.sequence + 1);
         updates.push({ ...key(e), zone: "outside", sequence: e.sequence, ...position(p) });
         sent.push([e, seq]);
@@ -287,14 +291,17 @@ export function islandMotion(room) {
         // Count the durable receipt even if the relay needs a new epoch.
         // An RPC with no reply contributes to failures, never an inferred write.
         if (result.inputBatches === 1) stats.inputBatches++;
-        if (result.frameWrites === 1) stats.frameWrites++;
+        if (Number.isSafeInteger(result.frameWrites)) stats.frameWrites += result.frameWrites;
         if (peers && result.code === "resync") { replaceGraph = true; return; }
         if (!result.ok || result.accepted !== updates.length) {
           // The owner answered and did not take every pose: its members are in doubt.
           for (const e of group) e.uncertain = true;
           throw new Error("Lost pose");
         }
-        for (const [e, seq] of sent) e.sent = seq;
+        for (const [e, seq] of sent) {
+          e.again = seq === e.sent ? Infinity : now + REPEAT;
+          e.sent = seq;
+        }
         stats.moves += updates.length;
       }
     }));

@@ -73,6 +73,27 @@ function home(t, ownerOf = () => 1) {
   };
 }
 
+test("regression: a player who stops is sent once more after the owner's save, so an owner that restarted before it cannot leave them behind", async t => {
+  const h = home(t), sent = [], input = h.streams.input;
+  h.streams.input = (owner, epoch, updates) => { sent.push(updates); return input(owner, epoch, updates); };
+  const p = await h.join(1);
+  for (let i = 0; i < 80; i++) {
+    p.x = i / 10;
+    p.poseSeq++;
+    await h.pass(100);
+  }
+  const count = sent.length, [last] = sent.at(-1);
+  assert.ok(count <= 82, "A moving player is never sent twice");
+  for (let i = 0; i < 7; i++) await h.pass(800);
+  assert.equal(sent.length, count);
+  await h.pass(800);
+  assert.equal(sent.length, count + 1);
+  assert.equal(sent.at(-1)[0].x, last.x);
+  assert.ok(sent.at(-1)[0].sequence > last.sequence);
+  for (let i = 0; i < 40; i++) await h.pass(800);
+  assert.equal(sent.length, count + 1);
+});
+
 test("regression: on a busy home a change is applied by the pass behind the one in flight, which passing() names while settled() waits for traffic to stop", async t => {
   const h = home(t), first = await h.join(1);
   const idle = () => new Promise(resolve => setImmediate(resolve));

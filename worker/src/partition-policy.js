@@ -11,6 +11,9 @@ export const SPLIT = .8, CALM = Math.ceil(SEATS * SPLIT) - 1;
 // them. A pool that ends below a home's overflow owner leaves the rest of that home to the shared pool.
 export const SHARE = Math.floor(CALM / (SEATS - CALM));
 export const overflow = home => HOMES + 1 + Math.floor((home - 1) / SHARE);
+// An owner saves its moving poses once per interval. Rows written are the dearest part of a pose stream. An
+// idle object keeps its memory for about ten seconds, so the closing save has to land well inside that.
+export const SAVE_MS = 5000;
 const MAX_AGE = 5000, SUSTAIN = 10000, COOL = 30000, MERGE = 180000;
 const VALID = ["cpu", "tickLate", "incoming", "outgoing", "backlog", "snapshotAge"];
 

@@ -511,6 +511,95 @@ test("rule: one durable write covers a full input batch and a cold owner keeps o
   assert.equal(ctx.storage.sql.exec("select poses from motion_frame").one().poses, "{}");
 });
 
+test("rule: a moving crowd writes one frame every five seconds and its last step is saved without another input", async t => {
+  let now = 100000;
+  t.mock.method(Date, "now", () => now);
+  const ctx = { storage: storage(), id: { name: "outside-owner-1" } };
+  const wake = () => new MovementOwner(ctx, { ENVIRONMENT: "staging", MOVEMENT_PILOT: "1" });
+  const alarms = [], setAlarm = ctx.storage.setAlarm;
+  ctx.storage.setAlarm = function (at, options) { alarms.push([at, !!options?.allowUnconfirmed]); return setAlarm.call(this, at); };
+  let owner = wake();
+  const seat = { ...admit(1), owner: 1, generation: 1, expiresAt: now + 45000, sequence: 0 };
+  assert.ok(await owner.install(seat));
+  const saves = () => ctx.storage.db.prepare("select total_changes() as n").get().n;
+  const step = (sequence, repeatable) => owner.input(1, [{ ...seat, ...final.motion, x: sequence / 100, sequence }], repeatable);
+  const saved = () => wake().baseline(1).accepted[0].sequence;
+  const before = saves();
+  let written = 0;
+  for (let i = 1; i <= 240; i++) {
+    const { accepted, frameWrites } = step(i);
+    assert.equal(accepted.length, 1);
+    assert.equal(owner.baseline(1).accepted[0].sequence, i, "Readers never wait for a save");
+    written += frameWrites;
+    now += 125;
+    if (now >= ctx.storage.alarm) { ctx.storage.alarm = null; await owner.alarm(); }
+  }
+  // Thirty seconds of input: one save as it starts, then one for each interval.
+  assert.ok(saves() - before <= 7, saves() - before + " writes");
+  // Only the first of these waits for nothing already named, and none holds a reply.
+  assert.ok(alarms.length <= 8);
+  assert.ok(alarms.slice(1).every(([, unconfirmed]) => unconfirmed));
+  // The first copy of an unsaved input cannot claim a durable write. After the save it can.
+  written += step(241).frameWrites;
+  assert.equal(written, saves() - before, "Receipts name every save, including an alarm's");
+  assert.equal(step(241, true).confirmedPriorWrite, false);
+  assert.ok(saved() < 241);
+  now = ctx.storage.alarm;
+  ctx.storage.alarm = null;
+  await owner.alarm();
+  assert.equal(step(241, true).confirmedPriorWrite, true);
+  assert.equal(saved(), 241);
+  // At rest the save alarm gives way to the lease's.
+  now = ctx.storage.alarm;
+  ctx.storage.alarm = null;
+  const rest = saves();
+  await owner.alarm();
+  assert.equal(ctx.storage.alarm, seat.expiresAt);
+  assert.equal(saves(), rest);
+  // An alarm that never arrives leaves the next input to save.
+  assert.equal(owner.extend(1, [{ ...seat, until: now + 45000 }]).length, 1);
+  now += 100;
+  step(242);
+  now += 100;
+  step(243);
+  now += 6000;
+  assert.equal(step(244).frameWrites, 1);
+  assert.equal(saved(), 244);
+  // A cancelled transfer restores this owner. Freezing keeps the exact pose for it.
+  step(245);
+  assert.equal(saved(), 244);
+  assert.equal(owner.freeze(seat).sequence, 245);
+  owner = wake();
+  assert.ok(await owner.install({ ...seat, expiresAt: now + 45000 }));
+  assert.equal(owner.baseline(1).accepted[0].sequence, 245);
+});
+
+test("regression: naming the save alarm while a lease alarm is read keeps the earlier one", async t => {
+  let now = 100000;
+  t.mock.method(Date, "now", () => now);
+  const ctx = { storage: storage(), id: { name: "outside-owner-1" } };
+  const owner = new MovementOwner(ctx, { ENVIRONMENT: "staging", MOVEMENT_PILOT: "1" });
+  const seat = { ...admit(1), owner: 1, generation: 1, expiresAt: now + 45000, sequence: 0 };
+  assert.ok(await owner.install(seat));
+  ctx.storage.alarm = null;
+  await owner.alarm();
+  owner.input(1, [{ ...seat, ...final.motion, sequence: 1 }]);
+  now += 45000;
+  ctx.storage.alarm = null;
+  const reads = [];
+  ctx.storage.getAlarm = () => new Promise(resolve => reads.push(resolve));
+  const next = { ...admit(2), owner: 1, generation: 2, expiresAt: now + 45000, sequence: 0 };
+  const firing = owner.alarm();
+  const joining = owner.install(next);
+  owner.input(1, [{ ...next, ...final.motion, sequence: 1 }]);
+  now += 100;
+  owner.input(1, [{ ...next, ...final.motion, sequence: 2 }]);
+  assert.equal(reads.length, 2);
+  for (const answer of reads) answer(null);
+  await Promise.all([firing, joining]);
+  assert.equal(ctx.storage.alarm, now + 4900);
+});
+
 test("contract: two private owners transfer the last accepted pose, fence stale input and survive restart", async () => {
   const { service, send } = pilot();
   const a = move(await send(admit(1)));

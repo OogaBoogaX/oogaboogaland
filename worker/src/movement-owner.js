@@ -3,7 +3,7 @@
 import { MovementReceipts } from "./movement-receipts.js";
 import { multiplayerRuntime } from "./multiplayer-runtime.js";
 import { DurableObject } from "cloudflare:workers";
-import { SEATS, OWNERS } from "./partition-policy.js";
+import { SEATS, OWNERS, SAVE_MS } from "./partition-policy.js";
 
 export const enabled = env => multiplayerRuntime(env) && env.MOVEMENT_PILOT === "1";
 export const ownerName = n => "outside-owner-" + n;
@@ -23,6 +23,14 @@ function latest(p, frame) {
 
 export class MovementOwner extends DurableObject {
   #receipts = new MovementReceipts();
+  // The latest accepted poses, ahead of the saved row by at most SAVE_MS. A reset can lose that much.
+  // A home sends a resting player's pose once more after that, which repairs it.
+  #poses = null;
+  #dirty = false;
+  #saved = 0;
+  #armed = 0;
+  // Frames saved since the last receipt, by an input or outside one.
+  #writes = 0;
 
   // A second freeze after rollback or install after retirement would silently
   // change the writer. Join the in-flight operation even across later changes.
@@ -41,13 +49,25 @@ export class MovementOwner extends DurableObject {
   }
 
   #frame() {
+    if (this.#poses) return this.#poses;
     const value = this.ctx.storage.sql.exec("select poses from motion_frame where k=1").toArray()[0];
-    return value ? JSON.parse(value.poses) : {};
+    return this.#poses = value ? JSON.parse(value.poses) : {};
   }
 
-  #save(frame) {
+  #save() {
     this.ctx.storage.sql.exec("insert into motion_frame values(1,?) on conflict(k) do update set poses=excluded.poses",
-      JSON.stringify(frame));
+      JSON.stringify(this.#frame()));
+    this.#dirty = false;
+    this.#saved = Date.now();
+    this.#writes++;
+  }
+
+  // An overdue frame is saved by the next input too, so no reply waits for this alarm to be confirmed.
+  // It may replace a lease expiry a few seconds earlier. Every read checks the expiry itself.
+  #arm(due) {
+    if (this.#armed > Date.now() && this.#armed <= due) return;
+    this.#armed = due;
+    this.ctx.storage.setAlarm(due, { allowUnconfirmed: true }).catch(() => { this.#armed = 0; });
   }
 
   #forget(retired) {
@@ -58,7 +78,7 @@ export class MovementOwner extends DurableObject {
       delete frame[p.generation];
       changed = true;
     }
-    if (changed) this.#save(frame);
+    if (changed) this.#save();
   }
 
   #allowed(owner) {
@@ -93,6 +113,8 @@ export class MovementOwner extends DurableObject {
     if (!same(p, q)) return null;
     sql.exec("update pose set live=0 where id=?", q.id);
     latest(p, this.#frame());
+    // A cancelled transfer returns to this copy, even after a restart.
+    if (this.#dirty) this.#save();
     return p.x === null ? null : snapshot(p);
   }
 
@@ -148,10 +170,15 @@ export class MovementOwner extends DurableObject {
         frame[q.generation] = [q.sequence, q.x, q.y, q.z, q.yaw];
         accepted.set(q.id, this.#row(q, owner));
       }
-      // One durable write regardless of how many coalesced samples arrived.
-      if (changed) this.#save(frame);
-      return { ok: true, accepted: [...accepted.values()], frameWrites: changed ? 1 : 0,
-        confirmedPriorWrite: !changed && accepted.size > 0 };
+      if (changed) {
+        this.#dirty = true;
+        if (now >= this.#saved + SAVE_MS) this.#save();
+        else this.#arm(this.#saved + SAVE_MS);
+      }
+      const frameWrites = this.#writes;
+      this.#writes = 0;
+      return { ok: true, accepted: [...accepted.values()], frameWrites,
+        confirmedPriorWrite: !changed && accepted.size > 0 && !this.#dirty };
     });
   }
 
@@ -172,14 +199,24 @@ export class MovementOwner extends DurableObject {
   }
 
   async alarm() {
+    this.#armed = 0;
+    const moving = this.#dirty;
     this.#forget(this.ctx.storage.sql.exec("delete from pose where until<=? returning generation", Date.now()).toArray());
-    await this.#schedule();
+    if (this.#dirty) this.#save();
+    // A crowd on the move needs the next save. Naming it now spares its inputs an earlier alarm.
+    if (moving) this.#arm(Date.now() + SAVE_MS);
+    else await this.#schedule();
   }
 
   async #schedule() {
     const storage = this.ctx.storage;
-    const alarm = await storage.getAlarm();
+    const alarm = this.#armed || await storage.getAlarm();
+    // An input can name a closing save while the alarm is read. That one stands.
+    this.#armed ||= alarm || 0;
     const due = storage.sql.exec("select min(until) as due from pose").one().due;
-    if (due && (!alarm || due < alarm)) await storage.setAlarm(due);
+    if (!due || this.#armed && this.#armed <= due) return;
+    this.#armed = due;
+    try { await storage.setAlarm(due); }
+    catch (error) { this.#armed = 0; throw error; }
   }
 }
