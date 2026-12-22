@@ -143,22 +143,29 @@ export async function beginCase(windowEnd, startGenerators, startMedia) {
 // A delayed first sample can put the next observation just after a
 // speaker change. Let the previous tone clear before testing silence.
 const toneMs = 1600;
-export async function settleVoice(changed, windowEnd, observe) {
+// Most renewals take 300 to 650 ms.
+const renewalMs = 700;
+export async function settleVoice(changed, windowEnd, observe, renew) {
   const due = changed + toneMs;
   requireProof(due < windowEnd + 5000, "Expired voice sample window");
   // At startup a slow negotiation can leave a monitor due during this
   // tone. Finish it once, retaining both original deadlines. The voice
   // supervisor never has two calls in flight.
   const renewal = windowEnd + 2000;
-  const next = observe && renewal < due && Date.now() < due ?
-    { due: renewal, placement: await observe() } : null;
+  let next = null;
+  if (observe && renewal < due && Date.now() < due) {
+    next = { due: renewal, placement: await observe() };
+    // The later the first sound, the later this renewal would be after its sample and the
+    // next speaker change. Send it now when the tone leaves the time.
+    if (due - Date.now() >= renewalMs) next.renewed = await renew(next);
+  }
   while (Date.now() < due) await new Promise(resolve => setTimeout(resolve, due - Date.now()));
   return next;
 }
 
 // Packet arrival overlaps rotation, observation and renewal. Leave the
 // entire loopback tone interval after the last receiver reports payload.
-export async function primeVoice(audio, windowEnd, observe) {
+export async function primeVoice(audio, windowEnd, observe, renew) {
   const latest = windowEnd + 5000 - toneMs;
   const remaining = latest - Date.now();
   requireProof(remaining > 0, "Expired RTP readiness window");
@@ -170,7 +177,7 @@ export async function primeVoice(audio, windowEnd, observe) {
     requireProof(await Promise.race([audio("prime"), expired]) === true, "RTP readiness rejected");
     requireProof(Date.now() < latest, "Expired RTP readiness window");
   } finally { clearTimeout(timer); }
-  return settleVoice(Date.now(), windowEnd, observe);
+  return settleVoice(Date.now(), windowEnd, observe, renew);
 }
 
 // Keep ticking during the two media calls. A gap longer than maxLagMs
@@ -336,7 +343,7 @@ export async function runCase(id, file, host) {
         guard.attempts === 0 && guard.cleanupPending === false, "Media guard");
       return result;
     });
-    async function monitor(holding, preparing = false, rotate = false) {
+    async function monitor(holding, preparing = false, voice, beside) {
       const delay = at + 2000 - Date.now();
       if (delay > 0) await timers.setTimeout(delay);
       requireProof(!stopping, "Aborted");
@@ -344,11 +351,14 @@ export async function runCase(id, file, host) {
       const requested = Date.now();
       // Inspection and the first speaker change use independent services.
       // Neither can authorize a cost reading or heartbeat by itself.
-      const window = host.window(run, at, requested, rows, holding);
-      const { readings, hazards, placement, end = requested } = rotate ?
-        (await Promise.all([window, audio("rotate")]))[0] : await window;
+      const [{ readings, hazards, placement, end = requested }] = await Promise.all([
+        host.window(run, at, requested, rows, holding), beside?.()]);
       requireProof(!stopping, "Aborted");
       requireProof(end >= requested && end <= Date.now(), "Bad sample time");
+      // The voice start and its first renewal have the least time left. Neither waits
+      // for this window's cost or heartbeat, and a failed one stops the case at once.
+      const step = voice?.(end);
+      step?.catch(abort);
       const decision = await watch({ usage: { run, start: at, end, readings }, generators: rows, hazards, preparing });
       if (decision.action !== "watch") throw new Error(stopLine(decision.action, decision.fault || decision.reason, placement));
       if (holding) requireProof(decision.online === spec.players && placement?.run === run &&
@@ -358,27 +368,27 @@ export async function runCase(id, file, host) {
         (spec.layout !== "two-homes" || placement.homes === 2) &&
         (spec.layout !== "two-owners" || placement.owners === 2),
         "Layout lost");
+      requireProof(!stopping, "Aborted");
       at = end;
       // Name the reading both lanes just accepted, so a repeated or late heartbeat renews nothing twice.
       const replies = await Promise.all(commands("heartbeat", { at }));
       requireProof(replies.every((s, i) => s?.plan?.run === pair[i].plan.run && !s.reason &&
         s.phase !== "drain" && s.heartbeatUntil > Date.now()), "Heartbeat");
+      await step;
       return placement;
     }
     await monitor(false);
     // Opening browsers can span several meter windows. Do not allow the
     // watchdog to expire while waiting for a slow or absent device.
-    let attached;
-    const attach = Promise.resolve(host.attach(media, spec.receivers)).then(ok => { attached = ok === true; },
+    let attached, firstDue;
+    Promise.resolve(host.attach(media, spec.receivers)).then(ok => { attached = ok === true; },
       () => { attached = false; });
-    while (attached === undefined && Date.now() - start.started < 30000) await monitor(false, true);
-    requireProof(attached, "Missing browsers");
-    await attach;
     const phase = spec.layout === "cross" ? "cross" : "hold";
-    requireProof((await p.controller.command(run, phase))?.phase === phase, "Phase refused");
     let lagMs = 0;
     const hold = async () => {
-      const firstDue = await beginCase(at, async () => {
+      const startGenerators = async () => {
+        requireProof((await p.controller.command(run, phase))?.phase === phase, "Phase refused");
+        requireProof(!stopping, "Aborted");
         const ready = await machines(machine => p.generator.start({ ...p.config, plan: p.plan, machine,
           radius: spec.radius, gameplay: phase === "hold" }));
         if (!stopping && ready.every(ok => ok === true)) {
@@ -386,16 +396,19 @@ export async function runCase(id, file, host) {
           pump.catch(abort);
         }
         return ready;
-      }, () => audio("begin", m.config));
+      };
+      // The start has to end inside the window before it, so it leaves once that window is read.
+      const begin = async end => {
+        if (attached) firstDue = await beginCase(end, startGenerators, () => audio("begin", m.config));
+      };
+      while (!firstDue && attached !== false && Date.now() - start.started < 30000) await monitor(false, true, begin);
+      requireProof(firstDue, "Missing browsers");
       requireProof(!stopping, "Aborted");
       const approach = Date.now() + 30000;
       const proof = phase === "cross" ? crossingProof(spec.players) : null;
       let changed, until, crossed = false, returned = false, reached = false, next;
       const observe = () => monitor(reached);
-      do {
-        const due = next ? next.due : samples ? at + 2000 : firstDue;
-        const placement = next ? next.placement : await monitor(reached, false, !samples);
-        next = null;
+      const accept = placement => {
         if (reached && !until) {
           until = holdDeadline(Date.now(), duration, Math.min(p.plan.deadline, m.plan.deadline));
           inHold = true;
@@ -411,13 +424,26 @@ export async function runCase(id, file, host) {
           if (placement.outside < spec.players) crossed = true;
           else if (crossed && placement.outside === spec.players) returned = true;
         }
+      };
+      const renew = async due => {
         requireProof(!stopping, "Aborted");
         lagMs = Math.max(0, Date.now() - due);
         requireProof(lagMs <= m.plan.maxLagMs, "Late media renewal by " + lagMs + " ms");
         requireProof(await audio("renew", { lagMs }) === true, "Media renewal refused");
+        return true;
+      };
+      const settle = ({ placement, due }) => {
+        accept(placement);
+        return renew(due);
+      };
+      do {
+        if (!samples) accept(await monitor(false, false, () => renew(firstDue), () => audio("rotate")));
+        else if (!next?.renewed) await settle(next || { due: at + 2000, placement: await observe() });
         const windowEnd = at;
-        if (!samples) next = await primeVoice(audio, windowEnd, observe);
-        else next = await settleVoice(changed, windowEnd, samples === 1 ? observe : null);
+        // A late start leaves the samples behind the windows. Until they have caught up, a
+        // window that falls due during a tone is read in it.
+        if (!samples) next = await primeVoice(audio, windowEnd, observe, settle);
+        else next = await settleVoice(changed, windowEnd, samples < 6 ? observe : null, settle);
         requireProof(!stopping && Date.now() < windowEnd + 5000, "Expired voice sample window");
         const sample = await audio("sample");
         requireProof(!stopping && Date.now() < windowEnd + 5000, "Expired voice sample window");

@@ -78,7 +78,8 @@ temporary local bindings, synthetic sessions and disabled outbound traffic.
 
 ```sh
 node --test scripts/multiplayer-release.test.mjs scripts/multiplayer-rollout.test.mjs \
-  scripts/campaign-browser.test.mjs scripts/phase-b-startup.test.mjs
+  scripts/campaign-browser.test.mjs scripts/phase-b-startup.test.mjs \
+  scripts/operator-clock.test.mjs
 node scripts/partition-journey.mjs --production-profile
 node scripts/partition-journey.mjs --production-profile 200
 MULTIPLAYER_PROFILE='{"mode":"partitioned","owners":48}' node scripts/multiplayer-release.mjs staging island
@@ -753,23 +754,42 @@ both guards, placement, browser inventory, received RTP bytes, generator
 frames and upgrades and operator requests. These cumulative counters are
 lower bounds. The prepaid meter retains the entire unused reserve and
 charges the full maximum after both fresh cleanup challenges succeed.
-Start the media negotiation and generators together after browser attachment
-and phase admission. The first renewal is due two seconds after dispatch of
-the media request. The previous observation still expires after five seconds.
-Run the first speaker change alongside the first live inspection. Wait
-for both before sending the same cost reading to the two controllers in
+Once every browser is attached, send the media negotiation and the phase
+command as soon as the current window has been read, beside its cost
+readings and heartbeats. Start the generators once the phase is admitted. A
+refused voice start or renewal stops the case at once, without waiting for
+those readings, and no generator starts or ticks after a stop. The first
+renewal is due two seconds after dispatch of the media request. The previous
+observation still expires after five seconds. Run the first speaker change
+alongside the first live inspection. Wait for both. Then send the first
+renewal, and beside it the same cost reading to the two controllers in
 parallel. Require both acknowledgments before checking the guards and
-sending heartbeats. During either of the first two tones, take the next
-observation if it falls due before the tone settles. Use that result once
-for the next renewal, still due two seconds after the previous window.
-Each renewal keeps its own sample and original five-second window. Wait
-at least 1,600 ms from the last receiver's payload confirmation for the
-first sample and from each speaker change thereafter. Bytes received
+sending heartbeats. During any of the first six tones, take the next
+observation if it falls due before the tone settles. Send its renewal at
+once if at least 700 ms of the tone are left, otherwise after the sample and
+the speaker change. Use that result once. The renewal is still due two
+seconds after the previous window, and the voice supervisor never has two
+calls in flight. Each renewal keeps its own sample and original five-second
+window. Wait at least 1,600 ms from the last receiver's payload confirmation
+for the first sample and from each speaker change thereafter. Bytes received
 after an observation appear in the next cumulative reading.
 For observation and cleanup replies the host can wait up to 250 ms for the
 local clock to reach the unchanged remote timestamp. It checks the clock
 again after an early timer wake. A backwards jump during the wait, an
 excessive lead or exceeding the five-second window stops the run.
+
+Take the operator's time from the private services, not from the Mac. Its
+time daemon can set the clock 200 ms late and step it during a case. Before
+the start gate take at least six readings of a service's time, each between
+two values of `counter()` in `scripts/operator-clock.mjs`. Pass them to
+`calibrate` and install the result with `follow` in every process that
+stamps or compares a time: the gate, the case and the cold checks after it.
+That clock never leads the services and trails them by at most the quickest
+reply. `new Date()` still reads the Mac, so write `new Date(Date.now())`.
+Use one set of readings per case and never replace the clock during one.
+Readings that contradict each other or are over an hour old are refused.
+The start gate judges this clock on readings of its own.
+
 Stop on an ambiguous read. Keep failed reservations outstanding. Use a
 fresh pair and review for each subsequent case.
 
