@@ -132,7 +132,7 @@
           p[i] = m[0] * x + m[4] * y + m[8] * z + m[12]; p[i + 1] = m[1] * x + m[5] * y + m[9] * z + m[13];
           p[i + 2] = m[2] * x + m[6] * y + m[10] * z + m[14];
         }
-        out.push({ geometry: g, v: p });
+        out.push({ node, geometry: g, v: p });
       }
       for (const child of node.children) walk(child, m);
     };
@@ -399,6 +399,6 @@
     worn.delete(cave);
     return kept;
   };
-  BL.characterEquipment = { apply, clear: (cave) => apply(cave, null), detach, supports: supported, selection, size, minimumSize, seed,
+  BL.characterEquipment = { headMeshes, apply, clear: (cave) => apply(cave, null), detach, supports: supported, selection, size, minimumSize, seed,
     get seeded() { return seeded; }, get loaded() { return recipes.size; } };
 })();
