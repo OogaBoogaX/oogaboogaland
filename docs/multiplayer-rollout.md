@@ -800,6 +800,17 @@ calls in flight. Each renewal keeps its own sample and original five-second
 window. Wait at least 1,600 ms from the last receiver's payload confirmation
 for the first sample and from each speaker change thereafter. Bytes received
 after an observation appear in the next cumulative reading.
+
+During the hold, when no observation was taken during the preceding tone,
+send the renewal alongside the two cost reports as on the first live
+window. A complete inspection, valid generator reports, zero hazards and
+a successful local meter reading must precede dispatch. Waiting for each
+remote reply in sequence delayed one renewal by 3,524 ms in series 46.
+Count lateness from two seconds after the previous observation ended.
+Keep the three-second limit. Wait for the renewal, cost receipts, guard
+checks, layout and both heartbeats before continuing to the sample.
+A refusal on either path stops the case.
+
 For observation and cleanup replies the host can wait up to 250 ms for the
 local clock to reach the unchanged remote timestamp. It checks the clock
 again after an early timer wake. A backwards jump during the wait, an

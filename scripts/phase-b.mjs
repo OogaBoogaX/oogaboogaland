@@ -344,6 +344,9 @@ export async function runCase(id, file, host) {
       const result = read(usage), { reading } = result;
       if (result.warn) host.warn(id, reading);
       requireProof(result.action === "watch", "Cost cutoff");
+      // Only a complete window with healthy generators, no hazards and an
+      // accepted local meter reading can start the voice step.
+      usage.onRead();
       const [protocolCost, mediaCost] = await Promise.all([p.controller.observe(reading),
         m.controller.observe({ ...reading, run: media, startMs: side.started })]);
       requireProof(protocolCost === true && mediaCost === true, "Cost cutoff");
@@ -364,11 +367,12 @@ export async function runCase(id, file, host) {
         host.window(run, at, requested, rows, holding, preparing), beside?.()]);
       requireProof(!stopping, "Aborted");
       requireProof(end >= requested && end <= Date.now(), "Bad sample time");
-      // No new pair or generator may start on a rejected inventory.
-      // Let the watchdog classify the fault before any further work.
-      const step = preparing && Object.values(hazards).some(Boolean) ? null : voice?.(end);
-      step?.catch(abort);
-      const decision = await watch({ usage: { run, start: at, end, readings }, generators: rows, hazards, preparing });
+      let step;
+      const usage = { run, start: at, end, readings, onRead() {
+        step = voice?.(end);
+        step?.catch(abort);
+      } };
+      const decision = await watch({ usage, generators: rows, hazards, preparing });
       if (decision.action !== "watch") throw new Error(stopLine(decision.action, decision.fault || decision.reason, placement));
       if (holding) requireProof(decision.online === spec.players && placement?.run === run &&
         placement.at >= at && placement.at <= end && placement.layout === spec.layout &&
@@ -472,7 +476,12 @@ export async function runCase(id, file, host) {
       };
       do {
         if (!samples) accept(await monitor(false, false, () => renew(firstDue), () => audio("rotate")));
-        else if (!next?.renewed) await settle(next || { due: at + 2000, placement: await observe() });
+        else if (!next && until) {
+          // During the hold, renew beside the watchdog as on the first live window.
+          // Three copied reads in sequence delayed dispatch by 3,524 ms in series 46.
+          const due = at + 2000;
+          accept(await monitor(true, false, () => renew(due)));
+        } else if (!next?.renewed) await settle(next || { due: at + 2000, placement: await observe() });
         const windowEnd = at;
         // A late start leaves the samples behind the windows. Until they have caught up, a
         // window that falls due during a tone is read in it.
