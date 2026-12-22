@@ -78,7 +78,7 @@ temporary local bindings, synthetic sessions and disabled outbound traffic.
 
 ```sh
 node --test scripts/multiplayer-release.test.mjs scripts/multiplayer-rollout.test.mjs \
-  scripts/campaign-browser.test.mjs
+  scripts/campaign-browser.test.mjs scripts/phase-b-startup.test.mjs
 node scripts/partition-journey.mjs --production-profile
 node scripts/partition-journey.mjs --production-profile 200
 MULTIPLAYER_PROFILE='{"mode":"partitioned","owners":48}' node scripts/multiplayer-release.mjs staging island
@@ -751,6 +751,16 @@ charges the full maximum after both fresh cleanup challenges succeed.
 Start the media negotiation and generators together after browser attachment
 and phase admission. The first renewal is due two seconds after dispatch of
 the media request. The previous observation still expires after five seconds.
+Run the first speaker change alongside the first live inspection. Wait
+for both before sending the same cost reading to the two controllers in
+parallel. Require both acknowledgments before checking the guards and
+sending heartbeats. During either of the first two tones, take the next
+observation if it falls due before the tone settles. Use that result once
+for the next renewal, still due two seconds after the previous window.
+Each renewal keeps its own sample and original five-second window. Wait
+at least 1,600 ms from the last receiver's payload confirmation for the
+first sample and from each speaker change thereafter. Bytes received
+after an observation appear in the next cumulative reading.
 For observation and cleanup replies the host can wait up to 250 ms for the
 local clock to reach the unchanged remote timestamp. It checks the clock
 again after an early timer wake. A backwards jump during the wait, an

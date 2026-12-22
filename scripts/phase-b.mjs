@@ -1,7 +1,7 @@
 // Private operations host, combined checkout only. No public deployment,
 // grant creation or implicit network access. The two control planes share
 // one maximum and the same cost reading, never each other's credentials.
-import { setTimeout as wait } from "node:timers/promises";
+import timers from "node:timers/promises";
 import { watchCampaign } from "./multiplayer-rollout.mjs";
 
 const requireProof = (ok, message) => { if (!ok) throw new Error(message); };
@@ -143,15 +143,22 @@ export async function beginCase(windowEnd, startGenerators, startMedia) {
 // A delayed first sample can put the next observation just after a
 // speaker change. Let the previous tone clear before testing silence.
 const toneMs = 1600;
-export async function settleVoice(changed, windowEnd) {
+export async function settleVoice(changed, windowEnd, observe) {
   const due = changed + toneMs;
   requireProof(due < windowEnd + 5000, "Expired voice sample window");
+  // At startup a slow negotiation can leave a monitor due during this
+  // tone. Finish it once, retaining both original deadlines. The voice
+  // supervisor never has two calls in flight.
+  const renewal = windowEnd + 2000;
+  const next = observe && renewal < due && Date.now() < due ?
+    { due: renewal, placement: await observe() } : null;
   while (Date.now() < due) await new Promise(resolve => setTimeout(resolve, due - Date.now()));
+  return next;
 }
 
 // Packet arrival overlaps rotation, observation and renewal. Leave the
 // entire loopback tone interval after the last receiver reports payload.
-export async function primeVoice(audio, windowEnd) {
+export async function primeVoice(audio, windowEnd, observe) {
   const latest = windowEnd + 5000 - toneMs;
   const remaining = latest - Date.now();
   requireProof(remaining > 0, "Expired RTP readiness window");
@@ -163,7 +170,7 @@ export async function primeVoice(audio, windowEnd) {
     requireProof(await Promise.race([audio("prime"), expired]) === true, "RTP readiness rejected");
     requireProof(Date.now() < latest, "Expired RTP readiness window");
   } finally { clearTimeout(timer); }
-  await settleVoice(Date.now(), windowEnd);
+  return settleVoice(Date.now(), windowEnd, observe);
 }
 
 // Keep ticking during the two media calls. A gap longer than maxLagMs
@@ -305,7 +312,7 @@ export async function runCase(id, file, host) {
       requireProof(Array.isArray(batch) && batch.length === spec.machines, "Generator lost code=batch");
       for (let i = 0; i < batch.length; i++) generatorStatus(batch[i], run, i);
       rows = batch;
-      await wait(Math.max(0, 100 - (Date.now() - at)));
+      await timers.setTimeout(Math.max(0, 100 - (Date.now() - at)));
     }
   }
   try {
@@ -320,19 +327,27 @@ export async function runCase(id, file, host) {
       startMs: at, capMicros: limits.stop, drainMicros: limits.drain }, async usage => {
       const result = read(usage), { reading } = result;
       if (result.warn) host.warn(id, reading);
-      requireProof(result.action === "watch" && await p.controller.observe(reading) &&
-        await m.controller.observe({ ...reading, run: media, startMs: side.started }), "Cost cutoff");
+      requireProof(result.action === "watch", "Cost cutoff");
+      const [protocolCost, mediaCost] = await Promise.all([p.controller.observe(reading),
+        m.controller.observe({ ...reading, run: media, startMs: side.started })]);
+      requireProof(protocolCost === true && mediaCost === true, "Cost cutoff");
       const guard = await m.guard.alerts(media);
       requireProof(guard?.run === media && guard.lastCostMs === reading.at && guard.until > Date.now() &&
         guard.attempts === 0 && guard.cleanupPending === false, "Media guard");
       return result;
     });
-    async function monitor(holding, preparing = false) {
-      await wait(Math.max(0, at + 2000 - Date.now()));
+    async function monitor(holding, preparing = false, rotate = false) {
+      const delay = at + 2000 - Date.now();
+      if (delay > 0) await timers.setTimeout(delay);
       requireProof(!stopping, "Aborted");
       chargeMonitor?.();
       const requested = Date.now();
-      const { readings, hazards, placement, end = requested } = await host.window(run, at, requested, rows, holding);
+      // Inspection and the first speaker change use independent services.
+      // Neither can authorize a cost reading or heartbeat by itself.
+      const window = host.window(run, at, requested, rows, holding);
+      const { readings, hazards, placement, end = requested } = rotate ?
+        (await Promise.all([window, audio("rotate")]))[0] : await window;
+      requireProof(!stopping, "Aborted");
       requireProof(end >= requested && end <= Date.now(), "Bad sample time");
       const decision = await watch({ usage: { run, start: at, end, readings }, generators: rows, hazards, preparing });
       if (decision.action !== "watch") throw new Error(stopLine(decision.action, decision.fault || decision.reason, placement));
@@ -372,14 +387,14 @@ export async function runCase(id, file, host) {
         return ready;
       }, () => audio("begin", m.config));
       requireProof(!stopping, "Aborted");
-      await audio("rotate");
-      let changed = Date.now();
-      const approach = changed + 30000;
+      const approach = Date.now() + 30000;
       const proof = phase === "cross" ? crossingProof(spec.players) : null;
-      let until, crossed = false, returned = false, reached = false;
+      let changed, until, crossed = false, returned = false, reached = false, next;
+      const observe = () => monitor(reached);
       do {
-        const due = samples ? at + 2000 : firstDue;
-        const placement = await monitor(reached);
+        const due = next ? next.due : samples ? at + 2000 : firstDue;
+        const placement = next ? next.placement : await monitor(reached, false, !samples);
+        next = null;
         if (reached && !until) {
           until = holdDeadline(Date.now(), duration, Math.min(p.plan.deadline, m.plan.deadline));
           inHold = true;
@@ -398,11 +413,12 @@ export async function runCase(id, file, host) {
         lagMs = Math.max(0, Date.now() - due);
         requireProof(lagMs <= m.plan.maxLagMs, "Late media renewal by " + lagMs + " ms");
         requireProof(await audio("renew", { lagMs }) === true, "Media renewal refused");
-        if (!samples) await primeVoice(audio, at);
-        else await settleVoice(changed, at);
-        requireProof(!stopping && Date.now() < at + 5000, "Expired voice sample window");
+        const windowEnd = at;
+        if (!samples) next = await primeVoice(audio, windowEnd, observe);
+        else next = await settleVoice(changed, windowEnd, samples === 1 ? observe : null);
+        requireProof(!stopping && Date.now() < windowEnd + 5000, "Expired voice sample window");
         const sample = await audio("sample");
-        requireProof(!stopping && Date.now() < at + 5000, "Expired voice sample window");
+        requireProof(!stopping && Date.now() < windowEnd + 5000, "Expired voice sample window");
         requireProof(sample.receivers === spec.receivers && !sample.wrong && !sample.unexpected &&
           !sample.missing && sample.matching === sample.expected, "Voice mismatch");
         if (sample.expected === 0) quiet++;
@@ -429,7 +445,7 @@ export async function runCase(id, file, host) {
       await Promise.all([...active].map(async i => {
         if (generatorStatus(await p.generator.pulse(run, i), run, i, true)) active.delete(i);
       }));
-      if (active.size) await wait(100);
+      if (active.size) await timers.setTimeout(100);
     }
     requireProof(!active.size && (await Promise.all(commands("status"))).every((s, i) =>
       s?.plan?.run === pair[i].plan.run && s.reason === "drained"), "Unclean drain");
