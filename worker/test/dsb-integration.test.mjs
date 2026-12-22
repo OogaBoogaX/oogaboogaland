@@ -347,8 +347,8 @@ test("TURN credentials require the active room token and return only a temporary
   } finally { globalThis.fetch = original; }
 });
 
-const studioRoom = () => {
-  const Room = roomClass(), room = Object.create(Room.prototype);
+const studioRoom = extra => {
+  const Room = roomClass(extra), room = Object.create(Room.prototype);
   room.sockets = new Map();
   room.hockeyTables = [null, null, null];
   room.players = new Map(); room.chatBuckets = new Map(); room.pinTries = new Map(); room.studio = studio.studioState(1000); room.env = { STUDIO_HOST_IDS: "1,3" }; room.cleanupJobs = [];
@@ -1226,6 +1226,54 @@ test("rule: with HOME_TIMER an island home's passes keep their time from a timer
   due = Date.now() + 2000;
   await room.scheduleAlarm(true);
   assert.equal(registered, due);
+});
+
+test("rule: with HOME_TIMER a slow character read holds a home's passes back no longer than it takes, and one that hangs ends", async t => {
+  t.mock.timers.enable({ apis: ["Date", "setTimeout"], now: 1766430000000 });
+  for (const [slow, most] of [[200, 3100], [4000, 4200], [24000, 24200], [Infinity, 65100]]) {
+    let reads = 0;
+    const { room, add } = studioRoom({ sweepRepositories: () => reads++ ? null : new Promise(done => { if (slow < Infinity) setTimeout(done, slow); }) });
+    const passes = [];
+    add(1, { login: "YellowBrokeIt", body: "YellowBrokeIt" });
+    let registered = null, due = Date.now() + 3000, running = false;
+    room.ctx.storage.getAlarm = async () => registered;
+    room.ctx.storage.setAlarm = async at => { registered = at; };
+    room.refreshHighscores = async () => {};
+    room.heardAt = () => Date.now();
+    room.retryCleanup = async () => {};
+    room.players.get(1).hereAt = Date.now() + 1e7;
+    room.sweepAt = Date.now() + 6000;
+    room.homeTimer = true;
+    room.hubRelay = { deadline: () => due, tick() { passes.push(Date.now()); due = Date.now() + 3000; } };
+    await room.scheduleAlarm(true);
+    for (const end = Date.now() + 90000; Date.now() < end;) {
+      t.mock.timers.tick(100);
+      if (!running && registered && registered <= Date.now()) {
+        registered = null;
+        running = true;
+        room.alarm().finally(() => { running = false; });
+      }
+      for (let i = 0; i < 60; i++) await Promise.resolve();
+    }
+    assert.ok(reads);
+    const gap = Math.max(...passes.map((at, i) => (passes[i + 1] ?? Date.now()) - at));
+    assert.ok(gap <= most, `${gap} ms between passes with a read of ${slow}`);
+    room.players.clear();
+    clearTimeout(room.nextTimer);
+  }
+  // One given up that ends after all lets no third pass in beside the second.
+  const { room } = studioRoom(), ends = [];
+  room.ctx.storage.setAlarm = async () => {};
+  room.homeTimer = true;
+  room.alarmPass = () => new Promise(done => { ends.push(done); });
+  const first = room.alarm();
+  t.mock.timers.tick(45000);
+  room.alarm();
+  assert.equal(ends.length, 2);
+  ends[0]();
+  await first;
+  room.alarm();
+  assert.equal(ends.length, 2);
 });
 
 test("a slow cleanup pass advances the sweep from completion instead of scheduling another overdue alarm", async t => {

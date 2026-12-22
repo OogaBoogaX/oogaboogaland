@@ -63,7 +63,7 @@ import { sweepRepositories } from "./character-repos.js";
 // The voice cleanup queue's bound (`shedCleanup`).
 const CLEANUP_JOBS_MAX = 64;
 // A missed wake cannot wait for a minute-long sweep. A seat has 25 seconds left when its renewal falls due.
-const SEAT_ALARM_GRACE_MS = 2500, HOME_BACKUP_MS = 20000;
+const SEAT_ALARM_GRACE_MS = 2500, HOME_BACKUP_MS = 20000, PASS_LOST_MS = 45000;
 // A held player's socket while its page is away (`hold`): anything written to it goes nowhere, as to a socket closing,
 // so every path that sends to a player or saves its attachment needs no word about holds.
 const GONE = Object.freeze({ readyState: 3, send() { throw new Error("held"); }, serializeAttachment() {}, deserializeAttachment() { return null; }, close() {} });
@@ -3508,12 +3508,22 @@ export class Room extends DurableObject {
     }
   }
 
-  // The platform runs one alarm at a time, and so must the timer. The pass that is running arms the next as it ends,
-  // and an alarm that finds it running stays registered in case it fails.
+  // The platform runs one alarm at a time, and so must the timer. A pass arms the next before its slow reads, so one
+  // due meanwhile is turned away and starts as this one ends. The platform stops an alarm that hangs but not a pass
+  // from a timer, so after a whole lease that one is given up and the next wake runs.
   async alarm() {
-    if (this.passing) return this.ctx.storage.setAlarm(Date.now() + HOME_BACKUP_MS);
-    this.passing = this.homeTimer;
-    try { await this.alarmPass(); } finally { this.passing = false; }
+    const now = Date.now(), running = this.passing;
+    if (running && now - running.at < PASS_LOST_MS) {
+      running.missed = true;
+      return this.ctx.storage.setAlarm(now + HOME_BACKUP_MS);
+    }
+    const pass = this.passing = this.homeTimer ? { at: now, missed: false } : null;
+    try { await this.alarmPass(); } finally {
+      if (pass && this.passing === pass) {
+        this.passing = null;
+        if (pass.missed) await this.scheduleAlarm(true);
+      }
+    }
   }
 
   // Sockets silent past STALE_MS, auto-answered pings included, are evicted as stale.

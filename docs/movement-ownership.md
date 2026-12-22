@@ -182,7 +182,8 @@ remains available for older nodes during a rolling upgrade.
 `HOME_TIMER=1` on the island Worker does the same for everything a numbered home has due while it has
 players: its renewals, its report to the directory, its sweeps. A timer starts each pass, and the alarm is a
 backup up to 20 seconds ahead. A home that loses its memory wakes by that alarm, well inside every
-45-second lease. Passes never overlap. What another object's call makes due still goes by the alarm, so no
+45-second lease. One pass runs at a time. A wake that comes meanwhile is made up for as it ends, and a pass still
+running after a whole lease is given up. What another object's call makes due still goes by the alarm, so no
 chain of calls grows. An empty home has the alarm alone. To go back, unset it: the backup alarm runs the
 next pass and registers the usual one. Set it with `PROBE_TIMER`, or every probe is a whole pass.
 The combined profile includes destination admission,
