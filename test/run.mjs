@@ -25326,7 +25326,7 @@ const blockDetail = { name: "block detail", why: "rule: Low detail may only take
     maps.length === 4 && maps.every(r => r.sameSolids && r.sightChanged === 0 && r.lowOnly === 0 && (r.scale === null || Math.abs(r.scale - 0.75) < 0.01)) && maps.some(r => r.fullOnlyDecor > 0), JSON.stringify(rows));
 } };
 const blockPoses = { name: "block modelled poses", why: "regression: old straight-arm weapon offsets missed the modelled fists and the trophy block floated above slim Oogas", run: async b => {
-  const rows = await b.evaluate(`(() => {
+  const { rows, pet } = await b.evaluate(`(() => {
     const B = __ooga, D = B.block, S = BL.scenes.block, rows = [], update = S.update;
     S.update = () => {};
     try {
@@ -25367,12 +25367,20 @@ const blockPoses = { name: "block modelled poses", why: "regression: old straigh
         const p = D.actors[0].cave.parts, gold = S.root.children.find(n => n.geometry === BL.blockModels.goldBlock() && n.visible);
         rows.push({ name, trophy: D.phase === "results", gap: Math.abs(gold.world[13] - .465 - (p.fingersR.world[13] + p.fingersL.world[13]) / 2) });
       }
+      D.showBoard(); D.chooseOoga("${BILL}"); D.start(604); D.sim.prep = 0;
+      const owner = D.actors[0], sim = D.sim.actors[0];
+      Object.assign(sim, { grounded: false, y: 12, jetting: true, fuel: BL.blockSim.CONFIG.JET_FUEL / 2 });
+      update(0, 0);
+      const pet = owner.pet.jet, fill = pet.jetFuel;
+      const matched = pet.visible && fill.visible && fill.scale.y === owner.jet.jetFuel.scale.y && fill.scale.y === .5;
+      sim.fuel = 0; update(0, 0);
+      return { rows, pet: { matched, empty: !fill.visible && !owner.jet.jetFuel.visible } };
     } finally { S.update = update; D.showBoard(); }
-    return rows;
   })()`);
   record("block modelled poses: regular, slim and wide Oogas grip every weapon and both Golden AKs, and their trophy rests on their raised fists", rows.filter(r => !r.zip && !r.jet).length === 27 && rows.filter(r => !r.zip && !r.jet).every(r => r.trophy ? r.gap < .03 : r.visible && r.modelled && r.own && r.gap < .001), JSON.stringify(rows));
   record("block modelled poses: both fists meet the zipline bar even while crouch is held, weapons are stowed, and letting go restores each Ooga's hip", rows.filter(r => r.zip).length === 3 && rows.filter(r => r.zip).every(r => r.gap < .001 && r.restored && r.hiddenGuns), JSON.stringify(rows.filter(r => r.zip)));
-  record("block modelled jetpacks: regular, slim and wide Oogas carry a body-sized pack seated on their actual back", rows.filter(r => r.jet).length === 3 && rows.filter(r => r.jet).every(r => r.attached && r.gap < .001 && r.fuel && r.fit), JSON.stringify(rows.filter(r => r.jet)));
+  record("block modelled jetpacks: regular, slim and wide Oogas carry a pack seated on their back and a flying pet matches its owner's tank",
+    pet.matched && pet.empty && rows.filter(r => r.jet).length === 3 && rows.filter(r => r.jet).every(r => r.attached && r.gap < .001 && r.fuel && r.fit), JSON.stringify({ pet, packs: rows.filter(r => r.jet) }));
 } };
 // The live tally in the page: a staged pickup and capture through the real sim, read back off the panel, the held
 // board and the middle of the screen.
@@ -58390,12 +58398,17 @@ const rescueFlightChecks = BL => {
     if(i>=20){const d=T.dog(),across=Math.abs(d.z-p.z);abreast.along=Math.max(abreast.along,Math.abs(d.x-p.x));abreast.across=[Math.min(abreast.across[0],across),Math.max(abreast.across[1],across)];abreast.up=Math.max(abreast.up,Math.abs(d.y-feet()-D.FLY_UP));}}
   const alongside=abreast.along<.5&&abreast.across[0]>D.FLY_SIDE-.3&&abreast.across[1]<D.FLY_SIDE+.3&&abreast.up<.3;
   // WASD still powers the pack after Space is released, even while the Ooga loses height.
-  cave.jet.thrust=false;cave.jet.power=1;
+  cave.jet.thrust=false;cave.jet.power=1;cave.jetFuel=.25;
   for(let i=0;i<5;i++)tick(()=>{p.x+=.32;p.y-=.06;},"steering descent");
+  const gauge=root.children.find(n=>n.geometry===BL.hubModels.jetpack())?.jetFuel;
+  const matched=gauge?.visible&&gauge.scale.y===cave.jetFuel;
   const steered=T.dog();cave.jetFuel=0;
   tick(()=>{p.x+=.32;p.z+=.16;p.y-=.06;},"empty tank");const exhausted=T.dog();
+  const empty=!gauge?.visible;
   cave.jetFuel=1;tick(()=>{p.x+=.32;p.y-=.06;},"resume steering");const resumed=T.dog();
-  record("Rescue jet steering: WASD keeps the dog flying without upward thrust; empty fuel preserves horizontal drift while falling and powered steering resumes flight",steered.state==="fly"&&steered.flame&&exhausted.state==="land"&&!exhausted.flame&&exhausted.y<steered.y&&Math.abs(exhausted.x-steered.x-.32)<.001&&Math.abs(exhausted.z-steered.z-.16)<.001&&resumed.state==="fly"&&resumed.flame,JSON.stringify({steered,exhausted,resumed}));
+  const refilled=gauge?.visible&&gauge.scale.y===1;
+  record("Rescue jet steering: the gauge tracks the owner's fuel through powered descent, empty drift and resumed flight",
+    matched&&empty&&refilled&&steered.state==="fly"&&steered.flame&&exhausted.state==="land"&&!exhausted.flame&&exhausted.y<steered.y&&Math.abs(exhausted.x-steered.x-.32)<.001&&Math.abs(exhausted.z-steered.z-.16)<.001&&resumed.state==="fly"&&resumed.flame,JSON.stringify({matched,empty,refilled,steered,exhausted,resumed}));
   const aloft=T.dog(),after=T.stats().poops;cave.jet.power=0;
   const falling=[];
   for(let i=0;i<40&&feet()>terrain(p.x,p.z);i++){
@@ -60606,12 +60619,18 @@ const integrationChecks = async BL => {
   records.get(72).jet = 5; pool.update(.1);
   const pack = playerPack(), flame = pack?.children[0];
   const burning = !!pack?.visible && flame.visible && flame.scale.y > 0;
+  records.get(72).jetFuel = .96; pool.update(.025);
+  const fuelA = pack?.jetFuel?.scale.y;
+  pool.update(.025);
+  const fuelB = pack?.jetFuel?.scale.y;
+  pool.update(.06);
+  const smoothFuel = 1 > fuelA && fuelA > fuelB && fuelB > .96 && pack?.jetFuel?.scale.y === .96;
   records.get(72).jet = 1; pool.update(.1);
   const worn = !!pack?.visible && !flame.visible && playerPack() === pack;
   records.get(72).jet = 0; pool.update(.1);
   const off = !!pack && !pack.visible && !flame.visible && playerPack() === pack;
-  record("integration remotes: another player's jetpack shows while they wear it, with its flame while it burns, and goes when they take it off, on one reused node",
-    burning&&worn&&off,JSON.stringify({burning,worn,off}));
+  record("integration remotes: another player's jetpack shows while worn, drains smoothly between readings, flames while burning and hides on removal, on one reused node",
+    burning&&smoothFuel&&worn&&off,JSON.stringify({burning,smoothFuel,worn,off}));
   // Their weapons: the one in hand, the gun's bananas by count and the arm raised to aim; their shots replay through
   // the crew with no hits and their strike swings the arm and settles.
   const remoteRig = pool.body(72).root, nodes = rigNodes(remoteRig);

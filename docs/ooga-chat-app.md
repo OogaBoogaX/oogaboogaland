@@ -42,7 +42,7 @@ is unchanged and never stages the app.
 | `src/ooga-chat/ooga-chat-chunks.js` | `BL.oogaChatChunks`: the deferred chunks (Load order, below): `load(group)`, `ready(group, fn)`, `prefetch()` once the first view has painted, and `stale` once a chunk was found gone after a deploy |
 | `src/ooga-chat/ooga-chat-views.js` | `BL.oogaChatViews`: the Ooga Chat tab (sign-in, or the island's Ooga Chat panel: the zones, the roster and its footer), the stand-in for a tab whose chunk is on its way (`deferred`), the stand-in for a panel not built yet, and the kit the chunks' views build with. Every view is the island's own panel in its markup (#656) |
 | `src/ooga-chat/ooga-chat-panels.js` | Room chat and The Commons share the messaging panel and keep separate drafts. On phones the panel also carries the call controls. |
-| `src/js/chat-hosts.js`, `src/chat-hosts.css`, `src/ooga-chat/ooga-chat-hosts.js` | the `hosts` chunk, with its own stylesheet: hosted chats ([ooga-chat-hosts.md](ooga-chat-hosts.md)) where the bootstrap lists `features.chats`. The views and their look are shared with the island's cloud tab (`chat-hosts.js`, `chat-hosts.css`): the Chats list, the Start a chat dialog, and in a chat its bar, Requests bell and queue, invite card, tile menu, the footer's Request to speak, End chat and Leave, and one polite notice line. `ooga-chat-hosts.js` hands them the app's chats, voice and face sheet and links the stylesheet |
+| `src/js/chat-hosts.js`, `src/js/chat-throws.js`, `src/js/chat-throw-policy.js`, `src/chat-hosts.css`, `src/ooga-chat/ooga-chat-hosts.js` | the `hosts` chunk, with its own stylesheet: hosted chats ([ooga-chat-hosts.md](ooga-chat-hosts.md)) where the bootstrap lists `features.chats`. The views and their look are shared with the island's cloud tab (`chat-hosts.js`, `chat-hosts.css`): the Chats list, the Start a chat dialog, and in a chat its bar, Requests bell and queue, invite card, tile menu, the footer's Request to speak, End chat and Leave, and one polite notice line. `ooga-chat-hosts.js` hands them the app's chats, voice and face sheet and links the stylesheet |
 | `src/ooga-chat/ooga-chat-http.js` | `BL.oogaChatHttp`: the production adapter |
 | `src/ooga-chat/ooga-chat-media.js` | `BL.oogaChatMedia`: voice (#654), one controller apart from the views: hearing the zone through the server's media operations and speaking from it (Voice, below) |
 | `src/ooga-chat/ooga-chat-faces.js` | `BL.oogaChatFaces`: the bundled fallback index for `art/ooga-faces.png`, by handle, with a default face. Generated with the sheet by `npm run ooga-chat:faces` (`scripts/ooga-chat-faces.mjs`, the island's own renderer in the suite's Chrome), never edited |
@@ -113,12 +113,13 @@ messages view next to the chats. `beside(null)` closes it. Losing access also cl
 
 **Desktop.** At 1060 CSS pixels and up the frame fills the available height and spans up to 1840 pixels.
 The left column holds the directory filters, island and audio controls. Voice volume shares the Sound dialog's
-setting. The directory uses two columns when its own content area reaches 790 pixels. Speakers and listeners
-start on separate rows in the voice room, with "You" beside the visitor's role. Joining a room opens Room chat on
+setting. The directory uses two columns when its own content area reaches 790 pixels. Speakers appear first
+in the voice room. Listeners fill any space left on the last speaker row before wrapping to the next row.
+"You" appears beside the visitor's role. Joining a room opens Room chat on
 the right for listeners and speakers. Messages in the bar or menu toggles it. Contributors can switch to
 The Commons for island-wide messages. Both views show portraits and use the same name color for a given
 login, even after a display name change. In Room chat, pressing a portrait, name or visible @login opens
-the stage menu when the host or co-host can moderate that person. This works for X accounts without an Ooga too.
+the stage menu when you can adjust that person's volume, throw at them or moderate them. This works for X accounts without an Ooga too.
 Otherwise the author's profile opens directly when available, as it always does in The Commons. Each destination
 keeps its own draft. Edit name opens the island
 display name field. New messages jumps to the latest line when a message arrives while reading back.
@@ -338,10 +339,11 @@ alphabetical; then listeners, the visitor first and the rest alphabetical. The v
 speaker. Totals sort; they grant nothing.
 
 **Tiles.** A circle portrait (the [apple portrait](#artwork) for `w-s-bitcoin`, otherwise the server's same-origin picture, the island's Ooga face when there is none or it fails,
-asked for once and only as it scrolls near), a speaker's 3px source ring outside a 3px dark gap (green `#22c55e` from
-the island, purple `#b18aff` from Ooga Chat; listeners neutral), the hand over the portrait's centre (#655; a press on the visitor's own lowers it), the name without `@` on one
+asked for once and only as it scrolls near) is the same size for speakers and listeners. Ooga Chat speakers have a
+2px purple ring (`#b18aff`), island speakers have a green ring (`#22c55e`) and listeners have a neutral border.
+The hand sits over the portrait's centre (#655). Press your own hand to lower it. The name appears without `@` on one
 line cut short with its whole self in the title and the accessible name (the ring alone says where a speaker speaks
-from), and under it a speaker's voice mark (crossed and red when source-muted) with Speaker, or Listener. The visitor's own voice
+from). The role appears below the name with a voice mark for speakers (crossed and red when source-muted). The visitor's own voice
 mark mutes or unmutes them while they speak here; anyone else's mutes that voice for this visitor alone. The same
 buttons, tooltips, local mute marks and speaking indicators appear in the island's Online Oogas and Contributing Oogas. A microphone
 held on another device stays under that device's control. Local mutes keep measuring the voice, as on the island, and
@@ -352,6 +354,10 @@ stays on its tile. The list has one tab stop; arrow keys, Home and End move thro
 row of the grid. Smaller circles in a panel under 400px wide (the island's drawer, a phone). A status line under the
 zones says when the list is not simply live, or is empty.
 
+**Poop throws.** The [room rules](ooga-chat-hosts.md#poop-throws) apply to the stage and Room chat.
+When throws are enabled, select another host, co-host or speaker for **Lob poop** and **View profile**.
+The menu shows your cooldown and their meter. Hosts can change the threshold during a chat.
+
 **View profile.** The badge beside a participant's name shows their current room role (Host, Co-host, Speaker
 or Listener). It follows the live roster while the profile is open and disappears when either person leaves.
 A participant's Ooga profile uses the island's published links and tips. GitHub and X open in
@@ -359,9 +365,8 @@ new tabs. The profile shows only the Lightning, on-chain and Silent Payments fie
 Tap the address to copy it or the QR button beside it to open the island's QR dialog.
 
 **Per-player volume.** In a hosted chat, click a participant's portrait or name, or press Enter or Space on their tile.
-Listeners go straight to the Ooga profile. For another speaker, Volume for you appears under the name while
-they are on stage. A speaker without an Ooga still has a volume control. When moderation actions are available,
-the tile opens those controls with View profile and the same personal volume setting.
+Use **Volume for you** in another speaker's menu, even when throws are off. The slider in their profile
+controls the same personal level. Only you hear the change.
 Outside hosted chats, click another speaker's name in the grid to open their Volume control below it
 (on the island, another player's name in Online Oogas opens their profile, which holds the same slider). The menu's Sound sets
 one level for everyone's voices on top of each one's own. The default is 100%, with 5%

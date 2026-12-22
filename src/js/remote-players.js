@@ -318,6 +318,7 @@
       if (gorilla) { cave.root.sightHidden = true; addChild(root, cave.root); }
       // Its hip over its feet is the body's own (`cave.baseY`), which a worn height moves (character-wardrobe.js).
       const entry = { id: rec.id, body: rec.body, name, gorilla, cave, motion, get baseY() { return gorilla ? 0 : this.cave.baseY; }, get height() { return gorilla ? 0 : this.cave.bodyHeight; }, top: NaN, dTop: 0,
+        fuelTarget: 1, fuelTime: 0,
         // The walk's step from the last sample, when it came and how fast it turned since the one before.
         gaitAt: NaN, gaitPhase: 0, gaitRate: 0, puff: 0, puffs: -1, jetNode: null, jetFlame: null, swing: 0, shotAt: -Infinity, lastHeld: 0, lastMode: 0, lastMelee: 0, sampleAt: 0, sampleSwap: 0, sampleSwapIndex: 0, x: rx, y: ry, z: rz, yaw: rec.yaw, phase: 0, hidden: null, hiddenOverride: null, ghosted: null, label: "", labelW: 0,
         react: "", reactT: 0, screenX: NaN, plateLeft: NaN, plateTop: NaN, plateW: 0, plateH: 0, plateTextX: NaN, plateBaseline: NaN, plateBarLeft: NaN, plateBarTop: NaN, pickOwner: { kind: "player", id: rec.id, cave, weaponType: "none" } };
@@ -456,7 +457,19 @@
       }
       const power = jet >> 1, flame = entry.jetFlame;
       cave.presentationJet.power = power;
-      cave.jetFuel = rec.jetFuel ?? 1;
+      // DSB's Ooga and both kinds of companion read this one displayed level.
+      // Bridge consecutive 10 Hz readings, snapping on equip, empty or a large correction.
+      const fuel = rec.jetFuel ?? 1;
+      if (rec.zone === "dsb-outside" && cave.jet && (jet & 1) && fuel > 0 && fuel < 1 && Math.abs(fuel - cave.jetFuel) < 0.1) {
+        if (fuel !== entry.fuelTarget) entry.fuelTime = 0.1;
+        if (dt >= entry.fuelTime) cave.jetFuel = fuel;
+        else cave.jetFuel += (fuel - cave.jetFuel) * dt / entry.fuelTime;
+        entry.fuelTime = Math.max(0, entry.fuelTime - dt);
+      } else {
+        cave.jetFuel = fuel;
+        entry.fuelTime = 0;
+      }
+      entry.fuelTarget = fuel;
       BL.crew.showJetFuel(entry.jetNode, cave.jetFuel);
       cave.jet = jet & 1 ? cave.presentationJet : null;
       entry.jetNode.visible = (jet & 1) === 1 || rocket;

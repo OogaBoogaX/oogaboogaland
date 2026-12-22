@@ -61,7 +61,7 @@
   box-sizing: border-box; min-height: 52px; margin: calc(-1 * var(--hc-pad-top)) calc(-1 * var(--hc-pad-x)) calc(-1 * var(--hc-gap));
   padding: 0 8px 0 4px; gap: 6px; border-bottom: 1px solid rgba(243, 239, 228, 0.08); border-radius: 0; background: #0c0b0a;
 }
-.panel[data-space="on"] > .panel-title > :is(.hc-requests, .hc-share) { width: 32px; height: 32px; }
+.panel[data-space="on"] > .panel-title > :is(.hc-requests, .hc-share, .hc-room-settings) { width: 32px; height: 32px; }
 /* A host's Requests pop-up drops from the bar over the top of the view across the panel's width, never pushing the view
    or the roster, and scrolls itself past what the panel has room for under the bar (a phone's short island sheet
    included). Ooga Chat's full screen fixes it under its fixed bar instead (ooga-chat.css). */
@@ -83,14 +83,14 @@
 /* In a chat on a narrow screen the land's tag (the Chats list and the preview say it) gives its room to the title. */
 @media (max-width: 479px) { .panel[data-space="on"] > .panel-title > .panel-chip:not(.hc-requests) { display: none; } }
 /* Share, a square button of its own size in the title's row, its icon drawn in the text's colour. */
-.hc-share, .hc-requests {
+.hc-room-settings, .hc-share, .hc-requests {
   position: relative; flex: none; display: grid; place-items: center; width: 28px; height: 28px; padding: 0; border: 0; border-radius: 6px; cursor: pointer;
   background: rgba(36, 32, 28, 0.72); box-shadow: inset 0 0 0 1px rgba(243, 239, 228, 0.12); color: rgba(243, 239, 228, 0.9); font: inherit;
 }
-:is(.hc-share, .hc-requests)[hidden] { display: none; }
-:is(.hc-share, .hc-requests) svg { width: 17px; height: 17px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
-:is(.hc-share, .hc-requests):is(:hover, :focus-visible) { background: rgba(36, 32, 28, 0.92); color: var(--paper); }
-:is(.hc-share, .hc-requests):focus-visible { outline: 2px solid var(--accent-text); outline-offset: 2px; }
+:is(.hc-room-settings, .hc-share, .hc-requests)[hidden] { display: none; }
+:is(.hc-room-settings, .hc-share, .hc-requests) svg { width: 17px; height: 17px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+:is(.hc-room-settings, .hc-share, .hc-requests):is(:hover, :focus-visible) { background: rgba(36, 32, 28, 0.92); color: var(--paper); }
+:is(.hc-room-settings, .hc-share, .hc-requests):focus-visible { outline: 2px solid var(--accent-text); outline-offset: 2px; }
 /* The Requests bell: amber while its pop-up is open; its words for assistive technology alone; the badge, how many wait. */
 .hc-requests[aria-expanded="true"] { box-shadow: inset 0 0 0 1px var(--accent); color: #ffd59a; }
 .hc-requests-word { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
@@ -289,7 +289,7 @@
 /* Participant controls sit beside the tile on desktop and within thumb reach on phones. */
 .oc .oc-chat[data-space="on"] .cloud-name { cursor: pointer; }
 .oc .oc-chat[data-space="on"] .cloud-name:hover { color: var(--ui-gold-bright); }
-:is(.oc, [data-panel="cloud"]) .hc-pop:is(.hc-participant, .hc-handover) {
+:is(.oc, [data-panel="cloud"]) .hc-pop:is(.hc-participant, .hc-handover, .hc-settings) {
   width: 296px; padding: 6px; border-color: #ffffff29; border-radius: 18px; background: #181c1a;
   overscroll-behavior: contain;
 }
@@ -320,11 +320,11 @@
 :is(.oc, [data-panel="cloud"]) .hc-danger .oc-action-icon { color: inherit; }
 :is(.oc, [data-panel="cloud"]) .hc-participant-actions .hc-pop-why { padding: 0 12px 6px; }
 @media (max-width: 680px) {
-  :is(.oc, [data-panel="cloud"]) .hc-pop:is(.hc-participant, .hc-handover) {
+  :is(.oc, [data-panel="cloud"]) .hc-pop:is(.hc-participant, .hc-handover, .hc-settings) {
     inset: auto 8px calc(8px + var(--safe-bottom)); width: auto; max-width: none;
     box-shadow: 0 0 0 100vmax #0007, 0 12px 40px #000a;
   }
-  :is(.oc, [data-panel="cloud"]) .hc-pop:is(.hc-participant, .hc-handover)::before { content: ""; position: fixed; inset: 0; z-index: -1; }
+  :is(.oc, [data-panel="cloud"]) .hc-pop:is(.hc-participant, .hc-handover, .hc-settings)::before { content: ""; position: fixed; inset: 0; z-index: -1; }
   :is(.oc, [data-panel="cloud"]) .hc-participant-actions > .foot-button { min-height: 48px; font-size: 15px; }
   :is(:is(.oc, [data-panel="cloud"]) .hc-participant, .profile-dialog) .players-volume-range { height: 40px; }
 }
@@ -402,7 +402,6 @@ body[data-ui="next"] :is(#cloud-panel, #chat-panel).panel { background: #101411f
 .cloud-views button:hover { background: var(--ui-face-hover); color: var(--ui-text); }
 .cloud-views button[aria-pressed="true"] { background: #dfbe7725; color: var(--ui-gold-bright); }
 #cloud-panel.cloud-reading > :is(#cloud-roster, .hc-alone) { display: none; }
-#cloud-roster [data-role="speaker"] + [data-role="listener"] { grid-column-start: 1; }
 #cloud-panel[data-space="on"] [data-self="true"] .cloud-name { color: var(--ui-gold-bright); }
 #cloud-panel[data-space="on"] [data-self="true"] .cloud-role::after { content: "· You"; color: var(--ui-gold); }
 #cloud-panel[data-space="on"] #cloud-roster { gap: 8px 4px; padding: 10px 5px; }
@@ -518,8 +517,8 @@ body[data-ui="next"] :is(#cloud-panel, #chat-panel).panel { background: #101411f
 @media (pointer: coarse) {
   #cloud-panel .cloud-views button,
   :is(.oc, [data-panel="cloud"]) :is(.hc-open-switch, .hc-pop .hc-queue-row .foot-button.hc-allow) { min-height: 44px; }
-  :is(.oc, [data-panel="cloud"]) .panel[data-space="on"] > .panel-title > :is(.hc-share, .hc-requests),
-  #cloud-panel[data-space="on"] > .panel-title > :is(.hc-share, .hc-requests),
+  :is(.oc, [data-panel="cloud"]) .panel[data-space="on"] > .panel-title > :is(.hc-room-settings, .hc-share, .hc-requests),
+  #cloud-panel[data-space="on"] > .panel-title > :is(.hc-room-settings, .hc-share, .hc-requests),
   :is(.oc, [data-panel="cloud"]) :is(.hc-pop-close, .hc-pop .hc-queue-row .foot-button.hc-round) { width: 44px; height: 44px; }
   #account { --action-size: 44px; }
   :is(#chat-panel, #cloud-messages) > .chat-form input { font-size: 16px; }
@@ -654,3 +653,44 @@ body[data-ui="next"] :is(#cloud-panel, #chat-panel).panel { background: #101411f
 @media (max-width: 650px) {
   .bc-live { top: calc(70px + env(safe-area-inset-top)); font-size: 11px; }
 }
+
+/* #730. The stage and Room chat open the same participant menu. */
+.hc-lob:not([hidden]), .hc-throw-settings { display: grid; gap: 6px; min-width: 0; }
+.hc-lob-button:not([hidden]) {
+  position: relative; display: flex; align-items: center; justify-content: center; gap: 9px; overflow: hidden;
+  border: 1px solid #f5cf815e; border-radius: 12px; background: #f2c878; color: #231909; min-height: 48px;
+  cursor: pointer; font: 750 15px/1.2 var(--ui-font);
+}
+.hc-lob-icon { font: 23px/1 system-ui; }
+.hc-lob-button:hover:enabled { background: #ffdc9a; }
+.hc-lob-button:focus-visible, .hc-throw-count:focus-visible { outline: 2px solid var(--ui-gold-bright); outline-offset: 2px; }
+.hc-lob-button:disabled { background: #362e23; color: #f6d99e; cursor: default; }
+.hc-lob-bar { position: absolute; inset: auto 0 0; height: 3px; transform-origin: left; background: #efbf64; }
+.hc-lob-hint, .hc-throw-help { margin: 0; font: 500 12px/1.45 var(--ui-font); color: #c9cbc7; }
+.hc-lob-hint { text-align: center; }
+.hc-throw-settings { width: 100%; padding: 5px 0 10px; }
+.hc-throw-toggle, .hc-throw-threshold { display: flex; gap: 10px; align-items: center; min-height: 44px; color: var(--paper); font: 600 14px var(--ui-font); }
+.hc-throw-toggle { cursor: pointer; }
+.hc-throw-toggle input { margin: 0; width: 21px; height: 21px; accent-color: var(--ui-gold); }
+.hc-throw-count { margin-left: auto; min-width: 88px; height: 44px; border-radius: 10px; border: 1px solid #ffffff30; color: var(--ui-gold-bright); background: #262927; font: inherit; padding: 0 10px; }
+.hc-throw-count:disabled { opacity: .5; }
+.hc-flights, .hc-throw-banner { position: fixed; z-index: 970; pointer-events: none; }
+.hc-throw-banner {
+  z-index: 985; left: 50%; top: calc(60px + env(safe-area-inset-top, 0px)); transform: translateX(-50%); max-width: 90vw; width: max-content;
+  border-radius: 18px; padding: 9px 16px; background: #1c201f; box-shadow: 0 4px 18px #0006; border: 1px solid #ffffff23;
+  color: #ffe2a7; font: 600 14px/1.4 var(--ui-font); overflow-wrap: anywhere;
+}
+.hc-poop { position: absolute; inset: 0; pointer-events: none; --ink: #ffc266; z-index: 2; }
+.hc-poop[data-mode="muted"] { --ink: #ff9783; }
+.hc-poop[data-mode="muted"]::before { --ink: #a9683d; }
+.hc-poop[data-mode="recovery"] { --ink: #86deff; }
+.hc-poop::before {
+  content: ""; position: absolute; inset: -5px; border-radius: 50%; background: conic-gradient(var(--ink) var(--fill), #292b2c99 0);
+  mask: radial-gradient(closest-side, transparent calc(100% - 4px), black calc(100% - 3px));
+}
+.hc-poop-total {
+  position: absolute; bottom: -7px; left: 50%; transform: translateX(-50%); white-space: nowrap; background: #141715; color: var(--ink);
+  border: 1px solid currentColor; border-radius: 9px; padding: 1px 5px; font: 750 11px/1.2 var(--ui-font);
+}
+.hc-poop-spots { position: absolute; inset: 0; }
+.hc-poop-spots span { position: absolute; transform: translate(-50%, -50%); font: calc(var(--face) * .32)/1 system-ui; }
