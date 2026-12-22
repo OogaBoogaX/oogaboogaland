@@ -22,6 +22,7 @@ export class SocketSeats {
     if (!columns.some(c => c.name === "source")) storage.sql.exec("alter table socket_home add column source text");
     if (!columns.some(c => c.name === "revision")) storage.sql.exec("alter table socket_home add column revision integer not null default 0");
     if (!columns.some(c => c.name === "anchor")) storage.sql.exec("alter table socket_home add column anchor text");
+    if (!columns.some(c => c.name === "connection")) storage.sql.exec("alter table socket_home add column connection integer not null default 0");
     storage.sql.exec(`create table if not exists hub_home (
       home integer primary key, id integer not null, roster text not null, viewers integer not null,
       crew integer not null, props integer not null, epoch text, until integer not null)`);
@@ -74,14 +75,15 @@ export class SocketSeats {
       if (q.op === "socketHub") return this.hub(q, now);
       if (q.op === "socketRenew") {
         if (!Array.isArray(q.seats) || q.seats.length > SEATS) return no("batch");
-        const accepted = [];
+        const accepted = [], elsewhere = [];
         for (const s of q.seats) {
           if (!valid(s?.id) || !valid(s.home) || typeof s.key !== "string") continue;
           const rows = sql.exec("update socket_home set until=? where id=? and home=? and token=? and revision=? returning id",
             now + LIFE, s.id, s.home, s.key, s.revision ?? 0).toArray();
           if (rows.length) accepted.push(s.id);
+          else if (sql.exec("select id from socket_home where id=?", s.id).toArray().length) elsewhere.push(s.id);
         }
-        return { ok: true, accepted, expiresAt: now + LIFE };
+        return { ok: true, accepted, elsewhere, expiresAt: now + LIFE };
       }
       if (q.op !== "socketCounts" && !valid(q.id)) return no("identity");
       // Save the departing island Room's accepted pose and fuel. A
@@ -98,10 +100,12 @@ export class SocketSeats {
       }
       if (q.op === "socketVerify" || q.op === "socketMove") {
         if (!homeName(q.home) || typeof q.key !== "string") return no("stale");
-        const row = sql.exec("select source,revision,anchor from socket_home where id=? and home=? and token=?",
+        const row = sql.exec("select source,revision,anchor,connection from socket_home where id=? and home=? and token=?",
           q.id, q.home, q.key).toArray()[0];
         if (!row) return no("stale");
         let source = row.source || homeName(q.home), revision = row.revision;
+        // Count the account's connections, so the latest can be told from one that a replaced home still holds.
+        const connection = row.connection + (q.connecting ? 1 : 0);
         if (q.op === "socketMove") {
           if (source !== q.source || revision !== q.revision ||
               q.destination !== homeName(q.home) && !venueName(q.destination)) return no("stale");
@@ -113,10 +117,10 @@ export class SocketSeats {
             sql.exec("delete from repair where id=?", q.id);
           }
         }
-        sql.exec("update socket_home set until=?,source=?,revision=? where id=?", now + LIFE, source, revision, q.id);
+        sql.exec("update socket_home set until=?,source=?,revision=?,connection=? where id=?", now + LIFE, source, revision, connection, q.id);
         if (q.op === "socketMove" && source === homeName(q.home) && row.anchor)
           return { ok: true, source, revision, expiresAt: now + LIFE, anchor: JSON.parse(row.anchor) };
-        return { ok: true, source, revision, expiresAt: now + LIFE };
+        return { ok: true, source, revision, connection, expiresAt: now + LIFE };
       }
       if (q.op === "socketRevoke" || q.op === "socketRename") {
         if (q.op === "socketRename" && (typeof q.display !== "string" || q.display.length > 128)) return no("identity");
