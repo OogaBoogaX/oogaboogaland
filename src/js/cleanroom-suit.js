@@ -1,12 +1,11 @@
 // The clean-room suit an Ooga wears on the EntropyLab clean room's floor, as the island's gorillas wear theirs in the
 // lab: a white coverall with a zipper and a badge, boot covers, blue gloves and the gorillas' own visor, a clear shield
-// curving round the face between two white frames. Nothing else is worn with it: while a part of the body is suited
-// its own clothes are out of sight, and so is everything hung on it (a hat, a belt, a bag, a shield).
+// curving round the face between two white frames. Only closed coverings replace the shield. Glasses and facial hair stay.
+// Lit mouth props and cigarettes stay outside even before gowning.
 //
-// The coverall is hero-body.js's own build for the Ooga's build, shape and size, drawn bare and dressed here, so it
-// has that body's exact joints and sits on the rig as the Ooga's own body does. A body the rig did not take from that
-// build (a custom rig) wears its own meshes painted in the suit's colours instead. The head is left as it is, so
-// everyone can still be told apart, and the visor is cut to its measure.
+// The suit colours copies of the wearer's own meshes. A standard rig can have a sculpted trunk or limbs
+// with the same joints, so neither a build name nor joint spacing tells us the shape. The zipper and badge
+// follow the front of the wearer's chest and belly.
 //
 // `wear(cave, level)` says how far on an Ooga's suit is, 0 to 1: the legs first, then the trunk, the arms, the gloves
 // and last the visor (`ORDER`, `VISOR`), so the gowning arch can put it on a piece at a time. Frame order is
@@ -25,8 +24,7 @@
   const rgbOf = (hex) => [parseInt(hex.slice(1, 3), 16), parseInt(hex.slice(3, 5), 16), parseInt(hex.slice(5, 7), 16)];
   const TONE = { glass: [213, 236, 232], frame: [246, 245, 238] };
   for (const key in HEX) TONE[key] = rgbOf(HEX[key]);
-  // Each part of the rig that wears the suit, the build's mesh that stands for it, the region it is painted as where
-  // the body wears its own, and how far through suiting up it goes on; and the visor's share.
+  // Rig part, model part, colour rule and how far through gowning the part is covered.
   const ORDER = [["legR", "leg", "leg", 0.14], ["legL", "legL", "leg", 0.14], ["torso", "torso", "torso", 0.38], ["armR", "arm", "arm", 0.58], ["armL", "armL", "arm", 0.58],
     ["forearmR", "forearm", "fore", 0.58], ["forearmL", "forearmL", "fore", 0.58], ["fingersR", "handR", "hand", 0.76], ["fingersL", "handL", "hand", 0.76]];
   const VISOR = 0.92, TRUNK = 2, HEAD = ORDER.length, ROOT = ORDER.length + 1;
@@ -36,11 +34,10 @@
   // How much of a part's own height each band takes: from its foot, a leg's sole and boot cover and a forearm's cuff;
   // from its top, where an arm's band lies.
   const SOLE = 0.05, BOOT = 0.2, CUFF = 0.2, BAND = [0.22, 0.44];
-  // A face's colour by where its middle lies on its part: `t` up the part (0 its foot, 1 its top), `x` and `z` in its
-  // own frame as shares of its half-width and half-depth.
+  // A face's colour by its height up the part (0 its foot, 1 its top).
   const RULES = {
     leg: (t) => t < SOLE ? TONE.sole : t < BOOT ? TONE.boot : TONE.trousers,
-    torso: (t, x, z) => z > 0.45 && Math.abs(x) < 0.3 && t > 0.2 ? TONE.cuff : t < 0.2 ? TONE.trousers : TONE.coat,
+    torso: (t) => t < 0.2 ? TONE.trousers : TONE.coat,
     arm: (t) => t < 1 - BAND[0] && t > 1 - BAND[1] ? TONE.band : TONE.coat,
     fore: (t) => t < CUFF ? TONE.cuff : TONE.coat,
     hand: () => TONE.glove
@@ -96,79 +93,93 @@
     }
     g.faces = out;
   };
-  // A mesh's faces coloured by a region's rule, in place: cut along the region's lines first (`normals`, the mesh's
-  // own where it has them, as `slice` takes them). A piece of a part is given the whole part's `foot`, in its own frame,
-  // and `tall`, how tall the whole is, so its colours change where the whole one's do. `upright` is the points of the
-  // same mesh standing, for one bent into another pose: its heights are read there.
-  const tint = (g, region, normals = null, foot, tall, upright = g.verts) => {
-    const b = boundsOf(g), rule = RULES[region];
-    const y0 = foot === undefined ? b.min[1] : foot, h = Math.max(1e-6, foot === undefined ? b.max[1] - b.min[1] : tall), cx = (b.min[0] + b.max[0]) / 2, hw = Math.max(1e-6, (b.max[0] - b.min[0]) / 2), cz = (b.min[2] + b.max[2]) / 2, hd = Math.max(1e-6, (b.max[2] - b.min[2]) / 2);
-    const rise = Array.isArray(g.verts) ? LEAN[region] || 0 : 0;
-    if (Array.isArray(g.verts)) for (const t of CUTS[region]) slice(g, y0 + h * t, normals, rise, cz, upright);
-    const v = g.verts;
-    for (const face of g.faces) {
-      let x = 0, y = 0, z = 0;
-      for (const i of face.i) { x += v[i * 3]; y += upright[i * 3 + 1]; z += v[i * 3 + 2]; }
-      const n = face.i.length;
-      // (a face's height is taken as its cuts were, along the part's lean)
-      face.color = rule((y / n + rise * (z / n - cz) - y0) / h, (x / n - cx) / hw, (z / n - cz) / hd);
-      face.emissive = 0;
-    }
-    return g;
-  };
   // A body's own mesh painted as the suit: a copy, so the body keeps its own.
   const twinOf = (source, region, foot, tall, upright) => {
     // (its own normals, where it has them, grow with the points its bands' edges are cut at)
-    const normals = source.normals ? Array.from(source.normals) : null, g = tint(BL.models.merge(source), region, normals, foot, tall, upright && Array.from(upright));
+    const g = BL.models.merge(source), normals = source.normals ? Array.from(source.normals) : null;
+    // Read the cuts on a seated leg from its upright pose. Only the copy grows at a cut.
+    const ref = upright ? Array.from(upright) : g.verts;
+    const b = boundsOf(source), rule = RULES[region];
+    const y0 = foot === undefined ? b.min[1] : foot, h = Math.max(1e-6, foot === undefined ? b.max[1] - b.min[1] : tall), cz = (b.min[2] + b.max[2]) / 2;
+    const rise = LEAN[region] || 0;
+    for (const t of CUTS[region]) slice(g, y0 + h * t, normals, rise, cz, ref);
+    const v = g.verts;
+    for (const face of g.faces) {
+      let y = 0, z = 0;
+      for (const i of face.i) { y += ref[i * 3 + 1]; z += v[i * 3 + 2]; }
+      const n = face.i.length;
+      // (a face's height is taken as its cuts were, along the part's lean)
+      face.color = rule((y / n + rise * (z / n - cz) - y0) / h);
+      face.emissive = 0;
+    }
     g.lines.length = 0;
     g.smooth = source.smooth;
-    if (normals) g.normals = normals;
+    if (region === "torso") trim(g, b.max[1]);
+    if (normals) {
+      while (normals.length < g.verts.length) normals.push(0);
+      g.normals = normals;
+    }
     g.characterPart = true;
     return g;
   };
 
-  // The coverall for a build (`slim`, its `shape`) at `u` metres a unit: the build's own trunk, arms, forearms, hands
-  // and legs with nothing on them but the suit. Down the trunk's front runs the zipper, as the gorillas' suit has it
-  // (teeth to either side of the middle by turns, a slider near the top and its pull), and on the chest sits a badge.
-  // It also says what the rig must have taken from the same build for it to fit (`armX`, `armScale`, `elbow`).
-  const coverall = (slim, shape, u) => {
-    const HB = BL.heroBody, B = HB.buildOf(slim, shape), T = HB.trunk(slim, shape), F = HB.FRONT;
-    const spans = Array.from({ length: B.torso.length - 1 }, (_, i) => B.torso[i + 1][0] <= B.belt[1] + 0.01 ? HEX.trousers : HEX.coat);
-    const emblem = (g) => {
-      const foot = T.low + 0.5, top = T.top - 0.55, at = (y) => T.front(y) - 0.02;
-      for (let y = foot, k = 0; y < top - 0.2; y += 0.3, k++) {
-        const x = k % 2 ? 0.1 : -0.1;
-        HB.slab(g, HB.rect(x - 0.17, x + 0.17, y, y + 0.17, Math.max(at(y), at(y + 0.17))), F, 0.1, 0.9, HEX.teeth);
+  // Clip the zipper and badge to the chest's own triangles. The resulting patches
+  // follow each change in slope, even across a round belly or a narrow waist.
+  const clip = (points, axis, edge, sign) => {
+    const out = [];
+    let a = points[points.length - 1];
+    for (const b of points) {
+      const da = (a[axis] - edge) * sign, db = (b[axis] - edge) * sign;
+      if (da * db < 0) {
+        const t = da / (da - db);
+        out.push([a[0] + t * (b[0] - a[0]), a[1] + t * (b[1] - a[1]), a[2] + t * (b[2] - a[2])]);
       }
-      HB.slab(g, HB.rect(-0.36, 0.36, top - 0.75, top, Math.max(at(top - 0.75), at(top))), F, 0.2, 0.85, HEX.slider);
-      HB.slab(g, HB.rect(-0.19, 0.19, top - 1.7, top - 0.7, Math.max(at(top - 1.7), at(top - 0.7)) + 0.1), F, 0.07, 0.9, HEX.pull);
-      // The badge, on the wearer's left: a white card under EntropyLab's orange, a line of ink and a green lamp.
-      const wide = T.ring(top - 2)[0], bx = wide * 0.3, bw = wide * 0.42, bh = bw * 1.15, by = top - 0.9 - bh, bz = Math.max(at(by), at(by + bh));
-      HB.slab(g, HB.rect(bx, bx + bw, by, by + bh, bz), F, 0.07, 0.94, HEX.card);
-      HB.slab(g, HB.rect(bx, bx + bw, by + bh * 0.68, by + bh, bz + 0.07), F, 0.025, 0.94, HEX.band);
-      HB.slab(g, HB.rect(bx + bw * 0.14, bx + bw * 0.86, by + bh * 0.4, by + bh * 0.52, bz + 0.07), F, 0.02, 1, HEX.ink);
-      HB.slab(g, HB.rect(bx + bw * 0.14, bx + bw * 0.34, by + bh * 0.12, by + bh * 0.28, bz + 0.07), F, 0.02, 1, HEX.lamp, HEX.lamp, 0.8);
-    };
-    const model = HB.build({ u, traits: { slim, bodyShape: shape } }, { slim, skin: HEX.coat, torso: spans, legs: HEX.trousers, boot: { color: HEX.boot, sole: HEX.sole }, hands: [HEX.glove, HEX.glove], emblem });
-    const done = new Set();
-    for (const [key, region] of [["arm", "arm"], ["armL", "arm"], ["forearm", "fore"], ["forearmL", "fore"]]) if (model[key] && !done.has(model[key])) { done.add(model[key]); tint(model[key], region); }
-    for (const [, key] of ORDER) if (model[key]) model[key].characterPart = true;
-    return model;
+      if (db >= 0) out.push(b);
+      a = b;
+    }
+    return out;
   };
-  // Does a body's rig stand as this coverall's build does? Its arms where the build has them, as long, and jointed
-  // at the same elbow.
-  const near = (a, b) => Math.abs(a - b) < 0.004;
-  const fits = (cave, made) => {
-    const { armR, forearmR, fingersR } = cave.parts;
-    return !!(cave.modelled && armR && forearmR && fingersR && near(Math.abs(armR.position.x), made.armX) && near(armR.scale.x, made.armScale)
-      && near(forearmR.position.y, made.elbow.y) && near(forearmR.position.z, made.elbow.z) && near(fingersR.position.y, -made.elbow.length));
+  // The pattern is in tenths of the hip-to-neck height. Lay the ink, band and
+  // green lamp slightly above the card, and all of it just proud of the cloth.
+  const TRIM = [
+    [-0.36, 8.15, 0.72, 0.8, TONE.slider], [-0.18, 7.75, 0.36, 0.64, TONE.pull, 2],
+    [0.9, 5.5, 1.5, 1.8, TONE.card], [0.9, 6.72, 1.5, 0.58, TONE.band, 2],
+    [1.1, 6.22, 1.1, 0.22, TONE.ink, 2], [1.1, 5.74, 0.3, 0.29, TONE.lamp, 2]
+  ];
+  for (let i = 0; i < 22; i++) TRIM.push([i % 2 ? -0.07 : -0.27, 1 + i * 0.32, 0.34, 0.18, TONE.teeth]);
+  const trim = (g, height) => {
+    const u = height / 10, v = g.verts, count = g.faces.length, start = v.length;
+    if (!(u > 0)) return;
+    const patches = TRIM.map(([x, y, w, h, color, layer = 1]) => ({ x0: x * u, x1: (x + w) * u, y0: y * u, y1: (y + h) * u, color, lift: layer * 0.045 * u }));
+    const point = (i) => [v[i], v[i + 1], v[i + 2]];
+    for (let k = 0; k < count; k++) {
+      const ids = g.faces[k].i, a = ids[0] * 3;
+      for (let j = 2; j < ids.length; j++) {
+        const b = ids[j - 1] * 3, c = ids[j] * 3;
+        if (Math.max(v[a + 2], v[b + 2], v[c + 2]) <= 0) continue;
+        if ((v[b] - v[a]) * (v[c + 1] - v[a + 1]) <= (v[c] - v[a]) * (v[b + 1] - v[a + 1])) continue;
+        const left = Math.min(v[a], v[b], v[c]), right = Math.max(v[a], v[b], v[c]);
+        const low = Math.min(v[a + 1], v[b + 1], v[c + 1]), high = Math.max(v[a + 1], v[b + 1], v[c + 1]);
+        for (const { x0, x1, y0, y1, color, lift } of patches) {
+          if (right <= x0 || left >= x1 || high <= y0 || low >= y1) continue;
+          let p = clip([point(a), point(b), point(c)], 0, x0, 1);
+          p = clip(p, 0, x1, -1);
+          p = clip(p, 1, y0, 1);
+          p = clip(p, 1, y1, -1);
+          if (p.length < 3) continue;
+          // Bound extra geometry on a densely layered player mesh. Leave the coat plain if it exceeds the budget.
+          if (g.faces.length - count >= 4096) { g.faces.length = count; v.length = start; return; }
+          g.faces.push({ i: p.map(([x, y, z]) => push(g, x, y, z + lift)), color, emissive: color === TONE.lamp ? 0.8 : 0 });
+        }
+      }
+    }
   };
 
   // The visor, as the gorillas' clean-room hood has it (clanker-dress.js `visor`): a clear shield curving round the
   // face, in the game's glass, framed in white along its top and bottom. Here it is cut round an Ooga's block of a
   // head, in the head's own frame: a rounded box `a` to the side and `f` forward of `zc`, `WRAP` radians to each side
   // of straight ahead, from `y0` up to `y1`. The glass is two-sided.
-  const WRAP = 1.3, SEGS = 18, ROWS = 6, SQUARE = 4, FRAME = 0.03, PROUD = 0.012, LIP = 0.018;
+  const WRAP = 1.3, SEGS = 32, ROWS = 6, SQUARE = 8, FRAME = 0.019, PROUD = 0.012, LIP = 0.018;
   const reachOf = (t, a, f) => 1 / Math.pow(Math.pow(Math.abs(Math.sin(t)) / a, SQUARE) + Math.pow(Math.abs(Math.cos(t)) / f, SQUARE), 1 / SQUARE);
   const push = (g, x, y, z) => { g.verts.push(x, y, z); return g.verts.length / 3 - 1; };
   const visorOf = (a, f, zc, y0, y1) => {
@@ -198,62 +209,143 @@
     frame.castShadow = false; frame.characterPart = true;
     return { glass, frame };
   };
-  // The bounds [x0, x1, y0, y1, z0, z1] of a mesh as it was built.
-  const BOX = new Float64Array(6), TOP = new Float64Array(6);
-  const measure = (B, geometry) => {
-    B[0] = B[2] = B[4] = Infinity; B[1] = B[3] = B[5] = -Infinity;
-    const v = geometry && geometry.verts;
-    if (v) for (let i = 0; i < v.length; i += 3) {
-      const x = v[i], y = v[i + 1], z = v[i + 2];
-      if (x < B[0]) B[0] = x; if (x > B[1]) B[1] = x; if (y < B[2]) B[2] = y; if (y > B[3]) B[3] = y; if (z < B[4]) B[4] = z; if (z > B[5]) B[5] = z;
+  // Measure in the head's frame, over the glasses, nose and beard. Only the front of the
+  // face sets the rims. Hair down the back and the apple's stem stay outside the glass.
+  const shieldSize = (meshes, h, fruit) => {
+    let front = 0, wide = 0, low = Infinity, high = -Infinity;
+    for (const { v } of meshes) for (let i = 0; i < v.length; i += 3) {
+      const z = v[i + 2];
+      if (z < 0) continue;
+      front = Math.max(front, z);
+      wide = Math.max(wide, Math.abs(v[i]));
+      if (z < 0.12 * h) continue;
+      low = Math.min(low, v[i + 1]); high = Math.max(high, v[i + 1]);
     }
-    return B[1] > B[0];
+    if (high <= low) { low = 0; high = 0.4 * h; }
+    // The mouth sits just above the head joint. Long beards hang below the rim.
+    const brow = fruit ? 0.47 : Math.max(0.44, wide / h * 1.33);
+    if (!wide || !front) { wide = 0.28 * h; front = 0.3 * h; }
+    if (low > brow * h) low = 0;
+    const cm = (x) => Math.ceil(x * 100) / 100;
+    return [cm(wide * 1.045 + 0.012), cm(front * 1.06 + 0.018), 0,
+      -cm(-Math.max(low, 0) + 0.01), cm(Math.min(high, brow * h) + 0.01)];
   };
-  // How much bigger than the rounded box `a` by `f` about `zc` the visor has to be to clear every point of a head that
-  // lies in front of its middle between `y0` and `y1`: its corners and its nose.
-  const clears = (geometry, a, f, zc, y0, y1) => {
-    const v = geometry.verts;
-    let most = 1;
+
+  // A shell wraps the skull, unlike shades, whiskers or eyebrows. Some coverings are
+  // painted straight onto the head. Keep the glass, eyes, vents and trim in their own colours.
+  const shell = (v, h) => {
+    let back = Infinity, front = -Infinity, left = Infinity, right = -Infinity;
     for (let i = 0; i < v.length; i += 3) {
-      const y = v[i + 1], z = v[i + 2] - zc;
-      if (y < y0 || y > y1 || z < 0) continue;
-      const k = Math.pow(Math.pow(Math.abs(v[i]) / a, SQUARE) + Math.pow(z / f, SQUARE), 1 / SQUARE);
-      if (k > most) most = k;
+      back = Math.min(back, v[i + 2]); front = Math.max(front, v[i + 2]);
+      left = Math.min(left, v[i]); right = Math.max(right, v[i]);
     }
-    return most;
+    return back < -0.1 * h && front > 0.21 * h && right - left > 0.54 * h && front - back < h;
+  };
+  // Native hoods, the beaked mask, the respirator, the space helmets and the kerchief.
+  // Map only their fabric and casing paints. Never bleach a lens, beard or skin tone.
+  const lining = new Map();
+  for (const [tone, colours] of [
+    ["coat", [0x1b3135, 0x28282e, 0x335368, 0x040303, 0x111010, 0xef5a12, 0x557a80, 0x3e6265, 0x3a3d35, 0x222227, 0xf3f2ec, 0xbfeaea, 0xc9a032, 0x191b23, 0x191919]],
+    ["trousers", [0x17171b, 0x1c1c20, 0x213749, 0x294356, 0x699495, 0x0d0c0c, 0x151312, 0x8a2c06, 0x395959, 0x274041, 0x2a2d27, 0x2a2a30, 0xdedcd3, 0xa8e0e0, 0x8f7a3a, 0x242733, 0x343434]],
+    ["cuff", [0x34343c, 0x121215, 0x2f2f36, 0x6c91a1, 0x16242f, 0x0b0b0d, 0x020202, 0xb93c08, 0x243639, 0x5b6066, 0x1b1b1f, 0xa9a8a2, 0x97d3d3, 0x7f7b3f, 0x10121b, 0x343641, 0x101010]]
+  ]) for (const rgb of colours) lining.set(rgb, TONE[tone]);
+  const whiteShell = (source) => {
+    const g = BL.models.merge(source);
+    let matched = false;
+    for (const face of g.faces) {
+      const [r, green, b] = face.color, tone = lining.get(r << 16 | green << 8 | b);
+      if (tone) { face.color = tone; matched = true; }
+    }
+    // An unrecognised shell keeps its details. Whiten just its most common solid material.
+    if (!matched) {
+      const counts = new Map();
+      let most = 0, coat;
+      for (const { color, emissive } of g.faces) {
+        if (emissive) continue;
+        const key = color.join(), n = (counts.get(key) || 0) + 1;
+        counts.set(key, n);
+        if (n > most) { most = n; coat = key; }
+      }
+      for (const face of g.faces) if (!face.emissive && face.color.join() === coat) face.color = TONE.coat;
+    }
+    return { ...source, faces: g.faces, characterPart: true };
+  };
+
+  // A lit mouth prop is a separate, narrow piece projecting forward below the eyes.
+  // Check it before measuring anything, including on the unsuited side of the bench.
+  const lit = new WeakMap();
+  const glowing = (g) => {
+    if (!lit.has(g)) lit.set(g, g.faces.some((face) => face.emissive > 0));
+    return lit.get(g);
+  };
+  const mouthProp = (node, h) => {
+    if (!node.geometry) return false;
+    const { min, max } = boundsOf(node.geometry), p = node.position, s = node.scale;
+    return p.y + max[1] * s.y < 0.14 * h && p.y + min[1] * s.y > -0.08 * h &&
+      p.z + min[2] * s.z > 0.12 * h && (max[2] - min[2]) * s.z > 0.16 * h && glowing(node.geometry);
   };
 
   const create = ({ renderer }) => {
-    const worn = new Map(), twins = new Map(), coveralls = new Map(), visors = new Map(), suited = new Set(), painted = [], was = [], stripped = [];
-    let disposed = false;
+    const worn = new Map(), twins = new Map(), visors = new Map(), suited = new Set(), painted = [], was = [], stripped = [];
+    let disposed = false, coveralls = 0;
     const twin = (source, region, foot, tall, upright) => {
       let byRegion = twins.get(source);
       if (!byRegion) twins.set(source, byRegion = {});
       let g = byRegion[region];
-      if (!g) { g = byRegion[region] = twinOf(source, region, foot, tall, upright); suited.add(g); }
+      if (!g) {
+        g = byRegion[region] = region === "shell" ? whiteShell(source) : twinOf(source, region, foot, tall, upright);
+        if (region === "torso") coveralls++;
+        suited.add(g);
+      }
       return g;
     };
-    // A coverall for an Ooga's build, shared by every Ooga of that build and height.
-    const coverallFor = (cave) => {
-      const t = cave.traits, key = `${t.slim ? "slim" : "regular"}/${t.bodyShape || ""}/${Math.round(t.height * 1e4)}`;
-      let made = coveralls.get(key);
-      if (!made) { coveralls.set(key, made = coverall(!!t.slim, t.bodyShape, t.height / 16)); for (const [, name] of ORDER) if (made[name]) suited.add(made[name]); }
-      return made;
-    };
-    // A visor to an Ooga's measure, shared by every Ooga of that measure (to a centimetre): from just under the chin
-    // (the shoulder line) to over the brow, clear of the face's corners and its nose.
-    const CHIN = 0.045, BROW = 0.8, TALL = 0.5, CLEAR = 0.02, SAG = 1.03;
-    const cm = (n) => Math.round(n * 100) / 100;
-    const visorFor = (cave) => {
-      const { head, torso } = cave.parts, h = cave.traits.height, own = cave.headOpen || head.geometry;
-      if (!measure(BOX, own)) { BOX[0] = -0.28 * h; BOX[1] = 0.28 * h; BOX[2] = 0; BOX[3] = 0.56 * h; BOX[4] = -0.3 * h; BOX[5] = 0.3 * h; }
-      const yS = measure(TOP, torso.geometry) ? torso.position.y + TOP[3] - head.position.y : 0;
-      const fruit = BL.models.deepBody(cave);
-      const y0 = cm(fruit ? -.13 * h : yS - CHIN * h), y1 = cm(fruit ? .51 * h : yS + Math.min(TALL * h, (BOX[3] - yS) * BROW)), zc = cm((BOX[4] + BOX[5]) / 2), hx = Math.max(-BOX[0], BOX[1]), hz = BOX[5] - zc;
-      const k = (own && own.verts ? clears(own, hx, hz, zc, y0, y1) : 1) * SAG, a = cm(hx * k + CLEAR), f = cm(hz * k + CLEAR), key = `${a}/${f}/${zc}/${y0}/${y1}`;
+    const fitVisor = (cave, suit) => {
+      const { head, nativeHat, face } = cave.parts, { height: h, gasMask, dress } = cave.traits;
+      const name = cave.traits.name.toLowerCase(), gear = [], hat = BL.characterEquipment.selection(cave);
+      const profile = hat && BL.equipmentHats.get(hat.item, hat.version)?.profile;
+      const raisedHelmet = hat ? profile === "space-helmet" : name === "johnstackton21m";
+      const hood = hat ? profile === "hood" : gasMask || name === "reardencode" || name === "hodldee";
+      const covers = [];
+      suit.head = cave.headOpen;
+      suit.hat = cave.equipmentHatNode;
+      suit.last = head.children.at(-1);
+      suit.count = head.children.length;
+      suit.shells = [];
+      for (const child of head.children) {
+        if (!child.visible || child === suit.glass || child === suit.frame || child === face || mouthProp(child, h)) continue;
+        if (child === suit.hat || nativeHat?.includes(child)) {
+          if (!raisedHelmet && !hood) continue;
+          covers.push(child);
+        } else gear.push(child);
+        suit.body.add(child);
+      }
+      const bare = dress?.hat && !hat ? cave.bareHead() : cave;
+      suit.open = bare.headOpen; suit.closed = bare.headClosed;
+      const meshes = BL.characterEquipment.headMeshes(suit.open, gear);
+      // Keep both hoods and raised helmets white. Only the hood surrounds the opening
+      // the glass must clear. The raised dome sits above the face.
+      const outer = covers.length ? BL.characterEquipment.headMeshes(suit.open, covers) : [];
+      for (const { node, geometry } of outer) if (node) suit.shells.push({ node, mesh: twin(geometry, "shell") });
+      // Calle's orange head and Boatface's cowling are their faces. Both wear clear glass.
+      const integrated = name === "hotpixelgroup";
+      const mask = gasMask && gear.length > 0 || meshes.some(({ node, v }) => node && shell(v, h));
+      suit.covered = integrated || mask;
+      if (integrated) {
+        suit.open = twin(suit.open, "shell"); suit.closed = twin(suit.closed, "shell");
+      }
+      if (mask) for (const { node, geometry, v } of meshes) {
+        if (node && (gasMask || shell(v, h) || name === "rules-without-rulers")) suit.shells.push({ node, mesh: twin(geometry, "shell") });
+      }
+      if (suit.covered) {
+        suit.glass.geometry = suit.frame.geometry = null;
+        return;
+      }
+      if (hood) for (let i = 1; i < outer.length; i++) meshes.push(outer[i]);
+      const size = shieldSize(meshes, h, head.position.y < h * 0.3), key = size.join("/");
       let made = visors.get(key);
-      if (!made) visors.set(key, made = visorOf(a, f, zc, y0, y1));
-      return made;
+      if (!made) visors.set(key, made = visorOf(...size));
+      suit.glass.geometry = made.glass;
+      suit.frame.geometry = made.frame;
     };
     // A leg whose knee bends: the standing leg's foot and height, and the pieces below the knee, each with where that foot
     // lies in its own frame (their joints only turn).
@@ -266,35 +358,56 @@
       }
       return { thigh: leg.skins.thigh, upright: leg.skins.stand.verts, foot, tall: b.max[1] - foot, pieces };
     };
-    // What an Ooga's parts wear, part by part (`ORDER`'s order): the coverall's mesh where its rig stands as the
-    // coverall's build does, else its own mesh painted. Fitted when the suit first goes on, and again if the body
-    // under it changes (a wardrobe).
+    // The separated torso skin leaves the loose lap and fringe on their own nodes,
+    // which strip hides. Its trunk stays the same through standing, walking and sitting.
     const fit = (cave, suit) => {
-      const parts = cave.parts, made = BL.heroBody ? coverallFor(cave) : null, whole = !!made && fits(cave, made);
-      suit.seen = parts.torso.geometry;
+      const parts = cave.parts;
+      suit.seen = parts.torso.skins?.rest || parts.torso.geometry;
       suit.body.clear();
       for (let i = 0; i < ORDER.length; i++) {
-        const [key, name, region] = ORDER[i], node = parts[key], own = node && node.geometry, bends = region === "leg" && !whole && node && parts[`shin${key.slice(3)}`] ? kneeOf(parts, key.slice(3)) : null;
+        const [key, , region] = ORDER[i], node = parts[key];
+        const own = i === TRUNK ? node.skins?.seated || node.skins?.moving || node.geometry : node?.geometry;
+        const bends = region === "leg" && node && parts[`shin${key.slice(3)}`] ? kneeOf(parts, key.slice(3)) : null;
         suit.nodes[i] = node || null;
         suit.bends[i] = bends;
-        suit.meshes[i] = !own || !own.verts.length || bends ? null : whole && made[name] ? made[name] : twin(own, region);
+        suit.meshes[i] = !own || !own.verts.length || bends ? null : twin(own, region);
         if (node) suit.body.add(node);
         if (bends) for (const piece of bends.pieces) suit.body.add(piece.node);
       }
       suit.nodes[HEAD] = parts.head; suit.nodes[ROOT] = cave.root;
       suit.body.add(parts.head);
+      fitVisor(cave, suit);
+    };
+    const hide = (node) => {
+      if (node.visible) { node.visible = false; stripped.push(node); }
+    };
+    const extinguish = (cave) => {
+      const { nativeHeadgear, armL, fingersL, forearmL } = cave.parts;
+      if (nativeHeadgear) for (let i = 0; i < nativeHeadgear.length; i++) {
+        const node = nativeHeadgear[i];
+        if (mouthProp(node, cave.traits.height)) hide(node);
+      }
+      if (cave.traits.cigarette) {
+        const hand = fingersL || armL;
+        for (let i = 0; i < hand.children.length; i++) {
+          const node = hand.children[i];
+          if (node !== forearmL && node.geometry && glowing(node.geometry)) hide(node);
+        }
+      }
     };
     /** How far on `cave`'s suit is, 0 (off) to 1 (all of it). */
     const wear = (cave, level) => {
       if (disposed || !cave || !cave.parts) return;
+      extinguish(cave);
       let suit = worn.get(cave);
       if (!suit) {
         if (!(level > 0)) return;
         // The visor rides the head, so it turns with it and the first person's own head takes it out of the view.
-        const made = visorFor(cave), glass = createNode({ geometry: made.glass, visible: false, sightHidden: true }), frame = createNode({ geometry: made.frame, visible: false, sightHidden: true });
+        const glass = createNode({ visible: false, sightHidden: true }), frame = createNode({ visible: false, sightHidden: true });
         worn.set(cave, suit = { level: 0, glass, frame, seen: null, nodes: [], meshes: [], bends: [], body: new Set() });
         fit(cave, suit);
         addChild(cave.parts.head, glass, frame);
+        suit.last = frame; suit.count = cave.parts.head.children.length;
       }
       suit.level = level;
       if (!(level > 0)) take(cave, suit);
@@ -316,8 +429,7 @@
       for (let i = 0; i < children.length; i++) {
         const child = children[i];
         if (!child.visible || child.seatSupport || suit.body.has(child) || child === suit.glass || child === suit.frame) continue;
-        child.visible = false;
-        stripped.push(child);
+        hide(child);
       }
     };
     const put = (node, mesh) => { painted.push(node); was.push(node.geometry); node.geometry = mesh; };
@@ -338,7 +450,9 @@
         // A body its scene has taken out of the graph (another player who left, or came back as another body) is let
         // go of here, so nothing of it is fitted, painted or kept again.
         if (!cave.root.parent) { take(cave, suit); continue; }
-        if (cave.parts.torso.geometry !== suit.seen) fit(cave, suit);
+        const { torso, head } = cave.parts;
+        if ((torso.skins?.rest || torso.geometry) !== suit.seen || cave.headOpen !== suit.head || cave.equipmentHatNode !== suit.hat
+          || head.children.length !== suit.count || head.children.at(-1) !== suit.last) fit(cave, suit);
         const level = suit.level;
         for (let i = 0; i < ORDER.length; i++) {
           const node = suit.nodes[i];
@@ -350,11 +464,19 @@
         }
         if (level >= ORDER[TRUNK][3]) strip(suit, suit.nodes[ROOT]);
         const masked = level >= VISOR;
-        if (masked) strip(suit, suit.nodes[HEAD]);
-        suit.glass.visible = suit.frame.visible = masked;
+        if (masked) {
+          strip(suit, head);
+          const own = head.geometry === cave.headClosed ? suit.closed : suit.open;
+          if (own !== head.geometry) put(head, own);
+          for (let i = 0; i < suit.shells.length; i++) {
+            const { node, mesh } = suit.shells[i];
+            put(node, mesh);
+          }
+        }
+        suit.glass.visible = suit.frame.visible = masked && !suit.covered;
       }
     };
-    const forget = (cave) => wear(cave, 0);
+    const forget = (cave) => { const suit = worn.get(cave); if (suit) take(cave, suit); };
     const liveGeometry = (out) => {
       for (const g of suited) out.add(g);
       for (const made of visors.values()) out.add(made.glass).add(made.frame);
@@ -365,11 +487,11 @@
       for (const [cave, suit] of [...worn]) take(cave, suit);
       for (const g of suited) renderer.releaseGeometry(g);
       for (const made of visors.values()) { renderer.releaseGeometry(made.glass); renderer.releaseGeometry(made.frame); }
-      twins.clear(); coveralls.clear(); visors.clear(); suited.clear();
+      twins.clear(); coveralls = 0; visors.clear(); suited.clear();
       disposed = true;
     };
     return { wear, levelOf, forget, restore, paint, liveGeometry, dispose,
-      stats: () => ({ worn: worn.size, twins: twins.size, coveralls: coveralls.size, visors: visors.size, painted: painted.length, stripped: stripped.length }) };
+      stats: () => ({ worn: worn.size, twins: twins.size, coveralls, visors: visors.size, painted: painted.length, stripped: stripped.length }) };
   };
   BL.cleanroomSuit = { create, ORDER, VISOR, TONE };
 })();

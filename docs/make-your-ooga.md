@@ -630,6 +630,28 @@ stowed gear. Fix problems and repeat affected checks. Report any gaps. The
 unit tests must pass before submission. If they name the player's handle
 under `characters:`, check `joined` and `lastCommit` first (section 4).
 
+**EntropyLab is smoke-free.** Check every new or updated Ooga at the lab
+entrance, fully suited and back outside. Keep cigars, cigarettes, other lit
+props and their smoke separate from the face and hands so the lab can hide
+them from entry to exit. This includes smoke built into a prop and plumes
+from a mask. Check both the player and how other visitors see them.
+
+With preview permission, compare the front, side and back standing and in
+stride. Compare the original and suited silhouettes, including shoulder
+width, waist, belly, back and limbs. Keep the character's own proportions,
+even on a standard rig with a custom sculpt. Check that the zipper and
+badge follow the chest and belly without floating or sinking into them.
+Keep sunglasses, facial hair and the whole face visible. Fit clear glass to
+the width of the face from the brow to just below the mouth. Long beards
+hang below the rim. Keep hoods, masks and helmets white with their
+distinctive lenses and trim. Add clear glass wherever the face is exposed,
+including under a hood or a raised helmet like johnstackton21m's. Skip the
+extra glass when a mask or helmet already covers the face. Calle's orange
+mask and Boatface's yellow cowling are part of their faces. Both keep their
+colours and wear clear glass. Check the usual look returns outside.
+Fix any miss in the design or shared fitting and repeat the affected
+views before approval. Report any unchecked views.
+
 **Final approval.** Show the starting and finished Ooga together, the pet,
 dialogue and check results. Offer the player their favourite pictures and
 clips to keep outside the submission. Ask "Are you happy with this version,

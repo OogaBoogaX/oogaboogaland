@@ -436,7 +436,7 @@
       else if (!leaving && action.startsWith("mode-")) pilot.modeAction(action);
     });
     hud.setStats(game.state);
-    fx = fxMod.create({ root, input, hooks, hud, game, world, renderer, camera, overlay: ctx.overlay, tickerAt: { x: 0, y: 8, z: 0 } });
+    fx = fxMod.create({ smokeFree: true, root, input, hooks, hud, game, world, renderer, camera, overlay: ctx.overlay, tickerAt: { x: 0, y: 8, z: 0 } });
     scene = build();
     staff = BL.cleanroomStaff.create({ root, stations, input, targets, lessons: LESSONS, fx });
     suit = BL.cleanroomSuit.create({ renderer });

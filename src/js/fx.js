@@ -139,7 +139,7 @@
     ctx.globalAlpha = 1;
     return by + bh + 2 * px;
   };
-  const create = ({ root, renderer, camera, overlay, tickerAt, particleReserve = 0, tickerVisible = null, hud = null, overlayVisible = null, zzzVisible = null, characterOccluded = null, renderOpts = null }) => {
+  const create = ({ root, renderer, camera, overlay, tickerAt, particleReserve = 0, smokeFree = false, tickerVisible = null, hud = null, overlayVisible = null, zzzVisible = null, characterOccluded = null, renderOpts = null }) => {
     const overlayCtx = overlay.getContext("2d");
     const visibility = BL.characterVisibility.create({ root, renderer, camera, occluded: characterOccluded, renderOpts });
     const speechScreen = { x: 0, y: 0 };
@@ -225,7 +225,7 @@
       }
     };
     const puff = (x, y, z, vx, vy, vz, life, pooledOnly = false) => {
-      if (pooledOnly && !particlePool.length) return;
+      if (smokeFree || pooledOnly && !particlePool.length) return;
       const p = spawnParticle(SMOKE_TRAIL, x, y, z, vx, vy, vz, life, 1.2);
       if (p) p.smoke = true;
     };
@@ -497,7 +497,7 @@
     };
     const stats = () => ({ particles: particles.length, pool: particlePool.length, bubbles: bubbles.length, zzz: zzz.length, damageNumbers: damageCount });
     return {
-      camera, liteSmoke: renderer?.kind === "canvas2d",
+      camera, smokeFree, liteSmoke: renderer?.kind === "canvas2d",
       spawnParticle, burst, puff, clearParticles, say, sayAt, next, more, said, hush, speech: bubbleOf, zzzAt, damageNumber, showTicker, drawOverlay, warmVisibility, warmBlockers: visibility.warm, update: stepParticles, trimPool, reset, dispose, stats,
       // The overlay's projection without the scene's visibility gate, into one reused point (remote-players.js nameplates).
       projectRaw,
