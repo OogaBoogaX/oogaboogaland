@@ -228,6 +228,15 @@ island Rooms over private bindings. Clients continue to use their Room socket.
    revision checks. The node still asks the owner before it publishes, over a link of its
    own that closes with the last home's. It never repeats a call: a lost link closes the
    home's, and the home may send the call once more. Remove the setting to return every call to RPC.
+   With `MOTION_GROUPS=1`, unset by default, one node runs a group of up to four owners: three homes'
+   own owners and the overflow owner they share (`worker/motion/groups.js`). A node is billed for every second its
+   players move and sends each neighbour up to twenty packets a second, so 43 owners need 11 nodes and 40 links
+   instead of 43 and 294. Owners in one node reach each other without a socket. Each owner is still a separate stream
+   with its own grant, sequence and repair. `2` to `4` put that many groups in a node. Every node ranks all poses for
+   each of its own players on one thread, so measure its CPU before raising it. `shared` returns `nodes`, a map
+   from owner to node, so a home can open one link to each. Explicit edges are refused while it is set.
+   A changed setting takes effect with the next graph, which retires the nodes it no longer uses.
+   `stats` answers for the whole node, so read one owner of each.
 5. The dense pilot's `renew(heartbeat)` calls the balancer. A confirmed move also
    builds a new graph, even for stationary players. Retain the committed assignment
    on a network failure. Stop the old epoch, recover uncertain membership via the

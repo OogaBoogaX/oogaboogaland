@@ -8,6 +8,7 @@ import { outsideDestination, outsideSender } from "../src/outside-motion.js";
 import { MAX_OWNERS } from "../src/motion-batches.js";
 import { channel } from "./channel.js";
 import { unpack } from "./envelope.js";
+import { nodeOf } from "./groups.js";
 import { routesFor } from "./routes.js";
 
 function grants(route) {
@@ -21,8 +22,10 @@ const active = env => multiplayerRuntime(env) && env.MOTION_STREAMS === "1" && !
 const linked = env => active(env) && env.MOTION_LINKS === "1";
 const valid = owner => Number.isInteger(owner) && owner >= 1 && owner <= MAX_OWNERS;
 const home = n => valid(n) && n <= 32;
-const name = owner => "motion-" + owner;
-const peer = (env, id) => env.MOTION.getByName(name(id));
+const name = node => "motion-" + node;
+const peer = (env, node) => env.MOTION.getByName(name(node));
+// The node that runs an owner. A plan, a link between nodes and a retirement name nodes.
+const runner = (env, owner) => peer(env, nodeOf(env, owner));
 const refuse = code => ({ ok: false, code });
 const no = () => new Response("Not found", { status: 404 });
 export default { fetch: no };
@@ -53,26 +56,33 @@ const current = q => typeof q?.id === "string" && q.id.length === 36 && Number.i
 async function installGraph(env, snapshot, edges, retired, rotation, round) {
   const { epoch, revision, members } = snapshot;
   if (!Number.isSafeInteger(revision) || revision < 1) return refuse("directory");
-  const owners = new Set();
+  const nodes = new Map();
   for (const p of members) {
     if (!valid(p.owner) || p.suite != null || p.pokerVoice != null || p.zone !== "outside" ||
         p.state !== "active" || p.awaiting !== false || !(p.expiresAt > Date.now())) return refuse("directory");
-    owners.add(p.owner);
+    const node = nodeOf(env, p.owner);
+    if (!nodes.has(node)) nodes.set(node, new Set());
+    nodes.get(node).add(p.owner);
   }
-  const ordered = [...owners].sort((a, b) => a - b);
+  const ordered = [...nodes.keys()].sort((a, b) => a - b);
   // Re-index after an exhausted link so two-hop streams can use different intermediaries.
   if (rotation && ordered.length > 9) ordered.push(...ordered.splice(0, rotation % ordered.length));
   const routes = routesFor(ordered, edges);
   if (!routes) return refuse("routes");
+  // A link carries each owner of the nodes it was routed for as a stream of its own.
+  for (const route of routes.values()) {
+    route.owners = [...nodes.get(route.owner)].sort((a, b) => a - b);
+    for (const edge of [...route.incoming, ...route.outgoing]) edge.sources = edge.sources.flatMap(n => [...nodes.get(n)]);
+  }
   const jobs = [];
   const install = plan => call(round, () => peer(env, plan.owner).install(plan, round?.request));
-  for (const owner of new Set(retired)) if (!routes.has(owner))
-    jobs.push(install({ owner, epoch, retired: true }));
+  for (const node of new Set(retired)) if (!routes.has(node))
+    jobs.push(install({ owner: node, epoch, retired: true }));
   for (const route of routes.values()) {
-    // Only the local owner authenticates a listener. Bind neighbours to the directed
+    // Only a local owner authenticates a listener. Bind neighbours to the directed
     // grant instead of copying their private connection credentials across owners.
     const sources = grants(route);
-    const group = members.filter(p => p.owner === route.owner || sources.has(p.owner)).map(p => ({
+    const group = members.filter(p => route.owners.includes(p.owner) || sources.has(p.owner)).map(p => ({
       id: p.id, generation: p.generation, session: sources.get(p.owner) ?? p.session, owner: p.owner, state: p.state,
       home: home(p.home) ? p.home : 0,
       zone: p.zone, awaiting: p.awaiting, expiresAt: p.expiresAt
@@ -86,10 +96,10 @@ async function installGraph(env, snapshot, edges, retired, rotation, round) {
     return refuse("resync");
   };
   if (installed.some(r => r.status !== "fulfilled" || r.value !== true)) return abort();
-  const seeded = await Promise.allSettled([...routes.keys()].map(async owner => {
+  const seeded = await Promise.allSettled([...routes.values()].flatMap(route => route.owners.map(async owner => {
     const batch = await call(round, () => env.MOVEMENT_CONTROL.baseline(owner));
-    return call(round, () => peer(env, owner).publish(epoch, batch));
-  }));
+    return call(round, () => peer(env, route.owner).publish(epoch, batch));
+  })));
   if (seeded.some(r => r.status !== "fulfilled" || !r.value.ok)) return abort();
   return { ok: true, epoch, owners: [...routes.keys()],
     expiresAt: members.length ? Math.min(...members.map(p => p.expiresAt)) : null };
@@ -150,7 +160,8 @@ export class MotionTopology extends DurableObject {
         prior.expiresAt > Date.now() + 5000) return prior;
     if (prior && prior.epoch === failed && prior.revision === snapshot.revision) this.#rotation++;
     const previous = await this.ctx.storage.get("owners") || [];
-    const result = await installGraph(this.env, snapshot, null, [...previous, ...retired], this.#rotation, round);
+    const vacated = retired.map(owner => nodeOf(this.env, owner));
+    const result = await installGraph(this.env, snapshot, null, [...previous, ...vacated], this.#rotation, round);
     if (!result.ok) { this.#current = null; return result; }
     // Persist only the list of nodes to retire after a cold start. No member
     // profile, credential, grant or plan is stored at the coordinator.
@@ -162,6 +173,8 @@ export class MotionTopology extends DurableObject {
       login: p.login, display: p.display, body: p.body
     }));
     if (linked(this.env)) result.links = true;
+    // So a home opens one link to a node that runs several of its owners.
+    if (this.env.MOTION_GROUPS) result.nodes = new Map(snapshot.members.map(p => [p.owner, nodeOf(this.env, p.owner)]));
     this.#current = result;
     return result;
   }
@@ -188,7 +201,9 @@ export class MotionControl extends WorkerEntrypoint {
         retired.length > MAX_OWNERS || !retired.every(valid)) return refuse("routes");
     const snapshot = await record(this.env.MOVEMENT_CONTROL.command({ op: "snapshot" }));
     if (!snapshot.ok || !Array.isArray(snapshot.members)) return refuse("directory");
-    return installGraph(this.env, snapshot, edges, retired, 0);
+    // Explicit edges are between owners. Nodes that run several cannot keep to them.
+    if (edges && this.env.MOTION_GROUPS) return refuse("routes");
+    return installGraph(this.env, snapshot, edges, retired.map(owner => nodeOf(this.env, owner)), 0);
   }
 
   // Keep the committed assignment even if network installation failed. The trusted
@@ -205,7 +220,7 @@ export class MotionControl extends WorkerEntrypoint {
   async input(owner, epoch, moves) {
     if (!active(this.env) || !valid(owner) || !this.env.MOVEMENT_CONTROL) return refuse("disabled");
     const batch = await record(this.env.MOVEMENT_CONTROL.input(owner, moves, true));
-    return receipt(batch, () => record(peer(this.env, owner).publish(epoch, batch)));
+    return receipt(batch, () => record(runner(this.env, owner).publish(epoch, batch)));
   }
 
   // A home's link to one node, or to the directory for its revision checks (owner 0). This entrypoint
@@ -215,7 +230,7 @@ export class MotionControl extends WorkerEntrypoint {
     if (!linked(this.env) || !home(Number(request.headers.get("x-home"))) ||
         request.headers.get("Upgrade")?.toLowerCase() !== "websocket") return no();
     if (owner === 0) return this.env.MOVEMENT_CONTROL.fetch(request);
-    return valid(owner) ? peer(this.env, owner).fetch(request) : no();
+    return valid(owner) ? runner(this.env, owner).fetch(request) : no();
   }
 
   async pick(epoch, key, position) {
@@ -232,7 +247,7 @@ export class MotionControl extends WorkerEntrypoint {
     const a = await record(this.env.MOVEMENT_CONTROL.command({ op: "read", id: key.id, session: key.session }));
     if (!a.ok || a.owner !== key.owner || a.generation !== key.generation || a.state !== "active" || a.awaiting)
       return refuse("stale");
-    return record(peer(this.env, key.owner).pickMany(epoch, listeners, a.revision));
+    return record(runner(this.env, key.owner).pickMany(epoch, listeners, a.revision));
   }
 
   // A socket home may now contain listeners from every movement owner. Read
@@ -246,16 +261,17 @@ export class MotionControl extends WorkerEntrypoint {
       const key = item?.key;
       if (!valid(key?.owner) || ids.has(key.id)) return refuse("stale");
       ids.add(key.id);
-      if (!groups.has(key.owner)) groups.set(key.owner, []);
-      groups.get(key.owner).push(item);
+      const node = nodeOf(this.env, key.owner);
+      if (!groups.has(node)) groups.set(node, []);
+      groups.get(node).push(item);
     }
     return readHome(() => record(this.env.MOVEMENT_CONTROL.command({ op: "revision" })), groups,
-      (owner, group, revision) => record(peer(this.env, owner).pickMany(epoch, group, revision)));
+      (node, group, revision) => record(peer(this.env, node).pickMany(epoch, group, revision)));
   }
 
   stats(owner) {
     if (!active(this.env) || !valid(owner)) return refuse("disabled");
-    return record(peer(this.env, owner).stats());
+    return record(runner(this.env, owner).stats());
   }
 }
 
@@ -266,14 +282,15 @@ export class MotionNode extends DurableObject {
   #incoming = new Map();
   #outgoing = new Map();
   #forward = new Map();
-  #local;
+  // One loopback for each owner this node runs.
+  #local = new Map();
   // At most one receipt per installed local member. The first copy can arrive
   // after a second one has already published this exact committed frame.
   #published = new Map();
   #received = 0;
   #messages = 0;
-  // This node's own link to its owner, open only while a home is linked here.
-  #authority;
+  // This node's own link to each of its owners, open only while a home is linked here.
+  #authority = new Map();
 
   // Never call back to the homes. Even a notification that returns immediately
   // can lend its request depth to overlapping RPCs from the receiving Room.
@@ -283,17 +300,17 @@ export class MotionNode extends DurableObject {
       const saved = await ctx.storage.get("plan");
       if (!saved) return;
       if (!active(env) || !saved.revision || saved.expiresAt <= Date.now() ||
-          [...saved.incoming, ...saved.outgoing].some(p => !p.sources)) await ctx.storage.delete("plan");
+          !saved.owners || [...saved.incoming, ...saved.outgoing].some(p => !p.sources)) await ctx.storage.delete("plan");
       else {
         this.#activate(saved);
         // Only the plan survives eviction. Rebuild from authoritative absolute positions,
         // including stationary neighbours, before admitting the first read or socket.
         try {
           const origins = grants(saved);
-          await Promise.all([saved.owner, ...origins.keys()].map(async owner => {
+          await Promise.all([...saved.owners, ...origins.keys()].map(async owner => {
             const batch = await record(env.MOVEMENT_CONTROL.baseline(owner));
             if (!batch.ok || !this.#live(saved.epoch)) throw new Error("Missing baseline");
-            if (owner === saved.owner) {
+            if (saved.owners.includes(owner)) {
               if (!this.publish(saved.epoch, batch).ok) throw new Error("Stale local owner");
               return;
             }
@@ -328,7 +345,8 @@ export class MotionNode extends DurableObject {
     for (const ws of this.#incoming.values()) ws.close(1000, "replaced");
     this.#incoming.clear();
     this.#published.clear();
-    this.#local?.close();
+    for (const local of this.#local.values()) local.close();
+    this.#local.clear();
     this.#view?.close();
   }
 
@@ -353,9 +371,9 @@ export class MotionNode extends DurableObject {
   }
 
   #activate(plan) {
-    const { owner, outgoing, epoch } = plan;
-    this.#view = outsideDestination(plan, owner, [owner, ...grants(plan).keys()]);
-    this.#local = this.#loopback(plan, owner);
+    const { owner, owners, outgoing, epoch } = plan;
+    this.#view = outsideDestination(plan, owners, [...owners, ...grants(plan).keys()]);
+    for (const id of owners) this.#local.set(id, this.#loopback(plan, id));
     for (const p of outgoing) {
       const connect = () => peer(this.env, p.owner).fetch(new Request("https://motion.internal/stream", { headers: {
         Upgrade: "websocket", "x-owner": String(owner), "x-epoch": String(epoch), "x-grant": p.grant
@@ -426,25 +444,27 @@ export class MotionNode extends DurableObject {
 
   #left(ws) {
     if (this.ctx.getWebSockets().some(other => other !== ws && other.readyState === 1)) return;
-    this.#authority?.drop();
-    this.#authority = null;
+    for (const link of this.#authority.values()) link.drop();
+    this.#authority.clear();
   }
 
   // Never repeat a call to the owner here. If its link is late or lost, answer() closes the home's,
   // and the home sends the one repeat it is allowed, and counts it.
   async #input(epoch, moves) {
     if (!this.#live(epoch)) return refuse("resync");
-    const { owner } = this.#plan, authority = this.env.MOVEMENT_CONTROL;
-    this.#authority ??= linkTo(() => authority.fetch(new Request("https://motion.internal/link",
-      { headers: { Upgrade: "websocket", "x-owner": String(owner) } })));
-    this.#authority.open();
-    const batch = await (this.#authority.ask("input", owner, moves) || record(authority.input(owner, moves, true)));
+    const owner = moves[0]?.owner, authority = this.env.MOVEMENT_CONTROL;
+    if (!this.#local.has(owner)) return refuse("resync");
+    if (!this.#authority.has(owner)) this.#authority.set(owner, linkTo(() => authority.fetch(new Request("https://motion.internal/link",
+      { headers: { Upgrade: "websocket", "x-owner": String(owner) } }))));
+    const link = this.#authority.get(owner);
+    link.open();
+    const batch = await (link.ask("input", owner, moves) || record(authority.input(owner, moves, true)));
     return receipt(batch, accepted => this.publish(epoch, accepted));
   }
 
   fetch(request) {
     if (new URL(request.url).pathname === "/link") return linked(this.env) ?
-      acceptLink(this.ctx, "home:" + request.headers.get("x-home")) : no();
+      acceptLink(this.ctx, "home:" + request.headers.get("x-home") + ":" + request.headers.get("x-owner")) : no();
     const owner = Number(request.headers.get("x-owner")), epoch = Number(request.headers.get("x-epoch"));
     if (!this.#live(epoch) || request.headers.get("Upgrade")?.toLowerCase() !== "websocket") return no();
     const edge = this.#plan.incoming.find(p => p.owner === owner && p.grant === request.headers.get("x-grant"));
@@ -478,7 +498,9 @@ export class MotionNode extends DurableObject {
 
   publish(epoch, batch) {
     if (!this.#live(epoch) || !batch?.ok || !Array.isArray(batch.accepted) || batch.accepted.length > 32) return refuse("resync");
-    const at = Date.now();
+    // One batch is one owner's. An owner with no poses yet still seeds an empty one.
+    const at = Date.now(), owner = batch.accepted[0]?.owner, local = this.#local.get(owner);
+    if (batch.accepted.length && !local) return refuse("resync");
     if (batch.accepted.length && batch.accepted.every(p => {
       const prev = this.#published.get(p.id);
       return prev && prev.session === p.session && prev.generation === p.generation &&
@@ -488,10 +510,10 @@ export class MotionNode extends DurableObject {
       for (const link of this.#outgoing.values()) if (link.closed) return refuse("resync");
       return { ok: true, accepted: batch.accepted.length };
     }
-    if (this.#local.offer(batch, at) !== batch.accepted.length) return refuse("resync");
-    this.#local.tick(at);
+    if (local && local.offer(batch, at) !== batch.accepted.length) return refuse("resync");
+    local?.tick(at);
     for (const link of this.#outgoing.values()) if (link.closed) return refuse("resync");
-    for (const link of this.#forward.get(this.#plan.owner) || []) link.offer(this.#plan.owner, batch);
+    if (local) for (const link of this.#forward.get(owner) || []) link.offer(owner, batch);
     for (const p of batch.accepted) this.#published.set(p.id, p);
     return { ok: true, accepted: batch.accepted.length };
   }
@@ -509,7 +531,7 @@ export class MotionNode extends DurableObject {
       seen.add(key.id);
     }
     const now = Date.now();
-    this.#local.tick(now);
+    for (const local of this.#local.values()) local.tick(now);
     const views = listeners.map(({ key, position, target, ack }) => {
       const rows = this.#view.pick(key, now, position, target, ack);
       return { id: key.id, rows, cursor: this.#view.cursor(key) };

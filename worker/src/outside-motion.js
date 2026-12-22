@@ -101,9 +101,10 @@ export function outsideSender(snapshot, owner, open) {
 
 // Decode each remote batch exactly once per destination, then rank the same immutable-to-listeners
 // poses with a separate delivery cursor per local listener. The caller chooses authorized neighbours.
+// Several owners' listeners can share one destination.
 export function outsideDestination(snapshot, destination, neighbours) {
-  const plan = membership(snapshot);
-  if (!plan.owners.has(destination) || !Array.isArray(neighbours) || neighbours.length > MAX_OWNERS)
+  const plan = membership(snapshot), local = [destination].flat();
+  if (!local.length || !local.every(owner => plan.owners.has(owner)) || !Array.isArray(neighbours) || neighbours.length > MAX_OWNERS)
     throw new Error("Invalid destination");
   const shared = new Map(), views = new Map();
   let revision = 0;
@@ -111,7 +112,7 @@ export function outsideDestination(snapshot, destination, neighbours) {
     if (shared.has(owner) || !plan.owners.has(owner)) throw new Error("Invalid neighbour");
     shared.set(owner, receiver(plan, owner));
   }
-  for (const listener of plan.owners.get(destination)) {
+  for (const listener of local.flatMap(owner => plan.owners.get(owner))) {
     views.set(listener.id, motionView({ listener, owners: shared, members: plan.ids }, shared));
   }
   function close() {

@@ -5,6 +5,7 @@ import { setTimeout as wait } from "node:timers/promises";
 import { readJsonc } from "./cloudflare-host.mjs";
 import { routesFor } from "../motion/routes.js";
 import { pack, unpack } from "../motion/envelope.js";
+import { MAX_GROUPS, nodeOf } from "../motion/groups.js";
 import { linkTo } from "../crowd/link.js";
 const { MotionControl, MotionNode, MotionTopology, default: worker } = await import("../motion/transport.js");
 const actor = id => ({ ok: true, owner: id, id, generation: id, session: "test-connection-" + id,
@@ -233,6 +234,7 @@ test("contract: links are off unless set, and a linked home gets RPC's answers b
   const request = (owner, home, upgrade = "websocket") => new Request("https://motion.internal/link",
     { headers: { Upgrade: upgrade, "x-owner": String(owner), "x-home": String(home) } });
   assert.equal((await control.shared()).links, undefined);
+  assert.equal((await control.shared()).nodes, undefined);
   assert.equal(control.fetch(request(1, 1)).status, 404);
   assert.equal((await a.fetch(request(1, 1))).status, 404);
   a.env.MOTION_LINKS = "1";
@@ -327,7 +329,7 @@ test("regression: a node never repeats an owner's call, and an errored home link
   await link.ask("input", epoch, [{ ...move, sequence: 30 }]);
   await wait(0);
   assert.equal(owners.at(-1).readyState, 1);
-  a.webSocketError(a.ctx.getWebSockets("home:1").at(-1));
+  a.webSocketError(a.ctx.getWebSockets("home:1:1").at(-1));
   assert.equal(owners.at(-1).readyState, 3);
 });
 
@@ -474,6 +476,90 @@ for (const size of [32, 64]) test("contract: multiplex " + size + " origins, rec
     const { rows } = await control.pick(epoch, key, at);
     assert.equal(rows[0].sequence, 2);
   }
+});
+
+test("rule: a group is three homes' owners and the one they share, and no owner is left out", () => {
+  const seen = new Map();
+  for (let owner = 1; owner <= 64; owner++) {
+    assert.equal(nodeOf({}, owner), owner);
+    for (const off of ["", "0", "1.5", String(MAX_GROUPS + 1)]) assert.equal(nodeOf({ MOTION_GROUPS: off }, owner), owner);
+    const node = nodeOf({ MOTION_GROUPS: "1" }, owner);
+    assert.ok(node >= 1 && node <= 64);
+    seen.set(node, (seen.get(node) || 0) + 1);
+    assert.equal(nodeOf({ MOTION_GROUPS: "2" }, owner), Math.ceil(node / 2));
+  }
+  assert.equal(Math.max(...seen.values()), 4);
+  // partition-policy.js (#1485) numbers a home's overflow owner this way.
+  for (let home = 1; home <= 32; home++)
+    assert.equal(nodeOf({ MOTION_GROUPS: "1" }, home), nodeOf({ MOTION_GROUPS: "1" }, 33 + Math.floor((home - 1) / 3)));
+});
+
+test("contract: owners that share a node need one link per neighbour, and every pose still reaches every other player", async t => {
+  const { a, b, wake, members, control, pairs, directory, stores } = await network(t);
+  members.length = 0;
+  for (const owner of [1, 2, 3, 33, 4, 5, 34, 7]) members.push({ ...actor(owner), home: owner });
+  for (const id of [3, 4, 5, 7, 33, 34]) await wake(id);
+  const apart = await control.shared();
+  assert.equal((await control.drained(33)).active, true);
+  a.env.MOTION_GROUPS = "1";
+  const { epoch } = await control.shared(apart.epoch);
+  assert.deepEqual(stores.get(1).plan.owners, [1, 2, 3, 33]);
+  // The nodes no longer used stop serving with the graph that replaces them.
+  for (const id of [4, 5, 7, 33, 34]) assert.equal((await control.drained(id)).active, false);
+  assert.equal((await control.sync([[1, 2]])).code, "routes");
+
+  const first = pairs.length, read = async (at, held = {}) => {
+    const { views } = await control.pickHome(at, members.map(key => ({ key, position: at0, ack: held[key.id] })));
+    return new Map(views.map(v => [v.id, v]));
+  };
+  const at0 = { ...at };
+  for (const key of members) assert.equal((await control.input(key.owner, epoch, [{ ...key, ...at, sequence: 1 }])).accepted, 1);
+  let views, held = {};
+  const all = members.map(p => p.id);
+  const got = new Map(all.map(id => [id, new Set()]));
+  const gather = async () => {
+    views = await read(epoch, held);
+    for (const [id, v] of views) { held[id] = v.cursor; for (const p of v.rows) got.get(id).add(p.id); }
+  };
+  for (let n = 0; n < 50 && [...got.values()].some(s => s.size < all.length - 1); n++) { await gather(); await wait(20); }
+  for (const [id, others] of got) assert.deepEqual([...others].sort(), all.filter(other => other !== id).sort());
+  // Three nodes. Two owners in one node never cross a socket.
+  assert.equal(pairs.length - first, 6);
+
+  // A restarted node rebuilds all of its owners from their baselines.
+  await wake(1);
+  assert.deepEqual((await control.pickHome(epoch, [{ key: members[0], position: at }])).views[0].rows.map(p => p.id).sort(),
+    all.filter(id => id !== 1).sort());
+  // A batch belongs to one owner that this node runs.
+  const move = key => ({ ...key, ...at, x: 4, sequence: 2 });
+  assert.equal(b.publish(epoch, batch([move(members[0])])).code, "resync");
+  assert.equal(b.publish(epoch, batch([move(members[4]), move(members[5])])).code, "resync");
+  directory.revision++;
+  assert.equal((await control.pickHome(epoch, [{ key: members[0], position: at }])).code, "resync");
+});
+
+test("contract: a home's link to a shared node takes input for each owner it runs and no other", async t => {
+  const { control, members, a, directory } = await network(t);
+  members[1] = { ...actor(33), home: 1 };
+  members[0].home = 1;
+  Object.assign(a.env, { MOTION_LINKS: "1", MOTION_GROUPS: "1" });
+  const { epoch, nodes } = await control.shared(), owners = [];
+  // What the home needs to open one link and not two.
+  assert.deepEqual([...nodes], [[1, 1], [33, 1]]);
+  directory.fetch = r => { owners.push(r.headers.get("x-owner")); throw new Error("offline"); };
+  const open = owner => linkTo(() => control.fetch(new Request("https://motion.internal/link",
+    { headers: { Upgrade: "websocket", "x-owner": String(owner), "x-home": "1" } })));
+  const link = open(1), other = open(33);
+  await link.open();
+  await other.open();
+  assert.ok(link.ready && other.ready, "A second owner's link leaves the first in place");
+  for (const key of members) assert.equal((await link.ask("input", epoch, [{ ...key, ...at, sequence: 1 }])).accepted, 1);
+  assert.deepEqual(owners, ["1", "33"]);
+  const written = t.mock.method(directory, "input");
+  assert.equal((await link.ask("input", epoch, [{ ...actor(2), ...at, sequence: 1 }])).code, "resync");
+  assert.equal(written.mock.callCount(), 0);
+  const listeners = members.map(key => ({ key, position: at }));
+  assert.equal((await link.ask("pick", epoch, listeners, 1)).views.length, 2);
 });
 
 test("regression: a refused installation leaves the node on the epoch it is serving", async t => {
