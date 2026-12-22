@@ -436,18 +436,19 @@ test("the island: a player with an open outdoor grant hears Ooga Chat speakers o
   assert.ok(h.closes.some((mids) => mids.includes("r0")), "closed at the SFU, not just forgotten");
 });
 
-test("rule: a page that opens its microphone is asked for the silence mode only with VOICE_DTX=1", async () => {
+test("rule: a page that opens its microphone is asked for the silence mode and for longer packets only when they are set", async () => {
   const h = await roomHarness();
   await h.join(1, "a");
   const p = h.room.players.get(1), answers = [];
   h.room.sfu.newTracks = async (_session, body) => ({ sessionDescription: { type: "answer", sdp: "v=0" }, tracks: body.tracks.map((t) => ({ mid: t.mid })) });
-  for (const on of [undefined, "0", "1"]) {
+  for (const [on, ms] of [[], ["0", "20"], ["0", "1e3"], ["1"], ["1", "60"], [undefined, "40"]]) {
     h.room.env.VOICE_DTX = on;
+    h.room.env.VOICE_PACKET_MS = ms;
     const res = await h.room.voiceRequest("publish", { headers: new Headers({ "x-player-id": "1", "x-room-token": p.connectionToken }), json: async () => ({ sdp: "v=0", mid: "0" }) });
     answers.push(await res.json());
   }
   const answer = { sessionDescription: { type: "answer", sdp: "v=0" } };
-  assert.deepEqual(answers, [answer, answer, { ...answer, dtx: true }]);
+  assert.deepEqual(answers, [answer, answer, answer, { ...answer, dtx: true }, { ...answer, dtx: true, packetMs: 60 }, { ...answer, packetMs: 40 }]);
 });
 
 test("the island: a voice link holds with an Ooga Chat speaker wherever the island player stands, and names its partners to the Audience", async () => {
