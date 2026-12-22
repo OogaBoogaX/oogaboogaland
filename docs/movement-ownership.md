@@ -329,7 +329,14 @@ saves the row at most once every five seconds (`SAVE_MS`) while poses arrive, wi
 for the last one. A freeze, a departure and an expiry save it at once, so a transfer
 always starts from the exact pose. A restart can lose up to five seconds of accepted
 poses. The next input replaces a moving player's. A home sends a resting player's last
-pose once more, a second after the save was due, so nobody stays behind. Stale batches
+pose once more, a second after the save was due, so nobody stays behind. With `POSE_RESEND=1`
+on the movement Worker, no pose is saved at all. A restarted owner leaves the poses it lost
+out of its baseline, refuses to transfer them, and names them in its answer to the next renewal
+(`lost`). The home then sends them again, within three seconds of the restart. An installation
+still stores where a transferred player arrived, and the frame row holds only the deadlines
+of `LEASE_AHEAD_MS`. Deploy the island Worker that understands `lost` before turning it on.
+To go back, set it to 0 and then deploy the island Worker, so every home sends its players'
+poses to be saved. Stale batches
 write nothing. For partitioned homes, an input still pending after one second may send one
 identical copy inside the original two-second deadline. Both calls spend batch credit.
 Only the live generation and session with exactly the same sequence and coordinates
@@ -484,11 +491,11 @@ Never start a second authority to recover a failed directory.
 
 ## Inexpensive checks
 
-Run `node --test worker/test/partition-policy.test.mjs worker/test/movement-directory.test.mjs worker/test/lease-ahead.test.mjs worker/test/island-motion-partitioned.test.mjs` with Node 22.
+Run `node --test worker/test/partition-policy.test.mjs worker/test/movement-directory.test.mjs worker/test/lease-ahead.test.mjs worker/test/pose-resend.test.mjs worker/test/island-motion-partitioned.test.mjs` with Node 22.
 The offline host runs the actual SQL in memory. It covers the final seat, held and returning players, tab replacement,
 single-use grants, interrupted commits, missed freezes, lost replies, alarm recovery, disabled
 environments, sustained overload and quiet consolidation. `lease-ahead.test.mjs` covers restarts, rollbacks and
-an abandoned directory with `LEASE_AHEAD_MS` set. The same book was exercised with
+an abandoned directory with `LEASE_AHEAD_MS` set, and `pose-resend.test.mjs` owner restarts with `POSE_RESEND` set. The same book was exercised with
 200 accounts across seven owners, 500 across 16 and 1,000 across 32. These are allocation checks. They establish
 no capacity, latency, audio or rendering guarantee for real users.
 

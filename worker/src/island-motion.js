@@ -258,6 +258,8 @@ export function islandMotion(room) {
           if (!moved && !a.accepted.includes(e.id)) throw new Error("Missing renewal");
           e.uncertain = false;
           install(e, moved ? a.moved : { ...e.lease, expiresAt: a.expiresAt });
+          // Its owner has restarted without this pose.
+          if (a.lost?.includes(e.id)) e.sent = -1;
         }
         stats.renewals++;
       }

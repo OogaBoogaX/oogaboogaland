@@ -11,6 +11,9 @@ export const enabled = env => multiplayerRuntime(env) && env.MOVEMENT_PILOT === 
 export const ownerName = n => "outside-owner-" + n;
 // The least of a renewed lease that storage may hold, so a new object has time to be renewed again.
 const KEEP = 30000;
+// With POSE_RESEND=1 no pose is stored. A new object has none, says so at the next renewal, and each home sends
+// its players' again.
+const resend = env => env.POSE_RESEND === "1";
 const same = (p, q) => p && p.generation === q.generation && p.session === q.session;
 const position = p => Number.isFinite(p.x) && Math.abs(p.x) <= 360 && Number.isFinite(p.z) && Math.abs(p.z) <= 360 &&
   Number.isFinite(p.y) && p.y >= -130 && p.y <= 100 && Number.isFinite(p.yaw);
@@ -38,6 +41,8 @@ export class MovementOwner extends DurableObject {
   #writes = 0;
   // The renewed deadlines in the saved row.
   #stored = {};
+  // The generations whose latest pose this object holds. With POSE_RESEND any other may have moved since what is stored.
+  #known = new Set();
 
   // A second freeze after rollback or install after retirement would silently
   // change the writer. Join the in-flight operation even across later changes.
@@ -68,7 +73,7 @@ export class MovementOwner extends DurableObject {
 
   #save() {
     this.ctx.storage.sql.exec("insert into motion_frame values(1,?) on conflict(k) do update set poses=excluded.poses",
-      JSON.stringify(this.#frame()));
+      JSON.stringify(resend(this.env) ? { until: this.#frame().until } : this.#frame()));
     this.#stored = { ...this.#frame().until };
     this.#dirty = false;
     this.#saved = Date.now();
@@ -87,10 +92,12 @@ export class MovementOwner extends DurableObject {
     if (!retired.length) return;
     const frame = this.#frame();
     let changed = false;
-    for (const p of retired) if (frame[p.generation] || frame.until?.[p.generation]) {
+    for (const p of retired) {
+      this.#known.delete(p.generation);
+      if (!frame[p.generation] && !frame.until?.[p.generation]) continue;
       delete frame[p.generation];
       delete frame.until?.[p.generation];
-      changed = true;
+      if (!resend(this.env) || this.#stored[p.generation]) changed = true;
     }
     if (changed) this.#save();
   }
@@ -122,6 +129,7 @@ export class MovementOwner extends DurableObject {
       if (p) this.#forget([p]);
       sql.exec("insert or replace into pose values (?,?,?,?,?,?,?,?,?,?)", q.id, q.session, q.generation, q.expiresAt,
         q.awaiting ? 0 : 1, q.sequence, m?.x ?? null, m?.y ?? null, m?.z ?? null, m?.yaw ?? null);
+      this.#known.add(q.generation);
     }
     await this.#schedule();
     return true;
@@ -134,6 +142,7 @@ export class MovementOwner extends DurableObject {
     if (!same(p, q) || this.#until(p) <= Date.now()) return null;
     sql.exec("update pose set live=0,until=? where id=?", this.#until(p), q.id);
     latest(p, this.#frame());
+    if (resend(this.env)) return p.x === null || !this.#known.has(p.generation) ? null : snapshot(p);
     // A cancelled transfer returns to this copy, even after a restart.
     if (this.#dirty) this.#save();
     return p.x === null ? null : snapshot(p);
@@ -145,8 +154,9 @@ export class MovementOwner extends DurableObject {
       q.id, q.session, q.generation).toArray());
   }
 
-  extend(owner, members, until) {
-    if (!this.#allowed(owner)) return [];
+  // `poses` asks for the members whose pose was lost too, in an object. A directory from before that gets the bare list.
+  extend(owner, members, until, poses = false) {
+    if (!this.#allowed(owner)) return poses ? { accepted: [], lost: [] } : [];
     const now = Date.now(), ahead = leaseAhead(this.env);
     let late = false;
     const accepted = this.ctx.storage.transactionSync(() => {
@@ -172,7 +182,9 @@ export class MovementOwner extends DurableObject {
     });
     // Outside the transaction, so a rollback cannot leave #stored naming a row that was never kept.
     if (late) this.#save();
-    return accepted;
+    if (!poses) return accepted;
+    return { accepted, lost: !resend(this.env) ? [] :
+      members.filter(q => accepted.includes(q.id) && !this.#known.has(q.generation)).map(q => q.id) };
   }
 
   // The owner's own motion node repeats this one call. Every check is input()'s.
@@ -207,9 +219,10 @@ export class MovementOwner extends DurableObject {
         }
         changed = true;
         frame[q.generation] = [q.sequence, q.x, q.y, q.z, q.yaw];
+        this.#known.add(q.generation);
         accepted.set(q.id, this.#row(q, owner));
       }
-      if (changed) {
+      if (changed && !resend(this.env)) {
         this.#dirty = true;
         if (now >= this.#saved + SAVE_MS) this.#save();
         else this.#arm(this.#saved + SAVE_MS);
@@ -217,7 +230,7 @@ export class MovementOwner extends DurableObject {
       const frameWrites = this.#writes;
       this.#writes = 0;
       return { ok: true, accepted: [...accepted.values()], frameWrites,
-        confirmedPriorWrite: !changed && accepted.size > 0 && !this.#dirty };
+        confirmedPriorWrite: !changed && accepted.size > 0 && !this.#dirty && !resend(this.env) };
     });
   }
 
@@ -226,13 +239,14 @@ export class MovementOwner extends DurableObject {
       sequence: p.sequence, x: p.x, y: p.y, z: p.z, yaw: p.yaw };
   }
 
-  // Seed a new delivery epoch even if a transferred player has stopped moving.
+  // Seed a new delivery epoch even if a transferred player has stopped moving. A pose lost to a restart is left
+  // out until its home sends it, like that of a player who has not sent one yet.
   baseline(owner) {
     if (!this.#allowed(owner)) return { ok: false, code: "disabled" };
     const frame = this.#frame();
     const now = Date.now();
     const poses = this.ctx.storage.sql.exec("select * from pose where live=1 order by id").toArray()
-      .filter(p => this.#until(p) > now).slice(0, SEATS);
+      .filter(p => this.#until(p) > now && (!resend(this.env) || this.#known.has(p.generation))).slice(0, SEATS);
     const accepted = [];
     for (const p of poses) if (latest(p, frame).x !== null) accepted.push(this.#row(p, owner));
     return { ok: true, accepted };

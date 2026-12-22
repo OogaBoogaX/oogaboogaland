@@ -254,8 +254,11 @@ export class MovementDirectory extends DurableObject {
       if (!answer.ok || !answer.accepted.length) return answer;
       const rows = answer.accepted.map(id => this.#book.row(id));
       this.#renewStep = "extend";
-      answer.accepted = await this.#transition(q.owner, "extend", q.owner,
-        rows.map(p => ({ id: p.id, generation: p.generation, session: p.session, until: p.until })), answer.expiresAt);
+      const kept = await this.#transition(q.owner, "extend", q.owner,
+        rows.map(p => ({ id: p.id, generation: p.generation, session: p.session, until: p.until })), answer.expiresAt, true);
+      // An owner from before POSE_RESEND answers with the bare list.
+      answer.accepted = kept.accepted ?? kept;
+      if (kept.lost?.length) answer.lost = kept.lost;
       if (this.#book.balance && (q.sample || q.occupancy === true)) {
         this.#renewStep = "balance";
         // The member a move would take. A split asks for its home, from an unexpired seat this directory issued.

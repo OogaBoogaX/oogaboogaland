@@ -64,6 +64,7 @@ move and overflow counts. These summaries have no account, connection or charact
 
 The two private movement owners (up to 32 with automatic placement) keep the last accepted position, heading and sequence for each assigned account
 in separate SQLite databases alongside the account ID, opaque session, generation, freeze flag and lease deadline.
+With `POSE_RESEND=1` they store only the position a transferred player arrived with, and keep later ones in memory.
 Release, hold and completed transfers retire the source pose. A missed cleanup leaves it frozen until lease expiry.
 Only trusted services may read the outside membership snapshot, which includes session identifiers for fencing.
 Never pass these identifiers to clients, Inspector or logs.
