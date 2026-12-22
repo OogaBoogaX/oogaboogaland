@@ -283,6 +283,21 @@ combat and movement do not depend on the Commons writer.
   for clock uncertainty. Never infer renewal from sending a request. `hold` keeps a disconnected seat for ten
   seconds and `travel` keeps a return seat for a minute. Both cancel pending transfers. `resume` fences the
   prior generation. Sign-out and revocation use `release` on the exact assignment.
+* `LEASE_AHEAD_MS` on the movement Worker stores renewed deadlines ahead of the true ones, up to 300000. Unset
+  or 0 writes every renewal, as above. When set, memberships and connection seats keep their true 45-second deadline
+  in memory (`worker/src/lease-clock.js`). A renewal is written only when its answer would promise more than
+  the row holds, and then that many milliseconds ahead: with 120000, about once in 75 seconds. Holds,
+  returns, new seats and transfers still store the exact deadline.
+  * A new directory object knows only the stored deadline. It gives an active lease until then or
+    50 seconds from its start, whichever is sooner. That is never earlier than a player was told.
+    A vanished player's seat can stay taken that much longer, and until the stored deadline if the directory keeps
+    restarting. While it does, that account cannot be admitted again with `replace: 0`.
+  * Eight seconds after the last call the directory stores the true deadlines once, because an idle object
+    loses its memory after ten. An abandoned directory therefore still empties on time.
+  * Each owner keeps its renewed deadlines beside the poses in its frame row. It never stores one the
+    directory did not give. A crowd at rest has a save made for it while 30 seconds are left.
+  * To go back to code without this, set it to 0, wait two leases or the old setting, whichever is longer,
+    then deploy. Older owner code ignores the deadlines in the frame and would drop those poses.
 * The service sweeps expired records on each command and schedules the earliest outstanding expiry. An alarm
   can still clean up after disable. No idle polling or pose traffic reaches the directory.
 * `counts` also carries `health`: when the object started, how many commands it has run, the slowest one in
@@ -469,10 +484,11 @@ Never start a second authority to recover a failed directory.
 
 ## Inexpensive checks
 
-Run `node --test worker/test/partition-policy.test.mjs worker/test/movement-directory.test.mjs worker/test/island-motion-partitioned.test.mjs` with Node 22.
+Run `node --test worker/test/partition-policy.test.mjs worker/test/movement-directory.test.mjs worker/test/lease-ahead.test.mjs worker/test/island-motion-partitioned.test.mjs` with Node 22.
 The offline host runs the actual SQL in memory. It covers the final seat, held and returning players, tab replacement,
 single-use grants, interrupted commits, missed freezes, lost replies, alarm recovery, disabled
-environments, sustained overload and quiet consolidation. The same book was exercised with
+environments, sustained overload and quiet consolidation. `lease-ahead.test.mjs` covers restarts, rollbacks and
+an abandoned directory with `LEASE_AHEAD_MS` set. The same book was exercised with
 200 accounts across seven owners, 500 across 16 and 1,000 across 32. These are allocation checks. They establish
 no capacity, latency, audio or rendering guarantee for real users.
 

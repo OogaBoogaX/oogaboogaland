@@ -1,6 +1,7 @@
 // Private placement ledger. The socket's home is stable across movement-owner changes.
 // Every socket including a spectator or a returning traveller occupies one admission seat.
 // A disappearing edge cannot pin a seat permanently. Never expose the lease key to a page.
+import { LeaseClock } from "./lease-clock.js";
 import { HOMES, SEATS, SOFT, place } from "./partition-policy.js";
 import { homeName, venueName } from "./socket-home.js";
 
@@ -9,13 +10,14 @@ const valid = n => Number.isSafeInteger(n) && n > 0;
 const no = code => ({ ok: false, code });
 
 export class SocketSeats {
-  constructor(storage, homeLimit = HOMES) {
+  constructor(storage, homeLimit = HOMES, ahead = 0) {
     this.homeLimit = homeLimit;
     this.storage = storage;
     storage.sql.exec(`create table if not exists socket_home (
       id integer primary key, home integer not null, token text not null,
       login text not null, display text not null, until integer not null)`);
-    storage.sql.exec("create index if not exists socket_deadline on socket_home(until)");
+    storage.sql.exec(ahead ? "drop index if exists socket_deadline" : "create index if not exists socket_deadline on socket_home(until)");
+    this.leases = new LeaseClock(storage.sql, "socket_home", "token", LIFE, ahead);
     // A pre-travel lease remains at its original numbered home until its
     // first successful handoff. No migration of a live connection is needed.
     const columns = storage.sql.exec("pragma table_info(socket_home)").toArray();
@@ -30,10 +32,27 @@ export class SocketSeats {
   sweep(now, book) {
     const sql = this.storage.sql;
     // Never make a previous socket's still-live movement visible under a new home.
-    if (sql.exec(`delete from member where id in (select id from socket_home where until<=?)
-        returning id`, now).toArray().length) book.changed();
-    sql.exec("delete from socket_home where until<=?", now);
+    let changed = false;
+    for (const id of this.leases.ended(now)) {
+      if (sql.exec("delete from member where id=? returning id", id).toArray().length) changed = true;
+      sql.exec("delete from socket_home where id=?", id);
+    }
+    if (changed) book.changed();
     sql.exec("delete from hub_home where until<=?", now);
+  }
+
+  // The unexpired seat of an account, with its true deadline.
+  seat(id, now) {
+    const p = this.storage.sql.exec("select * from socket_home where id=?", id).toArray()[0];
+    if (p) p.until = this.leases.until(p, now);
+    return p?.until > now ? p : undefined;
+  }
+
+  // The same, for a caller that names its home, key and revision. A seat visiting a venue is not `here`.
+  held(q, now, here) {
+    const p = this.seat(q.id, now);
+    return p && p.home === q.home && p.token === q.key && p.revision === (q.revision ?? 0) &&
+      (!here || p.source === null || p.source === homeName(q.home)) ? p : undefined;
   }
 
   // One candidate per active socket home. Only the reporting home can
@@ -49,8 +68,7 @@ export class SocketSeats {
         q.term.length !== 36 || typeof q.roster !== "string" ||
         q.roster && !/^[a-f0-9]{64}$/.test(q.roster) || !valid(q.viewers) || q.viewers > SEATS ||
         ![q.crew, q.props].every(n => Number.isInteger(n) && n >= 0 && n <= q.viewers)) return no("candidate");
-    const seat = sql.exec("select until from socket_home where id=? and home=? and token=? and revision=? and (source is null or source=?)",
-      q.id, q.home, q.key, q.revision ?? 0, homeName(q.home)).toArray()[0];
+    const seat = this.held(q, now, true);
     if (!seat) return no("stale");
     const prior = sql.exec("select * from hub_home where epoch is not null").toArray()[0];
     const epoch = prior && prior.home !== q.home ? null :
@@ -77,9 +95,9 @@ export class SocketSeats {
         const accepted = [];
         for (const s of q.seats) {
           if (!valid(s?.id) || !valid(s.home) || typeof s.key !== "string") continue;
-          const rows = sql.exec("update socket_home set until=? where id=? and home=? and token=? and revision=? returning id",
-            now + LIFE, s.id, s.home, s.key, s.revision ?? 0).toArray();
-          if (rows.length) accepted.push(s.id);
+          if (!this.held(s, now)) continue;
+          this.leases.extend(s.id, now);
+          accepted.push(s.id);
         }
         return { ok: true, accepted, expiresAt: now + LIFE };
       }
@@ -114,6 +132,7 @@ export class SocketSeats {
           }
         }
         sql.exec("update socket_home set until=?,source=?,revision=? where id=?", now + LIFE, source, revision, q.id);
+        this.leases.wrote(q.id, q.key, now + LIFE);
         if (q.op === "socketMove" && source === homeName(q.home) && row.anchor)
           return { ok: true, source, revision, expiresAt: now + LIFE, anchor: JSON.parse(row.anchor) };
         return { ok: true, source, revision, expiresAt: now + LIFE };
@@ -163,6 +182,7 @@ export class SocketSeats {
       if (!home) return no("full");
       const key = crypto.randomUUID();
       sql.exec("insert into socket_home(id,home,token,login,display,until) values (?,?,?,?,?,?)", q.id, home, key, q.login, q.display, now + OPEN);
+      this.leases.wrote(q.id, key, now + OPEN);
       return { ok: true, home, key };
     });
   }

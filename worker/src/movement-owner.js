@@ -5,17 +5,21 @@ import { multiplayerRuntime } from "./multiplayer-runtime.js";
 import { DurableObject } from "cloudflare:workers";
 import { acceptLink, answer } from "../crowd/link.js";
 import { SEATS, OWNERS, SAVE_MS } from "./partition-policy.js";
+import { leaseAhead } from "./lease-clock.js";
 
 export const enabled = env => multiplayerRuntime(env) && env.MOVEMENT_PILOT === "1";
 export const ownerName = n => "outside-owner-" + n;
+// The least of a renewed lease that storage may hold, so a new object has time to be renewed again.
+const KEEP = 30000;
 const same = (p, q) => p && p.generation === q.generation && p.session === q.session;
 const position = p => Number.isFinite(p.x) && Math.abs(p.x) <= 360 && Number.isFinite(p.z) && Math.abs(p.z) <= 360 &&
   Number.isFinite(p.y) && p.y >= -130 && p.y <= 100 && Number.isFinite(p.yaw);
 const snapshot = p => ({ sequence: p.sequence, motion: { x: p.x, y: p.y, z: p.z, yaw: p.yaw } });
 
 // Generations are unique across the directory. A frame has no identity,
-// session, lease or authority of its own. The pose table supplies those and
-// the starting checkpoint for a new arrival or a pre-frame installation.
+// session or authority of its own. The pose table supplies those and the
+// starting checkpoint for a new arrival or a pre-frame installation. With
+// LEASE_AHEAD_MS set, renewed deadlines by generation go under its "until".
 function latest(p, frame) {
   const row = frame[p.generation];
   if (row && row[0] > p.sequence) [p.sequence, p.x, p.y, p.z, p.yaw] = row;
@@ -32,6 +36,8 @@ export class MovementOwner extends DurableObject {
   #armed = 0;
   // Frames saved since the last receipt, by an input or outside one.
   #writes = 0;
+  // The renewed deadlines in the saved row.
+  #stored = {};
 
   // A second freeze after rollback or install after retirement would silently
   // change the writer. Join the in-flight operation even across later changes.
@@ -52,12 +58,18 @@ export class MovementOwner extends DurableObject {
   #frame() {
     if (this.#poses) return this.#poses;
     const value = this.ctx.storage.sql.exec("select poses from motion_frame where k=1").toArray()[0];
-    return this.#poses = value ? JSON.parse(value.poses) : {};
+    this.#poses = value ? JSON.parse(value.poses) : {};
+    this.#stored = { ...this.#poses.until };
+    return this.#poses;
   }
+
+  // The directory only ever moves one generation's deadline later, so the later copy is the last one it gave.
+  #until(p) { return Math.max(p.until, this.#frame().until?.[p.generation] ?? 0); }
 
   #save() {
     this.ctx.storage.sql.exec("insert into motion_frame values(1,?) on conflict(k) do update set poses=excluded.poses",
       JSON.stringify(this.#frame()));
+    this.#stored = { ...this.#frame().until };
     this.#dirty = false;
     this.#saved = Date.now();
     this.#writes++;
@@ -75,11 +87,19 @@ export class MovementOwner extends DurableObject {
     if (!retired.length) return;
     const frame = this.#frame();
     let changed = false;
-    for (const p of retired) if (frame[p.generation]) {
+    for (const p of retired) if (frame[p.generation] || frame.until?.[p.generation]) {
       delete frame[p.generation];
+      delete frame.until?.[p.generation];
       changed = true;
     }
     if (changed) this.#save();
+  }
+
+  #sweep() {
+    const sql = this.ctx.storage.sql, now = Date.now();
+    const ended = sql.exec("select id,generation,until from pose where until<=?", now).toArray().filter(p => this.#until(p) <= now);
+    for (const p of ended) sql.exec("delete from pose where id=?", p.id);
+    this.#forget(ended);
   }
 
   #allowed(owner) {
@@ -91,7 +111,7 @@ export class MovementOwner extends DurableObject {
   async install(q) {
     if (!this.#allowed(q.owner) || q.expiresAt <= Date.now()) return false;
     const { sql } = this.ctx.storage;
-    this.#forget(sql.exec("delete from pose where until<=? returning generation", Date.now()).toArray());
+    this.#sweep();
     const p = sql.exec("select * from pose where id=?", q.id).toArray()[0];
     if (p && (p.generation > q.generation || p.generation === q.generation && p.session !== q.session)) return false;
     if (same(p, q)) {
@@ -110,9 +130,9 @@ export class MovementOwner extends DurableObject {
   freeze(q) {
     if (!this.#allowed(q.owner)) return null;
     const sql = this.ctx.storage.sql;
-    const p = sql.exec("select * from pose where id=? and until>?", q.id, Date.now()).toArray()[0];
-    if (!same(p, q)) return null;
-    sql.exec("update pose set live=0 where id=?", q.id);
+    const p = sql.exec("select * from pose where id=?", q.id).toArray()[0];
+    if (!same(p, q) || this.#until(p) <= Date.now()) return null;
+    sql.exec("update pose set live=0,until=? where id=?", this.#until(p), q.id);
     latest(p, this.#frame());
     // A cancelled transfer returns to this copy, even after a restart.
     if (this.#dirty) this.#save();
@@ -127,21 +147,32 @@ export class MovementOwner extends DurableObject {
 
   extend(owner, members, until) {
     if (!this.#allowed(owner)) return [];
-    return this.ctx.storage.transactionSync(() => {
+    const now = Date.now(), ahead = leaseAhead(this.env);
+    let late = false;
+    const accepted = this.ctx.storage.transactionSync(() => {
       const accepted = [];
       for (const q of members) {
         const sql = this.ctx.storage.sql;
-        const row = sql.exec("select until from pose where id=? and generation=? and session=? and live=1 and until>?",
-          q.id, q.generation, q.session, Date.now()).toArray()[0];
-        if (!row) continue;
+        const p = sql.exec("select generation,until from pose where id=? and generation=? and session=? and live=1",
+          q.id, q.generation, q.session).toArray()[0];
+        const held = p ? this.#until(p) : 0;
+        if (held <= now) continue;
         // The group deadline is the earliest member expiry. A late
         // heartbeat cannot shorten or revive the installed generation.
         const deadline = q.until ?? until;
-        if (deadline > row.until) sql.exec("update pose set until=? where id=?", deadline, q.id);
+        if (deadline > held) {
+          if (ahead) (this.#frame().until ??= {})[q.generation] = deadline;
+          else sql.exec("update pose set until=? where id=?", deadline, q.id);
+        }
+        // The next frame carries it. A crowd at rest has none coming.
+        if (ahead && Math.max(p.until, this.#stored[q.generation] ?? 0) < Math.min(this.#until(p), now + KEEP)) late = true;
         accepted.push(q.id);
       }
       return accepted;
     });
+    // Outside the transaction, so a rollback cannot leave #stored naming a row that was never kept.
+    if (late) this.#save();
+    return accepted;
   }
 
   // The owner's own motion node repeats this one call. Every check is input()'s.
@@ -162,9 +193,9 @@ export class MovementOwner extends DurableObject {
       for (const q of moves) {
         if (!q || q.owner !== owner || q.zone !== "outside" || !Number.isSafeInteger(q.id) || !Number.isSafeInteger(q.generation) ||
             typeof q.session !== "string" || !Number.isSafeInteger(q.sequence) || !position(q)) continue;
-        const p = sql.exec(`select sequence from pose where id=? and generation=? and session=?
-          and live=1 and until>?`, q.id, q.generation, q.session, now).toArray()[0];
-        if (!p || q.sequence <= p.sequence) continue;
+        const p = sql.exec("select generation,until,sequence from pose where id=? and generation=? and session=? and live=1",
+          q.id, q.generation, q.session).toArray()[0];
+        if (!p || this.#until(p) <= now || q.sequence <= p.sequence) continue;
         const prior = frame[q.generation];
         if (prior && q.sequence <= prior[0]) {
           // A slow call and its copy can arrive in either order. Only the exact
@@ -199,8 +230,9 @@ export class MovementOwner extends DurableObject {
   baseline(owner) {
     if (!this.#allowed(owner)) return { ok: false, code: "disabled" };
     const frame = this.#frame();
-    const poses = this.ctx.storage.sql.exec("select * from pose where live=1 and until>? order by id limit ?",
-      Date.now(), SEATS).toArray();
+    const now = Date.now();
+    const poses = this.ctx.storage.sql.exec("select * from pose where live=1 order by id").toArray()
+      .filter(p => this.#until(p) > now).slice(0, SEATS);
     const accepted = [];
     for (const p of poses) if (latest(p, frame).x !== null) accepted.push(this.#row(p, owner));
     return { ok: true, accepted };
@@ -209,7 +241,7 @@ export class MovementOwner extends DurableObject {
   async alarm() {
     this.#armed = 0;
     const moving = this.#dirty;
-    this.#forget(this.ctx.storage.sql.exec("delete from pose where until<=? returning generation", Date.now()).toArray());
+    this.#sweep();
     if (this.#dirty) this.#save();
     // A crowd on the move needs the next save. Naming it now spares its inputs an earlier alarm.
     if (moving) this.#arm(Date.now() + SAVE_MS);
@@ -221,8 +253,9 @@ export class MovementOwner extends DurableObject {
     const alarm = this.#armed || await storage.getAlarm();
     // An input can name a closing save while the alarm is read. That one stands.
     this.#armed ||= alarm || 0;
-    const due = storage.sql.exec("select min(until) as due from pose").one().due;
-    if (!due || this.#armed && this.#armed <= due) return;
+    let due = Infinity;
+    for (const p of storage.sql.exec("select generation,until from pose")) due = Math.min(due, this.#until(p));
+    if (due === Infinity || this.#armed && this.#armed <= due) return;
     this.#armed = due;
     try { await storage.setAlarm(due); }
     catch (error) { this.#armed = 0; throw error; }
