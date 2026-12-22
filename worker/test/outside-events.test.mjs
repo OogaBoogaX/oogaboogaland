@@ -53,7 +53,7 @@ test("contract: public chat and cosmetic cues share one direct batch with no cre
 test("contract: a home with an open relay sends one message for every other home, and calls each when it is shut", async () => {
   const { source, target, actor, listener, deliveries, jobs } = fixture(), sent = [];
   let open = true;
-  source.islandRelay = { send(name, homes) { sent.push([name, homes]); return open; } };
+  source.islandRelay = { post(name, homes) { sent.push([name, homes]); return open; } };
   shareOutside(source, actor, { t: "swing" });
   await Promise.all(jobs);
   assert.equal(deliveries.length, 0);
