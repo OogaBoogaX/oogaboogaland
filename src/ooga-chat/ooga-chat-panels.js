@@ -149,9 +149,9 @@
     copy.getContext("2d").drawImage(source, 0, 0);
     face.replaceChildren(copy);
   };
-  const stream = (ctx, label, prompt, options, moderated) => BL.commonsLog.stream(ctx, label, prompt, {
+  const stream = (ctx, label, prompt, options, menus) => BL.commonsLog.stream(ctx, label, prompt, {
     keep: BL.oogaChatCommons.KEEP, emojiReady: (fn) => BL.oogaChatChunks.ready("emoji", fn), paintFace, ...options
-  }, moderated);
+  }, menus);
   const commons = (ctx) => {
     const { model } = ctx.commons;
     const chip = make("span", "oc-room-count");
@@ -246,9 +246,9 @@
       send: (text, clientId) => !inRoom && ctx.commons.send({ t: "chat", text, clientId }),
       unicode: () => model.state.unicode, escape: returnFocus
     });
-    // Only Room chat offers moderation. Use current ranks, never a role saved on a message.
-    const moderated = new Set();
-    let rank = "";
+    // Only Room chat offers participant menus. Use live roles, never the role saved on a message.
+    const menus = new Map();
+    let rank = null, throwing = false;
     const chat = stream(ctx, "Room chat", "Message this room", {
       send: (text, clientId) => {
         if (!inRoom || !room?.textReady) return false;
@@ -257,7 +257,7 @@
         return !!request;
       },
       unicode: () => true, escape: returnFocus
-    }, moderated);
+    }, menus);
     const offFaces = BL.oogaChatPortraits.onChange(() => { town.refreshFaces(); chat.refreshFaces(); });
     const node = make("section", "panel oc-panel oc-commons", switcher, account.node);
     node.dataset.panel = "chat";
@@ -302,15 +302,15 @@
     const update = (state) => {
       const current = state.mode === "live" && state.session && state.room?.principal === state.session.identity.principal ? state.room : null;
       const entered = !last || room !== current;
-      const nextRank = current && state.audience.status === "live" && ctx.actions.roomMenu ? current.you?.rank || "" : "";
-      if (entered || nextRank !== rank || (rank && last.audience !== state.audience)) {
-        const hadTargets = moderated.size;
-        moderated.clear();
+      const roomLive = current && state.audience.status === "live" && ctx.actions.roomMenu;
+      const nextRank = roomLive ? current.you?.rank || "" : null, enabled = !!(roomLive && current.chat?.throws?.enabled);
+      if (entered || nextRank !== rank || enabled !== throwing || (roomLive && last.audience !== state.audience)) {
+        const hadTargets = menus.size;
         rank = nextRank;
-        if (rank) for (const p of state.audience.list) {
-          if (BL.chatHosts.canModerate(rank, state.session.identity.participant, p)) moderated.add(p.id);
-        }
-        if (!entered && (hadTargets || moderated.size)) chat.refreshAuthors();
+        throwing = enabled;
+        if (roomLive) BL.chatHosts.authorMenus(menus, rank, throwing, state.session.identity.participant, state.audience.list);
+        else menus.clear();
+        if (!entered && (hadTargets || menus.size)) chat.refreshAuthors();
       }
       last = state;
       const member = state.mode === "live" && gates(state, Date.now()).contributor;

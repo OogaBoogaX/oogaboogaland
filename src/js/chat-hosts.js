@@ -126,6 +126,18 @@
   // row: only over someone they outrank, never themselves. The host offers co-hosting (an item `disabled` with its
   // `reason` while every slot is held), withdraws an offer, or makes a co-host a plain speaker (a plain listener if off stage).
   const canModerate = (rank, id, row) => !!row && row.id !== id && (LEVEL[rank] || 0) > (LEVEL[row.rank] || 0);
+  // Personal volume stays available even when the host switches off throws.
+  const hasControls = (row, me, enabled) => row.id !== me &&
+    (row.role === "speaker" || (enabled && BL.chatThrowPolicy.eligible(row)));
+  // A Room chat byline follows the live roster, even for messages sent before a role or settings change.
+  const authorMenus = (menus, rank, enabled, me, people) => {
+    menus.clear();
+    if (rank === null) return;
+    for (const row of people) {
+      if (canModerate(rank, me, row)) menus.set(row.id, "Manage");
+      else if (hasControls(row, me, enabled)) menus.set(row.id, "Actions for");
+    }
+  };
   const actionsFor = (viewer, row) => {
     const out = [];
     if (!canModerate(viewer.rank, viewer.id, row)) return out;
@@ -603,6 +615,18 @@
       mine.set(id, after);
       return id;
     };
+    const throws = BL.chatThrows.create({ list: space.parts.list, send, say, nameOf, signal });
+    const settings = button("hc-room-settings", "");
+    settings.setAttribute("aria-label", "Room settings");
+    settings.title = "Room settings";
+    settings.setAttribute("aria-haspopup", "dialog");
+    settings.append(icon("M3 7h4m4 0h10M3 17h10m4 0h4M11 7a2 2 0 1 1-4 0 2 2 0 1 1 4 0M17 17a2 2 0 1 1-4 0 2 2 0 1 1 4 0"));
+    settings.addEventListener("click", () => {
+      if (popKind === "settings") return closePop();
+      openPop("settings", settings, "Room settings", [{ node: throws.settings },
+        { label: "Done", run: () => closePop() }], "dialog", false);
+      throws.toggle.focus({ preventScroll: true });
+    }, { signal });
     startSpeaking.addEventListener("click", () => { triedInvite = true; joinVoice(); }, { signal });
     notNow.addEventListener("click", () => send("decline"), { signal });
     invite.addEventListener("keydown", (event) => { if (event.key === "Escape") { event.preventDefault(); send("decline"); } }, { signal });
@@ -678,7 +702,7 @@
     const place = () => {
       if (pop.hidden || !anchor || pop.parentNode === dock) return;
       if (!anchor.isConnected) return closePop(false);
-      const participant = pop.classList.contains("hc-participant") || (popKind === "handover" && !!space.parts.participant);
+      const participant = popKind === "settings" || pop.classList.contains("hc-participant") || (popKind === "handover" && !!space.parts.participant);
       if (matchMedia(participant ? "(max-width: 680px)" : "(max-width: 399px)").matches) { pop.style.removeProperty("top"); pop.style.removeProperty("left"); return; }
       const a = (anchor.closest(".chat-row") || anchor).getBoundingClientRect(), w = pop.offsetWidth, h = pop.offsetHeight;
       if (participant) {
@@ -699,6 +723,7 @@
       popKind = kind;
       pop.classList.toggle("hc-participant", !!participant);
       pop.classList.toggle("hc-handover", kind === "handover");
+      pop.classList.toggle("hc-settings", kind === "settings");
       pop.setAttribute("role", participant ? "dialog" : role);
       pop.setAttribute("aria-label", heading);
       const slab = make("div", "slab hc-pop-slab");
@@ -709,6 +734,7 @@
         close.addEventListener("click", () => closePop());
         slab.append(make("div", "hc-pop-top", participant ? participant.head : make("p", "hc-pop-head", heading), close));
         if (participant) {
+          if (participant.lob) slab.append(participant.lob);
           if (participant.volume) slab.append(participant.volume);
           if (items.some((item) => !item.cancel)) {
             group = make("div", "hc-participant-actions");
@@ -748,13 +774,13 @@
       pop.hidden = false;
       place();
       if (focus) {
-        const first = participant ? "button:not(.hc-pop-close), input[type=range]" : "button:not(.hc-pop-close, .hc-danger)";
+        const first = participant ? "button:not(.hc-pop-close, :disabled, [hidden] *), input[type=range]" : "button:not(.hc-pop-close, .hc-danger)";
         (pop.querySelector(first) || pop.querySelector("button"))?.focus({ preventScroll: true });
       }
     };
     // On a phone the participant sheet's backdrop catches the tap before it can press a room control.
     pop.addEventListener("click", (event) => {
-      if (event.target === pop && menuRow) closePop();
+      if (event.target === pop && (menuRow || popKind === "settings")) closePop();
     }, { signal });
     // Keyboard users can switch from Room chat to The Commons without an outside pointer press.
     pop.addEventListener("focusout", (event) => {
@@ -762,8 +788,8 @@
     }, { signal });
     pop.addEventListener("keydown", (event) => {
       if (event.key === "Escape") { event.preventDefault(); event.stopPropagation(); return closePop(); }
-      if (event.target.type === "range" || (event.key !== "ArrowDown" && event.key !== "ArrowUp")) return;
-      const all = [...pop.querySelectorAll("button")], at = all.indexOf(document.activeElement);
+      if (event.target.tagName === "SELECT" || event.target.type === "range" || (event.key !== "ArrowDown" && event.key !== "ArrowUp")) return;
+      const all = [...pop.querySelectorAll("button:not(:disabled, [hidden] *)")], at = all.indexOf(document.activeElement);
       if (!all.length) return;
       event.preventDefault();
       all[(at + (event.key === "ArrowDown" ? 1 : -1) + all.length) % all.length].focus();
@@ -799,10 +825,10 @@
       const items = actionsFor({ id: me, rank, slots }, row);
       // Their Character Profile (character-profile.js), first, wherever the page offers profiles.
       const view = profile && BL.profileOpen ? [{ label: "View profile", run: () => { closePop(); BL.profileOpen(profile, { participantId: id }); } }] : [];
-      // Only moderation needs an intermediate menu. A speaker without a profile still gets personal volume.
-      if (!items.length && view.length) return view[0].run();
+      if (!items.length && !hasControls(row, me, chat.throws?.enabled)) return view[0]?.run();
       const participant = space.parts.participant?.(row, tile);
-      if (!items.length && !participant?.volume) return;
+      if (participant) participant.lob = throws.menu(row, closePop);
+      if (!items.length && !participant?.volume && participant?.lob?.hidden !== false) return;
       openPop(`menu:${id}`, tile, row.display, [...view, ...items.map((a) => ({ action: a, label: a.label, disabled: a.disabled, reason: a.reason, danger: a.type === "remove", run: () => {
         const fields = { id, ...(a.on === undefined ? {} : { on: a.on }), ...(a.approve === undefined ? {} : { approve: a.approve }) };
         if (a.type === "handover") {
@@ -870,6 +896,7 @@
 
     // What the chat says: notices, answers to this page's own requests, and changes of role.
     const off = chats.hear((msg) => {
+      if (msg.type === "throws") return throws.receive(msg);
       if (msg.type === "result") {
         if (!mine.has(msg.requestId)) return;
         const after = mine.get(msg.requestId);
@@ -928,6 +955,8 @@
       // The picker follows its co-hosts: one reconnecting, back or gone is offered or not as it stands now.
       else if (popKind === "leave" && cohostsOf().map((p) => p.id + (p.reconnecting ? "~" : "")).join() !== leaveAway) leaveAsHost(anchor, false);
       const manager = !!LEVEL[you.rank];
+      settings.hidden = !hosting || browsing || !r?.chat?.throws;
+      if (settings.hidden && popKind === "settings") closePop(false);
       requests.hidden = !r || !manager;
       if (manager) {
         const n = queue().length;
@@ -940,7 +969,7 @@
       if (popKind === "queue") openQueue(false);
       if (menuRow) {
         const row = people.find((p) => p.id === menuRow.id);
-        if (!row || rank !== menuRank || row.role !== menuRow.role || row.rank !== menuRow.rank ||
+        if (!row || row.reconnecting !== menuRow.reconnecting || rank !== menuRank || row.role !== menuRow.role || row.rank !== menuRow.rank ||
             row.request !== menuRow.request || row.muted !== menuRow.muted) closePop(false);
       }
       // The invite card, while invited, until its time runs out (the server says so too).
@@ -1050,6 +1079,7 @@
         if (was !== room || next.voice.role !== "listener") transfer.cancel();
       }
       people = next.audience.list;
+      throws.update(room, me);
       // Rejoined the chat it was speaking in within the hold: voice comes back by itself, as it was.
       if (room && room !== was && !returning && !next.voice.playbackHeld) {
         const k = keptBack();
@@ -1112,7 +1142,8 @@
     if (zoneTag) zoneTag.after(requests); else head.append(requests);
     // Share right of Requests, for everyone in the chat.
     share.hidden = true;
-    requests.after(share);
+    settings.hidden = true;
+    requests.after(settings, share);
     space.parts.list.after(alone);
     node.append(starter.node, preview);
     // Messages replaces the stage on phones. Move the same cards with their current timers and actions.
@@ -1143,10 +1174,11 @@
       clearTimeout(askedTimer);
       clearTimeout(inviteTimer);
       clearInterval(previewTimer);
+      throws.dispose();
       previewTiles.dispose();
       off();
       space.setMenu(null);
-      for (const el of [bar, dock, noticeHost, list, invite, offer, pop, ask, end, leave, requests, share, alone, starter.node, preview]) el.remove();
+      for (const el of [bar, dock, noticeHost, list, invite, offer, pop, ask, end, leave, requests, settings, share, alone, starter.node, preview]) el.remove();
     };
     // The footer's End chat and Leave chat for a page's other panels while the visitor is in a chat (Ooga Chat's list
     // tabs, ooga-chat-panels.js `accountRow`), asking from `at` as the chat's own buttons ask.
@@ -1163,5 +1195,5 @@
     };
     return { setupLive: () => starter.open(state.session.identity.display, "live"), update: (next) => { attach(); update(next); }, redraw: () => drawList(), preview: (entry, from = null) => showPreview(entry, from), invitationsBefore, endFrom, leaveFrom, signOutFrom, dispose };
   };
-  BL.chatHosts = { shareUrl, create, startDialog, mainIsland, ZONE_NAMES, ZONE_TAGS, tagged, rosterZone, order, parseRemoved, parsePreview, parseEntry, parseList, canModerate, actionsFor, noticeText, joinNames, REFUSED, STARTS, LIST_MS, ASKED_MS, COHOST_SLOTS };
+  BL.chatHosts = { shareUrl, create, startDialog, mainIsland, ZONE_NAMES, ZONE_TAGS, tagged, rosterZone, order, parseRemoved, parsePreview, parseEntry, parseList, canModerate, authorMenus, actionsFor, noticeText, joinNames, REFUSED, STARTS, LIST_MS, ASKED_MS, COHOST_SLOTS };
 })();

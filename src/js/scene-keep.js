@@ -1,8 +1,8 @@
 // The Byzantine Keep: a land of its own behind ₿IFRÖST's west window, always under the same dark night. A traveller
 // steps out of the arch on a small islet and walks down to its dock, where a rowboat waits with a lantern hung from its
 // bow; sitting in it, they paddle themselves across the water, a quarter of a minute, to the quay under the castle
-// island's sea cliff (where it waits for the way back), and climb the stair up to the court, where two great knights
-// stand face to face, and cross the drawbridge and the gatehouse's passage into the yard as far as the keep's great
+// island's sea cliff (where it waits for the way back), and climb the stair up to the court, where a great knight
+// walks his watch facing the water, and cross the drawbridge and the gatehouse's passage into the yard as far as the keep's great
 // door into its halls. The land is an island in a dark sea, and a jetpack flies over all of it. The way back is the
 // same arch.
 //
@@ -17,13 +17,13 @@
   const { math } = BL, L = BL.keepLayout, KM = BL.keepModels;
   const { createNode, addChild, removeChild, createCamera, stepTweens, tweenCount, traverseVisible } = BL.scene;
   const { clamp } = math;
-  const { CZ, CASTLE, KEEP, MOAT, GATE, YARD, TOWER_DOORS, LEAF, COURT, STAIRS, QUAY, DOCK, ISLET, FERRY, ARCH, ARRIVE, STATUES, BOUNDS } = L, BOAT = KM.BOAT;
+  const { CZ, CASTLE, KEEP, MOAT, GATE, YARD, TOWER_DOORS, LEAF, COURT, STAIRS, QUAY, DOCK, ISLET, FERRY, ARCH, ARRIVE, WATCH, MAGE, MAGE_HOME, BOUNDS } = L, BOAT = KM.BOAT;
 
   const COARSE = window.matchMedia("(pointer: coarse)").matches;
   const PITCH = [-0.25, 1.3], DIST = [3.5, 30];
   const FOLLOW = { y: 0.9, min: 3, max: 7, pitch: [0.25, 0.8] };
   const view = (x, y, z, yaw, pitch, dist) => ({ yaw, pitch, dist, target: { x, y, z } });
-  const VIEW_NAMES = { arrival: "The islet", ferry: "The ferry", stairs: "The sea stair", court: "Sentinels", castle: "The Keep" };
+  const VIEW_NAMES = { arrival: "The islet", ferry: "The ferry", stairs: "The sea stair", court: "The knight", castle: "The Keep" };
   const PRESETS = {
     arrival: view(0, 2.4, ISLET.z + 4, 0, 0.14, 11),
     ferry: view(FERRY.islet.x, -4.5, FERRY.islet.z, 0.6, 0.25, 12),
@@ -78,8 +78,6 @@
   const GATE_LIFT = GATE.spring + GATE.passage * 1.74 + 0.4;
   const CROWS = 26, CROW_POSES = [0, 1, 2, 1];
   const FIREFLIES = 34;
-  // The knights stand twice life size (keep-layout.js `KNIGHT`), turned to face each other.
-  const KS = L.KNIGHT.scale;
   // How long after coming through the portal onto the small island "Run to the boat!" stands across the view.
   const RUN_AFTER = 0.9;
   // A visitor's first time in Valhodl (localStorage `ooga-keep-visited`, set as they first get into a boat): Portal
@@ -90,6 +88,8 @@
   const markVisited = () => { try { localStorage.setItem(VISITED_KEY, "1"); } catch { /* A browser without storage asks again next visit. */ } };
   // How far off Outpost Island its stone is drawn at all; the haze has it well before.
   const OUTPOST_SEEN = 520;
+  // The embers off the court's knight and mage: one every `every` seconds, for a view within `near` of them.
+  const EMBERS = { every: 0.22, near: 40, bits: ["#ff7a1a", "#ff5208", "#ffa040"].map((c) => BL.models.particleGeometry(c, 0.026, 1)) }, EMBER = { x: 0, y: 0, z: 0 };
   // The purple and pink dust rising off Shards' crystal clusters: a mote every `every` seconds off one of them, for a
   // view within `near` of the island's middle.
   const SHARD_DUST = { every: 0.03, near: 95, bits: ["#c77dff", "#ff6ad5", "#e0aaff", "#ff9de6", "#9d4edd"].map((c) => BL.models.particleGeometry(c, 0.09, 1)) };
@@ -183,7 +183,7 @@
     w.node.instanceVersion++;
   };
   const build = () => {
-    const s = { storjRain: null, snow: null, safe: null, wet: 0, archX: 0, archZ: 0, lamps: [], order: null, flies: [], crows: [], lane: false, shardDust: 0, diceDust: 0, diceBeams: [], diceGates: [], runAt: -1, area: null, hinted: -Infinity, offAt: -Infinity, offDeck: false, lastDock: world.keepLastDock || null, onShip: null, onShipAt: -Infinity, near: false, told: {} };
+    const s = { storjRain: null, snow: null, safe: null, wet: 0, archX: 0, archZ: 0, lamps: [], order: null, flies: [], crows: [], lane: false, shardDust: 0, embers: 0, diceDust: 0, diceBeams: [], diceGates: [], runAt: -1, area: null, hinted: -Infinity, offAt: -Infinity, offDeck: false, lastDock: world.keepLastDock || null, onShip: null, onShipAt: -Infinity, near: false, told: {} };
     const tall = renderer.kind !== "canvas2d";
     // The castle: the land, the curtain between its six towers, the gatehouse in the front wall and the keep across the
     // yard.
@@ -391,17 +391,14 @@
     // The keep's sign over its great door, on the round of its face.
     addChild(root, createNode({ geometry: KM.wordSign("THE KEEP", 0.8), position: { x: KEEP.x, y: 6.6, z: KEEP.front + 0.12 } }));
 
-    // The knights in the court, face to face, a subtle orange glow behind their visors.
-    s.capes = [];
-    const knight = KM.knight();
-    for (const at of STATUES) {
-      // The gate's own knights (keep-models.js `knight`), standing on the court's floor itself: battered white
-      // plate under a fur mantle and a tattered black cape, a sword held point down before them in both hands.
-      const body = createNode({ geometry: knight.body, position: { x: at.x, y: 0, z: at.z }, rotation: { x: 0, y: at.yaw, z: 0 }, scale: { x: KS, y: KS, z: KS } });
-      addChild(body, createNode({ geometry: knight.eyes, sightHidden: true }), createNode({ geometry: knight.sword }));
-      capes.hang(body, s.capes);
-      addChild(root, body);
-    }
+    // The knight on his watch before the drawbridge (keep-knight.js).
+    s.knight = BL.keepKnight.create(renderer.kind === "canvas2d");
+    s.knight.place(WATCH.x, WATCH.z);
+    addChild(root, s.knight.node);
+    // The mage across the way from him (keep-mage.js).
+    s.mage = BL.keepMage.create(renderer.kind === "canvas2d");
+    s.mage.place(MAGE_HOME.x, MAGE_HOME.z, MAGE.r);
+    addChild(root, s.mage.node);
 
     // The drawbridge, down: its leaf on the hinge, a lantern on each of its four hooks, and the two chains up to the
     // gatehouse, as many links as reach it.
@@ -501,14 +498,14 @@
     const ship = KM.warship();
     const shipRig = (at, i) => {
       // A great longship carries a course under a topsail (`ship.great`), a small one its one sail.
-      const big = at.kind === "galleon", kit = at.scale < 0.2 ? ship : ship.great;
+      const big = at.kind === "galleon", cursed = at.kind === "cursed", kit = at.scale < 0.2 ? ship : ship.great;
       // A raider flies a black sail under a skull and crossbones; a ship of BIG BTC's a red one that reads BIG BTC; a
       // ShipWars match ship her faction's (`at.sw`: 0 BIG BTC's red, 1 PLEB ARMY's white).
-      const raider = at.role === "raider", bigBtc = !!at.bigBtc, node = big ? galleon(at.x, at.z, at.yaw, bigBtc, raider && !at.quest) : longship(kit, at.scale, at.x, at.z, at.yaw, bigBtc || at.sw === 0 ? kit.bigBtcSail : at.sw === 1 ? kit.plebSail : at.quest ? kit.redSail : raider ? kit.blackSail : kit.sail, raider && !bigBtc ? kit.raiderHull : kit.hull, at.guns.length / 2);
+      const raider = at.role === "raider", bigBtc = !!at.bigBtc, node = cursed ? cursedShip(at.x, at.z, at.yaw) : big ? galleon(at.x, at.z, at.yaw, bigBtc, raider && !at.quest) : longship(kit, at.scale, at.x, at.z, at.yaw, bigBtc || at.sw === 0 ? kit.bigBtcSail : at.sw === 1 ? kit.plebSail : at.quest ? kit.redSail : raider ? kit.blackSail : kit.sail, raider && !bigBtc ? kit.raiderHull : kit.hull, at.guns.length / 2);
       // A flag at each masthead, streaming aft: the Ooga Booga logo's, or a raider's skull and crossbones.
-      { const F = bigBtc || at.sw === 0 ? KM.bigBtcFlag() : at.sw === 1 ? KM.plebFlag() : at.role === "raider" ? KM.raiderFlag() : KM.spireFlag(), m = at.scale, k = big ? 1.8 : clamp(at.scale * 2.8, 0.42, 1.3);
-        for (const [mz, top] of big ? MASTS.galleon : at.scale < 0.2 ? MASTS.small : MASTS.great) flags.fly(node, F, 0, top - 0.5 * k / m, mz, k / m, Math.PI / 2, s.flags, i * 1.9 + mz); }
-      return { at, node, heel: 0, heelV: 0, boom: -1, boomN: 0, burn: at.hull ? shipFires(node, at, big) : null, lights: shipLights(s, at.scale, big ? KM.GALLEON_LIGHTS : KM.WARSHIP_LIGHTS), vx: 0, vz: 0, ttx: at.x, ttz: at.z, side: at.side || 0, spin: 0, spinT: 0, phase: i * 2.3 };
+      { const F = bigBtc || at.sw === 0 ? KM.bigBtcFlag() : at.sw === 1 ? KM.plebFlag() : cursed ? KM.cursedFlag() : at.role === "raider" ? KM.raiderFlag() : KM.spireFlag(), m = at.scale, k = big ? 1.8 : clamp(at.scale * 2.8, 0.42, 1.3);
+        for (const [mz, top] of cursed ? CURSED.MASTS : big ? MASTS.galleon : at.scale < 0.2 ? MASTS.small : MASTS.great) flags.fly(node, F, 0, top - 0.5 * k / m, mz, k / m, Math.PI / 2, s.flags, i * 1.9 + mz); }
+      return { at, node, heel: 0, heelV: 0, boom: -1, boomN: 0, burn: at.hull ? shipFires(node, at, big) : null, lights: cursed ? shipLights(s, at.scale, CURSED.LIGHTS, CURSE) : shipLights(s, at.scale, big ? KM.GALLEON_LIGHTS : KM.WARSHIP_LIGHTS), vx: 0, vz: 0, ttx: at.x, ttz: at.z, side: at.side || 0, spin: 0, spinT: 0, phase: i * 2.3 };
     };
     s.ships = L.SHIPS.map((at, i) => {
       // BIG BTC's rovers start somewhere at random on the open water.
@@ -793,6 +790,20 @@
     addChild(root, node);
     return node;
   };
+  // The Cursed's ship (keep-cursed.js), afloat at (x, z) turned `yaw`: her hull, her papered sides and her sails, each at
+  // the yaw it is modelled for, her rig and her guns, and her fine detail for a near view. Canvas 2D keeps the far view,
+  // her pictures in flat colours.
+  const CURSED = BL.keepCursed, CURSE = [0.62, 1.05, 0.5];
+  const cursedShip = (x, z, yaw) => {
+    const parts = CURSED.ship(), near = renderer.kind !== "canvas2d", node = createNode({ geometry: parts.hull, position: { x, y: L.SEA, z }, rotation: { x: 0, y: yaw, z: 0 } });
+    shipGunNodes(node, parts.gunAt, parts.guns, parts.gunNear, parts.gunLids, near);
+    addChild(node, createNode({ geometry: parts.rig }), node.gunsNode);
+    const { papers, sails } = near ? parts : CURSED.plain();
+    for (const p of [...papers, ...sails]) addChild(node, createNode({ geometry: p.geometry, rotation: { x: 0, y: p.yaw, z: 0 } }));
+    if (near) { node.fine = createNode({ geometry: parts.detail, visible: false }); addChild(node, node.fine); }
+    addChild(root, node);
+    return node;
+  };
   // A ship's fine detail shows within `near` m of the view and goes again past `far` (less for a smaller ship, by
   // its `fineK`), looked at `every` s apart.
   const SHIP_DETAIL = { near: 100, far: 120, every: 0.25 };
@@ -818,12 +829,12 @@
   const FIRE = { hull: 0.3, sails: 0.6, size: 2.6, every: 0.11, spread: [4, 6, 4, 5] };
   const SMOKE_BITS = ["#141416", "#1d1c1f", "#26252a"].map((c) => BL.models.particleGeometry(c, 0.55, 0));
   const shipFires = (node, at, big) => {
-    const m = at.scale, G = L.GALLEON, deck = (big ? G.deck : L.LONGSHIP.deck) * at.scale, size = FIRE.size * (big ? 1.2 : clamp(at.scale * 2.2, 0.34, 0.8)), blaze = BL.blaze.smooth();
+    const cursed = at.kind === "cursed", m = at.scale, G = cursed ? L.CURSED : L.GALLEON, deck = (big || cursed ? G.deck : L.LONGSHIP.deck) * at.scale, size = FIRE.size * (big || cursed ? 1.2 : clamp(at.scale * 2.2, 0.34, 0.8)), blaze = BL.blaze.smooth();
     const half = (a) => L.shipHalf(at, a), B = at.bow;
     // On the hull: about the deck fore, aft and amidships. On the sails: up each mast's canvas.
-    const hull = [[0.3 * B, 0.35 * half(0.3 * B), deck], [-0.28 * B, -0.4 * half(-0.28 * B), deck], [0.58 * B, 0, big ? G.fore.top * m : deck], [-0.5 * B, 0.3 * half(-0.5 * B), big ? G.quarter.top * m : deck], [0.05 * B, -0.45 * half(0), deck]];
+    const hull = [[0.3 * B, 0.35 * half(0.3 * B), deck], [-0.28 * B, -0.4 * half(-0.28 * B), deck], [0.58 * B, 0, big || cursed ? G.fore.top * m : deck], [-0.5 * B, 0.3 * half(-0.5 * B), big || cursed ? G.quarter.top * m : deck], [0.05 * B, -0.45 * half(0), deck]];
     // An enemy's sails burn three times over: each fire with two more spread across its canvas (`FIRE.spread`).
-    const base = big ? [[19.6, 0, 14], [2.6, 4, 15], [2.6, -3, 28], [-19, 0.5, 16]] : at.scale < 0.2 ? [[2.5, 6, 20], [2.5, -7, 27], [2.5, 0, 40]] : [[22.5, 5, 18], [22.5, -4, 30], [-5.5, -7, 24], [-5.5, 0, 40]], dc = big ? FIRE.spread[0] : FIRE.spread[1], dy = big ? FIRE.spread[2] : FIRE.spread[3];
+    const base = cursed ? CURSED.FIRES : big ? [[19.6, 0, 14], [2.6, 4, 15], [2.6, -3, 28], [-19, 0.5, 16]] : at.scale < 0.2 ? [[2.5, 6, 20], [2.5, -7, 27], [2.5, 0, 40]] : [[22.5, 5, 18], [22.5, -4, 30], [-5.5, -7, 24], [-5.5, 0, 40]], dc = big || cursed ? FIRE.spread[0] : FIRE.spread[1], dy = big || cursed ? FIRE.spread[2] : FIRE.spread[3];
     const spots = at.role === "raider" ? base.flatMap(([a, c, y]) => [[a, c, y], [a, c + dc, y - dy], [a, c - dc, y + dy]]) : base;
     const sails = spots.map(([a, c, y]) => [a * at.scale, c * at.scale, y * at.scale]);
     const light = (list, k) => list.map(([a, c, y], i) => { const n = createNode({ geometry: blaze, position: { x: c / m, y: y / m, z: a / m }, visible: false, sightHidden: true }); addChild(node, n); return { n, base: size * k / m, phase: i * 1.7 + a }; });
@@ -5512,8 +5523,8 @@
     }
   };
   // Its fires' lights, where they burn on a ship at `scale` (each frame's update carries them with it).
-  const shipLights = (s, scale, lights) => lights.map(([lx, ly, lz, reach]) => {
-    const l = lamp(s.lamps, 0, 0, 0, Math.max(8, reach * scale), HEARTH);
+  const shipLights = (s, scale, lights, tint = HEARTH) => lights.map(([lx, ly, lz, reach]) => {
+    const l = lamp(s.lamps, 0, 0, 0, Math.max(8, reach * scale), tint);
     l.lx = lx * scale; l.ly = ly * scale; l.lz = lz * scale;
     return l;
   });
@@ -7581,6 +7592,26 @@
       const t = elapsed + g.phase;
       g.node.scale.y = 1 + Math.sin(t * 1.5) * 0.008;
       g.node.rotation.y = g.at.yaw + Math.sin(t * 0.31) * 0.09 + Math.sin(t * 0.83) * 0.03;
+    }
+  };
+  // The court's knight and mage (keep-knight.js, keep-mage.js), told of everyone near them this frame: the visitor, and
+  // each other player in the yard where the room last put them. What stands in a walker's way goes where the knight does. Embers
+  // rise off the knight's blade and the ring in the mage's staff.
+  const wardensUpdate = (s, dt, cave) => {
+    const k = s.knight, m = s.mage;
+    if (cave) { const p = cave.root.position; k.see(cave, p.x, p.y - cave.baseY, p.z); m.see(cave, p.x, p.y - cave.baseY, p.z); }
+    for (const rec of BL.net.remotes.values()) {
+      if (!rec.body || !yardZone(rec.zone)) continue;
+      const at = ZM.offsetOf(rec.zone);
+      k.see(rec, rec.x + at.x, rec.y, rec.z + at.z); m.see(rec, rec.x + at.x, rec.y, rec.z + at.z);
+    }
+    const away = Math.hypot(camera.position.x - k.at.x, camera.position.z - k.at.z);
+    k.update(dt, away); m.update(dt, Math.hypot(camera.position.x - m.at.x, camera.position.z - m.at.z));
+    L.standKnight(k.at.x, k.at.z); L.standMage(m.at.x, m.at.z);
+    if (away < EMBERS.near && (s.embers -= dt) <= 0) {
+      s.embers = EMBERS.every * (0.5 + Math.random());
+      const e = (Math.random() < 0.6 ? k : m).ember(EMBER);
+      fx.spawnParticle(EMBERS.bits[(Math.random() * EMBERS.bits.length) | 0], e.x, e.y, e.z, (Math.random() - 0.5) * 0.3, 0.35 + Math.random() * 0.5, (Math.random() - 0.5) * 0.3, 1.2 + Math.random() * 1.2, 3, -0.3, -100);
     }
   };
   const guardSpeak = (who) => {
@@ -9756,8 +9787,8 @@
     return n;
   };
   // What the visitor is told they hit or sank, by whose the ship is: BIG BTC's (red sails under its mark, its galleons
-  // and longships alike), Leif's red-sailed quarry, or a black-sailed raider.
-  const foeName = (w) => w.at.bigBtc ? (w.at.kind === "galleon" ? "BIG BTC galleon" : "BIG BTC longship") : w.at.quest === "sails" ? "red-sailed ship" : "raider";
+  // and longships alike), the Cursed's, Leif's red-sailed quarry, or a black-sailed raider.
+  const foeName = (w) => w.at.faction === "cursed" ? "Cursed ship" : w.at.bigBtc ? (w.at.kind === "galleon" ? "BIG BTC galleon" : "BIG BTC longship") : w.at.quest === "sails" ? "red-sailed ship" : "raider";
   const SHIP_TOLD = new Map();
   /** A ship's three lines, made once a name. */
   const told = (w) => { const k = foeName(w); let t = SHIP_TOLD.get(k); if (!t) SHIP_TOLD.set(k, t = { hit: `A hit on the ${k}!`, near: `The ${k} is nearly done for!`, sunk: `The ${k} is sunk!` }); return t; };
@@ -11226,7 +11257,7 @@
       // is in, under that area's zone (zone-map.js `frameZone`), and other pages add the middle back.
       const p = drivenHere.root.position, zone = ZM.frameZone("keep-yard", p.x, p.z, BL.net.state.zone), at = ZM.originOf(zone);
       BL.net.setZone(zone);
-      BL.net.sendPose(p.x - at.x, p.y - drivenHere.baseY, p.z - at.z, drivenHere.root.rotation.y, null, 0, BL.crew.weaponFlags(drivenHere), BL.crew.visualState(drivenHere));
+      BL.net.sendPose(p.x - at.x, p.y - drivenHere.baseY, p.z - at.z, drivenHere.root.rotation.y, null, BL.crew.jetFlags(drivenHere), BL.crew.weaponFlags(drivenHere), BL.crew.visualState(drivenHere));
       health.report();
     }
     remotes.update(dt);
@@ -11262,6 +11293,7 @@
         fx.spawnParticle(SHARD_DUST.bits[(Math.random() * SHARD_DUST.bits.length) | 0], c.x + cs * r, c.base + Math.random() * c.tall * 0.8, c.z + sn * r, cs * 0.1, 0.5 + Math.random() * 0.6, sn * 0.1, 1.6 + Math.random() * 1.2, 3, -0.4, -100);
       }
     }
+    wardensUpdate(s, dt, drivenHere);
     for (let i = 0; i < s.crows.length; i++) {
       const c = s.crows[i], t = elapsed + c.phase, a = t * c.speed, p = c.node.position, pose = KM.crow(CROW_POSES[Math.floor(t * 5.5) & 3]);
       p.x = c.cx + Math.cos(a) * c.r; p.z = c.cz + Math.sin(a) * c.r; p.y = c.y + Math.sin(t * 0.43) * 2.2;
@@ -11272,7 +11304,6 @@
     otherBoats(s, dt, elapsed);
     wakesUpdate(s, dt);
     stirBanners(s, elapsed);
-    capes.stir(s.capes, elapsed);
     flags.stir(s.flags, elapsed);
     bobCandles(s, elapsed);
     lanterns.swing(s.swingers, elapsed);
@@ -11572,6 +11603,7 @@
     return { visibleNodes: nodes, allNodes: all(root), tweens: tweenCount(), targets: input.targetCount, ...fx.stats(), ...(remotes ? remotes.stats() : {}) };
   };
 
+  const buildSteps = function* () { yield* KM.buildSteps(); yield* CURSED.ship.steps({ until: 0, budget: BL.buildTasks.SLICE_MS, work: 0 }); for (const lite of [0, 1]) for (const who of [BL.keepKnight, BL.keepMage]) yield* who.mesh(lite).steps({ until: 0, budget: BL.buildTasks.SLICE_MS, work: 0 }); };
   const keepScene = BL.deferred.scene("keep", {
     // Voice zone: a land of its own, reached from the ₿IFRÖST chamber.
     voiceZone: "byzantine-keep",
@@ -11580,7 +11612,7 @@
     micKey: true,
     controlsHelp: (touch) => { const help = BL.crew.signatureHelp(pilot.controlsHelp(touch, ["jetpack"]), pilot.player, touch); help.title = "Valhodl · " + help.title; help.rows.push(BL.controlsHelp.row(["1", "4"], "Choose a weapon (1 to 4)"), BL.controlsHelp.row(["tab"], "Weapon wheel · W A S D switch weapons")); return help; },
     controlsHelpHold: (on) => { pilot.controls.reset(); pilot.setMenuOpen(on, false); },
-    id: "keep", buildSteps: () => KM.buildSteps(), enter, update, overlay, onDonation, onKey, renderOpts: RENDER_OPTS, stay, leave, stats, liveGeometry,
+    id: "keep", buildSteps, enter, update, overlay, onDonation, onKey, renderOpts: RENDER_OPTS, stay, leave, stats, liveGeometry,
     root: null, camera: null, input: null, debug: null, agent: null, agentView: null, agentControls: null, agentHandoff: null,
     get inMotion() {
       return !!scene;

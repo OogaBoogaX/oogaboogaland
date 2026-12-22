@@ -9,7 +9,7 @@ Each level costs `100 × level^1.6` XP, rounded to 10; level 21 is reached at 98
 | Source | XP |
 |---|---|
 | Enemy defeated, by its level 1 to 7 | 20, 40, 70, 110, 160, 220, 300 |
-| Ship sunk: small raider, great raider, galleon or BIG BTC ship | 150, 400, 800, and 25, 60, 120 bananas (`SINK_BANANAS`) |
+| Ship sunk: small raider, great raider or Cursed ship, galleon or BIG BTC ship | 150, 400, 800, and 25, 60, 120 bananas (`SINK_BANANAS`) |
 | Enemy tower brought down | 120 |
 | Quest done, once each on any device | Eryk's Crystal 300, Cannon Basics 600, Red Sails 1,500, Bones of Shards 1,200, Clear the Lanes 800, Siege of Outpost 1,500, The Red Galleon 3,000, Break the Wall 4,000, Galleon Hunt 5,000 |
 | Battle survived on land | 30 × the highest enemy level fought |
@@ -90,7 +90,7 @@ Every cannon fires **iron balls** by default: half a fireball's harm (to a hull,
 | The ship the player sails | Iron, until they buy fireballs: ship level 4, 1,500 bananas, at Old Gunnar's gun bench |
 | The cannons the player mans (turrets, tower galleries) | Iron, until they buy fireballs: player level 6, 1,000 bananas, at Old Gunnar's gun bench |
 | Allied towers, the escort longships | Iron |
-| Enemy ships | By their level: small raiders (3) iron; great raiders (5), galleons and BIG BTC ships (7) fireballs, from level 5 up |
+| Enemy ships | By their level: small raiders (3) iron; great raiders and the Cursed (5), galleons and BIG BTC ships (7) fireballs, from level 5 up |
 | Enemy (BIG BTC) towers | Fireballs (tower level 6) |
 
 The fireball upgrades are kept with the player's progress (`shot`).

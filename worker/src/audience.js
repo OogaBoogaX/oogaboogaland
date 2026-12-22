@@ -32,6 +32,7 @@ import "../../src/js/equipment-wardrobe.js";
 import "../../src/js/chat-policy.js";
 import "../../src/js/emoji-data.js";
 import "../../src/js/reaction-policy.js";
+import { createThrows } from "./chat-throws.js";
 import { CLEANUP_BACKLOG_MAX, createMediaBroker, MEDIA_BODY_MAX } from "./audience-media.js";
 import { inspectReporter } from "./inspect-report.js";
 import { createRoles, HOST_HOLD_MS, STAGE_HOLD_MS } from "./chat-roles.js";
@@ -161,6 +162,7 @@ export class Audience extends DurableObject {
     this.members = { sent: "", at: 0, timer: 0, busy: false, due: false, failed: false, queue: Promise.resolve(), gone: null };
     this.sfuFails = [];
     this.sfuOkAt = 0;
+    this.throws = createThrows(this);
     this.media = createMediaBroker(this);
     this.gameplay = createGameplay(this);
     this.sourcesSig = "";
@@ -185,6 +187,7 @@ export class Audience extends DurableObject {
       if (chat) {
         this.chat = { ...chat, zone: restoredMode(chat.zone) };
         this.roles = createRoles({ saved: await ctx.storage.get("roles") });
+        await this.throws.restore();
       }
       // Retire pre-pilot attachments on wake. Persist the retry before forgetting the original room.
       const pending = await ctx.storage.get("copyGone");
@@ -482,13 +485,18 @@ export class Audience extends DurableObject {
     this.textReceipts.set(key, text);
     if (this.textReceipts.size > 100) this.textReceipts.delete(this.textReceipts.keys().next().value);
     this.textSeq = Math.max(now, this.textSeq + 1);
-    const frame = JSON.stringify({ type: "roomText", chatId: this.chat.id, id: this.textSeq, participantId: c.id, at: now, text });
+    this.broadcastChat({ type: "roomText", chatId: this.chat.id, id: this.textSeq, participantId: c.id, at: now, text });
+    return { ok: true };
+  }
+
+  // Room messages and live volleys share the same audience. Check again when a batch actually leaves.
+  broadcastChat(event) {
+    const frame = JSON.stringify(event), zone = this.zoneOf(), now = Date.now();
     for (const who of this.model.conns.values()) {
-      if (who.zone !== c.zone || who.authUntil <= now || this.roles.isRemoved(who.id)) continue;
+      if (who.zone !== zone || who.authUntil <= now || this.roles.isRemoved(who.id)) continue;
       const ws = this.sockets.get(who.connId);
       if (ws) this.send(ws, frame);
     }
-    return { ok: true };
   }
 
   /** A transient reaction (#668): anyone in a zone, listener or speaker; the native policy's emoji; never kept. */
@@ -518,7 +526,7 @@ export class Audience extends DurableObject {
   snapshotFor(c) {
     const snap = this.model.snapshot(c.zone);
     return { type: "snapshot", zone: c.zone, epoch: snap.epoch, revision: snap.rev, participants: snap.rows.map((row) => appRow(row, c.id)),
-      ...(this.chat ? { chat: this.chatInfo(), roomText: true } : {}), you: this.youFor(c.connId), connection: c.connId, limits: { listeners: this.limits.listeners, chatSpeakers: this.limits.chatSpeakers },
+      ...(this.chat ? { chat: this.chatInfo(), roomText: true, throws: this.throws.snapshot(c.id) } : {}), you: this.youFor(c.connId), connection: c.connId, limits: { listeners: this.limits.listeners, chatSpeakers: this.limits.chatSpeakers },
       features: AUDIENCE_FEATURES };
   }
 
@@ -548,7 +556,7 @@ export class Audience extends DurableObject {
     }
     // Media cleanup retries even after every client has gone; a chat wakes for a lapsing invite or its held host.
     next = Math.min(next, this.media.nextCleanup(), this.gameplay.next());
-    if (this.roles) next = Math.min(next, this.roles.nextAt(), this.model.quietUntil());
+    if (this.roles) next = Math.min(next, this.roles.nextAt(), this.model.quietUntil(), this.throws.next(Date.now()));
     // Someone on the stage: look for a silent connection every SWEEP_MS (`sweepSilent`).
     if (this.chat && this.roles && !this.roles.ended && this.stageHeld()) next = Math.min(next, Date.now() + SWEEP_MS);
     if (this.islandWords.size || this.members.gone || this.retiring) next = Math.min(next, Date.now() + ISLAND_RETRY_MS);
@@ -560,6 +568,7 @@ export class Audience extends DurableObject {
   async alarm() {
     const now = Date.now();
     this.gameplay.sweep(now);
+    if (this.chat) { this.throws.sweep(now); this.media.announce(); }
     this.sweepSilent(now);
     if (this.roles && !this.roles.ended) await this.rolesTick(now);
     if (this.model.expire(now).length) await this.saveQuiet();
@@ -755,7 +764,7 @@ export class Audience extends DurableObject {
     // A client that saw a revision gap asks again: counted, the one sign of a gap the server can see.
     if (msg.type === "resync") { if (c.zone && msg.zone === c.zone) { this.inspect.count("resync"); this.sendSnapshot(ws, c); } return; }
     if (msg.type === "setRole" || msg.type === "setMic" || msg.type === "reaction" || msg.type === "hand" || this.roles && CHAT_OPS.has(msg.type)
-      || this.chat && msg.type === "roomText") return this.onRequest(c, msg);
+      || this.chat && (msg.type === "roomText" || msg.type === "throw" || msg.type === "throwSettings")) return this.onRequest(c, msg);
   }
 
   async onJoin(c, msg) {
@@ -803,6 +812,12 @@ export class Audience extends DurableObject {
     // A retried request gets its first answer again, whatever has happened since.
     const kept = this.replies.get(c.connId);
     if (kept && kept.has(msg.requestId)) { this.send(this.sockets.get(c.connId), kept.get(msg.requestId)); return; }
+    if (msg.type === "throw" || msg.type === "throwSettings") {
+      const outcome = this.throws.request(c, msg);
+      this.result(c.connId, msg.requestId, outcome);
+      if (outcome.ok) await this.scheduleAlarm();
+      return;
+    }
     if (msg.type === "roomText") return this.result(c.connId, msg.requestId, this.roomText(c, msg));
     let outcome;
     if (msg.type === "setMic") {
@@ -917,7 +932,7 @@ export class Audience extends DurableObject {
 
   chatInfo() {
     const { id, title, zone, startedAt } = this.chat;
-    return { id, title, zone, startedAt, ...(zone === "live" ? { gameplay: this.gameplay.info() } : {}), host: this.roles.host, cohosts: this.roles.cohosts, offers: this.roles.offers, open: this.roles.open };
+    return { id, title, zone, startedAt, ...(zone === "live" ? { gameplay: this.gameplay.info() } : {}), host: this.roles.host, cohosts: this.roles.cohosts, offers: this.roles.offers, throws: this.throws.settings(), open: this.roles.open };
   }
 
   /** The chat's own word changed (its host, co-hosts, an open stage): everyone in it hears `{ type: "chat", chat }`. */
@@ -1295,6 +1310,7 @@ export class Audience extends DurableObject {
   /** The chat ends: everyone hears so, every socket closes, and it leaves the directory. */
   async endChat(reason) {
     this.gameplay.stop();
+    this.throws.stop();
     this.textReceipts.clear();
     this.textBuckets.clear();
     this.notify(null, { kind: "ended", reason });
@@ -1316,7 +1332,7 @@ export class Audience extends DurableObject {
     }
     // Nothing else of an ended chat is kept: its title, host and every account id its roles named go (media cleanup's own
     // bookkeeping stays until it drains). Woken again, the object has no chat and refuses every socket as ended.
-    await this.ctx.storage.delete(["chat", "roles", "meta", "world", "watch", "sourcesSig", "cloudsSig", "copy", "looks", "quiet", "handoffs", ...(this.islandWords.size ? [] : ["islandWords"])]);
+    await this.ctx.storage.delete(["chat", "roles", "meta", "world", "watch", "sourcesSig", "cloudsSig", "copy", "looks", "quiet", "handoffs", "throwSettings", ...(this.islandWords.size ? [] : ["islandWords"])]);
     await this.scheduleAlarm();
   }
 
