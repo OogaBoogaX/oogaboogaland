@@ -249,7 +249,12 @@
         const node = cave.parts.dog;
         removeChild(cave.root, node);
         place(node);
-        pet = { node, x: 0, y: 0, z: 0, heading: 0, step: 0, warm: false };
+        const pack = createNode({ geometry: jetGeometry, position: { x: 0, y: 0.32, z: -0.18 }, scale: { x: 0.55, y: 0.55, z: 0.55 }, visible: false });
+        const flame = createNode({ geometry: BM.jetFlames(), visible: false });
+        addChild(pack, flame);
+        BL.crew.addJetGauge(pack);
+        addChild(node, pack);
+        pet = { node, jet: pack, flame, x: 0, y: 0, z: 0, heading: 0, step: 0, warm: false };
       }
       // The grappling hook's rope and head, hung in world space while it is out, and a coiled
       // hook on the hip while it is held.
@@ -290,6 +295,7 @@
       const t = sim.actors[i].team, a = actors[i];
       a.ring.geometry = BM.ring(TEAM_INDEX[t]);
       a.jet.geometry = BM.jetpack(TEAM_INDEX[t]);
+      if (a.pet) a.pet.jet.geometry = a.jet.geometry;
       a.blob.geometry = BM.splat(TEAM_INDEX[SIM.other(t)] + 2 * (i % 3));
     }
   };
@@ -1835,12 +1841,6 @@
       const s = sim.actors[i], h = a.body.rotation.y;
       const under = SIM.groundAt(s.x, s.z, s.y + 0.1, 0.15);
       const flying = phase === "play" && !s.grounded && (s.jetting || s.flight || s.riding || s.y - under > 1.2);
-      if (!p.jet) {
-        p.jet = createNode({ geometry: BM.jetpack(TEAM_INDEX[s.team]), position: { x: 0, y: 0.32, z: -0.18 }, scale: { x: 0.55, y: 0.55, z: 0.55 }, visible: false });
-        p.flame = createNode({ geometry: BM.jetFlames(), visible: false });
-        addChild(p.jet, p.flame);
-        addChild(p.node, p.jet);
-      }
       if (flying || p.air) {
         // Flying: chase a point behind and below, then (its Ooga down) come straight down beside it.
         const tx = s.x - Math.sin(h) * (flying ? PET_FLY_BACK : PET_BACK) + Math.cos(h) * PET_SIDE;
@@ -1920,7 +1920,9 @@
         a.hookHead.rotation.x = a.rope.rotation.x; a.hookHead.rotation.y = a.rope.rotation.y;
       }
       a.chute.visible = s.flight === 2;
-      BL.crew.showJetFuel(a.jet, s.fuel / C.JET_FUEL);
+      const fuel = s.fuel / C.JET_FUEL;
+      BL.crew.showJetFuel(a.jet, fuel);
+      if (a.pet) BL.crew.showJetFuel(a.pet.jet, fuel);
       a.jetFlame.visible = s.jetting;
       if (s.jetting) {
         a.jetFlame.scale.y = 0.8 + Math.random() * 0.5;

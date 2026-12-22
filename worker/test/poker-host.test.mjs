@@ -2691,12 +2691,25 @@ test("DSB rescue commits contested actions with ownership, survives long idle, a
   assert.deepEqual(next,await h.host.summary(name));
   assert.equal(globalThis.BL.rescueShared.applyDelta(next,last(b).delta),null);
   const kept = last(a).owner.dog;
-  h.send(a,{t:"pose",dog:kept.id,zone:"dsb-outside",pose:{sequence:1,x:1,y:0,z:2,yaw:0,activity:"follow"}});
+  const pose={t:"pose",dog:kept.id,zone:"dsb-outside",pose:{sequence:1,x:1,y:0,z:2,yaw:0,activity:"follow"}};
+  h.send(a,pose);
   h.run(1000);
-  assert.equal(last(b).companions.companions[0].dog.name,"Buddy");
-  assert.doesNotMatch(JSON.stringify(await h.host.summary(name)),/Buddy|companions|accountId|player:1/);
+  const row = last(b).companions.companions[0];
+  assert.equal(row.dog.name,"Buddy");
+  assert.equal(row.bodyId,last(a).context.bodyId);
+  assert.equal(row.bodyId,globalThis.BL.rescueShared.companionBody(last(b).context.epoch,row.generation,"p1"));
+  assert.deepEqual(last(b).fuel,[null]);
+  for(const fuel of [-2,101,0.5,"50",null])assert.equal(rescue.parse({...pose,fuel}),false);
+  for(const fuel of [65,0,-1]){
+    pose.pose.sequence++;
+    h.send(a,{...pose,fuel});h.run(1000);
+    assert.deepEqual(last(b).fuel,[fuel]);
+    assert.deepEqual(last(a).fuel,[]);
+  }
+  assert.doesNotMatch(JSON.stringify(await h.host.summary(name)),/Buddy|companions|accountId|player:1|fuel/);
   h.send(b,{t:"zone",zone:"dsb-studio"});h.run(1000);
   assert.deepEqual(last(b).companions.companions,[]);
+  assert.deepEqual(last(b).fuel,[]);
   const sim=h.host.game.save().sim;
   for(let i=0;i<513;i++)addTestPile(sim,[i,0,0]);
   assert.equal(sim.piles.length,512);

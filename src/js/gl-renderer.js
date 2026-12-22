@@ -5952,7 +5952,7 @@ void main() {
         imageTextures++;
         gl.bindTexture(gl.TEXTURE_2D, rec.imageTexture);
         gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, canvas);
-        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, surface.pixelScreen ? gl.LINEAR_MIPMAP_LINEAR : surface.atlas || surface.smooth ? gl.LINEAR : gl.NEAREST);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, surface.pixelScreen || surface.mips ? gl.LINEAR_MIPMAP_LINEAR : surface.atlas || surface.smooth ? gl.LINEAR : gl.NEAREST);
         gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, surface.atlas || surface.smooth || surface.pixelScale ? gl.LINEAR : gl.NEAREST);
         gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
         gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
@@ -5968,7 +5968,8 @@ void main() {
         } else return;
       }
       // Pixel screens keep sharp edges up close and stable strokes in the distance, even after a warm upload.
-      if (surface.pixelScreen) gl.generateMipmap(gl.TEXTURE_2D);
+      // So does fine artwork seen from far off (`mips`: the Cursed's sails).
+      if (surface.pixelScreen || surface.mips) gl.generateMipmap(gl.TEXTURE_2D);
     };
     const canvasOwner = (rec, surface) => {
       if (surface.sharedAtlas) {

@@ -1044,6 +1044,8 @@
     if (BL.repoIslandModels) { yield* pause(slice); shardsCaveCrystals(); }
     // Cold Storj's hall as WebGL draws it (the painter's, lighter, is built on the way in).
     yield* pause(slice); BL.keepStorjCave.hall(false); BL.keepStorjCave.tunnel(false);
+    // And its blue mage.
+    yield* pause(slice); yield* BL.keepMage.mesh(2).steps(slice);
     yield* fudLobby.steps(slice);
     for (let n = 0; n < HL.FUD_ROOMS.length; n++) yield* fudRoom(n).steps(slice);
     yield* fudEnd.steps(slice);
