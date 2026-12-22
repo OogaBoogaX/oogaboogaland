@@ -1905,9 +1905,10 @@ function fakeMedia(t, h) {
         if (speaking.has(this.slot)) bins[wrong.has(this.slot) ? 5 : Math.round(marker * 8192 / 48000)] = -12;
       } }; }
     },
-    RTCPeerConnection: class {
+    RTCPeerConnection: class extends EventTarget {
       iceGatheringState = "complete";
-      constructor() { peers++; }
+      connectionState = "connected";
+      constructor() { super(); peers++; }
       addTransceiver() { return { mid: "0" }; }
       async createOffer() { return { sdp: "v=0" }; }
       async createAnswer() { return { sdp: "v=0" }; }
@@ -1980,6 +1981,44 @@ test("contract: two concurrent 199-source listeners detect suppression, recovery
   assert.equal(h.broker.bind(h.lease, 0), null);
 });
 
+test("regression: a publisher waits for transport before discovery and retires while connecting", async t => {
+  const { fixtureMedia } = await import("../crowd/media.js");
+  const h = await voiceHost(t, "phase-b", 2, true, 4);
+  await h.redeem(h.lease, [0, 1]);
+  h.provider.renew = assert.fail;
+  const budget = watchLease(h.lease), { peers } = fakeMedia(t, h);
+  t.after(() => budget.cancel());
+  const pc = RTCPeerConnection.prototype, apply = pc.setRemoteDescription;
+  const answers = [Promise.withResolvers(), Promise.withResolvers()];
+  let count = 0, advertised = 0;
+  t.mock.method(pc, "setRemoteDescription", async function (description) {
+    await apply.call(this, description);
+    this.connectionState = "connecting";
+    answers[count++].resolve(this);
+  });
+  const calls = [0, 1].map(slot => {
+    const broker = h.broker.bind(h.lease, slot), ready = broker.ready;
+    broker.ready = key => { advertised++; return ready(key); };
+    return fixtureMedia(h.lease, budget, slot, { ...h.options(slot), continuous: true, broker });
+  });
+  const [first, second] = await Promise.all(answers.map(a => a.promise));
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(advertised, 0, "a remote answer alone cannot publish a track");
+  first.dispatchEvent(new Event("connectionstatechange"));
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(advertised, 0);
+  first.connectionState = "connected";
+  first.dispatchEvent(new Event("connectionstatechange"));
+  assert.ok(await Promise.race(calls));
+  assert.equal(advertised, 1);
+  budget.cancel();
+  assert.equal((await Promise.all(calls)).filter(Boolean).length, 1);
+  second.connectionState = "connected";
+  second.dispatchEvent(new Event("connectionstatechange"));
+  assert.equal(advertised, 1);
+  assert.equal(peers(), 0);
+});
+
 test("regression: continuous receivers require payload on every inbound track before admission", async t => {
   const { fixtureMedia } = await import("../crowd/media.js");
   const h = await voiceHost(t, "phase-b", 2, true, 4), slots = [0, 1, 2, 3];
@@ -1988,8 +2027,12 @@ test("regression: continuous receivers require payload on every inbound track be
   h.provider.renew = assert.fail;
   const budget = watchLease(h.lease), { peers, speaking, shifts } = fakeMedia(t, h);
   t.after(() => budget.cancel());
-  const calls = await Promise.all(slots.map(n => fixtureMedia(h.lease, budget, n,
-    { ...h.options(n), continuous: true, broker: h.broker.bind(h.lease, n) })));
+  let peersAtPull;
+  const calls = await Promise.all(slots.map(n => {
+    const broker = h.broker.bind(h.lease, n), pull = broker.pull;
+    if (n === 2) broker.pull = key => { peersAtPull = peers(); return pull(key); };
+    return fixtureMedia(h.lease, budget, n, { ...h.options(n), continuous: true, broker });
+  }));
   assert.ok(calls.every(Boolean));
   const pc = RTCPeerConnection.prototype, stats = pc.getStats;
   let mode = "short";
@@ -2006,6 +2049,7 @@ test("regression: continuous receivers require payload on every inbound track be
   let ready;
   const joining = calls[2].subscribe().then(ok => { ready = ok; });
   await flush();
+  assert.equal(peersAtPull, 3, "both senders and the first receiver exist before the broker requests tracks");
   assert.equal(ready, undefined);
   mode = "empty";
   t.mock.timers.tick(50);
@@ -2034,6 +2078,7 @@ test("regression: continuous receivers require payload on every inbound track be
   assert.equal(calls[3].sample([]), null);
   mode = "short";
   assert.equal(await calls[0].subscribe(true), true);
+  assert.equal(calls[0].prepare(), true);
   const pending = calls[0].prime();
   await flush();
   const remaining = h.lease.until - Date.now();

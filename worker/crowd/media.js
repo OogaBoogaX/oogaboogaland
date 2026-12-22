@@ -120,8 +120,9 @@ export async function fixtureMedia(lease, meter, slot, { publish, listen, reserv
     if (starting && (tracks < wanted.length || empty)) return undefined;
     return tracks === wanted.length ? bytes : null;
   }
-  function makePeer() {
-    const pc = new RTCPeerConnection({ iceServers: [] });
+  function makePeer(receiving = false) {
+    const pc = new RTCPeerConnection(receiving && continuous ?
+      { iceServers: [], iceCandidatePoolSize: 1, bundlePolicy: "max-bundle" } : { iceServers: [] });
     peers.push(pc);
     pc.onconnectionstatechange = () => {
       if (pc.connectionState === "failed" || pc.connectionState === "closed") close();
@@ -174,13 +175,30 @@ export async function fixtureMedia(lease, meter, slot, { publish, listen, reserv
         matrix && reply.until !== until || typeof reply.sdp !== "string" || !reply.sdp || reply.sdp.length > 131072)
       throw new Error();
   }
+  // Applying the publisher answer only starts the handshake. Do not let
+  // another session subscribe until the publisher actually has a transport.
+  async function advertise(pc) {
+    if (pc.connectionState !== "connected") {
+      let arrive;
+      const connected = new Promise(resolve => { arrive = resolve; });
+      const changed = () => { if (pc.connectionState === "connected") arrive(); };
+      pc.addEventListener("connectionstatechange", changed);
+      await Promise.race([connected, ended]);
+      pc.removeEventListener("connectionstatechange", changed);
+    }
+    if (!live() || pc.connectionState !== "connected") return false;
+    return await broker.ready(key) === true && live() && pc.connectionState === "connected";
+  }
   async function receive(batch) {
     const start = batch * BATCH, slots = wanted.slice(start, start + BATCH);
+    // Gather locally while the broker requests the remote tracks. The
+    // peer already belongs to close() if the offer fails or arrives late.
+    const pc = makePeer(true);
     const offer = await broker.pull({ ...key, batch });
     check(offer);
     if (!Array.isArray(offer.mids) || offer.mids.length !== slots.length ||
         new Set(offer.mids).size !== slots.length || offer.mids.some(mid => typeof mid !== "string" || !mid)) throw new Error();
-    const pc = makePeer(), byMid = new Map();
+    const byMid = new Map();
     for (let i = 0; i < slots.length; i++) {
       const entry = { slot: slots[i] };
       byMid.set(offer.mids[i], entry);
@@ -306,7 +324,7 @@ export async function fixtureMedia(lease, meter, slot, { publish, listen, reserv
       check(reply);
       await peer.setRemoteDescription({ type: "answer", sdp: reply.sdp });
       if (!live()) return null;
-      if (matrix && (await broker.ready(key) !== true || !live())) throw new Error();
+      if (matrix && !await advertise(peer)) throw new Error();
     }
     return { close, sample, rtpBytes, ...(matrix ? { subscribe } : {}), ...(continuous ? { prepare, renew, prime } : {}), speak(on) {
       if (!live() || !track || typeof on !== "boolean") return false;
