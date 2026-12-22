@@ -2019,6 +2019,48 @@ test("regression: a publisher waits for transport before discovery and retires w
   assert.equal(peers(), 0);
 });
 
+test("regression: a listener gets the provider's address only once the provider has its answer", async t => {
+  const { fixtureMedia } = await import("../crowd/media.js");
+  const h = await voiceHost(t, "phase-b", 2, true, 4), slots = [0, 1, 2, 3];
+  await h.redeem(h.lease, slots);
+  h.provider.renew = assert.fail;
+  const budget = watchLease(h.lease), { peers } = fakeMedia(t, h);
+  t.after(() => budget.cancel());
+  const pc = RTCPeerConnection.prototype, apply = pc.setRemoteDescription, applied = [], added = [];
+  t.mock.method(pc, "setRemoteDescription", function (description) {
+    applied.push(description.sdp);
+    return apply.call(this, { ...description, sdp: description.sdp.split("\r\n").slice(0, 2).join("\r\n") });
+  });
+  pc.addIceCandidate = async candidate => { added.push(candidate); };
+  const host = "candidate:1 1 udp 2130706431 192.0.2.1 1473 typ host", next = host.replace("192.0.2.1", "2001:db8::1");
+  const section = line => "m=audio 9 UDP/TLS/RTP/SAVPF 111\r\n" + line + "a=mid:x\r\n";
+  const asked = Promise.withResolvers(), reply = Promise.withResolvers();
+  const calls = await Promise.all(slots.map(n => {
+    const broker = h.broker.bind(h.lease, n), { pull, accept } = broker;
+    if (n > 1) broker.pull = async q => {
+      const offer = await pull(q);
+      return { ...offer, sdp: offer.sdp + "\r\n" + section("a=" + host + "\r\na=" + next + "\r\n") + section("a=" + host + "\r\n") };
+    };
+    if (n === 2) broker.accept = q => { asked.resolve(); return reply.promise.then(() => accept(q)); };
+    if (n === 3) broker.accept = () => false;
+    return fixtureMedia(h.lease, budget, n, { ...h.options(n), continuous: true, broker });
+  }));
+  assert.ok(calls.every(Boolean));
+  applied.length = 0;
+  const joining = calls[2].subscribe(true);
+  await asked.promise;
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(applied[0].split("\r\n").slice(2).join("\r\n"), section("") + section(""), "only the addresses are held back");
+  assert.deepEqual(added, [], "no handshake while the provider cannot answer it");
+  reply.resolve();
+  assert.equal(await joining, true);
+  const all = [[host, 0], [next, 0], [host, 1]].map(([candidate, sdpMLineIndex]) => ({ candidate, sdpMLineIndex }));
+  assert.deepEqual(added, all);
+  const open = peers();
+  assert.equal(await calls[3].subscribe(true), false);
+  assert.deepEqual([added, peers()], [all, open], "a refused answer connects nothing");
+});
+
 test("regression: continuous receivers require payload on every inbound track before admission", async t => {
   const { fixtureMedia } = await import("../crowd/media.js");
   const h = await voiceHost(t, "phase-b", 2, true, 4), slots = [0, 1, 2, 3];

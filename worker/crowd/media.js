@@ -189,6 +189,19 @@ export async function fixtureMedia(lease, meter, slot, { publish, listen, reserv
     if (!live() || pc.connectionState !== "connected") return false;
     return await broker.ready(key) === true && live() && pc.connectionState === "connected";
   }
+  // Take the provider's addresses out of its offer. Without one, this
+  // browser gathers and answers as usual but has nowhere to connect to.
+  function withhold(sdp) {
+    const held = [];
+    let sdpMLineIndex = -1;
+    const opening = sdp.split(/(?<=\n)/).filter(line => {
+      if (line.startsWith("m=")) sdpMLineIndex++;
+      if (!line.startsWith("a=candidate:")) return true;
+      held.push({ candidate: line.trim().slice(2), sdpMLineIndex });
+      return false;
+    }).join("");
+    return { opening, held };
+  }
   async function receive(batch) {
     const start = batch * BATCH, slots = wanted.slice(start, start + BATCH);
     // Gather locally while the broker requests the remote tracks. The
@@ -205,10 +218,15 @@ export async function fixtureMedia(lease, meter, slot, { publish, listen, reserv
       receivers.set(entry.slot, entry);
     }
     listenFor(pc, transceiver => byMid.get(transceiver.mid));
-    await pc.setRemoteDescription({ type: "offer", sdp: offer.sdp });
+    const { opening, held } = withhold(offer.sdp);
+    await pc.setRemoteDescription({ type: "offer", sdp: opening });
     if (!live()) throw new Error();
     const sdp = await local(pc, await pc.createAnswer());
     if (await broker.accept({ ...key, batch, type: "answer", sdp }) !== true || !live()) throw new Error();
+    // Chrome waits twice as long after every handshake try that gets no
+    // reply. Only now does the provider know whom to reply to.
+    await Promise.all(held.map(candidate => pc.addIceCandidate(candidate)));
+    if (!live()) throw new Error();
   }
   // An accepted SDP answer can precede inbound RTP. Keep the same
   // startup and lease deadlines while Chrome populates the counters.

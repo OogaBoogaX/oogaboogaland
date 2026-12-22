@@ -779,7 +779,7 @@ Pass `--two-homes` or `--two-owners` after the checkout path and before optional
 
 Chrome may count inbound RTP while delivering zero decoded samples. The private receiver keeps one muted media element per peer batch to drive the decoder, releases it on close and still requires each track's expected tone. No microphone, audible output or recording is used.
 
-The private broker advertises a publisher only after the browser reports a connected transport. A lease expiring during the handshake closes the peer. Each continuous receiver starts gathering one set of local candidates while the broker requests the remote tracks. Neither step extends the startup window.
+The private broker advertises a publisher only after the browser reports a connected transport. A lease expiring during the handshake closes the peer. Each continuous receiver starts gathering one set of local candidates while the broker requests the remote tracks. A receiver holds back the provider's addresses until the provider has accepted its answer, so a handshake never starts before it can be answered. No step extends the startup window.
 
 For Phase B, accepting the SDP answer starts a check for inbound payload on every requested track. The first lease renewal can finish while that check is pending. After renewal, the private operator calls `prime` once, requires every browser to confirm and allows a full 1,600 ms of tone before the first sample. The five-second observation window still applies. Every sample reads fresh counters and fails immediately on a missing row.
 
