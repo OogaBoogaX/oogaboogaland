@@ -2,12 +2,11 @@
 // page and user gesture without opening a provider session or a microphone.
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
-import { runMachine } from "./campaign-browser.mjs";
-import { launch } from "../test/browser.mjs";
+import { browsersReady, prepareBrowsers, runMachine } from "./campaign-browser.mjs";
 
 const controller = new AbortController();
 const stages = [];
-let page, attached = false, connected = false, exited = false, reported = false;
+let attached = false, connected = false, exited = false, reported = false;
 const run = "0".repeat(32);
 const local = { run, machine: 0,
   progress(slot, stage) { stages.push([slot, stage]); },
@@ -21,37 +20,48 @@ const local = { run, machine: 0,
   },
   async closed() { reported = exited; return { accepted: true }; }
 };
-const host = runMachine(local, 1, controller.signal, async options => {
-  page = await launch(options);
-  const { close, evaluate } = page;
-  page.evaluate = async expression => {
-    const result = await evaluate(expression);
-    // Regression: displacing Join after readiness used to lose the gesture.
-    if (result && expression.includes("button") && !attached) {
-      await evaluate('document.body.prepend("Private voice fixture ")');
-      assert.ok(await evaluate('document.querySelector("button").getBoundingClientRect().left > 20'));
-      await evaluate('document.querySelector("button").click()');
-      assert.equal(await evaluate('document.querySelector("button").disabled'), false);
-    }
-    if (result && expression === 'document.title === "Attached"') attached = true;
-    return result;
-  };
-  page.close = async force => { await close(force); exited = true; };
-  return page;
-});
+const [page] = await prepareBrowsers(1), blank = await browsersReady([page]);
+const { close, evaluate, send } = page;
+// Regression: Chrome discards a key while it holds back the first paint. Hide
+// the paint record for three looks. No key may leave before the page shows it.
+await send("Page.addScriptToEvaluateOnNewDocument", { source: `{
+  const read = performance.getEntriesByType.bind(performance);
+  let looks = 3;
+  performance.getEntriesByType = type => looks-- > 0 ? [] : read(type);
+  globalThis.paintShown = () => looks < 0;
+}` });
+page.send = async (method, ...rest) => {
+  if (method === "Input.dispatchKeyEvent") assert.ok(await evaluate("paintShown()"), "A key left before the first paint");
+  return send(method, ...rest);
+};
+page.evaluate = async expression => {
+  const result = await evaluate(expression);
+  // Regression: displacing Join after readiness used to lose the gesture.
+  if (result && expression.includes("button") && !attached) {
+    await evaluate('document.body.prepend("Private voice fixture ")');
+    assert.ok(await evaluate('document.querySelector("button").getBoundingClientRect().left > 20'));
+    await evaluate('document.querySelector("button").click()');
+    assert.equal(await evaluate('document.querySelector("button").disabled'), false);
+  }
+  if (result && expression === 'document.title === "Attached"') attached = true;
+  return result;
+};
+page.close = async force => { await close(force); exited = true; };
+const host = runMachine(local, [page], controller.signal);
 const deadline = Date.now() + 15000;
 try {
   while (!connected && Date.now() < deadline) {
     await new Promise(resolve => setTimeout(resolve, 50));
     if (attached) connected = await page.evaluate('document.title === "Attached" && navigator.userActivation.hasBeenActive');
   }
-  assert.ok(connected);
+  assert.ok(blank && connected);
+  assert.equal(await browsersReady([page]), false, "A used browser passed for a fresh one");
   assert.deepEqual(page.logs, []);
 } finally {
   controller.abort();
   await host;
 }
 assert.ok(reported);
-assert.deepEqual(stages, [[null, "claim"], [0, "launch"], [0, "navigate"], [0, "button"],
+assert.deepEqual(stages, [[null, "claim"], [0, "navigate"], [0, "button"],
   [0, "gesture"], [0, "tunnel"], [0, "attached"]]);
 process.stdout.write("Passed private browser attachment, activation and confirmed exit on loopback.\n");

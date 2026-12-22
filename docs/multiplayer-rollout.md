@@ -77,7 +77,8 @@ Run these checks from a combined tree. The production rehearsal uses
 temporary local bindings, synthetic sessions and disabled outbound traffic.
 
 ```sh
-node --test scripts/multiplayer-release.test.mjs scripts/multiplayer-rollout.test.mjs
+node --test scripts/multiplayer-release.test.mjs scripts/multiplayer-rollout.test.mjs \
+  scripts/campaign-browser.test.mjs
 node scripts/partition-journey.mjs --production-profile
 node scripts/partition-journey.mjs --production-profile 200
 MULTIPLAYER_PROFILE='{"mode":"partitioned","owners":48}' node scripts/multiplayer-release.mjs staging island
@@ -586,8 +587,12 @@ node scripts/campaign-browser.mjs "$PRIVATE_ORIGIN" "$RUN" "$MACHINE" "$MAX_PAGE
 Set the local browser ceiling to the approved allocation. Machine `m` of
 `n` owns slots from `floor(m * 200 / n)` up to, excluding,
 `floor((m + 1) * 200 / n)`. Each slot gets a fresh browser, a user gesture
-and one loopback connection. The private page focuses Join when ready.
-One native Space press must produce a trusted activation. Machine clients
+and one loopback connection. A machine starts all its browsers before its
+claim and none after it. macOS can hold a program's start while it scans the
+application, which took 11.0 s when it ended a case on 20 December 2026. The
+driver allows a start ten seconds.
+The private page focuses Join when ready. Once the page records its first
+paint, one native Space press must produce a trusted activation. Machine clients
 can record the synthetic slot and fixed setup stages with `progress(slot, stage)`.
 Keep browser errors, local URLs and credentials out of that record.
 Microphone and camera access are disabled.
@@ -733,9 +738,12 @@ returns the digest from `reviewDigest(spec, profile, ledgerFile)` and
 their identity. Authenticate that record independently. A digest only
 binds the inputs and cannot authenticate a reviewer.
 
-Only after approval, provision the dedicated pair and operator digest,
-add the separate operator key to the connection, and pass
-`liveHost(link, profile, review, warn)` to `runCase`. The host samples
+After approval, open one browser per receiver with `prepareBrowsers`. If one
+does not start, nothing has been granted or reserved. Only then provision the
+dedicated pair and operator digest, add the separate operator key to the
+connection, and pass `liveHost(link, profile, review, warn, browsers)` to
+`runCase`. It reserves nothing until every browser answers and is unused.
+Close them all in an outer `finally`. The host samples
 both guards, placement, browser inventory, received RTP bytes, generator
 frames and upgrades and operator requests. These cumulative counters are
 lower bounds. The prepaid meter retains the entire unused reserve and

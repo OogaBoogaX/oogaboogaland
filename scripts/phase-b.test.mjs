@@ -447,7 +447,9 @@ test("rule: live observations require paired guards, a reviewed ledger and measu
     media: { plan: { run: media, players: 4, machines: 2, startBefore: now + 10000 }, config: { media: { scenario: "phase-b" } } }, tree: "e".repeat(40), operator: "fixture",
     evidence: { isolated: true, shadowWriteBindings: 0, priorReceipt: "offline", reviewedReserve: "test" } };
   const review = { reviewer: "fixture2", digest: reviewDigest(spec, profile, new URL(import.meta.url)) };
-  const host = liveHost(link, profile, review, () => {});
+  const browser = url => ({ send: async () => ({ result: { result: { value: url } } }) });
+  const browsers = Array.from({ length: 4 }, () => browser("about:blank"));
+  const host = liveHost(link, profile, review, () => {}, browsers);
   await assert.rejects(host.verify(spec, new URL("./phase-live.mjs", import.meta.url)), /Unreviewed/);
   let alarm = 42, idle = true, wrong = false;
   for (const [peer, lane] of [[link.p, profile.protocol], [link.m, profile.media]]) {
@@ -468,6 +470,14 @@ test("rule: live observations require paired guards, a reviewed ledger and measu
   wrong = true;
   await assert.rejects(verify(), /Wrong deployed/);
   wrong = false;
+  // Nothing is reserved until every receiver has a running, unused browser.
+  const last = browsers.pop();
+  await assert.rejects(verify(), /Unprepared browsers/);
+  for (const bad of [browsers[0], browser("http://127.0.0.1:1024/used/"), { send: async () => { throw new Error("Chrome is gone"); } }]) {
+    browsers[3] = bad;
+    await assert.rejects(verify(), /Unprepared browsers/);
+  }
+  browsers[3] = last;
   await verify();
   await host.media.browser.step(media, "begin");
   assert.equal((await host.media.browser.step(media, "prime")).result, true);

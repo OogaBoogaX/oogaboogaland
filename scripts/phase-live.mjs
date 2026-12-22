@@ -3,7 +3,7 @@
 import { readFileSync } from "node:fs";
 import { createHash, randomUUID } from "node:crypto";
 import { setTimeout as wait } from "node:timers/promises";
-import { localMachineClient, runMachine } from "./campaign-browser.mjs";
+import { browsersReady, localMachineClient, runMachine } from "./campaign-browser.mjs";
 
 const valid = x => Number.isSafeInteger(x) && x >= 0;
 const gaugeKeys = ["since", "confirm", "confirmSlow", "confirmLast", "confirmAt", "confirmPending", "gap", "gapSlow", "gapLast", "gapAt",
@@ -184,19 +184,21 @@ export function connect({ port, protocol, media, reader, operator, machines }) {
 
 // Keep per-slot attachment local to the managed hosts. The independent
 // CampaignHosts object owns the final process-exit receipt.
-export function fleet(link) {
+export function fleet(link, browsers) {
   const abort = new AbortController();
   let started = false, ready = 0, failure = false;
   const tasks = [];
   return {
     async attach(run, size) {
-      check(!started && run === link.media && size >= link.clients.length && size <= 16, "Wrong fleet");
+      const count = link.clients.length;
+      check(!started && run === link.media && size >= count && size <= 16 && browsers.length === size, "Wrong fleet");
       started = true;
-      for (const client of link.clients) {
+      link.clients.forEach((client, i) => {
         const local = { ...client, attached() { ready++; } };
-        tasks.push(runMachine(local, Math.ceil(size / link.clients.length), abort.signal)
+        const own = browsers.slice(Math.floor(i * size / count), Math.floor((i + 1) * size / count));
+        tasks.push(runMachine(local, own, abort.signal)
           .catch(() => { failure = true; abort.abort(); }));
-      }
+      });
       const deadline = Date.now() + 28000;
       while (ready < size && !abort.signal.aborted && Date.now() < deadline) await wait(50);
       return ready === size && !abort.signal.aborted;
@@ -204,6 +206,7 @@ export function fleet(link) {
     async close() {
       abort.abort();
       await Promise.all(tasks);
+      await Promise.all(browsers.map(page => page.close(true)));
       check(!failure, "Unconfirmed browser shutdown");
     },
     failed: () => failure
@@ -344,10 +347,11 @@ function current(snapshot, run, start, end, side) {
 
 // The observed columns are cumulative lower bounds. All unobserved usage,
 // including provider overhead, stays charged to the reviewed reservation.
-export function liveHost(link, input, review, warn) {
+// The operator prepares one browser per receiver before the grants.
+export function liveHost(link, input, review, warn, browsers) {
   const profile = structuredClone(input);
   const { protocol, media, budget, evidence } = profile;
-  const devices = fleet(link);
+  const devices = fleet(link, browsers);
   let spec, bytes = 0, streaming = false, started = null, moved = -1;
   const browser = { async step(run, action, config) {
     const reply = await link.m.browser.step(run, action, config);
@@ -384,6 +388,7 @@ export function liveHost(link, input, review, warn) {
       const seat = await link.probe();
       check(seat.controlKey && seat.authenticatedMachines === media.plan.machines, "Unarmed pair");
       await awaitAdmission(link, profile);
+      check(browsers.length === target.receivers && await browsersReady(browsers), "Unprepared browsers");
       check(review.digest === reviewDigest(target, profile, file), "Ledger changed during preflight");
       spec = target;
     },

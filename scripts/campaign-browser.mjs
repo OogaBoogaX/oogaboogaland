@@ -76,8 +76,39 @@ function transport(origin, run, machine, token, connect) {
     } };
 }
 
-export async function runMachine(client, maxPages, signal, openBrowser = launch) {
-  if (!Number.isInteger(maxPages) || maxPages < 1 || maxPages > 200 || signal.aborted)
+// Start every browser before a case is reserved, granted or launched. macOS
+// can hold a program's start while it scans the application, for longer than
+// the driver allows, and there is no page yet to report it.
+export async function prepareBrowsers(count, openBrowser = launch, signal) {
+  if (!Number.isInteger(count) || count < 1 || count > 200) throw new Error("Invalid local browser ceiling");
+  const browsers = [];
+  try {
+    while (browsers.length < count) {
+      signal?.throwIfAborted();
+      browsers.push(await openBrowser({ w: 400, h: 300, perf: true }));
+    }
+    return browsers;
+  } catch (error) {
+    await Promise.all(browsers.map(page => page.close(true)));
+    throw error;
+  }
+}
+
+// A prepared browser that has gone, has opened a page before or is listed
+// twice cannot stand in for a fresh one.
+export async function browsersReady(browsers) {
+  if (new Set(browsers).size !== browsers.length) return false;
+  try {
+    const replies = await Promise.all(browsers.map(page =>
+      page.send("Runtime.evaluate", { expression: "location.href", returnByValue: true }, 2000)));
+    return replies.every(reply => reply.result?.result?.value === "about:blank");
+  } catch { return false; }
+}
+
+// The machine owns every browser handed to it, one per slot, from the claim
+// to the receipt. It starts none of its own.
+export async function runMachine(client, browsers, signal) {
+  if (!browsers.length || browsers.length > 200 || signal.aborted)
     throw new Error("Invalid local browser ceiling");
   const files = new Map([["", markup], ["start.js", start]]);
   for (const file of ["browser-wire.js", "media.js", "syllables.js", "matrix.js"])
@@ -86,7 +117,7 @@ export async function runMachine(client, maxPages, signal, openBrowser = launch)
   // local URLs, profile paths and the one-use nonce.
   const progress = (slot, stage) => client.progress?.(slot, stage);
   progress(null, "claim");
-  const claim = await client.claim(), pages = [], slots = new Map(), pipes = new Set();
+  const claim = await client.claim(), slots = new Map(), pipes = new Set();
   let base, expired, poll, stopped = false, end, pending = null;
   const done = new Promise(resolve => { end = resolve; });
   const server = createServer((req, res) => {
@@ -105,7 +136,7 @@ export async function runMachine(client, maxPages, signal, openBrowser = launch)
     clearTimeout(expired);
     clearTimeout(poll);
     for (const pipe of pipes) pipe.destroy();
-    for (const page of pages) void page.close(true);
+    for (const page of browsers) void page.close(true);
     end();
   }
   function lost(slot, stage) {
@@ -142,19 +173,15 @@ export async function runMachine(client, maxPages, signal, openBrowser = launch)
   try {
     if (signal.aborted || claim.run !== client.run || claim.machine !== client.machine ||
         !Number.isInteger(claim.first) || claim.first < 0 || !Number.isInteger(claim.end) ||
-        claim.end > 200 || claim.first >= claim.end || claim.end - claim.first > maxPages ||
+        claim.end > 200 || claim.first >= claim.end || claim.end - claim.first > browsers.length ||
         !Number.isSafeInteger(claim.deadline)) throw new Error("Invalid browser assignment");
     arm(claim.until);
     await new Promise((resolve, reject) => server.once("error", reject).listen(0, "127.0.0.1", resolve));
     base = "127.0.0.1:" + server.address().port;
     for (let slot = claim.first; slot < claim.end && !stopped; slot++) {
       pending = slot;
-      const nonce = randomBytes(24).toString("hex");
+      const nonce = randomBytes(24).toString("hex"), page = browsers[slot - claim.first];
       slots.set(nonce, slot);
-      progress(slot, "launch");
-      const page = await openBrowser({ w: 400, h: 300, perf: true });
-      pages.push(page);
-      if (stopped) break;
       progress(slot, "navigate");
       await page.open("http://" + base + "/" + nonce + "/");
       const ready = async expression => {
@@ -165,8 +192,11 @@ export async function runMachine(client, maxPages, signal, openBrowser = launch)
         }
         throw new Error("Browser unavailable");
       };
+      // Chrome discards a key or click while it still holds back the first
+      // paint, and the sender is not told. Wait for the page's own record.
       progress(slot, "button");
-      await ready('document.activeElement?.matches("button:enabled") === true');
+      await ready('document.activeElement?.matches("button:enabled") === true && ' +
+        'performance.getEntriesByType("paint").length > 0');
       // One native Space press on the focused Join button. A pointer aimed
       // at a fixed pixel can miss while a fresh page is laying out.
       progress(slot, "gesture");
@@ -190,7 +220,7 @@ export async function runMachine(client, maxPages, signal, openBrowser = launch)
     server.closeAllConnections();
     // close(true) waits for process exit. Never return a zero receipt when
     // exit is uncertain, including a hung machine or interrupted launcher.
-    await Promise.all(pages.map(page => page.close(true)));
+    await Promise.all(browsers.map(page => page.close(true)));
     const deadline = Date.now() + 5000;
     let accepted = false;
     do {
@@ -206,8 +236,10 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   const token = process.env.CROWD_MACHINE_TOKEN;
   delete process.env.CROWD_MACHINE_TOKEN;
   if (extra.length || !/^(0|[1-9]\d?|1\d\d)$/.test(machine)) throw new Error("Expected origin, run, machine and ceiling");
-  const controller = new AbortController();
+  const client = machineClient(origin, run, +machine, token), controller = new AbortController();
   process.once("SIGINT", () => controller.abort());
   process.once("SIGTERM", () => controller.abort());
-  await runMachine(machineClient(origin, run, +machine, token), +ceiling, controller.signal);
+  const browsers = await prepareBrowsers(+ceiling, launch, controller.signal);
+  try { await runMachine(client, browsers, controller.signal); }
+  finally { await Promise.all(browsers.map(page => page.close(true))); }
 }
