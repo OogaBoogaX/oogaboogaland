@@ -26,6 +26,7 @@ export async function fixtureMedia(lease, meter, slot, { publish, listen, reserv
   let deadline = Math.min(until, meter.deadline ?? until);
   const key = { run, machine, serial, slot, ...(matrix ? { until } : {}) }, wanted = listen.slice(), receivers = new Map();
   const peers = [], sinks = [];
+  const byTrack = new Map();
   let audio, source, gain, output, track, phrase, sent = false, stopped = false, cancel;
   let rotation, prepared = false;
   const ended = new Promise(resolve => { cancel = resolve; });
@@ -56,6 +57,7 @@ export async function fixtureMedia(lease, meter, slot, { publish, listen, reserv
       entry.analyser?.disconnect();
     }
     receivers.clear();
+    byTrack.clear();
     if (audio) audio.close().catch(() => {});
     // Include the serial. Closing a delayed response may never touch a
     // subsequent lease. The independent cleanup check verifies remote loss.
@@ -98,10 +100,18 @@ export async function fixtureMedia(lease, meter, slot, { publish, listen, reserv
     return { expected: wanted.length, received, matching, publishing: !!track?.enabled };
   }
 
-  const rtpBytes = () => readRtp(false);
+  // Classify only an already failed Phase B sample. The other track may
+  // still have fresh packets. Never send track IDs or timestamps to the host.
+  const rtpBytes = (row, speaking) => {
+    if (!continuous || row?.missing !== 1 || row.expected !== 1) return readRtp(false);
+    const expected = receivers.get(speaking[0]), track = expected?.track;
+    row.missingKind = track?.readyState !== "live" || track.muted ? "track" :
+      audio.state && audio.state !== "running" ? "context" : "unknown";
+    return readRtp(false, row, expected);
+  };
   // Only admission can wait for a first packet. A missing row at sample
   // time still fails immediately, and malformed counters always fail.
-  async function readRtp(starting) {
+  async function readRtp(starting, sample, expectedTrack) {
     if (!live()) return null;
     let bytes = 0, tracks = 0, empty = false;
     for (const peer of peers) {
@@ -112,6 +122,21 @@ export async function fixtureMedia(lease, meter, slot, { publish, listen, reserv
         if (!Number.isSafeInteger(row.bytesReceived) || row.bytesReceived < 0 ||
             !Number.isSafeInteger(row.headerBytesReceived) || row.headerBytesReceived < 0) return null;
         if (!row.bytesReceived) empty = true;
+        // A delayed sample command can arrive with the first fresh packet
+        // after an outage. Compare concealment with the prior observation
+        // on this track alone, including observations during quiet periods.
+        const entry = !starting && byTrack.get(row.trackIdentifier);
+        const previous = entry && entry.concealed;
+        if (entry) entry.concealed = Number.isSafeInteger(row.concealedSamples) && row.concealedSamples >= 0 ?
+          row.concealedSamples : undefined;
+        if (entry && entry === expectedTrack && sample.missingKind === "unknown" &&
+            Number.isFinite(row.timestamp) && Number.isFinite(row.lastPacketReceivedTimestamp) &&
+            row.timestamp >= row.lastPacketReceivedTimestamp) {
+          // One analyser span separates a recent packet from a gap.
+          // No category can turn silence into an accepted signal.
+          sample.missingKind = row.timestamp - row.lastPacketReceivedTimestamp >= fftSize * 1000 / audio.sampleRate ?
+            "gap" : entry.concealed - previous >= fftSize ? "late" : "recent";
+        }
         bytes += row.bytesReceived + row.headerBytesReceived;
         tracks++;
       }
@@ -139,6 +164,7 @@ export async function fixtureMedia(lease, meter, slot, { publish, listen, reserv
         return;
       }
       entry.track = event.track;
+      if (continuous) byTrack.set(entry.track.id, entry);
       const stream = new MediaStream([event.track]);
       // Chrome can count packets without decoding any samples until a
       // media element pulls the peer's audio. One silent sink per batch,

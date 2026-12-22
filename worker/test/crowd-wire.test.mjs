@@ -40,6 +40,7 @@ test("contract: private browser bridge meters renewals locally and rejects an un
   assert.ok(await call.speak(true));
   assert.equal(await call.rtpBytes(), 512);
   assert.deepEqual(await call.sample([]), { expected: 0 });
+  assert.deepEqual(await call.observe([1]), [{ expected: 1 }, 512]);
   assert.equal(await call.prepare(), true);
   old.abort();
   now += 6000;

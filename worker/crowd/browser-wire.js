@@ -82,6 +82,7 @@ export function browserLink(ws, lost) {
       return { close: stop, subscribe: defer => call("subscribe", defer === true), prime: () => call("prime"),
         speak: on => call("speak", on),
         sample: expected => call("sample", expected), rtpBytes: () => call("rtpBytes"),
+        observe: expected => call("observe", expected),
         async prepare() {
           if (await call("prepare") !== true || signal.aborted) return false;
           signal.removeEventListener("abort", stop);
@@ -129,6 +130,11 @@ export function browserAgent(ws, factory = fixtureMedia) {
     subscribe: defer => handle.subscribe(defer),
     prime: () => handle.prime(),
     sample: expected => handle.sample(expected),
+    async observe(expected) {
+      const row = handle.sample(expected);
+      const bytes = await handle.rtpBytes(row, expected);
+      return [row, bytes];
+    },
     speak: on => handle.speak(on),
     rtpBytes: () => handle.rtpBytes(),
     prepare: () => handle.prepare(),

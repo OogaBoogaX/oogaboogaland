@@ -1892,7 +1892,7 @@ function fakeMedia(t, h) {
   let peers = 0;
   const tones = [];
   const node = () => ({ connect(n) { return n; }, disconnect() {} });
-  const track = slot => ({ kind: "audio", slot, readyState: "live", stop() { this.readyState = "ended"; },
+  const track = slot => ({ kind: "audio", id: "track-" + slot, slot, readyState: "live", stop() { this.readyState = "ended"; },
     get muted() { return muted.has(slot); } });
   const browser = {
     Audio: class {
@@ -2079,7 +2079,7 @@ test("regression: continuous receivers require payload on every inbound track be
   await h.redeem(h.lease, slots);
   t.mock.timers.enable({ apis: ["setTimeout"] });
   h.provider.renew = assert.fail;
-  const budget = watchLease(h.lease), { peers, speaking, shifts } = fakeMedia(t, h);
+  const budget = watchLease(h.lease), { peers, speaking, shifts, muted } = fakeMedia(t, h);
   t.after(() => budget.cancel());
   let peersAtPull;
   const calls = await Promise.all(slots.map(n => {
@@ -2096,6 +2096,12 @@ test("regression: continuous receivers require payload on every inbound track be
       if (mode === "short") rows.pop();
       if (mode === "empty") rows[0].bytesReceived = 0;
       if (mode === "extra") rows.push(rows[0]);
+      if (mode === "gap" || mode === "recent" || mode === "late") {
+        Object.assign(rows[0], { trackIdentifier: "track-1", timestamp: 1000, lastPacketReceivedTimestamp: 997,
+          concealedSamples: mode === "gap" ? 0 : 30000 });
+        Object.assign(rows[1], { trackIdentifier: "track-0", timestamp: 1000, lastPacketReceivedTimestamp: mode === "gap" ? 423 : 996,
+          concealedSamples: mode === "gap" ? 50000 : mode === "recent" ? 58191 : 66383 });
+      }
     }
     return rows;
   });
@@ -2125,6 +2131,16 @@ test("regression: continuous receivers require payload on every inbound track be
   }
   speaking.clear();
   shifts.clear();
+  // A second active transport obscured a gap on the expected track.
+  for (const kind of ["gap", "recent", "late", "track", "unknown"]) {
+    mode = kind;
+    if (kind === "track") muted.add(0);
+    const row = calls[2].sample([0]);
+    assert.equal(await calls[2].rtpBytes(row, [0]), 200);
+    assert.equal(row.missing, 1);
+    assert.equal(row.missingKind, kind);
+    muted.clear();
+  }
   mode = "short";
   assert.equal(await calls[2].rtpBytes(), null, "no waiting or cached counters during sampling");
   mode = "extra";
