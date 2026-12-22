@@ -1284,6 +1284,7 @@ test("contract: leased synthetic WebRTC uses no microphone, charges before negot
     close: key => releases.push(key) };
   const request = { publish: true, listen: [1], reserve, broker };
   for (const fields of [{ broker: { ...broker, environment: "production" } }, { listen: [0] },
+    { pilot: true }, { pilot: "false" },
     { reserve: want, listen: [200] }, { reserve: { ...reserve, micros: 999999 } }])
     assert.equal(await fixtureMedia(first, meter, 0, { ...request, ...fields }), null);
   assert.equal(peers, 0);
@@ -1888,7 +1889,7 @@ async function voiceHost(t, scenario = "all", publishers = 200, continuous = fal
 }
 
 function fakeMedia(t, h) {
-  const speaking = new Set(), wrong = new Set(), muted = new Set(), shifts = new Map();
+  const speaking = new Set(), wrong = new Set(), muted = new Set(), shifts = new Map(), receivers = [];
   let peers = 0;
   const tones = [];
   const node = () => ({ connect(n) { return n; }, disconnect() {} });
@@ -1927,8 +1928,11 @@ function fakeMedia(t, h) {
       async setLocalDescription(d) { this.localDescription = d; }
       async setRemoteDescription(d) {
         assert.doesNotMatch(JSON.stringify(d), /private-/);
-        if (d.type === "offer") for (const { slot, mid } of h.offers.get(d.sdp))
-          this.ontrack({ transceiver: { mid }, track: track(slot) });
+        if (d.type === "offer") for (const { slot, mid } of h.offers.get(d.sdp)) {
+          const receiver = { jitterBufferTarget: null };
+          receivers.push(receiver);
+          this.ontrack({ transceiver: { mid }, track: track(slot), receiver });
+        }
         this.tracks = d.type === "offer" ? h.offers.get(d.sdp).length : 0;
       }
       async getStats() {
@@ -1943,7 +1947,7 @@ function fakeMedia(t, h) {
     globalThis[key] = stub;
     t.after(() => { if (prior) Object.defineProperty(globalThis, key, prior); else delete globalThis[key]; });
   }
-  return { speaking, wrong, muted, shifts, peers: () => peers };
+  return { speaking, wrong, muted, shifts, receivers, peers: () => peers };
 }
 
 test("contract: two concurrent 199-source listeners detect suppression, recovery and wrong tones across seven peers each", async t => {
@@ -1952,13 +1956,14 @@ test("contract: two concurrent 199-source listeners detect suppression, recovery
   await h.redeem(h.lease, ids);
   const meter = watchLease(h.lease);
   t.after(() => meter.cancel());
-  const { speaking, wrong, muted, shifts, peers } = fakeMedia(t, h);
+  const { speaking, wrong, muted, shifts, peers, receivers } = fakeMedia(t, h);
   const calls = await Promise.all(ids.map(n => fixtureMedia(h.lease, meter, n,
     { ...h.options(n), broker: h.broker.bind(h.lease, n) })));
   assert.ok(calls.every(Boolean));
   assert.deepEqual(await Promise.all([calls[0].subscribe(), calls[199].subscribe()]), [true, true]);
   assert.equal(await calls[0].subscribe(), false);
   assert.equal(peers(), 214);
+  assert.ok(receivers.length === 398 && receivers.every(r => r.jitterBufferTarget === null));
   assert.equal(await calls[0].rtpBytes(), 19900);
   assert.equal(await calls[100].rtpBytes(), null);
   assert.equal(h.counts.answers, 14);
@@ -2045,13 +2050,14 @@ test("regression: a listener gets the provider's address only once the provider 
   });
   pc.addIceCandidate = async candidate => { added.push(candidate); };
   const host = "candidate:1 1 udp 2130706431 192.0.2.1 1473 typ host", next = host.replace("192.0.2.1", "2001:db8::1");
-  const section = line => "m=audio 9 UDP/TLS/RTP/SAVPF 111\r\n" + line + "a=mid:x\r\n";
+  const section = (mid, line) => "m=audio 9 UDP/TLS/RTP/SAVPF 111\r\n" + line +
+    "a=mid:" + mid + "\r\na=ssrc:" + (mid + 1) + " cname:test\r\n";
   const asked = Promise.withResolvers(), reply = Promise.withResolvers();
   const calls = await Promise.all(slots.map(n => {
     const broker = h.broker.bind(h.lease, n), { pull, accept } = broker;
     if (n > 1) broker.pull = async q => {
       const offer = await pull(q);
-      return { ...offer, sdp: offer.sdp + "\r\n" + section("a=" + host + "\r\na=" + next + "\r\n") + section("a=" + host + "\r\n") };
+      return { ...offer, sdp: offer.sdp + "\r\n" + section(0, "a=" + host + "\r\na=" + next + "\r\n") + section(1, "a=" + host + "\r\n") };
     };
     if (n === 2) broker.accept = q => { asked.resolve(); return reply.promise.then(() => accept(q)); };
     if (n === 3) broker.accept = () => false;
@@ -2062,15 +2068,68 @@ test("regression: a listener gets the provider's address only once the provider 
   const joining = calls[2].subscribe(true);
   await asked.promise;
   await new Promise(resolve => setImmediate(resolve));
-  assert.equal(applied[0].split("\r\n").slice(2).join("\r\n"), section("") + section(""), "only the addresses are held back");
+  assert.equal(applied[0].split("\r\n").slice(2).join("\r\n"), section(0, "") + section(1, ""), "only the addresses are held back");
   assert.deepEqual(added, [], "no handshake while the provider cannot answer it");
   reply.resolve();
   assert.equal(await joining, true);
+  assert.equal(await calls[2].prime(), true);
   const all = [[host, 0], [next, 0], [host, 1]].map(([candidate, sdpMLineIndex]) => ({ candidate, sdpMLineIndex }));
   assert.deepEqual(added, all);
   const open = peers();
   assert.equal(await calls[3].subscribe(true), false);
   assert.deepEqual([added, peers()], [all, open], "a refused answer connects nothing");
+});
+
+test("regression: an offer without an audio SSRC gets its buffer locally from the first payload", async t => {
+  const { fixtureMedia } = await import("../crowd/media.js");
+  const offers = new Map(), { peers } = fakeMedia(t, { offers });
+  const proto = RTCPeerConnection.prototype, apply = proto.setRemoteDescription, stats = proto.getStats;
+  const answer = proto.setLocalDescription, tone = ssrc => "a=ssrc:" + ssrc + " cname:tone\r\n";
+  const head = "v=0\r\nm=audio 9 RTP/AVP 111\r\na=mid:A\r\n", first = "a=ssrc:101 cname:source\r\n";
+  const second = "m=audio 9 RTP/AVP 111\r\na=mid:B\r\n", last = "a=ssrc:202 cname:second\r\n";
+  let input, local, reads, replies, mode;
+  t.mock.method(proto, "setRemoteDescription", function (d) {
+    if (this.tracks) { local.push(d.sdp); return; }
+    return apply.call(this, d);
+  });
+  t.mock.method(proto, "setLocalDescription", function (d) {
+    if (local.length) local.push("answered");
+    return answer.call(this, d);
+  });
+  t.mock.method(proto, "getStats", async function () {
+    reads++;
+    const rows = await stats.call(this);
+    for (const row of rows) Object.assign(row, { concealedSamples: 0, packetsLost: 0,
+      jitterBufferDelay: 1, jitterBufferEmittedCount: 1000 });
+    Object.assign(rows[0], { mid: "B", ssrc: 202, trackIdentifier: "track-1" });
+    Object.assign(rows[1], { mid: "A", ssrc: 101, trackIdentifier: "track-0", ...mode });
+    return rows;
+  });
+  for (const [a, b, bad, pilot = true] of [[first, ""], ["", ""], ["", "", undefined, false], [first, last],
+    [first, "", { mid: "B" }], [first, "", { ssrc: 202 }], [first, "", { ssrc: -1 }], [first, "", { ssrc: 2 ** 32 }],
+    [first, "", { trackIdentifier: "track-1" }]]) {
+    const named = pilot && !bad && !(a && b);
+    mode = bad;
+    input = head + a + second + b;
+    offers.set(input, [{ mid: "A", slot: 0 }, { mid: "B", slot: 1 }]);
+    local = [];
+    reads = replies = 0;
+    const meter = { signal: new AbortController().signal, take: () => true };
+    const broker = { environment: "crowd-staging", protocol: "isolated-sfu-v1", begin: () => true, close() {},
+      pull: q => ({ ...q, sdp: input, mids: ["A", "B"] }), accept() { replies++; return true; } };
+    const call = await fixtureMedia({ run: "f".repeat(32), serial: 1, machine: 0, until: Date.now() + 10000 },
+      meter, 2, { broker, publish: false, listen: [0, 1], reserve: { micros: 1 }, pilot, continuous: true });
+    assert.equal(await call.subscribe(), !bad);
+    assert.deepEqual(local, named ? [head + (a || tone(101)) + second + (b || tone(202)), "answered"] : []);
+    assert.deepEqual([reads, replies], [1, 1]);
+    if (named) {
+      assert.equal(await call.rtpBytes({ expected: 0, missing: 0 }, []), 200);
+      mode = { ssrc: 303 };
+      assert.equal(await call.rtpBytes({ expected: 0, missing: 0 }, []), null, "source changed");
+    }
+    call.close();
+    assert.equal(peers(), 0);
+  }
 });
 
 test("regression: continuous receivers require payload on every inbound track before admission", async t => {
@@ -2079,29 +2138,37 @@ test("regression: continuous receivers require payload on every inbound track be
   await h.redeem(h.lease, slots);
   t.mock.timers.enable({ apis: ["setTimeout"] });
   h.provider.renew = assert.fail;
-  const budget = watchLease(h.lease), { peers, speaking, shifts, muted } = fakeMedia(t, h);
+  const budget = watchLease(h.lease), { peers, speaking, shifts, muted, receivers } = fakeMedia(t, h);
   t.after(() => budget.cancel());
   let peersAtPull;
-  const calls = await Promise.all(slots.map(n => {
-    const broker = h.broker.bind(h.lease, n), pull = broker.pull;
+  const calls = await Promise.all(slots.map(async n => {
+    const broker = h.broker.bind(h.lease, n), pull = broker.pull, options = { ...h.options(n), continuous: true, broker };
     if (n === 2) broker.pull = key => { peersAtPull = peers(); return pull(key); };
-    return fixtureMedia(h.lease, budget, n, { ...h.options(n), continuous: true, broker });
+    assert.equal(await fixtureMedia(h.lease, budget, n, { ...options, pilot: 1 }), null);
+    return fixtureMedia(h.lease, budget, n, options);
   }));
   assert.ok(calls.every(Boolean));
   const pc = RTCPeerConnection.prototype, stats = pc.getStats;
   let mode = "short";
+  // The other track, then the expected one: its packet's age, then what Chrome has counted since the start.
+  const readings = {
+    gap: [[3, 0, 1, 90000, 100000], [577, 50000, 4, 100000, 100000]],
+    recent: [[3, 30000, 1, 190000, 200000], [4, 58191, 3, 200000, 200000]],
+    late: [[3, 30000, 13, 269000, 300000], [4, 66383, 3, 300000, 300000]],
+    overlap: [[3, 30000, 13, 369000, 400000], [-.5, 90383, 3, 400000, 400000]],
+    "overlap-quiet": [[3, 30000, 13, 469000, 500000], [-.5, 90383, 3, 400000, 400000]],
+    track: [[3, 30000, 13, 569000, 600000], [4, 90383, 3, 500000, 500000]]
+  };
   t.mock.method(pc, "getStats", async function () {
     const rows = await stats.call(this);
     if (rows.length) {
       if (mode === "short") rows.pop();
       if (mode === "empty") rows[0].bytesReceived = 0;
       if (mode === "extra") rows.push(rows[0]);
-      if (mode === "gap" || mode === "recent" || mode === "late") {
-        Object.assign(rows[0], { trackIdentifier: "track-1", timestamp: 1000, lastPacketReceivedTimestamp: 997,
-          concealedSamples: mode === "gap" ? 0 : 30000 });
-        Object.assign(rows[1], { trackIdentifier: "track-0", timestamp: 1000, lastPacketReceivedTimestamp: mode === "gap" ? 423 : 996,
-          concealedSamples: mode === "gap" ? 50000 : mode === "recent" ? 58191 : 66383 });
-      }
+      if (readings[mode]) for (const [i, [age, concealedSamples, packetsLost, jitterBufferDelay, jitterBufferEmittedCount]] of
+        readings[mode].entries()) Object.assign(rows[i], { trackIdentifier: "track-" + (1 - i), timestamp: 1000,
+          lastPacketReceivedTimestamp: 1000 - age, concealedSamples, packetsLost, jitterBufferDelay, jitterBufferEmittedCount });
+      if (mode === "duplicate") rows[1].trackIdentifier = rows[0].trackIdentifier;
     }
     return rows;
   });
@@ -2131,15 +2198,35 @@ test("regression: continuous receivers require payload on every inbound track be
   }
   speaking.clear();
   shifts.clear();
-  // A second active transport obscured a gap on the expected track.
-  for (const kind of ["gap", "recent", "late", "track", "unknown"]) {
-    mode = kind;
+  // A second active transport obscured a gap on the expected track. The three figures take the
+  // worst of both since the reading before. The first reading has only the wait of its sound.
+  for (const [input, kind, ...figures] of [["gap", "gap", 0, 0, 900], ["recent", "recent", 30000, 0, 1000],
+    ["late", "late", 8192, 12, 790], ["overlap", "late", 24000, 0, 1000], ["overlap-quiet", "unknown", 0, 0, 0],
+    ["track", "track", 0, 0, 1000]]) {
+    mode = input;
     if (kind === "track") muted.add(0);
     const row = calls[2].sample([0]);
     assert.equal(await calls[2].rtpBytes(row, [0]), 200);
     assert.equal(row.missing, 1);
     assert.equal(row.missingKind, kind);
+    assert.deepEqual([row.concealed, row.lost, row.buffered], figures);
     muted.clear();
+  }
+  // Half a second of late sound silenced a listener at a sample. Each now keeps a second in hand.
+  assert.deepEqual(receivers.map(r => r.jitterBufferTarget), [1000, 1000]);
+  // The right row count alone cannot prove that each track was measured.
+  readings.duplicate = [readings.track[0], readings.track[0]];
+  mode = "duplicate";
+  assert.equal(await calls[2].rtpBytes(calls[2].sample([]), []), null);
+  for (const k of [1, 3, 4]) {
+    readings.reset = readings.track.map(r => r.with(k, r[k] - 1));
+    mode = "reset";
+    assert.equal(await calls[2].rtpBytes(calls[2].sample([]), []), null, "counter went backwards");
+  }
+  for (const k of [1, 2, 3, 4]) {
+    readings.partial = readings.track.map(r => r.with(k, undefined));
+    mode = "partial";
+    assert.equal(await calls[2].rtpBytes(calls[2].sample([]), []), null, "a missing counter is not a zero");
   }
   mode = "short";
   assert.equal(await calls[2].rtpBytes(), null, "no waiting or cached counters during sampling");
@@ -2397,7 +2484,7 @@ test("regression: a voice step sent twice runs once, and one overtaken by a late
 test("contract: ten simulated minutes renew a 200-slot announcement in place until the independent fence refuses", async t => {
   const { fixtureDriver } = await import("../crowd/driver.js");
   const h = await voiceHost(t, "announcement", 1, true), { controller, lease } = h;
-  const { speaking, peers } = fakeMedia(t, h);
+  const { speaking, peers, receivers } = fakeMedia(t, h);
   let active = 0, peak = 0;
   const room = {
     async fetch(req) {
@@ -2433,6 +2520,7 @@ test("contract: ten simulated minutes renew a 200-slot announcement in place unt
   const calls = await Promise.all(Array.from({ length: 200 }, (_, n) =>
     driver.matrixAudio(n, { ...h.options(n), continuous: true }, h.broker)));
   assert.ok((await Promise.all(calls.map(c => c.subscribe()))).every(Boolean));
+  assert.ok(receivers.length === 199 && receivers.every(r => r.jitterBufferTarget === null));
   assert.ok(calls[0].speak(true));
   speaking.add(0);
   for (let i = 0; i <= 100; i++) {
@@ -2446,7 +2534,10 @@ test("contract: ten simulated minutes renew a 200-slot announcement in place unt
       assert.equal(peers(), 200);
       assert.equal(h.counts.opened, 200);
       assert.equal(h.counts.closed, 0);
-      assert.equal(calls[199].sample([0]).matching, 1);
+      const row = calls[199].sample([0]);
+      assert.equal(row.matching, 1);
+      assert.equal(await calls[199].rtpBytes(row, [0]), 100);
+      assert.equal(row.concealed, undefined);
       assert.equal(h.stored().slots[0].mediaCost.frames, 400);
     }
   }

@@ -143,7 +143,7 @@ async function peer(lease, budget, slot, options) {
     sample(list) {
       if (!slot) taken++;
       return { expected: list.length, matching: list.length, received: listen.length, mutedOrAbsent: 0,
-        missing: 0, wrong: 0, unexpected: 0 };
+        missing: 0, wrong: 0, unexpected: 0, concealed: 0, lost: 0, buffered: 1000 };
     },
     rtpBytes: () => slot ? 100 : 0, speak: () => true, close() { stopped++; }
   };

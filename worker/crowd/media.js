@@ -7,14 +7,19 @@ import { BATCH } from "./matrix.js";
 // bins. This keeps the one-bin allowance symmetric and leaves at least
 // one rejected bin between any two publishers.
 const fftSize = 8192, sampleRate = 48000, stepHz = sampleRate / fftSize;
+// The Phase B browsers share one network link. Ask for a second of audio
+// to cover a brief stall. The measured delay can be smaller at startup.
+const lateMs = 1000;
 function hz(slot, matrix) {
   const target = 300 + slot * 20;
   return matrix ? (Math.floor(target / stepHz) + .5) * stepHz : target;
 }
 
-export async function fixtureMedia(lease, meter, slot, { publish, listen, reserve, broker, speech = false, continuous = false }) {
+export async function fixtureMedia(lease, meter, slot, {
+  publish, listen, reserve, broker, speech = false, continuous = false, pilot = false
+}) {
   const matrix = broker?.protocol === "isolated-sfu-v1";
-  if (typeof continuous !== "boolean" || continuous && !matrix ||
+  if (typeof continuous !== "boolean" || continuous && !matrix || typeof pilot !== "boolean" || pilot && !continuous ||
       typeof speech !== "boolean" || typeof publish !== "boolean" || !Number.isInteger(slot) || !Array.isArray(listen) ||
       listen.length > (matrix ? 199 : 64) || !publish && !listen.length || new Set(listen).size !== listen.length ||
       listen.some(n => !Number.isInteger(n) || n < 0 || n >= 200 || n === slot) ||
@@ -28,7 +33,7 @@ export async function fixtureMedia(lease, meter, slot, { publish, listen, reserv
   const peers = [], sinks = [];
   const byTrack = new Map();
   let audio, source, gain, output, track, phrase, sent = false, stopped = false, cancel;
-  let rotation, prepared = false;
+  let rotation, prepared = false, unnamed;
   const ended = new Promise(resolve => { cancel = resolve; });
 
   function close() {
@@ -58,6 +63,7 @@ export async function fixtureMedia(lease, meter, slot, { publish, listen, reserv
     }
     receivers.clear();
     byTrack.clear();
+    unnamed = null;
     if (audio) audio.close().catch(() => {});
     // Include the serial. Closing a delayed response may never touch a
     // subsequent lease. The independent cleanup check verifies remote loss.
@@ -100,10 +106,13 @@ export async function fixtureMedia(lease, meter, slot, { publish, listen, reserv
     return { expected: wanted.length, received, matching, publishing: !!track?.enabled };
   }
 
-  // Classify only an already failed Phase B sample. The other track may
-  // still have fresh packets. Never send track IDs or timestamps to the host.
+  // A Phase B sample also covers the time since the one before it, on every
+  // track. Classify only an already failed one. The other track may still
+  // have fresh packets. Never send track IDs or timestamps to the host.
   const rtpBytes = (row, speaking) => {
-    if (!continuous || row?.missing !== 1 || row.expected !== 1) return readRtp(false);
+    if (!pilot || !row) return readRtp(false);
+    Object.assign(row, { concealed: 0, lost: 0, buffered: Infinity });
+    if (row.missing !== 1 || row.expected !== 1) return readRtp(false, row);
     const expected = receivers.get(speaking[0]), track = expected?.track;
     row.missingKind = track?.readyState !== "live" || track.muted ? "track" :
       audio.state && audio.state !== "running" ? "context" : "unknown";
@@ -113,10 +122,11 @@ export async function fixtureMedia(lease, meter, slot, { publish, listen, reserv
   // time still fails immediately, and malformed counters always fail.
   async function readRtp(starting, sample, expectedTrack) {
     if (!live()) return null;
-    let bytes = 0, tracks = 0, empty = false;
+    let bytes = 0, tracks = 0, empty = false, first;
     for (const peer of peers) {
       const stats = await peer.getStats();
       if (!live()) return null;
+      if (starting && peer === unnamed?.pc) first = stats;
       for (const row of stats.values()) {
         if (row.type !== "inbound-rtp" || (row.kind || row.mediaType) !== "audio") continue;
         if (!Number.isSafeInteger(row.bytesReceived) || row.bytesReceived < 0 ||
@@ -125,17 +135,34 @@ export async function fixtureMedia(lease, meter, slot, { publish, listen, reserv
         // A delayed sample command can arrive with the first fresh packet
         // after an outage. Compare concealment with the prior observation
         // on this track alone, including observations during quiet periods.
-        const entry = !starting && byTrack.get(row.trackIdentifier);
-        const previous = entry && entry.concealed;
-        if (entry) entry.concealed = Number.isSafeInteger(row.concealedSamples) && row.concealedSamples >= 0 ?
-          row.concealedSamples : undefined;
-        if (entry && entry === expectedTrack && sample.missingKind === "unknown" &&
-            Number.isFinite(row.timestamp) && Number.isFinite(row.lastPacketReceivedTimestamp) &&
-            row.timestamp >= row.lastPacketReceivedTimestamp) {
-          // One analyser span separates a recent packet from a gap.
-          // No category can turn silence into an accepted signal.
-          sample.missingKind = row.timestamp - row.lastPacketReceivedTimestamp >= fftSize * 1000 / audio.sampleRate ?
-            "gap" : entry.concealed - previous >= fftSize ? "late" : "recent";
+        const entry = sample && byTrack.get(row.trackIdentifier);
+        let concealed;
+        if (sample) {
+          const { concealedSamples, packetsLost, jitterBufferDelay, jitterBufferEmittedCount } = row;
+          if (!entry || entry.last?.sample === sample || entry.ssrc !== undefined && row.ssrc !== entry.ssrc ||
+              !Number.isSafeInteger(packetsLost) ||
+              !Number.isSafeInteger(concealedSamples) || concealedSamples < 0 ||
+              !Number.isFinite(jitterBufferDelay) || !Number.isSafeInteger(jitterBufferEmittedCount)) return null;
+          // The first reading has nothing before it but its start-up.
+          const last = entry.last || { concealedSamples, packetsLost, jitterBufferDelay: 0, jitterBufferEmittedCount: 0 };
+          const played = jitterBufferEmittedCount - last.jitterBufferEmittedCount;
+          concealed = concealedSamples - last.concealedSamples;
+          // Only lost packets can decrease when an earlier packet arrives late.
+          if (played < 0 || concealed < 0 || jitterBufferDelay < last.jitterBufferDelay) return null;
+          entry.last = { sample, concealedSamples, packetsLost, jitterBufferDelay, jitterBufferEmittedCount };
+          sample.concealed = Math.max(sample.concealed, concealed);
+          sample.lost = Math.max(sample.lost, packetsLost - last.packetsLost);
+          sample.buffered = Math.min(sample.buffered,
+            played && Math.round((jitterBufferDelay - last.jitterBufferDelay) * 1000 / played));
+        }
+        if (entry && entry === expectedTrack && sample.missingKind === "unknown") {
+          // A packet can land during getStats, just after its timestamp.
+          // Concealment is still measurable even when packet age is not.
+          const age = Number.isFinite(row.timestamp) && Number.isFinite(row.lastPacketReceivedTimestamp) ?
+            row.timestamp - row.lastPacketReceivedTimestamp : NaN;
+          if (age >= fftSize * 1000 / audio.sampleRate) sample.missingKind = "gap";
+          else if (concealed >= fftSize) sample.missingKind = "late";
+          else if (age >= 0) sample.missingKind = "recent";
         }
         bytes += row.bytesReceived + row.headerBytesReceived;
         tracks++;
@@ -143,6 +170,7 @@ export async function fixtureMedia(lease, meter, slot, { publish, listen, reserv
     }
     if (tracks > wanted.length || !Number.isSafeInteger(bytes)) return null;
     if (starting && (tracks < wanted.length || empty)) return undefined;
+    if (starting && unnamed && !await nameStreams(first)) return null;
     return tracks === wanted.length ? bytes : null;
   }
   function makePeer(receiving = false) {
@@ -164,7 +192,10 @@ export async function fixtureMedia(lease, meter, slot, { publish, listen, reserv
         return;
       }
       entry.track = event.track;
-      if (continuous) byTrack.set(entry.track.id, entry);
+      if (pilot) {
+        byTrack.set(entry.track.id, entry);
+        event.receiver.jitterBufferTarget = lateMs;
+      }
       const stream = new MediaStream([event.track]);
       // Chrome can count packets without decoding any samples until a
       // media element pulls the peer's audio. One silent sink per batch,
@@ -228,6 +259,37 @@ export async function fixtureMedia(lease, meter, slot, { publish, listen, reserv
     }).join("");
     return { opening, held };
   }
+  // Without a signalled SSRC Chrome accepts the buffer target but ignores
+  // it. Phase B has one receive peer (at most two tracks). Complete its
+  // audio sections once, using the first payload report. Both descriptions
+  // stay on this page. No second provider answer or ICE restart.
+  const missingSource = part => part.startsWith("m=audio ") && !/^a=ssrc:/m.test(part);
+  async function nameStreams(stats) {
+    const { pc, parts, byMid } = unnamed;
+    unnamed = null;
+    const sources = new Set();
+    for (const row of stats.values()) {
+      if (row.type !== "inbound-rtp" || (row.kind || row.mediaType) !== "audio") continue;
+      const entry = byMid.get(row.mid);
+      if (!entry || entry.ssrc !== undefined || !entry.track || entry.track.id !== row.trackIdentifier ||
+          !Number.isInteger(row.ssrc) || row.ssrc < 0 || row.ssrc > 0xffffffff || sources.has(row.ssrc)) return false;
+      sources.add(row.ssrc);
+      entry.ssrc = row.ssrc;
+    }
+    if (sources.size !== byMid.size) return false;
+    for (let i = 0; i < parts.length; i++) if (missingSource(parts[i])) {
+      const entry = byMid.get(/^a=mid:(\S+)/m.exec(parts[i])?.[1]);
+      if (!entry) return false;
+      if (!parts[i].endsWith("\n")) parts[i] += "\r\n";
+      parts[i] += "a=ssrc:" + entry.ssrc + " cname:tone\r\n";
+    }
+    await pc.setRemoteDescription({ type: "offer", sdp: parts.join("") });
+    if (!live()) return false;
+    const answer = await pc.createAnswer();
+    if (!live()) return false;
+    await pc.setLocalDescription(answer);
+    return live() && pc.connectionState === "connected";
+  }
   async function receive(batch) {
     const start = batch * BATCH, slots = wanted.slice(start, start + BATCH);
     // Gather locally while the broker requests the remote tracks. The
@@ -245,6 +307,10 @@ export async function fixtureMedia(lease, meter, slot, { publish, listen, reserv
     }
     listenFor(pc, transceiver => byMid.get(transceiver.mid));
     const { opening, held } = withhold(offer.sdp);
+    if (pilot) {
+      const parts = opening.split(/(?=^m=)/m);
+      if (parts.some(missingSource)) unnamed = { pc, parts, byMid };
+    }
     await pc.setRemoteDescription({ type: "offer", sdp: opening });
     if (!live()) throw new Error();
     const sdp = await local(pc, await pc.createAnswer());

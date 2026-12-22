@@ -31,7 +31,8 @@ export function mediaPlan(media, slot) {
   const peers = Number(publish) + Math.ceil(listen.length / BATCH);
   const reserve = {};
   for (const k of units) reserve[k] = media.unit[k] * peers;
-  return { publish, listen, reserve, ...(media.continuous === true ? { continuous: true } : {}) };
+  return { publish, listen, reserve, ...(media.continuous === true ? { continuous: true } : {}),
+    ...(pilot ? { pilot: true } : {}) };
 }
 
 // Private controller RPC. Burn the right to open this set of peers once per
