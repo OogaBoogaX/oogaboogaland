@@ -1,5 +1,6 @@
 // Outside staging owners (#1485). Control comes only from the single directory. Input bypasses
 // that directory and is accepted only under a live, unfrozen lease. Keep one absolute pose per seat.
+import { MovementReceipts } from "./movement-receipts.js";
 import { multiplayerRuntime } from "./multiplayer-runtime.js";
 import { DurableObject } from "cloudflare:workers";
 import { SEATS, OWNERS } from "./partition-policy.js";
@@ -21,6 +22,16 @@ function latest(p, frame) {
 }
 
 export class MovementOwner extends DurableObject {
+  #receipts = new MovementReceipts();
+
+  // A second freeze after rollback or install after retirement would silently
+  // change the writer. Join the in-flight operation even across later changes.
+  transition(request, op, args) {
+    if (this.env.ENVIRONMENT !== "staging" || !["install", "freeze", "retire", "extend"].includes(op))
+      throw new Error("Private movement operation required");
+    return this.#receipts.run(this.ctx.storage.sql, request, [op, args], () => this[op](...args));
+  }
+
   constructor(ctx, env) {
     super(ctx, env);
     ctx.storage.sql.exec(`create table if not exists pose (

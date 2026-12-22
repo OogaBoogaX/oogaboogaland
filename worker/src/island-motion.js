@@ -1,6 +1,7 @@
 // Staging Room adapter. Only authenticated, already claimed outside bodies enter the pilot.
 // One coalesced pass at a time. Holds, releases and entry changes invalidate local consumers
 // synchronously, even when a private RPC is still in flight. Room remains the fallback.
+import { copyOnce } from "../crowd/copy.js";
 import { outsidePeers } from "./outside-peers.js";
 import { rpcValue } from "./socket-home.js";
 
@@ -56,7 +57,14 @@ async function deadline(call) {
 }
 
 export function islandMotion(room) {
-  const command = q => bounded(room.env.MOVEMENT_CONTROL.command(q));
+  // Only a metered, partitioned staging home can send a second control RPC.
+  const metered = room.env.ENVIRONMENT === "staging" && room.env.CROWD_MOTION_LIMITS && room.islandName;
+  function control(send) {
+    if (!metered) return bounded(send());
+    const request = { id: crypto.randomUUID(), until: Date.now() + 2000 };
+    return copyOnce(() => rpcValue(send(request)), request.until, () => stats.controlHedges++);
+  }
+  const command = q => control(request => room.env.MOVEMENT_CONTROL.command(request ? { ...q, request } : q));
   const streams = room.env.MOTION_CONTROL;
   const peers = room.islandName ? outsidePeers(room) : null;
   let timer = null, until = 0, wake = Infinity, probe = Infinity, failed = 0;
@@ -92,7 +100,7 @@ export function islandMotion(room) {
   // exception text or the members of the affected group.
   let stage = "reconcile";
   const stats = { admissions: 0, renewals: 0, moves: 0, routed: 0, served: 0, failures: 0,
-    inputBatches: 0, frameWrites: 0, inputHedges: 0, viewHedges: 0,
+    inputBatches: 0, frameWrites: 0, inputHedges: 0, viewHedges: 0, controlHedges: 0, topologyCopies: 0,
     failureStage: "none", firstStage: "none", firstReason: "none",
     firstAt: 0, lastAt: 0, resyncs: 0, since: Date.now() };
   const current = e => matches(e, room.players.get(e.id)) && !e.player.held &&
@@ -238,7 +246,13 @@ export function islandMotion(room) {
     if (refresh || plan && plan.expiresAt <= now + RENEW) {
       stage = "topology";
       const before = revision;
-      const result = await bounded(peers ? streams.shared(failed, [...retired]) : streams.sync(null, [...retired]));
+      const previous = [...retired], epoch = failed;
+      const result = peers ? await control(request => streams.shared(epoch, previous, request)) :
+        await bounded(streams.sync(null, previous));
+      if (metered && result.ok) {
+        if (!Number.isSafeInteger(result.copies) || result.copies < stats.topologyCopies) throw new Error("Topology unavailable");
+        stats.topologyCopies = result.copies;
+      }
       if (!result.ok) throw new Error("Topology unavailable");
       if (revision !== before) return;
       failed = 0;

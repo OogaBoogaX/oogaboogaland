@@ -1,6 +1,8 @@
 // Private staging service (#1485). All trusted callers share one authority, including for two identical
 // coordinate ranges. There is no public upgrade, socket, login or caller-chosen object name here.
 import { DurableObject, WorkerEntrypoint } from "cloudflare:workers";
+import { copyOnce } from "../crowd/copy.js";
+import { MovementReceipts } from "./movement-receipts.js";
 import { MovementBook } from "./movement-book.js";
 import { SocketSeats } from "./socket-seats.js";
 import { rpcValue } from "./socket-home.js";
@@ -59,9 +61,11 @@ export class MovementDirectory extends DurableObject {
   #effects;
   #scheduled = 0;
   #renewStep;
+  #receipts = new MovementReceipts();
+  #until = 0;
   // Bounded counters for the private operator. `since` changes when the object
   // restarts. No account, session or owner name is recorded.
-  #health = { since: Date.now(), commands: 0, caught: 0, slowest: 0, schedule: 0, effects: 0, alarms: 0 };
+  #health = { since: Date.now(), commands: 0, copies: 0, caught: 0, slowest: 0, schedule: 0, effects: 0, alarms: 0 };
 
   #init() {
     if (this.#book) return;
@@ -117,13 +121,25 @@ export class MovementDirectory extends DurableObject {
     return this.ctx.blockConcurrencyWhile(async () => {
       const began = Date.now();
       this.#renewStep = "route";
-      try { return await this.#route(request); }
+      try {
+        if (request?.request === undefined) return await this.#route(request);
+        if (this.env.ENVIRONMENT !== "staging" || !["admit", "read", "recover", "resume", "hold", "release",
+          "renew", "snapshot"].includes(request.op)) return disabled();
+        const { request: token, ...body } = request;
+        // A renewal can include a transfer. Give both sends the original
+        // accepted list, move receipt and expiry, even if the owner changed.
+        return await this.#receipts.run(this.ctx.storage.sql, token, body, () => {
+          this.#until = token.until;
+          return this.#route(body);
+        });
+      }
       catch (error) {
         this.#health.caught++;
         if (request?.op === "renew") this.#health.renewal ??= renewalFault(this.#renewStep, error);
         return recover();
       }
       finally {
+        this.#until = 0;
         // A throw from this callback would reset the object under every home.
         // The next command or alarm schedules again.
         try { await this.#schedule(); }
@@ -142,14 +158,22 @@ export class MovementDirectory extends DurableObject {
 
   #owner(n) { return this.env.MOVEMENT_OWNERS.getByName(ownerName(n)); }
 
+  // The directory serializes control transitions. Each nested operation
+  // gets its own id but shares the original home deadline.
+  #transition(owner, op, ...args) {
+    if (!this.#until) return rpcValue(this.#owner(owner)[op](...args));
+    const request = { id: crypto.randomUUID(), until: this.#until };
+    return copyOnce(() => rpcValue(this.#owner(owner).transition(request, op, args)),
+      request.until, () => this.#health.copies++);
+  }
+
   async #install(a, session) {
     if (!a.ok || a.state !== "active") return a;
     await this.#arm(a.id);
-    const owner = this.#owner(a.owner);
-    if (!await owner.install({ ...a, session })) return recover();
+    if (!await this.#transition(a.owner, "install", { ...a, session })) return recover();
     if (!a.awaiting) { this.#done(a.id); return a; }
     const confirmed = this.#book.command({ ...a, session, op: "confirm", transfer: a.committed }, Date.now());
-    if (!confirmed.ok || !await owner.install({ ...confirmed, session })) return recover();
+    if (!confirmed.ok || !await this.#transition(a.owner, "install", { ...confirmed, session })) return recover();
     this.#done(a.id);
     return { ...confirmed, committed: a.committed };
   }
@@ -186,8 +210,8 @@ export class MovementDirectory extends DurableObject {
       if (!answer.ok || !answer.accepted.length) return answer;
       const rows = answer.accepted.map(id => this.#book.row(id));
       this.#renewStep = "extend";
-      answer.accepted = await rpcValue(this.#owner(q.owner).extend(q.owner,
-        rows.map(p => ({ id: p.id, generation: p.generation, session: p.session, until: p.until })), answer.expiresAt));
+      answer.accepted = await this.#transition(q.owner, "extend", q.owner,
+        rows.map(p => ({ id: p.id, generation: p.generation, session: p.session, until: p.until })), answer.expiresAt);
       if (this.#book.balance && (q.sample || q.occupancy === true)) {
         this.#renewStep = "balance";
         // The member a move would take. A split asks for its home, from an unexpired seat this directory issued.
@@ -231,7 +255,7 @@ export class MovementDirectory extends DurableObject {
     if (q.op === "admit") {
       if (prior && q.replace === prior.generation && prior.session !== q.session && prior.until > Date.now()) {
         await this.#arm(q.id);
-        await rpcValue(this.#owner(prior.owner).freeze(prior));
+        await this.#transition(prior.owner, "freeze", prior);
         const result = issue(q);
         if (!result.ok) await this.#install(issue({ op: "read", id: prior.id, session: prior.session }), prior.session);
         return this.#install(result, q.session);
@@ -248,13 +272,12 @@ export class MovementDirectory extends DurableObject {
       return this.#install(issue({ ...q, op: "read" }), q.session);
     }
     if (a.generation !== q.generation || a.owner !== q.owner) return { ok: false, code: "stale" };
-    const source = this.#owner(a.owner);
     if (["hold", "travel", "release"].includes(q.op)) {
       if (q.op !== "release" && (a.state !== "active" || a.awaiting)) return issue(q);
       await this.#arm(q.id, q.op, q.generation);
-      await rpcValue(source.freeze(q));
+      await this.#transition(a.owner, "freeze", q);
       const result = issue(q);
-      if (result.ok) { this.#done(q.id); await source.retire(q); }
+      if (result.ok) { this.#done(q.id); await this.#transition(a.owner, "retire", q); }
       return result;
     }
     if (q.op !== "move") return { ok: false, code: "operation" };
@@ -263,7 +286,7 @@ export class MovementDirectory extends DurableObject {
     const prepared = issue({ ...q, op: "prepare", ticket: reserved.ticket });
     if (!prepared.ok) return recover();
     await this.#arm(q.id);
-    const last = await rpcValue(source.freeze(q));
+    const last = await this.#transition(a.owner, "freeze", q);
     const result = last && issue({ ...q, op: "commit", ready: prepared.ready, ...last, action: a.action });
     if (!result?.ok) {
       issue({ ...q, op: "cancel" });
@@ -271,7 +294,7 @@ export class MovementDirectory extends DurableObject {
       return restored.ok ? result || { ok: false, code: "no-pose" } : recover();
     }
     const installed = await this.#install(result, q.session);
-    await source.retire(q);
+    await this.#transition(a.owner, "retire", q);
     return installed;
   }
 
