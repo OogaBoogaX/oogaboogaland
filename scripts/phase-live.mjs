@@ -12,6 +12,9 @@ const check = (ok, reason) => { if (!ok) throw new Error(reason); };
 const credential = x => typeof x === "string" && /^[A-Za-z0-9_-]{43}$/.test(x);
 const id = x => typeof x === "string" && /^[a-f0-9]{32}$/.test(x);
 const read = new Set(["status", "alerts", "inspect", "result", "verify", "admission", "finalTimings"]);
+// Asked twice, none of these acts twice. The controller answers a repeated cost reading, and a repeated
+// heartbeat for that reading, as it did the first time.
+const repeatable = new Set(["status", "alerts", "inspect", "observe", "heartbeat"]);
 
 // Node timers may fire one millisecond early. Read the clock again rather
 // than assuming the requested sleep elapsed. Never change a provider time.
@@ -73,19 +76,22 @@ export function connect({ port, protocol, media, reader, operator, machines }) {
         client.tunnel(slot, socket, key, stop, step);
       } };
   });
-  let failedInspection;
+  let failed = [];
   // Local evidence only. A receipt cannot satisfy an observation or request
-  // any work from the provider. Consume once after stopping the campaign.
+  // any work from the provider. Consume each once after stopping the campaign.
   async function inspectionReceipt() {
-    const nonce = failedInspection;
-    if (!nonce) return null;
-    // A local miss can mean the original inspection is still in flight.
-    const response = await fetch("http://127.0.0.1:" + port + "/inspection", {
-      method: "POST", redirect: "error", signal: AbortSignal.timeout(1000),
-      headers: { authorization: "Bearer " + reader, "x-inspection-key": nonce }
-    });
-    if (!response.ok) return null;
-    failedInspection = undefined;
+    let response;
+    for (const nonce of failed) {
+      response = await fetch("http://127.0.0.1:" + port + "/inspection", {
+        method: "POST", redirect: "error", signal: AbortSignal.timeout(1000),
+        headers: { authorization: "Bearer " + reader, "x-inspection-key": nonce }
+      });
+      // A local miss can mean this inspection is still in flight.
+      if (!response.ok) continue;
+      failed = failed.filter(key => key !== nonce);
+      break;
+    }
+    if (!response?.ok) return null;
     const [start, end, status, rows] = await response.json();
     check(valid(start) && valid(end) && end >= start && (status === 200 || status === 503) &&
       Array.isArray(rows) && rows.length <= 32, "Invalid inspection receipt");
@@ -101,7 +107,7 @@ export function connect({ port, protocol, media, reader, operator, machines }) {
     const refusal = /^(directory|home|usage|stats|labels|seat|owner|changed)$/.test(label) ? label : null;
     return { start, end, status, refusal, homes };
   }
-  async function invoke(run, op, data, nonce, signal) {
+  async function invoke(run, op, data, nonce, signal, sent = Date.now()) {
     const token = read.has(op) ? reader : operator;
     check((run === protocol || run === media) && token, "Wrong operation scope");
     const url = "http://127.0.0.1:" + port + (run === protocol ? "/protocol" : "/media");
@@ -111,7 +117,7 @@ export function connect({ port, protocol, media, reader, operator, machines }) {
         ...(nonce ? { "x-inspection-key": nonce } : {}) },
       // A read carries the time it was sent. The private service waits for its own
       // clock to reach it, so a reply is never stamped before the question.
-      body: JSON.stringify(read.has(op) ? { run, op, data, sent: Date.now() } : { run, op, data }),
+      body: JSON.stringify(read.has(op) ? { run, op, data, sent } : { run, op, data }),
       signal: signal ?? AbortSignal.timeout(op === "audio" ? 9500 : 3500) });
     // Print only a label from the private service's fixed table.
     const refusal = response.headers.get("x-refusal") || "";
@@ -121,19 +127,81 @@ export function connect({ port, protocol, media, reader, operator, machines }) {
     check(reply.run === run && reply.op === op && Object.hasOwn(reply, "result"), "Unexpected operation receipt");
     return reply.result;
   }
+  // During the timed hold only, send a repeatable call unanswered after one second once more, unchanged and
+  // inside the first send's 3.5 seconds. The first answer decides and an explicit failure stops the case. The
+  // other send is followed to that deadline: its failure stops the case too, except a read's, which is kept.
+  const copies = [], followed = [];
+  let minutes = 0, broken;
+  const asks = {
+    copies,
+    // The hold's length in minutes is also the most copies of one operation, over both lanes.
+    open(length) { minutes = length; },
+    close() { minutes = 0; },
+    async finish() {
+      await Promise.all(followed);
+      if (broken) throw broken;
+    }
+  };
+  function ask(run, op, data, key) {
+    if (!minutes || !repeatable.has(op)) return invoke(run, op, data, key?.());
+    if (broken) return Promise.reject(broken);
+    const sent = Date.now(), stop = new AbortController();
+    const row = { op, lane: run === protocol ? "protocol" : "media", sent, copyAfter: null,
+      originalMs: null, copyMs: null, winner: null };
+    return new Promise((resolve, reject) => {
+      let waiting = 0, ended;
+      const second = setTimeout(copy, 1000);
+      const limit = setTimeout(() => stop.abort(new Error("No reply " + op)), 3500);
+      async function send(way) {
+        const at = Date.now();
+        waiting++;
+        try {
+          const reply = await invoke(run, op, data, key?.(), stop.signal, sent);
+          row[way + "Ms"] = Date.now() - at;
+          row.winner ??= way;
+          resolve(reply);
+        } catch (error) {
+          if (!row.winner) {
+            reject(error);
+            stop.abort();
+          } else if (!stop.signal.aborted) {
+            if (read.has(op)) row.refused = error.message;
+            else broken = error;
+          }
+        }
+        clearTimeout(second);
+        if (--waiting) return;
+        clearTimeout(limit);
+        ended?.();
+      }
+      function copy() {
+        if (!minutes) return;
+        if (copies.filter(c => c.op === op).length >= minutes) return stop.abort(new Error("Copy ceiling " + op));
+        row.copyAfter = Date.now() - sent;
+        copies.push(row);
+        followed.push(new Promise(done => { ended = done; }));
+        send("copy");
+      }
+      send("original");
+    });
+  }
   function links(run) {
     const command = (key, op, data) => {
       check(run === key, "Run mismatch");
-      return invoke(run, op, data);
+      return ask(run, op, data);
     };
     return {
       controller: { command, observe: row => command(row.run, "observe", row) },
       guard: { alerts: key => command(key, "alerts") },
       async inspect() {
         if (run !== protocol) return command(run, "inspect");
-        const nonce = randomUUID();
-        try { return await invoke(run, "inspect", undefined, nonce); }
-        catch (error) { failedInspection ??= nonce; throw error; }
+        const nonces = [];
+        const key = () => {
+          nonces.push(randomUUID());
+          return nonces.at(-1);
+        };
+        try { return await ask(run, "inspect", undefined, key); }
+        catch (error) { if (!failed.length) failed = nonces; throw error; }
       },
       async admission(machines, challenge) {
         const result = await command(run, "admission", { machines, challenge });
@@ -179,7 +247,7 @@ export function connect({ port, protocol, media, reader, operator, machines }) {
       b.counters?.sessions === 0 && b.counters.tracks === 0 && b.counters.unknown === 0, "Unclean preflight");
     return { protocol: a, media: b, authenticatedMachines: seats.length, controlKey: !!operator };
   }
-  return { p, m, protocol, media, clients, probe, inspectionReceipt, requests: requests.calls, setLimit: requests.set };
+  return { p, m, protocol, media, clients, probe, inspectionReceipt, asks, requests: requests.calls, setLimit: requests.set };
 }
 
 // Keep per-slot attachment local to the managed hosts. The independent
@@ -374,7 +442,7 @@ export function liveHost(link, input, review, warn, browsers) {
   return {
     protocol: { ...protocol, ...link.p }, media: { ...media, ...link.m, browser },
     budget: { ...budget, prepaid: true, owners: ["protocol", "media", "operator"] },
-    evidence, reviewed: !!review, warn, attach: devices.attach, close: devices.close,
+    evidence, reviewed: !!review, warn, attach: devices.attach, close: devices.close, asks: link.asks,
     reconcile: () => reconcile(link),
     async verify(target, file) {
       check(!spec && protocol.plan.run === link.protocol && media.plan.run === link.media &&

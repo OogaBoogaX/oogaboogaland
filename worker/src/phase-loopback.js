@@ -1,7 +1,7 @@
 // Local Wrangler entry only. Forward the private operator and machine
 // channels separately. The browser's own nonce listener is a different port.
-// Keep two timing receipts in memory so the shutdown probe cannot replace
-// a late inspection. No response body, credential or per-player data.
+// Keep three timing receipts in memory so the shutdown probe cannot replace
+// a late inspection or its copy. No response body, credential or per-player data.
 const recent = [];
 const refusal = /^(directory|home|usage|stats|labels|seat|owner|changed)$/;
 async function key(request, nonce) {
@@ -38,7 +38,7 @@ export default {
         const label = response.headers.get("x-refusal") || "";
         // At most 32 rows of nine safe integers with a short envelope.
         if (!timing || timing.length > 4608 || !/^[0-9,\[\]nul]+$/.test(timing)) return;
-        if (recent.length === 2) recent.shift();
+        if (recent.length === 3) recent.shift();
         recent.push({ digest, timing, label: refusal.test(label) ? label : "" });
       }).catch(() => {}));
     }

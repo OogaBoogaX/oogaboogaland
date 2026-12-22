@@ -848,6 +848,21 @@ A null latency means no answer arrived before the deadline. Report the
 number of copies for each machine, including zero. Individual drain calls,
 startup and observation windows never use this mechanism.
 
+The operator's own `status`, `alerts`, `inspect`, `observe` and `heartbeat`
+calls follow the same rule during the timed hold. One still unanswered after
+one second is sent once more, unchanged, inside its original 3.5 seconds.
+The first answer decides. Each heartbeat names the cost reading it follows,
+so the controller renews nothing twice. The supervisor's tighter bounds on
+its own `status` and `alerts` calls still apply.
+
+Allow one copy of each operation per hold minute, both lanes together, and
+stop at the next. Every copy takes a request from the case's ceiling.
+`callCopies` lists each one with its lane, send time, delay before copying,
+both latencies and the winning path. A failure of either send before the
+deadline stops the run, with one exception: a read refused after its copy
+has answered is recorded as `refused`. A copied inspection of a crossing
+hides how long the first one waited. Treat it as a wait of over one second.
+
 If the requested layout fails during a hold,
 record aggregate population, outdoor, moving, inner and outer counts,
 owner count and streaming state. Compare the directory's active memberships

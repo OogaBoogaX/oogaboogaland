@@ -260,7 +260,7 @@ test("contract: only the correct private key can operate its assigned lane", asy
   assert.ok(!config.vars.OPERATOR_HASH && !config.services.some(s => s.binding === "GENERATORS"));
   const calls = [];
   const env = { ...config.vars, P_CONTROL: { getByName: () => ({
-    command(run, op) { calls.push(op); return { run }; }
+    command(run, op, at) { calls.push(at ? op + " " + at : op); return { run }; }
   }) } };
   async function request(key, op, run = protocol, data) {
     const req = new Request("https://private.invalid/protocol", { method: "POST",
@@ -274,6 +274,8 @@ test("contract: only the correct private key can operate its assigned lane", asy
   assert.equal(await request(reader, "start"), 404);
   assert.equal(await request(operator, "start", media), 404);
   assert.equal(await request(operator, "start"), 200);
+  assert.equal(await request(operator, "heartbeat", protocol, { at: 7 }), 200);
+  assert.equal(calls.pop(), "heartbeat 7");
   const ticks = [];
   env.GENERATORS = { pulse(run, i, ordinal) { assert.equal(run, protocol); ticks.push([i, ordinal]); return { machine: i }; } };
   assert.equal(await request(reader, "tick", protocol, { machines: 2, ordinal: 1 }), 404);
@@ -776,6 +778,146 @@ test("regression: a timed out protocol read keeps one timing receipt without sup
   assert.equal(await link.inspectionReceipt(), null);
   assert.equal((await read(key, reader)).status, 404);
   assert.equal(link.requests(), 1);
+  // An inspection, its copy and the shutdown probe each leave one. None replaces another.
+  const nonces = ["a", "b", "c"].map(c => c.repeat(36));
+  for (const nonce of nonces) {
+    const asked = bridge.fetch(new Request("http://127.0.0.1:1024/protocol", { method: "POST",
+      headers: { authorization: "Bearer " + reader, "x-inspection-key": nonce } }), env, ctx);
+    finish(new Response(null, { status: 503, headers: { "x-inspection-timing": "[1,2,503,[]]" } }));
+    await Promise.all([asked, observer]);
+  }
+  for (const nonce of nonces) assert.equal((await read(nonce, reader)).status, 200);
+});
+
+// Every request stays unanswered until the test replies or its caller gives up.
+async function operator(t) {
+  const { connect } = await import("./phase-live.mjs");
+  t.mock.timers.enable({ apis: ["Date", "setTimeout"], now: 10000 });
+  const sends = [];
+  t.mock.method(globalThis, "fetch", (url, init) => new Promise((resolve, reject) => {
+    const { run, op } = init.body ? JSON.parse(init.body) : {};
+    sends.push({ url, body: init.body, key: init.headers["x-inspection-key"],
+      reply: (result, status = 200) => resolve(Response.json(op ? { run, op, result } : result, { status })) });
+    init.signal.addEventListener("abort", () => reject(init.signal.reason));
+  }));
+  const link = connect({ port: 1024, protocol, media, reader: "r".repeat(43), operator: "o".repeat(43), machines: ["m".repeat(43)] });
+  return { link, asks: link.asks, sends, tick: ms => t.mock.timers.tick(ms),
+    status: () => link.p.controller.command(protocol, "status"),
+    alerts: () => link.m.guard.alerts(media),
+    inspect: () => link.p.inspect(),
+    observe: () => link.m.controller.observe({ run: media, at: 9000 }),
+    heartbeat: () => link.p.controller.command(protocol, "heartbeat", { at: 9000 }) };
+}
+
+test("regression: series 40's stalled heartbeat, and any other repeatable call in the hold, is answered by one identical copy", async t => {
+  const host = await operator(t), { link, asks, sends, tick } = host;
+  asks.open(1);
+  for (const op of ["status", "alerts", "inspect", "observe", "heartbeat"]) {
+    const sent = Date.now(), calls = link.requests(), answer = host[op]();
+    tick(999);
+    assert.equal(sends.length, 1);
+    tick(1);
+    const [first, copy] = sends.splice(0);
+    assert.equal(copy.body, first.body);
+    // Each inspection keeps its own timing receipt.
+    assert.ok(op === "inspect" ? first.key && copy.key && copy.key !== first.key : !first.key && !copy.key);
+    tick(120);
+    copy.reply("copy");
+    assert.equal(await answer, "copy");
+    tick(2380);
+    await asks.finish();
+    assert.deepEqual(asks.copies.at(-1), { op, lane: op === "alerts" || op === "observe" ? "media" : "protocol",
+      sent, copyAfter: 1000, originalMs: null, copyMs: 120, winner: "copy" });
+    assert.equal(link.requests() - calls, 2);
+  }
+  assert.equal(asks.copies.length, 5);
+});
+
+test("rule: a copied operator call keeps its deadline, ceiling and explicit failures, and never outlasts the hold", async t => {
+  const host = await operator(t), { link, asks, sends, tick } = host;
+  const settle = () => new Promise(resolve => setImmediate(resolve));
+  // Startup, approach and cleanup ask once.
+  let answer = host.heartbeat();
+  tick(3000);
+  assert.equal(sends.length, 1);
+  sends.pop().reply("slow");
+  assert.equal(await answer, "slow");
+  asks.open(2);
+  answer = host.heartbeat();
+  asks.close();
+  tick(3000);
+  assert.equal(sends.length, 1);
+  sends.pop().reply("slow");
+  assert.equal(await answer, "slow");
+  asks.open(2);
+  // Two silent sends still end 3.5 seconds after the first, and both leave a receipt to collect.
+  answer = host.inspect();
+  tick(3499);
+  const keys = sends.splice(0).map(r => r.key);
+  assert.equal(keys.length, 2);
+  tick(1);
+  await assert.rejects(answer, /No reply inspect/);
+  for (const status of [404, 200]) {
+    const receipt = link.inspectionReceipt();
+    await settle();
+    if (status === 404) {
+      sends[0].reply(null, 404);
+      await settle();
+    }
+    assert.equal(sends.at(-1).key, keys[status === 404 ? 1 : 0]);
+    assert.ok(sends.at(-1).url.endsWith("/inspection"));
+    sends.pop().reply([1, 2, 503, []]);
+    assert.equal((await receipt).status, 503);
+    sends.length = 0;
+  }
+  assert.equal(await link.inspectionReceipt(), null);
+  // A refusal of either send stops the case. The first refusal leaves no reason to ask again.
+  answer = host.heartbeat();
+  sends.pop().reply(null, 503);
+  await assert.rejects(answer, /failed heartbeat/);
+  tick(1000);
+  assert.equal(sends.length, 0);
+  answer = host.heartbeat();
+  tick(1000);
+  sends.pop().reply(null, 503);
+  await assert.rejects(answer, /failed heartbeat/);
+  sends.length = 0;
+  // A read refused only after its copy's answer is kept for the record. A write is not excused.
+  for (const op of ["inspect", "observe"]) {
+    answer = host[op]();
+    tick(1000);
+    sends.pop().reply("copy");
+    assert.equal(await answer, "copy");
+    sends.pop().reply(null, 503);
+    await settle();
+  }
+  assert.match(asks.copies.at(-2).refused, /failed inspect/);
+  await assert.rejects(host.status(), /failed observe/);
+  await assert.rejects(asks.finish(), /failed observe/);
+  assert.equal(sends.length, 0);
+  asks.close();
+  answer = host.status();
+  sends.pop().reply("cleanup");
+  assert.equal(await answer, "cleanup");
+});
+
+test("rule: copies of one operator call cannot exceed one a minute over both lanes", async t => {
+  const { link, asks, sends, tick, heartbeat, status } = await operator(t);
+  asks.open(1);
+  let answer = heartbeat();
+  tick(1000);
+  sends.pop().reply("copy");
+  assert.equal(await answer, "copy");
+  sends.length = 0;
+  answer = link.m.controller.command(media, "heartbeat", { at: 9000 });
+  tick(1000);
+  await assert.rejects(answer, /Copy ceiling heartbeat/);
+  assert.equal(sends.splice(0).length, 1);
+  answer = status();
+  tick(1000);
+  sends.pop().reply("copy");
+  assert.equal(await answer, "copy");
+  assert.equal(asks.copies.length, 2);
 });
 
 test("regression: a read asked while the operator's clock runs ahead is stamped no earlier than it was asked", async t => {

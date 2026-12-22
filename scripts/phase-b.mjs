@@ -291,7 +291,7 @@ export async function runCase(id, file, host) {
   const chargeMonitor = budget.prepaid ? monitorBudget(spec.minutes, budget.monitors) : null;
   const allowance = budget.prepaid ? motionAllowance(phaseLimits(spec)) : null;
   const job = reserveJob(file, run, budget.maximum, budget.policy);
-  const commands = action => pair.map(h => Promise.resolve().then(() => h.controller.command(h.plan.run, action)));
+  const commands = (action, data) => pair.map(h => Promise.resolve().then(() => h.controller.command(h.plan.run, action, data)));
   const machines = fn => all(spec.machines, fn);
   const audio = async (action, config) => {
     const reply = await m.browser.step(media, action, config);
@@ -359,7 +359,8 @@ export async function runCase(id, file, host) {
         (spec.layout !== "two-owners" || placement.owners === 2),
         "Layout lost");
       at = end;
-      const replies = await Promise.all(commands("heartbeat"));
+      // Name the reading both lanes just accepted, so a repeated or late heartbeat renews nothing twice.
+      const replies = await Promise.all(commands("heartbeat", { at }));
       requireProof(replies.every((s, i) => s?.plan?.run === pair[i].plan.run && !s.reason &&
         s.phase !== "drain" && s.heartbeatUntil > Date.now()), "Heartbeat");
       return placement;
@@ -398,6 +399,7 @@ export async function runCase(id, file, host) {
         if (reached && !until) {
           until = holdDeadline(Date.now(), duration, Math.min(p.plan.deadline, m.plan.deadline));
           inHold = true;
+          host.asks?.open(spec.minutes);
         }
         allowance?.(placement, until);
         if (!reached) {
@@ -433,10 +435,12 @@ export async function runCase(id, file, host) {
     };
     await Promise.race([hold(), fail]);
     inHold = false;
+    host.asks?.close();
     await endCase(audio, lagMs, fail, async () => {
       stopping = true;
       await pump;
       await ticks?.finish();
+      await host.asks?.finish();
     });
     await p.controller.command(run, "drain");
     const end = Date.now() + 10000;
@@ -454,9 +458,10 @@ export async function runCase(id, file, host) {
     requireProof(clear(final.protocol, run) && clear(final.media, media), "Missing cleanup");
     const micros = job.settle(budget.prepaid ? budget.maximum : final.usage, final.protocol);
     settled = true;
-    return { id, samples, heard, quiet, micros, tickCopies: ticks?.copies || [] };
+    return { id, samples, heard, quiet, micros, tickCopies: ticks?.copies || [], callCopies: host.asks?.copies || [] };
   } finally {
     stopping = true;
+    host.asks?.close();
     if (!settled) await Promise.allSettled([...commands("stop"), Promise.resolve().then(() => host.close(run, media))]);
   }
 }

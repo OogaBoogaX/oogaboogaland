@@ -216,7 +216,7 @@ async function operate(env, side, run, op, data, trace) {
     ]);
     return { campaign, watch, idle };
   }
-  if (op === "status" || commands.has(op)) return controller.command(run, op);
+  if (op === "status" || commands.has(op)) return controller.command(run, op, data?.at);
   if (op === "alerts") return env[side + "_GUARD"].getByName("guard").alerts(run);
   if (op === "result") return controller.result(run);
   if (op === "verify") return env[side + "_CLEANUP"].verify(run, data.challenge);

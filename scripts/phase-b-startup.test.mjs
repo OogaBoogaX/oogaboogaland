@@ -21,7 +21,7 @@ test("regression: series 39 startup keeps the first four renewals and their voic
     const file = join(dir, fault);
     openCampaign(file, zeroUsage(), "prepaid200");
     const started = Date.now(), deadline = started + 1020000;
-    const renewals = [], samples = [], receipts = [], beats = [], stops = [];
+    const renewals = [], samples = [], receipts = [], beats = [], stops = [], asks = [];
     let window = 0, rotations = 0, changed, done, closed = false;
     function lane(id, players, publishers) {
       const plan = { run: id, players, publishers, seed: 1482, deadline, machines: 1,
@@ -29,11 +29,12 @@ test("regression: series 39 startup keeps the first four renewals and their voic
       let at = 0;
       return { plan, environment: "crowd-staging", config: { media: { scenario: "phase-b", continuous: true } },
         controller: {
-          async command(key, action) {
+          async command(key, action, data) {
             if (action === "stop") stops.push(key);
             if (action === "hold") await wait(127);
             if (action === "status") await wait(window === 3 ? 112 : 101);
             if (action === "heartbeat") {
+              assert.equal(data.at, at);
               beats.push(window);
               await wait(window === 3 ? 252 : 211);
             }
@@ -82,6 +83,7 @@ test("regression: series 39 startup keeps the first four renewals and their voic
       evidence: { priorReceipt: true, reviewedReserve: true, ownerFeed: true, hazardFeed: true, privateBrowsers: true,
         caseId: id, machines: 1, receivers: 4, inspector: false },
       budget: { policy: "prepaid200", prepaid: true, monitors: 510, maximum, bounds: { tracks: 6 }, owners: ["test"] },
+      asks: { open: minutes => asks.push([window, minutes]), close: () => asks.push("closed") },
       async attach() { await wait(1439); return true; },
       close() { closed = true; },
       async window(run, start) {
@@ -105,7 +107,7 @@ test("regression: series 39 startup keeps the first four renewals and their voic
     t.mock.timers.tick(1000);
     await new Promise(resolve => setImmediate(resolve));
     assert.ok(closed && stops.includes(run) && stops.includes(media));
-    return { done, renewals, samples, receipts, beats };
+    return { done, renewals, samples, receipts, beats, asks };
   }
   const startup = await replay("complete");
   assert.equal(startup.done, "End of trace");
@@ -114,6 +116,8 @@ test("regression: series 39 startup keeps the first four renewals and their voic
   assert.ok(startup.samples.every(ms => ms >= 1600));
   assert.deepEqual(startup.receipts, [1, 1, 2, 2, 3, 3, 4, 4, 5, 5, 6, 6]);
   assert.deepEqual(startup.beats, startup.receipts);
+  // Calls may be repeated from the first counted window until the case ends, however it ends.
+  assert.deepEqual(startup.asks, [[5, 15], "closed"]);
   const late = await replay("late");
   assert.equal(late.done, "Expired voice sample window");
   assert.equal(late.samples.length, 1);
