@@ -307,8 +307,11 @@ Supply the actual remaining included rows at run start as `storage.freeReads` an
 `storage.freeWrites`, and the contracted USD per million as `readMillion` and
 `writeMillion`. No default contract is assumed. Read `inputBatches` and
 `frameWrites` from physical home operations, summing acknowledged deltas since the
-run began. Detect wakes and resets before aggregation. The new format writes one
-pose row per accepted owner input group. Use actual account-attributable Durable
+run began. Detect wakes and resets before aggregation. An owner saves its poses at
+most once every five seconds, so `frameWrites` is normally far below `inputBatches`,
+and a save outside an input is named by the next receipt. The two are separate counts.
+Only `rowsWritten` below `frameWrites` is refused. Every alarm an owner sets is billed as
+a row too. Check whether the provider's `rowsWritten` includes it. Use actual account-attributable Durable
 Object SQLite `rowsRead` and `rowsWritten` for the entire run including movement
 objects. Other writes and lost responses can leave `unassignedWrites`. Keep
 storage out of input `otherUsd`. Use the returned `counters` for final reconciliation,

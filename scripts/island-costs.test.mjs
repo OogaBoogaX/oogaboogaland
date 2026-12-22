@@ -371,6 +371,11 @@ test("contract: provider windows meter SQLite rows once, forward physical CPU an
   assert.equal(report.counters.otherUnits.cpuMs, 0);
   assert.equal(report.reading.spentMicros, 3);
   assert.throws(() => poseStorage({ ...storage, ...input.rows, rowsWritten: 3 }), /storage/);
+  // Saves are fewer than batches in a moving crowd, and a transfer can save without one.
+  for (const [inputBatches, frameWrites] of [[95, 1], [0, 2]]) {
+    const priced = poseStorage({ ...storage, ...input.rows, inputBatches, frameWrites });
+    assert.deepEqual([priced.inputBatches, priced.frameWrites, priced.unassignedWrites], [inputBatches, frameWrites, 6 - frameWrites]);
+  }
   now += 2000;
   input.counters.ordinary += 5;
   input.counters.otherUnits.durationGBs += .5;
