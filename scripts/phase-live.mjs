@@ -460,6 +460,9 @@ function current(snapshot, run, start, end, side) {
 
 // A private renewal refusal may name a driver stage. Keep arbitrary error
 // text out of the stop record, even when a reply also claims success.
+const missingFailures = new Set();
+for (const kind of ["gap", "recent", "late", "track", "context", "unknown", "mixed"])
+  for (const extent of ["one", "some", "all"]) missingFailures.add("missing-" + kind + "-" + extent);
 const renewalFailures = new Set(["renew-prepare", "renew-reserve", "renew-reserve-refused", "renew-issue",
   "renew-room-rpc", "renew-room-refused", "renew-occupancy", "renew-presence", "renew-media", "renew-lease",
   "renew-early-lease", "renew-expired-lease", "renew-aborted-lease", "renew-invalid-lease", "renew-overloaded",
@@ -489,7 +492,7 @@ export function liveHost(link, input, review, warn, browsers) {
     if (action === "sample") {
       const row = reply?.result;
       const failure = reply?.failure;
-      if (["clock", "unprimed", "rtp", "missing", "wrong", "unexpected",
+      if (missingFailures.has(failure) || ["clock", "unprimed", "rtp", "missing", "wrong", "unexpected",
         "wrong-near", "wrong-publisher", "wrong-other", "wrong-mixed"].includes(failure))
         throw new Error("Voice sample rejected " + failure);
       check(streaming && row && !failure, "Missing media sample receipt");

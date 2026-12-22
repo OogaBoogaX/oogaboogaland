@@ -561,6 +561,14 @@ test("rule: live observations require paired guards, a reviewed ledger and measu
   }
   link.m.browser.step = () => ({ failure: "missing" });
   await assert.rejects(host.media.browser.step(media, "sample"), /Voice sample rejected missing/);
+  for (const label of ["missing-gap-one", "missing-mixed-some", "missing-recent-all", "missing-late-one"]) {
+    link.m.browser.step = () => ({ failure: label });
+    await assert.rejects(host.media.browser.step(media, "sample"), { message: "Voice sample rejected " + label });
+  }
+  for (const failure of ["missing-private-all", "missing-gap-one\n", ["missing-gap-one"]]) {
+    link.m.browser.step = () => ({ failure });
+    await assert.rejects(host.media.browser.step(media, "sample"), { message: "Missing media sample receipt" });
+  }
   for (const band of ["near", "publisher", "other", "mixed", "private"]) {
     link.m.browser.step = () => ({ failure: "wrong-" + band });
     await assert.rejects(host.media.browser.step(media, "sample"), { message: band === "private" ?
