@@ -107,6 +107,30 @@ test("regression: a wrong Phase B signal fences the run and retains only an aggr
   }
 });
 
+test("regression: a missing marker fences once and reports only the kind and extent of the loss", async () => {
+  for (const [kinds, code] of [[["gap"], "gap-one"], [["recent", "recent", "recent"], "recent-all"],
+    [["context", "track"], "mixed-some"], [["private"], "unknown-one"], [["gone"], "rtp"], [["late"], "late-one"]]) {
+    const plan = { run: "b".repeat(32), players: 4, publishers: 2, machines: 2, deadline: Date.now() + 60000 };
+    let fences = 0, reads = 0;
+    const s = voiceRun({ ...plan, environment: "crowd-staging", scenario: "phase-b",
+      controller: { command: () => ({ plan, monitor: { samples: 1 }, mediaScenario: "phase-b" }) },
+      inventory: { fence() { fences++; } } });
+    await s.begin((machine, slot) => ({ close() {}, subscribe: () => true, prime: () => true, speak: () => true,
+      observe(ids) {
+        const missing = Number(slot > 0 && slot <= kinds.length);
+        reads++;
+        if (kinds[slot - 1] === "gone") return null;
+        return [{ expected: ids.length, matching: ids.length - missing, missing, missingKind: kinds[slot - 1],
+          received: slot < 2 ? 1 : 2, wrong: 0, unexpected: 0, mutedOrAbsent: 0 }, 100];
+      } }));
+    await joinAll(s, 4);
+    await s.change();
+    await s.prime();
+    await assert.rejects(s.sample());
+    assert.deepEqual([fences, reads, s.sampleFailure], [1, 4, code === "rtp" ? code : "missing-" + code]);
+  }
+});
+
 test("regression: Phase B cannot sample before every receiver has its first packet", async () => {
   const plan = { run: "b".repeat(32), players: 2, publishers: 2, machines: 1, deadline: Date.now() + 60000 };
   let samples = 0, fences = 0;

@@ -169,4 +169,22 @@ counters, an unexpected signal, a wrong source or a missing signal. No slot
 identity or browser error text is included. The speaker and silence checks
 remain mandatory.
 
+For a missing marker, the browser checks the expected track in the same
+RTP report used to count bytes. The operator sees `missing-<kind>-<extent>`
+when details are available. For example, `missing-gap-one` means one
+listener missed the tone and its last packet was at least one analyser
+span old (8,192 samples, about 171 ms at 48 kHz). A fresh packet on a
+different track cannot hide that gap.
+
+For a newer packet, `late` means the decoder concealed at least 8,192
+samples on that track since the previous observation. A delayed command
+can reach the browser just as packets resume. Otherwise `recent` describes
+the packet age alone, including when concealment counters are unavailable.
+`track` means the track was absent, ended or muted. `context`
+means the audio context was not running. `unknown` covers unavailable
+details and `mixed` combines different reports. The extent is `one`,
+`some` or `all` of the expected listeners, with `one` taking precedence.
+The browser keeps track identifiers and timestamps local. Every missing
+marker stops the run on its first observation.
+
 Allow up to 31 minutes for the long crossing drill. The six original scenarios still require 200 receivers and their original ten-minute limit. A virtual browser verifies routing and decoded synthetic audio. Microphone quality, physical devices, human intelligibility and public zone permissions need separate evidence.

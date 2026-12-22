@@ -137,14 +137,15 @@ export function voiceRun({ run, scenario, players = 200, machines, deadline, env
         sampleFailure = "clock";
         return failure();
       }
-      let wrongBand;
+      let wrongBand, missingKind;
       const row = { at, receivers: players, publishers, speakers: active.size, rtpBytes: 0, expected: 0, matching: 0,
         missing: 0, wrong: 0, unexpected: 0, mutedOrAbsent: 0 };
       await Promise.all(slots.map(async slot => {
         const expected = [...active].filter(n => n !== slot &&
           (scenario !== "linked" || Math.floor(slot % 100 / 5) === Math.floor(n / 5)));
         const c = calls.get(slot);
-        const [s, bytes] = await Promise.all([c.sample(expected), c.rtpBytes()]);
+        const [s, bytes] = pilot && c.observe ? await c.observe(expected) ?? [] :
+          await Promise.all([c.sample(expected), c.rtpBytes()]);
         const tracks = (scenario === "linked" ? 5 : publishers) - Number(slot < publishers);
         if (!whole(bytes) || bytes < totals[slot] || !whole(row.rtpBytes + bytes)) {
           sampleFailure ??= "rtp";
@@ -157,6 +158,10 @@ export function voiceRun({ run, scenario, players = 200, machines, deadline, env
           const band = s.wrongBand === "near" || s.wrongBand === "publisher" ? s.wrongBand : "other";
           wrongBand = wrongBand && wrongBand !== band ? "mixed" : band;
         }
+        if (pilot && s.missing && s.missingKind !== undefined) {
+          const kind = ["gap", "recent", "late", "track", "context"].includes(s.missingKind) ? s.missingKind : "unknown";
+          missingKind = missingKind && missingKind !== kind ? "mixed" : kind;
+        }
         totals[slot] = bytes;
         row.rtpBytes += bytes;
         for (const k of ["expected", "matching", "missing", "wrong", "unexpected", "mutedOrAbsent"]) {
@@ -168,6 +173,10 @@ export function voiceRun({ run, scenario, players = 200, machines, deadline, env
       if (row.unexpected || row.wrong || pilot && row.missing) {
         sampleFailure = row.unexpected ? "unexpected" : row.wrong ? "wrong" : "missing";
         if (sampleFailure === "wrong" && wrongBand) sampleFailure += "-" + wrongBand;
+        if (sampleFailure === "missing" && missingKind) {
+          const extent = row.missing === 1 ? "one" : row.missing === row.expected ? "all" : "some";
+          sampleFailure += "-" + missingKind + "-" + extent;
+        }
         stop();
         if (pilot) return failure();
       }
