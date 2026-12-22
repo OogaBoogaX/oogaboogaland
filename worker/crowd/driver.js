@@ -10,7 +10,7 @@ const kicks = new Map([
   ["stale", "kick-stale"], ["replaced", "kick-replaced"], ["expired", "kick-expired"],
   ["revoked", "kick-revoked"], ["flood", "kick-flood"], ["fixture protocol", "kick-protocol"]
 ]);
-export function fixtureDriver(controller, rooms, firstLease, micros) {
+export function fixtureDriver(controller, rooms, firstLease, micros, controllers) {
   if (!Number.isSafeInteger(micros) || micros < 0 || typeof rooms?.getByName !== "function")
     throw new Error("Invalid generator configuration");
   const { run, machine, first, end } = firstLease;
@@ -18,7 +18,7 @@ export function fixtureDriver(controller, rooms, firstLease, micros) {
   const continuing = new Map();
   let failure, stage, meter, lease, beat, busy = false, ended = false;
   let hereAt = firstLease.issued + 20000, group = 0;
-  let opened = 0, closed = 0, frames = 0, bytes = 0, welcomes = 0;
+  let opened = 0, closed = 0, frames = 0, bytes = 0, welcomes = 0, reserveCopies = 0;
 
   function remove(slot) {
     const ws = peers.get(slot);
@@ -189,6 +189,27 @@ export function fixtureDriver(controller, rooms, firstLease, micros) {
     }
   }
 
+  // Both calls have the same retired meter, request key and deadline.
+  // Only the winning reply can reach attach and create a spendable meter.
+  async function renew(request, expiry, deadline, timing) {
+    if (!controllers || !request.want || expiry - Date.now() <= 1000)
+      return Promise.race([controller.reserve(request), deadline]);
+    request.renewal = crypto.randomUUID();
+    let timer;
+    try {
+      const first = controller.reserve(request);
+      const copy = new Promise(resolve => {
+        timer = setTimeout(() => {
+          if (ended || Date.now() >= expiry) return;
+          reserveCopies++;
+          if (timing) timing.reserveCopies = reserveCopies;
+          resolve(Promise.resolve().then(() => controllers.getByName("campaign").reserve(request)));
+        }, 1000);
+      });
+      return await Promise.race([first, copy, deadline]);
+    } finally { clearTimeout(timer); }
+  }
+
   // Only the isolated media supervisor requests durations. A machine can
   // span multiple homes, so accumulate sequential calls into fixed fields.
   async function advance(want, lagMs, replace, timing) {
@@ -210,7 +231,7 @@ export function fixtureDriver(controller, rooms, firstLease, micros) {
         const request = { ...meter.retire(), want, lagMs };
         stage = "reserve";
         const prepared = timing && Date.now();
-        next = await Promise.race([controller.reserve(request), deadline]);
+        next = await renew(request, expiry, deadline, timing);
         if (!next) { fail("reserve-refused"); return false; }
         if (timing) Object.assign(timing, { prepareMs: prepared - start, reserveMs: Date.now() - prepared, longest: null,
           issueMs: 0, roomMs: 0, redeemMs: 0, saveMs: 0, alarmMs: 0, mediaMs: 0 });
@@ -253,6 +274,6 @@ export function fixtureDriver(controller, rooms, firstLease, micros) {
       bytes += n;
       return true;
     },
-    stats() { return { opened, closed, frames, bytes, welcomes, online: peers.size, ended, ...(failure ? { failure } : {}) }; }
+    stats() { return { opened, closed, frames, bytes, welcomes, online: peers.size, ended, ...(reserveCopies ? { reserveCopies } : {}), ...(failure ? { failure } : {}) }; }
   };
 }

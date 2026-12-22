@@ -186,6 +186,91 @@ test("contract: renew once, switch phases and drain with final usage instead of 
   assert.equal((await h.post("start")).status, 404);
 });
 
+test("rule: only an unused, identical lease renewal can be collected once after a wake", async t => {
+  const h = host(t);
+  await h.post("start");
+  const renewal = crypto.randomUUID();
+  assert.equal(await h.reserve({ ...ask(0), renewal }), null);
+  const first = await h.reserve(ask(0)), local = meter(first);
+  assert.ok(local.take(0, false, want));
+  h.advance(6000);
+  const req = { ...local.retire(), lagMs: 15, want, renewal };
+  const lease = await h.reserve(req);
+  h.wake();
+  h.advance(1000);
+  for (const bad of [{ renewal: crypto.randomUUID() }, { renewal: undefined }, { lagMs: 16 }, { playerMs: 1 },
+    { want: { ...want, frames: 1 } }, { used: { ...want, bytes: 1 } }])
+    assert.equal(await h.reserve({ ...req, ...bad }), null);
+  assert.deepEqual(await h.reserve(structuredClone(req)), lease);
+  assert.equal(await h.reserve(req), null);
+  assert.equal(h.stored().machineMs, 6000);
+  assert.equal(h.stored().serial, 2);
+  assert.deepEqual(h.stored().reserved, want);
+  assert.deepEqual(h.stored().actual, want);
+  // A newer cost sample lets the next lease outlive the previous one's cap.
+  assert.ok(await h.observe());
+  const next = { ...meter(lease).retire(), lagMs: 2, want, renewal: crypto.randomUUID() };
+  const third = await h.reserve(next);
+  h.advance(lease.until - Date.now());
+  assert.ok(Date.now() < third.until);
+  assert.equal(await h.reserve(next), null);
+});
+
+for (const late of ["request", "reply"]) test("regression: a delayed reserve " + late +
+    " settles once and creates exactly one new meter", async t => {
+  const { fixtureDriver } = await import("../crowd/driver.js");
+  const h = host(t);
+  await h.post("start");
+  const lease = await h.reserve(ask(0));
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  let issued = 0, fresh = 0, slow;
+  const controller = {
+    issueFixtures() { issued++; return { items: [] }; },
+    reserve(req) {
+      slow = (async () => {
+        const wait = new Promise(resolve => setTimeout(resolve, 2500));
+        if (late === "request") await wait;
+        const reply = await h.reserve(req);
+        if (late === "reply") await wait;
+        return reply;
+      })();
+      return slow;
+    }
+  };
+  const driver = fixtureDriver(controller, { getByName: () => ({}) }, lease, 1, {
+    getByName(name) { fresh++; return h.env.CROWD_CONTROLLER.getByName(name); }
+  });
+  t.after(driver.stop);
+  assert.ok(await driver.advance());
+  h.advance(6000);
+  t.mock.timers.tick(6000);
+  const pending = driver.advance(want, 0);
+  await new Promise(resolve => setImmediate(resolve));
+  h.advance(1000);
+  t.mock.timers.tick(1000);
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(issued, 2);
+  assert.equal(await pending, true);
+  assert.equal(driver.stats().reserveCopies, 1);
+  assert.equal(fresh, 1);
+  const saved = driver.window();
+  h.advance(1500);
+  t.mock.timers.tick(1500);
+  await slow;
+  assert.deepEqual(driver.window(), saved);
+  assert.equal(issued, 2);
+  assert.equal(h.stored().serial, 2);
+  assert.deepEqual(h.stored().reserved, want);
+  await h.post("drain");
+  const final = driver.advance(undefined, 0);
+  await new Promise(resolve => setImmediate(resolve));
+  h.advance(2500);
+  t.mock.timers.tick(2500);
+  assert.equal(await final, false);
+  assert.equal(h.stored().reason, "drained");
+  assert.equal(fresh, 1);
+});
+
 test("rule: a lost generator cannot renew or spend past its lease, even before the alarm arrives", async t => {
   const h = host(t);
   await h.post("start");
@@ -647,6 +732,118 @@ test("rule: an early reading cannot cross the previous cost deadline or revive a
   assert.equal(h.stored().reason, "meter-lost");
   assert.equal(h.guardState().lastCostMs, plan.opens);
   assert.equal(await h.env.CROWD_GUARD.getByName("guard").cost(plan.run, Date.now(), 1, 0), false);
+});
+
+for (const late of ["request", "reply"]) test("regression: a delayed heartbeat " + late +
+    " cannot starve a live generator renewal", async t => {
+  const h = host(t);
+  await h.post("start");
+  const lease = await h.reserve(ask(0)), local = meter(lease);
+  const guard = h.env.CROWD_GUARD.getByName("guard"), arm = guard.arm.bind(guard);
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const tick = async ms => {
+    h.advance(ms);
+    t.mock.timers.tick(ms);
+    await new Promise(resolve => setImmediate(resolve));
+  };
+  let writes = 0;
+  guard.arm = async (...args) => {
+    if (++writes === 2) return arm(...args);
+    const wait = new Promise(resolve => setTimeout(resolve, 5707));
+    if (late === "request") await wait;
+    const until = await arm(...args);
+    if (late === "reply") await wait;
+    return until;
+  };
+  // Series 40 window 159. The generator needed its renewal while the
+  // protocol heartbeat was waiting for the watchdog's response.
+  await tick(4300);
+  const beat = h.env.CROWD_CONTROLLER.getByName("campaign").command(plan.run, "heartbeat");
+  await tick(0);
+  await tick(1700);
+  const renew = h.reserve({ ...local.retire(), want, lagMs: 1 });
+  await tick(0);
+  const early = h.stored().slots[0]?.serial;
+  await tick(4007);
+  const reply = await beat, next = await renew;
+  assert.equal(h.stored().reason, null);
+  assert.equal(writes, 2);
+  assert.equal(reply.heartbeatUntil, plan.opens + 34300);
+  assert.equal(reply.heartbeatUntil, h.guardDue());
+  assert.equal(early, lease.serial + 1);
+  assert.equal(next.issued, lease.issued + 6000);
+  assert.equal(reply.monitor.heartbeatCopies, 1);
+});
+
+test("rule: a copied guard arm cannot lengthen a shortened expiry or overtake a later arm", async t => {
+  const h = host(t);
+  await h.post("start");
+  const guard = h.env.CROWD_GUARD.getByName("guard");
+  h.advance(2000);
+  const issued = Date.now() + 30, shortened = Date.now() + 30000;
+  const copy = () => guard.arm(plan.run, issued + 30000, true, issued);
+  assert.equal(await copy(), shortened);
+  h.advance(1000);
+  h.wake();
+  assert.equal(await h.env.CROWD_GUARD.getByName("guard").arm(plan.run, issued + 30000, true, issued), shortened);
+  assert.equal(h.guardDue(), shortened);
+  assert.ok(await guard.arm(plan.run, Date.now() + 30000, true, Date.now()));
+  assert.equal(await copy(), false);
+  await h.post("stop");
+  assert.equal(await copy(), false);
+});
+
+test("rule: two missing arm replies still stop within the original deadline", async t => {
+  const h = host(t);
+  await h.post("start");
+  h.advance(2000);
+  const previous = await (await h.post("heartbeat")).json();
+  assert.equal(previous.heartbeatUntil, h.guardDue());
+  assert.equal(previous.monitor.heartbeatCopies, undefined);
+  const guard = h.env.CROWD_GUARD.getByName("guard");
+  let writes = 0;
+  guard.arm = () => { writes++; return new Promise(() => {}); };
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  h.advance(2000);
+  const pending = h.env.CROWD_CONTROLLER.getByName("campaign").command(plan.run, "heartbeat");
+  await new Promise(resolve => setImmediate(resolve));
+  h.advance(1000);
+  t.mock.timers.tick(1000);
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(h.stored().heartbeatUntil, previous.heartbeatUntil);
+  h.advance(2500);
+  t.mock.timers.tick(2500);
+  const result = await pending;
+  assert.equal(result.reason, "emergency");
+  assert.equal(result.heartbeatUntil, previous.heartbeatUntil);
+  assert.equal(result.stopped, Date.now());
+  assert.equal(writes, 2);
+  assert.equal(result.monitor.heartbeatCopies, 1);
+  assert.equal(await h.reserve(ask(0)), null);
+});
+
+test("contract: duplicate operator calls acknowledge one cost window and arm once across a wake", async t => {
+  const h = host(t);
+  await h.post("start");
+  h.advance(2000);
+  const reading = { at: Date.now(), spentMicros: 23, tailMicros: 14 };
+  assert.equal(await h.observe(reading), true);
+  const beat = () => h.env.CROWD_CONTROLLER.getByName("campaign").command(plan.run, "heartbeat", reading.at);
+  const initial = await beat(), saved = h.guardState();
+  assert.equal(initial.heartbeatUntil, reading.at + 30000);
+  h.wake();
+  h.advance(1000);
+  assert.equal(await h.observe({ ...reading }), true);
+  for (const bad of [{ startMs: plan.opens - 1 }, { spentMicros: 24 }, { tailMicros: 13 }])
+    assert.equal(await h.observe({ ...reading, ...bad }), false);
+  assert.deepEqual(await beat(), initial);
+  assert.equal(h.stored().monitor.samples, 2);
+  assert.deepEqual(h.guardState(), saved);
+  h.advance(2500);
+  assert.equal(await h.observe(reading), false);
+  assert.ok(await h.observe({ spentMicros: 24 }));
+  assert.equal(await beat(), null);
+  assert.equal(h.guardDue(), initial.heartbeatUntil);
 });
 
 test("regression: a committed cost reading can be confirmed while its only write reply is in flight", async t => {

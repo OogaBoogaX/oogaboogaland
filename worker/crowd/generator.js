@@ -120,7 +120,7 @@ export function generator(env, config, constrain) {
         if (now < state.started + Math.floor(arrivalMs * machine / machines)) return stats();
         const lease = await controller.reserve({ run, machine, serial: 0, want, lagMs: 0 });
         if (!lease || lease.first !== first || lease.end !== end) throw new Error("Reservation refused");
-        client = fixtureDriver(controller, env.CROWD_ROOMS, lease, micros);
+        client = fixtureDriver(controller, env.CROWD_ROOMS, lease, micros, env.CROWD_CONTROLLER);
         if (!await client.advance()) throw new Error("Admission failed");
         due = Date.now() + tick;
       }

@@ -84,7 +84,8 @@ export class BrowserSupervisor extends DurableObject {
     await Promise.all(Array.from({ length: plan.machines }, async (_, machine) => {
       const lease = await controller.reserve({ run: this.#run, machine, serial: 0, lagMs: 0, want: config.want });
       if (!lease || this.#sealed) throw new Error();
-      const driver = this.#drivers[machine] = fixtureDriver(controller, this.env.CROWD_ROOMS, lease, config.micros);
+      const driver = this.#drivers[machine] = fixtureDriver(controller, this.env.CROWD_ROOMS, lease,
+        config.micros, this.env.CROWD_CONTROLLER);
       if (!await driver.advance()) throw new Error();
     }));
     if (this.#sealed) return false;
@@ -119,7 +120,9 @@ export class BrowserSupervisor extends DurableObject {
           machines = this.#drivers.map(() => ({}));
           started = Date.now();
         }
-        const replies = await Promise.all(this.#drivers.map((d, i) => d.advance(want, lag, undefined, machines?.[i])));
+        // A drain settles the final meter. It requests no new slice.
+        const replies = await Promise.all(this.#drivers.map((d, i) =>
+          d.advance(machines ? want : undefined, lag, undefined, machines?.[i])));
         if (action === "drain") {
           const row = await this.env.CROWD_CONTROLLER.getByName("campaign").command(run, "status");
           await this.fence(run);

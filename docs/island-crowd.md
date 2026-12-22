@@ -98,6 +98,17 @@ Bodyless authenticated POSTs select `start`, `gather`, `hold`, `scatter`, `cross
 `reconnect`, `quiet`, `drain` or emergency `stop`. Only `heartbeat` renews the 30-second
 watchdog. Reading `status` leaves it unchanged. The deadline never slides. An alarm
 checks the earliest outstanding expiry, and every operation checks again after a wake.
+An unanswered renewal gets one copy on a fresh watchdog stub after one
+second, inside the original 3,500 ms bound. Both carry the same issue time
+and offer. A second delivery returns the saved expiry, including any clock
+adjustment, without writing the alarm again. The monitor counts each send
+of a copy in `heartbeatCopies`. Start has a single delivery.
+
+The private operator can key a heartbeat to the current cost timestamp.
+Another delivery for that window returns the existing decision. A stale
+key cannot arm a newer window. An exact repeat of a live cost reading
+within 3,500 ms acknowledges the same sample without changing its time,
+the totals or the guard. A changed amount, tail or start time is refused.
 A missing controller, lost generator, excess lag, impossible report or exhausted resource
 ends the run. A terminal record expires 24 hours after the run deadline or is replaced
 by the next distinct grant after confirmed cleanup, the old start window and all lease expiries. Collect
@@ -109,7 +120,15 @@ subset. It reserves the full next batch against all three limits before returnin
 lease valid for at most ten seconds. A generator seeing an issue time up to 100 ms
 ahead waits once for its clock, then checks issuance and both the previous and
 new expiries before use. A larger offset, early wake or late reply stops the
-generator. No timestamp moves and no reservation is retried.
+generator. The initial reservation is never repeated. After one second
+without a reply to a renewal, the driver may send one copy on a fresh
+stub inside the old lease. Both calls share one request key and retired
+meter report. Only the first successful exchange reserves a slice. An
+identical delivery can collect the same unused lease once, before the
+old expiry and before ticket issuance or a phase change. Only the first
+response reaches the meter. An explicit refusal stops the exchange.
+The driver reports cumulative `reserveCopies` in its stats and on media
+renewals that needed a copy.
 Use one `meter` per lease and call `take` before
 each batch. Retire the meter before exchanging its serial, measured usage, lag and
 next request. Replaying an old serial grants nothing. A drain accepts final reports

@@ -119,7 +119,8 @@ export const settlement = (s, source) => s.reason ? {
 } : null;
 
 // Trusted generator service RPC only. Serial zero requests the first slice. Every subsequent call settles
-// the current serial and irrevocably retires it. A duplicate, expired or out-of-order request gets nothing.
+// the current serial and irrevocably retires it. A private driver can read back
+// its exact outstanding renewal once. This never repeats the settlement.
 export const exchange = (s, request, now) => {
   expire(s, now);
   const p = s.plan;
@@ -129,7 +130,20 @@ export const exchange = (s, request, now) => {
   const first = Math.floor(machine * p.players / p.machines);
   const end = Math.floor((machine + 1) * p.players / p.machines);
   const last = s.slots[machine];
-  if (serial !== (last ? last.serial : 0)) return null;
+  const key = request.renewal;
+  if (key !== undefined && (!last || !within(serial, 1, s.serial) || typeof key !== "string" ||
+      !/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(key))) return null;
+  if (serial !== (last ? last.serial : 0)) {
+    const receipt = last?.receipt;
+    if (!receipt || receipt.key !== key || receipt.serial !== serial || last.proofs ||
+        now < last.issued || now >= receipt.until || s.phase !== receipt.phase ||
+        lagMs !== receipt.lagMs || request.playerMs !== receipt.playerMs ||
+        !RESOURCES.every(k => used?.[k] === receipt.used[k] && want?.[k] === last.limit[k])) return null;
+    delete last.receipt;
+    return { run: p.run, seed: p.seed, phase: s.phase, machine, first, end,
+      publisherEnd: Math.min(end, Math.max(first, p.publishers)), serial: last.serial,
+      issued: last.issued, until: last.until, limit: copy(last.limit) };
+  }
   if (!within(lagMs, 0, Number.MAX_SAFE_INTEGER)) return stop(s, "invalid-report", now);
   s.peakLagMs = Math.max(s.peakLagMs, lagMs);
   if (lagMs > p.maxLagMs) return stop(s, "saturated", now);
@@ -161,8 +175,11 @@ export const exchange = (s, request, now) => {
   add(s.reserved, limit);
   if (!last) s.participating++;
   s.slots[machine] = { serial: ++s.serial, issued: now, until, limit };
-  return { run: p.run, seed: p.seed, phase: s.phase, machine, first, end,
+  const lease = { run: p.run, seed: p.seed, phase: s.phase, machine, first, end,
     publisherEnd: Math.min(end, Math.max(first, p.publishers)), ...s.slots[machine] };
+  if (key !== undefined) s.slots[machine].receipt = { key, serial, until: last.until,
+    used: copy(used), playerMs: request.playerMs, lagMs, phase: s.phase };
+  return lease;
 };
 
 // Run this in the consumer before committing a batch. Retiring the meter precedes renewal, so a delayed

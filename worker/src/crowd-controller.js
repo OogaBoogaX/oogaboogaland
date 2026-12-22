@@ -71,14 +71,6 @@ function admission(ctx, env, name, key, run, challenge) {
   });
 }
 
-// The guard may shorten the controller's offer. Publish only the expiry it actually armed.
-async function armHeartbeat(guard, s, issued, renew) {
-  const until = await guard.arm(s.plan.run, s.heartbeatUntil, renew, issued);
-  if (!Number.isSafeInteger(until) || until <= Date.now() || until > s.heartbeatUntil) return false;
-  s.heartbeatUntil = until;
-  return true;
-}
-
 // A private cost sample can arrive just ahead of the receiving object's clock.
 // Wait once inside the existing delivery deadline. Keep the original timestamp
 // and check expiry, freshness and ordering against the clock after the wait.
@@ -107,7 +99,12 @@ export class CrowdGuard extends DurableObject {
       if (renew === true) {
         if (old?.run !== run || old.until <= latest || old.attempts || until < old.until ||
             old.deadline !== g.plan.deadline) return false;
+        // A copied arm returns the original (possibly shortened) expiry.
+        // Recomputing it on the later clock could lengthen the watchdog.
+        if (old.heartbeatIssued === issued) return old.until;
+        if (old.heartbeatIssued > issued) return false;
         old.until = until;
+        old.heartbeatIssued = issued;
         await storage.setAlarm(until);
         await storage.put(WATCH, old);
       } else {
@@ -286,9 +283,9 @@ export default {
 export class CrowdController extends DurableObject {
   admission(run, challenge) { return admission(this.ctx, this.env, NAME, KEY, run, challenge); }
 
-  command(run, action) {
+  command(run, action, at) {
     if (!ACTIONS.has(action)) return null;
-    return this.#change(run, action, null);
+    return this.#change(run, action, action === "heartbeat" ? at : null);
   }
 
   result(run) {
@@ -317,6 +314,30 @@ export class CrowdController extends DurableObject {
       if (result !== confirmed) return result === true;
       m.confirmedByRead = (m.confirmedByRead || 0) + 1;
       m.lastReceiptReadMs = Date.now() - sent;
+      return true;
+    } finally { clearTimeout(timer); }
+  }
+
+  // A missing request and a missing reply look alike. Offer the exact
+  // same renewal once on a fresh stub. Only the guard's saved expiry counts.
+  async #armHeartbeat(guard, s, issued, renew) {
+    const { run } = s.plan, offered = s.heartbeatUntil, m = s.monitor;
+    let timer;
+    try {
+      const until = await bounded(() => {
+        const first = guard.arm(run, offered, renew, issued);
+        if (!renew) return first;
+        const copy = new Promise(resolve => {
+          timer = setTimeout(() => {
+            m.heartbeatCopies = (m.heartbeatCopies || 0) + 1;
+            resolve(Promise.resolve().then(() =>
+              this.env.CROWD_GUARD.getByName(WATCH).arm(run, offered, true, issued)));
+          }, 1000);
+        });
+        return Promise.race([first, copy]);
+      }, 3500);
+      if (!Number.isSafeInteger(until) || until <= Date.now() || until > offered) return false;
+      s.heartbeatUntil = until;
       return true;
     } finally { clearTimeout(timer); }
   }
@@ -393,7 +414,7 @@ export class CrowdController extends DurableObject {
           if (g.media) fresh.media = g.media;
           if (this.env.CROWD_RUN === run) fresh.generatorHost = "durable-object";
           supervise(fresh);
-          if (!await armHeartbeat(guard, fresh, now, false)) return null;
+          if (!await this.#armHeartbeat(guard, fresh, now, false)) return null;
           s = fresh;
           reply = record(s);
         } else if (s && action !== "start") {
@@ -406,9 +427,15 @@ export class CrowdController extends DurableObject {
             if (g.fixtures) reply = await fixtureBatch(s, request, action === "redeemFixtures", now);
           }
           else if (action === "observe") {
-            reply = observe(s, request, now);
             const m = s.monitor;
+            // A copied reading acknowledges one live observation. Never
+            // refresh its timestamp, spend, sample count or guard record.
+            if (!s.reason && s.phase !== "drain" && m.samples && request.at === m.at)
+              return now >= s.observed && now - s.observed < 3500 && request.startMs === s.started &&
+                request.spentMicros === m.spentMicros && request.tailMicros === m.tailMicros;
+            reply = observe(s, request, now);
             if (reply) {
+              s.observed = now;
               const recorded = await this.#recordCost(guard, run, m);
               if (recorded !== true) {
                 control(s, "stop", now);
@@ -416,9 +443,21 @@ export class CrowdController extends DurableObject {
               }
             }
           } else if (action) {
+            // A private heartbeat names its cost window. Both deliveries
+            // return the same expiry, even after waking on a new stub.
+            const keyed = action === "heartbeat" && request !== undefined;
+            if (keyed && !s.reason && s.phase !== "drain") {
+              if (!s.monitor.samples || request !== s.monitor.at) return null;
+              if (s.heartbeatAt === request) return record(s);
+            }
+            const previous = s.heartbeatUntil;
             control(s, action, now);
-            if (!s.reason && s.phase !== "drain" && action === "heartbeat" && !await armHeartbeat(guard, s, now, true))
-              control(s, "stop", now);
+            if (!s.reason && s.phase !== "drain" && action === "heartbeat") {
+              if (!await this.#armHeartbeat(guard, s, now, true)) {
+                s.heartbeatUntil = previous;
+                control(s, "stop", Date.now());
+              } else if (keyed) s.heartbeatAt = request;
+            }
             reply = record(s);
             if (action === "status" && s.media) reply.mediaScenario = s.media.scenario;
           } else reply = exchange(s, request, now);
