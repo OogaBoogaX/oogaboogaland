@@ -9421,11 +9421,6 @@
     if (labDoor && !cloudPlaying()) labDoor.entrance.afterCamera(camera, dt, !!architectCave?.active);
     // The factory's window follows the eye, so it moves once the camera is final for the frame.
     if (factoryMouth && factoryMouth.hall) factoryMouth.hall.update(dt, camera, RENDER_OPTS, !factoryMouth.phase.paused);
-    if (factoryMouth && factoryMouth.roofWindow) {
-      const r = island.roofOpening;
-      factoryMouth.roofEffectsActive = effectsActiveAt(r.x, r.y, r.z, factoryMouth.roofEffectsActive, 24, 32);
-      factoryMouth.roofWindow.update(dt, camera, RENDER_OPTS, factoryMouth.roofEffectsActive);
-    }
     if (bifrostIsle) updateBifrostWindow(dt);
     headquarters.lounge.pose(dt);
     updateMatrixControl(dt, player);
@@ -12303,7 +12298,6 @@
     petReactions.dispose();
     fx.reset();
     if (factoryMouth?.hall) factoryMouth.hall.suspend();
-    if (factoryMouth?.roofWindow) factoryMouth.roofWindow.suspend();
     hud.dispose();
     BL.net.setBody(null); BL.net.setBlend(null, 0); BL.net.setHub(false); zoneHeld = null;
     CLANKER_REST_SLOPE.supportEntry = RAGE_WARP_MOTION.supportEntry = null;
@@ -12343,7 +12337,6 @@
     startIslandWorld();
     if (timechainIsland.gate.resume()) hud.toast(`Room ${timechainIsland.gate.preselected} is chosen at the keypad · walk up to it and press Enter to go in`);
     if (factoryMouth?.hall) factoryMouth.hall.resume();
-    if (factoryMouth?.roofWindow) factoryMouth.roofWindow.resume();
     weather = weatherMod.create({ root, renderer, camera, heightAt: mempoolIsland.rainAt, fx, onRain: mempoolIsland.rainHit, centre: mempoolIsland.centre });
     footsteps = BL.footsteps.create(null, footSurface);
     petReactions = BL.petReactions.create();
@@ -12353,7 +12346,6 @@
     mempoolIsland.paintings.refresh(chain.snapshot); refreshChainSign();
     // As enter does: the distant island rests until the first proximity check below wakes it.
     poolEffectsActive = poolCameraActive = false; poolEffectsTime = 0;
-    if (factoryMouth) factoryMouth.roofEffectsActive = false;
     weather.update(0, null);
     weather.pause(true);
     unsubscribeChain = chain.subscribe(onChain);
@@ -12897,18 +12889,10 @@
     // one factory node: the island ticks it while it is here, as the hall does.
     if (factoryMouth) {
       Object.assign(factoryMouth, { phase: BL.labPhase.create(factoryMouth.group, factoryMouth.mouth, factoryMouth.opening, BL.factoryModels.SHIELD_Z, BL.factoryWindow.TINT), hum: 0, node: BL.factoryFeed.node(world) });
-      factoryMouth.roofEffectsActive = false;
       factoryWalk.eyes = BL.factoryWindow.eyes(pilot, camera);
       factoryReady = BL.doorReady.create({ code: "factory-scene", extra: BL.factoryModels.hangarEntry() ? "hangar-scene" : null, scope: "factory",
         steps: (slice) => BL.scenes.factory.warmSteps(renderer, slice, factoryWarm) });
       factoryMouth.hall = renderer.kind === "webgl2" ? BL.factoryWindow.create({ group: factoryMouth.group, mouth: factoryMouth.mouth, node: factoryMouth.node }) : null;
-      if (factoryMouth.hall && island.roofOpening) {
-        const roof = island.roofOpening;
-        const group = createNode({ position: { x: roof.x, y: roof.y - BL.factoryWindow.AXIS, z: roof.z }, rotation: { x: -Math.PI / 2, y: factoryMouth.mouth.ry, z: 0 } });
-        addChild(root, group); placed.push(group); cloudOffMap.push(group);
-        factoryMouth.roofWindow = BL.factoryWindow.create({ group, mouth: factoryMouth.mouth, node: factoryMouth.node, roof });
-        factoryMouth.hall.debug.roof = factoryMouth.roofWindow.debug;
-      }
     }
     yield* pause(slice);
     // B.C.A.'s veil glows warm, a lamp's amber, over the office the gorillas suit up behind.
@@ -13957,7 +13941,6 @@
     caveVeils.length = 0;
     if (factoryMouth) {
       if (factoryMouth.hall) factoryMouth.hall.dispose();
-      if (factoryMouth.roofWindow) factoryMouth.roofWindow.dispose();
       factoryMouth.phase.dispose();
     }
     if (bcaMouth) bcaMouth.phase.dispose();
