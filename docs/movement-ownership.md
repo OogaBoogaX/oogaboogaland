@@ -51,8 +51,9 @@ deploy and a return within 24 hours. An older note, an altered one, another acco
 now inside something solid is ignored, and the player starts at the spawn point. If the Room still has the
 player's record, or a returning traveller's seat has their position, that counts instead of the note.
 A note proves the player stood there within the day, not that it was the last place, so a changed client can use an
-older one to return to an earlier spot. The directory makes the signing key once and gives it to the homes privately
-(`socketPlaceKey`). Deleting its `place_key` row and restarting the homes ends every note.
+older one to return to an earlier spot, with the fuel and the travel pause it had then. The directory makes the
+signing key once and gives it to the homes privately (`socketPlaceKey`). A home asks for it once. After a failed
+answer it gives no notes for 5 seconds, while a returning player's note still asks. Deleting its `place_key` row and restarting the homes ends every note.
 
 Rejected displacement stays at the last safe position. A limited turn still advances. The newest
 correction for the current socket, body and zone is applied before the hub reports its next pose.

@@ -164,10 +164,35 @@ test("rule: a note into a wall built since is dropped, and none is given for a v
   await w.walk(c, { x: 4, y: 0, z: 3.5 });
   await w.second();
   assert.deepEqual(c.notes(), []);
-  // Still in the same spot once it answers.
+  // Still in the same spot once it answers, and once the pause after its last failure is over.
   w.env.down = false;
-  await stand(c);
+  for (let i = 0; i < 5; i++) await stand(c);
   assert.equal(c.notes().length, 1);
+});
+
+test("regression: a full home asks for the key once, and after a failure only a returning player asks for five seconds", async t => {
+  const w = world(t), a = await w.join(1), sent = [], placed = [], players = new Map();
+  await w.walk(a, SPOT);
+  await w.second();
+  const note = a.notes().at(-1), before = w.asked.length;
+  const notes = placeNotes({ env: w.env, players, send: (ws, m) => sent.push(m), authority: { place: (who, at) => placed.push(at.x) } });
+  for (let id = 1; id <= 28; id++) players.set(id, { id, zone: "outside", ws: {}, outsideAnchor: { x: id, y: 0, z: 0, yaw: 0 } });
+  const everybody = () => Promise.all([...players.values()].map(p => notes.give(p))), asks = () => w.asked.length - before;
+  w.env.down = true;
+  await everybody();
+  await everybody();
+  assert.deepEqual([asks(), sent.length], [1, 0]);
+  await notes.take({ id: 1 }, note);
+  assert.deepEqual([asks(), placed], [2, []]);
+  w.env.down = false;
+  t.mock.timers.tick(4999);
+  await everybody();
+  assert.deepEqual([asks(), sent.length], [2, 0]);
+  await notes.take({ id: 1 }, note);
+  assert.deepEqual([asks(), placed], [3, [6]]);
+  // Its answer serves the notes as well, before the pause is over.
+  await everybody();
+  assert.deepEqual([asks(), sent.length], [3, 28]);
 });
 
 test("contract: the page hands its note to the island alone, from this visit or the last, under its own account", async () => {
