@@ -347,8 +347,11 @@ offer nothing opens.
 - A home sends its input to the node, and the node asks the owner itself. It publishes what the owner accepted,
   never what the home sent.
 - The first pass of a burst uses RPC while links open. A link that closes under a call repeats it by RPC.
-  An answer a second late does the same and drops the link. Either way the call is sent twice at most. A lost
-  link is not opened again within five seconds.
+  An answer a second late does the same and drops the link. Only the home repeats, under the rules above for a
+  second send, so a call is sent twice at most and never again once membership has changed. A node that loses
+  its owner's link closes the home's. A lost link is not opened again within five seconds.
+- `stats()` counts `linkOpens` (requests to open one), `linkCalls` and `linkRepeats` (calls sent again because
+  their link was lost). A late call's copy counts in `inputHedges` or `viewHedges` as before, never in both.
 - Links close 1.25 seconds after the last pose, so a resting home, owner or node can sleep. Its probes use RPC.
 - Links hold no player data and are never reachable from a page.
 

@@ -1,7 +1,7 @@
 // The private link that carries a repeated call (worker/crowd/link.js). Sockets here are plain objects.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { answer, either, linkTo, readHome } from "../crowd/link.js";
+import { answer, linkTo, readHome } from "../crowd/link.js";
 
 function socket() {
   const on = { message: [], close: [], error: [] };
@@ -53,21 +53,6 @@ test("rule: a socket that opens after its link was dropped is closed, and a refu
     await link.open();
     assert.equal(link.ask("a"), null);
   }
-});
-
-test("rule: a linked call and its copies never make more than one RPC, and all get its answer", async () => {
-  let calls = 0, fail, stalls = 0;
-  const rpc = async () => "rpc " + ++calls;
-  const send = either(() => new Promise((_, reject) => { fail = reject; }), () => { stalls++; fail(new Error("closed")); }, rpc);
-  const first = send(false), copy = send(true);
-  assert.deepEqual(await Promise.all([first, copy]), ["rpc 1", "rpc 1"]);
-  assert.equal(stalls, 1);
-  const lost = either(() => Promise.reject(new Error("closed")), () => {}, rpc);
-  assert.equal(await lost(false), "rpc 2");
-  assert.equal(await lost(true), "rpc 2");
-  // Without a link both sends are RPCs, as before.
-  const plain = either(() => null, () => {}, rpc);
-  assert.deepEqual([await plain(false), await plain(true)], ["rpc 3", "rpc 4"]);
 });
 
 test("rule: the answering side runs only the calls it names and closes on anything else", async () => {

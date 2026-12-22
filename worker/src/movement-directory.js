@@ -57,7 +57,7 @@ export class MovementControl extends WorkerEntrypoint {
   }
 
   // A socket for the one call each side repeats (worker/crowd/link.js): a node's input to its owner, or a
-  // home's revision check. Only the motion Worker's private binding reaches this entrypoint.
+  // home's revision check. It has no public route: only the motion and island Workers' private bindings reach it.
   fetch(request) {
     const owner = Number(request.headers.get("x-owner")), home = Number(request.headers.get("x-home"));
     if (!enabled(this.env) || request.headers.get("Upgrade")?.toLowerCase() !== "websocket") return missing();

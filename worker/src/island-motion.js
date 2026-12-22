@@ -74,7 +74,7 @@ export function islandMotion(room) {
   const peers = room.islandName ? outsidePeers(room) : null;
   // A metered home without a charge for them keeps to RPC. Its limits must see every call.
   const charge = metered ? streams.charge : null;
-  const links = peers && (charge || !metered) ? motionLinks(streams, room.islandName.slice(7), charge) : null;
+  const links = peers && (charge || !metered) ? motionLinks(streams, room.islandName.slice(7), charge, () => stats.linkOpens++) : null;
   let flow = 0;
   let timer = null, until = 0, wake = Infinity, probe = Infinity, failed = 0;
   const entries = new Map(), retired = new Set();
@@ -82,22 +82,32 @@ export function islandMotion(room) {
   // Reuse the captured request, including sequence or listener acknowledgments.
   // Both pay the full charge. Only the first result (including refusal) applies.
   const hedged = new Set();
-  async function dispatch(scope, send) {
-    const before = revision, expires = Date.now() + 2000;
-    const first = send(false);
-    if (!peers || hedged.has(scope)) return deadline(first);
-    let timer;
+  async function dispatch(scope, rpc, link) {
+    const before = revision, expires = Date.now() + 2000, pair = !!peers && !hedged.has(scope);
+    let second = null, timer;
+    // The one second send, always an RPC: after a second, or once the link
+    // that carried the first is lost. Each is counted under its own reason.
+    function again(reason) {
+      if (second) return second;
+      if (!pair || before !== revision || Date.now() >= expires) return null;
+      if (scope === "view" && plan.expiresAt <= Date.now()) return null;
+      hedged.add(scope);
+      stats[reason]++;
+      second = rpc();
+      Promise.allSettled([first, second]).then(() => hedged.delete(scope));
+      return second;
+    }
+    const linked = links && link();
+    if (linked) stats.linkCalls++;
+    const first = linked ? linked.catch(error => again("linkRepeats") || Promise.reject(error)) : rpc();
+    if (!pair) return deadline(first);
     try {
       const copy = new Promise(resolve => {
         timer = setTimeout(() => {
-          if (before !== revision || Date.now() >= expires) return;
-          if (scope === "view" && plan.expiresAt <= Date.now()) return;
-          hedged.add(scope);
-          if (scope === "view") stats.viewHedges++;
-          else stats.inputHedges++;
-          const second = send(true);
-          Promise.allSettled([first, second]).then(() => hedged.delete(scope));
-          resolve(second);
+          const sent = again(scope === "view" ? "viewHedges" : "inputHedges");
+          if (!sent) return;
+          resolve(sent);
+          if (linked) links.stalled();
         }, 1000);
       });
       return await deadline(Promise.race([first, copy]));
@@ -110,6 +120,7 @@ export function islandMotion(room) {
   let stage = "reconcile";
   const stats = { admissions: 0, renewals: 0, moves: 0, routed: 0, served: 0, failures: 0,
     inputBatches: 0, frameWrites: 0, inputHedges: 0, viewHedges: 0, controlHedges: 0, topologyCopies: 0,
+    linkOpens: 0, linkCalls: 0, linkRepeats: 0,
     failureStage: "none", firstStage: "none", firstReason: "none",
     firstAt: 0, lastAt: 0, resyncs: 0, since: Date.now() };
   const current = e => matches(e, room.players.get(e.id)) && !e.player.held &&
@@ -294,9 +305,9 @@ export function islandMotion(room) {
       }
       if (updates.length) {
         const epoch = plan.epoch;
-        const rpc = async () => rpcValue(streams.input(owner, epoch, updates));
         flow = now + 1250;
-        const result = await dispatch(owner, links ? links.input(owner, epoch, updates, rpc) : rpc);
+        const result = await dispatch(owner, async () => rpcValue(streams.input(owner, epoch, updates)),
+          () => links.input(owner, epoch, updates));
         // Count the durable receipt even if the relay needs a new epoch.
         // An RPC with no reply contributes to failures, never an inferred write.
         if (result.inputBatches === 1) stats.inputBatches++;
@@ -358,8 +369,8 @@ export function islandMotion(room) {
       const listeners = new Map();
       for (const [owner, group] of byOwner) listeners.set(owner, group.map(listener));
       const epoch = plan.epoch;
-      const rpc = async () => rpcValue(streams.pickHome(epoch, [...listeners.values()].flat()));
-      serve(await dispatch("view", links ? links.view(epoch, listeners, rpc) : rpc));
+      serve(await dispatch("view", async () => rpcValue(streams.pickHome(epoch, [...listeners.values()].flat())),
+        () => links.view(epoch, listeners)));
     } else if (!peers) {
       const reads = await Promise.allSettled([...byOwner.values()].map(async group =>
         serve(await bounded(streams.pickMany(plan.epoch, group.map(listener))))));

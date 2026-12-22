@@ -143,7 +143,66 @@ test("rule: a link that closes under a call costs one RPC, never the pass", asyn
   assert.ok(h.picks() > picks);
   await stroll(h, p, 45);
   assert.equal(link.opened(), 3);
-  assert.equal(h.motion.stats().failures, 0);
+  const s = h.motion.stats(), calls = link.calls.filter(call => !call.endsWith("pick")).length;
+  assert.deepEqual([s.failures, s.linkRepeats, s.inputHedges, s.viewHedges, s.linkOpens, s.linkCalls], [0, 1, 0, 0, 3, calls]);
+});
+
+test("rule: a linked call is sent twice at most, late or lost, and never again once membership has changed", async t => {
+  const flush = () => new Promise(resolve => setImmediate(resolve));
+  // The next linked input is left silent, or loses its link. RPC answers wait for answer().
+  async function held(mode) {
+    let hold = false;
+    const h = home(t), link = linked(h, ws => !hold || mode === "lost" && void ws.close());
+    const p = await h.join(1), input = h.streams.input, sent = [], waiting = [];
+    await stroll(h, p, 3);
+    const before = h.motion.stats();
+    h.streams.input = (...call) => {
+      sent.push(structuredClone(call));
+      return new Promise(resolve => waiting.push(() => resolve(input(...call))));
+    };
+    hold = true;
+    p.x = 7;
+    p.poseSeq++;
+    const pass = h.pass(100);
+    await flush();
+    assert.equal(link.calls.at(-1), "1:input");
+    return { h, link, p, sent, pass, answer() { hold = false; for (const f of waiting) f(); },
+      counts() {
+        const s = h.motion.stats();
+        return [sent.length, s.linkRepeats - before.linkRepeats, s.inputHedges - before.inputHedges, s.failures];
+      } };
+  }
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+
+  const late = await held("silent");
+  assert.deepEqual(late.counts(), [0, 0, 0, 0]);
+  t.mock.timers.tick(1000);
+  await flush();
+  // Dropping the late link repeats nothing. The directory's owed no answer and stays.
+  assert.deepEqual(late.counts(), [1, 0, 1, 0]);
+  assert.equal(late.link.open.size, 1);
+  late.answer();
+  await late.pass;
+  assert.deepEqual(late.counts(), [1, 0, 1, 0]);
+
+  const lost = await held("lost");
+  assert.deepEqual(lost.counts(), [1, 1, 0, 0]);
+  t.mock.timers.tick(1000);
+  await flush();
+  assert.deepEqual(lost.counts(), [1, 1, 0, 0], "The repeat gets no copy of its own");
+  lost.answer();
+  await lost.pass;
+  assert.equal(lost.sent[0][2][0].x, 7);
+
+  for (const cut of [true, false]) {
+    const old = await held("silent");
+    old.h.motion.changed(old.p);
+    if (cut) for (const ws of old.link.open) ws.close();
+    t.mock.timers.tick(2000);
+    await flush();
+    assert.deepEqual(old.counts(), [0, 0, 0, 1], "An old membership's call is not sent again");
+    old.answer();
+  }
 });
 
 test("rule: a metered home pays for each linked call first, and stays on RPC if it cannot", async t => {
