@@ -178,6 +178,13 @@ that check and the alarm only runs the renewals, since each alarm is a billed
 write and request. The timer is set as a pass ends. One lost with the Room is set
 again by the next renewal. To go back, unset it. New nodes never call back to a home. The receiving method
 remains available for older nodes during a rolling upgrade.
+
+`HOME_TIMER=1` on the island Worker does the same for everything a numbered home has due while it has
+players: its renewals, its report to the directory, its sweeps. A timer starts each pass, and the alarm is a
+backup up to 20 seconds ahead. A home that loses its memory wakes by that alarm, well inside every
+45-second lease. Passes never overlap. What another object's call makes due still goes by the alarm, so no
+chain of calls grows. An empty home has the alarm alone. To go back, unset it: the backup alarm runs the
+next pass and registers the usual one. Set it with `PROBE_TIMER`, or every probe is a whole pass.
 The combined profile includes destination admission,
 the casino, Sphere, Studio and Arcade switches and site private messaging.
 The numbered home serializes travel. The directory holds the current physical
@@ -294,8 +301,10 @@ combat and movement do not depend on the Commons writer.
 * `LEASE_AHEAD_MS` on the movement Worker stores renewed deadlines ahead of the true ones, up to 300000. Unset
   or 0 writes every renewal, as above. When set, memberships and connection seats keep their true 45-second deadline
   in memory (`worker/src/lease-clock.js`). A renewal is written only when its answer would promise more than
-  the row holds, and then that many milliseconds ahead: with 120000, about once in 75 seconds. Holds,
-  returns, new seats and transfers still store the exact deadline.
+  the row holds, and then that many milliseconds ahead: with 120000, about once in 75 seconds, and with 300000,
+  about once in 255. Holds, returns, new seats and transfers still store the exact deadline.
+  * The directory goes by the deadline in memory, so the players of a home that dies are freed after 45 seconds,
+    however far ahead their leases were just stored.
   * A new directory object knows only the stored deadline. It gives an active lease until then or
     50 seconds from its start, whichever is sooner. That is never earlier than a player was told.
     A vanished player's seat can stay taken that much longer, and until the stored deadline if the directory keeps
@@ -308,6 +317,8 @@ combat and movement do not depend on the Commons writer.
   * Each owner's load reading stays in memory too, since every heartbeat replaces it. After a restart the directory
     has none, so an advised move waits out ten seconds of pressure, or three minutes of quiet, from the start.
     When an owner last changed is still stored.
+  * So does the page in each home that could run the crew (`hub_home`), which every home reports again within three
+    seconds. The first report after a restart elects a host under a new epoch.
   * To go back to code without this, set it to 0, wait two leases or the old setting, whichever is longer,
     then deploy. Older owner code ignores the deadlines in the frame and would drop those poses.
 * The service sweeps expired records on each command and schedules the earliest outstanding expiry. An alarm
@@ -508,7 +519,7 @@ The offline host runs the actual SQL in memory. It covers the final seat, held a
 single-use grants, interrupted commits, missed freezes, lost replies, alarm recovery, disabled
 environments, sustained overload and quiet consolidation. `lease-ahead.test.mjs` covers restarts, rollbacks and
 an abandoned directory with `LEASE_AHEAD_MS` set, and `pose-resend.test.mjs` owner restarts with `POSE_RESEND` set. `directory-memory.test.mjs`
-covers the member counts and load readings the directory keeps between heartbeats. The same book was exercised with
+covers the member counts, load readings and crew candidates the directory keeps between heartbeats. The same book was exercised with
 200 accounts across seven owners, 500 across 16 and 1,000 across 32. These are allocation checks. They establish
 no capacity, latency, audio or rendering guarantee for real users.
 

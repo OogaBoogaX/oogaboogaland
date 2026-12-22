@@ -63,7 +63,7 @@ import { sweepRepositories } from "./character-repos.js";
 // The voice cleanup queue's bound (`shedCleanup`).
 const CLEANUP_JOBS_MAX = 64;
 // A missed wake cannot wait for a minute-long sweep. A seat has 25 seconds left when its renewal falls due.
-const SEAT_ALARM_GRACE_MS = 2500;
+const SEAT_ALARM_GRACE_MS = 2500, HOME_BACKUP_MS = 20000;
 // A held player's socket while its page is away (`hold`): anything written to it goes nowhere, as to a socket closing,
 // so every path that sends to a player or saves its attachment needs no word about holds.
 const GONE = Object.freeze({ readyState: 3, send() { throw new Error("held"); }, serializeAttachment() {}, deserializeAttachment() { return null; }, close() {} });
@@ -114,6 +114,7 @@ export class Room extends DurableObject {
     if (!this.copy && env?.MOVEMENT_CONTROL && env.MOTION_CONTROL && ctx.id?.name !== "island" && splitIsland(env)) {
       if (/^island:([1-9]|[12][0-9]|3[0-2])$/.test(ctx.id.name)) {
         this.islandName = ctx.id.name;
+        this.homeTimer = env.HOME_TIMER === "1";
         this.motion = islandMotion(this);
         if (env.MOVEMENT_AUTHORITY === "1") this.authority = movementAuthority(this, this.constructor.propSurface);
         if (env.ROOM) this.hubRelay = hubRelay(this);
@@ -3467,9 +3468,22 @@ export class Room extends DurableObject {
     return Number.isFinite(next) ? next : null;
   }
 
-  async scheduleAlarm() {
-    const next = this.nextAlarm();
+  // HOME_TIMER=1: a timer starts an island home's next pass, and the alarm is only its backup. A home with players is
+  // awake anyway and always has something due within three seconds, and each alarm is a billed write and request. An
+  // object that loses its memory loses the timer, and wakes by the alarm well inside every lease.
+  startNext(next) {
+    if (!this.homeTimer || !this.players.size) return next;
+    clearTimeout(this.nextTimer);
+    this.nextTimer = setTimeout(() => this.background(this.alarm()), Math.max(0, next - Date.now()));
+    return Math.max(next, Date.now() + HOME_BACKUP_MS);
+  }
+
+  // `own` is for the end of this home's own work. Anything another object's call set off has to go by the alarm: a
+  // timer would carry that call's depth into every call it leads to.
+  async scheduleAlarm(own = false) {
+    let next = this.nextAlarm();
     if (next === null) return;
+    if (own) next = this.startNext(next);
     const set = await this.ctx.storage.getAlarm();
     this.alarmRegisteredAt = set;
     const now = Date.now();
@@ -3494,8 +3508,16 @@ export class Room extends DurableObject {
     }
   }
 
-  // Sockets silent past STALE_MS, auto-answered pings included, are evicted as stale.
+  // The platform runs one alarm at a time, and so must the timer. The pass that is running arms the next as it ends,
+  // and an alarm that finds it running stays registered in case it fails.
   async alarm() {
+    if (this.passing) return this.ctx.storage.setAlarm(Date.now() + HOME_BACKUP_MS);
+    this.passing = this.homeTimer;
+    try { await this.alarmPass(); } finally { this.passing = false; }
+  }
+
+  // Sockets silent past STALE_MS, auto-answered pings included, are evicted as stale.
+  async alarmPass() {
     this.alarmStarted = Date.now();
     if (this.socketHome) await this.socketHome.tick();
     this.hubRelay?.tick();
@@ -3554,7 +3576,8 @@ export class Room extends DurableObject {
       await this.ctx.storage.put("sweepAt", this.sweepAt);
     }
     const next = this.nextAlarm();
-    if (next !== null) { await this.ctx.storage.setAlarm(next); this.alarmRegisteredAt = next; }
+    if (this.homeTimer) await this.scheduleAlarm(true);
+    else if (next !== null) { await this.ctx.storage.setAlarm(next); this.alarmRegisteredAt = next; }
     // Connected players' character repositories, a few conditional requests at most (character-repos.js), last of all:
     // evictions, the other sweeps and the next alarm never wait behind a GitHub slow to answer.
     if (sweepDue && !this.copy && this.players.size) try {

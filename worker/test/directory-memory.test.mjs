@@ -75,7 +75,7 @@ function world(t, switches) {
     MOVEMENT: { getByName: name => open(MovementDirectory, name) }, MOVEMENT_OWNERS: { getByName: name => open(MovementOwner, name) } };
   const control = new MovementControl({}, env), members = [], seats = [];
   return {
-    members, directory: disk("outside-v1"), restart: () => objects.delete("outside-v1"),
+    control, members, directory: disk("outside-v1"), restart: () => objects.delete("outside-v1"),
     async join(id) {
       const a = await control.command({ op: "socketRoute", id, login: "u" + id, display: "U" });
       const seat = { id, home: a.home, key: a.key, revision: 0 }, session = "memory-connection-" + id;
@@ -113,4 +113,42 @@ for (const kept of [true, false]) test("rule: a busy owner is split after ten se
   while (!moved && more < 20) { moved = (await w.beat(.95)).moved; more++; }
   assert.ok(moved.ok && moved.owner !== 1);
   assert.equal(more, kept ? 11 : 5);
+});
+
+test("rule: the pages that could run the crew are chosen the same way from memory as from storage, and a restart costs one report", async t => {
+  const answers = [];
+  for (const ahead of ["", "120000"]) {
+    const w = world(t, ahead ? { LEASE_AHEAD_MS: ahead } : {}), seats = new Map(), got = [];
+    const send = q => w.control.command(q), venue = "emberden-casino";
+    for (let id = 1; id <= 30; id++) {
+      const a = await send({ op: "socketRoute", id, login: "u" + id, display: "U" });
+      seats.set(id, { id, home: a.home, key: a.key, revision: 0 });
+      assert.ok((await send({ op: "socketVerify", ...seats.get(id) })).ok);
+    }
+    const near = [...seats.values()].filter(s => s.home === 1).map(s => s.id), far = [...seats.values()].find(s => s.home === 2).id;
+    const report = async id => {
+      const r = await send({ op: "socketHub", ...seats.get(id), term: String(id).padStart(36, "t"), roster: "", viewers: 2, crew: 1, props: 1, followsCrew: true });
+      got.push({ ...r, epoch: r.epoch?.slice(0, 36), until: r.until && r.until - Date.now() });
+      return r;
+    };
+    w.directory.ran.length = 0;
+    assert.equal((await report(near[0])).id, near[0]);
+    assert.deepEqual((await report(far)).homes.map(h => h.home), [1, 2]);
+    // The host's own page went quiet: its claim ends in nine seconds.
+    for (let i = 0; i < 4; i++) { t.mock.timers.tick(2500); await report(far); }
+    assert.equal((await report(near[0])).id, far);
+    await send({ op: "socketHub", home: 2, id: 0 });
+    assert.equal((await report(near[0])).id, near[0]);
+    const { source, revision } = await send({ op: "socketVerify", ...seats.get(near[0]) });
+    assert.ok((await send({ op: "socketMove", ...seats.get(near[0]), source, revision, destination: venue })).ok);
+    assert.equal((await report(far)).id, far);
+    assert.ok((await send({ op: "socketRevoke", id: far })).ok);
+    assert.equal((await report(near[1])).id, near[1]);
+    assert.equal(w.directory.ran.some(q => /^(insert|delete).*hub_home/.test(q)), !ahead);
+    w.restart();
+    assert.equal((await report(near[1])).id, near[1]);
+    answers.push(got);
+    t.mock.timers.reset();
+  }
+  assert.deepEqual(answers[0], answers[1]);
 });

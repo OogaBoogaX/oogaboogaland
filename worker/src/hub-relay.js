@@ -64,7 +64,7 @@ export function hubRelay(room) {
       } while (queued);
     } finally {
       busy = false;
-      await room.scheduleAlarm();
+      await room.scheduleAlarm(true);
     }
   }
   function changed() {

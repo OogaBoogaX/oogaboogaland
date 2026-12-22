@@ -398,9 +398,8 @@ export class MovementDirectory extends DurableObject {
   async #schedule() {
     const storage = this.ctx.storage, now = Date.now();
     const other = storage.sql.exec(`select min(t) as due from
-      (select min(deadline) as t from member where deadline is not null union all select min(until) as t from hub_home
-        union all select min(due) as t from repair)`).one().due;
-    const due = Math.min(this.#book.leases.due(now), this.#seats.leases.due(now), other ?? Infinity, this.#effects?.deadline() ?? Infinity);
+      (select min(deadline) as t from member where deadline is not null union all select min(due) as t from repair)`).one().due;
+    const due = Math.min(this.#book.leases.due(now), this.#seats.leases.due(now), this.#seats.hubs.due(), other ?? Infinity, this.#effects?.deadline() ?? Infinity);
     if (!Number.isFinite(due) || this.#scheduled && this.#scheduled <= due) return;
     this.#scheduled = due;
     try { await storage.setAlarm(due); }

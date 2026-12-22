@@ -461,7 +461,7 @@ export function islandMotion(room) {
             clearTimeout(probing);
             probing = probe === Infinity ? null : setTimeout(() => { probing = null; tick(); }, probe - now);
           }
-          if (retry || renew !== prior || probe !== due) await room.scheduleAlarm();
+          if (retry || renew !== prior || probe !== due) await room.scheduleAlarm(true);
         }
       }
     });

@@ -1147,6 +1147,63 @@ test("a new cleanup repairs an overdue registered alarm without postponing a hea
   assert.equal(writes.length, 0, "an earlier pending wake is preserved");
 });
 
+test("rule: with HOME_TIMER an island home's passes keep their time from a timer, one at a time, and its alarm is only the backup", async t => {
+  t.mock.timers.enable({ apis: ["Date", "setTimeout"], now: 1766430000000 });
+  const { room, add } = studioRoom(), passes = [], sets = [];
+  add(1, { login: "YellowBrokeIt", body: "YellowBrokeIt" });
+  let registered = null, due = Date.now(), hold = null;
+  room.ctx.storage.getAlarm = async () => registered;
+  room.ctx.storage.setAlarm = async at => { registered = at; sets.push(at); };
+  room.sweepAt = Date.now() + 1e6;
+  room.hubRelay = { deadline: () => due, tick() { passes.push(Date.now()); due = Date.now() + 3000; } };
+  room.retryCleanup = async () => { await hold; };
+  const settle = async () => { for (let i = 0; i < 30; i++) await Promise.resolve(); };
+  const run = async ms => {
+    for (const end = Date.now() + ms; Date.now() < end;) {
+      t.mock.timers.tick(100);
+      if (registered && registered <= Date.now()) { registered = null; await room.alarm(); }
+      await settle();
+    }
+  };
+  const minute = async on => {
+    room.homeTimer = on;
+    passes.length = sets.length = 0;
+    await room.scheduleAlarm(true);
+    await run(60000);
+    return [passes.length, sets.length, Math.max(...passes.slice(1).map((at, i) => at - passes[i]))];
+  };
+  const [plain, plainSets] = await minute(false), [timed, timedSets, gap] = await minute(true);
+  assert.ok(plain >= 20 && plainSets >= 20);
+  assert.ok(timed >= 20 && gap <= 3100, `${timed} passes, ${gap} ms apart`);
+  assert.ok(timedSets <= 4, `${timedSets} alarms`);
+  // Set off by another object's call, a nearer deadline goes to the alarm.
+  registered = Date.now() + 15000;
+  due = Date.now() + 500;
+  await room.scheduleAlarm();
+  assert.equal(registered, due);
+  await run(1000);
+  // A pass that is still running holds back the timer's next and the platform's.
+  let release;
+  hold = new Promise(resolve => { release = resolve; });
+  await run(3000);
+  const before = passes.length;
+  due = Date.now();
+  await room.scheduleAlarm(true);
+  await run(5000);
+  await room.alarm();
+  assert.equal(passes.length, before);
+  hold = null;
+  release();
+  await settle();
+  await run(200);
+  assert.equal(passes.length, before + 1);
+  // Nobody left to keep it awake for: the alarm alone.
+  room.players.clear();
+  due = Date.now() + 2000;
+  await room.scheduleAlarm(true);
+  assert.equal(registered, due);
+});
+
 test("a slow cleanup pass advances the sweep from completion instead of scheduling another overdue alarm", async t => {
   const { room, add } = studioRoom();
   let now = Date.now(), registered;

@@ -32,13 +32,13 @@ function storage() {
   };
 }
 
-function world(t) {
+function world(t, ahead = AHEAD) {
   t.mock.timers.enable({ apis: ["Date", "setTimeout"], now: 100000 });
   const disks = new Map(), objects = new Map();
   const disk = name => disks.get(name) ?? disks.set(name, storage()).get(name);
   const open = (Kind, name) => objects.get(name) ??
     objects.set(name, new Kind({ id: { name }, storage: disk(name), blockConcurrencyWhile: fn => fn() }, env)).get(name);
-  const env = { ENVIRONMENT: "staging", MOVEMENT_PILOT: "1", DENSITY_BALANCE: "1", LEASE_AHEAD_MS: String(AHEAD),
+  const env = { ENVIRONMENT: "staging", MOVEMENT_PILOT: "1", DENSITY_BALANCE: "1", LEASE_AHEAD_MS: String(ahead),
     MOVEMENT: { getByName: name => open(MovementDirectory, name) },
     MOVEMENT_OWNERS: { getByName: name => open(MovementOwner, name) } };
   const control = new MovementControl({}, env), send = q => control.command(q), given = new Map();
@@ -242,4 +242,49 @@ test("rule: a cancelled transfer returns to its position long after the lease it
   // A retired copy leaves nothing behind for the generation.
   owner().retire(p);
   assert.equal(w.disk(name).sql.exec("select poses from motion_frame").one().poses, '{"until":{}}');
+});
+
+test("rule: stored five minutes ahead, a lease is written once in about four, and its account still comes straight back after a restart", async t => {
+  const w = world(t, 300000), p = await w.join(1), writes = [];
+  let stored = w.rows("member")[0].until;
+  for (const end = Date.now() + 600000; Date.now() < end;) {
+    await w.beat([p]);
+    await w.wait(3000);
+    const [{ until }] = w.rows("member");
+    if (until !== stored) writes.push(Date.now());
+    stored = until;
+  }
+  assert.ok(writes.length >= 2 && writes.length <= 4, `${writes.length} writes in ten minutes`);
+  assert.ok(stored > Date.now() + 50000);
+  // The home restarts with the directory. Its player's page dials again.
+  w.restart(DIRECTORY);
+  const { connection } = await w.send({ op: "socketVerify", ...p.seat, connecting: true });
+  const q = { op: "admit", id: 1, session: "lease-connection-again", body: "ooga-1", zone: "outside", seat: { ...p.seat, connection } };
+  const refused = await w.send({ ...q, replace: 0 });
+  assert.deepEqual([refused.code, refused.generation], ["stale", p.generation]);
+  const back = await w.send({ ...q, replace: refused.generation });
+  assert.ok(back.ok && back.generation !== p.generation);
+  assert.ok(back.expiresAt <= Date.now() + LIFE);
+});
+
+for (const restarted of [false, true]) test("rule: players of a home that dies just after storing five minutes are freed within " +
+  (restarted ? "50 seconds of the directory's restart" : "their 45 seconds"), async t => {
+  const w = world(t, 300000), alive = await w.join(1), lost = await w.join(2);
+  const stored = () => w.rows("member").find(p => p.id === 2)?.until, first = stored();
+  for (let i = 0; i < 100 && stored() === first; i++) {
+    await w.wait(3000);
+    assert.deepEqual(await w.beat([alive, lost]), [1, 2]);
+  }
+  assert.ok(stored() > Date.now() + 299000);
+  // The other home goes on, so the directory never falls quiet.
+  if (restarted) w.restart(DIRECTORY);
+  const end = restarted ? Date.now() + LIFE + MARGIN : w.given(lost);
+  assert.ok(end <= Date.now() + LIFE + MARGIN);
+  while (Date.now() < end + 3000) {
+    assert.deepEqual(await w.beat([alive]), [1]);
+    if (Date.now() < w.given(lost)) assert.ok(stored());
+    await w.wait(3000);
+  }
+  assert.equal(stored(), undefined);
+  assert.equal((await w.send({ op: "socketCounts" })).total, 1);
 });

@@ -9,6 +9,37 @@ const LIFE = 45000, OPEN = 15000;
 const valid = n => Number.isSafeInteger(n) && n > 0;
 const no = code => ({ ok: false, code });
 
+// The page in each home that could run the crew. A home reports again within three seconds, so when nothing is `stored`
+// a new object only has to hear from them, and elects a host from the first report.
+class Candidates {
+  #sql;
+  rows = new Map();
+  constructor(sql, stored) {
+    sql.exec(`create table if not exists hub_home (
+      home integer primary key, id integer not null, roster text not null, viewers integer not null,
+      crew integer not null, props integer not null, epoch text, until integer not null)`);
+    if (!stored) return;
+    this.#sql = sql;
+    for (const row of sql.exec("select * from hub_home")) this.rows.set(row.home, row);
+  }
+  set(row) {
+    this.rows.set(row.home, row);
+    this.#sql?.exec("insert or replace into hub_home values (?,?,?,?,?,?,?,?)",
+      row.home, row.id, row.roster, row.viewers, row.crew, row.props, row.epoch, row.until);
+  }
+  drop(gone) {
+    for (const [home, row] of this.rows) if (gone(row)) {
+      this.rows.delete(home);
+      this.#sql?.exec("delete from hub_home where home=?", home);
+    }
+  }
+  due() {
+    let due = Infinity;
+    for (const row of this.rows.values()) due = Math.min(due, row.until);
+    return due;
+  }
+}
+
 export class SocketSeats {
   constructor(storage, homeLimit = HOMES, ahead = 0) {
     this.homeLimit = homeLimit;
@@ -25,9 +56,7 @@ export class SocketSeats {
     if (!columns.some(c => c.name === "revision")) storage.sql.exec("alter table socket_home add column revision integer not null default 0");
     if (!columns.some(c => c.name === "anchor")) storage.sql.exec("alter table socket_home add column anchor text");
     if (!columns.some(c => c.name === "connection")) storage.sql.exec("alter table socket_home add column connection integer not null default 0");
-    storage.sql.exec(`create table if not exists hub_home (
-      home integer primary key, id integer not null, roster text not null, viewers integer not null,
-      crew integer not null, props integer not null, epoch text, until integer not null)`);
+    this.hubs = new Candidates(storage.sql, !ahead);
   }
 
   sweep(now, book) {
@@ -39,7 +68,7 @@ export class SocketSeats {
       sql.exec("delete from socket_home where id=?", id);
     }
     if (changed) book.changed();
-    sql.exec("delete from hub_home where until<=?", now);
+    this.hubs.drop(p => p.until <= now);
   }
 
   // The unexpired seat of an account, with its true deadline.
@@ -59,10 +88,9 @@ export class SocketSeats {
   // One candidate per active socket home. Only the reporting home can
   // obtain or extend the host lease. Peers cannot renew an absent host.
   hub(q, now) {
-    const sql = this.storage.sql;
     if (!valid(q.home) || q.home > HOMES) return no("home");
     if (!q.id) {
-      sql.exec("delete from hub_home where home=?", q.home);
+      this.hubs.drop(p => p.home === q.home);
       return { ok: true, id: 0 };
     }
     if (!valid(q.id) || typeof q.key !== "string" || typeof q.term !== "string" || typeof q.followsCrew !== "boolean" ||
@@ -71,18 +99,18 @@ export class SocketSeats {
         ![q.crew, q.props].every(n => Number.isInteger(n) && n >= 0 && n <= q.viewers)) return no("candidate");
     const seat = this.held(q, now, true);
     if (!seat) return no("stale");
-    const prior = sql.exec("select * from hub_home where epoch is not null").toArray()[0];
+    const prior = [...this.hubs.rows.values()].find(p => p.epoch !== null);
     const epoch = prior && prior.home !== q.home ? null :
       prior?.id === q.id && prior.roster === q.roster && prior.epoch.startsWith(q.term) ?
         prior.epoch : q.term + crypto.randomUUID();
     const until = Math.min(now + 9000, seat.until);
     const crew = q.crew - (epoch && q.followsCrew ? 1 : 0);
     if (crew < 0) return no("candidate");
-    sql.exec("insert or replace into hub_home values (?,?,?,?,?,?,?,?)",
-      q.home, q.id, q.roster, q.viewers, crew, q.props, epoch, until);
+    this.hubs.set({ home: q.home, id: q.id, roster: q.roster, viewers: q.viewers, crew, props: q.props, epoch, until });
     const host = epoch ? { id: q.id, home: q.home, epoch, until, roster: q.roster } : prior;
     if (q.roster !== host.roster) return { ok: true, id: 0 };
-    const homes = sql.exec("select home,viewers,crew,props from hub_home where roster=?", q.roster).toArray();
+    const homes = [...this.hubs.rows.values()].filter(p => p.roster === q.roster).sort((a, b) => a.home - b.home)
+      .map(({ home, viewers, crew, props }) => ({ home, viewers, crew, props }));
     return { ok: true, id: host.id, home: host.home, epoch: host.epoch, until: host.until, homes };
   }
 
@@ -132,7 +160,7 @@ export class SocketSeats {
           source = q.destination;
           revision++;
           if (source !== homeName(q.home)) {
-            sql.exec("delete from hub_home where id=?", q.id);
+            this.hubs.drop(p => p.id === q.id);
             if (sql.exec("delete from member where id=? returning id", q.id).toArray().length) book.changed();
             sql.exec("delete from repair where id=?", q.id);
           }
@@ -150,7 +178,7 @@ export class SocketSeats {
           sql.exec("update socket_home set display=? where id=? returning home", q.display, q.id).toArray()[0];
         if (!row) return no("stale");
         if (q.op === "socketRevoke") {
-          sql.exec("delete from hub_home where id=?", q.id);
+          this.hubs.drop(p => p.id === q.id);
           sql.exec("delete from member where id=?", q.id);
           sql.exec("delete from repair where id=?", q.id);
         }
