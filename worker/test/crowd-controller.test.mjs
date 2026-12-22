@@ -104,6 +104,7 @@ test("contract: only the isolated private generator lease can issue and consume 
   const redeem = batch => controller().redeemFixtures(batch);
   assert.equal(await issue({ items: [{ slot: 5 }] }), null);
   assert.equal(await issue({ items: [{ slot: 0 }, { slot: 0 }] }), null);
+  assert.equal(await issue({ delivery: crypto.randomUUID() }), null);
   const batch = await issue();
   assert.equal(batch.until, lease.until);
   assert.equal(await issue(), null);
@@ -126,6 +127,25 @@ test("contract: only the isolated private generator lease can issue and consume 
   const next = await h.reserve({ ...meter(lease).retire(), lagMs: 1, want });
   assert.ok(next.serial > lease.serial);
   assert.equal(await redeem(pending), null);
+  // An identical private renewal can read back its own tickets and
+  // redemption across a wake. An upgrade has no such receipt.
+  const renew = { serial: next.serial, delivery: crypto.randomUUID() };
+  const issued = await issue(renew);
+  h.wake();
+  assert.deepEqual(await issue(renew), issued);
+  assert.equal(await issue({ ...renew, items: request.items.slice(1) }), null);
+  assert.equal(await issue({ ...renew, delivery: crypto.randomUUID() }), null);
+  const take = { ...issued, delivery: crypto.randomUUID() };
+  const receipt = await redeem(take);
+  assert.equal(receipt.items.length, 2);
+  h.wake();
+  assert.deepEqual(await redeem(take), receipt);
+  assert.equal(await redeem(issued), null);
+  assert.equal(await redeem({ ...take, delivery: crypto.randomUUID() }), null);
+  assert.equal(await redeem({ ...take, items: take.items.slice(1) }), null);
+  assert.equal(await redeem({ ...take, items: take.items.map(item => ({ ...item, ticket: "x".repeat(43) })) }), null);
+  assert.equal(await issue(renew), null);
+  assert.ok(!JSON.stringify(h.stored()).includes(issued.items[0].ticket));
   const last = await h.reserve(ask(199));
   const audience = await issue({ machine: 199, serial: last.serial, items: [{ slot: 999 }] });
   assert.equal((await redeem(audience)).items[0].publisherSlot, false);
@@ -184,6 +204,33 @@ test("contract: renew once, switch phases and drain with final usage instead of 
   assert.deepEqual(final.actual, want);
   assert.equal(final.reserved.bytes, 0);
   assert.equal((await h.post("start")).status, 404);
+});
+
+test("rule: a private renewal cannot move its deadline, repeat a refusal or copy early", async t => {
+  const { copyOnce } = await import("../crowd/copy.js");
+  const h = host(t), until = Date.now() + 3500;
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  let sent = 0, copies = 0;
+  const count = () => { copies++; };
+  assert.equal(await copyOnce(() => { sent++; return false; }, until, count), false);
+  const late = Promise.withResolvers();
+  const pending = copyOnce(() => { sent++; return late.promise; }, until, count);
+  h.advance(999);
+  t.mock.timers.tick(1000);
+  assert.equal(sent, 2);
+  h.advance(1);
+  t.mock.timers.tick(1);
+  assert.deepEqual([sent, copies], [3, 1]);
+  h.advance(2500);
+  late.resolve(true);
+  await assert.rejects(pending, /Renewal deadline/);
+  await assert.rejects(copyOnce(() => { sent++; }, until, count), /Renewal deadline/);
+  assert.equal(sent, 3);
+  const silent = copyOnce(() => new Promise(() => {}), until + 500, count);
+  h.advance(500);
+  t.mock.timers.tick(500);
+  await assert.rejects(silent, /Renewal deadline/);
+  assert.equal(copies, 1);
 });
 
 test("rule: only an unused, identical lease renewal can be collected once after a wake", async t => {
@@ -1542,7 +1589,8 @@ test("contract: private generator sockets use real Room admission, body claims, 
   await wake();
   assert.equal((await room.fetch(new Request(origin + "/fixture", {
     headers: { Upgrade: "websocket", "x-player-id": "1", "x-player-login": "someone" } }))).status, 404);
-  const lease = await h.reserve(ask(0)), driver = fixtureDriver(controller, rooms, lease, 1);
+  t.mock.timers.enable({ apis: ["setInterval", "setTimeout"] });
+  const lease = await h.reserve(ask(0)), driver = fixtureDriver(controller, rooms, lease, 1, h.env.CROWD_CONTROLLER);
   t.after(() => driver.stop());
   // regression: every player of a case joins in the first tick, and a home took the joins one at a time,
   // each behind its own ticket and seat checks. The checks of the driver's four lanes now overlap, and
@@ -1572,7 +1620,6 @@ test("contract: private generator sockets use real Room admission, body claims, 
   const timing = {}, readAlarm = ctx.storage.getAlarm, renew = room.renew, dispatched = Date.now();
   // A delay before dispatch or after the answer must stay separate from
   // the time spent in the room. Preserve both clocks in the receipt.
-  t.mock.timers.enable({ apis: ["setInterval"] });
   room.renew = async function (...args) {
     h.advance(67);
     t.mock.timers.tick(50); // The caller's first beat ran 17 ms late.
@@ -1586,7 +1633,6 @@ test("contract: private generator sockets use real Room admission, body claims, 
   assert.equal(await driver.advance(want, 0, undefined, timing), true);
   ctx.storage.getAlarm = readAlarm;
   room.renew = renew;
-  t.mock.timers.reset();
   assert.deepEqual(timing, { prepareMs: 0, reserveMs: 0, issueMs: 0, roomMs: 117,
     redeemMs: 0, saveMs: 0, alarmMs: 37, mediaMs: 0,
     longest: { sent: dispatched, entered: dispatched + 67, left: dispatched + 104, received: dispatched + 117,
@@ -1600,7 +1646,42 @@ test("contract: private generator sockets use real Room admission, body claims, 
     h.advance(5000);
     assert.ok(await h.observe());
     assert.equal((await h.post("heartbeat")).status, 200);
-    assert.ok(await driver.advance(want, 0));
+    if (n <= 6) {
+      // Each RPC can stall on the way in or after the work commits.
+      // A slow redemption also makes the enclosing Room call need a copy.
+      const op = ["issueFixtures", "renew", "redeemFixtures"][(n - 1) % 3];
+      const target = op === "renew" ? room : controller, original = target[op];
+      const late = Promise.withResolvers(), sent = Promise.withResolvers();
+      let calls = 0, first;
+      target[op] = function (...args) {
+        if (++calls > 1) return original.apply(this, args);
+        return first = (async () => {
+          if (n <= 3) { sent.resolve(); await late.promise; }
+          const reply = await original.apply(this, args);
+          if (n > 3) { sent.resolve(); await late.promise; }
+          return reply;
+        })();
+      };
+      const round = {}, advancing = driver.advance(want, 0, undefined, round);
+      await sent.promise;
+      h.advance(999);
+      t.mock.timers.tick(999);
+      assert.equal(calls, 1);
+      h.advance(1);
+      t.mock.timers.tick(1);
+      await new Promise(resolve => setImmediate(resolve));
+      assert.equal(calls, 2);
+      assert.ok(await advancing);
+      const serial = actor.fixtureSerial;
+      late.resolve();
+      await first;
+      target[op] = original;
+      assert.equal(actor.fixtureSerial, serial);
+      assert.equal(actor.fixtureUntil, driver.window().until);
+      assert.equal(driver.stats().opened, 5);
+      const count = op === "issueFixtures" ? "issueCopies" : op === "renew" ? "roomCopies" : "redeemCopies";
+      assert.equal(round[count], driver.stats()[count]);
+    } else assert.ok(await driver.advance(want, 0));
     if (n === 24) await wake();
     if (n % 12 === 0) await room.alarm();
   }
@@ -1608,6 +1689,8 @@ test("contract: private generator sockets use real Room admission, body claims, 
   assert.equal(driver.stats().opened, 5);
   assert.ok(h.stored().actual.frames > 3);
   assert.equal(room.players.size, 5);
+  const { issueCopies, roomCopies, redeemCopies } = driver.stats();
+  assert.deepEqual([issueCopies, roomCopies, redeemCopies], [2, 4, 2]);
   const restored = room.fixtureView(plan.run).rows;
   assert.equal(restored.find(p => p.slot === 0).poses, 1);
   assert.ok(restored.filter(p => p.slot !== 0).every(p => p.poses === 0));

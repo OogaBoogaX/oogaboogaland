@@ -272,8 +272,18 @@ only a slot. Pass the returned batch to `redeemFixtures` on the same private
 namespace. The result labels each synthetic Ooga and identifies whether its
 slot is in the publisher allocation. No real account or media grant follows.
 
-The controller stores only a ticket digest or a spent marker in the current
-slice. Renewal discards both. Tickets are single-use even after a restart.
+A stored ticket is a digest or a spent marker. Both expire with the slice.
+The first connection and every upgrade use a single delivery. For existing
+sockets only, a call still unanswered after one second gets one copy inside
+both the previous and new deadlines. The private controller can return a
+receipt for the same delivery key and ordered slots. It checks each ticket
+again on redemption. A spent ticket cannot authorize a new join. The Room
+generates its own key for redemption and coalesces an identical batch with
+its pending or completed operation. It retains one digest and result per
+live batch leader and rechecks every socket before returning a receipt.
+Each home receives copies only for its own missing responses. The driver
+reports cumulative `issueCopies`, `roomCopies` and `redeemCopies` when
+positive, with the corresponding counts on affected media renewals.
 The driver overlaps at most four route and upgrade requests per machine in
 one home batch. A failure stops new requests and closes late upgrades. Existing
 sockets renew in one group per home without reopening. The driver sends the

@@ -177,6 +177,7 @@ export const exchange = (s, request, now) => {
   s.slots[machine] = { serial: ++s.serial, issued: now, until, limit };
   const lease = { run: p.run, seed: p.seed, phase: s.phase, machine, first, end,
     publisherEnd: Math.min(end, Math.max(first, p.publishers)), ...s.slots[machine] };
+  if (last) s.slots[machine].renewUntil = last.until;
   if (key !== undefined) s.slots[machine].receipt = { key, serial, until: last.until,
     used: copy(used), playerMs: request.playerMs, lagMs, phase: s.phase };
   return lease;

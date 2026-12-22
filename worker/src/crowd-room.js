@@ -1,6 +1,8 @@
 // A private namespace for the isolated campaign only. Never exported from either
 // island Worker. The controller proves each slot once per lease serial. No public
 // sign-in, player database, user-selected identity, SFU or production Room binding.
+import { copyOnce } from "../crowd/copy.js";
+import { sha256Hex } from "./crypto.js";
 import { Room } from "./room.js";
 import { Inspector } from "./inspector.js";
 import { MAX_PLAYERS, parseClientMessage } from "./protocol.js";
@@ -164,6 +166,9 @@ export function limitedMotion(storage, service, limits, home) {
 export class CrowdRoom extends Room {
   // Set while the latest lab crossing waits for its movement pass, the first to begin after it.
   #settling = null;
+  // At most one renewal per live batch leader. A wake loses the cache,
+  // never the controller's spent tickets or the socket's lease serial.
+  #renewals = new WeakMap();
   #since = Date.now();
   #alarms = 0;
   // The longest wait for storage.sync() since this object started: the writes then outstanding, the alarm
@@ -286,12 +291,13 @@ export class CrowdRoom extends Room {
   }
 
   // The caller holds only an opaque ticket. A forged home must not burn it.
-  async #redeem(batch) {
+  async #redeem(batch, onCopy) {
     if (this.overLimit || this.fenced || batch?.run !== this.run || !Array.isArray(batch.items) ||
         !batch.items.length || batch.items.length > MAX_PLAYERS ||
         !batch.items.every(i => Number.isInteger(i?.slot) && i.slot >= this.first && i.slot < this.end))
       return null;
-    const proof = await this.env.CROWD_CONTROLLER.getByName("campaign").redeemFixtures(batch);
+    const redeem = () => this.env.CROWD_CONTROLLER.getByName("campaign").redeemFixtures(batch);
+    const proof = onCopy ? await copyOnce(redeem, batch.before, onCopy) : await redeem();
     if (!proof || this.fenced || proof.until <= Date.now()) return null;
     return proof;
   }
@@ -337,6 +343,37 @@ export class CrowdRoom extends Room {
   // A new proof extends an existing connection without resetting token buckets.
   async renew(batch, measure = false) {
     this.#inbound.renew++;
+    if (batch?.delivery === undefined) return this.#extend(batch, measure);
+    if (this.fenced || this.overLimit || batch.run !== this.run || !Number.isSafeInteger(batch.before) ||
+        !Number.isSafeInteger(batch.serial) || !Array.isArray(batch.items) || !batch.items.length ||
+        batch.items.length > MAX_PLAYERS || !batch.items.every(i => Number.isInteger(i?.slot) &&
+          typeof i.ticket === "string" && i.ticket.length === 43)) return false;
+    const actor = this.players.get(idOf(batch.items[0].slot));
+    if (!actor) return false;
+    const digest = await sha256Hex(JSON.stringify([measure, batch]));
+    const prior = this.#renewals.get(actor), now = Date.now();
+    if (now >= batch.before || !this.liveFixture(actor, now) || actor.held) return false;
+    let pending;
+    if (prior?.serial === batch.serial) {
+      if (prior.digest !== digest) return false;
+      pending = prior.pending;
+    } else {
+      if (actor.fixtureSerial >= batch.serial || prior?.serial > batch.serial ||
+          !batch.items.every(i => this.players.get(idOf(i.slot))?.fixtureUntil >= batch.before)) return false;
+      // Only this Room can read back its own redemption. Neither a join
+      // nor a second room can turn an already burned ticket into a login.
+      pending = this.#extend({ ...batch, delivery: crypto.randomUUID() }, measure, true);
+      this.#renewals.set(actor, { serial: batch.serial, digest, pending });
+    }
+    const result = await pending, at = Date.now();
+    if (!result || this.overLimit || this.fenced || at >= batch.before || !batch.items.every(i => {
+      const p = this.players.get(idOf(i.slot));
+      return p && !p.held && this.liveFixture(p, at) && p.fixtureSerial === batch.serial;
+    })) return false;
+    return result;
+  }
+
+  async #extend(batch, measure, keyed = false) {
     const start = measure && Date.now();
     if (measure && !this.#confirming) {
       this.#confirming = start;
@@ -346,7 +383,8 @@ export class CrowdRoom extends Room {
       };
       this.ctx.storage.sync().then(confirmed, confirmed);
     }
-    const proof = await this.#redeem(batch);
+    let redeemCopies = 0;
+    const proof = await this.#redeem(batch, keyed ? () => { redeemCopies++; } : null);
     if (!proof) return false;
     const players = proof.items.map(item => this.players.get(idOf(item.slot))), now = Date.now();
     if (!players.every(p => p && !p.held && this.liveFixture(p, now) && p.fixtureSerial < proof.serial)) return false;
@@ -359,9 +397,11 @@ export class CrowdRoom extends Room {
     await this.scheduleAlarm();
     const done = Date.now();
     if (this.fenced || done >= proof.until) return false;
-    return measure ? { ok: true, redeemMs: now - start, saveMs: saved - now, alarmMs: done - saved,
+    const result = measure ? { ok: true, redeemMs: now - start, saveMs: saved - now, alarmMs: done - saved,
       entered: start, left: done, since: this.#since, alarms: this.#alarms,
-      confirm: this.#confirm, confirming: this.#confirming && done - this.#confirming } : true;
+      confirm: this.#confirm, confirming: this.#confirming && done - this.#confirming } : { ok: true };
+    if (keyed) result.redeemCopies = redeemCopies;
+    return keyed || measure ? result : true;
   }
 
   async stopFixtures(run) {

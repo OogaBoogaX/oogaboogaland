@@ -1,6 +1,7 @@
 // Operator-host adapter. Trusted generator code speaks only to per-run
 // private services. The directory chooses the socket home. The movement
 // owner is deliberately independent and may change on each renewal.
+import { copyOnce } from "./copy.js";
 import { generator } from "./generator.js";
 import { CROWD_ORIGIN } from "../src/crowd-fixtures.js";
 
@@ -65,7 +66,7 @@ export function partitionedGenerator(env, config, surface) {
       request.headers.set("x-player-home-key", row.key);
       return get(row.home).fetch(request);
     },
-    async renew(batch) {
+    async renew(batch, onCopy) {
       const groups = new Map();
       for (const item of batch.items) {
         const home = homes.get(item.slot);
@@ -73,13 +74,21 @@ export function partitionedGenerator(env, config, surface) {
         if (!groups.has(home)) groups.set(home, []);
         groups.get(home).push(item);
       }
+      let redeemCopies = 0;
       for (const [home, items] of groups) {
-        if (!await get(home).renew({ ...batch, items })) return false;
+        // Only repeat the unanswered home, never the whole fan-out.
+        const part = { ...batch, items };
+        if (onCopy) {
+          const reply = await copyOnce(() => get(home).renew(part), batch.before, onCopy);
+          if (reply?.ok !== true || !Number.isSafeInteger(reply.redeemCopies) ||
+              reply.redeemCopies < 0 || reply.redeemCopies > 1) return false;
+          redeemCopies += reply.redeemCopies;
+        } else if (!await get(home).renew(part)) return false;
       }
-      return true;
+      return onCopy ? { ok: true, redeemCopies } : true;
     }
   };
-  const rooms = { getByName: () => routes, observeFixture: terrain.receive };
+  const rooms = { getByName: () => routes, observeFixture: terrain.receive, renewFixture: routes.renew };
   return generator({ ENVIRONMENT: env.ENVIRONMENT, SITE_ORIGIN: env.SITE_ORIGIN,
     CROWD_ROOMS: rooms, CROWD_CONTROLLER: env.CROWD_CONTROLLER }, config, terrain.step);
 }

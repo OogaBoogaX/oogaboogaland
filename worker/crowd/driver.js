@@ -1,5 +1,6 @@
 // Trusted generator loop adapter. Only private Room stubs can open sockets.
 // No public URL, login, identity or ticket leaves the isolated bindings.
+import { copyOnce } from "./copy.js";
 import { watchLease } from "../src/crowd-budget.js";
 import { fixtureMedia } from "./media.js";
 import { CROWD_ORIGIN } from "../src/crowd-fixtures.js";
@@ -18,7 +19,13 @@ export function fixtureDriver(controller, rooms, firstLease, micros, controllers
   const continuing = new Map();
   let failure, stage, meter, lease, beat, busy = false, ended = false;
   let hereAt = firstLease.issued + 20000, group = 0;
-  let opened = 0, closed = 0, frames = 0, bytes = 0, welcomes = 0, reserveCopies = 0;
+  let opened = 0, closed = 0, frames = 0, bytes = 0, welcomes = 0;
+  const copies = {};
+  function count(kind, timing, n = 1) {
+    if (ended) throw new Error("Generator stopped");
+    copies[kind] = (copies[kind] || 0) + n;
+    if (timing) timing[kind] = copies[kind];
+  }
 
   function remove(slot) {
     const ws = peers.get(slot);
@@ -65,6 +72,7 @@ export function fixtureDriver(controller, rooms, firstLease, micros, controllers
     if (now < next.issued) throw new Error("Lease not yet valid");
     stage = "expired-lease";
     if (ended || now >= before) throw new Error("Expired slice");
+    const renewing = !!(controllers && lease);
     lease = next;
     media.clear();
     stage = "aborted-lease";
@@ -75,10 +83,14 @@ export function fixtureDriver(controller, rooms, firstLease, micros, controllers
     for (let i = first; i < end;) {
       const home = Math.floor(i / 32) + 1, items = [];
       while (i < Math.min(end, home * 32)) items.push({ slot: i++ });
-      const room = rooms.getByName("fixtures:" + run + ":" + home);
+      const name = "fixtures:" + run + ":" + home, room = rooms.getByName(name);
       stage = "issue";
       const issuedAt = timing && Date.now();
-      const batch = await controller.issueFixtures({ run, machine, serial: lease.serial, items });
+      const issue = { run, machine, serial: lease.serial, items };
+      if (renewing) issue.delivery = crypto.randomUUID();
+      const batch = renewing ? await copyOnce(
+        copy => (copy ? controllers.getByName("campaign") : controller).issueFixtures(issue),
+        before, () => count("issueCopies", timing)) : await controller.issueFixtures(issue);
       if (timing) timing.issueMs += Date.now() - issuedAt;
       if (!batch || ended) throw new Error("Ticket unavailable");
       const keep = [], pending = [];
@@ -137,15 +149,24 @@ export function fixtureDriver(controller, rooms, firstLease, micros, controllers
           stall = Math.max(stall, now - tick - 50);
           tick = now;
         }, 50);
-        try { reply = timing ? await room.renew(request, true) : await room.renew(request); }
-        finally {
+        try {
+          if (renewing) {
+            request.delivery = crypto.randomUUID();
+            request.before = before;
+            const countRoom = () => count("roomCopies", timing);
+            reply = rooms.renewFixture ? await rooms.renewFixture(request, countRoom) :
+              await copyOnce(copy => (copy ? rooms.getByName(name) : room).renew(request, !!timing), before, countRoom);
+          } else reply = timing ? await room.renew(request, true) : await room.renew(request);
+        } finally {
           if (beat !== undefined) clearInterval(beat);
           beat = undefined;
         }
-        if (timing ? reply?.ok !== true : !reply) {
+        if (renewing ? reply?.ok !== true || !Number.isSafeInteger(reply.redeemCopies) ||
+            reply.redeemCopies < 0 || reply.redeemCopies > keep.length : timing ? reply?.ok !== true : !reply) {
           fail("room-refused");
           throw new Error("Renewal refused");
         }
+        if (renewing && reply.redeemCopies) count("redeemCopies", timing, reply.redeemCopies);
         if (timing) {
           // Keep the slowest pair of caller and room intervals. Only
           // subtract timestamps taken on the same clock.
@@ -195,19 +216,9 @@ export function fixtureDriver(controller, rooms, firstLease, micros, controllers
     if (!controllers || !request.want || expiry - Date.now() <= 1000)
       return Promise.race([controller.reserve(request), deadline]);
     request.renewal = crypto.randomUUID();
-    let timer;
-    try {
-      const first = controller.reserve(request);
-      const copy = new Promise(resolve => {
-        timer = setTimeout(() => {
-          if (ended || Date.now() >= expiry) return;
-          reserveCopies++;
-          if (timing) timing.reserveCopies = reserveCopies;
-          resolve(Promise.resolve().then(() => controllers.getByName("campaign").reserve(request)));
-        }, 1000);
-      });
-      return await Promise.race([first, copy, deadline]);
-    } finally { clearTimeout(timer); }
+    const result = copyOnce(copy => (copy ? controllers.getByName("campaign") : controller).reserve(request),
+      expiry, () => count("reserveCopies", timing));
+    return Promise.race([result, deadline]);
   }
 
   // Only the isolated media supervisor requests durations. A machine can
@@ -274,6 +285,8 @@ export function fixtureDriver(controller, rooms, firstLease, micros, controllers
       bytes += n;
       return true;
     },
-    stats() { return { opened, closed, frames, bytes, welcomes, online: peers.size, ended, ...(reserveCopies ? { reserveCopies } : {}), ...(failure ? { failure } : {}) }; }
+    stats() {
+      return { opened, closed, frames, bytes, welcomes, online: peers.size, ended, ...copies, ...(failure ? { failure } : {}) };
+    }
   };
 }
