@@ -15,7 +15,9 @@ test("regression: an updater inheriting Chrome stderr cannot hold the operator o
   const chrome = Object.assign(new EventEmitter(), { kill() {}, stderr: new EventEmitter() });
   let exited = false, held = true;
   chrome.stderr.unref = () => { if (exited) held = false; };
-  const mock = t.mock.method(childProcess, "spawn", () => {
+  let flags;
+  const mock = t.mock.method(childProcess, "spawn", (_, args) => {
+    flags = args;
     queueMicrotask(() => {
       chrome.stderr.emit("data", "startup diagnostic");
       exited = true;
@@ -27,6 +29,7 @@ test("regression: an updater inheriting Chrome stderr cannot hold the operator o
   try {
     await assert.rejects(prepareBrowsers(1), /exit 7\nstartup diagnostic/);
     assert.equal(held, false);
+    assert.equal(flags.includes("--disable-features=UnexportableKeyDeletion"), process.platform === "darwin");
   } finally {
     mock.mock.restore();
     syncBuiltinESMExports();
@@ -68,6 +71,31 @@ test("regression: a start the system holds, or an interrupt, ends the preparatio
   }, interrupt.signal), { name: "AbortError" });
   assert.equal(begun.length, 3);
   assert.ok(begun.every(page => !page.running));
+});
+
+test("regression: a failed audio resume on one fresh browser refuses the whole set before launch", async () => {
+  const pages = [], resumed = [], closed = [];
+  await assert.rejects(prepareBrowsers(3, async () => {
+    const slot = pages.length, page = browser(slot);
+    pages.push(page);
+    page.send = async (method, params, timeout) => {
+      assert.equal(method, "Runtime.evaluate");
+      assert.ok(params.userGesture && params.awaitPromise && params.returnByValue);
+      assert.equal(timeout, 2000);
+      class Audio {
+        constructor({ sampleRate }) { Object.assign(this, { sampleRate, state: "running", currentTime: 1 }); }
+        async resume() { resumed.push(slot); if (slot === 1) throw new Error("Unavailable"); }
+        async close() { closed.push(slot); this.state = "closed"; }
+      }
+      const probe = Function("location", "AudioContext", "return " + params.expression);
+      const value = await probe({ href: "about:blank" }, Audio);
+      return { result: { result: { value } } };
+    };
+    return page;
+  }), /audio unavailable/);
+  assert.deepEqual(resumed, [0, 1, 2]);
+  assert.deepEqual(closed.sort(), [0, 1, 2]);
+  assert.ok(pages.every(page => !page.running && !page.opened.length));
 });
 
 test("regression: the command refuses a bad origin or a missing token before it starts a browser", () => {

@@ -486,7 +486,10 @@ test("rule: live observations require paired guards, a reviewed ledger and measu
     media: { plan: { run: media, players: 4, machines: 2, startBefore: now + 10000 }, config: { media: { scenario: "phase-b" } } }, tree: "e".repeat(40), operator: "fixture",
     evidence: { isolated: true, shadowWriteBindings: 0, priorReceipt: "offline", reviewedReserve: "test" } };
   const review = { reviewer: "fixture2", digest: reviewDigest(spec, profile, new URL(import.meta.url)) };
-  const browser = url => ({ send: async () => ({ result: { result: { value: url } } }) });
+  // Each answers the harness's own probe, from its page and its sound.
+  const browser = (href, sound = "running") => ({ send: async (_, { expression }) => ({ result: { result: { value:
+    await Function("location", "AudioContext", "return " + expression)({ href }, class {
+      state = sound; sampleRate = 48000; currentTime = 1; async resume() {} async close() {} }) } } }) });
   const browsers = Array.from({ length: 4 }, () => browser("about:blank"));
   const host = liveHost(link, profile, review, () => {}, browsers);
   await assert.rejects(host.verify(spec, new URL("./phase-live.mjs", import.meta.url)), /Unreviewed/);
@@ -509,10 +512,11 @@ test("rule: live observations require paired guards, a reviewed ledger and measu
   wrong = true;
   await assert.rejects(verify(), /Wrong deployed/);
   wrong = false;
-  // Nothing is reserved until every receiver has a running, unused browser.
+  // Nothing is reserved until every receiver has a running, unused browser
+  // whose sound starts. Series 49 lost that three minutes after preparation.
   const last = browsers.pop();
   await assert.rejects(verify(), /Unprepared browsers/);
-  for (const bad of [browsers[0], browser("http://127.0.0.1:1024/used/"), { send: async () => { throw new Error("Chrome is gone"); } }]) {
+  for (const bad of [browsers[0], browser("http://127.0.0.1:1024/used/"), browser("about:blank", "suspended"), { send: async () => { throw new Error("Chrome is gone"); } }]) {
     browsers[3] = bad;
     await assert.rejects(verify(), /Unprepared browsers/);
   }

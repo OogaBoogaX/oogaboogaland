@@ -41,7 +41,10 @@ const BASE_FLAGS = [
   "--metrics-recording-only",
   "--no-pings",
   "--password-store=basic",
-  "--use-mock-keychain"
+  "--use-mock-keychain",
+  // Chrome's scheduled cleanup still scans the real macOS keychain. Sixteen
+  // disposable profiles held up the permission check for sound by 17.6 s.
+  ...(process.platform === "darwin" ? ["--disable-features=UnexportableKeyDeletion"] : [])
 ];
 // Speed mode (default) vsync-locks the page at 60 fps; unlocking the compositor measured 418 fps, a 7x suite
 // speedup. launch({ perf: true }) drops both flags so frame-rate blocks assert a real ~60 fps floor.

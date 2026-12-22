@@ -29,6 +29,24 @@ await send("Page.addScriptToEvaluateOnNewDocument", { source: `{
   let looks = 3;
   performance.getEntriesByType = type => looks-- > 0 ? [] : read(type);
   globalThis.paintShown = () => looks < 0;
+  // Series 49 reached every page's broker but no browser opened a peer.
+  // Hold Chrome's audio acknowledgement until the tunnel is already open.
+  const gate = Promise.withResolvers(), resume = AudioContext.prototype.resume;
+  globalThis.audioReady = false;
+  globalThis.releaseAudio = gate.resolve;
+  AudioContext.prototype.resume = function () {
+    globalThis.gesture = navigator.userActivation.isActive;
+    return resume.call(this).then(() => {
+      globalThis.audioReady = this.state === "running";
+      return gate.promise;
+    });
+  };
+  globalThis.WebSocket = class extends WebSocket {
+    constructor(...args) {
+      super(...args);
+      this.addEventListener("open", () => { globalThis.tunnelReady = true; });
+    }
+  };
 }` });
 page.send = async (method, ...rest) => {
   if (method === "Input.dispatchKeyEvent") assert.ok(await evaluate("paintShown()"), "A key left before the first paint");
@@ -42,6 +60,7 @@ page.evaluate = async expression => {
     assert.ok(await evaluate('document.querySelector("button").getBoundingClientRect().left > 20'));
     await evaluate('document.querySelector("button").click()');
     assert.equal(await evaluate('document.querySelector("button").disabled'), false);
+    assert.equal(await evaluate('typeof gesture'), "undefined");
   }
   if (result && expression === 'document.title === "Attached"') attached = true;
   return result;
@@ -50,6 +69,13 @@ page.close = async force => { await close(force); exited = true; };
 const host = runMachine(local, [page], controller.signal);
 const deadline = Date.now() + 15000;
 try {
+  while (!attached && Date.now() < deadline && (!stages.some(([, stage]) => stage === "tunnel") ||
+      !await evaluate("globalThis.tunnelReady && globalThis.audioReady"))) {
+    await new Promise(resolve => setTimeout(resolve, 50));
+  }
+  assert.equal(await evaluate('document.title === "Attached"'), false, "Attachment preceded audio readiness");
+  assert.equal(await evaluate("gesture && audioReady && tunnelReady"), true);
+  await evaluate("releaseAudio()");
   while (!connected && Date.now() < deadline) {
     await new Promise(resolve => setTimeout(resolve, 50));
     if (attached) connected = await page.evaluate('document.title === "Attached" && navigator.userActivation.hasBeenActive');

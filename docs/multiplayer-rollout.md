@@ -747,16 +747,34 @@ returns the digest from `reviewDigest(spec, profile, ledgerFile)` and
 their identity. Authenticate that record independently. A digest only
 binds the inputs and cannot authenticate a reviewer.
 
-After approval, open one browser per receiver with `prepareBrowsers`. If one
-does not start, nothing has been granted or reserved. Only then provision the
-dedicated pair and operator digest, add the separate operator key to the
-connection, and pass `liveHost(link, profile, review, warn, browsers)` to
-`runCase`. It reserves nothing until every browser answers and is unused.
+After approval, open one browser per receiver with `prepareBrowsers`. On
+macOS the disposable test profiles skip Chrome's background key cleanup.
+Sixteen concurrent scans held up the system sound check for 17.6 seconds.
+Each blank page must resume a silent 48 kHz context, show its clock advancing
+and close it within the two-second probe. The probes run together. They
+create no track or connection. The private page still needs its own trusted
+gesture after navigation. If preparation fails, all browsers close before
+provisioning.
+
+Once every browser passes, provision the dedicated pair and operator digest.
+Series 49 lost sound three minutes after the browsers had started, so call
+`browsersReady(browsers)` again before taking the launch lock. Add the
+separate operator key to the connection and pass
+`liveHost(link, profile, review, warn, browsers)` to `runCase`. After both
+grants are visible it repeats the probe before reserving anything. Every
+browser must still be on its blank page with working audio.
 Close them all in an outer `finally`. The host samples
 both guards, placement, browser inventory, received RTP bytes, generator
 frames and upgrades and operator requests. These cumulative counters are
 lower bounds. The prepaid meter retains the entire unused reserve and
 charges the full maximum after both fresh cleanup challenges succeed.
+
+On the trusted Join gesture each page starts a silent 48 kHz audio context
+while its local socket connects. Attachment requires both the open socket
+and the completed audio resume. The context can report running before
+that promise settles. Closing the socket releases an unused context.
+The page reuses that context after the broker accepts the slot. No
+oscillator, track or peer is created by the gesture.
 
 Once every browser attaches, `begin` claims all slots and connects the
 two publishers. At each following preparation observation renew the

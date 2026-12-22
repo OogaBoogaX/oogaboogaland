@@ -11,13 +11,27 @@ import { launch } from "../test/browser.mjs";
 const markup = '<!doctype html><meta charset="utf-8"><title>Private audio fixture</title>' +
   '<button type="button" disabled>Join</button><script type="module" src="start.js"></script>';
 const start = `import { browserAgent } from "./browser-wire.js";
+import { fixtureMedia } from "./media.js";
 const button = document.querySelector("button");
-button.onclick = event => {
+button.onclick = async event => {
   if (button.disabled || !event.isTrusted || !navigator.userActivation.isActive) return;
   button.disabled = true;
   const socket = new WebSocket("ws://" + location.host + location.pathname + "signal");
-  socket.onopen = () => { browserAgent(socket); document.title = "Attached"; };
-  socket.onclose = () => { document.title = "Closed"; };
+  const opened = new Promise(resolve => { socket.onopen = resolve; });
+  let audio;
+  socket.onclose = () => {
+    document.title = "Closed";
+    if (audio && audio.state !== "closed") audio.close().catch(() => {});
+  };
+  try {
+    // Start only the silent graph on this gesture. The state alone can
+    // say running before Chrome has acknowledged resume on every page.
+    audio = new AudioContext({ sampleRate: 48000 });
+    await Promise.all([opened, audio.resume()]);
+    if (socket.readyState !== WebSocket.OPEN || audio.state !== "running") return socket.close();
+    browserAgent(socket, (...args) => fixtureMedia(...args, audio));
+    document.title = "Attached";
+  } catch { socket.close(); }
 };
 button.disabled = false;
 button.focus();`;
@@ -84,6 +98,21 @@ function transport(origin, run, machine, token, connect) {
     } };
 }
 
+// Run on the initial blank document only. Chrome can already report running
+// while resume is still waiting for the system sound service.
+async function probeAudio() {
+  if (location.href !== "about:blank") return false;
+  const audio = new AudioContext({ sampleRate: 48000 });
+  try {
+    await audio.resume();
+    while (audio.state === "running" && audio.currentTime === 0) {
+      await new Promise(resolve => setTimeout(resolve, 10));
+    }
+    return audio.state === "running" && audio.sampleRate === 48000 && audio.currentTime > 0;
+  } catch { return false; }
+  finally { await audio.close(); }
+}
+
 // Start every browser before a case is reserved, granted or launched. macOS
 // can hold a program's start while it scans the application, for longer than
 // the driver allows, and there is no page yet to report it.
@@ -95,6 +124,9 @@ export async function prepareBrowsers(count, openBrowser = launch, signal) {
       signal?.throwIfAborted();
       browsers.push(await openBrowser({ w: 400, h: 300, perf: true }));
     }
+    signal?.throwIfAborted();
+    if (!await browsersReady(browsers)) throw new Error("Browser audio unavailable");
+    signal?.throwIfAborted();
     return browsers;
   } catch (error) {
     await Promise.all(browsers.map(page => page.close(true)));
@@ -103,13 +135,16 @@ export async function prepareBrowsers(count, openBrowser = launch, signal) {
 }
 
 // A prepared browser that has gone, has opened a page before or is listed
-// twice cannot stand in for a fresh one.
+// twice cannot stand in for a fresh one. Nor can one without sound. A Mac's
+// sound service can stop answering minutes after the browsers started, so
+// ask again right before the reservation. Two seconds bound each answer.
 export async function browsersReady(browsers) {
   if (new Set(browsers).size !== browsers.length) return false;
+  const expression = "(" + probeAudio + ")()";
   try {
-    const replies = await Promise.all(browsers.map(page =>
-      page.send("Runtime.evaluate", { expression: "location.href", returnByValue: true }, 2000)));
-    return replies.every(reply => reply.result?.result?.value === "about:blank");
+    const replies = await Promise.all(browsers.map(page => page.send("Runtime.evaluate",
+      { expression, awaitPromise: true, returnByValue: true, userGesture: true }, 2000)));
+    return replies.every(reply => reply.result?.result?.value === true);
   } catch { return false; }
 }
 
