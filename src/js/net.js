@@ -382,6 +382,19 @@
   // voice sessions are still the room's. The key proves only that it is the same page; a clean close forgets it.
   const CLOSE_RECONNECT = 4001;
   let resumeKey = "";
+  // The island's signed note of where it last accepted this Ooga outside (worker/src/place-note.js), handed back with the
+  // next connection so the room starts it there. Kept under the account's id once the page hides, for a reload.
+  let placeNote = "";
+  const placeKey = () => "oogaboogaland.place." + state.me.id;
+  const keepPlace = () => {
+    if (!placeNote || !state.me) return;
+    try { window.localStorage.setItem(placeKey(), placeNote); } catch { /* Storage may be unavailable. */ }
+  };
+  const placeOf = () => {
+    if (placeNote) return placeNote;
+    try { return window.localStorage.getItem(placeKey()) || ""; } catch { return ""; }
+  };
+  window.addEventListener("pagehide", keepPlace);
   // Opt-in local evidence for a brief disappearance; never retain payloads, names, tokens or raw close reasons.
   // No timers or network traffic. Only lifecycle events enter the bounded history, not pose snapshots.
   const DIAGNOSTIC_KEEP = 64;
@@ -776,6 +789,8 @@
         state.correctionRevision = msg.revision;
         state.outsideCorrection = msg;
       }
+    } else if (msg.t === "place") {
+      if (typeof msg.note === "string" && msg.note.length <= 200) placeNote = msg.note;
     } else if (msg.t === "characters") {
       if (Array.isArray(msg.list)) for (const fn of characterSubscribers) fn(msg.list);
     } else if (msg.t === "highscore") {
@@ -1335,8 +1350,10 @@
     if (document.hidden && !hiddenTimer) armHidden();
     openingAt = performance.now();
     const aquarium = !target && aquariumZone(zone);
-    const path = target ? `/api/chats/${encodeURIComponent(target.chat)}/world` : aquarium ? "/room?zone=emberden-aquarium" : "/room";
-    ws = new WebSocket(`${location.protocol === "https:" ? "wss:" : "ws:"}//${location.host}${path}${resumeKey ? (aquarium ? "&resume=" : "?resume=") + encodeURIComponent(resumeKey) : ""}`);
+    const path = target ? `/api/chats/${encodeURIComponent(target.chat)}/world` : "/room";
+    const place = target || aquarium ? "" : placeOf(), query = [aquarium ? "zone=emberden-aquarium" : "",
+      resumeKey ? "resume=" + encodeURIComponent(resumeKey) : "", place ? "place=" + encodeURIComponent(place) : ""].filter(Boolean).join("&");
+    ws = new WebSocket(`${location.protocol === "https:" ? "wss:" : "ws:"}//${location.host}${path}${query ? "?" + query : ""}`);
     ws.binaryType = "arraybuffer";
     ws.onmessage = onMessage;
     ws.onopen = () => {
@@ -1622,6 +1639,7 @@
     window.clearTimeout(hiddenTimer);
     hiddenTimer = 0;
     if (document.hidden) {
+      keepPlace();
       if (state.me && !stopped) armHidden();
     } else if (state.room === "paused") {
       inputAt = Date.now();
@@ -2248,6 +2266,7 @@
     traceConnection("dispose");
     connectionSubscribers.clear();
     document.removeEventListener("visibilitychange", onVisibility);
+    window.removeEventListener("pagehide", keepPlace);
     window.removeEventListener("online", probe);
     for (const type of IDLE_EVENTS) window.removeEventListener(type, noteInput, IDLE_OPTIONS);
     window.clearTimeout(idleTimer);

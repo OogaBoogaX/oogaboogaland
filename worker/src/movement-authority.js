@@ -36,6 +36,12 @@ export function movementAuthority(room, surface) {
       airUntil: y ? now + COAST_MS : 0, airTop: y,
       walk: 1, rise: 1, fall: 1, turn: Math.PI / 2, revision: 0, fuel: 1, ceiling: y + 3 };
   }
+  // Start a new connection at a place this server accepted before, unless the island has since changed around it.
+  function place(p, spot, kept) {
+    if (!surface.sweep(spot.x, spot.y, spot.z, spot.x, spot.y + .01, spot.z, RADIUS, 1.55)) return;
+    p.outsideAnchor = null;
+    Object.assign(anchor(p, spot), kept);
+  }
   function restore(p) {
     const a = anchor(p);
     p.x = a.x; p.y = a.y; p.z = a.z; p.yaw = a.yaw;
@@ -259,5 +265,5 @@ export function movementAuthority(room, surface) {
       anchor: [x, y, z, yaw, fuel ?? 1, recovering ? 1 : 0, nextTravel || 0] });
     return result.ok === true;
   }
-  return { anchor, restore, pose, current, weapon, depart, settle };
+  return { anchor, place, restore, pose, current, weapon, depart, settle };
 }

@@ -3,6 +3,7 @@
 // A disappearing edge cannot pin a seat permanently. Never expose the lease key to a page.
 import { HOMES, SEATS, SOFT, place } from "./partition-policy.js";
 import { homeName, venueName } from "./socket-home.js";
+import { randomToken } from "./crypto.js";
 
 const LIFE = 45000, OPEN = 15000;
 const valid = n => Number.isSafeInteger(n) && n > 0;
@@ -22,6 +23,8 @@ export class SocketSeats {
     if (!columns.some(c => c.name === "source")) storage.sql.exec("alter table socket_home add column source text");
     if (!columns.some(c => c.name === "revision")) storage.sql.exec("alter table socket_home add column revision integer not null default 0");
     if (!columns.some(c => c.name === "anchor")) storage.sql.exec("alter table socket_home add column anchor text");
+    // Signs the notes of place-note.js. Every home reads the same one, since a player may come back to another.
+    storage.sql.exec("create table if not exists place_key (k integer primary key, value text not null)");
     storage.sql.exec(`create table if not exists hub_home (
       home integer primary key, id integer not null, roster text not null, viewers integer not null,
       crew integer not null, props integer not null, epoch text, until integer not null)`);
@@ -82,6 +85,10 @@ export class SocketSeats {
           if (rows.length) accepted.push(s.id);
         }
         return { ok: true, accepted, expiresAt: now + LIFE };
+      }
+      if (q.op === "socketPlaceKey") {
+        sql.exec("insert or ignore into place_key values (1,?)", randomToken());
+        return { ok: true, value: sql.exec("select value from place_key").one().value };
       }
       if (q.op !== "socketCounts" && !valid(q.id)) return no("identity");
       // Save the departing island Room's accepted pose and fuel. A

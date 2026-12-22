@@ -7,8 +7,8 @@ decides which owner can write for each account. No new island socket or live ser
 ## Outside movement and aiming
 
 The local combined profile sets `MOVEMENT_AUTHORITY=1` on the island and directory together. This
-requires #1487's collision surface and attack hooks. The numbered Room starts from its spawn point
-and keeps a private outside anchor across body changes, hibernation and venue visits. A pose requests
+requires #1487's collision surface and attack hooks. The numbered Room starts from its spawn point,
+or from the player's signed note of their last spot (below), and keeps a private outside anchor across body changes, hibernation and venue visits. A pose requests
 a move and turn. Allowances refill by server time at 12 m/s horizontally, 7 m/s climbing, 64 m/s
 falling and two turns per second. At most 2.4 m, 2.4 m, 9 m and a quarter turn can be saved.
 The 30 cm radius swept body checks static cover. A downward sweep finds support at a heel on the
@@ -41,6 +41,19 @@ recharge lock and landmark cooldown under the
 current account, seat token and travel revision. A lost reply keeps the original connection in place.
 The directory returns that position only when committing a move to the numbered home, including a retry
 after a lost welcome. Another venue cannot overwrite the anchor. Expiring the seat removes it.
+
+A page keeps its Ooga's spot across a reload (`src/js/visit-spot.js`), but the server cannot take a page's word
+for it. So as the Room saves a pose, once a second at most and once more when the player stops, it also
+sends that player a note (`{ t: "place", note }`, `worker/src/place-note.js`): the accepted position, heading, fuel,
+recharge lock, landmark cooldown and time, signed for that account. The page hands it back when
+it next connects to the island (`/room?place=`), and the Room starts the player there. That covers a reload, a
+deploy and a return within 24 hours. An older note, an altered one, another account's, or one for a spot that is
+now inside something solid is ignored, and the player starts at the spawn point. If the Room still has the
+player's record, or a returning traveller's seat has their position, that counts instead of the note.
+A note proves the player stood there within the day, not that it was the last place, so a changed client can use an
+older one to return to an earlier spot. The directory makes the signing key once and gives it to the homes privately
+(`socketPlaceKey`). Deleting its `place_key` row and restarting the homes ends every note.
+
 Rejected displacement stays at the last safe position. A limited turn still advances. The newest
 correction for the current socket, body and zone is applied before the hub reports its next pose.
 
@@ -440,10 +453,11 @@ Never start a second authority to recover a failed directory.
 
 ## Inexpensive checks
 
-Run `node --test worker/test/partition-policy.test.mjs worker/test/movement-directory.test.mjs worker/test/island-motion-partitioned.test.mjs` with Node 22.
+Run `node --test worker/test/partition-policy.test.mjs worker/test/movement-directory.test.mjs worker/test/place-note.test.mjs worker/test/island-motion-partitioned.test.mjs` with Node 22.
 The offline host runs the actual SQL in memory. It covers the final seat, held and returning players, tab replacement,
 single-use grants, interrupted commits, missed freezes, lost replies, alarm recovery, disabled
-environments, sustained overload and quiet consolidation. The same book was exercised with
+environments, sustained overload and quiet consolidation. `place-note.test.mjs` runs the real Room and page client
+through reloads, deploys and forged notes. The same book was exercised with
 200 accounts across seven owners, 500 across 16 and 1,000 across 32. These are allocation checks. They establish
 no capacity, latency, audio or rendering guarantee for real users.
 

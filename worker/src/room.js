@@ -51,6 +51,7 @@ import { deliverHighscores } from "./highscore-store.js";
 import { sfuClient, turnCredentials } from "./sfu.js";
 import { islandMotion } from "./island-motion.js";
 import { movementAuthority } from "./movement-authority.js";
+import { placeNotes } from "./place-note.js";
 import { socketHome, splitIsland, venueName } from "./socket-home.js";
 import { hubRelay } from "./hub-relay.js";
 import { propWorld, propHome, PROP_ROOM } from "./prop-world.js";
@@ -115,7 +116,10 @@ export class Room extends DurableObject {
       if (/^island:([1-9]|[12][0-9]|3[0-2])$/.test(ctx.id.name)) {
         this.islandName = ctx.id.name;
         this.motion = islandMotion(this);
-        if (env.MOVEMENT_AUTHORITY === "1") this.authority = movementAuthority(this, this.constructor.propSurface);
+        if (env.MOVEMENT_AUTHORITY === "1") {
+          this.authority = movementAuthority(this, this.constructor.propSurface);
+          this.placeNotes = placeNotes(this);
+        }
         if (env.ROOM) this.hubRelay = hubRelay(this);
         if (env.ROOM && env.SERVER_PROPS === "1" && this.constructor.propSurface) this.serverProps = propHome(this);
       }
@@ -1228,6 +1232,7 @@ export class Room extends DurableObject {
     const who = playerFromHeaders(request.headers);
     if (!who || !ownedBody(cast, who.login, who.contributor, who.id)) return new Response("Contributors with an Ooga only", { status: 403 });
     if (this.socketHome && !await this.socketHome.verify(who, request.headers)) return new Response("Admission expired", { status: 503 });
+    if (this.placeNotes) await this.placeNotes.take(who, new URL(request.url).searchParams.get("place"));
     if (this.publicChat && !this.publicChat.central) await this.publicChat.seed();
     if (this.env.EQUIPMENT_ENABLED === "1") {
       const session = request.headers.get("x-player-equipment-session");
@@ -1287,7 +1292,10 @@ export class Room extends DurableObject {
     const older = this.players.get(who.id), key = new URL(request.url).searchParams.get("resume");
     const back = !!older && !!key && key === older.resumeKey;
     if (back) this.reclaim(older);
-    else if (older) this.evict(older, "replaced");
+    else if (older) {
+      if (older.outsideAnchor) who.outsideAnchor = older.outsideAnchor;
+      this.evict(older, "replaced");
+    }
     // The account's last connection's outdoor grants are taken back before this one's welcome (#667).
     await audienceRoom.settled(this, who.id);
     const admitted = this.catalog.current();
@@ -1883,6 +1891,7 @@ export class Room extends DurableObject {
     ws.serializeAttachment(this.attachment(p));
     p.savedAt = p.seenAt;
     p.posePending = false;
+    if (this.placeNotes) this.background(this.placeNotes.give(p));
   }
 
   // One timer for the room, armed by the first pose held back and gone once it fires: every player still holding one
@@ -1902,6 +1911,7 @@ export class Room extends DurableObject {
       try {
         p.ws.serializeAttachment(this.attachment(p));
         p.savedAt = now;
+        if (this.placeNotes) this.background(this.placeNotes.give(p));
       } catch (error) {
         // A deferred save has the same socket-local failure policy as an immediate message save.
         // Keep flushing the other players, even if this socket's attachment can no longer be written.
