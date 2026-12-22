@@ -1023,6 +1023,7 @@
     const h = ROOF_TUBE.height;
     return shaded([
       lathe({ profile: [[0.4, 0], [0.35, 0.15], [0.35, h - 0.25], [0.46, h - 0.1], [0.46, h], [0.4, h], [0.29, h - 0.25], [0.29, 0], [0.4, 0]], segments: 16, color: IRON_DK }),
+      lathe({ profile: [[ROOF_TUBE.radius, h - 0.4], [0, h - 0.4]], segments: 16, color: "#090a10" }),
       moved(torus(0.37, 0.04, ORANGE, 0, 16, 6), 0, 0.45, 0),
       moved(torus(0.37, 0.04, ORANGE, 0, 16, 6), 0, h - 0.45, 0),
       moved(torus(0.46, 0.035, BRASS, 0, 16, 6), 0, h - 0.04, 0)
