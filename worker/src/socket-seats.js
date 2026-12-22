@@ -2,7 +2,7 @@
 // Every socket including a spectator or a returning traveller occupies one admission seat.
 // A disappearing edge cannot pin a seat permanently. Never expose the lease key to a page.
 import { LeaseClock } from "./lease-clock.js";
-import { HOMES, SEATS, SOFT, homesOf, place } from "./partition-policy.js";
+import { HOMES, MOST, SEATS, SOFT, homesOf, place } from "./partition-policy.js";
 import { homeName, venueName } from "./socket-home.js";
 
 const LIFE = 45000, OPEN = 15000;
@@ -69,7 +69,7 @@ export class SocketSeats {
     }
     if (!valid(q.id) || typeof q.key !== "string" || typeof q.term !== "string" || typeof q.followsCrew !== "boolean" ||
         q.term.length !== 36 || typeof q.roster !== "string" ||
-        q.roster && !/^[a-f0-9]{64}$/.test(q.roster) || !valid(q.viewers) || q.viewers > this.seats ||
+        q.roster && !/^[a-f0-9]{64}$/.test(q.roster) || !valid(q.viewers) || q.viewers > MOST ||
         ![q.crew, q.props].every(n => Number.isInteger(n) && n >= 0 && n <= q.viewers)) return no("candidate");
     const seat = this.held(q, now, true);
     if (!seat) return no("stale");

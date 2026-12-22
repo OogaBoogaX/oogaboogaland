@@ -471,9 +471,9 @@ prior owner can add a stream.
 With `HOME_SEATS=64`, off by default, a socket home holds 64 players instead of 32 and a thousand players fill 16
 homes instead of 32. A home is billed for every second one of its players moves, and most of what homes send grows with
 their number. An owner still holds 32, so home n claims owners n, n + 16 and n + 32, all three its own. That
-needs `MOVEMENT_OWNER_LIMIT` at 48 or more. A new home opens once every open one has 56. Set it on the island,
-movement and motion Workers alike: the islands first when turning it on and last when turning it off, since a home refuses
-a player past its own count. After it is turned off a home of more than 32 keeps its players and takes no more. On
+needs `MOVEMENT_OWNER_LIMIT` at 48 or more. A new home opens once every open one has 56. Set it on the
+movement and motion Workers, in either order, once the islands have this code. Only the directory limits a home: the home
+itself takes 64 at any setting, so that after a change everybody in a fuller one can come back to it. It gets nobody new. On
 one Mac, offline, sending 64 players their share of a crowd of 1,000 took a home about 7% of a core. Measure it on staging
 before relying on it.
 

@@ -4,11 +4,11 @@ import "../../src/js/physics.js";
 import "../../src/js/prop-sync.js";
 import { pieces, signature } from "./prop-catalog.js";
 import { homeName, rpcValue } from "./socket-home.js";
+import { MOST } from "./partition-policy.js";
 const { physics, propSync } = globalThis.BL;
 
 export const PROP_ROOM = "island-props";
-// The most players one home can speak for in an update (HOME_SEATS, partition-policy.js).
-const LIFE = 9000, MOST = 64;
+const LIFE = 9000;
 const { MAGIC, HEADER, RECORD, SEND_S } = propSync;
 const fresh = (q, now) => q.until > now && q.until <= now + LIFE;
 

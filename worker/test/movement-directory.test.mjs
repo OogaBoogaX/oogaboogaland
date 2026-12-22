@@ -415,7 +415,7 @@ test("rule: 1000 socket reservations fit without overfilling any Room and expire
   assert.equal((await send({ op: "socketCounts" })).total, 0);
 });
 
-test("rule: with HOME_SEATS=64 a thousand players fill 16 homes, and a home over a lowered limit keeps its players and takes no more", async t => {
+test("rule: with HOME_SEATS=64 a thousand players fill 16 homes, and a home over a lowered limit keeps its players, takes them back and gets no more", async t => {
   t.mock.method(Date, "now", () => 100000);
   const { send, homeSeats } = pilot(true);
   homeSeats("64");
@@ -438,7 +438,8 @@ test("rule: with HOME_SEATS=64 a thousand players fill 16 homes, and a home over
   for (let id = 901; id <= 1000; id++) assert.ok((await send({ op: "socketRevoke", id })).ok);
   homeSeats(undefined);
   const before = await used();
-  assert.equal((await send(report)).code, "candidate");
+  assert.ok((await send(report)).ok, "It still speaks for all of them");
+  for (const s of mine) if (s.id <= 900) assert.equal((await route(s.id)).home, 1);
   for (let id = 1001; id <= 1040; id++) assert.ok((await route(id)).home > 16);
   assert.deepEqual((await used()).filter(h => h.home <= 16), before);
 });

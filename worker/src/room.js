@@ -53,7 +53,7 @@ import { islandMotion } from "./island-motion.js";
 import { movementAuthority } from "./movement-authority.js";
 import { socketHome, splitIsland, venueName } from "./socket-home.js";
 import { hubRelay } from "./hub-relay.js";
-import { homeSeats } from "./partition-policy.js";
+import { MOST } from "./partition-policy.js";
 import { propWorld, propHome, PROP_ROOM } from "./prop-world.js";
 import { relayHome, relayHub } from "../crowd/island-relay.js";
 import { occupiedRooms } from "./world-homes.js";
@@ -62,8 +62,6 @@ import { STUDIO_TRANSPORT, STUDIO_ZONE, studioState, studioHostAllowed, studioCa
 import CAST_ROWS from "./characters.gen.json";
 import { sweepRepositories } from "./character-repos.js";
 
-// The voice cleanup queue's bound (`shedCleanup`).
-const CLEANUP_JOBS_MAX = 64;
 // A missed wake cannot wait for a minute-long sweep. A seat has 25 seconds left when its renewal falls due.
 const SEAT_ALARM_GRACE_MS = 2500;
 // A held player's socket while its page is away (`hold`): anything written to it goes nowhere, as to a socket closing,
@@ -125,7 +123,7 @@ export class Room extends DurableObject {
         }
       }
       // Its own number: `capacity` is a venue's, and more than MAX_PLAYERS there means venue rules.
-      if (this.islandName) this.homeSeats = homeSeats(env);
+      if (this.islandName) this.homeSeats = MOST;
       if (this.islandName || venueName(ctx.id.name)) this.socketHome = socketHome(this);
       if (env.ROOM && env.SERVER_PROPS === "1") this.homeLinks = relayHub(this);
     }
@@ -3321,18 +3319,21 @@ export class Room extends DurableObject {
     else await this.retryCleanup(session);
   }
 
+  // The voice cleanup queue's bound: both voice sessions of everyone the room holds.
+  cleanupCap() { return 2 * (this.homeSeats || MAX_PLAYERS); }
+
   // A full queue lets go of its oldest jobs for sessions no player holds any more, rather than refuse everyone's voice
   // while the SFU stops answering. The page closed those connections (a restart or a leave tears both down), so nothing
   // flows on them, and the SFU ends them in time. A session still held, or one a cleanup run has in hand, is kept: only
   // a queue full of those refuses. True when there is room.
   async shedCleanup() {
     const jobs = this.cleanupJobs || [];
-    if (jobs.length < CLEANUP_JOBS_MAX) return true;
+    if (jobs.length < this.cleanupCap()) return true;
     const held = new Set();
     for (const p of this.players.values()) { if (p.voice.pub) held.add(p.voice.pub); if (p.voice.sub) held.add(p.voice.sub); }
     const busy = this.cleanupTasks || new Map();
     const free = jobs.filter(job => !held.has(job.session) && !busy.has(job.session)).sort((a, b) => (a.at || 0) - (b.at || 0));
-    const shed = free.slice(0, jobs.length - CLEANUP_JOBS_MAX + 1);
+    const shed = free.slice(0, jobs.length - this.cleanupCap() + 1);
     if (!shed.length) return false;
     // In place: a cleanup run walking the queue checks each job is still in it before taking it.
     for (const job of shed) jobs.splice(jobs.indexOf(job), 1);
@@ -3613,7 +3614,7 @@ export class Room extends DurableObject {
     const host = this.players.get(this.hostId);
     return { status: this.players.size ? "live" : "empty", players: this.players.size, maxPlayers: this.homeSeats || MAX_PLAYERS, sockets: this.ctx.getWebSockets().length,
       zones, hub, hidden, driving, host: host ? host.login : null, followers: this.followers, speaking, listening, pulled, maxPulled, pullCap: 64,
-      cleanup: this.cleanupJobs.length, cleanupCap: CLEANUP_JOBS_MAX, doors: this.doorQueue.length + (this.doorActive ? 1 : 0), tickHz: TICK_HZ,
+      cleanup: this.cleanupJobs.length, cleanupCap: this.cleanupCap(), doors: this.doorQueue.length + (this.doorActive ? 1 : 0), tickHz: TICK_HZ,
       cleanupAttempt: this.cleanupAttempt || null, cleanupBusy: this.cleanupTasks ? this.cleanupTasks.size : 0,
       alarmStarted: this.alarmStarted || 0, alarmFinished: this.alarmFinished || 0,
       alarmRegisteredAt: this.alarmRegisteredAt || 0,

@@ -9,7 +9,7 @@ import * as studioPolicy from "../src/studio-policy.js";
 import { sha256Hex } from "../src/crypto.js";
 import { getPlayer } from "../src/db.js";
 import { islandMotion } from "../src/island-motion.js";
-import { homeSeats } from "../src/partition-policy.js";
+import { MOST } from "../src/partition-policy.js";
 
 const flush = () => new Promise((resolve) => setTimeout(resolve, 0));
 
@@ -36,7 +36,7 @@ const host = ({ stored: seed = {}, unreadable = [], failReads = {}, unwritable =
     .replace(/import\s+[\s\S]*?from\s+"[^"]+";/g, "")
     .replace("export class Room", "class Room") + "\nglobalThis.Room = Room;";
   const context = {
-    ...protocol, ...studioPolicy, sha256Hex, getPlayer, islandMotion, homeSeats, sfuClient: () => null,
+    ...protocol, ...studioPolicy, sha256Hex, getPlayer, islandMotion, MOST, sfuClient: () => null,
     // A numbered home's seat directory, which has a seat for everybody here.
     splitIsland: env => env.MOVEMENT_HOST === "partitioned", venueName: () => null,
     socketHome: () => ({ verify: async () => true, changed(p) { p.seat = { until: Infinity }; }, deadline: () => Infinity, tick: async () => {} }),
@@ -463,12 +463,18 @@ test("contract: accepted Room bodies drive private leases, wake, hold, resume, t
   assert.deepEqual(h.logged, []);
 });
 
-test("rule: a numbered home takes 32 players, or 64 with HOME_SEATS=64, and no other room or number changes that", async () => {
-  for (const [name, seats, most] of [["island:1", undefined, 32], ["island:1", "64", 64], ["island:1", "48", 32], ["island", "64", 32], ["arcade", "64", 32]]) {
+test("rule: a numbered home takes the 64 players the directory may send it whatever HOME_SEATS says, and any other room 32", async () => {
+  for (const [name, seats, most] of [["island:1", undefined, 64], ["island:1", "64", 64], ["island", "64", 32], ["arcade", "64", 32]]) {
     const h = host({ name }), r = h.room({ MOVEMENT_HOST: "partitioned", MOVEMENT_CONTROL: {}, MOTION_CONTROL: {}, HOME_SEATS: seats });
     for (let id = 1; id <= most; id++) assert.equal((await h.join(r, id, "a")).closed, null);
     assert.equal(r.players.size, most);
     assert.equal(r.worldView().maxPlayers, most);
     assert.equal((await h.join(r, 999, "a")).closed.reason, "full", name + " " + seats);
+    // Both voice sessions of everybody there can wait for a Realtime that stopped answering, and one more cannot.
+    r.cleanupJobs = [...r.players.values()].flatMap(p => [p.voice.pub = "pub-" + p.id, p.voice.sub = "sub-" + p.id].map(session => ({ session, mids: ["0"] })));
+    const last = r.cleanupJobs.pop();
+    assert.ok(await r.shedCleanup());
+    r.cleanupJobs.push(last);
+    assert.equal(await r.shedCleanup(), false);
   }
 });

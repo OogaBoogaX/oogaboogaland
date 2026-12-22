@@ -12,8 +12,10 @@ export const SPLIT = .8, CALM = Math.ceil(SEATS * SPLIT) - 1;
 export const SHARE = Math.floor(CALM / (SEATS - CALM));
 const overflow = home => HOMES + 1 + Math.floor((home - 1) / SHARE);
 // A home is awake for as long as one of its players moves. With HOME_SEATS=64 it holds twice as many, in half as many
-// homes. An owner still holds SEATS, so the home has two of its own and an overflow owner to itself.
-export const homeSeats = env => env.HOME_SEATS === "64" ? 2 * SEATS : SEATS;
+// homes. An owner still holds SEATS, so the home has two of its own and an overflow owner to itself. The directory
+// alone goes by the setting. A home takes MOST at any time: one filled under it must let its players back in after.
+export const MOST = 2 * SEATS;
+export const homeSeats = env => env.HOME_SEATS === "64" ? MOST : SEATS;
 export const homesOf = seats => HOMES * SEATS / seats;
 export const ownersFor = (home, seats = SEATS) =>
   seats > SEATS ? [home, home + homesOf(seats), home + HOMES] : [home, overflow(home)];
