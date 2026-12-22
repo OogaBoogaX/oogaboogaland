@@ -271,7 +271,7 @@ test("contract: split admission reserves one trusted home per account across ret
     "x-player-home": "99", "x-player-home-key": "fake", "x-transfer-revision": "7" } }), { player }, a.headers).headers;
   assert.equal(hdr.has("x-transfer-revision"), false);
   assert.equal(a.name, "island:" + hdr.get("x-player-home"));
-  const home = socketHome({ env, islandName: a.name });
+  const home = socketHome({ env, islandName: a.name, players: new Map() });
   const who = { id: 1 };
   assert.ok(await home.verify(who, hdr));
   hdr.set("x-player-home-key", "fake");
@@ -288,7 +288,8 @@ test("contract: split admission reserves one trusted home per account across ret
   assert.equal((await routeUpgrade(drain, { ...player, id: 2 })).code, "drain");
   assert.ok((await send({ op: "socketRevoke", id: 1 })).ok);
   assert.deepEqual((await send({ op: "snapshot" })).members, []);
-  assert.deepEqual((await send({ op: "socketRenew", seats: [who.seat] })).accepted, []);
+  const gone = await send({ op: "socketRenew", seats: [who.seat] });
+  assert.deepEqual([gone.accepted, gone.elsewhere], [[], []]);
   const fresh = await routeUpgrade(env, player);
   assert.notEqual(fresh.headers["x-player-home-key"], who.seat.key);
   now += 15001;
@@ -321,7 +322,7 @@ test("contract: a returning body survives a lost welcome with only the private i
   const env = { ENVIRONMENT: "staging", MOVEMENT_HOST: "partitioned", MOVEMENT_CONTROL: service,
     MOTION_CONTROL: {}, DESTINATION_ARCADE: "1" };
   const p = { id: 1, login: "one" }, route = await routeUpgrade(env, p), headers = new Headers(route.headers);
-  const room = { env, islandName: route.name, players: new Map([[p.id, p]]) };
+  const room = { env, islandName: route.name, players: new Map([[p.id, p]]), saveAttachment() {} };
   room.authority = movementAuthority(room, { sweep: () => true, ray: () => true });
   const home = socketHome(room);
   assert.ok(await home.verify(p, headers));
@@ -356,7 +357,7 @@ test("contract: one travel revision wins and the next home can recover after a l
   const env = { ENVIRONMENT: "staging", MOVEMENT_HOST: "partitioned", MOVEMENT_CONTROL: service,
     MOTION_CONTROL: {}, DESTINATION_SPHERE: "1", DESTINATION_ARCADE: "1", DESTINATION_STUDIO: "1" };
   const a = await routeUpgrade(env, { id: 1, login: "one" }), headers = new Headers(a.headers);
-  const home = socketHome({ env, islandName: a.name }), who = { id: 1 };
+  const home = socketHome({ env, islandName: a.name, players: new Map() }), who = { id: 1 };
   assert.ok(await home.verify(who, headers));
   const stale = { ...who };
   assert.equal(who.seat.source, a.name);
@@ -365,7 +366,8 @@ test("contract: one travel revision wins and the next home can recover after a l
   assert.equal(await home.move(who, "emberden-casino"), false);
   assert.ok(await home.move(who, "timechain-sphere"));
   assert.equal(await home.move(stale, "arcade"), false);
-  assert.deepEqual((await send({ op: "socketRenew", seats: [stale.seat] })).accepted, []);
+  const refused = await send({ op: "socketRenew", seats: [stale.seat] });
+  assert.deepEqual([refused.accepted, refused.elsewhere], [[], [1]]);
   assert.deepEqual((await send({ op: "snapshot" })).members, []);
   for (const seat of [stale.seat, who.seat]) assert.equal((await send({ ...admit(1), seat })).code, "stale");
   assert.ok(await home.verify(stale, headers));
@@ -664,6 +666,71 @@ test("contract: two private owners transfer the last accepted pose, fence stale 
   assert.equal((await service.input(b.owner, [live])).accepted.length, 0);
   assert.ok((await send({ ...live, op: "release" })).ok);
   assert.equal((await service.input(b.owner, [{ ...live, sequence: 10 }])).accepted.length, 0);
+});
+
+test("regression: a restarted home can replace the membership its lost connection left", async t => {
+  let now = 100000;
+  t.mock.method(Date, "now", () => now);
+  const { service, send, drop } = pilot(true);
+  const { home, key } = await send({ op: "socketRoute", id: 1, login: "one", display: "One" });
+  // A home's own admission of the account, as every copy of a home would make it.
+  const saved = [];
+  async function connect(players = new Map()) {
+    const who = { id: 1 };
+    assert.ok(await socketHome({ islandName: "island:" + home, players, env: { MOVEMENT_CONTROL: service },
+      saveAttachment(p) { saved.push(p.seat.connection); } })
+      .verify(who, new Headers({ "x-player-home": home, "x-player-home-key": key })));
+    return who.seat;
+  }
+  const lost = await connect(), first = await send({ ...admit(1), seat: lost });
+  assert.ok(first.ok);
+  // The home restarts, and the page is back two seconds later on a new connection.
+  now += 2000;
+  const seat = await connect(), back = { ...admit(1), session: "test-connection-back", seat };
+  const refused = await send(back);
+  assert.deepEqual([refused.ok, refused.code, refused.generation], [false, "stale", first.generation]);
+  // Only this directory's own current seat, on the account's latest connection, is told anything.
+  for (const other of [undefined, lost, { ...seat, key: "another-key" }, { ...seat, home: home + 1 },
+    { ...seat, revision: seat.revision + 1 }, { ...seat, connection: undefined }]) {
+    const a = await send({ ...back, seat: other });
+    assert.deepEqual([a.ok, a.generation], [false, undefined]);
+  }
+  // The replacement stands, but the owner never heard of it. Asking again with the same seat finishes it.
+  drop("before-install");
+  assert.equal((await send({ ...back, replace: refused.generation })).code, "recover");
+  const again = await send(back);
+  assert.ok(again.ok && again.generation > first.generation);
+  assert.equal((await service.input(again.owner, [{ ...back, ...again, ...final.motion, sequence: 1 }])).accepted.length, 1);
+  // The replaced copy of the home still runs. Whatever it asks for its own connection, it cannot take the player back.
+  for (const replace of [0, first.generation, again.generation]) {
+    const late = await send({ ...admit(1), seat: lost, replace });
+    assert.deepEqual([late.code, late.generation], ["stale", undefined]);
+  }
+  // Nor can the latest connection with a generation that has passed.
+  const passed = await send({ ...back, session: "test-connection-next", replace: first.generation });
+  assert.deepEqual([passed.code, passed.generation], ["stale", undefined]);
+  assert.equal((await send({ ...back, op: "read" })).generation, again.generation);
+  // A check of the seat for a player who is already there is no new connection.
+  await send({ op: "socketVerify", id: 1, home, key });
+  // Named to one copy, then a newer connection is verified at the next one: the first copy's replacement comes too late.
+  assert.equal((await send({ ...back, session: "test-connection-next" })).generation, again.generation);
+  const newer = await connect();
+  assert.equal((await send({ ...back, session: "test-connection-next", replace: again.generation })).code, "stale");
+  assert.equal((await send({ ...back, op: "read" })).generation, again.generation);
+  const last = { ...admit(1), session: "test-connection-last", seat: newer }, named = await send(last);
+  assert.equal(named.generation, again.generation);
+  assert.ok((await send({ ...last, replace: named.generation })).ok);
+  // A second connection that its home then refuses leaves the one it has as the latest, after a restart too.
+  const there = { id: 1, seat: { ...newer } }, other = await connect(new Map([[1, there]]));
+  assert.ok(other.connection > newer.connection);
+  assert.deepEqual(saved, [other.connection]);
+  assert.equal((await send({ ...last, session: "test-connection-kept", seat: newer })).generation, undefined);
+  assert.ok((await send({ ...last, session: "test-connection-kept", seat: there.seat })).generation > named.generation);
+  // A visit to a venue ends the outdoor membership and the seat's old revision with it.
+  const away = await send({ ...there.seat, op: "socketMove", destination: "emberden-casino" });
+  const returned = await send({ ...there.seat, op: "socketMove", revision: away.revision, source: away.source, destination: seat.source });
+  assert.ok((await send({ ...back, seat: { ...there.seat, revision: returned.revision } })).ok);
+  assert.equal((await send({ ...admit(1), seat: there.seat })).generation, undefined);
 });
 
 test("contract: mixed-age renewals preserve individual expiry across directory and owner wakes", async t => {
@@ -1139,8 +1206,8 @@ test("regression: losing the freeze request still invalidates every old delivery
 });
 
 // The page stops reconnecting on `replaced` and dials again on `stale` (src/js/net.js).
-test("regression: a seat that lapses with no answer from the directory closes with a reason the page retries", async t => {
-  let now = 1000, directory = "down";
+test("regression: a seat that lapses, unanswered or while its home was held up, closes with a reason the page retries", async t => {
+  let now = 1000, directory = "down", elsewhere = [];
   t.mock.method(Date, "now", () => now);
   const evictions = [], players = new Map();
   const home = socketHome({
@@ -1149,7 +1216,7 @@ test("regression: a seat that lapses with no answer from the directory closes wi
     evict(p, reason) { evictions.push([p.id, reason]); players.delete(p.id); },
     env: { MOVEMENT_CONTROL: { async command({ seats }) {
       if (directory === "down") throw new Error("simulated directory outage");
-      return { ok: true, accepted: directory === "refuse" ? [] : seats.map(s => s.id), expiresAt: now + 45000 };
+      return { ok: true, accepted: directory === "refuse" ? [] : seats.map(s => s.id), elsewhere, expiresAt: now + 45000 };
     } } }
   });
   const seat = id => {
@@ -1179,11 +1246,20 @@ test("regression: a seat that lapses with no answer from the directory closes wi
   await home.tick();
   assert.deepEqual(evictions.at(-1), [3, "replaced"]);
 
+  // The home itself was held up past the end of both seats. The directory has let one go. The other
+  // account has a newer seat by now, and its old page must not dial again and take that one's place.
+  seat(4);
+  seat(6);
+  elsewhere = [6];
+  now += 25001;
+  await home.tick();
+  assert.deepEqual(evictions.slice(-2), [[4, "stale"], [6, "replaced"]]);
+
   // A healthy answer evicts nobody.
   directory = "up";
-  const kept = seat(4);
+  const kept = seat(5);
   await home.tick();
-  assert.equal(evictions.length, 3);
+  assert.equal(evictions.length, 5);
   assert.equal(kept.seat.until, now + 45000);
 });
 
