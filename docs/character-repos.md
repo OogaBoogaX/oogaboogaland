@@ -14,7 +14,8 @@ agent sets one up is section 10 of [make-your-ooga.md](make-your-ooga.md).
 ## What exists now
 
 - `src/js/character-baked.js`, shared unchanged by the page and the Worker: `validate` (the whole check),
-  `restore` (a baked file back into the template `models.templateFor` returns), `bake` and `entry`.
+  `restore` (a baked file back into the template `models.templateFor` returns), `bake`, `entry`, and the
+  [packed copy](#the-packed-copy)'s `pack`, `unpack` and `read`.
 - `npm run character:bake -- <handle> [out.json]`: builds a character from `src/characters/` in the suite's Chrome and
   writes it baked, checked by the same validator.
 - `node scripts/character-repo.mjs <owner>/<repository>`: reads a repository at its head commit, checks the manifest,
@@ -47,8 +48,10 @@ agent sets one up is section 10 of [make-your-ooga.md](make-your-ooga.md).
   - Storage: the canonical JSON gzipped by its SHA-256 in R2 (`CHARACTERS`), its row in D1; without the bucket, and
     for a revision from before it, the bytes are in the row. Deleting the account deletes the link and everything it published.
   - Public: `GET /api/characters/published` (the cast's, at the edge for 30 s; `?handles=` answers for the players a page names) and
-    `/api/characters/published/json/<digest>` (the immutable JSON that current clients fetch). The Worker decompresses
-    the gzip stored in D1 and sends plain JSON, leaving transport compression to the edge. The older
+    `/api/characters/published/pack/<digest>` (the same file [packed](#the-packed-copy), which current clients fetch
+    first) and `/api/characters/published/json/<digest>` (the immutable JSON, where there is no packed copy or a browser
+    cannot open one). For the JSON the Worker decompresses the stored gzip and sends it plain, leaving transport
+    compression to the edge. The older
     `/api/characters/published/<digest>` path stays for tabs that were already open. The room's
     `charactersPublished` tells every live page of a change.
 - `src/js/character-live.js`: when the Worker reads repositories, the page reads the cast list at startup and listens
@@ -510,6 +513,26 @@ once. It carries no secret and is never believed: it only says which repository 
 - `voice`: the poke line and idle lines.
 
 Nothing else. No functions, no URLs, no fields the standard does not list.
+
+### The packed copy
+
+`character.json` is what an owner publishes, what is checked and what a digest names. What a page downloads is that file
+packed (`pack` in `character-baked.js`): the arrays as bytes instead of base64, each distinct coordinate once, corners as
+differences, colours by number, and a mesh that starts like an earlier one (a closed head after its open one) only from
+where they part. Then gzip. Nobody bakes or publishes anything differently.
+
+It is exact: `unpack` gives back the same JSON to the byte, and `pack` checks that before it answers, so an Ooga cannot
+look different packed. The page runs the same `validate` on it. A file that would not come back the same has no packed
+copy, and the Worker answers its JSON at the packed address. The page asks for the JSON itself where the packed copy is
+missing or damaged, and in a browser without `DecompressionStream`.
+
+- The Worker packs a published file when a page asks for it and keeps the answer at the edge for a day. Nothing more is
+  stored, so a withdrawal has nothing more to delete.
+- The site build writes `/art/baked-<handle>-<digest>.pack` beside the `.json`.
+
+On 2026-12-22 the 17 Oogas then published came to 15–215 KB packed, where their JSON gzipped came to 34–511 KB. A
+coordinate used twice costs little the second time, so a model on a coarse grid
+(positions rounded to 1/8192 m) packs smaller than the same model unrounded.
 
 ### Checking a sculpted character after baking
 

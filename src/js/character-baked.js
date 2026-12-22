@@ -2,6 +2,7 @@
 // running the code that made it (docs/character-repos.md). Shared unchanged by the classic page and the Worker:
 // `validate` is the whole check a contributor's file gets, `restore` (page only) turns one back into the template
 // `models.templateFor` would have built, and `bake` (page only, from a build made with compactGeometry off) writes one.
+// `pack`, `unpack` and `read` carry one to the page small and exact to the byte.
 (() => {
   "use strict";
   const scope = typeof window === "undefined" ? globalThis : window;
@@ -49,6 +50,116 @@
       if (o < length) bytes[o++] = n & 255;
     }
     return new Type(bytes.buffer);
+  };
+
+  // ---- packing: the same file in a tenth of the bytes, for the wire only (docs/character-repos.md, The packed copy) ----
+  // Exact: `unpack(pack(data))` is `data` to the byte, or `pack` answers null and the JSON is served as it is. The JSON
+  // stays the record: what owners publish, what is checked and what a digest names. Layout: a varint length, the file as
+  // JSON with each mesh array replaced by 0, then the arrays in the order the file lists them.
+  const ARRAYS = Object.freeze({ verts: Float32Array, sizes: Uint8Array, index: Uint32Array, colors: Uint8Array, emissive: Float64Array, normals: Float32Array });
+  const bytesOf = (array) => new Uint8Array(array.buffer, array.byteOffset, array.byteLength);
+  const writer = () => {
+    const out = [];
+    const uint = (n) => { while (n > 127) { out.push(n % 128 | 128); n = Math.floor(n / 128); } out.push(n); };
+    const raw = (bytes) => { for (const b of bytes) out.push(b); };
+    // Each as its difference from the one before it, small numbers of either sign in one byte.
+    const deltas = (list) => { let last = 0; for (const n of list) { const d = n - last; last = n; uint(d < 0 ? -2 * d - 1 : 2 * d); } };
+    // Along each axis, the distinct values in the order they first come, like bytes together, then each corner's as how
+    // many first came since: a shape repeats its coordinates far more than its corners.
+    const floats = (v) => {
+      const bits = new Uint32Array(v.buffer, v.byteOffset, v.length);
+      for (let k = 0; k < 3; k++) {
+        const seen = new Map(), back = [];
+        for (let i = k; i < bits.length; i += 3) {
+          const n = seen.get(bits[i]);
+          back.push(n === undefined ? 0 : seen.size - n);
+          if (n === undefined) seen.set(bits[i], seen.size);
+        }
+        const b = bytesOf(Uint32Array.from(seen.keys()));
+        uint(seen.size); for (let j = 0; j < 4; j++) for (let i = j; i < b.length; i += 4) out.push(b[i]);
+        back.forEach(uint);
+      }
+    };
+    // Records of `size` bytes (a colour, a glow) by number from a list of the distinct ones.
+    const palette = (b, size) => {
+      const seen = new Map(), used = [];
+      for (let i = 0; i < b.length; i += size) { const key = b.subarray(i, i + size).join(); if (!seen.has(key)) seen.set(key, [seen.size, i]); used.push(seen.get(key)[0]); }
+      uint(seen.size); for (const [, i] of seen.values()) raw(b.subarray(i, i + size)); used.forEach(uint);
+    };
+    return { out, uint, raw, deltas, floats, palette };
+  };
+  const reader = (b) => {
+    let at = 0;
+    const uint = () => { let n = 0, m = 1, c; do { c = b[at++]; n += (c & 127) * m; m *= 128; } while (c > 127); return n; };
+    const raw = (n) => { if (at + n > b.length) throw new Error("character: short pack"); return b.subarray(at, at += n); };
+    const deltas = (list) => { for (let i = 0, last = 0; i < list.length; i++) { const z = uint(); list[i] = last += z % 2 ? -(z + 1) / 2 : z / 2; } };
+    const floats = (v) => {
+      for (let k = 0; k < 3; k++) {
+        const list = new Float32Array(uint()), o = bytesOf(list);
+        for (let j = 0; j < 4; j++) for (let i = j; i < o.length; i += 4) o[i] = b[at++];
+        for (let i = k, n = 0; i < v.length; i += 3) { const d = uint(); v[i] = list[d ? n - d : n++]; }
+      }
+    };
+    const palette = (o, size) => { const list = raw(uint() * size); for (let i = 0; i < o.length; i += size) { const k = uint() * size; o.set(list.subarray(k, k + size), i); } };
+    return { uint, raw, deltas, floats, palette };
+  };
+  const pack = (data) => {
+    const w = writer(), meshes = data.geometries.map((x) => Object.fromEntries(Object.entries(ARRAYS).filter(([k]) => x[k] !== undefined).map(([k, Type]) => [k, fromBase64(x[k], Type)])));
+    const head = new TextEncoder().encode(JSON.stringify({ ...data, geometries: data.geometries.map((x) => Object.fromEntries(Object.entries(x).map(([k, v]) => [k, ARRAYS[k] ? 0 : v]))) }));
+    w.uint(head.length); w.raw(head);
+    meshes.forEach((m, g) => {
+      // The earlier mesh this one starts the same as (a closed head after its open one), and for how many corners and faces.
+      let from = 0, verts = 0, faces = 0, index = 0;
+      for (let e = 0; e < g; e++) {
+        const o = meshes[e];
+        let v = 0, f = 0, i = 0;
+        while (v < m.verts.length && v < o.verts.length && Object.is(m.verts[v], o.verts[v])) v++;
+        v -= v % 3;
+        for (; f < m.sizes.length && f < o.sizes.length && m.sizes[f] === o.sizes[f]; i += m.sizes[f++]) {
+          let same = [0, 1, 2].every((k) => m.colors[f * 3 + k] === o.colors[f * 3 + k]);
+          for (let k = i; same && k < i + m.sizes[f]; k++) same = m.index[k] === o.index[k];
+          if (!same) break;
+        }
+        if (v + f > verts + faces) { from = e + 1; verts = v; faces = f; index = i; }
+      }
+      w.uint(from);
+      if (from) { w.uint(verts); w.uint(faces); w.uint(index); }
+      w.uint(m.verts.length); w.uint(m.sizes.length); w.uint(m.index.length);
+      w.floats(m.verts.subarray(verts)); w.raw(m.sizes.subarray(faces)); w.deltas(m.index.subarray(index)); w.palette(m.colors.subarray(faces * 3), 3);
+      if (m.emissive) w.palette(bytesOf(m.emissive), 8);
+      if (m.normals) w.floats(m.normals);
+    });
+    const packed = Uint8Array.from(w.out);
+    return JSON.stringify(unpack(packed)) === JSON.stringify(data) ? packed : null;
+  };
+  const unpack = (packed) => {
+    const r = reader(packed), data = JSON.parse(new TextDecoder().decode(r.raw(r.uint()))), meshes = [];
+    for (const x of data.geometries) {
+      const from = r.uint(), o = meshes[from - 1], verts = from && r.uint(), faces = from && r.uint(), index = from && r.uint();
+      const m = { verts: new Float32Array(r.uint()), sizes: new Uint8Array(r.uint()), index: new Uint32Array(r.uint()) };
+      m.colors = new Uint8Array(m.sizes.length * 3);
+      if (from) { m.verts.set(o.verts.subarray(0, verts)); m.sizes.set(o.sizes.subarray(0, faces)); m.index.set(o.index.subarray(0, index)); m.colors.set(o.colors.subarray(0, faces * 3)); }
+      r.floats(m.verts.subarray(verts)); m.sizes.set(r.raw(m.sizes.length - faces), faces); r.deltas(m.index.subarray(index)); r.palette(m.colors.subarray(faces * 3), 3);
+      if (x.emissive !== undefined) { m.emissive = new Float64Array(m.sizes.length); r.palette(bytesOf(m.emissive), 8); }
+      if (x.normals !== undefined) { m.normals = new Float32Array(m.verts.length); r.floats(m.normals); }
+      for (const k of Object.keys(ARRAYS)) if (x[k] !== undefined) x[k] = toBase64(m[k]);
+      meshes.push(m);
+    }
+    return data;
+  };
+  // A published file, from its packed copy where this browser can open one, else its JSON, which the Worker sends at the
+  // packed address too for a file with no packed copy. The caller validates it.
+  const read = async (packedUrl, url) => {
+    const get = (from, accept) => fetch(from, { credentials: "same-origin", headers: { accept }, signal: AbortSignal.timeout(15000) });
+    let reply = typeof DecompressionStream === "function" ? await get(packedUrl, "application/octet-stream, application/json") : null;
+    if (reply && reply.ok && !/json/.test(reply.headers.get("content-type"))) {
+      try { return unpack(new Uint8Array(await new Response(reply.body.pipeThrough(new DecompressionStream("gzip"))).arrayBuffer())); } catch { reply = null; }
+    }
+    if (!reply || reply.status === 404) reply = await get(url, "application/json");
+    if (!reply.ok) throw new Error(`${url}: ${reply.status}`);
+    const json = await reply.text();
+    if (json.length > LIMITS.bytes) throw new Error(`${url}: too large`);
+    return JSON.parse(json);
   };
 
   // ---- validation: one linear pass, nothing run ----
@@ -464,10 +575,9 @@
         BL.characterLive.retryDeferred(handle, digest);
       }
     };
-    fetch(url, { credentials: "same-origin", headers: { accept: "application/json" }, signal: AbortSignal.timeout(15000) })
-      .then((r) => r.ok ? r.json() : null)
+    read(url.replace(/json$/, "pack"), url)
       .then((data) => {
-        if (!data || validate(data)) { retry(); return; }
+        if (validate(data)) { retry(); return; }
         const live = BL.characters.get(handle);
         if (!live || live.digest === digest) return;
         if (BL.characterLive && !BL.characterLive.accepts(handle, digest)) return;
@@ -478,5 +588,5 @@
       .catch(retry);
   };
 
-  BL.characterBaked = Object.freeze({ STANDARD, BODY, LIMITS, JOIN_LIMITS, HOOKS, validate, bake, restore, entry, reproducible, publishDeferred });
+  BL.characterBaked = Object.freeze({ STANDARD, BODY, LIMITS, JOIN_LIMITS, HOOKS, validate, bake, restore, pack, unpack, read, entry, reproducible, publishDeferred });
 })();

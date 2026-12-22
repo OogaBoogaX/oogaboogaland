@@ -10,6 +10,8 @@
 import { createHash } from "node:crypto";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { basename, join } from "node:path";
+import { gzipSync } from "node:zlib";
+import "../src/js/character-baked.js";
 import { stageHuntTrack } from "./distribution-audio.mjs";
 
 const hash = (text, encoding) => createHash("sha256").update(text, "utf8").digest(encoding);
@@ -194,6 +196,9 @@ export function externalizeBakedCharacters(text, out) {
     if (!handle || !/^[A-Za-z0-9-]+$/.test(handle)) return whole;
     const file = `baked-${handle}-${digest.slice(0, 16)}.json`;
     writeFileSync(join(out, "art", file), json);
+    // Its packed copy beside it, which the page asks for first (character-baked.js `read`).
+    const packed = globalThis.BL.characterBaked.pack(parsed);
+    if (packed) writeFileSync(join(out, "art", file.replace(/json$/, "pack")), gzipSync(packed, { level: 9 }));
     return `window.BL.characterBaked.publishDeferred(${JSON.stringify(handle)}, ${JSON.stringify(`/art/${file}`)}, ${JSON.stringify(digest)});`;
   });
 }

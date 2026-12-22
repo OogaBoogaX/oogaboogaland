@@ -11,7 +11,7 @@
 (() => {
   "use strict";
   const BL = window.BL;
-  const LIST = "/api/characters/published", DIGEST = /^[a-f0-9]{64}$/, LIMIT = 2 * 1024 * 1024;
+  const LIST = "/api/characters/published", DIGEST = /^[a-f0-9]{64}$/;
   const original = new Map(), wanted = new Map(), bases = new WeakMap(), refused = new WeakMap();
   // Keep motion independent of geometry. A loop belongs only to the exact
   // body that passed validation with it, including every copy of that body.
@@ -135,7 +135,7 @@
     };
     if (own && own.digest === digest) return publish(own);
     let data;
-    try { data = JSON.parse(await fetchText(`${LIST}/json/${digest}`, LIMIT)); }
+    try { data = await BL.characterBaked.read(`${LIST}/pack/${digest}`, `${LIST}/json/${digest}`); }
     catch {
       // Only while it is still the newest word for this handle.
       if (tries < RETRY_MS.length) setTimeout(() => { if (wanted.get(key) === digest) want(handle, digest, live, tries + 1); }, RETRY_MS[tries]);

@@ -85,6 +85,11 @@ test("character repos: <login>/ooga-characters is found by itself and publishes 
   const fresh = await handleCharacterRepos(new Request(freshPath), env, freshPath);
   assert.equal(fresh.headers.get("content-encoding"), null);
   assert.equal(await fresh.text(), CANONICAL);
+  const packPath = new URL(`https://site.test/api/characters/published/pack/${DIGEST}`);
+  const packed = await handleCharacterRepos(new Request(packPath), env, packPath), bytes = new Uint8Array(await packed.arrayBuffer());
+  assert.equal(packed.headers.get("content-encoding"), null);
+  assert.match(packed.headers.get("cache-control"), /immutable/);
+  assert.equal(JSON.stringify(globalThis.BL.characterBaked.unpack(gunzipSync(bytes))), CANONICAL, "the packed copy is the published file to the byte");
   const off = await handleCharacterRepos(new Request(url), { ...env, CHARACTER_REPOS: "0" }, url);
   assert.equal(off.status, 404);
 });
@@ -1205,4 +1210,30 @@ test("contract: losing App access ends the watch and preserves a signed-in owner
   assert.equal(DB.raw.prepare("SELECT count(*) n FROM character_installations").get().n, 0);
   assert.equal(DB.raw.prepare("SELECT repo_id FROM character_repos").get().repo_id, 555);
   assert.equal(DB.raw.prepare("SELECT player_id FROM main_room_claims").get().player_id, me.id);
+});
+
+test("character repos: a file with no packed copy answers its JSON at the packed address", async (t) => {
+  const { env, gh, me } = setup(t), data = JSON.parse(CANONICAL), mesh = data.geometries.find((g) => g.sizes.endsWith("=") && !g.sizes.endsWith("=="));
+  // The last character before one "=" has two unused bits, which the validator lets be and packing would lose.
+  const last = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/", at = mesh.sizes.length - 2;
+  mesh.sizes = mesh.sizes.slice(0, at) + last[last.indexOf(mesh.sizes[at]) | 1] + "=";
+  const text = JSON.stringify(data), digest = createHash("sha256").update(text).digest("hex");
+  gh.files[SHA(1)] = text;
+  assert.equal((await syncRepository(env, me, { force: true })).error, null);
+  const url = new URL(`https://site.test/api/characters/published/pack/${digest}`), reply = await handleCharacterRepos(new Request(url), env, url);
+  assert.match(reply.headers.get("content-type"), /json/);
+  assert.equal(await reply.text(), text);
+});
+
+test("character repos: a packed file keeps negative zeros, glows, normals and unshared meshes to the byte", () => {
+  const { pack, unpack } = globalThis.BL.characterBaked, b64 = (a) => Buffer.from(a.buffer).toString("base64"), data = JSON.parse(CANONICAL);
+  const corners = Float32Array.of(-0, 0, 0.1, 1e-40, -0, 0.1, 0, 5.999, -0.1), mesh = (color) => ({
+    verts: b64(corners), sizes: b64(Uint8Array.of(3, 3)), index: b64(Uint32Array.of(0, 1, 2, 2, 1, 0)), colors: b64(Uint8Array.of(1, 2, 3, ...color)),
+    emissive: b64(Float64Array.of(-1, 0.3)), normals: b64(Float32Array.from(corners, (n) => -n)), smooth: true });
+  const none = { verts: "", sizes: "", index: "", colors: "" };
+  data.geometries.push(mesh([4, 5, 6]), mesh([255, 5, 6]), none, none);
+  assert.equal(JSON.stringify(unpack(pack(data))), JSON.stringify(data));
+  // Bits base64 leaves unused do not survive, so such a file is served as its JSON.
+  data.geometries.push({ ...mesh([4, 5, 6]), sizes: "AwN=" });
+  assert.equal(pack(data), null);
 });

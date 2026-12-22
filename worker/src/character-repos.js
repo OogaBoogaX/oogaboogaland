@@ -15,7 +15,7 @@
 // Nothing in a repository is run. A repository that goes away, turns private or changes hands withdraws everything it
 // published. GET /api/characters/published lists what the cast's Oogas published, with ?handles=a,b the ones a page
 // names (the players it meets: the whole list would grow with them), GET /api/characters/published/<digest> serves one
-// (immutable), and the island room tells every live page of a change, which swaps that Ooga in place (character-live.js).
+// (immutable; as JSON, or under /pack/<digest> packed, character-baked.js `pack`), and the island room tells every live page of a change, which swaps that Ooga in place (character-live.js).
 
 import { MAIN_ROOM_PATH, MAIN_ROOM_BYTES, parseMainRoom, publishRoom, reserveRoom, releaseRoom, inactiveRooms, roomKeys, roomRows } from "./main-room.js";
 import { equipmentWardrobe } from "./equipment-wardrobe.js";
@@ -98,7 +98,7 @@ const file = async (full, sha, path, limit) => {
 
 const hex = (buffer) => [...new Uint8Array(buffer)].map((b) => b.toString(16).padStart(2, "0")).join("");
 export const digestOf = async (text) => hex(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text)));
-const gzip = async (text) => new Uint8Array(await new Response(new Blob([text]).stream().pipeThrough(new CompressionStream("gzip"))).arrayBuffer());
+const gzip = async (data) => new Uint8Array(await new Response(new Blob([data]).stream().pipeThrough(new CompressionStream("gzip"))).arrayBuffer());
 
 // The handle the cast has for a name in an account's repository: the name itself, or the owner's Ooga where it is the
 // handle that Ooga had before (contributor-identities.js `FORMER`), so a rename never waits on the repository.
@@ -928,7 +928,7 @@ const roomList = async (env, ctx) => {
 // Public: what is published, at the edge for LIST_S, and one published file by its digest, for good.
 const handlePublished = async (request, env, url, ctx) => {
   if (request.method !== "GET" && request.method !== "HEAD") return json({ error: "method not allowed" }, 405, { allow: "GET, HEAD" });
-  const digest = url.pathname.slice("/api/characters/published/".length).replace(/^json\//, "");
+  const digest = url.pathname.slice("/api/characters/published/".length).replace(/^(?:json|pack)\//, ""), packed = url.pathname.startsWith("/api/characters/published/pack/");
   // Only what the edge does not hold costs a read here, and an address gets so many a minute.
   const spend = () => allowed(env.CHARACTER_READ_LIMITER, clientIp(request));
   if (url.pathname === "/api/characters/published" && url.searchParams.get("rooms") === "1") {
@@ -977,7 +977,7 @@ const handlePublished = async (request, env, url, ctx) => {
     return reply;
   }
   if (!DIGEST.test(digest)) return json({ error: "not found" }, 404);
-  const cache = new Request(`https://characters.invalid/published/json/${digest}`);
+  const cache = new Request(`https://characters.invalid/published/${packed ? "pack" : "json"}/${digest}`);
   const hit = await caches.default.match(cache);
   if (hit) return hit;
   if (!(await spend())) return json({ error: "rate_limited" }, 429, { "retry-after": "60" });
@@ -991,7 +991,10 @@ const handlePublished = async (request, env, url, ctx) => {
   }
   // Compressed at rest; serve JSON bytes and let the edge negotiate transport compression once.
   const jsonBody = new Blob([data]).stream().pipeThrough(new DecompressionStream("gzip"));
-  const reply = new Response(jsonBody, { headers: { "content-type": "application/json; charset=utf-8",
+  // Packed from the JSON as asked for, kept only at the edge: gzipped here, since the edge compresses no binary. A file
+  // that would not unpack to the same bytes has no packed copy, and its JSON answers there too.
+  const whole = packed ? await new Response(jsonBody).json() : null, small = whole && baked.pack(whole);
+  const reply = new Response(small ? await gzip(small) : whole ? JSON.stringify(whole) : jsonBody, { headers: { "content-type": small ? "application/octet-stream" : "application/json; charset=utf-8",
     "cache-control": "public, max-age=31536000, immutable", "x-content-type-options": "nosniff" } });
   // A day at the edge, not for good, so one a moderator took off the island is soon nowhere on it.
   const held = new Response(reply.clone().body, reply);
