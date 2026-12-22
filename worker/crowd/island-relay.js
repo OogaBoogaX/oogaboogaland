@@ -2,9 +2,9 @@
 // (#1485) and one to every other home for each batch of public events (#1487), which the props room passes on.
 // A received message is billed at a twentieth of a call. Off unless HOME_RELAY=1. Everything still has its RPC:
 // a home whose socket is closed is called, and one that cannot send makes the calls itself.
-import { acceptLink, answer, linkTo } from "../crowd/link.js";
-import { PROP_ROOM } from "./prop-world.js";
-import { homeName } from "./socket-home.js";
+import { acceptLink, answer, linkTo } from "./link.js";
+import { PROP_ROOM } from "../src/prop-world.js";
+import { homeName } from "../src/socket-home.js";
 
 const STALE = 2000, HELD = 262144;
 const on = env => env.HOME_RELAY === "1";
@@ -72,7 +72,7 @@ export function relayHome(room) {
       return sent.finally(() => { asked = 0; });
     },
     // Each home's own value. False when the caller has to make the calls.
-    send(name, homes) {
+    post(name, homes) {
       if (!link.ready || socket.bufferedAmount > HELD) return false;
       try { socket.send(pack([name, homes])); } catch { return false; }
       return true;

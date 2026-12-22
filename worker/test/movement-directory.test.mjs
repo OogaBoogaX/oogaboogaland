@@ -466,8 +466,13 @@ test("contract: one hub host serves both socket homes, fences old frames on wake
   await refresh(a);
   assert.equal(a.hostId, 2);
   assert.equal(b.hostId, 2);
+  // Its socket to the props room stays only while a player here follows the pieces.
+  const relay = [];
+  b.islandRelay = { open() { relay.push("open"); }, close() { relay.push("close"); } };
+  await refresh(b);
   b.p.held = true;
   await refresh(b);
+  assert.deepEqual(relay, ["open", "close"]);
   assert.equal(b.hostId, 0);
   await refresh(a);
   assert.equal(a.hostId, 1);
@@ -580,17 +585,18 @@ test("contract: a link reaches one owner's input or the directory's revision and
   const env = { ENVIRONMENT: "staging", MOVEMENT_PILOT: "1" }, reached = [];
   const names = { getByName: name => ({ fetch: () => reached.push(name) }) };
   const control = new MovementControl({}, { ...env, MOVEMENT: names, MOVEMENT_OWNERS: names });
-  const open = (owner, home, upgrade = "websocket") => control.fetch(new Request("https://motion.internal/link",
-    { headers: { Upgrade: upgrade, "x-owner": String(owner), "x-home": String(home) } }));
+  const open = (owner, home, upgrade = "websocket", node = "") => control.fetch(new Request("https://motion.internal/link",
+    { headers: { Upgrade: upgrade, "x-owner": String(owner), "x-home": String(home), "x-node": String(node) } }));
   open(0, 1);
   open(0, 32);
   open(64, "");
-  assert.deepEqual(reached, ["outside-v1", "outside-v1", "outside-owner-64"]);
-  for (const args of [[0, 0], [0, 33], [0, ""], [65, 1], [1.5, 1], [-1, 1], ["x", 1], [1, 1, "none"]])
+  open(0, "", "websocket", 64);
+  assert.deepEqual(reached, ["outside-v1", "outside-v1", "outside-owner-64", "outside-v1"]);
+  for (const args of [[0, 0], [0, 33], [0, ""], [65, 1], [1.5, 1], [-1, 1], ["x", 1], [1, 1, "none"], [0, "", "websocket", 65]])
     assert.equal(open(...args).status, 404);
   assert.equal(new MovementControl({}, { ...env, MOVEMENT_PILOT: "0", MOVEMENT: names }).fetch(new Request("https://motion.internal/link",
     { headers: { Upgrade: "websocket", "x-owner": "0", "x-home": "1" } })).status, 404);
-  assert.equal(reached.length, 3);
+  assert.equal(reached.length, 4);
 
   const call = async (object, ...message) => {
     const ws = { readyState: 1, send(data) { this.value = JSON.parse(data)[1]; }, close(code) { this.value = code; } };

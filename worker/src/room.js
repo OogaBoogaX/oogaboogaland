@@ -54,7 +54,7 @@ import { movementAuthority } from "./movement-authority.js";
 import { socketHome, splitIsland, venueName } from "./socket-home.js";
 import { hubRelay } from "./hub-relay.js";
 import { propWorld, propHome, PROP_ROOM } from "./prop-world.js";
-import { relayHome, relayHub } from "./island-relay.js";
+import { relayHome, relayHub } from "../crowd/island-relay.js";
 import { occupiedRooms } from "./world-homes.js";
 import { publicCommons } from "./public-commons.js";
 import { STUDIO_TRANSPORT, STUDIO_ZONE, studioState, studioHostAllowed, studioCanSpeak, studioPosition, studioSeatAllowed, studioSource } from "./studio-policy.js";

@@ -392,11 +392,15 @@ offer nothing opens.
 
 - When the topology's answer also carries `nodes` (`MOTION_GROUPS`, #1496), several owners share a node. A home
   then opens one link to it, and one view read covers its players on all of them.
+- When it carries `passes: true` (`MOTION_PASS=1` on the motion Worker), a home sends each node one message per
+  pass, with its owners' new poses and its listeners, and one comes back with the receipts and the view (`worker/crowd/view.js`). The node
+  asks the owners and the directory's revision (`x-node` opens that link). A pass that is lost, or a second late,
+  gives up its links and is sent once more by RPC, under the same rules. `linkCalls` and `linkRepeats` count it once.
 
 ### One relay between homes
 
 With `HOME_RELAY=1` beside `SERVER_PROPS=1`, off by default, each numbered home keeps one private WebSocket to
-the `island-props` Room while a player there follows the pieces (`worker/src/island-relay.js`). It replaces two
+the `island-props` Room while a player there follows the pieces (`worker/crowd/island-relay.js`). It replaces two
 kinds of call, each billed as a request:
 
 - Loose pieces. A home sends its updates over the socket and is sent every new frame, with no read waiting.

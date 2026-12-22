@@ -3,7 +3,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { propHome, propWorld, PROP_ROOM } from "../src/prop-world.js";
 import { pieces } from "../src/prop-catalog.js";
-import { relayHome, relayHub, pack, unpack } from "../src/island-relay.js";
+import { relayHome, relayHub, pack, unpack } from "../crowd/island-relay.js";
 import { motionLinks } from "../src/motion-links.js";
 
 const surface = { ground: () => 0, clear: () => true }, die = pieces[0];
@@ -151,17 +151,23 @@ test("regression: the last frame before a socket opens is still read", async t =
 });
 
 test("contract: public events are one message from their home, each home gets only its own, and an unlinked one is called", async t => {
-  const { homes: [a, b, c], calls, turn, renew } = island(t, 3);
+  const { hub, homes: [a, b, c], calls, turn, renew } = island(t, 3);
   await renew(a);
   await renew(b);
   const before = calls.length, mine = [{ actor: 1, text: "é🍌" }], theirs = [{ actor: 1 }, { actor: 5 }];
-  assert.equal(c.islandRelay.send("events", [[1, mine]]), false);
-  assert.equal(a.islandRelay.send("events", [[2, mine], [3, theirs], [33, theirs]]), true);
+  assert.equal(c.islandRelay.post("events", [[1, mine]]), false);
+  assert.equal(a.islandRelay.post("events", [[2, mine], [3, theirs], [33, theirs]]), true);
   await turn(0);
   assert.deepEqual(b.got.at(-1), ["events", mine]);
   assert.deepEqual(c.got, [["events", theirs]]);
   assert.deepEqual(calls.slice(before), [["events", "island:3", theirs]]);
   assert.equal(a.got.filter(([name]) => name === "events").length, 0);
+  // A home cannot have piece frames passed on in the hub's name.
+  const got = b.got.length;
+  b.propsFrame = (...args) => b.got.push(args);
+  hub.homeLinks.message({}, pack(["props", [[2, ["forged", 1]]]]));
+  await turn(0);
+  assert.equal(b.got.length, got);
 });
 
 test("regression: an update the props room never answers cannot hold a home's pieces still", async t => {
@@ -189,7 +195,7 @@ test("rule: a home with no player to follow the pieces closes its socket", async
   home.islandRelay.close();
   await turn(0);
   assert.equal(held.size, 0);
-  assert.equal(home.islandRelay.send("events", []), false);
+  assert.equal(home.islandRelay.post("events", []), false);
 });
 
 test("contract: owners on one node share a link and one view read, and without that word each has its own", async t => {

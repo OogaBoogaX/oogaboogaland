@@ -59,12 +59,13 @@ export class MovementControl extends WorkerEntrypoint {
     return rpcValue(this.env.MOVEMENT_OWNERS.getByName(ownerName(owner)).baseline(owner));
   }
 
-  // A socket for the one call each side repeats (worker/crowd/link.js): a node's input to its owner, or a
-  // home's revision check. It has no public route: only the motion and island Workers' private bindings reach it.
+  // A socket for the calls each side repeats (worker/crowd/link.js): a node's input to its owner, and the
+  // revision check of a home or a node. It has no public route: only the motion and island Workers' private bindings reach it.
   fetch(request) {
     const owner = Number(request.headers.get("x-owner")), home = Number(request.headers.get("x-home"));
+    const node = Number(request.headers.get("x-node"));
     if (!enabled(this.env) || request.headers.get("Upgrade")?.toLowerCase() !== "websocket") return missing();
-    if (owner === 0) return home >= 1 && home <= HOMES ? this.env.MOVEMENT.getByName(NAME).fetch(request) : missing();
+    if (owner === 0) return home >= 1 && home <= HOMES || node >= 1 && node <= OWNERS ? this.env.MOVEMENT.getByName(NAME).fetch(request) : missing();
     return owner >= 1 && owner <= OWNERS && Number.isInteger(owner) && this.env.MOVEMENT_OWNERS ?
       this.env.MOVEMENT_OWNERS.getByName(ownerName(owner)).fetch(request) : missing();
   }
@@ -141,7 +142,10 @@ export class MovementDirectory extends DurableObject {
 
   #done(id) { this.ctx.storage.sql.exec("delete from repair where id=?", id); }
 
-  fetch(request) { return acceptLink(this.ctx, "home:" + request.headers.get("x-home")); }
+  fetch(request) {
+    const home = request.headers.get("x-home");
+    return acceptLink(this.ctx, home ? "home:" + home : "node:" + request.headers.get("x-node"));
+  }
 
   webSocketMessage(ws, data) { return answer(ws, data, { revision: () => this.command({ op: "revision" }) }); }
 

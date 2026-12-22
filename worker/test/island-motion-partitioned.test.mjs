@@ -75,10 +75,11 @@ function home(t, ownerOf = () => 1, { env, streams } = {}) {
 }
 
 // The far side of a home's links: each call's owner and name, in order. A hook can keep an answer back.
-function linked(h, hook = () => true) {
+// `offer` is what the topology adds, `answer` what a node changes in its reply to a pass.
+function linked(h, hook = () => true, offer = {}, answer = () => ({})) {
   const calls = [], open = new Set(), shared = h.streams.shared;
   let opened = 0;
-  h.streams.shared = async () => ({ ...await shared(), links: true, copies: 0 });
+  h.streams.shared = async () => ({ ...await shared(), links: true, copies: 0, ...offer });
   h.streams.fetch = async request => {
     const owner = Number(request.headers.get("x-owner")), on = { message: [], close: [], error: [] };
     assert.equal(request.headers.get("x-home"), "1");
@@ -89,7 +90,9 @@ function linked(h, hook = () => true) {
         const [n, op, ...args] = JSON.parse(data);
         calls.push(owner + ":" + op);
         if (!hook(ws, op)) return;
-        const value = op === "revision" ? { ok: true, revision: 1 } :
+        const value = op === "pass" ? { inputs: args[1].map(moves => ({ ok: true, accepted: moves.length, inputBatches: 1, frameWrites: 0 })),
+          view: { ok: true, poses: [], lists: args[2].map(l => [l.key.id, 1]) }, ...answer(args) } :
+          op === "revision" ? { ok: true, revision: 1 } :
           op === "input" ? { ok: true, accepted: args[1].length, inputBatches: 1, frameWrites: 0 } :
           { ok: true, views: args[1].map(l => ({ id: l.key.id, rows: [], cursor: 1 })) };
         queueMicrotask(() => { for (const f of on.message) f({ data: JSON.stringify([n, value]) }); });
@@ -145,6 +148,92 @@ test("rule: a link that closes under a call costs one RPC, never the pass", asyn
   assert.equal(link.opened(), 3);
   const s = h.motion.stats(), calls = link.calls.filter(call => !call.endsWith("pick")).length;
   assert.deepEqual([s.failures, s.linkRepeats, s.inputHedges, s.viewHedges, s.linkOpens, s.linkCalls], [0, 1, 0, 0, 3, calls]);
+});
+
+test("contract: offered passes, a busy home sends each node one message a pass, and takes poses, view and refusals from its reply", async t => {
+  let reply = {};
+  const nodes = new Map([[1, 1], [2, 1], [3, 3]]), h = home(t, id => id);
+  const link = linked(h, () => true, { passes: true, nodes }, args => {
+    // Each reply is for one pass that brings poses.
+    const once = args[1].length ? reply : {};
+    if (args[1].length) reply = {};
+    return once;
+  });
+  const p = await h.join(1), q = await h.join(2);
+  await h.join(3);
+  await stroll(h, p, 3);
+  const rpc = t.mock.method(h.streams, "input"), picks = h.picks(), before = h.motion.stats();
+  link.calls.length = 0;
+  for (let i = 0; i < 5; i++) { q.poseSeq++; await stroll(h, p, 1); }
+  assert.deepEqual(link.calls, Array(5).fill(["1:pass", "3:pass"]).flat());
+  assert.deepEqual([rpc.mock.callCount(), h.picks()], [0, picks]);
+  const after = h.motion.stats();
+  assert.deepEqual([after.moves - before.moves, after.inputBatches - before.inputBatches, after.failures], [10, 10, 0]);
+
+  // What the reply holds reaches the page.
+  h.frames.length = 0;
+  h.streams.shared = (shared => async () => ({ ...await shared(), profiles: [{ id: 9, generation: 4, owner: 3, home: 2, login: "nine", display: "Nine", body: "nine" }] }))(h.streams.shared);
+  h.motion.changed(p);
+  await h.motion.settled();
+  reply = { view: { ok: true, poses: [9, 3, 4, 1, 2, 3, .5], lists: [[1, 7, 0], [2, 7]] } };
+  await stroll(h, p, 1);
+  assert.deepEqual(h.frames.at(-1).ps, [9, 1, 2, 3, .5]);
+  // A resync asks for a new graph. A refused pose or view puts its players in doubt, as by RPC.
+  const plans = after.resyncs;
+  reply = { inputs: [{ ok: false, code: "resync" }], view: null };
+  await stroll(h, p, 1);
+  assert.equal(h.motion.stats().resyncs, plans + 1);
+  await stroll(h, p, 2);
+  assert.equal(h.motion.stats().failures, 0);
+  reply = { inputs: [{ ok: false, code: "input" }], view: null };
+  await stroll(h, p, 1);
+  assert.deepEqual([h.motion.stats().failures, h.motion.stats().firstReason], [1, "pose"]);
+});
+
+test("rule: a pass that is late or lost goes by RPC once, and never once membership has changed", async t => {
+  const flush = () => new Promise(resolve => setImmediate(resolve));
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  for (const mode of ["late", "lost", "changed"]) {
+    let hold = false;
+    const h = home(t), link = linked(h, ws => !hold || mode === "lost" && void ws.close(), { passes: true });
+    const p = await h.join(1), sent = t.mock.method(h.streams, "input");
+    await stroll(h, p, 3);
+    const calls = sent.mock.callCount(), picks = h.picks(), before = h.motion.stats();
+    // Nothing answers after the first send, the copies included: a third would be one too many.
+    hold = true;
+    let answer = null;
+    const real = h.streams.input;
+    h.streams.input = (...call) => new Promise(resolve => { answer = () => resolve(real(...call)); });
+    p.poseSeq++;
+    const pass = h.pass(100);
+    await flush();
+    assert.equal(link.calls.at(-1), "1:pass");
+    if (mode === "changed") h.motion.changed({ ...p, id: 5 });
+    if (mode !== "lost") {
+      assert.equal(link.open.size, 2);
+      t.mock.timers.tick(1000);
+      await flush();
+      if (mode === "late") assert.equal(link.open.size, 1, "Only the directory's link is left");
+    }
+    if (mode === "changed") {
+      hold = false;
+      await pass;
+      assert.equal(answer, null);
+      assert.equal(h.motion.stats().linkRepeats, before.linkRepeats);
+      continue;
+    }
+    assert.ok(answer);
+    t.mock.timers.tick(1100);
+    await flush();
+    const s = h.motion.stats();
+    assert.deepEqual([s.linkRepeats - before.linkRepeats, s.inputHedges, s.viewHedges], [1, 0, 0]);
+    hold = false;
+    answer();
+    await pass;
+    assert.equal(sent.mock.callCount(), calls + 1);
+    assert.equal(h.picks(), picks + 1);
+    assert.equal(h.motion.stats().failures, 0);
+  }
 });
 
 test("rule: a linked call is sent twice at most, late or lost, and never again once membership has changed", async t => {

@@ -1,6 +1,7 @@
 // A busy socket home's open links to its movement nodes and the directory (#1485). The topology offers them
 // with a plan. Keep them only while poses flow: an open socket would hold an idle home awake and billed.
 import { linkTo, readHome } from "../crowd/link.js";
+import { unpackView } from "../crowd/view.js";
 
 const DIRECTORY = 0;
 
@@ -60,6 +61,25 @@ export function motionLinks(streams, home, charge, opening) {
       charge?.("picks", 1 + reads.size);
       return readHome(() => ask(DIRECTORY, "revision"), reads,
         (owner, group, revision) => ask(owner, "pick", epoch, group, revision));
+    },
+    // The whole pass in one message to each node: its owners' new poses, then its listeners' view. Null as above.
+    // `batches` holds an owner's moves, and only for an owner with some.
+    pass(epoch, batches, groups) {
+      if (!ready([...groups.keys()])) return null;
+      const nodes = new Map();
+      for (const [owner, group] of groups) {
+        const node = via.get(owner);
+        if (!nodes.has(node)) nodes.set(node, { owners: [], moves: [], listeners: [] });
+        const part = nodes.get(node);
+        part.listeners.push(...group);
+        if (batches.has(owner)) { part.owners.push(owner); part.moves.push(batches.get(owner)); }
+      }
+      charge?.("batches", batches.size);
+      charge?.("picks", 1 + nodes.size);
+      return Promise.all([...nodes].map(async ([node, { owners, moves, listeners }]) => {
+        const reply = await ask(node, "pass", epoch, moves, listeners);
+        return { inputs: reply.inputs, view: reply.view && unpackView(reply.view), owners };
+      }));
     }
   };
 }

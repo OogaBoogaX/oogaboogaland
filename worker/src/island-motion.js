@@ -87,8 +87,9 @@ export function islandMotion(room) {
   // Reuse the captured request, including sequence or listener acknowledgments.
   // Both pay the full charge. Only the first result (including refusal) applies.
   const hedged = new Set();
-  async function dispatch(scope, rpc, link) {
-    const before = revision, expires = Date.now() + 2000, pair = !!peers && !hedged.has(scope);
+  // `repeat`: this is already the second send, after a whole pass was lost.
+  async function dispatch(scope, rpc, link, repeat = false) {
+    const before = revision, expires = Date.now() + 2000, pair = !!peers && !repeat && !hedged.has(scope);
     let second = null, timer;
     // The one second send, always an RPC: after a second, or once the link
     // that carried the first is lost. Each is counted under its own reason.
@@ -117,6 +118,29 @@ export function islandMotion(room) {
       });
       return await deadline(Promise.race([first, copy]));
     } finally { clearTimeout(timer); }
+  }
+  // The whole pass in one message to each node and one back (MOTION_PASS), where the plan offers it and every link
+  // is open. Null when it was not sent. A late or lost one gives up its links, and the caller sends the same poses and
+  // listeners once more by RPC, unless they changed: an owner takes a repeat as the first, and each listener's view
+  // is read again from its last acknowledged cursor.
+  async function whole(drafts, listeners) {
+    const before = revision, moves = new Map([...drafts].map(([owner, { updates }]) => [owner, updates]));
+    const sent = plan.passes && links?.pass(plan.epoch, moves, listeners);
+    if (!sent) return null;
+    stats.linkCalls++;
+    let timer;
+    try {
+      const parts = await Promise.race([sent, new Promise(resolve => { timer = setTimeout(resolve, 1000); })]);
+      if (parts?.every(p => p.inputs?.length === p.owners.length)) return {
+        inputs: new Map(parts.flatMap(p => p.owners.map((owner, i) => [owner, p.inputs[i]]))),
+        views: parts.map(p => p.view)
+      };
+    } catch { /* The link was lost with it. */ }
+    finally { clearTimeout(timer); }
+    if (before !== revision || plan.expiresAt <= Date.now()) throw new Error("Movement service timeout");
+    stats.linkRepeats++;
+    links.stalled();
+    return { repeat: true };
   }
   let plan = null, refresh = false, running = null, pending = false, retry = 0, renew = 0;
   let revision = 0, backoff = 500, resyncs = 0, unserved = 0;
@@ -303,7 +327,16 @@ export function islandMotion(room) {
     const byOwner = groups();
     if (plan.links && now < flow) links?.keep(byOwner.keys(), plan.nodes);
     else links?.close();
-    const batches = await Promise.allSettled([...byOwner].map(async ([owner, group]) => {
+    const listener = e => {
+      const item = { key: key(e), position: position(e.player) };
+      if (peers) {
+        item.ack = peers.cursor(e.player);
+        if (e.player.sharedFight?.other) item.target = e.player.sharedFight.other;
+      }
+      return item;
+    };
+    const drafts = new Map();
+    for (const [owner, group] of byOwner) {
       const updates = [], sent = [];
       for (const e of group) {
         const p = e.player;
@@ -314,27 +347,31 @@ export function islandMotion(room) {
         updates.push({ ...key(e), zone: "outside", sequence: e.sequence, ...position(p) });
         sent.push([e, seq]);
       }
-      if (updates.length) {
-        const epoch = plan.epoch;
-        flow = now + 1250;
-        const result = await dispatch(owner, async () => rpcValue(streams.input(owner, epoch, updates)),
-          () => links.input(owner, epoch, updates));
-        // Count the durable receipt even if the relay needs a new epoch.
-        // An RPC with no reply contributes to failures, never an inferred write.
-        if (result.inputBatches === 1) stats.inputBatches++;
-        if (Number.isSafeInteger(result.frameWrites)) stats.frameWrites += result.frameWrites;
-        if (peers && result.code === "resync") { replaceGraph = true; return; }
-        if (!result.ok || result.accepted !== updates.length) {
-          // The owner answered and did not take every pose: its members are in doubt.
-          for (const e of group) e.uncertain = true;
-          throw new Error("Lost pose");
-        }
-        for (const [e, seq] of sent) {
-          e.again = seq === e.sent ? Infinity : now + REPEAT;
-          e.sent = seq;
-        }
-        stats.moves += updates.length;
+      if (updates.length) drafts.set(owner, { updates, sent });
+    }
+    if (drafts.size) flow = now + 1250;
+    const listeners = new Map();
+    if (peers) for (const [owner, group] of byOwner) listeners.set(owner, group.map(listener));
+    const all = listeners.size ? await whole(drafts, listeners) : null;
+    const batches = await Promise.allSettled([...drafts].map(async ([owner, { updates, sent }]) => {
+      const epoch = plan.epoch;
+      const result = all?.inputs?.get(owner) || await dispatch(owner, async () => rpcValue(streams.input(owner, epoch, updates)),
+        () => links.input(owner, epoch, updates), !!all);
+      // Count the durable receipt even if the relay needs a new epoch.
+      // An RPC with no reply contributes to failures, never an inferred write.
+      if (result.inputBatches === 1) stats.inputBatches++;
+      if (Number.isSafeInteger(result.frameWrites)) stats.frameWrites += result.frameWrites;
+      if (peers && result.code === "resync") { replaceGraph = true; return; }
+      if (!result.ok || result.accepted !== updates.length) {
+        // The owner answered and did not take every pose: its members are in doubt.
+        for (const e of byOwner.get(owner)) e.uncertain = true;
+        throw new Error("Lost pose");
       }
+      for (const [e, seq] of sent) {
+        e.again = seq === e.sent ? Infinity : now + REPEAT;
+        e.sent = seq;
+      }
+      stats.moves += updates.length;
     }));
     const rejected = batches.find(r => r.status === "rejected");
     if (rejected) throw rejected.reason;
@@ -368,20 +405,13 @@ export function islandMotion(room) {
         }
       }
     };
-    const listener = e => {
-      const item = { key: key(e), position: position(e.player) };
-      if (peers) {
-        item.ack = peers.cursor(e.player);
-        if (e.player.sharedFight?.other) item.target = e.player.sharedFight.other;
-      }
-      return item;
-    };
-    if (peers && byOwner.size && !replaceGraph) {
-      const listeners = new Map();
-      for (const [owner, group] of byOwner) listeners.set(owner, group.map(listener));
+    if (all?.views && !replaceGraph) all.views.forEach(serve);
+    else if (peers && byOwner.size && !replaceGraph) {
       const epoch = plan.epoch;
+      // Each listener's place and cursor as they are now that its own poses are in.
+      for (const [owner, group] of byOwner) listeners.set(owner, group.map(listener));
       serve(await dispatch("view", async () => rpcValue(streams.pickHome(epoch, [...listeners.values()].flat())),
-        () => links.view(epoch, listeners)));
+        () => links.view(epoch, listeners), !!all));
     } else if (!peers) {
       const reads = await Promise.allSettled([...byOwner.values()].map(async group =>
         serve(await bounded(streams.pickMany(plan.epoch, group.map(listener))))));
