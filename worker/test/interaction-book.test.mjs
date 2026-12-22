@@ -37,13 +37,13 @@ function fixture() {
     send: (q, now = frame.at) => book.command(q, id => people.get(id), frame, now) };
 }
 
-test("contract: one mixed-owner pass resumes 32 individual seats and retries a failed batch without stale deliveries", async t => {
+test("contract: one mixed-owner pass resumes a whole home's 64 seats and retries a failed batch without stale deliveries", async t => {
   const { storage, people, a } = fixture();
   t.mock.method(Date, "now", () => 10000);
   const env = { ENVIRONMENT: "staging", MOVEMENT_PILOT: "1", MOVEMENT_OWNERS: {}, INTERACTION_PILOT: "1" };
   const service = interactionService(storage, { storage, current: id => people.get(id) }, env);
   const calls = [], jobs = [], players = new Map();
-  for (let id = 1; id <= 32; id++) {
+  for (let id = 1; id <= 64; id++) {
     const member = { ...a, id, action: id * 7, owner: id % 3 + 1, session: "test-connection-" + id };
     people.set(id, member);
     players.set(id, { ...member, ws: [] });
@@ -75,7 +75,7 @@ test("contract: one mixed-owner pass resumes 32 individual seats and retries a f
   await pass(() => { second.ws = []; });
   assert.equal(calls.length, 1);
   assert.equal(calls[0].mode, "resumeBatch");
-  assert.equal(calls[0].assignments.length, 32);
+  assert.equal(calls[0].assignments.length, 64);
   assert.equal(first.ws.length + second.ws.length, 0);
   assert.equal(players.get(3).ws[0].state.action, 21);
   first.generation++;
@@ -93,7 +93,7 @@ test("contract: one mixed-owner pass resumes 32 individual seats and retries a f
     assert.doesNotMatch(JSON.stringify(last), /session|generation|test-connection/);
     batches.add(last.batch);
   }
-  assert.equal(batches.size, 32);
+  assert.equal(batches.size, 64);
   const request = calls.at(-1);
   assert.equal(service.command({ ...request, assignments: [...request.assignments, first] }).code, "batch");
   const invalid = service.command({ ...request, assignments: [null, { ...first, session: second.session }, second] });

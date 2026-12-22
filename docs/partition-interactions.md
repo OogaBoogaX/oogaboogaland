@@ -70,7 +70,7 @@ as its main module in `wrangler.movement.staging.jsonc`. Enable `INTERACTION_PIL
 the #1485 staging movement pilot with its owner binding. Nothing enables this in deployment config.
 Each confirmed assignment calls `Room.actionMovement`. The Room collects the newest assignment
 per seat across the movement pass, including awaited admissions and renewals on different owners.
-One `resumeBatch` call to `MOVEMENT_CONTROL` reads up to 32 snapshots. The writer checks every
+One `resumeBatch` call to `MOVEMENT_CONTROL` reads up to 64 snapshots, a whole home. The writer checks every
 assignment independently and reads the practice marker once. The Room validates each returned ID,
 assignment and socket again before delivering that participant's snapshot. A rejected owner loses
 access. A failed call or two-second timeout preserves the previous snapshot until renewal. A practice

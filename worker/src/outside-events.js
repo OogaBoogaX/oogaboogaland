@@ -2,7 +2,8 @@
 // already checked identity, payload, zone and rate. No private chat, table, suite,
 // NPC frame, hit, account secret, audience or durable write crosses this path.
 import { multiplayerRuntime } from "./multiplayer-runtime.js";
-const LIMIT = 64, LIFETIME = 2000;
+// A home holds up to 64 players (`HOME_SEATS`), and `to` names each by id and generation.
+const LIMIT = 64, HOME = 64, LIFETIME = 2000;
 const active = room => multiplayerRuntime(room.env) && room.env.INTERACTION_PILOT === "1" &&
   !!room.islandName && !room.copy && !!room.motion;
 const eligible = (room, p) => p && p.body && p.zone === "outside" && !p.suite && !p.pokerVoice &&
@@ -22,7 +23,7 @@ export function receiveOutside(room, events) {
   const now = Date.now();
   for (const event of events) {
     const { actor, generation, to, at } = event;
-    if (at > now + 1000 || now - at >= LIFETIME || !Array.isArray(to) || to.length > 64) continue;
+    if (at > now + 1000 || now - at >= LIFETIME || !Array.isArray(to) || to.length > 2 * HOME) continue;
     const message = cue(actor, event.message);
     if (!message) continue;
     const text = JSON.stringify(message);

@@ -29,7 +29,7 @@ function fixture() {
     send(ws, frame) { ws.push(JSON.parse(frame)); }, background(job) { jobs.push(job); }, broadcast() {}
   });
   const source = make(1, [actor]), target = make(2, [listener, blocked, unseen]);
-  return { source, target, actor, listener, blocked, unseen, deliveries, jobs };
+  return { source, target, actor, listener, blocked, unseen, profiles, deliveries, jobs };
 }
 
 test("contract: public chat and cosmetic cues share one direct batch with no credentials or private messages", async () => {
@@ -67,6 +67,20 @@ test("contract: a home with an open relay sends one message for every other home
   assert.equal(sent.length, 2);
   assert.equal(deliveries.length, 1);
   assert.equal(listener.ws.length, 2);
+});
+
+test("rule: everyone in a full home of 64 gets a neighbour home's cue", async () => {
+  const { source, target, actor, profiles, jobs } = fixture(), crowd = [];
+  for (let id = 100; crowd.length < 61; id++) {
+    const p = player(id);
+    crowd.push(p);
+    target.players.set(id, p);
+    profiles.push({ id, home: 2, generation: 1, session: "private-value" });
+  }
+  shareOutside(source, actor, { t: "swing" });
+  await Promise.all(jobs);
+  assert.equal(target.players.size, 64);
+  for (const p of crowd) assert.deepEqual(p.ws, [{ t: "swing", id: actor.id }]);
 });
 
 test("rule: queue, recipient and generation fences survive slow delivery, transfers and private entry", async () => {
