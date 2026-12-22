@@ -110,6 +110,9 @@ assert.equal((await controller.command(run, "start")).heartbeatUntil, now + 3000
 const observe = () => controller.observe({ run, at: now, startMs: plan.opens, spentMicros: 0, tailMicros: 5 });
 assert.ok(await observe());
 
+// A renewal one browser refuses, or during which its page leaves.
+const leave = process.argv.includes("--close-page"), refuse = leave || process.argv.includes("--reject-renewal");
+let page;
 async function peer(lease, budget, slot, options) {
   const { broker } = options;
   let key = { ...lease, slot };
@@ -126,10 +129,11 @@ async function peer(lease, budget, slot, options) {
     },
     prepare: () => true,
     async renew(next) {
+      if (leave && !slot) { page.close(); return new Promise(() => {}); }
       const fresh = { ...next, slot };
       assert.ok(await broker.renew(key, fresh));
       key = fresh;
-      return true;
+      return !refuse || slot !== 0;
     },
     sample(list) {
       if (!slot) taken++;
@@ -140,10 +144,11 @@ async function peer(lease, budget, slot, options) {
   };
 }
 
-try {
+async function rehearse() {
   for (let slot = 0; slot < 200; slot++) {
     const response = await host.fetch(new Request(CROWD_ORIGIN + "/browser", { headers: { "x-slot": String(slot), "x-run": run } }));
     assert.equal(response.status, 101);
+    page ??= response.webSocket;
     browserAgent(response.webSocket, peer);
   }
   const start = { media, speech: true, micros: 1, want: { bytes: 6000, frames: 500, micros: 1000 } };
@@ -155,6 +160,13 @@ try {
   assert.ok(await observe());
   assert.equal(host.step(run, "sample", undefined, 4), null);
   const renewal = await host.step(run, "renew", { lagMs: 0 }, 3);
+  if (refuse) {
+    assert.deepEqual(renewal, { failure: leave ? "renew-browser-closed" : "renew-media" });
+    assert.equal(await host.step(run, "renew", { lagMs: 0 }, 3), renewal);
+    assert.equal(await host.step(run, "rotate", undefined, 4), null);
+    assert.equal(stopped, leave ? 199 : 200);
+    return;
+  }
   assert.equal(renewal?.result, true);
   assert.deepEqual(renewal.timing, { machines: Array.from({ length: plan.machines }, () => ({
     prepareMs: 0, reserveMs: 0, issueMs: 0, roomMs: 0, redeemMs: 0, saveMs: 0, alarmMs: 0, mediaMs: 0,
@@ -189,6 +201,9 @@ try {
   for (let i = 0; i < 5; i++) await registry.alarm();
   assert.equal(registry.status(run).sessions, 0);
   console.log(JSON.stringify({ source: "offline", opens, stopped, matching: sample.matching, renewed: true, repeated: true }));
+}
+try {
+  await rehearse();
 } finally {
   await host.fence(run);
   db.close();

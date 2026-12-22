@@ -40,6 +40,7 @@ export class BrowserSupervisor extends DurableObject {
   #done = false;
   #draining = false;
   #sealedAt = 0;
+  #lost = false;
   constructor(ctx, env) {
     super(ctx, env);
     this.#run = ctx.id.name;
@@ -65,7 +66,9 @@ export class BrowserSupervisor extends DurableObject {
     if (this.#sealed || this.#links.has(+raw)) return deny();
     const [client, server] = Object.values(new WebSocketPair());
     this.#links.set(+raw, browserLink(server, () => {
-      if (!this.#sealed && !this.#draining) this.ctx.waitUntil(this.fence(this.#run));
+      if (this.#sealed || this.#draining) return;
+      this.#lost = true;
+      this.ctx.waitUntil(this.fence(this.#run));
     }));
     return new Response(null, { status: 101, webSocket: client });
   }
@@ -103,7 +106,7 @@ export class BrowserSupervisor extends DurableObject {
   }
 
   async #perform(action, config) {
-    if (this.#sealed || this.#busy) return null;
+    if (this.#sealed || this.#busy) return action === "renew" ? this.#refused() : null;
     const run = this.#run;
     this.#busy = true;
     try {
@@ -161,8 +164,15 @@ export class BrowserSupervisor extends DurableObject {
     } catch {
       const failure = action === "sample" && this.#session?.sampleFailure;
       await this.fence(run);
-      return failure ? { failure } : null;
+      return action === "renew" ? this.#refused() : failure ? { failure } : null;
     } finally { this.#busy = false; }
+  }
+
+  // Report only the driver's fixed label, never a provider exception. A page
+  // that leaves stops every driver before one of them can name a stage.
+  #refused() {
+    const stage = this.#drivers.map(d => d?.stats().failure).find(Boolean) || this.#lost && "browser-closed";
+    return stage ? { failure: "renew-" + stage } : null;
   }
 
   #until() { return Math.min(...this.#drivers.map(d => d.window().until)); }
