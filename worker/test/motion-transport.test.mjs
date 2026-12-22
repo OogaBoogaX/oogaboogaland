@@ -493,6 +493,20 @@ test("rule: a group is three homes' owners and the one they share, and no owner 
   // partition-policy.js (#1485) numbers a home's overflow owner this way.
   for (let home = 1; home <= 32; home++)
     assert.equal(nodeOf({ MOTION_GROUPS: "1" }, home), nodeOf({ MOTION_GROUPS: "1" }, 33 + Math.floor((home - 1) / 3)));
+  // A home of 64 has three owners to itself: its number, 16 above and 32 above.
+  for (let home = 1; home <= 16; home++) for (const owner of [home, home + 16, home + 32]) {
+    assert.equal(nodeOf({ MOTION_GROUPS: "1", HOME_SEATS: "64" }, owner), home);
+    assert.equal(nodeOf({ MOTION_GROUPS: "4", HOME_SEATS: "64" }, owner), Math.ceil(home / 4));
+    assert.equal(nodeOf({ HOME_SEATS: "64" }, owner), owner);
+  }
+});
+
+test("rule: a home of 64 can read its whole view at once and no caller can ask for more", async t => {
+  const { control, members } = await network(t), { epoch } = await control.sync();
+  const ask = n => Array.from({ length: n }, () => ({ key: members[0], position: at }));
+  // The same player twice is refused by the node, which is past the count.
+  assert.equal((await control.pickHome(epoch, ask(64))).code, "stale");
+  assert.equal((await control.pickHome(epoch, ask(65))).code, "listeners");
 });
 
 test("contract: owners that share a node need one link per neighbour, and every pose still reaches every other player", async t => {

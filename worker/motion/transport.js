@@ -23,6 +23,8 @@ const active = env => multiplayerRuntime(env) && env.MOTION_STREAMS === "1" && !
 const linked = env => active(env) && env.MOTION_LINKS === "1";
 const valid = owner => Number.isInteger(owner) && owner >= 1 && owner <= MAX_OWNERS;
 const home = n => valid(n) && n <= 32;
+// A whole home may ask at once (HOME_SEATS, #1485).
+const MAX_LISTENERS = 64;
 const name = node => "motion-" + node;
 const peer = (env, node) => env.MOTION.getByName(name(node));
 // The node that runs an owner. A plan, a link between nodes and a retirement name nodes.
@@ -249,7 +251,7 @@ export class MotionControl extends WorkerEntrypoint {
   // One membership revision check per listener group. The plan authenticates every
   // key locally, and can never outlive even the shortest assignment in the group.
   async pickMany(epoch, listeners) {
-    if (!Array.isArray(listeners) || !listeners.length || listeners.length > 32) return refuse("listeners");
+    if (!Array.isArray(listeners) || !listeners.length || listeners.length > MAX_LISTENERS) return refuse("listeners");
     const key = listeners[0]?.key;
     if (!active(this.env) || !valid(key?.owner) || !this.env.MOVEMENT_CONTROL) return refuse("disabled");
     const a = await record(this.env.MOVEMENT_CONTROL.command({ op: "read", id: key.id, session: key.session }));
@@ -263,7 +265,7 @@ export class MotionControl extends WorkerEntrypoint {
   // authenticates its own listeners and enforces the earliest lease deadline.
   async pickHome(epoch, listeners) {
     if (!active(this.env) || !this.env.MOVEMENT_CONTROL) return refuse("disabled");
-    if (!Array.isArray(listeners) || !listeners.length || listeners.length > 32) return refuse("listeners");
+    if (!Array.isArray(listeners) || !listeners.length || listeners.length > MAX_LISTENERS) return refuse("listeners");
     const groups = new Map(), ids = new Set();
     for (const item of listeners) {
       const key = item?.key;

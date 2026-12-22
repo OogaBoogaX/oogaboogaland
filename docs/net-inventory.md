@@ -219,7 +219,7 @@ island Rooms over private bindings. Clients continue to use their Room socket.
    Four failed upgrades exhaust a link. A replacement socket needs a full frame
    and cannot roll back a slot sequence. On wake each node rebuilds quiet poses from
    private owner baselines. `stats(owner)` gives per-epoch, in-memory link counts.
-4. Use `pickMany(epoch, [{key, position}, ...])` for up to 32 distinct listeners
+4. Use `pickMany(epoch, [{key, position}, ...])` for up to 64 distinct listeners
    on one owner. One directory revision read fences the group. Check each session
    and generation against the installed plan before advancing any cursor.
    With `MOTION_LINKS=1`, off by default, `shared` offers links and a numbered home can
@@ -240,6 +240,7 @@ island Rooms over private bindings. Clients continue to use their Room socket.
    with its own grant, sequence and repair. `2` to `4` put that many groups in a node. Every node ranks all poses for
    each of its own players on one thread, so measure its CPU before raising it. `shared` returns `nodes`, a map
    from owner to node, so a home can open one link to each. Explicit edges are refused while it is set.
+   With `HOME_SEATS=64`, set as on the islands (`docs/movement-ownership.md`), a group is one home's three owners.
    A changed setting takes effect with the next graph, which retires the nodes it no longer uses.
    `stats` answers for the whole node, so read one owner of each.
 5. The dense pilot's `renew(heartbeat)` calls the balancer. A confirmed move also
