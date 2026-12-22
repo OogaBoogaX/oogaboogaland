@@ -72,7 +72,7 @@
     const blocks = program ??= listing(sections);
     // Lay the rug under the chairs, then keep the build order (cat on bed).
     const plan = sections.filter(g=>g.area).sort((a,b)=>Number(b.name==="Rug")-Number(a.name==="Rug"));
-    let turn = -1, revision = 0, active, progress = 0;
+    let turn = -1, revision = 0, painted = 0, active, progress = 0;
     // Keep the fixed header and plan in the same texture as the scrolling
     // program. Only a change of section needs an upload.
     const paint = () => {
@@ -105,7 +105,7 @@
           for (let i=0; i<token[0].length; i++) g.fillText(token[0][i], (token.index+i)*10, row*20+56);
         }
       }
-      revision++;
+      painted = revision;
     };
     let elapsed = 0, next = 0;
     let blink = 0, reading = false, pan = 0, fromX = 0, fromZ = 0;
@@ -118,7 +118,7 @@
         turn = current;
         active = blocks[turn%blocks.length];
         next = 0;
-        paint();
+        revision++;
       }
       const {lines, starts, keys} = active;
       const phase = progress*starts[lines.length];
@@ -213,7 +213,9 @@
       frame(null);
       setReading(false);
     };
-    return {atlas, cursor, step, view, pause, resume,
+    // Typing and Matrix highlights advance even when the desk is out of view.
+    return {cursor, step, view, pause, resume,
+      get atlas() { if (painted !== revision) paint(); return atlas; },
       get area() { return active.area; }, get progress() { return progress; },
       get revision() { return revision; }, get action() { return reading ? back : read; }};
   };
