@@ -41,6 +41,11 @@ test("contract: approved linked groups share a publication barrier and stop on i
   assert.deepEqual([stopped, fenced, closed], [1, 1, 200]);
 });
 
+async function joinAll(session, players) {
+  for (let joined = 2; joined <= players; joined += 2)
+    assert.deepEqual(await session.join(), { joined, late: joined < players ? 2 : 0 });
+}
+
 test("rule: Phase B rotates two sources and stops on a missing subscribed signal", async t => {
   let now = 1000, stopped = 0, missing = false;
   t.mock.method(Date, "now", () => now);
@@ -64,6 +69,7 @@ test("rule: Phase B rotates two sources and stops on a missing subscribed signal
         received: slot < 2 ? 1 : 2, wrong: 0, unexpected: 0, mutedOrAbsent: 0 };
     } };
   }));
+  await joinAll(s, 16);
   await s.change();
   assert.equal(await s.prime(), true);
   assert.equal((await s.sample()).matching, 15);
@@ -92,6 +98,7 @@ test("regression: a wrong Phase B signal fences the run and retains only an aggr
         return { expected: ids.length, matching: ids.length - wrong, missing: 0, received: slot < 2 ? 1 : 2,
           wrong, wrongBand: labels[slot - 2], unexpected: 0, mutedOrAbsent: 0 };
       } })));
+    await joinAll(s, 4);
     await s.change();
     assert.equal(await s.prime(), true);
     await assert.rejects(s.sample());
@@ -104,15 +111,18 @@ test("regression: Phase B cannot sample before every receiver has its first pack
   const plan = { run: "b".repeat(32), players: 2, publishers: 2, machines: 1, deadline: Date.now() + 60000 };
   let samples = 0, fences = 0;
   async function open(last) {
+    let started = false;
     const session = voiceRun({ ...plan, environment: "crowd-staging", scenario: "phase-b",
       controller: { command: () => ({ plan, monitor: { samples: 1 }, mediaScenario: "phase-b" }) },
       inventory: { fence() { fences++; } } });
     await session.begin((machine, slot) => ({ close() {}, subscribe: () => true, speak: () => true,
-      prime: () => slot ? last : true, rtpBytes: () => 1, sample(ids) {
+      prime: () => started && slot ? last : true, rtpBytes: () => 1, sample(ids) {
         samples++;
         return { expected: ids.length, matching: ids.length, missing: 0, wrong: 0, unexpected: 0,
           received: 1, mutedOrAbsent: 0 };
       } }));
+    await joinAll(session, 2);
+    started = true;
     await session.change();
     return session;
   }
@@ -134,4 +144,69 @@ test("regression: Phase B cannot sample before every receiver has its first pack
   assert.equal((await delayed.sample()).matching, 1);
   assert.equal(samples, 2);
   delayed.stop();
+});
+
+// In series 45 six connections opened together, the provider let the last one in after three seconds
+// and the start missed its five-second window.
+test("regression: Phase B listeners join two to a step, and the run starts only once each has a packet", async t => {
+  t.mock.timers.enable({ apis: ["Date", "setTimeout"], now: 100000 });
+  const flush = () => new Promise(resolve => setImmediate(resolve));
+  const plan = { run: "b".repeat(32), players: 8, publishers: 2, machines: 2, deadline: 200000 };
+  async function open(refuse) {
+    const packets = Array.from({ length: 8 }, () => Promise.withResolvers()), asked = [];
+    const seen = { fences: 0, closed: 0 };
+    const session = voiceRun({ ...plan, environment: "crowd-staging", scenario: "phase-b",
+      controller: { command: () => ({ plan, monitor: { samples: 1 }, mediaScenario: "phase-b" }) },
+      inventory: { fence() { seen.fences++; } } });
+    assert.ok(await session.begin((machine, slot) => ({ close() { seen.closed++; }, speak: () => true,
+      subscribe(defer) { asked.push(slot); return defer && slot !== refuse; }, prime: () => packets[slot].promise })));
+    return { session, packets, asked, seen };
+  }
+  const { session, packets, asked, seen } = await open();
+  assert.deepEqual(asked, [], "opening the pages asks for no tracks");
+  // Slot 3's packet is late, and every pair's comes only after its own step. No other pair waits for either.
+  for (const joined of [2, 4, 6]) {
+    assert.deepEqual(await session.join(), { joined, late: joined > 4 ? 3 : 2 });
+    assert.deepEqual(asked, Array.from({ length: joined }, (_, slot) => slot));
+    for (const slot of [joined - 2, joined - 1]) if (slot !== 3) packets[slot].resolve(true);
+    await flush();
+  }
+  let row;
+  const joining = session.join().then(value => { row = value; });
+  packets[6].resolve(true);
+  packets[7].resolve(true);
+  await flush();
+  t.mock.timers.tick(1499);
+  await flush();
+  assert.equal(row, undefined);
+  t.mock.timers.tick(1);
+  await joining;
+  assert.deepEqual(row, { joined: 8, late: 1 });
+  const last = session.join();
+  await flush();
+  packets[3].resolve(true);
+  assert.deepEqual(await last, { joined: 8, late: 0 });
+  assert.equal(asked.length, 8, "a repeated step opens nothing");
+  assert.equal(await session.change(), 1);
+  assert.equal(seen.fences, 0);
+  await assert.rejects(session.join(), "a finished start cannot join again");
+  assert.deepEqual(seen, { fences: 1, closed: 8 });
+  // Nobody speaks before every page has a packet. A refused page, a second opening or a lost page
+  // ends the run, even between steps.
+  const early = await open();
+  for (const joined of [2, 4, 6]) assert.deepEqual(await early.session.join(), { joined, late: joined });
+  const waiting = early.session.join();
+  await flush();
+  t.mock.timers.tick(1500);
+  assert.deepEqual(await waiting, { joined: 8, late: 8 });
+  await assert.rejects(early.session.change());
+  const refused = await open(1);
+  await assert.rejects(refused.session.join());
+  const again = await open();
+  await assert.rejects(again.session.begin(() => ({ close() {} })));
+  const lost = await open();
+  assert.deepEqual(await lost.session.join(), { joined: 2, late: 2 });
+  lost.packets[1].resolve(false);
+  await flush();
+  for (const run of [early, refused, again, lost]) assert.deepEqual(run.seen, { fences: 1, closed: 8 });
 });

@@ -17,7 +17,7 @@ export function voiceRun({ run, scenario, players = 200, machines, deadline, env
   const [publishers, simultaneous] = pilot ? [2, 1] : plans[scenario];
   const slots = Array.from({ length: players }, (_, i) => i);
   const calls = new Map(), totals = new Float64Array(players);
-  let stopped = false, busy = false, last = 0, started = 0, timer, expiry;
+  let stopped = false, busy = false, opened = false, last = 0, started = 0, timer, expiry;
   const failure = () => { throw new Error("Media run stopped"); };
   let cancel;
   const ended = new Promise(resolve => { cancel = resolve; });
@@ -46,7 +46,7 @@ export function voiceRun({ run, scenario, players = 200, machines, deadline, env
   }
   function begin(open) {
     return bounded(async () => {
-      if (started) return failure();
+      if (opened) return failure();
       const state = await controller.command(run, "status");
       if (stopped || state?.plan?.run !== run || state.plan.players !== players || state.plan.publishers !== publishers ||
           pilot && state.mediaScenario !== scenario || state.plan.deadline !== deadline || state.plan.machines !== machines || !state.monitor?.samples ||
@@ -59,10 +59,40 @@ export function voiceRun({ run, scenario, players = 200, machines, deadline, env
         if (stopped) { await call.close(); return failure(); }
         calls.set(slot, call);
       }));
-      const ready = await Promise.all(slots.map(slot => calls.get(slot).subscribe(pilot)));
+      opened = true;
+      // Phase B listeners join in their own steps.
+      if (pilot) return true;
+      const ready = await Promise.all(slots.map(slot => calls.get(slot).subscribe()));
       if (!ready.every(v => v === true)) return failure();
       started = Date.now();
       return true;
+    });
+  }
+  // Of six connections opened together, three were answered at once and the
+  // others about a second apart. So Phase B listeners join two to a step, in
+  // slot order. No pair waits for the packets of the one before it. The last
+  // step does, and the run starts only once every page has one.
+  const late = new Map();
+  let joined = 0;
+  async function arrive(slot) {
+    if (await calls.get(slot).prime() !== true) return stop();
+    late.delete(slot);
+  }
+  function join() {
+    return bounded(async () => {
+      if (!opened || started) return failure();
+      const pair = slots.slice(joined, joined + 2);
+      const ready = await Promise.all(pair.map(slot => calls.get(slot).subscribe(true)));
+      if (!ready.every(v => v === true)) return failure();
+      joined += pair.length;
+      for (const slot of pair) late.set(slot, arrive(slot).catch(stop));
+      if (joined === players) {
+        let wait;
+        await Promise.race([Promise.all(late.values()), new Promise(resolve => { wait = setTimeout(resolve, 1500); })]);
+        clearTimeout(wait);
+        if (!late.size) started = Date.now();
+      }
+      return { joined, late: late.size };
     });
   }
   // Only Phase B defers the RTP check until after the first renewal.
@@ -144,5 +174,5 @@ export function voiceRun({ run, scenario, players = 200, machines, deadline, env
       return row;
     });
   }
-  return { begin, change, prime, sample, stop, get sampleFailure() { return sampleFailure; } };
+  return { begin, join, change, prime, sample, stop, get sampleFailure() { return sampleFailure; } };
 }
