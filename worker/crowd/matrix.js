@@ -31,7 +31,10 @@ export function mediaPlan(media, slot) {
   const peers = Number(publish) + Math.ceil(listen.length / BATCH);
   const reserve = {};
   for (const k of units) reserve[k] = media.unit[k] * peers;
-  return { publish, listen, reserve, ...(media.continuous === true ? { continuous: true } : {}) };
+  // The small profile's listeners open their own transports beside the two
+  // senders. In the full matrix 1,400 of them would queue ahead of its senders.
+  return { publish, listen, reserve, ...(media.continuous === true ? { continuous: true } : {}),
+    ...(pilot ? { early: true } : {}) };
 }
 
 // Private controller RPC. Burn the right to open this set of peers once per

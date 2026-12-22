@@ -88,6 +88,9 @@ export const sfuClient = (env, measured = null) => {
     getSession: (sessionId, background = false) => call("GET", `/sessions/${sessionId}`, undefined, background ? 8000 : 5000),
     newSession: () => call("POST", "/sessions/new"),
     newTracks: (sessionId, body) => call("POST", `/sessions/${sessionId}/tracks/new`, body),
+    // The connection alone, from the browser's own offer. The SFU reserves this channel for it.
+    establish: (sessionId, sdp) => call("POST", `/sessions/${sessionId}/datachannels/establish`,
+      { dataChannel: { location: "remote", dataChannelName: "server-events" }, sessionDescription: { type: "offer", sdp } }),
     renegotiate: (sessionId, sdp) => call("PUT", `/sessions/${sessionId}/renegotiate`, { sessionDescription: { type: "answer", sdp } }),
     closeTracks: (sessionId, mids, background = false) => call("PUT", `/sessions/${sessionId}/tracks/close`, { tracks: mids.map((mid) => ({ mid })), force: true }, background ? 8000 : 5000),
   };

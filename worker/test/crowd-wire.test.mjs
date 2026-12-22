@@ -26,11 +26,14 @@ test("contract: private browser bridge meters renewals locally and rejects an un
   const lease = { run: "a".repeat(32), serial: 1, issued: 1000, until: 11000, machine: 4, limit: { private: true } };
   const link = browserLink(a, () => losses++);
   t.after(link.stop);
-  const options = { publish: true, listen: [], reserve: {}, continuous: true,
-    broker: { begin(key) { return key.slot === 5; }, renew(key, next) { return next.serial === 2; } } };
-  browserAgent(b, async (current, budget, slot, { broker }) => {
+  const options = { publish: true, listen: [], reserve: {}, continuous: true, early: true,
+    broker: { begin(key) { return key.slot === 5; }, establish: q => q.sdp + " answered",
+      renew(key, next) { return next.serial === 2; } } };
+  browserAgent(b, async (current, budget, slot, { broker, early }) => {
     assert.equal(current.limit, undefined);
+    assert.equal(early, true);
     if (!await broker.begin({ ...current, slot })) return null;
+    assert.equal(await broker.establish({ sdp: "own offer" }), "own offer answered");
     return { subscribe: defer => defer, prime: () => true, speak: on => on, sample: expected => ({ expected: expected.length }),
       prepare: () => true, renew: next => broker.renew(current, next), close: () => stops++, rtpBytes: () => 512 };
   });
