@@ -2,7 +2,7 @@
 // Every socket including a spectator or a returning traveller occupies one admission seat.
 // A disappearing edge cannot pin a seat permanently. Never expose the lease key to a page.
 import { LeaseClock } from "./lease-clock.js";
-import { HOMES, SEATS, SOFT, place } from "./partition-policy.js";
+import { HOMES, SEATS, SOFT, homesOf, place } from "./partition-policy.js";
 import { homeName, venueName } from "./socket-home.js";
 
 const LIFE = 45000, OPEN = 15000;
@@ -10,8 +10,10 @@ const valid = n => Number.isSafeInteger(n) && n > 0;
 const no = code => ({ ok: false, code });
 
 export class SocketSeats {
-  constructor(storage, homeLimit = HOMES, ahead = 0) {
-    this.homeLimit = homeLimit;
+  // A home beyond a lowered limit keeps its players and takes no more.
+  constructor(storage, homeLimit = HOMES, ahead = 0, seats = SEATS) {
+    this.homeLimit = Math.min(homeLimit, homesOf(seats));
+    this.seats = seats;
     this.storage = storage;
     storage.sql.exec(`create table if not exists socket_home (
       id integer primary key, home integer not null, token text not null,
@@ -67,7 +69,7 @@ export class SocketSeats {
     }
     if (!valid(q.id) || typeof q.key !== "string" || typeof q.term !== "string" || typeof q.followsCrew !== "boolean" ||
         q.term.length !== 36 || typeof q.roster !== "string" ||
-        q.roster && !/^[a-f0-9]{64}$/.test(q.roster) || !valid(q.viewers) || q.viewers > SEATS ||
+        q.roster && !/^[a-f0-9]{64}$/.test(q.roster) || !valid(q.viewers) || q.viewers > this.seats ||
         ![q.crew, q.props].every(n => Number.isInteger(n) && n >= 0 && n <= q.viewers)) return no("candidate");
     const seat = this.held(q, now, true);
     if (!seat) return no("stale");
@@ -184,7 +186,7 @@ export class SocketSeats {
       const candidates = pool.filter(p => p.owner <= this.homeLimit && loads.get(p.owner)?.decision !== "divert");
       const open = candidates.filter(p => p.owner <= 2 || p.seats);
       const spare = candidates.find(p => !p.seats);
-      const home = spare && !open.some(p => p.seats < SOFT) ? spare.owner : place(open);
+      const home = spare && !open.some(p => p.seats < SOFT * this.seats / SEATS) ? spare.owner : place(open, {}, this.seats);
       if (!home) return no("full");
       const key = crypto.randomUUID();
       sql.exec("insert into socket_home(id,home,token,login,display,until) values (?,?,?,?,?,?)", q.id, home, key, q.login, q.display, now + OPEN);

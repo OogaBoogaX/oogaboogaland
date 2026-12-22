@@ -9,10 +9,11 @@ import * as studioPolicy from "../src/studio-policy.js";
 import { sha256Hex } from "../src/crypto.js";
 import { getPlayer } from "../src/db.js";
 import { islandMotion } from "../src/island-motion.js";
+import { homeSeats } from "../src/partition-policy.js";
 
 const flush = () => new Promise((resolve) => setTimeout(resolve, 0));
 
-const host = ({ stored: seed = {}, unreadable = [], failReads = {}, unwritable = [] } = {}) => {
+const host = ({ stored: seed = {}, unreadable = [], failReads = {}, unwritable = [], name = "island" } = {}) => {
   let now = 100000;
   const accepted = [], logged = [], reports = [];
   const socket = () => ({
@@ -35,7 +36,10 @@ const host = ({ stored: seed = {}, unreadable = [], failReads = {}, unwritable =
     .replace(/import\s+[\s\S]*?from\s+"[^"]+";/g, "")
     .replace("export class Room", "class Room") + "\nglobalThis.Room = Room;";
   const context = {
-    ...protocol, ...studioPolicy, sha256Hex, getPlayer, islandMotion, sfuClient: () => null,
+    ...protocol, ...studioPolicy, sha256Hex, getPlayer, islandMotion, homeSeats, sfuClient: () => null,
+    // A numbered home's seat directory, which has a seat for everybody here.
+    splitIsland: env => env.MOVEMENT_HOST === "partitioned", venueName: () => null,
+    socketHome: () => ({ verify: async () => true, changed(p) { p.seat = { until: Infinity }; }, deadline: () => Infinity, tick: async () => {} }),
     CAST_ROWS: [{ handle: "a", github_login: "a" }, { handle: "b", github_login: "b" }],
     DurableObject: class { constructor(ctx, env) { this.ctx = ctx; this.env = env; } },
     WebSocketPair, Response, WebSocketRequestResponsePair: class {}, URL, crypto, Date: Clock, Map, Set, ArrayBuffer, DataView, setTimeout, clearTimeout,
@@ -45,7 +49,7 @@ const host = ({ stored: seed = {}, unreadable = [], failReads = {}, unwritable =
   const stored = new Map(Object.entries(seed)), deleted = [], reads = [];
   let blocked = null;
   const ctx = {
-    id: { name: "island" }, waitUntil: () => {},
+    id: { name }, waitUntil: () => {},
     setWebSocketAutoResponse() {}, blockConcurrencyWhile: (fn) => { blocked = fn(); return blocked; }, acceptWebSocket: (ws) => accepted.push(ws),
     getWebSockets: () => accepted.filter((ws) => !ws.closed), getWebSocketAutoResponseTimestamp: () => null,
     storage: {
@@ -457,4 +461,14 @@ test("contract: accepted Room bodies drive private leases, wake, hold, resume, t
   assert.equal(room.motion.stats().tracked, 0);
   assert.equal(room.motion.deadline(), Infinity);
   assert.deepEqual(h.logged, []);
+});
+
+test("rule: a numbered home takes 32 players, or 64 with HOME_SEATS=64, and no other room or number changes that", async () => {
+  for (const [name, seats, most] of [["island:1", undefined, 32], ["island:1", "64", 64], ["island:1", "48", 32], ["island", "64", 32], ["arcade", "64", 32]]) {
+    const h = host({ name }), r = h.room({ MOVEMENT_HOST: "partitioned", MOVEMENT_CONTROL: {}, MOTION_CONTROL: {}, HOME_SEATS: seats });
+    for (let id = 1; id <= most; id++) assert.equal((await h.join(r, id, "a")).closed, null);
+    assert.equal(r.players.size, most);
+    assert.equal(r.worldView().maxPlayers, most);
+    assert.equal((await h.join(r, 999, "a")).closed.reason, "full", name + " " + seats);
+  }
 });

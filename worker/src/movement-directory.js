@@ -9,7 +9,7 @@ import { leaseAhead } from "./lease-clock.js";
 import { SocketSeats } from "./socket-seats.js";
 import { rpcValue } from "./socket-home.js";
 import { Balance } from "./movement-balance.js";
-import { HOMES, OWNERS } from "./partition-policy.js";
+import { HOMES, OWNERS, homeSeats } from "./partition-policy.js";
 import { enabled, ownerName } from "./movement-owner.js";
 export { MovementOwner } from "./movement-owner.js";
 
@@ -94,7 +94,7 @@ export class MovementDirectory extends DurableObject {
     // Only the private fixture entrypoint can restrict one placement pool
     // for a capacity drill. Neither a client nor the island selects a pool.
     const drill = this.constructor.privateCrowd && this.env.ENVIRONMENT === "staging" ? this.env.CROWD_LAYOUT : null;
-    this.#seats = new SocketSeats(storage, drill === "two-homes" ? 2 : undefined, this.#ahead);
+    this.#seats = new SocketSeats(storage, drill === "two-homes" ? 2 : undefined, this.#ahead, homeSeats(this.env));
     // The composed encounter service also needs its expiry alarm while draining.
     this.#effects = this.constructor.interactions?.(storage, this.#book, this.env);
     // Configuration changes may retire an owner while it still has writers
@@ -106,7 +106,7 @@ export class MovementDirectory extends DurableObject {
     const high = sql.exec("select max(max(owner,coalesce(destination,0))) as n from member").one().n;
     this.#book.count = Math.max(capacity, high || 0);
     this.#book.drainAbove = target;
-    if (auto) this.#book.balance = new Balance(sql, target, this.#book.count, !!this.#ahead);
+    if (auto) this.#book.balance = new Balance(sql, target, this.#book.count, !!this.#ahead, homeSeats(this.env));
   }
 
   // Stored deadlines run ahead of the true ones, which a new object can only guess at. With nobody calling, each

@@ -7,7 +7,8 @@ import { homeName, rpcValue } from "./socket-home.js";
 const { physics, propSync } = globalThis.BL;
 
 export const PROP_ROOM = "island-props";
-const LIFE = 9000;
+// The most players one home can speak for in an update (HOME_SEATS, partition-policy.js).
+const LIFE = 9000, MOST = 64;
 const { MAGIC, HEADER, RECORD, SEND_S } = propSync;
 const fresh = (q, now) => q.until > now && q.until <= now + LIFE;
 
@@ -128,7 +129,7 @@ export function propWorld(room, surface) {
     if (!homeName(q.home)) return false;
     let h = homes.get(q.home);
     if (q.after !== undefined) return read(h, q, now);
-    if (!fresh(q, now) || q.actions.length > 32 || q.walkers.length > 32) return false;
+    if (!fresh(q, now) || q.actions.length > MOST || q.walkers.length > MOST) return false;
     if (!h || h.token !== q.token || h.until <= now) {
       const prior = h;
       h = { home: q.home, token: q.token, seq: 0, request: 0, walkUntil: 0 };
@@ -184,7 +185,7 @@ export function propHome(room) {
     (!room.authority || room.authority.current(p)) && room.motion.assignment(p);
   function enqueue(p, k, a, piece) {
     const assignment = actor(p);
-    if (!assignment || actions.length >= 32) return;
+    if (!assignment || actions.length >= MOST) return;
     const { x, y, z, yaw } = p;
     actions.push({ p, assignment, until: Date.now() + 250, input: { x, y, z, yaw, k, a, piece } });
     schedule();
@@ -273,7 +274,7 @@ export function propHome(room) {
     },
     walk(p) {
       const assignment = actor(p);
-      if (!assignment || walks.size >= 32) return;
+      if (!assignment || walks.size >= MOST) return;
       const { x, y, z } = p, now = Date.now(), old = previous.get(p);
       if (!old) { previous.set(p, { x, z, now }); return; }
       if (old.now === now) return;

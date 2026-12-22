@@ -53,6 +53,7 @@ import { islandMotion } from "./island-motion.js";
 import { movementAuthority } from "./movement-authority.js";
 import { socketHome, splitIsland, venueName } from "./socket-home.js";
 import { hubRelay } from "./hub-relay.js";
+import { homeSeats } from "./partition-policy.js";
 import { propWorld, propHome, PROP_ROOM } from "./prop-world.js";
 import { relayHome, relayHub } from "../crowd/island-relay.js";
 import { occupiedRooms } from "./world-homes.js";
@@ -123,6 +124,8 @@ export class Room extends DurableObject {
           this.islandRelay = relayHome(this);
         }
       }
+      // Its own number: `capacity` is a venue's, and more than MAX_PLAYERS there means venue rules.
+      if (this.islandName) this.homeSeats = homeSeats(env);
       if (this.islandName || venueName(ctx.id.name)) this.socketHome = socketHome(this);
       if (env.ROOM && env.SERVER_PROPS === "1") this.homeLinks = relayHub(this);
     }
@@ -384,7 +387,7 @@ export class Room extends DurableObject {
   // Retain account debt across socket records, only while awake. Reclaim fully replenished
   // inactive accounts on demand; at capacity refuse new debt rather than evict depleted buckets.
   chatBucketFor(id, now) {
-    const limit = this.publicChat?.central ? 1000 + CHAT_BUCKET_KEEP : Math.max(CHAT_BUCKET_KEEP, (this.capacity || 0) * 2);
+    const limit = this.publicChat?.central ? 1000 + CHAT_BUCKET_KEEP : Math.max(CHAT_BUCKET_KEEP, (this.capacity || this.homeSeats || 0) * 2);
     if (this.chatBuckets.size >= limit) for (const [account, bucket] of this.chatBuckets) {
       if (!this.players.has(account) && !commonsRoom.has(this, account) && bucket.tokens + (now - bucket.at) * CHAT_HZ / 1000 >= CHAT_BURST) this.chatBuckets.delete(account);
     }
@@ -1312,7 +1315,7 @@ export class Room extends DurableObject {
       return new Response(null, { status: 101, webSocket: client });
     }
     // Seats kept for travellers in a chat's copy count as taken, but never against the traveller's own return.
-    if (this.players.size + copyRoom.awayOthers(this, who.id) >= MAX_PLAYERS) {
+    if (this.players.size + copyRoom.awayOthers(this, who.id) >= (this.homeSeats || MAX_PLAYERS)) {
       this.inspect.event("full", who);
       this.send(server, { t: "kick", reason: "full" });
       server.close(CLOSE_KICK, "full");
@@ -2234,7 +2237,7 @@ export class Room extends DurableObject {
 
   rememberLine(key, fingerprint) {
     this.chatAccepted.set(key, fingerprint);
-    const accounts = this.publicChat?.central ? 1000 : this.capacity || MAX_PLAYERS;
+    const accounts = this.publicChat?.central ? 1000 : this.capacity || this.homeSeats || MAX_PLAYERS;
     if (this.chatAccepted.size > CHAT_RETRY_KEEP / MAX_PLAYERS * accounts) this.chatAccepted.delete(this.chatAccepted.keys().next().value);
   }
 
@@ -2367,7 +2370,7 @@ export class Room extends DurableObject {
   pmAccount(p) {
     let a = this.pmAccounts.get(p.id);
     if (!a) {
-      if (this.pmAccounts.size >= PM_ACCOUNT_KEEP) for (const id of this.pmAccounts.keys()) if (!this.players.has(id)) { this.pmAccounts.delete(id); break; }
+      if (this.pmAccounts.size >= Math.max(PM_ACCOUNT_KEEP, (this.homeSeats || 0) * 2)) for (const id of this.pmAccounts.keys()) if (!this.players.has(id)) { this.pmAccounts.delete(id); break; }
       a = { blocked: p.pm.blocked.slice(), data: { tokens: PM_BURST, at: p.seenAt }, invite: { tokens: PM_INVITE_BURST, at: p.seenAt },
         control: { tokens: PM_CONTROL_BURST, at: p.seenAt } };
       this.pmAccounts.set(p.id, a);
@@ -3608,7 +3611,7 @@ export class Room extends DurableObject {
         heard: this.heardAt(p), voice, muted: p.muted, pulled: hears, host: p.id === this.hostId });
     }
     const host = this.players.get(this.hostId);
-    return { status: this.players.size ? "live" : "empty", players: this.players.size, maxPlayers: MAX_PLAYERS, sockets: this.ctx.getWebSockets().length,
+    return { status: this.players.size ? "live" : "empty", players: this.players.size, maxPlayers: this.homeSeats || MAX_PLAYERS, sockets: this.ctx.getWebSockets().length,
       zones, hub, hidden, driving, host: host ? host.login : null, followers: this.followers, speaking, listening, pulled, maxPulled, pullCap: 64,
       cleanup: this.cleanupJobs.length, cleanupCap: CLEANUP_JOBS_MAX, doors: this.doorQueue.length + (this.doorActive ? 1 : 0), tickHz: TICK_HZ,
       cleanupAttempt: this.cleanupAttempt || null, cleanupBusy: this.cleanupTasks ? this.cleanupTasks.size : 0,
@@ -3651,7 +3654,7 @@ export class Room extends DurableObject {
     // by its page coming back) whose close the page has not finished, usually because the page itself is gone. A
     // player `held` over a lost socket (`hold`) is still a player, standing where they were, with no socket at all.
     const sockets = this.ctx.getWebSockets().length, commons = commonsRoom.size(this);
-    return { name: this.ctx.id.name || "", sockets, players: this.players.size, held, maxPlayers: MAX_PLAYERS, commons,
+    return { name: this.ctx.id.name || "", sockets, players: this.players.size, held, maxPlayers: this.homeSeats || MAX_PLAYERS, commons,
       closing: Math.max(0, sockets - (this.players.size - held) - commons), zones, load: { seconds: Math.round(ms) / 1000, zones: rates } };
   }
 }

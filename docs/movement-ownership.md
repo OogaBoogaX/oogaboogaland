@@ -226,8 +226,8 @@ to capture the ordered boxes. Use `--check` to compare a fresh offline
 capture and the solver signature with the committed catalog.
 
 Numbered homes coalesce inputs over 35 ms. A current movement assignment
-and socket seat are required to affect a piece. A batch holds at most 32
-actions and 32 nearby walkers. The writer checks the piece, distance,
+and socket seat are required to affect a piece. A batch holds at most 64
+actions and 64 nearby walkers, a home's most players. The writer checks the piece, distance,
 cooldown and static clearance for a poke. It selects the force and tests
 the first ray intersection for a shot. A blow uses the accepted heading
 and ordinary strength. The server ignores browser resets and physics
@@ -467,6 +467,15 @@ before. So does a claim that names a party or a prior owner, or one whose two ow
 or diverted. Only a seat this directory issued names a home. The two-owner result is for
 admission and steady renewal as measured. Churn, a full pair, resource pressure, a party or a
 prior owner can add a stream.
+
+With `HOME_SEATS=64`, off by default, a socket home holds 64 players instead of 32 and a thousand players fill 16
+homes instead of 32. A home is billed for every second one of its players moves, and most of what homes send grows with
+their number. An owner still holds 32, so home n claims owners n, n + 16 and n + 32, all three its own. That
+needs `MOVEMENT_OWNER_LIMIT` at 48 or more. A new home opens once every open one has 56. Set it on the island,
+movement and motion Workers alike: the islands first when turning it on and last when turning it off, since a home refuses
+a player past its own count. After it is turned off a home of more than 32 keeps its players and takes no more. On
+one Mac, offline, sending 64 players their share of a crowd of 1,000 took a home about 7% of a core. Measure it on staging
+before relying on it.
 
 The combined profile sets `MOVEMENT_OWNER_LIMIT=48`. To choose a value from
 32 to 64, set this environment variable for all invocations of the renderer

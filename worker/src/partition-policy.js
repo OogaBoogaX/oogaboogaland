@@ -10,7 +10,13 @@ export const SPLIT = .8, CALM = Math.ceil(SEATS * SPLIT) - 1;
 // the one numbered as the home, then an overflow owner above the homes, which SHARE full homes fill between
 // them. A pool that ends below a home's overflow owner leaves the rest of that home to the shared pool.
 export const SHARE = Math.floor(CALM / (SEATS - CALM));
-export const overflow = home => HOMES + 1 + Math.floor((home - 1) / SHARE);
+const overflow = home => HOMES + 1 + Math.floor((home - 1) / SHARE);
+// A home is awake for as long as one of its players moves. With HOME_SEATS=64 it holds twice as many, in half as many
+// homes. An owner still holds SEATS, so the home has two of its own and an overflow owner to itself.
+export const homeSeats = env => env.HOME_SEATS === "64" ? 2 * SEATS : SEATS;
+export const homesOf = seats => HOMES * SEATS / seats;
+export const ownersFor = (home, seats = SEATS) =>
+  seats > SEATS ? [home, home + homesOf(seats), home + HOMES] : [home, overflow(home)];
 // An owner saves its moving poses once per interval. Rows written are the dearest part of a pose stream. An
 // idle object keeps its memory for about ten seconds, so the closing save has to land well inside that.
 export const SAVE_MS = 5000;
@@ -55,13 +61,13 @@ export function advice(load, neighbour, now, lastChange) {
 // The input is the trusted, ordered pool of eligible owners in one logical place. A party wins inside the
 // soft limit, then a prior assignment, then a nearby cell. An identical coordinate may have many owners.
 // Keep spare capacity while possible, then fill available hard seats before refusing admission.
-export function place(pool, { party = 0, last = 0, near = 0, from = 0 } = {}) {
+export function place(pool, { party = 0, last = 0, near = 0, from = 0 } = {}, seats = SEATS) {
   let best = 0, score = Infinity;
   for (const p of pool) {
-    if (p.owner === from || p.drain || p.seats >= SEATS) continue;
+    if (p.owner === from || p.drain || p.seats >= seats) continue;
     const affinity = p.owner === party ? 0 : p.owner === last ? 1 : p.owner === near ? 2 : 3;
-    const rank = (p.seats >= SOFT ? 4 : 0) + affinity;
-    const cost = rank * SEATS + p.seats;
+    const rank = (p.seats >= SOFT * seats / SEATS ? 4 : 0) + affinity;
+    const cost = rank * seats + p.seats;
     if (cost < score) { best = p.owner; score = cost; }
   }
   return best;

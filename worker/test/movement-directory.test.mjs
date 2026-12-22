@@ -252,7 +252,7 @@ function pilot(auto = false, drill) {
   if (auto) env.DENSITY_BALANCE = "1";
   if (drill) env.CROWD_LAYOUT = drill;
   return { service, send: q => service.command(q), drop(op) { lose = op; },
-    configure(limit) { env.MOVEMENT_OWNER_LIMIT = limit; },
+    configure(limit) { env.MOVEMENT_OWNER_LIMIT = limit; }, homeSeats(n) { env.HOME_SEATS = n; },
     book: () => new MovementBook(ctx("outside-v1").storage),
     pilotEnabled(on) { env.MOVEMENT_PILOT = on ? "1" : "0"; },
     alarm: () => env.MOVEMENT.getByName("outside-v1").alarm(), disable() { env.DENSITY_BALANCE = "0"; } };
@@ -413,6 +413,34 @@ test("rule: 1000 socket reservations fit without overfilling any Room and expire
   now += 30000;
   assert.deepEqual((await send({ op: "socketRenew", seats: [seat] })).accepted, []);
   assert.equal((await send({ op: "socketCounts" })).total, 0);
+});
+
+test("rule: with HOME_SEATS=64 a thousand players fill 16 homes, and a home over a lowered limit keeps its players and takes no more", async t => {
+  t.mock.method(Date, "now", () => 100000);
+  const { send, homeSeats } = pilot(true);
+  homeSeats("64");
+  const route = id => send({ op: "socketRoute", id, login: "u" + id, display: "u" + id }), seats = [];
+  const used = async () => (await send({ op: "socketCounts" })).homes.filter(h => h.seats);
+  for (let id = 1; id <= 1000; id++) {
+    seats[id] = { id, ...await route(id) };
+    if (id === 112) assert.deepEqual((await used()).map(h => h.seats), [56, 56], "A third home would be awake for nothing");
+  }
+  const full = await used();
+  assert.equal(full.length, 16);
+  assert.ok(full.every(h => h.home <= 16 && h.seats >= 56 && h.seats <= 64));
+  // One home reports everybody it holds, and renews them 32 at a time.
+  const mine = seats.filter(s => s?.home === 1), [{ id, key }] = mine;
+  for (const part of [mine.slice(0, 32), mine.slice(32)]) assert.equal((await send({ op: "socketRenew", seats: part })).accepted.length, part.length);
+  const report = { op: "socketHub", home: 1, id, key, term: "t".repeat(36), roster: "", followsCrew: true, viewers: mine.length, crew: 1, props: 1 };
+  assert.ok((await send(report)).ok);
+  assert.equal((await send({ ...report, viewers: 65 })).code, "candidate");
+  // Back to 32.
+  for (let id = 901; id <= 1000; id++) assert.ok((await send({ op: "socketRevoke", id })).ok);
+  homeSeats(undefined);
+  const before = await used();
+  assert.equal((await send(report)).code, "candidate");
+  for (let id = 1001; id <= 1040; id++) assert.ok((await route(id)).home > 16);
+  assert.deepEqual((await used()).filter(h => h.home <= 16), before);
 });
 
 test("contract: one hub host serves both socket homes, fences old frames on wake and hands over on expiry", async t => {
@@ -936,6 +964,17 @@ test("regression: every Phase B crowd keeps a socket home to two movement owners
     const { members } = await seated(send, players, claims);
     for (const home of new Set(members.map(m => m.home)))
       assert.ok(ownersOf(members, home).size <= 2, players + " players" + (drill ? ", " + drill : "") + ", claims " + claims + ": home " + home);
+  }
+});
+
+test("rule: a home of 64 keeps to three movement owners of its own, in either claim order", async () => {
+  for (const [players, limit] of [[64, "48"], [200, "48"], [1000, "48"], [200, "64"]]) for (const claims of ["seated", "delayed"]) {
+    const { send, configure, homeSeats } = pilot(true);
+    configure(limit);
+    homeSeats("64");
+    const { members } = await seated(send, players, claims);
+    for (const home of new Set(members.map(m => m.home))) for (const owner of ownersOf(members, home))
+      assert.ok([home, home + 16, home + 32].includes(owner), players + " players, claims " + claims + ": home " + home + " on owner " + owner);
   }
 });
 
