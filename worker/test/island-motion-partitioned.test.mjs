@@ -485,6 +485,52 @@ test("regression: a player the directory cannot admit does not stop the others",
   assert.equal(h.motion.stats().failures, 1);
 });
 
+test("regression: a home replaces the membership a lost connection left, without a failed pass", async t => {
+  const h = home(t), control = h.room.env.MOVEMENT_CONTROL, answer = control.command, replaced = [];
+  control.command = async q => {
+    if (q.op === "admit") replaced.push(q.replace);
+    return q.op === "admit" && q.replace !== 7 ? { ok: false, code: "stale", generation: 7 } : answer(q);
+  };
+  const p = await h.join(1);
+  assert.deepEqual(replaced, [0, 7]);
+  assert.equal(h.motion.assignment(p)?.owner, 1);
+  assert.equal(h.motion.stats().failures, 0);
+});
+
+test("rule: a late or losing replacement never takes a newer membership back", async t => {
+  const h = home(t), control = h.room.env.MOVEMENT_CONTROL, answer = control.command, asked = [];
+  let reply = null, left = 7;
+  control.command = async q => {
+    if (q.op !== "admit") return answer(q);
+    asked.push([q.session, q.replace]);
+    if (reply === null) await new Promise(resolve => { reply = resolve; });
+    if (q.replace && q.replace === left) return answer(q);
+    return { ok: false, code: "stale", ...(q.replace ? {} : left ? { generation: left } : {}) };
+  };
+  // The page opens a newer connection while the first answer is still on its way.
+  const joining = h.join(1), first = h.room.players.get(1), session = first.motionSession;
+  await new Promise(setImmediate);
+  const next = { ...first, motionSession: null, ws: {} };
+  h.room.players.set(1, next);
+  h.motion.changed(next);
+  reply();
+  await joining;
+  await h.pass(600);
+  assert.deepEqual(asked, [[session, 0], [next.motionSession, 0], [next.motionSession, 7]]);
+  assert.equal(h.motion.assignment(first), null);
+  assert.equal(h.motion.assignment(next)?.owner, 1);
+  // The seat goes to another home between the two commands: one refused replacement, then no other.
+  asked.length = 0;
+  const wait = control.command;
+  control.command = async q => { if (q.op === "admit" && q.replace) left = 0; return wait(q); };
+  const other = await h.join(2);
+  await h.pass(600);
+  await h.pass(1100);
+  assert.deepEqual(asked.map(a => a[1]), [0, 7, 0, 0]);
+  assert.equal(h.motion.assignment(other), null);
+  assert.equal(h.motion.assignment(next)?.owner, 1, "the others keep theirs");
+});
+
 test("contract: a lost renewal withdraws only that owner's group, and reads it back before use", async t => {
   const h = home(t, id => id <= 2 ? 1 : 2);
   const p = [];
