@@ -480,7 +480,7 @@ test("rule: live observations require paired guards, a reviewed ledger and measu
   const link = { protocol, media, setLimit: n => assert.equal(n, 1000), requests: () => 8,
     p: { inspect() { if (walking) observed.poses += 16; return p; } },
     m: { inspect: () => m, browser: { step: (_, action) => ({ result: action === "begin" || action === "prime" ||
-      { ...inventory, rtpBytes: 654 } }) } }, probe: () => ({ authenticatedMachines: 2, controlKey: true }) };
+      { ...inventory, rtpBytes: 654, concealed: 0, lost: 0, buffered: 990 } }) } }, probe: () => ({ authenticatedMachines: 2, controlKey: true }) };
   const profile = { budget: { maximum: { workerRequests: 1000, mediaBytes: 800 } }, protocol: { plan: { run: protocol, machines: 1,
     startBefore: now + 10000 }, config: { x: 0, z: 0, arrivalMs: 0 } },
     media: { plan: { run: media, players: 4, machines: 2, startBefore: now + 10000 }, config: { media: { scenario: "phase-b" } } }, tree: "e".repeat(40), operator: "fixture",
@@ -548,8 +548,18 @@ test("rule: live observations require paired guards, a reviewed ledger and measu
   assert.equal((await host.media.browser.step(media, "prime")).result, true);
   await host.media.browser.step(media, "sample");
   const step = link.m.browser.step;
+  let concealed = 8191;
+  link.m.browser.step = () => ({ result: { ...step(media, "sample").result, concealed } });
+  assert.equal((await host.media.browser.step(media, "sample")).result.concealed, concealed++);
+  await assert.rejects(host.media.browser.step(media, "sample"), /Voice sample rejected concealed/);
   link.m.browser.step = () => null;
   await assert.rejects(host.media.browser.step(media, "sample"), /Missing media sample receipt/);
+  for (const key of ["concealed", "lost", "buffered"]) {
+    const { result } = step(media, "sample");
+    delete result[key];
+    link.m.browser.step = () => ({ result });
+    await assert.rejects(host.media.browser.step(media, "sample"), /Missing media sample receipt/);
+  }
   // A refused renewal used to lose its cause. Never echo a remote error or accept a mixed reply.
   for (const failure of ["issue", "room-refused", "media", "browser-closed"]) {
     link.m.browser.step = () => ({ failure: "renew-" + failure });
@@ -561,7 +571,7 @@ test("rule: live observations require paired guards, a reviewed ledger and measu
   }
   link.m.browser.step = () => ({ failure: "missing" });
   await assert.rejects(host.media.browser.step(media, "sample"), /Voice sample rejected missing/);
-  for (const label of ["missing-gap-one", "missing-mixed-some", "missing-recent-all", "missing-late-one"]) {
+  for (const label of ["concealed", "missing-gap-one", "missing-mixed-some", "missing-recent-all", "missing-late-one"]) {
     link.m.browser.step = () => ({ failure: label });
     await assert.rejects(host.media.browser.step(media, "sample"), { message: "Voice sample rejected " + label });
   }

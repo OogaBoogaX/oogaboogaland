@@ -492,10 +492,12 @@ export function liveHost(link, input, review, warn, browsers) {
     if (action === "sample") {
       const row = reply?.result;
       const failure = reply?.failure;
-      if (missingFailures.has(failure) || ["clock", "unprimed", "rtp", "missing", "wrong", "unexpected",
+      if (missingFailures.has(failure) || ["clock", "unprimed", "rtp", "missing", "concealed", "wrong", "unexpected",
         "wrong-near", "wrong-publisher", "wrong-other", "wrong-mixed"].includes(failure))
         throw new Error("Voice sample rejected " + failure);
-      check(streaming && row && !failure, "Missing media sample receipt");
+      check(streaming && row && !failure && [row.concealed, row.lost, row.buffered].every(valid),
+        "Missing media sample receipt");
+      check(row.concealed < 8192, "Voice sample rejected concealed");
       check(valid(row.rtpBytes) && row.rtpBytes >= bytes && row.rtpBytes <= budget.maximum.mediaBytes,
         "Invalid media byte counter");
       check(row.unknown === 0 && row.sessions === spec.receivers + 2 && row.tracks === 2 * spec.receivers,

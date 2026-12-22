@@ -149,6 +149,7 @@ export function beginCase(windowEnd, startGenerators, renew, until = Infinity) {
 
 // A delayed first sample can put the next observation just after a
 // speaker change. Let the previous tone clear before testing silence.
+// The Phase B buffer target fits inside this interval (worker/crowd/media.js).
 const toneMs = 1600;
 // Most renewals take 300 to 650 ms.
 const renewalMs = 700;

@@ -801,7 +801,8 @@ the speaker change. Use that result once. The renewal is still due two
 seconds after the previous window, and the voice supervisor never has two
 calls in flight. Each renewal keeps its own sample and original five-second
 window. Wait at least 1,600 ms from the last receiver's payload confirmation
-for the first sample and from each speaker change thereafter. Bytes received
+for the first sample and from each speaker change thereafter. That includes
+the [Phase B buffer target and loss checks](voice-egress.md). Bytes received
 after an observation appear in the next cumulative reading.
 
 During the hold, when no observation was taken during the preceding tone,
