@@ -63,6 +63,8 @@ async function flush(room, state) {
       }
     }
     if (!packets.size) return;
+    // One message on the home's socket to the props room, which passes each home its own (#1485). Shut, call each.
+    if (room.islandRelay?.send("events", [...packets])) return;
     const calls = [];
     for (const [home, events] of packets)
       calls.push(room.env.ROOM.getByName("island:" + home).outsideEvents(events));

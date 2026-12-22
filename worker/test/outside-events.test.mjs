@@ -50,6 +50,25 @@ test("contract: public chat and cosmetic cues share one direct batch with no cre
   assert.equal(blocked.ws.length + unseen.ws.length, 0);
 });
 
+test("contract: a home with an open relay sends one message for every other home, and calls each when it is shut", async () => {
+  const { source, target, actor, listener, deliveries, jobs } = fixture(), sent = [];
+  let open = true;
+  source.islandRelay = { send(name, homes) { sent.push([name, homes]); return open; } };
+  shareOutside(source, actor, { t: "swing" });
+  await Promise.all(jobs);
+  assert.equal(deliveries.length, 0);
+  const [[name, [[home, events]]]] = sent;
+  assert.deepEqual([name, home, sent[0][1].length], ["events", 2, 1]);
+  target.outsideEvents(JSON.parse(JSON.stringify(events)));
+  assert.deepEqual(listener.ws, [{ t: "swing", id: actor.id }]);
+  open = false;
+  shareOutside(source, actor, { t: "swing" });
+  await Promise.all(jobs);
+  assert.equal(sent.length, 2);
+  assert.equal(deliveries.length, 1);
+  assert.equal(listener.ws.length, 2);
+});
+
 test("rule: queue, recipient and generation fences survive slow delivery, transfers and private entry", async () => {
   const { source, target, actor, listener, blocked, deliveries, jobs } = fixture();
   actor.pm.blocked.push(blocked.id);
