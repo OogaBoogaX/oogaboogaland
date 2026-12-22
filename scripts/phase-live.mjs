@@ -458,6 +458,15 @@ function current(snapshot, run, start, end, side) {
   return snapshot.counters;
 }
 
+// A private renewal refusal may name a driver stage. Keep arbitrary error
+// text out of the stop record, even when a reply also claims success.
+const renewalFailures = new Set(["renew-prepare", "renew-reserve", "renew-reserve-refused", "renew-issue",
+  "renew-room-rpc", "renew-room-refused", "renew-occupancy", "renew-presence", "renew-media", "renew-lease",
+  "renew-early-lease", "renew-expired-lease", "renew-aborted-lease", "renew-invalid-lease", "renew-overloaded",
+  "renew-disconnected", "renew-socket-close", "renew-socket-error", "renew-socket-refused", "renew-kick-stale",
+  "renew-kick-replaced", "renew-kick-expired", "renew-kick-revoked", "renew-kick-flood", "renew-kick-protocol",
+  "renew-kick-other", "renew-browser-closed"]);
+
 // The observed columns are cumulative lower bounds. All unobserved usage,
 // including provider overhead, stays charged to the reviewed reservation.
 // The operator prepares one browser per receiver before the grants.
@@ -469,6 +478,10 @@ export function liveHost(link, input, review, warn, browsers) {
   const browser = { async step(run, action, config) {
     const reply = await link.m.browser.step(run, action, config);
     if (action === "begin") streaming = reply?.result === true;
+    if (action === "renew" && reply && Object.hasOwn(reply, "failure")) {
+      check(renewalFailures.has(reply.failure), "Media lease rejected during renew");
+      throw new Error("Voice renewal rejected " + reply.failure.slice(6));
+    }
     if (action === "sample") {
       const row = reply?.result;
       const failure = reply?.failure;

@@ -16,6 +16,9 @@ test("contract: the real voice supervisor renews, samples and drains 200 slots a
   const script = fileURLToPath(new URL("./crowd-media-check.mjs", import.meta.url));
   const report = JSON.parse(execFileSync(process.execPath, ["--no-warnings", script], { encoding: "utf8", stdio: "pipe" }));
   assert.deepEqual([report.opens, report.stopped, report.matching, report.repeated], [200, 200, 199, true]);
+  // A renewal a browser refuses, or during which its page leaves, names that, fences all peers and cannot be retried.
+  for (const how of ["--reject-renewal", "--close-page"]) assert.equal(execFileSync(process.execPath,
+    ["--no-warnings", script, how], { encoding: "utf8", stdio: "pipe" }), "");
 });
 
 test("regression: slow and late voice starts keep the first renewals and their samples inside their windows", async t => {

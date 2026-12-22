@@ -522,6 +522,15 @@ test("rule: live observations require paired guards, a reviewed ledger and measu
   const step = link.m.browser.step;
   link.m.browser.step = () => null;
   await assert.rejects(host.media.browser.step(media, "sample"), /Missing media sample receipt/);
+  // A refused renewal used to lose its cause. Never echo a remote error or accept a mixed reply.
+  for (const failure of ["issue", "room-refused", "media", "browser-closed"]) {
+    link.m.browser.step = () => ({ failure: "renew-" + failure });
+    await assert.rejects(host.media.browser.step(media, "renew"), { message: "Voice renewal rejected " + failure });
+  }
+  for (const failure of ["renew-private", "renew-issue\n", ["renew-issue"], null]) {
+    link.m.browser.step = () => ({ failure, result: true, until: now + 1000 });
+    await assert.rejects(host.media.browser.step(media, "renew"), { message: "Media lease rejected during renew" });
+  }
   link.m.browser.step = () => ({ failure: "missing" });
   await assert.rejects(host.media.browser.step(media, "sample"), /Voice sample rejected missing/);
   for (const band of ["near", "publisher", "other", "mixed", "private"]) {

@@ -758,7 +758,11 @@ Once every browser is attached, send the media negotiation and the phase
 command as soon as the current window has been read, beside its cost
 readings and heartbeats. Start the generators once the phase is admitted. A
 refused voice start or renewal stops the case at once, without waiting for
-those readings, and no generator starts or ticks after a stop. The first
+those readings, and no generator starts or ticks after a stop. When the
+supervisor reports a failed driver, the operator records a known renewal
+stage such as `media` or `room-refused`, or `browser-closed` when a page left
+before a driver could name one. An absent reply or an unknown label still
+stops the case without copying remote error text. The first
 renewal is due two seconds after dispatch of the media request. The previous
 observation still expires after five seconds. Run the first speaker change
 alongside the first live inspection. Wait for both. Then send the first
