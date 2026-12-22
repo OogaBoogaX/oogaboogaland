@@ -194,7 +194,11 @@ export function islandMotion(room) {
     }
     if (!current(e) || active(e)) return;
     e.uncertain = true;
-    let a = await command({ ...request, op: "admit", replace: 0, zone: "outside", body: e.body, seat: e.player.seat });
+    const admit = replace => command({ ...request, op: "admit", replace, zone: "outside", body: e.body, seat: e.player.seat });
+    let a = await admit(0);
+    // A restarted home has forgotten its players' last connections. Replace exactly the one
+    // the directory names, once, and only for the connection that is still the player's.
+    if (a.code === "stale" && a.generation && current(e)) a = await admit(a.generation);
     if (a.ok && a.state === "held") a = await command({ ...request, op: "resume", owner: a.owner, generation: a.generation });
     if (!a.ok || a.state !== "active" || a.awaiting) throw new Error("Admission unavailable");
     e.uncertain = false;

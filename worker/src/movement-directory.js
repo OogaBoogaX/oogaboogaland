@@ -288,9 +288,15 @@ export class MovementDirectory extends DurableObject {
     }
     if (!Number.isSafeInteger(q?.id) || q.id <= 0 || typeof q.session !== "string") return { ok: false, code: "identity" };
     // The home chooses the owner of a first claim, so only a seat this directory issued may name it.
+    let latest = false;
     if (q.op === "admit" && q.seat) {
       const { home, key } = q.seat;
-      if (!this.#seats.held({ id: q.id, home, key, revision: q.seat.revision }, Date.now(), true)) return { ok: false, code: "stale" };
+      const seat = this.#seats.held({ id: q.id, home, key, revision: q.seat.revision }, Date.now(), true);
+      if (!seat) return { ok: false, code: "stale" };
+      // Two copies of a home can hold the same seat for a while. Only the account's latest connection
+      // may replace a membership, or is told which one a lost connection left behind.
+      latest = seat.connection === q.seat.connection;
+      if (q.replace && !latest) return { ok: false, code: "stale" };
       q = { ...q, near: home };
     } else if (q.op === "admit" && q.near !== undefined) q = { ...q, near: undefined };
     const prior = this.#book.row(q.id);
@@ -304,7 +310,10 @@ export class MovementDirectory extends DurableObject {
         if (!result.ok) await this.#install(issue({ op: "read", id: prior.id, session: prior.session }), prior.session);
         return this.#install(result, q.session);
       }
-      return this.#install(issue(q), q.session);
+      const result = issue(q);
+      // A replacement that comes too late is told nothing.
+      if (result.code === "stale" && latest && q.replace === 0 && prior) return { ...result, generation: prior.generation };
+      return this.#install(result, q.session);
     }
     if (q.op === "resume") return this.#install(issue(q), q.session);
     // A pending stop is hidden from ordinary reads. Only the matching session may
