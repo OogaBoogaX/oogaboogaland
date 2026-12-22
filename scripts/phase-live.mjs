@@ -15,6 +15,13 @@ const read = new Set(["status", "alerts", "inspect", "result", "verify", "admiss
 // Asked twice, none of these acts twice. The controller answers a repeated cost reading, and a repeated
 // heartbeat for that reading, as it did the first time.
 const repeatable = new Set(["status", "alerts", "inspect", "observe", "heartbeat"]);
+// What a run in its hold answers. The case's own gates judge the first answer, this only the slower one.
+function sound(run, op, reply) {
+  if (op === "observe") return reply === true;
+  if (op === "alerts") return reply?.run === run && reply.attempts === 0 && reply.cleanupPending === false;
+  if (op === "inspect") return reply?.run === run && sound(run, "status", reply.state) && sound(run, "alerts", reply.guard);
+  return reply?.plan?.run === run && reply.reason === null && reply.phase !== "drain";
+}
 
 // Node timers may fire one millisecond early. Read the clock again rather
 // than assuming the requested sleep elapsed. Never change a provider time.
@@ -121,16 +128,23 @@ export function connect({ port, protocol, media, reader, operator, machines }) {
       signal: signal ?? AbortSignal.timeout(op === "audio" ? 9500 : 3500) });
     // Print only a label from the private service's fixed table.
     const refusal = response.headers.get("x-refusal") || "";
-    check(response.ok, "Private operation failed " + op + " (" + response.status +
-      (/^(directory|home|usage|stats|labels|seat|owner|changed)$/.test(refusal) ? " " + refusal : "") + ")");
+    if (!response.ok) {
+      const error = new Error("Private operation failed " + op + " (" + response.status +
+        (/^(directory|home|usage|stats|labels|seat|owner|changed)$/.test(refusal) ? " " + refusal : "") + ")");
+      // Staging refuses a home's view over three seconds old. Its receipt shows when each view was taken.
+      const [, end, , rows] = JSON.parse(response.headers.get("x-inspection-timing") || "[]");
+      error.aged = refusal === "home" && rows?.some(row => row[2] && end - row[2] > 3000);
+      throw error;
+    }
     const reply = await response.json();
     check(reply.run === run && reply.op === op && Object.hasOwn(reply, "result"), "Unexpected operation receipt");
     return reply.result;
   }
   // During the timed hold only, send a repeatable call unanswered after one second once more, unchanged and
-  // inside the first send's 3.5 seconds. The first answer decides and an explicit failure stops the case. The
-  // other send is followed to that deadline: its failure stops the case too, except a read's, which is kept.
-  const copies = [], followed = [];
+  // inside the first send's 3.5 seconds. The first answer decides. Follow the slower send to that deadline.
+  // It must be sound too, with two exceptions that only lateness causes: a cost reading or heartbeat refused
+  // once a newer reading is on its way, and a home's view refused for its age. Anything else stops the case.
+  const copies = [], followed = [], newest = {};
   let minutes = 0, broken;
   const asks = {
     copies,
@@ -143,31 +157,38 @@ export function connect({ port, protocol, media, reader, operator, machines }) {
     }
   };
   function ask(run, op, data, key) {
+    if (op === "observe") newest[run] = data.at;
     if (!minutes || !repeatable.has(op)) return invoke(run, op, data, key?.());
     if (broken) return Promise.reject(broken);
     const sent = Date.now(), stop = new AbortController();
     const row = { op, lane: run === protocol ? "protocol" : "media", sent, copyAfter: null,
       originalMs: null, copyMs: null, winner: null };
     return new Promise((resolve, reject) => {
-      let waiting = 0, ended;
-      const second = setTimeout(copy, 1000);
-      const limit = setTimeout(() => stop.abort(new Error("No reply " + op)), 3500);
+      let waiting = 0, ended, second = setTimeout(copy, 1000);
+      const expire = () => stop.abort(new Error("No reply " + op));
+      const limit = setTimeout(expire, 3500);
       async function send(way) {
         const at = Date.now();
+        let reply, error;
         waiting++;
-        try {
-          const reply = await invoke(run, op, data, key?.(), stop.signal, sent);
-          row[way + "Ms"] = Date.now() - at;
-          row.winner ??= way;
-          resolve(reply);
-        } catch (error) {
-          if (!row.winner) {
-            reject(error);
+        try { reply = await invoke(run, op, data, key?.(), stop.signal, sent); }
+        catch (e) { error = e; }
+        // A late timer cannot admit a late answer.
+        if (Date.now() - sent >= 3500) expire();
+        const { aborted, reason } = stop.signal;
+        if (!error && !aborted) row[way + "Ms"] = Date.now() - at;
+        if (!row.winner) {
+          if (error || aborted) {
+            reject(aborted ? reason : error);
             stop.abort();
-          } else if (!stop.signal.aborted) {
-            if (read.has(op)) row.refused = error.message;
-            else broken = error;
+          } else {
+            row.winner = way;
+            resolve(reply);
           }
+        } else if (!aborted && (error || !sound(run, op, reply))) {
+          if (error?.aged) row.late = "aged";
+          else if (!error && data?.at < newest[run] && reply === (op === "observe" ? false : null)) row.late = "superseded";
+          else broken = error || new Error("Unsound late reply " + op);
         }
         clearTimeout(second);
         if (--waiting) return;
@@ -175,9 +196,11 @@ export function connect({ port, protocol, media, reader, operator, machines }) {
         ended?.();
       }
       function copy() {
-        if (!minutes) return;
+        const elapsed = Date.now() - sent;
+        if (!minutes || elapsed >= 3500) return;
+        if (elapsed < 1000) { second = setTimeout(copy, 1000 - elapsed); return; }
         if (copies.filter(c => c.op === op).length >= minutes) return stop.abort(new Error("Copy ceiling " + op));
-        row.copyAfter = Date.now() - sent;
+        row.copyAfter = elapsed;
         copies.push(row);
         followed.push(new Promise(done => { ended = done; }));
         send("copy");

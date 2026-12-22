@@ -858,10 +858,15 @@ its own `status` and `alerts` calls still apply.
 Allow one copy of each operation per hold minute, both lanes together, and
 stop at the next. Every copy takes a request from the case's ceiling.
 `callCopies` lists each one with its lane, send time, delay before copying,
-both latencies and the winning path. A failure of either send before the
-deadline stops the run, with one exception: a read refused after its copy
-has answered is recorded as `refused`. A copied inspection of a crossing
-hides how long the first one waited. Treat it as a wait of over one second.
+both latencies and the winning path.
+
+The slower send is followed to the same deadline and must be sound too: a
+refusal, a stopped run or a wrong receipt stops the case. Only lateness
+excuses two answers, recorded under `late`. `superseded` is a cost reading
+or heartbeat refused after a newer reading was sent. `aged` is an
+inspection refused because a home's view was over three seconds old.
+A copied inspection of a crossing hides how long the first one waited.
+Treat it as a wait of over one second.
 
 If the requested layout fails during a hold,
 record aggregate population, outdoor, moving, inner and outer counts,
