@@ -7,6 +7,7 @@ import { routesFor } from "../motion/routes.js";
 import { pack, unpack } from "../motion/envelope.js";
 import { MAX_GROUPS, nodeOf } from "../motion/groups.js";
 import { linkTo } from "../crowd/link.js";
+import { unpackView } from "../crowd/view.js";
 const { MotionControl, MotionNode, MotionTopology, default: worker } = await import("../motion/transport.js");
 const actor = id => ({ ok: true, owner: id, id, generation: id, session: "test-connection-" + id,
   state: "active", awaiting: false, expiresAt: Date.now() + 45000, zone: "outside" });
@@ -519,8 +520,13 @@ test("contract: owners that share a node need one link per neighbour, and every 
   const got = new Map(all.map(id => [id, new Set()]));
   const gather = async () => {
     views = await read(epoch, held);
-    for (const [id, v] of views) { held[id] = v.cursor; for (const p of v.rows) got.get(id).add(p.id); }
+    for (const [id, v] of views) { held[id] = v.cursor; for (const p of v.rows) if (p.x !== 2) got.get(id).add(p.id); }
   };
+  for (let n = 0; n < 50 && [...got.values()].some(s => s.size < all.length - 1); n++) { await gather(); await wait(20); }
+  for (const [id, others] of got) assert.deepEqual([...others].sort(), all.filter(other => other !== id).sort());
+  // A step too soon after the last waits for a read, whichever of the node's owners has it.
+  for (const p of got.values()) p.clear();
+  for (const x of [2, 3]) for (const key of members) assert.equal((await control.input(key.owner, epoch, [{ ...key, ...at, x, sequence: x }])).accepted, 1);
   for (let n = 0; n < 50 && [...got.values()].some(s => s.size < all.length - 1); n++) { await gather(); await wait(20); }
   for (const [id, others] of got) assert.deepEqual([...others].sort(), all.filter(other => other !== id).sort());
   // Three nodes. Two owners in one node never cross a socket.
@@ -531,7 +537,7 @@ test("contract: owners that share a node need one link per neighbour, and every 
   assert.deepEqual((await control.pickHome(epoch, [{ key: members[0], position: at }])).views[0].rows.map(p => p.id).sort(),
     all.filter(id => id !== 1).sort());
   // A batch belongs to one owner that this node runs.
-  const move = key => ({ ...key, ...at, x: 4, sequence: 2 });
+  const move = key => ({ ...key, ...at, x: 4, sequence: 4 });
   assert.equal(b.publish(epoch, batch([move(members[0])])).code, "resync");
   assert.equal(b.publish(epoch, batch([move(members[4]), move(members[5])])).code, "resync");
   directory.revision++;
@@ -560,6 +566,58 @@ test("contract: a home's link to a shared node takes input for each owner it run
   assert.equal(written.mock.callCount(), 0);
   const listeners = members.map(key => ({ key, position: at }));
   assert.equal((await link.ask("pick", epoch, listeners, 1)).views.length, 2);
+});
+
+test("contract: with MOTION_PASS one message brings a home's poses and takes back the view its own reads would get", async t => {
+  const { control, members, a, directory } = await network(t);
+  members[1] = { ...actor(33), home: 2 };
+  members[0].home = 1;
+  Object.assign(a.env, { MOTION_LINKS: "1", MOTION_GROUPS: "1" });
+  const open = async () => {
+    const link = linkTo(() => control.fetch(new Request("https://motion.internal/link",
+      { headers: { Upgrade: "websocket", "x-owner": "1", "x-home": "1" } })));
+    await link.open();
+    return link;
+  };
+  const listeners = members.map(key => ({ key, position: at })), move = (key, sequence, x = at.x) => ({ ...key, ...at, x, sequence });
+  assert.equal((await control.shared()).passes, undefined);
+  await assert.rejects((await open()).ask("pass", 1, [], listeners), /connection lost/);
+  a.env.MOTION_PASS = "1";
+  const { epoch, passes } = await control.shared(1);
+  assert.equal(passes, true);
+  let clock = Date.now();
+  t.mock.method(Date, "now", () => clock);
+  const link = await open(), rpc = t.mock.method(directory, "input"), read = t.mock.method(directory, "command");
+  const first = await link.ask("pass", epoch, members.map(key => [move(key, 1)]), listeners);
+  assert.deepEqual(first.inputs, [{ ok: true, accepted: 1, inputBatches: 1 }, { ok: true, accepted: 1, inputBatches: 1 }]);
+  const { views } = unpackView(first.view);
+  assert.deepEqual(views.map(v => [v.id, v.cursor, v.rows.map(p => p.id)]), [[1, 1, [33]], [33, 1, [1]]]);
+  // Nothing a home uses is lost on the way: the same row by RPC, for a listener whose reply never came.
+  const [plain] = (await control.pickHome(epoch, [{ ...listeners[0], ack: 0 }])).views[0].rows;
+  assert.deepEqual(views[0].rows[0], Object.fromEntries(Object.keys(views[0].rows[0]).map(k => [k, plain[k]])));
+  assert.deepEqual(Object.keys(views[0].rows[0]), ["id", "owner", "generation", "x", "y", "z", "yaw"]);
+
+  // The next home within 50 ms shares the revision read. A change of membership is seen after that.
+  const reads = () => read.mock.calls.filter(c => c.arguments[0].op === "revision").length, before = reads();
+  clock += 40;
+  assert.ok((await link.ask("pass", epoch, [], listeners)).view.ok);
+  assert.equal(reads(), before);
+  directory.revision++;
+  clock += 20;
+  assert.equal((await link.ask("pass", epoch, [], listeners)).view.code, "resync");
+  assert.equal(reads(), before + 1);
+  directory.revision--;
+  // A read that failed is not kept for the next home.
+  clock += 60;
+  read.mock.mockImplementationOnce(() => ({ ok: false }));
+  assert.equal((await link.ask("pass", epoch, [], listeners)).view.code, "directory");
+  assert.ok((await link.ask("pass", epoch, [], listeners)).view.ok);
+
+  // No view until every pose was taken, and none for a stranger.
+  rpc.mock.mockImplementationOnce(() => ({ ok: false }));
+  assert.deepEqual(await link.ask("pass", epoch, [[move(members[0], 2)]], listeners), { inputs: [{ ok: false, code: "input" }], view: null });
+  assert.equal((await link.ask("pass", epoch, [[move(actor(2), 1)]], listeners)).inputs[0].code, "resync");
+  assert.equal((await link.ask("pass", epoch, [], [{ key: actor(2), position: at }])).view.code, "stale");
 });
 
 test("regression: a refused installation leaves the node on the epoch it is serving", async t => {

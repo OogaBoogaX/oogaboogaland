@@ -2,6 +2,7 @@
 // The source and destination get an identical, ordered epoch and a distinct server-generated link grant.
 import { copyOnce } from "../crowd/copy.js";
 import { acceptLink, answer, linkTo, readHome } from "../crowd/link.js";
+import { packView } from "../crowd/view.js";
 import { multiplayerRuntime } from "../src/multiplayer-runtime.js";
 import { DurableObject, WorkerEntrypoint } from "cloudflare:workers";
 import { outsideDestination, outsideSender } from "../src/outside-motion.js";
@@ -27,6 +28,12 @@ const peer = (env, node) => env.MOTION.getByName(name(node));
 // The node that runs an owner. A plan, a link between nodes and a retirement name nodes.
 const runner = (env, owner) => peer(env, nodeOf(env, owner));
 const refuse = code => ({ ok: false, code });
+// With MOTION_PASS=1 a home sends each movement pass to a node as one message and gets one back: its poses and its
+// view, which took a message to each owner, one to the directory and one to the node.
+const passing = env => linked(env) && env.MOTION_PASS === "1";
+// A home that read the revision itself waited for it to come and then for its view to go out, so a read this
+// recent is no older. Every home of a node shares it.
+const FRESH_MS = 50;
 const no = () => new Response("Not found", { status: 404 });
 export default { fetch: no };
 
@@ -173,6 +180,7 @@ export class MotionTopology extends DurableObject {
       login: p.login, display: p.display, body: p.body
     }));
     if (linked(this.env)) result.links = true;
+    if (passing(this.env)) result.passes = true;
     // So a home opens one link to a node that runs several of its owners.
     if (this.env.MOTION_GROUPS) result.nodes = new Map(snapshot.members.map(p => [p.owner, nodeOf(this.env, p.owner)]));
     this.#current = result;
@@ -289,8 +297,10 @@ export class MotionNode extends DurableObject {
   #published = new Map();
   #received = 0;
   #messages = 0;
-  // This node's own link to each of its owners, open only while a home is linked here.
+  // This node's own link to each of its owners and, for passes, to the directory (0). Open only while a home is
+  // linked here.
   #authority = new Map();
+  #read = null;
 
   // Never call back to the homes. Even a notification that returns immediately
   // can lend its request depth to overlapping RPCs from the receiving Room.
@@ -431,7 +441,8 @@ export class MotionNode extends DurableObject {
   webSocketMessage(ws, data) {
     if (!linked(this.env)) return ws.close(1000, "disabled");
     return answer(ws, data, { input: (epoch, moves) => this.#input(epoch, moves),
-      pick: (epoch, listeners, revision) => this.pickMany(epoch, listeners, revision) });
+      pick: (epoch, listeners, revision) => this.pickMany(epoch, listeners, revision),
+      ...(passing(this.env) ? { pass: (epoch, batches, listeners) => this.#pass(epoch, batches, listeners) } : {}) });
   }
 
   webSocketClose(ws) {
@@ -452,14 +463,42 @@ export class MotionNode extends DurableObject {
   // and the home sends the one repeat it is allowed, and counts it.
   async #input(epoch, moves) {
     if (!this.#live(epoch)) return refuse("resync");
-    const owner = moves[0]?.owner, authority = this.env.MOVEMENT_CONTROL;
+    const owner = moves[0]?.owner;
     if (!this.#local.has(owner)) return refuse("resync");
-    if (!this.#authority.has(owner)) this.#authority.set(owner, linkTo(() => authority.fetch(new Request("https://motion.internal/link",
-      { headers: { Upgrade: "websocket", "x-owner": String(owner) } }))));
+    const batch = await (this.#link(owner).ask("input", owner, moves) ||
+      record(this.env.MOVEMENT_CONTROL.input(owner, moves, true)));
+    return receipt(batch, accepted => this.publish(epoch, accepted));
+  }
+
+  #link(owner) {
+    if (!this.#authority.has(owner)) this.#authority.set(owner, linkTo(() => this.env.MOVEMENT_CONTROL.fetch(
+      new Request("https://motion.internal/link", { headers: {
+        Upgrade: "websocket", "x-owner": String(owner), "x-node": this.ctx.id.name.slice(7) } }))));
     const link = this.#authority.get(owner);
     link.open();
-    const batch = await (link.ask("input", owner, moves) || record(authority.input(owner, moves, true)));
-    return receipt(batch, accepted => this.publish(epoch, accepted));
+    return link;
+  }
+
+  #revision() {
+    const now = Date.now();
+    if (this.#read && now - this.#read.at < FRESH_MS) return this.#read.value;
+    const value = this.#link(0).ask("revision") || record(this.env.MOVEMENT_CONTROL.command({ op: "revision" }));
+    const read = this.#read = { at: now, value };
+    // Never answer the next home with a read that failed.
+    value.then(r => { if (!r.ok && this.#read === read) this.#read = null; },
+      () => { if (this.#read === read) this.#read = null; });
+    return value;
+  }
+
+  // The same steps a home takes itself, in the same order: poses first, and no view unless every one was taken.
+  async #pass(epoch, batches, listeners) {
+    if (!Array.isArray(batches) || batches.length > MAX_OWNERS || !Array.isArray(listeners)) return refuse("routes");
+    const inputs = await Promise.all(batches.map(moves => this.#input(epoch, moves)));
+    if (!listeners.length || inputs.some((r, i) => !r.ok || r.accepted !== batches[i].length)) return { inputs, view: null };
+    const r = await this.#revision();
+    const view = r.ok && Number.isSafeInteger(r.revision) && r.revision > 0 ?
+      this.pickMany(epoch, listeners, r.revision) : refuse("directory");
+    return { inputs, view: packView(view) };
   }
 
   fetch(request) {

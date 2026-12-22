@@ -1,7 +1,7 @@
 // Private outside movement transport (#1486). Only #1485's committed, confirmed snapshot can
 // construct a stream. No floors, tables or private audiences share this optimization.
 import { publisher, receiver, MAX_BODIES, MAX_OWNERS } from "./motion-batches.js";
-import { motionView } from "./motion-interest.js";
+import { motionView, poseTable } from "./motion-interest.js";
 
 const positive = n => Number.isSafeInteger(n) && n > 0;
 const valid = (member, key) => member && member.generation === key.generation &&
@@ -112,8 +112,9 @@ export function outsideDestination(snapshot, destination, neighbours) {
     if (shared.has(owner) || !plan.owners.has(owner)) throw new Error("Invalid neighbour");
     shared.set(owner, receiver(plan, owner));
   }
+  const table = poseTable(shared);
   for (const listener of local.flatMap(owner => plan.owners.get(owner))) {
-    views.set(listener.id, motionView({ listener, owners: shared, members: plan.ids }, shared));
+    views.set(listener.id, motionView({ listener, owners: shared, members: plan.ids }, shared, table));
   }
   function close() {
     for (const v of views.values()) v.close();
@@ -134,7 +135,10 @@ export function outsideDestination(snapshot, destination, neighbours) {
       check(now);
       const source = shared.get(owner);
       const reply = source?.receive(bytes) ?? null;
-      if (reply && source.changed.length) revision++;
+      if (reply && source.changed.length) {
+        table.take(source);
+        revision++;
+      }
       return reply;
     },
     cursor(key) { return views.get(key.id)?.cursor; },

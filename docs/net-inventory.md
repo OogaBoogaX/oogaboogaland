@@ -228,6 +228,11 @@ island Rooms over private bindings. Clients continue to use their Room socket.
    revision checks. The node still asks the owner before it publishes, over a link of its
    own that closes with the last home's. It never repeats a call: a lost link closes the
    home's, and the home may send the call once more. Remove the setting to return every call to RPC.
+   With `MOTION_PASS=1` beside it, off by default, `shared` also returns `passes`. A home then sends each node one
+   `pass` message per movement pass: the new poses of its owners there and its listeners. The node takes the poses
+   as above, reads the directory's revision once if every pose was accepted, and answers with the receipts and the
+   view, each pose once however many listeners get it (`worker/crowd/view.js`). Homes on a node share a revision
+   read for 50 ms. That is one message each way instead of an input per owner, a revision check and a view.
    With `MOTION_GROUPS=1`, unset by default, one node runs a group of up to four owners: three homes'
    own owners and the overflow owner they share (`worker/motion/groups.js`). A node is billed for every second its
    players move and sends each neighbour up to twenty packets a second, so 43 owners need 11 nodes and 40 links
