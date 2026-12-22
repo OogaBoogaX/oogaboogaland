@@ -36,7 +36,9 @@ window.BL.hq21Model = doorZ => {
   }
   function rope(path,r,c,m,steps=18){
     const point=t=>{const [x,y,z]=path(t);return {x,y,z};};
-    put(M.tube({path:point,radius:typeof r==="function"?r:()=>r,rings:steps,segments:8,colorFn:()=>c}),m);
+    const g=M.tube({path:point,radius:typeof r==="function"?r:()=>r,rings:steps,segments:8,colorFn:()=>c});
+    g.smooth=true; // Share each ring around the piping and arched trim.
+    put(g,m);
   }
   // One panel for all four walls. The shader stretches its centre, keeping
   // the bevel 8 mm wide and stopping the sides at the mortar.
@@ -169,7 +171,7 @@ window.BL.hq21Model = doorZ => {
   // The glass is mapped only onto the curved transom.
   const top=t=>2.06+1.05*Math.sqrt(Math.max(0,1-t*t));
   const X=0;
-  surface(96,1,(u,v)=>[X+2.08*(2*u-1),1.61+v*(top(2*u-1)-1.61),-4.325],cream,glass,false);
+  surface(96,1,(u,v)=>[X+2.08*(2*u-1),1.61+v*(top(2*u-1)-1.61),-4.325],cream,glass);
   for(let i=0;i<3;i++){
     const k=i*.05,x=2.11+k,y=1.58-k,z=-4.32-i*.013,c=[gold,walnut,oak][i];
     rope(t=>[X+x*cos(t*pi),2.06+(1.08+k)*sin(t*pi),z],i?.052:.027,c,i?wood:brass,72);
@@ -600,7 +602,7 @@ window.BL.hq21Model = doorZ => {
 };
 window.BL.hq21Pass = (gl,model,image,patio,fromEye,applyView,modelToWorld) => {
   "use strict";
-const {parts,hits,door,hearth,chairs,tail,catHead,sections,patch,masonry}=model, {mat4:M,clamp}=BL.math;
+const {parts,door,hearth,chairs,tail,catHead,sections,patch,masonry}=model, {clamp}=BL.math;
 const vs=`#version 300 es
 layout(location=0)in vec3 pos;
 layout(location=1)in vec3 color;
@@ -783,35 +785,37 @@ vec3 skyline(vec2 q,vec3 sky,float dusk,float reflection){
  }
  return mix(col,sky,.075+.13*smoothstep(.12,.15,abs(y-.18)));
 }
-// South elevation, looking across the lock toward downtown. The straight
-// river spans approach on the right. The west approach turns toward the
-// mills on the left. Project those two runs separately about the steel span.
+// Look along the south face from the east bank. In arch pitches, the
+// waterline and parapet share a vanishing point. The far run turns away
+// from that line at the west end of the steel span.
 vec3 crossing(vec3 bg,vec2 q,float dusk,float wave){
- float x=q.x+.086;
- if(x<-.6||x>2.8)return bg;
- float bend=max(0.,-x-.208);
- float span=.15+.222*x+.115*bend;
- float rise=q.y+.417*span;
+ float x=q.x-.032;
+ if(x<.009||x>2.8)return bg;
+ float offset=.88-.028*(eye.z+2.24),depth=7.6-.028*eye.x;
+ float turn=offset/(depth+2.);
+ float bend=max(0.,turn-x);
+ float span=(x+.38*bend*smoothstep(0.,.05,bend))/offset;
+ float rise=q.y+.143*span;
  bool wet=rise<0.;
- float ripple=wet?wave*(.025+.16*abs(rise)):0.;
+ float ripple=wet?wave*min(.025+.16*abs(rise),abs(rise)):0.;
  float h=abs(rise+ripple)/span;
  if(h>.837)return bg;
- x+=ripple*.62;
- bend=max(0.,-x-.208);
- float run=x>=0.?x/(.13+.148*x):bend>0.?-2.-bend/max(.019,.076-.16*bend):x/(.13+.125*x);
+ float run=depth-1./span+ripple*.28/span;
  float a=fract(run)-.5,b=abs(a);
  vec3 lamp=vec3(1.,.61,.22),col=bg;
- float glow=length(vec2(a-.042,h-.77));
+ float glow=length(vec2((a-.042)*max(.32,x),h-.77+.627*(a-.042)*span));
  float arch=length(vec2(a,max(0.,h-.068)));
  float channel=abs(run+1.);
  // Lock guide walls with light concrete ends below the truss seats.
  if(channel>.82&&channel<1.16&&h<.085)
    return mix(bg,vec3(.319,.291,.265)*(.7+.45*step(.066,h)+.74*step(channel,.89)),wet?.48:1.);
- if(run< -7. || (run< -6. && h<.147+(-6.-run)*.14)){
-   // Tree line at the west abutment.
-   float bank=.12+.16*noise(q*86.)+.46*(1.-smoothstep(-.49,-.425,x));
-   if(h<bank)col=mix(bg,vec3(.126,.131,.106)*(.53+noise(q*310.)),smoothstep(-.6,-.49,x));
- }else if(h>.622){
+ // The last piers disappear into the wooded bank beyond the lock.
+ if(run< -5.){
+   float bank=.12+.14*noise(q*86.)+.48*smoothstep(5.,7.,-run);
+   if(h<bank)return mix(bg,vec3(.075,.103,.097)*(.53+noise(q*310.)),smoothstep(.02,.05,x)*(wet?.5:1.));
+   if(run< -7.)return bg;
+ }
+ if(h>.622){
    // Thin iron pickets and curved lamp arms above the parapet.
    if(h<.661&&(h>.652||fract(run*9.)<.089||fract(run*62.)<.19))
      col=vec3(.21,.126,.089);
@@ -849,18 +853,21 @@ vec3 crossing(vec3 bg,vec2 q,float dusk,float wave){
    col*=.63+.37*smoothstep(.0,.34,h);
    col=mix(col,col*vec3(.31,.37,.52)+lamp*(.45*exp(-28.*abs(arch-.44))+.43*exp(-10.*(.5-b))),dusk);
  }else{
-   // The shaded barrel is visible on one side, with a broader reveal at the bend.
-   float inset=length(vec2(a-.105-.42*bend,max(0.,h-.097)));
-   if(inset>.432||(h<.083&&b>.386))
-     col=vec3(.215,.153,.12)*(.57+.62*noise(floor(vec2(run*12.,h*26.))+.5));
-   else if(run>0.){
+   // Looking along the deck exposes more of each arch's shaded barrel.
+   float reveal=min(.52,.107/x);
+   float inset=length(vec2(a-reveal,max(0.,h-.068+.092*reveal)));
+   if(inset>.432||(h<.083&&b>.386)){
+     float stone=noise(floor(vec2(run*24.,h*35.))+.5);
+     col=vec3(.24,.157,.105)*(.48+.33*stone+.28*noise(q*913.));
+     col+=lamp*(.06+.14*dusk)*smoothstep(.32,.43,arch);
+   }else if(run>0.){
      // The falls sit beyond the arches, level with the distant bank.
      float falls=abs(q.y+.022+.004*wave);
      float spray=noise(vec2(q.x*170.,q.y*64.+time*.72));
      col+=vec3(.51,.46,.39)*(.22+.51*spray)*(1.-smoothstep(.0,.019,falls))*(1.-dusk);
    }
  }
- col+=lamp*exp(-glow*29.)*(.39+1.07*dusk);
+ col+=lamp*exp(-glow*29.)*(.07+1.21*dusk)*(1.-smoothstep(.8,.837,h));
  return mix(bg,col,wet?.48:.99);
 }
 vec3 bay(vec3 ray){
@@ -902,7 +909,7 @@ vec3 bay(vec3 ray){
  float sun=length(v-vec2(-.326,altitude));
  vec3 sunlight=mix(vec3(.84,.94,1.),vec3(1.,.66,.26),twilight)*(1.-night);
  s+=sunlight*(.047/(.048+sun)+.91*(1.-smoothstep(.042,.045,sun)));
- s=skyline(v+vec2(.076,0.),s,dusk,depth>0.?night*(.71+smoothstep(.02,.5,wave)):0.);
+ s=skyline(v+vec2(.217,0.),s,dusk,depth>0.?night*(.71+smoothstep(.02,.5,wave)):0.);
  float trees=.017+.019*noise(vec2(v.x*25.,.5))+.011*noise(vec2(v.x*314.,0.));
  trees+=.024*smoothstep(.45,.68,v.x);
  if(v.y<trees)s=vec3(.094,.137,.144)*(.73+noise(v*282.)*.57);
@@ -911,7 +918,6 @@ vec3 bay(vec3 ray){
    s=mix(river,s,clamp(.77-.83*depth+wave*.39,.22,.86));
    s+=sunlight*smoothstep(.13,.57,wave)*day*1.35*exp(-11.*abs(v.x+.326));
  }
- q.x+=eye.z*.023;
  return crossing(s,q,dusk,wave);
 }
 void main(){
@@ -1075,22 +1081,23 @@ const cam=uniform("eye"),clock=uniform("time"),day=uniform("day"),flick=uniform(
 const ranges=new Uint32Array(2*sections.length);
 let rangeCount=0;
 function bake(){
- let vertices=0,indices=0;
+ let vertices=0,indices=0,longest=0;
  for(const {g} of parts){
-   if(g.smooth)vertices+=g.verts.length/3;
+   if(g.smooth){vertices+=g.verts.length/3;longest=Math.max(longest,g.verts.length);}
    for(const f of g.faces){
      if(!g.smooth)vertices+=f.i.length;
      indices+=(f.i.length-2)*3;
    }
  }
- const data=new ArrayBuffer(24*vertices),pos=new Float32Array(data),rgba=new Uint8Array(data);
- const normal=new Int16Array(data),index=new Uint32Array(indices);
+ // Float positions, RGB and material, signed unit normal and section ID.
+ const data=new ArrayBuffer(20*vertices),pos=new Float32Array(data),rgba=new Uint8Array(data);
+ const normal=new Int8Array(data),index=new Uint32Array(indices),scratch=new Float32Array(longest);
  let id=0,offset=0,area=0;
  function vertex(v,j,c,m,x,y,z){
-   const k=id*6,n=id*12+8,b=id*24+12,scale=32767/(Math.sqrt(x*x+y*y+z*z)||1);
+   const k=id*5,b=id*20+12,n=b+4,scale=127/(Math.sqrt(x*x+y*y+z*z)||1);
    pos[k]=v[j];pos[k+1]=v[j+1];pos[k+2]=v[j+2];
    rgba[b]=c[0];rgba[b+1]=c[1];rgba[b+2]=c[2];rgba[b+3]=m;
-   rgba[b+10]=area; // Spare byte following the three 16-bit normals.
+   rgba[b+7]=area;
    normal[n]=Math.round(x*scale);normal[n+1]=Math.round(y*scale);normal[n+2]=Math.round(z*scale);
    id++;
  }
@@ -1108,7 +1115,7 @@ function bake(){
        y0=Math.min(y0,v[j+1]);y1=Math.max(y1,v[j+1]);
        z0=Math.min(z0,v[j+2]);z1=Math.max(z1,v[j+2]);
      }
-     const norm=g.smooth?new Float32Array(v.length):null;
+     const norm=g.smooth?scratch.fill(0,0,v.length):null;
      for(const f of g.faces){
        const ids=f.i,a=ids[0]*3,b=ids[1]*3,d=ids[2]*3;
        const x=v[b]-v[a],y=v[b+1]-v[a+1],z=v[b+2]-v[a+2],X=v[d]-v[a],Y=v[d+1]-v[a+1],Z=v[d+2]-v[a+2];
@@ -1137,12 +1144,12 @@ function bake(){
    gl.bindBuffer(gl.ARRAY_BUFFER,verts);
    gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER,elements);
    for(let i=0;i<4;i++)gl.enableVertexAttribArray(i);
-   gl.vertexAttribPointer(0,3,gl.FLOAT,false,24,0);
-   gl.vertexAttribPointer(1,3,gl.UNSIGNED_BYTE,true,24,12);
-   gl.vertexAttribPointer(2,1,gl.UNSIGNED_BYTE,false,24,15);
-   gl.vertexAttribPointer(3,3,gl.SHORT,true,24,16);
+   gl.vertexAttribPointer(0,3,gl.FLOAT,false,20,0);
+   gl.vertexAttribPointer(1,3,gl.UNSIGNED_BYTE,true,20,12);
+   gl.vertexAttribPointer(2,1,gl.UNSIGNED_BYTE,false,20,15);
+   gl.vertexAttribPointer(3,3,gl.BYTE,true,20,16);
    gl.enableVertexAttribArray(6);
-   gl.vertexAttribPointer(6,1,gl.UNSIGNED_BYTE,false,24,22);
+   gl.vertexAttribPointer(6,1,gl.UNSIGNED_BYTE,false,20,19);
  }
  bindMesh();
  gl.bufferData(gl.ARRAY_BUFFER,data,gl.STATIC_DRAW);
@@ -1169,7 +1176,8 @@ function visible(g,m){
  }
  return true;
 }
-function collectRanges(eye,terminal,slide){
+function collectRanges(matrix,eye,terminal,slide){
+ let showDesk=false;
  rangeCount=0;
  for(let w=0;w<masonry.length;w++)masonry[w].visible=visible(masonry[w],matrix);
  for(let i=sections.length-1;i>=2;i--){
@@ -1177,10 +1185,12 @@ function collectRanges(eye,terminal,slide){
    if(g===door && (terminal?.area!==door.area || -slide>g.w+model.jamb))continue;
    if(!visible(g,matrix))continue;
    if(g.shelf && eye.x< -2.06 && eye.y>1.86 && eye.z>0 && eye.z<3.7)continue;
+   if(g.name==="Desk")showDesk=true;
    if(rangeCount&&ranges[rangeCount-1]===g.first)rangeCount--;
    else ranges[rangeCount++]=g.first;
    ranges[rangeCount++]=g.end;
  }
+ return showDesk;
 }
 const buffers=[],textures=[],vao=gl.createVertexArray();
 function buffer(){const b=gl.createBuffer();buffers.push(b);return b;}
@@ -1197,10 +1207,6 @@ function texture(name,i,source){
  gl.generateMipmap(target);gl.texParameteri(target,gl.TEXTURE_MIN_FILTER,gl.LINEAR_MIPMAP_LINEAR);
  gl.uniform1i(uniform(name),i);
 }
-function draw(name,i,w,h,fn){
- const surface=document.createElement("canvas");surface.width=w;surface.height=h;
- fn(surface.getContext("2d"));texture(name,i,surface);
-}
 // LifeHash rows run along x on the cloth-bound journal.
 bindTexture(4);
 gl.texImage2D(gl.TEXTURE_2D,0,gl.RGB,32,32,0,gl.RGB,gl.UNSIGNED_BYTE,new Uint8Array(patch.colors));
@@ -1208,15 +1214,20 @@ gl.generateMipmap(gl.TEXTURE_2D);
 gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,gl.NEAREST);
 gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.NEAREST_MIPMAP_LINEAR);
 gl.uniform1i(uniform("stitch"),4);
-draw("grain",1,256,256,g=>{
- const r=BL.math.mulberry32(23),data=g.createImageData(256,256);
- for(let i=0;i<data.data.length;i+=4){data.data[i]=r()*255;data.data[i+3]=255;}
- g.putImageData(data,0,0);
-});
+// Both material noise and stars sample only red.
+{
+ const r=BL.math.mulberry32(23),data=new Uint8Array(256*256);
+ for(let i=0;i<data.length;i++)data[i]=Math.round(r()*255);
+ bindTexture(1);
+ gl.texImage2D(gl.TEXTURE_2D,0,gl.R8,256,256,0,gl.RED,gl.UNSIGNED_BYTE,data);
+ gl.generateMipmap(gl.TEXTURE_2D);
+ gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR_MIPMAP_LINEAR);
+ gl.uniform1i(uniform("grain"),1);
+}
 texture("note",2,patio);
 gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_S,gl.CLAMP_TO_EDGE);
 gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE);
-const matrix=M.create(),reduced=matchMedia("(prefers-reduced-motion: reduce)");
+const reduced=matchMedia("(prefers-reduced-motion: reduce)");
 // Approaching the door loads the room, but only crossing it prepares code.
 const cursor=uniform("cursor"),build=uniform("build");
 let desktop=null,displayRevision=0;
@@ -1290,28 +1301,27 @@ function animateTail(now){
 function render(roomMatrix,eye,brightness,eyeViewProj,worldEye,terminal,slide){
  gl.useProgram(prog);
  gl.bindVertexArray(vao);
- if(terminal && !textures[3]){
-   texture("display",3,terminal.atlas);
-   displayRevision=terminal.revision;
+ // Skip unseen pages. Through an open door show the last paused frame.
+ const display=collectRanges(roomMatrix,eye,terminal,slide)&&desktop;
+ if(display && !textures[3]){
+   texture("display",3,display.atlas);
+   displayRevision=display.revision;
  }
- // Through an open door the display is just the last static frame.
  for(let i=4;i>=0;i--){
    if(!textures[i])continue;
    gl.activeTexture(gl.TEXTURE0+i);
    gl.bindTexture(gl.TEXTURE_2D,textures[i]);
-   if(i===3 && terminal && displayRevision!==terminal.revision){
-     gl.texSubImage2D(gl.TEXTURE_2D,0,0,0,gl.RGBA,gl.UNSIGNED_BYTE,terminal.atlas);
+   if(i===3 && display && displayRevision!==display.revision){
+     gl.texSubImage2D(gl.TEXTURE_2D,0,0,0,gl.RGBA,gl.UNSIGNED_BYTE,display.atlas);
      gl.generateMipmap(gl.TEXTURE_2D);
-     displayRevision=terminal.revision;
+     displayRevision=display.revision;
    }
  }
- matrix.set(roomMatrix);
  applyView(program,eyeViewProj,worldEye);
  gl.uniform3f(cam,eye.x,eye.y,eye.z);
- collectRanges(eye,terminal,slide);
  const ms=performance.now();
  const now=ms*.001,time=reduced.matches?0:now;
- if(terminal)gl.uniform4fv(cursor,terminal.cursor);
+ if(display)gl.uniform4fv(cursor,display.cursor);
  gl.uniform3f(build,terminal?terminal.area:0,terminal&&!reduced.matches?terminal.progress:-1,slide);
  gl.uniform1f(day,brightness);gl.uniform1f(clock,time);
  gl.uniform1f(flick,1+.043*Math.sin(time*3.7)+.028*Math.cos(time*7.03));
