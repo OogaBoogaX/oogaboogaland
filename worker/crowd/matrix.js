@@ -67,15 +67,21 @@ export function mediaAuthority(state, request, claim, now) {
 
 // A complete, unchanged matrix means every permitted source is in the same
 // renewal. Charge all assigned slots in one controller operation or none at all.
+// The broker names its round. The same round again is checked like a verification
+// and charges nothing, whichever of its two sends arrived first.
 export function renewMatrix(state, request, now) {
   if (!state.media?.continuous || !Array.isArray(request.keys) || request.keys.length !== state.plan.players ||
       state.slots.some(s => !s)) return null;
   const slots = state.slots.map(s => ({ ...s, audio: { ...s.audio }, mediaCost: s.mediaCost && { ...s.mediaCost } }));
   const next = { ...state, slots };
+  const claim = !request.verify && (!request.round || request.round !== state.mediaRound);
   for (let i = 0; i < state.plan.players; i++) {
     const key = request.keys[i];
-    if (key?.slot !== i || !mediaAuthority(next, { ...key, sources: [] }, !request.verify, now)) return null;
+    if (key?.slot !== i || !mediaAuthority(next, { ...key, sources: [] }, claim, now)) return null;
   }
-  if (!request.verify) state.slots = slots;
+  if (claim) {
+    state.slots = slots;
+    state.mediaRound = request.round;
+  }
   return true;
 }

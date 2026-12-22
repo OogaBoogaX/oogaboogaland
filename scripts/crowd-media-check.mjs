@@ -56,7 +56,7 @@ globalThis.Response = class extends Reply {
     this.webSocket = opts.webSocket;
   }
 };
-let now = 100000, opens = 0, stopped = 0;
+let now = 100000, opens = 0, stopped = 0, taken = 0;
 Date.now = () => now;
 const sessions = new Map();
 globalThis.fetch = async (url, init) => {
@@ -98,8 +98,8 @@ const room = {
   },
   async renew(q, measure) {
     if (!await controller.redeemFixtures(q)) return false;
-    return measure ? { ok: true, redeemMs: 0, saveMs: 0, alarmMs: 0,
-      entered: now, left: now, since: plan.opens, alarms: 0 } : true;
+    return measure ? { ok: true, redeemMs: 0, saveMs: 0, alarmMs: 0, redeemCopies: 0,
+      entered: now, left: now, since: plan.opens, alarms: 0, confirm: 0, confirming: 0 } : true;
   }
 };
 class SocketPairEnd extends EventTarget { accept() {} close() {} }
@@ -131,8 +131,11 @@ async function peer(lease, budget, slot, options) {
       key = fresh;
       return true;
     },
-    sample: list => ({ expected: list.length, matching: list.length, received: slot ? 1 : 0, mutedOrAbsent: 0,
-      missing: 0, wrong: 0, unexpected: 0 }),
+    sample(list) {
+      if (!slot) taken++;
+      return { expected: list.length, matching: list.length, received: slot ? 1 : 0, mutedOrAbsent: 0,
+        missing: 0, wrong: 0, unexpected: 0 };
+    },
     rtpBytes: () => slot ? 100 : 0, speak: () => true, close() { stopped++; }
   };
 }
@@ -144,23 +147,39 @@ try {
     browserAgent(response.webSocket, peer);
   }
   const start = { media, speech: true, micros: 1, want: { bytes: 6000, frames: 500, micros: 1000 } };
-  assert.equal((await host.step(run, "begin", start))?.result, true);
-  assert.equal((await host.step(run, "rotate")).result, 1);
+  assert.equal((await host.step(run, "begin", start, 1))?.result, true);
+  // The operator may send a numbered step twice. The next speaker is chosen once.
+  const rotations = await Promise.all([host.step(run, "rotate", undefined, 2), host.step(run, "rotate", undefined, 2)]);
+  assert.deepEqual(rotations.map(r => r.result), [1, 1]);
   now += 6000;
   assert.ok(await observe());
-  const renewal = await host.step(run, "renew", { lagMs: 0 });
+  assert.equal(host.step(run, "sample", undefined, 4), null);
+  const renewal = await host.step(run, "renew", { lagMs: 0 }, 3);
   assert.equal(renewal?.result, true);
   assert.deepEqual(renewal.timing, { machines: Array.from({ length: plan.machines }, () => ({
     prepareMs: 0, reserveMs: 0, issueMs: 0, roomMs: 0, redeemMs: 0, saveMs: 0, alarmMs: 0, mediaMs: 0,
-    longest: { sent: now, entered: now, left: now, received: now, since: plan.opens, alarms: 0, stall: 0 }
+    longest: { sent: now, entered: now, left: now, received: now, since: plan.opens, alarms: 0,
+      confirm: 0, confirming: 0, stall: 0 }
   })), beforeCommitMs: 0, authorizeMs: 0, registryMs: 0, verifyMs: 0, replyMs: 0, alarmMs: 0 });
-  const sample = (await host.step(run, "sample")).result;
+  assert.deepEqual(await host.step(run, "rotate", undefined, 2), { ordinal: 2, stale: true });
+  // Hold the first inventory read. A second one answers after one second, and the sample says so.
+  const counts = registry.counts.bind(registry);
+  let reads = 0;
+  registry.counts = name => {
+    if (++reads > 1) return counts(name);
+    now += 1000;
+    return new Promise(() => {});
+  };
+  const sampled = await host.step(run, "sample", undefined, 4), { result: sample } = sampled;
+  assert.deepEqual([reads, sampled.timing], [2, { countCopies: 1 }]);
+  assert.equal(await host.step(run, "sample", undefined, 4), sampled);
+  assert.deepEqual([reads, taken], [2, 1]);
   assert.equal(sample.matching, 199);
   assert.equal(sample.rtpBytes, 19900);
   assert.equal(sample.sessions, 200);
   assert.equal(sample.tracks, 200);
   assert.equal(opens, 200);
-  assert.equal(await host.step(run, "drain", { lagMs: 0 }), true);
+  assert.equal(await host.step(run, "drain", { lagMs: 0 }, 5), true);
   assert.equal(stopped, 200);
   assert.equal(host.status(run), null);
   assert.equal(await host.confirm(run, { run, at: now - 1, fenced: true, machines: 0 }), false);
@@ -169,7 +188,7 @@ try {
   sessions.clear();
   for (let i = 0; i < 5; i++) await registry.alarm();
   assert.equal(registry.status(run).sessions, 0);
-  console.log(JSON.stringify({ source: "offline", opens, stopped, matching: sample.matching, renewed: true }));
+  console.log(JSON.stringify({ source: "offline", opens, stopped, matching: sample.matching, renewed: true, repeated: true }));
 } finally {
   await host.fence(run);
   db.close();

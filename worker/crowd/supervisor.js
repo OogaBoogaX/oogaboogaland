@@ -3,6 +3,8 @@
 // browser can neither operate the campaign nor certify machine shutdown.
 import { DurableObject, WorkerEntrypoint } from "cloudflare:workers";
 import { CROWD_ORIGIN } from "../src/crowd-fixtures.js";
+import { copyOnce } from "./copy.js";
+import { orderedSteps } from "./steps.js";
 import { fixtureDriver } from "./driver.js";
 import { mediaProvider } from "./registry.js";
 import { mediaBroker } from "./broker.js";
@@ -26,7 +28,9 @@ export default {
 export class BrowserSupervisor extends DurableObject {
   #links = new Map();
   #drivers = [];
+  // Timings of the last renewal round, and how many calls went out twice so far.
   #commit = {};
+  #steps = orderedSteps((action, config) => this.#perform(action, config));
   #session;
   #config;
   #busy = false;
@@ -76,7 +80,8 @@ export class BrowserSupervisor extends DurableObject {
         !Number.isSafeInteger(config.micros) || config.micros <= 0) return false;
     const provider = mediaProvider(this.env);
     const broker = mediaBroker({ environment: "crowd-staging", origin: CROWD_ORIGIN,
-      run: this.#run, controller, provider, players: plan.players, commit: this.#commit });
+      run: this.#run, controller, controllers: this.env.CROWD_CONTROLLER, provider, players: plan.players,
+      commit: this.#commit });
     if (!broker) return false;
     this.#config = { plan, want: config.want };
     this.#session = voiceRun({ ...plan, scenario: media.scenario, environment: "crowd-staging",
@@ -93,8 +98,13 @@ export class BrowserSupervisor extends DurableObject {
       { ...mediaPlan(media, slot), speech: config.speech }, broker, this.#links.get(slot)));
   }
 
-  async step(run, action, config) {
-    if (this.#sealed || this.#busy || run !== this.#run) return null;
+  step(run, action, config, ordinal) {
+    return run === this.#run ? this.#steps(ordinal, action, config) : null;
+  }
+
+  async #perform(action, config) {
+    if (this.#sealed || this.#busy) return null;
+    const run = this.#run;
     this.#busy = true;
     try {
       let result, machines, started;
@@ -104,7 +114,10 @@ export class BrowserSupervisor extends DurableObject {
       else if (action === "quiet") result = await this.#session.change(true);
       else if (action === "sample") {
         const sample = await this.#session.sample();
-        const inventory = await this.env.CROWD_REGISTRY.getByName(run).counts(run);
+        const inventory = await copyOnce(() => this.env.CROWD_REGISTRY.getByName(run).counts(run), this.#until(), () => {
+          if (this.#sealed) throw new Error();
+          this.#commit.countCopies = (this.#commit.countCopies || 0) + 1;
+        });
         if (!inventory || inventory.unknown) throw new Error();
         result = { ...sample, ...inventory };
       }
@@ -131,18 +144,20 @@ export class BrowserSupervisor extends DurableObject {
         result = replies.every(Boolean);
       } else return null;
       if (result === false || result == null || this.#sealed) throw new Error();
-      const until = Math.min(...this.#drivers.map(d => d.window().until));
+      const until = this.#until();
       if (until <= Date.now()) throw new Error();
       const advanced = machines && Date.now();
       await this.ctx.storage.setAlarm(until);
       // The shared commit is inside each machine's media round. Compare
       // readings from this supervisor only, never clocks across services.
       if (machines) {
-        const { start, verified, authorizeMs, registryMs, verifyMs } = this.#commit;
+        const { start, verified, ...round } = this.#commit;
         return { result, until, timing: { machines, beforeCommitMs: start - started,
-          authorizeMs, registryMs, verifyMs, replyMs: advanced - verified, alarmMs: Date.now() - advanced } };
+          ...round, replyMs: advanced - verified, alarmMs: Date.now() - advanced } };
       }
-      return { result, until };
+      // No renewal follows the last sample, so it reports its own copies.
+      const { countCopies } = this.#commit;
+      return action === "sample" && countCopies ? { result, until, timing: { countCopies } } : { result, until };
     } catch {
       const failure = action === "sample" && this.#session?.sampleFailure;
       await this.fence(run);
@@ -150,6 +165,7 @@ export class BrowserSupervisor extends DurableObject {
     } finally { this.#busy = false; }
   }
 
+  #until() { return Math.min(...this.#drivers.map(d => d.window().until)); }
   alarm() { return this.fence(this.#run); }
   async fence(run) {
     if (run !== this.#run) return null;
@@ -187,7 +203,7 @@ export class BrowserInventory extends WorkerEntrypoint {
   status(run) { return supervisor(this.env).status(run); }
 }
 export class BrowserControl extends WorkerEntrypoint {
-  step(run, action, config) { return supervisor(this.env).step(run, action, config); }
+  step(run, action, config, ordinal) { return supervisor(this.env).step(run, action, config, ordinal); }
 }
 export class BrowserReadback extends WorkerEntrypoint {
   confirm(run, row) { return supervisor(this.env).confirm(run, row); }

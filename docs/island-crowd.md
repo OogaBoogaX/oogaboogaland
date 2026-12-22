@@ -466,7 +466,7 @@ peers. A live campaign still needs a dedicated app and verified browser host.
 Run `node scripts/crowd-media-check.mjs` locally from the combined checkout
 before considering activation. It drives an announcement through the controller,
 slot links, supervisor and SQLite registry using mock browser and provider
-responses. It verifies renewed slots, aggregate observations, planned drain,
+responses. It verifies renewed slots, repeated steps, aggregate observations, planned drain,
 late machine readback rejection and final inventory. It sends no packets.
 
 1. Use a new run and disposable SFU app. Supply the immutable controller
@@ -485,14 +485,18 @@ late machine readback rejection and final inventory. It sends no packets.
    arbitrary caller headers. Run `browserAgent(ws)` from `browser-wire.js`
    on each isolated, activated page. Attach all 200 within 60 seconds.
 3. Bind the named `BrowserControl` entrypoint to the operator only. Call
-   `step(run, "begin", {media, speech: true, micros, want})` once. Use the
+   `step(run, "begin", {media, speech: true, micros, want}, 1)` once. Use the
    grant's media object, positive per-frame micros and one complete machine
    reservation per slice. This opens isolated Room sockets and waits for a
    common publisher barrier before subscribing. Session negotiation caps
    active allocations at 96. The initial slice keeps its hard deadline.
    If network setup cannot fit, report a failed workload and stop.
-4. Serialize control steps. The reply gives `result` and the earliest
-   `until` in epoch milliseconds. Call `step(run, "renew", {lagMs})` with
+4. Serialize control steps and number them from one, without a gap. The
+   last argument is that number. Sending the latest number again joins its
+   step or returns its answer, so no speaker, sample or renewal happens
+   twice. A lower number returns `{ordinal, stale: true}` and does nothing.
+   Any other number returns null. The reply gives `result` and the earliest
+   `until` in epoch milliseconds. Call `step(run, "renew", {lagMs}, n)` with
    measured scheduling lag at least four seconds before that deadline.
    Call `rotate` every three seconds, `quiet` for silence and `sample` for
    aggregate verification. Sample after onset so that every expected track
@@ -502,7 +506,16 @@ late machine readback rejection and final inventory. It sends no packets.
    endpoint totals separately. Missing observations, refusal, wrong tones,
    lost slots or a late step require immediate stop. A failed step returns
    null. No result certifies intelligibility.
-5. For a planned stop call `step(run, "drain", {lagMs})` instead of the
+   A renewal is one round over all calls: the controller charges it, the
+   registry replaces every session's lease and the controller verifies it.
+   A leg unanswered after one second goes out once more on a fresh stub,
+   inside the leases it replaces. The round's id lets the controller charge
+   once, and the registry's repeat waits for the replacement already made.
+   A sample's inventory read may be repeated the same way. The renewal's
+   `timing` counts these as `claimCopies`, `registryCopies`, `verifyCopies`
+   and `countCopies` since the start, when positive. A sample reports its
+   own `countCopies`.
+5. For a planned stop call `step(run, "drain", {lagMs}, n)` instead of the
    next renewal. Require true. In an emergency issue controller `stop`
    and invoke `BrowserInventory.fence(run)`. The alarm path also fences
    disconnected or restarted supervisors. Independently terminate every
@@ -704,12 +717,12 @@ the last totals, sample count, longest interval and drain cause. A truncated wor
 is not evidence of a successful capacity run.
 
 Each accepted observation also updates the independent guard before the controller
-confirms it. If the write reply is pending after one second, the controller may check
-the same guard once through a fresh stub. Only a live receipt matching run, timestamp,
-spent and tail exactly can confirm the reading. The check never submits another
-observation or extends the original three-second limit. The monitor counts these
-checks and confirmations as `receiptChecks` and `confirmedByRead` when nonzero.
-It records the duration of the last successful lookup in `lastReceiptReadMs`.
+confirms it. If that write is unanswered after one second, the controller sends the
+same reading once more through a fresh stub, inside the original three-second limit.
+The guard answers an exact repeat of its latest reading as it did the first time and
+stores nothing. It refuses an older reading or a changed amount. The first answer
+decides, a refusal included. The monitor counts these second sends as `costCopies`
+when nonzero.
 A private operations consumer can read `alerts(run)` from the guard stub
 even after grant removal or campaign loss. It reports the peak observed spend plus
 unbilled reserve, whether that peak exceeded the forecast or reached the $25 review

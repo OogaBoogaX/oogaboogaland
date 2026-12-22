@@ -89,6 +89,46 @@ test("contract: isolated SFU ownership survives wake, atomically renews the enti
   assert.equal(await p.arm({ ...key(0), until: 31000 }), false);
 });
 
+test("regression: a copied registry renewal joins the swap its first send made and keeps the deadlines that swap replaced", async t => {
+  const h = local(t), p = h.provider;
+  await p.arm(key(0));
+  const { sessionId: id } = await p.client.newSession(key(0));
+  const change = (serial, until, next = 26000) => [{ id, previous: { ...key(0), serial, until }, next: { ...key(0), serial: serial + 1, until: next } }];
+  const settle = () => new Promise(resolve => setImmediate(resolve));
+  // The swap is stored and its alarm is not confirmed yet. Neither send may be answered before it is.
+  const { setAlarm } = h.ctx.storage;
+  let confirm, alarms = 0;
+  h.ctx.storage.setAlarm = at => { alarms++; return new Promise(resolve => { confirm = () => resolve(setAlarm(at)); }); };
+  h.advance(6000);
+  const replies = [], send = (...args) => p.renew(run, ...args).then(ok => replies.push(ok));
+  const first = change(1, 20000);
+  send(first, "one");
+  await settle();
+  send(structuredClone(first), "one");
+  await settle();
+  assert.deepEqual([replies, alarms], [[], 1]);
+  confirm();
+  await settle();
+  assert.deepEqual([replies, h.alarm()], [[true, true], 26000]);
+  // The same round cannot carry other changes, and another round cannot repeat this one's.
+  for (const bad of [change(1, 20001), change(1, 20000, 25999), change(2, 26000, 26001), [...first, ...first], []]) assert.equal(await p.renew(run, bad, "one"), false);
+  assert.equal(await p.renew("c".repeat(32), first, "one"), false);
+  assert.equal(await p.renew(run, first, "two"), false);
+  // The old deadline still binds the repeat, though the renewed session lives on.
+  h.advance(3999);
+  assert.equal(await p.renew(run, first, "one"), true);
+  h.advance(1);
+  assert.equal(await p.renew(run, first, "one"), false);
+  h.ctx.storage.setAlarm = setAlarm;
+  const second = change(2, 26000, 30000);
+  assert.equal(await p.renew(run, second, "two"), true);
+  // A late first send of an older round, and a repeat to a registry that restarted, change nothing.
+  assert.equal(await p.renew(run, first, "one"), false);
+  h.wake();
+  assert.equal(await p.renew(run, second, "two"), false);
+  assert.equal(await p.register({ ...key(0), serial: 3, until: 30000 }, id), true);
+});
+
 test("regression: after eight retries only a terminal provider GET retires an exhausted fenced handle", async t => {
   const h = local(t), p = h.provider;
   for (let i = 0; i < 2; i++) {

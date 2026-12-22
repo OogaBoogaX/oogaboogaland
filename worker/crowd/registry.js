@@ -23,6 +23,7 @@ export class CrowdMediaRegistry extends DurableObject {
   #client;
   #run;
   #sql;
+  #renewal;
   constructor(ctx, env) {
     super(ctx, env);
     if (env.ENVIRONMENT !== "crowd-staging" || env.SITE_ORIGIN !== CROWD_ORIGIN ||
@@ -91,26 +92,39 @@ export class CrowdMediaRegistry extends DurableObject {
     return same(k, row) && row.id === id;
   }
 
-  async renew(run, changes) {
+  // The broker may send one round twice. The repeat must carry the same changes. It waits for the same
+  // alarm and is held to the deadlines that swap replaced, never to newer ones.
+  async renew(run, changes, round) {
+    let swap = this.#renewal;
+    if (!round || swap?.round !== round) {
+      const rows = this.#swap(run, changes);
+      if (!rows) return false;
+      swap = this.#renewal = { round, changes, rows, armed: this.#schedule() };
+    } else if (run !== this.#run || JSON.stringify(changes) !== JSON.stringify(swap.changes)) return false;
+    await swap.armed;
+    return !this.#closed() && swap.rows.every(r => r.deadline > Date.now());
+  }
+
+  // Every live session at once or none. Returns the rows as they were.
+  #swap(run, changes) {
     if (run !== this.#run || this.#closed() || !Array.isArray(changes) || !changes.length || changes.length > 1600)
-      return false;
+      return null;
     const rows = this.#sql("SELECT * FROM peer WHERE state!='closing'").toArray();
-    if (rows.length !== changes.length) return false;
+    if (rows.length !== changes.length) return null;
     const left = new Map(rows.map(row => [row.id, row]));
     for (const change of changes) {
       const row = left.get(change?.id), next = change?.next;
       if (!row || row.state !== "live" || change.previous?.run !== run || !same(change.previous, row) ||
           !valid(next, run, Date.now()) || next.slot !== row.slot || next.machine !== row.machine ||
-          next.batch !== row.batch || next.serial <= row.serial || next.until <= row.deadline) return false;
+          next.batch !== row.batch || next.serial <= row.serial || next.until <= row.deadline) return null;
       left.delete(change.id);
     }
-    if (rows.some(r => r.deadline <= Date.now())) return false;
+    if (rows.some(r => r.deadline <= Date.now())) return null;
     this.ctx.storage.transactionSync(() => {
       for (const { id, next } of changes)
         this.#sql("UPDATE peer SET serial=?,deadline=? WHERE id=?", next.serial, next.until, id);
     });
-    await this.#schedule();
-    return !this.#closed() && rows.every(r => r.deadline > Date.now());
+    return rows;
   }
 
   async retire(k) {
@@ -245,7 +259,7 @@ export function mediaProvider(env) {
       !/^[0-9a-f]{32}$/.test(run) || !env.CROWD_REGISTRY?.getByName) return null;
   const get = () => env.CROWD_REGISTRY.getByName(run);
   return { run, environment: env.ENVIRONMENT, arm: k => get().arm(k), register: (k, id) => get().register(k, id),
-    retire: k => get().retire(k), renew: (name, changes) => get().renew(name, changes),
+    retire: k => get().retire(k), renew: (name, changes, round) => get().renew(name, changes, round),
     fence: name => get().fence(name), status: name => get().status(name),
     client: {
       newSession: k => get().allocate(k),

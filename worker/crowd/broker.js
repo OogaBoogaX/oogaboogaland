@@ -2,6 +2,7 @@
 // capability, never the controller, SFU client, run fence or provider IDs.
 import { CROWD_ORIGIN } from "../src/crowd-fixtures.js";
 import { sessionGone } from "../src/sfu.js";
+import { copyOnce } from "./copy.js";
 import { BATCH } from "./matrix.js";
 
 const id = v => typeof v === "string" && /^[a-zA-Z0-9_-]{1,128}$/.test(v);
@@ -12,7 +13,8 @@ const same = (a, b) => ["run", "slot", "machine", "serial", "until"].every(k => 
 // One supervised process per run. The independently fenced provider must
 // own a dedicated app, arm expiry before allocation and inventory even lost
 // replies. An in-memory session count alone can never certify deletion.
-export function mediaBroker({ environment, origin, run, controller, provider, players = 200, commit }) {
+export function mediaBroker({ environment, origin, run, controller, controllers = { getByName: () => controller },
+  provider, players = 200, commit }) {
   if (!Number.isInteger(players) || players < 2 || players > 200 || environment !== "crowd-staging" || origin !== CROWD_ORIGIN || typeof run !== "string" ||
       !/^[a-f0-9]{32}$/.test(run) || provider?.environment !== environment || provider.run !== run ||
       !["arm", "register", "fence", "status"].every(k => typeof provider[k] === "function") ||
@@ -133,10 +135,19 @@ export function mediaBroker({ environment, origin, run, controller, provider, pl
   async function commitRound(current) {
     const rows = current.rows, keys = rows.map(r => r.next);
     const valid = () => round === current && rows.every(r => live(r.m));
+    // Send a leg unanswered after one second once more, on a fresh stub and inside the leases it replaces.
+    // The id tells its receiver this round's repeat from another round.
+    const id = crypto.randomUUID(), until = Math.min(...rows.map(r => r.m.key.until));
+    const leg = (kind, send) => copyOnce(send, until, () => {
+      if (!valid()) throw new Error();
+      if (commit) commit[kind] = (commit[kind] || 0) + 1;
+    });
+    const control = (kind, request) => leg(kind, copy =>
+      (copy ? controllers.getByName("campaign") : controller).renewMedia({ run, keys, ...request }));
     pending++;
     try {
       const start = commit && Date.now();
-      if (await controller.renewMedia({ run, keys }) !== true || !valid()) throw new Error();
+      if (await control("claimCopies", { round: id }) !== true || !valid()) throw new Error();
       const changes = [], sessions = [];
       for (const { m, next } of rows) for (const s of m.sessions) {
         const until = Math.min(next.until, ...s.sources.map(p => keys[p.key.slot].until));
@@ -145,9 +156,9 @@ export function mediaBroker({ environment, origin, run, controller, provider, pl
         sessions.push(s);
       }
       const authorized = commit && Date.now();
-      if (await provider.renew(run, changes) !== true || !valid()) throw new Error();
+      if (await leg("registryCopies", () => provider.renew(run, changes, id)) !== true || !valid()) throw new Error();
       const registered = commit && Date.now();
-      if (await controller.renewMedia({ run, keys, verify: true }) !== true || !valid()) throw new Error();
+      if (await control("verifyCopies", { verify: true }) !== true || !valid()) throw new Error();
       if (commit) {
         const verified = Date.now();
         Object.assign(commit, { start, verified, authorizeMs: authorized - start,

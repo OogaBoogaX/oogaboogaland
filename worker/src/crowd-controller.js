@@ -149,12 +149,15 @@ export class CrowdGuard extends DurableObject {
     });
   }
 
+  // The controller may offer one reading twice. Its repeat gets the same
+  // answer and changes nothing, whichever of the two arrived first.
   cost(run, at, spent, tail) {
     return this.ctx.blockConcurrencyWhile(async () => {
       const storage = this.ctx.storage, s = await storage.get(WATCH), now = await costClock(at);
       if (!isolated(this.env) || this.ctx.id.name !== WATCH || !s || s.run !== run || s.attempts ||
-          now >= s.until || !Number.isSafeInteger(at) || at > now || at <= s.lastCostMs ||
+          now >= s.until || !Number.isSafeInteger(at) || at > now || at < s.lastCostMs ||
           !Number.isSafeInteger(spent) || spent < 0 || !Number.isSafeInteger(tail) || tail < 0) return false;
+      if (at === s.lastCostMs) return s.lastSpentMicros === spent && s.lastTailMicros === tail;
       s.lastCostMs = at;
       s.lastCostRecordedMs = now;
       s.lastSpentMicros = spent;
@@ -162,17 +165,6 @@ export class CrowdGuard extends DurableObject {
       s.peakMicros = Math.max(s.peakMicros, Math.min(Number.MAX_SAFE_INTEGER, spent + tail));
       await storage.put(WATCH, s);
       return true;
-    });
-  }
-
-  // A timestamp or the high-water mark alone cannot prove which
-  // reading was stored. This lookup cannot write or rearm the guard.
-  costRecorded(run, at, spent, tail) {
-    return this.ctx.blockConcurrencyWhile(async () => {
-      const s = await this.ctx.storage.get(WATCH);
-      return isolated(this.env) && this.ctx.id.name === WATCH && !!s && s.run === run &&
-        !s.attempts && Date.now() < s.until && s.lastCostMs === at && at > 0 &&
-        s.lastSpentMicros === spent && s.lastTailMicros === tail;
     });
   }
 
@@ -292,29 +284,20 @@ export class CrowdController extends DurableObject {
     return this.#change(run, "result", null);
   }
 
-  // One write, one possible read on a fresh stub, one three-second
-  // deadline. Only a positive read can stand in for a pending reply.
-  // A refusal or exception on the write still ends the observation.
+  // One reading, at most two sends, one three-second deadline. Like the
+  // heartbeat below, offer the exact same write once more on a fresh stub.
+  // The first answer decides. A refusal or exception ends the observation.
   async #recordCost(guard, run, m) {
-    const { at, spentMicros, tailMicros } = m;
-    let timer, sent;
-    const confirmed = Symbol();
+    const reading = [run, m.at, m.spentMicros, m.tailMicros];
+    let timer;
     try {
-      const check = new Promise(resolve => {
-        timer = setTimeout(async () => {
-          sent = Date.now();
-          m.receiptChecks = (m.receiptChecks || 0) + 1;
-          try {
-            const reader = this.env.CROWD_GUARD.getByName(WATCH);
-            if (await reader.costRecorded(run, at, spentMicros, tailMicros) === true) resolve(confirmed);
-          } catch { /* The original reply is still required. */ }
+      const copy = new Promise(resolve => {
+        timer = setTimeout(() => {
+          m.costCopies = (m.costCopies || 0) + 1;
+          resolve(Promise.resolve().then(() => this.env.CROWD_GUARD.getByName(WATCH).cost(...reading)));
         }, 1000);
       });
-      const result = await bounded(() => Promise.race([guard.cost(run, at, spentMicros, tailMicros), check]));
-      if (result !== confirmed) return result === true;
-      m.confirmedByRead = (m.confirmedByRead || 0) + 1;
-      m.lastReceiptReadMs = Date.now() - sent;
-      return true;
+      return await bounded(() => Promise.race([guard.cost(...reading), copy])) === true;
     } finally { clearTimeout(timer); }
   }
 

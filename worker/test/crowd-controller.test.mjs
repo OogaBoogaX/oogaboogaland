@@ -893,63 +893,77 @@ test("contract: duplicate operator calls acknowledge one cost window and arm onc
   assert.equal(h.guardDue(), initial.heartbeatUntil);
 });
 
-test("regression: a committed cost reading can be confirmed while its only write reply is in flight", async t => {
-  const h = host(t);
-  await h.post("start");
-  t.mock.timers.enable({ apis: ["setTimeout"] });
-  const guard = h.env.CROWD_GUARD.getByName("guard"), cost = guard.cost.bind(guard);
-  let writes = 0;
-  guard.cost = async (...args) => {
-    writes++;
-    h.advance(17);
-    await cost(...args);
-    return new Promise(() => {});
-  };
-  h.advance(10);
-  const at = Date.now();
-  const pending = h.observe({ spentMicros: 2, tailMicros: 3 });
-  const tick = async ms => {
-    h.advance(ms);
-    t.mock.timers.tick(ms);
-    await new Promise(resolve => setImmediate(resolve));
-  };
-  await tick(0);
-  await tick(999);
-  assert.equal(h.stored().monitor.samples, 1);
-  await tick(1);
-  await tick(2000);
-  assert.equal(await pending, true);
-  assert.equal(writes, 1);
-  const m = h.stored().monitor;
-  assert.deepEqual([m.samples, m.receiptChecks, m.confirmedByRead, m.lastReceiptReadMs], [2, 1, 1, 0]);
-  h.wake();
-  const receipt = await h.alerts(plan.run);
-  assert.deepEqual([receipt.lastCostMs, receipt.lastCostRecordedMs], [at, at + 17]);
-  const fresh = h.env.CROWD_GUARD.getByName("guard");
-  assert.equal(await fresh.costRecorded(plan.run, at, 2, 3), true);
-  assert.equal(await fresh.costRecorded(plan.run, at, 3, 2), false);
-  assert.equal(await fresh.costRecorded(plan.run, at - 1, 2, 3), false);
-  assert.equal(await fresh.costRecorded("b".repeat(32), at, 2, 3), false);
-  await h.post("stop");
-  assert.equal(await fresh.costRecorded(plan.run, at, 2, 3), false);
+test("regression: a cost reading whose request or reply stalls is recorded once through one identical second write", async t => {
+  // Series 40 lost a heartbeat whose request reached the guard late. A copy that only read the guard could
+  // not have saved a cost reading from the same stall.
+  for (const late of ["request", "reply"]) {
+    const h = host(t);
+    await h.post("start");
+    t.mock.timers.enable({ apis: ["setTimeout"] });
+    const guard = h.env.CROWD_GUARD.getByName("guard"), cost = guard.cost.bind(guard), sends = [];
+    // Calls on one stub keep their order, so the second write needs a stub of its own.
+    let stubs = 0;
+    h.env.CROWD_GUARD = { getByName() { stubs++; return guard; } };
+    const run = async ([, ...args]) => {
+      h.advance(17);
+      return cost(plan.run, ...args);
+    };
+    guard.cost = async (...args) => {
+      sends.push(args);
+      if (sends.length === 2) return run(args);
+      if (late === "reply") await run(args);
+      return new Promise(() => {});
+    };
+    h.advance(10);
+    const at = Date.now(), pending = h.observe({ spentMicros: 2, tailMicros: 3 });
+    const tick = async ms => {
+      h.advance(ms);
+      t.mock.timers.tick(ms);
+      await new Promise(resolve => setImmediate(resolve));
+    };
+    await tick(0);
+    await tick(999);
+    assert.equal(sends.length, 1);
+    await tick(1);
+    assert.equal(await pending, true);
+    assert.deepEqual(sends[1], sends[0]);
+    assert.equal(stubs, 2);
+    const m = h.stored().monitor, saved = structuredClone(h.guardState());
+    assert.deepEqual([m.samples, m.costCopies, saved.lastCostMs, saved.lastSpentMicros, saved.lastTailMicros], [2, 1, at, 2, 3]);
+    // The guard keeps the time of the one write it made. The late request finds it and changes nothing.
+    assert.equal(saved.lastCostRecordedMs, at + (late === "reply" ? 17 : 1017));
+    assert.equal(await run(sends[0]), true);
+    for (const args of [[at, 3, 2], [at, 2, 4], [at - 1, 2, 3]]) assert.equal(await run([, ...args]), false);
+    assert.equal(await cost("b".repeat(32), at, 2, 3), false);
+    assert.deepEqual(h.guardState(), saved);
+    guard.cost = cost;
+    assert.ok(await h.observe({ spentMicros: 4 }));
+    assert.equal(await run(sends[0]), false);
+    assert.equal(h.guardState().lastSpentMicros, 4);
+    await h.post("stop");
+    assert.equal(await run([, h.guardState().lastCostMs, 4, 0]), false);
+    t.mock.timers.reset();
+    t.mock.restoreAll();
+  }
 });
 
-test("rule: a missing write cannot use the prior guard receipt or extend the cost deadline", async t => {
+test("rule: two unanswered cost writes cannot use the prior guard receipt or extend the cost deadline", async t => {
   const h = host(t);
   await h.post("start");
   t.mock.timers.enable({ apis: ["setTimeout"] });
   const guard = h.env.CROWD_GUARD.getByName("guard");
-  guard.cost = () => new Promise(() => {});
+  let sends = 0;
+  guard.cost = () => { sends++; return new Promise(() => {}); };
   h.advance(10);
   const pending = h.observe({});
-  await new Promise(resolve => setImmediate(resolve));
-  t.mock.timers.tick(1000);
-  await new Promise(resolve => setImmediate(resolve));
-  t.mock.timers.tick(2000);
+  for (const ms of [0, 1000, 2000]) {
+    h.advance(ms);
+    t.mock.timers.tick(ms);
+    await new Promise(resolve => setImmediate(resolve));
+  }
   assert.equal(await pending, false);
   assert.equal(h.stored().reason, "emergency");
-  assert.equal(h.stored().monitor.receiptChecks, 1);
-  assert.equal(h.stored().monitor.confirmedByRead, undefined);
+  assert.deepEqual([sends, h.stored().monitor.costCopies], [2, 1]);
   assert.equal(await h.reserve(ask(0)), null);
 });
 
@@ -2049,6 +2063,154 @@ test("contract: the small voice profile authenticates the exact group and refuse
   assert.equal(await renew([...keys.slice(0, 15), keys[0]]), null);
   assert.equal(await renew(keys), true);
   assert.equal(await renew(keys), null);
+});
+
+test("regression: a voice round sent twice is charged once in either order and never against a newer lease", async t => {
+  const h = await voiceHost(t, "phase-b", 2, true, 16), slots = Array.from({ length: 16 }, (_, n) => n);
+  const renew = (lease, round, verify) =>
+    h.controller.renewMedia({ run: plan.run, keys: slots.map(n => h.key(n, lease)), round, verify });
+  const cost = () => h.stored().slots[0].mediaCost;
+  await h.redeem(h.lease, slots);
+  assert.equal(await renew(h.lease, "one"), true);
+  const once = structuredClone(cost());
+  // Whichever send came first, the other finds the round charged. Another round on this lease is refused.
+  h.wake();
+  assert.equal(await renew(h.lease, "one"), true);
+  assert.equal(await renew(h.lease, undefined, true), true);
+  assert.equal(await renew(h.lease, "two"), null);
+  assert.deepEqual(cost(), once);
+  const next = await h.reserve({ ...ask(0), serial: h.lease.serial, used: once, playerMs: 0 });
+  await h.redeem(next, slots);
+  // A first send this late can neither charge the new lease nor make its own round fail.
+  assert.equal(await renew(h.lease, "one"), null);
+  assert.equal(cost(), undefined);
+  assert.equal(await renew(next, "two"), true);
+  assert.equal(await renew(h.lease, "one"), null);
+  assert.equal(await renew(next, "two"), true);
+  assert.deepEqual(cost(), once);
+  // The repeat is still held to its lease.
+  h.advance(next.until - Date.now());
+  assert.equal(await renew(next, "two"), null);
+});
+
+for (const late of ["request", "reply"]) test("regression: a delayed " + late +
+    " at any leg of a voice round keeps every call through one identical second send", async t => {
+  const { fixtureDriver } = await import("../crowd/driver.js");
+  const { mediaBroker } = await import("../crowd/broker.js");
+  const h = await voiceHost(t, "phase-b", 2, true, 16), { controller, lease } = h, { speaking } = fakeMedia(t, h);
+  const slots = Array.from({ length: 16 }, (_, n) => n), sends = [];
+  let stall, release;
+  // Hold the first send of one leg, before or after the work it asks for.
+  const leg = (kind, work) => {
+    sends.push(kind);
+    if (stall !== kind) return work();
+    stall = null;
+    const held = new Promise(resolve => { release = resolve; });
+    return late === "request" ? held.then(work) : Promise.resolve(work()).then(reply => held.then(() => reply));
+  };
+  const renewMedia = controller.renewMedia.bind(controller), requests = [], rounds = [];
+  controller.renewMedia = q => {
+    requests.push(structuredClone(q));
+    return leg(q.verify ? "verify" : "claim", () => renewMedia(q));
+  };
+  h.provider.renew = (run, changes, round) => leg("registry", () => { rounds.push([round, structuredClone(changes)]); return true; });
+  let fresh = 0;
+  const commit = {}, broker = mediaBroker({ ...h.args, commit, controllers: { getByName(name) {
+    assert.equal(name, "campaign");
+    fresh++;
+    return controller;
+  } } });
+  t.after(() => broker.fence(lease.run));
+  const room = {
+    async fetch(req) {
+      const get = k => req.headers.get("x-" + k);
+      assert.ok(await controller.redeemFixtures({ run: get("run"), serial: +get("serial"), machine: +get("machine"),
+        items: [{ slot: +get("slot"), ticket: get("ticket") }] }));
+      return { status: 101, webSocket: { addEventListener() {}, accept() {}, close() {}, send() {} } };
+    },
+    renew: q => controller.redeemFixtures(q)
+  };
+  const driver = fixtureDriver(controller, { getByName: () => room }, lease, 1);
+  t.after(driver.stop);
+  assert.ok(await driver.advance());
+  const calls = await Promise.all(slots.map(n => driver.matrixAudio(n, { ...h.options(n), continuous: true }, broker)));
+  assert.ok((await Promise.all(calls.map(c => c.subscribe(true)))).every(Boolean));
+  assert.ok(calls[0].speak(true));
+  speaking.add(0);
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const tick = async ms => {
+    h.advance(ms);
+    t.mock.timers.tick(ms);
+    for (let i = 0; i < 10; i++) await new Promise(resolve => setImmediate(resolve));
+  };
+  for (const [i, kind] of ["claim", "registry", "verify"].entries()) {
+    sends.length = requests.length = rounds.length = 0;
+    await tick(5000);
+    assert.ok(await h.observe());
+    assert.equal((await h.post("heartbeat")).status, 200);
+    stall = kind;
+    let done;
+    driver.advance(want, 0).then(ok => { done = ok; });
+    await tick(0);
+    await tick(999);
+    assert.deepEqual([done, sends.filter(k => k === kind).length], [undefined, 1]);
+    await tick(1);
+    assert.equal(done, true);
+    assert.deepEqual(sends, ["claim", "registry", "verify"].flatMap(k => k === kind ? [k, k] : [k]));
+    assert.match(requests[0].round, /^[0-9a-f-]{36}$/);
+    assert.ok(rounds.every(([id]) => id === requests[0].round));
+    const charged = structuredClone(h.stored().slots[0].mediaCost);
+    release();
+    await tick(0);
+    // The late first send changes nothing. Both sends were the same, and only this leg went twice.
+    assert.deepEqual(h.stored().slots[0].mediaCost, charged);
+    assert.equal(charged.frames, 36);
+    if (kind !== "registry") {
+      const [a, b] = requests.filter(q => !!q.verify === (kind === "verify"));
+      assert.deepEqual(b, a);
+    } else assert.deepEqual(rounds[1], rounds[0]);
+    assert.equal(commit[kind === "registry" ? "registryMs" : kind === "claim" ? "authorizeMs" : "verifyMs"], 1000);
+    assert.equal(commit[kind + "Copies"], 1);
+    assert.equal(fresh, [1, 1, 2][i]);
+    assert.equal(calls[15].sample([0]).matching, 1);
+  }
+  // Two silent sends of one leg end the calls no later than the leases they would have replaced.
+  await tick(5000);
+  assert.ok(await h.observe());
+  const until = driver.window().until;
+  h.provider.renew = () => new Promise(() => {});
+  const last = driver.advance(want, 0);
+  await tick(0);
+  await tick(1000);
+  await tick(until - Date.now());
+  assert.equal(await last, false);
+  assert.equal(commit.registryCopies, 2);
+  assert.equal(calls[0].speak(true), false);
+});
+
+test("regression: a voice step sent twice runs once, and one overtaken by a later step does nothing", async () => {
+  const { orderedSteps } = await import("../crowd/steps.js");
+  const ran = [];
+  let finish;
+  const step = orderedSteps((action, config) => {
+    ran.push([action, config]);
+    return new Promise(resolve => { finish = resolve; });
+  });
+  for (const bad of [0, 2, 1.5, undefined]) assert.equal(step(bad, "renew"), null);
+  assert.deepEqual(ran, []);
+  const first = step(1, "renew", { lagMs: 4 });
+  assert.equal(step(1, "renew", { lagMs: 4 }), first);
+  // A number stands for one action. Another action under it is refused.
+  assert.equal(step(1, "rotate"), null);
+  finish({ result: true });
+  assert.deepEqual(await first, { result: true });
+  assert.equal(step(1, "renew", { lagMs: 4 }), first);
+  const second = step(2, "rotate");
+  assert.deepEqual(step(1, "renew", { lagMs: 4 }), { ordinal: 1, stale: true });
+  finish({ failure: "missing" });
+  assert.deepEqual(await step(2, "rotate"), { failure: "missing" });
+  assert.equal(await second, await step(2, "rotate"));
+  assert.deepEqual(ran, [["renew", { lagMs: 4 }], ["rotate", undefined]]);
 });
 
 test("contract: ten simulated minutes renew a 200-slot announcement in place until the independent fence refuses", async t => {
