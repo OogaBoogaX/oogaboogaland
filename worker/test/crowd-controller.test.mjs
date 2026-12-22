@@ -1553,6 +1553,17 @@ test("contract: private generator sockets use real Room admission, body claims, 
   assert.deepEqual(snapshot.inbound, { fixtureView: 2, renew: 1, outsideEvents: 1, duelPose: 0, duelDelivery: 0,
     hubFrame: 0, hubProp: 0, reportIslandCpu: 0, inspectWatch: 0, rpc: 7, propsUpdate: 0,
     fixtureCounts: 1, stopFixtures: 1, fetch: 1, alarm: 1, messages: 1, closes: 1, errors: 1 });
+  // Regression: in series 47 home 3 counted both sides of a local duel as
+  // inbound RPCs. Exercise the same methods through the binding and directly.
+  const pose = t.mock.method(CrowdRoom.prototype, "duelPose");
+  entry.duelPose(1, 2, 3);
+  const local = pose.mock.calls[0].this;
+  pose.mock.restore();
+  entry.duelDelivery({ id: 1 }, { id: 2 }, 1, []);
+  local.duelPose(1, 2, 3);
+  local.duelDelivery({ id: 1 }, { id: 2 }, 1, []);
+  const duels = entry.fixtureView(plan.run).inbound;
+  assert.deepEqual([duels.duelPose, duels.duelDelivery, duels.rpc - snapshot.inbound.rpc], [1, 1, 3]);
   // regression: in series 31 a home held a status reply for six seconds and no counter said why. A slow
   // confirmation of its writes shows while it is still pending, then leaves its size and its end. So does
   // a long pause between two messages.

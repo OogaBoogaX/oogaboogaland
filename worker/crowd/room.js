@@ -7,7 +7,9 @@ export { default, CrowdInspector } from "../src/crowd-room.js";
 
 export class CrowdRoom extends DurableObject {
   #room;
-  #events = { rpc: 0, propsUpdate: 0, fixtureCounts: 0, stopFixtures: 0,
+  // Same-home duels call the fixture directly. Count only the two duel
+  // methods that enter through this binding, including rejected requests.
+  #events = { rpc: 0, duelPose: 0, duelDelivery: 0, propsUpdate: 0, fixtureCounts: 0, stopFixtures: 0,
     fetch: 0, alarm: 0, messages: 0, closes: 0, errors: 0 };
   // Kept since the object started, so a read that arrives late still finds them. confirm is the longest
   // wait for storage.sync(): the writes then outstanding, the output gate that holds this object's replies
@@ -101,8 +103,7 @@ export class CrowdRoom extends DurableObject {
   }
   webSocketError(ws, error) { this.#events.errors++; return this.#room.webSocketError(ws, error); }
 
-  // The fixture reports the nine method counters and two callbacks. Count
-  // the remaining three RPCs here, and compare their sum to the entry count.
+  // The fixture reports the other seven method counters and two callbacks.
   #read(now) {
     return { gauges: { ...this.#gauges, confirmPending: this.#confirming && Math.max(0, now - this.#confirming),
       alarmSets: this.#alarm.sets, alarmEarlier: this.#alarm.earlier },
@@ -138,9 +139,14 @@ export class CrowdRoom extends DurableObject {
   }
   renew(batch) { this.#events.rpc++; return this.#room.renew(batch); }
   outsideEvents(events) { this.#events.rpc++; return this.#room.outsideEvents(events); }
-  duelPose(id, actor, generation) { this.#events.rpc++; return this.#room.duelPose(id, actor, generation); }
+  duelPose(id, actor, generation) {
+    this.#events.rpc++;
+    this.#events.duelPose++;
+    return this.#room.duelPose(id, actor, generation);
+  }
   duelDelivery(target, actor, revision, frames) {
     this.#events.rpc++;
+    this.#events.duelDelivery++;
     return this.#room.duelDelivery(target, actor, revision, frames);
   }
   hubFrame(frame) { this.#events.rpc++; return this.#room.hubFrame(frame); }

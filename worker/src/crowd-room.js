@@ -415,19 +415,17 @@ export class CrowdRoom extends Room {
   // Count arrivals before dispatch, including ignored hints and stale frames.
   // Like motion stats these reset on a cold start, which invalidates a hold.
   // Include routine inspections and renewals in the comparison with the
-  // provider's total. A local duel can use the same methods as a remote one.
-  #inbound = { fixtureView: 0, renew: 0, outsideEvents: 0, duelPose: 0, duelDelivery: 0,
+  // provider's total. The binding counts remote duels at its own entry.
+  #inbound = { fixtureView: 0, renew: 0, outsideEvents: 0,
     hubFrame: 0, hubProp: 0, reportIslandCpu: 0, inspectWatch: 0 };
   outsideEvents(events) {
     this.#inbound.outsideEvents++;
     return this.socketHome ? super.outsideEvents(events) : 0;
   }
   duelPose(id, actor, generation) {
-    this.#inbound.duelPose++;
     return this.socketHome ? super.duelPose(id, actor, generation) : null;
   }
   duelDelivery(target, actor, revision, frames) {
-    this.#inbound.duelDelivery++;
     if (this.socketHome) return super.duelDelivery(target, actor, revision, frames);
   }
   hubFrame(frame) {
