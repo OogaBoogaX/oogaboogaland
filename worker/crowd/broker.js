@@ -22,7 +22,7 @@ export function mediaBroker({ environment, origin, run, controller, controllers 
       typeof provider.client.release !== "function" &&
         !["getSession", "closeTracks"].every(k => typeof provider.client[k] === "function") ||
       !["claimMedia", "checkMedia"].every(k => typeof controller?.[k] === "function")) return null;
-  const client = provider.client, members = new Map();
+  const client = provider.client, members = new Map(), ends = new Map();
   let fenced = false, pending = 0;
   const live = m => !fenced && members.get(m.key.slot) === m && Date.now() < m.key.until;
 
@@ -79,29 +79,42 @@ export function mediaBroker({ environment, origin, run, controller, controllers 
   // queue across all publishers and all seven receiver batches.
   const waiting = [];
   let allocating = 0;
-  async function open(m, s, tracks, offer) {
+  async function turn(fn) {
     if (allocating >= 96) {
       if (waiting.length >= 1600) throw new Error();
       await new Promise(resolve => waiting.push(resolve));
     } else allocating++;
-    try { return await negotiate(m, s, tracks, offer); }
+    try { return await fn(); }
     finally {
       if (waiting.length) waiting.shift()();
       else allocating--;
     }
   }
+  async function open(m, s, tracks, offer) {
+    if (s.created && await s.created !== true) throw new Error();
+    return turn(async () => {
+      if (!s.created) await create(m, s);
+      return negotiate(m, s, tracks, offer);
+    });
+  }
 
-  async function negotiate(m, s, tracks, offer) {
+  // The provider session alone. A close during the calls must still reach
+  // a session that arrives late, so check again before leaving it.
+  async function create(m, s) {
     m.sessions.push(s);
     await authorized(m, s);
-    const key = { ...m.key, batch: s.batch, until: Math.min(m.key.until, ...s.sources.map(p => p.key.until)) };
+    const key = { ...m.key, batch: s.batch, until: s.until ?? Math.min(m.key.until, ...s.sources.map(p => p.key.until)) };
     s.arm = key;
     if (await provider.arm(key) !== true) throw new Error();
     await authorized(m, s);
     const result = await client.newSession(key);
     if (!id(result?.sessionId)) throw new Error();
     s.id = result.sessionId;
-    if (await provider.register(key, s.id) !== true) throw new Error();
+    if (await provider.register(key, s.id) !== true || !live(m) || s.closed) throw new Error();
+    return true;
+  }
+
+  async function negotiate(m, s, tracks, offer) {
     await authorized(m, s);
     const reply = await client.newTracks(s.id, offer ?
       { sessionDescription: { type: "offer", sdp: offer }, tracks } : { tracks });
@@ -182,7 +195,8 @@ export function mediaBroker({ environment, origin, run, controller, controllers 
         slot < lease.first || slot >= lease.end || !Number.isSafeInteger(lease.until) ||
         lease.until <= Date.now() || lease.until > Date.now() + 10000) return null;
     const key = { run, machine: lease.machine, serial: lease.serial, until: lease.until, slot };
-    const m = { key, sessions: [], batches: new Map(), ready: false };
+    const m = { key, sessions: [], batches: new Map(), early: new Map(), ready: false };
+    ends.set(slot, lease.until);
     let used = false;
     async function invoke(q, fn, session) {
       if (round || !same(q, key) || !live(m)) return null;
@@ -210,6 +224,17 @@ export function mediaBroker({ environment, origin, run, controller, controllers 
               q.listen.length !== config.listen.length || config.listen.some((n, i) => n !== q.listen[i]) ||
               !["frames", "bytes", "micros"].every(k => q.reserve?.[k] === config.reserve[k])) throw new Error();
           m.config = config;
+          // The small profile's listeners pull as soon as both publishers
+          // are ready. Create their sessions while those still connect. They
+          // have no tracks and end with the first of the leases they need.
+          // The full matrix would queue 1,400 of them ahead of its senders.
+          if (players < 200) for (let batch = 0; batch * BATCH < config.listen.length; batch++) {
+            const leases = config.listen.slice(batch * BATCH, (batch + 1) * BATCH).map(n => ends.get(n));
+            if (leases.includes(undefined)) continue;
+            const s = { batch, sources: [], mids: [], until: Math.min(key.until, ...leases) };
+            m.early.set(batch, s);
+            s.created = invoke(key, () => turn(() => create(m, s)), s);
+          }
           return true;
         });
       },
@@ -231,14 +256,14 @@ export function mediaBroker({ environment, origin, run, controller, controllers 
         });
       },
       pull(q) {
-        const s = { batch: q?.batch, sources: [], mids: [] };
+        const s = m.early.get(q?.batch) ?? { batch: q?.batch, sources: [], mids: [] };
         return invoke(q, async () => {
           const start = s.batch * BATCH;
           if (!m.config || !Number.isInteger(s.batch) || s.batch < 0 || start >= m.config.listen.length ||
               m.batches.has(s.batch)) throw new Error();
           m.batches.set(s.batch, s);
           s.sources = m.config.listen.slice(start, start + BATCH).map(n => members.get(n));
-          if (!s.sources.every(p => p?.ready)) throw new Error();
+          if (!s.sources.every(p => p?.ready) || s.sources.some(p => p.key.until < s.until)) throw new Error();
           const reply = await open(m, s, s.sources.map(p =>
             ({ location: "remote", sessionId: p.sender.id, trackName: "tone" })));
           s.offered = true;

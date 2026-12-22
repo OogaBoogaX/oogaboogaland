@@ -1826,10 +1826,10 @@ test("contract: private generator sockets use real Room admission, body claims, 
 
 // No service, browser, network or credentials. The real controller and
 // broker negotiate through deliberately reordered provider responses.
-async function voiceHost(t, scenario = "all", publishers = 200, continuous = false, players = 200) {
+async function voiceHost(t, scenario = "all", publishers = 200, continuous = false, players = 200, machines = 1) {
   const { mediaBroker } = await import("../crowd/broker.js");
   const { mediaPlan } = await import("../crowd/matrix.js");
-  const config = { ...plan, players, publishers, machines: 1 };
+  const config = { ...plan, players, publishers, machines };
   const media = { scenario, continuous, unit: { frames: 2, bytes: 100, micros: 8 } };
   const h = host(t, config), controller = h.env.CROWD_CONTROLLER.getByName("campaign");
   h.env.CROWD_GRANT = JSON.stringify({ operatorSha256, plan: config, fixtures: true, media });
@@ -2129,6 +2129,89 @@ test("regression: continuous receivers require payload on every inbound track be
   assert.equal(await pending, false);
   assert.equal(calls[0].sample([]), null);
   assert.equal(peers(), 0);
+});
+
+test("regression: a continuous listener's session waits for its publishers, not the other way round", async t => {
+  const h = await voiceHost(t, "phase-b", 2, true, 16, 2), { broker, controller, provider } = h, { client } = provider;
+  const steps = [], ends = [], held = new Map(), swept = [], links = [];
+  await h.redeem(h.lease, [0, 1, 2]);
+  h.advance(400);
+  const second = await h.reserve({ ...ask(1), want });
+  await h.redeem(second, [8, 9, 10, 11, 12]);
+  provider.renew = assert.fail;
+  const lease = n => n < 8 ? h.lease : second, key = n => h.key(n, lease(n));
+  const flush = () => new Promise(resolve => setImmediate(resolve));
+  const { checkMedia } = controller, { arm } = provider, { newSession, newTracks } = client;
+  controller.checkMedia = q => { steps.push([q.slot, "check", q.sources.length]); return checkMedia.call(controller, q); };
+  provider.arm = q => { if (q.batch === 0) ends[q.slot] = q.until; return arm(q); };
+  client.newSession = async q => {
+    steps.push([q.slot, "session"]);
+    if (q.slot > 8 && q.slot < 12) await new Promise(resolve => held.set(q.slot, resolve));
+    return q.slot === 11 ? {} : newSession(q);
+  };
+  client.newTracks = (session, q) => { steps.push(["tracks", session, q.tracks.map(row => row.location)]); return newTracks(session, q); };
+  client.getSession = async session => { swept.push(session); return { tracks: [] }; };
+  const bind = n => { links[n] = broker.bind(lease(n), n); };
+  const begin = n => links[n].begin({ ...key(n), ...h.options(n) }), pull = n => links[n].pull({ ...key(n), batch: 0 });
+  // Its publishers' leases must be known before a listener's session is created.
+  bind(2);
+  assert.equal(await begin(2), true);
+  await flush();
+  assert.deepEqual(steps, []);
+  for (const n of [0, 1, 8, 9, 10, 11]) bind(n);
+  for (const n of [8, 9, 10, 11]) assert.equal(await begin(n), true);
+  await flush();
+  assert.deepEqual(steps.filter(row => row[0] === 8), [[8, "check", 0], [8, "check", 0], [8, "session"]]);
+  assert.equal(steps.some(row => row[0] === "tracks"), false, "no source is named before a publisher is ready");
+  for (const n of [0, 1]) {
+    assert.equal(await begin(n), true);
+    assert.ok(await links[n].publish({ ...key(n), type: "offer", sdp: "v=0", mid: "0" }));
+    assert.equal(await links[n].ready(key(n)), true);
+  }
+  await flush();
+  steps.length = 0;
+  assert.ok(await pull(8));
+  assert.deepEqual(steps, [[8, "check", 2], ["tracks", "private-1", ["remote", "remote"]], [8, "check", 2]]);
+  assert.equal(await links[8].accept({ ...key(8), batch: 0, type: "answer", sdp: "v=0" }), true);
+  assert.ok(await pull(2));
+  // Whenever it was created, a session ends with the first of the leases it needs.
+  assert.ok(second.until > h.lease.until);
+  assert.deepEqual([2, 8, 9, 10, 11].map(n => ends[n]), Array(5).fill(h.lease.until));
+  // A pull ahead of its session joins it.
+  steps.length = 0;
+  const pulled = pull(9), { opened } = h.counts;
+  await flush();
+  assert.deepEqual(steps, []);
+  held.get(9)();
+  assert.ok(await pulled);
+  assert.equal(h.counts.opened, opened + 1);
+  // One that arrives after its listener left is still swept. One that fails closes the listener.
+  links[10].close(key(10));
+  held.get(10)();
+  held.get(11)();
+  await flush();
+  assert.deepEqual(swept, ["private-" + (opened + 2)]);
+  steps.length = 0;
+  assert.equal(await pull(11), null);
+  // One that would outlive a publisher asks for nothing.
+  for (const n of [0, 1]) assert.ok(broker.bind({ ...h.lease, until: h.lease.until + 300 }, n));
+  bind(12);
+  assert.equal(await begin(12), true);
+  await flush();
+  assert.equal(ends[12], h.lease.until + 300);
+  steps.length = 0;
+  assert.equal(await pull(12), null);
+  assert.deepEqual(steps, []);
+});
+
+test("rule: a full-size continuous group creates no listening session ahead of its senders", async t => {
+  const h = await voiceHost(t, "all", 200, true), { broker, key, lease, provider } = h;
+  await h.redeem(lease, [7]);
+  provider.renew = assert.fail;
+  const links = Array.from({ length: 200 }, (_, n) => broker.bind(lease, n));
+  assert.equal(await links[7].begin({ ...key(7), ...h.options(7) }), true);
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(h.counts.opened, 0);
 });
 
 test("contract: the small voice profile authenticates the exact group and refuses partial renewals", async t => {
