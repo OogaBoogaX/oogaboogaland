@@ -858,7 +858,9 @@
     const beamK = updateBeam(dt);
     updateStone(dt);
     updateLife(dt);
-    wreck.update(elapsed);
+    // the wreck is drawn while the sea is: out in it, up the shaft, and from the hall and the arch, not in the Grotto or
+    // the rooms past the arch
+    wreck.update(elapsed, region === "sea" || region === "shaft" || region === "below" && shown === 0);
     liftBeacon.visible = region === "grotto";
     if (liftBeacon.visible && !CALM_WATER.matches) liftBeacon.children[1].position.y = 1.02 + Math.sin(elapsed * 1.8) * 0.16;
     updateBubbles(dt);
