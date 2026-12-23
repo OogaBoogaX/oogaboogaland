@@ -5,14 +5,15 @@
 // down the hatch, between the hold and the decks through the hatch alone, and the camera holds its side round the
 // planks, sails and masts, easing round them rather than jumping.
 //
-// `build(root, camera)` is called from the Deep's enter, so every buffer exists before the first frame;
-// `collide(p, dt)` after the swimmer moves, `place(dt)` after the scene places its camera, `update(t)` once a frame, and
-// `dispose()` from leave.
+// `build(root, camera, { canvas, tuckGuide })` is called from the Deep's enter, so every buffer exists before the first
+// frame; `collide(p, dt)` after the swimmer moves, `place(dt)` after the scene places its camera, `update(t)` once a
+// frame, `tap(x, y)` from the scene's tap (true when it was a find's), and `dispose()` from leave. `tuckGuide(on)` steps
+// the Deep's swimming guide aside while the hunt is on.
 (() => {
   "use strict";
   const BL = window.BL = window.BL || {};
   const M = BL.models, H = BL.heroBody, DM = BL.deepModels, { createNode, addChild, removeChild } = BL.scene;
-  const build = (root, cam) => {
+  const build = (root, cam, { canvas, tuckGuide }) => {
     const hash = (a, b, c) => { let n = Math.imul(a * 997 | 0, 374761393) + Math.imul(b * 991 | 0, 668265263) + Math.imul(c * 983 | 0, 1274126177); n = Math.imul(n ^ (n >>> 13), 1274126177); return ((n ^ (n >>> 16)) >>> 0) / 4294967296; };
     const C = {
       plank: "#8a6a4a", plank2: "#7a5d40", dark: "#5c4632", inner: "#463626", algae: "#4f8f80", algae2: "#62a291", rot: "#5a5a48", deck: "#9a7c5a", deckDk: "#735a40",
@@ -48,8 +49,10 @@
     const beam = (x) => { const t = u(x); return 5 * Math.pow(Math.max(0, Math.sin(Math.PI * (0.2 + 0.8 * t))), 0.5); };
     const deckY = (x) => { const t = u(x); return 2.6 + 0.9 * Math.pow(1 - t, 2) + 0.9 * Math.pow(t, 3); };
     const keelY = (x) => -4.2 + 2 * Math.pow(u(x), 5);
-    const P = (x, t, side) => [x, keelY(x) + (deckY(x) - keelY(x)) * t, side * beam(x) * Math.pow(Math.sin(t * Math.PI / 2), 0.6) * (1 - 0.12 * Math.max(0, (t - 0.7) / 0.3))];
-    const widthAtY = (x, y) => { const t = Math.max(0, Math.min(1, (y - keelY(x)) / (deckY(x) - keelY(x)))); return Math.abs(P(x, t, 1)[2]); };
+    // the half-width at height t up a section, apart from P, so the per-frame tests that ask it build nothing
+    const halfW = (x, t) => beam(x) * Math.pow(Math.sin(t * Math.PI / 2), 0.6) * (1 - 0.12 * Math.max(0, (t - 0.7) / 0.3));
+    const P = (x, t, side) => [x, keelY(x) + (deckY(x) - keelY(x)) * t, side * halfW(x, t)];
+    const widthAtY = (x, y) => halfW(x, Math.max(0, Math.min(1, (y - keelY(x)) / (deckY(x) - keelY(x)))));
     const GUN = 0.2, HOLD = -2.4;
     // the drop hole: one shaft through the main deck and the gun deck, three hull sections long, its ladder to the hold
     const HX = 3, HZ = 0, HW = 1, HD = 1, HS0 = 27, HS1 = 29;
@@ -1147,12 +1150,13 @@
       { id: "skull", c: [SP[0], SP[1] + 0.3, SP[2]], r: 0.55, small: true }
     ];
     const TOUCH = matchMedia("(pointer: coarse)").matches;
-    const hitAt = (clientX, clientY, el) => {
-      const rect = el.getBoundingClientRect(), nx = ((clientX - rect.left) / rect.width) * 2 - 1, ny = 1 - ((clientY - rect.top) / rect.height) * 2;
+    // the find under (x, y) on the canvas, or null
+    const hitAt = (x, y) => {
+      const cw = canvas.clientWidth, ch = canvas.clientHeight, nx = (x / cw) * 2 - 1, ny = 1 - (y / ch) * 2;
       const o = cam.position, tg = cam.target, fw = [tg.x - o.x, tg.y - o.y, tg.z - o.z], fl = Math.hypot(...fw); for (let k = 0; k < 3; k++) fw[k] /= fl;
       const rt = [-fw[2], 0, fw[0]], rl = Math.hypot(...rt); for (let k = 0; k < 3; k++) rt[k] /= rl;
       const up = [rt[1] * fw[2] - rt[2] * fw[1], rt[2] * fw[0] - rt[0] * fw[2], rt[0] * fw[1] - rt[1] * fw[0]];
-      const th = Math.tan(cam.fov / 2), asp = rect.width / rect.height, d = [0, 1, 2].map((k) => fw[k] + rt[k] * nx * th * asp + up[k] * ny * th), dl = Math.hypot(...d);
+      const th = Math.tan(cam.fov / 2), asp = cw / ch, d = [0, 1, 2].map((k) => fw[k] + rt[k] * nx * th * asp + up[k] * ny * th), dl = Math.hypot(...d);
       let best = null, bestT = Infinity;
       for (const s of spheres) {
         const oc = [s.c[0] - o.x, s.c[1] - o.y, s.c[2] - o.z], tca = (oc[0] * d[0] + oc[1] * d[1] + oc[2] * d[2]) / dl;
@@ -1167,57 +1171,51 @@
       }
       return best;
     };
-    const el = (tag, css, text) => { const e = document.createElement(tag); e.style.cssText = css; if (text) e.textContent = text; return e; };
-    // The island's own look: its monospace face on a wooden plank with a nail shadow, gold lettering, as its toasts and hints are
-    const FONT = "font-family:var(--mono,ui-monospace,Menlo,Consolas,monospace);letter-spacing:0.04em;";
-    const PLANK = "background:linear-gradient(var(--plank,#7a5435),var(--wood,#5e3f26));border:2px solid var(--wood-edge,#3b2615);border-radius:6px;box-shadow:0 3px 0 var(--nail,#24170c),0 8px 22px rgba(0,0,0,0.35);text-shadow:0 1px 0 rgba(0,0,0,0.5);";
-    const ui = el("div", FONT + "position:fixed;top:max(12px,env(safe-area-inset-top));left:max(12px,env(safe-area-inset-left));max-width:min(420px,calc(100vw - 130px));max-height:calc(100vh - 150px);overflow:hidden;z-index:60;pointer-events:none;color:var(--paper,#f3efe4);padding:10px 14px 11px;opacity:0;visibility:hidden;transition:opacity 0.6s,visibility 0.6s;" + PLANK);
-    ui.append(el("div", "font-size:clamp(15px,4.2vw,20px);font-weight:700;letter-spacing:0.06em;line-height:1.2;color:#ffd27a;", "The Boating Accident"),
-      el("div", "font-size:clamp(11px,3.1vw,13px);opacity:0.9;margin-top:3px;", "What sinks here, stays here. Officially."));
-    const progress = el("div", "font-size:11px;opacity:0.78;margin-top:7px;");
-    const caption = el("div", "font-size:clamp(12px,3.4vw,13px);line-height:1.45;margin-top:7px;padding-top:7px;border-top:1px dashed rgba(255,226,170,0.3);display:none;");
+    const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text) e.textContent = text; return e; };
+    // The island's own look (style.css `.deep-wreck`): its monospace face on a wooden plank, gold lettering
+    const ui = el("div", "deep-wreck");
+    ui.append(el("div", "deep-wreck-title", "The Boating Accident"), el("div", "deep-wreck-motto", "What sinks here, stays here. Officially."));
+    const progress = el("div", "deep-wreck-progress"), boxes = el("span");
+    const caption = el("div", "deep-wreck-caption");
+    caption.hidden = true;
     caption.setAttribute("aria-live", "polite");
     ui.append(progress, caption);
-    const end = el("div", FONT + "position:fixed;inset:0;z-index:61;display:none;align-items:center;justify-content:center;background:rgba(2,8,14,0.55);padding:20px;");
-    const endCard = el("div", "max-width:min(360px,100%);color:var(--paper,#f3efe4);padding:20px 20px 18px;text-align:center;" + PLANK);
-    const again = el("button", "margin-top:16px;font:inherit;font-weight:700;font-size:14px;letter-spacing:0.06em;background:#ffd27a;color:#3b2615;border:2px solid var(--wood-edge,#3b2615);border-radius:5px;box-shadow:0 3px 0 var(--nail,#24170c);padding:10px 22px;min-height:44px;min-width:140px;cursor:pointer;touch-action:manipulation;", "Start over");
+    const end = el("div", "deep-wreck-end"), endCard = el("div"), again = el("button", "", "Start over");
+    end.hidden = true;
+    again.type = "button";
     // the case, laid out from the five finds, so the last line lands as the only explanation left
     const CASE = ["A calm, sunny day.", "A lifeboat, still full.", "Lost coins, very found.", "Every wallet drowned, no backup aboard.", "One witness, not talking."];
-    endCard.append(el("div", "font-size:11px;letter-spacing:0.12em;text-transform:uppercase;opacity:0.75;", "Case closed"),
-      el("div", "font-size:clamp(12px,3.3vw,13px);line-height:1.55;opacity:0.85;margin-top:8px;", CASE.join(" ")),
-      el("div", "font-size:clamp(15px,4.3vw,18px);font-weight:700;line-height:1.4;margin-top:10px;color:#ffd27a;", "The dry man on the beach just bought a bigger boat."), again);
+    endCard.append(el("small", "", "Case closed"), el("p", "", CASE.join(" ")), el("p", "", "The dry man on the beach just bought a bigger boat."), again);
     end.append(endCard);
     document.body.append(ui, end);
     const found = new Set();
     let captionTimer = 0;
-    const showProgress = () => { progress.textContent = ""; if (found.size) { progress.append(`Evidence ${found.size} of 5 `, el("span", "font-size:15px;letter-spacing:3px;vertical-align:-1px;color:#ffd27a;", ORDER.map((id) => found.has(id) ? "■" : "□").join(""))); return; } progress.textContent = innerWidth < 480 ? "Tap: wreck, skull, lifeboat, coins, wallet" : "Tap the wreck, the skull, the lifeboat, the coins or the wallet"; };
+    // the hint's wording follows the screen's width, so it is set again when a phone turns
+    const showProgress = () => {
+      if (found.size) { boxes.textContent = ORDER.map((id) => found.has(id) ? "■" : "□").join(""); progress.replaceChildren(`Evidence ${found.size} of 5 `, boxes); return; }
+      progress.textContent = innerWidth < 480 ? "Tap: wreck, skull, lifeboat, coins, wallet" : "Tap the wreck, the skull, the lifeboat, the coins or the wallet";
+    };
     const reveal = (id) => {
       const [name, line] = FINDS[id];
-      caption.textContent = ""; caption.append(el("b", "color:#ffd27a;", name + ". "), document.createTextNode(line)); caption.style.display = "block";
-      clearTimeout(captionTimer); captionTimer = setTimeout(() => { caption.style.display = "none"; }, 7000);
+      caption.replaceChildren(el("b", "", name + ". "), line); caption.hidden = false;
+      clearTimeout(captionTimer); captionTimer = setTimeout(() => { caption.hidden = true; }, 7000);
       if (!found.has(id)) { markers[id].at = clock; markers[id].n.visible = true; }
       found.add(id); showProgress();
-      if (found.size === ORDER.length) { clearTimeout(captionTimer); captionTimer = setTimeout(() => { end.style.display = "flex"; again.focus(); }, 1800); }
+      if (found.size === ORDER.length) { clearTimeout(captionTimer); captionTimer = setTimeout(() => { end.hidden = false; again.focus(); }, 1800); }
     };
-    again.addEventListener("click", () => { for (const id of ORDER) { markers[id].n.visible = false; markers[id].at = -1; } found.clear(); end.style.display = "none"; caption.style.display = "none"; showProgress(); });
+    const signal = new AbortController();
+    again.addEventListener("click", () => { for (const id of ORDER) { markers[id].n.visible = false; markers[id].at = -1; } found.clear(); end.hidden = caption.hidden = true; showProgress(); }, { signal: signal.signal });
+    window.addEventListener("resize", showProgress, { signal: signal.signal });
     showProgress();
-    const press = { id: -1, x: 0, y: 0, at: 0 };
-    const onDown = (e) => { if (e.target.tagName !== "CANVAS" || !e.isPrimary) return; press.id = e.pointerId; press.x = e.clientX; press.y = e.clientY; press.at = performance.now(); };
-    const onUp = (e) => {
-      if (e.pointerId !== press.id) return;
-      press.id = -1;
-      if (!close || Math.hypot(e.clientX - press.x, e.clientY - press.y) > (e.pointerType === "touch" ? 18 : 12) || performance.now() - press.at > 700 || end.style.display === "flex") return;
-      const id = hitAt(e.clientX, e.clientY, e.target.tagName === "CANVAS" ? e.target : document.querySelector("canvas"));
+    // a tap on the scene's canvas, at (x, y) on it, from the scene's own input: a find under it while near the lifeboat
+    // reveals it; anything else is left to the scene
+    const tap = (x, y) => {
+      if (!close || !end.hidden) return false;
+      const id = hitAt(x, y);
       if (id) reveal(id);
+      return !!id;
     };
-    window.addEventListener("pointerdown", onDown, true);
-    window.addEventListener("pointerup", onUp, true);
-    // a touch the browser took over (a pinch, a system swipe) is no tap
-    const onCancel = (e) => { if (e.pointerId === press.id) press.id = -1; };
-    window.addEventListener("pointercancel", onCancel, true);
-    // the hint's wording follows the screen's width, so it changes when a phone turns
-    window.addEventListener("resize", showProgress);
-    const unhook = () => { window.removeEventListener("pointerdown", onDown, true); window.removeEventListener("pointerup", onUp, true); window.removeEventListener("pointercancel", onCancel, true); window.removeEventListener("resize", showProgress); clearTimeout(captionTimer); ui.remove(); end.remove(); };
+    const unhook = () => { signal.abort(); clearTimeout(captionTimer); ui.remove(); end.remove(); };
     // ---- paint on the wreck, in the ship's own frame: the main course's emblem, the patched back sail, the name ----
     const marks = M.geometry();
     // 2D drawing mapped onto a surface: `map(u, v, off)` gives a point `off` out from the surface at (u, v)
@@ -1425,7 +1423,7 @@
           }
           // the chests and heaps in the hold: glided over, never swum into, so they never hide the swimmer
           // (as rounded mounds, wider than the props, so the swimmer is eased up over one rather than popped onto it)
-          if (!upper && !shaft) for (const [px, pz, r, h] of PROPS) { const R2 = (r + 0.9) ** 2, d2 = (LOC.x - px) ** 2 + (LOC.z - pz) ** 2; if (d2 < R2) { const top = HOLD + SB * 0.5 + (h + 0.05) * (1 - d2 / R2); if (LOC.y < top) LOC.y = top; } }
+          if (!upper && !shaft) for (let i = 0; i < PROPS.length; i++) { const q = PROPS[i], px = q[0], pz = q[1], r = q[2], h = q[3], R2 = (r + 0.9) ** 2, d2 = (LOC.x - px) ** 2 + (LOC.z - pz) ** 2; if (d2 < R2) { const top = HOLD + SB * 0.5 + (h + 0.05) * (1 - d2 / R2); if (LOC.y < top) LOC.y = top; } }
           fromShip(p);
         }
       } else if (inHatch(0) && LOC.y > GUN && LOC.y < deckY(LOC.x) + SB + FUNNEL && inHull(SB + FUNNEL)) {
@@ -1473,7 +1471,7 @@
       // the square sails, as the cloth hangs (holes and all): the view stays off them as off a plank
       for (const sl of SAILS) { const a = (LOC.z + sl.half) / (2 * sl.half) * sl.NX, b = (sl.top - LOC.y) / sl.drop * sl.NY; if (a >= 0 && a <= sl.NX && b >= 0 && b <= sl.NY && Math.abs(LOC.x - sl.x0 - sl.bulgeAt(a, b)) < 0.35) return true; }
       for (const m of MASTS) { const r = 0.9 + m.w * 0.35; if ((LOC.x - m.x) ** 2 + LOC.z * LOC.z < r * r && LOC.y > deckY(m.x) - 0.2 && LOC.y < deckY(m.x) + m.h * 0.6) return true; }
-      if (LOC.y < HOLD + 1.2) for (const [px, pz, r, h] of PROPS) if ((LOC.x - px) ** 2 + (LOC.z - pz) ** 2 < r * r && LOC.y < HOLD + h) return true;
+      if (LOC.y < HOLD + 1.2) for (let i = 0; i < PROPS.length; i++) { const q = PROPS[i], r = q[2]; if ((LOC.x - q[0]) ** 2 + (LOC.z - q[1]) ** 2 < r * r && LOC.y < HOLD + q[3]) return true; }
       return false;
     };
     // props stop the view only when what it looks at is clear of them (a swimmer may nose into a heap)
@@ -1497,6 +1495,9 @@
     let camSwing = 0, lift = 0, reach = 1, propsAt = true;
     const AHEAD = { x: 0, y: 0, z: 0 }, LASTT = { x: 0, y: 0, z: 0 };
     let lastAz = 0;
+    // room at a swing from the view as `place` has it this frame (`roomAt`), kept out here so a frame builds no closure
+    const roomAt = { T: null, len: 0, az: 0, el: 0 };
+    const room = (sw) => clearDir(roomAt.T, roomAt.len, roomAt.az + sw, roomAt.el);
     // how far out along a direction from the target the view can stand, as a share of `len`, a step and a half short of
     // the first thing in the way
     const clearDir = (T, len, az, el) => {
@@ -1526,7 +1527,7 @@
       const liftGoal = shaft ? Math.max(0, (over ? 1.25 : 1.45) - el0) : 0;
       lift += Math.max(-LOWER_RATE * dt, Math.min(LIFT_RATE * dt, liftGoal - lift));
       const el = Math.min(1.45, el0 + lift);
-      const room = (sw) => clearDir(T, len, az0 + sw, el);
+      roomAt.T = T; roomAt.len = len; roomAt.az = az0; roomAt.el = el;
       // the camSwing: eased back toward none while that leaves room; held while it has room; else the nearest angle to it
       // that has room, reached at a limited turn rate
       const step = SWING_RATE * dt;
@@ -1549,8 +1550,11 @@
       // where the swing and the lift are heading a sixth of a second on: if that is blocked closer in, draw in toward it
       // now, at a set rate, so the view slides in ahead of a deck or a wall rather than snapping in when it gets there
       const q = room(camSwing), sAhead = camSwing + Math.max(-0.4, Math.min(0.4, goal - camSwing)), lAhead = el0 + lift + Math.max(-0.35, Math.min(0.35, liftGoal - lift));
-      // ...and where the swimmer is heading: the view looks from a sixth of a second ahead along its motion too
-      AHEAD.x = T.x + (T.x - LASTT.x) / dt * 0.16; AHEAD.y = T.y + (T.y - LASTT.y) / dt * 0.16; AHEAD.z = T.z + (T.z - LASTT.z) / dt * 0.16;
+      // ...and where the swimmer is heading: the view looks from a sixth of a second ahead along its motion too, or
+      // nearly half a second while lifted over the hatch, where it stands high over the swimmer and a little drift
+      // under a deck's edge puts that deck across a long stretch of its line
+      const lead = lift > 0.5 ? 0.45 : 0.16;
+      AHEAD.x = T.x + (T.x - LASTT.x) / dt * lead; AHEAD.y = T.y + (T.y - LASTT.y) / dt * lead; AHEAD.z = T.z + (T.z - LASTT.z) / dt * lead;
       if (!(Math.hypot(AHEAD.x - T.x, AHEAD.y - T.y, AHEAD.z - T.z) < 3)) { AHEAD.x = T.x; AHEAD.y = T.y; AHEAD.z = T.z; }
       LASTT.x = T.x; LASTT.y = T.y; LASTT.z = T.z;
       // ...and where the player is turning the view
@@ -1610,18 +1614,17 @@
     };
     // close or far: the card fades in near the lifeboat and out again away from it; far off, the beacons flash and the
     // hold's treasure is left undrawn
-    const wayEl = document.getElementById("deep-way");
     let tucked = false;
     const story = (t) => {
       const c = cam.position, dc = Math.hypot(c.x - LP[0], c.y - LP[1], c.z - LP[2]);
       // the hold's treasure only shows through the breach, and only from fairly near the ship: past that it is not drawn
       const bh = Math.hypot(c.x - B[0], c.z - B[2]);
       if (hold.visible && bh > 48) hold.visible = false; else if (!hold.visible && bh < 44) hold.visible = true;
-      if (!close && dc < NEAR) { close = true; ui.style.opacity = "1"; ui.style.visibility = "visible"; }
-      else if (close && dc > FAR) { close = false; ui.style.opacity = "0"; ui.style.visibility = "hidden"; }
+      if (!close && dc < NEAR) { close = true; ui.toggleAttribute("data-near", true); }
+      else if (close && dc > FAR) { close = false; ui.toggleAttribute("data-near", false); }
       // the Deep's own swimming guide tucks away at the wreck once the hunt has begun, and comes back on swimming off
       const tuck = close && found.size > 0;
-      if (wayEl && tuck !== tucked) { tucked = tuck; wayEl.style.display = tuck ? "none" : ""; }
+      if (tuck !== tucked) { tucked = tuck; tuckGuide(tuck); }
       for (const b of beacons) {
         const f = Math.pow(Math.max(0, Math.sin(t * 1.6 + b.ph)), 6), k = close ? 0 : f * dc * 0.075;
         b.n.visible = k > 0.05; b.n.scale.x = b.n.scale.y = b.n.scale.z = k; b.n.rotation.y = t * 0.6 + b.ph; b.n.rotation.z = 0.6;
@@ -1636,7 +1639,7 @@
       creatures(t); life(t); story(t); swing(t);
     };
     const nodes = [ship, hold, spillNode, shark, lifeboat, markNode, ...extraNodes, ...crabs.map((c) => c.n), ...bubbles.map((b) => b.n), ...school.map((f) => f.n), ...lbBubbles.map((b) => b.n), ...sway.map((w) => w.n), ...glints.map((g) => g.n), ...beacons.map((b) => b.n), ...ORDER.map((id) => markers[id].n)];
-    return { update, collide, place, dispose: () => { unhook(); if (wayEl) wayEl.style.display = ""; for (const n of hidden) n.visible = true; for (const n of nodes) removeChild(root, n); }, hitAt, reveal, yardLamp, collide, blocked, camState: () => ({ swing: camSwing, lift, reach, propsOn }), isInside: () => inside, local: (x, y, z) => { toShip(x, y, z); return { x: LOC.x, y: LOC.y, z: LOC.z, t: tOf(LOC.x, LOC.y), hold: inHold(), cavity: inHold(0.1, 0.1), breach: inBreach(), hull: inHull(0), w: widthAtY(LOC.x, LOC.y) }; }, LP, WP, WP2, WP3, SP, xf, cleared: hidden.length, counts: { coins: coinN, btc: btcN, ship: geo.faces.length, hold: loot.faces.length, spill: spill.faces.length, lifeboat: lb.faces.length, marks: marks.faces.length }, pose: creatures, crabs, AT, toWorld, P, deckY, GUN, HOLD, tris: geo.faces.length + loot.faces.length + spill.faces.length };
+    return { update, collide, place, tap, dispose: () => { unhook(); tuckGuide(false); for (const n of hidden) n.visible = true; for (const n of nodes) removeChild(root, n); }, hitAt, reveal, yardLamp, collide, blocked, camState: () => ({ swing: camSwing, lift, reach, propsOn }), isInside: () => inside, local: (x, y, z) => { toShip(x, y, z); return { x: LOC.x, y: LOC.y, z: LOC.z, t: tOf(LOC.x, LOC.y), hold: inHold(), cavity: inHold(0.1, 0.1), breach: inBreach(), hull: inHull(0), w: widthAtY(LOC.x, LOC.y) }; }, LP, WP, WP2, WP3, SP, xf, cleared: hidden.length, counts: { coins: coinN, btc: btcN, ship: geo.faces.length, hold: loot.faces.length, spill: spill.faces.length, lifeboat: lb.faces.length, marks: marks.faces.length }, pose: creatures, crabs, AT, toWorld, P, deckY, GUN, HOLD, tris: geo.faces.length + loot.faces.length + spill.faces.length };
   };
   BL.deepWreck = { build };
 })();

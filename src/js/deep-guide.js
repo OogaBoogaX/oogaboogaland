@@ -4,7 +4,8 @@
 // this browser has finished it or sent it away (localStorage `ooga-deep-dive`). The note: what just sounded, in words,
 // with a bar as long as it rings beside Bitcoin's (`LONGEST`) that empties as it dies away and leaves its mark, so a money
 // can be told true by eye. And on
-// a touch screen, two buttons to rise and sink. `update` runs each frame and writes the page only when something changed.
+// a touch screen, two buttons to rise and sink. `update` runs each frame and writes the page only when something changed;
+// `tuck` steps the way aside for a while.
 (() => {
   "use strict";
   const BL = window.BL = window.BL || {};
@@ -58,6 +59,8 @@
     };
     const struck = (id) => { if (id === "bitcoin") opened = again; else { rung.add(id); if (printed) again = true; } };
     const print = () => { printed = true; };
+    // Something on screen that wants the corner to itself (the wreck's hunt) tucks the way away while it is on.
+    const tuck = (on) => { way.toggleAttribute("data-tucked", on); };
     const show = (text, to, p, eye, look, down) => {
       if (text !== said) { said = text; words.textContent = text; way.hidden = false; metres = -1; }
       const d = to ? Math.round(Math.hypot(to.x - p.x, to.y - p.y, to.z - p.z)) : 0;
@@ -99,7 +102,7 @@
       else if (!again) go("Ring one of them again. What changed?", null);
       else go(opened ? "The coin is the door. Swim through to the Plebs’ Grotto" : "Last, ring the great Bitcoin. Did it change?", s.door);
     };
-    return { update, tell, struck, print, get lift() { return held; }, get words() { return said; }, get done() { return seen; } };
+    return { update, tell, struck, print, tuck, get lift() { return held; }, get words() { return said; }, get done() { return seen; } };
   };
   BL.deepGuide = { create };
 })();

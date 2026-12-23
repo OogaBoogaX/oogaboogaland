@@ -991,8 +991,10 @@
     Object.assign(hooks, {
       onHover: (hit, p) => { if (hit) hud.tooltip.show(tooltipFor(hit), p.x, p.y); else hud.tooltip.hide(); },
       onHoverMove: (hit, p) => hud.tooltip.show(tooltipFor(hit), p.x, p.y),
-      onTap: (hit) => {
-        if (!hit || leaving || lift) return;
+      onTap: (hit, p) => {
+        if (leaving || lift) return;
+        if (region === "sea" && wreck.tap(p.x, p.y)) return;
+        if (!hit) return;
         if (hit.owner.kind === "deep-lift") {
           if (region === "grotto") startLift();
           return;
@@ -1020,7 +1022,7 @@
     });
     hud.onAction((action) => { if (action === "leave" || action === "deep-lift") startLift(); });
     hud.toast(diving ? "The Ooga Deep · descend toward the Rai Gate" : "The Ooga Deep · beneath the Timechain Sphere");
-    wreck = BL.deepWreck.build(root, camera);
+    wreck = BL.deepWreck.build(root, camera, { canvas: ctx.canvas, tuckGuide: guide.tuck });
     Object.assign(deepScene, {
       root, camera, input,
       debug: { deep: { block: strike, swimmer, stone, beam, view, layout: LAYOUT, instrument, rooms, guide, wreck, stoneAt: STONE, life: { mantas, whales, seahorses, octopus }, get region() { return region; }, dive() { region = "grotto"; Object.assign(swimmer.position, { x: GROTTO.x, y: GROTTO.floor + 4, z: GROTTO.z + 5 }); } } }
