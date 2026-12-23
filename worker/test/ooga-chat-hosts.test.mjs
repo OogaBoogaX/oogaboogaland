@@ -5,6 +5,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { memoryD1, readJsonc } from "./cloudflare-host.mjs";
 import { readFileSync } from "node:fs";
+import { generateKeyPairSync, verify } from "node:crypto";
 
 const NodeResponse = globalThis.Response;
 globalThis.Response = class extends NodeResponse {
@@ -132,12 +133,162 @@ const refresh = (DB, ids, state = "active") => syncChatHosts({ DB, CHAT_MEMBERS_
   return Response.json({ data: { organization: { viewerIsAMember: true, membersWithRole } } });
 });
 
+// GitHub App fixture for both environments. Public members are the first visible entries.
+// Never send a real credential to this fixture. Its clock is the same one the directory sees.
+const appFixture = (DB, environment = "staging") => {
+  const key = generateKeyPairSync("rsa", { modulusLength: 2048 });
+  const appId = environment === "production" ? 91 : 90, installationId = appId + 10;
+  const config = { environment, appId, installationId, privateKey: key.privateKey.export({ type: "pkcs1", format: "pem" }) };
+  const env = { DB, ENVIRONMENT: environment, CHAT_MEMBERS_APP: JSON.stringify(config), CHAT_MEMBERS_TOKEN: "legacy" };
+  const permissions = { members: "read", metadata: "read" };
+  const installation = { id: installationId, app_id: appId, account: { login: "OogaBoogaX" },
+    target_type: "Organization", suspended_at: null, permissions };
+  const app = { env, installation, ids: [42, 51], visible: 1, issued: 0, pages: [], access: permissions };
+  const fetcher = async (url, init) => {
+    assert.equal(init.redirect, "error");
+    const u = new URL(url);
+    assert.equal(u.origin, "https://api.github.com");
+    const token = init.headers.authorization.slice(7);
+    const path = "/app/installations/" + installationId;
+    if (u.pathname.startsWith(path)) {
+      const [head, body, sig] = token.split(".");
+      assert.ok(verify("RSA-SHA256", Buffer.from(head + "." + body), key.publicKey, Buffer.from(sig, "base64url")));
+      assert.equal(JSON.parse(Buffer.from(body, "base64url")).iss, String(appId));
+      if (u.pathname === path) return Response.json(app.installation);
+      assert.equal(u.pathname, path + "/access_tokens");
+      assert.equal(init.method, "POST");
+      assert.deepEqual(JSON.parse(init.body), { permissions: { members: "read" } });
+      app.issued++;
+      if (app.failMint) return new Response(null, { status: 503 });
+      return Response.json({ permissions: app.access, token: "fixture-" + app.issued,
+        expires_at: new Date(now + (app.ttl ?? 3600000)).toISOString() }, { status: 201 });
+    }
+    assert.equal(token, "fixture-" + app.issued);
+    assert.ok(["/orgs/OogaBoogaX/members", "/orgs/OogaBoogaX/public_members"].includes(u.pathname));
+    const ids = u.pathname.endsWith("public_members") ? app.ids.slice(0, app.visible) : app.ids;
+    const page = Number(u.searchParams.get("page")), size = Number(u.searchParams.get("per_page"));
+    const last = Math.ceil(ids.length / size);
+    if (size === 100) {
+      app.pages.push(page);
+      const error = app.onPage?.(page);
+      if (error) return error;
+    }
+    const rows = ids.slice((page - 1) * size, page * size).map(id => ({ id }));
+    const link = n => "<https://api.github.com" + u.pathname + "?per_page=" + size + "&page=" + n + ">";
+    const headers = page < last ? { link: link(page + 1) + '; rel="next", ' + link(last) + '; rel="last"' } : {};
+    return Response.json(rows, { headers });
+  };
+  app.sync = () => syncChatHosts(env, fetcher);
+  return app;
+};
+
+test("contract: a warm Worker renews before expiry and restarts a rejected paginated read with a fresh token", async t => {
+  const DB = islandDb(), start = now;
+  t.after(() => { DB.raw.close(); now = start; });
+  const app = appFixture(DB);
+  app.ids = Array.from({ length: 101 }, (_, i) => i + 1);
+  app.visible = 10;
+  await app.sync();
+  now += 40 * 60000;
+  await app.sync();
+  assert.equal(app.issued, 1);
+  now += 10 * 60000;
+  await app.sync();
+  assert.equal(app.issued, 2);
+  now += 61 * 60000;
+  await app.sync();
+  assert.equal(app.issued, 3);
+  now++;
+  app.pages.length = 0;
+  app.onPage = page => {
+    if (page === 2 && app.issued === 3) {
+      app.ids[0] = 102;
+      return new Response(null, { status: 401 });
+    }
+  };
+  await app.sync();
+  assert.equal(app.issued, 4);
+  assert.deepEqual(app.pages, [1, 2, 1, 2]);
+  assert.equal(await hostAccess(DB, 1, now), 0);
+  assert.equal(await hostAccess(DB, 102, now), 1);
+  assert.equal(await hostAccess(DB, 101, now), 1);
+  const prod = appFixture(DB, "production");
+  now++;
+  await prod.sync();
+  assert.equal(prod.issued, 1);
+  assert.equal(await hostAccess(DB, 102, now), 0);
+});
+
+test("rule: invalid App grants and incomplete or public-only reads cannot replace a private snapshot or refresh its age", async t => {
+  const DB = islandDb(), start = now;
+  t.after(() => { DB.raw.close(); now = start; });
+  const app = appFixture(DB);
+  await app.sync();
+  const snapshot = () => DB.raw.prepare("SELECT checked_at, github_ids FROM chat_host_roster").get();
+  const saved = snapshot();
+  const fails = async () => {
+    now++;
+    await assert.rejects(app.sync(), { message: "Chat host roster refresh failed" });
+    assert.deepEqual(snapshot(), saved);
+  };
+  const secret = app.env.CHAT_MEMBERS_APP;
+  app.env.CHAT_MEMBERS_APP = "";
+  let calls = 0;
+  await assert.rejects(syncChatHosts(app.env, async () => { calls++; }), /refresh failed/);
+  assert.equal(calls, 0, "a broken App binding must never try the personal token");
+  app.env.CHAT_MEMBERS_APP = secret;
+  app.env.ENVIRONMENT = "production";
+  await fails();
+  app.env.ENVIRONMENT = "staging";
+  const original = app.installation;
+  for (const change of [{ id: 123 }, { app_id: 125 }, { account: { login: "elsewhere" } },
+    { suspended_at: "2026-01-01" }, { permissions: {} }, { permissions: { members: "write" } }]) {
+    app.installation = { ...original, ...change };
+    await fails();
+  }
+  app.installation = original;
+  app.visible = app.ids.length;
+  await fails();
+  app.ids = Array.from({ length: 101 }, (_, i) => i + 1);
+  app.onPage = page => page === 2 && new Response(null, { status: 502 });
+  await fails();
+  app.onPage = page => page === 2 && Response.json([{ id: 1 }]);
+  await fails();
+  app.onPage = page => {
+    if (page === 2) {
+      app.ids.pop();
+      return Response.json([{ id: 101 }]);
+    }
+  };
+  await fails();
+  app.ids.push(101);
+  app.onPage = () => new Response(null, { status: 401 });
+  await fails();
+  assert.equal(app.issued, 2, "only one retry");
+  app.onPage = null;
+  app.access = {};
+  await fails();
+  app.access = original.permissions;
+  app.ttl = -1;
+  await fails();
+  app.ttl = 3600000;
+  app.failMint = true;
+  await fails();
+  assert.equal(await hostAccess(DB, 51, start + ROSTER_MAX_AGE_MS), null);
+  app.failMint = false;
+  now++;
+  await app.sync();
+  assert.equal(await hostAccess(DB, 101, now), 1);
+});
+
 test("contract: both signed-in start routes use the private roster and respect explicit decisions without calling GitHub", async (t) => {
   const island = await import("../src/chats.js"), edge = await import("../chat/src/chats.js");
   const { handleEnvelope, OPS } = await import("../src/chat-bridge.js");
   const db = await import("../src/db.js"), auth = await import("../chat/src/session.js");
   const config = (suffix) => readJsonc(new URL("../../wrangler." + suffix + "production.jsonc", import.meta.url));
   const production = config(""), DB = islandDb(), w = await world(DB);
+  const staging = readJsonc(new URL("../../wrangler.staging.jsonc", import.meta.url));
+  for (const worker of [staging, production]) assert.ok(worker.compatibility_flags.includes("fetch_redirect_error"));
   assert.ok(production.d1_databases.some((d) => d.binding === "DB" && d.migrations_dir === "worker/migrations"));
   Object.assign(w.env, production.vars, { DB, REALTIME_SECRET: "fixture", OOGATRON: { fetch: async () => Response.json({ contributors: [] }) } });
   const oc = { ...config("ooga-chat.").vars, DB: memoryD1(new URL("../chat/migrations/", import.meta.url)),
@@ -160,7 +311,9 @@ test("contract: both signed-in start routes use the private roster and respect e
   DB.raw.exec(seed);
   assert.equal(DB.raw.prepare("SELECT COUNT(*) AS n FROM chat_host_access").get().n, 10);
   assert.equal((await startIsland(95375789, "w-s-bitcoin")).status, 503, "no fallback to the seed before first sync");
-  await refresh(DB, [42, 95375789, 3104223]);
+  const app = appFixture(DB, "production");
+  app.ids = [42, 95375789, 3104223];
+  await app.sync();
   const live = await startIsland(95375789, "w-s-bitcoin");
   assert.equal(live.status, 201);
   const { chat } = await live.json();
@@ -172,7 +325,8 @@ test("contract: both signed-in start routes use the private roster and respect e
   assert.equal((await startChatApp(51, "test-guest")).status, 403);
   DB.raw.exec("INSERT INTO chat_host_access (github_id, allowed, change_ref) VALUES (95375789, 0, 'revoke')");
   now += START_GAP_MS;
-  await refresh(DB, [42, 95375789, 51, 52]);
+  app.ids = [42, 95375789, 51, 52];
+  await app.sync();
   DB.raw.exec(seed);
   assert.equal((await startChatApp(3104223, "portlandhodl")).status, 403, "departed member stays out after seed replay");
   assert.equal((await startChatApp(51, "test-guest")).status, 201, "new member can start Voice Only");
@@ -189,6 +343,8 @@ test("contract: both signed-in start routes use the private roster and respect e
   now += START_GAP_MS;
   assert.equal((await startIsland(95375789, "w-s-bitcoin")).status, 403);
   assert.equal((await startChatApp(95375789, "w-s-bitcoin")).status, 403);
+  DB.raw.exec("INSERT INTO chat_host_access (github_id, allowed, change_ref) VALUES (53, 1, 'grant')");
+  assert.equal((await startChatApp(53, "test-grant")).status, 201, "explicit grant for a nonmember");
   DB.raw.exec("DROP TABLE chat_host_access");
   assert.equal((await startIsland(95375789, "w-s-bitcoin")).status, 503);
   assert.equal((await startChatApp(95375789, "w-s-bitcoin")).status, 503);

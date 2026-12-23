@@ -385,15 +385,18 @@
     const refresh = async (fresh = true) => {
       if (!active) return;
       const generation = ++request, user = BL.net.state.me?.login;
+      const stale = () => !active || generation !== request || user !== BL.net.state.me?.login;
       try {
-        const shared = !fresh && await BL.roomFeeds?.read("rooms", 15000), feed = shared || await read("/api/characters/published?rooms=1", { "x-ooga-revisions": "1" });
+        const shared = !fresh && await BL.roomFeeds?.read("rooms", 15000);
+        // The room can take seconds to answer: ask the Worker only for a visitor still here.
+        if (stale()) return;
+        const feed = shared || await read("/api/characters/published?rooms=1", { "x-ooga-revisions": "1" });
         // `now` is the server's clock when the list was read, which for a shared one was a while ago.
         const { rooms, keys, now } = feed, readAt = shared ? BL.roomFeeds.at(shared) : Date.now(), around = JSON.stringify([rooms, keys]);
         let account = user === claimOf ? claim : null;
         const ask = user && (fresh || below && (!account || around !== beside || Date.now() >= claimAt));
         if (ask) account = await read("/api/characters/repo/room").catch(() => null);
-        if (!active || generation !== request || user !== BL.net.state.me?.login ||
-          !Array.isArray(rooms) || rooms.length > doors.size) return;
+        if (stale() || !Array.isArray(rooms) || rooms.length > doors.size) return;
         if (ask) { beside = around; claimAt = Date.now() + 300000; }
         claim = account; claimOf = user;
         offset = Number.isFinite(now) ? now * 1000 - readAt : 0;

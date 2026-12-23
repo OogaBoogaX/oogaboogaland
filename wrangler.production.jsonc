@@ -152,6 +152,6 @@
   ],
   // Daily: purge expired sessions and Tess's questions not asked for 90 days.
   // Check one page of public personal Ooga installations every two minutes.
-  // Refresh chat hosting from OogaBoogaX every ten minutes with CHAT_MEMBERS_TOKEN.
+  // Chat hosting uses this island's CHAT_MEMBERS_APP secret (docs/ooga-chat-operations.md).
   "triggers": { "crons": ["0 4 * * *", "*/2 * * * *", "3,13,23,33,43,53 * * * *"] }
 }

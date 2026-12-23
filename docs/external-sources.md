@@ -30,9 +30,12 @@ The content policy in `src/index.html` lets fetches and sockets reach any `https
 
 Plain links (citations, shop and project pages) open only when a visitor follows them, so they aren't listed. Neither are images credited to another site, such as Stackchain Magazine's art or Without Rulers' products, which ship as `data:` images.
 
-The island Worker checks its own credential’s organization membership and reads the
-[chat hosting roster](ooga-chat-operations.md#chat-hosting) from `api.github.com` on a schedule.
-It sends the organization name and pagination cursor. No player request triggers this lookup.
+The island Worker reads the [chat hosting roster](ooga-chat-operations.md#chat-hosting)
+from `api.github.com` on a schedule. It sends the App's signed assertion and installation ID
+to verify the installation and request a read-only token. It uses that token to read the member
+list and check the public count, sending the organization name and page parameters. Until cutover,
+the personal token checks its owner's membership and reads the list by cursor. No player request
+triggers this lookup.
 
 Every ten minutes, when configured, the island Worker reads effective
 [revision moderator roles](open-joining.md#revision-moderator-sync) from

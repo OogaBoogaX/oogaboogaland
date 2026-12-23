@@ -7,28 +7,60 @@ here as runs are made. Nothing below has been run against staging or production 
 
 ## Chat hosting
 
-The island Worker refreshes the private OogaBoogaX roster every ten minutes in staging and production.
-The standalone app uses the same decision through the bridge. A start never contacts GitHub.
+The island Worker refreshes the private OogaBoogaX roster every ten minutes. The standalone app
+uses the same decision through the bridge. Starting a chat never contacts GitHub.
 
-1. Before deploying each island Worker, provision its own `CHAT_MEMBERS_TOKEN` secret with
-   `wrangler secret put CHAT_MEMBERS_TOKEN --config wrangler.<env>.jsonc`. Use a dedicated fine-grained
-   token owned by an active member, approved for OogaBoogaX with [Members read permission](https://docs.github.com/en/rest/orgs/members#get-an-organization-membership-for-the-authenticated-user)
-   and no private repository access. Set a rotation reminder before expiry. Keep it separate from the public
-   totem token and player sign-in. Never put it in the config or a PR.
-2. Deploy to staging first. The island workflow applies `0041_chat_host_roster.sql`. Allow one scheduled
-   refresh before trying to host. Check only the age and count in the environment’s island D1 database
-   with `SELECT unixepoch() - checked_at / 1000 AS age_s, json_array_length(github_ids) AS members FROM chat_host_roster`.
-   Compare privately with the authenticated GitHub member count. Never paste roster data into logs or issues.
-3. Verify a member outside the original seed can start Voice Only in Ooga Chat and Go Live on the island.
-   End the first chat and wait out the five-minute start limit. Verify a nonmember without a grant can
-   still join but cannot start either mode. Check My View before flight, while hovering and after returning.
-4. Monitor scheduled failures and snapshot age. The Worker checks its credential’s active membership,
-   reads all pages and swaps the snapshot in one write. An incomplete read leaves the last success intact.
-   Before the first success or after one hour (`ROSTER_MAX_AGE_MS`), membership-based starts return 503.
-   Check the token’s expiry, approval and permissions, the cron and migration, then verify the next refresh.
-   [Explicit decisions](ooga-chat-hosts.md#host-access) remain effective. If a rollback is needed, remember
-   that the old Worker honors the historical seed again. Review departures and apply any necessary revocations
-   before rolling back. Leave both tables intact.
+### Provision each environment
+
+1. Register two private GitHub Apps owned by OogaBoogaX, one for staging and one for production.
+   Install each on OogaBoogaX. Request only organization **Members** read access. Disable webhooks.
+   Keep both separate from character publishing, sign-in and the public totem token.
+2. For each island Worker create one encrypted secret named `CHAT_MEMBERS_APP`. Its JSON object has
+   `environment` (exactly `staging` or `production`), `appId` and `installationId` (positive JSON
+   integers from GitHub), and `privateKey` (the App’s PEM string). Check that the two App IDs,
+   installation IDs and keys differ. Submit the entire JSON together through the secure input of
+   `wrangler secret put CHAT_MEMBERS_APP --config wrangler.<env>.jsonc`. Keep secrets out of shell
+   arguments, files in the checkout, logs, issues and both standalone Workers.
+3. Each tick checks the installation, owner, suspension and permissions. Warm Workers reuse an
+   [installation token](https://docs.github.com/en/apps/creating-github-apps/authenticating-with-a-github-app/generating-an-installation-access-token-for-a-github-app)
+   in memory and renew before the next tick could cross its expiry. A rejected token gets one fresh
+   attempt from the first page. The Worker counts [active members](https://docs.github.com/en/rest/orgs/members#list-organization-members)
+   independently of the paginated read. It requires a larger count than the public list as evidence
+   of private access. If every member becomes public, this check will stop refreshes. Investigate
+   with an organization owner before changing the check.
+
+### Cutover and rollback
+
+- Retain the existing `CHAT_MEMBERS_TOKEN` secrets and their expiry reminder. Until an App secret
+  is present the Worker uses its original personal token. Once present, even a malformed App secret
+  blocks that path. Deploy the island through Actions, starting on staging. Enable the App there
+  first. Leave production on its own personal token until staging passes and production is approved.
+- After migration `0041_chat_host_roster.sql`, check only freshness and count in the island D1 database
+  with `SELECT unixepoch() - checked_at / 1000 AS age_s, json_array_length(github_ids) AS members FROM chat_host_roster`.
+  Compare privately with GitHub’s authenticated active count. Verify a new timestamp after cutover
+  and again after more than an hour of uninterrupted App operation, with no redeploy or secret
+  changes. Check that the App issued fresh tokens. Never paste membership data into logs or issues.
+- Verify a private member outside the original seed can start Voice Only in Ooga Chat and Go Live
+  on the island. End the first chat and wait out the five-minute start limit. A nonmember without
+  a grant can join but cannot start either mode. Check My View before flight, while hovering and
+  after returning. Repeat the expiry and hosting checks on production with approval.
+- To roll back during the transition, first verify the personal token is still valid and bound,
+  then remove only the affected App secret and confirm a new snapshot. After both environments
+  pass, remove both personal token bindings, revoke those tokens and retire the reminder.
+- To rotate an App key, generate a second key on that App, replace the full secret with the new
+  PEM, verify a fresh successful sync and then revoke the old key. After retiring personal tokens,
+  recover by restoring a known-good App configuration or rotating the key.
+
+### Failure alerts
+
+For **each island Worker**, configure a [Cloudflare log monitor](https://developers.cloudflare.com/workers/observability/logs/workers-logs/#alert-on-application-events)
+on the scheduled exception `Chat host roster refresh failed`. Filter by Worker and count matching
+failed invocations. Notify the operator when at least two occur in 25 minutes, evaluated every
+five minutes. Verify delivery on staging. Keep error logging unsampled. Check the cron separately
+if the timestamp stops advancing without errors. Inspect the installation, permissions, key and
+migration. A failed read leaves the last success intact. Before the first success or after an hour
+without one, membership-based starts return 503. [Explicit decisions](ooga-chat-hosts.md#host-access)
+still apply.
 
 ## The launch envelope
 

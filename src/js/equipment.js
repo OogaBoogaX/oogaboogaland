@@ -267,7 +267,8 @@
         // The island's room reads them once for everyone in it (room-feeds.js). Without it this page asks, less often.
         let looks = await BL.roomFeeds?.read("worn", 22500);
         if (!looks) {
-          if (Date.now() < askAt) return;
+          // The room can take seconds to answer: ask the Worker only while the island is still up.
+          if (stopped || !enabled || Date.now() < askAt) return;
           const reply = await fetch("/api/characters/published?worn=1", { signal: AbortSignal.timeout(10000) });
           if (!reply.ok) return;
           looks = await reply.json();
