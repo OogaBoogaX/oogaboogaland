@@ -2,6 +2,7 @@
   "name": "oogaboogaland-production",
   "main": "worker/src/index.js",
   "compatibility_date": "2026-10-02",
+  "compatibility_flags": ["fetch_redirect_error"],
   "account_id": "1e5c1e8f7c343bf6cabced151b1ae2c6",
   "workers_dev": false,
   "preview_urls": false,
