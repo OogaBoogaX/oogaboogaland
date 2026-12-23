@@ -509,6 +509,10 @@ late machine readback rejection and final inventory. It sends no packets.
    null. No result certifies intelligibility.
    A renewal is one round over all calls: the controller charges it, the
    registry replaces every session's lease and the controller verifies it.
+   Each page then gets its slice in one message and confirms it, so the
+   slowest page adds one trip. Until then it keeps its old cutoff. The new
+   one is set on the page's steady clock from its last reply and can only
+   come early.
    A leg unanswered after one second goes out once more on a fresh stub,
    inside the leases it replaces. The round's id lets the controller charge
    once, and the registry's repeat waits for the replacement already made.

@@ -2,9 +2,18 @@
 // service token, SFU app secret, provider ID or generic RPC dispatcher.
 import { fixtureMedia } from "./media.js";
 
-const signaling = ["begin", "publish", "ready", "pull", "accept", "renew", "close"];
-function channel(ws, handlers, dispose) {
-  let next = 0, seen = 0, ended = false, busy = 0;
+const signaling = ["begin", "publish", "ready", "pull", "accept", "close"];
+function validSlice({ issued, until }) {
+  return Number.isSafeInteger(issued) && Number.isSafeInteger(until) && issued < until && until - issued <= 10000;
+}
+function ticket(l, slot) {
+  return { run: l.run, machine: l.machine, serial: l.serial, until: l.until, slot };
+}
+function matches(k, l, slot) {
+  return k?.slot === slot && k.run === l.run && k.machine === l.machine && k.serial === l.serial && k.until === l.until;
+}
+function channel(ws, handlers, dispose, stamp) {
+  let next = 0, seen = 0, ended = false, busy = 0, lead;
   const pending = new Map();
   function stop() {
     if (ended) return;
@@ -40,6 +49,9 @@ function channel(ws, handlers, dispose) {
         const accept = pending.get(q.reply);
         if (!accept) return stop();
         pending.delete(q.reply);
+        // The page read its clock before sending. Ours on receipt, rounded
+        // up, can only overstate how far we lead it, whatever the trip took.
+        lead = Number.isSafeInteger(q.at) ? Date.now() + 1 - q.at : undefined;
         accept(q.value);
       } else {
         if (!Number.isSafeInteger(q.id) || q.id !== ++seen || typeof q.op !== "string" ||
@@ -47,23 +59,24 @@ function channel(ws, handlers, dispose) {
         busy++;
         const value = await handlers[q.op](...q.args);
         busy--;
-        send({ reply: q.id, value: value ?? null });
+        send({ reply: q.id, value: value ?? null, at: stamp?.() });
       }
     } catch { stop(); }
   });
   ws.addEventListener("close", stop);
   ws.addEventListener("error", stop);
   ws.accept?.();
-  return { call, stop };
+  return { call, stop, lead: () => lead };
 }
 
 // In the trusted coordinator. Precharge the real meter before every open
 // or renewal. The slot cannot forward another slot's request to the broker.
 export function browserLink(ws, lost) {
-  let broker, signal;
+  let broker, signal, gone = false;
   const handlers = Object.fromEntries(signaling.map(op => [op, (...args) => broker[op](...args)]));
   handlers.clock = () => Date.now();
-  const { call, stop } = channel(ws, handlers, lost);
+  handlers.close = q => { gone = true; return broker.close(q); };
+  const { call, stop, lead } = channel(ws, handlers, () => { gone = true; lost(); });
   return {
     stop,
     async open(lease, meter, slot, options) {
@@ -79,17 +92,39 @@ export function browserLink(ws, lost) {
       const key = l => ({ run: l.run, serial: l.serial, machine: l.machine, issued: l.issued, until: l.until });
       if (!attach(meter) || await call("open", key(lease), slot,
         { publish, listen, reserve, speech, continuous: true, pilot }) !== true) return null;
-      return { close: stop, subscribe: defer => call("subscribe", defer === true), prime: () => call("prime"),
+      let prepared = false, joining = false;
+      return { close: stop, prime: () => call("prime"),
+        async subscribe(defer) {
+          joining = true;
+          const joined = await call("subscribe", defer === true);
+          joining = false;
+          return joined;
+        },
         speak: on => call("speak", on),
         sample: expected => call("sample", expected), rtpBytes: () => call("rtpBytes"),
         observe: expected => call("observe", expected),
-        async prepare() {
-          if (await call("prepare") !== true || signal.aborted) return false;
+        // The page enforces its old expiry alone until a renewal reaches it,
+        // so handing off needs no trip. It cannot renew while it joins.
+        prepare() {
+          if (prepared || joining || gone) return false;
+          prepared = true;
           signal.removeEventListener("abort", stop);
           return true;
         },
-        renew(next, budget) {
-          return attach(budget) && budget.take(slot, publish, reserve) && call("renew", key(next));
+        // One trip, since the slowest page sets the length of the round.
+        // Charge, commit, then hand over the slice with its end on the page's
+        // own steady clock. Its last reply is at most one slice old. A refusal
+        // or a lost page still fails the whole advance.
+        async renew(next, budget) {
+          if (!prepared || gone) return false;
+          prepared = false;
+          const cutoff = next.until - lead();
+          if (!validSlice(next) || !Number.isSafeInteger(cutoff)) { stop(); return null; }
+          if (!attach(budget) || !budget.take(slot, publish, reserve) ||
+              await broker.renew(ticket(lease, slot), ticket(next, slot)) !== true || Date.now() >= lease.until ||
+              await call("renew", key(next), cutoff) !== true || Date.now() >= lease.until) return false;
+          lease = next;
+          return true;
         }
       };
     }
@@ -99,24 +134,23 @@ export function browserLink(ws, lost) {
 // Import on a dedicated, already activated browser page. The trusted host
 // supplies a one-slot tunnel. No client can provision a peer by itself.
 export function browserAgent(ws, factory = fixtureMedia) {
-  let handle, timer, used = false;
+  let handle, timer, used = false, current, grant;
   const local = new AbortController();
-  async function meter(lease) {
-    // The supervisor reads its clock after we send. Charge the entire
-    // round trip against the remaining slice. Keep the broker's exact
-    // expiry on the wire and only ever bring our local cutoff forward.
-    const { issued, until } = lease;
-    if (!Number.isSafeInteger(issued) || !Number.isSafeInteger(until) ||
-        until <= issued || until - issued > 10000) throw new Error("Invalid slice");
-    const sent = Date.now(), server = await call("clock");
-    if (!Number.isSafeInteger(server) || server < issued || server >= until) throw new Error("Expired slot");
-    const deadline = Math.min(until, sent + (until - server));
-    const ms = deadline - Date.now();
+  // The wall clock can be set at any time, the steady clock cannot. `cutoff`
+  // is the slice's end on the steady clock, from readings that only ever
+  // bring it forward. The broker's exact expiry stays on the wire.
+  const steady = () => Math.floor(performance.now());
+  function meter(lease, cutoff) {
+    if (!validSlice(lease) || !Number.isSafeInteger(cutoff)) throw new Error("Invalid slice");
+    const now = Date.now(), ms = Math.min(lease.until - now, cutoff - Math.ceil(performance.now()));
     if (local.signal.aborted || !Number.isSafeInteger(ms) || ms <= 0 || ms > 10000) throw new Error("Expired slot");
-    clearTimeout(timer);
-    timer = setTimeout(stop, ms);
     let used = false;
-    return { signal: local.signal, deadline, take() { if (used || local.signal.aborted) return false; used = true; return true; } };
+    return { signal: local.signal, deadline: now + ms,
+      take() { if (used || local.signal.aborted) return false; used = true; return true; } };
+  }
+  function arm({ deadline }) {
+    clearTimeout(timer);
+    timer = setTimeout(stop, deadline - Date.now());
   }
   const { call, stop } = channel(ws, {
     async open(lease, slot, options) {
@@ -124,7 +158,23 @@ export function browserAgent(ws, factory = fixtureMedia) {
       used = true;
       const broker = { environment: "crowd-staging", protocol: "isolated-sfu-v1" };
       for (const op of signaling) broker[op] = (...args) => call(op, ...args);
-      handle = await factory(lease, await meter(lease), slot, { ...options, broker });
+      // The broker committed exactly this transition. Consume it once,
+      // locally, while the peer still enforces its previous expiry.
+      broker.renew = (old, fresh) => {
+        if (!grant || !matches(old, current, slot) || !matches(fresh, grant, slot)) {
+          stop();
+          return false;
+        }
+        grant = null;
+        return true;
+      };
+      current = lease;
+      // The supervisor reads its clock after we send. Charge the whole trip.
+      const sent = steady(), server = await call("clock");
+      if (!Number.isSafeInteger(server) || server < lease.issued) throw new Error("Expired slot");
+      const budget = meter(lease, sent + (lease.until - server));
+      arm(budget);
+      handle = await factory(lease, budget, slot, { ...options, broker });
       return !!handle;
     },
     subscribe: defer => handle.subscribe(defer),
@@ -137,12 +187,22 @@ export function browserAgent(ws, factory = fixtureMedia) {
     },
     speak: on => handle.speak(on),
     rtpBytes: () => handle.rtpBytes(),
-    prepare: () => handle.prepare(),
-    renew: async next => handle.renew(next, await meter(next))
+    // The broker has already moved this slot. The old cutoff stays armed
+    // until the peer has taken the new slice.
+    async renew(next, cutoff) {
+      if (await handle.prepare() !== true) return false;
+      const budget = meter(next, cutoff);
+      grant = next;
+      if (await handle.renew(next, budget) !== true) { grant = null; return false; }
+      if (grant) throw new Error("Unconfirmed renewal");
+      current = next;
+      arm(budget);
+      return true;
+    }
   }, () => {
     clearTimeout(timer);
     local.abort();
     handle?.close();
-  });
+  }, steady);
   return stop;
 }
