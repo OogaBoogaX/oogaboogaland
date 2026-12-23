@@ -2519,7 +2519,7 @@
   const onChairUp = e => {
     if (tapAt < 0 || performance.now() - tapAt > TAP_MS || Math.hypot(e.clientX - tapX, e.clientY - tapY) > TAP_MOVE || !seated || !in3d()) { tapAt = -1; return; }
     tapAt = -1;
-    const box = ctx.canvas.getBoundingClientRect(), x = e.clientX - box.left, y = e.clientY - box.top, models = BL.pokerModels, T = pokerPlaces[seatTable];
+    const box = roomCanvas.getBoundingClientRect(), x = e.clientX - box.left, y = e.clientY - box.top, models = BL.pokerModels, T = pokerPlaces[seatTable];
     let best = -1, bestD = CHAIR_TAP;
     for (let j = 0; j < 9; j++) {
       if (j === heroChair % 9) continue;

@@ -2718,6 +2718,8 @@
   // It goes on striking for `span` s, an enemy within `reach` picked at random every `every` s (the wand's rain's
   // pace), every enemy within reach held where it stands meanwhile (a foe's `held`, as the rain holds them).
   const LIGHTNING = { freeze: 1, count: 5, life: 0.6, hard: 2, wide: [0.6, 0.9], flicker: 0.05, burst: 0.55, sparks: 26, quake: 0.8, variants: 4 };
+  // The wand's sparks. Out here because Thor's Light (`thorUpdate`) throws them too.
+  const BOLT_BITS = [["#ff7a1a", 0.09], ["#ffb347", 0.07], ["#ffe9a0", 0.05], ["#d9480f", 0.08]].map(([color, w]) => BL.models.box({ w, h: w, d: w, color, emissive: 1 }));
   const foeWorld = (env) => {
   // Where its shared enemies' rows come from and its blows on them go: the land's own (`BL.keepLink`'s), or the
   // scene's (`env.link`: `live`, `row(f)`, `age`, `hit(fields)`; a FUD Island run's enemies).
@@ -3280,7 +3282,6 @@
   // third lobs one in an arc (`lob`) to land `dist` m ahead, flying `speed` m/s across under `g` m/s², which bursts where
   // it comes down or on whatever it meets first, as a fireball does.
   const LOB = { dist: 10, speed: 11, g: 24 };
-  const BOLT_BITS = [["#ff7a1a", 0.09], ["#ffb347", 0.07], ["#ffe9a0", 0.05], ["#d9480f", 0.08]].map(([color, w]) => BL.models.box({ w, h: w, d: w, color, emissive: 1 }));
   const bolts = () => {
     if (!st.bolts) {
       st.bolts = [];
