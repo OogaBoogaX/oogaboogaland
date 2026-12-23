@@ -116,6 +116,7 @@
   grid-template-columns: 1fr 1fr;
 }
 
+.chess-panel [data-chess="view"],
 .chess-panel [data-chess="controls"][data-phase="over"]:has(> [data-chess="undo"][hidden]) > [data-chess="again"] {
   grid-column: 1 / -1;
 }

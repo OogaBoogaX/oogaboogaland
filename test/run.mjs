@@ -50102,7 +50102,7 @@ const chessPlay = { name: "chess game", why: "playthrough: a visitor picks a sid
   // whose card would take the keys.
   const walking = await walkKeys(b, "portlandhodl", 0, 0, [0, 2.2], 0.45);
   record("chess walking: the Ooga moves with WASD from two camera angles round the board", allWalk(walking), JSON.stringify(walking));
-  await b.evaluate(`(() => { document.querySelector('[data-chess-action="start"][data-chess-side="w"]').click(); document.querySelector('[data-scene="chess"] [data-preset="board"]').click(); window.__ooga.advance(1, 1 / 60); })()`);
+  await b.evaluate(`(() => { document.querySelector('[data-chess-action="start"][data-chess-side="w"]').click(); document.querySelector('[data-chess-action="view"]').click(); window.__ooga.advance(1, 1 / 60); })()`);
   const collision = await b.evaluate(`(() => {
     const C = BL.scenes.chess.debug.chess, f = C.pieces.pieceAt(BL.chessSim.parse("e2"));
     const blocked = feet => C.pieces.blockAt(f.x, f.z - 1, f.x, f.z, 0.3, feet, 1);
@@ -50183,7 +50183,7 @@ const chessPracticeUndo = { name: "chess practice undo", why: "rule: only the se
     Object.assign(me.root.position, { x: spot.x, y: me.baseY, z: spot.z });
     C.practice(i, -1); C.tableAction("control", "blitz"); C.tableAction("table-play"); C.tableAction("table-colour", "w");
     C.practice(i, BL.chessSim.parse("e2"));
-    document.querySelector('[data-scene="chess"] [data-preset="entrance"]').click();
+    C.view("entrance");
     window.__ooga.advance(1, 1 / 60);
     return BL.chessSim.parse("e4");
   })()`);

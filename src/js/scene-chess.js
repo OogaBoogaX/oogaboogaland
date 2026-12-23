@@ -1756,7 +1756,7 @@
     hud.setAreaLabel("Ooga's Gambit");
     hud.el.modeDestination.title = "Ooga's Gambit · views";
     hud.el.modeDestinationLabel.textContent = "Ooga's Gambit views. Press to cycle them";
-    // `toggle` is the banner's Board button: seated, it goes back and forth between looking down on the table and the
+    // `toggle` is the panel's Board button: seated, it goes back and forth between looking down on the table and the
     // Ooga's own eyes. The Map names its view outright, Board the overhead and Practice tables the seat.
     const presetView = (name, toggle = false) => {
       if (leaving || !VIEW_NAMES[name]) return false;
@@ -1770,8 +1770,7 @@
       if (boardView) pilot.freeCursor();
       return true;
     };
-    hud.onPreset(name => presetView(name, true));
-    boardButton = document.querySelector('nav.presets[data-scene="chess"] [data-preset="board"]');
+    boardButton = document.querySelector('#chess-panel [data-chess="view"]');
     hud.onAction((a, v) => { if (a === "leave") leaveFloor(); else if (a === "reset-view") pilot.resetCamera(); else if (a === "act") pilot.action(); else if (a === "mode-preset") return presetView(v); else if (!leaving && a.startsWith("mode-")) pilot.modeAction(a); });
     fx = BL.fx.create({ root, input, hooks, hud, game: ctx.game, world, renderer: ctx.renderer, camera, overlay: ctx.overlay, tickerAt: { x: 0, y: 6, z: CM.FRONT_Z + 1 } });
     room = CM.build(); S.addChild(root, room.root);
@@ -1859,14 +1858,14 @@
       }
     } });
     readControl();
-    panel = BL.chessHud.create(action);
+    panel = BL.chessHud.create((name, value) => name === "view" ? presetView("board", true) : action(name, value));
     panel.control(control);
     document.querySelector('[data-chess="cpu-head"]').textContent = `Gambit Pit · the CPU (${BL.chessClub.CPU_RATING})`;
     hud.dismissOutside(panel.cardNode, () => { panel.closeCard(); cardTable = -1; cardMode = ""; });
     if (world.chess) restore(world.chess); else idle();
     lightUp(0);
     scene.root = root; scene.camera = camera; scene.input = input;
-    scene.debug = { camera, pilot, hud, crew: people, cavemen: people.cavemen, controls: pilot.controls, chess: {
+    scene.debug = { camera, pilot, hud, crew: people, cavemen: people.cavemen, controls: pilot.controls, chess: { view: presetView,
       get game() { return game; }, get play() { return play; }, get selected() { return selected; }, legal, pieces, room, action, actAt, order, get audio() { return audio; },
       get cpu() { return cpu; }, get gameTime() { return gameTime; }, review, live, club, practice, gallery, tableAction, get seated() { return seated; },
       get waitAt() { return waitAt; }, get queueAt() { return queueAt; }, get control() { return control; },

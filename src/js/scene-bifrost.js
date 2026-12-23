@@ -765,9 +765,8 @@
       },
       ...pilot.hooks
     });
-    // Ooga's Gambit's view and button only once its window opens (an unfinished game leaves the slot a mirror).
+    // Ooga's Gambit's view only once its window opens (an unfinished game leaves the slot a mirror).
     const chessOpen = !!BL.scenes.chess;
-    document.querySelector('[data-scene="bifrost"] [data-preset="chess"]').hidden = !chessOpen;
     hud.setDestinations(Object.keys(VIEW_NAMES).filter((name) => chessOpen || name !== "chess"), VIEW_NAMES);
     hud.setAreaLabel("₿IFRÖST");
     hud.el.modeDestination.title = "₿IFRÖST · choose a viewpoint";
