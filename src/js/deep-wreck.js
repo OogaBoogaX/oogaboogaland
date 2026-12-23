@@ -6,7 +6,7 @@
 // planks, sails and masts, easing round them rather than jumping.
 //
 // `build(root, camera)` is called from the Deep's enter, so every buffer exists before the first frame;
-// `collide(p)` after the swimmer moves, `place(dt)` after the scene places its camera, `update(t)` once a frame, and
+// `collide(p, dt)` after the swimmer moves, `place(dt)` after the scene places its camera, `update(t)` once a frame, and
 // `dispose()` from leave.
 (() => {
   "use strict";
@@ -1369,7 +1369,23 @@
     const inCab = (pad) => Math.abs(LOC.x - CAB.x) < CAB.hx + pad && Math.abs(LOC.z - CAB.z) < CAB.hz + pad && LOC.y > GUN && LOC.y < GUN + CAB.h + 0.13 + pad;
     const underPlank = () => Math.abs(LOC.x - PX) < 0.33 + SB && LOC.z * PS > PIN && LOC.z * PS < POUT + SB && LOC.y < plankY(LOC.z) + 0.05 + SB && LOC.y > plankY(LOC.z) - 0.05 - ROOF;
     const onPlank = (pad) => Math.abs(LOC.x - PX) < 0.33 + pad && LOC.z * PS > PIN && LOC.z * PS < POUT + pad && Math.abs(LOC.y - plankY(LOC.z)) < 0.05 + pad;
-    const collide = (p) => {
+    // How far the hatch's opening reaches in from its edges: the whole hole far from a floor, a body's width short of its
+    // edges (k = 1) in a floor and over the last FUNNEL before one, so a swimmer rising or sinking at the edge is drawn
+    // in rather than popped sideways in a frame
+    const FUNNEL = 0.8;
+    const toOpening = (k) => { const hx = HW - SB * k, hz = HD - SB * k; LOC.x = Math.max(HX - hx, Math.min(HX + hx, LOC.x)); LOC.z = Math.max(HZ - hz, Math.min(HZ + hz, LOC.z)); };
+    // one that slides into the hole along a floor (under its edge, or on it) is drawn in at a swimming pace instead,
+    // held under or on the edge until it is clear of it
+    const INTO = 1.6;
+    const drawIn = (step) => {
+      const hx = HW - SB, hz = HD - SB, tx = Math.max(HX - hx, Math.min(HX + hx, LOC.x)), tz = Math.max(HZ - hz, Math.min(HZ + hz, LOC.z));
+      LOC.x += Math.max(-step, Math.min(step, tx - LOC.x)); LOC.z += Math.max(-step, Math.min(step, tz - LOC.z));
+    };
+    const clearOfEdge = () => inHatch(SB - 1e-3);
+    // how far past the opening's edge a body reaches: a few centimetres for one already in the hole that drifted, more
+    // for one arriving beside it
+    const pastEdge = () => Math.max(0, Math.abs(LOC.x - HX) - (HW - SB), Math.abs(LOC.z - HZ) - (HD - SB));
+    const collide = (p, dt) => {
       toShip(p.x, p.y, p.z);
       // a swimmer carried far off in one jump (the bubble lift, a new dive) has left the hold whichever way it went
       if (inside && !inHull(1.5)) inside = false;
@@ -1387,8 +1403,20 @@
         else {
           const upper = LOC.y > GUN, lo = shaft ? HOLD + SB * 0.5 : upper ? GUN + SB * 0.5 : HOLD + SB * 0.5, hi = shaft ? Infinity : upper ? deckY(LOC.x) - ROOF : GUN - ROOF;
           LOC.x = Math.max(L0 + SB, Math.min(L1 - SB, LOC.x)); LOC.y = Math.max(lo, Math.min(hi, LOC.y));
-          // passing a floor through the hatch: kept off its edges
-          if (shaft && (LOC.y > GUN - ROOF && LOC.y < GUN + SB || LOC.y > deckY(LOC.x) - ROOF)) { LOC.x = Math.max(HX - HW + SB, Math.min(HX + HW - SB, LOC.x)); LOC.z = Math.max(HZ - HD + SB, Math.min(HZ + HD - SB, LOC.z)); }
+          // passing a floor through the hatch: kept off its edges, and eased toward the opening as it nears one
+          if (shaft) {
+            const y = LOC.y, under = GUN - ROOF, on = GUN + SB * 0.5, top = deckY(LOC.x) - ROOF; // the faces a body rests at
+            // already in the hole through a floor: held to it; arriving at a floor's face beside the hole: drawn in
+            const inFloor = y >= under && y <= on || y >= top;
+            if (inFloor && pastEdge() < 0.06) toOpening(1);
+            else if (inFloor) {
+              drawIn(INTO * dt);
+              if (!clearOfEdge()) LOC.y = y >= top ? top : y - under < on - y ? under : on;
+            } else {
+              const gap = y < under ? under - y : y <= on ? 0 : y < top ? Math.min(y - on, top - y) : 0;
+              if (gap < FUNNEL) toOpening(1 - gap / FUNNEL);
+            }
+          }
           if (!inBreach()) { const w = widthAtY(LOC.x, LOC.y) - SB; LOC.z = Math.max(-w, Math.min(w, LOC.z)); }
           // the gun cabinet: off its front, back, ends or top, whichever is nearest
           if (inCab(SB)) {
@@ -1400,9 +1428,12 @@
           if (!upper && !shaft) for (const [px, pz, r, h] of PROPS) { const R2 = (r + 0.9) ** 2, d2 = (LOC.x - px) ** 2 + (LOC.z - pz) ** 2; if (d2 < R2) { const top = HOLD + SB * 0.5 + (h + 0.05) * (1 - d2 / R2); if (LOC.y < top) LOC.y = top; } }
           fromShip(p);
         }
-      } else if (inHull(SB) && inHatch(0) && LOC.y > GUN) {
-        // coming down into the hatch from above: held to its opening
-        LOC.x = Math.max(HX - HW + SB, Math.min(HX + HW - SB, LOC.x)); LOC.z = Math.max(HZ - HD + SB, Math.min(HZ + HD - SB, LOC.z)); fromShip(p);
+      } else if (inHatch(0) && LOC.y > GUN && LOC.y < deckY(LOC.x) + SB + FUNNEL && inHull(SB + FUNNEL)) {
+        // coming down into the hatch from above: drawn in to its opening over the last stretch, then held to it
+        const on = deckY(LOC.x) + SB;
+        if (LOC.y < on && !clearOfEdge()) { drawIn(INTO * dt); if (!clearOfEdge()) LOC.y = on; }
+        else toOpening(Math.min(1, (on + FUNNEL - LOC.y) / FUNNEL));
+        fromShip(p);
       } else if (inHull(SB)) {
         if (inBreach()) { /* in the opening: free to swim on through or back out */ }
         else if (nearBreach()) { LOC.z = -(widthAtY(LOC.x, Math.min(LOC.y, deckY(LOC.x))) + SB); fromShip(p); }
@@ -1462,7 +1493,7 @@
       return LOC.y > dk - 0.1 || Math.abs(LOC.y - GUN) < 0.2 || !inHold(0.1, 0.1);
     };
     // how far along an offset from the target the view can stand, as a fraction of it, a step and a half short of a plank
-    const N_STEP = 24, MIN_VIEW = 2.2, SWING_RATE = 2.4, LIFT_RATE = 2.2, REACH_RATE = 2, PULL_RATE = 5, PROP_NEAR = 1.1;
+    const N_STEP = 24, MIN_VIEW = 2.2, SWING_RATE = 2.4, LIFT_RATE = 2.2, LOWER_RATE = 1.3, REACH_RATE = 2, PULL_RATE = 3, PROP_NEAR = 1.1;
     let camSwing = 0, lift = 0, reach = 1, propsAt = true;
     const AHEAD = { x: 0, y: 0, z: 0 }, LASTT = { x: 0, y: 0, z: 0 };
     let lastAz = 0;
@@ -1493,7 +1524,7 @@
       const over = LOC.y > deckY(LOC.x) - 0.3, shaft = over ? inHatch(-0.6) && LOC.y < deckY(LOC.x) + 2.5 : inHatch(0.05) && LOC.y > HOLD;
       // the lift eases toward looking down the shaft while in or over it, and back to the player's own pitch after
       const liftGoal = shaft ? Math.max(0, (over ? 1.25 : 1.45) - el0) : 0;
-      lift += Math.max(-LIFT_RATE * dt, Math.min(LIFT_RATE * dt, liftGoal - lift));
+      lift += Math.max(-LOWER_RATE * dt, Math.min(LIFT_RATE * dt, liftGoal - lift));
       const el = Math.min(1.45, el0 + lift);
       const room = (sw) => clearDir(T, len, az0 + sw, el);
       // the camSwing: eased back toward none while that leaves room; held while it has room; else the nearest angle to it

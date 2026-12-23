@@ -359,7 +359,7 @@
     p.x += vel.x * dt; p.y += vel.y * dt; p.z += vel.z * dt;
     // The current carries a swimmer along in the open sea, gently, as fast as payments arrive.
     if (region === "sea") { p.x += rooms.current.x * 0.5 * dt; p.z += rooms.current.z * 0.5 * dt; }
-    if (region === "sea") { stoneCollide(p); moundCollide(p); wreck.collide(p); }
+    if (region === "sea") { stoneCollide(p); moundCollide(p); wreck.collide(p, dt); }
     constrain(p);
     if (region === "sea") seaExits(p);
     // At rest on a couch or a stool, facing the way its sitter does, until any swimming key.
