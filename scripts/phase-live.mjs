@@ -93,9 +93,9 @@ export function connect({ port, protocol, media, reader, operator, machines }) {
         return claim;
       },
       watch: () => ask(media, "watch", { machine: i, deadline }, call("watch")),
-      tunnel(slot, socket, key, stop, step) {
-        try { requests.take(); } catch { socket.destroy(); stop(); return; }
-        client.tunnel(slot, socket, key, stop, step);
+      tunnel(slot, lane, socket, key, stop, step) {
+        try { requests.take(); } catch { socket.destroy(); stop("refused"); return; }
+        client.tunnel(slot, lane, socket, key, stop, step);
       } };
   });
   let failed = [];
@@ -437,6 +437,8 @@ export function authorizeCase(series, review, spec, ledger, opens) {
   throw new Error("Case outside approved prefix");
 }
 
+// The voice supervisor's fixed names for what ended its run first.
+const causes = new Set(["page", "step", "room", "lapse", "alarm", "wake", "fence", "drain"]);
 function current(snapshot, run, start, end, side) {
   const { state, guard, at } = snapshot;
   const stale = (field, delta) => {
@@ -445,7 +447,7 @@ function current(snapshot, run, start, end, side) {
   };
   if (snapshot.run !== run || state?.plan?.run !== run) stale("controller identity");
   if (!valid(at) || at < start || at > end) stale("snapshot time", at - (at < start ? start : end));
-  if (state.reason !== null) stale("controller stopped");
+  if (state.reason !== null) stale("controller stopped" + (causes.has(state.stoppedBy) ? " by " + state.stoppedBy : ""));
   if (!(state.heartbeatUntil > end)) stale("heartbeat", state.heartbeatUntil - end);
   if (state.phase === "drain") stale("controller draining");
   if (guard?.run !== run) stale("guard identity");

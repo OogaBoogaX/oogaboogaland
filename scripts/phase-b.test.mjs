@@ -715,7 +715,12 @@ test("rule: live observations require paired guards, a reviewed ledger and measu
   await assert.rejects(sample(), /Stale protocol monitor timestamp \(1 ms\)/);
   p.state.monitor.at--;
   m.state.reason = "emergency";
-  await assert.rejects(sample(), /Stale media controller stopped/);
+  // Only one of the supervisor's own names may follow.
+  for (const [cause, named] of [...["page", "step", "room", "lapse", "alarm", "wake", "fence", "drain"].map(name => [name, " by " + name]),
+    ["private detail", ""], [undefined, ""]]) {
+    m.state.stoppedBy = cause;
+    await assert.rejects(sample(), { message: "Stale media controller stopped" + named });
+  }
   m.state.reason = null;
   p.guard.until = now;
   await assert.rejects(sample(), /Stale protocol guard expiry \(0 ms\)/);

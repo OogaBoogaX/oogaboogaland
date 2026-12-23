@@ -308,10 +308,17 @@ export async function runCase(id, file, host) {
   const job = reserveJob(file, run, budget.maximum, budget.policy);
   const commands = (action, data) => pair.map(h => Promise.resolve().then(() => h.controller.command(h.plan.run, action, data)));
   const machines = fn => all(spec.machines, fn);
+  let cut = 0;
   const audio = async (action, config) => {
     const reply = await m.browser.step(media, action, config);
     if (action === "drain") requireProof(reply === true, "Media drain");
-    else requireProof(reply?.until > Date.now() && reply.result != null, "Media lease rejected during " + action);
+    else {
+      requireProof(reply?.until > Date.now() && reply.result != null, "Media lease rejected during " + action);
+      // Each page has two connections and needs one. The result says how many
+      // a case lost. More than one a page would have ended the run.
+      requireProof(Number.isSafeInteger(reply.cut) && reply.cut >= cut && reply.cut <= spec.receivers, "Voice connections cut=" + reply.cut);
+      cut = reply.cut;
+    }
     return reply?.result;
   };
   let abort, pump, settled = false, stopping = false, rows = [], samples = 0, heard = 0, quiet = 0;
@@ -528,7 +535,7 @@ export async function runCase(id, file, host) {
     requireProof(clear(final.protocol, run) && clear(final.media, media), "Missing cleanup");
     const micros = job.settle(budget.prepaid ? budget.maximum : final.usage, final.protocol);
     settled = true;
-    return { id, samples, heard, quiet, micros, tickCopies: ticks?.copies || [], callCopies: host.asks?.copies || [] };
+    return { id, samples, heard, quiet, micros, cut, tickCopies: ticks?.copies || [], callCopies: host.asks?.copies || [] };
   } finally {
     stopping = true;
     host.asks?.close();

@@ -178,45 +178,133 @@ test("regression: a machine opens its next page while the one before connects, a
   }
 });
 
-test("regression: a voice start leaves the direction of its first chunks for each page, and passes every one whole", async t => {
-  // The far end answers every chunk, as the voice room does. Each page
-  // asks 20 times, so 40 chunks pass and only the first 24 are noted.
-  const media = "c".repeat(32), sockets = new Set();
+// The provider's end of every connection, by page and lane, and a machine of
+// pages that open both of theirs as the page's own script does.
+async function tunnels(t, count, answer) {
+  const media = "c".repeat(32), far = new Map(), steps = [], stages = [];
   const room = createServer().on("upgrade", (req, socket) => {
-    sockets.add(socket);
-    socket.on("error", () => {}).on("data", text => socket.write("answer " + text));
+    const name = req.url.slice(6) + "/" + req.headers["x-lane"];
+    // It never closes its own half because the page has closed the other.
+    far.set(name, socket.on("error", () => {}).resume());
+    if (answer?.(name, socket) === false) return socket.end("HTTP/1.1 404 Not Found\r\n\r\n");
     socket.write("HTTP/1.1 101 Switching Protocols\r\nConnection: Upgrade\r\nUpgrade: websocket\r\n" +
       "Sec-WebSocket-Accept: " + "a".repeat(27) + "=\r\n\r\n");
   });
   await new Promise(resolve => room.listen(0, "127.0.0.1", resolve));
-  t.after(() => { for (const socket of sockets) socket.destroy(); room.close(); });
-  const steps = [], stages = [], heard = [];
   const link = connect({ port: room.address().port, protocol: "a".repeat(32), media, reader: "r".repeat(43), machines: ["m".repeat(43)] });
-  Object.assign(link.clients[0], { step: (...row) => { steps.push(row); }, progress: (slot, stage) => stages.push(stage),
-    claim: async () => ({ run: media, machine: 0, first: 0, end: 2, deadline: Date.now() + 60000, until: Date.now() + 20000 }),
+  Object.assign(link.clients[0], { step: (...row) => { steps.push(row); }, progress: (...row) => stages.push(row),
+    claim: async () => ({ run: media, machine: 0, first: 0, end: count, deadline: Date.now() + 60000, until: Date.now() + 20000 }),
     closed: async () => ({ accepted: true }) });
-  const page = slot => {
-    let socket, joined = false;
-    return { close: async () => socket?.destroy(), evaluate: async expression => !expression.includes("Attached") || joined,
-      async send() {}, open: url => new Promise(resolve => {
-        const { host } = new URL(url);
-        request(url + "signal", { headers: { Connection: "Upgrade", Upgrade: "websocket", Origin: "http://" + host,
-          "Sec-WebSocket-Key": "e".repeat(22) + "==" } }).on("upgrade", async (res, opened) => {
-          socket = opened.on("error", () => {});
-          for (let i = 0; i < 20; i++) {
-            const answer = new Promise(done => socket.once("data", text => done(String(text))));
-            socket.write(slot + "/" + i);
-            heard.push(await answer);
-          }
-          joined = true;
-          resolve();
-        }).end();
-      }) };
+  const pages = Array.from({ length: count }, (_, slot) => {
+    const page = { slot, wires: [], joined: false, running: true, async send() {},
+      async close() { page.running = false; for (const wire of page.wires) wire?.destroy(); },
+      evaluate: async expression => !expression.includes("Attached") || page.joined,
+      async open(url) {
+        const [, hosts] = /^const hosts = (.*);$/m.exec(await (await fetch(url + "start.js")).text());
+        const policy = (await fetch(url)).headers.get("content-security-policy");
+        const { host, pathname } = new URL(url), ports = JSON.parse(hosts);
+        assert.equal(ports[0], host);
+        assert.equal(new Set(ports).size, 2);
+        assert.ok(ports.every(port => policy.includes(" ws://" + port)));
+        await Promise.all(ports.map((port, lane) => new Promise(resolve => {
+          request("http://" + port + pathname + "signal", { headers: { Connection: "Upgrade", Upgrade: "websocket", Origin: "http://" + host,
+            "Sec-WebSocket-Key": "e".repeat(22) + "==" } }).on("upgrade", (res, opened) => {
+            page.wires[lane] = opened.on("error", () => {});
+            resolve();
+          }).on("error", resolve).end();
+        })));
+        await page.used?.();
+        page.joined = page.wires.some(Boolean);
+      } };
+    return page;
+  });
+  const devices = fleet(link, pages);
+  t.after(async () => {
+    await devices.close().catch(() => {});
+    for (const socket of far.values()) socket.destroy();
+    room.close();
+  });
+  return { far, steps, stages, pages, devices, attach: () => devices.attach(media, count) };
+}
+const next = socket => new Promise(done => socket.once("data", text => done(String(text))));
+async function until(ready) {
+  for (let i = 0; i < 400 && !ready(); i++) await new Promise(resolve => setTimeout(resolve, 5));
+  assert.ok(ready());
+}
+
+test("regression: a voice start leaves the direction of its first chunks for each page, and passes every one whole", async t => {
+  // The far end answers every chunk, as the voice room does. Each page
+  // asks 20 times, so 40 chunks pass and only the first 24 are noted.
+  const heard = [], { steps, stages, pages, devices, attach } = await tunnels(t, 2, (name, socket) => {
+    socket.on("data", text => socket.write("answer " + text));
+  });
+  for (const page of pages) page.used = async () => {
+    for (const [lane, wire] of page.wires.entries()) for (let i = 0; i < 20; i++) {
+      const answer = next(wire);
+      wire.write(page.slot + "/" + lane + "/" + i);
+      heard.push(await answer);
+    }
   };
-  const devices = fleet(link, [page(0), page(1)]);
-  assert.equal(await devices.attach(media, 2), true);
+  assert.equal(await attach(), true);
   await devices.close();
-  assert.deepEqual(heard, [0, 1].flatMap(slot => Array.from({ length: 20 }, (_, i) => "answer " + slot + "/" + i)));
+  assert.deepEqual(heard, [0, 1].flatMap(slot => [0, 1].flatMap(lane =>
+    Array.from({ length: 20 }, (_, i) => "answer " + slot + "/" + lane + "/" + i))));
+  // The second connection carries copies. It leaves no notes of its own.
   assert.deepEqual(steps, [0, 1].flatMap(slot => Array.from({ length: 24 }, (_, i) => [slot, i % 2 ? "received" : "sent"])));
   assert.equal(stages.length, 11);
+});
+
+test("regression: a page that has joined outlives one of its connections, and only its last one ends the machine", async t => {
+  // Series 55 case 2. The provider ended one page's only connection after 560
+  // seconds and the machine closed its eight browsers within 40 milliseconds.
+  const { far, stages, pages, devices, attach } = await tunnels(t, 3), lost = () => stages.slice(16);
+  assert.equal(await attach(), true);
+  assert.equal(stages.length, 16);
+  assert.deepEqual([...far.keys()].sort(), ["0/0", "0/1", "1/0", "1/1", "2/0", "2/1"]);
+  const gone = [];
+  for (const { slot, wires } of pages) for (const [lane, wire] of wires.entries()) wire.once("close", () => gone.push(slot + "/" + lane));
+  // Reset in the middle of a frame, closed in good order, and dropped by the page itself.
+  const part = next(pages[0].wires[0]);
+  far.get("0/0").write(Buffer.from([0x81, 0x7e, 0x02]));
+  assert.equal((await part).length, 3);
+  far.get("0/0").resetAndDestroy();
+  await until(() => lost().length === 1);
+  far.get("1/1").end();
+  await until(() => lost().length === 2);
+  pages[2].wires[0].destroy();
+  await until(() => lost().length === 3 && far.get("2/0").readableEnded && gone.length === 3);
+  assert.deepEqual(lost(), [[0, "wire-0-reset"], [1, "wire-1-closed"], [2, "wire-0-page"]]);
+  assert.deepEqual(gone.sort(), ["0/0", "1/1", "2/0"]);
+  assert.ok(pages.every(page => page.running));
+  // Every page's other connection still passes both ways.
+  for (const [slot, lane] of [[0, 1], [1, 0], [2, 1]]) for (const [from, to] of [[far.get(slot + "/" + lane), pages[slot].wires[lane]],
+    [pages[slot].wires[lane], far.get(slot + "/" + lane)]]) {
+    const heard = next(to);
+    from.write("still here");
+    assert.equal(await heard, "still here");
+  }
+  far.get("1/0").end();
+  await until(() => pages.every(page => !page.running));
+  assert.deepEqual(lost().slice(3), [[1, "wire-0-closed"], [1, "tunnel-disconnected"]]);
+  await devices.close();
+});
+
+test("rule: a page joins with either of its connections when the other never opens, and ends its machine without any", async t => {
+  const second = stages => stages.filter(([slot, stage]) => slot === 1 && /wire|disconnected|attached/.test(stage)).map(row => row[1]);
+  for (const lane of [0, 1]) {
+    const { far, stages, pages, devices, attach } = await tunnels(t, 2, name => name !== "1/" + lane);
+    assert.equal(await attach(), true);
+    assert.deepEqual(second(stages), ["wire-" + lane + "-refused", "attached"]);
+    assert.ok(pages.every(page => page.running));
+    // It has none to spare.
+    far.get("1/" + (1 - lane)).end();
+    await until(() => pages.every(page => !page.running));
+    assert.deepEqual(second(stages).slice(2), ["wire-" + (1 - lane) + "-closed", "tunnel-disconnected"]);
+    await devices.close();
+  }
+  const { stages, pages, devices, attach } = await tunnels(t, 2, name => name[0] !== "1");
+  assert.equal(await attach(), false);
+  await assert.rejects(devices.close(), /Unconfirmed browser shutdown/);
+  assert.deepEqual(second(stages).sort(), ["tunnel-disconnected", "wire-0-refused", "wire-1-refused"]);
+  assert.ok(pages.every(page => !page.running));
 });

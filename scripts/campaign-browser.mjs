@@ -1,5 +1,5 @@
 // Disposable private media machine. Use one process and one credential per
-// approved machine. Only the one-slot loopback tunnel reaches each fresh page.
+// approved machine. Only the one-slot loopback tunnels reach each fresh page.
 import { createServer, request as loopbackRequest } from "node:http";
 import { request } from "node:https";
 import { randomBytes } from "node:crypto";
@@ -10,28 +10,32 @@ import { launch } from "../test/browser.mjs";
 
 const markup = '<!doctype html><meta charset="utf-8"><title>Private audio fixture</title>' +
   '<button type="button" disabled>Join</button><script type="module" src="start.js"></script>';
-const start = `import { browserAgent } from "./browser-wire.js";
+const start = `import { browserAgent, WirePair } from "./browser-wire.js";
 import { fixtureMedia } from "./media.js";
 const button = document.querySelector("button");
 button.onclick = async event => {
   if (button.disabled || !event.isTrusted || !navigator.userActivation.isActive) return;
   button.disabled = true;
-  const socket = new WebSocket("ws://" + location.host + location.pathname + "signal");
-  const opened = new Promise(resolve => { socket.onopen = resolve; });
+  const wires = new WirePair(), opened = hosts.map(host => new Promise(resolve => {
+    const socket = new WebSocket("ws://" + host + location.pathname + "signal");
+    wires.add(socket);
+    // One that never opens has left the pair by then.
+    socket.onopen = socket.onerror = resolve;
+  }));
   let audio;
-  socket.onclose = () => {
+  wires.addEventListener("close", () => {
     document.title = "Closed";
     if (audio && audio.state !== "closed") audio.close().catch(() => {});
-  };
+  });
   try {
     // Start only the silent graph on this gesture. The state alone can
     // say running before Chrome has acknowledged resume on every page.
     audio = new AudioContext({ sampleRate: 48000 });
-    await Promise.all([opened, audio.resume()]);
-    if (socket.readyState !== WebSocket.OPEN || audio.state !== "running") return socket.close();
-    browserAgent(socket, (...args) => fixtureMedia(...args, audio));
+    await Promise.all([...opened, audio.resume()]);
+    if (!wires.size || audio.state !== "running") return wires.close();
+    browserAgent(wires, (...args) => fixtureMedia(...args, audio));
     document.title = "Attached";
-  } catch { socket.close(); }
+  } catch { wires.close(); }
 };
 button.disabled = false;
 button.focus();`;
@@ -65,24 +69,25 @@ function transport(origin, run, machine, token, connect) {
     return response.json();
   }
   return { run, machine, probe: () => read("/probe"), claim: () => read("/claim"), watch: signal => read("/watch", signal), closed: () => read("/closed"),
-    tunnel(slot, client, key, stop, step) {
+    // Tell the caller how a connection ended: never opened, broken or closed.
+    tunnel(slot, lane, client, key, stop, step) {
       // Forward only the handshake key. No cookies, browser origin or control
       // credentials cross into a media page. Chrome verifies the response.
-      const req = connect(origin + "/peer/" + slot, { headers: { ...headers,
+      const req = connect(origin + "/peer/" + slot, { headers: { ...headers, "x-lane": String(lane),
         Connection: "Upgrade", Upgrade: "websocket", "Sec-WebSocket-Version": "13", "Sec-WebSocket-Key": key } });
       const timer = setTimeout(() => req.destroy(), 8000);
-      req.once("error", stop);
-      req.once("response", res => { res.destroy(); stop(); });
+      req.once("error", () => stop("refused"));
+      req.once("response", res => { res.destroy(); stop("refused"); });
       client.once("close", () => req.destroy());
       req.once("upgrade", (res, upstream, head) => {
         clearTimeout(timer);
         const accept = res.headers["sec-websocket-accept"];
         if (client.destroyed || res.statusCode !== 101 || !/^[a-zA-Z0-9+/]{27}=$/.test(accept)) {
           upstream.destroy();
-          stop();
+          stop("refused");
           return;
         }
-        upstream.on("error", stop).once("close", stop);
+        upstream.on("error", () => stop("reset")).once("close", () => stop("closed"));
         client.once("close", () => upstream.destroy());
         client.write("HTTP/1.1 101 Switching Protocols\r\nConnection: Upgrade\r\nUpgrade: websocket\r\n" +
           "Sec-WebSocket-Accept: " + accept + "\r\n\r\n");
@@ -153,26 +158,30 @@ export async function browsersReady(browsers) {
 export async function runMachine(client, browsers, signal) {
   if (!browsers.length || browsers.length > 200 || signal.aborted)
     throw new Error("Invalid local browser ceiling");
-  const files = new Map([["", markup], ["start.js", start]]);
+  const files = new Map([["", markup]]);
   for (const file of ["browser-wire.js", "media.js", "syllables.js", "matrix.js"])
     files.set(file, readFileSync(new URL("../worker/crowd/" + file, import.meta.url)));
   // Report only synthetic slots and fixed stages. Browser errors can include
   // local URLs, profile paths and the one-use nonce.
   const progress = (slot, stage) => client.progress?.(slot, stage);
   progress(null, "claim");
-  const claim = await client.claim(), slots = new Map(), pipes = new Set();
-  let base, expired, poll, stopped = false, end, pending = null;
+  const claim = await client.claim(), slots = [new Map(), new Map()], pipes = new Set();
+  // How many of each page's connections have not ended.
+  const open = new Map(), bases = [];
+  let expired, poll, stopped = false, end, pending = null;
   const done = new Promise(resolve => { end = resolve; });
-  const server = createServer((req, res) => {
+  // The WebSocket protocol allows one connecting socket at a time to an
+  // address and port. With a port each, a page opens both in the time of one.
+  const servers = slots.map((_, lane) => createServer((req, res) => {
     if (req.url === "/favicon.ico") { res.writeHead(204).end(); return; }
     const path = req.url.split("/");
-    if (req.headers.host !== base || req.method !== "GET" || path.length !== 3 ||
-        !slots.has(path[1]) || !files.has(path[2])) { res.writeHead(404).end(); return; }
+    if (req.headers.host !== bases[0] || req.method !== "GET" || path.length !== 3 ||
+        !slots[0].has(path[1]) || !files.has(path[2])) { res.writeHead(404).end(); return; }
     res.writeHead(200, { "Content-Type": path[2] ? "text/javascript" : "text/html", "Cache-Control": "no-store",
       "Referrer-Policy": "no-referrer", "Permissions-Policy": "microphone=(), camera=()",
-      "Content-Security-Policy": "default-src 'none'; script-src 'self'; connect-src ws://" + base });
+      "Content-Security-Policy": "default-src 'none'; script-src 'self'; connect-src ws://" + bases.join(" ws://") });
     res.end(files.get(path[2]));
-  });
+  }).on("upgrade", (...args) => connected(lane, ...args)));
   function stop() {
     if (stopped) return;
     stopped = true;
@@ -199,22 +208,33 @@ export async function runMachine(client, browsers, signal) {
       } catch { lost(null, "watch-failed"); }
     }, Math.min(4000, Math.max(500, until - now - 3000)));
   }
-  server.on("upgrade", (req, socket, head) => {
-    const path = req.url.split("/"), slot = slots.get(path[1]), key = req.headers["sec-websocket-key"];
-    if (stopped || req.headers.host !== base || req.headers.origin !== "http://" + base ||
+  function connected(lane, req, socket, head) {
+    const path = req.url.split("/"), slot = slots[lane].get(path[1]), key = req.headers["sec-websocket-key"];
+    if (stopped || req.headers.host !== bases[lane] || req.headers.origin !== "http://" + bases[0] ||
         path.length !== 3 || path[2] !== "signal" || slot === undefined || head.length ||
         !/^[a-zA-Z0-9+/]{22}==$/.test(key)) { socket.destroy(); return; }
-    slots.delete(path[1]);
+    slots[lane].delete(path[1]);
     pipes.add(socket);
-    const disconnected = () => lost(slot, "page-disconnected");
-    socket.on("error", disconnected).once("close", disconnected);
-    progress(slot, "tunnel");
+    // A page opens and goes on with its other connection. Nothing replaces
+    // the lost one. Without another the machine ends.
+    const ended = (how, stage) => {
+      if (stopped || !pipes.delete(socket)) return;
+      socket.destroy();
+      progress(slot, "wire-" + lane + "-" + how);
+      open.set(slot, open.get(slot) - 1);
+      if (!open.get(slot)) lost(slot, stage);
+    };
+    // Note a page that ends its half first, before the far half follows it.
+    const disconnected = () => ended("page", "page-disconnected");
+    socket.on("error", disconnected).once("end", disconnected).once("close", disconnected);
+    if (!lane) progress(slot, "tunnel");
     // A voice start has one total and many steps, any of which can wait at
-    // the provider. Note the direction of the first few chunks, no more.
+    // the provider. Note the direction of the first few chunks on the first
+    // connection, no more. The second carries the same ones.
     let steps = 0;
-    client.tunnel(slot, socket, key, () => lost(slot, "tunnel-disconnected"),
-      way => { if (steps++ < 24) client.step?.(slot, way); });
-  });
+    client.tunnel(slot, lane, socket, key, how => ended(how, "tunnel-disconnected"),
+      lane ? null : way => { if (steps++ < 24) client.step?.(slot, way); });
+  }
   signal.addEventListener("abort", stop, { once: true });
   try {
     if (signal.aborted || claim.run !== client.run || claim.machine !== client.machine ||
@@ -222,15 +242,19 @@ export async function runMachine(client, browsers, signal) {
         claim.end > 200 || claim.first >= claim.end || claim.end - claim.first > browsers.length ||
         !Number.isSafeInteger(claim.deadline)) throw new Error("Invalid browser assignment");
     arm(claim.until);
-    await new Promise((resolve, reject) => server.once("error", reject).listen(0, "127.0.0.1", resolve));
-    base = "127.0.0.1:" + server.address().port;
+    for (const server of servers) {
+      await new Promise((resolve, reject) => server.once("error", reject).listen(0, "127.0.0.1", resolve));
+      bases.push("127.0.0.1:" + server.address().port);
+    }
+    files.set("start.js", "const hosts = " + JSON.stringify(bases) + ";\n" + start);
     const joining = [];
     for (let slot = claim.first; slot < claim.end && !stopped; slot++) {
       pending = slot;
       const nonce = randomBytes(24).toString("hex"), page = browsers[slot - claim.first];
-      slots.set(nonce, slot);
+      for (const lane of slots) lane.set(nonce, slot);
+      open.set(slot, slots.length);
       progress(slot, "navigate");
-      await page.open("http://" + base + "/" + nonce + "/");
+      await page.open("http://" + bases[0] + "/" + nonce + "/");
       const ready = async expression => {
         const deadline = Date.now() + 10000;
         while (!stopped && Date.now() < deadline) {
@@ -253,12 +277,12 @@ export async function runMachine(client, browsers, signal) {
       await page.send("Input.dispatchKeyEvent", { ...space, type: "keyUp" });
       // What is left is the tunnel's handshake over the network. The next
       // page opens beside it: 16 pages in turn took a whole meter window more.
-      const joined = ready('document.title === "Attached"').then(() => {
+      const attached = ready('document.title === "Attached"').then(() => {
         progress(slot, "attached");
         client.attached?.(slot);
       });
-      joined.catch(() => lost(slot, "setup-failed"));
-      joining.push(joined);
+      attached.catch(() => lost(slot, "setup-failed"));
+      joining.push(attached);
     }
     await Promise.all(joining);
     await done;
@@ -268,8 +292,10 @@ export async function runMachine(client, browsers, signal) {
   } finally {
     stop();
     signal.removeEventListener("abort", stop);
-    server.close();
-    server.closeAllConnections();
+    for (const server of servers) {
+      server.close();
+      server.closeAllConnections();
+    }
     // close(true) waits for process exit. Never return a zero receipt when
     // exit is uncertain, including a hung machine or interrupted launcher.
     await Promise.all(browsers.map(page => page.close(true)));

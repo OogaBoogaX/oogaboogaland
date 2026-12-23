@@ -37,11 +37,11 @@ export default {
       const grant = await host.claim(machine, digests.length);
       return grant ? reply(grant) : deny();
     }
-    const slot = /^\/peer\/(0|[1-9]\d?|1\d\d)$/.exec(url.pathname);
-    if (!slot || request.headers.get("Upgrade")?.toLowerCase() !== "websocket" ||
-        !await host.consume(machine, Number(slot[1]))) return deny();
+    const slot = /^\/peer\/(0|[1-9]\d?|1\d\d)$/.exec(url.pathname), lane = request.headers.get("x-lane");
+    if (!slot || !/^[01]$/.test(lane) || request.headers.get("Upgrade")?.toLowerCase() !== "websocket" ||
+        !await host.consume(machine, Number(slot[1]), Number(lane))) return deny();
     return env.BROWSERS.fetch(new Request(origin + "/browser", { headers: {
-      Upgrade: "websocket", "x-run": run, "x-slot": slot[1]
+      Upgrade: "websocket", "x-run": run, "x-slot": slot[1], "x-lane": lane
     } }));
   }
 };
@@ -101,12 +101,13 @@ export class CampaignHosts extends DurableObject {
     });
   }
 
-  async consume(machine, slot) {
-    if (!Number.isInteger(slot) || slot < 0 || slot >= 200) return false;
+  // A page has two connections. Each opens once, so a lost one stays lost.
+  async consume(machine, slot, lane) {
+    if (!Number.isInteger(slot) || slot < 0 || slot >= 200 || lane !== 0 && lane !== 1) return false;
     const until = await this.watch(machine, this.env.HOST_DIGESTS.split(",").length);
     if (!until) return false;
     return this.ctx.blockConcurrencyWhile(async () => {
-      const claim = await this.ctx.storage.get("machine:" + machine), key = "slot:" + slot;
+      const claim = await this.ctx.storage.get("machine:" + machine), key = "slot:" + slot + ":" + lane;
       if (this.#locked || Date.now() >= until || !claim || slot < claim.first || slot >= claim.end ||
           Date.now() >= claim.deadline || await this.ctx.storage.get(key)) return false;
       await this.ctx.storage.put(key, true);

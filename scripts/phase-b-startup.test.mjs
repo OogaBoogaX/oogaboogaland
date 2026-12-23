@@ -18,8 +18,11 @@ test("contract: the real voice supervisor renews, samples and drains 200 slots a
   assert.deepEqual([report.opens, report.stopped, report.matching, report.repeated], [200, 200, 199, true]);
   // A renewal a browser refuses, or during which its page leaves, names that, fences all peers and cannot be retried.
   // Listeners joining two at a time keep the exact inventory, and nothing else is accepted before the last packet.
-  for (const how of ["--reject-renewal", "--close-page", "--pairs"]) assert.equal(execFileSync(process.execPath,
-    ["--no-warnings", script, how], { encoding: "utf8", stdio: "pipe" }), "");
+  // A page begins with one connection and goes on after losing one of two, not without any.
+  // Whatever ends a run first is the cause the controller keeps.
+  for (const how of ["--reject-renewal", "--close-page", "--pairs", "--cut-page", "--one-wire",
+    "--end=alarm", "--end=wake", "--end=fence", "--end=room", "--end=lapse", "--end=lapse --idle"]) assert.equal(execFileSync(process.execPath,
+    ["--no-warnings", script, ...how.split(" ")], { encoding: "utf8", stdio: "pipe" }), "");
 });
 
 test("regression: slow and late voice starts keep the first renewals and their samples inside their windows", async t => {
@@ -42,6 +45,9 @@ test("regression: slow and late voice starts keep the first renewals and their s
     const prep = [], renewals = [], samples = [], receipts = [], beats = [], stops = [], asks = [];
     let window = 0, rotations = 0, generator = "idle", open = false, busy = false, changed, done, closed = false;
     let joined = 0, late = 0, first, dispatch, due, begun;
+    // Each of the four pages has lost one of its two connections by the fourth sample.
+    const lost = () => fault === "recount" && samples.length > 1 ? 0 : fault === "uncounted" && samples.length ? undefined :
+      Math.min(samples.length, fault === "excess" ? 5 : fault === "complete" || fault === "recount" ? 4 : 0);
     function lane(id, players, publishers) {
       const plan = { run: id, players, publishers, seed: 1482, deadline, machines: 1,
         maxLagMs: 3000, limit: { micros: 200000000 } };
@@ -113,7 +119,7 @@ test("regression: slow and late voice starts keep the first renewals and their s
         joined = Math.min(4, joined + 2);
         late = fault === "waiting" || fault === "caught" && prep.length === 2 || fault === "brim" && prep.length < 10 ? 1 : 0;
         busy = false;
-        return { until: deadline, result: { joined: firstPair && fault === "skipped" ? 4 : joined,
+        return { until: deadline, cut: 0, result: { joined: firstPair && fault === "skipped" ? 4 : joined,
           late: fault === "count" ? joined + 1 : late } };
       }
       const opening = action === "renew" && !begun;
@@ -125,7 +131,7 @@ test("regression: slow and late voice starts keep the first renewals and their s
           await wait(549);
           busy = false;
           if (fault === "prepare") return null;
-          return { until: deadline, result: true };
+          return { until: deadline, cut: 0, result: true };
         }
         begun = Date.now();
         if (fault === "refused") {
@@ -166,7 +172,7 @@ test("regression: slow and late voice starts keep the first renewals and their s
       if (action === "rotate" && fault === action) throw new Error("Rotation failed");
       if (action === "renew" && !opening && fault === "protocol") return null;
       if (action === "rotate" || action === "prime") changed = Date.now();
-      return { until: deadline, result: action === "sample" ? { receivers: 4, matching: 2, expected: 2 } : true };
+      return { until: deadline, cut: lost(), result: action === "sample" ? { receivers: 4, matching: 2, expected: 2 } : true };
     } };
     const id = "16-distributed";
     const attempt = runCase(id, file, { protocol, media: voice, reviewed: true, verify() {},
@@ -287,6 +293,13 @@ test("regression: slow and late voice starts keep the first renewals and their s
   assert.equal(brim.generator, "driven");
   assert.equal(brim.done, "Startup meter deadline");
   assert.deepEqual(brim.samples, []);
+  // A count above one a page, one that falls or none at all ends the case
+  // with the reply that says so.
+  for (const [fault, count, samples] of [["excess", 5, 5], ["recount", 0, 2], ["uncounted", undefined, 1]]) {
+    const failed = await replay(fault);
+    assert.equal(failed.done, "Voice connections cut=" + count);
+    assert.equal(failed.samples.length, samples);
+  }
   const late = await replay("late");
   assert.equal(late.done, "Expired voice sample window");
   assert.equal(late.samples.length, 1);

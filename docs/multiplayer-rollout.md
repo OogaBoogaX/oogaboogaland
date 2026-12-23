@@ -588,8 +588,11 @@ node scripts/campaign-browser.mjs "$PRIVATE_ORIGIN" "$RUN" "$MACHINE" "$MAX_PAGE
 Set the local browser ceiling to the approved allocation. Machine `m` of
 `n` owns slots from `floor(m * 200 / n)` up to, excluding,
 `floor((m + 1) * 200 / n)`. Each slot gets a fresh browser, a user gesture
-and one loopback connection. A machine starts all its browsers before its
-claim and none after it. macOS can hold a program's start while it scans the
+and two loopback connections, each on a port of its own. The WebSocket
+protocol lets a browser open only one connection at a time to an address and
+port. Both reach the voice supervisor on the same slot with a different
+`x-lane`, and the gateway admits each once.
+A machine starts all its browsers before its claim and none after it. macOS can hold a program's start while it scans the
 application, which took 11.0 s when it ended a case on 20 December 2026. The
 driver allows a start ten seconds.
 The private page focuses Join when ready. Once the page records its first
@@ -602,8 +605,13 @@ Keep browser errors, local URLs and credentials out of that record.
 With `step(slot, way)` they can also note when each of a slot's first 24
 chunks passed the tunnel, `sent` by the page or `received` by it. That shows
 where a voice start waited, which otherwise has only one total. A chunk can
-hold part of a message or several, so it never proves that one arrived. The
-record carries no content, size or provider name.
+hold part of a message or several, so it never proves that one arrived. Only
+the first connection is noted. The record carries no content, size or
+provider name.
+When a connection ends, `progress` notes it as `wire-0-` or `wire-1-` with
+`closed` or `reset` for the far end, `page` for the page and `refused` when it
+never opened. The page opens or goes on with the other one. Losing that too
+ends the machine.
 Microphone and camera access are disabled.
 Keep observations and heartbeats current throughout attachment and renewal.
 Attach within 60 seconds of the first connection. Begin the provider session
@@ -618,7 +626,8 @@ independently, settle costs, revoke credentials, remove ingress and retire
 the gateway with the other roles. Use a new run for a retry.
 
 `node scripts/campaign-browser-check.mjs` exercises one browser entirely
-on loopback. It requires no credentials and opens no provider sessions.
+on loopback. With `--refused` that browser's first connection never opens.
+Neither form requires credentials or opens a provider session.
 
 ### Island drain
 
@@ -802,7 +811,16 @@ starts or ticks after a stop. When the
 supervisor reports a failed driver, the operator records a known renewal
 stage such as `media` or `room-refused`, or `browser-closed` when a page left
 before a driver could name one. An absent reply or an unknown label still
-stops the case without copying remote error text. The first
+stops the case without copying remote error text. When a window finds the
+controller stopped, the message ends with the supervisor's first cause, such
+as `by page` ([their meanings](island-crowd.md)).
+
+Every voice reply counts the page connections lost so far. A count that is
+absent or falls stops the case. A page that loses both ends it at once, so
+every page of a pass had a connection throughout. A pass is reported with its
+count. Three or more need an explanation before the case counts.
+
+The first
 live renewal is due two seconds after the final preparation renewal
 was dispatched. Preparation contributes no hold time or samples. The previous
 observation still expires after five seconds. Require the first full batch
