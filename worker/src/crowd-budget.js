@@ -104,6 +104,7 @@ export const control = (s, action, now) => {
 export const record = s => ({
   heartbeatUntil: s.heartbeatUntil,
   monitor: s.monitor, plan: s.plan, phase: s.phase, started: s.started, stopped: s.stopped, releaseAt: s.releaseAt, reason: s.reason,
+  ...(s.stoppedBy && { stoppedBy: s.stoppedBy }),
   machines: s.slots.filter(Boolean).length, actual: s.actual, reserved: s.reserved, peakLagMs: s.peakLagMs
 });
 
@@ -113,7 +114,7 @@ export const settlement = (s, source) => s.reason ? {
   ...(s.generatorHost ? { generatorHost: s.generatorHost } : {}),
   monitor: s.monitor, version: 1, source, runId: s.plan.run, seed: s.plan.seed, players: s.plan.players,
   machines: s.plan.machines, participating: s.participating, startMs: s.started, endMs: s.stopped,
-  releaseMs: s.releaseAt, reason: s.reason, playerMs: s.playerMs, machineMs: s.machineMs,
+  releaseMs: s.releaseAt, reason: s.reason, ...(s.stoppedBy && { stoppedBy: s.stoppedBy }), playerMs: s.playerMs, machineMs: s.machineMs,
   actual: copy(s.actual), reserved: copy(s.reserved), limit: copy(s.plan.limit),
   forecastMicros: s.plan.forecastMicros, peakLagMs: s.peakLagMs
 } : null;

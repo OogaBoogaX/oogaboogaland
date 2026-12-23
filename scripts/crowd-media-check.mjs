@@ -6,7 +6,7 @@ const { DatabaseSync } = await import("node:sqlite");
 const { CrowdController, CrowdGuard } = await import("../worker/src/crowd-controller.js");
 const { BrowserSupervisor } = await import("../worker/crowd/supervisor.js");
 const { CrowdMediaRegistry } = await import("../worker/crowd/registry.js");
-const { browserAgent } = await import("../worker/crowd/browser-wire.js");
+const { browserAgent, WirePair } = await import("../worker/crowd/browser-wire.js");
 const { CROWD_ORIGIN } = await import("../worker/src/crowd-fixtures.js");
 
 const db = new DatabaseSync(":memory:");
@@ -33,10 +33,15 @@ function context(name) {
 class Socket extends EventTarget {
   accept() {}
   send(data) { queueMicrotask(() => this.peer.dispatchEvent(new MessageEvent("message", { data }))); }
-  close() {
+  close(code = 1005, reason = "") {
     if (this.closed) return;
     this.closed = this.peer.closed = true;
-    this.peer.dispatchEvent(new Event("close"));
+    this.peer.dispatchEvent(Object.assign(new Event("close"), { code, reason }));
+  }
+  // The network ends it. Both ends hear so, and neither said goodbye.
+  cut() {
+    this.closed = this.peer.closed = true;
+    for (const end of [this, this.peer]) end.dispatchEvent(Object.assign(new Event("close"), { code: 1006, reason: "" }));
   }
 }
 globalThis.WebSocketPair = class {
@@ -77,8 +82,10 @@ globalThis.fetch = async (url, init) => {
 };
 
 const run = "a".repeat(32), common = { SITE_ORIGIN: CROWD_ORIGIN, ENVIRONMENT: "crowd-staging" };
+// Without a lost page or a failed step, each of these ends a run too.
+const cause = process.argv.find(arg => arg.startsWith("--end="))?.slice(6);
 // The small profile, whose listeners join two to a step.
-const pairs = process.argv.includes("--pairs");
+const pairs = process.argv.includes("--pairs") || !!cause;
 const plan = { run, ...(pairs ? { players: 4, publishers: 2, machines: 2 } : { players: 200, publishers: 1, machines: 10 }),
   opens: now, startBefore: now + 5000,
   deadline: now + 120000, seed: 1482, maxLagMs: 200, forecastMicros: 500,
@@ -91,13 +98,14 @@ env.CROWD_CONTROLLER = { getByName: () => controller };
 env.CROWD_GUARD = { getByName: () => guard };
 const registry = new CrowdMediaRegistry(context(run), { ...common, CROWD_RUN: run,
   CROWD_SFU_APP: "b".repeat(32), CROWD_SFU_SECRET: "fake", CROWD_MACHINES: { fence: name => host.fence(name) } });
-const ctx = context(run);
+const ctx = context(run), players = [];
 const room = {
   async fetch(req) {
     const get = k => req.headers.get("x-" + k);
     assert.ok(await controller.redeemFixtures({ run, serial: +get("serial"), machine: +get("machine"),
       items: [{ slot: +get("slot"), ticket: get("ticket") }] }));
-    return { status: 101, webSocket: new SocketPairEnd() };
+    players.push(new SocketPairEnd());
+    return { status: 101, webSocket: players.at(-1) };
   },
   async renew(q, measure) {
     if (!await controller.redeemFixtures(q)) return false;
@@ -106,8 +114,9 @@ const room = {
   }
 };
 class SocketPairEnd extends EventTarget { accept() {} close() {} }
-const host = new BrowserSupervisor(ctx, { ...common, CROWD_RUN: run, CROWD_CONTROLLER: env.CROWD_CONTROLLER,
-  CROWD_REGISTRY: { getByName: () => registry }, CROWD_ROOMS: { getByName: () => room } });
+const supervised = { ...common, CROWD_RUN: run, CROWD_CONTROLLER: env.CROWD_CONTROLLER,
+  CROWD_REGISTRY: { getByName: () => registry }, CROWD_ROOMS: { getByName: () => room } };
+const host = new BrowserSupervisor(ctx, supervised);
 await ctx.ready;
 assert.equal((await controller.command(run, "start")).heartbeatUntil, now + 30000);
 const observe = () => controller.observe({ run, at: now, startMs: plan.opens, spentMicros: 0, tailMicros: 5 });
@@ -115,6 +124,8 @@ assert.ok(await observe());
 
 // A renewal one browser refuses, or during which its page leaves.
 const leave = process.argv.includes("--close-page"), refuse = leave || process.argv.includes("--reject-renewal");
+// Each page's own end of its two connections.
+const wires = [];
 let page;
 // The last page's first packet is late.
 const packet = Promise.withResolvers();
@@ -149,15 +160,30 @@ async function peer(lease, budget, slot, options) {
   };
 }
 
-async function open() {
+const connection = headers => host.fetch(new Request(CROWD_ORIGIN + "/browser", { headers: { "x-run": run, ...headers } }));
+const start = { media, speech: true, micros: 1, want: { bytes: 6000, frames: 500, micros: 1000 } };
+async function attach(missing = false) {
   for (let slot = 0; slot < plan.players; slot++) {
-    const response = await host.fetch(new Request(CROWD_ORIGIN + "/browser", { headers: { "x-slot": String(slot), "x-run": run } }));
-    assert.equal(response.status, 101);
-    page ??= response.webSocket;
-    browserAgent(response.webSocket, peer);
+    const both = new WirePair();
+    wires.push([]);
+    for (const lane of missing && !slot ? [0] : [0, 1]) {
+      const response = await connection({ "x-slot": String(slot), "x-lane": String(lane) });
+      assert.equal(response.status, 101);
+      wires[slot].push(response.webSocket);
+      both.add(response.webSocket);
+    }
+    page ??= both;
+    browserAgent(both, peer);
   }
-  const start = { media, speech: true, micros: 1, want: { bytes: 6000, frames: 500, micros: 1000 } };
-  assert.equal((await host.step(run, "begin", start, 1))?.result, true);
+  // Each opens once, and nothing else opens.
+  for (const headers of [{ "x-slot": "1", "x-lane": "1" }, { "x-slot": "0" }, { "x-slot": "0", "x-lane": "2" }])
+    assert.equal((await connection(headers)).status, 404);
+}
+async function open(missing = false) {
+  await attach(missing);
+  const begun = await host.step(run, "begin", start, 1);
+  assert.deepEqual([begun?.result, begun?.cut], [true, missing ? 1 : 0]);
+  return begun.until;
 }
 
 async function rehearsePairs() {
@@ -187,6 +213,87 @@ async function rehearsePairs() {
   assert.equal(stopped, 4);
 }
 
+// What the controller keeps about the end of a run.
+const ended = async cause => {
+  const { reason, stoppedBy } = await controller.command(run, "status");
+  assert.deepEqual([reason, stoppedBy], ["emergency", cause]);
+};
+async function rehearseEnd() {
+  if (cause === "alarm") {
+    // Every page attaches and no step follows for a minute.
+    await attach();
+    const due = ctx.storage.alarm;
+    assert.equal(due, now + 60000);
+    while (now < due) {
+      now += 10000;
+      await controller.command(run, "heartbeat");
+      assert.ok(await observe());
+    }
+    await host.alarm();
+    return ended(cause);
+  }
+  const until = await open();
+  if (cause === "fence") await host.fence(run);
+  // Its Room ends one player's socket between two steps.
+  else if (cause === "room") players[0].dispatchEvent(new Event("close"));
+  else if (process.argv.includes("--idle")) {
+    // Nobody renews. The pages stop themselves shortly before their lease ends.
+    now = until - 100;
+    page.close();
+  }
+  else if (cause === "wake") {
+    // The object restarts. Nothing it held survives, and its storage says a run had begun.
+    new BrowserSupervisor(ctx, supervised);
+    await ctx.ready;
+  } else {
+    // A joined listener reports, after the step has ended, that no sound came.
+    assert.equal((await host.step(run, "join", undefined, 2))?.result.late, 2);
+    assert.equal((await host.step(run, "join", undefined, 3))?.result.late, 1);
+    packet.resolve(false);
+  }
+  await new Promise(resolve => setImmediate(resolve));
+  await ended(cause);
+}
+async function rehearseCut() {
+  await open();
+  let ordinal = 1;
+  const step = async (action, config) => {
+    const reply = await host.step(run, action, config, ++ordinal);
+    return reply && [reply.result?.matching ?? reply.result, reply.cut];
+  };
+  assert.deepEqual(await step("rotate"), [1, 0]);
+  // Series 55 case 2. One connection ends between a good rotation and the
+  // next reading. The page answers on its other one, and the reply says so.
+  wires[3][0].cut();
+  assert.equal((await connection({ "x-slot": "3", "x-lane": "0" })).status, 404);
+  assert.deepEqual(await step("sample"), [199, 1]);
+  now += 6000;
+  assert.ok(await observe());
+  assert.deepEqual(await step("renew", { lagMs: 0 }), [true, 1]);
+  wires[7][1].cut();
+  assert.deepEqual(await step("sample"), [199, 2]);
+  assert.equal(stopped, 0);
+  // The page's last one ends the run at once. The voice run stops first and
+  // the supervisor after it, and both name the page.
+  wires[3][1].cut();
+  assert.equal(stopped, 200);
+  assert.equal(await step("sample"), null);
+  await ended("page");
+}
+
+// The first page's second connection never opened. It takes part with one,
+// nothing can be added later, and it has none to spare.
+async function rehearseOne() {
+  await open(true);
+  assert.equal((await connection({ "x-slot": "0", "x-lane": "1" })).status, 404);
+  assert.equal((await host.step(run, "rotate", undefined, 2))?.cut, 1);
+  const sampled = await host.step(run, "sample", undefined, 3);
+  assert.deepEqual([sampled?.result.matching, sampled?.cut, stopped], [199, 1, 0]);
+  wires[0][0].cut();
+  assert.equal(await host.step(run, "sample", undefined, 4), null);
+  await ended("page");
+}
+
 async function rehearse() {
   await open();
   // The operator may send a numbered step twice. The next speaker is chosen once.
@@ -200,7 +307,8 @@ async function rehearse() {
     assert.deepEqual(renewal, { failure: leave ? "renew-browser-closed" : "renew-media" });
     assert.equal(await host.step(run, "renew", { lagMs: 0 }, 3), renewal);
     assert.equal(await host.step(run, "rotate", undefined, 4), null);
-    assert.equal(stopped, leave ? 199 : 200);
+    assert.equal(stopped, 200);
+    await ended(leave ? "page" : "step");
     return;
   }
   assert.equal(renewal?.result, true);
@@ -239,7 +347,8 @@ async function rehearse() {
   console.log(JSON.stringify({ source: "offline", opens, stopped, matching: sample.matching, renewed: true, repeated: true }));
 }
 try {
-  await (pairs ? rehearsePairs() : rehearse());
+  await (cause ? rehearseEnd() : pairs ? rehearsePairs() : process.argv.includes("--one-wire") ? rehearseOne() :
+    process.argv.includes("--cut-page") ? rehearseCut() : rehearse());
 } finally {
   await host.fence(run);
   db.close();

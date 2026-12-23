@@ -10,6 +10,8 @@ import { control, exchange, expire, heartbeatEnd, observe, record, settlement, s
 const NAME = "campaign", KEY = "run";
 const BINDINGS = new Set(["ENVIRONMENT", "SITE_ORIGIN", "CROWD_CONTROLLER", "CROWD_GUARD", "CROWD_CLEANUP", "CROWD_GRANT", "CROWD_RUN", "CROWD_GENERATORS"]);
 const ACTIONS = new Set(["start", "status", "heartbeat", "hold", "gather", "scatter", "cross", "reconnect", "quiet", "drain", "stop"]);
+// What a media supervisor can name as the cause of a stop.
+const CAUSES = new Set(["page", "step", "room", "lapse", "alarm", "wake", "fence", "drain"]);
 const deny = () => new Response("Not found", { status: 404, headers: { "cache-control": "no-store" } });
 
 const grant = env => {
@@ -275,9 +277,10 @@ export default {
 export class CrowdController extends DurableObject {
   admission(run, challenge) { return admission(this.ctx, this.env, NAME, KEY, run, challenge); }
 
-  command(run, action, at) {
+  // A heartbeat names the reading it acknowledges, a stop what caused it.
+  command(run, action, detail) {
     if (!ACTIONS.has(action)) return null;
-    return this.#change(run, action, action === "heartbeat" ? at : null);
+    return this.#change(run, action, action === "heartbeat" || action === "stop" ? detail : null);
   }
 
   result(run) {
@@ -433,8 +436,10 @@ export class CrowdController extends DurableObject {
               if (!s.monitor.samples || request !== s.monitor.at) return null;
               if (s.heartbeatAt === request) return record(s);
             }
-            const previous = s.heartbeatUntil;
+            const previous = s.heartbeatUntil, running = !s.reason;
             control(s, action, now);
+            // The stop that ended the run names its cause. A later one changes nothing.
+            if (action === "stop" && running && s.reason === "emergency" && CAUSES.has(request)) s.stoppedBy = request;
             if (!s.reason && s.phase !== "drain" && action === "heartbeat") {
               if (!await this.#armHeartbeat(guard, s, now, true)) {
                 s.heartbeatUntil = previous;

@@ -354,6 +354,36 @@ for (const reason of ["deadline", "controller-lost", "saturated", "emergency", "
   });
 }
 
+test("regression: the stop that ends a run names its cause, and no later or unknown one replaces it", async t => {
+  // Series 55 case 2. A lost page, an alarm, a restart and a failed step
+  // all left the same word, and only the logs could tell them apart.
+  const start = async t => {
+    const h = host(t);
+    await h.post("start");
+    return { h, stop: cause => h.env.CROWD_CONTROLLER.getByName("campaign").command(plan.run, "stop", cause) };
+  };
+  const { h, stop } = await start(t), first = await stop("page");
+  assert.deepEqual([first.reason, first.stoppedBy], ["emergency", "page"]);
+  assert.equal((await stop("step")).stoppedBy, "page");
+  h.wake();
+  assert.equal((await (await h.post("status")).json()).stoppedBy, "page");
+  assert.equal((await h.result()).stoppedBy, "page");
+  // Every case has its own clock.
+  for (const cause of [undefined, null, "", "other", "page\n", ["page"], 101000]) await t.test("unnamed " + JSON.stringify(cause), async t => {
+    const { stop } = await start(t), stopped = await stop(cause);
+    assert.equal(stopped.reason, "emergency");
+    assert.ok(!Object.hasOwn(stopped, "stoppedBy"));
+    assert.ok(!Object.hasOwn(await stop("page"), "stoppedBy"));
+  });
+  // A run that had already ended was not ended by the stop.
+  await t.test("over", async t => {
+    const { h, stop } = await start(t);
+    h.advance(30000);
+    const late = await stop("page");
+    assert.deepEqual([late.reason, Object.hasOwn(late, "stoppedBy")], ["controller-lost", false]);
+  });
+});
+
 test("rule: a replacement grant waits for the previous run to release its last outstanding lease", async t => {
   const h = host(t, { ...plan, startBefore: 101000 });
   await h.post("start");

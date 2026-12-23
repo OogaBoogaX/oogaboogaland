@@ -2,6 +2,60 @@
 // service token, SFU app secret, provider ID or generic RPC dispatcher.
 import { fixtureMedia } from "./media.js";
 
+// The two connections of one link, used like a single socket. In series 55
+// the provider ended one connection of sixteen and the case with it. Every
+// message goes out on both, numbered. The first copy counts and the second is
+// dropped, so losing one connection costs no message and no time. Losing the
+// last one closes the pair. So does the other side hanging up on either.
+// Nothing that a lost one still brings counts, not even a hang-up.
+export class WirePair extends EventTarget {
+  #wires = new Set();
+  #sent = 0;
+  #taken = 0;
+  #closed = false;
+  get size() { return this.#wires.size; }
+  // Add both before the first message.
+  add(ws) {
+    let last = 0;
+    this.#wires.add(ws);
+    ws.addEventListener("message", ({ data }) => {
+      if (!this.#wires.has(ws)) return;
+      // A connection keeps its order, so each carries every number in turn.
+      const space = typeof data === "string" ? data.indexOf(" ") : -1;
+      if (space < 0 || data.slice(0, space) !== String(++last)) return this.close();
+      if (last <= this.#taken) return;
+      this.#taken = last;
+      this.dispatchEvent(new MessageEvent("message", { data: data.slice(space + 1) }));
+    });
+    ws.addEventListener("close", ({ code, reason }) =>
+      code === 1000 && reason === "finished" && this.#wires.has(ws) ? this.close() : this.#lose(ws));
+    ws.addEventListener("error", () => this.#lose(ws));
+    ws.accept?.();
+  }
+  send(text) {
+    const row = ++this.#sent + " " + text;
+    for (const ws of this.#wires) {
+      // One that has stalled would queue every message until the run ends.
+      if (ws.bufferedAmount > 1048576) { this.#lose(ws); continue; }
+      try { ws.send(row); } catch { this.#lose(ws); }
+    }
+  }
+  #lose(ws) {
+    if (!this.#wires.delete(ws)) return;
+    try { ws.close(); } catch { /* already closed */ }
+    if (!this.#wires.size) this.close();
+  }
+  close() {
+    if (this.#closed) return;
+    this.#closed = true;
+    for (const ws of this.#wires) {
+      try { ws.close(1000, "finished"); } catch { /* already closed */ }
+    }
+    this.#wires.clear();
+    this.dispatchEvent(new Event("close"));
+  }
+}
+
 const signaling = ["begin", "publish", "ready", "pull", "accept", "close"];
 function validSlice({ issued, until }) {
   return Number.isSafeInteger(issued) && Number.isSafeInteger(until) && issued < until && until - issued <= 10000;
@@ -27,7 +81,7 @@ function channel(ws, handlers, dispose, stamp) {
     if (ended) return;
     try {
       const text = JSON.stringify(row);
-      if (text.length > 150000 || ws.bufferedAmount > 1048576) stop();
+      if (text.length > 150000) stop();
       else ws.send(text);
     } catch { stop(); }
   }
@@ -78,7 +132,7 @@ export function browserLink(ws, lost) {
   handlers.close = q => { gone = true; return broker.close(q); };
   const { call, stop, lead } = channel(ws, handlers, () => { gone = true; lost(); });
   return {
-    stop,
+    stop, wires: ws,
     async open(lease, meter, slot, options) {
       if (broker || !options.continuous || !meter.take(slot, options.publish, options.reserve)) return null;
       broker = options.broker;

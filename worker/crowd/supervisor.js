@@ -1,5 +1,5 @@
 // Combined private media deployment only. A trusted operations service
-// upgrades one connection per managed browser via a private binding. A
+// upgrades two connections per managed browser via a private binding. A
 // browser can neither operate the campaign nor certify machine shutdown.
 import { DurableObject, WorkerEntrypoint } from "cloudflare:workers";
 import { CROWD_ORIGIN } from "../src/crowd-fixtures.js";
@@ -9,7 +9,7 @@ import { fixtureDriver } from "./driver.js";
 import { mediaProvider } from "./registry.js";
 import { mediaBroker } from "./broker.js";
 import { mediaPlan, mediaGrant } from "./matrix.js";
-import { browserLink } from "./browser-wire.js";
+import { browserLink, WirePair } from "./browser-wire.js";
 import { voiceRun } from "./voice-run.js";
 
 const privateRun = (env, run) => env.ENVIRONMENT === "crowd-staging" && env.SITE_ORIGIN === CROWD_ORIGIN &&
@@ -27,6 +27,9 @@ export default {
 
 export class BrowserSupervisor extends DurableObject {
   #links = new Map();
+  #lanes = new Set();
+  // What ended the run first. Every stop the controller hears carries it.
+  #cause;
   #drivers = [];
   // Timings of the last renewal round, and how many calls went out twice so far.
   #commit = {};
@@ -34,6 +37,8 @@ export class BrowserSupervisor extends DurableObject {
   #session;
   #config;
   #busy = false;
+  // The end of the lease that the last accepted step left in force.
+  #end = Infinity;
   #sealed = false;
   #run;
   #seen = false;
@@ -51,25 +56,32 @@ export class BrowserSupervisor extends DurableObject {
       this.#sealedAt = await ctx.storage.get("sealed") || 0;
       this.#sealed = !!this.#sealedAt;
       // A wake cannot reissue a slot or reconstruct a browser transport.
-      if (this.#seen && !this.#done) await this.fence(this.#run);
+      if (this.#seen && !this.#done) await this.fence(this.#run, "wake");
     });
   }
   async fetch(request) {
-    const raw = request.headers.get("x-slot");
+    const raw = request.headers.get("x-slot"), number = request.headers.get("x-lane"), lane = raw + ":" + number;
     if (this.#sealed || this.#session || request.headers.get("x-run") !== this.#run ||
-        !/^(0|[1-9][0-9]?|1[0-9]{2})$/.test(raw) || this.#links.has(+raw)) return deny();
+        !/^(0|[1-9][0-9]?|1[0-9]{2})$/.test(raw) || !/^[01]$/.test(number)) return deny();
     if (!this.#seen) {
       this.#seen = true;
       await this.ctx.storage.setAlarm(Date.now() + 60000);
       await this.ctx.storage.put("attached", true);
     }
-    if (this.#sealed || this.#links.has(+raw)) return deny();
+    if (this.#sealed || this.#lanes.has(lane)) return deny();
+    this.#lanes.add(lane);
     const [client, server] = Object.values(new WebSocketPair());
-    this.#links.set(+raw, browserLink(server, () => {
-      if (this.#sealed || this.#draining) return;
-      this.#lost = true;
-      this.ctx.waitUntil(this.fence(this.#run));
-    }));
+    if (!this.#links.has(+raw)) {
+      const wires = new WirePair();
+      this.#links.set(+raw, browserLink(wires, () => {
+        if (this.#sealed || this.#draining) return;
+        this.#lost = true;
+        // A pair that is still open was given up here, not by the page. In
+        // the last second of a lease that nobody renewed, the pages stop too.
+        this.ctx.waitUntil(this.fence(this.#run, wires.size || Date.now() > this.#end - 1000 ? this.#own() : "page"));
+      }));
+    }
+    this.#links.get(+raw).wires.add(server);
     return new Response(null, { status: 101, webSocket: client });
   }
 
@@ -88,7 +100,8 @@ export class BrowserSupervisor extends DurableObject {
     if (!broker) return false;
     this.#config = { plan, want: config.want };
     this.#session = voiceRun({ ...plan, scenario: media.scenario, environment: "crowd-staging",
-      controller, inventory: broker });
+      controller: { command: (run, action) => action === "stop" ? this.#stop(this.#own()) : controller.command(run, action) },
+      inventory: broker });
     await Promise.all(Array.from({ length: plan.machines }, async (_, machine) => {
       const lease = await controller.reserve({ run: this.#run, machine, serial: 0, lagMs: 0, want: config.want });
       if (!lease || this.#sealed) throw new Error();
@@ -142,29 +155,30 @@ export class BrowserSupervisor extends DurableObject {
           d.advance(machines ? want : undefined, lag, undefined, machines?.[i])));
         if (action === "drain") {
           const row = await this.env.CROWD_CONTROLLER.getByName("campaign").command(run, "status");
-          await this.fence(run);
+          await this.fence(run, "drain");
           return replies.every(v => !v) && row?.reason === "drained";
         }
         result = replies.every(Boolean);
       } else return null;
       if (result === false || result == null || this.#sealed) throw new Error();
-      const until = this.#until();
+      const until = this.#until(), cut = this.#cut();
       if (until <= Date.now()) throw new Error();
+      this.#end = until;
       const advanced = machines && Date.now();
       await this.ctx.storage.setAlarm(until);
       // The shared commit is inside each machine's media round. Compare
       // readings from this supervisor only, never clocks across services.
       if (machines) {
         const { start, verified, ...round } = this.#commit;
-        return { result, until, timing: { machines, beforeCommitMs: start - started,
+        return { result, until, cut, timing: { machines, beforeCommitMs: start - started,
           ...round, replyMs: advanced - verified, alarmMs: Date.now() - advanced } };
       }
       // No renewal follows the last sample, so it reports its own copies.
       const { countCopies } = this.#commit;
-      return action === "sample" && countCopies ? { result, until, timing: { countCopies } } : { result, until };
+      return { result, until, cut, ...(action === "sample" && countCopies ? { timing: { countCopies } } : {}) };
     } catch {
       const failure = action === "sample" && this.#session?.sampleFailure;
-      await this.fence(run);
+      await this.fence(run, "step");
       return action === "renew" ? this.#refused() : failure ? { failure } : null;
     } finally { this.#busy = false; }
   }
@@ -177,10 +191,25 @@ export class BrowserSupervisor extends DurableObject {
   }
 
   #until() { return Math.min(...this.#drivers.map(d => d.window().until)); }
-  alarm() { return this.fence(this.#run); }
-  async fence(run) {
+  // A page has two connections. Count those that ended or never opened.
+  #cut() { return [...this.#links.values()].reduce((n, { wires }) => n + 2 - wires.size, 0); }
+  // Between two steps a Room can end a player's socket, or a lease, a limit
+  // or the wait for a first packet can run out.
+  #own() {
+    if (this.#busy) return "step";
+    return this.#drivers.some(d => /^(socket|kick)-/.test(d?.stats().failure)) ? "room" : "lapse";
+  }
+  // The voice run stops itself before the supervisor does, and the other way
+  // round. Either call may reach the controller first.
+  #stop(cause) {
+    this.#cause ??= cause;
+    return this.env.CROWD_CONTROLLER.getByName("campaign").command(this.#run, "stop", this.#cause);
+  }
+  alarm() { return this.fence(this.#run, "alarm"); }
+  async fence(run, cause = "fence") {
     if (run !== this.#run) return null;
     if (this.#sealed) return this.status(run);
+    this.#cause ??= cause;
     this.#sealedAt = Date.now();
     this.#sealed = true;
     this.#session?.stop();
@@ -189,7 +218,7 @@ export class BrowserSupervisor extends DurableObject {
     this.#links.clear();
     await this.ctx.storage.put("sealed", this.#sealedAt);
     if (this.#seen && !this.#done) {
-      this.ctx.waitUntil(this.env.CROWD_CONTROLLER.getByName("campaign").command(run, "stop").catch(() => {}));
+      this.ctx.waitUntil(this.#stop(cause).catch(() => {}));
       this.ctx.waitUntil(this.env.CROWD_REGISTRY.getByName(run).fence(run).catch(() => {}));
     }
     return this.status(run);

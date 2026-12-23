@@ -1,7 +1,7 @@
 // Exercise the private browser channel without Chrome, network or a provider.
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { browserLink, browserAgent } from "../crowd/browser-wire.js";
+import { browserLink, browserAgent, WirePair } from "../crowd/browser-wire.js";
 
 class Socket extends EventTarget {
   send(data) {
@@ -144,8 +144,8 @@ test("regression: a slow page costs a renewal one trip and the sample still fits
 });
 
 // One open slot whose page can misbehave.
-async function slot(t, peer, { agent = browserAgent, committed = () => {} } = {}) {
-  const a = new Socket(), b = new Socket(), seen = { charges: 0, commits: 0, losses: 0 };
+async function slot(t, peer, { agent = browserAgent, committed = () => {}, ends = [new Socket(), new Socket()] } = {}) {
+  const [a, b] = ends, seen = { charges: 0, commits: 0, losses: 0 };
   a.other = b;
   b.other = a;
   const link = browserLink(a, () => seen.losses++);
@@ -249,4 +249,203 @@ test("contract: a page takes the committed slice once and cannot ask the broker 
   socket.send(JSON.stringify({ id: 2, op: "renew", args: [{}, {}] }));
   await new Promise(resolve => setImmediate(resolve));
   assert.deepEqual(seen, { charges: 1, commits: 0, losses: 1 });
+});
+
+// Half of one connection. It can stall, be cut by the network or hang up.
+class Wire extends Socket {
+  ended = [];
+  sent = 0;
+  held = null;
+  bufferedAmount = 0;
+  send(data) {
+    if (this.closed) throw new Error();
+    this.sent++;
+    if (this.held) this.held.push(data);
+    else queueMicrotask(() => this.pass(data));
+  }
+  pass(data) { if (!this.closed) this.other.dispatchEvent(new MessageEvent("message", { data })); }
+  resume() {
+    for (const data of this.held) this.pass(data);
+    this.held = null;
+  }
+  close(code = 1005, reason = "") {
+    if (this.closed) return;
+    this.closed = this.other.closed = true;
+    this.ended.push([code, reason]);
+    this.other.dispatchEvent(Object.assign(new Event("close"), { code, reason }));
+  }
+  // Neither end sent a close frame. What was on its way is lost.
+  cut() {
+    this.closed = this.other.closed = true;
+    for (const end of [this, this.other]) {
+      end.dispatchEvent(new Event("error"));
+      end.dispatchEvent(Object.assign(new Event("close"), { code: 1006, reason: "" }));
+    }
+  }
+}
+// Both ends of a page's two connections. The supervisor's end comes first.
+function lanes() {
+  const wires = [0, 1].map(() => {
+    const pair = [new Wire(), new Wire()];
+    pair[0].other = pair[1];
+    pair[1].other = pair[0];
+    return pair;
+  });
+  const ends = [0, 1].map(end => {
+    const pair = new WirePair();
+    for (const wire of wires) pair.add(wire[end]);
+    return pair;
+  });
+  return { wires, ends };
+}
+const settle = () => new Promise(resolve => setImmediate(resolve));
+
+test("regression: a page outlives either of its connections at any moment of a step, and each step still counts once", async t => {
+  // Series 55 case 2. The provider ended one connection of sixteen after
+  // 560 seconds. Its page had no other, so all hundred players went.
+  for (const gone of [0, 1]) for (const moment of ["asked", "answering", "answered"]) for (const end of [0, 1]) {
+    const { wires, ends } = lanes(), asked = [], answer = Promise.withResolvers();
+    const cut = () => wires[gone][end].cut();
+    let closed = 0;
+    const { call, seen, renew } = await slot(t, (old, broker) => ({ close: () => closed++,
+      sample(list) { asked.push(list); return list.length === 1 ? answer.promise : list.length; },
+      renew: next => broker.renew(old, { ...next, slot: old.slot }) }), { ends });
+    const first = call.sample([1]);
+    if (moment === "asked") cut();
+    await settle();
+    if (moment === "answering") cut();
+    answer.resolve("late");
+    if (moment === "answered") {
+      // The other connection brings the reply. This one still holds its copy.
+      wires[gone][1].held = [];
+      assert.equal(await first, "late");
+      cut();
+    }
+    assert.equal(await first, "late");
+    assert.equal(await call.sample([1, 2]), 2);
+    assert.equal(call.prepare(), true);
+    assert.equal(await renew(), true);
+    assert.deepEqual(asked, [[1], [1, 2]]);
+    assert.deepEqual([ends.map(pair => pair.size), closed], [[1, 1], 0]);
+    assert.deepEqual(seen, { charges: 2, commits: 1, losses: 0 });
+    // Without the second one, the page and its supervisor both stop at once.
+    const last = call.sample([1, 2, 3]);
+    wires[1 - gone][1 - end].cut();
+    assert.equal(await last, null);
+    assert.deepEqual([ends.map(pair => pair.size), closed, seen.losses], [[0, 0], 1, 1]);
+  }
+});
+
+test("rule: a stalled connection delays nothing, and its late copies repeat no step and move no expiry", async t => {
+  let now = 1000;
+  t.mock.method(Date, "now", () => now);
+  t.mock.method(performance, "now", () => now);
+  for (const stalled of [0, 1]) for (const ways of [[0], [1], [0, 1]]) {
+    now = 1000;
+    const { wires, ends } = lanes(), cutoffs = [], heard = [];
+    let lease = { run: "e".repeat(32), serial: 1, machine: 0, issued: now, until: now + 9000 }, commits = 0, losses = 0, closed = 0;
+    const link = browserLink(ends[0], () => losses++);
+    t.after(link.stop);
+    const meter = () => ({ signal: new AbortController().signal, take: () => true });
+    browserAgent(ends[1], async (current, budget, slot, { broker }) => ({ prepare: () => true, close: () => closed++,
+      sample: list => heard.push(list), speak: on => heard.push(on),
+      renew(next, budget) {
+        cutoffs.push(next.until - budget.deadline);
+        const old = current;
+        current = next;
+        return broker.renew({ ...old, slot }, { ...next, slot });
+      } }));
+    const call = await link.open(lease, meter(), 0, { continuous: true, publish: true, listen: [], reserve: {},
+      broker: { renew(old, next) { commits++; return next.serial === old.serial + 1; } } });
+    await settle();
+    // As much unsent as a connection may have.
+    for (const way of ways) Object.assign(wires[stalled][way], { held: [], bufferedAmount: 2 ** 20 });
+    const before = wires.map(wire => wire[1].sent);
+    for (let window = 0; window < 3; window++) {
+      now += 2000;
+      lease = { ...lease, serial: lease.serial + 1, issued: now, until: now + 9000 };
+      assert.equal(call.prepare(), true);
+      assert.equal(await call.renew(lease, meter()), true);
+      await call.sample([window]);
+      await call.speak(false);
+      await call.speak(true);
+    }
+    // Four replies a window on each. The reserve allows a page sixteen messages.
+    assert.deepEqual(wires.map((wire, lane) => wire[1].sent - before[lane]), [12, 12]);
+    // Everything the stalled connection held arrives, three windows late.
+    const steps = structuredClone(heard);
+    now += 1000;
+    for (const way of ways) wires[stalled][way].resume();
+    await settle();
+    lease = { ...lease, serial: lease.serial + 1, issued: now, until: now + 9000 };
+    assert.equal(call.prepare(), true);
+    assert.equal(await call.renew(lease, meter()), true);
+    assert.deepEqual(heard, steps);
+    assert.deepEqual([commits, cutoffs], [4, [1, 1, 1, 1]]);
+    assert.deepEqual([ends.map(pair => pair.size), losses, closed], [[2, 2], 0, 0]);
+  }
+});
+
+test("regression: a connection with too much unsent is given up alone, and nothing it brings later counts", async t => {
+  // It took every further message for as long as the other one drained.
+  for (const full of [0, 1]) for (const end of [0, 1]) {
+    const { wires, ends } = lanes(), wire = wires[full][end], said = [];
+    const { call, seen } = await slot(t, () => ({ sample: list => list.length }), { ends });
+    await settle();
+    const before = wire.sent;
+    // Its close waits behind the rest, so the other side still uses it.
+    Object.assign(wire, { bufferedAmount: 2 ** 20 + 1, close: (...why) => said.push(why) });
+    assert.equal(await call.sample([1]), 1);
+    assert.equal(await call.sample([1, 2]), 2);
+    assert.deepEqual([wire.sent - before, said], [0, [[]]]);
+    for (const data of ["0 {}", "{}"]) wire.dispatchEvent(new MessageEvent("message", { data }));
+    wire.dispatchEvent(new Event("error"));
+    wire.dispatchEvent(Object.assign(new Event("close"), { code: 1000, reason: "finished" }));
+    assert.equal(await call.sample([1, 2, 3]), 3);
+    assert.deepEqual([ends[end].size, ends[1 - end].size, seen.losses], [1, 2, 0]);
+  }
+  // With both that full, the page and its supervisor stop at once.
+  for (const end of [0, 1]) {
+    const { wires, ends } = lanes(), { call, seen } = await slot(t, () => ({ sample: () => 5 }), { ends });
+    for (const pair of wires) pair[end].bufferedAmount = 2 ** 20 + 1;
+    const last = call.sample([]);
+    await settle();
+    assert.deepEqual([ends.map(pair => pair.size), seen.losses], [[0, 0], 1]);
+    assert.equal(await last, null);
+  }
+});
+
+test("contract: a hang-up on one connection ends both, and any other end only that one", async t => {
+  for (const end of [0, 1]) {
+    const { wires, ends } = lanes();
+    let closed = 0;
+    const { call, seen } = await slot(t, () => ({ close: () => closed++ }), { ends });
+    // One of the two never hears it.
+    wires[0][end].close = () => {};
+    const open = call.sample([]);
+    if (end) ends[1].close(); else call.close();
+    // Both sides stop at once, not when the open call or the lease runs out.
+    await settle();
+    assert.deepEqual([ends.map(pair => pair.size), closed, seen.losses], [[0, 0], 1, 1]);
+    assert.equal(await open, null);
+    assert.deepEqual(wires[1][end].ended, [[1000, "finished"]]);
+    assert.ok(wires[0][1 - end].closed);
+  }
+  for (const end of [0, 1]) for (const [code, reason] of [[1000, ""], [1001, "finished"], [1012, ""]]) {
+    const { wires, ends } = lanes(), { call, seen } = await slot(t, () => ({ sample: () => 5 }), { ends });
+    wires[1][end].dispatchEvent(Object.assign(new Event("close"), { code, reason }));
+    assert.equal(await call.sample([]), 5);
+    assert.deepEqual([ends[end].size, seen.losses], [1, 0]);
+  }
+});
+
+test("rule: a connection that skips, repeats or drops a number ends the page", async t => {
+  for (const bad of ["3 {}", "1 {}", "02 {}", " {}", "{}", new ArrayBuffer(4)]) {
+    const { wires, ends } = lanes(), { call, seen } = await slot(t, () => ({ sample: () => 5 }), { ends });
+    await settle();
+    wires[0][1].send(bad);
+    await settle();
+    assert.equal(await call.sample([]), null);
+    assert.deepEqual([ends[0].size, seen.losses], [0, 1], String(bad));
+  }
 });

@@ -478,12 +478,26 @@ late machine readback rejection and final inventory. It sends no packets.
    `start` and initial `observe`. Keep heartbeats and cost readings current.
    The private controller status includes `heartbeatUntil`. End the machine
    lease at the earliest of this value, the run deadline and sample expiry.
-   Upgrade one connection per browser slot via the supervisor's default
+   Upgrade two connections per browser slot via the supervisor's default
    private service binding at `CROWD_ORIGIN + "/browser"` with `x-run`,
-   canonical decimal `x-slot` from 0 through 199, `Upgrade: websocket` and
-   no Origin. The trusted host supplies this request internally. Never proxy
-   arbitrary caller headers. Run `browserAgent(ws)` from `browser-wire.js`
-   on each isolated, activated page. Attach all 200 within 60 seconds.
+   canonical decimal `x-slot` from 0 through 199, `x-lane` 0 and 1,
+   `Upgrade: websocket` and no Origin. The trusted host supplies these
+   requests internally. Never proxy arbitrary caller headers. On each
+   isolated, activated page add both sockets to one `WirePair` from
+   `browser-wire.js` and run `browserAgent(pair)` once each has opened or
+   failed. A page needs one. Attach all 200 within 60 seconds. After `begin`
+   none can be added.
+   Both connections carry every message under the same number. The first
+   copy counts and the second is dropped, so a page goes on without a
+   pause when one of them ends. In series 55 the provider ended one page's
+   only connection after 560 seconds and the case with it. Nothing opens a
+   lost connection again. Losing both, a hang-up on either or a wrong
+   number ends the page and fences the run. No lease, limit or answer
+   changes with the number of connections. A connection that stalls without
+   ending delays nothing and is not counted. A sender that sees more than
+   1 MiB unsent gives that one up and ignores what it still brings. A whole
+   case sends one page less than that. If the page loses its other one
+   first, the next call or the lease ends the run.
 3. Bind the named `BrowserControl` entrypoint to the operator only. Call
    `step(run, "begin", {media, speech: true, micros, want}, 1)` once. Use the
    grant's media object, positive per-frame micros and one complete machine
@@ -496,8 +510,10 @@ late machine readback rejection and final inventory. It sends no packets.
    last argument is that number. Sending the latest number again joins its
    step or returns its answer, so no speaker, sample or renewal happens
    twice. A lower number returns `{ordinal, stale: true}` and does nothing.
-   Any other number returns null. The reply gives `result` and the earliest
-   `until` in epoch milliseconds. Call `step(run, "renew", {lagMs}, n)` with
+   Any other number returns null. The reply gives `result`, the earliest
+   `until` in epoch milliseconds and `cut`, the connections that have ended
+   or never opened.
+   Call `step(run, "renew", {lagMs}, n)` with
    measured scheduling lag at least four seconds before that deadline.
    Call `rotate` every three seconds, `quiet` for silence and `sample` for
    aggregate verification. Sample after onset so that every expected track
@@ -523,7 +539,14 @@ late machine readback rejection and final inventory. It sends no packets.
 5. For a planned stop call `step(run, "drain", {lagMs}, n)` instead of the
    next renewal. Require true. In an emergency issue controller `stop`
    and invoke `BrowserInventory.fence(run)`. The alarm path also fences
-   disconnected or restarted supervisors. Independently terminate every
+   disconnected or restarted supervisors. The supervisor's own stop leaves
+   its first cause in the controller's status and result as `stoppedBy`:
+   `page` when a page's connections ended, `step` for a failed step, `room`
+   when a Room ended a player's socket between two steps, `lapse` for a
+   limit that ran out there, `alarm` when no step came, `wake` after a
+   restart, `fence` when another service asked and `drain` when a planned
+   stop did not settle. A lease that has run out at the controller by then
+   gives `generator-lost` as its reason, without a cause. Independently terminate every
    managed browser process and deny further launches. Only the trusted
    machine-management service may call the separate `BrowserReadback`
    entrypoint's `confirm(run, {run, at, machines: 0, fenced: true})` after
