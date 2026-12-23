@@ -1811,7 +1811,7 @@
         ax === actor.root.position.x && az === actor.root.position.z;
       return !pieces.blockAt(ax, az, bx, bz, actor?.bodyRadius || 0.4, y, height, bump);
     };
-    const shared = { root, input, hud, game: ctx.game, world: playerWorld, playerName: name, weaponsEnabled: true, fx, viewYaw: 0, outsideActors: () => remotes ? remotes.actors() : NO_ACTORS, outsideActorHeight: BL.remotePlayers.BODY_HEIGHT, groundAt: (x, z) => CM.groundAt(x, z), walkable, useNear,
+    const shared = { headCeiling: () => CM.CEILING, root, input, hud, game: ctx.game, world: playerWorld, playerName: name, weaponsEnabled: true, fx, viewYaw: 0, outsideActors: () => remotes ? remotes.actors() : NO_ACTORS, outsideActorHeight: BL.remotePlayers.BODY_HEIGHT, groundAt: (x, z) => CM.groundAt(x, z), walkable, useNear,
       residentPose: cave => { if (!seated || cave !== seated.cave) return false; seatedPose(cave); return true; } };
     people = shared.crew = BL.crew.create(shared);
     world.weapons = playerWorld.weapons; world.magazine = playerWorld.magazine;
@@ -2055,7 +2055,7 @@
     // the Ooga's own view as it was), or a captured cursor. It never leaves the cave; the mirror and Leave do that.
     if (BL.controls.matches(e, "escape")) { if (drag.on) { input.reset(); deselect(); showTable(); return true; } if (panel.cardOpen) { panel.closeCard(); cardTable = -1; cardMode = ""; } else if (panel.asking) panel.cancel(); else if (selected >= 0) { deselect(); showTable(); } else { if (seated) standUp(); pilot.escape(); } return true; }
     if (BL.controls.matches(e, "resetView") && !e.repeat && !e.metaKey && !e.ctrlKey && !e.altKey) return pilot.resetCamera();
-    return false;
+    return !leaving && !seated && BL.crew.signatureKeyDown(e, people);
   };
   const leave = () => {
     // A search in progress holds the game mid-move, so it is let go before the game is saved. A piece in hand is
@@ -2100,6 +2100,6 @@
       world.level = Math.min(BL.pile.MAX_BANANAS, world.level + (counted ? counted.exact : BL.game.bananasFor(donation.sats)));
     }, root: null, camera: null, input: null, debug: null,
     agent: null, agentView: null, agentControls: null, agentHandoff: null, get inMotion() { return !!room; } });
-  scene.controlsHelp = touch => { const help = pilot.controlsHelp(touch); help.title = "Ooga's Gambit · " + help.title; return help; };
+  scene.controlsHelp = touch => { const help = pilot.controlsHelp(touch); if (!seated) BL.crew.signatureHelp(help, pilot.player, touch); help.title = "Ooga's Gambit · " + help.title; return help; };
   scene.controlsHelpHold = on => { pilot.controls.reset(); pilot.setMenuOpen(on, false); };
 })();

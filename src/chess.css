@@ -1,6 +1,7 @@
 /* While the title card is up the panel waits behind it, and comes back when it closes. */
 .chess:has(> [data-intro]:not([hidden])) .chess-panel,
-.chess:has(> [data-intro]:not([hidden])) .panel-edge {
+.chess:has(> [data-intro]:not([hidden])) .panel-edge,
+body:has(#chess > [data-intro]:not([hidden])) #act {
   visibility: hidden;
 }
 

@@ -50205,7 +50205,7 @@ const chessPracticeUndo = { name: "chess practice undo", why: "rule: only the se
   record("chess practice: a pit click cannot order a table move, replaying a result earns exactly one increment and one rating change, and a takeback is free only within its grace", r.isolated && r.reset && r.once && r.late && r.increment === 3000, JSON.stringify(r));
 } };
 scene("chess", { query: "chessseed=7&character=portlandhodl", steps: [chessPlay, chessKeep, chessPracticeUndo, trip("chess")] });
-scene("chess", { query: "pos=0&character=portlandhodl", opts: PHONE_SIZE, steps: [phone("chess", { card: '[data-intro="chess"]', required: ["#joy-move", "#joy-look", '[data-chess-action="start"]', PHONE_LEAVE] })] });
+scene("chess", { query: "pos=0&character=portlandhodl", opts: PHONE_SIZE, steps: [phone("chess", { card: '[data-intro="chess"]', required: ["#joy-move", "#act", '[data-chess-action="start"]', PHONE_LEAVE] })] });
 scene("hub", { label: "weapons", query: "ooga=portlandhodl:clank:lab,obl,lf&character=portlandhodl&weapon=2&mag=1&ammo=6&jetpack=1&gorillarage=1", steps: [hubCombatGate, ...[hubAk, hubMelee, hubJetpack].map(gameCombat)] });
 // Her greeting comes once a page, to a fresh landing nothing has moved, so the guide has its own page.
 scene("hub", { label: "guide", query: "ooga=portlandhodl:clank:lab,obl,lf&character=portlandhodl&jetpack=1&tesspopup=1", steps: [hubGuide, hubAsk, hubTourInput, hubSharedGuide] });
