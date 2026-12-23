@@ -388,9 +388,9 @@
     // the shins folded down from the knee, the hips on the seat, the arms brought forward to the table.
     const sitPose = (m, k) => {
       const p = m.parts;
-      Cr.bendKnees(p, k > 0.5);
       Cr.poseGait(m, GAIT.stand);
-      p.legR.rotation.x = p.legL.rotation.x = Cr.SIT_LEGS * k;
+      Cr.bendKnees(p, k > 0.5);
+      p.legR.rotation.x = p.legL.rotation.x = (p.shinR ? -Math.PI / 2 : Cr.SIT_LEGS) * k;
       p.armL.rotation.x = p.armR.rotation.x = -0.2 - 0.7 * k;
       // A skirt swings forward with the thighs, so it lies over the seat rather than through it.
       if (p.skirt) p.skirt.rotation.x = SKIRT_SIT * k;

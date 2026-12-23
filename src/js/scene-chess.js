@@ -933,9 +933,9 @@
     gallery.hip(seated.table, seated.k, spot);
     cave.root.position.x = spot.x; cave.root.position.z = spot.z; cave.root.position.y = G.sitY(cave.traits.height);
     cave.root.rotation.y = G.seatYaw(G.TABLES[seated.table], seated.k);
-    BL.crew.bendKnees(p, true);
     BL.crew.poseGait(cave, BL.crew.GAIT.stand);
-    p.legL.rotation.x = p.legR.rotation.x = BL.crew.SIT_LEGS;
+    BL.crew.bendKnees(p, true);
+    if (!p.shinR) p.legL.rotation.x = p.legR.rotation.x = BL.crew.SIT_LEGS;
     p.armL.rotation.x = p.armR.rotation.x = SIT_ARMS;
     p.head.rotation.x = 0.25; p.head.rotation.y = 0;
     if (draw && draw.me && draw.table === seated.table) { holdOut(p, draw); return; }

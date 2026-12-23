@@ -43,7 +43,7 @@
   // Hangar, walked into from the Factory and left back into it, builds on the Factory's scene group.
   // The Ember Den's glacier ice and its reef (`glacier`) are the poker group's base and the Keep's, whose Cold Storj
   // cave is built of them.
-  const SCENE_BASE = { poker: "glacier", "keep-scene": "glacier", arcade: "block", "block-scene": "block", "chess-scene": "chess", "poker-scene": "poker", "arcade-scene": "arcade", "carnival-scene": "arcade", "raid-scene": "arcade", drop: "game-kits", race: "game-kits", mine: "game-kits", orbit: "game-kits", "factory-scene": "game-kits", "drop-scene": "drop", "race-scene": "race", "mine-scene": "mine", "orbit-scene": "orbit", "hangar-scene": "factory-scene", timechain: "party-radio", "timechain-genesis": "timechain" };
+  const SCENE_BASE = { poker: "glacier", "keep-scene": "glacier", arcade: "block", "block-scene": "block", "poker-scene": "poker", "chess-scene": "chess", "arcade-scene": "arcade", "carnival-scene": "arcade", "raid-scene": "arcade", drop: "game-kits", race: "game-kits", mine: "game-kits", orbit: "game-kits", "factory-scene": "game-kits", "drop-scene": "drop", "race-scene": "race", "mine-scene": "mine", "orbit-scene": "orbit", "hangar-scene": "factory-scene", timechain: "party-radio", "timechain-genesis": "timechain" };
   const loading = new Map(), attempts = new Map(), loadedStyles = new Set();
   const styleReady = (group) => !(BL.deferredStyles && BL.deferredStyles[group]) || loadedStyles.has(group);
   const present = (group) => PRESENT[group]() && styleReady(group);
