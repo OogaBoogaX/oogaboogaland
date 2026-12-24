@@ -1,15 +1,15 @@
 # Characters from contributors' own repositories
 
-Status: the baked format, its validator, the repository reader, the Worker's side and saving from the studio are
-built. For example, w-s-bitcoin's Ooga is read from
-[w-s-bitcoin/ooga](https://github.com/w-s-bitcoin/ooga). The Worker's side is on in staging and
-production (`CHARACTER_REPOS`), each with its own GitHub App for saving from the studio (Saving from the island,
-below). New players start here: their Ooga goes to their repository, with no pull request where open joining is on
-([open-joining.md](open-joining.md)) and one joining file to the cast where it is not yet. Still to do: a
-"Check now" button in the page, the studio changing a joined Ooga's body and colours (its code is not in the cast,
-so its hat, mask, pet species and pet size can change there), and the body version
-rules (Body versions and lands, agreed and not yet built). How a contributor's
-agent sets one up is section 10 of [make-your-ooga.md](make-your-ooga.md).
+With [open joining](open-joining.md), sign in with GitHub to play. To share a
+custom look, publish it in your own public `ooga` repository. If you already
+use `ooga-characters` or a linked repository you renamed, keep its history
+and existing layout. The island reads the default branch. Only when joining
+is closed does a newcomer without a cast entry need a joining PR.
+
+Staging and production both read personal repositories (`CHARACTER_REPOS`).
+Each has its own GitHub App for [saving from Studio](#saving-from-the-island).
+[Make your Ooga](make-your-ooga.md#10-your-own-character-repository) covers
+setup, baking and publication.
 
 ## What exists now
 
@@ -1064,8 +1064,7 @@ a pause or after a [daily limit](open-joining.md) is reached.
   HQ checks room décor independently on its existing 20-second visit poll.
   The hub also reads the worn equipment
   for public wardrobes. See [ghost tracks](auth-and-presence.md).
-- **UX.** First load is the same as today. A change arrives within a sign-in or a
-  push, not at the next midnight bundle or approval.
+- **Updates.** The island checks on sign-in and after a push. [Check now](#when-the-island-reads-it) requests another read.
 
 ## The baked format
 
@@ -1320,22 +1319,21 @@ This is the rule every character and every land follows. It is agreed; the parts
   there.
 - The studio is the friendly path: edit, preview and Save, which commits to the
   player's repository through the island's GitHub App (Saving from the island).
-- `docs/make-your-ooga.md` becomes "make your Ooga repository": create it from our
-  template repository, edit, check, push.
+- [Make your Ooga](make-your-ooga.md) covers the local preview, approval and publication steps.
 
 ## Moving the current cast
 
-1. Build the baked format, the validator and the bake tool for the current body
-   version. Bake all 58 existing characters with them, as a check that the format
-   carries everything the cast does today. A character it cannot carry shows which
-   behaviour needs adding to the list.
-2. Ship the reading side behind a switch: the island reads baked characters from the
-   page and from R2, and the room carries revision digests.
-3. Open linking. Each existing contributor gets a template repository already holding
-   their baked character, to adopt when they like. Until they do, the in-tree
-   version stays.
-4. Once the cast has moved, retire the manual bundle lane, then the daily lane.
-   `src/characters/` keeps only what has not moved.
+Moving is optional. The built-in cast stays available, including existing
+[reviewed offline copies](#reviewed-offline-copies). A contributor can
+[preview a migration](#preview-your-own-migration), compare it with their
+current design and publish when ready. Start with the owner's existing
+repository and preserve any unpublished work. Use `rock` as the default
+branch for a new or empty repository.
+
+On the island, **Check now** in the move prompt rechecks the linked
+repository. An invalid edit leaves the last good revision in place.
+Later personal edits use the same repository. Changes to a hosted design
+follow the [maintainer PR path](character-bundles.md).
 
 ## Costs and limits
 

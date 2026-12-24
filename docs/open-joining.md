@@ -156,7 +156,11 @@ await moderate({ action: "unblock", handle: "someone" });   // also block, ban, 
    files. Custom designs and changes to them always come from personal repositories, for the
    [cast](character-bundles.md#which-designs-can-be-hosted-here) as well.
 
-To go back, set `OPEN_JOINING` to `"0"`: newcomers' sessions read as signed out, and nothing of theirs is deleted.
+With `OPEN_JOINING` set to `"0"`, newcomers who depend on open joining appear
+signed out. Their data stays intact. For a closed island accepting
+[joining files](make-your-ooga.md#8-send-it-the-repository-and-the-joining-pr),
+keep the repository variable `CHARACTER_OPEN_JOINING` set to `false` as well.
+A temporary moderation pause is separate.
 
 ## A full island
 

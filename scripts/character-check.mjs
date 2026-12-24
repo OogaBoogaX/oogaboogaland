@@ -12,7 +12,7 @@ const dir = join(dirname(fileURLToPath(import.meta.url)), "..", "src", "characte
 
 // One file's reading: `refused`, the lines that say its lane, why, and how full it is, and `brief`, the same in a
 // few words; and the same as data for the studio's panel: `bytes` of `limit`, `lane` ("daily", "manual", or "" when
-// refused), `why` (what keeps it out of the automatic lane, or why it is refused) and `finding` (the screen's
+// refused), `why` (why it is custom code, or why it is refused) and `finding` (the screen's
 // line and text, or null).
 export const describe = (file) => {
   const name = basename(file);

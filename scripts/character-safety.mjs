@@ -13,14 +13,13 @@ const text = (value, max) => typeof value === "string" && value.length > 0 && va
 const object = (value) => value !== null && typeof value === "object" && !Array.isArray(value);
 const keys = (value, allowed) => object(value) && Object.keys(value).every((key) => allowed.includes(key));
 const login = (value) => typeof value === "string" && LOGIN.test(value) && !value.includes("--");
-// A field's own name in a finding, when it is a plain word. Anything else a submission chose is never echoed: a
-// finding is posted on its PR.
+// A field's own name in a finding, when it is a plain word. Never echo arbitrary submission text.
 const named = (key) => typeof key === "string" && /^[A-Za-z]{1,24}$/.test(key) ? `\`${key}\`` : "an unnamed field";
 const unknown = (value, allowed) => Object.keys(value).find((key) => !allowed.includes(key));
 
 export const validateCharacterData = (row, now = Date.now()) => {
   const fields = ["handle", "github", "display", "joined", "lastCommit", "look", "voice"];
-  if (!keys(row, fields)) reject(`Only documented character data fields may be automatically bundled; executable dress hooks require maintainer review.${object(row) ? ` Found ${named(unknown(row, fields))}.` : ""}`);
+  if (!keys(row, fields)) reject(`Plain data accepts only documented character fields. Executable dress hooks count as custom code.${object(row) ? ` Found ${named(unknown(row, fields))}.` : ""}`);
   if (!login(row.handle) || row.github !== undefined && !login(row.github)) reject("Invalid character handle or GitHub owner.");
   if (row.display !== undefined && !text(row.display, 39)) reject("Invalid display text.");
   for (const field of ["joined", "lastCommit"]) if (!Number.isSafeInteger(row[field]) || row[field] <= 0 || row[field] * 1000 > now) reject("Character dates must be valid past Unix seconds.");
@@ -176,10 +175,10 @@ export const scanCharacter = (source) => {
   catch (error) {
     if (!(error instanceof CharacterRejection)) throw error;
     // The identity reader still rejects ambiguous registrations. Unsupported
-    // syntax is not silently accepted by the automatic lane.
+    // syntax cannot qualify as plain data.
     let row;
     try { row = declaredIdentity(source); } catch { reject("Cannot establish a single literal character identity."); }
-    // `why` is the automatic lane's own finding: fixed text from this file, with at most a plain field name.
+    // `why` is the data parser's finding: fixed text from this file, with at most a plain field name.
     return { lane: "manual", row, source, why: error.message };
   }
 };

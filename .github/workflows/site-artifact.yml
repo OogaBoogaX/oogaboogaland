@@ -84,8 +84,6 @@ jobs:
         env:
           UNIT_STATUS_TOKEN: ${{ github.token }}
           GITHUB_TOKEN: ${{ steps.app.outputs.token || github.token }}
-          CHARACTER_MERGE_SHA: ${{ github.event.inputs.merge_sha }}
-          CHARACTER_BOT_LOGIN: ${{ vars.CHARACTER_BOT_LOGIN || 'github-actions[bot]' }}
 
   # Every part of the unit tier (the matrix in tests.yml) on the generated commit. Its token can only read, and the
   # checkout keeps no credentials.

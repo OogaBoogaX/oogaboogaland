@@ -53,10 +53,10 @@ here with a link to the work.
 
 No permission needed. Open a draft PR.
 
-- **Your own Ooga.** [docs/make-your-ooga.md](docs/make-your-ooga.md) is the
-  whole path: your Ooga lives in a repository of your own, and the one small
-  file that joins you to the cast merges automatically. Where joining is open
-  ([docs/open-joining.md](docs/open-joining.md)) there is no file: sign in and play.
+- **Your own Ooga.** With [open joining](docs/open-joining.md), sign in and
+  play. Publish your design in your own public `ooga` repository. If joining
+  is closed and you have no cast entry, send only the joining file in a PR.
+  [Make your Ooga](docs/make-your-ooga.md) walks you through both paths.
 - **Bug fixes**, with what was wrong and how to see it.
 - **Performance and accessibility fixes** that leave behaviour as it was.
 - **Corrections to docs.**

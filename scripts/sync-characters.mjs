@@ -10,39 +10,16 @@ import { readCharacters } from "./characters.mjs";
 import { MAX_CHARACTERS, contributorRows, readContributorSnapshot } from "../worker/src/contributor-policy.js";
 import { checkCharacterIdentities, mergedPull } from "./contributor-pr.mjs";
 import { declaredIdentity } from "./character-identity.mjs";
-import { CharacterRejection, parseSafeCharacter } from "./character-safety.mjs";
-import { createGitHub } from "./character-github.mjs";
-import { queuedCharacters } from "./character-submissions.mjs";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
-export const missingCharacters = (rows, existing, pending = []) => {
+export const missingCharacters = (rows, existing) => {
   const taken = new Set();
-  for (const row of [...existing, ...pending.map((entry) => entry.character)]) {
+  for (const row of existing) {
     taken.add(row.handle.toLowerCase());
     if (row.github) taken.add(row.github.toLowerCase());
   }
   return rows.filter((row) => !taken.has(row.handle.toLowerCase()));
 };
-// Recover a default created while a new custom character waited in a bundle.
-// Existing-profile edits keep their base; only exact, untouched generator output
-// for an identity reserved by a queued addition can be withdrawn automatically.
-export const queuedDefaults = (pending, sourceFor) => {
-  const retired = [];
-  for (const entry of pending) {
-    if (entry.base !== null) continue;
-    const identity = entry.character;
-    for (const name of new Set([identity.handle, identity.github].filter(Boolean).map((key) => key.toLowerCase()))) {
-      const file = `${name}.js`, source = sourceFor(file);
-      if (!source || retired.some((row) => row.file === file)) continue;
-      let row;
-      try { row = parseSafeCharacter(source); }
-      catch (error) { if (!(error instanceof CharacterRejection)) throw error; continue; }
-      if (source === characterSource(row) && row.handle.toLowerCase() === name) retired.push({ file, source });
-    }
-  }
-  return retired;
-};
-
 // Only untouched generated aliases may retire, and only when their confirmed
 // owner already has a character. A custom look/voice/source is never removed.
 export const retiredCharacters = (existing, sourceFor) => {
@@ -73,9 +50,6 @@ export const defaultAdditions = (hashes, eligible) => {
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const out = join(root, "untracked", "new-characters");
   const sourceFor = (file) => { const path = join(root, "src", "characters", file); return existsSync(path) ? readFileSync(path, "utf8") : null; };
-  // Against the checked-out commit, so a merged override's superseded revision
-  // cannot fail this build before the coordinator withdraws it from its bundle.
-  const readQueued = () => queuedCharacters(createGitHub(process.env.GITHUB_REPOSITORY, process.env.GITHUB_TOKEN), process.env.CHARACTER_BOT_LOGIN, process.env.GITHUB_SHA);
   if (process.argv[2] === "--artifact") {
     const file = join(process.argv[3], "manifest.json");
     const plan = existsSync(file) ? JSON.parse(readFileSync(file, "utf8")) : { mappings: [], defaults: [], retired: [] };
@@ -94,34 +68,31 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
       const source = sourceFor(name), identity = declaredIdentity(source);
       return generatedRow(source, identity.handle) || identity;
     });
-    const pending = await readQueued(), queued = queuedDefaults(pending, sourceFor);
-    const allowed = [...retiredCharacters(identities, sourceFor), ...queued];
-    const gone = new Set(queued.map(row => row.file));
+    const allowed = retiredCharacters(identities, sourceFor);
+    const gone = new Set();
     for (const hash of plan.retired) {
       const old = allowed.find(row => fingerprint(row.source) === hash);
-      if (!old) throw new Error("Retirement no longer matches an untouched alias or queued default");
+      if (!old) throw new Error("Retirement no longer matches an untouched alias");
       gone.add(old.file);
     }
-    const eligible = plan.defaults.length ? missingCharacters(contributorRows(await readContributorSnapshot()), identities, pending) : [];
+    const eligible = plan.defaults.length ? missingCharacters(contributorRows(await readContributorSnapshot()), identities) : [];
     const additions = defaultAdditions(plan.defaults, eligible);
     if (additions.length > Math.max(0, MAX_CHARACTERS - identities.length + gone.size)) throw new Error("Cast limit");
     for (const row of additions) writeFileSync(join(root, "src", "characters", row.handle + ".js"), characterSource(row), { flag: "wx" });
     for (const name of gone) rmSync(join(root, "src", "characters", name));
     process.exit(0);
   }
-  let changed = [], pending = [];
+  let changed = [];
   if (process.argv[2] === "--merge") {
     const pr = await mergedPull();
     if (!pr) { console.log("characters: not an OBL PR merge; no reconciliation"); process.exit(0); }
     changed = await checkCharacterIdentities(pr, true);
-    pending = await readQueued();
   }
   // A saved raw snapshot is useful for a reproducible build; the baked jumbotron
   // is not an onboarding source.
   const stats = process.argv[2] && process.argv[2] !== "--merge" ? JSON.parse(readFileSync(process.argv[2], "utf8")) : await readContributorSnapshot();
-  const existing = readCharacters(), missing = missingCharacters(contributorRows(stats), existing, pending);
+  const existing = readCharacters(), missing = missingCharacters(contributorRows(stats), existing);
   const retired = retiredCharacters(existing, sourceFor);
-  for (const row of queuedDefaults(pending, sourceFor)) if (!retired.some((old) => old.file === row.file)) retired.push(row);
   // The cast is the crew that lives on the island, bounded by its frame and NPC budgets. A contributor past it, the
   // newest first, needs no file: they sign in with a default Ooga of their own all the same (worker/src/open-joining.js).
   const room = Math.max(0, MAX_CHARACTERS - (existing.length - retired.length));
@@ -142,5 +113,5 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
     defaults: missing.map(row => fingerprint(row.handle)),
     retired: retired.map(row => fingerprint(row.source))
   }) + "\n");
-  console.log(`characters: added ${missing.length}, retired ${retired.length} untouched aliases or queued defaults, preserved custom profiles`);
+  console.log(`characters: added ${missing.length}, retired ${retired.length} untouched aliases, preserved custom profiles`);
 }

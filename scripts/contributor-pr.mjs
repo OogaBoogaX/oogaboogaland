@@ -26,7 +26,7 @@ const github = async (path, missing = false) => {
   return response.json();
 };
 export const mergedPull = async () => {
-  const sha = process.env.CHARACTER_MERGE_SHA || process.env.GITHUB_SHA;
+  const sha = process.env.GITHUB_SHA;
   if (!/^[a-f0-9]{40}$/.test(sha || "")) throw new Error("Missing merge SHA");
   const pulls = await github(`commits/${sha}/pulls?per_page=100`);
   return pulls.find((pr) => pr.merged_at && pr.base.ref === "rock" && pr.merge_commit_sha === sha) || null;
@@ -37,7 +37,7 @@ const changedFiles = async (pr) => {
   for (let page = 1; page <= 30; page++) {
     const batch = await github(`pulls/${pr.number}/files?per_page=100&page=${page}`);
     for (let file of batch) {
-      // A baked file can register a character on its own, outside the source bundle checks.
+      // A baked file can register a character on its own, outside the character source checks.
       if (/^src\/characters-baked\/(?!sources\.json$).*\.json$/.test(file.filename) && !["modified", "removed"].includes(file.status))
         throw new Error("Publish new baked characters from your own ooga repository (existing ooga-characters repos still work) (docs/make-your-ooga.md, section 10).");
       if (POLICY_FILES.has(file.filename) || POLICY_FILES.has(file.previous_filename)
@@ -64,19 +64,6 @@ export const identityAdvice = (rows, paths, author, maintainer = false) => {
   });
 };
 export const checkCharacterIdentities = async (pr, apply = false) => {
-  const { isBundle, validateBundle } = await import("./character-submissions.mjs");
-  if (isBundle(pr, process.env.CHARACTER_BOT_LOGIN)) {
-    const { createGitHub } = await import("./character-github.mjs");
-    const gh = createGitHub(process.env.GITHUB_REPOSITORY, process.env.GITHUB_TOKEN);
-    const rock = apply ? (await gh.api(`commits/${pr.merge_commit_sha}`)).parents[0].sha
-      : (await gh.api("git/ref/heads/rock")).object.sha;
-    const checked = await validateBundle(gh, pr, process.env.CHARACTER_BOT_LOGIN, rock);
-    if (apply && !checked.entries.length) throw new Error("Empty character bundle: keep it open until a submission arrives");
-    // Valid empty placeholders pass validation; the coordinator keeps their merge gates pending.
-    // The coordinator also publishes the mandatory exact-head review status separately.
-    // This identity check stays independent so approving a review need not rerun it.
-    return [];
-  }
   const { files, policyChanged } = await changedFiles(pr), changed = [];
   if (!files.length && !policyChanged) return changed;
   const permission = await github(`collaborators/${encodeURIComponent(pr.user.login)}/permission`, true);

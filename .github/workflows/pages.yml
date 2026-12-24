@@ -4,11 +4,6 @@ on:
   push:
     branches: [rock]
   workflow_dispatch:
-    inputs:
-      merge_sha:
-        description: 'Merged character bundle SHA (the bot explicitly dispatches after its merge)'
-        type: string
-        required: false
 
 permissions:
   contents: read
@@ -33,17 +28,15 @@ jobs:
           node-version: '22'
           package-manager-cache: false
       - name: Count who has contributed since
-        if: github.event_name == 'push' || inputs.merge_sha != ''
+        if: github.event_name == 'push'
         run: node scripts/contributor-players.mjs
         env:
           GITHUB_TOKEN: ${{ github.token }}
       - name: Reconcile contributor files on OBL merges
-        if: github.event_name == 'push' || inputs.merge_sha != ''
+        if: github.event_name == 'push'
         run: node scripts/sync-characters.mjs --merge
         env:
           GITHUB_TOKEN: ${{ github.token }}
-          CHARACTER_BOT_LOGIN: ${{ vars.CHARACTER_BOT_LOGIN || 'github-actions[bot]' }}
-          CHARACTER_MERGE_SHA: ${{ inputs.merge_sha }}
       - name: Refresh Oogatron activity snapshot
         run: node scripts/jumbotron-data.mjs "$OOGATRON_STATS_URL"
         env:
@@ -66,10 +59,9 @@ jobs:
 
   artifact:
     name: Artifact · commit the data and publish the page after merge
-    if: github.ref == 'refs/heads/rock' && (github.event_name == 'push' || inputs.merge_sha != '')
+    if: github.ref == 'refs/heads/rock' && github.event_name == 'push'
     needs: [build]
-    # Recheck queued identities while bundle mutations are excluded. Keep every
-    # pending writer so a later intake event cannot cancel its artifact commit.
+    # Keep every pending writer so a later event cannot cancel an artifact commit.
     concurrency:
       group: character-bundles
       cancel-in-progress: false

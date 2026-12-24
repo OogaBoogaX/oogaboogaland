@@ -10,7 +10,7 @@ on the first two lists, and updates them. OBL does not otherwise crawl repositor
 display names, or email addresses. The raw snapshot and the baked jumbotron
 payload both carry `first_seen_at`; the roster's stats strips show it as each
 contributor's first contribution, but the bake is never an onboarding source.
-Automatic files and temporary sign-in characters require an integer
+Automatic files and temporary contributor status require an integer
 `counts.commits >= 1` or a line in `CREDITED`. An issue qualifies once a merged pull
 request closes it, whoever wrote the fix; comments, reviews, other issues and PRs not
 merged do not.
@@ -19,15 +19,15 @@ This threshold does not remove or rewrite existing custom profiles.
 ## Files after an OBL merge
 
 The Pages workflow checks pushes to `rock` against GitHub's associated PR metadata.
-Only a merged PR targeting `rock`, whose merge commit is that push's SHA, runs
-`scripts/sync-characters.mjs --merge`. Direct pushes, scheduled Pages refreshes,
-manual deployments and merges in other repositories do not create character files.
+`scripts/sync-characters.mjs --merge` reconciles only a merged PR targeting
+`rock` whose merge commit matches that push. Direct pushes, manual page builds
+and merges in other repositories do not create character files.
 
 The reconciliation first validates new/changed character identities and adds any
 unambiguous missing `github` mapping. It then loads the merged character registry
 and compares both `handle` and `github`, ignoring case, with Oogatron's eligible
 logins. New contributors publish custom designs from their own repositories.
-Only maintainers change character files [here](character-bundles.md). Existing custom looks, voices, aliases and dates are preserved.
+Only maintainers edit hosted designs [here](character-bundles.md). Existing custom looks, voices, aliases and dates are preserved.
 An untouched generated profile whose handle is a confirmed contribution alias is
 retired only when its canonical owner already has a character. The artifact job
 revalidates its exact source before committing that removal; customized profiles
@@ -47,10 +47,10 @@ display name, activity and sign-in time. No new account data is collected.
 A GitHub login rename can change the stone. It is decorative and never
 used for identifying or authorizing an account.
 
-The deploy job remains read-only with checkout credentials disabled. It builds
+The page build job remains read-only with checkout credentials disabled. It builds
 with the new files and uploads the page separately from reconciliation data.
 Only fingerprints cross the character handoff. The writer in `site-artifact.yml`
-rechecks merged identity mappings and queued reservations, reproduces new
+rechecks merged identity mappings and registered owners, reproduces new
 defaults by handle using current Oogatron dates, and matches retirements
 against exact local generator output. New activity while queued is safe. If the inputs no longer match, rebuild from the newer state.
 A read-only job tests the generated commit before the writer publishes the page. Its bot commit does not recursively reconcile.
@@ -60,8 +60,8 @@ workflow after reviewing the newer branch, rather than force-pushing an artifact
 No network fetch occurs during an ordinary `npm run build`. For a manual,
 reproducible reconciliation, `node scripts/sync-characters.mjs <raw-stats.json>`
 uses a saved snapshot. This is a maintainer command, not the normal merge trigger.
-Reconciliation refuses to grow past 128 bundled characters; increase that budget
-only after reviewing crew performance and the room's NPC-frame limit together.
+The cast is capped at `MAX_CHARACTERS`. When space runs out, the oldest missing
+contributors get the available places. Others can still play when signed in.
 
 ## Filtering
 
@@ -99,15 +99,14 @@ such as `claude` and `codex` remain separate until event-level evidence identifi
 their owners; a display name alone never creates an attribution. Credits do not
 create OAuth aliases or grant an alias permission to drive the owner's character.
 Changes to the attribution table or identity-check policy require an OBL maintainer
-with Maintain/Admin permission, enforced by the trusted-base PR check.
+with Maintain/Admin permission and a pinned operator identity, enforced by the trusted-base PR check.
 
 ## Identity ownership and aliases
 
 `handle` is the owner's GitHub login, in the file's name too, and `display` is the
 name shown, which may be anything and may match another's. `github` is no longer
-needed: where a file gives it, it must be the same login, whatever its case. The
-build, the intake and maintainer overrides refuse any other (`checkHandle`), so a
-new player's login can never be another Ooga's name. When an owner renames their
+needed. Where a file gives it, it must be the same login regardless of case.
+The only exception in `checkHandle` is a confirmed former handle for a renamed account. When an owner renames their
 GitHub account, a maintainer renames the Ooga with it
 ([account-rename-operator-path.md](account-rename-operator-path.md)).
 
@@ -128,7 +127,7 @@ text, parses literal declarations, and never executes PR JavaScript. The check:
   repository role as `maintain` or permission as `admin`. Write access or past
   contributions alone do not grant this exception. A maintainer creating a
   profile with no `github` keeps the declared handle as its owner.
-- Rejects ambiguous batches by ordinary contributors unless owners are explicit.
+- Rejects ambiguous multi-file submissions by ordinary contributors unless owners are explicit.
   There is no blanket bot/pipeline exception; a future non-GitHub pipeline needs
   a separately designed trusted authorization path.
 
@@ -137,27 +136,21 @@ object. Duplicate fields, computed identity keys, spreads and getters are refuse
 This is an identity guard, not a general JavaScript security scanner: code changes
 still require review, especially changes to the registry, auth or policy itself.
 
-**Repository setup:** after this workflow lands on `rock`, make **Character
-identity ownership** a required check in its branch ruleset, require PRs and an
-up-to-date branch, and restrict bypasses to maintainers. Without required checks,
-GitHub can still permit a failing PR to merge; reconciliation will refuse it but
-cannot undo the merge. The first PR installing a trusted-base checker cannot run
-that checker from a base branch where it does not yet exist.
+Keep [all three character checks](character-bundles.md#operators-and-repository-configuration)
+required on `rock`. Passing the identity check alone does not grant permission
+to publish a custom design in this repository.
 
 ## Signing in before the next merge
 
-GitHub OAuth supplies the authenticated identity; only a `User` profile with an
-owned Ooga can sign in. The Worker first matches the bundled character's owning
-GitHub login, independent of the live feed. Otherwise the filtered Oogatron
-snapshot must verify at least one commit, or `CREDITED` name them, for a temporary character; a login that
-collides with somebody else's character handle is refused. The callback checks
-this before writing a player or session. Ordinary session reads recheck the same
-rule for `/api/me`, `/room`, voice and signed-in donation attribution, so historical
-guest cookies cannot retain access. Logout and account deletion still accept a
-valid historical session for removal alone.
+GitHub OAuth supplies the account. The Worker first looks for a cast owner,
+then a verified contributor. With [open joining](open-joining.md), an eligible
+newcomer can also sign in and play with an Ooga named for their lower-case
+login. That alone grants no contributor credit. Another character's reserved
+identity cannot be claimed. When joining is closed, the contributor or cast
+check must pass.
 
 Live lookups coalesce and cache for one minute per Worker isolate, run only on
-requests, time out after four seconds, and grant no identity on failure. No
+requests, time out after four seconds, and cannot grant contributor status on failure. No
 background polling, new secret or D1 migration is needed for sign-in. The
 separate [character intake](character-bundles.md) uses
 a repository-scoped GitHub App to check standalone submissions.
@@ -171,18 +164,15 @@ names. Client-supplied identity headers are stripped before the Worker sets them
 
 The temporary character is excluded from shared NPC frames, so the bundled crew's
 signature stays identical across visitors. Other players see the driven character
-through the existing remote-player pool. The next deployed bundle replaces the
-temporary default with its generated file and the same deterministic appearance.
-Changing its casing, handle or appearance later is an intentional customization.
+through the existing remote-player pool. When a contributor gets a generated
+file, the next deployment brings it into the cast with the same deterministic
+appearance. Personal designs continue to come from the player's repository.
 
-This sign-in feature needs a Cloudflare Worker deployment. The existing staging
-and production deployment workflows remain manual; merging alone does not deploy
-either Worker. GitHub Pages and local files continue to run without an account
-backend. A newly recorded contributor may need to reload after Oogatron's next
-snapshot/cache refresh. Bundled owners remain eligible during an upstream outage;
-unbundled owners cannot authenticate requests until the cached lookup can verify
-them again. An accepted room socket retains its verified contributor flag while
-connected; the room does not poll Oogatron, and reconnect checks eligibility anew.
+Staging and production deployments are manual. A newly recorded contributor
+may need to reload after Oogatron's next refresh. An outage does not prevent
+a cast owner or an eligible player under open joining from signing in.
+An accepted room socket keeps its verified contributor flag while connected.
+Reconnecting checks eligibility again.
 
 ## Validation
 
