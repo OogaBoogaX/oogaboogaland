@@ -178,13 +178,18 @@ takes the page's height (up to 900px), the panel the frame's, and the panel's sl
 scrolling its own overflow. The account name and Sign out live in the menu at every width. The page shares the island’s
 menu tokens in `native.css`.
 
-**Live chats.** The standalone directory opens with its title and Start a chat (when hosting is available) in one
-row. While nobody is chatting the small 520w island illustration stands over the words that say so, with no search or
-filters. Search filters the displayed titles and host names on this device, ignoring case. It follows
-the shared list through refreshes and portrait changes, clears on sign-out or a change of account, and saves and
-sends nothing. Filters use the same directory's land tags. On desktop they show counts, never a zero. Choosing a filter while listening
-opens the list without leaving voice. The current chat stays at the top even when filtered out. Changing the
-window width keeps the filter and search text. When nothing matches, Show all chats clears both.
+**Active chats.** The directory offers **All chats**, **OBL Live Stream** and **Voice Only**. The same mode
+names appear on the cards, in the preview and in Start a chat. The preview explains how to watch after
+joining. If the stream is paused, reconnecting or full, it says that voice is still available.
+Video starts only on **Watch gameplay**. On narrow screens the cards put the mode below the counts to leave
+room for the title. When the list is empty, the island illustration replaces the search field and phone filters.
+
+Search matches titles and host names on this device, ignoring case. It clears on sign-out or a change of
+account and saves and sends nothing. Refreshes keep keyboard focus on the same chat when it remains listed.
+If a refresh fails, the last list stays with a warning and **Try again**. Desktop filters show nonzero totals.
+Choosing a filter while listening opens the list without leaving voice. The current chat stays pinned even
+when it falls outside the results. If nothing matches, **Show all chats** clears both search and filter.
+Changing the window width keeps both.
 
 ## The bootstrap contract (v1)
 

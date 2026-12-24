@@ -20250,6 +20250,19 @@ const oogaChatAppChecks = async () => {
         await b.sleep(400);
         run.browsing = await b.evaluate(`(() => { const rows = [...document.querySelectorAll(".hc-chat-row")].filter((e) => e.offsetParent);
           return { space: document.querySelector(".oc-chat").dataset.space, first: rows[0]?.className || "", line: rows[0]?.querySelector(".hc-chat-row-host")?.textContent || "", others: rows.length - 1 }; })()`);
+        // Regression: the pinned voice chat counted as a match, so a fruitless search lost Show all chats.
+        run.filtered = await b.evaluate(`(() => {
+          const filters = [...document.querySelectorAll(".oc-browse button")], field = document.querySelector(".oc-search input");
+          const visible = () => [...document.querySelectorAll(".hc-chat-row")].filter((e) => e.offsetParent);
+          filters.find((e) => e.textContent.startsWith("OBL Live Stream")).click();
+          const streams = visible().map((e) => e.querySelector(".panel-chip").textContent).join();
+          field.value = "no such host";
+          field.dispatchEvent(new Event("input"));
+          const reset = document.querySelector(".oc-reset-search");
+          const pinned = visible().length === 1 && visible()[0].classList.contains("hc-chat-here") && !!reset.offsetParent;
+          reset.click();
+          return { streams, pinned, cleared: !field.value && document.activeElement === filters[0] && visible().length };
+        })()`);
         await b.evaluate(`[...document.querySelectorAll(".hc-chat-row")].find((e) => e.offsetParent && !e.classList.contains("hc-chat-here"))?.click()`);
         await b.sleep(500);
         run.browseSwitch = await b.evaluate(`(() => ({ line: document.querySelector(".hc-switch-line:not([hidden])")?.textContent || "",
@@ -20383,6 +20396,7 @@ const oogaChatAppChecks = async () => {
       left: r.left.space === "list",
       dialog: r.dialog.open && r.dialog.title === "sample-contributor's chat" && r.dialog.zones === "none:true,live:false" && r.arrowed === "none:false,live:true",
       browse: r.browsing.space === "list" && /hc-chat-here/.test(r.browsing.first) && r.browsing.line === "You're in this chat · hosting" && r.browsing.others >= 1
+        && r.filtered.streams === "Voice Only,OBL Live Stream" && r.filtered.pinned && r.filtered.cleared === r.browsing.others + 1
         && r.browseSwitch.line === "You host sample-contributor's chat. End it first, or add a co-host to hand it to." && r.browseSwitch.buttons === "End chat and join,Stay"
         && r.browseBack.space === "on" && r.browseBack.title === "sample-contributor's chat",
       links: r.standalone && r.handoff && r.liveLink === "https://ooga.chat/fixtureChatOak01" && r.voiceLink === "https://ooga.chat/fixtureStarted01",

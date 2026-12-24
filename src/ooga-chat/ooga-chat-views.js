@@ -94,21 +94,21 @@
     const rail = node.closest(".oc-frame").querySelector(".oc-rail");
     const browse = make("nav", "oc-side-group oc-browse", make("h2", "", "Browse chats"));
     browse.setAttribute("aria-label", "Browse chats");
-    const { ZONE_NAMES, ZONE_TAGS, mainIsland } = BL.chatHosts;
+    const { OC_MODES, mainIsland } = BL.chatHosts;
     const grid = make("span", "oc-grid-icon");
     grid.setAttribute("aria-hidden", "true");
     const choices = [
       ["", "All chats", grid],
-      ["live", ZONE_TAGS.live, mainIsland()],
-      ["none", ZONE_NAMES.none, BL.nativeIcons.svg("cloud")]
+      ["live", OC_MODES.live, mainIsland()],
+      ["none", OC_MODES.none, BL.nativeIcons.svg("cloud")]
     ];
-    let query = "", land = "";
+    let query = "", mode = "";
     const filters = choices.map(([id, name, icon]) => {
       const pick = button("oc-side-button", icon), count = make("span", "oc-total");
       count.setAttribute("aria-hidden", "true");
       pick.append(name, count);
       pick.addEventListener("click", () => {
-        land = id;
+        mode = id;
         if (node.dataset.space === "on") node.querySelector(".hc-room-back").click();
         filter();
         head.parentElement.scrollTop = 0;
@@ -120,21 +120,24 @@
       if (rail.hidden && browse.parentNode !== result.parentNode) result.before(browse);
       if (!rail.hidden && browse.parentNode !== rail) rail.prepend(browse);
       for (const f of filters) f.total = 0;
-      let matches = 0;
+      let matches = 0, pinned = false;
       for (const row of rows.children) {
-        const place = row.querySelector(".panel-chip").title;
-        for (const f of filters) if (!f.id || ZONE_NAMES[f.id] === place) f.total++;
-        const hit = !query || row.querySelector(".hc-chat-row-title").textContent.toLowerCase().includes(query)
-          || row.querySelector(".hc-chat-row-host").textContent.replace(/^Hosted by /, "").toLowerCase().includes(query);
-        row.hidden = (!hit || land && ZONE_NAMES[land] !== place) && !row.querySelector(".hc-chat-here");
-        if (!row.hidden) matches++;
+        const pick = row.firstElementChild, zone = pick.dataset.zone;
+        for (const f of filters) if (!f.id || f.id === zone) f.total++;
+        const hit = (!mode || mode === zone) && (!query || pick.querySelector(".hc-chat-row-title").textContent.toLowerCase().includes(query)
+          || pick.dataset.host.toLowerCase().includes(query));
+        const here = pick.classList.contains("hc-chat-here");
+        row.hidden = !hit && !here;
+        if (hit) matches++;
+        else if (here) pinned = true;
       }
       for (const f of filters) {
-        attr(f.pick, "aria-pressed", String(f.id === land));
+        attr(f.pick, "aria-pressed", String(f.id === mode));
         set(f.count, "textContent", f.total ? String(f.total) : "");
       }
       const empty = !matches && rows.childElementCount > 0;
-      set(result, "textContent", empty ? "No matching chats." : "");
+      const none = query ? "No matching chats." : mode === "live" ? "No OBL live streams right now." : "No voice-only chats right now.";
+      set(result, "textContent", empty ? none + (pinned ? " Your current chat stays pinned." : "") : "");
       set(reset, "hidden", !empty);
       const bare = String(!rows.childElementCount && !!note.textContent && unread.hidden);
       if (head.parentElement.dataset.empty !== bare) head.parentElement.dataset.empty = bare;
@@ -147,7 +150,7 @@
     field.addEventListener("input", () => { query = field.value.trim().toLowerCase(); filter(); }, { signal });
     signal.addEventListener("abort", () => { changes.disconnect(); browse.remove(); }, { once: true });
     filter();
-    const clear = () => { field.value = query = land = ""; filter(); };
+    const clear = () => { field.value = query = mode = ""; filter(); };
     reset.addEventListener("click", () => { clear(); filters[0].pick.focus(); }, { signal });
     return clear;
   };
@@ -194,8 +197,8 @@
     const sayWelcome = (chats) => {
       if (wordsFor === chats) return;
       wordsFor = chats;
-      ledeOne.textContent = chats ? "Voice chats from the island." : "Listen to the island.";
-      ledeTwo.textContent = chats ? "Join one and ask to speak." : "Speak from the clouds.";
+      ledeOne.textContent = chats ? "Voice chats and live streams" : "Listen to the island.";
+      ledeTwo.textContent = chats ? "Listen in or watch live gameplay from Ooga Booga Land." : "Speak from the clouds.";
       noteText.textContent = chats ? "Anyone signed in can ask to speak. Approved hosts can start a chat with their GitHub account."
         : "Team Ooga Booga contributors signed in with GitHub can also speak from a cloud.";
       foot.textContent = chats ? "" : "X accounts join as listeners.";
@@ -231,7 +234,7 @@
       signedOut.hidden = !!who || mode === "loading" || live && auth === "checking";
       node.dataset.space = who ? chats && !state.room ? "list" : "on" : busy === "signout" ? "foot" : "off";
       // In a chat its land; on the chats list none (no zone is shown there), even before the chats' views have loaded.
-      if (who && state.room && BL.chatHosts) BL.chatHosts.tagged(head.chip, state.room.zone);
+      if (who && state.room && BL.chatHosts) BL.chatHosts.tagged(head.chip, state.room.zone, BL.chatHosts.OC_MODES);
       else { set(head.chip, "textContent", who && !chats ? ZONE_NAMES[state.zone] : ""); head.chip.title = ""; }
       if (live) sayWelcome(!!boot.features.chats);
       let words = STATUS[mode] || "";
