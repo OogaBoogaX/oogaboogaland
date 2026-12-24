@@ -11006,7 +11006,7 @@ body:has(.duel-stack > :not([hidden])) #destination-waypoint:not(.expedition) { 
 }
 
 .minimap-caption span + span::before {
-  content: " · ";
+  content: "\a0· ";
 }
 
 @media (pointer: coarse) {
