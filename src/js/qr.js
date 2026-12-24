@@ -306,5 +306,6 @@
       }
     }
   };
-  BL.qr = { encode, drawTo };
+  // Payment codes are drawn with this, so nothing loaded later may change or replace it.
+  Object.defineProperty(BL, "qr", { value: Object.freeze({ encode, drawTo }), enumerable: true });
 })();
