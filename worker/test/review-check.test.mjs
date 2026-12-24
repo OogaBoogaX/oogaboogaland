@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { readFileSync, readdirSync } from "node:fs";
 import { test } from "node:test";
-import { CONTEXT, EXPIRES_HOURS, SWITCH, SWITCH_COMMIT, createCheck, policyOf, protectedFile } from "../../scripts/review-check.mjs";
+import { CONTEXT, EXPIRES_HOURS, SWITCH, SWITCH_COMMIT, createCheck, pageFile, policyOf, protectedFile } from "../../scripts/review-check.mjs";
 import { OPERATORS } from "../../scripts/character-operators.mjs";
 
 const BOT = "private-app[bot]", HEAD = "a".repeat(40), OLD = "b".repeat(40), BASE = "c".repeat(40), QUEUED = "d".repeat(40);
@@ -41,7 +41,7 @@ const world = (files = [file("worker/src/auth.js")]) => {
   return f;
 };
 
-test("only protected files need a review", () => {
+test("protected files are told from the rest", () => {
   const needs = (...files) => protectedFile(files);
   for (const path of [".github/workflows/tests.yml", "worker/src/auth.js", "worker/src/games/keep.js", "worker/chat/migrations/0001.sql", "wrangler.production.jsonc", "worker/_headers",
     "package.json", "worker/package-lock.json", ".npmrc", "worker/.npmrc", "npm-shrinkwrap.json", ".env.production", "tsconfig.json", "worker/node_modules/a/index.js", ".wrangler/deploy/config.json", "src/js/donations.js", "src/js/factory-kiosk-model.js", "scripts/review-check.mjs"]) assert.equal(needs(file("README.md"), file(path)), path);
@@ -50,6 +50,23 @@ test("only protected files need a review", () => {
   const routes = (...lines) => needs(file("worker/src/rescue-routes.js", lines));
   assert.equal(routes(`-export const RESCUE_ROUTE_SOURCE = '${"1".repeat(64)}';`, `+export const RESCUE_ROUTE_SOURCE = '${"2".repeat(64)}';`, "+  [[-108,397,5431],[-236,388,5469]],"), null, "regenerated data");
   assert.equal(routes("+fetch('https://example.com');"), "worker/src/rescue-routes.js", "code in the generated file");
+});
+
+test("page code needs a review, and only its wait expires", async () => {
+  for (const path of ["src/js/hud.js", "src/js/scene-hub.js", "src/index.html", "src/ooga-chat/ooga-chat-app.js", "src/ooga-chat/index.html"]) assert.equal(pageFile([file("README.md"), file(path)]), path);
+  assert.equal(pageFile([file("docs/hud.js", [], { status: "renamed", previous_filename: "src/js/hud.js" })]), "src/js/hud.js", "moving page code out");
+  assert.equal(pageFile(["docs/debug.md", "src/style.css", "src/characters/someone.js", "test/run.mjs", "worker/test/auth.test.mjs", "cards/home.jpg"].map((path) => file(path))), null);
+  const page = world([file("src/js/hud.js")]), payment = world([file("src/js/hud.js"), file("src/js/qr.js")]);
+  for (const f of [page, payment]) assert.equal(await f.look(0), "pending");
+  assert.equal(await page.look(EXPIRES_HOURS), "success");
+  assert.equal(await payment.look(EXPIRES_HOURS), "pending", "a protected file beside it");
+  assert.equal(await payment.look(900), "pending", "however long it takes");
+  payment.rows.push({ sha: HEAD, context: CONTEXT, state: "success", description: `Expired on #7: no Watchtower review in ${EXPIRES_HOURS} hours`, creator: { login: BOT }, created_at: new Date(0).toISOString() });
+  assert.equal(await payment.look(), "pending", "one that expired under the old rule waits again");
+  assert.equal((await payment.check.override(7, HEAD, "Site is down", ["boss", "boss"])).state, "success", "an admin can still let it through");
+  payment.comments = [];
+  await payment.check.turn("off", ["boss", "boss"]);
+  assert.equal(await payment.look(), "success", "or turn the requirement off");
 });
 
 const root = new URL("../../", import.meta.url), text = (path) => readFileSync(new URL(path, root), "utf8");
@@ -67,11 +84,12 @@ test("what runs with a secret or builds the site is protected, through its impor
   assert.equal(open(["src/js/hud.js", "src/style.css", "scripts/serve.mjs", "test/run.mjs"]).length, 4, "and nothing else");
 });
 
-test("a change to the page's content policy needs a review, however it is made", async () => {
+test("a change to the page's content policy waits for its review, however it is made", async () => {
   const page = text("src/index.html"), needs = async (html) => {
     const f = world([file("src/index.html")]);
     Object.assign(f.pages, { [BASE]: page, [HEAD]: html });
-    return await f.look() === "pending";
+    await f.look(0);
+    return await f.look(EXPIRES_HOURS) === "pending"; // The rest of the page is page code, whose wait expires.
   };
   assert.match(policyOf(page), /script-src 'self'.*>$/s, "the page's own two-line element");
   assert.equal(await needs(page.replace("</head>", "<script src=\"js/new.js\"></script></head>")), false, "the rest of the page");
@@ -97,7 +115,7 @@ test("a protected PR passes on Watchtower's clean review of its change, and on n
   assert.equal(f.rows.length, posted, "the same result is not posted again");
   f.reviews.at(-1).state = "DISMISSED";
   assert.equal(await f.look(), "failure", "a dismissed review no longer counts");
-  assert.equal(await world([file("src/js/hud.js")]).look(), "success", "nothing protected");
+  assert.equal(await world([file("docs/debug.md")]).look(), "success", "nothing protected, and no page code");
 });
 
 test("a clean review still covers the PR when only rock was merged in", async () => {
@@ -114,7 +132,7 @@ test("a clean review still covers the PR when only rock was merged in", async ()
 });
 
 test("with Watchtower offline the requirement expires, by the App's own clock", async () => {
-  const f = world();
+  const f = world([file("src/js/hud.js")]);
   f.pr.draft = true;
   assert.equal(await f.look(0), "pending");
   f.pr.draft = false;
@@ -132,12 +150,12 @@ test("with Watchtower offline the requirement expires, by the App's own clock", 
   assert.equal(await f.look(900), "failure", "fixes asked never expire");
   assert.equal(f.rows.at(-1).description, "Watchtower asked for 1 fix");
   f.reviews = [review("Possible malicious code", OLD)];
-  f.changes[OLD] = [file("worker/src/auth.js", ["+evil"])];
+  f.changes[OLD] = [file("src/js/hud.js", ["+evil"])];
   assert.equal(await f.look(1900), "failure", "nor does a warning of malicious code, whatever is pushed after it");
 });
 
 test("each push waits again, and an earlier change keeps the fixes asked of it", async () => {
-  const f = world(), a = [file("worker/src/auth.js", ["+a"])], b = [file("worker/src/auth.js", ["+b"])];
+  const f = world(), a = [file("src/js/hud.js", ["+a"])], b = [file("src/js/hud.js", ["+b"])];
   f.changes = { [HEAD]: a, [OLD]: b };
   assert.equal(await f.push(HEAD, a, 0), "pending");
   assert.equal(await f.look(EXPIRES_HOURS), "success");
@@ -156,7 +174,7 @@ test("each push waits again, and an earlier change keeps the fixes asked of it",
 });
 
 test("fixes asked of a PR too large to compare do not expire", async () => {
-  const big = Array.from({ length: 300 }, (_, i) => file(`worker/src/${i}.js`)), f = world(big);
+  const big = Array.from({ length: 300 }, (_, i) => file(`src/js/${i}.js`)), f = world(big);
   f.changes[OLD] = big;
   f.reviews = [review("2 required fixes", OLD)];
   assert.equal(await f.push(HEAD, big, 0), "pending");
@@ -209,7 +227,7 @@ test("an admin's override is recorded on the PR and covers one head", async () =
 });
 
 test("an admin turns the requirement off for every PR, and on again", async () => {
-  const f = world(), last = () => f.rows.filter((row) => row.sha === HEAD).at(-1);
+  const f = world([file("src/js/hud.js")]), last = () => f.rows.filter((row) => row.sha === HEAD).at(-1);
   const switched = async (time = f.time) => { f.renew(); return f.look(time); };
   assert.equal(await f.look(0), "pending");
   await assert.rejects(f.check.turn("off", ["helper", "helper"]), /Only an admin/);

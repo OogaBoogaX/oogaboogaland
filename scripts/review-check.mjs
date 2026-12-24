@@ -1,6 +1,6 @@
 // "Watchtower review", the status rock can require: a PR touching a protected area (sign-in, saves, payments,
-// workflows, production config) needs a clean Watchtower review of the change it merges. Every other PR passes at
-// once. Run from rock alone by .github/workflows/review-check.yml with the character App's token; PR files are read
+// workflows, production config) or the page's own code needs a clean Watchtower review of the change it merges. Every
+// other PR passes at once. Run from rock alone by .github/workflows/review-check.yml with the character App's token; PR files are read
 // as text through the API and never executed. See docs/review-check.md.
 import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { fileURLToPath } from "node:url";
@@ -8,7 +8,8 @@ import { createGitHub } from "./character-github.mjs";
 import { OPERATORS } from "./character-operators.mjs";
 
 export const CONTEXT = "Watchtower review";
-// Watchtower runs on one laptop. A ready PR it has not reviewed after this long stops waiting for it.
+// Watchtower runs on one laptop. A ready PR it has not reviewed after this long stops waiting for it, unless it changes
+// a protected file.
 export const EXPIRES_HOURS = 4;
 const waiting = (pr) => `Waiting for Watchtower on #${pr.number}: `, expired = (pr) => `Expired on #${pr.number}: no Watchtower review in ${EXPIRES_HOURS} hours`;
 
@@ -37,6 +38,8 @@ const ROUTES = "worker/src/rescue-routes.js";
 const ROUTE_DATA = /^(export const RESCUE_ROUTE_(SOURCE|REVISION) = '[0-9a-f]{64}';|export const RESCUE_ROUTE_LIMITED = Object\.freeze\(\[[\d,]*\]\);|[\s[\]\d,-]*)$/;
 
 const PAGE = "src/index.html";
+// The rest of what runs in a visitor's browser, the payment screens' neighbours: reviewed too, but the wait can expire.
+const PAGE_CODE = /^src\/(js|ooga-chat)\/.+\.(js|html)$|^src\/index\.html$/;
 
 // The code that runs with a Worker's secrets or a workflow's token, or builds the site and its content policy, followed
 // through its imports and the page files its scripts run. Read from this checkout, which is rock's: a PR that adds an import changes a file already here.
@@ -83,6 +86,9 @@ export const protectedFile = (files) => {
   return null;
 };
 
+// The first of the page's own code files a PR changes, or null. A rename counts by both its names.
+export const pageFile = (files) => files.flatMap((file) => [file.filename, file.previous_filename]).find((path) => path && PAGE_CODE.test(path)) || null;
+
 // Whether the page's policy differs between the PR and the rock it left. One that cannot be read counts as different.
 const policyChanged = async (gh, files, sha) => {
   if (!files.some((file) => file.filename === PAGE || file.previous_filename === PAGE)) return false;
@@ -109,8 +115,8 @@ const overrideMark = (head) => `<!-- review-check:override=${head} -->`;
 // what to say while the requirement is off.
 export const decide = async (gh, pr, bot, statuses, now = Date.now(), restart = false, off = null) => {
   const files = await gh.list(`pulls/${pr.number}/files`, 30);
-  const path = protectedFile(files) || (await policyChanged(gh, files, pr.head.sha) ? PAGE : null);
-  if (!path) return { state: "success", description: "Not needed: no protected files changed" };
+  const kept = protectedFile(files) || (await policyChanged(gh, files, pr.head.sha) ? PAGE : null), path = kept || pageFile(files);
+  if (!path) return { state: "success", description: "Not needed: no protected files or page code changed" };
   const head = pr.head.sha;
   const override = (await gh.list(`issues/${pr.number}/comments`)).find((row) => row.user?.login === bot && row.body?.startsWith(overrideMark(head)));
   if (override) return { state: "success", description: "Review requirement overridden by an admin; see the PR's comments" };
@@ -152,7 +158,8 @@ export const decide = async (gh, pr, bot, statuses, now = Date.now(), restart = 
 
   // The wait is timed by this App's own status, which a commit's date cannot change: the last one it posted on this head
   // for this PR. A push, or becoming ready, posts a new one even on a commit that has waited or expired before.
-  const last = restart ? null : statuses.find((row) => row.context === CONTEXT && row.creator?.login === bot && row.description?.includes(` on #${pr.number}: `));
+  // A protected file waits for its review however long that takes: an admin's override or the switch is the way past.
+  const last = restart || kept ? null : statuses.find((row) => row.context === CONTEXT && row.creator?.login === bot && row.description?.includes(` on #${pr.number}: `));
   if (last?.description === expired(pr) || last?.description.startsWith(waiting(pr)) && now - Date.parse(last.created_at) >= EXPIRES_HOURS * 3600000)
     return { state: "success", description: expired(pr) };
   return { state: "pending", description: (waiting(pr) + path).slice(0, 140) };

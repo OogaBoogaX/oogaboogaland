@@ -1,7 +1,8 @@
 # The Watchtower review check
 
-Every PR on `rock` gets a **Watchtower review** status. On most it passes at once. A PR that changes a protected file
-passes only when Watchtower's last review covers the change and asks for no fixes.
+Every PR on `rock` gets a **Watchtower review** status. A PR that changes a protected file or the page's own code passes
+only when Watchtower's last review covers the change and asks for no fixes. Any other passes at once. The difference
+between the two is what happens when nobody reviews it: page code stops waiting after a while, a protected file doesn't.
 
 `scripts/review-check.mjs` decides and `.github/workflows/review-check.yml` runs it, from `rock`'s own copy, so a PR
 cannot change the check that judges it. The character App posts the status.
@@ -14,9 +15,16 @@ cannot change the check that judges it. The character App posts the status.
   and the Workers import, and the page files those scripts run or name. It is followed afresh on each run, so nothing has to be added by hand.
 - **The page's content policy**, and anything before it in `src/index.html`.
 
-Generated data is left out (`GENERATED`, and the coordinates and fingerprints in `worker/src/rescue-routes.js`). So is
-the rest of the page's own code, which reaches visitors' browsers without a required review, and the tests. Three things
-keep that code away from the Workers and from `rock`, so keep them:
+Generated data is left out (`GENERATED`, and the coordinates and fingerprints in `worker/src/rescue-routes.js`).
+
+## Page code
+
+`PAGE_CODE` in the script: the rest of what the island and Ooga Chat run in a visitor's browser. It shares a page with
+the payment screens and the visitor's session, so it needs a review too. Styles, tests, docs and pictures don't, and
+character files have a check of their own ([character-bundles.md](character-bundles.md)).
+
+Page code and the tests are not trusted with more than the page. Three things keep them away from the Workers and from
+`rock`, so keep them:
 
 - **Tests run in jobs of their own**, with no secret, a read-only token and nothing passed on (`check` in the deploy
   workflows, `unit` in `site-artifact.yml`).
@@ -29,7 +37,7 @@ keep that code away from the Workers and from `rock`, so keep them:
 
 | Status | When |
 |---|---|
-| Passes | No protected file, a clean review of this change, an expired wait, an admin's override, or the requirement is off |
+| Passes | No protected file or page code, a clean review of this change, an expired wait on page code, an admin's override, or the requirement is off |
 | Waits | A draft, or a ready PR whose change has no review yet |
 | Fails | Watchtower asked for fixes, warned of malicious code, or gave a verdict the check cannot read |
 
@@ -45,12 +53,15 @@ keep that code away from the Workers and from `rock`, so keep them:
 
 ## When the reviewer is offline
 
-Watchtower runs on one laptop. A ready PR that has waited `EXPIRES_HOURS` with no review of its change stops needing
-one, and the status says it expired. Each push starts the wait again, even one that puts back a commit that had already
+Watchtower runs on one laptop. A ready PR that changes page code but no protected file, and has waited `EXPIRES_HOURS`
+with no review of its change, stops needing one, and the status says it expired. Each push starts the wait again, even one that puts back a commit that had already
 expired, and time as a draft does not count. The wait is
 timed by the App's own statuses, not by commit dates.
 
 It is the wait that is measured, not the laptop: a reviewer that is paused or out of usage counts as offline too.
+
+A PR that changes a protected file keeps waiting. When it is urgent, an admin can let it through or turn the requirement
+off, both below.
 
 Fixes already asked for never expire on the change they were asked of, and a malicious code warning never expires. A
 review that arrives before the merge counts again.
