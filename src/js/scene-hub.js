@@ -2549,7 +2549,7 @@
     part(B.floor.geometry, null, { rotation: B.floor.rotation, cut: true });
     part(B.furniture);
     const fine = part(B.fine);
-    for (const pic of B.canvases) part(pic.geometry, pic.at, { yaw: pic.yaw });
+    for (const pic of B.canvases) part(pic.geometry, pic.at, { yaw: pic.yaw, rotation: pic.rotation });
     const wardrobeDoor = part(B.wardrobeDoor, B.wardrobeAt, { yaw: B.wardrobeYaw });
     const portrait = part(B.portrait, B.portraitAt, { yaw: B.portraitYaw });
     const portraitArt = createNode({ geometry: B.portraitArt, sightHidden: true });

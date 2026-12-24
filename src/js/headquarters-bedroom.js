@@ -1,9 +1,10 @@
 // HQ room 4 (LifeHash 45431C0C), dressed as MrHodlX's bedroom in the room's own frame: origin on the floor
 // at the room's centre, +z toward the window and +x toward the bed's wall. The scene turns it by PI - room.angle.
-// `fit(room)` comes first. The HQ's own LifeHash mattress stays the bed, with its whole sheet and open side clear.
+// `fit(room)` comes first. The HQ's own mattress stays the bed, its place, size and sleep route untouched, under MrHodlX's own
+// bedding: a lit headboard, white and green pillows, a palm-leaf cover and a charcoal blanket.
 // The wardrobe slides along the right wall and the portrait swings out from the bed's wall. The split-flap board
 // reads the page's block height. Only the scene moves these things or repaints the board, and only in view.
-// The monitor shows MrHodlX's own Ooga profile, painted once as an emissive picture, not a live page or a light.
+// The widescreen shows MrHodlX's own Ooga profile and the dog, painted once as an emissive picture, not a live page or a light.
 // Nothing here collides, casts a shadow, adds a seat or changes a sleep route. The cutaway slices the four walls,
 // floor and ceiling and hides the furnishings whole. `build.steps(slice)` yields a piece at a time.
 (() => {
@@ -197,8 +198,11 @@
 
   // MrHodlX's own Ooga profile. A single picture painted in the room's colours, not a live page.
   // The portrait, status and little room badges are all decoration. There is no repaint callback.
-  const profilePaint = () => {
-    const canvas = canvasOf(512, 288), ctx = canvas.getContext("2d");
+  // The page is 512 by 288; the widescreen's spare width shows `dog`, the portrait's own picture.
+  const PROFILE = { w: 797, h: 288, scale: 1.5 };
+  const profilePaint = (dog) => {
+    const canvas = canvasOf(Math.round(PROFILE.w * PROFILE.scale), PROFILE.h * PROFILE.scale), ctx = canvas.getContext("2d");
+    ctx.scale(PROFILE.scale, PROFILE.scale);
     const ink = "#10161b", orange = ORANGE, paper = PAPER, mint = "#5fe3b0";
     const font = '"Helvetica Neue", Helvetica, Arial, sans-serif';
     const text = (s, x, y, size, color, width, weight = 700) => {
@@ -276,11 +280,11 @@
     };
 
     ctx.fillStyle = ink;
-    ctx.fillRect(0, 0, 512, 288);
+    ctx.fillRect(0, 0, PROFILE.w, PROFILE.h);
 
     // A thin orange strip with a cut corner on the title tab.
     ctx.fillStyle = orange;
-    ctx.fillRect(0, 0, 512, 5);
+    ctx.fillRect(0, 0, PROFILE.w, 5);
     patch(orange, [[0, 0], [193, 0], [176, 32], [0, 32]]);
     text("OOGA PROFILE", 15, 18, 19, ink, 153, 800);
     disc(379, 22, 7, mint);
@@ -408,6 +412,10 @@
     ctx.fill();
 
     coin(416, 223, 21);
+
+    // The good dog, in a window of its own.
+    square(531, 25, 246, 14, "#38464c");
+    ctx.drawImage(dog, 535, 29, 238, 238);
 
     return canvas;
   };
@@ -599,6 +607,111 @@
     };
   };
 
+  // ---- the bed's own look ----
+  // The headboard, `w` by `h` metres: a dark frame, a strip of warm light inside its top and sides, and eight tall channels.
+  const HEAD = { w: 1.84, y0: 0.2, y1: 1.46, frame: 0.065, glow: 0.08 };
+  const headPaint = () => {
+    const px = 220, w = HEAD.w, h = HEAD.y1 - HEAD.y0, canvas = canvasOf(Math.round(w * px), Math.round(h * px)), ctx = canvas.getContext("2d");
+    const W = canvas.width, H = canvas.height, f = HEAD.frame * px, g = f + HEAD.glow * px;
+    ctx.fillStyle = "#1d1f21";
+    ctx.fillRect(0, 0, W, H);
+    ctx.fillStyle = "#c9a673";
+    ctx.fillRect(f, f, W - f * 2, H - f);
+    // The strip itself runs along the frame; its light fades across the band and down over the padding.
+    const fade = (x0, y0, x1, y1, from, to, x, y, w, h) => {
+      const shade = ctx.createLinearGradient(x0, y0, x1, y1);
+      shade.addColorStop(0, from); shade.addColorStop(1, to);
+      ctx.fillStyle = shade;
+      ctx.fillRect(x, y, w, h);
+    };
+    fade(0, f, 0, g, "#fff6de", "#e2bd84", f, f, W - f * 2, g - f);
+    fade(f, 0, g, 0, "#fff6de", "#e2bd84", f, g, g - f, H - g);
+    fade(W - f, 0, W - g, 0, "#fff6de", "#e2bd84", W - g, g, g - f, H - g);
+    const n = 8, step = (W - g * 2) / n;
+    for (let i = 0; i < n; i++) {
+      const x = g + i * step;
+      ctx.fillStyle = "#4b453c";
+      ctx.fillRect(x, g, step, H - g);
+      fade(x, 0, x + step, 0, "#ffffff16", "#0000002e", x, g, step, H - g);
+      ctx.fillStyle = "#24211d";
+      ctx.fillRect(x + step - 1, g, 2, H - g);
+    }
+    fade(0, g, 0, g + 0.32 * px, "#e8c48f8c", "#e8c48f00", g, g, W - g * 2, 0.32 * px);
+    fade(g, 0, g + 0.2 * px, 0, "#e8c48f70", "#e8c48f00", g, g, 0.2 * px, H - g);
+    fade(W - g, 0, W - g - 0.2 * px, 0, "#e8c48f70", "#e8c48f00", W - g - 0.2 * px, g, 0.2 * px, H - g);
+    ctx.fillStyle = "#17130f";
+    ctx.fillRect(g - 1, g - 1, W - g * 2 + 2, 2);
+    return canvas;
+  };
+  // The cover seen from above in the mattress's frame, x across it and y toward its foot: where it lies, and how far
+  // toward the wall the charcoal blanket on its open side reaches at `y` (nothing above its hem).
+  const COVER = { x: -0.745, w: 1.565, y: -0.5, h: 1.855 };
+  const blanketTo = (y) => y < 0.08 ? -1 : -0.02 + 0.13 * Math.sin(y * 5.2) + 0.12 * y;
+  const coverPaint = () => {
+    const px = 256, canvas = canvasOf(Math.round(COVER.w * px), Math.round(COVER.h * px)), ctx = canvas.getContext("2d");
+    const W = canvas.width, H = canvas.height, col = (x) => (x - COVER.x) * px, row = (y) => H - (y - COVER.y) * px;
+    ctx.fillStyle = "#bdb08f";
+    ctx.fillRect(0, 0, W, H);
+    ctx.lineCap = "round";
+    // Palm fronds: a rib, and leaves off both its sides that shorten toward the tip.
+    const frond = (x, y, angle, length, color) => {
+      ctx.save();
+      ctx.translate(x, y);
+      ctx.rotate(angle);
+      ctx.strokeStyle = color;
+      ctx.lineWidth = 2.5;
+      ctx.beginPath(); ctx.moveTo(0, 0); ctx.quadraticCurveTo(length * 0.5, -length * 0.08, length, 0); ctx.stroke();
+      for (let i = 0; i < 13; i++) {
+        const t = 0.1 + i * 0.07, leaf = length * 0.5 * (1.05 - t);
+        ctx.lineWidth = 5.4 - t * 2.6;
+        for (const side of [-1, 1]) {
+          ctx.beginPath(); ctx.moveTo(length * t, -length * 0.05 * Math.sin(t * Math.PI));
+          ctx.quadraticCurveTo(length * t + leaf * 0.45, side * leaf * 0.5, length * t + leaf * 0.62, side * leaf); ctx.stroke();
+        }
+      }
+      ctx.restore();
+    };
+    for (let i = 0; i < 46; i++) frond((i * 0.618 % 1) * W, i / 45 * H, i * 2.4, 88 + (i * 29) % 52, i % 3 ? i % 3 === 1 ? "#4a4436" : "#38342b" : "#7d7357");
+    // The turned-down hem shows the cover's plain back.
+    ctx.fillStyle = "#e0d8c4";
+    ctx.fillRect(0, row(-0.34), W, H);
+    ctx.fillStyle = "#a69c84";
+    ctx.fillRect(0, row(-0.34) - 2, W, 3);
+    // The blanket, its pile brushed over it.
+    ctx.fillStyle = "#37373a";
+    ctx.beginPath(); ctx.moveTo(0, 0);
+    for (let y = COVER.y + COVER.h; y >= 0.08; y -= 0.03) ctx.lineTo(col(blanketTo(y)), row(y));
+    ctx.lineTo(0, row(0.08)); ctx.fill();
+    ctx.save(); ctx.clip();
+    ctx.lineWidth = 2;
+    for (let i = 0; i < 420; i++) {
+      const x = (i * 73.7) % (W * 0.75), y = (i * 41.3) % (H * 0.75);
+      ctx.strokeStyle = i % 3 ? "#434347" : "#2b2b2e";
+      ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x + 7 - i % 5, y + 5); ctx.stroke();
+    }
+    ctx.restore();
+    return canvas;
+  };
+  // Its rumples, low where someone lies and fuller by the wall and over the foot.
+  const coverHeight = (x, y) => {
+    const wave = 0.5 + 0.28 * Math.sin(x * 9 + y * 5) + 0.22 * Math.sin(y * 13 - x * 6 + 1);
+    const full = 0.014 + 0.052 * Math.min(1, Math.max(0, (Math.abs(x - 0.02) - 0.22) * 3)) * (x > 0 ? 1.35 : 0.8);
+    return 0.258 + wave * full + (x < blanketTo(y) ? 0.014 : 0) + (y < -0.34 ? 0.016 : 0);
+  };
+  const coverGeometry = (canvas) => {
+    const geo = { verts: [], faces: [], lines: [], castShadow: false }, nx = 18, ny = 22;
+    for (let j = 0; j <= ny; j++) for (let i = 0; i <= nx; i++) {
+      const x = COVER.x + COVER.w * i / nx, y = COVER.y + COVER.h * j / ny;
+      geo.verts.push(x, y, i === 0 || i === nx || j === ny ? 0.257 : coverHeight(x, y));
+    }
+    for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) {
+      const a = j * (nx + 1) + i;
+      geo.faces.push({ i: [a, a + 1, a + nx + 2, a + nx + 1], color: [255, 255, 255], emissive: 0.1 });
+    }
+    geo.imageSurface = { canvas, version: 1, rect: [COVER.x, COVER.y, COVER.w, COVER.h], background: null, tessellated: true, smooth: true };
+    return geo;
+  };
+
   const fit = (room) => {
     const id = room.index + (room.basement ? 11 : 0);
     if (FIT.room !== null) {
@@ -665,19 +778,41 @@
     const foot = bed.z - bed.hd, outer = bed.x + bed.hw, face = FIT.depth / 2 - HEADBOARD;
     const bedW = bed.hw * 2, bedD = bed.hd * 2;
     still.push(
-      block(bedW + 0.08, 1.11, 0.06, bed.x + 0.04, 0.575, face + 0.04, WALNUT_DK, 0.01),
-      block(bedW + 0.06, 0.025, 0.03, bed.x + 0.03, 1.085, face + 0.013, ORANGE),
+      block(HEAD.w, HEAD.y1 - 0.02, 0.06, bed.x, HEAD.y1 / 2 + 0.01, face + 0.031, "#1d1f21", 0.008),
       block(0.07, 0.19, bedD, outer + 0.045, 0.125, bed.z, CLOTH, 0.016),
-      block(0.012, 0.014, bedD - 0.04, outer + 0.083, 0.193, bed.z, GREY),
-      block(bedW + 0.08, 0.18, 0.105, bed.x + 0.04, 0.117, foot - 0.066, CLOTH, 0.018),
-      block(bedW + 0.06, 0.018, 0.012, bed.x + 0.03, 0.177, foot - 0.123, ROBE_LT)
+      block(bedW + 0.08, 0.18, 0.105, bed.x + 0.04, 0.117, foot - 0.066, CLOTH, 0.018)
     );
-    const pad = (bedW + 0.04) / 6;
-    for (let i = 0; i < 6; i++) {
-      const x = bed.x - bed.hw + pad * (i + 0.5);
-      still.push(block(pad - 0.014, 0.78, 0.05, x, 0.656, face + 0.025, LEATHER, 0.02));
-      still.push(block(pad - 0.055, 0.012, 0.012, x, 0.993, face - 0.003, "#39393c"));
-    }
+    // (a piece to a channel and two up, so the face a sleeper's gear leans on is there to measure across it)
+    const pieceW = HEAD.w / 8, pieceH = (HEAD.y1 - HEAD.y0) / 2;
+    canvases.push({ geometry: pictured(headPaint(), [-HEAD.w / 2, HEAD.y0, HEAD.w, pieceH * 2], 0, 0.62,
+      Array.from({ length: 16 }, (_, i) => [-HEAD.w / 2 + (i % 8) * pieceW, HEAD.y0 + (i >> 3) * pieceH, pieceW, pieceH])), at: { x: bed.x, y: 0, z: face }, yaw: Math.PI });
+    yield* pause(slice);
+
+    // MrHodlX's own bedding, laid over the mattress a finger thick so a sleeper still lies on it: a cream sheet, the
+    // rumpled palm-leaf cover with the blanket over its open side, and what hangs of both.
+    const cover = coverPaint(), hang = (x, z0, z1, color) => block(0.014, 0.182, z1 - z0, x, 0.165, (z0 + z1) / 2, color);
+    const hem = bed.z - COVER.y, toe = bed.z - COVER.y - COVER.h, throwEnd = bed.z - 0.08;
+    still.push(
+      block(bedW + 0.014, 0.21, bedD + 0.01, bed.x, 0.147, bed.z, "#ddd5c3"),
+      hang(bed.x + COVER.x, toe, throwEnd, "#37373a"),
+      hang(bed.x + COVER.x, throwEnd, hem, "#c4b99e"),
+      hang(bed.x + COVER.x + COVER.w, toe, hem, "#c4b99e")
+    );
+    canvases.push({ geometry: coverGeometry(cover), at: { x: bed.x, y: 0, z: bed.z }, rotation: { x: -HALF_PI, y: 0, z: 0 } });
+    const drop = pictured(cover, [COVER.x, 0.257 - COVER.h, COVER.w, COVER.h], 0, 0.1, [[COVER.x, 0.075, COVER.w, 0.182]]);
+    drop.faces[0].i.reverse();
+    canvases.push({ geometry: drop, at: { x: bed.x, y: 0, z: toe } });
+    yield* pause(slice);
+
+    // A white pillow by the wall and a green one on the open side, over the mattress's own, and a green cushion on the cover.
+    const pillowZ = bed.z - BL.headquartersModels.MATTRESS.pillowZ;
+    still.push(
+      block(0.47, 0.1, 0.52, bed.x + 0.235, 0.299, pillowZ, "#cfc7b6"),
+      block(0.47, 0.1, 0.52, bed.x - 0.235, 0.299, pillowZ, "#64801c"),
+      moved(turnedY(block(0.68, 0.112, 0.63, 0, 0, 0, "#e0d9ca", 0.046), 0.05), bed.x + 0.34, 0.304, pillowZ),
+      moved(turnedY(block(0.68, 0.112, 0.63, 0, 0, 0, "#7d9c26", 0.046), -0.05), bed.x - 0.34, 0.304, pillowZ),
+      moved(turnedY(block(0.4, 0.11, 0.27, 0, 0, 0, "#7d9c26", 0.045), 0.9), bed.x + 0.52, 0.345, bed.z - 0.18)
+    );
     yield* pause(slice);
 
     // A low, three-panel charcoal leather bench on two black steel sleds.
@@ -715,7 +850,7 @@
     yield* pause(slice);
 
     // The desk and its wall share an origin. The keyboard, book and pucks are on the slab, not on the floor.
-    const deskZ = FIT.depth * 0.1, desk = [], deskFine = [];
+    const dogArt = dogPaint(), deskZ = FIT.depth * 0.1, desk = [], deskFine = [];
     desk.push(
       block(3.48, 0.16, 0.12, 0, 0.69, 0.07, BLACK),
       block(3.56, 0.105, 0.8, 0, 0.775, 0.405, WALNUT, 0.022),
@@ -756,34 +891,34 @@
     }
     yield* pause(slice);
 
-    // A slim desktop monitor centred behind the keyboard. The stand rests on the desk mat.
-    // Its bezel tops out at 1.33 m, leaving 50 mm below the existing jersey frame.
-    const monitorX = -0.05, monitorY = 1.15, monitorZ = 0.28;
-    const screenAt = { x: -edge + 0.306, y: monitorY, z: deskZ - monitorX };
+    // A big widescreen monitor behind the keyboard, over the notebook and under the jersey's frame.
+    const monitorW = 1.72, monitorH = 0.66, monitorY = 1.245, monitorZ = 0.28;
+    const screenAt = { x: -edge + 0.306, y: monitorY, z: deskZ };
     desk.push(
-      block(0.242, 0.018, 0.18, monitorX, 0.851, 0.281, STEEL, 0.006),
-      block(0.043, 0.242, 0.052, monitorX, 0.971, 0.235, STEEL),
-      block(0.60, 0.36, 0.046, monitorX, monitorY, monitorZ, BLACK, 0.012),
-      block(0.055, 0.005, 0.006, monitorX, 0.98, 0.304, ORANGE)
+      block(0.56, 0.018, 0.2, 0, 0.851, 0.281, STEEL, 0.006),
+      block(0.11, 0.3, 0.052, 0, 1.005, 0.235, STEEL),
+      block(monitorW, monitorH, 0.046, 0, monitorY, monitorZ, BLACK, 0.012),
+      block(0.14, 0.005, 0.006, 0, monitorY - monitorH / 2 + 0.014, 0.304, ORANGE)
     );
 
-    // Compact tower in the open bay beneath the desk, clear of the drawers and wall bracket.
-    // Its vent slots and tiny power button are paint-coloured geometry, not lights.
-    const towerX = 0.715;
+    // A full tower fills the open bay beneath the desk, clear of the drawers and wall bracket.
+    // Its fan rings, vent slots and power button are paint-coloured geometry, not lights.
+    const towerX = 0.7;
     desk.push(
-      block(0.204, 0.04, 0.414, towerX, 0.03, 0.29, BLACK),
-      block(0.23, 0.46, 0.46, towerX, 0.275, 0.29, STEEL, 0.019),
-      block(0.19, 0.411, 0.016, towerX, 0.275, 0.523, BLACK),
-      block(0.009, 0.36, 0.008, towerX - 0.073, 0.275, 0.534, ORANGE),
-      block(0.024, 0.024, 0.009, towerX + 0.056, 0.437, 0.534, GREY)
+      block(0.3, 0.04, 0.56, towerX, 0.03, 0.36, BLACK),
+      block(0.34, 0.54, 0.62, towerX, 0.315, 0.36, STEEL, 0.022),
+      block(0.29, 0.49, 0.016, towerX, 0.315, 0.673, BLACK),
+      block(0.009, 0.46, 0.008, towerX - 0.133, 0.315, 0.684, ORANGE),
+      block(0.028, 0.028, 0.009, towerX + 0.105, 0.525, 0.684, GREY)
     );
-    for (let i = 0; i < 5; i++) {
-      deskFine.push(block(0.118, 0.012, 0.009, towerX + 0.012, 0.125 + i * 0.034, 0.534, EDGE));
+    for (const y of [0.4, 0.215]) desk.push(disc(towerX, y, 0.682, 0.082, 0.008, EDGE, 16), rim(towerX, y, 0.688, 0.079, 0.007, ORANGE), disc(towerX, y, 0.69, 0.024, 0.01, BLACK, 10));
+    for (let i = 0; i < 3; i++) {
+      deskFine.push(block(0.16, 0.012, 0.009, towerX - 0.02, 0.505 + i * 0.022, 0.684, EDGE));
     }
     yield* pause(slice);
 
-    // Two taped sticks, with their blades pointing in toward the jersey. The wall hooks sit behind the shafts.
-    const jerseyY = 2.075;
+    // Two taped sticks, blades up and pointing out, so the monitor hides neither. The wall hooks sit behind the shafts.
+    const jerseyY = 2.29;
     desk.push(
       block(1.39, 1.39, 0.075, 0, jerseyY, 0.062, BLACK, 0.018),
       block(1.33, 1.33, 0.02, 0, jerseyY, 0.108, "#60686c")
@@ -793,26 +928,23 @@
       at: { x: -edge + 0.122, y: jerseyY, z: deskZ }, yaw: HALF_PI
     });
     canvases.push({
-      geometry: pictured(profilePaint(), [-0.28, -0.1575, 0.56, 0.315], 0, 0.85),
+      geometry: pictured(profilePaint(dogArt), [-0.83, -0.3, 1.66, 0.6], 0, 0.85),
       at: screenAt, yaw: HALF_PI
     });
     for (const sign of [-1, 1]) {
-      const x = sign * 0.87;
+      const x = sign * 0.93, along = (y) => x + sign * (y - 1.09) * 0.18 / 1.84, top = along(2.89);
       desk.push(
-        strip(x, 1.145, x + sign * 0.18, 2.985, 0.17, 0.066, 0.072, BLACK),
-        strip(x + sign * 0.012, 1.28, x + sign * 0.149, 2.67, 0.211, 0.013, 0.012, ORANGE),
-        strip(x, 1.15, x - sign * 0.48, 1.09, 0.17, 0.125, 0.079, STEEL)
+        strip(x, 1.09, top, 2.89, 0.17, 0.066, 0.072, BLACK),
+        strip(along(1.4) - sign * 0.012, 1.4, along(2.76) - sign * 0.012, 2.76, 0.211, 0.013, 0.012, ORANGE),
+        strip(top, 2.885, top + sign * 0.42, 2.94, 0.17, 0.125, 0.079, STEEL)
       );
-      for (const y of [1.51, 2.54]) {
-        const u = x + sign * (y - 1.145) * 0.18 / 1.84;
-        desk.push(block(0.16, 0.04, 0.18, u, y, 0.092, EDGE, 0.009));
+      for (const y of [1.51, 2.54]) desk.push(block(0.16, 0.04, 0.18, along(y), y, 0.092, EDGE, 0.009));
+      for (let i = 0; i < 5; i++) {
+        const y = 1.1 + i * 0.048;
+        desk.push(strip(along(y), y, along(y + 0.043), y + 0.043, 0.17, 0.08, 0.084, i % 2 ? "#c7c2b8" : TAPE));
       }
       for (let i = 0; i < 5; i++) {
-        const y = 2.74 + i * 0.048, u = x + sign * (y - 1.145) * 0.18 / 1.84;
-        desk.push(strip(u, y, u + sign * 0.004, y + 0.043, 0.17, 0.08, 0.084, i % 2 ? "#c7c2b8" : TAPE));
-      }
-      for (let i = 0; i < 6; i++) {
-        const u = x - sign * (0.14 + i * 0.056), y = 1.15 - (0.14 + i * 0.056) * 0.125;
+        const u = top + sign * (0.13 + i * 0.056), y = 2.885 + (0.13 + i * 0.056) * 0.131;
         desk.push(strip(u, y - 0.064, u - sign * 0.014, y + 0.064, 0.17, 0.049, 0.087, i % 2 ? TAPE : "#c8c4bb"));
       }
     }
@@ -1035,44 +1167,45 @@
     }
     const portrait = noShadow(merge(...frame));
     const portraitAt = { x: edge - 0.36, y: portraitY, z: dogZ + portraitHalf };
-    const portraitArt = pictured(dogPaint(), [-portraitHalf - 0.548, -0.548, 1.096, 1.096], 0.073, 0.21);
+    const portraitArt = pictured(dogArt, [-portraitHalf - 0.548, -0.548, 1.096, 1.096], 0.073, 0.21);
     const portraitYaw = -HALF_PI, portraitAngle = Math.PI * 0.66;
     yield* pause(slice);
 
-    // The dog's own bed, running along the +x wall beneath the portrait.
-    // A 1.05 by 0.80 m steel frame, thick cushion and three upholstered bolsters.
+    // The dog's own bed, running along the +x wall beneath the portrait and as long as the surround is wide.
+    // A steel frame, thick cushion and three upholstered bolsters.
     // The long -x side is deliberately open toward the room.
-    const dogX = edge - 0.78;
+    const dogW = 1.12, dogL = 1.62, dogX = edge - 0.38 - dogW / 2;
     still.push(
-      block(0.8, 0.086, 1.05, dogX, 0.053, dogZ, BLACK, 0.018),
-      block(0.772, 0.144, 1.022, dogX, 0.16, dogZ, "#41474d", 0.04)
+      block(dogW, 0.086, dogL, dogX, 0.053, dogZ, BLACK, 0.018),
+      block(dogW - 0.028, 0.17, dogL - 0.028, dogX, 0.173, dogZ, "#41474d", 0.05)
     );
 
     // One continuous orange welt around the cushion, with clipped corners following its upholstery.
+    const weltX = dogW / 2 - 0.007, weltZ = dogL / 2 - 0.007, clip = 0.05;
     const dogPiping = prism([
-      [-0.35, -0.518], [0.35, -0.518], [0.393, -0.475], [0.393, 0.475],
-      [0.35, 0.518], [-0.35, 0.518], [-0.393, 0.475], [-0.393, -0.475]
+      [clip - weltX, -weltZ], [weltX - clip, -weltZ], [weltX, clip - weltZ], [weltX, weltZ - clip],
+      [weltX - clip, weltZ], [clip - weltX, weltZ], [-weltX, weltZ - clip], [-weltX, clip - weltZ]
     ], 0.014, ORANGE);
-    still.push(moved(turnedX(dogPiping, HALF_PI), dogX, 0.178, dogZ));
+    still.push(moved(turnedX(dogPiping, HALF_PI), dogX, 0.19, dogZ));
 
     // The back bolster runs the full length. The end bolsters stop at the open edge.
     still.push(
-      block(0.164, 0.184, 1.004, dogX + 0.3, 0.309, dogZ, CLOTH, 0.052)
+      block(0.21, 0.23, dogL - 0.05, dogX + dogW / 2 - 0.12, 0.353, dogZ, CLOTH, 0.062)
     );
     for (const sign of [-1, 1]) {
-      const z = dogZ + sign * 0.419;
+      const z = dogZ + sign * (dogL / 2 - 0.13);
       still.push(
-        block(0.598, 0.167, 0.163, dogX - 0.08, 0.3, z, CLOTH, 0.047),
-        block(0.012, 0.018, 0.071, dogX - 0.379, 0.296, z, ORANGE)
+        block(dogW - 0.23, 0.21, 0.21, dogX - 0.1, 0.343, z, CLOTH, 0.058),
+        block(0.012, 0.022, 0.09, dogX - dogW / 2 + 0.013, 0.34, z, ORANGE)
       );
     }
 
     // A little ash-grey pillow with a matching woven band, tucked into the window-side end.
     const dogPillow = merge(
-      block(0.282, 0.096, 0.174, 0, 0, 0, "#777d80", 0.035),
-      block(0.024, 0.008, 0.135, -0.076, 0.048, 0, ORANGE)
+      block(0.4, 0.12, 0.25, 0, 0, 0, "#777d80", 0.045),
+      block(0.034, 0.008, 0.19, -0.105, 0.06, 0, ORANGE)
     );
-    still.push(moved(turnedY(dogPillow, -0.13), dogX + 0.035, 0.277, dogZ + 0.207));
+    still.push(moved(turnedY(dogPillow, -0.13), dogX + 0.06, 0.315, dogZ + dogL / 2 - 0.38));
 
     // The original chew toy rests on the new cushion and stays in the fine-detail mesh.
     const toy = [block(0.31, 0.074, 0.076, 0, 0, 0, TAPE, 0.021)];
@@ -1080,7 +1213,7 @@
       for (const z of [-0.047, 0.047]) toy.push(block(0.102, 0.095, 0.102, x, 0, z, PAPER, 0.029));
     }
     toy.push(block(0.076, 0.08, 0.082, 0, 0, 0, ORANGE, 0.012));
-    small.push(moved(turnedY(merge(...toy), -0.57), dogX - 0.055, 0.278, dogZ - 0.12));
+    small.push(moved(turnedY(merge(...toy), -0.57), dogX - 0.1, 0.306, dogZ - 0.2));
     yield* pause(slice);
 
     const furniture = noShadow(merge(...still));
@@ -1132,7 +1265,7 @@
         { piece: "hodlPortrait", at: { x: portraitAt.x - 0.073, y: portraitY, z: dogZ }, radius: 0.65 },
         { piece: "hodlFlap", at: { x: flap.at.x, y: flapY, z: deskZ }, radius: 0.46 },
         { piece: "hodlJersey", at: { x: -edge + 0.14, y: jerseyY, z: deskZ }, radius: 0.57 },
-        { piece: "hodlComputer", at: { x: screenAt.x + 0.015, y: screenAt.y, z: screenAt.z }, radius: 0.28 }
+        { piece: "hodlComputer", at: { x: screenAt.x + 0.015, y: screenAt.y, z: screenAt.z }, radius: 0.45 }
       ],
       faces
     };
