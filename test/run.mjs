@@ -24534,7 +24534,7 @@ const hubOffice = { name: "hq office", why: "rule: basement room 8 keeps one Lif
 // HQ room 4 (door 45431C0C): MrHodlX's bedroom on the HQ's own single mattress, dressed only once the visitor is near.
 // Its wardrobe and portrait open and close on a poke, and its split-flap board shows the block height, NEW BLOCK for a
 // block, and changes only while the room is in view.
-const hubBedroom = { name: "hq bedroom", why: "rule: HQ room 4 keeps one LifeHash mattress with no bunk, dresses it on approach without new solids, opens its wardrobe and portrait on a poke and turns its board only while the room is in view", run: async (b) => {
+const hubBedroom = { name: "hq bedroom", why: "rule: HQ room 4 keeps one LifeHash mattress with no bunk, dresses it on approach without new solids, opens its wardrobe and portrait on a poke, seats one Ooga to a cushion and turns its board only while the room is in view", run: async (b) => {
   const r = await b.evaluate(`(() => {
     const H = __ooga.headquarters, site = H.denSites.find((s) => s.kind === "bedroom"), room = site.room;
     const meta = H.roomSigns.find((g) => g.room === room).node.geometry.roomLifehashSign;
@@ -24658,6 +24658,54 @@ const hubBedroom = { name: "hq bedroom", why: "rule: HQ room 4 keeps one LifeHas
     JSON.stringify({ away: r.away, again: r.again, back: r.back }));
   record("hq bedroom: a sleeper lies clear of the headboard, and their club, rifle and jetpack stand in view beside the bed, off the wall they lean on",
     r.sleep.asleep && r.sleep.head < r.sleep.board && r.sleep.gear.every((g) => g && g[0] < r.sleep.side && g[1] > r.sleep.top - 0.05 && g[2] < r.sleep.wall), JSON.stringify(r.sleep));
+  // The couch and the chair, sat in with the page's own Space. The other player is a record as the room sends it: seated,
+  // it holds its cushion for this page, and of two on one cushion the lower id keeps it.
+  const seats = await b.evaluate(`(() => {
+    const B = __ooga, H = B.headquarters, site = H.denSites.find((s) => s.kind === "bedroom"), room = site.room, seats = site.den.seats, net = BL.net, saved = new Map(net.remotes), selfId = net.state.selfId;
+    // Driving an Ooga makes a body of its own, so the sitter is always the crew's player.
+    const crew = B.crew, me = () => crew.player, key = (type) => window.dispatchEvent(new KeyboardEvent(type, { key: " ", code: "Space", bubbles: true }));
+    const go = (seat, back = 0) => {
+      const s = Math.sin(seat.ry), c = Math.cos(seat.ry);
+      B.pilot.navigate({ position: { x: seat.walkAt.x + s * back, y: room.floor, z: seat.walkAt.z + c * back }, yaw: seat.ry, pitch: 0.3, dist: 3 });
+      B.advance(0.2, 1 / 60);
+    };
+    const press = () => { key("keydown"); B.advance(0.05, 1 / 60); key("keyup"); B.advance(0.3, 1 / 60); return seats.indexOf(me().camp.seat); };
+    const other = (id, seat, gait) => {
+      const visual = new Int16Array(23); visual[17] = gait;
+      net.remotes.set(id, { id, login: "couch-peer", display: "Couch peer", body: "nickdagreek1", bodyKind: "ooga", bodyName: "nickdagreek1", zone: "hq", poseZone: "hq",
+        x: seat.x, y: seat.y - 0.5, z: seat.z, yaw: seat.ry, jet: 0, jetFuel: 1, weapon: 0, signature: 0, dance: -1, g: null, gx: null, pet: null, camera: null, visual, visualBody: true, visualAt: 0, rest: 0 });
+      B.advance(0.1, 1 / 60);
+    };
+    const out = {};
+    try {
+      net.state.selfId = 500;
+      out.sat = seats.map((seat) => { go(seat); const at = press(), p = me().root.position, over = Math.hypot(p.x - seat.x, p.z - seat.z); crew.standPlayer(); return [at, over < 0.5, me().camp.seat === null]; });
+      go(seats[1]); other(900, seats[1], 1002);
+      out.held = [seats.map((seat) => seat.busy), press()];
+      // A tall body sits with its legs out, a cushioned one on a pad.
+      out.poses = [1003, 1120].map((gait) => { other(900, seats[1], gait); return seats[1].busy; });
+      crew.standPlayer(); go(seats[1]); other(900, seats[1], 1);
+      out.standing = [seats[1].busy, press()];
+      other(900, seats[1], 1002);
+      out.higher = seats.indexOf(me().camp.seat);
+      net.remotes.delete(900); other(100, seats[1], 1002);
+      out.lower = seats.indexOf(me().camp.seat);
+      net.remotes.clear(); B.advance(0.1, 1 / 60);
+      out.left = seats[1].busy;
+      const gate = (enter, inside) => { BL.bedroomSession.gates.set(room.roomKey, { mask: 0, enter, inside, pane: false, held: false }); B.advance(0.1, 1 / 60); return seats.every((seat) => seat.busy); };
+      go(seats[1]);
+      out.gate = [gate(false, false), gate(true, false), gate(false, true)];
+      BL.bedroomSession.gates.clear();
+      go(seats[1], 14);
+      out.outside = seats.every((seat) => seat.busy);
+    } finally { BL.bedroomSession.gates.clear(); net.remotes.clear(); for (const [id, rec] of saved) net.remotes.set(id, rec); net.state.selfId = selfId; crew.standPlayer(); }
+    return out;
+  })()`);
+  record("hq bedroom: Space sits a visitor on each couch cushion and the desk's chair, never where another player sits, and two at once leave the lower id seated",
+    seats.sat.length === 4 && seats.sat.every(([at, over, stood], i) => at === i && over && stood) && seats.held[0].join() === "false,true,false,false" && seats.held[1] !== 1 && seats.poses.every(Boolean)
+      && !seats.standing[0] && seats.standing[1] === 1 && seats.higher === 1 && seats.lower === -1 && !seats.left, JSON.stringify(seats));
+  record("hq bedroom: the seats are offered only inside the room and to someone its door admits",
+    seats.gate.join() === "true,false,false" && seats.outside, JSON.stringify({ gate: seats.gate, outside: seats.outside }));
   // Regression: the three fitted rooms have no standard claim rows. A
   // neighbour opening a door changes the sound path, never our permission.
   const gates = await b.evaluate(`(() => {

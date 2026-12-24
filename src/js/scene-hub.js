@@ -2569,7 +2569,7 @@
       portrait, portraitArt, portraitOpen: false, portraitAmount: 0, portraitAt: B.portraitAt,
       portraitYaw: B.portraitYaw, portraitAngle: B.portraitAngle, portraitHalf: B.portraitHalf, portraitPick: null,
       tv, tvToBed: false, tvAmount: 0, tvAt: B.tvAt, tvYaw: B.tvYaw, tvTurn: B.tvTurn, tvPick: null, tvReach: 0,
-      flap, flapText: B.flap.text, flapFrame: B.flap.frame, flapAt: -1, paintFlap: B.paintFlap
+      seats: [], flap, flapText: B.flap.text, flapFrame: B.flap.frame, flapAt: -1, paintFlap: B.paintFlap
     };
     // The pick nodes stand off the graph in island coordinates. The moving targets follow their panels
     // so the same panel can be poked again after it moves.
@@ -2589,6 +2589,12 @@
         bedroom.tvReach = Math.hypot(pick.at.x - B.tvAt.x, pick.at.z - B.tvAt.z);
       }
     }
+    for (const seat of B.seats) {
+      const at = toWorld(seat.x, headquartersModels.seatHeight, seat.z), stand = toWorld(seat.stand.x, 0, seat.stand.z);
+      bedroom.seats.push({ kind: "bench", hint: seat.hint, ...at, floor: room.floor, ry: yaw + seat.yaw, seatFront: seat.front, sitter: null,
+        remote: 0, busy: true, walkAt: { x: stand.x, z: stand.z } });
+    }
+    headquarters.seatLists.push(bedroom.seats);
     addChild(root, group);
     placed.push(group);
     BL.scene.updateWorld(group);
@@ -2680,6 +2686,7 @@
         site.warming = site.warming || working || site.ready.working;
         continue;
       }
+      if (site.kind === "bedroom") settleBedroomSeats(room, den.seats, p, p.y - feet);
       if (!viewed) continue;
       if (site.kind === "office") { animateOffice(den); continue; }
       if (site.kind === "bedroom") { animateBedroom(site, den, dt); continue; }
@@ -2702,6 +2709,33 @@
     p.x = pick.x = pick.target.x = room.x + bedroom.c * x + bedroom.s * z;
     p.z = pick.z = pick.target.z = room.z - bedroom.s * x + bedroom.c * z;
     BL.scene.updateWorld(pick.node);
+  };
+  // The room has no claim row, so the Worker keeps no occupancy for it. Every page reads the same thing from the poses
+  // it already gets: an Ooga drawn seated at a seat holds it. When two sit at once the lower id keeps the seat and the
+  // other stands up. A seat is offered only inside the room, and only to someone its door admits.
+  let settling = null;
+  const claimBedroomSeat = (rec) => {
+    const gait = rec.visual && rec.visualBody ? rec.visual[17] : 0;
+    if (!rec.body || !remoteShown(rec) || gait !== 1002 && gait !== 1003 && !(gait >= 1100 && gait <= 1199)) return;
+    for (const seat of settling) {
+      const dx = rec.x - seat.x, dz = rec.z - seat.z, s = Math.sin(seat.ry), c = Math.cos(seat.ry), ahead = dx * s + dz * c;
+      // The body's shape moves it forward on the cushion, never sideways.
+      if (Math.abs(dx * c - dz * s) < 0.3 && ahead > -0.3 && ahead < 0.7 && Math.abs(rec.y - seat.floor) < 1.5 && (!seat.remote || rec.id < seat.remote)) seat.remote = rec.id;
+    }
+  };
+  const settleBedroomSeats = (room, seats, p, feet) => {
+    const gate = BL.bedroomSession.gates.get(room.roomKey);
+    const open = denHolds(room, p.x, feet + 1, p.z, 0) && (!gate || gate.enter || gate.inside);
+    for (const seat of seats) seat.remote = 0;
+    if (open) {
+      settling = seats;
+      BL.net.remotes.forEach(claimBedroomSeat);
+    }
+    const self = BL.net.state.selfId;
+    for (const seat of seats) {
+      seat.busy = !open || !!seat.remote;
+      if (seat.sitter && seat.remote && self && seat.remote < self && crew.standPlayer(seat.sitter)) hud.toast("Someone got there first");
+    }
   };
   const animateBedroom = (site, bedroom, dt) => {
     const room = site.room;
@@ -3070,7 +3104,7 @@
       landings.push({ at: ramp.entrance, y: floor, label: "Basement", icon: "down" });
       landings.push({ at: foot(ramp), y: basement.balconyFloor, label: "Up to HQ", icon: "up" });
     }
-    return { node: room, lounge, disc, discSeats, denSite, denSites, entrances, mattresses, bedsById, ladders, roomSigns, hangingSigns, rampMarkers, landings, lazyBeds, beddingActive: false, benches, seats, fireHazards, lights, sources, hearth, firepit, rooms: island.headquarters.rooms, windows: island.headquarters.windows, ramps: island.headquarters.ramps, openFloor: island.headquarters.room, basement, sleepMarksVisible };
+    return { node: room, lounge, disc, discSeats, denSite, denSites, entrances, mattresses, bedsById, ladders, roomSigns, hangingSigns, rampMarkers, landings, lazyBeds, beddingActive: false, benches, seats, seatLists: [seats], fireHazards, lights, sources, hearth, firepit, rooms: island.headquarters.rooms, windows: island.headquarters.windows, ramps: island.headquarters.ramps, openFloor: island.headquarters.room, basement, sleepMarksVisible };
   };
   // A poked animal cries out from the shared bubble pool and startles: its own brain decides what that means
   // (the jaguar bolts, the monkey makes for a tree, the toucan takes off, a sleeper wakes).
@@ -7189,7 +7223,7 @@
       const fireside = BL.hq21.nearby(x, y - 1.1, z, reach);
       if (fireside) return fireside;
       let nearest = null, distance = Math.min(reach, 1.5) ** 2;
-      for (const seat of headquarters.seats) {
+      for (const seats of headquarters.seatLists) for (const seat of seats) {
         if (seat.hearthChair) continue;
         const d = (x - seat.x) ** 2 + (z - seat.z) ** 2;
         if (!seat.busy && !seat.sitter && d < distance && Math.abs(y - 1.1 - seat.floor) < 0.7) { nearest = seat; distance = d; }
@@ -8028,7 +8062,7 @@
         hud.hint((COARSE ? "Tap SIT" : "Press Space") + " to sit in the " + action.hearthChair);
         hud.setAct("SIT");
       } else if (action.kind === "bench") {
-        hud.hint(COARSE ? "Tap SIT to sit facing the fire" : "Press Space to sit facing the fire");
+        hud.hint((COARSE ? "Tap SIT to sit " : "Press Space to sit ") + (action.hint || "facing the fire"));
         hud.setAct("SIT");
       } else if (action === HAMMOCK_FULL) {
         hud.hint("The hammock is occupied: one Ooga at a time");

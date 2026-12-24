@@ -8,7 +8,7 @@
 // The wardrobe slides along the right wall and the portrait swings out from the bed's wall. The split-flap board
 // reads the page's block height. Only the scene moves these things or repaints the board, and only in view.
 // The widescreen shows MrHodlX's own Ooga profile and the dog, painted once as an emissive picture, not a live page or a light.
-// Nothing here collides, casts a shadow, registers a seat or changes a sleep route. The cutaway slices the four walls,
+// `seats` says where an Ooga sits on the couch and the chair. Nothing here collides, casts a shadow or changes a sleep route. The cutaway slices the four walls,
 // floor and ceiling and hides the furnishings whole. `build.steps(slice)` yields a piece at a time.
 (() => {
   "use strict";
@@ -1675,8 +1675,8 @@
     yield* pause(slice);
 
     // The desk chair has a low walnut shell on two steel stays. Its five-spoke swivel base sits
-    // just outside the desk slab, turned slightly away from the keyboard.
-    const chair = [];
+    // back from the desk slab, so a sitter's knees and hands stop short of it, turned slightly away from the keyboard.
+    const chair = [], chairYaw = HALF_PI - 0.175, chairX = -1.98, chairZ = deskZ + 0.06;
     chair.push(barrel(0.084, [
       [0.064, 0.018, [23, 26, 30]], [0.078, 0, graphiteEdge], [0.148, 0, graphite],
       [0.168, 0.023, graphiteEdge], [0.29, 0.023, graphite], [0.304, 0.023, welt],
@@ -1695,7 +1695,7 @@
     }
     chair.push(
       block(0.407, 0.057, 0.368, 0, 0.429, 0, BLACK),
-      moved(tailored(0.608, 0.56, 0.446, 0.58), 0, 0, -0.034)
+      moved(tailored(0.608, 0.44, 0.446, 0.58), 0, 0, 0.026)
     );
     for (const s of [-1, 1]) {
       chair.push(
@@ -1711,7 +1711,10 @@
       tailored(0.558, 0.326, -0.025, 0.1)
     );
     chair.push(moved(turnedX(chairBack, -HALF_PI + 0.128), 0, 0.735, 0.265));
-    still.push(moved(turnedY(merge(...chair), HALF_PI - 0.175), -2.3, 0, deskZ + 0.06));
+    still.push(moved(turnedY(merge(...chair), chairYaw), chairX, 0, chairZ));
+    // Where an Ooga sits, which way they face and how far in front they stand up: the couch's three cushions, then the chair.
+    const seats = [-1, 0, 1].map((i) => ({ x: couchX + i * 0.764, z: 3.64, yaw: Math.PI, front: 0.34, stand: { x: couchX + i * 0.764, z: 2.75 }, hint: "on the couch" }));
+    seats.push({ x: chairX, z: chairZ, yaw: chairYaw + Math.PI, front: 0.194, stand: { x: chairX + 0.9, z: chairZ }, hint: "at the desk" });
     yield* pause(slice);
 
     // The wardrobe has two bays. The vented panel slides over the fixed walnut bay, not into the desk or doorway.
@@ -2078,6 +2081,7 @@
       wardrobeDoor, wardrobeAt, wardrobeYaw: HALF_PI, wardrobeAxis: "z", wardrobeTravel,
       portrait, portraitAt, portraitArt, portraitYaw, portraitAngle, portraitHalf,
       flap, paintFlap: flap.paintFlap,
+      seats,
       picks: [
         { piece: "hodlWardrobe", at: { x: wardrobeAt.x + 0.09, y: wardrobeAt.y, z: wardrobeAt.z }, radius: 0.73 },
         { piece: "hodlPortrait", at: { x: portraitAt.x - 0.073, y: portraitY, z: dogZ }, radius: 0.65 },
