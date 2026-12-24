@@ -601,7 +601,7 @@ test("contract: hosted bodies keep the last good revision and only live updates 
   let body = character("bitclank-bill");
   const context = createContext({ crypto, TextDecoder, TextEncoder, AbortController, AbortSignal, fetch: async () => new Response(body) });
   context.window = context;
-  for (const name of ["math", "contributor-identities", "characters", "character-catalog-schema", "character-baked", "character-loads"])
+  for (const name of ["math", "contributor-identities", "characters", "character-baked", "character-loads"])
     runInContext(readFileSync(new URL(`../../src/js/${name}.js`, import.meta.url), "utf8"), context);
   const { characters, characterBaked } = context.BL, handle = "bitclank-bill", first = hash(body);
   characters.add(JSON.parse(body).character);
@@ -666,7 +666,7 @@ test("rule: a newcomer's own character is asked for again when the room returns,
   context.window = context;
   context.BL = { models: { templateFor: () => build(), forgetBaked() {}, forgetCharacter() {} }, net: { remotes: new Map(), ownCharacter: () => context.BL.characters.get(me.handle),
     subscribe: (fn) => subscribers.push(fn), subscribeCharacters: (fn) => { changes = fn; } } };
-  for (const name of ["math", "contributor-identities", "characters", "character-catalog-schema", "character-baked", "character-loads", "character-movements", "equipment-wardrobe", "character-live"])
+  for (const name of ["math", "contributor-identities", "characters", "character-baked", "character-loads", "character-movements", "equipment-wardrobe", "character-live"])
     runInContext(readFileSync(new URL(`../../src/js/${name}.js`, import.meta.url), "utf8"), context);
   const { characters, characterLive } = context.BL, settle = settleReads(context.BL);
   characters.meet("newcomer");
@@ -785,7 +785,7 @@ test("rule: a private hide and a missed quarantine survive deferred loads and re
     context.BL = { models: { templateFor() {}, forgetBaked() {}, forgetCharacter() {} },
       net: { remotes: new Map(), ownCharacter: () => ({ handle: "wearer" }), subscribe: fn => { connect = fn; }, subscribeCharacters: fn => { notice = fn; } } };
     const load = name => runInContext(readFileSync(new URL(`../../src/js/${name}.js`, import.meta.url), "utf8"), context);
-    for (const name of ["math", "contributor-identities", "characters", "character-catalog-schema", "character-baked", "character-loads"]) load(name);
+    for (const name of ["math", "contributor-identities", "characters", "character-baked", "character-loads"]) load(name);
     const { characters, characterBaked } = context.BL;
     if (!remote) characters.add(JSON.parse(body).character);
     const deferred = () => characterBaked.publishDeferred(handle, "/art/body.json", digest);
@@ -938,7 +938,7 @@ test("a published character whose first read fails is read again, and one withdr
   context.window = context;
   context.BL = { models: { templateFor: () => ({}), forgetBaked() {}, forgetCharacter() {} }, net: { remotes: new Map(), ownCharacter: () => null,
     subscribe: (fn) => subscribers.push(fn), subscribeCharacters() {} } };
-  for (const name of ["math", "contributor-identities", "characters", "character-catalog-schema", "character-baked", "character-loads"])
+  for (const name of ["math", "contributor-identities", "characters", "character-baked", "character-loads"])
     runInContext(readFileSync(new URL(`../../src/js/${name}.js`, import.meta.url), "utf8"), context);
   const { characters } = context.BL, settle = settleReads(context.BL);
   const own = JSON.parse(file).character;

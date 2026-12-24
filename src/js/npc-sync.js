@@ -98,7 +98,7 @@
     // Each puppet's own quaternions: the crew's are never written from here.
     const quats = list.map(() => ({ root: quat.create(), armL: quat.create(), armR: quat.create(), head: quat.create(), club: quat.create(), gun: quat.create() }));
     const TQ = quat.create();
-    let role = "solo", hostId = null, sendIn = 0, sinceSent = 0, sentFloats = -1, seen = -1, frames = 0, events = [], elapsed = 0, incompatible = false, catalogNotice = false;
+    let role = "solo", hostId = null, sendIn = 0, sinceSent = 0, sentFloats = -1, seen = -1, frames = 0, events = [], elapsed = 0, incompatible = false;
     const poseFlags = new Int32Array(n).fill(-1);
 
     const driven = (cave) => cave === crew.player || !!cave.remoteControlled;
@@ -552,15 +552,14 @@
       clearFrames();
     };
 
-    // Before crew.update: a catalog mismatch/no authority must hold even with no host,
-    // and a bad cached binary frame must never give the local AI one update in between.
+    // Reject a mismatched frame before the crew gets a turn to run its own AI.
     const prepare = () => {
       const st = net.state;
-      const next = st.npcHold ? "hold" : st.room !== "live" || !st.hostId ? "solo" : st.hostId === st.selfId ? "host" : "follow";
+      const next = st.room !== "live" || !st.hostId ? "solo" : st.hostId === st.selfId ? "host" : "follow";
       const hostChanged = hostId !== null && st.hostId !== hostId;
       if (next !== role || hostChanged) {
         // A new host or leaving follow hands the Oogas back to their own AI where they stand.
-        if (role === "follow" || role === "hold") release();
+        if (role === "follow") release();
         role = next; hostId = st.hostId;
         sendIn = 0;
         sentFloats = -1;
@@ -568,16 +567,7 @@
         seen = hostChanged ? st.npcVersion : -1;
         resetEvents();
       }
-      if (role !== "hold") catalogNotice = false;
-      if (role === "hold") {
-        incompatible = true;
-        if (!catalogNotice && st.room === "live" && !st.catalogMatch) {
-          catalogNotice = true;
-          if (onIncompatible) onIncompatible("catalog");
-        }
-        clearFrames();
-        for (const cave of list) cave.puppet = !driven(cave);
-      } else if (role === "follow" && st.npcVersion !== seen && net.npcFrame?.byteLength >= HEADER * 4) {
+      if (role === "follow" && st.npcVersion !== seen && net.npcFrame?.byteLength >= HEADER * 4) {
         const header = new Uint32Array(net.npcFrame, 0, HEADER);
         if (header[0] !== FORMAT || header[1] !== signature) {
           if (!incompatible) { incompatible = true; if (onIncompatible) onIncompatible(header[0]); }
@@ -585,7 +575,6 @@
           for (const cave of list) cave.puppet = !driven(cave);
         }
       }
-      if (role === "follow" && st.catalogRequired) for (const cave of list) cave.puppet = !driven(cave);
     };
 
     /** Once a frame, after crew.update: host sends, follower poses its puppets, solo does nothing. */
@@ -634,7 +623,7 @@
         }
         // Held where it stands: the host's format can't be followed and this page must not run its own.
         if (incompatible) { cave.puppet = true; continue; }
-        cave.puppet = !!have[i] || st.catalogRequired === true;
+        cave.puppet = !!have[i];
         if (have[i]) apply(i, cave, dt, play);
       }
       if (incompatible) due.length = 0;

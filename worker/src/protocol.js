@@ -31,7 +31,6 @@ export { audienceRoom, overhearing };
 import { commonsRoom } from "./room-commons.js";
 export { commonsRoom };
 export { chatMembersRoom } from "./room-chat-members.js";
-export { roomCatalog } from "./room-catalog.js";
 export { equipmentRoom } from "./equipment-room.js";
 export * as lighting from "./bedroom-lighting.js";
 import * as roomFeeds from "./room-feeds.js";
@@ -561,8 +560,9 @@ export const parseClientMessage = (text) => {
   // A shared reading this page's copy of has grown old (room-feeds.js).
   if (msg.t === "feed") return roomFeeds.parse(msg);
   if (msg.t === "hub") {
+    // Older tabs can still send the roster digest. Validate and discard it.
     if (typeof msg.on !== "boolean" || msg.roster !== undefined && (typeof msg.roster !== "string" || !/^[a-f0-9]{64}$/.test(msg.roster))) return null;
-    return { t: "hub", on: msg.on, ...(msg.props === true ? { props: true } : {}), ...(msg.crew === true ? { crew: true } : {}), ...(msg.roster !== undefined ? { roster: msg.roster } : {}) };
+    return { t: "hub", on: msg.on, ...(msg.props === true ? { props: true } : {}), ...(msg.crew === true ? { crew: true } : {}) };
   }
   if (msg.t === "gallery-lift") {
     const { car, to, start } = msg;

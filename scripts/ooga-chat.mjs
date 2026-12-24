@@ -22,7 +22,6 @@ import { runInNewContext } from "node:vm";
 import { gzipSync } from "node:zlib";
 import { encode, ico, touchIcon } from "./distribution-icons.mjs";
 import { writeCharacters } from "./characters.mjs";
-import { catalogBaseline } from "./character-catalog-build.mjs";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 const app = join(root, "src", "ooga-chat");
@@ -33,7 +32,7 @@ export const SHARED = ["../js/microphone-picker.js", "../js/sign-glyphs.js", "..
   "../js/character-fits.js", "../js/audience-tiles.js", "../js/emoji-keywords.js", "../js/reaction-bar.js", "../js/voice-handoff.js", "../js/duel-listening.js", "../js/voice-quiet.js", "../js/chat-transfer.js", "../js/chat-gameplay.js", "../js/chat-throw-policy.js", "../js/chat-throws.js", "../js/chat-hosts.js", "../js/profile-policy.js", "../js/achievements.js", "../js/character-profile.js", "../js/character-preview.js",
   "../js/math.js", "../js/daylight.js", "../js/scene.js", "../js/compact-geometry.js",
   "../js/mirror-ripples.js", "../js/mirror-body.js", "../js/dsb-water.js", "../js/gl-renderer.js", "../js/build-tasks.js", "../js/models.js", "../js/blaze.js",
-  "../js/hero-body.js", "../js/body-frame-v2.js", "../js/lifehash.js", "../js/ooga-sculpt.js", "../js/ooga-rig.js", "../js/contributor-identities.js", "../js/characters.js", "../js/character-baked.js", "../js/characters.gen.js", "../js/character-catalog-schema.js", "../js/equipment-hats.js",
+  "../js/hero-body.js", "../js/body-frame-v2.js", "../js/lifehash.js", "../js/ooga-sculpt.js", "../js/ooga-rig.js", "../js/contributor-identities.js", "../js/characters.js", "../js/character-baked.js", "../js/characters.gen.js", "../js/equipment-hats.js",
   "../js/equipment-hats.gen.js", "../js/character-equipment.js", "../js/equipment-wardrobe.js", "../js/equipment-wardrobe.gen.js",
   "../js/reptile-pets.js", "../js/character-wardrobe.js", "../js/portrait-outfit.js", "../js/equipment-hat-data.gen.js", "../js/equipment-wardrobe-data.gen.js",
   "../js/hub-models.js"];
@@ -291,10 +290,7 @@ export const build = (out, { fixtures = false } = {}) => {
   // Each deferred group first, so the first-load script can name their hashed files.
   const deferredOf = (entry) => [...new Set(entry.scripts.map((src) => entry.groups.get(src)).filter(Boolean))];
   // A chunk that runs twice (a late copy after a timeout, ooga-chat-chunks.js) returns at its head: its group is here.
-  // The `live` chunk also carries the cast this build bundled (scripts/character-catalog-build.mjs `catalogBaseline`),
-  // which the island's published catalog is applied against (ooga-chat-catalog.js).
-  const baselineOf = (group) => group === "live" ? `\nwindow.BL.oogaChatCharacterBaseline = ${JSON.stringify(catalogBaseline(root))};\n` : "";
-  const chunkOf = (group) => `(() => {\nif (window.BL && window.BL.oogaChatChunks && window.BL.oogaChatChunks.present(${JSON.stringify(group)})) return;\n\n${bundle(main.scripts.filter((src) => main.groups.get(src) === group))}${baselineOf(group)}})();\n`;
+  const chunkOf = (group) => `(() => {\nif (window.BL && window.BL.oogaChatChunks && window.BL.oogaChatChunks.present(${JSON.stringify(group)})) return;\n\n${bundle(main.scripts.filter((src) => main.groups.get(src) === group))}})();\n`;
   const chunks = Object.fromEntries(deferredOf(main).map((group) => [group, chunkOf(group)]));
   const scripts = Object.fromEntries(Object.entries(chunks).map(([group, code]) => [group, named("js", `ooga-chat-${group}`, "js", code)]));
   const styleOf = (path) => {

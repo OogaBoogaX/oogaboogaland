@@ -7,8 +7,6 @@
 // served straight from _site.
 
 import { handleAvatar } from "./avatar.js";
-import { handleCharacterCatalog } from "./character-catalog-http.js";
-import { handleCharacterPortrait } from "./character-portraits.js";
 import { handleConnectionReports, pruneConnectionReports } from "./connection-reports.js";
 import { handleGithubWebhook, handleReviews, pruneReviewNotices } from "./review-notices.js";
 import { handleApi } from "./api.js";
@@ -29,7 +27,7 @@ import { handleArcadePlays } from "./arcade-plays.js";
 import { handlePokerChips } from "./poker-chips.js";
 import { handleCloudHopperReplays } from "./cloud-hopper-replays.js";
 import { pruneCloudHopperReplays } from "./cloud-hopper-replay-store.js";
-import { allowed, asPlayer, asWatcher, clientIp, fromSite, getSessionForRemoval, readBody, serviceSession, text } from "./http.js";
+import { allowed, asPlayer, asWatcher, clientIp, fromSite, getSessionForRemoval, readBody, retiredCharacterAsset, serviceSession, text } from "./http.js";
 import { handlePoker } from "./poker.js";
 import { handleTess, pruneTess } from "./tess.js";
 import { handleDsbTiming } from "./dsb-timing.js";
@@ -158,8 +156,7 @@ export default {
     if (url.pathname === "/api/equipment/catalog") return handleEquipmentCatalog(request);
     if (url.pathname === "/api/equipment/wardrobe/catalog") return handleWardrobeCatalog(request);
     if (url.pathname.startsWith("/api/equipment/hats/")) return handleEquipmentHat(request, env, url);
-    if (url.pathname === "/api/characters/catalog") return handleCharacterCatalog(request, env);
-    if (url.pathname.startsWith("/api/characters/portraits/")) return handleCharacterPortrait(request, env);
+    if (url.pathname === "/api/characters/catalog" || url.pathname.startsWith("/api/characters/portraits/")) return retiredCharacterAsset(request);
     if (url.pathname === "/api/characters/report" || url.pathname === "/api/characters/moderation") return handleCharacterModeration(request, env, url);
     if (url.pathname.startsWith("/api/characters/repo") || url.pathname.startsWith("/api/characters/published") || url.pathname === "/api/characters/push") return handleCharacterRepos(request, env, url, ctx);
     if (url.pathname === "/api/dsb/timing") return handleDsbTiming(request, env);

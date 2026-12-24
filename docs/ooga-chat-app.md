@@ -46,7 +46,7 @@ is unchanged and never stages the app.
 | `src/ooga-chat/ooga-chat-http.js` | `BL.oogaChatHttp`: the production adapter |
 | `src/ooga-chat/ooga-chat-media.js` | `BL.oogaChatMedia`: voice (#654), one controller apart from the views: hearing the zone through the server's media operations and speaking from it (Voice, below) |
 | `src/ooga-chat/ooga-chat-faces.js` | `BL.oogaChatFaces`: the bundled fallback index for `art/ooga-faces.png`, by handle, with a default face. Generated with the sheet by `npm run ooga-chat:faces` (`scripts/ooga-chat-faces.mjs`, the island's own renderer in the suite's Chrome), never edited |
-| `src/ooga-chat/ooga-chat-portraits.js` | `BL.oogaChatPortraits`: the full [apple portrait](#artwork) and lazy face crops from the bundled fallback or a validated catalog's same-origin immutable atlas. The index and image change together after the image loads; failed reads retry at a bounded cadence while the last complete pair remains usable. Visible signed-in Listen views refresh even when their speaker crops are cached |
+| `src/ooga-chat/ooga-chat-portraits.js` | `BL.oogaChatPortraits` draws the [apple portrait](#artwork) and crops the bundled face sheet on demand. A failed load can retry after two minutes. |
 | `src/ooga-chat/ooga-chat-commons.js` | `BL.oogaChatCommons`: what the island's Room tells a community member (#670), checked and kept for The Commons: who you are, whether lines may be sent, everyone online without a position, and the last 100 lines |
 | `src/ooga-chat/ooga-chat-donor.js` | `BL.oogaChatDonor`: who Feed the Oogas says a tip is from (the name and message last given, and the names this browser's own paid tips used), the `game` the shared donation popup reads, in this app's own storage. Reopening Feed starts from the name last given, never the login or "anon" over it; a GitHub account's login is the starting name only until one is given |
 | `src/ooga-chat/ooga-chat-fixtures.js` | `BL.oogaChatFixtures`: the offline adapter, review only. Its Bananas demo takes the simulated kiosk's payments (`demo.receive`, heard through `demo.subscribe`), counted as the kiosk quoted them, so a receipt shows |
@@ -102,7 +102,7 @@ out, and throws for any other failure, which the app shows as a recoverable erro
 or returns a session (fixtures). `signOut` resolves only when the server confirms and throws otherwise. `dispose`
 aborts what is still in flight. `audience` opens the audience feed (below) and returns `{ zone(id), resync(), request(type, fields), dispose() }`, `request` sending one with an id the server answers with a `result` (a `reaction` or the `hand`, #668), 0 while the socket is not open. `media` returns voice's broker, `{ call(op, body) }`: one `POST /api/chat/media/<op>` resolving to the server's JSON and throwing `{ code, retryable }` on a refusal (the fixture's answers from its own state, with its fake WebRTC as `rtc`). `contributors` resolves to the
 edge's public `/api/chat/public/contributors` reply (the cast and Oogatron's reading, each with its state), or `null` when it
-cannot be read; the face sheet's catalog reads it (`ooga-chat-portraits.js`).
+cannot be read. Profile previews use the cast in the `live` chunk. Portraits and previews make no request for a separate cast.
 
 **Shell.** `create({ root, tabs, ctx, selected, onSelect })` returns `{ update(state), select(id), beside(id), dispose() }`. A
 tab is `{ id, label, icon, visible(state), view }`; the app has two, `chat` and `commons`, and shows no tab row (the

@@ -12,7 +12,7 @@ import * as bedroomLayouts from "../src/bedroom-layouts.js";
 import * as outfits from "../src/repository-outfits.js";
 import * as manifest from "../src/ooga-manifest.js";
 import * as highscoreStore from "../src/highscore-store.js";
-import { createContributorLookup, createOwnedCharacterLookup, excludedContributor, LOGIN, oogatron } from "../src/contributor-policy.js";
+import { createOwnedCharacterLookup, excludedContributor, oogatron } from "../src/contributor-policy.js";
 import { turnConfigured } from "../src/sfu.js";
 import { RULES } from "../src/tess-rules.js";
 import "../../src/js/highscore-rules.js";
@@ -49,14 +49,13 @@ export const TESS_FACTS = { places: ["pile", "factory", "arcade"],
 
 export const routeFixture = ({ cast = [{ handle: "ooga-dev", github_login: "ooga-dev",
   joined_at: "2026-09-01T00:00:00Z", last_commit_at: "2026-10-01T00:00:00Z" }],
-lookup = async () => null, catalog = null, fetcher = async () => { throw new Error("Unexpected network request"); },
+lookup = async () => null, fetcher = async () => { throw new Error("Unexpected network request"); },
 anthropic = class { constructor() { throw new Error("Unexpected Claude call"); } }, facts = TESS_FACTS } = {}) => {
-  const access = load("contributor-access", { CAST_ROWS: cast, LOGIN, excludedContributor, createContributorLookup: () => lookup,
-    catalogFor: () => catalog || ({ read: async () => ({ revision: "fixture", generation: 0, rows: cast }), fresh: () => true }),
-    createOwnedCharacterLookup: (rows) => createOwnedCharacterLookup(rows, lookup) }, ["contributorFor", "contributorForEnv", "contributorDecision"]);
+  const access = load("contributor-access", { CAST_ROWS: cast,
+    createOwnedCharacterLookup: (rows) => createOwnedCharacterLookup(rows, lookup) }, ["contributorForEnv", "contributorDecision"]);
   const joining = load("open-joining", { ...access, oogatron }, ["openJoining", "accountDecision", "PAUSES", "paused", "publishingBlocked"]);
   const http = load("http", { ...cookies, ...db, ...joining }, ["json", "text", "redirect", "fromSite", "safeNext",
-    "clientIp", "allowed", "sessionToken", "getSessionFromRequest", "getSessionForRemoval", "readBody", "serviceSession", "asPlayer", "asWatcher"]);
+    "clientIp", "allowed", "sessionToken", "getSessionFromRequest", "getSessionForRemoval", "readBody", "retiredCharacterAsset", "serviceSession", "asPlayer", "asWatcher"]);
   const app = load("character-app", {}, ["appConfigured", "appJwt", "appRead", "branchOf", "installUrl", "readFile", "repositoryToken", "writeFile"]);
   const repos = load("character-repos", { ...revisions, ...http, ...app, excludedContributor, ...manifest, ...outfits, ...mainRoom, ...bedroomLayouts, ...joining, CAST_ROWS: cast }, ["handleCharacterRepos", "characterReposEnabled", "syncOnVisit", "dropRenamed", "dropFiles", "publishedDigests", "forgetFiles", "invalidateFiles", "announce", "withdrawAll"]);
   const auth = load("auth", { ...cookies, ...crypto, ...db, ...http, ...joining, ...repos, revokeChats, fetch: fetcher }, ["handleAuth"]);

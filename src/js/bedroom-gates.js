@@ -5,7 +5,6 @@
   const BL = window.BL;
   const { createNode, addChild, removeChild } = BL.scene;
   const { box, merge, noShadow, cached } = BL.models;
-  const mount = { x: 0, y: 1.85, z: -0.085, radius: 0.43, halfDepth: 0.19, relief: 0.17 };
   const glass = cached(() => {
     const pane = noShadow(box({ w: 1, h: 1, d: 0.035, color: "#89d7ed", emissive: 0.36 }));
     pane.glassOpacity = 0.14;
@@ -250,7 +249,7 @@
         const d2 = (eye.x - room.entrance.x) ** 2 + (eye.y - room.floor - 2) ** 2 + (eye.z - room.entrance.z) ** 2;
         if (!stone && d2 < 18 * 18) {
           const pattern = BL.lifehash.make("obl/stone/v1/character:github:" + site.owner.toLowerCase());
-          stone = BL.headquartersModels.roomStone(door.panel, pattern, mount);
+          stone = BL.headquartersModels.roomStone(door.panel, pattern, door.stoneMount);
         } else if (stone && d2 > 24 * 24) {
           removeChild(door.panel, stone);
           stone = null;

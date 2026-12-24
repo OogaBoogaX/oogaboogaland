@@ -8,7 +8,7 @@ import { defaultAdditions, missingCharacters, characterSource, retiredCharacters
 import { checkCharacterIdentities, identityAdvice, mergedPull } from "../../scripts/contributor-pr.mjs";
 import { declaredIdentity, mayAuthorIdentity } from "../../scripts/character-identity.mjs";
 import { CharacterRejection, parseSafeCharacter, scanCharacter, screenFinding, safeCharacterSource, checkOwner, isGitHubDisplayRename } from "../../scripts/character-safety.mjs";
-import { HOSTED_CAST, MAINTAINER_UPDATES, checkHosting, digest, inspectSubmission, trustedHead } from "../../scripts/character-submissions.mjs";
+import { HOSTED_CAST, checkHosting, digest, inspectSubmission } from "../../scripts/character-submissions.mjs";
 import { createCoordinator, runAccountRenameChecks } from "../../scripts/character-bundles.mjs";
 import { OPERATORS, isOperator } from "../../scripts/character-operators.mjs";
 import { inspectAccountRename, onlyAccountLoginChanged } from "../../scripts/character-account-rename.mjs";
@@ -1394,7 +1394,7 @@ test("override paths are character-only and include both sides of a rename", () 
   assert.deepEqual([...touched].sort(), ["src/characters/gone.js", "src/characters/new.js", "src/characters/old.js"]);
   assert.deepEqual(changes.map((change) => [change.path, change.previous]), [["src/characters/new.js", "src/characters/old.js"], [null, "src/characters/gone.js"]]);
   for (const files of [[], [{ filename: "src/characters/a.js", status: "copied" }], [{ filename: "src/characters/../a.js", status: "added" }],
-    [{ filename: "src/characters/a.js", previous_filename: "src/js/a.js", status: "renamed" }], [{ filename: ".github/character-bundles/manual.json", status: "modified" }]]) {
+    [{ filename: "src/characters/a.js", previous_filename: "src/js/a.js", status: "renamed" }], [{ filename: ".github/workflows/character-bundles.yml", status: "modified" }]]) {
     assert.throws(() => overridePaths(files), CharacterRejection);
   }
   assert.throws(() => overridePaths(Array(300).fill({ filename: "src/characters/a.js", status: "added" })), /incomplete/);
@@ -1442,49 +1442,6 @@ test("the identity check lets a verified override delete a malformed character w
     await assert.rejects(checkCharacterIdentities(pr("priority-policy")), /operator authority/, "priority recovery is privileged policy, including renamed-away paths");
     assert.deepEqual(await checkCharacterIdentities(pr("priority-policy", { user: { ...OPERATORS[0], type: "User" } })), []);
   }
-});
-
-test("a bundle head is the bot's, or a maintainer's Update branch over it whose rock side is already on rock", async () => {
-  const bot = "private-app[bot]", ROCK = "r".repeat(40), OLD_ROCK = "o".repeat(40), STRAY = "s".repeat(40);
-  const operator = { ...OPERATORS[0], type: "User" }, signed = { verification: { verified: true } };
-  const commits = new Map(), permission = new Map([[OPERATORS[0].login, "admin"], [OPERATORS[1].login, "write"]]);
-  const botHead = (sha) => commits.set(sha, { author: { login: bot }, commit: signed, parents: [{ sha: OLD_ROCK }] });
-  const update = (sha, over, rockSide, more = {}) => commits.set(sha, { author: operator, committer: { login: "web-flow" }, commit: signed,
-    parents: [{ sha: over }, { sha: rockSide }], ...more });
-  let asked = 0;
-  const gh = { api: async (url) => {
-    if (url.startsWith("commits/")) return commits.get(url.slice(8));
-    if (url.startsWith("collaborators/")) return { permission: permission.get(decodeURIComponent(url.split("/")[1])) || "read" };
-    const [from, to] = url.slice(8).split("...");
-    assert.equal(to, ROCK); asked++;
-    return { status: from === ROCK ? "identical" : from === OLD_ROCK ? "ahead" : "diverged" };
-  } };
-  const trusted = (sha, base = ROCK) => trustedHead(gh, sha, bot, base);
-  botHead("b1");
-  assert.equal(await trusted("b1", () => assert.fail("a bot head never needs rock")), true);
-  update("m1", "b1", OLD_ROCK); update("m2", "m1", ROCK);
-  assert.equal(await trusted("m2"), true, "stacked updates over the bot's head");
-  assert.equal(await trusted("m2", async () => ROCK), true, "rock asked lazily");
-  update("x1", "b1", STRAY);
-  assert.equal(await trusted("x1"), false, "its rock side must already be on rock");
-  update("x2", "b1", ROCK, { committer: { login: OPERATORS[0].login } });
-  assert.equal(await trusted("x2"), false, "a merge pushed from a machine is not GitHub's Update branch");
-  update("x3", "b1", ROCK, { commit: { verification: { verified: false } } });
-  assert.equal(await trusted("x3"), false, "unsigned");
-  update("x4", "b1", ROCK, { author: { login: "someone", id: 1, type: "User" } });
-  assert.equal(await trusted("x4"), false, "only w-s-bitcoin or 2140data");
-  update("x5", "b1", ROCK, { author: { ...OPERATORS[1], type: "User" } });
-  assert.equal(await trusted("x5"), false, "an operator who has lost Maintain/Admin");
-  update("x6", "b1", ROCK, { parents: [{ sha: "b1" }] });
-  assert.equal(await trusted("x6"), false, "not a merge");
-  commits.set("h1", { author: operator, committer: { login: "web-flow" }, commit: signed, parents: [{ sha: OLD_ROCK }] });
-  update("x7", "h1", ROCK);
-  assert.equal(await trusted("x7"), false, "an operator's own commit under the merge is not the bot's");
-  let top = "b1";
-  for (let i = 0; i <= MAINTAINER_UPDATES; i++) { update(`s${i}`, top, ROCK); top = `s${i}`; }
-  assert.equal(await trusted(`s${MAINTAINER_UPDATES - 1}`), true);
-  assert.equal(await trusted(top), false, "at most MAINTAINER_UPDATES stacked");
-  assert.ok(asked > 0);
 });
 
 test("rock's merge queue gets a PR's character statuses only for the commit GitHub queued for that head", async () => {

@@ -240,24 +240,17 @@ test("equipment Room: canonical ownership governs minimums and corrected legacy 
   assert.deepEqual(h.errors, []);
 });
 
-test("equipment Room: an RPC refreshes catalog authority and an outage retains safe attachments without accepting unsafe fits", async t => {
+test("equipment Room: an embedded alias retains safe attachments and corrects unsafe fits", async t => {
   const h = await host(t, true, [{ handle: "w-s-bitcoin", github_login: "owner1" }]);
   await h.save(1, { revision: 0, selection: helmet(), size: 110 });
-  const own = (await h.join()).ws, record = { ...h.room.players.get(1).equipment }, index = h.room.catalog.current();
-  let current = null, refreshes = 0, notified = 0, recover = true;
-  h.room.catalog = { enabled: true, current: () => current, refresh: async storage => {
-    assert.equal(storage, h.ctx.storage); refreshes++; if (recover) current = index; return !!current;
-  } };
-  h.room.catalogChanged = () => { notified++; };
-  assert.equal(equipmentRoom.saved(h.room, record, "owner1", 1).size, 110, "an already-safe helmet survives early restore without authority");
+  const own = (await h.join()).ws, record = { ...h.room.players.get(1).equipment };
+  assert.equal(equipmentRoom.saved(h.room, record, "owner1", 1).size, 110, "an already-safe helmet survives early restore");
   assert.equal(equipmentRoom.saved(h.room, { ...record, selection: hat(), size: 80 }, "owner1", 1).size, 80);
   assert.equal(equipmentRoom.saved(h.room, { ...record, size: 80 }, "owner1", 1), null, "an ambiguous legacy helmet waits for D1 correction");
   await equipmentRoom.refreshAll(h.room, true);
   assert.equal(own.closed, null); assert.equal(h.room.players.get(1).equipment.size, 110);
   const saved = await h.save(1, { revision: 1, size: 80 });
-  assert.equal(refreshes, 1); assert.equal(notified, 1); assert.equal(saved.equipment.size, 100);
-  current = null; recover = false;
-  await assert.rejects(h.save(1, { revision: 2, size: 80 }), error => error.code === "catalog_unavailable");
+  assert.equal(saved.equipment.size, 100);
   assert.equal(h.db.sql.prepare("SELECT revision FROM player_equipment WHERE player_id = 1").get().revision, 2);
   await equipmentRoom.refreshAll(h.room, true);
   assert.equal(own.closed, null); assert.equal(h.room.players.get(1).equipment.size, 100);

@@ -389,10 +389,10 @@ does not change. All previous archives and their index entries stay committed.
 The individual equipment proposal or a separate reviewed PR carries the updated catalog and archives. A source edit alone never advances a wearable version.
 
 These initial hats come from custom JavaScript, so creator changes still require
-an approved manual code release and character-catalog baseline handoff. The
-equipment geometry served to wearers is data only. An already-open browser can
-fetch a newer immutable version when accepting an offer without replacing its
-character catalog or executing downloaded JavaScript.
+an approved code release. The equipment geometry served to wearers is data
+only. An already-open browser can fetch a newer immutable version when a
+player accepts an offer without replacing its built-in cast or executing
+downloaded JavaScript.
 
 ## Studio and live state
 
@@ -466,24 +466,21 @@ Migration `0013_player_equipment_size.sql` adds the validated size, defaulting
 existing choices to 100. An older Worker can still update the other columns.
 There is no purchase history or paid inventory in this iteration.
 
-Staging and production set `EQUIPMENT_ENABLED=1`. The staging workflow
-has an explicit `catalog_preview` dispatch option so this draft can use the
-catalog-aware handoff without changing repository-wide automatic release flags.
-Turning equipment off hides account saving and live updates while keeping stored
-choices. Re-enable only with the immutable versions those choices reference.
+Staging and production set `EQUIPMENT_ENABLED=1`. Turning equipment off hides
+account saving and live updates while keeping stored choices. Re-enable only
+with the immutable versions those choices reference.
 
-Before fencing a catalog release, the deployment workflow compares the live
-public `/api/equipment/catalog` history with the target's hash-checked archives.
-Keeping every published version also covers a player who equips during the
-deployment. This history check also runs for a feature-off release, so disabling
-equipment cannot discard versions needed when it is enabled again. After
-migrations, a second check reads only distinct saved item and
-version pairs from D1 and refuses missing archives. A pre-equipment Worker can
-return 404 at the first bootstrap; other reading failures stop the release.
-Pin `CHARACTER_CATALOG_TOOLING_SHA` to tooling containing
-`scripts/equipment-retention.mjs` before using this workflow.
+Both island deployment workflows run `scripts/equipment-retention.mjs` against
+the target environment's Wrangler config. Before migrations they check every
+published hat version and wardrobe piece against the release archives, even
+when equipment is disabled. Keeping all versions covers players who equip an
+item during deployment. A Worker that predates a registry can return 404 on
+the first release. Other read failures stop the release.
 
-Use this guarded workflow for releases. A direct `wrangler versions rollback`
+After migrations, when equipment is enabled, the workflow reads only distinct
+saved hat item and version pairs from D1. Missing archives stop deployment.
+
+Use these workflows for releases. A direct `wrangler versions rollback`
 does not run the retention checks. To roll back rendering changes while keeping
 equipment enabled, make a forward release that retains the entire hat history.
 An explicit feature-off release can stop equipment temporarily without deleting

@@ -932,7 +932,7 @@ test("the island room: an account on a chat's stage leaves island voice, shows i
   runInNewContext(source, context);
   context.Room.prototype.inspect = protocol.inspectReporter(null, {}, "Room", () => "", () => null);
   context.Room.prototype.world = protocol.worldReporter(null, {}, () => null);
-  context.Room.prototype.catalog = protocol.roomCatalog.create({}, [], protocol.castIndex);
+  context.Room.prototype.cast = protocol.castIndex([]);
   const room = Object.create(context.Room.prototype);
   const stored = new Map(), yielded = [];
   room.ctx = { storage: { put: async (k, v) => { stored.set(k, v); } }, waitUntil: (task) => task };
@@ -1372,7 +1372,7 @@ test("the island room keeps each chat's title, counts and app accounts for Onlin
   runInNewContext(source, context);
   context.Room.prototype.inspect = protocol.inspectReporter(null, {}, "Room", () => "", () => null);
   context.Room.prototype.world = protocol.worldReporter(null, {}, () => null);
-  context.Room.prototype.catalog = protocol.roomCatalog.create({}, [], protocol.castIndex);
+  context.Room.prototype.cast = protocol.castIndex([]);
   const { chatMembersRoom, CHATS_KEPT } = await import("../src/room-chat-members.js");
   const stored = new Map();
   let listed = ["AAAAAAAAAAAAAAAA", "BBBBBBBBBBBBBBBB"], readable = true;

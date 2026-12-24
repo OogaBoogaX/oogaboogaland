@@ -268,6 +268,12 @@
     } finally { reader.releaseLock(); }
   };
   const readText = async (reply, limit) => new TextDecoder("utf-8", { fatal: true }).decode(await bounded(reply.body, limit));
+  const sha256 = async (json) => {
+    const bytes = new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(json)));
+    let result = "";
+    for (const byte of bytes) result += byte.toString(16).padStart(2, "0");
+    return result;
+  };
   // The Worker hashes the canonical JSON, never its gzip or wire representation.
   // A former handle belongs here only with its confirmed old or current login.
   const verified = async (data, expected, digest) => {
@@ -281,7 +287,7 @@
       if (!former || c.handle !== former || owner !== login && owner !== former.toLowerCase()) return null;
     }
     const json = JSON.stringify(data);
-    if (await BL.characterCatalogSchema.sha256(json) !== digest) return null;
+    if (await sha256(json) !== digest) return null;
     cost.bytes = new TextEncoder().encode(json).byteLength;
     BL.characterLoads?.measure(data, cost);
     return data;
@@ -866,5 +872,5 @@
       .catch(retry);
   };
 
-  BL.characterBaked = Object.freeze({ STANDARD, BODY, LIMITS, JOIN_LIMITS, HOOKS, validate, bake, restore, pack, unpack, read, readText, entry, visualLook, reproducible, publishDeferred });
+  BL.characterBaked = Object.freeze({ STANDARD, BODY, LIMITS, JOIN_LIMITS, HOOKS, validate, bake, restore, pack, unpack, read, readText, sha256, entry, visualLook, reproducible, publishDeferred });
 })();

@@ -216,24 +216,8 @@
     const node = make("section", "panel oc-panel oc-chat", head.header, line, alert.el, signedOut, ...space.nodes);
     node.dataset.panel = "cloud";
     node.dataset.space = "off";
-    let principal = null, refocus = false, portraitTimer = 0, portraitWatch = null;
-    // A quiet Listen view can keep the same cached speaker tiles indefinitely. Refresh their source even with no
-    // audience/voice changes, only while this signed-in tab and document show; the portrait reader shares its throttle.
-    const watchPortraits = () => {
-      if (document.hidden || !principal || node.closest("[hidden]")) {
-        clearInterval(portraitTimer); portraitTimer = 0; return;
-      }
-      if (!portraitTimer) {
-        BL.oogaChatPortraits.refresh();
-        portraitTimer = setInterval(() => BL.oogaChatPortraits.refresh(), 120000);
-      }
-    };
-    document.addEventListener("visibilitychange", watchPortraits, { signal });
+    let principal = null, refocus = false;
     const update = (state) => {
-      if (!portraitWatch && node.parentElement) {
-        portraitWatch = new MutationObserver(watchPortraits);
-        portraitWatch.observe(node.parentElement, { attributes: true, attributeFilter: ["hidden"] });
-      }
       last = state;
       const { mode, boot, session, auth, notice: shown, busy } = state;
       const live = mode === "live", who = live && session, chats = !!who && boot.features.chats;
@@ -279,7 +263,6 @@
       if (!who) {
         if (was) refocus = true;
         principal = null;
-        watchPortraits();
         const first = Object.values(providers).find((el) => !el.disabled);
         if (refocus && first) {
           refocus = false;
@@ -289,15 +272,12 @@
       }
       refocus = false;
       principal = session.identity.principal;
-      watchPortraits();
       // The directory loads after sign-in. Leave Tab at the start of the page instead of focusing Sign out
       // while the footer is the only part of the panel available.
       if (was !== principal && lost && !chats) space.focus();
     };
     const dispose = () => {
       listeners.abort();
-      clearInterval(portraitTimer);
-      portraitWatch?.disconnect();
       hosts?.dispose();
       space.dispose();
       node.remove();

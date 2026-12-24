@@ -7,7 +7,6 @@ import { editLayout, ownerLayouts, publication } from "../src/bedroom-layouts.js
 import { changeRoom, publishRoom } from "../src/main-room.js";
 
 test("contract: a swap carries existing built-in rooms by account and never grants them to the next occupant", async () => {
-  await import("../../src/js/character-catalog-schema.js");
   await import("../../src/js/contributor-identities.js");
   const { handleCharacterRepos } = await import("../src/character-repos.js");
   const DB = memoryD1(new URL("../migrations/", import.meta.url));
@@ -214,7 +213,6 @@ test("rule: only confirmed changes refresh admitted occupants and only affected 
 });
 
 test("regression: settlement invalidates a cached head and relinks import variations without replacing private designs", async t => {
-  await import("../../src/js/character-catalog-schema.js");
   await import("../../src/js/contributor-identities.js");
   const { syncRepository } = await import("../src/character-repos.js");
   const { parseDesigns, provision } = await import("../src/bedroom-layouts.js");
@@ -287,7 +285,6 @@ test("regression: settlement invalidates a cached head and relinks import variat
 });
 
 test("regression: a backup winner can publish or withdraw in the sync that expires the hold", async t => {
-  await import("../../src/js/character-catalog-schema.js");
   await import("../../src/js/contributor-identities.js");
   const { syncRepository } = await import("../src/character-repos.js");
   const me = { id: 1, login: "Studio" }, room = "HQ-22";
@@ -411,7 +408,6 @@ test("contract: repository alternatives stay private and preserve per-slot setti
 });
 
 test("contract: The Den and a linked design share one door and only the owner sees the saved choices", async t => {
-  await import("../../src/js/character-catalog-schema.js");
   await import("../../src/js/contributor-identities.js");
   const { handleCharacterRepos } = await import("../src/character-repos.js");
   const { routeFixture } = await import("./routes.mjs");

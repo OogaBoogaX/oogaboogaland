@@ -11,6 +11,16 @@ Each has its own GitHub App for [saving from Studio](#saving-from-the-island).
 [Make your Ooga](make-your-ooga.md#10-your-own-character-repository) covers
 setup, baking and publication.
 
+## When a change appears
+
+The island ships its [built-in cast](character-bundles.md) with each game release.
+Ooga Chat bundles the cast for profile previews and ships its own [face sheet](ooga-chat-app.md#artwork).
+On the island, a verified personal revision can replace a look without waiting for a release.
+A failed download or digest check leaves the last good look in place.
+
+Older tabs receive a 404 for the retired catalog and keep their bundled cast.
+The Worker leaves historical catalog files and portraits in storage.
+
 ## What exists now
 
 - `src/js/character-baked.js`, shared unchanged by the page and the Worker: `validate` (the whole check),

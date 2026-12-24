@@ -1,10 +1,8 @@
 import { createHash } from "node:crypto";
 import { checkHandle, declaredIdentity } from "./character-identity.mjs";
 import { isOperator } from "./character-operators.mjs";
-import { CharacterRejection, characterPath, touchesCharacters, scanCharacter, checkOwner, safeCharacterSource, isGitHubDisplayRename } from "./character-safety.mjs";
+import { CharacterRejection, characterPath, touchesCharacters, scanCharacter, checkOwner, isGitHubDisplayRename } from "./character-safety.mjs";
 
-export const manifestPath = (lane) => `.github/character-bundles/${lane}.json`;
-export const branchPrefix = (lane) => `automation/characters-${lane}-`;
 export const digest = (source) => createHash("sha256").update(source).digest("hex");
 const reject = (reason) => { throw new CharacterRejection(reason); };
 // The cast through #1175, including Nobyar. The tree is cached by the GitHub client.
@@ -39,23 +37,22 @@ const regular = (file) => {
 // Examine every character revision in the submission, not only its final diff.
 // GitHub's authenticated PR author is the ownership authority; commit email is not.
 export const inspectSubmission = async (gh, submission, rock) => {
-  if (!submission.pr && !submission.mergedCatalog) reject("Character changes require a pull request.");
-  const pr = submission.pr ? await gh.api(`pulls/${submission.pr}`) : null;
-  if (pr && (pr.base.ref !== "rock" || pr.head.sha !== submission.head)) throw new Error("Submission changed; retry its latest head");
-  const commit = pr ? null : await gh.api(`commits/${submission.head}`);
-  const author = pr ? pr.user.login : commit.author?.login;
+  if (!submission.pr) reject("Character changes require a pull request.");
+  const pr = await gh.api(`pulls/${submission.pr}`);
+  if (pr.base.ref !== "rock" || pr.head.sha !== submission.head) throw new Error("Submission changed; retry its latest head");
+  const author = pr.user.login;
   const comparison = await gh.api(`compare/${rock}...${submission.head}`);
   if (!comparison.merge_base_commit?.sha) throw new Error("Cannot establish submission base");
   // Compare's files are capped at 300. Refuse the boundary rather than lose files.
   if (!Array.isArray(comparison.files) || comparison.files.length >= 300) throw new Error("Submission diff too large for safe inspection");
   const changed = comparison.files.filter(touchesCharacters);
   if (!changed.length) return { entries: [], hasCharacters: false, mixed: comparison.files.length > 0, author };
-  if (!author || (!pr && (!commit.commit.verification?.verified || commit.committer?.login !== author))) reject("Standalone commits need a verified signature with the same linked GitHub author and committer; otherwise submit an authenticated PR.");
+  if (!author) reject("Character changes require an authenticated PR author.");
   const maintainer = await isMaintainer(gh, author);
-  const operator = maintainer && isOperator(pr ? pr.user : commit.author);
+  const operator = maintainer && isOperator(pr.user);
   if (changed.length > 16) reject("At most 16 character files may be submitted together.");
   for (const file of changed) regular(file);
-  const commits = !submission.mergedCatalog ? await gh.list(`pulls/${pr.number}/commits`, 1) : comparison.commits;
+  const commits = await gh.list(`pulls/${pr.number}/commits`, 1);
   if (!Array.isArray(commits) || commits.length > 100 || comparison.total_commits > 100) throw new Error("Submission history too large for safe inspection");
   const lanes = new Map(), touched = new Set(), notRename = new Set();
   for (const item of commits) {
@@ -64,7 +61,7 @@ export const inspectSubmission = async (gh, submission, rock) => {
     // Update branch reports everything brought in from rock against the
     // player's first parent. Only trust a second parent already on rock.
     // Comparing from that parent still checks any manual conflict edits.
-    if (!submission.mergedCatalog && revision.parents?.length === 2) {
+    if (revision.parents?.length === 2) {
       const side = revision.parents[1].sha;
       if (side === rock || ["ahead", "identical"].includes((await gh.api(`compare/${side}...${rock}?per_page=1`)).status)) {
         const delta = await gh.api(`compare/${side}...${item.sha}`);
@@ -93,50 +90,28 @@ export const inspectSubmission = async (gh, submission, rock) => {
   const entries = [];
   for (const file of changed) {
     if (!touched.has(file.filename)) reject("Cannot attribute the character change to a submitted commit.");
-    const original = await gh.file(submission.head, file.filename), scanned = scanCharacter(original.source);
+    const { source } = await gh.file(submission.head, file.filename), scanned = scanCharacter(source);
     const base = await gh.file(comparison.merge_base_commit.sha, file.filename);
     checkOwner(scanned.row, base ? declaredIdentity(base.source) : null, author, maintainer);
     const current = await gh.file(rock, file.filename);
-    const lane = operator && !notRename.has(file.filename) && base && isGitHubDisplayRename(base.source, original.source)
+    const lane = operator && !notRename.has(file.filename) && base && isGitHubDisplayRename(base.source, source)
       ? "rename" : lanes.get(file.filename) || scanned.lane;
     // Manual code must already declare its alias; never rewrite unparsed code.
-    const literal = declaredIdentity(original.source);
-    if ((!submission.mergedCatalog || lane !== "daily") && (scanned.row.github || scanned.row.handle).toLowerCase() !== (literal.github || literal.handle).toLowerCase()) reject("Custom character code must explicitly declare its owning github login.");
-    // A standalone PR lands exactly the reviewed bytes, including comments.
-    const source = lane === "daily" && submission.mergedCatalog ? safeCharacterSource(scanned.row) : original.source;
+    const literal = declaredIdentity(source);
+    if ((scanned.row.github || scanned.row.handle).toLowerCase() !== (literal.github || literal.handle).toLowerCase()) reject("Custom character code must explicitly declare its owning github login.");
     // A previously merged identical contribution is a no-op, not a new change.
     if (current?.source === source) continue;
     if ((current?.sha || null) !== (base?.sha || null)) throw new Error("Character changed on rock since this submission; update the branch before review");
-    // Catalog replay verifies a past merge under its original manifest. Original PRs
-    // must meet today's hosting rules.
-    if (!submission.mergedCatalog) {
-      const joining = !current && lane === "daily" && Object.keys(scanned.row).every((key) => ["handle", "joined", "lastCommit"].includes(key))
-        && file.filename === `src/characters/${scanned.row.handle}.js`;
-      if (joining && process.env.CHARACTER_OPEN_JOINING === "true")
-        reject("You don't need a pull request to join. Sign in at https://oogabooga.land and publish your look in your own ooga repository (existing ooga-characters repos still work) (docs/make-your-ooga.md, section 10).");
-      // Only a maintainer still edits the hosted cast here; its owners publish from their repositories.
-      if (!joining && !maintainer) reject(OWN_REPOSITORY);
-      if (!joining) await checkHosting(gh, scanned.row);
-    }
-    entries.push({ pr: pr?.number || null, head: submission.head, author, path: file.filename,
-      base: current?.sha || null, hash: digest(source), lane, source });
+    const joining = !current && lane === "daily" && Object.keys(scanned.row).every((key) => ["handle", "joined", "lastCommit"].includes(key))
+      && file.filename === `src/characters/${scanned.row.handle}.js`;
+    if (joining && process.env.CHARACTER_OPEN_JOINING === "true")
+      reject("You don't need a pull request to join. Sign in at https://oogabooga.land and publish your look in your own ooga repository (existing ooga-characters repos still work) (docs/make-your-ooga.md, section 10).");
+    // Only a maintainer still edits the hosted cast here; its owners publish from their repositories.
+    if (!joining && !maintainer) reject(OWN_REPOSITORY);
+    if (!joining) await checkHosting(gh, scanned.row);
+    entries.push({ path: file.filename, lane, source });
   }
   return { entries, hasCharacters: true, mixed: comparison.files.some((file) => !touchesCharacters(file)), author };
-};
-
-export const readManifest = (source, lane) => {
-  let state;
-  try { state = JSON.parse(source); } catch { throw new Error("Invalid bundle manifest JSON"); }
-  if (state?.version !== 1 || state.lane !== lane || !/^\d{4}-\d{2}-\d{2}(T\d{2})?$/.test(state.openedOn)
-    || !Array.isArray(state.entries) || state.entries.length > 128) throw new Error("Invalid bundle manifest");
-  const paths = new Set();
-  for (const entry of state.entries) {
-    if (!characterPath(entry.path) || paths.has(entry.path) || entry.lane !== lane || !/^[a-f0-9]{40}$/.test(entry.head)
-      || entry.base !== null && !/^[a-f0-9]{40}$/.test(entry.base) || !/^[a-f0-9]{64}$/.test(entry.hash)
-      || entry.pr !== null && (!Number.isSafeInteger(entry.pr) || entry.pr <= 0)) throw new Error("Invalid bundle provenance");
-    paths.add(entry.path);
-  }
-  return state;
 };
 
 // One identity per path, named by its owner's login; no handle or GitHub owner may appear in two files.
@@ -155,29 +130,6 @@ export const checkRegistry = async (gh, rock, entries) => {
   for (const [path] of await gh.tree(rock)) if (characterPath(path)) rows.set(path, declaredIdentity((await gh.file(rock, path)).source));
   for (const entry of entries) rows.set(entry.path, declaredIdentity(entry.source));
   checkIdentities(rows);
-};
-
-// Historical daily bundles are still read by the catalog publisher.
-// A bundle head is the bot's signed commit, or GitHub's own merge of rock into one: a
-// w-s-bitcoin or 2140data Update branch, made on GitHub (committer web-flow, signed),
-// whose rock side is already in `base`, up to MAINTAINER_UPDATES stacked. This proves
-// only who moved the branch; the publisher checks the whole diff against rock.
-// `base` is that rock's SHA, or a function giving it, asked only on a maintainer's merge.
-export const MAINTAINER_UPDATES = 8;
-export const trustedHead = async (gh, sha, bot, base) => {
-  for (let step = 0; step <= MAINTAINER_UPDATES; step++) {
-    const commit = await gh.api(`commits/${sha}`);
-    if (commit?.commit?.verification?.verified !== true) return false;
-    if (commit.author?.login === bot) return true;
-    const parents = commit.parents || [];
-    if (!isOperator(commit.author) || commit.committer?.login !== "web-flow" || parents.length !== 2
-      || !await isMaintainer(gh, commit.author.login)) return false;
-    if (typeof base === "function") base = await base();
-    const side = await gh.api(`compare/${parents[1].sha}...${base}`);
-    if (!["ahead", "identical"].includes(side?.status)) return false;
-    sha = parents[0].sha;
-  }
-  return false;
 };
 
 // Watchtower posts a COMMENTED review as the pinned maintainer. Keep it separate

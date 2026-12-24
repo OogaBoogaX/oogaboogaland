@@ -59,6 +59,11 @@ The zone `oogabooga.land` is in this account. Production serves the apex as a Wo
 
 Merging deploys nothing. `cloudflare-staging.yml` runs only by hand, on any branch (Actions → Deploy OBL staging → Run workflow), and what it deployed stays until the next staging deploy. Run it before production for a change with a D1 migration, a Durable Object class or a binding, since nothing else tries those against a real Worker first. `ooga-chat-staging.yml` deploys Ooga Chat's staging edge, also by hand; when the bridge changed, deploy the island's staging first so the edge never runs ahead of it. `cloudflare-production.yml` runs only by hand on `rock`: Actions → Deploy OBL production → Run workflow. Each takes a fresh jumbotron snapshot, runs `npm run build:site` (the `build` job), and beside it installs the Worker's locked dependencies (`npm ci --prefix worker --omit=dev`, the Anthropic SDK its bundle imports) and runs the Worker's checks (the `check` job); neither holds a secret. When both pass, the `deploy` job starts from a fresh checkout, takes the built files and generated data from `build` (`scripts/deploy-inputs.mjs`, which accepts no code), applies D1 migrations and deploys. Every deploy drops live sockets, and clients reconnect on their own: both configs pin `durable_objects.code_update_strategy` to `immediate`, so each active Durable Object takes the new code at once instead of Cloudflare's default of up to 5 minutes on the old code while it waits to hibernate. Removing that line brings the deferred default back, and then a deploy may not drop sockets at all. These workflows are the normal deploy path: keep Workers Builds (a Worker's Settings → Build) disconnected and don't deploy from the dashboard, or a second deploy can replace the Worker and drop its secrets. If GitHub Actions is unavailable, the README documents the emergency laptop deployment procedure.
 
+Both island workflows [check equipment retention](character-equipment.md) before deploying.
+They verify the published hats and wardrobe against the release archives before D1 migrations.
+After migrations, when equipment is enabled, they also check saved hat versions. If either
+check fails, restore the missing archives and catalog entries before retrying.
+
 For the Inspector rollout (#643, then #640), first deploy and verify any already-merged changes on staging and
 production before merging #643. Otherwise those changes would share its irreversible class-creation deployment.
 Then merge #643 alone, deploy staging and verify the existing site and room still work, and deploy production.
@@ -84,7 +89,8 @@ production; say what you did in the maintainers' channel.
   matter from the room and the games.
 - **A bad deploy.** `npx wrangler rollback <version-id> -c wrangler.production.jsonc`, with the version recorded at an
   earlier deploy or listed by `npx wrangler deployments list -c wrangler.production.jsonc`. It brings back the code, not
-  the database, and cannot go back past a Durable Object class migration.
+  the database, and cannot go back past a Durable Object class migration. A direct rollback skips
+  equipment checks. If the older version lacks any published pieces, deploy a fix that keeps them all.
 - **Damaged data.** D1 can return to an earlier minute. First look, which changes nothing:
   `npx wrangler d1 time-travel info oogaboogaland-production --timestamp=<time> -c wrangler.production.jsonc`.
   Then `... time-travel restore ...` with that bookmark. **A restore rewinds every table**: accounts, chips, scores and

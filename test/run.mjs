@@ -4686,7 +4686,7 @@ const statementsOf = (text) => {
   if (stack.length) throw new Error(`brackets left open at the end: ${stack.join(" ")}`);
   return { starts, names, lines: line };
 };
-const STANDALONE = ["full", "perf", "poker-protocol", "cloud-hopper-arcade", "cloud-hopper-record", "ooga-chat-app", "character-catalog-app", "equipment-app"];
+const STANDALONE = ["full", "perf", "poker-protocol", "cloud-hopper-arcade", "cloud-hopper-record", "ooga-chat-app", "equipment-app"];
 const reachOf = (text, changed) => {
   const { starts, names } = statementsOf(text), lines = text.split("\n"), declared = new Map(), ids = [];
   const at = (line) => { let lo = 0, hi = starts.length - 1; while (lo < hi) { const mid = (lo + hi + 1) >> 1; if (starts[mid] <= line) lo = mid; else hi = mid - 1; } return lo; };
@@ -4745,7 +4745,7 @@ const changedArgs = (args) => {
   return [...args.filter((a) => a !== "changed" && a !== "--list"), ...picked, "unit"];
 };
 const ARGS = process.argv.slice(2).includes("changed") ? changedArgs(process.argv.slice(2)) : process.argv.slice(2);
-for (const a of ARGS) if (!SCENES.includes(a) && !["--browser-only", "unit", "poker-unit", "cloud-hopper-arcade", "cloud-hopper-record", "cloud-hopper-controller", "highscores-unit", "chat-unit", "integration-unit", "ooga-chat-app", "character-catalog-app", "equipment-app", "farmer-unit", "svrn-unit", "svrn-review", "vacancy-unit", "rescue-unit", "wallets-unit", "portal-unit", "water-baseline", "water-review", "water-unit", "stackchain-review", "stackchain-unit", "dsb-menus-unit", "maxis-unit", "exterior-unit", "rulers-unit", "ink-unit", "big-unit", "perf", "full", "poker-protocol"].includes(a)) throw new Error(`Unknown argument "${a}" (unit | perf | full | poker-protocol | --browser-only <scene> | ${SCENES.join(" | ")})`);
+for (const a of ARGS) if (!SCENES.includes(a) && !["--browser-only", "unit", "poker-unit", "cloud-hopper-arcade", "cloud-hopper-record", "cloud-hopper-controller", "highscores-unit", "chat-unit", "integration-unit", "ooga-chat-app", "equipment-app", "farmer-unit", "svrn-unit", "svrn-review", "vacancy-unit", "rescue-unit", "wallets-unit", "portal-unit", "water-baseline", "water-review", "water-unit", "stackchain-review", "stackchain-unit", "dsb-menus-unit", "maxis-unit", "exterior-unit", "rulers-unit", "ink-unit", "big-unit", "perf", "full", "poker-protocol"].includes(a)) throw new Error(`Unknown argument "${a}" (unit | perf | full | poker-protocol | --browser-only <scene> | ${SCENES.join(" | ")})`);
 const ONLY = process.env.ONLY || ""; // Optional comma-separated substrings within the requested scenes.
 const onlyMatches = value => ONLY.split(",").some(part => value.includes(part));
 const FULL = ARGS.includes("full");
@@ -4755,7 +4755,7 @@ const BROWSER_ONLY = ARGS.includes("--browser-only");
 if (BROWSER_ONLY && (!PICKED.length || FULL || ARGS.some(arg => arg !== "--browser-only" && !SCENES.includes(arg)))) {
   throw new Error("--browser-only requires named scenes and cannot be combined with full, unit, perf or dedicated checks");
 }
-const UNIT = !BROWSER_ONLY && !(ARGS.length === 1 && ["perf", "poker-protocol", "cloud-hopper-record", "cloud-hopper-arcade", "ooga-chat-app", "character-catalog-app", "equipment-app"].includes(ARGS[0]));
+const UNIT = !BROWSER_ONLY && !(ARGS.length === 1 && ["perf", "poker-protocol", "cloud-hopper-record", "cloud-hopper-arcade", "ooga-chat-app", "equipment-app"].includes(ARGS[0]));
 const PROTOCOL = FULL || ARGS.includes("poker-protocol");
 // What keeps the cruft out: every step says why it exists, or the run does not start.
 const WHY = /^(regression|playthrough|rule|contract): \S/;
@@ -19918,7 +19918,6 @@ const oogaChatAppChecks = async () => {
     try {
       const seen = await tabs(b);
       for (const tab of seen) await open(b, tab, 300);
-      // Compare the same visible view: Listen owns a portrait refresh interval only while its tab shows.
       await open(b, "chat", 300);
       const warm = await b.evaluate(`(() => { for (const v of document.querySelectorAll(".oc-view")) v.firstElementChild.__kept = true;
         return { nodes: document.querySelectorAll("*").length, intervals: __oc.intervals.size }; })()`);
@@ -19930,6 +19929,12 @@ const oogaChatAppChecks = async () => {
           bars: document.querySelectorAll(".reaction-bar").length }; })()`);
       hygiene.warm = warm;
       hygiene.tabs = seen.length;
+      await b.evaluate("BL.profileOpen('midy-machete')");
+      const ready = "!!document.querySelector('.profile-stage-wrap[data-state=ready]')";
+      for (let i = 0; i < 100 && !await b.evaluate(ready); i++) await b.sleep(50);
+      record("contract: Chat draws the bundled face and opens its 3D profile without a catalog request",
+        await b.evaluate(`${ready} && !!BL.characters.get("midy-machete") && !!BL.oogaChatPortraits.canvas("midy-machete", false)
+          && !performance.getEntriesByType("resource").some(r => r.name.includes("/characters/catalog"))`) && !b.logs.length, b.logs.join("\n"));
     } finally { b.close(); }
     const clean = hygiene.views === hygiene.tabs && hygiene.kept && hygiene.nodes === hygiene.warm.nodes && hygiene.intervals <= hygiene.warm.intervals
       && hygiene.duplicates === 0 && hygiene.gl === 0 && hygiene.bars === 1;
@@ -22903,7 +22908,7 @@ const hubLiveRebuild = { name: "hub live rebuild", why: "rule: a character, ward
         data.nodes[pet.tail].rotation[2] = -0.24;
       }
       // Serve the same JSON and digest the real loader verifies.
-      const digest = await BL.characterCatalogSchema.sha256(JSON.stringify(data));
+      const digest = await BL.characterBaked.sha256(JSON.stringify(data));
       if (last) lastEdit = digest;
       published.set(A.handle.toLowerCase(), { handle: A.handle, digest, movements: null });
       datas.set(digest, data); await BL.characterLive.want(A.handle, digest);
@@ -28954,9 +28959,9 @@ const hubMirror = { name: "hub mirror", why: "rule: rifle shots and melee ripple
     // A stationary right click on a visible screen reaches the scene's face-view hook.
     const canvas = document.getElementById("scene"), rect = canvas.getBoundingClientRect();
     BL.scene.updateWorld(room.group, room.group.parent.world);
-    const screenPoint = () => room.panels.map(p => B.project(p.node.world[12], p.node.world[13], p.node.world[14], {}))
-      .find(p => p && p.x > rect.width * 0.2 && p.x < rect.width * 0.8 && p.y > rect.height * 0.25 && p.y < rect.height * 0.65);
-    const screen = screenPoint();
+    const screenPoint = p => B.project(p.node.world[12], p.node.world[13], p.node.world[14], {});
+    const inView = p => p && p.x > rect.width * 0.2 && p.x < rect.width * 0.8 && p.y > rect.height * 0.25 && p.y < rect.height * 0.65;
+    const screen = room.panels.map(screenPoint).find(inView);
     const pointer = { bubbles: true, pointerId: 1, pointerType: "mouse", isPrimary: true, button: 2,
       clientX: screen.x, clientY: screen.y };
     canvas.dispatchEvent(new PointerEvent("pointerdown", { ...pointer, buttons: 2 }));
@@ -29012,9 +29017,10 @@ const hubMirror = { name: "hub mirror", why: "rule: rifle shots and melee ripple
     B.renderer.render(BL.scenes.hub.root, B.camera, B.renderOpts);
     room.update(0.01); room.update(BL.architectCave.FACE_SWEEP + 0.01); room.update(120);
     const heldFace = room.broadcast === "face";
-    const backPanel = room.panels.find(p => p.col === 24 && p.row === 6);
+    // Look across the chair from the side. From behind, the backrest can intercept a projected TV centre.
+    const backPanel = room.panels.find(p => p.col === 12 && p.row === 6);
     B.pilot.turnToward(backPanel.node.world[12], backPanel.node.world[13], backPanel.node.world[14]); B.advance(0.8, 1 / 60);
-    const backScreen = screenPoint(), toggledBack = room.toggleView(backScreen.x, backScreen.y);
+    const backScreen = screenPoint(backPanel), toggledBack = inView(backScreen) && room.toggleView(backScreen.x, backScreen.y);
     room.update(0);
     // Feeds may have rotated while the face was held. Let the renderer supply
     // their replacement images before advancing the return sweep.
@@ -37216,8 +37222,7 @@ const sphereAccount = { name: "timechain account", why: "regression: account Ret
   // Snapshot inside the fetch and its account notification so no simulated movement hides a teleport.
   await b.evaluate(`(() => {
     const B = __ooga, cave = B.pilot.player, ${sphereLocal};
-    // npcHold is derived from the account/catalogue fields, not writable account state.
-    const { npcHold, ...state } = BL.net.state;
+    const state = { ...BL.net.state };
     const W = window.__sphereAccount = { fetch: window.fetch, WebSocket: window.WebSocket, state, calls: 0, before: null, after: null };
     const read = () => ({ selected: B.pilot.player === cave, body: [cave.root.position.x, cave.root.position.y, cave.root.position.z],
       eye: [B.camera.position.x, B.camera.position.y, B.camera.position.z], target: [B.camera.target.x, B.camera.target.y, B.camera.target.z],
@@ -71533,7 +71538,7 @@ const equipmentAppChecks = async () => {
   const { equipmentWardrobe } = await import("../worker/src/equipment-wardrobe.js");
   const temporary = mkdtempSync(join(tmpdir(), "equipment-app-")), staged = join(temporary, "site");
   const build = spawnSync(process.execPath, [join(root, "scripts/site.mjs"), staged, "--audio-assets", "--image-assets", "--worker-page", "--page-assets"], {
-    cwd: root, encoding: "utf8", env: { ...process.env, CHARACTER_CATALOG_BASELINE: "", CHARACTER_CATALOG_ENGINE: "", CHARACTER_CATALOG_ENVIRONMENT: "" }
+    cwd: root, encoding: "utf8"
   });
   if (build.status !== 0) { rmSync(temporary, { recursive: true, force: true }); throw new Error("Equipment acceptance build failed: " + build.stderr); }
   const item = equipmentHats.items[0], helmetItem = equipmentHats.items.find(row => row.id === "johnstackton21m-helmet");
@@ -71701,6 +71706,10 @@ const equipmentAppChecks = async () => {
   };
   try {
     await open({ w: 1000, h: 760 });
+    const boot = await b.evaluate(`({ build: BL.clientBuild, roster: BL.contributors.roster.map(c => c.name),
+      catalog: performance.getEntriesByType("resource").some(r => r.name.includes("/api/characters/catalog")) })`);
+    record("contract: hosted startup keeps the asset hash and loads the bundled crew before sign-in adds a player",
+      boot.build === mainFile.slice(5, -3) && !boot.catalog && boot.roster.includes("midy-machete") && boot.roster.at(-1) === account.login, JSON.stringify(boot));
     const groups = await b.evaluate(`(() => {
       const hats=BL.equipmentHats,original=hats.choiceFor({item:${JSON.stringify(item.id)},version:${JSON.stringify(item.current)}}),
         copy=hats.choiceFor(${JSON.stringify(duplicate)}),fork=hats.choiceFor(${JSON.stringify(fork)}),child=hats.choiceFor(${JSON.stringify(nested)});
@@ -72128,7 +72137,7 @@ const equipmentAppChecks = async () => {
     personal.characters[0].digest = await b.evaluate(`(async () => {
       const real = window.fetch, data = BL.characterWardrobe.bake(__ooga.studio.cave, {});
       data.character.display = "Updated on GitHub";
-      const digest = await BL.characterCatalogSchema.sha256(JSON.stringify(data));
+      const digest = await BL.characterBaked.sha256(JSON.stringify(data));
       window.fetch = (url, init) => url === "/api/characters/published/pack/" + digest
         ? Promise.resolve(Response.json(data)) : real(url, init);
       return digest;
@@ -72221,7 +72230,7 @@ const equipmentAppChecks = async () => {
       data.character.handle = who.handle; delete data.character.github;
       const tail = data.nodes[data.nodes[data.parts.dog].tail], mesh = data.geometries[tail.geometry];
       const paint = () => { const bytes = atob(mesh.colors); mesh.colors = btoa(String.fromCharCode(bytes.charCodeAt(0) ^ 1) + bytes.slice(1)); };
-      const digest = () => BL.characterCatalogSchema.sha256(JSON.stringify(data));
+      const digest = () => BL.characterBaked.sha256(JSON.stringify(data));
       const publish = async (room = true) => live.want(who.handle, await digest(), room);
       let release, held;
       window.fetch = async (u, o) => {
@@ -72262,7 +72271,7 @@ const equipmentAppChecks = async () => {
         data.character.display = "Edition " + ${publishedAt};
         const mesh = data.geometries[data.nodes[data.nodes[data.parts.dog].tail].geometry];
         if (${recolor}) mesh.colors = btoa(String.fromCharCode(5, 211, 245) + atob(mesh.colors).slice(3));
-        const row = { handle, digest: await BL.characterCatalogSchema.sha256(JSON.stringify(data)), publishedAt: ${publishedAt} };
+        const row = { handle, digest: await BL.characterBaked.sha256(JSON.stringify(data)), publishedAt: ${publishedAt} };
         window.fetch = (u, o) => {
           if (u === "/api/characters/repo") return Promise.resolve(Response.json({ characters: [row] }));
           if (u === "/api/characters/published/pack/" + row.digest) return Promise.resolve(Response.json(data));
@@ -72293,148 +72302,6 @@ const equipmentAppChecks = async () => {
   } finally {
     releaseArchive?.();
     if (b) b.close(); await dispose(); await new Promise(done=>server.close(done)); rmSync(temporary, { recursive: true, force: true });
-  }
-};
-
-// A real hosted build fetches an independent catalog before any contributor/model consumer initializes. This
-// dedicated check keeps that network boundary active; only unrelated feeds are fixtures, never nosim or net=0.
-const characterCatalogAppChecks = async () => {
-  const { catalogBaseline } = await import("../scripts/character-catalog-build.mjs");
-  const { seedCatalog } = await import("../scripts/character-catalog.mjs");
-  const { safeCharacterSource } = await import("../scripts/character-safety.mjs");
-  const { createPortraitManifest } = await import("../worker/src/character-portraits-format.js");
-  const chatBuild = await import("../scripts/ooga-chat.mjs");
-  const temporary = mkdtempSync(join(tmpdir(), "catalog-app-")), staged = join(temporary, "site"), shots = join(root, "untracked", "character-catalog");
-  const chatSite = join(temporary, "chat");
-  const baseline = "1".repeat(40), engine = "island-character-data-v1", environment = "staging";
-  const build = spawnSync(process.execPath, [join(root, "scripts/site.mjs"), staged, "--audio-assets", "--image-assets", "--worker-page", "--page-assets"], {
-    cwd: root, encoding: "utf8", env: { ...process.env, CHARACTER_CATALOG_BASELINE: baseline, CHARACTER_CATALOG_ENGINE: engine, CHARACTER_CATALOG_ENVIRONMENT: environment }
-  });
-  if (build.status !== 0) { rmSync(temporary, { recursive: true, force: true }); throw new Error("Catalog acceptance site build failed: " + build.stderr); }
-  chatBuild.build(chatSite, { fixtures: true });
-  const sources = catalogBaseline(root).map(({ path, kind, blob }) => ({ path, kind, blob, source: readFileSync(join(root, path), "utf8") }));
-  const at = Math.floor(Date.now() / 1000) - 7200;
-  const snapshot = (hair) => {
-    const source = safeCharacterSource({ handle: "CatalogPreview", joined: at, lastCommit: at, look: { hair, skin: "#a9744c", eyeColor: "#55ffaa", build: "slim" } });
-    const blob = createHash("sha1").update(`blob ${Buffer.byteLength(source)}\0${source}`).digest("hex");
-    return seedCatalog({ environment, engine, baseline, sources: [...sources, { path: "src/characters/CatalogPreview.js", kind: "data", blob, source }] });
-  };
-  let active = snapshot("#22cc88"), generation = 1, hold = true, catalogReads = 0, portraitPng = null, portraits = null, servingChat = false;
-  const portraitReads = [];
-  const pending = [], types = { ".html": "text/html", ".js": "text/javascript", ".css": "text/css", ".png": "image/png", ".jpg": "image/jpeg", ".webp": "image/webp", ".ico": "image/x-icon" };
-  const answer = (res) => { res.writeHead(200, { "content-type": "application/json", "cache-control": "no-store" }); res.end(JSON.stringify({ revision: active.digest, generation, catalog: active.catalog })); };
-  const server = createServer((req, res) => {
-    const path = new URL(req.url, "http://localhost").pathname;
-    if (path === "/api/characters/catalog") { catalogReads++; if (hold) pending.push(res); else answer(res); return; }
-    if (path === "/api/chat/public/contributors") {
-      const now = Date.now(), cast = active.catalog.entries.map((entry) => ({ handle: entry.identity.handle, github: entry.identity.github,
-        display: null, joinedAt: (entry.row?.joined || at) * 1000, lastCommitAt: (entry.row?.lastCommit || at) * 1000 }));
-      res.writeHead(200, { "content-type": "application/json", "cache-control": "no-store" });
-      res.end(JSON.stringify({ schema: 1, revision: active.digest, catalogRevision: active.digest, catalogGeneration: generation,
-        cast, portraits, sources: { cast: { state: "ok" }, stats: { state: "ok", generatedAt: now } },
-        stats: { meta: { org: "OogaBoogaX", schema_version: 3, generated_at: new Date(now).toISOString() },
-          contributors: [{ login: "CatalogPreview", last_seen_at: new Date(at * 1000).toISOString() }] } })); return;
-    }
-    if (portraits && path === `/api/chat/public/portraits/${active.digest}/${portraits.image}.png`) {
-      portraitReads.push(path); res.writeHead(200, { "content-type": "image/png" }); res.end(portraitPng); return;
-    }
-    const directory = servingChat ? chatSite : staged;
-    const file = resolve(directory, `.${path === "/" ? "/index.html" : path.replace(/^\/chat\//, "/")}`);
-    let body = null;
-    if (file.startsWith(directory + sep)) try { body = readFileSync(file); } catch { /* fixture 404 */ }
-    res.writeHead(body ? 200 : 404, { "content-type": types[extname(file)] || "application/octet-stream" }); res.end(body || "");
-  });
-  await new Promise((done, reject) => { server.once("error", reject); server.listen(0, "127.0.0.1", done); });
-  const origin = `http://127.0.0.1:${server.address().port}`;
-  let b;
-  try {
-    b = await launch({ w: 1000, h: 760 });
-    await b.send("Page.addScriptToEvaluateOnNewDocument", { source: `(() => {
-      const actual = window.fetch.bind(window);
-      window.fetch = (input, options) => {
-        const url = new URL(typeof input === "string" ? input : input.url, location.href);
-        if (url.origin === location.origin && !url.pathname.startsWith("/api/") || url.origin === location.origin && url.pathname === "/api/characters/catalog") return actual(input, options);
-        return Promise.resolve(Response.json(url.pathname === "/api/me" ? { player: null, donations: false, tess: false } : {}));
-      };
-      window.WebSocket = class extends EventTarget { static CONNECTING=0;static OPEN=1;static CLOSING=2;static CLOSED=3;readyState=3;send(){}close(){} };
-    })();` });
-    const address = `${origin}/?debug=1&scene=lab&solo=1&character=CatalogPreview&status=chillin&hour=12&day=80&welcome=0&pos=0`;
-    await b.open(address);
-    let deadline = Date.now() + 15000;
-    while (!pending.length && Date.now() < deadline) await b.sleep(20);
-    const before = await b.evaluate("({requested:!!BL.characterCatalog,compiled:!!BL.characters.get('midy-machete'),contributors:!!BL.contributors,scene:!!window.__ooga})");
-    record("character catalog page: a real hosted fetch holds contributor and model consumers behind the embedded registry", pending.length === 1 && before.requested && before.compiled && !before.contributors && !before.scene, JSON.stringify(before));
-    hold = false; for (const reply of pending.splice(0)) answer(reply);
-    await untilReady(b, 30000);
-    const view = await b.evaluate(`(() => { const c = BL.characters.get("CatalogPreview"), traits = BL.contributors.traitsFor("CatalogPreview");
-      return { status: BL.characterCatalog.current.status, revision: BL.characterCatalog.current.revision, roster: BL.characterCatalog.current.roster,
-        hair: c?.look.hair, contributor: BL.contributors.roster.some(row=>row.name==="CatalogPreview"), model: !!BL.models.caveman(traits).root,
-        scene: __ooga.scene, csp: document.querySelector('[http-equiv="Content-Security-Policy"]').content,
-        disabled: new URLSearchParams(location.search).has("nosim") || new URLSearchParams(location.search).get("net")==="0" }; })()`);
-    record("character catalog page: accepted data builds its contributor and real WebGL model under strict same-origin script policy", view.status === "ready" && view.revision === active.digest && /^[a-f0-9]{64}$/.test(view.roster)
-      && view.hair === "#22cc88" && view.contributor && view.model && view.scene === "lab" && !view.disabled
-      && view.csp.includes("script-src 'self'") && !/unsafe-inline|unsafe-eval/.test(view.csp), JSON.stringify(view));
-    mkdirSync(shots, { recursive: true });
-    await b.evaluate(`(() => { const card=document.createElement("div"), canvas=document.createElement("canvas"),title=document.createElement("div");
-      card.style.cssText="position:fixed;z-index:99999;right:20px;top:80px;padding:20px;background:#161b20;border:1px solid #ffd257;color:#ffd257;font:18px system-ui;text-align:center";
-      title.textContent="CatalogPreview · published data fixture"; card.append(title,canvas);document.body.append(card);
-      BL.hud.renderFaceIcon(canvas,BL.models.caveman(BL.contributors.traitsFor("CatalogPreview")),null,240); })()`);
-    await b.screenshot(join(shots, "catalog-preview.png"));
-    const atlas = () => b.evaluate(`(() => { const names=BL.characters.all().map(c=>c.handle).sort((a,b)=>a.toLowerCase()<b.toLowerCase()?-1:1).concat("ooga chat");
-      const sheet=document.createElement("canvas");sheet.width=640;sheet.height=Math.ceil(names.length/8)*80;const g=sheet.getContext("2d");
-      names.forEach((name,i)=>{const c=document.createElement("canvas");BL.hud.renderFaceIcon(c,BL.models.caveman(BL.contributors.traitsFor(name)),null,80);g.drawImage(c,i%8*80,Math.floor(i/8)*80);});
-      return sheet.toDataURL("image/png"); })()`);
-    const firstPortraitPng = Buffer.from((await atlas()).split(",")[1], "base64");
-    const first = active.digest; active = snapshot("#aa3355"); generation++;
-    await b.evaluate("BL.characterCatalog.start(()=>{})");
-    record("character catalog page: a running page pins its appearance when the endpoint advances", catalogReads === 1 && await b.evaluate(`BL.characterCatalog.current.revision===${JSON.stringify(first)}&&BL.characters.get('CatalogPreview').look.hair==='#22cc88'`));
-    await b.open(address); deadline = Date.now() + 30000;
-    while (!await b.evaluate(`window.BL?.characterCatalog?.current.revision===${JSON.stringify(active.digest)}`).catch(() => false)) {
-      if (Date.now() > deadline) throw new Error("Refreshed catalog page did not adopt the next revision");
-      await b.sleep(40);
-    }
-    await untilReady(b, 30000);
-    record("character catalog page: refreshing adopts the new appearance with the same NPC roster signature", catalogReads === 2 && await b.evaluate(`BL.characters.get('CatalogPreview').look.hair==='#aa3355'&&BL.characterCatalog.current.roster===${JSON.stringify(view.roster)}`));
-    // The exact accepted models produce the image served to Chat. Its new contributor cannot appear in Chat's
-    // bundled atlas, so a successfully loaded face here crosses both the public JSON and immutable image routes.
-    const image = await atlas();
-    portraitPng = Buffer.from(image.split(",")[1], "base64");
-    portraits = createPortraitManifest(active.catalog, active.digest, createHash("sha256").update(portraitPng).digest("hex"));
-    record("character catalog page: both real hosted boots have clean consoles", b.logs.length === 0, b.logs.join("\n"));
-    b.close(); servingChat = true; b = await launch({ w: 1000, h: 760 });
-    await b.send("Page.addScriptToEvaluateOnNewDocument", { source: `window.BL={};window.__portraitGL=0;
-      { const get=HTMLCanvasElement.prototype.getContext;HTMLCanvasElement.prototype.getContext=function(type,...args){if(/webgl/i.test(type))__portraitGL++;return get.call(this,type,...args);}; }
-      Object.defineProperty(BL,"oogaChatFixtures",{configurable:true,set(fixtures){const create=fixtures.create;
-        fixtures.create=(...args)=>{const original=create(...args),http=BL.oogaChatHttp.create();return {...original,contributors:http.contributors,dispose(){original.dispose();http.dispose();}};};
-        Object.defineProperty(BL,"oogaChatFixtures",{value:fixtures,writable:true,configurable:true});}});` });
-    await b.open(`${origin}/fixture.html?state=signed-out`); deadline = Date.now() + 15000;
-    while (!await b.evaluate("!!document.querySelector('.oc-menu-button') && document.querySelector('#ooga-chat').dataset.mode !== 'loading'").catch(() => false)) {
-      if (Date.now() > deadline) throw new Error("Catalog Chat fixture did not start: " + b.logs.join(" | ")); await b.sleep(40);
-    }
-    // A face asked for reads the public catalog (as the bar's face and a chat's walkers ask for theirs).
-    while (!await b.evaluate(`!!BL.oogaChatPortraits.canvas('CatalogPreview') && BL.oogaChatPortraits.revision===${JSON.stringify(active.digest)}`).catch(() => false)) {
-      if (Date.now() > deadline) throw new Error("Catalog Chat portrait did not load"); await b.sleep(40);
-    }
-    const chat = await b.evaluate("({revision:BL.oogaChatPortraits.revision,gl:__portraitGL,face:!!BL.oogaChatPortraits.canvas('CatalogPreview'),width:BL.oogaChatPortraits.canvas('CatalogPreview').width})");
-    record("character catalog Chat: the real public adapter paints a newly published face from its same-origin immutable atlas without a 3D engine",
-      chat.revision === active.digest && chat.gl === 0 && chat.face && chat.width === 80
-      && portraitReads.includes(`/api/chat/public/portraits/${active.digest}/${portraits.image}.png`) && b.logs.length === 0, JSON.stringify({ chat, portraitReads, logs: b.logs }));
-    const faceBefore = await b.evaluate("BL.oogaChatPortraits.canvas('CatalogPreview').toDataURL()");
-    active = snapshot("#22cc88"); generation++; portraitPng = firstPortraitPng;
-    portraits = createPortraitManifest(active.catalog, active.digest, createHash("sha256").update(portraitPng).digest("hex"));
-    await b.evaluate("BL.oogaChatHttp.create().contributors().then(()=>true)"); deadline = Date.now() + 10000;
-    while (!await b.evaluate(`(() => { const face=BL.oogaChatPortraits.canvas('CatalogPreview');
-      return BL.oogaChatPortraits.revision===${JSON.stringify(active.digest)}&&!!face&&face.toDataURL()!==${JSON.stringify(faceBefore)}; })()`)) {
-      if (Date.now() > deadline) throw new Error("Updated Chat portrait did not load"); await b.sleep(40);
-    }
-    const faceAfter = await b.evaluate("BL.oogaChatPortraits.canvas('CatalogPreview').toDataURL()");
-    record("character catalog Chat: a cached face crop is replaced after a later activation", faceAfter !== faceBefore
-      && portraitReads.includes(`/api/chat/public/portraits/${active.digest}/${portraits.image}.png`) && b.logs.length === 0, JSON.stringify({ portraitReads, logs: b.logs }));
-    await b.screenshot(join(shots, "catalog-chat.png"));
-  } finally {
-    for (const reply of pending) reply.end();
-    if (b) b.close(); await dispose();
-    await new Promise((done) => server.close(done)); rmSync(temporary, { recursive: true, force: true });
   }
 };
 
@@ -72514,7 +72381,6 @@ if (ARGS.includes("cloud-hopper-arcade")) {
 }
 if (ARGS.includes("cloud-hopper-record")) { await highscoreClientChecks(); await cloudHopperRecordChecks(); }
 if (ARGS.includes("ooga-chat-app")) { await oogaChatAppChecks(); await dispose(); }
-if (ARGS.includes("character-catalog-app")) { await characterCatalogAppChecks(); await dispose(); }
 if (ARGS.includes("equipment-app")) { await equipmentAppChecks(); await dispose(); }
 // The shim installs browser globals in this process, so it runs after the browser lanes finish with Chrome.
 if ((UNIT || ARGS.includes("cloud-hopper-controller")) && !unitRan) { const t0 = Date.now(); await unitChecks(); phases.unit = Date.now() - t0; }

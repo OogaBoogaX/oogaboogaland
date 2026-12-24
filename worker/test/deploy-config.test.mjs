@@ -42,8 +42,27 @@ test("no job with a deploy secret or the App's key builds the site or runs tests
       if (job.includes("CLOUDFLARE_API_TOKEN")) deploys++;
     }
   }
-  assert.equal(builds, 5);
-  assert.equal(deploys, 5, "both Workers on staging and production, and the catalog release");
+  assert.equal(builds, 4);
+  assert.equal(deploys, 4, "both Workers on staging and production");
+});
+
+test("rule: island deployments serialize equipment retention, migrations and the Worker release", () => {
+  for (const env of ["staging", "production"]) {
+    const workflow = readFileSync(new URL(`../../.github/workflows/cloudflare-${env}.yml`, import.meta.url), "utf8");
+    assert.ok(workflow.includes(`group: cloudflare-${env}`));
+    const [prepare, deploy] = workflow.split("\n  deploy:\n");
+    assert.equal(prepare.split("if: github.ref == 'refs/heads/rock'").length - 1, env === "production" ? 2 : 0);
+    assert.match(deploy, /needs: \[build, check\]/);
+    const config = `--config wrangler.${env}.jsonc`;
+    let index = -1;
+    for (const step of [`equipment-retention.mjs preflight ${env} .`, `d1 migrations apply DB --remote ${config}`,
+      "if: steps.equipment.outputs.enabled == 'true'", `d1 execute DB --remote ${config}`, "SELECT DISTINCT item, version FROM player_equipment",
+      `equipment-retention.mjs saved ${env} .`, "EQUIPMENT_RETENTION_RESULT: ${{ steps.equipment_versions.outputs.command-output }}",
+      `command: deploy ${config}`]) {
+      index = deploy.indexOf(step, index + 1);
+      assert.ok(index >= 0, `${env} missing or out of order: ${step}`);
+    }
+  }
 });
 
 test("a deploy takes the built files and data, and no code", () => {

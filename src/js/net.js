@@ -326,7 +326,7 @@
   const offline = new URLSearchParams(location.search);
   const state = { roomLocks: false, dance: false, lockedRooms: new Uint8Array(10), roomPin: "", roomPinRoom: -1, backend: false, games: [], me: null, donations: false, tess: false, voiceTurn: false, tessShared: false, tessGuide: null, highscores: false, highscoreSnapshots: false, reviews: false, logoutEpoch: 0, started: false,
     resolved: offline.has("nosim") || offline.get("net") === "0" || location.protocol !== "http:" && location.protocol !== "https:",
-    room: "off", pauseReason: "", selfId: 0, online: 0, released: null, loopEpoch: 0, zone: "outside", body: null, bodyKind: null, bodyName: null, hostId: 0, followers: 0, crewFollowers: 0, hostEpoch: 0, props: false, npcVersion: 0, catalogRequired: false, catalogMatch: false, catalog: null, doorway: false, pokerVoice: null, rail: new Set(), tableVoices: new Set(), tableOf: new Map(), tableListeners: 0,
+    room: "off", pauseReason: "", selfId: 0, online: 0, released: null, loopEpoch: 0, zone: "outside", body: null, bodyKind: null, bodyName: null, hostId: 0, followers: 0, crewFollowers: 0, hostEpoch: 0, props: false, npcVersion: 0, doorway: false, pokerVoice: null, rail: new Set(), tableVoices: new Set(), tableOf: new Map(), tableListeners: 0,
     self: { x: NaN, y: NaN, z: NaN, zone: "" }, chatUnicode: false, privateChat: false, chalk: null, blendTo: null, blendT: 0, reactions: false, customHand: false, hand: false, handTone: 0, handEmoji: "",
     voiceLinks: false, linkWants: new Set(), linkIncoming: new Set(), linked: new Set(), linkApp: Object.freeze([]), outdoorVoice: false, duel: false, placed: 0, audience: false, chats: false, call: false, clouds: NO_CLOUDS, chatMembers: new Map(), chatOnline: 0, chatPeople: Object.freeze([]),
     siteRoster: null, changingZone: false,
@@ -334,14 +334,6 @@
     // else, as the room's welcome and its `voice-elsewhere` say; `voiceMoved` counts the times Ooga Chat took this
     // page's voice on the visitor's word there (`voice-moved`, which leaves voice here).
     voiceElsewhere: false, voiceMoved: 0 };
-  // A page pins its cast for life. A missing/incompatible authority holds shared NPCs
-  // across reconnects; only an actual sign-out restores the ordinary solo simulation.
-  Object.defineProperty(state, "npcHold", { enumerable: true, get() {
-    const local = BL.characterCatalog?.current;
-    const required = state.catalogRequired || local && local.status !== "embedded";
-    return !!required && (!!state.me || !state.resolved || state.room === "live")
-      && (state.room !== "live" || !state.catalogMatch || !state.hostId);
-  } });
   if (cloudSeed) state.clouds = cloudSeed;
   const REACT_FEATURE = "react-v1", LINK_FEATURE = "vlink-v1", LINK_MAX = 64, OUTDOOR_FEATURE = "outdoor-voice-v1", CALL_FEATURE = "call-v1";
   let travelling = false;
@@ -611,8 +603,7 @@
     const on = inHub && !document.hidden;
     if (on === hubSent || !ws || ws.readyState !== WebSocket.OPEN) return;
     hubSent = on;
-    const roster = BL.characterCatalog?.current?.roster;
-    send(on ? JSON.stringify({ t: "hub", on: true, props: true, ...(hubCrew ? { crew: true } : {}), ...(typeof roster === "string" ? { roster } : {}) }) : '{"t":"hub","on":false}');
+    send(on ? JSON.stringify({ t: "hub", on: true, props: true, ...(hubCrew ? { crew: true } : {}) }) : '{"t":"hub","on":false}');
   };
   // Whether this tab is visible, so the room hands Block Frenzy's hosting only to a page that runs frames (block.js).
   const sendVisible = () => {
@@ -720,16 +711,6 @@
     && (m.dir === "in" || m.dir === "out") && Number.isFinite(m.at) && Number.isFinite(m.exp)
     ? { t: "transit", cycle: m.cycle, actor: m.actor, door: m.door, dir: m.dir, at: m.at, exp: m.exp } : null;
 
-  const readCatalog = (catalog, required) => {
-    const previous = state.catalog?.roster;
-    state.catalogRequired = required;
-    state.catalog = catalog && typeof catalog.roster === "string" && /^[a-f0-9]{64}$/.test(catalog.roster) ? catalog : null;
-    const local = BL.characterCatalog?.current;
-    state.catalogMatch = !required && (!local || local.status === "embedded")
-      || required && !!state.catalog && local?.status === "ready" && local.roster === state.catalog.roster;
-    if (previous !== state.catalog?.roster || !state.catalogMatch) { npcFrame = null; state.npcVersion++; }
-  };
-
   const hearVoice = (msg) => {
     state.rail.clear();
     state.tableVoices.clear(); state.tableOf.clear();
@@ -763,7 +744,6 @@
       const magic = e.data.byteLength >= 4 ? new DataView(e.data).getUint32(0, true) : 0;
       if (magic === 0x315a4642) { for (const fn of bfFrameSubscribers) fn(e.data); return; }
       if (magic === PROP_MAGIC) { for (const fn of propSubscribers) fn(e.data, null); return; }
-      if (state.npcHold) return;
       npcFrame = e.data;
       state.npcVersion++;
       return;
@@ -908,7 +888,6 @@
       if (changed) moved();
     } else if (msg.t === "welcome") {
       BL.bedroomPower?.connect(msg.lighting ? send : null);
-      readCatalog(msg.catalog, Array.isArray(msg.features) && msg.features.includes("character-catalog-v1"));
       retry = 0;
       inspectOn = Array.isArray(msg.features) && msg.features.includes("inspect-v1");
       if (inspectOn && ended) send(JSON.stringify({ t: "back", why: ended.why, code: ended.code, clean: ended.clean, down: Math.min(86400000, Math.max(0, Math.round(Date.now() - ended.at))) }));
@@ -1099,9 +1078,6 @@
         rec.blendTo = typeof msg.to === "string" && Number.isInteger(msg.k) && msg.k > 0 ? msg.to : null;
         rec.blendK = rec.blendTo ? Math.min(BLEND.STEPS, msg.k) : 0;
       }
-    } else if (msg.t === "catalog") {
-      readCatalog(msg.catalog, true);
-      emit();
     } else if (msg.t === "host") {
       if (msg.id !== state.hostId) { npcFrame = null; state.npcVersion++; }
       state.hostId = Number.isSafeInteger(msg.id) ? msg.id : 0;
@@ -1733,7 +1709,7 @@
 
   // The host's frame of Oogas, sent as bytes (a typed array view is sent as just its own bytes).
   const sendNpc = (view) => {
-    if (ws && ws.readyState === WebSocket.OPEN && !state.npcHold && state.hostId === state.selfId) ws.send(view);
+    if (ws && ws.readyState === WebSocket.OPEN && state.hostId === state.selfId) ws.send(view);
   };
 
   // The host's frame of loose props, where the room relays them, and a follower's own round, blow or poke for the

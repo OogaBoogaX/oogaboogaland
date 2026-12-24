@@ -3,7 +3,7 @@
 // session; nothing a client sends can change its identity. Ported from the OBL-Audio prototype:
 // hibernatable sockets with attachments, a snapshot at most 15 times a second while anything moves, an
 // alarm sweeping silent sockets once a minute, and one socket per player, where a newer one kicks the older with `replaced`.
-// Every claim on an Ooga or gorilla passes `claimRefusal` against this Room's accepted character catalog.
+// Every claim on an Ooga or gorilla passes `claimRefusal` against this Room's embedded cast.
 // Voice: the room alone talks to the Realtime SFU (the secret stays here), decides who hears whom
 // (`voicePeers`: both driving a body in the same place) and re-checks it on every pull, so a page never
 // learns another player's session and cannot pull a voice it may not hear.
@@ -44,7 +44,7 @@ import {
   PM_FEATURE, PM_HZ, PM_BURST, PM_INVITE_HZ, PM_INVITE_BURST, PM_CONTROL_HZ, PM_CONTROL_BURST, PM_INVITES, PM_BLOCKS, PM_ACCOUNT_KEEP,
   callFeatures, callOn, LINK_FEATURE, LINK_HZ, LINK_BURST, LINK_WANTS, LINK_ACCOUNTS, voiceLinked, restoreLinks, storedLinks, linkView, inVoice,
   chatLog, flooding, floodList, IDLE_MS, castIndex, bodyName, ownedBody, electHost, npcFollowers, claimRefusal, fromRail, toRail, tableListeners, parseClientMessage, playerFromHeaders, spawnPoint, takeToken, voicePeers,
-  broadcastWire, BLEND, BLEND_HZ, seenTogether, poseTier, TIERED_GROUPS, POSE_FULL, POSE_REDUCED, POSE_HELD, POSE_EVERY, inspectReporter, INSPECT_FEATURE, worldReporter, audienceRoom, commonsRoom, chatMembersRoom, roomCatalog, equipmentRoom, roomFeeds, sessionGone, cleanupPass,
+  broadcastWire, BLEND, BLEND_HZ, seenTogether, poseTier, TIERED_GROUPS, POSE_FULL, POSE_REDUCED, POSE_HELD, POSE_EVERY, inspectReporter, INSPECT_FEATURE, worldReporter, audienceRoom, commonsRoom, chatMembersRoom, equipmentRoom, roomFeeds, sessionGone, cleanupPass,
   roomRoster, ROSTER_FEATURE,
 } from "./protocol.js";
 import { randomToken, sha256Hex } from "./crypto.js";
@@ -105,7 +105,7 @@ export class Room extends DurableObject {
     this.aquarium = ctx?.id?.name === "emberden-aquarium";
     this.suiteViews=[];this.rollers=rollers.fresh();
     if (this.aquarium) this.galleryTrips = [null, null];
-    this.catalog = roomCatalog.create(env, CAST_ROWS, castIndex, () => Date.now());
+    this.cast = castIndex(new.target.initialCast(ctx));
     this.inspect = inspectReporter(ctx, env, "Room", () => ctx.id.name, (detail) => this.inspectState(detail));
     // The World Map's live layer (world-report.js): who stands where, told to WorldWatch as it changes.
     this.world = worldReporter(ctx, env, () => this.worldView());
@@ -147,9 +147,6 @@ export class Room extends DurableObject {
     this.lastNpc = null;
     this.crewFollowers = 0;
     this.floods = floodList();
-    this.catalogRevision = null;
-    this.catalogGeneration = 0;
-    this.catalogRoster = null;
     this.joins = new Map();
     this.chat = chatLog();
     this.chatId = 0;
@@ -180,15 +177,6 @@ export class Room extends DurableObject {
     // stored value would then fail every wake and every connect after it.
     ctx.blockConcurrencyWhile(async () => {
       if (ctx.id?.name === "island" && await ctx.storage.get("away") !== undefined) await ctx.storage.delete("away");
-      if (this.catalog.enabled) {
-        await this.restoring(roomCatalog.key, (saved) => this.catalog.restore(saved));
-        await this.restoring(null, () => this.catalog.refresh(ctx.storage));
-        // A catalog outage is not a revocation. Never compare restored players
-        // to an embedded cast that predates their accepted characters.
-        this.catalogChanged();
-        const cast = this.catalog.current();
-        if (cast) for (const p of this.players.values()) if (!ownedBody(cast, p.login, p.contributor, p.id)) this.evict(p, "revoked");
-      }
       await this.restoring("hockeyLimitsV1", (saved) => {
         if (saved !== undefined && !hockey.validLimits(saved)) throw new InvalidStoredValue("hockey limits are not their shape");
         return hockey.loadLimits(this, saved);
@@ -326,7 +314,7 @@ export class Room extends DurableObject {
     outlook.restore(this, Date.now());
     // Old guest sockets can survive a deployment in hibernated attachments.
     // Use the ordinary departure path so peers drop their presence and voice.
-    if (!this.catalog.enabled) for (const p of this.players.values()) if (!ownedBody(this.catalog.current(), p.login, p.contributor, p.id)) this.evict(p, "revoked");
+    for (const p of this.players.values()) if (!ownedBody(this.cast, p.login, p.contributor, p.id)) this.evict(p, "revoked");
     // A conversation stands only while both ends are here and hold each other; an invite only to someone here.
     for (const p of this.players.values()) {
       const pm = p.pm && typeof p.pm === "object" ? p.pm : {};
@@ -342,6 +330,9 @@ export class Room extends DurableObject {
     this.inspect.woke(this.players.size);
     if(this.aquarium)this.scheduleSlotPull();
   }
+
+  // A synthetic Room can supply its own cast before any socket attachment is restored.
+  static initialCast() { return CAST_ROWS; }
 
   record(ws, a) {
     if (this.env?.EQUIPMENT_ENABLED === "1") a = { ...a, equipment: equipmentRoom.saved(this, a.equipment, a.login, a.id), equipmentReady: !!a.equipment };
@@ -407,7 +398,7 @@ export class Room extends DurableObject {
     return { ...use, ...(p.manualPause || p.autoPause ? { manualPause: !!p.manualPause, autoPause: !!p.autoPause } : {}),
       ...(p.returnKey ? { returnKey: p.returnKey } : {}),
       ...(p.bedroomPending ? { bedroomPending: true } : {}),
-      ...(p.outlook ? { outlook: p.outlook } : {}), ...(p.suiteEntry ? {suiteEntry:p.suiteEntry} : {}), ...(p.suite ? {suite:p.suite, suiteResumed:!!p.suiteResumed} : {}), ...(p.exhibit ? {exhibit:p.exhibit} : {}), cabinet: p.cabinet || null, cabinetBucket: p.cabinetBucket || null, hockey: p.hockey || null, hockeyBuckets: p.hockeyBuckets || null, block: p.block || null, id: p.id, login: p.login, display: p.display, contributor: p.contributor, body: p.body, connectionToken: p.connectionToken, resumeKey: p.resumeKey, studioSeat: p.studioSeat, studioRevoked: !!p.studioRevoked, x: p.x, y: p.y, z: p.z, yaw: p.yaw, g: p.g, gx: p.gx, j: p.j, f: p.f, pet: p.pet, w: p.w, sg: p.sg, v: p.v, va: p.va, r: p.r, d: p.d, voice: p.voice, muted: p.muted, call: !!p.call, hand: p.hand, handTone: p.handTone, handEmoji: p.handEmoji, hp: p.hp, ko: p.ko, sent: p.sent, zone: p.zone, pokerVoice: p.pokerVoice, pokerNear: p.pokerNear, inHub: p.inHub, props: !!p.props, crew: !!p.crew, hereAt: p.hereAt, ...(p.catalogRoster ? { catalogRoster: p.catalogRoster } : {}), visible: p.visible, joinedAt: p.joinedAt, door: p.door, passes: p.passes, roomLock: p.roomLock, pinTries: this.pinTries.get(p.id) || null, blendTo: p.blendTo, blendK: p.blendK, pm: p.pm, audienceZone: p.audienceZone || null, outdoor: p.outdoor || null, ...equipment, ...duel.saved(p) };
+      ...(p.outlook ? { outlook: p.outlook } : {}), ...(p.suiteEntry ? {suiteEntry:p.suiteEntry} : {}), ...(p.suite ? {suite:p.suite, suiteResumed:!!p.suiteResumed} : {}), ...(p.exhibit ? {exhibit:p.exhibit} : {}), cabinet: p.cabinet || null, cabinetBucket: p.cabinetBucket || null, hockey: p.hockey || null, hockeyBuckets: p.hockeyBuckets || null, block: p.block || null, id: p.id, login: p.login, display: p.display, contributor: p.contributor, body: p.body, connectionToken: p.connectionToken, resumeKey: p.resumeKey, studioSeat: p.studioSeat, studioRevoked: !!p.studioRevoked, x: p.x, y: p.y, z: p.z, yaw: p.yaw, g: p.g, gx: p.gx, j: p.j, f: p.f, pet: p.pet, w: p.w, sg: p.sg, v: p.v, va: p.va, r: p.r, d: p.d, voice: p.voice, muted: p.muted, call: !!p.call, hand: p.hand, handTone: p.handTone, handEmoji: p.handEmoji, hp: p.hp, ko: p.ko, sent: p.sent, zone: p.zone, pokerVoice: p.pokerVoice, pokerNear: p.pokerNear, inHub: p.inHub, props: !!p.props, crew: !!p.crew, hereAt: p.hereAt, visible: p.visible, joinedAt: p.joinedAt, door: p.door, passes: p.passes, roomLock: p.roomLock, pinTries: this.pinTries.get(p.id) || null, blendTo: p.blendTo, blendK: p.blendK, pm: p.pm, audienceZone: p.audienceZone || null, outdoor: p.outdoor || null, ...equipment, ...duel.saved(p) };
   }
 
   playerStatus(p) {
@@ -492,8 +483,7 @@ export class Room extends DurableObject {
 
   // Whether this Room's own cast and contributor rule give the account an Ooga (an Ooga Chat member is vouched for).
   memberOwns(login, id) {
-    const cast = this.catalog.current();
-    return !!cast && !!ownedBody(cast, login, true, id);
+    return !!ownedBody(this.cast, login, true, id);
   }
 
   broadcastZone(zone, msg) {
@@ -1221,9 +1211,7 @@ export class Room extends DurableObject {
   // Binding-only account API. Saving in the hosted Studio never opens or replaces a room socket.
   equipmentFor(id, tokenHash, command = null) { return equipmentRoom.request(this, id, tokenHash, command); }
   equipmentCharacter(login, id) {
-    const cast = this.catalog.current();
-    if (!cast) throw Object.assign(new Error("Equipment character authority unavailable"), { code: "catalog_unavailable" });
-    return ownedBody(cast, login, true, id);
+    return ownedBody(this.cast, login, true, id);
   }
   // The island owns the write. The aquarium checks the session of its own socket
   // and reads the committed revision without accepting a second command.
@@ -1270,16 +1258,12 @@ export class Room extends DurableObject {
   async fetch(request) {
     if (this.retiredChat) return new Response("Gone", { status: 410 });
     const path = new URL(request.url).pathname;
-    const cleanup = ["/voice/leave", "/voice/unpublish", "/voice/close"].includes(path);
-    if (this.catalog.enabled && !cleanup) { await this.catalog.refresh(this.ctx.storage); this.catalogChanged(); }
     if (path.startsWith("/voice/")) return this.voiceRequest(path.slice("/voice/".length), request);
-    const cast = this.catalog.current();
-    if (!cast) return new Response("Character catalog unavailable", { status: 503, headers: { "cache-control": "no-store", "retry-after": "60" } });
     // Ooga Chat's contributors, through the private bridge alone: the public `/room` never has this path.
     if (path === "/community") return commonsRoom.connect(this, request, (login, id) => this.memberOwns(login, id), Date.now());
     if (request.headers.get("upgrade") !== "websocket") return new Response("Expected WebSocket", { status: 426 });
     const who = playerFromHeaders(request.headers);
-    if (!who || !ownedBody(cast, who.login, who.contributor, who.id)) return new Response("Contributors with an Ooga only", { status: 403 });
+    if (!who || !ownedBody(this.cast, who.login, who.contributor, who.id)) return new Response("Contributors with an Ooga only", { status: 403 });
     if (this.env.EQUIPMENT_ENABLED === "1") {
       const session = request.headers.get("x-player-equipment-session");
       if (!/^[a-f0-9]{64}$/.test(session || "")) return new Response("Session required", { status: 403 });
@@ -1332,11 +1316,6 @@ export class Room extends DurableObject {
     else if (older) this.evict(older, "replaced");
     // The account's last connection's outdoor grants are taken back before this one's welcome (#667).
     await audienceRoom.settled(this, who.id);
-    const admitted = this.catalog.current();
-    if (!admitted || !ownedBody(admitted, who.login, who.contributor, who.id)) {
-      server.close(CLOSE_KICK, admitted ? "revoked" : "catalog-unavailable");
-      return new Response(null, { status: 101, webSocket: client });
-    }
     if (back && this.players.get(who.id) === older) {
       if (this.env.EQUIPMENT_ENABLED === "1") {
         try { if (!await equipmentRoom.refresh(this, older)) { server.close(CLOSE_KICK, "revoked"); return new Response(null, { status: 101, webSocket: client }); } }
@@ -1360,7 +1339,7 @@ export class Room extends DurableObject {
     if (kept) p.pm.blocked = kept.blocked.slice();
     server.serializeAttachment(this.attachment(p));
     // An owner arriving takes either body back from whoever holds it.
-    const own = ownedBody(admitted, p.login, p.contributor, p.id);
+    const own = ownedBody(this.cast, p.login, p.contributor, p.id);
     if (own) for (const o of this.players.values()) if (o.body && bodyName(o.body).toLowerCase() === own) this.release(o, "owner-here");
     this.players.set(p.id, p);
     this.sockets.set(server, p);
@@ -1397,12 +1376,11 @@ export class Room extends DurableObject {
   welcome(p, resumed) {
     p.lighting = null;
     const server = p.ws, others = [];
-    const catalog = this.catalog.metadata();
     for (const o of this.players.values()) if (o !== p) {
       others.push(pokerSuites.together(p,o)?this.view(o,broadcastWire.scope(p.zone)):
         {id:o.id,login:o.login,display:o.display,zone:pokerSuites.zoneOf(o),body:null});
     }
-    const shared = [...(this.env?.EQUIPMENT_ENABLED === "1" ? ["equipment-v1"] : []), ...(this.catalog.enabled ? ["character-catalog-v1"] : []), ...(this.inspect.on ? [INSPECT_FEATURE] : []), ...(this.env?.ROOM_FEEDS === "1" ? [roomFeeds.FEATURE] : [])];
+    const shared = [...(this.env?.EQUIPMENT_ENABLED === "1" ? ["equipment-v1"] : []), ...(this.inspect.on ? [INSPECT_FEATURE] : []), ...(this.env?.ROOM_FEEDS === "1" ? [roomFeeds.FEATURE] : [])];
     if (this.roster) shared.push(ROSTER_FEATURE);
     this.send(server, { t: "welcome", you: this.view(p), players: others, connectionToken: p.connectionToken, resume: p.resumeKey, ...(resumed ? { resumed: true } : {}), tickHz: TICK_HZ, now: Date.now(), loopEpoch: this.loopEpoch, host: this.hostId, followers: this.followers, crew: this.crewFollowers, locks: this.lockedRooms(),
       ...(interiors.enabled(this.env) && !this.aquarium ? { interiors: true } : {}),
@@ -1412,7 +1390,7 @@ export class Room extends DurableObject {
         : { features: ["broadcast-v1", PROP_FEATURE, tessQueue.FEATURE, CABINETS.FEATURE, CABINETS.OUTDOOR_FEATURE, "door", ROOM_LOCK_FEATURE, DANCE_FEATURE, CHAT_FEATURE, ...callFeatures(this.env), ...chatMembersRoom.features(this), PM_FEATURE, CHALK_FEATURE, "hockey-v4", BLOCK.FEATURE, duel.FEATURE, REACT_FEATURE, HAND_EMOJI_FEATURE, LINK_FEATURE, ...audienceRoom.features(this), ...shared] }),
       // The account speaks from Ooga Chat on another device: this page's own voice waits for the visitor's word.
       ...(this.roster ? { siteRoster: this.roster.welcome(p) } : {}),
-      ...(audienceRoom.elsewhere(this, p.id) || this.onChatStage(p.id) && !p.call ? { voiceElsewhere: true } : {}), ...(catalog ? { catalog } : {}),
+      ...(audienceRoom.elsewhere(this, p.id) || this.onChatStage(p.id) && !p.call ? { voiceElsewhere: true } : {}),
       ...chatMembersRoom.welcome(this) });
     if (this.bedrooms) {
       p.bedroomSent = null;
@@ -1500,8 +1478,6 @@ export class Room extends DurableObject {
     p.sent = null;
     p.suiteResumed = !!p.suite;
     p.outdoor = null;
-    // A resumed socket must report the roster its page actually booted before hosting again.
-    if (this.catalog.enabled) p.catalogRoster = null;
     server.serializeAttachment(this.attachment(p));
     this.sockets.set(server, p);
     if (this.inspect.on) this.inspect.event("resume", p, { away });
@@ -1598,9 +1574,7 @@ export class Room extends DurableObject {
     this.inspect.count("in");
     this.inspect.count("inBytes", typeof message === "string" ? message.length : message.byteLength);
     if (this.flooded(p, message)) { meter?.incoming("rejected", message); return; }
-    if (this.catalog.enabled && this.catalogRoster !== this.catalog.roster()) this.catalogChanged();
-    const cast = this.catalog.current();
-    if (cast && !ownedBody(cast, p.login, p.contributor, p.id)) { meter?.incoming("rejected", message); this.evict(p, "revoked"); return; }
+    if (!ownedBody(this.cast, p.login, p.contributor, p.id)) { meter?.incoming("rejected", message); this.evict(p, "revoked"); return; }
     if (typeof message !== "string") {
       meter?.incoming("binary", message);
       // Copies and the aquarium relay no NPC, prop or game frames.
@@ -1736,9 +1710,7 @@ export class Room extends DurableObject {
       const crew = msg.on && msg.crew === true, sameCrew = crew === !!p.crew;
       p.props = msg.on && msg.props === true;
       p.crew = crew;
-      const roster = msg.on ? msg.roster || null : null;
-      if (msg.on === p.inHub && sameCrew && roster === p.catalogRoster) return;
-      p.catalogRoster = roster;
+      if (msg.on === p.inHub && sameCrew) return;
       p.inHub = msg.on;
       if (!msg.on) { interiors.leave(this, p); outlook.leave(this, p); }
       tessQueue.presence(this, p);
@@ -1874,7 +1846,6 @@ export class Room extends DurableObject {
       audienceRoom.world(this);
     } else if (msg.t === "outdoor") {
       // Ooga Chat's outdoor handshake (room-audience.js): each frame in order, the grant saved on the attachment there.
-      if (msg.op === "enter" && !cast) { audienceRoom.sendOutdoor(this, p, { op: "refused", epoch: msg.epoch, reason: "unavailable" }); return; }
       return audienceRoom.outdoor(this, p, msg);
     } else if (msg.t === "audience-view" || msg.t === "audience-resync") {
       // Ooga Chat's panel (room-audience.js): its zone rides the attachment, saved there.
@@ -1914,11 +1885,10 @@ export class Room extends DurableObject {
       outlook.leave(this, p);
       this.releaseSuite(p,"leave");this.exitRollers(p,false);
       this.finishExhibit(p);
-      if (msg.name !== null && !cast) { this.send(ws, { t: "release", name: msg.name, reason: "catalog-unavailable" }); return; }
       hockey.leave(this, p.id);
       block.leave(this, p.id);
       duel.leave(this, p);
-      const refusal = claimRefusal(cast, p.login, msg.name, this.players.values(), p.contributor, p.id);
+      const refusal = claimRefusal(this.cast, p.login, msg.name, this.players.values(), p.contributor, p.id);
       if (refusal) {
         this.send(ws, { t: "release", name: msg.name, reason: refusal });
         if (p.body === null) return;
@@ -2663,22 +2633,7 @@ export class Room extends DurableObject {
   // Also after any page's `hub` flag changes: the host sends frames only while someone follows.
   // A player held over a lost socket (`hold`) neither hosts nor follows until its page is back.
   npcEligible(p) {
-    if (!p.inHub || p.held) return false;
-    return !this.catalog.enabled || !!p.catalogRoster && p.catalogRoster === this.catalog.roster();
-  }
-
-  // Called only when an accepted catalog changes or expires. Cosmetics may change the
-  // revision without changing binary NPC indices; only the roster discards cached frames.
-  catalogChanged() {
-    if (!this.catalog.enabled) return;
-    const catalog = this.catalog.metadata(), roster = catalog?.roster || null;
-    if (this.catalogRevision === (catalog?.revision || null) && this.catalogGeneration === (catalog?.generation || 0) && this.catalogRoster === roster) return;
-    if (this.catalogRoster !== roster) this.lastNpc = null;
-    this.catalogRevision = catalog?.revision || null;
-    this.catalogGeneration = catalog?.generation || 0;
-    this.catalogRoster = roster;
-    this.broadcast({ t: "catalog", catalog });
-    this.electHost();
+    return p.inHub && !p.held;
   }
 
   electHost() {
@@ -2978,9 +2933,7 @@ export class Room extends DurableObject {
     if (!p) return new Response(JSON.stringify({ error: "join the island first" }), { status: 409, headers: { "content-type": "application/json" } });
     if (p.bedroomPending && p.held || !p.connectionToken || request.headers.get("x-room-token") !== p.connectionToken) return new Response(JSON.stringify({ error: "connection replaced" }), { status: 409, headers: { "content-type": "application/json" } });
     if (op === "ice") {
-      const cast = this.catalog.current();
-      if (!cast) return new Response(JSON.stringify({ error: "character catalog unavailable" }), { status: 503, headers: { "cache-control": "no-store", "content-type": "application/json" } });
-      if (!ownedBody(cast, p.login, p.contributor, p.id)) {
+      if (!ownedBody(this.cast, p.login, p.contributor, p.id)) {
         this.evict(p, "revoked");
         return new Response(JSON.stringify({ error: "contributors with an Ooga only" }), { status: 403, headers: { "cache-control": "no-store", "content-type": "application/json" } });
       }
@@ -2989,8 +2942,7 @@ export class Room extends DurableObject {
       const data = await turnCredentials(this.env).catch(() => null);
       if (this.players.get(p.id) !== p || p.connectionToken !== request.headers.get("x-room-token"))
         return new Response(null, { status: 409, headers: { "cache-control": "no-store" } });
-      const current = this.catalog.current();
-      if (!current || !ownedBody(current, p.login, p.contributor, p.id))
+      if (!ownedBody(this.cast, p.login, p.contributor, p.id))
         return new Response(null, { status: 503, headers: { "cache-control": "no-store" } });
       return new Response(JSON.stringify(data || {}), { headers: {
         "cache-control": "no-store", "content-type": "application/json", "x-content-type-options": "nosniff",
@@ -3019,10 +2971,8 @@ export class Room extends DurableObject {
     if (!this.sfu) return json({ error: "voice is not configured" }, 503);
     const p = this.players.get(Number(request.headers.get("x-player-id")));
     if (!p || p !== expected) return json({ error: "connection replaced" }, 409);
-    const cast = this.catalog.current();
     const cleanup = ["leave", "unpublish", "close"].includes(op);
-    if (!cast && !cleanup) return json({ error: "character catalog unavailable" }, 503);
-    if (cast && !ownedBody(cast, p.login, p.contributor, p.id)) {
+    if (!ownedBody(this.cast, p.login, p.contributor, p.id)) {
       this.evict(p, "revoked");
       return json({ error: "contributors with an Ooga only" }, 403);
     }
@@ -3033,14 +2983,13 @@ export class Room extends DurableObject {
       // No body.
     }
     if (this.players.get(p.id) !== p || (p.connectionToken && request.headers.get("x-room-token") !== p.connectionToken)) return json({ error: "connection replaced" }, 409);
-    if (!["leave", "unpublish", "close"].includes(op) && !(await this.shedCleanup())) return json({ error: "media cleanup backlog; try later" }, 503);
+    if (!cleanup && !(await this.shedCleanup())) return json({ error: "media cleanup backlog; try later" }, 503);
     const was = inVoice(p);
     const voice = p.voice;
     let generation = voice.version || 0;
     const current = () => {
-      const authority = this.catalog.current();
       return this.players.get(p.id) === p && p.voice === voice && (voice.version || 0) === generation
-        && (cleanup || authority && !!ownedBody(authority, p.login, p.contributor, p.id));
+        && (cleanup || !!ownedBody(this.cast, p.login, p.contributor, p.id));
     };
     if (this.studio && this.studio.hostId && !studioHostAllowed(this.env, this.studio.hostId)) this.suspendStudio();
     const mayPublish = () => p.zone !== STUDIO_ZONE || studioCanSpeak(this.studio, p);
@@ -3759,14 +3708,12 @@ export class Room extends DurableObject {
     // expires door state and reschedules; it must not turn account reads and stale checks into a high-frequency poll.
     if (sweepDue) {
       this.inspect.meter?.sweep();
-      if (this.catalog.enabled) { await this.restoring(null, () => this.catalog.refresh(this.ctx.storage)); this.catalogChanged(); }
-      const cast = this.catalog.current();
       try { await this.refreshHighscores(); } catch { /* Pending D1 revisions survive until the next sweep. */ }
       if (this.env.EQUIPMENT_ENABLED === "1") {
         try { await equipmentRoom.refreshAll(this); } catch { /* Durable choices survive a failed read; retry at the next sweep. */ }
       }
       for (const p of [...this.players.values()]) {
-        if (cast && !ownedBody(cast, p.login, p.contributor, p.id)) { this.evict(p, "revoked"); continue; }
+        if (!ownedBody(this.cast, p.login, p.contributor, p.id)) { this.evict(p, "revoked"); continue; }
         // The existing operator D1 ban also ends active presence at the next successful sweep.
         // Retry on a later alarm if D1 is unavailable; never infer a ban from a failed read.
         if (this.env.DB) {
@@ -3782,7 +3729,7 @@ export class Room extends DurableObject {
         // Silent, or only ever pinging (protocol.js IDLE_MS). A page reconnects after either.
         if (now - this.heardAt(p) > STALE_MS || now - p.hereAt > IDLE_MS) this.evict(p, "stale");
       }
-      await commonsRoom.sweep(this, now, (login, id) => !cast || !!ownedBody(cast, login, true, id), STALE_MS);
+      await commonsRoom.sweep(this, now, (login, id) => !!ownedBody(this.cast, login, true, id), STALE_MS);
         // A chat that ended without its last word reaching here leaves every page's Online Oogas.
         if (this.players.size) await chatMembersRoom.sweep(this);
     }
@@ -3942,8 +3889,7 @@ export class Room extends DurableObject {
   // Private calls from SiteRoster. Never relay these frames to the Commons or hosted chats.
   rosterView() {
     if (!this.roster) throw new Error("Directory disabled");
-    const cast = this.catalog.current();
-    const view = this.roster.view(cast && (p => ownedBody(cast, p.login, p.contributor, p.id)));
+    const view = this.roster.view(p => ownedBody(this.cast, p.login, p.contributor, p.id));
     return { ...view, chats: !this.aquarium && this.chatRosters.size > 0 };
   }
   rosterUpdate(frame) { return this.roster?.apply(frame) ?? false; }

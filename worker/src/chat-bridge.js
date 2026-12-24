@@ -19,9 +19,8 @@ import { BRIDGE_ENVIRONMENTS, BRIDGE_VERSION, BridgeRefusal, ENVELOPE_MAX, ERROR
 export { BridgeRefusal, FEATURES, bridgeFeatures };
 import { capabilityOps } from "./chat-capability.js";
 import { contributorForEnv } from "./contributor-access.js";
-import { catalogFor } from "./character-catalog.js";
-import { handleCharacterPortrait, portraitsFor } from "./character-portraits.js";
-import { handleCharacterCatalog } from "./character-catalog-http.js";
+import CAST_ROWS from "./characters.gen.json" with { type: "json" };
+import { retiredCharacterAsset } from "./http.js";
 import { publicOps } from "./chat-public.js";
 import { displayOps } from "./chat-display.js";
 import { profileOps } from "./profiles.js";
@@ -121,7 +120,7 @@ export const chatOps = ({ contributorForEnv: lookup }) => ({
   } },
 });
 
-export const OPS = { ...BASE_OPS, ...chatOps({ contributorForEnv }), ...capabilityOps({ contributorForEnv }), ...publicOps({ catalogFor, portraitsFor }), ...revokeOps, ...readinessOps,
+export const OPS = { ...BASE_OPS, ...chatOps({ contributorForEnv }), ...capabilityOps({ contributorForEnv }), ...publicOps({ cast: CAST_ROWS }), ...revokeOps, ...readinessOps,
   ...displayOps({ contributorForEnv }), ...profileOps({ contributorForEnv }) };
 
 const SOCKET_HEADERS = ["upgrade", "connection", "sec-websocket-key", "sec-websocket-version", "sec-websocket-extensions"];
@@ -152,15 +151,9 @@ export const commonsFetch = async (env, request) => {
 
 export const bridgeFetch = async (env, request) => {
   const url = new URL(request.url);
-  if (url.pathname.startsWith("/portraits/")) {
+  if (url.pathname === "/catalog" || url.pathname.startsWith("/portraits/")) {
     if (request.headers.get("x-ooga-chat-environment") !== env.ENVIRONMENT) return new Response("Forbidden", { status: 403 });
-    return handleCharacterPortrait(request, env, "/api/characters" + url.pathname);
-  }
-  // The published character catalog, public as the island serves it, for Ooga Chat's 3D view to dress the cast as the
-  // island does (docs/ooga-chat-hosts.md, "The 3D view").
-  if (url.pathname === "/catalog") {
-    if (request.headers.get("x-ooga-chat-environment") !== env.ENVIRONMENT) return new Response("Forbidden", { status: 403 });
-    return handleCharacterCatalog(new Request(`https://island.invalid/api/characters/catalog${url.search}`, { method: request.method }), env);
+    return retiredCharacterAsset(request);
   }
   const media = url.pathname.startsWith("/media/") ? url.pathname.slice(7) : null;
   if (url.pathname === "/commons") return commonsFetch(env, request);

@@ -36,7 +36,6 @@ import { writeTerrainStart, writeTerrainWorker } from "./distribution-terrain.mj
 import { writeMicFilter } from "./distribution-mic.mjs";
 import { bakeKeepGeometry, writeKeepGeometry } from "./distribution-keep.mjs";
 import { writeHiddenClock } from "./distribution-clock.mjs";
-import { catalogPageAttributes } from "./character-catalog-build.mjs";
 import { pack } from "./distribution-minify.mjs";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
@@ -81,7 +80,7 @@ shell = stageIcons(shell, out);
 if (process.argv.includes("--worker-page")) {
   const tag = '<html lang="en">';
   if (!shell.includes(tag)) throw new Error("oogaboogaland.html: expected <html lang=\"en\">");
-  shell = shell.replace(tag, `<html lang="en" data-worker-page="1"${catalogPageAttributes(process.env)}>`);
+  shell = shell.replace(tag, `<html lang="en" data-worker-page="1">`);
 }
 // Default site and preview builds share assets across routes just like the Worker.
 // Keep explicit combinations available for tools that exercise individual transforms.

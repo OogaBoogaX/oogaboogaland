@@ -21,9 +21,8 @@ test("rule: workflow actions are immutable and checkout credentials and package 
   }
 });
 
-test("rule: catalog renderers and equipment authors run without publication credentials", () => {
-  for (const [name, job] of [["character-catalog.yml", "render"], ["cloudflare-catalog-release.yml", "render"],
-    ["equipment-pieces.yml", "author"], ["site-artifact.yml", "unit"]]) {
+test("rule: unit checks and equipment authors run without publication credentials", () => {
+  for (const [name, job] of [["equipment-pieces.yml", "author"], ["site-artifact.yml", "unit"]]) {
     const body = workflow(name).replace(/^ *#.*$/gm, "").split("\n  " + job + ":\n")[1].split(/^  [\w-]+:\s*$/m)[0];
     assert.match(body, /contents: read/);
     assert.doesNotMatch(body, /: write|secrets\.|create-github-app-token|actions\/cache/);

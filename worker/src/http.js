@@ -9,6 +9,13 @@ const BASE_HEADERS = { "cache-control": "no-store", "x-content-type-options": "n
 export const json = (data, status = 200, headers = {}) =>
   new Response(JSON.stringify(data), { status, headers: { ...BASE_HEADERS, "content-type": "application/json; charset=utf-8", ...headers } });
 
+// Old island pages and Chat edges use the disabled response to keep their bundled cast.
+export const retiredCharacterAsset = (request) => {
+  const headers = { ...BASE_HEADERS, "cross-origin-resource-policy": "same-origin", "content-type": "application/json; charset=utf-8" };
+  if (request.method !== "GET" && request.method !== "HEAD") return json({ error: "method_not_allowed" }, 405, { ...headers, allow: "GET, HEAD" });
+  return new Response(request.method === "HEAD" ? null : '{"error":"catalog_disabled"}', { status: 404, headers });
+};
+
 export const text = (body, status, headers = {}) =>
   new Response(body, { status, headers: { ...BASE_HEADERS, "content-type": "text/plain; charset=utf-8", ...headers } });
 
@@ -70,7 +77,7 @@ const findSession = async (request, env, removal, strict = false) => {
     if (!found) return null;
     if (removal) return { ...found, token };
     const { character, fresh } = await accountDecision(env, found.player);
-    if (!character && !fresh) throw Object.assign(new Error("Character catalog is unavailable"), { code: "character_unavailable" });
+    if (!character && !fresh) throw Object.assign(new Error("Contributor lookup is unavailable"), { code: "character_unavailable" });
     return character ? { ...found, token, character } : null;
   } catch (err) {
     if (err.code !== "character_unavailable") console.error("session lookup failed", err);
@@ -87,7 +94,7 @@ export const getSessionFromRequest = (request, env, strict = false) => findSessi
 // This authenticates ownership only; use exclusively for those removal operations.
 export const getSessionForRemoval = (request, env, strict = false) => findSession(request, env, true, strict);
 
-// A temporary catalog outage must not tell a reconnecting client that its account was signed out.
+// A temporary contributor feed outage must not tell a reconnecting client that its account was signed out.
 export const serviceSession = async (request, env) => {
   try { return await getSessionFromRequest(request, env, true); }
   catch (error) {

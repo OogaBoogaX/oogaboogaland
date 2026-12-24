@@ -1,4 +1,4 @@
-// Saved account equipment, independent of the page's pinned character catalog. Geometry is immutable; a creator's
+// Saved account equipment, independent of the built-in cast. Geometry is immutable; a creator's
 // new version is an offer, never a silent change to a wearer. Room messages carry appearance, never ownership.
 // Beside the hat, a record carries its wardrobe (equipment-wardrobe.js): a choice for each other slot, whose pieces
 // arrive in their own same-origin chunk (`wardrobe`, deferred.js) the first time a body on this page wears one.

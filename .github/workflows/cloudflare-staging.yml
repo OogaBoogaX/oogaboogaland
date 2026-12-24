@@ -5,19 +5,6 @@ name: Deploy OBL staging
 # bridge between them changed.
 on:
   workflow_dispatch:
-    inputs:
-      catalog_preview:
-        description: Deploy this approved staging revision through the character catalog handoff
-        type: boolean
-        default: false
-      catalog_resume_sha:
-        description: Exact held release SHA to resume after a failed catalog-aware deployment (otherwise leave empty)
-        type: string
-        required: false
-      catalog_replace_held_sha:
-        description: Exact unpublished failed target to replace with this revision while keeping its publication fence
-        type: string
-        required: false
 
 permissions:
   contents: read
@@ -28,20 +15,8 @@ concurrency:
   queue: max
 
 jobs:
-  catalog:
-    if: >-
-      (vars.CHARACTER_CATALOG_STAGING_RUNTIME_ENABLED == 'true' || inputs.catalog_preview || inputs.catalog_resume_sha != '' || inputs.catalog_replace_held_sha != '')
-    uses: ./.github/workflows/cloudflare-catalog-release.yml
-    with:
-      environment: staging
-      target_sha: ${{ inputs.catalog_resume_sha || github.sha }}
-      resume: ${{ inputs.catalog_resume_sha != '' }}
-      replace_held_target: ${{ inputs.catalog_replace_held_sha }}
-    secrets: inherit
   # Holds no secret. All it runs is protected (docs/review-check.md), since the deploy takes the files it builds.
   build:
-    if: >-
-      vars.CHARACTER_CATALOG_STAGING_RUNTIME_ENABLED != 'true' && !inputs.catalog_preview && inputs.catalog_resume_sha == '' && inputs.catalog_replace_held_sha == ''
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -72,8 +47,6 @@ jobs:
 
   # The tests run whatever a PR put in them, so nothing this job leaves behind reaches the deploy.
   check:
-    if: >-
-      vars.CHARACTER_CATALOG_STAGING_RUNTIME_ENABLED != 'true' && !inputs.catalog_preview && inputs.catalog_resume_sha == '' && inputs.catalog_replace_held_sha == ''
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -117,6 +90,9 @@ jobs:
         run: node scripts/equipment-hats.mjs && node scripts/equipment-wardrobe.mjs
       - name: Install Worker dependencies
         run: npm ci --prefix worker --omit=dev
+      - name: Preserve published hat versions and wardrobe pieces
+        id: equipment
+        run: node scripts/equipment-retention.mjs preflight staging .
       - name: Apply D1 migrations
         uses: cloudflare/wrangler-action@953926a2e2182532811c01a25e53647d93bf07c0 # v4.1.3
         with:
@@ -124,6 +100,20 @@ jobs:
           accountId: 1e5c1e8f7c343bf6cabced151b1ae2c6
           wranglerVersion: '4.153.0'
           command: d1 migrations apply DB --remote --config wrangler.staging.jsonc
+      - name: Read distinct saved hat versions without account identities
+        id: equipment_versions
+        if: steps.equipment.outputs.enabled == 'true'
+        uses: cloudflare/wrangler-action@953926a2e2182532811c01a25e53647d93bf07c0 # v4.1.3
+        with:
+          apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          accountId: 1e5c1e8f7c343bf6cabced151b1ae2c6
+          wranglerVersion: '4.153.0'
+          command: >-
+            d1 execute DB --remote --config wrangler.staging.jsonc --json --command "SELECT DISTINCT item, version FROM player_equipment WHERE item IS NOT NULL AND item <> 'none' ORDER BY item, version LIMIT 257"
+      - name: Refuse a target that loses a saved immutable hat version
+        run: node scripts/equipment-retention.mjs saved staging .
+        env:
+          EQUIPMENT_RETENTION_RESULT: ${{ steps.equipment_versions.outputs.command-output }}
       - name: Deploy staging Worker
         uses: cloudflare/wrangler-action@953926a2e2182532811c01a25e53647d93bf07c0 # v4.1.3
         with:

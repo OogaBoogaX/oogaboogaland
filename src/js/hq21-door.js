@@ -4,6 +4,11 @@
 (() => {
   "use strict";
   const BL = window.BL, M = BL.models;
+  // Scale the ordinary pendant from the timber surface. The stone still spans the full panel.
+  const pendantScale=.45, timberDepth=.085+.043;
+  const customMount={x:0,y:1.85,z:-.085,radius:.43,halfDepth:.19,relief:.17};
+  const timberMount={...customMount,radius:customMount.radius*pendantScale,
+    halfDepth:timberDepth+(customMount.halfDepth-timberDepth)*pendantScale,relief:customMount.relief*pendantScale};
   const doorFace = flame => {
     const parts = [], iron = "#34302d", brass = "#e1a654", bronze = "#91532a", jade = "#4ce492";
     const board = (x,y,z,w,h,d,color,emissive=.18,bevel=.01) =>
@@ -55,8 +60,8 @@
           offset:{x:(first+i-left-right)*unit/2,y:cy+((top+bottom-1)/2-j)*unit,z:.259}}));
       }
     }
-    // Keep the surround at 1.24 m and size the flame independently.
-    const frameScale=1.24/(2*.854), flameScale=.75*frameScale;
+    // HQ 21 keeps its full surround and flame.
+    const frameScale=1.24/(2*.854)*(flame?1:pendantScale), flameScale=.75*frameScale;
     for (let i=sealStart;i<parts.length;i++) {
       const v=parts[i].verts, scale=i<flameStart ? frameScale : flameScale;
       for (let j=0;j<v.length;j+=3) {
@@ -89,7 +94,7 @@
     solids.add(block);
     let progress=0,blocked=true;
     return {
-      z, panel,
+      z, panel, stoneMount:custom?customMount:timberMount,
       move(dt,open,deny=false) {
         const next=BL.math.clamp(progress+dt*(open?2.7:-1.9),0,1);
         if (progress===next) {block.visible=deny || blocked;return;}

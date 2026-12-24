@@ -30,7 +30,7 @@ const PROTECTED = [
   /^src\/js\/native-icons\.js$/, // run by scripts/ooga-chat.mjs
 ];
 // Generated data, with no code in it.
-const GENERATED = [/^\.github\/character-bundles\/[^/]+\.json$/, /^worker\/src\/[^/]+\.gen\.json$/];
+const GENERATED = [/^worker\/src\/[^/]+\.gen\.json$/];
 const ROUTES = "worker/src/rescue-routes.js";
 const ROUTE_DATA = /^(export const RESCUE_ROUTE_(SOURCE|REVISION) = '[0-9a-f]{64}';|export const RESCUE_ROUTE_LIMITED = Object\.freeze\(\[[\d,]*\]\);|[\s[\]\d,-]*)$/;
 

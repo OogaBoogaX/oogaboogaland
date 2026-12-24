@@ -94,7 +94,7 @@ export const equipmentRoom = {
       if (value.revision === 0 && value.selection === null && value.declined === null && (value.size === undefined || value.size === 100) && !value.wardrobe) return equipmentRecord(null);
       const record = equipmentRecord({ item: value.selection?.item ?? null, version: value.selection?.version ?? null,
         size: value.size, revision: value.revision, pet_trip: value.trip, declined: value.declined, wardrobe: value.wardrobe ? JSON.stringify(value.wardrobe) : null });
-      // Every enclosing fit is safe at full size, even before a hibernated room has a cast index.
+      // Every enclosing fit is safe at full size.
       if (fitsEveryHead(record.selection, record.size)) return record;
       // Never expose an unsafe legacy attachment if its authoritative D1 refresh fails.
       return equipmentFitSize(room.equipmentCharacter(login, id), record.selection, record.size) === record.size ? record : null;
@@ -109,7 +109,6 @@ export const equipmentRoom = {
     return queue(room, async () => {
       let answer;
       try {
-        if (room.catalog?.enabled) { await room.catalog.refresh(room.ctx.storage); room.catalogChanged(); }
         const characterFor = (login, id) => room.equipmentCharacter(login, id);
         if (command) answer = await writeEquipment(room.env.DB, id, tokenHash, command, characterFor);
         else { const equipment = await readEquipment(room.env.DB, id, tokenHash, characterFor); answer = equipment ? { status: 200, equipment } : { status: 401, error: "unauthenticated" }; }
@@ -158,11 +157,9 @@ export const equipmentRoom = {
   },
   async refreshAll(room, notify = false) {
     if (!equipmentEnabled(room.env)) return;
-    if (room.catalog?.current() === null) return;
     await refreshHomes(room);
     for (const p of [...room.players.values()]) {
-      try { await equipmentRoom.refresh(room, p); }
-      catch (error) { if (error.code === "catalog_unavailable") return; throw error; }
+      await equipmentRoom.refresh(room, p);
       if (notify && room.players.get(p.id) === p && p.equipmentReady) own(room, p);
     }
   },

@@ -12,7 +12,6 @@ import { dirname, join } from "node:path";
 import { verifyFallbacks } from "../../scripts/character-fallbacks.mjs";
 import { gunzipSync } from "node:zlib";
 import { runInNewContext } from "node:vm";
-import "../../src/js/character-catalog-schema.js";
 import "../../src/js/contributor-identities.js";
 
 const { syncRepository, syncOnVisit, sweepRepositories, handleCharacterRepos } = await import("../src/character-repos.js");

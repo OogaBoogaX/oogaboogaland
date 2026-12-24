@@ -20,7 +20,7 @@ test("rule: a player met is asked about once while the room stays, again when it
   context.window = context;
   context.BL = { models: { templateFor: () => ({}), forgetBaked() {}, forgetCharacter() {} },
     net: { remotes: new Map(), ownCharacter: () => null, subscribe: (fn) => subscribers.push(fn), subscribeCharacters: (fn) => { tell = fn; } } };
-  for (const name of ["math", "contributor-identities", "characters", "character-catalog-schema", "character-baked", "character-loads", "character-movements", "equipment-wardrobe"])
+  for (const name of ["math", "contributor-identities", "characters", "character-baked", "character-loads", "character-movements", "equipment-wardrobe"])
     runInContext(readFileSync(new URL(`../../src/js/${name}.js`, import.meta.url), "utf8"), context);
   context.BL.characterBaked = { ...context.BL.characterBaked, read: async (_pack, _json, own) => {
     if (!loads) throw new Error("no");

@@ -407,7 +407,6 @@
       });
       feeding.open(mode === "demo");
     };
-    BL.oogaChatPortraits?.configure(() => adapter.contributors());
     // Renamed elsewhere (on the island, or in another of this account's tabs or devices: the Room's `renamed`, through
     // the Commons): the account controller takes the name at once and has the server ask the island for it, so this
     // account's chosen name here follows the island's (ooga-chat-auth.js `renamed`). Never written back: the island's own
@@ -437,8 +436,7 @@
         },
         mine: () => state.mode === "live" && state.session ? state.session.character : null,
         lines: (who) => BL.characters?.get(who)?.voice?.idle || null,
-        // The cast as published now (ooga-chat-catalog.js), for character portraits.
-        preview: async () => { await BL.oogaChatChunks.load("live"); if (BL.oogaChatCatalog) await BL.oogaChatCatalog.apply(); return !!BL.characterPreview; },
+        preview: async () => { await BL.oogaChatChunks.load("live"); return !!BL.characterPreview; },
         // X is connected on the island alone (worker/src/x-link.js).
         x: () => state.boot && state.boot.island ? { href: state.boot.island } : null,
         // The tips' QR codes draw with qr.js, which comes with the `bananas` chunk.

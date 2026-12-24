@@ -469,7 +469,7 @@
     const follow = owner && BL.equipment.onPetPublication(owner);
     if (!follow) return;
     try {
-      const { sha256 } = BL.characterCatalogSchema;
+      const { sha256 } = BL.characterBaked;
       const choice = await sha256(JSON.stringify([BL.net.state.me.id, owner.handle, record.revision, record.wardrobe.pet]));
       // The public list can still be cached from before the save. Only the owner's uncached status
       // establishes order. A newer room notice or equipment change cancels this read.

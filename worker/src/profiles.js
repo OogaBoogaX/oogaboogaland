@@ -19,7 +19,7 @@ import "../../src/js/profile-policy.js";
 import { collectionOf, EARNED } from "./achievements.js";
 import { BridgeRefusal } from "./chat-bridge-protocol.js";
 import { decideCapability, githubAccount } from "./chat-capability.js";
-import { catalogFor } from "./character-catalog.js";
+import CAST_ROWS from "./characters.gen.json" with { type: "json" };
 import { ensureChatPlayer, updateDisplay } from "./db.js";
 import { equipmentRecord } from "./equipment-model.js";
 import { allowed, fromSite, getSessionFromRequest, json, readBody } from "./http.js";
@@ -37,11 +37,9 @@ const outfit = (row) => {
 
 // The Ooga's owner as the cast names it (its row's GitHub login), found by the Ooga's handle or its owner's login; null
 // for an unbundled contributor, whose Ooga is their login.
-const ownerLogin = async (env, handle) => {
-  let snapshot = null;
-  try { snapshot = await catalogFor(env).read(); } catch { snapshot = null; }
-  const key = handle.toLowerCase(), rows = snapshot ? snapshot.rows : [];
-  const row = rows.find((r) => r.handle.toLowerCase() === key) || rows.find((r) => (r.github_login || "").toLowerCase() === key);
+const ownerLogin = (handle) => {
+  const key = handle.toLowerCase();
+  const row = CAST_ROWS.find((r) => r.handle.toLowerCase() === key) || CAST_ROWS.find((r) => (r.github_login || "").toLowerCase() === key);
   return row ? { login: row.github_login || row.handle, handle: row.handle, display: row.display || row.handle } : null;
 };
 
@@ -68,7 +66,7 @@ const accountOf = (env, login) => env.DB.prepare(`SELECT ${COLUMNS}, pr.body, pr
 /** The public profile of the Ooga with `handle` (or whose owner's login it is), or null when there is no such Ooga. */
 export const readProfile = async (env, handle) => {
   if (typeof handle !== "string" || !HANDLE.test(handle)) return null;
-  const owner = await ownerLogin(env, handle);
+  const owner = ownerLogin(handle);
   // An unbundled contributor's Ooga is their login.
   const row = await accountOf(env, owner ? owner.login : handle);
   // An Ooga in the cast whose owner has not been here yet answers its name alone; an unbundled one with no account here
@@ -108,9 +106,7 @@ export const saveProfile = async (env, { id, login, character }, value) => {
 /** Every saved list of sayings by the handle of the Ooga its account owns now. The cast's alone: those are the Oogas
  *  that speak by themselves, and the list must not grow with the players. */
 export const readSayings = async (env) => {
-  let snapshot = null;
-  try { snapshot = await catalogFor(env).read(); } catch { snapshot = null; }
-  const handles = new Map((snapshot ? snapshot.rows : []).map((r) => [(r.github_login || r.handle).toLowerCase(), r.handle.toLowerCase()]));
+  const handles = new Map(CAST_ROWS.map((r) => [(r.github_login || r.handle).toLowerCase(), r.handle.toLowerCase()]));
   if (!handles.size) return {};
   // One bound list, as the cast can outgrow the parameters a query may have.
   const { results } = await env.DB.prepare(`SELECT pr.body, p.login FROM player_profiles pr JOIN players p ON p.id = pr.player_id
