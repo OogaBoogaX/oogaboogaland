@@ -15,7 +15,7 @@ timing estimates to browsers and neither saves nor rebroadcasts audio.
 - Nothing else unless the table says so. None of these requests names the visitor, their account, their Ooga or where they are on the island.
 - Voice and Go Live carry a person's own content (the last row). A visitor's microphone audio is sent only while they have voice on. The voices they hear can arrive without it, since a signed-in visitor overhears some places and Ooga Chat listens on its own. Starting Go Live also sends public gameplay video and game audio while broadcasting, independently of the microphone.
 
-The content policy in `src/index.html` lets fetches and sockets reach any `https:` or `wss:` host, an owner decision so the feeds can be polled. Audio is limited to the two radio streams below, and images to the page itself and `data:` URLs. Scripts, styles and fonts never come from another origin.
+The content policy in `src/index.html` lets fetches and sockets reach any `https:` or `wss:` host, an owner decision so the feeds can be polled. The deployed site also names the hosts below in a report-only policy (`worker/_headers`): a request to any other host still goes through, and the browser's console says so. A new host goes in both. Audio is limited to the two radio streams below, and images to the page itself and `data:` URLs. Scripts, styles and fonts never come from another origin.
 
 ## Hosts
 
