@@ -332,7 +332,20 @@
     const list = make("div", "slab hc-chats", listHead, rows, listStatus);
     let entries = null, reading = false, readAt = -Infinity;
     // The host's face: the page's own portrait of their Ooga (`faceOf`), else the native Ooga face.
-    const faceOf = (character) => character ? portrait(character) : "";
+    const subjects = new WeakMap();
+    const paintFace = (face, p, host) => {
+      const url = host ? p.character && portrait(p.character) : rowFace(p);
+      if (url) {
+        const img = make("img"); img.alt = ""; img.src = url; face.replaceChildren(img);
+      } else if (host) face.replaceChildren(BL.nativeIcons.svg("roster"));
+      else face.textContent = (p.display || "?").slice(0, 1).toUpperCase();
+      subjects.set(face, p);
+    };
+    const redraw = () => {
+      for (const face of rows.querySelectorAll(".cloud-portrait")) paintFace(face, subjects.get(face), true);
+      if (popKind === "queue") for (const face of pop.querySelectorAll(".hc-queue-face")) paintFace(face, subjects.get(face), false);
+      if (preview.open) previewTiles.repaint(previewDescribe, true);
+    };
     const drawList = () => {
       const github = state?.session?.identity.provider === "github";
       // Hosting one already, the visitor's way back is its row; there is no second chat to start.
@@ -344,17 +357,16 @@
       if (here) shownRows = [shownRows.find((c) => c.id === here.id) || { id: here.id, title: here.title, zone: here.zone, host: { login: "", display: "", character: null }, speakers: 0, listeners: 0, open: false, bare: true },
         ...shownRows.filter((c) => c.id !== here.id)];
       rows.replaceChildren(...shownRows.map((c) => {
-        const face = make("span", "cloud-portrait"), url = faceOf(c.host.character), own = hosting(c), inIt = !!here && c.id === here.id;
+        const face = make("span", "cloud-portrait"), own = hosting(c), inIt = !!here && c.id === here.id;
+        paintFace(face, c.host, true);
         if (inIt) {
           const pick = tap("hc-chat-row hc-chat-here", face, make("span", "hc-chat-row-text", Object.assign(make("span", "hc-chat-row-title", c.title), { title: c.title }),
             make("span", "hc-chat-row-host", `You're in this chat · ${roleIn()}`), make("span", "hc-chat-row-count", c.bare ? "Tap to go back" : `${c.speakers} speaking · ${c.listeners} listening · tap to go back`)),
           tagged(make("span", "panel-chip"), c.zone));
-          if (url) { const img = make("img", ""); img.alt = ""; img.src = url; face.append(img); } else face.append(BL.nativeIcons.svg("roster"));
           pick.setAttribute("aria-current", "true");
           pick.addEventListener("click", () => browse(false));
           return make("li", "", pick);
         }
-        if (url) { const img = make("img", ""); img.alt = ""; img.src = url; face.append(img); } else face.append(BL.nativeIcons.svg("roster"));
         const pick = tap(own ? "hc-chat-row hc-chat-mine" : "hc-chat-row", face, make("span", "hc-chat-row-text", Object.assign(make("span", "hc-chat-row-title", c.title), { title: c.title }),
           make("span", "hc-chat-row-host", own ? "Hosted by you" : `Hosted by ${c.host.display}`), make("span", "hc-chat-row-count", `${c.speakers} speaking · ${c.listeners} listening`)),
         tagged(make("span", "panel-chip"), c.zone));
@@ -860,8 +872,8 @@
       const held = !opening && pop.contains(document.activeElement);
       // A row: the person's face (their portrait, else their initial), their name, then its buttons.
       const rowOf = (p, ...buttons) => {
-        const face = make("span", "hc-queue-face"), url = rowFace(p), name = make("span", "hc-queue-name", p.display);
-        if (url) { const img = make("img"); img.alt = ""; img.src = url; face.append(img); } else face.textContent = (p.display || "?").slice(0, 1).toUpperCase();
+        const face = make("span", "hc-queue-face"), name = make("span", "hc-queue-name", p.display);
+        paintFace(face, p, false);
         name.title = p.display;
         return make("div", "hc-queue-row", face, name, ...buttons);
       };
@@ -1192,7 +1204,7 @@
       confirm(at, cohostsOf().length ? "Sign out? You'll leave your chat, and a co-host takes it over in about a minute."
         : "Sign out? Your chat ends in about a minute unless you sign back in.", "Sign out", out, true);
     };
-    return { setupLive: (called) => starter.open(state.session.identity.display, "live", called), update: (next) => { attach(); update(next); }, redraw: () => drawList(), preview: (entry, from = null) => showPreview(entry, from), invitationsBefore, endFrom, leaveFrom, signOutFrom, dispose };
+    return { setupLive: (called) => starter.open(state.session.identity.display, "live", called), update: (next) => { attach(); update(next); }, redraw, preview: (entry, from = null) => showPreview(entry, from), invitationsBefore, endFrom, leaveFrom, signOutFrom, dispose };
   };
   BL.chatHosts = { shareUrl, create, startDialog, mainIsland, icon, ZONE_NAMES, ZONE_TAGS, tagged, rosterZone, order, parseRemoved, parsePreview, parseEntry, parseList, canModerate, authorMenus, actionsFor, noticeText, joinNames, REFUSED, STARTS, LIST_MS, ASKED_MS, COHOST_SLOTS };
 })();

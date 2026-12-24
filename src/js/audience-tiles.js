@@ -151,8 +151,8 @@
       for (const [id, entry] of tiles) set(entry.li, "tabIndex", id === current ? 0 : -1);
       if (held && held.parentElement === list && document.activeElement !== held) held.focus({ preventScroll: true });
     };
-    const repaint = (describe) => {
-      for (const entry of tiles.values()) if (entry.li.dataset.role === "speaker") {
+    const repaint = (describe, portraits = false) => {
+      for (const entry of tiles.values()) if (portraits || entry.li.dataset.role === "speaker") {
         tile.lower = false;
         describe(entry.item, tile);
         paint(entry);
@@ -369,10 +369,12 @@
   // A listener has no world body. Only the matching GitHub login can
   // supply a portrait, never a display name or an X namesake.
   const portraitHandle = (p) => {
-    const name = p.character || (p.id.startsWith("gh:") && p.login);
-    if (typeof name !== "string") return "";
-    const handle = name.toLowerCase();
-    return BL.characterFits.get(handle)?.portrait ? handle : "";
+    if (p.character) return typeof p.character === "string" ? p.character.toLowerCase() : "";
+    if (!p.id?.startsWith("gh:") || typeof p.login !== "string") return "";
+    const handle = p.login.toLowerCase();
+    if (BL.characterFits.get(handle)?.portrait) return handle;
+    const own = BL.characters?.ownedBy?.(handle);
+    return own && (own.filtered || BL.characterLive?.observedRevision(own.handle)) ? own.handle : "";
   };
   BL.audienceTiles = { create, reactionToggle, volumeControl, profileControls, smileButton, participant, portraitHandle };
 })();

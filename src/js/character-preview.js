@@ -174,6 +174,8 @@
     };
     // `again` builds it anew even when the handle and outfit are the same, for a revision published since.
     const show = (handle, display, outfit, again = false) => {
+      BL.oogaChatPortraits?.observe(handle);
+      BL.oogaChatPortraits?.profile(handle);
       const character = BL.characters.get(handle);
       // Chat participants can have saved equipment without a registry entry.
       const filtered = character?.filtered || BL.characters.visibility?.hidden(handle);
@@ -181,6 +183,7 @@
       const body = filtered ? "stock" : character?.digest || "local";
       const key = `${handle}\n${body}\n${JSON.stringify(outfit || null)}`;
       if (key === shown && !again) { redraw(); return; }
+      const keepView = again && shown?.startsWith(handle + "\n");
       shown = key; look = outfit; token++;
       restore();
       if (cave) { removeChild(centre, cave.root); cave = null; }
@@ -189,8 +192,10 @@
       for (const part of ["gun", "jetpack", "jetFlame"]) if (p[part]) p[part].visible = false;
       addChild(centre, cave.root);
       dress(cave, look, token);
-      view = 0;
-      yaw = REST_YAW; pitch = REST_PITCH; zoom = REST_ZOOM;
+      if (!keepView) {
+        view = 0;
+        yaw = REST_YAW; pitch = REST_PITCH; zoom = REST_ZOOM;
+      }
       reframe();
       const live = new Set();
       const gather = (node) => { if (node.geometry) live.add(node.geometry); for (const child of node.children) gather(child); };

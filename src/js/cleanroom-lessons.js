@@ -17,6 +17,8 @@
   const INK = { bg: "#000000", surface: "#141414", raised: "#202020", fg: "#eeeeee", muted: "#a3a3a3", faint: "#737373", border: "#333333", accent: "#d8892b", orange: "#ff9900", red: "#ff4438", green: "#26b54c", blue: "#3b9eff", warn: "#c9a44a" };
   const TONE = { note: [INK.accent, "Note"], safe: [INK.green, "Do this"], danger: [INK.red, "Warning"] };
   const TABS = ["What it is", "How to use it", "The numbers", "Stay safe", "Check yourself", "Answers"];
+  // Where each tab ends across the page, as last painted: a press on one opens it.
+  const tabEnds = [];
   const SITE = [{ href: "https://entropylab.online", label: "Open EntropyLab" }, { href: "https://github.com/OogaBoogaX/entropylab", label: "Source on GitHub" }];
 
   // A lesson: its station's number and name, the app's own name for the tool, and four pages (the two of `CHECKS`
@@ -322,7 +324,7 @@
       g.fillStyle = on ? INK.raised : INK.surface; g.beginPath(); g.roundRect(tx, 140, tw, 42, [10, 10, 0, 0]); g.fill();
       if (on) { g.fillStyle = INK.orange; g.fillRect(tx, 140, tw, 4); }
       g.fillStyle = on ? INK.fg : INK.faint; g.fillText(tab, tx + 18, 168);
-      tx += tw + 8;
+      tx += tw + 8; tabEnds[i] = tx;
     });
     g.fillStyle = INK.border; g.fillRect(pad, 182, W - pad * 2, 2);
     // The body: a heading, then paragraphs or numbered steps.
@@ -387,11 +389,13 @@
       if (watcher) watcher(id, made.index);
     };
     made = {
-      title: `${lesson.number} ${lesson.name}`, help: "Arrow keys turn the pages.", count: lesson.pages.length, index: 0, version: 0, expanded: true, plain: true, links: SITE,
+      title: `${lesson.number} ${lesson.name}`, help: "Press a tab, swipe the picture or use the arrow keys to turn the pages.", swipe: true, count: lesson.pages.length, index: 0, version: 0, expanded: true, plain: true, links: SITE,
       get canvas() { if (!canvas) show(); return canvas; },
       get caption() { return `${TABS[made.index]} · page ${made.index + 1} of ${lesson.pages.length}`; },
       get note() { return lesson.pages[made.index].note[1]; },
       go(i) { made.index = (i + lesson.pages.length) % lesson.pages.length; show(); },
+      // (taller than the tab is painted, for a finger on a phone)
+      pick(x, y) { const i = y > 112 && y < 212 ? tabEnds.findIndex((end) => x < end) : -1; if (i >= 0 && i !== made.index) made.go(i); },
       // Opened afresh it starts from its first page, repainted, since another lesson may have had the canvas.
       open() { made.index = 0; show(); return made; },
       onClose() { if (watcher) watcher(id, -1); }

@@ -46,7 +46,7 @@ is unchanged and never stages the app.
 | `src/ooga-chat/ooga-chat-http.js` | `BL.oogaChatHttp`: the production adapter |
 | `src/ooga-chat/ooga-chat-media.js` | `BL.oogaChatMedia`: voice (#654), one controller apart from the views: hearing the zone through the server's media operations and speaking from it (Voice, below) |
 | `src/ooga-chat/ooga-chat-faces.js` | `BL.oogaChatFaces`: the bundled fallback index for `art/ooga-faces.png`, by handle, with a default face. Generated with the sheet by `npm run ooga-chat:faces` (`scripts/ooga-chat-faces.mjs`, the island's own renderer in the suite's Chrome), never edited |
-| `src/ooga-chat/ooga-chat-portraits.js` | `BL.oogaChatPortraits` draws the [apple portrait](#artwork) and crops the bundled face sheet on demand. A failed load can retry after two minutes. |
+| `src/ooga-chat/ooga-chat-portraits.js` | `BL.oogaChatPortraits` draws installed Oogas and falls back to the [apple portrait](#artwork) and bundled face sheet. A failed load can retry after two minutes. |
 | `src/ooga-chat/ooga-chat-commons.js` | `BL.oogaChatCommons`: what the island's Room tells a community member (#670), checked and kept for The Commons: who you are, whether lines may be sent, everyone online without a position, and the last 100 lines |
 | `src/ooga-chat/ooga-chat-donor.js` | `BL.oogaChatDonor`: who Feed the Oogas says a tip is from (the name and message last given, and the names this browser's own paid tips used), the `game` the shared donation popup reads, in this app's own storage. Reopening Feed starts from the name last given, never the login or "anon" over it; a GitHub account's login is the starting name only until one is given |
 | `src/ooga-chat/ooga-chat-fixtures.js` | `BL.oogaChatFixtures`: the offline adapter, review only. Its Bananas demo takes the simulated kiosk's payments (`demo.receive`, heard through `demo.subscribe`), counted as the kiosk quoted them, so a receipt shows |
@@ -102,7 +102,15 @@ out, and throws for any other failure, which the app shows as a recoverable erro
 or returns a session (fixtures). `signOut` resolves only when the server confirms and throws otherwise. `dispose`
 aborts what is still in flight. `audience` opens the audience feed (below) and returns `{ zone(id), resync(), request(type, fields), dispose() }`, `request` sending one with an id the server answers with a `result` (a `reaction` or the `hand`, #668), 0 while the socket is not open. `media` returns voice's broker, `{ call(op, body) }`: one `POST /api/chat/media/<op>` resolving to the server's JSON and throwing `{ code, retryable }` on a refusal (the fixture's answers from its own state, with its fake WebRTC as `rtc`). `contributors` resolves to the
 edge's public `/api/chat/public/contributors` reply (the cast and Oogatron's reading, each with its state), or `null` when it
-cannot be read. Profile previews use the cast in the `live` chunk. Portraits and previews make no request for a separate cast.
+cannot be read. Portraits and profiles load the shared renderer in the `live` chunk on demand. The fixture stays local.
+The live app batches requested handles at `/api/chat/public/appearance`. Its public limiter and the private
+`appearance` bridge operation restrict reads to public revision decisions, named looks and currently
+permitted digest files. The browser can reuse a cached file only after the island confirms it is still
+public. The shared island client verifies files before changing any picture. An open profile has priority over visible
+tiles, followed by offscreen portraits. Priority lasts until the profile closes or the tile leaves view,
+including over a slow download. Closing a profile lets displaced visible tiles load again.
+Hand and microphone updates keep unchanged tiles in place. The device's model budget still applies. A visible
+page checks the decision stamp periodically and after resuming. Old Workers leave the bundled fallback available.
 
 **Shell.** `create({ root, tabs, ctx, selected, onSelect })` returns `{ update(state), select(id), beside(id), dispose() }`. A
 tab is `{ id, label, icon, visible(state), view }`; the app has two, `chat` and `commons`, and shows no tab row (the
@@ -291,14 +299,16 @@ session, a capability lost or gone stale, a failed check. Join voice asks `gates
 the session when it expires. Until then no check takes a session back: one that still finds it keeps the page signed
 out and offers Sign out again, and one that finds none is the confirmation and clears the notice.
 
-**Storage.** Only `tab` and `zone` are kept (`ooga-chat.v1.<name>`). At start `sweep` removes any other key under the
+**Storage.** The shared appearance reader remembers moderation holds in this origin’s
+`ooga-local-looks` as described in [privacy](privacy.md). The app keeps only `tab` and `zone` under `ooga-chat.v1.<name>`. At start `sweep` removes any other key under the
 app's prefix and any older unversioned `ooga-chat.` key, so no saved screen, role or speaker flag survives. Session
 storage holds one thing, for the tab alone and at most a minute: a speaker's word to the page that replaces it (Voice,
 Staying a speaker).
 
-**Faces.** Apart from the [apple portrait](#artwork), a face is the account's `avatar`, loaded once at a fixed 56px circle, or the island's own Ooga face
+**Faces.** A verified live portrait takes precedence. While waiting, the app uses the
+[apple portrait](#artwork), the account's `avatar`, loaded once at a fixed 56px circle, or the island's own Ooga face
 (`nativeIcons` `roster`) when there is none or it fails: never a broken image, a generated pattern or another
-person's picture, and never retried. A rename changes the words, not the face. Full names stay in the title and the
+person's picture, and never retried. A display name change preserves the face. Full names stay in the title and the
 accessible name when the line is cut short.
 
 ## The space (#653)
@@ -341,7 +351,7 @@ ties alphabetical by login, case-insensitive, then by id; then app speakers, the
 alphabetical; then listeners, the visitor first and the rest alphabetical. The visitor never moves ahead of a world
 speaker. Totals sort; they grant nothing.
 
-**Tiles.** A circle portrait (the [apple portrait](#artwork) for `w-s-bitcoin`, otherwise the server's same-origin picture, the island's Ooga face when there is none or it fails,
+**Tiles.** A circle portrait (the installed Ooga when available, otherwise the [apple portrait](#artwork) for `w-s-bitcoin` or the server’s same-origin picture, the island's Ooga face when there is none or it fails,
 asked for once and only as it scrolls near) is the same size for speakers and listeners. Ooga Chat speakers have a
 2px purple ring (`#b18aff`), island speakers have a green ring (`#22c55e`) and listeners have a neutral border.
 The hand sits over the portrait's centre (#655). Press your own hand to lower it. The name appears without `@` on one
@@ -665,14 +675,16 @@ to a HEAD, on a page the service worker does not keep) offers Reload.
 ## Artwork
 
 The apple portrait for `w-s-bitcoin` shows the whole standing character, from leaf to shoes.
-The island draws it from the character template in `hud.js` and caches it per template.
-Standalone Chat uses `src/ooga-chat/art/w-s-bitcoin.png` because the portrait sheets
+Both apps draw it from the character template in `character-portrait.js` and cache it per template.
+Standalone Chat falls back to `src/ooga-chat/art/w-s-bitcoin.png` because the portrait sheets
 can predate the published model. Its source is `character/w-s-bitcoin/portrait.png`
 in `w-s-bitcoin/ooga`. Refresh that transparent 80 px image there with
 `BL.hud.renderFaceIcon` at 1× and [sync the reviewed copy](character-repos.md#reviewed-offline-copies).
 The original image was rendered from `w-s-bitcoin/ooga-characters` at `cf3593dd427b`.
 Both clients use the apple for its character and for the matching GitHub account
-when the room supplies no character. Other accounts keep their usual portraits.
+when the room supplies no character. Other GitHub listeners with an installed publication
+also follow their Ooga. A room message keeps its original account picture as a fallback
+while a verified portrait is displayed. An X login or display name alone never identifies an Ooga.
 
 `src/ooga-chat/art/sign-in-island.webp` (1005x670, 3:2) is the approved original illustration, sized for a Retina
 display at the picture's widest (506 CSS pixels) and laid flat on the slab's own colour (`--slab-dark`, #161412), which

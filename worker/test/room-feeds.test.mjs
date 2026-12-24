@@ -73,7 +73,9 @@ const roomCard = (page, list, skew) => {
   parts[3].parentNode = element();
   parts[5].parentNode = element();
   context.Date = { now: () => clock() + skew };
-  Object.assign(context, { document: { hidden: false, body: element(), addEventListener() {}, removeEventListener() {}, createElement: (tag) => ({ ...element(), querySelectorAll: () => tag === "aside" ? parts : [] }) },
+  const events = new EventTarget();
+  Object.assign(context, { addEventListener: events.addEventListener.bind(events), removeEventListener: events.removeEventListener.bind(events),
+    document: { hidden: false, body: element(), addEventListener() {}, removeEventListener() {}, createElement: (tag) => ({ ...element(), querySelectorAll: () => tag === "aside" ? parts : [] }) },
     setInterval: () => 0, clearInterval() {}, AbortSignal, fetch: async (path) => ({ ok: true, json: async () => path.includes("rooms=1") ? list() : null }) });
   Object.assign(context.BL, { bedroomMedia: { step() {} }, scene: { createNode: node, addChild: (parent, child) => parent.children.push(child), removeChild() {} }, models: {},
     hubModels: { SIGN_GLYPHS: Object.fromEntries([..."0123456789:"].map((ch) => [ch, ["000", "000", "000", "000", "000"]])) },
@@ -82,7 +84,8 @@ const roomCard = (page, list, skew) => {
   runInContext(readFileSync(new URL("../../src/js/main-room.js", import.meta.url), "utf8"), context);
   const card = context.BL.mainRoom.create(node(), { hangingSigns: [door], roomSigns: [door], mattresses: [] }, () => true, () => true, () => {}, { renderer: { kind: "canvas2d" } });
   return { async look() { card.step(0, { x: 0, z: 0 }, -10); await flush(); card.step(1, { x: 0, z: 0 }, -10); return parts[1].textContent; },
-    async again() { await card.refresh(); return parts[1].textContent; } };
+    async again() { await card.refresh(); return parts[1].textContent; },
+    async resume() { events.dispatchEvent(new Event("online")); await flush(); return parts[1].textContent; } };
 };
 
 test("regression: a room reservation counts down from when a shared list was read, on a page whose clock is wrong too", async (t) => {
@@ -91,11 +94,13 @@ test("regression: a room reservation counts down from when a shared list was rea
   w = world(t, { read: async () => JSON.stringify(list()) });
   assert.equal(await roomCard(w.page(1), list, 0).look(), "1:00");
   w.advance(12000);
-  for (const [id, skew] of [[2, 0], [3, 90000]]) {
-    const card = roomCard(w.page(id), list, skew);
+  const cards = [roomCard(w.page(2), list, 0), roomCard(w.page(3), list, 90000)];
+  for (const card of cards) {
     assert.equal(await card.look(), "0:48", "the room answered with the list it read 12 s ago");
     assert.equal(await card.again(), "0:48", "and one read for this page alone agrees");
   }
+  w.advance(1000);
+  for (const card of cards) assert.equal(await card.resume(), "0:47", "reconnecting requests a fresh list");
   assert.equal(w.reads, 1);
 });
 

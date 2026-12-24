@@ -519,9 +519,13 @@
     };
 
     // ---------- faces ----------
-    // Each player's Ooga's face, drawn once a character a page, one a frame at most (a model is built for it), the
+    // Each player's Ooga's face, drawn once per appearance, one a frame at most (a model is built for it), the
     // oldest let go past FACES_MAX. A gorilla has none and is drawn as a dot.
     const faces = new Map(), facesWanted = [];
+    const stopFaces = BL.characterLive.subscribe(handle => {
+      const key = handle.toLowerCase();
+      for (const name of faces.keys()) if (name.toLowerCase() === key) faces.delete(name);
+    });
     const faceOf = name => {
       if (!name || BL.net?.bodyKind?.(name) === "gorilla") return null;
       const face = faces.get(name);
@@ -1550,7 +1554,7 @@
         if (coarse.matches) expand.after(zoomIn, zoomOut);
         radar.compass = wide.compass = null;
         for (const [node, type, fn, opts] of listeners) node?.removeEventListener(type, fn, opts);
-        releaseScene(); faces.clear(); facesWanted.length = 0; show(false);
+        stopFaces(); releaseScene(); faces.clear(); facesWanted.length = 0; show(false);
       }
     };
   };

@@ -185,7 +185,8 @@ cookie, an address, audio, chat or private text, a position, an avatar fetch's c
 **The edge's metric lines** (`worker/chat/src/metrics.js`). The edge Worker writes one JSON line to Workers Logs for each
 notable answer: a socket upgrade (refused or not), a media call, a sign-in start or callback, a donation call, and any
 error status anywhere. A public read that succeeds is not logged, so the volume follows sign-ins, sockets and media, not
-page loads. Each line is `{ ooga: "chat", v: 1, env, route, status, close?, signin? }`. `route` is a fixed name
+page loads. This includes successful appearance polls, file reads and cache revalidations. Errors on
+those routes use the fixed name `public`. Each line is `{ ooga: "chat", v: 1, env, route, status, close?, signin? }`. `route` is a fixed name
 (`audience`, `commons`, `media:<op>`, `auth:<provider>:start|callback|consent`, `donations:<op>`, `me`, `logout`, `native`, `bootstrap`,
 `health`, `version`, `public`, `avatar`, or `…:unknown`). `close` is a refused socket's close code (4401 signed out, 4403
 not allowed, 4429 limited, 4503 off). `signin` is the callback's result (`ok`, `denied`, `failed`, `unavailable`,

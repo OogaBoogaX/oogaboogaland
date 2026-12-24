@@ -258,118 +258,7 @@
     renderer.render(root, camera);
     renderer.dispose();
   };
-  // Frame only the root. Every visible part below it keeps the local pose
-  // used by scene.updateLocal, including the separate turns of hand and tool.
-  const copyPortraitNode = (source, excluded = null, framed = true) => {
-    if (source.portraitHidden) return null;
-    const copy = createNode({ geometry: source.geometry });
-    if (!framed) {
-      Object.assign(copy.position, source.position);
-      Object.assign(copy.rotation, source.rotation);
-      if (source.quaternion) copy.quaternion = source.quaternion.slice();
-      if (source.poseOffset) copy.poseOffset = { ...source.poseOffset };
-      copy.poseYaw = source.poseYaw;
-      copy.poseLean = source.poseLean;
-      copy.poseLeanY = source.poseLeanY;
-      copy.poseTip = source.poseTip;
-    }
-    Object.assign(copy.scale, source.scale);
-    copy.visible = source.visible;
-    for (const child of source.children) if (child.visible && !child.portraitHidden && !excluded?.has(child)) addChild(copy, copyPortraitNode(child, excluded, false));
-    return copy;
-  };
-  // A shell's face is its body. Start with the standing template so a seat, a
-  // blink or a weapon in the player's hands can't change the silhouette.
-  const bodyIcons = new WeakMap();
-  const renderShellIcon = (canvas, template, px, unlit, pose) => {
-    let icons = bodyIcons.get(template);
-    if (!icons) bodyIcons.set(template, icons = {});
-    const key = unlit ? "unlit" : "lit";
-    if (!icons[key]) {
-      const copies = new Map(), body = BL.models.cloneArticulated(template.root, copies), p = template.parts;
-      for (const part of [p.club, p.gun, p.snack, p.dog]) if (part) copies.get(part).visible = false;
-      // In the reference portrait the arms hang straight down, the open
-      // gloves reaching just below the shoes. The older body has no gloves.
-      const gloves = p.fingersR?.skins?.open && p.fingersL?.skins?.open;
-      const armWidth = pose.width;
-      for (const arm of [p.armR, p.armL]) {
-        const shoulder = copies.get(arm);
-        shoulder.rotation.x = shoulder.rotation.z = 0;
-        if (gloves) {
-          shoulder.position.x *= pose.spread;
-          shoulder.position.y *= pose.drop;
-          shoulder.position.z = 0;
-          shoulder.scale.x *= armWidth;
-          shoulder.scale.z *= armWidth;
-        }
-      }
-      for (const fore of [p.forearmR, p.forearmL]) if (fore) copies.get(fore).rotation.x = 0;
-      // Cancel the inherited arm scale at the wrists to keep the gloves full size.
-      if (gloves) for (const hand of [p.fingersR, p.fingersL]) {
-        const glove = copies.get(hand);
-        glove.geometry = hand.skins.open;
-        glove.scale.x /= armWidth;
-        glove.scale.z /= armWidth;
-      }
-      // Fit the projected silhouette inside the round badges, including the
-      // off-centre leaf and both gloves. The camera looks straight down -Z.
-      const camera = createCamera({ fov: 18 }), point = new Float32Array(3);
-      const top = body.position.y + p.head.position.y + boundsOf(template.headOpen).max[1];
-      camera.position.y = camera.target.y = top * pose.center;
-      const slope = 0.95 * Math.tan(camera.fov / 2);
-      let distance = 0;
-      BL.scene.updateWorld(body, null);
-      BL.scene.traverseVisible(body, node => {
-        if (!node.geometry) return;
-        // Lift the shadows so the face and leaf read at 34 px on the dark rail.
-        if (!unlit) node.highlight = pose.light;
-        const v = node.geometry.verts;
-        for (let i = 0; i < v.length; i += 3) {
-          BL.math.mat4.transformPoint(point, node.world, v[i], v[i + 1], v[i + 2]);
-          distance = Math.max(distance, point[2] + Math.hypot(point[0], point[1] - camera.target.y) / slope);
-        }
-      });
-      camera.position.z = distance;
-      const icon = document.createElement("canvas");
-      const renderer = iconRendererMod.createRenderer(icon, { width: 192, height: 192, unlit });
-      renderer.render(body, camera);
-      renderer.dispose();
-      icons[key] = icon;
-    }
-    const size = Math.round(px * Math.min(window.devicePixelRatio || 1, 2));
-    canvas.width = canvas.height = size;
-    const ctx = canvas.getContext("2d");
-    ctx.imageSmoothingQuality = "high";
-    ctx.drawImage(icons[key], 0, 0, size, size);
-  };
-  const renderFaceIcon = (canvas, cave, gorilla = null, px = ICON_PX, unlit = false, frame = null) => {
-    if (!gorilla) {
-      const pose = cave.traits.shell?.portrait || (!cave.traits.baked && BL.characterFits.get(cave.traits.name?.toLowerCase())?.crown?.portrait);
-      if (pose) return renderShellIcon(canvas, cave.template || cave, px, unlit, pose);
-    }
-    const renderer = iconRendererMod.createRenderer(canvas, { width: px, height: px, transparent: true, unlit });
-    const source = gorilla ? gorilla.visualHead || gorilla.parts.head : cave.parts.head, geometry = gorilla ? source.geometry : cave.portraitHead;
-    const root = createNode(), head = copyPortraitNode(source);
-    head.geometry = geometry;
-    // A character can supply two opposite corners in head space. Fit the
-    // button to those corners while still drawing the complete portrait.
-    const box = frame?.verts.length === 6 ? boundsOf(frame) : null;
-    const bounds = box && box.radius > 0 ? box : boundsOf(geometry);
-    const fit = (!gorilla && cave.traits.gasMask ? 0.68 : 0.78) / Math.max(bounds.radius, 0.05);
-    head.scale.x = head.scale.y = head.scale.z = fit;
-    head.position.x = -bounds.center[0] * fit;
-    head.position.y = -bounds.center[1] * fit;
-    head.position.z = -bounds.center[2] * fit;
-    addChild(root, head);
-    const camera = createCamera({ fov: 28, near: 0.1, far: 20 });
-    // Caveman faces are built on +Z. Keep the portrait square to that plane so
-    // the mode button reads as a face instead of another angled item icon.
-    camera.position.x = camera.position.y = 0;
-    camera.position.z = 2.7;
-    camera.target.x = camera.target.y = camera.target.z = 0;
-    renderer.render(root, camera);
-    renderer.dispose();
-  };
+  const { copyPortraitNode, renderFaceIcon } = BL.characterPortrait;
   // Height alone can crop a wide stance or a tool pointing at the viewer.
   // Allow for depth on each side. Recenter a wide silhouette (a companion
   // to one side, for example) before backing up, keeping the viewing angle.
@@ -676,6 +565,7 @@
     });
     const rosterRows = rosterPanel.rows, setRosterRow = rosterPanel.setRow, showOnline = rosterPanel.showOnline;
     listeners.push(() => rosterPanel.dispose());
+    listeners.push(BL.characterLive.subscribe(handle => rosterPanel.faceChanged(false, handle)));
     listeners.push(BL.net.subscribeClouds(() => { for (const row of rosterRows.values()) showOnline(row); }));
     // Contribution data and its age stay live even in rooms with only one local Ooga.
     // Preserve the scene's presence flags when refreshing activity across the whole panel.
@@ -1118,6 +1008,7 @@
       // and `plain` with it gives a page that says its own note nearly all of it (the note stays for a screen reader).
       // Optional `hover(x,y)`, `dragStart(x,y)`, `dragMove(x,y)`, `dragEnd(cancelled)` and `onClose()` keep interactive
       // canvases in their own pixel coordinates; a captured drag suppresses its following click.
+      // `swipe` lets a drag sideways across the picture, by finger or mouse, turn a page as the chevrons do.
       // A `floating` board also supplies `paused` and `setPaused`, and keeps island input available.
       let board = null, boardShown = -1, boardDots = -1;
       let controlsHidden = saved?.controlsHidden === true;
@@ -1214,7 +1105,38 @@
         screenPoint.x = (e.clientX - r.left - el.boardScreen.clientLeft) * src.width / el.boardScreen.clientWidth;
         screenPoint.y = (e.clientY - r.top - el.boardScreen.clientTop) * src.height / el.boardScreen.clientHeight;
       };
+      // A swipe: the picture gives a little under the finger, and past SWIPE_PX across it turns the page on letting go.
+      const SWIPE_PX = 40;
+      const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
+      let swipePointer = -1, swipeX = 0, swipeY = 0;
+      const endSwipe = () => {
+        if (swipePointer < 0) return;
+        const id = swipePointer; swipePointer = -1;
+        el.boardScreen.style.translate = "";
+        if (el.boardScreen.hasPointerCapture(id)) el.boardScreen.releasePointerCapture(id);
+      };
+      on(el.boardScreen, "pointerdown", e => {
+        if (swipePointer >= 0) { endSwipe(); return; }
+        if (!board?.swipe || board.count < 2 || e.button !== 0 || !e.isPrimary) return;
+        swipePointer = e.pointerId; swipeX = e.clientX; swipeY = e.clientY;
+        if (e.isTrusted) el.boardScreen.setPointerCapture(e.pointerId);
+      });
+      on(el.boardScreen, "pointermove", e => {
+        if (e.pointerId === swipePointer && !reducedMotion.matches) el.boardScreen.style.translate = `${Math.max(-60, Math.min(60, (e.clientX - swipeX) * 0.35))}px`;
+      });
+      on(el.boardScreen, "pointerup", e => {
+        if (e.pointerId !== swipePointer) return;
+        const dx = e.clientX - swipeX, step = dx < 0 ? 1 : -1;
+        endSwipe();
+        // (a press that moved is no pick of what it lands on)
+        if (Math.hypot(dx, e.clientY - swipeY) > 10) suppressScreenPick = true;
+        if (Math.abs(dx) < SWIPE_PX || Math.abs(dx) < Math.abs(e.clientY - swipeY)) return;
+        pageBoard(step);
+        if (!reducedMotion.matches) el.boardScreen.animate([{ translate: `${step * 60}px`, opacity: 0.3 }, { translate: "0px", opacity: 1 }], { duration: 160, easing: "ease-out" });
+      });
+      for (const type of ["pointercancel", "lostpointercapture"]) on(el.boardScreen, type, e => { if (e.pointerId === swipePointer) endSwipe(); });
       const finishScreenPointer = (cancelled) => {
+        endSwipe();
         if (screenPointer < 0) return;
         const id = screenPointer; screenPointer = -1;
         if (el.boardScreen.hasPointerCapture(id)) el.boardScreen.releasePointerCapture(id);
@@ -1566,6 +1488,7 @@
         el.board.classList.toggle("board-caption-above", !!board.captionAbove);
         el.board.classList.toggle("board-carousel", !!board.carousel);
         el.boardScreen.classList.toggle("board-pickable", !!board.pick && board.pickable);
+        el.boardScreen.classList.toggle("board-swipe", !!board.swipe);
         if (board.floating) {
           paintBoardControls();
           boardCenter.prepend(el.boardCaption);
@@ -2563,7 +2486,9 @@
         if (i >= count) { if (r.li.parentNode) r.li.remove(); continue; }
         const row = rows[i];
         if (!r.li.parentNode) list.append(r.li);
-        if (r.cave !== row.cave) {
+        if (r.cave !== row.cave || r.head !== row.cave?.portraitHead || r.template !== row.cave?.template) {
+          r.head = row.cave?.portraitHead;
+          r.template = row.cave?.template;
           r.cave = row.cave;
           if (row.cave) renderFaceIcon(r.canvas, row.cave, null, 68);
           else r.canvas.getContext("2d").clearRect(0, 0, r.canvas.width, r.canvas.height);

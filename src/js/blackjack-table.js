@@ -420,13 +420,18 @@
     slider.addEventListener("input", slideAmount); typed.addEventListener("focus", focusAmount); typed.addEventListener("blur", blurAmount);
     let locked = false;
     const text = (el, words) => { if (el.textContent !== words) el.textContent = words; };
+    const offFaces = BL.characterLive.subscribe(handle => {
+      const key = handle.toLowerCase();
+      for (const name of faces.keys()) if (name.toLowerCase() === key) faces.delete(name);
+      for (const row of playerRows) if (row.key.toLowerCase() === key) row.key = "";
+    });
     const paintRows = (s, dealer) => {
       s.seats.forEach((seat, j) => {
         const row = playerRows[j];
         if (row.li.hidden !== !seat) row.li.hidden = !seat;
         if (!seat) { row.key = ""; return; }
         const own = j === mine, name = own ? avatar.traits.name : seat.login || seat.name;
-        if (row.key !== name) { row.key = name; BL.hud.renderFaceIcon(row.face, own ? avatar : face(name), null, 96); }
+        if (row.key !== name || own && row.head !== avatar.portraitHead) { row.key = name; row.head = own ? avatar.portraitHead : null; BL.hud.renderFaceIcon(row.face, own ? avatar : face(name), null, 96); }
         const over = !dealer.busy && s.phase === "result", active = !dealer.busy && s.turn === j;
         // (a surrendered bet has already left the felt: half raked, half back in the stack)
         const net = R.paid(seat) - R.staked(seat), bet = R.staked(seat) - [...seat.hands, ...seat.extras || []].reduce((n, h) => n + (h.settled ? h.bet : 0), 0);
@@ -1044,7 +1049,7 @@
         yaw -= dx*.004;
         pitch = BL.math.clamp(pitch + (mine >= 0 && mode === "first" ? -dy : dy)*.004, -.65, .65);
       },
-      dispose() { unsubInviteRoster(); stopRail(); close(); marks.dispose(); dead = true;
+      dispose() { offFaces(); unsubInviteRoster(); stopRail(); close(); marks.dispose(); dead = true;
         rowsResized.disconnect(); for (const kind of ["wheel", "touchstart", "keydown"]) rowList.removeEventListener(kind, letGo); for (const old of departures.values()) old.close(); departures.clear(); directory.dispose(); endEdit(); slider.removeEventListener("input",slideAmount); typed.removeEventListener("keydown",submitAmount);
         typed.removeEventListener("focus",focusAmount); typed.removeEventListener("blur",blurAmount); prompt.hidden = panel.hidden = true; showSeatTab(false); for (const el of [panel,prompt,rulesDialog,seatOptions,leaveDialog]) el.removeEventListener("click", click); rulesDialog.removeEventListener("cancel", cancelRules); measure?.disconnect(); } };
   };

@@ -1,7 +1,7 @@
 // Ooga Chat's hosted chats (docs/ooga-chat-hosts.md), in a chunk of its own (`hosts`, ooga-chat-chunks.js), asked for
 // once a signed-in account's service offers them: the island's shared views (chat-hosts.js, which the island's cloud tab
 // draws with too) over the Ooga Chat tab (ooga-chat-views.js `chat`), with what only the app knows: its chats and
-// voice (`ctx.chats`, `ctx.actions.joinVoice`), its hosts' faces from the face sheet (ooga-chat-portraits.js) and the
+// voice (`ctx.chats`, `ctx.actions.joinVoice`), its hosts' current portraits (ooga-chat-portraits.js) and the
 // `{ chats }` (null when it can't be read), and `startChat(ask, json, boot, body)` starts one, `{ chat }` or the
 // refusal's `{ code, retryable, retryAfter }` (none when there is no answer), and `chatPreview(ask, json, boot, id)` a
 // chat's preview, each through that adapter's bounded `ask`.
@@ -34,7 +34,8 @@
       location.assign(new URL("/?goLive=1#title=" + encodeURIComponent(title), island));
       return "";
     };
-    const view = BL.chatHosts.create({ node, head, space, chats, joinVoice: () => ctx.actions.joinVoice(), mute: () => ctx.actions.mute(), faceOf, openIsland });
+    const view = BL.chatHosts.create({ node, head, space, chats, joinVoice: () => ctx.actions.joinVoice(), mute: () => ctx.actions.mute(), faceOf, openIsland,
+      rowFace: p => BL.oogaChatPortraits.participantImage(p) || p.face || (p.character ? faceOf(p.character) : "") });
     // Playing along on the island: beside Share in the room's bar, its words folding to an icon on a narrow screen.
     const toIsland = node.querySelector(".hc-open-island"), words = document.createElement("span");
     words.textContent = toIsland.title = toIsland.textContent;

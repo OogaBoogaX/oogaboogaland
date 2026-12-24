@@ -1402,8 +1402,9 @@
     // The player's own face, drawn see-through over the card's stone disc, again whenever the Ooga driven changes.
     const face = () => {
       const cave = hooks && hooks.player && hooks.player();
-      if (!head || !cave || cave === faced) return;
-      faced = cave;
+      if (!head || !cave || cave.portraitHead === faced) return;
+      faced = cave.portraitHead;
+      window_.draw();
       try { BL.hud.renderFaceIcon(head, cave, null, 96); } catch { faced = null; }
     };
     const opens = (L) => {

@@ -56,4 +56,11 @@ test("rule: a player met is asked about once while the room stays, again when it
   await room("connecting"); await room("live");
   await meet("ann", "bob");
   assert.equal(characters.get("bob").digest, published.get("bob"));
+  // Chat can open the mixed-case GitHub profile before seeing its first
+  // room tile. An open-joining file has the exact lower-case handle.
+  published.set("carol", "d".repeat(64));
+  characterLive.portrait("CaRol");
+  await settle();
+  assert.equal(characters.get("carol").handle, "carol");
+  assert.equal(characters.get("carol").digest, published.get("carol"));
 });

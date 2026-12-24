@@ -770,7 +770,7 @@ test("rule: a private hide and a missed quarantine survive deferred loads and re
     let notice, connect, poll, reads = 0;
     const context = createContext({ crypto, TextDecoder, TextEncoder, AbortController, AbortSignal,
       localStorage: { getItem: key => storage.get(key), setItem: (key, value) => storage.set(key, value) },
-      setTimeout: fn => queueMicrotask(fn), setInterval: fn => { poll = fn; },
+      setTimeout: (fn, ms, ...args) => queueMicrotask(() => fn(...args)), setInterval: fn => { poll = fn; },
       fetch: async url => {
         if (url.includes("?")) {
           queries.push(url);

@@ -21,6 +21,7 @@ import { capabilityOps } from "./chat-capability.js";
 import { contributorForEnv } from "./contributor-access.js";
 import CAST_ROWS from "./characters.gen.json" with { type: "json" };
 import { retiredCharacterAsset } from "./http.js";
+import { chatAppearance } from "./character-repos.js";
 import { publicOps } from "./chat-public.js";
 import { displayOps } from "./chat-display.js";
 import { profileOps } from "./profiles.js";
@@ -120,7 +121,8 @@ export const chatOps = ({ contributorForEnv: lookup }) => ({
   } },
 });
 
-export const OPS = { ...BASE_OPS, ...chatOps({ contributorForEnv }), ...capabilityOps({ contributorForEnv }), ...publicOps({ cast: CAST_ROWS }), ...revokeOps, ...readinessOps,
+export const OPS = { ...BASE_OPS,
+  appearance: { run: (env, envelope, ctx) => chatAppearance(env, envelope.payload || {}, ctx) }, ...chatOps({ contributorForEnv }), ...capabilityOps({ contributorForEnv }), ...publicOps({ cast: CAST_ROWS }), ...revokeOps, ...readinessOps,
   ...displayOps({ contributorForEnv }), ...profileOps({ contributorForEnv }) };
 
 const SOCKET_HEADERS = ["upgrade", "connection", "sec-websocket-key", "sec-websocket-version", "sec-websocket-extensions"];

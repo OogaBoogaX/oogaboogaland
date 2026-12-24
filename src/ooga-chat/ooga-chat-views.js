@@ -324,7 +324,6 @@
     if (!identity.participant || list.some((p) => p.id === identity.participant)) return list;
     const me = { id: identity.participant, role: "listener", source: "app", login: identity.login, display: identity.display || identity.login, face: identity.avatar,
       muted: false, hand: "" };
-    me.face = BL.oogaChatPortraits.participantImage(me) || me.face;
     const at = list.findIndex((p) => p.role === "listener");
     return at < 0 ? [...list, me] : [...list.slice(0, at), me, ...list.slice(at)];
   };
@@ -410,7 +409,7 @@
       // (`talking`).
       const speaker = p.role === "speaker", you = p.id === self;
       t.id = p.id; t.display = p.display; t.role = p.role; t.source = !speaker ? "" : p.source === "world" && !p.via ? "world" : "chat";
-      t.face = p.face || sheetFace(p.character); t.hand = p.hand || ""; t.self = you; t.rank = p.rank || ""; t.request = p.request || ""; t.chat = !!p.via; t.reconnecting = !!p.reconnecting;
+      t.face = BL.oogaChatPortraits.participantImage(p) || p.face || sheetFace(p.character); t.hand = p.hand || ""; t.self = you; t.rank = p.rank || ""; t.request = p.request || ""; t.chat = !!p.via; t.reconnecting = !!p.reconnecting;
       t.lower = you && ctx.media.state.role === "speaker";
       describeMic(ctx, p, you, t);
     };
@@ -430,9 +429,44 @@
     } });
     // The speakers' marks fill with their voices' levels on each meter read (ooga-chat-media.js `subscribeLevels`).
     const offLevels = ctx.media.subscribeLevels(() => tiles.levels((id) => id === self ? ctx.media.ownLevel() : ctx.media.level(id)));
+    // Let a parked Ooga compete for a model slot when scrolled into view.
+    // Observe the tile, not the picture that a publication replaces.
+    const subjects = new Map(), onScreen = new Map();
+    const visible = window.IntersectionObserver && new window.IntersectionObserver(entries => {
+      if (listeners.signal.aborted) return;
+      for (const { target, isIntersecting } of entries) {
+        const name = subjects.get(target);
+        if (name && isIntersecting && list.contains(target)) onScreen.set(target, name);
+        else onScreen.delete(target);
+      }
+      BL.oogaChatPortraits.visible(list, onScreen);
+    });
+    // Roster versions also change for hands and microphones. Keep the
+    // existing intersections until the tile or its subject really changes.
+    const syncVisible = () => {
+      let changed = false, index = 0;
+      for (const target of subjects.keys()) if (!list.contains(target)) {
+        visible.unobserve(target);
+        subjects.delete(target);
+        if (onScreen.delete(target)) changed = true;
+      }
+      for (const li of list.children) {
+        const p = people[index++];
+        const name = p.character || (p.id.startsWith("gh:") && p.login);
+        if (subjects.get(li) === name) continue;
+        if (subjects.has(li)) {
+          visible.unobserve(li);
+          if (onScreen.delete(li)) changed = true;
+        }
+        subjects.set(li, name);
+        if (name) visible.observe(li);
+      }
+      if (changed) BL.oogaChatPortraits.visible(list, onScreen);
+    };
     const render = () => {
       frame = 0;
       tiles.draw(people, describe);
+      if (visible) syncVisible();
       for (const [id, toggle] of volumeButtons) if (!list.contains(toggle)) volumeButtons.delete(id);
       for (const li of list.children) {
         li.classList.toggle("oc-self", li.dataset.id === self);
@@ -501,6 +535,10 @@
       cancelAnimationFrame(frame);
       offPop();
       offLevels();
+      visible?.disconnect();
+      subjects.clear();
+      onScreen.clear();
+      BL.oogaChatPortraits.visible(list, null);
       tiles.dispose();
       volumeButtons.clear();
       foot.dispose();
