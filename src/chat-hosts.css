@@ -424,16 +424,6 @@ body[data-ui="next"] :is(#cloud-panel, #chat-panel).panel { background: #101411f
 @media (pointer: coarse) {
   /* A full-width disclosure below the × can take its bottom-edge taps when the browser adjusts touch targets. */
   body[data-ui="next"] #sheet[data-dock="bottom"] #players-settings > summary { width: fit-content; }
-  /* Draw the desktop-sized face inside the full 44px button so taps near its edge still close the drawer. */
-  #sheet[data-dock="bottom"] #players-panel .people-close {
-    isolation: isolate; border: 0; border-radius: 0; background: none; font-size: 16px;
-  }
-  #sheet[data-dock="bottom"] #players-panel .people-close::before {
-    inset: 8px; z-index: -1; border: 1px solid var(--ui-face-edge); border-radius: var(--ui-r-in); background: var(--ui-face);
-  }
-  #sheet[data-dock="bottom"] #players-panel .people-close:is(:hover, :focus-visible, .virtual-hover)::before {
-    background: var(--ui-face-hover); border-color: var(--ui-highlight, var(--ui-face-edge));
-  }
   :root:has(#sheet[data-dock="bottom"][data-sized="false"] #players-panel:not([hidden])) {
     --drawer-height: max(calc(var(--drawer-share) * 1vh), calc(288px + var(--safe-bottom)));
   }

@@ -96,7 +96,7 @@ function local(path) {
   if (lstatSync(file).isFile()) return readFileSync(file, "utf8").replaceAll("\r\n", "\n");
 }
 
-async function refresh(hook) {
+async function refresh(hook, checkBase = false) {
   const old = previous(), signal = AbortSignal.timeout(hook ? 4500 : 12000);
   let snapshot;
   try {
@@ -151,6 +151,16 @@ async function refresh(hook) {
   }
   const status = online ? "Checked" : "Unverified (offline or GitHub unavailable). Last known";
   const lines = [status + " OBL rock " + head + "."];
+  // Only an explicit new-work check reads Git. Hooks and existing PRs follow the guides independently.
+  if (checkBase && online) {
+    const result = spawnSync("git", ["rev-parse", "--verify", "HEAD"], { cwd: root, encoding: "utf8" });
+    if (result.status !== 0) lines.push("Cannot verify local HEAD.");
+    else if (result.stdout.trim() !== head) lines.push("HEAD differs from official rock. Preserve this work. Start new work in a separate checkout at the checked revision.");
+    else {
+      lines.push("HEAD matches official rock.");
+      process.exitCode = 0;
+    }
+  }
   const unavailable = different.filter((p) => !(p in copies));
   if (!online || unavailable.length) lines.push(fallback);
   // Reserve room for the change signal and instructions even when a whole checkout is old.
@@ -213,5 +223,7 @@ if (mode === "--hook") {
 } else if (mode === "--read" || mode === "--diff") {
   console.log(read(process.argv[3], mode === "--diff"));
 } else {
-  console.log(await refresh(false).catch(() => "OBL guidance unverified. " + fallback));
+  const checkBase = mode === "--base";
+  if (checkBase) process.exitCode = 1;
+  console.log(await refresh(false, checkBase).catch(() => "OBL guidance unverified. " + fallback));
 }

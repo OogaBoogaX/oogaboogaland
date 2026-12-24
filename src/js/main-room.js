@@ -289,7 +289,7 @@
     let below = false, claim = null, claimOf = null, beside = "", claimAt = 0;
     let login = null, custom = false, backup = null, busy = false, folded = false, ready = false;
     const card = document.createElement("aside");
-    card.className = "hq-claim"; card.hidden = true;
+    card.className = "hq-claim menu-panel banner-panel"; card.hidden = true;
     card.setAttribute("role", "dialog");
     card.setAttribute("aria-label", "HQ room");
     card.innerHTML = '<header class="sound-mixer-head"><h2></h2><time></time>' +
@@ -299,7 +299,7 @@
       '<button type="button" data-action="release">Give up reservation</button></nav>';
     const [title, timer, close, note, fallback, primary, check, release] = card.querySelectorAll("h2,time,button,p,textarea");
     const reopen = document.createElement("button");
-    reopen.className = "hq-reopen"; reopen.type = "button"; reopen.hidden = true;
+    reopen.className = "hq-reopen menu-button banner-action"; reopen.type = "button"; reopen.hidden = true;
     for (const type of ["pointerdown", "mousedown", "touchstart", "keydown"])
       for (const node of [card, reopen]) node.addEventListener(type, e => e.stopPropagation());
     document.body.append(card, reopen);

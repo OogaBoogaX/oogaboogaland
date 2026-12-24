@@ -35,10 +35,13 @@ The page is static with four live feeds: the mempool.space socket (`mempool.js`)
 - Vanilla JavaScript only: no frameworks, TypeScript, bundler, npm dependencies, external scripts or fonts. `package.json` holds only the build and test scripts.
 - Keep the content policy strict. `src/index.html` allows `self` scripts and styles and `connect-src 'self' https: wss:` (an owner decision so the page can poll its feeds; `'self'` lets local `wrangler dev` reach the Worker over http); the build pins inline blocks by hash, and the Worker's pages (`--page-assets`) load the main script and stylesheet as same-origin files instead. Never add `unsafe-inline`, `unsafe-eval`, or a non-`self` script or style origin.
 - Smallest change that works. No refactors, reformatting or renames the task does not need. Match the surrounding style.
+- For a HUD or menu change, read [the HUD layout](docs/hud-layout.md) and [A pop-up or menu](docs/adding-things.md#a-pop-up-or-menu). Reuse Sound, Controls and Map components and theme tokens. Keep feature CSS to layout. Record default desktop and phone coverage in the PR and list unplayed cases for the maintainer.
 - No console noise. The suite fails a check if the console is not clean.
 - Testing follows the Testing section. Never weaken or skip a check.
 
 ## Before you build: what exists and what is in flight
+
+For a new PR, once Git work is authorized, fetch `rock` from [the official repository](https://github.com/OogaBoogaX/oogaboogaland), even in a fork. Start a clean branch at that fetched commit. Before editing, run `node scripts/agent-guidance.mjs --base` and record the matching SHA in Scope. [If it differs](docs/agent-guidance.md#starting-a-branch), preserve local work. For an existing PR keep its branch, refresh guidance normally and let the queue handle updates.
 
 Many people's agents work on this repository at once. Before editing anything for a new piece of work (not a follow-up inside a PR you already own), find out whether it is built, being built, or would collide with something being built, and tell the person what you found before you start.
 

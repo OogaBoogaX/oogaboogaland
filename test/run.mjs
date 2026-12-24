@@ -34655,6 +34655,99 @@ const hostedChatsIsland = (phone) => ({ name: phone ? "hosted chats island phone
     Object.values(ok).every(Boolean), JSON.stringify({ ok, list, dialog, hosting, opened, queue, menu, preview: preview.preview, joined, requested, invited, speaking, openSpeaking, left, cohosted, cohostMenu, madeSpeaker, full, withdrawn, offer, cohosting, offerAgain, rejoined }));
 } });
 const TESS_TOURED = `try { localStorage.setItem("ooga-tess-tour", "1"); } catch {}`;
+const roomBanner = phone => ({ name: "room banner", why: "regression: the folded room action left an empty row and overlapped other controls on narrow screens", run: async b => {
+  const inspect = (drawer = false) => b.evaluate(`(async () => {
+    const H = __ooga.headquarters, rooms = H.mainRooms, room = H.hangingSigns[0].room;
+    const net = BL.net.state, enabled = net.characterRepos, account = net.me, saved = window.fetch;
+    const card = document.querySelector(".hq-claim"), reopen = document.querySelector(".hq-reopen");
+    const box = node => node.getBoundingClientRect().toJSON(), note = document.getElementById("mic-note");
+    const rail = box(document.getElementById("rail")), radar = document.getElementById("minimap");
+    const clear = r => r.width > 0 && r.left >= 0 && r.right <= innerWidth && r.top >= rail.top && r.bottom <= innerHeight &&
+      [...document.querySelectorAll("#rail, .weapon-equipment-row > *, .presets[data-scene=hub]")].every(node => {
+        const other = box(node);
+        return !other.width || r.right <= other.left || r.left >= other.right || r.top >= other.bottom || r.bottom <= other.top;
+      });
+    try {
+      net.characterRepos = true;
+      window.fetch = async (path, options) => path === "/api/characters/published?rooms=1"
+        ? { ok: true, json: async () => ({ rooms: [], keys: [room.roomKey] }) } : saved(path, options);
+      await rooms.refresh();
+      rooms.step(-1, room.entrance, room.floor);
+      card.querySelector(".modal-close").click();
+      BL.hud.showMic({}, false, false);
+      BL.hud.placeMic();
+      const alone = box(reopen), mapAlone = box(radar);
+      BL.hud.showMic({ micWanted: true, held: true }, false, true);
+      const held = box(note), stacked = box(reopen), mapStacked = box(radar);
+      if (${drawer}) {
+        // The Commons is only available to signed-in visitors.
+        net.me = { id: 71, login: "w-s-bitcoin", display: "Test player" };
+        __ooga.hud.selectTab("chat");
+        const sheet = document.getElementById("sheet");
+        // Read the resting top, without the transform that slides the drawer in.
+        return { top: sheet.offsetTop, button: stacked.bottom, shown: stacked.height > 0 && held.height > 0 &&
+          sheet.dataset.open === "true" && sheet.dataset.sized === "false" && !document.getElementById("chat-panel").hidden };
+      }
+      BL.hud.showMic({}, false, true);
+      const join = box(note), returned = box(reopen), mapReturned = box(radar);
+      reopen.click();
+      BL.hud.placeMic();
+      const open = box(card);
+      return { alone, held, stacked, join, returned, open, rail, mapAlone, mapStacked, mapReturned,
+        fits: [alone, held, stacked, returned, open].every(clear),
+        shared: card.matches(".menu-panel") && document.getElementById("sound-mixer").matches(".menu-panel") &&
+          card.querySelector("nav button").offsetHeight > 0 && !reopen.offsetHeight };
+    } finally {
+      if (${drawer}) { BL.sheet.closePanel("chat"); net.me = account; }
+      window.fetch = saved;
+      net.characterRepos = enabled;
+      rooms.step(-1, room, 0);
+      BL.hud.showMic({}, false, false);
+      BL.hud.placeMic();
+    }
+  })()`);
+  const result = await inspect(), { alone, held, stacked, join, returned, open, rail } = result;
+  if (phone) {
+    const radar = `(() => {
+      const box = node => node.getBoundingClientRect(), menu = box(document.getElementById("rail-menu"));
+      const map = box(document.getElementById("minimap-canvas")), jump = box(document.getElementById("act"));
+      return map.width > 0 && map.width === map.height && map.right === menu.right && map.top > menu.bottom &&
+        map.bottom < (jump.height ? jump.top : innerHeight) && !document.querySelector(".minimap-zoom").offsetWidth &&
+        !document.querySelector(".minimap-caption").offsetWidth;
+    })()`;
+    result.portrait = await b.evaluate(radar);
+    result.range = await b.evaluate(`(() => {
+      const full = document.getElementById("minimap-full"), button = document.getElementById("minimap-zoom-in");
+      document.getElementById("minimap-canvas").click();
+      const out = document.getElementById("minimap-zoom-out");
+      const reachable = full.open && full.contains(button) && button.offsetHeight > 0 &&
+        out.getBoundingClientRect().right <= button.getBoundingClientRect().left && out.offsetHeight > 0;
+      button.click();
+      const near = localStorage.getItem("ooga-minimap-zoom");
+      out.click();
+      document.getElementById("minimap-full-close").click();
+      return reachable && near !== localStorage.getItem("ooga-minimap-zoom");
+    })()`);
+    const turn = async (width, height) => {
+      await b.send("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: 2, mobile: true });
+      await b.sleep(300);
+    };
+    try {
+      await turn(PHONE_SIZE.h, PHONE_SIZE.w);
+      result.landscape = await b.evaluate(radar);
+      await turn(568, 320);
+      result.short = await b.evaluate(radar);
+      result.drawer = await inspect(true);
+    } finally { await turn(PHONE_SIZE.w, PHONE_SIZE.h); }
+  }
+  record("room banner: visible actions take the first free row, the card clears the controls and the touch radar fits below Menu on rotation",
+    result.fits && result.shared && held.height > 0 && stacked.top >= held.bottom && open.top >= returned.top &&
+    (phone ? !join.width && returned.top === alone.top && result.mapAlone.width > 0 && result.mapAlone.top >= alone.bottom &&
+      result.mapStacked.top >= stacked.bottom && result.mapReturned.top === result.mapAlone.top &&
+      result.portrait && result.range && result.landscape && result.short && result.drawer.shown && result.drawer.top >= result.drawer.button
+      : alone.top === rail.top && join.top === rail.top && returned.top >= join.bottom),
+    JSON.stringify(result));
+} });
 // Exercise the menu handoff with a local identity. Count calls at the network boundary without leaving the page.
 const sharedFooter = (phone) => ({ name: "shared footer", why: "rule: the lowest people window owns the only session controls, including after a move, tie and close", run: async b => {
   const folder = join(root, "untracked", "footer");
@@ -34880,7 +34973,8 @@ const sharedFooter = (phone) => ({ name: "shared footer", why: "rule: the lowest
     JSON.stringify({ out, rows, commons, bananas, cloud, expanded, escaped, actions }));
 } });
 for (const phone of [false, true]) scene("hub", { label: "shared footer", query: "ui=next&chats=fixture&character=w-s-bitcoin&pos=0&tessnews=2099-01-01",
-  opts: { ...(phone ? PHONE_SIZE : { w: 1440, h: 960 }), initScript: TESS_TOURED }, steps: [sharedFooter(phone)] });
+  opts: { ...(phone ? PHONE_SIZE : { w: 1440, h: 960 }), initScript: TESS_TOURED + 'localStorage.setItem("ooga-minimap", "1");' },
+  steps: [roomBanner(phone), sharedFooter(phone)] });
 scene("hub", { label: "hosted chats", query: "chats=fixture&character=w-s-bitcoin&pos=0", opts: { initScript: TESS_TOURED }, steps: [hostedChatsIsland(false)] });
 scene("hub", { label: "hosted chats phone", query: "chats=fixture&character=w-s-bitcoin&pos=0", opts: { ...PHONE_SIZE, initScript: TESS_TOURED }, steps: [hostedChatsIsland(true)] });
 scene("hub", { label: "outdoor travel", query: "islandworld=0", opts: { initScript: `window.BL={};let outdoorCrew;Object.defineProperty(BL,"crew",{configurable:true,get:()=>outdoorCrew,set:value=>{outdoorCrew=value;const create=value.create;value.create=ctx=>{window.__outdoorTravelContext=ctx;return create(ctx);};}});` }, steps: [hubOutdoorTravel] });

@@ -26,7 +26,7 @@ for (const config of [".codex/hooks.json", ".claude/settings.json"]) {
     const fixture = join(dir, "github.mjs");
     const env = { ...process.env, CLAUDE_PROJECT_DIR: dir, NODE_OPTIONS: "--import=" + pathToFileURL(fixture).href };
     function publish(version, guide, extra = {}) {
-      const head = version.repeat(40), tree = [];
+      const head = version.length === 1 ? version.repeat(40) : version, tree = [];
       const api = "https://api.github.com/repos/OogaBoogaX/oogaboogaland";
       const responses = {
         [api + "/commits?sha=rock&per_page=1"]: [{ sha: head, commit: { tree: { sha: head } } }],
@@ -97,5 +97,16 @@ for (const config of [".codex/hooks.json", ".claude/settings.json"]) {
     for (const line of long.split("\n").filter((line) => line.includes(" -> "))) {
       assert.ok(existsSync(join(dir, line.split(" -> ")[1])));
     }
+    // The same guides on two commits don't prove a new branch started at the live tip.
+    const git = (...args) => execFileSync("git", args, { cwd: dir, encoding: "utf8" }).trim();
+    git("-c", "user.name=Fixture", "-c", "user.email=test@example.org", "commit", "--allow-empty", "--no-gpg-sign", "-m", "base");
+    const base = () => execFileSync(process.execPath, ["scripts/agent-guidance.mjs", "--base"], { cwd: dir, env, encoding: "utf8" });
+    assert.throws(base, e => e.status === 1 && e.stdout.includes("HEAD differs"));
+    const head = git("rev-parse", "HEAD");
+    publish(head, "new\n", extra);
+    assert.match(base(), /HEAD matches official rock/);
+    offline();
+    assert.throws(base, e => e.status === 1 && e.stdout.includes("Unverified"));
+    assert.equal(git("rev-parse", "HEAD"), head);
   });
 }

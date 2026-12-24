@@ -689,7 +689,7 @@ body[data-active-scene="block"] .view-hud {
   width: 100%;
   max-width: none;
   height: var(--sheet-height, 52vh);
-  max-height: max(0px, calc(var(--chat-viewport, 100vh) - 74px - var(--safe-top)));
+  max-height: max(0px, calc(var(--chat-viewport, 100vh) - max(74px + var(--safe-top), var(--banner-foot, 0px))));
   border-radius: var(--radius) var(--radius) 0 0;
 }
 
@@ -1225,11 +1225,15 @@ body[data-active-scene="block"] .view-hud {
 .bedroom-controls button::after { content: "Off"; float: right; color: #c8bcaa; }
 .bedroom-controls button[aria-pressed="true"]::after { content: "On"; color: #aee2c2; }
 .bedroom-controls button[aria-pressed="true"] { background: #294337; }
-.hq-claim, .hq-reopen {
-  position: fixed; z-index: 12; left: 50%; transform: translateX(-50%); top: calc(58px + var(--safe-top));
-  pointer-events: auto; text-align: left;
+/* Put the action class on the whole folded row. Its width must not depend on the left offset we measure for it. */
+.banner-panel, .banner-action {
+  position: fixed; z-index: 12; left: var(--mic-x, 50%); transform: translateX(-50%);
+  top: var(--mic-top, var(--banner-controls-bottom, calc(58px + var(--safe-top))));
+  max-width: calc(100vw - 16px - 2 * max(var(--safe-left), var(--safe-right)));
+  pointer-events: auto; text-align: left; overflow-wrap: anywhere;
 }
-.hq-claim[hidden], .hq-claim [hidden], .hq-reopen[hidden] { display: none; }
+.banner-action { width: max-content; box-sizing: border-box; }
+.banner-action[hidden], .banner-action [hidden], .menu-panel[hidden], .menu-panel [hidden] { display: none; }
 .hq-claim .sound-mixer-head h2 { white-space: normal; }
 .hq-claim time { font: 700 13px var(--mono); color: var(--accent-text); }
 .hq-claim section { min-height: 0; overflow: auto; padding: 10px 12px; }
@@ -1239,17 +1243,18 @@ body[data-active-scene="block"] .view-hud {
   border: 1px solid var(--wood-edge); border-radius: var(--ui-r-in, 6px); background: var(--tablet); color: var(--paper); font: inherit;
 }
 .hq-claim nav { display: flex; flex-wrap: wrap; gap: 9px; padding-bottom: 3px; }
-.hq-claim nav button, .hq-reopen {
+.menu-panel nav button, .menu-button {
   border-radius: 6px; padding: 6px 12px; color: var(--paper); background: var(--stone); border: 2px solid var(--wood-edge);
   box-shadow: 0 3px 0 var(--nail); font: inherit; font-weight: 700; cursor: pointer; min-height: 36px;
 }
-.hq-claim nav button:hover, .hq-reopen:hover { background: var(--stone-lt); }
-.hq-claim nav button.primary { flex: 1; background: linear-gradient(#e2a04a, var(--accent)); color: var(--accent-ink); }
+.menu-panel nav button:hover, .menu-button:hover { background: var(--stone-lt); }
+.hq-claim nav button.primary { flex: 1; }
+.menu-panel nav button.primary, .menu-button.primary { background: linear-gradient(#e2a04a, var(--accent)); color: var(--accent-ink); }
 .hq-claim nav button[data-action="release"] { flex-basis: 100%; }
-.hq-claim button:disabled { opacity: 0.55; cursor: default; }
-.hq-claim :focus-visible, .hq-reopen:focus-visible { outline: 2px solid var(--ui-highlight, var(--accent-text)); outline-offset: 2px; }
+.menu-panel button:disabled, .menu-button:disabled { opacity: 0.55; cursor: default; }
+.menu-panel :focus-visible, .menu-button:focus-visible { outline: 2px solid var(--ui-highlight, var(--accent-text)); outline-offset: 2px; }
 @media (pointer: coarse) {
-  .hq-claim nav button, .hq-reopen { min-height: 44px; }
+  .menu-panel nav button, .menu-button { min-height: 44px; }
 }
 /* The voice switch prompt (voice-handoff.js), the island's and Ooga Chat's alike: a planked card floating under the
    banner, over the panels, that takes no focus by itself; Not now beside the amber Switch here. */
@@ -1361,7 +1366,6 @@ body[data-active-scene="block"] .view-hud {
   #chat-panel .chat-tool[aria-expanded="true"],
   #chat-panel .chat-tool[aria-pressed="true"] { border-color: var(--accent); color: var(--accent-text); }
   #chat-panel .chat-tool:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
-  #chat-panel > .panel-title .people-close { flex: none; min-width: 40px; height: 40px; }
   #chat-panel > .panel-title h2 { min-width: 0; }
 
   /* The drawer's room goes to the conversation: the about note waits for full screen. */
@@ -1417,7 +1421,7 @@ body[data-active-scene="block"] .view-hud {
   }
   .sheet[data-dock="bottom"][data-open="true"]:not([hidden]):has(#chat-panel:not([hidden])) ~ :is(.joysticks, .bottom-hud > .act) { display: none !important; }
   #chat-panel > .panel-title { min-height: 36px; }
-  #chat-panel .chat-tool:not([hidden]), #chat-panel > .panel-title .people-close { height: 36px; min-width: 36px; }
+  #chat-panel .chat-tool:not([hidden]) { height: 36px; min-width: 36px; }
   #chat-panel .chat-form input, #chat-panel .chat-display-form input, #chat-panel .chat-send, #chat-panel .commons-emoji, #chat-panel .chat-display-save { min-height: 44px; }
   #chat-panel .chat-row { padding: 6px 0; }
 }
@@ -1466,7 +1470,7 @@ body[data-active-scene="block"] .view-hud {
   flex: none;
   width: 28px;
   height: 28px;
-  margin: -4px -4px 0 0;
+  margin: 0;
   padding: 0;
   color: var(--paper);
   background: rgba(0, 0, 0, 0.22);
@@ -3143,6 +3147,10 @@ button.players-hand:focus-visible { outline: 2px solid var(--accent); outline-of
 /* The new layout's microphone: a button of the rail's beside the bell (hud.js `showMicButton`), grey before voice, its
    capsule filled by the visitor's voice while open. On a phone or a touch screen it stands in the note's place, but for
    a held microphone's words and why voice failed. */
+body[data-ui="next"] :is(.mic-note, .pet-note) {
+  box-sizing: border-box; width: max-content; max-width: calc(100vw - 16px - 2 * max(var(--safe-left), var(--safe-right)));
+  white-space: normal; overflow-wrap: anywhere;
+}
 body[data-ui="next"] .rail > #rail-mic[data-mic="off"] { color: #8b8f8d; }
 body[data-ui="next"] .rail > #rail-mic:disabled { cursor: default; opacity: 0.6; }
 body[data-ui="next"] .rail > #rail-mic[data-mic="live"] { color: #9ff0b8; border-color: rgba(34, 197, 94, 0.75); }
@@ -10441,7 +10449,7 @@ body[data-active-scene] :is(.world-clock, .world-block) {
   right: max(8px, var(--sound-mixer-right, 16px));
   z-index: 95;
 }
-.sound-mixer, .hq-claim {
+.menu-panel {
   display: flex;
   flex-direction: column;
   gap: 8px;
@@ -10457,8 +10465,10 @@ body[data-active-scene] :is(.world-clock, .world-block) {
   pointer-events: auto;
   outline: none;
 }
-.hq-claim { max-height: calc(100dvh - 70px - var(--safe-top) - var(--safe-bottom)); overflow: auto; }
-.sound-mixer[hidden] { display: none; }
+.menu-panel.banner-panel {
+  max-height: calc(100dvh - var(--mic-top, var(--banner-controls-bottom, calc(58px + var(--safe-top)))) - 12px - var(--safe-bottom));
+  overflow: auto; overscroll-behavior: contain;
+}
 .sound-mixer-head { flex: none; display: flex; align-items: center; gap: 8px; min-height: 28px; }
 .sound-mixer-head h2 { margin: 0 auto 0 0; font-size: 14px; font-weight: 700; line-height: 1; letter-spacing: 0.06em; white-space: nowrap; color: var(--paper); filter: drop-shadow(0 1px 0 rgba(0, 0, 0, 0.6)); }
 .sound-mixer-toggle, .sound-mixer-close, .sound-mixer-reset {
@@ -10780,8 +10790,8 @@ body[data-ui="next"] .notifications-signin-go {
 .notifications-foot { flex: none; display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .notifications-foot p { margin: 0; font-size: 10px; line-height: 1; white-space: nowrap; color: var(--accent-text); filter: drop-shadow(0 1px 0 rgba(0, 0, 0, 0.6)); }
 @media (pointer: coarse) {
-  .notification-drop { width: 36px; height: 36px; top: 4px; right: 0; }
-  .notification-review .notification-link { padding-right: 40px; }
+  .notification-drop { top: 0; right: 0; }
+  .notification-review .notification-link { padding-right: 48px; }
   .notification-link { min-height: 40px; }
   .notification-move-go { min-height: 40px; padding: 9px 14px; }
 }
@@ -17557,11 +17567,11 @@ body.dsb-active #destination-return:not([hidden]) ~ #destination-waypoint {
 }
 
 /* Duels (duel.js): the target, a challenge heard and the duel's bars, in one column in the middle of the screen's
-   top, under the mic note while it shows (hud.js `placeDuel`; the classic layout's place is here). */
+   top, under the visible actions (hud.js `placeMic`; the classic layout's place is here). */
 .duel-stack {
   position: absolute;
-  left: 50%;
-  top: var(--duel-top, var(--banner-controls-bottom, calc(72px + var(--safe-top))));
+  left: var(--mic-x, 50%);
+  top: var(--mic-top, var(--banner-controls-bottom, calc(72px + var(--safe-top))));
   transform: translateX(-50%);
   z-index: 30;
   display: flex;
@@ -17811,8 +17821,6 @@ body:is([data-active-scene="keep"], [data-active-scene="keephalls"]) .toast {
 .genesis-portal[hidden] { display: none; }
 .genesis-portal .gp-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 6px; }
 .genesis-portal .gp-kicker { font-size: 10px; letter-spacing: 0.12em; opacity: 0.7; }
-.genesis-portal .gp-x { background: none; border: 0; color: inherit; font: inherit; font-size: 18px; line-height: 1; cursor: pointer; opacity: 0.6; padding: 0 2px; }
-.genesis-portal .gp-x:hover { opacity: 1; }
 .genesis-portal h3 { margin: 4px 0 6px; font-size: 15px; letter-spacing: 0.08em; }
 .genesis-portal p { margin: 0 0 8px; }
 .genesis-portal .gp-prog { font-size: 11px; letter-spacing: 0.1em; color: var(--gn-gold); margin-bottom: 6px; }
@@ -18548,46 +18556,33 @@ dialog.poker-chips > p:empty { display:none; }
 }
 
 @media (pointer: coarse) {
-  .minimap-caption #minimap-title {
-    display: none;
-  }
-
-  .minimap-caption span + span::before {
-    content: none;
-  }
-
+  /* Touch opens the full map directly from the radar. Leave Jump and Attack their own space below it. */
+  #minimap :is(.minimap-zoom, .minimap-caption) { display: none; }
   .minimap {
-    top: calc(120px + var(--safe-top, 0px));
+    --map-top: max(calc(120px + var(--safe-top)), var(--middle-bottom, 0px));
+    --map-size: clamp(0px, var(--map-limit, 100dvh) - var(--map-top) - var(--ui-gap, 6px), 132px);
+    top: var(--map-top);
     bottom: auto;
     left: auto;
-    right: calc(22px + var(--safe-right, 0px));
-    width: 132px;
+    right: calc(22px + var(--safe-right));
+    width: var(--map-size);
   }
-
-  .minimap-canvas {
-    width: 132px;
-    height: 132px;
-  }
-
-  .minimap-zoom {
-    right: -18px;
-  }
-
-  .minimap-zoom button {
-    min-width: 32px;
-    height: 32px;
-  }
+  .minimap-canvas { width: var(--map-size); height: var(--map-size); }
 }
 
 @media (pointer: coarse) and (orientation: portrait) {
   .minimap {
-    top: calc(96px + var(--safe-top, 0px));
-    left: calc(12px + var(--safe-left, 0px));
+    --map-top: max(calc(96px + var(--safe-top)), var(--middle-bottom, 0px));
+    left: calc(12px + var(--safe-left));
     right: auto;
   }
+}
 
-  .minimap-zoom {
-    right: -38px;
+/* The classic title takes the top of a short phone. Beside a lifted Jump there is still room for the radar. */
+@media (pointer: coarse) and (orientation: landscape) and (max-height: 500px) {
+  body[data-ui="classic"]:has(.sheet[data-dock="bottom"][data-sticks="true"][data-open="true"]:not([hidden])) .minimap {
+    right: calc(var(--safe-right) + var(--stick-size) + 40px);
+    --map-size: 64px;
   }
 }
 
@@ -18866,22 +18861,17 @@ body[data-ui="next"] .minimap-card .actions :is(.minimap-card-go, .minimap-card-
 body[data-ui="next"] .minimap-card .actions button:enabled:hover { border-color: var(--ui-highlight, var(--ui-gold-bright)); }
 @media (pointer: coarse) {
   body[data-ui="next"] .minimap {
-    top: var(--banner-controls-bottom, calc(64px + var(--safe-top)));
-    right: calc(var(--safe-right) + 56px + 2 * var(--ui-gap));
+    --map-top: max(var(--banner-controls-bottom, calc(64px + var(--safe-top))), var(--middle-bottom, 0px));
+    right: calc(var(--safe-right) + var(--ui-gap));
     left: auto;
     bottom: auto;
   }
-  body[data-ui="next"] .minimap-zoom { right: -56px; gap: 3px; }
-  body[data-ui="next"] :is(.minimap-zoom, .minimap-full-tools, .minimap-card .actions, .controls-help-buttons) button {
+  body[data-ui="next"] :is(.minimap-full-tools, .minimap-card .actions, .controls-help-buttons) button {
     min-width: 44px;
     min-height: 44px;
     padding-inline: 4px;
   }
   body[data-ui="next"] .minimap-card { bottom: calc(36px + var(--safe-bottom)); }
-}
-/* On short screens the jump and attack buttons need the entire right edge. */
-@media (pointer: coarse) and (orientation: landscape) and (max-height: 500px) {
-  body[data-ui="next"] .minimap { right: calc(var(--safe-right) + var(--stick-size) + 88px); }
 }
 
 /* Clear the corner for a smaller, inert radar while a narrow Controls dialog is up. */
@@ -18986,6 +18976,15 @@ body[data-ui="next"] .minimap-card .actions button:enabled:hover { border-color:
 .minimap-switch-row { display: flex; align-items: center; gap: 12px; }
 .minimap-switch-row > span { flex: 1; display: flex; flex-direction: column; }
 .minimap-switch-row b { font-size: 14px; }
+/* On touch the radar's existing zoom buttons live with its switch, away from the play area. */
+@media (pointer: coarse) {
+  .minimap-switch-row { gap: 6px; }
+  .minimap-switch-row > button:not([role="switch"]) {
+    flex: none; width: 44px; height: 44px; padding: 0; border: 1px solid var(--ui-face-edge, var(--wood-edge));
+    border-radius: var(--ui-r-in, 6px); color: var(--paper); background: var(--ui-face, var(--stone)); font-size: 18px;
+  }
+  .minimap-switch-row > button:disabled { opacity: 0.45; }
+}
 .minimap-switch-row small { color: #a9a59c; font-size: 12px; }
 #minimap-switch {
   position: relative; flex: none; width: 52px; height: 30px; padding: 0; border: 1px solid #ffffff33; border-radius: 15px;
@@ -19089,13 +19088,14 @@ body[data-ui="next"][data-active-scene="hub"] .board-floating button:not(.sheet-
 }
 
 body[data-ui="next"][data-active-scene="hub"] .hq-claim p { color: var(--ui-text); font-size: 14px; }
-body[data-ui="next"][data-active-scene="hub"] :is(.hq-reopen, .hq-claim nav button):enabled:hover { border-color: var(--ui-highlight); }
+body[data-ui="next"] :is(.menu-button, .menu-panel nav button):enabled:hover { border-color: var(--ui-highlight, var(--accent)); }
 /* One primary action per prompt. Selected tabs and tools match enabled menu settings. */
 body[data-ui="next"][data-active-scene="hub"] :is(
   .greeter-choice, .greeter-stop, .greeter-chip, .still-there button, .equipment-update button, .duel-button, .recipe-actions button,
   .microphone-dialog .foot-button, .controls-modes button,
-  .pad-settings button:not(.modal-close), .pad-prompt button, .hq-reopen, .hq-claim nav button
-) {
+  .pad-settings button:not(.modal-close), .pad-prompt button
+),
+body[data-ui="next"] :is(.menu-button, .menu-panel nav button) {
   border: 1px solid var(--ui-face-edge); border-radius: var(--ui-r-btn); background: var(--ui-face);
   color: var(--ui-text); font: 600 13px/1.2 var(--ui-font); text-transform: none; letter-spacing: normal;
   box-shadow: none; text-shadow: none; cursor: pointer;
@@ -19114,7 +19114,8 @@ body[data-ui="next"][data-active-scene="hub"] :is(.greeter-menu, .still-there, .
 }
 body[data-ui="next"][data-active-scene="hub"] :is(.controls-help, .pad-settings, .minimap-layers, .banana-units, .destination-map-tools)
   button:is([aria-pressed="true"], [aria-selected="true"]),
-body[data-ui="next"][data-active-scene="hub"] :is(.sound-mixer-toggle, .pm-switch-button, .reaction-hand)[aria-pressed="true"],
+body[data-ui="next"] :is(.menu-panel button, .menu-button):is([aria-pressed="true"], [aria-selected="true"]),
+body[data-ui="next"][data-active-scene="hub"] :is(.pm-switch-button, .reaction-hand)[aria-pressed="true"],
 body[data-ui="next"][data-active-scene="hub"] #chat-panel .chat-tool[aria-pressed="true"],
 body[data-ui="next"][data-active-scene="hub"] :is(.commons-emoji[aria-expanded="true"], .reaction-colour[aria-checked="true"]),
 body[data-ui="next"][data-active-scene="hub"] .controls-keys kbd[data-pressed="true"] {
@@ -19135,7 +19136,7 @@ body[data-ui="next"][data-active-scene="hub"] .banana-units button[aria-pressed=
 body[data-ui="next"][data-active-scene="hub"] .board-floating .board-filter-tabs button[aria-selected="true"] { background: var(--ui-on-face); }
 body[data-ui="next"][data-active-scene="hub"] .board-floating .board-filter-tabs button:focus-visible { outline-offset: 2px; }
 body[data-ui="next"][data-active-scene="hub"] .board-floating .board-dot[aria-current="true"]::before { background: var(--ui-on); }
-body[data-ui="next"][data-active-scene="hub"] .sound-mixer input[type="range"] { --accent: var(--ui-on); }
+body[data-ui="next"] .menu-panel input[type="range"] { --accent: var(--ui-on); }
 body[data-ui="next"][data-active-scene="hub"] .sound-mixer-toggle[aria-pressed="true"]:hover { border-color: var(--ui-highlight); }
 body[data-ui="next"][data-active-scene="hub"] :is(.sound-mixer-row output, .pad-field output, .controls-row:has([data-pressed="true"])) {
   color: var(--ui-on-text);
@@ -19158,8 +19159,9 @@ body[data-ui="next"][data-active-scene="hub"] :is(
   #equipment-accept, .microphone-dialog .foot-primary, #arrival-route #arrival-guide, .greeter-row .greeter-choice:first-child, .still-there button,
   [data-duel="accept"], [data-action="recipe-copy"], #pad-done, .pad-prompt button:not(.plain),
   .minimap-card-go, .minimap-card-go[hidden] + button, .board-filter-done, .profile-dialog .panel-primary,
-  .hq-claim nav button.primary, .notifications-signin-go, .rail .account-top[data-signed="false"], .game-menu-account button[data-primary="true"]
-):enabled {
+  .notifications-signin-go, .rail .account-top[data-signed="false"], .game-menu-account button[data-primary="true"]
+):enabled,
+body[data-ui="next"] :is(.menu-button, .menu-panel nav button).primary:enabled {
   background: linear-gradient(var(--action-top, #e2a04a), var(--action-bottom, var(--accent)));
   color: var(--accent-ink); border-color: transparent;
 }
@@ -19567,12 +19569,7 @@ body[data-ui="next"] :is(.sheet, .board-floating) .sheet-edge:is(:active, :focus
    the menu's rows (below). */
 .people-close { display: none; }
 body[data-ui="next"] .sheet .sheet-expand { display: none; }
-body[data-ui="next"] .people-close {
-  position: relative; flex: none; display: inline-grid; place-items: center; width: 28px; height: 28px; margin: 0; padding: 0;
-  border: 1px solid var(--ui-face-edge); border-radius: var(--ui-r-in); background: var(--ui-face); color: var(--ui-text);
-  font: 18px/1 var(--ui-font); cursor: pointer;
-}
-body[data-ui="next"] .people-close:is(:hover, :focus-visible) { background: var(--ui-face-hover); }
+body[data-ui="next"] .people-close { position: relative; display: inline-grid; place-items: center; margin: 0; }
 
 /* Glass needs no carved lettering, nail heads or drop shadows: titles read as plain text. */
 body[data-ui="next"] :is(.sheet, .notifications, .sound-mixer, .game-menu) [data-sign][aria-label] > svg.sign { display: none; }
@@ -19592,7 +19589,7 @@ body[data-ui="next"] :is(.notifications-head h2, .sound-mixer-head h2, .panel-he
 }
 body[data-ui="next"] :is(.notifications-here, .sound-mixer-here) { font-family: var(--ui-font); filter: none; text-shadow: none; color: var(--ui-muted); letter-spacing: 0.1em; }
 body[data-ui="next"] .slab { border-width: 1px; border-radius: var(--ui-r-btn); }
-body[data-ui="next"] :is(.notifications, .sound-mixer, .hq-claim) { border-width: 1px; border-radius: var(--ui-r); box-shadow: 0 14px 40px #0009; font-family: var(--ui-font); -webkit-backdrop-filter: blur(12px); backdrop-filter: blur(12px); }
+body[data-ui="next"] :is(.notifications, .menu-panel) { border-width: 1px; border-radius: var(--ui-r); box-shadow: 0 14px 40px #0009; font-family: var(--ui-font); -webkit-backdrop-filter: blur(12px); backdrop-filter: blur(12px); }
 
 /* The menu: under its button, one column of rows, the account and the way out at its foot. */
 .game-menu { display: none; }
@@ -19623,30 +19620,11 @@ body[data-ui="next"] .game-menu {
 body[data-ui="next"] .game-menu[hidden] { display: none; }
 /* Every pop-up panel is the poker player rail's glass: its colour and edge, as see-through, with nothing blurred behind it
    (the Ember Den's dialogs keep their felt heading). */
-body[data-ui="next"] :is(.sheet-body, .notification-pop, .notifications, .sound-mixer, .game-menu) { -webkit-backdrop-filter: none; backdrop-filter: none; }
+body[data-ui="next"] :is(.sheet-body, .notification-pop, .notifications, .menu-panel, .game-menu) { -webkit-backdrop-filter: none; backdrop-filter: none; }
 body[data-ui="next"] #poker dialog:is(.poker-leave, .poker-sheet) { background: var(--ui-glass); border: 1px solid var(--ui-edge); box-shadow: 0 6px 18px #0006; }
 /* The emoji picker floats over the middle of the view, where the scene is busiest, so it stands nearly solid (the slab's
    own colour here is almost clear). */
 body[data-ui="next"] .reaction-picker { background: #0f1211f7; box-shadow: 0 10px 40px #000b, 0 0 0 1px var(--ui-edge); }
-/* Every panel's close button is the panels' own × (Oogas, The Commons and the rest): a 28px square of the glass's face
-   with its thin edge, the light × in the middle, a little lighter under the pointer; 40px on a touch screen. */
-body[data-ui="next"] :is(.modal-close:not(.board-filter), .sound-mixer-close, .notifications-close, .game-menu-close, .people-close, .duel-close,
-  .hangar-keypad-close, .mine-card-close, .genesis-portal .gp-x, .wp-reader .wpr-close, .chalk-close,
-  #poker .poker-seated .poker-watch-head button:last-child, #poker dialog:is(.poker-leave, .poker-sheet) > header > button) {
-  flex: none; display: inline-grid; place-items: center; box-sizing: border-box; width: 28px; height: 28px; min-width: 0; min-height: 0; margin: 0; padding: 0;
-  border: 1px solid var(--ui-face-edge); border-radius: var(--ui-r-in); background: var(--ui-face); color: var(--ui-text); box-shadow: none; opacity: 1;
-  font: 400 18px/1 var(--ui-font); cursor: pointer;
-}
-body[data-ui="next"] :is(.modal-close:not(.board-filter), .sound-mixer-close, .notifications-close, .game-menu-close, .people-close, .duel-close,
-  .hangar-keypad-close, .mine-card-close, .genesis-portal .gp-x, .wp-reader .wpr-close, .chalk-close,
-  #poker .poker-seated .poker-watch-head button:last-child, #poker dialog:is(.poker-leave, .poker-sheet) > header > button):is(:hover, :focus-visible, .virtual-hover) {
-  background: var(--ui-face-hover); border-color: var(--ui-highlight, var(--ui-face-edge)); color: var(--ui-text);
-}
-@media (pointer: coarse) {
-  body[data-ui="next"] :is(.modal-close:not(.board-filter), .sound-mixer-close, .notifications-close, .game-menu-close, .people-close, .duel-close,
-    .hangar-keypad-close, .mine-card-close, .genesis-portal .gp-x, .wp-reader .wpr-close, .chalk-close,
-    #poker .poker-seated .poker-watch-head button:last-child, #poker dialog:is(.poker-leave, .poker-sheet) > header > button) { width: 44px; height: 44px; }
-}
 .game-menu-head { display: flex; align-items: flex-start; gap: 8px; padding: 2px 2px 0 4px; }
 .game-menu-head > div { flex: 1; min-width: 0; }
 /* The title is carved in the island's letters (game-menu.js `carve`), as the panels' titles are. */

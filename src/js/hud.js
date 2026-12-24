@@ -622,7 +622,8 @@
         }
         // The mic note is measured while the layout is still clean, before the writes after it: the body's properties
         // restyle the whole page, and a read after them forced it again.
-        micRow = { left: free, right: rail.left, top: rail.top, bottom: rail.bottom, below: controlsBottom + 8, width: stageWidth, controls: Math.max(free, controlsRight) };
+        micRow = { left: free, right: rail.left, top: rail.top, bottom: rail.bottom, below: controlsBottom + 8,
+          width: stageWidth, controls: Math.max(free, controlsRight), foot: controlsBottom + rowTop, setBanner };
         placeMic();
         const bottom = `${controlsBottom + 8}px`;
         bannerStyle(el.messageStack, "--hub-equipment-bottom", bottom);
@@ -631,15 +632,17 @@
         // The rail's corner, from its left edge to the screen's right, which a screen over the banner leaves it (the
         // Ember Den's table view, poker-panel.css).
         bannerStyle(document.body, "--rail-room", `${Math.ceil(stageWidth - rail.left)}px`);
-        // As high as a panel may reach: as far under the buttons as the highest of them stands under the screen's top
-        // (under the rail alone, as far as the rail stands).
-        const foot = Math.round(controlsBottom + rowTop);
-        bannerStyle(document.body, "--banner-foot", `${foot}px`);
-        setBanner(foot, Math.round(rail.bottom + rail.top), controlsRight);
       };
+      const radar = $("minimap"), touch = window.matchMedia("(pointer: coarse)");
       const fitBanner = () => {
         bannerFrame = 0;
         if (document.body.dataset.activeScene !== bannerScene) return;
+        if (touch.matches) {
+          // The drawer lifts both buttons. Combat adds Attack and puts Jump above it.
+          const jump = el.act.getBoundingClientRect(), attack = el.attack.getBoundingClientRect();
+          const limit = Math.min(jump.height ? jump.top : viewH, attack.height ? attack.top : viewH);
+          bannerStyle(radar, "--map-limit", Math.floor(limit) + "px");
+        }
         if (document.body.dataset.ui === "next") { fitNext(); return; }
         // The Sign in button's and the bell's room, set before the clock is measured: the clock stands clear of them. The
         // bell stands left of the Sign in button where that shows (`--hub-banner-bell-slot`, the buttons right of it).
@@ -721,6 +724,10 @@
         bannerStyle(el.micNote, "--hub-equipment-bottom", bottom);
         // Where the banner's controls end, for a scene's own strip under them (Ooga Mine's).
         bannerStyle(document.body, "--banner-controls-bottom", bottom);
+        if (bannerScene === "hub") {
+          micRow = { below: Math.max(bottomEdge, controlsBottom) + 8 };
+          placeMic();
+        }
         // As high as a panel may reach: as far under the banner's buttons as they stand under the screen's top.
         const foot = Math.round(Math.max(bottomEdge, controlsBottom) + (below ? 4 : top));
         bannerStyle(document.body, "--banner-foot", `${foot}px`);
@@ -732,6 +739,25 @@
       const bannerResize = new ResizeObserver(scheduleBanner), bannerEquipment = new MutationObserver(scheduleBanner);
       // Cabinet zooms resize the stage without changing the viewport or the title's own size.
       for (const node of [el.topbar, el.brand, el.clock, el.block, el.equipmentRow, accountTop(), bellTop(), $("rail")]) bannerResize.observe(node);
+      // Jump can move without resizing when the combat button or drawer changes state.
+      for (const node of [el.act, el.attack, el.sheet]) bannerResize.observe(node);
+      bannerEquipment.observe(el.attack, { attributes: true, attributeFilter: ["hidden"] });
+      bannerEquipment.observe(el.sheet, { attributes: true, attributeFilter: ["data-open", "data-sticks", "data-dock"] });
+      on(touch, "change", scheduleBanner);
+      if (bannerScene === "hub") {
+        // HQ is built after the HUD, sometimes several frames later. Watch for the row only until it mounts.
+        const attach = () => {
+          const action = document.querySelector(".banner-action");
+          if (!action) return;
+          mount.disconnect();
+          bannerResize.observe(action);
+        };
+        const mount = new MutationObserver(attach);
+        mount.observe(document.body, { childList: true });
+        attach();
+        bannerResize.observe($("duel-stack"));
+        listeners.push(() => mount.disconnect());
+      }
       if (presets) {
         bannerResize.observe(presets);
         bannerEquipment.observe(presets, { attributes: true, subtree: true, childList: true, characterData: true, attributeFilter: ["hidden", "disabled"] });
@@ -741,6 +767,9 @@
       });
       on(window, "resize", scheduleBanner);
       listeners.push(() => {
+        micRow = null;
+        radar.style.removeProperty("--middle-bottom");
+        radar.style.removeProperty("--map-limit");
         bannerResize.disconnect();
         bannerEquipment.disconnect();
         window.cancelAnimationFrame(bannerFrame);
@@ -2584,43 +2613,72 @@
   // `keyed` is whether the page reserves M for voice mute outside editable fields.
   const MIC_ON_MS = 1500, MIC_COARSE = window.matchMedia("(pointer: coarse)").matches;
   let micShown = "", micTimer = 0;
-  // Under the new layout the note stands up in the rail's row (`micRow`, from `fitNext`: the free stretch between the
-  // controls on the left and the rail), in the screen's middle where it fits there, else in the middle of that stretch;
-  // where it fits neither, under the controls. Placed again whenever the banner is fitted or the note's words change. A
-  // phone or a touch screen has only the rail's microphone button (`#rail-mic`), not the note (style.css).
+  // The middle of the banner belongs to visible actions only. Measure every line before moving any of them.
+  // A wide later line can drop below the controls without pulling the first one out of the rail.
   let micRow = null;
-  // The duel's boxes (duel.js) stand in the screen's middle under the mic note, whose foot is `foot` (0 while hidden),
-  // else at the top of the rail's row; under the controls where they would meet them or the rail.
-  const placeDuel = (foot) => {
-    const stack = $("duel-stack"), w = stack.offsetWidth, mid = micRow.width / 2;
-    if (!w) return;
-    const fits = mid - w / 2 >= micRow.controls + 12 && mid + w / 2 <= micRow.right - 12;
-    const top = `${Math.max(fits ? micRow.top : micRow.below, foot ? foot + 8 : 0)}px`;
-    if (stack.style.getPropertyValue("--duel-top") !== top) stack.style.setProperty("--duel-top", top);
+  const middle = Array.from({ length: 5 }, () => ({ node: null, width: 0, height: 0 }));
+  const measureLine = (line, node) => {
+    line.width = node && !node.hidden ? node.offsetWidth : 0;
+    line.height = line.width ? node.offsetHeight : 0;
+    line.node = line.height ? node : null;
+  };
+  const positionLine = (node, x, y, row) => {
+    if (node.dataset.row !== row) node.dataset.row = row;
+    if (node.style.getPropertyValue("--mic-x") !== x) node.style.setProperty("--mic-x", x);
+    if (node.style.getPropertyValue("--mic-top") !== y) node.style.setProperty("--mic-top", y);
+  };
+  // The touch radar starts below the visible banner actions.
+  const clearMinimap = bottom => {
+    const style = $("minimap").style, limit = Math.ceil(bottom) + "px";
+    if (style.getPropertyValue("--middle-bottom") !== limit) style.setProperty("--middle-bottom", limit);
   };
   const placeMic = () => {
-    const note = $("mic-note"), den = $("poker-now"), music = den && !den.hidden ? den : $("keep-now");
-    const playing = music && !music.hidden;
-    if (!micRow || document.body.dataset.ui !== "next") return;
-    const pet = $("pet-note"), noted = note.offsetWidth > 0;
-    if (!noted && !playing && pet.hidden) { placeDuel(0); return; }
-    // Size the controls as one column. Only the first item sits in the rail.
-    const w = Math.max(note.offsetWidth, pet.offsetWidth, playing ? music.offsetWidth : 0);
-    const h = (playing ? music : noted ? note : pet).offsetHeight, { left, right, width } = micRow, gap = 12, mid = width / 2;
-    const fits = right - left - 2 * gap >= w, centred = mid - w / 2 >= left + gap && mid + w / 2 <= right - gap;
-    const row = fits ? "banner" : "below", x = `${fits && !centred ? (left + right) / 2 : mid}px`;
-    const y = fits ? (micRow.top + micRow.bottom - h) / 2 : micRow.below;
-    const place = (line, top) => {
-      if (line.dataset.row !== row) line.dataset.row = row;
-      if (line.style.getPropertyValue("--mic-x") !== x) line.style.setProperty("--mic-x", x);
-      if (line.style.getPropertyValue("--mic-top") !== top) line.style.setProperty("--mic-top", top);
-    };
-    if (playing) place(music, y + "px");
-    const noteTop = playing ? y + h + 5 : y;
-    if (noted) place(note, noteTop + "px");
-    const petTop = noted ? noteTop + note.offsetHeight + 6 : noteTop;
-    if (!pet.hidden) place(pet, petTop + "px");
-    placeDuel(!pet.hidden ? petTop + pet.offsetHeight : noted ? noteTop + note.offsetHeight : y + h);
+    if (!micRow) return;
+    const note = $("mic-note"), pet = $("pet-note"), duel = $("duel-stack");
+    const action = document.querySelector(".banner-action"), panel = document.querySelector(".banner-panel");
+    if (document.body.dataset.ui !== "next") {
+      // The classic title occupies the centre. Leave its notes where the banner put them.
+      if (!panel && !action) return;
+      let top = micRow.below;
+      if (note.offsetHeight) top = Math.max(top, note.getBoundingClientRect().bottom + 6);
+      if (pet.offsetHeight) top = Math.max(top, pet.getBoundingClientRect().bottom + 6);
+      if (duel.offsetHeight) top = Math.max(top, duel.getBoundingClientRect().bottom + 6);
+      clearMinimap(action && action.offsetHeight ? top + action.offsetHeight + 6 : top);
+      if (action) positionLine(action, "50%", top + "px", "below");
+      if (panel) positionLine(panel, "50%", top + "px", "below");
+      return;
+    }
+    const den = $("poker-now");
+    measureLine(middle[0], den && !den.hidden ? den : $("keep-now"));
+    measureLine(middle[1], note);
+    measureLine(middle[2], pet);
+    measureLine(middle[3], action);
+    measureLine(middle[4], duel);
+    const { top, bottom, below, right, width } = micRow, mid = width / 2;
+    let y = top, foot = micRow.foot, edge = micRow.controls;
+    for (const line of middle) {
+      const node = line.node;
+      if (!node) continue;
+      // A wrapped equipment row can extend further right than the first one.
+      const left = y + line.height > bottom && below > bottom + 8 ? micRow.controls : micRow.left;
+      const fits = y < bottom && right - left >= line.width + 24;
+      if (!fits) y = Math.max(y, below);
+      const x = fits ? Math.max(left + 12 + line.width / 2, Math.min(mid, right - 12 - line.width / 2)) : mid;
+      positionLine(node, x + "px", y + "px", fits ? "banner" : "below");
+      y += line.height + 6;
+      // The drawer and movable windows must leave the folded action reachable too.
+      if (node === action) {
+        foot = Math.max(foot, y);
+        edge = Math.max(edge, Math.ceil(x + line.width / 2));
+      }
+      line.node = null;
+    }
+    clearMinimap(y);
+    // An open panel scrolls in the space left below both the actions and the side controls.
+    if (panel) positionLine(panel, "50%", Math.max(y, below) + "px", "below");
+    const limit = Math.ceil(foot) + "px";
+    if (document.body.style.getPropertyValue("--banner-foot") !== limit) document.body.style.setProperty("--banner-foot", limit);
+    micRow.setBanner(Math.ceil(foot), Math.round(bottom + top), edge);
   };
   // Why the microphone's last try failed. Voices the browser will not play yet (`blocked`) are no failure of it.
   const micFailure = (voice) => voice.micWanted || voice.joining ? "" : voice.micError || (voice.blocked ? "" : voice.error) || "";
