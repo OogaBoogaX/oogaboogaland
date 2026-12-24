@@ -2646,18 +2646,16 @@ button.players-hand:focus-visible { outline: 2px solid var(--accent); outline-of
 
 #players-diagnostics-help.diagnostics-help-above { top: auto; bottom: 100%; }
 
-/* Native disclosure keeps advanced settings together on every panel layout. */
-#players-pause-links { flex: none; min-height: 44px; border-radius: 8px; background: var(--accent); color: var(--accent-ink); font: inherit; font-weight: 700; }
-#players-pause-links:disabled { opacity: .8; }
 /* Keep the voice footer and roster clear of the expanded options in a short drawer. */
-#players-pause-links:not([hidden]) + #players-settings[open] {
+#players-settings[open]:has(+ #players-list > #players-pause-links:not([hidden])) {
   flex: 0 1 auto; min-height: 78px; overflow-y: auto; overscroll-behavior: contain;
 }
 @media (pointer: coarse) and (min-height: 650px) {
-  :root:has(#sheet[data-dock="bottom"][data-sized="false"] #players-panel:not([hidden]) > #players-pause-links:not([hidden]) + #players-settings[open]) {
+  :root:has(#sheet[data-dock="bottom"][data-sized="false"] #players-panel:not([hidden]) > #players-settings[open] + #players-list > #players-pause-links:not([hidden])) {
     --drawer-height: min(55dvh, calc(100dvh - var(--stick-size) - var(--drawer-clear) - 86px - var(--safe-top)));
   }
 }
+/* Native disclosure keeps advanced settings together on every panel layout. */
 .players-settings { flex: none; }
 .players-settings:not(:has(.players-settings-content > :not([hidden]))) { display: none; }
 .players-settings > summary {

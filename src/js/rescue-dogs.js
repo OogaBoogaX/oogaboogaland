@@ -1,15 +1,18 @@
-// Free Puppies Rescue's dogs in DSB Land (VAC 1, `rescue-room.js`): puppies waiting in the rescue's yard, strays roaming
-// the Chora's lanes, and the signed-in visitor's own dog, one a login (`rescue-dsb.js` keeps the adoptions). The own
-// dog follows its Ooga a step behind, through every door and back out, on its own floor: the ground is looked up at the
-// dog's height plus a step, never its Ooga's, so it climbs no roof and wades onto no seabed, and every step it takes
-// is a clear one (`strays.clearSegment`). A step it can not take leaves it waiting; it turns up
-// beside its Ooga only when that Ooga is out of reach behind a wall or was moved (a door, the deep-water return).
-// The dog wears a small jetpack whenever its Ooga wears one. When its Ooga flies, the pack lights and it flies next
-// to its Ooga, as fast and as steep as a jetpack goes (`BL.crew.JET_SPEED`, `JET_RISE`), climbing over whatever stands
-// in its way (`flyClear`) and never through it. On an ordinary descent it falls under gravity, then runs back to its Ooga. Above a building or water it
-// clears the obstacle and lands on dry open ground (`standable`) before walking on. It grows hungry over scene time (`HUNGER_SECONDS` from full to empty), sits and whines
-// once it passes `HUNGRY`, eats a banana from the shared pile when tapped, and while fed poops in the Chora on a
-// jittered timer, on the ground only. Left empty for `STARVE_SECONDS` it goes back to the rescue (`onRelease`).
+// Free Puppies Rescue's dogs in DSB Land (VAC 1, `rescue-room.js`): puppies waiting in the rescue's yard, strays
+// roaming the Chora's lanes, and the signed-in visitor's own dog, one a login (`rescue-dsb.js` keeps the adoptions).
+// The own dog follows its Ooga a step behind, through every door and back out, on its own floor: the ground is looked
+// up at the dog's height plus a step, never its Ooga's, so it walks up no wall and wades onto no seabed, and every
+// step it takes is a clear one (`strays.clearSegment`, or `roofStep` up on a roof, which it never walks off). A step
+// it can not take leaves it waiting; it turns up beside its Ooga only when that Ooga is out of reach behind a wall or
+// was moved (a door, the deep-water return). The dog wears a small jetpack whenever its Ooga wears one. When its Ooga
+// flies, the pack lights and it flies next to its Ooga, as fast and as steep as a jetpack goes (`BL.crew.JET_SPEED`,
+// `JET_RISE`), climbing over whatever stands in its way (`flyClear`) and never through it. On an ordinary descent it
+// falls under gravity, then runs back to its Ooga. Where its Ooga stands on a roof it lands on that roof too, near it
+// (`roofSpot`), and stays up there with it, pack or no pack; it flies up to an Ooga it finds on one and down after one
+// that left. Over water, any other roof, or one with no room for it, it clears the obstacle and lands on dry open
+// ground (`standable`) before walking on. It grows hungry over scene time (`HUNGER_SECONDS` from full to empty), sits
+// and whines once it passes `HUNGRY`, eats a banana from the shared pile when tapped, and while fed poops in the Chora
+// on a jittered timer, on the ground only. Left empty for `STARVE_SECONDS` it goes back to the rescue (`onRelease`).
 //
 // Every dog lives in one space: the Chora (`CHORA`), the rescue's yard (`YARD`), or with its Ooga (`WITH`), wherever that
 // Ooga is. The scene says each frame which space the visitor stands in (`update`'s `at`); a dog in another space is
@@ -57,8 +60,11 @@
   // Its Ooga down, it lands within LAND_REACH of it on dry open ground; the jetpack sits on its back at JET_SCALE.
   // Held up in the air longer than HELD_UP with no way on (a canopy over it, a wall ahead), it turns up where it is
   // going.
+  // Its Ooga up on a roof, it lands within ROOF_REACH of it on that roof, FOOTING of roof under it every way, and walks
+  // about up there without stepping off, looking for its place beside its Ooga every ROOF_LOOK seconds, or ROOF_WAIT
+  // while there is none. A HOP over something in its way, or up or down after its Ooga, lasts at least that long.
   const GAIT = BL.crew.QUAD_GAIT;
-  const LIFT = 1.2, FLY_SIDE = FOLLOW_RULES.side, FLY_UP = FOLLOW_RULES.up, FLY_GAIN = BL.crew.COMPANION_FLIGHT.gain, FLY_FAR = FOLLOW_RULES.far, LAND_REACH = 14, JET_SCALE = 0.55, HELD_UP = FOLLOW_RULES.held;
+  const LIFT = 1.2, FLY_SIDE = FOLLOW_RULES.side, FLY_UP = FOLLOW_RULES.up, FLY_GAIN = BL.crew.COMPANION_FLIGHT.gain, FLY_FAR = FOLLOW_RULES.far, LAND_REACH = 14, JET_SCALE = 0.55, HELD_UP = FOLLOW_RULES.held, ROOF_REACH = 3, FOOTING = 0.5, ROOF_LOOK = 0.1, ROOF_WAIT = 0.5, HOP = 0.6;
   const FREE = 0, KENNEL = 1, FOLLOW = 2, SIT = 3, EAT = 4, SQUAT = 5, NAP = 6, HOME = 7, STRAY = 8, FLY = 9, LAND = 10;
   const STATE_NAMES = ["free", "kennel", "follow", "sit", "eat", "poop", "sleep", "home", "stray", "fly", "land"];
   // Where a dog is: the Chora, the rescue's yard, or with its Ooga. `update` takes the visitor's as CHORA, YARD or ROOM
@@ -410,16 +416,18 @@
 
   // `yard` is the rescue room's floor (`y`), the spots its puppies wait on (x, z, heading each), how far one wanders
   // and its `door`; `door` (outside) is the rescue's doorstep in the Chora, where a dog given back out there trots off
-  // to. `ground(x, z, feet)` is the floor wherever the visitor is, the highest surface no more than a step above
-  // `feet`; `standable(x, y, z)` whether a dog may land or turn up there (dry open ground, no roof); `flyClear(ax, az,
-  // bx, bz, y)` whether a dog flying at height y may cross that line. `strays` holds the strays' `homes` (x, y, z each,
+  // to. `ground(x, z, feet, actor)` is the floor wherever the visitor is, the highest surface no more than a step above
+  // `feet`, for a dog unless an Ooga is given; `standable(x, y, z)` whether a dog may land or turn up there (dry open
+  // ground, no roof); `raised(x, y, z)` whether a floor at y is a roof, or anything else built too high above the ground
+  // to be `standable`; `roofSegment(ax, az, bx, bz, y)` whether nothing up there stops a dog on that line; `flyClear(ax,
+  // az, bx, bz, y)` whether a dog flying at height y may cross that line. `strays` holds the strays' `homes` (x, y, z each,
   // in the order they are taken), the `renderer` whose tier sets how many roam and how far they are drawn, and
   // `clearSegment(ax, az, bx, bz, y)`, whether a dog may walk that line. An optional `patrolSegment` further limits local
   // strays without restricting followers or shared pose corrections. `camera` is the scene's, whose distance and
   // facing decide what is drawn and how often a stray thinks. `store` holds the piles (`poops`, x, y, z each, oldest
   // first) and the `scooped` count, and gets the piles back in `writeStore`; `onRelease(entry)` hears that the own dog
   // went back to the rescue. `pile.eat()` takes one banana.
-  const create = ({ root, crew, pile, fx, hud, yard, door, ground, standable, flyClear, addTarget, removeTarget, pickGeometry, strays, camera, store, onRelease, onHungry }) => {
+  const create = ({ root, crew, pile, fx, hud, yard, door, ground, standable, raised, roofSegment, flyClear, addTarget, removeTarget, pickGeometry, strays, camera, store, onRelease, onHungry }) => {
     const { createNode, addChild, removeChild, updateWorld } = BL.scene;
     const { JET_SPEED, JET_RISE, JET_SPARKS } = BL.crew;
     const patrolSegment = strays.patrolSegment || strays.clearSegment;
@@ -496,7 +504,7 @@
     // The own dog's slot (-1 for none), where its Ooga was last frame, whether its head is up to an Ooga above it,
     // the ground it is landing on, and the next spark under its jetpack.
     let own = -1, ownX = 0, ownY = 0, ownZ = 0, lookUp = false, landX = 0, landY = 0, landZ = 0, spark = 0;
-    let fallSpeed = 0, landingHover = false;
+    let fallSpeed = 0, landingHover = false, hop = 0;
     let mealQueued = false, foodY = 0;
     const cursor = new Int32Array(BREEDS.length * 2);
     // Pick targets, made once a visit: one for each dog drawn, handed to whichever dog is drawn in its turn each frame,
@@ -567,9 +575,50 @@
       }
       return false;
     };
-    // The own dog turns up beside its Ooga, on ground of its own; with none near, at the Ooga's feet.
+    // Whether there is roof all round a spot, so no dog stands half over the edge.
+    const footing = (x, y, z) => {
+      const low = y - BL.pilot.WALK.step;
+      return ground(x - FOOTING, z, y) >= low && ground(x + FOOTING, z, y) >= low && ground(x, z - FOOTING, y) >= low && ground(x, z + FOOTING, y) >= low;
+    };
+    // The height of a spot (x, z) for a dog on the roof its Ooga stands on at (ox, oy, oz), or NaN: near enough, with
+    // room and footing, and joined to that Ooga by roof it can walk, so never the next roof over or behind a wall. The
+    // last half metre is the Ooga's own, which may stand on the very lip.
+    const roofSpot = (ox, oy, oz, x, z) => {
+      const dx = ox - x, dz = oz - z, d = Math.hypot(dx, dz), step = BL.pilot.WALK.step;
+      if (d > ROOF_REACH + 0.5) return NaN;
+      const spot = ground(x, z, oy + 0.5);
+      if (Math.abs(spot - oy) > LIFT || !raised(x, spot, z) && !standable(x, spot, z) || !roofSegment(x, z, x, z, spot) || !footing(x, spot, z)) return NaN;
+      let y = spot, ax = x, az = z;
+      for (let at = 0.4; at < d - 0.5; at += 0.4) {
+        const bx = x + dx * at / d, bz = z + dz * at / d, floor = ground(bx, bz, y);
+        if (y - floor > step || !roofSegment(ax, az, bx, bz, y)) return NaN;
+        ax = bx; az = bz; y = floor;
+      }
+      return Math.abs(y - oy) <= step ? spot : NaN;
+    };
+    // `groundNear` on the roof an Ooga at (x, feet, z) stands on; a spot under a canopy there only if none is open.
+    const roofNear = (x, z, feet, heading, from) => {
+      let covered = false;
+      for (const r of LAND_RINGS) {
+        if (r > ROOF_REACH) break;
+        for (let k = 0; k < 8; k++) {
+          const a = heading + Math.PI + (k & 1 ? 1 : -1) * Math.ceil(k / 2) * Math.PI / 4;
+          const gx = x + Math.sin(a) * r, gz = z + Math.cos(a) * r, gy = roofSpot(x, feet, z, gx, gz);
+          if (!(gy === gy)) continue;
+          const open = ground(gx, gz, Math.max(from, gy) + 0.5) <= gy + 0.05;
+          if (!open && covered) continue;
+          landX = gx; landY = gy; landZ = gz;
+          if (open) return true;
+          covered = true;
+        }
+      }
+      return covered;
+    };
+    // The own dog turns up beside its Ooga, on ground of its own or the roof that Ooga is on; with none near, at the
+    // Ooga's feet.
     const beside = (i, p, feet, heading) => {
-      if (groundNear(p.x, p.z, feet, heading, feet)) { px[i] = landX; py[i] = landY; pz[i] = landZ; }
+      const floor = ground(p.x, p.z, feet, owners[i]);
+      if (raised(p.x, floor, p.z) && roofNear(p.x, p.z, floor, heading, feet) || groundNear(p.x, p.z, feet, heading, feet)) { px[i] = landX; py[i] = landY; pz[i] = landZ; }
       else { px[i] = p.x; py[i] = feet; pz[i] = p.z; }
       yaw[i] = heading; speed[i] = 0; stuck[i] = 0;
     };
@@ -729,7 +778,7 @@
       state[i] = here === ROOM ? FREE : HOME;
       space[i] = here === CHORA ? CHORA : YARD;
       goalX[i] = here === CHORA ? door[0] : yard.x; goalZ[i] = here === CHORA ? door[1] : yard.z;
-      if (py[i] > floorOf(i) + 0.05) state[i] = FREE;
+      if (py[i] > floorOf(i) + 0.05 || raised(px[i], py[i], pz[i])) state[i] = FREE;
       onRelease(e);
     };
     const releaseOwn = () => { if (own < 0 || entries[own]?.shared) return false; giveUp(own, false); return true; };
@@ -755,8 +804,12 @@
       return d < 0.25;
     };
     // Walks slot i toward (tx, tz) at up to `top` m/s on its own floor, every step a clear one: WALKED on its way,
-    // ARRIVED once it stands there, BLOCKED while a wall or the water's edge stops it.
+    // ARRIVED once it stands there, BLOCKED while a wall, the water's edge or the edge of a roof stops it.
     const WALKED = 0, ARRIVED = 1, BLOCKED = 2;
+    const roofStep = (ax, az, bx, bz, y) => {
+      const low = y - BL.pilot.WALK.step, d = Math.hypot(bx - ax, bz - az) || 1;
+      return ground(bx, bz, y) >= low && ground(bx + (bx - ax) / d * FOOTING, bz + (bz - az) / d * FOOTING, y) >= low && roofSegment(ax, az, bx, bz, y);
+    };
     const walkTo = (i, tx, tz, top, dt) => {
       const dx = tx - px[i], dz = tz - pz[i], d = Math.sqrt(dx * dx + dz * dz);
       const want = d < 0.12 ? 0 : Math.min(top, (d - 0.08) * FOLLOW_RULES.ease);
@@ -764,7 +817,7 @@
       if (d > 0.12) turn(i, Math.atan2(dx, dz), dt * FOLLOW_RULES.turn);
       if (speed[i] > 0.01) {
         const go = Math.min(speed[i] * dt, d), nx = px[i] + Math.sin(yaw[i]) * go, nz = pz[i] + Math.cos(yaw[i]) * go;
-        const clear = state[i] === STRAY ? patrolSegment : strays.clearSegment;
+        const clear = state[i] === STRAY ? patrolSegment : i === own && raised(px[i], py[i], pz[i]) ? roofStep : strays.clearSegment;
         if (!clear(px[i], pz[i], nx, nz, py[i])) {
           speed[i] = 0;
           return BLOCKED;
@@ -793,11 +846,12 @@
     // Horizontal steering burns fuel too; Space is only the upward part of a powered flight.
     const jetting = (cave) => !!cave.jet && !cave.jetRecovering && cave.jetFuel > 0 && (cave.jet.power > 0 || cave.jet.thrust);
     // Whether the Ooga is in the air: jetting above what it stands on, or well above it.
-    const airborne = (cave, p, feet) => {
-      const gap = feet - ground(p.x, p.z, feet);
+    const airborne = (cave, feet, floor) => {
+      const gap = feet - floor;
       return gap > LIFT || jetting(cave) && gap > 0.02;
     };
-    // The own dog: FOLLOW a step behind on the ground, FLY after its Ooga in the air, LAND near it once it is down.
+    // The own dog: FOLLOW a step behind on foot, FLY after its Ooga in the air, LAND near it once it is down, on the
+    // roof that Ooga is on where there is room.
     const thinkOwn = (i, dt) => {
       const cave = owners[i], e = entries[i];
       if (!awake(cave)) {
@@ -819,7 +873,9 @@
         else giveUp(i);
         return;
       }
-      const up = here === CHORA && airborne(cave, p, feet), across = side[i] < 0 ? -FLY_SIDE : FLY_SIDE, tx = p.x + ch * across, tz = p.z - sh * across;
+      // What its Ooga stands on or is over, and whether that is a roof.
+      const ownerFloor = ground(p.x, p.z, feet, cave), roof = raised(p.x, ownerFloor, p.z);
+      const up = here === CHORA && airborne(cave, feet, ownerFloor), across = side[i] < 0 ? -FLY_SIDE : FLY_SIDE, tx = p.x + ch * across, tz = p.z - sh * across;
       if (moved && !up) {
         if (state[i] === EAT) mealQueued = true;
         beside(i, p, feet, h);
@@ -827,12 +883,12 @@
       }
       const flying = up && !descending && (state[i] !== LAND || rising);
       if (!flying && state[i] === FLY) {
-        state[i] = LAND; lag[i] = stuck[i] = 0;
+        state[i] = LAND; lag[i] = stuck[i] = hop = 0;
         fallSpeed = Math.min(0, cave.hopV || 0); landingHover = false;
       }
       if (flying) {
         if (state[i] === EAT) mealQueued = true;
-        if (state[i] !== FLY) { state[i] = FLY; stuck[i] = 0; fallSpeed = 0; landingHover = false; }
+        if (state[i] !== FLY) { state[i] = FLY; stuck[i] = lag[i] = 0; fallSpeed = 0; landingHover = false; }
         // Left far behind, its Ooga moved, or held up a while with no way on: it catches up in the air next to it,
         // where its Ooga could fly.
         const far = Math.hypot(tx - px[i], tz - pz[i]);
@@ -842,13 +898,14 @@
         return;
       }
       if (state[i] === LAND) {
-        // Share the airborne Ooga's horizontal drift while falling under gravity, then follow on foot. Only a roof, water or
-        // other unsafe floor calls for a powered approach to dry ground beside its Ooga.
-        let floor = ground(px[i], pz[i], py[i] - 0.65);
-        const ownerFloor = ground(p.x, p.z, feet);
+        // Share the airborne Ooga's horizontal drift while falling under gravity, then follow on foot. Only water, a roof
+        // other than its Ooga's or another unsafe floor calls for a powered approach to a spot beside its Ooga.
+        // The floor is looked up from a step lower, so only what lies under its feet counts.
+        const under = py[i] - BL.pilot.WALK.step + 0.001;
+        let floor = ground(px[i], pz[i], under);
         const ownerFalling = feet > ownerFloor + 0.02;
         if (ownerFalling && (driftX || driftZ)) {
-          const nx = px[i] + driftX, nz = pz[i] + driftZ, nextFloor = ground(nx, nz, py[i] - 0.65);
+          const nx = px[i] + driftX, nz = pz[i] + driftZ, nextFloor = ground(nx, nz, under);
           if (flyClear(px[i], pz[i], nx, nz, py[i])) {
             px[i] = nx; pz[i] = nz; floor = nextFloor;
             turn(i, Math.atan2(driftX, driftZ), dt * 6);
@@ -856,9 +913,14 @@
         }
         const fallY = py[i] + fallSpeed * dt - 0.5 * BL.pilot.WALK.gravity * dt * dt;
         // Crossing a roof in mid-fall is not a landing. Keep falling above it; divert only as the dog reaches it,
-        // or once its Ooga actually stands on a surface where the dog cannot land.
-        landingHover = floor < -100 || !standable(px[i], floor, pz[i]) && fallY <= floor + 0.65
-          || !ownerFalling && !standable(p.x, ownerFloor, p.z);
+        // or once its Ooga actually stands on a surface where the dog cannot land. On its Ooga's own roof it comes
+        // straight down, once a hop has got it past whatever it rose for.
+        const met = fallY <= floor + 0.65;
+        const onto = roof && (hop -= dt) <= 0 && (met || !ownerFalling) && Math.abs(roofSpot(p.x, ownerFloor, p.z, px[i], pz[i]) - floor) < 0.05;
+        // With its Ooga down, a dog that has started flying to a safe spot flies until it can come down there: falling
+        // again each time it rose clear of a roof would bring it back to that roof for ever.
+        landingHover = floor < -100 || !onto && ((met || landingHover && !ownerFalling) && (roof || !standable(px[i], floor, pz[i]))
+          || !ownerFalling && (roof || !standable(p.x, ownerFloor, p.z)));
         if (!landingHover) {
           speed[i] = 0; stuck[i] = 0;
           const nextY = Math.max(floor, fallY);
@@ -882,7 +944,12 @@
           return;
         }
         if ((stuck[i] -= dt) <= 0) {
-          if (!groundNear(p.x, p.z, feet, h, py[i])) { flyTo(i, tx, Math.max(py[i], feet + 0.6), tz, dt); return; }
+          if (!(roof && roofNear(p.x, p.z, feet, h, py[i])) && !groundNear(p.x, p.z, feet, h, py[i])) {
+            // Nowhere to land at all, as on a post in the sea: it shares its Ooga's own footing up there.
+            if (roof && (lag[i] += dt) > HELD_UP) { beside(i, p, feet, h); state[i] = FOLLOW; lag[i] = 0; }
+            else flyTo(i, tx, Math.max(py[i], feet + 0.6), tz, dt);
+            return;
+          }
           stuck[i] = 0.5;
         }
         // Clear the obstacle before lowering onto the safe spot. Recover if the clearance query stalls.
@@ -890,7 +957,7 @@
         flyTo(i, landX, over ? landY : Math.max(py[i], landY + 0.6), landZ, dt);
         if (Math.hypot(landX - px[i], landZ - pz[i]) + Math.abs(landY - py[i]) < off - dt * 0.5) lag[i] = 0;
         else if ((lag[i] += dt) > HELD_UP) { px[i] = landX; pz[i] = landZ; py[i] = landY; lag[i] = 0; }
-        if (Math.hypot(landX - px[i], landZ - pz[i]) < 0.15 && py[i] - landY < 0.2) { py[i] = landY; state[i] = FOLLOW; speed[i] = 0; stuck[i] = 0; }
+        if (Math.hypot(landX - px[i], landZ - pz[i]) < 0.15 && Math.abs(py[i] - landY) < 0.2) { py[i] = landY; state[i] = FOLLOW; speed[i] = 0; stuck[i] = 0; }
         return;
       }
       // A feed offered in flight waits for landing. One retained banana drops just ahead of the muzzle.
@@ -924,22 +991,49 @@
         timer[i] = 9 + Math.random() * 6;
         fx.sayAt(px[i], py[i] + 0.7, pz[i], `${e.name}: whine... banana?`, 2.2);
       }
+      // Whether the dog is on a roof, and one its Ooga has left, for lower down or far off.
+      const onRoof = raised(px[i], py[i], pz[i]);
+      const left = onRoof && (py[i] - feet > (roof ? LIFT : BL.pilot.WALK.step) || d > LAND_REACH);
       // Hungry, it sits and whines while its Ooga is near, and only trots after one further off.
-      if (hungry && d < TROT) {
+      if (hungry && d < TROT && !left) {
         if (state[i] !== SIT) { state[i] = SIT; timer[i] = 0; }
         speed[i] *= Math.max(0, 1 - dt * 8);
         return;
       }
       state[i] = FOLLOW;
-      const step = walkTo(i, p.x - sh * FOLLOW_RULES.back + ch * side[i], p.z - ch * FOLLOW_RULES.back - sh * side[i], hungry ? WALK : FED_RUN, dt);
-      // Stopped by a wall with its Ooga out of reach on its own level, it turns up beside it; an Ooga up on a roof
-      // it waits under, looking up.
-      if (step === BLOCKED) {
-        if (feet - py[i] > LIFT) lookUp = d < LAND_REACH;
-        else if ((stuck[i] += dt) > FOLLOW_RULES.stuck && d > LEFT_BEHIND) beside(i, p, feet, h);
+      let gx = p.x - sh * FOLLOW_RULES.back + ch * side[i], gz = p.z - ch * FOLLOW_RULES.back - sh * side[i];
+      // Up on a roof with its Ooga, it makes for a spot that is on the roof too.
+      if (roof && onRoof && !left) {
+        if ((lag[i] -= dt) <= 0) {
+          lag[i] = ROOF_LOOK;
+          if (roofSpot(p.x, ownerFloor, p.z, gx, gz) > -100) { goalX[i] = gx; goalZ[i] = gz; }
+          else if (roofNear(p.x, p.z, ownerFloor, h, ownerFloor)) { goalX[i] = landX; goalZ[i] = landZ; }
+          else { goalX[i] = px[i]; goalZ[i] = pz[i]; lag[i] = ROOF_WAIT; }
+        }
+        gx = goalX[i]; gz = goalZ[i];
+      } else lag[i] = 0;
+      const step = walkTo(i, gx, gz, hungry ? WALK : FED_RUN, dt);
+      // Stopped by a wall with its Ooga out of reach on its own level, it turns up beside it. Once it can walk no nearer
+      // to an Ooga up on a roof it flies up there if there is room, or else waits under it, looking up; and it flies
+      // down after one that left its roof.
+      const above = feet - py[i] > LIFT;
+      if (step === WALKED) stuck[i] = 0;
+      else if (left || roof && feet <= ownerFloor + 0.02 && (above || onRoof && d > LEFT_BEHIND)) {
+        lookUp = above && d < LAND_REACH;
+        if ((stuck[i] += dt) > FOLLOW_RULES.stuck) {
+          stuck[i] = -ROOF_WAIT;
+          // Already on the nearest spot there is, it stays there.
+          if (left || roofNear(p.x, p.z, ownerFloor, h, feet) && Math.hypot(landX - px[i], landZ - pz[i]) + Math.abs(landY - py[i]) > 0.3) {
+            state[i] = LAND; lag[i] = stuck[i] = fallSpeed = 0; landingHover = true; hop = HOP;
+            return;
+          }
+        }
+      } else if (step === BLOCKED) {
+        if (above) lookUp = d < LAND_REACH;
+        else if ((stuck[i] += dt) > FOLLOW_RULES.stuck && d > LEFT_BEHIND && !(roof && onRoof)) beside(i, p, feet, h);
       } else stuck[i] = 0;
       if (step === ARRIVED && speed[i] < 0.2) turn(i, h, dt * 3);
-      if (!hungry && here === CHORA && (poopTimer[i] -= dt) <= 0 && speed[i] < 0.6) {
+      if (!hungry && here === CHORA && (poopTimer[i] -= dt) <= 0 && speed[i] < 0.6 && !onRoof) {
         state[i] = SQUAT; timer[i] = SQUAT_SECONDS;
       }
     };

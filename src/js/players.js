@@ -438,6 +438,7 @@
     pause.hidden = auto.parentNode.hidden = !live || !session?.connected || !s.linked.size;
     if (!pause.hidden) {
       auto.checked = session.automatic;
+      pause.toggleAttribute("data-paused", session.quiet);
       pause.disabled = session.quiet && !session.manual;
       const action = pause.disabled ? "Voice links paused in bedroom" : session.manual ? "Resume all voice links" : "Pause all voice links";
       pause.textContent = action + " (" + s.linked.size + ")";

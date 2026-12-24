@@ -628,7 +628,6 @@
           <h2><span data-sign>Online Oogas</span></h2>
           <span class="panel-chip" id="players-count" data-tone="idle">Offline</span>
         </header>
-        <button type="button" id="players-pause-links" hidden></button>
         <details class="players-settings" id="players-settings">
           <summary>Advanced settings</summary>
           <div class="players-settings-content">
@@ -653,7 +652,9 @@
             <p class="help" id="players-mute-duels-help">Until their duel ends. Your own duel pair is exempt.<br>Manual mute and volume choices stay unchanged.</p>
           </div>
         </details>
-        <div class="players slab" id="players-list"></div>
+        <div class="players slab" id="players-list">
+          <button type="button" class="foot-button" id="players-pause-links" hidden></button>
+        </div>
         <p class="help players-status" id="players-status" hidden></p>
       </section>
       <section class="panel" data-panel="bananas" id="bananas-panel" role="tabpanel" aria-labelledby="sheet-bananas" hidden></section>
