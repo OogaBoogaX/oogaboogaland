@@ -1,4 +1,4 @@
-// The speaker button opens and closes this panel: a level for every game sound (all but voices), one for all music
+// Sound in Menu opens the mixer: a level for every game sound (all but voices), one for all music
 // anywhere (sound.js's `setMusic`), one for every other player's voice while signed in (voice.js's `setPlayersLevel`),
 // and one for each sound this place holds (sound.js's channels), so its rows change with the place. The levels are kept in this browser; M still mutes the game sounds.
 // `create({ button })` wires the button and the `#sound-mixer` markup once a page; `open`, `close`, `dispose`.
@@ -55,16 +55,14 @@
       toggle.setAttribute("aria-pressed", String(!sound.muted));
       panel.dataset.muted = String(sound.muted);
     };
-    // Under the button, its right edge on the button's; under the new layout's menu button where the speaker is not
-    // shown (game-menu.js opens it from its menu).
+    const menu = document.getElementById("rail-menu");
     const place = () => {
-      const r = (button.getClientRects().length ? button : document.getElementById("rail-menu") || button).getBoundingClientRect();
+      const r = menu.getBoundingClientRect();
       panel.style.setProperty("--sound-mixer-top", `${Math.round(r.bottom + 8)}px`);
       panel.style.setProperty("--sound-mixer-right", `${Math.round(window.innerWidth - r.right)}px`);
     };
     const FOCUSABLE = 'button:not(:disabled), a[href], input:not(:disabled), select:not(:disabled), textarea:not(:disabled), [tabindex]:not([tabindex="-1"])';
     const focusables = () => [...panel.querySelectorAll(FOCUSABLE)].filter((el) => !el.hidden && el.getClientRects().length > 0);
-    const invoker = () => button.getClientRects().length ? button : document.getElementById("rail-menu");
     const onOutside = (e) => { if (!panel.contains(e.target) && !button.contains(e.target)) close(); };
     const onKey = (e) => {
       if (panel.hidden) return;
@@ -104,8 +102,7 @@
       window.removeEventListener("keydown", onKey, true);
       document.removeEventListener("pointerdown", onOutside, true);
       if (restore && hadFocus) {
-        const target = invoker();
-        if (target && target.getClientRects().length) target.focus({ preventScroll: true });
+        if (menu.getClientRects().length) menu.focus({ preventScroll: true });
         else active.blur();
       } else if (hadFocus || (!restore && active === button)) active.blur();
     };

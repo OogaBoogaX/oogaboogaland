@@ -26,7 +26,8 @@
 // with none, the host sends nothing.
 // A tab nobody has touched for IDLE_PAUSE_MS, shown or hidden, leaves the room (`paused`) and rejoins at its next input
 // or when it is looked at again (`idle`, heard by `subscribeIdle`, which game-net.js follows): every minute the room
-// and the games it wakes stay awake is billed, so a tab left open must not hold them all day. In voice it is asked
+// and the games it wakes stay awake is billed, so a tab left open must not hold them all day. Hosting a live
+// screen capture with an audience in the local bedroom pilot defers the ordinary idle exit. In voice it is asked
 // first (still-there.js), once nobody has touched it or spoken for VOICE_ASK_MS, and leaves VOICE_ANSWER_MS later
 // unless somebody does either: a visitor quietly listening looks the same as one who has gone.
 // The room's clock: `serverNow()` estimates it from the timestamps on `welcome` and `state`, keeping the
@@ -535,6 +536,7 @@
     if (room !== "live") outlook = null;
     if (room !== "live" && state.interiors) { state.interiors = false; BL.bedroomUse.reset(); }
     const lost = state.room === "live" && room !== "live";
+    if (lost) BL.bedroomMedia?.connect(null);
     state.room = room;
     if (room !== "connecting") state.changingZone = false;
     if (room !== "paused") state.pauseReason = "";
@@ -743,6 +745,10 @@
     if (e.data instanceof ArrayBuffer) {
       const magic = e.data.byteLength >= 4 ? new DataView(e.data).getUint32(0, true) : 0;
       if (magic === 0x315a4642) { for (const fn of bfFrameSubscribers) fn(e.data); return; }
+      if (magic === 0x31564c42 || magic === 0x31414c42) {
+        BL.bedroomMedia?.packet(e.data, magic);
+        return;
+      }
       if (magic === PROP_MAGIC) { for (const fn of propSubscribers) fn(e.data, null); return; }
       npcFrame = e.data;
       state.npcVersion++;
@@ -755,6 +761,7 @@
     } catch {
       return;
     }
+    if (msg.t === "laptop") return BL.bedroomMedia?.receive(msg);
     if (msg.t === "bedrooms" || msg.t === "bedroom-return" || msg.t === "bedroom-line" || msg.t === "bedroom-away") {
       BL.bedroomSession?.receive(msg);
     } else if (msg.t === "equipment") {
@@ -905,6 +912,9 @@
       state.props = Array.isArray(msg.features) && msg.features.includes(PROP_FEATURE);
       state.selfId = msg.you.id;
       state.interiors = msg.interiors === true && !!BL.bedroomUse;
+      BL.bedroomMedia?.connect(msg.laptop ? data => {
+        if (typeof data === "string" || ws?.bufferedAmount < 98304) send(data);
+      } : null);
       outlook = Array.isArray(msg.outlook) && msg.outlook.length === BL.outlookChairs.homes.length
         ? { seats: msg.outlook, refused: -1 } : null;
       state.connectionToken = typeof msg.connectionToken === "string" ? msg.connectionToken : "";
@@ -1696,7 +1706,7 @@
     if (!idle && new URLSearchParams(location.search).get("scene") !== "studio") {
       if (!voice || !voice.enabled && !voice.joining) {
         unask();
-        if (quiet >= IDLE_PAUSE_MS) leaveIdle();
+        if (quiet >= IDLE_PAUSE_MS && !BL.bedroomMedia?.sharing) leaveIdle();
       } else if (quiet >= VOICE_ASK_MS) ask(VOICE_ASK_MS + VOICE_ANSWER_MS - quiet);
     }
     idleTimer = window.setTimeout(idleCheck, asked ? ASKED_CHECK_MS : IDLE_CHECK_MS);

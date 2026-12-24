@@ -21,23 +21,6 @@
   --warn: #c9a44a;
   --danger: #e5533d;
   --paper: #f3efe4;
-  --wood: #8a6236;
-  --wood-dk: #5c4425;
-  --plank: #a9773f;
-  --wood-edge: #4a3319;
-  --nail: #3a2a18;
-  --stone: #3a3734;
-  --stone-dk: #2d2b28;
-  --stone-lt: #45413d;
-  --ink: #2a1a0c;
-  --ink-muted: rgba(42, 26, 12, 0.72);
-  --ink-faint: rgba(42, 26, 12, 0.5);
-  --planks: radial-gradient(circle at 9px 9px, var(--nail) 2.5px, transparent 3px), radial-gradient(circle at calc(100% - 9px) 9px, var(--nail) 2.5px, transparent 3px), radial-gradient(circle at 9px calc(100% - 9px), var(--nail) 2.5px, transparent 3px), radial-gradient(circle at calc(100% - 9px) calc(100% - 9px), var(--nail) 2.5px, transparent 3px), repeating-linear-gradient(90deg, rgba(0, 0, 0, 0.05) 0 2px, transparent 2px 11px), repeating-linear-gradient(180deg, var(--plank) 0 34px, var(--wood-edge) 34px 36px, var(--wood) 36px 70px, var(--wood-edge) 70px 72px);
-  /* The panels' dark sections, the reaction card, the banner's HUD buttons and every "tablet" box (tooltips, notes,
-     fields, the games' HUDs), one near-black. */
-  --slab-dark: #161412;
-  --tablet: var(--slab-dark);
-  --tablet-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08), inset 0 -2px 0 rgba(0, 0, 0, 0.35), 0 2px 0 rgba(0, 0, 0, 0.4);
   --radius: 8px;
   --mono: ui-monospace, "Cascadia Code", Menlo, Consolas, "DejaVu Sans Mono", monospace;
   --safe-top: env(safe-area-inset-top, 0px);
@@ -57,16 +40,13 @@
   box-sizing: border-box;
 }
 
-/* The current look (game-menu.js, docs/hud-layout.md), the Ember Den's: dark glass with a hairline edge, system lettering,
-   quiet translucent buttons, green for what is on and gold for the one thing to press. The island sets data-ui="next" on
-   every page but one opened with ui=classic; Ooga Chat always does. The wood and stone tokens turn to the glass here, so
-   every panel and dialog built from them follows without a rule of its own. */
-body[data-ui="next"] {
+/* Shared menu, panel and game tokens. */
+:root {
   --ui-r: 12px; --ui-r-btn: 10px; --ui-r-in: 7px; --ui-r-pill: 99px;
   /* A window's resize lines: an edge's line, and a corner's, drawn just outside the window's own corner. */
   --ui-r-line: 2px; --ui-r-glow: calc(var(--ui-r) + 1px);
   /* The one margin between the screen's edges and the buttons at its top: over the rail and the equipment row, beside
-     them at both sides, and (hud.js `fitNext`) under them, as far as a panel may come up. */
+     them at both sides, and (hud.js `fitControls`) under them, as far as a panel may come up. */
   --ui-gap: 6px;
   /* The poker player rail's glass (#poker's own), which every pop-up panel shares. */
   --ui-glass: #0f1211e0; --ui-edge: #ffffff1f; --ui-font: system-ui, -apple-system, "Segoe UI", sans-serif;
@@ -620,20 +600,13 @@ details:not(.chat-about) > summary::-webkit-details-marker { display: none; }
 
 /* Ooga Chat's mark (native-icons.js `cloud`) is drawn on 11 pixels where the other tab icons use 9, so it takes 11/9 of
    their box, reaching evenly into the tab's side padding, and its pixels match theirs. */
-.sheet-toggle svg.cloud-icon,
 .oc-tab svg.cloud-icon {
   flex: none;
   width: calc(100% * 11 / 9);
   margin: 0 calc(100% / -9);
 }
-/* Its outer dots: a pixel nearer the middle on a side-docked panel's tab, where the wide ones read too spread. */
-.cloud-icon .cloud-near,
-.sheet:not([data-dock="bottom"]) .cloud-icon .cloud-wide { display: none; }
-.sheet:not([data-dock="bottom"]) .cloud-icon .cloud-near { display: inline; }
 
-/* A Character Profile (character-profile.js), the island's and Ooga Chat's alike, in the new layout's look (style.css,
-   `body[data-ui="next"]`, the Ember Den's): dark glass with a hairline edge, system lettering, quiet translucent
-   buttons and gold for the one thing to press. Its own tokens, so it looks the same on a page without the new layout's. */
+/* Character profiles on the island and in Ooga Chat. */
 .profile-dialog {
   --pf-glass: #0f1211f0; --pf-edge: #ffffff1f; --pf-text: #ece9e2; --pf-muted: #a9a59c; --pf-faint: #ece9e280;
   --pf-face: #ffffff0f; --pf-face-edge: #ffffff26; --pf-face-hover: #ffffff1a; --pf-gold: #dfbe77; --pf-gold-bright: #f4dda2;

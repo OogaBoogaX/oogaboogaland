@@ -10,7 +10,7 @@
 // game sounds' level and is read out politely; the island's own notices already toast. Other tabs of this browser
 // follow the reviews over a BroadcastChannel. Nothing runs on a timer: reviews are read on sign-in, on each room welcome
 // (a page back from a dropped socket picks up what it missed) and when a tab shown again has not read them for a minute.
-// On a desktop in the new layout (`popsUp`) each new one also pops up as a card under the rail (`#notification-pops`), at
+// On a desktop (`popsUp`) each new one also pops up as a card under the rail (`#notification-pops`), at
 // most POP_MAX, newest on top, each gone after POP_MS unless the pointer rests on them: a click opens it as its row in the
 // list would (a review is then seen), × puts the card away and leaves it unread under the bell, and opening the list puts
 // every card away. The join line the players' tab would toast at the top left (players.js) is left to its card there.
@@ -23,7 +23,7 @@
   const SIGN_IN = "Sign in to see here when players come online, new lines in The Commons and reviews and merges of your pull requests.";
   const NO_SIGN_IN = "Notifications come with signing in, which this copy of the page can't do.";
   let desktop = null;
-  const popsUp = () => document.body.dataset.ui === "next" && (desktop = desktop || window.matchMedia("(min-width: 721px) and (pointer: fine)")).matches;
+  const popsUp = () => (desktop = desktop || window.matchMedia("(min-width: 721px) and (pointer: fine)")).matches;
   const STATES = new Set(["approved", "changes", "commented", "watchtower", "merged", "character", "room", "bedroom"]);
   const HEARD = { approved: "approved", changes: "asked for changes", commented: "commented", merged: "merged" };
   const CHIP = { approved: "Approved", changes: "Changes requested", commented: "Commented", merged: "Merged" };
@@ -359,11 +359,9 @@
       if (reviews.length !== before) { paintButton(); render(); }
     };
 
-    // Under the button, its right edge on the button's as the sound panel hangs, kept on screen on a narrow one; in the
-    // new layout's rail, on the rail's right edge (the menu button's), where all its pop-ups stand.
+    // Align the list with Menu, keeping it inside the viewport on a narrow phone.
     const place = () => {
-      const r = button.getBoundingClientRect(), edge = button.closest(".rail") && document.getElementById("rail-menu");
-      const right = (edge || button).getBoundingClientRect().right, width = Math.min(380, window.innerWidth - 16);
+      const r = $("rail-menu").getBoundingClientRect(), right = r.right, width = Math.min(380, window.innerWidth - 16);
       panel.style.setProperty("--notifications-top", `${Math.round(r.bottom + 8)}px`);
       panel.style.setProperty("--notifications-right", `${Math.round(Math.max(8, Math.min(window.innerWidth - right, window.innerWidth - width - 8)))}px`);
     };

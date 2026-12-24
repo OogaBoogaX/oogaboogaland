@@ -63,6 +63,7 @@ import { venueAudience, sendVenueAudience } from "./room-venue-voice.js";
 import * as transferVoice from "./voice-transfer.js";
 import * as voiceStage from "./voice-stage.js";
 import { readFeed } from "./feed-sources.js";
+import { BedroomLaptop, VIDEO, AUDIO } from "./bedroom-laptop.js";
 import * as bedroomMoves from "./bedroom-moves.js";
 
 // The voice cleanup queue's bound (`shedCleanup`).
@@ -103,6 +104,8 @@ export class Room extends DurableObject {
       return;
     }
     this.aquarium = ctx?.id?.name === "emberden-aquarium";
+    if (env.ENVIRONMENT === "local" && env.BEDROOM_LAPTOP_OWNER && ctx.id?.name === "island")
+      this.laptop = new BedroomLaptop(this);
     this.suiteViews=[];this.rollers=rollers.fresh();
     if (this.aquarium) this.galleryTrips = [null, null];
     this.cast = castIndex(new.target.initialCast(ctx));
@@ -1384,6 +1387,7 @@ export class Room extends DurableObject {
     if (this.roster) shared.push(ROSTER_FEATURE);
     this.send(server, { t: "welcome", you: this.view(p), players: others, connectionToken: p.connectionToken, resume: p.resumeKey, ...(resumed ? { resumed: true } : {}), tickHz: TICK_HZ, now: Date.now(), loopEpoch: this.loopEpoch, host: this.hostId, followers: this.followers, crew: this.crewFollowers, locks: this.lockedRooms(),
       ...(interiors.enabled(this.env) && !this.aquarium ? { interiors: true } : {}),
+      ...(this.laptop && this.bedrooms ? { laptop: true } : {}),
       ...(this.chairs ? { outlook: this.chairs } : {}),
       ...(lighting.enabled(this.env) && !this.aquarium && this.bedrooms ? { lighting: true } : {}),
       ...(this.aquarium ? { features: [DANCE_FEATURE, CHAT_FEATURE, ...callFeatures(this.env), PM_FEATURE, REACT_FEATURE, HAND_EMOJI_FEATURE, LINK_FEATURE, ...shared] }
@@ -1423,6 +1427,7 @@ export class Room extends DurableObject {
     p.lighting = null;
     const step = (t, fn) => { try { fn(); } catch (error) { this.failed("hold", p, error, { t }); } };
     this.finishExhibit(p);
+    this.laptop?.leave(p);
     // The resume key carries the same body and voice through HOLD_MS. Keep its suite
     // partition too. A revocation still reaches the held record, and expiry calls drop.
     this.exitRollers(p,true);
@@ -1579,6 +1584,10 @@ export class Room extends DurableObject {
       meter?.incoming("binary", message);
       // Copies and the aquarium relay no NPC, prop or game frames.
       if (this.aquarium) return;
+      if (this.laptop && message instanceof ArrayBuffer && message.byteLength >= 4) {
+        const magic = new DataView(message).getUint32(0, true);
+        if (magic === VIDEO || magic === AUDIO) return this.laptop.frame(p, message, magic);
+      }
       if (message instanceof ArrayBuffer && message.byteLength >= 4 && new DataView(message).getUint32(0, true) === BLOCK.MAGIC) block.frame(this, p, message);
       else if (message instanceof ArrayBuffer && message.byteLength >= 4 && new DataView(message).getUint32(0, true) === GHOST_MAGIC) return; // HALLOWEEN: a page from before the hunt ran on the server (game-host.js)
       else if (message instanceof ArrayBuffer && message.byteLength >= 4 && new DataView(message).getUint32(0, true) === PROP_MAGIC) this.propFrame(p, message);
@@ -1593,6 +1602,10 @@ export class Room extends DurableObject {
       return;
     }
     // The page's own timer sends it, so it is no sign of anyone there (`hereAt`).
+    if (msg && msg.t === "laptop") {
+      p.seenAt = Date.now();
+      return this.laptop?.command(p, msg);
+    }
     if (msg && msg.t === "feed") { p.seenAt = Date.now(); return roomFeeds.message(this, p, msg.k, readFeed); }
     if (msg?.t === "lighting" && !this.aquarium) {
       p.seenAt = Date.now();
@@ -2014,6 +2027,7 @@ export class Room extends DurableObject {
   drop(p, reason, detail = null) {
     if (this.players.get(p.id) !== p) return;
     interiors.leave(this, p);
+    this.laptop?.leave(p);
     outlook.leave(this, p, true);
     p.seen = null;
     for (const r of this.players.values()) r.seen?.delete(p.id);

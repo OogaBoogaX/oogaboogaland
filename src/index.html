@@ -21,6 +21,7 @@
   <link rel="stylesheet" href="style.css">
   <link rel="stylesheet" href="hq21.css">
   <link rel="stylesheet" href="room-editor.css">
+  <link rel="stylesheet" href="bedroom-media.css">
   <link rel="stylesheet" href="maxis.css" data-defer="dsb">
   <link rel="stylesheet" href="poker-panel.css" data-defer="poker">
   <link rel="stylesheet" href="chat-hosts.css">
@@ -203,8 +204,7 @@
     <div id="block-occasion" role="status" hidden></div>
 
     <header class="topbar">
-      <div class="brand">
-        <h1><a class="home-link" href="./" title="Back to the island"><span data-sign>Ooga Booga Land</span></a></h1>
+      <div class="scene-names" hidden>
         <p data-scene="hub" id="subtitle" data-zone-line>The Island of Caves</p>
         <p data-scene="dsb" data-zone-line hidden>DSB LAND</p>
         <p data-scene="poker" data-zone-line hidden>EMBER DEN</p>
@@ -218,29 +218,25 @@
         <p data-scene="keep" data-zone-line hidden>VALHODL</p>
         <p data-scene="keephalls" data-zone-line hidden>VALHODL</p>
         <p data-scene="timechain" id="sphere-subtitle" hidden>Timechain Sphere</p>
-        <p data-scene="arcade" data-zone-line hidden><abbr class="arcade-banner-name" title="Ooga Arcade"><span>Ooga Arcade</span></abbr></p>
-        <p data-scene="skee" hidden><abbr class="arcade-banner-name" title="Ooga Arcade"><span>Ooga Arcade</span></abbr> · Thro-ball</p>
-        <p data-scene="hoops" hidden><abbr class="arcade-banner-name" title="Ooga Arcade"><span>Ooga Arcade</span></abbr> · Hoop Shot</p>
-        <p data-scene="shy" hidden><abbr class="arcade-banner-name" title="Ooga Arcade"><span>Ooga Arcade</span></abbr> · Coconut Toss</p>
-        <p data-scene="claw" hidden><abbr class="arcade-banner-name" title="Ooga Arcade"><span>Ooga Arcade</span></abbr> · Claw Machine</p>
-        <p data-scene="hockey" hidden><abbr class="arcade-banner-name" title="Ooga Arcade"><span>Ooga Arcade</span></abbr> · Air Hockey</p>
-        <p data-scene="billiards" hidden><abbr class="arcade-banner-name" title="Ooga Arcade"><span>Ooga Arcade</span></abbr> · Pool</p>
-        <p data-scene="darts" hidden><abbr class="arcade-banner-name" title="Ooga Arcade"><span>Ooga Arcade</span></abbr> · Darts</p>
-        <p data-scene="pinball" hidden><abbr class="arcade-banner-name" title="Ooga Arcade"><span>Ooga Arcade</span></abbr> · Pinball</p>
-        <p data-scene="ride" hidden><abbr class="arcade-banner-name" title="Ooga Arcade"><span>Ooga Arcade</span></abbr> · Beast Ride</p>
-        <p data-scene="invaders" hidden><abbr class="arcade-banner-name" title="Ooga Arcade"><span>Ooga Arcade</span></abbr> · Coconut Invaders</p>
-        <p data-scene="snake" hidden><abbr class="arcade-banner-name" title="Ooga Arcade"><span>Ooga Arcade</span></abbr> · Banana Snake</p>
-        <p data-scene="pong" hidden><abbr class="arcade-banner-name" title="Ooga Arcade"><span>Ooga Arcade</span></abbr> · Ooga Pong</p>
-        <p data-scene="stampede" hidden><abbr class="arcade-banner-name" title="Ooga Arcade"><span>Ooga Arcade</span></abbr> · Mammoth Stampede</p>
-        <p data-scene="flap" hidden><abbr class="arcade-banner-name" title="Ooga Arcade"><span>Ooga Arcade</span></abbr> · Ptero Flap</p>
-        <p data-scene="breaker" hidden><abbr class="arcade-banner-name" title="Ooga Arcade"><span>Ooga Arcade</span></abbr> · Rock Breaker</p>
-        <p data-scene="dash" hidden><abbr class="arcade-banner-name" title="Ooga Arcade"><span>Ooga Arcade</span></abbr> · Dino Dash</p>
-        <p data-scene="stacker" hidden><abbr class="arcade-banner-name" title="Ooga Arcade"><span>Ooga Arcade</span></abbr> · Stone Stacker</p>
-        <p data-scene="raid" hidden><abbr class="arcade-banner-name" title="Ooga Arcade"><span>Ooga Arcade</span></abbr> · Ooga Raid</p>
-      </div>
-      <time class="world-clock" id="world-clock"></time>
-      <div class="world-block" id="world-block" aria-live="polite" aria-label="Bitcoin block height unavailable">
-        <span>Block</span><span id="world-block-height">&mdash;</span>
+        <p data-scene="arcade" data-zone-line hidden>Ooga Arcade</p>
+        <p data-scene="skee" hidden>Ooga Arcade · Thro-ball</p>
+        <p data-scene="hoops" hidden>Ooga Arcade · Hoop Shot</p>
+        <p data-scene="shy" hidden>Ooga Arcade · Coconut Toss</p>
+        <p data-scene="claw" hidden>Ooga Arcade · Claw Machine</p>
+        <p data-scene="hockey" hidden>Ooga Arcade · Air Hockey</p>
+        <p data-scene="billiards" hidden>Ooga Arcade · Pool</p>
+        <p data-scene="darts" hidden>Ooga Arcade · Darts</p>
+        <p data-scene="pinball" hidden>Ooga Arcade · Pinball</p>
+        <p data-scene="ride" hidden>Ooga Arcade · Beast Ride</p>
+        <p data-scene="invaders" hidden>Ooga Arcade · Coconut Invaders</p>
+        <p data-scene="snake" hidden>Ooga Arcade · Banana Snake</p>
+        <p data-scene="pong" hidden>Ooga Arcade · Ooga Pong</p>
+        <p data-scene="stampede" hidden>Ooga Arcade · Mammoth Stampede</p>
+        <p data-scene="flap" hidden>Ooga Arcade · Ptero Flap</p>
+        <p data-scene="breaker" hidden>Ooga Arcade · Rock Breaker</p>
+        <p data-scene="dash" hidden>Ooga Arcade · Dino Dash</p>
+        <p data-scene="stacker" hidden>Ooga Arcade · Stone Stacker</p>
+        <p data-scene="raid" hidden>Ooga Arcade · Ooga Raid</p>
       </div>
       <nav class="presets" aria-label="Camera views" data-scene="lab" hidden>
         <button type="button" class="leave" data-action="leave" data-scene="lab" hidden>Leave<span> cave</span></button>
@@ -338,52 +334,34 @@
         <button type="button" data-action="mute" id="race-mute" aria-label="Mute sound" aria-pressed="false">Sound</button>
         <button type="button" class="leave" data-action="leave">Back<span> to the island</span></button>
       </nav>
-      <button type="button" class="mode-hud controls-help-button" id="controls-help-button"
-        data-action="controls-help" aria-label="Controls" title="Controls" aria-haspopup="dialog" aria-controls="controls-help">
-        <svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-          <path d="M8 6h8c2.5 0 3.6 1.4 4.2 3.6l1.3 5c.5 2-.6 3.4-2.1 3.4-1 0-1.7-.5-2.4-1.3l-1.5-1.2h-7L7 16.7c-.7.8-1.4 1.3-2.4 1.3-1.5 0-2.6-1.4-2.1-3.4l1.3-5C4.4 7.4 5.5 6 8 6z"/>
-          <path stroke-width="1.5" d="M8 9.25v3.5M6.25 11h3.5"/>
-          <circle cx="15" cy="12.25" r="1" fill="currentColor" stroke="none"/>
-          <circle cx="17" cy="10.25" r="1" fill="currentColor" stroke="none"/>
-        </svg>
-        <span class="banner-label" aria-hidden="true">Controls</span>
-      </button>
-      <button type="button" class="mode-hud environment-sound" id="environment-sound"
-        aria-label="Sound levels" title="Sound levels · M mutes game sounds" data-muted="false"
-        aria-haspopup="dialog" aria-controls="sound-mixer" aria-expanded="false">
-        <svg viewBox="0 0 24 24" aria-hidden="true">
-          <path fill="currentColor" d="M3 9h4l5-4v14l-5-4H3z"/>
-          <path class="sound-waves" d="M15 8a6 6 0 0 1 0 8m3-11a10 10 0 0 1 0 14"/>
-          <path class="sound-muted" d="m16 9 6 6m0-6-6 6"/>
-        </svg>
-        <span class="banner-label" aria-hidden="true">Sound</span>
-      </button>
-      <!-- Sign in with GitHub, and out again, left of the controls button wherever the page has a backend (hud.js
-           showAccount, which sets its action): the same two actions as the Contributing Oogas panel's account row. -->
-      <button type="button" class="mode-hud account-top" id="account-top" data-action="account-login" data-signed="false" hidden>
-        <svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round">
-          <path class="account-in" d="M14 4h4a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-4M3 12h11m-4-4 4 4-4 4"/>
-          <path class="account-out" d="M10 4H6a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h4M9 12h12m-4-4 4 4-4 4"/>
-        </svg>
-        <span class="banner-label" aria-hidden="true"></span>
-      </button>
-      <!-- Every notification for a signed-in visitor, left of the Sign in button (notification-bell.js): the island's, which
-           the panels count, and reviews on their own pull requests. Its press opens #notifications under it; signed out,
-           it shows too, and its list says what signing in brings. -->
-      <button type="button" class="mode-hud notification-bell" id="notification-bell" aria-label="Notifications" title="Notifications"
-        aria-haspopup="dialog" aria-controls="notifications" aria-expanded="false" data-unseen="false" hidden>
-        <svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-          <path d="M6 16.5V11a6 6 0 0 1 12 0v5.5l1.6 1.9H4.4z"/>
-          <path d="M10 21a2.1 2.1 0 0 0 4 0"/>
-        </svg>
-        <span class="notification-count" id="notification-bell-count" hidden></span>
-        <span class="banner-label" aria-hidden="true">Alerts</span>
-      </button>
       <p class="notification-live" id="notification-bell-live" aria-live="polite"></p>
-      <!-- The new layout's rail at the top right (game-menu.js, only under ui=next): the bell and, while signed out, Sign in
-           move into it beside the menu, which holds Map and the panels. -->
       <div class="rail" id="rail" hidden>
+        <button type="button" class="mode-hud account-top" id="account-top" data-action="account-login" data-signed="false" hidden>
+          <svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M14 4h4a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-4M3 12h11m-4-4 4 4-4 4"/>
+          </svg>
+        </button>
+        <button type="button" class="chips-hud" id="chips-hud" data-action="chips-total" hidden>
+          <svg class="chips-icon" viewBox="0 0 13 9" shape-rendering="crispEdges" aria-hidden="true">
+            <path fill="#7c1f1d" d="M0 3h6v5H0z" /><path fill="#c8382f" d="M1 2h4v1H1zM0 3h6v1H0zM0 5h6v1H0zM0 7h6v1H0z" /><path fill="#f4eed6" d="M2 2h2v1H2zM1 3h1v1H1zM4 3h1v1H4zM1 5h1v1H1zM4 5h1v1H4zM1 7h1v1H1zM4 7h1v1H4z" />
+            <path fill="#1d5a40" d="M7 1h6v7H7z" /><path fill="#34966a" d="M8 0h4v1H8zM7 1h6v1H7zM7 3h6v1H7zM7 5h6v1H7zM7 7h6v1H7z" /><path fill="#f4eed6" d="M9 0h2v1H9zM8 1h1v1H8zM11 1h1v1H11zM8 3h1v1H8zM11 3h1v1H11zM8 5h1v1H8zM11 5h1v1H11zM8 7h1v1H8zM11 7h1v1H11z" />
+          </svg>
+          <span class="chips-count" id="chips-count"></span>
+          <span class="chips-tip" id="chips-tip" aria-hidden="true"></span>
+        </button>
         <button type="button" class="rail-button" id="rail-mic" data-action="rail-mic" hidden></button>
+        <!-- Every notification for a signed-in visitor, beside Menu (notification-bell.js): the island's, which
+             the panels count, and reviews on their own pull requests. Its press opens #notifications under it; signed out,
+             it shows too, and its list says what signing in brings. -->
+        <button type="button" class="mode-hud notification-bell" id="notification-bell" aria-label="Notifications" title="Notifications"
+          aria-haspopup="dialog" aria-controls="notifications" aria-expanded="false" data-unseen="false" hidden>
+          <svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M6 16.5V11a6 6 0 0 1 12 0v5.5l1.6 1.9H4.4z"/>
+            <path d="M10 21a2.1 2.1 0 0 0 4 0"/>
+          </svg>
+          <span class="notification-count" id="notification-bell-count" hidden></span>
+        </button>
+        <select class="rail-button studio-pick" id="studio-pick" data-scene="studio" aria-label="Show another Ooga" title="Show another Ooga" hidden></select>
         <button type="button" class="rail-button" id="rail-menu" aria-label="Menu" title="Menu" aria-haspopup="dialog" aria-controls="game-menu" aria-expanded="false">
           <svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
             <path d="M4 7h16M4 12h16M4 17h16"/>
@@ -439,8 +417,6 @@
         <button type="button" data-action="mute" id="orbit-mute" aria-label="Mute sound" aria-pressed="false">Sound</button>
         <button type="button" class="leave" data-action="leave">Back<span> to the island</span></button>
       </nav>
-      <!-- The character studio's quick pick (scene-studio.js): every Ooga by name, beside the controls button. -->
-      <select class="studio-pick" id="studio-pick" data-scene="studio" aria-label="Show another Ooga" title="Show another Ooga" hidden></select>
     </header>
 
     <!-- The character studio's buttons (scene-studio.js), down the left side under the banner. -->
@@ -511,43 +487,10 @@
     </section>
 
     <aside class="sheet" id="sheet" data-open="false" data-dock="side">
-      <nav class="sheet-panels" role="tablist" aria-label="Island panels">
-        <button type="button" class="sheet-toggle sheet-toggle-bananas" id="sheet-bananas" role="tab"
-          data-tab="bananas" aria-selected="false" aria-controls="bananas-panel" aria-label="Bananas and top donors">
-          <span class="sheet-tab-face" data-native-icon="bananas">
-          </span>
-        </button>
-        <button type="button" class="sheet-toggle" id="sheet-toggle" role="tab" data-tab="roster"
-          aria-selected="true" aria-controls="roster-panel" aria-label="Contributing Oogas">
-          <span class="sheet-tab-face" data-native-icon="roster">
-          </span>
-        </button>
-        <button type="button" class="sheet-toggle sheet-toggle-players" role="tab" data-tab="players"
-          aria-selected="false" id="players-tab" aria-controls="players-panel" aria-label="Online Oogas" hidden>
-          <span class="sheet-tab-face" data-native-icon="players"><span class="tab-count" hidden></span>
-          </span>
-        </button>
-        <button type="button" class="sheet-toggle sheet-toggle-chat" role="tab" data-tab="chat"
-          aria-selected="false" id="chat-tab" aria-controls="chat-panel" aria-label="The Commons" hidden>
-          <span class="sheet-tab-face" data-native-icon="chat"><span class="tab-count" hidden></span>
-          </span>
-        </button>
-        <button type="button" class="sheet-toggle sheet-toggle-poker" role="tab" data-tab="poker"
-          aria-selected="false" id="poker-tab" aria-controls="poker-panel" aria-label="Ember Den" hidden>
-          <span class="sheet-tab-face" data-native-icon="poker">
-          </span>
-        </button>
-        <button type="button" class="sheet-toggle sheet-toggle-cloud" role="tab" data-tab="cloud"
-          aria-selected="false" id="cloud-tab" aria-controls="cloud-panel" aria-label="Ooga Chat" hidden>
-          <span class="sheet-tab-face" data-native-icon="cloud"><span class="tab-count" hidden></span>
-          </span>
-        </button>
-      </nav>
-      <button type="button" class="sheet-expand" id="sheet-expand" data-dir="up" aria-label="Open panel" title="Open panel"><svg viewBox="0 0 12 12" aria-hidden="true" focusable="false"><path d="M2 6l4-4 4 4M2 10.5l4-4 4 4" fill="none" stroke="currentColor" stroke-width="2"/></svg></button>
       <div class="sheet-body">
       <div class="sheet-content">
       <!-- The Ember Den tab (poker-den.js): the tables, the visitor's seat (poker-seated.js moves its groups into it), how to play, and settings. -->
-      <section class="panel poker-tab" data-panel="poker" id="poker-panel" role="tabpanel" aria-labelledby="poker-tab" hidden>
+      <section class="panel poker-tab" data-panel="poker" id="poker-panel" role="region" aria-label="Ember Den" hidden>
         <header class="panel-title">
           <h2><span data-sign>Ember Den</span></h2>
         </header>
@@ -606,15 +549,12 @@
           <div class="den-group"><label class="den-set"><span>Table sounds</span><input type="checkbox" data-poker-option="sound"></label><label class="den-set"><span>Table volume</span><input type="range" min="0" max="100" step="5" data-den-level="poker"></label><label class="den-set"><span>Music volume</span><input type="range" min="0" max="100" step="5" data-den-level="music"></label><label class="den-set"><span>Hear spectators nearby</span><input type="checkbox" data-poker-option="rail" checked></label></div>
         </div>
       </section>
-      <section class="panel" data-panel="roster" id="roster-panel" role="tabpanel" aria-labelledby="sheet-toggle">
+      <section class="panel" data-panel="roster" id="roster-panel" role="region" aria-label="Contributing Oogas">
         <!-- The title, Sorted by and the list (#roster) are built here by roster-panel.js, shared with Ooga Chat. -->
         <div class="panel-foot" id="account" hidden>
           <div class="reactions" id="cloud-reactions" hidden></div>
           <div class="reactions" id="cloud-chat-reactions" hidden></div>
           <div class="cloud-foot">
-            <!-- Classic has no Menu and loses its banner account button on small screens. -->
-            <button type="button" class="panel-primary" data-action="account-login" id="account-login" hidden>Sign in with GitHub</button>
-            <button type="button" class="foot-button" data-action="account-logout" id="account-logout" hidden>Sign out</button>
             <button type="button" class="foot-button foot-primary" data-action="account-rejoin" id="account-rejoin" hidden>Play here</button>
             <span class="cloud-foot-actions" id="cloud-foot-actions">
               <button type="button" class="foot-button cloud-mute" id="account-mute" aria-pressed="false" data-mic="" disabled hidden>Unmute</button>
@@ -623,7 +563,7 @@
           </div>
         </div>
       </section>
-      <section class="panel" data-panel="players" id="players-panel" role="tabpanel" aria-labelledby="players-tab" hidden>
+      <section class="panel" data-panel="players" id="players-panel" role="region" aria-label="Online Oogas" hidden>
         <header class="panel-title">
           <h2><span data-sign>Online Oogas</span></h2>
           <span class="panel-chip" id="players-count" data-tone="idle">Offline</span>
@@ -657,8 +597,8 @@
         </div>
         <p class="help players-status" id="players-status" hidden></p>
       </section>
-      <section class="panel" data-panel="bananas" id="bananas-panel" role="tabpanel" aria-labelledby="sheet-bananas" hidden></section>
-      <section class="panel" data-panel="chat" id="chat-panel" role="tabpanel" aria-labelledby="chat-tab" hidden>
+      <section class="panel" data-panel="bananas" id="bananas-panel" role="region" aria-label="Bananas and top donors" hidden></section>
+      <section class="panel" data-panel="chat" id="chat-panel" role="region" aria-label="The Commons" hidden>
         <header class="panel-title">
           <h2><span data-sign>The Commons</span></h2>
           <details class="chat-about">
@@ -743,7 +683,7 @@
           <button type="submit" class="chat-send" id="chat-send" disabled>Send</button>
         </form>
       </section>
-      <section class="panel" data-panel="cloud" id="cloud-panel" role="tabpanel" aria-labelledby="cloud-tab" hidden>
+      <section class="panel" data-panel="cloud" id="cloud-panel" role="region" aria-label="Ooga Chat" hidden>
         <header class="panel-title">
           <h2><span data-sign>Ooga Chat</span></h2>
           <span class="panel-chip" id="cloud-zone">Main Island</span>
@@ -777,36 +717,6 @@
 
     <div class="equipment-hud" id="equipment-hud">
       <div class="weapon-equipment-row">
-      <button type="button" class="mode-hud" id="destination-hud" data-action="mode-preset" data-selected="false"
-        aria-labelledby="detached-destination-name destination-hud-label" title="Map · choose a destination" aria-haspopup="dialog" aria-controls="destination-map" aria-expanded="false" hidden>
-        <img class="freeroam-icon" id="freeroam-icon" alt="" aria-hidden="true">
-        <svg class="dsb-island-icon" viewBox="0 0 64 48" aria-hidden="true">
-          <path fill="#195c78" d="m3 30 9-8 30-6 18 12-5 11-23 7-24-6z"/>
-          <path fill="#d8bd7b" d="m7 28 12-10 7-12 13 4 7 11 11 7-6 8-21 7-20-7z"/>
-          <path fill="#7c8b54" d="m11 27 11-8 6-11 10 4 6 11 9 5-5 6-18 6-17-6z"/>
-          <path fill="#b1b38b" d="m18 22 10-14 10 4 3 8-11-3z"/>
-          <path fill="#f4eed6" d="M20 8h13v3H20zM21 11h3v10h-3zM29 11h3v10h-3zM35 23h8v8h-8zM44 27h7v7h-7zM29 29h7v7h-7z"/>
-          <path fill="#4388b7" d="M35 21h8v3h-8zM44 25h7v3h-7zM29 27h7v3h-7zM38 27h2v4h-2zM46 30h2v4h-2zM31 32h2v4h-2z"/>
-          <path fill="#526b3c" d="m15 23-3 8h6zm6 4-3 8h6z"/>
-          <path fill="#69b6c5" d="m8 39 22 6 22-7v2l-22 7-22-6z"/>
-        </svg>
-        <svg class="emberden-icon" viewBox="0 0 64 48" aria-hidden="true">
-          <g transform="translate(32 24) scale(1.28 1.24) translate(-32 -24)">
-            <path fill="#594331" d="M16 5h32l10 7 5 12-5 12-10 7H16L6 36 1 24l5-12z"/>
-            <path fill="#d3c5a5" d="M17 7h30l9 6 5 11-5 11-9 6H17l-9-6-5-11 5-11z"/>
-            <path fill="#9b8256" d="M18 11h28l8 5 4 8-4 8-8 5H18l-8-5-4-8 4-8z"/>
-            <path fill="#317459" d="M19 13h26l7 4 3 7-3 7-7 4H19l-7-4-3-7 3-7z"/>
-          </g>
-          <g transform="translate(-1 .5)">
-            <path fill="#245749" d="M15 19h35v12H15z"/>
-            <path fill="#f4eed6" d="M14 18h6v11h-6zM22 18h6v11h-6zM30 18h6v11h-6zM38 18h6v11h-6zM46 18h6v11h-6z"/>
-            <path fill="#b94f36" d="m17 21 2 3-2 3-2-3zm24 0 2 3-2 3-2-3z"/>
-            <path fill="#28342c" d="m25 21 2 3-1 1h-2l-1-1zm-1 4h2v2h-2zm9-4 2 3-1 1h-2l-1-1zm-1 4h2v2h-2zm17-4 2 3-1 1h-2l-1-1zm-1 4h2v2h-2z"/>
-          </g>
-        </svg>
-        <span class="detached-destination-name" id="detached-destination-name" aria-live="polite"></span>
-        <span id="destination-hud-label" hidden>Map. Choose a destination</span>
-      </button>
       <button type="button" class="mode-hud" id="mode-hud" data-action="mode-toggle" data-selected="false" data-shooter="false"
         aria-label="Character controls" title="Character controls" hidden>
         <svg class="mode-roster-icon" viewBox="0 0 7 9" shape-rendering="crispEdges" aria-hidden="true">
@@ -817,7 +727,6 @@
           <path fill="#f2efe4" d="M1 8h1v1H1zM5 8h1v1H5z" />
         </svg>
         <canvas class="mode-face-icon" id="mode-face-icon" width="48" height="48" aria-hidden="true" hidden></canvas>
-        <span class="mode-health" id="mode-health" role="progressbar" aria-label="Health" aria-valuemin="0" aria-valuemax="25" aria-valuenow="25" hidden><span id="mode-health-fill"></span></span>
       </button>
       <!-- On a touch screen, where there is no X key, the view's own button beside the face (hud.js): carry or combat. -->
       <button type="button" class="view-hud" id="view-hud" data-action="mode-toggle" aria-pressed="false" aria-label="Switch to combat" title="Switch to combat" hidden>
@@ -825,14 +734,6 @@
           <path fill="currentColor" d="M5 0h3v1H5zM3 1h2v1H3zM8 1h2v1H8zM2 2h1v1H2zM10 2h1v1h-1zM1 3h1v2H1zM11 3h1v2h-1zM0 5h1v3H0zM12 5h1v3h-1zM1 8h1v2H1zM11 8h1v2h-1zM2 10h1v1H2zM10 10h1v1h-1zM3 11h2v1H3zM8 11h2v1H8zM5 12h3v1H5z"/>
           <path fill="currentColor" d="M6 2h1v3H6zM6 8h1v3H6zM2 6h3v1H2zM8 6h3v1H8zM6 6h1v1H6z"/>
         </svg>
-      </button>
-      <button type="button" class="chips-hud" id="chips-hud" data-action="chips-total" hidden>
-        <svg class="chips-icon" viewBox="0 0 13 9" shape-rendering="crispEdges" aria-hidden="true">
-          <path fill="#7c1f1d" d="M0 3h6v5H0z" /><path fill="#c8382f" d="M1 2h4v1H1zM0 3h6v1H0zM0 5h6v1H0zM0 7h6v1H0z" /><path fill="#f4eed6" d="M2 2h2v1H2zM1 3h1v1H1zM4 3h1v1H4zM1 5h1v1H1zM4 5h1v1H4zM1 7h1v1H1zM4 7h1v1H4z" />
-          <path fill="#1d5a40" d="M7 1h6v7H7z" /><path fill="#34966a" d="M8 0h4v1H8zM7 1h6v1H7zM7 3h6v1H7zM7 5h6v1H7zM7 7h6v1H7z" /><path fill="#f4eed6" d="M9 0h2v1H9zM8 1h1v1H8zM11 1h1v1H11zM8 3h1v1H8zM11 3h1v1H11zM8 5h1v1H8zM11 5h1v1H11zM8 7h1v1H8zM11 7h1v1H11z" />
-        </svg>
-        <span class="chips-count" id="chips-count"></span>
-        <span class="chips-tip" id="chips-tip" aria-hidden="true"></span>
       </button>
       <button type="button" class="jetpack-hud" id="jetpack-hud" data-action="jetpack-toggle"
         data-equipped="false" aria-label="Put on jetpack" aria-pressed="false" hidden>
@@ -3030,7 +2931,7 @@
         <button type="button" class="ghost-spectate-next" id="ghost-spectate-next" aria-label="Next player">Next ▶</button>
       </div>
     </div>
-    <!-- The speaker button's panel (sound-panel.js): a level for all game sounds, all players' voices and each sound this place holds. -->
+    <!-- Sound in Menu (sound-panel.js): a level for all game sounds, all players' voices and each sound this place holds. -->
     <section class="sound-mixer menu-panel" id="sound-mixer" role="dialog" aria-labelledby="sound-mixer-title" tabindex="-1" hidden>
       <div class="sound-mixer-head">
         <h2 id="sound-mixer-title">Sound</h2>
@@ -3048,45 +2949,49 @@
         <button type="button" class="sound-mixer-reset" id="sound-mixer-reset">Reset all</button>
       </div>
     </section>
-    <!-- The new layout's menu (game-menu.js, only under ui=next): where the visitor is, then everything the banner held. -->
+    <!-- The game menu holds the current place, clock, controls and panel launchers. -->
     <section class="game-menu" id="game-menu" role="dialog" aria-labelledby="game-menu-place" tabindex="-1" hidden>
       <div class="game-menu-head">
         <div>
           <h2 class="game-menu-place" id="game-menu-place"></h2>
-          <p class="game-menu-time" id="game-menu-time"></p>
+          <p class="game-menu-time" id="game-menu-time">
+            <time id="world-clock"></time><span id="world-block" hidden> · Block <span id="world-block-height"></span></span>
+          </p>
         </div>
         <button type="button" class="game-menu-close" id="game-menu-close" aria-label="Close menu">&times;</button>
       </div>
       <!-- The place's own items (game-menu.js `menuItems`), such as the 2D poker table's buttons, filled as the menu opens. -->
       <div class="game-menu-list game-menu-here" id="game-menu-here" role="group" hidden></div>
       <div class="game-menu-list">
-        <button type="button" data-menu="map" id="game-menu-map">
+        <button type="button" data-menu="map" id="destination-hud" data-action="mode-preset" aria-haspopup="dialog" aria-controls="destination-map" aria-expanded="false" aria-labelledby="detached-destination-name destination-hud-label" hidden>
           <svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6.5 9 4l6 2.5L21 4v13.5L15 20l-6-2.5L3 20z"/><path d="M9 4v13.5M15 6.5V20"/></svg>
           <span>Map</span><small>Go anywhere</small>
+          <span id="detached-destination-name" hidden></span><span id="destination-hud-label" hidden>Map. Choose a destination</span>
         </button>
-        <button type="button" data-menu="controls">
+        <button type="button" data-menu="controls" id="controls-help-button" aria-haspopup="dialog" aria-controls="controls-help" aria-expanded="false">
           <svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2.5" y="7" width="19" height="11" rx="4"/><path d="M7 10.5v4M5 12.5h4"/><circle cx="16" cy="11.5" r="1"/><circle cx="18" cy="14" r="1"/></svg>
           <span>Controls</span><small>Keys, touch and controller</small>
         </button>
-        <button type="button" data-menu="sound">
+        <button type="button" data-menu="sound" id="environment-sound" aria-haspopup="dialog" aria-controls="sound-mixer" aria-expanded="false">
           <svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 9.5h4L13 5v14l-5-4.5H4z"/><path d="M16.5 9a4.5 4.5 0 0 1 0 6M19 6.5a8 8 0 0 1 0 11"/></svg>
           <span>Sound</span><small id="game-menu-sound-note">Levels for music, the world and voices</small>
         </button>
       </div>
-      <!-- The panels (game-menu.js), each opening its window as its tab did, under Map, Controls and Sound; the place's own
-           (the Ember Den's) first. -->
-      <div class="game-menu-list game-menu-panels" id="game-menu-panels" role="group" aria-label="Panels" hidden></div>
+      <div class="game-menu-list game-menu-panels" id="game-menu-panels" role="group" aria-label="Panels" hidden>
+        <button type="button" class="game-menu-panel" data-menu="panel" data-panel-name="bananas" aria-controls="bananas-panel"><i class="game-menu-panel-icon" data-native-icon="bananas" aria-hidden="true"></i></button>
+        <button type="button" class="game-menu-panel" data-menu="panel" data-panel-name="roster" aria-controls="roster-panel"><i class="game-menu-panel-icon" data-native-icon="roster" aria-hidden="true"></i></button>
+        <button type="button" class="game-menu-panel" data-menu="panel" data-panel-name="players" aria-controls="players-panel"><i class="game-menu-panel-icon" data-native-icon="players" aria-hidden="true"></i></button>
+        <button type="button" class="game-menu-panel" data-menu="panel" data-panel-name="chat" aria-controls="chat-panel"><i class="game-menu-panel-icon" data-native-icon="chat" aria-hidden="true"></i></button>
+        <button type="button" class="game-menu-panel" data-menu="panel" data-panel-name="cloud" aria-controls="cloud-panel"><i class="game-menu-panel-icon" data-native-icon="cloud" aria-hidden="true"></i></button>
+        <button type="button" class="game-menu-panel" data-menu="panel" data-panel-name="poker" aria-controls="poker-panel"><i class="game-menu-panel-icon" data-native-icon="poker" aria-hidden="true"></i></button>
+      </div>
       <button type="button" class="game-menu-leave" data-menu="leave" id="game-menu-leave" hidden></button>
       <div class="game-menu-account" id="game-menu-account" hidden>
         <p><small id="game-menu-account-label">Signed in as</small><b id="game-menu-account-name"></b></p>
         <button type="button" id="game-menu-account-button"></button>
       </div>
     </section>
-    <!-- The new layout's list of the panels (game-menu.js, only under ui=next), in place of the drawer's tabs, with no title: the
-         panels' button opens it under itself, a row opens its panel in the drawer, and each panel's back button comes back
-         to it. -->
-    <!-- The banner bell's list (notification-bell.js): the island's notices, then reviews on the visitor's pull requests. -->
-    <!-- New notifications as cards under the rail, on a desktop in the new layout (notification-bell.js `pop`). -->
+    <!-- New notifications as cards under the rail, on a desktop (notification-bell.js `pop`). -->
     <ol class="notification-pops" id="notification-pops" aria-label="New notifications"></ol>
     <!-- Asked of a visitor in voice nobody has seen or heard for a while (net.js, still-there.js). -->
     <section class="still-there" id="still-there" role="alertdialog" aria-labelledby="still-there-title" aria-describedby="still-there-text" hidden>
@@ -3240,6 +3145,12 @@
   <script src="js/bedroom-fire.js"></script>
   <script src="js/bedroom-interiors.js"></script>
   <script src="js/room-placement.js"></script>
+  <script src="js/bedroom-desk.js"></script>
+  <script src="js/bedroom-laptop.js"></script>
+  <script src="js/bedroom-projector.js"></script>
+  <script src="js/bedroom-tab.js"></script>
+  <script src="js/bedroom-youtube.js"></script>
+  <script src="js/bedroom-media.js"></script>
   <script src="js/main-room.js"></script>
   <script src="js/headquarters-33-art.js" data-defer="hq-stone"></script>
   <script src="js/headquarters-33.js" data-defer="hq-stone"></script>

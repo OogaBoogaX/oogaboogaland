@@ -1,0 +1,38 @@
+/* Use the existing HQ card, nav buttons and theme tokens. Keep a live
+   share reachable above the native video when the card is closed. */
+.hq-room-bar, .bedroom-live, .bedroom-media form { display: flex; align-items: center; gap: 8px; }
+.hq-room-bar { justify-content: center; flex-wrap: wrap; }
+.hq-claim:has(.bedroom-media), .hq-room-bar:has(.bedroom-live) { z-index: 45; }
+.hq-claim .bedroom-switches:has(button:nth-child(3):not([hidden])) button:nth-child(4) { grid-column: auto; }
+.bedroom-live { padding: 4px 4px 4px 12px; }
+.bedroom-live small { margin-right: auto; font-variant-numeric: tabular-nums; }
+.hq-claim:has(.bedroom-media) > * { flex-shrink: 0; }
+.hq-claim .bedroom-media, .bedroom-playback, .hq-claim .bedroom-media section {
+  display: grid; grid-template-columns: minmax(0, 1fr); gap: 9px; min-width: 0; padding: 0;
+}
+.hq-claim .bedroom-media { padding: 12px; }
+.hq-claim .bedroom-media [hidden], .bedroom-media p:empty, .bedroom-live small:empty { display: none; }
+.hq-claim .bedroom-media section { overflow: visible; }
+.bedroom-media form input { flex: 1 1 0; min-width: 0; align-self: stretch; }
+@media (pointer: coarse) {
+  .bedroom-media form input { min-height: 44px; font-size: 16px; }
+}
+.bedroom-screen:not(:fullscreen) { display: none; }
+.bedroom-screen:fullscreen { background: black; width: 100vw; height: 100vh; padding: 0; overflow: hidden; }
+.bedroom-screen :is(video, canvas) {
+  display: block; position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover;
+}
+.bedroom-screen:not(.fitted) video { transform: scale(var(--video-zoom, 1)); }
+.bedroom-screen.fitted :is(video, canvas) { object-fit: contain; }
+.bedroom-screen > div {
+  position: absolute; inset: auto 0 0; display: flex; justify-content: center; gap: 10px;
+  padding: 52px 12px max(22px, env(safe-area-inset-bottom)); background: linear-gradient(transparent, #000b);
+  opacity: 0; transition: opacity .2s .8s;
+}
+.bedroom-screen > div:is(:hover, :focus-within) { opacity: 1; transition-delay: 0s; }
+@media (hover: none) { .bedroom-screen > div { opacity: 1; } }
+.bedroom-video {
+  position: absolute; z-index: 43; left: 12px; top: 86px; width: min(420px, calc(100% - 24px));
+  height: max(200px, min(236px, 56vw)); border: 0; transform-origin: 0 0; background: #111;
+}
+.bedroom-video[style*="matrix"] { left: 0; top: 0; width: 960px; height: 540px; }

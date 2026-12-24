@@ -336,16 +336,16 @@
 .sheet-body:has(#cloud-panel:not([hidden]) .hc-pop:not([hidden], .hc-docked)) { z-index: 4; }
 
 /* Share dialog typography even when the preview or audio prompt opens outside its panel. */
-body[data-ui="next"] :is(.hc-preview, .hc-start, .hc-transfer) {
+:root body :is(.hc-preview, .hc-start, .hc-transfer) {
   font: 14px var(--ui-font); border: 1px solid var(--ui-face-edge); border-radius: var(--ui-r); background: var(--wood);
   max-height: calc(100dvh - 32px - var(--safe-top) - var(--safe-bottom)); overflow: auto;
 }
-body[data-ui="next"] :is(.hc-preview, .hc-start, .hc-transfer) h2 {
+:root body :is(.hc-preview, .hc-start, .hc-transfer) h2 {
   font: 700 18px/1.25 var(--ui-font); letter-spacing: normal; text-shadow: none; filter: none;
 }
-body[data-ui="next"] :is(.hc-preview-count, .hc-start-label, .hc-start-why, .hc-zone-card) { font-size: 13px; }
-body[data-ui="next"] .hc-start-title { font: 16px var(--ui-font); min-width: 0; min-height: 44px; box-sizing: border-box; }
-body[data-ui="next"] .hc-transfer { max-height: calc(100dvh - 92px - var(--safe-top) - var(--safe-bottom)); }
+:root body :is(.hc-preview-count, .hc-start-label, .hc-start-why, .hc-zone-card) { font-size: 13px; }
+:root body .hc-start-title { font: 16px var(--ui-font); min-width: 0; min-height: 44px; box-sizing: border-box; }
+:root body .hc-transfer { max-height: calc(100dvh - 92px - var(--safe-top) - var(--safe-bottom)); }
 .hc-transfer .voice-handoff-body { font-size: 14px; padding: 0; border: 0; background: none; box-shadow: none; }
 .hc-transfer .foot-button:not(.foot-primary) { background: var(--stone); }
 
@@ -379,7 +379,7 @@ body[data-ui="next"] .hc-transfer { max-height: calc(100dvh - 92px - var(--safe-
 
 /* Island panels keep their own drag handles, map and private conversation. */
 :is(#cloud-panel, #chat-panel, .profile-dialog) { --ui-font: system-ui, -apple-system, "Segoe UI", sans-serif; }
-body[data-ui="next"] :is(#cloud-panel, #chat-panel).panel { background: #101411f5; }
+:root body :is(#cloud-panel, #chat-panel).panel { background: #101411f5; }
 #cloud-panel :is(.cloud-name, .cloud-role, .hc-chat-row, .hc-room-titles),
 #chat-panel .chat-identity, #cloud-messages, #chat-log, #bedroom-chat { font-family: var(--ui-font); }
 #cloud-panel .hc-chats { padding: 4px; gap: 10px; border: 0; box-shadow: none; background: none; }
@@ -423,7 +423,7 @@ body[data-ui="next"] :is(#cloud-panel, #chat-panel).panel { background: #101411f
 }
 @media (pointer: coarse) {
   /* A full-width disclosure below the × can take its bottom-edge taps when the browser adjusts touch targets. */
-  body[data-ui="next"] #sheet[data-dock="bottom"] #players-settings > summary { width: fit-content; }
+  :root body #sheet[data-dock="bottom"] #players-settings > summary { width: fit-content; }
   :root:has(#sheet[data-dock="bottom"][data-sized="false"] #players-panel:not([hidden])) {
     --drawer-height: max(calc(var(--drawer-share) * 1vh), calc(288px + var(--safe-bottom)));
   }

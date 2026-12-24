@@ -7,8 +7,6 @@
   const { clearTweens, tweenCount } = scene;
   const params = new URLSearchParams(location.search);
   const DEBUG = params.has("debug");
-  // The banner's layout, chosen before any HUD is made: the new one (game-menu.js), or the classic one under `ui=classic`.
-  document.body.dataset.ui = window.BL.gameMenu.choose(params);
   // A game still being built sets `wip: true` on its scene and stays unregistered, so nothing can enter it
   // and its cave seals, unless the page opts in: ?wip=<scene id> opens that game and lands in it, wip=1 opens
   // every one. No debug needed, so anyone can play a shared link. Its saves are left alone for the day it opens. A scene
@@ -100,7 +98,6 @@
   const soundPanel = window.BL.soundPanel.create({ button: soundButton });
   // Every notification in one place, the banner's bell (notification-bell.js).
   const notificationBell = window.BL.notificationBell.create({ button: document.getElementById("notification-bell") });
-  // The new layout's rail and menu (game-menu.js); nothing under the classic one.
   const gameMenu = window.BL.gameMenu.create();
   showSound();
   // Reserve M before scene capture listeners and transition holds; editable fields keep it for typing. In a hosted chat
@@ -230,9 +227,6 @@
     positionDebug.dataset.copied = "true";
     positionDebug.blur();
   };
-  const CLOCK_NS = "http://www.w3.org/2000/svg";
-  const clockSvg = document.createElementNS(CLOCK_NS, "svg");
-  const clockPath = document.createElementNS(CLOCK_NS, "path");
   const clockTime = DEBUG ? window.BL.daylight.parseTime(params.get("time")) : NaN;
   const clockDaylen = DEBUG ? Number(params.get("daylen")) : NaN;
   const clockStartDate = new Date();
@@ -241,12 +235,6 @@
   const clockBaseHour = Number.isFinite(requestedClockHour) ? requestedClockHour : clockStartDate.getHours() + clockStartDate.getMinutes() / 60 + clockStartDate.getSeconds() / 3600;
   let clockNextUpdate = 0, clockMinute = -1;
   const CLOCK_DATE = new Date();
-  clockSvg.setAttribute("viewBox", "0 0 30 6");
-  clockSvg.setAttribute("class", "sign");
-  clockSvg.setAttribute("role", "img");
-  clockPath.setAttribute("fill", "currentColor");
-  clockSvg.append(clockPath);
-  worldClock.replaceChildren(clockSvg);
   const updateWorldClock = (now) => {
     if (now < clockNextUpdate) return;
     clockNextUpdate = now + 100;
@@ -272,25 +260,9 @@
     const twelve = hours % 12 || 12;
     const zone = (clockZoneFormat.formatToParts(CLOCK_DATE).find(part => part.type === "timeZoneName")?.value || "UTC").toUpperCase().replaceAll("−", "-");
     const text = `${twelve}:${Math.floor(minutes / 10)}${minutes % 10} ${hours < 12 ? "AM" : "PM"} ${zone}`;
-    let d = "", cursor = 0;
-    for (let i = 0; i < text.length; i++) {
-      const ch = text[i];
-      if (ch === " ") {
-        cursor += 2;
-        continue;
-      }
-      const glyph = window.BL.hubModels.SIGN_GLYPHS[ch];
-      if (!glyph) throw new Error(`No clock glyph for "${ch}"`);
-      const sx = 3 / glyph[0].length, pixel = 0.82 * sx;
-      for (let row = 0; row < glyph.length; row++) for (let col = 0; col < glyph[row].length; col++) if (glyph[row][col] === "1") d += `M${cursor + col * sx} ${row}h${pixel}v.82h-${pixel}z`;
-      cursor += 4;
-    }
-    const cells = cursor - 1;
-    clockSvg.setAttribute("viewBox", `0 0 ${cells} 6`);
-    worldClock.style.width = `${cells / 6}em`;
-    clockPath.setAttribute("d", d);
+    worldClock.textContent = text;
     worldClock.dateTime = `${String(hours).padStart(2, "0")}:${String(minutes).padStart(2, "0")}`;
-    clockSvg.setAttribute("aria-label", `${Number.isFinite(clockTime) || clockDaylen > 0 ? "Ooga Booga time" : "Local time"} ${text}`);
+    worldClock.setAttribute("aria-label", `${Number.isFinite(clockTime) || clockDaylen > 0 ? "Ooga Booga time" : "Local time"} ${text}`);
   };
   // A scene may `prepare(place, ctx)` before it is built (the Timechain Sphere's rooms: their code, deferred on a
   // hosted page, and whose visit it is). It answers null to go ahead, `{ scene, place }` to arrive there instead, or a
@@ -379,12 +351,6 @@
   // deploy drops it): the page asks then (deferred.js `check`), never on a timer.
   const checkVersion = () => { if (!document.hidden) window.BL.deferred.check(); };
   window.BL.donationPopup.onClose(() => router.dismissPlace("hub", "donate"));
-  // The logo is the site's home link: from any scene it goes back to the island, as a website's logo goes home.
-  document.querySelector(".home-link").addEventListener("click", (e) => {
-    e.preventDefault();
-    e.currentTarget.blur();
-    if (active && active.id !== "hub") go("hub");
-  });
   const agentPlay = BL.agent.createPlay();
   const ctx = { renderer, pulse, canvas: sceneCanvas, overlay: overlayCanvas, game, world, go, agentPlay, hubPolicy: KEEP_HUB ? "keep" : "release", from: null, place: null, signal: null };
   cabinetView = window.BL.arcadeView.create({ canvas: sceneCanvas, renderer, go });
@@ -392,18 +358,13 @@
   // A held poker seat's card in every place but the Ember Den, which hands it over and takes it back (held-seat.js).
   window.BL.heldSeat = window.BL.heldSeat.create({ go });
   const sceneSections = [...document.querySelectorAll("[data-scene]")];
-  // The banner's line under its title says where the visitor is (zone-map.js `line`) in every place that carries
-  // `data-zone-line`; a game keeps its own words. A line's own markup (the Arcade's abbreviation on a phone) stands
-  // whenever it says the same thing.
-  const zoneLines = new Map(Array.from(document.querySelectorAll("[data-zone-line]"), (el) => [el, el.cloneNode(true)]));
+  // Menu follows the visitor's zone in a place marked data-zone-line. Games keep their own names.
   let zoneLine = null, zoneLineFor = "";
   const showZoneLine = () => {
     const zone = window.BL.net.state.zone;
     if (!zoneLine || zone === zoneLineFor) return;
     zoneLineFor = zone;
-    const text = window.BL.zoneMap.line(zone), home = zoneLines.get(zoneLine);
-    if (text === home.textContent) zoneLine.replaceChildren(...home.cloneNode(true).childNodes);
-    else zoneLine.textContent = text;
+    zoneLine.textContent = window.BL.zoneMap.line(zone);
   };
   // The address follows the zone the visitor stands in (router.js `follow`), never during a trip, when the history entry
   // may already be the next scene's. The scene hears its new place (`routed`), so what it remembers of where the visitor
@@ -438,7 +399,7 @@
     ctx.place = place;
     positionDebug.removeEventListener("click", copyPositionDebug);
     for (const el of sceneSections) el.hidden = el.dataset.scene !== next.id;
-    zoneLine = sceneSections.find((el) => el.dataset.scene === next.id && zoneLines.has(el)) || null;
+    zoneLine = sceneSections.find((el) => el.dataset.scene === next.id && el.hasAttribute("data-zone-line")) || null;
     zoneLineFor = "";
     // Off the zipline the sides board is the arrival: no title card first.
     sceneIntro = null;
@@ -1106,7 +1067,8 @@
     const height = Number.isInteger(snapshot.height) && snapshot.height > 0 ? snapshot.height : 0;
     if (height === shownBlockHeight) return;
     shownBlockHeight = height;
-    worldBlockHeight.textContent = height ? height.toLocaleString("en-US") : "\u2014";
+    worldBlock.hidden = !height;
+    worldBlockHeight.textContent = height ? height.toLocaleString("en-US") : "";
     worldBlock.setAttribute("aria-label", height ? `Bitcoin block height ${height}` : "Bitcoin block height unavailable");
   };
   const unsubscribeBlockHeight = chain.subscribe(snapshot => {

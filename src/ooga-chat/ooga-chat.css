@@ -2,7 +2,7 @@
    which the island shares, and every panel wears the island's own rules (src/style.css, taken by scripts/ooga-chat.mjs
    ISLAND_RULES); this file lays out the directory and the island rail's shortcuts over one glass
    frame, the island's drawer, with navigation and The Commons beside it on desktop. The page wears the island's current
-   look (body data-ui="next", native.css). */
+   look (native.css). */
 html,
 body {
   margin: 0;
@@ -17,7 +17,7 @@ body {
 
 /* The mainland's colours (style.css, docs/hud-layout.md): teal for what is selected or on, orange for the main action and
    focus, green only for someone live or present. */
-body[data-ui="next"] {
+:root body {
   --ui-highlight: var(--accent);
   --ui-on: #5cbab6; --ui-on-text: #c5f1ee; --ui-on-face: #287c7a33; --ui-on-ring: inset 0 0 0 1px #5cbab655; --ui-on-solid: #132526;
 }

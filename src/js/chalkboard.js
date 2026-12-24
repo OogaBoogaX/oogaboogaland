@@ -79,7 +79,7 @@
     return geo;
   };
   const create = ({ renderer, onOpen, onClose, onRefused }) => {
-    const touch = document.body.dataset.ui === "next" && window.matchMedia("(pointer: coarse)").matches;
+    const touch = window.matchMedia("(pointer: coarse)").matches;
     const dialog = document.getElementById("chalk-modal"), frame = document.getElementById("chalk-frame");
     const canvas = document.getElementById("chalk-canvas"), ctx = canvas.getContext("2d", { alpha: false, willReadFrequently: true });
     const pointer = document.getElementById("chalk-pointer"), held = document.getElementById("chalk-held"), caret = document.getElementById("chalk-caret"), typeInput = document.getElementById("chalk-type-input"), hint = document.getElementById("chalk-hint");

@@ -20,13 +20,46 @@
     return { keys: [key], rooms: [{ key, owner, layout }] };
   };
 
+  // Both bags have a soft centre and a raised back toward local -z.
+  const bagZ = -.19, seam = .975, rise = 1.64;
+  const outerRim = [.88, .34, .45, 2], rim = [.76, .32, .35, 3, .045], innerRim = [.61, .26, .14, 3, .055];
+  const cushion = rust => {
+    const geo = noShadow(BL.models.geometry()), n = 48;
+    const inks = (rust ? ["#66352a", "#a14b32", "#b75b39", "#d7764a", "#f2aa6d"] :
+      ["#163d42", "#245961", "#317275", "#438984", "#86c2ac"]).map(BL.math.hexToRgb);
+    const { w: rx, d: rz } = BL.roomPlacement.dimensions(rust ? "bed" : "sofa", true);
+    let last;
+    for (const [r, h, lift, tone, tuck = 0] of [[.76, .01, 0, 0], [.95, .09, 0, 1], [1, .21, .1, 1],
+      [.985, .236, .14, 4], [.98, .25, .15, 2], outerRim,
+      rim, innerRim, [.42, .245, 0, 3], [.18, .245, 0, 3]]) {
+      const ring = [];
+      for (let i = 0; i < n; i++) {
+        const a = i * 2 * Math.PI / n, x = Math.cos(a), z = Math.sin(a);
+        const fold = i % 6 ? 1 : seam, back = Math.max(0, -z);
+        // Round the inner back into the lumbar curve and dip the front under the calves.
+        const front = Math.max(0, z);
+        const y = h * rise + 1.3 * lift * back * back - .22 * lift * front * front;
+        ring.push(BL.models.pushVert(geo, rx * r * x * fold, y, rz * r * z * fold + tuck * back * back));
+      }
+      if (last) for (let i = 0; i < n; i++) {
+        const j = (i + 1) % n;
+        BL.models.face(geo, [last[i], ring[i], ring[j], last[j]], inks[tone === 4 || i % 6 ? tone : tone - 1], { emissive: .19 });
+      }
+      else BL.models.face(geo, ring, inks[0]);
+      last = ring;
+    }
+    BL.models.face(geo, last.reverse(), inks[3], { emissive: .19 });
+    return geo;
+  };
+  const sleeper = BL.models.cached(() => cushion(true)), seatBag = BL.models.cached(() => cushion(false));
+
   const create = (room, group, row, palette, panel, camera, size) => {
-    const layout = row.layout;
+    const layout = row.layout, simple = BL.roomPlacement.simpleStudy(layout, row.laptop);
     const [dark, wood, cloth, trim] = palette, items = [];
     const c = Math.cos(group.rotation.y), s = Math.sin(group.rotation.y);
     const at = (x, z) => ({ x: room.x + x * c + z * s, z: room.z - x * s + z * c });
     const side = room.width / 2 - .25;
-    const defaults = BL.roomPlacement?.defaults(layout, row.key);
+    const defaults = BL.roomPlacement.defaults(layout, row.key, simple);
     const furniture = Object.create(null);
     const furnitureNodes = row.privatePreview ? { bed: [] } : null;
     // Each assembly has one local frame. Its moving parts animate within
@@ -42,16 +75,18 @@
       move(row.placements?.[id] || layout.placements?.[id] || defaults?.[id] || { x, z, yaw });
       const world = (x, z) => {
         const c = Math.cos(root.rotation.y), s = Math.sin(root.rotation.y);
+        z *= root.scale.z;
         return at(root.position.x + x * c + z * s, root.position.z - x * s + z * c);
       };
       if (furnitureNodes) furnitureNodes[id] = root.children;
       return furniture[id] = { root, move, world };
     };
-    const desk = assembly("worktop", -side + .38, 1.5);
-    const cabinet = assembly("cabinet", -side, -1.55);
+    const desk = !simple && assembly("worktop", -side + .38, 1.5);
+    const cabinet = !simple && assembly("cabinet", -side, -1.55);
     const couch = assembly("sofa", -2.42, -3.75);
-    const chairFrame = assembly("rocker", 1.89, -3.57, .36 * 180 / Math.PI);
+    const chairFrame = !simple && assembly("rocker", 1.89, -3.57, .36 * 180 / Math.PI);
     const mantel = assembly("fireplace", side - .38, -1.05);
+    if (simple) mantel.root.scale.z = BL.roomPlacement.mantelScale;
     const node = (geometry, x, y, z, frame) => {
       const part = BL.scene.createNode({ geometry, position: { x, y, z }, sightHidden: true });
       BL.scene.addChild(frame ? frame.root : group, part);
@@ -69,7 +104,9 @@
     };
     const placeSeat = item => {
       const { frame } = item.handle, { dx, dz, angle } = item.exit;
-      Object.assign(item.seat, { x: item.x, z: item.z, ry: group.rotation.y + frame.root.rotation.y + angle,
+      // Keep the interaction target near the front while the hips settle into the back.
+      const hips = simple ? frame.world(0, bagZ) : item;
+      Object.assign(item.seat, { x: hips.x, z: hips.z, ry: group.rotation.y + frame.root.rotation.y + angle,
         walkAt: frame.world(dx, dz) });
     };
     const seat = (index, frame, x, y, z, name, dx, dz, angle = 0) => {
@@ -80,7 +117,7 @@
       placeSeat(item);
       return item;
     };
-    if (layout.furniture !== "none") {
+    if (!simple && layout.furniture !== "none") {
       for (const end of [-1, 1]) {
         if (end < 0 && layout.furniture === "writing-desk") continue;
         const z = end * .73;
@@ -159,53 +196,86 @@
       reading.pages.scale.x = reading.pages.scale.y = scale;
     };
 
-    // Keep the central path from the entrance to the ladder clear. Both
-    // cushions are separate seats, with their own exits in front of them.
-    const sofa = [
-      slab(0, .26, 0, 2.04, .37, .96, dark), slab(0, .77, -.41, 2.14, 1.16, .17, wood)
-    ];
-    for (const sign of [-1, 1]) {
-      sofa.push(slab(sign * .49, .47, .07, .95, .18, .83, cloth),
-        slab(sign * .49, .96, -.25, .95, .76, .23, cloth),
-        slab(sign * .49, 1.19, -.13, .95, .048, .04, trim),
-        slab(sign * 1.02, .54, 0, .15, .7, 1, wood));
-      // Step away from the cabinet corner on the left.
-      seat(sign < 0 ? 17 : 18, couch, sign * .49, .75, .07, "on sofa", sign < 0 ? -.14 : .49, 1.03);
+    let tealSeat = null, rustSeat = null;
+    if (simple) {
+      node(seatBag(), 0, 0, 0, couch);
+      // The lower rest ID still owns the rust mesh. Seat 18 shares its frame.
+      const bag = (i, frame, label) => {
+        const item = seat(i, frame, 0, .55, .14, label, 0, 1.16);
+        item.seat.y = room.floor + .44;
+        item.seat.seatFront = 0; // The soft lip supports the legs without pushing the hips forward.
+        item.seat.recline = -.48;
+        item.seat.turnLimit = Math.PI / 3;
+        item.seat.lookUp = Math.PI / 6;
+        item.seat.lookDown = 35 * Math.PI / 180;
+        item.seat.beanbag = true;
+        item.seat.neck = { x: 0, y: 0, z: 0 };
+        item.seat.feet = { x: 0, y: 0, z: 0 };
+        // Rest each palm on the side seam of the same ring that draws the cushion.
+        const radius = BL.roomPlacement.dimensions(i === 18 ? "bed" : "sofa", true).w * seam;
+        const slope = ring => rise * (ring[1] - rim[1]) / (radius * (ring[0] - rim[0]));
+        item.seat.rim = { x: radius * rim[0], y: rim[1] * rise, z: -bagZ, inner: slope(innerRim), outer: slope(outerRim) };
+        item.seat.handL = {};
+        item.seat.handR = {};
+        // Each bag has its own stretch of wall, clear of the other sitter.
+        const rust = i === 18, rack = at(room.width / 2, rust ? 2.69 : -1.48);
+        item.seat.rack = { x: rack.x, y: room.floor, z: rack.z, ry: group.rotation.y,
+          weaponsX: rust ? [.54, .26, -.13] : [-.54, -.26, .13] };
+        return item.seat;
+      };
+      tealSeat = bag(17, couch, "on teal beanbag");
+      rustSeat = bag(18, assembly("bed"), "on rust beanbag");
+    } else {
+      // Both cushions have their own exits in front of them.
+      const sofa = [
+        slab(0, .26, 0, 2.04, .37, .96, dark), slab(0, .77, -.41, 2.14, 1.16, .17, wood)
+      ];
+      for (const sign of [-1, 1]) {
+        sofa.push(slab(sign * .49, .47, .07, .95, .18, .83, cloth),
+          slab(sign * .49, .96, -.25, .95, .76, .23, cloth),
+          slab(sign * .49, 1.19, -.13, .95, .048, .04, trim),
+          slab(sign * 1.02, .54, 0, .15, .7, 1, wood));
+        // Step away from the cabinet corner on the left.
+        seat(sign < 0 ? 17 : 18, couch, sign * .49, .75, .07, "on sofa", sign < 0 ? -.14 : .49, 1.03);
+      }
+      node(noShadow(merge(...sofa)), 0, 0, 0, couch);
     }
-    node(noShadow(merge(...sofa)), 0, 0, 0, couch);
 
-    const rails = [slab(0, .43, 0, .93, .12, .84, wood), slab(0, .53, 0, .92, .1, .82, cloth),
-      slab(0, 1.32, -.39, 1.06, .12, .16, wood)];
-    for (let j = -2; j <= 2; j++) rails.push(slab(j * .19, .92, -.39, .09, .84, .1, wood));
-    for (const sign of [-1, 1]) {
-      rails.push(slab(sign * .46, .76, 0, .1, .1, .94, trim));
-      for (const end of [-1, 1]) rails.push(slab(sign * .43, .43, end * .29, .09, .71, .1, wood));
-      for (let j = -3; j <= 3; j++) rails.push(slab(sign * .43, .061 + .014 * j * j, j * .17, .11, .12, .18, wood));
-    }
-    const rocker = node(noShadow(merge(...rails)), 0, 0, 0, chairFrame);
-    const rock = seat(19, chairFrame, 0, .78, 0, "in rocking chair", -.074, 1.017);
-    const reduced = window.matchMedia("(prefers-reduced-motion: reduce)");
-    let phase = 0;
-    const sway = dt => {
-      if ((rock.seat.sitter || session?.taken[19]) && !reduced.matches) {
-        phase += dt * 2.55;
-        if (phase >= Math.PI * 2) { phase -= Math.PI * 2; fire.cue(rock); }
-      } else phase = 0;
-      rocker.rotation.x = rock.seat.recline = .068 * Math.sin(phase);
-    };
+    let sway;
+    if (!simple) {
+      const rails = [slab(0, .43, 0, .93, .12, .84, wood), slab(0, .53, 0, .92, .1, .82, cloth),
+        slab(0, 1.32, -.39, 1.06, .12, .16, wood)];
+      for (let j = -2; j <= 2; j++) rails.push(slab(j * .19, .92, -.39, .09, .84, .1, wood));
+      for (const sign of [-1, 1]) {
+        rails.push(slab(sign * .46, .76, 0, .1, .1, .94, trim));
+        for (const end of [-1, 1]) rails.push(slab(sign * .43, .43, end * .29, .09, .71, .1, wood));
+        for (let j = -3; j <= 3; j++) rails.push(slab(sign * .43, .061 + .014 * j * j, j * .17, .11, .12, .18, wood));
+      }
+      const rocker = node(noShadow(merge(...rails)), 0, 0, 0, chairFrame);
+      const rock = seat(19, chairFrame, 0, .78, 0, "in rocking chair", -.074, 1.017);
+      const reduced = window.matchMedia("(prefers-reduced-motion: reduce)");
+      let phase = 0;
+      sway = dt => {
+        if ((rock.seat.sitter || session?.taken[19]) && !reduced.matches) {
+          phase += dt * 2.55;
+          if (phase >= Math.PI * 2) { phase -= Math.PI * 2; fire.cue(rock); }
+        } else phase = 0;
+        rocker.rotation.x = rock.seat.recline = .068 * Math.sin(phase);
+      };
 
-    // The lower cabinet doors swing about their outer stiles.
-    const front = .48;
-    node(noShadow(merge(slab(0, .43, 0, .08, .85, 1.78, dark),
-      slab(.2, .07, 0, .45, .12, 1.78, wood), slab(.2, .42, 0, .45, .06, 1.78, wood),
-      slab(.2, .54, 0, .28, .18, .48, trim))), 0, 0, 0, cabinet);
-    for (const sign of [-1, 1]) {
-      const door = node(noShadow(merge(slab(0, 0, -.43 * sign, .08, .66, .85, wood),
-        slab(.05, 0, -.43 * sign, .04, .52, .70, cloth), slab(.09, 0, -.71 * sign, .08, .07, .08, trim))),
-        front, .46, .87 * sign, cabinet);
-      register(sign < 0 ? 6 : 7, front, .46, .37 * sign, "cabinet", "Open", "Close", k => {
-        door.rotation.y = -sign * k * 1.55;
-      }, cabinet);
+      // The lower cabinet doors swing about their outer stiles.
+      const front = .48;
+      node(noShadow(merge(slab(0, .43, 0, .08, .85, 1.78, dark),
+        slab(.2, .07, 0, .45, .12, 1.78, wood), slab(.2, .42, 0, .45, .06, 1.78, wood),
+        slab(.2, .54, 0, .28, .18, .48, trim))), 0, 0, 0, cabinet);
+      for (const sign of [-1, 1]) {
+        const door = node(noShadow(merge(slab(0, 0, -.43 * sign, .08, .66, .85, wood),
+          slab(.05, 0, -.43 * sign, .04, .52, .70, cloth), slab(.09, 0, -.71 * sign, .08, .07, .08, trim))),
+          front, .46, .87 * sign, cabinet);
+        register(sign < 0 ? 6 : 7, front, .46, .37 * sign, "cabinet", "Open", "Close", k => {
+          door.rotation.y = -sign * k * 1.55;
+        }, cabinet);
+      }
     }
 
     // An architectural window owns its own fabric or shutters. The
@@ -218,7 +288,7 @@
         cover = register(blind ? 9 : 8, blind ? .65 : -1.52, blind ? 2.16 : 1.75, back,
           windowDesign.cover, "Close", "Open", k => architecture?.cover(k));
       }
-    } else {
+    } else if (!simple) {
       const halves = [], slats = [];
       const pleats = [];
       for (let j = 0; j < 12; j++) pleats.push(slab((j - 5.5) / 12, 0, (j % 2) * .04,
@@ -245,13 +315,34 @@
       register(9, .65, 2.16, back, "blinds", "Close", "Open", blind);
     }
 
-    const fire = BL.bedroomFire.create(room, camera, side, node, slab, register, mantel);
+    const fire = BL.bedroomFire.create(room, camera, side, node, slab, register, mantel, simple);
     const holds = (x, feet, z) => {
       const dx = x - room.x, dz = z - room.z;
       return feet >= room.floor - .5 && feet < room.ceiling &&
         Math.abs(c * dx - s * dz) <= room.width / 2 && Math.abs(s * dx + c * dz) <= room.depth / 2;
     };
     const inside = (p, feet) => holds(p.x, feet, p.z);
+    // Centre the pet under the screen. The crocodile extends 3.23 m
+    // behind its hips and 2.25 m ahead, so shift its hips along the rug.
+    const rug = simple && layout.rug !== "none" && (row.placements?.rug || defaults.rug);
+    const petSpot = long => {
+      const p = at(rug.x, rug.z), door = room.entrance;
+      let yaw = group.rotation.y + rug.yaw * Math.PI / 180;
+      if (long) {
+        // Keep the body lengthwise even on a turned rug. The neck can
+        // cover the remaining angle between the near end and the doorway.
+        if ((door.x - p.x) * Math.sin(yaw) + (door.z - p.z) * Math.cos(yaw) < 0) yaw += Math.PI;
+        p.x += .49 * Math.sin(yaw); p.z += .49 * Math.cos(yaw);
+      }
+      return { x: p.x, y: room.floor, z: p.z, yaw, walk: true, sit: !long, door: long ? door : null, inside };
+    };
+    const companion = rug && petSpot(false), croc = rug && petSpot(true);
+    const owner = rug && (BL.characters.ownedBy(row.owner)?.handle || row.owner);
+    const petRug = cave => {
+      const p = cave.root.position;
+      if (!rug || cave.traits.name !== owner || !inside(p, p.y)) return null;
+      return cave.pet.reptile && cave.pet.node.petSize === "large" ? croc : companion;
+    };
     // Canvas otherwise shades the entire island behind the stone before
     // painting the wall over it. Keep the room shell and both sight lines
     // even when the door or curtain is currently drawn.
@@ -383,8 +474,13 @@
     };
     const session = preview || row.privatePreview ? null : BL.bedroomUse.create(row, apply, revoke, suspend);
     if (session) suspend();
+    const sleeping = () => !!(interior.homeBed?.sleeper || mattress?.sleeper || session?.home || session?.taken[20] || session?.taken[21]);
+    // The reservation carries the island player ID. Either bunk may
+    // belong to a visitor, so match its occupant to this room's owner.
+    const ownerAt = id => id > 0 && (id === BL.net.state.selfId ? BL.net.state.me : BL.net.remotes.get(id))?.login === row.owner;
+    const ownerResting = () => session ? ownerAt(session.taken[20]) || ownerAt(session.taken[21]) : !!mattress?.sleeper;
     const occupied = id => {
-      if (id === "bed") return !!(mattress && mattress.sleeper || session?.home || session?.taken[20] || session?.taken[21]);
+      if (id === "bed") return sleeping() || !!(rustSeat && (rustSeat.sitter || session?.taken[18]));
       const frame = furniture[id];
       if (!frame) return false;
       for (let i = 0; i < items.length; i++) {
@@ -395,7 +491,7 @@
     };
     const placeFurniture = (id, position) => {
       if (occupied(id)) return false;
-      if (id === "bed") return true; // The editor owns the mattress and ladder.
+      if (id === "bed" && !simple) return true; // The editor owns the mattress and ladder.
       const frame = furniture[id];
       if (!frame) return false;
       frame.move(position);
@@ -407,8 +503,10 @@
       }
       return true;
     };
-    const placeWorktop = p => placeFurniture("worktop", p);
-    const canSleep = bed => !session || session.held === (bed.bunk ? 21 : 20) || session.allowed(bed.bunk ? 21 : 20);
+    const placeWorktop = p => simple || placeFurniture("worktop", p);
+    const canSleep = bed => (!simple || !rustSeat.sitter && !session?.taken[18] && (!session || row.owner === BL.net.state.me?.login)) &&
+      (!session || session.held === (bed.bunk ? 21 : 20) || session.allowed(bed.bunk ? 21 : 20));
+    const beanbagFor = id => session?.taken[17] === id ? tealSeat : session?.taken[18] === id ? rustSeat : null;
     const occupies = (bed, id) => session?.taken[bed.bunk ? 21 : 20] === id;
     const sleep = (bed, crew) => {
       const player = crew.player;
@@ -452,8 +550,14 @@
         gear(true);
       }
       if (item.seat) {
-        if (!crew.sitPlayer(item.seat)) return;
+        if (item.seat === rustSeat && sleeping()) return false;
+        if (!crew.sitPlayer(item.seat)) return false;
         seatedCrew = crew;
+        if (simple) {
+          const image = group.projector.image.position, target = at(image.x, image.z);
+          target.y = room.floor + image.y;
+          item.seat.screen = target;
+        }
       } else item.on = !item.on;
       if (!session) fire.cue(item);
       return true;
@@ -469,6 +573,7 @@
       let best = .52, choice = null;
       for (let i = 0; i < items.length; i++) {
         const item = items[i], dx = item.x - x, dy = item.y - feet - 1.45, dz = item.z - z;
+        if (rustSeat && item.seat === rustSeat && sleeping()) continue;
         if (session && (!session.allowed(item.index) || reading && item !== reading) || item.seat?.sitter || dx * dx + dz * dz > reach * reach) continue;
         const score = (dx * fx + dy * fy + dz * fz) / (length * Math.hypot(dx, dy, dz));
         if (score > best) { choice = item; best = score; }
@@ -481,6 +586,7 @@
     let door = 0, pane = 0, inner = 0, sampled = false;
     const moving = (was, slide) => was !== slide && (was === 0 || was === 1);
     const step = (dt, p, feet, site) => {
+      if (rustSeat?.sitter && sleeping()) seatedCrew.standPlayer(rustSeat.sitter);
       const active = group.visible && inside(p, feet);
       const dx = p.x - room.x, dz = p.z - room.z;
       const near = feet >= room.floor - .9 && feet < room.ceiling &&
@@ -522,7 +628,7 @@
         if (cover) cover.pose(cover.t * cover.t * (3 - 2 * cover.t));
       }
       architecture?.firelight(fire.level());
-      sway(dt);
+      if (sway) sway(dt);
       for (let i = 0; i < items.length; i++) {
         const item = items[i], goal = item.on ? 1 : 0;
         if (!item.pose || item.t === goal) continue;
@@ -537,8 +643,9 @@
     };
     // A pick on any drawer or the chair selects the whole desk in the cutaway.
     const worktopNodes = furnitureNodes?.worktop || null;
-    return { nearby, step, cue: fire.cue, occupied, placeWorktop, worktopNodes, placeFurniture, furnitureNodes,
-      bunk: true, sleep, canSleep, occupies, clampUpperOrbit, fire, inside, canvasCullAt, dispose };
+    const interior = { homeBed: null, sleeping, ownerResting, nearby, step, cue: fire.cue, occupied, placeWorktop, worktopNodes, placeFurniture, furnitureNodes,
+      bunk: !simple, sleepingBag: simple, sleepSeat: rustSeat, bagZ, sleep, canSleep, occupies, beanbagFor, petRug, clampUpperOrbit, fire, inside, canvasCullAt, dispose };
+    return interior;
   };
-  BL.bedroomInteriors = { preview, fixture, create };
+  BL.bedroomInteriors = { preview, fixture, create, sleeper };
 })();

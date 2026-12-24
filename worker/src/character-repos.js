@@ -20,6 +20,7 @@
 
 import { visibleFile, visibleRevisions } from "./appearance-revisions.js";
 import { MAIN_ROOM_PATH, MAIN_ROOM_BYTES, parseMainRoom, publishRoom, reserveRoom, releaseRoom, inactiveRooms, roomKeys, roomRows, roomAccount, changeRoom, refreshBedroomAccess } from "./main-room.js";
+import { pilot } from "./bedroom-laptop.js";
 import { DEN_OWNER, editing, ownerLayouts, publication, parseDesigns, provision } from "./bedroom-layouts.js";
 import { equipmentWardrobe } from "./equipment-wardrobe.js";
 import { OUTFITS_PATH, OUTFITS_BYTES, OUTFITS_MAX, parseOutfits } from "./repository-outfits.js";
@@ -1156,6 +1157,10 @@ const roomList = async (env, ctx, revisions) => {
     else if (vacant?.id === row.id) entry.daysAway = vacant.days;
     if (builds) {
       entry.portable = true;
+      // The pilot follows one verified account through room moves. A held,
+      // abandoned or withdrawn claim cannot supply a laptop.
+      if (pilot(env, row.id) && !entry.expiresAt &&
+          !entry.daysAway && entry.layout && !shown.revoked) entry.laptop = true;
       if (entry.layout && !entry.layout.palette && !shown.revoked && !entry.expiresAt && !entry.daysAway) {
         if (den && row.id === DEN_OWNER) entry.builtIn = "den";
         else if (builds.has(row.id)) entry.builtIn = builds.get(row.id);

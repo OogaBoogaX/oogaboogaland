@@ -339,7 +339,7 @@ other gate, the other porch.
 ## Controls
 
 The keys follow the island's (README, Controls) through the shared `controls.js`, and the sound follows the
-page-wide mute (`sound.js`: the banner speaker and M). Keys only Block Frenzy needs keep letters the island leaves free.
+page-wide mute (`sound.js`: Menu → Sound and M when voice is off). Keys only Block Frenzy needs keep letters the island leaves free.
 
 | Desktop | Action |
 |---|---|

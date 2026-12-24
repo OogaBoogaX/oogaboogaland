@@ -2638,7 +2638,7 @@
   const updateDen = (dt) => {
     const player = clankerPlay?.player || pilot?.player, p = player ? player.root.position : camera.target, feet = player ? player.baseY : 0;
     if (player && BL.bedroomSession.correction) returnToHall(BL.bedroomSession.correction, player);
-    headquarters.mainRooms.step(now, p, p.y - feet, dt, remotes?.actors(), player?.pet);
+    headquarters.mainRooms.step(now, p, player?.camp?.seat?.beanbag ? player.camp.seat.floor : p.y - feet, dt, remotes?.actors(), player?.pet);
     BL.bedroomPower.step(headquarters, player && p, dt);
     if (BL.net.state.interiors) BL.bedroomUse.reportHomes(now, headquarters.mattresses);
     if (renderer.kind === "webgl2") BL.hq21.step(dt, p, p.y - feet, player, root, headquarters, solids, camera, crew);
@@ -4180,7 +4180,8 @@
     JETPACK_HUD_STATE.owned = !!(cave && cave.jetpackOwned);
     JETPACK_HUD_STATE.equipped = !!(cave && cave.jet);
     JETPACK_HUD_STATE.fuel = JETPACK_HUD_STATE.owned ? cave.jetFuel : 1;
-    JETPACK_HUD_STATE.blocked = JETPACK_HUD_STATE.owned && (cave ? !jetpackAllowed(cave) : cameraCaveIndex !== 0 && cameraCaveIndex !== island.headquarters.caveIndex);
+    const parked = cave?.camp?.seat?.beanbag || cave?.bedTravel?.manual && cave.bedroll?.interior?.sleepingBag;
+    JETPACK_HUD_STATE.blocked = JETPACK_HUD_STATE.owned && (cave ? !!parked || !jetpackAllowed(cave) : cameraCaveIndex !== 0 && cameraCaveIndex !== island.headquarters.caveIndex);
     return JETPACK_HUD_STATE;
   };
   const equipJetpack = (cave) => {
@@ -7147,7 +7148,9 @@
       const feet = player.root.position.y - player.baseY;
       const floor = bedSupportAt(x, z, feet + 0.04, 0, PLAYER_RADIUS);
       if (Math.abs(feet - floor) < 0.08) for (const bed of headquarters.mattresses) {
-        if (!crew.mayUseBed(bed, player) || bed.sleeper && bed.sleeper !== player || !bed.node.visible || bed.node.parent !== root) continue;
+        // A beanbag only offers Sleep at its table-side approach below.
+        if (bed.interior?.sleepingBag || !crew.mayUseBed(bed, player) || bed.sleeper && bed.sleeper !== player ||
+            !bed.node.visible || bed.node.parent !== root) continue;
         const dx = x - bed.x, dz = z - bed.z, lx = dx * bed.cr - dz * bed.sr, lz = dx * bed.sr + dz * bed.cr;
         // The sleep anchor can sit under one pillow of a double bed.
         const box = bed.collisionBoxes;
@@ -7155,7 +7158,7 @@
       }
       for (const bed of headquarters.mattresses) {
         if (!crew.mayUseBed(bed, player) || !bed.standAt || bed.sleeper && bed.sleeper !== player || !bed.node.visible || bed.node.parent !== root) continue;
-        if (Math.abs(feet - bed.y) < 0.08 && (x - bed.standAt.x) ** 2 + (z - bed.standAt.z) ** 2 < 1) return bed;
+        if (Math.abs(feet - bed.y) < 0.08 && (x - bed.standAt.x) ** 2 + (z - bed.standAt.z) ** 2 < (bed.interior?.sleepingBag ? .36 : 1)) return bed;
       }
     }
     if (player && player.hop < 0.03 && player.hopV <= 0 && headquarters) {
@@ -8016,7 +8019,8 @@
         hud.hint(COARSE ? "Tap REST to lie back in the hammock" : "Press Space to rest in the hammock");
         hud.setAct("REST");
       } else if (action.sleep) {
-        hud.hint(COARSE ? "Tap SLEEP to lie down" : "Press Space to sleep");
+        if (action.interior?.sleepingBag) hud.hint(COARSE ? "Tap SLEEP to doze sitting up" : "Press Space to doze sitting up");
+        else hud.hint(COARSE ? "Tap SLEEP to lie down" : "Press Space to sleep");
         hud.setAct("SLEEP");
       } else if (action === DEEP_DIVE) {
         hud.hint(COARSE ? "Tap DIVE to enter The Ooga Deep" : "Space · Dive into The Ooga Deep");
@@ -8148,6 +8152,7 @@
   // membership and the socket pose must agree or the zone change wakes it.
   const presenceFeet = player => {
     const feet = player.root.position.y - player.baseY, bed = player.bedroll;
+    if (player.camp?.seat?.beanbag) return Math.max(player.camp.seat.floor, feet);
     return bed?.personalBunk ? Math.max(bed.room.floor, feet) : feet;
   };
   const updatePlayerCave = (player) => {
@@ -9144,7 +9149,7 @@
   // metadata while the renderer switches back to the plain mesh at distance.
   const showBedding = (item) => {
     const geometry = item.near ? item.bed.dressed || item.geometry : headquartersModels.plainMattress();
-    item.bed.node.geometry = geometry;
+    item.bed.node.geometry = item.bed.interior?.sleepingBag && item.bed.dressed || geometry;
     if (item.top) item.top.node.geometry = geometry;
     if (item.stone) item.stone.visible = item.near;
   };
@@ -9152,6 +9157,7 @@
     const item = headquarters.lazyBeds.find((item) => item.bed === bed);
     if (!item) bed.node.geometry = bed.dressed || headquartersModels.mattress(bed.room);
     else if (item.geometry) showBedding(item);
+    else bed.node.geometry = bed.dressed || headquartersModels.plainMattress();
   };
   const updateLazyBedding = () => {
     if (!LAZY_BEDDING || !headquarters) return;
@@ -12942,7 +12948,22 @@
     critters = crittersMod.create({ root, renderer, flowers: scenery.filter((o) => o.prop === "flower" && o.active), fires: firePositions, secondaryFire: { x: 0, y: island.headquarters.floor, z: 0, scale: headquarters.hearth.node.scale.x }, meadowRadius: MEADOW, heightAt: island.surfaceAt, activeAt: effectsActiveAt });
     cloudRememberNodes(cloudNodeStart);
     mark("props");
-    const shared = { root, input, hooks, hud, game, world, renderer, camera, overlay: ctx.overlay, overlayVisible: matrixOverlayVisible, zzzVisible: sleepMarksVisible, tickerAt: TICKER_AT, buildSpots: buildSpotsList, walkIn: WALK_IN, clampDrag, viewYaw: PILE_VIEW.yaw, bedrolls, pileScale: PILE_SCALE, pileY: ALTAR_HEIGHT + 0.02, matrixLivingPile: true, onLayout: layoutPile, crateRadius: () => Math.max(4.4, altar.platformRadius + 0.8), groundAt: playerSupportAt, petLanding, ceilingAt, wanderSpot, walkable, flyable, glideJetCeiling, useNear, abyssAt, abyssRespawnY: ABYSS_RESPAWN_Y, seaY: SEA_Y, jetpackAllowed, reticleTarget, phase: () => phase };
+    const petRug = cave => headquarters?.mainRooms?.petRug(cave);
+    // Each viewer sees the same candidates: the local driver and the
+    // visible remote bodies on this floor, excluding the pet's own Ooga.
+    const rugVisitor = (owner, rug, x, z) => {
+      const local = clankerPlay?.player || crew.player, actors = remotes?.actors();
+      let nearest = null, best = 2.8 * 2.8;
+      for (let i = -1; i < (actors?.length || 0); i++) {
+        const body = i < 0 ? local : remotes.body(actors[i].id);
+        if (!body || body === owner || !body.root.visible) continue;
+        const p = body.root.position, d = (p.x - x) ** 2 + (p.z - z) ** 2;
+        if (d < best && rug.inside(p, p.y)) { nearest = p; best = d; }
+      }
+      return nearest;
+    };
+    const shared = { root, input, hooks, hud, game, world, renderer, camera, overlay: ctx.overlay, overlayVisible: matrixOverlayVisible, zzzVisible: sleepMarksVisible, tickerAt: TICKER_AT, buildSpots: buildSpotsList, walkIn: WALK_IN, clampDrag, viewYaw: PILE_VIEW.yaw, bedrolls, pileScale: PILE_SCALE, pileY: ALTAR_HEIGHT + 0.02, matrixLivingPile: true, onLayout: layoutPile, crateRadius: () => Math.max(4.4, altar.platformRadius + 0.8), groundAt: playerSupportAt, petLanding, petRug, rugVisitor, ceilingAt, wanderSpot, walkable, flyable, glideJetCeiling, useNear, abyssAt, abyssRespawnY: ABYSS_RESPAWN_Y, seaY: SEA_Y, jetpackAllowed, reticleTarget, phase: () => phase };
+    shared.rockAt = island.solidAt;
     shared.ladders = headquarters.ladders;
     shared.lounge = headquarters.lounge;
     shared.headCeiling = (x, z, feet) => ceilingAt(x, z, feet + 0.02, null, false, false);
@@ -13341,11 +13362,14 @@
         floatPose(cave, feet, height, 0, now);
         const bed = rec.rest && rec.rest[0] > 0 ? headquarters.bedsById[rec.rest[0]] : null;
         const resting = bed && (!bed.privateRoom || bed.interior?.occupies(bed, rec.id) && bed.sleeper?.homeBed !== bed);
+        const bag = cave.remoteSeated && !rec.rest && headquarters.mainRooms.beanbagFor(rec.id);
+        if (!bag && cave.restEquipment?.beanbag) cave.restEquipment.release(cave);
         if (!resting) crew.wakeSleeper(cave);
         const h = hammockAt(rec.x, rec.z);
         if (cave.restBed && cave.restBed !== h) cave.restBed.upright(cave);
         if (h) h.poseRemote(cave, feet, rec, remoteShown(rec) && cave.root.visible);
         if (resting) poseRemoteBed(cave, rec, bed, dt);
+        if (bag) crew.poseBeanbag(cave, bag);
         if (BL.net.state.interiors && remoteShown(rec)) headquarters.mainRooms.footstep(cave, rec);
         if (poolEffectsActive) mempoolIsland.wake(cave.root, p.x, feet, p.z, height, 0.35);
       }

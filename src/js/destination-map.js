@@ -212,13 +212,13 @@
       }
     };
   };
-  // A first visit to the island pulses the controls button (issue 755): an amber ring three times, no text.
+  // A first visit to the island pulses Menu (issue 755): an amber ring three times, no text.
   const HINT_MS = 600 + 3 * 1400;
   const create = ({ current, ready }) => {
     const $ = id => document.getElementById(id);
     const dialog = $("destination-map"), list = $("destination-map-list"), status = $("destination-map-status");
     const button = $("destination-hud"), closeButton = $("destination-map-close"), title = $("destination-map-title");
-    const controls = $("controls-help-button"), controlsDialog = $("controls-help");
+    const menu = $("rail-menu"), controlsDialog = $("controls-help");
     const mode = $("destination-map-mode"), go = $("destination-map-go"), selection = $("destination-map-selection"), detail = $("destination-map-detail");
     const guide = $("destination-map-guide"), returnButton = $("destination-return"), waypoint = $("destination-waypoint"), waypointText = $("destination-waypoint-text"), waypointArrow = $("destination-waypoint-arrow"), waypointStop = $("destination-waypoint-stop");
     const waypointDistance = $("destination-waypoint-distance"), drawArrow = makeArrow(waypointArrow);
@@ -283,10 +283,8 @@
     let provider = null, owner = null, rows = [], seen = false, hinted = false, hinting = false, hintTimer = 0, hintNode = null;
     const visible = el => !!el && el.isConnected !== false && !el.hidden && (typeof el.getClientRects !== "function" || el.getClientRects().length > 0);
     const focusInvoker = () => {
-      const target = visible(button) ? button : document.getElementById("rail-menu");
-      if (visible(target)) target.focus({ preventScroll: true });
+      if (visible(menu)) menu.focus({ preventScroll: true });
     };
-    const hintTarget = () => visible(controls) ? controls : document.getElementById("rail-menu") || controls;
     try { seen = localStorage.getItem(KEY) === "1"; } catch { /* The hint also works without storage. */ }
     const remember = () => { seen = true; try { localStorage.setItem(KEY, "1"); } catch { /* No persistence. */ } };
     // The pulse ends by itself after its three rings, unstored, so it shows again next visit. Opening Controls or a
@@ -623,7 +621,7 @@
         if (hinting) { if (controlsDialog.open) { remember(); endHint(); } return; }
         if (seen || hinted || current()?.id !== "hub") return;
         if (!receipt.hidden || !canOpen() || current().coachingReady === false || document.querySelector("dialog:modal, dialog[open]:not(.board-floating)")) return;
-        hinted = hinting = true; hintNode = hintTarget(); hintNode.dataset.hint = "pulse";
+        hinted = hinting = true; hintNode = menu; hintNode.dataset.hint = "pulse";
         hintTimer = window.setTimeout(endHint, HINT_MS);
         document.addEventListener("pointerdown", onHintPress, true);
       },

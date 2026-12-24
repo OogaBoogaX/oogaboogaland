@@ -5,7 +5,7 @@
   const BL = window.BL;
   const { createNode, createCamera, addChild } = BL.scene;
   const { clamp } = BL.math;
-  const { home, bounds, position, same, obstruction } = BL.roomPlacement;
+  const { home, dimensions, position, same, obstruction } = BL.roomPlacement;
   const HISTORY = 21;
   // The private library supplies the build, never the destination door.
   // Keep the camera in the standard room frame, even after a swap.
@@ -100,20 +100,21 @@
     plank(0, 1, 4.29, 2.2, 0.12, 0.38, trim);
     plank(0, 3.95, 4.5, 7.8, 0.14, 0.32, beam);
     backWall.geometry = BL.models.merge(...parts);
-    pieces.bed = createNode({ geometry: BL.headquartersModels.mattress(room) });
+    const bag = pieces.interiors?.sleepingBag;
+    pieces.bed = createNode({ geometry: bag ? BL.bedroomInteriors.sleeper() : BL.headquartersModels.mattress(room) });
     if (pieces.interiors?.bunk) {
       const frame = createNode({ geometry: BL.headquartersModels.bunkFrame() });
       const top = createNode({ geometry: pieces.bed.geometry, position: { x: 0, y: BL.headquartersModels.BUNK.upper, z: 0 } });
       addChild(pieces.bed, frame, top);
     }
-    position(pieces, "bed", row.placements?.bed || BL.roomPlacement.defaults(row.layout, row.key).bed);
+    position(pieces, "bed", (root.studyPlacements || row.placements)?.bed || BL.roomPlacement.defaults(row.layout, row.key, bag).bed);
     addChild(root, floor, backWall, pieces.artWall, pieces.bedWall, pieces.bed);
     return root;
   };
 
   // One private scene for the whole session. Slot changes replace its
   // contents. No drag, reset, history step or selection touches the island.
-  const open = ({ room, row, label, rendererKind, state, start, owner, write, occupied, closed }) => {
+  const open = ({ room, row, label, rendererKind, state, start, owner, laptop, write, occupied, closed }) => {
     const profile = start !== undefined;
     const dialog = document.createElement("dialog");
     dialog.className = "room-editor";
@@ -163,6 +164,7 @@
       light: { x: 0.4, y: 0.8, z: -0.447 }, shadowStrength: 0.48, bloomStrength: 0.22 };
     const past = [], future = [];
     let renderer, root, pieces = {}, frame = 0, disposed = false, busy = false, drag;
+    let simple = BL.roomPlacement.simpleStudy(row?.layout, row?.laptop);
     let index, id, draft, reviewing, managing = false, action = "", history = null, taken = false;
     // Project handles from the same camera basis used to turn and move.
     // Invert the pitch foreshortening to measure turns in the item's plane.
@@ -171,7 +173,7 @@
     const project = () => {
       handles.hidden = panning || items.hidden || !!history || !Number.isFinite(draft.x + draft.z + draft.yaw);
       if (handles.hidden) return;
-      const { w, d, y, offset = 0 } = bounds[id], scale = canvas.clientHeight / camera.orthoHeight;
+      const { w, d, y, offset = 0 } = dimensions(id, simple), scale = canvas.clientHeight / camera.orthoHeight;
       const a = draft.yaw * Math.PI / 180, cos = Math.cos(a), sin = Math.sin(a);
       const dx = draft.x - camera.target.x, dz = draft.z - camera.target.z;
       cx = canvas.clientWidth / 2 - scale * (c * dx + s * dz);
@@ -304,18 +306,23 @@
     dialog.oncancel = e => { e.preventDefault(); if (!busy) dispose(); };
     close.onclick = dispose;
 
-    const initial = key => BL.roomPlacement.defaults(row.layout, room.roomKey)[key];
-    const saved = key => row.placements[key] || initial(key);
+    const initial = key => BL.roomPlacement.defaults(row.layout, room.roomKey, simple)[key];
+    let shown;
+    const saved = key => shown[key] || initial(key);
+    const positions = () => {
+      shown = simple ? BL.roomPlacement.studyPlacements(row.layout, row.placements, room.roomKey) : row.placements;
+    };
     // Use the same mesh picker as the island, scoped to this private scene.
     // A desk above a rug wins the ray at the visible surface, even after a turn.
     const ray = {};
     const pick = (x, y) => {
       if (!pieces.picker) {
         const targets = [];
-        for (const key in home) if (BL.roomPlacement.present(row.layout, key)) {
+        for (const key in home) if (BL.roomPlacement.present(row.layout, key, simple)) {
           const owner = { key };
           if (pieces[key]) targets.push({ node: pieces[key], owner });
-          if (key === "bed") for (const node of pieces.bed.children) targets.push({ node, owner });
+          if (key === "bed" || simple && key === "worktop")
+            for (const node of pieces[key].children) targets.push({ node, owner });
           const nodes = pieces.interiors?.furnitureNodes?.[key] || (key === "worktop" && pieces.interiors?.worktopNodes);
           if (nodes) for (const node of nodes) targets.push({ node, owner });
         }
@@ -326,11 +333,15 @@
       return pieces.picker.ray(pieces.hit, ray.ox, ray.oy, ray.oz, ray.dx, ray.dy, ray.dz, camera.far) ? pieces.hit.owner.key : "";
     };
     const active = () => !state.retained && index === state.active;
+    // Preview the displayed position, but preserve an ordinary override
+    // that the study had to hide. Redo repeats the original study edit.
+    const restoring = () => simple && history === past ? past.at(-1).stored : undefined;
+    const blocked = () => obstruction(id, draft, row.layout, row.placements, room.roomKey, simple, restoring());
     const refresh = (message = "", typing = false) => {
       const locked = busy || !!drag, editing = (active() || reviewing) && !managing && !!id;
       const dirty = editing && !same(draft, saved(id));
       taken = editing && !!occupied(id);
-      const reason = editing && (obstruction(id, draft, row.layout, row.placements, room.roomKey) || (taken ? "This item is occupied" : ""));
+      const reason = editing && (blocked() || (taken ? "This item is occupied" : ""));
       items.hidden = !editing;
       details.hidden = !managing || !!state.retained;
       close.disabled = busy;
@@ -375,16 +386,20 @@
       const slot = state.slots[index];
       reviewing = !profile && !!state.conflict && index === (state.conflict.index ?? 0);
       const design = reviewing ? state.conflict : slot;
-      row = { owner, layout: design.base, placements: design.placements, builtIn: state.builtIn };
+      // A pending conflict is against the ordinary room. Show that room
+      // so even a cabinet or rocker omitted by the study can be repaired.
+      row = { owner, laptop: laptop && !reviewing, layout: design.base, placements: design.placements, builtIn: state.builtIn };
       layouts.replaceChildren();
       for (const [i, entry] of state.slots.entries())
         layouts.add(new Option(entry.name + (!state.retained && i === state.active ? " · Active" : ""), i));
       layouts.selectedIndex = index;
       name.value = slot.name;
+      simple = BL.roomPlacement.simpleStudy(row.layout, row.laptop);
+      positions();
       furniture.replaceChildren();
-      for (const key in home) if (BL.roomPlacement.present(row.layout, key) &&
+      for (const key in home) if (BL.roomPlacement.present(row.layout, key, simple) &&
           (BL.bedroomInteriors || key !== "sofa" && key !== "rocker" && key !== "fireplace"))
-        furniture.add(new Option(BL.roomPlacement.name(key, row.layout), key));
+        furniture.add(new Option(BL.roomPlacement.name(key, row.layout, simple), key));
       id = profile ? "" : reviewing ? design.item : furniture.value;
       furniture.value = id;
       draft = id && saved(id);
@@ -400,11 +415,11 @@
     const submit = async operation => {
       if (busy || drag) return;
       const place = operation === "place" || operation === "resolve";
-      if (place && (occupied(id) || obstruction(id, draft, row.layout, row.placements, room.roomKey))) { refresh(); return; }
+      if (place && (occupied(id) || blocked())) { refresh(); return; }
       busy = true; refresh();
-      const step = place && { id, before: saved(id), after: draft };
+      const step = place && { id, before: saved(id), stored: row.placements[id], after: draft };
       try {
-        state = await write({ operation, index, ...(place ? { item: id, position: draft } : { name: name.value.trim() }),
+        state = await write({ operation, index, ...(place ? { item: id, position: draft, stored: restoring() } : { name: name.value.trim() }),
           version: state.version, room: state.room, action: "layout" });
       } catch {
         if (!disposed) {
@@ -423,6 +438,7 @@
         to.push(history ? history.pop() : step);
         history = null;
         row.placements = state.slots[index].placements;
+        positions();
         draft = saved(id);
         refresh("Saved · " + past.length + " of " + HISTORY + " undo steps");
       } else {
@@ -447,7 +463,7 @@
     remove.onclick = () => ask("delete", "Delete " + state.slots[index].name + "?");
     restore.onclick = () => {
       const slot = state.slots[index];
-      row = { owner, layout: slot.repository ? slot.pending?.base || slot.base : state.source, placements: {}, builtIn: state.builtIn };
+      row = { owner, laptop, layout: slot.repository ? slot.pending?.base || slot.base : state.source, placements: {}, builtIn: state.builtIn };
       release();
       id = "";
       ask("restore", "Restore the repository design? Everyone will return to the hall.");

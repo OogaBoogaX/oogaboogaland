@@ -70,16 +70,17 @@ const roomCard = (page, list, skew) => {
   const { context } = page, clock = context.Date.now, element = () => ({ dataset: {}, style: {}, children: [], setAttribute() {}, addEventListener() {}, append() {}, remove() {} });
   const node = (props) => ({ position: {}, children: [], ...props }), parts = Array.from({ length: 8 }, element), door = { room: { roomKey: "HQ-21", index: 21, entrance: { x: 0, z: 0 }, angle: 0, ceiling: 3, floor: 0 },
     node: node({ geometry: { roomLifehashSign: { board: [0, 0, 0, 0, 0] } } }) };
+  parts[3].parentNode = element();
   parts[5].parentNode = element();
   context.Date = { now: () => clock() + skew };
   Object.assign(context, { document: { hidden: false, body: element(), addEventListener() {}, removeEventListener() {}, createElement: (tag) => ({ ...element(), querySelectorAll: () => tag === "aside" ? parts : [] }) },
     setInterval: () => 0, clearInterval() {}, AbortSignal, fetch: async (path) => ({ ok: true, json: async () => path.includes("rooms=1") ? list() : null }) });
-  Object.assign(context.BL, { scene: { createNode: node, addChild: (parent, child) => parent.children.push(child), removeChild() {} }, models: {},
+  Object.assign(context.BL, { bedroomMedia: { step() {} }, scene: { createNode: node, addChild: (parent, child) => parent.children.push(child), removeChild() {} }, models: {},
     hubModels: { SIGN_GLYPHS: Object.fromEntries([..."0123456789:"].map((ch) => [ch, ["000", "000", "000", "000", "000"]])) },
     headquartersModels: { roomSign: () => ({ roomLifehashSign: { timer: { x: 0, z: 0, cell: 1 } } }) } });
   context.BL.net.state.characterRepos = true;
   runInContext(readFileSync(new URL("../../src/js/main-room.js", import.meta.url), "utf8"), context);
-  const card = context.BL.mainRoom.create(node(), { hangingSigns: [door] }, () => true, () => true, () => {}, { renderer: { kind: "canvas2d" } });
+  const card = context.BL.mainRoom.create(node(), { hangingSigns: [door], roomSigns: [door], mattresses: [] }, () => true, () => true, () => {}, { renderer: { kind: "canvas2d" } });
   return { async look() { card.step(0, { x: 0, z: 0 }, -10); await flush(); card.step(1, { x: 0, z: 0 }, -10); return parts[1].textContent; },
     async again() { await card.refresh(); return parts[1].textContent; } };
 };

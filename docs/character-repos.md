@@ -716,8 +716,9 @@ custom Ooga, choose **Reserve for 1 hour** to get exclusive time to publish.
 Your GitHub login and the time remaining appear above the original sign.
 With a default Ooga you can claim directly through GitHub without reserving.
 
-The card stays at the top center while you move around the room. Close it
-with × or Escape and use the room button to reopen it. Only the holder sees
+Every HQ and B1 bedroom has **Room controls** at the top of the screen.
+Open it for sound levels and the actions available to you in that room.
+Close the card with × or Escape. Only the holder sees
 **Give up reservation**. Choosing it ends the hold immediately.
 
 Choose **Copy clanker prompt** at the door and paste it into your assistant.
@@ -814,7 +815,7 @@ Guest lists follow the owner through moves and swaps. Losing a claim
 deletes the list. A one-hour reservation grants no guest controls.
 A visitor can knock or view the owner from the corridor. An eligible
 owner can request a swap there without guest access. Do Not Disturb
-suppresses both kinds of requests. Use the door card or **My Room**
+suppresses both kinds of requests. Use **Room controls** or **My Room**
 to turn Do Not Disturb on or off. Turning
 it off restores the owner's choice about knocks. Removing a guest while
 the door is secured returns them to the hall.

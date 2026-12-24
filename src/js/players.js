@@ -1,4 +1,4 @@
-// The Online Oogas tab beside Contributing Oogas (#361), for signed-in visitors: each account on the site roster
+// The Online Oogas panel (#361), for signed-in visitors: each account on the site roster
 // (the local room until the server offers site-roster-v1). Remote controls require an explicit voice mark. Group by
 // the zone they are in (zone-map.js), the visitor's own group first with their own row at its head, then the other
 // groups by heading and everyone in a group by name. A row keeps the roster's marks (the online dot, the host's dot,
@@ -30,8 +30,8 @@
 // `handEmoji`, or the raised hand in their skin tone. Each transient reaction pops up there, over the persistent one.
 // The visitor's own is a button that lowers it, as the emoji bar's does.
 // Joins (#430, `net.subscribePresence`): a player who comes online while the visitor is in the room is named on screen
-// (`hud.toast`, read out by assistive technology) and counted on the tab and the banner's bell until the visitor looks at the
-// tab or opens the bell (`sheet.watchViews`), unless they are in the panel as it happens. Those already there when the visitor (re)joins are
+// by a desktop card or bottom message. Menu and the bell count arrivals until the visitor opens the panel
+// or bell (`sheet.watchViews`), unless they are in the panel as it happens. Those already there when the visitor (re)joins are
 // not named, nor is one who comes back within REJOIN_QUIET of leaving (a reconnect, a reload, a newer tab). Joins close
 // together share one message while it shows. Each counted join is a line in the banner's bell, "Bea signed in"
 // (`sheet.note`), and so is each leave, "Bea signed out", counted with the joins and never said in a message or aloud; a
@@ -657,7 +657,7 @@
     return all.length === 1 ? `${all[0]} is online` : `${all.slice(0, -1).join(", ")} and ${all[all.length - 1]} are online`;
   };
   const setUnread = (count) => { unread = count; leftNoted.clear(); BL.sheet.setBadge("players", count); };
-  // One sign-in or sign-out, counted on the tab and listed under the bell.
+  // One sign-in or sign-out, counted in Menu and listed under the bell.
   const note = (text, kind, key) => { unread++; BL.sheet.note("players", text, key, kind); };
   const utter = (text) => {
     const line = new SpeechSynthesisUtterance(text);
@@ -702,7 +702,7 @@
     if (now - shownAt > TOAST_MS || !BL.hud.toastShown("joins", shownText)) { shown.names.length = 0; shown.extra = 0; }
     add(shown, rec.display);
     shownAt = now; shownText = words(shown);
-    // On a desktop in the new layout the bell's card says it at the top right instead (notification-bell.js `popsUp`).
+    // On a desktop the bell's card says it at the top right instead (notification-bell.js `popsUp`).
     if (!BL.notificationBell.popsUp()) BL.hud.toast(shownText, "joins");
     say(rec.display);
   }, true);

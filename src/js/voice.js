@@ -113,7 +113,7 @@
   const KEY_FILTER_KEY = "oogaboogaland.voice-key-filter";
   const KEY_FILTER_URL = BL.micFilter && /^\/js\/mic-filter-[0-9a-f]{16}\.js$/.test(BL.micFilter.url)
     && typeof window.AudioWorkletNode === "function" && typeof window.AudioContext === "function" ? BL.micFilter.url : "";
-  // Every other player's voice at once (the speaker button's panel, sound-panel.js), for this browser on every visit.
+  // Every other player's voice at once (Menu → Sound, sound-panel.js), for this browser on every visit.
   const PLAYERS_KEY = "oogaboogaland.voice-players-level";
   // The microphone last picked (`selectDevice`), for this browser on every visit: a join, where nothing has been chosen
   // this page, asks for it as an `ideal`, so a reload opens the same one and a device that is gone falls back to the
@@ -1189,7 +1189,7 @@
   // voice; it asks for no microphone and shows as no voice state (`stats.enabled` stays false, `stats.passive` says so).
   // It starts once the bridge says the body is public there and the browser has had a gesture, stays up while the room
   // is live (the room empties its list wherever the body is not public), and gives way to the visitor's own voice:
-  // Join voice publishes over it, and a returning listener's session replaces it. The banner's speaker mutes it.
+  // Join voice publishes over it, and a returning listener's session replaces it. Menu → Sound can mute it.
   const disarmPassive = () => {
     if (!passiveArmed) return;
     passiveArmed = false;

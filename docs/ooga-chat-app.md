@@ -58,7 +58,7 @@ Shared with the island, one copy each:
 
 | Path | What it is |
 |---|---|
-| `src/native.css` | the tokens (with the current look's glass, `body[data-ui="next"]`, which the app's body sets), cave-sign lettering, panel title, status chip, stone slab, amber primary button, the shared slider, and the Bananas panel's styles. The island links it before `style.css`; `scripts/build.mjs` joins both into its one style block |
+| `src/native.css` | the shared glass tokens, cave-sign lettering, panel title, status chip, stone slab, amber primary button, the shared slider, and the Bananas panel's styles. The island links it before `style.css`; `scripts/build.mjs` joins both into its one style block |
 | `src/style.css` (in part) | the island's own rules for its Ooga Chat panel and its circles, The Commons, the island's menu (`.game-menu-*`), the account row, the footer buttons and the help and link lines, taken by selector when the app builds (`ISLAND_RULES` in `scripts/ooga-chat.mjs`) and joined after `native.css`, so the panels look the same from one source |
 | `src/js/sign-glyphs.js` | `BL.signGlyphs`: the cave-sign alphabet (`SIGN_GLYPHS`, which `hub-models.js` re-exports) and its DOM lettering (`lettering`, `letter`), which `hud.js` uses |
 | `src/js/donations.js` | `BL.donations`: the donation event contract and real mode's socket and calls over the page's own `/donations/*`. The app turns its simulator off, calls `useOrigin` and subscribes once the bootstrap says `feed` is live (#656) and the `bananas` chunk is here |
@@ -67,7 +67,7 @@ Shared with the island, one copy each:
 | `src/js/voice-handoff.js` | The voice switch prompt's card, the island's and Ooga Chat's alike (Voice on another device, below): Switch here inside its click, Not now, and no focus taken by itself |
 | `src/js/chat-policy.js`, `src/js/reaction-policy.js`, `src/js/commons-log.js` | The Commons for an eligible contributor (#670): the island's chat rules, the raised hand in each tone, and the conversation's log and composer, run over the app's own `/api/chat/commons` socket (`ooga-chat-http.js` `commons`), with the island's name field at the Commons' top, saved as the island's display name (`commonsName`, `POST /api/chat/commons/name`). Their look is placed by `ooga-chat.css` |
 | `src/js/qr.js`, `src/js/banana-icon.js`, `src/js/jumbotron-font.js`, `src/js/factory-kiosk-core.js`, `src/js/factory-kiosk.js`, `src/js/donation-popup.js` | Feed the Oogas: the island's donation dialog and its kiosk screen, with the QR codes, the banana and the 5x7 letters they draw. The app opens it from its menu's Feed the Oogas while the feed is live (the fixture entry's demo aside), real over its own `/donations` relay, with `ooga-chat-donor.js` as its `game`; its frame is placed by `ooga-chat.css` |
-| `src/js/native-icons.js` | `BL.nativeIcons`: the panel tabs' pixel icons (`bananas`, `roster`, `players`, `chat`), Ooga Chat's mark `cloud` (the tab icon on both, and the app's favicons and icons), DSB Land's destination mark `dsb` (the island's `dsb-island-icon` paths, held equal by the suite) and `voice()`, the roster's voice mark. `hud.js` fills the island's tab slots (`data-native-icon`) from it and draws its roster's voice mark with it |
+| `src/js/native-icons.js` | `BL.nativeIcons`: the menu's pixel icons (`bananas`, `roster`, `players`, `chat`), Ooga Chat's mark `cloud` (the menu icon on the island, and the app's favicons and icons), DSB Land's destination mark `dsb` and `voice()`, the roster's voice mark. `hud.js` fills the island's menu icons (`data-native-icon`) from it and draws its roster's voice mark with it |
 
 A module the app may load is either `src/ooga-chat/ooga-chat-*.js` or named in `SHARED` in `scripts/ooga-chat.mjs`;
 the build fails on anything else, so a renderer, scene, socket or game cannot reach the app by accident. A shared
@@ -167,8 +167,8 @@ Every visit opens on the chats. Outside a room, The Commons opens alongside them
 never signs in, signs out, changes the zone or touches voice. Each view uses the island's panel. Sign-in and the
 directory use the name in the bar in place of a second title. Both views stay the same height. In a single column the frame
 takes the page's height (up to 900px), the panel the frame's, and the panel's slab whatever its fixed parts leave,
-scrolling its own overflow. The account name and Sign out live in the menu at every width. The page wears the island's
-current look (`body data-ui="next"`: native.css turns the wood and stone tokens to glass).
+scrolling its own overflow. The account name and Sign out live in the menu at every width. The page shares the island’s
+menu tokens in `native.css`.
 
 **Live chats.** The standalone directory opens with its title and Start a chat (when hosting is available) in one
 row. While nobody is chatting the small 520w island illustration stands over the words that say so, with no search or

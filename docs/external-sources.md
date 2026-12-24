@@ -8,7 +8,17 @@ It sends no visitor parameters, credentials or playback data. It returns only
 timing estimates to browsers and neither saves nor rebroadcasts audio.
 [Approval on #261](https://github.com/OogaBoogaX/oogaboogaland/issues/261#issuecomment-7981466577).
 
-## What every request carries
+## Bedroom laptop exception for local development
+
+The [approved pilot](https://github.com/OogaBoogaX/oogaboogaland/issues/1796#issuecomment-8012154711)
+allows an iframe from `www.youtube-nocookie.com` only in an explicitly staged
+preview. Starting a YouTube video loads it for the owner and eligible visitors
+inside, including late arrivals. The browser sends the video ID, start time,
+origin referrer and usual request metadata. YouTube controls the requests and
+storage inside its frame. Screen sharing uses the local island socket.
+No YouTube player script is added to the island.
+
+## What ordinary island requests carry
 
 - The visitor's IP address, user agent and request time, as any browser request does. No host here gets cookies or credentials from us: no call sends credentials to another origin, and many set `credentials: "omit"` explicitly.
 - No page address. `src/index.html` sets `<meta name="referrer" content="no-referrer">`.

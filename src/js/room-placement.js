@@ -18,7 +18,14 @@
   const vestibule = { ...home, rocker: { x: 2.1, z: -3.65, yaw: 0 }, cabinet: { x: -3.5, z: 0.25, yaw: 0 },
     worktop: { x: -3.12, z: 2.84, yaw: 0 }, fireplace: { x: 3.12, z: 0.31, yaw: 0 },
     bed: { x: 2, z: 3.25, yaw: -90 }, rug: { x: 0, z: 1, yaw: 0 } };
-  const defaults = (layout, key) => !layout?.architecture?.partition ? home : compact.has(key) ? vestibule : partitioned;
+  // In HQ 2, +x points north and the entrance is on the west (-z) wall.
+  // The firebox backing meets the stone. Only the trim projects into the room.
+  const study = { ...home, rug: { x: -2.3, z: 0, yaw: 0 }, worktop: { x: 2.43, z: 3.49, yaw: 100 },
+    bed: { x: 2.51, z: 1.58, yaw: -104.6 }, sofa: { x: 2.66, z: -.39, yaw: -86.4 },
+    fireplace: { x: 2.44, z: -4.19, yaw: 90 } };
+  const mantelScale = .75;
+  const defaults = (layout, key, simple) => layout?.architecture?.partition ? compact.has(key) ? vestibule : partitioned :
+    simple ? study : home;
   // Half extents and handle elevation. The cabinet's pivot is on its back.
   const bounds = {
     worktop: { name: "Writing desk", w: 0.42, d: 1.24, y: 0.91 },
@@ -29,9 +36,17 @@
     sofa: { name: "Sofa", w: 1.1, d: 0.5, y: 0.56 },
     rocker: { name: "Rocking chair", w: 0.53, d: 0.51, y: 0.58 }
   };
-  const present = (layout, id) => typeof id === "string" && Object.hasOwn(home, id) && !!layout?.palette &&
+  const studyBounds = { ...bounds,
+    rug: { ...bounds.rug, w: 1.2, d: 3.3 },
+    worktop: { name: "Laptop table", w: .42, d: .77, y: .56 },
+    bed: { name: "Sleeping beanbag", w: .80, d: .82, y: .42 },
+    sofa: { name: "Guest beanbag", w: .80, d: .82, y: .42 },
+    fireplace: { ...bounds.fireplace, w: .16, d: 1.32 * mantelScale, y: 1.63 } };
+  const dimensions = (id, simple) => (simple ? studyBounds : bounds)[id];
+  const present = (layout, id, simple) => typeof id === "string" && Object.hasOwn(home, id) && !!layout?.palette &&
+    (!simple || id !== "cabinet" && id !== "rocker") &&
     (id !== "worktop" || layout.furniture !== "none") && (id !== "rug" || layout.rug !== "none");
-  const name = (id, layout) => id === "worktop" && layout.furniture === "console" ? "Console" : bounds[id].name;
+  const name = (id, layout, simple) => id === "worktop" && layout.furniture === "console" ? "Console" : dimensions(id, simple).name;
   const place = (node, p) => {
     node.position.x = p.x;
     node.position.z = p.z;
@@ -44,7 +59,7 @@
     } else if (use?.furnitureNodes?.[id] && use.placeFurniture(id, p) === false) return;
     if (pieces[id]) {
       place(pieces[id], p);
-      if (id === "bed") pieces.bed.rotation.y += Math.PI;
+      if (id === "bed" && !use?.sleepingBag) pieces.bed.rotation.y += Math.PI;
     }
   };
   const same = (a, b) => a.x === b.x && a.z === b.z && a.yaw === b.yaw;
@@ -65,20 +80,24 @@
     if (b.access && b.w === b.d) return !covers(a, b.x, b.z, b.w);
     return separate(a, b) || separate(b, a);
   };
-  const footprint = (id, p, layout) => {
+  const footprint = (id, p, layout, simple) => {
     const a = p.yaw * Math.PI / 180, c = Math.cos(a), s = Math.sin(a);
-    const { w, d, offset = 0 } = bounds[id];
+    const { w, d, offset = 0 } = dimensions(id, simple);
     const parts = [];
     const add = (x, z, w, d, access = false) => parts.push({
       x: p.x + c * x + s * z, z: p.z - s * x + c * z, c, s, w, d, access
     });
     add(offset, 0, w, d);
-    if (id === "worktop") {
+    if (id === "worktop" && simple) add(.92, -.87, .33, .33, true);
+    else if (id === "worktop") {
       if (layout.furniture === "writing-desk") {
         add(1.12, -0.27, 0.42, 0.42);
         add(2.05, -0.27, 0.32, 0.32, true);
       } else add(0.64, -0.73, 0.23, 0.27, true);
       add(0.64, 0.73, 0.23, 0.27, true);
+    } else if (simple && (id === "bed" || id === "sofa")) {
+      add(0, 1.16, .32, .32, true);
+      if (id === "bed") add(.87, 1.16, .34, .34, true);
     } else if (id === "bed") {
       add(-1.225, 0, 0.34, 0.34, true);
       add(-1.225, -0.865, 0.32, 0.32, true);
@@ -94,11 +113,11 @@
     return dx * dx + dz * dz < margin * margin;
   };
   const threshold = { x: 0, z: -4.25, c: 1, s: 0, w: 1.3, d: 0.25 };
-  const obstruction = (id, p, layout, placements = {}, key) => {
+  const blocked = (id, p, layout, placements, key, simple) => {
     if (!p || !Number.isFinite(p.x) || !Number.isFinite(p.z) || !Number.isFinite(p.yaw) ||
         Math.abs(p.yaw) > 360) return "Invalid position";
-    const parts = footprint(id, p, layout);
-    const design = layout.architecture, initial = defaults(layout, key);
+    const parts = footprint(id, p, layout, simple);
+    const design = layout.architecture, initial = defaults(layout, key, simple);
     const wall = initial === vestibule ? -1.58 : -4.02;
     const half = BL.bedroomDesign.partitionHalf;
     for (const b of parts) {
@@ -106,7 +125,7 @@
       if (Math.abs(b.x) + dx > 3.57 + 1e-6 || b.z + dz > 4.1 || b.z - dz < -4.27)
         return b.access ? "Leave space to use this item" : "Too close to the wall";
       if (design?.partition && Math.abs(b.z - wall) < dz + half) return "Leave space for the partition";
-      if (id === "rug") return "";
+      if (id === "rug") continue;
       if (design?.partition && !b.access && b.z - dz < wall + half && Math.abs(b.x) < dx + 1.3)
         return "Keep the vestibule clear";
       if (!b.access && Math.abs(b.x) < dx + 0.55) return "Keep a path to the window";
@@ -128,15 +147,57 @@
         }
       }
     }
-    for (const neighbour in home) {
-      if (neighbour === id || neighbour === "rug" || !present(layout, neighbour)) continue;
-      for (const other of footprint(neighbour, placements[neighbour] || initial[neighbour], layout)) for (const b of parts)
+    if (id !== "rug") for (const neighbour in home) {
+      if (neighbour === id || neighbour === "rug" || !present(layout, neighbour, simple)) continue;
+      for (const other of footprint(neighbour, placements[neighbour] || initial[neighbour], layout, simple)) for (const b of parts)
         if (!clear(b, other))
-          return (b.access || other.access ? "Leave space beside " : "Blocked by ") + name(neighbour, layout).toLowerCase();
+          return (b.access || other.access ? "Leave space beside " : "Blocked by ") + name(neighbour, layout, simple).toLowerCase();
     }
+    return "";
+  };
+  // Saved positions belong to the ordinary room. Derive the study view
+  // without discarding those positions. Each fallback can change a
+  // neighbour's clearance, so repeat until no further override is removed.
+  const studyPlacements = (layout, saved, key) => {
+    const placed = { ...saved };
+    let changed;
+    do {
+      changed = false;
+      // Use a stable order even when Undo puts an override back last.
+      for (const id in home) if (placed[id] && (!present(layout, id, true) || blocked(id, placed[id], layout, placed, key, true))) {
+        delete placed[id];
+        changed = true;
+      }
+    } while (changed);
+    return placed;
+  };
+  const obstruction = (id, p, layout, placements = {}, key, simple, stored) => {
+    if (!simple) return blocked(id, p, layout, placements, key, false);
+    const before = studyPlacements(layout, placements, key);
+    const reason = blocked(id, p, layout, before, key, true);
+    if (reason) return reason;
+    // Undo can restore an ordinary position behind the study default.
+    // Check both the actual saved position and its displayed result.
+    const initial = defaults(layout, key, true);
+    const reset = !stored && same(p, initial[id]);
+    const ordinary = reset ? defaults(layout, key)[id] : stored || p;
+    const conflict = blocked(id, ordinary, layout, placements, key, false);
+    if (conflict) return conflict;
+    const next = { ...placements };
+    if (reset) delete next[id];
+    else next[id] = ordinary;
+    const after = studyPlacements(layout, next, key);
+    if (!same(p, after[id] || initial[id])) return "Position does not fit the study";
+    // The occupancy check and relocation cover only the selected piece.
+    for (const other in home) if (other !== id && !same(before[other] || initial[other], after[other] || initial[other]))
+      return "This would move the " + name(other, layout, true).toLowerCase();
     return "";
   };
   const conflict = (layout, placements, key) => Object.keys(placements).find(id =>
     !present(layout, id) || obstruction(id, placements[id], layout, placements, key));
-  BL.roomPlacement = { conflict, home, defaults, bounds, name, present, place, position, same, obstruction, footprint, covers };
+  // Only the local laptop pilot uses the pared-down writing desk preset.
+  // Explicit books, ornaments or window covers keep the full furnishing set.
+  const simpleStudy = (layout, laptop) => !!laptop && layout?.furniture === "writing-desk" &&
+    !layout.architecture?.partition && !layout.architecture?.window?.cover && layout.shelf.every(item => item === "none");
+  BL.roomPlacement = { simpleStudy, studyPlacements, mantelScale, dimensions, conflict, home, defaults, bounds, name, present, place, position, same, obstruction, footprint, covers };
 })();

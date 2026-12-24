@@ -12,9 +12,9 @@
 // the pilot's. The studio's own buttons run down the left side (`.studio-side`): they put the Ooga in each place
 // without the walk (`studio-<place>`) and choose the view (the first person, the third person from behind and a
 // little above, or in combat over its shoulder, and a free camera flown anywhere over the ground), the night and,
-// for an Ooga with no file, its build; Speak says its voice lines in turn. Beside the controls button a list of every Ooga by name (`#studio-pick`)
+// for an Ooga with no file, its build; Speak says its voice lines in turn. Beside Menu a list of every Ooga by name (`#studio-pick`)
 // shows another in the same place, gear and view. Down the right side the This Ooga panel (`#studio-features`) lists
-// what the Ooga's file gives it and how much of the intake's 32,768 bytes it takes. The title reads OBL, and the Bananas and Oogas panels, the sound
+// what the Ooga's file gives it and how much of the intake's 32,768 bytes it takes. The Bananas and Oogas panels, the sound
 // button, the clock and the block height are left out: there is one Ooga here, nobody to feed and no island to tell
 // the time on. `__ooga.studio` does the same for a script (`place(id)`, `toggle(name)` with the rifle and the jetpack
 // too, `show(handle)`, `state`).
@@ -103,7 +103,7 @@
   let renderer, game, go, root, camera, hud, hooks, input, pilot, fx, crew, footsteps, cave, entry, hammock, bed, fire, embers, seats, blocks, buttons, physics;
   // Who is wanted on the pad: the address's Ooga as the page loads, then whoever the list or a script asks for.
   let asked = (params.get("character") || "").trim();
-  let night = false, combatShown = null, nearKey = "", spoken = 0, watchTimer = 0, watchVersion = null, watchError = "", broken = "", homeLink = null, homeTitle = "", homeWords = "", pick = null, titled = false;
+  let night = false, combatShown = null, nearKey = "", spoken = 0, watchTimer = 0, watchVersion = null, watchError = "", broken = "", pick = null, titled = false;
   let wardrobe = null;
 
   // The fire ring blocks walking. A jump can clear it or land on top.
@@ -1260,7 +1260,7 @@
     url.hash = "";
     if (url.search + url.hash !== had) history.replaceState(history.state, "", url);
   };
-  // The list beside the controls button: every Ooga with a file by the name the game shows, A to Z, and first the one
+  // The list beside Menu: every Ooga with a file by the name the game shows, A to Z, and first the one
   // on the pad when it has no file. Letting go of it gives the keys back to the Ooga.
   const fillPick = () => {
     const rows = BL.characters.all().filter((c) => !c.studio).map((c) => ({ handle: c.handle, label: c.display || c.handle }));
@@ -1279,8 +1279,6 @@
     if (!show(name)) fillPick();
   };
   const letGo = (e) => { if (e.target !== pick && document.activeElement === pick) pick.blur(); };
-  // A sign's words, lettered as the banner's are (hud.js).
-  const letter = (el, words) => { el.setAttribute("aria-label", words); el.replaceChildren(hudMod.signLettering(words)); };
 
   // ---- the This Ooga panel ----
   // What the file of the Ooga on the pad gives it (`#studio-features`, down the right side): its look and voice, which
@@ -1518,13 +1516,6 @@
     } else if (reply.version !== watchVersion && !error) { remember(); location.reload(); }
   };
 
-  const stayHome = (e) => {
-    if (!e.target.closest || !e.target.closest(".home-link")) return;
-    e.preventDefault();
-    e.stopPropagation();
-    homeLink.blur();
-    place("stand");
-  };
   const onDonation = (donation, counted = null) => {
     game.recordDonation(donation, counted && counted.exact);
     hud.toast(`+${BL.game.formatLarge(donation.sats)} sats`);
@@ -1578,14 +1569,6 @@
     addChild(root, createNode({ geometry: pad(), depthBias: 1 }));
     hud = hudMod.create({ signal: ctx.signal, roster: [entry] });
     hud.setAreaLabel("Studio");
-    // The studio stands alone: the title's link, which goes back to the island from every other place, stays here and
-    // stands the Ooga at home, and the tab says where this is.
-    homeLink = document.querySelector(".home-link");
-    homeTitle = homeLink.title;
-    homeLink.title = "Studio";
-    homeWords = homeLink.querySelector("[data-sign]").getAttribute("aria-label");
-    letter(homeLink.querySelector("[data-sign]"), "OBL");
-    document.addEventListener("click", stayHome, { capture: true, signal: ctx.signal });
     // Kept as the page goes, however it goes (a reload, the tab closed, the studio's server stopped).
     window.addEventListener("pagehide", () => remember(), { signal: ctx.signal });
     titled = false;
@@ -1796,15 +1779,13 @@
     if (wardrobe) { wardrobe.stop(); wardrobe.editors.replaceChildren(); wardrobe.slots.after(wardrobe.editors); wardrobe.slots.replaceChildren(); wardrobe = null; }
     window.clearInterval(watchTimer);
     watchTimer = 0;
-    homeLink.title = homeTitle;
-    letter(homeLink.querySelector("[data-sign]"), homeWords);
     pick.replaceChildren();
     panel.groups.replaceChildren();
     panel.parts.replaceChildren();
     delete panel.root.dataset.resizing;
     resizing = null;
     panelFill++;
-    homeLink = pick = panel = null;
+    pick = panel = null;
     remember();
     free.on = false;
     getUp();
@@ -1844,6 +1825,7 @@
     root: null, camera: null, input: null, debug: null,
     get inMotion() { return !!fx && fx.inMotion; }
   });
+  studioScene.menuItems = () => [{ label: "Return to pad", take: () => place("stand") }];
   studioScene.controlsHelp = (touch) => {
     const help = pilot.controlsHelp(touch, ["weapon", "attack", "swapWeapon", "jetpack"]);
     const signature = BL.crew.signatureOf(pilot.player);

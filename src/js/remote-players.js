@@ -503,8 +503,9 @@
       parts.head.quaternion = null;
       const headEase = 1 - Math.exp(-EASE * dt);
       parts.head.rotation.x += ((v ? v[0] / 100 : 0) - parts.head.rotation.x) * headEase;
-      // Settled in the hammock, the head turns as its owner looks round (hub-hammock.js `poseRemote` keeps it through the bed's pose).
-      parts.head.rotation.y += ((v && rec.rest && rec.rest[0] === 0 && rec.rest[1] === 2 ? v[2] / 100 : 0) - parts.head.rotation.y) * headEase;
+      // The hammock and study beanbags use aim yaw for a head turn over fixed hips.
+      const looking = cave.restEquipment?.beanbag || rec.rest && rec.rest[0] === 0 && rec.rest[1] === 2;
+      parts.head.rotation.y += ((v && looking ? v[2] / 100 : 0) - parts.head.rotation.y) * headEase;
       w.aimPitch = v ? v[1] / 100 : parts.head.rotation.x;
       w.aimYaw = v ? v[2] / 100 : 0;
       w.recoil = held === 2 ? Math.max(v ? v[4] / 1000 - age : 0, 0.24 - (now - entry.shotAt) / 1000, 0) : 0;
@@ -738,8 +739,9 @@
           if (BL.crew.stretches(cave)) {
             const long = !!(rec.signature & 1);
             const before = cave.baseY;
-            // Rest has no seated gait. Fit the bed or hammock to short legs from its first frame.
-            BL.appleLegs.remote(cave, long && !rec.rest, seated || !!rec.rest, dt);
+            // A beanbag sleeper keeps the leg length it sat down with.
+            const bag = rec.rest && rec.rest[0] > 0 && cave.bedroll?.interior?.sleepSeat;
+            BL.appleLegs.remote(cave, long && (!rec.rest || !!bag), seated || !!rec.rest, dt);
             // The wire position is hip minus baseY. Keep the chair fixed while that offset changes.
             if (seated && entry.legSeated) entry.y += before - cave.baseY;
             entry.legSeated = seated;

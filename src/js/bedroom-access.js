@@ -33,7 +33,8 @@
   // access-only build has no such session and cannot offer a lock.
   const privacy = (key, atDoor, onChange) => {
     const node = make("div", "bedroom-switches");
-    const options = atDoor ? [["locked", "Lock door"], ["held", "Leave open"], ["dnd", "Do Not Disturb"]] :
+    const options = atDoor ? [["locked", "Lock door"], ["held", "Leave door open"],
+      ["pane", "Leave window open"], ["dnd", "Do Not Disturb"]] :
       [["locked", "Lock door"], ["pane", "Leave window open"], ["dnd", "Do Not Disturb"],
         ["suspend", "Suspend guest access"], ["away", "Allow guests while away"]];
     const switches = options.map(([op, title]) => {
@@ -53,7 +54,7 @@
       for (let i = 0; i < options.length; i++) {
         const [op, title] = options[i], control = switches[i];
         const set = dnd && op === "locked" || !(dnd && op === "pane") && own[op];
-        control.hidden = op === "suspend" && !dnd || op === "pane" && !own.window;
+        control.hidden = op === "suspend" && !dnd || op === "pane" && (!own.window || atDoor && !own.inside);
         control.disabled = dnd && (op === "locked" || op === "pane") || op === "held" && (dnd || !own.inside);
         control.textContent = title + (set ? " · On" : " · Off");
         control.setAttribute("aria-pressed", String(set));

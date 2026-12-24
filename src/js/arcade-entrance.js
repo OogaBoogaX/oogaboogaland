@@ -168,8 +168,12 @@
       ranking = visit = walk = null;
     };
 
+    // The HQ floors run directly under the cabinets. Judge the driven
+    // body's feet even when a detached camera can see into the cave.
+    const below = player => player && player.root.position.y - player.baseY < frame.floor - .3;
     const update = (dt, elapsed, player) => {
       if (!walk) return;
+      if (below(player) && !walk.holding) player = null;
       walk.update(dt, player);
       setBarrier(door.k === 0);
       const near = player ? (player.root.position.x - m.x) ** 2 + (player.root.position.z - m.z) ** 2 < NEAR_SQ : false;
@@ -188,7 +192,7 @@
     const afterCamera = (camera, dt) => { if (walk) walk.view(dt); };
 
     const nearby = (x, y, z, player) => {
-      if (!walk) return null;
+      if (!walk || below(player)) return null;
       if (player && !walk.holding) {
         const p = player.root.position, yaw = player.root.rotation.y;
         for (let i = 0; i < entries.length; i++) {
@@ -203,10 +207,12 @@
     };
 
     const tip = (o) => {
+      if (below(visit?.pilot.player)) return "";
       const e = entries[o.slot], seat = BL.net.cabinetSeats.get(AC.outdoorSeat(e.game));
       return seat ? `${seat.name} is playing · cabinet occupied` : `${gameOf(e.cabinet).name} · ${visit && visit.coarse ? "tap" : "click"} to play`;
     };
     const use = (action) => {
+      if (below(visit.pilot.player)) return;
       // Asked while the hall is still loading, the walk starts as soon as it is ready.
       if (action.kind === "arcade-door") { walk.ask(); return; }
       play(entries[action.slot]);
@@ -231,7 +237,7 @@
     // Into a cabinet here: the seat is the game's outdoor one, held at this slot, and the same glass view as the hall's.
     const play = (e) => {
       const { pilot, world, cabinet, camera, hud } = visit, id = e.game, seat = AC.outdoorSeat(id);
-      if (visit.entering()) return;
+      if (visit.entering() || below(pilot.player)) return;
       const held = BL.net.cabinetSeats.get(seat);
       if (held && held.player !== BL.net.state.selfId) { hud.toast(`${held.name} is playing · cabinet occupied`); return; }
       const actor = pilot.player;

@@ -1,6 +1,7 @@
 import { tessQueue } from "./tess-queue.js";
 export { tessQueue };
 export { multiplayerRuntime } from "./multiplayer-runtime.js";
+import { parseLaptop } from "./bedroom-laptop.js";
 import * as outlook from "./outlook.js";
 export { outlook };
 export { access as bedroomsEnabled, privacy as bedroomPrivacy } from "./bedroom-features.js";
@@ -477,6 +478,7 @@ export const parseClientMessage = (text) => {
       || !Number.isSafeInteger(version) || version < 0 || typeof on !== "boolean") return null;
     return { t, key, revision, seq, i, slot, version, on };
   }
+  if (msg.t === "laptop") return parseLaptop(msg);
   if (msg.t === "outlook") return outlook.parse(msg);
   if (msg.t === "lighting") {
     const { watch, key, revision, index, on, version } = msg;

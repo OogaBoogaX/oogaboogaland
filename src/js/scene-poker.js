@@ -6614,7 +6614,7 @@
   const stats = () => { let allNodes = 0, visibleNodes = 0; const walk = n => { allNodes++; for (const c of n.children) walk(c); }; walk(root); S.traverseVisible(root, () => visibleNodes++); return { allNodes, visibleNodes, targets: input.targetCount, tweens: S.tweenCount(), ...fx.stats(), ...(remotes ? remotes.stats() : {}), ...(crowd ? crowd.stats() : {}) }; };
   // The menu's Leave (game-menu.js): back to the ₿IFRÖST chamber, as the HUD's own `leave` goes, and only when it would.
   const wayOut = () => null;
-  // The menu's own items (game-menu.js `menuItems`) over the 2D table: the header's buttons, which the new layout keeps
+  // The menu's own items (game-menu.js `menuItems`) over the 2D table: the header's buttons, which the table view keeps
   // out of sight there (poker-panel.css) so only the bell and the menu stand at the top right. Seated, its Hand history,
   // Options and the 3D and 2D views side by side (`pair`); watching, its tools, Emote (where the status strip has none showing), Back to 3D and Walk the floor.
   const menuItems = () => {

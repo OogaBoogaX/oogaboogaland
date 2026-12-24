@@ -1,15 +1,11 @@
-// The island's panels in one drawer, their tabs on its rail. It keeps its tab and edge when closed.
-// The new layout (docs/hud-layout.md; not under `ui=classic`) has no tabs: there each panel the list of the panels opens while
-// another is up stands in a window of its own, made from a copy of the drawer's chrome. Each keeps its panel and place
-// when closed and opens there again; a phone keeps one drawer, the others saved and hidden, for a larger screen.
+// Menu opens the island panels. Each desktop window remembers its own position and size.
+// A phone shows one bottom drawer without overwriting the saved desktop windows.
 (() => {
   "use strict";
   const BL = window.BL = window.BL || {};
-  const KEY = "oogaboogaland.sheet.v1", NAMES = ["bananas", "roster", "players", "chat", "cloud", "poker"], DOCKS = ["left", "right", "bottom", "free"], TAB_EDGE = 41;
+  const KEY = "oogaboogaland.sheet.v1", NAMES = ["bananas", "roster", "players", "chat", "cloud", "poker"], DOCKS = ["left", "right", "bottom", "free"];
   // A touch drawer's sticks need this much of the screen left over it.
   const STICK_ROOM = 320;
-  // A phone's tabs start 16px in and stop short of the 44px chevron tab at the far right.
-  const PHONE_TAB_INSET = 80;
   // Whether a sheet has a box, as a ResizeObserver last reported it: its answers come after layout, so asking forces
   // none, where `getClientRects` after the HUD's writes forces one each frame. A sheet with no box (display: none above
   // it) reports 0x0. Until it has reported, or while it reports none, the exact read decides, so only a sheet coming
@@ -41,10 +37,7 @@
   if (window.visualViewport) { window.visualViewport.addEventListener("resize", staleView); window.visualViewport.addEventListener("scroll", staleView); }
   // A touch drawer's default height in percent of the screen, from native.css's :root, read once a page when first needed.
   let drawerShare = NaN;
-  const tabFor = (panel) => panel.closest(".sheet")?.querySelector(`[data-tab="${panel.dataset.panel}"]`);
-  // Unread counts on the players and chat tabs (#430), and on Ooga Chat's for a hosted chat's requests to speak
-  // (cloud-panel.js), belong to the page, not to one scene's sheet: those files keep them, and whichever sheet is up
-  // paints them.
+  // Unread counts belong to the page. The menu and the bell subscribe to their changes.
   const badges = { players: 0, chat: 0, cloud: 0 };
   // What the counts are of, oldest first, for the banner's bell (notification-bell.js): a line for each sign-in and sign-out (`note`, its `kind`
   // "in" or "out" choosing the line's mark), and for The Commons a line a run of messages, "3 new messages": lines
@@ -52,13 +45,11 @@
   // only counted (`earlier`). A tab's lines go with its count. Each line keeps `at`, the second its latest event was heard.
   const NOTICES_KEPT = 8;
   const notices = [], earlier = { players: 0, chat: 0, cloud: 0 };
-  let paintBadges = null;
   const noticeSubscribers = new Set();
   // A line as the bell words it: a run of messages counted, any other line its own text.
   const worded = (n) => ({ name: n.name, kind: n.kind, at: n.at, text: n.kind === "chat" ? `${n.count > 99 ? "99+" : n.count} new ${n.count === 1 ? "message" : "messages"} in The Commons` : n.text });
   // Subscribers hear the line a change added or grew (the bell's pop-ups), or null for any other change.
   const changed = (added = null) => {
-    if (paintBadges) paintBadges();
     const line = added && worded(added);
     for (const fn of noticeSubscribers) fn(line);
   };
@@ -107,8 +98,7 @@
     badges[name]--;
     changed();
   };
-  // Opening a tab acknowledges that tab, and opening the banner's bell all of them (`acknowledge`). Layout changes leave
-  // counts alone.
+  // Menu and the bell both mark notices read. Only a panel opened from Menu may take focus.
   const watchViews = (panel, fn) => panel.addEventListener("sheetview", fn);
   const attending = (panel) => visible(panel) && document.hasFocus() && panel.contains(document.activeElement);
   const COUNTED = ["players", "chat", "cloud"];
@@ -134,12 +124,12 @@
   // Tabs a scene offers while it needs them (`offer`): the Ember Den's seat (`poker`) while seated in 3D.
   const offered = new Set();
   // Whether each offered tab was showing when last seen (`offers` in the saved layout): the next offer opens it, or
-  // leaves it on the rail, as the visitor left it, and only a tab never seen before follows the scene's `open`.
+  // leaves it in Menu, as the visitor left it, and only a tab never seen before follows the scene's `open`.
   let offerShown = null;
   const create = ({ signal }) => {
     const root = document.getElementById("sheet"), parent = root.parentElement;
-    const content = root.querySelector(".sheet-content"), nav = root.querySelector(".sheet-panels");
-    const panels = [...content.children], templates = [...nav.children].map((tab) => tab.cloneNode(true));
+    const content = root.querySelector(".sheet-content");
+    const panels = [...content.children];
     const windows = [], listeners = [], bottom = window.matchMedia("(width < 1140px)"), coarse = window.matchMedia("(pointer: coarse)");
     const phone = window.matchMedia("(pointer: coarse) and (max-width: 720px), (pointer: coarse) and (max-height: 500px)");
     // A touch drawer's default height, from style.css: it can be dragged back to this, and the sticks always fit over it.
@@ -147,8 +137,6 @@
       if (Number.isNaN(drawerShare)) drawerShare = parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--drawer-share")) / 100;
       return Math.ceil(b.height * drawerShare);
     };
-    // Where a phone's up tab lifts the drawer: the default, or in landscape, where that shows hardly anything, most of the screen.
-    const fullHeight = (b) => b.width > b.height ? Math.ceil(b.height * 0.6) : drawerHeight(b);
     // A phone on its side leaves too short a drawer to stack the Bananas panel's title, a row of its slab and its 44px
     // Feed the Oogas, so while that panel shows there its drawer stands at least BANANA_DRAWER tall (style.css gives
     // the untouched drawer the same), its saved size untouched for the other tabs.
@@ -165,14 +153,13 @@
       const kept = saved?.offers;
       if (kept && typeof kept === "object") for (const name of NAMES) if (typeof kept[name] === "boolean") offerShown[name] = kept[name];
     }
-    // Online Oogas and The Commons (`chat`) are for signed-in visitors only; Ooga Chat (`cloud`, the last tab) only
+    // Online Oogas and The Commons (`chat`) are for signed-in visitors only; Ooga Chat (`cloud`) only
     // where the room speaks its audience protocol (cloud-panel.js), so an older backend keeps the panels it had.
     const available = (name) => NAMES.includes(name) && (name === "cloud" ? !!BL.cloudPanel && BL.cloudPanel.available()
       : name === "poker" ? offered.has(name) : name !== "players" && name !== "chat" || !!BL.net.state.me);
     const isOpen = (w) => !folded && w.open && available(w.tab);
-    // The window a panel stands in: its tab's, once it is open or has a place of its own. Windows of their own are the
-    // new layout's (`apart`), and on a phone its panels all fold into the drawer.
-    const apart = () => floating() && !phone.matches;
+    // On a phone the drawer owns the selected panel. Desktop windows keep their saved positions.
+    const apart = () => !phone.matches;
     const ownerOf = (name) => windows.find((w) => (w === main || apart()) && w.tab === name && (w.open || w.rect || w.kept));
     // Compare the clipped window bodies, whose size is independent of their scrolling contents. On equal
     // bottoms the frontmost window wins, so the controls stay reachable even in a stack of identical windows.
@@ -219,7 +206,7 @@
       for (const name of offered) { const w = ownerOf(name); offerShown[name] = !!w && isOpen(w); }
       shared = { open: main.open, tab: main.tab, folded, drawer: 2, offers: offerShown,
         height: savedHeight, rect: main.rect, dock: main.dock };
-      if (floating()) shared.windows = windows.filter((w) => w !== main).map((w) => ({ open: w.open, tab: w.tab, rect: w.rect, dock: w.dock }));
+      shared.windows = windows.filter((w) => w !== main).map((w) => ({ open: w.open, tab: w.tab, rect: w.rect, dock: w.dock }));
       try { localStorage.setItem(KEY, JSON.stringify(shared)); } catch { /* Storage may be unavailable. */ }
     };
     const scheduleSave = () => {
@@ -237,22 +224,13 @@
     // No panel stands over the top banner: `foot` is as high as one may reach under its controls (hud.js, fitBanner), and
     // `corner` under the smaller buttons at its right end, for one wholly right of `edge`.
     const banner = { foot: 0, corner: 0, edge: 0 };
-    // The highest a panel whose left side is at x may stand, its tabs over it where it docks at the foot (the new layout
-    // has none: `floating`).
-    const ceiling = (b, dock, x) => dock === "bottom" ? Math.max(b.y, banner.foot) + (floating() ? 0 : TAB_EDGE)
-      : Math.max(b.y, x - (dock === "right" ? tabEdge() : 0) > banner.edge ? banner.corner : banner.foot);
+    const ceiling = (b, dock, x) => Math.max(b.y, dock !== "bottom" && x > banner.edge ? banner.corner : banner.foot);
     const nearestDock = (r) => {
       const b = viewport(), left = Math.abs(r.x - b.x), right = Math.abs(b.x + b.width - r.x - r.width);
       const bottom = Math.abs(b.y + b.height - r.y - r.height);
       return bottom < left && bottom < right ? "bottom" : left < right ? "left" : "right";
     };
-    // The new layout (game-menu.js, docs/hud-layout.md) has no tabs to keep on an edge: a window moved stands where it is
-    // let go ("free"), `fit` holding it inside the screen and under the banner. Its title row moves it, as a title bar does.
-    const floating = () => document.body.dataset.ui === "next";
-    // The room the tabs keep beside a panel docked at a side: none in the new layout, where a panel reaches the screen's edge.
-    const tabEdge = () => floating() ? 0 : TAB_EDGE;
-    const dockAfterMove = (r) => floating() ? "free" : nearestDock(r);
-    const titleBar = (target) => floating() && !phone.matches && !target.closest("button, a, input, select, textarea, label, [contenteditable]")
+    const titleBar = (target) => !phone.matches && !target.closest("button, a, input, select, textarea, label, [contenteditable]")
       ? target.closest(".sheet-content > .panel > .panel-title") : null;
     // A closed window's body stops painting once its slide or fade is over: it stays shown while closing
     // (style.css `[data-sliding]`), a timer where a visibility transition was, which no compositor can run. Reduced
@@ -275,21 +253,19 @@
       w.node.dataset.open = String(isOpen(w));
       settle(w);
       // Only the untouched launcher and a folded panel use the default edge.
-      // Keep the open rectangle; CSS slides the whole panel and rail to its edge.
+      // Keep the open rectangle; CSS slides the whole panel to its edge.
       if (!w.rect || w.node === root && folded) {
         for (const name of ["left", "top", "width", "height"]) w.node.style.removeProperty(name);
         w.node.dataset.sized = "false";
         w.node.dataset.dock = bottom.matches ? "bottom" : "right";
         // The sticks need room over the drawer, which the Bananas panel's taller one leaves them too little of.
         if (w.node === root) { root.dataset.sticks = String(!(bottom.matches && bananaTall(w))); parent.style.removeProperty("--drawer-height"); }
-        if (phone.matches) w.node.style.setProperty("--sheet-tab-step", `${Math.min(72, (viewport().width - PHONE_TAB_INSET) / Math.max(1, w.tabCount || NAMES.length))}px`);
-        else w.node.style.removeProperty("--sheet-tab-step");
         return;
       }
       const b = viewport(), preferred = w.rect, r = w.bounds || (w.bounds = { ...preferred });
-      if (!w.dock || w.dock === "free" && !floating()) w.dock = nearestDock(preferred);
+      if (!w.dock) w.dock = nearestDock(preferred);
       // A phone's panels stay a full-width drawer at the foot of the screen: only their height moves. The dock stays saved.
-      const dock = phone.matches ? "bottom" : w.dock, atBottom = dock === "bottom", width = Math.max(1, b.width - (atBottom ? 0 : tabEdge())), foot = b.y + b.height;
+      const dock = phone.matches ? "bottom" : w.dock, atBottom = dock === "bottom", width = b.width, foot = b.y + b.height;
       // Fitting a keyboard-reduced viewport must not overwrite the saved size.
       // Minimum sizes belong to explicit resizing, not closing a short default drawer.
       r.width = phone.matches ? width : Math.min(width, Math.max(1, preferred.width));
@@ -300,7 +276,6 @@
       w.node.dataset.sized = "true"; w.node.dataset.dock = dock;
       w.node.style.left = `${r.x}px`; w.node.style.top = `${r.y}px`;
       w.node.style.width = `${r.width}px`; w.node.style.height = `${r.height}px`;
-      w.node.style.setProperty("--sheet-tab-step", `${Math.min(atBottom ? 72 : 64, (atBottom ? r.width - (phone.matches ? PHONE_TAB_INSET : 0) : r.height - 7) / Math.max(1, w.tabCount || NAMES.length))}px`);
       if (w.node === root) {
         const lift = atBottom && r.height <= Math.max(b.height - STICK_ROOM, drawerHeight(b));
         root.dataset.sticks = String(lift);
@@ -321,8 +296,7 @@
       const chrome = document.getElementById("sheet-chrome").content.cloneNode(true);
       if (node === root) chrome.querySelector('[data-corner="se"]').id = "sheet-resize";
       node.append(...chrome.children);
-      const w = { node, tab, rect, shutTimer: 0, wasOpen: node.dataset.open === "true", dock: DOCKS.includes(dock) ? dock : null, open: node.dataset.open === "true", nav: node.querySelector(".sheet-panels"), body: node.querySelector(".sheet-body"), content: node.querySelector(".sheet-content") };
-      w.tabs = [...w.nav.children];
+      const w = { node, tab, rect, shutTimer: 0, wasOpen: node.dataset.open === "true", dock: DOCKS.includes(dock) ? dock : null, open: node.dataset.open === "true", body: node.querySelector(".sheet-body"), content: node.querySelector(".sheet-content") };
       windows.push(w);
       sizes.observe(w.body);
       observe.observe(node, { attributes: true, attributeFilter: ["data-open", "hidden"] });
@@ -338,60 +312,17 @@
     const main = makeWindow(root, NAMES.includes(saved?.tab) ? saved.tab : "roster", staleDrawer ? null : readRect(saved?.rect), staleDrawer ? null : saved?.dock);
     const addWindow = (tab, rect, dock, open) => {
       const node = document.createElement("aside"), body = document.createElement("div"), holder = document.createElement("div");
-      const tabs = document.createElement("nav");
       node.className = "sheet"; node.dataset.open = String(open);
       node.id = `sheet-window-${++serial}`;
-      tabs.className = "sheet-panels"; tabs.setAttribute("role", "tablist"); tabs.setAttribute("aria-label", "Island panels");
-      for (const template of templates) {
-        const button = template.cloneNode(true);
-        button.id = `${node.id}-${button.dataset.tab}`;
-        for (const child of button.querySelectorAll("[id]")) child.removeAttribute("id");
-        tabs.append(button);
-      }
       body.className = "sheet-body"; holder.className = "sheet-content";
-      body.append(holder); node.append(tabs, body); root.after(node);
+      body.append(holder); node.append(body); root.after(node);
       return makeWindow(node, tab, rect, dock);
     };
-    // The classic layout has one drawer, and leaves the new layout's windows out of its save.
-    if (floating() && Array.isArray(saved?.windows)) for (const entry of saved.windows.slice(0, NAMES.length)) {
+    if (Array.isArray(saved?.windows)) for (const entry of saved.windows.slice(0, NAMES.length)) {
       const rect = readRect(entry?.rect);
       // Availability can arrive after /api/me, or change between scenes: a saved window keeps its place meanwhile.
       if (rect && NAMES.includes(entry.tab) && !ownerOf(entry.tab)) addWindow(entry.tab, rect, entry.dock, entry.open !== false);
     }
-    const badgeText = (count) => count > 99 ? "99+" : String(count);
-    const showBadge = (badge, count) => {
-      const text = badgeText(count);
-      if (badge.hidden !== !count) badge.hidden = !count;
-      if (badge.textContent !== text) badge.textContent = text;
-    };
-    // Each closed tab's own count; the banner's bell lists them all.
-    const showCounts = () => {
-      for (const w of windows) for (const badge of w.nav.querySelectorAll(".tab-count")) {
-        const tab = badge.closest("[data-tab]"), name = tab.dataset.tab;
-        const count = isOpen(w) ? 0 : badges[name] || 0;
-        showBadge(badge, count);
-        const label = tab.dataset.label || (tab.dataset.label = tab.getAttribute("aria-label"));
-        tab.setAttribute("aria-label", count ? `${label}, ${badgeText(count)} new` : label);
-      }
-    };
-    const expand = root.querySelector(".sheet-expand");
-    // The drawer's height as its ResizeObserver last reported it, after layout, so pointing the arrow never forces one;
-    // a change in it points the arrow again.
-    let mainHeight = 0;
-    const showExpand = () => {
-      const open = isOpen(main), up = !open || mainHeight < fullHeight(viewport()) - 1;
-      const label = !open ? "Open panel" : up ? "Raise panel" : "Close panel", dir = up ? "up" : "down";
-      if (expand.dataset.dir !== dir) expand.dataset.dir = dir;
-      if (expand.title !== label) { expand.title = label; expand.setAttribute("aria-label", label); }
-    };
-    const heightWatch = new ResizeObserver((entries) => {
-      const height = entries[entries.length - 1].borderBoxSize[0].blockSize;
-      if (height === mainHeight) return;
-      mainHeight = height;
-      if (!disposed) showExpand();
-    });
-    heightWatch.observe(root);
-    paintBadges = showCounts;
     const refresh = () => {
       // Retain the selected content during the closing slide. The closed body
       // becomes inert immediately and CSS hides it when the slide finishes.
@@ -399,29 +330,13 @@
         const owner = available(panel.dataset.panel) && ownerOf(panel.dataset.panel), target = owner || main;
         if (panel.parentElement !== target.content) target.content.append(panel);
         panel.hidden = !owner;
-        if (owner) panel.setAttribute("aria-labelledby", owner.tabs.find((t) => t.dataset.tab === owner.tab).id);
       }
       for (const w of windows) {
-      const open = isOpen(w);
-      let index = 0;
-      for (const tab of w.tabs) {
-        const name = tab.dataset.tab, selected = open && name === w.tab, owner = ownerOf(name);
-        // The drawer's rail keeps the tabs no window of their own holds; a window of its own keeps its own alone.
-        tab.hidden = !available(name) || (w === main ? !folded && !!owner && owner !== main : name !== w.tab);
-        tab.setAttribute("aria-selected", String(selected)); tab.tabIndex = selected || !open && !tab.hidden && !index ? 0 : -1;
-        tab.setAttribute("aria-controls", `${name}-panel`);
-        tab.title = phone.matches ? selected ? "Tap to close" : "Tap to open" : selected ? "Click to close · drag to move" : "Click to open · drag to move";
-        if (!tab.hidden) tab.style.setProperty("--sheet-tab-index", String(index++));
+        fit(w);
+        w.node.hidden = hidden || w !== main && (folded || !apart() || !available(w.tab));
+        w.body.inert = !isOpen(w) || w.node.hidden;
+        w.body.setAttribute("aria-hidden", String(w.body.inert));
       }
-      w.tabCount = index;
-      fit(w);
-      w.nav.setAttribute("aria-orientation", w.node.dataset.dock === "bottom" ? "horizontal" : "vertical");
-      // A game's fold and a phone gather every panel into the drawer.
-      w.node.hidden = hidden || w !== main && (folded || !apart() || !available(w.tab)) || !index;
-      w.body.inert = !open || w.node.hidden;
-      w.body.setAttribute("aria-hidden", String(w.body.inert));
-      }
-      showCounts(); showExpand();
       notify();
     };
     const close = (w) => {
@@ -448,9 +363,9 @@
       w = ownerOf(name) || w; folded = false;
       w.tab = name; w.open = true; w.node.dataset.open = "true";
       refresh(); front(w); save();
-      if (viewed) panels.find((panel) => panel.dataset.panel === name)?.dispatchEvent(new Event("sheetview"));
+      if (viewed) panels.find((panel) => panel.dataset.panel === name)?.dispatchEvent(new CustomEvent("sheetview", { detail: { opened: true } }));
     };
-    // A panel asked for: its own window where it has one, else the drawer, unless the new layout has the drawer up on
+    // A panel asked for: its own window where it has one, else the drawer, unless the drawer up on
     // another panel, when it opens in a window of its own, a step down and left of the window in front, the same size.
     const STEP = 28;
     const show = (name, viewed = false) => {
@@ -475,10 +390,9 @@
     const finish = () => {
       if (!gesture) return;
       const g = gesture; gesture = null;
-      suppressClick = g.moved || !!g.slid;
+      suppressClick = g.moved;
       if (g.handle.hasPointerCapture(g.id)) g.handle.releasePointerCapture(g.id);
       g.w.node.classList.remove("sheet-moving");
-      if (g.moved && g.handle.hidden) g.w.tabs.find((tab) => tab.dataset.tab === g.w.tab).focus({ preventScroll: true });
       if (g.moved) { refresh(); save(); }
     };
     const findWindow = (target) => windows.find((w) => w.node === target.closest?.(".sheet"));
@@ -508,18 +422,18 @@
       const grip = e.target.closest(".sheet-edge, .sheet-corner"), shut = grip && closeUnder(grip, e.clientX, e.clientY);
       if (shut) { e.preventDefault(); e.stopPropagation(); shut.click(); return; }
       front(w); suppressClick = false;
-      const handle = e.target.closest("[data-tab], .sheet-drag, .sheet-corner, .sheet-edge, .sheet-panels") || titleBar(e.target);
+      const handle = e.target.closest(".sheet-drag, .sheet-corner, .sheet-edge") || titleBar(e.target);
       if (!handle) return;
       e.preventDefault(); e.stopPropagation();
       handle.focus({ preventScroll: true });
       const r = w.node.getBoundingClientRect();
-      gesture = { id: e.pointerId, handle, w, tab: handle.dataset.tab, corner: handle.dataset.corner || handle.dataset.edge,
+      gesture = { id: e.pointerId, handle, w, corner: handle.dataset.corner || handle.dataset.edge,
         x: e.clientX, y: e.clientY, rect: { x: r.left, y: r.top, width: r.width, height: r.height }, moved: false };
       // The locked virtual cursor captures its synthetic pointers itself.
       if (e.isTrusted) handle.setPointerCapture(e.pointerId);
     });
     const resize = (w, r, corner, dx, dy) => {
-      const dock = w.node.dataset.dock, b = viewport(), minLeft = b.x + (dock === "right" ? tabEdge() : 0), maxRight = b.x + b.width - (dock === "left" ? tabEdge() : 0);
+      const dock = w.node.dataset.dock, b = viewport(), minLeft = b.x, maxRight = b.x + b.width;
       const minTop = ceiling(b, dock, r.x), minWidth = Math.min(300, Math.max(1, maxRight - minLeft)), minHeight = Math.min(coarse.matches && dock === "bottom" ? drawerHeight(b) : 263, Math.max(1, b.y + b.height - minTop));
       let left = r.x, top = r.y, right = r.x + r.width, foot = r.y + r.height;
       if (corner.includes("w")) left = Math.max(minLeft, Math.min(right - minWidth, left + dx));
@@ -528,28 +442,17 @@
       else if (corner.includes("s")) foot = Math.min(b.y + b.height, Math.max(top + minHeight, foot + dy));
       Object.assign(w.rect, { x: left, y: top, width: right - left, height: foot - top });
       fit(w);
-      if (w === main) showExpand();
-    };
-    const raise = () => {
-      measure(main);
-      const b = viewport(), height = fullHeight(b);
-      main.rect.height = height; main.rect.y = b.y + b.height - height;
-      refresh(); save();
     };
     on(window, "pointermove", (e) => {
       const g = gesture;
       if (!g || e.pointerId !== g.id) return;
       const dx = e.clientX - g.x, dy = e.clientY - g.y;
       if (!g.moved && dx * dx + dy * dy < 36) return;
-      // A phone's tabs do not drag: a finger that slides off one has changed its mind.
-      if (g.tab && phone.matches) { g.slid = true; return; }
       e.preventDefault(); e.stopPropagation();
       if (!g.moved) {
         g.moved = true;
         if (folded) { folded = false; refresh(); }
-        // A tab dragged moves the drawer, open on that tab.
         g.w.node.classList.add("sheet-moving");
-        if (g.tab && available(g.tab)) g.w.tab = g.tab;
         g.w.open = true; g.w.node.dataset.open = "true";
         measure(g.w); refresh(); g.rect = { ...g.w.bounds };
       }
@@ -557,7 +460,7 @@
       else {
         g.w.rect.x = g.rect.x + dx; g.w.rect.y = g.rect.y + dy;
         g.w.bounds.x = g.w.rect.x; g.w.bounds.y = g.w.rect.y;
-        if (!phone.matches) g.w.dock = dockAfterMove(g.w.bounds);
+        if (!phone.matches) g.w.dock = "free";
         fit(g.w);
       }
       placeFooter();
@@ -580,35 +483,18 @@
       const w = findWindow(e.target);
       if (!w) return;
       if (suppressClick && e.detail !== 0) { suppressClick = false; e.preventDefault(); e.stopImmediatePropagation(); return; }
-      if (e.target.closest(".sheet-expand")) {
-        expand.blur();
-        if (!isOpen(main)) select(main, available(main.tab) ? main.tab : "roster", true);
-        else if (expand.dataset.dir === "up") raise();
-        else close(main);
-        return;
-      }
-      const tab = e.target.closest("[data-tab]");
-      if (tab) {
-        if (tab.dataset.tab === w.tab && w.node.dataset.open === "true") close(w);
-        else select(w, tab.dataset.tab, true);
-      }
     });
     on(parent, "keydown", (e) => {
       const w = findWindow(e.target);
       if (!w) return;
-      const tab = e.target.closest("[data-tab]"), handle = e.target.closest(".sheet-drag, .sheet-corner, .sheet-edge");
+      const handle = e.target.closest(".sheet-drag, .sheet-corner, .sheet-edge");
       const arrows = ["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown"];
-      if (tab && (arrows.includes(e.key) || e.key === "Home" || e.key === "End")) {
-        e.preventDefault(); e.stopPropagation();
-        const tabs = w.tabs.filter((t) => !t.hidden), i = tabs.indexOf(tab);
-        const next = e.key === "Home" ? 0 : e.key === "End" ? tabs.length - 1 : (i + (e.key === "ArrowLeft" || e.key === "ArrowUp" ? -1 : 1) + tabs.length) % tabs.length;
-        select(w, tabs[next].dataset.tab, true); tabs[next].focus({ preventScroll: true });
-      } else if (handle && arrows.includes(e.key)) {
+      if (handle && arrows.includes(e.key)) {
         e.preventDefault(); e.stopPropagation(); measure(w);
         const step = e.shiftKey ? 32 : 10, dx = e.key === "ArrowLeft" ? -step : e.key === "ArrowRight" ? step : 0;
         const dy = e.key === "ArrowUp" ? -step : e.key === "ArrowDown" ? step : 0;
         if (handle.dataset.corner || handle.dataset.edge) resize(w, w.bounds, handle.dataset.corner || handle.dataset.edge, dx, dy);
-        else { w.bounds.x += dx; w.bounds.y += dy; w.rect.x = w.bounds.x; w.rect.y = w.bounds.y; if (!phone.matches) w.dock = dockAfterMove(w.bounds); fit(w); }
+        else { w.bounds.x += dx; w.bounds.y += dy; w.rect.x = w.bounds.x; w.rect.y = w.bounds.y; if (!phone.matches) w.dock = "free"; fit(w); }
         refresh(); save();
       }
     });
@@ -665,16 +551,16 @@
         refresh();
         return true;
       },
-      // `viewed`, as a tab's own press, says the visitor opened it, so its count clears (`sheetview`).
+      // `viewed`, on a menu press, says the visitor opened it, so its count clears (`sheetview`).
       selectTab(name, viewed = false) { finish(); show(name, viewed); },
-      // The tabs this sheet offers now, in NAMES order (game-menu.js lists them so, Ooga Chat above the Ember Den).
+      // The panels this sheet offers now, in NAMES order (game-menu.js lists them so, Ooga Chat above the Ember Den).
       names: (every = false) => every ? [...NAMES] : NAMES.filter(available),
-      // Closes the window a panel stands in (the new layout's × on its title, game-menu.js).
+      // Closes the window a panel stands in (the × on its title, game-menu.js).
       closePanel(name) {
         const w = ownerOf(name);
         if (w && isOpen(w)) { finish(); close(w); }
       },
-      // A scene's tab comes and goes with what it needs: offered, it shows on the rail and, with `open`, opens at once on
+      // A scene's tab comes and goes with what it needs: offered, it shows in Menu and, with `open`, opens at once on
       // the panel that holds it; taken back, that panel goes back to the tab and the open or closed state it had before.
       offer(name, on, open = false) {
         if (offered.has(name) === !!on) return;
@@ -705,9 +591,8 @@
       },
       setHidden(on) { if (hidden === !!on) return; finish(); hidden = !!on; if (hidden && document.activeElement?.closest(".sheet")) document.activeElement.blur(); refresh(); },
       dispose() {
-        setPlaying(false); finish(); unyield(); save(); disposed = true; sizes.disconnect(); observe.disconnect(); heightWatch.disconnect(); unsubscribe();
+        setPlaying(false); finish(); unyield(); save(); disposed = true; sizes.disconnect(); observe.disconnect(); unsubscribe();
         for (const w of windows) unslide(w);
-        if (paintBadges === showCounts) paintBadges = null;
         for (const off of listeners) off();
         listeners.length = 0;
         for (const panel of panels) { content.append(panel); panel.hidden = !available(panel.dataset.panel) || panel.dataset.panel !== main.tab; }
@@ -727,12 +612,12 @@
   };
   // Opens a tab on the live sheet (cloud-panel.js asks a chat's host there before the banner's Sign out).
   const selectTab = (name, viewed) => { if (live) live.selectTab(name, viewed); };
-  // The tabs on offer, and one tab's unread count, for the new layout's list of the panels (game-menu.js).
+  // Available panels and unread counts for the menu (game-menu.js).
   const names = (every) => live ? live.names(every) : [];
   const unread = (name) => badges[name] || 0;
-  // The new layout's × on a panel's title (game-menu.js) closes that panel's window.
+  // The × on a panel's title (game-menu.js) closes that panel's window.
   const closePanel = (name) => { if (live) live.closePanel(name); };
   // Offers or takes back a scene's own tab on the live sheet (poker-seated.js's `poker`).
   const offer = (name, on, open) => { if (live) live.offer(name, on, open); else if (on) offered.add(name); else offered.delete(name); };
-  BL.sheet = { create, visible, tabFor, setBadge, note, unnote, watchViews, attending, selectTab, names, unread, closePanel, offer, notices: noticeList, subscribeNotices, acknowledge };
+  BL.sheet = { create, visible, setBadge, note, unnote, watchViews, attending, selectTab, names, unread, closePanel, offer, notices: noticeList, subscribeNotices, acknowledge };
 })();

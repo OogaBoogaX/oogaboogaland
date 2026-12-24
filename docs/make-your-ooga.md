@@ -557,8 +557,8 @@ own character before previewing their design.
   Ooga's build, and **Speak** says its voice lines in turn.
 - In the top banner are the game's own buttons: its portrait as the game frames it, the
   jetpack (or J) and what it holds (1 and 2: the rifle puts the held thing on its back).
-  The list at the top right puts any other Ooga on the pad, A to Z, in the same place
-  and view and with no reload: useful for seeing how others solved the same problem.
+  The list beside **Menu** at the top right puts another Ooga on the pad in the same
+  place and view without reloading. Open **Menu** for **Controls** or **Return to pad**.
 - Walk with W A S D. Stand still beside the furniture and press Space to sit,
   sleep or rest. Press it again to get up. While moving, press Space to jump
   over the hammock. The minimap stays at floor height. Drag to look around

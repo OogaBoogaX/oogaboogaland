@@ -253,7 +253,6 @@ body[data-landfall] #stage > :not(#scene,#island-arrival,#curtain,.vignette,.sca
   align-items: center;
   gap: 16px;
   padding: calc(10px + var(--safe-top)) calc(16px + var(--safe-right)) 10px calc(16px + var(--safe-left));
-  background: linear-gradient(rgba(10, 10, 11, 0.92), rgba(10, 10, 11, 0.55) 80%, transparent);
   pointer-events: none;
 }
 
@@ -261,72 +260,6 @@ body[data-landfall] #stage > :not(#scene,#island-arrival,#curtain,.vignette,.sca
   pointer-events: auto;
 }
 
-.brand h1 {
-  margin: 0;
-  font-size: 22px;
-  line-height: 1.1;
-  color: var(--paper);
-  filter: drop-shadow(0 2px 0 rgba(0, 0, 0, 0.6));
-}
-
-.home-link {
-  color: inherit;
-  text-decoration: none;
-}
-
-body[data-active-scene="hub"] .home-link {
-  cursor: default;
-}
-
-.brand p {
-  margin: 2px 0 0;
-  color: var(--faint);
-  font-size: 12px;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-  white-space: nowrap;
-}
-
-.world-clock {
-  position: absolute;
-  top: calc(10px + var(--safe-top));
-  right: 0;
-  left: 0;
-  width: 5em;
-  height: 1em;
-  margin: 0 auto;
-  color: var(--paper);
-  text-align: center;
-  font-size: 22px;
-  line-height: 1;
-  filter: drop-shadow(0 2px 0 rgba(0, 0, 0, 0.6));
-  pointer-events: none;
-}
-
-.world-clock .sign {
-  display: block;
-  width: 100%;
-  height: 100%;
-  vertical-align: 0;
-}
-
-.world-block {
-  position: absolute;
-  top: calc(37px + var(--safe-top));
-  right: 0;
-  left: 0;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 4px;
-  color: var(--faint);
-  font-size: 12px;
-  line-height: 1;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-  white-space: nowrap;
-  pointer-events: none;
-}
 
 .presets {
   grid-column: 3;
@@ -334,35 +267,9 @@ body[data-active-scene="hub"] .home-link {
   gap: 6px;
 }
 
-.presets button,
-.sheet-toggle {
+.presets button {
   cursor: pointer;
   -webkit-tap-highlight-color: transparent;
-}
-
-.presets button {
-  min-height: 28px;
-  padding: 0 12px;
-  border: 2px solid var(--wood-edge);
-  border-radius: 6px;
-  background: linear-gradient(var(--plank), var(--wood));
-  color: var(--paper);
-  font-size: 11px;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-  text-shadow: 0 1px 0 rgba(0, 0, 0, 0.5);
-  box-shadow: 0 3px 0 var(--nail);
-}
-
-.presets button:hover,
-.presets button.virtual-hover,
-.presets button:focus-visible {
-  background: linear-gradient(#b8844a, var(--plank));
-  outline: none;
-}
-
-.presets .leave {
-  color: var(--paper);
 }
 
 .presets [data-action="mute"][aria-pressed="true"] {
@@ -370,15 +277,7 @@ body[data-active-scene="hub"] .home-link {
   text-decoration: line-through;
 }
 
-.presets .leave:hover,
-.presets .leave.virtual-hover,
-.presets .leave:focus-visible {
-  color: #ffb554;
-}
-
 .sheet {
-  --sheet-chat-top: 143px;
-  --sheet-chat-left: 144px;
   position: fixed;
   top: calc(52px + var(--safe-top));
   right: 0;
@@ -394,7 +293,6 @@ body[data-active-scene="hub"] .home-link {
   transition: transform 0.28s ease;
 }
 
-/* The opaque body covers the retracted tabs, including their inner borders. */
 .sheet-body {
   position: relative;
   z-index: 1;
@@ -426,7 +324,6 @@ body[data-active-scene="hub"] .home-link {
 /* Hidden once the slide is over: sheet.js holds data-sliding for the 0.28s after closing, as no compositor runs a
    visibility transition. */
 .sheet[data-open="false"]:not([data-sliding]) .sheet-body { visibility: hidden; }
-.sheet[data-open="false"] .sheet-toggle { pointer-events: auto; }
 
 /* Scrolling game panels keep a thin wooden scrollbar instead of the platform's grey one. */
 .garage,
@@ -590,69 +487,11 @@ body[data-active-scene="hub"] .home-link {
   }
 }
 
-/* Block Frenzy draws its own play HUD, Sound button and "All controls" list, so the banner's block height and its
-   `.mode-hud` buttons (character, sound and the controls reference, which has no rows for this scene) stay out of it;
-   its panels are hidden through the HUD (`setPanelsHidden`), as every game's are. */
-body[data-active-scene="block"] .world-block,
+/* Block Frenzy draws its own play HUD and controls. */
 body[data-active-scene="block"] .mode-hud,
 body[data-active-scene="block"] .view-hud {
   display: none;
 }
-
-.sheet-toggle {
-  position: absolute;
-  z-index: 0;
-  top: 71px;
-  left: -41px;
-  width: 41px;
-  height: 64px;
-  margin-top: 0;
-  padding: 0;
-  border: 0;
-  background: none;
-  outline: none;
-  touch-action: none;
-}
-
-/* Keep the whole tab clickable while its face slides behind the panel body. A side tab's face has a border only on
-   its outer side and meets the panel's own border (or the screen's edge) on the other, so even padding centres the
-   artwork between the two in both side docks; each icon's viewBox centres its own pixels. */
-.sheet-tab-face {
-  position: relative;
-  display: flex;
-  align-items: center;
-  width: 100%;
-  height: 100%;
-  pointer-events: none;
-  padding: 0 3px;
-  border: 3px solid var(--wood-edge);
-  border-right: 0;
-  border-radius: 8px 0 0 8px;
-  background: linear-gradient(90deg, var(--wood), var(--wood-dk));
-  box-shadow: 0 4px 0 rgba(0, 0, 0, 0.35);
-  transform: translateX(var(--sheet-tab-slide, 0px));
-  opacity: var(--sheet-tab-opacity, 1);
-  transition: transform 0.2s ease, opacity 0.2s ease;
-}
-
-.sheet-toggle-bananas {
-  top: 7px;
-  margin-top: 0;
-  height: 56px;
-}
-
-.sheet-toggle:hover .sheet-tab-face,
-.sheet-toggle.virtual-hover .sheet-tab-face,
-.sheet-toggle:focus-visible .sheet-tab-face {
-  background: linear-gradient(90deg, var(--plank), var(--wood));
-}
-
-.sheet-panels { display: contents; }
-.sheet-toggle-chat { top: var(--sheet-chat-top); height: 56px; }
-.sheet-toggle svg { display: block; width: 100%; height: auto; filter: drop-shadow(0 1px 0 rgba(0, 0, 0, 0.5)); }
-.sheet[data-open="true"] .sheet-toggle[aria-selected="true"] .sheet-tab-face { background: linear-gradient(90deg, #b8844a, var(--plank)); }
-.sheet-toggle:focus-visible .sheet-tab-face { outline: 2px solid var(--accent); outline-offset: -3px; }
-.sheet-toggle .tab-count { position: absolute; bottom: 3px; right: 3px; margin: 0; }
 
 .sheet-drag, .sheet-corner, .sheet-edge {
   margin: 0; padding: 0; border: 0; border-radius: 0;
@@ -704,7 +543,7 @@ body[data-active-scene="block"] .view-hud {
 .sheet[data-dock="bottom"][data-open="true"]:not([hidden])~.bottom-hud>.act { display: none; }
 
 /* On a touch screen the drawer stays at the foot of the screen and pushes the sticks and the act button up
-   over its tabs, so the roster of who's talking stays up while the visitor keeps walking. sheet.js writes a resized drawer's --drawer-height, and takes data-sticks away
+   above it, so the roster of who's talking stays up while the visitor keeps walking. sheet.js writes a resized drawer's --drawer-height, and takes data-sticks away
    from one too tall to leave them room: they step aside as before, as they do for the chat's keyboard. */
 @media (pointer: coarse) {
   :root {
@@ -733,96 +572,14 @@ body[data-active-scene="block"] .view-hud {
   .sheet[data-dock="bottom"][data-sticks="true"][data-open="true"]:not([hidden])~.bottom-hud { bottom: var(--drawer-lift); }
 }
 
-.sheet[data-dock="bottom"] .sheet-toggle {
-  top: -39px;
-  left: 72px;
-  width: 64px;
-  height: 39px;
-}
-
-.sheet[data-dock="bottom"] .sheet-tab-face {
-  padding: 2px 18px 0;
-  border: 3px solid var(--wood-edge);
-  border-bottom: 0;
-  border-radius: 8px 8px 0 0;
-  background: linear-gradient(var(--wood), var(--wood-dk));
-  transform: translateY(var(--sheet-tab-slide, 0px));
-}
-
-.sheet[data-dock="bottom"] .sheet-toggle-bananas { left: 0; }
-.sheet[data-dock="bottom"] .sheet-toggle-bananas .sheet-tab-face { padding: 4px 18px 0; }
-.sheet[data-dock="bottom"] .sheet-toggle-chat { left: var(--sheet-chat-left); }
-
-/* Every panel touches an edge; its tabs face inward and fit with its body. */
-.sheet:is([data-dock="left"], [data-dock="right"]) .sheet-toggle { top: calc(7px + var(--sheet-tab-index, 0) * 64px); height: 56px; }
-.sheet[data-dock="bottom"] .sheet-toggle { left: calc(var(--sheet-tab-index, 0) * 72px); }
-.sheet[data-dock="left"] .sheet-toggle { left: auto; right: -41px; }
-.sheet[data-dock="left"] .sheet-tab-face {
-  border-left: 0; border-right: 3px solid var(--wood-edge); border-radius: 0 8px 8px 0;
-  transform: translateX(calc(-1 * var(--sheet-tab-slide, 0px)));
-}
 .sheet[data-sized="true"] {
   position: fixed; right: auto; bottom: auto; max-width: none; max-height: none;
 }
-.sheet[data-sized="true"]:not([data-dock="bottom"]) .sheet-toggle {
-  top: calc(7px + var(--sheet-tab-index, 0) * var(--sheet-tab-step, 64px));
-  height: calc(var(--sheet-tab-step, 64px) - 8px);
-}
-.sheet[data-sized="true"][data-dock="bottom"] .sheet-toggle {
-  left: calc(var(--sheet-tab-index, 0) * var(--sheet-tab-step, 72px));
-  width: min(64px, var(--sheet-tab-step, 72px));
-}
-/* A phone's closed tabs lie along the foot of the screen, clear of its rounded corner. */
-@media (pointer: coarse) {
-  .sheet[data-dock="bottom"] .sheet-toggle {
-    left: calc(16px + var(--safe-left) + var(--sheet-tab-index, 0) * var(--sheet-tab-step, 72px));
-    width: min(64px, var(--sheet-tab-step, 72px));
-  }
-  .sheet[data-sized="true"][data-dock="bottom"] .sheet-toggle {
-    left: calc(16px + var(--safe-left) + var(--sheet-tab-index, 0) * var(--sheet-tab-step, 72px));
-  }
-}
-.sheet[data-sized="true"] .sheet-toggle svg { max-height: 100%; }
-
-/* A phone's drawer keeps a small tab at the far right: up opens or lifts it, down closes it. */
-.sheet-expand { display: none; }
-@media (pointer: coarse) and (max-width: 720px), (pointer: coarse) and (max-height: 500px) {
-  .sheet[data-dock="bottom"] .sheet-expand {
-    display: block;
-    position: absolute;
-    top: -30px;
-    right: calc(10px + var(--safe-right));
-    width: 44px;
-    height: 30px;
-    padding: 0;
-    border: 3px solid var(--wood-edge);
-    border-bottom: 0;
-    border-radius: 8px 8px 0 0;
-    background: linear-gradient(var(--wood), var(--wood-dk));
-    color: var(--paper);
-    cursor: pointer;
-    pointer-events: auto;
-    touch-action: manipulation;
-    -webkit-tap-highlight-color: transparent;
-  }
-}
-.sheet-expand svg { display: block; width: 16px; height: 16px; margin: auto; }
-.sheet-expand[data-dir="down"] svg { transform: rotate(180deg); }
 .sheet.sheet-moving { transition: none; }
-
-/* Open: hidden at rest, fully out on panel or fixed tab-area hover.
-   Closed panels and touch devices keep the whole tab. */
-@media (hover: hover) and (pointer: fine) {
-  .sheet[data-open="true"] { --sheet-tab-slide: 100%; --sheet-tab-opacity: 0; }
-  .sheet[data-open="true"]:is(:hover, .virtual-hover) { --sheet-tab-slide: 0px; --sheet-tab-opacity: 1; }
-  .sheet-panels:hover,
-  .sheet-panels:has(.virtual-hover, :focus-visible) { --sheet-tab-slide: 0px; --sheet-tab-opacity: 1; }
-}
 
 @media (prefers-reduced-motion: reduce) {
   .sheet,
-  .sheet-body,
-  .sheet-tab-face { transition: none !important; }
+  .sheet-body { transition: none !important; }
 }
 
 .presets button:focus-visible,
@@ -1146,10 +903,9 @@ body[data-active-scene="block"] .view-hud {
 .panel[data-panel="chat"][data-view] > .panel-title > .chat-about { display: none; }
 /* Without the island's About button, the title itself keeps the room's chip and the bell at the right. */
 .panel[data-panel="chat"][data-view] > .panel-title h2 { margin-right: auto; }
-/* Ooga Chat (cloud-panel.js), the last tab, and Ooga Chat's own (the app takes these rules): one roster
+/* Ooga Chat (cloud-panel.js) and Ooga Chat's own (the app takes these rules): one roster
    of circles, as many to a row as fit at 76 px or more a column (six in a 600 px panel) (speakers, then listeners) scrolling in its slab, the emoji bar and the footer. A speaker's
    portrait carries a green ring for the island or a 2px purple ring for Ooga Chat. A name keeps to one line, cut short with its whole self in its title. */
-.sheet-toggle-cloud { height: 56px; }
 .cloud-status [hidden] { display: none; }
 .panel > .cloud-roster {
   display: grid; grid-template-columns: repeat(auto-fill, minmax(76px, 1fr)); align-content: start; gap: 10px 4px; margin: 0; padding: 14px 8px;
@@ -1238,8 +994,9 @@ body[data-active-scene="block"] .view-hud {
 .hq-claim time { font: 700 13px var(--mono); color: var(--accent-text); }
 .hq-claim section { min-height: 0; overflow: auto; padding: 10px 12px; }
 .hq-claim p { margin: 0; color: rgba(243, 239, 228, 0.88); font-size: 12px; line-height: 1.45; overflow-wrap: anywhere; }
-.hq-claim textarea {
-  box-sizing: border-box; margin-top: 8px; padding: 6px 8px; width: 100%; height: 66px; user-select: text;
+.hq-claim textarea { margin-top: 8px; width: 100%; height: 66px; }
+.hq-claim textarea, .hq-claim form input {
+  box-sizing: border-box; padding: 6px 8px; user-select: text;
   border: 1px solid var(--wood-edge); border-radius: var(--ui-r-in, 6px); background: var(--tablet); color: var(--paper); font: inherit;
 }
 .hq-claim nav { display: flex; flex-wrap: wrap; gap: 9px; padding-bottom: 3px; }
@@ -1400,7 +1157,7 @@ body[data-active-scene="block"] .view-hud {
     width: 100% !important; height: var(--chat-viewport, 100dvh) !important; max-height: none !important;
     border-radius: 0; transform: none !important; z-index: 1000 !important;
   }
-  .sheet[data-chat-full="true"] :is(.sheet-panels, .sheet-toggle, .sheet-expand, .sheet-drag, .sheet-edge, .sheet-corner) { display: none !important; }
+  .sheet[data-chat-full="true"] :is(.sheet-drag, .sheet-edge, .sheet-corner) { display: none !important; }
   .sheet[data-chat-full="true"] .sheet-body {
     border-width: 0; border-radius: 0; box-shadow: none;
     padding: var(--safe-top) var(--safe-right) var(--safe-bottom) var(--safe-left);
@@ -3097,7 +2854,7 @@ button.players-hand:focus-visible { outline: 2px solid var(--accent); outline-of
   pointer-events: auto;
 }
 
-/* A newer version's line at the foot of every side-panel tab (hud.js `offerUpdate`), as Ooga Chat's device line: in
+/* A newer version's line at the foot of every panel (hud.js `offerUpdate`), as Ooga Chat's device line: in
    the panel's flow under everything else in it, at its foot where the panel has room to spare, so it never covers a
    control, and its × at the line's end. */
 .reload-line { order: 1; flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; margin: auto 0 0; color: rgba(243, 239, 228, 0.78); font-size: 12px; }
@@ -3144,23 +2901,23 @@ button.players-hand:focus-visible { outline: 2px solid var(--accent); outline-of
   border-color: var(--danger);
 }
 
-/* The new layout's microphone: a button of the rail's beside the bell (hud.js `showMicButton`), grey before voice, its
+/* The microphone: a button of the rail's beside the bell (hud.js `showMicButton`), grey before voice, its
    capsule filled by the visitor's voice while open. On a phone or a touch screen it stands in the note's place, but for
    a held microphone's words and why voice failed. */
-body[data-ui="next"] :is(.mic-note, .pet-note) {
+:root body :is(.mic-note, .pet-note) {
   box-sizing: border-box; width: max-content; max-width: calc(100vw - 16px - 2 * max(var(--safe-left), var(--safe-right)));
   white-space: normal; overflow-wrap: anywhere;
 }
-body[data-ui="next"] .rail > #rail-mic[data-mic="off"] { color: #8b8f8d; }
-body[data-ui="next"] .rail > #rail-mic:disabled { cursor: default; opacity: 0.6; }
-body[data-ui="next"] .rail > #rail-mic[data-mic="live"] { color: #9ff0b8; border-color: rgba(34, 197, 94, 0.75); }
-body[data-ui="next"] .rail > #rail-mic[data-mic="muted"] { color: #ffb4a6; border-color: var(--danger); }
+:root body .rail > #rail-mic[data-mic="off"] { color: #8b8f8d; }
+:root body .rail > #rail-mic:disabled { cursor: default; opacity: 0.6; }
+:root body .rail > #rail-mic[data-mic="live"] { color: #9ff0b8; border-color: rgba(34, 197, 94, 0.75); }
+:root body .rail > #rail-mic[data-mic="muted"] { color: #ffb4a6; border-color: var(--danger); }
 #rail-mic .mic-level { transform: scaleY(var(--lv, 0)); transition: transform 0.12s linear; }
 #rail-mic:not([data-mic="live"]) .mic-level, #rail-mic:not([data-mic="muted"]) :is(.mic-gap, .mic-slash) { display: none; }
 @media (max-width: 720px), (pointer: coarse) {
   .pet-note span:first-child { display: none; }
   .pet-note { min-height: 44px; }
-  body[data-ui="next"] .mic-note:not([data-look="held"], [data-look="failed"]) { display: none; }
+  :root body .mic-note:not([data-look="held"], [data-look="failed"]) { display: none; }
 }
 
 /* HALLOWEEN: the ghost hunt (ghost-hud.js). The round line and the visitor's bar under the clock and the hint, the
@@ -6148,8 +5905,8 @@ body:has(#keep-now[data-row="below"]:not([hidden])) .keep-shipwars { top: max(76
   to { transform: scaleX(1); }
 }
 
-/* The new layout's menu holds the way out (game-menu.js), so the banner's own Leave is kept out of sight there. */
-body[data-ui="next"] .presets [data-action="leave"] {
+/* Menu uses the scene's Leave action (game-menu.js). */
+:root body .presets [data-action="leave"] {
   display: none;
 }
 
@@ -6204,30 +5961,15 @@ body[data-ui="next"] .presets [data-action="leave"] {
   font-variant-numeric: tabular-nums;
 }
 
-.freeroam-icon,
-.mode-face-icon {
-  width: 44px;
-  height: 44px;
-  flex: none;
-  filter: drop-shadow(0 2px 0 rgba(0, 0, 0, 0.45));
-}
-
 .mode-face-icon {
   position: absolute;
-  left: 5px;
-  top: 2px;
-}
-
-.mode-hud[data-gorilla="true"] .mode-face-icon {
+  inset: 0;
   width: 40px;
   height: 40px;
-  left: 7px;
-  top: calc(50% - 3px);
-  transform: translateY(-50%);
+  margin: auto;
+  object-fit: contain;
+  filter: drop-shadow(0 2px 0 rgba(0, 0, 0, 0.45));
 }
-
-.mode-hud[data-health="false"] .mode-face-icon { left: calc(50% - 22px); }
-.mode-hud[data-health="false"][data-gorilla="true"] .mode-face-icon { left: calc(50% - 20px); }
 
 .gorilla-hud {
   flex: none;
@@ -6245,73 +5987,8 @@ body[data-ui="next"] .presets [data-action="leave"] {
   filter: drop-shadow(0 2px 0 rgba(0, 0, 0, 0.45));
 }
 
-.mode-health {
-  display: block;
-  position: absolute;
-  left: 54px;
-  top: 8px;
-  width: 10px;
-  height: 32px;
-  overflow: hidden;
-  border-radius: 2px;
-  background: rgba(0, 0, 0, 0.45);
-  box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.6);
-}
-
-.mode-health::after {
-  content: "";
-  position: absolute;
-  top: 50%;
-  left: 0;
-  right: 0;
-  height: 1px;
-  background: rgba(0, 0, 0, 0.45);
-}
-
-.mode-health > span {
-  display: block;
-  width: 100%;
-  height: 100%;
-  background: var(--accent);
-  transform-origin: bottom;
-}
-
 .mode-hud[data-selected="false"] .mode-face-icon {
   display: none !important;
-}
-
-.mode-hud[data-selected="false"] .freeroam-icon {
-  position: absolute;
-  left: 50%;
-  top: 2px;
-  width: 44px;
-  height: 44px;
-  transform: translateX(-50%);
-}
-
-.detached-destination-name {
-  position: absolute;
-  top: calc(100% + 6px);
-  left: 50%;
-  min-width: 78px;
-  transform: translateX(-50%);
-  color: var(--accent-text);
-  font-size: 10px;
-  letter-spacing: 0.08em;
-  text-align: center;
-  text-transform: uppercase;
-  text-shadow: 0 1px 2px #000, 0 0 5px #000;
-  opacity: 0;
-  transition: opacity 0.4s ease-out;
-  pointer-events: none;
-  white-space: nowrap;
-}
-
-.detached-destination-name.show,
-#destination-hud:hover .detached-destination-name,
-#destination-hud:focus-visible .detached-destination-name {
-  opacity: 1;
-  transition-duration: 0s;
 }
 
 .jetpack-hud {
@@ -6830,7 +6507,7 @@ body.dsb-menu-open .rescue-equipment { visibility: hidden; pointer-events: none;
   display: none;
 }
 
-.joysticks, .bottom-hud, #block, #poker, .keep-cannon-leave, .rulers-tools {
+.joysticks, .bottom-hud, .studio-side, #block, #poker, .keep-cannon-leave, .rulers-tools {
   --stick-bottom: calc(max(48px, var(--stick-inset) - var(--home-chrome)) + var(--safe-bottom));
 }
 
@@ -9648,8 +9325,6 @@ body.orbit-dragging #tooltip {
 
 /* Every environment shares one banner; hud.js fits its visible controls from phone to desktop. */
 body[data-active-scene] {
-  --hub-title-font: clamp(13px, calc(8.62px + 1.2162vw), 22px);
-  --hub-meta-font: clamp(10.5px, calc(9.77px + 0.2027vw), 12px);
   --hub-banner-gutter: clamp(8px, 1.5vw, 16px);
 }
 
@@ -9657,31 +9332,6 @@ body[data-active-scene] .topbar {
   min-height: calc(52px + var(--safe-top));
   padding-left: calc(var(--hub-banner-gutter) + var(--safe-left));
   padding-right: calc(var(--hub-banner-gutter) + var(--safe-right));
-}
-
-/* Reserve the mainland's subtitle row even in environments without a subtitle. */
-body[data-active-scene] .brand {
-  display: grid;
-  grid-template-rows: auto calc(var(--hub-meta-font) * 1.4);
-  row-gap: 2px;
-  width: max-content;
-}
-body[data-active-scene] .brand h1 { font-size: var(--hub-title-font); white-space: nowrap; }
-body[data-active-scene] .brand p { margin: 0; font-size: var(--hub-meta-font); }
-
-body[data-active-scene] .world-clock,
-body[data-active-scene] .world-block {
-  right: calc(var(--hub-banner-gutter) + var(--safe-right));
-  left: auto;
-  margin: 0;
-}
-
-body[data-active-scene] .world-clock { font-size: var(--hub-title-font); }
-body[data-active-scene] .world-block {
-  top: calc(15px + var(--hub-title-font) + var(--safe-top));
-  width: max-content;
-  justify-content: flex-end;
-  font-size: var(--hub-meta-font);
 }
 
 body[data-active-scene] #equipment-hud {
@@ -9701,20 +9351,15 @@ body[data-active-scene] .weapon-equipment-row {
 body[data-active-scene] .weapon-equipment-row .magazine-hud { margin-right: 0; }
 body[data-active-scene] .weapon-hud { transition: background 0.15s ease, transform 0.15s ease; }
 
-/* The new layout: the buttons fill the rail's row up to the rail and wrap onto rows under it (hud.js `fitNext`). */
-body[data-ui="next"][data-active-scene] .weapon-equipment-row { width: var(--hub-equipment-wrap, max-content); flex-wrap: wrap; gap: var(--hub-equipment-gap, 8px); }
+/* the buttons fill the rail's row up to the rail and wrap onto rows under it (hud.js `fitControls`). */
+:root body[data-active-scene] .weapon-equipment-row { width: var(--hub-equipment-wrap, max-content); flex-wrap: wrap; gap: var(--hub-equipment-gap, 8px); }
 
-body[data-active-scene] .equipment-hud[data-banner="below"] .weapon-equipment-row {
-  width: var(--hub-equipment-width);
-  flex-wrap: wrap;
-}
-
-body[data-active-scene] .equipment-hud:is([data-banner="compact"], [data-banner="below"]) .weapon-hud[data-equipped="true"] { width: 78px; }
-body[data-active-scene] .equipment-hud:is([data-banner="compact"], [data-banner="below"]) .weapon-hud[data-equipped="true"] .weapon-readout {
+body[data-active-scene] .equipment-hud[data-banner="compact"] .weapon-hud[data-equipped="true"] { width: 78px; }
+body[data-active-scene] .equipment-hud[data-banner="compact"] .weapon-hud[data-equipped="true"] .weapon-readout {
   opacity: 0;
   visibility: hidden;
 }
-body[data-active-scene] .equipment-hud:is([data-banner="compact"], [data-banner="below"]) .weapon-hud[data-equipped="true"] .weapon-compact {
+body[data-active-scene] .equipment-hud[data-banner="compact"] .weapon-hud[data-equipped="true"] .weapon-compact {
   opacity: 1;
   visibility: visible;
   transition-delay: 0s;
@@ -9722,8 +9367,8 @@ body[data-active-scene] .equipment-hud:is([data-banner="compact"], [data-banner=
 
 body[data-active-scene] .sheet[data-dock="right"][data-sized="false"] { top: calc(72px + var(--safe-top)); }
 body[data-active-scene] :is(.mic-note, .pet-note) { top: var(--hub-equipment-bottom, calc(72px + var(--safe-top))); }
-/* The new layout: up in the rail's row where it fits, else under the controls (hud.js `placeMic`). */
-body[data-ui="next"][data-active-scene] :is(.mic-note, .pet-note) { left: var(--mic-x, 50%); top: var(--mic-top, var(--hub-equipment-bottom, calc(72px + var(--safe-top)))); }
+/* up in the rail's row where it fits, else under the controls (hud.js `placeMic`). */
+:root body[data-active-scene] :is(.mic-note, .pet-note) { left: var(--mic-x, 50%); top: var(--mic-top, var(--hub-equipment-bottom, calc(72px + var(--safe-top)))); }
 
 @media (max-width: 720px) {
   body[data-active-scene] #equipment-hud~.bottom-hud>#message-stack {
@@ -9738,31 +9383,6 @@ body[data-ui="next"][data-active-scene] :is(.mic-note, .pet-note) { left: var(--
     gap: 10px;
     padding-right: calc(12px + var(--safe-right));
     padding-left: calc(12px + var(--safe-left));
-  }
-
-  .brand p {
-    display: block;
-    font-size: 10.5px;
-  }
-
-  .brand h1 {
-    font-size: 13px;
-  }
-
-  .world-clock {
-    top: calc(10px + var(--safe-top));
-    right: calc(12px + var(--safe-right));
-    left: auto;
-    margin: 0;
-    font-size: 13px;
-  }
-
-  .world-block {
-    top: calc(27px + var(--safe-top));
-    right: calc(12px + var(--safe-right));
-    left: auto;
-    justify-content: flex-start;
-    font-size: 10.5px;
   }
 
   .presets {
@@ -10386,63 +10006,9 @@ body[data-active-scene="timechain"] .weapon-reticle > span {
 }
 
 /* DSB keeps controls in the existing page and its world in a separate scene. */
-.dsb-island-icon, .emberden-icon { display: none; }
-body[data-active-scene="dsb"] .dsb-island-icon,
-body[data-active-scene="poker"] .emberden-icon {
-  display: block;
-  width: 56px;
-  height: 44px;
-  filter: drop-shadow(0 2px 0 rgba(0, 0, 0, 0.45));
-}
-body[data-active-scene="poker"] #freeroam-icon { display: none; }
-body[data-active-scene="poker"] .emberden-icon {
-  position: absolute;
-  left: 50%;
-  top: 50%;
-  transform: translate(-50%, -50%);
-  overflow: visible;
-}
-body[data-active-scene="dsb"] :is(#freeroam-icon, #weapon-hud, #magazine-hud) { display: none !important; }
-body[data-active-scene] :is(.world-clock, .world-block) {
-  right: calc(var(--hub-banner-button-right, calc(var(--hub-banner-gutter) + var(--safe-right))) + var(--hub-banner-button-w, var(--hub-banner-button, 36px)) * 2 + var(--hub-banner-button-gap, 8px) + 12px + var(--hub-banner-account, 0px));
-}
-/* Sign in, or out again, left of the controls button and of its size: a mark alone, named by its label and tooltip.
-   hud.js publishes the room it takes (`--hub-banner-account`) for the clock to clear. */
-.account-top {
-  position: absolute;
-  top: var(--hub-banner-button-top, calc(10px + var(--safe-top)));
-  right: calc(var(--hub-banner-button-right, calc(var(--hub-banner-gutter) + var(--safe-right))) + (var(--hub-banner-button-w, var(--hub-banner-button, 36px)) + var(--hub-banner-button-gap, 8px)) * 2);
-  width: var(--hub-banner-button-w, var(--hub-banner-button, 36px));
-  height: var(--hub-banner-button, 36px);
-  touch-action: manipulation;
-}
-.account-top[hidden], body:not([data-active-scene]) .account-top, body[data-active-scene="studio"] .account-top { display: none; }
-.account-top svg { width: calc(var(--hub-banner-button, 36px) * 2 / 3); height: calc(var(--hub-banner-button, 36px) * 2 / 3); }
-.account-top[data-signed="true"] .account-in, .account-top[data-signed="false"] .account-out { display: none; }
-/* A phone's banner has room for it only on the island, where its title is the banner's shortest; under 375px the clock
-   would meet the title, so the account row in Contributing Oogas is the way in there. */
-@media (max-width: 640px) {
-  body:not([data-active-scene="hub"]) .account-top { display: none; }
-}
-@media (max-width: 374px) {
-  .account-top { display: none; }
-}
-/* The controls and sound buttons, sized and placed by hud.js (`--hub-banner-button`, `-top`, `-right`, `-gap`). */
-.environment-sound {
-  position: absolute;
-  top: var(--hub-banner-button-top, calc(10px + var(--safe-top)));
-  right: var(--hub-banner-button-right, calc(var(--hub-banner-gutter) + var(--safe-right)));
-  width: var(--hub-banner-button-w, var(--hub-banner-button, 36px));
-  height: var(--hub-banner-button, 36px);
-}
-.environment-sound svg { width: calc(var(--hub-banner-button, 36px) * 2 / 3); height: calc(var(--hub-banner-button, 36px) * 2 / 3); }
-.environment-sound svg path:not(:first-child) { fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; }
-.environment-sound .sound-muted, .environment-sound[data-muted="true"] .sound-waves { display: none; }
-.environment-sound[data-muted="true"] .sound-muted { display: block; }
-
-/* The speaker button's panel (sound-panel.js): a level for all game sounds, all players' voices and each sound here.
-   It hangs under the button, which places it (`--sound-mixer-top`, `-right`), over the side panels' tabs in a game
-   (sheet.js lifts them to 90); its slab scrolls when the rows outgrow the window. */
+body[data-active-scene="dsb"] :is(#weapon-hud, #magazine-hud) { display: none !important; }
+.account-top[hidden], body:not([data-active-scene]) .account-top { display: none; }
+/* Sound opens under Menu. Its rows scroll when they outgrow the viewport. */
 .sound-mixer {
   position: fixed;
   top: var(--sound-mixer-top, calc(58px + var(--safe-top)));
@@ -10514,27 +10080,13 @@ body[data-active-scene] :is(.world-clock, .world-block) {
   .sound-mixer-row { grid-template-columns: minmax(0, 1fr) 38px; gap: 0 10px; padding: 6px 0 2px; }
   .sound-mixer-row input[type="range"] { grid-row: 2; grid-column: 1 / -1; }
 }
-/* The banner's bell (notification-bell.js): left of the Sign in button where that shows, else of the controls button;
-   hud.js counts the buttons right of it (`--hub-banner-bell-slot`). Its count stands on its corner, so it may overhang. */
 .notification-bell {
-  position: absolute;
-  top: var(--hub-banner-button-top, calc(10px + var(--safe-top)));
-  right: calc(var(--hub-banner-button-right, calc(var(--hub-banner-gutter) + var(--safe-right))) + (var(--hub-banner-button-w, var(--hub-banner-button, 36px)) + var(--hub-banner-button-gap, 8px)) * var(--hub-banner-bell-slot, 3));
-  width: var(--hub-banner-button-w, var(--hub-banner-button, 36px));
-  height: var(--hub-banner-button, 36px);
   justify-content: center;
   touch-action: manipulation;
 }
 .mode-hud.notification-bell { overflow: visible; }
-/* A phone's banner has room for four buttons beside the title and clock only without the Sign out button, which
-   Contributing Oogas' account row still offers. */
-@media (max-width: 640px) {
-  .topbar:has(.notification-bell:not([hidden])) .account-top[data-signed="true"] { display: none; }
-  /* Signed out there is no room for both: Sign in stays, and the bell, which would only offer the same, steps aside. */
-  body:not([data-ui="next"]) .topbar:has(.account-top[data-signed="false"]:not([hidden])) .notification-bell { display: none; }
-}
-.notification-bell[hidden], body:not([data-active-scene]) .notification-bell, body[data-active-scene="studio"] .notification-bell { display: none; }
-.notification-bell svg { width: calc(var(--hub-banner-button, 36px) * 2 / 3); height: calc(var(--hub-banner-button, 36px) * 2 / 3); transform-origin: 50% 15%; }
+.notification-bell[hidden], body:not([data-active-scene]) .notification-bell { display: none; }
+.notification-bell svg { transform-origin: 50% 15%; }
 .notification-bell[data-unseen="true"] { color: var(--accent-text); }
 .notification-bell[data-ring="true"] svg { animation: notification-ring 0.9s ease-in-out 1; }
 @keyframes notification-ring {
@@ -10783,7 +10335,7 @@ body[data-active-scene] :is(.world-clock, .world-block) {
   min-height: 32px; margin: 0 0 8px; padding: 0 14px; border: 2px solid var(--wood-edge); border-radius: 6px;
   background: var(--accent); color: var(--accent-ink); font: inherit; font-size: 12px; font-weight: 700; cursor: pointer;
 }
-body[data-ui="next"] .notifications-signin-go {
+:root body .notifications-signin-go {
   border: 1px solid var(--ui-gold-bright); border-radius: var(--ui-r-btn); background: linear-gradient(120deg, var(--ui-gold-bright), var(--ui-gold));
   color: var(--ui-gold-ink); font: 700 13px var(--ui-font);
 }
@@ -10795,7 +10347,6 @@ body[data-ui="next"] .notifications-signin-go {
   .notification-link { min-height: 40px; }
   .notification-move-go { min-height: 40px; padding: 9px 14px; }
 }
-body[data-active-scene="dsb"] #destination-hud:disabled { opacity: 1; cursor: default; }
 .dsb-panel { position: absolute; z-index: 5; right: 20px; top: 104px; width: 300px; max-height: calc(100% - 230px); overflow: auto; padding: 18px; background: rgba(25, 15, 42, 0.92); border: 1px solid #8863a5; border-radius: 10px; box-shadow: 0 8px 35px #0005; }
 .dsb-panel h2 { margin: 4px 0 12px; color: #ffdf38; font-size: 25px; }
 .dsb-panel p { margin: 8px 0; }
@@ -13549,8 +13100,6 @@ body[data-raid-mirror] #overlay {
 :is(#poker .poker-now, #keep-now) .poker-mute { flex: 0 0 34px; display: grid; place-items: center; }
 .poker-mute[data-silent="true"] .poker-waves, .poker-mute:not([data-silent="true"]) .poker-silent { display: none; }
 :is(#poker .poker-now, #keep-now) input { width: 30%; min-width: 72px; height: 30px; margin: 0 6px 0 0; cursor: pointer; accent-color: var(--pk-bright); }
-body:not([data-ui="next"]):has(:is(#poker-now, #keep-now):not([hidden])) :is(.mic-note, .pet-note) { margin-top: 41px; }
-body:not([data-ui="next"]) .mic-note:not([hidden]) + .pet-note { translate: 0 38px; }
 @keyframes poker-now-in { from { opacity: 0; translate: 0 -6px; } }
 /* The lounge music dialog: a felt-lit head with the record playing (title in the era's face, the artist, its licence as a
    link), the music level beside a big mute, then the program as numbered rows whose playing row trades its number for
@@ -15050,7 +14599,7 @@ body:is([data-poker-seated="true"], [data-poker-table-view="true"], :has(#blackj
 .dsb-menu-engaged :is(.rulers-results,.ink-results,.big-results) { min-width: 0; }
 .dsb-menu-engaged :is(nav button,.rulers-themes button,.ink-filters button) { font-size: 14px; }
 .dsb-menu-engaged :is(.rulers-card p,.ink-card p,.big-results p) { font-size: 14px; }
-body.dsb-menu-open :is(.bottom-hud,.top-hud,#joy-move,#joy-look,#act,.weapon-hud,.dsb-context,.dsb-studio-tools,.rulers-tools,.ink-tools,.world-block,.world-clock) { visibility: hidden !important; pointer-events: none !important; }
+body.dsb-menu-open :is(.bottom-hud,.top-hud,#joy-move,#joy-look,#act,.weapon-hud,.dsb-context,.dsb-studio-tools,.rulers-tools,.ink-tools) { visibility: hidden !important; pointer-events: none !important; }
 .dsb-tv-routes { display: flex; flex-wrap: wrap; gap: 8px; padding: 10px 16px; }
 .dsb-tv-routes button { flex: 1; min-height: 44px; }
 #dsb-tv.dsb-menu-engaged .dsb-tv-glass { margin: 0 16px 16px; }
@@ -16079,25 +15628,28 @@ body[data-active-scene] .topbar > .presets {
 body[data-active-scene] .topbar > .presets button { flex: 0 0 auto; }
 /* The hangar's Sound opens its volume and vibration panel, so it stays. */
 .topbar .presets :is([data-action="mute"], [data-action$="-mute"]):not([data-action="hangar-mute"]) { display: none; }
-body[data-active-scene] #environment-sound { display: flex; align-items: center; justify-content: center; }
 
-/* The character studio (scene-studio.js): the banner holds the title, the game's own equipment buttons and the controls
-   button, and the studio's buttons run down the left side under it, one width, lit while switched on. The title reads
-   OBL. The sound button is left out, and the clock and block height are kept out of sight but in place, since hud.js
-   fits the banner's row up to the clock's edge. */
+/* The rail measures the studio picker with Menu. Keep the entire list of poses reachable under the equipment. */
 .studio-side {
   position: absolute;
   top: calc(var(--banner-controls-bottom, calc(68px + var(--safe-top))) + 6px);
   left: calc(12px + var(--safe-left));
+  max-height: calc(100dvh - var(--banner-controls-bottom, 68px) - 18px - var(--safe-bottom));
+  overflow-y: auto;
   flex-direction: column;
+  justify-content: flex-start;
   align-items: stretch;
   gap: 5px;
+}
+@media (pointer: coarse) {
+  .studio-side {
+    max-height: calc(100dvh - var(--banner-controls-bottom, 68px) - var(--stick-size) - var(--stick-bottom) - 12px);
+  }
 }
 @media (max-width: 600px) {
   body:has(.mic-note:not([hidden]):is([data-look="held"], [data-look="failed"])) .studio-side {
     margin-top: 86px;
     max-height: calc(100dvh - var(--banner-controls-bottom, 80px) - 250px);
-    overflow-y: auto;
   }
 }
 .studio-side button { flex: 0 0 auto; padding: 0 10px; }
@@ -16203,27 +15755,6 @@ body[data-active-scene] #environment-sound { display: flex; align-items: center;
 .studio-wardrobe .foot-primary:disabled,
 .equipment-update .foot-primary:disabled { background: linear-gradient(#e2a04a, var(--accent)); }
 .equipment-update [role="status"]:empty { display: none; }
-/* Its quick pick of every Ooga, in the banner where the controls button stands elsewhere, in the equipment buttons' look. */
-.studio-pick {
-  position: absolute;
-  top: var(--hub-banner-button-top, calc(10px + var(--safe-top)));
-  right: calc(var(--hub-banner-button-right, calc(var(--hub-banner-gutter) + var(--safe-right))) + var(--hub-banner-button-w, var(--hub-banner-button, 36px)) + var(--hub-banner-button-gap, 8px));
-  width: min(190px, 42vw);
-  height: var(--hub-banner-button, 36px);
-  padding: 0 8px;
-  background: var(--slab-dark);
-  border: 2px solid #221f1c;
-  border-radius: 9px 7px 10px 8px;
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.035), inset 0 -2px 0 rgba(0, 0, 0, 0.35), 0 2px 0 rgba(0, 0, 0, 0.4);
-  color: var(--paper);
-  font: inherit;
-  font-size: 12px;
-  cursor: pointer;
-}
-.studio-side [aria-pressed="true"] { border-color: var(--accent); color: var(--accent-text); }
-body[data-active-scene="studio"] #environment-sound { display: none; }
-body[data-active-scene="studio"] .controls-help-button { right: var(--hub-banner-button-right, calc(var(--hub-banner-gutter) + var(--safe-right))); }
-body[data-active-scene="studio"] :is(.world-clock, .world-block) { visibility: hidden; }
 /* Its This Ooga panel down the right side, under the banner and against the screen's right edge: what the file gives
    the Ooga and how much of the intake's limit it takes, in the game's wood. Its left edge is a grip that drags it
    wider or narrower (scene-studio.js sets its width), never over the studio's buttons on the left; its head stays
@@ -16333,10 +15864,6 @@ body[data-active-scene="studio"] :is(.world-clock, .world-block) { visibility: h
     border-radius: 8px 0 0 8px;
   }
 }
-
-body[data-active-scene="arcade"] #destination-hud:not([hidden]) { display: flex; }
-/* Below the title the land button sits at the screen's edge, so a long place name starts under it. */
-.equipment-hud[data-banner="below"] .detached-destination-name { left: 0; transform: none; text-align: left; }
 
 /* Keep a character control in every banner, including detached views and game scenes. */
 .mode-roster-icon { width: 34px; height: 44px; }
@@ -16604,7 +16131,6 @@ body[data-entering] :is(#mode-hud, #view-hud) { visibility: hidden; }
   .cloud-hopper-scores-title { font-size: 11px; }
 }
 
-body.cloud-hopper-active #destination-hud { display: none; }
 
 /* Block Frenzy's board: one short line of keys, the full list folded under "All controls" and scrolled within a
    bounded height, so the choices above stay in view. */
@@ -16626,37 +16152,9 @@ body.cloud-hopper-active #destination-hud { display: none; }
 }
 
 /* Controls reference: a quiet native modal, with real, independently lit keycaps. */
-body[data-active-scene] #controls-help-button { display: flex; align-items: center; justify-content: center; }
-.controls-help-button { position: absolute; top: var(--hub-banner-button-top, calc(10px + var(--safe-top))); right: calc(var(--hub-banner-button-right, calc(var(--hub-banner-gutter) + var(--safe-right))) + var(--hub-banner-button-w, var(--hub-banner-button, 36px)) + var(--hub-banner-button-gap, 8px)); width: var(--hub-banner-button-w, var(--hub-banner-button, 36px)); height: var(--hub-banner-button, 36px); }
-/* On a wide screen (hud.js `data-banner-labels`) the three top buttons stand as large as the equipment row's, a smaller
-   icon over its name in small capitals; elsewhere the name stays in the tooltip alone. */
-.banner-label { display: none; }
-.topbar[data-banner-labels="true"] :is(.account-top, .notification-bell, .controls-help-button, .environment-sound) { flex-direction: column; gap: 3px; }
-.topbar[data-banner-labels="true"] :is(.account-top, .notification-bell, .controls-help-button, .environment-sound) svg {
-  width: calc(var(--hub-banner-button, 36px) * 0.46);
-  height: calc(var(--hub-banner-button, 36px) * 0.46);
-}
-/* The Sign in button's name follows its state (hud.js sets `data-signed`). */
-.account-top .banner-label::before { content: "Sign in"; }
-.account-top[data-signed="true"] .banner-label::before { content: "Sign out"; }
-.topbar[data-banner-labels="true"] .banner-label {
-  display: block;
-  font-size: 9px;
-  line-height: 1;
-  font-weight: 700;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-  white-space: nowrap;
-  color: var(--paper);
-  text-shadow: 0 1px 0 rgba(0, 0, 0, 0.85), 0 0 4px rgba(0, 0, 0, 0.6);
-  pointer-events: none;
-}
-.controls-help-button svg { width: calc(var(--hub-banner-button, 36px) * 2 / 3); height: calc(var(--hub-banner-button, 36px) * 2 / 3); }
 /* A first visit to the island: a ring grows off the controls button three times, then stops (destination-map.js). */
-.controls-help-button[data-hint="pulse"],
-body[data-ui="next"] #rail-menu[data-hint="pulse"] { color: var(--accent-text); }
-.controls-help-button[data-hint="pulse"]::after,
-body[data-ui="next"] #rail-menu[data-hint="pulse"]::after {
+:root body #rail-menu[data-hint="pulse"] { color: var(--accent-text); }
+:root body #rail-menu[data-hint="pulse"]::after {
   content: "";
   position: absolute;
   inset: -2px;
@@ -16666,7 +16164,7 @@ body[data-ui="next"] #rail-menu[data-hint="pulse"]::after {
   animation: controls-hint-pulse 1.4s ease-out 0.6s 3 both;
   pointer-events: none;
 }
-body[data-ui="next"] #rail-menu[data-hint="pulse"]::after { border-radius: var(--ui-r); }
+:root body #rail-menu[data-hint="pulse"]::after { border-radius: var(--ui-r); }
 @keyframes controls-hint-pulse {
   0% { opacity: 1; box-shadow: 0 0 0 0 rgba(216, 137, 43, 0.65); }
   70% { opacity: 1; box-shadow: 0 0 0 12px rgba(216, 137, 43, 0); }
@@ -16674,8 +16172,7 @@ body[data-ui="next"] #rail-menu[data-hint="pulse"]::after { border-radius: var(-
 }
 /* Reduced motion: no ring, a steady amber outline for the same few seconds. */
 @media (prefers-reduced-motion: reduce) {
-  .controls-help-button[data-hint="pulse"]::after,
-  body[data-ui="next"] #rail-menu[data-hint="pulse"]::after { animation: none; opacity: 1; box-shadow: 0 0 0 3px rgba(216, 137, 43, 0.55); }
+  :root body #rail-menu[data-hint="pulse"]::after { animation: none; opacity: 1; box-shadow: 0 0 0 3px rgba(216, 137, 43, 0.55); }
 }
 /* Both references keep their title and actions in reach as the bindings scroll. */
 .controls-help, .pad-settings {
@@ -16875,12 +16372,6 @@ body[data-ui="next"] #rail-menu[data-hint="pulse"]::after { border-radius: var(-
   body.arcade-game[data-cabinet-phase="playing"] .topbar > .presets button { min-height: 40px; }
   body[data-cabinet-phase="playing"] #drop-board { top: calc(104px + var(--safe-top)); bottom: calc(16px + var(--safe-bottom)); max-height: none; transform: translateX(-50%); }
   body[data-cabinet-phase="playing"] .mine-strip { top: calc(104px + var(--safe-top)); }
-}
-
-.arcade-banner-name { text-decoration: none; }
-@media (max-width: 720px) {
-  .arcade-banner-name > span { display: none; }
-  .arcade-banner-name::after { content: "OA"; }
 }
 
 /* Menus fill the measured glass; its real control silhouettes stay in the foreground. */
@@ -17567,7 +17058,7 @@ body.dsb-active #destination-return:not([hidden]) ~ #destination-waypoint {
 }
 
 /* Duels (duel.js): the target, a challenge heard and the duel's bars, in one column in the middle of the screen's
-   top, under the visible actions (hud.js `placeMic`; the classic layout's place is here). */
+   top, under the visible actions (hud.js `placeMic`). */
 .duel-stack {
   position: absolute;
   left: var(--mic-x, 50%);
@@ -17582,7 +17073,6 @@ body.dsb-active #destination-return:not([hidden]) ~ #destination-waypoint {
   max-width: calc(100vw - 32px);
   pointer-events: none;
 }
-body:not([data-ui="next"]) .mic-note:not([hidden]) ~ .duel-stack { margin-top: 38px; }
 /* The walking directions stand clear under them. */
 body:has(.duel-stack > :not([hidden])) #destination-waypoint:not(.expedition) { top: calc(270px + var(--safe-top)); }
 .duel-target, .duel-invite, .duel-hud {
@@ -18460,8 +17950,8 @@ dialog.poker-chips > p:empty { display:none; }
    so a panel or window dragged over it covers it. A tap opens its full-screen map. */
 .minimap {
   position: fixed;
-  left: calc(16px + var(--safe-left, 0px));
-  bottom: calc(16px + var(--safe-bottom, 0px));
+  left: calc(var(--safe-left) + var(--ui-gap));
+  bottom: calc(var(--safe-bottom) + var(--ui-gap));
   z-index: 0;
   width: 200px;
   pointer-events: none;
@@ -18476,15 +17966,14 @@ dialog.poker-chips > p:empty { display:none; }
   width: 200px;
   height: 200px;
   border-radius: 50%;
-  box-shadow: 0 4px 0 rgba(0, 0, 0, 0.35), 0 10px 26px rgba(0, 0, 0, 0.45), 0 0 22px rgba(120, 230, 226, 0.18);
+  background: var(--ui-glass);
+  box-shadow: 0 0 0 1px var(--ui-edge), 0 6px 18px #0006;
   cursor: zoom-in;
   pointer-events: auto;
   transition: box-shadow 0.2s ease;
 }
 
-.minimap-canvas:hover {
-  box-shadow: 0 4px 0 rgba(0, 0, 0, 0.35), 0 10px 26px rgba(0, 0, 0, 0.45), 0 0 30px rgba(255, 216, 74, 0.45);
-}
+.minimap-canvas:hover { box-shadow: 0 0 0 1px var(--ui-highlight, var(--ui-gold-bright)), 0 6px 18px #0006; }
 
 .minimap-zoom {
   position: absolute;
@@ -18559,31 +18048,12 @@ dialog.poker-chips > p:empty { display:none; }
   /* Touch opens the full map directly from the radar. Leave Jump and Attack their own space below it. */
   #minimap :is(.minimap-zoom, .minimap-caption) { display: none; }
   .minimap {
-    --map-top: max(calc(120px + var(--safe-top)), var(--middle-bottom, 0px));
-    --map-size: clamp(0px, var(--map-limit, 100dvh) - var(--map-top) - var(--ui-gap, 6px), 132px);
-    top: var(--map-top);
-    bottom: auto;
-    left: auto;
-    right: calc(22px + var(--safe-right));
+    --map-top: max(var(--banner-controls-bottom, calc(64px + var(--safe-top))), var(--middle-bottom, 0px));
+    --map-size: clamp(0px, var(--map-limit, 100dvh) - var(--map-top) - var(--ui-gap), 132px);
+    inset: var(--map-top) calc(var(--safe-right) + var(--ui-gap)) auto auto;
     width: var(--map-size);
   }
   .minimap-canvas { width: var(--map-size); height: var(--map-size); }
-}
-
-@media (pointer: coarse) and (orientation: portrait) {
-  .minimap {
-    --map-top: max(calc(96px + var(--safe-top)), var(--middle-bottom, 0px));
-    left: calc(12px + var(--safe-left));
-    right: auto;
-  }
-}
-
-/* The classic title takes the top of a short phone. Beside a lifted Jump there is still room for the radar. */
-@media (pointer: coarse) and (orientation: landscape) and (max-height: 500px) {
-  body[data-ui="classic"]:has(.sheet[data-dock="bottom"][data-sticks="true"][data-open="true"]:not([hidden])) .minimap {
-    right: calc(var(--safe-right) + var(--stick-size) + 40px);
-    --map-size: 64px;
-  }
 }
 
 /* The full-screen map: the world goes on running under it. */
@@ -18787,25 +18257,19 @@ dialog.poker-chips > p:empty { display:none; }
 }
 
 /* The radar, full map and walking guide share the rail’s glass, button states and spacing. */
-body[data-ui="next"] :is(.minimap, .minimap-full),
-body[data-ui="next"] #destination-waypoint-stop {
+:root body :is(.minimap, .minimap-full),
+:root body #destination-waypoint-stop {
   color: var(--ui-text);
   font: 500 13px/1.4 var(--ui-font);
 }
-body[data-ui="next"] .minimap {
-  left: calc(var(--safe-left) + var(--ui-gap));
-  bottom: calc(var(--safe-bottom) + var(--ui-gap));
-}
-body[data-ui="next"] .minimap-canvas { background: var(--ui-glass); box-shadow: 0 0 0 1px var(--ui-edge), 0 6px 18px #0006; }
-body[data-ui="next"] .minimap-canvas:hover { box-shadow: 0 0 0 1px var(--ui-highlight, var(--ui-gold-bright)), 0 6px 18px #0006; }
-body[data-ui="next"] :is(.minimap-zoom, .minimap-caption, .minimap-card, .waypoint-tag, .waypoint-hint) {
+:root body :is(.minimap-zoom, .minimap-caption, .minimap-card, .waypoint-tag, .waypoint-hint) {
   background: var(--ui-glass);
   border: 1px solid var(--ui-edge);
   border-radius: var(--ui-r);
   box-shadow: 0 6px 18px #0006;
 }
-body[data-ui="next"] .minimap-zoom { right: -36px; gap: var(--ui-gap); padding: 4px; }
-body[data-ui="next"] .minimap-caption {
+:root body .minimap-zoom { right: -36px; gap: var(--ui-gap); padding: 4px; }
+:root body .minimap-caption {
   width: fit-content;
   padding: 4px 10px;
   color: var(--ui-text);
@@ -18814,24 +18278,24 @@ body[data-ui="next"] .minimap-caption {
   letter-spacing: normal;
   text-shadow: none;
 }
-body[data-ui="next"] .minimap-caption {
+:root body .minimap-caption {
   margin: var(--ui-gap) auto 0;
   max-width: 100%;
   display: flex;
   font-variant-numeric: tabular-nums;
 }
-body[data-ui="next"] #minimap-title { min-width: 0; white-space: normal; overflow-wrap: anywhere; }
-body[data-ui="next"] #minimap-scale { flex: none; }
-body[data-ui="next"] .minimap-full-bar {
+:root body #minimap-title { min-width: 0; white-space: normal; overflow-wrap: anywhere; }
+:root body #minimap-scale { flex: none; }
+:root body .minimap-full-bar {
   background: var(--ui-glass);
   border-bottom: 1px solid var(--ui-edge);
   box-shadow: none;
 }
-body[data-ui="next"] .minimap-full-bar h2 { font-size: 15px; letter-spacing: normal; text-shadow: none; }
-body[data-ui="next"] .minimap-card { padding: 12px; bottom: calc(54px + var(--safe-bottom)); }
-body[data-ui="next"] .minimap-card .slab { background: none; border: 0; }
-body[data-ui="next"] .minimap-card p { color: var(--ui-muted); opacity: 1; }
-body[data-ui="next"] :is(.minimap-zoom, .minimap-full-tools, .minimap-card .actions, .controls-help-buttons) button {
+:root body .minimap-full-bar h2 { font-size: 15px; letter-spacing: normal; text-shadow: none; }
+:root body .minimap-card { padding: 12px; bottom: calc(54px + var(--safe-bottom)); }
+:root body .minimap-card .slab { background: none; border: 0; }
+:root body .minimap-card p { color: var(--ui-muted); opacity: 1; }
+:root body :is(.minimap-zoom, .minimap-full-tools, .minimap-card .actions, .controls-help-buttons) button {
   min-height: 32px;
   padding: 0 10px;
   border: 1px solid var(--ui-face-edge);
@@ -18842,36 +18306,30 @@ body[data-ui="next"] :is(.minimap-zoom, .minimap-full-tools, .minimap-card .acti
   letter-spacing: normal;
   box-shadow: none;
 }
-body[data-ui="next"] :is(.minimap-zoom, .minimap-full-tools) button { min-width: 32px; }
-body[data-ui="next"] :is(.minimap-zoom button, #minimap-full-in, #minimap-full-out) { padding: 0; font-size: 18px; }
-body[data-ui="next"] :is(.minimap, .minimap-full, .controls-help-buttons) button:enabled:hover { background: var(--ui-face-hover); }
-body[data-ui="next"] :is(.minimap, .minimap-full, .controls-help-buttons) button:focus-visible { outline: 2px solid var(--ui-gold-bright); outline-offset: 2px; }
-body[data-ui="next"] :is(.minimap-full-tools, .controls-help-buttons) button[aria-pressed="true"] {
+:root body :is(.minimap-zoom, .minimap-full-tools) button { min-width: 32px; }
+:root body :is(.minimap-zoom button, #minimap-full-in, #minimap-full-out) { padding: 0; font-size: 18px; }
+:root body :is(.minimap, .minimap-full, .controls-help-buttons) button:enabled:hover { background: var(--ui-face-hover); }
+:root body :is(.minimap, .minimap-full, .controls-help-buttons) button:focus-visible { outline: 2px solid var(--ui-gold-bright); outline-offset: 2px; }
+:root body :is(.minimap-full-tools, .controls-help-buttons) button[aria-pressed="true"] {
   background: var(--ui-on-face);
   border-color: var(--ui-on);
   color: var(--ui-on-text);
   box-shadow: var(--ui-on-ring);
 }
-body[data-ui="next"] .minimap-card .actions :is(.minimap-card-go, .minimap-card-go[hidden] + button) {
+:root body .minimap-card .actions :is(.minimap-card-go, .minimap-card-go[hidden] + button) {
   background: linear-gradient(120deg, var(--ui-gold-bright), var(--ui-gold));
   border-color: var(--ui-gold-bright);
   color: var(--ui-gold-ink);
   box-shadow: none;
 }
-body[data-ui="next"] .minimap-card .actions button:enabled:hover { border-color: var(--ui-highlight, var(--ui-gold-bright)); }
+:root body .minimap-card .actions button:enabled:hover { border-color: var(--ui-highlight, var(--ui-gold-bright)); }
 @media (pointer: coarse) {
-  body[data-ui="next"] .minimap {
-    --map-top: max(var(--banner-controls-bottom, calc(64px + var(--safe-top))), var(--middle-bottom, 0px));
-    right: calc(var(--safe-right) + var(--ui-gap));
-    left: auto;
-    bottom: auto;
-  }
-  body[data-ui="next"] :is(.minimap-full-tools, .minimap-card .actions, .controls-help-buttons) button {
+  :root body :is(.minimap-full-tools, .minimap-card .actions, .controls-help-buttons) button {
     min-width: 44px;
     min-height: 44px;
     padding-inline: 4px;
   }
-  body[data-ui="next"] .minimap-card { bottom: calc(36px + var(--safe-bottom)); }
+  :root body .minimap-card { bottom: calc(36px + var(--safe-bottom)); }
 }
 
 /* Clear the corner for a smaller, inert radar while a narrow Controls dialog is up. */
@@ -19010,17 +18468,13 @@ body[data-ui="next"] .minimap-card .actions button:enabled:hover { border-color:
   .minimap-switch-row { min-height: 44px; }
   .minimap-switch-row small { display: none; }
   /* A phone's fingers: every control in the sheet is at least 44 px tall. */
-  .minimap-panel :is(.minimap-list button, .minimap-card .actions button, .minimap-layers button, .minimap-tabs button) { min-height: 44px; }
+  :root body .minimap-panel :is(.minimap-list button, .minimap-card .actions button, .minimap-layers button, .minimap-tabs button) { min-height: 44px; }
 }
 
-/* The new layout (game-menu.js, docs/hud-layout.md), on every page but one opened with ui=classic. Its look is the Ember Den's (the poker tab's
-   den pages): dark glass with a hairline edge, system lettering, quiet translucent buttons, green for what is on and
-   gold for the one thing to press. The wood and stone the classic look is made of turn to that glass through their own
-   tokens (native.css, shared with Ooga Chat), so every panel follows without a rule of its own; the rules below only take off what glass has no use for
-   (carved lettering, nail heads, drop shadows) and place the rail, the menu, the drawer and the equipment row. */
+/* Shared HUD (game-menu.js, docs/hud-layout.md). The island and Ooga Chat share the tokens in native.css. */
 
 /* Mainland windows and prompts share the rail's glass. The floating boards and sheets own their resize edges. */
-body[data-ui="next"][data-active-scene="hub"] :is(
+:root body[data-active-scene="hub"] :is(
   .controls-help, .pad-settings, #recipe, #donation-popup, .microphone-dialog,
   .board-modal:not(.board-floating), #arrival-route, #block-occasion:not([data-tier="3"]),
   .equipment-update, .greeter-menu, .still-there, .duel-target, .duel-invite, .duel-hud, .destination-map-receipt, #destination-return
@@ -19028,276 +18482,269 @@ body[data-ui="next"][data-active-scene="hub"] :is(
   background: var(--ui-glass); border: 1px solid var(--ui-edge); border-radius: var(--ui-r);
   box-shadow: 0 6px 18px #0006; color: var(--ui-text); font-family: var(--ui-font);
 }
-body[data-ui="next"][data-active-scene="hub"] :is(#recipe, #donation-popup) .help {
+:root body[data-active-scene="hub"] :is(#recipe, #donation-popup) .help {
   padding: 0; border: 0; background: none; text-shadow: none; font: 500 13px/1.45 var(--ui-font);
 }
-body[data-ui="next"][data-active-scene="hub"] #recipe-text {
+:root body[data-active-scene="hub"] #recipe-text {
   background: var(--ui-face); border: 1px solid var(--ui-edge); border-radius: var(--ui-r-in);
   color: var(--ui-text); font: 400 14px/1.5 var(--ui-font);
 }
-body[data-ui="next"][data-active-scene="hub"] .microphone-dialog :is(label, [role="status"]) { font-size: 13px; }
-body[data-ui="next"][data-active-scene="hub"] .microphone-dialog select {
+:root body[data-active-scene="hub"] .microphone-dialog :is(label, [role="status"]) { font-size: 13px; }
+:root body[data-active-scene="hub"] .microphone-dialog select {
   border: 1px solid var(--ui-face-edge); border-radius: var(--ui-r-in); min-height: 44px;
 }
-body[data-ui="next"][data-active-scene="hub"] #recipe a { color: var(--ui-on-text); }
-body[data-ui="next"][data-active-scene="hub"] #arrival-route p { font: 650 18px/1.3 var(--ui-font); }
-body[data-ui="next"][data-active-scene="hub"] :is(.equipment-update, .greeter-menu, .still-there, .duel-invite) {
+:root body[data-active-scene="hub"] #recipe a { color: var(--ui-on-text); }
+:root body[data-active-scene="hub"] #arrival-route p { font: 650 18px/1.3 var(--ui-font); }
+:root body[data-active-scene="hub"] :is(.equipment-update, .greeter-menu, .still-there, .duel-invite) {
   padding: 12px; gap: 8px; font-size: 13px; line-height: 1.4; text-shadow: none;
 }
-body[data-ui="next"][data-active-scene="hub"] :is(.greeter-menu-title, .greeter-menu-help) {
+:root body[data-active-scene="hub"] :is(.greeter-menu-title, .greeter-menu-help) {
   text-transform: none; letter-spacing: normal; font-size: 13px;
 }
-body[data-ui="next"][data-active-scene="hub"] .greeter-menu-title { font-weight: 650; }
-body[data-ui="next"][data-active-scene="hub"] .still-there h2 { font: 650 14px/1.3 var(--ui-font); letter-spacing: normal; text-shadow: none; }
-body[data-ui="next"][data-active-scene="hub"] .still-there .slab { padding: 0; background: none; border: 0; box-shadow: none; text-shadow: none; }
-body[data-ui="next"][data-active-scene="hub"] .still-there p { font-size: 13px; }
-body[data-ui="next"][data-active-scene="hub"] .still-there-time { font-family: var(--ui-font); font-variant-numeric: tabular-nums; }
-body[data-ui="next"][data-active-scene="hub"] .greeter-ask input {
+:root body[data-active-scene="hub"] .greeter-menu-title { font-weight: 650; }
+:root body[data-active-scene="hub"] .still-there h2 { font: 650 14px/1.3 var(--ui-font); letter-spacing: normal; text-shadow: none; }
+:root body[data-active-scene="hub"] .still-there .slab { padding: 0; background: none; border: 0; box-shadow: none; text-shadow: none; }
+:root body[data-active-scene="hub"] .still-there p { font-size: 13px; }
+:root body[data-active-scene="hub"] .still-there-time { font-family: var(--ui-font); font-variant-numeric: tabular-nums; }
+:root body[data-active-scene="hub"] .greeter-ask input {
   background: var(--ui-face); border: 1px solid var(--ui-face-edge); border-radius: var(--ui-r-in);
   font-family: var(--ui-font); color: var(--ui-text);
 }
 
 /* Mainland actions and focus use orange. Lagoon teal marks a selection, leaving green for live and success states. */
-body[data-ui="next"][data-active-scene="hub"] {
+:root body[data-active-scene="hub"] {
   --ui-highlight: var(--accent);
   --ui-on: #5cbab6; --ui-on-text: #c5f1ee; --ui-on-face: #287c7a33; --ui-on-ring: inset 0 0 0 1px #5cbab655;
   --ui-on-track: #3c7976; --ui-on-solid: #132526;
 }
-body[data-ui="next"][data-active-scene="hub"] .minimap-tabs button[aria-selected="true"] { border-bottom-color: var(--ui-on); }
-body[data-ui="next"][data-active-scene="hub"] .minimap-icons label:has(:checked) {
+:root body[data-active-scene="hub"] .minimap-tabs button[aria-selected="true"] { border-bottom-color: var(--ui-on); }
+:root body[data-active-scene="hub"] .minimap-icons label:has(:checked) {
   color: var(--ui-on-text); border-color: var(--ui-on); background: var(--ui-on-face);
 }
-body[data-ui="next"][data-active-scene="hub"] .minimap-icons label:hover { border-color: var(--ui-highlight); }
-body[data-ui="next"][data-active-scene="hub"] :is(.minimap-icons, .sheet, .pad-settings, .profile-dialog)
+:root body[data-active-scene="hub"] .minimap-icons label:hover { border-color: var(--ui-highlight); }
+:root body[data-active-scene="hub"] :is(.minimap-icons, .sheet, .pad-settings, .profile-dialog)
   :is(input[type="checkbox"], input[type="radio"], input[type="range"]) { accent-color: var(--ui-on); }
-body[data-ui="next"][data-active-scene="hub"] #minimap-switch[aria-checked="true"] {
+:root body[data-active-scene="hub"] #minimap-switch[aria-checked="true"] {
   background: var(--ui-on-track); border-color: var(--ui-on);
 }
-body[data-ui="next"][data-active-scene="hub"] .minimap-panel .minimap-card .actions a { color: var(--ui-on-text); }
-body[data-ui="next"][data-active-scene="hub"] :is(
+:root body[data-active-scene="hub"] .minimap-panel .minimap-card .actions a { color: var(--ui-on-text); }
+:root body[data-active-scene="hub"] :is(
   .sheet, .game-menu, .notifications, .notification-pop, .sound-mixer, .microphone-dialog, .destination-map,
   .minimap, .minimap-full, .controls-help-buttons, .board-floating
 ) :focus-visible,
-body[data-ui="next"][data-active-scene="hub"] :is(#minimap-switch:focus-visible, #destination-waypoint-stop:focus-visible,
+:root body[data-active-scene="hub"] :is(#minimap-switch:focus-visible, #destination-waypoint-stop:focus-visible,
   .minimap-icons label:focus-within, .pad-focus) { outline-color: var(--ui-highlight); }
-body[data-ui="next"][data-active-scene="hub"] :is(.sheet, .board-floating) :is(.sheet-edge, .sheet-corner) {
+:root body[data-active-scene="hub"] :is(.sheet, .board-floating) :is(.sheet-edge, .sheet-corner) {
   --ui-on: var(--ui-highlight);
 }
-body[data-ui="next"][data-active-scene="hub"] .board-floating button:not(.sheet-edge, .sheet-corner):focus-visible {
+:root body[data-active-scene="hub"] .board-floating button:not(.sheet-edge, .sheet-corner):focus-visible {
   outline: 2px solid var(--ui-highlight); outline-offset: -2px;
 }
 
-body[data-ui="next"][data-active-scene="hub"] .hq-claim p { color: var(--ui-text); font-size: 14px; }
-body[data-ui="next"] :is(.menu-button, .menu-panel nav button):enabled:hover { border-color: var(--ui-highlight, var(--accent)); }
+:root body[data-active-scene="hub"] .hq-claim p { color: var(--ui-text); font-size: 14px; }
+:root body :is(.menu-button, .menu-panel nav button):enabled:hover { border-color: var(--ui-highlight, var(--accent)); }
 /* One primary action per prompt. Selected tabs and tools match enabled menu settings. */
-body[data-ui="next"][data-active-scene="hub"] :is(
+:root body[data-active-scene="hub"] :is(
   .greeter-choice, .greeter-stop, .greeter-chip, .still-there button, .equipment-update button, .duel-button, .recipe-actions button,
   .microphone-dialog .foot-button, .controls-modes button,
   .pad-settings button:not(.modal-close), .pad-prompt button
 ),
-body[data-ui="next"] :is(.menu-button, .menu-panel nav button) {
+:root body :is(.menu-button, .menu-panel nav button) {
   border: 1px solid var(--ui-face-edge); border-radius: var(--ui-r-btn); background: var(--ui-face);
   color: var(--ui-text); font: 600 13px/1.2 var(--ui-font); text-transform: none; letter-spacing: normal;
   box-shadow: none; text-shadow: none; cursor: pointer;
 }
-body[data-ui="next"][data-active-scene="hub"] :is(#arrival-route button, #stage #arrival-skip) {
+:root body[data-active-scene="hub"] :is(#arrival-route button, #stage #arrival-skip) {
   color: var(--ui-text); background: var(--ui-face); border-color: var(--ui-face-edge); border-radius: var(--ui-r-btn);
 }
-body[data-ui="next"][data-active-scene="hub"] .greeter-chip { border-radius: var(--ui-r-pill); font-size: 12px; }
-body[data-ui="next"][data-active-scene="hub"] :is(.greeter-menu, .still-there, .equipment-update, .duel-invite, #arrival-route,
+:root body[data-active-scene="hub"] .greeter-chip { border-radius: var(--ui-r-pill); font-size: 12px; }
+:root body[data-active-scene="hub"] :is(.greeter-menu, .still-there, .equipment-update, .duel-invite, #arrival-route,
   #recipe, .controls-help, .pad-settings) button:enabled:not(.modal-close):hover {
   border-color: var(--ui-highlight);
 }
-body[data-ui="next"][data-active-scene="hub"] :is(.greeter-menu, .still-there, .equipment-update, .duel-stack, #arrival-route,
+:root body[data-active-scene="hub"] :is(.greeter-menu, .still-there, .equipment-update, .duel-stack, #arrival-route,
   .chalk-modal, #recipe, .controls-help, .pad-settings) :focus-visible {
   outline: 2px solid var(--ui-highlight); outline-offset: 1px;
 }
-body[data-ui="next"][data-active-scene="hub"] :is(.controls-help, .pad-settings, .minimap-layers, .banana-units, .destination-map-tools)
+:root body[data-active-scene="hub"] :is(.controls-help, .pad-settings, .minimap-layers, .banana-units, .destination-map-tools)
   button:is([aria-pressed="true"], [aria-selected="true"]),
-body[data-ui="next"] :is(.menu-panel button, .menu-button):is([aria-pressed="true"], [aria-selected="true"]),
-body[data-ui="next"][data-active-scene="hub"] :is(.pm-switch-button, .reaction-hand)[aria-pressed="true"],
-body[data-ui="next"][data-active-scene="hub"] #chat-panel .chat-tool[aria-pressed="true"],
-body[data-ui="next"][data-active-scene="hub"] :is(.commons-emoji[aria-expanded="true"], .reaction-colour[aria-checked="true"]),
-body[data-ui="next"][data-active-scene="hub"] .controls-keys kbd[data-pressed="true"] {
+:root body :is(.menu-panel button, .menu-button):is([aria-pressed="true"], [aria-selected="true"]),
+:root body[data-active-scene="hub"] :is(.pm-switch-button, .reaction-hand)[aria-pressed="true"],
+:root body[data-active-scene="hub"] #chat-panel .chat-tool[aria-pressed="true"],
+:root body[data-active-scene="hub"] :is(.commons-emoji[aria-expanded="true"], .reaction-colour[aria-checked="true"]),
+:root body[data-active-scene="hub"] .controls-keys kbd[data-pressed="true"] {
   color: var(--ui-on-text); background: var(--ui-on-face); border-color: var(--ui-on); box-shadow: var(--ui-on-ring);
 }
-body[data-ui="next"][data-active-scene="hub"] .controls-keys kbd:not([data-pressed="true"]) {
+:root body[data-active-scene="hub"] .controls-keys kbd:not([data-pressed="true"]) {
   border-color: var(--ui-face-edge); border-bottom-width: 2px; background: var(--ui-face); color: var(--ui-text);
 }
-body[data-ui="next"][data-active-scene="hub"] .commons-emoji[aria-expanded="true"] .poker-emote-line { color: var(--ui-on); }
-body[data-ui="next"][data-active-scene="hub"] .pad-row:is(.lit, .capture),
-body[data-ui="next"][data-active-scene="hub"] .minimap-list button[aria-pressed="true"],
-body[data-ui="next"][data-active-scene="hub"] #destination-map-list button[aria-pressed="true"] {
+:root body[data-active-scene="hub"] .commons-emoji[aria-expanded="true"] .poker-emote-line { color: var(--ui-on); }
+:root body[data-active-scene="hub"] .pad-row:is(.lit, .capture),
+:root body[data-active-scene="hub"] .minimap-list button[aria-pressed="true"],
+:root body[data-active-scene="hub"] #destination-map-list button[aria-pressed="true"] {
   background: var(--ui-on-face); border-color: var(--ui-on); box-shadow: inset 3px 0 var(--ui-on);
 }
-body[data-ui="next"][data-active-scene="hub"] .destination-atlas-marker[aria-pressed="true"],
-body[data-ui="next"][data-active-scene="hub"] .destination-atlas-marker[aria-pressed="true"] svg { background: var(--ui-on); }
-body[data-ui="next"][data-active-scene="hub"] .banana-units button[aria-pressed="true"] { box-shadow: inset 0 0 0 1px var(--ui-on); }
-body[data-ui="next"][data-active-scene="hub"] .board-floating .board-filter-tabs button[aria-selected="true"] { background: var(--ui-on-face); }
-body[data-ui="next"][data-active-scene="hub"] .board-floating .board-filter-tabs button:focus-visible { outline-offset: 2px; }
-body[data-ui="next"][data-active-scene="hub"] .board-floating .board-dot[aria-current="true"]::before { background: var(--ui-on); }
-body[data-ui="next"] .menu-panel input[type="range"] { --accent: var(--ui-on); }
-body[data-ui="next"][data-active-scene="hub"] .sound-mixer-toggle[aria-pressed="true"]:hover { border-color: var(--ui-highlight); }
-body[data-ui="next"][data-active-scene="hub"] :is(.sound-mixer-row output, .pad-field output, .controls-row:has([data-pressed="true"])) {
+:root body[data-active-scene="hub"] .destination-atlas-marker[aria-pressed="true"],
+:root body[data-active-scene="hub"] .destination-atlas-marker[aria-pressed="true"] svg { background: var(--ui-on); }
+:root body[data-active-scene="hub"] .banana-units button[aria-pressed="true"] { box-shadow: inset 0 0 0 1px var(--ui-on); }
+:root body[data-active-scene="hub"] .board-floating .board-filter-tabs button[aria-selected="true"] { background: var(--ui-on-face); }
+:root body[data-active-scene="hub"] .board-floating .board-filter-tabs button:focus-visible { outline-offset: 2px; }
+:root body[data-active-scene="hub"] .board-floating .board-dot[aria-current="true"]::before { background: var(--ui-on); }
+:root body .menu-panel input[type="range"] { --accent: var(--ui-on); }
+:root body[data-active-scene="hub"] .sound-mixer-toggle[aria-pressed="true"]:hover { border-color: var(--ui-highlight); }
+:root body[data-active-scene="hub"] :is(.sound-mixer-row output, .pad-field output, .controls-row:has([data-pressed="true"])) {
   color: var(--ui-on-text);
 }
-body[data-ui="next"][data-active-scene="hub"] #pad-diagram .ctl.on .cap { fill: var(--ui-on); }
-body[data-ui="next"][data-active-scene="hub"] #pad-diagram .ctl:is(.sel, .on, .target):not(:hover) .cap,
-body[data-ui="next"][data-active-scene="hub"] #pad-diagram .dead { stroke: var(--ui-on); }
+:root body[data-active-scene="hub"] #pad-diagram .ctl.on .cap { fill: var(--ui-on); }
+:root body[data-active-scene="hub"] #pad-diagram .ctl:is(.sel, .on, .target):not(:hover) .cap,
+:root body[data-active-scene="hub"] #pad-diagram .dead { stroke: var(--ui-on); }
 /* Keep the chalkboard's wood behind the tools opaque. */
-body[data-ui="next"][data-active-scene="hub"] .chalk-modal button[aria-pressed="true"] {
+:root body[data-active-scene="hub"] .chalk-modal button[aria-pressed="true"] {
   color: var(--ui-on-text); border-color: var(--ui-on); background: var(--ui-on-solid);
 }
-body[data-ui="next"][data-active-scene="hub"] :is(.chalk-tool, .chalk-actions button):enabled:hover {
+:root body[data-active-scene="hub"] :is(.chalk-tool, .chalk-actions button):enabled:hover {
   border-color: var(--ui-highlight);
 }
 /* Match Feed the Oogas on the island. */
-body[data-ui="next"][data-active-scene="hub"] button:is(:hover, .virtual-hover, :focus-visible) {
+:root body[data-active-scene="hub"] button:is(:hover, .virtual-hover, :focus-visible) {
   --action-top: #f0b05a; --action-bottom: #e2a04a;
 }
-body[data-ui="next"][data-active-scene="hub"] :is(
+:root body[data-active-scene="hub"] :is(
   #equipment-accept, .microphone-dialog .foot-primary, #arrival-route #arrival-guide, .greeter-row .greeter-choice:first-child, .still-there button,
   [data-duel="accept"], [data-action="recipe-copy"], #pad-done, .pad-prompt button:not(.plain),
   .minimap-card-go, .minimap-card-go[hidden] + button, .board-filter-done, .profile-dialog .panel-primary,
   .notifications-signin-go, .rail .account-top[data-signed="false"], .game-menu-account button[data-primary="true"]
 ):enabled,
-body[data-ui="next"] :is(.menu-button, .menu-panel nav button).primary:enabled {
+:root body :is(.menu-button, .menu-panel nav button).primary:enabled {
   background: linear-gradient(var(--action-top, #e2a04a), var(--action-bottom, var(--accent)));
   color: var(--accent-ink); border-color: transparent;
 }
 
 /* Keep each line inside the existing ten-row / half-screen message budget. */
-body[data-ui="next"][data-active-scene="hub"] :is(.message-line, .message-hint .hint) {
+:root body[data-active-scene="hub"] :is(.message-line, .message-hint .hint) {
   box-sizing: border-box; padding-inline: 8px; border-radius: var(--ui-r-in); background: var(--ui-glass);
   color: var(--ui-text); font-family: var(--ui-font); text-shadow: none;
 }
-body[data-ui="next"][data-active-scene="hub"] :is(.tooltip:not(.tooltip--name), .mic-note, .pet-note, .toast[data-reload]) {
+:root body[data-active-scene="hub"] :is(.tooltip:not(.tooltip--name), .mic-note, .pet-note, .toast[data-reload]) {
   background: var(--ui-glass); border: 1px solid var(--ui-edge); border-radius: var(--ui-r-in);
   font: 500 13px/1.35 var(--ui-font); letter-spacing: normal; box-shadow: none;
 }
-body[data-ui="next"][data-active-scene="hub"] .mic-note[data-muted="true"] { border-color: var(--danger); }
-body[data-ui="next"][data-active-scene="hub"] .bottom-hud > .act {
+:root body[data-active-scene="hub"] .mic-note[data-muted="true"] { border-color: var(--danger); }
+:root body[data-active-scene="hub"] .bottom-hud > .act {
   font-family: var(--ui-font); border-width: 1px; border-radius: var(--ui-r-btn); letter-spacing: normal;
 }
 
 /* Keep the wooden frame and tool ledge. Reserve their height before sizing the 8:5 drawing surface. */
-body[data-ui="next"][data-active-scene="hub"] .chalk-modal {
+:root body[data-active-scene="hub"] .chalk-modal {
   width: min(1040px, 100vw - 24px, max(300px, (100dvh - var(--chalk-tools, 210px)) * 1.6));
   max-height: calc(100dvh - 24px); padding: 12px; overscroll-behavior: contain;
 }
-body[data-ui="next"][data-active-scene="hub"] .chalk-modal button:not(.chalk-close) { min-height: var(--chalk-target, 36px); }
-body[data-ui="next"][data-active-scene="hub"] .minimap-full-scale { white-space: nowrap; }
-body[data-ui="next"][data-active-scene="hub"] .minimap-panel {
+:root body[data-active-scene="hub"] .chalk-modal button:not(.chalk-close) { min-height: var(--chalk-target, 36px); }
+:root body[data-active-scene="hub"] .minimap-full-scale { white-space: nowrap; }
+:root body[data-active-scene="hub"] .minimap-panel {
   background: var(--ui-glass); border-color: var(--ui-edge); overscroll-behavior: contain;
 }
 @media (max-width: 800px) {
   /* The map canvas uses this same inset. A selected card needs room above the list and the two settings rows. */
-  body[data-ui="next"][data-active-scene="hub"] .minimap-full:has(.minimap-card:not([hidden])) {
+  :root body[data-active-scene="hub"] .minimap-full:has(.minimap-card:not([hidden])) {
     --panel-h: min(540px, max(48dvh, 100dvh - 168px));
   }
-  body[data-ui="next"][data-active-scene="hub"] #minimap-switch::before { content: ""; position: absolute; inset: -8px 0; }
+  :root body[data-active-scene="hub"] #minimap-switch::before { content: ""; position: absolute; inset: -8px 0; }
 }
 @media (pointer: coarse) {
-  body[data-ui="next"][data-active-scene="hub"] .chalk-modal { --chalk-target: 44px; --chalk-tools: 238px; }
-  body[data-ui="next"][data-active-scene="hub"] :is(.pad-settings, .greeter-menu, .duel-invite) button {
+  :root body[data-active-scene="hub"] .chalk-modal { --chalk-target: 44px; --chalk-tools: 238px; }
+  :root body[data-active-scene="hub"] :is(.pad-settings, .greeter-menu, .duel-invite) button {
     min-height: 44px;
   }
-  body[data-ui="next"][data-active-scene="hub"] .greeter-menu {
+  :root body[data-active-scene="hub"] .greeter-menu {
     width: min(320px, 100vw - 32px); max-width: none; max-height: calc(100dvh - 140px - var(--safe-bottom)); overflow-y: auto;
   }
 }
 @media (max-width: 480px) {
-  body[data-ui="next"][data-active-scene="hub"] :is(.controls-help, .pad-settings, .chalk-actions) button:not(.modal-close) {
+  :root body[data-active-scene="hub"] :is(.controls-help, .pad-settings, .chalk-actions) button:not(.modal-close) {
     font-size: 12px; padding-inline: 5px;
   }
-  body[data-ui="next"][data-active-scene="hub"] .chalk-ledge { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
-  body[data-ui="next"][data-active-scene="hub"] .chalk-hint { grid-area: 1 / 1 / 2 / 3; font-size: 13px; }
-  body[data-ui="next"][data-active-scene="hub"] .chalk-tool { justify-content: center; }
+  :root body[data-active-scene="hub"] .chalk-ledge { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+  :root body[data-active-scene="hub"] .chalk-hint { grid-area: 1 / 1 / 2 / 3; font-size: 13px; }
+  :root body[data-active-scene="hub"] .chalk-tool { justify-content: center; }
 }
 
 @media (max-width: 560px) and (max-height: 730px) {
-  body[data-ui="next"][data-active-scene="hub"] .minimap-full-bar { grid-template-columns: minmax(0, 1fr) auto; }
-  body[data-ui="next"][data-active-scene="hub"] .minimap-full-tools { grid-row: 1; grid-column: 1; }
-  body[data-ui="next"][data-active-scene="hub"] .minimap-full-bar h2 { display: none; }
-  body[data-ui="next"][data-active-scene="hub"] .greeter-menu:not(.greeter-tour) {
+  :root body[data-active-scene="hub"] .minimap-full-bar { grid-template-columns: minmax(0, 1fr) auto; }
+  :root body[data-active-scene="hub"] .minimap-full-tools { grid-row: 1; grid-column: 1; }
+  :root body[data-active-scene="hub"] .minimap-full-bar h2 { display: none; }
+  :root body[data-active-scene="hub"] .greeter-menu:not(.greeter-tour) {
     max-height: max(150px, 60dvh - var(--stick-size, 0px) - 100px); overflow-y: auto;
   }
 }
 
 /* On short phones only the controller diagram and editor scroll. The close and Done buttons stay put. */
 @media (max-height: 560px), (max-width: 760px) {
-  body[data-ui="next"][data-active-scene="hub"] .pad-main {
+  :root body[data-active-scene="hub"] .pad-main {
     min-height: 0; overflow-y: auto; overscroll-behavior: contain;
   }
 }
 @media (max-width: 760px) {
-  body[data-ui="next"][data-active-scene="hub"] .pad-main { grid-template-rows: max-content minmax(280px, 1fr); }
+  :root body[data-active-scene="hub"] .pad-main { grid-template-rows: max-content minmax(280px, 1fr); }
 }
 @media (orientation: landscape) and (max-height: 500px) and (min-width: 600px) {
-  body[data-ui="next"][data-active-scene="hub"] .pad-main {
+  :root body[data-active-scene="hub"] .pad-main {
     grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr); grid-template-rows: minmax(290px, 1fr);
   }
-  body[data-ui="next"][data-active-scene="hub"] .pad-picture svg { flex: 1; min-height: 0; }
-  body[data-ui="next"][data-active-scene="hub"] .greeter-menu:not(.greeter-tour) {
+  :root body[data-active-scene="hub"] .pad-picture svg { flex: 1; min-height: 0; }
+  :root body[data-active-scene="hub"] .greeter-menu:not(.greeter-tour) {
     left: calc(12px + var(--safe-left)); transform: none; bottom: calc(12px + var(--safe-bottom));
     width: min(320px, 44vw); max-height: calc(100dvh - 84px); overflow-y: auto;
   }
-  body[data-ui="next"][data-active-scene="hub"] .chalk-modal[open] {
+  :root body[data-active-scene="hub"] .chalk-modal[open] {
     display: grid; grid-template-columns: minmax(0, 1fr) 202px; gap: 8px 12px;
     width: min(100vw - 24px, (100dvh - 134px) * 1.6 + 266px);
   }
-  body[data-ui="next"][data-active-scene="hub"] .chalk-head { grid-column: 1 / -1; margin: 0; }
-  body[data-ui="next"][data-active-scene="hub"] .chalk-frame { grid-row: 2 / 4; align-self: center; }
-  body[data-ui="next"][data-active-scene="hub"] .chalk-ledge {
+  :root body[data-active-scene="hub"] .chalk-head { grid-column: 1 / -1; margin: 0; }
+  :root body[data-active-scene="hub"] .chalk-frame { grid-row: 2 / 4; align-self: center; }
+  :root body[data-active-scene="hub"] .chalk-ledge {
     display: grid; grid-template-columns: 1fr 1fr; gap: 4px; padding: 6px; border-top: 2px solid #4c3020;
   }
-  body[data-ui="next"][data-active-scene="hub"] .chalk-tool { min-width: 0; padding: 2px; gap: 4px; font-size: 12px; }
-  body[data-ui="next"][data-active-scene="hub"] .chalk-hint { grid-area: 1 / 1 / 2 / 3; font-size: 12px; }
-  body[data-ui="next"][data-active-scene="hub"] .chalk-actions {
+  :root body[data-active-scene="hub"] .chalk-tool { min-width: 0; padding: 2px; gap: 4px; font-size: 12px; }
+  :root body[data-active-scene="hub"] .chalk-hint { grid-area: 1 / 1 / 2 / 3; font-size: 12px; }
+  :root body[data-active-scene="hub"] .chalk-actions {
     display: grid; grid-template-columns: auto 1fr; margin: 0; gap: 4px;
   }
-  body[data-ui="next"][data-active-scene="hub"] #chalk-reset { grid-column: 1 / -1; }
+  :root body[data-active-scene="hub"] #chalk-reset { grid-column: 1 / -1; }
 }
 
 /* In landscape the switches go below the map, leaving the list and its selection the full height on the right. */
 @media (min-width: 640px) and (max-width: 1024px) and (max-height: 500px) {
-  body[data-ui="next"][data-active-scene="hub"] #minimap-full {
+  :root body[data-active-scene="hub"] #minimap-full {
     --panel-w: min(50vw, 400px); --panel-h: calc(108px + var(--safe-bottom));
   }
-  body[data-ui="next"][data-active-scene="hub"] .minimap-panel {
+  :root body[data-active-scene="hub"] .minimap-panel {
     inset: 0 0 0 auto; height: auto; width: var(--panel-w); border-radius: 0;
     padding: 6px calc(10px + var(--safe-right)) 8px 10px;
   }
-  body[data-ui="next"][data-active-scene="hub"] .minimap-full-bar { right: var(--panel-w); grid-template-columns: 1fr auto; }
-  body[data-ui="next"][data-active-scene="hub"] .minimap-full-bar h2 { display: none; }
-  body[data-ui="next"][data-active-scene="hub"] .minimap-full-tools { flex-wrap: nowrap; }
-  body[data-ui="next"][data-active-scene="hub"] .minimap-settings {
+  :root body[data-active-scene="hub"] .minimap-full-bar { right: var(--panel-w); grid-template-columns: 1fr auto; }
+  :root body[data-active-scene="hub"] .minimap-full-bar h2 { display: none; }
+  :root body[data-active-scene="hub"] .minimap-full-tools { flex-wrap: nowrap; }
+  :root body[data-active-scene="hub"] .minimap-settings {
     position: fixed; inset: auto var(--panel-w) 0 0; margin: 0; height: var(--panel-h);
     padding: 6px 10px 0 calc(10px + var(--safe-left)); background: var(--ui-glass);
   }
-  body[data-ui="next"][data-active-scene="hub"] .minimap-switch-row small { display: none; }
+  :root body[data-active-scene="hub"] .minimap-switch-row small { display: none; }
 }
 
-/* The banner: no title, zone line, clock or block height, and no shade behind its buttons; the controls and sound
-   buttons live in the menu. */
-body[data-ui="next"] .topbar { background: none; }
-body[data-ui="next"] .topbar > :is(.brand, .world-clock, .world-block) { display: none; }
-body[data-ui="next"] :is(#controls-help-button, #environment-sound) { display: none; }
-/* Map is the menu's: no place keeps the classic Map tile, the Arcade's own rule for it included. */
-body[data-ui="next"] #destination-hud, body[data-ui="next"][data-active-scene] #destination-hud { display: none; }
-body[data-ui="next"] .rail {
+:root body .rail {
   position: absolute;
   top: calc(var(--ui-gap) + var(--safe-top));
   right: calc(var(--ui-gap) + var(--safe-right));
   z-index: 3;
   display: flex;
   align-items: center;
-  /* As far apart as the equipment row's buttons are drawn (hud.js `fitNext`). */
+  /* As far apart as the equipment row's buttons are drawn (hud.js `fitControls`). */
   gap: var(--rail-gap, 8px);
   pointer-events: auto;
 }
-body[data-ui="next"] .rail[hidden] { display: none; }
-body[data-ui="next"] .rail > :is(.rail-button, .notification-bell, .account-top) {
+:root body .rail[hidden] { display: none; }
+:root body .rail > :is(.rail-button, .notification-bell, .account-top) {
   position: relative;
   inset: auto;
   display: flex;
@@ -19317,39 +18764,38 @@ body[data-ui="next"] .rail > :is(.rail-button, .notification-bell, .account-top)
   -webkit-backdrop-filter: blur(10px);
   backdrop-filter: blur(10px);
 }
-body[data-ui="next"] .rail > [hidden] { display: none !important; }
+:root body .rail > [hidden] { display: none !important; }
 /* The Ember Den's chips, left of the bell: the icon and the count on one line, as tall as the rail's buttons. */
-body[data-ui="next"] .rail > .chips-hud { flex-direction: row; gap: 7px; width: auto; height: 44px; padding: 0 12px 0 10px; color: var(--ui-text); -webkit-backdrop-filter: blur(10px); backdrop-filter: blur(10px); }
-body[data-ui="next"] .rail > .chips-hud:hover { background: #1a1f1d; border-color: var(--ui-highlight, #ffffff4d); }
-body[data-ui="next"] .rail > .chips-hud .chips-icon { width: 26px; height: 18px; }
-body[data-ui="next"] .rail > .chips-hud .chips-tip { left: auto; right: 0; transform: none; }
-body[data-ui="next"] .rail > * > svg { width: 22px; height: 22px; filter: none; }
-body[data-ui="next"] .rail > :is(.rail-button, .notification-bell, .account-top):hover { background: #1a1f1d; border-color: var(--ui-highlight, #ffffff4d); }
-body[data-ui="next"] .rail > :is(.rail-button, .notification-bell, .account-top):focus-visible { outline: 2px solid var(--ui-highlight, var(--ui-gold-bright)); outline-offset: 2px; }
-body[data-ui="next"] .rail > :is([aria-pressed="true"], [aria-expanded="true"]) { color: var(--ui-on-text); background: var(--ui-on-solid, #13241c); border-color: var(--ui-on); box-shadow: var(--ui-on-ring), 0 6px 18px #0006; }
-body[data-ui="next"] .rail .banner-label { display: none; }
-body[data-ui="next"] .rail .notification-count { top: -6px; right: -6px; }
+:root body .rail > .chips-hud { flex-direction: row; gap: 7px; width: auto; height: 44px; padding: 0 12px 0 10px; color: var(--ui-text); -webkit-backdrop-filter: blur(10px); backdrop-filter: blur(10px); }
+:root body .rail > .chips-hud:hover { background: #1a1f1d; border-color: var(--ui-highlight, #ffffff4d); }
+:root body .rail > .chips-hud .chips-icon { width: 26px; height: 18px; }
+:root body .rail > .chips-hud .chips-tip { left: auto; right: 0; transform: none; }
+:root body .rail > * > svg { width: 22px; height: 22px; filter: none; }
+:root body .rail > :is(.rail-button, .notification-bell, .account-top):hover { background: #1a1f1d; border-color: var(--ui-highlight, #ffffff4d); }
+:root body .rail > :is(.rail-button, .notification-bell, .account-top):focus-visible { outline: 2px solid var(--ui-highlight, var(--ui-gold-bright)); outline-offset: 2px; }
+:root body .rail > :is([aria-pressed="true"], [aria-expanded="true"]) { color: var(--ui-on-text); background: var(--ui-on-solid, #13241c); border-color: var(--ui-on); box-shadow: var(--ui-on-ring), 0 6px 18px #0006; }
+:root body .rail .notification-count { top: -6px; right: -6px; }
 /* Signed out, Sign in stands first in the rail as its one gold button; signed in, Sign out is in the menu. */
-body[data-ui="next"] .rail > .account-top[data-signed="true"] { display: none; }
-body[data-ui="next"] .rail > .account-top[data-signed="false"] { width: auto; padding: 0 14px 0 10px; gap: 6px; color: var(--ui-gold-ink); background: linear-gradient(120deg, var(--ui-gold-bright), var(--ui-gold)); border-color: var(--ui-gold-bright); }
-body[data-ui="next"] .rail > .account-top[data-signed="false"]::after { content: "Sign in"; font: 700 13px var(--ui-font); }
-body[data-ui="next"] .rail > .account-top[data-signed="false"] .account-out { display: none; }
+:root body .rail > .account-top[data-signed="true"] { display: none; }
+:root body .rail > .account-top[data-signed="false"] { width: auto; padding: 0 14px 0 10px; gap: 6px; color: var(--ui-gold-ink); background: linear-gradient(120deg, var(--ui-gold-bright), var(--ui-gold)); border-color: var(--ui-gold-bright); }
+:root body .rail > .account-top[data-signed="false"]::after { content: "Sign in"; font: 700 13px var(--ui-font); }
+body[data-active-scene="studio"] .rail > :is(.account-top, .notification-bell, #rail-mic) { display: none; }
+:root body .rail > .studio-pick { width: min(190px, 42vw); padding-left: 10px; font: 600 14px var(--ui-font); }
+:root body .studio-side [aria-pressed="true"] { color: var(--ui-on-text); background: var(--ui-on-face); box-shadow: var(--ui-on-ring); }
 /* The driven Ooga's face, first in the equipment row: a square as tall as the row, the face centred in it, with no name
    or health beside it. */
-body[data-ui="next"] #mode-hud { width: 52px; }
-body[data-ui="next"] #mode-hud .mode-face-icon { inset: 0; width: 40px; height: 40px; margin: auto; transform: none; object-fit: contain; }
-body[data-ui="next"] #mode-hud :is(.mode-health, .mode-name) { display: none; }
+:root body #mode-hud { width: 52px; }
 /* Sign in as tall as every other rail button, whatever the equipment's own button rules say. */
-body[data-ui="next"] .rail > .account-top[data-signed="false"] { box-sizing: border-box; height: 44px; min-height: 44px; max-height: 44px; }
+:root body .rail > .account-top[data-signed="false"] { box-sizing: border-box; height: 44px; min-height: 44px; max-height: 44px; }
 /* On a phone Sign in is its icon alone, a square like the rail's others, to leave the row room. */
 @media (max-width: 720px) {
-  body[data-ui="next"] .rail > .account-top[data-signed="false"] { width: 44px; padding: 0; }
-  body[data-ui="next"] .rail > .account-top[data-signed="false"]::after { content: none; }
+  :root body .rail > .account-top[data-signed="false"] { width: 44px; padding: 0; }
+  :root body .rail > .account-top[data-signed="false"]::after { content: none; }
 }
 
 /* The place's own strip at the top left (its views, its game's buttons), as quiet glass buttons. */
-body[data-ui="next"] .topbar > .presets { gap: 6px; }
-body[data-ui="next"] .presets button {
+:root body .topbar > .presets { gap: 6px; }
+:root body .presets button {
   min-height: 36px;
   padding: 0 12px;
   border: 1px solid var(--ui-face-edge);
@@ -19362,120 +18808,116 @@ body[data-ui="next"] .presets button {
   text-transform: none;
   text-shadow: none;
 }
-body[data-ui="next"] .presets button:hover { background: #1a1f1d; border-color: #ffffff4d; }
-body[data-ui="next"] .presets [data-action="leave"] { display: none; }
+:root body .presets button:hover { background: #1a1f1d; border-color: #ffffff4d; }
+:root body .presets [data-action="leave"] { display: none; }
 
 /* The equipment row (the Ooga's face, its weapons and the jetpack) at the top left on every screen, on the
-   rail's row where it fits and under it where it does not (hud.js `fitNext`). */
-body[data-ui="next"][data-active-scene] #equipment-hud { top: var(--hub-equipment-top, calc(var(--ui-gap) + var(--safe-top))); left: calc(var(--hub-equipment-left, var(--ui-gap)) + var(--safe-left)); }
+   rail's row where it fits and under it where it does not (hud.js `fitControls`). */
+:root body[data-active-scene] #equipment-hud { top: var(--hub-equipment-top, calc(var(--ui-gap) + var(--safe-top))); left: calc(var(--hub-equipment-left, var(--ui-gap)) + var(--safe-left)); }
 
-/* DSB Land's entrance card stands at the very top in the classic layout, where this one has its rail: here it stands
-   in the middle under the rail's row, as wide as its lines, and the menu opens over it. */
-body[data-ui="next"].dsb-entry .dsb-panel {
+/* DSB Land's entrance card sits below the rail. */
+:root body.dsb-entry .dsb-panel {
   top: var(--banner-foot, calc(62px + var(--safe-top))); left: 50%; transform: translateX(-50%);
   width: max-content; max-width: calc(100vw - 24px); padding: 10px 16px 12px; text-align: left;
 }
 /* Enter with sound stands beside the title: dsb-entrance.js keeps its room once sound is on, so Skip never moves under
    a click, and that room is then only the end of the title's line, not a row of its own. */
-body[data-ui="next"].dsb-entry .dsb-intro > * { margin-block: 4px; }
-body[data-ui="next"].dsb-entry .dsb-intro h2 { display: inline-block; margin: 0 12px 0 0; vertical-align: middle; }
-body[data-ui="next"].dsb-entry #dsb-start-audio { margin: -4px 0; vertical-align: middle; }
+:root body.dsb-entry .dsb-intro > * { margin-block: 4px; }
+:root body.dsb-entry .dsb-intro h2 { display: inline-block; margin: 0 12px 0 0; vertical-align: middle; }
+:root body.dsb-entry #dsb-start-audio { margin: -4px 0; vertical-align: middle; }
 
 /* New notifications pop up under the rail on a desktop (notification-bell.js `pop`): the bell list's rows as cards of
    their own in the rail's glass, newest on top, over the panels and under the bell's list and the menu. */
 .notification-pops { display: none; }
 @media (min-width: 721px) and (pointer: fine) {
-  body[data-ui="next"] .notification-pops {
+  :root body .notification-pops {
     position: fixed; top: calc(var(--ui-gap) + var(--safe-top) + 52px); right: calc(var(--ui-gap) + var(--safe-right)); z-index: 94;
     display: flex; flex-direction: column; gap: 6px; width: min(340px, calc(100vw - 24px)); margin: 0; padding: 0; list-style: none;
     pointer-events: none;
   }
-  body[data-ui="next"] .notification-pop {
+  :root body .notification-pop {
     padding: 2px 6px; border: 1px solid var(--ui-edge); border-radius: var(--ui-r); background: var(--ui-glass); color: var(--ui-text);
     box-shadow: 0 10px 28px #0008; -webkit-backdrop-filter: blur(12px); backdrop-filter: blur(12px); pointer-events: auto;
     animation: notification-pop-in 0.22s ease; transition: opacity 0.3s ease;
   }
-  body[data-ui="next"] .notification-pops .notification-move {
+  :root body .notification-pops .notification-move {
     font-family: var(--ui-font); padding: 12px 14px 14px; border: 1px solid var(--ui-highlight, var(--ui-gold-bright)); border-radius: var(--ui-r); background: var(--ui-glass);
     box-shadow: 0 10px 28px #0008; -webkit-backdrop-filter: blur(12px); backdrop-filter: blur(12px);
   }
-  body[data-ui="next"] .notification-pops .notification-rename { padding-bottom: 8px; }
-  body[data-ui="next"] .notification-pop + .notification-pop { border-top: 1px solid var(--ui-edge); }
-  body[data-ui="next"] .notification-pop[data-gone] { opacity: 0; }
-  body[data-ui="next"] .notification-pop .notification-link { padding-right: 30px; }
-  body[data-ui="next"] .notification-pop-close {
+  :root body .notification-pops .notification-rename { padding-bottom: 8px; }
+  :root body .notification-pop + .notification-pop { border-top: 1px solid var(--ui-edge); }
+  :root body .notification-pop[data-gone] { opacity: 0; }
+  :root body .notification-pop .notification-link { padding-right: 30px; }
+  :root body .notification-pop-close {
     position: absolute; top: 8px; right: 6px; width: 24px; height: 24px; padding: 0; border: 0; border-radius: var(--ui-r-in);
     background: none; color: var(--ui-muted); font-size: 16px; line-height: 1; cursor: pointer;
   }
-  body[data-ui="next"] .notification-pop-close:hover { background: var(--ui-face-hover); color: var(--ui-text); }
-  body[data-ui="next"] .notification-pop :is(button, a):focus-visible { outline: 2px solid var(--ui-gold-bright); outline-offset: 2px; }
+  :root body .notification-pop-close:hover { background: var(--ui-face-hover); color: var(--ui-text); }
+  :root body .notification-pop :is(button, a):focus-visible { outline: 2px solid var(--ui-gold-bright); outline-offset: 2px; }
 }
 @keyframes notification-pop-in { from { opacity: 0; transform: translateX(12px); } }
 @media (prefers-reduced-motion: reduce) { .notification-pop { animation: none; transition: none; } }
 body.game-mode .notification-pops, body[data-active-scene="studio"] .notification-pops { display: none; }
-body[data-ui="next"] :is(.mode-hud, .chips-hud, .gorilla-hud, .primary-hud, .weapon-hud, .rescue-hud, .magazine-hud, .jetpack-hud, .view-hud) {
+:root body :is(.mode-hud, .chips-hud, .gorilla-hud, .primary-hud, .weapon-hud, .rescue-hud, .magazine-hud, .jetpack-hud, .view-hud) {
   border: 1px solid var(--ui-edge);
   border-radius: var(--ui-r);
   background: var(--ui-glass);
   box-shadow: 0 6px 18px #0006;
 }
 /* The club alone needs no more room than its icon: a square as tall as the row, the club in its middle. */
-body[data-ui="next"] .primary-hud { width: 52px; justify-content: center; }
-body[data-ui="next"] .primary-hud .weapon-toggle { display: flex; align-items: center; justify-content: center; margin: 0 auto; }
+:root body .primary-hud { width: 52px; justify-content: center; }
+:root body .primary-hud .weapon-toggle { display: flex; align-items: center; justify-content: center; margin: 0 auto; }
 
-/* The panels' drawer has no tabs: the panels' button in the rail opens the list of the panels, which opens one in the
-   drawer, or in a window of its own beside it (sheet.js) while the drawer is up on another. */
-body[data-ui="next"] .sheet .sheet-toggle { display: none; }
-body[data-ui="next"] .sheet[data-open="true"] { --sheet-tab-slide: 0px; --sheet-tab-opacity: 1; }
-body[data-ui="next"] .sheet-body { border-width: 1px; border-radius: var(--ui-r); box-shadow: 0 14px 40px #0009; -webkit-backdrop-filter: blur(12px); backdrop-filter: blur(12px); }
+/* Menu opens a panel in the drawer or its own desktop window (sheet.js). */
+:root body .sheet-body { border-width: 1px; border-radius: var(--ui-r); box-shadow: 0 14px 40px #0009; -webkit-backdrop-filter: blur(12px); backdrop-filter: blur(12px); }
 /* The drawer resizes from its edges and, diagonally, its corners, with no marks on any: each grip straddles the border
    (a corner's only 5px inside, clear of the title's ×), an edge's along its whole length, and a green
    line lights along it while pointed at, dragged or focused, a corner's following its rounded corner, until let go. A
    phone's drawer keeps its width and foot, so only its top edge resizes, a wider grip under a small bar that says so. */
-body[data-ui="next"] :is(.sheet, .board-floating) :is(.sheet-edge, .sheet-corner) { outline: none; }
+:root body :is(.sheet, .board-floating) :is(.sheet-edge, .sheet-corner) { outline: none; }
 /* Over a panel's ×, the × alone answers the pointer: a grip over it lets the pointer through (sheet.js `closeUnder`),
    the grips' glows are only drawn, the move strip is the keyboard's alone (the title row moves a window under the
    pointer), and the ×'s rounded corners count as the button. */
-body[data-ui="next"] .sheet :is(.sheet-edge, .sheet-corner)[data-yield] { pointer-events: none; }
-body[data-ui="next"] :is(.sheet, .board-floating) :is(.sheet-edge, .sheet-corner)::after { pointer-events: none; }
-body[data-ui="next"] .sheet .sheet-drag { pointer-events: none; }
-body[data-ui="next"] .people-close::before { content: ""; position: absolute; inset: -1px; }
+:root body .sheet :is(.sheet-edge, .sheet-corner)[data-yield] { pointer-events: none; }
+:root body :is(.sheet, .board-floating) :is(.sheet-edge, .sheet-corner)::after { pointer-events: none; }
+:root body .sheet .sheet-drag { pointer-events: none; }
+:root body .people-close::before { content: ""; position: absolute; inset: -1px; }
 /* Its panel's title row moves it (sheet.js `titleBar`) to stand anywhere ("free"), and a free window fades out in place
    rather than sliding off an edge it does not touch. */
-body[data-ui="next"] .sheet .sheet-content > .panel > .panel-title { cursor: grab; }
-body[data-ui="next"] .sheet.sheet-moving .sheet-content > .panel > .panel-title { cursor: grabbing; }
-body[data-ui="next"] .sheet[data-dock="free"] { transition: transform 0.28s ease, opacity 0.28s ease; }
-body[data-ui="next"] .sheet[data-dock="free"][data-open="false"] { transform: none; opacity: 0; }
-body[data-ui="next"] :is(.sheet, .board-floating) .sheet-corner { width: 12px; height: 12px; }
-body[data-ui="next"] :is(.sheet, .board-floating) .sheet-corner-nw { left: -7px; top: -7px; }
-body[data-ui="next"] :is(.sheet, .board-floating) .sheet-corner-ne { right: -7px; top: -7px; }
-body[data-ui="next"] :is(.sheet, .board-floating) .sheet-corner-sw { left: -7px; bottom: -7px; }
-body[data-ui="next"] :is(.sheet, .board-floating) .sheet-corner-se { right: -7px; bottom: -7px; }
-body[data-ui="next"] :is(.sheet, .board-floating) .sheet-corner::after { inset: auto; width: 22px; height: 22px; border-color: var(--ui-on); opacity: 0; transition: opacity 0.12s; }
-body[data-ui="next"] :is(.sheet, .board-floating) .sheet-corner-nw::after { left: 6px; top: 6px; border-top-left-radius: var(--ui-r-glow); }
-body[data-ui="next"] :is(.sheet, .board-floating) .sheet-corner-ne::after { right: 6px; top: 6px; border-top-right-radius: var(--ui-r-glow); }
-body[data-ui="next"] :is(.sheet, .board-floating) .sheet-corner-sw::after { left: 6px; bottom: 6px; border-bottom-left-radius: var(--ui-r-glow); }
-body[data-ui="next"] :is(.sheet, .board-floating) .sheet-corner-se::after { right: 6px; bottom: 6px; border-bottom-right-radius: var(--ui-r-glow); }
-@media (hover: hover) { body[data-ui="next"] :is(.sheet, .board-floating) .sheet-corner:not([data-let-go]):hover::after { opacity: 0.6; } }
-body[data-ui="next"] :is(.sheet, .board-floating) .sheet-corner:is(:active, :focus-visible)::after { opacity: 1; }
-body[data-ui="next"] :is(.sheet, .board-floating) :is(.sheet-edge-n, .sheet-edge-s) { left: 0; right: 0; height: 10px; }
-body[data-ui="next"] :is(.sheet, .board-floating) .sheet-edge-n { top: -5px; }
-body[data-ui="next"] :is(.sheet, .board-floating) .sheet-edge-s { bottom: -5px; }
-body[data-ui="next"] :is(.sheet, .board-floating) :is(.sheet-edge-w, .sheet-edge-e) { top: 0; bottom: 0; width: 10px; }
-body[data-ui="next"] :is(.sheet, .board-floating) .sheet-edge-w { left: -5px; }
-body[data-ui="next"] :is(.sheet, .board-floating) .sheet-edge-e { right: -5px; }
-body[data-ui="next"] :is(.sheet, .board-floating) .sheet-edge::after {
+:root body .sheet .sheet-content > .panel > .panel-title { cursor: grab; }
+:root body .sheet.sheet-moving .sheet-content > .panel > .panel-title { cursor: grabbing; }
+:root body .sheet[data-dock="free"] { transition: transform 0.28s ease, opacity 0.28s ease; }
+:root body .sheet[data-dock="free"][data-open="false"] { transform: none; opacity: 0; }
+:root body :is(.sheet, .board-floating) .sheet-corner { width: 12px; height: 12px; }
+:root body :is(.sheet, .board-floating) .sheet-corner-nw { left: -7px; top: -7px; }
+:root body :is(.sheet, .board-floating) .sheet-corner-ne { right: -7px; top: -7px; }
+:root body :is(.sheet, .board-floating) .sheet-corner-sw { left: -7px; bottom: -7px; }
+:root body :is(.sheet, .board-floating) .sheet-corner-se { right: -7px; bottom: -7px; }
+:root body :is(.sheet, .board-floating) .sheet-corner::after { inset: auto; width: 22px; height: 22px; border-color: var(--ui-on); opacity: 0; transition: opacity 0.12s; }
+:root body :is(.sheet, .board-floating) .sheet-corner-nw::after { left: 6px; top: 6px; border-top-left-radius: var(--ui-r-glow); }
+:root body :is(.sheet, .board-floating) .sheet-corner-ne::after { right: 6px; top: 6px; border-top-right-radius: var(--ui-r-glow); }
+:root body :is(.sheet, .board-floating) .sheet-corner-sw::after { left: 6px; bottom: 6px; border-bottom-left-radius: var(--ui-r-glow); }
+:root body :is(.sheet, .board-floating) .sheet-corner-se::after { right: 6px; bottom: 6px; border-bottom-right-radius: var(--ui-r-glow); }
+@media (hover: hover) { :root body :is(.sheet, .board-floating) .sheet-corner:not([data-let-go]):hover::after { opacity: 0.6; } }
+:root body :is(.sheet, .board-floating) .sheet-corner:is(:active, :focus-visible)::after { opacity: 1; }
+:root body :is(.sheet, .board-floating) :is(.sheet-edge-n, .sheet-edge-s) { left: 0; right: 0; height: 10px; }
+:root body :is(.sheet, .board-floating) .sheet-edge-n { top: -5px; }
+:root body :is(.sheet, .board-floating) .sheet-edge-s { bottom: -5px; }
+:root body :is(.sheet, .board-floating) :is(.sheet-edge-w, .sheet-edge-e) { top: 0; bottom: 0; width: 10px; }
+:root body :is(.sheet, .board-floating) .sheet-edge-w { left: -5px; }
+:root body :is(.sheet, .board-floating) .sheet-edge-e { right: -5px; }
+:root body :is(.sheet, .board-floating) .sheet-edge::after {
   content: ""; position: absolute; border-radius: var(--ui-r-line); background: var(--ui-on); opacity: 0; transition: opacity 0.12s;
 }
-body[data-ui="next"] :is(.sheet, .board-floating) :is(.sheet-edge-n, .sheet-edge-s)::after { left: var(--ui-r); right: var(--ui-r); top: calc(50% - 1px); height: 2px; }
-body[data-ui="next"] :is(.sheet, .board-floating) :is(.sheet-edge-w, .sheet-edge-e)::after { top: var(--ui-r); bottom: var(--ui-r); left: calc(50% - 1px); width: 2px; }
-@media (hover: hover) { body[data-ui="next"] :is(.sheet, .board-floating) .sheet-edge:not([data-let-go]):hover::after { opacity: 0.6; } }
-body[data-ui="next"] :is(.sheet, .board-floating) .sheet-edge:is(:active, :focus-visible)::after { opacity: 1; }
+:root body :is(.sheet, .board-floating) :is(.sheet-edge-n, .sheet-edge-s)::after { left: var(--ui-r); right: var(--ui-r); top: calc(50% - 1px); height: 2px; }
+:root body :is(.sheet, .board-floating) :is(.sheet-edge-w, .sheet-edge-e)::after { top: var(--ui-r); bottom: var(--ui-r); left: calc(50% - 1px); width: 2px; }
+@media (hover: hover) { :root body :is(.sheet, .board-floating) .sheet-edge:not([data-let-go]):hover::after { opacity: 0.6; } }
+:root body :is(.sheet, .board-floating) .sheet-edge:is(:active, :focus-visible)::after { opacity: 1; }
 @media (pointer: coarse) and (max-width: 720px), (pointer: coarse) and (max-height: 500px) {
-  body[data-ui="next"] .sheet :is(.sheet-edge-s, .sheet-edge-w, .sheet-edge-e, .sheet-corner) { display: none; }
-  body[data-ui="next"] .sheet .sheet-edge-n { top: -14px; height: 22px; }
-  body[data-ui="next"] .sheet .sheet-edge-n::after { top: auto; bottom: 1px; left: 50%; right: auto; width: 40px; margin-left: -20px; height: 4px; background: var(--ui-muted); opacity: 0.7; }
-  body[data-ui="next"] .sheet .sheet-edge-n:is(:active, :focus-visible)::after { background: var(--ui-on); opacity: 1; }
+  :root body .sheet :is(.sheet-edge-s, .sheet-edge-w, .sheet-edge-e, .sheet-corner) { display: none; }
+  :root body .sheet .sheet-edge-n { top: -14px; height: 22px; }
+  :root body .sheet .sheet-edge-n::after { top: auto; bottom: 1px; left: 50%; right: auto; width: 40px; margin-left: -20px; height: 4px; background: var(--ui-muted); opacity: 0.7; }
+  :root body .sheet .sheet-edge-n:is(:active, :focus-visible)::after { background: var(--ui-on); opacity: 1; }
 }
 /* Seated at poker, the players panel and the betting panel under it are a window of their own where they stand as one
    (poker-seated.js `windowed`): their title (the Players heading, or a watched table's name) or bare glass moves both,
@@ -19485,45 +18927,45 @@ body[data-ui="next"] :is(.sheet, .board-floating) .sheet-edge:is(:active, :focus
    alone. A phone, a short screen and the Table view keep the panels where they were. */
 .poker-edge { display: none; }
 @media (min-width: 561px) and (min-height: 521px) {
-  body[data-ui="next"]:not([data-poker-seated-table]) #poker .poker-seated[data-seated="root"] > .poker-seated-own[data-rail] {
+  :root body:not([data-poker-seated-table]) #poker .poker-seated[data-seated="root"] > .poker-seated-own[data-rail] {
     margin: 0 0 calc(-1 * var(--poker-move-y, 0px)) var(--poker-move-x, 0px);
     max-height: calc(100dvh - var(--own-foot) - var(--banner-foot, 63px) + var(--poker-move-y, 0px));
   }
-  body[data-ui="next"]:not([data-poker-seated-table]) #poker .poker-seated[data-seated="root"] > .poker-seated-actions { margin: 0 0 calc(-1 * var(--poker-move-y, 0px)) var(--poker-move-x, 0px); }
-  body[data-ui="next"] .poker-seated[data-seated="root"]:has(> .poker-seated-actions:not([hidden])) > .poker-seated-own { --poker-under: var(--poker-actions-h, 212px); }
-  body[data-ui="next"] .poker-seated[data-seated="root"] :is(.poker-players-head, .poker-watch-head > button:first-child) { cursor: grab; touch-action: none; }
-  body[data-ui="next"] .poker-seated[data-seated="root"][data-moving] :is(.poker-players-head, .poker-watch-head > button:first-child) { cursor: grabbing; }
-  body[data-ui="next"] .poker-seated[data-seated="root"] :is(.poker-edge, .poker-players-grip, .poker-players-wgrip) { position: absolute; z-index: 2; border-radius: 0; touch-action: none; outline: none; }
-  body[data-ui="next"] .poker-seated[data-seated="root"] .poker-edge { display: block; }
-  body[data-ui="next"] .poker-seated[data-seated="root"] :is(.poker-players-grip, .poker-edge-s) { left: 0; right: 0; height: 10px; cursor: ns-resize; }
-  body[data-ui="next"] .poker-seated[data-seated="root"] .poker-players-grip { top: -5px; }
-  body[data-ui="next"] .poker-seated[data-seated="root"] .poker-edge-s { bottom: calc(-5px - var(--poker-under, 0px)); }
-  body[data-ui="next"] .poker-seated[data-seated="root"] :is(.poker-players-wgrip, .poker-edge-w) { top: 0; bottom: calc(0px - var(--poker-under, 0px)); width: 10px; cursor: ew-resize; }
-  body[data-ui="next"] .poker-seated[data-seated="root"] .poker-players-wgrip { right: -5px; }
-  body[data-ui="next"] .poker-seated[data-seated="root"] .poker-edge-w { left: -5px; }
-  body[data-ui="next"] .poker-seated[data-seated="root"] :is(.poker-edge-nw, .poker-edge-ne, .poker-edge-sw, .poker-edge-se) { width: 12px; height: 12px; }
-  body[data-ui="next"] .poker-seated[data-seated="root"] .poker-edge-nw { left: -7px; top: -7px; cursor: nwse-resize; }
-  body[data-ui="next"] .poker-seated[data-seated="root"] .poker-edge-ne { right: -7px; top: -7px; cursor: nesw-resize; }
-  body[data-ui="next"] .poker-seated[data-seated="root"] .poker-edge-sw { left: -7px; bottom: calc(-7px - var(--poker-under, 0px)); cursor: nesw-resize; }
-  body[data-ui="next"] .poker-seated[data-seated="root"] .poker-edge-se { right: -7px; bottom: calc(-7px - var(--poker-under, 0px)); cursor: nwse-resize; }
-  body[data-ui="next"] .poker-seated[data-seated="root"] :is(.poker-edge, .poker-players-grip, .poker-players-wgrip)::after {
+  :root body:not([data-poker-seated-table]) #poker .poker-seated[data-seated="root"] > .poker-seated-actions { margin: 0 0 calc(-1 * var(--poker-move-y, 0px)) var(--poker-move-x, 0px); }
+  :root body .poker-seated[data-seated="root"]:has(> .poker-seated-actions:not([hidden])) > .poker-seated-own { --poker-under: var(--poker-actions-h, 212px); }
+  :root body .poker-seated[data-seated="root"] :is(.poker-players-head, .poker-watch-head > button:first-child) { cursor: grab; touch-action: none; }
+  :root body .poker-seated[data-seated="root"][data-moving] :is(.poker-players-head, .poker-watch-head > button:first-child) { cursor: grabbing; }
+  :root body .poker-seated[data-seated="root"] :is(.poker-edge, .poker-players-grip, .poker-players-wgrip) { position: absolute; z-index: 2; border-radius: 0; touch-action: none; outline: none; }
+  :root body .poker-seated[data-seated="root"] .poker-edge { display: block; }
+  :root body .poker-seated[data-seated="root"] :is(.poker-players-grip, .poker-edge-s) { left: 0; right: 0; height: 10px; cursor: ns-resize; }
+  :root body .poker-seated[data-seated="root"] .poker-players-grip { top: -5px; }
+  :root body .poker-seated[data-seated="root"] .poker-edge-s { bottom: calc(-5px - var(--poker-under, 0px)); }
+  :root body .poker-seated[data-seated="root"] :is(.poker-players-wgrip, .poker-edge-w) { top: 0; bottom: calc(0px - var(--poker-under, 0px)); width: 10px; cursor: ew-resize; }
+  :root body .poker-seated[data-seated="root"] .poker-players-wgrip { right: -5px; }
+  :root body .poker-seated[data-seated="root"] .poker-edge-w { left: -5px; }
+  :root body .poker-seated[data-seated="root"] :is(.poker-edge-nw, .poker-edge-ne, .poker-edge-sw, .poker-edge-se) { width: 12px; height: 12px; }
+  :root body .poker-seated[data-seated="root"] .poker-edge-nw { left: -7px; top: -7px; cursor: nwse-resize; }
+  :root body .poker-seated[data-seated="root"] .poker-edge-ne { right: -7px; top: -7px; cursor: nesw-resize; }
+  :root body .poker-seated[data-seated="root"] .poker-edge-sw { left: -7px; bottom: calc(-7px - var(--poker-under, 0px)); cursor: nesw-resize; }
+  :root body .poker-seated[data-seated="root"] .poker-edge-se { right: -7px; bottom: calc(-7px - var(--poker-under, 0px)); cursor: nwse-resize; }
+  :root body .poker-seated[data-seated="root"] :is(.poker-edge, .poker-players-grip, .poker-players-wgrip)::after {
     content: ""; position: absolute; inset: auto; width: auto; height: auto; margin: 0; border: 0 solid var(--ui-on); border-radius: var(--ui-r-line);
     background: var(--ui-on); opacity: 0; transition: opacity 0.12s; pointer-events: none;
   }
-  body[data-ui="next"] .poker-seated[data-seated="root"] :is(.poker-players-grip, .poker-edge-s)::after { left: var(--ui-r); right: var(--ui-r); top: calc(50% - 1px); height: 2px; }
-  body[data-ui="next"] .poker-seated[data-seated="root"] :is(.poker-players-wgrip, .poker-edge-w)::after { top: var(--ui-r); bottom: var(--ui-r); left: calc(50% - 1px); width: 2px; }
-  body[data-ui="next"] .poker-seated[data-seated="root"] :is(.poker-edge-nw, .poker-edge-ne, .poker-edge-sw, .poker-edge-se)::after { width: 22px; height: 22px; border-radius: 0; background: none; }
-  body[data-ui="next"] .poker-seated[data-seated="root"] .poker-edge-nw::after { left: 6px; top: 6px; border-left-width: 2px; border-top-width: 2px; border-top-left-radius: var(--ui-r-glow); }
-  body[data-ui="next"] .poker-seated[data-seated="root"] .poker-edge-ne::after { right: 6px; top: 6px; border-right-width: 2px; border-top-width: 2px; border-top-right-radius: var(--ui-r-glow); }
-  body[data-ui="next"] .poker-seated[data-seated="root"] .poker-edge-sw::after { left: 6px; bottom: 6px; border-left-width: 2px; border-bottom-width: 2px; border-bottom-left-radius: var(--ui-r-glow); }
-  body[data-ui="next"] .poker-seated[data-seated="root"] .poker-edge-se::after { right: 6px; bottom: 6px; border-right-width: 2px; border-bottom-width: 2px; border-bottom-right-radius: var(--ui-r-glow); }
-  @media (hover: hover) { body[data-ui="next"] .poker-seated[data-seated="root"] :is(.poker-edge, .poker-players-grip, .poker-players-wgrip):not([data-let-go]):hover::after { opacity: 0.6; } }
-  body[data-ui="next"] .poker-seated[data-seated="root"] :is(.poker-edge, .poker-players-grip, .poker-players-wgrip):is([data-drag], :focus-visible)::after { opacity: 1; }
+  :root body .poker-seated[data-seated="root"] :is(.poker-players-grip, .poker-edge-s)::after { left: var(--ui-r); right: var(--ui-r); top: calc(50% - 1px); height: 2px; }
+  :root body .poker-seated[data-seated="root"] :is(.poker-players-wgrip, .poker-edge-w)::after { top: var(--ui-r); bottom: var(--ui-r); left: calc(50% - 1px); width: 2px; }
+  :root body .poker-seated[data-seated="root"] :is(.poker-edge-nw, .poker-edge-ne, .poker-edge-sw, .poker-edge-se)::after { width: 22px; height: 22px; border-radius: 0; background: none; }
+  :root body .poker-seated[data-seated="root"] .poker-edge-nw::after { left: 6px; top: 6px; border-left-width: 2px; border-top-width: 2px; border-top-left-radius: var(--ui-r-glow); }
+  :root body .poker-seated[data-seated="root"] .poker-edge-ne::after { right: 6px; top: 6px; border-right-width: 2px; border-top-width: 2px; border-top-right-radius: var(--ui-r-glow); }
+  :root body .poker-seated[data-seated="root"] .poker-edge-sw::after { left: 6px; bottom: 6px; border-left-width: 2px; border-bottom-width: 2px; border-bottom-left-radius: var(--ui-r-glow); }
+  :root body .poker-seated[data-seated="root"] .poker-edge-se::after { right: 6px; bottom: 6px; border-right-width: 2px; border-bottom-width: 2px; border-bottom-right-radius: var(--ui-r-glow); }
+  @media (hover: hover) { :root body .poker-seated[data-seated="root"] :is(.poker-edge, .poker-players-grip, .poker-players-wgrip):not([data-let-go]):hover::after { opacity: 0.6; } }
+  :root body .poker-seated[data-seated="root"] :is(.poker-edge, .poker-players-grip, .poker-players-wgrip):is([data-drag], :focus-visible)::after { opacity: 1; }
   /* The list folded to its heading has no height to change: only the sides resize it then. */
-  body[data-ui="next"] .poker-seated[data-seated="root"] > .poker-seated-own:has(> .poker-players[data-closed]) > :is(.poker-edge-s, .poker-edge-nw, .poker-edge-ne, .poker-edge-sw, .poker-edge-se) { display: none; }
-  body[data-ui="next"] .poker-seated[data-seated="root"][data-watch][data-folded] .poker-edge { display: none; }
+  :root body .poker-seated[data-seated="root"] > .poker-seated-own:has(> .poker-players[data-closed]) > :is(.poker-edge-s, .poker-edge-nw, .poker-edge-ne, .poker-edge-sw, .poker-edge-se) { display: none; }
+  :root body .poker-seated[data-seated="root"][data-watch][data-folded] .poker-edge { display: none; }
 }
-@media (min-width: 561px) and (min-height: 521px) and (pointer: coarse) { body[data-ui="next"] .poker-seated[data-seated="root"][data-watch] .poker-edge { display: none; } }
+@media (min-width: 561px) and (min-height: 521px) and (pointer: coarse) { :root body .poker-seated[data-seated="root"][data-watch] .poker-edge { display: none; } }
 /* Where an Ooga is driven by touch (controls.js `thumbs`) a drag looks, so there is no look stick: the jump button
    (`#act`) stands centred where it was. In combat the attack button (`#attack-hud`, hud.js `syncAttack`: shoot with the
    AK in hand, hit with the club), or Block Frenzy's Throw, stands under it, the pair centred on the same middle; both
@@ -19547,10 +18989,10 @@ body[data-ui="next"] :is(.sheet, .board-floating) .sheet-edge:is(:active, :focus
   body[data-thumbs] .bottom-hud > .act,
   body[data-thumbs] .sheet[data-dock="bottom"][data-sticks="true"][data-open="true"]:not([hidden]) ~ .bottom-hud > .act { bottom: calc(var(--thumb-y) - 26px); }
   body[data-thumbs]:has(.block-paint:not([hidden])) .bottom-hud > .act,
-  body[data-ui="next"][data-thumbs]:has(.attack-hud:not([hidden])) .bottom-hud > .act,
-  body[data-ui="next"][data-thumbs]:has(.attack-hud:not([hidden])) .sheet[data-dock="bottom"][data-sticks="true"][data-open="true"]:not([hidden]) ~ .bottom-hud > .act { bottom: calc(var(--thumb-y) + 4px); }
+  :root body[data-thumbs]:has(.attack-hud:not([hidden])) .bottom-hud > .act,
+  :root body[data-thumbs]:has(.attack-hud:not([hidden])) .sheet[data-dock="bottom"][data-sticks="true"][data-open="true"]:not([hidden]) ~ .bottom-hud > .act { bottom: calc(var(--thumb-y) + 4px); }
   body[data-thumbs] .block-paint { bottom: calc(var(--thumb-y) - 56px); }
-  body[data-ui="next"][data-thumbs] .joysticks > .attack-hud { display: block; bottom: calc(var(--thumb-y) - 56px); }
+  :root body[data-thumbs] .joysticks > .attack-hud { display: block; bottom: calc(var(--thumb-y) - 56px); }
 }
 /* What else stood in that corner keeps clear of the pair: a manned cannon's way off and the Without Rulers shop's tools go
    above it, and the Observatory's curve panel beside it on a wide tablet. */
@@ -19568,18 +19010,17 @@ body[data-ui="next"] :is(.sheet, .board-floating) .sheet-edge:is(:active, :focus
 /* Each panel's title carries an × that closes its window, in place of the drawer's lower button; the panels open from
    the menu's rows (below). */
 .people-close { display: none; }
-body[data-ui="next"] .sheet .sheet-expand { display: none; }
-body[data-ui="next"] .people-close { position: relative; display: inline-grid; place-items: center; margin: 0; }
+:root body .people-close { position: relative; display: inline-grid; place-items: center; margin: 0; }
 
 /* Glass needs no carved lettering, nail heads or drop shadows: titles read as plain text. */
-body[data-ui="next"] :is(.sheet, .notifications, .sound-mixer, .game-menu) [data-sign][aria-label] > svg.sign { display: none; }
-body[data-ui="next"] :is(.sheet, .notifications, .sound-mixer, .game-menu) [data-sign][aria-label]::after { content: attr(aria-label); }
+:root body :is(.sheet, .notifications, .sound-mixer, .game-menu) [data-sign][aria-label] > svg.sign { display: none; }
+:root body :is(.sheet, .notifications, .sound-mixer, .game-menu) [data-sign][aria-label]::after { content: attr(aria-label); }
 /* The panels in the drawer keep the island's carved titles, its lettering (numbers included) and its amber Feed the
    Oogas; only the glass behind them changes. */
-body[data-ui="next"] :is(.feed-open, .panel-primary) { --ink: #2a1a0c; --wood-edge: #4a3319; --nail: #3a2a18; }
-body[data-ui="next"] .sheet :is(.panel-title h2, .feed-open, .panel-primary) [data-sign][aria-label] > svg.sign { display: inline-block; }
-body[data-ui="next"] .sheet :is(.panel-title h2, .feed-open, .panel-primary) [data-sign][aria-label]::after { content: none; }
-body[data-ui="next"] :is(.notifications-head h2, .sound-mixer-head h2, .panel-head h3) {
+:root body :is(.feed-open, .panel-primary) { --ink: #2a1a0c; --wood-edge: #4a3319; --nail: #3a2a18; }
+:root body .sheet :is(.panel-title h2, .feed-open, .panel-primary) [data-sign][aria-label] > svg.sign { display: inline-block; }
+:root body .sheet :is(.panel-title h2, .feed-open, .panel-primary) [data-sign][aria-label]::after { content: none; }
+:root body :is(.notifications-head h2, .sound-mixer-head h2, .panel-head h3) {
   font: 700 15px/1.2 var(--ui-font);
   letter-spacing: 0;
   text-transform: none;
@@ -19587,13 +19028,13 @@ body[data-ui="next"] :is(.notifications-head h2, .sound-mixer-head h2, .panel-he
   filter: none;
   color: var(--ui-text);
 }
-body[data-ui="next"] :is(.notifications-here, .sound-mixer-here) { font-family: var(--ui-font); filter: none; text-shadow: none; color: var(--ui-muted); letter-spacing: 0.1em; }
-body[data-ui="next"] .slab { border-width: 1px; border-radius: var(--ui-r-btn); }
-body[data-ui="next"] :is(.notifications, .menu-panel) { border-width: 1px; border-radius: var(--ui-r); box-shadow: 0 14px 40px #0009; font-family: var(--ui-font); -webkit-backdrop-filter: blur(12px); backdrop-filter: blur(12px); }
+:root body :is(.notifications-here, .sound-mixer-here) { font-family: var(--ui-font); filter: none; text-shadow: none; color: var(--ui-muted); letter-spacing: 0.1em; }
+:root body .slab { border-width: 1px; border-radius: var(--ui-r-btn); }
+:root body :is(.notifications, .menu-panel) { border-width: 1px; border-radius: var(--ui-r); box-shadow: 0 14px 40px #0009; font-family: var(--ui-font); -webkit-backdrop-filter: blur(12px); backdrop-filter: blur(12px); }
 
 /* The menu: under its button, one column of rows, the account and the way out at its foot. */
 .game-menu { display: none; }
-body[data-ui="next"] .game-menu {
+:root body .game-menu {
   position: fixed;
   top: var(--game-menu-top, calc(62px + var(--safe-top)));
   right: var(--game-menu-right, 12px);
@@ -19617,14 +19058,14 @@ body[data-ui="next"] .game-menu {
   -webkit-backdrop-filter: blur(12px);
   backdrop-filter: blur(12px);
 }
-body[data-ui="next"] .game-menu[hidden] { display: none; }
+:root body .game-menu[hidden] { display: none; }
 /* Every pop-up panel is the poker player rail's glass: its colour and edge, as see-through, with nothing blurred behind it
    (the Ember Den's dialogs keep their felt heading). */
-body[data-ui="next"] :is(.sheet-body, .notification-pop, .notifications, .menu-panel, .game-menu) { -webkit-backdrop-filter: none; backdrop-filter: none; }
-body[data-ui="next"] #poker dialog:is(.poker-leave, .poker-sheet) { background: var(--ui-glass); border: 1px solid var(--ui-edge); box-shadow: 0 6px 18px #0006; }
+:root body :is(.sheet-body, .notification-pop, .notifications, .menu-panel, .game-menu) { -webkit-backdrop-filter: none; backdrop-filter: none; }
+:root body #poker dialog:is(.poker-leave, .poker-sheet) { background: var(--ui-glass); border: 1px solid var(--ui-edge); box-shadow: 0 6px 18px #0006; }
 /* The emoji picker floats over the middle of the view, where the scene is busiest, so it stands nearly solid (the slab's
    own colour here is almost clear). */
-body[data-ui="next"] .reaction-picker { background: #0f1211f7; box-shadow: 0 10px 40px #000b, 0 0 0 1px var(--ui-edge); }
+:root body .reaction-picker { background: #0f1211f7; box-shadow: 0 10px 40px #000b, 0 0 0 1px var(--ui-edge); }
 .game-menu-head { display: flex; align-items: flex-start; gap: 8px; padding: 2px 2px 0 4px; }
 .game-menu-head > div { flex: 1; min-width: 0; }
 /* The title is carved in the island's letters (game-menu.js `carve`), as the panels' titles are. */
@@ -20158,7 +19599,6 @@ body[data-ui="next"] .reaction-picker { background: #0f1211f7; box-shadow: 0 10p
 body:has(.fb-table[open]) :is(#equipment-hud,#overlay,.topbar,#position-debug,#act,.message-stack,.bottom-hud) { visibility: hidden !important; opacity: 0 !important; }
 .dsb-cove #dsb-context { background: #103b46; color: #fff3ce; border-color: #54ead2; }
 @media (pointer:coarse),(max-width:720px) {
-  .dsb-cove .detached-destination-name { left: 0; transform: none; }
   .dsb-cove .message-stack { margin-top: 22px; }
   .dsb-cove .message-stack>.toast.show { padding: 6px 9px; background: #103b46ed; border-radius: 6px; color: #fff3ce; }
 }

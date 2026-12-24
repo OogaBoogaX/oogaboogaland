@@ -151,7 +151,7 @@
       button.setAttribute("aria-expanded", "false");
       // A native modal restores its invoker. Keep a keyboard invoker reachable,
       // but return pointer users to the canvas, away from the sheet's typing guard.
-      const fallback = visible(button) ? button : document.getElementById("rail-menu") || button;
+      const fallback = document.getElementById("rail-menu");
       const target = visible(returnFocus) && !returnFocus.closest(".sheet") ? returnFocus : fallback;
       if (visible(target)) target.focus({ preventScroll: true });
       returnFocus = null;
@@ -161,7 +161,7 @@
       if (dialog.open || !ready() || document.querySelector("dialog[open]")) return;
       owner = current();
       if (!owner) return;
-      returnFocus = e?.detail ? document.getElementById("scene") : visible(button) ? button : document.getElementById("rail-menu") || button;
+      returnFocus = e?.detail ? document.getElementById("scene") : document.getElementById("rail-menu");
       if (BL.controls.usingPad()) mode = "controller";
       else if (mode === "controller") mode = coarse.matches ? "touch" : "keyboard";
       if (returnFocus.tagName === "CANVAS") returnFocus.tabIndex = -1;

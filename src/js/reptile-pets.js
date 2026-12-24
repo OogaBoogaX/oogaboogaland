@@ -3,7 +3,7 @@
   "use strict";
   const BL = window.BL, { geometry, pushVert, face } = BL.models, { hexToRgb } = BL.math;
   const { createNode, addChild } = BL.scene;
-  const crocodileHead = () => {
+  const crocodileHead = jaw => {
     const g = geometry(), palette = ["#404a33", "#4c5639", "#566042", "#626747", "#727655",
       "#414632", "#2a2e23", "#777860", "#96957c", "#afa98a"].map(hexToRgb);
     // From the neck to the premaxillary bulb: z, half-width, crown, closed lip line and underside.
@@ -24,15 +24,36 @@
       [-.989,-.085],[-.96,-.42],[-.78,-.81],[-.40,-.98],[0,-1],
       [.40,-.98],[.78,-.81],[.96,-.42],[.989,-.085]];
     const bands = [1,2,3,2,2,2,2,3,2,1,6,7,8,8,9,9,8,8,7,6];
-    const rings = rows.map(([z,w,top,lip,base]) => section.map(([u,v]) =>
-      pushVert(g,w*u,lip + v*(v<0 ? lip-base : top-lip),z)));
-    for (let j=1; j<rings.length; j++) for (let i=0; i<section.length; i++) {
-      // The dorsal skin between the lip shoulders is tessellated below.
-      if (j <= 12 && i >= 1 && i < 9) continue;
-      const next=(i+1)%section.length;
-      face(g,[rings[j-1][i],rings[j-1][next],rings[j][next],rings[j][i]],palette[bands[i]]);
+    // Split at the lip from the cheek forward. Both halves close on the
+    // same contour and have an inner surface that shows when the jaw drops.
+    const hinge = 3, palate = hexToRgb("#603a36"), tongue = hexToRgb("#925851");
+    const ring = (mesh, row, from, to) => {
+      const [z,w,top,lip,base] = row, ids = [];
+      for (let i=from; i<=to; i++) {
+        const [u,v] = section[i % section.length];
+        ids.push(pushVert(mesh,w*u,lip + v*(v<0 ? lip-base : top-lip),z));
+      }
+      return ids;
+    };
+    const rings = rows.map((row,j) => ring(g,row,0,j <= hinge ? 19 : 10));
+    const lower = rows.slice(hinge).map(row => ring(jaw,row,10,20));
+    for (let j=1; j<rings.length; j++) {
+      const a=rings[j-1], b=rings[j];
+      for (let i=0; i<(j <= hinge ? 20 : 10); i++) {
+        // The dorsal skin between the lip shoulders is tessellated below.
+        if (j <= 12 && i >= 1 && i < 9) continue;
+        const next=(i+1)%section.length;
+        face(g,[a[i],a[next],b[next],b[i]],palette[bands[i]]);
+      }
+      if (j <= hinge) continue;
+      const c=lower[j-hinge-1], d=lower[j-hinge];
+      for (let i=0; i<10; i++) face(jaw,[c[i],c[i+1],d[i+1],d[i]],palette[bands[i+10]]);
+      face(g,[a[10],a[0],b[0],b[10]],palate);
+      face(jaw,[c[10],c[0],d[0],d[10]],tongue);
     }
     face(g,rings[0].slice().reverse(),palette[0]); face(g,rings.at(-1),palette[3]);
+    face(g,[...rings[hinge].slice(10),rings[hinge][0]],palate);
+    face(jaw,lower[0].slice().reverse(),tongue); face(jaw,lower.at(-1),palette[8]);
 
     const rowAt = (z) => {
       let j=1;
@@ -144,16 +165,16 @@
       for (const [z,h,rad] of [[1.405,-.022,.010],[1.50,-.031,.012],[1.59,-.042,.015],
         [1.685,-.058,.017],[1.77,-.031,.012],[1.84,-.024,.011],[1.928,.060,.017],
         [2.01,-.031,.011],[2.084,-.022,.009],[2.154,.020,.008]]) {
-        const [,width,,lip]=rowAt(z), rootY=lip+(h>0?-.024:.013);
+        const [,width,,lip]=rowAt(z), rootY=lip+(h>0?-.024:.013), tooth=h>0?jaw:g;
         let prev;
         for(const [t,radius] of [[0,rad],[.34,rad*.89],[.76,rad*.44],[1,rad*.06]]) {
           const loop=[];
           for(let i=0;i<7;i++) {
             const ang=(h<0?1:-1)*2*Math.PI*i/7;
-            loop.push(pushVert(g,side*(width-.005+.010*Math.sin(t*2.2))+radius*Math.cos(ang),
+            loop.push(pushVert(tooth,side*(width-.005+.010*Math.sin(t*2.2))+radius*Math.cos(ang),
               rootY+t*h,z-.009*t*t+radius*Math.sin(ang)));
           }
-          if(prev) for(let i=0;i<7;i++) face(g,[prev[i],prev[(i+1)%7],loop[(i+1)%7],loop[i]],t<.5?palette[8]:ivory);
+          if(prev) for(let i=0;i<7;i++) face(tooth,[prev[i],prev[(i+1)%7],loop[(i+1)%7],loop[i]],t<.5?palette[8]:ivory);
           prev=loop;
         }
       }
@@ -164,9 +185,9 @@
         const x=side*(w*u+.0014), y=lip-v*(lip-base), r=.0024+grain(9,i)*.0024;
         const ids=[];
         for(let j=0;j<6;j++) {
-          const t=-side*j*Math.PI/3; ids.push(pushVert(g,x,y+Math.sin(t)*r,z+Math.cos(t)*r*1.15));
+          const t=-side*j*Math.PI/3; ids.push(pushVert(jaw,x,y+Math.sin(t)*r,z+Math.cos(t)*r*1.15));
         }
-        face(g,ids,palette[5]);
+        face(jaw,ids,palette[5]);
       }
     }
     return g;
@@ -452,7 +473,8 @@
       }
       return M.merge(skin,g);
     };
-    skull.push(dragon ? dragonHead() : crocodileHead());
+    const jaw = dragon ? null : geometry();
+    skull.push(dragon ? dragonHead() : crocodileHead(jaw));
     const hideAt = (z) => z < -0.33 ? pelvis : z < 0.22 ? waist : chest;
     // Seat the larger dorsal scutes against the same elliptical cross section as the finer hide.
     const topAt = (rings, x, z) => {
@@ -503,6 +525,8 @@
     };
     const hips = joint(pelvis, -0.33, node, 0), shoulders = joint(chest, 0.22, node, 0);
     const head = joint(skull, 1.02, shoulders, 0.22);
+    if (jaw) addChild(head, createNode({ crocJaw: true, position: { x: 0, y: .368, z: .26 },
+      geometry: M.moved(jaw, 0, -.368, -1.28) }));
     node.spine = [hips, shoulders, head];
     const segment = (a, b, r0, r1, color) => {
       const g = geometry(), ink = typeof color === "string" ? hexToRgb(color) : color;

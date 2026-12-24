@@ -1,8 +1,10 @@
-# The new HUD layout
+# HUD layout
 
-The new layout replaces the banner, on every page. A page opened with `?ui=classic` runs the old banner instead, as the
-character studio and most suite pages do. The runner respects explicit `ui=next` coverage. The flag is not remembered: the
-`ooga-ui` choice the early version kept in localStorage is cleared on load.
+The character studio uses the shared rail even on old links. Its picker sits beside Menu, so the
+equipment row wraps around both. Menu offers Sound, Controls and Return to pad, plus account
+actions when the studio is served with sign-in. The pose buttons scroll down the left when the screen is short.
+
+The game, the studio and browser regression checks use the same layout.
 
 ## What goes where
 
@@ -15,15 +17,15 @@ character studio and most suite pages do. The runner respects explicit `ui=next`
   and the block height are gone from the screen; the menu says where the visitor is and when. No shade runs behind
   the buttons: the view goes up to the screen's top edge. The buttons stand one small gap (6px, style.css `--ui-gap`)
   in from the screen's top and sides. They are as tall as the
-  rail's buttons on every screen (hud.js `fitNext`). The face and the
+  rail's buttons on every screen (hud.js `fitControls`). The face and the
   touch screen's target, which switches between carry and combat, show only where the player can switch: not in a game with no Ooga to walk (Drop, Orbit, Mine, the hall's
   machines and cabinets), while a game keeps the Ooga in combat (the ghost hunt), or at a card table; Cloud Hopper keeps
-  it. In either layout.
+  it.
 - **Top centre** starts level with the rail, inside the safe area. Music, the microphone note, pet control,
   the folded room action and duel controls take only the rows they show. Each line centres where it fits
   between equipment and rail or drops under the controls. On touch screens the optional corner map
   stays below the visible actions. The folded action leaves room for the drawer
-  and the expanded room panel scrolls below the controls. Classic keeps its title above the room action.
+  and the expanded room panel scrolls below the controls.
 - **Temporary messages** share a stack at the bottom centre. The newest message pushes older ones up. The stack
   fits ten lines of text or half the visible screen height, whichever is smaller. Wrapped lines count separately.
   Timed hints and dropout notices share this space with gameplay and Commons messages. If a new entry
@@ -37,7 +39,7 @@ character studio and most suite pages do. The runner respects explicit `ui=next`
   - during pet control, Dismount or Return to Ooga below the microphone note, with the P shortcut on desktop
   - the bell, with every notification (`docs/review-notices.md`); signed out it shows too, and its list says what signing
     in brings, with Sign in where the page can
-  - the menu, which holds Map, so the rail has no Map of its own and no place shows the classic Map tile
+  - Menu, which includes Map where destinations are available
 - **Touch minimap** shows just the round radar, aligned with Menu’s right edge. It shrinks to fit above
   Jump when combat or the drawer lifts the controls. Tap it to open the full map. The controls beside
   the Corner minimap switch change the radar’s range independently of the full map.
@@ -46,13 +48,13 @@ character studio and most suite pages do. The runner respects explicit `ui=next`
   Commons, a review of the visitor's pull request). Each goes after six seconds, or stays while the pointer rests on
   the cards; a click opens it as its row under the bell would, × puts the card away and leaves it unread there, and
   opening the bell puts every card away. The bell stays the place for what was missed. The "… is online" line that
-  would otherwise appear in the bottom stack stays off it when there is a card. A phone, a tablet and the classic layout have no cards.
+  would otherwise appear in the bottom stack stays off it when there is a card. Phones and tablets have no cards.
 - **The menu**, under its button. Its header names the place, carved in the island's letters as the panels' titles
   are, and gives the time and block height. Below that it lists:
   - Map, which in ₿IFRÖST also lists the other lands and the independent sites
   - Controls
   - Sound
-  - the panels (Bananas, Contributing Oogas, Online Oogas, The Commons, Ooga Chat), each with its tab's pixel icon, its
+  - the panels (Bananas, Contributing Oogas, Online Oogas, The Commons, Ooga Chat), each with its pixel icon, its
     name, a line on what it holds and its unread count, the panels that are up lit and, signed out, the ones that need a
     sign-in greyed out. The Ember Den's own panel comes first among them, in the Ember Den. Choosing one opens it
     and puts the menu away. In the Ember Den's table view, where the panels lie under the table, they are left out.
@@ -63,15 +65,15 @@ character studio and most suite pages do. The runner respects explicit `ui=next`
     out of sight.
   - the account: who is signed in, with Sign out, or Sign in with GitHub
 
-  Each item presses the control it stands for, so no scene's wiring changes. Escape, × or a press outside closes it.
+  Map, Controls and Sound open directly from their menu buttons. Escape, × or a press outside closes it.
   The menu names a game with no zone line of its own (Ooga Drop, Orbit, Mine, Block Frenzy) by its title card.
 - **Shared controls.** Online Oogas, Contributing Oogas and Ooga Chat share one footer. It follows the lowest
   visible bottom edge among those windows, with the frontmost winning a tie. The smile opens reactions for the
   active voice session. The row reserves space for Mute/Unmute, the microphone picker and Join/Leave voice.
   If a profile fails to load, the selected handle stays visible alongside the player's voice controls.
   Unavailable actions stay disabled, including when signed out on a hosted island. The Commons and Room chat
-  keep their own composer buttons. In the classic layout, which has no menu, the footer also offers sign-in or sign-out.
-- **The panels' windows** have no tabs. A row of the list opens its panel, as its tab did, and clears its count: in the
+  keep their own composer buttons. Sign in and Sign out live in Menu.
+- **Panel windows** open from Menu. Choosing a panel clears its unread count. It opens in the
   drawer while the drawer is down, else in a window of its own a step down and left of the window in front, the same
   size, so several panels can be up at once; the menu opens the next. A row whose panel is
   up brings its window to the front, and a notification opens its panel the same way. Each panel keeps its carved
@@ -85,7 +87,6 @@ character studio and most suite pages do. The runner respects explicit `ui=next`
   further than leaves the same gap under the buttons as above them, to the screen's top.
   On phones the default Online Oogas drawer makes room for your row and the first other player's link above
   the voice footer. On short screens the movement and action controls step aside while that drawer is open.
-  The classic layout keeps its one drawer, with its tabs.
 - **The poker seat's panel** (the players, the board and, on the visitor's turn, the betting panel under them) is a
   window too wherever the two stand as one (wider than 560px and taller than 520px, outside the Table view): its
   Players heading (or a watched table's name) or its bare glass moves both together, kept on the screen and under the
@@ -104,19 +105,14 @@ character studio and most suite pages do. The runner respects explicit `ui=next`
   place under the right thumb. In combat Shoot! or Hit! stands under it, the pair centred on the same middle (dark
   glass, jump edged in amber and an attack in red, filled while pressed), the weapon in hand held to fire or charge (the
   club taken out when nothing is in hand; Cloud Hopper's hook first while it holds one), shown only where the weapon
-  buttons are; both rise with the stick over an open drawer. The classic layout has no Shoot! button. Ooga Orbit and
+  buttons are; both rise with the stick over an open drawer. Ooga Orbit and
   Ooga Drop keep the right stick, which flies them.
 
 ## The look
 
-It follows the Ember Den's den pages (the poker tab): dark glass with a hairline edge, system lettering, quiet
-translucent buttons and a distinct color for what is switched on. The classic wood and stone come
-from tokens (`--planks`, `--wood`, `--stone`, `--ink` and their kin in `src/native.css`), and the new layout sets those
-tokens to glass on `body[data-ui="next"]`, so every panel follows. The rest of its rules in `src/style.css` take off
-what glass has no use for (nail heads, drop shadows) and place the rail, the menu, the drawer and the equipment row.
-The panels keep the classic look's own type: their carved titles, the classic font for their figures and labels, and
-Feed the Oogas as the classic amber button in carved lettering (`.feed-open` and `.panel-primary` keep the classic
-`--ink`, `--wood-edge` and `--nail`, and their carved signs).
+The island and Ooga Chat share dark glass, a thin border and system lettering through the tokens in
+`src/native.css`. Use those tokens for new controls. The placement of Menu, the equipment row and the
+drawer lives in `src/style.css`. The panel titles and Feed the Oogas keep their carved lettering.
 
 The island, World Map and standalone Ooga Chat share the SVG dropdown triangle in `src/native.css`. It is 10px wide,
 12px from the right edge, with at least 6px clear of the label. Expandable sections point up while open.
@@ -151,21 +147,17 @@ Use the live menus from the top-right menu button. They exercise the same markup
 | HQ room card | Fold and reopen, with a voice notice and without it |
 
 For an authorized play-test use the built page at 1280px wide, 390×844 and in short landscape.
-Start with the default HUD. Try an isolated action, a second action appearing and disappearing,
+Try an isolated action, a second action appearing and disappearing,
 wrapped equipment, the drawer, long labels and a keyboard or touch dismissal. Check that only visible
-actions take space and that focus and the last control stay reachable. Repeat in `?ui=classic`.
-Record any unplayed cases in the PR. The hub's desktop and phone sessions explicitly select
-`ui=next` for the room banner and shared footer. The HQ office sessions exercise the classic room card.
+actions take space and that focus and the last control stay reachable. Record unplayed cases in the PR.
+The runner uses the same HUD for regular visits, the room banner, the shared footer and the studio.
 
 ## Files
 
-- `src/js/game-menu.js`: `choose(params)` (the director's, before any HUD is made) and `create()` (the rail and the
-  menu; it does nothing under the classic layout)
-- `src/js/hud.js` `fitNext`: places the equipment row, the place's strip and the drawer's top under the
-  new layout
-- `src/js/sheet.js` `toggle`, `opened`, `names` (the panels on offer), `unread` (one panel's count) and `selectTab`'s
-  `viewed`
-- `src/js/sound-panel.js`: opens under the menu button when its own button is not shown
+- `src/js/game-menu.js` builds the panel list, routes scene actions and manages focus.
+- `src/js/hud.js` places the equipment and scene controls with `fitControls` and measures their lower edge.
+- `src/js/sheet.js` owns the windows, unread counts and saved layout. Opening a panel from Menu marks it viewed.
+- `src/js/sound-panel.js` opens the mixer below Menu.
 - a scene's optional `menuItems()` (game-menu.js): items of its own the menu lists above Map, each `{ label, pressed,
   pair, take }`; the Ember Den's table view (`scene-poker.js`) is the one so far
 

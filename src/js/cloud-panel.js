@@ -573,7 +573,7 @@
     const id = calls.room ? calls.room.id : null;
     if (id !== roomShown) { roomShown = id; if (BL.players) BL.players.refresh(); }
   }));
-  const showPanel = () => { if (!BL.sheet.visible(panel)) BL.sheet.tabFor(panel)?.click(); };
+  const showPanel = () => { if (!BL.sheet.visible(panel)) BL.sheet.selectTab("cloud", true); };
   let switcher = null, joining = 0;
   // Made the first time it is wanted: a wood-framed modal, its words on a stone slab, Switch chats the amber action.
   const switchDialog = () => {

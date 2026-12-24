@@ -19,22 +19,8 @@ import { externalizeAudio } from "../scripts/distribution-audio.mjs";
 import { bakeKeepGeometry, writeKeepGeometry } from "../scripts/distribution-keep.mjs";
 import { PICTURE_MODULES, externalizeModules, externalizePage, externalizePictures } from "../scripts/distribution-modules.mjs";
 import { minifyCss, minifyJs, pack } from "../scripts/distribution-minify.mjs";
-import { launch as launchChrome, acquire as acquireChrome, dispose, driverError } from "./browser.mjs";
+import { launch, acquire, dispose, driverError } from "./browser.mjs";
 import { writeCharacters } from "../scripts/characters.mjs";
-// Every page the suite opens runs the classic banner (`ui=classic`), which its checks measure, unless the address names a
-// layout itself; visitors get the new one (game-menu.js `choose`, docs/hud-layout.md).
-// (added to the address as written, before any hash, so the rest of its query reaches the page unchanged)
-const classicBanner = (url) => {
-  const hash = url.indexOf("#"), head = hash < 0 ? url : url.slice(0, hash);
-  if (!/^(https?|file):/.test(url) || /[?&]ui=/.test(head)) return url;
-  return `${head}${!head.includes("?") ? "?" : /[?&]$/.test(head) ? "" : "&"}ui=classic${hash < 0 ? "" : url.slice(hash)}`;
-};
-const pinClassic = (b) => {
-  if (!b.classicBanner) { const open = b.open; b.open = (url) => open(classicBanner(url)); b.classicBanner = true; }
-  return b;
-};
-const launch = async (opts) => pinClassic(await launchChrome(opts));
-const acquire = async (opts) => pinClassic(await acquireChrome(opts));
 import { previewResponse } from "../scripts/preview-response.mjs";
 const emptyPeerPreviewProof = async () => {
   const context={window:{}};
@@ -409,7 +395,7 @@ const destinationMapPadEscapeProof = () => {
   map.dispose();
   return { passedDialog, passedCard, opened, closed, keyboardPassed, floatingOpens, refusedPassed, unavailablePassed };
 };
-// Rule: a first visit to the island pulses the controls button once (issue 755), no text; opening Controls or a press
+// Rule: a first visit to the island pulses Menu once (issue 755), no text; opening Controls or a press
 // anywhere but the button records it for good, a pulse left to run out is not recorded, and a visitor with the key never sees it.
 const destinationMapControlsHintProof = () => {
   const visit = stored => {
@@ -430,7 +416,7 @@ const destinationMapControlsHintProof = () => {
     runInNewContext(readFileSync(join(root, "src/js/destination-map.js"), "utf8"), context);
     const scene = { id: "hub", coachingReady: true }, map = window.BL.destinationMap.create({ current: () => scene, ready: () => true });
     map.connect({ available: () => true, directionsOnly: () => false, selected: () => null, names: () => ["pile"], label: n => n, travel: () => true, position: () => null });
-    const button = el("controls-help-button");
+    const button = el("rail-menu");
     const press = target => { for (const fn of [...presses]) fn({ target }); };
     return { map, scene, button, press, presses, timers, store, controls: el("controls-help") };
   };
@@ -23763,7 +23749,7 @@ const hudVisit = { name: "hub HUD lifetime", why: "regression: scene visits recr
     })()`);
     record("HUD lifetime: leaving releases input and audio, the chosen policy retains or rebuilds the graph, fresh visit handlers fire once, and reused rows retain sorting, units and the away toggle", parked.policy && parked.empty && parked.quiet && parked.targets === 0 && !parked.audio && r.painted && r.graph && r.ended && r.calls === 1 && r.roster && r.leaders && r.visible > 0 && r.ranked && r.sats && r.hidden && r.away, JSON.stringify({ parked, resumed: r }));
     // The few donors so far, then more donors than the old ten-row board held and a full recent list over the message bar.
-    const was = await b.evaluate(`(() => { const s = document.getElementById("sheet"), tab = s.dataset.open === "true" ? s.querySelector("[data-tab][aria-selected='true']")?.dataset.tab || null : null; __ooga.hud.selectTab("bananas"); return tab; })()`);
+    const was = await b.evaluate(`(() => { const s = document.getElementById("sheet"), tab = s.dataset.open === "true" ? s.querySelector(".panel:not([hidden])")?.dataset.panel || null : null; __ooga.hud.selectTab("bananas"); return tab; })()`);
     const short = await b.evaluate(BANANA_LISTS);
     await b.evaluate(SEED_DONORS(12, "lister"));
     const lists = await b.evaluate(BANANA_LISTS);
@@ -23786,7 +23772,8 @@ const hudVisit = { name: "hub HUD lifetime", why: "regression: scene visits recr
       return out;
     })()`);
     // The later steps on this page find the panel as it was.
-    await b.evaluate(was ? `__ooga.hud.selectTab(${JSON.stringify(was)})` : `document.getElementById("sheet-bananas").click()`);
+    await b.evaluate('if (BL.sheet.visible(document.getElementById("bananas-panel"))) BL.sheet.closePanel("bananas")');
+    if (was) await b.evaluate(`__ooga.hud.selectTab(${JSON.stringify(was)})`);
     record("HUD lifetime: the Bananas panel lists every donor in rank order inside a five-row window, the latest tips in a window at least as tall that takes the slab's spare room however few either holds, and each scrolls to its last entry",
       short.rows < 5 && short.rows === short.donors && short.names && bananaWindowsMatch(short, lists) && bananaListsHold(lists) && lists.rows > 10
       && tall.visible && !tall.slabScrolls && tall.fills && Math.abs(tall.window - lists.window) <= 0.5 && tall.recentWindow > tall.window + 100 && bananaFeedFooted(tall), JSON.stringify({ short, lists, tall }));
@@ -26025,8 +26012,8 @@ const sheetMovementKeys = async b => {
 const sharedPanelTravel = { name: "shared panel travel", why: "regression: Arcade CSS, kiosk hiding and mobile entry folds discarded the visible shared choice across ordinary travel", run: async b => {
   const read = () => b.evaluate(`(() => { const s = document.getElementById("sheet"); return {
     scene: __ooga.scene, open: s.dataset.open, hidden: s.hidden, painted: getComputedStyle(s).display !== "none",
-    tab: s.querySelector('[aria-selected="true"]')?.dataset.tab || null,
-    panels: document.querySelectorAll(".sheet").length, content: [...document.querySelectorAll(".sheet [data-panel]")].map(p => p.dataset.panel).sort().join(","),
+    tab: s.dataset.open === "true" ? s.querySelector(".panel:not([hidden])")?.dataset.panel : null,
+    poker: BL.sheet.visible(document.getElementById("poker-panel")), panels: document.querySelectorAll(".sheet").length, content: [...document.querySelectorAll(".sheet [data-panel]")].map(p => p.dataset.panel).sort().join(","),
     saved: JSON.parse(localStorage.getItem("oogaboogaland.sheet.v1")), subscriptions: __panelTravel.live.size
   }; })()`);
   const listeners = async () => {
@@ -26053,10 +26040,10 @@ const sharedPanelTravel = { name: "shared panel travel", why: "regression: Arcad
     let state = await read();
     record("shared panel: Chat selected in Arcade stays open on mainland", state.open === "true" && state.tab === "chat" && state.painted, JSON.stringify(state));
     await tourGo(b, "arcade");
-    await b.evaluate('__ooga.hud.selectTab("bananas")');
+    await b.evaluate('BL.sheet.closePanel("chat"); __ooga.hud.selectTab("bananas")');
     for (let pass = 0; pass < 2; pass++) {
       const rows = [];
-      if (pass) await b.evaluate('document.getElementById("sheet-bananas").click()');
+      if (pass) await b.evaluate('document.querySelector("#bananas-panel .people-close").click()');
       for (const id of ["hub", "lab", "factory", "hangar", "bifrost", "poker", "arcade"]) {
         await tourGo(b, id); state = await read(); rows.push(state);
         if (id === "hub") record("shared panel: latest Arcade selection returns to the mainland " + (pass ? "closed" : "open"), state.saved.tab === "bananas" && state.open === String(!pass), JSON.stringify(state));
@@ -26067,7 +26054,7 @@ const sharedPanelTravel = { name: "shared panel travel", why: "regression: Arcad
       // The Ember Den opens its own tab once its tables are drawn (poker-den.js, `sheet.offer`), which may come after the
       // row is read; the next place puts the visitor's choice back.
       const kept = r => r.open === String(!pass) && r.saved.tab === "bananas";
-      record("shared panel: ordinary environments preserve the " + (pass ? "closed" : "open") + " choice and one content owner, the Ember Den opening its own tab", rows.every(r => r.scene && r.painted && !r.hidden && (kept(r) || r.scene === "poker" && r.open === "true" && r.tab === "poker") && r.panels === 1 && r.content === "bananas,chat,cloud,players,poker,roster"), JSON.stringify(rows));
+      record("shared panel: ordinary environments preserve the " + (pass ? "closed" : "open") + " choice and one content owner, the Ember Den opening its own tab", rows.every(r => r.scene && r.painted && !r.hidden && (kept(r) || r.scene === "poker" && r.open === "true" && r.poker) && r.panels === (r.poker && r.tab !== "poker" ? 2 : 1) && r.content === "bananas,chat,cloud,players,poker,roster"), JSON.stringify(rows));
     }
     record("shared panel: repeated travel keeps net subscriptions, DOM and event listeners bounded", rounds[0].subscriptions === rounds[1].subscriptions && rounds[0].metrics.dom === rounds[1].metrics.dom && JSON.stringify(rounds[0].listeners) === JSON.stringify(rounds[1].listeners), JSON.stringify(rounds));
     await b.evaluate('__ooga.hud.selectTab("bananas"); __ooga.hud.foldPanels()');
@@ -26086,11 +26073,11 @@ const sharedPanelBuildings = { name: "shared panel buildings", why: "regression:
   const ids = await b.evaluate('[...__ooga.dsb.interiors.registry.keys()]');
   const rows = [];
   for (let pass = 0; pass < 2; pass++) {
-    if (pass) await b.evaluate('document.getElementById("sheet-bananas").click()');
+    if (pass) await b.evaluate('document.querySelector("#bananas-panel .people-close").click()');
     for (const id of ids) {
       const r = await b.evaluate(`(() => { const I = __ooga.dsb.interiors; I.review(${JSON.stringify(id)}, true); __ooga.advance(.5,1/60);
         const s = document.getElementById("sheet"), inside = I.active?.definition.id, shown = !s.hidden && getComputedStyle(s).display !== "none", open = s.dataset.open;
-        document.getElementById("destination-hud").click();
+        document.getElementById("rail-menu").click(); document.getElementById("destination-hud").click();
         const map = document.getElementById("minimap-full"), entries = map.querySelectorAll("#minimap-places [data-place]"), outside = map.open && entries.length === 1 && entries[0].dataset.place === "outside";
         entries[0]?.click(); const go = document.getElementById("minimap-card-b"); go.click();
         const blocked = (go.hidden || go.disabled) && !!I.active; document.getElementById("minimap-full-close").click();
@@ -26113,10 +26100,10 @@ const sharedPanelGameplay = { name: "shared panel gameplay", why: "regression: a
       const playing = !s.hidden && s.querySelector(".sheet-body").inert;
       document.getElementById("mode-hud").click(); H.selectTab("roster"); window.dispatchEvent(new Event("resize"));
       const held = !s.hidden && s.dataset.open === "true"; C.finish(0); __ooga.advance(1.1,1/60);
-      const ended = !s.hidden && s.dataset.open === "true" && s.querySelector('[aria-selected="true"]').dataset.tab === "roster";
+      const ended = !s.hidden && s.dataset.open === "true" && s.querySelector(".panel:not([hidden])").dataset.panel === "roster";
       return { intro, playing, held, ended }; })()`));
     await tourGo(b, "arcade");
-    rows[rows.length - 1].returned = await b.evaluate('!document.getElementById("sheet").hidden && document.getElementById("sheet").dataset.open === "true" && document.querySelector("#sheet [aria-selected=true]").dataset.tab === "bananas"');
+    rows[rows.length - 1].returned = await b.evaluate('!document.getElementById("sheet").hidden && document.getElementById("sheet").dataset.open === "true" && document.querySelector("#sheet .panel:not([hidden])").dataset.panel === "bananas"');
   }
   record("shared panel: arcade play starts folded, permits tabs, and restores the hall choice on exit", rows.every(r => Object.values(r).every(Boolean)), JSON.stringify(rows));
   for (const [id, start, end] of [
@@ -26130,10 +26117,10 @@ const sharedPanelGameplay = { name: "shared panel gameplay", why: "regression: a
   ]) {
     await tourGo(b, id);
     const r = await b.evaluate(`(() => { const s = document.getElementById("sheet"); const idle = !s.hidden;
-      ${start}; const playing = document.body.classList.contains("arcade-game") || ${JSON.stringify(id)} === "poker" ? !s.hidden : s.hidden; const tab = document.getElementById("sheet-bananas"); if (tab.getAttribute("aria-selected") !== "true") tab.click();
+      ${start}; const playing = document.body.classList.contains("arcade-game") || ${JSON.stringify(id)} === "poker" ? !s.hidden : s.hidden; if (!BL.sheet.visible(document.getElementById("bananas-panel"))) BL.sheet.selectTab("bananas", true);
       ${end || ""}; return { idle, playing, ended: ${end ? "!s.hidden" : "true"} }; })()`);
     await tourGo(b, "arcade");
-    r.returned = await b.evaluate('!document.getElementById("sheet").hidden && document.getElementById("sheet").dataset.open === "true" && document.querySelector("#sheet [aria-selected=true]").dataset.tab === "bananas"');
+    r.returned = await b.evaluate('!document.getElementById("sheet").hidden && document.getElementById("sheet").dataset.open === "true" && document.querySelector("#sheet .panel:not([hidden])").dataset.panel === "bananas"');
     record("shared panel: " + id + " suppresses only active play and restores the current choice", Object.values(r).every(Boolean), JSON.stringify(r));
   }
 
@@ -26145,17 +26132,19 @@ for (const mobile of [false, true]) {
   // Rally is out of order for visitors; its panel rule is still checked through the retained maintenance opt-in.
   scene("arcade", { label: "shared panel gameplay", query: "wip=race", opts, steps: [sharedPanelGameplay] });
 }
-const hubSheetPersistence = { name: "side panel persistence", why: "rule: the panel docks to left, right or bottom, slides with its rail when closed, restores each open or closed layout, keeps account controls, and returns keyboard control on a canvas press", run: async (b) => {
+const hubSheetPersistence = { name: "side panel persistence", why: "rule: panels restore their windows and docked positions, close from their title and reopen from Menu, keep account controls, and return keyboard control on a canvas press", run: async (b) => {
   const url = hubPage(src, "pos=0");
   // Finishing the CSS animation alone leaves the body painted until the slide timer clears.
   const settled = () => untilPage(b, `[...document.querySelectorAll(".sheet")].every(node => !node.hasAttribute("data-sliding") && !node.getAnimations({ subtree: true }).some(animation => animation.transitionProperty && (animation.playState === "running" || animation.playState === "pending")))`);
   const motions = [];
-  const toggle = async selector => {
+  const toggle = async () => {
     motions.push(await b.evaluate(`(async () => {
-      const tab = document.querySelector(${JSON.stringify(selector)}), node = tab.closest(".sheet"), body = node.querySelector(".sheet-body");
+      const node = document.getElementById("sheet"), body = node.querySelector(".sheet-body"), menu = document.getElementById("rail-menu");
       const rect = el => { const r = el.getBoundingClientRect(); return { x: r.x, y: r.y, width: r.width, height: r.height }; };
-      const sample = () => ({ panel: rect(node), tab: rect(tab) });
-      const before = sample(); tab.click();
+      const sample = () => ({ panel: rect(node), menu: rect(menu) });
+      const before = sample();
+      if (node.dataset.open === "true") node.querySelector("#bananas-panel .people-close").click();
+      else { menu.click(); document.querySelector('[data-panel-name="bananas"]').click(); }
       const animation = node.getAnimations().find(a => a.transitionProperty === "transform");
       if (!animation) return { dock: node.dataset.dock, animated: false };
       animation.pause(); animation.currentTime = Number(animation.effect.getTiming().duration) / 2;
@@ -26169,28 +26158,22 @@ const hubSheetPersistence = { name: "side panel persistence", why: "rule: the pa
     if (!await settled()) throw Error("The panel transition did not finish");
   };
   const near = (a, b) => a && b && Object.keys(a).every(key => Math.abs(a[key] - b[key]) < 0.01);
-  const railAtEdge = (closed, opened, state) => closed.tabs.length === opened.tabs.length && closed.tabs.every((tab, i) => {
-    const before = opened.tabs[i], r = tab.rect, side = closed.dock !== "bottom";
-    return tab.name === before.name && Math.abs((side ? r.y : r.x) - (side ? before.rect.y : before.rect.x)) < 0.01
-      && r.x >= -0.01 && r.y >= -0.01 && r.x + r.width <= state.width + 0.01 && r.y + r.height <= state.height + 0.01;
-  }) && (closed.dock === "left" ? closed.rect.x + closed.rect.width <= 0.01 : closed.dock === "right" ? closed.rect.x >= state.width - 0.01 : closed.rect.y >= state.height - 0.01);
+  const offscreen = (closed, state) => closed.dock === "left" ? closed.rect.x + closed.rect.width <= 0.01
+    : closed.dock === "right" ? closed.rect.x >= state.width - 0.01 : closed.rect.y >= state.height - 0.01;
   await b.send("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value: "no-preference" }] });
   try {
   await openWithSheetState(b, url, null);
   const read = `(() => {
-    const sheet = document.getElementById("sheet"), tab = sheet.querySelector("[data-tab][aria-selected='true']")?.dataset.tab || null;
+    const sheet = document.getElementById("sheet"), tab = sheet.dataset.open === "true" ? sheet.querySelector(".panel:not([hidden])")?.dataset.panel : null;
     const saved = localStorage.getItem("oogaboogaland.sheet.v1"), shown = [...document.querySelectorAll(".sheet")].filter(node => !node.hidden && node.dataset.open === "true");
     const rect = node => { const r = node.getBoundingClientRect(); return { x: r.x, y: r.y, width: r.width, height: r.height }; };
     return { open: sheet.dataset.open, hidden: sheet.hidden, dock: sheet.dataset.dock, tab, width: innerWidth, height: innerHeight,
       panel: !!tab && BL.sheet.visible(document.querySelector('[data-panel="' + tab + '"]')),
       panels: [...document.querySelectorAll(".sheet [data-panel]")].filter(panel => BL.sheet.visible(panel)).map(panel => panel.dataset.panel),
-      tabs: [...sheet.querySelectorAll("[data-tab]")].filter(tab => !tab.hidden).map(tab => tab.dataset.tab),
       all: [...document.querySelectorAll(".sheet")].map(node => ({ id: node.id, open: node.dataset.open === "true", hidden: node.hidden,
         dock: node.dataset.dock, rect: rect(node), body: getComputedStyle(node.querySelector(".sheet-body")).visibility, inert: node.querySelector(".sheet-body").inert,
-        tabs: [...node.querySelectorAll("[data-tab]")].filter(tab => !tab.hidden).map(tab => ({ name: tab.dataset.tab, rect: rect(tab) })) })),
-      shown: shown.map(node => { return { tab: node.querySelector("[aria-selected='true']").dataset.tab, dock: node.dataset.dock,
-        rect: rect(node),
-        tabs: [...node.querySelectorAll("[data-tab]")].filter(tab => !tab.hidden).map(tab => tab.dataset.tab) }; }),
+        name: node.querySelector(".panel:not([hidden])")?.dataset.panel })),
+      shown: shown.map(node => ({ tab: node.querySelector(".panel:not([hidden])").dataset.panel, dock: node.dataset.dock, rect: rect(node) })),
       saved: saved && JSON.parse(saved) };
   })()`;
   const first = await b.evaluate(read);
@@ -26198,7 +26181,7 @@ const hubSheetPersistence = { name: "side panel persistence", why: "rule: the pa
   const bar = `(() => { const box = document.getElementById("banana-recent-bar"); return { checked: box.checked, saved: localStorage.getItem("ooga-recent-bar") }; })()`;
   const flip = `(() => { document.getElementById("banana-recent-bar").click(); return ${bar}; })()`;
   const bars = { first: await b.evaluate(bar), off: await b.evaluate(flip) };
-  await b.evaluate(`document.getElementById("sheet-bananas").click()`);
+  await b.evaluate(`document.getElementById("rail-menu").click(); document.querySelector('[data-panel-name="bananas"]').click()`);
   if (!await settled()) throw Error("The opened panel did not finish docking");
   const opened = await b.evaluate(read);
   await b.open(url);
@@ -26206,7 +26189,7 @@ const hubSheetPersistence = { name: "side panel persistence", why: "rule: the pa
   if (!await settled()) throw Error("The restored panel did not finish docking");
   const restored = await b.evaluate(read);
   bars.keptOff = await b.evaluate(bar); bars.on = await b.evaluate(flip);
-  await toggle("#sheet-bananas");
+  await toggle();
   await b.open(url);
   await untilReady(b);
   const closed = await b.evaluate(read);
@@ -26214,14 +26197,14 @@ const hubSheetPersistence = { name: "side panel persistence", why: "rule: the pa
   record("side panel: the recent donations' 1,000 sats box starts on with no saved choice, and turning it off or back on is kept across reloads",
     bars.first.checked && bars.first.saved === null && !bars.off.checked && bars.off.saved === "0" && !bars.keptOff.checked && bars.keptOff.saved === "0"
       && bars.on.checked && bars.on.saved === "1" && bars.keptOn.checked && bars.keptOn.saved === "1", JSON.stringify(bars));
-  record("side panel: first load has no selection, reloads restore its open tab, and closing slides the panel offscreen with its rail still reachable", first.open === "false" && first.tab === null && !first.panel && first.panels.length === 0 && first.shown.length === 0
-    && (first.saved === null || first.saved.open === false && first.saved.tab === "roster" && first.saved.rect === null && !("windows" in first.saved))
+  record("side panel: first load has no selection, reloads restore its open tab, and closing slides the panel offscreen with Menu still reachable", first.open === "false" && first.tab === null && !first.panel && first.panels.length === 0 && first.shown.length === 0
+    && (first.saved === null || first.saved.open === false && first.saved.tab === "roster" && first.saved.rect === null && !first.saved.windows?.length)
     && opened.open === "true" && opened.tab === "bananas" && opened.saved?.open && opened.saved.tab === "bananas"
     && restored.open === "true" && restored.tab === "bananas" && restored.panel
     && closed.open === "false" && closed.tab === null && closed.panels.length === 0 && closed.shown.length === 0 && !closed.hidden
     && !closed.saved.open && closed.saved.tab === "bananas" && closed.saved.rect
     && Math.abs(opened.all[0].rect.x + opened.all[0].rect.width - opened.width) < 0.01
-    && railAtEdge(closed.all[0], opened.all[0], closed) && closed.all[0].inert, JSON.stringify({ first, opened, restored, closed }));
+    && offscreen(closed.all[0], closed) && closed.all[0].inert, JSON.stringify({ first, opened, restored, closed }));
   // Wait past the former 1.8 s welcome timer. Even an old link requesting it must leave the controls in place.
   const arrival = async (state, choose = false) => {
     await openWithSheetState(b, url + "&welcome=1", state);
@@ -26229,7 +26212,7 @@ const hubSheetPersistence = { name: "side panel persistence", why: "rule: the pa
     if (!await untilPage(b, 'performance.now() - performance.getEntriesByName("ooga:drawn")[0].startTime >= 2100')) throw Error("First frame did not settle");
     return b.evaluate(`(() => { const s = document.getElementById("sheet"); let saved = null;
       try { saved = JSON.parse(localStorage.getItem("oogaboogaland.sheet.v1")); } catch { /* blocked storage */ }
-      return { open: s.dataset.open, tab: s.querySelector("[data-tab][aria-selected='true']")?.dataset.tab || null, saved }; })()`);
+      return { open: s.dataset.open, tab: s.dataset.open === "true" && s.querySelector(".panel:not([hidden])")?.dataset.panel, saved }; })()`);
   };
   const fresh = await arrival(null);
   const kept = await arrival({ open: false, tab: "roster" });
@@ -26242,32 +26225,34 @@ const hubSheetPersistence = { name: "side panel persistence", why: "rule: the pa
     && kept.open === "false" && !kept.tab && kept.saved?.tab === "roster"
     && chosen.open === "true" && chosen.tab === "roster" && blocked.open === "false" && !blocked.tab,
     JSON.stringify({ fresh, kept, chosen, blocked }));
-  // A layout saved before panels could only dock still lists a separate window: it loads into the one panel.
+  // Older rectangles have no explicit dock. Restore each window against its nearest edge.
   const layout = { open: true, tab: "bananas", rect: { x: 900, y: 90, width: 420, height: 480 },
-    windows: [{ tab: "roster", rect: { x: 140, y: 130, width: 360, height: 430 } }] };
+    windows: [{ tab: "roster", rect: { x: 140, y: 130, width: 360, height: 430 }, open: false }] };
   await openWithSheetState(b, url, layout);
   const placed = await b.evaluate(read);
-  await toggle("#sheet-bananas");
+  await toggle();
   const last = await b.evaluate(read);
-  record("side panel: an old free rectangle migrates to the nearest allowed edge, an older save's separate window is dropped with its tab on the one rail, and closing keeps the rail level at that edge",
-    placed.all.length === 1 && placed.shown.length === 1 && near(placed.shown[0].rect, { ...layout.rect, x: placed.width - layout.rect.width })
-    && placed.tabs.includes("roster") && placed.tabs.includes("bananas")
-    && last.shown.length === 0 && last.panels.length === 0 && last.tab === null && !last.hidden && last.dock === first.dock
-    && last.all[0].body === "hidden" && last.all[0].inert && railAtEdge(last.all[0], placed.all[0], last)
-    && !last.saved.open && last.saved.tab === "bananas" && last.saved.dock === "right" && !("windows" in last.saved), JSON.stringify({ placed, last }));
+  record("side panel: older rectangles find the nearest edge and closing one window preserves both saved positions",
+    placed.all.length === 2 && placed.shown.length === 1 && near(placed.shown[0].rect, { ...layout.rect, x: placed.width - layout.rect.width })
+    && last.shown.length === 0 && !last.panels.length && !last.tab && !last.hidden && last.dock === first.dock
+    && last.all[0].body === "hidden" && last.all[0].inert && offscreen(last.all[0], last)
+    && !last.saved.open && last.saved.tab === "bananas" && last.saved.dock === "right"
+    && last.saved.windows.length === 1 && last.saved.windows[0].tab === "roster" && near(last.saved.windows[0].rect, layout.windows[0].rect),
+    JSON.stringify({ placed, last }));
   await b.open(url); await untilReady(b);
   const closedReload = await b.evaluate(read);
-  await toggle("#sheet-bananas");
+  await toggle();
   const reopened = await b.evaluate(read);
-  record("side panel: reloading a closed rail and reopening its tab restores the panel at its previous position",
+  record("side panel: reloading a closed window and reopening it from Menu restores the panel at its previous position",
     closedReload.shown.length === 0 && !closedReload.all[0].hidden && near(closedReload.all[0].rect, last.all[0].rect)
-    && reopened.shown.length === 1 && near(reopened.all[0].rect, placed.all[0].rect), JSON.stringify({ closedReload, reopened }));
+    && reopened.shown.length === 1 && reopened.all.length === 2 && reopened.all[0].open && !reopened.all[1].open
+    && near(reopened.all[0].rect, placed.all[0].rect), JSON.stringify({ closedReload, reopened }));
   const clickHandle = async selector => {
     const point = await b.evaluate(`(() => { const r = document.querySelector(${JSON.stringify(selector)}).getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; })()`);
     await b.click(point.x, point.y);
     return b.evaluate(`document.activeElement === document.querySelector(${JSON.stringify(selector)})`);
   };
-  const mainFocus = await clickHandle("#sheet .sheet-drag"), mainKeys = await sheetMovementKeys(b);
+  const mainFocus = await clickHandle("#sheet .sheet-edge-w"), mainKeys = await sheetMovementKeys(b);
   await b.evaluate(`(() => {
     __ooga.pilot.freeCursor();
     const canvas = document.getElementById("scene");
@@ -26277,7 +26262,7 @@ const hubSheetPersistence = { name: "side panel persistence", why: "rule: the pa
   await b.click(reopened.width / 2, reopened.height / 2);
   const canvasFocus = await b.evaluate('document.activeElement === document.getElementById("scene") && window.__sheetCanvasPress');
   const canvasKeys = await sheetMovementKeys(b);
-  const backToPanel = await clickHandle("#sheet .sheet-drag"), panelKeys = await sheetMovementKeys(b);
+  const backToPanel = await clickHandle("#sheet .sheet-edge-w"), panelKeys = await sheetMovementKeys(b);
   let retriedFocus = false, retryKeys;
   try {
     await b.evaluate(`(() => {
@@ -26296,7 +26281,8 @@ const hubSheetPersistence = { name: "side panel persistence", why: "rule: the pa
   record("side panel: the panel owns keyboard focus until a canceled canvas press or denied-lock retry restores WASD, without closing or moving it",
     mainFocus && backToPanel && mainKeys === idleKeys && panelKeys === idleKeys
     && canvasFocus && retriedFocus && canvasKeys === walkingKeys && retryKeys === walkingKeys
-    && afterFocus.shown.length === 1 && afterFocus.all.every((panel, i) => panel.open && near(panel.rect, reopened.all[i].rect))
+    && afterFocus.shown.length === 1 && afterFocus.all.length === 2 && afterFocus.all[0].open && !afterFocus.all[1].open
+    && afterFocus.all.every((panel, i) => near(panel.rect, reopened.all[i].rect))
     && JSON.stringify(afterFocus.saved) === JSON.stringify(reopened.saved), JSON.stringify({ mainFocus, backToPanel, mainKeys, panelKeys, canvasFocus, retriedFocus, canvasKeys, retryKeys, afterFocus }));
   const held = await b.evaluate(`(() => {
     const H = __ooga.hud, before = localStorage.getItem("oogaboogaland.sheet.v1");
@@ -26308,31 +26294,29 @@ const hubSheetPersistence = { name: "side panel persistence", why: "rule: the pa
     const same = before === localStorage.getItem("oogaboogaland.sheet.v1");
     H.selectTab("roster");
     BL.hud.showAccount({ backend: true, me: null, room: "off", online: 0 });
-    const login = document.getElementById("account-login"), feed = document.querySelector('.sheet [data-action="feed"]'), owner = login.closest(".sheet");
-    const account = owner.id === "sheet" && !owner.hidden && owner.dataset.open === "true" && !!login.getClientRects().length && getComputedStyle(login).visibility === "visible"
-      && login.closest("[data-panel]").dataset.panel === "roster" && feed.closest("[data-panel]").dataset.panel === "bananas"
-      && document.querySelectorAll("#account-login").length === 1 && document.querySelectorAll('.sheet [data-action="feed"]').length === 1
+    const login = document.getElementById("account-top"), feed = document.querySelector('.sheet [data-action="feed"]');
+    const account = login.closest("#rail") && login.dataset.action === "account-login" && login.getBoundingClientRect().height >= 44
+      && BL.sheet.visible(document.getElementById("roster-panel")) && feed.closest("[data-panel]").dataset.panel === "bananas"
+      && document.querySelectorAll("#account-top").length === 1 && document.querySelectorAll('.sheet [data-action="feed"]').length === 1
       && !document.querySelector('.sheet-foot, #quality, .sheet [data-action="reset"]');
-    const feet = { login: ${FOOT_SPACE("#account")} };
+    const feet = {};
     BL.hud.showAccount({ backend: true, me: { id: 5, login: "footer", display: "Footer" }, room: "live", online: 1 });
-    feet.signedIn = ${FOOT_SPACE("#account")};
+    const signedIn = login.dataset.action === "account-logout" && !login.getClientRects().length;
     BL.hud.showAccount({ backend: true, me: null, room: "off", online: 0 });
     H.selectTab("bananas");
     feet.feed = ${FOOT_SPACE('#bananas-panel [data-action="feed"]')};
-    const returned = login.closest(".sheet") === owner && feed.closest(".sheet").id === "sheet"
-      && !!feed.getClientRects().length && getComputedStyle(feed).visibility === "visible"
-      && getComputedStyle(login).minHeight === getComputedStyle(feed).minHeight && parseFloat(getComputedStyle(login).minHeight) >= 44;
+    const returned = signedIn && feed.closest(".sheet").id === "sheet" && feed.getBoundingClientRect().height >= 44
+      && getComputedStyle(feed).visibility === "visible" && BL.sheet.visible(document.getElementById("roster-panel"));
     BL.hud.showAccount(BL.net.state);
     return { hidden, folded, same, account, returned, count: document.querySelectorAll(".sheet").length, feet };
   })()`);
   const { feet } = held; delete held.feet;
-  record("side panel: temporary suppression and folding survive resize, reopening restores the saved layout, and donation/account actions stay with their own panels at the same button height", Object.values(held).every(Boolean) && held.count === 1, JSON.stringify(held));
-  record("side panel: Feed the Oogas, classic sign-in and the shared voice row leave as much room under them as above them, but for a button's shadow",
-    footMatches(feet.login) && footMatches(feet.signedIn) && footMatches(feet.feed), JSON.stringify(feet));
+  record("side panel: suppression and folding survive resize, Menu restores both windows and Sign in stays on the rail", Object.values(held).every(Boolean) && held.count === 2, JSON.stringify(held));
+  record("side panel: Feed the Oogas has balanced space above and below", footMatches(feet.feed), JSON.stringify(feet));
+  await b.evaluate('document.querySelector("#roster-panel .people-close").click()');
   if (!await settled()) throw Error("The restored panels did not finish opening");
-  const fits = state => state.all.every(panel => panel.rect.x >= -0.01 && panel.rect.y >= -0.01 && panel.rect.x + panel.rect.width <= state.width + 0.01 && panel.rect.y + panel.rect.height <= state.height + 0.01
-    && (panel.dock === "left" ? Math.abs(panel.rect.x) < 0.01 : panel.dock === "right" ? Math.abs(panel.rect.x + panel.rect.width - state.width) < 0.01 : panel.dock === "bottom" && Math.abs(panel.rect.y + panel.rect.height - state.height) < 0.01)
-    && panel.tabs.every(tab => tab.rect.x >= -0.01 && tab.rect.y >= -0.01 && tab.rect.x + tab.rect.width <= state.width + 0.01 && tab.rect.y + tab.rect.height <= state.height + 0.01));
+  const fits = state => state.all.filter(panel => panel.open).every(panel => panel.rect.x >= -0.01 && panel.rect.y >= -0.01
+    && panel.rect.x + panel.rect.width <= state.width + 0.01 && panel.rect.y + panel.rect.height <= state.height + 0.01);
   const beforeEdges = (await b.evaluate(read)).all[0];
   await dragSheet(b, "#sheet [data-edge='w']", beforeEdges.rect.x - 80, beforeEdges.rect.y + beforeEdges.rect.height / 2);
   const westResized = await b.evaluate(read), west = westResized.all[0];
@@ -26340,54 +26324,52 @@ const hubSheetPersistence = { name: "side panel persistence", why: "rule: the pa
   const northResized = await b.evaluate(read), north = northResized.all[0];
   await dragSheet(b, "#sheet .sheet-corner-sw", north.rect.x - 40, north.rect.y + north.rect.height + 20);
   const resized = await b.evaluate(read);
-  await dragSheet(b, "#sheet .sheet-drag", 650, resized.height - 260);
-  const bottomDocked = await b.evaluate(read);
-  const bottomPanel = bottomDocked.all[0];
-  await toggle("#sheet-bananas");
-  const bottomClosed = await b.evaluate(read);
-  const bottomRail = bottomClosed.all[0];
-  record("side panel: side and top edges resize one dimension, corners keep the dock, and bottom closing brings its horizontal rail to the edge",
-    west.rect.width > beforeEdges.rect.width && west.rect.height === beforeEdges.rect.height && west.dock === "right" && fits(westResized)
-    && north.rect.height > west.rect.height && north.rect.width === west.rect.width && north.dock === "right" && fits(northResized)
-    && resized.all[0].dock === "right" && fits(resized) && fits(bottomDocked)
-    && bottomPanel.dock === "bottom" && railAtEdge(bottomRail, bottomPanel, bottomClosed) && bottomRail.inert
-    && await b.evaluate(`getComputedStyle(document.getElementById("sheet")).pointerEvents === "none"`), JSON.stringify({ beforeEdges, westResized, northResized, resized, bottomDocked, bottomClosed }));
-  await b.open(url); await untilReady(b);
-  const bottomReload = await b.evaluate(read);
-  await toggle("#sheet-bananas");
-  const bottomReopened = await b.evaluate(read);
-  record("side panel: a closed bottom panel reloads at the edge and reopens at its saved rectangle",
-    near(bottomReload.all[0].rect, bottomRail.rect) && !bottomReload.all[0].open
-    && near(bottomReopened.all[0].rect, bottomPanel.rect) && bottomReopened.shown.length === 1 && fits(bottomReopened), JSON.stringify({ bottomReload, bottomReopened }));
-  // To the left edge, for its own closing and opening.
-  const toLeft = bottomReopened.all[0].rect;
-  await dragSheet(b, "#sheet .sheet-drag", toLeft.width / 2, Math.max(80, (bottomReopened.height - toLeft.height) / 2) + 12);
-  const leftDocked = await b.evaluate(read);
-  await toggle("#sheet-bananas");
-  await toggle("#sheet-bananas");
-  if (leftDocked.dock !== "left") throw Error("The panel did not dock at the left edge: " + JSON.stringify(leftDocked.all[0]));
+  record("side panel: side and top edges resize one dimension and a corner resizes both within the viewport",
+    fits(westResized) && fits(northResized) && fits(resized) && west.rect.width > beforeEdges.rect.width && west.rect.height === beforeEdges.rect.height
+      && north.rect.height > west.rect.height && north.rect.width === west.rect.width
+      && resized.all[0].rect.width > north.rect.width && resized.all[0].rect.height > north.rect.height, JSON.stringify({ beforeEdges, west, north, resized }));
+  await dragSheet(b, "#bananas-panel > .panel-title", 650, resized.height - 260);
+  const moved = await b.evaluate(read);
+  await b.evaluate('document.querySelector("#bananas-panel .people-close").click()');
+  await settled(); await b.open(url); await untilReady(b);
+  const folded = await b.evaluate(read);
+  await b.evaluate(`document.getElementById("rail-menu").click(); document.querySelector('[data-panel-name="bananas"]').click()`);
+  await settled();
+  const recovered = await b.evaluate(read);
+  record("side panel: dragging a title creates a free window that keeps its position across close and reload",
+    fits(moved) && moved.dock === "free" && moved.all[0].rect.x !== resized.all[0].rect.x && folded.all[0].inert && !folded.shown.length
+      && recovered.dock === "free" && recovered.panel && near(recovered.all[0].rect, moved.all[0].rect), JSON.stringify({ moved, folded, recovered }));
+  for (const dock of ["left", "bottom"]) {
+    await openWithSheetState(b, url, { open: true, tab: "bananas", dock, rect: layout.rect });
+    const up = await b.evaluate(read);
+    await toggle();
+    const down = await b.evaluate(read);
+    await b.open(url); await untilReady(b);
+    await toggle();
+    const again = await b.evaluate(read);
+    record("side panel: saved " + dock + " dock slides offscreen and restores after reload", fits(up) && up.dock === dock && offscreen(down.all[0], down)
+      && again.dock === dock && again.panel && near(again.all[0].rect, up.all[0].rect), JSON.stringify({ up, down, again }));
+  }
   try {
     await b.send("Emulation.setDeviceMetricsOverride", { width: 844, height: 390, deviceScaleFactor: 1, mobile: false });
     await openWithSheetState(b, url, null);
-    await b.evaluate(`document.getElementById("sheet-bananas").click()`);
+    await b.evaluate(`document.getElementById("rail-menu").click(); document.querySelector('[data-panel-name="bananas"]').click()`);
     if (!await settled()) throw Error("The landscape panel did not finish docking");
     const shortOpen = await b.evaluate(read);
-    await toggle("#sheet-bananas");
+    await toggle();
     const shortClosed = await b.evaluate(read);
-    await toggle("#sheet-bananas");
+    await toggle();
     const shortReopened = await b.evaluate(read);
     record("side panel: first close and reopen in landscape slide a short default drawer to the edge without changing its saved size",
-      shortOpen.dock === "bottom" && shortOpen.all[0].rect.height < 263 && railAtEdge(shortClosed.all[0], shortOpen.all[0], shortClosed)
+      shortOpen.dock === "bottom" && shortOpen.all[0].rect.height < 263 && offscreen(shortClosed.all[0], shortClosed)
       && near(shortOpen.all[0].rect, shortReopened.all[0].rect) && shortClosed.saved.rect.height === shortOpen.all[0].rect.height, JSON.stringify({ shortOpen, shortClosed, shortReopened }));
   } finally { await b.send("Emulation.clearDeviceMetricsOverride"); }
-  record("side panel: opening and closing animate the painted panel and its tabs together on every edge while closed content is inert", motions.every(m => {
+  record("side panel: opening and closing animate the painted panel on every saved edge while closed content is inert", motions.every(m => {
     if (!m.animated || !m.content || !m.accessible || !m.painted) return false;
     const axis = m.dock === "bottom" ? "y" : "x", other = axis === "x" ? "y" : "x";
     const moved = m.after.panel[axis] - m.before.panel[axis], middle = m.middle.panel[axis] - m.before.panel[axis];
     return Math.abs(moved) > 1 && middle / moved > 0 && middle / moved < 1
-      && Math.abs((m.middle.tab[axis] - m.before.tab[axis]) - middle) < 0.01
-      && Math.abs((m.after.tab[axis] - m.before.tab[axis]) - moved) < 0.01
-      && Math.abs(m.after.tab[other] - m.before.tab[other]) < 0.01;
+      && m.after.panel[other] === m.before.panel[other] && near(m.before.menu, m.middle.menu) && near(m.before.menu, m.after.menu);
   }) && ["left", "right", "bottom"].every(dock => [false, true].every(open => motions.some(m => m.dock === dock && m.open === open))), JSON.stringify(motions));
   } finally { await b.send("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value: "reduce" }] }); }
 } };
@@ -26552,24 +26534,29 @@ const hubMuteKey = { name: "voice mute key", why: "regression: M reserves voice 
   record("voice mute key: inputs, message fields, editable content and modified shortcuts stay untouched, with environment mute as the voice-off fallback",
     r.fields.every(row => row.typing) && r.modifiers && r.fallback, JSON.stringify({ fields: r.fields, modifiers: r.modifiers, fallback: r.fallback }));
 } };
-const hubChat = { name: "ooga chat", why: "regression: Chat releases pre-focus movement and fits keyboard-reduced viewports; Ooga Chat stays hidden while signed out like Online Oogas, keeps the last 100 lines as plain text, never pulls a reader back down, and Enter sends while Escape only leaves the input", run: async (b) => {
+const hubChat = { name: "ooga chat", why: "regression: Chat releases pre-focus movement and fits keyboard-reduced viewports; The Commons stays locked while signed out like Online Oogas, keeps the last 100 lines as plain text, never pulls a reader back down, and Enter sends while Escape only leaves the input", run: async (b) => {
   // No backend in the suite: retain the saved selection while its tab is unavailable.
   await openWithSheetState(b, hubPage(src, "pos=0"), { open: true, tab: "chat" });
-  const none = await b.evaluate(`({ hidden: document.getElementById("chat-tab").hidden, tab: document.querySelector("[data-tab][aria-selected='true']")?.dataset.tab || null,
+  const none = await b.evaluate(`({ locked: !BL.sheet.names().includes("chat"), tab: document.querySelector(".sheet[data-open=true] .panel:not([hidden])")?.dataset.panel || null,
     panel: document.getElementById("chat-panel").hidden, saved: JSON.parse(localStorage.getItem("oogaboogaland.sheet.v1")), offline: BL.net.sendChat("hi") })`);
   const r = await b.evaluate(`(() => {
-    const C = BL.chat, $ = (id) => document.getElementById(id), tab = $("chat-tab"), input = $("chat-input"), send = $("chat-send"), log = $("chat-log");
-    const out = {};
+    const C = BL.chat, $ = (id) => document.getElementById(id), input = $("chat-input"), send = $("chat-send"), log = $("chat-log");
+    const out = {}, locked = () => {
+      $("rail-menu").click();
+      const blocked = ["chat", "players"].every(name => document.querySelector('[data-panel-name="' + name + '"]').disabled);
+      $("game-menu-close").click();
+      return blocked && $("chat-panel").hidden && $("players-panel").hidden;
+    };
     BL.net.state.backend = true;
     C.account({ backend: true, me: null, room: "off" });
     window.dispatchEvent(new Event("resize"));
-    out.signedOut = tab.hidden && $("chat-panel").hidden && $("players-tab").hidden && input.disabled && send.disabled && document.activeElement !== input;
+    out.signedOut = locked() && input.disabled && send.disabled && document.activeElement !== input;
     BL.net.state.me = { id: 9, login: "Tester", display: "Tester" };
     C.account({ backend: true, me: BL.net.state.me, room: "live" });
     window.dispatchEvent(new Event("resize"));
-    tab.click();
+    $("chat-panel").querySelector(".people-close").click();
     out.folded = $("sheet").dataset.open === "false";
-    tab.click();
+    $("rail-menu").click(); document.querySelector('[data-panel-name="chat"]').click();
     out.saved = JSON.parse(localStorage.getItem("oogaboogaland.sheet.v1")).tab;
     out.focused = document.activeElement === input || !matchMedia("(pointer: fine)").matches;
     const line = (i) => ({ id: i + 1, at: 0, login: i % 2 ? "tester" : "peer", name: i % 2 ? "Tester" : "Peer", text: "line " + i });
@@ -26677,7 +26664,7 @@ const hubChat = { name: "ooga chat", why: "regression: Chat releases pre-focus m
     BL.net.state.me = null;
     C.account({ backend: true, me: null, room: "off", logoutEpoch: 1 });
     window.dispatchEvent(new Event("resize"));
-    out.logout = input.value === "" && log.childElementCount === 0 && C.stats.lines === 0 && tab.hidden && $("chat-panel").hidden && $("players-tab").hidden;
+    out.logout = input.value === "" && log.childElementCount === 0 && C.stats.lines === 0 && locked();
     BL.net.state.me = { id: 9, login: "Tester" };
     C.account({ backend: true, me: BL.net.state.me, room: "live", logoutEpoch: 1 });
     window.dispatchEvent(new Event("resize"));
@@ -26710,7 +26697,7 @@ const hubChat = { name: "ooga chat", why: "regression: Chat releases pre-focus m
     const escapedInput = await b.evaluate(`({ y: __ooga.controls.read().y, focus: document.activeElement.id, open: document.getElementById("sheet").dataset.open })`);
     inputTransitions.push({ id, held, released, isolated, composing, ...escapedInput });
   }
-  record("ooga chat: both editors release movement held before focus, isolate typed movement and retain IME-safe Escape", inputTransitions.every(r => r.held === 1 && r.released === 0 && r.isolated === 0 && r.composing && r.y === 0 && r.focus === "chat-tab" && r.open === "true"), JSON.stringify(inputTransitions));
+  record("ooga chat: both editors release movement held before focus, isolate typed movement and retain IME-safe Escape", inputTransitions.every(r => r.held === 1 && r.released === 0 && r.isolated === 0 && r.composing && r.y === 0 && r.focus === "rail-menu" && r.open === "true"), JSON.stringify(inputTransitions));
   // Exercise the responsive default drawer before the separately resized-panel keyboard check.
   await b.evaluate(`document.querySelector("#sheet .sheet-drag").dispatchEvent(new MouseEvent("dblclick", { bubbles: true }))`);
   const keyboardLayouts = [];
@@ -26725,7 +26712,7 @@ const hubChat = { name: "ooga chat", why: "regression: Chat releases pre-focus m
         keyboardLayouts.push(await b.evaluate(`(() => {
           const sheet = document.getElementById("sheet"), field = document.getElementById(${JSON.stringify(id)}), viewport = visualViewport;
           const saved = Object.fromEntries(["height", "offsetTop"].map(key => [key, Object.getOwnPropertyDescriptor(viewport, key)]));
-          const measure = () => { const r = sheet.getBoundingClientRect(), f = field.getBoundingClientRect(), toggle = sheet.querySelector(".sheet-toggle").getBoundingClientRect(), panel = document.getElementById("chat-panel").getBoundingClientRect(); return { bottom: parseFloat(getComputedStyle(sheet).bottom), top: r.top, edge: r.bottom, toggleTop: toggle.top, fieldTop: f.top, fieldBottom: f.bottom, panelTop: panel.top, panelBottom: panel.bottom }; };
+          const measure = () => { const r = sheet.getBoundingClientRect(), f = field.getBoundingClientRect(), grip = sheet.querySelector(".sheet-edge-n").getBoundingClientRect(), panel = document.getElementById("chat-panel").getBoundingClientRect(); return { bottom: parseFloat(getComputedStyle(sheet).bottom), top: r.top, edge: r.bottom, gripTop: grip.top, fieldTop: f.top, fieldBottom: f.bottom, panelTop: panel.top, panelBottom: panel.bottom }; };
           try {
             field.focus();
             Object.defineProperty(viewport, "height", { configurable: true, value: innerHeight - 212 });
@@ -26750,10 +26737,10 @@ const hubChat = { name: "ooga chat", why: "regression: Chat releases pre-focus m
     await b.send("Emulation.clearDeviceMetricsOverride");
     await untilPage(b, `innerWidth === ${originalViewport.width} && innerHeight === ${originalViewport.height} && document.getElementById("sheet").dataset.dock === ${JSON.stringify(originalViewport.dock)}`);
   }
-  record("ooga chat: portrait and both landscape editors lift above the keyboard, stay within the visual viewport and clear positioning/listeners on blur", keyboardLayouts.every(r => r.laidOut && r.focused && r.cleared && r.detached && [r.resized, r.scrolled].every(m => m.bottom === 200 && m.top >= r.visibleTop && m.toggleTop >= r.visibleTop && m.edge <= r.visibleBottom + 1 && m.fieldTop >= m.panelTop - 1 && m.fieldBottom <= m.panelBottom + 1)), JSON.stringify(keyboardLayouts));
-  await dragSheet(b, "#sheet .sheet-drag", originalViewport.width / 2, originalViewport.height - 400);
+  record("ooga chat: portrait and both landscape editors lift above the keyboard, stay within the visual viewport and clear positioning/listeners on blur", keyboardLayouts.every(r => r.laidOut && r.focused && r.cleared && r.detached && [r.resized, r.scrolled].every(m => m.bottom === 200 && m.top >= r.visibleTop && m.gripTop >= r.visibleTop && m.edge <= r.visibleBottom + 1 && m.fieldTop >= m.panelTop - 1 && m.fieldBottom <= m.panelBottom + 1)), JSON.stringify(keyboardLayouts));
+  await b.evaluate(`document.querySelector("#sheet .sheet-edge-n").dispatchEvent(new KeyboardEvent("keydown", {key:"ArrowUp", bubbles:true}))`);
   const retainedSize = await b.evaluate(`(async () => {
-    const sheet = document.getElementById("sheet"), input = document.getElementById("chat-input"), viewport = visualViewport;
+    const sheet = document.getElementById("sheet"), input = document.getElementById("chat-input"), viewport = visualViewport, originalDock = sheet.dataset.dock;
     const descriptors = Object.fromEntries(["height", "offsetTop"].map(key => [key, Object.getOwnPropertyDescriptor(viewport, key)]));
     const before = sheet.getBoundingClientRect(), saved = localStorage.getItem("oogaboogaland.sheet.v1");
     let reduced, kept;
@@ -26762,8 +26749,8 @@ const hubChat = { name: "ooga chat", why: "regression: Chat releases pre-focus m
       Object.defineProperty(viewport, "height", { configurable: true, value: 344 });
       Object.defineProperty(viewport, "offsetTop", { configurable: true, value: 12 });
       viewport.dispatchEvent(new Event("resize")); viewport.dispatchEvent(new Event("scroll"));
-      const r = sheet.getBoundingClientRect(), tab = sheet.querySelector("[data-tab]:not([hidden])").getBoundingClientRect();
-      reduced = sheet.dataset.dock === "bottom" && r.height < before.height && r.bottom <= 356 && tab.top >= 12;
+      const r = sheet.getBoundingClientRect(), grip = sheet.querySelector(".sheet-edge-n").getBoundingClientRect();
+      reduced = sheet.dataset.dock === originalDock && r.height < before.height && r.bottom <= 356 && grip.top >= 12;
       await new Promise(resolve => setTimeout(resolve, 150));
       kept = saved === localStorage.getItem("oogaboogaland.sheet.v1");
     } finally {
@@ -26775,24 +26762,35 @@ const hubChat = { name: "ooga chat", why: "regression: Chat releases pre-focus m
     return { reduced, kept, before: before.height, after: after.height, restored: before.x === after.x && before.y === after.y && before.width === after.width && before.height === after.height };
   })()`);
   record("ooga chat: a docked panel fits the software keyboard without saving a smaller size, then restores its previous rectangle", retainedSize.reduced && retainedSize.kept && retainedSize.restored, JSON.stringify(retainedSize));
-  const escaped = await b.evaluate(`(() => { BL.net.sendChat = window.__chatSend; const out = { blurred: document.activeElement !== document.getElementById("chat-input"), open: document.getElementById("sheet").dataset.open === "true", tab: document.querySelector("[data-tab][aria-selected='true']").dataset.tab }; BL.net.state.backend = false; BL.chat.account({ backend: false, me: null, room: "off" }); window.dispatchEvent(new Event("resize")); return out; })()`);
+  const escaped = await b.evaluate(`(() => { BL.net.sendChat = window.__chatSend; const out = { blurred: document.activeElement !== document.getElementById("chat-input"), open: document.getElementById("sheet").dataset.open === "true", tab: document.querySelector(".sheet[data-open=true] .panel:not([hidden])").dataset.panel }; BL.net.state.backend = false; BL.chat.account({ backend: false, me: null, room: "off" }); window.dispatchEvent(new Event("resize")); return out; })()`);
   record("ooga chat: hidden without a backend, signed out asks to sign in, the last 100 lines kept as text, a reader not pulled down, a rejoin to a room that forgot keeps the page's lines, Enter sends and Escape leaves the input",
-    none.hidden && none.tab === null && none.panel && none.saved.open === true && none.saved.tab === "chat" && none.offline === false && r.signedOut && r.folded && r.saved === "chat" && r.focused
+    none.locked && none.tab === null && none.panel && none.saved.open === true && none.saved.tab === "chat" && none.offline === false && r.signedOut && r.folded && r.saved === "chat" && r.focused
     && r.history[0] === 100 && r.history[1] === "line 20" && r.capped[0] === 100 && r.capped[1] === "line 50" && r.capped[2] === 100 && r.text && r.followed
     && r.reading[0] === 0 && r.reading[1] === 100 && r.reading[2] === "line 51" && r.refollowed
     && r.rejoined[0] === 100 && r.rejoined[1] === "line 54" && r.rejoined[2] === "line 153" && r.emptyRejoin && r.readerRejoin && r.followRejoin
     && r.over[0] && r.over[1] === "-1" && !r.ready[0] && r.ready[1] === "153"
     && r.announcements && r.login && r.policy && r.revision && r.ime && r.logout && r.pending && r.rejected && r.edited && r.disconnected && r.unrelated && r.echoPending && r.rateRetry && r.beforeAcceptance && r.identicalDistinct && r.lostAckRetry && r.changedId && r.correlatedClear && sent.pending && sent.sent.length === 1 && sent.sent[0].text === "  hello b  " && /^[\w-]{36}$/.test(sent.sent[0].clientId) && sent.cleared && escaped.blurred && escaped.open && escaped.tab === "chat", JSON.stringify({ none, r, sent, escaped }));
 } };
-const hubBlockHeight = { name: "header clock and block height", why: "rule: the single-digit clock is centered from its visible glyphs with a time zone, and the shared chain reading is shown beneath it", run: async (b) => {
-  const before = await b.evaluate(`(() => { const clock = document.getElementById("world-clock"), label = clock.querySelector("svg").getAttribute("aria-label"), text = label.replace(/^Ooga Booga time /, ""), cells = [...text].reduce((sum, ch) => sum + (ch === " " ? 2 : 4), -1), zone = (new Intl.DateTimeFormat("en-US", { timeZoneName: "short" }).formatToParts(new Date()).find(part => part.type === "timeZoneName")?.value || "UTC").toUpperCase().replaceAll("−", "-"); return { height: document.getElementById("world-block-height").textContent, bananas: !!document.getElementById("world-banana-count"), label, namedImage: !clock.hasAttribute("aria-label") && clock.querySelector("svg").getAttribute("role") === "img", text, zone, cells, viewWidth: clock.querySelector("svg").viewBox.baseVal.width, cssWidth: parseFloat(clock.style.width) }; })()`);
+const hubBlockHeight = { name: "menu clock and block height", why: "rule: Menu shows the time and local zone, and the block height once the shared feed has it", run: async (b) => {
+  const before = await b.evaluate(`(() => {
+    document.getElementById("rail-menu").click();
+    const clock = document.getElementById("world-clock"), block = document.getElementById("world-block");
+    const zone = (new Intl.DateTimeFormat("en-US", { timeZoneName: "short" }).formatToParts(new Date()).find(part => part.type === "timeZoneName")?.value || "UTC").toUpperCase().replaceAll("−", "-");
+    return { hidden: !block.getClientRects().length, clock: !!clock.getClientRects().length, time: clock.dateTime, label: clock.getAttribute("aria-label"), text: clock.textContent, zone };
+  })()`);
   await b.evaluate(`BL.mempool.emit({ type: "block", height: 900123, txCount: 3210 })`);
-  const after = await b.evaluate(`(() => { const height = document.getElementById("world-block-height"), block = document.getElementById("world-block"); const shown = height.textContent; return { shown, label: block.getAttribute("aria-label"), bananas: !!document.getElementById("world-banana-count"), icon: !!block.querySelector(".banana-icon") }; })()`);
-  record("header: a single-digit clock is centered from its displayed time and local zone, while the chain feed paints block height below it", before.height === "\u2014" && before.namedImage && !before.bananas && before.text === `9:00 AM ${before.zone}` && before.viewWidth === before.cells && Math.abs(before.cssWidth - before.cells / 6) < 1e-6 && after.shown === "900,123" && after.label === "Bitcoin block height 900123" && !after.bananas && !after.icon, JSON.stringify({ before, after }));
+  const after = await b.evaluate(`(() => {
+    const height = document.getElementById("world-block-height"), block = document.getElementById("world-block");
+    const state = { visible: !!height.getClientRects().length, shown: height.textContent, label: block.getAttribute("aria-label"), bananas: !!document.getElementById("world-banana-count") };
+    document.getElementById("game-menu-close").click(); return state;
+  })()`);
+  record("menu: time, zone and the incoming block height have accessible names", before.hidden && before.clock && before.time === "09:00"
+    && before.text === `9:00 AM ${before.zone}` && before.label === "Ooga Booga time " + before.text && after.visible && after.shown === "900,123"
+    && after.label === "Bitcoin block height 900123" && !after.bananas, JSON.stringify({ before, after }));
 } };
 const hubDestinationNames = { name: "destination accessible names", why: "regression: destinations need explicit accessible actions without moving the player when the map opens", run: async (b) => {
   await b.send("Accessibility.enable");
-  await b.evaluate(`__ooga.pilot.endLook(); __ooga.hud.setDetachedView("pile", true); document.getElementById("destination-hud").click()`);
+  await b.evaluate(`__ooga.pilot.endLook(); __ooga.hud.setDetachedView("pile", true); document.getElementById("rail-menu").click(); document.getElementById("destination-hud").click()`);
   const tree = await b.send("Accessibility.getFullAXTree");
   const names = ["Pile", "EntropyLab", "Ooga Booga Land", "HQ", "HQ balcony", "B1", "B1 balcony", "Disc", "Mempool Rainforest", "LN Factory", "Ooga Arcade", "B.C.A.", "₿IFRÖST", "Timechain Sphere", "Merge Rock"];
   const opened = await b.evaluate(`(() => {
@@ -26829,20 +26827,20 @@ const hubDestinationNames = { name: "destination accessible names", why: "regres
     place("lab").click();document.getElementById("minimap-card-a").click();D.update();
     const guided=!full.open&&!document.getElementById("destination-waypoint").hidden&&JSON.stringify(p)===before&&!P.looking&&localStorage.getItem("ooga-map-guide")==="lab";
     document.getElementById("destination-waypoint-stop").click();const stopped=document.getElementById("destination-waypoint").hidden&&!localStorage.getItem("ooga-map-guide");
-    document.getElementById("destination-hud").click();place("lab").click();document.getElementById("minimap-card-b").click();D.update();
+    document.getElementById("rail-menu").click(); document.getElementById("destination-hud").click();place("lab").click();document.getElementById("minimap-card-b").click();D.update();
     const returnShown=P.looking&&!document.getElementById("destination-return").hidden;
     document.getElementById("destination-return").click();const returned=!P.looking&&JSON.stringify(p)===before;
-    document.getElementById("destination-hud").click();
+    document.getElementById("rail-menu").click(); document.getElementById("destination-hud").click();
     const status=H.navigationStatus;H.navigationStatus=()=>"Finish carrying first.";
-    D.close();document.getElementById("destination-hud").click();place("lab").click();
+    D.close();document.getElementById("rail-menu").click(); document.getElementById("destination-hud").click();place("lab").click();
     const refusal=document.getElementById("minimap-card-b").disabled&&document.getElementById("minimap-card-text").textContent.includes("Finish carrying first.");H.navigationStatus=status;
     return {hq,basement,disc,surface,doors,guided,stopped,returnShown,returned,refusal};
   })()`);
   record("destinations: floor filters, entrance bearings, touch return and early refusals preserve the actor",Object.values(usability).every(Boolean),JSON.stringify(usability));
   await b.send("Input.dispatchKeyEvent", { type: "keyDown", key: "Escape", code: "Escape" });
   await b.send("Input.dispatchKeyEvent", { type: "keyUp", key: "Escape", code: "Escape" });
-  const closed = await b.evaluate(`!document.getElementById("minimap-full").open && document.activeElement.id === "destination-hud" && document.getElementById("destination-hud").getAttribute("aria-expanded") === "false" && __ooga.scene === "hub"`);
-  const buttonClosed = await b.evaluate(`(() => { document.getElementById("destination-hud").click(); document.getElementById("minimap-full-close").click(); return !document.getElementById("minimap-full").open && document.activeElement.id === "destination-hud"; })()`);
+  const closed = await b.evaluate(`!document.getElementById("minimap-full").open && document.activeElement.id === "rail-menu" && document.getElementById("destination-hud").getAttribute("aria-expanded") === "false" && __ooga.scene === "hub"`);
+  const buttonClosed = await b.evaluate(`(() => { document.getElementById("rail-menu").click(); document.getElementById("destination-hud").click(); document.getElementById("minimap-full-close").click(); return !document.getElementById("minimap-full").open && document.activeElement.id === "rail-menu"; })()`);
   // I opens the same map but is not the Map button: closing leaves the focus off it, or the next Space would press Map.
   await b.evaluate(`document.getElementById("scene").focus()`);
   for (const key of [["i", "KeyI"], ["Escape", "Escape"]]) {
@@ -26850,11 +26848,11 @@ const hubDestinationNames = { name: "destination accessible names", why: "regres
     await b.send("Input.dispatchKeyEvent", { type: "keyUp", key: key[0], code: key[1] });
     if (key[0] === "i") await b.evaluate(`window.__keyOpened = document.getElementById("minimap-full").open`);
   }
-  const keyed = await b.evaluate(`({ opened: __keyOpened, closed: !document.getElementById("minimap-full").open, focus: document.activeElement.id !== "destination-hud", expanded: document.getElementById("destination-hud").getAttribute("aria-expanded") === "false" })`);
+  const keyed = await b.evaluate(`({ opened: __keyOpened, closed: !document.getElementById("minimap-full").open, focus: document.activeElement.id !== "rail-menu", expanded: document.getElementById("destination-hud").getAttribute("aria-expanded") === "false" })`);
   // Map pressed as the Controls panel (a modal) closes opens the merged map, never the old dialog behind it.
   const afterModal = await b.evaluate(`(() => {
-    document.getElementById("controls-help-button").click(); const shown = document.getElementById("controls-help").open;
-    document.getElementById("controls-help-close").click(); document.getElementById("destination-hud").click();
+    document.getElementById("rail-menu").click(); document.getElementById("controls-help-button").click(); const shown = document.getElementById("controls-help").open;
+    document.getElementById("controls-help-close").click(); document.getElementById("rail-menu").click(); document.getElementById("destination-hud").click();
     const r = { shown, merged: document.getElementById("minimap-full").open, old: !document.getElementById("destination-map").open };
     BL.destinationMap.close(); return r;
   })()`);
@@ -26862,7 +26860,7 @@ const hubDestinationNames = { name: "destination accessible names", why: "regres
   record("destinations: Map lists all fifteen named places, opens without travelling and Escape restores its focus",
     opened.open && opened.oldClosed && opened.count === names.length && opened.stayed && opened.current === "pile" && opened.focus && opened.expanded === "true" && closed && buttonClosed
       && names.every(name => tree.result.nodes.some(node => node.role?.value === "button" && node.name?.value.startsWith(name))), JSON.stringify({ opened, closed, buttonClosed }));
-  await b.evaluate(`document.getElementById("destination-hud").click(); window.__mapElapsed = BL.scenes.hub.elapsed`);
+  await b.evaluate(`document.getElementById("rail-menu").click(); document.getElementById("destination-hud").click(); window.__mapElapsed = BL.scenes.hub.elapsed`);
   await b.send("Input.dispatchKeyEvent", { type: "keyDown", key: "w", code: "KeyW" });
   const held = await b.evaluate(`(__ooga.advance(.2, 1/60), { quiet: __ooga.pilot.controls.read().y === 0, moving: BL.scenes.hub.elapsed > __mapElapsed })`);
   await b.send("Input.dispatchKeyEvent", { type: "keyDown", key: "Escape", code: "Escape" });
@@ -26923,7 +26921,7 @@ const hubDestinationNames = { name: "destination accessible names", why: "regres
       const help = document.getElementById("controls-help"), map = document.getElementById("minimap-full");
       const otherLayer = [];
       for (const button of [1, 9]) {
-        document.getElementById("controls-help-button").click(); await tick();
+        document.getElementById("rail-menu").click(); document.getElementById("controls-help-button").click(); await tick();
         const shown = help.open && BL.padFocus.open();
         await press(button); await tick();
         otherLayer.push({ button, shown, closed: !help.open, map: map.open });
@@ -26950,7 +26948,7 @@ const hubDestinationNames = { name: "destination accessible names", why: "regres
   try {
     for(const width of [320,390]){
       await b.send("Emulation.setDeviceMetricsOverride",{width,height:width===320?640:844,deviceScaleFactor:1,mobile:true});
-      await b.evaluate(`BL.destinationMap.close();__ooga.pilot.endLook();document.getElementById("destination-hud").click()`);
+      await b.evaluate(`BL.destinationMap.close();__ooga.pilot.endLook();document.getElementById("rail-menu").click(); document.getElementById("destination-hud").click()`);
       await b.evaluate(`new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)))`);
       const misses=[];
       const tap=async selector=>{const r=await tapMapControl(selector);if(r!==true)misses.push(r);};
@@ -26971,7 +26969,7 @@ const hubDestinationNames = { name: "destination accessible names", why: "regres
       await tap("#minimap-card-a");
       const guided=await b.evaluate(`(BL.destinationMap.update(),!document.getElementById("minimap-full").open&&!document.getElementById("destination-waypoint").hidden&&!__ooga.pilot.looking)`);
       await tap("#destination-waypoint-stop");
-      await b.evaluate(`document.getElementById("destination-hud").click()`);
+      await b.evaluate(`document.getElementById("rail-menu").click(); document.getElementById("destination-hud").click()`);
       await allFloors();
       await tap('#minimap-places [data-place="repos"]');
       await tap("#minimap-card-b");
@@ -27490,19 +27488,19 @@ const hubMapNavigation = { name: "hub map navigation", why: "rule: a destination
     if (P.aiming) P.modeAction("mode-toggle"); B.advance(1, 1 / 60);
     // Frames go by while the look holds (camera input would end it, pilot.js \`look\`), and the label stays the place's.
     H.setDetachedView("pile"); choose("lab"); B.advance(0.5, 1 / 60);
-    const looking = P.looking && label.textContent === "EntropyLab" && label.classList.contains("show");
+    const looking = P.looking && label.textContent === "EntropyLab" && map.getAttribute("aria-labelledby").split(" ").includes(label.id);
     const lab = B.mouths.find(mouth => mouth.id === "c11");
     P.orbit.yaw = P.orbit.tYaw = lab.ry;
     const start = { ...at() };
     window.dispatchEvent(new KeyboardEvent("keydown", { key: "s", code: "KeyS" })); B.advance(1, 1 / 60);
     window.dispatchEvent(new KeyboardEvent("keyup", { key: "s", code: "KeyS" })); B.advance(0.1, 1 / 60);
-    const departed = { distance: Math.hypot(at().x - start.x, at().z - start.z), label: label.textContent, visible: label.classList.contains("show"), driven: drives() && !P.looking };
+    const departed = { distance: Math.hypot(at().x - start.x, at().z - start.z), label: label.textContent, named: map.getAttribute("aria-labelledby").split(" ").includes(label.id), driven: drives() && !P.looking };
     return { rows, looking, departed };
   })()`);
   record("hub map: signed in or out, a Map choice looks at the selected destination while the visitor keeps their Ooga where it stands, and a movement gives back its own camera, carry or combat and view in that frame and walks it",
     r.rows.length === 8 && r.rows.every(row => row.prepared && row.looked && row.moved > 1 && row.returned && row.walked > 0.3), JSON.stringify(r.rows));
   record("hub reset: 0 resets framing without relocating the Ooga or changing its mode or view family", r.rows.every(row => row.resetKept && row.resetChanged), JSON.stringify(r.rows));
-  record("hub map: looking keeps the destination's label, and walking off shows the Ooga's own area, HUB", r.looking && r.departed.driven && r.departed.distance > 1.5 && r.departed.label === "HUB" && r.departed.visible,
+  record("hub map: looking keeps the destination's label, and walking off shows the Ooga's own area, HUB", r.looking && r.departed.driven && r.departed.distance > 1.5 && r.departed.label === "HUB" && r.departed.named,
     JSON.stringify({ looking: r.looking, departed: r.departed }));
 } };
 const hubRainforestSteps = { name: "rainforest bridge steps", why: "regression: diagonal treads and the bridge abutment caught walkers, and hanging vine tails protruded through the stair rock", run: async (b) => {
@@ -30728,11 +30726,11 @@ const combatTabProbe = (B, actor, gorilla, pointer) => {
         : !actor.weapon.meleeHeld && !actor.weapon.triggerHeld);
       pointer("pointermove", -1, 1); P.readInput(0.05);
       const heldPointer = quiet() && !focused() && (gorilla ? !actor.motion.poundCharge : !actor.weapon.meleeHeld && !actor.weapon.triggerHeld);
-      const repeat = key("keydown", "Tab", "Tab", { shiftKey: true, repeat: true }, document.getElementById("sheet-toggle"));
+      const repeat = key("keydown", "Tab", "Tab", { shiftKey: true, repeat: true }, document.getElementById("rail-menu"));
       key("keydown", "w", "KeyW", { repeat: true }); key("keydown", "Shift", shift, { location, repeat: true });
       const blockedRepeat = quiet();
       const blockedShift = key("keydown", "A", "KeyA", { shiftKey: true }) && quiet(); key("keyup", "a", "KeyA", { shiftKey: true });
-      key("keyup", "Tab", "Tab", { shiftKey: true }, document.getElementById("sheet-toggle"));
+      key("keyup", "Tab", "Tab", { shiftKey: true }, document.getElementById("rail-menu"));
       const native = !key("keydown", "Tab", "Tab", { shiftKey: true }) && !key("keydown", "Tab", "Tab", { shiftKey: true, repeat: true });
       key("keyup", "Tab", "Tab", { shiftKey: true }); key("keyup", "Shift", shift, { location });
       const noShift = quiet(); P.readInput(0); P.update(0);
@@ -31455,8 +31453,8 @@ const hubShoulderReplay = { name: "shoulder replay", why: "contract: supported s
     && kept.every((k, i) => k.exact && k.held && Math.abs(k.side - (i ? -0.6 : 0.6)) < 1e-9), JSON.stringify(kept));
 } };
 
-// A place's way out on a phone: its banner's Leave button.
-const PHONE_LEAVE = '.presets [data-action="leave"]';
+// A place's way out on a phone lives in Menu.
+const PHONE_LEAVE = "#game-menu-leave";
 const PHONE = (required) => `((required) => {
   const W = innerWidth, H = innerHeight, bad = [];
   const name = (el) => el.id ? '#' + el.id : el.tagName.toLowerCase() + '.' + [...el.classList].join('.');
@@ -31504,7 +31502,9 @@ const PHONE_GO = `(() => { const g = document.querySelector('[data-intro]:not([h
 const PHONE_SIZE = { w: 390, h: 844, mobile: true };
 const phoneReference = async (b, id) => {
   const invoker = await b.evaluate(`(() => {
-    const existing=document.querySelector("dialog[open]"), button=document.getElementById("controls-help-button"), r=button.getBoundingClientRect();
+    const existing = document.querySelector("dialog[open]"), button = document.getElementById("controls-help-button");
+    if (!existing) document.getElementById("rail-menu").click();
+    const r = button.getBoundingClientRect();
     window.__controlsExistingDialog = existing;
     return {existing:!!existing,x:r.x+r.width/2,y:r.y+r.height/2};
   })()`);
@@ -31541,6 +31541,8 @@ const phone = (id, { card = null, play = null, required, sheet = false }) => ({ 
     if (!await untilPage(b, '!document.querySelector("dialog[open]")')) throw Error("Wallet picker did not close");
   }
   const reference = await phoneReference(b, id);
+  // The Wallets picker makes the background inert. Check Menu in the room before reopening it.
+  if (id === "wallets") seen.room = await b.evaluate(PHONE(["#rail-menu"]));
   if (["race", "drop", "orbit", "mine"].includes(id)) record(`${id} phone: Back help describes leaving separately from in-game navigation or pause`, /Leave (the race|Ooga Drop|Ooga Orbit|Ooga Mine)/.test(reference.text) && (id!=="drop"||reference.text.includes("Board button")) && (id!=="orbit"||reference.text.includes("Build button")), reference.text);
   if (["skee", "snake", "stacker"].includes(id)) record(`${id} phone: help does not invent a touch Pause button`, !reference.text.includes("Pause button"), reference.text);
   if (card) {
@@ -31553,35 +31555,47 @@ const phone = (id, { card = null, play = null, required, sheet = false }) => ({ 
   if (play) await b.evaluate(play);
   await b.evaluate(`window.__ooga.advance(2, 1 / 60)`);
   await b.sleep(250);
-  seen.play = await b.evaluate(PHONE(required));
+  const menuItems = required.filter(sel => sel === PHONE_LEAVE || sel === "#environment-sound");
+  const controls = required.filter(sel => !menuItems.includes(sel));
+  if (id !== "wallets" && !controls.includes("#rail-menu")) controls.push("#rail-menu");
+  seen.play = (seen.room || []).concat(await b.evaluate(PHONE(controls)));
+  if (menuItems.length || id === "arcade" || id === "bifrost") {
+    await b.evaluate('document.getElementById("rail-menu").click()');
+    if (!menuItems.includes(PHONE_LEAVE) && !await b.evaluate('document.getElementById("game-menu-leave").hidden')) seen.play.push("unexpected Leave");
+    for (const sel of menuItems) {
+      await b.evaluate(`document.querySelector(${JSON.stringify(sel)}).scrollIntoView({ block: "center" })`);
+      seen.play.push(...await b.evaluate(PHONE([sel])));
+    }
+    await b.evaluate('document.getElementById("game-menu-close").click()');
+  }
   if (sheet) {
     // The sheet slides up on a CSS transform. Under the load of parallel lanes the page can go well over
     // 150 ms without a frame, so a sheet that has not started moving looks settled; wait instead for the
     // transform itself to arrive at open (no offset left).
-    await b.evaluate(`document.getElementById("sheet-toggle").click()`);
+    await b.evaluate(`document.getElementById("rail-menu").click(); document.querySelector("[data-panel-name=roster]").click()`);
     for (let i = 0; i < 200 && !(await b.evaluate(`(() => { const s = document.getElementById("sheet"), t = getComputedStyle(s).transform; return s.dataset.open === "true" && (t === "none" || new DOMMatrix(t).m42 === 0); })()`)); i++) await b.sleep(50);
-    seen.sheet = await b.evaluate(PHONE(["#sheet-toggle", "#sheet-bananas", "#joy-move", "#act"]));
+    seen.sheet = await b.evaluate(PHONE(["#rail-menu", "#roster-panel .people-close", "#joy-move", "#act"]));
     // The name exception is narrow: other titled row text cut short with an ellipsis is still caught.
     seen.planted = await b.evaluate(`(() => { __ooga.hud.selectTab("roster"); const row = document.querySelector("#roster > li[data-name]"); if (!row) return ["no roster row"];
       const plant = document.createElement("button"); plant.className = "planted-ellipsis"; plant.textContent = plant.title = "A titled row button far too long to fit in its narrow row";
       Object.assign(plant.style, { display: "block", width: "40px", overflow: "hidden", whiteSpace: "nowrap", textOverflow: "ellipsis" }); row.append(plant);
       try { return (${PHONE([])}).filter(line => line.includes("planted-ellipsis")); } finally { plant.remove(); } })()`);
     seen.actions = await b.evaluate(`(() => {
-      const H = __ooga.hud, login = document.getElementById("account-login"), feed = document.querySelector('.sheet [data-action="feed"]');
+      const H = __ooga.hud, login = document.getElementById("account-top"), feed = document.querySelector('.sheet [data-action="feed"]');
       BL.hud.showAccount({ backend: true, me: null, room: "off", online: 0 });
       H.selectTab("roster");
-      const a = login.getBoundingClientRect(), roster = BL.sheet.visible(login.closest(".panel")) && !BL.sheet.visible(feed.closest(".panel"));
+      const a = login.getBoundingClientRect(), roster = BL.sheet.visible(document.getElementById("roster-panel")) && !BL.sheet.visible(feed.closest(".panel"));
       H.selectTab("bananas");
-      const b = feed.getBoundingClientRect(), bananas = BL.sheet.visible(feed.closest(".panel")) && !BL.sheet.visible(login.closest(".panel"));
+      const b = feed.getBoundingClientRect(), bananas = BL.sheet.visible(feed.closest(".panel")) && !BL.sheet.visible(document.getElementById("roster-panel"));
       H.selectTab("roster"); BL.hud.showAccount(BL.net.state);
-      return roster && bananas && a.height >= 44 && a.width === b.width && a.height === b.height
+      return roster && bananas && a.height >= 44 && b.height >= 44 && a.right <= innerWidth && b.right <= innerWidth
         && !document.querySelector('.sheet-foot, #quality, .sheet [data-action="reset"]');
     })()`);
-    // The drawer's foot in both account states, and the Bananas panel's lists, on the phone's short drawer.
+    // Voice controls live in the shared footer. Sign in stays on the rail.
     seen.feet = await b.evaluate(`(() => {
       const H = __ooga.hud;
       BL.hud.showAccount({ backend: true, me: null, room: "off", online: 0 }); H.selectTab("roster");
-      const feet = { login: ${FOOT_SPACE("#account")} };
+      const feet = { signIn: !!document.getElementById("account-top").getClientRects().length };
       BL.hud.showAccount({ backend: true, me: { id: 5, login: "footer", display: "Footer" }, room: "live", online: 1 });
       feet.signedIn = ${FOOT_SPACE("#account")};
       BL.hud.showAccount(BL.net.state); H.selectTab("bananas");
@@ -31591,7 +31605,7 @@ const phone = (id, { card = null, play = null, required, sheet = false }) => ({ 
     seen.empty = await b.evaluate(BANANA_LISTS);
     await b.evaluate(SEED_DONORS(12, "phone"));
     seen.lists = await b.evaluate(BANANA_LISTS);
-    // Signed in, with the players' and The Commons' tabs beside it, Feed the Oogas still stands whole under the slab.
+    // Signed in, Feed the Oogas still stands whole under the slab.
     const signedIn = `(() => { ${BANANA_SIGN_IN}; try { __ooga.hud.selectTab("bananas"); return { lists: ${BANANA_LISTS} }; } finally { ${BANANA_SIGN_OUT}; } })()`;
     seen.signedIn = await b.evaluate(signedIn);
     // The same phone on its side, 844x390, where the default drawer is 94px: the Bananas panel's drawer stands 200px
@@ -31635,7 +31649,7 @@ const phone = (id, { card = null, play = null, required, sheet = false }) => ({ 
     await b.evaluate(`__ooga.hud.selectTab("roster")`);
   }
   const ok = (!card || seen.card.touch.coarse && seen.card.touch.touchWording && seen.card.bad.length === 0 && seen.card.closed) && seen.play.length === 0 && (!sheet || seen.sheet.length === 0 && seen.planted.some(line => line.startsWith("ellipsis ")) && seen.actions
-    && footMatches(seen.feet.login) && footMatches(seen.feet.signedIn) && footMatches(seen.feet.feed) && bananaListsHold(seen.lists) && seen.lists.slabScrolls && bananaFeedFooted(seen.empty)
+    && seen.feet.signIn && footMatches(seen.feet.signedIn) && footMatches(seen.feet.feed) && bananaListsHold(seen.lists) && seen.lists.slabScrolls && bananaFeedFooted(seen.empty)
     && bananaListsHold(seen.signedIn.lists) && bananaWindowsMatch(seen.signedIn.lists, seen.lists)
     && (id !== "hub" || seen.landscapeIn.drawer >= 200 && seen.landscapeIn.top >= 39 && !seen.landscapeIn.stick && !seen.landscapeIn.act && bananaListsHold(seen.landscapeIn.lists)
       && seen.resized.bananasIn.sized === "true" && seen.resized.bananasIn.drawer >= 200 && seen.resized.bananasIn.bottom === 390
@@ -32249,7 +32263,6 @@ const donationDetails = { name: "donation details", why: "regression: clicking K
 // the exit shield's hum is stopped, so its ripple count is crossings alone. The kiosk is tapped with the view free, as
 // the room sign is, and its screen is worked with the keys the way a visitor works it.
 const factoryCooker = { name: "factory cooker", why: "rule: a tip in the factory, paid at the kiosk or arriving from anywhere, is counted once and cooked in plain sight: the kiosk runs the whole simulated donation and holds the visitor's bananas until they watch, no sat of it rides a line or lights a bay, the core never surges for it, each banana leaves through the ceiling tube, the board names no tipper and no time, a stopped node's cubes come in from outside, and a burst stays inside the cooker's pools", run: async (b) => {
-  // Only the floating layout opens two panels. A classic tab drag moves the single drawer.
   await b.evaluate(`__ooga.hud.selectTab("bananas"); __ooga.hud.selectTab("roster")`);
   await dragSheet(b, "#roster-panel > .panel-title", 60, 180);
   const panelLayout = await b.evaluate(`localStorage.getItem("oogaboogaland.sheet.v1")`);
@@ -33765,7 +33778,7 @@ const arcadePlay = { name: "arcade play", why: "rule: Cloud Hopper replaces the 
     && back.off < 0.5 && back.unarmed && back.parked && again && cancelled && routed, JSON.stringify(state));
 
 } };
-// Real tabs and mute buttons stay operable during a game, without requesting microphone access.
+// Menu and mute buttons stay operable during gameplay without requesting microphone access.
 const arcadeSocialPanels = async (b, label) => {
   const initial=await b.evaluate(`(() => {
     const N=BL.net,s=document.getElementById("sheet");
@@ -33773,7 +33786,10 @@ const arcadeSocialPanels = async (b, label) => {
     N.state.me={id:991,login:"arcade-viewer",display:"Arcade viewer"};N.state.room="live";N.state.backend=true;
     N.remotes.set(992,{id:992,login:"arcade-neighbor",display:"Arcade neighbor",body:"portlandhodl",zone:"arcade.hall",poseZone:"arcade.hall",x:0,y:0,z:0,voice:true,muted:false});
     __ooga.pilot?.freeCursor();window.dispatchEvent(new Event("resize"));
-    const tab=s.querySelector('[data-tab="players"]'),r=tab.getBoundingClientRect();
+    document.getElementById("rail-menu").click();
+    const tab=document.querySelector('[data-panel-name="players"]');
+    tab.scrollIntoView({block:"center"});
+    const r=tab.getBoundingClientRect();
     return {folded:s.dataset.open==="false",visible:!s.hidden&&getComputedStyle(s).visibility==="visible",hit:tab.contains(document.elementFromPoint(r.x+r.width/2,r.y+r.height/2)),x:r.x+r.width/2,y:r.y+r.height/2};
   })()`);
   await b.click(initial.x,initial.y);
@@ -33783,8 +33799,10 @@ const arcadeSocialPanels = async (b, label) => {
   if(button) await b.click(button.x,button.y);
   const socialDir=join(root,"untracked","arcade-social-review");mkdirSync(socialDir,{recursive:true});
   await b.screenshot(join(socialDir,label.replaceAll(" ","-")+".png"));
-  const result=await b.evaluate(`(() => {const muted=BL.voice.mutedLocally("arcade-neighbor"),saved=localStorage.getItem("oogaboogaland.sheet.v1")===__arcadeSocial.saved;BL.voice.muteLocal("arcade-neighbor",false);BL.net.remotes.delete(992);Object.assign(BL.net.state,{me:__arcadeSocial.me,room:__arcadeSocial.room,backend:__arcadeSocial.backend});document.querySelector('.sheet [data-tab="players"][aria-selected="true"]')?.click();delete window.__arcadeSocial;return {muted,saved};})()`);
-  record(label+": folded player tabs open during gameplay and mute a nearby player without replacing saved panels",initial.folded&&initial.visible&&initial.hit&&button?.hit&&result.muted&&result.saved,JSON.stringify({initial,button,result}));
+  const result=await b.evaluate(`(() => {const muted=BL.voice.mutedLocally("arcade-neighbor"),saved=localStorage.getItem("oogaboogaland.sheet.v1")===__arcadeSocial.saved;BL.voice.muteLocal("arcade-neighbor",false);BL.net.remotes.delete(992);document.querySelector('#players-panel .people-close').click();
+    const closed=!BL.sheet.visible(document.getElementById("players-panel"));
+    Object.assign(BL.net.state,{me:__arcadeSocial.me,room:__arcadeSocial.room,backend:__arcadeSocial.backend});delete window.__arcadeSocial;return {muted,saved,closed};})()`);
+  record(label+": Menu opens Online Oogas during gameplay to mute a nearby player without replacing saved panels",initial.folded&&initial.visible&&initial.hit&&button?.hit&&result.muted&&result.closed&&result.saved,JSON.stringify({initial,button,result}));
 };
 const arcadeMachine = { name: "arcade machine", why: "rule: Space at a carnival machine opens its game, and leaving the game brings the same Ooga back to that machine", run: async (b) => {
   // Every machine and cabinet uses the same grounded, forward-facing Space gate, on both floors.
@@ -34473,7 +34491,7 @@ const sharedRoomLink = (b) => b.evaluate(`(async () => {
     for (const key of ["share","clipboard"]) if (previous[key]) Object.defineProperty(navigator,key,previous[key]); else delete navigator[key];
   }
 })()`);
-const hostedChatsIsland = (phone) => ({ name: phone ? "hosted chats island phone" : "hosted chats island", why: "rule: the island's Ooga Chat tab lists hosted chats and runs them as a call through the views Ooga Chat shares, so a host can run a chat and a listener can be brought on stage from the island", run: async (b) => {
+const hostedChatsIsland = (phone) => ({ name: phone ? "hosted chats island phone" : "hosted chats island", why: "rule: the island's Ooga Chat panel lists hosted chats and runs them as a call through the views Ooga Chat shares, so a host can run a chat and a listener can be brought on stage from the island", run: async (b) => {
   const shots = join(root, "untracked", "obl-chats"), w = phone ? 390 : 1280;
   mkdirSync(shots, { recursive: true });
   const now = () => b.evaluate(`(() => { const q = (s) => document.querySelector(s), shown = (s) => [...document.querySelectorAll(s)].filter((e) => !e.hidden && e.offsetParent);
@@ -34504,7 +34522,8 @@ const hostedChatsIsland = (phone) => ({ name: phone ? "hosted chats island phone
     const first = await until((s) => s.space === "on" && s.tiles.length > 0);
     return first.tiles.length > 0 && !first.reading;
   };
-  await b.evaluate(`document.getElementById("cloud-tab").click()`);
+  await click("#rail-menu");
+  await click('[data-panel-name="cloud"]');
   const list = await until((s) => s.rows === 2);
   await b.screenshot(join(shots, `list-${w}.png`));
   await click(".hc-chats-head .foot-primary");
@@ -34730,7 +34749,8 @@ const roomBanner = phone => ({ name: "room banner", why: "regression: the folded
     })()`);
     const turn = async (width, height) => {
       await b.send("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: 2, mobile: true });
-      await b.sleep(300);
+      // Rotation schedules the HUD measurements on a frame. Wait for the viewport and two draws.
+      if (!await untilPage(b, `innerWidth === ${width} && innerHeight === ${height}`)) throw Error("Rotation did not reach " + width + " × " + height);
     };
     try {
       await turn(PHONE_SIZE.h, PHONE_SIZE.w);
@@ -34972,7 +34992,7 @@ const sharedFooter = (phone) => ({ name: "shared footer", why: "rule: the lowest
     && ![commons, bananas].some(s => ["chat", "bananas"].includes(s.owner)) && (!phone || !commons.owner && !bananas.owner && cloud.owner === "cloud"),
     JSON.stringify({ out, rows, commons, bananas, cloud, expanded, escaped, actions }));
 } });
-for (const phone of [false, true]) scene("hub", { label: "shared footer", query: "ui=next&chats=fixture&character=w-s-bitcoin&pos=0&tessnews=2099-01-01",
+for (const phone of [false, true]) scene("hub", { label: "shared footer", query: "chats=fixture&character=w-s-bitcoin&pos=0&tessnews=2099-01-01",
   opts: { ...(phone ? PHONE_SIZE : { w: 1440, h: 960 }), initScript: TESS_TOURED + 'localStorage.setItem("ooga-minimap", "1");' },
   steps: [roomBanner(phone), sharedFooter(phone)] });
 scene("hub", { label: "hosted chats", query: "chats=fixture&character=w-s-bitcoin&pos=0", opts: { initScript: TESS_TOURED }, steps: [hostedChatsIsland(false)] });
@@ -35761,6 +35781,18 @@ const hubCaveCabinets = { name: "hub cave cabinets", why: "regression: a click t
     E.tap(s.owner);
     const through = asked.length;
     stand(at.x - Math.sin(at.yaw) * 3, E.frame.floor + 1.6, at.z - Math.cos(at.yaw) * 3);
+    // Put the body under a cabinet, leaving the camera with a clear
+    // view upstairs. Neither a fresh prompt nor a stale press can play.
+    const p = a.root.position, old = { ...p }, yaw = a.root.rotation.y;
+    let underground = true;
+    for (const level of [B.island.headquarters, B.island.headquarters.basement]) {
+      p.x = at.x; p.y = level.floor + a.baseY; p.z = at.z; a.root.rotation.y = at.yaw;
+      underground &&= !E.nearby(p.x, level.floor + 1.1, p.z, a) && !E.tip(s.owner);
+      E.tap(s.owner);
+      E.use(s.action);
+      underground &&= asked.length === 0;
+    }
+    Object.assign(p, old); a.root.rotation.y = yaw;
     E.tap(s.owner);
     const inSight = asked.length;
     BL.net.takeCabinet = take;
@@ -35777,11 +35809,11 @@ const hubCaveCabinets = { name: "hub cave cabinets", why: "regression: a click t
       const { min, max } = BL.scene.boundsOf(shape);
       return { faces: shape.faces.length, width: max[0] - min[0], height: max[1] - min[1], letters: !marquee.sightHidden };
     });
-    return { through, inSight, asks, outlines };
+    return { through, underground, inSight, asks, outlines };
   })()`);
   record("hub cave cabinets: through rock each machine keeps a cabinet-sized outline without tracing its lettering or trim",
     r.outlines.length === 4 && r.outlines.every(o => o.faces > 0 && o.faces < 50 && o.width > 1 && o.height > 2 && !o.letters), JSON.stringify(r.outlines));
-  record("hub cave cabinets: a click through the rock does nothing, one in sight opens the cabinet, and walking into doors still loading asks to go through", r.through === 0 && r.inSight === 1 && r.asks, JSON.stringify(r));
+  record("hub cave cabinets: rock and both HQ floors block play, a visible surface cabinet opens, and walking into doors still loading asks to go through", r.through === 0 && r.underground && r.inSight === 1 && r.asks, JSON.stringify(r));
 } };
 scene("hub", { label: "cave cabinets", query: "solo=1&character=portlandhodl&pos=0", steps: [hubCaveCabinets] });
 scene("hub", { label: "entry failure", query: "hubcache=release", steps: [{ name: "hub entry failure", why: "regression: entry errors before or after the first yield left input held with no way to recover", run: async (b) => {
@@ -37448,6 +37480,7 @@ const timechainRoom = { name: "timechain room", why: "playthrough: a signed-out 
     await b.send("Input.dispatchKeyEvent", { type: "keyUp", key, code: "Key" + key.toUpperCase() });
   }
   const reference = await b.evaluate(`(() => {
+    document.getElementById("rail-menu").click();
     const button = document.getElementById("controls-help-button");
     button.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, pointerType: "mouse" })); button.click();
     const dialog = document.getElementById("controls-help"), keys = [...dialog.querySelectorAll("kbd")].map(k => k.dataset.key);
@@ -40299,7 +40332,7 @@ scene("hub", { label: "gorilla traversal", query: "status=chillin&gorillamove=1&
       const eye = { ...B.camera.position }, target = { ...B.camera.target };
       if (!P.focused) { P.action("mode-toggle"); P.action("mode-toggle"); }
       const sheet = document.getElementById("sheet");
-      if (sheet.dataset.open !== "true") document.getElementById("sheet-toggle").click();
+      if (sheet.dataset.open !== "true") { document.getElementById("rail-menu").click(); document.querySelector("[data-panel-name=roster]").click(); }
       tap("Escape", "Escape");
       const uiStep = sheet.dataset.open === "false" && P.active && P.focused;
       canvas.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", code: "Escape", bubbles: true, cancelable: true, repeat: true }));
@@ -40837,15 +40870,33 @@ const STUDIO_OOGA = "midy-machete";
 const studioPlaces = { name: "studio places", why: "playthrough: the studio is where a player looks at the Ooga they are making, so it must show that one Ooga walking, sitting, asleep and at rest in the hammock, with its rifle out and its jetpack on, and any other Ooga in its place", run: async (b) => {
   const walk = await walkKeys(b, STUDIO_OOGA, 0, 1.2, [0, 2.2], 0.5);
   const alone = await b.evaluate(`(() => { const B = window.__ooga, shown = (el) => el.getClientRects().length > 0 && el.checkVisibility({ visibilityProperty: true }), r = (el) => el.getBoundingClientRect();
-    const side = r(document.querySelector(".studio-side")), brand = r(document.querySelector(".brand")), row = r([...document.querySelectorAll("#equipment-hud .weapon-equipment-row > *")].find(shown));
-    const pick = document.getElementById("studio-pick"), names = [...pick.options].map((o) => o.textContent), help = r(document.getElementById("controls-help-button"));
-    return { one: B.crew.list.length === 1 && B.studio.cave.traits.name === "${STUDIO_OOGA}", banner: document.getElementById("equipment-hud").dataset.banner !== "below" && row.left > brand.right && row.top < brand.bottom, side: side.left < 40 && side.top > brand.bottom && side.height > side.width * 2,
-      bare: !["sheet-bananas", "sheet-toggle", "environment-sound", "world-clock", "world-block"].some((id) => shown(document.getElementById(id))) && !document.querySelector('[data-action="studio-blocks"]'),
-      title: document.querySelector(".home-link [data-sign]").getAttribute("aria-label"),
-      pick: { n: names.length, sorted: names.every((name, i) => !i || names[i - 1].localeCompare(name, "en", { sensitivity: "base" }) <= 0), value: pick.value, beside: shown(pick) && r(pick).right <= help.left && r(pick).top < brand.bottom },
-      stays: (document.querySelector(".home-link svg").dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true })), B.advance(0.3, 1 / 60), B.scene === "studio" && !B.transitioning) }; })()`);
-  record("studio places: W A S D walk the one Ooga on the pad its way on screen from two camera angles; the banner reads OBL with the game's equipment buttons beside it and every Ooga listed A to Z beside the controls button, the studio's buttons run down the left side, there is no Bananas panel, Oogas panel, sound button, clock, block height or block look, and the title's link home stays in the studio",
-    allWalk(walk) && alone.one && alone.banner && alone.side && alone.bare && alone.stays && alone.title === "OBL" && alone.pick.n > 50 && alone.pick.sorted && alone.pick.value === STUDIO_OOGA && alone.pick.beside, JSON.stringify({ walk, alone }));
+    const side = r(document.querySelector(".studio-side")), menu = document.getElementById("rail-menu");
+    const equipment = [...document.querySelectorAll("#equipment-hud .weapon-equipment-row > *")].filter(shown).map(r);
+    const pick = document.getElementById("studio-pick"), names = [...pick.options].map((o) => o.textContent);
+    const list = r(pick), button = r(menu);
+    menu.click();
+    const title = document.getElementById("game-menu-place").getAttribute("aria-label");
+    const bare = !["sheet", "world-clock", "world-block", "account-top", "notification-bell", "rail-mic", "game-menu-panels", "game-menu-account", "game-menu-time"].some((id) => shown(document.getElementById(id))) &&
+      !document.querySelector('[data-action="studio-blocks"]');
+    const home = document.querySelector("#game-menu-here button"), reset = shown(home);
+    home.click(); B.advance(0.3, 1 / 60);
+    const stays = reset && B.scene === "studio" && !B.transitioning && document.getElementById("game-menu").hidden;
+    menu.click();
+    const controls = document.querySelector('#game-menu [data-menu="controls"]'), help = shown(controls);
+    controls.click();
+    const opened = help && document.getElementById("controls-help").open;
+    document.getElementById("controls-help-close").click();
+    menu.click();
+    const mixer = document.getElementById("environment-sound"), sound = shown(mixer);
+    mixer.click();
+    const levels = sound && shown(document.getElementById("sound-mixer"));
+    document.getElementById("sound-mixer-close").click();
+    return { one: B.crew.list.length === 1 && B.studio.cave.traits.name === "${STUDIO_OOGA}", title, bare, stays, opened, levels,
+      banner: shown(menu) && equipment.length > 0 && equipment.every(box => box.right <= list.left && box.top < button.bottom && box.bottom > button.top),
+      side: side.left < 40 && side.top > button.bottom && side.height > side.width * 2,
+      pick: { n: names.length, sorted: names.every((name, i) => !i || names[i - 1].localeCompare(name, "en", { sensitivity: "base" }) <= 0), value: pick.value, beside: shown(pick) && list.right <= button.left && list.top < button.bottom && list.bottom > button.top } }; })()`);
+  record("studio places: W A S D walk one Ooga from two camera angles, equipment clears the sorted picker beside Menu, the poses run down the left, Sound and Controls open and Return to pad stays in the studio without the island panels",
+    allWalk(walk) && alone.one && alone.banner && alone.side && alone.bare && alone.stays && alone.opened && alone.levels && alone.title === "Studio" && alone.pick.n > 50 && alone.pick.sorted && alone.pick.value === STUDIO_OOGA && alone.pick.beside, JSON.stringify({ walk, alone }));
   const space = await b.evaluate(`(() => {
     const B = window.__ooga, S = B.studio, P = B.pilot, C = S.cave, act = () => document.getElementById("act").textContent, out = {};
     const at = (x, z) => { P.navigate({ position: { x, y: 0, z }, yaw: 0, pitch: 0.2, dist: 5 }); B.advance(0.3, 1 / 60); return act(); };
@@ -40923,7 +40974,7 @@ const studioPlaces = { name: "studio places", why: "playthrough: the studio is w
     const S = B.studio, C = S && S.cave;
     return { who: C && C.traits.name, same: window.__studioPage === 1, seat: !!C && C.camp.seat === S.seats[0], yaw: +B.pilot.orbit.yaw.toFixed(2), pick: document.getElementById("studio-pick").value, address: new URLSearchParams(location.search).get("character"), tab: document.title };
   })()`);
-  record("studio places: the list beside the controls button puts another Ooga on the pad with no reload, in the same place and view, and the address and the tab follow it", swap.who === other && swap.same && swap.seat && Math.abs(swap.yaw - 1.3) < 0.05 && swap.pick === other && swap.address === other && swap.tab === `Studio · ${other}`, JSON.stringify(swap));
+  record("studio places: the list beside Menu puts another Ooga on the pad with no reload, in the same place and view, and the address and the tab follow it", swap.who === other && swap.same && swap.seat && Math.abs(swap.yaw - 1.3) < 0.05 && swap.pick === other && swap.address === other && swap.tab === `Studio · ${other}`, JSON.stringify(swap));
   // Regression: restoring the bed before the rifle made the crew refuse the saved weapon selection.
   const reloadUrl = await b.evaluate(`(() => { const B = window.__ooga;
     B.studio.place("stand"); B.advance(0.5, 1 / 60); B.studio.toggle("rifle", true);
@@ -41516,7 +41567,7 @@ for (const fps of [60, 20]) {
     } }] });
 }
 scene("factory", { query: "character=portlandhodl", steps: [factoryWalking, factoryGreeter, factoryLadders, factoryRailingJump, factoryWeapons, factoryForward, factoryForge, factoryShields, factoryKortik, trip("factory")] });
-scene("factory", { label: "cooker", query: "character=portlandhodl&ui=next", steps: [donation("factory", { stat: "cooker.out", seconds: 14, where: "the cooker sends its bananas up through the ceiling tube" }), donationDetails, factoryCooker, trip("factory")] });
+scene("factory", { label: "cooker", query: "character=portlandhodl", steps: [donation("factory", { stat: "cooker.out", seconds: 14, where: "the cooker sends its bananas up through the ceiling tube" }), donationDetails, factoryCooker, trip("factory")] });
 scene("factory", { label: "entrance", url: hubPage(src, "character=portlandhodl"), opts: { motion: true }, steps: [factoryFloor, factoryEntrance] });
 const hangarAnomalies = { name: "hangar anomalies", why: "rule: each of the Jet's engine anomalies plays through on its own without touching the visitor's controls, refuses the static fire's button meanwhile, spooks Kortik's Sis, and leaves the engines cold, the Jet exactly at rest and the hall's lights full; the lightning's jump sets a room on fire that its operator puts out, and the blackout takes every lamp, light strip and room in the hall and the crane's power with it", run: async (b) => {
   const r = await b.evaluate(`(() => {
@@ -41949,6 +42000,7 @@ const bifrostLands = (mobile = false) => ({ name: "bifrost map lands", why: "rul
     else await b.click(point.x, point.y);
   };
   const openMap = async () => {
+    await click("#rail-menu");
     await click("#destination-hud");
     if (!await untilPage(b, 'document.getElementById("minimap-full").open', 3000)) throw Error("Map did not open after its pointer activation");
   };
@@ -41973,7 +42025,7 @@ const bifrostLands = (mobile = false) => ({ name: "bifrost map lands", why: "rul
   const cancelled = await b.evaluate(`!document.getElementById("minimap-full").open && __ooga.scene === "bifrost"`);
   await openMap();
   // A native close event is queued: reopening before it arrives must not close the new view.
-  const repeated = await b.evaluate(`(() => { const d=document.getElementById("minimap-full"); document.getElementById("minimap-full-close").click(); document.getElementById("destination-hud").click(); document.getElementById("destination-hud").click(); return d.open; })()`);
+  const repeated = await b.evaluate(`(() => { const d=document.getElementById("minimap-full"); document.getElementById("minimap-full-close").click(); document.getElementById("rail-menu").click(); document.getElementById("destination-hud").click(); document.getElementById("rail-menu").click(); document.getElementById("destination-hud").click(); return d.open; })()`);
   await b.sleep(50);
   const staysOpen = await b.evaluate(`document.getElementById("minimap-full").open && document.querySelectorAll("[data-land='entropylab']").length===1`);
   record("bifrost map lands: keyboard/touch entry, the lands listed without the island's caves, bounded layout and safe links, movement hold, Escape and immediate reopen", shown.open && shown.modal && shown.shown && shown.selected && shown.source==="https://github.com/OogaBoogaX/entropylab" && shown.sourceTarget==="_blank" && shown.sourceRel.includes("noopener") && shown.fit && shown.focus && shown.lands && shown.caves===0 && shown.requests===0 && held && cancelled && repeated && staysOpen, JSON.stringify({shown,held,cancelled,repeated,staysOpen}));
@@ -45017,11 +45069,14 @@ scene("poker", { label: "chandeliers", query: "character=portlandhodl", steps: [
     a.bells === 1 && a.end.join() === "1,1,1,0" && quiet.first[1] === quiet.first[2] && quiet.bells === 0, JSON.stringify(crossing));
 } }, pokerSitStep] });
 // The Ember Den tab, as someone first walking in meets it (poker-den.js).
-const pokerDenStep = { name: "poker den tab", why: "playthrough: the Ember Den tab stands open from the door with every table, Play now seats the visitor, and their settings change the cards and amounts they read and the view they sit down in", run: async b => {
+const pokerDenStep = { name: "poker den tab", why: "playthrough: Menu offers the Ember Den panel from the door with every table, Play now seats the visitor, and their settings change the cards and amounts they read and the view they sit down in", run: async b => {
   const r = await b.evaluate(`(() => {
     const B = __ooga, panel = document.getElementById("poker-panel"), press = q => panel.querySelector(q).click();
-    BL.sheet.selectTab("poker"); B.advance(1 / 30, 1 / 30);
-    const first = { tab: !document.getElementById("poker-tab").hidden, page: panel.dataset.den, tables: panel.querySelectorAll(".den-table").length };
+    document.getElementById("rail-menu").click();
+    const row = document.querySelector("#game-menu-panels > [data-panel-name=poker]:first-child");
+    const listed = !!row.getClientRects().length && !row.disabled;
+    row.click(); B.advance(1 / 30, 1 / 30);
+    const first = { tab: listed && BL.sheet.visible(panel), page: panel.dataset.den, tables: panel.querySelectorAll(".den-table").length };
     press('[data-den="play"]'); B.advance(1 / 30, 1 / 30);
     document.querySelector('[data-poker="rules-done"]').click(); B.advance(10, 0.2);
     const seat = { page: panel.dataset.den, shown: document.body.hasAttribute("data-poker-seated-3d"), list: document.querySelector(".poker-players-row:not([hidden]) .poker-players-chips b").textContent };
@@ -45044,7 +45099,7 @@ const pokerDenStep = { name: "poker den tab", why: "playthrough: the Ember Den t
     const back = { view: P.seated.view, settings: pressed("first") };
     return { first, seat, mine, tall, next, back, inked: red !== blue, repainted: BL.pokerCards.geometry(0).faces.find(f => f.suit).color.some((v, k) => v !== heart[k]), count: BL.pokerRules.TABLES };
   })()`);
-  record("poker den: the tab is there from the door with every table, Play now seats the visitor and turns it to their seat, four suit colours and amounts in blinds take effect at once, the betting panel keeps its height with no clock running, and the view chosen at one table or in Settings is the next table's", r.first.tab && r.first.page === "tables" && r.first.tables === r.count
+  record("poker den: Menu lists the panel first from the door with every table, Play now seats the visitor and turns it to their seat, four suit colours and amounts in blinds take effect at once, the betting panel keeps its height with no clock running, and the view chosen at one table or in Settings is the next table's", r.first.tab && r.first.page === "tables" && r.first.tables === r.count
     && r.seat.page === "seat" && r.seat.shown && !r.seat.list.includes("BB") && r.mine.list.includes("BB") && r.repainted && r.inked && r.tall[0] > 0 && r.tall[0] === r.tall[1]
     && r.next.view === "2d" && r.next.settings && r.back.view === "first" && r.back.settings, JSON.stringify(r));
 } };
@@ -46738,12 +46793,13 @@ scene("poker", {label:"gallery lift circuit interiors",opts:{initScript:pokerSav
     d.pilot.action();__ooga.advance(.2,.04);
     const dialog=document.getElementById("den-news"),sat=!dialog.hidden && a.camp.seat?.place?.slot===m.game,moved=m.stool.z>tucked;
     // Regression: a modal cabinet made the banner inert and blocked Controls.
+    document.getElementById("rail-menu").click();
     const button=document.getElementById("controls-help-button"),box=button.getBoundingClientRect();
     const reachable=button.contains(document.elementFromPoint(box.left+box.width/2,box.top+box.height/2));
     button.dispatchEvent(new MouseEvent("click",{bubbles:true,detail:1}));
     const help=document.getElementById("controls-help").open;
     document.getElementById("controls-help-close").click();
-    const spin=dialog.querySelector("button[autofocus]"),keyBox=spin.getBoundingClientRect();
+    const spin=dialog.querySelector(".news-spin"),keyBox=spin.getBoundingClientRect();
     const resumed=BL.padFocus.layer()===dialog && document.elementFromPoint(keyBox.left+keyBox.width/2,keyBox.top+keyBox.height/2)===spin;
     // Let a remote take this exact seat while the accepted play is on
     // the glass. Both arms must press on the same beat, then release.
@@ -46797,7 +46853,7 @@ scene("poker", {label:"gallery lift circuit interiors",opts:{initScript:pokerSav
     dialog.querySelector(".news-keys div button:last-child").click();
     const w=m.lever.world,h=BL.pokerSlotMachine.grip;
     const p=__ooga.project(w[12]+h*w[4],w[13]+h*w[5],w[14]+h*w[6],{});
-    return {x:p.x,y:p.y,pull:innerHeight*.17,price:dialog.querySelector("button[autofocus]").ariaLabel};
+    return {x:p.x,y:p.y,pull:innerHeight*.17,price:dialog.querySelector(".news-spin").ariaLabel};
   })()`);
   const tug=async dy=>{
     await b.mouse("mousePressed",grip.x,grip.y,{button:"left",buttons:1});
@@ -46830,7 +46886,7 @@ scene("poker", {label:"gallery lift circuit interiors",opts:{initScript:pokerSav
     const away=await b.evaluate(`(()=>{
       const d=BL.scenes.poker.debug,P=d.poker,dialog=document.getElementById("den-news");
       const m=P.terrace.root.children.find(n=>n.quantum).slots.find(t=>t.game.id==="obituary");
-      const leave=dialog.querySelector(".news-keys > button:last-child"),spin=dialog.querySelector("button[autofocus]");
+      const leave=dialog.querySelector(".news-keys > button:last-child"),spin=dialog.querySelector(".news-spin");
       leave.click();__ooga.advance(.1,.05);
       P.session.chips=1000;
       d.pilot.action();__ooga.advance(.1,.05);
@@ -48895,8 +48951,7 @@ scene("hub", { label: "reset storage race", steps: [{ name: "reset storage race"
   const open = async browser => {
     await browser.open(url);
     for (let i = 0; i < 80; i++) {
-      // (the address as the runner opens it: every page gets the classic banner's `ui=classic`, `classicBanner`)
-      if (await browser.evaluate('location.href === ' + JSON.stringify(classicBanner(url)) + ' && document.readyState === "complete"')) return;
+      if (await browser.evaluate('location.href === ' + JSON.stringify(url) + ' && document.readyState === "complete"')) return;
       await browser.sleep(25);
     }
     throw driverError("Reset fixture did not finish loading");
@@ -48921,7 +48976,7 @@ const bellState = `(() => {
 // Shown in the banner, closed, with no bell left on any panel.
 const bellReady = (s) => s.shown && !s.expanded && s.panelBells === 0;
 // #430: joins named and counted, chat lines counted, each count cleared only by looking at its tab, joins read aloud on request.
-const hubJoinAlerts = { name: "join alerts", why: "rule: a player who comes online is named on screen and counted on the Players tab, new chat lines are counted on the Ooga Chat tab, both in the banner's bell, each count clears when its tab is looked at or the bell is opened, and joins are read aloud only when asked", run: async (b) => {
+const hubJoinAlerts = { name: "join alerts", why: "rule: a player who comes online is named on screen, Menu and the bell count players and new chat lines, each count clears when its panel is viewed or the bell is opened, and joins are read aloud only when asked", run: async (b) => {
   // The Players panel is the saved selection, so it shows as soon as the visitor is signed in, without being looked at.
   await openWithSheetState(b, hubPage(src, "pos=0"), { open: true, tab: "players" });
   const signedOutBells = await b.evaluate(bellState);
@@ -48948,8 +49003,8 @@ const hubJoinAlerts = { name: "join alerts", why: "rule: a player who comes onli
       // The joins' own line in the message list, by its key (it is written over in place, so not always the last).
       const joins = () => [...document.querySelectorAll("#message-log li")].find((l) => l.key === "joins" && !l.dataset.gone) || null;
       const total = document.getElementById("notification-bell-count"), line = joins(), toast = { hidden: !line, textContent: line ? line.children[1].textContent : "", children: line ? line.children[1].children : [] };
-      const tab = document.querySelector("#players-tab .tab-count");
-      return { list, kinds, players: players === "0" ? "" : players, chat: chat === "0" ? "" : chat, tabBadge: tab.hidden ? "" : tab.textContent,
+      const tab = document.querySelector("[data-panel-name=players] .tab-count");
+      return { list, kinds, players: players === "0" ? "" : players, chat: chat === "0" ? "" : chat, tabBadge: !tab || tab.hidden || !tab.getClientRects().length ? "" : tab.textContent,
         total: total.hidden ? "" : total.textContent, breakdown: !panel.hidden, bell: bell.getAttribute("aria-label"),
         times: unread.lines.map(l => l.at),
         rows: panel.hidden ? [] : [...document.querySelectorAll("#notifications-island li")].map(li => {
@@ -48966,6 +49021,8 @@ const hubJoinAlerts = { name: "join alerts", why: "rule: a player who comes onli
   const signedInBells = await b.evaluate(bellState);
   record("join alerts: a signed-out arrival shows the notification bell closed with nothing counted, and signing in keeps it in the banner, closed, with none on any panel",
     bellReady(signedOutBells) && signedOutBells.count === "" && bellReady(signedInBells), JSON.stringify({ signedOutBells, signedInBells }));
+  // A narrow screen groups arrivals into one bottom message. A desktop shows a card per arrival.
+  await b.send("Emulation.setDeviceMetricsOverride", { width: 700, height: 900, deviceScaleFactor: 1, mobile: false });
   const joins = await b.evaluate(`(() => { const W = __joins, out = {};
     W.join(3, "<b>Bea</b>"); out.one = W.read();
     W.join(3, "<b>Bea</b>"); W.room({ t: "leave", id: 3 }); out.left = W.read(); W.join(3, "<b>Bea</b>"); out.again = W.read();
@@ -48976,28 +49033,32 @@ const hubJoinAlerts = { name: "join alerts", why: "rule: a player who comes onli
       && joins.one.players === "1" && joins.one.total === "1" && joins.one.tabBadge === "" && joins.left.list.join("|") === "<b>Bea</b> signed out|<b>Bea</b> signed in" && joins.left.kinds === "out|in" && joins.left.total === "2"
       && joins.again.list.join("|") === "<b>Bea</b> signed in" && joins.again.total === "1" && joins.two.players === "2" && joins.two.toast === "<b>Bea</b> and Cy are online",
     JSON.stringify({ arrived, joins }));
+  await b.send("Emulation.clearDeviceMetricsOverride");
   const lines = await b.evaluate(`(() => { const W = __joins, out = {};
     W.line(11, "anna"); W.line(12, "Tester"); out.live = W.read();
+    out.card = document.querySelector("#notification-pops .notification-pop .notification-text")?.textContent;
     W.welcome(); W.room({ t: "chat-history", messages: [10, 11, 12, 13].map((id) => ({ id, at: 0, login: id === 12 ? "Tester" : "anna", name: "Anna", text: "hi" })) }); out.rejoin = W.read();
     return out; })()`);
   await tourGo(b, "lab");
   await tourGo(b, "hub");
   const back = await b.evaluate(`__joins.read()`);
-  record("join alerts: chat lines from others count on the Ooga Chat tab, the visitor's own and a rejoin's lines already had do not, and both counts survive a rejoin and a trip to another scene",
-    lines.live.chat === "1" && lines.rejoin.chat === "2" && lines.rejoin.players === "2" && back.players === "2" && back.chat === "2" && back.shown && back.total === "4" && back.tabBadge === "", JSON.stringify({ lines, back }));
+  record("join alerts: chat lines from others show a desktop card and count in Menu, the visitor's own and a rejoin's lines already had do not, and both counts survive a rejoin and a trip to another scene",
+    lines.card === "1 new message in The Commons" && lines.live.chat === "1" && lines.rejoin.chat === "2" && lines.rejoin.players === "2" && back.players === "2" && back.chat === "2" && back.shown && back.total === "4" && back.tabBadge === "", JSON.stringify({ lines, back }));
   // The bell is where they are read: opening it lists them, newest first, and reads them all, as opening each tab would.
   const notifications = await b.evaluate(`(() => {
     const W = __joins, bell = document.getElementById("notification-bell");
-    document.getElementById("players-tab").click();
+    document.querySelector("#players-panel .people-close").click();
+    document.getElementById("rail-menu").click();
     const closed = W.read();
+    document.getElementById("game-menu-close").click();
     bell.click(); const opened = W.read();
     bell.click(); const read = W.read();
-    document.getElementById("players-tab").click();
+    document.getElementById("rail-menu").click(); document.querySelector("[data-panel-name=players]").click();
     const reopened = W.read();
     return { closed, opened, read, reopened };
   })()`);
   const { closed, opened, read, reopened } = notifications;
-  record("join alerts: a closed tab shows its own count, and opening the bell lists every unread event, newest first, and reads them all: the counts and badges clear and nothing is left unread",
+  record("join alerts: Menu shows the unread player count, and opening the bell lists every unread event, newest first, and reads them all: the counts and badges clear and nothing is left unread",
     closed.tabBadge === "2" && closed.total === "4" && !closed.breakdown
       && opened.breakdown && opened.rows.map(row => row.text).join("|") === "2 new messages in The Commons|Cy signed in|<b>Bea</b> signed in" && opened.total === ""
       && opened.rows.every((row, i) => row.age && row.at === closed.times[i])
@@ -49005,35 +49066,65 @@ const hubJoinAlerts = { name: "join alerts", why: "rule: a player who comes onli
       && !read.breakdown && read.list.length === 0 && read.total === "" && reopened.players === "" && reopened.chat === "" && reopened.total === "",
     JSON.stringify(notifications));
   // A line heard between two joins is a run of its own, apart from the two heard before them.
-  const split = await b.evaluate(`(() => { const W = __joins; W.join(26, "Flo"); W.line(14, "anna"); W.join(27, "Gus"); return W.read(); })()`);
-  const tab = (name) => b.evaluate(`(() => { const r = document.getElementById("${name}-tab").getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; })()`);
+  const split = await b.evaluate(`(() => { const W = __joins; document.activeElement.blur(); W.join(26, "Flo"); W.line(14, "anna"); W.join(27, "Gus"); return W.read(); })()`);
+  const panelRow = (name) => b.evaluate(`(() => {
+    document.getElementById("rail-menu").click();
+    const row = document.querySelector('[data-panel-name="${name}"]');
+    row.scrollIntoView({ block: "center" });
+    const r = row.getBoundingClientRect();
+    return { x: r.x + r.width / 2, y: r.y + r.height / 2 };
+  })()`);
   await b.focus(true);
   let viewed;
   try {
-    let at = await tab("chat");
+    let at = await panelRow("chat");
     await b.click(at.x, at.y);
     const chatViewed = await b.evaluate(`__joins.read()`);
-    const typing = await b.evaluate(`(() => { const W = __joins; document.getElementById("chat-input").focus(); W.line(15, "anna"); const inPanel = W.read().chat;
-      document.activeElement.blur(); W.line(16, "anna"); return { inPanel, away: W.read().chat }; })()`);
-    at = await tab("players");
+    const typing = await b.evaluate(`(() => { const W = __joins, focused = document.activeElement === document.getElementById("chat-input");
+      W.line(15, "anna"); const inPanel = W.read().chat;
+      document.activeElement.blur(); W.line(16, "anna"); return { focused, inPanel, away: W.read().chat }; })()`);
+    at = await panelRow("players");
     await b.click(at.x, at.y);
-    viewed = { split, chatViewed, typing, playersViewed: await b.evaluate(`__joins.read()`) };
+    const playersViewed = await b.evaluate(`__joins.read()`);
+    // Acknowledging a new line while the bell is open used to move focus into the live composer.
+    const keptFocus = await b.evaluate(`(() => {
+      const bell = document.getElementById("notification-bell"), panel = document.getElementById("notifications");
+      bell.click();
+      const focused = document.activeElement === panel && BL.sheet.visible(document.getElementById("chat-panel"));
+      __joins.line(17, "anna");
+      const kept = focused && document.activeElement === panel && !panel.hidden && !__joins.read().chat;
+      bell.click();
+      return kept;
+    })()`);
+    viewed = { split, chatViewed, typing, playersViewed, keptFocus };
   } finally { await b.focus(false); }
-  record("join alerts: chat lines heard one after another share a line in the bell and a notice between them starts another, each line with its kind's mark; looking at a tab clears its count alone, and a line heard while typing in the chat needs no count",
-    viewed.split.list.join("|") === "Gus signed in|1 new message in The Commons|Flo signed in" && viewed.split.kinds === "in|chat|in" && viewed.split.chat === "1" && viewed.chatViewed.list.join("|") === "Gus signed in|Flo signed in"
+  record("join alerts: chat lines heard one after another share a line in the bell and a notice between them starts another, each line with its kind's mark; opening a panel clears its count alone, typing in chat needs no count and a new line leaves focus in the open bell",
+    viewed.typing.focused && viewed.keptFocus && viewed.split.list.join("|") === "Gus signed in|1 new message in The Commons|Flo signed in" && viewed.split.kinds === "in|chat|in" && viewed.split.chat === "1" && viewed.chatViewed.list.join("|") === "Gus signed in|Flo signed in"
       && viewed.chatViewed.chat === "" && viewed.chatViewed.players === "2" && viewed.typing.inPanel === "" && viewed.typing.away === "1" && viewed.playersViewed.players === "" && viewed.playersViewed.chat === "1",
     JSON.stringify(viewed));
+  // Exercise the grouped message again with speech enabled.
+  await b.send("Emulation.setDeviceMetricsOverride", { width: 700, height: 900, deviceScaleFactor: 1, mobile: false });
+  await b.evaluate("new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve(true))))");
+  await untilPage(b, '!document.getElementById("players-panel").closest(".sheet").getAnimations().length');
   const settings = await b.evaluate(`(() => {
     const details = document.getElementById("players-settings"), summary = details.querySelector("summary"), r = summary.getBoundingClientRect(), range = document.getElementById("players-hearing-range");
     return { closed: !details.open, x: r.x + r.width / 2, y: r.y + r.height / 2, grouped: details.contains(range) && details.contains(document.getElementById("players-speak-input")), step: range.step, min: range.min, max: range.max };
   })()`);
   await b.click(settings.x, settings.y);
   // The shared message fading out of the list ends it (as it does once its life is up), so Dee starts a new one.
-  const box = await b.evaluate(`(() => { const r = document.getElementById("players-speak-input").getBoundingClientRect(); const j = [...document.querySelectorAll("#message-log li")].find((l) => l.key === "joins"); if (j) j.dataset.gone = "true"; __joins.join(5, "Dee");
+  const box = await b.evaluate(`(() => { const input = document.getElementById("players-speak-input");
+    input.scrollIntoView({ block: "nearest" });
+    const r = input.getBoundingClientRect(); const j = [...document.querySelectorAll("#message-log li")].find((l) => l.key === "joins"); if (j) j.dataset.gone = "true"; __joins.join(5, "Dee");
     return { x: r.x + r.width / 2, y: r.y + r.height / 2, shown: document.getElementById("players-settings").open && !document.getElementById("players-speak").hidden, said: __joins.said.length }; })()`);
   await b.click(box.x, box.y);
   await b.sleep(50);
-  await b.click(settings.x, settings.y);
+  const summary = await b.evaluate(`(() => {
+    const el = document.querySelector("#players-settings summary");
+    el.scrollIntoView({ block: "nearest" });
+    const r = el.getBoundingClientRect();
+    return { x: r.x + r.width / 2, y: r.y + r.height / 2 };
+  })()`);
+  await b.click(summary.x, summary.y);
   const collapsed = await b.evaluate(`!document.getElementById("players-settings").open && document.getElementById("players-speak-input").checked`);
   const spoken = await b.evaluate(`(() => {
     const W = __joins, box = document.getElementById("players-speak-input"), out = {};
@@ -49054,11 +49145,12 @@ const hubJoinAlerts = { name: "join alerts", why: "rule: a player who comes onli
     return { ...out, said: W.said.slice(), saved: localStorage.getItem("oogaboogaland.players.speak") };
   })()`);
   await b.focus(true);
+  await b.send("Emulation.clearDeviceMetricsOverride");
   const out = await b.evaluate(`(async () => {
     const W = __joins, unread = W.read().players;
-    document.getElementById("players-speak-input").focus(); W.join(24, "Pat"); W.join(25, "Quin");
+    document.querySelector("#players-settings summary").focus(); W.join(24, "Pat"); W.join(25, "Quin");
     const before = W.read(), stale = W.lines.at(-1), count = W.said.length;
-    // The bell's list open before signing out closes with the bell; signing back in returns it, closed.
+    // The bell's list open before signing out closes with the bell. Signing back in returns it closed.
     document.getElementById("notification-bell").click(); const bellsPinned = ${bellState};
     await BL.net.logout(); const bellsOut = ${bellState};
     if (stale.onend) stale.onend(); const r = { ...W.read(), stoppedWithoutNewBadge: before.players === unread && W.cancelled === 2 && W.said.length === count };
@@ -49169,7 +49261,7 @@ const controlsHelpCheck = { name: "controls reference", why: "regression: help m
   const initial = await b.evaluate(`(() => {
     const B = __ooga, P = B.pilot, a = B.cavemen.get("portlandhodl");
     P.possess(a); P.navigate({ position: { x: -5, y: B.island.surfaceAt(-5, 3), z: 3 }, yaw: 0, pitch: .4, dist: 10 }); B.advance(.3, 1/60);
-    document.getElementById("controls-help-button").click();
+    document.getElementById("rail-menu").click(); document.getElementById("controls-help-button").click();
     const d = document.getElementById("controls-help"), w = d.querySelector('[data-key="w"]'), aKey = d.querySelector('[data-key="a"]'), s = d.querySelector('[data-key="s"]'), right = d.querySelector('[data-key="d"]');
     const bounds = d.getBoundingClientRect(), wr = w.getBoundingClientRect(), ar = aKey.getBoundingClientRect(), sr = s.getBoundingClientRect(), dr = right.getBoundingClientRect();
     const [up, left, down, arrowRight] = ["arrowup", "arrowleft", "arrowdown", "arrowright"].map(key => d.querySelector('[data-key="'+key+'"]').getBoundingClientRect());
@@ -49200,6 +49292,7 @@ const controlsHelpCheck = { name: "controls reference", why: "regression: help m
   const after = await b.evaluate('({...__ooga.pilot.player.root.position})');
   record("controls reference: spatial WASD lights independently without moving, closing releases it and fresh W walks", initial.open && initial.layout && initial.fits && wOnly==="w" && upOnly==="arrowup" && pressed.keys.join(",")==="w,a,arrowup,arrowleft" && released && Math.hypot(pressed.position.x-initial.position.x,pressed.position.z-initial.position.z)<.001 && closed.closed && closed.neutral && !closed.keys && Math.hypot(after.x-before.x,after.z-before.z)>.05, JSON.stringify({initial,wOnly,upOnly,pressed,released,closed,before,after}));
   const hybrid = await b.evaluate(`(() => {
+    document.getElementById("rail-menu").click();
     const button=document.getElementById("controls-help-button"); button.dispatchEvent(new PointerEvent("pointerdown",{bubbles:true,pointerType:"touch"})); button.click();
     const d=document.getElementById("controls-help"), touch=d.textContent.includes("Touch") && !d.querySelector("kbd");
     d.dispatchEvent(new KeyboardEvent("keydown",{bubbles:true,key:"w",code:"KeyW"}));
@@ -49420,7 +49513,7 @@ const hubInOogaChat = (phone) => ({ name: phone ? "in ooga chat phone" : "in oog
       chatSummaries: [sum("BBBBBBBBBBBBBBBB", "Routing fees, channel liquidity and the rebalancer at work", 1, 1, 2), sum("AAAAAAAAAAAAAAAA", "Lightning dev call", 3, 12, 13),
         sum("CCCCCCCCCCCCCCCC", "Quiet room", 0, 4, 4), sum("DDDDDDDDDDDDDDDD", "Bitcoin office hours", 3, 12, 0)], chatOnline: 19 });
     W.rowOf = (title) => [...document.querySelectorAll("#players-list .players-chat-open")].find((e) => e.querySelector(".players-chat-title").textContent === title);
-    W.toPlayers = () => { const p = document.getElementById("players-panel"); if (!BL.sheet.visible(p)) BL.sheet.tabFor(p).click(); };
+    W.toPlayers = () => { const p = document.getElementById("players-panel"); if (!BL.sheet.visible(p)) BL.sheet.selectTab("players", true); };
   })()`);
   await b.sleep(200);
   const look = () => b.evaluate(`(() => {
@@ -49525,7 +49618,7 @@ const hubTourTouch = { name: "hub tour touch", why: "regression: the touch stick
   // (sheet.js writes that height on the stage, and the sticks ride up on it), through the real touch path.
   for (const drawer of ["closed", "open", "resized"]) {
     const open = drawer !== "closed";
-    const sized = await b.evaluate(`(() => { const s = document.getElementById("sheet"); if ((s.dataset.open === "true") !== ${open}) document.getElementById("sheet-toggle").click();
+    const sized = await b.evaluate(`(() => { const s = document.getElementById("sheet"); if ((s.dataset.open === "true") !== ${open}) { if (${open}) BL.sheet.selectTab("roster", true); else s.querySelector(".panel:not([hidden]) .people-close").click(); }
       const from = Math.round(s.getBoundingClientRect().height);
       if (${drawer === "resized"}) for (let i = 0; i < 2; i++) s.querySelector(".sheet-edge-n").dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowUp", shiftKey: true, bubbles: true, cancelable: true }));
       __ooga.advance(0.3, 1 / 60);
@@ -49547,7 +49640,7 @@ const hubTourTouch = { name: "hub tour touch", why: "regression: the touch stick
     rows.push({ drawer, sized, touring, layout, byTouch });
   }
   // A double-click on the drag bar resets the resized drawer (and its saved rectangle) before it closes.
-  await b.evaluate(`(() => { const s = document.getElementById("sheet"); s.querySelector(".sheet-drag").dispatchEvent(new MouseEvent("dblclick", { bubbles: true })); if (s.dataset.open === "true") document.getElementById("sheet-toggle").click(); })()`);
+  await b.evaluate(`(() => { const s = document.getElementById("sheet"); s.querySelector(".sheet-drag").dispatchEvent(new MouseEvent("dblclick", { bubbles: true })); if (s.dataset.open === "true") s.querySelector(".panel:not([hidden]) .people-close").click(); })()`);
   const resized = rows.find(r => r.drawer === "resized");
   record("hub tour touch: with the drawer closed, open, or resized taller with the sticks still over it, the move stick stays on screen clear of Tess's tour panel, the panel stays out of the middle third of the screen where each stop's landmark stands, and a touch on it ends the tour at once and walks the same Ooga from its own view",
     rows.length === 3 && rows.every(r => r.touring && r.layout.inStage && r.layout.shown && r.layout.clear && r.layout.middle && r.layout.onScreen && r.byTouch.ended && r.byTouch.walked > 0.3)
@@ -49556,7 +49649,7 @@ const hubTourTouch = { name: "hub tour touch", why: "regression: the touch stick
 } };
 scene("hub", { label: "live nameplates phone", query: "ooga=portlandhodl:clank:lab,obl,lf&solo=1&character=portlandhodl&pos=0", opts: PHONE_SIZE, steps: [hubNameplates] });
 // Debug skips the local character assignment. Drive an Ooga so Jump is present for the drawer checks.
-scene("hub", { query: "pos=0&character=w-s-bitcoin&tesspopup=1", opts: PHONE_SIZE, steps: [phone("hub", { required: ["#joy-move", "#act", "#sheet-toggle", "#sheet-bananas"], sheet: true }), hubTourTouch, { name: "hub home screen", why: "rule: an iPhone home-screen web app is named OogaBoogaLand and carries its own icon", run: async (b) => {
+scene("hub", { query: "pos=0&character=w-s-bitcoin&tesspopup=1", opts: PHONE_SIZE, steps: [phone("hub", { required: ["#joy-move", "#act", "#rail-menu"], sheet: true }), hubTourTouch, { name: "hub home screen", why: "rule: an iPhone home-screen web app is named OogaBoogaLand and carries its own icon", run: async (b) => {
   const meta = await b.evaluate(`(() => {
     const title = document.querySelector('meta[name="apple-mobile-web-app-title"]')?.content;
     const capable = document.querySelector('meta[name="apple-mobile-web-app-capable"]')?.content;
@@ -49715,7 +49808,7 @@ scene("mine", { query: "pos=0", opts: PHONE_SIZE, steps: [phone("mine", { card: 
 scene("factory", { query: "pos=0&character=portlandhodl", opts: PHONE_SIZE, steps: [phone("factory", { required: ["#joy-move", "#act", PHONE_LEAVE] }), factoryGreeter] });
 scene("hangar", { query: "pos=0&character=portlandhodl", opts: PHONE_SIZE, steps: [phone("hangar", { required: ["#joy-move", "#act", PHONE_LEAVE] })] });
 scene("cleanroom", { query: `pos=0&${CLEAN_QUERY}`, opts: PHONE_SIZE, steps: [phone("cleanroom", { required: ["#joy-move", "#act", PHONE_LEAVE] })] });
-scene("bifrost", { query: "pos=0&character=portlandhodl", opts: PHONE_SIZE, steps: [phone("bifrost", { required: ["#joy-move", "#act", PHONE_LEAVE] })] });
+scene("bifrost", { query: "pos=0&character=portlandhodl", opts: PHONE_SIZE, steps: [phone("bifrost", { required: ["#joy-move", "#act"] })] });
 scene("timechain", { url: roomPage(0), opts: PHONE_SIZE, steps: [phone("timechain", { required: ["#joy-move", "#act", PHONE_LEAVE] })] });
 // The keypad's controls are its physical keys: from the first person a phone shows, each is on screen with nothing of
 // the page's over it (the hint over the view takes no pointer, so it is checked as text, not as a control).
@@ -49779,7 +49872,7 @@ scene("hub", { label: "sphere keypad", query: "solo=1&character=portlandhodl&vie
       return { key: k.key, x: Math.round(out.x), y: Math.round(out.y), on: out.x > 0 && out.x < innerWidth && out.y > 0 && out.y < innerHeight, free: !!hit && hit.id === "scene" }; }); })()`);
   record("timechain keypad phone: in first person every physical key, 1–9, 0, Back, Enter and Directory, is on screen with nothing over it", keys.length === 13 && keys.every((k) => k.on && k.free), JSON.stringify(keys));
 } }] });
-scene("arcade", { query: "pos=0", opts: PHONE_SIZE, steps: [phone("arcade", { required: ["#joy-move", "#act", PHONE_LEAVE] })] });
+scene("arcade", { query: "pos=0", opts: PHONE_SIZE, steps: [phone("arcade", { required: ["#joy-move", "#act"] })] });
 // pos=0 hides the debug position readout, which otherwise stands over the nav's Pause.
 scene("raid", { query: "pos=0", opts: PHONE_SIZE, steps: [raidPhoneSecrets, phone("raid", { card: '[data-intro="raid"]', required: ["#joy-move", "#act", "#raid-fire", "#raid-pause-btn", PHONE_LEAVE] })] });
 
@@ -50037,7 +50130,7 @@ scene("dsb", { label: "dsb shared player", url: hubPage(dist), steps: [{ name: "
   record("dsb shared player: DSB Land leaves the Ooga with no weapon in hand, on its body or as a button", await b.evaluate(unarmedInPage("__ooga.pilot.player")));
   const move = await b.evaluate(`(() => { const c = __ooga.pilot.player, z = c.root.position.z; window.dispatchEvent(new KeyboardEvent("keydown", { key: "w" })); __ooga.advance(0.3); window.dispatchEvent(new KeyboardEvent("keyup", { key: "w" })); return Math.abs(c.root.position.z - z); })()`);
   record("dsb shared player: shared walking moves the actor", move > 0.2, String(move));
-  await b.evaluate(`document.getElementById("destination-hud").click(); document.querySelector('#minimap-places [data-place="overview"]').click(); document.getElementById("minimap-card-b").click(); __ooga.advance(0.4)`);
+  await b.evaluate(`document.getElementById("rail-menu").click(); document.getElementById("destination-hud").click(); document.querySelector('#minimap-places [data-place="overview"]').click(); document.getElementById("minimap-card-b").click(); __ooga.advance(0.4)`);
   record("dsb shared player: the island view selector looks at the overview, keeping its CHORA label, while the visitor keeps their Ooga", await b.evaluate('__ooga.pilot.player === __ooga.dsb.avatar && __ooga.pilot.looking && __ooga.camera.position.y > 5 && document.getElementById("detached-destination-name").textContent === "CHORA"'));
   const resumed = await b.evaluate(`(() => {
     const B = __ooga, a = B.dsb.avatar, p = { ...a.root.position };
@@ -60478,37 +60571,32 @@ const cabinetNetworkChecks = async BL => {
 // land but not coordinates; it orders the visitor's group and row first and everyone else by name; its crosshair takes
 // the first step of the route between zones; and a position counts only in the zone it was reported in, so a player
 // who changed zone is placed nowhere until they move, one who let go keeps their last, and nothing is invented.
-const sheetRailChecks = async () => {
+const sheetWindowChecks = async () => {
   const source = await readFile(join(root, "src/js/sheet.js"), "utf8");
   const refresh = source.slice(source.indexOf("    const refresh = () => {"), source.indexOf("    const close = (w) => {"));
-  const names = ["bananas", "roster", "players", "chat"];
-  const make = tab => ({ tab, rect: {}, open: false, tabs: names.map(name => ({ dataset: { tab: name }, setAttribute() {}, style: { setProperty() {} } })),
-    node: { dataset: { dock: "right" } }, body: { setAttribute() {} }, nav: { setAttribute() {} } });
+  const make = tab => ({ tab, open: false, node: {}, body: { setAttribute() {} }, content: { append(p) { p.parentElement = this; } } });
   const main = make("roster"), detached = make("players"), windows = [main, detached];
-  const context = { panels: [], windows, main, folded: false, hidden: false, signedIn: true, phone: { matches: false }, next: true,
-    apart: () => context.next && !context.phone.matches,
-    available: name => name !== "players" && name !== "chat" || context.signedIn, ownerOf: name => windows.find(w => (w === main || context.apart()) && w.tab === name),
-    visible: () => true,
-    isOpen: w => !context.folded && w.open, fit() {}, showCounts() {}, showExpand() {}, notify() {} };
+  const panels = ["bananas", "roster", "players", "chat"].map(panel => ({ dataset: { panel } }));
+  const context = { panels, windows, main, folded: false, hidden: false, signedIn: true, phone: false,
+    apart: () => !context.phone, available: name => !["players", "chat"].includes(name) || context.signedIn,
+    ownerOf: name => windows.find(w => (w === main || context.apart()) && w.tab === name),
+    isOpen: w => !context.folded && w.open, fit() {}, notify() {} };
   runInNewContext(refresh + ";this.refresh = refresh;", context);
-  const read = () => windows.filter(w => !w.node.hidden).map(w => w.tabs.filter(t => !t.hidden).map(t => t.dataset.tab));
-  context.refresh(); const closed = read();
-  detached.open = true; context.refresh(); const opened = read();
-  context.folded = true; context.refresh(); const folded = read();
-  context.folded = false; context.signedIn = false; context.refresh(); const signedOut = read();
-  context.signedIn = true; context.refresh(); const signedIn = read();
-  // The classic layout keeps one drawer with every tab, and so does a phone in the new one.
-  context.next = false; context.refresh(); const classic = read();
-  context.next = true; context.phone.matches = true; context.refresh(); const phone = read(); context.phone.matches = false;
-  const unique = rows => rows.flat().length === new Set(rows.flat()).size;
-  record("side panel rails: unowned tabs stay on main, detached Players keeps only its own tab, folding gathers tabs, sign-out/in restores ownership without duplicates, and the classic layout and a phone keep one drawer with every tab",
-    [closed, opened, folded, signedOut, signedIn, classic, phone].every(unique) && closed[0].join() === "bananas,roster,chat" && closed[1].join() === "players"
-      && opened[1].join() === "players" && folded.length === 1 && folded[0].length === names.length
-      && signedOut.length === 1 && !signedOut[0].includes("players") && !signedOut[0].includes("chat") && signedIn[1].join() === "players"
-      && [classic, phone].every(rows => rows.length === 1 && rows[0].join() === names.join()),
-    JSON.stringify({ closed, opened, folded, signedOut, signedIn, classic, phone }));
-  // The cloud tab (#660): last, after every tab an older saved layout can name, offered only where the room speaks the
-  // audience protocol, and The Commons keeps its own signed-in rule whatever the audience says.
+  const read = () => {
+    context.refresh();
+    return windows.filter(w => !w.node.hidden && !w.body.inert).map(w =>
+      panels.filter(p => !p.hidden && p.parentElement === w.content).map(p => p.dataset.panel).join()).join("|");
+  };
+  const closed = read();
+  main.open = detached.open = true; const opened = read();
+  context.folded = true; const folded = read();
+  context.folded = false; context.signedIn = false; const signedOut = read();
+  context.signedIn = true; const signedIn = read();
+  context.phone = true; const phone = read();
+  record("panels: each open window owns its content, folding makes both inert, sign-in restores Players and a phone keeps one drawer",
+    !closed && opened === "roster|players" && !folded && signedOut === "roster" && signedIn === opened && phone === "roster"
+      && panels.every(p => p.parentElement === main.content), JSON.stringify({ closed, opened, folded, signedOut, signedIn, phone }));
+  // The Commons needs sign-in. Ooga Chat also needs the audience protocol.
   const NAMES = JSON.parse(source.match(/NAMES = (\[[^\]]*\])/)[1]);
   const gate = { BL: { net: { state: { me: null } }, cloudPanel: { on: false, available() { return this.on; } } } };
   runInNewContext(`const NAMES = ${JSON.stringify(NAMES)};` + source.slice(source.indexOf("    const available = "), source.indexOf("    const isOpen = ")) + "this.available = available;", gate);
@@ -60517,10 +60605,9 @@ const sheetRailChecks = async () => {
   gate.BL.net.state.me = { login: "tester" }; gates.push(offer());
   gate.BL.cloudPanel.on = true; gates.push(offer());
   gate.BL.net.state.me = null; gates.push(offer());
-  const rail = [...readFileSync(join(root, "src/index.html"), "utf8").matchAll(/data-tab="([a-z]+)"/g)].map(m => m[1]);
-  // The new layout's menu lists Ooga Chat above the Ember Den (NAMES, game-menu.js); the classic rail keeps it last.
-  record("side panel rails: Ooga Chat's cloud tab is last in the classic rail after The Commons and above the Ember Den in the new layout's menu, older saved tabs keep their names, the cloud shows only where the room speaks the audience protocol, and The Commons stays signed-in only",
-    NAMES.join() === "bananas,roster,players,chat,cloud,poker" && rail.join() === "bananas,roster,players,chat,poker,cloud" && gates.join("|") === "false,false|true,false|true,true|false,true",
+  const rail = [...readFileSync(join(root, "src/index.html"), "utf8").matchAll(/data-panel-name="([a-z]+)"/g)].map(m => m[1]);
+  record("panels: Menu keeps the saved panel names and order, the cloud follows the audience protocol and The Commons requires sign-in",
+    NAMES.join() === "bananas,roster,players,chat,cloud,poker" && rail.join() === NAMES.join() && gates.join("|") === "false,false|true,false|true,true|false,true",
     JSON.stringify({ NAMES, rail, gates }));
   // rule: the top bar's camera-viewpoint buttons were retired (a land's views are reached through the Map), so no
   // scene's nav brings one back and the HUD keeps no hook for them.
@@ -60949,7 +61036,7 @@ const chalkboardEraserChecks = async (BL) => {
   const element = () => { const classes = new Set(), attributes = {}; return { handlers: {}, style: {}, dataset: {}, hidden: false, disabled: false, value: "", textContent: "", attributes,
     classList: { toggle(name, on) { if (on) classes.add(name); else classes.delete(name); }, add(name) { classes.add(name); }, remove(name) { classes.delete(name); }, contains: name => classes.has(name) },
     setAttribute(name, value) { attributes[name] = value; }, focus() {}, blur() {}, addEventListener(type, fn) { this.handlers[type] = fn; } }; };
-  const document = { body: { dataset: { ui: "next" } }, pointerLockElement: null, createElement: () => ({ getContext: () => inert }), getElementById(id) {
+  const document = { body: { dataset: {} }, pointerLockElement: null, createElement: () => ({ getContext: () => inert }), getElementById(id) {
     if (!nodes.has(id)) nodes.set(id, Object.assign(element(), id === "chalk-modal" ? { open: false, showModal() { this.open = true; }, close() { if (this.open) { this.open = false; this.handlers.close(); } } }
       : id === "chalk-canvas" ? { getContext: () => ctx, getBoundingClientRect: () => rect, setPointerCapture() {}, hasPointerCapture: () => true, releasePointerCapture() {} } : {}));
     return nodes.get(id);
@@ -61086,7 +61173,7 @@ const chalkboardClientChecks = async (BL) => {
   const element = () => ({ handlers: {}, style: {}, dataset: {}, hidden: false, disabled: false, value: "", textContent: "",
     classList: { toggle() {}, add() {}, remove() {} }, setAttribute() {}, focus() {}, blur() {}, addEventListener(type, fn) { this.handlers[type] = fn; } });
   const ctx = new Proxy({}, { get: (t, k) => k in t ? t[k] : k === "measureText" ? () => ({ width: 30 }) : () => {}, set: (t, k, v) => (t[k] = v, true) });
-  const document = { body: { dataset: { ui: "next" } }, pointerLockElement: null, createElement: () => ({ getContext: () => ctx }), getElementById(id) {
+  const document = { body: { dataset: {} }, pointerLockElement: null, createElement: () => ({ getContext: () => ctx }), getElementById(id) {
     if (!nodes.has(id)) nodes.set(id, Object.assign(element(), id === "chalk-modal" ? { open: false, showModal() { this.open = true; }, close() { if (this.open) { this.open = false; this.handlers.close(); } } }
       : id === "chalk-canvas" ? { getContext: () => ctx, getBoundingClientRect: () => ({ left: 0, top: 0, width: 800, height: 500 }), setPointerCapture() {}, hasPointerCapture: () => true, releasePointerCapture() {} } : {}));
     return nodes.get(id);
@@ -61393,13 +61480,13 @@ const chatClientChecks = async () => {
   const nodes = new Map(), timers = new Map(); let timerId = 0, uuid = 0;
   const element = () => ({ value: "", textContent: "", dataset: {}, hidden: false, disabled: false, children: [], style: { setProperty() {}, removeProperty() {} }, handlers: {},
     addEventListener(type, fn) { this.handlers[type] = fn; }, setAttribute(name, value) { this[name] = String(value); }, blur() {}, append(...items) { this.children.push(...items); }, replaceChildren(...items) { this.children = items; },
-    closest(selector) { return selector === ".sheet" ? this.owner || null : selector === ".sheet [data-tab='chat']" && this.dataset.tab === "chat" && this.owner ? this : null; },
+    closest(selector) { return selector === ".sheet" ? this.owner || null : null; },
     focus() { document.activeElement = this; }, get childElementCount() { return this.children.length; } });
   const document = { activeElement: null, handlers: {}, addEventListener(type, fn) { this.handlers[type] = fn; },
     getElementById(id) { if (!nodes.has(id)) nodes.set(id, element()); return nodes.get(id); }, createElement: element };
-  const sheet = document.getElementById("sheet"), panel = document.getElementById("chat-panel"), tab = document.getElementById("chat-tab");
-  sheet.dataset.open = "false"; panel.hidden = true; panel.dataset.panel = tab.dataset.tab = "chat"; panel.owner = tab.owner = sheet;
-  const sheetApi = { visible(panel) { const owner = panel.closest(".sheet"); return !!owner && !panel.hidden && !owner.hidden && owner.dataset.open === "true"; }, tabFor: () => tab,
+  const sheet = document.getElementById("sheet"), panel = document.getElementById("chat-panel");
+  sheet.dataset.open = "false"; panel.hidden = true; panel.dataset.panel = "chat"; panel.owner = sheet;
+  const sheetApi = { visible(panel) { const owner = panel.closest(".sheet"); return !!owner && !panel.hidden && !owner.hidden && owner.dataset.open === "true"; },
     badges: {}, inPanel: false, viewed: null, setBadge(name, count) { this.badges[name] = count; }, watchViews(panel, fn) { this.viewed = fn; }, attending() { return sheetApi.inPanel; } };
   const sent = [], window = { BL: { sheet: sheetApi, net: { state: { chatUnicode: true }, CHAT_MAX: 160, CHAT_KEEP: 100, subscribe() {}, subscribeChat() {}, sendChat(text, clientId) { sent.push({ text, clientId }); return true; } }, donations: { sanitize: (text, max) => String(text || "").replace(/[^\w .,!?'@#:-]/g, "").trim().slice(0, max) } }, crypto: { randomUUID: () => "id-" + ++uuid }, matchMedia: () => ({ matches: true, addEventListener() {} }), setTimeout(fn) { timers.set(++timerId, fn); return timerId; }, clearTimeout(id) { timers.delete(id); } };
   runInNewContext(await readFile(join(root, "src/js/chat-policy.js"), "utf8"), { window });
@@ -64654,7 +64741,7 @@ const listenOnlyMicStatusProof = async () => {
   const accountStart=source.indexOf("  const ROOM_WORDS"),accountEnd=source.indexOf("\n  // The microphone's note",accountStart);
   const nodes=new Map(),makeElement=()=>({dataset:{},getAttribute(){return "";},setAttribute(){},addEventListener(){},after(node){this.picker=node;}}),element=id=>{if(!nodes.has(id))nodes.set(id,makeElement());return nodes.get(id);};
   const voice={stats:{returning:true,muted:true,enabled:false,joining:false,micError:"",error:"WebRTC blocked"},ICE_BLOCKED:"WebRTC blocked",support:()=>({secure:true,webrtc:true,mic:true})};
-  const account={BL:{voice,nativeIcons:{label:(button,text)=>{button.textContent=text;}}},document:{body:{dataset:{ui:"next"}},querySelectorAll:()=>[],createElement:makeElement},$:element};
+  const account={BL:{voice,nativeIcons:{label:(button,text)=>{button.textContent=text;}}},document:{body:{dataset:{}},querySelectorAll:()=>[],createElement:makeElement},$:element};
   runInNewContext(await readFile(join(root,"src/js/microphone-picker.js"),"utf8"),{window:{BL:account.BL},document:account.document});
   runInNewContext(source.slice(accountStart,accountEnd)+";globalThis.showAccount=showAccount;",account);
   const live={backend:true,me:{display:"Listener"},room:"live",online:1};account.showAccount(live);
@@ -65749,19 +65836,17 @@ const oogaChatChecks = async () => {
   record("Ooga Chat M key: M and Shift+M mute (regression: Shift+M was refused), never while typing in a field or editable text, composing, holding Ctrl, Meta or Alt or repeating",
     Object.values(keys).every(Boolean), JSON.stringify(keys));
 
-  // Ooga Chat's marks are the island's own: DSB Land's paths as the island draws them.
+  // Ooga Chat draws DSB Land from the shared icon registry.
   const islandHtml = readFileSync(join(root, "src/index.html"), "utf8");
   const icons = load(["src/js/native-icons.js"], { window: {} }).nativeIcons;
-  const inline = [...islandHtml.match(/<svg class="dsb-island-icon"[\s\S]*?<\/svg>/)[0].matchAll(/<path fill="([^"]+)" d="([^"]+)"\/>/g)].map((m) => `${m[1]} ${m[2]}`);
-  const marks = { dsb: inline.join("|") === icons.ICONS.dsb[3].map(([fill, d]) => `${fill} ${d}`).join("|") && inline.length === 8,
+  const marks = { dsb: icons.ICONS.dsb[3].length === 8 && icons.ICONS.dsb[3].every(([fill, d]) => fill && /^[Mm]/.test(d)),
     voice: /BL\.nativeIcons\.voice\(\)/.test(readFileSync(join(root, "src/js/roster-panel.js"), "utf8")) && typeof icons.mic === "function" && typeof icons.drawMic === "function" };
-  record("Ooga Chat marks: DSB Land's is the island's own paths, and the voice mark is the one the island's roster draws",
+  record("Ooga Chat marks: DSB Land has its shared paths, and the voice mark is the one the island's roster draws",
     Object.values(marks).every(Boolean), JSON.stringify(marks));
 
-  // The island's tabs draw from the same icons, and every icon slot names one that exists.
-  const I = load(["src/js/native-icons.js"], { window: {} }).nativeIcons;
-  const slots = [...readFileSync(join(root, "src/index.html"), "utf8").matchAll(/data-native-icon="([a-z]+)"/g)].map((m) => m[1]);
-  record("shared native icons: every island tab slot names an icon native-icons.js draws, Ooga Chat's cloud last", slots.length === 6 && slots.at(-1) === "cloud" && slots.every((name) => I.names.includes(name)), JSON.stringify(slots));
+  const slots = [...islandHtml.matchAll(/data-native-icon="([a-z]+)"/g)].map((m) => m[1]);
+  record("shared native icons: Menu has a matching icon for each panel in order", slots.join() === "bananas,roster,players,chat,cloud,poker"
+    && slots.every((name) => icons.names.includes(name)), JSON.stringify(slots));
   // Voice (ooga-chat-media.js, #654) against a fake broker, fake WebRTC and a fake feed: a listener never asks for a
   // microphone; Join voice captures muted before anything carries it, takes the server's lease and becomes a speaker only
   // on its acknowledgement; refusals leave nothing held; Leave voice keeps listening; the server ending a lease, a new
@@ -68433,7 +68518,7 @@ const sourceChecks = async () => {
   const mapPadEscape = destinationMapPadEscapeProof();
   record("destination map pad regression: a pad's B or Menu over another dialog or card is that layer's Escape and never opens Map; on foot it opens Map and inside Map it closes it; a floating board does not block Map and a refused Map never swallows Menu's Escape", Object.values(mapPadEscape).every(Boolean), JSON.stringify(mapPadEscape));
   const controlsHint = destinationMapControlsHintProof();
-  record("controls hint: a first visit to the island pulses the controls button once, opening Controls or a press elsewhere records it for good, a pulse left to run out does not, and a visitor who has it never sees it", Object.values(controlsHint).every(Boolean), JSON.stringify(controlsHint));
+  record("controls hint: a first visit to the island pulses Menu once, opening Controls or a press elsewhere records it for good, a pulse left to run out does not, and a visitor who has it never sees it", Object.values(controlsHint).every(Boolean), JSON.stringify(controlsHint));
   const sleepBeamPool = sleepBeamPoolProof();
   record("gorilla sleep beam: fixed pool, slot isolation, live reduced motion and scene cleanup", Object.values(sleepBeamPool).every(Boolean), JSON.stringify(sleepBeamPool));
   const sleepStalls = gorillaSleepStallProof();
@@ -68712,7 +68797,7 @@ const unitChecks = async () => {
   await chatAccountChecks(BL);
   await rememberedCharacterChecks(BL);
   await playersTabChecks(BL);
-  await sheetRailChecks();
+  await sheetWindowChecks();
   await integrationChecks(BL);
   walletShareChecks(BL);
   footstepChecks(BL);
@@ -70400,7 +70485,7 @@ scene("dsb",{label:"wallets",query:"&view=wallets-door&weather=clear&time=1200",
   const spot=await b.evaluate(WALLETS_SPOT);await walletsTap(b,spot.x,spot.y,spot.z);
   const mapHold=await b.evaluate(`(()=>{
     const B=__ooga,D=B.dsb,walking=!!D.walletWalk,p={...D.avatar.root.position};
-    document.getElementById("destination-hud").click();const opened=document.getElementById("minimap-full").open;
+    document.getElementById("rail-menu").click(); document.getElementById("destination-hud").click();const opened=document.getElementById("minimap-full").open;
     B.advance(.3,1/60);const held=!D.walletWalk&&Math.hypot(D.avatar.root.position.x-p.x,D.avatar.root.position.z-p.z)<1e-6&&D.wallets.list()[0].state==="carried";
     document.getElementById("minimap-full-close").click();B.advance(.3,1/60);
     return {walking,opened,held,closed:!document.getElementById("minimap-full").open,stopped:!D.walletWalk&&Math.hypot(D.avatar.root.position.x-p.x,D.avatar.root.position.z-p.z)<1e-6&&D.wallets.list()[0].state==="carried"};
@@ -71741,9 +71826,9 @@ const dsbIntegrationCheckpoint={name:"dsb integration checkpoint",why:"contract:
   let state=await read();
   record("DSB integration: static scene exposes global sheet without backend room",state.zone==="dsb-outside"&&!state.hidden&&!state.backend&&state.room==="off",JSON.stringify(state));
   await walkingModeControls(b, "DSB");
-  await b.evaluate('document.getElementById("sheet-toggle").click()');
+  await b.evaluate('document.getElementById("rail-menu").click(); document.querySelector("[data-panel-name=roster]").click()');
   record("DSB integration: global roster opens and persists",await b.evaluate('document.getElementById("sheet").dataset.open==="true"&&JSON.parse(localStorage.getItem("oogaboogaland.sheet.v1")).open'));
-  const focus=await b.evaluate('(()=>{document.getElementById("sheet-toggle").focus();return {x:__ooga.dsb.avatar.root.position.x,z:__ooga.dsb.avatar.root.position.z};})()');
+  const focus=await b.evaluate('(()=>{document.querySelector("#roster-panel .people-close").focus();return {x:__ooga.dsb.avatar.root.position.x,z:__ooga.dsb.avatar.root.position.z};})()');
   await b.send("Input.dispatchKeyEvent",{type:"keyDown",key:"w",code:"KeyW"});await step();await b.send("Input.dispatchKeyEvent",{type:"keyUp",key:"w",code:"KeyW"});
   const moved=await b.evaluate('({x:__ooga.dsb.avatar.root.position.x,z:__ooga.dsb.avatar.root.position.z})');
   record("DSB integration: focused global sheet isolates movement",Math.hypot(focus.x-moved.x,focus.z-moved.z)<.001,JSON.stringify({focus,moved}));
@@ -71770,7 +71855,7 @@ const dsbIntegrationCheckpoint={name:"dsb integration checkpoint",why:"contract:
     if(id==="proof-of-ink"||id==="svrn-society"){
       const menu=id==="proof-of-ink"?"inkMenu":"svrnMenu",selector=id==="proof-of-ink"?"#ink-catalog":".svrn-menu";
       await b.evaluate(`__ooga.dsb[${JSON.stringify(menu)}].open()`);
-      const isolated=await b.evaluate(`(()=>{const s=document.getElementById("sheet"),modal=document.querySelector(${JSON.stringify(selector)}),focused=document.activeElement;window.dispatchEvent(new Event("resize"));document.getElementById("sheet-toggle").focus();return !!s.closest("[inert]")&&modal.contains(focused)&&document.activeElement===focused&&BL.dsbMenuShell.count===1;})()`);
+      const isolated=await b.evaluate(`(()=>{const s=document.getElementById("sheet"),modal=document.querySelector(${JSON.stringify(selector)}),focused=document.activeElement;window.dispatchEvent(new Event("resize"));document.querySelector("#roster-panel .people-close").focus();return !!s.closest("[inert]")&&modal.contains(focused)&&document.activeElement===focused&&BL.dsbMenuShell.count===1;})()`);
       record("DSB integration: "+id+" modal keeps the global sheet inert and retains focus after a panel layout change",isolated);
       record("DSB modes: "+id+" menu keeps focus and mode without opening the profile on X or a portrait tap",await b.evaluate(`(()=>{const P=__ooga.pilot,cave=P.player,aiming=cave.weapon.aiming;BL.scenes.dsb.onKey(new KeyboardEvent("keydown",{key:"x",code:"KeyX",cancelable:true}));document.getElementById("mode-hud").click();return P.player===cave&&cave.weapon.aiming===aiming&&__ooga.dsb[${JSON.stringify(menu)}].isOpen&&!document.querySelector(".profile-dialog[open]");})()`));
       await b.key("Escape");
@@ -71785,7 +71870,7 @@ const dsbIntegrationCheckpoint={name:"dsb integration checkpoint",why:"contract:
       &&r.inside.scope===null&&r.inside.reason==="interior"&&r.leaving.scope===null&&r.leaving.reason==="entering"&&r.back.scope==="dsb"&&r.back.epoch>r.entering.epoch),JSON.stringify(scopes));
   await b.evaluate('__ooga.go("bifrost");__ooga.advance(.6,.3)');
   record("DSB integration: short direct return clears DSB presence and keeps global sheet",await b.evaluate('__ooga.scene==="bifrost"&&BL.net.state.zone==="bifrost.chamber"&&!document.querySelector(".dsb-entry")&&document.getElementById("sheet").dataset.open==="true"&&BL.outdoorScope.state.scope===null&&BL.outdoorScope.state.reason==="scene"'));
-  await b.evaluate('document.getElementById("sheet-toggle").focus()');
+  await b.evaluate('document.querySelector("#roster-panel .people-close").focus()');
   const returned=await resumeCanvas();
   record("DSB integration: the same canvas focus handoff restores WASD after returning to Bifrost",returned.focused&&returned.keys==='[[0,1],[-1,0],[0,-1],[1,0]]',JSON.stringify(returned));
   await b.evaluate('__ooga.go("dsb");__ooga.advance(.6,.3)');

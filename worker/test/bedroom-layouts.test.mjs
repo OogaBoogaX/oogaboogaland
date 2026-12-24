@@ -101,6 +101,45 @@ test("contract: placements follow the account through moves and stale-key update
   assert.equal(DB.raw.prepare("SELECT count(*) AS n FROM bedroom_layouts").get().n, 0);
 });
 
+test("regression: converting to a study can repair a hidden cabinet without losing the ordinary rug position", async () => {
+  const DB = memoryD1(new URL("../migrations/", import.meta.url));
+  DB.raw.exec(`INSERT INTO players(id, login, created_at, last_login_at) VALUES (1, 'Studio', 1, 1);
+    INSERT INTO character_repos(player_id, repo_id, checked_at) VALUES (1, 101, 1)`);
+  const room = "HQ-22", base = { format: 1, room, palette: "cedar", lighting: "amber", furniture: "writing-desk",
+    art: "none", rug: "diamond", shelf: ["books", "none", "none"], welcome: "Home" };
+  await DB.batch(publishRoom(DB, 1, 101, base));
+  const edit = (state, action, item, position, stored) => editLayout(DB, 1,
+    { room, version: state.version, index: 0, action, item, position, stored }, true);
+  const rug = { x: 0, z: 2, yaw: 0 }, bed = { x: 2, z: 2.5, yaw: 0 };
+  const moved = await edit(await ownerLayouts(DB, 1), "place", "rug", rug);
+  const furnished = await edit(moved, "place", "bed", bed);
+  assert.ok(await edit(furnished, "place", "cabinet", { x: -3.5, z: -1.25, yaw: 0 }));
+  const study = { ...base, shelf: ["none", "none", "none"], architecture: { master: "near",
+    lights: [{ kind: "ceiling", at: "centre", switch: "window", color: "#ffdd88", brightness: 1 }] } };
+  await DB.batch(await publication(DB, 1, 101, room, study, null));
+  const waiting = await ownerLayouts(DB, 1);
+  assert.equal(waiting.conflict.item, "cabinet");
+  const { defaults, home, obstruction, studyPlacements } = globalThis.BL.roomPlacement;
+  const repaired = await edit(waiting, "resolve", "cabinet", home.cabinet);
+  assert.ok(!repaired.conflict);
+  const slot = repaired.slots[0];
+  assert.deepEqual(studyPlacements(slot.base, slot.placements, room), {});
+  assert.deepEqual(slot.placements, { rug, bed });
+  // Moving just the table would silently reinstate the saved bed under a sitter.
+  assert.match(obstruction("worktop", home.worktop, slot.base, slot.placements, room, true), /beanbag/);
+  assert.equal(await edit(repaired, "place", "worktop", home.worktop), null);
+  const fit = { x: -2, z: 0, yaw: 0 };
+  const updated = await edit(repaired, "place", "rug", fit);
+  assert.deepEqual(studyPlacements(slot.base, updated.slots[0].placements, room), { rug: fit });
+  // Undo previews the study fallback and restores the ordinary coordinates.
+  const fallback = defaults(slot.base, room, true).rug;
+  assert.equal(await edit(updated, "place", "rug", fallback, { ...rug, z: 9 }), null);
+  assert.equal(await edit(updated, "place", "rug", fallback, fit), null);
+  const undone = await edit(updated, "place", "rug", fallback, rug);
+  assert.deepEqual(undone.slots[0].placements, { rug, bed });
+  assert.deepEqual(studyPlacements(slot.base, undone.slots[0].placements, room), {});
+});
+
 test("rule: standard and partitioned rooms let the owner reset every furnishing without blocking its neighbours", async () => {
   const { defaults, obstruction } = globalThis.BL.roomPlacement;
   for (const room of ["HQ-22", "B1-10"]) for (const partition of [false, true]) {
@@ -120,6 +159,12 @@ test("rule: standard and partitioned rooms let the owner reset every furnishing 
     }
     assert.equal(await place("rocker", { x: 0, z: -3.6, yaw: 0 }), null);
     if (!partition) {
+      // A study reset stores no override. A moved rug must also fit the
+      // wider ordinary footprint when the owner reopens the saved slot.
+      const rug = defaults(layout, room, true).rug;
+      assert.equal(obstruction("rug", rug, layout, {}, room, true), "");
+      assert.equal(obstruction("rug", { ...rug, x: -2.2 }, layout, {}, room, true), "Too close to the wall");
+      assert.equal(obstruction("rug", { ...rug, x: -2 }, layout, {}, room, true), "");
       // The monitor can hide the side switch even though the desk fits.
       const position = { x: -3.01, z: 2.48, yaw: 0 };
       assert.equal(await place("worktop", position), null);

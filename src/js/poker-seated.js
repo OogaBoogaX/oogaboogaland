@@ -295,7 +295,7 @@
       let saved = 1; try { saved = Number(localStorage.getItem(WIDE_KEY)) || 1; } catch { /* storage refused */ }
       widen(saved, false);
     }
-    // In the new layout (body[data-ui="next"]), wide and tall enough that the betting panel stands under this one as one
+    // On a screen wide and tall enough that the betting panel stands under this one as one
     // (style.css), the two are a window, as the panels' windows are (sheet.js): its title (the Players heading, or a
     // spectator's table name) or its bare glass dragged past a few pixels moves both (`--poker-move-x`, `--poker-move-y`
     // on the root, laid on as margins), kept on the screen and under the banner, and for this browser (localStorage MOVE_KEY; let go within
@@ -304,7 +304,7 @@
     // top stays), the right and left its width (the left moving it left), a corner both. The top and right are the grips
     // above, which keep their keys.
     const MOVE_KEY = "ooga-poker-panel-at", SNAP = 12, joinedQuery = window.matchMedia("(min-width: 561px) and (min-height: 521px)");
-    const windowed = () => !!ownPanel && document.body.dataset.ui === "next" && joinedQuery.matches && !document.body.hasAttribute("data-poker-seated-table");
+    const windowed = () => !!ownPanel && joinedQuery.matches && !document.body.hasAttribute("data-poker-seated-table");
     let moveX = 0, moveY = 0;
     const setMove = (x, y, keep) => {
       moveX = Math.round(x); moveY = Math.round(y);

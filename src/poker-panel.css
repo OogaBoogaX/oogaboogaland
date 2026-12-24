@@ -335,18 +335,18 @@ body[data-poker-seated] #poker:not([data-chair-view]) .poker-seat.empty:not(.npc
  #poker:not([data-chair-view]) .poker-card { transition:none; }
 }
 
-/* The new layout (docs/hud-layout.md): over the table view only the rail's bell and menu stand at the top right (the
+/* The shared HUD (docs/hud-layout.md): over the table view only the rail's bell and menu stand at the top right (the
    panels lie under the table, so their button stands aside here). The header's own buttons go into the menu, which
    lists them while the table view is up (scene-poker.js `menuItems`) and presses them from there; the header keeps its
    title, starting on the rail's row with its crest as tall as the rail's buttons, and leaves the rail its corner
    (hud.js `--rail-room`, less the table's own side padding, which `100%` in a padding gives). The watcher's tools keep
    their place, empty, for the Emote menu that opens under them. */
-body[data-ui="next"][data-poker-table-view] .rail { z-index: 30; }
-body[data-ui="next"][data-poker-table-view] :is(#game-menu-panels, .game-menu-panel) { display: none; }
-body[data-ui="next"] #poker:not([data-chair-view]) .poker-focus { padding-top: calc(var(--ui-gap) + var(--safe-top, 0px)); }
-body[data-ui="next"] #poker:not([data-chair-view]) .poker-table-head { align-items: flex-start; padding-right: max(0px, calc(var(--rail-room, 160px) + 8px - (100vw - 100%) / 2)); }
-body[data-ui="next"] #poker:not([data-chair-view]) .poker-crest { width: 44px; height: 44px; }
-body[data-ui="next"] #poker:not([data-chair-view]) :is(.poker-head-seat, .poker-table-tools > button) { display: none; }
+:root body[data-poker-table-view] .rail { z-index: 30; }
+:root body[data-poker-table-view] :is(#game-menu-panels, .game-menu-panel) { display: none; }
+:root body #poker:not([data-chair-view]) .poker-focus { padding-top: calc(var(--ui-gap) + var(--safe-top, 0px)); }
+:root body #poker:not([data-chair-view]) .poker-table-head { align-items: flex-start; padding-right: max(0px, calc(var(--rail-room, 160px) + 8px - (100vw - 100%) / 2)); }
+:root body #poker:not([data-chair-view]) .poker-crest { width: 44px; height: 44px; }
+:root body #poker:not([data-chair-view]) :is(.poker-head-seat, .poker-table-tools > button) { display: none; }
 
 /* A punched railway ticket, confined to the terrace service dialog. */
 #poker dialog.rail-ticket {
@@ -689,9 +689,6 @@ body:has(#poker .rail-ticket[open],#poker .rail-transit,#poker .rail-caption:not
   #den-news:not([hidden]) ~ #minimap .minimap-caption {display:none}
   #den-news:not([hidden]) ~ #minimap .minimap-zoom {left:72px;right:auto;flex-direction:row}
 }
-body[data-ui=classic]:has(.sheet[data-dock=bottom]:not([hidden])) #den-news {bottom:42px}
-body[data-ui=classic]:has(.sheet[data-dock=right]:not([hidden])) #den-news {padding-right:calc(46px + var(--safe-right))}
-body[data-ui=classic]:has(.sheet[data-dock=left]:not([hidden])) #den-news {padding-left:calc(46px + var(--safe-left))}
 
 /* A compact console below the glass.
    Keep the action and utility keys in place when a free round hides choices. */
@@ -741,7 +738,7 @@ body[data-ui=classic]:has(.sheet[data-dock=left]:not([hidden])) #den-news {paddi
 #den-news .news-ledger {order:-3}
 #den-news .news-paths {order:-2}
 #den-news .news-keys > button:last-child {grid-column:2}
-#den-news .news-keys > button[autofocus] {grid-column:3;order:1}
+#den-news .news-keys > button.news-spin {grid-column:3;order:1}
 #den-news button {
   box-sizing:border-box;min-height:44px;min-width:0;padding:5px 3px;border-radius:11px;border:2px solid #ffffff52;
   background:linear-gradient(#ffffff17,#020718ad 65%),#10142af7;box-shadow:inset 0 2px #ffffff26,0 3px #030415;
@@ -770,14 +767,14 @@ body[data-ui=classic]:has(.sheet[data-dock=left]:not([hidden])) #den-news {paddi
 #den-news[data-lines] .news-keys div button {display:grid;grid-template-columns:auto auto;gap:2px 4px;font-size:clamp(11px,2.85vw,16px)}
 #den-news[data-lines] .news-keys div button::after {grid-column:2}
 #den-news .news-keys canvas {grid-row:1/3;width:clamp(29px,9vw,56px);background:#090821;border-radius:4px}
-#den-news button[autofocus] {
+#den-news button.news-spin {
   background:linear-gradient(#fff8c7,var(--key) 43%,#ff9b1b 88%,#ffcc6b);border-color:#fff3bb;color:#301500;
   box-shadow:0 3px #934117,0 0 12px #ffab326e;border-radius:19px;
   font:var(--slot-slant,normal) 900 clamp(15px,4vw,23px)/1.05 var(--slot-type,system-ui);min-height:52px
 }
 #den-news button[data-cost]::after {content:attr(data-cost);display:block;margin-top:3px}
 @media(prefers-reduced-motion:no-preference) {
-  #den-news:not([data-spinning]) button[autofocus]:enabled {animation:den-ready 2.8s ease-in-out infinite}
+  #den-news:not([data-spinning]) button.news-spin:enabled {animation:den-ready 2.8s ease-in-out infinite}
   @keyframes den-ready {50% {box-shadow:0 3px #934117,0 0 14px var(--key),inset 0 2px 6px #fff9}}
 }
 @media(max-width:360px){
@@ -804,7 +801,7 @@ body[data-ui=classic]:has(.sheet[data-dock=left]:not([hidden])) #den-news {paddi
   #den-news .news-paths[hidden] + .news-keys div {grid-row:2/4}
   #den-news .news-keys > button:first-child {grid-area:2/1}
   #den-news .news-keys > button:last-child {grid-area:3/1}
-  #den-news .news-keys > button[autofocus] {grid-area:2/3/4;font-size:clamp(17px,2.1vw,24px)}
+  #den-news .news-keys > button.news-spin {grid-area:2/3/4;font-size:clamp(17px,2.1vw,24px)}
   #den-news button {font-size:clamp(12px,1.7vw,16px)}
   #den-news .news-keys div button {font-size:clamp(16px,2.6vw,22px)}
   #den-news[data-lines] .news-keys div button {font-size:clamp(11px,1.5vw,15px)}
@@ -822,7 +819,7 @@ body[data-ui=classic]:has(.sheet[data-dock=left]:not([hidden])) #den-news {paddi
   #den-news .news-paths:not([hidden]) {grid-area:2/3}
   #den-news .news-keys div {grid-area:2/4}
   #den-news .news-paths[hidden] + .news-keys div {grid-area:2/3/3/5}
-  #den-news .news-keys > button[autofocus] {grid-area:2/5}
+  #den-news .news-keys > button.news-spin {grid-area:2/5}
 }
 @media(orientation:landscape) and (max-height:500px) {
   #den-news footer {padding:4px;gap:4px;margin-bottom:max(4px,var(--safe-bottom))}
@@ -836,7 +833,7 @@ body[data-ui=classic]:has(.sheet[data-dock=left]:not([hidden])) #den-news {paddi
 }
 /* A seated bonus replaces the wager controls in the same deck. */
 #den-news .news-action[hidden],#den-news .news-ledger button[hidden],
-#den-news[data-challenge] :is(.news-paths,.news-keys div,.news-keys > button[autofocus]) {display:none}
+#den-news[data-challenge] :is(.news-paths,.news-keys div,.news-keys > button.news-spin) {display:none}
 #den-news .news-action {
   grid-column:1/-1;order:-1;border-color:var(--trim);min-height:52px;font-size:clamp(14px,3vw,22px);
   font-variant-numeric:tabular-nums;text-transform:none;background:linear-gradient(#ffffff19,#0003),var(--deck)

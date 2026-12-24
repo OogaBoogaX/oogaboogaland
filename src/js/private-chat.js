@@ -339,7 +339,7 @@
   };
   const showPrivate = () => {
     setView("private");
-    if (!BL.sheet.visible(panel)) { const tab = BL.sheet.tabFor(panel); if (tab) tab.click(); }
+    if (!BL.sheet.visible(panel)) BL.sheet.selectTab("chat", true);
   };
 
   // A note from the page has no name, so no display name can pass for one; the other side's lines carry their login.
@@ -536,7 +536,7 @@
     if (c.view === "room") setView("island");
     else render();
     if (restore) {
-      const target = switcher.hidden ? BL.chat.full ? $("chat-full") : BL.sheet.tabFor(panel) : views[0];
+      const target = switcher.hidden ? BL.chat.full ? $("chat-full") : $("rail-menu") : views[0];
       target?.focus({ preventScroll: true });
     }
   });
