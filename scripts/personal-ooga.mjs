@@ -421,14 +421,19 @@ export const auditRows = async dir => {
   return selected;
 };
 
-// Report only the public preset and the owner's named alternatives. A
-// checkout never tells us who holds a door or which layout is active.
-export const verifyRoom = repo => {
+// Keep overrides and effective settings from the same bounded read.
+// A checkout cannot tell us who holds a door or which layout is active.
+const readDesigns = repo => {
+  const text = read(join(repo, MAIN_ROOM_PATH), MAIN_ROOM_BYTES);
+  return { designs: parseDesigns(text), file: JSON.parse(text) };
+};
+export const roomSource = repo => {
   const manifest = checkout(repo);
   if (!manifest.mainRoom) throw new Error("No mainRoom declared in ooga.json");
   if (!existingFile(repo, MAIN_ROOM_PATH)) throw new Error("Missing " + MAIN_ROOM_PATH);
-  return parseDesigns(read(join(repo, MAIN_ROOM_PATH), MAIN_ROOM_BYTES));
+  return readDesigns(repo);
 };
+export const verifyRoom = repo => roomSource(repo).designs;
 
 // Keep the changes each variation inherits. The Worker's resolved slots
 // are private library state and never go back into a publication.
@@ -452,10 +457,10 @@ export const designRoom = (repo, room, out, ...options) => {
     outside(repo, out);
     if (existingFile(repo, MAIN_ROOM_PATH)) {
       if (!manifest.mainRoom) throw new Error("Review the undeclared room file before editing");
-      const input = read(join(repo, MAIN_ROOM_PATH), MAIN_ROOM_BYTES);
-      if (parseDesigns(input).primary.room !== room)
+      const source = readDesigns(repo);
+      if (source.designs.primary.room !== room)
         throw new Error("Door differs. Confirm any move in My Room and review the file before editing");
-      file = JSON.parse(input);
+      file = source.file;
     } else if (manifest.mainRoom) throw new Error("Missing " + MAIN_ROOM_PATH);
   }
   const changes = {};

@@ -294,6 +294,37 @@ test("rule: a room overlay preserves the personal manifest, leaves the checkout 
   assert.throws(() => designRoom(dest, key, join(dest, "nested")), /outside/);
   assert.throws(() => designRoom(root, key, revised), { code: "EEXIST" });
   assert.ok(!existsSync(bad));
+  const { comparisonPage, previewPlan } = await import("../../scripts/room-comparison.mjs");
+  const compare = (checkout, door) => previewPlan(checkout, bad, { compare: dest, door });
+  const { comparison, pictures } = compare(revised);
+  assert.deepEqual(comparison.layouts.map(row => row.status), ["Unchanged", "Changed", "Unchanged"]);
+  assert.deepEqual(comparison.layouts[1].edits, [{ field: "art", from: { value: "orchard", inherited: true },
+    to: { value: "none", inherited: false } }]);
+  assert.equal(pictures.length, 6);
+  assert.throws(() => previewPlan(revised, join(dest, "nested"), { compare: dest }), /outside/);
+  assert.throws(() => compare(revised, "HQ-99"), /eligible/);
+  const moved = proposalDir("moved");
+  const name = "Rain & <snow>";
+  writeFileSync(layout, JSON.stringify({ ...custom, room: "B1-10", lighting: "off",
+    layouts: [{ name }, { ...custom.layouts[0], art: room.art }] }));
+  stageRoom(dest, layout, moved);
+  assert.throws(() => compare(moved), /different doors/);
+  const atDoor = compare(moved, key);
+  assert.ok(atDoor.pictures.every(p => p.layout.room === key));
+  assert.equal(atDoor.comparison.proposedDoor, "B1-10");
+  const rows = atDoor.comparison.layouts;
+  assert.deepEqual(rows.map(row => row.status), ["Changed", "Added", "Changed", "Removed"]);
+  assert.equal(rows[1].proposed, "room-1.png");
+  assert.equal(rows[2].current, "current-1.png");
+  assert.equal(rows[2].proposed, "room-2.png");
+  assert.deepEqual(rows[2].edits.map(edit => edit.field).sort(), ["art", "lighting"]);
+  assert.equal(rows[2].edits.find(edit => edit.field === "art").from.inherited, true);
+  const page = comparisonPage(atDoor.comparison, "HQ 13");
+  assert.ok(page.includes("Rain &amp; &lt;snow&gt;") && !page.includes(name));
+  assert.match(page, /Check your assignment/);
+  assert.match(page, /From Home/);
+  assert.equal(verifyRoom(moved).primary.room, "B1-10");
+  assert.ok(!existsSync(bad));
   rmSync(staged);
   assert.throws(() => designRoom(dest, key, bad), /Missing/);
   assert.throws(() => verifyRoom(dest), /Missing/);
