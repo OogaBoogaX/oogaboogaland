@@ -37,11 +37,16 @@ export const parseDesigns = text => {
   if (!file || typeof file !== "object" || Array.isArray(file)) invalid();
   const { layouts = [], ...base } = file;
   if (!Array.isArray(layouts) || layouts.length > 2) invalid();
-  const design = ({ architecture, ...settings }) => {
+  const design = ({ architecture, study, ...settings }) => {
     const parsed = parseMainRoom(JSON.stringify(settings));
     if (architecture !== undefined) {
       if (!globalThis.BL.bedroomDesign.valid(architecture)) invalid();
       parsed.architecture = architecture;
+    }
+    if (study !== undefined) {
+      if (typeof study !== "boolean" || !parsed.palette) invalid();
+      parsed.study = study;
+      if (study && !globalThis.BL.roomPlacement.simpleStudy(parsed)) invalid();
     }
     return parsed;
   };

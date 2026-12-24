@@ -101,6 +101,38 @@ test("contract: placements follow the account through moves and stale-key update
   assert.equal(DB.raw.prepare("SELECT count(*) AS n FROM bedroom_layouts").get().n, 0);
 });
 
+test("contract: only compatible room designs can opt into study furniture and none can enable media", async () => {
+  const { parseDesigns } = await import("../src/bedroom-layouts.js");
+  const base = { format: 1, room: "HQ-22", palette: "cedar", lighting: "amber", furniture: "writing-desk",
+    art: "none", rug: "diamond", shelf: ["none", "none", "none"], welcome: "Home" };
+  const parse = settings => parseDesigns(JSON.stringify({ ...base, ...settings }));
+  const { simpleStudy } = globalThis.BL.roomPlacement;
+  assert.deepEqual(parse({}).primary, base);
+  assert.equal(simpleStudy(base, false), false);
+  assert.equal(simpleStudy(base, true), true);
+  const { primary, alternatives } = parse({ study: true, layouts: [
+    { name: "Ice", lighting: "ice" }, { name: "Library", study: false, shelf: ["books", "none", "none"] }
+  ] });
+  assert.equal(simpleStudy(primary, false), true);
+  assert.equal(simpleStudy(alternatives[0].base, false), true);
+  assert.equal(simpleStudy(alternatives[1].base, false), false);
+  const lamp = { kind: "wall", at: "entry", switch: "window", color: "#ffdd88", brightness: 1 };
+  const clear = { master: "entry", lights: [lamp] };
+  assert.equal(simpleStudy(parse({ study: true, architecture: clear }).primary), true);
+  for (const architecture of [{ ...clear, master: "near" }, { ...clear, master: "side" },
+    ...["near", "side"].map(anchor => ({ ...clear, lights: [{ ...lamp, switch: anchor }] })),
+    { ...clear, lights: [{ ...lamp, at: "side" }] }]) {
+    const ordinary = parse({ architecture }).primary;
+    assert.equal(simpleStudy({ ...ordinary, study: true }), false);
+    assert.throws(() => parse({ architecture, layouts: [{ name: "Study", study: true }] }), { refusal: true });
+  }
+  for (const change of [{ study: "yes" }, { furniture: "console" }, { laptop: true },
+    { layouts: [{ name: "Library", shelf: ["books", "none", "none"] }] },
+    { architecture: { partition: { material: "stone" } } }])
+    assert.throws(() => parse({ study: true, ...change }), { refusal: true });
+  assert.throws(() => parseDesigns(JSON.stringify({ format: 1, room: base.room, study: true })), { refusal: true });
+});
+
 test("regression: converting to a study can repair a hidden cabinet without losing the ordinary rug position", async () => {
   const DB = memoryD1(new URL("../migrations/", import.meta.url));
   DB.raw.exec(`INSERT INTO players(id, login, created_at, last_login_at) VALUES (1, 'Studio', 1, 1);

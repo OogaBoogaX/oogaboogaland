@@ -53,7 +53,7 @@
   };
   const sleeper = BL.models.cached(() => cushion(true)), seatBag = BL.models.cached(() => cushion(false));
 
-  const create = (room, group, row, palette, panel, camera, size) => {
+  const create = (room, group, row, palette, panel, camera, size, readOnly = false) => {
     const layout = row.layout, simple = BL.roomPlacement.simpleStudy(layout, row.laptop);
     const [dark, wood, cloth, trim] = palette, items = [];
     const c = Math.cos(group.rotation.y), s = Math.sin(group.rotation.y);
@@ -472,7 +472,7 @@
         cover.pose(1);
       }
     };
-    const session = preview || row.privatePreview ? null : BL.bedroomUse.create(row, apply, revoke, suspend);
+    const session = readOnly || preview || row.privatePreview ? null : BL.bedroomUse.create(row, apply, revoke, suspend);
     if (session) suspend();
     const sleeping = () => !!(interior.homeBed?.sleeper || mattress?.sleeper || session?.home || session?.taken[20] || session?.taken[21]);
     // The reservation carries the island player ID. Either bunk may
@@ -504,11 +504,12 @@
       return true;
     };
     const placeWorktop = p => simple || placeFurniture("worktop", p);
-    const canSleep = bed => (!simple || !rustSeat.sitter && !session?.taken[18] && (!session || row.owner === BL.net.state.me?.login)) &&
+    const canSleep = bed => !readOnly && (!simple || !rustSeat.sitter && !session?.taken[18] && (!session || row.owner === BL.net.state.me?.login)) &&
       (!session || session.held === (bed.bunk ? 21 : 20) || session.allowed(bed.bunk ? 21 : 20));
     const beanbagFor = id => session?.taken[17] === id ? tealSeat : session?.taken[18] === id ? rustSeat : null;
     const occupies = (bed, id) => session?.taken[bed.bunk ? 21 : 20] === id;
     const sleep = (bed, crew) => {
+      if (readOnly) return false;
       const player = crew.player;
       if (!session) {
         if (!crew.sleepPlayer(bed)) return false;
@@ -566,7 +567,7 @@
     // Score against the viewing ray from the player's eye, including pitch
     // so stacked drawers can be targeted independently from one spot.
     const nearby = (x, feet, z, reach) => {
-      if (!group.visible || !holds(x, feet, z) || Math.abs(feet - room.floor) > .35) return null;
+      if (readOnly || !group.visible || !holds(x, feet, z) || Math.abs(feet - room.floor) > .35) return null;
       const p = camera.position, t = camera.target;
       const fx = t.x - p.x, fy = t.y - p.y, fz = t.z - p.z;
       const length = Math.hypot(fx, fy, fz);
@@ -644,7 +645,7 @@
     // A pick on any drawer or the chair selects the whole desk in the cutaway.
     const worktopNodes = furnitureNodes?.worktop || null;
     const interior = { homeBed: null, sleeping, ownerResting, nearby, step, cue: fire.cue, occupied, placeWorktop, worktopNodes, placeFurniture, furnitureNodes,
-      bunk: !simple, sleepingBag: simple, sleepSeat: rustSeat, bagZ, sleep, canSleep, occupies, beanbagFor, petRug, clampUpperOrbit, fire, inside, canvasCullAt, dispose };
+      bunk: !simple, sleepingBag: simple, sleepSeat: rustSeat, bagZ, sleep, canSleep, occupies, beanbagFor, rugOwner: owner, petRug, clampUpperOrbit, fire, inside, canvasCullAt, dispose };
     return interior;
   };
   BL.bedroomInteriors = { preview, fixture, create, sleeper };

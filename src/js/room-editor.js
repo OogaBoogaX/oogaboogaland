@@ -388,7 +388,8 @@
       const design = reviewing ? state.conflict : slot;
       // A pending conflict is against the ordinary room. Show that room
       // so even a cabinet or rocker omitted by the study can be repaired.
-      row = { owner, laptop: laptop && !reviewing, layout: design.base, placements: design.placements, builtIn: state.builtIn };
+      const layout = reviewing ? { ...design.base, study: false } : design.base;
+      row = { owner, laptop: laptop && !reviewing, layout, placements: design.placements, builtIn: state.builtIn };
       layouts.replaceChildren();
       for (const [i, entry] of state.slots.entries())
         layouts.add(new Option(entry.name + (!state.retained && i === state.active ? " · Active" : ""), i));

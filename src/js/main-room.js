@@ -81,7 +81,7 @@
     // The right wall leaves a straight route to the window, the opposite
     // ladder and the standing spot between the two bunks.
     if (l.furniture !== "none") {
-      const laptop = row.laptop && l.furniture === "writing-desk";
+      const laptop = simple || row.laptop && l.furniture === "writing-desk";
       const separate = laptop || pieces || initial || row.placements?.worktop, start = parts.length;
       const desk = l.furniture === "writing-desk", x = separate ? 0 : -side + 0.38, z = separate ? 0 : 1.5;
       if (!simple) {
@@ -112,7 +112,14 @@
         const node = simple ? BL.bedroomDesk.build(picture) : picture(noShadow(merge(...parts.splice(start))), 0, 0, 0, 0);
         BL.roomPlacement.place(node, row.placements?.worktop || (initial || BL.roomPlacement.home).worktop);
         if (laptop) group.laptop = BL.bedroomLaptop.build(node, panel, picture, simple);
-        if (simple) group.projector = BL.bedroomProjector.build(group.laptop, panel, picture, back);
+        if (simple) {
+          group.projector = BL.bedroomProjector.build(group.laptop, panel, picture, back);
+          // A furnished study displays only the idle desktop, including in the editor.
+          if (!row.laptop) {
+            group.projector.on = true;
+            group.projector.step();
+          }
+        }
         if (pieces) pieces.worktop = node;
       }
     }
@@ -197,8 +204,10 @@
       if (pieces) pieces.rug = node;
     }
     if (parts.length) picture(noShadow(merge(...parts)), 0, 0, 0, 0);
-    if (interactive) {
-      group.interiors = BL.bedroomInteriors.create(room, group, row, palettes[l.palette], panel, camera, size);
+    // The study replaces the mattress even before a socket connects.
+    // Build the same seats and rest frame without opening a use session.
+    if (interactive || simple) {
+      group.interiors = BL.bedroomInteriors.create(room, group, row, palettes[l.palette], panel, camera, size, !interactive);
       if (pieces) pieces.interiors = group.interiors;
     }
     return group;
@@ -313,6 +322,7 @@
   // `showBed` redraws a bed after its `dressed` bedding is set or cleared.
   const create = (root, hq, viewed, holds, assignBeds, { renderer, camera, showBed, previewDoors }) => {
     const doors = new Map(), sites = new Map(), originals = new Map(), visible = [], eligible = new Set();
+    const studies = [], rugs = new Map();
     displayed = sites;
     for (const door of hq.hangingSigns) doors.set(door.room.roomKey, door);
     let active = true, next = 0, request = 0, offset = 0, near = null, own = null, vacant = [];
@@ -798,7 +808,7 @@
           const interior = interiorOf(row);
           const site = old?.signature === signature ? old : { ...row, signature, room, plate: nameplate(door, row),
             group: row.layout?.palette ? dress(room, row, null, camera, renderer.size, interiors) : null, painted: !!interior, interior: renderer.kind === "webgl2" ? interior : null };
-          if (site.group?.interiors) site.interiorActions = site.group.interiors;
+          if (interiors && site.group?.interiors) site.interiorActions = site.group.interiors;
           if (site !== old && site.interior) site.ready = BL.doorReady.create({ code: site.interior.code, scope: "hub", steps: slice => interiorSteps(site, slice) });
           if (row.expiresAt) timed = true;
           seen.set(room, site);
@@ -811,11 +821,18 @@
         for (const key of keys || []) if (doors.has(key)) eligible.add(doors.get(key).room);
         sites.clear(); visible.length = 0;
         for (const site of originals.values()) visible.push(site);
+        studies.length = 0; rugs.clear();
         hearthRoom = laptop = null;
         denRoom = feed.denReserved ? null : undefined;
         login = user; ready = !!account; custom = !!account?.custom; backup = account?.backup; own = null;
         for (const [room, site] of seen) {
-          if (site.group?.laptop) laptop = site;
+          // Only the Worker's local pilot flag may connect a laptop to media.
+          if (site.laptop && site.group?.laptop) laptop = site;
+          const props = site.group?.interiors;
+          if (props?.sleepingBag) {
+            studies.push(props);
+            if (props.rugOwner) rugs.set(props.rugOwner, props);
+          }
           if (site.portable && site.builtIn === "hearth") hearthRoom = room;
           if (site.portable && site.builtIn === "den") denRoom = room;
           if (site.group && !site.group.parent) addChild(root, site.group);
@@ -972,7 +989,14 @@
         if (site.interior) stepInterior(site, now, p, feet);
         else if (site.group) {
           site.group.visible = viewed(site.room);
-          site.group.interiors?.step(dt, p, feet, site);
+          const props = site.group.interiors;
+          props?.step(dt, p, feet, site);
+          if (props?.sleepingBag && !site.laptop) {
+            const sleeping = props.sleeping();
+            BL.bedroomLaptop.fold(site.group.laptop, sleeping, dt);
+            site.group.projector.on = !sleeping;
+            site.group.projector.step(dt);
+          }
         }
       }
     };
@@ -1133,11 +1157,16 @@
       for (const site of sites.values()) remove(site);
       for (const site of originals.values()) site.gates?.dispose();
       originals.clear();
-      sites.clear(); visible.length = 0;
+      sites.clear(); visible.length = studies.length = 0; rugs.clear();
     };
     return { step, cut, dispose, refresh, sites, open, nearby, footstep, fireAt, canvasCullAt, get hearthRoom() { return hearthRoom; },
-      beanbagFor: id => laptop?.group.interiors?.beanbagFor(id),
-      petRug: cave => laptop?.group.interiors?.petRug(cave),
+      beanbagFor(id) {
+        for (let i = 0; i < studies.length; i++) {
+          const seat = studies[i].beanbagFor(id);
+          if (seat) return seat;
+        }
+      },
+      petRug: cave => rugs.get(cave.traits.name)?.petRug(cave),
       get denRoom() { return denRoom; },
       get revision() { return revision; }, get warming() { return visible.some(site => site.warming); } };
   };

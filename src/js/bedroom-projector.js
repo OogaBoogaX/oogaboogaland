@@ -87,13 +87,14 @@
     const image = picture(screen.geometry, -3.48, centre, 0, Math.PI / 2);
     image.scale.x = image.scale.y = scale;
     image.visible = cloth.visible = false;
+    const duration = 1.35;
     let travel = 0;
     return { on: false, nativePlayer: false, image, left: picture(kit.speaker, speakerX, centre, speaker, 0),
       right: picture(kit.speaker, speakerX, centre, -speaker, 0),
-      step(dt) {
+      step(dt = duration) {
         const target = this.on ? 1 : 0;
         const moving = travel !== target;
-        if (moving) travel = BL.math.clamp(travel + (this.on ? dt : -dt) / 1.35, 0, 1);
+        if (moving) travel = BL.math.clamp(travel + (this.on ? dt : -dt) / duration, 0, 1);
         image.visible = this.on && travel === 1;
         light(image.visible, this.nativePlayer);
         if (!moving) return;

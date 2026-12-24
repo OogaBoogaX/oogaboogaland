@@ -821,6 +821,18 @@ also be none. Fill the three shelf positions with books, apple, plant or none.
 The greeting takes 1–32 ASCII letters, digits, spaces, periods, hyphens, straight
 apostrophes or exclamation marks. No leading or trailing spaces. Maximum 2 KiB.
 
+With the bedroom editor enabled, add `"study": true` to a furnished design
+to choose the [study](bedroom-laptop.md). Use a writing desk, three empty
+shelf positions (`"none"`), no partition and no window cover. Keep the
+projector wall clear. Use only `entry` and `window` switches (including
+the master) and keep wall lights off `side`. The two beanbags
+face a projector showing the laptop's idle picture. The owner can sleep on
+the rust bag. Choose a rug for the owner's companion to rest on. The study
+hides the greeting and wall art. Keep both fields for the ordinary layout.
+Named layouts inherit the choice. Set `"study": false` to use ordinary
+furniture in one of them. Omitting the field preserves the existing default.
+This choice grants no playback, capture or sharing permissions.
+
 The Worker checks this file at the same commit as the character and wardrobe.
 Bad decor keeps the last good publication and reports the file in repository
 status. Remove the flag to withdraw decor or a waiting backup. This keeps an existing permanent claim.

@@ -195,9 +195,17 @@
   };
   const conflict = (layout, placements, key) => Object.keys(placements).find(id =>
     !present(layout, id) || obstruction(id, placements[id], layout, placements, key));
-  // Only the local laptop pilot uses the pared-down writing desk preset.
-  // Explicit books, ornaments or window covers keep the full furnishing set.
-  const simpleStudy = (layout, laptop) => !!laptop && layout?.furniture === "writing-desk" &&
-    !layout.architecture?.partition && !layout.architecture?.window?.cover && layout.shelf.every(item => item === "none");
+  // The lowered screen spans the side wall, including both switch anchors.
+  const onScreen = anchor => anchor === "near" || anchor === "side";
+  const clearScreen = design => {
+    if (!design?.lights) return true;
+    if (onScreen(design.master)) return false;
+    for (const light of design.lights) if (onScreen(light.switch) || onScreen(light.at)) return false;
+    return true;
+  };
+  // Existing layouts keep their local pilot default. Furniture never grants media access.
+  const simpleStudy = (layout, laptop) => !!(layout?.study ?? laptop) && layout?.furniture === "writing-desk" &&
+    (!layout.study || clearScreen(layout.architecture)) && !layout.architecture?.partition &&
+    !layout.architecture?.window?.cover && layout.shelf.every(item => item === "none");
   BL.roomPlacement = { simpleStudy, studyPlacements, mantelScale, dimensions, conflict, home, defaults, bounds, name, present, place, position, same, obstruction, footprint, covers };
 })();

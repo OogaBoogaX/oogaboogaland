@@ -24366,7 +24366,13 @@ const hubOffice = { name: "hq office", why: "rule: basement room 8 keeps one Lif
       const move = change?.action === "move" && change.source === key && change.room === dest;
       vacant = [];
       rooms.push({ key: dest, owner: other });
+      // Leave the vacant room and enter it as a guest. Claimed rooms
+      // start with Room controls folded, even when a swap is available.
+      M.step(-1, target, 0);
       await visit(target);
+      const controls = document.querySelector(".hq-reopen");
+      const guestBar = card.hidden && !controls.closest("[hidden]") && controls.getAttribute("aria-expanded") === "false";
+      controls.click();
       choice("Request room swap").click();
       await act(choice("Send offer"));
       const offer = change?.action === "offer" && change.source === key && change.room === dest && change.other === other;
@@ -24385,7 +24391,7 @@ const hubOffice = { name: "hq office", why: "rule: basement room 8 keeps one Lif
       await act(choice("Confirm swap"));
       const swap = change?.action === "accept" && change.source === dest && change.room === key && change.token === "latest";
       account = {}; rooms = []; await M.refresh();
-      return { replacementOnly, review, cancel, move, offer, stale, safeFocus, swap, all, mapped, single, home, persistent, free, restarted, protectedHold,
+      return { replacementOnly, review, cancel, move, guestBar, offer, stale, safeFocus, swap, all, mapped, single, home, persistent, free, restarted, protectedHold,
         restored: upper.node.visible && upper.bunk.visible && !lower.privateRoom && !!lower.standAt, defaults, reserve, above, copy, countdown, stable, reopened, cleared: !site.group.parent && !site.plate.parent &&
         M.open(room) && H.solids.props.stats.nodes === solids };
     } finally {
@@ -35927,7 +35933,23 @@ scene("hub", { query: "ooga=portlandhodl:clank:lab,obl,lf&ooga=w-s-bitcoin:clank
 scene("hub", { label: "hammock", query: "solo=1&character=portlandhodl&pos=0", steps: [hubHammockEntry, hubHammockGetUp, hubHammockRopes, hubHammockEnds, hubHammock, hubHammockCamera, hubHammockRemoval] });
 scene("hub", { label: "pet rides", opts: !ONLY || onlyMatches(hubPetRides.name) ? { initScript: `(${petOptInWire.toString()})()` } : {}, query: "character=Bitcoin-Bill&jetpack=1&pos=0", steps: [hubPetOptIn, hubPetRides, hubLiveRebuild, hubLargePetRun] });
 scene("hub", { label: "hammock exit", query: "solo=1&character=portlandhodl&pos=0&hubcache=release", steps: [hubHammockExit, trip("hub")] });
-scene("hub", { label: "room sign", query: "pos=0", steps: [{ name: "room sign copies hash", why: "rule: tapping a room sign swings it and copies its displayed eight-character code with visible confirmation", run: async (b) => {
+// Every cave's hanging sign, sampled across its board from its back to its front: rock inside it hides part of the name.
+const hubCaveSigns = { name: "cave signs clear the rock", why: "regression: the Ooga Arcade sign hung inside its slanting wall, which buried the end of the name", run: async (b) => {
+  const signs = await b.evaluate(`(() => {
+    const B = __ooga;
+    return B.labels.filter(label => label.node?.geometry.signWidth).map(label => {
+      const { min, max } = BL.scene.boundsOf(label.node.geometry), [left, right, , foot] = label.world;
+      let buried = 0;
+      for (let i = 0; i <= 40; i++) for (let j = 0; j <= 10; j++) for (let k = 0; k <= 6; k++) {
+        const across = i / 40, y = left.y + (foot.y - left.y) * j / 10, out = min[2] + (max[2] - min[2]) * k / 6;
+        if (B.island.solidAt(left.x + (right.x - left.x) * across + label.ax * out, y, left.z + (right.z - left.z) * across + label.az * out)) buried++;
+      }
+      return { name: label.text, buried };
+    });
+  })()`);
+  record("cave signs: every open cave's sign hangs clear of the rock", signs.some(sign => sign.name === "Ooga Arcade") && signs.every(sign => !sign.buried), JSON.stringify(signs));
+} };
+scene("hub", { label: "room sign", query: "pos=0", steps: [hubCaveSigns, { name: "room sign copies hash", why: "rule: tapping a room sign swings it and copies its displayed eight-character code with visible confirmation", run: async (b) => {
   const point = await b.evaluate(`(() => { const B = __ooga, sign = B.headquarters.roomSigns[0], n = sign.node; Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText: (value) => { window.__roomHash = value; return Promise.resolve(); } } }); window.__roomSignBefore = sign.hits; B.pilot.release(true); B.pilot.navigate({ position: { x: n.position.x, y: n.position.y, z: n.position.z }, target: { x: n.position.x, y: n.position.y - 0.2, z: n.position.z }, yaw: n.rotation.y, pitch: 0, dist: 4 }); B.advance(0.6, 1 / 60); return B.project(n.position.x, n.position.y - 0.2, n.position.z, {}); })()`);
   await b.click(point.x, point.y);
   for (let i = 0; i < 20 && !(await b.evaluate(`!!window.__roomHash`)); i++) await b.sleep(10);

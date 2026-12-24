@@ -36,9 +36,8 @@ const anchors = {
 };
 const placement = (layout, key, id, simple) => layout.placements?.[id] ||
   globalThis.BL?.roomPlacement?.defaults?.(layout, key, simple)?.[id] || anchors[id];
-const reachable = (p, key, layout, i, laptop) => {
+const reachable = (p, key, layout, i, simple) => {
   // Seat 18 and rest 20 share the rust beanbag in the study.
-  const simple = globalThis.BL.roomPlacement.simpleStudy(layout, laptop);
   if (simple && i !== 10 && i !== 17 && i !== 18 && i !== 20) return false;
   if (!present(p) || !insideBedroom(key, p)) return false;
   const f = bedroomFrame(key), y = p.y - f.floor;
@@ -236,10 +235,10 @@ export const command = async (room, p, m) => {
     const i = m.i;
     const layout = i >= 0 && JSON.parse(row.layout);
     const laptop = i >= 0 && pilot(room.env, row.owner);
-    const bag = laptop && globalThis.BL.roomPlacement.simpleStudy(layout, true);
+    const bag = i >= 0 && globalThis.BL.roomPlacement.simpleStudy(layout, laptop);
     if (bag) layout.placements = globalThis.BL.roomPlacement.studyPlacements(layout, layout.placements, m.key);
     const granted = (!bag || i !== 20 || p.id === row.owner) && i >= 0 && !room.interiorEdits?.has(m.key) && admitted(room, p, m.key) && !p.interior && row.slot === m.slot && (row.operate || chair(i)) &&
-      reachable(p, m.key, layout, i, laptop);
+      reachable(p, m.key, layout, i, bag);
     let ok = false;
     if (granted && i < 13) {
       const result = await write(room.env, p, m, row);
