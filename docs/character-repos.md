@@ -95,8 +95,9 @@ Both ways, with the repository the one place the look is kept:
 
 - **The repository to the island.** A push (by hand, or a contributor's agent baking anew) reaches every page through
   the webhook, the sweep and `/api/me`, as above.
-- **The island to the repository.** In the studio, Save on a character its owner publishes from their repository (or
-  has a repository for) bakes the Ooga as it is now dressed, in the page, from the cast's own code of it
+- **The island to the repository.** Studio waits for a pending body before saving. If the published revision is held
+  or cannot be built, the owner can still save account equipment without publishing the fallback body.
+  For a first publication or a change to a look the page can reproduce, Studio bakes the Ooga as dressed from the cast's own code
   (`characterWardrobe.bake`, which records `made`), and sends it to `POST /api/characters/repo/save` with the digest it
   was editing. The Worker checks it as it checks a file read from the repository, reads the repository first if it has
   moved since (so a push not yet read is never written over), refuses with 409 when the character is no longer at that
@@ -375,10 +376,33 @@ migrated. The live reader still takes only validated data.
 
 ### Preparing a room change
 
-After choosing a door, use its exact key and the [room format](#main-room).
-An owner’s local builder can generate the settings file. To prepare the edit
-without changing an existing personal checkout, run this from OBL after
-building the Worker data.
+For a first claim or a small change, start from a current standard 2
+checkout. Copy the exact door key from Room controls into `door`.
+Run these commands from OBL after `npm run build:worker-data`.
+
+```sh
+mkdir -p untracked
+node scripts/personal-ooga.mjs room-design "$checkout" "$door" untracked/room-update palette=lagoon rug=stripe "welcome=Come in!"
+node scripts/personal-ooga.mjs room-design untracked/room-update "$door" untracked/with-study layout=Reading study=true
+```
+
+For a claim alone, omit all settings. Use `--new` in place of the checkout
+only for a new room-only repository. Never replace an existing manifest
+with a room-only one. A different door stops the edit. After a move or swap,
+check My Room and reconcile the key in a separate local copy first.
+
+Choose `palette`, `lighting`, `furniture`, `art`, `rug`, `welcome`,
+`shelf=books,plant,none` or `study=true` / `study=false` using the
+[room rules](#main-room). The first decoration of an empty room starts
+with cedar, amber, a writing desk, no art, a diamond rug, empty shelves
+and “Welcome”. Otherwise only the settings you name change. Omit `layout`
+for Home. A named layout edits that exact variation or adds one of the two
+allowed variations. Check all previews because variations inherit from Home.
+The tool validates the whole proposal and writes only to a new directory.
+It cannot check a reservation, see private placements or switch a live room.
+
+For architecture changes or a complete file from your own local builder,
+stage the validated file directly.
 
 ```sh
 node scripts/personal-ooga.mjs room "$checkout" "$layout" untracked/room-update
@@ -781,6 +805,12 @@ Every HQ and B1 bedroom has **Room controls** at the top of the screen.
 Open it for sound levels and the actions available to you in that room.
 Close the card with × or Escape. Only the holder sees
 **Give up reservation**. Choosing it ends the hold immediately.
+
+At your claimed door, **Copy design prompt** gives your assistant your
+current door key and the [local setup and preview steps](#preparing-a-room-change).
+Choose your furniture and check the proposed changes before publishing.
+If a saved placement needs repair, choose **Review room update** first.
+The bell lists the [next room step](review-notices.md#room-guidance) privately.
 
 Choose **Copy clanker prompt** at the door and paste it into your assistant.
 Publish to your linked public repository’s default branch and select **Check

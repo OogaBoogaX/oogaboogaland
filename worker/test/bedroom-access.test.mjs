@@ -84,6 +84,51 @@ const setup = async t => {
   return { DB, env, call, knockRoom, access: (key, player) => bedroomAccess(DB, key, player) };
 };
 
+test("contract: room guidance follows only the signed-in owner and never settles a reservation or exposes a layout", async t => {
+  const { DB, call, env } = await setup(t);
+  const hint = async id => (await call(id, "guide")).json();
+  env.ENVIRONMENT = "staging";
+  env.PERSONAL_BEDROOMS = env.CHARACTER_REPOS = "1";
+  const room = "HQ-12";
+  assert.deepEqual(await hint(1), {});
+  assert.equal((await call(2, "guide", { account: 1 })).status, 403);
+  DB.raw.exec("INSERT INTO main_room_holds VALUES ('HQ-12',2,unixepoch()+300,NULL)");
+  const held = await hint(2);
+  assert.equal(held.kind, "hold");
+  assert.equal(held.room, room);
+  assert.ok(held.remaining > 0 && held.remaining <= 300);
+  assert.deepEqual(await hint(3), {});
+  const error = DB.raw.prepare("UPDATE character_repos SET error = ? WHERE player_id = 2");
+  error.run("main-room/room.json is missing");
+  assert.equal((await hint(2)).kind, "missing");
+  error.run("main-room/room.json: invalid bedroom layouts, private detail");
+  const invalid = await hint(2);
+  assert.deepEqual(invalid, { kind: "invalid", room, remaining: invalid.remaining });
+  error.run(null);
+  DB.raw.exec(`DELETE FROM main_room_claims WHERE player_id = 3;
+    INSERT INTO main_room_backups VALUES ('HQ-12',3,3,'{"format":1,"room":"HQ-12"}')`);
+  assert.equal((await hint(3)).kind, "backup");
+  DB.raw.exec("UPDATE main_room_holds SET expires_at = 1");
+  assert.deepEqual(await hint(2), {});
+  assert.deepEqual(await hint(3), {});
+  assert.equal(DB.raw.prepare("SELECT count(*) AS n FROM main_room_holds").get().n, 1);
+  error.run("This door is taken or you already have a room or a pending claim.");
+  assert.deepEqual(await hint(2), { kind: "door", room: null, remaining: null });
+  const base = { format: 1, room: null };
+  const library = { active: 0, slots: [{ name: "Private", base, placements: {} }], retained: true };
+  DB.raw.exec(`UPDATE main_room_claims SET layout='{"format":1,"room":"HQ-21"}' WHERE player_id=1`);
+  const save = DB.raw.prepare("INSERT OR REPLACE INTO bedroom_layouts VALUES (1,'v1',?)");
+  save.run(JSON.stringify(library));
+  assert.deepEqual(await hint(1), { kind: "retained", room: "HQ-21" });
+  delete library.retained;
+  library.conflict = { item: "cabinet", index: 0 };
+  save.run(JSON.stringify(library));
+  assert.deepEqual(await hint(1), { kind: "update", room: "HQ-21" });
+  delete library.conflict;
+  save.run(JSON.stringify(library));
+  assert.deepEqual(await hint(1), {});
+});
+
 test("contract: an offline grant is private, follows a swap and disappears silently on removal", async t => {
   const { DB, call, access } = await setup(t);
   assert.equal((await call(2, "grant", { account: 1, guest: 3 })).status, 403);

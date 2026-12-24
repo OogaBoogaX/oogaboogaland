@@ -441,11 +441,59 @@ export const stageRoom = (repo, layout, out) => {
   return designs;
 };
 
+// Edit only the owner's declared overrides. Resolved layouts include inherited
+// properties, and saving those would silently stop future changes to Home.
+export const designRoom = (repo, room, out, ...options) => {
+  if (!out) throw new Error("Expected room-design <checkout | --new> <door> <new-dir> [key=value ...]");
+  const fresh = repo === "--new";
+  const manifest = fresh ? { standard: 2, characters: [] } : checkout(repo);
+  let file = { format: 1, room };
+  if (!fresh) {
+    outside(repo, out);
+    if (existingFile(repo, MAIN_ROOM_PATH)) {
+      if (!manifest.mainRoom) throw new Error("Review the undeclared room file before editing");
+      const input = read(join(repo, MAIN_ROOM_PATH), MAIN_ROOM_BYTES);
+      if (parseDesigns(input).primary.room !== room)
+        throw new Error("Door differs. Confirm any move in My Room and review the file before editing");
+      file = JSON.parse(input);
+    } else if (manifest.mainRoom) throw new Error("Missing " + MAIN_ROOM_PATH);
+  }
+  const changes = {};
+  for (const option of options) {
+    const pair = /^(layout|palette|lighting|furniture|art|rug|welcome|shelf|study)=(.+)$/.exec(option);
+    if (!pair || Object.hasOwn(changes, pair[1])) throw new Error("Use each supported room setting once as key=value");
+    const [, key, value] = pair;
+    if (key === "study" && value !== "true" && value !== "false") throw new Error("Use study=true or study=false");
+    changes[key] = key === "shelf" ? value.split(",") : key === "study" ? value === "true" : value;
+  }
+  const { layout = "Home", ...settings } = changes;
+  let target = file;
+  if (layout !== "Home") {
+    const layouts = file.layouts ||= [];
+    target = layouts.find(slot => slot.name === layout);
+    if (!target) {
+      target = { name: layout };
+      layouts.push(target);
+    }
+  }
+  // A claim alone stays empty. Supply a complete preset on its first decor edit.
+  if (!file.palette && !target.palette && Object.keys(settings).length)
+    Object.assign(target, { palette: "cedar", lighting: "amber", furniture: "writing-desk", art: "none",
+      rug: "diamond", shelf: ["none", "none", "none"], welcome: "Welcome" });
+  Object.assign(target, settings);
+  const pretty = json(file);
+  const input = Buffer.byteLength(pretty) <= MAIN_ROOM_BYTES ? pretty : JSON.stringify(file);
+  const designs = parseDesigns(input);
+  stage(out, { ...manifest, mainRoom: true }, [[MAIN_ROOM_PATH, input]]);
+  return designs;
+};
+
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const [command, ...args] = process.argv.slice(2);
-  if (command === "room") {
-    if (args.length !== 1 && args.length !== 3) throw new Error("Expected room <checkout> [<layout.json> <new-dir>]");
-    const { primary, alternatives } = args.length === 1 ? verifyRoom(args[0]) : stageRoom(...args);
+  if (command === "room" || command === "room-design") {
+    if (command === "room" && args.length !== 1 && args.length !== 3) throw new Error("Expected room <checkout> [<layout.json> <new-dir>]");
+    const { primary, alternatives } = command === "room-design" ? designRoom(...args) :
+      args.length === 1 ? verifyRoom(args[0]) : stageRoom(...args);
     console.log(JSON.stringify({ room: primary.room, layouts: ["Home", ...alternatives.map(slot => slot.name)] }));
     console.log("Local file check only. Confirm the current door and active design on the island.");
   }
@@ -485,5 +533,5 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
       if (differences.length) throw new Error(name + " needs review: " + differences.join(", "));
       exportCast(login, handle, bake, args.at(-1), command === "add" ? args[3] : null, text, result.portrait, result.archived);
     }, exact);
-  } else throw new Error("Expected complete <login> <checkout> <new-dir>, legacy <login> <checkout> <new-dir>, verify-legacy <login> <checkout>, audit <new-dir> [snapshot-dir], migrate <login> <--new | checkout> <new-dir>, verify <login> <checkout> <published.json>, check <handle ... | --all>, export <login> <handle> <--fresh | bake.json> <new-dir>, add <login> <handle> <--fresh | bake.json> <checkout> <new-dir>, verify-migration <login> <checkout> <published.json> or room <checkout> [<layout.json> <new-dir>]");
+  } else throw new Error("Expected complete <login> <checkout> <new-dir>, legacy <login> <checkout> <new-dir>, verify-legacy <login> <checkout>, audit <new-dir> [snapshot-dir], migrate <login> <--new | checkout> <new-dir>, verify <login> <checkout> <published.json>, check <handle ... | --all>, export <login> <handle> <--fresh | bake.json> <new-dir>, add <login> <handle> <--fresh | bake.json> <checkout> <new-dir>, verify-migration <login> <checkout> <published.json>, room <checkout> [<layout.json> <new-dir>] or room-design <checkout | --new> <door> <new-dir> [key=value ...]");
 }

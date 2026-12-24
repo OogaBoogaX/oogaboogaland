@@ -386,7 +386,10 @@
     own.node = cave.equipmentHatNode = node;
     own.selection = selected ? Object.freeze({ item: selected.item, version: selected.version }) : null;
     own.fit = fit; own.size = percent;
-    worn.set(cave, own);
+    // A crew member can keep its identity across a complete body replacement.
+    // Once restored, the old head and portrait must not follow it to the next rig.
+    if (selected) worn.set(cave, own);
+    else worn.delete(cave);
     BL.crew?.refreshHatRide(cave);
     return true;
   };

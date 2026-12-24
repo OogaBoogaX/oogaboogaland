@@ -30,33 +30,38 @@ const initial = layout => {
 // Parse extensions only with editing enabled. Validate every derived
 // preset with the normal room grammar. A preset never gets its own key.
 export const parseDesigns = text => {
-  const invalid = () => { throw Object.assign(new Error("main-room/room.json: invalid bedroom layouts"), { refusal: true }); };
-  if (typeof text !== "string" || new TextEncoder().encode(text).length > MAIN_ROOM_BYTES) invalid();
+  const invalid = reason => {
+    throw Object.assign(new Error("main-room/room.json: invalid bedroom layouts. " + reason), { refusal: true });
+  };
+  if (typeof text !== "string" || new TextEncoder().encode(text).length > MAIN_ROOM_BYTES) invalid("Keep all designs together within 2 KiB.");
   let file;
-  try { file = JSON.parse(text); } catch { invalid(); }
-  if (!file || typeof file !== "object" || Array.isArray(file)) invalid();
+  try { file = JSON.parse(text); } catch { invalid("Check the JSON syntax."); }
+  if (!file || typeof file !== "object" || Array.isArray(file)) invalid("Use one room object.");
   const { layouts = [], ...base } = file;
-  if (!Array.isArray(layouts) || layouts.length > 2) invalid();
-  const design = ({ architecture, study, ...settings }) => {
+  if (!Array.isArray(layouts) || layouts.length > 2) invalid("Use at most two named variations.");
+  const design = ({ architecture, study, ...settings }, where) => {
     const parsed = parseMainRoom(JSON.stringify(settings));
     if (architecture !== undefined) {
-      if (!globalThis.BL.bedroomDesign.valid(architecture)) invalid();
+      if (!globalThis.BL.bedroomDesign.valid(architecture)) invalid(where + " needs supported architecture.");
       parsed.architecture = architecture;
     }
     if (study !== undefined) {
-      if (typeof study !== "boolean" || !parsed.palette) invalid();
+      if (typeof study !== "boolean" || !parsed.palette) invalid(where + " needs a furnished preset and a boolean study setting.");
       parsed.study = study;
-      if (study && !globalThis.BL.roomPlacement.simpleStudy(parsed)) invalid();
+      if (study && !globalThis.BL.roomPlacement.simpleStudy(parsed))
+        invalid(where + " needs a writing desk, empty shelves, no partition or cover and no side or near lights or switches.");
     }
     return parsed;
   };
-  const primary = design(base), names = new Set(["Home"]);
-  const alternatives = layouts.map(entry => {
-    if (!entry || typeof entry !== "object" || Array.isArray(entry)) invalid();
+  const primary = design(base, "Home"), names = new Set(["Home"]);
+  const alternatives = layouts.map((entry, index) => {
+    const where = "Variation " + (index + 1);
+    if (!entry || typeof entry !== "object" || Array.isArray(entry)) invalid(where + " must be an object.");
     const { name, ...settings } = entry;
-    if (!named(name) || names.has(name) || "room" in settings || "format" in settings) invalid();
+    if (!named(name) || names.has(name)) invalid(where + " needs a unique name of 1 to 32 characters.");
+    if ("room" in settings || "format" in settings) invalid(where + " must inherit room and format from Home.");
     names.add(name);
-    const { base: preset } = split(design({ ...base, ...settings }));
+    const { base: preset } = split(design({ ...base, ...settings }, where));
     return { name, repository: name, base: preset, placements: {} };
   });
   return { primary, alternatives };

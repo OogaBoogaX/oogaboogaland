@@ -146,7 +146,11 @@ selection and a version used to reject stale edits. Only the signed-in owner
 can read that library while they hold a permanent room. The room feed and
 appearance moderation see the active decor and placement, never the library
 or a pending preview. My Room returns saved names and the active choice only
-to the owner viewing their own profile. The room feed marks B1 6 as
+to the owner viewing their own profile. The bell checks the signed-in
+owner’s pending room step through the same private endpoint. It receives
+only a task type and, where applicable, a door key and seconds remaining.
+It keeps the read state in this page only, clears it on sign-out and
+creates no notification record. The room feed marks B1 6 as
 reserved while its original owner holds a standard claim. That marker is
 independent of the selected design. All furniture edits stay on the device
 until confirmed.

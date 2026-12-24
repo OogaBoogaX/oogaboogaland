@@ -72001,10 +72001,14 @@ const equipmentAppChecks = async () => {
   const mainPath = join(staged, "js", mainFile), main = readFileSync(mainPath, "utf8"), registry = "globalThis.BL.equipmentHats.register(";
   if (!main.includes(registry)) throw new Error("Equipment fixture registry boundary is missing");
   const augment = `(() => {const hats=globalThis.BL.equipmentHats,register=hats.register;
+    BL.characters.add({handle:"studio-owner",joined:1,lastCommit:1,look:{}});
+    BL.characters.setSource("studio-owner","1".repeat(64));
     hats.register=(rows,revisions)=>register([...rows,...${JSON.stringify(fixtureItems)}],{...revisions,...${JSON.stringify(Object.fromEntries(fixtureItems.map(row => [row.current, fixtureRevisions[row.current]])))}});})();\n`;
   writeFileSync(mainPath, main.replace(registry, augment + registry));
   let current = item.current, saved = { selection: null, size: 100, revision: 0, declined: null, update: null, wardrobe: null };
   let heldArchive = null, archiveGate = null, releaseArchive = null;
+  let guest = false, revoked = false, publishedBody = null, bodyGate = null, releaseBody;
+  const repoWrites = [];
   let personal = null;
   const account = { id: 71, login: "equipment-preview", display: "Equipment preview" }, at = Math.floor(Date.now() / 1000) - 3600;
   const answer = () => {
@@ -72016,15 +72020,29 @@ const equipmentAppChecks = async () => {
   const server = createServer(async (req, res) => {
     const path = new URL(req.url, "http://localhost").pathname;
     const json = (status, value) => { res.writeHead(status, { "content-type": "application/json", "cache-control": "no-store" }); res.end(JSON.stringify(value)); };
-    if (personal && path === "/api/characters/repo") return json(200, personal);
+    if (personal && path === "/api/characters/repo") {
+      if (revoked) await bodyGate;
+      return json(200, personal);
+    }
+    if (publishedBody && path === "/api/characters/published/pack/" + personal.characters[0].digest) {
+      await bodyGate;
+      return json(200, publishedBody);
+    }
+    if (revoked && path === "/api/characters/published") return json(200, { characters: [], revoked: [{ handle: account.login }] });
     if (path === "/api/characters/published") return json(200, { characters: personal?.characters.filter(row => row.digest) || [], worn: personal ? [{ handle: account.login, selection: helmet, size: 110, wardrobe: null }] : [] });
     if (personal && path === "/api/characters/repo/save") {
       let raw = ""; for await (const chunk of req) raw += chunk;
       const body = JSON.parse(raw);
+      if (publishedBody) {
+        repoWrites.push(body);
+        if (body.base !== personal.characters[0].digest || body.handle !== account.login || !body.character) return json(409, { error: "Fixture refused write" });
+        return json(200, { ...personal, saved: createHash("sha256").update(JSON.stringify(body.character)).digest("hex"), error: "Publication pending" });
+      }
       if (body.base !== personal.head || body.handle !== account.login || !body.outfit || body.character) return json(409, {});
       personal.outfits.push(body.outfit);
       return json(200, personal);
     }
+    if (path === "/api/me" && guest) return json(200, { player: null, characterRepos: true, equipment: true });
     if (path === "/api/me") { network.accounts++; return json(200, { player: account, characterRepos: !!personal, equipment: true, donations: false, tess: false,
       character: { handle: account.login, joined: at, lastCommit: at } }); }
     if (path === "/api/equipment") {
@@ -72387,6 +72405,127 @@ const equipmentAppChecks = async () => {
     await choose(`${helmet.item}@${helmet.version}`); await resize(80);
     record("equipment studio: changing the hat or recipient restores the full size range without saving", otherHatMinimum && writes.length === beforeMinimum
       && await b.evaluate("__ooga.studio.state.name==='equipment-preview' && document.getElementById('studio-hat-size').min==='80' && BL.characterEquipment.size(__ooga.studio.cave)===80"));
+    // A different head and a new native pet force the crew to replace the whole rig.
+    // Hold the verified file until the old account hat is on the built-in head.
+    const owner = "studio-owner", ownerUrl = address.replace("&character=" + account.login, "");
+    await wait("BL.equipmentWardrobe.seeded", "Wardrobe pieces did not load");
+    const editable = await b.evaluate(`BL.characterWardrobe.bake(BL.models.caveman(BL.contributors.traitsFor("studio-owner")), ${JSON.stringify({ shirt: look.shirt })})`);
+    const custom = await b.evaluate(`(() => {
+      const data = BL.characterWardrobe.bake(BL.models.caveman(BL.contributors.traitsFor("reardencode")), {});
+      data.character.handle = "studio-owner"; delete data.character.github;
+      return data;
+    })()`);
+    const outfit = { name: "Current", selection: helmet, size: 110, wardrobe: { pet: { item: "custom", version: null, size: 115 } } };
+    const pickCurrent = async () => {
+      await b.evaluate(`(() => { const p = document.getElementById("studio-outfit"); p.selectedIndex = 1; p.dispatchEvent(new Event("change")); })()`);
+      await wait(`${chosen()}.dataset.value==="${helmet.item}@${helmet.version}" && document.getElementById("studio-hat-size").value==="110"`, "Outfit did not preview");
+    };
+    const visitOwner = async (phone) => {
+      const previous = saved, before = writes.length, digest = createHash("sha256").update(JSON.stringify(custom)).digest("hex");
+      account.login = owner;
+      saved = { ...saved, revision: saved.revision + 1, selection: first, size: 105, declined: current, wardrobe: { shirt: look.shirt } };
+      personal = { repository: owner + "/ooga", head: "b".repeat(40), characters: [{ handle: owner, digest }], outfits: [outfit], outfitLimit: 12 };
+      publishedBody = custom;
+      const loaded = `__ooga.studio.cave.traits.baked && BL.characters.get("studio-owner").digest==="${digest}"`;
+      const exact = `(() => {
+        const c = __ooga.studio.cave, t = BL.models.templateFor(BL.contributors.traitsFor("studio-owner"));
+        return c.template === t && c.parts.torso.geometry === t.parts.torso.geometry && c.headOpen === t.headOpen
+          && c.headClosed === t.headClosed && c.portraitHead === t.portraitHead
+          && (c.parts.head.geometry === t.headOpen || c.parts.head.geometry === t.headClosed);
+      })()`;
+      if (!phone) {
+        guest = true;
+        await b.open(ownerUrl + "&character=" + owner); await untilReady(b); await wait(loaded, "Guest missed the published body");
+        record("contract: a signed-out Studio visit shows the published body and portrait without account gear",
+          await b.evaluate(exact + " && " + wearing(null) + " && document.getElementById('studio-hat-save').disabled"));
+        guest = false;
+      }
+      bodyGate = new Promise(done => { releaseBody = done; });
+      await b.open(ownerUrl); await untilReady(b);
+      await wait(wearing(first) + " && !__ooga.studio.cave.traits.baked && document.getElementById('studio-outfit')?.options.length===2", "Expected the saved hat before the body");
+      const blocked = await b.evaluate("document.getElementById('studio-hat-save').disabled");
+      releaseBody();
+      await wait(loaded, "Owner missed the replacement body");
+      if (phone) {
+        await b.evaluate("if (document.getElementById('studio-features').dataset.folded!=='true') document.querySelector('#studio-features .panel-fold').click()");
+        await wait("document.getElementById('studio-features').getBoundingClientRect().left>=innerWidth", "Phone panel did not fold away");
+      }
+      await b.screenshot(join(shots, phone ? "published-phone.png" : "published-desktop.png"));
+      if (phone) await b.evaluate("document.querySelector('.studio-features-edge').click()");
+      const restored = await b.evaluate(exact + " && " + wearing(first) + " && BL.characterEquipment.size(__ooga.studio.cave)===105 && __ooga.studio.cave.equipmentHatNode?.parent===__ooga.studio.cave.parts.head");
+      const clean = await b.evaluate(chosen("shirt") + ".dataset.value==='original' && !document.getElementById('studio-hat-save').disabled");
+      await choose(helmet.item + "@" + helmet.version); await wait(wearing(helmet), "Hat change missed the new head");
+      const switched = await b.evaluate(exact);
+      await choose("authored"); await wait(wearing(null), "Original did not remove the hat");
+      const original = await b.evaluate(exact);
+      record("regression: Studio fits and removes shared hats on the published head and portrait on " + (phone ? "phone" : "desktop"),
+        blocked && clean && restored && switched && original && writes.length === before && !b.logs.length, JSON.stringify({ blocked, clean, restored, switched, original, logs: b.logs }));
+      if (!phone) {
+        await pickCurrent();
+        await b.evaluate("document.getElementById('studio-hat-save').click()");
+        await wait(`BL.equipment.state.record.revision>${previous.revision + 1} || document.getElementById('studio-hat-status').textContent.includes("Fixture refused")`, "Save did not reach the local sink");
+        record("regression: an outfit omitting pre-publication clothes saves only current equipment and leaves the personal body alone",
+          !repoWrites.length && writes.length === before + 1 && isDeepStrictEqual(writes.at(-1), {
+            revision: previous.revision + 1, selection: helmet, size: outfit.size, wardrobe: outfit.wardrobe
+          }) && await b.evaluate(exact), JSON.stringify({ submitted: repoWrites.map(w => ({ base: w.base, source: w.character?.made?.source })), gear: writes.slice(before) }));
+        // The same outfit really does remove a shirt when the published source matches.
+        publishedBody = editable;
+        const base = personal.characters[0].digest = createHash("sha256").update(JSON.stringify(editable)).digest("hex");
+        await b.open(origin + "/?scene=studio");
+        await wait(`!window.__ooga && !document.getElementById("curtain") && ${chosen("shirt")}.dataset.value==="${look.shirt.version}" && !document.getElementById("studio-hat-save").disabled`, "Editable shirt did not load");
+        await pickCurrent();
+        const button = await b.evaluate(`(() => { const r = document.getElementById("studio-hat-save").getBoundingClientRect(); return [r.x+r.width/2,r.y+r.height/2]; })()`);
+        const revision = saved.revision;
+        await b.click(...button);
+        await wait(`BL.equipment.state.record.revision===${revision + 1}`, "Save my look did not finish");
+        const change = repoWrites.at(-1);
+        record("contract: clearing a published shirt edits only a matching source against the displayed revision",
+          repoWrites.length === 1 && change.handle === owner && change.base === base && change.character.made.source === editable.made.source
+          && isDeepStrictEqual(change.character.made.worn, {}) && isDeepStrictEqual(writes.at(-1).wardrobe, outfit.wardrobe));
+        // The private list still names the digest when the public list holds it.
+        // Let that decision arrive first. Otherwise hold the body during a hat edit.
+        for (const result of ["editable", "failed", "held"]) {
+          revoked = result === "held";
+          bodyGate = new Promise(done => { releaseBody = done; });
+          saved = { ...saved, selection: helmet, size: 110, wardrobe: { ...outfit.wardrobe, shoes: look.shoes } };
+          const revision = saved.revision;
+          await b.open(ownerUrl); await untilReady(b);
+          await wait(wearing(helmet) + (revoked ? " && __ooga.studio.cave.traits.filtered" : " && document.getElementById('studio-outfit')?.options.length===2"), "Owner did not reach the delayed " + result + " preview");
+          if (result === "failed") await b.evaluate(`(() => {
+            const build = BL.models.templateFor;
+            BL.models.templateFor = traits => {
+              if (traits.name === "studio-owner" && traits.baked) {
+                __equipmentFixture.buildFailed = true;
+                throw new Error("Fixture cannot build this revision");
+              }
+              return build(traits);
+            };
+          })()`);
+          await choose(first.item + "@" + first.version);
+          await wait(wearing(first), "Hat did not preview while waiting for " + result);
+          const pending = await b.evaluate("document.getElementById('studio-hat-save').disabled");
+          releaseBody();
+          await wait("!document.getElementById('studio-hat-save').disabled", "Account save stayed disabled for " + result);
+          const rightBody = await b.evaluate(result === "editable" ? `${chosen("shirt")}.dataset.value==="${look.shirt.version}" && !!__ooga.studio.cave.traits.baked`
+            : "!__ooga.studio.cave.traits.baked && " + (revoked ? "__ooga.studio.cave.traits.filtered" : "__equipmentFixture.buildFailed"));
+          await save(first);
+          record("regression: a hat preview saves account equipment alone after a delayed " + result + " publication",
+            pending && rightBody && repoWrites.length === 1 && isDeepStrictEqual(writes.at(-1), { revision, selection: first, size: 100, wardrobe: outfit.wardrobe }),
+            JSON.stringify({ pending, rightBody, gear: writes.at(-1), submissions: repoWrites.length }));
+        }
+        revoked = false;
+      } else {
+        bodyGate = new Promise(done => { releaseBody = done; });
+        await b.open(ownerUrl); await untilReady(b);
+        await wait(wearing(first) + " && document.getElementById('studio-outfit')?.options.length===2", "Owner wardrobe did not load");
+        await pickCurrent(); releaseBody();
+        await wait(loaded, "Outfit preview missed the replacement body");
+        record("regression: an outfit preview chosen during the download stays on the new body without a save",
+          writes.length === before && !b.logs.length && await b.evaluate(exact + " && " + wearing(helmet) + " && BL.characterEquipment.size(__ooga.studio.cave)===110"));
+      }
+      account.login = "equipment-preview"; saved = previous; personal = publishedBody = bodyGate = null;
+    };
+    await visitOwner(false);
     record("equipment studio: desktop acceptance has a clean console", b.logs.length === 0, b.logs.join("\n"));
     b.close(); b = null;
     await open({ w: 390, h: 844, mobile: true });
@@ -72702,8 +72841,10 @@ const equipmentAppChecks = async () => {
       priorPet.species === "bearded-dragon" && isDeepStrictEqual(remaining, look) && isDeepStrictEqual(saved, expected)
       && isDeepStrictEqual(writes.slice(beforeOffline), [{ revision: expected.revision - 1, wardrobe: remaining }])
       && !b.logs.length, JSON.stringify({ saved, expected, writes: writes.slice(beforeOffline), logs: b.logs }));
-    writeFileSync(join(shots, "acceptance.json"), JSON.stringify({ fixture: true, network, versions: [item.current, second, third], screenshots: ["studio.png", "apple-hat.png", "apple-helmet-minimum.png", "hat-variants-phone.png"] }, null, 2) + "\n");
+    await visitOwner(true);
+    writeFileSync(join(shots, "acceptance.json"), JSON.stringify({ fixture: true, network, versions: [item.current, second, third], screenshots: ["studio.png", "apple-hat.png", "apple-helmet-minimum.png", "hat-variants-phone.png", "published-desktop.png", "published-phone.png"] }, null, 2) + "\n");
   } finally {
+    releaseBody?.();
     releaseArchive?.();
     if (b) b.close(); await dispose(); await new Promise(done=>server.close(done)); rmSync(temporary, { recursive: true, force: true });
   }

@@ -255,6 +255,13 @@
     "Create main-room/room.json with exactly " + JSON.stringify({ format: 1, room: room.roomKey }) +
     ". Help me publish it on the default branch so OBL can check my claim. Leave the interior as is.";
 
+  const designPrompt = (login, key) => "Help me customize my Ooga Booga Land room at " + JSON.stringify(key) +
+    " in my linked GitHub repository for " + login + ". Read https://github.com/OogaBoogaX/oogaboogaland/blob/rock/docs/character-repos.md#preparing-a-room-change. " +
+    "Verify my account, repository and current door first. Ask which layout and furnishings I want. " +
+    "Use OBL’s room-design tool in a new folder. Keep the existing manifest entries, builder, overrides and other files. " +
+    "Do not move or claim a door, export private placements or run repository code. Validate and show me every room-preview image and the diff. " +
+    "Wait for my approval before changing my repository or publishing.";
+
   // Only offer reports for a layout actually on display in this visit.
   let displayed = null;
   const observed = name => {
@@ -356,7 +363,7 @@
     // Keep the original reservation controls separate. These buttons are
     // reused as the owner reviews a move, sends an offer or answers one.
     const actions = document.createElement("nav"), buttons = [];
-    for (let i = 0; i < 4; i++) {
+    for (let i = 0; i < 5; i++) {
       const button = document.createElement("button");
       button.type = "button"; actions.append(button); buttons.push(button);
     }
@@ -387,6 +394,7 @@
         const { library } = await reply.json();
         if (!active || user !== BL.net.state.me?.login || key !== own?.key) throw new Error("Room changed");
         if (profile?.current()) profile.saved(library);
+        window.dispatchEvent(new Event("bedroom-update"));
         refresh();
         return library;
       };
@@ -420,8 +428,11 @@
       if (mine && index < 0) index = Math.max(0, offers.findIndex(incoming));
       const item = offers[index], other = item?.other || site?.owner;
       const target = item ? labelOf(doors.get(item.outgoing ? item.target : item.source).room) : here;
-      const copy = () => claim.library ? choice(claim.library.conflict ? "Review room update" : "Edit room", () => arrange()) :
-        choice("Copy update prompt", () => act("update"));
+      const copy = () => {
+        if (!claim.library) return choice("Copy update prompt", () => act("update"));
+        choice(claim.library.conflict ? "Review room update" : "Edit room", () => arrange());
+        if (!claim.library.conflict) choice("Copy design prompt", () => act("design"));
+      };
       const payload = item ? { source: item.source, room: item.target, token: item.token, other } :
         { source: own.key, room: key, other };
       const action = mine ? item && !item.outgoing ? "accept" : null : site ? "offer" : "move";
@@ -640,16 +651,18 @@
     const act = async (action, change) => {
       const room = near, user = login;
       if (busy || !room || user !== BL.net.state.me?.login) return;
-      if (action === "copy" || action === "update") {
-        const text = action === "copy" ? promptFor(user, room) : "In my linked Ooga repository for " + user +
-          ", update only the room key in main-room/room.json to " + JSON.stringify(room.roomKey) +
+      if (action === "copy" || action === "update" || action === "design") {
+        const text = action === "copy" ? promptFor(user, room) : action === "design" ? designPrompt(user, room.roomKey) :
+          "In my linked Ooga repository for " + user +
+            ", update only the room key in main-room/room.json to " + JSON.stringify(room.roomKey) +
           ". Preserve my decor and all other files. Help me publish the updated file on the default branch.";
         try {
           await navigator.clipboard.writeText(text);
-          if (near === room) note.textContent = action === "update" ? "Copied. Paste into your clanker to update the door key." :
-            "Copied. Paste into your clanker, then check here once it’s published.";
+          if (near === room && login === user) note.textContent = action === "design" ? "Copied. Choose your design and review the previews before publishing." :
+            action === "update" ? "Copied. Paste into your clanker to update the door key." :
+              "Copied. Paste into your clanker, then check here once it’s published.";
         } catch {
-          if (near === room) { fallback.value = text; fallback.hidden = false; fallback.select(); }
+          if (near === room && login === user) { fallback.value = text; fallback.hidden = false; fallback.select(); }
         }
         return;
       }
@@ -664,6 +677,7 @@
         });
         const result = await reply.json();
         if (!active || user !== BL.net.state.me?.login) return;
+        window.dispatchEvent(new Event("bedroom-update"));
         await refresh();
         if (near === room && login === user) {
           if (change) {

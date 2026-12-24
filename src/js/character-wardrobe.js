@@ -361,7 +361,9 @@
   };
   // What a body of a published character wears: its repository's look under the account's equipment.
   const compose = (cave, value, pet = BL.characterLive?.pet?.(cave.traits.baked)) => {
-    const look = bakedWorn(cave), worn = look ? { ...look, ...split(value, true) } : value;
+    // Even when this page lacks the published design's source, its clothes
+    // belong to that design. Only equipment carries over from the account.
+    const worn = cave.traits.baked ? { ...bakedWorn(cave), ...split(value, true) } : value;
     if (!pet) return worn;
     const next = { ...worn };
     if (pet.item === "custom" && !pet.species && pet.size === 100) delete next.pet;

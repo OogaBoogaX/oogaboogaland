@@ -31,6 +31,36 @@ const accounts = `SELECT p.id, p.login, p.display, g.owner IS NOT NULL AS grante
   FROM players p LEFT JOIN bedroom_guests g ON g.guest = p.id AND g.owner = ?1
   WHERE p.id <> ?1 AND EXISTS (SELECT 1 FROM (${homes}) WHERE player_id = ?1)`;
 
+// One transient hint for the current owner. Do not settle holds on a bell
+// read, echo repository errors or expose private slot names and placements.
+const guide = async (db, id) => {
+  const row = await db.prepare(`SELECT r.error, m.room_key AS home, l.player_id AS saved,
+      h.room_key AS held, b.room_key AS backup, h.expires_at - unixepoch() AS remaining
+    FROM players p LEFT JOIN character_repos r ON r.player_id = p.id
+    LEFT JOIN main_room_claims m ON m.player_id = p.id AND m.repo_id = r.repo_id
+    LEFT JOIN bedroom_layouts l ON l.player_id = m.player_id
+    LEFT JOIN main_room_backups b ON b.player_id = p.id AND b.repo_id = r.repo_id
+    LEFT JOIN main_room_holds h ON (h.player_id = p.id OR h.room_key = b.room_key) AND h.expires_at > unixepoch()
+    WHERE p.id = ? AND ${eligible}`).bind(id).first();
+  if (!row) return {};
+  const { error, held, backup, remaining, home, saved } = row;
+  if (held && backup) return { kind: "backup", room: held, remaining };
+  const room = held || home;
+  if (error?.includes("main-room/room.json"))
+    return { kind: error.includes("main-room/room.json is missing") ? "missing" : "invalid", room, remaining };
+  if (error?.startsWith("This door is taken")) return { kind: "door", room, remaining };
+  if (error?.startsWith("Room changed during publication")) return { kind: "retry", room };
+  if (held) return { kind: "hold", room, remaining };
+  if (saved) {
+    const library = await ownerLayouts(db, id);
+    if (library?.room === home) {
+      if (library.conflict) return { kind: library.conflict.relocation ? "fit" : "update", room };
+      if (library.retained) return { kind: "retained", room };
+    }
+  }
+  return {};
+};
+
 const profile = async (env, id, body) => {
   const db = env.DB;
   const home = await bedroomOf(db, id);
@@ -146,6 +176,7 @@ export const handleBedroom = async (request, env, ctx) => {
         .bind(-(2 ** 52) - body.notice, id, Math.floor(Date.now() / 1000) - RETAIN).first();
       return json({ room: row?.room || null });
     }
+    if (body.action === "guide") return json(editing(env) ? await guide(env.DB, id) : {});
     if (body.action === "profile") return await profile(env, id, body);
     const answer = body.action === "accept" || body.action === "decline";
     if (answer && (typeof body.token !== "string" || !/^[a-f0-9]{32}$/.test(body.token))) return json({}, 400);

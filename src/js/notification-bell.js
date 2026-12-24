@@ -150,7 +150,44 @@
       live.textContent = text.textContent;
       if (panel.hidden) BL.hud.toast(text.textContent + " Open the bell to answer.", node);
     });
-    const unseen = () => { let n = knocks.size + (move?.needed ? 1 : 0); for (const x of reviews) if (!x.seen) n++; return n; };
+    // One current owner task. No receipt, guest list, cross-tab message or
+    // persistent dismissal. A different account starts a new request generation.
+    let guide = null, guideRead = 0, guideTimer = 0, guideSeen = "";
+    const clearGuide = () => {
+      guideRead++;
+      clearTimeout(guideTimer);
+      guide = null;
+      guideSeen = "";
+    };
+    const showGuide = () => guide && !(guide.repair && move?.roomProblem);
+    const readGuide = async () => {
+      if (disposed || fixture || !account || !net.state.bedroomAccess || !BL.bedroomAccess) return;
+      const ticket = ++guideRead, started = Date.now();
+      // A transient failure says nothing about completion. Keep the old
+      // read state and the original reservation deadline until we know.
+      const data = await BL.bedroomAccess.request(account, "guide").catch(status =>
+        status === 401 || status === 403 || status === 404 ? {} : null);
+      if (!data || disposed || ticket !== guideRead || !net.state.bedroomAccess) return;
+      clearTimeout(guideTimer);
+      const previous = guide?.text;
+      guide = data && BL.bedroomAccess.guidance(data);
+      if (guide && data.remaining != null) {
+        const life = data.remaining * 1000 - (Date.now() - started);
+        if (life > 0) guideTimer = setTimeout(() => {
+          guide = null; guideSeen = ""; paintButton(); render();
+        }, life);
+        else guide = null;
+      }
+      if (previous === guide?.text) return;
+      if (!guide || !panel.hidden) guideSeen = guide?.text || "";
+      paintButton(); render();
+    };
+    const unseen = () => {
+      let n = knocks.size + (move?.needed ? 1 : 0);
+      if (showGuide() && guideSeen !== guide.text) n++;
+      for (const x of reviews) if (!x.seen) n++;
+      return n;
+    };
     const api = (path, init) => fetch(path, { credentials: "same-origin", headers: { accept: "application/json", ...(init && init.body ? { "content-type": "application/json" } : {}) }, ...init });
 
     const paintButton = () => {
@@ -164,13 +201,21 @@
     };
     // An island row, with how long ago its line was heard when `now` is given (the list; a card is always "now").
     const islandRow = (line, now) => {
-      const li = document.createElement("li"), row = document.createElement(line.name ? "button" : "span"), mark = document.createElement("span"), text = document.createElement("span");
+      const li = document.createElement("li"), row = document.createElement(line.name || line.room ? "button" : "span"), mark = document.createElement("span"), text = document.createElement("span");
       li.className = "notification-row notification-island"; li.dataset.kind = line.kind || "earlier";
       mark.className = "notification-mark"; mark.setAttribute("aria-hidden", "true");
       if (line.kind === "chat") mark.append(BL.nativeIcons.svg("chat"));
       text.className = "notification-text"; text.textContent = line.text;
       row.className = "notification-link";
       if (line.name) { row.type = "button"; row.dataset.tab = line.name; row.title = line.name === "chat" ? "Open The Commons" : line.name === "cloud" ? "Open Ooga Chat" : "Open Online Oogas"; }
+      if (line.room) {
+        row.type = "button";
+        row.title = "Show room on map";
+        row.onclick = () => {
+          close();
+          if (!BL.bedroomAccess.locate(line.room)) BL.hud.toast("Open this notice on the main island to see the room.");
+        };
+      }
       row.append(mark, text);
       if (now && line.at) {
         const when = document.createElement("time");
@@ -237,9 +282,10 @@
       const shown = sheet.notices().lines.concat(island).slice(0, ISLAND_KEEP);
       islandList.replaceChildren(...shown.map((line) => islandRow(line, now)));
       reviewList.replaceChildren(...reviews.map((n) => reviewRow(n, now)));
+      if (showGuide()) reviewList.prepend(islandRow(guide));
       for (const row of knocks.values()) reviewList.prepend(row.node);
-      islandHead.hidden = !shown.length; reviewHead.hidden = !reviews.length && !knocks.size;
-      empty.hidden = shown.length + reviews.length + knocks.size > 0 || !!move?.needed;
+      islandHead.hidden = !shown.length; reviewHead.hidden = !reviews.length && !knocks.size && !showGuide();
+      empty.hidden = shown.length + reviews.length + knocks.size > 0 || !!move?.needed || !!showGuide();
       clear.disabled = !reviews.length;
     };
     const unpop = (card) => {
@@ -370,7 +416,8 @@
     const onOutside = (e) => { if (!panel.contains(e.target) && !button.contains(e.target)) close(); };
     const open = () => {
       if (!panel.hidden || button.hidden) return;
-      if (net.state.bedroomAccess) read();
+      if (net.state.bedroomAccess) { read(); readGuide(); }
+      if (showGuide()) guideSeen = guide.text;
       for (const row of knocks.values()) BL.hud.clearToast(row.node);
       place(); unpopAll();
       panel.hidden = false;
@@ -444,17 +491,19 @@
     // Signed in, out or as someone else: a new account starts empty, with the list closed, and reads its own.
     const onNet = () => {
       const me = net.state.me, id = me ? me.id : 0;
+      if (!net.state.bedroomAccess && guide) clearGuide();
       if (id !== account && !fixture) {
         for (const token of knocks.keys()) forget(token);
+        clearGuide();
         account = id; reviews = []; island = []; unpopAll(); close();
         moveAway = moveTold = false;
-        if (account) read();
+        if (account) { read(); readGuide(); }
       }
       paintButton(); render();
     };
     const onPush = (notice) => {
       if (!account || fixture) return;
-      if (notice === null) read();
+      if (notice === null) { read(); readGuide(); }
       else receive(notice);
     };
     // A panel's notice while the list is open is read at once; otherwise it counts, and a line it adds pops up.
@@ -499,10 +548,17 @@
     pops.addEventListener("pointerleave", onLeave);
     channel?.addEventListener("message", onChannel);
     document.addEventListener("visibilitychange", onVisible);
+    window.addEventListener("bedroom-update", readGuide);
     const offNet = net.subscribe(onNet), offPush = net.subscribeReviews(onPush), offNotices = sheet.subscribeNotices(onNotices);
     if (fixture) { account = -1; take(sample(Math.floor(Date.now() / 1000))); }
     onNet();
-    move = BL.characterMove.create({ fixture: fixture && params.get("move") === "1", onChange: () => {
+    move = BL.characterMove.create({ fixture: fixture && params.get("move") === "1", onChange: roomCleared => {
+      // Check now can publish a room without triggering a character receipt.
+      // Retire the hidden repair and supersede any older in-flight read.
+      if (roomCleared) {
+        if (guide?.repair) clearGuide();
+        readGuide();
+      }
       if (move?.needed && !moveTold && !popsUp()) { moveTold = true; BL.hud?.toast?.(move.title + ". Open the bell to see how.", "move"); }
       paintButton(); render();
     } });
@@ -510,6 +566,8 @@
 
     const dispose = () => {
       disposed = true;
+      clearGuide();
+      window.removeEventListener("bedroom-update", readGuide);
       window.removeEventListener("bedroom-privacy", silenceKnocks);
       offKnocks?.();
       for (const token of knocks.keys()) forget(token);

@@ -1222,6 +1222,20 @@ test("regression: a page loaded after the message was copied looks for the repos
   await check();
   assert.equal(notice.needed, false);
   assert.equal(saved.size, 0);
+  notice.dispose();
+  const cleared = [];
+  reply = { ...published, error: "main-room/room.json is missing" };
+  notice = window.BL.characterMove.create({ onChange: done => cleared.push(done) });
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(notice.roomProblem, true);
+  reply = { ...published, error: "Room changed during publication. Check again." };
+  await check();
+  assert.equal(notice.roomProblem, true, "the card also covers a retry");
+  assert.match(notice.title, /hold/);
+  reply = published;
+  await check();
+  assert.equal(notice.roomProblem, false);
+  assert.deepEqual(cleared, [false, false, true], "refresh the guide once when the room error clears");
 });
 
 test("rule: only a full HQ reopens stale rooms, protecting recent visits, team work and incumbent decor", async t => {

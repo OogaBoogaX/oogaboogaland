@@ -21,6 +21,29 @@ Unlike saved updates, knocks never accumulate for offline owners.
 
 Menu shows the unread count for each panel.
 
+## Room guidance
+
+With personal bedrooms enabled, **Your updates** can also show one current
+room task. Select a row with a door to find it on the map. The bell checks
+when signing in, reconnecting, opening the list and after room actions.
+Reading it clears the count for that task this visit. No pop-up or receipt
+is sent. A reservation hint expires with the hold.
+
+| Your situation | Next step |
+| --- | --- |
+| A door reserved for you | Copy the claim prompt in Room controls, publish and check before expiry |
+| First in line | Wait for the reservation to end |
+| Missing file or invalid design | Restore the room file or validate and preview the proposed correction |
+| A door conflict or change during publication | Recheck the current assignment before trying again |
+| A repository update or a move leaves furniture blocked | Review the highlighted item at your door |
+| Private layouts kept after relinking | Preview in My Room and confirm a selection to show it |
+
+The migration card handles a room sync problem when it already offers a
+repair. When **Check now** clears that problem the bell checks for the
+next room step. A temporary read failure keeps the original reservation
+deadline and read status. Players without a pending step see no room task. Leaving a room
+unfurnished is a complete choice.
+
 ## Moving your Ooga (`src/js/character-move.js`)
 
 The signed-in owner sees one pinned card for the work still to do. It counts once. **Clear all**

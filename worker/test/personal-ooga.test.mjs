@@ -217,7 +217,7 @@ test("contract: a renamed owner's checked-out body must match the current handle
 });
 
 test("rule: a room overlay preserves the personal manifest, leaves the checkout alone and accepts only approved decor", async t => {
-  const { verifyRoom } = await import("../../scripts/personal-ooga.mjs");
+  const { designRoom, verifyRoom } = await import("../../scripts/personal-ooga.mjs");
   const root = scratch(t), path = join(root, "ooga.json"), layout = join(root, "layout.json"), out = join(scratch(t), "out");
   const original = { standard: 2, characters: ["w-s-bitcoin"], wardrobe: true, pets: true };
   writeFileSync(path, JSON.stringify(original));
@@ -266,8 +266,38 @@ test("rule: a room overlay preserves the personal manifest, leaves the checkout 
   assert.equal(proposal.alternatives[0].base.architecture.window.material, "wall");
   assert.deepEqual(verifyRoom(out).primary, room, "the existing layout stays unchanged");
   assert.throws(() => prepare(custom), { code: "EEXIST" });
+  const proposalDir = name => join(scratch(t), name);
+  const empty = proposalDir("claim"), key = "HQ-13";
+  assert.deepEqual(designRoom("--new", key, empty).primary, { format: 1, room: key });
+  assert.deepEqual(JSON.parse(text(join(empty, "ooga.json"))), { standard: 2, characters: [], mainRoom: true });
+  const derived = proposalDir("derived");
+  const first = designRoom(empty, key, derived, "layout=Reading", "study=true");
+  assert.deepEqual(first.primary, { format: 1, room: key });
+  assert.equal(first.alternatives[0].base.study, true);
+  const decorated = proposalDir("decor");
+  const home = designRoom(root, key, decorated, "shelf=books,plant,none", "welcome=Come in!");
+  assert.equal(home.primary.welcome, "Come in!");
+  assert.deepEqual(home.primary.shelf, ["books", "plant", "none"]);
+  assert.deepEqual(JSON.parse(text(join(decorated, "ooga.json"))), { ...original, mainRoom: true });
+  const revised = proposalDir("revised");
+  designRoom(dest, key, revised, "layout=Library", "art=none");
+  const copy = JSON.parse(text(join(revised, "main-room", "room.json")));
+  assert.deepEqual(copy.layouts[0], { ...custom.layouts[0], art: "none" });
+  assert.deepEqual(copy.layouts[1], custom.layouts[1]);
+  assert.deepEqual(verifyRoom(revised).primary, proposal.primary);
+  assert.deepEqual(JSON.parse(text(staged)), custom);
+  const bad = proposalDir("bad");
+  for (const args of [["room=HQ-14"], ["script=bad"], ["layout=Full"], ["study=yes"], ["study=true"],
+    ["palette=cedar", "palette=lagoon"], ["shelf=apple"], ["layout=Home", "lighting=bright"]])
+    assert.throws(() => designRoom(dest, key, bad, ...args));
+  assert.throws(() => designRoom(dest, "HQ-14", bad), /Door differs/);
+  assert.throws(() => designRoom(dest, key, join(dest, "nested")), /outside/);
+  assert.throws(() => designRoom(root, key, revised), { code: "EEXIST" });
+  assert.ok(!existsSync(bad));
   rmSync(staged);
+  assert.throws(() => designRoom(dest, key, bad), /Missing/);
   assert.throws(() => verifyRoom(dest), /Missing/);
   symlinkSync(layout, staged);
   assert.throws(() => verifyRoom(dest), /regular file/);
+  assert.throws(() => designRoom(dest, key, bad), /regular file/);
 });

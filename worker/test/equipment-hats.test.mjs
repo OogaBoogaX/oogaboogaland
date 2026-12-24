@@ -206,6 +206,15 @@ test("normal and slim recipients share immutable hats, while live roots, poses a
   }
   assert.equal(render.apply(a, null), true); assert.equal(a.equipmentHatNode, null); assert.equal(head.children.length, 1);
   assert.equal(a.headOpen, open); assert.equal(render.selection(a), null);
+  // A replacement rig reuses the crew member. Removing its next hat must
+  // restore that rig's head, including the portrait and blink geometry.
+  const fresh = f.cave("Slim"), row = catalog.items[0];
+  Object.defineProperties(a, Object.getOwnPropertyDescriptors(fresh));
+  a.parts.head.geometry = a.headClosed;
+  assert.ok(render.apply(a, { item: row.id, version: row.current }));
+  assert.ok(render.apply(a, null));
+  assert.equal(a.headOpen, fresh.headOpen); assert.equal(a.parts.head.geometry, fresh.headClosed);
+  assert.equal(a.portraitHead, fresh.template.portraitHead);
 });
 
 test("no hat and borrowed hats remove native headwear and restore exact authored geometry, including closed eyes", () => {
