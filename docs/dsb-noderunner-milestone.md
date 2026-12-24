@@ -180,6 +180,8 @@ is playing or a nearby dancer is leading the circle, the button reads
 Space, controller A or the touch jump button. To browse while dancing, choose
 **Open DSB TV** or tap the booth screen. The game also works without a room.
 The booth uses two nearby stage lights within the existing light budget.
+A worn jetpack, a stowed skateboard and a pet on its Ooga's hat move with the
+dancing body. Foot rockets stay with the feet.
 
 The existing room feature `dance-v1` carries the player's move in their ordinary
 pose. On the outdoor DSB dance floor, 0 means standing, 1 means dancing and 2

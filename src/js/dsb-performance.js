@@ -241,18 +241,29 @@
       while(used){
         const r=rest[--used],n=r.node;
         n.rotation.x=r.x;n.rotation.z=r.z;n.poseLean=r.lean;
+        if(r.worn){r.worn=false;n.poseOffset=null;r.node=null;continue;}
         n.position.x=r.px;n.position.y=r.y;n.position.z=r.pz;r.node=null;
       }
     };
+    // What rides on the back is the torso's sibling, so it takes the torso's sway and lift itself. The move is drawn
+    // through `poseOffset`: a pack put on, taken off or refitted mid-dance keeps the seat crew.js gave it.
+    const wear=(node,lean,lift)=>{
+      const r=rest[used]||(rest[used]={});used++;
+      const offset=r.offset||(r.offset={x:0,y:0,z:0});
+      r.worn=true;r.node=node;r.x=node.rotation.x;r.z=node.rotation.z;r.lean=node.poseLean;
+      offset.x=offset.z=0;offset.y=lift;
+      node.poseLean+=lean;node.poseOffset=offset;
+      return offset;
+    };
     const dance=avatar=>{
       const motion=reduced?.matches ? .18 : 1,t=stepBeat*TAU,wave=Math.sin(t*.5),pulse=.5+.5*Math.cos(t);
-      const lift=motion*avatar.traits.height*(.058*pulse+.024*stepHit);
+      const lift=motion*avatar.traits.height*(.058*pulse+.024*stepHit),lean=motion*wave*.1;
       for(let i=0;i<limbs.length;i++){
         const r=rest[used]||(rest[used]={}),n=avatar.parts[limbs[i]],side=i%2?1:-1;
         used++;
         r.node=n;r.x=n.rotation.x;r.z=n.rotation.z;r.lean=n.poseLean;
         r.px=n.position.x;r.y=n.position.y;r.pz=n.position.z;
-        if(i<2||i>=4)n.poseLean+=motion*wave*.1;
+        if(i<2||i>=4)n.poseLean+=lean;
         if(i<2){
           const raise=.5+.5*Math.sin(.25*t+side*1.17);
           n.rotation.x=-.38-motion*((1-circle)*raise*1.98+.2*pulse);
@@ -278,6 +289,20 @@
         }
         n.position.y+=lift;
       }
+      const {head,board}=avatar.parts,jet=avatar.jet;
+      // Foot rockets stay with the feet. A shell's pack turns about its head pivot, as crew.js `followShell` seats it.
+      if(jet&&!avatar.traits.footRockets){
+        const n=jet.node,offset=wear(n,lean,lift);
+        if(jet.mountY!==undefined){
+          n.rotation.x=head.rotation.x;n.rotation.z=head.rotation.z;
+          q.fromEuler(rotation,head.rotation.x,head.rotation.y,head.rotation.z);
+          q.rotateVec(raised,rotation,0,jet.mountY,jet.mountZ);
+          offset.x=head.position.x+raised[0]-n.position.x;offset.y=head.position.y+raised[1]-n.position.y;offset.z=head.position.z+raised[2]-n.position.z;
+        }
+      }
+      // A skater's board, unless he is still stepping off it.
+      if(board&&!avatar.skate)wear(board,lean,lift);
+      BL.crew.reseatPet(avatar);
     };
     const update=(dt,rhythm,near,lx,lz,live=true,clock=null,lead=0,visitors=null,count=0,party=false)=>{
       const still=reduced?.matches,active=rhythm?.playing;

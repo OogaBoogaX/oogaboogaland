@@ -95,6 +95,8 @@
   const toggleJetpack=()=>{
     const cave=crew.player;
     if(!cave||!cave.jetpackOwned)return false;
+    // A pack is seated against the shoulder, so take the dance off the body first.
+    noderunner.releasePose();
     if(cave.jet){crew.removeJetpack(cave);hud.toast("Jetpack off");}
     else if(!jetpackAllowed()){hud.toast("No jetpacks indoors");return false;}
     else if(crew.wearJetpack(cave,BL.hubModels.jetpack(),BL.hubModels.jetFlame()))hud.toast("Jetpack on!");

@@ -531,6 +531,20 @@
     math.quat.multiply(ride.q, q, RIDE_TURN);
     node.quaternion = ride.q;
   };
+  // Its perch as the body stands now, `dt` along its trot: the hat, a shoulder, or a resting owner's stomach.
+  const seatRider = (cave, dt) => {
+    const { ride, node } = cave.pet, resting = ride.kind === 2, shoulder = !resting && ride.seat.shoulder;
+    const support = resting || shoulder ? cave.parts.torso : cave.parts.head;
+    BL.scene.updateLocal(cave.root); BL.scene.updateLocal(support);
+    math.mat4.multiply(RIDE_MATRIX, cave.root.local, support.local);
+    if (resting) poseStomachRide(ride, node, RIDE_MATRIX);
+    else if (shoulder) {
+      const top = BL.scene.boundsOf(support.geometry).max;
+      posePetFrame(ride, node, RIDE_MATRIX, top[0]*.91, top[1], 0, 0, 0, 0);
+    } else poseHatRide(ride, node, RIDE_MATRIX, dt);
+  };
+  // A dance poses the body after its pet was seated: a pet up on its Ooga is seated again on the danced body.
+  const reseatPet = (cave) => { if (cave.pet?.ride && cave.pet.mode === 4) seatRider(cave, 0); };
   // Shared by the local crew and live remote rigs; each viewer simulates the pet against its own scene.
   const createPets = (ctx, root, bodyClear = null) => {
     const groundAt = ctx.groundAt || (() => 0), walkable = ctx.walkable || (() => true);
@@ -750,15 +764,7 @@
         return false;
       }
       if (pet.mode !== 3 && pet.mode !== 4) return false;
-      const shoulder = !resting && ride.seat.shoulder;
-      const support = resting || shoulder ? cave.parts.torso : cave.parts.head;
-      BL.scene.updateLocal(r); BL.scene.updateLocal(support);
-      math.mat4.multiply(RIDE_MATRIX, r.local, support.local);
-      if (resting) poseStomachRide(ride, node, RIDE_MATRIX);
-      else if (shoulder) {
-        const top = BL.scene.boundsOf(support.geometry).max;
-        posePetFrame(ride, node, RIDE_MATRIX, top[0]*.91, top[1], 0, 0, 0, 0);
-      } else poseHatRide(ride, node, RIDE_MATRIX, pet.mode === 4 ? dt : 0);
+      seatRider(cave, pet.mode === 4 ? dt : 0);
       // The stomach companion stays visible when the owner looks down in first person.
       node.cameraHidden = !resting && cave.parts.head.cameraHidden;
       if (pet.mode === 3) {
@@ -10585,5 +10591,5 @@
       }
     };
   };
-  BL.crew = { get longLegs() { return longLegs; }, stretches, shellRig, seatPad, strikeOf, create, createPets, rideBoard, hatRide, refreshHatRide, refreshBody, refreshPet, fitPetPack, poseHatRide, poseStomachRide, HAT_RIDE, createMagazineModel, poseMagazine, visualState, VISUAL_SIZE, VISUAL_BODY, GAIT, poseGait, poseRider, poseCloseWalk, poseGroundSit, addJetGauge, showJetFuel, seatJetpack, jetSparks, preparePresentation, poseEquipment, poseReload, reachArm, alignGrip, strikeTime, PLAY_BODY, flightLift, bodyHeightOf, bodyRadiusOf, SLEEP_POSES, jetpackNode, builtInJetpack, jetFlags, weaponFlags, SIGNATURES, SIGNATURE_KEYS, signatureOf, signatureKey, signatureMatch, signatureKeyDown, signatureHelp, signatureFlags, wearTint, flyCompanion, COMPANION_FLIGHT, COMPANION_FOLLOW, QUAD_GAIT, poseQuadruped, LAND_DUST, JET_SPARKS, EAT_RATE, AMMO_MAX, AMMO_PER_BANANA, RELOAD_PERIOD, BURST_ROUNDS, CHUK_FOLD, layHangers, swingHangers, BURST_STEP, MELEE_CHARGE_DELAY, HEALTH_MAX, HEALTH_REGEN_DELAY, HEALTH_REGEN_RATE, JUMP_SPEED, JET_ACCEL, JET_SPEED, JET_RISE, JET_PUFF, JET_FUEL_SECONDS, JET_MOVE_SECONDS, JET_REFILL_SECONDS, JET_LAUNCH_FUEL };
+  BL.crew = { get longLegs() { return longLegs; }, stretches, shellRig, seatPad, strikeOf, create, createPets, rideBoard, hatRide, refreshHatRide, refreshBody, refreshPet, fitPetPack, poseHatRide, poseStomachRide, reseatPet, HAT_RIDE, createMagazineModel, poseMagazine, visualState, VISUAL_SIZE, VISUAL_BODY, GAIT, poseGait, poseRider, poseCloseWalk, poseGroundSit, addJetGauge, showJetFuel, seatJetpack, jetSparks, preparePresentation, poseEquipment, poseReload, reachArm, alignGrip, strikeTime, PLAY_BODY, flightLift, bodyHeightOf, bodyRadiusOf, SLEEP_POSES, jetpackNode, builtInJetpack, jetFlags, weaponFlags, SIGNATURES, SIGNATURE_KEYS, signatureOf, signatureKey, signatureMatch, signatureKeyDown, signatureHelp, signatureFlags, wearTint, flyCompanion, COMPANION_FLIGHT, COMPANION_FOLLOW, QUAD_GAIT, poseQuadruped, LAND_DUST, JET_SPARKS, EAT_RATE, AMMO_MAX, AMMO_PER_BANANA, RELOAD_PERIOD, BURST_ROUNDS, CHUK_FOLD, layHangers, swingHangers, BURST_STEP, MELEE_CHARGE_DELAY, HEALTH_MAX, HEALTH_REGEN_DELAY, HEALTH_REGEN_RATE, JUMP_SPEED, JET_ACCEL, JET_SPEED, JET_RISE, JET_PUFF, JET_FUEL_SECONDS, JET_MOVE_SECONDS, JET_REFILL_SECONDS, JET_LAUNCH_FUEL };
 })();

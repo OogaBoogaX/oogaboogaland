@@ -4745,7 +4745,7 @@ const changedArgs = (args) => {
   return [...args.filter((a) => a !== "changed" && a !== "--list"), ...picked, "unit"];
 };
 const ARGS = process.argv.slice(2).includes("changed") ? changedArgs(process.argv.slice(2)) : process.argv.slice(2);
-for (const a of ARGS) if (!SCENES.includes(a) && !["--browser-only", "unit", "poker-unit", "cloud-hopper-arcade", "cloud-hopper-record", "cloud-hopper-controller", "highscores-unit", "chat-unit", "integration-unit", "ooga-chat-app", "equipment-app", "farmer-unit", "svrn-unit", "svrn-review", "vacancy-unit", "rescue-unit", "wallets-unit", "portal-unit", "water-baseline", "water-review", "water-unit", "stackchain-review", "stackchain-unit", "dsb-menus-unit", "maxis-unit", "exterior-unit", "rulers-unit", "ink-unit", "big-unit", "perf", "full", "poker-protocol"].includes(a)) throw new Error(`Unknown argument "${a}" (unit | perf | full | poker-protocol | --browser-only <scene> | ${SCENES.join(" | ")})`);
+for (const a of ARGS) if (!SCENES.includes(a) && !["--browser-only", "unit", "poker-unit", "cloud-hopper-arcade", "cloud-hopper-record", "cloud-hopper-controller", "highscores-unit", "chat-unit", "integration-unit", "ooga-chat-app", "equipment-app", "farmer-unit", "svrn-unit", "svrn-review", "vacancy-unit", "rescue-unit", "wallets-unit", "portal-unit", "water-baseline", "water-review", "water-unit", "stackchain-review", "stackchain-unit", "dsb-menus-unit", "dance-unit", "maxis-unit", "exterior-unit", "rulers-unit", "ink-unit", "big-unit", "perf", "full", "poker-protocol"].includes(a)) throw new Error(`Unknown argument "${a}" (unit | perf | full | poker-protocol | --browser-only <scene> | ${SCENES.join(" | ")})`);
 const ONLY = process.env.ONLY || ""; // Optional comma-separated substrings within the requested scenes.
 const onlyMatches = value => ONLY.split(",").some(part => value.includes(part));
 const FULL = ARGS.includes("full");
@@ -58581,6 +58581,71 @@ const petFollowChecks = BL => {
 // or flying, trots round it held to the head through turns and flight, keeps there through a landing, wears no
 // jetpack, and hops down to checked ground beside its owner (never into a wall) when the jetpack comes off; remote
 // copies do the same from the room's `jet` alone. Riding reuses its state: the same quaternion and seat every frame.
+// Regression: joining the DSB dance used to move the body and leave its jetpack standing in the air behind it.
+const danceGearChecks = BL => {
+  const noop=()=>{},S=BL.scene,M=BL.math.mat4,inverse=M.create(),at=M.create(),rows=[];
+  const look=BL.characters.get(BILL).look,rides=look.petRidesHat;look.petRidesHat=true;
+  const oldNet=BL.net,records=new Map(),root=S.createNode();
+  BL.net={serverNow:()=>Date.now(),sendSwing:()=>true,remotes:records,subscribeShots:()=>noop,subscribeSwings:()=>noop};
+  const band=BL.dsbPerformance.create({root:S.createNode(),ground:()=>0,floor:0,camera:null});
+  const state=n=>JSON.stringify([n.position,n.rotation,n.scale,n.poseYaw,n.poseLean,n.poseLeanY,n.poseTip,n.poseOffset||null,n.quaternion?[...n.quaternion]:null]);
+  // Each frame: the last pose off, the game's own update, then the dance, as scene-dsb.js runs them.
+  const harbor={off:()=>band.releasePose(),on:(cave,i)=>{band.update(1/60,null,true,0,9,true,(i+1)/30,i<180?1:2);band.dance(cave);}};
+  const measure=(name,cave,gear,holder,step,dance=harbor)=>{
+    let slip=0,moved=0,untouched=true;
+    // The flame burns only in flight; lit here, since a hidden node keeps its last place.
+    const place=(n,out)=>{n.visible=true;S.updateWorld(root);M.invert(inverse,holder.world);M.multiply(at,inverse,n.world);out.set(at);};
+    const seat=gear.map(()=>M.create()),now=M.create(),world=gear.map(()=>new Float64Array(3));
+    for(let i=0;i<360;i++){
+      dance.off();step();
+      const own=gear.map(state);
+      gear.forEach((n,k)=>{place(n,seat[k]);world[k].set([n.world[12],n.world[13],n.world[14]]);});
+      dance.on(cave,i);
+      gear.forEach((n,k)=>{place(n,now);for(let j=0;j<16;j++)slip=Math.max(slip,Math.abs(now[j]-seat[k][j]));
+        moved=Math.max(moved,Math.hypot(n.world[12]-world[k][0],n.world[13]-world[k][1],n.world[14]-world[k][2]));});
+      dance.off();
+      gear.forEach((n,k)=>{if(n.parent===cave.root&&state(n)!==own[k])untouched=false;});
+    }
+    rows.push({name,slip:+slip.toFixed(5),moved:+moved.toFixed(3),untouched,ok:slip<1e-4&&moved>.05&&untouched});
+  };
+  const reworn=[];let feet=null;
+  for(const [name,handle] of [["modelled","YellowBrokeIt"],["jointed legs","mhodl"],["shell","w-s-bitcoin"],["long shell","w-s-bitcoin"],["skateboard",OTTO],["hat pet",BILL],["foot rockets","2140data"]]){
+    const C=BL.crew.create({root,world:{level:0},playerName:handle,input:{add:noop,remove:noop},hud:{setRosterRow:noop},game:{state:{assignments:{},inventory:[]}},viewYaw:0,groundAt:()=>0,walkable:()=>true,
+      fx:{say:noop,zzzAt:noop,burst:noop,puff:noop,spawnParticle:noop,damageNumber:noop}});
+    const A=C.cavemen.get(handle);A.root.visible=true;Object.assign(A.root.position,{x:0,y:A.baseY,z:0});C.control(A);C.parkWeapons(A);
+    const wear=()=>{C.setJetpackOwnership(A,true,BL.hubModels.jetpack(),BL.hubModels.jetFlame());return C.wearJetpack(A,BL.hubModels.jetpack(),BL.hubModels.jetFlame());};
+    let t=0;const step=()=>{t+=1/60;C.update(1/60,t);},P=A.parts,pack=wear();
+    if(name==="long shell")C.signature(A);
+    for(let i=0;i<120;i++)step();
+    const loose=A.root.children.filter(n=>n.visible&&n.geometry&&(n===P.gun||n===P.club||n===P.shield)).length;
+    if(name==="foot rockets"){
+      const before=state(pack);band.update(1/60,null,true,0,9,true,.75,2);band.dance(A);feet=state(pack)===before;band.releasePose();
+    }else{
+      measure(name,A,name==="skateboard"?[pack,P.board]:[pack,...pack.children],BL.crew.shellRig(A)?P.head:P.torso,step);
+      if(name==="hat pet"&&A.pet.mode===4){
+        measure("pet on the hat",A,[A.pet.node],P.head,step);
+        const party=BL.partyDance.create();
+        measure("pet at the Block Party",A,[A.pet.node],P.head,step,{off:()=>party.undance(),on:(cave,i)=>party.dance(cave,1/60,false,3,{beat:i/30,I:1})});
+      }
+      // Taken off mid-dance, the old pack leaves nothing held; put on again as scene-dsb.js does, it has the seat it had.
+            step();const seated=state(pack);band.dance(A);C.removeJetpack(A);band.releasePose();const again=wear();step();
+      reworn.push({name,seated,now:state(again),off:!pack.parent&&!pack.poseOffset&&!pack.poseLean});
+    }
+    if(name==="long shell"&&!A.legForm)rows.push({name,short:true,ok:false});
+    if(loose)rows.push({name:name+" weapons",loose,ok:false});
+    C.dispose();
+  }
+  // Another player's Ooga, its pack put on by the remote pool.
+  const pool=BL.remotePlayers.create({root,crew:{cavemen:new Map(),player:null,refreshStates(){},showShot:noop},visible:()=>true});
+  records.set(82,{id:82,login:"dancer",display:"Dancer",body:"w-s-bitcoin",zone:"dsb-outside",x:0,y:0,z:0,yaw:0,jet:1,weapon:0});
+  const tick=()=>pool.update(1/60);for(let i=0;i<30;i++)tick();
+  const R=pool.body(82);measure("another player",R,[R.jet.node],R.parts.head,tick);
+  pool.dispose();BL.net=oldNet;if(rides===undefined)delete look.petRidesHat;else look.petRidesHat=rides;
+  record("DSB dance: a worn jetpack with its flame and gauge, a stowed skateboard and a hat pet keep their place on the dancing body, its own or another player's, and stopping leaves each seat untouched",
+    rows.length===9&&rows.every(r=>r.ok),JSON.stringify(rows));
+  record("DSB dance: foot rockets stay with the feet, and a pack taken off and put on mid-dance returns to its own seat",feet===true&&reworn.length===6&&reworn.every(r=>r.off&&r.now===r.seated),JSON.stringify({feet,reworn}));
+};
+
 const petRideChecks = BL => {
   const noop=()=>{},S=BL.scene,M=BL.math.mat4,root=S.createNode();let wall=false;
   // Character changes are queued separately; exercise the engine opt-in independently of that bundle.
@@ -68529,6 +68594,7 @@ const unitChecks = async () => {
     console.log("Rendered seven actual room views to "+out+" (visual export, no browser assertions)");return;
   }
   if(ARGS.includes("stackchain-unit")){stackchainChecks(BL);menuShellChecks(BL);return;}
+  if(ARGS.includes("dance-unit")){danceGearChecks(BL);return;}
   if(ARGS.includes("dsb-menus-unit")){stackchainChecks(BL);memeFactoryChecks(BL);menuShellChecks(BL);maxisChecks(BL);rulersChecks(BL);inkChecks(BL);bigBitcoinChecks(BL);return;}
   waterNightlifePackingChecks(BL);
   dsbNightlifeSelectionChecks(BL);
@@ -68580,6 +68646,7 @@ const unitChecks = async () => {
   }
   frameV2Checks(BL);
   petChecks(BL);
+  danceGearChecks(BL);
   rulersChecks(BL);
   if(ARGS.includes("rulers-unit"))return;
   inkChecks(BL);
@@ -70845,8 +70912,18 @@ const dsbRadioTvCorrection = { name:"dsb radio TV correction", why:"regression: 
   const click = id => dsbClick(b, "#" + id, true);
   await b.key("m");await b.key("m");await step();
   await b.evaluate('window.__correction={audio:__ooga.dsb.noderunner.audio,tv:__ooga.dsb.tv};__ooga.dsb.tv.close()');
+  const seat='(()=>{const n=__ooga.dsb.avatar.jet.node;return JSON.stringify([n.position,n.rotation,n.scale,n.poseLean||0,n.poseOffset||null]);})()',seated=await b.evaluate(seat);
   await click("dsb-dance");await step();
   record("DSB dance: a visitor can join at the booth",await b.evaluate('document.getElementById("dsb-dance").textContent==="Stop dancing"'));
+  // Regression: the pack stood still behind the dancer, and one put on mid-dance was seated against a raised arm.
+  // Element 5 is left out: a torso breathes by stretching upward, with or without a dance.
+  const worn=await b.evaluate(`(()=>{const D=__ooga.dsb,A=D.avatar,M=BL.math.mat4,inverse=M.create(),at=M.create(),first=M.create();let slip=0,moved=0,home=null;
+    const old=A.jet.node;BL.scenes.dsb.onKey(new KeyboardEvent("keydown",{key:"j"}));const off=!A.jet&&!old.parent;BL.scenes.dsb.onKey(new KeyboardEvent("keydown",{key:"j"}));
+    const holder=BL.crew.shellRig(A)?A.parts.head:A.parts.torso;
+    for(let i=0;i<120;i++){BL.scenes.dsb.update(1/60,2+i/60);BL.scene.updateWorld(A.root);const n=A.jet.node;M.invert(inverse,holder.world);M.multiply(at,inverse,n.world);
+      if(!i){first.set(at);home=[n.world[12],n.world[13]];}for(let j=0;j<16;j++)if(j!==5)slip=Math.max(slip,Math.abs(at[j]-first[j]));moved=Math.max(moved,Math.hypot(n.world[12]-home[0],n.world[13]-home[1]));}
+    return {off,slip,moved};})()`);
+  record("DSB dance: a jetpack put on mid-dance stays on the moving back",worn.off&&worn.slip<1e-3&&worn.moved>.001,JSON.stringify(worn));
   const sampleParty=()=>b.evaluate(`(()=>{
     const D=__ooga.dsb,N=D.noderunner,net=BL.net,old=net.serverNow,{room,dance}=net.state;
     const peer={id:82,body:"portlandhodl",login:"peer",display:"Peer",bodyKind:"ooga",zone:"dsb-outside",poseZone:"dsb-outside",...N.dropOff,yaw:0,dance:1};
@@ -70875,6 +70952,8 @@ const dsbRadioTvCorrection = { name:"dsb radio TV correction", why:"regression: 
     sync.first.arm===sync.first.own&&sync.next.arm===sync.next.own&&sync.next.arm!==sync.first.arm&&sync.next.lamp!==sync.first.lamp&&
     sync.first.arm===sync.repeat.arm&&sync.first.lamp===sync.repeat.lamp,JSON.stringify(sync));
   await click("dsb-dance");await step();
+  const unseated=await b.evaluate(seat);
+  record("DSB dance: stopping puts the jetpack back in the seat it had",unseated===seated,unseated+" from "+seated);
   record("DSB dance: stopping restores the invitation and a queued track alone never starts a circle",await b.evaluate('document.getElementById("dsb-dance").textContent==="Join the Dance"&&!__ooga.dsb.tv.requested'));
   await click("dsb-dance");await step();
   await click("dsb-context");await step();
