@@ -5250,7 +5250,7 @@ const doorReadyChecks = async () => {
 const deferredLoadingChecks = async () => {
   const source = await readFile(join(root, "src/js/deferred.js"), "utf8"), rows = [];
   // `gone` names the files a deploy has removed: their HEAD probe answers 404, any other 200.
-  const fixture = (gone = [], stalled = false, id = "drop") => {
+  const fixture = (gone = [], stalled = false, id = "drop", kits = true) => {
     const nodes = [], timers = new Map(), probes = []; let serial = 0;
     const document = { hidden: false, head: { appendChild(node) { nodes.push(node); return node; } },
       createElement: tag => ({ tag, remove() { const i = nodes.indexOf(this); if (i >= 0) nodes.splice(i, 1); } }) };
@@ -5260,6 +5260,9 @@ const deferredLoadingChecks = async () => {
       setTimeout: fn => { timers.set(++serial, fn); return serial; }, clearTimeout: id => timers.delete(id) };
     // The poker group stands on the glacier's (deferred.js `SCENE_BASE`), here already arrived, as after the Keep's.
     if (id === "poker") Object.assign(context.window.BL, { deferredScripts: { ...context.window.BL.deferredScripts, glacier: "/glacier.js" }, pokerReef: {} });
+    // The models the island's games share are the base under their groups, here already arrived too unless `kits` says not.
+    if (kits) context.window.BL.mineModels = {};
+    else context.window.BL.deferredScripts["game-kits"] = "/kits.js";
     runInNewContext(source, context);
     const BL = context.window.BL, shell = BL.deferred.scene(id);
     if (id === "hangar") BL.deferred.scene("factory");
@@ -5308,6 +5311,16 @@ const deferredLoadingChecks = async () => {
     const deliberate = f.scripts().length === 1;
     f.base(); await pending;
     rows.push({ path: "Save-Data suppresses speculation but permits deliberate play", ok: quiet && deliberate && f.BL.deferred.present("drop") });
+  }
+  {
+    const f = fixture([], false, "drop", false), pending = f.BL.deferred.load("drop-scene"), ran = () => f.scripts().map(n => n.src).join();
+    const kitsFirst = ran() === "/kits.js" && f.links().map(n => n.href).sort().join() === "/drop.js,/scene.js";
+    f.BL.mineModels = {}; f.scripts()[0].onload(); await new Promise(setImmediate);
+    const thenDrop = ran() === "/kits.js,/drop.js";
+    f.base(); await new Promise(setImmediate);
+    const thenScene = ran() === "/kits.js,/drop.js,/scene.js";
+    f.BL.deferred.scene("drop", { enter() {} }); f.scripts()[2].onload(); await pending;
+    rows.push({ path: "the shared models, a game's helpers and its scene download together and run in that order", ok: kitsFirst && thenDrop && thenScene && !f.links().length && !f.timers.size });
   }
   // A failed prerequisite never starts its scene; repeated retries must not grow the DOM. Only an error moves the
   // address on: a timed-out copy may still arrive, and the retry must not fetch a second one under a new address.
