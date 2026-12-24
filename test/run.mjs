@@ -24609,17 +24609,18 @@ const hubBedroom = { name: "hq bedroom", why: "rule: HQ room 4 keeps one LifeHas
     __ooga.advance(0.7, 1 / 60);
     const back = { flap: den.flapText, portrait: den.portraitAmount };
     M.height = height;
-    // Asleep in the bed: where the club, the rifle and the jetpack stand between the mattress's head and the nearest face
-    // of the headboard behind them, all toward the window in the room's frame. The deepest clubs' feet may slip a few
-    // centimetres past the end of the mattress.
-    const along = (node, only) => {
+    // Asleep in the bed, in the room's frame: where the sleeper ends and the headboard's face begins, toward the window,
+    // and where the club, the rifle and the jetpack stand below the headboard's top, past the bed's open side and off
+    // the window's wall. A club's blade may lean over the headboard.
+    const along = (node, only, axis = 2) => {
       const v = new Float32Array(3), r = [Infinity, -Infinity], walk = (n) => {
         if (!n.visible) return;
         const g = n.geometry;
         if (g) for (let i = 0; i < g.verts.length; i += 3) {
           BL.math.mat4.transformPoint(v, n.world, g.verts[i], g.verts[i + 1], g.verts[i + 2]);
           const dx = v[0] - room.x, dz = v[2] - room.z, z = s * dx + c * dz;
-          if (!only || only(c * dx - s * dz, v[1] - floor, z)) { r[0] = Math.min(r[0], z); r[1] = Math.max(r[1], z); }
+          const x = c * dx - s * dz, at = axis ? z : x;
+          if (!only || only(x, v[1] - floor, z)) { r[0] = Math.min(r[0], at); r[1] = Math.max(r[1], at); }
         }
         n.children.forEach(walk);
       };
@@ -24634,11 +24635,12 @@ const hubBedroom = { name: "hq bedroom", why: "rule: HQ room 4 keeps one LifeHas
     __ooga.advance(4, 1 / 30);
     crew.setJetpackOwnership(who, true, BL.hubModels.jetpack(), BL.hubModels.jetFlame());
     BL.scene.updateWorld(BL.scenes.hub.root);
-    const board = along(den.group, (x, y, z) => Math.abs(x - bx) < 0.7 && y > 0.3 && y < 1.05 && z > top + 0.02)[0];
-    const gear = [who.parts.club, who.parts.gun, who.jet.node].map((n) => n.parent === who.sleepWeapons && who.sleepWeapons.visible && along(n).map((z) => +z.toFixed(3)));
+    const board = along(den.group, (x, y, z) => Math.abs(x - bx) < 0.7 && y > 0.45 && y < 1.3 && z > top + 0.02)[0], low = (x, y) => y < 1.4;
+    const side = along(den.group, (x, y, z) => y > 0.5 && y < 1.4 && x > bx - 1.1 && x < bx && z > top + 0.1, 0)[0], wall = room.depth / 2 - 0.19;
+    const gear = [who.parts.club, who.parts.gun, who.jet.node].map((n) => n.parent === who.sleepWeapons && who.sleepWeapons.visible && [along(n, low, 0)[1], ...along(n)].map((v) => +v.toFixed(3)));
     return { index: room.index, basement: room.basement, sign: meta.lines[0], code: meta.hash.slice(0, 8).toUpperCase(), beds: beds.length, bunk: !!beds[0].bunk, standAt: beds[0].standAt || null,
       boxes: before.join() === [...beds[0].collisionBoxes].join(), solids: solids === H.solids.props.stats.nodes, hidden, shown, picks,
-      tip, news, notice: notice > 0, after, wardrobeHit, portraitHit, opened, againHit, closed, away, again, back, sleep: { asleep: who.state === "sleeping", top: +top.toFixed(3), board: +board.toFixed(3), gear } };
+      tip, news, notice: notice > 0, after, wardrobeHit, portraitHit, opened, againHit, closed, away, again, back, sleep: { asleep: who.state === "sleeping", head: +along(who.root)[1].toFixed(3), top: +top.toFixed(3), board: +board.toFixed(3), side: +side.toFixed(3), wall, gear } };
   })()`);
   record("hq bedroom: HQ room 4 is door 45431C0C, shows MrHodlX and keeps one mattress with no bunk",
     r.index === 4 && !r.basement && r.code === "45431C0C" && r.sign === "MrHodlX" && r.beds === 1 && !r.bunk && r.standAt === null,
@@ -24654,8 +24656,8 @@ const hubBedroom = { name: "hq bedroom", why: "rule: HQ room 4 keeps one LifeHas
   record("hq bedroom: out of view the board and the portrait hold, and back in view the board shows the current tip",
     !r.away.shown && r.away.flap === "930001" && r.away.portrait && r.again < 5 && r.back.flap === "930002" && r.back.portrait < 0.05,
     JSON.stringify({ away: r.away, again: r.again, back: r.back }));
-  record("hq bedroom: a sleeper's club, rifle and jetpack stand in view behind the mattress and in front of the headboard they lean on",
-    r.sleep.asleep && r.sleep.gear.every((g) => g && g[0] > r.sleep.top - 0.05 && g[1] < r.sleep.board), JSON.stringify(r.sleep));
+  record("hq bedroom: a sleeper lies clear of the headboard, and their club, rifle and jetpack stand in view beside the bed, off the wall they lean on",
+    r.sleep.asleep && r.sleep.head < r.sleep.board && r.sleep.gear.every((g) => g && g[0] < r.sleep.side && g[1] > r.sleep.top - 0.05 && g[2] < r.sleep.wall), JSON.stringify(r.sleep));
   // Regression: the three fitted rooms have no standard claim rows. A
   // neighbour opening a door changes the sound path, never our permission.
   const gates = await b.evaluate(`(() => {

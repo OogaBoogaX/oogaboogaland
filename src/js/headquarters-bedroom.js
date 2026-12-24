@@ -1,7 +1,8 @@
 // HQ room 4 (LifeHash 45431C0C), dressed as MrHodlX's bedroom in the room's own frame: origin on the floor
 // at the room's centre, +z toward the window and +x toward the bed's wall. The scene turns it by PI - room.angle.
 // `fit(room)` comes first. The HQ's own mattress stays the bed, its place, size and sleep route untouched, under MrHodlX's own
-// bedding: a lit headboard, white and green pillows, a palm-leaf cover and a charcoal blanket.
+// bedding: a built-in channel headboard, low upholstered rails, white and green pillows, a palm-leaf cover and a charcoal throw.
+// A woven rink rug, a mountain window, a hockey print and a trophy shelf dress the room. All light spill is painted.
 // The wardrobe slides along the right wall and the portrait swings out from the bed's wall. The split-flap board
 // reads the page's block height. Only the scene moves these things or repaints the board, and only in view.
 // The widescreen shows MrHodlX's own Ooga profile and the dog, painted once as an emissive picture, not a live page or a light.
@@ -15,9 +16,9 @@
   // The panels stand this far in from the room's edges. The rock is carved in 0.25 m cells, so a room turned off the
   // grid keeps steps up to half a cell's diagonal inside its edges. The steel posts cover the additional corner bevels.
   const INSET = 0.19;
-  // The headboard's padded face stands this far in from the room's edge, just proud of the back panel: a sleeper's club,
-  // rifle and jetpack lean on it (scene-hub.js `DEN_ROOMS`), so the floor from it to the mattress is left to them.
-  const HEADBOARD = 0.215;
+  // The crowns of the eight pads are at z = 4.11. The carcass fills the space behind them to the wall.
+  // The sleeper's hood ends at 4.08; the club, rifle and jetpack stand beside the bed, not behind it.
+  const HEADBOARD = 0.39;
   const BLACK = "#111115", STEEL = "#24282d", EDGE = "#444b50", STONE = "#363b40";
   const WALNUT = "#593b2d", WALNUT_DK = "#38261f", WALNUT_LT = "#805640";
   const ORANGE = "#f7931a", AMBER = "#b8560c", LEATHER = "#17191d", CLOTH = "#30353b";
@@ -44,9 +45,78 @@
     return geo;
   };
 
+  // Soft elliptical pools and contact shadows, baked into the pictures once.
+  const pool = (ctx, x, y, rx, ry, color) => {
+    ctx.save();
+    ctx.translate(x, y); ctx.scale(rx, ry);
+    const g = ctx.createRadialGradient(0, 0, 0, 0, 0, 1);
+    g.addColorStop(0, color); g.addColorStop(1, color.slice(0, 7) + "00");
+    ctx.fillStyle = g; ctx.fillRect(-1, -1, 2, 2);
+    ctx.restore();
+  };
+  const band = (ctx, x, y, w, h, colors) => {
+    const g = ctx.createLinearGradient(0, y, 0, y + h);
+    colors.forEach((c, i) => g.addColorStop(i / (colors.length - 1), c));
+    ctx.fillStyle = g; ctx.fillRect(x, y, w, h);
+  };
+  const patch = (ctx, color, points) => {
+    ctx.fillStyle = color; ctx.beginPath();
+    points.forEach(([x, y], i) => i ? ctx.lineTo(x, y) : ctx.moveTo(x, y));
+    ctx.closePath(); ctx.fill();
+  };
+  const stroke = (ctx, color, width, points) => {
+    ctx.strokeStyle = color; ctx.lineWidth = width; ctx.beginPath();
+    points.forEach(([x, y], i) => i ? ctx.lineTo(x, y) : ctx.moveTo(x, y));
+    ctx.stroke();
+  };
+  const circle = (ctx, x, y, r, color) => {
+    ctx.fillStyle = color; ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.fill();
+  };
+
+  // The lake seen from the window. Four distances of hills and trees give the small panes some depth.
+  const lake = (ctx, x, y, w, h) => {
+    ctx.save(); ctx.translate(x, y); ctx.scale(w / 600, h / 530);
+    ctx.beginPath(); ctx.rect(0, 0, 600, 530); ctx.clip();
+    band(ctx, 0, 0, 600, 330, ["#405d7c", "#829eb2", "#e5b493", "#ffd598"]);
+    pool(ctx, 415, 231, 200, 150, "#ffe1a990");
+    circle(ctx, 415, 228, 38, "#fff0be");
+    for (let i = 0; i < 13; i++) {
+      const u = i * 173 % 670 - 65, v = 57 + i * 41 % 151;
+      patch(ctx, "#f6d5b62d", [[u, v], [u + 75, v - 5], [u + 142, v + 1], [u + 43, v + 4]]);
+    }
+    patch(ctx, "#8892a1", [[0, 261], [82, 165], [127, 193], [207, 107], [295, 209], [330, 182], [392, 267], [503, 190], [600, 229], [600, 340], [0, 340]]);
+    patch(ctx, "#e7e1d3", [[128, 192], [207, 107], [271, 181], [229, 157], [231, 171], [202, 145], [175, 180], [181, 158]]);
+    patch(ctx, "#bac7cd", [[207, 107], [203, 145], [173, 187], [181, 158], [128, 192]]);
+    patch(ctx, "#566e83", [[0, 185], [88, 224], [154, 207], [251, 276], [301, 261], [385, 305], [497, 251], [549, 225], [600, 216], [600, 340], [0, 340]]);
+    const pine = (u, v, s, c) => {
+      patch(ctx, c, [[u, v - s], [u - s * 0.16, v - s * 0.57], [u - s * 0.08, v - s * 0.59], [u - s * 0.23, v - s * 0.25], [u - s * 0.13, v - s * 0.28], [u - s * 0.29, v], [u + s * 0.29, v], [u + s * 0.13, v - s * 0.28], [u + s * 0.23, v - s * 0.25], [u + s * 0.08, v - s * 0.59], [u + s * 0.16, v - s * 0.57]]);
+    };
+    for (let i = 0; i < 95; i++) {
+      const u = i * 6.5, v = 316 - 29 * Math.cos(u / 117);
+      pine(u, v, 15 + i * 31 % 29, "#344f60");
+    }
+    patch(ctx, "#344f60", [[0, 273], [75, 291], [180, 303], [300, 333], [430, 307], [600, 287], [600, 359], [0, 359]]);
+    band(ctx, 0, 329, 600, 201, ["#b9bbba", "#7196a6", "#3b6177"]);
+    for (let i = 0; i < 85; i++) {
+      const u = i * 139 % 609, v = 333 + i * 37 % 194;
+      ctx.fillStyle = i % 3 ? "#e2ebed36" : "#314e6138";
+      ctx.fillRect(u, v, 12 + i * 19 % 69, 1 + i % 3);
+    }
+    for (let i = 0; i < 29; i++) {
+      ctx.fillStyle = "#ffdb9e91";
+      ctx.fillRect(391 + Math.sin(i * 7) * (12 + i), 334 + i * 5, 24 + i * 17 % 40, 2);
+    }
+    patch(ctx, "#223e4a", [[0, 350], [107, 381], [179, 403], [248, 415], [0, 439]]);
+    for (let i = 0; i < 18; i++) pine(i * 11, 376 + i * 2, 119 - i * 5 + i * 37 % 28, "#233f49");
+    for (let i = 0; i < 7; i++) pine(555 + i * 12, 542, 140 + i * 53 % 149, "#172e38");
+    patch(ctx, "#e9f3ff17", [[63, 0], [166, 0], [0, 268], [0, 121]]);
+    patch(ctx, "#e9f3ff12", [[188, 0], [211, 0], [0, 344], [0, 307]]);
+    ctx.restore();
+  };
+
   // Charcoal courses above smoked walnut, with black steel caps and a narrow orange inlay.
-  const wallPaint = (w, h, windowed) => {
-    const px = 72, canvas = canvasOf(Math.round(w * px), Math.round(h * px)), ctx = canvas.getContext("2d");
+  const wallPaint = (w, h, windowed, accent = "") => {
+    const px = windowed ? 136 : 88, canvas = canvasOf(Math.round(w * px), Math.round(h * px)), ctx = canvas.getContext("2d");
     const W = canvas.width, H = canvas.height, col = (x) => (x / w + 0.5) * W, row = (y) => (1 - y / h) * H;
     const stones = ["#373d42", "#3c4146", "#353b40", "#40454a", "#393f44"];
     ctx.fillStyle = "#22272b";
@@ -86,6 +156,26 @@
     ctx.fillStyle = STEEL;
     ctx.fillRect(0, row(0.12), W, H - row(0.12));
 
+    // Local x runs toward the window on the bed wall, toward the door on the desk wall,
+    // and opposite room x on the back wall.
+    band(ctx, 0, 0, W, 0.45 * px, ["#ffb76426", "#ffb76400"]);
+    band(ctx, 0, H - 0.27 * px, W, 0.27 * px, ["#08090d00", "#08090d70"]);
+    if (accent === "bed") {
+      pool(ctx, col(3.98), row(1.17), 1.25 * px, 1.65 * px, "#ed995756");
+      pool(ctx, col(-0.48), row(2.36), 1.56 * px, 1.35 * px, "#ce8a483c");
+      pool(ctx, col(-0.48), row(1.7), 1.43 * px, 0.87 * px, "#09090e88");
+    } else if (accent === "desk") {
+      pool(ctx, col(-FIT.depth * 0.1), row(1.28), 1.7 * px, 0.91 * px, "#83d3c345");
+      pool(ctx, col(-FIT.depth * 0.1), row(1.54), 1.54 * px, 0.7 * px, "#ffac583b");
+      pool(ctx, col(-FIT.depth * 0.1), row(3.42), 1.75 * px, 0.58 * px, "#de8c402e");
+    } else if (accent === "back") {
+      const x = col(-bedBox().x);
+      pool(ctx, x, row(1.28), 1.65 * px, 1.42 * px, "#ffac5c68");
+      pool(ctx, x, row(1.44), 1.1 * px, 0.46 * px, "#ffce8663");
+      pool(ctx, col(2.16), row(1.87), 1.2 * px, 1.12 * px, "#ffc57850");
+      pool(ctx, col(2.16), row(1.43), 1.12 * px, 0.32 * px, "#08090d90");
+    }
+
     if (windowed) {
       const x0 = col(-0.85), x1 = col(0.85), y0 = row(2.55), y1 = row(1.05);
       const ww = x1 - x0, hh = y1 - y0;
@@ -95,15 +185,16 @@
       ctx.fillRect(x0 - 5, y0 - 5, ww + 10, hh + 10);
       ctx.fillStyle = "#29383e";
       ctx.fillRect(x0 - 3, y0 - 3, ww + 6, hh + 6);
-      ctx.fillStyle = "#afcbd0";
-      ctx.fillRect(x0, y0, ww, hh);
-      ctx.fillStyle = "#90b2bc";
-      ctx.fillRect(x0, y0 + hh * 0.53, ww, hh * 0.47);
-      ctx.fillStyle = "#c8dcdd";
-      ctx.fillRect(x0, y0, ww, hh * 0.18);
-      ctx.fillStyle = "#34454a";
-      ctx.fillRect(x0 + ww / 2 - 2, y0, 4, hh);
-      ctx.fillRect(x0, y0 + hh * 0.53 - 2, ww, 4);
+      lake(ctx, x0, y0, ww, hh);
+      band(ctx, x0, y0, ww, hh * 0.12, ["#101a2699", "#101a2600"]);
+      const bar = 0.041 * px;
+      ctx.fillStyle = "#18252c";
+      ctx.fillRect(x0 + ww / 2 - bar / 2, y0, bar, hh);
+      ctx.fillRect(x0, y0 + hh * 0.53 - bar / 2, ww, bar);
+      ctx.fillStyle = "#728084";
+      ctx.fillRect(x0 + ww / 2 - bar / 2, y0, 1.5, hh);
+      ctx.fillRect(x0, y0 + hh * 0.53 - bar / 2, ww, 1.5);
+      ctx.strokeStyle = "#151c23"; ctx.lineWidth = 4; ctx.strokeRect(x0, y0, ww, hh);
       ctx.fillStyle = BLACK;
       ctx.fillRect(x0 - 10, y1 + 5, ww + 20, 5);
       ctx.fillStyle = ORANGE;
@@ -112,8 +203,76 @@
     return canvas;
   };
 
+  // A bound, woven rug. Its rink markings are muted yarn, not bright arena paint.
+  // Painting it into the floor keeps the whole walking surface at one height.
+  const rinkRug = (ctx, x, y, w, h) => {
+    ctx.save(); ctx.translate(x, y); ctx.scale(w / 336, h / 480);
+    const round = (u, v, a, b, r) => {
+      ctx.beginPath(); ctx.moveTo(u + r, v);
+      ctx.arcTo(u + a, v, u + a, v + b, r); ctx.arcTo(u + a, v + b, u, v + b, r);
+      ctx.arcTo(u, v + b, u, v, r); ctx.arcTo(u, v, u + a, v, r); ctx.closePath();
+    };
+    ctx.shadowColor = "#07090cbb"; ctx.shadowBlur = 8; ctx.shadowOffsetY = 3;
+    round(0, 0, 336, 480, 14); ctx.fillStyle = "#191f24"; ctx.fill();
+    ctx.shadowBlur = 0; ctx.shadowOffsetY = 0;
+    round(3, 3, 330, 474, 12); ctx.clip();
+    band(ctx, 0, 0, 336, 480, ["#536163", "#455458", "#4d595b"]);
+    for (let i = -30; i < 40; i++) {
+      for (let j = -1; j < 12; j++) {
+        const u = j * 32, v = i * 14;
+        patch(ctx, (i + j) % 2 ? "#b8b9a10c" : "#182b3112", [[u, v], [u + 16, v + 8], [u + 32, v], [u + 32, v + 7], [u + 16, v + 15], [u, v + 7]]);
+      }
+    }
+    const border = (n, r, width, color) => {
+      round(n, n, 336 - n * 2, 480 - n * 2, r);
+      ctx.strokeStyle = color; ctx.lineWidth = width; ctx.stroke();
+    };
+    border(9, 11, 13, "#253238"); border(6, 10, 1.6, "#c48347");
+    border(15, 10, 2, "#a2a18b"); border(21, 13, 1, "#27373b");
+    border(33, 62, 3, "#899589");
+    const ring = (u, v, r, color, width) => {
+      ctx.beginPath(); ctx.arc(u, v, r, 0, Math.PI * 2);
+      ctx.strokeStyle = color; ctx.lineWidth = width; ctx.stroke();
+    };
+    for (const v of [160, 320]) stroke(ctx, "#2b424c", 5, [[34, v], [302, v]]);
+    stroke(ctx, "#a96b46", 3, [[34, 240], [302, 240]]);
+    for (const v of [105, 375]) {
+      for (const u of [99, 237]) {
+        ring(u, v, 28, "#a87554", 2); circle(ctx, u, v, 4, "#b67a4e");
+        for (const s of [-1, 1]) {
+          stroke(ctx, "#a87554", 1.5, [[u + s * 9, v - 4], [u + s * 9, v + 4]]);
+          stroke(ctx, "#a87554", 1.5, [[u + s * 27, v - 5], [u + s * 32, v - 5]]);
+        }
+      }
+    }
+    for (const v of [60, 420]) {
+      const s = v < 240 ? 1 : -1;
+      ctx.beginPath(); ctx.arc(168, v, 19, s > 0 ? 0 : Math.PI, s > 0 ? Math.PI : Math.PI * 2);
+      ctx.fillStyle = "#607b80"; ctx.fill(); ctx.strokeStyle = "#b47a51"; ctx.lineWidth = 2; ctx.stroke();
+      stroke(ctx, "#a87554", 1.5, [[47, v], [289, v]]);
+    }
+    circle(ctx, 168, 240, 54, "#314247"); ring(168, 240, 54, "#b38a5a", 3);
+    ring(168, 240, 48, "#687873", 1.5);
+    // Crossed taped sticks and a puck at centre ice.
+    ctx.lineCap = "round";
+    for (const s of [-1, 1]) {
+      stroke(ctx, "#c3b99c", 5.5, [[168 + s * 21, 210], [168 - s * 15, 258]]);
+      stroke(ctx, "#d78a48", 7, [[168 - s * 15, 258], [168 - s * 28, 258]]);
+      stroke(ctx, "#d78a48", 6, [[168 + s * 21, 210], [168 + s * 16, 216]]);
+    }
+    stroke(ctx, "#18272c", 7, [[162, 268], [174, 268]]);
+    stroke(ctx, "#84918b", 1.5, [[162, 266], [174, 266]]);
+    for (let i = 0; i < 480; i += 2) {
+      ctx.fillStyle = i % 4 ? "#12191b13" : "#f6e8c30d"; ctx.fillRect(0, i, 336, 0.8);
+    }
+    for (let i = 0; i < 336; i += 3) {
+      ctx.fillStyle = "#e2d4b40a"; ctx.fillRect(i, 0, 0.6, 480);
+    }
+    ctx.restore();
+  };
+
   const floorPaint = (w, d) => {
-    const px = 64, canvas = canvasOf(Math.round(w * px), Math.round(d * px)), ctx = canvas.getContext("2d");
+    const px = 104, canvas = canvasOf(Math.round(w * px), Math.round(d * px)), ctx = canvas.getContext("2d");
     const W = canvas.width, H = canvas.height, nx = Math.max(1, Math.round(w / 0.73)), nz = Math.max(1, Math.round(d / 0.73));
     const dx = W / nx, dz = H / nz, tiles = ["#30353a", "#363a3e", "#34393e", "#393d41"];
     ctx.fillStyle = "#21252a";
@@ -131,24 +290,54 @@
       ctx.fillStyle = AMBER;
       ctx.fillRect(x - 0.75, 0, 1.5, H);
     }
+    const fx = x => W / 2 + x * px, fz = z => H / 2 + z * px;
+    const bed = bedBox();
+    pool(ctx, fx(bed.x), fz(bed.z), 1.36 * px, 2.02 * px, "#080a10d0");
+    pool(ctx, fx(bed.x), fz(1.02), 1.05 * px, 0.57 * px, "#080a10b0");
+    pool(ctx, fx(2.65), fz(-2.69), 1.09 * px, 1.32 * px, "#080a10bb");
+    pool(ctx, fx(-3.22), fz(0.9), 1.4 * px, 2.45 * px, "#080a10a0");
+    pool(ctx, fx(-2.82), fz(0.9), 1.04 * px, 1.48 * px, "#74bcb638");
+    pool(ctx, fx(1.68), fz(3.91), 1.36 * px, 1.33 * px, "#f3a4515e");
+    pool(ctx, fx(0), fz(3.69), 1.83 * px, 1.72 * px, "#bad6e237");
+    rinkRug(ctx, fx(-2.16), fz(-2.45), 3.36 * px, 4.8 * px);
     return canvas;
   };
 
+  // A continuous walnut raft between two recessed, warm linear strips.
   const ceilingPaint = (w, d) => {
-    const px = 48, canvas = canvasOf(Math.round(w * px), Math.round(d * px)), ctx = canvas.getContext("2d");
-    const W = canvas.width, H = canvas.height, nx = 5, nz = Math.max(3, Math.round(d / 1.1));
-    ctx.fillStyle = "#25282b";
-    ctx.fillRect(0, 0, W, H);
-    for (let j = 0; j < nz; j++) for (let i = 0; i < nx; i++) {
-      const x = i * W / nx, y = j * H / nz, sw = W / nx, sh = H / nz;
-      ctx.fillStyle = (i + j) % 2 ? "#494c4e" : "#44484b";
-      ctx.fillRect(x + 2, y + 2, sw - 4, sh - 4);
-      if (i === 1 || i === 3) {
-        ctx.fillStyle = "#282b2d";
-        ctx.fillRect(x + sw / 2 - 5, y + 4, 10, sh - 8);
-        ctx.fillStyle = "#e2d4bc";
-        ctx.fillRect(x + sw / 2 - 2, y + 6, 4, sh - 12);
+    const px = 84, canvas = canvasOf(Math.round(w * px), Math.round(d * px)), ctx = canvas.getContext("2d");
+    const W = canvas.width, H = canvas.height, middle = W / 2, span = 1.42 * px;
+    ctx.fillStyle = "#20252a"; ctx.fillRect(0, 0, W, H);
+    for (let j = 0; j < 8; j++) for (let i = 0; i < 6; i++) {
+      const x = i * W / 6, y = j * H / 8;
+      ctx.fillStyle = (i + j) % 2 ? "#42474a" : "#3e4347";
+      ctx.fillRect(x + 1.6, y + 1.6, W / 6 - 3.2, H / 8 - 3.2);
+    }
+    ctx.fillStyle = "#171b1e"; ctx.fillRect(middle - span, 0, 2 * span, H);
+    const pitch = (2 * span - 24) / 19;
+    for (let i = 0; i < 19; i++) {
+      const x = middle - span + 12 + i * pitch;
+      ctx.fillStyle = ["#614638", "#523b31", "#644938", "#594032"][i % 4];
+      ctx.fillRect(x, 0, pitch - 2.4, H);
+      ctx.fillStyle = "#8a6244"; ctx.fillRect(x, 0, 1.2, H);
+      ctx.fillStyle = "#352722"; ctx.fillRect(x + pitch - 3.5, 0, 1.1, H);
+      ctx.fillRect(x, (i % 3 + 1) * H / 4, pitch - 2.4, 1.5);
+    }
+    for (const s of [-1, 1]) {
+      const x = middle + s * (span + 7);
+      const glow = ctx.createLinearGradient(x - 34, 0, x + 34, 0);
+      glow.addColorStop(0, "#ffb56800"); glow.addColorStop(0.5, "#ffb56860"); glow.addColorStop(1, "#ffb56800");
+      ctx.fillStyle = glow; ctx.fillRect(x - 34, 0, 68, H);
+      ctx.fillStyle = "#15191b"; ctx.fillRect(x - 7, 0, 14, H);
+      ctx.fillStyle = "#ac7549"; ctx.fillRect(x - 4.5, 0, 9, H);
+      for (let i = 0; i < 4; i++) {
+        const y = i * H / 4;
+        ctx.fillStyle = "#ffe0a6"; ctx.fillRect(x - 3.5, y + 3, 7, H / 4 - 6);
+        ctx.fillStyle = "#fff0d0"; ctx.fillRect(x - 1.5, y + 3, 3, H / 4 - 6);
       }
+      const edge = s < 0 ? 11 : W - 11;
+      ctx.fillStyle = "#191e22"; ctx.fillRect(edge - 5, 0, 10, H);
+      ctx.fillStyle = "#c27d3d"; ctx.fillRect(edge - 1, 0, 2, H);
     }
     return canvas;
   };
@@ -607,6 +796,65 @@
     };
   };
 
+  // A screen print of the last puck on an outdoor rink. The goal is deliberately empty.
+  const rinkPrint = () => {
+    const canvas = canvasOf(900, 600), ctx = canvas.getContext("2d");
+    band(ctx, 0, 0, 900, 350, ["#122b3b", "#224c60", "#698f9b", "#e2a877"]);
+    pool(ctx, 608, 207, 290, 177, "#eaa46971");
+    circle(ctx, 618, 192, 70, "#ffda95");
+    for (let i = 0; i < 66; i++) {
+      const x = i * 277 % 900, y = 16 + i * 79 % 149;
+      circle(ctx, x, y, 0.8 + i % 3 * 0.4, "#d4e5dc91");
+    }
+    patch(ctx, "#5f7e8c", [[0, 242], [99, 161], [156, 199], [251, 114], [331, 188], [389, 151], [520, 254], [566, 226], [651, 265], [753, 178], [900, 255], [900, 340], [0, 340]]);
+    patch(ctx, "#bdcfc9", [[156, 199], [251, 114], [330, 187], [264, 151], [274, 173], [241, 149], [213, 180], [223, 154]]);
+    patch(ctx, "#b1c1bc", [[341, 192], [389, 151], [445, 199], [398, 178], [383, 184], [386, 172]]);
+    patch(ctx, "#375969", [[0, 181], [152, 245], [232, 223], [341, 280], [451, 237], [568, 286], [695, 255], [781, 205], [900, 241], [900, 340], [0, 340]]);
+    for (let i = 0; i < 120; i++) {
+      const x = i * 7.7, y = 302 + 8 * Math.sin(i * 0.14), a = 18 + i * 43 % 48 + Math.abs(x - 450) * 0.09;
+      patch(ctx, i % 3 ? "#213e4a" : "#284956", [[x, y - a], [x - a * 0.16, y - a * 0.46], [x - a * 0.08, y - a * 0.5], [x - a * 0.29, y], [x + a * 0.29, y], [x + a * 0.08, y - a * 0.5], [x + a * 0.16, y - a * 0.46]]);
+    }
+    band(ctx, 0, 300, 900, 300, ["#aec3bd", "#7d9eaa", "#456d80"]);
+    patch(ctx, "#f0ce983e", [[573, 300], [664, 300], [798, 600], [440, 600]]);
+    for (let i = 0; i < 96; i++) {
+      const x = i * 239 % 950 - 50, y = 306 + i * 97 % 295;
+      stroke(ctx, i % 3 ? "#e8efe62d" : "#2d586735", 1 + i % 2, [[x, y], [x + 30 + i * 31 % 105, y - 3 - i % 13]]);
+    }
+    stroke(ctx, "#b9cdc9", 9, [[0, 315], [234, 293], [706, 293], [900, 314]]);
+    stroke(ctx, "#243f4b", 4, [[0, 309], [234, 287], [706, 287], [900, 308]]);
+    for (const x of [96, 812]) {
+      stroke(ctx, "#182f39", 7, [[x, 295], [x, 127]]);
+      stroke(ctx, "#182f39", 9, [[x - 24, 127], [x + 24, 127]]);
+      pool(ctx, x, 125, 97, 90, "#ffe2a75f");
+      for (let j = -1; j <= 1; j++) circle(ctx, x + j * 17, 125, 6, "#fff1c5");
+    }
+    ctx.save(); ctx.translate(462, 368); ctx.scale(1, 0.28);
+    ctx.strokeStyle = "#ad6347"; ctx.lineWidth = 8; ctx.beginPath(); ctx.arc(0, 0, 177, 0, Math.PI); ctx.stroke();
+    ctx.restore();
+    patch(ctx, "#19384658", [[317, 362], [566, 362], [688, 433], [443, 419]]);
+    patch(ctx, "#263d483c", [[339, 278], [557, 278], [606, 355], [309, 355]]);
+    for (let i = 0; i <= 16; i++) {
+      const u = i / 16;
+      stroke(ctx, "#d2d8c7ad", 2.2, [[339 + u * 218, 278], [309 + u * 297, 355]]);
+    }
+    for (let i = 0; i <= 7; i++) {
+      const u = i / 7;
+      stroke(ctx, "#e0e3d1a6", 2, [[339 - u * 30, 278 + u * 77], [557 + u * 49, 278 + u * 77]]);
+    }
+    ctx.lineJoin = "round"; ctx.lineCap = "round";
+    stroke(ctx, "#733928", 13, [[304, 365], [304, 265], [316, 252], [570, 252], [583, 265], [583, 365]]);
+    stroke(ctx, "#ed793b", 8, [[304, 363], [304, 263], [316, 250], [570, 250], [583, 263], [583, 363]]);
+    stroke(ctx, "#ffd393", 2.5, [[307, 263], [317, 253], [569, 253]]);
+    for (const x of [304, 583]) stroke(ctx, "#c35f37", 5, [[x, 365], [x + 23, 355]]);
+    ctx.fillStyle = "#1e3543"; ctx.beginPath(); ctx.ellipse(291, 505, 83, 14, -0.08, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = "#101d25"; ctx.fillRect(204, 472, 119, 24);
+    ctx.beginPath(); ctx.ellipse(263.5, 496, 59.5, 14, 0, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = "#344c57"; ctx.beginPath(); ctx.ellipse(263.5, 472, 59.5, 14, 0, 0, Math.PI * 2); ctx.fill();
+    ctx.strokeStyle = "#a8b6af"; ctx.lineWidth = 2; ctx.beginPath(); ctx.ellipse(263.5, 472, 55, 11, 0, Math.PI, Math.PI * 1.88); ctx.stroke();
+    for (let i = 0; i < 600; i += 3) { ctx.fillStyle = "#0e1e270b"; ctx.fillRect(0, i, 900, 1); }
+    return canvas;
+  };
+
   // ---- the bed's own look ----
   // The headboard, `w` by `h` metres: a dark frame, a strip of warm light inside its top and sides, and eight tall channels.
   const HEAD = { w: 1.84, y0: 0.2, y1: 1.46, frame: 0.065, glow: 0.08 };
@@ -630,22 +878,106 @@
     const n = 8, step = (W - g * 2) / n;
     for (let i = 0; i < n; i++) {
       const x = g + i * step;
-      ctx.fillStyle = "#4b453c";
-      ctx.fillRect(x, g, step, H - g);
-      fade(x, 0, x + step, 0, "#ffffff16", "#0000002e", x, g, step, H - g);
+      const fabric = ctx.createLinearGradient(x, 0, x + step, 0);
+      for (const [t, c] of [[0, "#302b27"], [0.12, "#5a5148"], [0.36, "#74685b"], [0.65, "#675d53"], [0.91, "#4c443c"], [1, "#2b2622"]]) fabric.addColorStop(t, c);
+      ctx.fillStyle = fabric; ctx.fillRect(x, g, step, H - g);
+      ctx.fillStyle = "#d0ba9215";
+      for (let j = g + 3; j < H; j += 4) ctx.fillRect(x + 3, j, step - 6, 0.7);
       ctx.fillStyle = "#24211d";
       ctx.fillRect(x + step - 1, g, 2, H - g);
     }
     fade(0, g, 0, g + 0.32 * px, "#e8c48f8c", "#e8c48f00", g, g, W - g * 2, 0.32 * px);
     fade(g, 0, g + 0.2 * px, 0, "#e8c48f70", "#e8c48f00", g, g, 0.2 * px, H - g);
     fade(W - g, 0, W - g - 0.2 * px, 0, "#e8c48f70", "#e8c48f00", W - g - 0.2 * px, g, 0.2 * px, H - g);
+    fade(0, H - 0.24 * px, 0, H, "#241b1500", "#241b1577", g, H - 0.24 * px, W - 2 * g, 0.24 * px);
+    ctx.fillStyle = "#fff7dc";
+    ctx.fillRect(f, f, W - 2 * f, 3); ctx.fillRect(f, f, 3, H - f); ctx.fillRect(W - f - 3, f, 3, H - f);
     ctx.fillStyle = "#17130f";
     ctx.fillRect(g - 1, g - 1, W - g * 2 + 2, 2);
     return canvas;
   };
+
+  // The padding bows out of its recess. Local +z faces the room after the half turn.
+  // The narrow light band and the fabric share one picture but have different brightness.
+  const headGeometry = () => {
+    const { w, y0, y1, frame, glow } = HEAD;
+    const half = w / 2 - frame, pad = half - glow, top = y1 - frame, crown = top - glow;
+    const step = 2 * pad / 8, panels = [], depths = [];
+    const panel = (x, y, width, height, a, b, c, d, light) => {
+      panels.push([x, y, width, height]); depths.push([a, b, c, d, light]);
+    };
+    const recess = -0.032;
+    panel(-half - 0.008, crown, half * 2 + 0.016, glow + 0.008, recess, recess, recess, recess, 0.78);
+    for (const x of [-half - 0.008, pad]) panel(x, y0, glow + 0.008, crown - y0, recess, recess, recess, recess, 0.75);
+    const arcs = [[0, -0.032], [0.09, -0.014], [0.23, -0.005], [0.5, 0], [0.77, -0.005], [0.91, -0.014], [1, -0.032]];
+    for (let i = 0; i < 8; i++) for (let j = 0; j < arcs.length - 1; j++) {
+      const [u, a] = arcs[j], [v, b] = arcs[j + 1], x = -pad + (i + u) * step, sw = (v - u) * step;
+      panel(x, y0, sw, crown - y0 - 0.06, a, b, b, a, 0.31);
+      panel(x, crown - 0.06, sw, 0.04, a, b, b - 0.009, a - 0.009, 0.39);
+      panel(x, crown - 0.02, sw, 0.02, a - 0.009, b - 0.009, recess, recess, 0.46);
+    }
+    const geo = pictured(headPaint(), [-w / 2, y0, w, y1 - y0], 0, 0.4, panels);
+    depths.forEach((ds, i) => {
+      for (let j = 0; j < 4; j++) geo.verts[12 * i + 3 * j + 2] = ds[j];
+      geo.faces[i].emissive = ds[4];
+    });
+    geo.imageSurface.tessellated = true;
+    return geo;
+  };
+
+  // A little mesh writer for the upholstery. Points are in room coordinates, colours in canvas bytes.
+  const clothMesh = () => ({ verts: [], faces: [], lines: [], castShadow: false });
+  const clothFace = (geo, points, color, emissive = 0) => {
+    const first = geo.verts.length / 3;
+    for (const p of points) geo.verts.push(...p);
+    geo.faces.push({ i: points.map((_, j) => first + j), color, emissive });
+  };
+
+  // Sweep one continuous upholstered section around both sides and the foot, including the two mitres.
+  const rails = (bed, foot, end) => {
+    const geo = clothMesh(), l = bed.x - bed.hw, r = bed.x + bed.hw;
+    const path = (s, y) => [[l - s, y, end], [l - s, y, foot + 0.02], [l + 0.02, y, foot - s],
+      [r - 0.02, y, foot - s], [r + s, y, foot + 0.02], [r + s, y, end]];
+    const section = [
+      [-0.012, 0.024, [25, 25, 28]], [0.048, 0.024, [36, 34, 35]], [0.062, 0.038, [47, 44, 45]],
+      [0.066, 0.053, [52, 49, 50]], [0.066, 0.163, [92, 78, 65]], [0.067, 0.171, [51, 47, 47]],
+      [0.064, 0.193, [64, 57, 54]], [0.052, 0.208, [73, 64, 59]], [0.036, 0.213, [60, 53, 51]],
+      [-0.012, 0.213, [34, 32, 33]], [-0.012, 0.024, [25, 25, 28]]
+    ];
+    for (let i = 0; i < section.length - 1; i++) {
+      const [s, y, color] = section[i], [t, h] = section[i + 1], a = path(s, y), b = path(t, h);
+      for (let j = 0; j < a.length - 1; j++) clothFace(geo, [a[j], b[j], b[j + 1], a[j + 1]], color, 0.045);
+    }
+    return geo;
+  };
+
+  // Soft rectangular cushions with a broad crown and a pinched, piped seam.
+  const cushion = (w, d, bottom, top, green, warm = 0) => {
+    const geo = clothMesh(), n = 24, h = top - bottom;
+    const base = green ? [143, 174, 43] : [236, 229, 213];
+    const rings = [[0.81, 0, 0.61], [0.95, 0.12, 0.73], [0.994, 0.38, 0.79], [1, 0.46, 1.04], [0.982, 0.53, 0.84], [0.945, 0.74, 0.92], [0.82, 0.94, 0.99], [0.55, 1, 1]];
+    const shape = v => Math.sign(v) * Math.pow(Math.abs(v), 0.36);
+    const row = (radius, level) => Array.from({ length: n }, (_, i) => {
+      const a = i * Math.PI * 2 / n, x = shape(Math.cos(a)), z = shape(Math.sin(a));
+      const pinch = 1 - 0.022 * Math.pow(Math.sin(a * 2), 2) * (1 - level);
+      return [x * w * radius * pinch / 2, bottom + h * level, z * d * radius * pinch / 2];
+    });
+    const tint = (k, i) => base.map((v, j) => Math.min(255, Math.round(v * k + warm * [22, 11, 1][j] * (0.6 + 0.4 * Math.sin(i * Math.PI * 2 / n)))));
+    const rows = rings.map(([r, y]) => row(r, y));
+    for (let j = 0; j < rows.length - 1; j++) for (let i = 0; i < n; i++) {
+      const k = (i + 1) % n, a = rows[j], b = rows[j + 1];
+      clothFace(geo, [a[i], b[i], b[k], a[k]], tint(rings[j][2], i), 0.075 + warm * 0.17);
+    }
+    for (let i = 0; i < n; i++) {
+      const k = (i + 1) % n, a = rows[0], b = rows[rows.length - 1];
+      clothFace(geo, [[0, bottom, 0], a[i], a[k]], tint(0.6, i));
+      clothFace(geo, [[0, top, 0], b[k], b[i]], tint(1, i), 0.11 + warm * 0.21);
+    }
+    return geo;
+  };
   // The cover seen from above in the mattress's frame, x across it and y toward its foot: where it lies, and how far
   // toward the wall the charcoal blanket on its open side reaches at `y` (nothing above its hem).
-  const COVER = { x: -0.745, w: 1.565, y: -0.5, h: 1.855 };
+  const COVER = { x: -0.745, w: 1.49, y: -1.527, h: 2.782 };
   const blanketTo = (y) => y < 0.08 ? -1 : -0.02 + 0.13 * Math.sin(y * 5.2) + 0.12 * y;
   const coverPaint = () => {
     const px = 256, canvas = canvasOf(Math.round(COVER.w * px), Math.round(COVER.h * px)), ctx = canvas.getContext("2d");
@@ -671,25 +1003,37 @@
       }
       ctx.restore();
     };
-    for (let i = 0; i < 46; i++) frond((i * 0.618 % 1) * W, i / 45 * H, i * 2.4, 88 + (i * 29) % 52, i % 3 ? i % 3 === 1 ? "#4a4436" : "#38342b" : "#7d7357");
+    for (let i = 0; i < 38; i++) frond((i * 0.618 % 1) * W, i / 37 * row(-0.45), i * 2.4, 82 + (i * 29) % 53, i % 3 ? i % 3 === 1 ? "#4a4436" : "#38342b" : "#7d7357");
     // The turned-down hem shows the cover's plain back.
     ctx.fillStyle = "#e0d8c4";
     ctx.fillRect(0, row(-0.34), W, H);
     ctx.fillStyle = "#a69c84";
     ctx.fillRect(0, row(-0.34) - 2, W, 3);
+    band(ctx, 0, row(-0.34), W, 18, ["#9b876c85", "#fff5de46", "#fff5de00"]);
+    pool(ctx, W / 2, H, W * 0.81, 0.76 * px, "#ffbd655c");
+    for (const x of [-0.35, 0.35]) pool(ctx, col(x), row(-0.82), 0.43 * px, 0.5 * px, "#826e515d");
     // The blanket, its pile brushed over it.
     ctx.fillStyle = "#37373a";
     ctx.beginPath(); ctx.moveTo(0, 0);
     for (let y = COVER.y + COVER.h; y >= 0.08; y -= 0.03) ctx.lineTo(col(blanketTo(y)), row(y));
     ctx.lineTo(0, row(0.08)); ctx.fill();
     ctx.save(); ctx.clip();
+    for (let i = 0; i < 7; i++) {
+      const x = 12 + i * 31;
+      const g = ctx.createLinearGradient(x - 12, 0, x + 16, 0);
+      g.addColorStop(0, "#16181e00"); g.addColorStop(0.43, "#17182064");
+      g.addColorStop(0.67, "#85828137"); g.addColorStop(1, "#85828100");
+      ctx.fillStyle = g; ctx.fillRect(x - 12, 0, 28, row(0.08));
+    }
     ctx.lineWidth = 2;
     for (let i = 0; i < 420; i++) {
-      const x = (i * 73.7) % (W * 0.75), y = (i * 41.3) % (H * 0.75);
+      const x = (i * 73.7) % (W * 0.75), y = (i * 41.3) % row(0.08);
       ctx.strokeStyle = i % 3 ? "#434347" : "#2b2b2e";
       ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x + 7 - i % 5, y + 5); ctx.stroke();
     }
-    ctx.restore();
+    ctx.lineWidth = 3; ctx.strokeStyle = "#686566"; ctx.beginPath();
+    for (let y = COVER.y + COVER.h; y >= 0.08; y -= 0.02) ctx.lineTo(col(blanketTo(y)) - 4, row(y));
+    ctx.stroke(); ctx.restore();
     return canvas;
   };
   // Its rumples, low where someone lies and fuller by the wall and over the foot.
@@ -699,16 +1043,46 @@
     return 0.258 + wave * full + (x < blanketTo(y) ? 0.014 : 0) + (y < -0.34 ? 0.016 : 0);
   };
   const coverGeometry = (canvas) => {
-    const geo = { verts: [], faces: [], lines: [], castShadow: false }, nx = 18, ny = 22;
+    const geo = { verts: [], faces: [], lines: [], castShadow: false }, nx = 20, ny = 34;
     for (let j = 0; j <= ny; j++) for (let i = 0; i <= nx; i++) {
       const x = COVER.x + COVER.w * i / nx, y = COVER.y + COVER.h * j / ny;
-      geo.verts.push(x, y, i === 0 || i === nx || j === ny ? 0.257 : coverHeight(x, y));
+      // The plain return lies flat under the pillows and runs into the recesses between pads.
+      const t = Math.min(1, Math.max(0, (-y - 0.5) / 0.12));
+      const level = coverHeight(x, y) * (1 - t) + 0.264 * t;
+      geo.verts.push(x, y, i === 0 || i === nx || j === ny ? 0.257 : level);
     }
     for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) {
       const a = j * (nx + 1) + i;
       geo.faces.push({ i: [a, a + 1, a + nx + 2, a + nx + 1], color: [255, 255, 255], emissive: 0.1 });
     }
     geo.imageSurface = { canvas, version: 1, rect: [COVER.x, COVER.y, COVER.w, COVER.h], background: null, tessellated: true, smooth: true };
+    return geo;
+  };
+
+  // The throw rolls over the upholstered rail, then hangs in irregular folds on its outside.
+  const blanketDrop = (x, toe, end) => {
+    const geo = clothMesh(), n = 26;
+    const seam = i => {
+      const t = i / n, z = toe + (end - toe) * t;
+      const fold = 0.005 * Math.sin(t * 33) + 0.004 * Math.sin(t * 51);
+      const hem = 0.088 + 0.015 * Math.cos(t * 16) + 0.008 * Math.sin(t * 37);
+      return [[x, 0.257, z], [x - 0.043, 0.249 + fold * 0.3, z], [x - 0.067 - fold * 0.4, 0.225, z],
+        [x - 0.074 - fold, 0.186, z], [x - 0.078 - fold, hem + 0.014, z], [x - 0.076 - fold, hem, z]];
+    };
+    for (let i = 0; i < n; i++) {
+      const a = seam(i), b = seam(i + 1);
+      for (let j = 0; j < a.length - 1; j++) {
+        const k = Math.round([57, 53, 48, 47, 63][j] + 5 * Math.sin(i * 1.9));
+        clothFace(geo, [a[j], a[j + 1], b[j + 1], b[j]], [k, k, k + 5], 0.08);
+      }
+    }
+    for (const i of [0, n]) {
+      const a = seam(i), z = a[0][2], b = [x - 0.053, 0.209, z];
+      const close = points => clothFace(geo, i ? points.reverse() : points, [42, 42, 47], 0.08);
+      close([a[0], [x, 0.209, z], b, a[1]]);
+      close([a[1], b, a[3], a[2]]);
+      close([a[3], b, [x - 0.053, a[5][1], z], a[5], a[4]]);
+    }
     return geo;
   };
 
@@ -774,49 +1148,67 @@
     }
     yield* pause(slice);
 
-    // The bed's open side has no rail. The valance dresses the other side and foot, below the sheet's surface.
-    const foot = bed.z - bed.hd, outer = bed.x + bed.hw, face = FIT.depth / 2 - HEADBOARD;
-    const bedW = bed.hw * 2, bedD = bed.hd * 2;
+    // Full-depth carcass, floor-length stiles and a flat smoked-walnut cap. The cap is left clear.
+    const foot = bed.z - bed.hd, face = FIT.depth / 2 - HEADBOARD, bedW = bed.hw * 2;
+    const end = face + 0.044, rear = back + 0.018, cap = HEAD.y1 - HEAD.frame;
+    const full = (w, y0, y1, x, z0, z1, color) => block(w, y1 - y0, z1 - z0, x, (y0 + y1) / 2, (z0 + z1) / 2, color);
     still.push(
-      block(HEAD.w, HEAD.y1 - 0.02, 0.06, bed.x, HEAD.y1 / 2 + 0.01, face + 0.031, "#1d1f21", 0.008),
-      block(0.07, 0.19, bedD, outer + 0.045, 0.125, bed.z, CLOTH, 0.016),
-      block(bedW + 0.08, 0.18, 0.105, bed.x + 0.04, 0.117, foot - 0.066, CLOTH, 0.018)
+      full(HEAD.w - 2 * HEAD.frame + 0.028, 0, cap + 0.014, bed.x, face + 0.052, rear + 0.012, "#211e1e"),
+      full(HEAD.w, cap, HEAD.y1, bed.x, face, rear, "#282425"),
+      full(HEAD.w - 2 * HEAD.frame + 0.018, 0, 0.225, bed.x, face + 0.006, face + 0.078, "#302c2d"),
+      full(bedW - 0.04, 0.017, 0.155, bed.x, bed.z + bed.hd - 0.023, face + 0.066, LEATHER),
+      rails(bed, foot, face + 0.066)
     );
-    // (a piece to a channel and two up, so the face a sleeper's gear leans on is there to measure across it)
-    const pieceW = HEAD.w / 8, pieceH = (HEAD.y1 - HEAD.y0) / 2;
-    canvases.push({ geometry: pictured(headPaint(), [-HEAD.w / 2, HEAD.y0, HEAD.w, pieceH * 2], 0, 0.62,
-      Array.from({ length: 16 }, (_, i) => [-HEAD.w / 2 + (i % 8) * pieceW, HEAD.y0 + (i >> 3) * pieceH, pieceW, pieceH])), at: { x: bed.x, y: 0, z: face }, yaw: Math.PI });
+    for (const s of [-1, 1]) {
+      const x = bed.x + s * (HEAD.w - HEAD.frame) / 2;
+      still.push(full(HEAD.frame, 0, cap + 0.019, x, face + 0.008, rear - 0.006, "#302b2a"));
+    }
+    canvases.push({ geometry: headGeometry(), at: { x: bed.x, y: 0, z: face }, yaw: Math.PI });
+    // The ledge's grain and the reflected strip are paint on its horizontal surface.
+    const ledge = canvasOf(512, 60), lc = ledge.getContext("2d");
+    band(lc, 0, 0, 512, 60, ["#97623b", "#725039", "#492f24", "#38261f"]);
+    for (let i = 0; i < 24; i++) {
+      lc.fillStyle = i % 3 ? "#2c191422" : "#ffd59419";
+      lc.fillRect(i * 113 % 190, i * 17 % 60, 220 + i * 41 % 190, 1);
+    }
+    pool(lc, 259, 6, 249, 49, "#ffd58942");
+    canvases.push({ geometry: pictured(ledge, [-HEAD.w / 2 + 0.017, -0.185, HEAD.w - 0.034, 0.17], 0, 0.27),
+      at: { x: bed.x, y: HEAD.y1 + 0.006, z: face }, rotation: { x: -HALF_PI, y: 0, z: 0 } });
     yield* pause(slice);
 
-    // MrHodlX's own bedding, laid over the mattress a finger thick so a sleeper still lies on it: a cream sheet, the
-    // rumpled palm-leaf cover with the blanket over its open side, and what hangs of both.
-    const cover = coverPaint(), hang = (x, z0, z1, color) => block(0.014, 0.182, z1 - z0, x, 0.165, (z0 + z1) / 2, color);
-    const hem = bed.z - COVER.y, toe = bed.z - COVER.y - COVER.h, throwEnd = bed.z - 0.08;
+    // One unbroken sheet and cover, from the foot rail into the padding. Only the dark throw
+    // hangs over the rail; the cream return tucks inside it. The sheet's surface stays at 0.252.
+    const cover = coverPaint(), toe = bed.z - COVER.y - COVER.h, throwEnd = bed.z - 0.08;
+    const open = bed.x + COVER.x, far = open + COVER.w;
+    const tuck = (x, z0, z1, color) => full(0.018, 0.201, 0.257, x, z0, z1, color);
     still.push(
-      block(bedW + 0.014, 0.21, bedD + 0.01, bed.x, 0.147, bed.z, "#ddd5c3"),
-      hang(bed.x + COVER.x, toe, throwEnd, "#37373a"),
-      hang(bed.x + COVER.x, throwEnd, hem, "#c4b99e"),
-      hang(bed.x + COVER.x + COVER.w, toe, hem, "#c4b99e")
+      full(bedW + 0.014, 0.042, 0.252, bed.x, foot - 0.005, end, "#ddd5c3"),
+      tuck(open + 0.009, throwEnd, end, "#d5c9ae"),
+      tuck(open + 0.009, toe, throwEnd, "#37373a"),
+      tuck(far - 0.009, toe, end, "#d5c9ae"),
+      blanketDrop(open, toe, throwEnd)
     );
     canvases.push({ geometry: coverGeometry(cover), at: { x: bed.x, y: 0, z: bed.z }, rotation: { x: -HALF_PI, y: 0, z: 0 } });
-    const drop = pictured(cover, [COVER.x, 0.257 - COVER.h, COVER.w, COVER.h], 0, 0.1, [[COVER.x, 0.075, COVER.w, 0.182]]);
+    const drop = pictured(cover, [COVER.x, 0.257 - COVER.h, COVER.w, COVER.h], 0, 0.1, [[COVER.x, 0.201, COVER.w, 0.056]]);
     drop.faces[0].i.reverse();
     canvases.push({ geometry: drop, at: { x: bed.x, y: 0, z: toe } });
     yield* pause(slice);
 
-    // A white pillow by the wall and a green one on the open side, over the mattress's own, and a green cushion on the cover.
+    // The front pair covers the HQ pillow. The lower ivory pair nestles against the padded face.
+    // Their crowns are at 0.360 and 0.342; the small loose cushion still tops out at 0.400.
     const pillowZ = bed.z - BL.headquartersModels.MATTRESS.pillowZ;
-    still.push(
-      block(0.47, 0.1, 0.52, bed.x + 0.235, 0.299, pillowZ, "#cfc7b6"),
-      block(0.47, 0.1, 0.52, bed.x - 0.235, 0.299, pillowZ, "#64801c"),
-      moved(turnedY(block(0.68, 0.112, 0.63, 0, 0, 0, "#e0d9ca", 0.046), 0.05), bed.x + 0.34, 0.304, pillowZ),
-      moved(turnedY(block(0.68, 0.112, 0.63, 0, 0, 0, "#7d9c26", 0.046), -0.05), bed.x - 0.34, 0.304, pillowZ),
-      moved(turnedY(block(0.4, 0.11, 0.27, 0, 0, 0, "#7d9c26", 0.045), 0.9), bed.x + 0.52, 0.345, bed.z - 0.18)
-    );
+    for (const s of [-1, 1]) {
+      still.push(
+        block(0.47, 0.102, 0.52, bed.x + s * 0.235, 0.3, pillowZ, s < 0 ? "#789021" : "#d7cebd"),
+        moved(cushion(0.76, 0.726, 0.248, 0.36, s < 0, 0.23), bed.x + s * 0.335, 0, pillowZ),
+        moved(cushion(0.694, 0.44, 0.25, 0.342, false, 0.95), bed.x + s * 0.349, 0, end - 0.22)
+      );
+    }
+    still.push(moved(turnedY(cushion(0.4, 0.27, 0.29, 0.4, true), 0.9), bed.x + 0.52, 0, bed.z - 0.18));
     yield* pause(slice);
 
     // A low, three-panel charcoal leather bench on two black steel sleds.
-    // Dressing only: no seat or solid. Its open-side edge is x = 1.0, outside the sleep route.
+    // Dressing only: no seat or solid. Its open-side edge is x = 1.75, outside the sleep route.
     const benchX = bed.x + 0.025, benchZ = 1.025, benchW = 1.30, benchD = 0.45;
     for (const sign of [-1, 1]) {
       const x = benchX + sign * 0.55;
@@ -847,6 +1239,68 @@
     for (let i = 0; i < 8; i++) {
       still.push(block(0.014, 0.027, 0.012, throwX - 0.13 + i * 0.037, 0.142, 0.76, ORANGE));
     }
+    yield* pause(slice);
+
+    // A framed outdoor-rink print on a narrow field of smoked-walnut slats.
+    // The projecting surround ends well before the portrait hinge.
+    const artZ = -0.48, artY = 2.065, art = [];
+    art.push(block(2.22, 1.94, 0.048, 0, artY, 0.002, BLACK));
+    for (let i = 0; i < 17; i++) {
+      const x = (i - 8) * 0.128;
+      art.push(block(0.108, 1.9, 0.043, x, artY, 0.044, i % 3 ? WALNUT : WALNUT_LT));
+    }
+    art.push(
+      block(2.044, 1.412, 0.085, 0, artY, 0.096, BLACK, 0.018),
+      block(1.972, 1.34, 0.021, 0, artY, 0.146, "#998263"),
+      block(1.944, 1.312, 0.014, 0, artY, 0.162, "#252b2d"),
+      block(1.08, 0.063, 0.153, 0, artY + 0.832, 0.12, BLACK, 0.012),
+      block(1.018, 0.013, 0.061, 0, artY + 0.796, 0.161, "#ffd496")
+    );
+    for (const s of [-1, 1]) art.push(block(0.027, 0.149, 0.065, s * 0.415, artY + 0.778, 0.082, STEEL));
+    still.push(left(art, artZ));
+    canvases.push({ geometry: pictured(rinkPrint(), [-0.948, -0.632, 1.896, 1.264], 0, 0.32),
+      at: { x: edge - 0.181, y: artY, z: artZ }, yaw: -HALF_PI });
+    yield* pause(slice);
+
+    // A single shallow shelf beside the window, with a silver cup, a souvenir puck and a few books.
+    // Shelf coordinates face the room, so its right end is nearest the desk wall.
+    const shelf = [], shelfX = -2.16, shelfY = 1.48;
+    const shelfPart = (w, h, d, x, y, z, color, bevel = 0) => shelf.push(block(w, h, d, x, shelfY + y, z, color, bevel));
+    shelfPart(1.88, 0.09, 0.32, 0, 0, 0.155, WALNUT, 0.015);
+    shelfPart(1.83, 0.023, 0.017, 0, -0.003, 0.321, WALNUT_LT);
+    shelfPart(1.76, 0.011, 0.01, 0, -0.023, 0.333, ORANGE);
+    for (const s of [-1, 1]) {
+      shelfPart(0.052, 0.31, 0.046, s * 0.7, -0.159, 0.043, STEEL);
+      shelfPart(0.052, 0.045, 0.25, s * 0.7, -0.063, 0.151, STEEL);
+      shelf.push(moved(turnedX(block(0.039, 0.032, 0.302, 0, 0, 0, EDGE), -0.7), s * 0.7, shelfY - 0.166, 0.152));
+    }
+    const cupX = 0.04, cupZ = 0.165;
+    const cup = (profile, color, segments = 16) => shelf.push(moved(lathe({ profile, color, segments }), cupX, shelfY, cupZ));
+    cup([[0, 0.049], [0.156, 0.049], [0.156, 0.105], [0.141, 0.122], [0.141, 0.2], [0.127, 0.214], [0, 0.214]], "#22262a");
+    cup([[0.142, 0.125], [0.147, 0.132], [0.147, 0.183], [0.142, 0.19]], "#919da1");
+    cup([[0, 0.21], [0.118, 0.21], [0.126, 0.228], [0.109, 0.248], [0.077, 0.255], [0.07, 0.311], [0.088, 0.333], [0.122, 0.355], [0.142, 0.404], [0.149, 0.467], [0.154, 0.508], [0.139, 0.511], [0.131, 0.462], [0.121, 0.413], [0.097, 0.38], [0, 0.356]], "#b8c6c8", 20);
+    cup([[0.108, 0.219], [0.129, 0.224], [0.129, 0.235], [0.11, 0.242]], "#e2d4b9");
+    cup([[0.15, 0.495], [0.16, 0.501], [0.16, 0.513], [0.145, 0.521]], "#e5e3d8", 20);
+    for (const s of [-1, 1]) {
+      shelf.push(rim(cupX + s * 0.155, shelfY + 0.424, cupZ, 0.079, 0.013, "#aab9be", 12));
+    }
+    shelfPart(0.093, 0.037, 0.012, cupX, 0.157, 0.311, "#dbac65");
+    for (let i = 0; i < 4; i++) {
+      const x = 0.466 + i * 0.083, h = [0.35, 0.407, 0.378, 0.31][i];
+      shelfPart(0.077, h, 0.218, x, 0.046 + h / 2, 0.151, ["#34535a", WALNUT_LT, "#9f8055", "#323d47"][i], 0.006);
+      shelfPart(0.065, 0.012, 0.009, x, 0.082, 0.264, TAPE);
+      shelfPart(0.065, 0.021, 0.009, x, h - 0.009, 0.264, i % 2 ? AMBER : TAPE);
+    }
+    shelfPart(0.344, 0.045, 0.16, -0.522, 0.067, 0.166, BLACK, 0.009);
+    shelfPart(0.202, 0.06, 0.09, -0.522, 0.113, 0.156, EDGE, 0.009);
+    shelf.push(disc(-0.522, shelfY + 0.237, 0.167, 0.145, 0.058, BLACK, 20),
+      rim(-0.522, shelfY + 0.237, 0.201, 0.122, 0.008, "#a26d40", 20),
+      disc(-0.522, shelfY + 0.237, 0.205, 0.087, 0.012, "#29363c", 16));
+    shelf.push(strip(-0.569, shelfY + 0.294, -0.494, shelfY + 0.21, 0.217, 0.012, 0.011, TAPE),
+      strip(-0.475, shelfY + 0.294, -0.55, shelfY + 0.21, 0.217, 0.012, 0.011, TAPE),
+      strip(-0.494, shelfY + 0.21, -0.467, shelfY + 0.21, 0.218, 0.018, 0.012, ORANGE),
+      strip(-0.55, shelfY + 0.21, -0.577, shelfY + 0.21, 0.218, 0.018, 0.012, ORANGE));
+    still.push(moved(turnedY(merge(...shelf), Math.PI), shelfX, 0, back - 0.017));
     yield* pause(slice);
 
     // The desk and its wall share an origin. The keyboard, book and pucks are on the slab, not on the floor.
@@ -1200,10 +1654,29 @@
       );
     }
 
-    // A little ash-grey pillow with a matching woven band, tucked into the window-side end.
+    // A quilted pad inside the original bolsters, with a stitched paw and a soft ash-grey pillow.
+    const petPad = canvasOf(320, 436), pc = petPad.getContext("2d");
+    pc.fillStyle = "#505e61"; pc.fillRect(0, 0, 320, 436);
+    for (let i = -9; i < 10; i++) {
+      const x = i * 48;
+      stroke(pc, "#36454a", 3, [[x, 0], [x + 436, 436]]);
+      stroke(pc, "#738080", 1.5, [[x + 3, 0], [x + 439, 436]]);
+      stroke(pc, "#36454a", 3, [[x, 436], [x + 436, 0]]);
+      stroke(pc, "#738080", 1.5, [[x + 3, 436], [x + 439, 0]]);
+    }
+    pc.strokeStyle = "#ac7950"; pc.lineWidth = 4; pc.strokeRect(8, 8, 304, 420);
+    pc.setLineDash([5, 5]); pc.strokeStyle = "#b4aa91"; pc.lineWidth = 1.5; pc.strokeRect(15, 15, 290, 406);
+    pc.save(); pc.translate(157, 252); pc.rotate(-0.24);
+    for (const [x, y] of [[-37, -15], [-15, -37], [15, -37], [37, -15]]) circle(pc, x, y, 11, "#b8ac8f");
+    pc.fillStyle = "#b8ac8f"; pc.beginPath(); pc.moveTo(0, -14);
+    pc.bezierCurveTo(-17, -14, -39, 12, -33, 28); pc.bezierCurveTo(-26, 42, -10, 31, 0, 32);
+    pc.bezierCurveTo(10, 31, 26, 42, 33, 28); pc.bezierCurveTo(39, 12, 17, -14, 0, -14); pc.fill(); pc.restore();
+    canvases.push({ geometry: pictured(petPad, [-0.415, -0.562, 0.83, 1.124], 0, 0.13),
+      at: { x: dogX - 0.088, y: 0.268, z: dogZ }, rotation: { x: -HALF_PI, y: 0, z: 0 } });
     const dogPillow = merge(
-      block(0.4, 0.12, 0.25, 0, 0, 0, "#777d80", 0.045),
-      block(0.034, 0.008, 0.19, -0.105, 0.06, 0, ORANGE)
+      block(0.4, 0.12, 0.25, 0, 0, 0, "#899494", 0.045),
+      block(0.034, 0.008, 0.19, -0.105, 0.06, 0, ORANGE),
+      block(0.009, 0.008, 0.19, -0.076, 0.06, 0, TAPE)
     );
     still.push(moved(turnedY(dogPillow, -0.13), dogX + 0.06, 0.315, dogZ + dogL / 2 - 0.38));
 
@@ -1225,12 +1698,19 @@
     // across the doorway would still leave a wall there for the cutaway to slice.
     const wallW = 2 * side, wallD = back * 2;
     const sideRect = [-back, 0, wallD, height], endRect = [-wallW / 2, 0, wallW, height];
-    const grain = wallPaint(wallD, height, false);
-    const sideBed = pictured(grain, sideRect, -side, 0.09);
-    const sideRight = pictured(grain, sideRect, -side, 0.09);
+    const sideBed = pictured(wallPaint(wallD, height, false, "bed"), sideRect, -side, 0.12);
+    yield* pause(slice);
+    const sideRight = pictured(wallPaint(wallD, height, false, "desk"), sideRect, -side, 0.12);
     yield* pause(slice);
 
-    const backGeo = pictured(wallPaint(wallW, height, FIT.window), endRect, -back, 0.12);
+    // The view is part of the wall itself. A brighter centre panel leaves the painted jambs in room light.
+    const backPanels = FIT.window ? [
+      [-side, 0, side - 0.85, height], [0.85, 0, side - 0.85, height],
+      [-0.85, 0, 1.7, 1.05], [-0.85, 2.55, 1.7, height - 2.55], [-0.85, 1.05, 1.7, 1.5]
+    ] : [endRect];
+    const backGeo = pictured(wallPaint(wallW, height, FIT.window, "back"), endRect, -back, 0.17, backPanels);
+    if (FIT.window) backGeo.faces[4].emissive = 0.52;
+    yield* pause(slice);
     const gap = FIT.corridor / 2 - 0.05, doorTop = 3.45;
     const doorGeo = pictured(wallPaint(wallW, height, false), endRect, -front, 0.09, [
       [-wallW / 2, 0, wallW / 2 - gap, height],
@@ -1240,8 +1720,9 @@
     yield* pause(slice);
 
     const flatRect = [-wallW / 2, -back, wallW, wallD];
-    const ceiling = pictured(ceilingPaint(wallW, wallD), flatRect, -(height - 0.01), 0.45);
-    const floor = pictured(floorPaint(wallW, wallD), flatRect, 0.01, 0.09);
+    const ceiling = pictured(ceilingPaint(wallW, wallD), flatRect, -(height - 0.01), 0.46);
+    yield* pause(slice);
+    const floor = pictured(floorPaint(wallW, wallD), flatRect, 0.01, 0.12);
     yield* pause(slice);
 
     const faces = [furniture, fine, wardrobeDoor, portrait, portraitArt, flap.geometry,

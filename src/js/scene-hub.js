@@ -2315,12 +2315,12 @@
   // a failure) and builds DEN_HURRY ms a frame, or twice the share. Until it is ready, or if its code never arrives,
   // the room is the plain one it was, and stays usable throughout.
   // Each claim names its door and keeps a single LifeHash mattress. The sign is ready before
-  // the room's furnishings load, even when the player sees it from across the hall. `headboard` is how far in from the
-  // wall a headboard's face stands, where one is between the bed and its wall: a sleeper's gear leans on it instead.
+  // the room's furnishings load, even when the player sees it from across the hall. `gear` is for a bed built up to its
+  // headboard: a sleeper's club, rifle and jetpack stand this far across (`x`) past its open side, on the wall panel `inset`.
   const DEN_ROOMS = [
     { basement: true, index: 6, code: "hq-den", kind: "den", name: "The Den", owner: "Bitclank-Bill" },
     { basement: true, index: 8, code: "hq-office", kind: "office", name: "The Office", owner: "DickWhitmanBTC" },
-    { basement: false, index: 4, code: "hq-bedroom", kind: "bedroom", name: "MrHodlX's Bedroom", owner: "MrHodlX", headboard: 0.215 }
+    { basement: false, index: 4, code: "hq-bedroom", kind: "bedroom", name: "MrHodlX's Bedroom", owner: "MrHodlX", gear: { x: [1.62, 1.16, 2.02], inset: 0.2 } }
   ];
   const DEN_NEAR = 30, DEN_FAR = 36, DEN_SLICE = 3, DEN_HURRY = 12, DEN_SHARE = 0.15;
   const createDenSite = (level, spec) => {
@@ -2897,7 +2897,7 @@
       mattresses.push({
         restId: (cave.basement ? basementBed : hqBed)[i], roomIndex: i, basement: level === basement, corner: "rear-left", room: cave, node, ...bedding,
         x: node.position.x, y: cave.floor, z: node.position.z, sr: -sx, cr: cx, sleeper: null,
-        sleep: claim?.headboard ? { ...dimensions, wallInset: dimensions.wallInset - claim.headboard } : dimensions,
+        sleep: claim?.gear ? { ...dimensions, wallInset: dimensions.wallInset - claim.gear.inset } : dimensions, weaponsX: claim?.gear?.x,
         collisionBoxes: new Float64Array([-dimensions.width / 2, 0, -dimensions.depth / 2, dimensions.width / 2, dimensions.surface, dimensions.depth / 2,
         -0.45, dimensions.surface, dimensions.pillowZ - 0.25, 0.45, dimensions.pillowTop, dimensions.pillowZ + 0.25]),
         walkAt: { x: node.position.x + cx * side, y: cave.floor, z: node.position.z + sx * side }
