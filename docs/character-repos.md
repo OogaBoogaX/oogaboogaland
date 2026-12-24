@@ -44,9 +44,11 @@ The Worker leaves historical catalog files and portraits in storage.
     `POST /api/characters/repo/sync` is Check now.
     The [migration notice](review-notices.md#moving-your-ooga-srcjscharacter-movejs) adds `?migration=1` to either
     request. Only this private reply includes the account ID and a layout hint from the synced head.
-    After a successful sync the Worker can read one bounded manifest and check one conventional builder
-    path by HEAD, subject to the character read limiter per owner. Neither check changes publication.
-    An unavailable hint or unknown source status gives no evidence of a missing file.
+    After a successful sync the Worker can read one bounded manifest and check up to five conventional
+    paths by HEAD under one deadline, subject to the character read limiter per owner. These are the
+    editable source, portrait, original builder and, where applicable, fittings and a historical Chat
+    tile or pinned shell. The reviewed cast determines the list. These checks do not change publication.
+    A 404 indicates a missing path. A failed request is inconclusive. Presence alone cannot verify contents.
   - Reading: on sign-in; at once on a push, from the island App's webhook or the repository's own
     (`POST /api/characters/push`, unsigned, limited per address and used only as a nudge: it names a repository the
     Worker already reads, by id, and the Worker reads it from GitHub as always, at most once every 10 s an account; an
@@ -183,6 +185,31 @@ them. A difference in any sampled image, pose or behaviour exits nonzero.
 Review the named differences with the owner. Don't replace their builder
 or settings to force a match. The comparison covers the body only. Check
 personal outfits, movement clips, pets and special actions separately.
+
+### Finish a partial migration
+
+If your manifest already names your character, keep the original checkout intact.
+Use a clean OBL build and a new output directory outside your repository.
+
+```sh
+node scripts/personal-ooga.mjs complete your-login /path/to/ooga untracked/my-files
+```
+
+Read `README.md` and compare both sheets. Keep the report and `reference/` local.
+Only `additions/` contains proposed files. Check for alternate locations first.
+Review the current portrait rendered from your own checked-out body separately
+from the historical tile in `legacy/`. Generic Chat tiles stay shared. A missing
+editable builder can be proposed only for an identical fresh bake under its
+original name. Otherwise locate your own source and review any differences.
+
+The command leaves existing files in place, even in a partial archive. A
+different personal design can still produce a nonzero comparison result.
+Stop and review it with the owner. Never replace the live design to force
+a match. Use the declared spelling and folder, including standard 1 or a
+former name. If the layout or checkout changes, regenerate before copying.
+Compare the [archive](#legacy-archive) with `verify-legacy` and the live body
+with `verify` separately. A [pinned offline copy](#reviewed-offline-copies)
+uses its original reviewed files and separate importer instead.
 
 ### Publish only when you choose
 

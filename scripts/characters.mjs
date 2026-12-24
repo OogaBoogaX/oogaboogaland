@@ -6,16 +6,15 @@
 //   node scripts/characters.mjs --json    the same cast as database rows, on stdout
 //
 // Each file carries a character's row (handle, joined, lastCommit, github, look,
-// voice) and its look code (dress). --json prints exactly the row half, in the
-// column names a backend would use, so seeding or checking a table is one command;
-// dress has no column and stays in the repository.
+// voice) and its look code (dress). --json prints the row and the migration
+// file list for a reviewed appearance. Dress stays in the repository.
 import { createHash } from "node:crypto";
 import { existsSync, readdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { createContext, runInContext } from "node:vm";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { checkBaked, sourceOf } from "./character-bake.mjs";
-import { verifyFallbacks } from "./character-fallbacks.mjs";
+import { chatFaces, verifyFallbacks } from "./character-fallbacks.mjs";
 import { expandHelpers } from "./character-helpers.mjs";
 import { generatedDefault } from "./character-default.mjs";
 import { checkHandle, declaredIdentity } from "./character-identity.mjs";
@@ -93,6 +92,23 @@ export const characterRows = () => readCharacters().map((c) => ({
   has_look_code: !!c.dress
 }));
 
+// Only OBL decides which offline assets exist. The pinned portrait replaces
+// the atlas cell and a reviewed shell is distinct from the editable source.
+const workerRows = () => {
+  const rows = characterRows(), { cells } = chatFaces();
+  const pins = JSON.parse(readFileSync(join(root, "src/character-fallbacks.json"), "utf8"));
+  for (const row of rows) {
+    if (!row.custom_character || !row.has_look_code && !Object.keys(row.look).length) continue;
+    const files = row.migration_files = ["portrait.png", "legacy/voxel.js"];
+    if (Object.hasOwn(pins.characters, row.handle)) files.push("legacy/fit.json", "legacy/shell.json");
+    else {
+      if (pins.legacy[row.handle]?.fit) files.push("legacy/fit.json");
+      if (Object.hasOwn(cells, row.handle.toLowerCase())) files.push("legacy/portrait.png");
+    }
+  }
+  return rows;
+};
+
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const arg = process.argv[2];
   if (arg === "--author") {
@@ -102,7 +118,7 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
     if (declaredIdentity(source).handle !== handle) throw new Error("Wrong character source");
     bundle({ source, file: handle + ".js", bake: handle + ".json" });
     console.log("Local preview only. Run npm run build to restore the reviewed cast.");
-  } else if (arg === "--json") console.log(JSON.stringify(characterRows(), null, 1));
+  } else if (arg === "--json") console.log(JSON.stringify(workerRows(), null, 1));
   else if (arg === "--list") {
     const rows = characterRows();
     for (const row of rows) {

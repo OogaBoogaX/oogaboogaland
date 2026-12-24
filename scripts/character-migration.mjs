@@ -1,7 +1,7 @@
 // Compare the reviewed cast with a fresh publication in a disposable local
 // page. The browser never opens a personal repository or its author code.
 import { readFileSync } from "node:fs";
-import { runInNewContext } from "node:vm";
+import { chatFaces } from "./character-fallbacks.mjs";
 import { launch, dispose } from "../test/browser.mjs";
 import fallbackPins from "../src/character-fallbacks.json" with { type: "json" };
 import { bakeIn } from "./character-bake.mjs";
@@ -32,11 +32,10 @@ const tiles = async (png, { size, columns, fallback, cells }, handles) => {
 };
 
 const archivedFaces = (page, rows) => {
-  const chat = new URL("../src/ooga-chat/", import.meta.url), window = {};
-  runInNewContext(readFileSync(new URL("ooga-chat-faces.js", chat), "utf8"), { window });
+  const chat = new URL("../src/ooga-chat/", import.meta.url);
   const png = readFileSync(new URL("art/ooga-faces.png", chat), "base64");
   const handles = rows.filter(row => !row.offline).map(row => row.handle);
-  return page.evaluate(`(${tiles})("${png}",${JSON.stringify(window.BL.oogaChatFaces)},${JSON.stringify(handles)})`);
+  return page.evaluate(`(${tiles})("${png}",${JSON.stringify(chatFaces())},${JSON.stringify(handles)})`);
 };
 
 const preview = async (handle, text, digest) => {

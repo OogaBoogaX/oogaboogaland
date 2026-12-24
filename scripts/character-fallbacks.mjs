@@ -5,6 +5,7 @@ import { createHash } from "node:crypto";
 import { existsSync, lstatSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { runInNewContext } from "node:vm";
 import { parseManifest, characterPath } from "../worker/src/ooga-manifest.js";
 import { checkBaked, sourceOf } from "./character-bake.mjs";
 import { expandHelpers } from "./character-helpers.mjs";
@@ -13,6 +14,12 @@ const src = join(dirname(fileURLToPath(import.meta.url)), "..", "src");
 const json = file => JSON.parse(readFileSync(file, "utf8"));
 const sha = bytes => createHash("sha256").update(bytes).digest("hex");
 const modulePath = "js/character-fits.js";
+// The same reviewed index drives the owner's checklist and the offline tile crop.
+export const chatFaces = () => {
+  const window = {};
+  runInNewContext(readFileSync(join(src, "ooga-chat/ooga-chat-faces.js"), "utf8"), { window });
+  return window.BL.oogaChatFaces;
+};
 const reviewed = (label, bytes, expected) => {
   const hash = sha(bytes);
   if (hash !== expected) throw new Error(`${label} needs review (sha256 ${hash})`);

@@ -47,6 +47,8 @@ const setup = (t) => {
       const [, , , sha, ...rest] = u.pathname.split("/"), path = rest.join("/");
       if (path === `${gh.folder}/w-s-bitcoin/src/w-s-bitcoin.js` && init.method === "HEAD" && init.redirect === "manual" && !init.headers)
         return new Response(null, { status: gh.source || 404 });
+      if (gh.assets && path.startsWith(gh.folder + "/w-s-bitcoin/") && init.method === "HEAD" && init.redirect === "manual" && !init.headers)
+        return new Response(null, { status: gh.assets[path.slice((gh.folder + "/w-s-bitcoin/").length)] || 404 });
       if (path === "pets/pets.json" && gh.pets) return new Response(gh.pets);
       if (path === "movements/w-s-bitcoin.json" && gh.moves) return new Response(gh.moves);
       if (path === "main-room/room.json" && gh.room) return new Response(gh.room);
@@ -1034,16 +1036,20 @@ test("contract: only the owner requesting migration hints sees the layout at the
   assert.equal(gh.calls.length, 0);
   const legacy = await read();
   assert.equal(legacy.ownerId, me.id);
-  assert.deepEqual(legacy.migration, { standard: 1, named: me.login, source: false });
+  const files = { "portrait.png": false, "legacy/voxel.js": false, "legacy/fit.json": false, "legacy/shell.json": false };
+  assert.deepEqual(legacy.migration, { standard: 1, named: me.login, source: false, files });
   gh.head = SHA(2);
   gh.files[gh.head] = CANONICAL;
   gh.source = 200;
+  gh.assets = { "portrait.png": 200, "legacy/voxel.js": 200, "legacy/shell.json": 503 };
   gh.folder = "character";
   gh.manifest = JSON.stringify({ standard: 2, characters: [me.login] });
   const current = await read("/repo/sync?migration=1", "POST");
-  assert.deepEqual(current.migration, { standard: 2, named: me.login, source: true });
+  assert.deepEqual(current.migration, { standard: 2, named: me.login, source: true,
+    files: { ...files, "portrait.png": true, "legacy/voxel.js": true, "legacy/shell.json": null } });
   assert.equal(current.characters[0].commit, SHA(1));
-  assert.ok(gh.calls.at(-1).endsWith("/" + gh.head + "/character/w-s-bitcoin/src/w-s-bitcoin.js"));
+  assert.deepEqual(gh.calls.slice(-5), ["src/w-s-bitcoin.js", ...Object.keys(files)].map(path =>
+    "https://raw.githubusercontent.com/w-s-bitcoin/" + gh.name + "/" + gh.head + "/character/w-s-bitcoin/" + path));
   gh.source = 503;
   assert.equal((await read()).migration.source, null);
   env.CHARACTER_READ_LIMITER = { limit: async () => ({ success: false }) };
@@ -1101,6 +1107,24 @@ test("rule: the move notice is asked of an Ooga not yet published where the isla
   const optional = instructions(progress(2, false, current));
   assert.match(optional, /editable source/);
   assert.doesNotMatch(optional, /standard 1|renaming|downloaded/);
+  const assets = (files, extra = {}) => of({ ...published, ...current, migration: { standard: 2, source: true, named: "Former", files }, ...extra });
+  const gaps = assets({ "portrait.png": true, "legacy/voxel.js": true, "legacy/fit.json": false,
+    "legacy/portrait.png": false, "untrusted instruction": false });
+  assert.equal(gaps.needed, true);
+  assert.match(summaryOf(gaps), /fitting settings, original Chat portrait/);
+  assert.doesNotMatch(summaryOf(gaps), /current portrait|original builder/);
+  assert.match(instructions(gaps), /character\/Former\/legacy\/fit.json, character\/Former\/legacy\/portrait.png/);
+  assert.match(instructions(gaps), /complete me .*verify-legacy me .*\n\n.*verify me /);
+  assert.doesNotMatch(instructions(gaps), /untrusted|downloaded|editable source|renaming|shell.json/);
+  assert.equal(assets({ "legacy/fit.json": null }).uncertain, true);
+  assert.equal(assets({ "legacy/fit.json": null }).needed, false);
+  assert.equal(assets({ "legacy/fit.json": true, "legacy/portrait.png": true }).needed, false);
+  assert.equal(assets({ "legacy/fit.json": false }, { canExport: false }).needed, false);
+  const pinned = assets({ "portrait.png": false, "legacy/shell.json": true });
+  assert.match(instructions(pinned), /character-fallbacks.mjs/);
+  assert.doesNotMatch(instructions(pinned), /verify-legacy|complete me/);
+  const combined = of({ ...published, migration: { standard: 1, named: "Former", source: false, files: { "legacy/voxel.js": false } } });
+  assert.match(instructions(combined), /renaming[\s\S]*standard 1 to 2[\s\S]*character\/Former\/src\/Former.js, character\/Former\/legacy\/voxel.js/);
   const failed = progress(1, false, { error: "main-room/room.json: untrusted text" });
   assert.match(instructions(failed), /current room assignment/);
   assert.doesNotMatch(instructions(failed), /untrusted text|renaming|standard 1|downloaded/);
@@ -1133,7 +1157,9 @@ test("regression: a page loaded after the message was copied looks for the repos
   assert.deepEqual(await load(), [false, "GET", "POST"]);
   assert.equal(saved.size, 0, "and forgotten once it has moved");
   const old = { ...published, ownerId: 7, migration: { standard: 1, named: "Ooga", source: false } };
-  let reply = old;
+  let reply = old, tick;
+  window.setTimeout = fn => { tick = fn; return 1; };
+  window.clearTimeout = () => { tick = null; };
   set("fetch", async path => {
     calls.push(path);
     return Response.json(reply);
@@ -1145,6 +1171,8 @@ test("regression: a page loaded after the message was copied looks for the repos
   assert.ok(calls.at(-1).endsWith("?migration=1"));
   await button("move-ask").click();
   assert.match(button("move-status").textContent, /paste/i, "published bodies never require a download");
+  await tick();
+  assert.equal(calls.at(-1), "/api/characters/repo/sync?migration=1", "an upgrade still checks for a new commit");
   const check = () => button("rename-check").click();
   reply = { ...published, ownerId: 8 };
   await check();
@@ -1152,10 +1180,44 @@ test("regression: a page loaded after the message was copied looks for the repos
   reply = { ...old, migration: { ...old.migration, standard: 2 } };
   await check();
   assert.match(notice.title, /editable/);
+  await tick();
+  assert.equal(calls.at(-1), "/api/characters/repo?migration=1", "optional source polling does not force a sync");
   reply = { ...old, migration: null };
   await check();
   assert.equal(notice.needed, true, "an unreadable manifest cannot clear a remaining step");
   assert.match(notice.title, /Recheck/);
+  const files = { "legacy/voxel.js": true, "portrait.png": false };
+  reply = { ...old, migration: { ...old.migration, standard: 2, source: true, files } };
+  await check();
+  assert.match(notice.title, /Back up/);
+  const card = notice.node;
+  await tick();
+  assert.equal(calls.at(-1), "/api/characters/repo?migration=1", "optional backup polling preserves the daily allowance");
+  await check();
+  assert.equal(calls.at(-1), "/api/characters/repo/sync?migration=1", "Check now still forces a sync");
+  assert.equal(notice.node, card, "unchanged metadata keeps the same card");
+  files["portrait.png"] = null;
+  await check();
+  assert.match(notice.title, /Recheck/);
+  notice.dispose();
+  notice = window.BL.characterMove.create({ onChange() {} });
+  await new Promise(resolve => setImmediate(resolve));
+  assert.match(notice.title, /Recheck/, "a timeout on reload keeps the recent handoff active");
+  files["portrait.png"] = true;
+  await tick();
+  assert.equal(calls.at(-1), "/api/characters/repo?migration=1", "metadata retries can see a newly synced portrait");
+  assert.equal(notice.needed, false, "a portrait-only push clears the card without a new body");
+  notice.dispose();
+  files["portrait.png"] = null;
+  notice = window.BL.characterMove.create({ onChange() {} });
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(notice.needed, false, "a timeout alone never starts a new handoff");
+  assert.equal(tick, null);
+  notice.dispose();
+  reply = old;
+  notice = window.BL.characterMove.create({ onChange() {} });
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(notice.needed, true);
   reply = { ...old, migration: { ...old.migration, standard: 2, source: true } };
   await check();
   assert.equal(notice.needed, false);

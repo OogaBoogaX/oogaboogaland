@@ -67,8 +67,10 @@ the numeric user ID and asks GitHub for that login's installation to prevent
 automatic restoration. No private contents or unrelated repository lists are fetched.
 
 For the [migration notice](review-notices.md) the Worker can request the public `ooga.json` and
-the headers alone for `src/<handle>.js` under the character's directory on `raw.githubusercontent.com`.
-Both requests use the synced public repository name and commit, without credentials or browser details.
+the headers alone for `src/<handle>.js`, `portrait.png` and the applicable files under `legacy/`
+(`voxel.js`, `fit.json`, `portrait.png` or `shell.json`) in the character's directory.
+These requests to `raw.githubusercontent.com` use the synced public repository name and commit,
+without credentials or browser details.
 
 The island Worker also uses GitHub on behalf of players who opt into a
 [personal wardrobe](character-repos.md#personal-wardrobe). It reads the

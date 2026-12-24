@@ -201,7 +201,8 @@ Three lists in `src/js/contributor-identities.js` are public, in the source and 
 **Guide me there** keeps the selected map destination in this browser’s localStorage under `ooga-map-guide` so the arrow can resume after a reload. Dismissing the guide or using Travel clears it. The key contains no coordinates or identity and stays on this device.
 
 For the signed-in owner's migration notice the Worker can recheck the public manifest and ask GitHub
-whether the conventional editable file exists at that commit. It returns the layout and file status
+whether the conventional editable file, portrait and applicable legacy assets exist at that commit.
+It asks for headers only, never downloads these assets, and returns the layout and file status
 only to the owner. It stores neither the hint nor the file. No other player receives the checklist.
 
 After **Copy message for my clanker**, this browser keeps the time it was copied under the account's id (localStorage `oogaboogaland.move-asked.<id>`), only to recheck migration progress on reload. It is removed on completion or a publishing hold and ignored after two days. It is never sent.

@@ -828,6 +828,13 @@ const status = async (env, playerId) => {
 
 // The bell alone asks about the layout. Use the last successful manifest head, which can be newer
 // than an unchanged body's publication. Never download a builder or turn a failed read into a gap.
+const presentAt = async (base, path, signal) => {
+  try {
+    const reply = await fetch(base + path, { method: "HEAD", redirect: "manual", signal });
+    return reply.status === 200 ? true : reply.status === 404 ? false : null;
+  } catch { return null; }
+};
+
 const migrationStatus = async (env, player, handle, state) => {
   const { head, repository, repositoryId, error, characters } = state;
   if (!repositoryId || !repository || !SHA.test(head) || error) return null;
@@ -840,11 +847,12 @@ const migrationStatus = async (env, player, handle, state) => {
       names.find(h => castName(h, player.login).toLowerCase() === own);
     layout = { standard, named: named || null };
     if (named && state.canExport && characters.some(c => c.handle.toLowerCase() === own)) {
-      layout.source = null;
-      const path = characterPath(standard, named).replace("character.json", "src/" + named + ".js");
-      const reply = await fetch(`https://raw.githubusercontent.com/${repository}/${head}/${path}`,
-        { method: "HEAD", redirect: "manual", signal: AbortSignal.timeout(3000) });
-      if (reply.status === 200 || reply.status === 404) layout.source = reply.status === 200;
+      const base = `https://raw.githubusercontent.com/${repository}/${head}/` + characterPath(standard, named).replace("character.json", "");
+      const files = CAST.get(own).migration_files, signal = AbortSignal.timeout(3000);
+      // At most five headers under one deadline. Keep source separate for older clients.
+      const [source, ...assets] = await Promise.all(["src/" + named + ".js", ...files].map(path => presentAt(base, path, signal)));
+      layout.source = source;
+      layout.files = Object.fromEntries(files.map((path, i) => [path, assets[i]]));
     }
   } catch { /* The owner can still see their last sync and retry. */ }
   return layout;
@@ -1048,7 +1056,7 @@ const handleRepo = async (request, env, url) => {
     if (url.searchParams.get("migration") === "1") {
       const cast = CAST.get(found.character.handle.toLowerCase());
       state.ownerId = player.id;
-      state.canExport = !!cast?.custom_character && (cast.has_look_code || Object.keys(cast.look).length > 0);
+      state.canExport = !!cast?.migration_files;
       state.migration = await migrationStatus(env, player, found.character.handle, state);
     }
     return json(state);

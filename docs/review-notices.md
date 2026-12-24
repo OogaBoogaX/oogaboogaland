@@ -33,6 +33,7 @@ points to the same card. There is no broadcast or new inbox record.
 | A linked `ooga-characters` repository | Rename in place, preserving the numeric ID and history |
 | Standard 1 | Move the declared folders and manifest together to standard 2, preserving character data |
 | A published cast design without the usual editable file | An optional check for alternate sources and a [local comparison](character-repos.md). A missing conventional path alone cannot prove the source is absent |
+| A published design with missing backup files | Only the missing current portrait, original builder, individual fit or historical Chat tile. Pinned offline copies use their reviewed files, including the original shell |
 | A sync problem | Resolve that first. A pause or daily limit calls for waiting. A room problem calls for checking the room |
 | A current layout with no known steps | No migration card |
 
@@ -41,12 +42,20 @@ publishing or renaming. Only an unpublished cast look downloads `<handle>-ooga.j
 Existing published designs stay in place, including those under a former name. An editable builder
 is optional. The island never requires a pet, outfit, movement or bedroom for migration.
 
+The [completion tool](character-repos.md#finish-a-partial-migration) prepares additions outside
+the checkout. The bell uses file presence only. It never certifies a source, approves new
+artwork or compares a player's work with the island fallback. Verify the live body and offline
+archive separately. A generic Chat portrait never becomes a player task.
+
 The private [repository status](character-repos.md) is read on sign-in and when the player's
-character changes. **Check now** also finds a rename, layout change or source-only commit.
+character changes. **Check now** also finds a rename, layout change or file-only commit.
 If metadata is temporarily unavailable during an update, the card offers a retry.
-After a handoff the visible page checks every 20 seconds for up to 20 minutes. The account's
+After a handoff the visible page checks every 20 seconds for up to 20 minutes. When only
+optional files or a metadata retry remain, automatic checks read the synced commit without
+using the owner's daily file checks. **Check now** still requests a fresh sync. The account's
 copy time in localStorage lets a reload resume checks for up to two days. Successful completion
-clears it. A publishing hold stops polling.
+clears it. A timeout on reload resumes the retry card only for a recent handoff.
+A publishing hold stops polling.
 
 Folded under it, for a player with no agent, where the Worker can save to repositories:
 
