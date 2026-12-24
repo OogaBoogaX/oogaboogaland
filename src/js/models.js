@@ -1441,7 +1441,7 @@
     // The hip's height over the soles: the refined body's longer legs (see FINE). Authored legs stay five units.
     const legH = LEG_UNITS * u;
     // How much longer a male build's shins are drawn (see SHIN), which stands it taller.
-    let longer = 0;
+    let longer = 0, hipOverride;
     const root = createNode({ position: { x: 0, y: legH, z: 0 } });
     const eyeCells = [];
     // nose: the beard's nose jitter pair; lid: closed-eye colour; headEmissive: lit head indices
@@ -2213,6 +2213,9 @@
         fist = model.fist;
         parts.club.scale.x = parts.club.scale.y = parts.club.scale.z = 1 / armScale;
         modelled = true;
+        // An explicitly authored lower hip is metadata for pose/seat mechanics. The model
+        // hook places the root and meshes; do not move any joints or change headOffset here.
+        hipOverride = model.hipOverride;
         // Lift the standing root with the longer legs. Pets stay at floor level.
         if (model.frameV2 || !traits.slim) {
           longer = (model.frameV2 ? model.legExtra : BL.heroBody.SHIN) * u;
@@ -2352,7 +2355,13 @@
       }
       return face;
     };
-    return { root, parts, traits, modelled, elbow, back, armScale, fist, hip: legH + longer, headOffset: 1.1 * h + legH + longer + TORSO_RISE * u - 5 * u, headOpen, headClosed, get portraitHead() { return faceHead(); }, skins, clubRest, clubCarry, tint, gunHeadBounds: BL.scene.boundsOf(headOpen) };
+    // A lower hip is only valid when the finished root already stands at that height.
+    // Keep the default rig and head offset exactly as before when the hook does not opt in.
+    const standardHip = legH + longer;
+    if (hipOverride !== undefined && (!Number.isFinite(hipOverride) || hipOverride < 0.05
+        || hipOverride > standardHip || !Number.isFinite(root.position.y)
+        || Math.abs(root.position.y - hipOverride) > 1e-9)) throw new Error("model.hipOverride must match the authored standing root and be between 0.05 and the standard hip");
+    return { root, parts, traits, modelled, elbow, back, armScale, fist, hip: hipOverride === undefined ? standardHip : hipOverride, headOffset: 1.1 * h + legH + longer + TORSO_RISE * u - 5 * u, headOpen, headClosed, get portraitHead() { return faceHead(); }, skins, clubRest, clubCarry, tint, gunHeadBounds: BL.scene.boundsOf(headOpen) };
   };
   // Traits hash from the handle, so one handle always builds the same voxels.
   // Callers get fresh nodes over shared geometry: one build per contributor, GPU records survive a scene swap.
@@ -3162,4 +3171,306 @@
     return deep;
   };
   BL.models = { deepBody, cloneArticulated, STYLE, GUN_BANANA_SCALE, BODY, characterGeometry, foliageLods, paintFoliageAtlas, addLods, beam, forwardLathe, turn, shaded, shadedSteps, torus, along, chain, railParts, columnParts, deckGrid, deckPosts, deckParts, deckRailSpans, stairParts, stairTreads, lanternParts, LANTERN_GLASS, geometry, pushVert, face, cutCylinder, voxCoords, box, bevelBox, panel, lathe, glassVessel, attachGlassShell, tube, ring, polyline, merge, mergeSteps, forward, moved, turnedX, turnedY, turnedZ, prism, cached, cachedSteps, variants, scopedMap, track, setScope, withScope, release, assertReleased, noShadow, makeVox, voxelGeometry, voxelGeometrySteps, voxelFaces, banana, bananaGeometry, bananaTileGeometry, bananaPileCoreGeometry, bananaPileRadiusScale, bananaPileHeightOffset, BANANA_AMMO_SCALE, BANANA_PILE_PROFILE, particleGeometry, spareMagazine, caveman, standIn, QUAD_GAIT, poseQuadruped, templateFor, forgetBaked: (name) => cavemen.delete(name + "\0baked"), forgetCharacter, templateNode: (node) => TEMPLATE_NODE.get(node) || null, CLUB_PALETTE, GOLD_CLUB_PALETTE, labRoom, buildableGeos, die, dieRotationFor };
+})();
+
+// Opt-in authoring primitives. The legacy held props and rounded hand geometry
+// preserve their reviewed historical behavior; existing characters do not use
+// them unless their own builder explicitly selects these hooks. Keep reusable
+// authoring code in OBL and leave character-specific shape profiles in builders.
+(() => {
+  "use strict";
+  const BL = window.BL;
+  const props = (() => {
+    "use strict";
+    const BL = window.BL;
+    const { box, lathe, merge } = BL.models;
+    const { createNode, addChild } = BL.scene;
+    const cigaretteGeometry = (h) => merge(
+      box({ w: 0.035 * h, h: 0.035 * h, d: 0.26 * h, color: "#f3efe4", offset: { z: 0.13 * h } }),
+      box({ w: 0.037 * h, h: 0.037 * h, d: 0.06 * h, color: "#c78b42", offset: { z: 0.29 * h } }),
+      box({ w: 0.04 * h, h: 0.04 * h, d: 0.025 * h, color: "#e35b2d", emissive: 0.7, offset: { z: 0.34 * h } })
+    );
+    const energyCanCache = new Map();
+    const energyCanGeometry = (h) => {
+      const key = `${h}`;
+      let geo = energyCanCache.get(key);
+      if (!geo) {
+        geo = merge(
+          lathe({ profile: [[0.075 * h, -0.18 * h], [0.088 * h, -0.14 * h], [0.088 * h, 0.14 * h], [0.075 * h, 0.18 * h]], segments: 10, color: "#c9ccd2" }),
+          box({ w: 0.12 * h, h: 0.3 * h, d: 0.014 * h, color: "#2458a6", offset: { z: 0.086 * h } }),
+          box({ w: 0.014 * h, h: 0.3 * h, d: 0.12 * h, color: "#2458a6", offset: { x: 0.086 * h } }),
+          box({ w: 0.11 * h, h: 0.028 * h, d: 0.018 * h, color: "#d32f2f", offset: { y: 0.035 * h, z: 0.096 * h } }),
+          box({ w: 0.055 * h, h: 0.045 * h, d: 0.02 * h, color: "#e23d32", offset: { y: -0.045 * h, z: 0.098 * h } }),
+          lathe({ profile: [[0.072 * h, 0.18 * h], [0.065 * h, 0.195 * h], [0, 0.195 * h]], segments: 10, color: "#c9ccd2" }),
+          box({ w: 0.055 * h, h: 0.008 * h, d: 0.025 * h, color: "#5f6670", offset: { y: 0.202 * h } })
+        );
+        energyCanCache.set(key, geo);
+      }
+      return geo;
+    };
+    const wrappedCanGeometry = (h) => {
+      const key = `wrapped/${h}`;
+      let geo = energyCanCache.get(key);
+      if (geo) return geo;
+      const H = BL.heroBody, N = 12, TAU = Math.PI * 2;
+      const silver = "#c9ccd2", rim = "#a9adb5", blue = "#2458a6", navy = "#1b4585";
+      const red = "#d32f2f", yellow = "#ffd23f";
+      const IN = 0.034;
+      const at = (i, r, y) => { const a = (i - 0.5) / N * TAU; return [(Math.sin(a) * r + IN) * h, y * h, Math.cos(a) * r * h]; };
+      const near = (i) => Math.min(i, N - i);
+      const LEVELS = [[-0.18, 0.074], [-0.15, 0.088], [-0.13, 0.088], [-0.075, 0.088], [-0.025, 0.088], [0.015, 0.088], [0.05, 0.088], [0.13, 0.088], [0.15, 0.088], [0.18, 0.074], [0.192, 0.066]];
+      const PAINT = [() => rim, () => silver, () => blue, (i) => near(i) < 1 ? yellow : near(i) < 2 ? red : blue, () => navy, (i) => near(i) < 3 ? red : blue, () => blue, () => silver, () => rim, () => silver];
+      geo = BL.models.geometry();
+      for (let b = 0; b + 1 < LEVELS.length; b++) for (let i = 0; i < N; i++) {
+        const [y0, r0] = LEVELS[b], [y1, r1] = LEVELS[b + 1], a = (i / N) * TAU;
+        H.poly(geo, [at(i, r0, y0), at(i + 1, r0, y0), at(i + 1, r1, y1), at(i, r1, y1)], PAINT[b](i), [Math.sin(a), 0, Math.cos(a)]);
+      }
+      const last = LEVELS[LEVELS.length - 1], first = LEVELS[0];
+      H.poly(geo, Array.from({ length: N }, (_, i) => at(i, last[1], last[0])), rim, [0, 1, 0]);
+      H.poly(geo, Array.from({ length: N }, (_, i) => at(i, first[1], first[0])), rim, [0, -1, 0]);
+      geo = merge(geo, box({ w: 0.05 * h, h: 0.008 * h, d: 0.024 * h, color: "#5f6670", offset: { x: IN * h, y: 0.196 * h, z: 0.02 * h } }));
+      energyCanCache.set(key, geo);
+      return geo;
+    };
+    const modelled = () => BL.models.STYLE === "R";
+    return Object.freeze({
+      cigaretteGeometry, energyCanGeometry, wrappedCanGeometry,
+      club: (k) => modelled() ? { default: wrappedCanGeometry(k.h), rest: { x: 0, z: 0 } }
+        : { default: energyCanGeometry(k.h), rest: { x: 0, z: 0 } },
+      gear(k) {
+        const h = k.h, u = k.u;
+        if (modelled()) {
+          const held = createNode({ position: { x: 0.535 * u, y: -1.02 * u, z: -0.5 * u }, rotation: { x: 2.29, y: 0, z: 0 }, scale: { x: 0.7, y: 0.7, z: 0.7 }, geometry: cigaretteGeometry(h) });
+          held.hand = true;
+          addChild(k.parts.armL, held);
+          return;
+        }
+        addChild(k.parts.armL, createNode({ position: { x: 0, y: -0.62 * h, z: 0.16 * h }, geometry: cigaretteGeometry(h) }));
+      },
+    });
+  })();
+  // Two rounded fingers and one opposed thumb; optional legacy grip offset.
+  const roundedThreeDigitHands = (() => {
+    "use strict";
+    const BL = window.BL, M = BL.models, TAU = Math.PI * 2;
+    const rgb = color => typeof color === "string" ? BL.math.hexToRgb(color) : color;
+    const mix = (a, b, t) => a + (b - a) * t;
+    const cat = (a, b, c, d, t) => .5 * (2 * b + (-a + c) * t + (2 * a - 5 * b + 4 * c - d) * t * t + (-a + 3 * b - 3 * c + d) * t * t * t);
+
+    const skinMesh = () => {
+      const g = M.geometry();
+      g.smooth = true;
+      g.characterPart = true;
+      return g;
+    };
+    const joinRings = (g, rings, color, outward) => {
+      for (let j = 0; j + 1 < rings.length; j++) for (let i = 0; i < rings[j].length; i++) {
+        const next = (i + 1) % rings[j].length;
+        const ids = [rings[j][i], rings[j][next], rings[j + 1][next], rings[j + 1][i]];
+        const p = ids.map(id => g.verts.slice(id * 3, id * 3 + 3));
+        const a = p[1].map((v, k) => v - p[0][k]), b = p[2].map((v, k) => v - p[0][k]);
+        const n = [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+        const middle = [0, 1, 2].map(k => p.reduce((sum, v) => sum + v[k], 0) / 4);
+        const out = outward(j, middle);
+        if (n.reduce((sum, v, k) => sum + v * out[k], 0) < 0) ids.reverse();
+        M.face(g, ids, color);
+      }
+    };
+
+    // The sleeve enters the original wrist opening. The palm rounds out below it without a cuff or a fourth digit.
+    const palm = (g, wrist, color) => {
+      const rows = [
+        [1.88, wrist[0], wrist[1], 0], [1.22, wrist[0], wrist[1], 0],
+        [.94, 1.50, 1.12, -.04], [.52, 1.65, 1.08, -.12],
+        [.06, 1.68, .92, -.27], [-.36, 1.52, .66, -.57], [-.65, 1.29, .38, -.83]
+      ];
+      const rings = rows.map(([y, rx, rz, z]) => Array.from({ length: 20 }, (_, i) => {
+        const a = TAU * i / 20, sx = Math.sin(a), sz = Math.cos(a);
+        return M.pushVert(g, Math.sign(sx) * Math.pow(Math.abs(sx), .78) * rx, y,
+          z + Math.sign(sz) * Math.pow(Math.abs(sz), .78) * rz);
+      }));
+      joinRings(g, rings, color, (j, p) => [p[0], 0, p[2] - (rows[j][3] + rows[j + 1][3]) / 2]);
+      M.face(g, rings[0].slice(), color);
+      M.face(g, rings.at(-1).slice().reverse(), color);
+    };
+
+    // Shared elliptical rings make each bent finger a single smooth, closed volume.
+    const finger = (g, rows, color) => {
+      const path = [];
+      for (let j = 0; j + 1 < rows.length; j++) for (let step = 0; step < 2; step++) {
+        const t = step / 2;
+        path.push(rows[j].map((v, k) => cat(rows[Math.max(0, j - 1)][k], v,
+          rows[j + 1][k], rows[Math.min(rows.length - 1, j + 2)][k], t)));
+      }
+      path.push(rows.at(-1));
+      const rings = path.map(([x, y, z, rx, r], j) => {
+        const p = path[Math.max(0, j - 1)], q = path[Math.min(path.length - 1, j + 1)];
+        const dy = q[1] - p[1], dz = q[2] - p[2], length = Math.hypot(dy, dz) || 1;
+        const ny = dz / length, nz = -dy / length;
+        return Array.from({ length: 12 }, (_, i) => {
+          const a = TAU * i / 12;
+          return M.pushVert(g, x + Math.cos(a) * rx, y + Math.sin(a) * r * ny, z + Math.sin(a) * r * nz);
+        });
+      });
+      joinRings(g, rings, color, (j, p) => p.map((v, k) => v - (path[j][k] + path[j + 1][k]) / 2));
+      M.face(g, rings[0].slice().reverse(), color);
+      M.face(g, rings.at(-1).slice(), color);
+    };
+
+    // Native thumb stations with rounded rather than bevelled sections. Their grip-side envelope stays native.
+    const thumb = (g, side, color, wrist) => {
+      const top = 1.18, full = Math.max(.01, top - (1.6 - wrist[0]) / .58);
+      const wide = y => y >= top ? wrist[0] : y <= full ? 1.6 : mix(wrist[0], 1.6, (top - y) / (top - full));
+      const rows = [
+        [wide(1.25) - .4, 1.25, .55, 1, 0, .36, .55],
+        [wide(.75) - .25, .75, .70, .95, .3, .58, .66],
+        [wide(.2) - .18, .2, .85, .97, -.25, .60, .64],
+        [1.52, -.25, 1.08, .8, -.6, .55, .58],
+        [1.25, -.55, 1.36, .3, -.95, .50, .52],
+        [.8, -.66, 1.46, 0, -1, .47, .47],
+        [.25, -.68, 1.44, 0, -1, .44, .43],
+        [-.1, -.68, 1.40, 0, -1, .30, .30],
+        [-.28, -.68, 1.38, 0, -1, .08, .08]
+      ];
+      const path = [];
+      for (let j = 0; j + 1 < rows.length; j++) for (let step = 0; step < 2; step++)
+        path.push(rows[j].map((v, k) => mix(v, rows[j + 1][k], step / 2)));
+      path.push(rows.at(-1));
+      const rings = path.map(([x, y, z, nx, ny, t, w]) => Array.from({ length: 12 }, (_, i) => {
+        const a = TAU * i / 12;
+        return M.pushVert(g, side * (x + nx * t * Math.cos(a)), y + ny * t * Math.cos(a), z + w * Math.sin(a));
+      }));
+      joinRings(g, rings, color, (j, p) => [p[0] - side * (path[j][0] + path[j + 1][0]) / 2,
+        p[1] - (path[j][1] + path[j + 1][1]) / 2, p[2] - (path[j][2] + path[j + 1][2]) / 2]);
+      M.face(g, side < 0 ? rings[0].slice() : rings[0].slice().reverse(), color);
+      M.face(g, side < 0 ? rings.at(-1).slice().reverse() : rings.at(-1).slice(), color);
+    };
+
+    const make = (k, baseBody, { cigaretteGripX = 0, fallbackSkin = "#c99a6d" } = {}) => {
+      const old = baseBody.handR, verts = old && old.verts;
+      if (!verts || !verts.length) throw new Error("Three-digit hands need the native base hand first");
+      let top = -Infinity;
+      for (let i = 1; i < verts.length; i += 3) top = Math.max(top, verts[i]);
+      // Measure the native mesh, so an enclosing arm-scale adjustment cannot move the hand's attachment frame.
+      const unit = top / 1.88;
+      let wx = 0, wz = 0;
+      for (let i = 0; i < verts.length; i += 3) if (Math.abs(verts[i + 1] - top) < unit * .001) {
+        wx = Math.max(wx, Math.abs(verts[i] / unit)); wz = Math.max(wz, Math.abs(verts[i + 2] / unit));
+      }
+      const wrist = [wx || 1.35, wz || 1.30], color = rgb(k.traits.skin || fallbackSkin);
+      const cigaretteX = cigaretteGripX * k.u / unit;
+      const build = (side, point = false) => {
+        const g = skinMesh();
+        palm(g, wrist, color);
+        for (const sign of [-1, 1]) {
+          const x = sign * (side > 0 ? .9 : .82), width = side > 0 ? .64 : .74;
+          const points = point && sign === side ? [
+            [x, -.50, -.96, width, .34], [x, -.96, -.95, width, .36],
+            [x, -1.65, -.89, width * .94, .36], [x, -2.35, -.86, width * .85, .34],
+            [x, -2.62, -.86, width * .56, .26], [x, -2.79, -.86, .05, .04]
+          ] : [
+            [x, -.48, -.96, width, .34], [x, -.83, -.93, width, .34],
+            [x, -1.17, -.44, width, .35], [x, -1.22, .13, width, .35],
+            [x, -1.02, .58, width, .34], [x, -.72, .76, width, .34],
+            [x, -.39, .74, width * .97, .32], [x, -.18, .68, width * .64, .23],
+            [x, -.10, .62, .05, .04]
+          ];
+          // The left fingers part around the cigarette's EXISTING x coordinate. The cigarette itself is untouched.
+          if (side > 0 && !point) points.forEach((p, i) => { p[0] += cigaretteX * [0, .35, 1, 1, 1, .9, .8, .7, .65][i]; });
+          finger(g, points, color);
+        }
+        thumb(g, side, color, wrist);
+        for (let i = 0; i < g.verts.length; i++) g.verts[i] *= unit;
+        return g;
+      };
+      const handR = build(-1), handL = build(1);
+      for (const [g, side] of [[handR, -1], [handL, 1]]) {
+        let pointed;
+        g.pointing = () => pointed || (pointed = build(side, true));
+      }
+      // Native palm/span/7-point thumb measurements keep held and slung equipment placement unchanged.
+      return { handR, handL, fist: baseBody.fist };
+    };
+    return make;
+  })();
+  const primitive = (() => {
+    "use strict";
+    const BL = window.BL, M = BL.models;
+    const TAU = Math.PI * 2;
+    const rgb = BL.math.hexToRgb;
+    const mix = (a, b, t) => a + (b - a) * t;
+    const shade = (color, amount) => rgb(color).map(v => Math.max(0, Math.min(255, Math.round(v * amount))));
+    const smooth = (...parts) => { const g = M.merge(...parts); g.smooth = true; return g; };
+
+    // Shared rings produce continuous shading. A tiny deterministic surface variation suggests fleece
+    // without alpha textures, external assets, or thousands of loose fur strands.
+    function loft(rows, color, { segments = 48, fleece = 0, subdivisions = 3 } = {}) {
+      const g = M.geometry(), rings = [], profile = [];
+      const cat = (a, b, c, d, t) => .5 * ((2*b) + (-a+c)*t + (2*a-5*b+4*c-d)*t*t + (-a+3*b-3*c+d)*t*t*t);
+      for (let j = 0; j < rows.length - 1; j++) for (let step = 0; step < subdivisions; step++) {
+        const t = step / subdivisions;
+        profile.push(rows[j].map((v, k) => k === 0 ? mix(v, rows[j+1][k], t)
+          : cat(rows[Math.max(0,j-1)][k], v, rows[j+1][k], rows[Math.min(rows.length-1,j+2)][k], t)));
+      }
+      profile.push(rows[rows.length-1]);
+      for (let j = 0; j < profile.length; j++) {
+        const [y, rx, rz, cz = 0, cx = 0] = profile[j], ring = [];
+        for (let i = 0; i < segments; i++) {
+          const a = i / segments * TAU;
+          const grain = fleece * Math.sin(i*2.39+j*4.13) * Math.sin(Math.PI*j/(profile.length-1));
+          ring.push(M.pushVert(g, cx+Math.sin(a)*(Math.max(.0005,rx)+grain), y,
+            cz+Math.cos(a)*(Math.max(.0005,rz)+grain)));
+        }
+        rings.push(ring);
+      }
+      for (let j = 0; j < rings.length-1; j++) for (let i = 0; i < segments; i++) {
+        const next = (i+1)%segments, colorJitter = fleece ? 1 + .014*Math.sin(i*7.31+j*4.27) : 1;
+        M.face(g, [rings[j][i],rings[j][next],rings[j+1][next],rings[j+1][i]], shade(color,colorJitter));
+      }
+      // At most 48 corners, within the baked format's per-face limit.
+      M.face(g, rings[0].slice().reverse(), rgb(color));
+      M.face(g, rings[rings.length-1].slice(), rgb(color));
+      g.smooth = true; return g;
+    }
+
+    function ellipsoid(center, radius, color, { segments=28, rings=16, widthBias=0, flatness=1 } = {}) {
+      const g = M.geometry(), levels = [];
+      const bottom = M.pushVert(g, center[0], center[1]-radius[1], center[2]);
+      for (let j=1; j<rings; j++) {
+        const lat = -Math.PI/2 + Math.PI*j/rings, y = Math.sin(lat), r = Math.cos(lat), level=[];
+        for(let i=0;i<segments;i++) {
+          const a=TAU*i/segments;
+          level.push(M.pushVert(g,center[0]+radius[0]*Math.sin(a)*r*(1+widthBias*y),
+            center[1]+radius[1]*Math.sign(y)*Math.pow(Math.abs(y),flatness),center[2]+radius[2]*Math.cos(a)*r));
+        }
+        levels.push(level);
+      }
+      const top=M.pushVert(g,center[0],center[1]+radius[1],center[2]), c=rgb(color);
+      for(let i=0;i<segments;i++) {
+        const n=(i+1)%segments;
+        M.face(g,[bottom,levels[0][n],levels[0][i]],c);
+        M.face(g,[levels.at(-1)[i],levels.at(-1)[n],top],c);
+      }
+      for(let j=0;j<levels.length-1;j++) for(let i=0;i<segments;i++) {
+        const n=(i+1)%segments;
+        M.face(g,[levels[j][i],levels[j][n],levels[j+1][n],levels[j+1][i]],c);
+      }
+      g.smooth=true; return g;
+    }
+
+    function stroke(path, radius, color, rings=16, segments=10) {
+      const tube=M.tube({path,radius:()=>radius,rings,segments,colorFn:()=>color});
+      const a=path(0),b=path(1);
+      return smooth(tube,
+        ellipsoid([a.x,a.y,a.z],[radius,radius,radius],color,{segments:12,rings:8}),
+        ellipsoid([b.x,b.y,b.z],[radius,radius,radius],color,{segments:12,rings:8}));
+    }
+    return Object.freeze({ puppetLoft: loft, puppetEllipsoid: ellipsoid, puppetStroke: stroke, mix, shade, smooth });
+  })();
+  BL.characterAuthoringHelpers = Object.freeze({
+    legacyWrappedCanClub: props.club,
+    legacyCigaretteGear: props.gear,
+    roundedThreeDigitHands,
+    ...primitive
+  });
 })();
