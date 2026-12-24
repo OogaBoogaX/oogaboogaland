@@ -244,6 +244,19 @@ export const createCoordinator = (gh, bot) => {
       throw new Error("Direct rock character changes cannot be quarantined after a push. Require PRs and the character checks in branch rules.");
     }
   };
+  // Only installations without the character App use the Actions check.
+  const actionsIdentity = async (head, actions) => {
+    const runs = (await gh.api(`commits/${head}/check-runs?check_name=${encodeURIComponent(IDENTITY_STATUS)}&filter=latest`)).check_runs
+      .filter((check) => check.app?.slug === "github-actions");
+    // Newer events can cancel older runs on this head. Every other run from the trusted checker must pass.
+    const checker = [];
+    for (const check of runs) {
+      const origin = (await actions.api(`actions/runs?check_suite_id=${check.check_suite.id}&per_page=1`)).workflow_runs[0];
+      if (origin?.path === IDENTITY_WORKFLOW && origin.event === "pull_request_target") checker.push(check);
+    }
+    const settled = checker.filter((check) => check.conclusion !== "cancelled");
+    return settled.length > 0 && settled.every((check) => check.conclusion === "success");
+  };
   // rock's merge queue tests each PR merged onto the latest rock, and rock requires the character statuses on that
   // commit too. The PR's own changes are what its head was checked for, so its passing results carry over: only to a
   // commit GitHub's queue holds for that PR at that head, and for a PR changing characters only once it already
@@ -263,18 +276,8 @@ export const createCoordinator = (gh, bot) => {
     const latest = new Map();
     for (const row of await gh.list(`commits/${pr.head.sha}/statuses`)) if (!latest.has(row.context)) latest.set(row.context, row);
     const passed = (context) => latest.get(context)?.state === "success" && latest.get(context).creator?.login === bot;
-    const runs = (await gh.api(`commits/${pr.head.sha}/check-runs?check_name=${encodeURIComponent(IDENTITY_STATUS)}&filter=latest`)).check_runs
-      .filter((check) => check.app?.slug === "github-actions");
-    // Only the checker's own runs count: a PR can add an Actions job of the same name, even in the checker's concurrency
-    // group to cancel it. Each pull_request_target event runs the checker again on the same head and a newer event
-    // cancels the older run, so its cancelled runs drop out; every other run must have passed.
-    const checker = [];
-    for (const check of runs) {
-      const origin = (await actions.api(`actions/runs?check_suite_id=${check.check_suite.id}&per_page=1`)).workflow_runs[0];
-      if (origin?.path === IDENTITY_WORKFLOW && origin.event === "pull_request_target") checker.push(check);
-    }
-    const settled = checker.filter((check) => check.conclusion !== "cancelled");
-    const identity = passed(IDENTITY_STATUS) || settled.length > 0 && settled.every((check) => check.conclusion === "success");
+    const identity = bot === BOT ? await actionsIdentity(pr.head.sha, actions)
+      : passed(IDENTITY_STATUS) && latest.get(IDENTITY_STATUS).description === `Character identity for PR #${number}`;
     if (!passed(STATUS) || !passed(BUNDLE_STATUS) || !identity) return refuse(`PR #${number}'s head has not passed the character checks`);
     // Statuses are commit-wide. A second PR at the same SHA cannot
     // borrow a review, and a later dismissal or hold still stops the queue.

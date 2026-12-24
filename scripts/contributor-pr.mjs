@@ -154,7 +154,16 @@ export const checkCharacterIdentities = async (pr, apply = false) => {
   return changed;
 };
 
+// The files endpoint follows the live PR. Never credit an older event's
+// head with a result computed from a different revision.
+export const checkIdentityEvent = async (pr) => {
+  await checkCharacterIdentities(pr);
+  const latest = await github(`pulls/${pr.number}`);
+  if (latest.state !== "open" || latest.head.sha !== pr.head.sha || latest.base.ref !== pr.base.ref)
+    throw new Error("PR changed during character identity validation");
+};
+
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const event = JSON.parse(readFileSync(process.env.GITHUB_EVENT_PATH, "utf8"));
-  if (event.pull_request) await checkCharacterIdentities(event.pull_request);
+  await checkIdentityEvent(event.pull_request);
 }

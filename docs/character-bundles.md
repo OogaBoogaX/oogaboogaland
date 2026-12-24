@@ -104,9 +104,21 @@ PRs and checks and writes statuses. The comment job needs PR write access.
 The separate page artifact writer still needs contents write access.
 
 Keep **Character intake** and **Character bundle safety** bound to the App,
-and **Character identity ownership** required. The queue checks that the PR
-head, GitHub's queued commit and the status authors match. A character PR
-must already contain the queue base. The queue verifies the PR number on
+and **Character identity ownership** required. With the App configured,
+two jobs without a checkout report pending and the final result on the PR
+head. Each requests only status write access for this repository. Between
+them the checker runs from the trusted base with read-only access. Without
+the App, the Actions check keeps the required name.
+
+The queue takes the latest identity status from the configured App only
+when it passed for this PR. Older open PRs with only an Actions result
+need a new event under the updated workflow before queueing. Verify the
+provider on a fork PR, a queued commit and a generated page commit before
+considering any change to the required source.
+
+The queue checks that the PR head, GitHub's queued commit and the status
+authors match. A character PR must already contain the queue base.
+The queue verifies the PR number on
 the statuses, checks for a late hold and rechecks the current review or
 the authority for a manual merge. The generated page artifact commit
 retains its own required checks.

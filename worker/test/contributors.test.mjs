@@ -5,7 +5,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import { runInNewContext } from "node:vm";
 import { STATS_URL, contributorRows, createContributorLookup, createOwnedCharacterLookup, oogatron } from "../src/contributor-policy.js";
 import { defaultAdditions, missingCharacters, characterSource, retiredCharacters } from "../../scripts/sync-characters.mjs";
-import { checkCharacterIdentities, identityAdvice, mergedPull } from "../../scripts/contributor-pr.mjs";
+import { checkCharacterIdentities, checkIdentityEvent, identityAdvice, mergedPull } from "../../scripts/contributor-pr.mjs";
 import { declaredIdentity, mayAuthorIdentity } from "../../scripts/character-identity.mjs";
 import { CharacterRejection, parseSafeCharacter, scanCharacter, screenFinding, safeCharacterSource, checkOwner, isGitHubDisplayRename } from "../../scripts/character-safety.mjs";
 import { HOSTED_CAST, checkHosting, digest, inspectSubmission } from "../../scripts/character-submissions.mjs";
@@ -1407,6 +1407,7 @@ test("the identity check lets a verified override delete a malformed character w
   t.after(() => { for (const [key, value] of Object.entries(saved)) { if (value === undefined) delete process.env[key]; else process.env[key] = value; } });
   const removed = "src/characters/doggyballs.js", added = "src/characters/natalievarty.js";
   let permission = "admin", addedSource = 'BL.characters.add({ handle: "natalievarty", joined: 1, lastCommit: 2 });';
+  const latest = { state: "open", head: { sha: "head" }, base: { ref: "rock" } };
   let files = [{ filename: removed, status: "removed" }, { filename: added, status: "added" }];
   const fetched = [];
   t.mock.method(globalThis, "fetch", async (url) => {
@@ -1414,7 +1415,8 @@ test("the identity check lets a verified override delete a malformed character w
     fetched.push(path);
     const file = (source) => ({ type: "file", encoding: "base64", size: source.length, content: Buffer.from(source).toString("base64") });
     let data;
-    if (path.startsWith("pulls/600/files")) data = files;
+    if (path === "pulls/600") data = latest;
+    else if (path.startsWith("pulls/600/files")) data = files;
     else if (path.startsWith("collaborators/")) data = { permission };
     else if (path === `contents/${removed}?ref=base`) data = file('BL.characters.add({ handle: "doggyballs", ...hostile });');
     else if (path === `contents/${added}?ref=head`) data = file(addedSource);
@@ -1442,10 +1444,19 @@ test("the identity check lets a verified override delete a malformed character w
     await assert.rejects(checkCharacterIdentities(pr("priority-policy")), /operator authority/, "priority recovery is privileged policy, including renamed-away paths");
     assert.deepEqual(await checkCharacterIdentities(pr("priority-policy", { user: { ...OPERATORS[0], type: "User" } })), []);
   }
+  files = [{ filename: ".github/workflows/character-identities.yml", status: "modified" }];
+  const event = pr("workflow", { user: { ...OPERATORS[0], type: "User" } });
+  await assert.rejects(checkIdentityEvent(pr("workflow")), /operator authority/);
+  await checkIdentityEvent(event);
+  latest.head.sha = "new-head";
+  await assert.rejects(checkIdentityEvent(event), /PR changed/);
+  latest.head.sha = "head";
+  latest.base.ref = "other";
+  await assert.rejects(checkIdentityEvent(event), /PR changed/);
 });
 
 test("rock's merge queue gets a PR's character statuses only for the commit GitHub queued for that head", async () => {
-  const bot = "private-app[bot]", repo = "example/land", head = "a".repeat(40), base = "b".repeat(40), queued = "c".repeat(40);
+  const bot = "github-actions[bot]", app = "private-app[bot]", repo = "example/land", head = "a".repeat(40), base = "b".repeat(40), queued = "c".repeat(40);
   const run = { head_branch: `gh-readonly-queue/rock/pr-7-${base}`, head_sha: queued, head_repository: { full_name: repo } };
   const f = { entries: [{ headCommit: { oid: queued }, pullRequest: { number: 7, headRefOid: head } }], compare: "ahead", files: [{ filename: "src/js/hud.js" }],
     statuses: [{ context: "Character intake", state: "success", creator: { login: bot } }, { context: "Character bundle safety", state: "success", creator: { login: bot } }],
@@ -1467,7 +1478,8 @@ test("rock's merge queue gets a PR's character statuses only for the commit GitH
       if (url === `statuses/${queued}` && method === "POST") { f.posted.push(`${data.context}:${data.state}`); return {}; }
       throw new Error(`Unexpected API call ${url}`);
     } };
-  const forward = async () => { f.posted = []; await createCoordinator(gh, bot).forwardMergeGroup(run, actions); return f.posted; };
+  let provider = bot;
+  const forward = async () => { f.posted = []; await createCoordinator(gh, provider).forwardMergeGroup(run, actions); return f.posted; };
   const all = (state) => ["Character intake", "Character bundle safety", "Character identity ownership"].map((context) => `${context}:${state}`);
   assert.deepEqual(await forward(), all("success"), "a cleared PR's results carry onto its queued commit");
   f.identity.push({ id: 2, app: { slug: "github-actions" }, check_suite: { id: 20 }, conclusion: "failure" }, { id: 4, app: { slug: "github-actions" }, check_suite: { id: 40 }, conclusion: "success" });
@@ -1475,6 +1487,19 @@ test("rock's merge queue gets a PR's character statuses only for the commit GitH
   f.identity = [{ id: 1, app: { slug: "github-actions" }, check_suite: { id: 10 }, conclusion: "cancelled" }, { id: 5, app: { slug: "github-actions" }, check_suite: { id: 50 }, conclusion: "success" }];
   assert.deepEqual(await forward(), all("failure"), "another workflow's run counts for nothing, even with the checker cancelled");
   f.identity = [{ id: 3, app: { slug: "github-actions" }, check_suite: { id: 30 }, conclusion: "success" }, { id: 1, app: { slug: "github-actions" }, check_suite: { id: 10 }, conclusion: "cancelled" }];
+  provider = app;
+  for (const row of f.statuses) row.creator.login = app;
+  assert.deepEqual(await forward(), all("failure"), "an App installation waits for its own identity result");
+  const identity = { context: "Character identity ownership", state: "success", creator: { login: app }, description: "Character identity for PR #7" };
+  f.statuses.push(identity);
+  for (const change of [{ state: "pending" }, { state: "failure" }, { state: "error" }, { creator: { login: bot } },
+    { description: "Character identity for PR #8" }, { description: "Trusted generated-character and activity commit" }]) {
+    f.statuses.unshift({ ...identity, ...change });
+    assert.deepEqual(await forward(), all("failure"), "only the latest App success for this PR counts");
+    f.statuses.shift();
+  }
+  f.identity = [];
+  assert.deepEqual(await forward(), all("success"), "the App status carries without a second Actions check");
   f.compare = "diverged";
   assert.deepEqual(await forward(), all("success"), "a PR changing no characters needs no update");
   f.files = [{ filename: "src/characters/owner.js" }];
