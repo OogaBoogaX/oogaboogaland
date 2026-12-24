@@ -818,6 +818,10 @@ across the player, other viewers and the ghost.
 
 ## Main room
 
+Read the [personal bedroom customization rules](personal-bedroom-rules.md)
+for what you can publish yourself, the fixed room footprint and the boundary
+between personal designs and new shared game capabilities.
+
 Walk up to an open bedroom in HQ or B1. The map updates open doors and owners while you stay on the same floor. With a
 custom Ooga, choose **Reserve for 1 hour** to get exclusive time to publish.
 Your GitHub login and the time remaining appear above the original sign.

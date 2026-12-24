@@ -57,6 +57,9 @@ No permission needed. Open a draft PR.
   play. Publish your design in your own public `ooga` repository. If joining
   is closed and you have no cast entry, send only the joining file in a PR.
   [Make your Ooga](docs/make-your-ooga.md) walks you through both paths.
+- **Your own bedroom.** Claim and customize it with existing supported
+  room settings and layouts in your own repository or the in-game editor.
+  No OBL PR is needed. Follow the [personal bedroom rules](docs/personal-bedroom-rules.md).
 - **Bug fixes**, with what was wrong and how to see it.
 - **Performance and accessibility fixes** that leave behaviour as it was.
 - **Corrections to docs.**
@@ -83,6 +86,8 @@ contributor's thumbs-up, or a comment from an automated reviewer.
   what you can prepare now. An idea that needs a tab to *do* something often
   fits better as a place in the world, such as a Timechain Sphere room; say so
   in the issue and a maintainer will help find its home.
+- **New shared bedroom capabilities:** new room formats, interaction types,
+  collision or access rules. See the [personal bedroom rules](docs/personal-bedroom-rules.md).
 - **Anything on the backend:** Worker routes, Durable Objects, storage, paid
   APIs, secrets. These cost money to run and someone has to operate them.
 - **Anything that reaches outside the page:** a new network origin, a

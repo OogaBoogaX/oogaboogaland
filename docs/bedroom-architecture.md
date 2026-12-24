@@ -1,5 +1,8 @@
 # Personal bedroom architecture
 
+See the [personal bedroom customization rules](personal-bedroom-rules.md)
+for the fixed footprint and the requirements for any future custom room format.
+
 Personal bedrooms run on the [hosted island](auth-and-presence.md#personal-bedroom-access)
 and in the [local HQ preview](debug.md). The editor owns the complete layout and its byte
 limit. Before accepting the architecture member, run
