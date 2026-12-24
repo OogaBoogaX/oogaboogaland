@@ -449,26 +449,18 @@
       modeDestinationLabel: $("destination-hud-label"),
       modeFace: $("mode-face-icon"),
       modeDestinationName: $("detached-destination-name"),
-      primary: $("primary-hud"),
       primaryIcon: $("primary-icon"),
       gorillaSmash: $("gorilla-smash-hud"),
       gorillaStrength: $("gorilla-strength"),
       gorillaStrengthFill: $("gorilla-strength-fill"),
       weapon: $("weapon-hud"),
-      weaponToggle: $("weapon-hud"),
-      weaponReadout: $("weapon-readout"),
-      weaponLabel: $("weapon-ammo-label"),
       weaponAmmo: $("weapon-ammo-count"),
-      weaponCompact: $("weapon-ammo-compact"),
-      weaponMagazine: $("weapon-magazine"),
-      weaponBananas: [...$("weapon-magazine").querySelectorAll(".weapon-banana")],
+      weaponBananas: [...$("weapon-bananas").children],
       magazine: $("magazine-hud"),
-      magazineIcon: $("magazine-hud").querySelector(".magazine-icon"),
-      magazineFront: $("magazine-front"),
       magazineAmmo: $("magazine-ammo"),
-      magazineBananas: [...$("magazine-front").querySelectorAll(".magazine-banana")],
+      magazineFill: $("magazine-fill"),
       magazineLowAmmo: $("magazine-ammo-low"),
-      magazineRearBananas: [...$("magazine-back").querySelectorAll(".magazine-banana")],
+      magazineLowFill: $("magazine-fill-low"),
       jetpack: $("jetpack-hud"),
       jetpackCompactFuel: $("jetpack-fuel-compact"),
       jetpackCompactFill: $("jetpack-fuel-compact-fill"),
@@ -484,7 +476,7 @@
     };
     const sheet = BL.sheet.create({ signal });
     sheet.setPlaying(document.body.classList.contains("arcade-game"));
-    el.primary.hidden = true;
+    el.attack.hidden = true;
     el.gorillaSmash.hidden = true;
     el.mode.hidden = true;
     el.weapon.hidden = true;
@@ -501,7 +493,7 @@
     on(window, "resize", () => { viewW = window.innerWidth; viewH = window.innerHeight; });
     // Fit equipment and scene controls around the rail.
     // Observers only schedule a pass after layout or equipment changes; ammo and animation never poll it.
-    const bannerScene = document.body.dataset.activeScene;
+    const bannerScene = document.body.dataset.activeScene, touch = window.matchMedia("(pointer: coarse)");
     const setBanner = (foot, corner, edge) => {
       if (sheet.setBanner(foot, corner, edge)) for (const popup of floatingBoards) popup.fit();
     };
@@ -594,12 +586,12 @@
         // Ember Den's table view, poker-panel.css).
         bannerStyle(document.body, "--rail-room", `${Math.ceil(stageWidth - rail.left)}px`);
       };
-      const radar = $("minimap"), touch = window.matchMedia("(pointer: coarse)");
+      const radar = $("minimap");
       const fitBanner = () => {
         bannerFrame = 0;
         if (document.body.dataset.activeScene !== bannerScene) return;
         if (touch.matches) {
-          // The drawer lifts both buttons. Combat adds Attack and puts Jump above it.
+          // The drawer lifts both buttons. Jump stands above Attack when armed.
           const jump = el.act.getBoundingClientRect(), attack = el.attack.getBoundingClientRect();
           const limit = Math.min(jump.height ? jump.top : viewH, attack.height ? attack.top : viewH);
           bannerStyle(radar, "--map-limit", Math.floor(limit) + "px");
@@ -636,7 +628,7 @@
         bannerEquipment.observe(presets, { attributes: true, subtree: true, childList: true, characterData: true, attributeFilter: ["hidden", "disabled"] });
       }
       for (const button of el.equipmentRow.children) bannerEquipment.observe(button, {
-        attributes: true, attributeFilter: button === el.weapon ? ["hidden", "data-equipped", "data-skin"] : ["hidden"]
+        attributes: true, attributeFilter: button === el.weapon ? ["hidden", "data-skin"] : ["hidden"]
       });
       on(window, "resize", scheduleBanner);
       listeners.push(() => {
@@ -839,7 +831,7 @@
         el.mode.dataset.selected = String(selected);
       }
       if (el.modeFace.hidden === selected) el.modeFace.hidden = !selected;
-      if (stateChanged) { modeCombat = combat; modeView = view; modeCombatEnabled = combatEnabled; syncAttack(); }
+      if (stateChanged) { modeCombat = combat; modeView = view; modeCombatEnabled = combatEnabled; }
       if (identityChanged || stateChanged) {
         el.mode.dataset.shooter = String(selected && combat && combatEnabled);
         el.mode.dataset.combat = String(selected && combat);
@@ -866,180 +858,88 @@
       }
     };
     setDetachedView(detachedPreset);
-    let primaryShown = false, primarySelected = false, primaryAiming = false, primaryHeld = false;
-    let primaryGeometry = null, primaryPointer = -1, primaryKey = "";
-    const finishPrimary = (cancel) => {
-      if (primaryPointer < 0 && !primaryKey) return;
-      const pointer = primaryPointer;
-      primaryPointer = -1; primaryKey = "";
-      if (pointer >= 0 && el.primary.hasPointerCapture(pointer)) el.primary.releasePointerCapture(pointer);
-      if (actionHandler) actionHandler(cancel ? "weapon-primary-cancel" : "weapon-primary-up");
+    // A tap on the item in hand switches weapons. Only a mouse hold can attack from here.
+    // The touch attack below Jump starts immediately. One pointer owns the press through release or cancellation.
+    let weaponPointer = -1, weaponButton = null, weaponTimer = 0, attacking = false;
+    const startAttack = () => {
+      weaponTimer = 0;
+      attacking = true;
+      if (actionHandler) actionHandler("weapon-attack-down");
     };
-    // The AK button's press, held from its pointer's down to its up (its handlers are with the primary's).
-    let weaponPointer = -1;
     const finishWeapon = (cancel) => {
-      if (weaponPointer < 0) return;
-      const pointer = weaponPointer;
-      weaponPointer = -1;
-      if (el.weapon.hasPointerCapture(pointer)) el.weapon.releasePointerCapture(pointer);
-      if (actionHandler) actionHandler(cancel ? "weapon-secondary-cancel" : "weapon-secondary-up");
+      if (!weaponButton) return;
+      const button = weaponButton, pointer = weaponPointer, attack = attacking;
+      window.clearTimeout(weaponTimer);
+      weaponPointer = -1; weaponButton = null; weaponTimer = 0; attacking = false;
+      if (button.hasPointerCapture(pointer)) button.releasePointerCapture(pointer);
+      if (!actionHandler) return;
+      if (attack) actionHandler(cancel ? "weapon-attack-cancel" : "weapon-attack-up");
+      else if (!cancel && canSwitch) actionHandler(el.weapon.dataset.action);
     };
-    // The attack button's press (`#attack-hud`, under the jump button on a touch screen), held as the weapon
-    // button it stands for is: the AK in hand fires while it is held, the club charges its swing (pilot.js
-    // `weapon-attack-down`). Shown in combat while either weapon button is, and named for what it does.
-    let attackPointer = -1, attackLabel = "";
-    const finishAttack = (cancel) => {
-      if (attackPointer < 0) return;
-      const pointer = attackPointer;
-      attackPointer = -1;
-      if (el.attack.hasPointerCapture(pointer)) el.attack.releasePointerCapture(pointer);
-      if (actionHandler) actionHandler(cancel ? "weapon-attack-cancel" : "weapon-attack-up");
-    };
-    const syncAttack = () => {
-      const shown = modeCombat && (!el.primary.hidden || !el.weapon.hidden);
-      if (el.attack.hidden === shown) el.attack.hidden = !shown;
-      if (!shown) finishAttack(true);
-      const label = weaponEquipped || el.primary.hidden ? "Shoot!" : "Hit!";
-      if (label !== attackLabel) { attackLabel = label; el.attack.textContent = label; el.attack.setAttribute("aria-label", label === "Shoot!" ? "Shoot" : "Hit"); }
-    };
-    // (`power`, a swing's strength, is no longer shown: the club's button is the club alone)
-    const setPrimary = (available, selected, geometry, charge = 0, held = false, power = 1, aiming = false, ownerName = "") => {
-      if (!available || !selected && primarySelected || geometry !== primaryGeometry) finishPrimary(true);
-      if (available !== primaryShown) {
-        primaryShown = available;
-      }
-      if (el.primary.hidden !== (!available || !!gorillaEntry)) el.primary.hidden = !available || !!gorillaEntry;
-      if (available && geometry !== primaryGeometry) {
-        renderPrimaryIcon(el.primaryIcon, geometry, BL.characterLegacy.get(ownerName)?.fit?.tallIcon);
-        primaryGeometry = geometry;
-      }
-      if (selected !== primarySelected || aiming !== primaryAiming) {
-        primarySelected = selected; primaryAiming = aiming;
-        el.primary.dataset.equipped = String(selected);
-        el.primary.setAttribute("aria-pressed", String(selected));
-        el.primary.title = !selected ? "Equip primary melee weapon (1)" : "Melee weapon · 0.2s between swings for full power · hold for double damage (1)";
-        el.primary.setAttribute("aria-label", !selected ? "Equip primary melee weapon" : "Melee weapon · allow 0.2 seconds between swings for full power, then hold for double damage");
-      }
-      if (held !== primaryHeld) {
-        primaryHeld = held;
-        el.primary.dataset.charging = String(held);
-      }
-      syncAttack();
-    };
-    let weaponShown = false, weaponEquipped = false, weaponAmmo = -1, weaponDisplayAmmo = -1, weaponReloading = false, weaponCanReload = false, weaponUnlimited = false;
+    let weaponOwner = null, primaryGeometry = null, rifle = false, canSwitch = false, weaponName = "AK-47";
+    let weaponAmmo = -1, weaponLevel = "", weaponFilled = 0;
     let magazineCount = 0, magazineHigh = -1, magazineLow = -1, magazineCanSwap = false;
     let magazineHighReloading = false, magazineLowReloading = false;
-    let weaponTotal = -1, weaponLabelAmmo = -1, weaponLabelEquipped = false, weaponName = "AK-47";
-    const refreshWeaponSummary = () => {
-      const total = weaponUnlimited ? Infinity : Math.max(0, weaponAmmo) + (magazineCount ? Math.max(0, magazineHigh) : 0) + (magazineCount > 1 ? Math.max(0, magazineLow) : 0);
-      const shown = !gorillaEntry && weaponShown && weaponEquipped && magazineCount > 0;
+    const syncMagazine = () => {
+      const shown = !el.weapon.hidden && rifle && magazineCount > 0;
       if (el.magazine.hidden === shown) el.magazine.hidden = !shown;
       const disabled = !shown || !magazineCanSwap;
       if (el.magazine.disabled !== disabled) el.magazine.disabled = disabled;
-      if (total !== weaponTotal) {
-        weaponTotal = total;
-        el.weaponCompact.firstChild.data = weaponUnlimited ? "∞" : String(total);
-        el.weaponCompact.dataset.level = total === 0 ? "empty" : total <= 5 ? "low" : "ok";
-      }
-      const labelAmmo = weaponEquipped ? weaponDisplayAmmo : total;
-      if (labelAmmo !== weaponLabelAmmo || weaponEquipped !== weaponLabelEquipped) {
-        weaponLabelAmmo = labelAmmo; weaponLabelEquipped = weaponEquipped;
-        el.weaponToggle.setAttribute("aria-label", weaponUnlimited ? `${weaponEquipped ? "Fire" : "Equip"} ${weaponName}; unlimited ammunition` : weaponEquipped ? `Fire ${weaponName}; ammo ${labelAmmo} of 30 rounds` : `Equip ${weaponName}; ${total} rounds total`);
-      }
-      syncAttack();
     };
-    // HALLOWEEN: the ghost hunt's gun shows its own icon and name on the one weapon button ("" is the AK's).
+    const labelWeapon = () => {
+      const held = rifle ? weaponName : "Melee weapon";
+      const status = !rifle ? "" : weaponLevel === "unlimited" ? " · unlimited ammunition"
+        : ` · ${weaponAmmo} rounds${weaponLevel === "reloading" ? " · reloading" : ""}`;
+      const swap = canSwitch ? rifle ? " · switch to melee" : " · switch to " + weaponName : "";
+      const label = held + status + swap;
+      el.weapon.setAttribute("aria-label", label);
+      el.weapon.title = touch.matches ? label : label + (rifle ? " · hold to fire" : " · hold to charge");
+    };
+    // The ghost hunt lends only the blaster. The club canvas keeps the Ooga's own gear between switches.
     const setWeaponSkin = (skin) => {
-      const name = skin === "ghost" ? "ghost blaster" : "AK-47";
+      const name = skin === "ghost" ? "Ghost blaster" : "AK-47";
       if (name === weaponName) return;
       weaponName = name;
       el.weapon.dataset.skin = skin;
-      el.weaponToggle.title = weaponEquipped ? `Fire ${name}` : `Equip ${name} (2)`;
-      weaponLabelAmmo = -1;
-      refreshWeaponSummary();
+      labelWeapon();
     };
-    const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
-    const showWeaponAmmo = (ammo) => {
-      if (ammo === weaponDisplayAmmo) return;
-      weaponDisplayAmmo = ammo;
-      el.weaponAmmo.firstChild.data = weaponUnlimited ? "∞" : `${ammo} / 30`;
-      el.weaponMagazine.setAttribute("aria-valuenow", String(ammo));
-      el.weaponMagazine.setAttribute("aria-valuetext", weaponUnlimited ? "Unlimited ammunition" : `${ammo} of 30 rounds`);
-      el.weaponMagazine.dataset.level = weaponUnlimited ? "ok" : ammo === 0 ? "empty" : ammo <= 5 ? "low" : "ok";
-      refreshWeaponSummary();
-    };
-    const clearWeaponLoad = () => {
-      for (const banana of el.weaponBananas) {
-        banana.classList.remove("weapon-banana--loading");
-        banana.style.removeProperty("animation-delay");
+    const setWeapon = (cave) => {
+      const w = cave && cave.weapon;
+      const owner = w && (w.primaryOwned || w.secondaryOwned) ? cave : null;
+      const gun = !!owner && (w.equipped || !w.primaryOwned);
+      const both = !!owner && w.primaryOwned && w.secondaryOwned;
+      const geometry = owner && w.primaryOwned ? cave.parts.club.geometry : null;
+      const changed = owner !== weaponOwner || gun !== rifle || both !== canSwitch;
+      if (changed || geometry !== primaryGeometry) {
+        finishWeapon(true);
+        weaponOwner = owner; rifle = gun; canSwitch = both;
+        if (geometry && geometry !== primaryGeometry) renderPrimaryIcon(el.primaryIcon, geometry, BL.characterLegacy.get(cave.traits.name)?.fit?.tallIcon);
+        primaryGeometry = geometry;
+        el.weapon.dataset.weapon = gun ? "rifle" : "melee";
+        el.weapon.hidden = el.attack.hidden = !owner || !!gorillaEntry;
+        el.attack.textContent = gun ? "Shoot!" : "Hit!";
+        el.attack.setAttribute("aria-label", gun ? "Shoot" : "Hit");
+        syncMagazine();
+      }
+      // Mirror the held AK from the receiver down. The last burst leaves no bananas visible in the magazine.
+      const bananas = gun && cave.parts.gunBananas;
+      while (weaponFilled && (!gun || weaponFilled > bananas.length || !bananas[weaponFilled - 1].visible)) {
+        el.weaponBananas[--weaponFilled].removeAttribute("data-filled");
+      }
+      while (gun && weaponFilled < bananas.length && bananas[weaponFilled].visible) {
+        el.weaponBananas[weaponFilled++].setAttribute("data-filled", "");
+      }
+      const ammo = gun && !w.unlimited ? w.ammo : -1;
+      const level = !gun ? "" : w.unlimited ? "unlimited" : w.reloading ? "reloading" : !ammo ? "empty" : ammo <= 5 ? "low" : "ok";
+      if (changed || ammo !== weaponAmmo || level !== weaponLevel) {
+        weaponAmmo = ammo; weaponLevel = level;
+        if (gun) el.weaponAmmo.firstChild.data = w.unlimited ? "∞" : String(ammo);
+        el.weapon.dataset.level = level;
+        labelWeapon();
       }
     };
-    on(el.weaponMagazine, "animationstart", (event) => {
-      if (event.animationName !== "weapon-banana-load" || !weaponShown || !weaponEquipped) return;
-      const banana = event.target.closest(".weapon-banana");
-      if (!banana.classList.contains("weapon-banana--loading") || banana.dataset.filled !== "true") return;
-      // A banana credits three rounds at once; the readout follows each
-      // already-loaded slot as its staggered fill actually appears.
-      showWeaponAmmo(Math.min(weaponAmmo, Math.max(weaponDisplayAmmo, el.weaponBananas.indexOf(banana) + 1)));
-    });
-    on(el.weaponMagazine, "animationend", (event) => {
-      if (event.animationName !== "weapon-banana-load") return;
-      const banana = event.target.closest(".weapon-banana");
-      banana.classList.remove("weapon-banana--loading");
-      banana.style.removeProperty("animation-delay");
-    });
-    on(reducedMotion, "change", () => {
-      if (!reducedMotion.matches) return;
-      clearWeaponLoad();
-      showWeaponAmmo(weaponAmmo);
-    });
-    const setWeapon = (available, equipped, ammo, reloading = false, canReload = false, unlimited = false) => {
-      const modeChanged = weaponUnlimited !== unlimited;
-      if (modeChanged) {
-        weaponUnlimited = unlimited;
-        weaponDisplayAmmo = weaponTotal = weaponLabelAmmo = -1;
-      }
-      ammo = Math.max(0, Math.min(30, Math.floor(ammo)));
-      const animateReload = !unlimited && available && weaponShown && equipped && weaponEquipped && weaponAmmo >= 0
-        && ammo > weaponAmmo && ammo <= weaponAmmo + 3 && (reloading || weaponReloading) && !reducedMotion.matches;
-      if (modeChanged || (!available && weaponShown) || (!equipped && weaponEquipped) || ammo !== weaponAmmo && !animateReload) clearWeaponLoad();
-      if (available !== weaponShown) {
-        weaponShown = available;
-      }
-      if (el.weapon.hidden !== (!available || !!gorillaEntry)) el.weapon.hidden = !available || !!gorillaEntry;
-      if (el.weapon.hidden) finishWeapon(true);
-      if (equipped !== weaponEquipped) {
-        weaponEquipped = equipped;
-        el.weapon.dataset.equipped = String(equipped);
-        el.weaponToggle.setAttribute("aria-pressed", String(equipped));
-        el.weaponToggle.setAttribute("aria-expanded", String(equipped));
-        el.weaponToggle.title = equipped ? `Fire ${weaponName}` : `Equip ${weaponName} (2)`;
-        el.weaponReadout.setAttribute("aria-hidden", String(!equipped));
-      }
-      if (modeChanged || reloading !== weaponReloading || canReload !== weaponCanReload) {
-        weaponReloading = reloading;
-        weaponCanReload = canReload;
-        el.weapon.dataset.reloading = String(reloading);
-        el.weapon.dataset.canReload = String(canReload);
-        el.weaponLabel.firstChild.data = reloading ? "Reloading" : "Ammo";
-        el.weaponMagazine.title = unlimited ? "Unlimited ammunition; firing does not consume rounds" : reloading ? "Stay near the pile to keep reloading; leave its range to stop" : canReload ? "Press Space to reload beside the pile; its level stays the same" : "Each slot is 1 round. Press Space beside the pile to reload.";
-      }
-      if (ammo === weaponAmmo) {
-        if (modeChanged || !available || !equipped || reducedMotion.matches) showWeaponAmmo(ammo);
-        refreshWeaponSummary(); return;
-      }
-      const from = Math.max(0, Math.min(ammo, weaponAmmo)), to = weaponAmmo < 0 ? 30 : Math.max(ammo, weaponAmmo);
-      weaponAmmo = ammo;
-      if (!animateReload) showWeaponAmmo(ammo);
-      for (let i = from; i < to; i++) {
-        const banana = el.weaponBananas[i];
-        banana.dataset.filled = String(i < ammo);
-        banana.classList.toggle("weapon-banana--loading", animateReload);
-        if (animateReload) banana.style.animationDelay = `${(i - from) * 70}ms`;
-        else banana.style.removeProperty("animation-delay");
-      }
-      refreshWeaponSummary();
-    };
+    // Each row in the spare's SVG is 20 units high. Round as the Ooga's belt magazines do in models.js.
+    const spareFill = (rounds) => Math.round(rounds / BL.crew.AMMO_PER_BANANA) * 20;
     const setMagazine = (count, firstAmmo, secondAmmo, canSwap, reloadingIndex = -1) => {
       const button = el.magazine;
       firstAmmo = Math.max(0, Math.min(30, Math.floor(firstAmmo)));
@@ -1054,34 +954,28 @@
         magazineCount = count;
         button.dataset.count = String(count);
         button.dataset.owned = String(count > 0);
-        el.magazineIcon.setAttribute("viewBox", count === 2 ? "0 0 32 32" : "2 0 32 32");
-        el.magazineFront.setAttribute("transform", count === 2
-          ? "translate(11.15 16) scale(0.86) rotate(20) scale(-1 1) translate(-12 -17)"
-          : "translate(16 16) scale(0.94) rotate(20) scale(-1 1) translate(-12 -17)");
       }
       magazineCanSwap = canSwap;
       magazineHighReloading = highReloading; magazineLowReloading = lowReloading;
       button.dataset.reloading = String(highReloading);
       el.magazineLowAmmo.dataset.reloading = String(lowReloading);
       button.title = reloadingIndex >= 0 ? "Loading spare magazines; stay near the banana pile"
-        : canSwap ? "Click or press R to use the fullest spare. Each banana is 6 rounds."
+        : canSwap ? "Click or press R to use the fullest spare."
         : "Equip the AK-47 to swap magazines";
       button.setAttribute("aria-label", `${count} spare magazine${count === 1 ? "" : "s"}; ${high} of 30 rounds${count > 1 ? ` fullest, ${low} of 30 rounds lowest` : ""}${reloadingIndex >= 0 ? "; reloading" : canSwap ? "; click to use the fullest spare" : ""}`);
       if (high !== magazineHigh) {
-        const filled = Math.round(high / 6), previous = Math.round(magazineHigh / 6);
-        for (let i = 0; i < el.magazineBananas.length; i++) if (magazineHigh < 0 || (i < filled) !== (i < previous)) el.magazineBananas[i].dataset.filled = String(i < filled);
+        el.magazineFill.setAttribute("height", spareFill(high));
         magazineHigh = high;
         el.magazineAmmo.firstChild.data = String(high);
         button.dataset.level = high === 0 ? "empty" : high <= 5 ? "low" : "ok";
       }
       if (low !== magazineLow) {
-        const filled = Math.round(low / 6), previous = Math.round(magazineLow / 6);
-        for (let i = 0; i < el.magazineRearBananas.length; i++) if (magazineLow < 0 || (i < filled) !== (i < previous)) el.magazineRearBananas[i].dataset.filled = String(i < filled);
+        el.magazineLowFill.setAttribute("height", spareFill(low));
         magazineLow = low;
         el.magazineLowAmmo.firstChild.data = String(low);
         el.magazineLowAmmo.dataset.level = low === 0 ? "empty" : low <= 5 ? "low" : "ok";
       }
-      refreshWeaponSummary();
+      syncMagazine();
     };
     let jetpackShown = false, jetpackEquipped = false, jetpackBlocked = false, jetpackPercent = -1, jetpackLevel = "";
     const setJetpack = (owned, equipped, fuel, blocked = false) => {
@@ -1112,16 +1006,15 @@
     };
     const setGorilla = (entry, view = "orbit", combat = false, combatEnabled = true) => {
       if (entry === gorillaEntry && view === gorillaView && combat === gorillaCombat && combatEnabled === gorillaCombatEnabled) return;
-      if (entry !== gorillaEntry) { finishPrimary(true); finishWeapon(true); }
+      if (entry !== gorillaEntry) finishWeapon(true);
       gorillaEntry = entry;
       gorillaView = view;
       gorillaCombat = combat;
       gorillaCombatEnabled = combatEnabled;
       el.gorillaSmash.hidden = !entry || !combatEnabled;
-      el.primary.hidden = !primaryShown || !!entry;
-      el.weapon.hidden = !weaponShown || !!entry;
+      el.weapon.hidden = el.attack.hidden = !weaponOwner || !!entry;
       el.jetpack.hidden = !jetpackShown || jetpackBlocked || !!entry;
-      refreshWeaponSummary();
+      syncMagazine();
       setMode(null);
     };
     const setGorillaSmashPower = (power, returning = false, throwing = false) => {
@@ -1980,91 +1873,36 @@
       button.textContent = copied ? "Copied" : "Copy the selected text";
       copyTimer = window.setTimeout(() => { button.textContent = "Copy prompt"; }, 1600);
     };
-    const primaryPointerEvent = (e) => {
-      if (e.button !== 0) return;
-      // Pressing or releasing one mouse button while another stays held is a
-      // pointermove, both natively and through the virtual carry cursor.
-      const down = e.type === "pointerdown" || e.type === "pointermove" && (e.buttons & 1);
-      if (down) {
-        if (primaryPointer >= 0 || primaryKey || el.primary.hidden) return;
-        e.preventDefault(); e.stopPropagation();
-        primaryPointer = e.pointerId;
-        // The locked carry cursor already captures its synthetic pointer target.
-        if (e.isTrusted && !document.pointerLockElement) el.primary.setPointerCapture(e.pointerId);
-        if (actionHandler) actionHandler("weapon-primary-down");
-      } else if (e.pointerId === primaryPointer) {
-        e.preventDefault(); e.stopPropagation();
-        finishPrimary(false);
-        el.primary.blur();
-      }
-    };
-    on(el.primary, "pointerdown", primaryPointerEvent);
-    on(el.primary, "pointerup", primaryPointerEvent);
-    on(el.primary, "pointermove", primaryPointerEvent);
-    on(el.primary, "pointercancel", (e) => { if (e.pointerId === primaryPointer) finishPrimary(true); });
-    on(el.primary, "lostpointercapture", (e) => { if (e.pointerId === primaryPointer) finishPrimary(true); });
-    on(el.primary, "keydown", (e) => {
-      if (e.code !== "Space" && e.code !== "Enter") return;
-      e.preventDefault(); e.stopPropagation();
-      if (e.repeat || primaryKey || primaryPointer >= 0 || el.primary.hidden) return;
-      primaryKey = e.code;
-      if (actionHandler) actionHandler("weapon-primary-down");
-    });
-    on(el.primary, "keyup", (e) => {
-      if (e.code !== primaryKey) return;
-      e.preventDefault(); e.stopPropagation();
-      finishPrimary(false);
-    });
-    on(el.primary, "blur", () => finishPrimary(true));
-    on(window, "blur", () => finishPrimary(true));
-    on(document, "visibilitychange", () => { if (document.hidden) finishPrimary(true); });
-    on(el.primary, "contextmenu", (e) => e.preventDefault());
-    // The AK button fires while it is held: a press pulls the trigger (or, with the AK put away, takes it out) and
-    // letting go releases it, so a held press is full auto. A keyboard press is still one burst, through the click.
     const weaponPointerEvent = (e) => {
-      if (e.button !== 0) return;
-      // As the primary's: a press or release under another held button arrives as a pointermove.
-      const down = e.type === "pointerdown" || e.type === "pointermove" && (e.buttons & 1);
-      if (down) {
-        if (weaponPointer >= 0 || el.weapon.hidden) return;
+      if (e.button !== 0 || e.type === "pointermove" && e.pointerType !== "mouse") return;
+      const button = e.currentTarget;
+      // A mouse press or release under another held button arrives as a pointermove.
+      if (e.type === "pointerdown" || e.type === "pointermove" && (e.buttons & 1)) {
+        if (weaponButton || button.hidden) return;
         e.preventDefault(); e.stopPropagation();
-        weaponPointer = e.pointerId;
-        if (e.isTrusted && !document.pointerLockElement) el.weapon.setPointerCapture(e.pointerId);
-        if (actionHandler) actionHandler("weapon-secondary-down");
-      } else if (e.pointerId === weaponPointer) {
+        weaponButton = button; weaponPointer = e.pointerId;
+        if (e.isTrusted && !document.pointerLockElement) button.setPointerCapture(e.pointerId);
+        if (button === el.attack) startAttack();
+        else if (e.pointerType === "mouse" && !touch.matches) weaponTimer = window.setTimeout(startAttack, 220);
+      } else if (button === weaponButton && e.pointerId === weaponPointer) {
         e.preventDefault(); e.stopPropagation();
         finishWeapon(false);
-        el.weapon.blur();
+        button.blur();
       }
     };
-    on(el.weapon, "pointerdown", weaponPointerEvent);
-    on(el.weapon, "pointerup", weaponPointerEvent);
-    on(el.weapon, "pointermove", weaponPointerEvent);
-    on(el.weapon, "pointercancel", (e) => { if (e.pointerId === weaponPointer) finishWeapon(true); });
-    on(el.weapon, "lostpointercapture", (e) => { if (e.pointerId === weaponPointer) finishWeapon(true); });
+    const cancelWeapon = (e) => {
+      if (e.currentTarget === weaponButton && e.pointerId === weaponPointer) finishWeapon(true);
+    };
+    for (const button of [el.weapon, el.attack]) {
+      on(button, "pointerdown", weaponPointerEvent);
+      on(button, "pointerup", weaponPointerEvent);
+      on(button, "pointermove", weaponPointerEvent);
+      on(button, "pointercancel", cancelWeapon);
+      on(button, "lostpointercapture", cancelWeapon);
+      on(button, "contextmenu", (e) => e.preventDefault());
+    }
     on(window, "blur", () => finishWeapon(true));
     on(document, "visibilitychange", () => { if (document.hidden) finishWeapon(true); });
-    on(el.weapon, "contextmenu", (e) => e.preventDefault());
-    const attackPointerEvent = (e) => {
-      if (e.button !== 0) return;
-      if (e.type === "pointerdown") {
-        if (attackPointer >= 0 || el.attack.hidden) return;
-        e.preventDefault(); e.stopPropagation();
-        attackPointer = e.pointerId;
-        if (e.isTrusted) el.attack.setPointerCapture(e.pointerId);
-        if (actionHandler) actionHandler("weapon-attack-down");
-      } else if (e.pointerId === attackPointer) {
-        e.preventDefault(); e.stopPropagation();
-        finishAttack(false);
-      }
-    };
-    on(el.attack, "pointerdown", attackPointerEvent);
-    on(el.attack, "pointerup", attackPointerEvent);
-    on(el.attack, "pointercancel", (e) => { if (e.pointerId === attackPointer) finishAttack(true); });
-    on(el.attack, "lostpointercapture", (e) => { if (e.pointerId === attackPointer) finishAttack(true); });
-    on(window, "blur", () => finishAttack(true));
-    on(document, "visibilitychange", () => { if (document.hidden) finishAttack(true); });
-    on(el.attack, "contextmenu", (e) => e.preventDefault());
     // The face opens the driven Ooga's Character Profile (profile-island.js; a gorilla's, its Ooga's), where its owner
     // edits it; carry or combat is X, or on a touch screen the target beside it (`view`). With no profiles on the page
     // it switches them as it did.
@@ -2099,8 +1937,7 @@
     for (const b of el.actions.filter((button) => !button.dataset.action.startsWith("board-"))) on(b, "click", (e) => {
       // Native and virtual pointer clicks already completed their press/release.
       // A detail-zero click is an assistive or programmatic tap without a hold.
-      if (b === el.primary && (e.detail !== 0 || primaryPointer >= 0 || primaryKey)) return;
-      if (b === el.weapon && (e.detail !== 0 || weaponPointer >= 0)) return;
+      if (b === el.weapon && (e.detail !== 0 || weaponButton || b.hidden || !canSwitch)) return;
       if (b === el.mode && e.detail !== 0) return;
       if (b.dataset.action === "recipe-copy") return copyRecipe(b);
       b.blur();
@@ -2323,9 +2160,7 @@
       BL.destinationMap.disconnect(mapProvider);
       delete document.body.dataset.bannerOogas;
       sheet.dispose();
-      finishPrimary(true);
       finishWeapon(true);
-      finishAttack(true);
       removeHint();
       window.clearTimeout(copyTimer);
       for (const off of listeners) off();
@@ -2338,10 +2173,8 @@
       modePointer = -1;
       setGorilla(null);
       setMode(null, false, "detached", false);
-      setPrimary(false, false, null);
-      primaryGeometry = null;
+      setWeapon(null);
       el.primaryIcon.width = ICON_PX;
-      setWeapon(false, false, 0);
       setMagazine(0, 0, 0, false);
       setJetpack(false, false, 0);
       closeRecipe();
@@ -2364,7 +2197,7 @@
         Object.defineProperties(this, Object.getOwnPropertyDescriptors(next));
         return this;
       },
-      el, genesis, showGenesisPortal, openReader, closeReader, openFeed, openRecipe, closeRecipe, dismissOutside, openBoard, closeBoard, updateBoard, restoreBoards, setPanelsHidden, foldPanels, setRosterRow, setStats, setAct, setMode, setWeaponSkin, setDestinations, setMapViews, setGorilla, setGorillaSmashPower, setDetachedView, fadeDetachedName, setAreaLabel, setPrimary, setWeapon, setMagazine, setJetpack, setSubtitle, onAction, toast, toastShown, chat: chatLine, tooltip, hint, hideHint, letterSign, selectTab, setPileValueVisible, dispose };
+      el, genesis, showGenesisPortal, openReader, closeReader, openFeed, openRecipe, closeRecipe, dismissOutside, openBoard, closeBoard, updateBoard, restoreBoards, setPanelsHidden, foldPanels, setRosterRow, setStats, setAct, setMode, setWeaponSkin, setDestinations, setMapViews, setGorilla, setGorillaSmashPower, setDetachedView, fadeDetachedName, setAreaLabel, setWeapon, setMagazine, setJetpack, setSubtitle, onAction, toast, toastShown, chat: chatLine, tooltip, hint, hideHint, letterSign, selectTab, setPileValueVisible, dispose };
   };
   // The menu and rail share the account actions. The sheet keeps one set of session controls.
   const ROOM_WORDS = { replaced: "open in another tab", full: "island full" };

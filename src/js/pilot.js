@@ -451,14 +451,14 @@
     let rightDownAt = -Infinity, rightTapAt = -Infinity, rightTravel = 0, rightExitHeld = false;
     // The Ooga whose AK the HUD's button holds the trigger of (full auto until let go), or null.
     let primaryButtonCave = null, triggerButtonCave = null;
-    // The weapon button the touch attack button stands for while it is held ("primary", "secondary"), or "scene" when the
+    // The weapon held when an attack began ("primary", "secondary"), or "scene" when the
     // scene's own primary action took it (`weapon-attack-down`).
     let attackWith = "";
-    // A scene flying a camera of its own with the pilot held (the studio's free camera) still lets the weapon buttons
+    // A scene flying a camera of its own with the pilot held (the studio's free camera) still lets the weapon selector
     // and the mode's switch reach the Ooga (`setButtonsHeld`).
     let buttonsHeld = false;
     const setButtonsHeld = (on) => { buttonsHeld = !!on; };
-    // The AK button let go of, or a hold ended for it (the Ooga changed, the gun went away, the view was taken).
+    // The trigger let go of, or a hold ended for it (the Ooga changed, the gun went away, the view was taken).
     const releaseTriggerButton = () => {
       if (triggerButtonCave && crew) crew.setWeaponTrigger(false);
       triggerButtonCave = null;
@@ -1797,7 +1797,7 @@
       aimLeftAccepted = aimLeftFocused = false;
     };
     const aimMouseUp = (e) => {
-      if (externalControl) return;
+      if (externalControl || e.pointerType !== "mouse") return;
       // A scene-owned press released away from the canvas is cancelled, never fired.
       if (e.button === 0 && primaryTaken) { primaryTaken = false; ctx.primaryAction(false); return; }
       if (e.button === 2) {
@@ -2123,11 +2123,7 @@
       }
       if (triggerButtonCave && (triggerButtonCave !== cave || !secondaryReady || !weapon.equipped)) releaseTriggerButton();
       const reload = secondaryReady && weapon.equipped && crew.canReload(cave);
-      const meleeCharge = weapon && weapon.meleeHeld ? weapon.meleeCharge : 0;
-      hud.setPrimary(primaryReady, !!weapon && !weapon.equipped, primaryReady ? cave.parts.club.geometry : null,
-        meleeCharge, !!weapon && weapon.meleeHeld,
-        weapon ? crew.meleePower(cave, meleeCharge) : 1, !!weapon && weapon.aiming, cave ? cave.traits.name : "");
-      hud.setWeapon(secondaryReady, !!weapon && weapon.equipped, weapon ? weapon.ammo : 0, !!weapon && weapon.reloading, reload, !!weapon && weapon.unlimited);
+      hud.setWeapon(ready ? cave : null);
       const count = secondaryReady && crew ? crew.magazineCount(cave) : 0, canSwap = !!crew && secondaryReady && crew.canSwapMagazine(cave);
       hud.setMagazine(count, crew ? crew.magazineAmmo(cave, 0) : 0, crew ? crew.magazineAmmo(cave, 1) : 0, canSwap,
         weapon && weapon.reloading && weapon.reloadSpare ? weapon.reloadMagazine : -1);
@@ -2161,10 +2157,8 @@
       return buttonTarget;
     };
     const weaponAction = (action, held = false) => {
-      // The touch attack button (hud.js `#attack-hud`, under the jump button in combat) is the weapon in
-      // hand's own button, held as that one is: the AK fires full auto, the club charges its swing; with neither in hand
-      // it takes the club out and swings (the AK with no club). A scene's own primary action (Cloud Hopper's hook) takes
-      // it first, as it does the pad's trigger.
+      // Attack below Jump and a desktop hold use the weapon in hand. With neither in hand, take the
+      // club out and swing. A scene's primary action (Cloud Hopper's hook) gets the press first.
       if (action === "weapon-attack-up" || action === "weapon-attack-cancel") {
         const was = attackWith;
         attackWith = "";
@@ -2219,16 +2213,16 @@
           // Navigation looks back toward the character. A HUD shot follows
           // the character's facing instead of that unrelated orbit-camera ray.
           const target = armed() && active ? null : facingTarget(cave);
-          // Held, the AK button fires full auto on the trigger's own shot clock until it is let go; a press from the
-          // keyboard is one burst, as a click was.
+          // The trigger runs full auto while held. A single press fires one burst.
           const fired = action === "weapon-secondary-down" ? crew.setWeaponTrigger(true, ads, target) : crew.fireWeapon(cave, target, ads ? 1 : undefined);
           if (fired && action === "weapon-secondary-down") triggerButtonCave = cave;
           if (!fired && !cave.weapon.unlimited && !cave.weapon.ammo) hud.hint("Empty magazine · press Space within reach of the pile to reload");
         }
-      } else if (action === "weapon-toggle") {
+      } else if (action === "weapon-toggle" || action === "weapon-switch") {
         crew.toggleWeapon(cave);
         syncAim();
-        if (armed() && cave.weapon.equipped) lockAim();
+        // The HUD leaves the cursor on the selector. G and the pad can take aim straight away.
+        if (action === "weapon-toggle" && armed() && cave.weapon.equipped) lockAim();
       } else if (action === "weapon-fire") {
         if (cave.weapon.primaryEquipped) crew.swingWeapon(cave, false, ads);
         else if (!(held ? crew.setWeaponTrigger(true, ads) : crew.fireWeapon(cave, null, ads ? 1 : undefined)) && cave.weapon.equipped && !cave.weapon.unlimited && !cave.weapon.ammo) hud.hint("Empty magazine · press Space within reach of the pile to reload");
@@ -2490,7 +2484,7 @@
       carryExitMode = carryFocusRemaining = 0;
       cave.weapon.aiming = !!incoming.active && !!incoming.combat;
       if (cave.weapon.aiming && !crew.sleeping && !cave.weapon.equipped && !cave.weapon.primaryEquipped) crew.selectWeapon(cave.weapon.selectedSlot, cave);
-      hud.setWeapon(false, false, 0);
+      hud.setWeapon(null);
       eyeMotionValid = false;
       dollyTime = DOLLY_HANDOFF;
       distanceVelocity = 0;
@@ -4313,8 +4307,7 @@
       restoreHead();
       hud.el.act.hidden = true;
       hud.setAct(ACT_DO);
-      hud.setPrimary(false, false, null, 0, false, 1, false);
-      hud.setWeapon(false, false, 0);
+      hud.setWeapon(null);
       hud.setMagazine(0, 0, 0, false);
       if (hud.setMode) hud.setMode(null, false, "detached", false);
       controls.dispose();
@@ -4473,12 +4466,12 @@
         if (!touch && armed() && shoulderView && !closeWanted) rows.push(H.row(["shiftright"], "Tap to swap shoulder · hold with A/D to peek"));
         if (!touch && birdsEye()) add("north", "Face north", "");
         if (crew.weaponsEnabled && !cave.grabbedBy && !crew.sleeping && (!cave.camp.seat || cave.camp.seat.allowWeapons) && !cave.bedTravel.mode && (cave.weapon.primaryOwned || cave.weapon.secondaryOwned)) {
-          if (touch || shortcuts.includes("weapon")) rows.push(H.row(touch ? [] : BL.controls.shortcutKeys("weapon").filter(key => key === "1" ? cave.weapon.primaryOwned : cave.weapon.secondaryOwned), "Select owned weapon", touch ? "Weapon buttons" : ""));
-          if (touch || shortcuts.includes("attack") || armed()) rows.push(H.row(touch || !shortcuts.includes("attack") ? [] : BL.controls.shortcutKeys("attack"), "Hit / shoot", touch ? "Attack button" : armed() ? "Left mouse click" : "Left click in combat mode"));
-          if (!touch && shortcuts.includes("swapWeapon")) add("swapWeapon", "Swap weapon", "Weapon buttons");
+          if (!touch && shortcuts.includes("weapon")) rows.push(H.row(BL.controls.shortcutKeys("weapon").filter(key => key === "1" ? cave.weapon.primaryOwned : cave.weapon.secondaryOwned), "Select owned weapon"));
+          if (cave.weapon.primaryOwned && cave.weapon.secondaryOwned && (touch || shortcuts.includes("swapWeapon"))) add("swapWeapon", "Swap weapon", "Tap weapon icon");
+          if (touch || shortcuts.includes("attack") || armed()) rows.push(H.row(touch || !shortcuts.includes("attack") ? [] : BL.controls.shortcutKeys("attack"), "Hit / shoot", touch ? "Hit! / Shoot!" : armed() ? "Left mouse click" : "Hold weapon icon"));
           if (cave.weapon.equipped) {
             add("reload", ctx.reloadAnywhere ? "Reload" : "Swap magazine", "Magazine button");
-            if (armed()) add("bash", "Rifle bash", "Attack button");
+            if (!touch && armed()) add("bash", "Rifle bash", "");
           }
           if (!touch && armed()) rows.push(H.row(["tab"], "Release the mouse cursor"));
         }

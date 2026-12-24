@@ -30405,25 +30405,45 @@ const hubCombatGate = { name: "hub game-only combat", why: "rule: ordinary visit
       const aiming = P.aiming; press("x", "KeyX"); const toggled = P.aiming !== aiming; press("x", "KeyX");
       out.look = toggled && P.aiming === aiming && !document.getElementById("mode-hud").hidden;
       const shots = w.shotsFired, ammo = w.ammo, health = d.health.value, gorillaHealth = e.health.value;
+      // In the ordinary hub both icons take the same slot. A touch can only switch, even with a second finger.
+      const selector = document.getElementById("weapon-hud"), attack = document.getElementById("attack-hud");
+      const rows = selector.querySelectorAll("#weapon-bananas use");
+      const matchesRifle = () => selector.innerText.trim() === String(w.ammo) && rows.length === d.parts.gunBananas.length
+        && d.parts.gunBananas.every((banana, i) => banana.visible === (getComputedStyle(rows[i]).display !== "none"));
+      const touch = (button, type, pointerId = 95) => button.dispatchEvent(new PointerEvent(type, {
+        bubbles: true, pointerType: "touch", pointerId, button: 0, buttons: type === "pointerdown" ? 1 : 0
+      }));
+      touch(selector, "pointerdown"); touch(attack, "pointerdown", 96); touch(attack, "pointerup", 96); touch(selector, "pointercancel");
+      out.cancelled = w.equipped && !w.triggerHeld && w.shotsFired === shots;
+      touch(selector, "pointerdown"); touch(selector, "pointerup");
+      out.meleeIcon = w.primaryEquipped && !!selector.querySelector(".primary-icon").getClientRects().length
+        && !selector.querySelector(".weapon-icon").getClientRects().length && !selector.innerText.trim() && attack.textContent === "Hit!";
+      touch(selector, "pointerdown"); touch(selector, "pointerup");
+      out.rifleIcon = w.equipped && !w.meleeHeld && !w.meleeTime && w.shotsFired === shots && w.ammo === ammo
+        && !!selector.querySelector(".weapon-icon").getClientRects().length && !selector.querySelector(".primary-icon").getClientRects().length
+        && matchesRifle() && !attack.hidden && attack.textContent === "Shoot!";
       out.refused = !B.crew.throwTomato() && !B.crew.damage(d, 100, true) && !C.damage(e, 100) && !C.debugRage(e, true);
       for (let serial = 1; serial <= 43; serial++) C.bananaHit(e, B.cavemen.get("w-s-bitcoin"), serial);
       out.rifle = P.weaponAction("weapon-secondary") && w.shotsFired === shots + 1 && w.ammo === ammo - 1;
       B.advance(0.6, 1 / 60);
+      out.remaining = matchesRifle();
       out.bash = P.weaponAction("weapon-bash") && w.bashTime > 0;
       B.advance(0.6, 1 / 60);
       B.crew.selectWeapon(1, d);
       out.swing = P.weaponAction("weapon-primary-down") && w.meleeHeld;
       out.swing = P.weaponAction("weapon-primary-up") && !w.meleeHeld && w.meleeTime > 0 && out.swing;
-      B.crew.selectWeapon(2, d);
-      const beforeSwap = w.ammo, spare = w.spareAmmo[0];
+      touch(selector, "pointerdown"); touch(selector, "pointerup");
+      const beforeSwap = w.ammo, spare = w.spareAmmo[0], spareButton = document.getElementById("magazine-hud");
+      out.spare = !spareButton.hidden && spareButton.innerText.trim() === String(spare);
       out.swap = P.weaponAction("magazine-swap") && w.swapTime > 0;
       B.advance(0.6, 1 / 60);
-      out.swap = out.swap && w.ammo === spare && w.spareAmmo[0] === beforeSwap;
+      out.swap = out.swap && w.ammo === spare && w.spareAmmo[0] === beforeSwap && matchesRifle()
+        && spareButton.innerText.trim() === String(beforeSwap);
       B.crew.configureWeapon(d, 2, 6);
       B.crew.relocatePlayer({ x: B.path.ringCenterRadius, y: 0.34, z: 0 }, 0);
       out.reload = P.weaponAction("weapon-reload") && w.reloading;
       B.advance(1.3, 1 / 60);
-      out.reload = out.reload && w.ammo > 6;
+      out.reload = out.reload && w.ammo > 6 && matchesRifle();
       B.crew.stopReload(d, true);
       out.untouched = health === d.health.value && gorillaHealth === e.health.value && !d.health.stunned
         && !d.stunGear.drops.some(drop => drop.active) && !e.rage.active && !e.rage.count;
@@ -30577,15 +30597,17 @@ const hubAk = { name: "hub ak", why: "regression: R did nothing unless the playe
   await b.evaluate(`window.__ooga.advance(0.8, 1 / 60)`);
   const swapped = await b.evaluate(AK_STATE);
   record("hub ak: V fires a burst of three from the magazine, an empty magazine fires nothing, the bananas hit, and R swaps in the full spare without aiming", aimed && start.ammo === 6 && one.ammo === 3 && two.ammo === 0 && dry.shots === two.shots && hit && !swapped.aiming && swapped.ammo === 30 && swapped.spares.every((n) => n === 0), JSON.stringify({ aimed, start, one, two, dry, hit, swapped }));
-  const heldAim = await b.evaluate(`(() => {
-    const B = __ooga, P = B.pilot, cave = P.player, w = cave.weapon, button = document.getElementById('weapon-hud');
-    const press = () => button.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, pointerType: 'mouse', pointerId: 95, button: 0, buttons: 1 }));
-    const release = () => button.dispatchEvent(new PointerEvent('pointerup', { bubbles: true, pointerType: 'mouse', pointerId: 95, button: 0, buttons: 0 }));
+  const heldAim = await b.evaluate(`(async () => {
+    const B = __ooga, cave = B.pilot.player, w = cave.weapon, button = document.getElementById("attack-hud");
+    const press = () => button.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, pointerType: "touch", pointerId: 95, button: 0, buttons: 1 }));
+    const release = () => button.dispatchEvent(new PointerEvent("pointerup", { bubbles: true, pointerType: "touch", pointerId: 95, button: 0, buttons: 0 }));
     B.advance(1, 1 / 60);
     press(); release(); B.advance(0.2, 1 / 60);
     const waiting = w.cooldown > 0 && !w.burstRemaining, before = w.shotsFired;
     cave.root.rotation.y += 1.2;
     press();
+    window.dispatchEvent(new PointerEvent("pointerup", { pointerType: "touch", pointerId: 96, button: 0 }));
+    const stillHeld = w.triggerHeld;
     const target = { ...w.burstTarget }, captured = !w.burstPlayerAim;
     let frames = 0;
     while (w.shotsFired === before && frames++ < 30) B.advance(1 / 60, 1 / 60);
@@ -30595,10 +30617,19 @@ const hubAk = { name: "hub ak", why: "regression: R did nothing unless the playe
     B.crew.setWeaponTrigger(true);
     const mouseAim = w.burstPlayerAim;
     B.crew.setWeaponTrigger(false); B.crew.stopBurst(cave);
-    return { waiting, captured, first, target, mouseAim };
+    // A mouse hold on the selector starts firing after the tap window and releases without switching.
+    B.advance(0.6, 1 / 60);
+    const selector = document.getElementById("weapon-hud"), shots = w.shotsFired;
+    const mouse = (type, buttons) => selector.dispatchEvent(new PointerEvent(type, { bubbles: true, pointerType: "mouse", pointerId: 1, button: 0, buttons }));
+    mouse("pointerdown", 1);
+    const delayed = !w.triggerHeld && w.shotsFired === shots;
+    await new Promise(resolve => setTimeout(resolve, 300));
+    const firing = w.triggerHeld && w.shotsFired > shots;
+    mouse("pointerup", 0);
+    return { waiting, stillHeld, captured, first, target, mouseAim, heldSelector: delayed && firing && !w.triggerHeld && w.equipped };
   })()`);
-  record("hub ak: a HUD hold begun during cooldown keeps facing aim for its first delayed round, and a mouse hold restores camera aim",
-    heldAim.waiting && heldAim.captured && heldAim.first.shots === 1 && !heldAim.first.playerAim && heldAim.mouseAim
+  record("hub ak: a second finger lifting preserves the delayed HUD shot and facing, mouse aim returns, and a mouse hold on the selector fires without switching",
+    heldAim.waiting && heldAim.stillHeld && heldAim.captured && heldAim.first.shots === 1 && !heldAim.first.playerAim && heldAim.mouseAim && heldAim.heldSelector
       && Math.hypot(heldAim.first.target.x - heldAim.target.x, heldAim.first.target.z - heldAim.target.z) < 0.01, JSON.stringify(heldAim));
   await b.evaluate(removeWeaponTarget);
 } };
@@ -32024,7 +32055,7 @@ const factoryLadders = { name: "factory ladders", why: "rule: Oogas must climb t
     && r.jumped.attached && r.jumped.detached && r.jumped.rising && r.jumped.outward > 0.05, JSON.stringify(r));
 } };
 // In the page: whether the Ooga named by the expression `who` has no weapon at all, in hand, on its body or on the HUD, and combat's crosshair is the single dot.
-const unarmedInPage = (who) => `(() => { const c = ${who}, w = c.weapon; return !w.primaryOwned && !w.secondaryOwned && !w.equipped && !w.primaryEquipped && !c.parts.club.visible && !c.parts.gun.visible && ["primary-hud", "weapon-hud", "magazine-hud"].every((id) => document.getElementById(id).hidden) && document.getElementById("weapon-reticle").dataset.unarmed === "true"; })()`;
+const unarmedInPage = (who) => `(() => { const c = ${who}, w = c.weapon; return !w.primaryOwned && !w.secondaryOwned && !w.equipped && !w.primaryEquipped && !c.parts.club.visible && !c.parts.gun.visible && ["weapon-hud", "attack-hud", "magazine-hud"].every((id) => document.getElementById(id).hidden) && document.getElementById("weapon-reticle").dataset.unarmed === "true"; })()`;
 const factoryRailingJump = { name: "factory railing jumps", why: "regression: descending past railings could trap the visitor inside a lower-floor obstacle", run: async (b) => {
   const r = await b.evaluate(`(() => {
     const B = __ooga, a = B.cavemen.get("portlandhodl"), rows = [];
@@ -33199,7 +33230,7 @@ const arcadeHuntGear = { name: "arcade hunt gear", why: "rule: no gun in the are
     const B = __ooga, a = B.pilot.player, w = a.weapon, S = BL.scenes.arcade.debug.arena, gun = document.getElementById("weapon-hud");
     return { armed: S.armed, inArena: S.inArena, primary: w.primaryOwned, owned: w.secondaryOwned, equipped: w.equipped, club: a.parts.club.visible, gun: a.parts.gun.visible, gear: !!a.ghostGear,
       bananas: a.parts.gunBananas.some((n) => n.visible), skin: gun.dataset.skin || "", shown: !gun.hidden && getComputedStyle(gun).display !== "none", width: gun.offsetWidth,
-      readout: getComputedStyle(gun.querySelector(".weapon-readout")).display, infinity: gun.querySelector(".weapon-compact").textContent.trim(), infinityShown: getComputedStyle(gun.querySelector(".weapon-compact")).visibility === "visible", primaryHud: !document.getElementById("primary-hud").hidden, magazineHud: !document.getElementById("magazine-hud").hidden,
+      readout: getComputedStyle(gun.querySelector(".weapon-ammo")).display, infinity: gun.querySelector(".weapon-compact").textContent.trim(), infinityShown: getComputedStyle(gun.querySelector(".weapon-compact")).visibility === "visible" && !!gun.querySelector(".weapon-compact").getClientRects().length, primaryHud: !!gun.querySelector(".primary-icon").getClientRects().length, magazineHud: !document.getElementById("magazine-hud").hidden,
       combat: B.pilot.aiming, crosshair: !document.getElementById("weapon-reticle").hidden, dot: document.getElementById("weapon-reticle").dataset.unarmed === "true" };
   })()`;
   const noGun = (r) => r.inArena && !r.armed && !r.owned && !r.equipped && !r.gun && !r.gear && !r.primary && !r.club && !r.shown && r.dot;
@@ -50023,7 +50054,7 @@ scene("dsb", { label: "dsb feeds and audio", url: hubPage(src, "scene=dsb"), ste
     return c.traits.name === "YellowBrokeIt" && c.parts.club.visible && c.parts.club.geometry.keptInHand === true &&
       !!w.parked && !w.primaryOwned && !w.secondaryOwned && !w.equipped && !w.primaryEquipped && !c.parts.gun.visible &&
       !crew.selectWeapon(1, c) && !crew.selectWeapon(2, c) && !crew.swingWeapon(c) && !crew.canFire(c) &&
-      ["primary-hud", "weapon-hud", "magazine-hud"].every(id => document.getElementById(id).hidden) &&
+      ["weapon-hud", "attack-hud", "magazine-hud"].every(id => document.getElementById(id).hidden) &&
       document.getElementById("weapon-reticle").dataset.unarmed === "true";
   })()`));
   const feed = await b.evaluate(`(async () => {

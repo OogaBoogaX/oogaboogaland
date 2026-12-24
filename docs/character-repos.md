@@ -236,6 +236,32 @@ the migration on the default branch. For a first body you can instead
 remove that handle from the manifest, keeping the file and other settings.
 Confirm the earlier digest or withdrawal after sync.
 
+### Check a published migration
+
+For one read-only check of the published body and optional backups, build
+the game and Worker data first. Use a fresh public list as above and the
+same Chrome setup as for the migration preview.
+
+```sh
+node scripts/personal-ooga.mjs verify-migration your-login /path/to/ooga untracked/published.json
+```
+
+The body must match the list before the tool checks local files. It follows
+the declared folder, including a former name. It resolves shared OBL helper
+references and compares the editable source with the bake's source stamp
+without running it. A matching stamp alone cannot prove what a builder makes.
+The portrait is compared byte for byte with a fresh rendering of the owner's
+body. The legacy files use the original cast. For a reviewed offline copy
+the portrait and archive use the island's existing file pins instead.
+
+Each file shows `match`, `missing` or `review`. An unresolved helper marks
+the source for review and leaves the other checks running. Missing or differing files
+give a nonzero result. A custom portrait, a different PNG encoding or a
+builder saved elsewhere may be intentional. Preserve these and check with
+the owner. Only use [complete](#finish-a-partial-migration) for missing files.
+The check does not publish, verify ownership, change permissions or replace
+the [offline importer](#reviewed-offline-copies).
+
 ### Audit the whole custom cast
 
 After both builds, run this in the same clean OBL checkout.
@@ -259,7 +285,10 @@ rendering. A missing file or invalid input stops the audit. With no
 snapshot, publication status is unchecked. Unlisted only means absent
 from the supplied list. Check the owner's repository before migrating.
 
-Open `README.md` for comparison sheets. In `audit.json`, check the candidate
+Open `README.md` for comparison sheets. Select a character's name for
+their local review guide. It shows the relevant files and next check,
+including former names and pinned copies. It cannot tell which files are
+already in a player's checkout. In `audit.json`, check the candidate
 and publication separately. Compare the `samples` hashes before and after
 a fitting change using the same browser and machine. The hash covers the
 sampled images, transforms and behaviour, including the cleanroom suit and
@@ -355,8 +384,40 @@ building the Worker data.
 node scripts/personal-ooga.mjs room "$checkout" "$layout" untracked/room-update
 ```
 
-Review both files together. This directory contains only the proposed
-`ooga.json` and `main-room/room.json`. Keep all other files in the checkout.
+Use a new output directory outside the personal checkout. Review both files
+together. This directory contains only the proposed `ooga.json` and
+`main-room/room.json`. Keep all other files in the checkout. The input is a
+complete room file. When editing one design, start with the current file and
+preserve the other variations. Named [layouts](#bedroom-editor) keep just
+their overrides so they can inherit later changes to Home. The hosted
+editor's [architecture](bedroom-architecture.md) and all variations share
+the 2 KiB limit. The tool preserves the validated room file's formatting.
+
+Check either the proposed directory or an existing standard 2 checkout
+without writing anything.
+
+```sh
+node scripts/personal-ooga.mjs room untracked/room-update
+node scripts/personal-ooga.mjs room "$checkout"
+```
+
+Both forms report the file's door key and design names. For a local picture
+of each design, build the game and use Chrome as for character previews.
+
+```sh
+node scripts/room-preview.mjs "$login" untracked/room-update untracked/room-pictures
+```
+
+Choose a new directory outside the checkout. The private editor draws
+`room-0.png` for Home and then one numbered PNG per named variation in
+file order. The login supplies the sign. Only validated JSON reaches the
+preview. Run your own trusted builder separately. The preview uses the
+repository defaults at the file's door. It has no live occupants, saved
+placements, private designs or account-specific pilot features.
+
+An earlier door key
+can remain after a move. Check the current assignment and active layout on
+the island. Editor settings, saved copies and guest lists stay with OBL.
 The command never reserves a room or checks live availability. The Worker
 decides eligibility and assignment at publication. Until the owner wants a
 room, leave `mainRoom` absent. A personal builder stays local. New objects,

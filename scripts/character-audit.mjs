@@ -26,6 +26,40 @@ const references = rows => {
   return found;
 };
 
+// A publication list has no checkout inventory. Distinguish applicable
+// backups from confirmed gaps and never infer that a repository is empty.
+export const ownerGuide = (row, record) => {
+  const { handle, kind, candidate, publication, differences, status } = record;
+  const login = row.github_login || handle, named = publication?.handle || handle;
+  const lines = ["# " + handle + " · personal Ooga review", "",
+    "GitHub owner **" + login + "** · " + status, "",
+    "Keep your current design and unpublished work. Check your linked repository and its default branch before changing anything."];
+  if (!candidate || differences.length)
+    return lines.concat("", "Stop and review the island comparison before migrating. " + differences.join(", "), "").join("\n");
+  lines.push("", "## Compare your Ooga", "", "Each sheet shows the island cast above the comparison.", "",
+    "![Island comparison](" + handle + "-" + kind + ".png)");
+  if (publication) {
+    lines.push("", "![Published comparison](" + handle + "-published.png)", "",
+      "Published body in this snapshot `" + publication.digest + "`.");
+    if (publication.differences.length)
+      lines.push("", "Review the differences with the owner. A later personal edit can be intentional.");
+    if (named !== handle) lines.push("", "The published file uses **" + named + "**. Preserve its declared spelling and folder.");
+  } else lines.push("", status === "unchecked" ? "No publication list was supplied." :
+    "No body was listed in this snapshot. Check for a repository or work in progress before starting a migration.");
+  lines.push("", "## Files to check", "",
+    "Use the character folder declared in your checkout. These are possible backups. Only a local check can identify missing files.", "",
+    "- `src/" + named + ".js` or your existing editable source", ...row.migration_files.map(path => "- `" + path + "`"));
+  if (row.helpers.length) lines.push("", "Keep shared helpers in OBL. Preserve the references in your source.");
+  if (row.offline) lines.push("", "Keep the pinned offline copies. Use the reviewed offline importer for changes.");
+  if (publication) lines.push("", "From a built OBL checkout, set `checkout` to your local repository and use a fresh public list.", "",
+    "```sh", 'node scripts/personal-ooga.mjs verify-migration ' + login + ' "$checkout" untracked/published.json', "```");
+  else if (!row.offline && status === "unlisted") lines.push("",
+    "If you already have a checkout, set `checkout` to its path and preview from a built OBL checkout using a new output folder.", "",
+    "```sh", 'node scripts/personal-ooga.mjs migrate ' + login + ' "$checkout" untracked/' + handle + '-review', "```");
+  lines.push("", "Keep reports local. Get the owner's approval before publishing. A bedroom is optional and needs its own door choice.", "");
+  return lines.join("\n");
+};
+
 export const auditCast = async (rows, out, snapshot) => {
   mkdirSync(out);
   const write = (name, data) => writeFileSync(join(out, name), data, { flag: "wx" });
@@ -63,12 +97,14 @@ export const auditCast = async (rows, out, snapshot) => {
     if (result?.archived) write(handle + "-chat.png", Buffer.from(result.archived.split(",")[1], "base64"));
     const artwork = row.offline ? "pinned" : !result ? "unchecked" : !result.archived ? "generic"
       : result.archived === result.portrait ? "same" : "separate";
-    records.push({ handle, artwork, source: row.source, helpers: row.helpers, references: [...files.get(handle)],
-      kind, differences, candidate, status, publication });
+    const record = { handle, artwork, source: row.source, helpers: row.helpers, references: [...files.get(handle)],
+      kind, differences, candidate, status, publication };
+    records.push(record);
+    write(handle + "-review.md", ownerGuide(row, record));
     const link = (label, title) => "[" + title + "](" + handle + "-" + label + ".png)";
     const check = candidate ? link(kind, kind + (differences.length ? " review" : " match")) : differences.join(", ");
     const slots = candidate ? candidate.wardrobe.length + (publication ? " / " + publication.wardrobe.length : "") : "–";
-    lines.push("| " + [handle, check, publication ? link("published", status) : status,
+    lines.push("| " + ["[" + handle + "](" + handle + "-review.md)", check, publication ? link("published", status) : status,
       result?.archived ? link("chat", artwork) : artwork, slots, row.helpers.length].join(" | ") + " |");
     if (differences.length) process.exitCode = 1;
     console.log(handle, kind, differences.length ? differences.join(", ") : "matches", status);

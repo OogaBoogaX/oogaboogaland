@@ -33,6 +33,8 @@ export const personalSource = (source, shared) => blocks(source).map(block => {
   return shared.has(key) ? "  " + marker + key + block.slice(block.trimEnd().length) : block;
 }).join("");
 
+export class HelperReferenceError extends Error {}
+
 // Use only this handle's reviewed fallback. A marker supplies neither a
 // path nor code. Missing, duplicated or edited references stop the preview.
 export const expandHelpers = (source, fallback) => {
@@ -45,7 +47,7 @@ export const expandHelpers = (source, fallback) => {
   return source.split("\n").map(line => {
     if (!line.includes(marker)) return line;
     const key = line.trim(), block = available.get(key);
-    if (!block) throw new Error("Unknown or changed OBL helper. Check the reviewed cast revision.");
+    if (!block) throw new HelperReferenceError("Unknown or changed OBL helper. Check the reviewed cast revision.");
     available.delete(key);
     return block + (line.endsWith("\r") ? "\r" : "");
   }).join("\n");

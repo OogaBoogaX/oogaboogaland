@@ -3050,8 +3050,8 @@ body.game-mode .message-feed {
   display: none;
 }
 
-/* GAME MODE: the top left's controls stand down too (the map, the character and its modes, the jetpack, the melee
-   weapon, the magazine); on a touch screen the rifle stays, being how a finger fires. */
+/* GAME MODE: the top left's controls stand down too (the map, the character and its modes, the jetpack, the magazine).
+   Touch keeps the weapon selector, with the attack under the right thumb. */
 body.game-mode .weapon-equipment-row > :not(.weapon-hud) {
   display: none;
 }
@@ -5784,7 +5784,6 @@ body:has(#keep-now[data-row="below"]:not([hidden])) .keep-shipwars { top: max(76
 .mode-hud,
 .chips-hud,
 .gorilla-hud,
-.primary-hud,
 .weapon-hud,
 .rescue-hud,
 .magazine-hud,
@@ -5817,9 +5816,6 @@ body:has(#keep-now[data-row="below"]:not([hidden])) .keep-shipwars { top: max(76
 .gorilla-hud:hover,
 .gorilla-hud.virtual-hover,
 .gorilla-hud:focus-visible,
-.primary-hud:hover,
-.primary-hud.virtual-hover,
-.primary-hud:focus-visible,
 .weapon-hud:hover,
 .weapon-hud.virtual-hover,
 .weapon-hud:focus-visible,
@@ -5843,7 +5839,6 @@ body:has(#keep-now[data-row="below"]:not([hidden])) .keep-shipwars { top: max(76
 .mode-hud:active,
 .chips-hud:active,
 .gorilla-hud:active,
-.primary-hud:active,
 .weapon-hud:active,
 .rescue-hud:active,
 .magazine-hud:active:not(:disabled),
@@ -5855,7 +5850,6 @@ body:has(#keep-now[data-row="below"]:not([hidden])) .keep-shipwars { top: max(76
 .mode-hud:focus-visible,
 .chips-hud:focus-visible,
 .gorilla-hud:focus-visible,
-.primary-hud:focus-visible,
 .weapon-hud:focus-visible,
 .rescue-hud:focus-visible,
 .magazine-hud:focus-visible {
@@ -6099,42 +6093,37 @@ body:has(#keep-now[data-row="below"]:not([hidden])) .keep-shipwars { top: max(76
 .dance-hud[data-level="8"] { --dance-glow: 0.9; }
 .dance-hud[data-level="9"] { --dance-glow: 1; }
 
-.weapon-hud {
+/* The item in hand stays in one square, even with a full magazine. */
+.weapon-hud,
+.magazine-hud {
   flex: none;
-  gap: 6px;
+  width: 52px;
+  justify-content: center;
   padding: 0;
-  pointer-events: auto;
   cursor: pointer;
 }
 
-.weapon-hud[data-equipped="true"] {
-  width: 218px;
+.weapon-hud {
+  touch-action: none;
+  user-select: none;
 }
 
-/* HALLOWEEN: the ghost hunt's gun has its own icon and no magazine to count, so it stays the small button with its
-   infinity beside it, and a hunter keeps it on screen through the hunt on every kind of pointer. */
+.weapon-hud[data-weapon="melee"] :is(.weapon-icon, .weapon-ammo),
+.weapon-hud[data-weapon="rifle"] .primary-icon,
+#weapon-bananas use:not([data-filled]),
+.weapon-hud .weapon-compact,
 .weapon-icon .weapon-art-ghost,
-.weapon-hud[data-skin="ghost"] .weapon-art-ak,
-.weapon-hud[data-skin="ghost"] .weapon-readout {
+.weapon-hud[data-skin="ghost"] :is(.weapon-art-ak, .weapon-ammo) {
   display: none;
 }
 
-.weapon-hud[data-skin="ghost"] .weapon-art-ghost {
-  display: inline;
-}
-
-.weapon-hud[data-skin="ghost"][data-equipped="true"] {
+/* HALLOWEEN: the blaster keeps its infinity in place of the AK's round count. */
+.weapon-hud[data-skin="ghost"] {
   width: 78px;
+  justify-content: flex-start;
 }
-
-.weapon-hud[data-skin="ghost"][data-equipped="true"] .weapon-compact {
-  opacity: 1;
-  visibility: visible;
-}
-
-body.game-mode .weapon-hud[data-skin="ghost"] {
-  display: flex;
-}
+.weapon-hud[data-skin="ghost"] :is(.weapon-art-ghost, .weapon-compact) { display: inline; }
+body.game-mode .weapon-hud[data-skin="ghost"] { display: flex; }
 
 .rescue-hud {
   flex: none;
@@ -6189,21 +6178,6 @@ body.game-mode .weapon-hud[data-skin="ghost"] {
 }
 
 body.dsb-menu-open .rescue-equipment { visibility: hidden; pointer-events: none; }
-
-/* The club alone, in the middle of a button as wide as the others. */
-.primary-hud {
-  flex: none;
-  justify-content: center;
-  padding: 0;
-  cursor: pointer;
-  touch-action: none;
-  user-select: none;
-}
-
-.primary-hud[data-equipped="true"],
-.weapon-hud[data-equipped="true"] {
-  border-bottom-color: var(--accent);
-}
 
 .primary-strength {
   display: block;
@@ -6286,25 +6260,20 @@ body.dsb-menu-open .rescue-equipment { visibility: hidden; pointer-events: none;
   background: var(--ok);
 }
 
-.magazine-hud {
-  flex: none;
-  padding: 0 4px;
-  cursor: pointer;
-}
-
 .magazine-hud:disabled {
   cursor: default;
 }
 
 .magazine-icon {
-  width: 40px;
-  height: 40px;
+  width: 48px;
+  height: 48px;
   flex: none;
   filter: drop-shadow(0 1px 0 rgba(0, 0, 0, 0.45));
 }
 
-#magazine-back {
-  opacity: 0.8;
+/* The two magazines sit 21px apart. Move a lone spare halfway across the gap. */
+.magazine-hud[data-count="1"] .magazine-icon {
+  transform: translateX(10.5px);
 }
 
 .magazine-hud:not([data-count="2"]) #magazine-back,
@@ -6327,41 +6296,23 @@ body.dsb-menu-open .rescue-equipment { visibility: hidden; pointer-events: none;
   transition: opacity 0.14s ease, visibility 0s;
 }
 
-.magazine-readout {
-  display: flex;
-  flex-direction: column;
+.magazine-readout,
+.weapon-ammo {
+  position: absolute;
+  top: 5px;
+  right: 5px;
+  font-size: 10px;
   line-height: 11px;
+  font-variant-numeric: tabular-nums;
 }
 
-.magazine-ammo-low {
-  opacity: 0.8;
-}
-
-.weapon-hud[data-equipped="true"] .weapon-compact {
-  opacity: 0;
-  visibility: hidden;
-  transition: opacity 0.1s ease, visibility 0s linear 0.1s;
-}
-
-.equipment-compact[data-level="empty"] {
-  color: var(--danger);
-}
-
-.equipment-compact[data-level="low"] {
-  color: var(--warn);
-}
-
-.magazine-banana-empty {
-  opacity: 0.25;
-  filter: grayscale(1);
-}
-
-.magazine-banana-fill {
-  opacity: 1;
-}
-
-.magazine-banana[data-filled="false"] .magazine-banana-fill {
-  opacity: 0;
+.magazine-readout {
+  left: 4px;
+  right: 4px;
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: 1fr;
+  text-align: center;
 }
 
 .magazine-hud[data-level="empty"] .magazine-ammo,
@@ -6411,92 +6362,12 @@ body.dsb-menu-open .rescue-equipment { visibility: hidden; pointer-events: none;
 .primary-icon {
   width: 44px;
   height: 44px;
+  filter: drop-shadow(0 0 1px var(--ui-gold-bright, var(--paper)));
 }
 
-.weapon-readout {
-  width: 149px;
-  flex: none;
-}
-
-.weapon-label {
-  display: flex;
-  justify-content: space-between;
-  margin-bottom: 3px;
-  font-size: 10px;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
-  font-variant-numeric: tabular-nums;
-}
-
-.weapon-magazine {
-  display: grid;
-  grid-template-columns: repeat(15, 9px);
-  gap: 2px 1px;
-}
-
-.weapon-banana {
-  display: block;
-  width: 9px;
-  height: 9px;
-  shape-rendering: crispEdges;
-}
-
-.weapon-banana-empty {
-  opacity: 0.25;
-  filter: grayscale(1);
-}
-
-.weapon-banana-fill {
-  opacity: 0;
-  transform-box: fill-box;
-  transform-origin: center;
-}
-
-.weapon-banana[data-filled="true"] .weapon-banana-fill {
-  opacity: 1;
-  filter: drop-shadow(0 1px 0 rgba(0, 0, 0, 0.5));
-}
-
-.weapon-banana--loading[data-filled="true"] .weapon-banana-fill {
-  animation: weapon-banana-load 0.22s ease-out backwards;
-  animation-delay: inherit;
-}
-
-@keyframes weapon-banana-load {
-  from { opacity: 0; transform: translateY(5px) scale(0.55); }
-  70% { opacity: 1; transform: translateY(-1px) scale(1.12); }
-  to { opacity: 1; transform: translateY(0) scale(1); }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .weapon-banana--loading[data-filled="true"] .weapon-banana-fill {
-    animation: none;
-  }
-}
-
-.weapon-readout:has(.weapon-magazine[data-level="empty"]) .weapon-label {
-  color: var(--danger);
-}
-
-.weapon-readout:has(.weapon-magazine[data-level="low"]) .weapon-label {
-  color: var(--warn);
-}
-
-.weapon-hud[data-reloading="true"] .weapon-label {
-  color: var(--accent-text);
-}
-
-.weapon-readout {
-  opacity: 0;
-  visibility: hidden;
-  transition: opacity 0.14s ease, visibility 0s linear 0.18s;
-}
-
-.weapon-hud[data-equipped="true"] .weapon-readout {
-  opacity: 1;
-  visibility: visible;
-  transition-delay: 0.06s, 0s;
-}
+.weapon-hud[data-level="low"] .weapon-ammo { color: var(--warn); }
+.weapon-hud[data-level="empty"] .weapon-ammo { color: var(--danger); }
+.weapon-hud[data-level="reloading"] .weapon-ammo { color: var(--ok); }
 
 @media (max-width: 360px) {
   .equipment-hud { left: calc(8px + var(--safe-left)); }
@@ -9354,17 +9225,6 @@ body[data-active-scene] .weapon-hud { transition: background 0.15s ease, transfo
 /* the buttons fill the rail's row up to the rail and wrap onto rows under it (hud.js `fitControls`). */
 :root body[data-active-scene] .weapon-equipment-row { width: var(--hub-equipment-wrap, max-content); flex-wrap: wrap; gap: var(--hub-equipment-gap, 8px); }
 
-body[data-active-scene] .equipment-hud[data-banner="compact"] .weapon-hud[data-equipped="true"] { width: 78px; }
-body[data-active-scene] .equipment-hud[data-banner="compact"] .weapon-hud[data-equipped="true"] .weapon-readout {
-  opacity: 0;
-  visibility: hidden;
-}
-body[data-active-scene] .equipment-hud[data-banner="compact"] .weapon-hud[data-equipped="true"] .weapon-compact {
-  opacity: 1;
-  visibility: visible;
-  transition-delay: 0s;
-}
-
 body[data-active-scene] .sheet[data-dock="right"][data-sized="false"] { top: calc(72px + var(--safe-top)); }
 body[data-active-scene] :is(.mic-note, .pet-note) { top: var(--hub-equipment-bottom, calc(72px + var(--safe-top))); }
 /* up in the rail's row where it fits, else under the controls (hud.js `placeMic`). */
@@ -9578,7 +9438,7 @@ body[data-active-scene] :is(.mic-note, .pet-note) { top: var(--hub-equipment-bot
 
 }
 
-/* Keep full-size weapon readouts on phones; spares move onto their own row. */
+/* On narrow phones spares can move onto their own row. */
 @media (max-width: 430px) {
   .weapon-equipment-row {
     flex-wrap: wrap;
@@ -9586,7 +9446,7 @@ body[data-active-scene] :is(.mic-note, .pet-note) { top: var(--hub-equipment-bot
   }
 
   .weapon-equipment-row .magazine-hud {
-    margin-right: calc(100% - 78px);
+    margin-right: calc(100% - 52px);
   }
 
   #equipment-hud:has(.magazine-hud:not([hidden]))~.bottom-hud>.message-stack {
@@ -18858,15 +18718,12 @@ body[data-active-scene="studio"] .rail > :is(.account-top, .notification-bell, #
 @keyframes notification-pop-in { from { opacity: 0; transform: translateX(12px); } }
 @media (prefers-reduced-motion: reduce) { .notification-pop { animation: none; transition: none; } }
 body.game-mode .notification-pops, body[data-active-scene="studio"] .notification-pops { display: none; }
-:root body :is(.mode-hud, .chips-hud, .gorilla-hud, .primary-hud, .weapon-hud, .rescue-hud, .magazine-hud, .jetpack-hud, .view-hud) {
+:root body :is(.mode-hud, .chips-hud, .gorilla-hud, .weapon-hud, .rescue-hud, .magazine-hud, .jetpack-hud, .view-hud) {
   border: 1px solid var(--ui-edge);
   border-radius: var(--ui-r);
   background: var(--ui-glass);
   box-shadow: 0 6px 18px #0006;
 }
-/* The club alone needs no more room than its icon: a square as tall as the row, the club in its middle. */
-:root body .primary-hud { width: 52px; justify-content: center; }
-:root body .primary-hud .weapon-toggle { display: flex; align-items: center; justify-content: center; margin: 0 auto; }
 
 /* Menu opens a panel in the drawer or its own desktop window (sheet.js). */
 :root body .sheet-body { border-width: 1px; border-radius: var(--ui-r); box-shadow: 0 14px 40px #0009; -webkit-backdrop-filter: blur(12px); backdrop-filter: blur(12px); }
@@ -18967,7 +18824,7 @@ body.game-mode .notification-pops, body[data-active-scene="studio"] .notificatio
 }
 @media (min-width: 561px) and (min-height: 521px) and (pointer: coarse) { :root body .poker-seated[data-seated="root"][data-watch] .poker-edge { display: none; } }
 /* Where an Ooga is driven by touch (controls.js `thumbs`) a drag looks, so there is no look stick: the jump button
-   (`#act`) stands centred where it was. In combat the attack button (`#attack-hud`, hud.js `syncAttack`: shoot with the
+   (`#act`) stands centred where it was. The attack button (`#attack-hud`, hud.js `setWeapon`: shoot with the
    AK in hand, hit with the club), or Block Frenzy's Throw, stands under it, the pair centred on the same middle; both
    ride up with the move stick over an open drawer. A long label wraps onto a second line, the button growing away from
    the other. The bottom stack stays centred without a transform, so the jump button is placed against the screen. */

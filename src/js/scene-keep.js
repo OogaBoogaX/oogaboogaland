@@ -10810,6 +10810,7 @@
       else if (action === "reset-view") pilot.resetCamera();
       else if (action === "act") pilot.action();
       else if (action === "jetpack-toggle") toggleJetpack();
+      else if (action.startsWith("weapon-")) pilot.weaponAction(action);
       else if (action === "mode-preset") return presetView(value);
       else if (!leaving && action.startsWith("mode-")) pilot.modeAction(action);
     });

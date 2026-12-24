@@ -10,9 +10,12 @@ The game, the studio and browser regression checks use the same layout.
 
 - **Top left**: the equipment row (the driven Ooga's face first, a square with the face in its middle, which
   opens its Character Profile (signed out: the visitor's own read-only, or a first visit's welcome with the default
-  Ooga; `profile-island.js`); on a touch screen the carry/combat target; then the jetpack and the weapons; the club
-  a square as tall as the row), on every screen. It
-  sits beside the rail when it fits and under it when it doesn't (all of it where not even its first two buttons fit). Where the place has its own strip of buttons (its
+  Ooga; `profile-island.js`); on a touch screen the carry/combat target; then the jetpack and one square weapon button).
+  The button shows the Ooga's own melee item or the rifle. The tiny magazine shows the same bananas as the held AK.
+  The number in the upper-right corner gives the exact rounds left. Tap or click to switch. Holding the mouse on the
+  icon fires or charges a swing. The matching square beside the rifle shows one or two spare magazines, fullest
+  first, with a round count for each. Tap it to swap in the fullest spare.
+  The row sits beside the rail when it fits and under it when it doesn't (all of it where not even its first two buttons fit). Where the place has its own strip of buttons (its
   views, a game's buttons), the strip follows it on the same row, or goes under it. The title, the zone line, the clock
   and the block height are gone from the screen; the menu says where the visitor is and when. No shade runs behind
   the buttons: the view goes up to the screen's top edge. The buttons stand one small gap (6px, style.css `--ui-gap`)
@@ -102,10 +105,11 @@ The game, the studio and browser regression checks use the same layout.
   it.
 - **The bottom** keeps only what is pressed: the Space action, and on a touch screen the move stick. A drag
   looks, so where an Ooga is driven there is no look stick: the Space action (JUMP and the rest) stands centred in its
-  place under the right thumb. In combat Shoot! or Hit! stands under it, the pair centred on the same middle (dark
+  place under the right thumb. Shoot! or Hit! stands under it in carry and combat, the pair centred on the same middle (dark
   glass, jump edged in amber and an attack in red, filled while pressed), the weapon in hand held to fire or charge (the
   club taken out when nothing is in hand; Cloud Hopper's hook first while it holds one), shown only where the weapon
-  buttons are; both rise with the stick over an open drawer. Ooga Orbit and
+  button is. Lifting another finger leaves the attack held. In Valhodl, Hit! uses the weapon selected in the yard
+  or the halls. Both buttons rise with the stick over an open drawer. Ooga Orbit and
   Ooga Drop keep the right stick, which flies them.
 
 ## The look
