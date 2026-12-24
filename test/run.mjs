@@ -4704,6 +4704,7 @@ const changedArgs = (args) => {
   const base = process.env.CHANGED_BASE || git("merge-base", "HEAD", git("rev-parse", "--verify", "-q", "origin/rock").trim() ? "origin/rock" : "rock").trim();
   const files = new Set([...git("diff", "--name-only", base).split("\n"), ...git("ls-files", "--others", "--exclude-standard").split("\n")].filter(Boolean));
   const groups = new Map([...readFileSync(new URL("../src/index.html", import.meta.url), "utf8").matchAll(/<script src="js\/([^"]+)"([^>]*)>/g)].map(([, file, rest]) => [file, (rest.match(/data-defer="([^"]+)"/) || [, ""])[1]]));
+  const sheets = new Map([...readFileSync(new URL("../src/index.html", import.meta.url), "utf8").matchAll(/<link rel="stylesheet" href="([^"]+)" data-defer="([^"]+)">/g)].map(([, file, group]) => [`src/${file}`, group]));
   const why = new Map(), want = (name, file) => { if (!why.has(name)) why.set(name, file); };
   for (const file of files) {
     const js = file.match(/^src\/js\/([^/]+\.js)$/), name = js && js[1];
@@ -4719,7 +4720,7 @@ const changedArgs = (args) => {
     else if (name && SCENE_FILES.some(([test]) => test.test(name))) for (const [test, scenes] of SCENE_FILES) { if (test.test(name)) scenes.forEach((s) => want(s, file)); }
     else if (/^src\/characters\/|^src\/equipment\//.test(file)) { want("studio", file); want("equipment-app", file); }
     else if (/^src\/ooga-chat\//.test(file)) want("ooga-chat-app", file);
-    else if (file === "src/poker-panel.css") want("poker", file);
+    else if (sheets.has(file)) { const rule = DEFER_SCENES.find(([test]) => test.test(sheets.get(file))); rule ? rule[1].forEach((s) => want(s, file)) : want("full", file); }
     else if (/^src\//.test(file) && !/^src\/map\//.test(file)) want("full", file);
   }
   // `full` stands in for every scene, perf and the poker protocol, never the apps' and Cloud Hopper's own checks, which run only when named.
@@ -10057,7 +10058,7 @@ const gameRulesChecks = async (pokerClub) => {
       const guestMap = L.seatMap(2, 1), guestSeat = (i) => guestMap.toSeat[i], hostMap = L.seatMap(2, 0), hostSeat = (i) => hostMap.toSeat[i];
       const hostPick = hostMap.toSeat[S.mvp(tieAll, hostSeat)], guestPick = guestMap.toSeat[S.mvp(tieAll, guestSeat)];
       const out = { teams, worth: S.worth({ captures: 2, rescues: 1, hits: 4 }), plain: S.mvp(plain), red: S.mvp(red), tieWorth: S.mvp(tieWorth), tieMined: S.mvp(tieMined), tieAll: S.mvp(tieAll), none: S.mvp(none), hostPick, guestPick };
-      const page = readFileSync(new URL("../src/index.html", import.meta.url), "utf8"), sc = readFileSync(new URL("../src/js/scene-block.js", import.meta.url), "utf8"), trophyCss = readFileSync(new URL("../src/style.css", import.meta.url), "utf8");
+      const page = readFileSync(new URL("../src/index.html", import.meta.url), "utf8"), sc = readFileSync(new URL("../src/js/scene-block.js", import.meta.url), "utf8"), trophyCss = readFileSync(new URL("../src/block.css", import.meta.url), "utf8");
       record("block trophy MVP: the winning side's most valuable Ooga is the most worth, a tie to more mined, then more brought home, then the lower seat, the same on a host's and a guest's page; with no winner, of everyone; the trophy's podium, tables and medal use it and break ties by seat; the card has one picture of the winners, its stage, and no portrait row",
         out.teams === "blue,blue,red,red" && out.worth === 12 && out.plain === 1 && out.red === 3 && out.tieWorth === 1 && out.tieMined === 1 && out.tieAll === 0 && out.none === 2 && out.hostPick === 0 && out.guestPick === 0
         && /const mvp = SIM\.mvp\(sim, seatOfActor\);/.test(sc) && /trophyShow\(winner, worth, mvp\)/.test(sc) && (sc.match(/\|\| seatOfActor\(a\) - seatOfActor\(b\)\)/g) || []).length === 2
@@ -10130,7 +10131,7 @@ const gameRulesChecks = async (pokerClub) => {
     // key it names is one the scene handles (its key handler, the tool keys, the shared controls and the pointer);
     // every key the handler takes is in it.
     {
-      const src = readFileSync(new URL("../src/js/scene-block.js", import.meta.url), "utf8"), cssSrc = readFileSync(new URL("../src/style.css", import.meta.url), "utf8");
+      const src = readFileSync(new URL("../src/js/scene-block.js", import.meta.url), "utf8"), cssSrc = readFileSync(new URL("../src/block.css", import.meta.url), "utf8");
       const groups = new Function(`return ${src.match(/const CONTROL_GROUPS = (\[[\s\S]*?\n  \]);/)[1]}`)();
       const handled = new Set([...src.matchAll(/e\.key === "([^"]+)"/g)].map((m) => m[1].toUpperCase()));
       for (const k of Object.keys(JSON.parse(src.match(/const TOOL_KEYS = (\{[^}]+\});/)[1].replace(/(\d):/g, '"$1":')))) handled.add(k);
@@ -10158,7 +10159,7 @@ const gameRulesChecks = async (pokerClub) => {
       const html = readFileSync(new URL("../src/index.html", import.meta.url), "utf8"), bar = html.slice(html.indexOf('<div class="block-slots">'), html.indexOf('<div class="block-actions">'));
       const slots = [...bar.matchAll(/<button type="button" data-tool="(\w+)" aria-pressed="\w+" aria-label="([^"]+)" title="([^"]+)"[^>]*><kbd>(\d)<\/kbd><svg class="block-slot-icon" viewBox="0 0 16 12"[^>]*>(.*?)<\/svg><b><\/b><\/button>/g)];
       const keys = JSON.parse(readFileSync(new URL("../src/js/scene-block.js", import.meta.url), "utf8").match(/const TOOL_KEYS = (\{[^}]+\});/)[1].replace(/(\d):/g, '"$1":'));
-      const css = readFileSync(new URL("../src/style.css", import.meta.url), "utf8");
+      const css = readFileSync(new URL("../src/block.css", import.meta.url), "utf8");
       // The board's weapons preview: one entry a tool in key order, named as its slot is, each with a line whose numbers
       // are the rules' own, and a previous and a next button; reduced motion neither turns nor steps it.
       const scene = readFileSync(new URL("../src/js/scene-block.js", import.meta.url), "utf8"), AR = S.ARSENAL;
@@ -20447,7 +20448,7 @@ const cloudHopperRecordChecks = async () => {
   mkdirSync(dir, { recursive: true });
   const page = join(dir, "fixture.html");
   writeFileSync(page, `<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-    <link rel="stylesheet" href="../../src/native.css"><link rel="stylesheet" href="../../src/style.css">
+    <link rel="stylesheet" href="../../src/native.css"><link rel="stylesheet" href="../../src/style.css"><link rel="stylesheet" href="../../src/cloud-hopper.css">
     <script src="../../src/js/cloud-hopper-levels.js"></script><script src="../../src/js/cloud-hopper-hud.js"></script>`);
   const b = await launch();
   try {
@@ -68491,11 +68492,11 @@ const UNIT_PART_NAMES = ["source", ...Object.keys(UNIT_PARTS), "rest"];
 const UNIT_PART = process.env.UNIT_PART ? process.env.UNIT_PART.split("+") : null;
 for (const name of UNIT_PART || []) if (!UNIT_PART_NAMES.includes(name)) throw new Error(`Unknown UNIT_PART "${name}" (${UNIT_PART_NAMES.join(" | ")})`);
 const unitPart = async (name, BL) => { if (!UNIT_PART) await UNIT_PARTS[name](BL); };
-// rule: every Ember Den panel, dialog and button is made from the one set of styles at the top of its part of style.css
+// rule: every Ember Den panel, dialog and button is made from the one set of styles at the top of poker.css
 // (--ui-*), so a new one looks like the rest: its corners, and how a chosen button looks, are never written out by hand.
 const emberDenStyles = () => {
   const off = [], SHAPE = /^((0|inherit|[\d.]+%|\/|var\(--ui-r(-\w+)?\))\s*)+$/;
-  for (const file of ["style.css", "poker-panel.css"]) {
+  for (const file of ["style.css", "poker.css", "poker-panel.css"]) {
     const css = readFileSync(join(root, "src", file), "utf8").replace(/\/\*[^]*?\*\//g, "");
     for (const [, selector, body] of css.matchAll(/([^{}]+)\{([^{}]*)\}/g)) {
       if (!/poker|htlc|\.rail-/.test(selector) || selector.trim().startsWith("@")) continue;
@@ -68505,7 +68506,7 @@ const emberDenStyles = () => {
       if (/aria-pressed="true"/.test(selector) && /#4fd08f\b/i.test(body)) off.push(`${at}: a chosen look of its own`);
     }
   }
-  record("Ember Den styles: every poker panel, dialog and button takes its corners (--ui-r*) and its chosen look (--ui-on*) from the one set in style.css", off.length === 0, off.join("\n"));
+  record("Ember Den styles: every poker panel, dialog and button takes its corners (--ui-r*) and its chosen look (--ui-on*) from the one set in poker.css", off.length === 0, off.join("\n"));
 };
 // rule: Valhodl's levels (src/js/keep-progress.js), as the page and the Worker both run them: the curve stops at its
 // cap, weak enemies pay less and then nothing, the level gates and mastery hold, a quest pays once, and a bad save is
