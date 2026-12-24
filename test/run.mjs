@@ -24583,9 +24583,9 @@ const hubBedroom = { name: "hq bedroom", why: "rule: HQ room 4 keeps one LifeHas
       if (hit && hit.owner && hit.owner.piece === piece) tap(screen);
       return hit && hit.owner && hit.owner.piece || null;
     };
-    const wardrobeHit = poke("hodlWardrobe"), portraitHit = poke("hodlPortrait");
-    __ooga.advance(0.5, 1 / 60);
-    const shown = den.shown, opened = { wardrobe: den.wardrobeOpen, slid: den.wardrobeAmount, portrait: den.portraitOpen, turned: den.portraitAmount };
+    const wardrobeHit = poke("hodlWardrobe"), portraitHit = poke("hodlPortrait"), tvHit = poke("hodlTv");
+    __ooga.advance(0.8, 1 / 60);
+    const shown = den.shown, opened = { wardrobe: den.wardrobeOpen, slid: den.wardrobeAmount, portrait: den.portraitOpen, turned: den.portraitAmount, tv: den.tvAmount };
     const tip = den.flapText;
     // A block: NEW BLOCK at once, and the new tip when the notice ends. A second poke closes the wardrobe where it slid to.
     M.height = 930001;
@@ -24640,7 +24640,7 @@ const hubBedroom = { name: "hq bedroom", why: "rule: HQ room 4 keeps one LifeHas
     const gear = [who.parts.club, who.parts.gun, who.jet.node].map((n) => n.parent === who.sleepWeapons && who.sleepWeapons.visible && [along(n, low, 0)[1], ...along(n)].map((v) => +v.toFixed(3)));
     return { index: room.index, basement: room.basement, sign: meta.lines[0], code: meta.hash.slice(0, 8).toUpperCase(), beds: beds.length, bunk: !!beds[0].bunk, standAt: beds[0].standAt || null,
       boxes: before.join() === [...beds[0].collisionBoxes].join(), solids: solids === H.solids.props.stats.nodes, hidden, shown, picks,
-      tip, news, notice: notice > 0, after, wardrobeHit, portraitHit, opened, againHit, closed, away, again, back, sleep: { asleep: who.state === "sleeping", head: +along(who.root)[1].toFixed(3), top: +top.toFixed(3), board: +board.toFixed(3), side: +side.toFixed(3), wall, gear } };
+      tip, news, notice: notice > 0, after, wardrobeHit, portraitHit, tvHit, opened, againHit, closed, away, again, back, sleep: { asleep: who.state === "sleeping", head: +along(who.root)[1].toFixed(3), top: +top.toFixed(3), board: +board.toFixed(3), side: +side.toFixed(3), wall, gear } };
   })()`);
   record("hq bedroom: HQ room 4 is door 45431C0C, shows MrHodlX and keeps one mattress with no bunk",
     r.index === 4 && !r.basement && r.code === "45431C0C" && r.sign === "MrHodlX" && r.beds === 1 && !r.bunk && r.standAt === null,
@@ -24650,9 +24650,9 @@ const hubBedroom = { name: "hq bedroom", why: "rule: HQ room 4 keeps one LifeHas
     JSON.stringify({ hidden: r.hidden, boxes: r.boxes, solids: r.solids, shown: r.shown, picks: r.picks }));
   record("hq bedroom: the board shows the tip, NEW BLOCK for a block, then the new tip",
     r.tip === "930000" && r.news === "NEW BLOCK" && r.notice && r.after === "930001", JSON.stringify({ tip: r.tip, news: r.news, notice: r.notice, after: r.after }));
-  record("hq bedroom: a poke slides the wardrobe open and swings the portrait aside, and a second poke closes the wardrobe",
-    r.wardrobeHit === "hodlWardrobe" && r.portraitHit === "hodlPortrait" && r.opened.wardrobe && r.opened.slid > 0.95 && r.opened.portrait && r.opened.turned > 0.95 && r.againHit === "hodlWardrobe" && !r.closed.wardrobe && r.closed.slid < 0.05,
-    JSON.stringify({ wardrobeHit: r.wardrobeHit, portraitHit: r.portraitHit, opened: r.opened, againHit: r.againHit, closed: r.closed }));
+  record("hq bedroom: a poke slides the wardrobe open, swings the portrait aside and turns the TV to the bed, and a second poke closes the wardrobe",
+    r.wardrobeHit === "hodlWardrobe" && r.portraitHit === "hodlPortrait" && r.tvHit === "hodlTv" && r.opened.tv > 0.95 && r.opened.wardrobe && r.opened.slid > 0.95 && r.opened.portrait && r.opened.turned > 0.95 && r.againHit === "hodlWardrobe" && !r.closed.wardrobe && r.closed.slid < 0.05,
+    JSON.stringify({ wardrobeHit: r.wardrobeHit, portraitHit: r.portraitHit, tvHit: r.tvHit, opened: r.opened, againHit: r.againHit, closed: r.closed }));
   record("hq bedroom: out of view the board and the portrait hold, and back in view the board shows the current tip",
     !r.away.shown && r.away.flap === "930001" && r.away.portrait && r.again < 5 && r.back.flap === "930002" && r.back.portrait < 0.05,
     JSON.stringify({ away: r.away, again: r.again, back: r.back }));

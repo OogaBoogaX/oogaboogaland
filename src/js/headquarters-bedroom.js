@@ -3,10 +3,12 @@
 // `fit(room)` comes first. The HQ's own mattress stays the bed, its place, size and sleep route untouched, under MrHodlX's own
 // bedding: a built-in channel headboard, low upholstered rails, white and green pillows, a palm-leaf cover and a charcoal throw.
 // A woven rink rug, a mountain window, a hockey print and a trophy shelf dress the room. All light spill is painted.
+// A three-seat charcoal couch sits below the window, with a matching swivel chair at the desk.
+// A slim television on a jointed steel arm turns between the couch and the bed. Its night game is painted once.
 // The wardrobe slides along the right wall and the portrait swings out from the bed's wall. The split-flap board
 // reads the page's block height. Only the scene moves these things or repaints the board, and only in view.
 // The widescreen shows MrHodlX's own Ooga profile and the dog, painted once as an emissive picture, not a live page or a light.
-// Nothing here collides, casts a shadow, adds a seat or changes a sleep route. The cutaway slices the four walls,
+// Nothing here collides, casts a shadow, registers a seat or changes a sleep route. The cutaway slices the four walls,
 // floor and ceiling and hides the furnishings whole. `build.steps(slice)` yields a piece at a time.
 (() => {
   "use strict";
@@ -299,6 +301,10 @@
     pool(ctx, fx(-2.82), fz(0.9), 1.04 * px, 1.48 * px, "#74bcb638");
     pool(ctx, fx(1.68), fz(3.91), 1.36 * px, 1.33 * px, "#f3a4515e");
     pool(ctx, fx(0), fz(3.69), 1.83 * px, 1.72 * px, "#bad6e237");
+    // Soft contact beneath the walnut rail and the chair's five feet. The rug keeps its own colours.
+    pool(ctx, fx(-1.5), fz(3.78), 1.72 * px, 0.76 * px, "#080a10cf");
+    for (const x of [-2.58, -0.42]) pool(ctx, fx(x), fz(3.76), 0.29 * px, 0.58 * px, "#08090cbb");
+    pool(ctx, fx(-2.3), fz(FIT.depth * 0.1 + 0.06), 0.56 * px, 0.52 * px, "#090b10b0");
     rinkRug(ctx, fx(-2.16), fz(-2.45), 3.36 * px, 4.8 * px);
     return canvas;
   };
@@ -796,6 +802,154 @@
     };
   };
 
+  // Late in the third period, seen from the stand behind the attacking end.
+  // The shirts, the goal frame and the score stay in large blocks of colour as the picture shrinks.
+  const hockeyPaint = () => {
+    const canvas = canvasOf(960, 540), ctx = canvas.getContext("2d");
+    const ink = "#101b2a", blue = "#1254a1", white = "#f8fcff", orange = "#ff7818";
+    const line = (colour, width, points) => stroke(ctx, colour, width, points);
+    const shape = (colour, points) => patch(ctx, colour, points);
+    const oval = (x, y, rx, ry, colour) => {
+      ctx.fillStyle = colour; ctx.beginPath(); ctx.ellipse(x, y, rx, ry, 0, 0, Math.PI * 2); ctx.fill();
+    };
+    ctx.lineCap = "round"; ctx.lineJoin = "round";
+
+    // Floodlights above the dark terraces and a clean white sweep of boards.
+    band(ctx, 0, 0, 960, 228, ["#071526", "#10314c", "#335971"]);
+    shape("#0e263b", [[0, 135], [236, 168], [512, 144], [761, 158], [960, 127], [960, 218], [0, 218]]);
+    for (let i = 0; i < 106; i++) {
+      const x = i * 137 % 969, y = 158 + i * 43 % 42;
+      ctx.fillStyle = ["#648599", "#283e55", "#d48a50", "#859eab"][i % 4];
+      ctx.fillRect(x, y, 4 + i % 6, 4);
+    }
+    for (const x of [91, 865]) {
+      pool(ctx, x, 125, 160, 95, "#b1e9ff88");
+      line("#7893a4", 5, [[x, 126], [x, 195]]);
+      line("#253f52", 15, [[x - 48, 126], [x + 48, 126]]);
+      for (let i = -2; i <= 2; i++) circle(ctx, x + i * 21, 125, 7, "#f5fcff");
+    }
+    ctx.fillStyle = "#cedfe7"; ctx.fillRect(0, 193, 960, 35);
+    ctx.fillStyle = "#44647d"; ctx.fillRect(0, 190, 960, 6);
+    for (let i = 0; i < 10; i++) {
+      ctx.fillStyle = "#98b3c5"; ctx.fillRect(29 + i * 104, 197, 3, 28);
+    }
+    ctx.fillStyle = "#eca740"; ctx.fillRect(0, 222, 960, 8);
+
+    // The goal line runs through the blue paint. The near circle falls away below the camera.
+    band(ctx, 0, 230, 960, 310, ["#9ec9df", "#dff3f8", "#afcfe0"]);
+    shape("#ffffff36", [[73, 230], [226, 230], [446, 540], [102, 540]]);
+    shape("#ffffff2a", [[751, 230], [863, 230], [960, 540], [620, 540]]);
+    for (let i = 0; i < 56; i++) {
+      const x = i * 173 % 1040 - 80, y = 240 + i * 97 % 295;
+      line(i % 3 ? "#f7ffff57" : "#719db52e", 2, [[x, y], [x + 24 + i % 9 * 9, y - 4 - i % 12]]);
+    }
+    ctx.strokeStyle = "#c4676a"; ctx.lineWidth = 7;
+    ctx.beginPath(); ctx.ellipse(65, 497, 306, 148, -0.08, Math.PI, Math.PI * 2); ctx.stroke();
+    line("#bd666b", 6, [[0, 326], [960, 364]]);
+    ctx.beginPath(); ctx.ellipse(743, 355, 201, 60, 0.04, 0, Math.PI);
+    ctx.fillStyle = "#72b9dd"; ctx.fill(); ctx.strokeStyle = "#c96365"; ctx.lineWidth = 5; ctx.stroke();
+
+    // A shallow net with a dark return, white mesh and a vermilion front frame.
+    shape("#547b91", [[612, 353], [633, 226], [858, 226], [914, 268], [926, 341], [880, 364]]);
+    shape("#799cac", [[628, 239], [853, 239], [881, 347], [614, 341]]);
+    for (let i = 0; i <= 13; i++) {
+      const t = i / 13;
+      line("#e6f4f9ad", 2.5, [[630 + t * 223, 237], [613 + t * 268, 347]]);
+    }
+    for (let i = 0; i <= 6; i++) {
+      const t = i / 6;
+      line("#d9f2ffb0", 2, [[630 - 17 * t, 237 + t * 107], [853 + 28 * t, 237 + t * 110]]);
+    }
+    line("#9c2931", 13, [[608, 353], [620, 228], [631, 216], [853, 216], [865, 227], [883, 364]]);
+    line("#f33933", 9, [[608, 350], [620, 225], [631, 214], [853, 214], [865, 225], [883, 361]]);
+    line("#ffc0a0", 3, [[624, 226], [633, 217], [851, 217]]);
+    line("#b72f36", 7, [[883, 362], [926, 341], [914, 268], [864, 224]]);
+
+    // The keeper drops into a butterfly, with the catcher out to the puck side.
+    oval(748, 374, 145, 20, "#34597365");
+    line(ink, 12, [[808, 304], [836, 385], [771, 382]]);
+    shape(blue, [[687, 279], [712, 257], [766, 259], [806, 283], [793, 337], [694, 333]]);
+    shape(white, [[704, 275], [764, 272], [787, 288], [775, 319], [704, 317]]);
+    line(blue, 22, [[704, 289], [676, 304], [648, 287]]);
+    line(white, 13, [[703, 286], [676, 298], [652, 283]]);
+    shape(ink, [[628, 268], [647, 265], [666, 287], [652, 308], [630, 301], [620, 285]]);
+    shape(white, [[629, 271], [646, 272], [660, 286], [649, 300], [630, 293]]);
+    line(white, 24, [[783, 286], [809, 309]]);
+    line(blue, 12, [[799, 296], [816, 318]]);
+    for (const side of [-1, 1]) {
+      ctx.save(); ctx.translate(741, 330); ctx.scale(side, 1);
+      shape(ink, [[3, -13], [40, -10], [58, 11], [108, 32], [105, 50], [26, 43], [4, 21]]);
+      shape(white, [[10, -8], [36, -5], [50, 15], [100, 34], [99, 44], [30, 37], [12, 18]]);
+      line(blue, 7, [[30, 1], [43, 22], [84, 37]]);
+      ctx.restore();
+    }
+    circle(ctx, 733, 253, 25, ink); circle(ctx, 733, 249, 22, white);
+    shape(blue, [[713, 246], [748, 243], [751, 257], [728, 265], [714, 260]]);
+    line("#d3e9f7", 3, [[718, 250], [745, 249], [743, 258], [722, 260]]);
+
+    // A low skating stride, mirrored for the defender. The hands follow the shaft to the blade.
+    const skater = (x, y, scale, home) => {
+      ctx.save(); ctx.translate(x, y); ctx.scale(home ? scale : -scale, scale);
+      const shirt = home ? orange : white, trim = home ? ink : blue;
+      oval(-13, 1, 117, 11, "#345c7761");
+      line("#f5fdffbf", 3, [[-112, -4], [-150, -12], [-186, -27]]);
+      line("#f5fdff9e", 3, [[-103, 0], [-149, -4]]);
+      line(trim, 24, [[-7, -67], [-47, -42], [-91, -16]]);
+      line(shirt, 18, [[-61, -33], [-84, -19]]);
+      line(trim, 9, [[-72, -28], [-84, -21]]);
+      line(ink, 14, [[-100, -13], [-81, -9]]);
+      line("#e2edf4", 3, [[-108, -6], [-77, -3]]);
+      line(trim, 29, [[-7, -65], [38, -47], [32, -11]]);
+      line(shirt, 20, [[37, -39], [32, -17]]);
+      line(trim, 8, [[34, -26], [32, -18]]);
+      line(ink, 15, [[30, -9], [51, -9]]);
+      line("#eef8ff", 3, [[25, 0], [56, 0]]);
+      shape(trim, [[-36, -80], [14, -83], [37, -59], [23, -44], [-6, -53], [-34, -57]]);
+      shape(shirt, [[-35, -82], [-24, -118], [10, -141], [41, -135], [50, -111], [16, -80], [11, -65], [-34, -71]]);
+      shape(home ? "#c74412" : "#b6d3ed", [[-35, -82], [-24, -118], [7, -136], [-7, -105], [1, -78]]);
+      line(trim, 8, [[-32, -79], [10, -71]]);
+      line(trim, 7, [[44, -111], [137, -3], [167, -5]]);
+      line(ink, 5, [[46, -110], [138, -3], [169, -5]]);
+      line(ink, 10, [[137, -3], [169, -5]]);
+      line(shirt, 20, [[31, -124], [62, -106], [71, -80]]);
+      line(trim, 10, [[62, -100], [68, -88]]);
+      circle(ctx, 72, -80, 11, trim);
+      line(shirt, 22, [[-5, -117], [8, -88], [48, -104]]);
+      line(trim, 9, [[23, -93], [34, -98]]);
+      circle(ctx, 50, -105, 11, trim);
+      circle(ctx, 30, -145, 18, "#b47b55");
+      shape(trim, [[11, -147], [14, -162], [26, -168], [44, -164], [51, -153], [49, -145], [25, -145], [21, -137], [12, -139]]);
+      line(home ? "#637482" : "#8ebbea", 3, [[18, -158], [27, -163], [39, -160]]);
+      line(ink, 4, [[34, -145], [51, -145]]);
+      ctx.restore();
+    };
+    skater(507, 342, 0.77, false);
+    skater(273, 458, 1.35, true);
+    oval(522, 456, 19, 6, "#30516a72");
+    oval(521, 450, 15, 6, ink);
+    line("#6a8799", 2, [[511, 447], [526, 447]]);
+    for (let i = 0; i < 17; i++) circle(ctx, 123 + i * 47 % 85, 416 + i * 31 % 36, 1 + i % 3, "#f8ffffb0");
+
+    // One continuous score strip, with separate colour fields for the two sides.
+    ctx.fillStyle = "#07111f"; ctx.fillRect(0, 0, 960, 108);
+    ctx.fillStyle = orange; ctx.fillRect(0, 0, 229, 100);
+    ctx.fillStyle = blue; ctx.fillRect(348, 0, 185, 100);
+    ctx.fillStyle = "#27425c"; ctx.fillRect(618, 12, 4, 77);
+    ctx.fillStyle = "#55768c"; ctx.fillRect(0, 102, 960, 3);
+    const score = (text, x, width, size, colour) => {
+      ctx.fillStyle = colour; ctx.font = `900 ${size}px Arial, Helvetica, sans-serif`;
+      ctx.textAlign = "center"; ctx.textBaseline = "middle";
+      ctx.fillText(text, x, 54, width);
+    };
+    score("HODL", 114, 207, 77, "#111b25");
+    score("21", 288, 100, 85, white);
+    score("FIAT", 440, 165, 77, white);
+    score("0", 575, 65, 85, white);
+    score("3RD", 686, 109, 54, "#a9cce0");
+    score("00:21", 849, 196, 77, "#ffda81");
+    return canvas;
+  };
+
   // A screen print of the last puck on an outdoor rink. The goal is deliberately empty.
   const rinkPrint = () => {
     const canvas = canvasOf(900, 600), ctx = canvas.getContext("2d");
@@ -933,6 +1087,40 @@
     geo.faces.push({ i: points.map((_, j) => first + j), color, emissive });
   };
 
+  // Rounded sections in xz, from bottom to top. Each row gives its height, inset and the colour
+  // of the band leading up to it. Keeping the corner centres fixed makes the piping follow the roll.
+  // A circular section uses twelve distinct points instead of four pairs of coincident corners.
+  const roundedPart = (w, d, radius, sections, openBase = false) => {
+    const geo = clothMesh(), circular = w === 2 * radius && d === 2 * radius, n = circular ? 12 : 16;
+    const rings = sections.map(([y, inset]) => Array.from({ length: n }, (_, i) => {
+      const corner = Math.floor(i / 4), a = circular ? i * Math.PI * 2 / n : (corner + i % 4 / 3) * HALF_PI;
+      const x = circular ? 0 : (corner === 0 || corner === 3 ? 1 : -1) * (w / 2 - radius);
+      const z = circular ? 0 : (corner < 2 ? 1 : -1) * (d / 2 - radius);
+      return [x + (radius - inset) * Math.cos(a), y, z + (radius - inset) * Math.sin(a)];
+    }));
+    const last = rings.length - 1;
+    for (let i = 0; i < n; i++) {
+      const k = (i + 1) % n;
+      if (!openBase) clothFace(geo, [[0, sections[0][0], 0], rings[0][i], rings[0][k]], sections[0][2], 0.045);
+      for (let j = 1; j <= last; j++) {
+        const a = rings[j - 1], b = rings[j];
+        clothFace(geo, [a[i], b[i], b[k], a[k]], sections[j][2], 0.085);
+      }
+      clothFace(geo, [[0, sections[last][0], 0], rings[last][k], rings[last][i]], sections[last][2], 0.11);
+    }
+    return geo;
+  };
+  const welt = [241, 133, 31], graphite = [39, 44, 50], graphiteEdge = [78, 86, 93];
+  const barrel = (r, sections) => roundedPart(2 * r, 2 * r, r, sections);
+
+  // A rolled front edge, a narrow orange welt and a broad, entirely level sitting surface.
+  const tailored = (w, d, bottom, top) => roundedPart(w, d, 0.086, [
+    [bottom, 0.047, [29, 32, 37]], [bottom + 0.015, 0.019, [37, 42, 48]],
+    [bottom + 0.036, 0.006, [48, 54, 61]], [top - 0.066, 0.004, [55, 61, 69]],
+    [top - 0.055, 0, welt], [top - 0.034, 0.005, [64, 71, 79]],
+    [top - 0.014, 0.017, [75, 82, 90]], [top, 0.04, [67, 74, 82]]
+  ]);
+
   // Sweep one continuous upholstered section around both sides and the foot, including the two mitres.
   const rails = (bed, foot, end) => {
     const geo = clothMesh(), l = bed.x - bed.hw, r = bed.x + bed.hw;
@@ -952,9 +1140,9 @@
   };
 
   // Soft rectangular cushions with a broad crown and a pinched, piped seam.
-  const cushion = (w, d, bottom, top, green, warm = 0) => {
+  const cushion = (w, d, bottom, top, cover, warm = 0) => {
     const geo = clothMesh(), n = 24, h = top - bottom;
-    const base = green ? [143, 174, 43] : [236, 229, 213];
+    const base = Array.isArray(cover) ? cover : cover ? [143, 174, 43] : [236, 229, 213];
     const rings = [[0.81, 0, 0.61], [0.95, 0.12, 0.73], [0.994, 0.38, 0.79], [1, 0.46, 1.04], [0.982, 0.53, 0.84], [0.945, 0.74, 0.92], [0.82, 0.94, 0.99], [0.55, 1, 1]];
     const shape = v => Math.sign(v) * Math.pow(Math.abs(v), 0.36);
     const row = (radius, level) => Array.from({ length: n }, (_, i) => {
@@ -1303,6 +1491,51 @@
     still.push(moved(turnedY(merge(...shelf), Math.PI), shelfX, 0, back - 0.017));
     yield* pause(slice);
 
+    // The couch faces the door. Its inset steel sleds leave a shadow line below the walnut rail.
+    // The arm rolls define the full width; the upholstered back stops below the shelf brackets.
+    const couchX = -1.5, couchZ = 3.76;
+    for (const s of [-1, 1]) {
+      const x = couchX + s * 1.08;
+      still.push(
+        block(0.066, 0.038, 0.736, x, 0.025, couchZ, BLACK),
+        block(0.054, 0.14, 0.052, x, 0.099, couchZ - 0.31, STEEL),
+        block(0.054, 0.14, 0.052, x, 0.099, couchZ + 0.31, STEEL)
+      );
+    }
+    still.push(
+      block(2.558, 0.083, 0.785, couchX, 0.177, couchZ, WALNUT),
+      block(2.48, 0.014, 0.013, couchX, 0.189, 3.367, WALNUT_LT),
+      block(2.34, 0.539, 0.104, couchX, 0.591, 4.168, LEATHER),
+      moved(roundedPart(2.66, 0.89, 0.094, [
+        [0.202, 0.048, [25, 28, 32]], [0.221, 0.018, [33, 37, 43]],
+        [0.251, 0, [44, 49, 55]], [0.364, 0.004, [48, 53, 60]], [0.399, 0.031, [37, 42, 48]]
+      ]), couchX, 0, 3.77)
+    );
+    for (const s of [-1, 1]) {
+      still.push(moved(tailored(0.2, 0.89, 0.29, 0.727), couchX + s * 1.25, 0, 3.757));
+    }
+    yield* pause(slice);
+
+    // Three separate seat pads have 604 mm of flat crown, with a small dark break between them.
+    // The softer back pads lean into their backing rather than taking depth from the seats.
+    for (let i = -1; i <= 1; i++) {
+      const x = couchX + i * 0.764;
+      const pad = cushion(0.756, 0.48, -0.105, 0.105, i ? [63, 70, 78] : [66, 73, 80]);
+      still.push(
+        moved(tailored(0.754, 0.684, 0.382, 0.58), x, 0, 3.642),
+        moved(turnedX(pad, -HALF_PI + 0.13), x, 0.724, 4.07)
+      );
+    }
+    yield* pause(slice);
+
+    // A burnt-orange pillow and a quieter lake-grey one settle into the two outside corners.
+    for (const s of [-1, 1]) {
+      const pillow = cushion(0.366, 0.346, -0.077, 0.077, s < 0 ? [192, 95, 39] : [125, 155, 153]);
+      const leaning = turnedZ(turnedX(pillow, -HALF_PI + 0.33), s * 0.16);
+      still.push(moved(turnedY(leaning, s * 0.12), couchX + s * 0.925, 0.746, 3.872));
+    }
+    yield* pause(slice);
+
     // The desk and its wall share an origin. The keyboard, book and pucks are on the slab, not on the floor.
     const dogArt = dogPaint(), deskZ = FIT.depth * 0.1, desk = [], deskFine = [];
     desk.push(
@@ -1439,6 +1672,46 @@
     const flap = makeFlap({ x: -edge + 0.198, y: flapY, z: deskZ });
     still.push(right(desk, deskZ));
     small.push(right(deskFine, deskZ));
+    yield* pause(slice);
+
+    // The desk chair has a low walnut shell on two steel stays. Its five-spoke swivel base sits
+    // just outside the desk slab, turned slightly away from the keyboard.
+    const chair = [];
+    chair.push(barrel(0.084, [
+      [0.064, 0.018, [23, 26, 30]], [0.078, 0, graphiteEdge], [0.148, 0, graphite],
+      [0.168, 0.023, graphiteEdge], [0.29, 0.023, graphite], [0.304, 0.023, welt],
+      [0.31, 0.042, [128, 137, 142]], [0.417, 0.042, [96, 105, 112]]
+    ]));
+    for (let i = 0; i < 5; i++) {
+      const a = i * Math.PI * 2 / 5 + 0.21;
+      const wheel = barrel(0.045, [
+        [-0.033, 0.009, graphiteEdge], [-0.025, 0, [22, 25, 30]],
+        [0.025, 0, [26, 29, 33]], [0.033, 0.009, graphiteEdge]
+      ]);
+      chair.push(turnedY(merge(
+        block(0.048, 0.042, 0.235, 0, 0.104, 0.169, STEEL),
+        moved(turnedZ(wheel, HALF_PI), 0, 0.052, 0.266)
+      ), a));
+    }
+    chair.push(
+      block(0.407, 0.057, 0.368, 0, 0.429, 0, BLACK),
+      moved(tailored(0.608, 0.56, 0.446, 0.58), 0, 0, -0.034)
+    );
+    for (const s of [-1, 1]) {
+      chair.push(
+        block(0.056, 0.033, 0.35, s * 0.157, 0.407, 0.115, STEEL),
+        moved(turnedX(block(0.042, 0.398, 0.033, 0, 0, 0, STEEL), 0.13), s * 0.157, 0.6, 0.299)
+      );
+    }
+    const chairBack = merge(
+      roundedPart(0.578, 0.348, 0.079, [
+        [-0.049, 0.016, [85, 55, 41]], [-0.04, 0, [127, 84, 61]],
+        [-0.016, 0, [99, 64, 47]], [-0.008, 0.011, [71, 46, 35]]
+      ]),
+      tailored(0.558, 0.326, -0.025, 0.1)
+    );
+    chair.push(moved(turnedX(chairBack, -HALF_PI + 0.128), 0, 0.735, 0.265));
+    still.push(moved(turnedY(merge(...chair), HALF_PI - 0.175), -2.3, 0, deskZ + 0.06));
     yield* pause(slice);
 
     // The wardrobe has two bays. The vented panel slides over the fixed walnut bay, not into the desk or doorway.
@@ -1689,6 +1962,69 @@
     small.push(moved(turnedY(merge(...toy), -0.57), dogX - 0.1, 0.306, dogZ - 0.2));
     yield* pause(slice);
 
+    // The wall plate is open at the back, so it meets the door panel without a second face on it.
+    // A raised first link passes over the lower link at the elbow. Only the last spindle turns.
+    const tvAt = { x: 2.3, y: 2.3, z: -3.78 }, tvYaw = -0.48, tvTurn = 0.48;
+    const plateX = side - 0.314, mountY = tvAt.y;
+    const root = [plateX, -front + 0.103], elbow = [2.61, -4.116], pivot = [tvAt.x, tvAt.z];
+    const plate = roundedPart(0.22, 0.49, 0.037, [
+      [0, 0.008, graphite], [0.013, 0, graphiteEdge], [0.046, 0, graphite], [0.058, 0.012, [61, 68, 75]]
+    ], true);
+    still.push(moved(turnedX(plate, HALF_PI), plateX, mountY + 0.035, -front));
+    for (const sx of [-1, 1]) for (const sy of [-1, 1]) {
+      still.push(block(0.023, 0.023, 0.014, plateX + sx * 0.071, mountY + 0.035 + sy * 0.184, -front + 0.06, GREY));
+    }
+    for (const [x, z] of [root, elbow]) {
+      still.push(moved(barrel(0.058, [
+        [-0.071, 0.016, graphiteEdge], [-0.061, 0, graphite], [-0.044, 0, welt],
+        [0.144, 0, graphite], [0.155, 0.01, graphiteEdge], [0.162, 0.028, [139, 148, 152]]
+      ]), x, mountY, z));
+    }
+    const armLink = (a, b, lift, h, d, colour, trim = 0, start = 0) => {
+      const dx = b[0] - a[0], dz = b[1] - a[1], length = Math.hypot(dx, dz);
+      const t = (start + length - trim) / (2 * length);
+      return moved(turnedY(block(length - trim - start, h, d, 0, 0, 0, colour), Math.atan2(-dz, dx)),
+        a[0] + dx * t, mountY + lift, a[1] + dz * t);
+    };
+    const reach = Math.hypot(pivot[0] - elbow[0], pivot[1] - elbow[1]);
+    still.push(
+      armLink(root, elbow, 0.085, 0.082, 0.064, STEEL),
+      armLink(elbow, pivot, 0, 0.064, 0.058, EDGE, 0.052),
+      armLink(elbow, pivot, 0, 0.044, 0.024, STEEL, 0, reach - 0.073),
+      moved(barrel(0.016, [[-0.054, 0, graphite], [0.054, 0, graphiteEdge]]), tvAt.x, mountY, tvAt.z)
+    );
+    yield* pause(slice);
+
+    // The spindle is the local origin. The glass sits 30 mm in front of it; the slim case
+    // keeps both outer corners behind the portrait's swept arc throughout the swivel.
+    const tvW = 1.7, tvH = tvW * 9 / 16, pitch = 0.055, glassZ = 0.03;
+    const caseParts = [
+      turnedX(roundedPart(tvW, tvH, 0.026, [
+        [-0.043, 0.012, [27, 30, 34]], [-0.035, 0, [58, 64, 70]],
+        [-0.012, 0, [24, 27, 31]], [-0.006, 0.006, [12, 15, 20]]
+      ]), HALF_PI),
+      block(0.52, 0.292, 0.064, 0, 0, -0.068, STEEL),
+      block(0.054, 0.006, 0.012, 0, -0.469, -0.005, ORANGE)
+    ];
+    for (const s of [-1, 1]) {
+      caseParts.push(block(0.036, 0.238, 0.028, s * 0.196, 0, -0.107, BLACK));
+      for (let i = 0; i < 3; i++) {
+        caseParts.push(block(0.106, 0.009, 0.012, s * 0.098, 0.068 + i * 0.021, -0.102, BLACK));
+      }
+    }
+    const tv = noShadow(moved(turnedX(merge(...caseParts), pitch), 0, 0, glassZ));
+    yield* pause(slice);
+
+    // Project the tilted glass onto local xy for the picture mapping. Only depth changes
+    // after the quad is made, so the broadcast keeps its full 16:9 proportions on the glass.
+    const pictureW = 1.64, pictureH = pictureW * 9 / 16 * Math.cos(pitch);
+    const tvArt = pictured(hockeyPaint(), [-pictureW / 2, -pictureH / 2, pictureW, pictureH], glassZ, 0.8);
+    for (let i = 0; i < tvArt.verts.length; i += 3) {
+      tvArt.verts[i + 2] += tvArt.verts[i + 1] * Math.tan(pitch);
+    }
+    const tvCentre = { x: tvAt.x + Math.sin(tvYaw) * glassZ, y: tvAt.y, z: tvAt.z + Math.cos(tvYaw) * glassZ };
+    yield* pause(slice);
+
     const furniture = noShadow(merge(...still));
     yield* pause(slice);
     const fine = noShadow(merge(...small));
@@ -1725,7 +2061,7 @@
     const floor = pictured(floorPaint(wallW, wallD), flatRect, 0.01, 0.12);
     yield* pause(slice);
 
-    const faces = [furniture, fine, wardrobeDoor, portrait, portraitArt, flap.geometry,
+    const faces = [furniture, fine, wardrobeDoor, portrait, portraitArt, tv, tvArt, flap.geometry,
       sideBed, sideRight, backGeo, doorGeo, ceiling, floor, ...canvases.map((pic) => pic.geometry)]
       .reduce((n, geo) => n + geo.faces.length, 0);
     return {
@@ -1738,6 +2074,7 @@
       ceiling: { geometry: ceiling, rotation: { x: HALF_PI, y: 0, z: 0 } },
       floor: { geometry: floor, rotation: { x: -HALF_PI, y: 0, z: 0 } },
       furniture, fine, canvases,
+      tv, tvArt, tvAt, tvYaw, tvTurn,
       wardrobeDoor, wardrobeAt, wardrobeYaw: HALF_PI, wardrobeAxis: "z", wardrobeTravel,
       portrait, portraitAt, portraitArt, portraitYaw, portraitAngle, portraitHalf,
       flap, paintFlap: flap.paintFlap,
@@ -1746,7 +2083,8 @@
         { piece: "hodlPortrait", at: { x: portraitAt.x - 0.073, y: portraitY, z: dogZ }, radius: 0.65 },
         { piece: "hodlFlap", at: { x: flap.at.x, y: flapY, z: deskZ }, radius: 0.46 },
         { piece: "hodlJersey", at: { x: -edge + 0.14, y: jerseyY, z: deskZ }, radius: 0.57 },
-        { piece: "hodlComputer", at: { x: screenAt.x + 0.015, y: screenAt.y, z: screenAt.z }, radius: 0.45 }
+        { piece: "hodlComputer", at: { x: screenAt.x + 0.015, y: screenAt.y, z: screenAt.z }, radius: 0.45 },
+        { piece: "hodlTv", at: tvCentre, radius: 0.6 }
       ],
       faces
     };

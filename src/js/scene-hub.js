@@ -897,6 +897,7 @@
     officePhone: ["Rotary phone", "dust", ["The dial spins. Nobody is on the line.", "Ring ring. It is a show, not a call."]],
     hodlWardrobe: ["Wardrobe · slide the panel", "dust", ["Seven vents. Ooga counts twice.", "That sash could wrap two Oogas."]],
     hodlPortrait: ["Dog portrait · swing the frame", "dust", ["Good dog. Very good guard dog.", "Ooga salutes the Santa hat."]],
+    hodlTv: ["TV · swing it round", "spark", ["Twenty-one to nothing. Good game.", "Who has the remote? The dog has the remote."]],
     hodlFlap: ["Split-flap board · block height", "spark", ["Clack clack. Another block on the chain.", "Ooga likes the clacking."]],
     hodlJersey: ["Hockey jersey · number 21", "dust", ["Ooga wants to play goalie.", "Two sticks. One jersey. No ice."]],
     hodlComputer: ["Computer · MrHodlX's profile", "spark", ["Ooga wrote the bio.", "Good dog added the last two words."]]
@@ -918,6 +919,7 @@
     if (o.bedroom) {
       if (o.piece === "hodlWardrobe") o.bedroom.wardrobeOpen = !o.bedroom.wardrobeOpen;
       else if (o.piece === "hodlPortrait") o.bedroom.portraitOpen = !o.bedroom.portraitOpen;
+      else if (o.piece === "hodlTv") o.bedroom.tvToBed = !o.bedroom.tvToBed;
     }
     const words = PIECES[o.piece];
     if (!words) return;
@@ -2531,7 +2533,7 @@
     }
     site.den = office;
   };
-  // HQ room 4. The wardrobe slides along the right wall and the portrait turns about its window-side edge.
+  // HQ room 4. The wardrobe slides along the right wall, the portrait turns about its window-side edge and the TV on its arm.
   // The room's own mattress, doorway and sleep routes are unchanged.
   const assembleBedroom = (B, room) => {
     const yaw = Math.PI - room.angle, c = Math.cos(yaw), s = Math.sin(yaw);
@@ -2555,6 +2557,10 @@
     const portraitArt = createNode({ geometry: B.portraitArt, sightHidden: true });
     addChild(portrait, portraitArt);
     nodes.push(portraitArt);
+    const tv = part(B.tv, B.tvAt, { yaw: B.tvYaw });
+    const tvArt = createNode({ geometry: B.tvArt, sightHidden: true });
+    addChild(tv, tvArt);
+    nodes.push(tvArt);
     const flap = part(B.flap.geometry, B.flap.at, { yaw: B.flap.yaw });
     const bedroom = {
       room, group, nodes, fine, c, s, shown: false, everShown: false, picks: [],
@@ -2562,10 +2568,11 @@
       wardrobeAxis: B.wardrobeAxis, wardrobeTravel: B.wardrobeTravel, wardrobePick: null,
       portrait, portraitArt, portraitOpen: false, portraitAmount: 0, portraitAt: B.portraitAt,
       portraitYaw: B.portraitYaw, portraitAngle: B.portraitAngle, portraitHalf: B.portraitHalf, portraitPick: null,
+      tv, tvToBed: false, tvAmount: 0, tvAt: B.tvAt, tvYaw: B.tvYaw, tvTurn: B.tvTurn, tvPick: null, tvReach: 0,
       flap, flapText: B.flap.text, flapFrame: B.flap.frame, flapAt: -1, paintFlap: B.paintFlap
     };
-    // The pick nodes stand off the graph in island coordinates. The two moving targets follow their panels
-    // so the same panel can be poked again after it opens.
+    // The pick nodes stand off the graph in island coordinates. The moving targets follow their panels
+    // so the same panel can be poked again after it moves.
     const toWorld = (x, y, z) => ({ x: room.x + c * x + s * z, y: room.floor + y, z: room.z - s * x + c * z });
     for (const pick of B.picks) {
       const at = toWorld(pick.at.x, pick.at.y, pick.at.z);
@@ -2577,6 +2584,10 @@
       bedroom.picks.push(sphere);
       if (pick.piece === "hodlWardrobe") bedroom.wardrobePick = sphere;
       else if (pick.piece === "hodlPortrait") bedroom.portraitPick = sphere;
+      else if (pick.piece === "hodlTv") {
+        bedroom.tvPick = sphere;
+        bedroom.tvReach = Math.hypot(pick.at.x - B.tvAt.x, pick.at.z - B.tvAt.z);
+      }
     }
     addChild(root, group);
     placed.push(group);
@@ -2715,6 +2726,16 @@
       moveBedroomPick(bedroom, bedroom.portraitPick,
         hinge.x - c * bedroom.portraitHalf + s * 0.073,
         hinge.z + s * bedroom.portraitHalf + c * 0.073);
+    }
+
+    // The TV swings on its arm between the couch and the bed.
+    const tvGoal = bedroom.tvToBed ? 1 : 0;
+    if (bedroom.tvAmount !== tvGoal) {
+      const amount = tvGoal + (bedroom.tvAmount - tvGoal) * Math.exp(-5 * dt);
+      bedroom.tvAmount = Math.abs(amount - tvGoal) < 0.001 ? tvGoal : amount;
+      const yaw = bedroom.tvYaw + bedroom.tvTurn * bedroom.tvAmount;
+      bedroom.tv.rotation.y = yaw;
+      moveBedroomPick(bedroom, bedroom.tvPick, bedroom.tvAt.x + Math.sin(yaw) * bedroom.tvReach, bedroom.tvAt.z + Math.cos(yaw) * bedroom.tvReach);
     }
 
     // No queue of missed blocks. The first frame back in view reads the current tip, or the live notice
