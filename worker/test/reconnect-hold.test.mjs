@@ -138,10 +138,12 @@ test("contract: a chat participant leaving the island releases the seat and keep
   };
   assert.equal((await refresh()).chatOnline, 0);
   assert.equal(up.players.size, 2);
+  assert.equal(up.occupiedSeats(), 2);
   peer.closed = { code: 1000 };
   up.webSocketClose(peer, 1000, "", true);
   const away = await refresh();
   assert.equal(up.players.size, 1);
+  assert.equal(up.occupiedSeats(), 1);
   assert.equal(up.players.has(5), false);
   assert.equal(up.roster.voices().has(5), false);
   assert.equal(away.changes[0].left, true);
@@ -150,6 +152,7 @@ test("contract: a chat participant leaving the island releases the seat and keep
   await island.join(up, 5, "another-one");
   const back = await refresh();
   assert.equal(up.players.size, 2);
+  assert.equal(up.occupiedSeats(), 2);
   assert.equal(back.chatOnline, 0);
   assert.equal(back.changes[0].id, 5);
   assert.equal(directory.summary().accounts, 2);

@@ -40,13 +40,13 @@
     const c = BL.characters.get(handle);
     return c ? { handle: c.handle, display: c.display || c.handle, revision: 0, equipment: null } : null;
   };
-  const load = async (handle) => {
-    if (!served || !net.state.backend) return local(handle);
+  const load = async (handle, update = false) => {
+    if (!served || !net.state.backend) return update ? null : local(handle);
     try {
       const res = await fetch(`/api/profile/${encodeURIComponent(handle)}`, { credentials: "same-origin", cache: "no-store" });
       const data = res.ok ? await res.json() : null;
-      return data && data.profile ? data.profile : local(handle);
-    } catch { return local(handle); }
+      return data && data.profile ? data.profile : update ? null : local(handle);
+    } catch { return update ? null : local(handle); }
   };
   const askX = (method) => fetch("/auth/x/link", { method, credentials: "same-origin", cache: "no-store", headers: { accept: "application/json" } });
   const X = {
@@ -322,6 +322,7 @@
       if (player) voice.box.append(care.box);
     } else if (care) care.box.remove();
     voiceFor = player;
+    const viewed = watching = watchProfile(options?.player, handle);
     let aside = player ? voice.box : BL.equipment?.state.supported && petOwner(handle) ? petBox : null;
     if (player && controls) voice.box.append(controls);
     if (!player && (controls || reportable)) {
@@ -332,8 +333,44 @@
     const opened = dialog.open(own ? own.profile ? own.profile.handle : handle : handle, { ...options, ...own, aside });
     if (aside === petBox || aside === personal) paintPet();
     paintVoice();
-    return opened;
+    if (!viewed) return opened;
+    return Promise.resolve(opened).then(result => {
+      if (watching === viewed) { viewed.busy = false; refreshOutfit(); }
+      return result;
+    });
   };
+  // Changes during an open or a refresh collapse into one further read.
+  // Check the public binding again after the response, including travel,
+  // a closed dialog or a second visit to the same profile.
+  let watching = null;
+  function watchProfile(id, handle) {
+    if (!Number.isSafeInteger(id) || typeof handle !== "string") return null;
+    const row = net.state.siteRoster?.rows?.get(id);
+    return { id, handle: handle.toLowerCase(), revision: row?.outfit, generation: row?.generation, busy: true };
+  }
+  function publicRow(view) {
+    if (view !== watching || !dialog.node?.open || dialog.handle.toLowerCase() !== view.handle) return null;
+    const row = net.state.siteRoster?.rows?.get(view.id);
+    return row?.profile?.toLowerCase() === view.handle && Number.isSafeInteger(row.outfit) ? row : null;
+  }
+  function refreshOutfit() {
+    const view = watching;
+    if (!view || view.busy) return;
+    const row = publicRow(view);
+    if (!row || row.outfit === view.revision && row.generation === view.generation) return;
+    view.busy = true;
+    view.generation = row.generation;
+    view.revision = row.outfit;
+    load(view.handle, true).then(profile => {
+      if (watching !== view) return;
+      view.busy = false;
+      const current = publicRow(view);
+      if (!current) { view.revision = undefined; return; }
+      if (current.generation !== view.generation || current.outfit !== view.revision) { refreshOutfit(); return; }
+      if (profile?.handle?.toLowerCase() === view.handle) dialog.refresh(view.handle, profile.equipment || null);
+    });
+  }
+  net.subscribeRoster(refreshOutfit);
   // An open profile follows its Ooga: a revision published from its owner's repository (a pet drawn on among it) is
   // drawn again at once, and the visitor's own outfit, saved from the studio or another page, is read again and put on.
   if (BL.characterLive) BL.characterLive.subscribe((handle) => dialog.refresh(handle));

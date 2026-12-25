@@ -198,6 +198,16 @@
     // This public puzzle belongs to the exhibit. Conference PINs stay on their own server path.
     const clue = "Room 9 · Enter the first four digits of Bitcoin’s 21,000,000 limit";
     const lockedRoom = (room) => room >= 0 && ROOMS.ROOMS[room].lockable && !!BL.net.state.lockedRooms[room];
+    const spherePending = () => BL.net.state.requiresSphere && !BL.net.state.sphereAuthority;
+    const unavailable = (room) => {
+      if (BL.net.state.me && spherePending()) {
+        show("Waiting for the Sphere · try again after connecting");
+        return true;
+      }
+      if (!BL.net.state.me || !BL.net.state.privateDoorClosed || !ROOMS.ROOMS[room].lockable) return false;
+      show("Conference Room unavailable on this staging island · choose another room");
+      return true;
+    };
     const showLocks = () => { for (const room of ROOMS.LOCKABLE) site.lock(room, lockedRoom(room)); };
     const askPin = (room) => {
       g.state = "pin";
@@ -331,6 +341,7 @@
     const choose = (digit) => {
       if (g.state !== "keypad" || ROOMS.parse(digit) === null) return;
       if (digit === 9) { askPin(digit); return; }
+      if (unavailable(digit)) return;
       if (digit === g.selection) { g.selection = NONE; site.choose(NONE); radioFor(NONE); show(CHOOSE); return; }
       if (lockedRoom(digit) && g.pass !== digit) { askPin(digit); return; }
       g.selection = digit;
@@ -350,6 +361,7 @@
         }
       }
       const net = BL.net.state;
+      if (!solo && unavailable(room.id)) return;
       if ((room.id === 9 || !solo && lockedRoom(room.id)) && g.pass !== room.id) { askPin(room.id); return; }
       if (!solo && !net.resolved) {
         g.state = "account";
@@ -471,7 +483,10 @@
     const onDoor = (event) => {
       if (event.op === "locks") {
         showLocks();
-        if (g.state === "pin" && g.pinRoom !== 9 && !lockedRoom(g.pinRoom)) pinAnswer(true, "");
+        if (g.state === "pin" && g.pinRoom !== 9 && !lockedRoom(g.pinRoom)) {
+          if (spherePending()) leavePin();
+          else pinAnswer(true, "");
+        }
       } else if (event.op === "lock-result") {
         if (event.action === "try" && g.state === "pin" && event.room === g.pinRoom && g.pinSent) pinAnswer(event.ok, event.reason);
       } else if (event.t === "transit") {
@@ -670,6 +685,11 @@
       } else if (g.state === "keypad" || g.state === "account" || g.state === "pin") {
         if (cave) { settleAtKeypad(dt); g.pitchTo = keypadPitch(); }
       } else if (g.state === "preparing" || g.state === "waiting") {
+        if (g.mode === "shared" && spherePending()) {
+          g.pass = NONE;
+          fallBack("Sphere connection lost · press Enter after reconnecting");
+          return;
+        }
         if (g.starting && BL.net.serverNow() > g.exp) { fallBack("The doorway grant expired · press Enter to try again"); return; }
         // Facing the doors' seam while the room readies; a room slower than usual sets the heartbeat going on them.
         const settled = turnTo(facing(SEAM.x, SEAM.z), dt) && Math.abs(g.pitch) < SETTLED;
