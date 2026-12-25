@@ -406,7 +406,7 @@
       if (target) {
         const state = claim.library, slot = state.slots[state.active];
         editor = BL.roomEditor.open({ room: target, rendererKind: renderer.kind, label: labelOf(target) + " · Private move preview",
-          row: { owner: user, laptop: own.laptop, layout: slot.base, placements: slot.placements, builtIn: state.builtIn }, closed });
+          row: { owner: user, laptop: own.laptop, layout: slot.base, art: slot.art, placements: slot.placements, builtIn: state.builtIn }, closed });
       } else editor = BL.roomEditor.open({ room: own.room, rendererKind: renderer.kind, owner: user, laptop: own.laptop,
         label: labelOf(own.room), state: claim.library, start: profile?.index, write, closed, occupied });
     };
@@ -812,7 +812,29 @@
       return !!editor;
     };
     if (BL.roomPlacement) Object.assign(BL.roomPlacement, { receive, previewSaved });
+    const releaseArt = site => {
+      site.loadingArt?.abort();
+      site.loadingArt = null;
+      if (site.group) removeChild(root, site.group);
+      site.group = null;
+    };
+    const requestArt = async site => {
+      const controller = site.loadingArt = new AbortController();
+      try {
+        const group = await BL.roomArt.load(site, controller.signal);
+        if (!active || controller.signal.aborted || sites.get(site.room) !== site) return;
+        site.group = group;
+        addChild(root, group);
+      } catch {
+        // Stay in the standard shell. Retry only on a subsequent fresh
+        // room decision, never at frame rate or on a retired site.
+        if (!controller.signal.aborted) site.failedArt = site.checkedArt;
+      } finally {
+        if (site.loadingArt === controller) site.loadingArt = null;
+      }
+    };
     const remove = site => {
+      if (site.layout?.interior) releaseArt(site);
       site.gates?.dispose();
       site.group?.interiors?.dispose();
       if (site.ready) site.ready.reset();
@@ -875,6 +897,11 @@
           const interior = interiorOf(row);
           const site = old?.signature === signature ? old : { ...row, signature, room, plate: nameplate(door, row),
             group: row.layout?.palette ? dress(room, row, null, camera, renderer.size, interiors) : null, painted: !!interior, interior: renderer.kind === "webgl2" ? interior : null };
+          if (row.layout?.interior) {
+            BL.characters.visibility?.identify(row.owner, row.ownerKey);
+            site.checkedArt = readAt;
+            site.hiddenArt = BL.characters.visibility?.hidden(row.owner);
+          }
           if (interiors && site.group?.interiors) site.interiorActions = site.group.interiors;
           if (site !== old && site.interior) site.ready = BL.doorReady.create({ code: site.interior.code, scope: "hub", steps: slice => interiorSteps(site, slice) });
           if (row.expiresAt) timed = true;
@@ -973,7 +1000,7 @@
       }
       return null;
     };
-    const step = (now, p, feet, dt = 0, actors, pet) => {
+    const step = (now, p, feet, dt = 0, actors, pet, hour = 12) => {
       // The local Worker can enforce admission even on a page opened
       // without the debug controls.
       if (!spaces.length && (previewDoors || BL.bedroomSession?.gates.size)) enablePrivacy();
@@ -1054,7 +1081,17 @@
           if (!hearth) site.gates ||= BL.bedroomGates.create(root, hq, site);
         }
         site.gates?.step(dt, p, feet, camera.position, actors);
-        if (site.interior) stepInterior(site, now, p, feet);
+        if (site.layout?.interior) {
+          const gate = BL.bedroomSession?.gates.get(site.key);
+          const allowed = underground && renderer.kind === "webgl2" && site.room === closest && site.revision &&
+            !site.hiddenArt && (!gate || gate.inside || gate.enter) && Date.now() - site.checkedArt < 60000;
+          if (!allowed) {
+            if (site.group || site.loadingArt) releaseArt(site);
+          } else if (site.group) {
+            site.group.visible = viewed(site.room);
+            if (site.group.visible) site.group.sampleArt(now, hour < 5 || hour >= 19);
+          } else if (!site.loadingArt && site.checkedArt !== site.failedArt) requestArt(site);
+        } else if (site.interior) stepInterior(site, now, p, feet);
         else if (site.group) {
           site.group.visible = viewed(site.room);
           const props = site.group.interiors;

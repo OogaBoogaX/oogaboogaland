@@ -9,7 +9,7 @@
   const HISTORY = 21;
   // The private library supplies the build, never the destination door.
   // Keep the camera in the standard room frame, even after a swap.
-  const builtIn = row => !row.layout.palette && (row.layout.builtIn || row.builtIn);
+  const builtIn = row => !row.layout.interior && !row.layout.palette && (row.layout.builtIn || row.builtIn);
   const den = async (root, room, signal) => {
     await BL.deferred.load("hq-den");
     signal.throwIfAborted();
@@ -54,6 +54,7 @@
     const design = row.layout?.architecture;
     const fittings = design && BL.bedroomDesign.valid(design);
     const root = row.layout?.palette ? BL.mainRoom.dress(local, { ...row, portable: true, privatePreview: true }, pieces, camera, size) : createNode();
+    if (row.layout?.interior && row.art) BL.roomArt.install(root, BL.roomData.publication(row.art));
     root.visible = true;
     const parts = [], plank = (x, y, z, w, h, d, color, emissive = 0) =>
       parts.push(BL.models.box({ w, h, d, color, emissive, offset: { x, y, z } }));
@@ -239,7 +240,7 @@
         BL.scene.traverseVisible(root, node => { if (node.geometry) count++; });
         const lights = opts.lightCount || 0;
         const blocked = !state && BL.roomPlacement.conflict(row.layout, row.placements, room.roomKey);
-        caption.textContent = builtIn(row) ? "Custom preview unavailable · Standard room shown" :
+        caption.textContent = builtIn(row) || row.layout.interior && !row.art ? "Custom preview unavailable · Standard room shown" :
           blocked ? BL.roomPlacement.name(blocked, row.layout) + " · " +
           obstruction(blocked, row.placements[blocked], row.layout, row.placements, room.roomKey) :
           "Private preview · " + count + " meshes · " + lights + (lights === 1 ? " light" : " lights");
@@ -362,21 +363,21 @@
       duplicate.disabled ||= state.slots.length >= 3;
       rename.disabled ||= name.value.trim() === state.slots[index].name;
       const slot = state.slots[index], fixed = slot.base.builtIn === "den";
-      duplicate.hidden = fixed;
+      duplicate.hidden = fixed || !!slot.base.interior;
       remove.hidden = active() || fixed || state.denOwner && slot.repository === "";
-      restore.hidden = !active() || fixed;
+      restore.hidden = !active() || fixed || !!slot.base.interior;
       confirm.parentNode.hidden = !action && !editing && active();
       confirm.textContent = action || editing ? "Confirm" : "Use layout";
       cancel.disabled = locked || !dirty && !action && active();
       const repair = profile && state.conflict?.index === index;
-      confirm.disabled = locked || repair || !!reason || editing && !dirty || !action && !editing && active();
+      confirm.disabled = locked || !!slot.base.interior && !slot.art && !action || repair || !!reason || editing && !dirty || !action && !editing && active();
       note.textContent = busy ? "Saving…" : reason || message || (repair ? "Visit your room to review this update." :
         profile && active() ? "Active layout · Drag to look around." :
         managing && state.denOwner && !state.slots.some(s => s.base.builtIn === "den") ? "Free a slot to add The Den." :
         reviewing && state.conflict.relocation ? "Position clear · Saves this layout only." :
         reviewing ? "Adjust the item to accept the update." :
         dirty ? "Preview only" : !active() ? "Preview only · Your room is unchanged." : managing ? state.slots.length + " of 3 layouts" :
-        builtIn(row) ? "Fixed furnishings · Drag to look around." : "Position clear");
+        builtIn(row) || row.layout.interior ? "Fixed furnishings · Drag to look around." : "Position clear");
       note.classList.toggle("blocked", !!reason);
       redraw();
     };
@@ -389,7 +390,7 @@
       // A pending conflict is against the ordinary room. Show that room
       // so even a cabinet or rocker omitted by the study can be repaired.
       const layout = reviewing ? { ...design.base, study: false } : design.base;
-      row = { owner, laptop: laptop && !reviewing, layout, placements: design.placements, builtIn: state.builtIn };
+      row = { owner, laptop: laptop && !reviewing, layout, art: slot.art, placements: design.placements, builtIn: state.builtIn };
       layouts.replaceChildren();
       for (const [i, entry] of state.slots.entries())
         layouts.add(new Option(entry.name + (!state.retained && i === state.active ? " · Active" : ""), i));
@@ -679,12 +680,13 @@
         if (!slot || JSON.stringify([row.layout, row.placements, row.builtIn]) ===
           JSON.stringify([slot.base, slot.placements, next.builtIn])) return;
         release();
-        row = { ...row, layout: slot.base, placements: slot.placements, builtIn: next.builtIn };
+        row = { ...row, layout: slot.base, art: slot.art, placements: slot.placements, builtIn: next.builtIn };
         redraw();
         return;
       }
-      if (state.version === next.version || action || history || managing || id && !same(draft, saved(id)) ||
-          items.contains(document.activeElement)) return;
+      if (state.version === next.version && !!state.slots[index].art === !!next.slots[index]?.art) return;
+      if (!row.layout.interior && (action || history || managing || id && !same(draft, saved(id)) ||
+          items.contains(document.activeElement))) return;
       const prior = state.slots[index].name;
       const found = next.slots.findIndex(slot => slot.name === prior);
       const follow = !profile && index === state.active && !reviewing;
