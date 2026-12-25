@@ -79,7 +79,9 @@
       if (reply) {
         pending = null;
         if (msg.denied) { clear(); next = clock + 2; return; }
-        if (ready && slot !== msg.slot) { revoke(); release(); version = 0; }
+        // A removed earlier slot can renumber this same revision. Let the
+        // authoritative occupancy below decide whether we still hold it.
+        if (ready && slot !== msg.slot) version = 0;
         ready = true;
         operate = msg.operate;
         home = msg.home;

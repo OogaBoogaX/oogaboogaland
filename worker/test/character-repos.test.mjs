@@ -1816,9 +1816,17 @@ test("regression: a permanent door follows the first body and Gallery in a repla
     manifest: JSON.stringify({ standard: 2, characters: [me.login], mainRoom: true }) });
   const sync = () => syncRepository(env, me, { force: true });
   assert.equal((await sync()).error, null);
+  gh.art = JSON.stringify(galleryData());
+  gh.room = JSON.stringify({ ...home, layouts: [{ name: "Old", interior: "room-data.json" }, { name: "Study" }] });
+  assert.equal((await sync()).error, null);
+  const slots = () => JSON.parse(DB.raw.prepare("SELECT designs FROM bedroom_layouts").get().designs).slots;
+  assert.ok(slots()[1].art);
+  DB.raw.exec("INSERT INTO bedroom_lighting VALUES (100, 2, 1, 1)");
   gh.exists = false;
   await sync();
   assert.equal(DB.raw.prepare("SELECT repo_id FROM main_room_claims").get().repo_id, null);
+  assert.deepEqual(slots().map(s => s.name), ["Home", "Study"]);
+  assert.equal(DB.raw.prepare("SELECT slot FROM bedroom_lighting").get().slot, 1);
   gh.exists = true;
   const newer = JSON.parse(CANONICAL);
   newer.character.display = "Newer";
@@ -1828,7 +1836,36 @@ test("regression: a permanent door follows the first body and Gallery in a repla
   gh.room = JSON.stringify({ ...home, layouts: [{ name: "Gallery", interior: "room-data.json" }] });
   assert.equal((await sync()).error, null);
   assert.notEqual(DB.raw.prepare("SELECT digest FROM character_published").get().digest, DIGEST);
+  assert.deepEqual(slots().map(s => s.name), ["Home", "Study", "Gallery"]);
+  assert.equal(slots().filter(s => s.art).length, 1);
+  gh.room = JSON.stringify(home);
+  assert.equal((await sync()).error, null);
+  assert.deepEqual(slots().map(s => s.name), ["Home", "Study"]);
   const reply = await saving(env, me, { handle: me.login, base: null, character: JSON.parse(CANONICAL) });
   assert.equal(reply.status, 409);
+  assert.deepEqual(gh.writes, []);
+});
+
+test("regression: Studio rechecks the same refused head after the interior pilot opens", async t => {
+  const s = setup(t), { env, gh, me, DB } = s;
+  withApp(t, s);
+  Object.assign(env, { ENVIRONMENT: "staging", PERSONAL_BEDROOMS: "1" });
+  env.ROOM.getByName = () => ({ refreshBedrooms: async () => {}, charactersPublished: async () => {} });
+  const home = { format: 1, room: "HQ-13" };
+  Object.assign(gh, { name: "ooga", folder: "character", room: JSON.stringify(home),
+    manifest: JSON.stringify({ standard: 2, characters: [me.login], mainRoom: true }) });
+  assert.equal((await syncRepository(env, me, { force: true })).error, null);
+  const newer = JSON.parse(CANONICAL);
+  newer.character.display = "Newer";
+  gh.head = SHA(2);
+  gh.files[gh.head] = JSON.stringify(newer);
+  gh.art = JSON.stringify(galleryData());
+  gh.room = JSON.stringify({ ...home, layouts: [{ name: "Gallery", interior: "room-data.json" }] });
+  assert.match((await syncRepository(env, me, { force: true })).error, /invalid bedroom layouts/);
+  assert.equal(DB.raw.prepare("SELECT head FROM character_repos").get().head, gh.head);
+  env.PERSONAL_ROOM_ART = "1";
+  const reply = await saving(env, me, { handle: me.login, base: DIGEST, character: JSON.parse(CANONICAL) });
+  assert.equal(reply.status, 409);
+  assert.notEqual(DB.raw.prepare("SELECT digest FROM character_published").get().digest, DIGEST);
   assert.deepEqual(gh.writes, []);
 });

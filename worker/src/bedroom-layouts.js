@@ -74,6 +74,30 @@ export const parseDesigns = (text, allowArt = false) => {
   return { primary, alternatives };
 };
 
+// A detached library keeps private designs, never the previous repository's
+// art. Read the slot inside the winning batch, after the relink trigger and
+// before provisioning. Owner edits can move it while GitHub is being read.
+export const detachArt = (db, id, generation) => {
+  const index = `SELECT item.key AS idx FROM bedroom_layouts l JOIN character_repos r USING(player_id),
+      json_each(l.designs, '$.slots') item
+    WHERE l.player_id = ?1 AND r.sync_id = ?2 AND json_extract(item.value, '$.art') IS NOT NULL`;
+  const batch = [];
+  for (const table of ["bedroom_lighting", "bedroom_interiors"]) {
+    batch.push(db.prepare(`DELETE FROM ${table} WHERE owner = ?1 AND slot = (${index})`).bind(id, generation));
+    for (let slot = 1; slot <= 2; slot++) batch.push(db.prepare(`UPDATE ${table} SET slot = slot - 1, version = version + 1
+      WHERE owner = ?1 AND slot = ?3 AND slot > (${index})`).bind(id, generation, slot));
+  }
+  // The claim triggers already discard the rollback. If Home had been
+  // deleted and only the artwork remained, restore the private source.
+  batch.push(db.prepare(`UPDATE bedroom_layouts SET version = ?3, designs = json_set(
+      CASE WHEN json_array_length(designs, '$.slots') = 1 THEN
+        json_set(designs, '$.slots[0]', json_object('name','Home','repository','','base',json_extract(designs,'$.source'),'placements',json('{}')))
+      ELSE json_remove(designs, '$.slots[' || idx || ']') END,
+      '$.retained', 1, '$.active', max(0, json_extract(designs, '$.active') - (idx <= json_extract(designs, '$.active'))))
+    FROM (${index}) WHERE player_id = ?1`).bind(id, generation, crypto.randomUUID()));
+  return batch;
+};
+
 // Provision private alternatives only when the same publication won the
 // permanent claim. Never write slot names or alternatives into the room feed.
 export const provision = (db, id, repo, layout, alternatives, generation) => {

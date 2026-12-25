@@ -24,7 +24,7 @@ import "../../src/js/math.js";
 import "../../src/js/room-data.js";
 import { personalArt } from "./bedroom-features.js";
 import { mediaDesk, pilot } from "./bedroom-laptop.js";
-import { DEN_OWNER, editing, ownerLayouts, publication, parseDesigns, provision } from "./bedroom-layouts.js";
+import { DEN_OWNER, editing, ownerLayouts, publication, parseDesigns, provision, detachArt } from "./bedroom-layouts.js";
 import { equipmentWardrobe } from "./equipment-wardrobe.js";
 import { OUTFITS_PATH, OUTFITS_BYTES, OUTFITS_MAX, parseOutfits } from "./repository-outfits.js";
 import { MANIFEST_BYTES, CHARACTERS_PER_REPO, parseManifest, characterPath } from "./ooga-manifest.js";
@@ -548,6 +548,8 @@ export const syncRepository = async (env, player, { force = false, tell = tellRo
   const following = editing(env) && link.room_key && decoration && repoId === link.repo_id;
   const room = following ? await publication(env.DB, playerId, repoId, link.room_key, decoration, committed, alternatives) :
     decoration !== undefined && repoId ? publishRoom(env.DB, playerId, repoId, decoration, replacing?.id, committed) : [];
+  if (!following && (link.repo_id && link.repo_id !== repoId || link.room_key && decoration === null || alternatives?.some(slot => slot.art)))
+    room.push(...detachArt(env.DB, playerId, committed));
   if (!following && decoration && alternatives?.length && repoId)
     room.push(...provision(env.DB, playerId, repoId, decoration, alternatives, committed));
   const result = await env.DB.batch([update, ...(room || []),
@@ -935,8 +937,9 @@ export const saveCharacter = async (request, env, player) => {
   const handle = body.handle, held = await heldBack(env, player.id);
   // Said before anything is committed to their repository.
   if (held) return json({ error: held }, 429, { "retry-after": "3600" });
-  let link = await env.DB.prepare("SELECT repo_id, repo, head FROM character_repos WHERE player_id = ?").bind(player.id).first();
-  if (!link?.repo_id) { await syncRepository(env, player, { force: true }); link = await env.DB.prepare("SELECT repo_id, repo, head FROM character_repos WHERE player_id = ?").bind(player.id).first(); }
+  const linked = () => env.DB.prepare("SELECT repo_id, repo, head, error FROM character_repos WHERE player_id = ?").bind(player.id).first();
+  let link = await linked();
+  if (!link?.repo_id) { await syncRepository(env, player, { force: true }); link = await linked(); }
   if (!link?.repo_id) return json({ error: `Make ${player.login}/${REPO_NAME} first (public, on your own account)`, repository: null }, 409);
   let token;
   try {
@@ -955,8 +958,10 @@ export const saveCharacter = async (request, env, player) => {
     if (!visible || owner !== player.id) return json({ error: "Your repository must still be public and belong to your account" }, 409);
     // A push the island has not read yet is read first, so what the page was editing is compared with the newest.
     const head = (await headOf(env, link.repo_id, null)).sha;
-    if (head !== link.head) await syncRepository(env, player, { force: true });
-    const verified = await env.DB.prepare(`SELECT r.head, c.digest, c.pets, m.room_key FROM character_repos r
+    // A refused room can leave the head recorded but the body unread.
+    // Recheck it even at the same SHA after a feature or claim change.
+    if (head !== link.head || link.error) await syncRepository(env, player, { force: true });
+    const verified = await env.DB.prepare(`SELECT r.head, r.error, c.digest, c.pets, m.room_key FROM character_repos r
       LEFT JOIN main_room_claims m ON m.player_id = r.player_id AND m.repo_id = r.repo_id
       LEFT JOIN character_published c ON c.player_id = r.player_id AND c.handle = ?1
       WHERE r.player_id = ?2 AND r.repo_id = ?3`).bind(handle, player.id, link.repo_id).first();
@@ -997,6 +1002,7 @@ export const saveCharacter = async (request, env, player) => {
       catch (e) { if (e.refusal) return json({ error: e.message }, 409); throw e; }
     }
     if (layout.mainRoom) {
+      if (verified.error) return json({ error: verified.error }, 409);
       try { await readDesigns(env, full, head, verified.room_key); }
       catch (e) { if (e.refusal) return json({ error: e.message }, 409); throw e; }
     }
