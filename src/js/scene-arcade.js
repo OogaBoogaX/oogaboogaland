@@ -896,7 +896,7 @@
       pilot.escape();
       return true;
     }
-    return false;
+    return !leaving && BL.crew.signatureKeyDown(e, people);
   };
   const onDonation = (donation, counted = null) => {
     game.recordDonation(donation, counted && counted.exact);
@@ -1272,6 +1272,13 @@
   // On foot, a step also keeps the floor within a step below.
   const walkableFor = (ax, az, bx, bz, y, height, actor) => supportAt(bx, bz, y) >= y - STEP && flyableFor(ax, az, bx, bz, y, height, actor);
   const feetOf = () => avatar ? avatar.root.position.y - avatar.baseY : 0;
+  // Above the deck both passages have lower roofs, then open to the sky at the arena and zipline.
+  const headCeiling = (x, z, feet) => {
+    if (x > HAUNT.end || z <= BH.z0) return Infinity;
+    if (x >= HALL.halfW && z > HAUNT.z0 && z < HAUNT.z1) return HAUNT.y + HAUNT.h;
+    if (z <= HALL.back && x > BH.x0 && x < BH.x1 && feet >= BH.y - 1) return BH.y + BH.h;
+    return z < MEZZ.z1 && feet < MEZZ.y - DECK_SLAB ? MEZZ.y - DECK_SLAB : HALL.h;
+  };
   // Open air a view passes through (#420): the hall over its floor and under its roof, but for the deck's floor; the
   // haunted hallway; and the arena, open to the sky. Rock, walls and floors are all the rest.
   const DECK_SLAB = 0.35, SIGHT_STEP = 0.25, SIGHT_END = 0.4;
@@ -2140,7 +2147,6 @@
       hud.setDetachedView(name, true);
       return true;
     };
-    hud.onPreset(presetView);
     hud.onAction((action, value) => {
       if (action === "leave") hud.toast("Walk through the front doors to return to the island.");
       else if (action === "reset-view") pilot.resetCamera();
@@ -2181,10 +2187,10 @@
     if (playerName) {
       // The visitor's weapons and rounds are the page's (`world.weapons`), so none come back refilled at the door.
       playerWorld = { level: 0, weapons: world.weapons, magazine: world.magazine };
-      const shared = { root, input, hud, game, world: playerWorld, playerName, fx, viewYaw: 0, outsideActors: () => remotes ? remotes.actors() : NO_ACTORS, outsideActorHeight: BL.remotePlayers.BODY_HEIGHT, groundAt: groundFor, walkable: walkableFor, flyable: flyableFor, useNear,
+      const shared = { headCeiling, root, input, hud, game, world: playerWorld, playerName, fx, viewYaw: 0, outsideActors: () => remotes ? remotes.actors() : NO_ACTORS, outsideActorHeight: BL.remotePlayers.BODY_HEIGHT, groundAt: groundFor, walkable: walkableFor, flyable: flyableFor, useNear,
         // The rifle and club work in the ghost arena alone (`arm`); there they wake the herald and fight the hunt.
         weaponsEnabled: true, onWeaponImpact: weaponImpact, weaponInteraction,
-        onShot: (cave, from, to) => { if (ghosts && cave === people.player) ghosts.shot(from, to); },
+        onPlayerShot: (cave, from, to) => { if (ghosts) ghosts.shot(from, to); },
         shotGeometry: () => ghosts && ghosts.hunting ? ghosts.shotGeometry() : null };
       people = shared.crew = BL.crew.create(shared);
       world.weapons = playerWorld.weapons;
@@ -2241,9 +2247,9 @@
     remotes = BL.remotePlayers.create({ root, crew: people, fx,
       visible: (rec) => HALL_ZONES.has(rec.zone) && !(ghosts && ghosts.down(rec.id)),
       posed: (cave, feet, rec) => {
-        // The shared unarmed pose keeps a club outside; Arcade parks it for every visitor. A gun, and the ghost gear with
-        // it, only on a hunter of a hunt under way, never a spectator.
-        if (cave.parts.club) cave.parts.club.visible = false;
+        // The shared unarmed pose keeps a club outside; Arcade parks it for every visitor, all but a club kept in hand
+        // (crew.js `clubInHand`). A gun, and the ghost gear with it, only on a hunter of a hunt under way, never a spectator.
+        if (cave.parts.club && !cave.parts.club.geometry.keptInHand) cave.parts.club.visible = false;
         const hunter = !!ghosts && gameMode && ghosts.isHunter(rec.id) && inArenaRing(cave.root.position.x, cave.root.position.z, feet);
         if (cave.parts.gun && !hunter) cave.parts.gun.visible = false;
         if (hunter) { BL.ghostGear.wear(cave); BL.ghostGear.pose(cave); } else BL.ghostGear.remove(cave); // HALLOWEEN
@@ -2622,13 +2628,14 @@
     // The address followed the visitor between the hall and the arena (router.js `follow`).
     routed(place) { spotPlace = place === ARENA_PLACE ? ARENA_PLACE : ""; },
     root: null, camera: null, input: null, debug: null, agent: null, agentView: null, agentControls: null, agentHandoff: null,
+    get walkingToHub() { return doorWalk?.phase === "opening" || doorWalk?.phase === "walking"; },
     get inMotion() {
       return !!(ghosts && ghosts.inMotion);
     }
   });
   arcadeScene.prepare = () => { const loading = BL.deferred.load("arcade"); return loading ? loading.then(() => null) : null; };
   BL.scenes = BL.scenes || {};
-  arcadeScene.controlsHelp = touch => { const help = pilot.controlsHelp(touch, ["attack"]); help.title = "Ooga Arcade · " + help.title; return help; };
+  arcadeScene.controlsHelp = touch => { const help = BL.crew.signatureHelp(pilot.controlsHelp(touch, ["attack"]), pilot.player, touch); help.title = "Ooga Arcade · " + help.title; return help; };
   arcadeScene.controlsHelpHold = on => { pilot.controls.reset(); pilot.setMenuOpen(on, false); };
   arcadeScene.wayOut = () => null;
   BL.scenes.arcade = arcadeScene;

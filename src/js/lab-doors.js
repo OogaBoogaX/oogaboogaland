@@ -20,6 +20,11 @@
   // Where the island's side asks to go through, how near, and how near the mouth a visitor must be before the clean
   // room's code is asked for.
   const ACTION = 0.9, REACH = 1.9, NEAR_SQ = 400;
+  // The logo screen's picture is asked for once a view comes within `LOGO_SQ` of it, while it is still tiny on screen;
+  // the screen stays dark until then, as it does while a picture loads. Once asked for it stays, for the page life.
+  const LOGO_SQ = 55 * 55, DARK = { complete: false, naturalWidth: 0 };
+  let logoNear = false;
+  const LOGO = { width: BL.labWallpaper.width, height: BL.labWallpaper.height, load: () => logoNear ? BL.labWallpaper.load() : DARK };
   // Coming out with a third-person view, the Ooga walks on at most to `ROOM_LEFT` short of the room's mouth.
   const ROOM_LEFT = 1.2;
   const smooth = (t) => t * t * (3 - 2 * t);
@@ -120,7 +125,7 @@
     leaf.push(box({ w: 0.025, h: D.top - 0.6, d: 0.066, color: INK.led, emissive: 1, offset: { x: lw / 2 - 0.02, y: D.top / 2 + 0.1 } }));
     for (const z of [-0.045, 0.045]) leaf.push(box({ w: lw - 0.56, h: 0.05, d: 0.03, color: INK.graphite, offset: { y: 1.02, z } }));
     const logo = { verts: [-logoW / 2, -logoH / 2, 0, logoW / 2, -logoH / 2, 0, logoW / 2, logoH / 2, 0, -logoW / 2, logoH / 2, 0], faces: [{ i: [0, 1, 2, 3], color: [0, 0, 0], emissive: 0 }], lines: [], castShadow: false };
-    logo.imageSurface = { asset: BL.labWallpaper, rect: [-logoW / 2, -logoH / 2, logoW, logoH] };
+    logo.imageSurface = { asset: LOGO, rect: [-logoW / 2, -logoH / 2, logoW, logoH] };
     const lamp = (color) => noShadow(box({ w: 0.1, h: 0.035, d: 0.03, color, emissive: 1, offset: { y: D.top - 0.035, z: 0.245 } }));
     return {
       // Lit from within, the wall casts no shadow: a post's would only streak the leaf sliding behind it.
@@ -244,7 +249,13 @@
       if (near && elapsed >= prefetch) { prefetch = elapsed + 1; BL.deferred.prefetchScene(SCENE); }
     };
     // Once the camera is final for the frame: the view through a door walk.
-    const afterCamera = (camera, dt) => { if (walk) walk.view(dt); };
+    // `cameras` says other views draw the island too (the Architect's feeds), so the logo's distance is not this eye's.
+    const afterCamera = (camera, dt, cameras = false) => {
+      if (walk) walk.view(dt);
+      if (logoNear) return;
+      const p = camera.position;
+      if (cameras || (p.x - at.x) ** 2 + (p.y - at.y) ** 2 + (p.z - at.z) ** 2 < LOGO_SQ) { logoNear = true; BL.labWallpaper.load(); }
+    };
     const nearby = (x, y, z) => {
       if (!walk || walk.holding) return null;
       const at = doorZ + ACTION, dx = x - (m.x + sr * at), dz = z - (m.z + cr * at);

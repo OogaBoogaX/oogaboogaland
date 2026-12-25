@@ -113,7 +113,7 @@
   const KEY_FILTER_KEY = "oogaboogaland.voice-key-filter";
   const KEY_FILTER_URL = BL.micFilter && /^\/js\/mic-filter-[0-9a-f]{16}\.js$/.test(BL.micFilter.url)
     && typeof window.AudioWorkletNode === "function" && typeof window.AudioContext === "function" ? BL.micFilter.url : "";
-  // Every other player's voice at once (the speaker button's panel, sound-panel.js), for this browser on every visit.
+  // Every other player's voice at once (Menu → Sound, sound-panel.js), for this browser on every visit.
   const PLAYERS_KEY = "oogaboogaland.voice-players-level";
   // The microphone last picked (`selectDevice`), for this browser on every visit: a join, where nothing has been chosen
   // this page, asks for it as an `ideal`, so a reload opens the same one and a device that is gone falls back to the
@@ -129,7 +129,7 @@
   const subs = new Map(), subsByMid = new Map(), blockedSubs = new Set();
   // Each wanted voice's publication count from the room: a new count is a microphone published again.
   const wantedGen = new Map();
-  const stats = { enabled: false, rail: true, passive: false, muted: false, alone: false, micWanted: false, returning: false, speaking: false, joining: false, peers: 0, hearing: 0, error: "", micError: "", publishing: false, blocked: false, ready: false, preflight: false, preflightPending: false, permission: "unknown", deviceId: "", receiveLevel: 1, playersLevel: 1, micLevel: 0, receiveState: "off", radius: 0, held: false, reconnecting: false, yielded: 0, keyFilter: false, keyFilterOffered: !!KEY_FILTER_URL };
+  const stats = { enabled: false, rail: true, passive: false, muted: false, alone: false, micWanted: false, returning: false, speaking: false, spokeAt: 0, joining: false, peers: 0, hearing: 0, error: "", micError: "", publishing: false, blocked: false, ready: false, preflight: false, preflightPending: false, permission: "unknown", deviceId: "", receiveLevel: 1, playersLevel: 1, micLevel: 0, receiveState: "off", radius: 0, held: false, reconnecting: false, yielded: 0, keyFilter: false, keyFilterOffered: !!KEY_FILTER_URL };
   const samples = new Float32Array(SAMPLES);
   const preferences = new Map();
   const duels = BL.duelListening.create();
@@ -153,6 +153,7 @@
   let passive = false, passiveWanted = false, passiveOpening = false, passiveArmed = false, soundWatched = false;
   // A session is up: the visitor's own voice, or the overheard conversation.
   const up = () => stats.enabled || passive;
+  const byLink = id => BL.net.voiceLink(id) === "linked" && !BL.bedroomSession?.paused(id);
   const outdoorSource = (id) => !!outdoorSources && outdoorSources.has(id);
   let lifecycle = 0, micGeneration = 0, microphoneWanted = stats.micWanted = false;
   let cleanup = Promise.resolve(), receiverOpening = null;
@@ -385,7 +386,7 @@
   const nearness = (id) => {
     const s = BL.net.state, zone = s.zone, rec = BL.net.remotes.get(id);
     let share = 1;
-    if ((s.blendTo || rec && rec.blendTo) && BL.net.voiceLink(id) !== "linked" && !outdoorSource(id)) {
+    if ((s.blendTo || rec && rec.blendTo) && !byLink(id) && !outdoorSource(id)) {
       if (!rec) return 0;
       share = BL.voiceBlend.gain(zone, s.blendTo, s.blendT, rec.zone, rec.blendTo, rec.blendK / BL.voiceBlend.STEPS);
     }
@@ -409,7 +410,7 @@
   };
   // Pan individual speakers even when their table sets the level. Ease through the centre as they pass.
   const casinoPan = id => {
-    if (BL.net.state.zone !== "emberden" || BL.net.voiceLink(id) === "linked") return 0;
+    if (BL.net.state.zone !== "emberden" || byLink(id)) return 0;
     const p = casinoPose(id), ear = casinoEar;
     if (!p) return 0;
     const dx = p.x - ear.x, dz = p.z - ear.z;
@@ -435,7 +436,7 @@
   // Two zones a crossing joins share coordinates, so a voice across it is measured too.
   const withinRange = (id) => {
     // A link takes precedence even while the room also lists that partner on the rail.
-    if (BL.net.voiceLink(id) === "linked") return 1;
+    if (byLink(id)) return 1;
     const s = BL.net.state, zone = s.zone, casino = casinoEar && zone === "emberden";
     if (s.rail?.has(id)) {
       if (!stats.rail) return 0;
@@ -451,20 +452,26 @@
       share = tableGain && t !== undefined ? tableGain(t) : 1;
       if (!share || tableWatched && (t === undefined || t === watchedTable)) return share;
     } else if (casino && s.pokerVoice == null) share = casinoShare(id);
+    // Local acoustic preview only. Mutual links already took their own path
+    // above. The room still attenuates sound at unlimited hearing range.
+    const transmission = BL.mainRoom?.transmission;
+    if (transmission && share && BL.voiceBlend.world(zone)) {
+      const source = BL.net.remotes.get(id);
+      if (source && BL.voiceBlend.world(source.zone) && source.poseZone === source.zone && s.self.zone === zone)
+        share *= transmission(s.self, source);
+    }
     if (!share || !stats.radius || outdoorSource(id)) return share;
     const me = s.self, rec = BL.net.remotes.get(id);
     if (me.zone !== zone) return 1;
     const frame = BL.voiceBlend.sameFrame, Z = BL.zoneMap;
     const across = rec && (frame(rec.zone, zone) || Z.sharedFrame(rec.zone, zone) || rec.zone === s.blendTo || rec.blendTo === zone);
     if (!across || rec.poseZone !== rec.zone) return 0;
-    // An area of a land reports from its own middle (zone-map.js `offsetOf`), added back for the distance.
-    const oa = Z.offsetOf(rec.zone), ob = Z.offsetOf(zone);
-    return share * falloff(Math.hypot(rec.x + oa.x - me.x - ob.x, rec.y - me.y, rec.z + oa.z - me.z - ob.z), stats.radius);
+    return share * falloff(Z.distance(me, rec, s.localOffset), stats.radius);
   };
   // Whether this visitor could hear player `id` where both stand now: a voice link, or one place by the room's rule
   // (`sharesPlace` in worker/src/protocol.js) and inside the hearing range. For the Online Oogas panel's faded mark.
   const inEarshot = (id) => {
-    if (BL.net.voiceLink(id) === "linked" || outdoorSource(id)) return true;
+    if (byLink(id) || outdoorSource(id)) return true;
     const s = BL.net.state, rec = BL.net.remotes.get(id), B = BL.voiceBlend;
     if (!rec || !withinRange(id)) return false;
     const k = s.blendTo ? Math.max(1, Math.min(B.STEPS, Math.round(s.blendT * B.STEPS))) : 0;
@@ -518,6 +525,8 @@
     subs.forEach(listenSub);
     subs.forEach(nearSub);
     const self = stats.publishing && !!(micMeter && micMeter.speaking) && !stats.muted && !outdoorHeld;
+    // net.js takes the visitor's own voice for a sign that they are there.
+    if (self) stats.spokeAt = Date.now();
     if (self !== stats.speaking) {
       stats.speaking = self;
       changed = true;
@@ -705,7 +714,7 @@
 
   // The microphone's session and connection, announced only once connected; one more try on a fresh session
   // when the first connection does not come up.
-  const publish = async (token, generation) => {
+  const publish = async (token, generation, takeover) => {
     await cleanup;
     const valid = () => { current(token); if (!microphoneWanted || generation !== micGeneration) throw new Error("microphone cancelled"); };
     for (let attempt = 0; ; attempt++) {
@@ -713,7 +722,7 @@
       const config = await iceFor(token); valid();
       let pc = null;
       try {
-        await api("session", { kind: "pub" }, token); valid();
+        await api("session", { kind: "pub", ...(takeover ? { takeover: true } : {}) }, token); valid();
         const was = bare;
         pc = new RTCPeerConnection(shaped(config));
         pubPc = pc;
@@ -723,9 +732,11 @@
         await pc.setLocalDescription(offer); valid();
         await gathered(pc, config !== ICE); valid();
         const pub = await api("publish", { sdp: pc.localDescription.sdp, mid: tx.mid }, token); valid();
-        await pc.setRemoteDescription(pub.sessionDescription); valid();
+        await pc.setRemoteDescription(pub.dtx ? BL.voiceQuiet.ask(pub.sessionDescription) : pub.sessionDescription); valid();
         const own = pc;
         await connected(pc).catch((err) => { if (pubPc === own) unreached(was); throw err; }); valid();
+        // Nobody can pull this microphone until the room is told it is live, below.
+        if (pub.dtx) { await BL.voiceQuiet.prime(tx.sender, audio, sendTrack); valid(); }
         watch(pc);
         await api("live", null, token); valid();
         return;
@@ -738,6 +749,8 @@
   };
 
   const teardown = () => {
+    window.clearTimeout(crossingTimer);
+    crossingTimer = 0;
     clearRelay();
     window.clearTimeout(retryTimer);
     retried = false;
@@ -785,7 +798,7 @@
     window.addEventListener("keydown", wake, true);
   }
 
-  // What a visitor in voice hears as a hidden tab nears leaving the room (net.js), and the hang-up as it does: on this
+  // What a silent visitor in voice hears as their tab nears leaving the room (net.js), and the hang-up as it does: on this
   // page alone, straight to the context's output as the voices go, so the environment mute does not silence them. One
   // oscillator and gain for the context's life; a cue only schedules automation on them. Each note is [Hz, seconds].
   const CUE_LEVEL = 0.22, CUE_EDGE = 0.012, CUE_GAP = 0.05, CUE_START = 0.02;
@@ -869,6 +882,12 @@
     const list = await navigator.mediaDevices.enumerateDevices();
     return list.filter((device) => device.kind === "audioinput").map((device) => ({ deviceId: device.deviceId, label: device.label }));
   };
+  const inputError = (err) => {
+    if (err.name === "NotAllowedError") return "microphone blocked";
+    if (err.name === "NotFoundError" || err.name === "OverconstrainedError") return "microphone not found";
+    if (err.name === "NotReadableError" || err.name === "AbortError") return "microphone could not start";
+    return "microphone unavailable";
+  };
   // Hardware preview is local only: it never calls the SFU or grants publication consent.
   const preflight = async (deviceId = stats.deviceId) => {
     if (stats.publishing || stats.joining) return false;
@@ -892,7 +911,7 @@
       if (token === lifecycle && generation === micGeneration) {
         stats.preflightPending = false;
         stats.permission = err.name === "NotAllowedError" ? "denied" : "unknown";
-        stats.micError = err.name === "NotAllowedError" ? "microphone blocked" : "microphone unavailable"; emit();
+        stats.micError = inputError(err); emit();
       }
       return false;
     }
@@ -900,9 +919,7 @@
   const cancelPreflight = () => {
     if (stats.publishing || microphoneWanted) return;
     micGeneration++;
-    if (mic) for (const track of mic.getTracks()) track.stop();
-    mic = null; stats.deviceId = ""; dropFilter();
-    dropMeter(); stats.preflight = false; stats.preflightPending = false; stats.micLevel = 0;
+    releaseInput(); stats.preflight = false; stats.preflightPending = false; stats.micLevel = 0;
     if (stats.permission === "requesting") stats.permission = "unknown";
     if (!up()) { window.clearInterval(speakTimer); speakTimer = 0; }
     emit();
@@ -1013,19 +1030,29 @@
     else if (!switchingMic) { resend(); dropFilter(); }
     emit();
   };
-  // The microphone itself went (unplugged, a headset switched off): the speaker would go on hearing everyone and sending
-  // nothing, with nothing to say so. Back in on the device that is there.
-  const micLost = () => {
-    if (!stats.publishing) return;
-    if (mic) for (const track of mic.getTracks()) track.stop();
+  const releaseInput = () => {
+    if (mic) for (const track of mic.getTracks()) { track.onended = null; track.stop(); }
     mic = null; dropFilter();
     stats.deviceId = "";
     dropMeter();
+  };
+  // An unplug during negotiation must cancel that publication too. Once
+  // live, come back on the device that is there.
+  const micLost = (event) => {
+    if (event && event.target !== mic?.getAudioTracks()[0]) return;
+    if (!stats.publishing) {
+      if (stats.joining && microphoneWanted) { stats.micError = "microphone disconnected"; dropMic(); }
+      return;
+    }
+    releaseInput();
     restart();
   };
   // `recovering` (the recovery's own tries): a connection that will not come up keeps the microphone and the mute for
   // the next try, where a join of the visitor's own gives the microphone up.
   const enable = async (preserveMute = false, recovering = false) => {
+    // Capture the visitor's switch decision before permission or ICE waits.
+    // A stage change arriving during recovery cannot turn into a takeover.
+    const takeover = !recovering && BL.net.state.voiceElsewhere === true;
     const missing = supportError(support());
     if (missing) { stats.error = missing; emit(); return; }
     activate();
@@ -1037,9 +1064,14 @@
     emit();
     let openingReceiver = false, openingPublisher = false;
     try {
+      // A preview or a capture held over a disconnect can end while no
+      // publication is watching it. Never report that silent track as live.
+      if (mic && !microphone().active) releaseInput();
       const stream = mic || await navigator.mediaDevices.getUserMedia(micConstraints(stats.deviceId, true));
       if (token !== lifecycle || generation !== micGeneration || !microphoneWanted) { for (const track of stream.getTracks()) track.stop(); return; }
-      mic = stream; stats.permission = "granted";
+      mic = stream;
+      if (!microphone().active) throw new Error("microphone stopped");
+      stats.permission = "granted";
       // Opened on the saved pick: name it, so the pickers show it and a later capture asks for it again.
       const opened = mic.getAudioTracks()[0]?.getSettings?.().deviceId;
       if (!stats.deviceId && opened && opened === savedMic()) stats.deviceId = opened;
@@ -1054,7 +1086,7 @@
       if (token !== lifecycle || generation !== micGeneration || !microphoneWanted) return;
       if (ice.blocked) { stats.error = ICE_BLOCKED; if (recovering) teardown(); else dropMic(); return; }
       openingPublisher = true;
-      await publish(token, generation);
+      await publish(token, generation, takeover);
       openingPublisher = false;
       if (token !== lifecycle || generation !== micGeneration || !microphoneWanted) return;
       stats.publishing = true;
@@ -1072,7 +1104,7 @@
         if (connection) stats.error = "voice connection unavailable";
         else {
           stats.permission = err.name === "NotAllowedError" ? "denied" : "unknown";
-          stats.micError = err.name === "NotAllowedError" ? "microphone blocked" : "microphone unavailable or not permitted";
+          stats.micError = inputError(err);
         }
         if (recovering && connection) teardown();
         else dropMic();
@@ -1103,7 +1135,8 @@
     if (subPc) subPc.close();
     subPc = null;
     const config = await iceFor(token); current(token);
-    await api("session", overheard ? { kind: "sub", passive: true } : { kind: "sub" }, token);
+    await api("session", overheard ? { kind: "sub", passive: true } :
+      { kind: "sub", delta: true, ...(BL.net.state.voiceTransfer ? { carry: true } : {}) }, token);
     current(token);
     const was = bare, pc = new RTCPeerConnection(shaped(config));
     subPc = pc; stats.receiveState = "idle";
@@ -1173,7 +1206,7 @@
   // voice; it asks for no microphone and shows as no voice state (`stats.enabled` stays false, `stats.passive` says so).
   // It starts once the bridge says the body is public there and the browser has had a gesture, stays up while the room
   // is live (the room empties its list wherever the body is not public), and gives way to the visitor's own voice:
-  // Join voice publishes over it, and a returning listener's session replaces it. The banner's speaker mutes it.
+  // Join voice publishes over it, and a returning listener's session replaces it. Menu → Sound can mute it.
   const disarmPassive = () => {
     if (!passiveArmed) return;
     passiveArmed = false;
@@ -1315,6 +1348,9 @@
   const toggle = () => {
     // While a speaker's voice is coming back the button is still their mute: it sets how they land.
     if (recover && recover.wanted) { recover.muted = stats.muted = !recover.muted; recover.at = Date.now(); emit(); return; }
+    // The Studio room decides who may speak. Show its sound and seat
+    // choices before asking for a device or trying to publish.
+    if (!stats.publishing && BL.net.state.zone === STUDIO_ZONE) { BL.studioSession?.openAudio(); return; }
     if (armed) rejoin();
     if (rejoining) unmuteAsked = true;
     else if (!stats.publishing) join();
@@ -1322,7 +1358,11 @@
   };
 
   // Leave voice, the visitor's own choice: unlike every other stop, the next session starts out of voice.
-  const leave = () => { rememberJoined(false); stop(); };
+  const leave = () => {
+    rememberJoined(false);
+    if (BL.net.state.zone === STUDIO_ZONE && BL.studioSession?.leaveAudio()) return;
+    stop();
+  };
 
   // Leaving voice for good (Leave voice, sign-out, another tab took over): the microphone is released too.
   const stop = () => {
@@ -1332,10 +1372,8 @@
     const was = up() || stats.joining || !!pubPc || !!subPc;
     disarmPassive();
     stats.joining = false; teardown();
-    if (mic) for (const t of mic.getTracks()) t.stop();
-    mic = null; stats.deviceId = ""; dropFilter(); stats.preflight = false; stats.preflightPending = false; stats.micLevel = 0;
+    releaseInput(); stats.preflight = false; stats.preflightPending = false; stats.micLevel = 0;
     if (stats.permission === "requesting") stats.permission = "unknown";
-    dropMeter();
     if (audio) audio.close().catch(() => {});
     audio = null; filterModule = null;
     cueOsc = cueGain = null;
@@ -1355,10 +1393,8 @@
     if (recover) recover.wanted = false;
     micGeneration++; microphoneWanted = stats.micWanted = false; stats.joining = false;
     if (!stats.enabled) clearRelay();
-    if (mic) for (const track of mic.getTracks()) track.stop();
-    mic = null; stats.deviceId = ""; dropFilter(); stats.preflight = false; stats.preflightPending = false; stats.micLevel = 0;
+    releaseInput(); stats.preflight = false; stats.preflightPending = false; stats.micLevel = 0;
     if (stats.permission === "requesting") stats.permission = "unknown";
-    dropMeter();
     if (pubPc) pubPc.close();
     pubPc = null; stats.publishing = false; stats.speaking = false; stats.alone = stats.held = false;
     stats.muted = true; BL.net.setMuted(true);
@@ -1385,9 +1421,7 @@
     if (!recover || stats.publishing || stats.joining) return;
     recover.wanted = false; recover.returning = true;
     micGeneration++; microphoneWanted = stats.micWanted = false;
-    if (mic) for (const track of mic.getTracks()) track.stop();
-    mic = null; stats.deviceId = ""; dropFilter(); stats.micLevel = 0;
-    dropMeter();
+    releaseInput(); stats.micLevel = 0;
     emit();
   };
   // Every try has failed: out of voice, saying so, and back as a returning listener if the room still lets them in.
@@ -1415,7 +1449,10 @@
     if (token !== lifecycle || recover !== r) return;
     if (stats.enabled && (!r.wanted || stats.publishing)) { endRecovery(); emit(); return; }
     // The microphone itself is the trouble (taken away, or no longer allowed): back hearing, as a returning listener.
-    if (speaker && !r.wanted) { r.returning = true; stats.micError = ""; }
+    if (speaker && !r.wanted) {
+      r.returning = true;
+      if (BL.net.state.zone !== STUDIO_ZONE) stats.micError = "";
+    }
     else if (++r.tries >= RECOVER_TRIES) { giveUp(token); return; }
     stats.reconnecting = true; emit();
     recoverTimer = window.setTimeout(async () => {
@@ -1472,7 +1509,24 @@
   // The room held this page's record over a lost socket and handed it back (net.js `resume`): its sessions are still the
   // room's and every listener still pulls this microphone. Voice whose connections all stayed up stays as it is, the
   // room's next list applied as any other; anything else comes back as after any welcome.
+  // Keep only existing reciprocal voices while admission changes Rooms. A
+  // delayed welcome must not leave either peer connection open indefinitely.
+  let crossingTimer = 0;
+  const crossing = linked => {
+    if (!BL.net.state.voiceTransfer || BL.net.state.room !== "live" || !stats.enabled || stats.joining || passive || recover || !subPc ||
+        requests.size || BL.net.state.voiceElsewhere || crossingTimer) return false;
+    desired = desired.filter(id => linked.has(id));
+    for (const id of wantedGen.keys()) if (!linked.has(id)) wantedGen.delete(id);
+    for (const [id, s] of subs) if (!linked.has(id)) hear(s, false);
+    listenerCount = null;
+    gate();
+    crossingTimer = window.setTimeout(() => restart(), 6000);
+    return true;
+  };
+
   const resumed = () => {
+    window.clearTimeout(crossingTimer);
+    crossingTimer = 0;
     const still = (pc) => !pc || pc.connectionState === "connected";
     if (up() && !recover && !stats.joining && !passiveOpening && !BL.net.state.voiceElsewhere && subPc && still(subPc) && still(pubPc)) return;
     restart(true);
@@ -1739,5 +1793,5 @@
     playback: GAIN_PLAY ? "gain" : "element", context: audio ? audio.state : "none", relay: relayConfig !== ICE, bare,
     relayRenewals: relayRenewals.map(sample => ({ ...sample })) });
 
-  BL.voice = { overhearTable, support, probe, ICE_BLOCKED, warnLeaving, hangUp, preflight, cancelPreflight, devices, selectDevice, microphone, setReceiveLevel, setPlayersLevel, enable, listen, dropMic, setMuted, toggle, leave, restart, resumed, stop, setPeers, setOutdoor, subscribe, dispose, inspect, speaking, level, ownLevel, subscribeLevels, inEarshot, muteLocal, mutedLocally, setVolume, volumeOf, VOLUME_MAX, duel, setMuteDuels, mutedByDuel, setRadius, setRail, setKeyFilter, falloff, fades: ELEMENT_VOLUME || GAIN_PLAY, RADIUS_MIN, RADIUS_MAX, stats };
+  BL.voice = { crossing, overhearTable, support, probe, ICE_BLOCKED, warnLeaving, hangUp, preflight, cancelPreflight, devices, selectDevice, microphone, setReceiveLevel, setPlayersLevel, enable, listen, dropMic, setMuted, toggle, leave, restart, resumed, stop, setPeers, setOutdoor, subscribe, dispose, inspect, speaking, level, ownLevel, subscribeLevels, inEarshot, muteLocal, mutedLocally, setVolume, volumeOf, VOLUME_MAX, duel, setMuteDuels, mutedByDuel, setRadius, setRail, setKeyFilter, falloff, fades: ELEMENT_VOLUME || GAIN_PLAY, RADIUS_MIN, RADIUS_MAX, stats };
 })();

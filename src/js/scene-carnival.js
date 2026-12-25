@@ -486,7 +486,9 @@
     const k = r.k, hop = Math.max(0, AM.RIDE_Y - R.position.y) * 1.6, gy = (seat.grip[1] - seat.y - hop) / k, gz = (seat.grip[2] - seat.z) / k;
     const ex = seat.grip[0] / k - r.ax, sr = Math.hypot(r.ay, r.az), gd = Math.hypot(gy, gz);
     const fit = Math.atan2(gz, gy) - Math.atan2(r.az, r.ay) - Math.acos(Math.max(-1, Math.min(1, (ex * ex + gd * gd + sr * sr - r.reach * r.reach) / (2 * sr * gd))));
-    const sit = r.lean + (fit - r.lean) * Math.max(r.holdL, r.holdR), o = r.cave.root;
+    // A bent elbow can take up slack. Lean only as far as needed for the farthest grip.
+    const target = P.loin?.studyWrap ? Math.max(r.lean, fit) : fit;
+    const sit = r.lean + (target - r.lean) * Math.max(r.holdL, r.holdR), o = r.cave.root;
     o.position.y = seat.y + hop;
     o.rotation.x = sit; o.rotation.z = r.roll;
     // Each arm on its grip, or easing to its mood's pose as it lets go.
@@ -496,6 +498,10 @@
     aimArm(1, sit, r.roll, gy, gz);
     r.rx += ((holdR ? RIDER_AIM.x : rx) - r.rx) * ease; r.rz += ((holdR ? RIDER_AIM.z : rz) - r.rz) * ease;
     P.armL.rotation.x = r.rx + (RIDER_AIM.x - r.rx) * r.holdR; P.armL.rotation.z = r.rz + (RIDER_AIM.z - r.rz) * r.holdR;
+    if (P.loin?.studyWrap) {
+      rideGrip(-1, r.holdL, sit, r.roll, gy, gz);
+      rideGrip(1, r.holdR, sit, r.roll, gy, gz);
+    }
     // The legs and head undo the body's lean past the seat's, and the head most of the beast's pitch.
     const bent = sit - seat.lean;
     P.legR.rotation.x = -seat.reach - bent + kick; P.legL.rotation.x = -seat.reach - bent - kick;
@@ -505,6 +511,13 @@
   // `poseRider`) through the body's lean `sit` and roll `tilt`: its turns about x and z, the arm hanging down -y, into
   // RIDER_AIM.
   const RIDER_AIM = { x: 0, z: 0 };
+  const rideGrip = (side, weight, sit, tilt, gy, gz) => {
+    const r = rider, gx = side * r.seat.grip[0] / r.k, cs = Math.cos(sit), ss = Math.sin(sit), ct = Math.cos(tilt), st = Math.sin(tilt);
+    const y = gy * cs + gz * ss, wheel = slot === 1;
+    const rim = side * Math.cos(.55 - sit);
+    BL.oogaRig.grasp(r.cave, side, gx * ct + y * st, y * ct - gx * st, gz * cs - gy * ss,
+      wheel ? rim * st : -ct, wheel ? rim * ct : st, wheel ? side * Math.sin(.55 - sit) : 0, weight);
+  };
   const aimArm = (side, sit, tilt, gy, gz) => {
     const r = rider, gx = side * r.seat.grip[0] / r.k, cs = Math.cos(sit), ss = Math.sin(sit), ct = Math.cos(tilt), st = Math.sin(tilt);
     const y1 = gy * cs + gz * ss, dx = gx * ct + y1 * st - side * r.ax, dy = y1 * ct - gx * st - r.ay, dz = gz * cs - gy * ss - r.az;
@@ -884,9 +897,10 @@
       for (const held of [P.club, P.gun, P.lion, P.board]) if (held) held.visible = false;
       Object.assign(cave.root.position, { x: 0, y: seat.y, z: seat.z });
       Object.assign(cave.root.scale, { x: k, y: k, z: k });
+      if (P.loin?.studyWrap) BL.bodyFrameV2.drape(P, 0, 0, 0, "seated");
       P.legR.rotation.z = -seat.splay; P.legL.rotation.z = seat.splay;
       addChild(play.rocker, cave.root);
-      rider = { cave, seat, k, ax: a.x, ay: a.y, az: a.z, reach: -P.fingersL.position.y, mood: 0, moodT: 0, lean: seat.lean, roll: 0, head: 0, look: 0, holdL: 1, holdR: 1, lx: 0, lz: 0, rx: 0, rz: 0 };
+      rider = { cave, seat, k, ax: a.x, ay: a.y, az: a.z, reach: P.loin?.studyWrap ? BL.oogaRig.reach(cave) : -P.fingersL.position.y, mood: 0, moodT: 0, lean: seat.lean, roll: 0, head: 0, look: 0, holdL: 1, holdR: 1, lx: 0, lz: 0, rx: 0, rz: 0 };
     }
     // The room's big pieces behind the machine: the stage, the mezzanine with its dark cabinets, every other game's
     // machines as they stand in the hall, and the lights.

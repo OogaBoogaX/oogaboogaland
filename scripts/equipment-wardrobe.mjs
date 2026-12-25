@@ -1,9 +1,10 @@
-// The wardrobe's pieces (src/js/equipment-wardrobe.js), read from the characters' own designs. Maintainer authoring
-// only (`--author`): it runs the character files in a sandbox, as the hat's script does, and writes each piece as
+// The wardrobe's pieces (src/js/equipment-wardrobe.js), read from the characters' own designs. Explicit authoring
+// (`--author`) runs the character files in a sandbox, as the hat's script does, and writes each piece as
 // immutable data under src/equipment/wardrobe, named by its hash, with the catalog that lists them. Every other run
 // (the build) only checks the committed pieces against their hashes and writes the generated files the page and the
 // Worker load; it never runs a character's code. A piece no character makes any more stays in the catalog, retired,
 // for whoever wears it.
+import { expandCast } from "./character-helpers.mjs";
 import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
@@ -56,6 +57,8 @@ const EXTRACT = `(() => {
     for (const key of ["eyeColor", "eyeGlow", "wideEyes", "noPupils", "eyeSize", "eyeIn", "face", "flatMouth", "snout", "cleanShaven", "bald", "hairless", "nunchaku", "stoneAxe"])
       if (traits[key] !== undefined) out.look[key] = traits[key];
     out.hooks = Object.keys(dress);
+    // A failed hat must not stop its owner's other pieces entering the wardrobe.
+    if (brokenHats.includes(name)) traits.equipmentBare = true;
     const { t, capture } = build(traits), P = capture.P, names = tokenOf(P), palette = capture.palette;
     // The blocks a body wore, each part's cells as [x, y, z, colour] with colours as names or hex, normalised the way the
     // modelled body reads them (a darker skin block is skin, a spot among fur is fur, a gap in the hip band is the band).
@@ -118,13 +121,14 @@ const EXTRACT = `(() => {
 })()`;
 
 // Every character's pieces, and the stock outfit's (a file-less Ooga in each build).
-const readDesigns = (base) => {
+const readDesigns = (base, brokenHats) => {
   const context = sandbox(base, true), files = readdirSync(join(base, "src/characters")).filter((f) => f.endsWith(".js")).sort();
-  for (const file of files) vm.runInContext(read(join(base, "src/characters", file)), context, { timeout: 5000, filename: file });
+  for (const file of files) vm.runInContext(expandCast(read(join(base, "src/characters", file))), context, { timeout: 5000, filename: file });
   for (const name of ["contributor-identities", "activity-repos", "roster-panel", "contributors"]) vm.runInContext(read(join(base, "src/js", name + ".js")), context, { timeout: 5000, filename: name + ".js" });
   const handles = vm.runInContext("JSON.stringify(BL.characters.all().map((c) => c.handle))", context);
   const names = [["zz-wardrobe-stock", false], ["zz-wardrobe-stock", true], ...JSON.parse(handles).map((h) => [h, undefined])];
   context.names = names;
+  context.brokenHats = brokenHats;
   return { designs: JSON.parse(vm.runInContext(EXTRACT, context, { timeout: 120000 })), context };
 };
 
@@ -244,8 +248,8 @@ const labelOf = (slot, content, design, stock, reviewed) => {
   return (design.display || design.owner) + "'s " + NOUNS[slot];
 };
 
-export const authorWardrobe = (base = root) => {
-  const directory = directoryFor(base), { designs, context } = readDesigns(base);
+export const authorWardrobe = (base = root, brokenHats = []) => {
+  const directory = directoryFor(base), { designs, context } = readDesigns(base, brokenHats);
   regionOf = (part, x, y, z) => vm.runInContext(`BL.equipmentWardrobe.regionOf(${JSON.stringify(part)},${x},${y},${z})`, context);
   // Cache the region lookup by key: a few thousand cells per design.
   const regions = new Map(), slow = regionOf;

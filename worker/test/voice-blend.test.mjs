@@ -41,7 +41,8 @@ test("down through the main world's levels a player hears the level above and th
   const on = { pub: "p", sub: "s", track: "mic" };
   const p = (id, zone, blendTo = null, blendK = 0) => ({ id, body: `ooga-${id}`, zone, voice: on, blendTo, blendK });
   const surface = p(1, "outside"), hq = p(2, "hq", "hq", STEPS), basement = p(3, "hq", "hq-basement", STEPS), chamber = p(4, "rainforest", "rainforest-under", STEPS);
-  const hears = (listener) => voicePeers([surface, hq, basement, chamber, listener]).get(listener.id);
+  const disc = p(5, "disc", "disc", STEPS);
+  const hears = (listener) => voicePeers([surface, hq, basement, chamber, disc, listener]).get(listener.id);
   assert.deepEqual(hears(p(9, "hq", "hq", STEPS)), [2], "on HQ's level: HQ, not the basement under it nor the surface over it");
   assert.deepEqual(hears(p(9, "hq", "hq-basement", STEPS)), [3], "in the basement: the basement alone");
   assert.deepEqual(hears(p(9, "hq", "hq-basement", 10)), [2, 3], "halfway down the basement's ramp: both");
@@ -49,12 +50,14 @@ test("down through the main world's levels a player hears the level above and th
   assert.deepEqual(hears(p(9, "hq", "hq", 10)), [1, 2], "the same height from HQ's zone");
   assert.deepEqual(hears(p(9, "between", "hq", 10)), [1, 2], "off the island's edge at that height: the same");
   assert.deepEqual(hears(p(9, "between", "hq-basement", 10)), [2, 3], "lower, off the edge: HQ and the basement");
-  assert.deepEqual(hears(p(9, "between", "hq-basement", STEPS)), [3], "lowest of all: the basement alone");
+  assert.deepEqual(hears(p(9, "between", "hq-basement", STEPS)), [3], "at B1 height: the basement alone");
+  assert.deepEqual(hears(p(9, "disc", "disc", STEPS)), [5], "on the Disc: the Disc alone");
+  assert.deepEqual(hears(p(9, "disc", "disc", 10)), [3, 5], "halfway to the Disc: B1 and the Disc");
   assert.deepEqual(hears(p(9, "rainforest", "rainforest-under", 10)), [1, 4], "halfway down the rainforest's descent: the surface and the chamber");
   assert.deepEqual(hears(p(9, "rainforest")), [1], "on the rainforest's top: the surface, not the chamber under it");
   assert.deepEqual(hears(p(9, "rainforest", "rainforest-under", STEPS)), [4], "in the chamber: the chamber alone");
   assert.deepEqual(voicePeers([basement, hq, chamber, surface]).get(3), [], "the basement hears nobody on HQ's level");
-  for (const [zone, to] of [["outside", "hq"], ["between", "hq-basement"], ["hq", "hq"], ["hq", "hq-basement"], ["rainforest", "rainforest-under"], ["sphere", "hq"]]) assert.ok(BLEND.crossable(zone, to), `${zone} to ${to}`);
+  for (const [zone, to] of [["outside", "hq"], ["between", "hq-basement"], ["hq", "hq"], ["hq", "hq-basement"], ["disc", "disc"], ["rainforest", "rainforest-under"], ["sphere", "hq"]]) assert.ok(BLEND.crossable(zone, to), `${zone} to ${to}`);
   for (const [zone, to] of [["outside", "outside"], ["outside", "rainforest"], ["hq", "outside"], ["factory.hall", "hq"], ["none", "hq"], ["outside", "ghost-arena"]]) assert.ok(!BLEND.crossable(zone, to), `not ${zone} to ${to}`);
 });
 

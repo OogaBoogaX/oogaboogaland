@@ -58,11 +58,6 @@ export const createRoles = ({ host, now = 0, saved = null } = {}) => {
   const invited = (id, now) => (state.invites.get(id) || 0) > now;
   const staged = (id, now) => state.stage.has(id) && (state.stage.get(id) === null || state.stage.get(id) > now);
 
-  /**
-   * Whether an identity may walk the chat's copy of its zone (docs/ooga-chat-hosts.md): speakers alone, so a lease it
-   * holds now (`leased`) or its place on the stage, held through a dropped socket; never once removed or ended.
-   */
-  const mayWalk = (id, now, leased = false) => !state.ended && !state.removed.has(id) && (leased || staged(id, now));
 
   /** Whether an identity may hold a speaker lease now: a rank, a live invite, its place on the stage, or once let on it. */
   const mayLease = (id, now) => !state.ended && !state.removed.has(id) && (level(id) > 0 || invited(id, now) || staged(id, now) || state.cleared.has(id));
@@ -318,7 +313,7 @@ export const createRoles = ({ host, now = 0, saved = null } = {}) => {
     get host() { return state.host; }, get ended() { return state.ended; }, get open() { return state.open; }, setOpen, get hostAway() { return state.hostAway; },
     get cohosts() { return [...state.cohosts.keys()]; }, get offers() { return [...state.offers.keys()]; },
     answerCohost, dropOffer,
-    rankOf, manages, mayWalk, onStage: (id, now) => staged(id, now), rankSince: (id) => state.cohosts.get(id) || 0, allowBack, removedList, outranks, mayLease, requestOf, inviteUntil: (id, now) => invited(id, now) ? state.invites.get(id) : 0,
+    rankOf, manages, onStage: (id, now) => staged(id, now), rankSince: (id) => state.cohosts.get(id) || 0, allowBack, removedList, outranks, mayLease, requestOf, inviteUntil: (id, now) => invited(id, now) ? state.invites.get(id) : 0,
     isRemoved: (id) => state.removed.has(id), isCleared: (id) => state.cleared.has(id), askedAt: (id) => state.queue.get(id) || 0, held,
     ask, cancel, invite, answer, decline, granted, leaseEnded, demote, mute, setCohost, handover, remove, end, presence, tick, nextAt, queue, save,
   };

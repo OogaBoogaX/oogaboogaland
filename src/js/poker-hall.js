@@ -51,9 +51,24 @@
     }
     land.castShadow = false; land.fogPierce = 1;
     if (!canvas && typeof Image === "function") {
-      const image = new Image();
-      image.onload = () => { land.imageSurface = { canvas: image, version: 1, rect: [0,0,1,1], lunar: true, smooth: true }; };
-      image.src = map.jpeg;
+      // The Moon Portraits relief and the sky use the same photograph.
+      // Decode it off the draw path and let both resolutions share one texture.
+      let atlas = cache.get("lunar-atlas");
+      if (!atlas) {
+        const image = new Image();
+        atlas = new Promise(resolve => {
+          image.onload = () => {
+            if (image.decode) image.decode().then(() => resolve(image), () => resolve(image));
+            else resolve(image);
+          };
+          image.onerror = () => resolve(null);
+        });
+        image.src = map.jpeg;
+        cache.set("lunar-atlas", atlas);
+      }
+      atlas.then(image => {
+        if (image) land.imageSurface = { canvas: image, version: 1, rect: [0,0,1,1], lunar: true, smooth: true, sharedAtlas: true };
+      });
     }
     BL.pokerMarble.staticMesh(land);
     cache.set(key, land); return land;
@@ -342,7 +357,7 @@
     const source=channel.waves;
     const waves={...source,data:new Float32Array(source.data.length),
       surface:new Float32Array([x,z,source.surface[2]*scale,0])};
-    child(base,{...channel.pool,lakeWaves:waves},0,0,POOL.z);
+    child(base,{...channel.pool,lakeWaves:waves,fogPierce:1},0,0,POOL.z);
     const vents=channel.vents.map(({geometry,position,rotation,scale})=>{
       const n=S.createNode({geometry,position,rotation,scale});
       S.addChild(base,n);
@@ -711,51 +726,6 @@
   };
   const ease = t => { t=Math.max(0,Math.min(1,t)); return t*t*(3-2*t); };
   const ICE_INK=["#164867","#20668b","#2f89af","#55b9dd","#a5efff"], ICE_BACK="#071825";
-  const codeRain = (columns,rows,period,seed,rect,background,tones,gpu=false) => {
-    // Paint a repeating strip per column once. Scrolling windows into those strips
-    // gives each stream its own pace on both renderers without rebuilding any glyphs.
-    const cell=6, glyphs=BL.hubModels.MATRIX_GLYPHS;
-    const canvas=document.createElement("canvas"), atlas=document.createElement("canvas");
-    canvas.width=atlas.width=columns*cell; canvas.height=rows;
-    atlas.height=period+canvas.height;
-    const ctx=canvas.getContext("2d"), ink=atlas.getContext("2d"), rand=BL.math.mulberry32(seed);
-    const speeds=[], offsets=[];
-    ink.fillStyle=background; ink.fillRect(0,0,atlas.width,atlas.height);
-    for(let i=0;i<columns;i++){
-      speeds.push(7+rand()*13); offsets.push(Math.floor(rand()*period));
-      let age=0, length=7;
-      for(let y=0;y<period;y+=8){
-        if(age>=length){age=0;length=5+Math.floor(rand()*10);}
-        const glyph=glyphs[Math.floor(rand()*glyphs.length)];
-        ink.fillStyle=tones[Math.min(4,Math.floor(5*(age/Math.max(1,length-1))**2))];
-        for(let r=0;r<glyph.length;r++)for(let c=0;c<glyph[r].length;c++)
-          if(glyph[r][c]==="1")ink.fillRect(i*cell+1+c,y+1+r,1,1);
-        age++;
-      }
-    }
-    ink.drawImage(atlas,0,0,atlas.width,canvas.height,0,period,atlas.width,canvas.height);
-    const surface={canvas,version:0,rect,smooth:false};
-    const shifts=gpu?new Int32Array(72):null;
-    if(gpu){
-      surface.rain={shifts,period,rows,revision:0,contacts:new Float32Array(8),frost:0};
-      surface.canvas=atlas;
-    }
-    let painted=-1;
-    const scroll=(time,calm)=>{
-      const tick=calm?0:Math.floor(time*20);
-      if(tick===painted)return false;
-      painted=tick;
-      for(let i=0;i<columns;i++){
-        const y=(period-(Math.floor(tick*speeds[i]/20)+offsets[i])%period)%period;
-        if(gpu)shifts[i]=y;
-        else ctx.drawImage(atlas,i*cell,y,cell,canvas.height,i*cell,0,cell,canvas.height);
-      }
-      if(gpu)surface.rain.revision++;
-      else surface.version++;
-      return true;
-    };
-    return {surface,scroll,ctx};
-  };
   // Brass follows the sides of the glass without crossing the track.
   const vaultInlay = (frame,far,near,cap,lite) => {
     const g=M.geometry(),ink="#142630",steel="#344956",gold="#edc681",glacier="#a9edff";
@@ -987,8 +957,29 @@
       channel:channelMesh(lite), pool:entrancePool(lite), cover:poolCover(lite), lock:glacierLock(lite) };
     cache.set(key, g); return g;
   };
-  const amberRain=(columns,rows,rect,lite)=>codeRain(columns,rows,rows,1749,rect,
+  const amberRain=(columns,rows,rect,lite)=>BL.hubModels.codeRain(columns,rows,rows,1749,rect,
     "#191311",["#653318","#8e4619","#b95d1d","#e48430","#ffb656"],!lite);
+  // The chapel bridge's own code and cubes, in the deck's marble. The garden before the
+  // chapel is lit far more strongly, so its ink starts darker to read at the same strength.
+  const BRIDGE_INK=["#aaa59d","#8f8b85","#76726d","#5e5b58","#484644"],
+    GARDEN_INK=["#827e78","#69655f","#54514d","#423f3c","#32302e"];
+  const marbleBlock=lite=>{
+    const key=lite?"marble-block-lite":"marble-block";
+    if(cache.has(key))return cache.get(key);
+    const g=packetMesh(), top=BL.math.hexToRgb("#fffdf9"), side=BL.math.hexToRgb("#f0ebe3");
+    for(const f of g.faces){const up=f.emissive>.3;f.color=up?top:side;f.emissive=up?.72:.3;}
+    g.polishedStone=true;g.chrome=.42;
+    cache.set(key,g);return g;
+  };
+  const marbleChannel=(channel,lite)=>{
+    const rect=[-CODE_WIDTH*DIAGONAL/2,0,CODE_WIDTH*DIAGONAL,CODE_LENGTH];
+    // WebGL cuts the ground away and shows the marble bed below. Canvas paints it in the stone's colour.
+    const rain=ink=>BL.hubModels.codeRain(72,192,192,1749,rect,lite?BL.pokerMarble.WHITE:"#ffffff",ink,!lite);
+    const bridge=rain(BRIDGE_INK), garden=rain(GARDEN_INK);
+    if(!lite)bridge.surface.rain.cutout=garden.surface.rain.cutout=true;
+    return {surface:bridge.surface,garden:garden.surface,block:marbleBlock(lite),
+      paint(time,calm){bridge.scroll(time,calm);garden.scroll(time,calm);}};
+  };
   // Use the hall's straight cross-section and live atlas, including for a short end tile.
   const bridgeChannel = (lite,surface,length,width,threshold=0,forecourt=false,za=0) => {
     const sections=[-1,1].map(side=>({za,zb:length,side,ia:0,ib:0,oa:width,ob:width}));
@@ -1000,7 +991,10 @@
       const ids=[[-x,end-.035],[-x,end],[x,end],[x,end-.035]].map(([a,z])=>M.pushVert(frame,a,y,z));
       M.face(frame,ids,BL.math.hexToRgb(BRASS),{emissive:.62});
     }
-    return {frame,pane,lining:{...lining[0].mesh,imageSurface:surface,filterRows:true},rotation:codeRotation()};
+    const skin={...lining[0].mesh,imageSurface:surface,filterRows:true};
+    // Every span and end wall samples the first span's texture.
+    if(surface.rain && !surface.owner)surface.owner=skin;
+    return {frame,pane,lining:skin,rotation:codeRotation()};
   };
   // Fold up at the casino and down at the island. Split at a loop boundary so the
   // texture never clamps to a single row, even on the short return at the landing.
@@ -1023,7 +1017,7 @@
     const rect=[-CODE_WIDTH*DIAGONAL/2,0,CODE_WIDTH*DIAGONAL,CODE_LENGTH];
     // The two palettes have identical glyphs and scroll phases, so only their ink changes.
     const warm=typeof CanvasRenderingContext2D==="undefined"?null:amberRain(72,192,rect,lite);
-    const cold=warm && codeRain(72,192,192,1749,rect,ICE_BACK,ICE_INK,!lite);
+    const cold=warm && BL.hubModels.codeRain(72,192,192,1749,rect,ICE_BACK,ICE_INK,!lite);
     const skins=new Map(), blends=[], lining=[], ends=[];
     if(warm && !lite){
       const period=warm.surface.rain.period, atlas=document.createElement("canvas");
@@ -1282,5 +1276,5 @@
     const dispose = () => { mechanism.dispose(); while (root.children.length) S.removeChild(root, root.children[root.children.length - 1]); };
     return { root, channel, clock, pedestal, compass, vaultDoor, mechanism, iceChain, halving, aquarium, observe, blockRibbon, update, dispose };
   };
-  BL.pokerHall = Object.freeze({ bindCrater, CODE_LENGTH, CODE_WALL, CODE_FOOT, CODE_EDGE, codeRotation, bridgeChannel, bridgeEnd, build, buildSteps, floatingQuote, hangMoon, lunarSurface });
+  BL.pokerHall = Object.freeze({ bindCrater, CODE_LENGTH, CODE_WALL, CODE_FOOT, CODE_EDGE, codeRotation, bridgeChannel, bridgeEnd, marbleChannel, build, buildSteps, floatingQuote, hangMoon, lunarSurface });
 })();

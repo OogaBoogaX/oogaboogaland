@@ -1,4 +1,4 @@
-// Ooga Chat's frame: the native tabs above the plank frame and the view each tab shows. A tab is
+// Ooga Chat's frame: one selected view, plus an optional second view alongside it on desktop. A tab is
 // `{ id, label, icon, visible(state), view }`, where `view(ctx)` returns `{ node, update(state), dispose() }`.
 // A view is built the first time its tab is chosen and then kept: switching tabs only hides it, and `update` only
 // passes it the new state, so a view's own nodes and listeners (a sort, a draft, a voice control) outlive both.
@@ -27,7 +27,7 @@
       bar.append(button);
       return { tab, button, panel: null, view: null };
     });
-    let state = null, current = null, disposed = false;
+    let state = null, current = null, side = null, disposed = false;
     const byId = (id) => entries.find((entry) => entry.tab.id === id);
     const shown = () => entries.filter((entry) => !entry.button.hidden);
     // The first visit to a tab builds its view; later visits reuse it.
@@ -55,9 +55,20 @@
         const on = other === entry;
         other.button.setAttribute("aria-selected", String(on));
         other.button.tabIndex = on ? 0 : -1;
-        if (other.panel) other.panel.hidden = !on;
+        if (other.panel) other.panel.hidden = !on && other !== side;
       }
       if (chosen) onSelect(id);
+    };
+    // Show the same mounted view alongside the selected one. A resize never replaces a composer or its draft.
+    const beside = (id) => {
+      const next = id ? byId(id) : null;
+      if (disposed || next === side || next?.button.hidden) return;
+      if (side) side.panel.hidden = side.tab.id !== current;
+      side = next;
+      if (side) {
+        mount(side);
+        side.panel.hidden = false;
+      }
     };
     // Arrow keys, Home and End move between the shown tabs, as the island's tablist does.
     bar.addEventListener("keydown", (event) => {
@@ -75,6 +86,7 @@
       if (disposed) return;
       state = next;
       for (const entry of entries) entry.button.hidden = !entry.tab.visible(state);
+      if (side?.button.hidden) beside(null);
       if (!current || byId(current).button.hidden) {
         const remembered = !current && byId(selected);
         select(remembered && !remembered.button.hidden ? selected : shown()[0].tab.id);
@@ -92,7 +104,7 @@
         entry.view = entry.panel = null;
       }
     };
-    return { update, select, dispose,
+    return { update, select, beside, dispose,
       get selected() { return current; },
       get mounted() { return entries.filter((entry) => entry.view).map((entry) => entry.tab.id); } };
   };

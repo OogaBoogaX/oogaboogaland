@@ -25,8 +25,7 @@
 //            throws if a bar face overlaps one, `barClash`); place at SHELL_Z + 0.15.
 //   door     one wave door about its foot's middle, under a metre wide so a door at x 0.5 or 7.5 stays on the wall;
 //            place at (projectX(door, 1), projectY(0, 1), SHELL_Z + 0.05).
-//   wires    one `{ geometry, x0, x1, h }` a tripwire, its live beam in place at depth 0; its brass posts are in
-//            the shell. Show it while the wire is live (and flicker it in its warning).
+//   wires    one `{ geometry, warning, x0, x1, h }` a tripwire, its live and warning beams at depth 0, posts in the shell.
 //   lamps    one `{ geometry, door, x, y }` a drop hatch, its warning lamp lit, in place, `door` the x of the door it
 //            hangs over; show it to warn of a drop.
 //   needle   `{ geometry, x, y }` in the twin rooms: the gauge's needle about its pivot, pointing up, to turn about
@@ -734,6 +733,16 @@
     R(inward > 0 ? x + 0.02 : x - 0.06, inward > 0 ? x + 0.06 : x - 0.02, h - 0.03, h + 0.03, 0.01, 0.07, "#ff3a30", 0.9)
   ];
   const wireLook = (x0, x1, h) => flat(merge(B(x0, x1, h - 0.028, h + 0.028, -0.012, 0, "#8a1410", 0.6), B(x0, x1, h - 0.01, h + 0.01, 0, 0.012, "#ff4a3a", 1)));
+  // A broken amber line marks the safe warning interval, even in a still frame.
+  const wireWarning = (x0, x1, h) => {
+    const parts = [], n = Math.max(1, Math.round((x1 - x0) / 0.25)), step = (x1 - x0) / n;
+    for (let i = 0; i < n; i++) {
+      const x = x0 + step * i;
+      parts.push(B(x, x + step * 0.7, h - 0.035, h + 0.035, -0.012, 0, "#4b230a"),
+        B(x + step * 0.05, x + step * 0.65, h - 0.018, h + 0.018, 0, 0.012, "#ffc343", 1));
+    }
+    return flat(merge(...parts));
+  };
   // A dark mount behind a target, its box and a rim wider, in the overlay layer (where nothing is checked).
   const mount = (x, y, name, color, rim) => {
     const b = boxOf(name), x0 = x + b[0] - 0.05, x1 = x + b[1] + 0.05, y0 = Math.max(0.05, y + b[2] - 0.05), y1 = y + b[3] + 0.05;
@@ -1272,7 +1281,7 @@
       const g = room.gauge;
       return (list[i] = Object.freeze({
         shell, front: front(room), barrier: bars, door: door(),
-        wires: room.wires.map(([x0, x1, h]) => ({ geometry: wireLook(x0, x1, h), x0, x1, h })),
+        wires: room.wires.map(([x0, x1, h]) => ({ geometry: wireLook(x0, x1, h), warning: wireWarning(x0, x1, h), x0, x1, h })),
         lamps: room.hatches.map((x) => ({ geometry: hatchLamp(x), door: x, x: x + 0.55, y: HATCH_Y + 0.21 })),
         needle: g ? { geometry: needle(), x: projectX(g.x, 1), y: projectY(g.y, 1) } : null,
         keep, clash, barClash, doorOverTargets, faces: shell.faces.length

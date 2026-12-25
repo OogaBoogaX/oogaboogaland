@@ -217,6 +217,7 @@ test("contract: answers are single-use, specific to the live offer and revalidat
     }, p);
     const { offer } = await (await f.pull()).json();
     assert.ok(offer);
+    assert.equal(p.voice.answerPending, true);
     assert.equal((await f.pull()).status, 409);
     assert.equal((await answer("another receiver")).status, 409);
     if (outcome === "withdrawn") room.voicePlan = () => new Map();
@@ -225,6 +226,7 @@ test("contract: answers are single-use, specific to the live offer and revalidat
     assert.equal(reply.status, outcome === "ok" ? 200 : outcome === "timeout" ? 400 : 409);
     assert.equal(answers, ["ok", "late", "expired"].includes(outcome) ? 1 : 0);
     assert.equal(p.receiverOffer, null);
+    if (outcome === "ok") assert.equal(p.voice.answerPending, false);
     assert.equal(f.closed.length, outcome === "ok" ? 0 : 1);
     assert.ok((await answer(offer)).status >= 400);
     assert.doesNotMatch(await reply.text(), /private answer|providerReceiver|movement/);

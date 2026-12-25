@@ -335,6 +335,47 @@
       if (row >= 0 && !collect) node.visible = false;
       resting = false;
     };
+    // A hit is two downward taps of the extended index, the other fingers
+    // tucked. A stand sweeps an open hand in line with the forearm.
+    const palmTurn = new Float32Array(4), inverse = new Float32Array(4);
+    const gloveSignal = (cave, u, hit) => {
+      const fit = cave.traits.shell.table;
+      const p = cave.parts, arm = p.armR, hand = p.fingersR, Q = BL.math.quat;
+      const v = Math.min(1, u / .21, (1-u) / .21), reach = v*v*(3-2*v);
+      const t = Math.min(1, Math.max(0, (u-.18)/.64)), sweep = t*t*(3-2*t);
+      const tap = hit ? Math.min(1, 1.08 * Math.sin(2*Math.PI*t) ** 2) : 0;
+      if (hit) {
+        // At the bottom of each beat the index pad reaches the felt.
+        BL.pokerTells.handle(cave, reach, fit.tap[0], fit.tap[1] - fit.tapDrop*tap, fit.tap[2]);
+        // Aim the index at the felt only for the taps. Account for the
+        // glove's built-in roll when turning into forearm space.
+        const a = arm.quaternion;
+        if (!a) return; // No wrist turn when the tap has no shoulder solution.
+        Q.fromAxisAngle(palmTurn, 1, 0, 0, p.forearmR.rotation.x);
+        Q.multiply(inverse, a, palmTurn);
+        inverse[0] *= -1; inverse[1] *= -1; inverse[2] *= -1;
+        Q.fromAxisAngle(palmTurn, 1, 0, 0, -Math.PI/2 + fit.tapTurn[0] + fit.tapTurn[1]*tap);
+        Q.multiply(inverse, inverse, palmTurn);
+        Q.fromAxisAngle(palmTurn, 0, 1, 0, Math.PI-cave.traits.shell.palmTurn);
+        Q.multiply(hand.quaternion, inverse, palmTurn);
+        Q.fromAxisAngle(palmTurn, 0, 1, 0, Math.PI/2);
+        Q.slerpTo(hand.quaternion, palmTurn, 1-reach);
+      } else {
+        // Swing around the planted shoulder with a constant elbow bend.
+        const angle = fit.sweepTurn[0] + fit.sweepTurn[1]*sweep, shoulder = arm.position;
+        BL.pokerTells.handle(cave, reach, shoulder.x + fit.sweep[0]*Math.sin(angle), fit.sweep[1], shoulder.z + fit.sweep[0]*Math.cos(angle), true);
+        // Keep the resting glove's local roll so the wrist follows the arm.
+        Q.fromAxisAngle(hand.quaternion, 0, 1, 0, Math.PI/2);
+      }
+      const d = BL.pokerTells.glove(hand, cave.traits.shell);
+      if (!d) return;
+      const curl = hit ? reach : 0, flat = hit ? 0 : reach, flex = BL.pokerTells.flex;
+      const { outer: o, middle: m, index: i, thumb } = cave.traits.shell.signal;
+      flex(d[0], d[0].base + o[0]*curl + o[1]*flat, d[0].tip + o[2]*curl + o[3]*flat, d[0].spread + o[4]*curl + o[5]*flat);
+      flex(d[1], d[1].base + m[0]*curl + m[1]*flat, d[1].tip + m[2]*curl + m[3]*flat, d[1].spread);
+      flex(d[2], d[2].base + i[0]*tap + i[1]*reach, d[2].tip + i[2]*reach + i[3]*tap, d[2].spread + i[4]*flat);
+      flex(d[3], d[3].base + thumb[0]*curl + thumb[1]*flat, d[3].tip + thumb[2]*curl, d[3].spread + thumb[3]*flat);
+    };
     const poseSignal = (cave, j) => {
       const sign = signals[0], elapsed = sign ? time - sign.start : -1;
       if (!sign || sign.seat !== j || elapsed < 0 || elapsed >= .56) {
@@ -344,6 +385,7 @@
       cave.blackjackSign = true;
       const u = elapsed / .56, reach = Math.min(1, u / .23, (1-u) / .22);
       const hand = Math.min(1, Math.max(0, (u-.23)/.55)), hit = sign.action === "hit";
+      if (cave.parts.fingersR?.skins?.table && BL.crew.shellRig(cave)) return gloveSignal(cave, u, hit);
       const scale = cave.root.scale.x || 1;
       // Lay the right hand over the near rail. Hit taps twice in place, never down to the felt. Stand sweeps horizontally.
       const x = -.13 + (hit ? .04*Math.sin(4*Math.PI*hand) : .30*Math.sin(2*Math.PI*hand));

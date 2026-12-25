@@ -32,7 +32,7 @@
     const smooth=t=>t<=0?0:t>=1?1:t*t*(3-2*t);
     // Store across-stream position, downhill travel and stream identity
     // in the melt. The banks interpolate their heat and exposed ridges.
-    const hot=[],cold=[];
+    const hot=[],cold=[],contacts=[],sea=BL.pokerFloor.TOP;
     const vertex=(g,p)=>{
       if(g===melt){
         if(p.hot!==undefined)return p.hot;
@@ -58,7 +58,9 @@
     };
     // The front semicircle opens out into the submerged banks. The back
     // follows the same two end vertices all the way round to the sea bed.
-    const centreZ=BL.pokerAquarium.summitZ,poolY=2.04,backSteps=lite?24:64;
+    // Lift the rim and pool together. The crown tapers away before the
+    // submerged whale channel, leaving the gallery inlets at their old level.
+    const centreZ=BL.pokerAquarium.summitZ,lift=1.08,poolY=2.04+lift,backSteps=lite?24:64;
     const crest=a=>.21*Math.sin(7*a)+.14*Math.cos(11*a)+.08*Math.sin(19*a);
     let last;
     for(let j=0;j<=n;j++){
@@ -66,7 +68,7 @@
       // towards B2. Both tessellations land exactly on the inlet row.
       const t=j/n,crown=1-smooth(t/.4),w=53+107*t-43*crown;
       const q=Math.min(1,t/.6),run=Math.max(0,(q-.2)/.8);
-      const depth=-lower*(q+.6*q*q*(1-q))+65*Math.max(0,t-.6)-2.35*crown;
+      const depth=-lower*(q+.6*q*q*(1-q))+65*Math.max(0,t-.6)-(2.35+lift)*crown;
       const join=smooth((depth-19)/7);
       const fan=smooth((t-.04)/.36),radius=5.7+1.48*Math.min(6,t*46);
       const rimPoint=(a,y,noise)=>{
@@ -111,11 +113,13 @@
       for(let i=0;i<courses.length;i++){
         const phase=i*4.37;
         const fork=i===3?.105*Math.sin(t*8):.053*Math.sin(12*t+phase);
-        const drift=w*(courses[i]+fork)+Math.min(1,4*t)*(1.01*Math.sin(t*25+phase)+.29*Math.sin(77*t+phase));
+        // Small deviations around the ridges break up the straight radial runs.
+        const bendAtRim=crown*(.014*Math.sin(97*t+phase)+.009*Math.sin(176*t-phase));
+        const drift=w*(courses[i]+fork+bendAtRim)+Math.min(1,4*t)*(1.01*Math.sin(t*25+phase)+.29*Math.sin(77*t+phase));
         const wide=i===3?.68:i===2 || i===4?.4:.16;
         const r=peaks[i]*(.67+.16*Math.sin(26*t+phase)+rand()*.078+wide*shelf*.71)*(.78+t);
         const inlet=i>0 && i<=mouths.length;
-        const radius=(inlet?r+(widths[i-1]-r)*join:r)*(1-.52*crown);
+        const radius=(inlet?r+(widths[i-1]-r)*join:r)*(1-crown*(.43+.09*Math.sin(123*t+phase)));
         lines.push({x:inlet?drift+(mouths[i-1]-bend-drift)*join:drift,r:radius});
         span+=2*radius+.04;
       }
@@ -171,6 +175,13 @@
         for(let k=1;k<row.length;k++){
           const a=last[k-1],b=last[k],c=row[k],d=row[k-1];
           triangle(a,b,c,a.band);triangle(a,c,d,a.band);
+          // Intersect the actual centre seam with the upper sea, including
+          // the coarser Canvas mesh. Measure the banks on this same row.
+          if(a.channel>=0 && a.across===0 && a.y>sea && d.y<=sea){
+            const f=(a.y-sea)/(a.y-d.y),left=row[k-4],right=row[k+2];
+            contacts.push({x:cx+a.x+f*(d.x-a.x),z:a.z+f*(d.z-a.z),
+              width:Math.hypot(right.x-left.x,right.z-left.z)});
+          }
         }
       }
       last=row;
@@ -186,7 +197,8 @@
     yield* BL.buildTasks.pause(slice);
     const core=add(BL.pokerMarble.staticMesh(melt),cx);
     yield* BL.buildTasks.pause(slice);
-    const erupt=plume(add,cx,centreZ,lite);
+    const erupt=plume(add,cx,centreZ,poolY,contacts,lite);
+    let view;
     const vents=[],spray=[];
     for(let i=0;i<(lite?16:70);i++){
       const a=rand()*tau,r=rand()**.5;
@@ -196,7 +208,7 @@
     const gas=pack(spray);
     for(let j=0;j<3;j++)vents.push(add(gas,cx,-5.8,centreZ-16,j*tau/3));
     const update=t=>{
-      erupt(t);
+      erupt(t,view?.position);
       core.glow=1+.06*Math.sin(t*1.31)+.035*Math.cos(t*2.57);
       for(let j=0;j<vents.length;j++){
         const v=vents[j],u=(t*.24+j/3)%1;
@@ -207,7 +219,10 @@
         v.glow=.6+.4*Math.sin(pi*u);
       }
     };
-    return {rock,melt,vents,update,bind:(root,channel)=>BL.pokerHall.bindCrater(root,channel,cx,poolY,centreZ,5.08)};
+    return {rock,melt,vents,update,bind(root,channel,camera){
+      view=camera;
+      return BL.pokerHall.bindCrater(root,channel,cx,poolY,centreZ,5.08);
+    }};
   };
   const projection=canvas=>{
     const g=M.panel({w:1,h:1,tilesX:1,tilesY:1,color:"#ffffff",emissive:1});
@@ -227,22 +242,80 @@
     }
     return projection(canvas);
   });
-  // Steam rises from the crater and where the lava hits the water.
-  const plume=(add,cx,centreZ,lite)=>{
-    const rand=BL.math.mulberry32(7012),mist=[],steam=vapour();
-    for(let j=0;j<(lite?6:18);j++){
-      const vent=j%3===0;
-      const x=vent?cx:cx+((j%5)-2)*3.14;
-      mist.push({n:add(steam,x,0,vent?centreZ:centreZ-9+.048*(x-cx)**2),x,vent,speed:.14+.16*rand(),offset:rand()});
+  // Advect soft folds of condensed water through finer wisps. Bake once
+  // for all the outlets, with a warm underside lit by the exposed melt.
+  const seaSteam=M.cached(()=>{
+    const size=128,canvas=document.createElement("canvas");
+    canvas.width=canvas.height=size;
+    const ctx=canvas.getContext("2d"),pixels=ctx.createImageData(size,size),d=pixels.data;
+    const noise=BL.pokerCrossingModels.makeNoise(19073);
+    for(let j=0;j<size;j++)for(let i=0;i<size;i++){
+      const u=(i+.5)/size,v=(j+.5)/size,k=(i+j*size)*4;
+      const swirl=noise(4*u,4*v),curl=noise(7*u+2*swirl,6*v+swirl);
+      const fold=noise(15*u+3*curl,12*v+2*swirl),fine=noise(33*u+4*fold,28*v+3*curl);
+      const x=u-.5+.21*(curl-.5)+.10*(fold-.5),y=v-.5+.16*(swirl-.5);
+      const edge=Math.max(0,1-4*(x*x+y*y))*Math.min(1,9*u,9*v,9*(1-u),9*(1-v));
+      const body=Math.max(0,.70*swirl+.76*curl+.49*fold+.28*fine-.62);
+      const warmth=Math.max(0,v*1.76-.85);
+      d[k]=173+67*warmth+44*fold;d[k+1]=192-22*warmth+40*fold;d[k+2]=209-81*warmth+33*fold;
+      d[k+3]=Math.min(240,462*body*edge*edge);
     }
-    return t=>{
+    ctx.putImageData(pixels,0,0);
+    const g=projection(canvas);
+    Object.assign(g.imageSurface,{blend:"alpha",featherEdge:true,mistHeight:.13,bright:.035});
+    return g;
+  });
+  const plume=(add,cx,centreZ,poolY,contacts,lite)=>{
+    const rand=BL.math.mulberry32(7012),mist=[],waves=[],steam=seaSteam(),sea=BL.pokerFloor.TOP;
+    // Stagger the rise within each plume. Larger channels feed taller
+    // columns, while the first eddies spread low over the water.
+    const source=(x,z,width,vent)=>{
+      const size=vent?2.3:Math.min(1.52,.52+.52*width);
+      const count=lite?3:vent?5:7,low=vent?0:lite?1:2;
+      const phase=rand(),speed=vent?.135:.22+.075*rand();
+      const angle=Math.atan2(x-cx,centreZ-z),dx=Math.sin(angle),dz=-Math.cos(angle);
+      for(let i=0;i<count;i++){
+        const n=add(steam,x,sea,z,pi),wash=i<low;
+        const offset=wash?i/low:(i-low)/(count-low);
+        mist.push({n,x,z,vent,size,wash,dx,dz,speed:wash?speed*1.62:speed,
+          phase:phase+offset,spread:rand()-.5,turn:rand()*tau,rise:.74+.51*rand()});
+      }
+      if(!lite && !vent)for(let i=0;i<2;i++){
+        const n=add(glints(),x,sea+.025,z);
+        n.rotation.x=-pi/2;
+        waves.push({n,size,phase:phase+i*.5});
+      }
+    };
+    source(cx,centreZ,0,true);
+    for(const p of contacts)source(p.x,p.z,p.width,false);
+    return (t,eye)=>{
+      const wind=1.95+.37*Math.sin(.47*t),air=eye?Math.max(0,Math.min(1,eye.y+.2)):1;
+      // Keep the narrow shoreline plumes legible across the bay from the casino.
+      const far=eye?Math.max(0,Math.min(1,(Math.hypot(eye.x-cx,eye.z-centreZ)-25)/35)):0;
       for(let j=0;j<mist.length;j++){
-        const {n,x,vent,speed,offset}=mist[j],u=(t*speed+offset)%1;
-        n.position.x=x+u*(vent?4.6:1.42)+.44*Math.sin(6*u+j);
-        n.position.y=vent?2.6+u*9.3:.28+u*2.21;
-        n.rotation.z=j+u*.91;
-        n.scale.x=n.scale.y=n.scale.z=vent?4.8+u*8:3.4+u*3.1;
-        n.smokeOpacity=(vent?.28:.42)*Math.sin(pi*u);
+        const {n,x,z,vent,size,wash,dx,dz,speed,phase,spread,turn,rise}=mist[j];
+        const u=(t*speed+phase)%1,swirl=turn+u*4.6;
+        // Sample the heat pulse at emission. Nearby wisps travel together,
+        // then entrain air, spread downwind and lose their warm glow.
+        const born=t-u/speed,pulse=.79+.24*Math.sin(2.41*born+x)+.14*Math.sin(4.17*born+z);
+        const drift=wind*u*u,reach=wash?.23+u*(4.6-1.15*u):.32+(vent?.49:1.45)*u;
+        const w=size*(.29+1.24*u),p=n.position;
+        p.x=x+dx*reach+size*drift*(wash?.23:1)+w*(spread+.33*Math.sin(swirl));
+        p.z=z+dz*reach+w*.28*Math.cos(swirl)-size*drift*(vent?.23:.55);
+        p.y=vent?poolY+.28+u*6.5:sea+.1+size*rise*(wash?.33*u:pulse*u*(5.8-1.62*u));
+        n.rotation.y=eye?Math.atan2(eye.x-p.x,eye.z-p.z):pi;
+        n.rotation.x=eye?-Math.atan2(eye.y-p.y,Math.hypot(eye.x-p.x,eye.z-p.z)):0;
+        n.rotation.z=(wash?.11:.57)*Math.sin(swirl);
+        const span=size*(vent?1:1+.10*far);
+        n.scale.x=span*(wash?1.28+3.3*u:.96+3.36*u)*rise;
+        n.scale.y=span*(wash?.77+1.11*u:1.12+3.21*u)*(.67+.44*pulse);
+        const density=(vent?.067:(wash?.77:.61)*(1+.24*far))*pulse;
+        n.smokeOpacity=air*Math.min(1,density*Math.min(1,12*u)*(1-u*u)*(1-(wash?.55:.78)*u));
+      }
+      for(let j=0;j<waves.length;j++){
+        const {n,size,phase}=waves[j],u=(t*.68+phase)%1;
+        n.scale.x=n.scale.y=size*(1.14+3.75*u);
+        n.rotation.z=phase*8+.46*u;n.smokeOpacity=air*.76*Math.sin(pi*u)*(1-u);
       }
     };
   };

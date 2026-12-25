@@ -494,15 +494,46 @@
     // The rear shaft wall supplies the rest of the sill, right up to the car floor.
     const rearZ=liftZ-half;
     box(liftX,-.06,(rearZ+bounds.z1)/2,4.5,.12,rearZ-bounds.z1,"#86b5c8");
-    add(deck,BL.pokerMarble.staticMesh(M.merge(...parts)));
+    const floor=add(deck,BL.pokerMarble.staticMesh(M.merge(...parts)));
     // The tables stay live while the dealer models and concert staff are away.
     const tables=pokerTables.concat(blackjack);
+    // Queue the static set before adding the shift. The deck itself stays
+    // in the ordinary draw so a fast flyer always has a floor to land on.
+    let renderer=null;
+    const waiting=new Set();
+    const queueDeck=target=>{
+      if(lite)return;
+      renderer=target;
+    };
     function* buildStaff(slice){
+      // The first deal fills the chip racks after construction. Take the
+      // inventory when the approach starts, including shared texture owners
+      // which bindCanvasSurface would otherwise upload on their first use.
+      if(renderer){
+        const gather=node=>{
+          const g=node.geometry,owner=g?.imageSurface?.owner;
+          if(owner && !renderer.geometryReady(owner))waiting.add(owner);
+          if(g && g!==floor.geometry && !renderer.geometryReady(g))waiting.add(g);
+          for(const child of node.children)gather(child);
+        };
+        gather(deck);
+      }
+      for(const geometry of waiting){
+        yield* renderer.prepareGeometrySteps(geometry,slice);
+        waiting.delete(geometry);
+        yield* BL.buildTasks.pause(slice);
+      }
       const surfaces=new Set();
+      const arrivals=[];
       const collect=node=>{
+        arrivals.push(node);
+        node.visible=false;
+        gather(node);
+      };
+      const gather=node=>{
         if(lite || !prepare)return;
         if(node.geometry)surfaces.add(node.geometry);
-        for(const child of node.children)collect(child);
+        for(const child of node.children)gather(child);
       };
       for(const table of tables){
         const z=table.deal?PM.DEALER_Z:BL.blackjackFloor.DEALER_Z;
@@ -514,13 +545,16 @@
       }
       yield* concert.setup(slice,collect);
       for(const geometry of surfaces){
-        prepare(geometry);
+        if(renderer)yield* renderer.prepareGeometrySteps(geometry,slice);
+        else prepare(geometry);
         yield* BL.buildTasks.pause(slice);
       }
+      for(const node of arrivals)node.visible=true;
     }
     const staff=BL.doorReady.create({code:"poker",scope:"poker",steps:buildStaff});
     const dispose=()=>{
       staff.reset();
+      waiting.clear();
       concert.dispose();
       for(const table of tables){
         if(!table.agent)continue;
@@ -532,15 +566,21 @@
     };
     let keepUntil=0;
     const showDeck=(visible,near,elapsed)=>{
-      // Finish before the first exposed frame, including a restored rooftop visit.
+      // The deck and tables stay usable while the next shift gets into place.
       // Keep a short return trip or a camera dipping below the ice from rebuilding.
       if(visible || near){
         keepUntil=elapsed+30;
-        if(!staff.ready)staff.step(visible?Infinity:2);
+        if(!staff.ready)staff.step(visible?4:2);
       }else if(staff.phase!=="idle" && elapsed>=keepUntil)dispose();
-      deck.visible=visible && staff.ready;
+      deck.visible=visible;
     };
-    return {deck,bear,concert,seats,solids,poker:pokerTables,blackjack,dealers,lights:Float32Array.from(lights),showDeck,dispose};
+    const finishArrival=function* (slice){
+      while(deck.visible && !staff.ready){
+        yield* BL.buildTasks.pause(slice);
+        staff.step(slice?Math.max(0,slice.until-performance.now()):Infinity);
+      }
+    };
+    return {deck,bear,concert,seats,solids,poker:pokerTables,blackjack,dealers,lights:Float32Array.from(lights),queueDeck,waiting,showDeck,finishArrival,get staffed(){return staff.ready;},dispose};
   };
   // Front and rear faces run between the two rounded sides of the lift.
   const shaftSlab=(half,height,thickness,color,door)=>{

@@ -1,23 +1,29 @@
 // A page's socket to one instance of a server-hosted game (worker/src/game-host.js, `/game/<kind>/<venue>`), opened by
 // a game's own code while its player needs it (ghost-entry.js, in the ghost arena or its hallway), only signed in and
 // offered the kind (`offers`: /api/me's `games`, net.js `state.games`). `open` returns its link: it reconnects with
-// net.js's backoff, lets go of the instance after five minutes hidden or once net.js finds the tab idle (never while
-// `keep()` is true: a player in a live game) and comes back when shown or touched again, keeps its own clock
+// net.js's backoff, lets go of the instance once net.js finds the tab idle, shown or hidden (not while `keep()` is
+// true, a player in a live game, asked again each minute) and comes back when it is looked at or touched again, keeps its own clock
 // from the server's stamps (the fastest trip's, as net.js does; `serverNow`, good once `synced`), hands each state
 // message to `state`, each message another page's sent on (game-host.js's relay, `{ t: "r", id, m }`) to `relay`, and
 // each motion frame (game-wire.js) to `motion`, read into one frame it keeps, and sends JSON
 // text (`send`, false while not open). A kick (`replaced` by a newer tab, the instance `full`) stops it for good and
-// says why (`refused`). `close` lets it go.
+// says why (`refused`). `close` lets it go, as the page being left does, so the server hears of it at once.
 (() => {
   "use strict";
   const BL = window.BL = window.BL || {};
 
-  const BACKOFF_MS = 500, BACKOFF_MAX_MS = 15000, PING_MS = 10000, HIDDEN_PAUSE_MS = 5 * 60000;
+  const BACKOFF_MS = 500, BACKOFF_MAX_MS = 15000, PING_MS = 10000, KEPT_MS = 60000;
+  // Every open link closes as the page is left. The browser may keep the page, its sockets open with it, and its player would
+  // seem to be at the table still. Listened for as this file loads, ahead of director.js, so the scene closing after it
+  // stands nobody up: a table keeps the chair of a player who reloads (worker/src/games/blackjack.js `held`). A kept page
+  // shown again comes back as after any lost socket.
+  const leaving = new Set();
+  window.addEventListener("pagehide", () => { for (const go of leaving) go(); });
   /** Whether this page may follow a game of `kind` on the server: signed in, and the Worker offers it. */
   const offers = (kind) => !!BL.net && !!BL.net.state.me && BL.net.state.games.includes(kind);
   const open = (kind, venue, { state: onState = null, motion: onMotion = null, keep = null, rail = false, relay: onRelay = null } = {}) => {
     const W = BL.gameWire, frame = W.frame();
-    let ws = null, retry = 0, retryTimer = 0, pingTimer = 0, hiddenTimer = 0, stopped = false, offset = 0, synced = false;
+    let ws = null, retry = 0, retryTimer = 0, pingTimer = 0, keptTimer = 0, stopped = false, offset = 0, synced = false;
     const link = {
       state: "connecting", refused: "", id: 0, heardAt: 0,
       get synced() { return synced; },
@@ -28,9 +34,9 @@
         return true;
       },
       close: () => {
+        leaving.delete(onLeave);
         stopped = true;
-        clearTimeout(hiddenTimer);
-        document.removeEventListener("visibilitychange", onVisibility);
+        clearTimeout(keptTimer);
         if (offIdle) offIdle();
         teardown("closed");
       }
@@ -96,30 +102,22 @@
       ws.onclose = () => { teardown(stopped ? link.state : "connecting"); schedule(); };
       ws.onerror = () => {};
     };
-    // Hidden five minutes, the page lets go of the instance; shown again, it comes back.
-    const armHidden = () => {
-      hiddenTimer = setTimeout(() => {
-        hiddenTimer = 0;
-        if (stopped) return;
-        if (keep && keep()) armHidden();
-        else teardown("paused");
-      }, HIDDEN_PAUSE_MS);
-    };
-    const onVisibility = () => {
-      clearTimeout(hiddenTimer);
-      hiddenTimer = 0;
-      if (document.hidden) {
-        armHidden();
-      } else if (link.state === "paused" && !stopped) connect();
-    };
-    document.addEventListener("visibilitychange", onVisibility);
-    // A shown tab gone idle (net.js `subscribeIdle`) lets go as a hidden one does, keep() permitting, and comes back at
-    // its next input: an instance a page follows keeps ticking, billed, for as long as the page stays.
-    const offIdle = BL.net && BL.net.subscribeIdle ? BL.net.subscribeIdle((on) => {
+    // A tab gone idle (net.js `subscribeIdle`) lets go, keep() permitting, and comes back at its next input or when it
+    // is looked at again: an instance a page follows keeps ticking, billed, for as long as the page stays. One kept
+    // is asked again each minute: a player sat out or done while nobody touches the page lets go then.
+    const rest = () => {
       if (stopped) return;
-      if (on) { if (!(keep && keep())) teardown("paused"); }
+      if (keep && keep()) keptTimer = setTimeout(rest, KEPT_MS);
+      else teardown("paused");
+    };
+    const offIdle = BL.net && BL.net.subscribeIdle ? BL.net.subscribeIdle((on) => {
+      clearTimeout(keptTimer);
+      if (stopped) return;
+      if (on) rest();
       else if (link.state === "paused" && !document.hidden) connect();
     }) : null;
+    const onLeave = () => { if (ws) ws.close(1000); };
+    leaving.add(onLeave);
     connect();
     return link;
   };

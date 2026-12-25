@@ -8,6 +8,7 @@ and publishing. Come back here while trying the design in the studio.
 
 [Studio checklist](#a-first-pass-in-the-studio) ·
 [Body measurements](#what-to-revisit-when-a-proportion-changes) ·
+[Skin, grips, hair and cloth](sculpting-oogas.md) ·
 [Island seats and controls](#check-the-island-after-the-studio) ·
 [A pose that sticks](#when-a-chair-looks-wrong-check-the-previous-pose)
 
@@ -18,8 +19,9 @@ and separate chair and ground poses. A custom `dress.model` can build on
 `BL.bodyFrameV2.build(k)`. New movements, camera rules, seat adjustments and
 changes to shared physics need [separate game review](make-your-ooga.md#6-what-a-character-file-cannot-do).
 Check [Ask first](../CONTRIBUTING.md#ask-first) before starting that work.
-The apple examples below come from a local prototype. They illustrate what
-to check and do not add settings to the character file.
+The apple examples below cover both the owner's model and pose work in the
+game. A bake stores geometry and measurements. It cannot install camera
+code, a new grip solver or an animation for a particular table.
 
 ## A first pass in the studio
 
@@ -31,24 +33,34 @@ starting shape so you can compare the same angle after each change.
 - [ ] **Stand and turn.** Check front, profile, back and above. Both soles
   meet the floor. The legs sit under the weight of the body. Check the two
   feet separately for toe angle, mirrored details and stray colours.
+- [ ] **Look above and below.** Check both temples, loose hair, collars,
+  armholes and hems. Inspect the inside colour and the space between panels.
+  [Reverse faces and closed edges](sculpting-oogas.md#hair-and-clothing-from-both-sides)
+  solve different problems. Blink and repeat with headwear removed.
 - [ ] **Walk, run, stop and turn.** Watch a whole stride from the front and
   side. Look for sliding soles, crossing knees, hands cutting through the
   belly and shoulders pulling away. Let empty arms settle with a soft bend.
-  Check the change from walking to running and back to idle.
+  Follow each thigh through the cloth. Watch for a stiff flap or a lining
+  that stays put. Check the change from walking to running and back to idle.
 - [ ] **Equip and stow.** Switch weapons with **1** and **2**. Check the grip,
   the item on the back and the draw in both directions. Repeat with the
   jetpack (**J**), then take off and land. Check the pack, straps, exhaust,
-  slung item and any pet or hat from behind and in profile.
+  slung item and any pet or hat from behind and in profile. Compare
+  [hand size, thumb reach and wrist angle](sculpting-oogas.md#hands-that-keep-their-size)
+  at the same zoom while carrying, aiming and releasing.
 - [ ] **Chair and Fire.** Compare the chair with the ground sit. Look under
   the thighs and at the heels. Check knees, clothing and hands. Get up,
   walk away and sit again with gear equipped.
 - [ ] **Bed and Hammock.** Turn onto the back, front and both sides in bed.
   Look down from above to see whether the whole head fits on the pillow.
   Check the face, hair, hat, back, parked gear and pet against the mattress
-  or sling. Get up and check that everything comes back.
+  or sling. Check the nearer arm, stacked legs and coverage beneath the
+  [folding cloth](sculpting-oogas.md#cloth-through-a-stride-and-a-roll)
+  during the turn. Get up and check that everything comes back.
 - [ ] **Change views.** Look up, down and sideways in first person. Switch
   back and check that the head, face and headwear return. Check the portrait
-  and try night lighting for any glowing pieces.
+  and try night lighting for any glowing pieces. Repeat the camera change
+  lying down. The roll of the head should clear when you return to orbit.
 
 ## What to revisit when a proportion changes
 
@@ -78,11 +90,11 @@ useful places to look when two views of the same model disagree.
   `legExtra` by the unit size when lifting the standing hip. Check the
   [V2 builder](../src/js/body-frame-v2.js) before changing those values.
   Preserve the leg rings and torso markers used to split the moving parts.
-- [The crew](../src/js/crew.js) measures the interaction radius from the
-  torso in `bodyRadiusOf`. A wide head or outstretched arm can pass through
-  a wall even when the torso stops correctly. `bodyHeightOf` includes the
-  head’s turning clearance, its visible children and the closed-eye mesh.
-  Check both measurements when the head is most of the silhouette.
+- [The crew](../src/js/crew.js) measures visual width from the torso in
+  `bodyRadiusOf`. `bodyHeightOf` includes the head’s turning clearance,
+  its visible children and the closed-eye mesh. Compare the silhouette
+  with the [standard movement cylinder](character-repos.md#gameplay-measurements).
+  A wide head or an outstretched arm can pass through a wall.
 - The pack and slung gear use the model’s `back` distance. If both sink into
   a deeper body, check that distance before adjusting individual items. If
   only a blade sticks out, inspect its `slingTurn` and `slingHiltUp`.
@@ -98,6 +110,59 @@ useful places to look when two views of the same model disagree.
   outer edge of the hair or shell in each sleeping pose. The crew places
   the sleeper relative to `bed.sleep.pillowZ`. A fix for one bed belongs
   with its placement code. Moving the head pivot affects every pose.
+
+### Fitting a rounded body and its face
+
+Compare the front and side at the same scale, then look down from above.
+On the apple, a good front outline hid a dent behind each shoulder. Keep
+width and front-to-back depth independent as you shape each horizontal
+ring. A dip for a stem can stay local to the crown. Turn the model slowly
+through the rear three-quarter view to catch flat spots between profiles.
+
+Fit each lid and brow with a smooth curve. If the drawing is asymmetric,
+fit the sides separately. Project the details onto the **finished** surface
+and check them edge-on as well as straight ahead. On a curved cheek, a flat
+patch can float at its ends and disappear in the middle. Check closed eyes
+too. Recheck the side view after changing depth or moving the nose.
+
+For a block head, `look.portrait.min` and `max` select cells on the voxel grid.
+For a sculpted head, [frame the character button](character-repos.md#framing-the-character-button)
+using the finished head's local coordinates. On the apple we measured the
+fruit before adding the stem and leaf, then applied the head's offset and
+scale to those corners. Leave room on both sides at button size. Changing
+the crop leaves the first-person camera and collision measurements alone.
+
+### A glove that bends at the wrist
+
+Build the sleeve around the shoulder pivot with enough overlap to cover the
+joint when the arm lifts. Line up the cuff and the palm in the forearm's
+frame. In `dress.model(k)`, once you have built the two open meshes and
+the body's gripping hands, give each hand both shapes.
+
+```js
+const { fingersL, fingersR } = k.parts;
+fingersL.skins = { ...fingersL.skins, fist: body.handL, open: openL };
+fingersR.skins = { ...fingersR.skins, fist: body.handR, open: openR };
+```
+
+An empty hand opens at a standstill. Keep the wrist origin, cuff diameter
+and palm thickness the same in both shapes. If you change `armScale`, it
+scales the hand too. When resizing the grip, remeasure `body.fist.palm`,
+`span` and the thumb outline in `tip`. A larger mesh with the old grip
+measurements can put a handle through the thumb.
+
+Watch a full reach, contact and release from the front and side. For a
+magazine swap check that the spare starts against the hip, meets the hand
+before it moves and clears the belly on the return. For a rower or bike,
+watch both thumbs through the full stroke. A reversed wrist can hide behind
+a handle in a still picture.
+
+For custom game animation, start from the resting mesh and bend each finger
+from its own base. Keep the wrist aligned with the forearm as it turns.
+Compare the first and last frames of a card peek or chip shuffle against
+idle. If a seam appears only on entry, check which mesh the animation
+selects before moving any vertices. The apple's moving fingers are specific
+to its model. The two skins above supply the open hand and grip.
 
 ## Check the island after the studio
 
@@ -116,6 +181,28 @@ changes. Try a normal approach, action and exit as well as any direct preview.
 | Timechain lecture hall, theater, planetarium, temple and museum ledge | Compare a low cushion, a recliner and a ledge. Look toward the screen or exhibit. Check whether the row ahead blocks the view. |
 | Proof of Work-out bike and rower, hangar forklift | Watch the full pedal turn or rowing stroke from the side. Check both hands at the farthest reach, both feet at the closest point and the view past the wheel while moving. |
 | Rowboat, ship’s wheel, tower cannon, ship gun and arcade rail | Check movement with the seat, aiming over nearby obstacles and where the feet land on exit. |
+
+**Try both lengths on the articulated apple.** Press B in the studio, hub or
+lab. The standing eye reaches 1.71 m, about 12 cm below the 1.83 m crown.
+Walk, sprint and reverse the growth in first person. The view should follow
+the eyes through the change and stay at chair height if you toggle while
+seated. Check the hip joints from the side and watch the shoes roll from
+heel to toe. Mount a crocodile and check both soles beside the saddle
+through the hop on and off. Reduced motion switches lengths immediately.
+Press again to shorten the legs. The choice lasts for the page. A bed,
+chaise or hammock folds the legs away until the Ooga gets up.
+
+**Fit the knees to the seat.** For a static chair, set `seatFront` to the
+distance in metres from its anchor to the front edge. The crew checks
+both V2 seated skins below the cushion and leaves a centimetre in front.
+The extended apple bends its articulated legs to the floor, using
+`footFloor` when the footwell and exit have different heights. Keep
+moving seats aligned with their controls. Check full extension beside
+the table rail, then stand and walk to catch a stale ankle or knee.
+
+Thanks to @stacktoshi for identifying the shared knee-bend path in
+[#1172](https://github.com/OogaBoogaX/oogaboogaland/pull/1172). Its
+poker and chess work can call the same V2 seated pose.
 
 **Separate seat depth from eye height.** If the shoes disappear into a deep
 chair, inspect the hip’s distance from the front edge first. A short
@@ -167,5 +254,10 @@ locally or could not verify.
 
 Follow [Show, check, repeat](make-your-ooga.md#7-show-check-repeat) for
 the preview and final checks. Compare the baked character with the source
-preview before publishing. Keep screenshots and proposed engine fixes
+preview before publishing. In a scratch copy, rebuild with the new bake in
+`src/characters-baked/<handle>.json` and compare the same angles, including
+the button. Check that you are viewing the baked revision. If only the bake
+differs, inspect what [the baker](../src/js/character-baked.js) actually
+stores. A custom property set on a mesh can disappear when it is restored.
+Keep screenshots and proposed engine fixes
 separate from the character submission.

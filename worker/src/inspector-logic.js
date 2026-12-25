@@ -55,12 +55,36 @@ const cleanEvent = (e) => {
 
 export const keyOf = (r) => `${r.cls}:${r.name}`;
 
+// Only an enabled staging venue supplies seats.venue. Its single Room can
+// exceed the generic 64-item array bound. Copy the established player fields
+// explicitly so a large list cannot smuggle extra keys or nested objects.
+const publicRooms = new Set(["emberden-aquarium", "emberden-casino", "timechain-sphere", "dsb-studio", "arcade"]);
+function venueRows(list, state) {
+  const n = state.players, cap = state.maxPlayers;
+  if (!Number.isInteger(n) || !Number.isInteger(cap) || cap < 32 || cap > 1000 ||
+      n <= 64 || n > 1000 || n !== list.length) return undefined;
+  const seen = new Set(), rows = [];
+  for (const p of list) {
+    if (!Number.isSafeInteger(p?.id) || p.id <= 0 || seen.has(p.id) || !p.login || !p.zone ||
+        typeof p.login !== "string" || typeof p.zone !== "string" || !finite(p.since) || !finite(p.heard))
+      return undefined;
+    seen.add(p.id);
+    rows.push({ id: p.id, login: str(p.login, 40), zone: str(p.zone, 96), held: !!p.held,
+      body: str(p.body, 80) || null, hub: !!p.hub, visible: !!p.visible, since: p.since,
+      heard: p.heard, voice: str(p.voice, 12), muted: !!p.muted, pulled: finite(p.pulled) ? p.pulled : 0, host: !!p.host });
+  }
+  return rows;
+}
+
 export const cleanReport = (raw) => {
   if (!raw || typeof raw !== "object" || !CLASSES.includes(raw.cls) || typeof raw.name !== "string" || !NAME.test(raw.name)) return null;
   const state = raw.state && typeof raw.state === "object" && !Array.isArray(raw.state) ? cleanValue(raw.state) : null;
+  if (raw.cls === "Room" && state?.seats?.venue === raw.name && publicRooms.has(raw.name) &&
+      Array.isArray(raw.state.rows) && raw.state.rows.length > 64) state.rows = venueRows(raw.state.rows, state);
   const wake = raw.wake && Number.isSafeInteger(raw.wake.sockets) && raw.wake.sockets >= 0 ? { sockets: raw.wake.sockets } : null;
   const events = Array.isArray(raw.events) ? raw.events.slice(0, 64).map(cleanEvent).filter(Boolean) : [];
-  return { cls: raw.cls, name: raw.name, span: finite(raw.span) && raw.span > 0 ? raw.span : 0, version: str(raw.version, 64),
+  return { cls: raw.cls, name: raw.name, at: Number.isSafeInteger(raw.at) && raw.at > 0 ? raw.at : 0,
+    span: finite(raw.span) && raw.span > 0 ? raw.span : 0, version: str(raw.version, 64),
     wake, state, counters: numbers(raw.counters), peaks: numbers(raw.peaks), events,
     dropped: Number.isSafeInteger(raw.dropped) && raw.dropped > 0 ? raw.dropped : 0,
     failed: Number.isSafeInteger(raw.failed) && raw.failed > 0 ? raw.failed : 0 };
@@ -70,13 +94,17 @@ export const cleanReport = (raw) => {
 // object's last report; a wake carries how many sockets came through it, which is how a reset is told from a nap.
 export const absorb = (prev, r, now) => {
   const key = keyOf(r), events = [];
+  // A slow RPC may reach us after a later sample. Retain its log lines without making old state appear fresh.
+  // Bound clock skew so an erroneous future timestamp cannot suppress subsequent reports indefinitely.
+  const sampled = r.at && r.at <= now + 60000 ? r.at : 0;
+  if (prev && sampled && sampled < prev.sampled) return { row: prev, events: r.events.map((e) => ({ ...e, key })) };
   const state = r.state || (prev ? prev.state : null);
   const rates = {};
   if (r.span >= 500) for (const [k, n] of Object.entries(r.counters)) rates[k] = n / (r.span / 1000);
   const row = {
     key, cls: r.cls, name: r.name,
     status: state && typeof state.status === "string" ? state.status : prev ? prev.status : "unknown",
-    state, firstSeen: prev ? prev.firstSeen : now, lastSeen: now,
+    state, sampled, firstSeen: prev ? prev.firstSeen : now, lastSeen: now,
     wakes: (prev ? prev.wakes : 0) + (r.wake && prev ? 1 : 0),
     slept: r.wake && prev ? now - prev.lastSeen : prev ? prev.slept : 0,
     version: r.version || (prev ? prev.version : ""),

@@ -1,5 +1,5 @@
 // Stages the World Map page (/map) for scripts/site.mjs: map.html beside the route pages, with its stylesheet
-// (src/native.css's tokens, then src/map/map.css), its script (the cave-sign lettering, the tree
+// (src/native.css's tokens, then src/map/map.css), its script (the cave-sign lettering, shared icons, the tree
 // scripts/world-map.mjs builds from the game's data, then src/map/map.js) and the appearance it starts in
 // (src/map/theme.js, run before the stylesheet) as same-origin files named by their content, css/map-<hash>.css,
 // js/map-<hash>.js and js/map-theme-<hash>.js, so the page's own policy needs neither an inline block nor a hash. The page
@@ -38,7 +38,7 @@ export const stageMap = (root, out, head) => {
   };
   const theme = write("js", "map-theme", read("src/map/theme.js"));
   const css = write("css", "map", `${read("src/native.css")}\n${read("src/map/map.css")}`);
-  const js = write("js", "map", `${read("src/js/sign-glyphs.js")}\nwindow.BL.worldMap = ${JSON.stringify(map)};\n${read("src/map/map.js")}`);
+  const js = write("js", "map", `${read("src/js/sign-glyphs.js")}\n${read("src/js/native-icons.js")}\nwindow.BL.worldMap = ${JSON.stringify(map)};\n${read("src/map/map.js")}`);
   let page = read("src/map/index.html");
   for (const [mark, value] of [["__MAP_THEME__", theme], ["__MAP_CSS__", css], ["__MAP_JS__", js], ["<!-- head -->", head], ["<!-- tree -->", `<ul>${listOf(map.tree)}</ul>`]]) {
     if (page.split(mark).length !== 2) throw new Error(`src/map/index.html: expected ${mark} once`);

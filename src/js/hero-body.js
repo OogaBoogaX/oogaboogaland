@@ -804,6 +804,9 @@
     // it (the Block Party's disco point) and kept with the hand from then on.
     for (const [g, side, tone] of [[handR, -1, hands[0]], [handL, 1, hands[1]]]) {
       let made = null;
+      // A character may swap one hand for an open gesture. Its mate can still
+      // supply the matching closed fist without changing saved body measures.
+      g.otherFist = () => side < 0 ? handL : handR;
       g.pointing = () => made || (made = scaled(hand(side, tone, hs, wristOf, true), u), made.characterPart = true, made);
     }
     return { torso: scaled(torso, u), arm: armR, armL, forearm: forearmR, forearmL, leg: legR, legL,
@@ -964,9 +967,10 @@
       if (W.glasses && W.glasses !== "none") lay(W.glasses);
     }
     const blocks = voxelGeometry(v, { unit: u, palette: colours, origin: { x: -3.5 * u, y: 0, z: -3 * u }, emissive: worn });
-    // A worn eye colour (`W.iris`) is an iris on the white of a plain eye, under its pupil; a character's own eyeColor
-    // colours the whole eye.
-    const iris = W?.iris || null, white = iris ? "#f4f0e6" : t.eyeColor || "#f4f0e6", glow = iris ? 0 : t.eyeGlow || 0, nose = palette[P.nose], dark = "#2a1a14";
+    // Keep the default iris under headgear. Worn eyes bring their own look unless an eye colour is worn too.
+    // A character's own eyeColor still colours the whole block eye.
+    const iris = W?.iris || (!W?.eyes && t.iris);
+    const white = iris ? "#f4f0e6" : t.eyeColor || "#f4f0e6", glow = iris ? 0 : t.eyeGlow || 0, nose = palette[P.nose], dark = "#2a1a14";
     const blockFace = (shut) => {
       const g = geometry(), z = 3.001;
       for (const side of [-1, 1]) {
@@ -1023,7 +1027,11 @@
           // The lid's own dark line.
           slab(g, rect(cx - 0.78, cx + 0.78, 3.54, 3.66, z + 0.04, 0.04), F, 0.05, 1, dark);
         }
-        if (!t.noBrow) { const [bx0, bx1] = X(0.45, 2.75); slab(g, rect(bx0, bx1, 3.82, 4.22, z, 0.1, -0.05 * side), F, 0.26, 0.92, shade(hair, 0.8), shade(hair, 0.62)); }
+        if (!t.noBrow) {
+          const [bx0, bx1] = X(0.45, 2.75);
+          slab(g, rect(bx0, bx1, 3.82, 4.22, z, 0.1, -0.05 * side), F, 0.26, 0.92,
+            t.stoneIdentity ? hair : shade(hair, 0.8), t.stoneIdentity ? hairDk : shade(hair, 0.62));
+        }
         // The upper lip, in two halves.
         slab(g, [[0, 1.16, z], [0.7 * side, 1.2, z], [0.3 * side, 1.36, z], [0, 1.32, z]], F, 0.06, 0.96, lip, lipDk);
       }

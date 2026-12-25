@@ -16,7 +16,7 @@
   <link rel="stylesheet" href="../chat-hosts.css" data-defer="hosts">
 </head>
 
-<body data-ui="next">
+<body>
   <main class="oc" id="ooga-chat" data-mode="loading">
     <header class="oc-bar">
       <button type="button" class="oc-bar-button oc-back" hidden><span aria-hidden="true">‹</span> Chats</button>
@@ -45,11 +45,13 @@
   <script src="../js/emoji-data.js" data-defer="emoji"></script>
   <script src="../js/reaction-policy.js"></script>
   <script src="../js/commons-log.js" data-defer="panels"></script>
+  <script src="../js/character-fits.js"></script>
   <script src="../js/audience-tiles.js"></script>
   <script src="../js/emoji-keywords.js" data-defer="emoji"></script>
   <script src="../js/reaction-bar.js" data-defer="emoji"></script>
   <script src="../js/voice-handoff.js"></script>
   <script src="../js/duel-listening.js"></script>
+  <script src="../js/voice-quiet.js"></script>
   <script src="ooga-chat-config.js"></script>
   <script src="ooga-chat-auth.js"></script>
   <script src="ooga-chat-roster.js"></script>
@@ -67,9 +69,12 @@
   <script src="ooga-chat-portraits.js"></script>
   <script src="ooga-chat-panels.js" data-defer="panels"></script>
   <script src="../js/profile-policy.js" data-defer="profile"></script>
+  <script src="../js/achievements.js" data-defer="profile"></script>
   <script src="../js/character-profile.js" data-defer="profile"></script>
-  <script src="../js/island-view-data.js" data-defer="hosts"></script>
-  <script src="../js/island-view.js" data-defer="hosts"></script>
+  <script src="../js/chat-transfer.js" data-defer="hosts"></script>
+  <script src="../js/chat-gameplay.js" data-defer="hosts"></script>
+  <script src="../js/chat-throw-policy.js" data-defer="hosts"></script>
+  <script src="../js/chat-throws.js" data-defer="hosts"></script>
   <script src="../js/chat-hosts.js" data-defer="hosts"></script>
   <script src="ooga-chat-hosts.js" data-defer="hosts"></script>
   <script src="../js/math.js" data-defer="live"></script>
@@ -85,12 +90,13 @@
   <script src="../js/blaze.js" data-defer="live"></script>
   <script src="../js/hero-body.js" data-defer="live"></script>
   <script src="../js/body-frame-v2.js" data-defer="live"></script>
+  <script src="../js/lifehash.js" data-defer="live"></script>
+  <script src="../js/ooga-sculpt.js" data-defer="live"></script>
+  <script src="../js/ooga-rig.js" data-defer="live"></script>
   <script src="../js/contributor-identities.js" data-defer="live"></script>
   <script src="../js/characters.js" data-defer="live"></script>
   <script src="../js/character-baked.js" data-defer="live"></script>
   <script src="../js/characters.gen.js" data-defer="live"></script>
-  <script src="../js/character-catalog-schema.js" data-defer="live"></script>
-  <script src="../js/island-scene.js" data-defer="live"></script>
   <script src="../js/equipment-hats.js" data-defer="live"></script>
   <script src="../js/equipment-hats.gen.js" data-defer="live"></script>
   <script src="../js/character-equipment.js" data-defer="live"></script>
@@ -98,9 +104,13 @@
   <script src="../js/equipment-wardrobe.gen.js" data-defer="live"></script>
   <script src="../js/reptile-pets.js" data-defer="live"></script>
   <script src="../js/character-wardrobe.js" data-defer="live"></script>
-  <script src="../js/island-view-live.js" data-defer="live"></script>
+  <script src="../js/portrait-outfit.js" data-defer="live"></script>
+  <script src="../js/icon-renderer.js" data-defer="live"></script>
+  <script src="../js/character-portrait.js" data-defer="live"></script>
+  <script src="../js/character-loads.js" data-defer="live"></script>
+  <script src="../js/character-movements.js" data-defer="live"></script>
+  <script src="../js/character-live.js" data-defer="live"></script>
   <script src="../js/character-preview.js" data-defer="live"></script>
-  <script src="ooga-chat-catalog.js" data-defer="live"></script>
   <script src="../js/equipment-hat-data.gen.js" data-defer="hats"></script>
   <script src="../js/equipment-wardrobe-data.gen.js" data-defer="wardrobe"></script>
   <script src="../js/hub-models.js" data-defer="gear"></script>

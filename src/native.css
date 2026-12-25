@@ -5,6 +5,10 @@
 
 :root {
   color-scheme: dark;
+  --dropdown-inset: 12px;
+  --dropdown-width: 10px;
+  --dropdown-height: 5px;
+  --dropdown-space: calc(var(--dropdown-inset) + var(--dropdown-width) + 6px);
   --bg: #0a0a0b;
   --fg: #ededea;
   --muted: #a6a6a2;
@@ -17,23 +21,6 @@
   --warn: #c9a44a;
   --danger: #e5533d;
   --paper: #f3efe4;
-  --wood: #8a6236;
-  --wood-dk: #5c4425;
-  --plank: #a9773f;
-  --wood-edge: #4a3319;
-  --nail: #3a2a18;
-  --stone: #3a3734;
-  --stone-dk: #2d2b28;
-  --stone-lt: #45413d;
-  --ink: #2a1a0c;
-  --ink-muted: rgba(42, 26, 12, 0.72);
-  --ink-faint: rgba(42, 26, 12, 0.5);
-  --planks: radial-gradient(circle at 9px 9px, var(--nail) 2.5px, transparent 3px), radial-gradient(circle at calc(100% - 9px) 9px, var(--nail) 2.5px, transparent 3px), radial-gradient(circle at 9px calc(100% - 9px), var(--nail) 2.5px, transparent 3px), radial-gradient(circle at calc(100% - 9px) calc(100% - 9px), var(--nail) 2.5px, transparent 3px), repeating-linear-gradient(90deg, rgba(0, 0, 0, 0.05) 0 2px, transparent 2px 11px), repeating-linear-gradient(180deg, var(--plank) 0 34px, var(--wood-edge) 34px 36px, var(--wood) 36px 70px, var(--wood-edge) 70px 72px);
-  /* The panels' dark sections, the reaction card, the banner's HUD buttons and every "tablet" box (tooltips, notes,
-     fields, the games' HUDs), one near-black. */
-  --slab-dark: #161412;
-  --tablet: var(--slab-dark);
-  --tablet-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08), inset 0 -2px 0 rgba(0, 0, 0, 0.35), 0 2px 0 rgba(0, 0, 0, 0.4);
   --radius: 8px;
   --mono: ui-monospace, "Cascadia Code", Menlo, Consolas, "DejaVu Sans Mono", monospace;
   --safe-top: env(safe-area-inset-top, 0px);
@@ -53,16 +40,13 @@
   box-sizing: border-box;
 }
 
-/* The current look (game-menu.js, docs/hud-layout.md), the Ember Den's: dark glass with a hairline edge, system lettering,
-   quiet translucent buttons, green for what is on and gold for the one thing to press. The island sets data-ui="next" on
-   every page but one opened with ui=classic; Ooga Chat always does. The wood and stone tokens turn to the glass here, so
-   every panel and dialog built from them follows without a rule of its own. */
-body[data-ui="next"] {
+/* Shared menu, panel and game tokens. */
+:root {
   --ui-r: 12px; --ui-r-btn: 10px; --ui-r-in: 7px; --ui-r-pill: 99px;
   /* A window's resize lines: an edge's line, and a corner's, drawn just outside the window's own corner. */
   --ui-r-line: 2px; --ui-r-glow: calc(var(--ui-r) + 1px);
   /* The one margin between the screen's edges and the buttons at its top: over the rail and the equipment row, beside
-     them at both sides, and (hud.js `fitNext`) under them, as far as a panel may come up. */
+     them at both sides, and (hud.js `fitControls`) under them, as far as a panel may come up. */
   --ui-gap: 6px;
   /* The poker player rail's glass (#poker's own), which every pop-up panel shares. */
   --ui-glass: #0f1211e0; --ui-edge: #ffffff1f; --ui-font: system-ui, -apple-system, "Segoe UI", sans-serif;
@@ -73,6 +57,32 @@ body[data-ui="next"] {
   --stone: #171a19; --stone-dk: #ffffff14; --stone-lt: #1f2422; --slab-dark: #ffffff08; --tablet: #121514;
   --ink: var(--ui-text); --ink-muted: #ece9e2b8; --ink-faint: #ece9e280;
   --tablet-shadow: none;
+}
+
+/* The island, studio and Ooga Chat share one ×. Keep positioning with the panel. Transparent padding
+   extends the touch target around the same face. Removal actions and the board filter are separate. */
+@media (pointer: coarse) {
+  body {
+    --ui-close-size: 44px; --ui-close-pad: 8px; --ui-close-font: 16px; --ui-close-border: 0px;
+    --ui-r-close: calc(var(--ui-r-in, 7px) + var(--ui-close-pad));
+  }
+}
+button:is(:hover, :focus-visible, .virtual-hover) {
+  --close-face: var(--ui-face-hover, #ffffff1a);
+  --close-edge: var(--ui-highlight, #ffffff4d);
+}
+button:is(.modal-close:not(.board-filter), .sound-mixer-close, .notifications-close, .game-menu-close, .people-close,
+  .duel-close, .hangar-keypad-close, .mine-card-close, .genesis-portal .gp-x, .wp-reader .wpr-close, .chalk-close,
+  .profile-close, .reaction-picker-close, .hc-pop-close, .oc-device-close, .reload-line-close, .notification-drop,
+  .notification-pop-close, .feed-debug-close, #deep-way-close, #curve-lab #curve-close, .room-editor > header > button:last-child,
+  .mx-ticket [data-exit], .mx-pass [data-back], .poker-music-close, .rail-dismiss,
+  #poker .poker-seated .poker-watch-head button:last-child, #poker dialog:is(.poker-leave, .poker-sheet) > header > button) {
+  flex: none; box-sizing: border-box; width: var(--ui-close-size, 28px); height: var(--ui-close-size, 28px);
+  min-width: 0; min-height: 0; padding: var(--ui-close-pad, 0px);
+  border: var(--ui-close-border, 1px) solid var(--close-edge, var(--ui-face-edge, #ffffff26));
+  border-radius: var(--ui-r-close, var(--ui-r-in, 7px)); background: var(--close-face, var(--ui-face, #ffffff0f)) content-box;
+  box-shadow: none; color: var(--ui-text, var(--paper)); text-align: center; letter-spacing: normal;
+  font: 400 var(--ui-close-font, 18px)/1 var(--ui-font, system-ui, sans-serif); cursor: pointer;
 }
 
 /* The microphone dialog uses the voice-handoff title, slab and actions, and the same planked frame as the chat
@@ -114,14 +124,14 @@ body[data-ui="next"] {
 
 /* The one slider the island's Sound panel, the hangar's, the Ember Den's pages and Ooga Chat's Sound share: a 6px
    track whose accent runs to --fill (set from script on every change) and a paper thumb. */
-:is(.sound-mixer, .hangar-sound, .den-page, .oc-sound) input[type="range"] { -webkit-appearance: none; appearance: none; width: 100%; height: 30px; margin: 0; background: transparent; cursor: pointer; }
-:is(.sound-mixer, .hangar-sound, .den-page, .oc-sound) input[type="range"]::-webkit-slider-runnable-track {
+:is(.menu-panel, .hangar-sound, .den-page, .oc-sound) input[type="range"] { -webkit-appearance: none; appearance: none; width: 100%; height: 30px; margin: 0; background: transparent; cursor: pointer; }
+:is(.menu-panel, .hangar-sound, .den-page, .oc-sound) input[type="range"]::-webkit-slider-runnable-track {
   height: 6px;
   border-radius: 3px;
   background: linear-gradient(to right, var(--accent) var(--fill, 100%), rgba(243, 239, 228, 0.16) var(--fill, 100%));
   box-shadow: inset 0 1px 0 rgba(0, 0, 0, 0.5);
 }
-:is(.sound-mixer, .hangar-sound, .den-page, .oc-sound) input[type="range"]::-webkit-slider-thumb {
+:is(.menu-panel, .hangar-sound, .den-page, .oc-sound) input[type="range"]::-webkit-slider-thumb {
   -webkit-appearance: none;
   width: 16px;
   height: 16px;
@@ -131,15 +141,55 @@ body[data-ui="next"] {
   background: var(--paper);
   box-shadow: 0 1px 0 rgba(0, 0, 0, 0.5);
 }
-:is(.sound-mixer, .hangar-sound, .den-page, .oc-sound) input[type="range"]::-moz-range-track { height: 6px; border-radius: 3px; background: rgba(243, 239, 228, 0.16); }
-:is(.sound-mixer, .hangar-sound, .den-page, .oc-sound) input[type="range"]::-moz-range-progress { height: 6px; border-radius: 3px; background: var(--accent); }
-:is(.sound-mixer, .hangar-sound, .den-page, .oc-sound) input[type="range"]::-moz-range-thumb { width: 12px; height: 12px; border: 2px solid var(--wood-edge); border-radius: 50%; background: var(--paper); box-shadow: 0 1px 0 rgba(0, 0, 0, 0.5); }
+:is(.menu-panel, .hangar-sound, .den-page, .oc-sound) input[type="range"]::-moz-range-track { height: 6px; border-radius: 3px; background: rgba(243, 239, 228, 0.16); }
+:is(.menu-panel, .hangar-sound, .den-page, .oc-sound) input[type="range"]::-moz-range-progress { height: 6px; border-radius: 3px; background: var(--accent); }
+:is(.menu-panel, .hangar-sound, .den-page, .oc-sound) input[type="range"]::-moz-range-thumb { width: 12px; height: 12px; border: 2px solid var(--wood-edge); border-radius: 50%; background: var(--paper); box-shadow: 0 1px 0 rgba(0, 0, 0, 0.5); }
 
 button,
 input,
 select {
   font: inherit;
   color: inherit;
+}
+
+/* Reserve the same space through the panels' later padding and background shorthands. Keep
+   system arrows on list boxes and in forced colors, where background images can disappear. */
+@media (forced-colors: none) {
+  select:not([multiple]):is(:not([size]), [size="1"]) {
+    -webkit-appearance: none;
+    appearance: none;
+    padding-inline-end: var(--dropdown-space) !important;
+    background-image: var(--dropdown-caret) !important;
+    background-position: right var(--dropdown-inset) center !important;
+    background-size: var(--dropdown-width) var(--dropdown-height) !important;
+    background-repeat: no-repeat !important;
+  }
+}
+details:not(.chat-about) > summary { list-style: none; cursor: pointer; }
+details:not(.chat-about) > summary::-webkit-details-marker { display: none; }
+:is(.microphone-picker, .keep-shop-fold, details:not(.chat-about) > summary) {
+  position: relative;
+  padding-inline-end: var(--dropdown-space) !important;
+}
+:is(.microphone-picker, .keep-shop-fold, details:not(.chat-about) > summary)::after {
+  content: "";
+  pointer-events: none;
+  position: absolute;
+  right: var(--dropdown-inset);
+  top: 50%;
+  transform: translateY(-50%);
+}
+:is(.microphone-picker, .keep-shop-fold, details:not(.chat-about) > summary)::after,
+.poker-players-head i, .poker-watch-head i {
+  width: var(--dropdown-width);
+  height: var(--dropdown-height);
+  background: currentColor;
+  -webkit-mask: var(--dropdown-caret) center / contain no-repeat;
+  mask: var(--dropdown-caret) center / contain no-repeat;
+  forced-color-adjust: none;
+}
+:is(.keep-shop-fold[aria-expanded="true"], details[open]:not(.chat-about) > summary)::after {
+  transform: translateY(-50%) rotate(180deg);
 }
 
 /* A carved title stays hidden until hud.js swaps its text for lettering (and labels it), so the
@@ -550,20 +600,13 @@ select {
 
 /* Ooga Chat's mark (native-icons.js `cloud`) is drawn on 11 pixels where the other tab icons use 9, so it takes 11/9 of
    their box, reaching evenly into the tab's side padding, and its pixels match theirs. */
-.sheet-toggle svg.cloud-icon,
 .oc-tab svg.cloud-icon {
   flex: none;
   width: calc(100% * 11 / 9);
   margin: 0 calc(100% / -9);
 }
-/* Its outer dots: a pixel nearer the middle on a side-docked panel's tab, where the wide ones read too spread. */
-.cloud-icon .cloud-near,
-.sheet:not([data-dock="bottom"]) .cloud-icon .cloud-wide { display: none; }
-.sheet:not([data-dock="bottom"]) .cloud-icon .cloud-near { display: inline; }
 
-/* A Character Profile (character-profile.js), the island's and Ooga Chat's alike, in the new layout's look (style.css,
-   `body[data-ui="next"]`, the Ember Den's): dark glass with a hairline edge, system lettering, quiet translucent
-   buttons and gold for the one thing to press. Its own tokens, so it looks the same on a page without the new layout's. */
+/* Character profiles on the island and in Ooga Chat. */
 .profile-dialog {
   --pf-glass: #0f1211f0; --pf-edge: #ffffff1f; --pf-text: #ece9e2; --pf-muted: #a9a59c; --pf-faint: #ece9e280;
   --pf-face: #ffffff0f; --pf-face-edge: #ffffff26; --pf-face-hover: #ffffff1a; --pf-gold: #dfbe77; --pf-gold-bright: #f4dda2;
@@ -587,15 +630,23 @@ select {
 .profile-dialog button { font-family: var(--pf-font); }
 .profile-head { display: flex; align-items: center; gap: 8px; padding: 10px 10px 8px 16px; }
 .profile-title { flex: 1; margin: 0; font-size: 15px; font-weight: 650; letter-spacing: normal; text-transform: none; text-shadow: none; }
-.profile-close { width: 32px; height: 32px; border: 1px solid var(--pf-face-edge); border-radius: var(--pf-r-btn); background: var(--pf-face); color: var(--pf-text); font-size: 17px; line-height: 1; cursor: pointer; }
-.profile-close:hover, .profile-close:focus-visible { background: var(--pf-face-hover); outline: none; border-color: var(--pf-gold-bright); }
 .profile-main { display: flex; flex-direction: column; gap: 10px; flex: 1 1 auto; min-height: 0; padding: 0 14px 14px; overflow: auto; overscroll-behavior: contain; scrollbar-width: thin; }
 .profile-side, .profile-form { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
 .profile-form[hidden], .profile-body[hidden] { display: none; }
+.profile-look { display: flex; flex-direction: column; gap: 10px; flex: none; min-width: 0; }
+/* A profile that would not load hides its viewer, and has nothing earned to show. */
+.profile-look:not(:has(> :not([hidden]))) { display: none; }
+.profile-collection { display: grid; gap: 12px; padding: 12px 14px; }
+.profile-collection[hidden] { display: none; }
+.profile-badges { display: grid; gap: 10px; margin: 0; padding: 0; list-style: none; }
+.profile-badges li { display: grid; grid-template-columns: 48px 1fr; align-items: center; gap: 12px; }
+.profile-badge { display: block; width: 48px; height: 48px; }
+.profile-badge-name { margin: 0; color: var(--pf-text); font-size: 14px; font-weight: 600; }
+.profile-badge-about { margin: 0; color: var(--pf-muted); font-size: 12px; line-height: 1.4; }
 .profile-stage-wrap { position: relative; flex: none; height: min(300px, 42dvh); border: 1px solid var(--pf-edge); border-radius: var(--pf-r); background: radial-gradient(ellipse at 50% 40%, #1f2422, #0b0d0c 75%); overflow: hidden; }
 .profile-stage { display: block; width: 100%; height: 100%; touch-action: none; cursor: grab; outline: none; }
 .profile-stage[data-turning] { cursor: grabbing; }
-.profile-stage:focus-visible { box-shadow: inset 0 0 0 2px var(--pf-gold-bright); }
+.profile-stage:focus-visible { box-shadow: inset 0 0 0 2px var(--ui-highlight, var(--pf-gold-bright)); }
 .profile-stage-wrap:not([data-state="ready"]) .profile-stage { visibility: hidden; }
 .profile-hint, .profile-stage-note { position: absolute; left: 0; right: 0; margin: 0; text-align: center; pointer-events: none; }
 .profile-hint { bottom: 8px; color: var(--pf-faint); font-size: 11px; }
@@ -603,7 +654,7 @@ select {
 .profile-stage-note { top: 50%; transform: translateY(-50%); color: var(--pf-muted); font-size: 12px; }
 .profile-view-name { position: absolute; top: 8px; left: 0; right: 0; margin: 0; text-align: center; pointer-events: none; color: var(--pf-muted); font-size: 12px; font-weight: 600; }
 .profile-view-step { position: absolute; top: 50%; transform: translateY(-50%); width: 36px; height: 44px; padding: 0 0 3px; border: 1px solid var(--pf-face-edge); border-radius: var(--pf-r-btn); background: #0b0d0cb3; color: var(--pf-text); font-size: 24px; line-height: 1; cursor: pointer; }
-.profile-view-step:hover, .profile-view-step:focus-visible { background: var(--pf-face-hover); outline: none; border-color: var(--pf-gold-bright); }
+.profile-view-step:hover, .profile-view-step:focus-visible { background: var(--pf-face-hover); outline: none; border-color: var(--ui-highlight, var(--pf-gold-bright)); }
 .profile-view-prev { left: 8px; }
 .profile-view-next { right: 8px; }
 .profile-view-step[hidden], .profile-view-name[hidden] { display: none; }
@@ -625,7 +676,7 @@ select {
 .profile-dialog .profile-code { font-family: ui-monospace, Menlo, monospace; }
 /* Pressed to copy: "Copied to clipboard" laid over it for a moment. */
 .profile-copyable { position: relative; cursor: copy; }
-.profile-copyable:hover, .profile-copyable:focus-visible { border-color: var(--pf-face-edge); background: var(--pf-face-hover); outline: none; }
+.profile-copyable:hover, .profile-copyable:focus-visible { border-color: var(--ui-highlight, var(--pf-face-edge)); background: var(--pf-face-hover); outline: none; }
 .profile-copyable[data-flash]::after { content: attr(data-flash); position: absolute; inset: 0; display: grid; place-items: center; border-radius: inherit; background: #131715; color: var(--pf-on); font: 600 12px var(--pf-font); white-space: nowrap; }
 .profile-tips-note { margin: 0; color: var(--pf-faint); font-size: 11px; }
 .profile-copy-area { position: fixed; left: -9999px; top: 0; }
@@ -651,7 +702,7 @@ select {
 .profile-aside[hidden] { display: none; }
 .profile-voice-row { display: grid; grid-template-columns: auto auto minmax(0, 1fr) 5ch; align-items: center; gap: 10px; }
 .profile-voice-mute { min-width: 72px; min-height: 30px; padding: 0 10px; border: 1px solid var(--pf-face-edge); border-radius: var(--pf-r-btn); background: var(--pf-face); color: var(--pf-text); font-size: 12px; cursor: pointer; }
-.profile-voice-mute:hover:not(:disabled), .profile-voice-mute:focus-visible { background: var(--pf-face-hover); border-color: var(--pf-gold-bright); outline: none; }
+.profile-voice-mute:hover:not(:disabled), .profile-voice-mute:focus-visible { background: var(--pf-face-hover); border-color: var(--ui-highlight, var(--pf-gold-bright)); outline: none; }
 .profile-voice-mute[aria-pressed="true"] { border-color: var(--danger); color: #ffb4a8; }
 .profile-voice-mute:disabled, .profile-voice-range:disabled { opacity: 0.5; cursor: default; }
 .profile-care { margin-top: 12px; }
@@ -675,7 +726,7 @@ select {
 .profile-count[data-over="true"] { color: var(--pf-bad); }
 .profile-input { width: 100%; min-width: 0; padding: 8px 10px; border: 1px solid var(--pf-face-edge); border-radius: var(--pf-r-in); background: #00000059; color: var(--pf-text); font: 16px var(--pf-font); resize: vertical; }
 .profile-input::placeholder { color: var(--pf-faint); }
-.profile-input:focus-visible { outline: none; border-color: var(--pf-gold-bright); box-shadow: 0 0 0 1px var(--pf-gold-bright); }
+.profile-input:focus-visible { outline: none; border-color: var(--ui-highlight, var(--pf-gold-bright)); box-shadow: 0 0 0 1px var(--ui-highlight, var(--pf-gold-bright)); }
 .profile-input[aria-invalid="true"] { border-color: var(--pf-bad); box-shadow: 0 0 0 1px var(--pf-bad); }
 .profile-fixed { margin: 0; padding: 8px 10px; border: 1px dashed var(--pf-face-edge); border-radius: var(--pf-r-in); font-size: 14px; }
 .profile-help { margin: 0; color: var(--pf-muted); font-size: 12px; line-height: 1.35; }
@@ -686,7 +737,7 @@ select {
 .profile-row-line .profile-input { flex: 1 1 auto; }
 .profile-row-line .profile-link-label { flex: 0 0 30%; }
 .profile-icon { flex: none; width: 36px; height: 36px; border: 1px solid var(--pf-face-edge); border-radius: var(--pf-r-btn); background: var(--pf-face); color: var(--pf-text); font-size: 15px; line-height: 1; cursor: pointer; }
-.profile-icon:hover, .profile-icon:focus-visible { background: var(--pf-face-hover); border-color: var(--pf-gold-bright); outline: none; }
+.profile-icon:hover, .profile-icon:focus-visible { background: var(--pf-face-hover); border-color: var(--ui-highlight, var(--pf-gold-bright)); outline: none; }
 .profile-remove { color: var(--pf-bad); }
 .profile-add-row { display: flex; flex-wrap: wrap; gap: 8px; }
 .profile-add { justify-self: start; min-height: 32px; padding: 0 12px; border: 1px dashed var(--pf-face-edge); border-radius: var(--pf-r-btn); background: transparent; color: var(--pf-gold-bright); font-size: 12px; cursor: pointer; }
@@ -702,7 +753,9 @@ select {
 @media (min-width: 760px) {
   .profile-dialog { width: min(900px, calc(100vw - 24px)); }
   .profile-main { flex-direction: row; align-items: stretch; gap: 14px; padding: 0 0 0 14px; overflow: hidden; }
-  .profile-main > .profile-stage-wrap { flex: 0 0 min(380px, 44%); height: auto; min-height: min(460px, calc(100dvh - 90px)); margin-bottom: 14px; }
+  .profile-look { flex: 0 0 min(380px, 44%); min-height: 0; margin-bottom: 14px; overflow: auto; scrollbar-width: thin; }
+  /* From nothing, not the canvas: a canvas sized while the badges were hidden would push them out of sight. */
+  .profile-look > .profile-stage-wrap { flex: 1 0 0; height: auto; min-height: min(460px, calc(100dvh - 90px)); }
   .profile-side { flex: 1 1 auto; min-height: 0; padding: 0 14px 14px; overflow: auto; overscroll-behavior: contain; scrollbar-width: thin; }
 }
 .profile-cancel { flex: none; min-height: 44px; padding: 0 16px; border: 1px solid var(--pf-face-edge); border-radius: var(--pf-r-btn); background: var(--pf-face); color: var(--pf-text); font-size: 14px; cursor: pointer; }
@@ -729,8 +782,136 @@ ul.profile-note-steps { padding-left: 0; list-style: none; }
 .profile-note-text { margin: 0; line-height: 1.45; }
 .profile-note-acts { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
 .profile-dialog .profile-note-act { display: inline-flex; align-items: center; justify-content: center; min-height: 36px; padding: 0 14px; border: 1px solid #ffffff26; border-radius: 10px; background: #ffffff0f; color: #ece9e2; font: 600 13px system-ui, -apple-system, "Segoe UI", sans-serif; text-decoration: none; cursor: pointer; }
-.profile-dialog .profile-note-act:hover, .profile-dialog .profile-note-act:focus-visible { background: #ffffff1a; border-color: #f4dda2; outline: none; }
+.profile-dialog .profile-note-act:hover, .profile-dialog .profile-note-act:focus-visible { background: #ffffff1a; border-color: var(--ui-highlight, var(--pf-gold-bright)); outline: none; }
 .profile-dialog .profile-note-act.panel-primary { min-height: 36px; border: 0; background: #dfbe77; color: #213023; }
 .profile-dialog .profile-note-act.panel-primary:hover, .profile-dialog .profile-note-act.panel-primary:focus-visible { background: #f4dda2; }
 @media (pointer: coarse) { .profile-dialog .profile-note-act { min-height: 44px; } }
 .profile-body[hidden] { display: none; }
+
+.oc-action-icon { flex: none; width: 19px; height: 19px; color: var(--ui-gold); }
+.oc-action-icon svg { fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+/* The profile opens above the room. Only the public GitHub and X destinations get provider marks. */
+.profile-dialog .profile-head { padding: 10px 14px 10px 18px; }
+.profile-dialog .profile-body.slab { border-radius: var(--pf-r); }
+.profile-dialog .profile-body { gap: 13px; padding: 16px; background: #ffffff04; }
+.profile-identity { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 10px; }
+.oc-profile-role:not([hidden]) {
+  display: inline-flex; align-items: center; gap: 5px; padding: 4px 8px; border-radius: 7px;
+  color: var(--ui-gold-bright); background: #dfbe771a; font: 700 12px/1.25 var(--ui-font);
+}
+.oc-profile-role[data-role="speaker"] { color: #8adeb4; background: #52cf991a; }
+.oc-profile-role[data-role="listener"] { color: #d1d2d1; background: #ffffff10; }
+.oc-profile-role .oc-action-icon { width: 15px; height: 15px; color: inherit; }
+.profile-dialog .profile-name { font-size: 26px; line-height: 1.15; font-weight: 720; }
+.profile-dialog .profile-handle { font-size: 14px; color: #b8b7b0; }
+.oc-profile-volume-title { display: flex; align-items: center; gap: 8px; }
+.oc-profile-volume-title .oc-action-icon { width: 18px; height: 18px; }
+.oc-profile-volume-title svg { stroke-width: 2; }
+.profile-dialog .profile-section-head { letter-spacing: 0.12em; margin-bottom: 2px; }
+.profile-dialog .profile-links li:has(a) {
+  display: grid; grid-template-columns: auto minmax(0, 1fr) 20px; gap: 2px 12px; position: relative;
+  background: #ffffff09; border-radius: 12px; padding: 9px 12px; border: 1px solid #ffffff1c;
+}
+.profile-links .profile-provider {
+  grid-row: 1 / span 2; box-sizing: border-box; width: 38px; height: 38px; border-radius: 50%; padding: 8px;
+  background: #0b0d0c; fill: currentColor;
+}
+.profile-links li:has(a)::after { content: "↗"; font-size: 21px; color: var(--pf-gold); grid-area: 1 / 3 / 3 / 4; }
+.profile-links li:has(a) .profile-label { grid-column: 2; font-weight: 700; font-size: 15px; color: var(--pf-text); width: auto; }
+.profile-dialog .profile-links a { grid-column: 2; font-size: 14px; color: #c7c6c0; text-decoration: none; }
+.profile-links a::after { position: absolute; inset: 0; content: ""; }
+.profile-dialog .profile-links li:has(a):is(:hover, :focus-within) { background: #ffffff13; }
+@media (min-width: 760px) {
+  .profile-dialog:has(.profile-main) { width: min(800px, 95vw); }
+  /* Keep the viewer steady while the details beside it gain or lose the volume row. */
+  .profile-main:has(.profile-body:not([hidden]) .oc-profile-role:not([hidden])) { height: min(674px, calc(100dvh - 86px)); }
+  .profile-dialog .profile-look > .profile-stage-wrap { min-height: min(354px, calc(100dvh - 100px)); }
+  .profile-dialog .profile-look:has(> .profile-collection:not([hidden])) > .profile-stage-wrap { min-height: min(260px, 50dvh); }
+  .profile-dialog .profile-body { flex: 1 0 auto; justify-content: center; }
+}
+@media (width < 760px) {
+  .profile-main:has(.oc-profile-role:not([hidden])) { scrollbar-gutter: stable; }
+}
+@media (max-width: 520px) {
+  .profile-dialog .profile-stage-wrap { height: min(220px, 26dvh); }
+  .profile-dialog .profile-body { gap: 10px; padding: 12px; }
+  .profile-dialog .profile-name { font-size: 22px; }
+  .profile-dialog .profile-links li:has(a) { padding: 6px 10px; }
+  .profile-dialog .profile-head { padding: 6px 14px; }
+  .profile-dialog .profile-handle { margin-top: -6px; }
+}
+/* Keep the island's copy and QR actions separate, with space for both ends of a long address. */
+.profile-dialog .profile-tips li {
+  display: grid; grid-template-columns: minmax(0, 1fr) 44px; gap: 0 8px; align-items: stretch;
+  border-radius: 10px; background: #ffffff08; padding: 4px 6px 4px 12px;
+}
+.profile-dialog .profile-tips .profile-label {
+  grid-area: 1 / 1; width: auto; align-self: start; padding-top: 4px; font-weight: 600; pointer-events: none;
+}
+.profile-dialog .profile-tips .profile-code { grid-area: 1 / 1; padding: 19px 0 0; border: 0; color: var(--pf-text); }
+.profile-dialog .profile-tips .profile-qr-small { grid-area: 1 / 2; width: 44px; height: 44px; color: var(--pf-gold-bright); }
+.profile-dialog .profile-tips li .profile-qr-mark { width: 18px; height: 18px; }
+.profile-dialog .profile-tips-note { color: #b8b7b0; }
+
+:is(.hc-participant, .profile-dialog) .players-volume {
+  margin: 0; padding: 10px 12px 2px; grid-template-columns: 1fr auto; border-radius: 10px; background: #ffffff0b;
+}
+:is(.hc-participant, .profile-dialog) :is(.players-hearing-label, .players-volume-value) {
+  color: var(--paper); font: 600 13px var(--ui-font); text-transform: none; letter-spacing: normal;
+}
+:is(.hc-participant, .profile-dialog) .players-volume-value { grid-area: 1 / 2; color: var(--ui-gold-bright); }
+:is(.hc-participant, .profile-dialog) .players-volume-range { grid-column: 1 / -1; accent-color: var(--ui-gold); }
+
+/* Identical authors and colors in hosted chats and The Commons, never private messages. */
+:is(.oc-commons, :where(#chat-log)) .chat-row {
+  --author-color: var(--ui-gold);
+  --author-size: 36px; --author-gap: 10px;
+  grid-template-columns: var(--author-size) minmax(0, 1fr) auto; column-gap: var(--author-gap); align-items: center; padding: 9px 0; border: 0; box-shadow: none;
+}
+.oc-author-face {
+  grid-row: 1 / 3; align-self: start; display: grid; place-items: center; aspect-ratio: 1; border-radius: 50%;
+  background: var(--ui-face); overflow: hidden; outline: 1px solid color-mix(in srgb, var(--author-color) 35%, transparent); outline-offset: -1px;
+}
+.oc-author-face :is(img, canvas, svg) { width: 100%; height: 100%; object-fit: cover; }
+.oc-author-face :is(svg, canvas) { image-rendering: pixelated; }
+.oc-author-face:has(svg) { background: color-mix(in srgb, var(--author-color) 16%, var(--ui-face)); }
+.oc-author-face svg { width: 78%; height: 78%; }
+.oc-byline, .oc-author-profile { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 6px; min-width: 0; }
+.oc-byline { grid-column: 2; position: relative; }
+.oc-author-profile {
+  border: 0; padding: 4px 0; margin: -4px 0; background: none; font: inherit; text-align: left; cursor: pointer; border-radius: 3px;
+}
+.oc-author-profile .oc-author-face { position: absolute; top: 0; right: calc(100% + var(--author-gap)); width: var(--author-size); }
+.oc-author-profile:disabled { cursor: default; opacity: 1; }
+.oc-author-profile:enabled:is(:hover, :focus-visible) .oc-author-face { outline: 2px solid var(--author-color); }
+.oc-author-profile:enabled:is(:hover, :focus-visible) .chat-name { text-decoration: underline; text-underline-offset: 3px; }
+.oc-author-profile:focus-visible { outline: 2px solid var(--author-color); outline-offset: 2px; }
+.oc-author-role { padding: 2px 5px; border-radius: 4px; background: #dfbe7717; color: var(--ui-gold); font: 700 10px var(--ui-font); }
+:is(.oc-commons, :where(#chat-log)) .chat-row[data-color="2"] { --author-color: #b9a5ea; }
+:is(.oc-commons, :where(#chat-log)) .chat-row[data-color="3"] { --author-color: #85d6b6; }
+:is(.oc-commons, :where(#chat-log)) .chat-row[data-color="4"] { --author-color: #e8a490; }
+:is(.oc-commons, :where(#chat-log)) .chat-row[data-color="0"] { --author-color: #a6c9f2; }
+:is(.oc-commons, :where(#chat-log)) .chat-row .chat-name { color: var(--author-color); font: 700 13px/1.3 var(--ui-font); }
+:is(.oc-commons, :where(#chat-log)) .chat-text { grid-column: 2 / -1; margin-top: 4px; }
+:is(.oc-commons, :where(#chat-log)) .chat-time { align-self: start; }
+
+/* Island profile, directly below the preview. */
+.profile-dialog .bedroom-panel { flex: none; gap: 10px; }
+.bedroom-panel .profile-section-head { display: flex; justify-content: space-between; align-items: center; }
+.bedroom-panel strong { color: var(--pf-gold-bright); font-size: 13px; }
+.bedroom-switches:not([hidden]) { display: grid; gap: 6px; width: 100%; }
+.bedroom-switches button[hidden], .bedroom-panel button[hidden] { display: none; }
+.hq-claim .bedroom-switches:not([hidden]) { grid-template-columns: 1fr 1fr; }
+.hq-claim .bedroom-switches button:last-child { grid-column: 1 / -1; }
+.bedroom-guests summary { padding: 9px 0; cursor: pointer; font-size: 14px; font-weight: 600; }
+.bedroom-guests summary::marker { color: var(--pf-gold-bright); }
+.bedroom-guests .profile-input { margin: 3px 0 6px; font-size: 14px; }
+.bedroom-list { display: grid; gap: 4px; min-width: 0; max-height: 24dvh; overflow: auto; }
+.bedroom-row { display: flex; align-items: center; gap: 8px; padding: 6px 0; font-size: 14px; }
+.bedroom-row + .bedroom-row { border-top: 1px solid var(--pf-edge); }
+.bedroom-row span { flex: 1; overflow-wrap: anywhere; }
+.bedroom-row small { display: block; color: var(--pf-muted); }
+.bedroom-panel .profile-voice-mute[aria-pressed="true"] { color: var(--pf-gold-bright); border-color: var(--pf-face-edge); }
+.notification-row.bedroom-request { display: flex; gap: 8px; padding: 10px; flex-wrap: wrap; }
+.bedroom-request span { flex-basis: 100%; overflow-wrap: anywhere; }
+.bedroom-request button { min-height: 40px; border: 1px solid var(--ui-muted); border-radius: 8px; background: #ffffff12; color: inherit; }

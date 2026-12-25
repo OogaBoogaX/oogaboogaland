@@ -3,7 +3,7 @@
    has nowhere to send outside a chat; the island's sends over the visitor's Ooga, so it stays), then the chat's bar, invite card, badges,
    pop-ups and the Start a chat dialog. The island joins it after style.css; Ooga Chat stages it with its `hosts` chunk
    (scripts/ooga-chat.mjs). Under 400px the pop-ups are sheets at the foot of the screen with 44px controls. */
-.panel[data-space="list"] > :is(.cloud-status, .cloud-roster, .oc-volume, .hc-invite, .hc-room-strip),
+.panel[data-space="list"] > :is(.cloud-status, .cloud-roster, .oc-volume, .hc-invite),
 .oc-panel[data-space="list"] > .panel-foot > .reactions,
 .panel[data-space="list"] > .panel-title > .panel-chip,
 .hc-chats[hidden], .hc-room-bar[hidden], .hc-invite[hidden], .hc-pop[hidden] { display: none; }
@@ -61,13 +61,7 @@
   box-sizing: border-box; min-height: 52px; margin: calc(-1 * var(--hc-pad-top)) calc(-1 * var(--hc-pad-x)) calc(-1 * var(--hc-gap));
   padding: 0 8px 0 4px; gap: 6px; border-bottom: 1px solid rgba(243, 239, 228, 0.08); border-radius: 0; background: #0c0b0a;
 }
-.panel[data-space="on"] > .panel-title > :is(.hc-requests, .hc-share) { width: 32px; height: 32px; }
-/* The island view's fold button the same square there, its edge amber while the view is open. */
-.panel[data-space="on"] > .panel-title > .iv-fold {
-  width: 32px; height: 32px; border-radius: 6px; background: rgba(36, 32, 28, 0.72); box-shadow: inset 0 0 0 1px rgba(243, 239, 228, 0.12); color: rgba(243, 239, 228, 0.9);
-}
-.panel[data-space="on"] > .panel-title > .iv-fold[aria-pressed="true"] { box-shadow: inset 0 0 0 1px var(--accent); color: #ffd59a; }
-.panel[data-space="on"] > .panel-title > .iv-fold svg { width: 17px; height: 17px; }
+.panel[data-space="on"] > .panel-title > :is(.hc-requests, .hc-share, .hc-room-settings) { width: 32px; height: 32px; }
 /* A host's Requests pop-up drops from the bar over the top of the view across the panel's width, never pushing the view
    or the roster, and scrolls itself past what the panel has room for under the bar (a phone's short island sheet
    included). Ooga Chat's full screen fixes it under its fixed bar instead (ooga-chat.css). */
@@ -89,14 +83,14 @@
 /* In a chat on a narrow screen the land's tag (the Chats list and the preview say it) gives its room to the title. */
 @media (max-width: 479px) { .panel[data-space="on"] > .panel-title > .panel-chip:not(.hc-requests) { display: none; } }
 /* Share, a square button of its own size in the title's row, its icon drawn in the text's colour. */
-.hc-share, .hc-requests {
+.hc-room-settings, .hc-share, .hc-requests {
   position: relative; flex: none; display: grid; place-items: center; width: 28px; height: 28px; padding: 0; border: 0; border-radius: 6px; cursor: pointer;
   background: rgba(36, 32, 28, 0.72); box-shadow: inset 0 0 0 1px rgba(243, 239, 228, 0.12); color: rgba(243, 239, 228, 0.9); font: inherit;
 }
-:is(.hc-share, .hc-requests)[hidden] { display: none; }
-:is(.hc-share, .hc-requests) svg { width: 17px; height: 17px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
-:is(.hc-share, .hc-requests):is(:hover, :focus-visible) { background: rgba(36, 32, 28, 0.92); color: var(--paper); }
-:is(.hc-share, .hc-requests):focus-visible { outline: 2px solid var(--accent-text); outline-offset: 2px; }
+:is(.hc-room-settings, .hc-share, .hc-requests)[hidden] { display: none; }
+:is(.hc-room-settings, .hc-share, .hc-requests) svg { width: 17px; height: 17px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+:is(.hc-room-settings, .hc-share, .hc-requests):is(:hover, :focus-visible) { background: rgba(36, 32, 28, 0.92); color: var(--paper); }
+:is(.hc-room-settings, .hc-share, .hc-requests):focus-visible { outline: 2px solid var(--accent-text); outline-offset: 2px; }
 /* The Requests bell: amber while its pop-up is open; its words for assistive technology alone; the badge, how many wait. */
 .hc-requests[aria-expanded="true"] { box-shadow: inset 0 0 0 1px var(--accent); color: #ffd59a; }
 .hc-requests-word { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
@@ -133,12 +127,11 @@
    panel's gap taken back), or over the island view while there is one (chat-hosts.js moves it there), a dark plate
    between the view's corner buttons; each line fades in and out over the six seconds it stands (SHOWN_MS). */
 .hc-notice-host { position: relative; z-index: 3; flex: none; height: 0; margin-top: -6px; }
-:is(.hc-notice-host, .iv-stage) > .hc-chat-notice {
+.hc-notice-host > .hc-chat-notice {
   position: absolute; z-index: 3; top: 8px; left: 50%; box-sizing: border-box; width: max-content; max-width: calc(100% - 24px);
   transform: translateX(-50%); padding: 6px 10px; border-radius: 6px; background: rgba(20, 14, 8, 0.86); color: var(--paper);
   font-size: 12px; line-height: 1.35; text-align: center; overflow-wrap: anywhere; pointer-events: none;
 }
-.iv-stage > .hc-chat-notice { max-width: calc(100% - 176px); }
 .hc-chat-notice.hc-flash { animation: hc-flash 6s ease forwards; }
 @keyframes hc-flash { 0% { opacity: 0; } 5% { opacity: 1; } 88% { opacity: 1; } 100% { opacity: 0; } }
 @media (prefers-reduced-motion: reduce) { .hc-chat-notice.hc-flash { animation: none; } }
@@ -182,12 +175,12 @@
 .hc-start-title {
   padding: 8px; border: 2px solid var(--stone-dk); border-radius: 6px; background: rgba(0, 0, 0, 0.3); color: var(--paper); font: inherit; font-size: 16px;
 }
-.hc-start-zones { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+.hc-start-zones { display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px; }
 .hc-zone-card {
   display: grid; justify-items: center; gap: 6px; padding: 12px 8px; border: 2px solid var(--stone-dk); border-radius: 8px;
   background: rgba(0, 0, 0, 0.25); color: var(--paper); font: inherit; font-size: 12px; font-weight: 700; cursor: pointer;
 }
-.hc-zone-card[aria-checked="true"] { border-color: var(--accent); background: rgba(216, 137, 43, 0.14); }
+.hc-zone-card[aria-checked="true"] { border-color: var(--lagoon, #5cbab6); background: rgba(92, 186, 182, 0.14); }
 .hc-zone-card:focus-visible { outline: 2px solid var(--accent-text); outline-offset: 2px; }
 .hc-zone-art svg { display: block; width: auto; height: 44px; shape-rendering: crispEdges; }
 .hc-start-why { margin: 0; color: #ffb4a6; font-size: 11px; }
@@ -232,120 +225,7 @@
   .hc-preview .foot-button { min-height: 44px; }
   .hc-open-switch input { width: 22px; height: 22px; }
 }
-/* The island view (island-view.js) over a Main Island chat's roster: the flat map or the 3D view under the same faces,
-   Reset view and the full screen button (its usual icon) in its upper corners and Go there in its lower left.
-   In a short panel (the island's sheet) the view gives way first, down to a stage 96px tall, so one row of
-   the roster, the emoji bar and the footer stay in sight; the picture keeps its shape, letterboxed in the stage. */
-.hc-room-strip { flex: 0 1 auto; min-height: 96px; display: flex; flex-direction: column; }
-.hc-room-strip[hidden], .iv[hidden] { display: none; }
-.iv { display: flex; flex-direction: column; flex: 1 1 auto; min-height: 0; gap: 4px; }
-/* The fold button in the chat's title, a framed island on a filled chip with no border (so the title's row stays
-   short), amber while the view is open: folded, the strip is gone and the
-   roster takes its place. The view meets the roster with no gap (the panel's own 10px is taken back) and no line between:
-   who walks there is said to screen readers alone. */
-.iv-fold {
-  flex: none; display: grid; place-items: center; width: 30px; height: 22px; padding: 0; border: 0;
-  border-radius: 6px; background: rgba(243, 239, 228, 0.14); color: rgba(243, 239, 228, 0.75); cursor: pointer;
-}
-.iv-fold[hidden] { display: none; }
-.iv-fold[aria-pressed="true"] { color: #ffd59a; background: rgba(216, 137, 43, 0.38); }
-.iv-fold svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linejoin: round; }
-.iv-fold:hover { background: rgba(243, 239, 228, 0.24); }
-.iv-fold[aria-pressed="true"]:hover { background: rgba(216, 137, 43, 0.52); }
-.iv-fold:focus-visible { outline: 2px solid var(--accent-text); outline-offset: 2px; }
-.iv-stage[hidden] { display: none; }
-.hc-room-strip:has(> .iv[data-folded="true"]) { display: none; }
-.hc-room-strip { margin-bottom: -6px; }
-.hc-room-strip .iv-stage { border-bottom-left-radius: 0; border-bottom-right-radius: 0; }
-.hc-room-strip:not([hidden]):not(:has(> .iv[data-folded="true"])) + .cloud-roster { border-top-left-radius: 0; border-top-right-radius: 0; }
-.iv-note { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
-@media (pointer: coarse) { .iv-fold { width: 38px; height: 26px; } }
-.panel[data-space="on"] > .cloud-roster { min-height: 104px; }
-.iv-stage {
-  position: relative; flex: 0 1 auto; width: 100%; aspect-ratio: 4 / 3; min-height: 96px; max-height: 200px; overflow: hidden;
-  border: 2px solid var(--stone-dk); border-radius: 9px 7px 10px 8px; background: #1f6aa5; box-shadow: var(--tablet-shadow);
-}
-.iv-map, .iv-gl { position: absolute; inset: 0; display: block; width: 100%; height: 100%; }
-.iv-stage[data-live="on"] .iv-map { background: transparent; }
-/* Until the view has something to show (island-view.js `waiting`): dark, with a ring turning in its middle. */
-.iv-stage[data-wait] { background: #07080b; }
-.iv-stage[data-wait]::after {
-  content: ""; position: absolute; top: 50%; left: 50%; width: 28px; height: 28px; margin: -16px 0 0 -16px;
-  border: 3px solid rgba(243, 239, 228, 0.18); border-top-color: #b18aff; border-radius: 50%; animation: iv-wait 0.9s linear infinite;
-}
-@keyframes iv-wait { to { transform: rotate(1turn); } }
-@media (prefers-reduced-motion: reduce) { .iv-stage[data-wait]::after { animation-duration: 2.4s; } }
-/* The 3D view takes the drag, the pinch and the wheel itself. */
-.iv-stage[data-live="on"] { touch-action: none; cursor: grab; }
-.iv-stage[data-live="on"]:active { cursor: grabbing; }
-.iv-reset, .iv-full-button {
-  position: absolute; top: 6px; min-height: 28px; padding: 0 8px; border: 2px solid var(--wood-edge); border-radius: 6px;
-  background: var(--stone); color: var(--paper); font: inherit; font-size: 11px; font-weight: 700; cursor: pointer;
-}
-.iv-reset { left: 6px; }
-/* Full screen's button keeps tight round its icon, the same 24px square at every width, in the strip and in full screen. */
-.iv-full-button { right: 6px; display: grid; place-items: center; width: 24px; height: 24px; min-height: 0; padding: 0; border-width: 0; border-radius: 5px; }
-.iv-full-button svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: square; }
-.iv-reset[hidden], .iv-full-button[hidden] { display: none; }
-/* Over the view they stay faint, a dark glass the view shows through, and firm up under the pointer or focus. */
-.iv-reset, .iv-full-button { border-color: transparent; background: rgba(12, 10, 8, 0.32); color: rgba(243, 239, 228, 0.82); backdrop-filter: blur(2px); }
-.iv-reset:hover, .iv-full-button:hover, .iv-reset:focus-visible, .iv-full-button:focus-visible { background: rgba(12, 10, 8, 0.62); color: var(--paper); }
-.iv-reset:focus-visible, .iv-full-button:focus-visible { outline: 2px solid var(--accent-text); outline-offset: 2px; }
-/* The chat's land on its island view, in the view's glass, just left of the full-screen button (or in that corner where
-   the page offers no full screen); the title's own tag stands aside while it shows. */
-.iv-land-tag {
-  position: absolute; z-index: 2; top: 6px; right: 6px; display: grid; place-items: center; box-sizing: border-box; height: 24px; padding: 0 8px;
-  border-radius: 5px; background: rgba(12, 10, 8, 0.45); color: rgba(243, 239, 228, 0.9); font-size: 10px; font-weight: 700; letter-spacing: 0.12em;
-  line-height: 1; text-transform: uppercase; backdrop-filter: blur(2px);
-}
-.iv-land-tag[hidden] { display: none; }
-.iv-full-button:not([hidden]) ~ .iv-land-tag { right: 36px; }
-.panel.hc-land-in-view[data-space="on"] > .panel-title > .panel-chip:not(.hc-requests) { display: none; }
-/* Join on island over the island, in its lower left corner, in the same dark glass as the view's own buttons rather
-   than a wood slab over the scene. */
-.iv-stage > .hc-go { position: absolute; left: 6px; bottom: 6px; min-height: 28px; padding: 0 10px; font-size: 11px; }
-.iv-stage > .hc-go, .iv-stage > .hc-go:disabled {
-  border-color: rgba(243, 239, 228, 0.16); background: rgba(12, 10, 8, 0.45); color: rgba(243, 239, 228, 0.92);
-  box-shadow: none; text-shadow: 0 1px 1px rgba(0, 0, 0, 0.6); backdrop-filter: blur(2px);
-}
-.iv-stage > .hc-go:is(:hover, :focus-visible):not(:disabled) { background: rgba(12, 10, 8, 0.68); color: var(--paper); }
-.iv-stage > .hc-go:disabled { color: rgba(243, 239, 228, 0.55); }
-.iv-stage > .hc-go[hidden] { display: none; }
-@media (max-width: 399px) { .iv-reset, .iv-stage > .hc-go { min-height: 44px; } .iv-stage { max-height: 180px; } }
-/* Full screen (island-view.js `fullscreen`): the view in a layer over the page, its panel's empty strip folded away, and
-   the page's own panel placed beside it by the page (Ooga Chat's ooga-chat.css). A screen taller than it is wide puts
-   the view over the panel. */
-.iv-full-host { position: fixed; z-index: 40; top: 0; bottom: 0; left: 0; right: var(--iv-side, min(420px, 42vw)); display: flex; background: var(--bg, #14100c); }
-.iv-full-host > .iv { flex: 1 1 auto; padding: 0; }
-/* The split's handle, an unmarked strip centred on the line between the view and the chat's panel, over both
-   (island-view.js): dragged, or moved with the arrows, to give the view more or less of the screen. Nothing shows until
-   a pointer is over it (its cursor changes and a thin purple line lies over the seam), it has the keyboard's focus or it is being dragged. */
-.iv-split { position: fixed; z-index: 42; top: 0; bottom: 0; right: calc(var(--iv-side, min(420px, 42vw)) - 7px); width: 14px; cursor: col-resize; touch-action: none; }
-.iv-split::after { content: ""; position: absolute; top: 0; bottom: 0; left: 6px; width: 2px; background: transparent; transition: background-color 120ms; }
-.iv-split:hover::after, .iv-split:focus-visible::after, .iv-split[data-drag]::after { background: #b18aff; }
-.iv-split:focus-visible { outline: none; }
-@media (max-aspect-ratio: 1 / 1) {
-  .iv-split { top: calc(var(--iv-split, 55dvh) - 11px); right: 0; bottom: auto; left: 0; width: auto; height: 22px; cursor: row-resize; }
-  .iv-split::after { top: 10px; right: 0; bottom: auto; left: 0; width: auto; height: 2px; }
-}
-/* Its grabber, a pill on the seam's middle (island-view.js `hint`): shown a few seconds as full screen opens, then fading,
-   and back while touched, dragged, hovered or focused. */
-.iv-split::before {
-  content: ""; position: absolute; top: 50%; left: 50%; width: 5px; height: 40px; margin: -20px 0 0 -2.5px; border-radius: 3px;
-  background: rgba(243, 239, 228, 0.6); box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.35); opacity: 0; transition: opacity 400ms ease;
-}
-.iv-split:is([data-hint], [data-drag], :hover, :focus-visible)::before { opacity: 1; transition-duration: 150ms; }
-@media (max-aspect-ratio: 1 / 1) { .iv-split::before { width: 40px; height: 5px; margin: -2.5px 0 0 -20px; } }
-@media (prefers-reduced-motion: reduce) { .iv-split::after, .iv-split::before { transition: none; } }
-/* The view fills its side to the edges, square and with no border, meeting the panel beside or under it with no gap. */
-.iv-full-host .iv-stage { flex: 1 1 auto; aspect-ratio: auto; max-height: none; min-height: 0; border-width: 0; border-radius: 0; box-shadow: none; }
-html.iv-full .hc-room-strip { display: none; }
-/* On a screen taller than it is wide (a phone held upright) the view runs edge to edge across the top. */
-@media (max-aspect-ratio: 1 / 1) { .iv-full-host { right: 0; bottom: auto; height: var(--iv-split, 55dvh); } }
-/* In a chat the island view and the roster of faces run out to the panel's sides (its 8px padding taken back), square,
-   meeting with no gap, at every width, in both apps' panels. */
-.panel[data-space="on"] > :is(.hc-room-strip, .cloud-roster) { margin-right: -8px; margin-left: -8px; border-right-width: 0; border-left-width: 0; border-radius: 0; }
-.panel[data-space="on"] > .hc-room-strip .iv-stage { border-right-width: 0; border-left-width: 0; border-radius: 0; }
+.panel[data-space="on"] > .cloud-roster { margin-right: -8px; margin-left: -8px; border-right-width: 0; border-left-width: 0; border-radius: 0; }
 /* In a chat on a narrow screen the footer is one row: the buttons, each as wide as its words (Unmute, Join voice,
    Request to speak, End chat), then the links (Leave chat); any note a button carries goes under them. */
 @media (max-width: 479px) {
@@ -370,18 +250,16 @@ html.iv-full .hc-room-strip { display: none; }
 .hc-chat-row-count { white-space: nowrap; }
 @media (max-width: 399px) {
   /* The preview's ways in, stacked full width with the amber one first. */
-  .hc-preview .hc-start-go { flex-direction: column-reverse; }
-  .hc-preview .hc-start-go .foot-button { width: 100%; }
+  :is(.hc-preview, .hc-start) .hc-start-go { flex-direction: column-reverse; }
+  :is(.hc-preview, .hc-start) .hc-start-go .foot-button { width: 100%; }
 }
-/* Sign out stays in a chat on its own line under the buttons (cloud-foot-who), well away from Leave chat; Leave chat and
-   Back to chats are real tap targets on a touch screen. */
+/* Leave chat and Back to chats are real tap targets on a touch screen. */
 @media (pointer: coarse) {
-  .panel[data-space] :is(.hc-room-back, .hc-leave) { min-height: 40px; padding: 0 8px; }
+  .panel[data-space] :is(.hc-room-back, .hc-leave) { min-height: 44px; padding: 0 8px; }
 }
 /* On a narrow screen a chat keeps one whole row of its roster, names and roles included, under a smaller island view. */
 @media (max-width: 479px) {
   .panel[data-space="on"] > .cloud-roster { min-height: 116px; }
-  .panel[data-space="on"] .iv-stage { max-height: 132px; }
 }
 /* The pop-ups' buttons by what they do, as every pop-up's are: the one amber action, red for what removes someone or
    ends the chat, stone for the rest (Cancel, Not now, Decline, a tile menu's other choices). The tile menu's Cancel
@@ -391,3 +269,465 @@ html.iv-full .hc-room-strip { display: none; }
 .hc-danger { background: linear-gradient(#ef6a55, var(--danger)); color: #fff; }
 .hc-danger:is(:hover, :focus-visible) { background: linear-gradient(#f5806d, #ef5a44); }
 .hc-pop-cancel { margin-top: 4px; }
+
+/* Keep the host and participant menus legible over the room, including confirmations in Messages. */
+:is(.oc, [data-panel="cloud"]) .hc-pop:not(.hc-docked) {
+  box-sizing: border-box; max-height: calc(100dvh - 16px - var(--safe-top) - var(--safe-bottom)); overflow: auto;
+  border: 1px solid var(--ui-edge); border-radius: var(--ui-r); background: #111513; box-shadow: 0 14px 40px #000a;
+}
+:is(.oc, [data-panel="cloud"]) .hc-pop:not(.hc-docked) .hc-pop-slab { border: 0; border-radius: 0; box-shadow: none; background: none; padding: 4px; }
+:is(.oc, [data-panel="cloud"]) :is(.hc-pop, .hc-invite, .cloud-status, .hc-alone) { font: 500 13px/1.4 var(--ui-font); }
+:is(.oc, [data-panel="cloud"]) :is(.hc-pop-head, .hc-invite strong) { font: 700 15px/1.3 var(--ui-font); }
+:is(.oc, [data-panel="cloud"]) .hc-invite strong { color: var(--ui-gold); }
+:is(.oc, [data-panel="cloud"]) .hc-open-switch { min-height: 40px; font-size: 13px; }
+:is(.oc, [data-panel="cloud"]) .hc-open-switch input { flex: none; width: 20px; height: 20px; accent-color: var(--ui-on); }
+:is(.oc, [data-panel="cloud"]) .hc-pop-close, :is(.oc, [data-panel="cloud"]) .hc-pop .hc-queue-row .foot-button.hc-round { width: 40px; height: 40px; }
+:is(.oc, [data-panel="cloud"]) .hc-pop .hc-queue-row .foot-button.hc-allow { min-height: 40px; font: 700 13px var(--ui-font); text-transform: none; letter-spacing: normal; }
+:is(.oc, [data-panel="cloud"]) :is(.hc-invite, .hc-alone) .foot-button, :is(.oc, [data-panel="cloud"]) .hc-pop-slab > .foot-button {
+  min-height: 44px; border-radius: var(--ui-r-btn); font: 700 13px var(--ui-font); text-transform: none; letter-spacing: normal;
+}
+/* Participant controls sit beside the tile on desktop and within thumb reach on phones. */
+.oc .oc-chat[data-space="on"] .cloud-name { cursor: pointer; }
+.oc .oc-chat[data-space="on"] .cloud-name:hover { color: var(--ui-gold-bright); }
+:is(.oc, [data-panel="cloud"]) .hc-pop:is(.hc-participant, .hc-handover, .hc-settings) {
+  width: 296px; padding: 6px; border-color: #ffffff29; border-radius: 18px; background: #181c1a;
+  overscroll-behavior: contain;
+}
+:is(.oc, [data-panel="cloud"]) .hc-pop.hc-handover .hc-pop-slab { grid-template-columns: 1fr 1fr; gap: 10px; padding: 10px; }
+:is(.oc, [data-panel="cloud"]) .hc-handover .hc-pop-head { grid-column: 1 / -1; font-size: 17px; }
+:is(.oc, [data-panel="cloud"]) .hc-handover .hc-pop-note { grid-column: 1 / -1; margin-bottom: 6px; font: 500 14px/1.45 var(--ui-font); }
+:is(.oc, [data-panel="cloud"]) .hc-participant .hc-pop-slab { grid-template-columns: minmax(0, 1fr); gap: 8px; }
+:is(.oc, [data-panel="cloud"]) .hc-participant .hc-pop-top { padding: 5px 0 5px 9px; }
+:is(.oc, [data-panel="cloud"]) .hc-participant .hc-pop-head {
+  display: grid; align-items: center; grid-template-columns: auto minmax(0, 1fr); gap: 2px 14px;
+}
+:is(.oc, [data-panel="cloud"]) .hc-participant .hc-pop-head strong { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+:is(.oc, [data-panel="cloud"]) .hc-participant .cloud-portrait { --face: 40px; grid-row: span 2; image-rendering: pixelated; }
+:is(.oc, [data-panel="cloud"]) .hc-participant [data-source="chat"] .cloud-portrait { box-shadow: 0 0 0 2px #b18aff; }
+:is(.oc, [data-panel="cloud"]) .hc-participant [data-source="world"] .cloud-portrait { box-shadow: 0 0 0 2px #22c55e; }
+.oc-participant-role { color: #bbbfb9; font: 500 13px var(--ui-font); }
+:is(.oc, [data-panel="cloud"]) .hc-participant .hc-pop-close { border-radius: 50%; font-size: 22px; color: #cfcec8; }
+:is(.oc, [data-panel="cloud"]) .hc-participant-actions > .foot-button {
+  display: flex; align-items: center; justify-content: flex-start; width: 100%; min-height: 44px; gap: 13px;
+  padding: 6px 12px; border: 0; border-radius: 9px; background: transparent; box-shadow: none; color: var(--paper);
+  text-align: left; text-transform: none; letter-spacing: normal; font: 600 14px/1.3 var(--ui-font); text-shadow: none;
+}
+:is(.oc, [data-panel="cloud"]) .hc-participant-actions > .foot-button:is(:hover, :focus-visible) { background: #ffffff0e; }
+:is(.oc, [data-panel="cloud"]) .hc-participant-actions > .foot-button.hc-danger {
+  margin-top: 6px; background: #ff756412; color: #ff9d90;
+}
+:is(.oc, [data-panel="cloud"]) .hc-participant-actions > .foot-button.hc-danger:is(:hover, :focus-visible) { background: #ff756428; }
+:is(.oc, [data-panel="cloud"]) .hc-danger .oc-action-icon { color: inherit; }
+:is(.oc, [data-panel="cloud"]) .hc-participant-actions .hc-pop-why { padding: 0 12px 6px; }
+@media (max-width: 680px) {
+  :is(.oc, [data-panel="cloud"]) .hc-pop:is(.hc-participant, .hc-handover, .hc-settings) {
+    inset: auto 8px calc(8px + var(--safe-bottom)); width: auto; max-width: none;
+    box-shadow: 0 0 0 100vmax #0007, 0 12px 40px #000a;
+  }
+  :is(.oc, [data-panel="cloud"]) .hc-pop:is(.hc-participant, .hc-handover, .hc-settings)::before { content: ""; position: fixed; inset: 0; z-index: -1; }
+  :is(.oc, [data-panel="cloud"]) .hc-participant-actions > .foot-button { min-height: 48px; font-size: 15px; }
+  :is(:is(.oc, [data-panel="cloud"]) .hc-participant, .profile-dialog) .players-volume-range { height: 40px; }
+}
+
+/* The floating menu can extend beyond a short island drawer. Lift both stacking contexts
+   above the game's touch controls and the drawer's resize handles while it is open.
+   sheet.js normally sets the window order inline. */
+.sheet[data-open="true"]:has(#cloud-panel:not([hidden]) .hc-pop:not([hidden], .hc-docked)) { z-index: 980 !important; }
+.sheet-body:has(#cloud-panel:not([hidden]) .hc-pop:not([hidden], .hc-docked)) { z-index: 4; }
+
+/* Share dialog typography even when the preview or audio prompt opens outside its panel. */
+:root body :is(.hc-preview, .hc-start, .hc-transfer) {
+  font: 14px var(--ui-font); border: 1px solid var(--ui-face-edge); border-radius: var(--ui-r); background: var(--wood);
+  max-height: calc(100dvh - 32px - var(--safe-top) - var(--safe-bottom)); overflow: auto;
+}
+:root body :is(.hc-preview, .hc-start, .hc-transfer) h2 {
+  font: 700 18px/1.25 var(--ui-font); letter-spacing: normal; text-shadow: none; filter: none;
+}
+:root body :is(.hc-preview-count, .hc-start-label, .hc-start-why, .hc-zone-card) { font-size: 13px; }
+:root body .hc-start-title { font: 16px var(--ui-font); min-width: 0; min-height: 44px; box-sizing: border-box; }
+:root body .hc-transfer { max-height: calc(100dvh - 92px - var(--safe-top) - var(--safe-bottom)); }
+.hc-transfer .voice-handoff-body { font-size: 14px; padding: 0; border: 0; background: none; box-shadow: none; }
+.hc-transfer .foot-button:not(.foot-primary) { background: var(--stone); }
+
+/* Both room directories use the same Start chat action and host cards. */
+:where(.oc, #cloud-panel) .hc-chats-head .foot-primary::before { content: ""; display: inline-block; width: 12px; height: 12px; margin-right: 8px; vertical-align: -1px;
+  background: linear-gradient(currentColor, currentColor) center / 2px 100% no-repeat, linear-gradient(currentColor, currentColor) center / 100% 2px no-repeat; }
+:where(.oc, #cloud-panel) .hc-chats-head .foot-primary, :is(.hc-start, .hc-preview, .hc-transfer) .foot-button, :is(.oc, [data-panel="cloud"]) .cloud-foot .foot-button, :is(.oc, [data-panel="cloud"]) .cloud-foot .hc-leave {
+  border-radius: var(--ui-r-btn); min-height: 44px; padding: 0 14px;
+  font: 700 13px var(--ui-font); letter-spacing: normal; text-transform: none;
+}
+:is(.oc .oc-chat, #cloud-panel) :is(.foot-button, .hc-chat-row, .hc-leave):focus-visible { outline: 2px solid var(--ui-highlight, var(--ui-gold-bright)); outline-offset: 2px; }
+:where(.oc, #cloud-panel) .hc-chats-status { margin: 0; font-size: 14px; color: var(--ui-muted); }
+:where(.oc, #cloud-panel) .hc-chats-list:empty { display: none; }
+:where(.oc, #cloud-panel) .hc-chats-list { gap: 10px; grid-template-columns: minmax(0, 1fr); }
+:where(.oc, #cloud-panel) .hc-chat-row {
+  padding: 16px; column-gap: 16px; row-gap: 4px; grid-template-columns: 52px minmax(0, 1fr) auto;
+  border-radius: var(--ui-r); background: var(--ui-face);
+}
+:where(.oc, #cloud-panel) .hc-chat-here { background: #b18aff17; }
+:where(.oc, #cloud-panel) .hc-chat-row:hover { background: var(--ui-face-hover); border-color: var(--ui-highlight, var(--ui-gold)); }
+:where(.oc, #cloud-panel) .hc-chat-row > .cloud-portrait { width: 100%; height: auto; aspect-ratio: 1; image-rendering: pixelated; }
+:where(.oc, #cloud-panel) .hc-chat-row-title { font-size: 17px; letter-spacing: -0.02em; }
+:where(.oc, #cloud-panel) .hc-chat-row :is(.hc-chat-row-count, .hc-chat-row-host) { grid-column: 2; overflow-wrap: anywhere; font-size: 13px; }
+:where(.oc, #cloud-panel) .hc-chat-row-count { white-space: normal; }
+:where(.oc, #cloud-panel) .hc-chat-row-count::before { content: ""; display: inline-block; width: 7px; height: 7px; margin-right: 7px; border-radius: 50%; background: #4fd08f; vertical-align: 1px; }
+:where(.oc, #cloud-panel) .hc-chat-row .panel-chip { color: var(--ui-gold-bright); border-color: #dfbe7740; background: #dfbe7712; font: 700 10px/16px var(--ui-font); }
+:where(.oc, #cloud-panel) .hc-chat-row::after {
+  content: ""; grid-column: 3; grid-row: 2 / 4; place-self: center end; margin-right: 5px;
+  width: 7px; height: 7px; color: var(--ui-muted); border: solid; border-width: 2px 2px 0 0; transform: rotate(45deg);
+}
+
+/* Island panels keep their own drag handles, map and private conversation. */
+:is(#cloud-panel, #chat-panel, .profile-dialog) { --ui-font: system-ui, -apple-system, "Segoe UI", sans-serif; }
+:root body :is(#cloud-panel, #chat-panel).panel { background: #101411f5; }
+#cloud-panel :is(.cloud-name, .cloud-role, .hc-chat-row, .hc-room-titles),
+#chat-panel .chat-identity, #cloud-messages, #chat-log, #bedroom-chat { font-family: var(--ui-font); }
+#cloud-panel .hc-chats { padding: 4px; gap: 10px; border: 0; box-shadow: none; background: none; }
+#cloud-panel .hc-chats-head .section-head { font: 700 16px var(--ui-font); text-transform: none; letter-spacing: normal; }
+#cloud-panel .hc-chat-row-title { font-size: 15px; }
+#cloud-panel .hc-room-titles { font-size: 15px; }
+#cloud-panel .hc-room-count { font: 12px var(--ui-font); }
+#cloud-panel .cloud-name { font-size: 12px; }
+#cloud-panel .cloud-role { font-size: 11px; }
+#cloud-panel[data-space="on"] .cloud-name { cursor: pointer; }
+#cloud-panel[data-space="on"] .cloud-name:hover { color: var(--ui-gold-bright); }
+#cloud-panel .cloud-views:not([hidden]) {
+  display: grid; grid-template-columns: 1fr 1fr; flex: none; gap: 3px; padding: 3px;
+  border: 1px solid var(--ui-edge); border-radius: 10px; background: #0004;
+}
+.cloud-views button {
+  min-height: 32px; border: 0; border-radius: 7px; cursor: pointer; background: none; color: var(--ui-muted);
+  font: 650 13px var(--ui-font);
+}
+.cloud-views button:hover { background: var(--ui-face-hover); color: var(--ui-text); }
+.cloud-views button[aria-pressed="true"] { background: var(--ui-on-face); box-shadow: var(--ui-on-ring); color: var(--ui-on-text); }
+#cloud-panel.cloud-reading > :is(#cloud-roster, .hc-alone) { display: none; }
+#cloud-panel[data-space="on"] [data-self="true"] .cloud-name { color: var(--ui-gold-bright); }
+#cloud-panel[data-space="on"] [data-self="true"] .cloud-role::after { content: "· You"; color: var(--ui-gold); }
+#cloud-panel[data-space="on"] #cloud-roster { gap: 8px 4px; padding: 10px 5px; }
+/* The island has one footer. Its host may change while a call is in progress. */
+#account, #players-pause-links { --action-size: 38px; }
+#account { position: sticky; bottom: 0; z-index: 1; background: var(--ui-surface, var(--wood-dk)); }
+:is(#roster-panel, #players-panel):has(> #account) > .slab { min-height: 40px; }
+#players-panel:has(> #account),
+#cloud-panel.cloud-reading:has(> #account) { scroll-padding-bottom: 56px; }
+/* Leave room above the voice footer for our row and the first other player, even under a second zone heading.
+   A drawer the player resized keeps its height. On short screens the controls step aside as they do for The Commons. */
+@media (pointer: coarse) and (max-height: 540px) {
+  #stage:has(#sheet[data-dock="bottom"][data-sized="false"][data-open="true"]:not([hidden]) #players-panel:not([hidden])) :is(.joysticks, .bottom-hud > .act) { display: none; }
+}
+/* On the shortest landscape screens keep both zone headings without shrinking the touch targets. */
+@media (pointer: coarse) and (max-height: 360px) {
+  #sheet[data-dock="bottom"][data-sized="false"] #players-panel { gap: 2px; padding-block: 4px; }
+  #sheet[data-dock="bottom"][data-sized="false"] #players-list { gap: 2px; padding-block: 2px; }
+}
+@media (pointer: coarse) {
+  /* A full-width disclosure below the × can take its bottom-edge taps when the browser adjusts touch targets. */
+  :root body #sheet[data-dock="bottom"] #players-settings > summary { width: fit-content; }
+  :root:has(#sheet[data-dock="bottom"][data-sized="false"] #players-panel:not([hidden])) {
+    --drawer-height: max(calc(var(--drawer-share) * 1vh), calc(288px + var(--safe-bottom)));
+  }
+  :root:has(#sheet[data-dock="bottom"][data-sized="false"] #cloud-panel.cloud-reading:not([hidden])) {
+    --drawer-height: min(50dvh, calc(100dvh - var(--stick-size) - var(--drawer-clear) - 86px - var(--safe-top)));
+  }
+}
+#account .cloud-foot {
+  display: flex; align-items: center; justify-content: safe center; flex-wrap: nowrap; gap: 6px;
+  overflow-x: auto; scrollbar-width: thin;
+}
+#account .cloud-foot-actions { display: contents; }
+#account .cloud-foot-actions:has(#account-mute[hidden]) { display: none; }
+#players-pause-links,
+#account .cloud-foot button:not(.panel-primary) {
+  box-sizing: border-box; flex: none; min-width: 0; height: var(--action-size); min-height: var(--action-size);
+  padding: 0 12px; margin: 0; order: 0; border-radius: var(--ui-r-btn); white-space: nowrap;
+  font: 700 12px var(--ui-font, system-ui); letter-spacing: normal; text-transform: none; cursor: pointer;
+}
+#players-pause-links {
+  /* The list has no solid footer behind the translucent button. */
+  --face: var(--ui-face, var(--plank));
+  background: linear-gradient(var(--face), var(--face)), var(--ui-surface, var(--wood-dk));
+  border: 1px solid var(--ui-face-edge, var(--wood-edge)); white-space: normal; box-shadow: none; text-shadow: none;
+}
+#players-pause-links:enabled:hover { --face: var(--ui-face-hover, var(--plank)); }
+#players-pause-links:disabled { cursor: default; opacity: .8; }
+#account .foot-button:not(.hc-danger, .foot-primary) {
+  background: var(--ui-face, var(--plank)); border: 1px solid var(--ui-face-edge, var(--wood-edge)); box-shadow: none; text-shadow: none;
+}
+#account .foot-button[data-mic="live"]:enabled { border-color: #22c55e; }
+#account .foot-button[data-mic="muted"]:enabled { border-color: #ef4444; }
+#account .cloud-foot :is(.oc-reaction-toggle, .foot-button:not(.hc-danger, .foot-primary)):enabled:hover { background: var(--ui-face-hover); }
+/* Size for the longer of each pair. A browser's voice error may still need more room. */
+#account .cloud-foot #account-mute { min-width: 104px; }
+#account .cloud-foot #account-voice { min-width: 110px; }
+#account .cloud-foot button.microphone-picker { width: 64px; padding-inline-start: 10px; }
+#account .cloud-foot button:disabled { cursor: default; opacity: .55; }
+#players-pause-links:focus-visible,
+#account .cloud-foot button:focus-visible { outline: 2px solid var(--ui-highlight, var(--ui-gold-bright)); outline-offset: -2px; }
+#account .hc-leave { color: #ffb4a6; background: #ef6a5514; }
+#account .hc-leave:enabled:hover { background: #ef6a552b; }
+#account .cloud-foot button.oc-reaction-toggle {
+  display: grid; place-items: center; width: var(--action-size); padding: 0;
+  border: 1px solid var(--ui-face-edge); background: var(--ui-face); color: var(--paper);
+}
+#account .oc-reaction-toggle svg, #cloud-panel .commons-emoji svg {
+  width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round;
+}
+#account .cloud-foot .oc-reaction-toggle[aria-expanded="true"], #cloud-messages .commons-emoji[aria-expanded="true"] {
+  color: var(--ui-on-text); border-color: var(--ui-on); background: var(--ui-on-face);
+}
+#account .reactions:not([hidden]) { display: contents; }
+#account[data-chat="true"] #cloud-reactions,
+#account:not([data-chat="true"]) #cloud-chat-reactions,
+#account:not(:has(.oc-reaction-toggle[aria-expanded="true"])) .reaction-bar,
+#account:not(:has(#account-mute:not([hidden]), .cloud-foot > button:not([hidden]))) { display: none; }
+#account .reaction-bar {
+  position: absolute; bottom: calc(100% + 5px); left: 0; z-index: 3; box-sizing: border-box; width: 100%; padding: 8px;
+  border: 1px solid #dfbe774d; --slab-dark: #161816; border-radius: var(--ui-r); background: #161816fa; box-shadow: 0 8px 28px #0009;
+}
+/* Requests, joining and leaving use the same slot, even with a host's two chat actions. */
+#account[data-chat="true"] .cloud-foot :is(#account-voice, .hc-ask) { width: 148px; min-width: 0; }
+@container panel-foot (max-width: 339px) {
+  #account .cloud-foot { gap: 4px; }
+  #account .cloud-foot button:not(.panel-primary, .oc-reaction-toggle, .microphone-picker) { padding-inline: 8px; }
+  #account .cloud-foot #account-mute { min-width: 90px; }
+  #account .cloud-foot #account-voice { min-width: 96px; }
+  #account .cloud-foot button.microphone-picker { width: 58px; padding-inline-start: 7px; }
+}
+@container panel-foot (max-width: 570px) {
+  #account[data-chat="true"] .cloud-foot { gap: 5px; }
+  #account[data-chat="true"] .cloud-foot #account-mute { width: var(--action-size); min-width: 0; padding: 0; }
+  #account[data-chat="true"] .mic-label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  #account[data-chat="true"] .mic-icon { width: 21px; height: 21px; }
+  #account[data-chat="true"] .cloud-foot .microphone-picker { width: 58px; padding-inline-start: 7px; }
+  #account[data-chat="true"] .cloud-foot button:is(.cloud-voice, .hc-end, .hc-leave) {
+    flex: 1 1 0; max-width: 94px; min-width: var(--action-size); padding-inline: 6px;
+    white-space: normal; text-wrap: balance; line-height: 1.1;
+  }
+  #account[data-chat="true"] .cloud-foot button.cloud-voice { flex-grow: 1.55; max-width: 148px; }
+  #account[data-chat="true"]:has(.hc-end:not([hidden])) .cloud-foot button.cloud-voice { flex-grow: 1.25; }
+}
+@container panel-foot (max-width: 339px) {
+  #account[data-chat="true"] .cloud-foot { gap: 4px; }
+  #account[data-chat="true"] .cloud-foot .microphone-picker { width: 56px; padding-inline-start: 5px; }
+  #account[data-chat="true"]:has(.hc-end:not([hidden])) .cloud-foot button { font-size: 11px; }
+}
+/* In a short drawer let the panel scroll, keeping the composer clear of the voice controls. */
+#cloud-messages:not([hidden]) { flex: 1 1 auto; min-height: min-content; display: flex; flex-direction: column; gap: 6px; }
+.cloud-scope { flex: none; margin: 0; padding: 0 4px; color: var(--ui-muted); font: 12px var(--ui-font); }
+#cloud-messages .oc-latest { flex: none; min-height: 32px; border: 0; border-radius: 8px; color: var(--ui-gold); background: #dfbe771a; font: 600 13px var(--ui-font); cursor: pointer; }
+#chat-panel:not([data-view]) #chat-name-toggle:not([hidden]) {
+  display: grid; place-items: center; min-width: 32px; min-height: 32px; border-radius: 7px;
+  color: var(--paper); border: 1px solid var(--ui-face-edge); background: var(--ui-face); cursor: pointer;
+}
+#chat-panel:not([data-naming]) > .chat-identity:not(:focus-within) { height: 0; margin-bottom: -6px; overflow: hidden; }
+#chat-panel #chat-log, #cloud-messages .chat-log {
+  min-height: 0; flex: 1 1 0; padding: 0 6px; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin;
+  border: 0; background: none; box-shadow: none; border-radius: 0;
+}
+:is(#chat-log, #bedroom-log, #cloud-messages) .chat-row[data-own="true"] { margin-left: 0; padding-left: 8px; }
+#cloud-messages .chat-log { min-height: 96px; }
+:is(#chat-log, #bedroom-log, #cloud-messages) :is(.chat-login-name, .chat-time) { color: var(--ui-muted); font: 11px var(--ui-font); }
+:is(#chat-log, #bedroom-log, #cloud-messages) .chat-text { font: 14px/1.4 var(--ui-font); }
+:is(#chat-panel, #bedroom-chat, #cloud-messages) > .chat-form { container: composer / inline-size; border-top: 1px solid var(--ui-edge); padding-top: 8px; }
+:is(#chat-panel, #bedroom-chat, #cloud-messages) > .chat-form input { min-height: 44px; font: 14px var(--ui-font); }
+@container composer (max-width: 359px) {
+  :is(#chat-panel, #bedroom-chat, #cloud-messages) > .chat-form input:placeholder-shown { padding-inline: 6px; }
+  :is(#chat-panel, #bedroom-chat, #cloud-messages) > .chat-form input:placeholder-shown + .chat-left { display: none; }
+}
+:is(#chat-panel, #bedroom-chat, #cloud-messages) > .chat-form input:focus { border-color: var(--ui-highlight, var(--ui-gold-bright)); }
+:is(#chat-panel, #bedroom-chat, #cloud-messages) > .chat-form .chat-send {
+  min-height: 44px; font: 650 13px var(--ui-font); border-radius: var(--ui-r-btn); letter-spacing: normal;
+  text-transform: none; text-shadow: none; box-shadow: none; background: var(--ui-gold); color: var(--ui-gold-ink);
+}
+:is(#chat-panel, #bedroom-chat, #cloud-messages) > .chat-form .chat-send:disabled { opacity: 1; background: var(--ui-face); color: var(--ui-muted); border: 1px solid var(--ui-edge); }
+@media (pointer: coarse) {
+  #cloud-panel .cloud-views button,
+  :is(.oc, [data-panel="cloud"]) :is(.hc-open-switch, .hc-pop .hc-queue-row .foot-button.hc-allow) { min-height: 44px; }
+  :is(.oc, [data-panel="cloud"]) .panel[data-space="on"] > .panel-title > :is(.hc-room-settings, .hc-share, .hc-requests),
+  #cloud-panel[data-space="on"] > .panel-title > :is(.hc-room-settings, .hc-share, .hc-requests),
+  :is(.oc, [data-panel="cloud"]) :is(.hc-pop-close, .hc-pop .hc-queue-row .foot-button.hc-round) { width: 44px; height: 44px; }
+  #account, #players-pause-links { --action-size: 44px; }
+  :is(#chat-panel, #bedroom-chat, #cloud-messages) > .chat-form input { font-size: 16px; }
+}
+
+/* A short drawer can still have a full grid above it. Fit the picker to the viewport,
+   trying a shorter grid before going below a composer near the top of the screen. */
+@supports (width: anchor-size(width)) {
+  @position-try --island-short-grid { max-height: 254px; }
+  @position-try --island-fit-grid { inset: 16px anchor(right) auto auto; }
+  @media (min-width: 760px) and (min-height: 480px) {
+    :is(#chat-panel, #bedroom-chat, #cloud-messages) > .chat-form:has(.commons-emoji[aria-expanded="true"]) { anchor-name: --island-composer; }
+    body:has(:is(#chat-panel, #cloud-messages) .commons-emoji[aria-expanded="true"]) .reaction-picker {
+      position-anchor: --island-composer; inset: auto anchor(right) anchor(top) auto; transform: none;
+      width: anchor-size(width); max-height: 390px;
+      position-try-fallbacks: --island-short-grid, flip-block, --island-short-grid flip-block, --island-fit-grid;
+    }
+    body:has(:is(#chat-panel, #cloud-messages) .commons-emoji[aria-expanded="true"]) .reaction-picker-grid { min-height: 0; }
+  }
+}
+
+/* Gameplay is one frame: the picture, then one row of controls. The viewing area keeps its size while the host drops, pauses
+   or turns a phone; words stand where the picture was. The source retains its own framing. */
+.hc-gameplay { flex: 0 0 auto; margin: 8px 12px; min-width: 0; }
+.hc-gameplay [hidden], .hc-gameplay[hidden], .panel[data-space="list"] .hc-gameplay { display: none; }
+.hc-gameplay:has(.hc-screen:not([hidden])) { overflow: hidden; border-radius: 10px; background: var(--ui-face, #242628); }
+.hc-live-controls { display: flex; align-items: center; gap: 4px; min-height: 44px; }
+.hc-screen:not([hidden]) + .hc-live-controls { padding: 0 4px 0 12px; }
+.hc-live-controls .help { display: flex; flex: 1 1 0; align-items: center; gap: 8px; min-width: 0; }
+.hc-live-controls .help::before { content: ""; flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--accent, #d8892b); }
+.hc-gameplay[data-live="true"] .help::before { background: #4fd08f; }
+.hc-live-controls .foot-button { flex: none; min-height: 40px; margin: 0; }
+.hc-tool {
+  display: grid; place-items: center; flex: none; width: 40px; height: 44px; padding: 0; color: var(--paper); cursor: pointer;
+  background: transparent; border: 0; border-radius: var(--ui-r-btn);
+}
+.hc-tool:hover:enabled { background: rgba(243, 239, 228, 0.1); }
+.hc-tool:disabled { cursor: default; opacity: 0.4; }
+.hc-tool svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.hc-sound[aria-pressed="true"] svg + svg, .hc-sound[aria-pressed="false"] svg:first-child { display: none; }
+.hc-gameplay .foot-primary:disabled { background: var(--stone-dk, #222); color: var(--paper, #fff); opacity: 0.7; }
+.hc-sound-level { flex: 0 1 84px; width: 84px; min-width: 48px; min-height: 44px; margin: 0; accent-color: var(--ui-on); }
+.hc-screen { position: relative; width: 100%; height: min(28dvh, 260px); background: #080d10; overflow: hidden; }
+.hc-screen:fullscreen { height: 100%; }
+.hc-screen-note {
+  position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; padding: 12px;
+  text-align: center; background: #080d10;
+}
+.hc-screen-note p { max-width: 32ch; margin: 0; font: 500 13px/1.4 var(--ui-font); color: rgba(243, 239, 228, 0.78); text-wrap: balance; }
+.hc-screen-note .foot-button { flex: none; min-height: 40px; margin: 0; }
+.hc-picture { display: block; width: 100%; height: 100%; min-height: 0; min-width: 0; object-fit: contain; background: #080d10; }
+@media (max-height: 520px) {
+  .hc-gameplay { max-height: 38dvh; overflow: auto; }
+  .hc-screen { height: 22dvh; }
+}
+.hc-start-label[hidden] { display: none; }
+:is(.oc, #cloud-panel) .hc-gameplay .foot-button {
+  border-radius: var(--ui-r-btn); font: 650 13px var(--ui-font); text-transform: none; letter-spacing: normal; padding: 0 10px;
+}
+#players-pause-links[data-paused],
+:is(.hc-transfer, .hc-start-go) .foot-primary:enabled:not(.hc-danger),
+:is(.oc, #account) .cloud-foot .hc-ask:enabled,
+:is(.oc, #cloud-panel) :is(.hc-start-go, .hc-chats-head, .hc-invite, .hc-alone, .hc-pop) .foot-primary:enabled:not(.hc-danger) {
+  background: linear-gradient(var(--action-top, #e2a04a), var(--action-bottom, #d8892b));
+  color: var(--accent-ink, #23180b); border-color: transparent; text-shadow: none; box-shadow: none;
+}
+/* Watch gameplay stays quiet: asking to speak is the room's one amber action. */
+:is(.oc, #cloud-panel) .hc-live-controls .foot-primary:enabled {
+  border: 1px solid #dfbe7759; background: #dfbe771f; color: var(--ui-gold-bright, #f0d79a); text-shadow: none; box-shadow: none;
+}
+:is(.oc, #cloud-panel) .hc-live-controls .foot-primary:enabled:hover { background: #dfbe7733; }
+:is(.oc-chat, #cloud-panel, .hc-transfer, .hc-preview) :is(.foot-button, .hc-zone-card):focus-visible {
+  outline: 2px solid var(--accent, #d8892b); outline-offset: 2px;
+}
+.hc-gameplay .help { font: 500 13px var(--ui-font); margin: 0; }
+/* The composer, stage and moderation actions must remain reachable even in a short floating panel. */
+:is(#cloud-panel, .oc-chat)[data-space="on"]:has(.hc-gameplay:not([hidden])) { overflow-y: auto; }
+#cloud-panel:has(.hc-screen:not([hidden])) .panel-foot { position: sticky; bottom: 0; z-index: 1; background: var(--ui-surface, #131412); }
+.hc-tool:focus-visible { outline: 2px solid var(--accent); outline-offset: -3px; }
+/* An open picture needs more than the default thumb drawer. Restore its saved size on close. */
+@media (pointer: coarse) and (max-width: 720px), (pointer: coarse) and (max-height: 500px) {
+  .sheet[data-open="true"][data-dock="bottom"]:has(#cloud-panel:not([hidden])[data-space="on"] .hc-gameplay:not([hidden])) {
+    top: auto !important; bottom: 0 !important; height: min(76dvh, var(--chat-viewport, 100dvh)) !important; max-height: none !important;
+  }
+  /* The enlarged bottom sheet covers the touch controls' normal positions. */
+  body[data-thumbs]:has(.sheet[data-open="true"][data-dock="bottom"]:not([hidden]) #cloud-panel:not([hidden])[data-space="on"] .hc-gameplay:not([hidden]))
+    :is(#act, #attack-hud, .joysticks) { visibility: hidden; }
+  .hc-gameplay .hc-screen { height: min(22dvh, 205px); }
+}
+.oc-chat .hc-open-island { flex: none; min-height: 44px; margin: 4px 12px; border-radius: var(--ui-r-btn); font: 650 13px var(--ui-font); text-transform: none; }
+.oc-chat .hc-open-island[hidden] { display: none; }
+
+/* Island broadcast camera. Only the centre canvas contains game pixels. */
+.bc-editor {
+  inset: 0; margin: 0; padding: 0; width: 100vw; height: 100dvh; max-width: none; max-height: none;
+  background: #080d10; color: var(--paper); border: 0; font: inherit; overflow: hidden;
+}
+.bc-editor[open], .bc-frame { display: grid; place-items: center; }
+.bc-frame { position: absolute; background: #000; outline: 2px solid #d5d9ce88; overflow: hidden; }
+.bc-picture { width: 100%; height: 100%; position: absolute; object-fit: contain; touch-action: none; cursor: crosshair; }
+.bc-guide { position: absolute; border: 2px dashed #fff9dc; box-shadow: 0 0 0 100vmax #0006; pointer-events: none; }
+.bc-line, .bc-hint, .bc-pad, .bc-tools {
+  position: absolute; display: flex; gap: 6px; align-items: center; justify-content: center; flex-wrap: wrap;
+  max-width: calc(100% - 16px); padding: 7px; background: #101518eb; border: 1px solid #ffffff30;
+  font-size: 12px; font-weight: 700; border-radius: 10px; text-align: center;
+}
+.bc-line { top: max(8px,env(safe-area-inset-top)); }
+.bc-badge { color: #87e5db; }
+.bc-air { color: #ff8e80; }
+.bc-warn { color: #ffd384; }
+.bc-hint { top: max(54px,calc(env(safe-area-inset-top) + 48px)); pointer-events: none; font-weight: 400; }
+.bc-tools { bottom: max(8px,env(safe-area-inset-bottom)); background: var(--planks); }
+.bc-pad { bottom: max(74px,calc(env(safe-area-inset-bottom) + 66px)); touch-action: none; user-select: none; }
+.bc-select { background: var(--stone); color: var(--paper); font: inherit; border: 1px solid var(--stone-dk); border-radius: 6px; padding: 6px; }
+.bc-editor :is(button,select) { min-height: 40px; min-width: 42px; font-size: 12px; }
+.bc-fit .bc-pad, :is(.bc-editor, .bc-menu) button[hidden], .bc-menu[hidden], .bc-guide[hidden] { display: none; }
+.bc-pad button:active, .bc-editor button[aria-pressed=true] { color: #142320; background: #87e5db; }
+:is(.hc-start, #cloud-panel) .bc-menu .foot-button[aria-pressed=true] {
+  background: #87e5db; color: #142320; border-color: transparent; text-shadow: none;
+}
+.bc-menu { display: flex; gap: 5px; flex-wrap: wrap; align-items: center; }
+.bc-menu .foot-button { flex: none; min-height: 40px; margin: 0; }
+.bc-menu .bc-label { flex: 1 1 auto; font: 500 13px var(--ui-font); color: rgba(243, 239, 228, 0.78); }
+@media (max-width: 720px) {
+  .bc-pad { bottom: calc(121px + env(safe-area-inset-bottom)); display: grid; grid-template-columns: repeat(4,1fr); }
+  .bc-editor :is(button,select) { padding: 5px; min-height: 42px; font-size: 11px; }
+  .bc-tools { width: min(370px,calc(100% - 12px)); gap: 4px; }
+  .bc-tools :is(button,select) { flex: 1 1 auto; }
+  .bc-hint { max-width: 90%; }
+}
+@media (max-height: 480px) {
+  .bc-editor:not(.bc-framing) .bc-hint { display: none; }
+  .bc-tools { width: calc(100% - 12px); gap: 3px; }
+  .bc-editor :is(button,select) { padding: 4px; font-size: 11px; }
+  .bc-pad { bottom: calc(72px + env(safe-area-inset-bottom)); display: flex; }
+}
+.bc-live {
+  position: fixed; z-index: 71; top: max(10px,env(safe-area-inset-top)); left: 50%; transform: translateX(-50%);
+  background: #201816ed; color: #ff9987; border: 1px solid #b85845; border-radius: 8px;
+  padding: 9px 12px; font: inherit; font-size: 12px; font-weight: 700; cursor: pointer;
+}
+@media (max-width: 650px) {
+  .bc-live { top: calc(70px + env(safe-area-inset-top)); font-size: 11px; }
+}
+
+/* #730. The stage and Room chat open the same participant menu. */
+.hc-lob:not([hidden]), .hc-throw-settings { display: grid; gap: 6px; min-width: 0; }
+.hc-lob-button:not([hidden]) {
+  position: relative; display: flex; align-items: center; justify-content: center; gap: 9px; overflow: hidden;
+  border: 1px solid #f5cf815e; border-radius: 12px; background: #f2c878; color: #231909; min-height: 48px;
+  cursor: pointer; font: 750 15px/1.2 var(--ui-font);
+}
+.hc-lob-icon { font: 23px/1 system-ui; }
+.hc-lob-button:hover:enabled { background: #ffdc9a; }
+.hc-lob-button:focus-visible, .hc-throw-count:focus-visible { outline: 2px solid var(--ui-highlight, var(--ui-gold-bright)); outline-offset: 2px; }
+.hc-lob-button:disabled { background: #362e23; color: #f6d99e; cursor: default; }
+.hc-lob-bar { position: absolute; inset: auto 0 0; height: 3px; transform-origin: left; background: #efbf64; }
+.hc-lob-hint, .hc-throw-help { margin: 0; font: 500 12px/1.45 var(--ui-font); color: #c9cbc7; }
+.hc-lob-hint { text-align: center; }
+.hc-throw-settings { width: 100%; padding: 5px 0 10px; }
+.hc-throw-toggle, .hc-throw-threshold { display: flex; gap: 10px; align-items: center; min-height: 44px; color: var(--paper); font: 600 14px var(--ui-font); }
+.hc-throw-toggle { cursor: pointer; }
+.hc-throw-toggle input { margin: 0; width: 21px; height: 21px; accent-color: var(--ui-on); }
+.hc-throw-count { margin-left: auto; min-width: 88px; height: 44px; border-radius: 10px; border: 1px solid #ffffff30; color: var(--ui-gold-bright); background: #262927; font: inherit; padding: 0 10px; }
+.hc-throw-count:disabled { opacity: .5; }
+.hc-flights, .hc-throw-banner { position: fixed; z-index: 970; pointer-events: none; }
+.hc-throw-banner {
+  z-index: 985; left: 50%; top: calc(60px + env(safe-area-inset-top, 0px)); transform: translateX(-50%); max-width: 90vw; width: max-content;
+  border-radius: 18px; padding: 9px 16px; background: #1c201f; box-shadow: 0 4px 18px #0006; border: 1px solid #ffffff23;
+  color: #ffe2a7; font: 600 14px/1.4 var(--ui-font); overflow-wrap: anywhere;
+}
+.hc-poop { position: absolute; inset: 0; pointer-events: none; --ink: #ffc266; z-index: 2; }
+.hc-poop[data-mode="muted"] { --ink: #ff9783; }
+.hc-poop[data-mode="muted"]::before { --ink: #a9683d; }
+.hc-poop[data-mode="recovery"] { --ink: #86deff; }
+.hc-poop::before {
+  content: ""; position: absolute; inset: -5px; border-radius: 50%; background: conic-gradient(var(--ink) var(--fill), #292b2c99 0);
+  mask: radial-gradient(closest-side, transparent calc(100% - 4px), black calc(100% - 3px));
+}
+.hc-poop-total {
+  position: absolute; bottom: -7px; left: 50%; transform: translateX(-50%); white-space: nowrap; background: #141715; color: var(--ink);
+  border: 1px solid currentColor; border-radius: 9px; padding: 1px 5px; font: 750 11px/1.2 var(--ui-font);
+}
+.hc-poop-spots { position: absolute; inset: 0; }
+.hc-poop-spots span { position: absolute; transform: translate(-50%, -50%); font: calc(var(--face) * .32)/1 system-ui; }

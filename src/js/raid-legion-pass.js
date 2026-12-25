@@ -8,12 +8,14 @@
 //
 //   SHARD_THROWER  fodder, a trooper in a parka with a sling of ice. It stands facing the nearest Ooga, and SHARD_FIRST
 //                  after it appears and then every SHARD_GAP (dealt from the dice between three quarters and five quarters
-//                  of it) throws a shard (a LOB, attr 2) to land at that Ooga's feet after SHARD_FLIGHT, which bursts
+//                  of it) throws a shard (a LOB, attr 2) at the feet seen as the warning starts. After SHARD_FLIGHT it bursts
 //                  along the ground both ways and straight up where it lands. A lob's speed along x is held to the sim's
-//                  LOB_VX_MAX, so a shard thrown at an Ooga past about 6.4 m falls short.
+//                  LOB_VX_MAX, so a shard thrown at an Ooga past about 6.4 m falls short. Attr 1 holds the first
+//                  throw until the Ooga has had time to dodge the first sling on the rise.
 //   ICICLE         fodder, a crystal spike hanging under an arch. Placed in the cell it hangs in, it sets its height to
 //                  ICICLE_HANG under that cell's top as it starts. When an Ooga in play passes under it within
-//                  ICICLE_TRIGGER along x it shivers for ICICLE_SHIVER, then falls at ICICLE_G and, on the first cell top
+//                  ICICLE_TRIGGER along x (ICICLE_EARLY for attr 1, ICICLE_NEAR for attr 2) it shivers for
+//                  ICICLE_SHIVER, then falls at ICICLE_G and, on the first cell top
 //                  that is not empty, bursts into two shots skittering along the ground either way from ICICLE_BURST over
 //                  it, and is gone. It can be shot down hanging, shivering or falling.
 //   DROP_CRATE     fodder, a supply crate under a paper parachute. Launched by a pod or the open Mech (`launch`) toward
@@ -55,7 +57,7 @@
   "use strict";
   const BL = window.BL = window.BL || {};
   const { ENEMY, KIND, CELL } = BL.raidStages;
-  const { FLAG, register, lobAt, aimShotOff, shotAlong, mount, bossBreak, dieStart, dieFade, release, tell, TELL_FOR, TELL_FOR_BIG } = BL.raidEnemies;
+  const { FLAG, register, lobAt, aimShotOff, shotAlong, mount, bossBreak, dieStart, dieFade, release, canWarn, tell, TELL_FOR, TELL_FOR_BIG } = BL.raidEnemies;
 
   // The Mech's pods sit on its armour box: the armour tier's bullet box tops out 0.96875 m over the Mech's box origin
   // (1.6 m over its feet), 2.56875 m over its feet, and an emplacement's bullet box is 0.34375 m either side of its middle,
@@ -64,8 +66,8 @@
   const POD_Y = 2.9125;
   const POD_MOUNTS = Object.freeze([Object.freeze([-0.6, POD_Y]), Object.freeze([0.6, POD_Y])]);
   const TUNE = Object.freeze({
-    SHARD_FIRST: 1, SHARD_GAP: 2, SHARD_FLIGHT: 0.8,
-    ICICLE_HANG: 0.3, ICICLE_TRIGGER: 1.2, ICICLE_SHIVER: 0.35, ICICLE_G: 18, ICICLE_BURST: 0.1,
+    SHARD_FIRST: 0.55, SHARD_STAGGER: 1.05, SHARD_GAP: 1.65, SHARD_FLIGHT: 0.8, SHARD_LEAD: 0.45,
+    ICICLE_HANG: 0.3, ICICLE_TRIGGER: 1.8, ICICLE_EARLY: 2.35, ICICLE_NEAR: 1.4, ICICLE_SHIVER: 0.55, ICICLE_G: 36, ICICLE_BURST: 0.1,
     CRATE_REACH: 1.5, CRATE_VX: 3, CRATE_VY: 5, CRATE_G: 9, CHUTE_V: 1, CRATE_SPREAD: 0.3, CRATE_CAP: 2,
     MECH_CRATE: 4,
     MECH_LEFT: 1.75, MECH_RIGHT: 0.35, MECH_V: 0.6, MECH_OPEN_V: 0.9, MECH_STOMP: 1.4, MECH_PAUSE: 1.4,
@@ -111,18 +113,25 @@
   const throwerInit = (ctx, i) => {
     const s = ctx.state, p = ctx.nearest(i);
     if (p >= 0) s.eAim[i] = ctx.aimAt(i, p);
-    s.eTimer[i] = TUNE.SHARD_FIRST; next(s, i);
+    s.eTimer[i] = TUNE.SHARD_FIRST + (s.eAttr[i] === 1 ? TUNE.SHARD_STAGGER : 0); next(s, i);
   };
   const throwerStand = (ctx, i, dt) => {
     const s = ctx.state;
     ctx.fall(i, dt);
     const p = ctx.nearest(i);
-    if (p >= 0) s.eAim[i] = ctx.aimAt(i, p);
     s.eTimer[i] -= dt;
+    // Attr 2 covers the runner's path. Stopping or reversing after the warning dodges the lob.
+    if (p < 0 || !s.attack || !canWarn(ctx, i)) s.eTimer[i] = Math.max(s.eTimer[i], TELL_FOR + dt);
+    else if (!(s.eFlags[i] & FLAG.WIND)) {
+      s.eAim[i] = ctx.aimAt(i, p);
+      const lead = s.eAttr[i] === 2 ? s.pvx[p] * TUNE.SHARD_LEAD : 0;
+      s.evx[i] = Math.max(ctx.bounds[0], Math.min(ctx.bounds[1], s.px[p] + lead));
+      s.evz[i] = s.py[p];
+    }
     if (s.eTimer[i] <= 0) {
       ctx.roll();
       s.eTimer[i] = TUNE.SHARD_GAP * (0.75 + 0.5 * ctx.dice[0]);
-      if (p >= 0 && s.attack) lobAt(ctx, i, 2, s.px[p], s.py[p], TUNE.SHARD_FLIGHT);
+      lobAt(ctx, i, 2, s.evx[i], s.evz[i], TUNE.SHARD_FLIGHT);
     }
     tell(s, i, s.eTimer[i] <= TELL_FOR, false);
     if (ctx.offScreen(i)) ctx.free(i);
@@ -137,10 +146,18 @@
   };
   const icicleHang = (ctx, i) => {
     const s = ctx.state, PS = ctx.PSTATE;
+    const reach = s.eAttr[i] === 1 ? TUNE.ICICLE_EARLY : s.eAttr[i] === 2 ? TUNE.ICICLE_NEAR : TUNE.ICICLE_TRIGGER;
     for (let p = 0; p < ctx.PLAYERS; p++) {
       if (s.pState[p] !== PS.NORMAL || s.py[p] >= s.ey[i]) continue;
       const dx = s.px[p] - s.ex[i];
-      if (dx <= TUNE.ICICLE_TRIGGER && dx >= -TUNE.ICICLE_TRIGGER) { s.eTimer[i] = TUNE.ICICLE_SHIVER; next(s, i); tell(s, i, true, false); break; }
+      if (dx > reach || dx < -reach) continue;
+      // One warning at a time under the same arch, including its first ordinary spike.
+      // Keep the lane clear through impact. The burst on landing is part of the same warning.
+      for (let j = 0; j < ctx.ENEMY_SLOTS; j++) {
+        if (s.eType[j] === ENEMY.ICICLE && (s.eFlags[j] & FLAG.WIND) &&
+            Math.abs(s.ex[j] - s.ex[i]) <= TUNE.ICICLE_EARLY + CELL) return;
+      }
+      s.eTimer[i] = TUNE.ICICLE_SHIVER; next(s, i); tell(s, i, true, false); break;
     }
     if (ctx.offScreen(i)) ctx.free(i);
   };

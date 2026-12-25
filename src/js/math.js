@@ -43,6 +43,23 @@
     const n = parseInt(hex.slice(1), 16);
     return [n >> 16 & 255, n >> 8 & 255, n & 255];
   };
+  // Keep animated triples on a numeric shape, separate from generic records with x/y/z keys.
+  class TransformVector {
+    constructor(v) {
+      this.x = this.y = this.z = 0.5;
+      this.x = v.x; this.y = v.y; this.z = v.z;
+    }
+    write(out, i) {
+      out[i] = this.x; out[i + 1] = this.y; out[i + 2] = this.z;
+    }
+  }
+  // Copy position, rotation and scale into one scratch buffer before composing a matrix.
+  // Mixing the two record layouts in the arithmetic boxes its intermediate values in V8.
+  const TRS = new Float64Array(9);
+  const readVector = (v, i) => {
+    if (v instanceof TransformVector) v.write(TRS, i);
+    else { TRS[i] = v.x; TRS[i + 1] = v.y; TRS[i + 2] = v.z; }
+  };
   const mat4 = {
     create: () => {
       const m = new Float32Array(16);
@@ -80,28 +97,30 @@
       return out;
     },
     fromTRS: (out, p, r, s) => {
+      readVector(p, 0); readVector(r, 3); readVector(s, 6);
+      const rx = TRS[3], ry = TRS[4], rz = TRS[5], scaleX = TRS[6], scaleY = TRS[7], scaleZ = TRS[8];
       // cos(+-0) is exactly 1 and sin(+-0) is the angle itself, so the shortcut keeps signed zero and every product.
       // Worth it because most of the graph never rotates and most scenery only yaws.
-      const zx = r.x === 0, zy = r.y === 0, zz = r.z === 0;
-      const cx = zx ? 1 : Math.cos(r.x), sx = zx ? r.x : Math.sin(r.x);
-      const cy = zy ? 1 : Math.cos(r.y), sy = zy ? r.y : Math.sin(r.y);
-      const cz = zz ? 1 : Math.cos(r.z), sz = zz ? r.z : Math.sin(r.z);
+      const zx = rx === 0, zy = ry === 0, zz = rz === 0;
+      const cx = zx ? 1 : Math.cos(rx), sx = zx ? rx : Math.sin(rx);
+      const cy = zy ? 1 : Math.cos(ry), sy = zy ? ry : Math.sin(ry);
+      const cz = zz ? 1 : Math.cos(rz), sz = zz ? rz : Math.sin(rz);
       const ce = cy * cz, cf = cy * sz, de = sy * cz, df = sy * sz;
-      out[0] = (ce + df * sx) * s.x;
-      out[1] = cx * sz * s.x;
-      out[2] = (cf * sx - de) * s.x;
+      out[0] = (ce + df * sx) * scaleX;
+      out[1] = cx * sz * scaleX;
+      out[2] = (cf * sx - de) * scaleX;
       out[3] = 0;
-      out[4] = (de * sx - cf) * s.y;
-      out[5] = cx * cz * s.y;
-      out[6] = (df + ce * sx) * s.y;
+      out[4] = (de * sx - cf) * scaleY;
+      out[5] = cx * cz * scaleY;
+      out[6] = (df + ce * sx) * scaleY;
       out[7] = 0;
-      out[8] = cx * sy * s.z;
-      out[9] = -sx * s.z;
-      out[10] = cx * cy * s.z;
+      out[8] = cx * sy * scaleZ;
+      out[9] = -sx * scaleZ;
+      out[10] = cx * cy * scaleZ;
       out[11] = 0;
-      out[12] = p.x;
-      out[13] = p.y;
-      out[14] = p.z;
+      out[12] = TRS[0];
+      out[13] = TRS[1];
+      out[14] = TRS[2];
       out[15] = 1;
       return out;
     },
@@ -392,5 +411,17 @@
     }
     for (let k = 0; k < n; k++) ids[start + k] = tid[from + k];
   };
-  BL.math = { clamp, lerp, damp, angleDelta, ease, fnv1a, mulberry32, randomInt, hexToRgb, sortScratch, sortByKey, mat4, quat };
+  // Boxes (minimum then maximum corner, six numbers each) in float32, rounded outward: a search tree's box only has to
+  // contain what is under it, so half the storage finds the same triangles.
+  const outwardBoxes = (boxes) => {
+    const out = new Float32Array(boxes.length);
+    for (let i = 0; i < out.length; i++) {
+      const exact = boxes[i], low = i % 6 < 3;
+      let v = Math.fround(exact);
+      if (low ? v > exact : v < exact) v = Math.fround(v + (low ? -1 : 1) * Math.max(Math.abs(v) * 1.2e-7, 1.5e-45));
+      out[i] = v;
+    }
+    return out;
+  };
+  BL.math = { TransformVector, clamp, lerp, damp, angleDelta, ease, fnv1a, mulberry32, randomInt, hexToRgb, sortScratch, sortByKey, outwardBoxes, mat4, quat };
 })();

@@ -11,7 +11,6 @@ import { writeCharacters } from "./characters.mjs";
 import { pack } from "./distribution-minify.mjs";
 import { writeEquipmentHats } from "./equipment-hats.mjs";
 import { writeWardrobe } from "./equipment-wardrobe.mjs";
-import { catalogBaseline, catalogContinuation } from "./character-catalog-build.mjs";
 
 // Staging needs the original module text to extract the assets. It packs each final file itself.
 const standalone = process.argv[1] === fileURLToPath(import.meta.url);
@@ -78,7 +77,7 @@ export const block = (src) => {
   const text = latin1(source.replace(/\r\n/g, "\n")).replace(/<\/script/gi, "<\\/script");
   return `// ---- ${src} ----\n${standalone ? pack(text, "js") : text}`;
 };
-const js = catalogContinuation(sources, block, catalogBaseline(root));
+const js = sources.map(block).join("\n\n");
 // A module tagged `data-early` runs where it stands, before the page's one script arrives (the loading curtain's
 // line). Its block opens as `<script data-early>`, so the distribution steps still find the page's script as the
 // first `<script>`, and its hash follows that script's in the policy, which they rewrite.

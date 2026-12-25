@@ -45,7 +45,7 @@
       const p=oldFoam.list[i];if(C.beach(p.x,p.z)>0||p.x>-76&&p.x<-23&&p.z>29&&p.z<62)continue;
       contacts.push({node:add(ribbon()),x:p.x,z:p.z,yaw:p.yaw,length:Math.max(.5,p.sx),harbor:false});
     }
-    for(const x of [-44.3,-41.7,-35.3,-32.7])for(const z of [44,49,54,58])contacts.push({node:add(ring()),x,z,yaw:0,length:.32,harbor:true});
+    for(const {x,z} of land.harbor.contacts)contacts.push({node:add(ring()),x,z,yaw:0,length:.32,harbor:true});
     for(const impact of olympus.impacts){impact.foamNode.visible=false;impactFoam.push({node:add(ribbon()),impact});}
     // A few moving highlights also make downward flow legible in the Canvas fallback.
     for(const sheet of olympus.sheets)for(let j=0;j<6;j++)streaks.push({node:add(ribbon()),sheet,phase:j/6,side:(j%3-1)*.62});
@@ -87,15 +87,15 @@
         const dx=moved>1e-6?(p.x-lastX)/moved:0,dz=moved>1e-6?(p.z-lastZ)/moved:0;
         if(wet){
           lastWaterY=surface.y;
-          const entry=!wasWet,landing=wasAir&&!air,fast=velocity>2.6&&depth<actor.bodyHeight*.5;
+          const entry=!wasWet,landing=wasAir&&!air,fast=velocity>2.6&&depth<(actor.visualHeight??actor.bodyHeight)*.5;
           if((entry&&depth>.09)||landing||fast)splash(p.x,surface.y,p.z,landing?.8:entry?.42:.28);
           const period=velocity>.1?clamp(.65/(velocity+.4),.18,.7):3.5;
           if(entry||landing||timer>period){
-            const strength=(velocity>.1?.22+Math.min(velocity,4)*.07:.075)*(1-rough*.45),wake=velocity>.45&&depth>actor.bodyHeight*.22;
-            emit(p.x-dx*(wake?.3:0),surface.y,p.z-dz*(wake?.3:0),Math.max(.18,actor.bodyRadius*.6),strength,velocity>.1?2:1.25,dx,dz,wake?1:0,-1,surface.gx,surface.gz,surface.width<10?.65:2.8);
+            const strength=(velocity>.1?.22+Math.min(velocity,4)*.07:.075)*(1-rough*.45),wake=velocity>.45&&depth>(actor.visualHeight??actor.bodyHeight)*.22;
+            emit(p.x-dx*(wake?.3:0),surface.y,p.z-dz*(wake?.3:0),Math.max(.18,(actor.visualRadius??actor.bodyRadius)*.6),strength,velocity>.1?2:1.25,dx,dz,wake?1:0,-1,surface.gx,surface.gz,surface.width<10?.65:2.8);
             timer=0;
           }
-        }else if(wasWet&&!teleport){emit(lastX,lastWaterY,lastZ,actor.bodyRadius*.6,.18,1.1);timer=0;}
+        }else if(wasWet&&!teleport){emit(lastX,lastWaterY,lastZ,(actor.visualRadius??actor.bodyRadius)*.6,.18,1.1);timer=0;}
         wasWet=wet;wasAir=air;lastX=p.x;lastZ=p.z;lastFeet=feet;
       }else resetPlayer();
       // Each fall owns a reserved slot; walking can never erase the five ongoing impact disturbances.
