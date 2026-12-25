@@ -542,7 +542,7 @@ export const auditRows = async dir => {
     if (!entry.custom_character || !hasAppearance(entry)) continue;
     const { handle } = entry, row = castRow(handle), login = row.github_login || handle;
     const builder = builderFor(castSource(handle), helpers);
-    row.helpers = Array.from(builder.matchAll(/^  \/\/ OBL helper (\w+) /gm), match => match[1]);
+    row.helpers = helperKeys(builder).map(key => key.split(" ")[0]);
     if (Object.hasOwn(fallbackPins.characters, handle)) row.offline = await offlineBody(handle);
     const item = published.get(handle.toLowerCase());
     if (item) {
