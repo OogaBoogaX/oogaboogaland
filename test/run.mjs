@@ -20557,6 +20557,7 @@ const cloudHopperRecordChecks = async () => {
       H.setLevels({ selected: 3, unlocked: 2, bests: [0, 9500, 0, 0] }); H.show('intro');
       const locked = document.querySelector('.cloud-hopper-panel .game-intro-go:not([hidden])').disabled && text().includes('Loading global best');
       H.setHighscores({ highscores: {}, achieved: {} }); const empty = text() === 'No times yet' && button.hidden
+        && document.querySelector('.cloud-hopper-scores-status').textContent === 'No times yet'
         && !document.querySelector('.cloud-hopper-scores-empty');
       BL.net.state.me = { login: 'winner' }; H.setHighscores({ highscores: { winner: 19740 }, achieved: {} });
       const signed = text().includes('winner') && document.querySelector('.race-podium li').classList.contains('you');
@@ -20611,7 +20612,7 @@ const cloudHopperRecordChecks = async () => {
       return { result, hidden, disposed: !document.querySelector('.cloud-hopper-record, .cloud-hopper-panel, .cloud-hopper-hud') };
     })()`);
     record("cloud hopper record: results, hide and disposal release the timer UI", Object.values(lifecycle).every(Boolean), JSON.stringify(lifecycle));
-    // The level cards with five levels: one row at the size four always had, scrolling sideways to the rest; the
+    // The level cards fit across a wide desktop and scroll sideways on narrower screens. The
     // keys, a controller's focus and a touch swipe each reach Level 5, its ring never clipped by the row.
     // pad-focus.js hands its layer test to the gamepad as it loads; the fixture has no gamepad, so it gets a stand-in.
     await b.evaluate(`new Promise(done => { BL.gamepad = { setMenu: () => {} }; const s = document.createElement("script"); s.src = "../../src/js/pad-focus.js"; s.onload = () => done(true); document.head.append(s); })`);
@@ -20625,7 +20626,7 @@ const cloudHopperRecordChecks = async () => {
         ringInside: !ring || ring.left - 4 >= r.left && ring.right + 4 <= r.right && ring.top - 4 >= r.top && ring.bottom + 4 <= r.bottom };
     })()`);
     const press = async (key, code) => { for (const type of ["keyDown", "keyUp"]) await b.send("Input.dispatchKeyEvent", { type, key, code, windowsVirtualKeyCode: { ArrowRight: 39, ArrowLeft: 37 }[key] }); };
-    for (const [w, h, seen] of [[1440, 900, 4], [1280, 720, 4], [390, 844, 2], [844, 390, 4]]) {
+    for (const [w, h, seen] of [[1440, 900, 5], [1280, 720, 5], [960, 720, 4], [390, 844, 2], [844, 390, 4]]) {
       const touch = w < 900;
       await b.send("Emulation.setDeviceMetricsOverride", { width: w, height: h, deviceScaleFactor: 1, mobile: touch });
       await b.send("Emulation.setTouchEmulationEnabled", { enabled: touch, maxTouchPoints: touch ? 5 : 1 });
@@ -20634,7 +20635,7 @@ const cloudHopperRecordChecks = async () => {
         H.setLevels({ selected: 1, unlocked: 5, bests: [9500, 9500, 9500, 9500, 0] }); H.show('intro');
         document.querySelector('.cloud-hopper-level').focus(); return true; })()`);
       const first = await cardsIn();
-      const row = first.shown.filter(Boolean).length === seen && first.shown.slice(0, seen).every(Boolean) && !first.shown[4]
+      const row = first.shown.filter(Boolean).length === seen && first.shown.slice(0, seen).every(Boolean) && first.shown[4] === (seen === 5)
         && Math.abs(first.width - (first.inner - (seen - 1) * first.gap) / seen) < 1.5;
       for (let i = 0; i < 4; i++) await press("ArrowRight", "ArrowRight");
       const keys = await cardsIn();
@@ -20653,7 +20654,7 @@ const cloudHopperRecordChecks = async () => {
         swiped = (await cardsIn()).scrollLeft < from.scrollLeft - 100;
       }
       const menu = { row, keyed, padded, swiped };
-      record(`cloud hopper level menu ${w}x${h}: ${seen} cards at their size, scrolling to Level 5 by keys, controller${touch ? " and touch" : ""} with focus in view`, Object.values(menu).every(Boolean), JSON.stringify({ menu, first, keys, pad }));
+      record(`cloud hopper level menu ${w}x${h}: ${seen} cards at their size, reaching Level 5 by keys, controller${touch ? " and touch" : ""} with focus in view`, Object.values(menu).every(Boolean), JSON.stringify({ menu, first, keys, pad }));
       await b.screenshot(join(dir, `levels-${w}x${h}.png`));
     }
     await b.evaluate(`window.menuHud.dispose(), true`);
