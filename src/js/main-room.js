@@ -346,7 +346,7 @@
       '<button type="button" class="modal-close" aria-label="Close room controls">×</button></header>' +
       '<section class="slab"><p role="status"></p><textarea readonly hidden aria-label="Room prompt"></textarea></section>' +
       '<nav><button type="button" class="primary"></button><button type="button">Check now</button>' +
-      '<button type="button" data-action="release">Give up reservation</button></nav>';
+      '<button type="button" data-action="release">Release reservation</button></nav>';
     const [title, timer, close, note, fallback, primary, check, release] = card.querySelectorAll("h2,time,button,p,textarea");
     const bar = document.createElement("div"), reopen = document.createElement("button");
     bar.className = "hq-room-bar banner-action"; bar.hidden = true;
