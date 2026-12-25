@@ -1,6 +1,6 @@
-// Local authoring only. The reviewed fallback already holds these shared
-// routines. Refer to exact declarations so re-baking preserves made.source
-// and therefore the wardrobe and head fittings reviewed for that source.
+// Resolve exact declarations before building or baking. Keeping made.source
+// stable preserves the wardrobe and head fittings reviewed for that source.
+import { readFileSync } from "node:fs";
 import { sourceOf } from "./character-bake.mjs";
 
 const helpers = new Set(["b", "onHead", "byH", "arms", "legs", "loft", "plate", "collar", "pl", "snapback", "belt",
@@ -35,8 +35,8 @@ export const personalSource = (source, shared) => blocks(source).map(block => {
 
 export class HelperReferenceError extends Error {}
 
-// Use only this handle's reviewed fallback. A marker supplies neither a
-// path nor code. Missing, duplicated or edited references stop the preview.
+// For personal authoring, pass only this handle's expanded fallback. No
+// paths or code in markers. Missing, duplicated or edited references fail.
 export const expandHelpers = (source, fallback) => {
   if (!source.includes(marker)) return source;
   const available = new Map();
@@ -52,3 +52,10 @@ export const expandHelpers = (source, fallback) => {
     return block + (line.endsWith("\r") ? "\r" : "");
   }).join("\n");
 };
+
+// Only checked-in island builders can draw from the full library. Read it
+// as text so each declaration still closes over the builder's own locals.
+let parts;
+export const expandCast = source => source.includes(marker)
+  ? expandHelpers(source, parts ??= readFileSync(new URL("./character-parts.js", import.meta.url), "utf8"))
+  : source;

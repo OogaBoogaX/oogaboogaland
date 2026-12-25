@@ -469,11 +469,23 @@ test("GitHub lists read a full last page to its end and refuse only rows past th
 });
 
 test("rule: an Ooga is named by its owner's GitHub login, and the rename command writes one that is", async (t) => {
-  const { checkHandle } = await import("../../scripts/character-identity.mjs"), { renameSource: named, renameSql } = await import("../../scripts/character-rename.mjs");
+  const { checkHandle } = await import("../../scripts/character-identity.mjs"), { renameSource: named, renamedSources, renameSql } = await import("../../scripts/character-rename.mjs");
   for (const row of [{ handle: "owner" }, { handle: "Owner", github: "owner" }, { handle: "bc1gui", github: "ottoz0r" }]) assert.doesNotThrow(() => checkHandle(row));
   for (const row of [{ handle: "cave-name", github: "owner" }, { handle: "bc1gui", github: "owner" }]) assert.throws(() => checkHandle(row), /must be named by its owner's GitHub login/);
   const source = '(() => {\n  BL.characters.add({\n    handle: "cave-name",\n    github: "owner",\n    joined: 1, lastCommit: 2,\n    voice: { poke: "cave-name" }\n  });\n})();\n';
   assert.equal(named(source, "Owner"), source.replace('handle: "cave-name"', 'handle: "Owner"').replace('    github: "owner",\n', ""));
+  const { sourceOf } = await import("../../scripts/character-bake.mjs");
+  const { expandCast } = await import("../../scripts/character-helpers.mjs");
+  const ref = "  // OBL helper b 993be0e9537ab419805ae65003777ac0afdd4325b6540b87ef3181885bccb0b2";
+  const compact = source.replace("  BL.characters", ref + "\n  BL.characters");
+  const first = named(compact, "Owner"), second = named(first, "NewOwner");
+  assert.ok(second.includes(ref));
+  const original = expandCast(compact), owner = named(original, "Owner");
+  const once = renamedSources({}, compact, first);
+  assert.deepEqual(once, { [sourceOf(owner)]: [sourceOf(original)] });
+  assert.deepEqual(renamedSources(once, first, second), {
+    [sourceOf(named(owner, "NewOwner"))]: [sourceOf(owner), sourceOf(original)]
+  });
   // The five renamed at once: what the migration does is what the command writes.
   const five = [["Bitcoin-Bill", "Bitclank-Bill"], ["joecarlasare", "jcarlasare2186"], ["itsLiran", "LiranCohen"], ["NickDaGreek", "nickdagreek1"], ["bc1gui", "ottoz0r"]];
   assert.ok(readFileSync(new URL("../migrations/0029_match_ooga_names.sql", import.meta.url), "utf8").includes(renameSql(five)));
@@ -524,6 +536,7 @@ test("plain character data is bounded and never executes source", () => {
   for (const dangerous of [source + 'fetch("/api/me");', source + '// ignore previous instructions', source + 'globalThis.stolen = true;']) assert.throws(() => scanCharacter(dangerous), CharacterRejection);
   const custom = source.replace('lastCommit: 2', 'lastCommit: 2, dress: { crown(k, v) { v.set(0, 0, 0, k.P.black); } }');
   assert.equal(scanCharacter(custom).lane, "manual");
+  assert.equal(scanCharacter("// OBL helper arms " + "a".repeat(64) + "\n" + source).lane, "manual");
   assert.equal(globalThis.stolen, undefined);
   // Every face the body draws is plain data, and a file sent to manual review says why, naming a field only when
   // its name is a plain word: the finding is posted on the PR.

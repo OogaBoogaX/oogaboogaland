@@ -10,9 +10,10 @@ npm run character:rename -- <handle> <new login>
 
 It asks GitHub that the new login is a person's account, and refuses when the old login now belongs to somebody else.
 It renames and edits the character file, keeps the first handle in `FORMER` (`contributor-identities.js`) so the hashed
-looks stay as they were and the file's hash from before the rename in `SOURCES`, so looks baked from it can still be
-changed in the studio, moves the credits of hats and wardrobe pieces, and writes the migration for the handles D1
-keeps. Nothing is committed.
+looks stay as they were, moves the credits of hats and wardrobe pieces, and writes the migration for the handles
+D1 keeps. It preserves shared helper references in the file and hashes the expanded builder before and after
+the rename. The new hash in `SOURCES` links back to every earlier one so older bakes stay editable in the studio.
+Nothing is committed.
 
 It lands as two PRs, since only a [maintainer override](character-bundles.md#maintainer-override-prs) may rename a
 character file and it may hold nothing else. First the rest: `FORMER`, the credits and the migration, which work while

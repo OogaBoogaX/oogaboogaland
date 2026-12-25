@@ -55,6 +55,8 @@ export const validateCharacterData = (row, now = Date.now()) => {
 export const parseSafeCharacter = (source, now = Date.now()) => {
   if (typeof source !== "string" || Buffer.byteLength(source) > 32768) reject("Character source exceeds 32 KiB.");
   if (instruction.test(source) || /[\u0000\u202a-\u202e\u2066-\u2069]/.test(source)) reject("Suspicious instruction text or invisible direction controls found.");
+  // These comments become declarations when the island builds the cast.
+  if (source.includes("// OBL helper ")) reject("Shared helper references need manual review.");
   const tokens = [];
   for (let i = 0; i < source.length;) {
     if (/\s/.test(source[i])) { i++; continue; }
