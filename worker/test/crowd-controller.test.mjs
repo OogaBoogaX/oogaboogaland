@@ -1897,9 +1897,15 @@ test("contract: private generator sockets use real Room admission, body claims, 
     assert.deepEqual(replies.map(r => r.webSocket.readyState), [3, 3, 1]);
     assert.equal((await (await upgrade(0, 11)).reply).status, 404);
     assert.deepEqual([serial(0), room.players.size, room.joins.size], [12, 3, 0]);
-    // rule: a join that fails is its own caller's error. The next upgrade of that player still gets in.
+    // rule: a join that fails is its own caller's error. Its player leaves at once, and the next upgrade of
+    // that player still gets in.
     ctx.storage.setAlarm = async () => { throw new Error("Alarm write failed"); };
     alarm = undefined;
+    const alone = await upgrade(3, 8, 10000);
+    assert.equal(serial(3), 8);
+    await next();
+    await assert.rejects(alone.reply, /Alarm write failed/);
+    assert.deepEqual([serial(3), room.players.size, room.joins.size], [undefined, 3, 0]);
     const failed = await upgrade(3, 9, 10000), again = await upgrade(3, 10, 10000);
     await next();
     await assert.rejects(failed.reply, /Alarm write failed/);

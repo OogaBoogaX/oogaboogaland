@@ -312,7 +312,12 @@ export class CrowdRoom extends Room {
     const join = this.#join(who, this.joins.get(who.id));
     this.joins.set(who.id, join);
     try { return await join; }
-    finally { if (this.joins.get(who.id) === join) this.joins.delete(who.id); }
+    catch (error) {
+      // The caller never gets its end of this connection, so its player leaves at once.
+      const p = this.players.get(who.id);
+      if (p?.fixtureSerial === who.fixtureSerial) this.evict(p, "expired");
+      throw error;
+    } finally { if (this.joins.get(who.id) === join) this.joins.delete(who.id); }
   }
 
   async #admit(request) {
