@@ -303,13 +303,16 @@ export class CrowdRoom extends Room {
   }
 
   // Bound only to a trusted generator. Never forward the incoming request to Room.
-  // The ticket and the seat are checked before the home is taken, so a burst
-  // of joins does not queue behind each other's remote calls. Only the
-  // admission itself holds the home.
+  // As in Room, one player's upgrades keep their order and nobody else waits for them.
+  // A lock round the join would keep every reply back until a whole burst is in.
   async fetch(request) {
     if (this.ctx.id.name === "island-props") return refused();
     const who = await this.#admit(request);
-    return who ? this.ctx.blockConcurrencyWhile(() => this.#join(who)) : refused();
+    if (!who) return refused();
+    const join = this.#join(who, this.joins.get(who.id));
+    this.joins.set(who.id, join);
+    try { return await join; }
+    finally { if (this.joins.get(who.id) === join) this.joins.delete(who.id); }
   }
 
   async #admit(request) {
@@ -332,7 +335,8 @@ export class CrowdRoom extends Room {
     return !this.socketHome || await this.socketHome.verify(who, headers) ? who : null;
   }
 
-  async #join(who) {
+  async #join(who, prior) {
+    if (prior) try { await prior; } catch { /* the next upgrade can still proceed */ }
     if (this.players.get(who.id)?.fixtureSerial >= who.fixtureSerial || this.fenced ||
         Date.now() >= who.fixtureUntil) return refused();
     const result = await super.acceptPlayer(new Request(CROWD_ORIGIN + "/room"), who);

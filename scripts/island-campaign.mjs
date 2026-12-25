@@ -154,7 +154,7 @@ const settings = { ...base, CROWD_ROOM_MODE: "partitioned", MOTION_CONTROL: new 
 if (job) settings.CROWD_MOTION_LIMITS = JSON.stringify(phaseLimits(job));
 if (job?.inspect) settings.CROWD_INSPECTOR = namespace(CrowdInspector, settings);
 // The runtime holds the first incoming upgrade until constructor restoration finishes.
-// Ticket redemption now runs before the join's own blockConcurrencyWhile.
+// A join takes no lock of its own.
 class LocalRoom extends CrowdRoom {
   async fetch(request) {
     await this.ctx.ready;

@@ -1649,8 +1649,7 @@ test("contract: private generator sockets use real Room admission, body claims, 
   const lease = await h.reserve(ask(0)), driver = fixtureDriver(controller, rooms, lease, 1, h.env.CROWD_CONTROLLER);
   t.after(() => driver.stop());
   // regression: every player of a case joins in the first tick, and a home took the joins one at a time,
-  // each behind its own ticket and seat checks. The checks of the driver's four lanes now overlap, and
-  // only the admission itself holds the home.
+  // each behind its own ticket and seat checks. The checks of the driver's four lanes now overlap.
   let redeeming = 0, together = 0;
   controller.redeemFixtures = async function (...args) {
     together = Math.max(together, ++redeeming);
@@ -1847,19 +1846,67 @@ test("contract: private generator sockets use real Room admission, body claims, 
   assert.equal(room.players.size, 0);
   assert.equal(driver.stats().online, 0);
   assert.equal(driver.stats().failure, "kick-expired");
-  // rule: a stop that lands while a join waits for the home refuses that join. Its ticket was good when
-  // checked, so the fence is read again once the home is taken.
-  let open;
-  ctx.blockConcurrencyWhile(() => new Promise(resolve => { open = resolve; }));
-  controller.redeemFixtures = async () => ({ serial: 9, until: Date.now() + 60000,
-    items: [{ slot: 0, fixture: "fixture-0", display: "Fixture 0" }] });
-  const late = room.fetch(new Request(origin + "/fixture", { headers: { Upgrade: "websocket",
-    "x-run": plan.run, "x-machine": "0", "x-slot": "0", "x-serial": "9", "x-ticket": "late" } }));
-  await new Promise(resolve => setImmediate(resolve));
-  delete controller.redeemFixtures;
-  assert.equal((await room.stopFixtures(plan.run)).sockets, 0);
-  open();
-  assert.equal((await late).status, 404);
+  // From here a stub answers for the tickets, and each join waits for its alarm read until the test lets it go on.
+  {
+    const read = ctx.storage.getAlarm, set = ctx.storage.setAlarm, held = [], start = Date.now();
+    const next = async () => { held.shift()(); await new Promise(resolve => setImmediate(resolve)); };
+    const upgrade = async (slot, serial, lease = 60000) => {
+      controller.redeemFixtures = async () => ({ serial, until: start + lease,
+        items: [{ slot, fixture: "fixture-" + (slot + 1), display: "Test Ooga " + (slot + 1) }] });
+      const reply = room.fetch(new Request(origin + "/fixture", { headers: { Upgrade: "websocket",
+        "x-run": plan.run, "x-machine": "0", "x-slot": "" + slot, "x-serial": "" + serial, "x-ticket": "stub" } }));
+      reply.catch(() => {});
+      await new Promise(resolve => setImmediate(resolve));
+      return { reply };
+    };
+    const serial = slot => room.players.get(2 ** 40 + slot)?.fixtureSerial;
+    alarm = undefined;
+    ctx.storage.getAlarm = async () => { const value = await read(); return new Promise(resolve => held.push(() => resolve(value))); };
+    // regression: a home let its players in one at a time and kept every reply back until the whole burst was
+    // in. Three that arrive together are all in while the first still waits. The earliest lease has the alarm.
+    const burst = [await upgrade(0, 9), await upgrade(1, 9, 20000), await upgrade(2, 9, 40000)];
+    assert.deepEqual([held.length, room.players.size], [3, 3]);
+    while (held.length) await next();
+    assert.deepEqual((await Promise.all(burst.map(b => b.reply))).map(r => r.status), [101, 101, 101]);
+    assert.equal(alarm, start + 20000);
+    // rule: one player's upgrades keep their order. Each newer one waits, then replaces the connection before
+    // it, and one that comes after them with an older lease changes nothing.
+    const older = await upgrade(0, 10), newer = await upgrade(0, 11);
+    assert.deepEqual([held.length, serial(0)], [1, 10]);
+    await next();
+    const newest = await upgrade(0, 12);
+    assert.deepEqual([held.length, serial(0)], [1, 11]);
+    await next();
+    assert.deepEqual([held.length, serial(0)], [1, 12]);
+    await next();
+    const replies = await Promise.all([older, newer, newest].map(u => u.reply));
+    assert.deepEqual(replies.map(r => r.webSocket.readyState), [3, 3, 1]);
+    assert.equal((await (await upgrade(0, 11)).reply).status, 404);
+    assert.deepEqual([serial(0), room.players.size, room.joins.size], [12, 3, 0]);
+    // rule: a join that fails is its own caller's error. The next upgrade of that player still gets in.
+    ctx.storage.setAlarm = async () => { throw new Error("Alarm write failed"); };
+    alarm = undefined;
+    const failed = await upgrade(3, 9, 10000), again = await upgrade(3, 10, 10000);
+    await next();
+    await assert.rejects(failed.reply, /Alarm write failed/);
+    ctx.storage.setAlarm = set;
+    await next();
+    assert.deepEqual([(await again.reply).status, serial(3), alarm], [101, 10, start + 10000]);
+    // rule: a lease that ends and a stop that lands while a join waits both refuse it. Its ticket was good when
+    // checked, so the join looks again before it lets the player in.
+    const first = await upgrade(4, 9), lapsed = await upgrade(4, 10, 5000);
+    h.advance(5000);
+    await next();
+    assert.deepEqual([(await first.reply).status, (await lapsed.reply).status, serial(4)], [101, 404, 9]);
+    const last = await upgrade(4, 11), late = await upgrade(4, 12);
+    assert.equal((await room.stopFixtures(plan.run)).sockets, 0);
+    await next();
+    assert.equal((await last.reply).webSocket.readyState, 3);
+    assert.equal((await late.reply).status, 404);
+    assert.deepEqual([room.players.size, room.joins.size, held.length], [0, 0, 0]);
+    delete controller.redeemFixtures;
+    ctx.storage.getAlarm = read;
+  }
   await wake();
   assert.ok(room.fixtureCounts(plan.run).fenced);
   assert.equal(room.fixtureView(plan.run), null);
