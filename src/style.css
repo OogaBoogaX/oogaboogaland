@@ -18409,6 +18409,75 @@ dialog.poker-chips > p:empty { display:none; }
   :root body .minimap-panel :is(.minimap-list button, .minimap-card .actions button, .minimap-layers button, .minimap-tabs button) { min-height: 44px; }
 }
 
+/* Ember Den table choices. The live bets, hands and clocks keep their own geometry. */
+#poker dialog:is(.poker-leave:not(.rail-ticket,#den-suite),.poker-sheet) {
+  border: 1px solid var(--ui-edge); box-shadow: 0 12px 42px #0008;
+}
+#poker dialog:is(.poker-leave:not(.rail-ticket,#den-suite),.poker-sheet) > :is(header,h3) {
+  background: var(--body); color: var(--pk-bright); border-bottom: 1px solid var(--ui-edge); text-shadow: none;
+}
+#poker dialog:is(.poker-leave:not(.rail-ticket,#den-suite),.poker-sheet) > header > button {
+  margin-right: 0; border: 0; box-shadow: none; background: transparent;
+}
+#poker dialog:is([aria-labelledby="poker-leave-title"],#blackjack-leave,[data-poker="room-leave"]) > div {
+  display: grid; grid-template-columns: minmax(0,1fr); gap: 4px;
+}
+#poker dialog.poker-leave button:is([data-poker="stay"],[data-bj="leave-stay"]) { border: 0; color: var(--pk-ink); background: var(--pk-bright); }
+#poker dialog.poker-leave button:is([data-poker="hold-leave"],[data-poker="confirm-leave"],[data-bj="leave-confirm"],[data-poker="room-confirm"]) {
+  white-space: normal; border: 0; box-shadow: none;
+}
+#poker dialog.poker-rules:is([data-poker="rules"],#blackjack-rules) fieldset > [role=group]:not(.poker-rules-bots) {
+  display: grid; grid-template-columns: repeat(auto-fit,minmax(min(70px,100%),1fr)); gap: 2px;
+}
+#poker dialog.poker-rules fieldset > [role=group] > button, #poker dialog.poker-rules .poker-rules-foot > button,
+#poker dialog.poker-sheet .poker-sheet-nav button, #poker-panel :is(.den-pick,.poker-chip-styles,.poker-sheet-nav,.den-nav) button {
+  box-sizing: border-box; min-height: 44px; min-width: 0; padding: 6px 4px; white-space: normal; overflow-wrap: anywhere;
+  border: 0; box-shadow: none; border-radius: var(--ui-r-in); letter-spacing: normal;
+}
+#poker dialog.poker-rules fieldset button[aria-pressed=true]::before,
+#poker dialog.poker-sheet .poker-sheet-nav button[aria-pressed=true]::before,
+#poker-panel :is(.den-pick,.poker-chip-styles,.poker-sheet-nav) button[aria-pressed=true]::before { content: none; }
+#poker dialog.poker-rules fieldset button[aria-pressed=true], #poker dialog.poker-sheet .poker-sheet-nav button[aria-pressed=true],
+#poker-panel :is(.den-pick,.poker-chip-styles,.poker-sheet-nav,.den-nav) button:is([aria-pressed=true],[aria-selected=true]) {
+  background: var(--ui-on-face); color: var(--ui-on-text); text-decoration: underline; text-underline-offset: 4px; box-shadow: none;
+}
+#poker dialog.poker-rules .poker-rules-foot { display: grid; grid-template-columns: 1fr 2fr; gap: 6px; }
+#poker dialog.poker-rules .poker-rules-bots { justify-content: center; gap: 18px; }
+#poker .poker-chips > ol { max-height: clamp(86px,calc(100dvh - 20rem),460px); margin-inline: 16px; }
+#poker .poker-chips li { min-height: 48px; border-radius: 0; }
+#poker .poker-chips li + li { border-top: 1px solid var(--ui-edge); }
+#poker .poker-chips .poker-rules-head h3 { white-space: normal; }
+#poker .poker-sheet-nav, #poker-panel .poker-sheet-nav { gap: 2px; }
+#poker .poker-sheet :is(.poker-activity,.poker-table-facts,.poker-lobby-options) {
+  background: none; box-shadow: none; border: 0; border-radius: 0; padding-inline: 0;
+}
+#poker .poker-sheet .poker-mode-picker { padding-top: 12px; border-top: 1px solid var(--ui-edge); }
+#poker-panel :is(.den-group,.den-nav) { border: 0; border-radius: 0; padding: 0; background: none; }
+#poker-panel .den-set { padding: 4px 0; min-height: 44px; gap: 8px; }
+#poker-panel .den-set input[type=range] { max-width: 46%; }
+#poker-panel .den-pick { gap: 2px; }
+#poker-panel .den-pick button { min-width: 38px; padding-inline: 8px; }
+#poker-panel .den-set:has(.poker-chip-styles) { flex-wrap: wrap; }
+#poker-panel .den-set .poker-chip-styles { display: grid; grid-template-columns: repeat(6,minmax(0,1fr)); flex: 1 1 228px; gap: 2px; }
+#poker-panel :is(.den-set,.den-nav,.poker-sheet-nav) button:focus-visible { outline-offset: -2px; }
+#poker #bj-callout { animation: none; text-shadow: none; background: var(--pk-deep); border: 1px solid var(--edge); box-shadow: 0 4px 14px #0006; }
+#poker #bj-callout::before { content: none; }
+#poker #bj-callout .bj-callout-chips { color: var(--edge); }
+#chair-invitation:not([hidden]) { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 4px; border-color: var(--ui-edge); }
+#chair-invitation p { grid-column: 1 / -1; overflow-wrap: anywhere; }
+#chair-invitation button, :is(#held-seat,#poker .poker-held) .poker-held-buttons button {
+  margin: 0; min-height: 44px; padding: 4px 8px; border: 0; border-radius: var(--ui-r-in); background: none; color: var(--ui-text); font: 650 13px var(--ui-font);
+}
+#chair-invitation button:first-of-type, :is(#held-seat,#poker .poker-held) .poker-held-buttons .poker-held-back { background: var(--ui-on-face); color: var(--ui-on-text); }
+:is(#held-seat,#poker .poker-held) .poker-held-buttons .poker-give-up { color: #ffb4a6; }
+#chair-invitation button:hover, :is(#held-seat,#poker .poker-held) .poker-held-buttons button:hover { background: var(--ui-face-hover); }
+#chair-invitation button:focus-visible, :is(#held-seat,#poker .poker-held) .poker-held-buttons button:focus-visible { outline: 2px solid var(--ui-gold-bright); }
+#poker dialog.poker-rules:is([data-poker="rules"],#blackjack-rules) fieldset > [role=group]:has(> button:nth-child(5)) { grid-template-columns: repeat(5,minmax(0,1fr)); }
+@media (max-width: 400px) {
+  #poker dialog.poker-rules:is([data-poker="rules"],#blackjack-rules) fieldset > [role=group]:has(> button:nth-child(4):last-child) { grid-template-columns: repeat(2,minmax(0,1fr)); }
+  #poker dialog.poker-rules > :is(p,fieldset,.poker-rules-foot) { margin-inline: 12px; }
+}
+
 /* Shared HUD (game-menu.js, docs/hud-layout.md). The island and Ooga Chat share the tokens in native.css. */
 
 /* Mainland windows and prompts share the rail's glass. The floating boards and sheets own their resize edges. */
