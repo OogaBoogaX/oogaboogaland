@@ -3608,13 +3608,17 @@ export class Room extends DurableObject {
     // kept refusing never reached CLEANUP_MS.
     if (existing) { existing.revision = (existing.revision || 0) + 1; existing.mids = [...new Set(existing.mids.concat(mids))]; existing.midVersions = existing.midVersions || {}; for (const mid of mids) existing.midVersions[mid] = existing.revision; existing.inspect = existing.inspect || inspect; if (inspect) existing.inspectUntil = Date.now() + 20000; }
     else this.cleanupJobs.push({ session, at: Date.now(), revision: 0, mids: [...new Set(mids)], midVersions: Object.fromEntries(mids.map(mid => [mid, 0])), inspect, inspectUntil: inspect ? Date.now() + 20000 : 0 });
+    const queued = existing || this.cleanupJobs.at(-1);
     if (this.ctx && this.ctx.storage) await this.saveCleanup();
     for (const p of this.players.values()) if (p.zone === STUDIO_ZONE) this.sendStudio(p);
     // Persist and arm the retry before upstream I/O. Retired sessions never hold up a new one.
     if (!this.cleanupAt) this.cleanupAt = Date.now() + SWEEP_MS;
     if (this.ctx && this.ctx.storage) await this.ensureSweep();
-    if (deferred) this.background(this.retryCleanup(session, true));
-    else await this.retryCleanup(session);
+    if (deferred) return this.background(this.retryCleanup(session, true));
+    await this.retryCleanup(session);
+    // Expiry or a missing session removes a job without confirming its
+    // tracks. Only a provider receipt takes the MIDs off the job itself.
+    return queued.mids.length === 0;
   }
 
   // A full queue lets go of its oldest jobs for sessions no player holds any more, rather than refuse everyone's voice

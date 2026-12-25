@@ -347,6 +347,45 @@ test("contract: answers are single-use, specific to the live offer and revalidat
   }
 });
 
+test("regression: speakers who leave or publish again during an answer end only their own tracks once each close is confirmed", async () => {
+  for (const [when, confirmed] of [["before", true], ["during", true], ["before", false], ["during", false],
+    ["expired", false], ["strict", false]]) {
+    const { room, p, pull } = fixture(), order = [], heard = new Set([2, 3, 4]);
+    for (const id of [3, 4]) room.players.set(id, { id, voice: { pub: "leaver" + id, track: "providerTrack", gen: id } });
+    let lists = 0;
+    Object.assign(room, { env: { ENVIRONMENT: "staging", VOICE_WIDE: "1" }, cleanupJobs: [], updateVoice() { lists++; },
+      voicePlan: () => new Map([[1, [...heard]]]),
+      sfu: {
+        newTracks: async (session, { tracks }) => ({ tracks: tracks.map((t, i) => ({ ...t, mid: "m" + i })),
+          sessionDescription: "offer", requiresImmediateRenegotiation: true }),
+        async renegotiate() { order.push("answer"); if (when === "during") heard.delete(3); },
+        async closeTracks(session, mids) {
+          if (!confirmed) throw new Error("no reply");
+          order.push("close " + mids);
+          room.players.get(4).voice.gen = 5; // Another one publishes again meanwhile.
+          return { tracks: mids.map(mid => ({ mid })) };
+        }
+      } });
+    delete room.queueClose;
+    const { offer } = await (await pull([2, 3, 4])).json();
+    if (when !== "during") heard.delete(3);
+    // Expiry takes a job out of the queue without the provider ever confirming the close.
+    if (when === "expired") room.cleanupJobs.push({ session: p.voice.sub, at: 0, mids: ["m1"] });
+    if (when === "strict") { room.env.VOICE_VERIFY_ROOM = "1"; p.zone = "arcade"; }
+    const reply = await room.voiceOperation("renegotiate", { headers: new Headers({ "x-player-id": "1" }),
+      json: async () => ({ offer, sdp: "answer" }) }, p);
+    assert.equal(reply.status, confirmed ? 200 : 409, when);
+    assert.equal(p.voice.sub, confirmed ? "providerReceiver" : null);
+    assert.deepEqual({ ...p.voice.mids }, confirmed ? { m0: 2 } : {});
+    // No answer may start a track that is still open.
+    const closes = confirmed ? ["close m1", "close m2"] : [];
+    assert.deepEqual(order, when === "during" ? ["answer", ...closes] : confirmed ? [...closes, "answer"] : []);
+    // The page hears that 3 would be new if the same publication came back. 4 already is.
+    if (confirmed) assert.deepEqual({ ...p.voice.reopened }, { 3: 1 });
+    if (confirmed) assert.ok(lists);
+  }
+});
+
 test("contract: outside pulls verify both sides without sharing provider data", async () => {
   const f = fixture();
   const res = await f.pull();

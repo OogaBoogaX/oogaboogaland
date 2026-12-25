@@ -113,18 +113,32 @@ export async function answerReceiver(room, p, body, current) {
     for (const item of offer.sources.values()) if (item.remote) remote.add(item.id);
     const confirmed = remote.size && await room.siteBridge?.()?.resolve(p, remote);
     if (!live()) return false;
-    if (room.env.ENVIRONMENT === "staging" && room.env.VOICE_VERIFY_ROOM === "1") {
+    const strict = room.env.ENVIRONMENT === "staging" && room.env.VOICE_VERIFY_ROOM === "1";
+    if (strict) {
       const verify = roomVoiceReceiver(room, p, offer.sources, confirmed);
       if (verify && !await verify()) return false;
     }
     if (!live()) return false;
-    const allowed = new Set(room.voicePlan(p, offer.batch).get(p.id) || []);
+    const allowed = new Set(room.voicePlan(p, offer.batch).get(p.id) || []), gone = [];
     for (const [session, item] of offer.sources) {
-      const src = item.remote ? confirmed?.get(item.id) : room.voiceSource(item.id);
-      if (p.voice.mids[item.mid] !== item.id || !allowed.has(item.id) || src?.session !== session ||
-          src.gen !== item.gen || src.track !== item.track) return false;
+      const src = item.remote ? confirmed?.get(item.id) : room.voiceSource(item.id), held = p.voice.mids[item.mid] === item.id;
+      if (held && allowed.has(item.id) && src?.session === session && src.gen === item.gen && src.track === item.track) continue;
+      if (strict) return false;
+      offer.sources.delete(session);
+      gone.push(item.mid);
+      if (!held) continue;
+      delete p.voice.mids[item.mid];
+      // The page cannot see this close. The same publication must read as new if it is listed again.
+      if (room.voiceSource(item.id)?.gen === item.gen) (p.voice.reopened ||= {})[item.id] = (p.voice.reopened[item.id] || 0) + 1;
     }
-    return true;
+    if (!gone.length) return true;
+    // People come and go all the time in a busy place. Each ends only their own track. Without the
+    // provider's word that it closed, the whole receiver goes. Then check everyone who is left again.
+    room.receiverChanged(p);
+    room.saveAttachment(p);
+    room.updateVoice();
+    if (!await room.queueClose(offer.session, gone)) return false;
+    return authorized();
   }
   try {
     if (!await authorized()) return false;

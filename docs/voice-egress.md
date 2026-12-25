@@ -13,7 +13,9 @@ the Room adds a one-use offer token to each pull requiring an answer. The existi
 through its serialized renegotiation request and echoes that token. Deploy the compatible page first.
 The receiver keeps one pending offer in memory for 15 seconds. It checks the socket, receiver,
 publication generations, live MIDs and current hearing plan before and after the provider accepts
-the answer. Failure or timeout retires that receiver through normal cleanup. A failed answer
+the answer. A speaker who left, walked away or published again since the pull loses only that
+track, and the provider must confirm its close before the answer can stand. Any other failure, a
+timeout or, with `VOICE_VERIFY_ROOM=1`, any change retires that receiver through normal cleanup. A failed answer
 or a pull or close without a usable reply gets a fresh receiver on retry, even if the Room has since
 sent an empty peer list. An explicit capacity refusal keeps the working tracks and retries
 the missing speakers on the same session when the list changes or the slow timer fires.
