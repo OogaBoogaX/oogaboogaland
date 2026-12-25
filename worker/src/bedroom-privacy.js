@@ -50,7 +50,7 @@ const paintedWindow = async env => {
       AND NOT EXISTS (SELECT 1 FROM main_room_holds WHERE room_key = m.room_key)`).first();
   if (!row || (await inactiveRooms(env)).has(row.subject)) return null;
   const [shown] = await visibleRevisions(db, [row]);
-  return shown.revoked ? null : row.subject;
+  return shown.revoked || JSON.parse(shown.layout).interior ? null : row.subject;
 };
 export class BedroomPrivacy {
   constructor(room, protocol = {}) {
@@ -69,9 +69,10 @@ export class BedroomPrivacy {
   async refresh() {
     const db = this.room.env.DB;
     const painted = await paintedWindow(this.room.env);
+    const slot = editing(this.room.env) ? "(SELECT json_extract(designs, '$.active') FROM bedroom_layouts WHERE player_id = b.player_id)" : "NULL";
     const grants = this.owners === claims ? "NULL AS guest" : "g.guest";
     const join = this.owners === claims ? "" : "LEFT JOIN bedroom_guests g ON g.owner = b.player_id";
-    const { results } = await db.prepare(`SELECT b.room_key, b.player_id AS owner, p.login, m.layout,
+    const { results } = await db.prepare(`SELECT b.room_key, b.player_id AS owner, p.login, m.layout, ${slot} AS active,
       CASE WHEN json_valid(m.layout) THEN json_extract(m.layout, '$.palette') END AS palette,
       CASE WHEN json_valid(m.layout) THEN json_extract(m.layout, '$.architecture') END AS architecture,
       v.locked, v.dnd, v.suspend, coalesce(v.away, 1) AS away, v.pane, ${grants}
@@ -88,7 +89,11 @@ export class BedroomPrivacy {
         if (old?.owner !== row.owner || old.layout !== row.layout) changed = true;
         const r = old?.owner === row.owner ? old : { ...frame, key, owner: row.owner, held: false, present: false,
           door: frame.zone === "hq" ? 25.12 : 16.62, back: frame.radius + 4.3, mask: 0 };
-        Object.assign(r, { layout: row.layout, login: row.login, locked: !!row.locked, dnd: !!row.dnd, suspend: !!row.suspend,
+        // Repository withdrawal can delete a lower slot without changing
+        // the displayed layout. Remap seats under the same island input gate.
+        if (r.layout === row.layout && row.active !== null && r.active > row.active)
+          this.protocol.interiors?.refreshLayout?.(this.room, key, row.active);
+        Object.assign(r, { layout: row.layout, active: row.active, login: row.login, locked: !!row.locked, dnd: !!row.dnd, suspend: !!row.suspend,
           away: !!row.away, pane: !!row.pane, guests: new Set() });
         const design = row.architecture && JSON.parse(row.architecture);
         r.window = (key !== painted || !!row.palette) && design?.window?.material !== "wall";

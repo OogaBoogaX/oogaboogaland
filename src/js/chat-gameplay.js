@@ -40,7 +40,8 @@
     const volume = make("input", "hc-sound-level"), status = make("span", "help"), screen = make("div", "hc-screen");
     const words = make("p", ""), note = make("div", "hc-screen-note", words, again);
     const row = make("div", "hc-live-controls", status, watch, sound, volume, expand, stop, close);
-    const box = make("section", "hc-gameplay", screen, row);
+    const reminder = make("p", "hc-watch-note", "Watching keeps you in voice chat.");
+    const box = make("section", "hc-gameplay", screen, row, reminder);
     screen.append(note);
     box.hidden = screen.hidden = true;
     box.setAttribute("aria-label", island ? "Gameplay" : OC_MODES.live);
@@ -75,6 +76,7 @@
         : !live ? "The host is reconnecting. Gameplay comes back here by itself." : halted || waiting || "Connecting gameplay…";
       again.hidden = !live || !halted;
       again.disabled = !connection || !!reason() || !!game?.full;
+      reminder.hidden = host || wanted || !!blocked || !live;
       watch.hidden = host ? !!peer || !!retry : wanted;
       watch.disabled = !connection || !!blocked || !host && !live;
       watch.textContent = host ? "Resume" : "Watch gameplay";

@@ -55,7 +55,10 @@
         <div class="mx-line"><span data-count></span><button data-break>Intermission</button><button data-end>End show</button></div>
         <label data-timing hidden>Break length<select data-length><option value="60">1 minute</option><option value="300">5 minutes</option><option value="600">10 minutes</option></select></label>
       </article>
-      <div class="mx-line mx-wrap"><button data-quiet>Mute crowd</button><button data-allow>Disable tomatoes</button></div>
+      <fieldset class="mx-settings"><legend>Audience settings</legend>
+        <label>Mute crowd<input class="ui-setting" type="checkbox" data-quiet></label>
+        <label>Allow tomatoes<input class="ui-setting" type="checkbox" data-allow></label>
+      </fieldset>
       <details><summary>Book a show</summary>
         <form>
           <label>Show title<input name="film" required maxlength="48" placeholder="Name your screening"></label>
@@ -152,13 +155,10 @@
     };
     end.onclick=()=>{plan.cancel(plan.shows[0]);closed=true;finish();refresh();};
     const quiet=q("[data-quiet]"),allow=q("[data-allow]");
-    quiet.onclick=()=>{
-      policy.muted=!policy.muted;quiet.textContent=policy.muted?"Unmute crowd":"Mute crowd";
-      quiet.setAttribute("aria-pressed",String(policy.muted));
-    };
-    allow.onclick=()=>{
-      policy.tomatoes=!policy.tomatoes;allow.textContent=policy.tomatoes?"Disable tomatoes":"Enable tomatoes";
-      allow.setAttribute("aria-pressed",String(!policy.tomatoes));
+    quiet.checked=policy.muted;allow.checked=policy.tomatoes;
+    quiet.onchange=()=>{policy.muted=quiet.checked;};
+    allow.onchange=()=>{
+      policy.tomatoes=allow.checked;
       if(!policy.tomatoes)stress.stop();
       refresh();
     };

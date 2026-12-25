@@ -138,10 +138,12 @@ test("contract: a chat participant leaving the island releases the seat and keep
   };
   assert.equal((await refresh()).chatOnline, 0);
   assert.equal(up.players.size, 2);
+  assert.equal(up.occupiedSeats(), 2);
   peer.closed = { code: 1000 };
   up.webSocketClose(peer, 1000, "", true);
   const away = await refresh();
   assert.equal(up.players.size, 1);
+  assert.equal(up.occupiedSeats(), 1);
   assert.equal(up.players.has(5), false);
   assert.equal(up.roster.voices().has(5), false);
   assert.equal(away.changes[0].left, true);
@@ -150,6 +152,7 @@ test("contract: a chat participant leaving the island releases the seat and keep
   await island.join(up, 5, "another-one");
   const back = await refresh();
   assert.equal(up.players.size, 2);
+  assert.equal(up.occupiedSeats(), 2);
   assert.equal(back.chatOnline, 0);
   assert.equal(back.changes[0].id, 5);
   assert.equal(directory.summary().accounts, 2);
@@ -173,13 +176,17 @@ test("contract: the hosted island starts all five bedroom stages together, inclu
       assert.equal(welcomeOf(ws).lighting, true);
       assert.equal(welcomeOf(ws).interiors, true);
     }
-    // A stray local switch cannot leave the hosted service half enabled.
+    // A stray local switch cannot leave the hosted service half enabled. A split island's homes admit nobody
+    // to a private room and part no voices there, so its owners are offered nothing either.
     const off = { ...env, PERSONAL_BEDROOMS: "0", BEDROOM_ACCESS: "1", BEDROOM_PRIVACY: "1" };
-    assert.equal(protocol.bedroomsEnabled(off), false);
-    assert.equal(editing(off), false);
-    assert.equal(host("island", off).room().bedrooms, undefined);
-    assert.equal(protocol.lighting.enabled(off), false);
-    assert.equal(protocol.interiors.enabled(off), false);
+    const split = { ...env, MULTIPLAYER_RELEASE: "partitioned-v1", MOVEMENT_HOST: "partitioned" };
+    for (const flags of [off, split, { ...split, MOVEMENT_HOST: "drain" }]) {
+      assert.equal(protocol.bedroomsEnabled(flags), false);
+      assert.equal(editing(flags), false);
+      assert.equal(host("island", flags).room().bedrooms, undefined);
+      assert.equal(protocol.lighting.enabled(flags), false);
+      assert.equal(protocol.interiors.enabled(flags), false);
+    }
   }
 });
 

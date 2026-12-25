@@ -34,7 +34,7 @@
     <div class="poker-held-ring" aria-hidden="true"><b></b></div>
     <div class="poker-held-text">
       <strong>Seat held</strong><small>Sitting out while you are away</small>
-      <div class="poker-held-buttons"><button type="button" class="poker-held-back" data-held="back">Sit back</button><button type="button" class="poker-give-up" data-held="give-up">Give up</button></div>
+      <div class="poker-held-buttons"><button type="button" class="poker-held-back" data-held="back">Sit back</button><button type="button" class="poker-give-up" data-held="give-up">Give up seat</button></div>
     </div>
   </aside>
   <main class="stage" id="stage">
@@ -421,21 +421,41 @@
 
     <!-- The character studio's buttons (scene-studio.js), down the left side under the banner. -->
     <nav class="presets studio-side" aria-label="Character Studio" data-scene="studio" hidden>
-      <button type="button" data-action="studio-stand">Stand</button>
-      <button type="button" data-action="studio-chair">Chair</button>
-      <button type="button" data-action="studio-bed">Bed</button>
-      <button type="button" data-action="studio-hammock">Hammock</button>
-      <button type="button" data-action="studio-fire">Fire</button>
-      <button type="button" data-action="studio-physics" title="Loose crates, dice and barrels to knock about">Physics</button>
-      <button type="button" data-action="studio-pond" title="A pond to splash in: waves, floating props">Pond</button>
-      <button type="button" data-action="studio-props" title="Every loose prop back where it stood">Reset props</button>
-      <button type="button" data-action="studio-eyes" aria-pressed="false" title="Through the Ooga's own eyes">1st person</button>
-      <button type="button" data-action="studio-third" aria-pressed="false" title="From behind and a little above; in combat, over its shoulder">3rd person</button>
-      <button type="button" data-action="studio-combat">Carry</button>
-      <button type="button" data-action="studio-free" aria-pressed="false" title="A camera of your own, flown anywhere round the Ooga">Free cam</button>
-      <button type="button" data-action="studio-night">Day</button>
-      <button type="button" data-action="studio-build" aria-pressed="false" title="A new Ooga's female build (reloads)">Female</button>
-      <button type="button" data-action="studio-speak" title="Say its voice lines in turn">Speak</button>
+      <details open>
+        <summary>Pose</summary>
+        <div>
+          <button type="button" data-action="studio-stand">Stand</button>
+          <button type="button" data-action="studio-chair">Chair</button>
+          <button type="button" data-action="studio-bed">Bed</button>
+          <button type="button" data-action="studio-hammock">Hammock</button>
+          <button type="button" data-action="studio-fire">Fire</button>
+        </div>
+      </details>
+      <details>
+        <summary>Test scene</summary>
+        <div>
+          <button type="button" data-action="studio-physics" title="Loose crates, dice and barrels to knock about">Physics</button>
+          <button type="button" data-action="studio-pond" title="A pond to splash in: waves, floating props">Pond</button>
+          <button type="button" data-action="studio-props" title="Every loose prop back where it stood">Reset props</button>
+        </div>
+      </details>
+      <details>
+        <summary>Camera &amp; play</summary>
+        <div>
+          <button type="button" data-action="studio-eyes" aria-pressed="false" title="Through the Ooga's own eyes">1st person</button>
+          <button type="button" data-action="studio-third" aria-pressed="false" title="From behind and a little above; in combat, over its shoulder">3rd person</button>
+          <button type="button" data-action="studio-combat">Carry</button>
+          <button type="button" data-action="studio-free" aria-pressed="false" title="A camera of your own, flown anywhere round the Ooga">Free cam</button>
+        </div>
+      </details>
+      <details>
+        <summary>Appearance</summary>
+        <div>
+          <button type="button" data-action="studio-night">Day</button>
+          <button type="button" data-action="studio-build" aria-pressed="false" title="A new Ooga's female build (reloads)">Female</button>
+          <button type="button" data-action="studio-speak" title="Say its voice lines in turn">Speak</button>
+        </div>
+      </details>
     </nav>
     <!-- The studio's This Ooga panel (scene-studio.js), down the right side: what the character's file gives its Ooga,
          and how much of the intake's 32,768 bytes it takes. It stands against the right edge, its left edge a grip
@@ -550,7 +570,7 @@
         </div>
       </section>
       <section class="panel" data-panel="roster" id="roster-panel" role="region" aria-label="Contributing Oogas">
-        <!-- The title, Sorted by and the list (#roster) are built here by roster-panel.js, shared with Ooga Chat. -->
+        <!-- The title, Sort by and the list (#roster) are built here by roster-panel.js, shared with Ooga Chat. -->
         <div class="panel-foot" id="account" hidden>
           <div class="reactions" id="cloud-reactions" hidden></div>
           <div class="reactions" id="cloud-chat-reactions" hidden></div>
@@ -571,25 +591,28 @@
         <details class="players-settings" id="players-settings">
           <summary>Advanced settings</summary>
           <div class="players-settings-content">
-            <label class="players-speak" hidden><input type="checkbox" id="players-auto-pause"> Automatically pause voice links in locked bedrooms</label>
             <div class="players-hearing" id="players-hearing">
               <label class="players-hearing-label" for="players-hearing-range">Hearing range</label>
               <input type="range" id="players-hearing-range" min="1" max="61" step="1" value="61" aria-describedby="players-hearing-help" aria-valuetext="No limit">
               <output class="players-hearing-value" id="players-hearing-value" for="players-hearing-range">No limit</output>
               <span class="players-hearing-help" id="players-hearing-help">Voices at or beyond this range are automatically muted</span>
             </div>
+            <h3 class="section-head">Voice preferences</h3>
+            <label class="players-speak" hidden><input type="checkbox" class="ui-setting" id="players-auto-pause"> Automatically pause voice links in locked bedrooms</label>
+            <label class="players-speak" id="players-speak" hidden><input type="checkbox" class="ui-setting" id="players-speak-input"> Read joins aloud</label>
+            <label class="players-speak" id="players-keys" title="Keeps your microphone shut on key and mouse clicks between your words. Adds a short delay to your voice." hidden><input type="checkbox" class="ui-setting" id="players-keys-input"> Keyboard noise filter</label>
+            <label class="players-speak"><input type="checkbox" class="ui-setting" id="players-mute-duels" aria-describedby="players-mute-duels-help"> Automatically mute duelists</label>
+            <p class="help" id="players-mute-duels-help">Until their duel ends. Your own duel pair is exempt.<br>Manual mute and volume choices stay unchanged.</p>
             <div id="players-diagnostics" hidden>
+              <h3 class="section-head">Privacy</h3>
               <div class="diagnostics-label">
-                <label class="players-speak"><input type="checkbox" id="players-diagnostics-input" aria-describedby="players-diagnostics-help"> Report dropout diagnostics</label>
+                <label for="players-diagnostics-input">Report dropout diagnostics</label>
                 <button type="button" id="players-diagnostics-info" aria-label="About dropout diagnostics" aria-expanded="false" aria-controls="players-diagnostics-help" aria-describedby="players-diagnostics-help">?</button>
+                <input type="checkbox" class="ui-setting" id="players-diagnostics-input" aria-describedby="players-diagnostics-help">
               </div>
               <p class="help" id="players-diagnostics-help" role="tooltip" hidden>Optional: send notable connection dropouts to our Cloudflare service, linked to your signed-in account, for later analysis. No voice, chat, names or positions. Kept for up to 8 days; account deletion removes reports. Your choice is remembered for this account in this browser. Turning this off stops new reports.</p>
               <p class="help" id="players-diagnostics-status">Off</p>
             </div>
-            <label class="players-speak" id="players-speak" hidden><input type="checkbox" id="players-speak-input"> Read joins aloud</label>
-            <label class="players-speak" id="players-keys" title="Keeps your microphone shut on key and mouse clicks between your words. Adds a short delay to your voice." hidden><input type="checkbox" id="players-keys-input"> Keyboard noise filter</label>
-            <label class="players-speak"><input type="checkbox" id="players-mute-duels" aria-describedby="players-mute-duels-help"> Automatically mute duelists</label>
-            <p class="help" id="players-mute-duels-help">Until their duel ends. Your own duel pair is exempt.<br>Manual mute and volume choices stay unchanged.</p>
           </div>
         </details>
         <div class="players slab" id="players-list">
@@ -649,8 +672,8 @@
             </span>
           </div>
           <div class="pm-actions" id="pm-confirm" hidden>
-            <button type="button" class="pm-button" id="pm-fresh">It's new: use it</button>
-            <button type="button" class="pm-button pm-quiet" id="pm-other">Choose another file</button>
+            <button type="button" class="pm-button" id="pm-fresh">Use this new file</button>
+            <button type="button" class="pm-button pm-quiet" id="pm-other">Choose another</button>
           </div>
           <p class="pm-print" id="pm-print-line" title="A digest of the whole pad file: the same digits on both sides mean the same file. Compare them outside Ooga." hidden>Check with <span id="pm-print-peer"></span>: <code id="pm-print"></code></p>
           <ol class="chat-log slab pm-log" id="pm-log" role="log" aria-live="polite" aria-label="Private conversation" tabindex="0"></ol>
@@ -668,6 +691,7 @@
             <label for="chat-display">Name</label>
             <input id="chat-display" type="text" minlength="3" maxlength="24" aria-describedby="chat-display-status">
             <button type="submit" class="chat-display-save" id="chat-display-save">Save</button>
+            <button type="button" class="link" id="chat-display-cancel">Cancel</button>
           </form>
           <p class="chat-display-status" id="chat-display-status" role="status" aria-live="polite"></p>
         </div>
@@ -1335,7 +1359,7 @@
       <div class="raid-call" id="raid-call" hidden aria-live="polite">&nbsp;</div>
       <section class="race-pause raid-pause" id="raid-pause" hidden aria-label="Paused">
         <h2><span data-sign>Paused</span></h2>
-        <p class="help raid-pause-help" data-coarse="Resume plays on. Exit Game ends the run." data-pad="A or Start resumes. Exit Game ends the run.">P or Escape resumes. Exit Game ends the run.</p>
+        <p class="help raid-pause-help" data-coarse="Tap Resume to keep playing. Exit Game ends the run." data-pad="A or Start resumes. Exit Game ends the run.">P or Escape resumes. Exit Game ends the run.</p>
         <div class="actions">
           <button type="button" data-action="raid-resume">Resume</button>
           <button type="button" data-action="leave">Exit Game</button>
@@ -1387,7 +1411,7 @@
           <li><button type="button" class="raid-secret" data-action="raid-secret:stages" data-secret="stages" aria-pressed="false" data-name="Stage select" data-note="Pick the stage on the title card." data-locked-note="Clear stage 4 to learn it."><b>Stage select</b><small>Pick the stage on the title card.</small><i>Off</i></button></li>
           <li><button type="button" class="raid-secret" data-action="raid-secret:mirror" data-secret="mirror" aria-pressed="false" data-name="Mirror mode" data-note="The raid flipped left to right." data-locked-note="Finish the loop to learn it."><b>Mirror mode</b><small>The raid flipped left to right.</small><i>Off</i></button></li>
         </ul>
-        <p class="help raid-secrets-help" data-coarse="Tap a secret to turn it on or off.&#10;Secrets that ease the raid cost the best and tickets." data-pad="D-pad picks, A turns on or off, B closes.&#10;Secrets that ease the raid cost the best and tickets.">Up and down pick, Enter turns on or off, Escape closes.&#10;Secrets that ease the raid cost the best and tickets.</p>
+        <p class="help raid-secrets-help" data-coarse="Tap to switch.&#10;Assists and later starts disable best scores and tickets." data-pad="D-pad to choose, A to switch, B to close.&#10;Assists and later starts disable best scores and tickets.">↑ and ↓ to choose, Enter to switch, Escape to close.&#10;Assists and later starts disable best scores and tickets.</p>
         <div class="actions">
           <button type="button" data-action="raid-secrets-close">Done</button>
         </div>
@@ -1458,6 +1482,7 @@
         </div>
       </section>
       <section class="race-pause" id="carnival-pause" hidden aria-label="Paused">
+        <p class="game-intro-kicker" id="carnival-paused-game"></p>
         <h2><span data-sign>Paused</span></h2>
         <p class="help carnival-help" id="carnival-help">&nbsp;</p>
         <div class="actions">
@@ -1709,21 +1734,21 @@
         <div class="orbit-head">
           <button type="button" class="panel-fold" data-fold="orbit-build" aria-label="Hide the parts">&lsaquo;</button>
           <h2><span data-sign>Ooga Orbit</span> <span class="garage-medal garage-cup" id="orbit-medal" hidden></span></h2>
-          <p class="help">Stack from the engine up, pod on top.</p>
+          <p class="help">Engine first, pod on top.</p>
         </div>
         <nav class="orbit-tabs" id="orbit-tabs" aria-label="Part kinds"></nav>
         <div class="orbit-parts" id="orbit-parts"></div>
-        <p class="orbit-keys" id="orbit-help">Tap a part to add it</p>
+        <p class="orbit-keys" id="orbit-help"></p>
       </section>
       <button type="button" class="panel-edge panel-edge-left" data-fold="orbit-build">Parts</button>
       <section class="garage orbit-panel orbit-rocket fold-panel fold-right" id="orbit-rocket" aria-label="Your rocket">
         <div class="orbit-rocket-head">
-          <h3>Your rocket <small id="orbit-bill"></small></h3>
+          <h3><span class="wide">Your </span>rocket <small id="orbit-bill"></small></h3>
           <button type="button" class="panel-fold panel-fold-inline" data-fold="orbit-rocket" aria-label="Hide the rocket">&rsaquo;</button>
           <button type="button" class="orbit-pilot" id="orbit-pilot">Pilot <b id="orbit-pilot-name"></b></button>
         </div>
         <div class="orbit-ready-rockets">
-          <h4 class="section-head">Ready<span class="wide"> rockets</span> <button type="button" class="orbit-clear" id="orbit-clear">clear<span class="wide"> the pad</span></button></h4>
+          <h4 class="section-head">Ready<span class="wide"> rockets</span> <button type="button" class="orbit-clear" id="orbit-clear" aria-label="Clear the pad">Clear<span class="wide"> the pad</span></button></h4>
           <div class="orbit-presets" id="orbit-presets"></div>
         </div>
         <div class="orbit-ready">
@@ -1870,8 +1895,8 @@
           <p class="mine-hint">Load above heat. Tap a breaker or cooler.</p>
         </div>
         <div class="mine-actions">
-          <button type="button" class="mine-act" data-action="mine-crack" id="mine-crack">Crack rocks<small id="mine-crack-note"></small></button>
-          <button type="button" class="mine-act" data-action="mine-loan" id="mine-loan"><span id="mine-loan-label">Take a loan</span><small id="mine-loan-note"></small></button>
+          <button type="button" class="mine-act" data-action="mine-crack" id="mine-crack"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m4 20 12-12M8 4c5-2 10 0 12 4l1 5-6-5z"/></svg>Crack rocks<small id="mine-crack-note"></small></button>
+          <button type="button" class="mine-act" data-action="mine-loan" id="mine-loan"><svg viewBox="0 0 24 24" aria-hidden="true"><ellipse cx="12" cy="6" rx="8" ry="3"/><path d="M4 6v11c0 4 16 4 16 0V6M4 11c0 4 16 4 16 0"/></svg><span id="mine-loan-label">Take a loan</span><small id="mine-loan-note"></small></button>
           <button type="button" class="mine-act mine-urgent" data-action="mine-on" id="mine-on" hidden>Everything back on</button>
           <button type="button" class="mine-act mine-quiet" data-action="mine-abandon" id="mine-abandon">Abandon shift<small>keep the score, end the run</small></button>
         </div>
@@ -2017,7 +2042,7 @@
           <div class="poker-held-ring" data-poker="held-ring" aria-hidden="true"><b data-poker="held-clock"></b></div>
           <div class="poker-held-text">
             <strong data-poker="held-title">Seat held</strong><small>Sitting out while you walk</small>
-            <div class="poker-held-buttons"><button type="button" class="poker-held-back" data-poker-action="return">Sit back</button><button type="button" class="poker-give-up" data-poker="give-up" data-poker-action="give-up">Give up</button></div>
+            <div class="poker-held-buttons"><button type="button" class="poker-held-back" data-poker-action="return">Sit back</button><button type="button" class="poker-give-up" data-poker="give-up" data-poker-action="give-up">Give up seat</button></div>
           </div>
         </div>
       </div>
@@ -2145,10 +2170,10 @@
       </section>
       <dialog class="poker-leave" aria-labelledby="poker-leave-title" aria-describedby="poker-leave-detail">
         <h3 id="poker-leave-title">Leave this table?</h3><p id="poker-leave-detail"></p>
-        <div><button type="button" data-poker="stay" autofocus>Stay at table</button><button type="button" data-poker="hold-leave" hidden>Sit out and walk around</button><button type="button" data-poker="confirm-leave">Leave table</button></div>
+        <div><button type="button" data-poker="stay" autofocus>Stay at table</button><button type="button" data-poker="hold-leave" hidden>Sit out and keep seat</button><button type="button" data-poker="confirm-leave">Leave table</button></div>
       </dialog>
       <dialog class="poker-leave poker-rules" data-poker="rules" aria-labelledby="poker-rules-title" aria-describedby="poker-rules-detail">
-        <header class="poker-rules-head"><canvas class="poker-crest" width="96" height="96" aria-hidden="true"></canvas><div><span class="poker-rules-table" data-poker-table-name>Table 1</span><h3 id="poker-rules-title">Set up your table</h3></div></header>
+        <header class="poker-rules-head"><canvas class="poker-crest" width="96" height="96" aria-hidden="true"></canvas><div><span class="poker-rules-table" data-poker-table-name>Table 1</span><h3 id="poker-rules-title">Set up poker</h3></div></header>
         <p id="poker-rules-detail" data-poker="rules-detail">You sat down first, so this table plays by your rules.</p>
         <fieldset data-rules-room hidden><legend>Game</legend><div role="group" aria-label="Game"><button type="button" data-rules-game="cash">Cash game</button><button type="button" data-rules-game="tourney">Tournament</button></div><p class="poker-rules-note" data-poker="rules-game-note" aria-live="polite"></p></fieldset>
         <fieldset data-rules-tourney hidden><legend>Start time</legend><div><input type="time" data-poker="rules-start" aria-label="Start time" required></div><p class="poker-rules-note" data-poker="rules-start-note" aria-live="polite"></p></fieldset>
@@ -2163,7 +2188,7 @@
         <div class="poker-rules-foot"><button type="button" data-poker="rules-cancel">Cancel</button><button type="button" class="poker-primary" data-poker="rules-done" autofocus>Play with these rules</button></div>
       </dialog>
       <dialog class="poker-leave poker-rules" id="blackjack-rules" aria-labelledby="blackjack-rules-title" aria-describedby="blackjack-rules-detail">
-        <header class="poker-rules-head"><span class="bj-crest" aria-hidden="true">21</span><div><span class="poker-rules-table" data-bj-name></span><h3 id="blackjack-rules-title">Set up your table</h3></div></header>
+        <header class="poker-rules-head"><span class="bj-crest" aria-hidden="true">21</span><div><span class="poker-rules-table" data-bj-name></span><h3 id="blackjack-rules-title">Set up blackjack</h3></div></header>
         <p id="blackjack-rules-detail"></p>
         <fieldset><legend>Minimum bet</legend><div role="group" aria-label="Minimum bet"><button type="button" data-bj-rule="min" value="10">10</button><button type="button" data-bj-rule="min" value="20">20</button><button type="button" data-bj-rule="min" value="50">50</button><button type="button" data-bj-rule="min" value="100">100</button></div></fieldset>
         <fieldset><legend>Maximum bet</legend><div role="group" aria-label="Maximum bet"><button type="button" data-bj-rule="max" value="100">100</button><button type="button" data-bj-rule="max" value="500">500</button><button type="button" data-bj-rule="max" value="1000">1,000</button><button type="button" data-bj-rule="max" value="5000">5,000</button></div></fieldset>
@@ -2225,7 +2250,7 @@
       </dialog>
       <dialog class="poker-leave" data-poker="room-leave" aria-labelledby="poker-room-leave-title" aria-describedby="poker-room-leave-detail">
         <h3 id="poker-room-leave-title">Return to ₿IFRÖST</h3><p id="poker-room-leave-detail">Walk through the entrance mirror to return to the chamber.</p>
-        <div><button type="button" data-poker="room-stay" autofocus>Stay</button><button type="button" data-poker="room-confirm">Got it</button></div>
+        <div><button type="button" data-poker="room-stay" autofocus>Stay here</button><button type="button" data-poker="room-confirm">Find the mirror</button></div>
       </dialog>
       <dialog class="poker-sheet" aria-labelledby="poker-sheet-title"><header><h3 id="poker-sheet-title"></h3><button type="button" data-poker="close-sheet" aria-label="Return to table" autofocus>×</button></header>
         <nav class="poker-sheet-nav" aria-label="Table tools"><button type="button" data-sheet="history">Hand history</button><button type="button" data-sheet="options">Options</button></nav>
@@ -2305,7 +2330,7 @@
       <p id="controls-help-note"></p>
       <div class="controls-list" id="controls-help-list" role="region" aria-label="Actions" tabindex="0"></div>
       <div class="controls-help-buttons">
-        <button type="button" class="controls-help-minimap" id="minimap-toggle" aria-pressed="false" title="Shift+I shows or hides the corner minimap · I opens the map">Corner minimap: off</button>
+        <button type="button" class="controls-help-minimap" id="minimap-toggle" aria-pressed="false" title="Shift+I shows or hides the corner minimap · I opens the map">Corner minimap</button>
         <button type="button" class="controls-help-pad" id="controls-help-pad" aria-haspopup="dialog" aria-controls="pad-settings">Controller settings</button>
       </div>
     </dialog>
@@ -2368,8 +2393,8 @@
         <section class="minimap-settings" aria-label="Map display">
           <div class="minimap-icons" role="group" aria-label="Show map icons">
             <b>Map icons</b>
-            <label><input type="checkbox" id="minimap-show-places" checked>Places</label>
-            <label><input type="checkbox" id="minimap-show-players" checked>Players</label>
+            <label><input type="checkbox" class="ui-setting" id="minimap-show-places" checked>Places</label>
+            <label><input type="checkbox" class="ui-setting" id="minimap-show-players" checked>Players</label>
           </div>
           <div class="minimap-switch-row">
             <span><b>Corner minimap</b><small>The radar in the corner while you walk</small></span>
@@ -2411,7 +2436,7 @@
             <h3 class="section-head">Set up this controller</h3>
             <div class="pad-setup-step" id="pad-setup-step" role="status"></div>
             <div class="pad-setup-bar"><i id="pad-setup-bar"></i></div>
-            <p class="pad-note">Press the highlighted input. Hold nothing else. Skip anything your controller doesn't have.</p>
+            <p class="pad-note">Use only the highlighted input. Skip it if your controller doesn’t have one.</p>
             <div class="pad-buttons"><button type="button" id="pad-setup-skip">Skip this one</button><button type="button" id="pad-setup-cancel">Cancel setup</button></div>
           </div>
           <div class="pad-pages" role="group" aria-label="Controller settings">
@@ -2428,9 +2453,9 @@
             <div class="pad-field"><span class="pad-label">Run</span><div class="pad-seg" role="group" aria-label="Run"><button type="button" data-feel="runHold" data-value="true">Hold</button><button type="button" data-feel="runHold" data-value="false">Press once</button></div></div>
             <div class="pad-field"><span class="pad-label">Aim down sights</span><div class="pad-seg" role="group" aria-label="Aim down sights"><button type="button" data-feel="aimToggle" data-value="false">Hold</button><button type="button" data-feel="aimToggle" data-value="true">Toggle</button></div></div>
             <div class="pad-field">
-              <label class="pad-check"><input type="checkbox" id="pad-invertY"> Invert look up and down (Y)</label>
-              <label class="pad-check"><input type="checkbox" id="pad-invertX"> Invert look left and right (X)</label>
-              <label class="pad-check"><input type="checkbox" id="pad-swap"> Swap sticks (left-handed)</label>
+              <label class="pad-check"><input type="checkbox" class="ui-setting" id="pad-invertY"> Invert look up and down (Y)</label>
+              <label class="pad-check"><input type="checkbox" class="ui-setting" id="pad-invertX"> Invert look left and right (X)</label>
+              <label class="pad-check"><input type="checkbox" class="ui-setting" id="pad-swap"> Swap sticks (left-handed)</label>
             </div>
             <div class="pad-field"><label for="pad-rumble">Vibration <output id="pad-rumble-out"></output></label><input type="range" id="pad-rumble" min="0" max="100" step="5"><button type="button" class="pad-small" id="pad-rumble-test">Test vibration</button></div>
           </div>
@@ -2476,7 +2501,7 @@
       </div>
       <div class="chalk-actions">
         <button type="button" class="chalk-keyboard" id="chalk-keyboard" aria-label="Type with keyboard" aria-pressed="false" title="Type with keyboard"><svg viewBox="0 0 24 18" aria-hidden="true"><rect x="1" y="1" width="22" height="16" rx="2"/><path d="M4 5h2m2 0h2m2 0h2m2 0h2M4 9h2m2 0h2m2 0h2m2 0h2M6 13h12"/></svg></button>
-        <button type="button" id="chalk-clean">Clean board</button>
+        <button type="button" id="chalk-clean">Clear board</button>
         <button type="button" id="chalk-reset">Reset message</button>
       </div>
     </dialog>
@@ -2544,14 +2569,14 @@
       <div class="gs-words"><span class="gs-kicker" id="genesis-show-kicker"></span><p class="gs-caption" id="genesis-show-caption" aria-live="polite"></p></div>
       <button type="button" class="gs-who" id="genesis-show-who" hidden>VOICE: GEORGE</button>
       <button type="button" class="gs-voice" id="genesis-show-voice" aria-pressed="false" aria-label="Read the captions aloud" hidden><svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path d="M3 9v6h4l5 4V5L7 9H3z" fill="currentColor"/><path class="gs-waves" d="M15.5 8.6a5 5 0 0 1 0 6.8M18.2 6a8.6 8.6 0 0 1 0 12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><path class="gs-cross" d="M16 9.5l5 5M21 9.5l-5 5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg><span class="gs-voice-off">READ ALOUD</span><span class="gs-voice-on">READING ALOUD</span></button>
-      <button type="button" class="gs-stop" id="genesis-show-close" aria-label="Stop the show"><i aria-hidden="true"></i>STOP</button>
+      <button type="button" class="gs-stop" id="genesis-show-close" aria-label="Stop the show"><i aria-hidden="true"></i>Stop</button>
     </aside>
     <dialog class="wp-reader" id="wp-reader" aria-label="The Bitcoin whitepaper">
       <div class="wpr-panel">
         <div class="wpr-view" id="wp-reader-view" tabindex="0" aria-label="The pages: drag, swipe or scroll to read"><img class="wpr-strip" id="wp-reader-strip" alt="The whitepaper's nine pages, one below the other" draggable="false"><i class="wpr-thumb" id="wp-reader-thumb"></i></div>
         <button type="button" class="wpr-close" data-action="reader-close" aria-label="Close the reader">&times;</button>
       </div>
-      <div class="wpr-foot"><button type="button" class="wpr-about" id="wp-reader-about">ABOUT THIS PAPER</button><b class="wpr-page" id="wp-reader-page">PAGE 1 / 9</b><span class="wpr-credit">Source: bitcoin.org · MIT licence · <a class="wpr-site" href="https://bitcoin.org/en/bitcoin-paper" target="_blank" rel="noopener noreferrer">Read it on bitcoin.org</a></span></div>
+      <div class="wpr-foot"><button type="button" class="wpr-about" id="wp-reader-about">About this paper</button><b class="wpr-page" id="wp-reader-page">PAGE 1 / 9</b><span class="wpr-credit">bitcoin.org · MIT licence · <a class="wpr-site" href="https://bitcoin.org/en/bitcoin-paper" target="_blank" rel="noopener noreferrer">Open original ↗</a></span></div>
     </dialog>
     <dialog id="curve-stage" aria-label="Study the floating model">
       <header>
@@ -2677,10 +2702,10 @@
       <div class="panel-head">
         <h2 id="sphere-exit-title">Leave this room?</h2>
       </div>
-      <p class="help" id="sphere-exit-note">Your Ooga walks back out through the doors to the Timechain Sphere's bridge.</p>
+      <p class="help" id="sphere-exit-note">You’ll walk back to the Timechain Sphere bridge.</p>
       <div class="actions">
-        <button type="button" data-sphere-exit="stay">Stay</button>
-        <button type="button" data-sphere-exit="leave" autofocus>Leave</button>
+        <button type="button" data-sphere-exit="stay" autofocus>Stay</button>
+        <button type="button" data-sphere-exit="leave">Leave</button>
       </div>
     </dialog>
     <dialog class="modal" id="ooga-portal-menu" aria-labelledby="ooga-portal-title" aria-describedby="ooga-portal-status">
@@ -2710,7 +2735,7 @@
     <div class="duel-stack" id="duel-stack">
       <div class="duel-target" id="duel-target" role="group" aria-label="Target" hidden>
         <span class="duel-target-name"></span>
-        <button type="button" class="duel-button" data-duel="challenge">Duel</button>
+        <button type="button" class="duel-button" data-duel="challenge">Challenge</button>
         <button type="button" class="duel-close" data-duel="clear" aria-label="Clear target" title="Clear target">×</button>
       </div>
       <div class="duel-invite" id="duel-invite" role="alertdialog" aria-label="Duel challenge" hidden>
@@ -2786,13 +2811,13 @@
       </div>
       <div class="keep-map-view">
         <canvas class="keep-map-canvas" id="keep-map-canvas" aria-label="A map of Valhodl's islands, your place marked. Drag to pan, scroll or pinch to zoom." role="img"></canvas>
-        <div class="keep-map-tools">
-          <button type="button" id="keep-map-in" aria-label="Zoom in">+</button>
-          <button type="button" id="keep-map-out" aria-label="Zoom out">−</button>
-          <button type="button" id="keep-map-me" aria-label="Centre on me">◎</button>
-        </div>
       </div>
-      <p class="keep-shop-note">Drag to pan · scroll or pinch to zoom · ◎ finds you</p>
+      <div class="keep-map-tools">
+        <button type="button" id="keep-map-in">Zoom in</button>
+        <button type="button" id="keep-map-out">Zoom out</button>
+        <button type="button" id="keep-map-me">Locate me</button>
+      </div>
+      <p class="keep-shop-note">Drag to pan · Scroll or pinch to zoom</p>
     </dialog>
     <dialog class="modal keep-shop keep-player" id="keep-player" aria-labelledby="keep-player-title">
       <div class="keep-shop-head">
@@ -2910,7 +2935,7 @@
     <section class="sound-mixer menu-panel" id="sound-mixer" role="dialog" aria-labelledby="sound-mixer-title" tabindex="-1" hidden>
       <div class="sound-mixer-head">
         <h2 id="sound-mixer-title">Sound</h2>
-        <button type="button" class="sound-mixer-toggle" id="sound-mixer-toggle" aria-pressed="true">Sound on</button>
+        <button type="button" class="sound-mixer-toggle ui-switch" id="sound-mixer-toggle" aria-label="Game sound" aria-pressed="true"></button>
         <button type="button" class="sound-mixer-close" id="sound-mixer-close" aria-label="Close sound levels">&times;</button>
       </div>
       <div class="slab sound-mixer-slab">
@@ -2937,7 +2962,7 @@
       </div>
       <!-- The place's own items (game-menu.js `menuItems`), such as the 2D poker table's buttons, filled as the menu opens. -->
       <div class="game-menu-list game-menu-here" id="game-menu-here" role="group" hidden></div>
-      <div class="game-menu-list">
+      <div class="game-menu-list game-menu-shortcuts">
         <button type="button" data-menu="map" id="destination-hud" data-action="mode-preset" aria-haspopup="dialog" aria-controls="destination-map" aria-expanded="false" aria-labelledby="detached-destination-name destination-hud-label" hidden>
           <svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6.5 9 4l6 2.5L21 4v13.5L15 20l-6-2.5L3 20z"/><path d="M9 4v13.5M15 6.5V20"/></svg>
           <span>Map</span><small>Go anywhere</small>
@@ -2950,6 +2975,10 @@
         <button type="button" data-menu="sound" id="environment-sound" aria-haspopup="dialog" aria-controls="sound-mixer" aria-expanded="false">
           <svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 9.5h4L13 5v14l-5-4.5H4z"/><path d="M16.5 9a4.5 4.5 0 0 1 0 6M19 6.5a8 8 0 0 1 0 11"/></svg>
           <span>Sound</span><small id="game-menu-sound-note">Levels for music, the world and voices</small>
+        </button>
+        <button type="button" data-menu="microphone" id="game-menu-microphone" aria-label="Choose microphone" aria-haspopup="dialog" hidden>
+          <svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="9" y="2" width="6" height="12" rx="3"/><path d="M5 10a7 7 0 0 0 14 0M12 17v5M9 22h6"/></svg>
+          <span>Mic</span>
         </button>
       </div>
       <div class="game-menu-list game-menu-panels" id="game-menu-panels" role="group" aria-label="Panels" hidden>
@@ -3004,13 +3033,13 @@
     <section class="hangar-sound" id="hangar-sound" aria-label="Hangar sound" hidden>
       <div class="hangar-sound-head">
         <h3>Sound</h3>
-        <button type="button" class="hangar-sound-toggle" id="hangar-sound-toggle" aria-pressed="true">Sound on</button>
+        <button type="button" class="hangar-sound-toggle ui-switch" id="hangar-sound-toggle" aria-label="Hangar sound" aria-pressed="true"></button>
       </div>
       <div class="slab hangar-sound-slab">
-        <label class="hangar-sound-row" for="hangar-volume"><span>Volume</span><input type="range" id="hangar-volume" min="0" max="100" step="5" value="100"></label>
-        <label class="hangar-sound-row" for="hangar-vibration"><span>Vibration</span><input type="range" id="hangar-vibration" min="0" max="100" step="5" value="100"></label>
+        <label class="hangar-sound-row" for="hangar-volume"><span>Volume</span><span aria-hidden="true"></span><input type="range" id="hangar-volume" min="0" max="100" step="5" value="100"></label>
+        <label class="hangar-sound-row" for="hangar-vibration"><span>Vibration</span><span aria-hidden="true"></span><input type="range" id="hangar-vibration" min="0" max="100" step="5" value="100"></label>
       </div>
-      <p class="hangar-sound-note">Pad vibration: Chrome and Edge</p>
+      <p class="hangar-sound-note">Pad vibration works in Chrome and Edge.</p>
     </section>
     <dialog class="hangar-keypad" id="hangar-keypad" aria-label="Door keypad" data-state="idle" tabindex="-1">
       <div class="hangar-keypad-head">
@@ -3126,6 +3155,8 @@
   <script src="js/screen-share.js"></script>
   <script src="js/bedroom-youtube.js"></script>
   <script src="js/bedroom-media.js"></script>
+  <script src="js/room-data.js"></script>
+  <script src="js/room-art.js"></script>
   <script src="js/main-room.js"></script>
   <script src="js/headquarters-33-art.js" data-defer="hq-stone"></script>
   <script src="js/headquarters-33.js" data-defer="hq-stone"></script>
@@ -3310,6 +3341,7 @@
   <script src="js/clanker-model.js"></script>
   <script src="js/clanker-body.js"></script>
   <script src="js/clanker-dress.js"></script>
+  <script src="js/remote-crowd.js"></script>
   <script src="js/remote-players.js"></script>
   <script src="js/duel.js"></script>
   <script src="js/npc-sync.js"></script>

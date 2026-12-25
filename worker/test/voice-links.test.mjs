@@ -549,7 +549,7 @@ test("regression: live publishers can transfer only after the receiver's offer i
   assert.equal((await request("pull", { ids: [2] })).status, 200);
   assert.equal(ws.store.voice.answerPending, true);
   room.ctx.id = { name: "arcade" };
-  room.env = { ENVIRONMENT: "staging", SITE_VOICE: "1", VOICE_TRANSFER: "1", MOVEMENT_HOST: "partitioned", DESTINATION_ADMISSION: "1" };
+  const transferEnv = { ENVIRONMENT: "staging", SITE_VOICE: "1", VOICE_TRANSFER: "1", MOVEMENT_HOST: "partitioned", DESTINATION_ADMISSION: "1" };
   room.socketHome = {};
   room.roster = { voices: () => new Map() };
   room.scheduleAlarm = async () => {};
@@ -557,7 +557,14 @@ test("regression: live publishers can transfer only after the receiver's offer i
   room.ctx.storage.delete = async () => {};
   p.seat = { source: "arcade", until: Date.now() + 30000, revision: 1, key: "lease" };
   p.nextArrival = "arrival";
-  const reserve = () => room.reserveVoiceTransfer(p, "arrival", "emberden-casino");
+  // Only enable transfers for the departure check. This offer was issued
+  // by the legacy receiver, so both answers must go through it too.
+  const reserve = () => {
+    const env = room.env;
+    room.env = transferEnv;
+    try { room.reserveVoiceTransfer(p, "arrival", "emberden-casino"); }
+    finally { room.env = env; }
+  };
   reserve();
   assert.equal(p.voice.sub, "rx");
   room.sfu.renegotiate = async () => { throw Error("answer rejected"); };
@@ -688,4 +695,53 @@ test("contract: two real Rooms resolve outside microphones, require a mutual lin
   assert.equal(downstairs.room.siteVoiceSummary(q).gen, 0);
   q.suite = { index: 1 };
   assert.equal(downstairs.room.siteVoiceSummary(q), null);
+});
+
+test("regression: a paused account's links are silent both ways across Rooms, and sound outside stays public", async t => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const island = await harness(), floor = await harness(), routes = new Map(), closed = [];
+  let told = 0;
+  await island.join(1, "a");
+  await floor.join(2, "b");
+  const rooms = new Map([["island", island.room], ["emberden-aquarium", floor.room]]);
+  const p = island.room.players.get(1), q = floor.room.players.get(2);
+  for (const [name, room] of rooms) {
+    room.env = { ENVIRONMENT: "staging", SITE_VOICE: "1", ROOM: { getByName: key => rooms.get(key) } };
+    room.ctx.id = { name };
+    room.roster = { voices: () => routes, changed() { told++; } };
+  }
+  const share = () => {
+    for (const [name, room] of rooms) for (const x of room.players.values())
+      routes.set(x.id, { ...room.siteVoiceSummary(x), id: x.id, source: name });
+  };
+  const pulled = async (room, x, id) => (await room.siteBridge().resolve(x, new Set([id]))).size;
+  const heard = async () => [[...island.room.voicePlan().get(1)], [...floor.room.voicePlan().get(2)],
+    await pulled(island.room, p, 2), await pulled(floor.room, q, 1)];
+  p.zone = "hq";
+  q.zone = "emberden-aquarium";
+  p.voice.pub = "island-publication";
+  q.voice.pub = "floor-publication";
+  share();
+  await floor.room.siteLinkRefresh();
+  await island.room.siteBridge().link(p, { t: "link", to: 2, on: true });
+  await floor.room.siteBridge().link(q, { t: "link", to: 1, on: true });
+  assert.deepEqual(await heard(), [[2], [1], 1, 1]);
+  q.voice.mids = { open: 1 };
+  floor.room.queueClose = async (_, mids) => closed.push(...mids);
+  // bedroom-privacy.js sets this for a manual pause and for the automatic one inside a secured room, then replans.
+  island.room.enforceStudio();
+  told = 0;
+  p.linksPaused = true;
+  island.room.enforceStudio();
+  assert.equal(told, 1, "a pause alone is news for the directory");
+  assert.equal(await pulled(floor.room, q, 1), 0, "the speaker's own Room refuses before the directory has told anyone");
+  assert.equal(island.room.siteVersions()[0].paused, true, "the five-second check hears of it as well");
+  share();
+  floor.room.siteVoiceChanged();
+  assert.deepEqual(closed, ["open"]);
+  assert.deepEqual(await heard(), [[], [], 0, 0]);
+  assert.deepEqual(await floor.room.sitePublications(1, "island", [{ id: 2, gen: q.voice.gen }]), [], "nor may a paused listener ask");
+  p.zone = q.zone = "outside";
+  share();
+  assert.deepEqual(await heard(), [[2], [1], 1, 1]);
 });

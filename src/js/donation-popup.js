@@ -20,14 +20,14 @@
     const dialog = make("dialog", { class: "modal donation-popup", id: "donation-popup", "aria-labelledby": "donation-title" },
       make("div", { class: "panel-head" }, make("h2", { id: "donation-title" }, title),
         make("button", { type: "button", class: "modal-close", id: "donation-close", "aria-label": "Close donation" }, "\u00d7")),
-      make("canvas", { id: "donation-screen", width: "400", height: "400", tabindex: "0", "aria-label": "Donation screen. Type an amount, press Enter to continue, A for your name and message. In the name field, the arrow shows previous names; Down Arrow previews a suggestion, Tab or Enter accepts it, and Escape cancels it. O for on-chain, C to copy, and Escape to go back." }),
+      make("canvas", { id: "donation-screen", "aria-describedby": "donation-help", width: "400", height: "400", tabindex: "0", "aria-label": "Donation screen. Type an amount, press Enter to continue, A for your name and message. In the name field, the arrow shows previous names; Down Arrow previews a suggestion, Tab or Enter accepts it, and Escape cancels it. O for on-chain, C to copy, and Escape to go back." }),
       make("div", { id: "donation-fields" },
         make("label", { class: "field" }, make("span", {}, "Donation handle"),
           make("input", { id: "donation-handle", type: "text", maxlength: "39", tabindex: "-1", autocomplete: "off", spellcheck: "false", placeholder: "anon" })),
         make("label", { class: "field" }, make("span", { id: "donation-message-label" }, "Banana message (up to 280 characters)"),
           make("input", { id: "donation-message", type: "text", maxlength: "280", tabindex: "-1", autocomplete: "off", placeholder: "Optional message" })),
         make("div", { class: "donation-details-actions" }, make("span", { id: "donation-details-status", role: "status" }))),
-      make("p", { class: "help" }, "Pay with Lightning or on-chain. Your bananas arrive from the Factory when the payment confirms."));
+      make("p", { class: "help", id: "donation-help" }, "Pay with Lightning or on-chain. Your bananas arrive from the Factory when the payment confirms."));
     BL.signGlyphs.letter(title);
     const dock = doc.getElementById("factory-donation-fields");
     if (dock) dock.before(dialog);
@@ -294,7 +294,8 @@
       if (dialog.open) return;
       simulated = demo;
       const link = donateLink();
-      help.textContent = simulated ? "This is a local simulation. No Bitcoin is sent." : "Pay with Lightning or on-chain. Your bananas arrive from the Factory when the payment confirms.";
+      dialog.dataset.demo = String(simulated);
+      help.textContent = simulated ? "Demo only. No Bitcoin will be sent." : "Pay with Lightning or on-chain. Your bananas arrive from the Factory when the payment confirms.";
       flow = BL.factoryKiosk.create({
         real: !simulated, demo: simulated, outerClose: true, link: () => link,
         startDetails: () => attachDetails(flow, defaults()), details, editDetails: focusDetails, typing: () => typed, restoreDetails,

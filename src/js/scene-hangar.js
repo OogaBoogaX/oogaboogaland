@@ -1881,10 +1881,13 @@
     const panel = document.getElementById("hangar-sound"), onOff = document.getElementById("hangar-sound-toggle");
     const volume = document.getElementById("hangar-volume"), vibration = document.getElementById("hangar-vibration");
     let closedAt = -Infinity;
-    // How far along its track a slider's amber runs (the stylesheet's `--fill`).
-    const fill = (range) => range.style.setProperty("--fill", `${range.value}%`);
+    const fill = (range) => {
+      const percent = `${range.value}%`;
+      range.style.setProperty("--fill", percent);
+      range.previousElementSibling.textContent = percent;
+      range.setAttribute("aria-valuetext", percent);
+    };
     const show = () => {
-      onOff.textContent = audio.muted ? "Sound off" : "Sound on";
       onOff.setAttribute("aria-pressed", String(!audio.muted));
       volume.value = String(Math.round(audio.volume * 100));
       vibration.value = String(Math.round(BL.gamepad.strength * 100));

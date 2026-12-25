@@ -36,6 +36,8 @@
     // its private key is the CHARACTER_APP_KEY secret.
     "CHARACTER_APP_ID": "6119953",
     "CHARACTER_APP_SLUG": "obl-characters-staging",
+    // Outside pilot only. Bind MOVEMENT_CONTROL and MOTION_CONTROL before selecting shadow or live.
+    "MOVEMENT_HOST": "off",
     // Ooga Chat's private bridge (worker/src/chat-bridge.js), comma-separated: bridge (every operation but hello),
     // outdoor (island voices heard by Ooga Chat's audience), cloud (Ooga Chat speakers on clouds), commons (The Commons
     // from Ooga Chat, read; commons-send lets its members send too). Empty: the bridge answers hello alone. Deploying with

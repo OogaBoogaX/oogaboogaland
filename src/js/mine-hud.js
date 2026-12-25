@@ -153,6 +153,14 @@
       target.addEventListener(type, fn, opts);
       listeners.push(() => target.removeEventListener(type, fn, opts));
     };
+    // On narrow screens the two drawers share one full-width slot. Leave the
+    // opening click to the HUD and fold the other drawer before it opens.
+    const narrow = matchMedia("(max-width: 720px)");
+    const fitDrawers = () => {
+      if (narrow.matches && el.ops.dataset.folded !== "true") el.shop.dataset.folded = "true";
+    };
+    fitDrawers();
+    on(narrow, "change", fitDrawers);
     // On a touch screen the intro's key hints read as buttons.
     if (coarse) for (const n of el.intro.querySelectorAll("[data-coarse]")) n.textContent = n.dataset.coarse;
     for (const node of [el.mined, el.clock, el.liveScore, el.stepCount, el.stepText, el.hashprice, el.earn, el.burn, el.profit, el.offerText, el.bananas, el.debt, el.sats, el.price, el.trend, el.miniMined, el.miniProfit, el.miniClock, el.miniJobs,
@@ -392,6 +400,11 @@
         e.preventDefault();
         e.stopPropagation();
         return;
+      }
+      const edge = e.target.closest(".panel-edge");
+      if (edge && narrow.matches) {
+        const other = edge.dataset.fold === el.shop.id ? el.ops : el.shop;
+        other.dataset.folded = "true";
       }
       const tile = e.target.closest(".mine-tile");
       if (tile) {

@@ -2,7 +2,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { roomActions } from "../../scripts/room-actions.mjs";
-import { inspectInterior } from "../../scripts/room-geometry.mjs";
+import { inspectInterior, migrationReview } from "../../scripts/room-geometry.mjs";
 import { reviewRoom } from "../../scripts/room-format.mjs";
 import { parseMainRoom } from "../src/main-room.js";
 
@@ -101,11 +101,23 @@ test("rule: reject stale destinations, hidden obstructions, spanning faces and s
   const data = screen(), panel = data.nodes[0];
   for (const patch of [{ roomKey: "HQ-4" }, { floor: -7 }, { depth: 10 }, { entrance: null }])
     assert.throws(() => inspectInterior(JSON.stringify(data), { ...door, ...patch }), /destination/);
+  const reserved = { ...door, roomKey: "0,-7,23.25" }, text = JSON.stringify(data);
+  assert.throws(() => inspectInterior(text, reserved), /destination/);
+  assert.throws(() => parseMainRoom(JSON.stringify({ format: 1, room: reserved.roomKey })));
+  const result = migrationReview(text, reserved);
+  assert.equal(result.preview, true);
+  assert.equal(result.activation, false);
+  assert.match(result.blockers[0], /Reserved door/);
+  assert.deepEqual(migrationReview(text, door).blockers, []);
+  assert.throws(() => migrationReview(text, { ...reserved, floor: -7 }), /destination/);
   panel.visible = false;
   panel.rotation[1] = 0;
   panel.position = [-2, 0, 0];
   panel.scale[0] = 4;
   assert.deepEqual(inspect(data).issues, ["screen: walking path"]);
+  const blocked = migrationReview(JSON.stringify(data), door);
+  assert.deepEqual(blocked.examples, [{ issue: "screen: walking path", mesh: 0, face: 0, bounds: [-2, 0, 0, 2, 1, 0] }]);
+  assert.ok(!("examples" in inspect(data)));
   panel.scale[0] = 1;
   assert.equal(inspect(data).preview, true);
   panel.scale[1] = 5;
@@ -198,4 +210,47 @@ test("contract: local previews toggle seats, reverse a turn in place and feed on
   data.interactions.pop();
   data.nodes[1].visible = true;
   assert.throws(() => check(data), /visibility/);
+});
+
+test("rule: a portable interior must clear every eligible approach and fit the smaller publication budget", () => {
+  const data = screen();
+  const publish = () => globalThis.BL.roomData.publication(JSON.stringify(data));
+  assert.deepEqual(publish(), data);
+  data.nodes[0].position = [1, 0, -3.5];
+  assert.throws(publish, /entrance/);
+  for (const position of [[1.65, 1.5, 3.35], [-1.65, 1.5, 3.35], [0.9, 2.85, 3.35]]) {
+    data.nodes[0].position = position;
+    assert.throws(publish, /window/);
+  }
+  data.nodes[0].position = [-1.65, 1.5, 3.2];
+  assert.deepEqual(publish(), data);
+  data.motions = [{ kind: "sway", node: "screen", move: [0, 0, 0.15], period: 4 }];
+  assert.throws(publish, /window/);
+  delete data.motions;
+  data.nodes[0].position = [3.1, 0, -1.5];
+  data.nodes = Array.from({ length: 33 }, (_, i) => ({ ...data.nodes[0], name: "part-" + i }));
+  assert.equal(check(data).nodes, 33);
+  assert.throws(publish, /publication budget/);
+  const result = migrationReview(JSON.stringify(data), door);
+  assert.equal(result.over.nodes, data.nodes.length - result.limits.nodes);
+  assert.ok(result.blockers.length);
+  assert.throws(() => globalThis.BL.roomData.publication(" ".repeat(98305)), /publication size/);
+});
+
+test("rule: a live room never builds meshes for a stale revision, mismatched file or invalid document", async t => {
+  const art = JSON.stringify(screen()), revision = "a".repeat(64);
+  const hash = async text => Buffer.from(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text))).toString("hex");
+  const site = { revision, layout: { interior: await hash(art) } };
+  let reply = { art, revision: "b".repeat(64) };
+  t.mock.method(globalThis, "fetch", async (url, options) => {
+    assert.equal(url, "/api/characters/published?rooms=1&interior=" + revision);
+    assert.equal(options.cache, "no-store");
+    return Response.json(reply);
+  });
+  const load = () => globalThis.BL.roomArt.load(site, new AbortController().signal);
+  await assert.rejects(load, /Stale interior/);
+  reply = { art: "{}", revision };
+  await assert.rejects(load, /Interior changed/);
+  site.layout.interior = await hash(reply.art);
+  await assert.rejects(load, /Invalid room version/);
 });

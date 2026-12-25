@@ -429,7 +429,6 @@
         joinVoice: () => calls.media.join(), faceOf: (c) => BL.characters.get(c) ? faceUrl(c) : "", toast: (text) => BL.hud.toast(text), shown: () => showing,
         // A preview's portraits as this panel draws a chat's: the Ooga, else the GitHub picture, never Ooga Chat's paths.
         rowFace: chatFace,
-        speakNow: true,
         pageVoice: true, mute: () => calls.media.mute() });
       else {
         messages?.dispose(); messages = null;
@@ -475,7 +474,8 @@
     attr(mute, "aria-pressed", String(speaker && v.muted));
     const look = speaker && !mute.disabled ? v.muted ? "muted" : "live" : "";
     if (mute.dataset.mic !== look) mute.dataset.mic = look;
-    set(voiceButton, "textContent", speaker ? "Leave voice" : v.phase === "leaving" ? "Leaving…" : v.busy ? "Joining…" : "Join voice");
+    if (voiceButton.dataset.voice !== v.role) voiceButton.dataset.voice = v.role;
+    set(voiceButton, "textContent", speaker ? "Listen only" : v.phase === "leaving" ? "Leaving…" : v.busy ? "Joining…" : "Join voice");
     // The host stays on stage. Only the invitation card can accept a pending invitation.
     set(voiceButton, "disabled", !room.you || v.busy || (speaker ? room.you.rank === "host"
       : room.you.speak !== "eligible" || room.you.request === "invited"));

@@ -8,7 +8,7 @@ cannot change the check that judges it. The character App posts the status.
 
 ## Protected files
 
-- **By name** (`PROTECTED` in the script): the Workers' source and migrations, the payment files, `.github/`, the
+- **By name** (`PROTECTED` in the script): the Workers' source (including `worker/motion/`) and migrations, the payment files, `.github/`, the
   Wrangler, header and package files, and any settings file npm or Wrangler would read (`.npmrc`, `.env`, `tsconfig.json`).
 - **By what uses it** (`reachable`): every script a workflow runs, the scripts that build the site, all that those
   and the Workers import, and the page files those scripts run or name. It is followed afresh on each run, so nothing has to be added by hand.

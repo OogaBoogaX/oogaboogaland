@@ -318,7 +318,7 @@
     // A room's own dress for the dialog (`theme`): the Genesis room puts every block of words on a dark panel.
     els.dialog.classList.toggle("model-genesis", next.theme === "genesis");
     els.title.textContent = next.title;
-    els.help.textContent = next.help || "Drag to turn it · scroll or pinch to zoom · ← → for the next one";
+    els.help.textContent = next.help || (matchMedia("(pointer: coarse)").matches ? "Drag to turn · Pinch to zoom" : "Drag to turn · Scroll to zoom · ← → to change page");
     if (document.pointerLockElement) document.exitPointerLock();
     if (!els.dialog.open) els.dialog.showModal();
     show(next.index || 0);

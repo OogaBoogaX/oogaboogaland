@@ -1360,7 +1360,7 @@
     const save = () => { try { localStorage.setItem(inKeep ? KEEP_KEY : KEY, on ? "1" : "0"); localStorage.setItem(ZOOM_KEY, String(zoomIndex)); } catch { /* No persistence. */ } };
     const showToggle = () => {
       radarSwitch.setAttribute("aria-checked", String(on));
-      if (toggle) { toggle.setAttribute("aria-pressed", String(on)); toggle.textContent = on ? "Corner minimap: on" : "Corner minimap: off"; }
+      if (toggle) toggle.setAttribute("aria-pressed", String(on));
     };
     const show = visible => {
       if (visible === shown) return;

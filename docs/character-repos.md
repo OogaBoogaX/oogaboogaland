@@ -293,6 +293,28 @@ the owner. Only use [complete](#finish-a-partial-migration) for missing files.
 The check does not publish, verify ownership, change permissions or replace
 the [offline importer](#reviewed-offline-copies).
 
+### Check your progress privately
+
+Give the same command a new directory outside the personal checkout
+to include your own before-and-after comparison.
+
+```sh
+node scripts/personal-ooga.mjs verify-migration your-login /path/to/ooga untracked/published.json untracked/my-check
+```
+
+Open `README.md` and `comparison.png` locally. The bundled Ooga is above
+the version that matched your publication list. Keep the directory private.
+The command checks the checkout again after rendering and never loads
+your builder. Use a fresh list after a new push.
+
+In `report.json`, `publication` and `fallback` identify the two bodies.
+`backup` means all required historical files match their own references.
+`complete` also requires standard 2, matching editable source stamp and
+portrait. A different published design can be intentional. The tool lists
+sample differences separately and never replaces your edits. It exits 1
+if a layout or file still needs attention. This report does not prove
+the remote repository name or ownership, or grant offline approval.
+
 ### Compare two bakes before replacing one
 
 Keep your published JSON as the reference. Run your own trusted builder
@@ -474,6 +496,11 @@ allowed variations. Check all previews because variations inherit from Home.
 The tool validates the whole proposal and writes only to a new directory.
 It cannot check a reservation, see private placements or switch a live room.
 
+For a standalone `room-data.json` variation, follow the
+[offline interior review](personal-room-format.md#check-a-migration-offline).
+The pilot is off by default. A preset edit keeps referenced artwork intact.
+When staging a complete room file, put its artwork beside the input file.
+
 For architecture changes or a complete file from your own local builder,
 stage the validated file directly.
 
@@ -481,9 +508,9 @@ stage the validated file directly.
 node scripts/personal-ooga.mjs room "$checkout" "$layout" untracked/room-update
 ```
 
-Use a new output directory outside the personal checkout. Review both files
-together. This directory contains only the proposed `ooga.json` and
-`main-room/room.json`. Keep all other files in the checkout. The input is a
+Use a new output directory outside the personal checkout. Review the
+proposed `ooga.json` and `main-room/room.json` together with
+`main-room/room-data.json` if referenced. Keep all other files in the checkout. The input is a
 complete room file. When editing one design, start with the current file and
 preserve the other variations. Named [layouts](#bedroom-editor) keep just
 their overrides so they can inherit later changes to Home. The hosted
@@ -963,7 +990,7 @@ With a default Ooga you can claim directly through GitHub without reserving.
 Every HQ and B1 bedroom has **Room controls** at the top of the screen.
 Open it for sound levels and the actions available to you in that room.
 Close the card with × or Escape. Only the holder sees
-**Give up reservation**. Choosing it ends the hold immediately.
+**Release reservation**. Choosing it ends the hold immediately.
 
 At your claimed door, **Copy design prompt** (called **Copy prompt** in the study toolbar) gives your assistant your
 current door key and the [local setup and preview steps](#preparing-a-room-change).
@@ -1132,7 +1159,7 @@ Drag to move a furnishing. Drag any gold corner around its
 centre to turn it, or type the angle in **Turn (°)**. Both controls show
 the same angle. You can also enter a position in metres. Grid snapping is
 optional. Dragging, resetting, undoing and redoing show a private preview.
-**Confirm** publishes a valid placement. **Cancel** discards it. Undo and
+**Save layout** publishes a valid placement. **Cancel** discards it. Undo and
 redo last for the current editing session.
 
 Drag empty space to orbit and tilt the camera. A right-button drag also
@@ -1201,6 +1228,11 @@ and pan work as usual. The custom furniture stays fixed. The preview does
 not run the desk, seats or door. If WebGL or the artwork is unavailable,
 the caption identifies the standard room shown instead. Switching designs
 or restoring a layout sends everyone in the room back to the hall.
+
+A separately gated [interior pilot](personal-room-format.md#publication-pilot)
+can reserve one variation for fixed artwork on an existing claim. Leave
+that variation out on ordinary Workers. The following rules describe the
+standard preset variations.
 
 With the editor enabled, a format 1 preset can add a `layouts` array of
 up to two named variations in the same 2 KiB file. Each entry supplies a

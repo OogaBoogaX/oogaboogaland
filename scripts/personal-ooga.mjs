@@ -392,22 +392,68 @@ export const auditCheckout = (root, row, archived, portrait) => {
   return { status, standard: owner.standard, named: owner.named, missing, review };
 };
 
-const verifyMigration = async (login, repo, list) => {
+// The live body, historical backup and editable files have different
+// references. Never mark a backup verified from a publication alone.
+export const migrationReview = (handle, standard, checks) => {
+  const archive = checks.filter(c => c.path.startsWith("legacy/"));
+  const portrait = !Object.hasOwn(fallbackPins.characters, handle) || checks.some(c => c.path === "portrait.png" && c.status === "match");
+  const backup = portrait && archive.some(c => c.path === "legacy/voxel.js") && archive.every(c => c.status === "match");
+  const complete = standard === 2 && backup && checks.every(c => c.status === "match");
+  return { backup, complete };
+};
+
+const offlineBody = async handle => {
+  const text = readBake(join(cast, "..", "characters-baked", handle + ".json"));
+  if (await digestOf(JSON.stringify(JSON.parse(text))) !== fallbackPins.characters[handle]?.digest)
+    throw new Error("Offline body differs from the reviewed digest for " + handle);
+  return text;
+};
+
+const verifyMigration = async (login, repo, list, out) => {
+  if (out) outside(repo, out);
   const row = ownerCast(login, repo);
   console.log(await published(row, list));
-  const report = (archived, portrait) => {
+  const report = (archived, portrait, candidate, publication) => {
     const checks = verifyFiles(login, repo, row, archived, portrait);
-    console.log(dirname(characterPath(row.standard, row.named)));
+    const { backup, complete } = migrationReview(row.handle, row.standard, checks);
+    const folder = dirname(characterPath(row.standard, row.named));
+    console.log(folder);
     for (const { path, status } of checks) console.log(status, path);
+    if (out) {
+      const lines = ["# " + row.handle + " migration", "", "The body matches the supplied publication list.",
+        backup ? "The historical backup matches OBL." : "The historical backup needs review.",
+        complete ? "All checked files and the layout match." : "There are steps left to review.", "",
+        "![Bundled above, published below](comparison.png)", "",
+        "Compare the bundled look above with your publication below. A later design may differ intentionally.",
+        publication.differences.length ? "Review the changed samples in report.json." : "The sampled views and poses match.", ""];
+      if (row.standard === 1) lines.push("Upgrade the layout before adding files. Preserve the existing folder contents.", "");
+      for (const { path, status } of checks) {
+        const action = status === "match" ? "Matches" : status === "review" ? "Keep and review your version"
+          : path.startsWith("src/") ? "Find the original editable source in your history" : "Check your history for this missing backup";
+        lines.push("- " + action + " — `" + folder + "/" + path + "`");
+      }
+      lines.push("", "Keep this report local. It does not establish ownership or approve any changes.", "");
+      mkdirSync(out, { mode: 0o700 });
+      const save = (name, body) => writeFileSync(join(out, name), body, { flag: "wx", mode: 0o600 });
+      save("comparison.png", png(publication.sheet));
+      save("report.json", json({ handle: row.handle, folder, standard: row.standard, publication: publication.digest,
+        fallback: candidate.digest, differences: publication.differences, backup, complete, checks }));
+      save("README.md", lines.join("\n"));
+      console.log(join(out, "README.md"));
+      if (!complete) process.exitCode = 1;
+    }
     if (checks.some(check => check.status !== "match")) {
       console.log("Keep existing files. Check other source locations, custom artwork and unpublished edits with the owner.");
       process.exitCode = 1;
     }
   };
-  if (Object.hasOwn(fallbackPins.characters, row.handle)) return report();
+  if (Object.hasOwn(fallbackPins.characters, row.handle)) {
+    if (!out) return report();
+    row.offline = await offlineBody(row.handle);
+  }
   await compareCast([row], (handle, differences, text, result, existing) => {
     if (!existing || differences.length) throw new Error(handle + " needs a fresh cast comparison");
-    report(result.archived, existing.portrait);
+    report(result.archived, existing.portrait, result, existing);
   });
 };
 
@@ -497,12 +543,7 @@ export const auditRows = async dir => {
     const { handle } = entry, row = castRow(handle), login = row.github_login || handle;
     const builder = builderFor(castSource(handle), helpers);
     row.helpers = Array.from(builder.matchAll(/^  \/\/ OBL helper (\w+) /gm), match => match[1]);
-    if (Object.hasOwn(offlineSources, handle)) {
-      row.offline = readBake(join(cast, "..", "characters-baked", handle + ".json"));
-      const pin = fallbackPins.characters[handle];
-      if (pin && await digestOf(JSON.stringify(JSON.parse(row.offline))) !== pin.digest)
-        throw new Error("Offline body differs from the reviewed digest for " + handle);
-    }
+    if (Object.hasOwn(fallbackPins.characters, handle)) row.offline = await offlineBody(handle);
     const item = published.get(handle.toLowerCase());
     if (item) {
       const body = readBake(join(dir, item.digest + ".json"));
@@ -519,27 +560,72 @@ export const auditRows = async dir => {
 
 // Keep overrides and effective settings from the same bounded read.
 // A checkout cannot tell us who holds a door or which layout is active.
+const ART_PATH = "main-room/room-data.json";
+const interior = designs => designs.alternatives.find(slot => slot.base.interior);
+const artwork = path => {
+  const { MAX_ART, publication } = globalThis.BL.roomData;
+  const bytes = read(path, MAX_ART, null);
+  const art = JSON.stringify(publication(new TextDecoder("utf-8", { fatal: true }).decode(bytes)));
+  return { bytes, art };
+};
+const attach = (slot, asset) => {
+  slot.art = asset.art;
+  slot.base.interior = digest(asset.art);
+};
 const readDesigns = repo => {
   const text = read(join(repo, MAIN_ROOM_PATH), MAIN_ROOM_BYTES);
-  return { designs: parseDesigns(text), file: JSON.parse(text) };
+  const designs = parseDesigns(text, true), slot = interior(designs);
+  let asset;
+  if (slot) {
+    if (!existingFile(repo, ART_PATH)) throw new Error("Missing " + ART_PATH);
+    asset = artwork(join(repo, ART_PATH));
+    attach(slot, asset);
+  }
+  return { designs, file: JSON.parse(text), asset };
 };
 export const roomSource = repo => {
   const manifest = checkout(repo);
   if (!manifest.mainRoom) throw new Error("No mainRoom declared in ooga.json");
   if (!existingFile(repo, MAIN_ROOM_PATH)) throw new Error("Missing " + MAIN_ROOM_PATH);
-  return readDesigns(repo);
+  return { manifest, ...readDesigns(repo) };
 };
 export const verifyRoom = repo => roomSource(repo).designs;
 
-// Keep the changes each variation inherits. The Worker's resolved slots
-// are private library state and never go back into a publication.
+// Keep the exact artwork bytes in the overlay. Only the canonical digest
+// belongs in a resolved design. Neither goes into the owner's room.json.
+const stageDesigns = (out, manifest, input, asset, designs = parseDesigns(input, !!asset)) => {
+  const slot = interior(designs);
+  const files = [[MAIN_ROOM_PATH, input]];
+  if (slot) {
+    attach(slot, asset);
+    files.push([ART_PATH, asset.bytes]);
+  }
+  stage(out, { ...manifest, mainRoom: true }, files);
+  return designs;
+};
+const roomText = file => {
+  const pretty = json(file);
+  return Buffer.byteLength(pretty) <= MAIN_ROOM_BYTES ? pretty : JSON.stringify(file);
+};
 export const stageRoom = (repo, layout, out) => {
   const manifest = checkout(repo);
   const input = read(layout, MAIN_ROOM_BYTES);
-  const designs = parseDesigns(input);
+  const designs = parseDesigns(input, true);
   outside(repo, out);
-  stage(out, { ...manifest, mainRoom: true }, [[MAIN_ROOM_PATH, input]]);
-  return designs;
+  return stageDesigns(out, manifest, input, interior(designs) && artwork(join(dirname(layout), "room-data.json")), designs);
+};
+
+// A proposal for an established Home only. Never replace an existing
+// variation or an owner's unreferenced file during an import.
+export const addInterior = (repo, name, path, out) => {
+  outside(repo, out);
+  const { manifest, file, asset } = roomSource(repo);
+  if (asset) throw new Error("Review the existing interior before adding another");
+  const art = artwork(path);
+  if (existingFile(repo, ART_PATH) && !art.bytes.equals(read(join(repo, ART_PATH), globalThis.BL.roomData.MAX_ART, null)))
+    throw new Error("Review the existing " + ART_PATH + " before replacing it");
+  (file.layouts ||= []).push({ name, interior: "room-data.json" });
+  return stageDesigns(out, manifest, roomText(file), art);
 };
 
 // Edit only the owner's declared overrides. Resolved layouts include inherited
@@ -548,7 +634,7 @@ export const designRoom = (repo, room, out, ...options) => {
   if (!out) throw new Error("Expected room-design <checkout | --new> <door> <new-dir> [key=value ...]");
   const fresh = repo === "--new";
   const manifest = fresh ? { standard: 2, characters: [] } : checkout(repo);
-  let file = { format: 1, room };
+  let file = { format: 1, room }, asset;
   if (!fresh) {
     outside(repo, out);
     if (existingFile(repo, MAIN_ROOM_PATH)) {
@@ -557,6 +643,7 @@ export const designRoom = (repo, room, out, ...options) => {
       if (source.designs.primary.room !== room)
         throw new Error("Door differs. Confirm any move in My Room and review the file before editing");
       file = source.file;
+      asset = source.asset;
     } else if (manifest.mainRoom) throw new Error("Missing " + MAIN_ROOM_PATH);
   }
   const changes = {};
@@ -582,20 +669,18 @@ export const designRoom = (repo, room, out, ...options) => {
     Object.assign(target, { palette: "cedar", lighting: "amber", furniture: "writing-desk", art: "none",
       rug: "diamond", shelf: ["none", "none", "none"], welcome: "Welcome" });
   Object.assign(target, settings);
-  const pretty = json(file);
-  const input = Buffer.byteLength(pretty) <= MAIN_ROOM_BYTES ? pretty : JSON.stringify(file);
-  const designs = parseDesigns(input);
-  stage(out, { ...manifest, mainRoom: true }, [[MAIN_ROOM_PATH, input]]);
-  return designs;
+  return stageDesigns(out, manifest, roomText(file), asset);
 };
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const [command, ...args] = process.argv.slice(2);
-  if (command === "room" || command === "room-design") {
+  if (command === "room" || command === "room-design" || command === "room-interior") {
+    if (command === "room-interior" && args.length !== 4) throw new Error("Expected room-interior <checkout> <name> <room-data.json> <new-dir>");
     if (command === "room" && args.length !== 1 && args.length !== 3) throw new Error("Expected room <checkout> [<layout.json> <new-dir>]");
-    const { primary, alternatives } = command === "room-design" ? designRoom(...args) :
+    const { primary, alternatives } = command === "room-interior" ? addInterior(...args) : command === "room-design" ? designRoom(...args) :
       args.length === 1 ? verifyRoom(args[0]) : stageRoom(...args);
     console.log(JSON.stringify({ room: primary.room, layouts: ["Home", ...alternatives.map(slot => slot.name)] }));
+    if (alternatives.some(slot => slot.art)) console.log("Interior pilot only. Keep this proposal offline until enabled and approved.");
     console.log("Local file check only. Confirm the current door and active design on the island.");
   }
   else if ((command === "upgrade" || command === "verify-upgrade") && args.length === 3)
@@ -606,7 +691,7 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   else if ((command === "legacy" && args.length === 3 && args[2]) || (command === "verify-legacy" && args.length === 2))
     await legacy(...args);
   else if (command === "verify" && args.length === 3) console.log(await verifyBody(...args));
-  else if (command === "verify-migration" && args.length === 3) await verifyMigration(...args);
+  else if (command === "verify-migration" && (args.length === 3 || args.length === 4 && args[3])) await verifyMigration(...args);
   else if (command === "audit" && args.length >= 1 && args.length <= 3) {
     const [out, snapshot, root] = args;
     if (root) outside(root, out);
@@ -640,5 +725,5 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
       if (differences.length) throw new Error(name + " needs review: " + differences.join(", "));
       exportCast(login, handle, bake, args.at(-1), command === "add" ? args[3] : null, text, result.portrait, result.archived);
     }, exact);
-  } else throw new Error("Expected archive <login> <checkout> <new-dir> <origin.json>, upgrade <login> <checkout> <new-plan>, verify-upgrade <login> <checkout> <plan>, complete <login> <checkout> <new-dir>, legacy <login> <checkout> <new-dir>, verify-legacy <login> <checkout>, audit <new-dir> [snapshot-dir [checkouts-dir]], migrate <login> <--new | checkout> <new-dir>, verify <login> <checkout> <published.json>, check <handle ... | --all>, export <login> <handle> <--fresh | bake.json> <new-dir>, add <login> <handle> <--fresh | bake.json> <checkout> <new-dir>, verify-migration <login> <checkout> <published.json>, room <checkout> [<layout.json> <new-dir>] or room-design <checkout | --new> <door> <new-dir> [key=value ...]");
+  } else throw new Error("Expected archive <login> <checkout> <new-dir> <origin.json>, upgrade <login> <checkout> <new-plan>, verify-upgrade <login> <checkout> <plan>, complete <login> <checkout> <new-dir>, legacy <login> <checkout> <new-dir>, verify-legacy <login> <checkout>, audit <new-dir> [snapshot-dir [checkouts-dir]], migrate <login> <--new | checkout> <new-dir>, verify <login> <checkout> <published.json>, check <handle ... | --all>, export <login> <handle> <--fresh | bake.json> <new-dir>, add <login> <handle> <--fresh | bake.json> <checkout> <new-dir>, verify-migration <login> <checkout> <published.json> [new-dir], room <checkout> [<layout.json> <new-dir>], room-interior <checkout> <name> <room-data.json> <new-dir> or room-design <checkout | --new> <door> <new-dir> [key=value ...]");
 }

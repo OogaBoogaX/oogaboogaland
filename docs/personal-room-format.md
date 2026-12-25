@@ -1,8 +1,61 @@
 # Personal bedroom interior data
 
-This draft is for local design review. Keep the data outside the live
-manifest. The 2 KiB `main-room/room.json` format, editor, assignment and
-publication paths are unchanged. No new room is activated by these tools.
+The local tools never activate a room. Keep artwork out of live manifests
+until the pilot is enabled. Existing settings, door assignments and the
+2 KiB limit for `main-room/room.json` remain in place.
+
+## Publication pilot
+
+The Worker switch `PERSONAL_ROOM_ART=1` is off by default. It requires
+bedroom editing, access, privacy and interiors. No deployment sets it here.
+For a disposable pilot account on an enabled Worker, use the following steps.
+
+1. Claim a permanent eligible bedroom with the existing standard 2
+   `mainRoom` setting. Leave one of the three saved layout slots free.
+2. Keep your builder and artwork in your own repository. Export the
+   document below as `main-room/room-data.json`. Run
+   `node scripts/room-format.mjs --portable /path/to/room-data.json`,
+   then use the destination preview below. Publication checks the full
+   boundary and the shortest eligible entry, even for an upstairs room.
+   Both the submitted and normalized JSON must fit 96 KiB. The pilot
+   allows 32 nodes, 24 meshes and 8,000 instanced triangles. All picture,
+   vertex, face, motion and interaction checks still apply.
+3. Keep your existing Home settings. Append one separate variation to
+   `layouts` in `main-room/room.json`. For example, an existing claim with
+   an empty Home might use this file.
+
+   ```json
+   {
+     "format": 1,
+     "room": "HQ-13",
+     "layouts": [{ "name": "Gallery", "interior": "room-data.json" }]
+   }
+   ```
+
+4. Publish both files together. The Worker reads that one fixed sibling
+   from the same verified commit. Use **My Room** to preview the saved
+   variation before selecting it. It uses the standard shell and bed.
+   It cannot inherit a desk, media, custom walls, a partition or another
+   layout's placements. Change the design in the repository. Keep its
+   original name there even after an in-game rename.
+5. A later valid push updates the selected art through the room feed.
+   Invalid art leaves the last accepted design in place. Remove the
+   variation to withdraw it and free its slot. OBL returns an active
+   interior to Home or the primary preset if Home is unavailable.
+
+The WebGL visitor loads only nearby art for the visible revision. The
+standard room remains while loading or when the bytes fail validation.
+Static meshes, picture surfaces, day and night brightness and decorative
+sway use the shared preview code. Reduced motion disables sway. Seats,
+turns and feeding remain detached demonstrations. They grant no gameplay,
+collision, media or network capability. The room lock governs admission.
+Selected artwork is public, just like the owner’s public source repository.
+
+For release review, check an inactive variation, selection, a push during
+a visit, an invalid replacement, local hide and restore, quarantine with
+and without rollback, and withdrawal while a download is in flight.
+Confirm access and walking at both kinds of doors, then check rendering
+cost on a phone. Keep real player rooms unchanged until that review.
 
 ## Approved follow-up design rules
 
@@ -194,6 +247,47 @@ seconds before both reset. Another feed waits for that response to end.
 Seats and turns use a local 1.5 m reach. The same seat toggles off.
 A second turn reverses from the current angle. All state belongs to one
 preview and disappears when it closes.
+
+## Check a migration offline
+
+Start with the door shown in My Room. A move can leave a previous key in
+the owner's file. Check the same document at both doors if they differ.
+
+```sh
+npm run build
+node scripts/interior-preview.mjs --review "$door" "$art" untracked/interior-check
+```
+
+Read `review.json` even when the command reports a clearance failure.
+It identifies the input by SHA-256, lists affected parts and shows how
+far the design exceeds each publication limit. For polygon conflicts,
+`examples` identifies the first affected mesh and face, both numbered from
+zero. Bounds are room coordinates in metres, minimum x, y, z followed by
+maximum x, y, z across the full motion. The boxes are conservative.
+Anchors and unused vertices need no corresponding face. A clear destination may
+still exceed the portable budget. Only detached review accepts reserved
+keys, including HQ 4 (`0,-7,23.25`). This grants no claim or activation.
+For an older draft 0 file, use `--pilot` for diagnostics only.
+
+Keep the owner's source intact. Correct the export with the owner and
+repeat the check. Check the window opening out to both edges and above
+reach, including the 20 cm between the glass and the rear wall. Look
+down into the editor too. Ceiling top faces can hide the entire room.
+Review any interactions separately, since only passive decor is live.
+
+With a valid portable file and an existing Home, stage one proposal
+outside the personal checkout. Keep the proposal offline during review.
+
+```sh
+node scripts/personal-ooga.mjs room-interior "$checkout" Gallery "$art" untracked/proposal
+node scripts/room-preview.mjs "$login" untracked/proposal untracked/compare --compare "$checkout" --door="$door"
+```
+
+Open `untracked/compare/index.html`. Compare Home and every named design.
+The comparison uses the same validated artwork as the editor and records
+content hashes in the diff. The overlay keeps the original artwork bytes.
+It never changes the checkout. Leave existing variations, the owner's
+builder and the published room alone until the owner approves the result.
 
 ## Pilot handoff
 

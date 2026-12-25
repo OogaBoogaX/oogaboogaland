@@ -642,7 +642,7 @@
       const n = forfeit();
       if (!n) { close(); return; }
       text(leaveDialog.querySelector("p"), "Your hand is still in play. Stand up now and you lose the " + say(n) + " chips you bet on it.");
-      text(leaveDialog.querySelector('[data-bj="leave-confirm"]'), "Leave and lose " + say(n));
+      text(leaveDialog.querySelector('[data-bj="leave-confirm"]'), "Leave and lose " + say(n) + " chips");
       if (!leaveDialog.open) leaveDialog.showModal();
     };
     const movedSeat = () => { hud.toast("The seating changed. Choose another open chair."); };
