@@ -6,6 +6,7 @@ import { execFileSync } from "node:child_process";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import assert from "node:assert/strict";
+import { readJsonc } from "../worker/test/cloudflare-host.mjs";
 
 const root = fileURLToPath(new URL("..", import.meta.url));
 const require = createRequire(new URL("../worker/package.json", import.meta.url));
@@ -20,8 +21,14 @@ if (other.length || count !== undefined && !["200", "500", "1000"].includes(coun
 // The approved revision is synthetic here. The runtime has no remote
 // namespaces, credentials or outbound fetch, including on the production path.
 const sha = "a".repeat(40);
-const profiles = production && (await import("./multiplayer-release.mjs"))
-  .releaseConfigs("production", { mode: "partitioned", sha, capacity: 200 }, { sha });
+let profiles;
+if (production) {
+  const base = readJsonc(new URL("../wrangler.production.jsonc", import.meta.url));
+  // No release splits an island with personal bedrooms, and the offline cast owns none.
+  base.vars.PERSONAL_BEDROOMS = "0";
+  profiles = (await import("./multiplayer-release.mjs"))
+    .releaseConfigs("production", { mode: "partitioned", sha, capacity: 200 }, { sha, base });
+}
 
 function worker(name, entry, durableObjects, serviceBindings) {
   const args = ["scripts/partition-config.mjs", name, "partitioned"];

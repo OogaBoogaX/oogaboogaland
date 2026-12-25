@@ -404,6 +404,13 @@ test("equipment Room: one pet trip survives wake and only a visitor inside a cla
   await equipmentRoom.refreshAll(h.room);
   assert.equal(home(b).at(-1).home, null);
   assert.equal(h.room.players.get(1).equipment.trip, 7);
+  // A venue of a split island sends the others one digest. The owner's own page still plays the pet's trip.
+  h.room.venueRoster = { looks() {} };
+  for (const move of [-8, 9]) {
+    await h.save(1, { revision: Math.abs(move) - 1, away: move > 0 });
+    assert.equal(frames(a).filter(m => m.id === 1 && m.move === move).length, 1);
+  }
+  delete h.room.venueRoster;
   h.room.evict(h.room.players.get(1), "revoked");
   c.sent.length = 0;
   await h.wake();

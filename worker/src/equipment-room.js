@@ -69,7 +69,7 @@ const publish = (room, p, move = 0) => {
   if (!p.equipment || !p.equipmentReady) return;
   if (room.venueRoster) {
     room.venueRoster.looks(row);
-    own(room, p);
+    own(room, p, move);
     return;
   }
   const message = { t: "equipment", ...row(p) };
