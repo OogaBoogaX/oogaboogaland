@@ -287,6 +287,32 @@ test("rule: only confirmed changes refresh admitted occupants and only affected 
   assert.deepEqual(sent.map(([id]) => id), [1, 2]);
   assert.equal(lightingRefreshes, 1);
   assert.deepEqual(sent[0][1], { t: "bedroom-changed", key: room });
+
+  // Swap the two wall pieces. Neither can move first. A blocked second
+  // piece or occupied desk must leave both the public room and draft base alone.
+  const saved = await ownerLayouts(DB, 1);
+  const cabinet = { x: -3.5, z: 1.62, yaw: 0 }, desk = { x: -3.12, z: -1.09, yaw: 0 };
+  const changes = { cabinet: { position: cabinet }, worktop: { position: desk } };
+  const batch = { action: "layout", operation: "arrange", index: 0, room, version: saved.version, changes };
+  const visible = () => JSON.parse(DB.raw.prepare("SELECT layout FROM main_room_claims WHERE player_id = 1").get().layout).placements;
+  assert.equal(await commit(island, 1, { ...batch, changes: { worktop: changes.worktop } }), null);
+  assert.equal(await commit(island, 1, { ...batch, changes: { ...changes, rug: { position: { x: 5, z: 0, yaw: 0 } } } }), null);
+  assert.equal(await commit(island, 1, { ...batch, changes: { ...changes, unknown: changes.cabinet } }), null);
+  players.get(2).interiorBusy = { key: room, i: 16 };
+  assert.equal(await commit(island, 1, batch), null);
+  players.get(2).interiorBusy = null;
+  assert.deepEqual(visible(), { worktop: position });
+  assert.equal((await ownerLayouts(DB, 1)).version, saved.version);
+  assert.equal(sent.length, 2);
+  assert.equal(moved.length, 1);
+  players.set(...player(2, cabinet.x, cabinet.z));
+  const arranged = await commit(island, 1, batch);
+  assert.deepEqual(arranged.slots[0].placements, { cabinet, worktop: desk });
+  assert.deepEqual(visible(), arranged.slots[0].placements);
+  assert.equal(await commit(island, 1, batch), null);
+  assert.equal(sent.length, 4);
+  assert.equal(lightingRefreshes, 2);
+  assert.deepEqual(moved, [[room, [2]], [room, [2]]]);
 });
 
 test("regression: settlement invalidates a cached head and relinks import variations without replacing private designs", async t => {
