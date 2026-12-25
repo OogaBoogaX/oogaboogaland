@@ -174,7 +174,7 @@
     for (let k = Math.ceil(Math.min(start, end) / step); k * step <= Math.max(start, end); k++) add(k * step);
   };
 
-  const inspect = (text, room, pilot = false) => {
+  const inspect = (text, room, pilot = false, examples) => {
     const report = reviewRoom(text, pilot), data = JSON.parse(text);
     const { roomKey, width, height, depth, corridorWidth, entrance, x, z } = room;
     if (width !== data.frame.width
@@ -203,12 +203,18 @@
     const issues = new Set(), turns = new Map();
     const motion = new Map((data.motions || []).map(m => [m.node, m.move]));
     const seats = [];
-    const inspect = (name, b, bedding = false) => {
+    // Only the local migration report requests an example. Keep at most
+    // one polygon per issue, even for a large wall spanning many zones.
+    const flag = (issue, bounds, mesh, face) => {
+      issues.add(issue);
+      if (examples && mesh !== undefined && !examples.has(issue)) examples.set(issue, { issue, mesh, face, bounds });
+    };
+    const inspect = (name, b, bedding = false, mesh, face) => {
       if (b[0] < -side || b[3] > side || b[1] < 0 || b[4] > height || b[2] < front || b[5] > back)
-        issues.add(name + ": outside bedroom");
+        flag(name + ": outside bedroom", b, mesh, face);
       for (const [label, zone] of zones) {
         if (bedding && label === "bed") continue;
-        if (overlaps(b, zone)) issues.add(name + ": " + label);
+        if (overlaps(b, zone)) flag(name + ": " + label, b, mesh, face);
       }
     };
     for (const action of data.interactions) {
@@ -261,7 +267,7 @@
       }
       if (total[0] < -side || total[3] > side || total[1] < 0 || total[4] > height || total[2] < front || total[5] > back)
         issues.add(n.name + ": outside bedroom");
-      let cursor = 0;
+      let cursor = 0, number = 0;
       for (const size of sizes) {
         const face = box();
         for (let j = 0; j < size; j++) {
@@ -269,8 +275,9 @@
           include(face, b[0], b[1], b[2]);
           include(face, b[3], b[4], b[5]);
         }
-        inspect(n.name, face, n.name === "bed decoration");
-        if ((move || yaw) && seats.some(seat => overlaps(face, seat))) issues.add(n.name + ": moving through a seat");
+        inspect(n.name, face, n.name === "bed decoration", n.geometry, number);
+        if ((move || yaw) && seats.some(seat => overlaps(face, seat))) flag(n.name + ": moving through a seat", face, n.geometry, number);
+        number++;
       }
     }
     return { ...report, roomKey, issues: [...issues], preview: !pilot && !issues.size };

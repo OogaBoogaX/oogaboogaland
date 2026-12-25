@@ -260,7 +260,11 @@ node scripts/interior-preview.mjs --review "$door" "$art" untracked/interior-che
 
 Read `review.json` even when the command reports a clearance failure.
 It identifies the input by SHA-256, lists affected parts and shows how
-far the design exceeds each publication limit. A clear destination may
+far the design exceeds each publication limit. For polygon conflicts,
+`examples` identifies the first affected mesh and face, both numbered from
+zero. Bounds are room coordinates in metres, minimum x, y, z followed by
+maximum x, y, z across the full motion. The boxes are conservative.
+Anchors and unused vertices need no corresponding face. A clear destination may
 still exceed the portable budget. Only detached review accepts reserved
 keys, including HQ 4 (`0,-7,23.25`). This grants no claim or activation.
 For an older draft 0 file, use `--pilot` for diagnostics only.

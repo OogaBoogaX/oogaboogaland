@@ -6,17 +6,17 @@ import "../src/js/math.js";
 import { bedroomBoundary, bedroomFrame } from "../worker/src/main-room.js";
 import "../src/js/room-data.js";
 
-export const inspectInterior = (text, room, pilot = false, review = false) => {
-  const frame = (review ? bedroomBoundary : bedroomFrame)(room.roomKey);
+export const inspectInterior = (text, room, pilot = false, examples) => {
+  const frame = (examples ? bedroomBoundary : bedroomFrame)(room.roomKey);
   if (!frame || frame.floor !== room.floor || frame.radius !== room.radius)
     throw new Error("Unknown or mismatched bedroom destination");
-  return globalThis.BL.roomData.inspect(text, room, pilot);
+  return globalThis.BL.roomData.inspect(text, room, pilot, examples);
 };
 
 // Local evidence only. A reserved destination may fit perfectly and still
 // be ineligible. Check portability separately against the shared reader.
 export const migrationReview = (text, room, pilot = false) => {
-  const report = inspectInterior(text, room, pilot, true);
+  const examples = new Map(), report = inspectInterior(text, room, pilot, examples);
   const { publication, limits } = globalThis.BL.roomData;
   const bytes = Buffer.byteLength(text), normalizedBytes = Buffer.byteLength(JSON.stringify(JSON.parse(text)));
   const used = { ...report, bytes, normalizedBytes };
@@ -32,5 +32,5 @@ export const migrationReview = (text, room, pilot = false) => {
     try { publication(text); }
     catch (e) { blockers.push(e.message); }
   }
-  return { ...report, sha256: createHash("sha256").update(text).digest("hex"), bytes, normalizedBytes, limits, over, blockers };
+  return { ...report, sha256: createHash("sha256").update(text).digest("hex"), bytes, normalizedBytes, limits, over, blockers, examples: [...examples.values()] };
 };

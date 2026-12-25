@@ -115,6 +115,9 @@ test("rule: reject stale destinations, hidden obstructions, spanning faces and s
   panel.position = [-2, 0, 0];
   panel.scale[0] = 4;
   assert.deepEqual(inspect(data).issues, ["screen: walking path"]);
+  const blocked = migrationReview(JSON.stringify(data), door);
+  assert.deepEqual(blocked.examples, [{ issue: "screen: walking path", mesh: 0, face: 0, bounds: [-2, 0, 0, 2, 1, 0] }]);
+  assert.ok(!("examples" in inspect(data)));
   panel.scale[0] = 1;
   assert.equal(inspect(data).preview, true);
   panel.scale[1] = 5;
