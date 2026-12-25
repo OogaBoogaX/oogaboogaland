@@ -172,13 +172,15 @@
     const past = [], future = [];
     let renderer, root, pieces = {}, frame = 0, disposed = false, busy = false, drag;
     let simple = BL.roomPlacement.simpleStudy(row?.layout, row?.laptop);
-    let index, id, draft, reviewing, managing = false, action = "", history = null, taken = false;
+    let index, id, draft, reviewing, managing = false, action = "", taken = "", selectedTaken = false;
+    let baseline = {}, plan = {}, changes = {}, changed = [], savedPast = [], savedFuture = [];
+    const warn = e => { e.preventDefault(); e.returnValue = true; };
     // Project handles from the same camera basis used to turn and move.
     // Invert the pitch foreshortening to measure turns in the item's plane.
     let cx, cy;
     const corners = Array.from(handles.children, node => ({ node, x: 0, y: 0 }));
     const project = () => {
-      handles.hidden = panning || items.hidden || !!history || !Number.isFinite(draft.x + draft.z + draft.yaw);
+      handles.hidden = panning || items.hidden || !!action || !Number.isFinite(draft.x + draft.z + draft.yaw);
       if (handles.hidden) return;
       const { w, d, y, offset = 0 } = dimensions(id, simple), scale = canvas.clientHeight / camera.orthoHeight;
       const a = draft.yaw * Math.PI / 180, cos = Math.cos(a), sin = Math.sin(a);
@@ -208,6 +210,7 @@
     const dispose = () => {
       if (disposed) return;
       disposed = true;
+      window.removeEventListener("beforeunload", warn);
       cancelAnimationFrame(frame);
       observer.disconnect();
       release();
@@ -266,9 +269,17 @@
       sliceHeight.setAttribute("aria-valuetext", heightLabel);
       opts.cutawayMaxY = slice.hidden || full ? 1e6 : cut;
       if (state) {
-        if (id && draft !== pieces.drawn && Number.isFinite(draft.x + draft.z + draft.yaw)) {
-          position(pieces, id, draft);
-          pieces.drawn = draft;
+        // A selection change can arrive before the previous piece drew.
+        // Reconcile all changed nodes, including a whole-draft cancellation.
+        if (id) {
+          pieces.drawn ||= {};
+          for (const key in plan) {
+            const p = key === id ? draft : plan[key].position;
+            if (p !== pieces.drawn[key] && Number.isFinite(p.x + p.z + p.yaw)) {
+              position(pieces, key, p);
+              pieces.drawn[key] = p;
+            }
+          }
         }
         project();
       }
@@ -318,14 +329,48 @@
     });
     observer.observe(canvas);
     canvas.addEventListener("webglcontextlost", dispose);
-    dialog.oncancel = e => { e.preventDefault(); if (!busy) dispose(); };
-    close.onclick = dispose;
+    const requestClose = () => {
+      if (busy || drag) return;
+      if (!changed.length) return dispose();
+      if (action === "discard") return cancel.click();
+      action = "discard";
+      refresh();
+      cancel.focus();
+    };
+    dialog.oncancel = e => { e.preventDefault(); requestClose(); };
+    close.onclick = requestClose;
 
     const initial = key => BL.roomPlacement.defaults(row.layout, room.roomKey, simple)[key];
-    let shown;
-    const saved = key => shown[key] || initial(key);
+    // A study can hide an ordinary override behind its default. Carry that
+    // original position through Undo, even across a completed save.
     const positions = () => {
-      shown = simple ? BL.roomPlacement.studyPlacements(row.layout, row.placements, room.roomKey) : row.placements;
+      const shown = simple ? BL.roomPlacement.studyPlacements(row.layout, row.placements, room.roomKey) : row.placements;
+      baseline = {};
+      for (const option of furniture.options) {
+        const key = option.value;
+        baseline[key] = { position: shown[key] || initial(key) };
+        if (simple && !shown[key] && row.placements[key]) baseline[key].stored = row.placements[key];
+      }
+      plan = { ...baseline };
+      draft = id && plan[id].position;
+    };
+    const entry = () => {
+      if (draft === plan[id].position || same(draft, plan[id].position)) return plan[id];
+      return same(draft, baseline[id].position) ? baseline[id] : { position: draft };
+    };
+    // Only a completed drag, reset or numeric edit is an undo step.
+    const record = () => {
+      const before = plan[id], after = entry();
+      if (after === before) return;
+      plan[id] = after;
+      if (reviewing) return;
+      if (past.length === HISTORY) past.shift();
+      past.push({ id, before, after });
+      future.length = 0;
+    };
+    const resetHistory = () => {
+      past.length = future.length = 0;
+      savedPast = []; savedFuture = [];
     };
     // Use the same mesh picker as the island, scoped to this private scene.
     // A desk above a rug wins the ray at the visible surface, even after a turn.
@@ -348,32 +393,48 @@
       return pieces.picker.ray(pieces.hit, ray.ox, ray.oy, ray.oz, ray.dx, ray.dy, ray.dz, camera.far) ? pieces.hit.owner.key : "";
     };
     const active = () => !state.retained && index === state.active;
-    // Preview the displayed position, but preserve an ordinary override
-    // that the study had to hide. Redo repeats the original study edit.
-    const restoring = () => simple && history === past ? past.at(-1).stored : undefined;
-    const blocked = () => obstruction(id, draft, row.layout, row.placements, room.roomKey, simple, restoring());
+    const occupiedChange = () => {
+      for (let i = 0; i < changed.length; i++) if (occupied(changed[i])) return changed[i];
+      return "";
+    };
+    const problem = () => {
+      const result = BL.roomPlacement.arrange(row.layout, row.placements, room.roomKey, simple, changes);
+      if (result.reason) return BL.roomPlacement.name(result.id, row.layout, simple) + " · " + result.reason;
+      return taken ? BL.roomPlacement.name(taken, row.layout, simple) + " is occupied" : "";
+    };
     const refresh = (message = "", typing = false) => {
+      const discarding = action === "discard";
       const locked = busy || !!drag, editing = (active() || reviewing) && !managing && !!id;
-      const dirty = editing && !same(draft, saved(id));
-      taken = editing && !!occupied(id);
-      const reason = editing && (blocked() || (taken ? "This item is occupied" : ""));
+      changes = {};
+      if (editing) for (const key in plan) {
+        const next = key === id ? entry() : plan[key];
+        if (!same(next.position, baseline[key].position)) changes[key] = next;
+      }
+      const wasDirty = changed.length > 0;
+      changed = Object.keys(changes);
+      const dirty = changed.length > 0;
+      if (dirty && !wasDirty) window.addEventListener("beforeunload", warn);
+      if (!dirty && wasDirty) window.removeEventListener("beforeunload", warn);
+      taken = occupiedChange();
+      selectedTaken = editing && !!occupied(id);
+      const reason = !discarding && dirty && problem();
       items.hidden = !editing;
       details.hidden = !managing || !!state.retained;
-      close.disabled = busy;
+      close.disabled = locked;
       manage.hidden = profile || !!state.retained || reviewing || !id && !builtIn(row) && active() && !action;
       heading.textContent = profile ? "Saved layouts" : managing ? "Manage layouts" : "Arrange room";
       manage.textContent = managing ? "Done" : "Manage";
       manage.disabled = locked || dirty || !!action;
       layouts.disabled = locked || dirty || !!action;
-      furniture.disabled = locked || dirty || reviewing;
+      furniture.disabled = locked || discarding || reviewing;
       for (const key in fields) {
-        fields[key].disabled = locked || !!history;
+        fields[key].disabled = locked || discarding;
         if (!typing && id) fields[key].value = key === "yaw" ? Math.round(draft[key] * 100) / 100 : draft[key];
       }
-      undo.disabled = locked || dirty || reviewing || !past.length;
-      redo.disabled = locked || dirty || reviewing || !future.length;
-      reset.disabled = locked || !!history || !id || same(draft, initial(id));
-      snap.disabled = locked || !!history;
+      undo.disabled = locked || discarding || reviewing || !past.length;
+      redo.disabled = locked || discarding || reviewing || !future.length;
+      reset.disabled = locked || discarding || !id || same(draft, initial(id));
+      snap.disabled = locked || discarding;
       for (const button of [name, rename, duplicate, remove, restore]) button.disabled = busy || !!action;
       duplicate.disabled ||= state.slots.length >= 3;
       rename.disabled ||= name.value.trim() === state.slots[index].name;
@@ -382,18 +443,21 @@
       remove.hidden = active() || fixed || state.denOwner && slot.repository === "";
       restore.hidden = !active() || fixed || !!slot.base.interior;
       confirm.parentNode.hidden = !action && !editing && active();
-      confirm.textContent = action || reviewing ? "Confirm" : editing ? "Save layout" : "Use layout";
+      cancel.textContent = discarding ? "Keep editing" : "Cancel";
+      confirm.classList.toggle("room-apply", !discarding);
+      confirm.textContent = discarding ? "Discard changes" : action || reviewing ? "Confirm" : editing ? "Save layout" : "Use layout";
       cancel.disabled = locked || !dirty && !action && active();
       const repair = profile && state.conflict?.index === index;
       confirm.disabled = locked || (!!slot.base.interior && !slot.art && !action) || repair || !!reason || editing && !dirty || !action && !editing && active();
-      note.textContent = busy ? "Saving…" : reason || message || (repair ? "Visit your room to review this update." :
+      note.textContent = busy ? "Saving…" : discarding ? "Discard all unsaved furniture changes?" : reason || message || (repair ? "Visit your room to review this update." :
         profile && active() ? "Active layout · Drag to look around." :
         managing && state.denOwner && !state.slots.some(s => s.base.builtIn === "den") ? "Free a slot to add The Den." :
         reviewing && state.conflict.relocation ? "Position clear · Saves this layout only." :
         reviewing ? "Adjust the item to accept the update." :
-        dirty ? "Preview only" : !active() ? "Preview only · Your room is unchanged." : managing ? state.slots.length + " of 3 layouts" :
+        dirty ? changed.length + (changed.length === 1 ? " unsaved item" : " unsaved items") + " · Private preview" :
+        selectedTaken ? "This item is occupied" : !active() ? "Preview only · Your room is unchanged." : managing ? state.slots.length + " of 3 layouts" :
         builtIn(row) || row.layout.interior ? "Fixed furnishings · Drag to look around." : "Position clear");
-      note.classList.toggle("blocked", !!reason);
+      note.classList.toggle("blocked", !!reason || discarding || !dirty && selectedTaken);
       redraw();
     };
     const show = (next, message = "", keepManaging = false) => {
@@ -412,16 +476,15 @@
       layouts.selectedIndex = index;
       name.value = slot.name;
       simple = BL.roomPlacement.simpleStudy(row.layout, row.laptop);
-      positions();
       furniture.replaceChildren();
       for (const key in home) if (BL.roomPlacement.present(row.layout, key, simple) &&
-          (BL.bedroomInteriors || key !== "sofa" && key !== "rocker" && key !== "fireplace"))
+          (reviewing && design.item === key || BL.bedroomInteriors || key !== "sofa" && key !== "rocker" && key !== "fireplace"))
         furniture.add(new Option(BL.roomPlacement.name(key, row.layout, simple), key));
       id = profile ? "" : reviewing ? design.item : furniture.value;
       furniture.value = id;
-      draft = id && saved(id);
+      positions();
       managing = !profile && !reviewing && (keepManaging || active() && !id && !builtIn(row));
-      action = ""; history = null;
+      action = "";
       refresh(message);
     };
     const ask = (operation, question) => {
@@ -431,12 +494,16 @@
     };
     const submit = async operation => {
       if (busy || drag) return;
-      const place = operation === "place" || operation === "resolve";
-      if (place && (occupied(id) || blocked())) { refresh(); return; }
+      const arranging = operation === "arrange";
+      if ((arranging || operation === "resolve") && (!changed.length || occupiedChange() || problem())) { refresh(); return; }
+      // Keep a single placement compatible with pages and Workers on either
+      // side of a rollout. Never split a multi-piece save into writes.
+      const single = arranging && changed.length === 1;
+      const data = single ? { item: changed[0], ...changes[changed[0]] } : arranging ? { changes } :
+        operation === "resolve" ? { item: id, position: draft } : { name: name.value.trim() };
       busy = true; refresh();
-      const step = place && { id, before: saved(id), stored: row.placements[id], after: draft };
       try {
-        state = await write({ operation, index, ...(place ? { item: id, position: draft, stored: restoring() } : { name: name.value.trim() }),
+        state = await write({ operation: single ? "place" : operation, index, ...data,
           version: state.version, room: state.room, action: "layout" });
       } catch {
         if (!disposed) {
@@ -448,29 +515,26 @@
       }
       if (disposed) return;
       busy = false;
-      if (operation === "place") {
-        const to = history === past ? future : past;
-        if (!history) future.length = 0;
-        if (to.length === HISTORY) to.shift();
-        to.push(history ? history.pop() : step);
-        history = null;
+      if (arranging) {
         row.placements = state.slots[index].placements;
         positions();
-        draft = saved(id);
-        refresh("Saved · " + past.length + " of " + HISTORY + " undo steps");
+        savedPast = past.slice();
+        savedFuture = future.slice();
+        refresh("Layout saved");
       } else {
-        if (["restore", "resolve", "select"].includes(operation)) past.length = future.length = 0;
+        if (["restore", "resolve", "select"].includes(operation)) resetHistory();
         show(operation === "duplicate" ? state.slots.length - 1 : operation === "rename" ? index :
           operation === "resolve" ? state.conflict?.index ?? index : state.active,
           "Saved", managing && operation !== "select");
       }
     };
-    const previewStep = from => {
-      history = from;
-      const historyStep = from.at(-1);
-      id = furniture.value = historyStep.id;
-      draft = from === past ? historyStep.before : historyStep.after;
-      refresh(from === past ? "Undo this change?" : "Redo this change?");
+    const previewStep = (from, to) => {
+      const step = from.pop();
+      to.push(step);
+      id = furniture.value = step.id;
+      plan[id] = from === past ? step.before : step.after;
+      draft = plan[id].position;
+      refresh();
     };
     layouts.onchange = () => show(layouts.selectedIndex, "", managing);
     manage.onclick = () => { action = ""; managing = !managing; name.value = state.slots[index].name; refresh(); };
@@ -485,25 +549,38 @@
       id = "";
       ask("restore", "Restore the repository design? Everyone will return to the hall.");
     };
-    undo.onclick = () => previewStep(past);
-    redo.onclick = () => previewStep(future);
-    reset.onclick = () => { draft = initial(id); refresh(); };
+    undo.onclick = () => previewStep(past, future);
+    redo.onclick = () => previewStep(future, past);
+    reset.onclick = () => { draft = initial(id); record(); refresh(); };
     cancel.onclick = () => {
-      if (action === "restore") show(index);
+      if (action === "discard") { action = ""; refresh(); furniture.disabled ? close.focus() : furniture.focus(); }
+      else if (action === "restore") show(index);
       else if (action) { action = ""; refresh(); }
-      else if (!active() && (!reviewing || same(draft, saved(id)))) {
+      else if (!active() && !changed.length) {
         if (state.retained) dispose();
         else show(state.active);
       }
-      else { history = null; draft = saved(id); refresh(); }
+      else {
+        plan = { ...baseline };
+        draft = plan[id].position;
+        past.splice(0, past.length, ...savedPast);
+        future.splice(0, future.length, ...savedFuture);
+        refresh("Changes cancelled");
+      }
     };
     confirm.onclick = () => {
-      if (action) submit(action);
+      if (action === "discard") dispose();
+      else if (action) submit(action);
       else if (reviewing) submit("resolve");
       else if (!active()) ask("select", "Switch to " + state.slots[index].name + "? Everyone will return to the hall.");
-      else submit("place");
+      else submit("arrange");
     };
-    const select = key => { id = furniture.value = key; draft = saved(id); refresh(); };
+    const select = key => {
+      record();
+      id = furniture.value = key;
+      draft = plan[key].position;
+      refresh();
+    };
     furniture.onchange = () => select(furniture.value);
     const round = n => snap.checked ? Math.round(n * 4) / 4 : Math.round(n * 100) / 100;
     const edit = () => {
@@ -512,9 +589,9 @@
     };
     for (const key in fields) {
       fields[key].oninput = edit;
-      fields[key].onchange = () => refresh();
+      fields[key].onchange = () => { record(); refresh(); };
     }
-    snap.onchange = () => { edit(); refresh(); };
+    snap.onchange = () => { edit(); record(); refresh(); };
     // Camera gestures never call the layout writer or enter undo history.
     // Zoom toward the pointer or selection and return to centre at 100%.
     let viewDrag, pinch;
@@ -595,7 +672,6 @@
           startX: ((a.x + b.x) / 2 - midX) / Math.max(1, zoom), startY: ((a.y + b.y) / 2 - midY) / Math.max(1, zoom) };
         viewDrag = null;
         if (drag || first.blocked && first.original !== id) {
-          if (drag && first.original !== id) position(pieces, id, first.before);
           id = furniture.value = first.original;
           draft = first.beforeSelection;
           drag = null;
@@ -608,17 +684,18 @@
       const rect = canvas.getBoundingClientRect(), x = e.clientX - rect.left, y = e.clientY - rect.top;
       const panView = zoom > 1 && e.button !== 2 && (panning || e.shiftKey || e.button === 1);
       if (e.button === 1) e.preventDefault();
-      const editing = !panView && state && !items.hidden && !busy && !history && e.button === 0 && Number.isFinite(draft.x + draft.z + draft.yaw);
+      // A canvas press can precede the numeric field's change event.
+      if (items.contains(document.activeElement)) document.activeElement.blur();
+      const editing = !panView && state && !items.hidden && !busy && !action && e.button === 0;
       // Keep the middle draggable even when all four touch targets overlap
       // on a narrow desk in a short viewport.
       const radius = Math.min(e.pointerType === "mouse" ? 12 : 21, Math.hypot(x - cx, y - cy));
       const turn = editing && !handles.hidden && corners.some(p => Math.hypot(x - p.x, y - p.y) <= radius);
       const key = turn ? id : editing && pick(x, y);
       const original = id, beforeSelection = draft;
-      const blocked = key && key !== id && (reviewing || !same(draft, saved(id)));
-      if (blocked && !reviewing) refresh("Save or cancel this change first.");
+      const blocked = key && key !== id && reviewing;
       if (key && key !== id && !blocked) select(key);
-      if (!key || blocked || occupied(key)) {
+      if (!key || blocked || occupied(key) || !Number.isFinite(draft.x + draft.z + draft.yaw)) {
         if (key && !touch) return;
         canvas.setPointerCapture(e.pointerId);
         viewDrag = { pointer: e.pointerId, touch, x: e.clientX, y: e.clientY, angle, pitch,
@@ -683,10 +760,11 @@
       if (viewDrag?.pointer === e.pointerId) viewDrag = null;
       if (drag?.pointer !== e.pointerId) return;
       if (e.type !== "pointerup") draft = drag.before;
+      else record();
       drag = null; refresh();
     };
     const step = () => {
-      if (state && !items.hidden && !busy && taken !== !!occupied(id)) refresh("", true);
+      if (state && !items.hidden && !busy && (selectedTaken !== !!occupied(id) || taken !== occupiedChange())) refresh("", true);
     };
     // Follow a new library in an untouched preview. Leave the old version
     // on an edit in progress so the existing save check detects a conflict.
@@ -707,13 +785,13 @@
         slot.art = next.slots.find(s => s.base.interior === slot.base.interior)?.art;
       if (state.version === next.version && !!row.art === !!state.slots[index].art) return;
       const revoked = row.art && !state.slots[index].art;
-      if (!revoked && (action || history || managing || id && !same(draft, saved(id)) ||
+      if (!revoked && (action || changed.length || managing ||
           items.contains(document.activeElement))) return;
       const prior = state.slots[index].name;
       const found = next.slots.findIndex(slot => slot.name === prior);
       const follow = !profile && index === state.active && !reviewing;
       state = next;
-      past.length = future.length = 0;
+      resetHistory();
       show(follow || found < 0 ? state.active : found);
     };
     if (state) show(start ?? state.conflict?.index ?? state.active);

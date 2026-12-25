@@ -400,7 +400,8 @@
       const write = async data => {
         if (!active || !editor || user !== BL.net.state.me?.login || key !== own?.key ||
             profile && (!profile.current() || data.operation !== "select")) throw new Error("Room unavailable");
-        if (data.item && occupied(data.item)) throw new Error("Item occupied");
+        if (data.item && occupied(data.item) || data.changes && Object.keys(data.changes).some(occupied))
+          throw new Error("Item occupied");
         const reply = await fetch("/api/characters/repo/room", { method: "PUT", signal: AbortSignal.timeout(10000),
           headers: { "content-type": "application/json" }, body: JSON.stringify(data) });
         if (!reply.ok) throw new Error("Room changed");
