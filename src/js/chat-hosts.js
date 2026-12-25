@@ -811,8 +811,7 @@
       pop.replaceChildren(slab);
       const docked = kind === "queue";
       pop.classList.toggle("hc-docked", docked);
-      // A confirmation asked for from another panel (End chat or Leave chat in a list tab's footer, `endFrom`,
-      // `leaveFrom`) stands in that panel, the one on screen.
+      // Messages can own the stage controls. Keep confirmations with the triggering button.
       const home = !docked && at && at.closest && at.closest(".panel") || node;
       if (docked && pop.parentNode !== dock) dock.append(pop);
       else if (!docked && pop.parentNode !== home) home.append(pop);
@@ -1226,10 +1225,6 @@
       space.setMenu(null);
       for (const el of [bar, dock, noticeHost, list, invite, offer, pop, ask, end, leave, requests, settings, share, alone, starter.node, preview]) el.remove();
     };
-    // The footer's End chat and Leave chat for a page's other panels while the visitor is in a chat (Ooga Chat's list
-    // tabs, ooga-chat-panels.js `accountRow`), asking from `at` as the chat's own buttons ask.
-    const endFrom = (at) => { if (room && rank === "host") confirm(at, "End this chat for everyone?", "End chat", () => send("end"), true); };
-    const leaveFrom = (at) => { if (room) goOut(at); };
     // Sign out from any footer (`go` signs out): a host is asked first, in the panel pressed from, since signing out leaves
     // the chat with them gone, a co-host taking it over after HOST_HOLD_MS (worker/src/chat-roles.js) or, with none, the
     // chat ending then unless they come back; anyone else signs out at once.
@@ -1239,7 +1234,7 @@
       confirm(at, cohostsOf().length ? "Sign out? You'll leave your chat, and a co-host takes it over in about a minute."
         : "Sign out? Your chat ends in about a minute unless you sign back in.", "Sign out", out, true);
     };
-    return { setupLive: (called) => starter.open(state.session.identity.display, "live", called), update: (next) => { attach(); update(next); }, redraw, preview: (entry, from = null) => showPreview(entry, from), invitationsBefore, endFrom, leaveFrom, signOutFrom, dispose };
+    return { setupLive: (called) => starter.open(state.session.identity.display, "live", called), update: (next) => { attach(); update(next); }, redraw, preview: (entry, from = null) => showPreview(entry, from), invitationsBefore, signOutFrom, dispose };
   };
   BL.chatHosts = { shareUrl, create, startDialog, mainIsland, icon, ZONE_NAMES, ZONE_TAGS, OC_MODES, tagged, rosterZone, order, parseRemoved, parsePreview, parseEntry, parseList, canModerate, authorMenus, actionsFor, noticeText, joinNames, REFUSED, STARTS, LIST_MS, ASKED_MS, COHOST_SLOTS };
 })();

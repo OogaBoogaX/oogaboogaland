@@ -515,13 +515,13 @@
 }
 /* The island owns the smile inside the actions. Chat owns it beside the tray. Give both one row. */
 #account[data-chat="true"] .cloud-foot,
-.oc .oc-chat .oc-chat-foot.hc-stage-actions {
+.oc :is(.oc-chat,.oc-commons) .oc-chat-foot.hc-stage-actions {
   display: flex; flex-wrap: nowrap; align-items: stretch; justify-content: center; gap: 2px;
 }
-.oc .oc-chat .hc-stage-actions :is(.cloud-foot, .cloud-foot-actions) { display: contents; }
+.oc :is(.oc-chat,.oc-commons) .hc-stage-actions :is(.cloud-foot, .cloud-foot-actions) { display: contents; }
 :is(#account[data-chat="true"], .hc-stage-actions) .cloud-foot-actions > .microphone-picker { display: none; }
 :is(#account[data-chat="true"], .hc-stage-actions) .cloud-foot-actions > button:not(.microphone-picker),
-.oc .oc-chat[data-space="on"] .hc-stage-actions .oc-reaction-toggle:has(+ .reactions:not([hidden])) {
+.oc :is(.oc-chat[data-space="on"],.oc-commons) .hc-stage-actions .oc-reaction-toggle:has(+ .reactions:not([hidden])) {
   display: flex; align-items: center; justify-content: center; flex-direction: column; flex: 1 1 0;
   height: auto; min-height: 56px; min-width: 0; max-width: 185px; width: auto; box-sizing: border-box;
   margin: 0; padding: 4px 1px; gap: 4px; border: 0; border-radius: var(--ui-r-in); background: none;
@@ -565,22 +565,39 @@
   min-height: 0; flex: 1 1 0; padding: 0 6px; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin;
   border: 0; background: none; box-shadow: none; border-radius: 0;
 }
-:is(#chat-log, #bedroom-log, #cloud-messages) .chat-row[data-own="true"] { margin-left: 0; padding-left: 8px; }
+:is(#bedroom-log, #cloud-messages) .chat-row[data-own="true"] { margin-left: 0; padding-left: 0; border: 0; background: none; }
 #cloud-messages .chat-log { min-height: 96px; }
 :is(#chat-log, #bedroom-log, #cloud-messages) :is(.chat-login-name, .chat-time) { color: var(--ui-muted); font: 11px var(--ui-font); }
 :is(#chat-log, #bedroom-log, #cloud-messages) .chat-text { font: 14px/1.4 var(--ui-font); }
-:is(#chat-panel, #bedroom-chat, #cloud-messages) > .chat-form { container: composer / inline-size; border-top: 1px solid var(--ui-edge); padding-top: 8px; }
-:is(#chat-panel, #bedroom-chat, #cloud-messages) > .chat-form input { min-height: 44px; font: 14px var(--ui-font); }
-@container composer (max-width: 359px) {
-  :is(#chat-panel, #bedroom-chat, #cloud-messages) > .chat-form input:placeholder-shown { padding-inline: 6px; }
-  :is(#chat-panel, #bedroom-chat, #cloud-messages) > .chat-form input:placeholder-shown + .chat-left { display: none; }
+/* Put the count in the flow. A single line and symmetric padding keep text and placeholder centered. */
+:is(#chat-panel,#bedroom-chat,#cloud-messages) > .chat-form {
+  align-items: center; gap: 2px; padding: 4px; border: 1px solid var(--ui-face-edge);
+  border-radius: var(--ui-r); background: #0003; container: composer / inline-size;
 }
-:is(#chat-panel, #bedroom-chat, #cloud-messages) > .chat-form input:focus { border-color: var(--ui-highlight, var(--ui-gold-bright)); }
-:is(#chat-panel, #bedroom-chat, #cloud-messages) > .chat-form .chat-send {
-  min-height: 44px; font: 650 13px var(--ui-font); border-radius: var(--ui-r-btn); letter-spacing: normal;
-  text-transform: none; text-shadow: none; box-shadow: none; background: var(--ui-gold); color: var(--ui-gold-ink);
+:is(#chat-panel,#bedroom-chat,#cloud-messages) > .chat-form:focus-within { border-color: var(--ui-gold-bright); }
+:is(#chat-panel,#bedroom-chat,#cloud-messages) > .chat-form .chat-field { align-items: center; }
+:is(#chat-panel,#bedroom-chat,#cloud-messages) > .chat-form input {
+  box-sizing: border-box; height: 44px; min-height: 44px; padding: 0 8px; border: 0;
+  background: none; box-shadow: none; font: 14px/normal var(--ui-font);
 }
-:is(#chat-panel, #bedroom-chat, #cloud-messages) > .chat-form .chat-send:disabled { opacity: 1; background: var(--ui-face); color: var(--ui-muted); border: 1px solid var(--ui-edge); }
+:is(#chat-panel,#bedroom-chat,#cloud-messages) > .chat-form input::placeholder { color: var(--ui-muted); opacity: 1; }
+:is(#chat-panel,#bedroom-chat,#cloud-messages) > .chat-form .chat-left {
+  position: static; transform: none; flex: none; font: 11px/1 var(--ui-font); font-variant-numeric: tabular-nums;
+}
+:is(#chat-panel,#bedroom-chat,#cloud-messages) .chat-left:not([data-over=true]) { color: var(--ui-muted); }
+:is(#chat-panel,#bedroom-chat,#cloud-messages) > .chat-form :is(.commons-emoji,.chat-send) {
+  box-sizing: border-box; height: 44px; min-height: 44px; min-width: 44px; padding: 0 6px; border: 0; border-radius: var(--ui-r-in);
+  background: none; font: 650 13px var(--ui-font); color: var(--ui-text); letter-spacing: normal;
+  text-transform: none; text-shadow: none; box-shadow: none;
+}
+:is(#chat-panel,#bedroom-chat,#cloud-messages) > .chat-form button:enabled:hover { background: var(--ui-face-hover); }
+:is(#chat-panel,#bedroom-chat,#cloud-messages) > .chat-form .chat-send:enabled { color: var(--ui-gold-bright); }
+:is(#chat-panel,#bedroom-chat,#cloud-messages) > .chat-form button:focus-visible { outline: 2px solid var(--ui-gold-bright); outline-offset: -2px; }
+@container composer (max-width: 332px) {
+  :is(#chat-panel,#bedroom-chat,#cloud-messages) > .chat-form input { padding-inline: 4px; }
+  :is(#chat-panel,#bedroom-chat,#cloud-messages) > .chat-form input::placeholder { font-size: clamp(12px,4.4cqi,14px); }
+}
+#game-menu .game-menu-shortcuts button:disabled { opacity: .55; cursor: default; background: none; }
 @media (pointer: coarse) {
   #cloud-panel .cloud-views button,
   :is(.oc, [data-panel="cloud"]) :is(.hc-open-switch, .hc-pop .hc-queue-row .foot-button.hc-allow) { min-height: 44px; }
