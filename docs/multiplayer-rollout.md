@@ -89,7 +89,8 @@ MULTIPLAYER_PROFILE='{"mode":"partitioned","owners":48}' node scripts/multiplaye
 
 For an unmerged rehearsal use the manual staging workflow at
 `codex/1491-rollout` with `multiplayer_tree` set to the exact `tree` from
-the reviewed `heads.json`. The runner combines the seven remaining remote refs
+the reviewed `heads.json`. The runner calls `scripts/multiplayer-tree.mjs`
+to combine the seven remaining remote refs
 on the current `rock` and refuses a different tree or conflict before
 building. It changes only its ephemeral checkout. Leave `sha` out of the
 staging variable for this rehearsal. The build, check and deploy jobs each
@@ -686,6 +687,13 @@ simultaneous talkers and incoming streams, failures, exclusions and next decisio
 pilot in #1284 independent of every synthetic result.
 
 ### Paired Phase B operation
+
+`worker/src/phase-loopback.js` keeps the operator and generator channels
+separate on the local machine. The private media bridge lives in
+`worker/src/campaign-hosts.js`. `worker/src/phase-control.js` separates observation
+from control. It uses `worker/src/fresh-call.js` for requests that can safely
+receive the same call more than once. See `scripts/phase-b.test.mjs` for the
+deadlines and the stop conditions.
 
 The trusted operator can call `runCase(id, ledgerFile, host)` from `scripts/phase-b.mjs` in the combined checkout. Use the 19 cases from `phaseCases()` in order. A single ledger covers prior spending, protocol, media and teardown. Stop on the first reservation failure, unconfirmed fence or missing evidence. Keep the outstanding reservation until reconciled. A local wiring rehearsal cannot release that reservation.
 
