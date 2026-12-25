@@ -66026,6 +66026,9 @@ const oogaChatChecks = async () => {
     const swSource = readFileSync(join(staged, "sw.js"), "utf8"), shellList = JSON.parse(swSource.match(/const SHELL = (\[.*\]);/)[1]);
     // An opt-in chunk (Live view's renderer) is fetched only on the visitor's word, so the shell never holds it.
     const optIn = new Set(B.OPT_IN.map((group) => withFixtures.chunks[group].path));
+    // Compare every path with the production build. A valid digest contained 404 on #1498, so check names without the digest.
+    const shellFiles = manifest.files.filter(({ path }) => /^(js|css|art|icons)\//.test(path) && !optIn.has(path))
+      .map(({ path }) => "/" + path).sort();
     const installable = {
       manifest: appManifest.name === "Ooga Chat" && appManifest.id === "/" && appManifest.start_url === "/" && appManifest.scope === "/" && appManifest.display === "standalone"
         && appManifest.icons.length === 3 && appManifest.icons.some((icon) => icon.purpose === "maskable") && appManifest.icons.every(iconOk),
@@ -66037,8 +66040,8 @@ const oogaChatChecks = async () => {
         && readFileSync(join(staged, "favicon.ico")).readUInt16LE(4) === 2 && decode(readFileSync(join(staged, "apple-touch-icon.png"))).w === 180
         && readFileSync(join(staged, "apple-touch-icon.png")).equals(readFileSync(join(staged, "apple-touch-icon-precomposed.png"))),
       shell: swSource.includes(`const VERSION = "${withFixtures.build}";`) && shellList[0] === "/" && shellList.slice(1).every((path) => /^\/(js|css|art|icons)\/[\w.-]+-[0-9a-f]{16}\.[a-z]+$/.test(path))
-        && !shellList.some((path) => /fixture|api|auth|manifest|404/.test(path)) && optIn.size === B.OPT_IN.length && ![...optIn].some((path) => shellList.includes(`/${path}`))
-        && shellList.length === withFixtures.files.filter((file) => /^(js|css|art|icons)\//.test(file.path) && !file.path.includes("fixture") && !optIn.has(file.path)).length + 1,
+        && !shellList.some((path) => /fixture|api|auth|manifest|404/.test(path.replace(/-[0-9a-f]{16}(?=\.[a-z]+$)/, "")))
+        && optIn.size === B.OPT_IN.length && isDeepStrictEqual(shellList.slice(1), shellFiles),
       headers: B.headersFor(headers, "/sw.js")["Cache-Control"] === "no-cache" && B.POLICY.includes("manifest-src 'self'") && B.POLICY.includes("worker-src 'self'")
         && B.headersFor(readFileSync(join(staged, "_headers"), "utf8"), "/manifest.webmanifest")["Content-Type"] === "application/manifest+json"
     };

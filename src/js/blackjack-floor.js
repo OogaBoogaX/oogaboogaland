@@ -505,7 +505,7 @@
         occupied = s.seats;
         lastResult = settled ? s.round : -1;
       };
-      return { root, body, chairs, shade, agent, dealer, markChair, figures, chipDetail, sync };
+      return { root, body, chairs, shade, agent, dealer, markChair, figures, occupied: j => !!occupied[j], chipDetail, sync };
     });
   };
   BL.blackjackFloor = { DEALER_Z:DEALER, FELT_Y, seats, hallSeats, layout, blocks, build, wayfinder };

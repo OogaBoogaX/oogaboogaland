@@ -229,6 +229,34 @@ While an allowlisted operator watches, the private Inspector also marks a player
 
 Three lists in `src/js/contributor-identities.js` are public, in the source and on the page: `PLAYERS` and `INVITED`, GitHub logins that have an Ooga and have not contributed, and `CREDITED`, logins that contributed without a commit, each with the day they were credited. A login joins `CREDITED` when a merged pull request closes their public issue, or when a maintainer adds it for a design approved in public or a merged co-author. Somebody who reported a security problem privately is added only when they ask for credit (`SECURITY.md`): the line would otherwise tell everyone who reported it.
 
+## Outside interaction pilot
+
+The separately gated staging duel service checks a pair of outside players'
+current positions and movement leases through private Room calls. Nearby
+outside observers can see visible pairs, flags, health and results. Invitations
+and result acknowledgements stay private. Its staging SQLite records contain account
+and session IDs, an outgoing challenge (30 seconds) or the accepted flag,
+health, timing, rate counters and result revision (at most 183 seconds).
+The result, participant IDs and pending acknowledgement session IDs expire
+after 30 seconds. Each acknowledgement clears its session ID. The page keeps
+up to 64 result IDs during a hub visit to prevent repeated effects. Individual position
+samples and block lists are not written to the duel record. Each socket can keep
+the last two poses, a distance allowance and a pending projectile claim or
+melee windup in memory for the fight. Prior poses, shot claims and released
+swings are usable for contact for up to 250 ms. Shot paths and strike timings
+travel privately to the resolver along with the attacker's current heading.
+With the movement pilot's authority enabled the Room ignores hit claims and
+supplies its own shot path. The resolver keeps the last melee recovery time
+with the duel's rate counters and discards the paths.
+
+On numbered island homes the staging pilot can relay approved public chat, emoji and cosmetic
+weapon animations directly to the homes of eligible outside observers. The private batch includes
+account IDs and movement generations for routing. Rooms queue up to 64 events in memory and
+drop stale events after two seconds. Neither private messages nor block lists are sent on this
+path. There is no additional history or browser storage.
+
+The disabled [interaction pilot](partition-interactions.md) uses the private staging movement identity. The movement writer can keep a last action and receipt for that session, a prop hold for ten seconds, an encounter with participant IDs and health through its deadline, and up to 32 pending deliveries per session for 30 seconds. Its alarm retires expired state. On activation the Room sends the participant's results, current held slot and encounter health to their own browser with a one-use batch number. The practice marker's holder ID and version are visible to other outside participants. A practice request sends the Room's latest accepted position to the writer. The page clears its in-memory snapshot on disconnect or assignment loss. No new browser storage or external service.
+
 ## Moving an Ooga to its own repository
 
 **Guide me there** keeps the selected map destination in this browser’s localStorage under `ooga-map-guide` so the arrow can resume after a reload. Dismissing the guide or using Travel clears it. The key contains no coordinates or identity and stays on this device.
