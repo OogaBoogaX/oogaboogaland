@@ -61,6 +61,7 @@ import { occupiedRooms } from "./world-homes.js";
 import { publicCommons } from "./public-commons.js";
 import { STUDIO_TRANSPORT, STUDIO_ZONE, STUDIO_OWNER, studioStage, studioState, studioHostAllowed, studioCanSpeak, studioPosition, studioSeatAllowed, studioSource } from "./studio-policy.js";
 import CAST_ROWS from "./characters.gen.json";
+import { venueMotion } from "./venue-motion.js";
 import { knockRoom } from "./bedroom-access.js";
 import { sweepRepositories } from "./character-repos.js";
 import { forgetRoomVoice, roomVoice } from "./room-voice.js";
@@ -2128,7 +2129,8 @@ export class Room extends DurableObject {
     this.laptop?.leave(p);
     outlook.leave(this, p, true);
     p.seen = null;
-    for (const r of this.players.values()) r.seen?.delete(p.id);
+    this.venueMotion?.drop(p);
+    if (!(this.capacity > MAX_PLAYERS)) for (const r of this.players.values()) r.seen?.delete(p.id);
     this.finishExhibit(p);
     this.releaseSuite(p,"disconnect");this.exitRollers(p,true);
     if (p.held) { clearTimeout(p.held.timer); p.held = null; }
@@ -2235,6 +2237,10 @@ export class Room extends DurableObject {
     this.inspect.count("snapshots");
     this.motion?.tick();
     const all = [...this.players.values()];
+    if (this.capacity > MAX_PLAYERS) {
+      (this.venueMotion ??= venueMotion(this)).deliver(all);
+      return;
+    }
     if(this.aquarium && all.some(p=>p.suite)){
       // One encoding per occupied table (plus the public gallery). Never
       // send a pose, jetpack, pet or animation across these boundaries.
