@@ -335,7 +335,7 @@ export const syncRepository = async (env, player, { force = false, tell = tellRo
   const publish = (id, app, token) => `${current(id, app, token, true)} AND ${allowedNow(id)}`;
   let error = link.error ?? null, head = link.head ?? null, repo = link.repo ?? null, repoId = link.repo_id ?? null, verified = link.verified_at ?? 0;
   // undefined keeps the previous snapshot, null withdraws it.
-  let outfits, decoration, alternatives, checkedFiles = false;
+  let outfits, decoration, alternatives, checkedFiles = false, checkedHead = null;
   const changes = await moveToCast(env, player, current("?3", "?4", "?5"), [grant, sync]), notices = [];
   // Record every committed step, even if a later step for this handle
   // never runs. A replacement or removal updates the one pending hint.
@@ -383,7 +383,7 @@ export const syncRepository = async (env, player, { force = false, tell = tellRo
           const { standard, characters: handles, wardrobe, mainRoom, movements, pets } = found.manifest || parseManifest(await file(info.full_name, sha, "ooga.json", MANIFEST_BYTES));
           head = null;
           const problems = [], kept = new Set();
-          let presets, layout, collection = null;
+          let presets, layout, collection = null, skipped = false;
           // One bounded validation pass per changed manifest or forced
           // check, even if all its files are rejected. Keep removals free.
           if (!held && (handles.length || mainRoom)) {
@@ -422,7 +422,7 @@ export const syncRepository = async (env, player, { force = false, tell = tellRo
             const handle = castName(named, info.owner.login);
             // Named by its former handle and its own: its own is the one that counts.
             if (handle !== named && handles.some((h) => h.toLowerCase() === handle.toLowerCase())) continue;
-            if (held || pets && !collection || wardrobe && !presets || mainRoom && !layout) { kept.add(handle.toLowerCase()); continue; }
+            if (held || pets && !collection || wardrobe && !presets || mainRoom && !layout) { skipped = true; kept.add(handle.toLowerCase()); continue; }
             try {
               const { text, body } = checkCharacter(await file(info.full_name, sha, characterPath(standard, named), baked.LIMITS.bytes), named, info.owner.login, openJoining(env));
               const digest = await digestOf(text);
@@ -516,7 +516,13 @@ export const syncRepository = async (env, player, { force = false, tell = tellRo
           }
           if (layout && !held && !problems.length) decoration = layout;
           if (presets && !held && !problems.length) outfits = JSON.stringify(presets);
-          if (!held) { head = sha; checkedFiles = true; }
+          if (!held) {
+            head = sha;
+            checkedFiles = true;
+            // Only this read can attest that the body pass ran. A rejected
+            // body is repairable, a skipped one has not been compared.
+            if (!skipped) checkedHead = sha;
+          }
           error = held || (problems.length ? problems.join("; ").slice(0, 500) : null);
         }
       }
@@ -553,7 +559,7 @@ export const syncRepository = async (env, player, { force = false, tell = tellRo
   // it intact unless the repository itself was detached. Only an accepted
   // replacement or withdrawal may retire the artwork outside publication.
   if (!following && link.has_library && (link.repo_id !== repoId || decoration !== undefined))
-    room.push(...detachArt(env.DB, playerId, committed));
+    room.push(...detachArt(env.DB, "SELECT player_id FROM character_repos WHERE player_id = ? AND sync_id = ?", playerId, committed));
   if (!following && decoration && alternatives?.length && repoId)
     room.push(...provision(env.DB, playerId, repoId, decoration, alternatives, committed));
   const result = await env.DB.batch([update, ...(room || []),
@@ -583,7 +589,7 @@ export const syncRepository = async (env, player, { force = false, tell = tellRo
     await refreshBedroomAccess(env);
   await tell(env, changes);
   for (const notice of notices) await Promise.resolve().then(() => notify(env, playerId, notice)).catch(() => {});
-  return { repo, head, error, checkedAt: now, changes };
+  return { repo, head, error, checkedAt: now, changes, checkedHead: superseded ? null : checkedHead };
 };
 
 // Claims an account's next read: true when it was last read at or before `before`, so two callers at once read it once.
@@ -640,7 +646,8 @@ const candidate = async (env, jwt, installation, repoId) => {
 const stopWatching = async (env, id) => {
   const db = env.DB;
   const only = "SELECT p.id FROM character_installations w JOIN players p ON p.id = w.player_id WHERE w.installation_id = ? AND p.last_login_at = 0";
-  const [gone] = await db.batch([
+  const [door, gone] = await db.batch([
+    db.prepare("SELECT room_key FROM main_room_claims WHERE player_id IN (" + only + ")").bind(id),
     db.prepare("SELECT handle, digest FROM character_published WHERE player_id IN (" + only + ")").bind(id),
     db.prepare("DELETE FROM character_published WHERE player_id IN (" + only + ")").bind(id),
     db.prepare(`INSERT OR REPLACE INTO character_detached_budget
@@ -649,6 +656,7 @@ const stopWatching = async (env, id) => {
     db.prepare(`INSERT OR REPLACE INTO character_detached_checks
       SELECT player_id, check_day, check_count FROM character_repos
       WHERE check_day = unixepoch() / 86400 AND check_count > 0 AND player_id IN (${only})`).bind(id),
+    ...detachArt(db, only, id),
     db.prepare("DELETE FROM character_repos WHERE player_id IN (" + only + ")").bind(id),
     db.prepare(`DELETE FROM players WHERE banned_at IS NULL AND display IS NULL AND id IN (${only})
       AND NOT EXISTS (SELECT 1 FROM player_profiles WHERE player_id = players.id)
@@ -658,7 +666,7 @@ const stopWatching = async (env, id) => {
   if (gone.results.length) {
     await dropFiles(env, gone.results.map(row => row.digest));
     await announce(env, gone.results.map(row => ({ handle: row.handle, digest: null })));
-  }
+  } else if (door.results.length) await refreshBedroomAccess(env);
 };
 
 const watchInstallation = async (env, jwt, id, installation) => {
@@ -964,7 +972,7 @@ export const saveCharacter = async (request, env, player) => {
     const head = (await headOf(env, link.repo_id, null)).sha;
     // A refused room can leave the head recorded but the body unread.
     // Recheck it even at the same SHA after a feature or claim change.
-    if (head !== link.head || link.error) await syncRepository(env, player, { force: true });
+    const refreshed = head !== link.head || link.error ? await syncRepository(env, player, { force: true }) : null;
     const verified = await env.DB.prepare(`SELECT r.head, c.digest, c.pets, m.room_key FROM character_repos r
       LEFT JOIN main_room_claims m ON m.player_id = r.player_id AND m.repo_id = r.repo_id
       LEFT JOIN character_published c ON c.player_id = r.player_id AND c.handle = ?1
@@ -989,6 +997,8 @@ export const saveCharacter = async (request, env, player) => {
       catch { return json({ error: "Check ooga.json before saving. No files changed." }, 409); }
     } else if (full.toLowerCase().endsWith("/ooga-characters")) layout = { standard: 1, characters: [] };
     else return json({ error: "Create ooga.json before saving to this repository" }, 409);
+    if (manifest && refreshed && refreshed.checkedHead !== head)
+      return json({ error: refreshed.error || "Check the latest repository files before saving." }, 409);
     const { standard, characters: handles } = layout;
     const others = handles.filter((h) => h.toLowerCase() !== handle.toLowerCase() && castName(h, player.login) !== handle);
     if (layout.movements) {

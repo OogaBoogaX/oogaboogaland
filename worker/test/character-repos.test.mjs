@@ -1449,7 +1449,18 @@ test("rule: App discovery respects reserved logins, paused joining and deletion 
 test("regression: an uninstall during a file read prevents publication even when Chat keeps the player", async t => {
   const { DB, env, gh, me } = installationFixture(t);
   const { scanInstallations } = await import("../src/character-repos.js");
+  Object.assign(env, { ENVIRONMENT: "staging", PERSONAL_BEDROOMS: "1", PERSONAL_ROOM_ART: "1" });
+  let refreshed = 0;
+  env.ROOM.getByName = () => ({ refreshBedrooms: async () => { refreshed++; }, charactersPublished: async () => {} });
   await scanInstallations(env);
+  gh.room = JSON.stringify({ ...JSON.parse(gh.room), layouts: [{ name: "Gallery", interior: "room-data.json" }] });
+  gh.art = JSON.stringify(galleryData());
+  gh.head = SHA(2);
+  DB.raw.exec("UPDATE character_repos SET checked_at=0");
+  await scanInstallations(env);
+  const slots = () => JSON.parse(DB.raw.prepare("SELECT designs FROM bedroom_layouts WHERE player_id=100").get().designs).slots;
+  assert.ok(slots()[1].art);
+  refreshed = 0;
   DB.raw.exec("UPDATE players SET display='Keeper' WHERE id=100; UPDATE character_repos SET checked_at=0");
   gh.head = SHA(3); gh.files[gh.head] = CANONICAL;
   gh.manifest = '{"standard":2,"characters":["w-s-bitcoin"],"mainRoom":true}';
@@ -1464,6 +1475,8 @@ test("regression: an uninstall during a file read prevents publication even when
   await scanInstallations(env);
   assert.equal(gh.installed, false);
   assert.equal(DB.raw.prepare("SELECT display FROM players WHERE id=100").get().display, "Keeper");
+  assert.deepEqual(slots().map(s => s.name), ["Home"]);
+  assert.ok(refreshed);
   await syncRepository(env, me);
   for (const table of ["character_installations", "character_published", "character_repos", "main_room_claims"])
     assert.equal(DB.raw.prepare("SELECT count(*) n FROM " + table).get().n, 0, table);
@@ -1880,6 +1893,20 @@ test("regression: Studio rechecks the same refused head after the interior pilot
   assert.match((await syncRepository(env, me, { force: true })).error, /invalid bedroom layouts/);
   assert.equal(DB.raw.prepare("SELECT head FROM character_repos").get().head, gh.head);
   env.PERSONAL_ROOM_ART = "1";
+  const inner = globalThis.fetch;
+  let fail = true;
+  globalThis.fetch = async (url, init) => {
+    if (fail && String(url).startsWith("https://raw.githubusercontent.com/") && String(url).endsWith("/ooga.json")) {
+      fail = false;
+      return new Response("", { status: 503 });
+    }
+    return inner(url, init);
+  };
+  const interrupted = await saving(env, me, { handle: me.login, base: DIGEST, character: JSON.parse(CANONICAL) });
+  assert.equal(fail, false);
+  assert.equal(interrupted.status, 409);
+  assert.deepEqual(gh.writes, []);
+  DB.raw.exec("UPDATE character_repos SET saved_at = 0");
   const reply = await saving(env, me, { handle: me.login, base: DIGEST, character: JSON.parse(CANONICAL) });
   assert.equal(reply.status, 409);
   assert.notEqual(DB.raw.prepare("SELECT digest FROM character_published").get().digest, DIGEST);
