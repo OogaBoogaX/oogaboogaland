@@ -173,13 +173,17 @@ test("contract: the hosted island starts all five bedroom stages together, inclu
       assert.equal(welcomeOf(ws).lighting, true);
       assert.equal(welcomeOf(ws).interiors, true);
     }
-    // A stray local switch cannot leave the hosted service half enabled.
+    // A stray local switch cannot leave the hosted service half enabled. A split island's homes admit nobody
+    // to a private room and part no voices there, so its owners are offered nothing either.
     const off = { ...env, PERSONAL_BEDROOMS: "0", BEDROOM_ACCESS: "1", BEDROOM_PRIVACY: "1" };
-    assert.equal(protocol.bedroomsEnabled(off), false);
-    assert.equal(editing(off), false);
-    assert.equal(host("island", off).room().bedrooms, undefined);
-    assert.equal(protocol.lighting.enabled(off), false);
-    assert.equal(protocol.interiors.enabled(off), false);
+    const split = { ...env, MULTIPLAYER_RELEASE: "partitioned-v1", MOVEMENT_HOST: "partitioned" };
+    for (const flags of [off, split, { ...split, MOVEMENT_HOST: "drain" }]) {
+      assert.equal(protocol.bedroomsEnabled(flags), false);
+      assert.equal(editing(flags), false);
+      assert.equal(host("island", flags).room().bedrooms, undefined);
+      assert.equal(protocol.lighting.enabled(flags), false);
+      assert.equal(protocol.interiors.enabled(flags), false);
+    }
   }
 });
 

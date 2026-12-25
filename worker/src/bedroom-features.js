@@ -1,7 +1,10 @@
 // Hosted bedrooms ship together. A partial set of local preview switches
 // must never expose guest controls without island admission and privacy.
+// The one Room named island holds both, so a split island offers neither.
+import { splitIsland } from "./socket-home.js";
+
 const hosted = env => env?.ENVIRONMENT === "staging" || env?.ENVIRONMENT === "production";
-const live = env => env.PERSONAL_BEDROOMS === "1" && env.CHARACTER_REPOS === "1";
+const live = env => env.PERSONAL_BEDROOMS === "1" && env.CHARACTER_REPOS === "1" && !splitIsland(env);
 const loopback = env => /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(env.SITE_ORIGIN);
 
 export const access = env => hosted(env) ? live(env) : env?.BEDROOM_ACCESS === "1";

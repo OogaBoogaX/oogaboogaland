@@ -169,6 +169,15 @@ the numbered home is allowed. For selective drain keep the venue enabled
 and set `DESTINATION_DRAIN` to the comma-separated physical Room names.
 Remove a route only after its active, held and pending counts reach zero.
 
+Personal bedrooms stay with the one Room named `island`. It alone admits a
+visitor, holds a door and parts the voices behind it. The switches in
+`bedroom-features.js` therefore read as off on a split or draining island:
+owners get no controls, interiors, lighting or laptop. This is no privacy.
+A numbered home lets anyone into any bedroom, whatever its owner saved. A pet
+resting there shows to whoever stands inside, and voices carry as in the hall.
+The same holds with `PERSONAL_BEDROOMS` off. Bring admission, voices and
+presence to the homes before a split of an island with bedrooms.
+
 Enable density placement and the shared motion graph together. A numbered
 home uses the Room alarm to check for remote changes every 800 ms while
 idle, including the arrival of a second home. New poses start a 1,250 ms
