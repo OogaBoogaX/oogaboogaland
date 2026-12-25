@@ -645,8 +645,8 @@ or authority to create or delete external resources.
 ## Rehearse one large venue locally
 
 Use `node scripts/island-venue.mjs --players 200 --name timechain-sphere` in a combined
-checkout. From this draft add `--rooms /trusted/local/checkout` to load #1500's Room
-implementation after generating Worker data there. Choose 64, 200, 500 or 1000 and
+checkout. From this draft add `--rooms /trusted/local/checkout` to load a Room
+with both #1496 motion and #1500 admission after generating Worker data there. Choose 64, 200, 500 or 1000 and
 one of `timechain-sphere`, `dsb-studio`, `arcade`, `emberden-casino` or
 `emberden-aquarium`. The script runs in its own offline Node process.
 It supplies in-memory socket pairs, storage and preverified seat fixtures from

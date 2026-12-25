@@ -1,5 +1,5 @@
 // Offline single-authority rehearsal. Run in a combined checkout or point
-// --rooms at a trusted local #1500 checkout. This standalone Node process
+// --rooms at a trusted local checkout combining #1496 and #1500. This standalone Node process
 // supplies private WebSocket, storage and authenticated seat fixtures only.
 import "../worker/test/cloudflare-host.mjs";
 import { venueWindow } from "../worker/src/island-drain.js";
@@ -30,7 +30,7 @@ const loader = `import { readFile } from "node:fs/promises";
 register("data:text/javascript," + encodeURIComponent(loader));
 const load = file => import(pathToFileURL(resolve(values.rooms, "worker/src", file)));
 const { Room } = await load("room.js");
-const { roomCatalog, castIndex } = await load("protocol.js");
+const { castIndex } = await load("protocol.js");
 let sends = 0, sentBytes = 0, frames = 0, bytes = 0;
 const kinds = ["welcome", "join", "body", "zone", "leave", "venue-roster", "site-roster", "voice", "voice-shared"];
 const totals = Object.fromEntries(kinds.map(t => [t, { sends: 0, bytes: 0 }]));
@@ -124,7 +124,7 @@ const observe = room.islandOperations?.().wire && venueWindow({ ...env,
   ROOM: { getByName(target) { assert.equal(target, name); return room; } } }, "0".repeat(32), name);
 if (observe) assert.equal((await observe()).peakOccupied, 0);
 const cast = Array.from({ length: active + 1 }, (_, i) => ({ handle: "fixture-" + (i + 1) }));
-room.catalog = roomCatalog.create(env, cast, castIndex);
+room.cast = castIndex(cast);
 const homes = new Set();
 room.socketHome = { changed() {}, deadline: () => Infinity, canEnter: (_, target) => target === name,
   move(who, target) { homes.add(who.seat.home); return target === name; } };
