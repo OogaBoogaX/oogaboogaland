@@ -340,7 +340,8 @@ function checkVenue(row, plan, capacity, path, require, breach) {
   require(v?.ticks > 0 && v?.receivers > 0 && v?.rows > 0 && v?.bytes > 0, path + "motion");
   // The plan and the measured venue each supply a ceiling. Exceeding
   // either is a breach, even when the other cannot be checked.
-  const overfull = v?.peakOccupied > capacity || validCapacity(v?.capacity) && v.peakOccupied > v.capacity;
+  const overfull = [v?.peakOccupied, v?.peakConnected].some(n => finite(n) &&
+    (n > capacity || validCapacity(v?.capacity) && n > v.capacity));
   breach(overfull || v?.failures > 0 || overBudget(v, plan), path + "limits");
 }
 
@@ -475,6 +476,7 @@ function checkCosts(r, names, started, finished, path, require, breach) {
   require(r.rehearsal == null, path + "rehearsal");
   require(a?.source === "crowd-staging", path + "source");
   require(a?.monthlyUsd === r.monthlyUsd, path + "monthlyUsd");
+  breach(finite(a?.monthlyUsd) && finite(r.limits?.monthlyUsd) && a.monthlyUsd > r.limits.monthlyUsd, path + "monthlyUsd");
   require(typeof a?.exceedsCap === "boolean", path + "exceedsCap");
   breach(a?.exceedsCap === true, path + "exceedsCap");
   const rows = Array.isArray(a?.rows) ? a.rows : [];
@@ -503,17 +505,19 @@ function checkCosts(r, names, started, finished, path, require, breach) {
       checkRecovery(row, c, r.flags, r.limits, path + name + ".", require, breach);
     }
     breach(finite(row?.capUsd) && priceFields.some(k => finite(row[k]) && row[k] > row.capUsd), path + name + ".capUsd");
+    // A missing measurement cannot erase a recorded charge.
+    if (finite(row?.actualUsd)) total += row.actualUsd;
     if (!validRow(row)) {
       require(false, path + name);
       continue;
     }
     require(name === names[i] && row.runId === c?.runId && row.seed === r.seed && row.players >= c?.actual?.signedIn
       && row.startMs >= previous && row.endMs <= finished, path + name);
-    total += row.actualUsd;
     previous = row.islandDrain?.confirmedMs ?? row.cleanup?.confirmedMs ?? row.endMs;
     require(previous <= finished, path + name + ".cleanupWindow");
   }
   require(total === r.runUsd, path + "runUsd");
+  breach(finite(r.limits?.runUsd) && total > r.limits.runUsd, path + "runUsd");
 }
 
 // A verdict describes the submitted chain of records only. Inspect every gate for known breaches,
@@ -525,7 +529,12 @@ export const assess = (records, now = Date.now()) => {
   if (!Array.isArray(records) || !records.length || records.length > PHASES.length)
     return { decision: "hold", missing: ["Provide gates 0 through the requested gate in order"], breaches };
   for (let i = 0; i < records.length; i++) {
-    const r = records[i] ?? {}, path = "gate" + i + ".", phase = PHASES[i];
+    const r = records[i] ?? {}, path = "gate" + i + ".", expected = PHASES[i];
+    // Misplaced records still fail identity. Inspect both sets of known cases and drills.
+    const declared = Number.isInteger(r.gate) && PHASES[r.gate];
+    const phase = !declared || declared === expected ? expected : {
+      cases: { ...expected.cases, ...declared.cases }, drills: [...expected.drills, ...declared.drills]
+    };
     require(r.version === 3 && r.gate === i && r.environment === "staging", path + "identity");
     const started = time(r.startedAt), finished = time(r.finishedAt), reviewed = time(r.review?.at);
     require(started < finished && finished <= reviewed && reviewed <= now, path + "timeline");

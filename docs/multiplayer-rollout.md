@@ -172,7 +172,10 @@ Run the local contract checks with `node --test scripts/multiplayer-rollout.test
 | 2 | revert | Stop the attempt and follow the recorded recovery procedure. Preserve the failure timeline. |
 
 The output lists fields under `missing` and `breaches`. A reported failure takes precedence over incomplete
-fields in a readable chain. Malformed files or an invalid number of files stop assessment. Respond to live
+fields in a readable chain. A misplaced record fails the order check and is inspected for breaches in
+both the expected and declared gate. The accounting projection and sum of reported charges are checked
+against their limits even if the summary is missing. Either the connected or occupied peak can prove
+a venue exceeded capacity. Malformed files or an invalid number of files stop assessment. Respond to live
 incidents immediately even if the record is incomplete. Never erase a failed run. Archive it, link its
 remediation, then submit a fresh attempt and repeat dependent reviews when assumptions change.
 
@@ -864,7 +867,11 @@ calls in flight. Each renewal keeps its own sample and original five-second
 window. Wait at least 1,600 ms from the last receiver's payload confirmation
 for the first sample and from each speaker change thereafter. That includes
 the [Phase B buffer target and loss checks](voice-egress.md). Bytes received
-after an observation appear in the next cumulative reading.
+after an observation appear in the next cumulative reading. Each case records the worst and final
+per-observation packet loss in `loss.worst` and `loss.final`. Review every entry in `loss.review`
+(one-based sample number and increase of at least nine packets). If `loss.requiresReorderingProof`
+is true, require evidence that reordering alone explains the final reading before accepting the case.
+Never extend the run for a further reading.
 
 During the hold, when no observation was taken during the preceding tone,
 send the renewal alongside the two cost reports as on the first live

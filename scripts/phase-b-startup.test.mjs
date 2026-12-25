@@ -182,8 +182,9 @@ test("regression: slow and late voice starts keep the first renewals and their s
       if (action === "renew" && !opening && fault === "protocol") return null;
       if (["rotate", "prime", "quiet"].includes(action)) changed = Date.now();
       const heard = muted ? 0 : 2;
-      return { until: deadline, cut: lost(), result: action === "sample" ? { receivers: 4, matching: heard, expected: heard } :
-        action === "quiet" ? 0 : true };
+      const packets = samples.length === 1 ? 8 : samples.length === 2 ? 14 : 9;
+      return { until: deadline, cut: lost(), result: action === "sample" ?
+        { receivers: 4, matching: heard, expected: heard, lost: packets } : action === "quiet" ? 0 : true };
     } };
     const id = "16-distributed";
     const attempt = runCase(id, file, { protocol, media: voice, reviewed: true, verify() {},
@@ -278,7 +279,13 @@ test("regression: slow and late voice starts keep the first renewals and their s
     assert.deepEqual(run.asks, [[run === slow ? 9 : 8, 15], "closed"]);
   }
   // A case that passes names each connection it lost and every call it sent twice.
-  const { cut, tickCopies, callCopies, callRepeats } = (await replay("whole")).done;
+  const { cut, tickCopies, callCopies, callRepeats, samples, loss } = (await replay("whole")).done;
+  assert.equal(loss.worst, 14);
+  assert.equal(loss.final, 9);
+  assert.equal(loss.requiresReorderingProof, true);
+  assert.equal(loss.review.length, samples - 1);
+  assert.deepEqual(loss.review[0], { sample: 2, lost: 14 });
+  assert.deepEqual(loss.review.at(-1), { sample: samples, lost: 9 });
   assert.deepEqual([cut, tickCopies.map(copy => copy.ordinal), callCopies, callRepeats],
     [4, [1000], [{ op: "inspect" }], [{ op: "status" }]]);
   // A fast renewal must not send an empty row to the first live observation.

@@ -323,6 +323,7 @@ export async function runCase(id, file, host) {
     return reply?.result;
   };
   let abort, pump, settled = false, stopping = false, rows = [], samples = 0, heard = 0, quiet = 0;
+  const loss = { worst: 0, final: 0, review: [], requiresReorderingProof: false };
   const fail = new Promise((_, reject) => { abort = reject; });
   let inHold = false;
   const ticking = () => inHold && !stopping;
@@ -501,6 +502,11 @@ export async function runCase(id, file, host) {
         requireProof(!stopping && Date.now() < windowEnd + 5000, "Expired voice sample window");
         requireProof(sample.receivers === spec.receivers && !sample.wrong && !sample.unexpected &&
           !sample.missing && sample.matching === sample.expected, "Voice mismatch");
+        // The supervisor already reports the largest per-track increase for this window.
+        requireProof(Number.isSafeInteger(sample.lost) && sample.lost >= 0, "Missing packet loss");
+        loss.worst = Math.max(loss.worst, sample.lost);
+        loss.final = sample.lost;
+        if (sample.lost >= 9) loss.review.push({ sample: samples + 1, lost: sample.lost });
         if (sample.expected === 0) quiet++;
         else heard += sample.matching;
         samples++;
@@ -536,7 +542,8 @@ export async function runCase(id, file, host) {
     requireProof(clear(final.protocol, run) && clear(final.media, media), "Missing cleanup");
     const micros = job.settle(budget.prepaid ? budget.maximum : final.usage, final.protocol);
     settled = true;
-    return { id, samples, heard, quiet, micros, cut, tickCopies: ticks?.copies || [], callCopies: host.asks?.copies || [],
+    loss.requiresReorderingProof = loss.final >= 9;
+    return { id, samples, heard, quiet, micros, cut, loss, tickCopies: ticks?.copies || [], callCopies: host.asks?.copies || [],
       callRepeats: host.asks?.repeats || [] };
   } finally {
     stopping = true;

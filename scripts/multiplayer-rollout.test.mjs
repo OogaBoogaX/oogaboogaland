@@ -145,6 +145,14 @@ test("rule: a known failure outranks incomplete evidence and never echoes the su
   assert.equal(assess(excess).decision, "hold");
   phones[32].frameMs = { p95: 6 };
   assert.equal(assess(excess).decision, "revert");
+  const misplaced = records(3)[3];
+  assert.equal(assess([misplaced]).decision, "hold");
+  misplaced.cases.pile.tickLateMs = { p95: 55 };
+  misplaced.drills.hearing.passed = false;
+  const isolated = assess([misplaced]);
+  assert.equal(isolated.decision, "revert");
+  assert.ok(isolated.breaches.includes("gate0.pile.tickLateMs"));
+  assert.ok(isolated.breaches.includes("gate0.drills.hearing"));
   const partial = records(3), gate = partial[3], c = gate.cases.distributed;
   delete gate.accounting.source;
   delete gate.joinOffered;
@@ -196,10 +204,25 @@ test("rule: each workload needs its own matching cost window, sufficient slots a
     a => { a.monthlyUsd++; }, a => { a.rows[0].frames = 0; }, a => { a.rows[0].runId = "a".repeat(32); }
   ]) {
     const chain = records(4);
+    chain[4].limits.runUsd = 1;
+    chain[4].limits.monthlyUsd = 2;
     change(chain[4].accounting);
     assert.equal(assess(chain).decision, "hold", String(change));
   }
   const chain = records(4);
+  for (const key of ["monthlyUsd", "runUsd"]) {
+    const copy = structuredClone(chain), r = copy[4];
+    delete r[key];
+    if (key === "monthlyUsd") r.accounting.monthlyUsd++;
+    else {
+      r.limits.runUsd = 1;
+      for (const row of r.accounting.rows) row.actualUsd = .75;
+      delete r.accounting.rows[0].frames;
+    }
+    const result = assess(copy);
+    assert.equal(result.decision, "revert");
+    assert.ok(result.breaches.includes("gate4.accounting." + key));
+  }
   chain[4].accounting.rows[1].expectedUsd = 3;
   assert.equal(assess(chain).decision, "revert");
 });
@@ -449,7 +472,8 @@ test("rule: elevated venue capacity needs measured movement, gameplay and exclus
     Object.assign(copy[4].accounting.rows[0].venue, update);
     assert.equal(assess(copy).decision, "hold", JSON.stringify(update));
   }
-  for (const update of [{ peakOccupied: 201 }, { failures: 1 }, { deferred: 31 }, { wire: { ...wire, failed: 1 } },
+  for (const update of [{ peakOccupied: 201 }, { peakOccupied: null, peakConnected: 201 },
+    { failures: 1 }, { deferred: 31 }, { wire: { ...wire, failed: 1 } },
     { wire: { ...wire, sends: 7001 } }, { wire: { ...wire, sentBytes: 2000001 } }]) {
     const copy = structuredClone(chain);
     Object.assign(copy[4].accounting.rows[0].venue, update);
