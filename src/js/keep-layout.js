@@ -1164,23 +1164,25 @@
     GALLERIES.push({ i, x: t.x, z: t.z, floor, top: floor, r: CASTLE.tower, inner, yaw: t.yaw, ahead: inner - 1.5, arc: Math.PI / 2, gallery: true, defend: true, outpost: true, ground: t.ground, tall: t.tall });
     TOWER_DOORS.push({ i, cx: t.x, cz: t.z, dx: t.door.dx, dz: t.door.dz, half: 1.1, frame: 1.6, front: CASTLE.tower + 0.8, y: t.ground, outpost: true });
   }
-  /** The top of Outpost Island's towers and their porches within `r` of (x, z), or -Infinity off them all. */
-  const outpostTowerTop = (x, z, r = 0) => {
+  /** The top of Outpost Island's towers and their porches within `r` of (x, z), or -Infinity off them all; `up` as
+   *  `wardTop`'s. */
+  const outpostTowerTop = (x, z, r = 0, up = r) => {
     let top = -Infinity;
     for (const t of OUTPOST.towers) {
       const ox = x - t.x, oz = z - t.z;
       if (Math.abs(ox) > CASTLE.tower + 9 + r || Math.abs(oz) > CASTLE.tower + 9 + r) continue;
-      if (Math.hypot(ox, oz) < CASTLE.tower + 0.45 + r) top = Math.max(top, t.ground + CASTLE.towerWalk[t.tall] + SPIRE);
+      const from = Math.hypot(ox, oz);
+      if (from < CASTLE.tower + 0.45 + r) top = Math.max(top, t.ground + CASTLE.towerWalk[t.tall] + spireTop(SPIRES.tower, from - up));
       const d = t.door, out = ox * d.dx + oz * d.dz;
       if (out > 0 && out < CASTLE.tower + 0.8 + r && Math.abs(ox * d.dz - oz * d.dx) < 1.6 + r) top = Math.max(top, t.ground + 6.3);
     }
     return top;
   };
   /** The top of Outpost Island's keep within `r` of (x, z), tapering to its spire, or -Infinity off it. */
-  const outpostKeepTop = (x, z, r = 0) => {
+  const outpostKeepTop = (x, z, r = 0, up = r) => {
     const d = Math.hypot(x - OUTPOST_KEEP.x, z - OUTPOST_KEEP.z);
     if (d >= KEEP.r + 0.3 + r) return -Infinity;
-    return KEEP.roof + KEEP.arcade + KEEP.spire * Math.max(0, 1 - Math.max(0, d - r) / (KEEP.r + 1.2));
+    return spireTop(SPIRES.keep, d - up);
   };
 
   // Outpost Island underfoot and in the air: its bridges (in each arm's frame, `outpostArm`), its walls, towers and
@@ -1190,6 +1192,8 @@
     if (!nearOutpost(x, z)) return null;
     const A = outpostBridge(x, z);
     if (A) { const b = spanSupport(OUTPOST.bridge, A.v, A.u, feet); if (b !== null) return b; }
+    const bartizan = bartizanAt(x, z, feet, OUTPOST_KEEP);
+    if (bartizan !== null) return bartizan;
     const balcony = balconyAt(x, z, feet, OUTPOST_KEEP);
     if (balcony !== null) return balcony;
     const w = outpostWall(x, z);
@@ -1203,6 +1207,8 @@
   /** A step on foot to (x, z) on Outpost Island: 1 to take it, -1 to refuse it, 0 where it has no say. */
   const outpostWalk = (x, z, feet, r) => {
     if (!nearOutpost(x, z)) return 0;
+    const bartizan = bartizanAt(x, z, feet, OUTPOST_KEEP);
+    if (bartizan !== null) return bartizan >= feet - DROP ? 1 : -1;
     const balcony = balconyAt(x, z, feet, OUTPOST_KEEP);
     if (balcony !== null) return balconyClear(x, z, feet, r, balcony, OUTPOST_KEEP) && balcony <= feet + STEP && balcony >= feet - DROP ? 1 : -1;
     const A = outpostBridge(x, z);
@@ -1216,7 +1222,7 @@
       if (!arcadeClear(x, z, Math.max(feet, KEEP.roof), r, OUTPOST_KEEP) || Math.hypot(x - OUTPOST.fire.x, z - OUTPOST.fire.z) < OUTPOST.fire.r + r) return -1;
       return KEEP.roof <= feet + STEP && KEEP.roof >= feet - DROP ? 1 : -1;
     }
-    if (outpostTowerTop(x, z, r) > feet + STEP || outpostKeepTop(x, z, r) > feet + STEP) return -1;
+    if (outpostTowerTop(x, z, r, 0) > feet + STEP || outpostKeepTop(x, z, r, 0) > feet + STEP) return -1;
     return 0;
   };
   /** Whether (x, y, z) a body `r` across is in the open air of Outpost Island's keep's top level, in from its room or
@@ -1707,9 +1713,29 @@
   // low things (the yard, the gate's passage, the posts by the way); how far under the water a body stands before the
   // shore takes it back.
   const STEP = 0.6, DROP = 1.3, LOW = 3, SINK = 1.4, TERRAIN_UNIT = 0.5;
-  // The castle's stone as a flier meets it: each tower to the tip of its spire, the gatehouse's turrets to theirs, the
-  // keep to the tip of its spire (its bartizans to theirs) and a porch's roof.
-  const SPIRE = GALLERY.height + GALLERY.ceil + 11.7, TURRET_TOP = GATE.turretHeight + 11, BARTIZAN_TOP = KEEP.bartizanTop;
+  // The castle's stone as a flier meets it, to a porch's roof and the slates of every spire: the towers' (over a
+  // tower's walk), the gatehouse's turrets', the keep's and its bartizans'. Each is keep-models.js `cone`: `foot` up
+  // to its eaves, `eaves` out, `tall` over them and flared by `flare`.
+  const SPIRES = {
+    tower: { foot: GALLERY.height + GALLERY.ceil, eaves: CASTLE.tower + 0.6, tall: 11.6, flare: 1.2 },
+    turret: { foot: GATE.turretHeight, eaves: GATE.turret + 0.4, tall: 10.5, flare: 1.2 },
+    bartizan: { foot: KEEP.bartizanFoot + 7.5, eaves: 1.65, tall: 8.6, flare: 1.2 },
+    keep: { foot: KEEP.roof + KEEP.arcade, eaves: KEEP.r + 1.5, tall: KEEP.spire, flare: 1.25 }
+  };
+  // The bartizans' merlons stand in a ring round their spires, from `in` out, their heads `top` up.
+  const MERLONS = { in: 1.75, top: KEEP.bartizanFoot + 10.5 };
+  /** The height of spire `S`'s slates `d` out from its middle. */
+  const spireTop = (S, d) => S.foot + S.tall * (1 - Math.min(1, Math.max(0, d) / S.eaves) ** (1 / S.flare));
+  /** The top of a bartizan within `r` of (x, z) on the keep whose middle is `c`, or -Infinity off them. */
+  const bartizanTop = (x, z, r = 0, c = KEEP) => {
+    for (let i = 0; i < KEEP.bartizans.length; i++) {
+      const a = KEEP.bartizans[i], d = Math.hypot(x - c.x - Math.cos(a) * KEEP.bartizan, z - c.z - Math.sin(a) * KEEP.bartizan);
+      if (d < KEEP.br + 0.3 + r) return Math.max(spireTop(SPIRES.bartizan, d - r), d + r > MERLONS.in ? MERLONS.top : 0);
+    }
+    return -Infinity;
+  };
+  /** The bartizan's roof a body with its feet at `feet` stands on at (x, z), over the balcony it hangs above, or null. */
+  const bartizanAt = (x, z, feet, c = KEEP) => { const top = bartizanTop(x, z, 0, c); return top > 0 && feet >= top - STEP ? top : null; };
   /** Whether the sea stands over the ground at (x, z), out past either island's shore. */
   const seaAt = (x, z) => heightAt(x, z) < SEA + 0.25;
   /** The top of the terrain's blocks at (x, z): the sea's surface where it stands, else the ground a block over it. */
@@ -1762,20 +1788,21 @@
     for (let i = 0; i < CASTLE.towers.length; i++) if (Math.hypot(x - CASTLE.towers[i][0], z - CASTLE.towers[i][1]) < CASTLE.tower + 0.45 + r) return true;
     return false;
   };
-  /** The top of whatever of the castle's stone stands within `r` of (x, z), 0 over the yard's open floor. */
-  const wardTop = (x, z, r = 0, keep = true) => {
+  /** The top of whatever of the castle's stone stands within `r` of (x, z), 0 over the yard's open floor. A spire is as
+   *  high as its slates `up` nearer its middle: `r` for a flier, and 0 for a walker, who climbs them underfoot. */
+  const wardTop = (x, z, r = 0, keep = true, up = r) => {
     const ax = Math.abs(x), dz = Math.abs(z - CZ);
     let top = 0;
     if (ax <= CASTLE.half + r && dz <= CASTLE.halfZ + r && (ax >= CASTLE.half - CASTLE.wall - r || dz >= CASTLE.halfZ - CASTLE.wall - r)) top = CASTLE.walk;
     if (ax <= GATE.halfW + r && z <= GATE.front + r && z >= GATE.back - r) top = Math.max(top, GATE.height);
-    if (Math.hypot(ax - GATE.turretX, z - GATE.turretZ) < GATE.turret + r) top = Math.max(top, TURRET_TOP);
+    const turret = Math.hypot(ax - GATE.turretX, z - GATE.turretZ);
+    if (turret < GATE.turret + r) top = Math.max(top, spireTop(SPIRES.turret, turret - up));
     for (let i = 0; i < CASTLE.towers.length; i++) {
-      const t = CASTLE.towers[i];
-      if (Math.hypot(x - t[0], z - t[1]) < CASTLE.tower + 0.45 + r) top = Math.max(top, CASTLE.towerWalk[t[2]] + SPIRE);
+      const t = CASTLE.towers[i], d = Math.hypot(x - t[0], z - t[1]);
+      if (d < CASTLE.tower + 0.45 + r) top = Math.max(top, CASTLE.towerWalk[t[2]] + spireTop(SPIRES.tower, d - up));
     }
-    // The keep to its spire, tapering to its tip.
-    if (keep && inKeep(x, z, r)) top = Math.max(top, KEEP.roof + KEEP.arcade + KEEP.spire * Math.max(0, 1 - Math.max(0, Math.hypot(x - KEEP.x, z - KEEP.z) - r) / (KEEP.r + 1.2)));
-    if (keep) for (let i = 0; i < KEEP.bartizans.length; i++) { const a = KEEP.bartizans[i]; if (Math.hypot(x - KEEP.x - Math.cos(a) * KEEP.bartizan, z - KEEP.z - Math.sin(a) * KEEP.bartizan) < KEEP.br + 0.3 + r) top = Math.max(top, BARTIZAN_TOP); }
+    if (keep && inKeep(x, z, r)) top = Math.max(top, spireTop(SPIRES.keep, Math.hypot(x - KEEP.x, z - KEEP.z) - up));
+    if (keep) top = Math.max(top, bartizanTop(x, z, r));
     for (let i = 0; i < TOWER_DOORS.length; i++) {
       const d = TOWER_DOORS[i], ox = x - d.cx, oz = z - d.cz, out = ox * d.dx + oz * d.dz;
       if (out > 0 && out < d.front + r && Math.abs(ox * d.dz - oz * d.dx) < d.frame + r) top = Math.max(top, 6.3);
@@ -1813,8 +1840,7 @@
       if (y > f - BALCONY.deck - HEAD && y < f - 0.02) return true;
       if (y < f + BALCONY.rail && y >= f - 0.02 && d + r > BALCONY.outer - BALCONY.railW) return true;
     }
-    if (y + HEAD > KEEP.bartizanFoot) for (let i = 0; i < KEEP.bartizans.length; i++) { const a = KEEP.bartizans[i]; if (Math.hypot(dx - Math.cos(a) * KEEP.bartizan, dz - Math.sin(a) * KEEP.bartizan) < KEEP.br + 0.3 + r) return y < BARTIZAN_TOP; }
-    return false;
+    return y + HEAD > KEEP.bartizanFoot && y < bartizanTop(x, z, r, c);
   };
   // ---------- the west bridge and the shipyard, underfoot and in the air ----------
   /** Whether (x, z), grown by `pad`, lies on or beside the way out of the west gate: the bridge and its stair. */
@@ -2197,6 +2223,8 @@
     if (warden && feet >= warden.top - STEP) return warden.top;
     const turret = turretDeck(x, z);
     if (turret && feet >= turret.top - STEP) return turret.top;
+    const bartizan = bartizanAt(x, z, feet);
+    if (bartizan !== null) return bartizan;
     const balcony = balconyAt(x, z, feet);
     if (balcony !== null) return balcony;
     const well = wellAt(x, z, feet);
@@ -2255,6 +2283,8 @@
    *  ground as `standable` says, elsewhere up a step or down a short drop, never into the water. */
   const walkClear = (ax, az, bx, bz, feet, r) => {
     if (!inBounds(bx, bz)) return false;
+    const bartizan = bartizanAt(bx, bz, feet);
+    if (bartizan !== null) return bartizan >= feet - DROP;
     // Out on a balcony: along it, off its parapet and in through its level's arches.
     const balcony = balconyAt(bx, bz, feet);
     if (balcony !== null) return balconyClear(bx, bz, feet, r, balcony) && balcony <= feet + STEP && balcony >= feet - DROP;
@@ -2288,7 +2318,7 @@
     if (feet < LOW) {
       if (inWard(bx, bz, r)) return standable(bx, bz, r);
       for (let i = 0; i < BLOCKS.length; i++) if (Math.hypot(bx - BLOCKS[i][0], bz - BLOCKS[i][1]) < BLOCKS[i][2] + r) return false;
-    } else if (inWard(bx, bz, r) && wardTop(bx, bz, r) > feet + STEP && !(inKeep(bx, bz, r) && arcadeClear(bx, bz, feet, r))) return false;
+    } else if (inWard(bx, bz, r) && wardTop(bx, bz, r, true, 0) > feet + STEP && !(inKeep(bx, bz, r) && arcadeClear(bx, bz, feet, r))) return false;
     const warden = feet >= LOW ? wardenAt(bx, bz, r) : null;
     if (warden && feet < warden.top - STEP) return false;
     // A turret: its drum in the way below its deck; on the deck, kept in by the parapet but at the ladder's head.
