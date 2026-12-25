@@ -447,6 +447,47 @@ test("contract: only a private terminal result exposes settled machine and occup
   assert.ok(!JSON.stringify(closed).includes(operatorSha256));
 });
 
+for (const stage of ["issue", "renew", "upgrade"]) {
+  test("regression: drain after reserve settles kept socket time even when a fixture fails at " + stage, async t => {
+    const { fixtureDriver } = await import("../crowd/driver.js");
+    const h = host(t);
+    await h.post("start");
+    const lease = await h.reserve(ask(0)), reports = [];
+    const controller = {
+      reserve(request) { reports.push(request); return h.reserve(request); },
+      command: (run, action) => h.env.CROWD_CONTROLLER.getByName("campaign").command(run, action),
+      async issueFixtures(q) {
+        if (q.serial !== lease.serial) {
+          h.advance(100);
+          await h.post("drain");
+          if (stage === "issue") return null;
+        }
+        return { items: [{ slot: 0, ticket: "local" }] };
+      }
+    };
+    const room = {
+      fetch() {
+        if (reports.length) return { status: 403 };
+        const ws = new EventTarget();
+        ws.accept = ws.close = () => {};
+        return { status: 101, webSocket: ws };
+      },
+      renew() { return false; }
+    };
+    const driver = fixtureDriver(controller, { getByName: () => room }, lease, 1);
+    t.after(driver.stop);
+    assert.ok(await driver.advance());
+    h.advance(250);
+    assert.equal(await driver.advance(want, 1, () => stage === "upgrade"), false);
+    assert.equal(driver.stats().online, 0);
+    assert.equal(reports.length, 2);
+    assert.equal(reports[1].want, undefined);
+    assert.equal(reports[1].playerMs, 100);
+    assert.equal(h.stored().reason, "drained");
+    assert.equal(h.stored().playerMs, 350);
+  });
+}
+
 test("regression: clock skew cannot spend an early slice or renew past the previous deadline", async t => {
   const { fixtureDriver } = await import("../crowd/driver.js");
   const h = host(t);
@@ -1320,6 +1361,17 @@ test("contract: only a fenced, empty directory and two complete physical and mot
   assert.equal(result.homes, 32);
   assert.equal(result.runId, plan.run);
   assert.ok(result.confirmedMs >= result.firstMs + 1000);
+  // More than one simulation owner per home. No extra Room exists.
+  for (let n = 33; n <= 48; n++) owners.push({ ...owners[0], owner: n });
+  env.MOVEMENT_OWNER_LIMIT = "48";
+  let motion = 0;
+  env.MOTION_CONTROL.drained = owner => {
+    motion++;
+    return { ok: true, active: false, incoming: 0, outgoing: owner === 48 ? leak : 0 };
+  };
+  leak = 1;
+  assert.equal(await islandDrain(env, plan.run), null);
+  leak = motion = 0;
   const all = { ...env, DESTINATION_ADMISSION: "1", DESTINATION_SPHERE: "1", DESTINATION_STUDIO: "1" };
   const some = { ...all, MOVEMENT_HOST: "partitioned", DESTINATION_DRAIN: "dsb-studio, timechain-sphere" };
   for (const invalid of ["arcade", "dsb-studio,dsb-studio", "", "island:3"])
@@ -1330,6 +1382,7 @@ test("contract: only a fenced, empty directory and two complete physical and mot
   reads = 0;
   const [global, selective] = await Promise.all([islandDrain(all, plan.run), venueDrain(some, plan.run)]);
   assert.equal(reads, 74);
+  assert.equal(motion, 96);
   assert.deepEqual(global.venues, ["emberden-aquarium", "timechain-sphere", "dsb-studio"]);
   assert.equal(selective.homes, 0);
   assert.deepEqual(selective.venues, ["dsb-studio", "timechain-sphere"]);

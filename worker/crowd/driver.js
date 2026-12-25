@@ -52,6 +52,18 @@ export function fixtureDriver(controller, rooms, firstLease, micros, controllers
     meter?.cancel();
   }
 
+  // A drain can fence tickets after the controller has issued another
+  // spendable slice. Close first, then settle only that slice, within the
+  // existing deadline. No new allowance or retry on a failed report.
+  let finalReport;
+  function refused(reason) {
+    if (!ended && !meter.signal.aborted) {
+      meter.signal.removeEventListener("abort", expired);
+      finalReport = meter.retire();
+    }
+    fail(reason);
+  }
+
   // Bound all RPC waits to the current slice. If a late upgrade succeeds
   // after cancellation its Room also fences the socket at the lease deadline.
   async function attach(next, replace, deadline, timing) {
@@ -80,6 +92,8 @@ export function fixtureDriver(controller, rooms, firstLease, micros, controllers
     const signal = meter.signal;
     if (signal.aborted) throw new Error("Expired lease");
     signal.addEventListener("abort", expired, { once: true });
+    // Retained sockets stay online during ticket and Room RPCs.
+    if (!meter.occupancy(peers.size)) throw new Error("Expired lease");
     for (let i = first; i < end;) {
       const home = Math.floor(i / 32) + 1, items = [];
       while (i < Math.min(end, home * 32)) items.push({ slot: i++ });
@@ -92,13 +106,15 @@ export function fixtureDriver(controller, rooms, firstLease, micros, controllers
         copy => (copy ? controllers.getByName("campaign") : controller).issueFixtures(issue),
         before, () => count("issueCopies", timing)) : await controller.issueFixtures(issue);
       if (timing) timing.issueMs += Date.now() - issuedAt;
-      if (!batch || ended) throw new Error("Ticket unavailable");
+      if (!batch) refused("issue");
+      if (ended) throw new Error("Ticket unavailable");
       const keep = [], pending = [];
       for (const { slot, ticket } of batch.items) {
         if (ended) throw new Error("Expired lease");
         if (replace?.(slot, next)) {
           if (continuing.has(slot)) throw new Error("Cannot replace a continuous media fixture");
           remove(slot);
+          if (!meter.occupancy(peers.size)) throw new Error("Expired lease");
         }
         if (peers.has(slot)) { keep.push({ slot, ticket }); continue; }
         pending.push({ slot, ticket });
@@ -116,7 +132,10 @@ export function fixtureDriver(controller, rooms, firstLease, micros, controllers
                 Upgrade: "websocket", "x-run": run, "x-machine": String(machine), "x-slot": String(slot),
                 "x-serial": String(lease.serial), "x-ticket": ticket } }));
               const ws = response.webSocket;
-              if (response.status !== 101 || !ws) throw new Error("Fixture refused");
+              if (response.status !== 101 || !ws) {
+                refused("upgrade");
+                throw new Error("Fixture refused");
+              }
               if (ended) { ws.accept(); ws.close(1000, "expired"); throw new Error("Expired lease"); }
               peers.set(slot, ws);
               opened++;
@@ -163,7 +182,7 @@ export function fixtureDriver(controller, rooms, firstLease, micros, controllers
         }
         if (renewing ? reply?.ok !== true || !Number.isSafeInteger(reply.redeemCopies) ||
             reply.redeemCopies < 0 || reply.redeemCopies > keep.length : timing ? reply?.ok !== true : !reply) {
-          fail("room-refused");
+          refused("room-refused");
           throw new Error("Renewal refused");
         }
         if (renewing && reply.redeemCopies) count("redeemCopies", timing, reply.redeemCopies);
@@ -247,7 +266,14 @@ export function fixtureDriver(controller, rooms, firstLease, micros, controllers
         if (timing) Object.assign(timing, { prepareMs: prepared - start, reserveMs: Date.now() - prepared, longest: null,
           issueMs: 0, roomMs: 0, redeemMs: 0, saveMs: 0, alarmMs: 0, mediaMs: 0 });
       }
-      await Promise.race([attach(next, replace, expiry, timing), deadline]);
+      try {
+        await Promise.race([attach(next, replace, expiry, timing), deadline]);
+      } catch (error) {
+        if (finalReport && finalReport.playerMs !== null && Date.now() < expiry &&
+            (await Promise.race([controller.command?.(run, "status"), deadline]))?.phase === "drain")
+          await Promise.race([controller.reserve({ ...finalReport, lagMs: lagMs ?? 0 }), deadline]);
+        throw error;
+      }
       return true;
     } catch (e) {
       fail(e?.overloaded ? "overloaded" : e?.disconnected ? "disconnected" : stage);

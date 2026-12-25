@@ -80,14 +80,15 @@ export function venueWindow(env, runId, name) {
 
 async function scan(env, venues, whole) {
   const start = Date.now();
-  let next = whole ? 1 : N + 1, cancelled = false, timer;
+  const owners = whole ? Number(env.MOVEMENT_OWNER_LIMIT ?? N) : N;
+  let next = whole ? 1 : owners + 1, cancelled = false, timer;
   // At most three Room and three Motion reads in flight. A stuck peer cannot start
   // the second pass or clear a previous failure after the deadline.
   async function lane() {
-    while (next <= N + venues.length && !cancelled) {
+    while (next <= owners + venues.length && !cancelled) {
       const home = next++;
-      if (home > N) {
-        const name = venues[home - N - 1];
+      if (home > owners) {
+        const name = venues[home - owners - 1];
         const room = await env.ROOM.getByName(name).islandOperations();
         if (room?.ok !== true || room.home !== 0 || room.venue !== name || room.draining !== true ||
             !Number.isSafeInteger(room.at) || room.at < start || room.at > Date.now() ||
@@ -95,12 +96,13 @@ async function scan(env, venues, whole) {
         continue;
       }
       const [room, node] = await Promise.all([
-        env.ROOM.getByName("island:" + home).islandOperations(),
+        // Socket homes stop at 32. Additional owners have motion links only.
+        home <= N ? env.ROOM.getByName("island:" + home).islandOperations() : null,
         env.MOTION_CONTROL.drained(home)
       ]);
-      if (room?.ok !== true || room.home !== home || room.draining !== true ||
+      if (home <= N && (room?.ok !== true || room.home !== home || room.draining !== true ||
           !Number.isSafeInteger(room.at) || room.at < start || room.at > Date.now() ||
-          !zero(room, roomWork) || node?.ok !== true || node.active !== false ||
+          !zero(room, roomWork)) || node?.ok !== true || node.active !== false ||
           node.incoming !== 0 || node.outgoing !== 0) throw new Error();
     }
   }
@@ -108,7 +110,6 @@ async function scan(env, venues, whole) {
     // Read both authoritative books before probing even an apparently empty shard.
     const [seats, movement] = await Promise.all(["socketCounts", "counts"].map(op =>
       env.MOVEMENT_CONTROL.command({ op })));
-    const owners = Number(env.MOVEMENT_OWNER_LIMIT ?? N);
     if (!Number.isInteger(owners) || owners < N || owners > 64 || cancelled || seats?.ok !== true || seats.total !== 0 || movement?.ok !== true ||
         movement.balancing?.enabled !== true || movement.balancing.repairs !== 0 ||
         !Array.isArray(seats.homes) || seats.homes.length !== N ||

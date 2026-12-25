@@ -132,7 +132,9 @@ renewals that needed a copy.
 Use one `meter` per lease and call `take` before
 each batch. Retire the meter before exchanging its serial, measured usage, lag and
 next request. Replaying an old serial grants nothing. A drain accepts final reports
-without issuing new leases. Status distinguishes reported usage from still-reserved
+without issuing new leases. Kept sockets count during ticket and renewal calls.
+When a drain fences a newly granted slice, the driver closes its sockets and
+reports the final meter inside the original deadline. Status distinguishes reported usage from still-reserved
 amounts. Monetary usage depends on a trusted generator's conservative cost estimates.
 It cannot measure the provider invoice.
 
@@ -780,10 +782,10 @@ The separate `worker/src/island-drain.js` adapter belongs on the staging island 
 After the operator fences admissions, stops generators, verifies cleanup and puts all
 island shards in `MOVEMENT_HOST=drain`, call `islandDrain(env, runId)` privately. Each
 of two passes checks both seat books, outstanding repairs, the 32 physical Rooms and
-32 motion nodes. It requires no remaining sockets, held or travelling seats, arrivals,
+all configured motion nodes (32 to 64). It requires no remaining sockets, held or travelling seats, arrivals,
 releases, cleanup tasks, active peers or links. There are at most six concurrent reads,
 a four-second deadline per pass and a one-second pause. Budget for waking empty objects
-and 132 direct calls, two more for every enabled venue, plus any forwarding.
+and 132 direct calls at 32 owners. Add two per extra owner and two per enabled venue, plus any forwarding.
 Keep the admission and venue flags enabled throughout both passes. The receipt names
 the aquarium when admission is enabled, plus casino, sphere, studio and arcade when
 enabled. Compare it with the pre-drain inventory. For a selective drain, leave
