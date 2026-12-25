@@ -814,5 +814,5 @@
       get count() { return count; }, stats
     };
   };
-  BL.physics = { create, MAX_BODIES, STEP };
+  BL.physics = { create, MAX_BODIES, STEP, SURFACE_HOME_AFTER: 60 };
 })();

@@ -13,6 +13,8 @@
   // The dealers and every other clanker in the room stand at DEALER_SCALE, full size: clankers.js's `SCALE`, 1, as on the island.
   const FELT_Y = 0.78, RAIL_TOP = 0.915, SEAT_TOP = 0.47, SIT_HIP = 0.155, DEALER_SCALE = 1;
   const sitY = height => SEAT_TOP + SIT_HIP * height;
+  // Report a standard V2 standing hip for both apple lengths to stay inside pokerPresence's chair band.
+  const wireHip = cave => BL.crew.stretches(cave) ? .5 * cave.traits.height : cave.baseY;
   // The cards, chips and dealer button are drawn at CARD_K of their built size, sized for an Ooga's hands: a card
   // CARD_W by CARD_L (0.27 by 0.378 m), a chip CHIP_R round (0.153 m across). The board's five cards lie BOARD_GAP (a
   // centimetre) apart, the way a dealer lays them, so they read as five but run only 1.39 m end to end.
@@ -51,8 +53,8 @@
   const EDGE_A = RAIL_A + 0.11, EDGE_B = RAIL_B + 0.11;
   const CHAIR_TUCK = 0.22, CHAIR_SEATED = 0.52, CHAIR_OUT = 0.7, HIP_FWD = 0.1;
   // A seated Ooga sits back on the cushion, its hip as near the chair's back as lets its shins hang clear of the seat's
-  // front (SEAT_FRONT ahead of the chair's centre, SEAT_HALF either side), with 1 cm to spare: the short-legged sit
-  // forward, the long-legged back. A belly that would come within a centimetre of the stone top (its underside
+  // front (SEAT_FRONT ahead of the chair's centre, SEAT_HALF either side) and its legs reach under the rail, with
+  // 1 cm to spare. A belly that would come within a centimetre of the stone top (its underside
   // STONE_UNDER, by the lathe's radius) at any seat takes that spare back a millimetre at a time. Measured once a
   // figure, sitting, from its own legs and body.
   const SEAT_FRONT = 0.27, SEAT_HALF = 0.39, STONE_UNDER = [[0, 0.52], [0.8, 0.52], [0.9, 0.7], [1, 0.7]];
@@ -109,10 +111,10 @@
     // Measured in the sitting pose at the origin, whatever the figure is doing, and put back as it was.
     const r = cave.root, p = cave.parts, x = r.position.x, y = r.position.y, z = r.position.z, yaw = r.rotation.y, q = r.quaternion;
     const legs = [p.legL, p.legR].filter(Boolean), limbs = [p.legL, p.legR, p.armL, p.armR].filter(Boolean), held = limbs.map(l => [l.geometry, l.rotation.x]);
-    sitPose(cave);
+    sitLegs(cave, false);
     r.position.x = r.position.z = 0; r.position.y = tableSitY(cave); r.rotation.y = 0; r.quaternion = null;
     S.updateWorld(r, null);
-    let back = Infinity;
+    let back = Infinity, reach = -Infinity;
     const body = [], skip = new Set(limbs);
     S.traverseVisible(r, n => {
       const v = n.geometry && (n.geometry.verts || BL.compactGeometry?.storageOf(n.geometry)?.verts);
@@ -127,13 +129,15 @@
       const m = n.world;
       for (let i = 0; i < v.length; i += 3) {
         const lx = m[0] * v[i] + m[4] * v[i + 1] + m[8] * v[i + 2] + m[12], ly = m[1] * v[i] + m[5] * v[i + 1] + m[9] * v[i + 2] + m[13];
-        if (ly < cushion - 1e-3 && Math.abs(lx) <= SEAT_HALF) back = Math.min(back, m[2] * v[i] + m[6] * v[i + 1] + m[10] * v[i + 2] + m[14]);
+        const lz = m[2] * v[i] + m[6] * v[i + 1] + m[10] * v[i + 2] + m[14];
+        if (ly < cushion - 1e-3 && Math.abs(lx) <= SEAT_HALF) back = Math.min(back, lz);
+        reach = Math.max(reach, lz);
       }
     });
     r.position.x = x; r.position.y = y; r.position.z = z; r.rotation.y = yaw; r.quaternion = q;
     limbs.forEach((l, k) => { l.geometry = held[k][0]; l.rotation.x = held[k][1]; });
     S.updateWorld(r, null);
-    const least = SEAT_FRONT - back;
+    const least = Math.max(SEAT_FRONT - back, CHAIR_SEATED - reach);
     let fwd = Math.min(0.2, Math.max(0.02, least + 0.01));
     while (fwd - 0.001 >= least && bellyHits(body, fwd)) fwd -= 0.001;
     return cave.seatFwd = fwd;
@@ -958,9 +962,15 @@
     out.x = s.edgeX + s.nx * (d - fwd); out.z = s.edgeZ + s.nz * (d - fwd);
     return out;
   };
-  // The December display's footprint. `holidays()` hands the current set to the crowd, whose page-long lattice is laid
-  // with it. `build` takes an optional date (tests); anything that is not a Date means now.
-  let holidayTrees = BL.pokerHoliday.treesFor();
+  // Cache the same slab edges for every stride and path query. Furniture,
+  // staff and seasonal props share one shape. Only the lift needs its arc.
+  const blocker = f => ({
+    x0: f.x - f.hx, x1: f.x + f.hx, z0: f.z - f.hz, z1: f.z + f.hz,
+    lift: f.kind === "lift" ? f : null
+  });
+  // Keep the crowd's original December footprint separate from the walk blockers.
+  const treeBlocks = trees => trees.length ? trees.concat(BL.pokerWesternTree.FOOT).map(blocker) : [];
+  let holidayTrees = BL.pokerHoliday.treesFor(), holidayBlocks = treeBlocks(holidayTrees);
   const holidays = () => holidayTrees;
   const dealerAgent = (group, geo, z) => {
     const agent = BL.agent.create({ groundAt: () => 0, x: 0, z, managed: true, scale: DEALER_SCALE });
@@ -1024,7 +1034,7 @@
   };
   const roomSteps = function* (date, slice) {
     const trees = BL.pokerHoliday.treesFor(date instanceof Date ? date : undefined);
-    if (trees !== holidayTrees) { holidayTrees = trees; spotList = null; }
+    if (trees !== holidayTrees) { holidayTrees = trees; holidayBlocks = treeBlocks(trees); spotList = null; }
     const geo = yield* geometrySteps(slice), root = S.createNode(), environment = S.createNode(), tables = [], wallSeats = [];
     const fixtures = S.createNode();
     S.addChild(root, environment, fixtures);
@@ -1126,8 +1136,16 @@
     const cashiers = CAGES.map(cage => BL.pokerCashier.create({ cage, dress: { jacket: geo.jacket, sleeve: geo.sleeve, cuff: geo.cuff }, scale: DEALER_SCALE, lite }));
     for (const cashier of cashiers) S.addChild(environment, cashier.root);
     const {signY} = geo;
-    for (const sheet of geo.vaultRime) S.addChild(environment, node(sheet, 0, 0, -BL.pokerGlazing.END_Z));
-    S.addChild(environment, node(geo.vaultSign, 0, signY, -35.83), node(geo.title.geometry, 0, signY, -35.83));
+    // The Genesis sign, wall frost and swinging door stand outside the treasury's own graph.
+    const frontage = (geometry, y, z) => {
+      const part = node(geometry, 0, y, z);
+      part.floorReflectionHidden = true;
+      S.addChild(environment, part);
+    };
+    hall.vaultDoor.floorReflectionHidden = true;
+    for (const sheet of geo.vaultRime) frontage(sheet, 0, -BL.pokerGlazing.END_Z);
+    frontage(geo.vaultSign, signY, -35.83);
+    frontage(geo.title.geometry, signY, -35.83);
     return { root, updateInstruments, tables, wallSeats, fixtures, sparkle, rays, hall, statues, floor, vault, glazing, games, blackjack, waterfrontSign, cashiers, westernTree };
   };
   // Banana Club's fittings as axis-aligned boxes (centre, half-extents) in room coordinates; the geometry is built from
@@ -1188,22 +1206,27 @@
   const solids = FURNITURE.filter(f => f.solid).concat(BL.blackjackFloor.blocks(BLACKJACK), GAMES.map(g => {
     const p = BL.pokerGames.STAFF[g.kind], c = Math.cos(g.yaw), s = Math.sin(g.yaw);
     return { x: g.x + c*p.x + s*p.z, z: g.z - s*p.x + c*p.z, hx: BL.pokerGames.STAFF_HALF, hz: BL.pokerGames.STAFF_DEPTH };
-  }));
+  })).map(blocker);
   // Most crowd queries are a single stride. Overlap the 6 m cells by 1 m so a short
   // step across a seam still has every possible blocker in its starting cell's list.
   const CELL = 6, PAD = 1, COLS = 8 + BL.pokerFloor.WEST_EXTENSION / CELL, ROWS = 12, GRID_X = -24 - BL.pokerFloor.WEST_EXTENSION, GRID_Z = -36;
   const solidCells = Array.from({ length: COLS * ROWS }, (_, i) => {
     const x = GRID_X + i % COLS * CELL, z = GRID_Z + Math.floor(i / COLS) * CELL;
-    return solids.filter(f => f.x + f.hx >= x - PAD && f.x - f.hx <= x + CELL + PAD &&
-      f.z + f.hz >= z - PAD && f.z - f.hz <= z + CELL + PAD);
+    return solids.filter(f => f.x1 >= x - PAD && f.x0 <= x + CELL + PAD &&
+      f.z1 >= z - PAD && f.z0 <= z + CELL + PAD);
   });
   // The room is rebuilt per visit but this module lives for the page, so the scene puts lite back off in `leave`.
   const setLite = on => { lite = on; K.setLite(on); };
   const F = BL.pokerFountain;
   // Whether the segment, grown by r, crosses box f: a slab test on t in [0, 1], so a zero-length step tests its point.
-  const crosses = (ax, az, bx, bz, r, f) => {
+  // Terrace and gallery callers supply their own (sometimes moving) boxes.
+  const crosses = (ax, az, bx, bz, r, f) => slab(ax, az, bx, bz, r,
+    f.x - f.hx - r, f.x + f.hx + r, f.z - f.hz - r, f.z + f.hz + r, f.kind === "lift" ? f : null);
+  const crossesBlock = (ax, az, bx, bz, r, box) => slab(ax, az, bx, bz, r,
+    box.x0 - r, box.x1 + r, box.z0 - r, box.z1 + r, box.lift);
+  const slab = (ax, az, bx, bz, r, x0, x1, z0, z1, f) => {
     let lo = 0, hi = 1;
-    const dx = bx - ax, dz = bz - az, x0 = f.x - f.hx - r, x1 = f.x + f.hx + r, z0 = f.z - f.hz - r, z1 = f.z + f.hz + r;
+    const dx = bx - ax, dz = bz - az;
     if (dx === 0) { if (ax <= x0 || ax >= x1) return false; } else {
       const p = (x0 - ax) / dx, q = (x1 - ax) / dx;
       lo = Math.max(lo, Math.min(p, q)); hi = Math.min(hi, Math.max(p, q));
@@ -1214,7 +1237,7 @@
       lo = Math.max(lo, Math.min(p, q)); hi = Math.min(hi, Math.max(p, q));
       if (lo >= hi) return false;
     }
-    if (f.kind !== "lift") return true;
+    if (!f) return true;
     // Only the two front corners are rounded. In a corner, sweep the
     // segment against the same arc as the ice, expanded by the body.
     const bend = BL.pokerVault.LIFT.bend, z = f.z + f.hz - bend;
@@ -1293,14 +1316,13 @@
         if ((ax + k * vx - sx) ** 2 + (az + k * vz - sz) ** 2 < chairRadius2) return false;
       }
     }
-    for (const tree of holidayTrees) if (crosses(ax, az, bx, bz, r, tree)) return false;
-    if (holidayTrees.length && crosses(ax, az, bx, bz, r, BL.pokerWesternTree.FOOT)) return false;
+    for (let i = 0; i < holidayBlocks.length; i++) if (crossesBlock(ax, az, bx, bz, r, holidayBlocks[i])) return false;
     let blockers = solids;
     if (Math.abs(vx) + r <= PAD && Math.abs(vz) + r <= PAD) {
       const col = Math.floor((ax - GRID_X) / CELL), row = Math.floor((az - GRID_Z) / CELL);
       if (col >= 0 && col < COLS && row >= 0 && row < ROWS) blockers = solidCells[row * COLS + col];
     }
-    for (let i = 0; i < blockers.length; i++) if (crosses(ax, az, bx, bz, r, blockers[i])) return false;
+    for (let i = 0; i < blockers.length; i++) if (crossesBlock(ax, az, bx, bz, r, blockers[i])) return false;
     // The swept step must clear the Charging Bull’s plinth, including the walker’s own radius.
     // A climber may stand on it wherever its top is within a step of the feet.
     if (climbing) return plinthUnder(bx, bz, r) <= y + CLIMB;
@@ -1481,22 +1503,40 @@
     if (p.legL) p.legL.rotation.x = angle;
     if (p.legR) p.legR.rotation.x = angle;
   };
+  const sitLegs = (cave, lounge) => {
+    const p = cave.parts;
+    if (cave.legForm && !cave.camp?.seat) {
+      if (!lounge) p.legR.seatHeight = tableSitY(cave);
+      // A local lounge chair has no table booster. Remote visitor seats carry their own height.
+      else if (cave.camp || p.legR.seatHeight === undefined) p.legR.seatHeight = SEAT_TOP + .08 * cave.traits.height;
+    }
+    spectatorLegs(p, true);
+  };
   const sitPose = (cave, lounge = false) => {
     const p = cave.parts;
-    spectatorLegs(p, true);
+    sitLegs(cave, lounge);
     const angle = lounge && p.shinR ? BL.bodyFrameV2.restArm : SIT_ARMS;
     if (p.armL) p.armL.rotation.x = angle; if (p.armR) p.armR.rotation.x = angle;
+    if (p.loin?.studyWrap) {
+      const top = lounge ? undefined : RAIL_TOP - tableSitY(cave);
+      // Reach straight across the rail on either side of the cards.
+      // The distance to its outer edge depends on the sitter's legs.
+      const edge = lounge ? 0 : CHAIR_SEATED - seatFwd(cave);
+      if (!p.armL.quaternion) BL.oogaRig.supportArm(cave, 1, top, 0, edge, 0);
+      if (!p.armR.quaternion) BL.oogaRig.supportArm(cave, -1, top, 0, edge, 0);
+    }
   };
   const standPose = cave => {
     const p = cave.parts;
     spectatorLegs(p, false);
+    if (p.loin?.studyWrap) BL.oogaRig.releaseSupport(cave);
     if (p.armL) p.armL.rotation.x = STAND_ARMS; if (p.armR) p.armR.rotation.x = STAND_ARMS;
   };
   // The point lights the hall changes every frame: one a table, the selected table's first, then the three chandeliers'
   // (from CHANDELIER_SLOT); the fixed lamps follow from HALL_SLOTS.
   const CHANDELIER_SLOT = TABLES.length, HALL_SLOTS = TABLES.length + 3;
   BL.pokerModels = { LIGHTNING, CHANDELIER_LIGHT_Y, CHANDELIER_SLOT, HALL_SLOTS, TABLE_K, CARD_K, CARD_W, CARD_L, CHIP_R, BOARD_GAP, BOARD_PITCH, FELT_A, FELT_B, RAIL_A, RAIL_B, TOP_A, TOP_B, WALK_A, WALK_B, EDGE_A, EDGE_B, TABLE_HX, TABLE_HZ, CHAIR_RADIUS,
-    PLAQUE_HW, PLAQUE_HD, CHAIR_TUCK, CHAIR_SEATED, CHAIR_OUT, HIP_FWD, ZONES, ZONE_RING, DEALER_Z, DEAL_FROM, DEAL_RUN, FELT_Y, RAIL_TOP, SEAT_TOP, SIT_HIP, DEALER_SCALE, sitY, BEAD_Y, TABLES, BLACKJACK, GAMES, SEATS,
+    PLAQUE_HW, PLAQUE_HD, CHAIR_TUCK, CHAIR_SEATED, CHAIR_OUT, HIP_FWD, ZONES, ZONE_RING, DEALER_Z, DEAL_FROM, DEAL_RUN, FELT_Y, RAIL_TOP, SEAT_TOP, SIT_HIP, DEALER_SCALE, sitY, wireHip, BEAD_Y, TABLES, BLACKJACK, GAMES, SEATS,
     SIGN_X, SIGN_Z, SIGN_YAW, STAND_X, STAND_Z, STAND_Y, FOUNDER, REAR_WALL_Z, PORTAL_Z, EXIT_Z, FURNITURE, HIGH_ROLLER, geometry, geometrySteps, card, CARD_LIFT, cardRise, riseCards, build, roomSteps, buildTable, dealerAgent, holidays, walkable, planWalkable, crosses, setLite, nearestClear, setClimber, surfaceAt,
     chairOut, seatChair, stepChairs, chairHip, seatFwd, tableSitY, tableEyeY, seatLift, SEAT_FRONT, SEAT_HALF, CLUB_LIGHTS, COLONNADE, LOUNGE_LIGHTS, GAME_LIGHTS, spots, bendKnees, spectatorLegs, sitPose, standPose };
 })();

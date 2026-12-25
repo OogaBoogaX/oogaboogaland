@@ -7,7 +7,9 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import vm from "node:vm";
 import { authorEquipmentHats, checkEquipmentHatSources, extractHat, hatHash, HAT_SOURCES, sourceDefinitions, writeEquipmentHats } from "../../scripts/equipment-hats.mjs";
+import { applyEquipment } from "../../scripts/equipment-pieces.mjs";
 import { checkHatUpdate, proposeHats } from "../../scripts/equipment-hat-batch.mjs";
+import { expandCast } from "../../scripts/character-helpers.mjs";
 import { renameSource } from "../../scripts/character-rename.mjs";
 import { equipmentHats as hatContract } from "../src/equipment-hats.js";
 
@@ -47,8 +49,8 @@ const legacyItems = HAT_SOURCES.map(([id, label, creator], i) => ({ id, label, c
 // A live source by its owner, whose file may still carry the Ooga's former handle until the rename of it has merged.
 const liveSource = (handle) => {
   const files = readdirSync(join(root, "src/characters"));
-  if (files.includes(`${handle}.js`)) return read(`src/characters/${handle}.js`);
-  return renameSource(read(`src/characters/${globalThis.BL.contributorIdentities.formerOf(handle)}.js`), handle);
+  if (files.includes(`${handle}.js`)) return expandCast(read(`src/characters/${handle}.js`));
+  return renameSource(expandCast(read(`src/characters/${globalThis.BL.contributorIdentities.formerOf(handle)}.js`)), handle);
 };
 const fixture = (options = {}) => {
   const context = vm.createContext({ URLSearchParams, location: { search: "" }, crypto: webcrypto, TextDecoder, TextEncoder,
@@ -61,10 +63,10 @@ const fixture = (options = {}) => {
   for (const handle of ["natalievarty", "MrHodlX", "RandyMcMillan", "moonsettler", "mononaut", "w-s-bitcoin"]) {
     let source;
     try { source = read(`src/characters/${handle}.js`); } catch { source = `BL.characters.add(BL.characterBaked.entry(${read(`src/characters-baked/${handle}.json`)}))`; }
-    vm.runInContext(source, context);
+    vm.runInContext(expandCast(source), context);
   }
   vm.runInContext("BL.characters.add({handle:'Normal',joined:1,lastCommit:1}); BL.characters.add({handle:'Slim',joined:1,lastCommit:1,look:{build:'slim'}})", context);
-  for (const name of ["roster-panel", "contributors", "equipment-hats"]) script(name);
+  for (const name of ["roster-panel", "contributors", "character-fits", "equipment-hats"]) script(name);
   if (options.registry) {
     context.registry = JSON.stringify(options.registry);
     vm.runInContext("{ const r=JSON.parse(registry); BL.equipmentHats.register(r.items,r.revisions); }", context);
@@ -205,6 +207,15 @@ test("normal and slim recipients share immutable hats, while live roots, poses a
   }
   assert.equal(render.apply(a, null), true); assert.equal(a.equipmentHatNode, null); assert.equal(head.children.length, 1);
   assert.equal(a.headOpen, open); assert.equal(render.selection(a), null);
+  // A replacement rig reuses the crew member. Removing its next hat must
+  // restore that rig's head, including the portrait and blink geometry.
+  const fresh = f.cave("Slim"), row = catalog.items[0];
+  Object.defineProperties(a, Object.getOwnPropertyDescriptors(fresh));
+  a.parts.head.geometry = a.headClosed;
+  assert.ok(render.apply(a, { item: row.id, version: row.current }));
+  assert.ok(render.apply(a, null));
+  assert.equal(a.headOpen, fresh.headOpen); assert.equal(a.parts.head.geometry, fresh.headClosed);
+  assert.equal(a.portraitHead, fresh.template.portraitHead);
 });
 
 test("no hat and borrowed hats remove native headwear and restore exact authored geometry, including closed eyes", () => {
@@ -536,7 +547,7 @@ test("the straw hat seats on the recipient crown while its original taller-haire
 });
 
 test("Bill's hat-riding pet follows no hat, immutable replacements and size changes without stale brim paths", () => {
-  const f = fixture({ pets: true }), render = f.BL.characterEquipment, S = f.BL.scene, M = f.BL.math.mat4;
+  const f = fixture({ pets: true, wardrobe: true }), render = f.BL.characterEquipment, S = f.BL.scene, M = f.BL.math.mat4;
   const rootNode = S.createNode(), pets = f.BL.crew.createPets({ groundAt: () => 0, walkable: () => true }, rootNode);
   const attach = (cave) => {
     S.addChild(rootNode, cave.root); cave.baseY = 0; cave.jet = { power: 0, thrust: false }; cave.jetFuel = 1;
@@ -607,6 +618,16 @@ test("Bill's hat-riding pet follows no hat, immutable replacements and size chan
   } finally { Object.defineProperty(geometry, "verts", { configurable: true, writable: true, value: vertices }); M.create = createMatrix; }
   assert.equal(reads, 0, "steady frames never rescan hat geometry"); assert.equal(allocations, 0, "steady posing allocates no matrices");
   assert.equal(ride.seat, fittedSeat); assert.equal(ride.q, quaternion);
+  // A repository choice detaches only the companion, even for a ghost with an account pet.
+  const wardrobe = f.BL.characterWardrobe, original = cave.pet, owner = cave.root;
+  const saved = { pet: { item: "custom", version: null, species: "crocodile", size: 110 } };
+  cave.ghostTrack = true;
+  assert.ok(wardrobe.apply(cave, wardrobe.compose(cave, saved, { item: "none", version: null })));
+  assert.equal(cave.pet, null); assert.equal(dog.parent, null);
+  assert.equal(cave.root, owner); assert.equal(owner.parent, rootNode); assert.ok(owner.visible);
+  assert.ok(wardrobe.apply(cave, wardrobe.compose(cave, saved, { item: "custom", version: null, size: 100 })));
+  assert.equal(cave.pet, original); assert.equal(cave.parts.dog, dog); assert.equal(dog.parent, rootNode);
+  assert.equal(rootNode.children.filter(node => node === dog).length, 1);
 });
 
 test("new versions load in old tabs with digest, schema and item verification; older worn geometry stays available", async () => {
@@ -804,6 +825,9 @@ test("normal archive builds allow one-file character edits; explicit authoring r
     const extra = join(folder, "src/characters/NewOwner.js");
     const newSource = (hook) => `BL.characters.add({handle:"NewOwner",joined:1,lastCommit:2,dress:{hat(k,v){${hook}}}});`;
     writeFileSync(extra, newSource("throw new Error('broken');"));
+    const writer = join(folder, "writer");
+    cpSync(join(folder, "src"), join(writer, "src"), { recursive: true });
+    mkdirSync(join(writer, "worker/src"), { recursive: true });
     const proposed = proposeHats(folder, () => {});
     assert.deepEqual(proposed.failed.map((row) => row.id), ["NewOwner"]);
     assert.deepEqual(proposed.published.map((row) => row.id), [first.id]);
@@ -819,6 +843,15 @@ test("normal archive builds allow one-file character edits; explicit authoring r
     assert.deepEqual(fresh.published.map((row) => row.id), ["newowner-hat"]);
     assert.equal(sourceDefinitions(folder).at(-1).creator, "NewOwner");
     checkHatUpdate(folder, next.items, definitions);
+    // Two fitted changes must land in separate proposals, with the second
+    // registration and its archives kept out of the first.
+    cpSync(extra, join(writer, "src/characters/NewOwner.js"));
+    const authored = join(folder, "src/equipment");
+    assert.equal(applyEquipment(writer, authored).id, first.id);
+    assert.deepEqual(sourceDefinitions(writer), definitions);
+    assert.deepEqual(JSON.parse(readFileSync(join(writer, "src/equipment/hats/catalog.json"))), next);
+    assert.equal(applyEquipment(writer, authored).id, "newowner-hat");
+    assert.deepEqual(sourceDefinitions(writer), sourceDefinitions(folder));
     const valid = readFileSync(extra, "utf8");
     rmSync(extra);
     assert.throws(() => checkHatUpdate(folder, next.items, definitions), /Missing or already registered/);

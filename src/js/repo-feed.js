@@ -16,7 +16,7 @@
   "use strict";
   const BL = window.BL = window.BL || {};
   const REPOS = BL.repoIslandData.REPOS, INDEX = new Map(REPOS.map((r, i) => [r.repo, i]));
-  const STEP_MS = 300000, FIRST_MS = 4000, RECENT = 24 * 3600000, SKEW = 120000;
+  const STEP_MS = 300000, SHARED_MS = 225000, FIRST_MS = 4000, RECENT = 24 * 3600000, SKEW = 120000;
   // The Worker caches a scan for six minutes from completion. Its stamp is the start, so allow
   // for an unchanged reply at the boundary, a stale fallback, or a visitor's clock running ahead.
   const SCAN_MS = 360000, RETRY_MS = 30000;
@@ -50,12 +50,19 @@
     });
   };
 
-  const poll = async () => {
+  const take = (reply) => {
+    apply(reply);
+    scanAt = Number.isSafeInteger(reply.at) ? Math.min(reply.at, Date.now()) : Date.now();
+  };
+  const poll = async (age = SHARED_MS) => {
     if (inFlight || !state.supported || Date.now() < state.retryAt) return;
     inFlight = true;
     dueAt = Date.now() + STEP_MS;
     try {
-      const res = await fetch("/api/repo-totems", { cache: "no-cache", signal: AbortSignal.timeout(15000), headers: etag ? { "if-none-match": etag } : {} });
+      // The island's room reads them once for everyone in it (room-feeds.js); without it, this page asks.
+      const shared = BL.roomFeeds && await BL.roomFeeds.read("merges", age);
+      if (shared) { take(shared); etag = ""; }
+      const res = shared ? { status: 304 } : await fetch("/api/repo-totems", { cache: "no-cache", signal: AbortSignal.timeout(15000), headers: etag ? { "if-none-match": etag } : {} });
       if (res.status === 403 || res.status === 429 || res.status === 503) {
         state.retryAt = Date.now() + (Number(res.headers.get("retry-after")) || 60) * 1000;
         throw new Error(`HTTP ${res.status}`);
@@ -66,9 +73,7 @@
       }
       if (res.status !== 304) {
         if (!res.ok) throw new Error(`HTTP ${res.status}`);
-        const reply = await res.json();
-        apply(reply);
-        scanAt = Number.isSafeInteger(reply.at) ? Math.min(reply.at, Date.now()) : Date.now();
+        take(await res.json());
         etag = res.headers.get("etag") || "";
       }
       refreshAt = Math.max(Date.now() + RETRY_MS, scanAt + SCAN_MS);
@@ -91,7 +96,7 @@
     first = 0;
     if (timer) window.clearInterval(timer);
     timer = window.setInterval(tick, STEP_MS);
-    poll();
+    poll(RETRY_MS);
   };
   const prioritize = (now) => { if (now >= refreshAt && !inFlight) wake(); };
   const onVisibility = () => { if (Date.now() >= dueAt) wake(); };

@@ -40,21 +40,19 @@ const sameRow = (a, b) => a === b || !!a && !!b && a.generation === b.generation
   && a.mic === b.mic && a.hand === b.hand && a.speaking === b.speaking && a.display === b.display && a.login === b.login
   && a.avatar === b.avatar && a.character === b.character && a.contributions === b.contributions
   && a.rank === b.rank && a.request === b.request && a.askedAt === b.askedAt && a.rankSince === b.rankSince
-  && a.since === b.since && a.via === b.via && a.walking === b.walking && !!a.reconnecting === !!b.reconnecting;
+  && a.since === b.since && a.via === b.via && !!a.reconnecting === !!b.reconnecting;
 
 // A hosted chat (docs/ooga-chat-hosts.md) hands in its roles: `standing(id)` is a row's `{ rank, request, askedAt }`
 // (the host's or a co-host's rank, an open request or invite, when it was asked), and `may(conn)` whether a connection's
 // identity may take a speaker lease now, in place of the capability the connection arrived with.
 const NO_STANDING = Object.freeze({ rank: "", request: "", askedAt: 0, rankSince: 0 });
-// `seats()` false: a speaker takes no cloud seat (a hosted chat, whose clouds are its own copy's, docs/ooga-chat-hosts.md).
+// `seats()` false: a speaker takes no cloud seat (a hosted chat, speakers remain on the panel, docs/ooga-chat-hosts.md).
 export const createAudience = ({ epoch = Date.now(), limits = DEFAULT_LIMITS, revs = null, clock = Date.now, standing = () => NO_STANDING,
   may = (c) => !!c.eligible, seats = () => true, reserved = () => [] } = {}) => {
   const zones = Object.fromEntries(ZONES.map((zone) => [zone, { rev: revs && Number.isSafeInteger(revs[zone]) ? revs[zone] : 0, rows: new Map() }]));
   // id -> { info, world, active, conns: Map<connId, conn>, gen, source: { zone: last visible source key } }
   const people = new Map();
   const conns = new Map();
-  // Speakers walking a chat's copy of its zone, as the copy says (docs/ooga-chat-hosts.md): their rows say so.
-  const walkers = new Set();
   const touched = new Set();
   // A quiet hold ended by a return to the stage, which the caller's store has yet to forget (`quietChanged`).
   let quietDirty = false;
@@ -95,7 +93,6 @@ export const createAudience = ({ epoch = Date.now(), limits = DEFAULT_LIMITS, re
     contributions: base.source === "world" && Number.isSafeInteger(p.info.contributions) ? p.info.contributions : null,
     ...base, ...standing(p.id),
     // Which app an Ooga Chat source listens or speaks from: the island's page (an `ob_` principal) or Ooga Chat's.
-    ...(base.role === "speaker" && walkers.has(p.id) ? { walking: true } : {}),
     via: base.via || base.source === "world" ? base.via || "island" : [...p.conns.values()].some((c) => c.zone === zone && typeof c.principal === "string" && c.principal.startsWith("ob_")) ? "island" : "app",
   });
 
@@ -347,16 +344,6 @@ export const createAudience = ({ epoch = Date.now(), limits = DEFAULT_LIMITS, re
     return ended;
   };
 
-  /** The copy's word on who walks it now: every row whose mark changes is touched. */
-  const setWalking = (ids) => {
-    const next = new Set(ids.filter((id) => ID.test(id)));
-    for (const id of new Set([...walkers, ...next])) {
-      if (walkers.has(id) === next.has(id)) continue;
-      if (next.has(id)) walkers.add(id); else walkers.delete(id);
-      for (const zone of ZONES) if (zones[zone].rows.has(id)) touch(id, zone);
-    }
-  };
-
   const setInfo = (id, info) => {
     const p = people.get(id);
     if (!p) return;
@@ -385,7 +372,7 @@ export const createAudience = ({ epoch = Date.now(), limits = DEFAULT_LIMITS, re
   return {
     get epoch() { return epoch; }, zones, people, conns,
     quietChanged: () => { const was = quietDirty; quietDirty = false; return was; },
-    connect, join, disconnect, hold, expire, quietUntil, quietList, restoreQuiet, requestSpeaker, activate, endLease, setMic, setHand, setWorld, setInfo, seatsTaken, setWalking, walkers,
+    connect, join, disconnect, hold, expire, quietUntil, quietList, restoreQuiet, requestSpeaker, activate, endLease, setMic, setHand, setWorld, setInfo, seatsTaken,
     commit, snapshot, counts, youOf, touch,
     revs: () => Object.fromEntries(ZONES.map((zone) => [zone, zones[zone].rev])),
   };
@@ -399,7 +386,7 @@ export const appRow = (row, self = null) => ({
   login: row.login, display: row.display, face: row.avatar, contributions: row.contributions, muted: row.mic === "muted",
   provider: row.provider, character: row.character, mic: row.mic, speaking: row.speaking, hand: row.hand,
   ...(row.rank ? { rank: row.rank } : {}), ...(row.request ? { request: row.request, askedAt: row.askedAt } : {}),
-  ...(row.walking ? { walking: true } : {}), ...(row.rankSince ? { rankSince: row.rankSince } : {}), ...(row.since ? { since: row.since } : {}), ...(row.via ? { via: row.via } : {}),
+  ...(row.rankSince ? { rankSince: row.rankSince } : {}), ...(row.since ? { since: row.since } : {}), ...(row.via ? { via: row.via } : {}),
   ...(row.reconnecting ? { reconnecting: true } : {}),
   ...(self === row.id ? { self: true } : {}),
 });

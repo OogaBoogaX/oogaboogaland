@@ -153,10 +153,23 @@
     return true;
   };
   const levels = (c, shapes) => {
-    const level = new Array(shapes.length);
+    // Most pairs of traced strokes are far apart. Reject disjoint boxes
+    // before projecting both polygons onto every candidate separating axis.
+    const level = new Array(shapes.length), bounds = new Float64Array(4 * shapes.length);
     for (let i = 0; i < shapes.length; i++) {
+      const shape = shapes[i];
+      let left = Infinity, top = Infinity, right = -Infinity, bottom = -Infinity;
+      for (const p of shape.points) {
+        left = Math.min(left, p[0]); right = Math.max(right, p[0]);
+        top = Math.min(top, p[1]); bottom = Math.max(bottom, p[1]);
+      }
+      bounds[4*i] = left; bounds[4*i+1] = top; bounds[4*i+2] = right; bounds[4*i+3] = bottom;
       let l = 1;
-      for (let j = 0; j < i; j++) if (level[j] + 1 > l && overlaps(shapes[i].points, shapes[j].points)) l = Math.max(l, level[j] + (shapes[j].color === shapes[i].color ? 0 : 1));
+      for (let j = 0; j < i; j++) {
+        if (level[j] < l || bounds[4*j] > right || bounds[4*j+2] < left || bounds[4*j+1] > bottom || bounds[4*j+3] < top) continue;
+        const next = level[j] + (shapes[j].color === shape.color ? 0 : 1);
+        if (next > l && overlaps(shape.points, shapes[j].points)) l = next;
+      }
       if (l > LEVELS) throw new Error("poker card " + c + " needs print layer " + l + ", over LEVELS");
       level[i] = l;
     }
@@ -323,7 +336,7 @@
         y[i] = radius * (riffle ? 1 - Math.cos(a) : Math.cos(a) - Math.cos(angle));
         z[i] = riffle ? .42 - radius * Math.sin(a) : .42 + radius * (Math.sin(a) - Math.sin(angle));
       }
-      const v = flat.verts.slice();
+      const v = Float64Array.from(flat.verts);
       for (let j = 0; j < v.length; j += 3) {
         const f = (.42 - v[j + 2]) * n / .84, i = Math.min(n - 1, f | 0), u = f - i;
         v[j + 1] += y[i] + (y[i + 1] - y[i]) * u;
@@ -336,8 +349,8 @@
   // Each face is printed once per deck of inks into an SVG data URL (the policy's img-src allows data:), and a HUD card
   // shows it through one <image>: a few nodes under the card instead of one per printed shape (about 300 for a court
   // card), which kept the Ember Den's page heavy to style and lay out. Bounded: 53 cards, two inks, with or without the
-  // traced ranks. The first card of a deck asks for the rest to be decoded while the page is idle, so a card dealt later
-  // has its picture ready rather than blank for a frame.
+  // traced ranks. A hidden observer panel may need just the back while visiting another floor.
+  // Decode its full deck on approach to a table, or immediately request it when the panel opens.
   const urls = new Map(), warmed = new Set();
   const idle = window.requestIdleCallback || (f => setTimeout(f, 200));
   const art = (c, fontRanks) => {
@@ -359,14 +372,17 @@
     const at = inks;
     let next = -1;
     const step = deadline => {
-      while (next < 52 && at === inks && (!deadline || deadline.timeRemaining() > 2)) {
+      // A batch of SVG decodes can land together with the first input.
+      // Spread speculative decodes out, leaving room for the next frame.
+      const until = deadline ? performance.now() + 1 : Infinity;
+      while (next < 52 && at === inks && (!deadline || deadline.timeRemaining() > 3 && performance.now() < until)) {
         const img = new Image(); img.src = art(next < 0 ? null : next, fontRanks); img.decode().catch(() => {}); next++;
       }
       if (next < 52 && at === inks) idle(step);
     };
     idle(step);
   };
-  const svg = (c, fontRanks = false) => {
+  const svg = (c, fontRanks = false, preload = true) => {
     const root = document.createElementNS(NS, "svg");
     root.setAttribute("viewBox", "0 0 100 140"); root.setAttribute("aria-hidden", "true"); root.setAttribute("focusable", "false");
     const image = document.createElementNS(NS, "image");
@@ -382,7 +398,7 @@
       if (half) text.setAttribute("transform", "translate(100 140) rotate(180)");
       text.textContent = value <= 10 ? String(value) : "JQKA"[value - 11]; root.appendChild(text);
     }
-    warm(fontRanks);
+    if (preload) warm(fontRanks);
     return root;
   };
   const label = c => c === null ? "Face-down card" : ["Two", "Three", "Four", "Five", "Six", "Seven", "Eight", "Nine", "Ten", "Jack", "Queen", "King", "Ace"][c % 13] + " of " + ["clubs", "diamonds", "hearts", "spades"][Math.floor(c / 13)];
@@ -398,5 +414,5 @@
     for (const n of document.querySelectorAll("image[data-art]")) { const c = +n.dataset.art; n.setAttribute("href", art(c === 52 ? null : c, n.hasAttribute("data-ranks"))); }
     for (const cache of [bends, tightBends]) cache.forEach((geo, k) => again(geo, Math.floor(k / (BENDS + 1))));
   };
-  BL.pokerCards = { setSuits, geometry, bent, shuffleBacks, bendAngle, BENDS, svg, label, STEP, LEVELS, STACK };
+  BL.pokerCards = { setSuits, geometry, bent, shuffleBacks, bendAngle, BENDS, svg, warm, label, STEP, LEVELS, STACK };
 })();

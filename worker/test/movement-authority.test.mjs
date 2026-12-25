@@ -11,7 +11,7 @@ function fixture(t) {
   t.mock.timers.enable({ apis: ["Date", "setTimeout"], now: 1000 });
   const sent = [], updates = [], lease = {};
   const p = { id: 1, ws: {}, x: 0, y: 0, z: 0, yaw: 0, body: "fixture", props: true, seat: { until: 9000 }, zone: "outside" };
-  const room = { islandName: "island:1", players: new Map([[1, p]]), npcEligible: () => true,
+  const room = { cast: castIndex([]), islandName: "island:1", players: new Map([[1, p]]), npcEligible: () => true,
     send(ws, msg) { assert.equal(ws, p.ws); sent.push(msg); },
     scheduleFlush() { this.flush = true; }, saveLater(player) { this.saved = player; },
     motion: { assignment: () => lease }, env: { ROOM: { getByName: () => ({ propsUpdate: q => updates.push(q) }) } } };
@@ -33,7 +33,7 @@ function fixture(t) {
 test("rule: only cast tank capacity and elapsed recharge can restart a spent pack", t => {
   const { room, authority, p } = fixture(t);
   const index = castIndex([{ handle: "fixture", look: { jetTank: .5 } }]);
-  room.catalog = { current: () => index };
+  room.cast = index;
   function flight() {
     const input = { j: 5, f: 100 };
     authority.pose(p, input);

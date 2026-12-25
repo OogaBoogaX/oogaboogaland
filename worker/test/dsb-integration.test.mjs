@@ -42,7 +42,7 @@ const roomClass = (extra = {}) => {
   // constructor gives one without INSPECTOR_IDS.
   context.Room.prototype.inspect = protocol.inspectReporter(null, {}, "Room", () => "", () => null);
   context.Room.prototype.world = protocol.worldReporter(null, {}, () => null);
-  context.Room.prototype.catalog = protocol.roomCatalog.create({}, context.CAST_ROWS, protocol.castIndex);
+  context.Room.prototype.cast = protocol.castIndex(context.CAST_ROWS);
   context.Room.prototype.env = {};
   return context.Room;
 };
@@ -364,6 +364,53 @@ const studioRoom = () => {
   const call = (p, op, body) => room.voiceRequest(op, new Request(`https://example.test/voice/${op}`, { method: "POST", headers: { "x-player-id": String(p.id), "x-room-token": p.connectionToken }, body: JSON.stringify(body) }));
   return { room, add, call, pending, storage };
 };
+
+test("ON AIR belongs to Yellow's authenticated account, independently of hosting and voice", () => {
+  const { room, add } = studioRoom(), owner = add(328493845), host = add(1, { login: "YellowBrokeIt", body: "YellowBrokeIt" });
+  const audience = add(2, { studioSeat: 0 }), guest = add(4, { ...studio.studioSeats[37], studioSeat: 37 });
+  const outside = add(5, { zone: "dsb-maxis", x: 0, y: 0, z: -12 });
+  const air = on => studio.parseStudioCommand({ t: "studio", action: "air", on });
+  assert.equal(air(1), null);
+  room.scheduleFlush = () => {};
+  room.studioCommand(host, { action: "claim" });
+  room.studioCommand(host, air(true));
+  assert.equal(room.studio.onAir, false);
+  owner.zone = "dsb-outside"; room.studioCommand(owner, air(true));
+  assert.equal(room.studio.onAir, false);
+  owner.zone = studio.STUDIO_ZONE; room.studioCommand(owner, air(true));
+  assert.equal(room.studio.onAir, true);
+  assert.equal(owner.ws.sent.at(-1).state.stageOwner, true);
+  assert.equal(host.ws.sent.at(-1).state.stageOwner, false);
+  assert.equal(room.studio.hostId, 1);
+  assert.equal(room.studio.mode, "discussion");
+  assert.equal(studio.studioCanSpeak(room.studio, audience), true);
+  assert.equal(guest.studioSeat, undefined);
+  assert.ok(guest.z >= 16 && guest.y === 1.4);
+  assert.equal(outside.z, -12);
+  for (const seat of [36, 37, 38]) {
+    Object.assign(host, studio.studioSeats[seat]);
+    room.studioCommand(host, { action: "seat", seat });
+    assert.equal(host.studioSeat, undefined);
+  }
+  Object.assign(owner, studio.studioSeats[36]);
+  room.studioCommand(owner, { action: "seat", seat: 36 });
+  assert.equal(owner.studioSeat, 36);
+  const move = (p, y, z) => room.webSocketMessage(p.ws, JSON.stringify({ t: "pose", x: 0, y, z, yaw: 0 }));
+  guest.ws.deserializeAttachment = () => ({ id: guest.id });
+  room.sockets.set(guest.ws, guest);
+  move(guest, .6, -10);
+  assert.ok(guest.z >= 16);
+  move(guest, 8.1, -22);
+  assert.equal(guest.z, -22, "private loft remains open");
+  room.studioCommand(owner, air(false));
+  move(guest, .6, -12);
+  assert.equal(guest.z, -12);
+  room.studioCommand(owner, air(true));
+  assert.ok(guest.z >= 16);
+  room.leaveStudio(owner);
+  assert.equal(room.studio.onAir, false);
+  clearTimeout(room.poseTimer);
+});
 
 test("Studio host, seat, playback and transfer permissions remain separate from NPC host", () => {
   const { room, add } = studioRoom(), host = add(1), attendee = add(2), next = add(3);
@@ -856,7 +903,18 @@ test("suite grants permit a doorway crossing, never a direct jump, another guest
   assert.equal(visitor.messages[0].members,undefined);
   assert.equal(visitor.messages[0].host,false);
   const door={x:-18.5,y:-7.8,z:0};
-  host.suiteEntry={index:2,generation:1};
+  let changes=0;
+  room.roster={changed:()=>changes++};
+  room.env={GAMES:{}};
+  room.changeSuite=async()=>({...view,ok:true});
+  await room.suiteCommand(host,{op:"enter",index:2,generation:1});
+  assert.equal(host.suiteEntry?.generation,1);
+  assert.equal(changes,1);
+  room.releaseSuite(host,"leave");
+  assert.equal(changes,2);
+  await room.suiteCommand(host,{op:"enter",index:2,generation:1});
+  assert.equal(changes,3);
+  room.roster=null;
   assert.equal(room.suitePose(visitor,door),false);
   assert.equal(room.suitePose(host,{...door,x:-27}),false);
   assert.equal(room.suitePose(host,{...door,j:1}),false);

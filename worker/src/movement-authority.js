@@ -157,7 +157,7 @@ export function movementAuthority(room, surface) {
     // burn and recharge, never a visitor's reported equipment or fuel.
     const gorilla = p.body.startsWith("gorilla:");
     const power = !gorilla && (input?.j & 1) ? input.j >> 1 : 0;
-    const tank = gorilla ? 1 : room.catalog?.current()?.tanks?.get(p.body.toLowerCase()) ?? 1;
+    const tank = gorilla ? 1 : room.cast.tanks.get(p.body.toLowerCase()) ?? 1;
     const prior = a.burn || 0;
     const seconds = 16 * (a.tank ?? tank);
     const powered = prior >= 2 && !gorilla ? Math.min(dt, (a.fuel ?? 1) * seconds / prior) : 0;

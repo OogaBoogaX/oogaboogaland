@@ -90,11 +90,11 @@ useful places to look when two views of the same model disagree.
   `legExtra` by the unit size when lifting the standing hip. Check the
   [V2 builder](../src/js/body-frame-v2.js) before changing those values.
   Preserve the leg rings and torso markers used to split the moving parts.
-- [The crew](../src/js/crew.js) measures the interaction radius from the
-  torso in `bodyRadiusOf`. A wide head or outstretched arm can pass through
-  a wall even when the torso stops correctly. `bodyHeightOf` includes the
-  head’s turning clearance, its visible children and the closed-eye mesh.
-  Check both measurements when the head is most of the silhouette.
+- [The crew](../src/js/crew.js) measures visual width from the torso in
+  `bodyRadiusOf`. `bodyHeightOf` includes the head’s turning clearance,
+  its visible children and the closed-eye mesh. Compare the silhouette
+  with the [standard movement cylinder](character-repos.md#gameplay-measurements).
+  A wide head or an outstretched arm can pass through a wall.
 - The pack and slung gear use the model’s `back` distance. If both sink into
   a deeper body, check that distance before adjusting individual items. If
   only a blade sticks out, inspect its `slingTurn` and `slingHiltUp`.
@@ -181,6 +181,28 @@ changes. Try a normal approach, action and exit as well as any direct preview.
 | Timechain lecture hall, theater, planetarium, temple and museum ledge | Compare a low cushion, a recliner and a ledge. Look toward the screen or exhibit. Check whether the row ahead blocks the view. |
 | Proof of Work-out bike and rower, hangar forklift | Watch the full pedal turn or rowing stroke from the side. Check both hands at the farthest reach, both feet at the closest point and the view past the wheel while moving. |
 | Rowboat, ship’s wheel, tower cannon, ship gun and arcade rail | Check movement with the seat, aiming over nearby obstacles and where the feet land on exit. |
+
+**Try both lengths on the articulated apple.** Press B in the studio, hub or
+lab. The standing eye reaches 1.71 m, about 12 cm below the 1.83 m crown.
+Walk, sprint and reverse the growth in first person. The view should follow
+the eyes through the change and stay at chair height if you toggle while
+seated. Check the hip joints from the side and watch the shoes roll from
+heel to toe. Mount a crocodile and check both soles beside the saddle
+through the hop on and off. Reduced motion switches lengths immediately.
+Press again to shorten the legs. The choice lasts for the page. A bed,
+chaise or hammock folds the legs away until the Ooga gets up.
+
+**Fit the knees to the seat.** For a static chair, set `seatFront` to the
+distance in metres from its anchor to the front edge. The crew checks
+both V2 seated skins below the cushion and leaves a centimetre in front.
+The extended apple bends its articulated legs to the floor, using
+`footFloor` when the footwell and exit have different heights. Keep
+moving seats aligned with their controls. Check full extension beside
+the table rail, then stand and walk to catch a stale ankle or knee.
+
+Thanks to @stacktoshi for identifying the shared knee-bend path in
+[#1172](https://github.com/OogaBoogaX/oogaboogaland/pull/1172). Its
+poker and chess work can call the same V2 seated pose.
 
 **Separate seat depth from eye height.** If the shoes disappear into a deep
 chair, inspect the hip’s distance from the front edge first. A short

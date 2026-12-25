@@ -564,8 +564,10 @@
   // facing +z (the node lays it face up, so its y runs along the room's -z).
   const glossGeometry = () => once("gloss", () => {
     const {lift,bounds}=BL.pokerTreasuryLayout;
+    // End the Vault exclusion at the polished marble. The terrace wraps around the sill.
+    const edges = [-24.25 - WEST_EXTENSION, 24.25];
     const geo = { verts: [], faces: [], lines: [], castShadow: false, reflector: true, gloss: GLOSS, restGloss: true, trimReflectionInstances: true,
-      polishRegion:[bounds.x0,bounds.x1,lift.z+lift.half,11] };
+      filterFloorReflection:true, reflectionEdges:edges, polishRegion:[bounds.x0,bounds.x1,lift.z+lift.half,11] };
     const add = (pts, glossScale = 1) => {
       let area = 0;
       for (let i = 0; i < pts.length; i++) { const a = pts[i], b = pts[(i + 1) % pts.length]; area += a[0] * b[1] - b[0] * a[1]; }
@@ -575,7 +577,7 @@
       geo.faces.push({ i: ids, color: [0, 0, 0], emissive: 0, glossScale });
     };
     const G=BL.pokerGlazing;
-    const xs = new Set([-24.25 - WEST_EXTENSION, G.westDoor.sillInner, lift.x-lift.carHalf,lift.x+lift.carHalf, 24.25, -6, 6, -CHANNEL_HALF, CHANNEL_HALF, -LOCK_WELL.half, LOCK_WELL.half]);
+    const xs = new Set([edges[0], G.westDoor.sillInner, lift.x-lift.carHalf,lift.x+lift.carHalf, edges[1], -6, 6, -CHANNEL_HALF, CHANNEL_HALF, -LOCK_WELL.half, LOCK_WELL.half]);
     const zs = new Set([-36.4, lift.z+lift.half, 36.4, -6, 6, -G.OPEN, G.OPEN, 26,34, LOCK_WELL.near]);
     const X = [...xs].sort((a, b) => a - b), Z = [...zs].sort((a, b) => a - b);
     const bare = (x, z) => (Math.abs(x) < 6 && (Math.abs(z) < 6 || (z>26 && z<34))) ||

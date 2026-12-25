@@ -1,4 +1,4 @@
-// Basement room 8 (door sign 9F6320F3), dressed as a 1960s mid-century office in the room's own frame:
+// Basement room 8 (LifeHash 9F6320F3), dressed as a 1960s mid-century office in the room's own frame:
 // origin on the floor at the room's centre, +z toward the window, +x toward the bed's wall, the same frame as
 // `headquarters-den.js`, so the scene turns it by `PI - room.angle`. `fit(room)` comes first and reads the room's
 // width, depth and corridor. The HQ's own LifeHash mattress stays the bed, rear-left; this file only dresses a
@@ -142,7 +142,7 @@
   };
 
   const build = BL.models.cachedSteps(function* (slice = null) {
-    const dw = FIT.dw, side = 2.375 + dw, back = 2.4, front = 2.395;
+    const dw = FIT.dw, side = 2.375 + dw, back = FIT.depth / 2 - 0.1, front = back - 0.005;
     const bed = bedBox();
     const wood = [], turned = [];
     const slab = (x0, y0, z0, x1, y1, z1, color) => wood.push(box({
@@ -208,17 +208,17 @@
     yield* pause(slice);
 
     // Credenza under the window, coat rack by the door, plant in the near corner.
-    const cx = out(-1.45), cz = 1.85;
+    const cx = out(-1.45), cz = back - 0.55;
     chunk(1.35, 0.62, 0.42, cx, 0.31, cz, WALNUT, 0.015);
     slab(cx - 0.62, 0.62, cz - 0.16, cx + 0.62, 0.66, cz + 0.16, WALNUT_LT);
     for (const x of [-0.5, 0.5]) slab(cx + x - 0.02, 0.08, cz + 0.2, cx + x + 0.02, 0.58, cz + 0.215, BRASS);
-    const rackX = out(1.55), rackZ = -2.02;
+    const rackX = out(1.55), rackZ = 0.375 - front;
     slab(rackX - 0.04, 0, rackZ - 0.04, rackX + 0.04, 1.55, rackZ + 0.04, WALNUT);
     for (const a of [-0.7, 0, 0.7]) {
       const x = rackX + Math.sin(a) * 0.22, z = rackZ + Math.cos(a) * 0.08;
       slab(rackX, 1.42, rackZ, x, 1.46, z, WALNUT_LT);
     }
-    const plantX = out(2.02), plantZ = -1.85;
+    const plantX = out(2.02), plantZ = 0.545 - front;
     turned.push(lathe({ profile: [[0.1, 0], [0.16, 0.04], [0.18, 0.22], [0.14, 0.32], [0.16, 0.34]], segments: 8, color: "#d8c7a4" }));
     wood.push(moved(merge(...turned.splice(0)), plantX, 0, plantZ));
     for (const [x, y, z, s] of [[0, 0.7, 0, 0.22], [-0.12, 0.55, 0.06, 0.14], [0.14, 0.6, -0.05, 0.16], [0.02, 0.85, 0.08, 0.12]]) {
@@ -259,7 +259,7 @@
     glass.glass = 0.28;
     yield* pause(slice);
 
-    const wallW = 2 * (dw + 2.4), spanZ = 2.36, wallD = spanZ * 2;
+    const wallW = 2 * (dw + 2.4), spanZ = back, wallD = spanZ * 2;
     const grain = boards(wallD, HEIGHT, false), windowBoards = boards(wallW, HEIGHT, true), doorBoards = boards(wallW, HEIGHT, false);
     const sideGeo = () => {
       const verts = [], faces = [];
@@ -278,12 +278,12 @@
     const doorGeo = pictured(doorBoards, doorVerts, doorFaces, [-wallW / 2, 0, wallW, HEIGHT], 0.04);
     yield* pause(slice);
 
-    const ceil = ceilingPaint(2 * (dw + 2.4), 4.8);
-    const cVerts = [-(dw + 2.4), -2.4, -(HEIGHT - 0.01), dw + 2.4, -2.4, -(HEIGHT - 0.01), dw + 2.4, 2.4, -(HEIGHT - 0.01), -(dw + 2.4), 2.4, -(HEIGHT - 0.01)];
-    const ceiling = pictured(ceil, cVerts, [{ i: [0, 1, 2, 3], color: [255, 255, 255], emissive: 0.72 }], [-(dw + 2.4), -2.4, 2 * (dw + 2.4), 4.8], 0.72);
-    const floorCanvas = floorPaint(2 * (dw + 2.4), 4.8);
-    const fVerts = [-(dw + 2.4), -2.4, 0.01, dw + 2.4, -2.4, 0.01, dw + 2.4, 2.4, 0.01, -(dw + 2.4), 2.4, 0.01];
-    const floor = pictured(floorCanvas, fVerts, [{ i: [0, 1, 2, 3], color: [255, 255, 255], emissive: 0.06 }], [-(dw + 2.4), -2.4, 2 * (dw + 2.4), 4.8], 0.06);
+    const ceil = ceilingPaint(wallW, wallD);
+    const cVerts = [-(dw + 2.4), -back, -(HEIGHT - 0.01), dw + 2.4, -back, -(HEIGHT - 0.01), dw + 2.4, back, -(HEIGHT - 0.01), -(dw + 2.4), back, -(HEIGHT - 0.01)];
+    const ceiling = pictured(ceil, cVerts, [{ i: [0, 1, 2, 3], color: [255, 255, 255], emissive: 0.72 }], [-(dw + 2.4), -back, wallW, wallD], 0.72);
+    const floorCanvas = floorPaint(wallW, wallD);
+    const fVerts = [-(dw + 2.4), -back, 0.01, dw + 2.4, -back, 0.01, dw + 2.4, back, 0.01, -(dw + 2.4), back, 0.01];
+    const floor = pictured(floorCanvas, fVerts, [{ i: [0, 1, 2, 3], color: [255, 255, 255], emissive: 0.06 }], [-(dw + 2.4), -back, wallW, wallD], 0.06);
     const artCanvas = artPaint();
     const artGeo = pictured(artCanvas, [-0.48, -0.34, 0, 0.48, -0.34, 0, 0.48, 0.34, 0, -0.48, 0.34, 0], [{ i: [0, 1, 2, 3], color: [255, 255, 255], emissive: 0.08 }], [-0.48, -0.34, 0.96, 0.68], 0.08);
     yield* pause(slice);

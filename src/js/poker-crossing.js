@@ -210,5 +210,5 @@
   const worldBank = (x,z) => inBank(-z,x);
   BL.pokerCrossing = Object.freeze({ worldZone, worldBank, LOOKOUT, X, HEAD_Z, LENGTH, LAND_Z, HALF, DECK_Y, DECK_UNDER, FORECOURT, APRON, CHAPEL, FRONT_Z, CHAPEL_Z, BACK_Z, DOOR_HALF,
     WATER_EDGE_Z, SPAN, FOG_Z, SPACE, ISLE, PARAPET, GAP_HALF, rim,
-    PIER, SURROUND, BLOCKS, GROVE, ISLAND, ZONE, progress, zoneAt, clear, meetsBox, BANK, THICK, START, ENTER, SWAP, OPEN, ZOOM_MAX, inBank, veil });
+    PIER, SURROUND, BLOCKS, GROVE, ISLAND, ZONE, progress, zoneAt, clear, meetsBox, BANK, THICK, START, ENTER, SWAP, OPEN, OPEN_NEAR, OPEN_FAR, ZOOM_MAX, inBank, veil });
 })();

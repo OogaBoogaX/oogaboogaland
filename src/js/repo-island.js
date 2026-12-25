@@ -5,8 +5,9 @@
 // the group the bridge stays on); its angle comes from the clock (the room's where there is one), so every page shows
 // it at the same angle and other players stand where they do. `spin()`, called before the hub's solids are synced,
 // sets the angle and says how far it turned since the last frame; `carry(position, feet)` turns a body standing on or
-// over the island with it, as a turntable takes what stands on it. The pick targets turn with it on a pivot of their
-// own, kept off the scene graph. `?debug=1&repospin=0` holds it still.
+// over the island with it, as a turntable takes what stands on it, and says how far (0 off the island), for the hub to
+// turn its heading. The pick targets turn with it on a pivot of their own, kept off the scene graph.
+// `?debug=1&repospin=0` holds it still.
 //
 // Idle work (`requestIdleCallback`, or short timeouts where a browser has none), a little at a time and never while
 // the page is hidden: first every chunk at its `distant` detail with its runes and eyes (about a hundred
@@ -43,7 +44,7 @@
   const params = new URLSearchParams(location.search), DEBUG_GLOW = params.get("debug") === "1" && params.get("totemglow") === "1";
   const STILL = params.get("debug") === "1" && params.get("repospin") === "0";
   // A turn every TURN seconds; a frame turning further than MAX_TURN (the page was away) carries nobody.
-  const TURN = 480, MAX_TURN = 0.05;
+  const TURN = 10 * 60, MAX_TURN = 0.05;
   // A chunk shows its near carving within NEAR of the view and its far within FAR (each let go a little further out),
   // and readies them earlier, from NEAR_PREP and FAR_PREP, so a visitor walking in finds them built and uploaded.
   const NEAR = 12, NEAR_OUT = 15, FAR = 30, FAR_OUT = 35, NEAR_PREP = 22, FAR_PREP = 36, PREP_OUT = 6;
@@ -420,14 +421,16 @@
       return turned;
     };
     // Turns a body on or over the island (inside its edge, its feet from a little under the top to well over the
-    // tallest totem) about the island's middle by the last turn, as the ground under it turned.
+    // tallest totem) about the island's middle by the last turn, as the ground under it turned; returns that turn, 0 for
+    // a body it left alone.
     const carry = (p, feet) => {
-      if (!turned) return;
+      if (!turned) return 0;
       const dx = p.x - spot.x, dz = p.z - spot.z;
-      if (dx * dx + dz * dz > M.ISLE.R * M.ISLE.R || feet < spot.y - 1 || feet > spot.y + 12) return;
+      if (dx * dx + dz * dz > M.ISLE.R * M.ISLE.R || feet < spot.y - 1 || feet > spot.y + 12) return 0;
       const c = Math.cos(turned), s = Math.sin(turned);
       p.x = spot.x + dx * c + dz * s;
       p.z = spot.z - dx * s + dz * c;
+      return turned;
     };
 
     // Staggered updrafts, seeded by the repository so lighting another pole never moves these sparks.
@@ -612,6 +615,17 @@
       }
     };
 
+    // The slab runs down to the quartz roots. Expand by the lens radius
+    // for the broad check, then sample the actual plane with no padding.
+    const slabAt = (x, y, z, pad = 0) => {
+      const dx = x - spot.x, dz = z - spot.z;
+      return group.visible && rock.slabAt(dx * cos - dz * sin, y - spot.y, dx * sin + dz * cos, pad);
+    };
+    const slabMaterialAt = (x, y, z) => {
+      const dx = x - spot.x, dz = z - spot.z;
+      return rock.slabMaterialAt(dx * cos - dz * sin, y - spot.y, dx * sin + dz * cos);
+    };
+
     // The renderer asks about the final lens, including free flight and third-person views.
     // Work in the spinning rock's frame. In an overlap keep the cut containing the most depth.
     const quartz = { eye: new Float32Array(3), planes: null, strength: 1, reach: 0, cos: 1, sin: 0, hue: 0 };
@@ -747,7 +761,7 @@
       ringDraws: ringBatches.filter((b) => b.node.visible).length, embers: embers.node?.instanceCount || 0, beams: beams.node?.instanceCount || 0, lights: totems.filter((o) => o.lamp?.always).length,
       crystalGlow: gemBands.map(n => n?.visible ? n.glow : 0), sparkles: sparks?.instanceCount || 0,
       active, targets: targets.length, angle });
-    return { spot, group, solids: [soil, stone], lamps, glass, claims, arrival, view, start, pause, turn, carry, update, afterCamera, iceAt, liveGeometry, tip, open, onIsland, onBridge, dispose, stats,
+    return { spot, group, solids: [soil, stone], lamps, glass, claims, arrival, view, start, pause, turn, carry, update, afterCamera, slabAt, slabMaterialAt, iceAt, liveGeometry, tip, open, onIsland, onBridge, dispose, stats,
       bridgeEnds: { from: world(0, 0, bridge.from + 0.6), to: world(0, 0, bridge.to - 0.9) } };
   };
   BL.repoIsland = { create };

@@ -327,6 +327,7 @@
       const nav = document.createElement("div"), grid = document.createElement("div"), foot = document.createElement("div"), reset = document.createElement("button");
       const colours = document.createElement("div");
       root.className = "reaction-picker"; root.setAttribute("role", "dialog"); root.setAttribute("aria-label", "Choose a reaction"); root.hidden = true;
+      root.setAttribute("data-own-escape", "");
       document.body.append(root);
       head.className = "reaction-picker-head";
       title.className = "reaction-picker-title"; current.className = "reaction-picker-current";

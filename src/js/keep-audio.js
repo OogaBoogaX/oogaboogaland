@@ -5,15 +5,15 @@
 // only within it.
 //
 // The boat: `wash` is the water each pull of the oars pushes past (a soft swell of noise), and `wake(level, x, y, z)`,
-// once a frame, the recorded water (`wake`) looping along its hull, as loud as it goes fast; `rowing(on, lead)`, once
-// a frame, the sailing music (keep-music-data.js `row`, `ivar` and `armory`, in a random order, `row` first while
+// once a frame, a rush of water looping along its hull, as loud as it goes fast; `rowing(on, lead)`, once
+// a frame, the sailing music (keep-music-data.js `row` and `armory`, in a random order, `row` first while
 // `lead`) on the page's music channel, faded in as a visitor sits down to row or takes a helm, playing on while they
 // do and faded out as they get out.
 //
 // `BL.keepAudio.music` is the places' music, one for the page and apart from either scene's sounds, so it plays on
 // through the keep's door: `play(name)`, once a frame from the yard and the halls, the music of where the visitor is
-// (`land`, the land's playlist of keep-music-data.js `yard`, `northern`, `daudir`, `shipyard` and `dark` in a random order,
-// anywhere on foot; null for none),
+// (`land`, the land's playlist of keep-music-data.js `northern`, `daudir`, `shipyard`, `dark`, `gates` and `pulse` in a random
+// order, anywhere on foot; null for none),
 // on the music channel, each from its beginning faded in as they come there, looping while they stay and faded out as
 // they leave; `handoff()` as one Keep scene goes to the other, so the music carries on across the switch; `leave()`
 // in each scene's `leave`, which fades it out and closes it unless a handoff is under way.
@@ -21,7 +21,11 @@
 (() => {
   "use strict";
   const BL = window.BL = window.BL || {};
-  const SWORDS = ["sword1", "sword2", "sword3"];
+  // The visitor's own three swings, taken in turn: where each one's rush of air starts and peaks (Hz) and how long it
+  // falls away (s).
+  const SWORDS = [[420, 2300, 0.2], [560, 2900, 0.17], [340, 1900, 0.25]];
+  // The nine recorded blows landing (keep-audio-data.js `strike1` to `strike9`), snaps, punches and thumps.
+  const STRIKES = ["strike1", "strike2", "strike3", "strike4", "strike5", "strike6", "strike7", "strike8", "strike9"];
   // The land's music is not in the page: keep-music-data.js names each track's file and the Worker serves it from its
   // R2 bucket (worker/src/lecture-audio.js `handleKeepMusic`). A track that cannot be had (the page opened from disk,
   // a checkout without the files) is asked for again no sooner than TRACK_RETRY ms later, and the land is silent.
@@ -31,18 +35,17 @@
   const MASTER = 0.5, TONES = 14, NOISES = 10, NOISE_SECONDS = 2, REF = 14;
   // Every placed cue at its own loudness out to `full` m, fading smoothly to nothing at `range` m.
   const HEAR = { full: 120, range: 250 };
-  // The wake's level at full speed and
-  // how much of each end of its loop is left out (an MP3's padding, so the loop never clicks).
-  const WAKE = 0.375, WAKE_TRIM = 0.05;
+  // The wake's level at full speed.
+  const WAKE = 0.3;
   // The sailing music's level, how long it takes to fade in and out, and its songs, played in a random order each
   // time a visitor sits down to row or takes a ship's helm, `row` first on their first crossing to the castle island.
-  const ROW = 0.55, ROW_FADE = 2.5, ROW_SONGS = ["row", "ivar", "armory"];
+  const ROW = 0.55, ROW_FADE = 2.5, ROW_SONGS = ["row", "armory"];
   // The places' music: each one's level, how long it takes to fade in and out, and how long a handoff waits for the
   // next scene before it gives up and fades out.
   const PLACE = { land: 0.375 }, PLACES = Object.keys(PLACE), PLACE_IN = 4, PLACE_OUT = 2.5, HANDOFF_S = 30;
   // A place with more than one song plays them in a random order, each to its end and then the next, shuffled again
   // after the last (the land's: every song but the sailing ones); any other place loops its one song.
-  const PLAYLIST = { land: ["yard", "northern", "daudir", "shipyard", "dark"] };
+  const PLAYLIST = { land: ["northern", "daudir", "shipyard", "dark", "gates", "pulse"] };
   // A list in a random order, never starting with `avoid` (the song just played) while it has another.
   const shuffle = (list, avoid) => {
     const a = list.slice();
@@ -85,7 +88,7 @@
       }
       wakeGain = ctx.createGain(); wakeGain.gain.value = 0; wakeGain.connect(master);
       rowGain = ctx.createGain(); rowGain.gain.value = 0; rowGain.connect(musicChannel.node(ctx));
-      for (const name of ["wake", "cannonShot", "cannonFire", "cannonHit", "questStart", "questItem", "sword1", "sword2", "sword3", "maulSwing", "slam", "skeletonDie", "wolfGrab", "wolfHowl", "ogreDie", "ogreFall", "spellHold", "spellCharge", "wandFire", "swordRaise", "swordBolt", "lightningHit", "runeCall", "pulseBoom", "wandRain", "wandStart"]) decode(name);
+      for (const name of ["cannonShot", "cannonFire", "cannonHit", ...STRIKES, "skeletonDie", "wolfGrab", "wolfHowl", "ogreFall", "spellCharge", "swordRaise", "lightningHit", "runeCall", "pulseBoom", "wandRain", "wandStart"]) decode(name);
     };
     const decode = (name, from = BL.keepAudioData) => {
       if (recorded.has(name) || !from || !from[name]) return;
@@ -144,20 +147,23 @@
       shape(v.gain.gain, t, peak, attack, hold, release);
     };
 
-    // A recording played the same wherever the visitor stands: a new quest taken on (its chime), or a quest's item
-    // taken (its sparkle).
-    const flat = (name, loud) => {
+    // Heard the same wherever the visitor stands: a new quest taken on, bells climbing an open chord and left to ring,
+    // and a quest's item taken, a quick high sparkle.
+    const quest = () => {
       if (!live()) return;
-      const buffer = recorded.get(name);
-      if (!buffer) return;
-      const src = ctx.createBufferSource(), g = ctx.createGain();
-      src.buffer = buffer;
-      g.gain.value = loud;
-      src.connect(g); g.connect(master);
-      src.start();
+      const t = ctx.currentTime;
+      [293.66, 440, 587.33, 659.25, 880].forEach((f, i) => {
+        ping(t + i * 0.13, "triangle", f, f, 0.34, 0.004, 0.12, 2.4 - i * 0.1);
+        ping(t + i * 0.13, "sine", f * 2.76, f * 2.76, 0.08, 0.002, 0.02, 0.7);
+      });
+      burst(t + 0.5, "bandpass", 5200, 7600, 3, 0.05, 0.3, 0.1, 0.9);
     };
-    const quest = () => flat("questStart", 0.7);
-    const item = () => flat("questItem", 0.75);
+    const item = () => {
+      if (!live()) return;
+      const t = ctx.currentTime;
+      [1174.66, 1760, 1567.98, 2349.32].forEach((f, i) => ping(t + i * 0.09, "sine", f, f, 0.34, 0.003, 0.05, 0.9));
+      burst(t + 0.05, "bandpass", 6200, 8400, 4, 0.12, 0.02, 0.05, 0.6);
+    };
     // A pull of the oars: the water pushed past, a slow swell of low noise and a softer hiss over it.
     const wash = (x, y, z) => {
       if (!live()) return;
@@ -246,8 +252,17 @@
     };
     // A skeleton falling apart: dry bones clattering down over half a second, hollow knocks at their own pitches and
     // ticks of grit, a heavier one for the skull, and a last few rolling still.
-    // The ogre brought down: its roar, then the thud of it hitting the ground. Recordings only.
-    const ogreDie = (x, y, z) => { if (live()) playAt("ogreDie", x, y, z, 1.6, 0.45); };
+    // The ogre brought down: its roar, two rough low voices beating against each other as they sink and the breath torn
+    // out with them; then the thud of it hitting the ground, a recording.
+    const ogreDie = (x, y, z) => {
+      if (!live()) return;
+      const t = ctx.currentTime, k = heard(0.45, x, y, z);
+      ping(t, "sawtooth", 118, 46, 0.42 * k, 0.09, 0.7, 1.7);
+      ping(t, "square", 127, 43, 0.2 * k, 0.12, 0.6, 1.6);
+      ping(t + 0.05, "sine", 64, 32, 0.6 * k, 0.1, 0.8, 1.5);
+      burst(t, "bandpass", 640, 230, 1.6, 1.1 * k, 0.1, 0.7, 1.6);
+      burst(t + 0.1, "bandpass", 1500, 620, 2.2, 0.4 * k, 0.15, 0.4, 1.1);
+    };
     const ogreFall = (x, y, z) => { if (live()) playAt("ogreFall", x, y, z, 1.8, 0.45); };
     // A skeleton destroyed: its recording, the synthesized clatter until it is decoded.
     const bones = (x, y, z) => {
@@ -299,22 +314,41 @@
       src.start(after > 0 ? ctx.currentTime + after : 0);
       return true;
     };
-    // The visitor's sword swung: the three recorded swings in turn, a strike apiece.
+    // The visitor's sword swung: a rush of air climbing and falling away and a breath of steel, three swings in turn.
     let swordNext = 0;
     const sword = (x, y, z) => {
       if (!live()) return;
-      playAt(SWORDS[swordNext], x, y, z, 0.8, 0.5);
+      const t = ctx.currentTime, k = heard(0.5, x, y, z), [f0, f1, release] = SWORDS[swordNext];
+      burst(t, "bandpass", f0, f1, 1.3, 1.9 * k, 0.07, 0.05, release * 2);
+      burst(t + 0.03, "highpass", 3600, 5600, 0.8, 0.14 * k, 0.05, 0.02, release * 2);
+      ping(t + 0.05, "sine", f1 * 1.4, f1 * 1.3, 0.05 * k, 0.02, 0.03, 0.3);
       swordNext = (swordNext + 1) % SWORDS.length;
     };
-    // The maul swung: its hammer's whoosh at every strike, the sword's swings until it is decoded.
-    const maul = (x, y, z) => {
-      if (!live() || playAt("maulSwing", x, y, z, 0.8, 0.5)) return;
-      sword(x, y, z);
+    // A blow landing on the visitor or on any enemy but a skeleton or an ogre (scene-keep.js `foeHit`, `foeHurt`): one of
+    // the nine recorded strikes at random, never the one just heard; the synthesized `cut` until they are decoded.
+    let strikeLast = -1;
+    const struck = (x, y, z) => {
+      if (!live()) return;
+      let n = Math.floor(Math.random() * (STRIKES.length - 1));
+      if (n >= strikeLast) n++;
+      strikeLast = n;
+      if (!playAt(STRIKES[n], x, y, z, 1, 0.5)) cut(x, y, z);
     };
-    // The sword slammed into the ground: its recording, the ogre's smash until it is decoded.
+    // The maul swung: a heavier, slower rush of air than the sword's.
+    const maul = (x, y, z) => {
+      if (!live()) return;
+      const t = ctx.currentTime, k = heard(0.5, x, y, z);
+      burst(t, "bandpass", 190, 880, 1.1, 3.2 * k, 0.1, 0.05, 0.42);
+      burst(t + 0.02, "lowpass", 260, 120, 0.8, 1.3 * k, 0.1, 0.03, 0.34);
+    };
+    // The sword slammed into the ground: the steel's ring over a lighter thud and crunch than the ogre's.
     const slam = (x, y, z) => {
-      if (!live() || playAt("slam", x, y, z, 1.2, 0.35)) return;
-      smash(x, y, z);
+      if (!live()) return;
+      const t = ctx.currentTime, k = heard(0.35, x, y, z);
+      ping(t, "triangle", 1240, 1190, 0.1 * k, 0.001, 0.03, 0.6);
+      ping(t, "sine", 105, 36, 0.42 * k, 0.003, 0.06, 0.6);
+      burst(t, "lowpass", 620, 110, 0.8, 0.6 * k, 0.003, 0.05, 0.5);
+      burst(t + 0.06, "bandpass", 1400, 700, 2.2, 0.2 * k, 0.03, 0.08, 0.5);
     };
     const cannon = (x, y, z) => {
       if (!live()) return;
@@ -396,9 +430,9 @@
       burst(t, "bandpass", 700, 260, 1.4, 0.9 * k, 0.002, 0.05, 0.35);
       for (let i = 0; i < 4; i++) { const at = t + 0.06 + i * 0.07 + Math.random() * 0.04; burst(at, "bandpass", 1600 + Math.random() * 1400, 900, 4, 0.2 * k, 0.001, 0.01, 0.06); }
     };
-    // The wand's fireball: `fireCast`, a breathy whoosh of flame rising off the wand over a soft thump; `fireHit`, a
+    // The wand's fireball: `fireball`, a breathy whoosh of flame rising off the wand over a soft thump; `fireHit`, a
     // small burst where it meets something, a crack, a puff and a crackle falling away.
-    const fireCast = (x, y, z, loud = 1) => {
+    const fireball = (x, y, z, loud = 1) => {
       if (!live()) return;
       const t = ctx.currentTime, k = loud * heard(0.35, x, y, z);
       burst(t, "bandpass", 420, 1900, 2.2, 0.38 * k, 0.05, 0.08, 0.32);
@@ -413,31 +447,35 @@
       ping(t, "sine", 120, 45, 0.4 * k, 0.002, 0.05, 0.35);
       burst(t + 0.12, "bandpass", 1800, 1100, 2, 0.12 * k, 0.04, 0.15, 0.4);
     };
-    // The wand's fireball let go: its torch whoosh (`wandFire`) at `loud`, the synthesized one until it is decoded.
-    const fireball = (x, y, z, loud = 1) => {
-      if (!live() || playAt("wandFire", x, y, z, loud, 0.45 * loud)) return;
-      fireCast(x, y, z, loud);
-    };
-    // The cast held drawn up: its recording from the start, one at a time, faded out quickly as it is let go.
-    let holdSrc = null, holdGain = null;
+    // The cast held drawn up: a hum climbing over HOLD_S with the air drawn in round it, one at a time, faded out
+    // quickly as it is let go.
+    const HOLD_S = 3;
+    let holdSrc = null, holdAir = null, holdGain = null;
     const spellHoldStop = () => {
       if (!holdSrc) return;
       const t = ctx.currentTime;
       holdGain.gain.cancelScheduledValues(t);
       holdGain.gain.setValueAtTime(holdGain.gain.value, t);
       holdGain.gain.linearRampToValueAtTime(0, t + 0.08);
-      holdSrc.stop(t + 0.1);
-      holdSrc = holdGain = null;
+      holdSrc.stop(t + 0.1); holdAir.stop(t + 0.1);
+      holdSrc = holdAir = holdGain = null;
     };
     const spellHold = (x, y, z, least = 0.5) => {
       if (!live()) return;
-      const buffer = recorded.get("spellHold");
-      if (!buffer) return;
       spellHoldStop();
-      holdSrc = ctx.createBufferSource(); holdGain = ctx.createGain();
-      holdSrc.buffer = buffer; holdGain.gain.value = 0.7 * heard(least, x, y, z);
-      holdSrc.connect(holdGain); holdGain.connect(master);
-      holdSrc.start();
+      const t = ctx.currentTime, k = 0.7 * heard(least, x, y, z), low = ctx.createBiquadFilter(), band = ctx.createBiquadFilter();
+      holdSrc = ctx.createOscillator(); holdAir = ctx.createBufferSource(); holdGain = ctx.createGain();
+      holdSrc.type = "sawtooth";
+      holdSrc.frequency.setValueAtTime(92, t); holdSrc.frequency.exponentialRampToValueAtTime(276, t + HOLD_S);
+      low.type = "lowpass"; low.Q.value = 5;
+      low.frequency.setValueAtTime(240, t); low.frequency.exponentialRampToValueAtTime(1500, t + HOLD_S);
+      holdAir.buffer = noise; holdAir.loop = true;
+      band.type = "bandpass"; band.Q.value = 4;
+      band.frequency.setValueAtTime(480, t); band.frequency.exponentialRampToValueAtTime(2600, t + HOLD_S);
+      holdGain.gain.setValueAtTime(0, t); holdGain.gain.linearRampToValueAtTime(0.5 * k, t + 0.5);
+      holdGain.gain.setValueAtTime(0.5 * k, t + HOLD_S - 0.5); holdGain.gain.linearRampToValueAtTime(0, t + HOLD_S);
+      holdSrc.connect(low); low.connect(holdGain); holdAir.connect(band); band.connect(holdGain); holdGain.connect(master);
+      holdSrc.start(t); holdAir.start(t); holdSrc.stop(t + HOLD_S); holdAir.stop(t + HOLD_S);
     };
     // The wand's held cast raining fire from the sky: its recording from the start, faded out quickly if the rain
     // stops before it ends.
@@ -466,7 +504,16 @@
     const spellCharge = (x, y, z) => { if (live()) playAt("spellCharge", x, y, z, 0.9, 0.5); };
     // The frost blade raised to the sky for its fourth step.
     // With it, the crackle of the bolt that stands on the blade.
-    const swordRaise = (x, y, z) => { if (live()) { playAt("swordRaise", x, y, z, 1, 0.6); playAt("swordBolt", x, y, z, 0.9, 0.5); } };
+    const swordRaise = (x, y, z) => {
+      if (!live()) return;
+      playAt("swordRaise", x, y, z, 1, 0.6);
+      const t = ctx.currentTime, k = heard(0.5, x, y, z);
+      for (let i = 0; i < 16; i++) {
+        const at = t + i * 0.16 + Math.random() * 0.08, loud = (1 - i / 22) * k;
+        burst(at, "bandpass", 3000 + Math.random() * 3600, 1500, 1.8, 0.4 * loud, 0.001, 0.008 + Math.random() * 0.03, 0.05);
+        if (i % 4 === 0) ping(at, "sawtooth", 118, 104, 0.1 * loud, 0.004, 0.12, 0.1);
+      }
+    };
     // The maul's slam's pulse bursting out.
     const pulseBoom = (x, y, z, after = 0) => { if (live()) playAt("pulseBoom", x, y, z, 1, 0.65, after); };
     // The level 3 wand's fourth step, raised to the sky and its rune laid on the ground, heard whole.
@@ -483,16 +530,16 @@
       burst(t, "bandpass", 1700 + Math.random() * 2600, 1200, 3, 0.2 * k * (0.4 + Math.random()), 0.002, 0.004, 0.03 + Math.random() * 0.05);
       if (Math.random() < 0.3) burst(t, "lowpass", 600, 280, 0.7, 0.09 * k, 0.03, 0.06, 0.25);
     };
-    // The recorded water along the hull, looping from the first moment the boat moves, eased toward `level` (0 to 1)
+    // The water along the hull, the pooled noise through a low band, looping from the first moment the boat moves, eased toward `level` (0 to 1)
     // so it swells and fades with the boat's speed, a little quicker and brighter the faster it goes.
     const wake = (level, x, y, z) => {
       if (!ctx) { if (level > 0.01) init(); if (!ctx) return; }
-      const buffer = recorded.get("wake");
-      if (!buffer) return;
       if (!wakeSrc && level > 0.01) {
+        const band = ctx.createBiquadFilter();
+        band.type = "bandpass"; band.frequency.value = 620; band.Q.value = 0.5;
         wakeSrc = ctx.createBufferSource();
-        wakeSrc.buffer = buffer; wakeSrc.loop = true; wakeSrc.loopStart = WAKE_TRIM; wakeSrc.loopEnd = buffer.duration - WAKE_TRIM;
-        wakeSrc.connect(wakeGain); wakeSrc.start(0, WAKE_TRIM);
+        wakeSrc.buffer = noise; wakeSrc.loop = true;
+        wakeSrc.connect(band); band.connect(wakeGain); wakeSrc.start();
       }
       if (!wakeSrc) return;
       const k = Math.min(1, level), want = muted || document.hidden ? 0 : k * WAKE * near(x, y, z);
@@ -555,14 +602,14 @@
       ctx.close();
       if (wakeSrc) wakeSrc.stop();
       if (rowSrc) { const r = rowSrc; rowSrc = null; r.stop(); }
-      holdSrc = holdGain = null;
+      holdSrc = holdAir = holdGain = null;
       recorded.clear();
       ctx = master = noise = wakeGain = wakeSrc = rowGain = rowSrc = null;
       rowOn = false;
       wakeLevel = 0;
       tones.length = noises.length = 0;
     };
-    return { maul, wandRain, wandRainStop, pulseBoom, runeCall, swordRaise, lightningHit, crash, ram, quest, item, wash, wake, rowing, loose, flight, strike, swish, cut, growl, yelp, howl, smash, bones, pling, click, sword, slam, ogreDie, ogreFall, cannon, plunge, blast, rumble, erupt, hull, hammer, fireCast, fireball, spellHold, spellHoldStop, spellCharge, fireHit, burn, listen, setMuted, dispose, get open() { return !!ctx; }, get song() { return rowSrc ? rowOrder[rowTurn] : null; } };
+    return { maul, wandRain, wandRainStop, pulseBoom, runeCall, swordRaise, lightningHit, crash, ram, quest, item, wash, wake, rowing, loose, flight, strike, swish, cut, struck, growl, yelp, howl, smash, bones, pling, click, sword, slam, ogreDie, ogreFall, cannon, plunge, blast, rumble, erupt, hull, hammer, fireball, spellHold, spellHoldStop, spellCharge, fireHit, burn, listen, setMuted, dispose, get open() { return !!ctx; }, get song() { return rowSrc ? rowOrder[rowTurn] : null; } };
   };
 
   // ---------- the places' music ----------

@@ -190,7 +190,7 @@
         for (let i = 0; i < columns.length; i++) {
           const column = columns[i];
           const range = info.ranges[column];
-          if (!range || y < (((info.cavities[column] >> 4) & 63) - info.offset) * unit) continue;
+          if (!range || y < origin.y + (info.cavities[column] & 255) * unit) continue;
           for (let n = 0; n < (range & 3); n++) {
             const face = faces[source.rampFaceOffset + (range >>> 2) + n]; let count = 0;
             for (let edge = 0; edge < 3; edge++) {
@@ -244,12 +244,55 @@
     };
     return { node, update, dispose, stats };
   };
+  // Long edges of merged hall tiles can meet several shorter edges. The GPU
+  // rounds their projected endpoints independently, leaving pinholes. Split
+  // only the affected triangles at existing voxel corners in the render copy.
+  const joinHallTiles = (geometry, source, levels) => {
+    const { verts, faces } = geometry, { unit, origin } = source;
+    const row = source.sx + 1, plane = row * (source.sz + 1);
+    const key = i => (verts[i * 3] - origin.x + (verts[i * 3 + 2] - origin.z) * row + (verts[i * 3 + 1] - origin.y) * plane) / unit;
+    const corners = new Map();
+    // Include corners on neighbouring cutaway partitions and vertical walls.
+    for (let i = 0; i < verts.length; i += 3) {
+      if (levels.has(verts[i + 1]) && Number.isInteger((verts[i] - origin.x) / unit) && Number.isInteger((verts[i + 2] - origin.z) / unit))
+        corners.set(key(i / 3), i / 3);
+    }
+    // Each half of a quad has two outer edges. Fan the first towards the
+    // opposite vertex, then the second towards the last split on the first.
+    const edge = (a, b, c, face) => {
+      const start = key(a), end = key(b), stride = Math.sign(end - start) * (verts[a * 3] === verts[b * 3] ? row : 1);
+      for (let k = start + stride; stride > 0 ? k < end : k > end; k += stride) {
+        const mid = corners.get(k);
+        if (mid === undefined) continue;
+        faces.push({ ...face, i: [a, mid, c] });
+        a = mid;
+      }
+      return a;
+    };
+    for (let i = 0, count = faces.length; i < count; i++) {
+      const face = faces[i], ids = face.i;
+      if (ids.length !== 4 || !levels.has(verts[ids[0] * 3 + 1])) continue;
+      const a = ids[0], b = ids[1], c = ids[2], d = ids[3], y = verts[a * 3 + 1];
+      if (verts[b * 3 + 1] !== y || verts[c * 3 + 1] !== y || verts[d * 3 + 1] !== y) continue;
+      const dx = (verts[c * 3] - verts[a * 3]) / unit, dz = (verts[c * 3 + 2] - verts[a * 3 + 2]) / unit;
+      if (Math.abs(dx) <= 1 && Math.abs(dz) <= 1) continue;
+      // Exclude the slanted and clipped faces of ramps and window reveals.
+      if (!Number.isInteger(dx) || !Number.isInteger(dz) || !dx || !dz) continue;
+      if (verts[a * 3] !== verts[b * 3] && verts[a * 3 + 2] !== verts[b * 3 + 2]) continue;
+      const before = faces.length;
+      const ab = edge(a, b, c, face), bc = edge(b, c, ab, face);
+      const cd = edge(c, d, a, face), da = edge(d, a, cd, face);
+      if (faces.length === before) continue;
+      faces[i] = { ...face, i: [ab, bc, c] };
+      faces.push({ ...face, i: [cd, da, a] });
+    }
+  };
   // Split the authored ramp-ceiling columns out of the island render mesh and
   // gate the lower ramp's smooth render floor behind its real cover. Collision,
   // sight queries and every caller that owns the canonical geometry continue
   // to see the original arrays unchanged; ordinary faces below a tunnel ceiling
   // remain in the stable base mesh.
-  const createRampRoof = (source, canonicalGeometry, releaseGeometry = () => {}) => {
+  const createRampRoof = (source, canonicalGeometry, releaseGeometry = () => {}, halls = []) => {
     const paths = source?.cutawayPaths;
     const birdseyeWindows = source?.birdseyeWindows;
     const makeGeometry = (template = canonicalGeometry) => ({ ...template, verts: template.verts, faces: [], lines: [] });
@@ -323,6 +366,9 @@
       if (part) removable.push({ face, channel: part >>> 8, station: part & 255 });
       else baseGeometry.faces.push(face);
     }
+    const levels = new Set();
+    for (const h of halls) { levels.add(h.ceiling); levels.add(h.floor); levels.add(h.balconyFloor); }
+    joinHallTiles(baseGeometry, source, levels);
     // Lines are not path-tagged. They remain on the stable base mesh exactly
     // once, while split face meshes share the immutable canonical vertices.
     baseGeometry.lines = canonicalGeometry.lines || [];

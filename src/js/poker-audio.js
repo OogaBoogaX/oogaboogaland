@@ -116,8 +116,48 @@
   // The jazz program's level against the synth under the one bus.
   const TRACK_LEVEL = 1.85;
 
+  // The first AudioContext can synchronously wait on a cold browser audio
+  // service. Let the media loader start it during entry. Two silent 8-bit
+  // PCM samples, entirely local. No play(), context or output before a gesture.
+  const primeAudio = () => {
+    if (typeof Audio !== "function" || typeof AudioContext !== "function" || !window.URL?.createObjectURL) return null;
+    let url, media;
+    const release = () => {
+      if (!url) return;
+      media.onloadeddata = media.onerror = null;
+      URL.revokeObjectURL(url);
+      url = null;
+      media.removeAttribute("src");
+      media.load();
+      media = null;
+    };
+    try {
+      media = new Audio();
+      const wave = new Uint8Array([
+        82,73,70,70,38,0,0,0,87,65,86,69,102,109,116,32,16,0,0,0,1,0,1,0,
+        64,31,0,0,64,31,0,0,1,0,8,0,100,97,116,97,2,0,0,0,128,128
+      ]);
+      url = URL.createObjectURL(new Blob([wave], { type: "audio/wav" }));
+      media.onloadeddata = media.onerror = release;
+      media.preload = "auto";
+      media.src = url;
+      return release;
+    } catch {
+      release();
+      return null;
+    }
+  };
+
+  const fillNoise = (data, start) => {
+    for (let i = start; i < data.length; i++) data[i] = Math.random() * 2 - 1;
+  };
   const create = () => {
     let ctx = null, buffer = null, music = null, synth = null, fade = null, room = null, ocean = null, submerged = false, ready = false, muted = BL.sound.muted, disposed = false;
+    const unprime = !muted && !navigator.userActivation?.hasBeenActive ? primeAudio() : null;
+    // Prepare the noise samples without opening a context. The device
+    // still chooses its native rate, including rates above 48 kHz.
+    let samples = unprime ? new Float32Array(48000 * NOISE_SECONDS) : null;
+    if (samples) fillNoise(samples, 0);
     const playlist = { playing: null, fallback: true };
     let doorGain, doorFilter, doorPan, lastDistance = -1, lastPan = -2, bellPass = 1;
     const musicChannel = BL.sound.channel("music"), roomChannel = BL.sound.channel("room");
@@ -418,6 +458,7 @@
     };
 
     const init = () => {
+      unprime?.();
       ctx = new AudioContext();
       stats.contexts++;
       doorPan = panner(musicChannel.node(ctx));
@@ -437,7 +478,10 @@
       ocean = gain(muted || !submerged ? 0 : ROOM, roomChannel.node(ctx));
       buffer = ctx.createBuffer(1, ctx.sampleRate * NOISE_SECONDS, ctx.sampleRate);
       const data = buffer.getChannelData(0);
-      for (let i = 0; i < data.length; i++) data[i] = Math.random() * 2 - 1;
+      const filled = samples ? Math.min(data.length, samples.length) : 0;
+      if (filled) data.set(samples.subarray(0, filled));
+      samples = null;
+      fillNoise(data, filled);
       for (let i = 0; i < TONES; i++) {
         const pan = panner(synth), g = gain(0, pan), f = filter("lowpass", 4000, 0.7, g), bass = i < BASS_TONES;
         (bass ? triangles : sines).push({ osc: osc(bass ? "triangle" : "sine", 220, f), filter: f, gain: g, pan, until: 0 });
@@ -1020,6 +1064,7 @@
     };
     const setMuted = (value) => {
       muted = !!value;
+      if (muted) unprime?.();
       if (ready) {
         duck(0.15);
         mixRooms(.05);
@@ -1029,6 +1074,8 @@
     const offSound = BL.sound.subscribe(setMuted);
 
     const dispose = () => {
+      unprime?.();
+      samples = null;
       offSound(); musicChannel.release(); roomChannel.release();
       disposed = true;
       window.removeEventListener("pointerdown", activate, true);

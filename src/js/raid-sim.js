@@ -111,11 +111,16 @@
 // may not steer until it has fallen LOCK_FALL (see `stepPlayer`). Off a ledge walked off a jump still goes for COYOTE
 // seconds, and a jump pressed in the air fires on landing within JUMP_BUFFER seconds; neither shows.
 //
-// Weapons. A FIRE press fires once (the auto rifle fires again every TUNE.AUTO_GAP while held, AUTO_BREAK after every
-// AUTO_RUN in a row) from the pose's muzzle point for the aim (TUNE.MUZZLE), along the aim. A shot that would take the owner's live bullets past RULES.CAPS[weapon], or find too few free
+// Weapons. A FIRE press fires once. The auto rifle repeats, with the same AUTO_GAP between taps as between held
+// shots and AUTO_BREAK after every AUTO_RUN. Shots leave the pose's muzzle point (TUNE.MUZZLE) along the aim.
+// With Rapid, holding a manual weapon repeats more slowly than the auto rifle. Taps still fire immediately.
+// Manual weapons get TAP_BURST volleys and recover one per TAP_REFILL steps, with a partial refund for a lone rifle hit.
+// Keep one tap during the last TAP_BUFFER steps of recovery. Shots in flight have the usual cap.
+// A shot that would take the owner's live bullets past RULES.CAPS[weapon], or find too few free
 // slots (BULLETS holds every player's widest cap at once, so each always finds its own), is not fired at all: the fan's five and the beam's three segments go together or not. The fan spreads across
 // TUNE.FAN_ARC about the aim; the corkscrew circles its line of flight; the beam is three segments in a line, `bKind`
-// BEAM, which a kill does not stop. Rapid fire flies every shot at RAPID_V instead of SHOT_V, but never the beam. A
+// BEAM, which a kill does not stop. Rapid fire never speeds the beam. Shots aimed into a room fly ROOM_SHOT_SCALE
+// times as fast along the same line, keeping their bearings and the times of shots along the front line. A
 // bullet's line point (`blx, bly`) is what flies and what dies leaving the screen or entering a SOLID cell; `bx, by`
 // is where it is drawn and hits, the same point but for the corkscrew's circle.
 //
@@ -184,7 +189,7 @@
   const { KIND, ENEMY, ITEM, CELL, SCREEN_W, SCREEN_H, ROOM_W, ROOM_FRONT, ROOM_REACH, STAGES, cellAt } = BL.raidStages;
   // FLAG: SHUT cannot be hurt; MACHINE ignores barrier and clear-screen; CORE holds a room's barrier shut; GHOST is only
   // drawn: strike, contacts, the clear-screen and the autopilot all pass it by.
-  const { FLAG, TYPES, close, bossBreak } = BL.raidEnemies;
+  const { FLAG, TYPES, close, bossBreak, TELL_FOR } = BL.raidEnemies;
   const { TUNE: TERRAIN, GUST, CRUMBLE, TIDE, TIDE_PERIOD, gustPhase, gustDir, liftTop, tidePhase, tideLevel, bind: bindTerrain } = BL.raidTerrain;
 
   const FIXED = 1 / 120, MAX_SUBSTEPS = 6;
@@ -212,6 +217,15 @@
     if (ud < 0 && pose === POSE.JUMP) return lr === 0 ? 6 : right ? 7 : 5;
     if (ud < 0 && lr !== 0 && pose === POSE.STAND) return right ? 7 : 5;
     return right ? 0 : 4;
+  };
+
+  // A tap can outlast the pose that aimed it. Only keep a direction the
+  // firing pose can take, even if no new direction was pressed on landing.
+  const canAim = (pose, aim) => {
+    if (pose === POSE.JUMP) return true;
+    if (pose === POSE.STAND) return aim !== 6;
+    if (pose === POSE.WATER) return aim <= 4;
+    return aim === 0 || aim === 4;
   };
 
   // Hit boxes, read from the reference's collision tables (bank7's collision_box_codes, tables 00 to 04) at 16 px to a
@@ -261,12 +275,12 @@
   // What the spike settles. RUN is the reference's one pixel a frame. The jump (wave 8, the maintainer's 1.5x) keeps
   // JUMP_V and falls at GRAVITY 14.22: it peaks at 2.25 m and carries a running jump 2.11 m, 1.5 times the 1.41 m of the
   // 21.33 before it (the reference's own is 1.84 m). LOCK_FALL is how far an Ooga falls, off a ledge it walked off or
-  // through one it dropped through, before it may steer (the reference's 20 px). Two forgivenesses the reference lacks,
+  // through one it dropped through, before it may steer again. Two forgivenesses the reference lacks,
   // both unseen (`stepPlayer`): COYOTE, how long after walking off a ledge a jump still leaves as from the ground (the
   // LOCK_FALL lock then counts from where that ends), and JUMP_BUFFER, how long before landing a jump pressed in the air
   // still fires as it lands.
   // DEAD is how long a death holds the Ooga before it drops back in or the run is over.
-  // The shots: the auto rifle's gap between held shots, and after AUTO_RUN of them in a row the longer AUTO_BREAK before
+  // The shots: the auto rifle's gap between shots, and after AUTO_RUN of them in a row the longer AUTO_BREAK before
   // the next (the reference's 8 frames, and 15 after every sixth); the corkscrew's own speeds (the reference's fire gun,
   // 1.5 and 2 pixels a frame), the beam's own speed (five pixels a frame) and its segments' spacing, the fan's arc, the
   // corkscrew's circle (radius in metres, turn in radians a second).
@@ -288,15 +302,17 @@
     Object.freeze(MUZZLE_STAND.map((m) => Object.freeze(m.slice())))
   ]);
   const TUNE = {
-    RUN: 1.875, JUMP_V: 8, GRAVITY: 14.22, LOCK_FALL: 0.625, COYOTE: 0.1, JUMP_BUFFER: 0.1, SHOT_V: 5.6, RAPID_V: 7.5, AUTO_GAP: 8 / 60, AUTO_RUN: 6, AUTO_BREAK: 0.25,
+    RUN: 1.875, JUMP_V: 8, GRAVITY: 14.22, ROOM_FALL: 1.6, CORRIDOR_FALL: 2.65, FAST_FALL: 3.75, DIVE_V: 3, COVER_STEPS: 12, LOCK_FALL: 0.375, COYOTE: 0.1, JUMP_BUFFER: 0.1, SHOT_V: 5.6, RAPID_V: 8.5, AUTO_GAP: 8 / 60, AUTO_RUN: 6, AUTO_BREAK: 0.25, AUTO_BUFFER: 6,
+    RAPID_REPEAT: 0.225,   // held trigger with the Rapid pickup on a manual weapon
+    TAP_BURST: 5, TAP_REFILL: 12, TAP_BUFFER: 3,   // manual burst, recovery and late press window in steps
     DROP_X: 1.5, DEAD: 1, CORK_V: 2.81, CORK_RAPID_V: 3.75,
-    BEAM_V: 9.375, BEAM_GAP: 0.3, FAN_ARC: Math.PI / 3, CORK_R: 0.2, CORK_SPIN: 6 * Math.PI,
+    BEAM_V: 9.375, BEAM_GAP: 0.3, FAN_ARC: Math.PI / 3, FAN_ARMOR: 0.075, CORK_R: 0.2, CORK_SPIN: 6 * Math.PI,
     MUZZLE,
     // The enemies: an enemy shot's speed, a runner's running left and running right (the reference's 1 and 1.25 pixels a
     // frame), a clerk's first shot and its gap between shots (dealt from the dice between three quarters and five quarters
     // of it), how long a destroyed enemy lies before its slot frees, and how far off the screen an enemy may stand before its
     // slot frees.
-    ENEMY_SHOT_V: 3, RUNNER_V: 1.875, RUNNER_RIGHT_V: 2.34, CLERK_FIRST: 1, CLERK_GAP: 1.5, DYING: 0.5, ENEMY_MARGIN: 1,
+    ENEMY_SHOT_V: 3, RUNNER_V: 1.875, RUNNER_RIGHT_V: 2.34, CLERK_FIRST: 0.8, CLERK_GAP: 1.3, DYING: 0.5, ENEMY_MARGIN: 1,
     // The printer, the reference's rotating gun: its first look PRINTER_FIRST[k] after it opens, k the strongest weapon the
     // joined players hold (RULES.STRENGTH: 60, 50, 40 and 30 frames, the turn's own steps a quarter longer, so an Ooga
     // standing 3 m off and tapping fire four times a second wins the duel at the rifle), then one aim step each
@@ -334,7 +350,7 @@
     // shots, which nothing with hit points takes (a boss's largest volley, three shots); and the most enemies with hit points
     // off the back wall a room's waves keep alive, the next wave waiting while it is reached: two, so that even with nothing
     // spent on an Ooga (a barrier) their shots in flight leave a boss room's volleys every slot they ask for.
-    ROOM_DEPTH: 5, ROOM_STEP_IN: 0.25, ROOM_ADVANCE: 1, TELLER_SHUT: 2, TELLER_OPEN: 1.2, ROOM_RESERVE: 3, ROOM_WAVE_MAX: 2,
+    ROOM_DEPTH: 5, ROOM_SHOT_SCALE: 1.25, ROOM_STEP_IN: 0.15, ROOM_ADVANCE: 1, TELLER_SHUT: 2, TELLER_OPEN: 1.2, TELLER_AIM: 0.88, ROOM_RESERVE: 3, ROOM_WAVE_MAX: 2,
     BARREL_V: 1.5, GUARD_V: 1.875, GUARD_FIRST: 0.6, GUARD_GAP: 1.5,
     // Two players: the least the screen leaves between the trailing Ooga and the edge it trails by (left on a side stage,
     // the bottom on a climb) as it scrolls; how fast a climb's screen goes on up to its lock once its boss is in play; the
@@ -357,6 +373,8 @@
   // in the target's box projected (shrunk as its depth shrinks it). The Oogas walk the front line from FRONT_L to FRONT_R.
   const ROOM = Object.freeze({ MID: ROOM_W / 2, SHRINK: 0.35, RISE: 2.2, HIT_DEPTH: 0.08, FRONT_L: ROOM_FRONT, FRONT_R: ROOM_W - ROOM_FRONT });
   const ROOM_PHASE = Object.freeze({ FIGHT: 0, OPEN: 1, ADVANCE: 2 });
+  const shotSpeed = (w, rapid) => w === WEAPON.BEAM ? TUNE.BEAM_V :
+    w === WEAPON.CORK ? (rapid ? TUNE.CORK_RAPID_V : TUNE.CORK_V) : rapid ? TUNE.RAPID_V : TUNE.SHOT_V;
   const projectX = (x, z) => ROOM.MID + (x - ROOM.MID) * (1 - ROOM.SHRINK * z);
   const projectY = (y, z) => y * (1 - ROOM.SHRINK * z) + ROOM.RISE * z;
   // Wire k of a parsed room at `time` on the room's clock: live, warning (the last WIRE_WARN of its dark time) or dark; in
@@ -373,6 +391,7 @@
 
   // The twelve directions an enemy aims along, exact on the axes (`aimAt` picks the nearest of them to an offset).
   const AIMS = RULES.AIM_STEPS, AIM_ARC = 2 * Math.PI / AIMS;
+  const AIM_SLOPE = Math.tan(AIM_ARC / 2);
   const SHOT_X = Object.freeze(Array.from({ length: AIMS }, (_, k) => k % (AIMS / 4) === 0 ? [1, 0, -1, 0][k / (AIMS / 4)] : Math.cos(k * AIM_ARC)));
   const SHOT_Y = Object.freeze(Array.from({ length: AIMS }, (_, k) => k % (AIMS / 4) === 0 ? [0, 1, 0, -1][k / (AIMS / 4)] : Math.sin(k * AIM_ARC)));
   // RULES' tables by type name as arrays by ENEMY value, where a type registered in raid-enemies.js with its own `field`
@@ -477,6 +496,11 @@
   // The slowed step worked out once, so a slowed slot's step is a number already made (one worked out each call would be
   // a new heap number every slot, every step).
   const SLOW_FIXED = FIXED * CHEAT_TUNE.SHOT_SLOW;
+  // The timer runs on every active step, even for long stretches with no new enemy.
+  const spawnDue = (s, dt, scrolled) => {
+    s.spawnTimer -= (scrolled ? RULES.SPAWN_DRAIN_SCROLLING : RULES.SPAWN_DRAIN) * dt;
+    return s.spawnTimer <= 0;
+  };
   // The state's scalars that hold fractions or large integers (see `create`).
   const FRACTIONAL = Object.freeze(["time", "acc", "camX", "camY", "spawnTimer", "roomTime", "roomTimer", "randState"]);
   const create = ({ seed = 1, stage = 0, loops = 0, players = 1, carry = null, cheats = 0 } = {}) => {
@@ -512,19 +536,24 @@
       bLive: new Uint8Array(BULLETS), bOwner: new Uint8Array(BULLETS), bKind: new Uint8Array(BULLETS),
       bx: new Float32Array(BULLETS), by: new Float32Array(BULLETS), bvx: new Float32Array(BULLETS), bvy: new Float32Array(BULLETS),
       blx: new Float32Array(BULLETS), bly: new Float32Array(BULLETS), bAge: new Float32Array(BULLETS),   // line point, seconds flown
-      pFireGap: new Float32Array(PLAYERS),   // seconds until a held auto rifle fires again
+      pFireGap: new Float32Array(PLAYERS),   // recovery until the next automatic or Rapid repeat
+      pAutoBuffer: new Uint8Array(PLAYERS),   // one early tap: 4 bits of recovery, 3 of aim and the facing bit
+      pTapDebt: new Uint8Array(PLAYERS),   // steps to recover the full manual burst
+      eFanReady: new Float64Array(ENEMY_SLOTS * PLAYERS),   // next fan hit, per boss part and shooter
       eType: new Uint8Array(ENEMY_SLOTS), eRoutine: new Uint8Array(ENEMY_SLOTS), eHp: new Uint8Array(ENEMY_SLOTS),
       eFlags: new Uint8Array(ENEMY_SLOTS), eAttr: new Uint8Array(ENEMY_SLOTS),
       ex: new Float32Array(ENEMY_SLOTS), ey: new Float32Array(ENEMY_SLOTS), evx: new Float32Array(ENEMY_SLOTS), evy: new Float32Array(ENEMY_SLOTS),
       eTimer: new Float32Array(ENEMY_SLOTS), eLink: new Int8Array(ENEMY_SLOTS),
       eAim: new Uint8Array(ENEMY_SLOTS), eBurst: new Uint8Array(ENEMY_SLOTS),   // a shooter's aim step (0 to AIM_STEPS - 1), a burst's shots left
+      pCover: new Uint8Array(PLAYERS),   // grace for a down tap just before touching ground
       pDuck: new Uint8Array(PLAYERS),   // ducked under water, where nothing hits
       // The air: the drift latched along x (-1, 0 or 1, times RUN), 1 while a walk off a ledge or a drop through one may not
-      // steer, and the height that lock ends at; and the auto rifle's held shots in a row (see AUTO_RUN).
+      // steer, and the height that lock ends at; and the auto rifle's shots in a row (see AUTO_RUN).
       pDrift: new Int8Array(PLAYERS), pLock: new Uint8Array(PLAYERS), pLockY: new Float32Array(PLAYERS), pAutoRun: new Uint8Array(PLAYERS),
       // The forgivenesses: seconds left in which a walk off a ledge may still jump (COYOTE), and in which a jump pressed in
       // the air fires on landing (JUMP_BUFFER); 0 for none. Hashed only while either is not 0 (see `hash`).
       pCoyote: new Float32Array(PLAYERS), pBuffer: new Float32Array(PLAYERS),
+      pBufferDir: new Int8Array(PLAYERS),   // the way held when the jump was queued
       // Two players: the seconds since each last held any button, to TUNE.IDLE (see the header). Hashed only with two.
       pIdle: new Float32Array(PLAYERS),
       phase: PHASE.PLAY, continues: RULES.CONTINUES, loops, time: 0, acc: 0, camX: 0, lockX: climb || rooms ? 0 : st.lockScreen * SCREEN_X,
@@ -568,14 +597,16 @@
       if (NBASIN) placeTide();
       if (NLIFT) placeLifts(0);
       s.bLive.fill(0);
+      s.eFanReady.fill(0);
+      s.pCoyote.fill(0); s.pCover.fill(0); s.pBuffer.fill(0); s.pBufferDir.fill(0);
       s.eType.fill(ENEMY.FREE); s.eRoutine.fill(0); s.eHp.fill(0); s.eFlags.fill(0); s.eAttr.fill(0);
       s.ex.fill(0); s.ey.fill(0); s.evx.fill(0); s.evy.fill(0); s.eTimer.fill(0); s.eLink.fill(-1); s.eAim.fill(0); s.eBurst.fill(0);
       s.ez.fill(0); s.evz.fill(0);
       for (let p = 0; p < s.players; p++) {
         s.pHold[p] = 0;
         s.pState[p] = PSTATE.DROP; s.pPose[p] = POSE.JUMP; s.pFace[p] = 1; s.pAim[p] = 0;
-        s.pWeapon[p] = BASE_WEAPON; s.pRapid[p] = BASE_RAPID; s.pInvincible[p] = 0; s.pBarrier[p] = 0; s.pTimer[p] = 0; s.pFireGap[p] = 0; s.pDuck[p] = 0;
-        s.pDrift[p] = 0; s.pLock[p] = 0; s.pLockY[p] = 0; s.pAutoRun[p] = 0;
+        s.pWeapon[p] = BASE_WEAPON; s.pRapid[p] = BASE_RAPID; s.pInvincible[p] = 0; s.pBarrier[p] = 0; s.pTimer[p] = 0; s.pFireGap[p] = 0; s.pAutoBuffer[p] = 0; s.pDuck[p] = 0;
+        s.pDrift[p] = 0; s.pLock[p] = 0; s.pLockY[p] = 0; s.pAutoRun[p] = 0; s.pTapDebt[p] = 0;
         s.px[p] = rooms ? ROOM.MID : (st.start.col + 0.5) * CELL;
         s.py[p] = rooms ? SCREEN_Y : st.start.row * CELL;
         s.pvx[p] = 0; s.pvy[p] = 0;
@@ -597,11 +628,24 @@
     const screenLeft = () => s.camX, screenRight = () => s.camX + SCREEN_X, screenBottom = () => s.camY;
     const screenTop = climb || rooms ? () => s.camY + SCREEN_Y : () => st.rows * CELL;
     // The same four edges, [left, right, bottom, top], as numbers the step reads without a call: `bounds` writes them at
-    // the step's start and again once the camera has moved, and nothing else in the step moves it. The step's loops, and
+    // entry or a change of camera position, including a restored checkpoint. The step's loops, and
     // the routines through `ctx.bounds`, read these, because a number returned from (or passed to) a call the compiler leaves
     // out of line is boxed, an allocation each time.
-    const BOUNDS = new Float64Array(4);
-    const bounds = () => { BOUNDS[0] = s.camX; BOUNDS[1] = s.camX + SCREEN_X; BOUNDS[2] = s.camY; BOUNDS[3] = climb || rooms ? s.camY + SCREEN_Y : st.rows * CELL; };
+    const BOUNDS = Float64Array.of(s.camX, s.camX + SCREEN_X, s.camY, screenTop());
+    // Enemy removal and the closing edge for emplacements use the same
+    // margins for every slot until the camera moves.
+    const LIMITS = new Float64Array(4);
+    const enemyLimits = () => {
+      LIMITS[0] = BOUNDS[0] - TUNE.ENEMY_MARGIN; LIMITS[1] = BOUNDS[1] + TUNE.ENEMY_MARGIN;
+      LIMITS[2] = BOUNDS[2] - (climb ? TUNE.ENEMY_MARGIN : 0);
+      LIMITS[3] = (climb ? BOUNDS[2] : BOUNDS[0]) + TUNE.EMPLACE_OUT;
+    };
+    enemyLimits();
+    const bounds = () => {
+      if (s.camX !== BOUNDS[0]) { BOUNDS[0] = s.camX; BOUNDS[1] = s.camX + SCREEN_X; }
+      if (s.camY !== BOUNDS[2]) { BOUNDS[2] = s.camY; BOUNDS[3] = climb || rooms ? s.camY + SCREEN_Y : st.rows * CELL; }
+      enemyLimits();
+    };
     const colOf = (x) => Math.floor(x / CELL);
     // A solid cell in column col from row lo to row hi; in the column at x anywhere from the feet to the head. The step's
     // walkers ask `solidRows` with the rows worked out in place, so no number is passed to a call (see BOUNDS).
@@ -661,7 +705,7 @@
     const dropAt = (p, x) => {
       s.px[p] = x; s.py[p] = screenTop(); s.pvx[p] = 0; s.pvy[p] = 0;
       s.pState[p] = PSTATE.DROP; s.pPose[p] = POSE.JUMP; s.pDrift[p] = 0; s.pLock[p] = 0;   // it falls straight until steered
-      s.pCoyote[p] = 0; s.pBuffer[p] = 0;
+      s.pCoyote[p] = 0; s.pBuffer[p] = 0; s.pBufferDir[p] = 0;
     };
     const dropIn = (p) => dropAt(p, p === 0 ? dropX() : besideX(dropX(), dropGround));
     // Two players: p idle (see the header) while the other is in the run and not, so the screen does not wait on p.
@@ -684,7 +728,8 @@
     const die = (p) => {
       s.pState[p] = PSTATE.DEAD; s.pTimer[p] = TUNE.DEAD;
       s.pWeapon[p] = BASE_WEAPON; s.pRapid[p] = BASE_RAPID; s.pBarrier[p] = 0; s.pInvincible[p] = 0;
-      s.pvx[p] = 0; s.pvy[p] = 0; s.pHold[p] = 0; s.pCoyote[p] = 0; s.pBuffer[p] = 0;
+      s.pTapDebt[p] = 0; s.pAutoRun[p] = 0; s.pFireGap[p] = 0; s.pAutoBuffer[p] = 0; s.pCover[p] = 0;
+      s.pvx[p] = 0; s.pvy[p] = 0; s.pHold[p] = 0; s.pCoyote[p] = 0; s.pBuffer[p] = 0; s.pBufferDir[p] = 0;
     };
     // A hit from an enemy or its shot. A dropping, invincible or barriered Ooga walks through it. A pit calls `die`.
     // Once the stage is clear nothing kills, pit or hit, so a death there cannot leave the phase behind it.
@@ -713,50 +758,48 @@
         FAN_X[i] = k === mid ? AIM_X[aim] : Math.cos(a); FAN_Y[i] = k === mid ? AIM_Y[aim] : Math.sin(a);
       }
     }
-    // One bullet into a free slot, which `fire` has made sure of, from SHOT: at x, y and, in a room, depth z, along dx, dy
-    // and dz into it (z and dz 0 along the front line and on other stages), at speed v. `fire` fills SHOT in place, so
-    // no number is passed to a call (see BOUNDS).
-    const SHOT = new Float64Array(7);   // x, y, z, dx, dy, dz, v
-    const shoot = (p, kind) => {
-      let b = 0;
-      while (s.bLive[b]) b++;
-      const v = SHOT[6];
-      s.bLive[b] = 1; s.bOwner[b] = p; s.bKind[b] = kind; s.bAge[b] = 0;
-      s.blx[b] = s.bx[b] = SHOT[0]; s.bly[b] = s.by[b] = SHOT[1]; s.bz[b] = SHOT[2];
-      s.bvx[b] = SHOT[3] * v; s.bvy[b] = SHOT[4] * v; s.bvz[b] = SHOT[5] * v / TUNE.ROOM_DEPTH;
+    // The last successful trigger per player, including shots spent before the next frame. Only the
+    // view reads this, so a point-blank hit still sounds and flashes once for the whole volley.
+    const volley = { count: new Uint32Array(PLAYERS), weapon: new Uint8Array(PLAYERS), at: new Float32Array(3 * PLAYERS) };
+    // Keep the tap in one byte so expiry, death and weapon changes clear it all at once.
+    // The low four bits count steps (at most six), then the eight aims and a left-facing bit.
+    const bankTap = (p, steps) => {
+      s.pAutoBuffer[p] = steps | (s.pAim[p] << 4) | (s.pFace[p] < 0 ? 128 : 0);
     };
     // A shot of player p's weapon from the muzzle along its aim, whole or not at all: from MUZZLE's point for the pose and
     // the aim (mirrored facing left). The corkscrew flies at its own CORK_V (CORK_RAPID_V with rapid fire).
-    const fire = (p) => {
+    const fire = (p, wait = 0, tap = 0) => {
       const w = s.pWeapon[p], n = w === WEAPON.FAN ? RULES.FAN_PER_SHOT : w === WEAPON.BEAM ? RULES.BEAM_SEGMENTS : 1;
       let mine = 0, free = 0;
       for (let b = 0; b < BULLETS; b++) if (!s.bLive[b]) free++; else if (s.bOwner[b] === p) mine++;
       if (mine + n > RULES.CAPS[w] || free < n) return false;
-      const aim = s.pAim[p], face = s.pFace[p], table = TUNE.MUZZLE[s.pPose[p]], dx = AIM_X[aim], dy = AIM_Y[aim];
-      const v = w === WEAPON.CORK ? (s.pRapid[p] ? TUNE.CORK_RAPID_V : TUNE.CORK_V) : s.pRapid[p] ? TUNE.RAPID_V : TUNE.SHOT_V;
-      if (rooms && dy > 0) {
-        // Up and up-forward fly into a room: the aim's rise is depth, and the shot flies level at the height of the pose's
-        // forward point, starting that point's forward reach along the aim.
-        const reach = table[0][0], x = s.px[p] + reach * dx, y = s.py[p] + table[0][1], z = reach * dy / TUNE.ROOM_DEPTH;
-        SHOT[1] = y; SHOT[4] = 0;
-        if (w === WEAPON.FAN) {
-          SHOT[0] = x; SHOT[2] = z; SHOT[6] = v;
-          for (let k = 0, i = aim * n; k < n; k++, i++) { SHOT[3] = FAN_X[i]; SHOT[5] = FAN_Y[i]; shoot(p, w); }
-        } else if (w === WEAPON.BEAM) {
-          SHOT[3] = dx; SHOT[5] = dy; SHOT[6] = TUNE.BEAM_V;
-          for (let k = 0; k < n; k++) { SHOT[0] = x + k * TUNE.BEAM_GAP * dx; SHOT[2] = z + k * TUNE.BEAM_GAP * dy / TUNE.ROOM_DEPTH; shoot(p, w); }
-        } else { SHOT[0] = x; SHOT[2] = z; SHOT[3] = dx; SHOT[5] = dy; SHOT[6] = v; shoot(p, w); }
-        return true;
+      // Only an otherwise legal tap just before recovery can wait. Never queue a full-pool shot.
+      if (wait > 0) {
+        if (wait <= TUNE.TAP_BUFFER) bankTap(p, wait);
+        return false;
       }
-      const muzzle = table[face > 0 ? aim : (12 - aim) & 7], x = s.px[p] + face * muzzle[0], y = s.py[p] + muzzle[1];
-      SHOT[2] = 0; SHOT[5] = 0;
-      if (w === WEAPON.FAN) {
-        SHOT[0] = x; SHOT[1] = y; SHOT[6] = v;
-        for (let k = 0, i = aim * n; k < n; k++, i++) { SHOT[3] = FAN_X[i]; SHOT[4] = FAN_Y[i]; shoot(p, w); }
-      } else if (w === WEAPON.BEAM) {
-        SHOT[3] = dx; SHOT[4] = dy; SHOT[6] = TUNE.BEAM_V;
-        for (let k = 0; k < n; k++) { SHOT[0] = x + k * TUNE.BEAM_GAP * dx; SHOT[1] = y + k * TUNE.BEAM_GAP * dy; shoot(p, w); }
-      } else { SHOT[0] = x; SHOT[1] = y; SHOT[3] = dx; SHOT[4] = dy; SHOT[6] = v; shoot(p, w); }
+      const pose = s.pPose[p], saved = (tap >> 4) & 7, keep = tap && canAim(pose, saved);
+      const aim = keep ? saved : s.pAim[p], face = keep ? (tap & 128 ? -1 : 1) : s.pFace[p];
+      const table = TUNE.MUZZLE[pose], dx = AIM_X[aim], dy = AIM_Y[aim];
+      // Record the muzzle here. Passing its coordinates to a helper boxes them on long climbs.
+      const v = shotSpeed(w, s.pRapid[p]), depth = rooms && dy > 0;
+      const muzzle = table[depth ? 0 : face > 0 ? aim : (12 - aim) & 7];
+      const x = s.px[p] + muzzle[0] * (depth ? dx : face), y = s.py[p] + muzzle[1], z = depth ? muzzle[0] * dy / TUNE.ROOM_DEPTH : 0;
+      volley.count[p]++; volley.weapon[p] = w;
+      volley.at[3 * p] = x; volley.at[3 * p + 1] = y; volley.at[3 * p + 2] = z;
+      // The whole volley fits. Walk the free slots once in order, writing
+      // directly into the pool. In a room an upward shot rises into depth.
+      const speed = depth ? v * TUNE.ROOM_SHOT_SCALE : v, beam = w === WEAPON.BEAM;
+      for (let k = 0, b = 0; k < n; k++, b++) {
+        while (s.bLive[b]) b++;
+        const i = aim * n + k, vx = w === WEAPON.FAN ? FAN_X[i] : dx, vy = w === WEAPON.FAN ? FAN_Y[i] : dy;
+        const gap = k * TUNE.BEAM_GAP;
+        s.bLive[b] = 1; s.bOwner[b] = p; s.bKind[b] = w; s.bAge[b] = 0;
+        s.blx[b] = s.bx[b] = beam ? x + gap * dx : x;
+        s.bly[b] = s.by[b] = beam && !depth ? y + gap * dy : y;
+        s.bz[b] = beam && depth ? z + gap * dy / TUNE.ROOM_DEPTH : z;
+        s.bvx[b] = vx * speed; s.bvy[b] = depth ? 0 : vy * speed; s.bvz[b] = depth ? vy * speed / TUNE.ROOM_DEPTH : 0;
+      }
       return true;
     };
     // An enemy slot takes one bullet's damage from player `owner`, none while shut. True when that hit destroyed it: the
@@ -810,6 +853,23 @@
           if (face === 0) throw new Error(`raid sim: slot ${i} has a shield but faces aim ${a}, wants 0 or ${AIMS / 2}`);
           if (vx * face < 0 && Math.abs(vy) < Math.abs(vx)) return true;
         }
+        // Only bosses and their parts absorb overlapping fan pellets. Ordinary guns take every pellet.
+        // Each Ooga can land a fresh hit independently, and a closed plate never counts.
+        if (s.bKind[b] === WEAPON.FAN && !(s.eFlags[i] & FLAG.SHUT) &&
+            (BOSS_MAIN[t] || SCALED[t] || MAIN_OF[t] || t === ENEMY.TETHER || t === ENEMY.VAULT_GUN ||
+              t === ENEMY.PRESS_DIE || t === ENEMY.PRINT_HEAD)) {
+          const k = i * PLAYERS + s.bOwner[b];
+          if (s.time + EPS < s.eFanReady[k]) return true;
+          s.eFanReady[k] = s.time + TUNE.FAN_ARMOR;
+        }
+        // Reward spaced rifle hits with quicker recovery. A point-blank volley, a blocked shot
+        // or a stream with another round in flight still pays the full burst cost.
+        if (s.bKind[b] === WEAPON.RIFLE && s.bAge[b] > FIXED * 1.5 && !(s.eFlags[i] & FLAG.SHUT)) {
+          const p = s.bOwner[b];
+          let single = true;
+          for (let j = 0; j < BULLETS; j++) if (j !== b && s.bLive[j] && s.bOwner[j] === p) { single = false; break; }
+          if (single) s.pTapDebt[p] = Math.max(0, s.pTapDebt[p] - TUNE.TAP_REFILL / 2);
+        }
         return !hurt(i, s.bOwner[b]) || s.bKind[b] !== WEAPON.BEAM;
       }
       return false;
@@ -829,8 +889,15 @@
       const left = BOUNDS[0], right = BOUNDS[1], bottom = BOUNDS[2], top = BOUNDS[3];
       for (let b = 0; b < BULLETS; b++) {
         if (!s.bLive[b]) continue;
+        // A cork jumps a full spiral radius on its first step. Check the muzzle before that offset.
+        if (s.bKind[b] === WEAPON.CORK && s.bAge[b] === 0 && s.bx[b] >= left && s.bx[b] < right &&
+            s.by[b] >= bottom && s.by[b] < top && cell(Math.floor(s.bx[b] / CELL), Math.floor(s.by[b] / CELL)) !== KIND.SOLID && strike(b)) {
+          s.bLive[b] = 0; continue;
+        }
         const x = s.blx[b] + s.bvx[b] * dt, y = s.bly[b] + s.bvy[b] * dt, z = s.bz[b] + s.bvz[b] * dt;
-        if (x < left || x >= right || y < bottom || y >= top || z > 1 || cell(Math.floor(x / CELL), Math.floor(y / CELL)) === KIND.SOLID) { s.bLive[b] = 0; continue; }
+        if (x < left || x >= right || y < bottom || y >= top || z > 1 || cell(Math.floor(x / CELL), Math.floor(y / CELL)) === KIND.SOLID) {
+          s.bLive[b] = 0; continue;
+        }
         s.blx[b] = x; s.bly[b] = y; s.bz[b] = z; s.bAge[b] += dt;
         if (s.bKind[b] === WEAPON.CORK && s.bvz[b] !== 0) {
           // Into a room: round its line in the screen's plane.
@@ -852,6 +919,7 @@
     // free slot from 15 down and returns -1, dropping the newcomer, when none is free; it never takes a live slot.
     // Shooters aim at the nearest Ooga in play, snapped to AIM_STEPS directions, and fire nothing while `attack` is 0.
     const free = (i) => {
+      s.eFanReady[i * PLAYERS] = s.eFanReady[i * PLAYERS + 1] = 0;
       s.eType[i] = ENEMY.FREE; s.eRoutine[i] = 0; s.eHp[i] = 0; s.eFlags[i] = 0; s.eAttr[i] = 0;
       s.ex[i] = 0; s.ey[i] = 0; s.evx[i] = 0; s.evy[i] = 0; s.eTimer[i] = 0; s.eLink[i] = -1; s.eAim[i] = 0; s.eBurst[i] = 0;
       s.ez[i] = 0; s.evz[i] = 0;
@@ -899,8 +967,7 @@
       return Math.min(255, HP_OF[type] + RULES.BOSS_HP_STRENGTH * strength + Math.min(s.loops, RULES.BOSS_HP_LOOPS));
     };
     // Past ENEMY_MARGIN beyond the screen's sides, or under the screen; on a climb, past ENEMY_MARGIN under it.
-    const offScreen = (i) => s.ex[i] < BOUNDS[0] - TUNE.ENEMY_MARGIN || s.ex[i] > BOUNDS[1] + TUNE.ENEMY_MARGIN ||
-      s.ey[i] < BOUNDS[2] - (climb ? TUNE.ENEMY_MARGIN : 0);
+    const offScreen = (i) => s.ex[i] < LIMITS[0] || s.ex[i] > LIMITS[1] || s.ey[i] < LIMITS[2];
     // The nearest Ooga dropping in or in play to the point AT (its feet), straight-line, ties to the lower player; or -1.
     // `nearest(i)` asks it of slot i's x, y, which the routines ask every step. SIDE[0] is 1 when that Ooga stands left of
     // the point (its x under the point's), else 0: a routine run once a spawn (the runner's first step) reads it rather
@@ -920,9 +987,15 @@
     const nearest = (i) => { AT[0] = s.ex[i]; AT[1] = s.ey[i]; return nearestAt(); };
     // The aim step from slot i's origin to Ooga p's point, the nearest of the AIMS directions; a type spawned at slot i's
     // origin, and a shot from there along its aim.
-    const aimAt = (i, p) => {
-      const dx = s.px[p] - s.ex[i], dy = s.py[p] + RULES.PLAYER_POINT[s.pPose[p]] - s.ey[i] - ORIGIN_OF[s.eType[i]];
-      return (Math.round(Math.atan2(dy, dx) / AIM_ARC) + AIMS) % AIMS;
+    const aimAt = (i, p, lead = false) => {
+      const dx = s.px[p] + (lead ? s.pvx[p] * TELL_FOR : 0) - s.ex[i], dy = s.py[p] + RULES.PLAYER_POINT[s.pPose[p]] - s.ey[i] - ORIGIN_OF[s.eType[i]];
+      // Printers track every step. Compare the 15, 45 and 75 degree boundaries in one quadrant
+      // without boxing an atan2 result. Keep the original rounding on the diagonals and at the origin.
+      const x = Math.abs(dx), y = Math.abs(dy);
+      if (AIMS !== 12 || x === y) return (Math.round(Math.atan2(dy, dx) / AIM_ARC) + AIMS) % AIMS;
+      const a = y < x ? (y < x * AIM_SLOPE ? 0 : 1) : (x < y * AIM_SLOPE ? 3 : 2);
+      const upper = dx < 0 ? 6 - a : a;
+      return dy < 0 && upper !== 0 ? 12 - upper : upper;
     };
     const spawnFrom = (type, i, attr) => { AT[0] = s.ex[i]; AT[1] = s.ey[i] + ORIGIN_OF[s.eType[i]]; return spawnAt(type, attr); };
     const shootFrom = (i) => spawnFrom(ENEMY.SHOT, i, s.eAim[i]);
@@ -938,14 +1011,39 @@
       const lead = v > 0 ? x + half : x - half;
       if (!solidRows(Math.floor(lead / CELL), Math.floor((y + EPS) / CELL), Math.floor((y + height - EPS) / CELL))) s.ex[i] = x;
     };
+    // The stage advances at FIXED, or SLOW_FIXED for slowed projectiles.
+    // Reuse the gravity terms without changing the order of operations.
+    const gravityStep = TUNE.GRAVITY * FIXED, fallStep = 0.5 * TUNE.GRAVITY * FIXED * FIXED;
+    // Items are centred on their slot. Test their feet before committing
+    // the offset to the float buffer, so a settled pickup needs no stores.
     const fall = (i, dt) => {
+      const item = s.eType[i] === ENEMY.ITEM;
+      if (item) {
+        if (!NLIFT && !NBASIN && s.evy[i] === 0) {
+          const foot = s.ey[i] - TUNE.ITEM_HALF, row = Math.floor(foot / CELL);
+          if (row * CELL === foot && cell(Math.floor(s.ex[i] / CELL), row - 1) !== KIND.EMPTY) return;
+        }
+        s.ey[i] -= TUNE.ITEM_HALF;
+      }
+      fallFeet(i, dt);
+      if (item) s.ey[i] += TUNE.ITEM_HALF;
+    };
+    const fallFeet = (i, dt) => {
       // A rising tide sets a walker not rising whose feet stand in water it made on top of it; a belt carries a belted one.
       if (NBASIN && s.evy[i] <= 0) { TIDEQ[0] = s.ey[i]; if (tideLift(Math.floor(s.ex[i] / CELL))) { s.ey[i] = TIDEQ[0]; s.evy[i] = 0; } }
       if (NBELT && BELTED[s.eType[i]] && s.evy[i] <= 0) ride(i, dt);
       const was = s.ey[i], col = Math.floor(s.ex[i] / CELL);
+      // A walker still resting on a tile would land back on that same edge. Check its new column
+      // after horizontal motion, and leave moving support to the lift sweep below.
+      if (!NLIFT && s.evy[i] === 0) {
+        const row = Math.floor(was / CELL);
+        if (row * CELL === was && cell(col, row - 1) !== KIND.EMPTY) return;
+      }
       let from = was;
       if (NLIFT && s.evy[i] <= 0) { LIFTQ[0] = was; const k = liftStood(col); if (k >= 0) from = was + LY1[k] - LY0[k]; }
-      let y = from + s.evy[i] * dt - 0.5 * TUNE.GRAVITY * dt * dt, vy = s.evy[i] - TUNE.GRAVITY * dt, landed = false;
+      const v = s.evy[i];
+      let y = from + v * dt - (dt === FIXED ? fallStep : 0.5 * TUNE.GRAVITY * dt * dt);
+      let vy = v - (dt === FIXED ? gravityStep : TUNE.GRAVITY * dt), landed = false;
       const fell = y;
       for (let k = Math.floor(from / CELL + EPS); k * CELL > y; k--) {
         if (cell(col, k - 1) === KIND.EMPTY) continue;
@@ -974,7 +1072,7 @@
       AIMS, SHOT_X, SHOT_Y, origin: ORIGIN_OF, ROOM,
       roll: () => roll(s), dice: DICE, cellAt: cell, colOf, wallAt, walled, fall, liftq: LIFTQ, liftUnder, liftTops: LY1, basinAt, tideTops: TOPS,
       spawn, spawnFrom, spawnAt, at: AT, free, nearest, side: SIDE, aimAt, shootFrom, offScreen,
-      bounds: BOUNDS
+      bounds: BOUNDS, limits: LIMITS
     });
     // A part (a type with mounts, `eLink` its main) stands at its main's x, y plus its mount each step before it acts; the
     // main destroyed or gone, the part goes to its own destroyed routine with no points, and stays where it stood. A part
@@ -1015,14 +1113,29 @@
         else destroy(i, owner);
       }
     };
-    // Player p takes the item in slot i.
-    const collect = (p, i) => {
-      const a = s.eAttr[i];
-      free(i);
-      if (a === ITEM.RAPID) s.pRapid[p] = 1;
-      else if (a === ITEM.BARRIER) s.pBarrier[p] = RULES.BARRIER;
-      else if (a === ITEM.CLEAR) clearScreen(p);
-      else s.pWeapon[p] = ITEM_WEAPON[a];
+    // Keep the rare pickup paths out of the box scan: a first pickup late in a climb otherwise deoptimizes
+    // the whole scan. Only a kill stops it, since a player may still take an item in a lower slot.
+    const resolveTouch = (p, i, t) => {
+      if (t === ENEMY.ITEM) {
+        const a = s.eAttr[i];
+        free(i);
+        if (a === ITEM.RAPID) s.pRapid[p] = 1;
+        else if (a === ITEM.BARRIER) s.pBarrier[p] = RULES.BARRIER;
+        else if (a === ITEM.CLEAR) clearScreen(p);
+        else if (s.pWeapon[p] !== ITEM_WEAPON[a]) {
+          s.pWeapon[p] = ITEM_WEAPON[a];
+          s.pFireGap[p] = 0; s.pAutoRun[p] = 0; s.pAutoBuffer[p] = 0;
+        }
+        return false;
+      }
+      const shot = SHOTLIKE[t] === 1;   // a lob or a spark is a shot here
+      if (s.pBarrier[p] > 0) {
+        if (!shot && !(s.eFlags[i] & FLAG.MACHINE)) destroy(i, p);
+        return false;
+      }
+      if (!kill(p)) return false;
+      if (shot) free(i);
+      return true;
     };
     // Any touch of an enemy or its shot kills (but a `solid` one's, which is never tested): the Ooga's one point for its
     // pose against each live enemy's box for that pose, by the enemy's tier. Ducked under water there is no test at all; `kill` refuses a dropping or invincible Ooga,
@@ -1040,12 +1153,7 @@
           let dx = x - s.ex[i], dy = y - s.ey[i] - ORIGIN_OF[t];
           if (SWELL[t] > 0) { const g = 1 + SWELL[t] * (s.eBurst[i] - s.eHp[i]) / s.eBurst[i]; dx /= g; dy /= g; }
           if (rooms ? !roomHit(box, i) : !(dx >= box[0] && dx < box[1] && dy > box[2] && dy <= box[3])) continue;
-          if (t === ENEMY.ITEM) { collect(p, i); continue; }
-          const shot = SHOTLIKE[t] === 1;   // a lob or a spark is a shot here
-          if (s.pBarrier[p] > 0) { if (!shot && !(s.eFlags[i] & FLAG.MACHINE)) destroy(i, p); continue; }
-          if (!kill(p)) continue;   // walked through: an item further down is still taken
-          if (shot) free(i);
-          break;
+          if (resolveTouch(p, i, t)) break;
         }
       }
     };
@@ -1058,7 +1166,12 @@
         const k = s.listCursor * 4, type = list[k + 2];
         const slot = spawn(type, type === ENEMY.CARRIER ? s.camX - CELL / 2 : (list[k] + 0.5) * CELL, list[k + 1] * CELL, list[k + 3]);
         // A boss main waits for a free slot instead of being dropped, and so does a record the boss fight's reserve holds back.
-        if (slot < 0 && (BOSS_MAIN[type] || RESERVED[type] && s.phase === PHASE.BOSS)) break;
+        if (slot < 0) {
+          if (BOSS_MAIN[type] || RESERVED[type] && s.phase === PHASE.BOSS) break;
+          // A volley can fill the last slot as a stack scrolls in. Retry only in the top row.
+          // Once the shelf is in view, never put a lethal mouth on it late.
+          if (climb && type === ENEMY.VENT && edge <= (list[k + 1] + 1) * CELL) break;
+        }
         s.listCursor++;
       }
     };
@@ -1090,8 +1203,7 @@
     const stepSpawner = (dt, scrolled) => {
       if (st.spawner.base <= 0 || (s.phase !== PHASE.PLAY && s.phase !== PHASE.BOSS)) return;
       if (s.phase === PHASE.BOSS && (climb ? s.camY >= s.lockY : s.camX >= s.lockX)) return;
-      s.spawnTimer -= (scrolled ? RULES.SPAWN_DRAIN_SCROLLING : RULES.SPAWN_DRAIN) * dt;
-      if (s.spawnTimer > 0) return;
+      if (!spawnDue(s, dt, scrolled)) return;
       if (s.phase === PHASE.BOSS && !reserveOpen()) { s.spawnTimer = 0; return; }
       s.spawnTimer = spawnPeriod();
       if (climb) {
@@ -1114,7 +1226,8 @@
         return;
       }
       roll(s);
-      const first = DICE[0] < 0.5 ? -1 : 1;
+      // While advancing, favour a head-on encounter. Stationary players still have to watch both edges equally.
+      const first = DICE[0] < (scrolled ? 0.25 : 0.5) ? -1 : 1;
       AT[0] = s.camX + HALF_SCREEN; AT[1] = s.camY + HALF_SCREEN_Y;
       const p = nearestAt();
       if (p < 0) return;
@@ -1143,7 +1256,7 @@
     };
     // Forward through the open barrier: the room is done, so its bullets and slots empty, and the advance runs TUNE.ROOM_ADVANCE.
     const startAdvance = () => {
-      s.roomPhase = ROOM_PHASE.ADVANCE; s.roomTimer = TUNE.ROOM_ADVANCE;
+      s.roomPhase = ROOM_PHASE.ADVANCE; s.roomTimer = TUNE.ROOM_ADVANCE; s.pAutoBuffer.fill(0); s.pCover.fill(0);
       s.bLive.fill(0);
       for (let i = 0; i < ENEMY_SLOTS; i++) free(i);
     };
@@ -1215,7 +1328,7 @@
     let blowing = false, gustTurn = -1;
 
     const stepPlayer = (p, bits, pressed, dt) => {
-      const lr = (bits & IN.RIGHT ? 1 : 0) - (bits & IN.LEFT ? 1 : 0);   // both held: neither
+      let lr = (bits & IN.RIGHT ? 1 : 0) - (bits & IN.LEFT ? 1 : 0);   // both held: neither
       const ud = (bits & IN.UP ? 1 : 0) - (bits & IN.DOWN ? 1 : 0);
       const wasPose = s.pPose[p], airborne = wasPose === POSE.JUMP;
       let x = s.px[p], y = s.py[p], vy = s.pvy[p];
@@ -1251,17 +1364,36 @@
         s.pCoyote[p] = c < dt / 2 ? 0 : c;
         if (s.pCoyote[p] === 0 && airborne && s.pLock[p] === 1) s.pLockY[p] = y - TUNE.LOCK_FALL;
       }
-      if (s.pBuffer[p] > 0) { const b = s.pBuffer[p] - dt; s.pBuffer[p] = buffered || b < dt / 2 ? 0 : b; }
-      // In the air, not pressing down: within coyote time a jump goes as from the ground, taking the way held; otherwise
-      // the press waits JUMP_BUFFER for a landing. Down and jump in the air is neither (a drop through needs the ground),
-      // and a buffered press only ever jumps: landing with down held, it is spent and does nothing.
-      if (airborne && pressed & IN.JUMP && ud >= 0) {
-        if (coyote > 0) { vy = TUNE.JUMP_V; jumped = true; s.pCoyote[p] = 0; s.pLock[p] = 0; s.pDrift[p] = lr; }
-        else s.pBuffer[p] = TUNE.JUMP_BUFFER;
+      // The same ledge lock gates turning, diving and landing in cover.
+      if (s.pLock[p] && y <= s.pLockY[p]) s.pLock[p] = 0;
+      if (s.pBuffer[p] > 0) {
+        // A quick running jump tapped just before landing keeps its direction. New input wins,
+        // including straight down to cancel the jump without dropping through the ledge.
+        if (airborne && lr !== 0) s.pBufferDir[p] = lr;
+        if (buffered && ud === 0 && !(bits & (IN.LEFT | IN.RIGHT)) && !(pressed & IN.JUMP)) lr = s.pBufferDir[p];
+        const b = s.pBuffer[p] - dt;
+        s.pBuffer[p] = buffered || b < dt / 2 ? 0 : b;
+        if (!s.pBuffer[p]) s.pBufferDir[p] = 0;
       }
-      if (!airborne && (pressed & IN.JUMP || buffered && ud >= 0)) {
+      // Only straight down asks to drop. A low diagonal keeps the running jump, including its grace and buffer.
+      // A buffered jump can never turn into a drop on landing.
+      const down = ud < 0 && lr === 0;
+      // Going straight down to land prone cancels an earlier tap even if released before landing.
+      if (airborne && down) {
+        s.pBuffer[p] = 0; s.pBufferDir[p] = 0;
+        // A second press cuts the climb or brakes a drifting descent. Never slow a fall or skip a ledge lock.
+        if ((pressed & IN.JUMP) && !s.pLock[p] && s.pState[p] === PSTATE.NORMAL) {
+          if (vy > -TUNE.DIVE_V) vy = -TUNE.DIVE_V;
+          s.pDrift[p] = 0;
+        }
+      }
+      if (airborne && pressed & IN.JUMP && !down) {
+        if (coyote > 0) { vy = TUNE.JUMP_V; jumped = true; s.pCoyote[p] = 0; s.pLock[p] = 0; s.pDrift[p] = lr; }
+        else { s.pBuffer[p] = TUNE.JUMP_BUFFER; s.pBufferDir[p] = lr; }
+      }
+      if (!airborne && (pressed & IN.JUMP || buffered && !down)) {
         const row = Math.round(y / CELL), col = Math.floor(x / CELL), under = cell(col, row - 1);
-        if (ud < 0) {
+        if (down) {
           // Down and jump drops through a ledge or a lift, and only onto something.
           if (under === KIND.LEDGE && groundBelow(col, row - 1)) { y -= DROP_THROUGH; vy = 0; dropped = true; }
           else if (stood >= 0 && groundBelow(col, Math.floor(y / CELL + EPS))) {
@@ -1274,10 +1406,10 @@
       }
 
       // In the air the Ooga drifts along x at RUN the way it last pressed (`pDrift`): a press latches it, a release keeps
-      // it, the other way reverses it, and it never comes back to rest; a jump takes the way held as it leaves (none: it
+      // it, the other way reverses it, and a straight-down jump press stops it. A jump takes the way held as it leaves (none: it
       // goes straight up until one is pressed). Walking off a ledge it keeps the way it walked, and dropping through one it
       // goes straight down, and neither may steer (nor turn) until it has fallen LOCK_FALL.
-      const locked = airborne && s.pLock[p] === 1 && y > s.pLockY[p];
+      const locked = airborne && s.pLock[p] === 1;
       if (airborne && !locked && lr !== 0) s.pDrift[p] = lr;
       if (lr !== 0 && !locked) s.pFace[p] = lr;
       // Ducked under water the Ooga holds still, and a drop through a ledge or off a lift leaves straight down, its own
@@ -1288,8 +1420,13 @@
       const vx = ducked || dropped ? 0 : (airborne ? s.pDrift[p] : lr) * TUNE.RUN, move = vx + push * TUNE.GUST_V + belt, half = RULES.BOX[POSE.STAND][0], height = RULES.BOX[wasPose][1];
       x += move * dt;
       const lo = Math.floor((y + EPS) / CELL), hi = Math.floor((y + height - EPS) / CELL);   // wallAt's rows
-      if (move > 0 && solidRows(Math.floor((x + half) / CELL), lo, hi)) x = Math.floor((x + half) / CELL) * CELL - half;
-      else if (move < 0 && solidRows(Math.floor((x - half) / CELL), lo, hi)) x = (Math.floor((x - half) / CELL) + 1) * CELL + half;
+      if (move > 0) {
+        const col = Math.floor((x + half) / CELL), edge = col * CELL - half;
+        if (solidRows(col, lo, hi)) x = edge;
+      } else if (move < 0) {
+        const col = Math.floor((x - half) / CELL), edge = (col + 1) * CELL + half;
+        if (solidRows(col, lo, hi)) x = edge;
+      }
       // A solid enemy's side stops the body as a wall does: met from outside, it stands at the side; already inside (one
       // came up round it), a step takes it no further in.
       if (!rooms && move !== 0) {
@@ -1309,28 +1446,30 @@
       const lifted = y;   // before a lift carries it: where a landing on a lift is judged from
       if (stood >= 0) y += LY1[stood] - LY0[stood];
       const from = y;
-      y += vy * dt - 0.5 * TUNE.GRAVITY * dt * dt;
-      vy -= TUNE.GRAVITY * dt;
+      // Keep full clearance on the way up. A straight-down aim on descent trades reach
+      // for a quick landing into cover. Room fights have a quicker return even at neutral.
+      const falling = airborne && vy <= 0 && !s.pLock[p] && s.pState[p] === PSTATE.NORMAL;
+      // Leave time to clear a live wire. Open corridors allow a faster return to cover between waves.
+      let gravity = TUNE.GRAVITY;
+      // Finish a short down tap on descent unless steering or aiming up cancels it.
+      if (falling && (down || (s.pCover[p] && !lr && !ud))) gravity *= TUNE.FAST_FALL;
+      else if (falling && rooms) {
+        const room = st.rooms[s.room];
+        gravity *= room.boss || room.wires.length ? TUNE.ROOM_FALL : TUNE.CORRIDOR_FALL;
+      }
+      y += vy * dt - 0.5 * gravity * dt * dt;
+      vy -= gravity * dt;
       let ground = KIND.EMPTY;
-      if (vy > 0) {
+      const rising = vy > 0, fell = y;
+      if (rising) {
         // A solid cell stops the head, and on a climb so does the screen's top while the screen can still scroll up, so an
         // Ooga ahead waits under it; at the lock nothing waits on the screen, and a jump goes its full height.
         const head = y + RULES.BOX[POSE.JUMP][1];
         if (cell(Math.floor(x / CELL), Math.floor(head / CELL)) === KIND.SOLID) { y = Math.floor(head / CELL) * CELL - RULES.BOX[POSE.JUMP][1]; vy = 0; }
         else if (climb && s.camY < s.lockY && head > BOUNDS[3]) { y = BOUNDS[3] - RULES.BOX[POSE.JUMP][1]; vy = 0; }
-        // A solid enemy's underside stops a head rising into it from below, the body over it.
-        if (!rooms) {
-          for (let i = ENEMY_SLOTS - 1; i >= 0; i--) {
-            const t = s.eType[i];
-            if (SOLID[t] === 0 || s.eRoutine[i] >= DESTROYED[t]) continue;
-            const k = t * 4, bottom = s.ey[i] + SOLID_AT[k + 2];
-            if (from + RULES.BOX[POSE.JUMP][1] > bottom + EPS || y + RULES.BOX[POSE.JUMP][1] <= bottom || x + half <= s.ex[i] + SOLID_AT[k] + EPS || x - half >= s.ex[i] + SOLID_AT[k + 1] - EPS) continue;
-            y = bottom - RULES.BOX[POSE.JUMP][1]; vy = 0;
-          }
-        }
       } else {
         // The highest cell top crossed on the way down that is not empty holds the feet, or a lift's top over it.
-        const col = Math.floor(x / CELL), fell = y;
+        const col = Math.floor(x / CELL);
         for (let k = Math.floor(from / CELL + EPS); k * CELL > y; k--) {
           const kind = cell(col, k - 1);
           if (kind === KIND.EMPTY) continue;
@@ -1342,15 +1481,22 @@
           const k = liftUnder(col);
           if (k >= 0 && (ground === KIND.EMPTY || LY1[k] > y)) { y = LY1[k]; vy = 0; ground = KIND.LEDGE; }
         }
-        // A solid enemy's top crossed on the way down holds up a body over it (the standing half width, as walls meet it),
-        // as solid ground does, unless higher ground already has: so an Ooga lands on a printer, stands and walks on it
-        // and walks off its edge once its body is clear, and falls once it is destroyed. Down and jump drop through nothing.
-        if (!rooms) {
-          for (let i = ENEMY_SLOTS - 1; i >= 0; i--) {
-            const t = s.eType[i];
-            if (SOLID[t] === 0 || s.eRoutine[i] >= DESTROYED[t]) continue;
-            const k = t * 4, top = s.ey[i] + SOLID_AT[k + 3];
-            if (from < top - EPS || fell >= top || (ground !== KIND.EMPTY && top <= y) || x + half <= s.ex[i] + SOLID_AT[k] + EPS || x - half >= s.ex[i] + SOLID_AT[k + 1] - EPS) continue;
+      }
+      // Check a solid enemy's underside on the rise and its top on the way down.
+      // Use the original direction even when a cell or lift has already stopped the body.
+      if (!rooms) {
+        for (let i = ENEMY_SLOTS - 1; i >= 0; i--) {
+          const t = s.eType[i];
+          if (SOLID[t] === 0 || s.eRoutine[i] >= DESTROYED[t]) continue;
+          const k = t * 4;
+          if (x + half <= s.ex[i] + SOLID_AT[k] + EPS || x - half >= s.ex[i] + SOLID_AT[k + 1] - EPS) continue;
+          if (rising) {
+            const bottom = s.ey[i] + SOLID_AT[k + 2];
+            if (from + RULES.BOX[POSE.JUMP][1] > bottom + EPS || y + RULES.BOX[POSE.JUMP][1] <= bottom) continue;
+            y = bottom - RULES.BOX[POSE.JUMP][1]; vy = 0;
+          } else {
+            const top = s.ey[i] + SOLID_AT[k + 3];
+            if (from < top - EPS || fell >= top || (ground !== KIND.EMPTY && top <= y)) continue;
             y = top; vy = 0; ground = KIND.SOLID;
           }
         }
@@ -1369,7 +1515,12 @@
         s.pLock[p] = jumped ? 0 : 1; s.pLockY[p] = top - TUNE.LOCK_FALL;
         s.pCoyote[p] = jumped || dropped ? 0 : TUNE.COYOTE;   // a walk off a ledge (or off what gave way) may still jump
       }
-      const pose = poseOf(ground, lr, ud, rooms && st.rooms[s.room].boss === true);   // never prone in the boss room
+      // A late down tap can finish in cover even if released a few steps above the floor.
+      // Never turn it into a drop, a dive under water or a change of aim in flight.
+      if (lr || ud > 0 || jumped || dropped || ground === KIND.WATER || s.pState[p] !== PSTATE.NORMAL) s.pCover[p] = 0;
+      else if (falling && (down || (s.pCover[p] && ground !== KIND.EMPTY))) s.pCover[p] = TUNE.COVER_STEPS;
+      else if (s.pCover[p]) s.pCover[p]--;
+      const pose = poseOf(ground, lr, s.pCover[p] ? -1 : ud, rooms && st.rooms[s.room].boss === true);
       s.pPose[p] = pose;
       s.pDuck[p] = pose === POSE.WATER && ud < 0 ? 1 : 0;
       s.pAim[p] = aimOf(s.pFace[p] > 0, lr, ud, pose);
@@ -1383,23 +1534,63 @@
         if (s.pHold[p] >= TUNE.ROOM_STEP_IN - dt / 2) { s.pHold[p] = 0; startAdvance(); }
       }
 
-      // A press fires once; only the auto rifle fires again while held, as soon as its gap is up and the cap allows.
-      // Ducked under water nothing fires.
-      if (s.pState[p] !== PSTATE.NORMAL || s.pDuck[p]) return;
-      // The auto rifle counts its held shots in a row (a press starts the count again), and after every AUTO_RUN of them
-      // waits AUTO_BREAK, not AUTO_GAP, before the next.
-      if (pressed & IN.FIRE) { s.pAutoRun[p] = fire(p) ? 1 : 0; s.pFireGap[p] = TUNE.AUTO_GAP; }
-      else if (bits & IN.FIRE && s.pWeapon[p] === WEAPON.AUTO) {
-        s.pFireGap[p] -= dt;
-        if (s.pFireGap[p] <= EPS * FIXED) {
-          if (fire(p)) { s.pAutoRun[p] = s.pAutoRun[p] % TUNE.AUTO_RUN + 1; s.pFireGap[p] += s.pAutoRun[p] === TUNE.AUTO_RUN ? TUNE.AUTO_BREAK : TUNE.AUTO_GAP; }
-          else s.pFireGap[p] = 0;
+      stepTrigger(p, bits, pressed);
+    };
+
+    // Keep cooldowns out of the movement routine so the tiered compiler can optimise the tide path.
+    const stepTrigger = (p, bits, pressed) => {
+      const dt = FIXED;
+      // A close hit frees its slot early. Limit sustained taps independently of that pool,
+      // counting only successful volleys. Each player recovers even while moving or ducking.
+      if (s.pTapDebt[p]) s.pTapDebt[p]--;
+      if (s.pState[p] !== PSTATE.NORMAL) return;
+      // Releasing a direction keeps the tap's aim. A fresh direction replaces it
+      // even if released before recovery ends. A fresh trigger takes the current aim.
+      if (s.pDuck[p]) s.pAutoBuffer[p] = 0;
+      else if (s.pAutoBuffer[p] && (pressed & (IN.LEFT | IN.RIGHT | IN.UP | IN.DOWN))) bankTap(p, s.pAutoBuffer[p] & 15);
+      const tap = pressed & IN.FIRE ? 0 : s.pAutoBuffer[p];
+      if (s.pWeapon[p] !== WEAPON.AUTO) {
+        s.pAutoRun[p] = 0;
+        if (s.pFireGap[p] > 0) s.pFireGap[p] = Math.max(0, s.pFireGap[p] - dt);
+        if (s.pDuck[p]) return;
+        const wait = s.pTapDebt[p] - (TUNE.TAP_BURST - 1) * TUNE.TAP_REFILL;
+        const repeat = s.pRapid[p] && (bits & IN.FIRE) && s.pFireGap[p] <= EPS * FIXED;
+        if (wait > 0) {
+          if ((pressed & IN.FIRE) && wait <= TUNE.TAP_BUFFER) fire(p, wait);
+          return;
         }
+        const trigger = (pressed & IN.FIRE) || repeat || s.pAutoBuffer[p];
+        s.pAutoBuffer[p] = 0;
+        if (trigger && fire(p, 0, tap)) {
+          s.pTapDebt[p] += TUNE.TAP_REFILL;
+          if (s.pRapid[p]) s.pFireGap[p] = TUNE.RAPID_REPEAT;
+        }
+        return;
+      }
+      // Releasing the trigger lets the auto rifle recover, but cannot skip the longer gap after a burst.
+      if (s.pFireGap[p] > 0) {
+        s.pFireGap[p] -= dt;
+        if (s.pFireGap[p] <= EPS * FIXED) { s.pFireGap[p] = 0; s.pAutoRun[p] = 0; }
+      }
+      const ready = s.pAutoRun[p] === TUNE.AUTO_RUN ? 0 : TUNE.AUTO_BREAK - TUNE.AUTO_GAP;
+      // Keep a tap made in the last 50 ms of recovery. It gets one attempt at the normal cadence.
+      // Submerging cancels it. A full bullet pool never banks a shot for later.
+      if (s.pDuck[p]) return;
+      if (s.pFireGap[p] > ready + EPS * FIXED) {
+        if (pressed & IN.FIRE) bankTap(p, TUNE.AUTO_BUFFER);
+        else if (tap) s.pAutoBuffer[p] = (tap & 15) === 1 ? 0 : tap - 1;
+        return;
+      }
+      const trigger = (bits & IN.FIRE) || s.pAutoBuffer[p];
+      s.pAutoBuffer[p] = 0;
+      if (trigger && fire(p, 0, tap)) {
+        s.pAutoRun[p]++;
+        s.pFireGap[p] = TUNE.AUTO_BREAK;
       }
     };
 
     const step = (dt) => {
-      bounds();
+      if (s.camX !== BOUNDS[0] || s.camY !== BOUNDS[2]) bounds();
       if (NLIFT) placeLifts(dt);
       if (NBASIN) stepTide();
       if (GUSTS.length) { blowing = blows(); gustTurn = turn(); }
@@ -1458,9 +1649,10 @@
           if (want > s.camX) s.camX = Math.min(want, s.lockX);
         }
       }
-      bounds();
+      const moved = s.camX !== cam || s.camY !== camY;
+      if (moved) bounds();
       // The screen moved past an idle Ooga's trailing TRAIL: it is carried along (never in a room, whose screen stands).
-      if (idled && !rooms && (s.camX !== cam || s.camY !== camY)) {
+      if (idled && !rooms && moved) {
         for (let p = 0; p < PLAYERS; p++) {
           const ps = s.pState[p];
           if ((ps === PSTATE.NORMAL || ps === PSTATE.DROP) && idleBy(p) && (climb ? s.py[p] < s.camY + TUNE.TRAIL : s.px[p] < s.camX + TUNE.TRAIL)) carryIn(p);
@@ -1469,7 +1661,7 @@
       if (rooms) stepRoom(dt);
       else {
         spawnPlaced();
-        stepSpawner(dt, s.camX !== cam || s.camY !== camY);
+        stepSpawner(dt, moved);
       }
       stepBullets(dt);
       stepEnemies(dt);
@@ -1513,12 +1705,13 @@
       // never reads it and a run replays the same whoever steers it.
       pilot: new Float64Array(PILOT_MEMO).fill(-1),
       // Shot-like spawns (SHOT, LOB, SPARK) asked for and given a slot since the sim's creation; off `state`, for the suite.
-      shots: SHOTS,
+      shots: SHOTS, volley,
       // Each slot's attacks since the sim's creation (see FIRED); off `state`, for the suite.
       fired: FIRED,
-      // Player p's held buttons, in its six bits of `input`.
-      setInput(bits, p = 0) {
+      // A release and a new press can both fall between steps. Re-arm only those actions for this player.
+      setInput(bits, p = 0, presses = 0) {
         if (p !== 0 && p !== 1) throw new Error(`raid sim: no player ${p}`);
+        if (presses) s.prevInput &= ~((presses & bits & (IN.JUMP | IN.FIRE)) << 6 * p);
         s.input = s.input & ~(63 << 6 * p) | (bits & 63) << 6 * p;
       },
       // A paused sim runs no step and banks no time: `tick` returns 0 and `simulate` does nothing.
@@ -1589,7 +1782,7 @@
   BL.raidSim = {
     FIXED, MAX_SUBSTEPS, PLAYERS, BULLETS, ENEMY_SLOTS, IN, WEAPON, ITEM, PSTATE, POSE, PHASE, ENEMY, FLAG, RULES, TUNE, ROOM, ROOM_PHASE, WIRE,
     GUST, CRUMBLE, TIDE, TIDE_PERIOD, HP_OF, TIER_OF, POINTS_OF, ORIGIN_OF, projectX, projectY, wireState, gustPhase, gustDir, liftTop,
-    tidePhase, tideLevel, poseOf, aimOf, create, CHEAT, CHEAT_TUNE,
+    tidePhase, tideLevel, poseOf, aimOf, shotSpeed, create, CHEAT, CHEAT_TUNE,
     autopilot: (sim) => BL.raidAutopilot.autopilot(sim), tickets,
     DESTROYED, BOSS_MAIN: Object.freeze(Array.from(BOSS_MAIN)), EPS, PILOT_MEMO
   };

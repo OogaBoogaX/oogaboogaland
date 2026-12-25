@@ -22,7 +22,7 @@
     let version = -1, count = 0, edgeCount = 0, heapCount = 0;
     const centerX = new Float64Array(size), centerZ = new Float64Array(size);
     const xAt = (i) => xs[i], zAt = (i) => zs[i];
-    const createState = () => ({ tx: NaN, tz: NaN, version: -1, count: 0, index: 0, plans: 0,
+    const createState = () => ({ tx: NaN, tz: NaN, version: -1, ringRadius: 0, count: 0, index: 0, plans: 0,
       targetX: 0, targetZ: 0, route: null, laneX: null, laneZ: null });
     const node = (x, z, group) => {
       if (count === size) throw new Error("NPC path node capacity exceeded");
@@ -35,6 +35,17 @@
       edges[edgeCount] = b; costs[edgeCount] = length; next[edgeCount] = heads[a]; heads[a] = edgeCount++;
       edges[edgeCount] = a; costs[edgeCount] = length; next[edgeCount] = heads[b]; heads[b] = edgeCount++;
     };
+    // Keep complete trips for passive walkers and the shared simulation, but put
+    // the common portion of forked trails in the routing graph only once.
+    const forks = path.centerlines.map((line, i) => {
+      for (let j = 0; j < i; j++) {
+        const trunk = path.centerlines[j];
+        let n = 0;
+        while (n < line.length && n < trunk.length && line[n].x === trunk[n].x && line[n].z === trunk[n].z) n++;
+        if (n > 1) return { group: j + 1, start: n - 1 };
+      }
+      return null;
+    });
     const rebuild = () => {
       version = path.version; count = edgeCount = 0;
       // Through traffic stays in the outer half in either direction;
@@ -54,9 +65,17 @@
         if (first >= 0 && previous >= 0 && first !== previous) connect(first, previous);
       }
       for (let line = 0; line < path.centerlines.length; line++) {
-        const points = path.centerlines[line];
+        const points = path.centerlines[line], fork = forks[line];
         let previous = -1;
-        for (let n = 1; n < points.length; n++) {
+        if (fork) {
+          const p = points[fork.start];
+          // The growing ring can swallow the junction. In that case the
+          // clipped branch gets its own ring connection below.
+          for (let i = count - 1; i >= 0; i--) {
+            if (groups[i] === fork.group && Math.abs(xs[i] - p.x) < 1e-6 && Math.abs(zs[i] - p.z) < 1e-6) { previous = i; break; }
+          }
+        }
+        for (let n = fork ? fork.start + 1 : 1; n < points.length; n++) {
           const a = points[n - 1], b = points[n], dx = b.x - a.x, dz = b.z - a.z;
           const steps = Math.ceil(Math.hypot(dx, dz) / SPACING);
           for (let k = n === 1 ? 0 : 1; k <= steps; k++) {
@@ -89,10 +108,14 @@
       // Join curve ends at the ring and at the frontage/pass junctions.
       // Do not connect parallel curves merely because their path masks overlap.
       for (let i = 0; i < count; i++) {
-        if (!groups[i] || heads[i] < 0 || next[heads[i]] >= 0) continue;
+        if (!groups[i] || heads[i] < 0) continue;
+        // A fork can be the first point outside a growing ring. It still
+        // needs an inward link even with several outward neighbours.
+        const nearRing = path.debug.active && Math.hypot(xs[i], zs[i]) < radius + SPACING * 2;
+        if (next[heads[i]] >= 0 && !(nearRing && groups[i - 1] !== groups[i])) continue;
         let closest = -1, best = 0.75 ** 2;
         for (let j = 0; j < count; j++) {
-          if (groups[j] === groups[i]) continue;
+          if (groups[j] === groups[i] || nearRing && groups[j]) continue;
           const distance = (xs[i] - xs[j]) ** 2 + (zs[i] - zs[j]) ** 2;
           if (distance < best) { closest = j; best = distance; }
         }
@@ -326,7 +349,7 @@
     const past = (q, n, x, z) => (x - q.x) * (n.x - q.x) + (z - q.z) * (n.z - q.z) > 0;
     // Whether the straight line from (ax, az) to (bx, bz) comes no nearer the pile's middle than its nearer end, less
     // `SLACK` (under a body's breadth, so a line grazing the ring's own curve still counts as going straight on).
-    const SLACK = 0.25, JOIN = 0.75;
+    const SLACK = 0.25, JOIN = 0.75, MAX_SHORTCUT = 4.5;
     // Where the spoke runs from sample `q`, outside the ring, to `r`, inside it, across the ring itself: the ring meets
     // the spoke there, not at `q`'s own bearing (an oblique spoke otherwise gets a short spur and a kink).
     const meet = (q, r, radius) => {
@@ -343,12 +366,20 @@
       s.tx = tx; s.tz = tz; s.version = stamp(); s.count = s.index = 0; s.plans++;
       let ringFrom = 0, ringTo = 0;
       const radius = path.debug.ringTrafficRadius ?? path.debug.ringCenterRadius;
+      s.ringRadius = radius;
       const from = Math.hypot(p.x, p.z) > radius + 0.5 ? nearest(p.x, p.z, radius) : null;
       const to = Math.hypot(tx, tz) > radius + 0.5 ? nearest(tx, tz, radius) : null;
       // The nearest sample to either end of a leg can lie behind the walker or beyond its goal: a walker between two
       // samples (a leg begun from a route point, or replanned mid-spoke when its slot or the ring changes) would step
       // back to it and turn round, and a goal between two samples would be overshot and walked back to. Start at the
       // first sample ahead of the walker and stop at the last one short of the goal.
+      // A replan on the common trunk can pick the first matching line. Stay
+      // on the destination branch instead of going back to the pile to turn.
+      if (from && to && from.line !== to.line) {
+        const a = from.line[from.i], b = to.line[to.i];
+        if (to.line[from.i]?.x === a.x && to.line[from.i].z === a.z) from.line = to.line;
+        else if (from.line[to.i]?.x === b.x && from.line[to.i].z === b.z) to.line = from.line;
+      }
       if (from && to && from.line === to.line) {
         // Same-spoke travel follows its existing samples directly in either direction.
         const line = from.line, step = from.i <= to.i ? 1 : -1;
@@ -403,32 +434,49 @@
       // walker away and back. The arc is left out whole when the straight line from the point before it (or the
       // walker) to the point after it comes no nearer the pile than its own ends; a turn round the pile keeps all of it,
       // so its curve stays even rather than bent at a shortcut's end.
-      if (ringTo > ringFrom && ringTo < s.count) {
+      if (ringTo > ringFrom) {
+        const jx = s.laneX[ringFrom], jz = s.laneZ[ringFrom], ex = s.laneX[ringTo - 1], ez = s.laneZ[ringTo - 1];
+        // A goal on the ring may already be the last arc sample. Keep the
+        // actual endpoint and trim the join in that case too.
+        if (ringTo === s.count) {
+          ringTo--;
+          s.laneX[ringTo] = tx; s.laneZ[ringTo] = tz;
+        }
         const kx = ringFrom ? s.laneX[ringFrom - 1] : p.x, kz = ringFrom ? s.laneZ[ringFrom - 1] : p.z;
-        if (wide(kx, kz, s.laneX[ringTo], s.laneZ[ringTo])) {
+        // Limit shortcuts to the width of the ring either side of the
+        // junction. A longer chord can clear the pile but double back at a fork.
+        if (Math.hypot(ex - jx, ez - jz) < MAX_SHORTCUT && wide(kx, kz, s.laneX[ringTo], s.laneZ[ringTo])) {
           const drop = ringTo - ringFrom;
           for (let i = ringTo; i < s.count; i++) { s.laneX[i - drop] = s.laneX[i]; s.laneZ[i - drop] = s.laneZ[i]; }
           s.count -= drop;
-        } else {
-          // Kept, the arc still joins each spoke where the drawn spoke bends to meet the ring: its last samples there and
-          // the arc's first or last points lie a few centimetres apart at sharp angles, which a walker overshoots and
-          // turns back to. Within `JOIN` of the join the corner is taken straight, by the same pile rule.
-          const jx = s.laneX[ringFrom], jz = s.laneZ[ringFrom], ex = s.laneX[ringTo - 1], ez = s.laneZ[ringTo - 1];
-          let kx2 = p.x, kz2 = p.z, kept = 0;
-          for (let i = 0; i < s.count; i++) {
-            const x = s.laneX[i], z = s.laneZ[i];
-            const near = Math.hypot(x - jx, z - jz) < JOIN || Math.hypot(x - ex, z - ez) < JOIN;
-            if (near && i + 1 < s.count && wide(kx2, kz2, s.laneX[i + 1], s.laneZ[i + 1])) continue;
-            s.laneX[kept] = x; s.laneZ[kept++] = z; kx2 = x; kz2 = z;
-          }
-          s.count = kept;
         }
+        // Even on a shortcut the last spoke sample can force a sharp
+        // sideways step. Cut both joins by the same pile clearance rule.
+        let kx2 = p.x, kz2 = p.z, kept = 0;
+        for (let i = 0; i < s.count; i++) {
+          const x = s.laneX[i], z = s.laneZ[i];
+          const near = Math.hypot(x - jx, z - jz) < JOIN || Math.hypot(x - ex, z - ez) < JOIN;
+          if (near && i + 1 < s.count && wide(kx2, kz2, s.laneX[i + 1], s.laneZ[i + 1])) continue;
+          s.laneX[kept] = x; s.laneZ[kept++] = z; kx2 = x; kz2 = z;
+        }
+        s.count = kept;
       }
     };
     const target = (cave, tx, tz) => {
       const s = cave.pathing, p = cave.root.position;
       if (!Number.isFinite(tx) || !Number.isFinite(tz)) { s.tx = NaN; s.targetX = p.x; s.targetZ = p.z; return; }
-      if (s.tx !== tx || s.tz !== tz || s.version !== stamp()) prepare(s, p, tx, tz);
+      if (s.tx !== tx || s.tz !== tz || s.version !== stamp()) {
+        // A small resize leaves this lane inside the ring's clearance.
+        // Preserve the fork already chosen instead of snapping to the
+        // nearest sibling. Measure total drift since the last full plan.
+        if (s.version <= -2 && s.version !== stamp() && s.count
+          && Math.abs(path.debug.ringTrafficRadius - s.ringRadius) <= JOIN / 2
+          && Math.hypot(tx - s.tx, tz - s.tz) <= SLACK) {
+          s.laneX[s.count - 1] = s.tx = tx;
+          s.laneZ[s.count - 1] = s.tz = tz;
+          s.version = stamp();
+        } else prepare(s, p, tx, tz);
+      }
       while (s.index < s.count && Math.hypot(s.laneX[s.index] - p.x, s.laneZ[s.index] - p.z) < 0.08) s.index++;
       s.targetX = s.index < s.count ? s.laneX[s.index] : tx;
       s.targetZ = s.index < s.count ? s.laneZ[s.index] : tz;

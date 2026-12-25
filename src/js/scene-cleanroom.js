@@ -13,7 +13,7 @@
   "use strict";
   const BL = window.BL = window.BL || {};
   const { math, models, contributors, hud: hudMod, interact: interactMod, pilot: pilotMod, fx: fxMod } = BL;
-  const CM = BL.cleanroomModels, LD = BL.labDoors, { LESSONS } = BL.cleanroomLessons;
+  const CM = BL.cleanroomModels, LD = BL.labDoors, { LESSONS } = BL.cleanroomLessons, CHECK = BL.cleanroomChecklist, SWEEP = BL.cleanroomSweep, GUESS = BL.cleanroomGuess;
   const { clamp } = math;
   const { createNode, addChild, removeChild, createCamera, stepTweens, tweenCount, traverseVisible } = BL.scene;
   const { LAYOUT, INK, GATES } = CM, { HALL, DECK, STAIR, LOCK, DOOR_Z, BAYS } = LAYOUT, D = LD.DOOR;
@@ -36,20 +36,34 @@
   };
   // In through the doors: a few steps onto the lobby, facing the overlook, the view behind it.
   const ARRIVAL = { position: { x: 0, y: DECK.y, z: HALL.z1 - 5 }, yaw: 0, pitch: 0.24, dist: 4.2 };
-  // The hall's light: bright and even, a little cool, as a clean room's is, with a soft key from over the lobby so
-  // what stands on the floor grounds itself; and no haze.
-  const RENDER_OPTS = {
-    clear: [0.78, 0.83, 0.86], sky: [0.84, 0.86, 0.88], ground: [0.74, 0.76, 0.78], direct: [1, 1, 0.96], directStrength: 0.24, ambientFloor: 0.78,
-    light: { x: 0.3, y: 0.86, z: 0.4 }, shadowCenter: { x: 0, y: 2, z: -7 }, shadowExtent: 40,
-    lights: new Float32Array(BL.glRenderer.POINT_LIGHT_CAPACITY * 8), lightCount: 0, bloomStrength: 0.3
+  // The diffuse ceiling light leaves headroom for the bay lights. Neutral bounce keeps the vertical whites
+  // and the undersides of the equipment legible; the directional key still models the edges of the steel.
+  const HALL_LIGHT = {
+    sky: [0.57, 0.59, 0.61], ground: [0.50, 0.51, 0.52], key: [1, 0.99, 0.96], strength: 0.35,
+    ambientFloor: 0.44, diffuseFloor: 0.27, bloom: 0.29
   };
-  // The fixed lights, [x, y, z, radius, r, g, b]: the doors' glow on the lobby, the arch's, the air shower's, and one
-  // under each side of the deck.
+  const RENDER_OPTS = {
+    clear: [0.66, 0.72, 0.77], sky: HALL_LIGHT.sky, ground: HALL_LIGHT.ground, direct: HALL_LIGHT.key, directStrength: HALL_LIGHT.strength, ambientFloor: HALL_LIGHT.ambientFloor, diffuseFloor: HALL_LIGHT.diffuseFloor,
+    light: { x: 0.3, y: 0.9, z: 0.32 }, shadowCenter: { x: 0, y: 2, z: -7 }, shadowExtent: 40,
+    lights: new Float32Array(BL.glRenderer.POINT_LIGHT_CAPACITY * 8), lightCount: 0, bloomStrength: HALL_LIGHT.bloom
+  };
+  // The fixed lights, [x, y, z, radius, r, g, b], carry the glow of the doors, the gowning arch and the air shower.
   const LIGHTS = [
     [0, DECK.y + 2.4, HALL.z1 - 1.4, 8, 0.25, 0.6, 0.52],
-    [0, 2.3, LOCK.arch.z, 6, 0.2, 0.6, 0.5],
+    [0, 2.3, LOCK.arch.z, 6, 0.07, 0.16, 0.11],
     [0, 2.2, (LOCK.shower.z0 + LOCK.shower.z1) / 2, 5, 0.35, 0.5, 0.6]
   ];
+  // On the epoxy directly below, the work light adds about 0.27/0.29/0.30 to the lighting factor.
+  // The radius and mounting height stay fixed: the dark breaks between bays are as important as the pools.
+  const WORK_LIGHT = { y: 4, radius: 7.5, rgb: [1.24, 1.32, 1.40] };
+  const BAY_LIGHTS = BAYS.map(({ x, z }) => [x, WORK_LIGHT.y, z, WORK_LIGHT.radius, ...WORK_LIGHT.rgb]);
+  // Three concealed wall washers under the far deck, on the axes of the bays. Blue-white rather than another
+  // signal colour. Use only spare light slots, and never a partial set that would unbalance the end wall.
+  const WALL_WASH = { spacing: (LAYOUT.WING.front + LAYOUT.WING.back) / 2, drop: 1.32, offset: 1.65, radius: 6, rgb: [0.09, 0.34, 0.58] };
+  const REAR_LIGHTS = [-WALL_WASH.spacing, 0, WALL_WASH.spacing].map((x) =>
+    [x, DECK.y - DECK.slab - WALL_WASH.drop, HALL.z0 + HALL.wall + WALL_WASH.offset, WALL_WASH.radius, ...WALL_WASH.rgb]);
+  // A softer pair lights the overlook on either side of the stair.
+  const LOBBY_LIGHTS = [-4.6, 4.6].map((x) => [x, DECK.y + 3.2, DECK.lobby + 1.9, 7, 0.26, 0.29, 0.32]);
   // The Canvas 2D renderer paints faces far to near by their middles: the shell's big faces sort as if this much
   // farther, behind what stands in the hall.
   const SHELL_BIAS = 10, GLASS_BIAS = 4;
@@ -62,7 +76,11 @@
     rule: ["Run Offline · Bring your own entropy", "EntropyLab's rule: it is a calculator, not a key generator, and nothing leaves the page."],
     arch: ["Gowning arch", COARSE ? "Stand under it to suit up." : "Stand under it to suit up before the lab floor."],
     shower: ["Air shower", "Its doors never open together. It lets a suited Ooga through."],
-    bay: ["", "This bay's equipment is still on its way."]
+    bay: ["", "This bay's equipment is still on its way."],
+    checklist: ["Lab Explorer · open your lesson checklist"],
+    clipboard: ["Clean Sweep · open the inspection clipboard"],
+    guess: ["Beat the Gorilla · can he guess your next flip?"],
+    sweep: [COARSE ? "Tap to inspect" : "Space beside it to inspect"]
   };
 
   let renderer, game, world, go, root, camera, hud, hooks, input, pilot, fx, canvas = null;
@@ -126,7 +144,7 @@
       pilot.escape();
       return true;
     }
-    return false;
+    return !leaving && BL.crew.signatureKeyDown(e, people);
   };
   // In real mode `counted` is the API's `{ exact, rounded }`, which the tally counts (the pile itself follows the API's).
   const onDonation = (donation, counted = null) => {
@@ -145,6 +163,11 @@
     const shell = CM.shell(), deck = CM.deck(), stair = CM.stair(), air = CM.airlock(), lobby = CM.lobby();
     const far = canvas2d ? { depthBias: SHELL_BIAS } : null;
     add(shell.floor, far); add(shell.walls, far); add(shell.roof, far); add(shell.trim);
+    // The satin floor reflects the hall where a second draw of the room is affordable.
+    if (renderer.kind === "webgl2" && !COARSE && renderer.quality !== "low") {
+      const gloss = CM.glossFloor();
+      s.gloss = add(gloss, { position: gloss.at, rotation: { x: -Math.PI / 2, y: 0, z: 0 }, sightHidden: true });
+    }
     s.roofGlow = add(shell.glow, { sightHidden: true });
     add(deck.flat); add(deck.floor, far); add(deck.glow, { sightHidden: true });
     add(stair.flat); add(stair.glow, { sightHidden: true });
@@ -201,6 +224,9 @@
       const id = i ? "verify" : "offline", n = add(LECTERN(id), { position: { x, y: DECK.y + 1.02 + 0.031, z: z + 0.017 }, rotation: { x: -(Math.PI / 2 - 0.5), y: 0, z: 0 }, sightHidden: true });
       input.add(n, { kind: "lesson", id }, { radius: 0.9 }); targets.push(n);
     });
+    // And the board that counts the lessons read toward Lab Explorer.
+    const [cx, cz] = lobby.checklist, checklist = add(CHECK.geometry(), { position: { x: cx, y: DECK.y + 1.54, z: cz + 0.045 }, sightHidden: true });
+    input.add(checklist, { kind: "checklist" }, { radius: 1.3 }); targets.push(checklist);
     return s;
   };
   const lamp = (i, x, y, z, radius, r, g, b) => {
@@ -208,8 +234,27 @@
     l[o] = x; l[o + 1] = y; l[o + 2] = z; l[o + 3] = radius; l[o + 4] = r; l[o + 5] = g; l[o + 6] = b; l[o + 7] = 0;
   };
   const lightUp = () => {
-    LIGHTS.forEach((l, i) => lamp(i, ...l));
-    RENDER_OPTS.lightCount = LIGHTS.length;
+    const reduced = COARSE || renderer.quality === "low";
+    let count = 0;
+    for (const l of LIGHTS) lamp(count++, ...l);
+    for (let i = 0; i < BAY_LIGHTS.length; i += reduced ? 2 : 1) lamp(count++, ...BAY_LIGHTS[i]);
+    if (!reduced) for (const l of LOBBY_LIGHTS) lamp(count++, ...l);
+    if (!reduced && count + REAR_LIGHTS.length <= BL.glRenderer.POINT_LIGHT_CAPACITY) {
+      for (let i = 0; i < REAR_LIGHTS.length; i++) lamp(count++, ...REAR_LIGHTS[i]);
+    }
+    RENDER_OPTS.lightCount = count;
+  };
+
+  // The four slabs of the viewing deck leave the stair open to the hall roof.
+  const headCeiling = (x, z, feet) => {
+    if (z >= HALL.z1) return DECK.y + (z < copy.wide ? copy.h : copy.mouthH);
+    if (feet < LOCK.h && Math.abs(x) < LOCK.half && z > LOCK.z0 && z < LOCK.z1) {
+      const S = LOCK.shower;
+      return Math.abs(x) < S.half && z > S.z0 && z < S.z1 ? S.h : LOCK.h;
+    }
+    const under = DECK.y - DECK.slab;
+    if (feet < under && (Math.abs(x) >= HALL.x1 - DECK.w || z <= HALL.z0 + DECK.w || z >= DECK.lobby)) return under;
+    return HALL.h;
   };
 
   // The floor an Ooga walks here (`cleanroomModels`): its ground, a step along it on foot, and the same in the air
@@ -233,7 +278,7 @@
   // A hold goes with its Ooga: another player's body the pool has dropped is out of the graph, and its hold is let go.
   const letGo = (hold, cave) => { if (!cave.root.parent) holds.delete(cave); };
   const SPOT = { x: 0, z: 0 }, holds = new Map();
-  let petTold = false, stations = null, staff = null, actPrompt = false, atSpot = null, atTip = null, audio = null, doorsWere = 0;
+  let petTold = false, stations = null, staff = null, sweep = null, guess = null, actPrompt = false, atSpot = null, atTip = null, audio = null, doorsWere = 0;
   // What the sound's bed follows: the air shower's blast and the grinders' spin, and where each is.
   const ROOM = { shower: 0, grind: 0, showerAt: { x: 0, z: (LOCK.shower.z0 + LOCK.shower.z1) / 2 }, grindAt: { x: 0, z: 0 } };
   const petLife = (cave, feet) => {
@@ -285,8 +330,10 @@
   // bay's lines runs its demonstration. A console with none opens the lesson.
   const openLesson = (id) => hud.openBoard(BL.cleanroomLessons.board(id).open());
   const work = (at) => { if (at.press() === false) openLesson(at.id); };
+  // (a prop of the sweep, its clipboard, or the gorilla's stand, before the bay it stands in)
+  const placeAt = (x, z, feet) => sweep.near(x, z, feet) || guess.near(x, z, feet) || stations.near(x, z, feet);
   const useStation = (x, z, reach, feet) => {
-    const at = stations && stations.near(x, z, feet);
+    const at = stations && placeAt(x, z, feet);
     if (!at) return false;
     work(at);
     return true;
@@ -307,6 +354,9 @@
   // The doors' passage and the room past them, where the view may stand behind whoever comes in.
   const inDoorway = (p) => Math.abs(p.x) < copy.w / 2 && p.z > HALL.z1 - 0.7 && p.y > DECK.y && p.y < DECK.y + copy.h;
 
+  // The floor with what stands on it: the stations, the gorilla's stand, and the sweep's `extra`.
+  const layFloor = (extra) => { CM.furnish([...BL.cleanroomStations.blocks(), ...GUESS.blocks(), ...extra]); CM.floorOf(world.cleanroomRoom || null); };
+
   const enter = (ctx) => {
     ({ renderer, game, world, go } = ctx);
     canvas = ctx.canvas;
@@ -316,8 +366,7 @@
     hud.setAreaLabel("LAB");
     hooks = {};
     input = interactMod.create({ canvas: ctx.canvas, renderer, camera, hooks });
-    CM.furnish(BL.cleanroomStations.blocks());
-    CM.floorOf(world.cleanroomRoom || null);
+    layFloor(SWEEP.blocks());
     const clampTarget = (p) => {
       p.y = clamp(p.y, 0.5, HALL.h - 2.5);
       if (inDoorway(p)) { p.x = clamp(p.x, -copy.w / 2 + 0.5, copy.w / 2 - 0.5); p.z = Math.min(p.z, copy.wide - 0.6); return; }
@@ -374,6 +423,10 @@
         if (o.kind === "bay") return openLesson(BAYS[o.bay].id);
         if (o.kind === "lesson") return openLesson(o.id);
         if (o.kind === "rule") return openLesson("offline");
+        if (o.kind === "checklist") return hud.openBoard(CHECK.board);
+        if (o.kind === "clipboard") return sweep.open();
+        if (o.kind === "guess") return guess.open();
+        if (o.kind === "sweep") return sweep.tap(o, people && people.player);
         if (o.kind === "staff") return staff.poke(o.at);
         if (o.kind === "item") return tapItem(stations.items[o.at]);
         if (TIPS[o.kind]) hud.toast(TIPS[o.kind][1]);
@@ -398,9 +451,15 @@
       else if (!leaving && action.startsWith("mode-")) pilot.modeAction(action);
     });
     hud.setStats(game.state);
-    fx = fxMod.create({ root, input, hooks, hud, game, world, renderer, camera, overlay: ctx.overlay, tickerAt: { x: 0, y: 8, z: 0 } });
+    fx = fxMod.create({ smokeFree: true, root, input, hooks, hud, game, world, renderer, camera, overlay: ctx.overlay, tickerAt: { x: 0, y: 8, z: 0 } });
     scene = build();
+    // The staff plan their ways clear of every place a sweep could put something.
+    layFloor(SWEEP.everywhere());
     staff = BL.cleanroomStaff.create({ root, stations, input, targets, lessons: LESSONS, fx });
+    layFloor(SWEEP.blocks());
+    sweep = SWEEP.create({ root, hud, input, targets, fx, sound: (name, x, y, z, loud) => audio.cue(name, x, y, z, loud), onPlaced: (blocks) => layFloor([...SWEEP.blocks(), ...blocks]),
+      puff: (x, y, z, vx, vy, vz, life) => { fx.spawnParticle(mist, x, y, z, vx, vy, vz, life, 4, 0.4); } });
+    guess = GUESS.create({ root, hud, input, targets, fx, sound: (name, x, y, z, loud) => audio.cue(name, x, y, z, loud), host: () => staff.list.find((g) => g.id === "entropy").agent, flipper: stations.items.find((i) => i.name === "Coin flipper") });
     suit = BL.cleanroomSuit.create({ renderer });
     audio = BL.cleanroomAudio.create();
     doorsWere = 0;
@@ -425,7 +484,7 @@
     if (playerName) {
       // Keep the visitor's weapons and magazines across the doorway, as the hangar does.
       playerWorld = { level: 0, weapons: world.weapons, magazine: world.magazine };
-      const shared = { root, input, hud, game, world: playerWorld, playerName, weaponsEnabled: true, fx, viewYaw: 0, outsideActors, outsideActorHeight: BL.remotePlayers.BODY_HEIGHT,
+      const shared = { headCeiling, root, input, hud, game, world: playerWorld, playerName, weaponsEnabled: true, fx, viewYaw: 0, outsideActors, outsideActorHeight: BL.remotePlayers.BODY_HEIGHT,
         groundAt: groundFor, walkable: walkableFor, flyable: flyableFor, reloadPolicy, useNear: useStation };
       people = shared.crew = BL.crew.create(shared);
       world.weapons = playerWorld.weapons;
@@ -452,6 +511,7 @@
       }
     }
     unsubscribeAccount = BL.net.subscribe(accountChanged);
+    CHECK.start(hud, openLesson);
     // Other signed-in players in the clean room, as the Oogas they drive, suited wherever they stand on the clean side.
     remotes = BL.remotePlayers.create({ root, crew: people, fx, unarmed: true,
       posed: (cave, feetY) => { suit.wear(cave, CM.cleanSide(cave.root.position.x, cave.root.position.z, feetY) ? 1 : 0); petLife(cave, feetY); } });
@@ -465,7 +525,7 @@
     scene_.debug = {
       hud, camera, controls: pilot.controls, pilot, crew: people, cavemen: people ? people.cavemen : null,
       cleanroom: { layout: LAYOUT, lock, get scene() { return scene; }, get avatar() { return avatar; }, get doors() { return doors; }, get walk() { return doorWalk; },
-        get suit() { return suit; }, get suitLevel() { return suitLevel; }, set suitLevel(v) { suitLevel = v; }, get copy() { return copy; }, get stations() { return stations; }, get staff() { return staff; }, get audio() { return audio; } }
+        get suit() { return suit; }, get suitLevel() { return suitLevel; }, set suitLevel(v) { suitLevel = v; }, get copy() { return copy; }, get stations() { return stations; }, get staff() { return staff; }, get sweep() { return sweep; }, get guess() { return guess; }, get audio() { return audio; } }
     };
   };
 
@@ -568,7 +628,7 @@
     // console, a piece of equipment, or anywhere else in a bay its demonstration); seated on a stool, for getting up.
     stations.update(dt);
     const seated = !!drivenHere && !!drivenHere.camp.seat;
-    const at = drivenHere && !seated ? stations.near(drivenHere.root.position.x, drivenHere.root.position.z, drivenHere.root.position.y - drivenHere.baseY) : null;
+    const at = drivenHere && !seated ? placeAt(drivenHere.root.position.x, drivenHere.root.position.z, drivenHere.root.position.y - drivenHere.baseY) : null;
     if (seated) { hud.setAct("STAND"); actPrompt = true; }
     else if (at) { hud.setAct(at.label); actPrompt = true; }
     else if (actPrompt) { actPrompt = false; pilot.showAct(); }
@@ -592,6 +652,8 @@
     }
     // The staff work their bays' equipment.
     staff.update(dt, ear);
+    sweep.update(dt, ear);
+    guess.update(dt, ear);
     remotes.update(dt);
     suit.paint();
     holds.forEach(letGo);
@@ -619,10 +681,13 @@
     if (!leaving) world.pilot = pilot.player ? pilot.player.traits.name : null;
     unsubscribeAccount();
     unsubscribeAccount = null;
+    CHECK.stop();
     BL.net.setBody(null);
     if (doorWalk) doorWalk.reset();
     staff.dispose();
-    staff = null;
+    sweep.dispose();
+    guess.dispose();
+    staff = sweep = guess = null;
     remotes.dispose();
     remotes = null;
     footsteps.dispose();
@@ -646,8 +711,10 @@
     return { targets: count };
   };
   const liveGeometry = (set) => {
-    if (scene) { for (let i = 0; i < 3; i++) set.add(CM.lockLamp(i)); set.add(CM.totem().done).add(CM.totem().glow); }
+    if (scene) { for (let i = 0; i < 3; i++) set.add(CM.lockLamp(i)); set.add(CM.totem().done).add(CM.totem().glow).add(CHECK.geometry()); }
     if (staff) staff.liveGeometry(set);
+    if (sweep) sweep.liveGeometry(set);
+    if (guess) guess.liveGeometry(set);
     if (doors) doors.liveGeometry(set);
     if (suit) suit.liveGeometry(set);
     if (stations) stations.liveGeometry(set);
@@ -674,10 +741,11 @@
     // Voice zone: the EntropyLab group, which its cave on the island shares (`lab`).
     voiceZone: "lab.cleanroom",
     micKey: true,
-    controlsHelp: (touch) => { const help = pilot.controlsHelp(touch, ["weapon", "attack", "swapWeapon"]); help.title = "EntropyLab · " + help.title; return help; },
+    controlsHelp: (touch) => { const help = BL.crew.signatureHelp(pilot.controlsHelp(touch, ["weapon", "attack", "swapWeapon"]), pilot.player, touch); help.title = "EntropyLab · " + help.title; return help; },
     controlsHelpHold: (on) => { pilot.controls.reset(); pilot.setMenuOpen(on, false); },
     id: "cleanroom", buildSteps, enter, update, overlay, onDonation, onKey, renderOpts: RENDER_OPTS, stay, leave, stats, liveGeometry,
     root: null, camera: null, input: null, debug: null,
+    get walkingToHub() { return doorWalk?.phase === "opening" || doorWalk?.phase === "walking"; },
     get inMotion() { return !!fx && fx.inMotion; }
   });
 })();

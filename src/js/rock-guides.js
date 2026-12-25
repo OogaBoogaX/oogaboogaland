@@ -75,13 +75,13 @@
     };
     const add = (kind, source, basement, index) => {
       const sx = Math.sin(source.angle || 0), sz = -Math.cos(source.angle || 0);
-      const floor = kind === "ramp" ? basement ? H.basement.floor : H.floor : source.floor;
-      const height = kind === "ramp" ? basement ? H.ceiling - H.floor : 3.5 : source.ceiling - floor;
+      const floor = kind === "ramp" ? source.to.y : source.floor;
+      const height = kind === "ramp" ? basement ? H.basement.height : 3.5 : source.ceiling - floor;
       const ceiling = kind === "ramp" ? source.samples[0].y + height : source.ceiling;
       const context = { kind, index, basement, source, sx, sz, floor, ceiling, height, windows: [], groups: new Map(), surfaceFaces: [], surfaceGroupMap: new Map(), surfaceGroups: [], surfaceGroupSums: [], surfaceColumns: [], surfaceColumnMap: new Map(), surface: null, surfaceCount: 0, surfaceGroupCount: 0, lines: null, count: 0, bounds: new Float32Array([Infinity, Infinity, Infinity, -Infinity, -Infinity, -Infinity]), searchBounds: new Float64Array([Infinity, floor - 0.4, Infinity, -Infinity, ceiling + 0.4, -Infinity]) };
       context.walls = []; context.wallMap = new Map(); context.surfaceWallGroups = []; context.surfaceSamples = [];
       const search = context.searchBounds;
-      const gallery = kind === "common" && !basement ? H.gallery : null;
+      const outlooks = kind === "common" ? (basement ? H.basement : H).outlooks : null;
       const balconies = kind === "common" ? basement ? H.basement.balconies : H.balconies : null;
       const balconyContains = (balcony, radius, angle, margin) => {
         const angularMargin = radius > margin ? margin / radius : 0;
@@ -100,7 +100,7 @@
         search[0] = Math.min(search[0], p.x - width); search[2] = Math.min(search[2], p.z - width);
         search[3] = Math.max(search[3], p.x + width); search[5] = Math.max(search[5], p.z + width);
       } else {
-        const radius = kind === "common" ? Math.max(gallery ? gallery.radius : source.radius, ...(balconies || []).map((balcony) => balcony.openingRadius)) + 0.4 : Math.hypot(source.width, source.depth) / 2 + 0.4;
+        const radius = kind === "common" ? Math.max(source.radius, ...outlooks.map(o => o.radius), ...(balconies || []).map((balcony) => balcony.openingRadius)) + 0.4 : Math.hypot(source.width, source.depth) / 2 + 0.4;
         search[0] = source.x - radius; search[2] = source.z - radius; search[3] = source.x + radius; search[5] = source.z + radius;
         if (kind === "room") {
           const corridor = (source.corridorWidth ?? source.width - 1.3) / 2 + 0.4;
@@ -124,13 +124,18 @@
         if (kind === "common") {
           const radius = Math.hypot(x - source.x, z - source.z), angle = Math.atan2(x - source.x, source.z - z);
           const angularMargin = radius > margin ? margin / radius : 0;
-          if (radius <= source.radius + margin || !!gallery && radius <= gallery.radius + margin && angle >= gallery.startAngle - angularMargin && angle <= gallery.endAngle + angularMargin) return true;
-          if (balconies) for (const balcony of balconies) if (balconyContains(balcony, radius, angle, margin)) return true;
+          if (radius <= source.radius + margin) return true;
+          for (const bay of outlooks) {
+            if (y < bay.floor - margin || y > bay.floor + H.basement.height + margin) continue;
+            if (radius < bay.turn - margin && Math.abs(angle) < bay.throat - angularMargin) continue;
+            if (radius <= bay.radius + margin && angle >= bay.startAngle - angularMargin && angle <= bay.endAngle + angularMargin) return true;
+          }
+          if (balconies) for (const balcony of balconies) if (y >= balcony.floor - margin && balconyContains(balcony, radius, angle, margin)) return true;
           return false;
         }
         const dx = x - source.x, dz = z - source.z, along = dx * sx + dz * sz, across = Math.abs(dx * -sz + dz * sx);
         const approach = (source.approach.x - source.x) * sx + (source.approach.z - source.z) * sz;
-        return across <= source.width / 2 + margin && Math.abs(along) <= source.depth / 2 + margin && across + Math.abs(along) <= (source.width + source.depth) / 2 - 0.55 + margin * 2 || along >= approach - margin && along <= -source.depth / 2 + 1.15 + margin && across <= (source.corridorWidth ?? source.width - 1.3) / 2 + margin;
+        return across <= source.width / 2 + margin && Math.abs(along) <= source.depth / 2 + margin && across + Math.abs(along) <= (source.width + source.depth) / 2 - 0.25 + margin * 2 || along >= approach - margin && along <= -source.depth / 2 + 1.15 + margin && across <= (source.corridorWidth ?? source.width - 1.3) / 2 + margin;
       };
       contexts.push(context);
       return context;

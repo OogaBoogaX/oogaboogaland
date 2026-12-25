@@ -428,7 +428,7 @@ test("contract: one hub host serves both socket homes, fences old frames on wake
     seat.until = (await send({ op: "socketRenew", seats: [seat] })).expiresAt;
     const p = { id, seat, props: true, crew: true, ws: id };
     const room = { env, islandName: "island:" + seat.home, players: new Map([[id, p]]), p,
-      npcEligible: q => !q.held, catalog: { enabled: false }, inspect: { count() {} },
+      npcEligible: q => !q.held, inspect: { count() {} },
       scheduleAlarm() {}, background: fn => calls.push(fn), broadcast() {},
       hubFrame(frame) { this.lastFrame = frame; return this.relay.receive(frame); },
       async hubProp(input) { return this.relay.input(input); },

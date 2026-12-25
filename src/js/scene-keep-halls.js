@@ -106,6 +106,8 @@
   const SHARD_DUST = { every: 0.06, bits: ["#c77dff", "#ff6ad5", "#e0aaff", "#ff9de6", "#9d4edd"].map((c) => BL.models.particleGeometry(c, 0.07, 1)) };
   // The pixie dust rising off the top level's fire.
   const FIRE_DUST = ["#ffd27a", "#fff3c4", "#ffb347", "#ff9de6", "#ffffff"].map((c) => BL.models.particleGeometry(c, 0.06, 1));
+  // The blue embers off the ring in its mage's staff, one every `every` seconds.
+  const MAGE_EMBERS = { every: 0.45, bits: ["#2f8cff", "#1660f0", "#7cc4ff"].map((c) => BL.models.particleGeometry(c, 0.026, 1)) }, MAGE_EMBER = { x: 0, y: 0, z: 0 };
   // Cold Storj's circle in its cave (keep-halls-layout.js `STORJ_CAVE.circle`): the great die's and the portal's blue
   // and white fairy dust (as the yard's dice by the dock, scene-keep.js `DICE_DUST`), a mote from one or the other every
   // `every` s while the visitor is in the cave; `beams` spectral curtains of light (keep-models.js `auroraBeam(4)`) on the
@@ -338,6 +340,11 @@
         s.storjBeams.push({ n, onDie, x: c.x + (Math.random() - 0.5) * 2 * spread, z: c.z + (Math.random() - 0.5) * 2 * spread, tall: B.tall[0] + Math.random() * (B.tall[1] - B.tall[0]), wide: B.wide[0] + Math.random() * (B.wide[1] - B.wide[0]), phase: Math.random() * 10 });
       }
       s.storjCircle = { x: c.x, z: c.z, dust: 0 };
+      // Its mage, in a node of his own that turns him to the tunnel.
+      const W = C.mage, m = at(W.x, W.z), stand = createNode({ position: { x: m.x, y: deep, z: m.z }, rotation: { x: 0, y: W.yaw, z: 0 } });
+      s.storjMage = BL.keepMage.create(renderer.kind === "canvas2d", true);
+      s.storjMage.place(0, 0, W.r); s.mageEmbers = 0;
+      addChild(stand, s.storjMage.node); addChild(s.storj, stand);
       lamp(s, Q.x, deep + 3, Q.z, 16, ICE_TINT);
     }
     // What each door shows of the yard outside.
@@ -386,7 +393,7 @@
       s.merchantBeam = { beam: glow(KM.glowBeam()), aura: glow(KM.glowDisc()), ring: glow(KM.glowRing()), on: false, at: 0, k: 0 };
     }
     // The seats, as the crew sits its player in one: the stand-up spot a pace in front of each.
-    for (const q of L.SEATS) s.seats.push({ kind: "chair", frontClearance: q.walk ? .12 : .31, counterHeight: q.walk ? .92 : .725, trimHeight: .055, x: q.x, y: q.y, z: q.z, floor: q.floor, ry: q.ry, ground: false, sitter: null, head: null, headOf: null, walkAt: q.walk || { x: q.x + Math.sin(q.ry) * 1.0, z: q.z + Math.cos(q.ry) * 1.0 } });
+    for (const q of L.SEATS) s.seats.push({ kind: "chair", seatFront: .5, frontClearance: q.walk ? .12 : .31, counterHeight: q.walk ? .92 : .725, trimHeight: .055, x: q.x, y: q.y, z: q.z, floor: q.floor, ry: q.ry, ground: false, sitter: null, head: null, headOf: null, walkAt: q.walk || { x: q.x + Math.sin(q.ry) * 1.0, z: q.z + Math.cos(q.ry) * 1.0 } });
     // The candles floating in a ring over the top level, each at its own height and bob: the first five orange and
     // not lit, the rest burning steadily.
     s.candles = createNode({ position: { x: CANDLES.at.x, y: CANDLES.y, z: CANDLES.at.z } });
@@ -620,7 +627,7 @@
   const clampCamera = (p) => {
     const a = avatar && avatar.root.position;
     if (!a) return false;
-    HEAD.x = a.x; HEAD.y = a.y - avatar.baseY + avatar.bodyHeight * 0.85; HEAD.z = a.z;
+    HEAD.x = a.x; HEAD.y = a.y - avatar.baseY + (avatar.visualHeight ?? avatar.bodyHeight) * 0.85; HEAD.z = a.z;
     if (!L.airAt(HEAD.x, HEAD.y, HEAD.z)) return false;
     const dx = p.x - HEAD.x, dy = p.y - HEAD.y, dz = p.z - HEAD.z, d = Math.hypot(dx, dy, dz);
     if (d < 1e-6) return false;
@@ -740,6 +747,7 @@
       else if (action === "reset-view") pilot.resetCamera();
       else if (action === "act") pilot.action();
       else if (action === "jetpack-toggle") toggleJetpack();
+      else if (action.startsWith("weapon-")) pilot.weaponAction(action);
       else if (action === "mode-preset") return presetView(value);
       else if (!leaving && action.startsWith("mode-")) pilot.modeAction(action);
     });
@@ -758,7 +766,7 @@
     world.pilot = null;
     if (playerName) {
       playerWorld = { level: 0, weapons: world.weapons, magazine: world.magazine };
-      const shared = { root, input, hud, game, world: playerWorld, playerName, weaponsEnabled: true, fx, onSwing: (cave, charge, step) => scene && scene.foes && scene.foes.swung(cave, charge, step), onCast: (cave, charge) => scene && scene.foes && scene.foes.cast(cave, charge, shared.aimTarget), onSpell: (cave, phase, lead) => scene && scene.foes && scene.foes.spell(cave, phase, lead), viewYaw: 0, outsideActors: () => remotes ? remotes.actors() : NO_ACTORS, outsideActorHeight: BL.remotePlayers.BODY_HEIGHT,
+      const shared = { headCeiling: L.ceilingAt, root, input, hud, game, world: playerWorld, playerName, weaponsEnabled: true, fx, onSwing: (cave, charge, step) => scene && scene.foes && scene.foes.swung(cave, charge, step), onCast: (cave, charge) => scene && scene.foes && scene.foes.cast(cave, charge, shared.aimTarget), onSpell: (cave, phase, lead) => scene && scene.foes && scene.foes.spell(cave, phase, lead), viewYaw: 0, outsideActors: () => remotes ? remotes.actors() : NO_ACTORS, outsideActorHeight: BL.remotePlayers.BODY_HEIGHT,
         groundAt: groundFor, walkable: walkableFor, flyable: flyableFor, ceilingAt: ceilingFor, jetpackAllowed: () => !(fud && fud.inStage), useNear };
       people = shared.crew = BL.crew.create(shared);
       world.weapons = playerWorld.weapons;
@@ -845,6 +853,25 @@
       fx.spawnParticle(B.bits[(Math.random() * B.bits.length) | 0], x, (onDie ? top : water) + Math.random() * 0.5, z, (Math.random() - 0.5) * 0.3, 1.2 + Math.random() * 1.6, (Math.random() - 0.5) * 0.3, 3 + Math.random() * 2.5, 3, -0.35, -100);
     }
   };
+  // Cold Storj's mage, while the visitor is in its cave: told of everyone near him, as he stands (`mage.yaw`), what
+  // blocks a walker going where he does but never onto the visitor, and blue embers off the ring in his staff.
+  const mageSees = (m, cave) => {
+    const W = L.STORJ_CAVE.mage, p = cave.root.position, x = p.x - W.x, z = p.z - W.z, sn = Math.sin(W.yaw), cs = Math.cos(W.yaw);
+    m.see(cave, x * cs - z * sn, p.y - cave.baseY + L.STORJ_CAVE.entry.drop, x * sn + z * cs);
+  };
+  const storjMage = (s, dt, driven) => {
+    const W = L.STORJ_CAVE.mage, m = s.storjMage, sn = Math.sin(W.yaw), cs = Math.cos(W.yaw);
+    if (driven) mageSees(m, driven);
+    for (const rec of BL.net.remotes.values()) { const body = remotes.body(rec.id); if (body && body.root.visible) mageSees(m, body); }
+    m.update(dt, Math.hypot(camera.position.x - W.at.x, camera.position.z - W.at.z));
+    const x = W.x + m.at.x * cs + m.at.z * sn, z = W.z - m.at.x * sn + m.at.z * cs;
+    if (!driven || Math.hypot(driven.root.position.x - x, driven.root.position.z - z) > W.r + 0.5) L.standMage(x, z);
+    if ((s.mageEmbers -= dt) <= 0) {
+      s.mageEmbers = MAGE_EMBERS.every * (0.5 + Math.random());
+      const e = m.ember(MAGE_EMBER);
+      fx.spawnParticle(MAGE_EMBERS.bits[(Math.random() * MAGE_EMBERS.bits.length) | 0], e.x, e.y, e.z, (Math.random() - 0.5) * 0.3, 0.35 + Math.random() * 0.5, (Math.random() - 0.5) * 0.3, 1.2 + Math.random() * 1.2, 3, -0.3, -100);
+    }
+  };
   const update = (dt, elapsed) => {
     const s = scene;
     // The walls' music, carried on from the yard (keep-audio.js `music`), all through the keep.
@@ -864,7 +891,7 @@
       // middle of its own area, under that area's zone (zone-map.js `frameZone`), and other pages add the middle back.
       const p = drivenHere.root.position, zone = ZM.frameZone("keep-halls", p.x, p.z, BL.net.state.zone), at = ZM.originOf(zone);
       BL.net.setZone(zone);
-      BL.net.sendPose(p.x - at.x, p.y - drivenHere.baseY, p.z - at.z, drivenHere.root.rotation.y, null, 0, BL.crew.weaponFlags(drivenHere), BL.crew.visualState(drivenHere));
+      BL.net.sendPose(p.x - at.x, p.y - drivenHere.baseY, p.z - at.z, drivenHere.root.rotation.y, null, BL.crew.jetFlags(drivenHere), BL.crew.weaponFlags(drivenHere), BL.crew.visualState(drivenHere));
       BL.keepHealth.report(!!(fud && fud.frozen));
       BL.keepHealth.tick(dt);
       if (!leaving) BL.visitSpot.note("keephalls", "", drivenHere);
@@ -897,7 +924,7 @@
     if (s.storj.visible !== inStorj) { s.storj.visible = inStorj; camera.far = inStorj ? STORJ_FAR : FAR; }
     if (inStorj && !s.storjSea) s.storjSea = BL.keepStorjCave.sea(s.storj, renderer.kind === "canvas2d");
     if (inStorj) s.storjSea.update(elapsed, CALM.matches, 0, NO_SHARKS);
-    if (inStorj) storjCircle(s, dt, elapsed);
+    if (inStorj) { storjCircle(s, dt, elapsed); storjMage(s, dt, drivenHere); }
     // Kept to a grid (`SHADOW_STEP` across, `SHADOW_RISE` up), so the light holds still and the renderer's baked shadow
     // of what stands still is kept between steps.
     const snap = (v, step) => Math.round(v / step) * step;
@@ -999,7 +1026,7 @@
       pilot.escape();
       return true;
     }
-    return false;
+    return !leaving && BL.crew.signatureKeyDown(e, people);
   };
   const onDonation = (donation, counted = null) => {
     game.recordDonation(donation, counted && counted.exact);
@@ -1097,7 +1124,7 @@
     keeps: ["keep"],
     voiceZone: "byzantine-keep.halls",
     micKey: true,
-    controlsHelp: (touch) => { const help = pilot.controlsHelp(touch, ["jetpack"]); help.title = "Valhodl · " + help.title; help.rows.push(BL.controlsHelp.row(["1", "4"], "Choose a weapon (1 to 4)"), BL.controlsHelp.row(["tab"], "Weapon wheel · W A S D switch weapons")); return help; },
+    controlsHelp: (touch) => { const help = BL.crew.signatureHelp(pilot.controlsHelp(touch, ["jetpack"]), pilot.player, touch); help.title = "Valhodl · " + help.title; help.rows.push(BL.controlsHelp.row(["1", "4"], "Choose a weapon (1 to 4)"), BL.controlsHelp.row(["tab"], "Weapon wheel · W A S D switch weapons")); return help; },
     controlsHelpHold: (on) => { pilot.controls.reset(); pilot.setMenuOpen(on, false); },
     id: "keephalls", buildSteps: () => HM.buildSteps(), enter, update, overlay, onDonation, onKey, renderOpts: RENDER_OPTS, stay, leave, stats, liveGeometry,
     root: null, camera: null, input: null, debug: null, agent: null, agentView: null, agentControls: null, agentHandoff: null,

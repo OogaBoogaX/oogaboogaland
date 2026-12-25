@@ -9,8 +9,9 @@ const root = new URL('../', import.meta.url);
 const target = new URL('worker/src/rescue-routes.js', root);
 const modules = ['math', 'scene', 'build-tasks', 'compact-geometry', 'terrain', 'models', 'sign-glyphs', 'hub-models', 'dressing', 'dressing-mediterranean',
   'dressing-chora', 'dressing-coastal', 'convex', 'solid-props', 'ooga-portal-models',
-  'dsb-coast', 'dsb-geography', 'dsb-models', 'dsb-nature', 'dsb-exterior', 'dsb-enrichment',
-  'dsb-town', 'dsb-atmosphere', 'dsb-olympus', 'farmer-models', 'dsb-vacancies', 'dsb-noderunner', 'dsb-collision'];
+  'dsb-coast', 'dsb-harbor', 'dsb-geography', 'dsb-models', 'dsb-nature', 'dsb-exterior', 'dsb-enrichment',
+  'dsb-town', 'dsb-atmosphere', 'dsb-olympus', 'farmer-models', 'dsb-vacancies', 'dsb-performance', 'dsb-noderunner', 'dsb-slide-models', 'dressing-beach', 'dsb-beach',
+  'dsb-life-models', 'dsb-island-life', 'dsb-collision'];
 const sha = value => createHash('sha256').update(value).digest('hex');
 // Fail closed if a refactor makes a boundary disappear or ambiguous. These are
 // complete declarations from the page, not a second implementation of physics.
@@ -32,6 +33,7 @@ export async function routeSources() {
     lampBuild: section(scene, '    const lampGeometry=', '    sampleDaylight();'),
     portara: section(scene, '    const portara=S.createNode', '    panel=document.getElementById'),
     exterior: section(scene, '    nature=yield* BL.dsbNature.createSteps', '    waterInteraction=BL.dsbWaterInteraction.create'),
+    islandLife: section(scene, '    islandLife=BL.dsbIslandLife.create', '\n'),
     collision: section(scene, '    collision=BL.dsbCollision.create', '\n'),
     ground: section(scene, '    const groundAt=', '    pilot=BL.pilot.create'),
     walk: section(scene, '    const walkable=', '    const flyable='),
@@ -66,7 +68,11 @@ export async function buildRescueTerrain(input = null) {
     const floor=land.heightAt(-45,-48),gate=BL.oogaPortalModels.build(2.5,2.8,BL.dsbAtmosphere.portaraAperture);
     ${parts.portara}
     const noderunner=BL.dsbNoderunner.create({root:exterior,land});
-    ${parts.exterior.replace('    atmosphere.dress(enrichment);', '')}
+    ${parts.exterior}
+    // Include the passage and tables. No animation or UI runs during the bake.
+    const waterInteraction=null,hud=null;
+    let islandLife;
+    ${parts.islandLife}
     ${parts.collision}
     ${parts.ground}
     ${parts.walk}
@@ -77,7 +83,7 @@ export async function buildRescueTerrain(input = null) {
     ${parts.clear}
     ${parts.seed}
     return {land,groundAt:(x,z,feet)=>groundAt(x,z,feet,undefined,DOG),clear,homes,solids:collision.solids,random:BL.math.mulberry32,
-      dispose:()=>{collision.dispose();vacancies.dispose();olympus.dispose();town.dispose();
+      dispose:()=>{collision.dispose();islandLife.dispose();vacancies.dispose();olympus.dispose();town.dispose();
         enrichment.dispose();detail.dispose();nature.dispose();noderunner.dispose();}};
   })()`, context, { filename: 'rescue-route-terrain.js' });
   let step;

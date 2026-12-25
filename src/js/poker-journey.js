@@ -1,28 +1,29 @@
 // Ember Den railway service. Only the punched ticket lives beyond the visit.
 (() => {
   "use strict";
-  const BL=window.BL, R=BL.pokerRailway, E=BL.pokerExhibits, D=BL.pokerDispatch, {edge,cab,cars,engines,pitch,tailZ,shift}=R;
+  const BL=window.BL, L=BL.pokerLedger, R=BL.pokerRailway, E=BL.pokerExhibits, D=BL.pokerDispatch, F=BL.pokerFixes.fixes, {edge,cab,cars,engines,pitch,tailZ,shift}=R;
   const chapters=BL.pokerCarriages.chapters,key="obl.den.sovereign.1";
   const numbers=cars.map((_,i)=>i?String(i):"C");
   const locations=cars.map((name,i)=>i?i+" / 12  ·  "+name:"Engine cab");
-  // Three notches on the cab pedal. Use their actual room positions so
-  // a spectator sees the selected renewal without receiving the local bill.
-  const pedal=units=>cab+(units===1?.12:units===2?.24:.36);
+  // Where a hand reaches the red brake in the cab and the cord in car 12. The room already sends
+  // every body’s place, so standing exactly there is how the others see and hear the pull.
+  const cordPages=["cord","run","result"];
+  const markX=cab+.36,brakeAt=-1.92,cordAt=tailZ-1.2,RUN=20;
   const labels=["All aboard","Nothing stops this train","Proof of work","Running hot","Six confirmations",
     "The accountant","Time traveller","Genesis passenger","Hard cap","Balanced books","6102","Block clock","Night service","Chief engineer","Night supper","The last sat"];
   const stories=[
-    "Follow a U.S. Treasury bill from Washington to a saver. Pull the brake to see who pays more when rates rise.",
-    "In fiscal 2024 the U.S. collected $4,919 billion and spent $6,752 billion. That year’s $1,833 billion gap was the deficit. Debt is what remains owed over time.",
+    "Everybody grabs the red handle first. Pull it, then walk back through the cars and see what the engine is hauling.",
+    "In fiscal "+L.year+" the U.S. collected $"+Math.round(L.receipts).toLocaleString("en-US")+" billion and spent $"+Math.round(L.outlays).toLocaleString("en-US")+" billion. That year’s gap of nearly $2 trillion was the deficit. Debt is what remains owed over time.",
     "An old fixed-rate Treasury note keeps its coupon. Only the debt refinanced at higher yields gets more expensive in this model.",
     "Payroll taxes help fund Social Security. With fewer workers per beneficiary, current income can fall short.",
     "Medicare helps pay for care. Alden sees high U.S. costs per patient as a persistent budget pressure.",
     "Alden links overseas military commitments to U.S. borrowing. A Navy order today can require payments over several budgets. Taxes or cuts elsewhere could offset them.",
     "The Fed sets monetary policy. Treasury borrows at market yields. The Fed does not automatically buy the deficit.",
-    "Treasury sells bills at auction. Here a dealer resells one to you. Treasury still owes its face value at maturity.",
+    "Treasury sells bills at auction. The fewer lenders turn up, the less it gets for the same promise to pay.",
     "Alden argues that U.S. tax receipts depend partly on asset markets. Fewer profitable stock sales can hurt revenue even with steady wages.",
     "Alden argues that political divisions make a lasting U.S. budget deal difficult. The programs someone wants to cut often have defenders in Congress.",
-    "A U.S. saver gets $102 back on $100. A $100 grocery basket now costs $105. The saver earned interest but is $3 short.",
-    "Washington can change a borrowing plan. Bitcoin blocks arrive at unpredictable intervals. Follow the supply rules into car 12.",
+    "A $100 note stays a $100 note while the menu moves. Set how fast prices rise and see how much supper it still buys.",
+    "Congress can vote to borrow more. Nobody on this train can move this throttle. Try it, then follow the supply rules into car 12.",
     "If prices outpace interest, a U.S. saver loses buying power. Alden sees bitcoin as a long-term alternative because its supply is limited and holders can send it directly. Its dollar price can still fall."
   ];
   const lessons=[
@@ -40,7 +41,7 @@
     "Under current Bitcoin rules the subsidy ends. Senders can still pay fees."
   ];
   const ticket=()=>{
-    const t={first:0,rides:0,brakes:0,shifts:0,last:0,run:0,badges:0,seals:0,best:0,halvings:0,hash:"",wear:0,supper:0,witnesses:[]};
+    const t={first:0,rides:0,brakes:0,shifts:0,last:0,run:0,badges:0,seals:0,fix:0,best:0,halvings:0,hash:"",wear:0,supper:0,end:0,clips:Array(12).fill(0),witnesses:[]};
     try{
       const v=JSON.parse(localStorage.getItem(key));
       if(v)for(const k in t){
@@ -51,16 +52,19 @@
               typeof a.hash==="string" && /^(?:[a-f0-9]{64})?$/i.test(a.hash))
               t.witnesses.push({height:a.height,at:a.at,hash:a.hash});
           }
-        }else if(k==="hash"){if(typeof v.hash==="string" && /^[0-9a-f]{64}$/i.test(v.hash))t.hash=v.hash;}
+        }else if(k==="clips")t.clips=D.unclip(v.clips);
+        else if(k==="hash"){if(typeof v.hash==="string" && /^[0-9a-f]{64}$/i.test(v.hash))t.hash=v.hash;}
         else if(Number.isSafeInteger(v[k]) && v[k]>=0 && v[k]<1e9)t[k]=v[k];
       }
     }catch{ /* A private visit still gets a ticket. */ }
     if(t.supper>8)t.supper=0;
+    if(t.end>3)t.end=0;
+    if(t.fix>D.stamps.length)t.fix=0;
     t.seals&=E.sealMask;
     return t;
   };
   const save=t=>{try{localStorage.setItem(key,JSON.stringify(t));}catch{ /* Session only. */ }};
-  const create=(parent,vapour,lite,avatar,pilot,people,hud,audio,actors,interior=parent,prepareGeometry)=>{
+  const create=(parent,vapour,lite,avatar,pilot,people,hud,audio,actors,interior=parent,renderer)=>{
     const t=ticket(),body=avatar.root.position;
     // Everything here is written in the railway's own frame. `p` is the player's place in it; what goes out to the room,
     // its sounds, seats, lamps and camera, is turned back into the world's.
@@ -75,9 +79,17 @@
     dialog.className="poker-leave rail-ticket";document.getElementById("poker").append(dialog);
     let valley=null,coach=null,aboard=false,transfer=-1,elapsed=0,chapter=-1,seen=0,loops=0,car=0;
     let blockHash="",showAt=-Infinity,seed=0,shown=0,tip=-1,litStars=0,sweeping=false,printed=0,phase=-1,shiftRound=0;
-    let brakeView=false,braking=-Infinity,extra=0,remoteHeld=false,lastFront=-1,brakeZ=0,whistleAt=-Infinity,guiding=false,directionsUntil=-Infinity;
-    let brakeNotch=null,brakeReleaseAt=0;
-    let counter=-1,brakeBeat=-1,sceneClock=0,rideDistance=0,score=0,previous=0;
+    let brakeView=false,braking=-Infinity,remoteHeld=0,lastFront=-1,whistleAt=-Infinity,guiding=false,directionsUntil=-Infinity;
+    let markHeld=false,markZ=0,releaseAt=0,ownPull=false;
+    // This ride: the brake has been tried, the short route is on, and how far the ten years have run.
+    let pulled=false,short=false,returnToClock=false,running=-1,runBeat=-1,tally=null;
+    const debts=new Float64Array(10);
+    // The thing to try in the waiting room that fills the view, when its lever was pulled, and what follows.
+    let piece=-1,pulledAt=-1,stage=-1,pouring=null;
+    // Seconds into the timetable's count, or -1 before a visitor walks in.
+    const rollEnd=(D.flaps.length-1)*1.7+6;
+    let roll=-1,flap=-1;
+    let brakeBeat=-1,sceneClock=0,rideDistance=0,score=0,previous=0;
     const badges=[],gear=[
       ()=>R.mesh(R.drum(0,.38,0,.24,.095,R.blue),R.box(0,.38,.12,.45,.04,.37,R.gold)),
       ()=>R.mesh(R.drum(0,.38,0,.24,.13,R.gold),R.box(0,.45,.24,.1,.1,.11,R.cream,1)),
@@ -106,9 +118,19 @@
     };
     // A player standing beside a prop must not eclipse its inspection shot.
     let finale=false,portraitHidden=false,keeperWasHere=false,deskWasOpen=false,bay=-1;
+    const clockSign=()=>{if(t.seals===E.sealMask)coach.reveal();else coach.echo("12  ·  BITCOIN","210 000 BLOCKS PER ERA");};
+    // Leaving the ten years, or their result, hands the sign over the clock back.
+    const endYears=()=>{
+      if(dialog.open && (dialog.dataset.page==="run" || dialog.dataset.page==="result"))clockSign();
+      running=-1;
+    };
     const leaveBay=()=>{
       if(bay>=0)valley?.station.reading(bay);
       bay=-1;
+      if(piece>=0){
+        const w=valley.station.waiting;
+        w.load(-1);w.heap(0);w.play(-1,-1,0);w.sign("$1 MILLION","EVERY SECOND");piece=pulledAt=-1;
+      }
     };
     const restoreBody=()=>{if(portraitHidden){avatar.root.visible=true;portraitHidden=false;}};
     const close=()=>{
@@ -117,20 +139,20 @@
         coach.genesis.visible=deskWasOpen;coach.keeper.visible=keeperWasHere;finale=false;
       }
       if(dialog.dataset.page==="halving"){
-        if(t.seals===E.sealMask)coach.reveal();else coach.echo("12  ·  BITCOIN","210 000 BLOCKS PER ERA");
+        clockSign();
         coach.regulator.set(-1);coach.genesis.visible=deskWasOpen;coach.keeper.visible=keeperWasHere;
       }
+      endYears();
       leaveBay();restoreBody();speaker=null;dialog.close();pilot.controls.reset();pilot.setActive(true);
     };
     const start=(name,title)=>{
       if(brakeView || guiding)caption.hidden=true;
       guiding=false;directionsUntil=-Infinity;
-      brakeView=false;leaveBay();restoreBody();
-      if(avatar.root.visible && (name==="machine" || name==="engine" || name==="portrait" || name==="desk" || name==="halving" || name==="case")){
-        avatar.root.visible=false;portraitHidden=true;
-      }
+      brakeView=false;endYears();leaveBay();restoreBody();
+      const closeup=["machine","engine","portrait","case","halving","desk","cord","run","result","drop","toy"].includes(name);
+      if(avatar.root.visible && closeup){avatar.root.visible=false;portraitHidden=true;}
       speaker=null;
-      dialog.classList.toggle("rail-closeup",name==="engine" || name==="machine" || name==="portrait" || name==="case" || name==="halving" || name==="desk");
+      dialog.classList.toggle("rail-closeup",closeup);
       dialog.dataset.page=name;dialog.replaceChildren();dialog.setAttribute("aria-label",title);
       const header=write("header","");header.className="poker-rules-head";
       const titleBlock=write("div","",header);
@@ -142,16 +164,18 @@
     };
     const done=()=>{
       const first=dialog.querySelector("button:not(.rail-dismiss,.rail-leave)");
-      if(first && !first.className && !["settle","halving","shift","case","machine","engine","ledger","edition","arrival"].includes(dialog.dataset.page))first.className="poker-primary";
+      if(first && !first.className && !["run","halving","shift","case","machine","engine","ledger","edition","morning","drop","toy","arrival","fix"].includes(dialog.dataset.page))first.className="poker-primary";
       dialog.scrollTop=0;
       dialog.querySelector("h3").focus({preventScroll:true});
     };
     dialog.addEventListener("cancel",e=>{e.preventDefault();close();});
     dialog.addEventListener("keydown",e=>e.stopPropagation());
     const position=(x,z,y=0)=>{
-      brakeNotch=null;
+      markHeld=false;
       p.x=x;p.z=z;p.y=avatar.baseY+y;avatar.hop=avatar.hopV=0;
     };
+    // Stand on a handle's mark just long enough for the others to see it, off the middle line everybody walks.
+    const hold=(z,seconds)=>{position(markX,z);markHeld=true;markZ=z;releaseAt=sceneClock+seconds;BL.net.poseNow();};
     const land=(x,z)=>{
       close();if(avatar.camp.seat)people.standPlayer(avatar);
       if(scenic || brakeView){brakeView=scenic=false;caption.hidden=true;restoreBody();}
@@ -178,6 +202,7 @@
       if(x<2.75 || x>=27)points.push([dock.x,4]);
       else if(z>7){
         if(z>19)points.push([8,Math.max(20,z-4)]);
+        else if(z>11)points.push([8,12]);
         points.push([9.5,6],[dock.x,2]);
       }
       else if(x<10)points.push([dock.x,Math.max(-4.1,z-3)]);
@@ -268,11 +293,11 @@
       people.relocatePlayer({x:body.x,y:0,z:body.z},avatar.root.rotation.y);
       returnToClock=clock;approachRoute();door=0;skip=false;
       valley.station.allAboard();
-      if(!clock){billCars=0;funding="";}
+      if(!clock)pulled=short=false;
       close();hud.foldPanels();dialog.classList.add("rail-transit");pilot.setActive(false);transfer=0;elapsed=0;chapter=-1;seen=0;loops=0;
       if(coach){
         coach.keeper.visible=coach.genesis.visible=false;
-        if(t.seals===E.sealMask)coach.reveal();else coach.echo("12  ·  BITCOIN","210 000 BLOCKS PER ERA");
+        clockSign();
       }
       rail(6,p.x,p.z,0);
     };
@@ -340,20 +365,28 @@
       if(tumble>=recover && tumble-dt<recover)rail(6,p.x,p.z,0);
     };
     const plural=(n,word)=>n+" "+word+(n===1?"":"s");
-    const routeLine=()=>extra?"12 passenger cars + "+plural(extra,"interest car")+" outside":"Cab  ›  Exhibits 1–11  ›  Clock in car 12";
+    const endings=["","Still rolling","Held","Stopped"];
+    // The eleven punches. The visitor's own fix is ringed.
+    const punches=pass=>{
+      const holes=write("div","",pass),own=t.fix?D.stamps[t.fix-1][1]:0;holes.className="rail-punches";
+      holes.setAttribute("role","img");
+      holes.setAttribute("aria-label",sealCount()+" of 11 coach punches"+(own?". Your fix is tested in car "+own:""));
+      for(let i=0;i<11;i++){
+        const punch=write("b",String(i+1),holes);
+        if(t.seals&(1<<i))punch.className="filled";
+        if(i+1===own)punch.classList.add("mine");
+      }
+    };
     const register=()=>{
       start("ticket","Passenger "+(t.first?"№ "+t.first:"ticket"));
       const pass=write("div","");pass.className="rail-pass";
       write("small","EMBER DEN RAILWAY     /     ADMIT ONE",pass);
       write("strong","Station 21   ·   The Sovereign",pass);
-      write("span",routeLine(),pass);
+      write("span","Cab  ›  Cars 1 to 11  ›  The cord in car 12",pass);
       write("span",plural(t.rides,"journey")+"   /   "+plural(t.brakes,"brake pull")+"   /   "+plural(t.shifts,"shift"),pass);
-      const holes=write("div","",pass);holes.className="rail-punches";
-      holes.setAttribute("aria-label",sealCount()+" of 11 coach punches");
-      for(let i=0;i<11;i++){
-        const punch=write("b",String(i+1),holes);
-        if(t.seals&(1<<i))punch.className="filled";
-      }
+      if(t.fix)write("span","My fix   ·   "+D.stamps[t.fix-1][0],pass);
+      if(t.end)write("span","Last pull of the cord   ·   "+endings[t.end],pass);
+      punches(pass);
       if(t.shifts)write("p",(previous?"Last shift "+(previous/100).toFixed(2)+" · ":"")+"Best "+(t.best/100).toFixed(2)+" points"+(t.best>=6500?" · Chief engineer earned":" · Earn Chief engineer at 65."));
       if(t.supper)write("p","Night supper · "+route[t.supper]);
       if(t.halvings)write("p","Halvings witnessed "+t.halvings);
@@ -384,29 +417,6 @@
       el.type="range";el.min=min;el.max=max;el.step=step;el.value=values[i];el.setAttribute("aria-label",title);
       const change=()=>{values[i]=+el.value;name.textContent=title+" "+values[i];update();};
       el.addEventListener("input",change);return change;
-    };
-    const fiscal=()=>{
-      start("budget","Balance the budget");
-      write("p",stories[1]+" Changes are in billions of dollars.");
-      write("p","Game rules · Growth and support are assumptions. Friends in cars 1 and 8 can each add 5 support at the vote.");
-      const v=[0,0,0,0],out=write("output",""),train=write("div","");train.className="rail-wagons";
-      const update=()=>{
-        const b=D.budget(v);
-        out.textContent="Receipts "+b.receipts+"  •  Spending "+b.outlays+"\n"+(b.gap>0?"Deficit ":"Surplus ")+Math.abs(b.gap)+"  •  Support "+b.support+"/100";
-        train.textContent="▰".repeat(Math.floor(b.receipts/100));
-        write("b","▰".repeat(Math.ceil(Math.max(0,b.gap)/100)),train);
-      };
-      slide("Tax change",v,0,-500,1800,50,update)();
-      slide("Program change",v,1,-2000,500,50,update)();
-      slide("Interest scenario",v,2,-300,400,25,update)();
-      slide("Tax base growth %",v,3,-5,5,1,update)();
-      const result=write("p","Close the gap with at least 35 support. Each wagon is about $100bn.");
-      button("Call the vote",()=>{
-        const b=D.budget(v),partners=D.staff(actors(),true),votes=b.support+5*((partners&1)+(partners>>1));
-        const win=b.gap<=0 && votes>=35;
-        result.textContent=win?"One year without a deficit. Outstanding debt still needs servicing.":b.gap>0?"Still borrowing. Try another mix.":"The motion failed with "+votes+" support.";
-        if(win)award(9);
-      });done();
     };
     const mine=()=>{
       start("shift","Shift "+(shiftRound+1)+" / 5 · "+D.weather[shiftRound]);
@@ -471,12 +481,7 @@
       write("p",lessons[i][1]);
       const nonces=[2083236891,2083236892,2083236893];
       const payouts=[322500000,322600000];
-      const numbers=cars.map((_,i)=>i?String(i):"C");
-  const locations=cars.map((name,i)=>i?i+" / 12  ·  "+name:"Engine cab");
-  // Three notches on the cab pedal. Use their actual room positions so
-  // a spectator sees the selected renewal without receiving the local bill.
-  const pedal=units=>cab+(units===1?.12:units===2?.24:.36);
-  const labels=i<2?nonces.map(String):i===2?["Double","Same","Half"]:
+      const labels=i<2?nonces.map(String):i===2?["Double","Same","Half"]:
         i===3?["839,999","840,000","1,050,000"]:payouts.map(n=>n/1e8+" BTC");
       const strip=write("div","");strip.className="rail-dial";
       strip.setAttribute("role","group");
@@ -570,32 +575,94 @@
     const collect=group=>{
       while(group.nextElementSibling)group.append(group.nextElementSibling);
     };
-    // The broadsheet is a local illustration. Freeze the submitted example
-    // through the brake sequence even if the reader changes the next one.
-    let renewal=100,brakeCars=0,returnToClock=false,billCars=0,funding="";
-    // Only the local brake creates this decision. A passing visitor or a
-    // remote brake cannot replace the bill the passenger is working on.
-    const settle=()=>{
-      start("settle","Who pays the extra $"+billCars+"?");
-      chapterTitle(2,"THE GROWING BILL");
-      write("p","In our U.S. Treasury model, $100 is still owed. Annual interest rose from $2 to $"+(billCars+2)+". You have $"+billCars+" left for the night crew’s meals.");
-      const pass=write("div","");pass.className="rail-pass";
-      write("small","ONE YEAR   /   TWO POSSIBLE CHOICES",pass);
-      const total=write("strong","Debt $100",pass),meals=write("span","Choose how to cover the increase.",pass);
-      const choose=loan=>{
-        funding=loan?"You borrowed $"+billCars+" for interest. The night crew ate. Debt rose to $"+(100+billCars)+".":
-          "You moved $"+billCars+" from meals to interest. Debt stayed at $100. The night crew lost its meal allowance.";
-        total.textContent="Debt $"+(100+(loan?billCars:0))+"   ·   Interest paid";
-        meals.textContent=loan?"Supper saved. The new loan will need repayment.":"No new loan. The crew must find its own supper.";
-        borrow.setAttribute("aria-pressed",String(loan));cut.setAttribute("aria-pressed",String(!loan));
-        proceed.hidden=false;sound(3,loan?1:3);
-      };
-      const borrow=button("Borrow $"+billCars,()=>choose(true)),cut=button("Use the meal budget",()=>choose(false));
-      const proceed=button("Try the Treasury chutes",()=>{travel(1);operate();});
-      proceed.hidden=true;proceed.className="poker-primary";done();
-    };
     const chapterTitle=(number,title)=>{
       dialog.querySelector("small").textContent="CHAPTER "+number+" OF 5   ·   "+title;
+    };
+    const tag=(kind,words,root)=>{
+      root.replaceChildren();
+      if(kind)write("b",kind,root).className="rail-tag";
+      root.append(" "+words);
+    };
+    const refer=(source,root)=>{
+      const link=write("a",source.title+", "+source.date+" ↗",root);
+      link.href=source.url;link.target="_blank";link.rel="noopener noreferrer";
+    };
+    const cite=evidence=>{
+      const proof=fold("Where is this from?");
+      for(const [kind,words,source] of evidence){
+        const row=write("p","",proof);tag(kind,words,row);
+        if(source)refer(source,row);
+      }
+    };
+    // Two controls in the waiting room. The lever plays out over a few seconds, then hands on to the next button.
+    const [spending,owing]=L.sources,[late,options,target,campaign]=L.sources.slice(-4),surplus=L.sources.find(s=>s.title.includes("Surpluses"));
+    const tryOut=(name,title,words)=>{
+      start(name,title);dialog.querySelector("small").textContent="STATION 21   /   WAITING ROOM";
+      piece=R.diversions.findIndex(q=>q.page===name);
+      const task=write("p",words),status=write("output",""),strip=write("div","");
+      strip.className="rail-dial";strip.setAttribute("role","group");strip.setAttribute("aria-label",title);status.setAttribute("aria-live","polite");
+      return {task,strip,status,next(words,run){
+        const el=button(words,run);el.className="poker-primary";strip.replaceChildren(el);el.focus({preventScroll:true});
+      }};
+    };
+    const pullLever=()=>{pulledAt=sceneClock;stage=-1;rail(2,p.x,p.z,0);};
+    const drop=()=>{
+      const guesses=["17 minutes","12 hours","12 days","12 years"],days=bn=>L.days(bn).toFixed(bn>1000?0:1)+" days";
+      const {task,strip,status,next}=tryOut("drop","The trillion drop","Pull the lever and $1 million pours out every second. How long until it has poured $1 trillion?");
+      const pour=(bn,name,done)=>{strip.replaceChildren();status.textContent="";task.textContent="Pouring "+name+"…";pouring={bn,done};pullLever();};
+      const all=()=>pour(L.debt,"the whole debt",()=>{
+        task.textContent="The whole public debt";
+        tag("FACT",days(L.debt)+". More than a year of $1 million every second, and the tank is full.",status);
+        next("Try another guess",drop);
+      });
+      const year=()=>pour(L.deficit,"this year’s borrowing",()=>{
+        task.textContent="What Washington borrowed in fiscal "+L.year;
+        tag("FACT",days(L.deficit)+" of $1 million every second. That was one year.",status);
+        next("Pour the whole debt",all);
+      });
+      guesses.forEach((guess,i)=>strip.append(button(guess,()=>pour(1000,"$1 trillion",()=>{
+        task.textContent="$1 trillion";
+        tag("FACT",(i===2?"Right. ":"You said "+guess+". ")+"It takes "+days(1000)+", day and night. $1 billion takes "+Math.round(L.days(1)*1440)+" minutes.",status);
+        next("Pour this year’s borrowing",year);
+      }))));
+      cite([["FACT","A day has 86,400 seconds, so $1 million a second is $86.4 billion a day."],
+        ["FACT","Washington spent "+trillions(L.deficit)+" more than it took in.",spending],["FACT","It owes the public "+trillions(L.debt)+".",owing]]);
+      done();
+    };
+    const toy=()=>{
+      const {status,next}=tryOut("toy","The little train","The train on the far wall pulls four coaches. Put one more load on it.");
+      const words=["The new wagon is heavy. It needs more coal.","The coal is bought with a loan, so the loan rides too.","That is more load, so it needs more coal."];
+      const ready=()=>{
+        pulledAt=-1;valley.station.waiting.load(0);status.textContent="";
+        next("Load it",()=>{
+          dialog.querySelector(".rail-dial").replaceChildren();dialog.querySelector("h3").focus({preventScroll:true});
+          pouring={say(i){
+            if(i<3)status.textContent=words[i];
+            else{
+              tag("MODEL","One pull, and it never stops growing. The coal it borrows is the load. Car 2 has the real figures.",status);
+              next("Take it all off",ready);
+            }
+          }};
+          pullLever();
+        });
+      };
+      ready();cite([["MODEL","A picture, not a forecast. Interest on old loans is paid with new loans."],["FACT","What the public has lent, and what it is paid.",owing]]);
+      done();
+    };
+    // Moves whichever lever was pulled. A still picture goes straight to the end.
+    const playOut=w=>{
+      if(pulledAt<0){w.play(-1,-1,0);return;}
+      const age=sceneClock-pulledAt,over=still?99:age,last=piece===1?3:12;
+      const at=Math.min(last,Math.floor(over/(piece===1?2.4:.34)));
+      w.play(piece===0 && at<last?age:-1,piece,still?1:Math.sin(Math.PI*Math.min(1,age)));
+      if(piece===1)w.load(still?11:Math.max(.001,age));
+      if(at===stage)return;
+      stage=at;
+      if(piece===1){rail(2,p.x,p.z,0);pouring.say(at);return;}
+      const {bn,done}=pouring,n=L.days(bn)*at/last;
+      w.heap(bn*at/last);w.sign("DAY "+Math.round(n),"$"+(bn*at/last/1000).toFixed(bn>1000?1:2)+" TRILLION");
+      if(at<last)rail(3,p.x,p.z,at%9);
+      else done();
     };
     const edition=()=>{
       start("edition","The Night Edition");
@@ -605,39 +672,32 @@
       const link=write("a","Why Nothing Stops This Fiscal Train ↗",paper);
       link.href="https://www.lynalden.com/september-2024-newsletter/";
       link.target="_blank";link.rel="noopener noreferrer";
-      write("span","Alden argues that large U.S. deficits can sustain demand even as the Fed tries to slow borrowing. One reason is that higher yields on new debt pay holders more interest.",paper);
-      write("p","U.S. Treasury model · Choose how much of $100 rolls from 2% to 6%. The rest stays at 2%.");
-      const dial=write("div","");dial.className="rail-dial";
-      dial.setAttribute("role","group");dial.setAttribute("aria-label","Amount to refinance");
-      const print=write("canvas","");print.width=960;print.height=176;
-      print.setAttribute("aria-hidden","true");
-      const c=print.getContext("2d");c.scale(2,2);
-      const bill=write("output","");bill.setAttribute("aria-live","polite");
-      let choice=renewal;
-      const set=value=>{
-        choice=value;
-        for(const el of dial.children)el.setAttribute("aria-pressed",String(el.value===String(value)));
-        c.clearRect(0,0,480,88);R.vignette(c,value/25);
-        bill.textContent="Annual interest rises from $2 to $"+(2+value/25)+". Each red car adds $1.";
-      };
-      for(const amount of [25,50,100]){
-        const el=button("$"+amount,()=>set(amount));el.value=amount;dial.append(el);
-      }
-      set(choice);
-      button(aboard?"Set the brake experiment":"Take this bill aboard",()=>{
-        renewal=choice;billCars=0;funding="";
-        if(aboard)carriage();else board();
-      }).className="poker-primary";
+      write("span","Alden argues that large U.S. deficits can sustain demand even as the Fed tries to slow borrowing. One reason is that higher yields on new debt pay holders more interest. In August 2025 she wrote that tariffs could slow the train for a while, not stop it.",paper);
       const sources=write("div","",fold("Read the evidence"));sources.className="rail-pass";
       for(const [title,url] of [
-        ["Alden · Six pressures on the U.S. deficit","https://www.lynalden.com/august-2025-newsletter/"],
-        ["Treasury · Fiscal 2024 results","https://home.treasury.gov/news/press-releases/jy2657"],
+        ["Alden · Tighter fiscal, looser monetary",late.url],
+        ["Treasury · Fiscal 2026 results","https://fiscaldata.treasury.gov/datasets/monthly-treasury-statement/"],
         ["Alden · Bitcoin, payments and liquidity","https://www.lynalden.com/bitcoin-network-health/"],
         ["Alden · Bitcoin volatility","https://www.lynalden.com/december-2024-newsletter/"]
       ]){
         const a=write("a",title+" ↗",sources);
         a.href=url;a.target="_blank";a.rel="noopener noreferrer";
       }
+      button("The Morning Edition · the other side",morning);
+      button("Back",()=>aboard?carriage():station());
+      done();
+    };
+    // The case that it can be stopped, from the same shelf and as long as the other.
+    const morning=()=>{
+      start("morning","The Morning Edition");
+      dialog.querySelector("small").textContent="STATION 21   /   READING ROOM";
+      const paper=write("div","");paper.className="rail-pass";
+      write("small","THE OTHER SIDE   ·   DECEMBER 2026",paper);
+      write("strong","The Train Has Stopped Before",paper);
+      write("span","From 1998 to 2001 Washington took in more than it spent, four years in a row. The Congressional Budget Office lists 64 ways to shrink the deficit. Members of both parties want to hold it to 3% of the economy. In fiscal "+L.year+" it was "+(100*L.deficit/L.economy).toFixed(0)+"%.",paper);
+      const sources=write("div","",fold("Read the evidence"));sources.className="rail-pass";
+      for(const source of [surplus,options,target,campaign])refer(source,sources);
+      button("The Night Edition · Lyn Alden",edition);
       button("Back",()=>aboard?carriage():station());
       done();
     };
@@ -660,19 +720,33 @@
         turnToward(aboard?cab+10*side:edge+8,1.48,p.z-1.48);
       }
     };
-    const station=()=>{
-      start("station","Nothing stops this train");
-      chapterTitle(1,"THE BRAKE");
-      write("p","Ada hands you the keys. “This train carries the U.S. federal budget. Pull the brake. If interest adds cars, who gets paid?”");
-      const pass=write("div","");pass.className="rail-pass";
-      write("small","PLATFORM 21    /    NIGHT SERVICE",pass);
-      write("strong","The Sovereign",pass);
-      write("span",routeLine(),pass);
-      write("span","For the foundry, walk under the tracks or take the foundry exit aboard.",pass);
-      button("Board The Sovereign",()=>board());
+    // Ada sells one question. The visitor's answer goes on the ticket, and that car tests it.
+    const station=(ask=!t.fix)=>{
+      start(ask?"fix":"station","Can you stop this train?");
+      if(ask){
+        write("p","“Washington borrows about $2 trillion a year, and everybody’s got a fix, dear,” says Ada. “What’s yours?”");
+        const rack=write("div","");rack.className="rail-dial rail-picks";
+        rack.setAttribute("role","group");rack.setAttribute("aria-label","Pick your fix");
+        D.stamps.forEach(([name],i)=>{
+          const el=button(name,()=>{t.fix=i+1;save(t);rail(3,p.x,p.z,5);station();});
+          el.setAttribute("aria-pressed",String(t.fix===i+1));rack.append(el);
+        });
+        button("Board with a blank ticket",()=>{t.fix=0;save(t);board();});
+      }else{
+        const [name,n]=D.stamps[t.fix-1];
+        write("p","“Car "+n+" will test that,” says Ada. “"+(t.rides?"Mind the step.":"Pull the brake first. Everybody does.")+"”");
+        const pass=write("div","");pass.className="rail-pass";
+        write("small","PLATFORM 21    /    MY FIX",pass);
+        write("strong",name,pass);
+        write("span","Car "+n+"   ·   "+cars[n],pass);
+        punches(pass);
+        button(t.rides?"Ride again":"Board The Sovereign",()=>board()).className="poker-primary";
+        button("Change my fix",()=>station(true));
+      }
       const extras=fold("Explore the station");
       button("Try Bitcoin mining",()=>{land(32,3.4);experiment(0);});
       button("The Night Edition · Lyn Alden",edition);
+      button("The Morning Edition · the other side",morning);
       button("My ticket",register);
       button("Meet Ada",()=>talk(-1));
       button("Locomotive close-up",()=>{
@@ -697,12 +771,10 @@
         return;
       }
       close();
-      const notch=pedal(renewal/25);
-      position(notch,-1.92);brakeNotch=notch;brakeReleaseAt=sceneClock+12;
-      BL.net.poseNow();brakeView=true;
+      hold(brakeAt,12);brakeView=pulled=ownPull=true;
       if(avatar.root.visible){avatar.root.visible=false;portraitHidden=true;}
-      caption.textContent="Brake applied   ·   $100 owed";caption.hidden=false;
-      funding="";billCars=brakeCars=renewal/25;braking=sceneClock;brakeBeat=-1;t.brakes++;award(1);
+      caption.textContent="Brakes on";caption.hidden=false;
+      braking=sceneClock;brakeBeat=-1;t.brakes++;award(1);
     };
     // Each car earns one jewel on the issuance clock.
     const sealCount=()=>{
@@ -712,8 +784,12 @@
     };
     const travel=i=>{
       close();position(cab,i*pitch+(i?0:1));car=i;
-      pilot.resetCamera();turnToward(cab,1.67,i?i*pitch+4:-4);
+      // Stand in front of the machine, looking at it.
+      pilot.resetCamera();
+      if(F[i])turnToward(cab-2.4,1.4,i*pitch);
+      else turnToward(cab,1.67,i?i*pitch+4:-4);
     };
+    const visit=i=>{travel(i);if(F[i])operate();else carriage();};
     const ledger=()=>{
       start("ledger","The night ledger");
       write("p","U.S. fiscal dominance · Lyn Alden argues that large federal deficits can outweigh the Fed’s brake. Explore the pressures that keep the gap open.");
@@ -721,69 +797,150 @@
       const openClock=()=>{travel(12);wind();};
       const list=write("div","");list.className="rail-index";
       for(let j=1;j<=12;j++){
-        const punched=!!(t.seals&(1<<(j-1))),n=button((punched?"◆ ":j+"  ")+cars[j],()=>{travel(j);if(j<12)operate();else carriage();});
+        const punched=!!(t.seals&(1<<(j-1))),n=button((punched?"◆ ":j+"  ")+cars[j],()=>visit(j));
         if(punched)n.className="punched";
         list.append(n);
       }
+      button("Pull the cord",()=>{travel(12);cord();});
       button("Wind the halving clock",openClock);
       const guide=fold("Why might the deficit persist?");
       write("p","Alden points to six pressures. Find interest costs in car 2, Social Security in 3, health costs in 4 and defense commitments in 5. Cars 8 and 9 show why market-sensitive tax receipts and political divisions make the gap hard to close.",guide);
-      write("p","Stronger receipts, cheaper refinancing or spending cuts could narrow the deficit. Try balancing a year in car 1.",guide);
+      write("p","Stronger receipts, cheaper refinancing or spending cuts could narrow the deficit. Clip your fixes to the cord and try ten years of them in car 12.",guide);
       done();
     };
+    // One popular fix: guess, try, see. The machine's own play sets the pace, and once it is done the visitor clips
+    // the setting to the cord or leaves it. Either choice punches the ticket.
     const operate=()=>{
-      const i=car,d=E.cases[i],device=coach.exhibits[i];
-      start("machine",d[0]);device.reset(device.stamped);
-      dialog.querySelector("small").textContent="CAR "+i+"   /   "+cars[i].toUpperCase()+"   ·   MODEL";
-      if(i===1 || i===2)chapterTitle(2,cars[i].toUpperCase()+" MODEL");
-      if(i===6)chapterTitle(3,"FED MODEL");
-      const task=write("p",d[1]);
-      const strip=write("div","");strip.className="rail-dial";strip.setAttribute("role","group");strip.setAttribute("aria-label",d[0]);
-      const status=write("output","");status.setAttribute("aria-live","polite");
-      let ok=false,hint="",current="",started=false;
-      const setup=()=>E.controls(i,strip,button,(value,label,message,ready,help,aux)=>{
-        device.set(value,label,aux);
-        if(started)sound(3,ready?2:0);
-        started=true;ok=ready;hint=help;current=message;
-        punch.className=ready?"poker-primary":"";
-        status.textContent=message;status.className=ready?"rail-success":"";
-      });
-      const punch=button("Punch ticket",()=>{
-        if(!ok){
-          status.textContent=current+" "+hint;
-          sound(2);return;
-        }
+      const i=car,{question,play,evidence}=F[i],device=coach.exhibits[i];
+      start("machine",question);device.reset(device.stamped);
+      dialog.querySelector("small").textContent="CAR "+i+"   /   "+cars[i].toUpperCase();
+      const task=write("p",""),strip=write("div",""),status=write("output","");
+      strip.className="rail-dial";strip.setAttribute("role","group");strip.setAttribute("aria-label",question);
+      status.setAttribute("aria-live","polite");
+      let setting=0;
+      const choose=hang=>{
         const fresh=!device.stamped;
+        t.clips[i]=hang?setting+1:0;coach.cord.hang(t.clips);
         if(fresh){
-          t.seals|=1<<(i-1);device.reset(true);
-          coach.regulator.punch(t.seals);
+          t.seals|=1<<(i-1);device.stamp();coach.regulator.punch(t.seals);
           if(t.seals===E.sealMask){award(12);coach.reveal();}
-          else save(t);
-          sound(3,5);
         }
-        task.textContent=stories[i];
-        status.textContent=sealCount()+"/11 punched · "+d[2];
-        status.className="rail-success";next.className="poker-primary";
-        if(t.seals===E.sealMask && fresh && i!==11)button("See the clock",()=>{travel(12);wind();});
-        punch.hidden=true;strip.remove();
-        if(i===2 || i===6)actions.before(button("Compare rate shocks",compareRates));
-        if(i===1)actions.before(button("Balance the budget",fiscal));
+        save(t);sound(3,5);
+        task.textContent=(hang?"On the cord: "+D.clips[i].name(setting):"Left off the cord")+". "+sealCount()+" of 11 cars punched.";
+        clip.hidden=leave.hidden=true;strip.remove();next.className="poker-primary";
+        if(t.seals===E.sealMask && fresh)actions.before(button("See the clock",()=>{travel(12);wind();}));
         next.focus({preventScroll:true});
-      });
-      setup();
-      const next=button(i===11?"Last car":"Next car",()=>{travel(i+1);if(i<11)operate();else carriage();});
-      const back=button("Ledger",ledger);
+      };
+      const clip=button("Clip it to the cord",()=>choose(true)),leave=button("Leave it",()=>choose(false));
+      clip.className="poker-primary";clip.hidden=leave.hidden=true;
+      const after=short?D.express(t.fix).find(n=>n>i):i+1;
+      const next=button(after===12?"Last car":"Next car",()=>visit(after));
       const actions=write("div","");actions.className="rail-actions";
-      actions.append(punch,next,back);
+      actions.append(clip,leave,next,button("Ledger",ledger));
+      cite(evidence);
+      // A new beat replaces the controls. Hand the keyboard on to the first one.
+      let held=false;
+      const place=n=>{strip.append(n);if(held)n.focus({preventScroll:true});held=false;return n;};
+      play({
+        clear(name=""){held=strip.contains(document.activeElement);strip.replaceChildren();strip.className="rail-dial "+name;clip.hidden=leave.hidden=true;},
+        say(words){task.textContent=words;},
+        tell(kind,words){status.className="";tag(kind,words,status);},
+        label:device.label,gauge:device.gauge.set,
+        clip(v){setting=v;},
+        key(words,run){return place(button(words,()=>{sound(3);run();}));},
+        slide(name,min,max,step,value,run,speak){
+          const n=place(document.createElement("input"));
+          n.type="range";n.className="rail-lever";n.min=min;n.max=max;n.step=step;n.value=value;n.setAttribute("aria-label",name);
+          const change=()=>{n.setAttribute("aria-valuetext",speak(+n.value));run(+n.value);};
+          n.addEventListener("input",()=>{sound(3);change();});change();
+        },
+        thud(){sound(2);},
+        finish(kind,words){
+          status.className="rail-success";tag(kind,words,status);
+          if(clip.hidden)sound(3,2);
+          clip.hidden=leave.hidden=false;
+        }
+      },device.machine);
       done();
     };
-    // Two tokens at the head of the train. The same bowl costs three at
-    // the tail. The player decides who carries the missing token.
+    // Car 12. The clips on the cord hold for ten years, which run past the windows in twenty seconds. The friends on
+    // the footplates in cars 1 and 8 each bring a vote.
+    const helpers=()=>{const on=D.staff(actors(),true);return (on&1)+(on>>1);};
+    const trillions=bn=>"$"+(bn/1000).toFixed(1)+" trillion";
+    const cord=()=>{
+      start("cord","Pull the cord");chapterTitle(3,"THE CORD");
+      const hung=t.clips.filter(v=>v).length,friends=helpers(),plan=D.cord(t.clips,friends);
+      write("p",hung?"Your "+plural(hung,"clip")+" will hold for ten years. Pull it and see where the train ends up.":
+        "Nothing hangs on it yet. Pull it anyway, and ten years go by as Washington plans them.");
+      if(hung){
+        const list=write("ul","");list.className="rail-clips";
+        t.clips.forEach((v,i)=>{if(v)write("li",i+"  ·  "+D.clips[i].name(v-1),list);});
+        const votes=write("div","");votes.className="rail-votes";
+        write("span",plan.asks?"Votes "+plan.yes+" of 9. Five pass it."+(friends?" Friends on the footplates brought "+friends+".":""):"Nothing here needs a vote.",votes);
+        if(plan.asks)for(let i=0;i<9;i++)write("b",i<plan.yes?"✓":"",votes).setAttribute("aria-hidden","true");
+      }
+      button("Pull the cord",haul).className="rail-danger";
+      if(hung)button("Take them all off",()=>{t.clips.fill(0);save(t);coach.cord.hang(t.clips);cord();});
+      button("Find more fixes",ledger);
+      done();
+    };
+    const haul=()=>{
+      hold(cordAt,2);
+      D.cord(t.clips,0,debts);
+      start("run","Ten years, clips held");chapterTitle(3,"THE CORD");
+      tally=write("output","");tally.className="rail-tally";
+      button("Skip ahead",result);done();
+      coach.cord.tug();rail(0,cab,cordAt,0);running=0;runBeat=-1;
+    };
+    // Four counts a year, or one still picture a year with reduced motion.
+    const passYears=dt=>{
+      running+=dt;
+      if(running>=RUN){result();return;}
+      const beat=still?4*Math.floor(running*10/RUN):Math.floor(running*40/RUN);
+      if(beat===runBeat)return;
+      const year=beat>>2,from=year?debts[year-1]:BL.pokerLedger.debt,owed=still?debts[year]:from+(debts[year]-from)*(beat&3)/4;
+      if(year!==runBeat>>2 || runBeat<0)rail(4,cab,cordAt,1);
+      runBeat=beat;
+      tally.textContent="Fiscal "+(BL.pokerLedger.year+1+year)+"\n"+trillions(owed);
+      coach.echo(trillions(owed).toUpperCase()+" OWED","FISCAL "+(BL.pokerLedger.year+1+year));
+    };
+    // The sum and the vote are told apart. Losing the vote never changes the sum.
+    const result=()=>{
+      const r=D.cord(t.clips,helpers()),passed=r.yes>=5;
+      t.end=r.mark==="stopped"?3:r.mark==="held"?2:1;
+      const name=endings[t.end];
+      start("result",name+(r.asks?", "+plural(r.yes,"vote")+" of 9":""));chapterTitle(3,"TEN YEARS LATER");
+      coach.echo(name.toUpperCase(),trillions(r.debt).toUpperCase()+" OWED");
+      const pass=write("div","");pass.className="rail-pass rail-verdict";
+      write("small","THE SUM   ·   MODEL",pass);write("strong",name,pass);
+      write("span","Ten years "+(r.borrowed>0?"borrowed "+trillions(r.borrowed):r.borrowed?"paid back "+trillions(-r.borrowed):"borrowed nothing")+". Debt ends at "+trillions(r.debt)+". "+
+        (t.end===3?"By year ten nothing new is borrowed.":t.end===2?"It grows no faster than the economy.":"It is still growing faster than the economy."),pass);
+      write("small","THE VOTE   ·   A GAME",pass);
+      write("strong",r.asks?(passed?"Passed ":"Failed ")+r.yes+" to "+(9-r.yes):"No vote needed",pass);
+      write("span",!r.asks?"Nothing on the cord asks for a tax or a cut.":passed?"Five of nine is enough.":"It takes five of nine. The sum above assumes it passed.",pass);
+      if(t.fix){
+        write("small","YOUR FIX, ANSWERED",pass);write("span",D.answer(t.fix,t.clips),pass);
+      }
+      if(t.end===3 && r.asks && passed)award(9);else save(t);
+      sound(t.end===1?2:3,5);
+      button("Ride again",()=>{pulled=short=false;travel(0);carriage();});
+      button("Change the clips",ledger);
+      button("Visit the foundry",()=>{land(32,28.6);experiment(4);});
+      button("Talk to the accountant",()=>{coach.keeper.visible=true;talk(12);});
+      write("p","CBO projects about $56 trillion for 2036 with no change. Our sum runs a little higher. It is a game, not investment advice.");
+      const source=BL.pokerLedger.sources[4],more=fold("What does the sum leave out?");
+      write("p","Cuts and taxes also change jobs, growth and prices. We leave that out, and every clip starts at once.",more);
+      const link=write("a",source.title+", "+source.date+" ↗",more);
+      link.href=source.url;link.target="_blank";link.rel="noopener noreferrer";
+      done();
+    };
+    // Two meal chits at the head of the train. The same bowl costs three at
+    // the tail. The player decides who carries the missing chit.
     const names={"-2":"Flint · Miner","-1":"Ada · Stationmaster",0:"Coal · Engineer",7:"Gil · Bond clerk",9:"Rose · U.S. Representative",10:"Fig · Night cook",12:"The accountant"};
-    const route=["","Take two tokens to Fig in Dining, car 10.","Find Gil in car 7 or Rose in car 9.",
-      "Bring Gil’s loan to Dining, car 10.","Bring Rose’s token to Dining, car 10.",
+    const route=["","Take two meal chits to Fig in Dining, car 10.","Find Gil in car 7 or Rose in car 9.",
+      "Bring Gil’s loan to Dining, car 10.","Bring Rose’s chit to Dining, car 10.",
       "Deliver the bowl to Coal in the cab.","Deliver the bowl to Coal in the cab.",
-      "Coal ate. The next crew owes two tokens.","Coal ate. Rose gave up dessert."];
+      "Coal ate. The next crew owes two chits.","Coal ate. Rose gave up dessert."];
     const talk=i=>{
       start("portrait",names[i]);speaker=i;
       const say=line=>write("p",line);
@@ -799,12 +956,12 @@
         button("Check Flint’s payout",()=>experiment(4));done();return;
       }
       if(i===-1){
-        say(t.rides?"Back again? Coal’s been on duty since you left. Ask him about supper.":"See that red handle in the cab? The last fellow who pulled it swore the train got longer. Count the cars before you try it.");
+        say(t.rides?"Back again? Coal’s been on duty since you left. Ask him about supper.":"See that red handle in the cab? The last fellow who pulled it swore he’d stopped her. She was in the tunnel before he sat down.");
         button("Board The Sovereign",()=>board());
       }else if(i===0){
         if(!n){
-          say("I can’t leave the fire. Would you fetch me a bowl of stew? First class paid two tokens a bowl. Here are my last two.");
-          advance("Take the two tokens",1);
+          say("I can’t leave the fire. Would you fetch me a bowl of stew? First class paid two meal chits a bowl. Here are my last two.");
+          advance("Take the two chits",1);
         }else if(n===5 || n===6){
           say("Smells like rosemary. Put it here by the fire. How did you manage it?");
           advance(n===5?"Tell him what the crew owes":"Tell him about Rose",n+2);
@@ -813,28 +970,28 @@
           visit(n===7?7:10,n===7?"Meet Gil at sunrise":"Check Rose’s order");
           advance("Try another shift",1);
         }else{
-          say(n===2?"Short a token? The bond clerk can lend against tomorrow. Or ask Rose what she can spare.":"Mind the soup on the bends. The cook’s in car ten.");
+          say(n===2?"Short a chit? The bond clerk can lend against tomorrow. Or ask Rose what she can spare.":"Mind the soup on the bends. The cook’s in car ten.");
         }
       }else if(i===10){
         if(n===1){
           say("Two was this morning’s price. First class bought the cheap batch. I had to pay more for the next sack of onions. It’s three now.");
-          advance("Keep the tokens and look for one more",2);
+          advance("Keep the chits and look for one more",2);
         }else if(n===3 || n===4){
-          say(n===3?"Two from Coal, one from Gil. Three. Tell Coal the debt falls due on the morning shift.":"Rose sent her pudding token? Three it is. I’ll keep her plate warm.");
+          say(n===3?"Two from Coal, one from Gil. Three. Tell Coal the debt falls due on the morning shift.":"Rose sent her pudding chit? Three it is. I’ll keep her plate warm.");
           advance("Collect the hot bowl",n+2);
         }else if(n===2)say("I’ll hold a bowl for you. Gil has a loan book in car seven. Rose keeps the supper budget in nine.");
-        else say(n===8?"I’ve set out tea for Rose. No pudding tonight. Her token bought Coal’s supper.":n>=5?"Tell him to bring back the bowl. We’re down to six.":"Stew’s on. Ask the engineer if he wants his usual.");
+        else say(n===8?"I’ve set out tea for Rose. No pudding tonight. Her chit bought Coal’s supper.":n>=5?"Tell him to bring back the bowl. We’re down to six.":"Stew’s on. Ask the engineer if he wants his usual.");
       }else if(i===7){
         if(n===7){
-          say("Morning shift. I’ve collected both tokens. Borrowing fed Coal last night. What will he have for breakfast?");
+          say("Morning shift. I’ve collected both chits. Borrowing fed Coal last night. What will he have for breakfast?");
           button("Settle the loan and start over",()=>{t.supper=0;save(t);travel(0);talk(0);});
-        }else if(n===3 || n===5)say("Signed and sealed. I’ll be in the cab at sunrise for my two tokens.");
-        else say(n===2?"One token now, two from the next crew at sunrise. A steep rate. They can always roll it over, if someone lends again.":"A bond is a promise. The price I pay today decides what I earn if the promise is kept.");
+        }else if(n===3 || n===5)say("Signed and sealed. I’ll be in the cab at sunrise for my two chits.");
+        else say(n===2?"One chit now, two from the next crew at sunrise. A steep rate. They can always roll it over, if someone lends again.":"A bond is a promise. The price I pay today decides what I earn if the promise is kept.");
         if(n===2)advance("Borrow one · repay two",3);
       }else if(i===9){
         if(n===4 || n===6 || n===8)say("I’ve crossed pudding off the order. We can still have tea.");
-        else say(n===2?"There’s one token left in our supper allowance. I promised pudding. I can strike that line and send the token to Coal.":"Back in the House, we disagree on what to cut. Here on the train, everyone wants a sleeper and nobody wants to lose dinner.");
-        if(n===2)advance("Trade dessert for a token",4);
+        else say(n===2?"There’s one chit left in our supper allowance. I promised pudding. I can strike that line and send the chit to Coal.":"Back in the House, we disagree on what to cut. Here on the train, everyone wants a sleeper and nobody wants to lose dinner.");
+        if(n===2)advance("Trade dessert for a chit",4);
       }else{
         say(coach.genesis.visible?"That machine keeps a different book. Its first page is dated 3 January 2009.":"I put a door at the end of the accounts. Every time I open it, another promise falls out. Look inside 6102.");
         if(!coach.genesis.visible)button("Examine 6102",suitcase);
@@ -900,33 +1057,9 @@
       jump("Last sat",32);jump("Fees only",33);
       const finishRide=button("Finish the journey",()=>{
         if(last!==33){setEra(last===32?33:32);return;}
-        close();recall(0);
+        close();arrived();
       });
       finishRide.className="poker-primary";refresh();done();
-    };
-    // Compare timing only. The borrower and Treasury are separate $100 examples.
-    // Opening this page never changes the brake setting or the passenger’s bill.
-    const compareRates=()=>{
-      start("rates","Who feels higher rates first?");
-      dialog.querySelector("small").textContent="U.S. MODEL   /   ONE YEAR";
-      write("p","Each owes $100 at 2%. Choose how many dollars each refinances at 6%.");
-      const amounts=[renewal,0],pass=write("div","");pass.className="rail-pass";
-      write("small","EXTRA INTEREST THIS YEAR",pass);
-      const treasury=write("strong","",pass),home=write("strong","",pass);
-      const update=()=>{
-        const federal=amounts[0]/25,privateBill=amounts[1]/25;
-        treasury.textContent="Treasury pays $"+federal+" more to holders";
-        home.textContent="Homeowner pays $"+privateBill+" more";
-        result.textContent=federal>privateBill?"Treasury pays more as short bills mature. A fixed mortgage can stay cheap.":
-          federal<privateBill?"More of the mortgage resets. The homeowner feels the bigger squeeze.":
-          federal?"Both bills rise equally. The timing advantage disappears.":"Neither loan resets this year. Higher market rates alone leave these payments unchanged.";
-      };
-      const treasurySlider=slide("Treasury ($)",amounts,0,0,100,25,update);
-      const mortgageSlider=slide("Mortgage ($)",amounts,1,0,100,25,update);
-      const result=write("output","");result.setAttribute("aria-live","polite");
-      treasurySlider();mortgageSlider();
-      write("p","Alden thinks interest income can offset some of the slowdown. Holders may save it. New loans still cost more.");
-      button("Back to car",carriage);done();
     };
     const saver=(back,label="Back to car")=>{
       start("arrival","Can a saver count on the price?");
@@ -945,18 +1078,7 @@
       const next=button(label,back);
       next.hidden=true;next.className="poker-primary";done();
     };
-    const recall=n=>{
-      if(n<2){
-        start("arrival",n?"Same loan, bigger bill?":"Why did the train grow?");
-        chapterTitle(5,"ARRIVAL");
-        write("p",n?"U.S. Treasury replaces $50 of debt. Annual interest on that $50 rises from $1 to $3. What changed?":"Coal pulled the brake. What did each extra red carriage stand for?");
-        const feedback=write("output","");feedback.setAttribute("aria-live","polite");
-        const wrong=()=>{feedback.textContent=n?"The principal stayed at 50 dollars. Compare the two rates.":"Treasury owed the same $100 before and after the pull.";};
-        const right=()=>recall(n+1);
-        button(n?"The rate rose from 2% to 6%":"Another dollar borrowed",n?right:wrong);
-        button(n?"The loan tripled":"Another dollar of yearly interest",n?wrong:right);
-        done();return;
-      }
+    const arrived=()=>{
       start("arrival","What kept moving?");
       chapterTitle(5,"ARRIVAL");
       write("p","Coal asks, “Could a miner claim extra bitcoin to cover a U.S. deficit by doing more work?”");
@@ -964,7 +1086,7 @@
       button("Yes, with more work",()=>{finish.hidden=true;response.className="";response.textContent="The hash met the target. The payout must also pass a separate check. Try again.";});
       button("No, nodes would reject the block",()=>{
         response.className="rail-success";
-        response.textContent="Exactly. Refinancing can change a bill. It can’t change Bitcoin’s subsidy."+(funding?"\n"+funding:"");
+        response.textContent="Exactly. A new loan can change a government’s bill. It can’t change Bitcoin’s subsidy.";
         finish.hidden=false;
       });
       const finish=button("Test the Bitcoin thesis",()=>saver(()=>{
@@ -990,34 +1112,28 @@
       start("car",car?cars[car]:"The engine cab");
       dialog.querySelector("small").textContent=car?"THE SOVEREIGN   /   CAR "+car+" OF 12":"THE SOVEREIGN   /   STATION 21";
       button("Exit train",exits).className="rail-leave";
-      if(extra)write("small",routeLine());
-      // Reopening the cab also skips the shot. Keep its bill available immediately.
-      const result=!car && billCars>0;
-      if(!car)chapterTitle(1,"THE BRAKE");
-      if(result){
-        write("p","“Treasury still owes $100,” Coal says. “Renewing $"+renewal+" at the higher rate raised our yearly interest from $2 to $"+(2+billCars)+". Where will the extra $"+billCars+" come from?”");
-        button("Trace the bill to Treasury",settle);
-      }else if(!car){
-        write("p","“The Fed raises rates to cool borrowing,” Coal says. “Suppose Treasury yields also rise. Pull the brake and watch the tail.”");
-        const bill=write("div","");bill.className="rail-pass";
-        write("small","U.S. TREASURY MODEL   /   $100 OWED",bill);
-        write("strong","$2 a year in interest",bill);
-        write("span","$"+renewal+" comes due. We renew it at 6% instead of 2%. Each red car means $1 more per year.",bill);
-      }else write("p",stories[car]);
-      if(E.cases[car])button("Try the model",operate);
       if(!car){
-        if(!result)button("Pull emergency brake",pull).className="rail-danger";
-        button("Change the interest bill",edition);
-        if(result)button("Visit foundry · test a miner’s payout",()=>{land(32,28.6);experiment(4);});
-      }
+        chapterTitle(pulled?2:1,pulled?"THE LOAD":"THE BRAKE");
+        write("p",pulled?"“Brake’s fine,” says Coal. “It’s the load. Go see what she’s hauling.”":
+          "“Think you can stop her? Go on, everybody grabs the red handle first,” says Coal.");
+        const walk=quick=>()=>{short=quick;visit(1);};
+        if(!pulled)button("Pull emergency brake",pull).className="rail-danger";
+        button("Walk back through the cars",walk(false));
+        button("Express ride · "+D.express(t.fix).length+" cars",walk(true));
+        if(t.fix){
+          const [name,n]=D.stamps[t.fix-1];
+          button("Test my fix · "+name,()=>visit(n));
+        }
+      }else write("p",car===12?"Whatever you clipped along the way hangs on the cord over the aisle. Pull it, and ten years go by.":stories[car]);
+      if(F[car])button("Try the machine",operate);
+      if(car===12)button("Pull the cord",cord);
       if(car===12)button("Wind the halving clock",wind);
       if(car===11 || car===12)button("Test the Bitcoin thesis",()=>saver(carriage));
-      const explore=!car && !result?fold("Free ride · explore without the brake"):null;
+      const explore=car?null:fold("Look around");
       if(car!==12)button("Night ledger · "+sealCount()+"/11",ledger);
       if(names[car] && (car!==12 || coach.keeper.visible))button(car===12?"Talk to the accountant":"Talk to "+names[car].split(" · ")[0],()=>talk(car));
       if(t.supper && t.supper<7)write("p","Night supper · "+route[t.supper]);
-      if(car===1 || car===8 || car===9)button("Balance the budget",fiscal);
-      if(!car || car===2 || car===6 || car===7)button("Compare rate shocks",compareRates);
+      if(!car)button("The Night Edition · Lyn Alden",edition);
       if(car===11){
         write("p","Block register · "+(height()||"waiting")+"\nFind the old suitcase in the next car.");award(11);
       }
@@ -1034,7 +1150,7 @@
       if(explore)collect(explore);
       const more=fold(car===12?"Night ledger, seats and ticket":"Seats and ticket");
       if(car===12)button("Night ledger · "+sealCount()+"/11",ledger);
-      if(result && sceneClock-braking>=12)button("Pull emergency brake",pull);
+      if(pulled && !car)button("Pull the brake again",pull);
       if(!car)button("Blow whistle",()=>{close();if(sceneClock-whistleAt>4){sound(0);whistleAt=sceneClock;}});
       button("Take a window seat",takeSeat);
       if(car)button("To the engine",()=>travel(0));
@@ -1047,12 +1163,15 @@
       if(!valley || dialog.open || avatar.hop>.18)return "";
       if(avatar.camp.seat?.kind==="rail")return "STAND";
       if(aboard)return car?"EXPLORE":"CAB";
-      const x=p.x-edge;
+      const x=p.x-edge,ticket=t.fix?"MY TICKET":"GET TICKET";
       if(x< -2 || avatar.camp.seat || Math.abs(p.y-avatar.baseY)>.22)return "";
       if(p.z>7.6 && p.z<43 && x>=2 && x<16 && Math.abs(x-8)>R.hallWidth(p.z)-3.25)return "SIT";
-      if(x<2.74)return Math.abs(p.z-4)<1.76?"TIMETABLE":"";
-      if(x>10.6 && x<13 && p.z< -4.52)return "OPEN";
-      if(x<(p.z>19?16:14))return x>=9.64 && p.z<.8?"BOARD":"TICKETS";
+      for(let i=0;i<R.diversions.length;i++){
+        const q=R.diversions[i];
+        if(Math.hypot(x-q.x,p.z-q.z)<q.r+1.3)return q.act;
+      }
+      if(x<2.74)return Math.abs(p.z-4)<1.76?ticket:"";
+      if(x<(p.z>19?16:14))return x>=9.64 && p.z<.8?"BOARD":ticket;
       if(x>=27){
         if(p.z>31)return "VAULT";
         if(x>32.2)return "OPERATE";
@@ -1060,8 +1179,13 @@
       }
       return "";
     };
+    const offered=()=>{
+      const act=aboard?"":near();
+      for(let i=0;act && i<R.diversions.length;i++)if(R.diversions[i].act===act)return R.diversions[i];
+      return null;
+    };
     const engine=()=>BL.math.clamp(Math.round((p.z-3.4)/6.3),0,4);
-    const title=()=>tumble>=0?"Rug Pull Express":transfer>=0?"Boarding":tour>=0?"Foundry":aboard?cars[car]:near()==="OPEN"?"The Night Edition":p.x-edge<27?"Station 21":p.z>31?"The hard cap":engines[engine()];
+    const title=()=>tumble>=0?"Rug Pull Express":transfer>=0?"Boarding":tour>=0?"Foundry":aboard?cars[car]:offered()?.title || (p.x-edge<27?"Station 21":p.z>31?"The hard cap":engines[engine()]);
     const use=()=>{
       const act=near();
       if(!act)return false;
@@ -1070,8 +1194,10 @@
       if(act==="STAND")people.standPlayer(avatar);
       else if(act==="SIT")takeSeat();
       else if(aboard)carriage();
-      else if(act==="OPEN")edition();
       else if(act==="BOARD")board();
+      else if(act==="POUR COINS")drop();
+      else if(act==="LOAD TRAIN")toy();
+      else if(act==="READ PAPERS")edition();
       else if(act==="VAULT")network();
       else if(p.x-edge>=27)experiment(engine());
       else station();
@@ -1089,11 +1215,27 @@
       award(3);if(t.run>=6)award(4);
     };
     // Spread the glass hall’s view over updates. The aisle waits for the station.
-    const scenery=[];
+    const scenery=[],exteriorSlice={budget:4,until:0,work:0};
+    // Keep the railway hidden until its meshes are packed too. Revealing
+    // the entire valley at once used to charge the first draw for every car.
+    const buildExterior=function* (boot){
+      const next=yield* R.build(parent,lite,vapour);
+      // At boot the director uploads the visible valley with the room,
+      // after measuring construction for the opening quality tier.
+      if(!boot && renderer?.kind==="webgl2"){
+        for(const child of next.root.children)yield* renderer.prepareSteps(child,false,exteriorSlice,true,exteriorSlice.budget);
+      }
+      return next;
+    };
     let pending=null,slices=0,peak=0,total=0;
-    const prepare=()=>{
-      const start=performance.now(),budget=transfer>=0?3:2;
-      if(!pending)pending=valley?BL.pokerCarriages.build(interior,lite,t.seals,vapour,prepareGeometry,scenery):R.build(parent,lite,vapour);
+    const prepare=(boot=false)=>{
+      // On the west approach the chapel is also building. Keep the railway
+      // progressing for a turn back without spending both full slices.
+      const C=BL.pokerCrossing;
+      if(!valley)exteriorSlice.budget=!boot && body.x<C.HEAD_Z+14 && Math.abs(body.z+C.X)<4?1:4;
+      const start=performance.now(),budget=valley?(transfer>=0?3:2):exteriorSlice.budget;
+      exteriorSlice.until=start+budget;
+      if(!pending)pending=valley?BL.pokerCarriages.build(interior,lite,t.seals,t.clips,vapour,renderer?.prepareGeometry,scenery):buildExterior(boot);
       do{
         const part=pending.next();
         if(part.done){
@@ -1136,7 +1278,8 @@
         p.x>edge-14 && p.x<edge-1 && Math.abs(p.z-4)<7;
       if(directionsUntil===-Infinity && approach!==guiding){
         guiding=approach;caption.hidden=!guiding;
-        if(guiding)caption.textContent="Station 21   ·   Cross the brass arch to board The Sovereign.";
+        if(guiding)caption.textContent=t.fix?"Station 21   ·   Follow the brass line to the platform.":
+          "Can you stop this train?   ·   Follow the brass line to Ada’s window.";
       }
       if(h && !t.first && p.x>edge-18){t.first=h;save(t);}
       if(h && h!==tip){
@@ -1165,6 +1308,7 @@
           save(t);
         }
       }
+      if(running>=0)passYears(dt);
       if(tumble>=0)arrival(v,dt,calm);
       if(transfer>=0){
         if(!calm && !skip)boarding(v,dt);
@@ -1175,56 +1319,46 @@
           if(returnToClock){returnToClock=false;travel(12);wind();}
         }
       }
-      // A visitor standing on the cab pedal is visible to the terrace through the
-      // existing room poses, even when their coach is outside the draw shortlist.
+      // Another visitor at the brake or the cord stands on the same mark in everybody's room.
       if(sceneClock>=nextPedal){
         nextPedal=sceneClock+.15;
         let remote=0;
         for(const a of BL.net.remotes.values()){
-          if(a.zone!==BL.net.state.zone || Math.abs(a.z+1.92)>.008)continue;
-          const units=a.x<cab+.18?1:a.x<cab+.3?2:4;
-          if(Math.abs(a.x-pedal(units))<.008){remote=units;break;}
+          if(a.zone!==BL.net.state.zone)continue;
+          if(Math.abs(a.x-markX)>=.008)continue;
+          if(Math.abs(a.z-brakeAt)<.008)remote|=1;
+          else if(Math.abs(a.z-cordAt)<.008)remote|=2;
         }
-        if(remote && !remoteHeld && sceneClock-braking>12){brakeCars=remote;braking=sceneClock;brakeBeat=-1;}
-        remoteHeld=!!remote;
+        const fresh=remote&~remoteHeld;
+        if(fresh&1 && sceneClock-braking>12){braking=sceneClock;brakeBeat=-1;ownPull=false;}
+        if(fresh&2 && aboard){coach.cord.tug();rail(0,cab,cordAt,0);}
+        remoteHeld=remote;
       }
       const b=sceneClock-braking,pressure=b>=0 && b<8?Math.min(1,b/2,(8-b)/3):0;
       // Release only the local pull, even if the visitor skipped its shot.
-      if(brakeNotch!==null){
-        if(!aboard || Math.abs(p.z+1.92)>=.008 || Math.abs(p.x-brakeNotch)>=.008 || Math.abs(p.y-avatar.baseY)>=.008)brakeNotch=null;
-        else if(sceneClock>=brakeReleaseAt)position(cab,-1.92);
+      if(markHeld){
+        if(!aboard || Math.abs(p.z-markZ)>=.008 || Math.abs(p.x-markX)>=.008 || Math.abs(p.y-avatar.baseY)>=.008)markHeld=false;
+        else if(sceneClock>=releaseAt)position(cab,markZ);
       }
-      if(brakeView && (b>=12 || !aboard || pilot.controls.moving() || Math.abs(p.z+1.92)>.22)){
+      if(brakeView && (b>=12 || !aboard || pilot.controls.moving() || Math.abs(p.z-brakeAt)>.22)){
+        const seen=b>=12 && aboard && !pilot.controls.moving();
         brakeView=false;caption.hidden=true;restoreBody();
+        if(seen)carriage();
       }
-      const tone=b<2?0:b<5?1:b<9?2:3;
+      const tone=b<2?0:b<5?1:b<9?2:b<12?3:4;
       if(tone!==brakeBeat){
         brakeBeat=tone;
         if(tone===0)brakeSound(1);
-        if(brakeView && tone){
-          caption.textContent=tone===1?"Renewing $"+renewal+" at 6% instead of 2%":
-            tone===2?plural(brakeCars,"red car")+"   ·   +$"+brakeCars+" each year":
-            "Open the cab to cover the extra $"+brakeCars+" a year.";
-        }
-        if(tone>=2 && brakeCars)extra=brakeCars;
+        if(brakeView && tone && tone<4)caption.textContent=tone===1?"Sparks. The gauge drops.":tone===2?"Already picking up speed.":"“It’s the load,” says Coal.";
         if(tone===2){
           brakeSound(2);
           const onDeck=!roof && Math.abs(p.y-avatar.baseY)<.3 && p.x>=edge && p.x<edge+(p.z>19?16:14) && p.z>=-6.38 && p.z<=42.46;
-          if((aboard && !brakeView && !dialog.open) || onDeck)hud.toast("Annual interest rises from $2 to $"+(2+brakeCars)+" · "+plural(brakeCars,"interest car"));
+          if(!ownPull && ((aboard && !dialog.open) || onDeck))hud.toast("Somebody pulled the brake. The train is already picking up speed.");
         }
-        if(tone===3 && b<10)brakeSound(0);
-        if(coach && tone>=2 && brakeCars)coach.gauge("INTEREST DUE","$2 TO $"+(2+brakeCars)+" PER YEAR");
-        else if(coach)coach.gauge(tone===3?"EMERGENCY BRAKE":tone===2?"INTEREST DUE":"BRAKING",tone===3?"PULL TO STOP THE TRAIN":"PRESSURE RISING");
+        if(tone===3)brakeSound(0);
+        if(coach)coach.gauge(tone===2 || tone===3?"STILL ROLLING":tone===4?"EMERGENCY BRAKE":"BRAKING",
+          tone===2?"SPEED CLIMBING":tone===3?"BACK UP TO SPEED":tone===4?"PULL TO STOP THE TRAIN":tone?"SPEED FALLING":"PRESSURE RISING");
       }
-      if(brakeView && !calm && b>=5+1/1.55 && b<9){
-        const due=2+Math.min(brakeCars,Math.floor((b-5)*1.55));
-        if(counter!==due){
-          counter=due;
-          caption.textContent="Annual interest   ·   $2 → $"+due+"   /   Still owe $100";
-          coach.gauge("ANNUAL INTEREST","$"+due+" A YEAR");
-          if(due>2)brakeSound(2);
-        }
-      }else counter=-1;
       const beat=age<0 || age>=30?-1:age<3?0:age<9?1+Math.floor((age-3)/1.2):age<15?6:age<22?7:age<26?8:9;
       if(phase!==beat){
         phase=beat;
@@ -1239,23 +1373,19 @@
       // Integrate the brake deficit, then regain timetable phase over the next 12 s.
       const lag=b<0 || b>=20?0:b<2?b*b/4:b<5?b-1:b<8?4+(b-5)-(b-5)**2/6:5.5*(20-b)/12;
       const distance=(sceneClock%R.period-lag*.91+R.period)*R.speed;
-      // Two exterior shots reuse the actual express. Never draw both
+      // One exterior shot reuses the actual express. Never draw both
       // interiors and landscape, or move the visitor out of the cab.
-      const exterior=brakeView && !calm && b>=2 && b<11;
+      const exterior=brakeView && !calm && b>=2 && b<9;
       valley.root.visible=!aboard || exterior;
       if(exterior){
         coach.root.visible=false;
-        // Leave enough open viaduct for the camera to follow all four
-        // interest cars before it reaches the glass station roof.
-        const tail=b>=4 && b<9,join=65+Math.max(0,b-5)**2*.67;
-        const travel=tail?62+cars.length*pitch+join:b>=9?82+3*(b-9)**2:84+4*(b-2);
-        lastFront=valley.stock.move(travel,sceneClock,pressure,tail?brakeCars:0,false,tail?b-4:-1);
-        brakeZ=tail?R.trackZ(-join+Math.min((brakeCars-1)*pitch,(b-5)*11)):lastFront;
+        lastFront=valley.stock.move(80+(b-1-lag*.91)*R.speed,sceneClock,pressure,false);
       }else if(!aboard){
         const tm=calm?0:sceneClock%3600;
         valley.hands[0].rotation.z=-(sceneClock%43200)*Math.PI/21600;
         valley.hands[1].rotation.z=-(sceneClock%3600)*Math.PI/1800;
         valley.hands[2].rotation.z=-Math.floor(sceneClock%60)*Math.PI/30;
+        if(piece>=0)playOut(v.waiting);
         valley.drive(tm);v.update(tm,age,rehearsal?21:seed,calm,shiftRound,dt);
         // Match the express during the boarding shot, then restore the public timetable.
         // During the guided cutaway, align the first coach with the
@@ -1264,16 +1394,27 @@
         const left=Math.max(0,walkTime+5.48-transfer);
         const travel=transfer>=0?62-dock.arc-R.speed*(left>5?left-2.5:left*left/10):preview>=0?36+preview*R.speed:
           procession?130+(tour-16)*R.speed:distance;
-        const front=valley.stock.move(calm?(preview>=0?80:59):travel,tm,pressure,extra,calm,-1,age,door);
+        const front=valley.stock.move(calm?(preview>=0?80:59):travel,tm,pressure,calm,age,door);
         if(!procession && preview<0 && lastFront>30 && front<=30 && !calm)rail(0,edge+16,12,0);
-        if(transfer<0 && preview<0)v.dispatch(front,tm,calm,speaker,!rehearsal && age>=18 && age<30?shown:0,age);
+        // The timetable counts through the years once each time someone walks in.
+        const here=p.x>edge-2 && p.x<edge+16 && transfer<0;
+        if(!here && (p.x<edge-6 || p.x>edge+27 || transfer>=0))roll=-1;
+        else if((here || roll>=0) && roll<rollEnd)roll=Math.min(rollEnd,Math.max(0,roll)+dt);
+        const turn=roll<0 || roll>=rollEnd?-1:Math.min(D.flaps.length-1,Math.floor(roll/1.7));
+        if(turn!==flap){flap=turn;if(turn>=0)rail(4,edge+11.8,-5.4,1);}
+        const u=roll-turn*1.7,rest=(turn===D.flaps.length-1?rollEnd:(turn+1)*1.7)-roll;
+        v.lead(t.fix?1:0);
+        if(transfer<0 && preview<0)v.dispatch(front,tm,calm,speaker,!rehearsal && age>=18 && age<30?shown:0,age,
+          turn<0?null:D.flaps[turn],calm?1:BL.math.clamp(Math.min(u/.16,rest/.12),.024,1));
         lastFront=front;
       }else{
         coach.root.visible=true;
         car=BL.math.clamp(Math.round(p.z/pitch),0,12);
-        const run=dt*R.speed*(b>=8 && b<20?1+.91*5.5/12:1-pressure*.91);
+        // The ten years run past the chapter 2 skyline, and the timetable outside waits for them.
+        const years=running>=0,hurry=years?1+6*BL.math.clamp(Math.min(running,RUN-running)/2,0,1):b>=8 && b<20?1+.91*5.5/12:1-pressure*.91;
+        const run=dt*R.speed*hurry;
         const lastOffset=(elapsed+21)%42-21;
-        elapsed+=run/R.speed;
+        if(!years)elapsed+=run/R.speed;
         const next=Math.floor(elapsed/42)%5;
         const seated=avatar.camp.seat?.kind==="rail";
         if(seated && (!scenic || next!==chapter)){
@@ -1289,15 +1430,17 @@
         const offset=(elapsed+21)%42-21;
         if(!calm && lastOffset< -3.8 && offset>=-3.8)rail(0,cab,p.z-7,0);
         rideDistance+=run;
-        axle+=run;
+        // At a machine the wheels keep time with its gauge: quicker the more is borrowed, silent at STOP.
+        const working=dialog.open && dialog.dataset.page==="machine";
+        axle+=working?run*BL.math.clamp(coach.exhibits[car].gauge.at/L.deficit,0,2):run;
         if(axle>=4.8){
           axle%=4.8;
-          if(!dialog.open && !(seated && chapter===3)){
+          if((!dialog.open || working) && !(seated && chapter===3)){
             rail(4,cab+1,p.z,elapsed>21 && Math.abs(offset)<2?1:0);
             if(seated && Math.floor(rideDistance/4.8)%5===0)rail(5,cab+3,p.z,chapter);
           }
         }
-        coach.draw(p,calm?0:rideDistance,chapter,pressure,calm,h,dt,elapsed,speaker,t.supper,dialog.open && dialog.dataset.page==="case",age);
+        coach.draw(p,calm?(years?(runBeat>>2)*41:0):rideDistance,years?2:chapter,pressure,calm,h,dt,years?94+running:elapsed,speaker,t.supper,dialog.open && dialog.dataset.page==="case",age);
       }
     };
     const confine=(camera,left,right,front,back,ceiling)=>{
@@ -1335,14 +1478,23 @@
         eye.x=edge+36.32-distance;eye.y=1.75;eye.z=3.4+bay*6.3;
         camera.target.x=edge+36.32;camera.target.y=side?1.79:1.34-distance*.28;
         camera.target.z=eye.z+(side?distance*Math.min(.5,.199*w/h):0);
+      }else if(piece>=0){
+        const portrait=w<h,q=R.diversions[piece];
+        if(piece===1){
+          // The whole far wall, from the middle of the rug.
+          camera.fov=Math.max(camera.fov,portrait?1.3:1);
+          eye.x=edge+8;eye.y=2.3;eye.z=portrait?32.6:33.4;
+          camera.target.x=edge+8-(side?2.2:0);camera.target.y=portrait?-.4:1.7;camera.target.z=42.6;
+          return;
+        }
+        const yaw=Math.PI-.9,range=portrait?3.3:2.9,off=side?.72:0;
+        eye.x=edge+q.x+range*Math.sin(yaw);eye.z=q.z+range*Math.cos(yaw);eye.y=1.62;
+        camera.target.x=edge+q.x+off*Math.cos(yaw);camera.target.z=q.z-off*Math.sin(yaw);camera.target.y=portrait?.42:1.02;
       }else if(brakeView){
         const b=sceneClock-braking;
-        if(!still && b>=2 && b<11){
-          const tail=b>=4 && b<9,portrait=window.innerHeight>window.innerWidth;
-          const z=brakeZ;
-          const x=edge+17+.003*z*z;
-          eye.x=x-(tail?12:7.7)*(portrait?1.24:1);
-          eye.z=z+(tail?8:-7.3);eye.y=tail?9.4:6.17;
+        if(!still && b>=2 && b<9){
+          const portrait=h>w,z=lastFront,x=edge+17+.003*z*z;
+          eye.x=x-7.7*(portrait?1.24:1);eye.z=z-7.3;eye.y=6.17;
           camera.target.x=x;camera.target.y=6.1;camera.target.z=z;
           if(portrait)camera.fov=Math.max(camera.fov,1.58);
           return;
@@ -1352,6 +1504,13 @@
         const portrait=window.innerWidth<window.innerHeight;
         eye.x=cab+(portrait?.14:.83);eye.y=1.79;eye.z=portrait?.61:-1.02;
         camera.target.x=cab;camera.target.y=portrait?1.61:1.76;camera.target.z=-4.01;
+      }else if(aboard && dialog.open && cordPages.includes(dialog.dataset.page)){
+        // Down the aisle to the clock, with the cord overhead and the river on both sides.
+        const portrait=w<h;
+        camera.fov=Math.max(camera.fov,portrait?1.5:1.2);
+        eye.x=cab;eye.y=1.72;eye.z=tailZ-(portrait?1.9:1.6);
+        camera.target.x=cab;camera.target.y=portrait?.9:1.75;camera.target.z=tailZ+7;
+        if(side)camera.target.x-=1.5*w/h;
       }else if(aboard && dialog.open && dialog.dataset.page==="halving"){
         const portrait=window.innerWidth<window.innerHeight;
         if(portrait)camera.fov=Math.max(camera.fov,1.66);
@@ -1447,9 +1606,12 @@
         camera.fov=Math.max(camera.fov,side?1.21:2*Math.atan(.7*h/w));
         eye.x=cab+.83;eye.y=1.56;eye.z=car*pitch;
         camera.target.x=cab-1.23;camera.target.y=portrait?.35:.82;camera.target.z=car*pitch;
+        camera.target.y+=.22;
         if(side){
           eye.x=cab+.83;eye.y=1.24;eye.z=car*pitch+.06;camera.target.y=1.06;
           camera.target.z-=Math.min(1.14,.46*w/h);
+          // The gauge stands on top of the case. Step back to see both.
+          eye.x=cab+1.3;eye.y=1.42;camera.target.y=1.4;
         }
       }else if(!aboard && avatar.camp.seat?.kind==="rail"){
         // Sit just ahead of the upholstery, facing across the waiting room.
@@ -1486,7 +1648,7 @@
         lamp(l,16,x-1.52,5.14,lastFront-4.04,4,2.13,.83,.34);
         lamp(l,24,x,7.62,lastFront-5.08,4.11,2.28,1.21,.69);
       }else if(brakeView && valley.root.visible){
-        const z=brakeZ;
+        const z=lastFront;
         lamp(l,0,edge+11+.003*z*z,8.1,z,13,2.7,1.65,.83);
       }else if(aboard){
         // Fade the outer pair to black before recycling their slots.
@@ -1524,7 +1686,7 @@
         if(tumble>=0)lamp(l,8,edge+10.3,2.9,-1.09,6,2.54,1.67,.81);
         else if(transfer>=0)lamp(l,8,p.x-.62,p.y-avatar.baseY+2.4,p.z+.42,4,1.49,.89,.44);
         else if(speaker===-1)lamp(l,8,edge+7.84,1.92,-4.88,3.9,1.51,1.16,.91);
-        else lamp(l,8,edge+9,3,-2,7,2.1,1.29,.67);
+        else lamp(l,8,edge+(t.fix?11.8:8),2.9,-2.6,7,2.3,1.42,.74);
         if(transfer>=walkTime+3.6)lamp(l,16,edge+dock.endX+4,8.06,dock.endZ+.67,3.7,2.32,1.44,.69);
         else lamp(l,16,edge+12,2.7,5,7,1.55,.94,.47);
         lamp(l,24,edge+17+.003*lastFront*lastFront,6.48,lastFront-5,8,2.8,1.91,.98);
@@ -1548,6 +1710,7 @@
       return [
         {name:"platform-21",label:"Platform 21",x:edge+11.8,z:-5+shift(edge+11.8),about:"Board The Sovereign beside the ticket office."},
         {name:"foundry",label:"Mining foundry",x:edge+32,z:9+shift(edge+32),about:"Follow the turquoise plates under the tracks to the mining bays."},
+        {name:"waiting-room",label:"Waiting room",x:edge+8,z:13+shift(edge+8),about:"Pour a trillion dollars, load the little train or read both newspapers."},
         {name:"station-clock",label:"Waiting hall clock",x:edge+8,z:40+shift(edge+8),about:"Walk between the benches to the end of the hall."}
       ].map(stop=>({...stop,group:"Station 21",marker:true}));
     };
@@ -1595,9 +1758,18 @@
       }
       g.restore();
     };
-    return {step,view,concourse:follow,light,block,near,title,use,dispose,floorBase,floorGuide,floorPlaces,get floorName(){return floorName();},liveGeometry(set){for(const g of scenery)set.add(g);},get open(){return dialog.open;},get aboard(){return aboard;},get insideCoach(){return aboard && coach.root.visible;},
-      get watching(){return avatar.camp.seat?.kind==="rail" || bay>=0 || speaker!==null && speaker<0 || preview>=0 || tour>=0;},get dazed(){return tumble>=impact && tumble<recover;},get moving(){return transfer>=0 || tumble>=0;},get area(){return aboard?locations[car]:p.x<edge?"":p.x<edge+25?p.z<0?"Platform 21":"Station 21":"Mining foundry";},
-      get valley(){return valley?.root || null;},get stock(){return valley?.stock;},get interestCars(){return extra;},get profile(){return {slices,peak,total,exterior:!!valley?.root.visible,cabins:!!coach};},get ticket(){return t;}};
+    // At the gallery landing the first view already looks out through glass.
+    // Prepare the exterior there without opening or building the carriages.
+    const prepareExterior=function* (slice,boot){
+      while(!valley){
+        prepare(boot);
+        yield* BL.buildTasks.pause(slice);
+      }
+      valley.root.visible=true;
+    };
+    return {step,prepareExterior,view,concourse:follow,light,block,near,title,use,dispose,floorBase,floorGuide,floorPlaces,get floorName(){return floorName();},liveGeometry(set){for(const g of scenery)set.add(g);},get open(){return dialog.open;},get aboard(){return aboard;},get insideCoach(){return aboard && coach.root.visible;},
+      get watching(){return avatar.camp.seat?.kind==="rail" || bay>=0 || piece>=0 || speaker!==null && speaker<0 || preview>=0 || tour>=0;},get dazed(){return tumble>=impact && tumble<recover;},get moving(){return transfer>=0 || tumble>=0;},get area(){return aboard?locations[car]:p.x<edge?"":p.x<edge+25?p.z<0?"Platform 21":"Station 21":"Mining foundry";},
+      get valley(){return valley?.root || null;},get stock(){return valley?.stock;},get profile(){return {slices,peak,total,exterior:!!valley?.root.visible,cabins:!!coach};},get ticket(){return t;}};
   };
   BL.pokerJourney={create};
 })();

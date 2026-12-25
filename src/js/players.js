@@ -1,4 +1,5 @@
-// The Online Oogas tab beside Contributing Oogas (#361), for signed-in visitors: every player in the island room, grouped by
+// The Online Oogas panel (#361), for signed-in visitors: each account on the site roster
+// (the local room until the server offers site-roster-v1). Remote controls require an explicit voice mark. Group by
 // the zone they are in (zone-map.js), the visitor's own group first with their own row at its head, then the other
 // groups by heading and everyone in a group by name. A row keeps the roster's marks (the online dot, the host's dot,
 // the voice mark, which mutes as it does there), the name, which opens the player's profile (`BL.profileOpen`, where
@@ -8,7 +9,7 @@
 // and one who let go of their Ooga keeps their last, shown in red as their last known location. The visitor's own is
 // their Ooga's last reported (`net.state.self`), kept after they let go; the visitor's row shows no distance.
 // The crosshair turns toward a player in those coordinates, or their last known spot; toward anywhere else, at the
-// door the route there takes first, as the scene the visitor is in names it (`setDoors`; the island's for now). It is
+// door the route there takes first (the island's `setDoors`, or the Ember Den's public lifts and mirror). It is
 // greyed out, saying why, where there is no spot or no door. Nothing moves but the camera. A click checks again that
 // the player is still in the room and where the row put them and that the visitor has not changed zone; if anything
 // changed it does nothing, and the next event redraws the rows.
@@ -21,16 +22,16 @@
 // never shows them speaking, kept up as the slider moves. The slider is offered before any audio is active; Web Audio
 // supplies quieting and boost once the listener joins.
 // A voice link (`net.voiceLink`, `net.toggleVoiceLink`): the link on another player's row asks them for one, in any
-// zone. Pale with nothing asked, pulsing amber while this visitor's own ask waits, green once both have asked; the room
-// never tells the other player of an ask, so their link stays pale until they ask too. A click toggles this visitor's
-// ask. L (director.js, `net.linkEveryone`) links everyone waiting on them, or with nobody waiting unlinks everyone.
+// zone. Pale with nothing asked, pulsing blue for outgoing and orange for incoming, green once both have asked.
+// A click toggles this visitor's ask. L (director.js, `net.linkEveryone`) links everyone waiting on them, or with
+// nobody waiting unlinks everyone.
 // Hearing range and join-reading live together under the panel's Advanced settings disclosure.
 // The persistent slot (reactions.js, `rec.hand` and `net.state.hand`) shows in its own column after the player's name:
 // `handEmoji`, or the raised hand in their skin tone. Each transient reaction pops up there, over the persistent one.
 // The visitor's own is a button that lowers it, as the emoji bar's does.
 // Joins (#430, `net.subscribePresence`): a player who comes online while the visitor is in the room is named on screen
-// (`hud.toast`, read out by assistive technology) and counted on the tab and the banner's bell until the visitor looks at the
-// tab or opens the bell (`sheet.watchViews`), unless they are in the panel as it happens. Those already there when the visitor (re)joins are
+// by a desktop card or bottom message. Menu and the bell count arrivals until the visitor opens the panel
+// or bell (`sheet.watchViews`), unless they are in the panel as it happens. Those already there when the visitor (re)joins are
 // not named, nor is one who comes back within REJOIN_QUIET of leaving (a reconnect, a reload, a newer tab). Joins close
 // together share one message while it shows. Each counted join is a line in the banner's bell, "Bea signed in"
 // (`sheet.note`), and so is each leave, "Bea signed out", counted with the joins and never said in a message or aloud; a
@@ -44,10 +45,21 @@
   "use strict";
   const BL = window.BL = window.BL || {};
   const net = BL.net, Z = BL.zoneMap;
+  const members = () => net.state.siteRoster?.rows || net.remotes;
+  const current = row => {
+    const entry = members().get(row.id);
+    if (!entry || entry.zone !== row.zone || entry.generation !== row.generation) return null;
+    const rec = net.remotes.get(row.id);
+    if (row.away) return rec?.zone !== row.zone ? entry : null;
+    return rec?.zone === row.zone ? rec : null;
+  };
   const $ = (id) => document.getElementById(id);
   const sheet = $("sheet"), panel = $("players-panel"), list = $("players-list"), status = $("players-status"), count = $("players-count");
   const hearing = $("players-hearing"), range = $("players-hearing-range"), rangeValue = $("players-hearing-value"), V = BL.voice;
   const speak = $("players-speak"), speakBox = $("players-speak-input"), synth = window.speechSynthesis || null;
+  const pause = $("players-pause-links"), auto = $("players-auto-pause");
+  pause.addEventListener("click", () => net.bedroomCommand({ op: "pause", on: !BL.bedroomSession.manual }));
+  auto.addEventListener("change", () => net.bedroomCommand({ op: "auto", on: auto.checked }));
   const muteDuels = $("players-mute-duels");
   muteDuels.addEventListener("change", () => V.setMuteDuels(muteDuels.checked));
   net.subscribeDuel(V.duel);
@@ -206,7 +218,15 @@
     paintMark(selfRow, inVoice ? voice.muted ? "muted" : voice.speaking ? "speaking" : "on" : "", "", inVoice, s.hostId === s.selfId, s.hand ? (s.handEmoji || BL.reactionPolicy.HANDS[s.handTone]) : "");
     paintCall(selfRow, !!s.call);
     for (const row of rows.values()) {
-      const rec = net.remotes.get(row.id);
+      if (row.away) {
+        const audio = current(row)?.audio || 0;
+        const look = audio & 2 ? audio & 4 ? "muted" : !row.faded && BL.voice.speaking(row.id) ? "speaking" : "on" : "";
+        paintMark(row, look, row.name, false, false, "");
+        paintCall(row, !!(audio & 8));
+        paintLink(row, awayLink(row.id, audio), row.name);
+        continue;
+      }
+      const rec = current(row);
       if (!rec) continue;
       // A player out of voice shows no mic at all.
       const look = rec.voice ? rec.muted ? "muted" : !row.faded && BL.voice.speaking(rec.id) ? "speaking" : "on" : "";
@@ -229,7 +249,15 @@
   const appLink = (id) => {
     if (!net.state.voiceLinks) return "";
     const state = net.voiceLink(id);
-    return state === "none" ? "" : state;
+    return state === "linked" || state === "asked" ? state : "";
+  };
+  // The partner's page takes the account's only row. Keep an existing
+  // app link there even if this Room offers no cross-room voice links.
+  const awayLink = (id, audio) => {
+    if (!net.state.voiceLinks) return "";
+    if (audio & 1) return net.voiceLink(id);
+    const link = appLink(id);
+    return link && net.state.linkApp.some(q => q.id === id) ? link : "";
   };
   // A row's link, offered where the room keeps them (`state` empty hides it), painted again only when it or the name moves.
   const paintLink = (row, state, name) => {
@@ -238,7 +266,7 @@
     if (!state) return;
     const words = LINK_WORDS[state](name);
     row.link.dataset.link = state;
-    row.link.setAttribute("aria-pressed", String(state !== "none"));
+    row.link.setAttribute("aria-pressed", String(state === "asked" || state === "linked"));
     row.link.title = words; row.link.setAttribute("aria-label", words);
   };
   const paintCall = (row, on) => { if (row.callOn !== on) { row.callOn = on; row.call.hidden = !on; } };
@@ -267,7 +295,8 @@
   // then it shows nowhere.
   const reacted = (id, emoji) => {
     if (!showing || stale) return;
-    popRow(id === 0 ? selfRow : rows.get(id), emoji);
+    const row = id === 0 ? selfRow : rows.get(id);
+    if (row && !row.away) popRow(row, emoji);
   };
   // A cloud speaker's reaction, from the room's audience feed (`kind: "react"`, for the zone they speak in).
   const cloudReacted = (msg) => {
@@ -286,6 +315,22 @@
     };
   };
 
+  // Cross-zone targets need only a public landmark in our own scene, never a remote pose.
+  const doorToward = (from, step, me, placed) => {
+    if (!step) return false;
+    if (doors && doors(from, step, door, placed ? me.x : NaN, placed ? me.z : NaN)) return true;
+    if (from === "emberden" && step === "bifrost.chamber" && BL.pokerModels) {
+      door.x = 0; door.y = 1; door.z = BL.pokerModels.EXIT_Z;
+      return true;
+    }
+    const lift = BL.pokerGalleryLifts;
+    if (!lift || !(from === "emberden" && step === "emberden-aquarium" || from === "emberden-aquarium" && step === "emberden")) return false;
+    door.x = (lift.centre(0) + lift.centre(1)) / 2;
+    door.y = 1 + (from === "emberden" ? 0 : placed ? lift.deckAt(me.y) : lift.upper);
+    door.z = lift.rear;
+    return true;
+  };
+
   // Distances and crosshairs, from where everyone stands now.
   const measure = () => {
     if (!showing || stale) return;
@@ -293,20 +338,18 @@
     shownZone = mine; shownRadius = radius;
     let faded = false;
     for (const row of rows.values()) {
-      const rec = net.remotes.get(row.id);
+      const rec = current(row);
       if (!rec) continue;
       let aim = "route", metres = -1, distance = -1, lastKnown = false;
       if (BL.voiceBlend.sameFrame(rec.zone, mine) || Z.sharedFrame(rec.zone, mine)) {
-        if (rec.poseZone === rec.zone) {
+        if (rec.poseZone === rec.zone && !BL.mainRoom?.privateAt?.(rec)) {
           lastKnown = !rec.body;
           aim = lastKnown ? "known" : "player";
-          // Positions an area of a land reports from its own middle (zone-map.js `offsetOf`) have it added back.
-          const oa = Z.offsetOf(rec.zone), ob = Z.offsetOf(mine);
-          if (placed) { distance = Math.hypot(rec.x + oa.x - me.x - ob.x, rec.y - me.y, rec.z + oa.z - me.z - ob.z); metres = Math.round(distance); }
+          if (placed) { distance = Z.distance(me, rec, s.localOffset); metres = Math.round(distance); }
         } else aim = "nowhere";
       } else {
         const step = Z.next(mine, rec.zone);
-        if (step && doors && doors(mine, step, door, placed ? me.x : NaN, placed ? me.z : NaN)) aim = "door";
+        if (doorToward(mine, step, me, placed)) aim = "door";
       }
       if (row.aim !== aim) {
         row.aim = aim;
@@ -321,7 +364,7 @@
         row.distance.title = lastKnown && metres >= 0 ? "Last known location" : "";
         row.note.hidden = !(lastKnown && metres >= 0);
       }
-      const far = radius > 0 && distance >= radius && net.voiceLink(rec.id) !== "linked";
+      const far = radius > 0 && distance >= radius && (net.voiceLink(rec.id) !== "linked" || BL.bedroomSession?.paused(rec.id));
       if (row.far !== far) { row.far = far; row.distance.dataset.far = String(far); }
       const out = !V.inEarshot(row.id);
       if (row.faded !== out) { row.faded = out; row.voice.dataset.far = String(out); faded = true; }
@@ -363,13 +406,43 @@
 
   // Who is in the room and where: rows placed by group and name, groups by the visitor's own first, then heading.
   const render = () => {
-    if (!showing) { stale = true; return; }
-    stale = false;
+    if (!showing) {
+      if (!net.state.me) clear();
+      if (!net.state.changingZone) list.inert = false;
+      stale = true;
+      return;
+    }
     const s = net.state, live = s.room === "live" && !!s.me;
-    const words = !s.me || live ? "" : s.room === "paused" && s.pauseReason === "idle" ? "Paused while idle." : ROOM_WORDS[s.room] || "";
+    // Leave the last painted public rows in place while changing sockets.
+    // Never use them for actions or repopulate the new Room from them.
+    if (s.changingZone && s.me) {
+      if (!list.inert) {
+        list.inert = true;
+        list.hidden = stale || selfRow.id !== s.selfId || !selfRow.li.isConnected;
+        if (list.hidden) count.textContent = "Moving…";
+        status.textContent = "Changing zones…";
+        status.hidden = false;
+      }
+      stale = true;
+      return;
+    }
+    list.inert = false;
+    stale = false;
+    const syncing = s.siteRoster && !s.siteRoster.rows;
+    const words = live && syncing ? "Showing this room only while the player list reconnects." :
+      !s.me || live ? "" : s.room === "paused" && s.pauseReason === "idle" ? "Paused while idle." : ROOM_WORDS[s.room] || "";
     if (status.textContent !== words) status.textContent = words;
     status.hidden = !words;
     list.hidden = !live;
+    const session = BL.bedroomSession;
+    pause.hidden = auto.parentNode.hidden = !live || !session?.connected || !s.linked.size;
+    if (!pause.hidden) {
+      auto.checked = session.automatic;
+      pause.toggleAttribute("data-paused", session.quiet);
+      pause.disabled = session.quiet && !session.manual;
+      const action = pause.disabled ? "Voice links paused in bedroom" : session.manual ? "Resume all voice links" : "Pause all voice links";
+      pause.textContent = action + " (" + s.linked.size + ")";
+    }
     paintHearing();
     const chip = live ? `${BL.cloudPanel ? BL.cloudPanel.online(s) : s.online} online` : "Offline";
     if (count.textContent !== chip) count.textContent = chip;
@@ -380,18 +453,32 @@
     order.length = 0;
     selfRow.id = s.selfId; selfRow.name = s.me.display; selfRow.zone = s.zone; selfRow.group = Z.groupOf(s.zone);
     order.push(selfRow);
-    for (const rec of net.remotes.values()) {
+    const accounts = members();
+    for (const rec of accounts.values()) {
+      const away = net.remotes.get(rec.id)?.zone !== rec.zone;
       let row = rows.get(rec.id);
+      // A room switch must discard the previous body's controls, reaction, distance and voice level together.
+      if (row && (row.away !== away || row.generation !== rec.generation || row.zone !== rec.zone)) {
+        row.li.remove(); row = null;
+      }
       if (!row) {
         row = makeRow();
+        row.away = away;
+        row.generation = rec.generation;
         row.id = rec.id; row.li.dataset.id = String(rec.id);
         rows.set(rec.id, row);
+      }
+      if (away) {
+        row.toggle.disabled = row.button.hidden = !rec.profile;
+        if (rec.profile) row.toggle.setAttribute("aria-haspopup", "dialog");
+        else row.toggle.removeAttribute("aria-haspopup");
       }
       row.name = rec.display; row.zone = rec.zone; row.group = Z.groupOf(rec.zone); row.seen = pass;
       order.push(row);
     }
     for (const [id, row] of rows) if (row.seen !== pass) { row.li.remove(); rows.delete(id); }
     for (const c of s.clouds) {
+      if (c.id.startsWith("gh:") && accounts.has(Number(c.id.slice(3)))) continue;
       let row = cloudRows.get(c.id);
       if (!row) {
         row = makeRow();
@@ -417,7 +504,7 @@
     // the link, under Main Island while listening there, else under Ooga Chat, and on its cloud while speaking.
     for (const q of s.linkApp) {
       const key = `gh:${q.id}`;
-      if (q.id === s.selfId || net.remotes.has(q.id) || cloudRows.has(key)) continue;
+      if (q.id === s.selfId || accounts.has(q.id) || cloudRows.has(key)) continue;
       const row = listenerRow(key);
       if (row.seen !== pass) { row.name = q.display; row.zone = "ooga-chat"; row.group = "ooga-chat"; row.seen = pass; order.push(row); }
       row.account = q.id;
@@ -435,6 +522,11 @@
       if (group.ul.children[rowIndex] !== row.li) group.ul.insertBefore(row.li, group.ul.children[rowIndex] || null);
       rowIndex++;
       if (row.label.textContent !== row.name) { row.label.textContent = row.name; row.label.title = row.name; }
+      if (row.away && row.toggle.disabled) {
+        row.toggle.title = "";
+        row.toggle.removeAttribute("aria-label");
+        continue;
+      }
       const words = row.self ? "Open your profile" : `Open ${row.name}'s profile`;
       if (row.toggle.title !== words) { row.toggle.title = words; row.toggle.setAttribute("aria-label", `${row.name}. ${words}`); }
     }
@@ -471,17 +563,28 @@
       if (cloudSpot && cloudSpot(row.cloud, spot)) BL.pilot.turnToward(spot.x, spot.y + BODY_Y, spot.z);
       return;
     }
-    const rec = net.remotes.get(row.id);
-    if (!rec || rec.zone !== row.zone) return;
+    const rec = current(row);
+    if (!rec) return;
     if (BL.voiceBlend.sameFrame(rec.zone, s.zone) || Z.sharedFrame(rec.zone, s.zone)) {
-      const o = Z.offsetOf(rec.zone);
-      if (rec.poseZone === rec.zone) BL.pilot.turnToward(rec.x + o.x, rec.y + BODY_Y, rec.z + o.z);
+      const o = Z.offsetOf(rec.zone), shift = s.localOffset?.(rec);
+      if (rec.poseZone === rec.zone && !BL.mainRoom?.privateAt?.(rec)) BL.pilot.turnToward(rec.x + o.x - (shift?.x ?? 0), rec.y + BODY_Y - (shift?.y ?? 0), rec.z + o.z - (shift?.z ?? 0));
       return;
     }
     const me = s.self, placed = me.zone === s.zone, step = Z.next(s.zone, rec.zone);
-    if (step && doors && doors(s.zone, step, door, placed ? me.x : NaN, placed ? me.z : NaN)) BL.pilot.turnToward(door.x, door.y, door.z);
+    if (doorToward(s.zone, step, me, placed)) BL.pilot.turnToward(door.x, door.y, door.z);
   };
   list.addEventListener("click", (e) => {
+    const li = e.target.closest("li");
+    if (!showing || stale || !li || net.state.room !== "live" || !net.state.me) return;
+    if (li.dataset.id && !li.dataset.cloud && !li.dataset.listener) {
+      const row = rowOf(li);
+      if (!row || row.li !== li) return;
+      const rec = current(row);
+      if (!rec) return;
+      if (row.away && !(awayLink(row.id, rec.audio) && e.target.closest(".players-link") ||
+          rec.audio & 2 && e.target.closest(".roster-voice") ||
+          rec.profile && e.target.closest(".players-name-toggle, .players-look"))) return;
+    }
     const link = e.target.closest(".players-link");
     if (link) {
       link.blur();
@@ -509,8 +612,9 @@
       const row = rowOf(toggle.closest("li"));
       if (!row || row.cloud || row.listener || !BL.profileOpen) return;
       if (row.self) { const me = net.state.me, own = net.ownCharacter(); if (me) BL.profileOpen(own ? own.handle : me.login); return; }
-      const rec = net.remotes.get(row.id);
+      const rec = current(row);
       if (!rec) return;
+      if (row.away) { BL.profileOpen(rec.profile, { player: rec.id }); return; }
       const own = net.characterOf(rec.login, rec.id);
       BL.profileOpen(own ? own.handle : rec.login, { player: rec.id });
       return;
@@ -553,7 +657,7 @@
     return all.length === 1 ? `${all[0]} is online` : `${all.slice(0, -1).join(", ")} and ${all[all.length - 1]} are online`;
   };
   const setUnread = (count) => { unread = count; leftNoted.clear(); BL.sheet.setBadge("players", count); };
-  // One sign-in or sign-out, counted on the tab and listed under the bell.
+  // One sign-in or sign-out, counted in Menu and listed under the bell.
   const note = (text, kind, key) => { unread++; BL.sheet.note("players", text, key, kind); };
   const utter = (text) => {
     const line = new SpeechSynthesisUtterance(text);
@@ -598,10 +702,10 @@
     if (now - shownAt > TOAST_MS || !BL.hud.toastShown("joins", shownText)) { shown.names.length = 0; shown.extra = 0; }
     add(shown, rec.display);
     shownAt = now; shownText = words(shown);
-    // On a desktop in the new layout the bell's card says it at the top right instead (notification-bell.js `popsUp`).
+    // On a desktop the bell's card says it at the top right instead (notification-bell.js `popsUp`).
     if (!BL.notificationBell.popsUp()) BL.hud.toast(shownText, "joins");
     say(rec.display);
-  });
+  }, true);
   BL.sheet.watchViews(panel, () => { if (unread) setUnread(0); });
   net.subscribe(() => {
     if (net.state.me) return;

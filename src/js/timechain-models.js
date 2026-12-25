@@ -563,10 +563,7 @@
     return board;
   };
   const build = (island, highDive = false) => {
-    let rim = 27.4;
-    while (rim < 36 && island.surfaceAt(DIR.x * (rim + 0.1), DIR.z * (rim + 0.1)) > 0.5) rim += 0.1;
-    // Overlap both shores, so the bridge meets solid ground rather than a voxel corner.
-    const start = rim - 1, bridgeZ = BRIDGE_Z, radius = start + SITE.span + bridgeZ;
+    const start = BL.terrain.TIMECHAIN.to, bridgeZ = BRIDGE_Z, radius = start + SITE.span + bridgeZ;
     const place = { x: DIR.x * radius, y: island.surfaceAt(DIR.x * start, DIR.z * start) + 0.02, z: DIR.z * radius, ry: -SITE.bearing, rim: start, bridgeZ, bridgeMidZ: bridgeZ + (DECK + DECK_END) / 2, diveZ: bridgeZ + DIVE.z, approachFrom: BL.terrain.TIMECHAIN.from };
     const node = createNode({ position: { x: place.x, y: place.y, z: place.z }, rotation: { x: 0, y: place.ry, z: 0 } });
     const { caps, bandRows, symbolRows } = shell();

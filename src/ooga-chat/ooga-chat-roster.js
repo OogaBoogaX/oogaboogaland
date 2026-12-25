@@ -6,7 +6,7 @@
 // gap, and the caller asks for a fresh snapshot. A delta is checked whole before any of it applies. A snapshot is the
 // server's whole list, so one at the revision already held applies too: after a reconnect it confirms the list. A
 // speaker's `hand` is its raised hand or pinned emoji (#668), "" when down; a listener has none. A hosted chat's row may
-// carry `reconnecting`, a `rank` (`rankSince`), a `request` (`asked`, `invited`, or `cohost` for an open co-host offer; `askedAt`), `since`, `via` and `walking` (on the chat's island), and is ordered by chat-hosts.js's `order`.
+// carry `reconnecting`, a `rank` (`rankSince`), a `request` (`asked`, `invited`, or `cohost` for an open co-host offer; `askedAt`), `since` and `via`, and is ordered by chat-hosts.js's `order`.
 (() => {
   "use strict";
   const BL = window.BL = window.BL || {};
@@ -19,15 +19,13 @@
     if (!SOURCES.includes(raw.source) || !ROLES.includes(raw.role) || count(raw.generation) === null) return null;
     if (typeof raw.login !== "string" || !/^[\w.-]{1,39}$/.test(raw.login)) return null;
     return { id: raw.id, generation: raw.generation, source: raw.source, role: raw.role, login: raw.login, display: clean(raw.display, 50) || raw.login,
-      face: BL.oogaChatPortraits?.participantImage(raw) || (pathOk(raw.face) ? raw.face : null),
+      face: BL.characterFits?.get(BL.audienceTiles?.portraitHandle(raw))?.portrait || (pathOk(raw.face) ? raw.face : null),
       // The Ooga the server says they are (an island speaker's body, a cloud speaker's), whose face the roster draws
       // where there is no picture of their own.
       character: typeof raw.character === "string" && /^[\w.-]{1,64}$/.test(raw.character) ? raw.character : null, contributions: raw.source === "world" ? count(raw.contributions) : null, muted: raw.muted === true,
       hand: raw.role === "speaker" && typeof raw.hand === "string" && raw.hand.length <= 16 && !/[\u0000-\u001f\u007f]/.test(raw.hand) ? raw.hand : "",
       rank: RANKS.includes(raw.rank) ? raw.rank : "", request: REQUESTS.includes(raw.request) ? raw.request : "", askedAt: raw.request && count(raw.askedAt) || 0,
       rankSince: count(raw.rankSince) || 0, since: count(raw.since) || 0, via: VIA.includes(raw.via) ? raw.via : "",
-      // A speaker walking the chat's island with their Ooga (its copy), ringed as one on the island is.
-      walking: raw.role === "speaker" && raw.walking === true,
       // A hosted chat's speaker, host or co-host whose connection dropped a while ago: their tile stands in place, dimmed.
       reconnecting: raw.reconnecting === true };
   };
@@ -108,5 +106,12 @@
     return { expect, apply, list: (self) => (chat && BL.chatHosts ? BL.chatHosts.order : order)(people.values(), self), get: (id) => people.get(id) || null,
       get zone() { return zone; }, get chat() { return chat; }, get epoch() { return epoch; }, get revision() { return revision; }, get size() { return people.size; }, get ready() { return epoch >= 0; } };
   };
-  BL.oogaChatRoster = { create, order, parseParticipant, SOURCES, ROLES };
+  // A room line carries only a participant id. Resolve identity from this room's roster on both pages.
+  const roomLine = (room, msg, p) => {
+    if (!room?.textReady || msg.chatId !== room.id || !p || !Number.isSafeInteger(msg.id) || !Number.isSafeInteger(msg.at)
+      || msg.at <= 0 || msg.at > 8640000000000000 || BL.chatPolicy.error(msg.text)) return null;
+    return { id: msg.id, at: msg.at, text: BL.chatPolicy.text(msg.text), participantId: p.id,
+      name: p.display, login: p.login, role: p.rank || p.role, face: p.face, character: p.character };
+  };
+  BL.oogaChatRoster = { create, order, parseParticipant, roomLine, SOURCES, ROLES };
 })();

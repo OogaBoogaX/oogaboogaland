@@ -15,14 +15,14 @@
     byName.loose=posed.parts.find(p=>p.name.startsWith("fingers")&&p!==byName.hold);
     const colors={};
     for(const [key,c] of Object.entries(m.palette))colors[key]=c.match(/../g).map(x=>parseInt(x,16));
-    // Keep the same colour draws as the old default. Never recolour an
-    // existing template in place when another owner or outfit is built.
+    // Never recolour an existing template in place when another owner or outfit is built.
     const original={...colors};
     function palette(traits){
       if(!traits.stoneIdentity){Object.assign(colors,original);return;}
       const skin=scope.BL.math.hexToRgb(traits.skin),hair=scope.BL.math.hexToRgb(traits.hair);
       const tint=(rgb,r,g,b)=>rgb.map((c,i)=>Math.min(255,Math.round(c*[r,g,b][i])));
       Object.assign(colors,{skin,hair,beard:hair,hide:scope.BL.math.hexToRgb(traits.fur),
+        iris:scope.BL.math.hexToRgb(traits.iris),
         sheen:hair.map(c=>Math.min(255,c+24)),warm:tint(skin,1.04,.96,.97),
         crease:tint(skin,.65,.47,.51),lip:tint(skin,.74,.54,.62),
         areola:tint(skin,.83,.69,.76),bodyHair:tint(skin,.61,.51,.54)});
@@ -48,12 +48,12 @@
     // Faces and torsos share a mesh with hair, eyes, hide and metal.
     // Supply the sculpt's normals only on skin. The renderer keeps its
     // ordinary face normals where the supplied vector is zero.
-    function skinMesh(key,unit){
+    function skinMesh(key,unit,build=0){
       const g=mesh(key,unit),p=byName[key];
       const normals=g.normals=new Float32Array(g.verts.length);
       for(const [a,b,c,mat] of p.faces){
         // Studio culls back faces. Give the mane, beard, highlights and
-        // inked brows/lashes a matching inside on both head expressions.
+        // brows and lashes a matching inside on both head expressions.
         if(mat==="hair"||mat==="beard"||mat==="sheen"||mat==="ink"){
           g.faces.push({i:[a,c,b],color:colors[mat],emissive:0});
           continue;
@@ -61,6 +61,7 @@
         if(mat!=="skin"&&mat!=="warm"&&mat!=="areola"&&mat!=="crease")continue;
         normals.set(p.n[a],3*a);normals.set(p.n[b],3*b);normals.set(p.n[c],3*c);
       }
+      if(build)fitFace(g,unit,build);
       return key==="torso"?g:rigid(g);
     }
     // Project both the club and curled fingers into the SAME handle frame.
@@ -102,8 +103,8 @@
     const {mesh,grip}=shape(k.traits);
     return {default:mesh("club",k.u,grip),rest:{x:.36,z:0}};
   }
-  // The V2 lap hinge is for sitting. For walking, keep a continuous piece of
-  // hide all the way around the waist. Its trim and spots use the same weights.
+  // Keep the hide continuous around the waist. Its lining, trim and spots
+  // use the same folds, whether the figure is moving or seated.
   const wraps=new WeakMap();
   const smooth=t=>t<=0?0:t>=1?1:t*t*(3-2*t);
   // Work in hip space. The deep point floats below the knee rather than
@@ -139,8 +140,8 @@
   // Prints sit on the outer face. The hide and leather underneath stay
   // opaque from both directions, including the seated and moving pieces.
   const lined=mat=>mat==="hide"||mat==="leather"||mat==="rim";
-  function wrapPattern(torso,cut,u,pivot,m){
-    const verts=[],faces=[],weights=[],indices=new Map();
+  function wrapPattern(torso,cut,u,pivot,m,indices){
+    const verts=[],faces=[],weights=[];
     function vertex(j,inside){
       // Separate indices keep the lining's normals from cancelling the outside.
       const id=inside?~j:j;
@@ -161,9 +162,125 @@
     verts.push(-5*u,-5*u-pivot.y,-6*u-pivot.z,5*u,2*u-pivot.y,6*u-pivot.z);
     return {faces,slim:m.female,u,rest:Float32Array.from(verts),weights:Float32Array.from(weights)};
   }
+  // Keep the front on the lap and turn the back under both thighs.
+  // A dress is one loop. The two hides each run from front to back,
+  // with a narrow overlap over a continuous lining.
+  function seatedSkirt(verts,pattern,pivot,ground,build,cut,indices){
+    const {u,rest,slim}=pattern,{panels,cols,lining}=cut.wrap;
+    const wide=(slim?(ground?3.97:4.14):(ground?4.55:4.71))+.17*build;
+    function foldPanel(hem,rows,side,inside){
+      const count=side?33:64;
+      for(let col=0;col<count;col++){
+        const a=col*Math.PI/32*(side||1),s=Math.sin(a),c=Math.cos(a);
+        const front=Math.max(c,0),back=Math.max(-c,0);
+        const over=smooth((front-.48)/.36),around=smooth(back/.7);
+        const left=smooth(.5+s*1.65),high=ground?(.83+.81*left)*(slim?1:1.14):0;
+        const rag=side?cut.pivot[1]+1.57-cut.v[hem+col][1]-3.65:
+          .46*Math.cos(16*a)+.26*Math.sin(9*a)+.21*Math.cos(5*a);
+        const reach=(slim?2.64:2.88)+.84*front-.64*back+.34*rag+.65*front**8;
+        // A broad, nearly flat underside rolls up into the outer seam.
+        const arc=Math.sqrt(1-s**(!slim&&c>0?4:6));
+        for(let row=0;row<rows;row++){
+          const i=3*indices.get(hem+row*count+col),t=(1-row/rows)*(inside?.8:1);
+          const x=rest[i]/u,z=(rest[i+2]+pivot.z)/u;
+          const roll=smooth((t-.315)/.685);
+          const along=z+(reach-z)*(t+(roll-t)*around);
+          const taper=slim?0:.10*smooth((along-2)/.9);
+          const width=wide-.28*(1-smooth((along+.35)/1.95))-(inside?.12:0)-taper;
+          const rise=high*smooth((along+.25)/3);
+          const mid=.19+rise;
+          // The underside rises sooner under the higher knee. Leave
+          // space for the rim and print above the seat at -1.28.
+          const bottom=-1.215+(inside?.12:side>0?.035:0);
+          const liftFrom=(slim?1.7:2.28)-.85*left;
+          const edge=c>0?(slim?1.59:1.81)+.09*build+rise-(inside?.12:0)
+            :bottom+rise*smooth((along-liftFrom)/2);
+          const h=mid+(edge-mid)*arc;
+          const xx=x+(s*width-side*.22*back**6-x)*smooth(t/.55);
+          const yy=1.57+(h-1.57)*smooth(t/.64);
+          verts[i]+=(xx*u-verts[i])*(1-over);
+          verts[i+1]+=(yy*u-pivot.y-verts[i+1])*(1-over);
+          verts[i+2]+=(along*u-pivot.z-verts[i+2])*(1-over);
+        }
+      }
+    }
+    for(const panel of panels)foldPanel(panel.hem,panel.rows,panel.side,false);
+    if(!slim)foldPanel(lining,6,0,true);
+    const seam=slim?panels[0].hem+128:lining,end=slim?lining:lining+7*64;
+    // Place the print on the folded triangles. Keep each ring of
+    // trim centred on its matching hem vertex, including both slits.
+    for(const [id,index] of indices){
+      const i=3*index;
+      if(id<0){
+        const k=3*indices.get(~id);
+        for(let n=0;n<3;n++)verts[i+n]=verts[k+n];
+      }else if(id>=end){
+        const j=id-end,w=Math.floor(j/64)/6,k=3*indices.get(seam+j%64);
+        verts[i]=verts[k]*w;
+        verts[i+1]=verts[k+1]*w+(.18*u-pivot.y)*(1-w);
+        verts[i+2]=verts[k+2]*w-pivot.z*(1-w);
+      }else if(id<lining){
+        const {hem,rows,spots,trim,side,uv}=panels[!slim&&id>=panels[1].hem?1:0];
+        if(id<Math.min(spots,trim))continue;
+        if(side?id<spots:id>=trim){
+          const ring=Math.floor((id-trim)/cols),col=ring-rows;
+          const j=hem+(!side?ring%64:col<0?-col*33:col>32?(col-32)*33+32:col);
+          const k=3*indices.get(j),edge=cut.v[j],p=cut.v[id];
+          verts[i]=verts[k]+(p[0]-edge[0])*u;
+          verts[i+1]=verts[k+1]+(p[2]-edge[2])*u;
+          verts[i+2]=verts[k+2]-(p[1]-edge[1])*u;
+        }else{
+          const j=(id-spots)*2,x=uv[j],y=uv[j+1],col=Math.floor(x),row=Math.floor(y);
+          const count=side?33:64,a=hem+row*count+col,b=col===63?a-63:a+1;
+          const dx=x-col,dy=y-row,across=dx+dy>1;
+          const p=3*indices.get(across?b+count:a),q=3*indices.get(b),r=3*indices.get(a+count);
+          const w=Math.abs(1-dx-dy),v=Math.min(dx,1-dy);
+          for(let n=0;n<3;n++)verts[i+n]=w*verts[p+n]+v*verts[q+n]+(1-w-v)*verts[r+n];
+          const angle=x*Math.PI/32*(side||1),lift=.045*u*Math.cos(angle);
+          verts[i]+=.045*u*Math.sin(angle);
+          verts[i+1]+=lift*smooth(2-2*y/rows);
+          verts[i+2]+=lift*smooth(2*y/rows);
+        }
+      }
+    }
+  }
+  // Fold the whole wrap around the seated thighs at build time. Cutting a front
+  // flap out of this curved mesh left the thighs poking through both side seams.
+  // Work in sixteenths from the hip, pinned to the tie, with a higher left knee
+  // on the ground. Ease the back under the hips just above the seat plane.
+  function lapSkin(pattern,pivot,ground,build,cut,indices){
+    const broad=build>0;
+    const {slim,u,rest,faces}=pattern,verts=rest.slice(0,-6);
+    for(let i=0;i<verts.length;i+=3){
+      const x=verts[i]/u,y=(verts[i+1]+pivot.y)/u,z=(verts[i+2]+pivot.z)/u;
+      const drop=Math.max(0,1.57-y),fold=smooth(drop/1.2),front=smooth((z+.18)/1.65);
+      const under=1.57-drop/(1+.19*drop);
+      const rise=ground?(.83+.91*smooth(.5+x/2))*(slim?.88:1):0;
+      // Let the long point fall into the hollow between the knees.
+      const middle=1-smooth(Math.abs(x)/1.6);
+      const lap=1.57+fold*(rise+.39+.8*(z-2.22)-(slim?.12:0))-middle*smooth((drop-1.9)/2.25)*1.21;
+      // Follow the rounded back of the hip under the belt. Allow width only
+      // where the outside of the thigh turns forward past the seat edge.
+      const thigh=smooth((z+1.5)/1.8),tuck=smooth((drop-1.45)/2.1);
+      // V2 spreads the outer thigh below the waist. Ease just the side
+      // seam over it, fading out at the belt, the front panel and the back.
+      const side=smooth(1-Math.abs(z-.22)/1.58);
+      const ease=slim?(ground?.075:.155):(ground?0:.04);
+      // The rounder hip already fills the wrap. Tuck the outer seam
+      // against the leg so the additional ease stays clear of the elbow.
+      const out=x*(1+fold*((ground?.21:.24)*thigh-.12+side*ease)-tuck*.055);
+      const extra=broad?Math.max(0,Math.abs(out)-(slim?3.88:4.25)):0;
+      verts[i]=u*(out-Math.sign(out)*extra*.76*fold);
+      const crest=slim?smooth((z-.2)/.95)*smooth((2.2-z)/.75)*smooth(drop/.52)*(1-smooth((drop-1.22)/1.18)):0;
+      verts[i+1]=(under+(lap-under)*front+crest*(ground?.43:.32))*u-pivot.y;
+      verts[i+2]=(z*(1-.31*tuck*(1-thigh))+drop*(ground?.41:.52)*thigh)*u-pivot.z;
+    }
+    seatedSkirt(verts,pattern,pivot,ground,build,cut,indices);
+    return rigid({verts,faces,lines:[],characterPart:true});
+  }
   // Weld the shared ring in one indexed skin so the lighting averages
   // across the joint. Keep the forearm node as the hand's moving parent.
-  function fitElbow(arm,fore){
+  function fitElbow(arm,fore,hand){
     const pattern=elbows.get(fore.geometry);
     if(!pattern)return;
     const upper=arm.geometry,base=upper.verts.length/3;
@@ -172,11 +289,19 @@
     const faces=upper.faces.concat(fore.geometry.faces.map(f=>({...f,i:f.i.map(index)})));
     const geo={...upper,faces,verts:upper.verts.concat(pattern.rest),dynamic:true,revision:0};
     arm.geometry=geo;
+    const size=Math.max(geo.verts.length,poses.get(hand.geometry).loose.verts.length);
+    if(size>contact.length)contact=new Float32Array(size);
     fore.geometry=null;
     const weights=new Float32Array(base);
     for(let i=0;i<base;i++)weights[i]=smooth((upper.verts[i*3+1]/pattern.unit+2.95)/4.25);
-    fore.studyElbow={pattern,geo,base:base*3,upper:upper.verts,weights,turn:new Float32Array(4),seated:false,
-      x:NaN,z:NaN,dx:0,dy:0,dz:0};
+    fore.studyElbow={pattern,geo,base:base*3,upper:upper.verts,weights,turn:new Float32Array(4),grasp:new Float32Array(4),seated:false,
+      x:NaN,z:NaN,dx:0,dy:0,dz:0,top:NaN,span:0,edge:0,yaw:0,bend:0,pitch:0};
+    // A scene can bend the elbow after the crew (cards, rides, tools). The welded skin must
+    // follow the final joints even on a figure without a crew. The unchanged pose costs two reads.
+    fore.beforeWorld=()=>{
+      const joint=fore.studyElbow;
+      if(joint.x!==fore.rotation.x||joint.z!==fore.rotation.z)flexElbow(fore,hand);
+    };
     flexElbow(fore);
   }
   // Keep the deltoid seated on the collar as the rifle turns the arm.
@@ -252,11 +377,21 @@
   function fitSkirt(p){
     const pattern=wraps.get(p.torso.skins?.moving);
     if(!pattern)return;
-    fitElbow(p.armR,p.forearmR);fitElbow(p.armL,p.forearmL);
+    fitElbow(p.armR,p.forearmR,p.fingersR);fitElbow(p.armL,p.forearmL,p.fingersL);
     if(p.loin.studyWrap?.pattern===pattern)return;
     const geo={verts:pattern.rest.slice(),faces:pattern.faces,lines:[],characterPart:true,
       dynamic:true,smooth:true,revision:0};
     p.loin.studyWrap={pattern,geo,right:0,left:0,tuck:0,resting:restRig(pattern.slim)};
+    // Walk-ons (poker, factory) can call poseGait without the crew's cloth
+    // pass. Only fit a stride here if the V2 placeholder is still in use.
+    p.loin.beforeWorld=()=>{
+      if(!p.loin.visible||p.loin.geometry!==p.loin.skins.moving)return;
+      const r=-p.legR.rotation.x,l=-p.legL.rotation.x;
+      p.loin.geometry=geo;
+      p.loin.rotation.x=0;
+      shapeSkirt(geo.verts,pattern.rest,pattern.weights,pattern.u,r,l,r,l,0);
+      geo.revision++;
+    };
   }
   // Wardrobe swaps keep the live nodes. Reset private meshes before fitting
   // the new joints. A painted outfit uses the original knees and hem, so
@@ -266,6 +401,7 @@
       p[key].geometry=target[key].geometry;
       p[key].skins=target[key].skins;
     }
+    p.forearmR.beforeWorld=p.forearmL.beforeWorld=p.loin.beforeWorld=null;
     p.forearmR.studyElbow=p.forearmL.studyElbow=p.loin.studyWrap=null;
     for(const key of ["loin","fringeL","fringeR","fringeBack"]){
       p[key].visible=false;
@@ -296,12 +432,13 @@
     if(!cloth)return;
     const travel=cave.bedTravel;
     const lying=(travel.mode==="rest"||travel.mode==="lie"||cave.camp.seat?.lying);
-    const curled=lying&&p.shinR.visible&&cloth.resting.pose!==null;
-    const walking=p.shinR.visible&&!lying;
-    if(!walking&&!lying&&p.torso.geometry!==p.torso.skins.rest&&p.torso.geometry!==cloth.pattern.upper){
+    // A seated knee can be articulated too. Keep the fitted lap and its lining.
+    if(!lying&&p.loin.visible&&(p.loin.geometry===p.loin.skins.seated||p.loin.geometry===p.loin.skins.ground)){
       cloth.left=cloth.right=cloth.tuck=0;
       return;
     }
+    const curled=lying&&p.shinR.visible&&cloth.resting.pose!==null;
+    const walking=p.shinR.visible&&!lying;
     const r=walking||curled?-p.legR.rotation.x:0,l=walking||curled?-p.legL.rotation.x:0;
     // Contact pushes the fabric immediately. Let the loose hem settle a little
     // later as the thigh retreats, including the last step before stopping.
@@ -544,6 +681,177 @@
       club.position.z=z;
     }
   }
+  // Distances in the body's frame. Leave a little bend at full extension. A sliding
+  // seat or handle uses this limit too, so the prop and the fist meet at the same point.
+  function reach(cave){
+    const e=cave.elbow;
+    return .97*(Math.hypot(e.y,e.z)+e.length)*cave.armScale;
+  }
+  function barReach(cave,x,y,shift=0){
+    const a=cave.parts.armL.position,dx=Math.abs(a.x-x)+Math.abs(shift),dy=a.y-y,r=reach(cave);
+    return a.z+Math.sqrt(Math.max(0,r*r-dx*dx-dy*dy));
+  }
+  // The hand closes around local X. Express the handle axis in the bent forearm's
+  // frame so the heel stays on the wrist as the shoulder turns. Each clone owns its solve.
+  function grasp(cave,side,x,y,z,ax=1,ay=0,az=0,weight=1,overhand=false){
+    const p=cave.parts,right=side<0,arm=right?p.armR:p.armL,fore=right?p.forearmR:p.forearmL;
+    const hand=right?p.fingersR:p.fingersL,joint=fore.studyElbow,crew=scope.BL.crew;
+    const high=y>arm.position.y;
+    if(!crew.reachArm(cave,arm,fore,joint.grasp,x,y,z,side*.64,high?0:-1,high?.25:-.24))return;
+    fore.rotation.z=0;
+    if(overhand){
+      // Overhand horizontal grip. Thumbs point inward and below the bar. Hold
+      // that roll in body space as the elbows bend through the rowing stroke.
+      const q=scope.BL.math.quat;
+      q.fromEuler(foreTurn,fore.rotation.x,0,0);
+      q.multiply(foreTurn,arm.quaternion,foreTurn);
+      foreTurn[0]*=-1;foreTurn[1]*=-1;foreTurn[2]*=-1;
+      q.fromEuler(hand.quaternion,1.19,Math.PI,0);
+      q.multiply(hand.quaternion,foreTurn,hand.quaternion);
+    }else crew.alignGrip(hand,fore,arm,ax,ay,az);
+    if(weight<1){
+      const q=scope.BL.math.quat;
+      q.fromEuler(foreTurn,arm.rotation.x,0,arm.rotation.z);
+      q.slerpTo(arm.quaternion,foreTurn,1-weight);
+      fore.rotation.x=(fore.rotation.x+cave.elbow.relaxed)*weight-cave.elbow.relaxed;
+      q.fromEuler(foreTurn,0,-side*Math.PI/2,0);
+      q.slerpTo(hand.quaternion,foreTurn,1-weight);
+    }
+    releaseRifle(hand,cave.elbow.length);
+    const skin=poses.get(hand.geometry);
+    hand.geometry=weight>.7?skin.hold:skin.loose;
+    flexElbow(fore,hand);
+  }
+  function bar(cave,x,y,z,grip){
+    const shift=grip?.shift||0,ay=grip?.ay||0,az=grip?.az||0;
+    const ax=ay||az?0:-1,overhand=!!grip?.overhand;
+    grasp(cave,-1,shift-x,y,z,ax,-ay,-az,1,overhand);
+    grasp(cave,1,shift+x,y,z,ax,ay,az,1,overhand);
+  }
+  // Fit a loose forearm to a support once, in the seated body's frame.
+  // A hand can curl over the front of a chair arm or approach a desk
+  // from below. Include both the welded sleeve and the actual fingertips.
+  const wrist=new Float32Array(16),palm=new Float32Array(16);
+  let contact=new Float32Array(0);
+  function underside(g,m,edge,desk){
+    const v=g.verts,packed=scope.BL.compactGeometry?.storageOf(g);
+    let low=Infinity,near=Infinity,far=-Infinity;
+    for(let i=0;i<v.length;i+=3){
+      const x=v[i],y=v[i+1],z=v[i+2];
+      const level=contact[i]=m[1]*x+m[5]*y+m[9]*z+m[13];
+      const past=contact[i+1]=(m[2]*x+m[6]*y+m[10]*z+m[14]-edge)*(desk?-1:1);
+      if(past<=0)low=Math.min(low,level);
+      near=Math.min(near,past);far=Math.max(far,past);
+    }
+    if(near>0||far<=0)return low;
+    // The lowest point on the pad may be inside an edge of a triangle
+    // that crosses the lip. Walk the packed indices directly for the hand.
+    for(let i=0;i<g.faces.length;i++){
+      const ids=packed?packed.indices:g.faces[i].i;
+      const start=packed?packed.offsets[i]:0,end=packed?packed.offsets[i+1]:ids.length;
+      let a=3*ids[end-1];
+      for(let j=start;j<end;j++){
+        const b=3*ids[j],u=contact[a+1],w=contact[b+1];
+        if((u<0)!==(w<0))low=Math.min(low,contact[a]+(contact[b]-contact[a])*u/(u-w));
+        a=b;
+      }
+    }
+    return low;
+  }
+  // Elbow bends measured against the fitted thigh and hem, right then left.
+  // Each row gives chair then low seat for the male and female builds.
+  // These angles scale with the wearer, including the raised left knee.
+  const lapBend={
+    lean:[1.482,1.391,1.630,1.978,1.330,1.185,1.503,1.740],
+    normal:[1.482,1.391,1.694,1.978,1.334,1.192,1.568,1.755],
+    big:[1.159,1.159,1.552,1.860,1.030,1.030,1.435,1.828]
+  };
+  function supportArm(cave,side,top,span=0,edge=.3,yaw=-.24){
+    const p=cave.parts,right=side<0,arm=right?p.armR:p.armL,fore=right?p.forearmR:p.forearmL;
+    const hand=right?p.fingersR:p.fingersL,joint=fore.studyElbow;
+    const slim=p.loin.studyWrap.pattern.slim,rot=arm.rotation,BL=scope.BL;
+    const build=cave.template.traits.bodyShape||"normal",broad=build==="big";
+    hand.geometry=poses.get(hand.geometry).loose;
+    BL.math.quat.fromEuler(hand.quaternion,0,-side*(span?1.79:2.93),0);
+    if(top===undefined){
+      // The fitted lap scales with the body. Rest the palms separately:
+      // the left knee sits higher on low seats, and the wrap is asymmetric.
+      const low=p.legR.geometry===p.legR.skins.ground;
+      // Rest the wider arms farther forward, outside the belly.
+      rot.x=(low?.03:-.13)-(broad?.13:0);
+      const inward=slim&&(low?broad:build==="lean");
+      rot.y=-side*(inward?.45:.43);
+      rot.z=side*(low?.29:broad?.26:.18);
+      fore.rotation.x=-lapBend[build][(slim?4:0)+(low?2:0)+(right?0:1)];
+    }else{
+      const spread=(span-Math.abs(arm.position.x))/cave.traits.height;
+      const flare=broad?(slim?.265:.144):.01;
+      rot.z=side*(span?BL.math.clamp(spread/.35,flare,.65):.08);
+      rot.y=side*(span?.025+.55*spread-(broad&&!slim?.10:0):yaw);
+      if(joint.top!==top||joint.span!==span||joint.edge!==edge||joint.yaw!==yaw){
+        joint.top=top;joint.span=span;joint.edge=edge;joint.yaw=yaw;
+        // Lower from above until the skin just touches. A counter lifts
+        // the whole arm, an armrest supports a bent elbow.
+        let lo=0,hi=span?2.35:1.87,clearance=Infinity;
+        BL.scene.updateLocal(hand);
+        for(let i=0;i<12;i++){
+          const angle=(lo+hi)*.5;
+          rot.x=span?.18:-angle;
+          fore.rotation.x=span?-angle:-.42;
+          flexElbow(fore,hand);
+          BL.scene.updateLocal(arm);BL.scene.updateLocal(fore);
+          BL.math.mat4.multiply(wrist,arm.local,fore.local);
+          BL.math.mat4.multiply(palm,wrist,hand.local);
+          const bottom=Math.min(underside(arm.geometry,arm.local,edge,!span),underside(hand.geometry,palm,edge,!span));
+          if(bottom<top+.0008)lo=angle;
+          else{hi=angle;clearance=bottom-top;}
+        }
+        // Beyond the fingertips (or too low for the elbow), use the lap.
+        joint.pitch=clearance>.003?null:span?.18:-hi;
+        joint.bend=span?-hi:-.42;
+      }
+      if(joint.pitch===null)return supportArm(cave,side);
+      rot.x=joint.pitch;
+      fore.rotation.x=joint.bend;
+    }
+    flexElbow(fore,hand);
+  }
+  // Standalone figures in the poker room and the Deep have no crew
+  // resetting the arms and wrists on the first frame off the seat.
+  function releaseSupport(cave){
+    const p=cave.parts,base=cave.template.parts,q=scope.BL.math.quat;
+    p.armL.rotation.y=p.armR.rotation.y=0;
+    p.armL.rotation.z=base.armL.rotation.z;
+    p.armR.rotation.z=base.armR.rotation.z;
+    p.forearmL.rotation.x=p.forearmR.rotation.x=-cave.elbow.relaxed;
+    q.fromEuler(p.fingersR.quaternion,0,Math.PI/2,0);
+    q.fromEuler(p.fingersL.quaternion,0,-Math.PI/2,0);
+  }
+  // A grip, a gesture or an item has first claim on its hand. A remote
+  // sitter can have the leg pose without this room's seat description.
+  function finishArm(cave,arm,fore,hand,side,free){
+    const seat=cave.camp.seat,p=cave.parts;
+    if(free&&!arm.quaternion&&arm.rotation.x===scope.BL.bodyFrameV2.restArm&&
+        !seat?.grip&&!seat?.lying&&!seat?.ground){
+      if(seat?.armTop||seat?.counterHeight){
+        const r=cave.root.position;
+        const ahead=(r.x-seat.x)*Math.sin(seat.ry)+(r.z-seat.z)*Math.cos(seat.ry);
+        if(seat.armTop)return supportArm(cave,side,seat.floor+seat.armTop-r.y,seat.armX,seat.armFront-ahead);
+        const edge=seat.counterEdge===undefined?.3:seat.counterEdge-ahead;
+        return supportArm(cave,side,seat.floor+seat.counterHeight-r.y,0,edge);
+      }
+      if(p.legR.geometry===p.legR.skins.seated||p.legR.geometry===p.legR.skins.ground)return supportArm(cave,side);
+    }
+    flexElbow(fore,hand);
+  }
+  // A tool mounted on the hand, with its own swing at the shoulder.
+  function hold(cave){
+    const p=cave.parts,hand=p.fingersR;
+    releaseRifle(hand,cave.elbow.length);
+    hand.geometry=poses.get(hand.geometry).hold;
+    scope.BL.math.quat.fromEuler(hand.quaternion,0,Math.PI/2,0);
+    flexElbow(p.forearmR,hand);
+  }
   function poseGrip(cave){
     const p=cave.parts,r=poses.get(p.fingersR.geometry);
     if(!r||!p.loin?.studyWrap)return;
@@ -570,7 +878,8 @@
     }
     seatShoulder(p.armR,p.forearmR,rifle?-1:0);
     seatShoulder(p.armL,p.forearmL,carry?1:0);
-    flexElbow(p.forearmR,p.fingersR);flexElbow(p.forearmL,p.fingersL);
+    finishArm(cave,p.armR,p.forearmR,p.fingersR,-1,p.fingersR.geometry===r.loose&&!cave.camp.seat?.handProp);
+    finishArm(cave,p.armL,p.forearmL,p.fingersL,1,!gun&&p.fingersL.geometry===l.loose&&!cave.traits.cigarette);
   }
   // Only finished, rigid skins may be packed. Elbows and hems have
   // clone-owned vertex buffers that stay editable during the animation.
@@ -604,13 +913,112 @@
     g.verts=verts;
     g.smooth=true;
   }
+  // Cross sections change around fixed pivots. Tilt the skin normals with
+  // the contour so the light follows the cheeks, waist and belly.
+  const slope=t=>t>0&&t<1?6*t*(1-t):0;
+  function section(g,i,u,w,d,dw,dd){
+    const v=g.verts,n=g.normals;
+    n[i]/=w;n[i+2]/=d;
+    n[i+1]-=(n[i]*v[i]*dw+n[i+2]*v[i+2]*dd)/u;
+    const len=Math.hypot(n[i],n[i+1],n[i+2]);
+    if(len){n[i]/=len;n[i+1]/=len;n[i+2]/=len;}
+    v[i]*=w;v[i+2]*=d;
+  }
+  // Both expressions include the beard and ears. Taper the cheeks back to
+  // the original brow and hairline so headwear stays on the same crown.
+  function fitFace(g,u,build){
+    for(let i=0;i<g.verts.length;i+=3){
+      const y=g.verts[i+1]/u;
+      if(y>=4.8)continue;
+      const cheek=(4.8-y)/3.9,jaw=(y+3.9)/3;
+      const fullness=smooth(cheek)*smooth(jaw);
+      const change=smooth(cheek)*slope(jaw)/3-slope(cheek)*smooth(jaw)/3.9;
+      const w=build<0?-.14:.21,d=build>0?.065:0;
+      section(g,i,u,1+w*fullness,1+d*fullness,w*change,d*change);
+    }
+  }
+  // Fit the hide, belt and strap with the torso before cutting out the lap.
+  // Keep the back near the chair. The thin male loses depth at the stomach
+  // while keeping his waist wide enough to follow the ribs.
+  function fitTrunk(g,u,build,slim,seat,dress){
+    const large=build>0,lean=build<0;
+    const width=large?(slim?.51:.29):lean?(slim?-.11:-.16):0;
+    // Keep the flared hem clear of the lean arms on the backswing.
+    const hem=large?.10*width:lean&&slim?-.065:0,trim=lean?(slim?.18:.045):0;
+    // Carry the fullness higher on the female chest. On lean builds,
+    // taper the ribs up to the collar without pinching the waist.
+    const front=large?.63:lean?(slim?-.24:-.215):0;
+    const top=large?(slim?7.85:7.6):(slim?8.85:6.75);
+    const fall=large?(slim?6.15:4.05):(slim?4:3.37);
+    const spread=large?(slim?5.5:4.9):slim&&lean?3.25:2.85,collar=large?7.5:8.85;
+    const start=large?1.95:.9,ramp=large?4.95:3.45,end=Math.max(collar,top);
+    // A broad arc over the ribs rounds the front of the dress. Its
+    // slope vanishes at both ends, below the neckline and above the belt.
+    const bust=slim?(large?.145:lean?.105:.19):0;
+    const centre=lean?6.12:large?5.42:5.16,radius=lean?1.68:large?2.4:1.96;
+    const arc=y=>(y-centre)/radius;
+    const lift=t=>bust*smooth(1-t*t);
+    const tilt=t=>-2*bust*t*slope(1-t*t)/radius;
+    // Lift just the neckline on the open side. Keep the printed cloth
+    // over the fullest ribs in place so the skin stays behind the dress.
+    if(slim&&lean)for(let i=3*dress.start;i<3*dress.end;i+=3){
+      const side=Math.max(0,-g.verts[i]/(3.8*u));
+      g.verts[i+1]+=.94*u*side*smooth(g.verts[i+1]/u-4.75);
+    }
+    for(let i=0;i<g.verts.length;i+=3){
+      const y=g.verts[i+1]/u;
+      if(y>=end)continue;
+      const hip=(y+start)/ramp,rib=(collar-y)/spread,chest=(top-y)/fall;
+      const waist=smooth(hip),rise=slope(hip)/ramp;
+      const back=g.verts[i+2]<0;
+      const depth=back?build*.095:front;
+      const upper=(y-2.2)/3;
+      const span=hem+(width-hem)*waist-trim*smooth(upper);
+      const change=(width-hem)*rise-trim*slope(upper)/3;
+      const w=1+span*smooth(rib);
+      const dw=change*smooth(rib)-span*slope(rib)/spread;
+      let d=1+depth*waist*smooth(chest);
+      let dd=depth*(rise*smooth(chest)-waist*slope(chest)/fall);
+      // Draw the lean back in with the sides, easing out at the
+      // shoulder blades without moving the higher chest or waist.
+      if(slim&&lean&&back){
+        d-=.14*smooth(upper)*smooth(rib);
+        dd-=.14*(slope(upper)*smooth(rib)/3-smooth(upper)*slope(rib)/spread);
+      }
+      if(slim&&!back){
+        const t=arc(y);
+        d+=lift(t);
+        dd+=tilt(t);
+        // Fill out the abdomen between the belt and the lower ribs.
+        if(large){
+          const belly=(y-3.05)/1.4;
+          d+=.115*smooth(1-belly*belly);
+          dd-=.23*belly*slope(1-belly*belly)/1.4;
+        }
+      }else if(large&&back===slim){
+        // Round the female seat and take in the low male belly.
+        const reach=back?3.25:1.48,centre=back?-.26:2.9,amount=back?.32:-.10;
+        const t=(y-centre)/reach;
+        d+=amount*smooth(1-Math.abs(t));
+        dd-=amount*Math.sign(t)*slope(1-Math.abs(t))/reach;
+      }
+      section(g,i,u,w,d,dw,dd);
+    }
+    // The pendant is rigid. Seat it on the tangent of the new chest.
+    const y=slim?6.08:5.24,t=(top-y)/fall,d=1+front*smooth(t)+lift(arc(y));
+    const dd=tilt(arc(y))-front*slope(t)/fall;
+    // Allow for the back bevel. Project the stone's height onto the
+    // dress so the steeper slope cannot stretch its lower edge forward.
+    const pitch=seat.slope*d+seat.base*dd,clearance=slim?(lean?.18:.098):.045;
+    return {base:seat.base*d+clearance,slope:pitch,vertical:slim?1/Math.hypot(1,pitch):1};
+  }
   function model(k,wear,identity){
     const slim=!!k.traits.slim,{m,mesh,skinMesh,hand,byName,palette}=shape(k.traits);
     palette(k.traits);
     const u=k.u,scale=m.scale;
-    // Saved block garments and shaped bodies were fitted on the wardrobe's
-    // original trunk. Keep that fit, including the arms, gloves and footwear.
-    if(k.traits.wardrobe?.paint||k.traits.bodyShape){
+    // Keep the wardrobe's existing shape keys and the fit of painted outfits.
+    const build=k.traits.bodyShape==="lean"?-1:k.traits.bodyShape==="big"?1:0;
+    if(k.traits.wardrobe?.paint||k.traits.bodyShape&&!build){
       const body=wear(),BL=scope.BL,profile=BL.heroBody.trunk(slim,k.traits.bodyShape);
       const y=slim?6.08:5.24,base=profile.front(y)+.12,slope=(profile.front(y+.82)-profile.front(y-.82))/1.64;
       const cord=BL.models.tube({rings:32,segments:6,radius:()=>.078*u,colorFn:()=>"#763e24",
@@ -633,8 +1041,19 @@
     const length=Math.hypot(10+ey,2.4-ez),rest=Math.atan2(2.4-ez,10+ey);
     const angle=Math.atan2(1.7,4.8),c=Math.cos(angle),s=Math.sin(angle);
     const elbow={...stock.elbow,y:ey*u,z:ez*u,length:length*u,rest,relaxed:angle,deltoid:.78*u/ratio};
+    // Both halves share the elbow radius. Fade out at the wrist so the
+    // original hand still meets the forearm around every grip.
+    const armWidth=y=>1+(build<0?-.265:.24*build)*smooth((y+9.05)/3.2)*smooth((1.38-y)/2.35);
+    // Follow the lean ribcage with one continuous inset through the
+    // elbow. Ease back to the fixed wrist before the heel of the hand.
+    const armInset=y=>build<0?.46*smooth((y+8.3)/6.65):0;
     function upper(side){
-      const g=mesh(side<0?"armR":"armL",u/armScale,(x,y,z)=>[x+side*1.16*y/4.38,y,z]);
+      const name=side<0?"armR":"armL";
+      if(build<0)k.parts[name].rotation.z=side*(slim?.075:.055);
+      const g=mesh(name,u/armScale,(x,y,z)=>{
+        const width=armWidth(y/scale),inset=armInset(y/scale);
+        return [(x+side*1.16*y/4.38)*width-side*inset,y,z*width];
+      });
       g.smooth=true;
       return g;
     }
@@ -649,12 +1068,13 @@
         const last=rings.at(-1);
         if(last&&last.weight===t)last.end+=3;
         else rings.push({weight:t,first:3*i,end:3*i+3});
-        if(!w)return [foreX,foreY,foreZ];
+        const level=y/scale-4.38,width=armWidth(level),inset=armInset(level);
+        if(!w)return [foreX*width-side*inset,foreY,foreZ*width];
         // Blend the two rig alignments in a common rest frame. The upper
         // edge uses exactly the same shear and scale as the upper arm.
         const h=w*y+t*(foreY*c+foreZ*s),d=w*z+t*(foreZ*c-foreY*s);
         const ct=Math.cos(t*angle),st=Math.sin(t*angle);
-        return [w*(x+side*1.16*y/4.38)+t*foreX,h*ct-d*st,h*st+d*ct];
+        return [(w*(x+side*1.16*y/4.38)+t*foreX)*width-side*inset,h*ct-d*st,(h*st+d*ct)*width];
       });
       g.smooth=true;
       // Remove the relaxed wrist curve for a grip. Use the same centre
@@ -686,7 +1106,11 @@
       const g=mesh(key,u,(x,y,z)=>{
         const d=-y*7.9/m.hip;
         const depth=d<=3.72?d*3.4/3.72:3.4+(d-3.72)*3.6/(7.9-3.72);
-        return [x,-depth*m.hip/8,z*(z>0?.91:1)];
+        // Ease the thigh and calf into the ankle above the foot.
+        const fullness=smooth((d-.95)/2.12)*smooth((5.88-d)/1.23);
+        const width=1+(build<0?-.225:.16*build)*fullness;
+        const thick=1+(build<0?-.18:.145*build)*fullness;
+        return [x*width,-depth*m.hip/8,z*(z>0?.91:1)*thick];
       });
       // The seated and ground poses inherit this flag from the standing mesh.
       g.smooth=true;
@@ -694,29 +1118,26 @@
       g.toes=byName[key].toes;
       return g;
     }
-    const headOpen=k.traits.wardrobe?.head?null:skinMesh("head",u);
+    const headOpen=k.traits.wardrobe?.head?null:skinMesh("head",u,build);
     const torso=skinMesh("torso",u);
+    const seat=build||slim?fitTrunk(torso,u,build,slim,m.seat,byName.torso.top):m.seat;
     // Keep the translucent stone out of both opaque torso skins.
     const scene=scope.BL.scene;
-    scene.addChild(k.parts.torso,scene.createNode({geometry:pendant(k,identity,m.seat),fittedStone:true}));
-    // Preserve the V2 seated lap. The walking torso omits the entire wrap.
-    const panel=[],fixed=[],cut=byName.torso,source={...torso},upperFaces=[];
-    torso.faces.forEach((face,i)=>{
+    scene.addChild(k.parts.torso,scene.createNode({geometry:pendant(k,identity,seat),fittedStone:true}));
+    // V2 selects the lap by pose. Each lap uses the entire wrap below the belt.
+    const cut=byName.torso,source={...torso},upperFaces=[];
+    torso.faces=source.faces.slice();
+    source.faces.forEach((face,i)=>{
       const skirt=i>=cut.skirt&&i<cut.belt;
-      const target=skirt&&face.i.every(j=>torso.verts[3*j+2]>1.25*u)?panel:fixed;
-      target.push(face);
       if(!skirt)upperFaces.push(face);
       if(i<cut.faces.length&&lined(cut.faces[i][3])){
         const inside={...face,i:face.i.slice().reverse()};
-        target.push(inside);
+        torso.faces.push(inside);
         if(!skirt)upperFaces.push(inside);
       }
     });
-    torso.faces=fixed.concat(panel);
-    torso.fringe=torso.belt=0;
-    torso.flap=fixed.length;
-    torso.buckle=torso.faces.length;
-    const body={...stock,torso,headOpen,headClosed:headOpen&&skinMesh("closed",u),portrait:headOpen,
+    torso.fringe=torso.belt=torso.flap=torso.buckle=0;
+    const body={...stock,torso,headOpen,headClosed:headOpen&&skinMesh("closed",u,build),portrait:headOpen,
       arm:upper(-1),armL:upper(1),forearm:fore(-1),forearmL:fore(1),
       handR:hand(-1,u/armScale),handL:hand(1,u/armScale),
       fist:{palm:stock.fist.palm*size,span:stock.fist.span*size,tip:stock.fist.tip.map(v=>v*size)},
@@ -727,22 +1148,31 @@
     // Build once at this character's scale. Crew drives the shared walk/run cycle.
     scope.BL.bodyFrameV2.stride({parts:k.parts,u:strideUnit},body);
     const p=k.parts,skins=p.torso.skins;
-    // The study has no separate fringe. Only the lap panel leaves this
-    // torso for seated poses, so retain the original indexed fixed faces.
-    skins.seated=skins.moving={...source,faces:fixed};
     for(const side of ["R","L"]){
-      smoothPiece(p["leg"+side].skins.thigh);
+      const legs=p["leg"+side].skins;
+      // Compress the underside of the thicker thighs against the hide.
+      // Seated leg space points forward along -Y and up along Z.
+      if(!slim)for(const skin of [legs.seated,legs.ground]){
+        const v=skin.verts;
+        for(let i=0;i<v.length;i+=3){
+          if(v[i+1]>-3*u)v[i+2]=Math.max(v[i+2],-1.12*u);
+        }
+      }
+      smoothPiece(legs.thigh);
       smoothPiece(p["shin"+side].skins.calf);
       smoothPiece(p["foot"+side].geometry);
       smoothPiece(p["toes"+side].geometry);
       p["knee"+side][0].skins.band.smooth=true;
     }
-    const pattern=wrapPattern(source,cut,u,k.parts.loin.position,m);
+    const indices=new Map(),pattern=wrapPattern(source,cut,u,k.parts.loin.position,m,indices);
     pattern.upper={...source,faces:upperFaces,characterPart:true};
-    wraps.set(k.parts.torso.skins.moving,pattern);
-    rigid(torso);rigid(skins.moving);rigid(pattern.upper);
+    skins.seated=skins.moving=pattern.upper;
+    p.loin.skins.seated=lapSkin(pattern,p.loin.position,false,build,cut,indices);
+    p.loin.skins.ground=lapSkin(pattern,p.loin.position,true,build,cut,indices);
+    wraps.set(skins.moving,pattern);
+    rigid(torso);rigid(pattern.upper);
     return body;
   }
   const dress={model:(k,wear)=>model(k,wear,k.traits.stoneIdentity),club};
-  scope.BL.oogaRig={model,club,dress,fitSkirt,refit,restPose,drape,poseGrip,clearFeet};
+  scope.BL.oogaRig={model,club,dress,fitSkirt,refit,restPose,drape,poseGrip,supportArm,releaseSupport,reach,barReach,grasp,bar,hold,clearFeet};
 })(window);

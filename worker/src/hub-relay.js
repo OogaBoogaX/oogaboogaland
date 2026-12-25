@@ -6,19 +6,18 @@ import { homeName, seatCommand } from "./socket-home.js";
 
 export function hubRelay(room) {
   const home = Number(room.islandName.slice(7));
-  const roster = () => room.catalog.enabled ? room.catalog.roster() : "";
   const eligible = p => !!p && p.seat?.until > Date.now() && room.npcEligible(p);
   const remote = n => room.env.ROOM.getByName(homeName(n));
   let plan, version = 0, next = Infinity, busy = false, queued = false;
   let hostPlayer, seq = 0, lastCrew = 0, lastProps = 0;
   const sending = new Map();
   const terms = new WeakMap();
-  const live = () => plan && plan.until > Date.now() && plan.roster === roster();
+  const live = () => plan && plan.until > Date.now();
   const leader = p => live() && plan.home === home && plan.id === p?.id &&
     hostPlayer === p && room.players.get(p.id) === p && eligible(p);
-  function install(reply, p, catalog) {
+  function install(reply, p) {
     let followers = 0, crew = 0, id = 0;
-    if (reply?.ok && reply.id && reply.until > Date.now() && roster() === catalog) {
+    if (reply?.ok && reply.id && reply.until > Date.now()) {
       id = reply.id;
       for (const h of reply.homes) {
         followers += h.viewers;
@@ -30,7 +29,7 @@ export function hubRelay(room) {
       room.lastNpc = null;
       lastCrew = lastProps = 0;
     }
-    plan = id ? { ...reply, roster: catalog } : null;
+    plan = id ? reply : null;
     hostPlayer = id && reply.home === home ? p : null;
     if (room.hostId === id && room.followers === followers && room.crewFollowers === crew) return;
     room.hostId = id;
@@ -45,19 +44,20 @@ export function hubRelay(room) {
     try {
       do {
         queued = false;
-        const before = version, catalog = roster();
+        const before = version;
         const players = [...room.players.values()].filter(eligible);
         if (room.serverProps && players.some(p => p.props)) room.serverProps.renew(players);
         const id = electHost(players, room.hostId, eligible);
         const p = room.players.get(id);
         if (p && !terms.has(p)) terms.set(p, crypto.randomUUID());
         if (!p || !live() || plan.home === home && !leader(p)) install(null);
+        // The seat protocol reserves a roster field. Every home uses the same embedded cast.
         const reply = await seatCommand(room.env, p ? {
-          op: "socketHub", id, home, key: p.seat.key, revision: p.seat.revision, term: terms.get(p), roster: catalog, viewers: players.length,
+          op: "socketHub", id, home, key: p.seat.key, revision: p.seat.revision, term: terms.get(p), roster: "", viewers: players.length,
           followsCrew: !!p.crew, crew: players.filter(q => q.crew).length, props: players.filter(q => q.props).length
         } : { op: "socketHub", home, id: 0 });
         if (before !== version) continue;
-        if (p && eligible(p) && room.players.get(id) === p) install(reply, p, catalog);
+        if (p && eligible(p) && room.players.get(id) === p) install(reply, p);
         else install(null);
         next = !players.length ? Infinity : Date.now() + (plan ? 3000 : 1000);
         if (plan) next = Math.min(next, plan.until);

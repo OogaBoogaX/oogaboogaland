@@ -8,6 +8,7 @@
 // wake it is asked of the room again as the first viewer connects, and a report brings it anyway. Nothing is stored.
 // An Inspector account also gets the Inspector's object list (its reports, at most every OBJECTS_MS), never its rows.
 import { DurableObject } from "cloudflare:workers";
+import { createStation } from "./dsb-timing.js";
 import { answerFor } from "./world.js";
 import { worldNames, worldOf } from "./world-homes.js";
 import { inspectorAllowed, inspectorOn, INSPECTOR_NAME } from "./inspect-report.js";
@@ -27,6 +28,13 @@ export class WorldWatch extends DurableObject {
     this.objectsAt = 0;
     this.asking = null;
     ctx.setWebSocketAutoResponse(new WebSocketRequestResponsePair("ping", "pong"));
+  }
+
+  // Only the dedicated dsb-radio-timing object receives this RPC. It never
+  // opens a map socket, reads the Room or needs a new storage migration.
+  radioTiming() {
+    if (!this.station) this.station = createStation();
+    return this.station();
   }
 
   // A viewer: the Worker checked where the request came from and named its tier in the headers it set.

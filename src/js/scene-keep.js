@@ -1,8 +1,8 @@
 // The Byzantine Keep: a land of its own behind ₿IFRÖST's west window, always under the same dark night. A traveller
 // steps out of the arch on a small islet and walks down to its dock, where a rowboat waits with a lantern hung from its
 // bow; sitting in it, they paddle themselves across the water, a quarter of a minute, to the quay under the castle
-// island's sea cliff (where it waits for the way back), and climb the stair up to the court, where two great knights
-// stand face to face, and cross the drawbridge and the gatehouse's passage into the yard as far as the keep's great
+// island's sea cliff (where it waits for the way back), and climb the stair up to the court, where a great knight
+// walks his watch facing the water, and cross the drawbridge and the gatehouse's passage into the yard as far as the keep's great
 // door into its halls. The land is an island in a dark sea, and a jetpack flies over all of it. The way back is the
 // same arch.
 //
@@ -17,13 +17,13 @@
   const { math } = BL, L = BL.keepLayout, KM = BL.keepModels;
   const { createNode, addChild, removeChild, createCamera, stepTweens, tweenCount, traverseVisible } = BL.scene;
   const { clamp } = math;
-  const { CZ, CASTLE, KEEP, MOAT, GATE, YARD, TOWER_DOORS, LEAF, COURT, STAIRS, QUAY, DOCK, ISLET, FERRY, ARCH, ARRIVE, STATUES, BOUNDS } = L, BOAT = KM.BOAT;
+  const { CZ, CASTLE, KEEP, MOAT, GATE, YARD, TOWER_DOORS, LEAF, COURT, STAIRS, QUAY, DOCK, ISLET, FERRY, ARCH, ARRIVE, WATCH, MAGE, MAGE_HOME, BOUNDS } = L, BOAT = KM.BOAT;
 
   const COARSE = window.matchMedia("(pointer: coarse)").matches;
   const PITCH = [-0.25, 1.3], DIST = [3.5, 30];
   const FOLLOW = { y: 0.9, min: 3, max: 7, pitch: [0.25, 0.8] };
   const view = (x, y, z, yaw, pitch, dist) => ({ yaw, pitch, dist, target: { x, y, z } });
-  const VIEW_NAMES = { arrival: "The islet", ferry: "The ferry", stairs: "The sea stair", court: "Sentinels", castle: "The Keep" };
+  const VIEW_NAMES = { arrival: "The islet", ferry: "The ferry", stairs: "The sea stair", court: "The knight", castle: "The Keep" };
   const PRESETS = {
     arrival: view(0, 2.4, ISLET.z + 4, 0, 0.14, 11),
     ferry: view(FERRY.islet.x, -4.5, FERRY.islet.z, 0.6, 0.25, 12),
@@ -78,8 +78,6 @@
   const GATE_LIFT = GATE.spring + GATE.passage * 1.74 + 0.4;
   const CROWS = 26, CROW_POSES = [0, 1, 2, 1];
   const FIREFLIES = 34;
-  // The knights stand twice life size (keep-layout.js `KNIGHT`), turned to face each other.
-  const KS = L.KNIGHT.scale;
   // How long after coming through the portal onto the small island "Run to the boat!" stands across the view.
   const RUN_AFTER = 0.9;
   // A visitor's first time in Valhodl (localStorage `ooga-keep-visited`, set as they first get into a boat): Portal
@@ -90,6 +88,8 @@
   const markVisited = () => { try { localStorage.setItem(VISITED_KEY, "1"); } catch { /* A browser without storage asks again next visit. */ } };
   // How far off Outpost Island its stone is drawn at all; the haze has it well before.
   const OUTPOST_SEEN = 520;
+  // The embers off the court's knight and mage: one every `every` seconds, for a view within `near` of them.
+  const EMBERS = { every: 0.22, near: 40, bits: ["#ff7a1a", "#ff5208", "#ffa040"].map((c) => BL.models.particleGeometry(c, 0.026, 1)) }, EMBER = { x: 0, y: 0, z: 0 };
   // The purple and pink dust rising off Shards' crystal clusters: a mote every `every` seconds off one of them, for a
   // view within `near` of the island's middle.
   const SHARD_DUST = { every: 0.03, near: 95, bits: ["#c77dff", "#ff6ad5", "#e0aaff", "#ff9de6", "#9d4edd"].map((c) => BL.models.particleGeometry(c, 0.09, 1)) };
@@ -183,7 +183,7 @@
     w.node.instanceVersion++;
   };
   const build = () => {
-    const s = { storjRain: null, snow: null, safe: null, wet: 0, archX: 0, archZ: 0, lamps: [], order: null, flies: [], crows: [], lane: false, shardDust: 0, diceDust: 0, diceBeams: [], diceGates: [], runAt: -1, area: null, hinted: -Infinity, offAt: -Infinity, offDeck: false, lastDock: world.keepLastDock || null, onShip: null, onShipAt: -Infinity, near: false, told: {} };
+    const s = { storjRain: null, snow: null, safe: null, wet: 0, archX: 0, archZ: 0, lamps: [], order: null, flies: [], crows: [], lane: false, shardDust: 0, embers: 0, diceDust: 0, diceBeams: [], diceGates: [], runAt: -1, area: null, hinted: -Infinity, offAt: -Infinity, offDeck: false, lastDock: world.keepLastDock || null, onShip: null, onShipAt: -Infinity, near: false, told: {} };
     const tall = renderer.kind !== "canvas2d";
     // The castle: the land, the curtain between its six towers, the gatehouse in the front wall and the keep across the
     // yard.
@@ -391,17 +391,14 @@
     // The keep's sign over its great door, on the round of its face.
     addChild(root, createNode({ geometry: KM.wordSign("THE KEEP", 0.8), position: { x: KEEP.x, y: 6.6, z: KEEP.front + 0.12 } }));
 
-    // The knights in the court, face to face, a subtle orange glow behind their visors.
-    s.capes = [];
-    const knight = KM.knight();
-    for (const at of STATUES) {
-      // The gate's own knights (keep-models.js `knight`), standing on the court's floor itself: battered white
-      // plate under a fur mantle and a tattered black cape, a sword held point down before them in both hands.
-      const body = createNode({ geometry: knight.body, position: { x: at.x, y: 0, z: at.z }, rotation: { x: 0, y: at.yaw, z: 0 }, scale: { x: KS, y: KS, z: KS } });
-      addChild(body, createNode({ geometry: knight.eyes, sightHidden: true }), createNode({ geometry: knight.sword }));
-      capes.hang(body, s.capes);
-      addChild(root, body);
-    }
+    // The knight on his watch before the drawbridge (keep-knight.js).
+    s.knight = BL.keepKnight.create(renderer.kind === "canvas2d");
+    s.knight.place(WATCH.x, WATCH.z);
+    addChild(root, s.knight.node);
+    // The mage across the way from him (keep-mage.js).
+    s.mage = BL.keepMage.create(renderer.kind === "canvas2d");
+    s.mage.place(MAGE_HOME.x, MAGE_HOME.z, MAGE.r);
+    addChild(root, s.mage.node);
 
     // The drawbridge, down: its leaf on the hinge, a lantern on each of its four hooks, and the two chains up to the
     // gatehouse, as many links as reach it.
@@ -454,7 +451,7 @@
     // object kept it.
     const rowboat = (at, stand) => {
       const f = { ...boatRig(true), stand, state: "moored", t: 0, x: at.x, y: L.SEA, z: at.z, yaw: at.yaw, stroke: 0, v: 0, w: 0, swing: null, hits: 0, sink: 0, hidden: false,
-        seat: { kind: "boat", x: 0, y: 0, z: 0, floor: 0, ry: 0, ground: false, sitter: null, walkAt: { x: 0, z: 0 }, lockMovement: false, keepEquipment: true, act: () => boatAct(f) } };
+        seat: { kind: "boat", forward: 0, seatFront: .15, x: 0, y: 0, z: 0, floor: 0, ry: 0, ground: false, sitter: null, walkAt: { x: 0, z: 0 }, lockMovement: false, keepEquipment: true, act: () => boatAct(f) } };
       placeSeat(f);
       return f;
     };
@@ -501,14 +498,14 @@
     const ship = KM.warship();
     const shipRig = (at, i) => {
       // A great longship carries a course under a topsail (`ship.great`), a small one its one sail.
-      const big = at.kind === "galleon", kit = at.scale < 0.2 ? ship : ship.great;
+      const big = at.kind === "galleon", cursed = at.kind === "cursed", kit = at.scale < 0.2 ? ship : ship.great;
       // A raider flies a black sail under a skull and crossbones; a ship of BIG BTC's a red one that reads BIG BTC; a
       // ShipWars match ship her faction's (`at.sw`: 0 BIG BTC's red, 1 PLEB ARMY's white).
-      const raider = at.role === "raider", bigBtc = !!at.bigBtc, node = big ? galleon(at.x, at.z, at.yaw, bigBtc, raider && !at.quest) : longship(kit, at.scale, at.x, at.z, at.yaw, bigBtc || at.sw === 0 ? kit.bigBtcSail : at.sw === 1 ? kit.plebSail : at.quest ? kit.redSail : raider ? kit.blackSail : kit.sail, raider && !bigBtc ? kit.raiderHull : kit.hull, at.guns.length / 2);
+      const raider = at.role === "raider", bigBtc = !!at.bigBtc, node = cursed ? cursedShip(at.x, at.z, at.yaw) : big ? galleon(at.x, at.z, at.yaw, bigBtc, raider && !at.quest) : longship(kit, at.scale, at.x, at.z, at.yaw, bigBtc || at.sw === 0 ? kit.bigBtcSail : at.sw === 1 ? kit.plebSail : at.quest ? kit.redSail : raider ? kit.blackSail : kit.sail, raider && !bigBtc ? kit.raiderHull : kit.hull, at.guns.length / 2);
       // A flag at each masthead, streaming aft: the Ooga Booga logo's, or a raider's skull and crossbones.
-      { const F = bigBtc || at.sw === 0 ? KM.bigBtcFlag() : at.sw === 1 ? KM.plebFlag() : at.role === "raider" ? KM.raiderFlag() : KM.spireFlag(), m = at.scale, k = big ? 1.8 : clamp(at.scale * 2.8, 0.42, 1.3);
-        for (const [mz, top] of big ? MASTS.galleon : at.scale < 0.2 ? MASTS.small : MASTS.great) flags.fly(node, F, 0, top - 0.5 * k / m, mz, k / m, Math.PI / 2, s.flags, i * 1.9 + mz); }
-      return { at, node, heel: 0, heelV: 0, boom: -1, boomN: 0, burn: at.hull ? shipFires(node, at, big) : null, lights: shipLights(s, at.scale, big ? KM.GALLEON_LIGHTS : KM.WARSHIP_LIGHTS), vx: 0, vz: 0, ttx: at.x, ttz: at.z, side: at.side || 0, spin: 0, spinT: 0, phase: i * 2.3 };
+      { const F = bigBtc || at.sw === 0 ? KM.bigBtcFlag() : at.sw === 1 ? KM.plebFlag() : cursed ? KM.cursedFlag() : at.role === "raider" ? KM.raiderFlag() : KM.spireFlag(), m = at.scale, k = big ? 1.8 : clamp(at.scale * 2.8, 0.42, 1.3);
+        for (const [mz, top] of cursed ? CURSED.MASTS : big ? MASTS.galleon : at.scale < 0.2 ? MASTS.small : MASTS.great) flags.fly(node, F, 0, top - 0.5 * k / m, mz, k / m, Math.PI / 2, s.flags, i * 1.9 + mz); }
+      return { at, node, heel: 0, heelV: 0, boom: -1, boomN: 0, burn: at.hull ? shipFires(node, at, big) : null, lights: cursed ? shipLights(s, at.scale, CURSED.LIGHTS, CURSE) : shipLights(s, at.scale, big ? KM.GALLEON_LIGHTS : KM.WARSHIP_LIGHTS), vx: 0, vz: 0, ttx: at.x, ttz: at.z, side: at.side || 0, spin: 0, spinT: 0, phase: i * 2.3 };
     };
     s.ships = L.SHIPS.map((at, i) => {
       // BIG BTC's rovers start somewhere at random on the open water.
@@ -579,6 +576,12 @@
         if (k.S.chase === "islet") return L.isletDist(p.x, p.z) > -1.5 || (Math.abs(p.x) < 4.5 && p.z > DOCK.z0 - 1 && p.z < DOCK.z1 + 2);
         // Outpost's courtyard's: whoever walks it within the post's `aggro`, until they leave it.
         if (k.S.chase === "outpost") return L.inCourtyard(p.x, p.z) && Math.abs(feet - k.y) < 4 && (k.hunting || Math.hypot(p.x - k.x, p.z - k.z) < k.S.post.aggro);
+        // Cold Storj's: whoever walks inside its wall within the post's `aggro`, until they are its `leash` from the
+        // post or leave it.
+        // Outpost's outside its courtyard (`outsideCourtyard`): whoever walks there within the post's `aggro`, until
+        // they are its `leash` from it or go into the courtyard or off the island.
+        if (k.S.chase === "outward") { const W = k.S.post; return L.outsideCourtyard(p.x, p.z) && Math.abs(feet - k.y) < 4 && Math.hypot(p.x - W.x, p.z - W.z) < W.leash && (k.hunting || Math.hypot(p.x - k.x, p.z - k.z) < W.aggro); }
+        if (k.S.chase === "storj") { const W = k.S.post; return L.inStorjWall(p.x, p.z) && Math.abs(feet - k.y) < 4 && Math.hypot(p.x - W.x, p.z - W.z) < W.leash && (k.hunting || Math.hypot(p.x - k.x, p.z - k.z) < W.aggro); }
         // One stood by the debug page's `spawn`: whoever comes within 30 m of it.
         if (k.S.chase === "near") return Math.hypot(p.x - k.x, p.z - k.z) < 30 && Math.abs(feet - k.y) < 6;
         // The wolves': whoever walks the castle island's ground outside its walls and off its bridges.
@@ -626,7 +629,7 @@
     s.first = firstVisit();
     if (!s.first) SKEL_POSTS.forEach((post) => s.foes.add({ ...SKEL, post }));
     // Shards' skeletons, trolls and blue and green skeletons, 
-    // its goblin sorcerers, and Outpost's courtyard's wraiths: the enemies the Keep object runs for everyone (keep-foes-sim.js
+    // its goblin sorcerers, Outpost's courtyard's wraiths and Cold Storj's blue Oogas: the enemies the Keep object runs for everyone (keep-foes-sim.js
     // `posts`, the same order), each its index there (`share`), standing where that says.
     FOES_SIM.posts().forEach((q, i) => s.foes.add({ ...SHARED_SPEC[q.kind], chase: q.chase, lazy: q.lazy, post: q.post, share: i }));
     // And one in the courtyard, at practice.
@@ -711,7 +714,7 @@
       s.halls.push({ at: h, roof, ceiling, walls });
     }
     // The seats, as the crew sits its player in one.
-    s.seats = L.SEATS.map((q, i) => ({ kind: "chair", counterHeight: i < 3 ? 1.14 : i < 9 ? .85 : 0, frontClearance: i < 9 ? 0 : .16, x: q.x, y: q.y, z: q.z, floor: q.floor, ry: q.ry, ground: false, sitter: null, walkAt: q.walk }));
+    s.seats = L.SEATS.map((q, i) => ({ kind: "chair", seatFront: i < 3 ? .26 : i < 9 ? .2 : .3, counterHeight: i < 3 ? 1.14 : i < 9 ? .85 : 0, counterEdge: i < 3 ? .675 : .45, frontClearance: i < 9 ? 0 : .16, x: q.x, y: q.y, z: q.z, floor: q.floor, ry: q.ry, ground: false, sitter: null, walkAt: q.walk }));
   };
   // The alchemist's brew: bubbles welling up over each cauldron and bursting, each on its own clock, only while the
   // view is near enough to see them.
@@ -787,6 +790,20 @@
     addChild(root, node);
     return node;
   };
+  // The Cursed's ship (keep-cursed.js), afloat at (x, z) turned `yaw`: her hull, her papered sides and her sails, each at
+  // the yaw it is modelled for, her rig and her guns, and her fine detail for a near view. Canvas 2D keeps the far view,
+  // her pictures in flat colours.
+  const CURSED = BL.keepCursed, CURSE = [0.62, 1.05, 0.5];
+  const cursedShip = (x, z, yaw) => {
+    const parts = CURSED.ship(), near = renderer.kind !== "canvas2d", node = createNode({ geometry: parts.hull, position: { x, y: L.SEA, z }, rotation: { x: 0, y: yaw, z: 0 } });
+    shipGunNodes(node, parts.gunAt, parts.guns, parts.gunNear, parts.gunLids, near);
+    addChild(node, createNode({ geometry: parts.rig }), node.gunsNode);
+    const { papers, sails } = near ? parts : CURSED.plain();
+    for (const p of [...papers, ...sails]) addChild(node, createNode({ geometry: p.geometry, rotation: { x: 0, y: p.yaw, z: 0 } }));
+    if (near) { node.fine = createNode({ geometry: parts.detail, visible: false }); addChild(node, node.fine); }
+    addChild(root, node);
+    return node;
+  };
   // A ship's fine detail shows within `near` m of the view and goes again past `far` (less for a smaller ship, by
   // its `fineK`), looked at `every` s apart.
   const SHIP_DETAIL = { near: 100, far: 120, every: 0.25 };
@@ -812,12 +829,12 @@
   const FIRE = { hull: 0.3, sails: 0.6, size: 2.6, every: 0.11, spread: [4, 6, 4, 5] };
   const SMOKE_BITS = ["#141416", "#1d1c1f", "#26252a"].map((c) => BL.models.particleGeometry(c, 0.55, 0));
   const shipFires = (node, at, big) => {
-    const m = at.scale, G = L.GALLEON, deck = (big ? G.deck : L.LONGSHIP.deck) * at.scale, size = FIRE.size * (big ? 1.2 : clamp(at.scale * 2.2, 0.34, 0.8)), blaze = BL.blaze.smooth();
+    const cursed = at.kind === "cursed", m = at.scale, G = cursed ? L.CURSED : L.GALLEON, deck = (big || cursed ? G.deck : L.LONGSHIP.deck) * at.scale, size = FIRE.size * (big || cursed ? 1.2 : clamp(at.scale * 2.2, 0.34, 0.8)), blaze = BL.blaze.smooth();
     const half = (a) => L.shipHalf(at, a), B = at.bow;
     // On the hull: about the deck fore, aft and amidships. On the sails: up each mast's canvas.
-    const hull = [[0.3 * B, 0.35 * half(0.3 * B), deck], [-0.28 * B, -0.4 * half(-0.28 * B), deck], [0.58 * B, 0, big ? G.fore.top * m : deck], [-0.5 * B, 0.3 * half(-0.5 * B), big ? G.quarter.top * m : deck], [0.05 * B, -0.45 * half(0), deck]];
+    const hull = [[0.3 * B, 0.35 * half(0.3 * B), deck], [-0.28 * B, -0.4 * half(-0.28 * B), deck], [0.58 * B, 0, big || cursed ? G.fore.top * m : deck], [-0.5 * B, 0.3 * half(-0.5 * B), big || cursed ? G.quarter.top * m : deck], [0.05 * B, -0.45 * half(0), deck]];
     // An enemy's sails burn three times over: each fire with two more spread across its canvas (`FIRE.spread`).
-    const base = big ? [[19.6, 0, 14], [2.6, 4, 15], [2.6, -3, 28], [-19, 0.5, 16]] : at.scale < 0.2 ? [[2.5, 6, 20], [2.5, -7, 27], [2.5, 0, 40]] : [[22.5, 5, 18], [22.5, -4, 30], [-5.5, -7, 24], [-5.5, 0, 40]], dc = big ? FIRE.spread[0] : FIRE.spread[1], dy = big ? FIRE.spread[2] : FIRE.spread[3];
+    const base = cursed ? CURSED.FIRES : big ? [[19.6, 0, 14], [2.6, 4, 15], [2.6, -3, 28], [-19, 0.5, 16]] : at.scale < 0.2 ? [[2.5, 6, 20], [2.5, -7, 27], [2.5, 0, 40]] : [[22.5, 5, 18], [22.5, -4, 30], [-5.5, -7, 24], [-5.5, 0, 40]], dc = big || cursed ? FIRE.spread[0] : FIRE.spread[1], dy = big || cursed ? FIRE.spread[2] : FIRE.spread[3];
     const spots = at.role === "raider" ? base.flatMap(([a, c, y]) => [[a, c, y], [a, c + dc, y - dy], [a, c - dc, y + dy]]) : base;
     const sails = spots.map(([a, c, y]) => [a * at.scale, c * at.scale, y * at.scale]);
     const light = (list, k) => list.map(([a, c, y], i) => { const n = createNode({ geometry: blaze, position: { x: c / m, y: y / m, z: a / m }, visible: false, sightHidden: true }); addChild(node, n); return { n, base: size * k / m, phase: i * 1.7 + a }; });
@@ -1385,8 +1402,9 @@
     // The player's own face, drawn see-through over the card's stone disc, again whenever the Ooga driven changes.
     const face = () => {
       const cave = hooks && hooks.player && hooks.player();
-      if (!head || !cave || cave === faced) return;
-      faced = cave;
+      if (!head || !cave || cave.portraitHead === faced) return;
+      faced = cave.portraitHead;
+      window_.draw();
       try { BL.hud.renderFaceIcon(head, cave, null, 96); } catch { faced = null; }
     };
     const opens = (L) => {
@@ -1644,6 +1662,14 @@
   };
   /** The damage a blow of ware `w` does at the level it stands at. */
   const damageOf = (w) => w.damage * (w.levels ? LEVELS.power[purse.level(w.id) - 1] : 1);
+  // A blow of the visitor's on enemy `k`: a share of the full health of an enemy of its level, so plain blows bring it
+  // down in BLOWS_TO_KILL[1] while it matches or outlevels them and in BLOWS_TO_KILL[0] once they have outgrown it (an
+  // enemy of level t standing for player level `WORTH * t`, as its XP does), whatever the weapon. A boss, `tough` times
+  // the health, takes that many times the blows. `hard` is the cut's, charge's or spell's multiple of a plain blow. Rounded
+  // up to hundredths, as the Worker keeps a blow, so three thirds of 10 hp are 10.02 and not 9.99 (the epsilon keeps a
+  // share that is already whole hundredths from rounding up past them).
+  const BLOWS_TO_KILL = [2, 3];
+  const blowOn = (k, hard) => Math.ceil(FOE_LEVELS[k.S.level].hp * hard / BLOWS_TO_KILL[progress.level >= PROG.WORTH * k.S.level ? 0 : 1] * 100 - 1e-6) / 100;
   /** What raising ware `w` a level costs, or 0 when it has none or is at its top. */
   const upgradePrice = (w) => { const at = purse.top(w.id); return w.levels && at < LEVELS.max ? w.price * LEVELS.cost[at - 1] : 0; };
   /** Level `n` of ware `w`: its name, what it cost (the ware itself at level 1, its upgrade after) and its damage. */
@@ -2544,7 +2570,7 @@
     { hp: 32, blow: 4, bounty: 32 },
     { hp: 42, blow: 4, bounty: 42 }];
   const leveled = (level, spec) => ({ ...spec, level, ...FOE_LEVELS[level] });
-  const SKEL = leveled(1, { kind: "keep-skeleton", name: "The skeleton", tip: "The islet's skeleton · keep clear of its sword", model: () => KM.skeleton(), dims: () => KM.SKELETON, hp: 3, bounty: 3, respawn: 20, bones: true, sprint: true, chase: "islet",
+  const SKEL = leveled(1, { kind: "keep-skeleton", name: "The skeleton", tip: "The islet's skeleton · keep clear of its sword", model: () => KM.skeleton(), dims: () => KM.SKELETON, hp: 3, bounty: 3, respawn: 20, bones: true, ready: true, sprint: true, chase: "islet",
     walk: 2.3, run: 5.6, near: 1.7, far: 6, accel: 9, turn: 6, r: 0.38, stride: 3.1, swing: 0.9, every: [0.7, 1.3], reach: 2.3, arc: 0.9, at: 0.5, grace: 5, tall: 2, pick: 1.1,
     hold: [-0.2, -1.35, -0.08], raised: [0.95, -1.7, -0.85], struck: [-1.15, -0.1, 1.85], post: { x: 3.6, z: ARRIVE.z - 2, yaw: Math.PI } });
   const OGRE = leveled(4, { kind: "keep-ogre", name: "The ogre", tip: "The ogre of the keep's dungeon · keep clear of its axe", model: () => KM.ogre(), dims: () => KM.OGRE, hp: 10, bounty: 10, respawn: 30, chase: "dungeon",
@@ -2587,6 +2613,9 @@
   // islet's skeleton, each coming after the visitor once they come within `aggro` of it on Shards and following until
   // they are `leash` from its post or off the island (`SHARDS_CHASE`), back at its post 20 s after it falls.
   const SHARDS_SKEL = { ...SKEL, chase: "shards", lazy: true, tip: "A skeleton of Shards · keep clear of its sword" };
+  // Outpost Island's thirty outside its courtyard (keep-layout.js `OUTPOST.foes.skeletons`): the white skeleton standing
+  // at its spot, heard struck as the other enemies are (`voiced`, keep-audio.js `struck`) rather than as bone.
+  const OUTWARD_SKEL = { ...SKEL, chase: "outward", lazy: true, voiced: true, tip: "A skeleton of Outpost Island · keep clear of its sword" };
   const SHARDS_CHASE = { aggro: 12, leash: 26 };
   // The white wolf (keep-models.js `wolf`), a rig on four legs (`quad`, posed by `quadPose`), (no island keeps one now: Cold Storj's
   // are gone, and Citadel Island's before them). Left alone it prowls (`prowl`): it walks to places within
@@ -2628,12 +2657,34 @@
   // The ice wraith: the ember wraith in light blue and white (keep-models.js `wraith("ice")`), a level 3 enemy with
   // our level 3 sword, its own level's blow.
   const ICE_WRAITH = leveled(3, { ...WRAITH, kind: "keep-wraith-ice", name: "The ice wraith", tip: "An ice wraith · three cuts in a row, the last one all round", model: () => KM.wraith("ice") });
+  // The blue Ooga (`ooga`): the island's default Ooga (the sculpted regular build, ooga-rig.js) in blue skin with
+  // white hair, the beard the hair's colour, built and posed as another player's Ooga is (`oogaPose`), with our own
+  // level 2 sword (`armSpec`) swung through the crew's own cuts. Twenty patrol inside Cold Storj's wall of dice
+  // (keep-layout.js `STORJ.foes`), the ember wraith's rules at level 3 with a level 2 enemy's blow, running as fast as
+  // a player walks; its cuts are the Keep object's (keep-foes-sim.js `blueooga`), a level 2 sword's three, each with
+  // the wraith's swoosh. Every copy looks alike: its look is hashed from one fixed name, and its stone from a fixed
+  // identity that names no account. It carries no rifle.
+  const BLUE_OOGA_LOOK = { skin: "#4a78c8", hair: "#f0f0ec" };
+  const blueOogaBody = () => {
+    const traits = { ...BL.characters.traitsFor("valhodl-blue-ooga", "Blue Ooga", true), ...BLUE_OOGA_LOOK, slim: false, stoneIdentity: "obl:keep/blue-ooga" };
+    const cave = BL.models.caveman(traits);
+    BL.crew.preparePresentation(cave);
+    // Its elbows are its own: its free arm's bend follows its stride (`oogaPose`).
+    cave.elbow = { ...cave.elbow };
+    cave.weapon.secondaryOwned = false;
+    for (const key of ["snack", "gun", "jetpack", "jetFlame"]) if (cave.parts[key]) cave.parts[key].visible = false;
+    cave.root.sightHidden = true;
+    return cave;
+  };
+  const BLUE_OOGA = { ...leveled(3, { ...WRAITH, kind: "keep-ooga-blue", name: "The blue Ooga", tip: "A blue Ooga · a level 2 sword, three cuts in a row, the last one all round", ooga: true, model: blueOogaBody, dims: null,
+    walk: 2.6, run: BL.pilot.WALK.speed, near: 2.6, accel: 20, r: 0.45, tall: 2.2, pick: 1.2, chase: "storj",
+    combo: { cuts: BL.keepFoesSim.AI.blueooga.combo.cuts.map((c, i) => ({ ...WRAITH.combo.cuts[i], ...c })) } }), blow: FOE_LEVELS[2].blow };
   // Every kind of enemy by its `kind`, and what its tooltip says: its line and its level.
-  const FOE_KINDS = new Map([SKEL, BLUE_SKEL, GREEN_SKEL, FROST_SKEL, WOLF, YELLOW_OGRE, GOBLIN, WRAITH, ICE_WRAITH, OGRE, TROLL].map((S) => [S.kind, S]));
+  const FOE_KINDS = new Map([SKEL, BLUE_SKEL, GREEN_SKEL, FROST_SKEL, WOLF, YELLOW_OGRE, GOBLIN, WRAITH, ICE_WRAITH, BLUE_OOGA, OGRE, TROLL].map((S) => [S.kind, S]));
   // The enemies the Keep object runs (keep-foes-sim.js), by the kind its `posts` names, and the rules each takes from
   // it: a page whose numbers differ from the server's would draw them moving and striking otherwise than they do.
   const FOES_SIM = BL.keepFoesSim;
-  const SHARED_SPEC = { skeleton: SHARDS_SKEL, blue: BLUE_SKEL, green: GREEN_SKEL, frost: FROST_SKEL, yellow: YELLOW_OGRE, wolf: WOLF, troll: TROLL, goblin: GOBLIN, wraith: WRAITH, icewraith: ICE_WRAITH };
+  const SHARED_SPEC = { skeleton: SHARDS_SKEL, blue: BLUE_SKEL, green: GREEN_SKEL, frost: FROST_SKEL, yellow: YELLOW_OGRE, wolf: WOLF, troll: TROLL, goblin: GOBLIN, wraith: WRAITH, icewraith: ICE_WRAITH, blueooga: BLUE_OOGA, outskeleton: OUTWARD_SKEL };
   {
     const same = (a, b) => typeof a === "number" ? typeof b === "number" && Math.abs(a - b) < 1e-9 : a === b;
     const KEYS = ["level", "hp", "respawn", "walk", "run", "near", "far", "accel", "turn", "r", "swing", "reach", "arc", "at", "grace", "tall"];
@@ -2641,7 +2692,7 @@
     for (const [kind, S] of Object.entries(SHARED_SPEC)) {
       const A = FOES_SIM.AI[kind], fail = (what) => { throw new Error(`keep-foes-sim.js ${kind}.${what} differs from scene-keep.js`); };
       for (const key of KEYS) if (!same(S[key], A[key])) fail(key);
-      if (!S.sprint !== !A.sprint || String(S.every) !== String(A.every)) fail("sprint/every");
+      if (!S.sprint !== !A.sprint || !S.ready !== !A.ready || String(S.every) !== String(A.every)) fail("sprint/ready/every");
       for (const [part, keys] of Object.entries(PARTS)) {
         if (!S[part] !== !A[part]) fail(part);
         if (S[part]) for (const key of keys) if (String(S[part][key]) !== String(A[part][key])) fail(part + "." + key);
@@ -2696,10 +2747,33 @@
     k.grabT = -1; k.grabHits = 0; k.grabWait = 0; k.next = 0;
     k.quad = { neck, head, jaw, tail, tip, legs, gait: Math.random(), pause: 0.5 + Math.random() * 2, idle: 0, idleT: 0, goX: k.x, goZ: k.z, walkT: 0, neckX: 0, neckY: 0, headX: 0, jawX: 0, tailX: 0.8, low: 0 };
   };
+  // An Ooga's measures as the enemies' code reads them, from its body as built.
+  const oogaDims = (cave) => { const h = BL.crew.bodyHeightOf(cave); return { hip: h * 0.5, neck: h * 0.85, height: h }; };
+  // An Ooga's run (`oogaPose`). Its stride turns `stride` radians a metre it covers (four footfalls a second at a
+  // full run), and its body rises `bounce` of its height between footfalls. Its upper arms hang `back` and
+  // swing `swing` either way against its legs, the one with the sword `sword` of that, and its free arm's elbow folds
+  // to `fold`, `pump` more as the arm comes forward and less as it goes back, easing there at `ease` a second.
+  const OOGA_RUN = { stride: 1.6, bounce: 0.045, back: 0.25, swing: 0.75, sword: 0.6, fold: 1.3, pump: 0.2, ease: 16 };
   const add = (S) => {
-    const P = S.model(), D = S.dims(), node = (geometry, x, y, z) => createNode({ geometry, position: { x, y, z } });
+    const P = S.model(), D = S.ooga ? oogaDims(P) : S.dims(), node = (geometry, x, y, z) => createNode({ geometry, position: { x, y, z } });
     const k = { frozen: 0, held: 0, S, D, root: createNode({ position: { x: S.post.x, y: 0, z: S.post.z } }), x: S.post.x, z: S.post.z, y: 0, yaw: S.post.yaw, v: 0, phase: 0, swing: -1, next: 1, struck: false, stuck: 0, grace: S.grace, hp: S.hp, dead: -1, flash: 0, stagger: 0, leapT: -1, leapNext: 2, lift: 0, liftV: 0, lx0: 0, lz0: 0, ly0: 0, lx1: 0, lz1: 0, ly1: 0, shove: 0, shoveX: 0, shoveZ: 0, legs: [], knees: [], cape: null };
     k.y = env.ground(k.x, k.z, S.post.y === undefined ? 4 : S.post.y + 0.5); k.root.position.y = k.y; k.root.rotation.y = k.yaw;
+    if (S.ooga) {
+      // An Ooga's body under the root as built (its hip its own height over the feet), armed once the crew is there.
+      // Its cuts' swooshes read the root, where it stands.
+      k.cave = P; k.armed = false; k.body = P.parts.torso; k.cut = 0; k.hop = 0; k.baseY = P.root.position.y; k.bounce = D.height * OOGA_RUN.bounce; k.hang = k.fold = P.elbow.relaxed;
+      k.fxCave = { root: k.root, traits: { height: D.hip * 4 }, comboSpin: 0, comboStroke: 0 };
+      if (!P.shoulder) P.shoulder = { yaw: 0 };
+      addChild(k.root, P.root);
+      addChild(env.root, k.root);
+      env.input.add(k.body, { kind: S.kind }, { radius: S.pick });
+      env.targets.push(k.body);
+      // Stood at its post as one coming back is, so it starts on its patrol and, `eager`, with no grace, as the Keep
+      // object's do.
+      foeHome(k);
+      st.foes.push(k);
+      return;
+    }
     if (S.quad) {
       addQuad(k, P, D);
       // Stood `scale` times its model's size: the rig poses in its own metres under a scaled root, and what the rest
@@ -2749,6 +2823,9 @@
     env.targets.push(k.body);
     // A tame one (the courtyard's goblin) is nobody's target and stands apart from the enemies.
     if (S.tame) { st.tame.push(k); return; }
+    // One on patrol (Shards' goblins) or `eager` (Outpost's) stood at its post as one coming back is, so it starts
+    // walking, or comes after whoever is near with no grace, as the Keep object's do.
+    if (S.post.patrol || S.post.eager) foeHome(k);
     st.foes.push(k);
   };
   const foeHome = (k) => {
@@ -2774,7 +2851,8 @@
     // Warded (the wand's rune): no blow lands.
     if (health.warded) return;
     const p = cave.root.position;
-    env.audio().cut(p.x, p.y, p.z);
+    // Heard as one of the recorded strikes, at random (keep-audio.js `struck`).
+    env.audio().struck(p.x, p.y, p.z);
     st.hurt = FLASH; st.hurtOn = cave;
     // `hit` answers true when the blow strikes them down.
     if (!health.hit(damage)) {
@@ -2842,6 +2920,13 @@
     { after: 0.4, arc: 4, reach: 0.2, hard: 2, push: 2.2, tilt: 0, spin: Math.PI * 2, life: 1, lead: 0.16 },
     { after: 0.88, arc: 0, reach: 0, hard: 2, push: 0, tilt: Math.PI / 2, slam: true },
   ];
+  // The blue Ooga's cuts are a level 2 sword's (keep-foes-sim.js `blueooga`): each as long as the crew plays that
+  // step, landing when ours lands, over our arc (the spin all round). A crew change that moves them throws here.
+  const OOGA_RECOVER = (() => { const s = BL.crew.strikeOf(null, 0, "combo"); return s.total - s.strike; })();
+  BLUE_OOGA.combo.cuts.forEach((c, i) => {
+    const s = BL.crew.strikeOf(null, i, "combo"), u = CUTS[i];
+    if (Math.abs(c.swing - s.total) > 1e-9 || Math.abs(c.at * c.swing - u.after) > 1e-9 || (c.all ? u.arc < Math.PI : c.arc !== u.arc)) throw new Error(`keep-foes-sim.js blueooga cut ${i} differs from a level 2 sword's`);
+  });
   // The slam (the fourth cut) as the blade meets the ground: the view shaken, every enemy within SLAM.reach of the
   // Ooga struck and thrown SLAM.throw further out, rock and dust flung up and white rings rolling out over the ground
   // at once (as a ghost hunt's drop's do). Fixed pools.
@@ -2963,7 +3048,7 @@
       const dx = k.x - p.x, dz = k.z - p.z, d = Math.hypot(dx, dz);
       if (d - k.S.r > SLAM.reach || feet < k.y - 1 || feet > k.y + k.S.tall) continue;
       const ux = d > 1e-3 ? dx / d : Math.sin(yaw), uz = d > 1e-3 ? dz / d : Math.cos(yaw);
-      foeHurt(k, damageOf(w) * b.cut.hard * (1 + b.charge), ux, uz, 0);
+      foeHurt(k, blowOn(k, b.cut.hard * (1 + b.charge)), ux, uz, 0);
       // Thrown back fast along the ground, stopped by whatever it meets (`foeUpdate`), standing or fallen; a skeleton
       // the blow broke apart has its bones flung out that way instead.
       k.shove = SLAM.throw; k.shoveX = ux; k.shoveZ = uz; k.stagger = Math.max(k.stagger, 0.8);
@@ -3203,7 +3288,7 @@
       for (let i = 0; i < BOLT.pool; i++) {
         const n = createNode({ geometry: KM.fireball(), visible: false, sightHidden: true, scale: { x: BOLT.size, y: BOLT.size, z: BOLT.size } });
         addChild(env.root, n);
-        st.bolts.push({ n, x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, g: 0, gone: 0, trail: 0, damage: 0, burst: 1, live: false, star: false });
+        st.bolts.push({ n, x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, g: 0, gone: 0, trail: 0, hard: 0, burst: 1, live: false, star: false });
       }
     }
     return st.bolts;
@@ -3247,7 +3332,7 @@
     let b = list[0];
     for (let i = 0; i < list.length; i++) { if (!list[i].live) { b = list[i]; break; } if (list[i].gone > b.gone) b = list[i]; }
     b.live = true; b.x = x; b.y = y; b.z = z; b.vx = dx * BOLT.speed; b.vy = dy * BOLT.speed; b.vz = dz * BOLT.speed; b.gone = 0; b.trail = 0; b.sp = 0; b.g = 0;
-    b.damage = damageOf(w) * (1 + charge); b.star = false;
+    b.hard = 1 + charge; b.star = false;
     // One let go without being held drawn up bursts at `tap` of the size and loudness of one that was.
     b.burst = (own.heldLast >= DRAW_IN.heard ? 1 : BOLT.tap) * BOLT.level; own.heldLast = 0;
     b.struck = null; b.echo = false; b.n.geometry = KM.fireball();
@@ -3265,7 +3350,7 @@
         for (let i = 0; i < list.length; i++) { if (!list[i].live) { o = list[i]; break; } if (list[i].gone > o.gone) o = list[i]; }
         const c = Math.cos(s * BOLT.v), n = Math.sin(s * BOLT.v), vx = dx * c + dz * n, vz = dz * c - dx * n;
         o.live = true; o.x = x; o.y = y; o.z = z; o.vx = vx * BOLT.speed; o.vy = dy * BOLT.speed; o.vz = vz * BOLT.speed; o.gone = 0; o.trail = 0; o.sp = 0; o.g = 0;
-        o.damage = b.damage; o.burst = b.burst; o.star = false; o.green = false; o.struck = null; o.echo = false; o.n.geometry = b.n.geometry;
+        o.hard = b.hard; o.burst = b.burst; o.star = false; o.green = false; o.struck = null; o.echo = false; o.n.geometry = b.n.geometry;
         o.n.visible = true; o.n.scale.x = o.n.scale.y = o.n.scale.z = BOLT.size; o.n.position.x = x; o.n.position.y = y; o.n.position.z = z;
       }
     }
@@ -3283,7 +3368,7 @@
         if (e === b.struck || e.dead >= 0 || Math.abs(e.y - b.y) > 4) continue;
         const dx = e.x - b.x, dz = e.z - b.z;
         if (Math.hypot(dx, dz) - e.S.r > STAR.splash) continue;
-        foeHurt(e, b.damage, dx, dz, 0.5); thrown(e, dx, dz, BOLT.throw, BOLT.fling);
+        foeHurt(e, blowOn(e, b.hard), dx, dz, 0.5); thrown(e, dx, dz, BOLT.throw, BOLT.fling);
       }
     }
     // A clod of thrown dirt only scatters.
@@ -3454,7 +3539,7 @@
     for (let j = 0; j < list.length; j++) { if (!list[j].live) { b = list[j]; break; } if (list[j].gone > b.gone) b = list[j]; }
     const gy = ty > feet - 30 ? ty : feet, l = Math.hypot(tx - x, gy - y, tz - z);
     b.live = true; b.x = x; b.y = y; b.z = z; b.sp = STAR.speed; b.vx = (tx - x) / l * b.sp; b.vy = (gy - y) / l * b.sp; b.vz = (tz - z) / l * b.sp; b.gone = 0; b.trail = 0; b.g = 0;
-    b.damage = C.mine ? damageOf(w) * STAR.hard : 0; b.burst = STAR.burst; b.struck = null; b.star = C.mine; b.echo = !C.mine; b.green = false; b.n.geometry = KM.fireball();
+    b.hard = C.mine ? STAR.hard : 0; b.burst = STAR.burst; b.struck = null; b.star = C.mine; b.echo = !C.mine; b.green = false; b.n.geometry = KM.fireball();
     b.n.visible = true; b.n.position.x = x; b.n.position.y = y; b.n.position.z = z; b.n.scale.x = b.n.scale.y = b.n.scale.z = BOLT.size;
     env.audio().fireball(x, y, z, BOLT.level);
   };
@@ -3490,7 +3575,7 @@
           if (k.dead >= 0) continue;
           if (Math.hypot(k.x - b.x, k.z - b.z) < k.S.r + BOLT.hit && b.y > k.y - 0.2 && b.y < k.y + k.S.tall + 0.2) { hit = k; break; }
         }
-        if (hit) { if (!b.echo) { foeHurt(hit, b.damage, b.vx, b.vz, BOLT.push); thrown(hit, b.vx, b.vz, BOLT.throw, BOLT.fling); } b.struck = hit; boltBurst(b); break; }
+        if (hit) { if (!b.echo) { foeHurt(hit, blowOn(hit, b.hard), b.vx, b.vz, BOLT.push); thrown(hit, b.vx, b.vz, BOLT.throw, BOLT.fling); } b.struck = hit; boltBurst(b); break; }
         if (b.gone > BOLT.range || env.ground(b.x, b.z, b.y) > b.y || env.air && !env.air(ax, az, b.x, b.z, b.y)) { boltBurst(b); break; }
       }
       if (!b.live) continue;
@@ -3637,7 +3722,7 @@
       const dx = e.x - C.ripple.x, dz = e.z - C.ripple.z, along = dx * fx + dz * fz, across = Math.abs(dx * fz - dz * fx);
       if (along < -e.S.r || along - e.S.r > front || across - e.S.r > RIPPLE.waist + Math.max(0, along) * spread) continue;
       e.rippled = C.ripple.id;
-      foeHurt(e, damageOf(w) * RIPPLE.hard, fx, fz, 0, false, true);
+      foeHurt(e, blowOn(e, RIPPLE.hard), fx, fz, 0, false, true);
       // Thrown on along it at the front's touch, one it kills charring to ash as it goes (`ASH`).
       thrown(e, fx, fz, RIPPLE.throw, 0);
     }
@@ -3672,14 +3757,14 @@
         const w = C.mine ? arms.ware(arms.active) : null, dx = e.x - (env.crew().player ? env.crew().player.root.position.x : e.x), dz = e.z - (env.crew().player ? env.crew().player.root.position.z : e.z);
         if (w && e.dead < 0) {
           // Struck where it stands, not knocked back; one that lives through it stands frozen and white (`freeze`).
-          foeHurt(e, damageOf(w) * LIGHTNING.hard, dx, dz, 0, false, true);
+          foeHurt(e, blowOn(e, LIGHTNING.hard), dx, dz, 0, false, true);
           if (e.dead < 0) e.frozen = LIGHTNING.freeze;
         }
         // A bolt on the ground strikes every enemy near it so.
         if (w && e.point) for (let j = 0; j < st.foes.length; j++) {
           const k = st.foes[j];
           if (k.dead >= 0 || Math.abs(k.y - e.y) > 4 || Math.hypot(k.x - e.x, k.z - e.z) - k.S.r > STAR.splash) continue;
-          foeHurt(k, damageOf(w) * LIGHTNING.hard, k.x - e.x, k.z - e.z, 0, false, true);
+          foeHurt(k, blowOn(k, LIGHTNING.hard), k.x - e.x, k.z - e.z, 0, false, true);
           if (k.dead < 0) k.frozen = LIGHTNING.freeze;
         }
         if ((!e.point || e.heard) && heard(C, e)) env.audio().lightningHit(e.x, e.y + 1, e.z);
@@ -3735,7 +3820,7 @@
       if (e.dead >= 0 || Math.abs(e.y - C.rune.y) > 4) continue;
       const dx = e.x - C.rune.x, dz = e.z - C.rune.z;
       if (Math.hypot(dx, dz) - e.S.r > RUNE.r) continue;
-      foeHurt(e, damageOf(w) * hard, dx, dz, 0.4);
+      foeHurt(e, blowOn(e, hard), dx, dz, 0.4);
     }
   };
   const runeUpdate = (C, dt) => {
@@ -3844,7 +3929,7 @@
       const dx = e.x - C.pulse.x, dz = e.z - C.pulse.z;
       if (Math.hypot(dx, dz) - e.S.r > front) continue;
       e.pulsed = C.pulse.id;
-      if (w) foeHurt(e, damageOf(w) * PULSE.hard, dx, dz, 0.6);
+      if (w) foeHurt(e, blowOn(e, PULSE.hard), dx, dz, 0.6);
       thrown(e, dx, dz, PULSE.throw, PULSE.fling);
     }
   };
@@ -4130,7 +4215,7 @@
   // How far the visitor is from `p`.
   const farOf = (p) => { const people = env.crew(), me = people && people.player; return me ? Math.hypot(me.root.position.x - p.x, me.root.position.z - p.z) : Infinity; };
   const heard = (C, p) => C.mine || farOf(p) < CASTERS.ear;
-  // The held rain's recording (`sounding`) and the maul's hold's (`holding`) each play once at a time: the visitor's own
+  // The held rain's sound (`sounding`) and the maul's hold's (`holding`) each play once at a time: the visitor's own
   // takes it from whoever has it, another player's only when it is free and they are near. Whether `C` has it now.
   const take = (C, what, p) => {
     if (!C.mine) { if (own[what] || !heard(C, p)) return false; for (let i = 0; i < others.length; i++) if (others[i][what]) return false; }
@@ -4254,7 +4339,7 @@
         let b = list[0];
         for (let i = 0; i < list.length; i++) { if (!list[i].live) { b = list[i]; break; } if (list[i].gone > b.gone) b = list[i]; }
         b.live = true; b.x = x; b.y = y; b.z = z; b.vx = dx * BOLT.speed; b.vy = m.dy * BOLT.speed; b.vz = dz * BOLT.speed; b.gone = 0; b.trail = 0; b.sp = 0; b.g = 0;
-        b.damage = 0; b.star = false; b.echo = true; b.burst = (m.held >= DRAW_IN.heard ? 1 : BOLT.tap) * BOLT.level; b.struck = null; b.green = false;
+        b.hard = 0; b.star = false; b.echo = true; b.burst = (m.held >= DRAW_IN.heard ? 1 : BOLT.tap) * BOLT.level; b.struck = null; b.green = false;
         b.n.geometry = KM.fireball();
         b.n.visible = true; b.n.position.x = x; b.n.position.y = y; b.n.position.z = z; b.n.scale.x = b.n.scale.y = b.n.scale.z = BOLT.size;
         return b;
@@ -4277,7 +4362,7 @@
     // The wand's cast is its fireball, as the throw lets it go (`cast`); its two cuts strike as the sword's do.
     // The wand's cast, or the top sword's loadup let go as one (crew.js `loadCast`), is its fireball alone.
     if ((SWINGS[arms.active] === "spell" || cave.clubSwing === "cast") && step === undefined) return;
-    // The sword heard as it goes, each strike the next of its recorded swings; the slam's as it meets the ground. The
+    // The sword heard as it goes, each strike the next of its swings; the slam's as it meets the ground. The
     // maul's hammer whoosh at every strike as it goes, its slam's too.
     if (arms.active === "axe") { const p = cave.root.position; env.audio().maul(p.x, p.y + 1, p.z); }
     else if (!(step !== undefined && CUTS[step].slam)) { const p = cave.root.position; env.audio().sword(p.x, p.y + 1, p.z); }
@@ -4327,18 +4412,21 @@
       const dx = k.x - p.x, dz = k.z - p.z, d = Math.hypot(dx, dz) - k.S.r;
       let off = Math.atan2(dx, dz) - yaw; off = Math.atan2(Math.sin(off), Math.cos(off));
       if (d < reach && (Math.abs(off) < cut.arc || d < 0.4) && feet > k.y - 1 && feet < k.y + k.S.tall) {
-        foeHurt(k, damageOf(w) * cut.hard * (1 + b.charge), dx, dz, cut.push);
+        foeHurt(k, blowOn(k, cut.hard * (1 + b.charge)), dx, dz, cut.push);
       }
     }
   };
   // An enemy struck: the hit heard and glowing red on it, knocked back a little and its own swing cut short; at no
-  // health left it falls, pays its bounty into the land's bananas and is back at its post a while later.
+  // health left it falls, pays its bounty into the land's bananas and is back at its post a while later. A skeleton or
+  // an ogre (`boneCut`) is heard as the steel's `cut`; any other as one of the recorded strikes, at random (keep-audio.js
+  // `struck`).
   const KNOCK = { far: 1.5, reel: 0.4, lean: 0.34 };
+  const boneCut = (S) => !S.voiced && (S.kind.startsWith("keep-skeleton") || S.kind.startsWith("keep-ogre"));
   const foeHurt = (k, damage, dx, dz, hard = 1, quiet = false, ash = false) => {
     // Struck, it is pushed back along the blow: `KNOCK.far` m for a plain cut (`hard` times that), less the bigger it
     // is, slid there over a moment (`shoved`) as it reels, stopped by whatever stands behind it.
     const S = k.S, d = Math.hypot(dx, dz) || 1, push = KNOCK.far * hard * Math.sqrt(KM.SKELETON.hip / k.D.hip);
-    if (!quiet) env.audio().cut(k.x, k.y + k.D.hip, k.z);
+    if (!quiet) { if (boneCut(S)) env.audio().cut(k.x, k.y + k.D.hip, k.z); else env.audio().struck(k.x, k.y + k.D.hip, k.z); }
     k.hp -= damage; k.flash = FLASH; k.swing = -1; k.struck = false; k.stagger = Math.max(k.stagger, KNOCK.reel); k.v = 0;
     if (k.cut !== undefined) k.cut = 0;
     if (push > k.shove) { k.shove = push; k.shoveX = dx / d; k.shoveZ = dz / d; }
@@ -4359,14 +4447,14 @@
     foeDie(k, ash);
   };
   // Brought down: it falls where it stands (a skeleton comes apart, the rest topple back and sink away, one burnt to
-  // ash crumbles), heard.
+  // ash crumbles), an ogre with its roar (keep-audio.js `ogreDie`) and a wolf with its yelp; the rest fall silent.
   const foeDie = (k, ash) => {
     const S = k.S;
     k.dead = 0; k.hp = 0; k.landed = false; k.ash = ash; k.grabT = -1;
     if (ash) { k.flash = 0; redden(k.root, 0); k.crumbled = false; return; }
     if (S.silent) { /* the goblin falls without a sound */ }
     else if (S.quad) env.audio().yelp(k.x, k.y + k.D.hip, k.z);
-    else if (!k.bones) env.audio().ogreDie(k.x, k.y + k.D.neck, k.z);
+    else if (S.kind.startsWith("keep-ogre")) env.audio().ogreDie(k.x, k.y + k.D.neck, k.z);
     if (k.bones) breakApart(k);
   };
   // Killed by the wand's fourth-step fire: frozen where it stands mid-stride, charred to ash black over `char` s, its glow
@@ -5090,7 +5178,7 @@
     if (follow) {
       followSwing(k, dt, cave);
       const at = followPoint(k, cave);
-      if (S.quad) quadPose(k, dt, elapsed, k.hunting && !!at, at, k.leapT >= 0); else bipedPose(k, dt, elapsed, k.hunting && !!at, at, k.leapT >= 0);
+      if (S.quad) quadPose(k, dt, elapsed, k.hunting && !!at, at, k.leapT >= 0); else if (S.ooga) oogaPose(k, dt, elapsed); else bipedPose(k, dt, elapsed, k.hunting && !!at, at, k.leapT >= 0);
       return;
     }
 
@@ -5140,7 +5228,8 @@
       k.y = env.ground(k.x, k.z, k.y + 0.3 + lift);
     } else k.stuck = 0;
     k.phase += k.v * dt * S.stride;
-    // Within reach it swings, and the blow lands as the weapon comes forward if they are still there before it.
+    // Within reach it swings, and the blow lands as the weapon comes forward if they are still there before it. A
+    // skeleton (`ready`) counts its wait down as it runs after them too, so it swings as it reaches them.
     if (k.swing >= 0) {
       swingStep(k, dt, here, p, cave, dx, dz, d, false);
     } else if (S.grab && (k.next > 0 || !(here && d < S.reach - 0.3))) { k.next = Math.max(0, k.next - dt); k.grabWait = 0; }
@@ -5160,9 +5249,50 @@
           if (Math.abs(off) < S.arc) { k.blind = !sighted(k, cave); if (k.blind) k.next = 0.4; else k.swing = 0; }
         }
       }
-    } else if (S.shot) k.blind = false;
+    } else if (S.ready && here) k.next = Math.max(0, k.next - dt);
+    else if (S.shot) k.blind = false;
     if (S.quad) { quadPose(k, dt, elapsed, here, p, air); return; }
+    if (S.ooga) { oogaPose(k, dt, elapsed); return; }
     bipedPose(k, dt, elapsed, here, p, air);
+  };
+  // An Ooga's pose (`S.ooga`), as another player's Ooga is posed (remote-players.js `pose`, `remoteArms`): the crew's
+  // stride at the pace it goes, a walk's at its walk and a sprint's at its run, and its sword carried in its hand; in a cut the crew's own swing of that step of a level 2 sword, played from how
+  // far the cut has got, the body's twist and the spin turning its parts as the crew turns them. At a run it runs as
+  // a person does (`OOGA_RUN`): its arms pump against its legs with the free elbow folded, and its body rises
+  // between footfalls, both feet off the ground, and is down again as each foot takes its weight. Its sword is put in
+  // its hand the first time the crew is there to do it. Further than `OOGA_FAR` from the visitor (the Keep object's
+  // own reach, keep-foes-sim.js `AWAKE`) it keeps the pose it has, where it stands.
+  const OOGA_STAND = 0.3, OOGA_FAR = 160;
+  const oogaPose = (k, dt, elapsed) => {
+    const cave = k.cave, w = cave.weapon, parts = cave.parts, people = env.crew(), r = k.root, S = k.S, R = OOGA_RUN;
+    if (!k.armed && people) { people.setClub(cave, armSpec("sword", 2, cave.traits.height)); cave.keepArm = "sword:2"; cave.keepSkin = skinAt("sword", 2); cave.keepLevel = 2; k.armed = true; }
+    r.position.x = k.x; r.position.z = k.z; r.position.y += (k.y + k.lift + (k.swing >= 0 && k.hop || 0) - r.position.y) * Math.min(1, dt * 14); r.rotation.y = k.yaw;
+    const me = people && people.player && people.player.root.position;
+    if (k.armed && me && (Math.abs(me.x - k.x) > OOGA_FAR || Math.abs(me.z - k.z) > OOGA_FAR)) return;
+    const moving = k.v > OOGA_STAND, run = moving ? clamp((k.v - S.walk) / (S.run - S.walk), 0, 1) : 0;
+    if (moving) { k.phase += k.v * dt * R.stride; BL.crew.poseGait(cave, BL.crew.GAIT.walk, k.phase, run); }
+    else { k.phase = 0; BL.crew.poseGait(cave, BL.crew.GAIT.stand); }
+    const step = Math.sin(k.phase);
+    if (moving) {
+      // Both feet are off the ground about each footfall (crew.js `strideLeg`'s sprint), a quarter of a stride either side.
+      const air = Math.max(0, -Math.cos(2 * k.phase)), centre = -0.2 + (R.back + 0.2) * run, arc = step * (0.3 + (R.swing - 0.3) * run);
+      cave.root.position.y = k.baseY + k.bounce * run * air * air;
+      parts.armR.rotation.x = centre - arc * (1 + (R.sword - 1) * run); parts.armL.rotation.x = centre + arc;
+    } else cave.root.position.y = k.baseY;
+    // The free arm's bend, which the crew gives an empty hand's arm as it poses what the Ooga holds.
+    k.fold += ((moving ? k.hang + (R.fold - k.hang) * run : k.hang) - k.fold) * Math.min(1, dt * R.ease);
+    cave.elbow.relaxed = k.fold - R.pump * run * step;
+    if (k.armed) {
+      const C = k.swing >= 0 ? S.combo.cuts[k.cut] : null;
+      w.primaryEquipped = true; w.meleeHeld = false; w.meleeHeldTime = 0; w.meleeCharge = 0;
+      if (C) { cave.clubSwing = "combo"; w.comboStep = k.cut; w.meleeStrikeTime = C.swing - OOGA_RECOVER; w.meleeTime = Math.max(1e-4, C.swing * (1 - k.swing)); }
+      // Between cuts it carries its sword as a player's Ooga does after a chain, the body square again.
+      else if (w.meleeTime) { w.meleeTime = 0; cave.clubSwing = cave.placeClub.swing; }
+      BL.crew.poseEquipment(cave, true, elapsed);
+      if (parts.loin && parts.loin.studyWrap) BL.oogaRig.drape(cave, dt);
+    }
+    const twist = cave.comboTwist || 0, turn = twist + (cave.comboSpin || 0);
+    for (let i = 0; i < cave.root.children.length; i++) { const part = cave.root.children[i]; part.poseYaw = part === parts.head ? twist * 1.25 : turn; }
   };
   // A two-legged enemy's pose, from where it stands, what it does and whom it follows (`here`, at `p`).
   const bipedPose = (k, dt, elapsed, here, p, air) => {
@@ -5253,7 +5383,7 @@
   };
   /** A FUD Island enemy of `kind` at `level`, the object's index for it `share`, standing at `post`. */
   const fudSpec = (kind, level, share, post) => { const S = FUD_SPECS[kind], L7 = FOE_LEVELS[level]; return { ...S, level, hp: L7.hp * (S.tough || 1), blow: L7.blow + (S.hard || 0), bounty: Math.round(L7.bounty * (S.tough ? 2 : 0.5)), share, post }; };
-  BL.keepFoes = { LIGHTNING, create: foeWorld, fudSpec, LEVELS: FOE_LEVELS, KINDS: FOE_KINDS, tip: foeTip, OGRE, YELLOW_OGRE, SKEL, BLUE_SKEL, GREEN_SKEL, TROLL, WOLF, GOBLIN, WRAITH, ICE_WRAITH };
+  BL.keepFoes = { LIGHTNING, create: foeWorld, fudSpec, LEVELS: FOE_LEVELS, KINDS: FOE_KINDS, tip: foeTip, OGRE, YELLOW_OGRE, SKEL, BLUE_SKEL, GREEN_SKEL, TROLL, WOLF, GOBLIN, WRAITH, ICE_WRAITH, BLUE_OOGA };
 
   // The lanterns under the keep's balconies, three times a lantern's size on their chains, each hung from a pivot
   // under the deck's edge and swinging slowly about it (`swing`); `light(x, y, z, glass)` lights each where it hangs.
@@ -5394,8 +5524,8 @@
     }
   };
   // Its fires' lights, where they burn on a ship at `scale` (each frame's update carries them with it).
-  const shipLights = (s, scale, lights) => lights.map(([lx, ly, lz, reach]) => {
-    const l = lamp(s.lamps, 0, 0, 0, Math.max(8, reach * scale), HEARTH);
+  const shipLights = (s, scale, lights, tint = HEARTH) => lights.map(([lx, ly, lz, reach]) => {
+    const l = lamp(s.lamps, 0, 0, 0, Math.max(8, reach * scale), tint);
     l.lx = lx * scale; l.ly = ly * scale; l.lz = lz * scale;
     return l;
   });
@@ -5417,10 +5547,19 @@
   const FIRE_TINT = [1.7, 0.8, 0.25];
   const FIRE_BITS = ["#ff8a1e", "#ffb347", "#ff5a1a", "#ffe08a"].map((c) => BL.models.particleGeometry(c, 0.16, 1));
   const WATER_BITS = ["#d8ecff", "#8fc0e6", "#ffffff"].map((c) => BL.models.particleGeometry(c, 0.14, 0.25));
+  // Moving stools carry the hip offset measured when the sitter took the seat. Their footrest
+  // follows the hull, independent of the point on shore or deck where a dismount would land.
+  const carrySitter = (st, sn, cs) => {
+    if (!st.sitter) return;
+    const root = st.sitter.root, p = root.position;
+    p.x = st.x + sn * st.forward; p.z = st.z + cs * st.forward;
+    p.y = st.y + st.sitter.traits.height * .08;
+    root.rotation.y = st.ry;
+  };
   const placeGunner = (c) => {
     const st = c.seat, yaw = c.t.yaw + c.yaw, sn = Math.sin(yaw), cs = Math.cos(yaw), Z = KM.CANNON.stool.z;
     st.x = c.px + sn * Z; st.z = c.pz + cs * Z; st.y = c.t.top + KM.CANNON.stool.y; st.ry = yaw;
-    if (st.sitter) { const p = st.sitter.root.position; p.x = st.x; p.z = st.z; p.y = st.y + st.sitter.traits.height * 0.08; st.sitter.root.rotation.y = st.ry; }
+    carrySitter(st, sn, cs);
   };
   const buildCannons = (s) => {
     const G = KM.cannon(), C = KM.CANNON, ball = KM.fireball();
@@ -5433,7 +5572,7 @@
       input.add(carriage, { kind: "keep-cannon", index: i }, { radius: 1.8 });
       targets.push(carriage);
       const c = { t, px, pz, pivot, barrel, yaw: 0, elev: 0.3, wait: 0, kick: 0, seat: null };
-      c.seat = { kind: "cannon", x: 0, y: 0, z: 0, floor: t.top, ry: 0, ground: false, sitter: null, walkAt: { x: px - Math.sin(t.yaw) * 2.3, z: pz - Math.cos(t.yaw) * 2.3 }, lockMovement: false, keepEquipment: true, allowWeapons: true, act: () => { fireCannon(s, c); return true; } };
+      c.seat = { kind: "cannon", forward: 0, seatFront: .28, x: 0, y: 0, z: 0, floor: t.top, ry: 0, ground: false, sitter: null, walkAt: { x: px - Math.sin(t.yaw) * 2.3, z: pz - Math.cos(t.yaw) * 2.3 }, lockMovement: false, keepEquipment: true, allowWeapons: true, act: () => { fireCannon(s, c); return true; } };
       placeGunner(c);
       return c;
     });
@@ -6420,7 +6559,8 @@
   const placeSeat = (f) => {
     const st = f.seat, sn = Math.sin(f.yaw), cs = Math.cos(f.yaw);
     st.x = f.x + sn * BOAT.rower.z; st.z = f.z + cs * BOAT.rower.z; st.y = f.y + BOAT.rower.y; st.ry = f.yaw;
-    if (st.sitter) { const p = st.sitter.root.position; p.x = st.x; p.z = st.z; p.y = st.y + st.sitter.traits.height * 0.08; st.sitter.root.rotation.y = st.ry; }
+    st.footFloor = f.y + .12;
+    carrySitter(st, sn, cs);
   };
   // How many of the hull's points (keep-layout.js `FERRY.hull`) would stand out of deep water with the boat at (x, z)
   // turned `yaw`: a move may never add one, so the boat stops at a shore, a deck or a ship and backs away again.
@@ -6510,14 +6650,34 @@
   // finish, then lifted clear and carried back.
   const row = (r, k, pull) => {
     const drive = k < 0.55, u = drive ? k / 0.55 : (k - 0.55) / 0.45, sweep = (drive ? 0.55 - 1.1 * u : -0.55 + 1.1 * u) * pull, lift = drive ? -0.16 * pull : 0.1 * pull + (1 - pull) * 0.18;
-    r.oars[0].rotation.y = sweep; r.oars[0].rotation.z = lift;
-    r.oars[1].rotation.y = -sweep; r.oars[1].rotation.z = -lift;
+    // Shorter inboard shafts keep the two handles apart and in front of the rower.
+    const fitted = r.state === "paddling" && r.seat?.sitter?.parts.loin?.studyWrap;
+    const turn = fitted ? .49 + .42 * sweep : sweep, tilt = fitted ? .55 * lift - .11 : lift;
+    r.oars[0].scale.x = r.oars[1].scale.x = fitted ? .66 : 1;
+    r.oars[0].rotation.y = turn; r.oars[0].rotation.z = tilt;
+    r.oars[1].rotation.y = -turn; r.oars[1].rotation.z = -tilt;
   };
   // The paddler's arms with the oars, once the crew has posed them sitting: reaching forward to the handles and
   // pushing them through each stroke.
   const paddleArms = (f) => {
     const cave = f.seat.sitter;
     if (!cave || f.state !== "paddling") return;
+    if (cave.parts.loin?.studyWrap) {
+      const p = cave.parts, boat = f.boat, root = cave.root.position, sin = Math.sin(f.yaw), cos = Math.cos(f.yaw);
+      p.club.visible = p.gun.visible = false;
+      // Read the actual handle including the hull's pitch, roll and bob. The seated body only yaws.
+      BL.scene.updateLocal(boat);
+      for (let i = 0; i < 2; i++) {
+        const oar = f.oars[i], side = i ? -1 : 1, m = oar.world;
+        BL.scene.updateLocal(oar);
+        BL.math.mat4.multiply(m, boat.local, oar.local);
+        const dx = m[12] - root.x, dz = m[14] - root.z, grip = -.865 * side;
+        const x = m[0] * cos - m[2] * sin, z = m[0] * sin + m[2] * cos;
+        BL.oogaRig.grasp(cave, side, dx * cos - dz * sin + grip * x, m[13] - root.y + grip * m[1],
+          dx * sin + dz * cos + grip * z, x, m[1], z);
+      }
+      return;
+    }
     const k = f.stroke, drive = k < 0.55, u = drive ? k / 0.55 : (k - 0.55) / 0.45, reach = drive ? u : 1 - u, pull = Math.min(1, (Math.abs(f.v) + Math.abs(f.w) * 3) / FERRY.speed + 0.25);
     for (const [arm, side] of [[cave.parts.armL, 1], [cave.parts.armR, -1]]) {
       if (!arm) continue;
@@ -7006,7 +7166,7 @@
     const levelList = (row, w, owned, at, top) => {
       const toggle = row.querySelector("button[data-levels]"), ol = row.querySelector(".keep-shop-levels"), open = owned && row.dataset.open === "true";
       toggle.hidden = !owned;
-      toggle.textContent = open ? "Levels ▾" : "Levels ▸";
+      toggle.textContent = "Levels";
       toggle.setAttribute("aria-expanded", String(open));
       ol.hidden = !open;
       const key = open ? `${top}:${at}` : "";
@@ -7435,6 +7595,26 @@
       g.node.rotation.y = g.at.yaw + Math.sin(t * 0.31) * 0.09 + Math.sin(t * 0.83) * 0.03;
     }
   };
+  // The court's knight and mage (keep-knight.js, keep-mage.js), told of everyone near them this frame: the visitor, and
+  // each other player in the yard where the room last put them. What stands in a walker's way goes where the knight does. Embers
+  // rise off the knight's blade and the ring in the mage's staff.
+  const wardensUpdate = (s, dt, cave) => {
+    const k = s.knight, m = s.mage;
+    if (cave) { const p = cave.root.position; k.see(cave, p.x, p.y - cave.baseY, p.z); m.see(cave, p.x, p.y - cave.baseY, p.z); }
+    for (const rec of BL.net.remotes.values()) {
+      if (!rec.body || !yardZone(rec.zone)) continue;
+      const at = ZM.offsetOf(rec.zone);
+      k.see(rec, rec.x + at.x, rec.y, rec.z + at.z); m.see(rec, rec.x + at.x, rec.y, rec.z + at.z);
+    }
+    const away = Math.hypot(camera.position.x - k.at.x, camera.position.z - k.at.z);
+    k.update(dt, away); m.update(dt, Math.hypot(camera.position.x - m.at.x, camera.position.z - m.at.z));
+    L.standKnight(k.at.x, k.at.z); L.standMage(m.at.x, m.at.z);
+    if (away < EMBERS.near && (s.embers -= dt) <= 0) {
+      s.embers = EMBERS.every * (0.5 + Math.random());
+      const e = (Math.random() < 0.6 ? k : m).ember(EMBER);
+      fx.spawnParticle(EMBERS.bits[(Math.random() * EMBERS.bits.length) | 0], e.x, e.y, e.z, (Math.random() - 0.5) * 0.3, 0.35 + Math.random() * 0.5, (Math.random() - 0.5) * 0.3, 1.2 + Math.random() * 1.2, 3, -0.3, -100);
+    }
+  };
   const guardSpeak = (who) => {
     const g = scene && scene.guards.find((k) => k.at.kind === who);
     if (!g) return;
@@ -7547,12 +7727,13 @@
   const placeHelm = (w) => {
     const g = w.at, S = w.sail, st = S.seat, sn = Math.sin(g.yaw), cs = Math.cos(g.yaw), a = g.helm.a + KM.HELM.z * S.hs;
     st.x = g.x + sn * a; st.z = g.z + cs * a; st.y = w.node.position.y + g.helm.y + KM.HELM.y * S.hs; st.ry = g.yaw;
+    st.footFloor = w.node.position.y + g.helm.y; st.seatFront = .27 * S.hs;
     // Her green circle shows only while her helm is free and she is afloat.
     // Moored at her dock, she is boarded from its circle instead.
     const home = !!S.dock && atHome(w), free = !st.sitter && !S.remote && !S.npc && !S.scenery && S.sink < 0;
     if (S.stand) S.stand.visible = free && !home;
     if (S.dock) S.dock.node.visible = free && home;
-    if (st.sitter) { const p = st.sitter.root.position; p.x = st.x; p.z = st.z; p.y = st.y + st.sitter.traits.height * 0.08; st.sitter.root.rotation.y = st.ry; }
+    carrySitter(st, sn, cs);
   };
   const buildFleet = (s) => {
     s.sail = null; s.aimGun = null;
@@ -7573,7 +7754,7 @@
       if (!scenery) { input.add(wheel, { kind: "keep-helm", index: i }, { radius: 1.3 }); targets.push(wheel); }
       w.sail = { C, hs, npc: g.role === "guard" || g.role === "escort", scenery, emblemDue: false, away: false, v: 0, w: 0, hp: g.hull, sink: -1, cast: 0, side: 0, train: 0, elev: 0.15, tx: 0, tz: 0, aimed: false, ashore: false, shoreAt: -1, acts: SHIP_ACTS.map(() => ({ on: 0, wait: 0 })), rip: -1, ripSide: 0, ripT: 0, carried: false, from: { ship: true },
         guns: g.guns.map(([a, c, y, size]) => ({ a, c, y, size, side: c > 0 ? 1 : -1, wait: 0 })),
-        seat: { kind: "helm", x: 0, y: 0, z: 0, floor: 0, ry: 0, ground: false, sitter: null, walkAt: { x: 0, z: 0 }, lockMovement: false, keepEquipment: true, act: () => { leaveHelm(); return true; } } };
+        seat: { kind: "helm", forward: 0, seatFront: .27, x: 0, y: 0, z: 0, floor: 0, ry: 0, ground: false, sitter: null, walkAt: { x: 0, z: 0 }, lockMovement: false, keepEquipment: true, act: () => { leaveHelm(); return true; } } };
       // Where she is mended (`hurtAt`): a place on her deck where each blow fell, as many as `MEND` gives her kind, each
       // a ring glowing on the deck, a soft light standing up out of it and a mallet turning over it, shown while the
       // hull lost there (`pts`) is not yet mended.
@@ -8200,6 +8381,7 @@
       for (const w of s.pool) if (w.inst.on && Math.hypot(w.at.x - st.at.home.x, w.at.z - st.at.home.z) < st.at.beam * 2 + 0.3) { st.hidden = true; break; }
     }
   };
+  const gunnerHip = cave => cave.seatPad?.visible ? cave.seatPad.scale.y * .5 - cave.seatPad.position.y : cave.traits.height * .08;
   // A remote player at someone's ship: sat at her helm, facing her bow, hands on her wheel, at the gun they man, or
   // stood on her deck where their page says (`deckRemote`).
   const seatRemote = (cave, rec, dt) => {
@@ -8218,7 +8400,7 @@
     const gm = BL.keepLink.gunOf(rec.id), w = gm && shipOwned(scene, gm.o, gm.k), gun = w && w.sail.guns[gm.g];
     if (!gun) return deckRemote(cave, rec, dt);
     gunStand(w, gun, GUNNER_AT);
-    cave.root.position.x = GUNNER_AT.x; cave.root.position.y = GUNNER_AT.y + cave.baseY; cave.root.position.z = GUNNER_AT.z;
+    cave.root.position.x = GUNNER_AT.x; cave.root.position.y = GUNNER_AT.y + gunnerHip(cave); cave.root.position.z = GUNNER_AT.z;
     cave.root.rotation.y = GUNNER_AT.ry;
     return true;
   };
@@ -8949,7 +9131,7 @@
     st.x = GUNNER_AT.x; st.y = GUNNER_AT.y; st.z = GUNNER_AT.z; st.ry = GUNNER_AT.ry; st.floor = GUNNER_AT.y;
     const p = cave.root.position;
     p.x = st.x; p.z = st.z;
-    p.y = st.y + (cave.seatPad?.visible ? cave.seatPad.scale.y * .5 - cave.seatPad.position.y : cave.traits.height * .08);
+    p.y = st.y + gunnerHip(cave);
     cave.root.rotation.y = st.ry;
     const fx0 = camera.target.x - camera.position.x, fy0 = camera.target.y - camera.position.y, fz0 = camera.target.z - camera.position.z, flat = Math.hypot(fx0, fz0);
     if (flat < 1e-4) return;
@@ -9606,8 +9788,8 @@
     return n;
   };
   // What the visitor is told they hit or sank, by whose the ship is: BIG BTC's (red sails under its mark, its galleons
-  // and longships alike), Leif's red-sailed quarry, or a black-sailed raider.
-  const foeName = (w) => w.at.bigBtc ? (w.at.kind === "galleon" ? "BIG BTC galleon" : "BIG BTC longship") : w.at.quest === "sails" ? "red-sailed ship" : "raider";
+  // and longships alike), the Cursed's, Leif's red-sailed quarry, or a black-sailed raider.
+  const foeName = (w) => w.at.faction === "cursed" ? "Cursed ship" : w.at.bigBtc ? (w.at.kind === "galleon" ? "BIG BTC galleon" : "BIG BTC longship") : w.at.quest === "sails" ? "red-sailed ship" : "raider";
   const SHIP_TOLD = new Map();
   /** A ship's three lines, made once a name. */
   const told = (w) => { const k = foeName(w); let t = SHIP_TOLD.get(k); if (!t) SHIP_TOLD.set(k, t = { hit: `A hit on the ${k}!`, near: `The ${k} is nearly done for!`, sunk: `The ${k} is sunk!` }); return t; };
@@ -10023,8 +10205,19 @@
     P.club.visible = P.gun.visible = false;
     if (P.chuk) P.chuk.visible = false;
     if (!R.mallet) R.mallet = createNode({ geometry: KM.mallet(), sightHidden: true });
-    const hand = P.forearmR || P.armR;
-    if (R.mallet.parent !== hand) { if (R.mallet.parent) removeChild(R.mallet.parent, R.mallet); addChild(hand, R.mallet); R.mallet.position.y = -cave.traits.height * (P.forearmR ? 0.2 : 0.36); R.mallet.rotation.x = Math.PI / 2; }
+    const sculpted = P.loin?.studyWrap, hand = sculpted ? P.fingersR : P.forearmR || P.armR;
+    if (sculpted) {
+      P.armR.quaternion = null;
+      BL.oogaRig.hold(cave);
+    }
+    if (R.mallet.parent !== hand) {
+      if (R.mallet.parent) removeChild(R.mallet.parent, R.mallet);
+      addChild(hand, R.mallet);
+      R.mallet.position.x = sculpted ? .08 : 0;
+      R.mallet.position.y = sculpted ? 0 : -cave.traits.height * (P.forearmR ? 0.2 : 0.36);
+      R.mallet.rotation.x = sculpted ? 0 : Math.PI / 2;
+      R.mallet.rotation.z = sculpted ? -Math.PI / 2 : 0;
+    }
     R.mallet.visible = true;
   };
   const ESCORT_BACK = { after: 5, time: 3, speed: 3, slow: 0.4 };
@@ -10618,6 +10811,7 @@
       else if (action === "reset-view") pilot.resetCamera();
       else if (action === "act") pilot.action();
       else if (action === "jetpack-toggle") toggleJetpack();
+      else if (action.startsWith("weapon-")) pilot.weaponAction(action);
       else if (action === "mode-preset") return presetView(value);
       else if (!leaving && action.startsWith("mode-")) pilot.modeAction(action);
     });
@@ -10653,7 +10847,7 @@
     world.pilot = null;
     if (playerName) {
       playerWorld = { level: 0, weapons: world.weapons, magazine: world.magazine };
-      const shared = { root, input, hud, game, world: playerWorld, playerName, weaponsEnabled: true, fx, onSwing: (cave, charge, step) => scene && scene.foes.swung(cave, charge, step), onCast: (cave, charge) => scene && scene.foes.cast(cave, charge, shared.aimTarget), onSpell: (cave, phase, lead) => scene && scene.foes && scene.foes.spell(cave, phase, lead), viewYaw: 0, outsideActors: () => remotes ? remotes.actors() : NO_ACTORS, outsideActorHeight: BL.remotePlayers.BODY_HEIGHT,
+      const shared = { headCeiling: L.shipCeiling, root, input, hud, game, world: playerWorld, playerName, weaponsEnabled: true, fx, onSwing: (cave, charge, step) => scene && scene.foes.swung(cave, charge, step), onCast: (cave, charge) => scene && scene.foes.cast(cave, charge, shared.aimTarget), onSpell: (cave, phase, lead) => scene && scene.foes && scene.foes.spell(cave, phase, lead), viewYaw: 0, outsideActors: () => remotes ? remotes.actors() : NO_ACTORS, outsideActorHeight: BL.remotePlayers.BODY_HEIGHT,
         groundAt: groundFor, walkable: walkableFor, flyable: flyableFor, ceilingAt: shipCeil, deckAt: (x, z, feet) => { const w = scene && deckOf(scene, x, z, feet); return w ? w.at : null; }, jetpackAllowed: () => true,
         ladders: L.LADDERS,
         useNear: (x, z, reach, feet = 0) => {
@@ -11065,7 +11259,7 @@
       // is in, under that area's zone (zone-map.js `frameZone`), and other pages add the middle back.
       const p = drivenHere.root.position, zone = ZM.frameZone("keep-yard", p.x, p.z, BL.net.state.zone), at = ZM.originOf(zone);
       BL.net.setZone(zone);
-      BL.net.sendPose(p.x - at.x, p.y - drivenHere.baseY, p.z - at.z, drivenHere.root.rotation.y, null, 0, BL.crew.weaponFlags(drivenHere), BL.crew.visualState(drivenHere));
+      BL.net.sendPose(p.x - at.x, p.y - drivenHere.baseY, p.z - at.z, drivenHere.root.rotation.y, null, BL.crew.jetFlags(drivenHere), BL.crew.weaponFlags(drivenHere), BL.crew.visualState(drivenHere));
       health.report();
     }
     remotes.update(dt);
@@ -11101,6 +11295,7 @@
         fx.spawnParticle(SHARD_DUST.bits[(Math.random() * SHARD_DUST.bits.length) | 0], c.x + cs * r, c.base + Math.random() * c.tall * 0.8, c.z + sn * r, cs * 0.1, 0.5 + Math.random() * 0.6, sn * 0.1, 1.6 + Math.random() * 1.2, 3, -0.4, -100);
       }
     }
+    wardensUpdate(s, dt, drivenHere);
     for (let i = 0; i < s.crows.length; i++) {
       const c = s.crows[i], t = elapsed + c.phase, a = t * c.speed, p = c.node.position, pose = KM.crow(CROW_POSES[Math.floor(t * 5.5) & 3]);
       p.x = c.cx + Math.cos(a) * c.r; p.z = c.cz + Math.sin(a) * c.r; p.y = c.y + Math.sin(t * 0.43) * 2.2;
@@ -11111,7 +11306,6 @@
     otherBoats(s, dt, elapsed);
     wakesUpdate(s, dt);
     stirBanners(s, elapsed);
-    capes.stir(s.capes, elapsed);
     flags.stir(s.flags, elapsed);
     bobCandles(s, elapsed);
     lanterns.swing(s.swingers, elapsed);
@@ -11324,7 +11518,7 @@
       pilot.escape();
       return true;
     }
-    return false;
+    return !leaving && BL.crew.signatureKeyDown(e, people);
   };
   const onDonation = (donation, counted = null) => {
     game.recordDonation(donation, counted && counted.exact);
@@ -11411,15 +11605,16 @@
     return { visibleNodes: nodes, allNodes: all(root), tweens: tweenCount(), targets: input.targetCount, ...fx.stats(), ...(remotes ? remotes.stats() : {}) };
   };
 
+  const buildSteps = function* () { yield* KM.buildSteps(); yield* CURSED.ship.steps({ until: 0, budget: BL.buildTasks.SLICE_MS, work: 0 }); for (const lite of [0, 1]) for (const who of [BL.keepKnight, BL.keepMage]) yield* who.mesh(lite).steps({ until: 0, budget: BL.buildTasks.SLICE_MS, work: 0 }); };
   const keepScene = BL.deferred.scene("keep", {
     // Voice zone: a land of its own, reached from the ₿IFRÖST chamber.
     voiceZone: "byzantine-keep",
     // The halls' builders stay warm while the yard runs, and the yard's while the halls do.
     keeps: ["keephalls"],
     micKey: true,
-    controlsHelp: (touch) => { const help = pilot.controlsHelp(touch, ["jetpack"]); help.title = "Valhodl · " + help.title; help.rows.push(BL.controlsHelp.row(["1", "4"], "Choose a weapon (1 to 4)"), BL.controlsHelp.row(["tab"], "Weapon wheel · W A S D switch weapons")); return help; },
+    controlsHelp: (touch) => { const help = BL.crew.signatureHelp(pilot.controlsHelp(touch, ["jetpack"]), pilot.player, touch); help.title = "Valhodl · " + help.title; help.rows.push(BL.controlsHelp.row(["1", "4"], "Choose a weapon (1 to 4)"), BL.controlsHelp.row(["tab"], "Weapon wheel · W A S D switch weapons")); return help; },
     controlsHelpHold: (on) => { pilot.controls.reset(); pilot.setMenuOpen(on, false); },
-    id: "keep", buildSteps: () => KM.buildSteps(), enter, update, overlay, onDonation, onKey, renderOpts: RENDER_OPTS, stay, leave, stats, liveGeometry,
+    id: "keep", buildSteps, enter, update, overlay, onDonation, onKey, renderOpts: RENDER_OPTS, stay, leave, stats, liveGeometry,
     root: null, camera: null, input: null, debug: null, agent: null, agentView: null, agentControls: null, agentHandoff: null,
     get inMotion() {
       return !!scene;

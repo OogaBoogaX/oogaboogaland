@@ -1,10 +1,12 @@
 // A character's second form, its head powered up: `look.power` is how many times its own size the head grows to, plain data
 // a baked character (character-baked.js) carries too. It is that character's signature move (crew.js `signatureOf`), so its
-// signature key plays it and other pages hear of it as the colourway's bit of the pose's `sg`. `update(cave, on, dt)` runs
+// signature key plays it and other pages hear of it as the colourway's bit of the pose's `sg`. `update(cave, on, dt, ceiling)` runs
 // once a frame after the body is posed, for the crew's Oogas (crew.js) and other players' copies (remote-players.js):
 //   - energy gathers round the head (`CHARGE` s), it bursts to its other size (`BURST` s), and the last sparks leave by `END`;
 //   - the form a body is first seen in is taken as it stands, with no effect, so arriving replays nothing;
-//   - under reduced motion the size just changes.
+//   - under reduced motion the size just changes;
+//   - indoors the head, hat and all, grows no higher than just under the ceiling (`ceiling`, the room's own at the body, from
+//     the scene's `headCeiling`), and eases to fit as its Ooga walks under another. Never smaller than its own size.
 // Drawing only: nothing the body is measured by (its height, its collision) reads the live head. `rest` puts the head back to
 // its own size at once, for a bed to be fitted to it. The energy is one instanced batch a body, made on its first change.
 (() => {
@@ -15,6 +17,8 @@
   const SHARDS = 48, RINGS = 3, LINKS = 24, COUNT = SHARDS + RINGS * LINKS, GOLDEN = 2.39996;
   // The head's middle over its pivot and the energy's reach from there, for a head at scale 1 (m).
   const MIDDLE = 0.215, REACH = 0.42;
+  // The air left under a ceiling (m), and how fast a head fits itself to another one (1/s).
+  const GAP = 0.12, FIT = 10;
   const clamp = (v) => Math.max(0, Math.min(1, v));
   const ease = (v) => 1 - (1 - v) ** 3;
 
@@ -83,15 +87,27 @@
   };
   // Whether a change is still under way: the key waits for it.
   const busy = (cave) => !!cave.power && cave.power.t < CHARGE + BURST;
-  const update = (cave, on, dt) => {
-    const most = cave.traits.power;
-    if (!most) { rest(cave); cave.power = null; return; }
+  // Reuse the pitch envelope measured by crew.bodyHeightOf at rest, including the hat. A worn wardrobe
+  // refreshes that measurement. Only the pivot moves with the live pose.
+  const fitted = (cave, most, ceiling) => {
+    if (most <= 1 || ceiling === Infinity) return most;
+    const rest = cave.template, reach = (cave.visualHeight ?? cave.bodyHeight) - rest.root.position.y - rest.parts.head.position.y;
+    const pivot = cave.root.position.y + cave.parts.head.position.y;
+    return reach > 0 ? Math.max(1, Math.min(most, (ceiling - GAP - pivot) / reach)) : most;
+  };
+  const update = (cave, on, dt, ceiling = Infinity) => {
+    if (!cave.traits.power) { rest(cave); cave.power = null; return; }
+    const to = on ? fitted(cave, cave.traits.power, ceiling) : 1;
     let s = cave.power;
-    if (!s) s = cave.power = { on, from: on ? most : 1, to: on ? most : 1, t: END, node: null };
+    if (!s) s = cave.power = { on, from: to, to, t: END, node: null };
     else if (s.on !== on) {
-      s.from = sizeOf(s); s.to = on ? most : 1; s.on = on;
+      s.from = sizeOf(s); s.to = to; s.on = on;
       s.t = CALM.matches || cave.root.visible === false ? END : 0;
-    } else if (s.t >= END) s.to = on ? most : 1;
+    } else if (s.to !== to) {
+      // A doorway crossed during the charge must already constrain the burst.
+      if (CALM.matches || (s.t < CHARGE + BURST && to < s.to) || Math.abs(to - s.to) < 0.01) s.to = to;
+      else s.to += (to - s.to) * (1 - Math.exp(-FIT * dt));
+    }
     if (s.t < END) s.t = Math.min(END, s.t + dt);
     const size = sizeOf(s), head = cave.parts.head;
     fit(cave, size, s.t < CHARGE ? 0.06 * (s.t / CHARGE) ** 2 : 0, s.t);

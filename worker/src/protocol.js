@@ -1,6 +1,12 @@
 import { tessQueue } from "./tess-queue.js";
 export { tessQueue };
 export { multiplayerRuntime } from "./multiplayer-runtime.js";
+import { parseLaptop } from "./bedroom-laptop.js";
+export { BedroomLaptop, laptopEnabled, VIDEO, AUDIO } from "./bedroom-laptop.js";
+import * as outlook from "./outlook.js";
+export { outlook };
+export { access as bedroomsEnabled, privacy as bedroomPrivacy } from "./bedroom-features.js";
+export * as interiors from "./bedroom-interiors.js";
 import * as pokerSuites from "./poker-suites.js";
 export {pokerSuites};
 import * as rollers from "./high-rollers.js";
@@ -14,6 +20,8 @@ import "../../src/js/poker-slot-floor.js";
 export const pokerSlotFloor=globalThis.BL.pokerSlotFloor;
 import "../../src/js/poker-treasury-layout.js";
 export const TREASURY=globalThis.BL.pokerTreasuryLayout;
+import "../../src/js/broadcast-wire.js";
+export const broadcastWire = globalThis.BL.broadcastWire;
 import "../../src/js/hockey-wire.js";
 export const HOCKEY = globalThis.BL.hockeyWire;
 export { block } from "./block.js";
@@ -24,17 +32,18 @@ import { audienceRoom, overhearing } from "./room-audience.js";
 export { audienceRoom, overhearing };
 import { commonsRoom } from "./room-commons.js";
 export { commonsRoom };
-// A hosted chat's copy of its zone, and the island's side of a trip there (room-copy.js).
-export { copyRoom, COPY_FEATURE, COPY_MESSAGES } from "./room-copy.js";
 export { chatMembersRoom } from "./room-chat-members.js";
-export { roomCatalog } from "./room-catalog.js";
 export { equipmentRoom } from "./equipment-room.js";
+export * as lighting from "./bedroom-lighting.js";
+import * as roomFeeds from "./room-feeds.js";
+export { roomFeeds };
 // The island's bridge switches, for the Room's `call-v1` (hosted chats, docs/ooga-chat-hosts.md).
 import { bridgeFeatures } from "./chat-bridge-protocol.js";
 // The Durable Object inspector's reporter (inspect-report.js), here so the room and game host take it with the rest.
 export { inspectReporter, INSPECT_FEATURE } from "./inspect-report.js";
 // The World Map's reporter (world-report.js), likewise.
 export { worldReporter } from "./world-report.js";
+export { roomRoster, ROSTER_FEATURE } from "./room-roster.js";
 import { BACK_WHY } from "./inspect-report.js";
 // The voice cleanup queue's rules (sfu.js), here so the room takes them with the rest.
 export { sessionGone, cleanupPass } from "./sfu.js";
@@ -59,11 +68,12 @@ import "../../src/js/reaction-policy.js";
 //                 { t: "hub", on, props?, crew? } this page shows the island and is visible (host candidates); `props`: it reads prop
 //                                                frames; `crew`: it follows the host's crew (`?islandworld=0`), and gets the NPC frames
 //                 { t: "here" }                  this page means to stay, though it may have nothing else to say (IDLE_MS)
+//                 { t: "feed", k }               this page's copy of shared reading `k` has grown old (room-feeds.js)
+//                 { t: "outlook", i, mode }     claim a lounge chair to sit or drag, or drop the claim
 //                 { t: "prop", k, a }            a follower's round, blow or poke at a loose prop, for the host
 //                 { t: "visible", on }           this page is visible (Block Frenzy's host candidates, block.js)
 //                 { t: "mute", on }              this page muted its own microphone, for everyone's roster
 //                 { t: "call", on }              this page is in a hosted chat's voice, its island voice paused (call-v1)
-//                 { t: "travel" }                this page's Ooga is beaming to a chat's copy of the zone (travel-v1): the
 //                                                room keeps its seat while it is away and others beam it out
 //                 { t: "hp", v, ko }             the driven body's health (normalized 0-100) and knockout flag
 //                 pose.g                         optional gorilla locomotion: [flags, speed, stride, climb, side, swim]
@@ -109,6 +119,7 @@ import "../../src/js/reaction-policy.js";
 //                 state.gxs                      the same for gx in [id, ...gx] runs; welcome/join carry gx too
 //                 state.js                       [id, j] pairs for every player with a jetpack; anyone else in ps has
 //                                                none; welcome/join carry j too
+//                 outlook { seat } or { refused }  chair update for everyone or refused index for the requester
 //                 state.ws                       [id, w] pairs for every player holding a weapon, the same way
 //                 shot { id, a }, swing { id }   another player's shot or strike, to the players in their zone
 //                 duel { op, ... }           duels (duel.js): to everyone start { id, a, b, x, z, at, hp, now }, hp { id, hp, by,
@@ -162,8 +173,9 @@ import "../../src/js/reaction-policy.js";
 //                 react { id, e }            player `id` reacted with emoji `e`, to the players in their zone
 //                 hand { id, on, tone, e }   player `id` toggled or changed their slot; welcome and join carry `hand`
 //                                            `handTone` and `handEmoji`. To the sender alone: a change it was refused
-//                 links { wants, linked, refused?, all?, n? }  this player's own asks and which of them are two-way links, after
-//                                            welcome and on every change to either; `refused: "full"` when an ask did not fit;
+//                 links { wants, linked, incoming?, refused?, all?, n? }  own asks, mutual links and (game only) unanswered
+//                                            asks from others, after welcome and on change. Missing incoming means none.
+//                                            `refused: "full"` when an ask did not fit;
 //                                            in answer to link-all, `all` ("linked", "unlinked" or "none") and how many it changed, `n`
 // Zones: `<group>` or `<group>.<place>`. Voice is shared within a group; who is shown is matched on the whole
 // name, since a place inside a group can have coordinates of its own. The exception is the main world, every zone the
@@ -174,7 +186,7 @@ import "../../src/js/reaction-policy.js";
 // storage: a room that sleeps, restarts or is redeployed has forgotten them) and hands them to each socket
 // that joins. A line is CHAT_MAX UTF-16 units at most under the shared chat policy. A chat frame gets its own size
 // limit: one that starts with CHAT_PREFIX, as the page sends it, may run to CHAT_FRAME_MAX and is ignored past
-// it, so a long line is dropped rather than closing the socket; every other frame keeps MESSAGE_MAX.
+// it, so a long line is dropped rather than closing the socket. Only a validated camera suffix may extend a pose.
 // Private (#188): two players agree to talk (an invite, then its accept) and the room relays each `data` frame from
 // one to the other while both still hold the conversation, answering `ok` once it went. A frame is base64 the room
 // cannot read, sealed and opened with a one-time pad the two swapped outside Ooga (src/js/one-time-pad.js); it is
@@ -192,11 +204,11 @@ import "../../src/js/reaction-policy.js";
 // policy-valid emoji, or "" for the original hand. Old pages omit it and still see the hand; old rooms never receive it.
 // Voice links: a room that keeps them lists LINK_FEATURE in welcome's `features`. Each player holds a set of asks by
 // account id. Mutual asks outlive a move between rooms. `voicePeers` can carry a link only within one presence
-// room, through the doors of the private suites in it too, locked or not. An ask is told only to the one who made it, so the player asked
-// sees nothing until they ask too; breaking a link takes back only the breaker's ask, so the other's still stands, and
-// they can cancel it. `link-all` answers every ask waiting on the sender from a player in the room or, with none
-// waiting, takes back all of the sender's asks. The asks go to the room's storage (`voiceLinks`, one value, LINK_WANTS an account and
-// LINK_ACCOUNTS accounts at most) on each change and last until taken back or the account is deleted
+// room, through the doors of the private suites in it too, locked or not. Only the two participants see a request.
+// Breaking a link withdraws the breaker's ask and leaves the other's visible as an incoming request.
+// The sender can cancel it. `link-all` answers every ask waiting on the sender from a player in the room or, with none
+// waiting, takes back all of the sender's asks. The asks go to the room's storage (`voiceLinks`, LINK_WANTS an account,
+// LINK_ACCOUNTS accounts by default, paged on partitioned staging) on each change and last until taken back or the account is deleted
 // (`forgetVoiceLinks`). A Studio audience member still loses their microphone there: a link carries voices, it grants
 // no microphone.
 // "ping" answers "pong" without waking the room (setWebSocketAutoResponse).
@@ -208,6 +220,9 @@ export const MAX_PLAYERS = 32;
 // a column and 22 m across, so from anywhere at most two are in reach, and a third covers a blackjack table beside them.
 export const POKER_NEAR_MAX = 3;
 export const MESSAGE_MAX = 256;
+// A loaded avatar can use the full pose budget. Only allow the exact additional
+// bounded camera array, never spare padding, a repeated type or another payload.
+const CAMERA_MAX = 84, POSE_PREFIX = '{"t":"pose",';
 // The sweep only catches half-open sockets (a clean disconnect closes at once), and every alarm wakes the
 // room, so it runs once a minute; three missed 10 s pings make a socket stale.
 export const STALE_MS = 90000;
@@ -344,8 +359,7 @@ export const SWING_HZ = 4;
 export const SWING_BURST = 4;
 // The frames that change who sees and hears whom, each fanned out to the whole room: well over anything a page sends,
 // and low enough that one account cannot saturate the island's only room.
-export const CONTROL_FRAMES = new Set(["lift", "gallery-lift", "suite", "hub", "visible", "zone", "poker-voice", "mute", "call", "travel", "body", "audience-view", "audience-resync"]);
-export const TRAVEL_FEATURE = "travel-v1";
+export const CONTROL_FRAMES = new Set(["interior", "lift", "gallery-lift", "site-roster-resync", "suite", "hub", "visible", "zone", "poker-voice", "mute", "call", "body", "audience-view", "audience-resync"]);
 // A page in a hosted chat's voice (docs/ooga-chat-hosts.md) says so, and its Ooga carries the mark on every page.
 export const CALL_FEATURE = "call-v1";
 export const callOn = (env) => bridgeFeatures(env || {}).chats;
@@ -409,7 +423,7 @@ export const validVisual = (v) => Array.isArray(v) && (v.length === VISUAL_LIMIT
 // signed quaternion xyz at 1/1000; nonnegative w is reconstructed by the renderer.
 // Seat 0 is the hammock. Seats 1 to BEDS_MAX are the headquarters beds: phase lying down or at rest, then the side
 // lain on (0 left, 1 stomach, 2 back, 3 right) and three zeros.
-export const BEDS_MAX = 64;
+export const BEDS_MAX = 98;
 export const validRest = r => r === 0 || Array.isArray(r) && r.length === 6 && r.every(Number.isInteger) && (r[0] === 0 ? validHammock(r)
   : r[0] >= 1 && r[0] <= BEDS_MAX && (r[1] === 1 || r[1] === 2) && r[2] >= 0 && r[2] <= 3 && r[3] === 0 && r[4] === 0 && r[5] === 0);
 const validHammock = r => r[1] >= 1 && r[1] <= 3 && r[2] >= 0 && r[2] <= 255
@@ -419,8 +433,11 @@ const validHammock = r => r[1] >= 1 && r[1] <= 3 && r[2] >= 0 && r[2] <= 255
 /** A parsed client message, `null` for one to ignore, or `false` for one that should close the socket. */
 export const parseClientMessage = (text) => {
   if (typeof text !== "string") return false;
-  if (text.length > MESSAGE_MAX) {
-    if (!text.startsWith(CHAT_PREFIX) && !text.startsWith(PM_PREFIX)) return false;
+  const extendedPose = text.length > MESSAGE_MAX && text.startsWith(POSE_PREFIX);
+  if (extendedPose) {
+    if (text.length > MESSAGE_MAX + CAMERA_MAX) return false;
+  } else if (text.length > MESSAGE_MAX) {
+    if (!text.startsWith(CHAT_PREFIX) && !text.startsWith(PM_PREFIX) && !text.startsWith('{"t":"bedroom","op":"say",')) return false;
     if (text.length > CHAT_FRAME_MAX) return null;
   }
   let msg;
@@ -430,8 +447,13 @@ export const parseClientMessage = (text) => {
     return false;
   }
   if (!msg || typeof msg !== "object" || Array.isArray(msg)) return false;
-  // Only chat and private frames earn the longer frame: a repeated key could make a prefixed frame parse as anything.
-  if (text.length > MESSAGE_MAX && msg.t !== "chat" && msg.t !== "pm") return false;
+  if (extendedPose) {
+    if (msg.t !== "pose" || !broadcastWire.valid(msg.bc)) return false;
+    const suffix = ',"bc":[' + msg.bc.join(",") + ']}';
+    if (!text.endsWith(suffix) || text.length - suffix.length + 1 > MESSAGE_MAX) return false;
+  } else if (text.length > MESSAGE_MAX && msg.t !== "chat" && msg.t !== "pm" &&
+      !(msg.t === "bedroom" && msg.op === "say")) return false;
+  if (msg.t === "site-roster-resync") return { t: msg.t };
   if (msg.t === "cabinet") {
     const seat = CABINETS.get(msg.id);
     if (!seat || (msg.op !== "take" && msg.op !== "leave") || !Number.isSafeInteger(msg.q) || msg.q <= 0) return null;
@@ -446,6 +468,27 @@ export const parseClientMessage = (text) => {
   if (msg.t === "outdoor") return audienceRoom.parseOutdoor(msg);
   if (msg.t === "hockey") return HOCKEY.parse(msg);
   if (msg.t === "bf") return BLOCK.parse(msg);
+  if (msg.t === "interior") {
+    if (Array.isArray(msg.npc)) return msg.npc.length <= 39 && msg.npc.every(id => Number.isInteger(id) && id > 0 && id <= BEDS_MAX)
+      ? { t: msg.t, npc: msg.npc } : null;
+    const { t, key, revision, seq, i, slot, version, on } = msg;
+    if (typeof key !== "string" || key.length > 40) return null;
+    if (i === -2) return { t, key, i };
+    if (typeof revision !== "string" || !/^[a-f0-9]{64}$/.test(revision) || !Number.isSafeInteger(seq) || seq < 1
+      || !Number.isInteger(i) || i < -1 || i > 21 || !Number.isInteger(slot) || slot < 0 || slot > 2
+      || !Number.isSafeInteger(version) || version < 0 || typeof on !== "boolean") return null;
+    return { t, key, revision, seq, i, slot, version, on };
+  }
+  if (msg.t === "laptop") return parseLaptop(msg);
+  if (msg.t === "outlook") return outlook.parse(msg);
+  if (msg.t === "lighting") {
+    const { watch, key, revision, index, on, version } = msg;
+    if (!Number.isSafeInteger(watch) || watch <= 0) return null;
+    if (index === undefined) return typeof key === "string" && key.length <= 64 &&
+      typeof revision === "string" && /^[0-9a-f]{64}$/.test(revision) ? { t: "lighting", watch, key, revision } : null;
+    return Number.isInteger(index) && index >= 0 && index <= 3 && typeof on === "boolean" &&
+      Number.isSafeInteger(version) && version >= 0 ? { t: "lighting", watch, index, on, version } : null;
+  }
   if (msg.t === "chair-invite") {
     const { to, table, seat, friend, min } = msg;
     if (!Number.isSafeInteger(to) || to <= 0 || !Number.isInteger(table) || table < 0 || table >= 9 ||
@@ -510,6 +553,7 @@ export const parseClientMessage = (text) => {
       if (!Number.isInteger(msg.sg) || msg.sg < 0 || msg.sg > 255) return null;
       if (msg.sg) pose.sg = msg.sg;
     }
+    if (broadcastWire.valid(msg.bc)) pose.bc = msg.bc;
     return pose;
   }
   if (msg.t === "body") {
@@ -517,9 +561,12 @@ export const parseClientMessage = (text) => {
     return typeof msg.name === "string" && BODY_NAME.test(msg.name) ? { t: "body", name: msg.name } : null;
   }
   if (msg.t === "here") return { t: "here" };
+  // A shared reading this page's copy of has grown old (room-feeds.js).
+  if (msg.t === "feed") return roomFeeds.parse(msg);
   if (msg.t === "hub") {
+    // Older tabs can still send the roster digest. Validate and discard it.
     if (typeof msg.on !== "boolean" || msg.roster !== undefined && (typeof msg.roster !== "string" || !/^[a-f0-9]{64}$/.test(msg.roster))) return null;
-    return { t: "hub", on: msg.on, ...(msg.props === true ? { props: true } : {}), ...(msg.crew === true ? { crew: true } : {}), ...(msg.roster !== undefined ? { roster: msg.roster } : {}) };
+    return { t: "hub", on: msg.on, ...(msg.props === true ? { props: true } : {}), ...(msg.crew === true ? { crew: true } : {}) };
   }
   if (msg.t === "gallery-lift") {
     const { car, to, start } = msg;
@@ -534,13 +581,24 @@ export const parseClientMessage = (text) => {
     if(msg.check===true)return msg.floor===0?{t:"lift",floor:0,check:true}:null;
     return {t:"lift",floor:msg.floor};
   }
+  if (msg.t === "bedroom") {
+    const { op, key, on, token } = msg;
+    if (op === "pause" || op === "auto") return typeof on === "boolean" ? { t: msg.t, op, on } : null;
+    if (op === "say") {
+      if (typeof token !== "string" || token.length !== 36 || typeof msg.text !== "string") return null;
+      const line = sanitizeChat(msg.text);
+      return line && line.length <= CHAT_MAX ? { t: msg.t, op, token, text: line } : null;
+    }
+    if (!["locked", "dnd", "suspend", "away", "held", "pane"].includes(op) ||
+        typeof key !== "string" || key.length > 48 || typeof on !== "boolean") return null;
+    return { t: msg.t, op, key, on };
+  }
   if (msg.t === "suite")return pokerSuites.parse(msg);
   if (msg.t === "treasury") return Number.isInteger(msg.index) && msg.index>=0 && msg.index<TREASURY.stations.length ? {t:msg.t,index:msg.index} : null;
   if (msg.t === "prop") return PROP_KINDS.has(msg.k) && Array.isArray(msg.a) && msg.a.length === 6 && msg.a.every((n) => typeof n === "number" && Number.isFinite(n) && Math.abs(n) <= PROP_RANGE) ? { t: "prop", k: msg.k, a: msg.a } : null;
   if (msg.t === "visible") return typeof msg.on === "boolean" ? { t: "visible", on: msg.on } : null;
   if (msg.t === "mute") return typeof msg.on === "boolean" ? { t: "mute", on: msg.on } : null;
   if (msg.t === "call") return typeof msg.on === "boolean" ? { t: "call", on: msg.on } : null;
-  if (msg.t === "travel") return { t: "travel" };
   if (msg.t === "hp") return finite(msg.v) && typeof msg.ko === "boolean" ? { t: "hp", v: Math.max(0, Math.min(100, Math.round(msg.v))), ko: msg.ko } : null;
   if (msg.t === "zone") return typeof msg.name === "string" && ZONE_NAME.test(msg.name) ? { t: "zone", name: msg.name } : null;
   if (msg.t === "blend") return msg.to === null && msg.k === 0 ? { t: "blend", to: null, k: 0 }
@@ -854,10 +912,10 @@ export const voiceLinked = (links, a, b) => !!links && !!links.get(a)?.has(b) &&
 export const inVoice = (p) => !!p.voice.track || !!p.voice.sub && p.muted === true;
 
 /** The asks as they load from storage, bounded and checked; anything malformed is dropped. */
-export const restoreLinks = (stored) => {
+export const restoreLinks = (stored, limit = LINK_ACCOUNTS) => {
   const links = new Map();
   if (!Array.isArray(stored)) return links;
-  for (const row of stored.slice(0, LINK_ACCOUNTS)) {
+  for (const row of stored.slice(0, limit)) {
     if (!Array.isArray(row) || !Number.isSafeInteger(row[0]) || row[0] <= 0 || !Array.isArray(row[1])) continue;
     const wants = new Set(row[1].filter((id) => Number.isSafeInteger(id) && id > 0 && id !== row[0]).slice(0, LINK_WANTS));
     if (wants.size) links.set(row[0], wants);
@@ -868,7 +926,7 @@ export const restoreLinks = (stored) => {
 /** The asks as they go to storage. */
 export const storedLinks = (links) => [...links].map(([id, wants]) => [id, [...wants]]);
 
-/** What player `id` is told: their own asks, and which of those are two-way. */
+/** The shared part of account `id`'s view. Room.sendLinks adds incoming requests for the game. */
 export const linkView = (links, id) => {
   const wants = [...(links.get(id) || [])];
   return { wants, linked: wants.filter((other) => voiceLinked(links, id, other)) };
@@ -877,9 +935,9 @@ export const linkView = (links, id) => {
 /** Map of player id → sorted ids that player should hear. A voice link needs only a receive session and a live microphone.
  *  A player overhearing (room-audience.js `overhearing`) hears no place: only what `addSources` lists, a linked partner, and
  *  in the Ember Den the table they sit at or stand by. */
-export const voicePeers = (players, studio = null, links = null) => {
+export const voicePeers = (players, studio = null, links = null, listener = null) => {
   const out = new Map();
-  for (const p of players) {
+  for (const p of listener ? [listener] : players) {
     const ids = [];
     if (p.voice && p.voice.sub) {
       const passive = overhearing(p), listens = voiceListener(p, studio) && !passive;

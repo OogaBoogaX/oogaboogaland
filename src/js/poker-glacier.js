@@ -1484,7 +1484,10 @@
     if(windows.imageSurface){
       windows.imageSurface.atlasMin=[-60,-29,-81];windows.imageSurface.atlasMax=[55,1,46];
     }
-    return {wall:galleryIce(rock,lite),windows,walls};
+    // Consecutive faces follow the individual bays, folds and buttresses.
+    const wall=galleryIce(rock,lite);
+    wall.visibilityOrdered=windows.visibilityOrdered=true;
+    return {wall,windows,walls};
   };
   const lightWalls=M.cached(()=>carveGallery(true)),fullWalls=M.cached(()=>carveGallery(false));
   const galleryWalls=lite=>lite?lightWalls():fullWalls();

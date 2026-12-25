@@ -662,7 +662,12 @@
             position.z - vel.z * 0.05 + (Math.random() - 0.5) * 0.1, 0, 0.05, 0, 0.45, 0, 0, -100);
         }
       },
-      liveGeometry(set) {
+      liveGeometry(set, effects = null) {
+        // Keep intermittent effects separate from the character-only detail tiers.
+        if (effects) {
+          effects.add(BEAM()); effects.add(GLINT()); effects.add(MOTE());
+          for (const spark of SPARKS()) effects.add(spark);
+        }
         set.add(ACCENT());
         for (const tier of detailTiers) {
           for (const key of detailKeys) set.add(tier[key]);

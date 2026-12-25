@@ -443,7 +443,7 @@
     const reading = { live: false, bpm: 0, phase: 0, level: 0, conf: 0 };
     // A line for a tap on the booth, the decks or the speakers.
     const words = () => {
-      const muted = BL.sound.muted ? " · sound muted (M, or the speaker button's Sound on/off)" : "";
+      const muted = BL.sound.muted ? " · sound muted (Menu → Sound)" : "";
       const name = STATION.name;
       if (mode === "off") return "The radio is off on this page";
       if (mode === "hidden") return `${name} · paused while this tab is hidden`;

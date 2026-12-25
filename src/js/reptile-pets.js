@@ -3,7 +3,7 @@
   "use strict";
   const BL = window.BL, { geometry, pushVert, face } = BL.models, { hexToRgb } = BL.math;
   const { createNode, addChild } = BL.scene;
-  const crocodileHead = () => {
+  const crocodileHead = jaw => {
     const g = geometry(), palette = ["#404a33", "#4c5639", "#566042", "#626747", "#727655",
       "#414632", "#2a2e23", "#777860", "#96957c", "#afa98a"].map(hexToRgb);
     // From the neck to the premaxillary bulb: z, half-width, crown, closed lip line and underside.
@@ -24,15 +24,36 @@
       [-.989,-.085],[-.96,-.42],[-.78,-.81],[-.40,-.98],[0,-1],
       [.40,-.98],[.78,-.81],[.96,-.42],[.989,-.085]];
     const bands = [1,2,3,2,2,2,2,3,2,1,6,7,8,8,9,9,8,8,7,6];
-    const rings = rows.map(([z,w,top,lip,base]) => section.map(([u,v]) =>
-      pushVert(g,w*u,lip + v*(v<0 ? lip-base : top-lip),z)));
-    for (let j=1; j<rings.length; j++) for (let i=0; i<section.length; i++) {
-      // The dorsal skin between the lip shoulders is tessellated below.
-      if (j <= 12 && i >= 1 && i < 9) continue;
-      const next=(i+1)%section.length;
-      face(g,[rings[j-1][i],rings[j-1][next],rings[j][next],rings[j][i]],palette[bands[i]]);
+    // Split at the lip from the cheek forward. Both halves close on the
+    // same contour and have an inner surface that shows when the jaw drops.
+    const hinge = 3, palate = hexToRgb("#603a36"), tongue = hexToRgb("#925851");
+    const ring = (mesh, row, from, to) => {
+      const [z,w,top,lip,base] = row, ids = [];
+      for (let i=from; i<=to; i++) {
+        const [u,v] = section[i % section.length];
+        ids.push(pushVert(mesh,w*u,lip + v*(v<0 ? lip-base : top-lip),z));
+      }
+      return ids;
+    };
+    const rings = rows.map((row,j) => ring(g,row,0,j <= hinge ? 19 : 10));
+    const lower = rows.slice(hinge).map(row => ring(jaw,row,10,20));
+    for (let j=1; j<rings.length; j++) {
+      const a=rings[j-1], b=rings[j];
+      for (let i=0; i<(j <= hinge ? 20 : 10); i++) {
+        // The dorsal skin between the lip shoulders is tessellated below.
+        if (j <= 12 && i >= 1 && i < 9) continue;
+        const next=(i+1)%section.length;
+        face(g,[a[i],a[next],b[next],b[i]],palette[bands[i]]);
+      }
+      if (j <= hinge) continue;
+      const c=lower[j-hinge-1], d=lower[j-hinge];
+      for (let i=0; i<10; i++) face(jaw,[c[i],c[i+1],d[i+1],d[i]],palette[bands[i+10]]);
+      face(g,[a[10],a[0],b[0],b[10]],palate);
+      face(jaw,[c[10],c[0],d[0],d[10]],tongue);
     }
     face(g,rings[0].slice().reverse(),palette[0]); face(g,rings.at(-1),palette[3]);
+    face(g,[...rings[hinge].slice(10),rings[hinge][0]],palate);
+    face(jaw,lower[0].slice().reverse(),tongue); face(jaw,lower.at(-1),palette[8]);
 
     const rowAt = (z) => {
       let j=1;
@@ -144,16 +165,16 @@
       for (const [z,h,rad] of [[1.405,-.022,.010],[1.50,-.031,.012],[1.59,-.042,.015],
         [1.685,-.058,.017],[1.77,-.031,.012],[1.84,-.024,.011],[1.928,.060,.017],
         [2.01,-.031,.011],[2.084,-.022,.009],[2.154,.020,.008]]) {
-        const [,width,,lip]=rowAt(z), rootY=lip+(h>0?-.024:.013);
+        const [,width,,lip]=rowAt(z), rootY=lip+(h>0?-.024:.013), tooth=h>0?jaw:g;
         let prev;
         for(const [t,radius] of [[0,rad],[.34,rad*.89],[.76,rad*.44],[1,rad*.06]]) {
           const loop=[];
           for(let i=0;i<7;i++) {
             const ang=(h<0?1:-1)*2*Math.PI*i/7;
-            loop.push(pushVert(g,side*(width-.005+.010*Math.sin(t*2.2))+radius*Math.cos(ang),
+            loop.push(pushVert(tooth,side*(width-.005+.010*Math.sin(t*2.2))+radius*Math.cos(ang),
               rootY+t*h,z-.009*t*t+radius*Math.sin(ang)));
           }
-          if(prev) for(let i=0;i<7;i++) face(g,[prev[i],prev[(i+1)%7],loop[(i+1)%7],loop[i]],t<.5?palette[8]:ivory);
+          if(prev) for(let i=0;i<7;i++) face(tooth,[prev[i],prev[(i+1)%7],loop[(i+1)%7],loop[i]],t<.5?palette[8]:ivory);
           prev=loop;
         }
       }
@@ -164,9 +185,9 @@
         const x=side*(w*u+.0014), y=lip-v*(lip-base), r=.0024+grain(9,i)*.0024;
         const ids=[];
         for(let j=0;j<6;j++) {
-          const t=-side*j*Math.PI/3; ids.push(pushVert(g,x,y+Math.sin(t)*r,z+Math.cos(t)*r*1.15));
+          const t=-side*j*Math.PI/3; ids.push(pushVert(jaw,x,y+Math.sin(t)*r,z+Math.cos(t)*r*1.15));
         }
-        face(g,ids,palette[5]);
+        face(jaw,ids,palette[5]);
       }
     }
     return g;
@@ -452,7 +473,8 @@
       }
       return M.merge(skin,g);
     };
-    skull.push(dragon ? dragonHead() : crocodileHead());
+    const jaw = dragon ? null : geometry();
+    skull.push(dragon ? dragonHead() : crocodileHead(jaw));
     const hideAt = (z) => z < -0.33 ? pelvis : z < 0.22 ? waist : chest;
     // Seat the larger dorsal scutes against the same elliptical cross section as the finer hide.
     const topAt = (rings, x, z) => {
@@ -503,6 +525,8 @@
     };
     const hips = joint(pelvis, -0.33, node, 0), shoulders = joint(chest, 0.22, node, 0);
     const head = joint(skull, 1.02, shoulders, 0.22);
+    if (jaw) addChild(head, createNode({ crocJaw: true, position: { x: 0, y: .368, z: .26 },
+      geometry: M.moved(jaw, 0, -.368, -1.28) }));
     node.spine = [hips, shoulders, head];
     const segment = (a, b, r0, r1, color) => {
       const g = geometry(), ink = typeof color === "string" ? hexToRgb(color) : color;
@@ -715,5 +739,94 @@
     node.scale.x = node.scale.y = node.scale.z = dragon ? .18 : 1;
     return node;
   };
-  BL.reptilePets = { create };
+  // A tight strap follows the convex outline across its whole width. Keep the
+  // outermost point in each direction, including where edges cross the band.
+  const SEGMENTS = 24, normals = Array.from({ length: SEGMENTS }, (_, i) => {
+    const a = i * 2 * Math.PI / SEGMENTS;
+    return { x: Math.cos(a), y: Math.sin(a) };
+  });
+  const BAND = .026, CLEAR_SPAN = .288; // Half the strap width and room for the tank with leg swing.
+  const waistOf = (g, z, span) => {
+    const v = g.verts, support = new Float64Array(SEGMENTS).fill(-Infinity);
+    const include = (x, y) => {
+      for (let i = 0; i < SEGMENTS; i++) support[i] = Math.max(support[i], normals[i].x * x + normals[i].y * y);
+    };
+    // The widest belt that could clear the legs bounds the slice before we know its scale.
+    const half = BAND * span / CLEAR_SPAN, lo = z - half, hi = z + half;
+    for (let i = 0; i < v.length; i += 3) if (v[i+2] >= lo && v[i+2] <= hi) include(v[i], v[i+1]);
+    const cursor = g.compactGeometry ? BL.compactGeometry.createCursor(g) : null;
+    for (let f = 0; f < g.faces.length; f++) {
+      const ids = (cursor ? BL.compactGeometry.readFace(g, f, cursor) : g.faces[f]).i;
+      for (let i = 0, j = ids.length - 1; i < ids.length; j = i++) {
+        const a = ids[j] * 3, b = ids[i] * 3;
+        for (let side = 0; side < 2; side++) {
+          const cut = side ? hi : lo;
+          if ((v[a+2] < cut) === (v[b+2] < cut)) continue;
+          const t = (cut - v[a+2]) / (v[b+2] - v[a+2]);
+          include(BL.math.lerp(v[a], v[b], t), BL.math.lerp(v[a+1], v[b+1], t));
+        }
+      }
+    }
+    const high = support[SEGMENTS / 4], low = -support[3 * SEGMENTS / 4];
+    const size = Math.max(support[0], support[SEGMENTS / 2]) / .244, depth = (high - low) / .34;
+    if (!(size > 0 && depth > 0) || span < CLEAR_SPAN * size) return null;
+    return { size, depth, high, support };
+  };
+  // Intersect adjacent tangent lines just outside the fur for each ring.
+  const wrapStrap = (strap, { size, depth, high, support }) => {
+    const v = strap.verts, det = normals[1].y;
+    for (let i = 0; i < v.length; i += 3) {
+      const a = i / 3 % SEGMENTS, b = (a + 1) % SEGMENTS;
+      const pad = Math.min(size, depth) * (Math.hypot(v[i], v[i+2]) < .28 ? .003 : .029);
+      const da = support[a] + pad, db = support[b] + pad;
+      v[i] = (da * normals[b].y - db * normals[a].y) / det / size;
+      v[i+2] = ((db * normals[a].x - da * normals[b].x) / det - high) / depth + .16;
+    }
+  };
+  // One or two pairs of jets inside the fore and hind legs. Build upright from
+  // the nozzle plane, then seat the harness in the same frame as the pet's usual pack.
+  const harness = (along, waist) => {
+    const { bevelBox, box, characterGeometry, lathe, merge, moved, turnedX } = BL.models;
+    const side = 0.316, drop = 0.205, centre = along ? 0.247 : 0;
+    const steel = "#aab4ba", dark = "#303944", red = "#cc5029";
+    const parts = [], flames = [];
+    for (const z of along ? [-along, along] : [0]) {
+      // One continuous strap through the collars, higher over the scutes than under the belly.
+      const strap = lathe({ segments: SEGMENTS, color: dark,
+        profile: [[0.269, -BAND], [0.296, -BAND], [0.296, BAND], [0.269, BAND], [0.269, -BAND]] });
+      if (waist) wrapStrap(strap, waist);
+      else for (let i = 2; i < strap.verts.length; i += 3) strap.verts[i] *= strap.verts[i] > 0 ? 0.66 : 0.58;
+      parts.push(moved(turnedX(strap, -Math.PI / 2), 0, 0.045, z));
+      for (const sign of [-1, 1]) {
+        const x = sign * side;
+        const tank = (w, h, y, color) => parts.push(bevelBox({ w, d: w, h, bevel: 0.009, color, offset: { x, y, z } }));
+        tank(0.134, 0.142, 0.126, red);
+        tank(0.144, 0.042, 0.193, steel);
+        tank(0.144, 0.039, 0.058, dark);
+        tank(0.104, 0.025, 0.218, dark);
+        for (const dz of [-0.022, 0, 0.022]) parts.push(box({ w: 0.062, h: 0.006, d: 0.01, color: steel, offset: { x, y: 0.231, z: z + dz } }));
+        parts.push(box({ w: 0.008, h: 0.077, d: 0.042, color: dark, offset: { x: x + sign * 0.068, y: 0.125, z } }),
+          box({ w: 0.006, h: 0.052, d: 0.019, color: "#ffbd39", emissive: 0.42, offset: { x: x + sign * 0.074, y: 0.125, z } }),
+          moved(lathe({ profile: [[0.032, 0.044], [0.05, 0], [0.064, 0], [0.054, 0.044]], color: t => t === 0 ? dark : steel }), x, 0, z));
+        flames.push(moved(lathe({ profile: [[0.002, -0.215], [0.035, -0.105], [0.048, -0.042], [0.039, 0.012]],
+          color: t => t === 0 ? "#ff7726" : t < 0.5 ? "#ffb336" : "#fff0b3", emissive: 1 }), x, 0, z));
+      }
+    }
+    const pack = characterGeometry(moved(turnedX(merge(...parts), -Math.PI / 2), 0, centre, drop));
+    const flame = characterGeometry(merge(...flames));
+    flame.castShadow = false;
+    return { pack, flame, side, along, centre, drop };
+  };
+  const crocJets = BL.models.cached(() => harness(.16));
+  // Clones and wardrobe resizes share the same local mesh and leg spacing.
+  const waists = new WeakMap();
+  const waistJets = (g, z, span) => {
+    const entry = waists.get(g);
+    if (entry && entry.z === z && entry.span === span) return entry.jets;
+    const waist = waistOf(g, z, span);
+    const jets = waist && { ...harness(0, waist), size: waist.size, depth: waist.depth, high: waist.high };
+    waists.set(g, { z, span, jets });
+    return jets;
+  };
+  BL.reptilePets = { create, crocJets, waistJets };
 })();

@@ -2,11 +2,6 @@ name: Deploy OBL production
 
 on:
   workflow_dispatch:
-    inputs:
-      catalog_resume_sha:
-        description: Exact held release SHA to resume after a failed catalog-aware deployment (otherwise leave empty)
-        type: string
-        required: false
 
 permissions:
   contents: read
@@ -17,23 +12,16 @@ concurrency:
   queue: max
 
 jobs:
-  catalog:
-    if: github.ref == 'refs/heads/rock' && (vars.CHARACTER_CATALOG_PRODUCTION_RUNTIME_ENABLED == 'true' || inputs.catalog_resume_sha != '')
-    uses: ./.github/workflows/cloudflare-catalog-release.yml
-    with:
-      environment: production
-      target_sha: ${{ inputs.catalog_resume_sha || github.sha }}
-      resume: ${{ inputs.catalog_resume_sha != '' }}
-    secrets: inherit
-  deploy:
-    if: github.ref == 'refs/heads/rock' && vars.CHARACTER_CATALOG_PRODUCTION_RUNTIME_ENABLED != 'true' && inputs.catalog_resume_sha == ''
+  # Holds no secret. All it runs is protected (docs/review-check.md), since the deploy takes the files it builds.
+  build:
+    if: github.ref == 'refs/heads/rock'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
           persist-credentials: false
-      - uses: actions/setup-node@v6
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
         with:
           node-version: '22'
           package-manager-cache: false
@@ -43,12 +31,67 @@ jobs:
           OOGATRON_STATS_URL: https://oogatron.wickedsmartbitcoin.workers.dev/v2/stats
       - name: Build and stage site
         run: npm run build:site
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: deploy-inputs
+          path: |
+            _site/
+            src/js/jumbotron-data.js
+            worker/src/characters.gen.json
+            worker/src/tess-facts.gen.json
+          include-hidden-files: true
+          if-no-files-found: error
+          retention-days: 1
+
+  # The tests run whatever a PR put in them, so nothing this job leaves behind reaches the deploy.
+  check:
+    if: github.ref == 'refs/heads/rock'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: '22'
+          package-manager-cache: false
+      # The generated cast and Tess's fact sheet (gitignored), which the checks import, as the pull request checks do.
+      - name: Write the Worker's data
+        run: npm run build:worker-data
       # The Worker's own locked dependencies (the Anthropic SDK), which its checks and bundle import; wrangler-action
       # brings its own wrangler.
       - name: Install Worker dependencies
         run: npm ci --prefix worker --omit=dev
       - name: Worker checks
         run: node --test "worker/test/*.test.mjs"
+
+  deploy:
+    needs: [build, check]
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: '22'
+          package-manager-cache: false
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
+        with:
+          name: deploy-inputs
+          path: ${{ runner.temp }}/deploy-inputs
+      - name: Take the built files and data, and no code
+        run: node scripts/deploy-inputs.mjs "$RUNNER_TEMP/deploy-inputs" _site
+      # Written again from the reviewed archives, as the build does: the committed copies are only as good as the last PR.
+      - name: Write the equipment data the Worker imports
+        run: node scripts/equipment-hats.mjs && node scripts/equipment-wardrobe.mjs
+      - name: Install Worker dependencies
+        run: npm ci --prefix worker --omit=dev
+      - name: Preserve published hat versions and wardrobe pieces
+        id: equipment
+        run: node scripts/equipment-retention.mjs preflight production .
       - name: Apply D1 migrations
         uses: cloudflare/wrangler-action@953926a2e2182532811c01a25e53647d93bf07c0 # v4.1.3
         with:
@@ -56,6 +99,20 @@ jobs:
           accountId: 1e5c1e8f7c343bf6cabced151b1ae2c6
           wranglerVersion: '4.153.0'
           command: d1 migrations apply DB --remote --config wrangler.production.jsonc
+      - name: Read distinct saved hat versions without account identities
+        id: equipment_versions
+        if: steps.equipment.outputs.enabled == 'true'
+        uses: cloudflare/wrangler-action@953926a2e2182532811c01a25e53647d93bf07c0 # v4.1.3
+        with:
+          apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          accountId: 1e5c1e8f7c343bf6cabced151b1ae2c6
+          wranglerVersion: '4.153.0'
+          command: >-
+            d1 execute DB --remote --config wrangler.production.jsonc --json --command "SELECT DISTINCT item, version FROM player_equipment WHERE item IS NOT NULL AND item <> 'none' ORDER BY item, version LIMIT 257"
+      - name: Refuse a target that loses a saved immutable hat version
+        run: node scripts/equipment-retention.mjs saved production .
+        env:
+          EQUIPMENT_RETENTION_RESULT: ${{ steps.equipment_versions.outputs.command-output }}
       - name: Deploy production Worker
         uses: cloudflare/wrangler-action@953926a2e2182532811c01a25e53647d93bf07c0 # v4.1.3
         with:

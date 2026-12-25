@@ -1,5 +1,5 @@
 // What an Ooga wears besides its hat (equipment-wardrobe.js), put on one body: the visitor's driven Ooga or another
-// player's, here or in a chat's island view (island-view-live.js). Its character is built again with the worn pieces
+// player's. Its character is built again with the worn pieces
 // as data (models.js `templateFor`, keyed by what is worn; the character's own hooks run as ever, and nobody else's),
 // and each of the body's nodes takes the geometry of the same node in that build, so its nodes, poses, gear, controls
 // and companions keep their identities. A mask is a node of its own on the head, as a hat is (character-equipment.js),
@@ -10,10 +10,9 @@
   const BL = window.BL, W = BL.equipmentWardrobe, { createNode, addChild, removeChild } = BL.scene;
   const worn = new WeakMap(), maps = new WeakMap(), weapons = new Map(), masks = new Map(), CACHE_MAX = 64;
   const own = (cave) => cave?.traits?.dress || {};
+  const stockHead = (dress) => !(dress.model || dress.skull || dress.hat || dress.crown || dress.eyes || dress.mark || dress.refine);
   // A character that models its own body wears a body and a height only once its model has been seen in every build,
   // shape and height: built while `heroBody.dressed` gives its trunk and builder the build worn, so it follows it.
-  const REVIEWED_BODIES = new Set(["w-s-bitcoin", "bitclank-bill", "yellowbrokeit", "natalievarty", "midy-machete", "tiffanyvarty", "rules-without-rulers"]);
-  const stockHead = (dress) => !(dress.model || dress.skull || dress.hat || dress.crown || dress.eyes || dress.mark || dress.refine);
   // Whether this body can wear a slot's pieces: head pieces only on the stock head, a beard and a mouth only on the
   // regular build's face, a mask on any head the character did not shape itself, body pieces on a body it does not model.
   // `slim` is the build the body is (or is about to be) drawn in, a worn body's or its own.
@@ -24,7 +23,10 @@
     // A baked character (character-baked.js) made from code this page does not have can be built no other way, so it
     // can choose a companion, size it, and wear a mask on a head it did not shape itself.
     if (cave.template.baked && !BL.characterBaked.reproducible(cave.traits)) return id === "mask" && !(dress.model || dress.skull);
-    if (id === "body" || id === "height") return !dress.model || REVIEWED_BODIES.has(BL.characters.ownerOf(cave.traits.name));
+    if (id === "body" || id === "height") {
+      const owner = BL.characters.ownerOf(cave.traits.name);
+      return !dress.model || !!BL.characterFits.get(owner)?.reviewedBody;
+    }
     // An Ooga's own colours, where its file does not paint its body itself; eyes only where it draws none of its own.
     if (id === "skin" || id === "hairColor") return !dress.model;
     if (id === "eyeColor") return !dress.model && !dress.eyes;
@@ -51,6 +53,12 @@
   };
   const EYES = Object.freeze({ eyeColor: undefined, eyeGlow: undefined, wideEyes: false, noPupils: false, eyeSize: undefined, eyeIn: undefined });
   const MOUTH = Object.freeze({ flatMouth: false, snout: false });
+  // Preserve the owner's place in the generated height range when switching builds.
+  // Authored heights and the player's height slider take priority.
+  const originalHeight = (base, slim = base.slim) => {
+    if (!base.stoneIdentity || slim === base.slim || BL.characters.get(base.name)?.look?.height) return base.height;
+    return base.height + (slim ? -0.1 : 0.1);
+  };
   // What a saved wardrobe means for this body: the build's `wardrobe` trait and its key, and the mask apart. Null while
   // a piece it wears is not on this page yet.
   const resolve = (cave, value) => {
@@ -61,7 +69,7 @@
     if (bodyChoice && !bodyPiece) return null;
     const slim = bodyPiece ? bodyPiece.build === "slim" : !!base.slim;
     // A chosen height builds everything at that height, the pieces too.
-    const tall = value && value.height && supports(cave, "height") ? value.height.height : 0, h = tall ? tall / 100 : base.height;
+    const tall = value && value.height && supports(cave, "height") ? value.height.height : 0, h = tall ? tall / 100 : originalHeight(base, slim);
     for (const id of W.WORN) {
       const choice = value && value[id];
       if (!choice || !supports(cave, id, slim)) continue;
@@ -70,7 +78,7 @@
       const piece = choice.item === "none" ? "none" : choice.item === "custom" ? { color: choice.color } : W.content(choice.version);
       if (!piece) return null;
       if (id === "mask") { mask = { piece, version: choice.version, size: choice.size || 100 }; continue; }
-      if (id === "body") { keys.push("body:" + choice.version); body = { ...body, slim: piece.build === "slim", bodyShape: piece.shape }; continue; }
+      if (id === "body") { keys.push("body:" + choice.version); body = { ...body, slim, bodyShape: piece.shape, height: h }; continue; }
       // The Ooga's own colours are its traits: the whole build is drawn from them.
       if (id === "skin" || id === "hairColor" || id === "eyeColor") {
         keys.push(id + ":" + piece.color);
@@ -100,8 +108,8 @@
     if (paint.length) traits.paint = paint;
     if (weapon) traits.weapon = weapon;
     // The pet's size is its own, set on its node (`setPet`), so it builds nothing again.
-    const species = value?.pet?.species || "";
-    const pet = value?.pet && (species || cave.parts.dog) ? value.pet.size : 0;
+    const species = value?.pet?.item === "none" ? "none" : value?.pet?.species || "";
+    const pet = species === "none" ? -1 : value?.pet && (species || cave.template.parts.dog) ? value.pet.size : 0;
     return { key: keys.join(","), traits, body, axe, mask, maskKey: mask ? (mask.version || "none") + "@" + mask.size + "@" + h : "", pet, species };
   };
   // Each node of a build, by the node of the character's first build it was made beside: two builds of one character
@@ -149,6 +157,8 @@
         || (dog.legs?.length || 0) !== (nextDog.legs?.length || 0)
         || dog.legs?.some((leg, i) => !mapsTo(leg, nextDog.legs[i]))))) return false;
     }
+    const extended = cave.legDirection ? cave.legDirection > 0 : !!cave.legForm;
+    if (cave.legForm || cave.legDirection) BL.appleLegs.set(cave, false);
     const closed = cave.parts.head.geometry === cave.headClosed;
     // A part where the old build left it (or turned it) goes where the new one puts it: a female build's arms and legs
     // stand closer in. One the crew has posed away keeps its pose, and the next pose reads the new build's measures.
@@ -238,6 +248,11 @@
     // Where the crew puts the arms and head back after a pose (crew.js `sleepParts`): the new build's own places.
     const shownOf = (key) => { const node = cave.parts[key], source = node && BL.models.templateNode(node); return source ? at(mapTo, source) : null; };
     const rest = cave.sleepParts, armR = shownOf("armR"), armL = shownOf("armL"), head = shownOf("head");
+    // The gait restores the resting arm angles on its next step. Leave
+    // the current pose alone while a seat or grip is driving the arms.
+    if (armR && armL) {
+      cave.armRZ = armR.rotation.z; cave.armLZ = armL.rotation.z;
+    }
     if (rest && armR && armL && head) {
       rest.armRX = armR.position.x; rest.armLX = armL.position.x;
       rest.headX = head.position.x; rest.headY = head.position.y; rest.headZ = head.position.z;
@@ -252,6 +267,9 @@
       node.rotation.x = shown.rotation.x; node.rotation.y = shown.rotation.y; node.rotation.z = shown.rotation.z;
     }
     if (livePet && cave.pet && nextDog) BL.crew?.refreshPet?.(cave, nextDog);
+    // Reapply a held extension against the incoming profile, including an opt-out.
+    if (livePet && target.traits.shell !== cave.traits.shell) cave.traits = { ...cave.traits, shell: target.traits.shell };
+    if (extended && BL.crew.stretches(cave)) BL.appleLegs.set(cave, true);
     return true;
   };
   // The pet at `size` per cent of the size its file built it (0: that size), its lying-down drop with it.
@@ -263,7 +281,10 @@
     // Planted feet are stored in world space. Replant them at the new reach on the next pose.
     if (cave.pet?.reptile && node.scale.x !== state.petScale.x * k) BL.reptileGait.release(cave.pet.reptile);
     node.scale.x = state.petScale.x * k; node.scale.y = state.petScale.y * k; node.scale.z = state.petScale.z * k;
-    if (cave.pet && node.legs) cave.pet.drop = 0.75 * node.legs[0].position.y * node.scale.y;
+    if (cave.pet && node.legs) {
+      cave.pet.drop = 0.75 * node.legs[0].position.y * node.scale.y;
+      BL.crew.fitPetPack(cave.pet);
+    }
   };
   // A native companion can already be following its owner in the scene. Keep that rig for Original.
   const setSpecies = (cave, state, species) => {
@@ -274,12 +295,18 @@
       state.nativePet = cave.pet;
       state.nativeParent = cave.parts.dog?.parent;
     }
+    cave.pet?.stopControl?.();
+    if (cave.pet?.remoteRide) {
+      cave.pet.remoteRide = false;
+      cave.root.poseOffset = null;
+    }
     const old = cave.parts.dog;
     if (old?.parent) removeChild(old.parent, old);
     state.petScale = null;
     state.species = species;
     if (species) {
       cave.pet = null;
+      if (species === "none") { delete cave.parts.dog; return; }
       const node = cave.parts.dog = BL.reptilePets.create(species,cave);
       addChild(cave.root,node);
       cave.attachCompanion?.(cave);
@@ -333,7 +360,16 @@
     return Object.keys(out).length ? out : null;
   };
   // What a body of a published character wears: its repository's look under the account's equipment.
-  const compose = (cave, value) => { const look = bakedWorn(cave); return look ? { ...look, ...split(value, true) } : value; };
+  const compose = (cave, value, pet = BL.characterLive?.pet?.(cave.traits.baked)) => {
+    // Even when this page lacks the published design's source, its clothes
+    // belong to that design. Only equipment carries over from the account.
+    const worn = cave.traits.baked ? { ...bakedWorn(cave), ...split(value, true) } : value;
+    if (!pet) return worn;
+    const next = { ...worn };
+    if (pet.item === "custom" && !pet.species && pet.size === 100) delete next.pet;
+    else next.pet = pet;
+    return Object.keys(next).length ? next : null;
+  };
   // Dresses the body in a saved wardrobe (null: its own look). False while a piece is not on this page yet, or when the
   // body cannot be built again the same way (a likeness made otherwise), which leaves it as it was.
   const apply = (cave, value) => {
@@ -348,7 +384,7 @@
     if (state.key !== r.key) {
       target = state.base;
       if (r.key !== state.baseKey) {
-        // The roster's, or the cast's where a page has no roster (Ooga Chat's island view).
+        // The roster's, or the cast's where a page has no roster.
         const fresh = (BL.contributors || BL.characters).traitsFor(cave.traits.name);
         // (A baked base was drawn wearing its repository's look, and is made again from the same code.)
         if (!state.base.baked && (fresh.height !== state.base.traits.height || !!fresh.slim !== !!state.base.traits.slim)) return false;
@@ -402,5 +438,5 @@
     return BL.characterBaked.bake(body.template, body.bareHead(), character, split(look, false) || {});
   };
   // `forget` drops what this module kept of a body whose nodes its holder has just replaced with a fresh build (crew.js `renewBody`).
-  BL.characterWardrobe = { apply, clear: (cave) => apply(cave, null), forget: (cave) => worn.delete(cave), supports, wearing, rebuild, reset, bake, compose, split, bakedWorn, EQUIPPED };
+  BL.characterWardrobe = { apply, clear: (cave) => apply(cave, null), forget: (cave) => worn.delete(cave), supports, originalHeight, wearing, rebuild, reset, bake, compose, split, bakedWorn, EQUIPPED };
 })();

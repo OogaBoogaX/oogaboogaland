@@ -96,11 +96,17 @@
     let listedRoof = false;
     const readSummaries = async () => {
       // (signed in, the named summary, which says whose seats are held; the public one if it is refused)
-      const roof = listedRoof = onRoof();
-      let r = await fetch("/api/games/poker?seating="+(roof ? "high-rollers" : "1")).catch(() => null);
-      if ((!r || !r.ok) && !roof) r = await fetch("/api/games/poker").catch(() => null);
-      const body = r && r.ok ? await r.json().catch(() => null) : null;
-      if (!body || !body.venues || !link && !resting() || roof !== onRoof()) return;
+      const roof = listedRoof = onRoof(), stale = () => !link && !resting() || roof !== onRoof();
+      // (the island's room reads the hall's for everyone in it, room-feeds.js)
+      let body = roof ? null : await BL.roomFeeds?.read("poker", 45000);
+      // The room can take seconds to answer: ask the Worker only while the visitor is still here.
+      if (stale()) return;
+      if (!body) {
+        let r = await fetch("/api/games/poker?seating="+(roof ? "high-rollers" : "1")).catch(() => null);
+        if ((!r || !r.ok) && !roof) r = await fetch("/api/games/poker").catch(() => null);
+        body = r && r.ok ? await r.json().catch(() => null) : null;
+      }
+      if (!body || !body.venues || stale()) return;
       for (let i = roof ? publicCount : 0; i < (roof ? suite < 0 ? count : suite : Math.min(count,publicCount)); i++) if (i !== selected) {
         const v = body.venues[roof ? "hr-p"+(i-publicCount+1) : "table-"+(i+1)];
         snapshots[i] = fromSummary(v, i); revisions[i]++;
@@ -129,7 +135,7 @@
         follow(table);
         if(venue)return;
         readSummaries();
-        summaryTimer = setInterval(() => { if (!document.hidden) readSummaries(); }, SUMMARY_MS);
+        summaryTimer = setInterval(() => { if (!document.hidden && !BL.net.idle) readSummaries(); }, SUMMARY_MS);
       },
       action(name, value, expectedVersion) {
         if (name === "watch") { if (Number.isInteger(value) && value >= 0 && value < count && (value !== selected || value === suite && suiteAt() !== room)) follow(value); return; }
