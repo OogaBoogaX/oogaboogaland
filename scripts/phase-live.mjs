@@ -586,7 +586,7 @@ export function liveHost(link, input, review, warn, browsers) {
           "directorySlowest", "directoryCopies", "directoryFaults"].every(k => valid(a[k])) && typeof a.inspect === "boolean" &&
         (a.failures ? /^(reconcile|renew|topology|input|view|resync|batches|picks|mixed)$/.test(a.stage) : a.stage === "none") &&
         a.inner + a.outer === a.moving && a.moving <= a.outside && a.outside <= a.players &&
-        [b.sessions, b.tracks, b.unknown].every(valid), "Missing live counters");
+        [b.sessions, b.tracks, b.unknown, ...[p, m].flatMap(s => [s.state.since, s.guard.since])].every(valid), "Missing live counters");
       check(Array.isArray(a.used) && a.used.length === a.homes && a.homes <= 32 &&
         a.used.every(u => valid(u?.home) && u.home >= 1 && u.home <= 32 && valid(u.batches) && valid(u.picks) &&
           valid(u.hedges) && valid(u.viewHedges) && valid(u.controlHedges) && valid(u.topologyCopies) &&
@@ -642,7 +642,8 @@ export function liveHost(link, input, review, warn, browsers) {
         " inner=" + a.inner + " outer=" + a.outer + " owners=" + a.owners +
         " active=" + a.assigned + " tracked=" + a.tracked + " stage=" + a.stage + " streaming=" + streaming);
       check(!stalled || unsafe, "Movement stalled poses=" + a.poses + " was=" + was);
-      return { readings, end, hazards, placement: { ...a, at: p.at, run, streaming, ready, layout: ready ? spec.layout : null } };
+      return { readings, end, hazards, placement: { ...a, at: p.at, run, streaming, ready, layout: ready ? spec.layout : null,
+        controllerStarted: [p.state.since, m.state.since], guardStarted: [p.guard.since, m.guard.since] } };
     }
   };
 }

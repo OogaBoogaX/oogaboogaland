@@ -485,8 +485,8 @@ test("rule: live observations require paired guards, a reviewed ledger and measu
   const inventory = { sessions: 6, tracks: 8, unknown: 0 };
   const side = (run, counters) => ({ run, at: now, counters,
     state: { plan: { run }, reason: null, heartbeatUntil: now + 1000, actual: { micros: 1 },
-      reserved: { micros: 1 }, monitor: { samples: 1, at: start } },
-    guard: { run, until: now + 1000, attempts: 0, cleanupPending: false, lastCostMs: start } });
+      reserved: { micros: 1 }, monitor: { samples: 1, at: start }, since: counters.players ? 1 : 2 },
+    guard: { run, until: now + 1000, attempts: 0, cleanupPending: false, lastCostMs: start, since: counters.players ? 3 : 4 } });
   const p = side(protocol, observed), m = side(media, inventory);
   let walking = true;
   const link = { protocol, media, setLimit: (...ceilings) => assert.deepEqual(ceilings, [1000, 20, 210]), requests: () => 8,
@@ -666,6 +666,10 @@ test("rule: live observations require paired guards, a reviewed ledger and measu
   // An approach is not yet a hold.
   assert.equal((await host.window(protocol, start, now - 5, [{ opened: 16, frames: 12 }], false)).placement.ready, true);
   walking = true;
+  // A restarted controller or guard has lost nothing. The window only says when each one started.
+  p.state.since = m.guard.since = 9;
+  const { controllerStarted, guardStarted } = (await sample()).placement;
+  assert.deepEqual([controllerStarted, guardStarted], [[9, 2], [3, 9]]);
   // A restarted home or directory reports clean counters. Refuse the hold window.
   observed.homeStarted++;
   await assert.rejects(sample(), /Restarted home during hold/);
@@ -718,8 +722,12 @@ test("rule: live observations require paired guards, a reviewed ledger and measu
   observed.directoryFaults--;
   await assert.rejects(sample(), /owners=0 active=16 tracked=16 stage=none streaming=true/);
   Object.assign(observed, { inner: 14, outer: 2, moving: 16, owners: 1, failures: 0, stage: "none" });
-  delete inventory.sessions;
-  await assert.rejects(sample(), /counters/);
+  for (const [from, key] of [[p.guard, "since"], [m.state, "since"], [inventory, "sessions"]]) {
+    const value = from[key];
+    delete from[key];
+    await assert.rejects(sample(), /counters/);
+    if (key === "since") from[key] = value;
+  }
   m.guard.lastCostMs--;
   await assert.rejects(sample(), /Stale media guard timestamp \(-1 ms\)/);
   m.guard.lastCostMs++;

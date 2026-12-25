@@ -1000,6 +1000,11 @@ took part in. Homes that share a round all count it, so compare each home's
 own figure with its ceiling and use the sum only as an upper bound.
 `directoryCopies` counts the directory's repeated calls to movement owners.
 
+Each window also says when the two controllers and the two guards started,
+in `controllerStarted` and `guardStarted`, the protocol side first. Their
+state survives a restart in storage. A changed time is evidence and stops
+nothing.
+
 If the requested layout fails during a hold,
 record aggregate population, outdoor, moving, inner and outer counts,
 owner count and streaming state. Compare the directory's active memberships
