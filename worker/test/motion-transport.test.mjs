@@ -5,6 +5,7 @@ import { setTimeout as wait } from "node:timers/promises";
 import { readJsonc } from "./cloudflare-host.mjs";
 import { routesFor } from "../motion/routes.js";
 import { pack, unpack } from "../motion/envelope.js";
+import { channel } from "../motion/channel.js";
 const { MotionControl, MotionNode, MotionTopology, default: worker } = await import("../motion/transport.js");
 const actor = id => ({ ok: true, owner: id, id, generation: id, session: "test-connection-" + id,
   state: "active", awaiting: false, expiresAt: Date.now() + 45000, zone: "outside" });
@@ -28,9 +29,12 @@ async function network(t) {
   };
   class Socket extends EventTarget {
     readyState = 1;
-    accept() {}
+    accepted = 0;
+    accept() { this.accepted++; }
     send(data) { queueMicrotask(() => this.peer.dispatchEvent(new MessageEvent("message", { data }))); }
     close() {
+      // As in workerd: only an accepted end can close.
+      if (!this.accepted) throw new TypeError("Not accepted");
       if (this.readyState !== 1) return;
       this.readyState = this.peer.readyState = 3;
       this.dispatchEvent(new Event("close"));
@@ -286,6 +290,36 @@ test("contract: reconnect from a full frame, rebuild quiet views and fence the o
   assert.equal((await control.pick(epoch, source, at)).code, "stale");
   assert.equal((await control.pick(streams.epoch, viewer, at)).rows[0].generation, 3);
   assert.equal(a.publish(epoch, batch([])).code, "resync");
+});
+
+test("regression: a link that no longer wants its upgrade closes it, so the other node lets it go", async t => {
+  const { control, members, b, pairs, stores } = await network(t);
+  const { epoch } = await control.sync();
+  const { plan } = stores.get(1), [{ grant, sources }] = plan.outgoing;
+  const upgrade = () => b.fetch(new Request("https://motion.internal/stream", { headers: {
+    Upgrade: "websocket", "x-owner": "1", "x-epoch": String(epoch), "x-grant": grant } }));
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  for (const late of [
+    // Stopped while the answer is under way, or once it is here and nobody has taken it over yet.
+    (link, answer) => { link.stop(); answer.resolve(upgrade()); },
+    (link, answer) => { answer.promise.then(() => link.stop()); answer.resolve(upgrade()); },
+    // Given up after two seconds by a link that is still in use.
+    async (link, answer) => {
+      t.mock.timers.tick(2000);
+      await new Promise(setImmediate);
+      assert.equal(link.stats().failures, 1);
+      answer.resolve(upgrade());
+    }
+  ]) {
+    const answer = Promise.withResolvers(), link = channel(plan, sources, () => answer.promise);
+    link.offer(1, batch([{ ...members[0], ...at, sequence: 1 }]));
+    t.mock.timers.tick(50);
+    await late(link, answer);
+    await new Promise(setImmediate);
+    assert.deepEqual([pairs.at(-1).accepted, pairs.at(-1).readyState, b.drained().incoming], [1, 3, 0]);
+    link.stop();
+  }
+  assert.equal(pairs.length, 3);
 });
 
 test("rule: every size through 64 owners has one authorized path per pair in at most two hops", () => {

@@ -24,6 +24,11 @@ export function channel(snapshot, sources, connect, clock = Date.now) {
     socket = null;
     try { old?.close(1000, "idle"); } catch { /* Already disconnected. */ }
   }
+  // The other node keeps an unwanted connection until it closes, and only an accepted one can.
+  function drop(ws) {
+    ws?.accept();
+    ws?.close(1000, "expired");
+  }
   function stop() {
     stopped = true;
     clearTimeout(timer);
@@ -51,15 +56,15 @@ export function channel(snapshot, sources, connect, clock = Date.now) {
       try {
         const response = await Promise.race([
           Promise.resolve(connect()).then(r => {
-            if (stopped || expired) r.webSocket?.close(1000, "expired");
+            if (expired) drop(r.webSocket);
             return r;
           }),
           new Promise((_, reject) => {
             timeout = setTimeout(() => { expired = true; reject(new Error("Upgrade timeout")); }, 2000);
           })
         ]);
-        if (stopped) return;
         const ws = response.webSocket;
+        if (stopped) return drop(ws);
         if (response.status !== 101 || !ws) throw new Error("Upgrade refused");
         ws.binaryType = "arraybuffer";
         socket = ws;
