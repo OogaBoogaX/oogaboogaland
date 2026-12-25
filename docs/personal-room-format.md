@@ -140,6 +140,11 @@ does not look up who owns the room or load anyone's live furnishings.
   Ooga on one anchor. `feed.png` shows the local response after one second.
   `motion.png` samples the first decoration at a quarter of its period.
 
+If a ceiling hides the interior, put `--cutaway-height 3.25` before the
+normal options to draw only below that height in metres. Use the ordinary
+command for the complete view. Both commands validate the complete design;
+cutting the view cannot clear a geometry flag or reduce the checked cost.
+
 For a short silent clip, use `--animate` to record just the detached
 editor canvas to `actions.webm` in Chrome. It shows the first seat, all
 turns, local feeding and decorative movement together. No microphone,

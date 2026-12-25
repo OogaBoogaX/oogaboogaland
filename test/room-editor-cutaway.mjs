@@ -74,17 +74,22 @@ const check = async (screen, rendererKind) => {
         const lower = await nextDraw();
         dlg.querySelector(".room-camera button:last-child").click();
         const reset = await nextDraw();
+        editor.sync({active:0,slots:[{base:{format:1,room:room.roomKey},placements:{}}]});
+        const sameDialogHome = await nextDraw(), hiddenAfterSwitch = slider.closest(".room-slice").hidden;
+        editor.sync({active:0,slots:[{base:{format:1,room:room.roomKey,interior:"fixture"},art,placements:{}}]});
+        const sameDialogGallery = await nextDraw(), visibleAfterSwitch = !slider.closest(".room-slice").hidden;
         editor.dispose(); editor = open(false);
         const home = await nextDraw(), homeHidden = document.querySelector(".room-slice").hidden;
         return { shown, label, fullLabel, sliced: sliced.cut, full: full.cut, lower: lower.cut, reset: reset.cut,
           changed: sliced.image !== full.image && lower.image !== full.image, restored: sliced.image === reset.image,
           sameGeometry: sliced.faces === full.faces && lower.faces === full.faces, rejectsOversize,
           ceilingRemoved: full.red > sliced.red + 100, insideRevealed: sliced.green > full.green + 50,
+          switched: sameDialogHome.cut === 1e6 && hiddenAfterSwitch && sameDialogGallery.cut === 3.25 && visibleAfterSwitch,
           home: home.cut, homeHidden };
       } finally { editor?.dispose(); engine.createRenderer = original; }
     })()`);
     assert.deepEqual(proof, { shown:true,label:"3.25 m",fullLabel:"Full room",sliced:3.25,full:1e6,lower:1.75,reset:3.25,
-      changed:true,restored:true,sameGeometry:true,rejectsOversize:true,ceilingRemoved:true,insideRevealed:true,home:1e6,homeHidden:true });
+      changed:true,restored:true,sameGeometry:true,rejectsOversize:true,ceilingRemoved:true,insideRevealed:true,switched:true,home:1e6,homeHidden:true });
     assert.deepEqual(page.logs, []);
     console.log(rendererKind, screen, proof);
   } finally { page.close(); await dispose(); }
