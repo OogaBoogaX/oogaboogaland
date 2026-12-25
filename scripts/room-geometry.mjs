@@ -54,6 +54,8 @@ export const inspectInterior = (text, room, pilot = false) => {
   for (const b of footprint("bed", bed, {}, false))
     zones.push([b.access ? "bed exit" : "bed", [b.x - b.w, 0, b.z - b.d, b.x + b.w, 2.4, b.z + b.d]]);
   const issues = new Set(), turns = new Map();
+  const motion = new Map((data.motions || []).map(m => [m.node, m.move]));
+  const seats = [];
   const inspect = (name, b, bedding = false) => {
     if (b[0] < -side || b[3] > side || b[1] < 0 || b[4] > height || b[2] < front || b[5] > back)
       issues.add(name + ": outside bedroom");
@@ -68,7 +70,12 @@ export const inspectInterior = (text, room, pilot = false) => {
       turns.set(action.node, action.yaw);
     }
     const [ax, ay, az] = action.at, radius = action.kind === "seat" ? 0.34 : 0;
-    inspect(action.id, [ax - radius, ay, az - radius, ax + radius, ay + (radius ? 1.5 : 0), az + radius]);
+    const bounds = [ax - radius, ay, az - radius, ax + radius, ay + (radius ? 1.5 : 0), az + radius];
+    inspect(action.id, bounds);
+    if (radius) {
+      for (const seat of seats) if (overlaps(bounds, seat)) issues.add(action.id + ": overlapping seats");
+      seats.push(bounds);
+    }
   }
   const geometry = data.geometries.map(g => ({
     verts: decode(g.verts, Float32Array), sizes: decode(g.sizes, Uint8Array), index: decode(g.index, Uint32Array)
@@ -82,7 +89,7 @@ export const inspectInterior = (text, room, pilot = false) => {
     const { verts, sizes, index } = geometry[n.geometry];
     work += verts.length / 3 + index.length;
     if (work > 400000) throw new Error("Excessive instanced bedroom geometry");
-    const position = vector(n.position), yaw = turns.get(n.name);
+    const position = vector(n.position), yaw = turns.get(n.name), move = motion.get(n.name);
     mat4.fromTRS(matrix, position, vector(n.rotation), vector(n.scale));
     const corners = [];
     for (let i = 0; i < verts.length; i += 3) {
@@ -90,6 +97,12 @@ export const inspectInterior = (text, room, pilot = false) => {
       const b = box();
       include(b, ...p);
       if (yaw) turn(b, p, position, yaw);
+      // Bound the whole translation in either direction, including at
+      // every point on the turn. Extrema may occur between samples.
+      if (move) for (let axis = 0; axis < 3; axis++) {
+        b[axis] -= Math.abs(move[axis]);
+        b[axis + 3] += Math.abs(move[axis]);
+      }
       corners.push(b);
     }
     // Check even unused vertices against the shell. Use a conservative
@@ -110,6 +123,7 @@ export const inspectInterior = (text, room, pilot = false) => {
         include(face, b[3], b[4], b[5]);
       }
       inspect(n.name, face, n.name === "bed decoration");
+      if ((move || yaw) && seats.some(seat => overlaps(face, seat))) issues.add(n.name + ": moving through a seat");
     }
   }
   return { ...report, roomKey, issues: [...issues], preview: !pilot && !issues.size };

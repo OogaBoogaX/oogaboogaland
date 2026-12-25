@@ -56,7 +56,7 @@ export const reviewRoom = (text, pilot = false) => {
   requireField(Buffer.byteLength(text) <= LIMIT, "file size");
   const data = JSON.parse(text);
   const keys = ["name", "frame", "geometries", "pictures", "nodes", "bed", "interactions"];
-  fields(data, keys.concat(pilot ? ["draft", "suggested", "stand"] : ["format"]), "document");
+  fields(data, keys.concat(pilot ? ["draft", "suggested", "stand"] : ["format", "motions"]), "document");
   requireField(pilot ? data.draft === 0 : data.format === "obl-interior-1", "version");
   requireField(plainText(data.name, 64), "name");
   const frame = data.frame;
@@ -79,7 +79,7 @@ export const reviewRoom = (text, pilot = false) => {
     return result;
   });
   requireField(vertices <= 40000 && faces <= 30000, "mesh budget");
-  const names = new Set(), passage = [];
+  const names = new Set(), hidden = new Set(), passage = [];
   const draw = (index, at) => {
     requireField(count(index, meshes.length - 1), at + ".geometry");
     triangles += meshes[index].triangles;
@@ -89,6 +89,7 @@ export const reviewRoom = (text, pilot = false) => {
     fields(n, ["name", "place", "position", "rotation", "scale", "geometry", "day", "night", "visible"], "node");
     requireField(id(n.name) && !names.has(n.name), "node name");
     names.add(n.name);
+    if (n.visible === false) hidden.add(n.name);
     if (pilot && n.place === "passage") passage.push(n.name);
     else requireField(n.place === "room", n.name + ".place");
     requireField(vector(n.position, 3, 16) && vector(n.rotation, 3, 8) && vector(n.scale, 3, 16)
@@ -109,8 +110,17 @@ export const reviewRoom = (text, pilot = false) => {
     if (data.suggested !== undefined) review.push("Motion suggestions ignored. Review every moving part separately.");
     review.push("Prototype only. Confirm the actual room boundary before use.");
   }
+  // One bounded translation per decoration. No owner timing functions,
+  // paths or code. Draft 0 suggestions remain opaque and never play.
+  const moving = new Set();
+  if (data.motions !== undefined) for (const motion of list(data.motions, 16, "motions")) {
+    fields(motion, ["kind", "node", "move", "period"], "motion");
+    requireField(motion.kind === "sway" && names.has(motion.node) && !moving.has(motion.node)
+      && vector(motion.move, 3, 0.5) && range(motion.period, 2, 60), "sway");
+    moving.add(motion.node);
+  }
   const actions = list(data.interactions, 16, "interactions");
-  const ids = new Set();
+  const ids = new Set(), feeding = new Set();
   for (const a of actions) {
     const base = ["id", "kind", "at"];
     const extra = a?.kind === "seat" ? ["yaw"] : a?.kind === "turn" ? ["node", "yaw"]
@@ -126,6 +136,10 @@ export const reviewRoom = (text, pilot = false) => {
         requireField(list(group, 16, "feed targets").length, "feed targets");
         for (const name of group) {
           requireField(names.has(name) && !targets.has(name), "feed targets");
+          if (!pilot) {
+            requireField(!feeding.has(name) && hidden.has(name) === (group === a.treats), "feed visibility or shared target");
+            feeding.add(name);
+          }
           targets.add(name);
         }
       }
@@ -135,7 +149,7 @@ export const reviewRoom = (text, pilot = false) => {
     }
   }
   return { nodes: names.size, meshes: meshes.length, vertices, faces, triangles, pixels,
-    interactions: actions.map(a => a.kind), review, activation: false };
+    interactions: actions.map(a => a.kind), ...(moving.size ? { moving: moving.size } : {}), review, activation: false };
 };
 
 export const readRoomFile = file => {

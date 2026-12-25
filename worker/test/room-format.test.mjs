@@ -1,6 +1,7 @@
 // Personal rooms are local proposals. A successful review must never grant access or publish a layout.
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { roomActions } from "../../scripts/room-actions.mjs";
 import { inspectInterior } from "../../scripts/room-geometry.mjs";
 import { reviewRoom } from "../../scripts/room-format.mjs";
 import { parseMainRoom } from "../src/main-room.js";
@@ -125,4 +126,76 @@ test("rule: instance work includes unused vertices even on a mesh with only one 
   data.geometries[0].verts = encode(Float32Array, new Float32Array(3 * 10000));
   data.nodes = Array.from({ length: 41 }, (_, i) => ({ ...data.nodes[0], name: "panel-" + i }));
   assert.throws(() => inspect(data), /instanced bedroom geometry/);
+});
+
+test("rule: a decoration must clear occupied seats, the aisle and walls throughout its travel", () => {
+  const data = screen(), motion = { kind: "sway", node: "screen", move: [0.5, 0, 0], period: 4 };
+  data.motions = [motion];
+  assert.equal(inspect(data).preview, true);
+  const panel = data.nodes[0];
+  panel.position[0] = 3.5;
+  assert.ok(inspect(data).issues.includes("screen: outside bedroom"));
+  panel.position[0] = 1;
+  assert.ok(inspect(data).issues.includes("screen: walking path"));
+  panel.position[0] = 2;
+  const seat = { id: "chair", kind: "seat", at: [2.8, 0.4, -1.3], yaw: 0 };
+  data.interactions.push(seat);
+  assert.ok(inspect(data).issues.includes("screen: moving through a seat"));
+  data.interactions.push({ ...seat, id: "other" });
+  assert.ok(inspect(data).issues.includes("other: overlapping seats"));
+  for (const patch of [{ kind: "path" }, { period: 0 }, { node: "unknown" }, { move: [1, 0, 0] }, { script: "move()" }]) {
+    data.motions = [{ ...motion, ...patch }];
+    assert.throws(() => check(data), /Invalid room/);
+  }
+  data.motions = [motion, motion];
+  assert.throws(() => check(data), /sway/);
+});
+
+test("contract: local previews toggle seats, reverse a turn in place and feed only within reach", () => {
+  const data = room();
+  data.nodes[1].visible = false;
+  data.motions = [{ kind: "sway", node: "couch", move: [0, 0.25, 0], period: 4 }];
+  const feed = { id: "bowl", kind: "feed", at: [2, 1, 0], reach: 1, label: "FEED", hint: "Feed",
+    seenBy: "self", eaters: ["couch"], treats: ["chair"] };
+  data.interactions.push(feed);
+  check(data);
+  const local = reduced => {
+    const nodes = new Map(data.nodes.map(n => [n.name, { visible: n.visible !== false, glow: 0.4,
+      rotation: { y: 0 }, position: { x: 0, y: 0, z: 0 } }]));
+    return { nodes, control: roomActions(data, nodes, reduced) };
+  };
+  const { nodes, control } = local(false), second = local(true);
+  assert.equal(control.use("place-0", 0, 2), false);
+  assert.ok(control.use("place-0", 0, 1));
+  assert.equal(control.seat.id, "place-0");
+  control.use("place-0", 0, 1);
+  assert.equal(control.seat, null);
+  assert.equal(control.use("bowl", 0, 1.01), false);
+  assert.ok(control.use("bowl", 0, 1));
+  assert.equal(control.use("bowl", 1, 1), false);
+  control.use("picture", 0, 1);
+  control.sample(0.3);
+  const half = nodes.get("screen").rotation.y;
+  assert.ok(half > 0 && half < 1);
+  control.use("picture", 0.3, 1);
+  control.sample(0.3);
+  assert.equal(nodes.get("screen").rotation.y, half);
+  control.sample(1);
+  assert.equal(nodes.get("screen").rotation.y, 0);
+  assert.equal(nodes.get("couch").position.y, 0.25);
+  assert.ok(nodes.get("chair").visible);
+  assert.equal(nodes.get("couch").glow, 1);
+  second.control.use("picture", 1, 1);
+  second.control.sample(1);
+  assert.equal(second.nodes.get("screen").rotation.y, 1);
+  assert.equal(second.nodes.get("couch").position.y, 0);
+  assert.equal(second.nodes.get("chair").visible, false);
+  control.sample(2);
+  assert.equal(nodes.get("chair").visible, false);
+  assert.equal(nodes.get("couch").glow, 0.4);
+  data.interactions.push({ ...feed, id: "second" });
+  assert.throws(() => check(data), /shared target/);
+  data.interactions.pop();
+  data.nodes[1].visible = true;
+  assert.throws(() => check(data), /visibility/);
 });
