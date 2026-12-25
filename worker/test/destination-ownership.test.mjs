@@ -8,7 +8,7 @@ import { runInNewContext } from "node:vm";
 import { routeFixture } from "./routes.mjs";
 import { GAME_KINDS, gameName, kindOf } from "../src/games.js";
 import { BLEND, BLOCK, HOCKEY, MAX_PLAYERS, DOOR_ROOM, LOCKABLE_ROOMS, parseClientMessage,
-  pokerSlotFloor, pokerSuites, seenTogether, zoneGroup, voiceTogether, copyRoom } from "../src/protocol.js";
+  pokerSlotFloor, pokerSuites, seenTogether, zoneGroup, voiceTogether } from "../src/protocol.js";
 import { STUDIO_ZONE, studioSeats, studioCanSpeak } from "../src/studio-policy.js";
 import { scopeOf } from "../src/outdoor-policy.js";
 
@@ -24,7 +24,7 @@ const blackjack = series("blackjack-", 4), roofBlackjack = series("hr-b", 2);
 
 // [socket limit, anonymous watcher sublimit, every allowed endpoint]. A socket never promises a chair.
 const games = {
-  island: [160, 0, ["main"]],
+  island: [160, 0, ["crew"]],
   keep: [40, 0, ["keep"]],
   "ghost-hunt": [32, 0, ["arena"]],
   poker: [48, 24, [...floor, ...privateTables, ...roof]],
@@ -79,6 +79,8 @@ test("contract: game routes reach exactly the registered v1 owners with independ
       assert.equal(call.request.headers.has("x-game-session"), kind === "dsb-rescue");
     }
   }
+  assert.equal(gameName("island", "main", env), "");
+  assert.deepEqual(GAME_KINDS.get("island").closedVenues, ["main"]);
   for (const path of ["poker/table-9", "poker/suite-p7", "blackjack/hr-b3", "ghost-hunt/arena-2",
     "keep/keep/extra", "hockey/1", "block-frenzy/arena", "poker/__proto__"]) {
     assert.equal((await send("/game/" + path)).status, 404, path);
@@ -216,13 +218,11 @@ test("rule: arcade and Studio roles are local to their venues even when the move
   assert.equal(scopeOf({ ...body, zone: STUDIO_ZONE }).scope, null);
 });
 
-test("rule: a hosted copy remains confined to its outdoor zone across the entire navigation inventory", () => {
+test("rule: each outdoor presence scope stays confined to its zones across the entire navigation inventory", () => {
   for (const scope of ["main", "dsb"]) {
-    const room = { copy: { zone: scope } };
-    const visible = zones.zones.filter(name => !copyRoom.refuses(room, { t: "zone", name }));
+    const visible = zones.zones.filter(zone => scopeOf({ zone, body: "fixture" }).scope === scope);
     const expected = scope === "main" ? ["outside", "between", "sphere", "rainforest", "bifrost", "repos"] : ["dsb-outside"];
     assert.deepEqual([...visible].sort(), expected.sort());
-    for (const name of visible) assert.equal(scopeOf({ zone: name, body: "fixture" }).scope, scope);
   }
 });
 

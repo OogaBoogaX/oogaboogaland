@@ -7,6 +7,7 @@ import { existsSync, readFileSync, readdirSync, rmSync, writeFileSync } from "no
 import { dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { LOGIN } from "../worker/src/contributor-policy.js";
+import { expandCast } from "./character-helpers.mjs";
 import { sourceOf } from "./character-bake.mjs";
 import { declaredIdentity } from "./character-identity.mjs";
 
@@ -21,6 +22,15 @@ export const renameSource = (source, login) => {
   const now = declaredIdentity(out);
   if (now.handle !== login || now.github) throw new Error("Write `handle` and `github` each on a line of its own, then run this again");
   return out;
+};
+
+// Keep the references in the file, but link bakes by the same expanded
+// source that the cast registers, including every earlier rename.
+export const renamedSources = (sources, source, renamed) => {
+  const was = sourceOf(expandCast(source)), now = sourceOf(expandCast(renamed));
+  const next = { ...sources, [now]: [was, ...(sources[was] || [])] };
+  delete next[was];
+  return next;
 };
 
 /** The SQL that moves the handles the Worker's tables keep. */
@@ -58,8 +68,7 @@ const rename = async (from, to) => {
   rows[to.toLowerCase()] = first;
   const list = Object.keys(rows).sort().map((login) => `    ${JSON.stringify(login)}: ${JSON.stringify(rows[login])}`).join(",\n");
   // And the looks its owner baked from the file stay theirs to change.
-  const { SOURCES } = globalThis.BL.contributorIdentities, was = sourceOf(source), sources = { ...SOURCES, [sourceOf(renamed)]: [was, ...(SOURCES[was] || [])] };
-  delete sources[was];
+  const sources = renamedSources(globalThis.BL.contributorIdentities.SOURCES, source, renamed);
   const hashes = Object.keys(sources).sort().map((hash) => `    ${JSON.stringify(hash)}: Object.freeze(${JSON.stringify(sources[hash])})`).join(",\n");
   writeFileSync(identities, text.replace(/(const FORMER = Object\.freeze\(\{\n)[\s\S]*?(\n  \}\);)/, (_, a, b) => a + list + b)
     .replace(/(const SOURCES = Object\.freeze\(\{\n)[\s\S]*?(\n?  \}\);)/, (_, a, b) => a + hashes + (b.startsWith("\n") ? b : "\n" + b)));

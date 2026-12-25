@@ -37,8 +37,8 @@ separate from movement owners. The combined expanded policy defaults to
 spare capacity with every run. A successful ramp cannot establish spare headroom or
 prove sustained movement, device frame rate or simultaneous media capacity.
 
-Start with the existing casino and aquarium boundary. Keep continuous surfaces,
-shared activities and private copies with their current owners until the checks below pass.
+Start with the existing casino and aquarium boundary. Keep continuous surfaces
+and shared activities with their current owners until the checks below pass.
 
 ### Enlarged venue join traffic
 
@@ -98,15 +98,15 @@ The [Room upgrade path](../worker/src/room.js) has a staging pilot behind
 `ENVIRONMENT=staging` and `DESTINATION_ADMISSION=1`. Neither deployment enables
 it. The island still orders upgrades per account. Before forwarding a descent
 it checks that the aquarium supports reservation. Both directions check identity,
-catalog availability and flood limits before the destination counts seats.
+character ownership and flood limits before the destination counts seats.
 
 The destination reserves a place in memory before asking the source to release
-the account. It counts active players, reconnect holds, hosted travellers and
+the account. It counts active players, reconnect holds and
 pending arrivals once each. A traveller can use their own reserved place. Two
 concurrent upgrades cannot both take the last place while the first awaits its
 peer. A full destination sends the usual `full` refusal to the incoming socket
 and leaves any existing source connection alone. Success, refusal and thrown
-errors all release the temporary reservation. Copies retain their own checks.
+errors all release the temporary reservation.
 
 Once capacity is reserved, the destination asks the source for a departure
 ticket. An absent player needs no eviction. An occupied seat issues one
@@ -145,7 +145,7 @@ The browser keeps the key until welcome. If even a responsive socket sends
 no welcome within twelve seconds, it closes and uses the ordinary reconnect
 backoff. A welcome clears the timer, starts fresh destination voice signaling
 and supplies the next crossing key. A normal resume rotates the key as before.
-Hosted copies and deployments without the pilot keep their current behavior.
+Deployments without the pilot keep their current behavior.
 This retries admission at the chosen destination. It cannot guarantee a seat
 after a crash with no surviving socket, or automatically restore the old scene.
 No seat here grants a suite invitation, a game chair, a body or voice access.
@@ -211,8 +211,8 @@ On partitioned staging with admission enabled, `DESTINATION_CAPACITY` accepts
 a decimal string from `33` through `1000` without spaces or leading zeros.
 Missing and invalid values keep the 32-seat limit. The switch applies to the
 casino and aquarium together with `DESTINATION_CASINO=1` and to each other
-enabled venue above. Drain mode keeps the same accounting. Island homes and
-hosted copies stay at 32. An account still needs its original island lease.
+enabled venue above. Drain mode keeps the same accounting. Island homes
+stay at 32. An account still needs its original island lease.
 
 One physical Room keeps the venue's games, permissions and door. Held accounts,
 return seats and pending crossings each consume one place. The final check
@@ -227,7 +227,7 @@ Measure fanout, attachment sizes and reconnection under load before deployment.
 
 **Count capacity separately.** The island's 32 movement slots cover all rows
 marked **I** together. **A** is the aquarium's separate 32, including suites.
-**C** is one hosted copy's 32. A held connection or reserved return can consume
+A held connection or pending arrival can consume
 capacity without a moving body. A GameHost socket, watcher, physical chair and
 published microphone each have independent limits. None of these counts proves
 usable capacity at load.
@@ -251,7 +251,6 @@ on this baseline. Preserve each venue's other authorities while draining movemen
 | `/dsb` and `/dsb-*`, including `/dsb-studio` | **I**, arrival via `dsb-transit`, outdoors `dsb-outside`. Each venue has its own zone. The Room owns Studio moderation and shared playback. | Show the current venue. Keep Farmer Bill's shop and ranch distinct in space. Only the outdoors can request a DSB outdoor grant. | A window transfer is possible later. Restore **I** with one Studio authority, one program revision and no automatic host promotion. |
 | `/sphere` → `/sphere-0` … `/sphere-9` | **I**. One keypad, door queue and lock authority. Only room 0 locks. | The exterior shares the surface. Each room has its own coordinates and voice group. Signed-out solo visits report no shared body. | Candidate per-room admission behind the same doorway. Restore **I** with the existing locks, passes and queue. |
 | `/valhodl` → `/valhodl-keep` | **I**, yard and halls. The Keep GameHost owns simulation across both. | Add each area's origin before comparing positions. Keep yard frames together and halls together. They are distinct scenes. Check voice with the existing group rules. | Preserve **I** across frame changes. Only consider the actual portal. Keep `keep:keep:v1` and saved return. |
-| Hosted speaker travel via `/api/chats/<id>/world` | **C**, Room `chat:<id>`. Its matching Audience verifies current speaker membership and zone. | Isolated copy and chat stage. Only the chat's outdoor scope may be reported. No island NPC host, prop host, Tess queue or private island messages in a copy. | Never an overflow destination. Stop new travel first, return through **I** and reconcile the island seat before disabling copies. |
 
 ## Casino acceptance and game capacity
 
@@ -273,7 +272,7 @@ the total. Eligible signed-in players can displace anonymous watchers at a full 
 | `poker/suite-p1` … `suite-p6` | Six separate nine-chair games, sharing **A**. Same host ceilings, no anonymous suite watchers. | Check Aquarium presence even when open. If locked, check membership, generation and host authority again after awaiting access. Preserve existing seats through settlement. |
 | `blackjack/blackjack-1` … `blackjack-4` | Four public seven-seat tables, 48/24 per host. | Registry also accepts `blackjack-5` … `blackjack-7`. Exclude those extra names from public layout counts. Retired `hr-b3` and `hr-b4` are unavailable for new routing. Preserve old account cleanup. |
 | `slots/aquarium` | One B2 host for 18 machine positions, 64 sockets including up to 32 watchers. | Keep shared reels, pull clock, free-round ownership and idempotent debit and payout receipts. |
-| `island/main` | Shared NPC simulation, 160 sockets. | Read-only page feed. Keep the existing donation source and Room-elected prop host separate from this simulation. |
+| `island/crew` | Shared NPC simulation, 160 sockets. | Read-only page feed. Keep the existing donation source and Room-elected prop host separate from this simulation. |
 | `ghost-hunt/arena` | One arena, 32 sockets, 16 simulation players. | The host decides hits and rounds. No second arena ID is registered. |
 | `keep/keep` | One Keep host, 40 sockets. | Preserve ships, guns, enemies, party runs, ShipWars and progress. Never derive a game ID from a yard or hall suffix. |
 | `dsb-rescue/dsb` | One conditional host, 64 sockets. | Requires `DSB_RESCUE=1` and a fresh server-side session check. Never create this game as a side effect of a Studio move. |
@@ -363,13 +362,9 @@ for seat validity across every movement owner.
    and Bitclank-Bill's [draft #1001](https://github.com/OogaBoogaX/oogaboogaland/pull/1001).
    Revalidate presenter and subscribers against the new connection and membership
    before resuming a share. Never transfer media authority through a roster update.
-6. **Keep hosted travel explicit.** Coordinate [#669](https://github.com/OogaBoogaX/oogaboogaland/issues/669).
-   The island reserves a traveller's return until reconnect, stage release or the
-   two-hour expiry. A copy uses its chat for voice. Check stage takeover across
-   tabs, one publication, denied membership, returning home and no leakage to a
-   different chat in the same zone. The `copies` feature depends on `chats`.
-   Outdoor and cloud features each require `bridge`. Confirm the deployment's
-   independent Audience limits before testing listeners. See [chat roles](ooga-chat-hosts.md).
+6. **Check hosted chat.** A speaker on a chat stage pauses island voice.
+   Check stage takeover across tabs, a single publication and isolation
+   from other chats in the same zone. See [chat roles](ooga-chat-hosts.md).
 7. **Preserve world and local play.** In Valhodl check area offsets, hysteresis,
    portal return, ships, enemies, account progress, pets and links. For every
    destination check direct entry, signed-out play, saved return, controls, touch,
@@ -391,7 +386,7 @@ Keep existing participants on their authoritative sessions while traffic drains.
    or unavailable admission keep the player at the source. Never bypass a lock,
    mint another owner, redirect a private session into public space or strand a
    party in an arbitrary overflow instance.
-3. Keep live hands, matches, copies, lift trips, locks and presenters pinned until
+3. Keep live hands, matches, lift trips, locks and presenters pinned until
    their original authority finishes or a separately proven recovery takes over.
    Changing the GameHost version creates a fresh instance. It is unsafe as a way
    to roll back active play.
@@ -408,6 +403,6 @@ The admission contracts use two real Room instances on a local simulated host.
 The routing checks use the
 [page route list](../src/js/routes.js), real Worker dispatch with local recording
 bindings, host registry, public and private directories, zone and voice rules,
-Sphere and suite addresses, Studio gates, every Valhodl frame and copy allowlists.
+Sphere and suite addresses, Studio gates, every Valhodl frame and the outdoor presence scopes.
 A recorded upgrade proves routing only. No live venue was migrated, and player,
 device, game, media and full-casino acceptance remain open.

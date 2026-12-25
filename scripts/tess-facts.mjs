@@ -20,7 +20,7 @@ const ANSWERS = [["How to donate", ["donate", "donateKiosk"]], ["Controls", ["co
 // The guide and the routes as the page builds them, under a minimal window shim.
 const readGuide = () => {
   const context = { window: { BL: { fx: { beatsOf: (text) => [text] } } }, URLSearchParams, location: { search: "" } };
-  for (const name of ["routes", "hub-guide"]) runInNewContext(readFileSync(join(root, "src", "js", `${name}.js`), "utf8"), context);
+  for (const name of ["routes", "math", "terrain", "hub-guide"]) runInNewContext(readFileSync(join(root, "src", "js", `${name}.js`), "utf8"), context);
   return context.window.BL;
 };
 

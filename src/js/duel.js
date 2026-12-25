@@ -314,7 +314,7 @@
           const dealt = d.hp[side] - msg.hp[side], body = dealt > 0 && bodyOf(side ? d.b : d.a);
           if (body && body.root.visible) {
             const p = body.root.position;
-            fx.damageNumber(p.x, p.y - (body.baseY || 0) + (body.bodyHeight || 1.4) + 0.15, p.z, dealt);
+            fx.damageNumber(p.x, p.y - (body.baseY || 0) + (body.visualHeight ?? body.bodyHeight ?? 1.4) + 0.15, p.z, dealt);
           }
           if (dealt > 0 && (side ? d.b : d.a) === selfId()) struck(side ? d.a : d.b, WEIGHT[msg.kind] || 0.5);
         }
@@ -425,19 +425,19 @@
     const shot = (cave, from, to) => {
       if (cave !== pilot.player || (mine ? !fighting() : !mayProvoke())) return;
       const dx = to.x - from.x, dy = to.y - from.y, dz = to.z - from.z, len = Math.hypot(dx, dy, dz);
-      if (len < 1e-3 || !remotes.pick(HIT, from.x, from.y, from.z, dx / len, dy / len, dz / len, len + 0.3, clear)) return;
+      if (len < 1e-3 || !remotes.target(HIT, from.x, from.y, from.z, dx / len, dy / len, dz / len, len + 0.3, clear)) return;
       const id = HIT.owner && HIT.owner.id, body = HIT.owner && HIT.owner.cave, y = HIT.y;
       HIT.node = HIT.owner = null;
       if (!mine) return provoke(id);
       if (id !== opponent() || !body) return;
       const base = body.root.position.y - (body.baseY || 0);
-      net.sendDuel("hit", 0, y > base + (body.bodyHeight || 1.4) * HEAD_SHARE ? "head" : "shot");
+      net.sendDuel("hit", 0, y > base + BL.crew.PLAY_BODY.height * HEAD_SHARE ? "head" : "shot");
     };
     // Whether `body` stands within the driven Ooga's melee reach, and how far off across the ground (Infinity when not).
     const within = (cave, body) => {
       if (!body || !body.root.visible) return Infinity;
       const p = cave.root.position, q = body.root.position, far = Math.hypot(p.x - q.x, p.z - q.z);
-      const reach = MELEE_REACH + (cave.bodyRadius || 0.3) + (body.bodyRadius || 0.3);
+      const reach = MELEE_REACH + 2 * BL.crew.PLAY_BODY.radius;
       return far > reach || Math.abs((p.y - (cave.baseY || 0)) - (q.y - (body.baseY || 0))) > MELEE_RISE ? Infinity : far;
     };
     // The driven Ooga's strike (charge 0 to 1) or gun bash (-1): the opponent within reach takes it. With no duel
@@ -577,7 +577,7 @@
           if (id === me) {
             // The visitor's own Ooga has no nameplate; in its own eyes it has no head to stand a bar on (the HUD's is theirs).
             if (pilot.view === "first-person") continue;
-            const p = body.root.position, pos = fx.projectRaw(p.x, p.y - (body.baseY || 0) + (body.bodyHeight || 1.4) + 0.12, p.z);
+            const p = body.root.position, pos = fx.projectRaw(p.x, p.y - (body.baseY || 0) + (body.visualHeight ?? body.bodyHeight ?? 1.4) + 0.12, p.z);
             if (pos) drawBar(ctx, pos.x, pos.y - BAR_GAP, d.shown[side], d.chip[side]);
           } else if (remotes.plateTop(id, AT)) {
             drawBar(ctx, AT.x, AT.y - BAR_GAP, d.shown[side], d.chip[side]);

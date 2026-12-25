@@ -1,0 +1,48 @@
+name: Agent guidance
+
+on:
+  pull_request:
+    branches: [rock]
+    types: [opened, reopened, synchronize, ready_for_review]
+
+permissions:
+  contents: read
+
+jobs:
+  guidance:
+    name: Check upstream guidance
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      # Reverse the comparison to see what landed on rock since the common ancestor.
+      # No checkout, secrets or PR code in the step that reads the API.
+      - name: Flag guidance changes for the author
+        env:
+          GH_TOKEN: ${{ github.token }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          if ! gh api "repos/$GITHUB_REPOSITORY/compare/$HEAD_SHA...rock?per_page=1" > "$RUNNER_TEMP/compare.json"; then
+            echo "::warning::Cannot verify rock. Have the assistant refresh guidance before review."
+            exit 0
+          fi
+          jq -r '.files[] | (.filename, .previous_filename // empty) |
+            select(test("^(AGENTS[.]md|CLAUDE[.]md|CONTRIBUTING[.]md|README[.]md|[.]github/PULL_REQUEST_TEMPLATE[.]md|docs/([a-zA-Z0-9_-]+/)*[a-zA-Z0-9_.-]+[.]md)$"))' \
+            "$RUNNER_TEMP/compare.json" | sort -u > "$RUNNER_TEMP/guides"
+          if [ -s "$RUNNER_TEMP/guides" ]; then
+            echo "::warning::Guidance changed on rock since this branch diverged. Check the listed guides for relevant changes. No branch update required."
+            echo '### Review changed guidance on rock' >> "$GITHUB_STEP_SUMMARY"
+            sed 's/^/- /' "$RUNNER_TEMP/guides" >> "$GITHUB_STEP_SUMMARY"
+          fi
+          # The compare endpoint returns at most 300 files, even when paginating commits.
+          if jq -e '(.files | length) >= 300' "$RUNNER_TEMP/compare.json" >/dev/null; then
+            echo "::warning::Large comparison. The list may be incomplete. Refresh guidance locally."
+          fi
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: '22'
+          package-manager-cache: false
+      - name: Check both clients against simulated rock updates
+        run: node --test test/agent-guidance.mjs

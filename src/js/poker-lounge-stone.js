@@ -60,7 +60,7 @@
     pad(0,top-.08,back+.32,seatWidth-.028,.68,.32,"#f5f1e9",-.14);
     if(end)pad(end*(seatWidth*.5-.095),.275,back+.65,.22,.46,1.27,"#e7e1d8");
     const g=M.shaded(parts);
-    if(typeof CanvasRenderingContext2D!=="undefined")g.imageSurface={canvas:felt(),atlas:true,
+    if(typeof CanvasRenderingContext2D!=="undefined")g.imageSurface={canvas:felt(),atlas:true,sharedAtlas:true,
       atlasMin:[-seatWidth/2,0,back-.04],atlasMax:[seatWidth/2,1.10,to],rect:[0,0,1,1],version:1};
     return g;
   });
@@ -203,7 +203,7 @@
     return M.shaded(parts,[tag]);
   });
   const rugWidth=modules*seatWidth+1.8,rugDepth=5.1,rugZ=r=>seatZ(r)-1.22;
-  const rug=M.cached(()=>{
+  const rug=M.cachedSteps(function* (slice){
     const w=rugWidth,d=rugDepth,g=M.panel({w,h:d,tilesX:1,tilesY:1,color:"#fcfaf5"});
     if(typeof CanvasRenderingContext2D!=="undefined"){
       const canvas=document.createElement("canvas");canvas.width=1024;canvas.height=Math.round(canvas.width*d/w);
@@ -214,6 +214,7 @@
       c.lineCap="round";
       const pitch=4.6;
       for(let row=0;row*pitch<canvas.height;row++){
+        yield* BL.buildTasks.pause(slice);
         const tension=rand()*.5;
         for(let col=0;col*pitch<canvas.width;col++){
           // Alternate which strand crosses on top. Rounded ends and a fine crest give the wool loft.
@@ -234,6 +235,15 @@
     }
     g.castShadow=false;g.receiveProjection="matte";return g;
   });
+  const prepareSeats=function* (slice){
+    // The first module paints the common cloth. Both handed ends and the
+    // middle cushion can then be built on separate frames.
+    if(typeof CanvasRenderingContext2D!=="undefined")felt();
+    for(let i=0;i<3;i++){
+      yield* BL.buildTasks.pause(slice);
+      moduleGeometry(i);
+    }
+  };
   const sectional=(seats,solid,r)=>{
     for(let i=0;i<modules;i++){
       const x=(i-(modules-1)/2)*seatWidth,end=i===0?1:i===modules-1?-1:0,depth=end?chaiseDepth:seatDepth;
@@ -246,17 +256,20 @@
     const garden=BL.pokerLoungeFamily;
     solid(garden.gardenX,garden.gardenZ(seatZ(r)),.88,.88);
   };
-  const firesideTable=(room,r)=>{
+  const firesideTable=function* (room,r,slice){
     // Forward of the book cabinet, on the exposed outer edge of the right chaise.
     const corner=S.createNode({position:{x:modules*seatWidth/2,y:0,z:seatZ(r)-1.25},
       rotation:{x:0,y:Math.PI/2,z:0}});
     const blanket=S.createNode({geometry:desertThrow(),rotation:{x:-Math.PI/4,y:0,z:0}});
     S.addChild(corner,blanket);
     S.addChild(room,corner);
-    const mat=S.createNode({geometry:rug(),position:{x:0,y:.036,z:rugZ(r)},rotation:{x:-Math.PI/2,y:0,z:0}});
+    yield* BL.buildTasks.pause(slice);
+    const mat=S.createNode({geometry:yield* rug.steps(slice),position:{x:0,y:.036,z:rugZ(r)},rotation:{x:-Math.PI/2,y:0,z:0}});
     S.addChild(room,mat);
+    yield* BL.buildTasks.pause(slice);
     const table=S.createNode({geometry:coffeeTable(),position:{x:0,y:.036,z:tableZ(r)}});
     S.addChild(room,table);
+    yield* BL.buildTasks.pause(slice);
     const toys=S.createNode({geometry:playCorner(),position:{x:toyX,y:.036,z:toyZ(r)}});
     const tent=S.createNode({geometry:catTeepee(),position:{x:tentX,y:.036,z:tentZ(r)},rotation:{x:0,y:.42,z:0}});
     S.addChild(room,toys,tent);return {table,toys,tent,blanket};
@@ -320,9 +333,9 @@
     c.fillStyle="#fff3d2";c.shadowColor="#ffda91";c.shadowBlur=10;c.fill("evenodd");
     const g=M.panel({w:1,h:1,tilesX:1,tilesY:1,color:"#ffffff"});
     g.castShadow=false;g.twoSided=true;
-    g.imageSurface={rect:[-.5,-.5,1,1],blend:"add",soft:true,cutout:true,fallback:()=>canvas};return g;
+    g.imageSurface={rect:[-.5,-.5,1,1],blend:"add",soft:true,cutout:true,bakedLight:true,fallback:()=>canvas};return g;
   });
-  const outfit=(room,r,lite,windowLight)=>{
+  const outfit=function* (room,r,lite,windowLight,slice){
     const add=(geometry,x=0,y=0,z=0,parent=room)=>{
       const n=S.createNode({geometry,position:{x,y,z}});S.addChild(parent,n);return n;
     };
@@ -339,6 +352,7 @@
     for(const side of [-1,1])for(let j=0;j<=bayCount;j++){
       const pos=BL.pokerCathedral.pier(r,side,j);const n=add(pier,pos.x,0,pos.z);n.scale.x=n.scale.z=2;
     }
+    yield* BL.buildTasks.pause(slice);
     const ray=vaultRay();
     const archRib=(side,endX,startZ,endZ,width)=>{
       const dx=endX-side*a,dz=endZ-startZ;
@@ -379,7 +393,9 @@
       bar(-half,sill,half,sill,.28,rib);
     }
     const bay=finish(M.merge(...vault),[-a,spring,-b],[a,r.h,b]);
+    yield* BL.buildTasks.pause(slice);
     const flame=archFlame(),windows=[];
+    yield* BL.buildTasks.pause(slice);
     const logoX=r.w/2-.152,logoY=sill+10.02,logoScale=.45;
     for(let j=0;j<bayCount;j++){
       const z=bayCenter(r,j);
@@ -408,5 +424,5 @@
     for(let j=0;j<bayCount;j++){const n=add(boss,0,r.h-.65,bayCenter(r,j));n.scale.x=n.scale.y=n.scale.z=2;}
     return {windows,rect:[-half,sill,2*half,lancetTop-sill]};
   };
-  BL.pokerLoungeStone=Object.freeze({sectional,firesideTable,seatZ,tableZ,sideTableX,sideTableZ,sideTableTop,rugWidth,rugDepth,rugZ,outfit,ceilingAt,sill});
+  BL.pokerLoungeStone=Object.freeze({prepareSeats,sectional,firesideTable,seatZ,tableZ,sideTableX,sideTableZ,sideTableTop,rugWidth,rugDepth,rugZ,outfit,ceilingAt,sill});
 })();

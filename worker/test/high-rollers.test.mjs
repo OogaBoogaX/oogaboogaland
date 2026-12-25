@@ -19,6 +19,14 @@ test("100k includes live stacks once, excludes pots and retries a racing cash-ou
   row.chips++;assert.equal(await R.qualifies(env,7),true);
   env.GAMES.get=()=>({ownedStack:async()=>{row.revision++;row.play="{}";row.chips=99999;return 10000;}});
   assert.equal(await R.qualifies(env,7),false);
+  // One whose chair upstairs is kept since their page went comes back to it with what they have left; a hall chair is no pass.
+  let until=9e12;
+  Object.assign(row,{chips:10,play:JSON.stringify({"poker:hr-p2:v1":{sid:"abc"}})});
+  env.GAMES.get=name=>({ownedStack:async()=>500,seatKept:async(key,id)=>key===name && id===7?until:0});
+  assert.equal(await R.qualifies(env,7),true);
+  until=0;assert.equal(await R.qualifies(env,7),false);
+  until=9e12;row.play=JSON.stringify({"poker:table-2:v1":{sid:"abc"}});
+  assert.equal(await R.qualifies(env,7),false);
 });
 test("lift calls coalesce, seats are exclusive and a visit survives losing chips until return",()=>{
   const s=R.fresh(),players=new Map();

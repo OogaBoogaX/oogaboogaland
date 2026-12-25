@@ -70,7 +70,7 @@ const browser = () => {
     close(code) { this.closed = code; this.readyState = 3; }
     receive(frame) { this.onmessage({ data: typeof frame === "string" ? frame : JSON.stringify(frame) }); }
   }
-  const BL = { voiceBlend: protocol.BLEND, chatPolicy: {}, audience: {}, arcadeCabinets: {},
+  const BL = { voiceBlend: protocol.BLEND, broadcastWire: protocol.broadcastWire, outlookChairs: globalThis.BL.outlookChairs, chatPolicy: {}, audience: {}, arcadeCabinets: {},
     reactionPolicy: globalThis.BL.reactionPolicy,
     voice: { restart() {}, resumed() {}, stop() {}, setPeers() {} } };
   const window = { BL, addEventListener() {}, removeEventListener() {}, setInterval() {}, clearInterval() {},
@@ -523,13 +523,22 @@ test("contract: concurrent descents cannot both spend the last aquarium seat or 
   assert.equal(aquarium.players.has(first), false);
 });
 
-test("rule: a full island protects held and hosted return seats, including their own re-entry", async () => {
+test("rule: a full island protects held seats and pending arrivals during re-entry", async () => {
   const { island, aquarium, join } = await host();
   for (let i = 1; i < MAX_PLAYERS; i++) await join(i);
   const p = island.players.get(1), key = p.resumeKey;
   island.webSocketClose(p.ws, 1006, "", false);
   assert.ok(p.held);
-  island.away.set(MAX_PLAYERS, { at: Date.now(), chat: null, character: null });
+  const leave = island.leaveSource;
+  let resume, reserved;
+  const pending = new Promise(resolve => { reserved = resolve; });
+  island.leaveSource = async function(id, ...args) {
+    if (id === MAX_PLAYERS) await new Promise(resolve => { resume = resolve; reserved(); });
+    return leave.call(this, id, ...args);
+  };
+  const incoming = join(MAX_PLAYERS);
+  await pending;
+  assert.equal(island.occupiedSeats(), MAX_PLAYERS);
   const visitor = MAX_PLAYERS + 1;
   await join(visitor, true);
   assert.equal((await join(visitor)).webSocket.peer.closed.reason, "full");
@@ -537,8 +546,9 @@ test("rule: a full island protects held and hosted return seats, including their
   await join(1, false, key);
   assert.equal(island.players.get(1), p);
   assert.ok(!p.held);
-  await join(MAX_PLAYERS);
-  assert.equal(island.away.size, 0);
+  resume();
+  await incoming;
+  assert.equal(island.arrivals.size, 0);
   assert.equal(island.players.size, MAX_PLAYERS);
 });
 

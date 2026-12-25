@@ -8,16 +8,17 @@
 
 import { handleAvatar } from "./avatar.js";
 import * as hunts from "./hunt-matches.js";
-import { handleCharacterCatalog } from "./character-catalog-http.js";
-import { handleCharacterPortrait } from "./character-portraits.js";
 import { handleConnectionReports, pruneConnectionReports } from "./connection-reports.js";
 import { handleGithubWebhook, handleReviews, pruneReviewNotices } from "./review-notices.js";
 import { handleApi } from "./api.js";
-import { handleCharacterRepos } from "./character-repos.js";
+import { handleCharacterRepos, scanInstallations } from "./character-repos.js";
 import { handleCharacterModeration, pruneCharacterReports } from "./character-moderation.js";
 import { handleChats } from "./chats.js";
+import { syncRevisionModerators } from "./revision-moderators.js";
+import { syncChatHosts } from "./chat-host-roster.js";
 import { handleEquipment, handleEquipmentCatalog, handleEquipmentHat, handleWardrobeCatalog } from "./equipment.js";
 import { handleKeepProgress } from "./keep-progress.js";
+import { handleAchievements } from "./achievements.js";
 import { handleShipWars } from "./shipwars.js";
 import { handleAuth } from "./auth.js";
 import { purgeExpiredSessions } from "./db.js";
@@ -27,13 +28,15 @@ import { handleArcadePlays } from "./arcade-plays.js";
 import { handlePokerChips } from "./poker-chips.js";
 import { handleCloudHopperReplays } from "./cloud-hopper-replays.js";
 import { pruneCloudHopperReplays } from "./cloud-hopper-replay-store.js";
-import { allowed, asPlayer, asWatcher, clientIp, fromSite, getSessionForRemoval, readBody, serviceSession, text } from "./http.js";
+import { allowed, asPlayer, asWatcher, clientIp, fromSite, getSessionForRemoval, readBody, retiredCharacterAsset, serviceSession, text } from "./http.js";
 import { handlePoker } from "./poker.js";
 import { handleTess, pruneTess } from "./tess.js";
+import { handleDsbTiming } from "./dsb-timing.js";
 import { handleWorld, handleWorldLive } from "./world.js";
 import { handleTotems } from "./totems.js";
 import { handleRepoTotems } from "./repo-totems.js";
 import { GAME_KINDS, gameName } from "./games.js";
+import { closedGame } from "./closed-game.js";
 import { handleGameSummaries } from "./game-summaries.js";
 import { handleProfiles } from "./profiles.js";
 import { handleXLink } from "./x-link.js";
@@ -46,6 +49,7 @@ export { Room } from "./room.js";
 export { GameHost } from "./game-host.js";
 export { Inspector } from "./inspector.js";
 export { WorldWatch } from "./world-watch.js";
+export { SiteRoster } from "./site-roster.js";
 // Ooga Chat's private door (docs/ooga-chat-backend.md): reachable only through a service binding that names it.
 export { ChatBridge } from "./chat-bridge.js";
 // Ooga Chat's audience (#665): both outdoor zones' listeners and speakers, apart from the Room's 32 players.
@@ -81,6 +85,7 @@ const handleGame = async (request, env, url, ctx) => {
   if (!fromSite(request, env.SITE_ORIGIN)) return text("Forbidden", 403);
   const [, , kind = "", venue = "", rest] = url.pathname.split("/");
   const name = rest === undefined ? gameName(kind, venue, env) : "";
+  if (!name && rest === undefined && GAME_KINDS.get(kind)?.closedVenues?.includes(venue)) return closedGame();
   if (!name || !env.GAMES) return text("No such game", 404);
   const found = await serviceSession(request, env);
   if (found instanceof Response) return found;
@@ -154,14 +159,15 @@ export default {
     if (url.pathname.startsWith("/api/avatar/")) return handleAvatar(request, env, url, ctx);
     if (url.pathname === "/api/equipment") return handleEquipment(request, env);
     if (url.pathname === "/api/keep/progress") return handleKeepProgress(request, env);
+    if (url.pathname === "/api/achievements") return handleAchievements(request, env);
     if (url.pathname === "/api/shipwars") return handleShipWars(request, env, ctx);
     if (url.pathname === "/api/equipment/catalog") return handleEquipmentCatalog(request);
     if (url.pathname === "/api/equipment/wardrobe/catalog") return handleWardrobeCatalog(request);
     if (url.pathname.startsWith("/api/equipment/hats/")) return handleEquipmentHat(request, env, url);
-    if (url.pathname === "/api/characters/catalog") return handleCharacterCatalog(request, env);
-    if (url.pathname.startsWith("/api/characters/portraits/")) return handleCharacterPortrait(request, env);
+    if (url.pathname === "/api/characters/catalog" || url.pathname.startsWith("/api/characters/portraits/")) return retiredCharacterAsset(request);
     if (url.pathname === "/api/characters/report" || url.pathname === "/api/characters/moderation") return handleCharacterModeration(request, env, url);
     if (url.pathname.startsWith("/api/characters/repo") || url.pathname.startsWith("/api/characters/published") || url.pathname === "/api/characters/push") return handleCharacterRepos(request, env, url, ctx);
+    if (url.pathname === "/api/dsb/timing") return handleDsbTiming(request, env);
     if (url.pathname === "/api/world") return handleWorld(request, env, ctx);
     if (url.pathname === "/api/world/live") return handleWorldLive(request, env);
     if (url.pathname === "/api/chats" || url.pathname.startsWith("/api/chats/")) return handleChats(request, env, url);
@@ -179,7 +185,18 @@ export default {
 
   // Daily: expired sessions are already refused on read; this keeps the table from growing. Tess's kept questions
   // go 90 days after they were last asked; review notices and dropout reports a week after they came.
-  async scheduled(_controller, env, ctx) {
+  async scheduled(controller, env, ctx) {
+    if (controller.cron === "3,13,23,33,43,53 * * * *") {
+      ctx.waitUntil(syncChatHosts(env));
+      ctx.waitUntil(syncRevisionModerators(env, controller.scheduledTime));
+      return;
+    }
+    if (controller.cron === "*/2 * * * *") {
+      ctx.waitUntil(scanInstallations(env));
+      return;
+    }
+    // Expire private cooldowns even if the preview has since been turned off.
+    if (env.DB) ctx.waitUntil(env.DB.prepare("DELETE FROM bedroom_knocks WHERE at <= unixepoch() - 300").run());
     ctx.waitUntil(purgeExpiredSessions(env.DB));
     ctx.waitUntil(pruneTess(env.DB));
     ctx.waitUntil(pruneCloudHopperReplays(env));

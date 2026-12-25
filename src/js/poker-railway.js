@@ -17,6 +17,11 @@
   // Dimensions shared by the rolling stock, walking, camera and remote poses.
   const pitch=15,tailZ=(cars.length-1)*pitch,seatX=1.22,aisle=.84;
   const hallBays=[-7,1,7,13,19,25,31,37,43],waiting=[10,16,22,28,34,40],stationSeats=[],seats=[];
+  // Three things to try beside the waiting room's rug, clear of the benches. `r` is the floor each takes up.
+  const diversions=[{page:"drop",x:5.5,z:13,r:.62,act:"POUR COINS",title:"The trillion drop"},
+    {page:"toy",x:10.5,z:13,r:.4,act:"LOAD TRAIN",title:"The little train"},
+    {page:"edition",x:5.5,z:19,r:.7,act:"READ PAPERS",title:"The newspapers"}];
+  const stationBank=origin+hallBays[0],northBank=-BL.pokerGlazing.END_Z;
   const hallWidth=z=>z>=19?7.66:5.74;
   // The raised glass and clock share the line of the viewing galleries.
   const clerestory=3.88,entrance=8-hallWidth(4);
@@ -305,8 +310,11 @@
   const stationBlank=(w,h)=>[box(0,0,0,w,h,.072,"#ce9b50",.36),
     box(0,0,0,w-.09*h,.91*h,.084,"#1b3030",.1)].map(BL.pokerTerrace.signBacking);
   const signCell=(words,w,h)=>Math.min(h/5,(w*.92)/BL.poolModels.carveCells(words));
+  // The island's signs have no dollar sign. This one stays with the train, out of the alphabet every land shares.
+  let alphabet=null;
   const carving=(words,cell,color)=>{
-    const ins=BL.poolModels.carve(words,{joined:true,cell,color,emissive:.88});
+    alphabet||={...BL.hubModels.SIGN_GLYPHS,$:["01111","10100","01110","00101","11110"]};
+    const ins=BL.poolModels.carve(words,{joined:true,cell,color,emissive:.88,glyphs:alphabet});
     // Shallow relief even on the small letters of the timetable.
     const v=ins.geometry.verts;
     for(let i=2;i<v.length;i+=3)v[i]=(v[i]-.12)*.35;
@@ -323,25 +331,34 @@
     const face=add(root,mesh(...stationBlank(w,h)),x,y,z);face.canvasSign=true;
     const title="PLATFORM 21";
     BL.pokerTerrace.signRelief(face,mesh(M.moved(carving(title,signCell(title,w,h*.33),"#ffdfa0"),0,h*.161,0)));
-    const flap=add(face,null,0,-h*.226),letters=Object.create(null);
-    // BLOCK plus the digits of a safe integer. Reuse glyphs across ticks.
-    const slots=Array.from({length:21},()=>{
-      const n=add(flap,null);n.canvasDecal=true;n.layerAnchor=face;return n;
-    });
-    const write=words=>{
-      const cell=signCell(words,w*.9,h*.207);
-      let cursor=-BL.poolModels.carveCells(words)/2,k=0;
-      for(let i=0;i<words.length;i++){
-        const ch=words[i];
-        if(ch===" "){cursor+=2.4;continue;}
-        const n=slots[k++];
-        n.visible=true;n.geometry=letters[ch] || (letters[ch]=mesh(carving(ch,1,"#efbd72")));
-        n.position.x=(cursor+2)*cell;n.scale.x=n.scale.y=cell;
-        cursor+=4;
-      }
-      for(;k<slots.length;k++)slots[k].visible=false;
+    const nameplate=face.children[0];
+    const line=(y,count,width,height,color)=>{
+      const flap=add(face,null,0,y),letters=Object.create(null);
+      // Reuse glyphs across ticks.
+      const slots=Array.from({length:count},()=>{
+        const n=add(flap,null);n.canvasDecal=true;n.layerAnchor=face;n.visible=false;return n;
+      });
+      const write=words=>{
+        const cell=signCell(words,width,height);
+        let cursor=-BL.poolModels.carveCells(words)/2,k=0;
+        for(let i=0;i<words.length;i++){
+          const ch=words[i];
+          if(ch===" "){cursor+=2.4;continue;}
+          const n=slots[k++];
+          n.visible=true;n.geometry=letters[ch] || (letters[ch]=mesh(carving(ch,1,color)));
+          n.position.x=(cursor+2)*cell;n.scale.x=n.scale.y=cell;
+          cursor+=4;
+        }
+        for(;k<slots.length;k++)slots[k].visible=false;
+      };
+      write.flap=flap;return write;
     };
-    write.flap=flap;write("THE SOVEREIGN");return write;
+    // BLOCK plus the digits of a safe integer.
+    const write=line(-h*.226,21,w*.9,h*.207,"#efbd72"),head=line(h*.161,10,w,h*.33,"#ffdfa0");
+    // The upper flaps cover the platform number only while the timetable counts through the years.
+    write.head=words=>{nameplate.visible=!words;head(words);};
+    write.turn=k=>{write.flap.scale.y=head.flap.scale.y=k;};
+    write("THE SOVEREIGN");return write;
   };
   // Painted on enamel. Reuse the same canvas and texture for changing drum readings.
   const board=(root,x,y,z,yaw,w,h,title,line="",color=cream)=>{
@@ -471,10 +488,11 @@
     pose(0,true);
     return {root:a.root,pose,grip:a.grip};
   };
-  // Reset the whole express in the mountain, after the longest possible
-  // tail has passed the back of the bore. No car wraps independently.
-  const portalZ=109,hiddenArc=152,maxCars=cars.length+4;
-  const circuit=2*hiddenArc+(maxCars-1)*pitch,period=102,speed=circuit/period,trackX=z=>17+.003*z*z;
+  // Reset the whole express in the mountain, after its tail has passed the
+  // back of the bore. No car wraps independently. The spare four lengths
+  // keep the timetable everybody's room already runs to.
+  const portalZ=109,hiddenArc=152;
+  const circuit=2*hiddenArc+(cars.length+3)*pitch,period=102,speed=circuit/period,trackX=z=>17+.003*z*z;
   // Arc length on the parabolic viaduct. Two Newton steps are enough
   // over this circuit, even at the far end of either tunnel.
   const lengthAt=z=>.5*(z*Math.sqrt(1+.000036*z*z)+Math.asinh(.006*z)/.006);
@@ -736,6 +754,60 @@
     [-82,29],[-79,30],[-75,37],[-71,28],[-67,25],[-60,21],[-53,26],[-50,24],[-44,19],[-36,15],[-27,22],
     [-20,23],[-12,28],[-8,24],[1,19],[7,20],[14,15],[25,19],[32,28],[35,26],[39,30],[49,17],
     [56,23],[60,22],[65,29],[68,30],[71,34],[77,24],[80,23],[83,18],[86,14],[89,8],[92,3],[96,-7]];
+  // The valley seen from the chapel. Use the same bearings, peaks and curved
+  // viaduct as the full railway without starting a train or loading its cars.
+  const distantValley=M.cached(()=>{
+    const range=M.geometry(),parts=[range],rand=BL.math.mulberry32(2309);
+    let last;
+    for(let i=1;i<skyline.length;i++){
+      const [a,h]=skyline[i-1],[b,k]=skyline[i];
+      for(let j=0;j<4;j++){
+        const t=j/4,angle=(a+(b-a)*t)*pi/180,top=h+(k-h)*t+rand()*2-1;
+        const reach=BL.math.clamp((Math.abs(Math.sin(angle))-.18)*1.8,0,1);
+        const radius=115+74*reach*reach*(3-2*reach)+rand()*6;
+        const vertex=(r,y)=>M.pushVert(range,24+r*Math.cos(angle),y,r*Math.sin(angle));
+        const row=[vertex(radius,top),vertex(radius-14,top*.7),vertex(radius-46,-4)];
+        if(last)for(let n=0;n<2;n++){
+          const tone=(n?16:30)+Math.floor(rand()*12)+(n===0 && top>27?33:0);
+          M.face(range,[last[n],last[n+1],row[n+1],row[n]],[tone,tone+12,tone+29],{emissive:.9});
+        }
+        // A broken fir line below the snow caps, in the same batch as the ridge.
+        for(let n=0;n<3;n++){
+          const f=rand(),r=radius-44+27*f,y=-4+f*(top*.7+4);
+          const tree=[vertex(r,y+2+rand()*5)];
+          for(const side of [-1,1])tree.push(M.pushVert(range,24+r*Math.cos(angle),y,r*Math.sin(angle)+side*1.6));
+          M.face(range,tree,[12,27,37],{emissive:.65});
+        }
+        last=row;
+      }
+    }
+    for(let z=-portalZ;z<portalZ;z+=10){
+      const end=Math.min(z+10,portalZ);
+      const x=trackX(z),u=trackX(end);
+      parts.push(beam(x,3.4,z,u,3.4,end,1.3,copper),box(x,4.4,z,.7,.7,.7,fire,1),
+        box(x,0,z,.8,7,.8,iron),beam(x,3,z,u,-2,end,.5,iron));
+    }
+    for(let i=1;i<hallBays.length;i++){
+      const start=hallBays[i-1],end=hallBays[i],w=hallWidth(start),z=(start+end)/2;
+      parts.push(box(8,2,z,2*w,4,end-start,blue),box(8,6,z,2*w-1,4,end-start,"#294558",.62),
+        M.moved(M.prism([[-w,0],[w,0],[w*.7,2],[0,3],[-w*.7,2]],end-start,blue,.72),8,8,z),
+        box(8-w,4.5,start,.4,9,.4,gold,.8),box(8-w,3.8,z,.6,.32,end-start,fire,.85));
+    }
+    for(const s of [-1,1]){
+      const z=s*portalZ,x=trackX(z);
+      // Each portal faces along the tangent to the track.
+      const homes=[box(0,0,-4,66,9,14,"#2b3541"),box(0,6,3,8,6,1,iron)];
+      for(const dx of [-27,-13,13,27]){
+        const y=8+Math.cos(dx*.49);
+        homes.push(box(dx,y,-4,9,9,9,wood),box(dx,y+.5,.5,7,1.5,.6,fire,1),
+          M.moved(M.prism([[-5,0],[5,0],[0,4]],10,"#a1b4cc",.7),dx,y+4.5,-4));
+      }
+      parts.push(M.moved(M.turnedY(M.merge(...homes),Math.atan(.006*z)+(s>0?pi:0)),x,0,z));
+    }
+    const g=M.merge(...parts);
+    g.castShadow=false;g.twoSided=true;g.fogPierce=.61;
+    return BL.pokerMarble.staticMesh(g);
+  });
   const mountains=function* (root,lite){
     const rand=BL.math.mulberry32(2309),grid=new Float32Array(1024);
     for(let i=0;i<grid.length;i++)grid[i]=rand()*2-1;
@@ -834,33 +906,26 @@
         }
         if(i%16===15)yield;
       }
-      if(mid===72)closeRidge(g,mid);
-      // A second divide beyond the wooded spurs. Keep the foot below
-      // water, with a different silhouette and cooler, paler rock in haze.
-      const far=M.geometry(),steps=lite?10:15,cols=n*2;
-      for(let i=0;i<=cols;i++){
-        const angle=mid-24+48*i/cols,r=(angle-mid)*pi/180;
-        const fade=BL.math.clamp(Math.min(angle+144,92-angle)/24,0,1);
-        const summit=fade*(192+76*noise(angle*.098)+26*noise(angle*.42)+11*noise(angle*1.12))-16;
-        for(let j=0;j<=steps;j++){
-          const t=j/steps,axis=angle+noise(angle*.15)*t*6;
-          const fold=noise(axis*.3+2*t)+.44*noise(axis*.84-t)+.23*noise(axis*2+t*3);
-          const radius=673-245*t+79*fold;
-          const h=summit*(1-t)-35*t+Math.sin(t*pi)*(41*fold+13*noise(axis*4.1+j));
-          const v=M.pushVert(far,radius*Math.sin(r),h,-radius*Math.cos(r));
-          if(!i || !j)continue;
-          const q=v-steps-1;
-          // Sunward shelves hold snow. The fluted cliffs stay dark
-          // even above the snow line, breaking up the band at altitude.
-          const slope=(far.verts[q*3+2]-far.verts[v*3+2])*.055;
-          const ice=BL.math.clamp((h-108)/41+.57*fold+.47*noise(axis*3.7+j),0,1);
-          const sun=BL.math.clamp(.56+slope,0,1);
-          const l=Math.round(34+sun*21+ice*(24+74*sun)+9*t);
-          M.face(far,[q-1,q,v],[l,l+18,l+40],{emissive:.88});
-          M.face(far,[q-1,v,v-1],[l+8,l+25,l+46],{emissive:.87});
+      // The rail cut exposes the foot of the eastern cliff. Carry its folds
+      // down behind the falling code, losing the cold skylight with depth.
+      if(mid===-24){
+        const bands=6;
+        for(let i=0;i<=n;i++){
+          const foot=i*(rows+1)+rows,x=g.verts[foot*3],y=g.verts[foot*3+1],z=g.verts[foot*3+2];
+          let above=foot;
+          for(let j=1;j<=bands;j++){
+            const u=j/bands,fold=noise(i*.43+j*.86);
+            const v=M.pushVert(g,x,y-146*u*u+2*fold,z-3*fold);
+            if(i){
+              const left=j===1?foot-rows-1:above-bands;
+              const k=Math.round((1-u)**2*(18+5*fold));
+              M.face(g,[left,v-bands,v,above],[7+k,7+1.5*k,12+2*k],{emissive:.84});
+            }
+            above=v;
+          }
         }
       }
-      add(root,mesh(far),24,0,0,-azimuth-pi/2);
+      if(mid===72)closeRidge(g,mid);
       add(root,mesh(g,trees),24,0,0,-azimuth-pi/2);
       yield;
     }
@@ -981,16 +1046,22 @@
     const railX=(z,s)=>trackX(z)+s*1.33*Math.sqrt(1+.000036*z*z);
     for(let z=-portalZ-1;z<portalZ;z+=10){
       const p=[],x=trackX(z),u=trackX(z+10),sill=z===0?3.05:2.35;
+      const bankZ=z+origin,overFalls=bankZ<stationBank && bankZ+10>northBank;
       for(const s of [-1,1]){
         // Low amber markers on the casino side leave the passing names clear.
         const a=x+s*2.28,b=u+s*2.28,signal=s<0?4.22:5.1;
         p.push(beam(a,3.62,z,b,3.62,z+10,.34,iron),beam(a,sill,z,b,sill,z+10,.23,copper),
-          box(a,-5.2,z,.64,17.5,.65,blue),
+          bankZ>northBank && bankZ<stationBank?box(a,1.77,z,.51,3.56,.51,blue):box(a,-5.2,z,.64,17.5,.65,blue),
           box(a,(3.69+signal)/2,z,.1,signal-3.69,.1,copper),box(a,signal,z,.22,.36,.22,s<0?fire:red,1));
         for(let v=z;v<z+10;v+=2)p.push(beam(railX(v,s),4.025,v,railX(v+2,s),4.025,v+2,.15,gold));
         // The concourse crosses underneath this span. Tie it below the deck.
         const top=z===0?-.74:2.4;
-        p.push(beam(a,-7,z,b,top,z+10,.24,iron),beam(a,top,z,b,-7,z+10,.24,iron));
+        // A continuous lower chord carries the open span between the falls.
+        if(overFalls){
+          p.push(beam(a,.12,z,b,.12,z+10,.36,blue));
+          for(let j=0;j<4;j++)p.push(beam(a+(b-a)*j/4,j%2?top:.12,z+j*2.5,
+            a+(b-a)*(j+1)/4,j%2?.12:top,z+(j+1)*2.5,.23,copper));
+        }else p.push(beam(a,-7,z,b,top,z+10,.24,iron),beam(a,top,z,b,-7,z+10,.24,iron));
         for(let j=0;j<5;j++)p.push(beam(a+(b-a)*j/5,j%2?sill+.05:3.6,z+j*2,a+(b-a)*(j+1)/5,j%2?3.6:sill+.05,z+j*2+2,.13,gold));
       }
       for(let v=z;v<z+10;v++)p.push(M.moved(M.turnedY(box(0,0,0,4.6,.19,.48,wood),
@@ -1131,20 +1202,20 @@
     yield* BL.pokerRailwayModels.engine(loco,lite);
     for(const s of [-1,1]){
       for(const z of [2,4.25])p.push(box(s*1.57,3.3,z,.17,2.76,.17,gold));
-      p.push(box(s*1.26,2,-1,.17,.17,6.2,copper),box(s*1.31,1.24,-3.53,.29,.27,.84,red),
+      p.push(box(s*1.26,2,-1,.17,.17,6.2,copper),box(s*1.31,1.24,-3.86,.29,.27,.55,red),
         beam(s*1.7,1.32,-4.5,s*1.7,.26,-5,.14,copper));
       for(let k=0;k<7;k++)p.push(beam(s*k*.24,1.2,-4.51,s*k*.24,.31,-5.19+k*.04,.093,gold));
     }
     for(const s of [-1,1]){
-      for(const y of [1.61,2.59])p.push(beam(s*1.24,y,-3.95,s*1.24,y,1.98,.093,gold),
+      for(const y of [1.87,2.59])p.push(beam(s*1.24,y,-3.95,s*1.24,y,1.98,.093,gold),
         beam(s*1.24,y,-3.95,s*.7,y,-4.23,.093,copper));
-      for(let j=0;j<15;j++)p.push(box(s*1.734,1.385,-4.1+j*.58,.068,.085,.087,gold));
+      for(let j=0;j<15;j++)p.push(box(s*1.734,1.855,-4.1+j*.58,.068,.085,.087,gold));
       p.push(box(s*1.67,4.36,3.14,.12,.32,2.4,red),box(s*1.67,4.19,3.14,.15,.054,2.4,gold),
         box(s*1.43,1.53,-4.64,.29,.28,.15,cream,1),box(s*1.02,3.69,1.62,.16,.81,.18,copper));
     }
     p.push(box(0,.29,-5.05,3.63,.17,.28,red));
     for(const s of [-1,1]){
-      p.push(box(s*1.48,1.42,-.97,.52,.071,5.93,iron),box(s*1.73,1.416,-.97,.04,.054,5.93,gold),
+      p.push(box(s*1.48,1.88,-.97,.52,.071,5.93,iron),box(s*1.73,1.876,-.97,.04,.054,5.93,gold),
         box(s*.377,3.79,-1.28,.073,.733,.105,copper),
         box(s*1.61,3.65,2.07,.198,1.08,.29,red),box(s*1.61,3.65,4.128,.198,1.08,.29,red),
         box(s*1.805,4.87,3.07,.061,.048,3.09,gold));
@@ -1153,7 +1224,7 @@
         const z=-.63+j*.154;
         p.push(drum(s*.68,3.25,z,.058,.57+j*.13,gold,1,8),drum(s*.68,3.78+j*.13,z,.078,.082,copper,.7,8));
       }
-      for(const z of [-3.29,1.54])p.push(drum(s*1.455,1.47,z,.182,.23,copper),drum(s*1.455,1.7,z,.2,.041,gold));
+      for(const z of [-3.16,1.28])p.push(drum(s*1.42,1.91,z,.196,.042,gold));
     }
     p.push(box(0,4.143,-1.28,.84,.08,.107,gold),box(0,4.959,3.09,2.61,.14,1.63,blue),
       box(0,5.037,3.09,2.72,.06,1.7,copper),drum(0,4.065,.41,.16,.042,gold));
@@ -1195,18 +1266,33 @@
         beam(s*1.52,1.33,4.74,s*1.52,2.22,5.72,.05,copper),beam(s*1.52,2.22,6.26,s*1.52,1.33,7.26,.05,copper));
       for(let j=0;j<6;j++)for(const y of [1.34,2.2])
         tender.push(box(s*1.57,y,4.73+j*.51,.053,.066,.065,gold));
-      for(const z of [5.32,6.68]){
-        const tyre=M.lathe({profile:[[0,0],[.53,0],[.56,.025],[.56,.194],[.49,.235],[.42,.235],[.4,.19],[0,.19]],
-          segments:lite?14:24,color:t=>t>.23 && t<.73?"#979398":iron,emissive:.47});
-        tender.push(M.moved(M.turnedZ(tyre,-s*pi/2),s*1.22,.56,z),
-          box(s*1.52,.59,z,.21,.27,.28,copper),box(s*1.64,.59,z,.055,.14,.15,gold),
-          box(s*1.555,.736,z,.136,.063,.59,iron));
-        if(!lite)for(let j=0;j<5;j++)
-          tender.push(M.moved(M.turnedX(box(0,0,0,.044,.053,.808,"#793831"),pi*j/5),s*1.427,.56,z));
-      }
     }
     const bunker=mesh(...tender);bunker.tintedMetal=.42;add(loco,bunker);yield;
-    const gear=yield* BL.pokerRailwayModels.runningGear(loco,lite);
+    const {driverRadius,trailerRadius,trailerAxle,runningGear}=BL.pokerRailwayModels;
+    const gear=yield* runningGear(loco,lite);
+    // Keep the bogies in metres, outside the length scale of the coachwork.
+    // Each frame pivots under the body, with two independently rolling axles.
+    const axle=trailerAxle(lite),bogies=[];
+    const frame=half=>{
+      const parts=[];
+      for(const s of [-1,1]){
+        parts.push(box(s*1.56,.656,0,.148,.133,2*half+.37,iron),
+          box(s*1.635,.733,0,.054,.044,2*half+.34,copper));
+        for(let j=0;j<3;j++)parts.push(box(s*1.63,.547-j*.047,0,.081,.038,1.26*half-j*.18,"#687278"));
+        parts.push(box(s*1.654,.552,0,.081,.264,.096,gold),box(s*1.53,.783,0,.18,.172,.42,iron));
+        for(const z of [-half,half]){
+          parts.push(box(s*1.58,trailerRadius,z,.192,.297,.318,copper),
+            box(s*1.686,trailerRadius,z,.048,.22,.23,iron),box(s*1.722,trailerRadius,z,.04,.134,.134,gold));
+        }
+      }
+      return mesh(...parts);
+    };
+    const bogie=(parent,body,z,half)=>{
+      const pivot=add(parent,body,0,0,z);
+      bogies.push({pivot,front:add(pivot,axle,0,trailerRadius,-half),rear:add(pivot,axle,0,trailerRadius,half)});
+    };
+    bogie(loco,frame(.68),6,.68);
+    const base=2.82*pitch/10,half=.58*pitch/10,truck=frame(half);yield;
     // Brass sill and louvred firebox. The firelight stays inside the cab.
     const live=add(loco,mesh(box(0,2.77,2.22,2.9,.53,.09,fire,1)));
     const grate=[];
@@ -1256,18 +1342,6 @@
         coach.push(box(side*1.57,2.35,s*4.723,.077,2.83,.085,gold),
           box(side*1.24,2.28,s*4.74,.274,.37,.17,iron),box(side*1.24,2.28,s*4.84,.16,.23,.058,"#ff5932",1));
       }
-      // Trussed bogie frames, steel tyres and brass axle boxes.
-      for(const end of [-1,1]){
-        underframe.push(box(s*1.51,.64,end*2.82,.18,.167,1.86,"#556064"),
-          box(s*1.61,.731,end*2.82,.087,.045,1.82,copper));
-        for(const j of [2.24,3.4]){
-          const wheel=M.lathe({profile:[[0,0],[.49,0],[.58,.024],[.58,.18],[.49,.213],[.42,.213],[.42,.175],[0,.175]],
-            segments:lite?10:16,color:t=>t>.23 && t<.69?"#81868a":iron,emissive:.44});
-          for(let k=2;k<wheel.verts.length;k+=3)wheel.verts[k]*=10/pitch;
-          underframe.push(M.moved(M.turnedZ(wheel,-s*pi/2),s*1.23,.56,end*j),
-            box(s*1.61,.57,end*j,.19,.33,.32,iron),box(s*1.72,.57,end*j,.073,.19,.19,gold));
-        }
-      }
       underframe.push(beam(s*1.44,.87,-1.94,s*1.44,.34,0,.079,copper),
         beam(s*1.44,.34,0,s*1.44,.87,1.94,.079,copper),box(s*1.44,.59,0,.082,.54,.082,gold));
     }
@@ -1299,16 +1373,8 @@
         }
       }
     }
-    const body=mesh(...underframe,...coach),train=[loco],links=[],windows=[],flares=[];
+    const body=mesh(...underframe,...coach),train=[loco],links=[],windows=[];
     const hitch=coupling(false,lite),gangway=coupling(true,lite);yield;
-    const cladding=[];
-    for(const s of [-1,1]){
-      cladding.push(box(s*1.747,1.55,0,.02,.92,7.14,"#b12027",.63));
-      for(const y of [1.14,1.96])cladding.push(box(s*1.767,y,0,.03,.044,7.15,gold));
-      for(let k=-3;k<=3;k++)cladding.push(box(s*1.772,1.55,k*1.17,.033,.84,.031,copper));
-    }
-    const crimson=mesh(...cladding),spark=spill(2.19,1.52);
-    spark.imageSurface.blend="add";yield;
     body.tintedMetal=.38;
     const panes=[compartments(9),compartments(6)],wash=spill(13.6,3.76),pulse=[];
     wash.imageSurface.blend="add";yield;
@@ -1361,10 +1427,13 @@
     const saloon=mesh(...observation),dial=medal(1.28,true),bitcoin=medal(.78);
     saloon.tintedMetal=.42;
     yield;
-    for(let i=1;i<maxCars;i++){
+    for(let i=1;i<cars.length;i++){
       links.push(add(root,i===1?hitch:gangway));
-      const last=i===cars.length-1,interest=i>=cars.length;
-      const n=add(root,last?saloon:body);n.scale.z=pitch/10;train.push(n);if(i%4===0)yield;
+      const last=i===cars.length-1;
+      const n=add(root,last?saloon:body);n.scale.z=pitch/10;train.push(n);
+      const car=add(n,null);car.scale.z=10/pitch;
+      bogie(car,truck,-base,half);bogie(car,truck,base,half);
+      if(i%4===0)yield;
       if(last){
         const face=add(n,dial,0,4.51,4.13);
         clockHands.push(add(face,mesh(box(0,.141,0,.052,.35,.04,wood)),0,0,.025),
@@ -1377,16 +1446,8 @@
         windows.push(pane);
       }
       pulse.push(add(n,wash,-1.84,3.02,0,-pi/2));
-      if(interest){
-        add(n,crimson);flares.push(add(n,spark,-1.8,1.08,-4.91,-pi/2));
-      }
-      if(interest){
-        const label=board(n,-1.81,1.55,0,-pi/2,6.42,1.34,"+ $1  /  YEAR","INTEREST  "+(i-cars.length+1),"#ffb258");
-        add(n,label.face.geometry,1.81,1.55,0,pi/2);
-      }else{
-        const plate=coachPlate(i,last);
-        for(const s of [-1,1])add(n,plate,s*1.81,last?1.47:1.56,0,s*pi/2).glow=1.17;
-      }
+      const plate=coachPlate(i,last);
+      for(const s of [-1,1])add(n,plate,s*1.81,last?1.47:1.56,0,s*pi/2).glow=1.17;
     }
     // Shattered amber glints on the basin, clipped by its walkable piers.
     const glints=[],reflections=[],vents=[],embers=[];
@@ -1404,15 +1465,16 @@
     for(let i=0;i<(lite?5:14);i++){steam.push(add(root,plume));sparks.push(add(loco,fleck));}
     const jets=[];
     for(let i=0;i<(lite?4:10);i++)jets.push(add(loco,plume));
-    const move=(distance,t,brake,extra,calm,impact=-1,age=-1,open=0)=>{
+    const move=(distance,t,brake,calm,age=-1,open=0)=>{
       door.position.z=3.1-2.47*open;
-      const front=hiddenArc-((distance+hiddenArc-62)%circuit+circuit)%circuit,spin=-front/.9;
-      const headZ=trackZ(front);
+      // Arc length already accounts for braking. With travel toward -Z,
+      // negative rotation about X cancels that motion at the rail head.
+      const front=hiddenArc-((distance+hiddenArc-62)%circuit+circuit)%circuit;
+      const headZ=trackZ(front),spin=-front/driverRadius;
       for(let i=0;i<train.length;i++){
-        // Braking acts on the whole train. The red coaches are coupled
-        // from their first visible frame, including during the cutaway.
+        // Braking acts on the whole train.
         const n=train[i],z=i?trackZ(front+i*pitch):headZ;
-        n.visible=Math.abs(z)<portalZ+bore+6 && i<cars.length+extra;
+        n.visible=Math.abs(z)<portalZ+bore+6;
         if(i)links[i-1].visible=n.visible && train[i-1].visible;
         if(i)reflections[i-1].visible=n.visible && Math.abs(z)>11 && Math.abs(z)<portalZ;
         if(!n.visible)continue;
@@ -1420,21 +1482,27 @@
           const wave=calm?0:Math.max(0,1-Math.abs(age-16-i*.49)*1.4);
           const glint=reflections[i-1];
           glint.position.z=z;glint.position.x=trackX(z)-2.2;
-          // Shorten each broken reflection as it crosses the weir.
-          const lip=z+origin+BL.pokerGlazing.END_Z;
-          glint.position.y=(lip>0?BL.pokerAquarium.BAY:BL.pokerFloor.TOP)+.034;
-          glint.scale.z=Math.min(.93+.12*Math.sin(t*3+i),Math.abs(lip)/4.4);
+          // Clip reflected windows to the nearer bank. There is no water between them.
+          const bankZ=z+origin,reach=Math.max(northBank-bankZ,bankZ-stationBank);
+          if(reach<=0)glint.visible=false;
+          glint.position.y=(bankZ>=stationBank?BL.pokerAquarium.BAY:BL.pokerFloor.TOP)+.034;
+          glint.scale.z=Math.min(.93+.12*Math.sin(t*3+i),Math.max(0,reach)/4.4);
           glint.glow=.61+.19*Math.cos(t*4+i)+wave*1.84;
           pulse[i-1].visible=wave>0;pulse[i-1].glow=wave*2.74;
           windows[2*i-2].glow=windows[2*i-1].glow=1+wave*2.6;
-          if(i>=cars.length){
-            const unit=i-cars.length;
-            const flash=impact<0?0:Math.max(0,1-Math.abs(impact-1-(unit+1)/1.55)*3);
-            flares[unit].glow=flash*4;
-            if(flash>0){pulse[i-1].visible=true;pulse[i-1].glow=flash*1.12;}
-          }
         }
         n.position.x=trackX(z);n.position.y=4.1;n.position.z=z;n.rotation.y=Math.atan(.006*z);
+        // Curvature of the parabola at this car. Offset the pivot from
+        // the tangent and turn the wheelsets into the bend together.
+        const slope=.006*z,curve=.006/((1+slope*slope)*Math.sqrt(1+slope*slope));
+        const roll=(front+i*pitch)/trailerRadius;
+        for(let j=i?2*i-1:0;j<=2*i;j++){
+          const b=bogies[j],offset=b.pivot.position.z;
+          b.pivot.position.x=.5*curve*offset*offset;
+          b.pivot.rotation.y=curve*offset;
+          b.front.rotation.x=roll;
+          b.rear.rotation.x=roll+pi/6;
+        }
         if(i && links[i-1].visible){
           // Bisect the adjoining tangents at the two buffer faces. The
           // midpoint of the car centres would drift outside on bends.
@@ -1447,7 +1515,7 @@
       }
       if(loco.visible){
         bell.rotation.x=calm?0:.46*Math.sin(t*4.8);
-        gear(spin+(calm?0:brake*.047*Math.sin(t*36)));
+        gear(spin);
         for(let j=0;j<vents.length;j++){
           const n=vents[j],side=j%2?1:-1,u=(t*1.63+j*.32)%1;
           n.visible=!calm && (brake>.24 || Math.sin(spin+side*1.8)>.41);
@@ -1463,10 +1531,13 @@
         live.glow=calm?1:1.3+.3*Math.sin(t*11);
         for(let i=0;i<jets.length;i++){
           const n=jets[i],s=i%2?1:-1,u=(t*1.86+i*.39)%1;
-          n.visible=!calm && (brake>.05 || Math.sin(spin*2+s)>.32 || u>.44);
-          n.position.x=s*(1.65+u*1.73);n.position.y=.73+u*u*.93;n.position.z=-3.62+u*1.69;
+          // Quartered cylinders exhaust alternately. Let each puff fade as
+          // it leaves the drain cock instead of blinking the whole jet off.
+          const release=.5+.5*s*Math.cos(2*spin-2*pi*u);
+          n.visible=!calm;
+          n.position.x=s*(1.78+u*1.27);n.position.y=.714+u*u*.88;n.position.z=-3.62+u*1.69;
           n.rotation.y=-pi*.27;n.rotation.z=i+u;
-          n.scale.x=n.scale.y=.16+u*(.78+brake);n.smokeOpacity=(1-u)*(.38+brake*.46);
+          n.scale.x=n.scale.y=.104+u*(.65+brake);n.smokeOpacity=(1-u)*(.07+.39*release*release+brake*.38);
         }
         driver.pose(t,calm,false,brake+.63*open,-.2+.2*open);
       }
@@ -1607,8 +1678,7 @@
       }
     };
   };
-  // A two-ink engraving for the station broadsheet and the reader's copy.
-  // Each crimson coach represents one extra dollar of annual interest.
+  // A two-ink engraving for the station broadsheet. The crimson coaches are the load.
   const vignette=(c,count)=>{
     const ink="#282126",paper="#f7e5bf";
     c.fillStyle=ink;c.fillRect(0,79,480,2);
@@ -1631,7 +1701,7 @@
       c.fillStyle="#862f21";c.fillRect(x,30,76,33);c.fillRect(x-3,26,82,3);
       c.fillStyle=ink;c.fillRect(x-5,61,86,4);
       for(let k=0;k<2;k++)wheel(x+13+50*k,7);
-      c.fillStyle=paper;c.textAlign="center";c.font="bold 26px Georgia,serif";c.fillText("$1",x+38,54);
+      c.fillStyle=paper;c.textAlign="center";c.font="bold 26px Georgia,serif";c.fillText("IOU",x+38,54);
     }
   };
   // The conductor hauls a loose runner sideways. Draw the two gold
@@ -1767,7 +1837,23 @@
     }
     p.push(drum(8.51,1.068,-4.88,.13,.071,iron),drum(8.51,1.14,-4.88,.099,.11,gold),
       drum(8.51,1.25,-4.88,.033,.072,cream),box(7.64,1.079,-4.9,.47,.052,.29,cream));
-    stationSign(root,8,2.99,-4.978,0,3.19,.79,"TICKETS");
+    stationSign(root,8,2.99,-4.978,0,3.19,.79,"TICKETS","WHAT'S YOUR FIX?");
+    // A brass line in the floor, from the arch to Ada's window and on to the gate. Its arrows light as far as the
+    // visitor's next stop.
+    const guide=[],arrow=mesh(beam(-.15,0,-.17,.12,0,0,.075,gold,1),beam(-.15,0,.17,.12,0,0,.075,gold,1));
+    let reach=0,windowAt=0,aim=0;
+    for(const leg of [[[.7,2.62],[3.2,2.62],[8,-2.2],[8,-3.9]],[[8,-2.7],[9,-2.2],[10.8,-2.2],[11.8,-3.2],[11.8,-5.3]]]){
+      for(let i=1;i<leg.length;i++){
+        const [x,z]=leg[i-1],dx=leg[i][0]-x,dz=leg[i][1]-z,d=Math.hypot(dx,dz),yaw=Math.atan2(-dz,dx),n=Math.max(1,Math.round(d/1.15));
+        p.push(M.moved(M.turnedY(box(0,0,0,d,.012,.05,gold,.5),yaw),x+dx/2,.03,z+dz/2));
+        for(let k=0;k<n;k++){
+          const u=(k+.5)/n,at=add(root,arrow,x+dx*u,.036,z+dz*u,yaw);
+          at.scale.y=.3;guide.push({node:at,at:reach+d*u});
+        }
+        reach+=d;
+      }
+      if(!windowAt)windowAt=reach;
+    }
     flush();yield;
     // Five inspection rails. Readings are local to the visitor. The
     // signed-in room and the live block register never see a test result.
@@ -1934,8 +2020,12 @@
           beam(x+side,y-.135,z,a,h-.135,z+span/20,.189,iron));
       }
       p.push(box(x,y-.275,z,2.22,.119,.19,wood));
-      if(j%4===0)p.push(box(x,(y-5.34)/2,z,.39,y+4.66,.37,iron),
-        box(x,y-.43,z,2.11,.19,.24,copper));
+      if(j%4===0){
+        // Cantilever the incline from the viaduct instead of planting posts in the gap.
+        const girder=trackX(z)-2.28;
+        p.push(box(x,y-.43,z,2.11,.19,.24,copper),
+          beam(x,y-.48,z,girder,.12,z,.24,blue),beam(x,y-.48,z,girder,2.35,z,.17,copper));
+      }
     }
     flush();yield;
     const cage=[box(0,-.18,0,2.74,.29,3.25,iron),box(0,-.056,0,2.81,.067,3.27,gold),
@@ -1975,6 +2065,11 @@
     move();
     const update=(t,age,seed,calm,round,dt)=>{
       work(t,age,round);
+      const end=aim?reach:windowAt,wave=t*4.6%(end+4);
+      for(let j=0;j<guide.length;j++){
+        const {node,at}=guide[j];
+        node.glow=at>end?.12:calm?1.2:.62+1.5*Math.max(0,1-Math.abs(at-wave)/1.5);
+      }
       pointer.rotation.z=calm?digit:BL.math.damp(pointer.rotation.z,digit,16,dt);
       for(let j=0;j<5;j++){
         const value=values[j];
@@ -2030,18 +2125,25 @@
     };
     const runner=yield* rugPull(root);yield;
     const miner=yield* clerk(root,36.76,0,30.48,-pi/2,-2);
+    let page=null;
     const allAboard=()=>{
-      departure("ALL ABOARD");departure.flap.scale.y=1;remaining=-1;
+      page=null;departure.head("");departure("ALL ABOARD");departure.turn(1);remaining=-1;
     };
-    const dispatch=(front,t,calm,speaker,block,age)=>{
-      departure.flap.scale.y=calm || age<17 || age>19?1:Math.max(.024,Math.abs(Math.cos((age-17)*pi*.5)));
+    // `flaps` is a pair of lines from the timetable and `turn` how far open they stand. A new block goes first.
+    const dispatch=(front,t,calm,speaker,block,age,flaps,turn)=>{
+      if(block)flaps=null;
+      if(flaps!==page){
+        page=flaps;departure.head(page?page[0]:"");remaining=-1;
+        if(page)departure(page[1]);
+      }
+      departure.turn(page?turn:calm || age<17 || age>19?1:Math.max(.024,Math.abs(Math.cos((age-17)*pi*.5))));
       miner.pose(t,calm,speaker===-2);
       if(block){
         if(remaining!==-block)departure("BLOCK  "+block);
         remaining=-block;
       }
       const next=calm?0:Math.ceil(((lengthAt(front)-4+circuit)%circuit)*period/circuit);
-      if(!block && next!==remaining){
+      if(!block && !page && next!==remaining){
         remaining=next;
         departure(next?"NEXT PASS   /   "+next+" S":"AT THE VIADUCT");
       }
@@ -2052,7 +2154,7 @@
       values[j]=value;
       bays[j]((j+1)+"  "+engines[j].toUpperCase(),line||prompts[j]);
     };
-    return {tick:vault.tick,shuttle,move,gate,runner,allAboard,reading,update,dial,mark,stars,engrave,dispatch};
+    return {tick:vault.tick,waiting:vault.waiting,lead(gate){aim=gate;},shuttle,move,gate,runner,allAboard,reading,update,dial,mark,stars,engrave,dispatch};
   };
   const build=function* (parent,lite,vapour){
     const root=add(parent,null,edge,0,origin);root.visible=false;
@@ -2065,5 +2167,5 @@
       for(let i=0;i<2;i++)stock.clockHands[i].rotation.z=hands[i].rotation.z;
     }};
   };
-  BL.pokerRailway={build,vignette,alpine,dock,edge,cab,origin,shift,engines,cars,pitch,tailZ,aisle,circuit,period,speed,trackZ,fir,hallBays,hallWidth,clerestory,waiting,stationSeats,seats,seatedAt,bench,readingTable,seatShade,mesh,add,board,carpet,medal,spill,floorPanel,panel,arch,clerk,box,beam,ring,drum,iron,blue,copper,gold,wood,red,glass,fire,cream};
+  BL.pokerRailway={distantValley,diversions,carving,signCell,vignette,build,alpine,dock,edge,cab,origin,stationBank,shift,engines,cars,pitch,tailZ,aisle,circuit,period,speed,trackZ,fir,hallBays,hallWidth,clerestory,waiting,stationSeats,seats,seatedAt,bench,readingTable,seatShade,mesh,add,board,carpet,medal,spill,floorPanel,panel,arch,clerk,box,beam,ring,drum,iron,blue,copper,gold,wood,red,glass,fire,cream};
 })();

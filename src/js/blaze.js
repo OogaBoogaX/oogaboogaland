@@ -159,7 +159,9 @@
     0, 0.9, 0, 0.17, 0.1, 0.17,
     0, 1.12, 0, 0.15, 0.12, 0.15
   ]);
-  const EMBER_POOL = 6;
+  // The hub's smoke belongs to the flame so it scales, disappears and pauses with the pit.
+  const smokeBlock = cached(() => noShadow(box({ w: 1, h: 0.85, d: 1, color: "#928981" })));
+  const EMBER_POOL = 6, SMOKE_POOL = 9;
   // `opts`: x, y, z is the rig's own place in its parent; emitX/emitY/emitZ the pit's world place for the fx; scale;
   // sightHidden for the hub's outline registry; embers `{ fx, bits }` to breathe embers (the hub's ember model).
   const createVoxelRig = (opts) => {
@@ -201,6 +203,13 @@
         p.z *= k;
         blocks.push(p);
       }
+    }
+    const smoke = [];
+    if (o.smoke) for (let i = 0; i < SMOKE_POOL; i++) {
+      const node = createNode({ geometry: smokeBlock(), sightHidden: true });
+      node.smokeOpacity = 0;
+      addChild(root, node);
+      smoke.push(node);
     }
     const embers = [];
     if (o.embers) {
@@ -255,6 +264,18 @@
         }
         rig.light = 1 + flare(st) + gx * 0.5 + flared * 0.5;
         coals.glow = 1.1 + Math.sin(st * 1.7) * 0.15 + flare(st, 2) * 1.5;
+        // Stagger the puffs along one drifting plume. Fade out below the HQ ceiling.
+        for (let i = 0; i < smoke.length; i++) {
+          const node = smoke[i], t = (elapsed / 3.2 + i / SMOKE_POOL) % 1, phase = i * 2.4;
+          const spread = 0.07 + 0.23 * t, size = 0.16 + 0.38 * t;
+          node.position.x = gx + Math.cos(phase) * spread + Math.sin(elapsed * 1.3 - t * 4) * t * 0.3;
+          node.position.y = 0.95 + 2.45 * t;
+          node.position.z = gz + Math.sin(phase) * spread;
+          node.rotation.y = phase + t * 1.8;
+          node.rotation.z = 0.3 * Math.sin(phase + t * 3);
+          node.scale.x = node.scale.y = node.scale.z = size;
+          node.smokeOpacity = Math.min(1, 6 * t) * (1 - t) * 0.45;
+        }
         if (!embers.length) return;
         const ex = o.emitX !== undefined ? o.emitX : root.position.x;
         const ey = o.emitY !== undefined ? o.emitY : root.position.y;

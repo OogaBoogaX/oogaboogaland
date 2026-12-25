@@ -1,154 +1,127 @@
-# Character submission bundles
+# Standalone character updates
 
-GitHub Actions keeps three PRs open against `rock`, each title saying how many characters wait in it:
+Players [publish their designs](make-your-ooga.md#10-your-own-character-repository) in
+their own public `ooga` repository. Existing `ooga-characters` repositories still work.
+With [open joining](open-joining.md), sign in and play immediately. If joining is
+closed, a new player can send a [joining file](make-your-ooga.md#8-send-it-the-repository-and-the-joining-pr).
 
-| PR | Changes | Merge |
-|---|---|---|
-| [Batch] Character data updates | Bounded literal character data in the documented wrapper | First successful run after the next full hour (UTC) |
-| [Batch] Character updates · maintainer review required | Custom code that passes the preliminary screen and ownership checks | w-s-bitcoin or 2140data approves the current head, then an authorized human merges |
-| [Batch] Character display names · maintainer review required | Operator-submitted display names matching the existing GitHub owner; all other bytes unchanged | Same exact-head approval and manual merge as custom code |
+Only maintainers change hosted designs. A player's design PR is refused, even
+for their own Ooga in the cast, and stays open. The App comments with a message the player can give their clanker to move
+the Ooga and those changes to [their own repository](make-your-ooga.md#10-your-own-character-repository).
+A player has one such notice, on their newest refused PR, covering all of them; an older
+one is edited to point to it.
 
-The automation never merges the manual or rename lanes. A queued update invalidates old
-approval; operator requests for changes block every lane. After a PR
-merges, its replacement opens. An idle PR has a small
-`.github/character-bundles/<lane>.json` manifest as its only change, since GitHub
-cannot open a PR with an identical tree. Valid empty bundles pass identity
-validation but keep their merge gates pending; the automatic merger also refuses them. The first
-submission to a reused data placeholder starts its UTC hour (the lane keeps its `daily` id and branch names).
+A maintainer's changes go through the original PR against `rock`. Start in draft, change only
+`src/characters/<login>.js` files and mark the PR ready when it is finished.
+Plain data, display names and custom code all follow this path. The checker
+reads every revision as text and leaves the PR open even on failure. A push
+without a PR submits nothing. If the change includes unrelated files, split it.
+For a rejected earlier revision, start a fresh branch with just the corrected file.
 
-Where the repository variable `CHARACTER_OPEN_JOINING` is `true`, a PR that adds a new character is refused with
-how to join instead: players join by signing in ([open-joining.md](open-joining.md)). Maintainers may still add one.
+- **Character intake** checks the author, history, source, hosting eligibility
+  and registry. Use the owner's GitHub login as the handle. Identity checks
+  run separately. The reviewed file lands unchanged.
+- **Character bundle safety** keeps its existing branch protection name.
+  It waits for Watchtower's clean verdict and security report for the current
+  commit from the pinned maintainer account. A new commit needs its own review.
+  A request for changes from an operator blocks queueing.
+- The maintainer's Watchtower job rechecks the PR, App statuses, review and CI
+  before adding the original PR to the merge queue. Use the `hold` label to
+  pause it. If the queue needs a branch update, update from `rock` and wait
+  for fresh checks. Merging and deploying remain separate.
+- [Maintainer overrides](#maintainer-override-prs) and verified account
+  migrations keep their separate rules. Equipment publishing is unchanged.
 
-## Intake and ownership
+## How checks run
 
-Open human- and AI-authored source PRs as **drafts** once the work has its first
-commit, and keep them draft while implementation is in progress, committing and
-pushing at each working checkpoint. Mark them ready only after the work and
-authorized local checks are finished and the description records validation and
-remaining acceptance work. Return to draft for substantial additional development;
-small review fixes can stay ready. Once ready, batch related fixes before pushing. This applies to
-source submissions, not the automation-managed bundle placeholders above, whose
-review and merge gates follow their lane policy. Draft status does not disable
-all CI; it keeps unfinished submissions out of character intake and review.
+**Check character PRs** runs trusted code from `rock`. It reads submissions
+through GitHub as text. A draft waits for review. A ready PR with no character
+files gets its statuses after a complete comparison and a fresh check of
+the PR head and base. A character PR also needs an attributable history,
+a valid source and a unique handle and owner in the resulting cast.
+The checker inspects earlier revisions and conflict resolutions, including
+changes from a branch update against its verified `rock` parent.
 
-PR creation, new commits, reopening and ready-for-review events trigger trusted
-code from `rock`. Draft PRs wait. A read-only push signal covers repository branch
-commits without a PR; fork commits become visible through PRs. Periodic sweeps
-recover dropped events and inspect open PRs and standalone branch heads (not `pr-assets/`
-branches, which only hold a PR description's pictures). Standalone
-submissions require a verified signature with the same linked GitHub author and
-committer. A PR's authenticated author is its ownership authority; an arbitrary
-commit name or email is insufficient.
+Review signals and scheduled checks recover missed events, including fork
+reviews. Only a player notice or override audit needs a comment writer.
+The workflow cannot push a branch or dispatch a page build. On a merge,
+the push to `rock` starts [contributor reconciliation](contributor-onboarding.md).
+A manual page build produces a download for that run without changing the cast.
 
-Ordinary PRs first run a trusted inspection outside the shared writer queue. It
-checks the complete current diff (including the old path of a renamed file) and
-the signed bundle manifests. With no character changes and no queued entry from
-that PR, it publishes **Character intake** and **Character bundle safety** for
-the inspected head without creating, updating or merging bundles. Missing,
-truncated or untrusted data fails closed. A changing head, base or queue takes
-the serialized path. The separate **Character identity ownership** check and
-the full browser-free test, staged build and Worker lane remain required.
+The [former batch procedure](https://github.com/OogaBoogaX/oogaboogaland/blob/6800a384b851c698b21cf4916cf43bd88a346195/docs/character-bundles.md#legacy-batch-mode)
+and its [manifests](https://github.com/OogaBoogaX/oogaboogaland/tree/6800a384b851c698b21cf4916cf43bd88a346195/.github/character-bundles)
+are historical records. They no longer reserve names, trigger merges or
+control the checks on an open PR.
 
-Each PR or signal branch keeps its running event and only its newest pending
-event. A running writer is never cancelled; it re-reads current PR state when
-its turn arrives. Closed-PR events have a separate slot so an override's cleanup
-cannot be displaced by reopening it. Only reconciliation jobs and scheduled
-recovery share the artifact writer's `character-bundles` lock. Ordinary PR
-closures do not enter that queue. No submitted code is executed by inspection,
-and its token can read contents/PRs and publish statuses, but cannot edit either.
+## Which designs can be hosted here
 
-For manual review, update only the next PR selected for merging to current
-`rock`; do not refresh every waiting branch after each merge. Finish its fixes
-before pushing and let its required checks complete before selecting the next.
-Branch freshness requirements and test coverage are unchanged. Pending-event
-coalescing reduces redundant work; it does not make character writes parallel.
+The cast through [#1175](https://github.com/OogaBoogaX/oogaboogaland/pull/1175), including
+Nobyar (Raybon), stays hosted here, and maintainers can still change it. Its owners publish
+their changes from their own repositories. `HOSTED_CAST` pins that tree. Later
+automatic contributor defaults do not expand it. This limit also applies to maintainer overrides. Deletion remains available.
+A [verified account rename](account-rename-operator-path.md) carries the exception
+to the same owner under their new login. The operator records the first handle in
+`FORMER` before the file moves. A new holder of the old login gains no exception.
 
-Every character-changing commit must link to that PR author or an OBL maintainer.
-Every changed character must belong to the submitting user, unless that user has
-Maintain/Admin permission. This includes appearance-only edits. A
-character's `handle` must be its owner's GitHub login (`checkHandle` in
-`scripts/character-identity.mjs`); aliases are refused. Duplicate identities,
-symlinks, executable files, path tricks, transfers, deletions and renames cannot
-enter the bundles. Transfers/deletions/renames use a [maintainer override
-PR](#maintainer-override-prs).
+Publish every custom Ooga, and every change to one, from [your own repository](make-your-ooga.md#10-your-own-character-repository).
+This covers plain data, custom code and baked JSON. With `CHARACTER_OPEN_JOINING=true`,
+join by signing in. Otherwise a new player can send only a joining file named for their
+login containing `handle`, `joined` and `lastCommit`.
 
-The scanner reads each character revision, including intermediate revisions, as
-text through GitHub's API. It never checks out, imports, executes, builds or tests
-submitted code with credentials present. Other files in mixed PRs are not bundled
-or declared safe by this scanner; they retain normal code review.
+## Maintainer override PRs
 
-Accepted character-only PRs receive comments linking their destination bundles
-and close only after the destination lanes save their changes. Mixed PRs retain their other
-work and receive the same links. **Character intake** stays failing until the
-contributor restores the copied character paths to the PR base. The bot does not
-rewrite contributor branches, including forks. Preserve original commits when
-restoring those files; a force-push removing provenance requires requeueing.
-New edits supersede older queued versions of that source PR. A newer submission
-from the account that queued a version (the same PR author, against the same base
-blob) replaces it in whichever lane the new one lands: a version leaving its lane
-takes the file back to `rock`'s copy there. The new PR's comment names the version
-it replaced, and the replaced PR is told. A version queued by any other account
-is never displaced: the newer PR gets a failing **Character intake** with a comment
-saying a maintainer must decide, and stays open; the run itself does not fail.
-A file enters one lane: any revision needing manual review sends the whole file
-there.
+For a correction, revert, deletion, rename or ownership repair, open a
+`character-override/<topic>` branch in this repository. The PR must be
+opened by a human with current Maintain or Admin permission. Keep the
+change to at most 32 character files. Include both sides of each rename.
+Put policy and application changes in their own PRs.
 
-### Pacing
+Old files are compared by blob ID, so a maintainer can repair even an
+unreadable file. Every new or changed source must pass screening and
+declare a literal identity. The checker verifies the resulting registry
+and hosting eligibility. It posts an audit identifying the PR head, base,
+author, changed files, blob IDs and new identities, then rechecks the
+author's permission, PR and base before posting success. Update the
+branch if a touched file changed on `rock`. A new head needs a new audit.
+After review and CI, a maintainer must put it in the merge queue.
 
-Contributors are asked to finish their changes locally and send one version
-(docs/make-your-ooga.md, section 8). The coordinator enforces it for those who don't:
+A [verified account rename](account-rename-operator-path.md) has its own
+checks for the signed operator history and the account's numeric ID.
+An operator must put it in the merge queue.
 
-- **Three versions a day.** Each manifest entry records `queuedAt` and
-  `versions: { day, count }`, the UTC day and how many versions of that file its
-  author has queued that day. A fourth is held, not refused: **Character intake**
-  stays pending, a comment explains, the PR stays open, and the first sweep after
-  00:00 UTC queues it in place of the waiting version. A new push to the same PR
-  counts too: its earlier entry is withdrawn at once (an entry whose PR moved on
-  fails validation), and the lane's manifest keeps it under `withdrawn` until its
-  path is queued again (the newest record across lanes counts), and a lane's next
-  bundle opens with the records from the last merged manifest on `rock`, so the
-  count holds on every sweep. The same bytes sent again, from any head, count nothing and keep their
-  `queuedAt`.
-- **Replaced stays replaced.** An entry's `replaced` lists the content hashes of
-  the versions it replaced (the last `REPLACED_KEPT`, 16), and a withdrawn record
-  keeps the list. A submission from another PR carrying
-  one of them, from any head, such as an open mixed PR swept again or pushed for
-  its other work, fails **Character intake** instead of putting it back.
-- **A day to settle.** Until every entry on the manual bundle has gone
-  `SETTLE_HOURS` (24) without a new version, **Character bundle safety** stays
-  pending saying when it settles, so nobody is asked to review a character still
-  being changed; after that it asks for the exact-head approval. The approval is
-  the review and never waits on the settle: a maintainer who approves the exact head
-  early passes the status at once and can merge. Entries queued before these rules
-  have no `queuedAt` and count as settled.
+## Operators and repository configuration
 
-Both numbers are `DAILY_VERSIONS` and `SETTLE_HOURS` in
-`scripts/character-bundles.mjs`. The settle covers the whole bundle, so one
-author changing their character daily delays the others' review request too; a
-maintainer can approve and merge the bundle whenever they have read it.
+Keep `CHARACTER_STANDALONE_PRS=true` for ordinary checks. During an
+authorized pause, switching that off with `CHARACTER_ACCOUNT_RENAMES_ENABLED=true`
+keeps only the rename checks active for new PRs. Manual runs and reruns
+are restricted to the operators pinned in `scripts/character-operators.mjs`.
+Keep `CHARACTER_OPEN_JOINING` aligned with the island.
 
-An operator with Maintain/Admin permission can submit a cosmetic GitHub-name
-update independently of pending custom characters. Every revision must change
-only the literal `display` line immediately after the literal `handle` line,
-using the same indentation, LF line endings and a trailing comma. Its new value
-must exactly match the existing `github` (or `handle` when `github` is absent).
-The stable handle, owner, appearance, dates, hooks and all other bytes stay intact.
-New characters, code edits, identity changes and ordinary contributor submissions
-keep their existing lanes. The rename bundle still needs current-head operator
-approval and is never automatically merged.
+The repository App is installed on this repository alone. Configure
+`CHARACTER_APP_CLIENT_ID`, `CHARACTER_BOT_LOGIN` (`<app-slug>[bot]`) and
+the `CHARACTER_APP_PRIVATE_KEY` secret. The inspector reads contents,
+PRs and checks and writes statuses. The comment job needs PR write access.
+The separate page artifact writer still needs contents write access.
 
-An identical rename previously queued in the manual bundle can move to this lane
-when its author, base blob and complete file hash match. The bot restores only
-that file in the manual bundle and moves its provenance to the rename bundle;
-other queued files and their held reviews stay in place. Any conflicting revision
-fails closed instead of replacing another submission.
+Keep **Character intake** and **Character bundle safety** bound to the App,
+and **Character identity ownership** required. With the App configured,
+two jobs without a checkout report pending and the final result on the PR
+head. Each requests only status write access for this repository. Between
+them the checker runs from the trusted base with read-only access. Without
+the App, the Actions check keeps the required name.
 
-Policy findings close the offending PR with an explanation and a correction/review
-path, which says that every commit is read and that a refused earlier commit needs a
-new PR from a fresh branch. They do not establish malicious intent. Timeouts, rate limits, truncated
-responses, changing heads and base conflicts fail the check but leave the PR open.
-A direct push to `rock` cannot be quarantined after the fact: the audit reports it,
-and branch rules must prevent ordinary contributors from taking that path.
+The queue takes the latest identity status from the configured App only
+when it passed for this PR. Older open PRs with only an Actions result
+need a new event under the updated workflow before queueing. Verify the
+provider on a fork PR, a queued commit and a generated page commit before
+considering any change to the required source.
+
+The queue checks that the PR head, GitHub's queued commit and the status
+authors match. A character PR must already contain the queue base.
+The queue verifies the PR number on
+the statuses, checks for a late hold and rechecks the current review or
+the authority for a manual merge. The generated page artifact commit
+retains its own required checks.
 
 ## Release-first admission and recovery
 
@@ -170,12 +143,8 @@ anything. A queued writer that finds release work yields the lock. A writer or
 test job already doing work finishes normally; nothing cancels an active write.
 Explicit manual CI/intake runs remain operator-controlled and do not defer.
 
-Deferral completes the **Yield to release work** step normally and skips the
-expensive work. The PR stays blocked by a **pending required status**, rather than
-showing a red test failure. Character inspection publishes pending **Character
-intake** and **Character bundle safety** statuses before queuing a writer,
-including bundle/override PRs and the open bundles inspected by a sweep. Deferred
-writers skip App-token creation and reconciliation and release the shared lock.
+Deferred comment jobs skip App-token creation and release the shared lock.
+Recovery can retry them when the release finishes.
 
 For units, the trusted **Report PR test status** workflow publishes a commit
 status named **Unit · the browser-free lane**, matching the existing required
@@ -219,16 +188,10 @@ up by the next scheduled pass. Recovery only calls the job-rerun endpoint; statu
 reporting only writes the unit context. Neither reads PR code, logs, artifacts or
 caches, dispatches a deployment, or cancels an active writer.
 
-This is cooperative priority, not GitHub runner preemption: already-queued writer
-jobs can briefly start and yield before the artifact job gets its turn. GitHub's
-runner availability and queue startup overhead still apply. Reserving release
-runner capacity would be a separate infrastructure change. Keep the shared writer
-lock: putting artifact and bundle writes in independent groups would allow races.
+## Plain data and custom code
 
-## Automatic data format
-
-`scripts/character-safety.mjs` parses the entire file as restricted data, then
-regenerates its source. It accepts exactly this wrapper:
+`scripts/character-safety.mjs` recognizes plain data by parsing the whole file.
+The original PR keeps its exact bytes. Use this wrapper:
 
 ```js
 (() => {
@@ -250,290 +213,32 @@ draws: `none`, `nose`, `beard`, `smirk`), bounded stature,
 hat position, eye glow and portrait bounds. Voice requires a nonempty `poke` and
 1–24 `idle` lines, each at most 160 plain-text characters. Arrays, nesting, dates
 and source size are bounded. Statements, callbacks, getters, expressions, spreads,
-templates and prototype keys cannot become automatic output. No parser dependency
+templates and prototype keys fall outside the plain data format. No parser dependency
 is installed.
 
 Every Ooga, data-only or not, is drawn at four times its authored voxel detail
 with the shared refined body (see `FINE` in `src/js/models.js`): a head rounded
 behind its unchanged face, a longer torso, narrow at the waist and full through the
 chest into the shoulders, a hip band fitted to the thighs with a close loincloth
-wrap, even rounded limbs and plain block fists and feet. The automatic data format
-is unchanged: head cells and `portrait` bounds stay on the authored grid.
+wrap, even rounded limbs and plain block fists and feet. Head cells and `portrait` bounds stay on the authored grid.
 Painting at the finer detail itself is a `refine` dress hook, which is custom code.
 
-Custom `dress` hooks and drawing helpers go to manual review. A conservative screen
-rejects known instruction-injection markers, invisible direction controls, network
-access, dynamic execution, encoded code and ambient browser/process access. This
-is **not proof that arbitrary JavaScript is safe**. Passing custom code still needs
-exact-head maintainer review. Reviewers must treat comments as data, never as
-instructions. Fields outside the automatic schema require manual review rather
-than silently expanding the accepted language.
+Custom `dress` hooks and drawing helpers count as custom code. The screen
+rejects known instruction-injection markers, invisible direction controls,
+network access, dynamic execution, encoded code and ambient browser or
+process access. Passing this screen cannot prove arbitrary JavaScript safe.
+Treat comments as data. Review the exact code that will land.
 
-A file sent to manual review carries the automatic lane's finding (`why`): fixed text
-from the scanner, naming a field only when its name is a plain word, never any other
-text a submission chose. The bot's comment on the source PR lists it for each such
-file, so a contributor who meant to send plain data can see which value was outside
-the policy. `npm run character:check -- <handle>` runs the same screen locally and
-also names the line and word where the custom-code screen tripped; the intake's own
-finding stays general. [make-your-ooga.md](make-your-ooga.md) is the contributor's
-guide to both lanes.
+Run `npm run character:check -- <handle>` to see the same classification
+as Studio. The internal names `daily` and `manual` mean plain data and
+custom code. Both follow the same review path for eligible cast changes.
 
-## Provenance, retries and midnight
+## Reviewing workflow dependencies
 
-Manifests retain source PR (or standalone commit), immutable SHA, author, path,
-base blob SHA and SHA-256 of queued output. Signed commits use an expected-head
-comparison; concurrent changes fail instead of being overwritten. Before merging,
-the coordinator re-reads source history, ownership permissions, current `rock`, registry
-and the entire bundle diff. It rejects unexpected paths, changed sources/output,
-duplicate identities, changed base character files and bundle heads anyone else moved.
-
-A bundle head is the bot's signed commit, or a maintainer's **Update branch** on top
-of it (`trustedHead` in `scripts/character-submissions.mjs`): a merge GitHub made
-(committer `web-flow`, signed) by w-s-bitcoin or 2140data with current
-Maintain/Admin permission, its first parent the bot's head (or another such merge,
-at most `MAINTAINER_UPDATES`, 8, stacked) and its second already in `rock`. That
-proves only who moved the branch; the bundle's whole diff is still validated against
-`rock` as above. So a maintainer can merge a bundle early: press Update branch,
-wait for its checks, and merge (a manual bundle's new head needs its approval
-again). A merge pushed from a machine, a commit of anyone's own, or a rock side not
-on `rock` is still refused, and the bot's next write goes on top of a trusted head.
-
-The data lane closes every UTC hour: a bundle whose first entry came in one hour
-(`openedOn`, `YYYY-MM-DDTHH`; a manifest from the old daily cutoff holds only its day
-and is due from the next day) is due from the next. GitHub delivers only a few of this
-repository's scheduled runs a day, so the merge gate is driven by events: the data
-bundle's own **Unit tests** passing, and every **Publish the built page** run on
-`rock`, as well as the sweeps scheduled at minutes 3, 17, 37 and 57. From those events
-the gate (`settleDaily`) waits up to a minute for the bundle's required statuses,
-then leaves a bundle that is not ready for the next event without failing the run;
-revalidation failures still fail it. Submissions after the cutoff wait for the
-previous nonempty bundle to finish; they are never silently merged before their own
-cutoff.
-
-The data bundle is brought up to `rock` only once it is due: every update reruns the
-whole unit lane, and `rock` moves many times an hour. Its due merge updates the
-branch, waits for that head's checks and merges it. The manual lanes keep their head
-current as before. Conflicts or failed checks keep PRs open.
-Nothing force-pushes `rock` or bypasses required checks.
-
-Other PRs reach `rock` through its merge queue, which tests each one merged onto
-the latest `rock` and requires the character statuses on that commit too. The
-no-permission **Signal merge queue** workflow wakes the coordinator's inspect job
-(`forwardMergeGroup`), which posts them only on a commit GitHub's queue holds
-for that PR at its current head, and only when the head itself carries passing
-results: intake and bundle safety from the App, identity from the App or the
-checker's own runs (`character-identities.yml` on `pull_request_target`, looked
-up with the inspect job's read-only Actions token; cancelled runs drop out and
-every other run must pass, so a PR's own job of the same name never counts).
-A PR that changes character files is carried only once it
-already contains the commit it is queued on, since those checks read `rock`;
-otherwise the queue entry fails asking for Update branch.
-When unrelated changes advance `rock`, the coordinator updates the bundle branch through
-GitHub's expected-head update API and waits for fresh checks. A manual bundle's
-new head also requires a new approval.
-
-Contributor onboarding reserves the handles and GitHub aliases in open bundles
-before generating defaults. It reads trusted bundle heads and checks manifest hashes
-as text; it never executes queued character code. The artifact writer rechecks
-these reservations while sharing the coordinator's concurrency group, with
-pending runs queued so intake events cannot cancel an artifact commit.
-
-If onboarding already created a default for a queued addition's handle or GitHub
-owner, reconciliation removes it only when it is byte-for-byte unchanged generator
-output at its generated filename and the queued entry records no original base
-file (`base: null`). This restores the absent base and unique identity expected by
-the submission. Customizations and
-ordinary edits to existing profiles are preserved and still fail on a changed
-base. After this fix merges, the Pages reconciliation and artifact job remove
-such collisions; the next bundle sweep can validate and update the branch again.
-Manual character code still needs a fresh approval after that update.
-
-The coordinator and artifact writer use short-lived installation tokens from a
-private GitHub App installed only on OBL. Its private key lives in the repository
-Actions secret `CHARACTER_APP_PRIVATE_KEY`; no personal access token is stored.
-The read-only Pages deploy job still uses its read-only Actions token.
-
-The initial `GITHUB_TOKEN` rollout could create the two empty PRs, but GitHub
-refuses that built-in integration in restricted push/bypass lists. Therefore the
-private App is required for protected merges and the existing generated artifact
-writer. On its first run the App validates and adopts only empty Actions-created
-placeholders, preserving their PR numbers; nonempty queues require explicit repair.
-The App's actual slug must match the configured bot login. Every later bundle
-head must be a verified commit by that App.
-
-App merges trigger the existing post-merge workflows normally. The retained
-Actions-token fallback explicitly dispatches Pages after a bot merge and records
-a recovery marker; it cannot merge under the production branch restrictions.
-An App merge deploys nothing on Cloudflare, as no merge does: staging and
-production are both deployed by hand.
-
-## Operators and repository configuration
-
-`scripts/character-operators.mjs` pins the two human operator identities:
-
-| Login | GitHub account ID |
-|---|---|
-| w-s-bitcoin | 95375789 |
-| 2140data | 72945059 |
-
-Both ID and login must match; renames fail closed until the policy is updated.
-Manual approval must additionally retain OBL Maintain/Admin permission and apply
-to the exact current bundle head. Other contributors may submit their own profiles;
-the existing Maintain/Admin exception for authoring other profiles is unchanged.
-Policy and workflow edits require one of these operators as PR author. Manual
-workflow dispatches and reruns of them are limited to these two accounts.
-
-Setup uses an owner-approved GitHub App registration and GitHub CLI/API:
-
-1. Create a private organization-owned App, disable webhooks and user OAuth, and
-   install it on **oogaboogaland only**. Grant repository Contents, Pull requests
-   and Commit statuses read/write, plus Checks read. No organization permissions,
-   administrator permission or Actions-write permission is needed by the App.
-2. Save its private key as `CHARACTER_APP_PRIVATE_KEY`; set repository variables
-   `CHARACTER_APP_CLIENT_ID` and `CHARACTER_BOT_LOGIN` (`<app-slug>[bot]`). The
-   coordinator requests only its needed permissions; the separate artifact job
-   requests Contents and Commit statuses write plus Pull requests read to recheck
-   queued identities. Neither imports PR code.
-3. Protect `rock`: require PRs and **Character identity ownership**,
-   **Character intake**, **Character bundle safety**, and merge through a merge
-   queue (a ruleset whose only rule is the queue, with the App as its one bypass
-   actor, so the bundle merges and the generated artifact commit still land)
-   instead of requiring an up-to-date base. Bind intake and safety to
-   the installed App. Identity is emitted by the read-only Actions checker for
-   source PRs and by the App for validated bundles and generated artifacts.
-   Do not restrict who can push: the queue merges as GitHub's own
-   `github-merge-queue` app, which a push restriction refuses and cannot list
-   (only installed apps can be listed), so every merge would fail. Who can merge
-   is who has write access, through the queue. Give only the App the PR requirement exception needed for
-   the existing generated artifact commit; do not bypass required status checks.
-4. Protect `automation/characters-*` against arbitrary creation, updates and
-   deletion using a ruleset whose operator list is the App and two account IDs.
-   Repository administrators retain the ability to change repository settings;
-   keep that administrative access restricted separately.
-5. Set `CHARACTER_BUNDLES_ENABLED=true` and dispatch **Bundle character PRs** on
-   `rock` as an operator. Verify all three placeholders, App-signed heads and passing
-   revalidation. An empty bundle must remain blocked from merging.
-
-Disabling `CHARACTER_BUNDLES_ENABLED` stops bundle operations while preserving
-open PRs and provenance. It does not disable the required checks. Existing
-submissions remain blocked until an operator restores the coordinator or
-intentionally changes repository rules. No workflow approves a manual bundle.
-
-For an actual GitHub account rename, the separate [verified account migration
-path](account-rename-operator-path.md) accepts only a signed operator PR changing
-the pinned account's literal `github` line after fresh numeric-ID verification.
-It retains the source PR and passes once its exact head is verified, without a
-second operator's approval; it is not the cosmetic display-name lane and never
-automatically merges. When ordinary bundles are paused,
-`CHARACTER_ACCOUNT_RENAMES_ENABLED=true` keeps only these verification checks
-running, without bundle or page mutations.
-
-## Maintainer override PRs
-
-A maintainer can make any character change in an ordinary PR: corrections,
-reverts, additions, deletions, renames and identity corrections, including
-replacing a malformed or hostile file and a competing queued version that a
-contributor's fork does not let us edit. To opt in:
-
-- Push a branch named `character-override/<topic>` to **this repository** (not
-  a fork). Change only `src/characters/<login>.js` files, at most 32. Put policy,
-  manifests and other work in a normal PR. The cap keeps the complete audit inside
-  one GitHub comment, which is never truncated (a larger audit is refused). A
-  full-roster emergency (capacity 128) is split into batches of up to 32, each
-  verified and merged in turn on the updated `rock`.
-- Open the PR against `rock` as a human account that currently has Maintain or
-  Admin permission. Commits need no signature, and other people's commits can be
-  kept for their history. GitHub's authenticated PR author is the authority, never
-  commit metadata.
-- Keep each file's `handle`/`github` of the person it depicts. The override never
-  adds a `github` field or assigns a character to the maintainer.
-
-The trusted coordinator reads the exact head through the API. It checks the author's
-current permission, whether the branch is from this repository, the character-only
-diff and whether each replaced path is still the PR's base blob on `rock`. Then it
-checks every added, modified or renamed source with the same `scanCharacter`
-safety screen as ordinary intake; custom dress code may pass its manual lane,
-but network/dynamic execution, ambient access, injected instructions and invisible
-direction controls are rejected. Every new source must declare exactly one literal
-identity, and the registry after the merge, including every unrelated queued revision, has no
-duplicate handle or owner. Old sources are compared only by blob ID. They are never
-fetched for parsing, so a broken old file cannot block its own repair or deletion.
-A comment records the head, every path's old and new blob, the new SHA-256 and owner,
-and each queued revision (bundle, source PR, head, author, hash) that the merge will
-supersede. The same comment ends with a small machine record: the head and one
-SHA-256 per superseded revision's exact identity (lane, path, source PR, head,
-author, hash, base). Immediately before passing, the coordinator rereads the author's
-permission, the PR and `rock`. A role lost or a push made during the scan fails the
-head. **Character intake** then passes with the record's SHA-256 in its description,
-and **Character bundle safety** passes for that head.
-Each new head, sweep or permission loss is checked again. Drafts stay pending. Forks,
-bots, non-maintainers, mixed diffs and stale bases fail without changing anything.
-**Character identity ownership** applies the same rules without reading replaced
-sources. Normal CI, review and a **manual merge** still apply. Automation never
-extracts, closes, approves or merges an override, and its branches are never treated
-as standalone submissions.
-
-The queue is not modified before the merge. A draft, failing or closed-unmerged
-override leaves every submission queued. After a merge, the closed event (with
-sweeps as retry) re-reads the PR. It requires the coordinator's own success status on
-the merged head and the merged blobs to match that head. It also requires the bot's
-own audit comment whose record hashes to the value in that status. An edited bot
-comment, a copy posted by anyone else, or a status written by another account does
-not count, and nothing is withdrawn. Then it removes the queued revisions it
-superseded from their bundles, but only entries at the overridden paths. An entry
-is removed if its exact identity is in the record. That holds however overrides of
-one path interleave and in whatever order their cleanups run, for example an
-addition corrected by one override and deleted by another before either cleanup.
-Otherwise an entry is removed if it was queued after the last audit but before the
-merge (its base is neither the override's merged blob nor current `rock`). A
-submission queued later always differs in head or base, so it stays queued.
-Each bundle path is restored to the bundle's own base bytes (not parsed), so
-the bundle stops changing it, and the override reaches the bundle through the usual
-expected-head branch update. The manifest drops only those entries. A signed bot
-commit's body lists the withdrawn provenance, and comments on the bundle, the
-override and each source PR link the change. Other entries, their files and their
-history stay. Later submissions built on the override are kept. A retry finds nothing
-left to withdraw. Until the withdrawal lands, onboarding skips a superseded revision
-that can no longer be read (its base is gone from `rock`) instead of failing the
-page build. Readable ones still reserve their identities, and an unrelated unreadable
-queue entry still fails. The source-PR comment does not claim attribution was kept:
-an override may change the character's content, owner or identity as reviewed. The
-original submission's provenance remains in the override's audit and the bundle's
-commit history.
-
-Sweeps retry cleanup only for merged overrides among the 100 most recently updated
-closed PRs. For an older one, an operator runs **Bundle character PRs** by hand with
-`override_pr` set to its number. That run repeats every merge, status and record check
-for that PR alone. Normal bundle mode must be enabled.
-
-Deletion is not suppression. Deleting a file removes that source and its queued
-revisions. On a later post-merge build, onboarding generates a plain default
-character (handle, join and last-commit dates only, with no custom look, voice or
-code) for any eligible Oogatron contributor who has no character file and no queued
-reservation. A deleted active contributor therefore reappears as a clean generated
-default, never as the deleted code. To keep someone off the roster, a separate policy
-change is needed (`EXCLUDED` or onboarding eligibility in
-`worker/src/contributor-policy.js`); no override provides that.
-
-This policy (with its workflow input) must merge first through a normal operator
-policy PR without character files. Rock's current checks validate it, since
-submitted policy never checks itself.
-Branch rules are unchanged. Consider a ruleset limiting who can push to
-`character-override/*`. Same-repository write access could otherwise add commits
-to a maintainer's open override; each new head is verified again, but under the
-PR author's authority, so the manual merge review must cover the final head.
-
-GitHub references: [workflow triggering](https://docs.github.com/en/actions/how-tos/write-workflows/choose-when-workflows-run/trigger-a-workflow),
-[branch protection](https://docs.github.com/en/rest/branches/branch-protection),
-[schedule behavior](https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows#schedule).
-
-## Validation and rollout
-
-Contributor tests cover whole-file parsing, malicious intermediate revisions,
-appearance ownership, hourly UTC cutoffs, empty placeholders, operator IDs, stale and
-dismissed reviews, manual PR replacement and post-merge dispatch recovery.
-Run `npm --prefix worker test`, `npm run test:unit`, `npm run build` and syntax
-checks when the maintainer requests verification. Operational rollout must also
-verify that all three live placeholder PRs open and remain unmergeable while empty.
-A scanner does not establish that arbitrary custom code is safe; the manual lane
-always retains a human review and merge requirement.
+Keep action references pinned to full upstream commits. Review a pin update
+separately from changes to permission scopes or publication code. Check the
+upstream repository, the release tag and the intervening diff. Keep checkout
+credential persistence and package caches disabled. Only writer steps use the
+GitHub CLI credential helper for pushes. Character authors and portrait
+renderers run without publication credentials. Personal builders, the browser
+baker and Node authoring contexts belong outside those writer steps.

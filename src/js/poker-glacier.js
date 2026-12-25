@@ -1292,6 +1292,9 @@
       // Its return must stay beyond the rail all the way down to the lounge.
       const chute=x===far && X===far;
       const centre=point(pane,.5,.45,.72);
+      // The outer face under the terrace backs the waterfall. Draw it with
+      // the rock before the water, keeping the view from inside transparent.
+      const outside=chute?point(rock,.5,.45,.72):0;
       let last;
       for(let i=0;i<=n;i++){
         const t=i%n*tau/n,c=cos(t),s=sin(t),edge=1/Math.max(abs(c),abs(s));
@@ -1329,7 +1332,8 @@
         }
         if(last){
           M.face(pane,[centre,last.glass,glass],blues[3],{emissive:.35});
-          M.face(pane,[centre,glass,last.glass],blues[3],{emissive:.35});
+          if(chute)cutBack(outside,ring[0],last.ring[0]);
+          else M.face(pane,[centre,glass,last.glass],blues[3],{emissive:.35});
           for(let j=1;j<back.length;j++){
             cutBack(last.back[j-1],back[j],last.back[j]);
             cutBack(last.back[j-1],back[j-1],back[j]);
@@ -1480,7 +1484,10 @@
     if(windows.imageSurface){
       windows.imageSurface.atlasMin=[-60,-29,-81];windows.imageSurface.atlasMax=[55,1,46];
     }
-    return {wall:galleryIce(rock,lite),windows,walls};
+    // Consecutive faces follow the individual bays, folds and buttresses.
+    const wall=galleryIce(rock,lite);
+    wall.visibilityOrdered=windows.visibilityOrdered=true;
+    return {wall,windows,walls};
   };
   const lightWalls=M.cached(()=>carveGallery(true)),fullWalls=M.cached(()=>carveGallery(false));
   const galleryWalls=lite=>lite?lightWalls():fullWalls();

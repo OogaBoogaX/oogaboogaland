@@ -113,7 +113,7 @@
   let actors = null, blocks = null, shots = null, splats = null, splatNext = 0, ticks = null, pads = null, crates = null, caches = null, fpGun = null, fpGunL = null, fpFlash = null, fpFlashL = null, zipNear = false, zipLights = null, zipLit = [-1, -1], trampNodes = null, trampSeen = false, powerNodes = null;
   let mapRoot = null, fireNode = null, dancers = null, burnSeen = false, peelNodes = null, catapults = null, catNear = false;
   const iceNodes = {};
-  let tool = "paint", audio = null, unfeed = null;
+  let tool = "paint", audio = null, unfeed = null, stripWatch = null;
   // The live Bitcoin network's say: a block found resets the pads and caches.
   const live = { block: 0 };
   const onFeed = (ev) => {
@@ -206,9 +206,15 @@
       const trolley = createNode({ geometry: BM.trolley(), position: { x: 0, y: C.ZIP_HANG + 0.15, z: 0 }, visible: false });
       // Keep the shared ride physics, but fit the hanging body and bar to this Ooga's shoulders and reach.
       const hip = cave ? cave.root.position.y : 0, armZ = cave ? cave.parts.armR.rotation.z : 0;
-      const hang = cave ? { angle: Math.atan2(-cave.elbow.z, cave.elbow.y - cave.elbow.length),
-        hip: C.ZIP_HANG - cave.parts.armR.position.y - Math.hypot(cave.elbow.y - cave.elbow.length, cave.elbow.z) * cave.armScale } : null;
-      if (cave) trolley.scale.x = Math.max(1, (Math.abs(cave.parts.armR.position.x - cave.parts.armL.position.x) + 0.16) / 0.6);
+      let hang = null;
+      if (cave) {
+        const shoulder = cave.parts.armR.position, dy = cave.elbow.y - cave.elbow.length;
+        const reach = Math.hypot(dy, cave.elbow.z) * cave.armScale;
+        // A forward shoulder reaches back to the cable, leaving less of the arm for the vertical drop.
+        const rise = Math.sqrt(Math.max(0, reach * reach - shoulder.z * shoulder.z));
+        hang = { angle: Math.atan2(-cave.elbow.z, dy) - Math.atan2(shoulder.z, rise), hip: C.ZIP_HANG - shoulder.y - rise };
+        trolley.scale.x = Math.max(1, (Math.abs(shoulder.x - cave.parts.armL.position.x) + 0.16) / 0.6);
+      }
       const chute = createNode({ geometry: BM.chute(0), visible: false });
       // Fit the team pack to the same body-relative back as the island's, including shorter/slim Oogas and ride poses.
       const jetGeometry = BM.jetpack(0);
@@ -249,7 +255,12 @@
         const node = cave.parts.dog;
         removeChild(cave.root, node);
         place(node);
-        pet = { node, x: 0, y: 0, z: 0, heading: 0, step: 0, warm: false };
+        const pack = createNode({ geometry: jetGeometry, position: { x: 0, y: 0.32, z: -0.18 }, scale: { x: 0.55, y: 0.55, z: 0.55 }, visible: false });
+        const flame = createNode({ geometry: BM.jetFlames(), visible: false });
+        addChild(pack, flame);
+        BL.crew.addJetGauge(pack);
+        addChild(node, pack);
+        pet = { node, jet: pack, flame, x: 0, y: 0, z: 0, heading: 0, step: 0, warm: false };
       }
       // The grappling hook's rope and head, hung in world space while it is out, and a coiled
       // hook on the hip while it is held.
@@ -290,6 +301,7 @@
       const t = sim.actors[i].team, a = actors[i];
       a.ring.geometry = BM.ring(TEAM_INDEX[t]);
       a.jet.geometry = BM.jetpack(TEAM_INDEX[t]);
+      if (a.pet) a.pet.jet.geometry = a.jet.geometry;
       a.blob.geometry = BM.splat(TEAM_INDEX[SIM.other(t)] + 2 * (i % 3));
     }
   };
@@ -996,7 +1008,13 @@
   // (or on the board) keeps it up until the next: a phone's way to it. A quiz card takes it down and holds it down.
   const onTallyKey = (e) => {
     if (e.type === "blur") setTally(false, tallyPinned);
-    else if (e.key === "z" || e.key === "Z") setTally(e.type === "keydown" && inRound() && !quiz.open && !panelLive() && !e.metaKey && !e.ctrlKey && !e.altKey, tallyPinned);
+    else if (e.key === "z" || e.key === "Z") {
+      // Caught first, as B is: Z also rises in the shared controls, which jumped and jetted under the tally.
+      const t = e.target;
+      if (t && (t.isContentEditable || (t.closest && t.closest("input, textarea")))) return;
+      if (e.type === "keydown" && !panelLive()) e.stopImmediatePropagation();
+      setTally(e.type === "keydown" && inRound() && !quiz.open && !panelLive() && !e.metaKey && !e.ctrlKey && !e.altKey, tallyPinned);
+    }
   };
   const onTallyTap = (e) => { e.preventDefault(); if (phase === "play" && !quiz.open) setTally(tallyHeld, !tallyPinned); };
   const updateStrip = () => {
@@ -1835,12 +1853,6 @@
       const s = sim.actors[i], h = a.body.rotation.y;
       const under = SIM.groundAt(s.x, s.z, s.y + 0.1, 0.15);
       const flying = phase === "play" && !s.grounded && (s.jetting || s.flight || s.riding || s.y - under > 1.2);
-      if (!p.jet) {
-        p.jet = createNode({ geometry: BM.jetpack(TEAM_INDEX[s.team]), position: { x: 0, y: 0.32, z: -0.18 }, scale: { x: 0.55, y: 0.55, z: 0.55 }, visible: false });
-        p.flame = createNode({ geometry: BM.jetFlames(), visible: false });
-        addChild(p.jet, p.flame);
-        addChild(p.node, p.jet);
-      }
       if (flying || p.air) {
         // Flying: chase a point behind and below, then (its Ooga down) come straight down beside it.
         const tx = s.x - Math.sin(h) * (flying ? PET_FLY_BACK : PET_BACK) + Math.cos(h) * PET_SIDE;
@@ -1920,7 +1932,9 @@
         a.hookHead.rotation.x = a.rope.rotation.x; a.hookHead.rotation.y = a.rope.rotation.y;
       }
       a.chute.visible = s.flight === 2;
-      BL.crew.showJetFuel(a.jet, s.fuel / C.JET_FUEL);
+      const fuel = s.fuel / C.JET_FUEL;
+      BL.crew.showJetFuel(a.jet, fuel);
+      if (a.pet) BL.crew.showJetFuel(a.pet.jet, fuel);
       a.jetFlame.visible = s.jetting;
       if (s.jetting) {
         a.jetFlame.scale.y = 0.8 + Math.random() * 0.5;
@@ -1956,6 +1970,10 @@
       if (!a.cave) continue;
       const p = a.cave.parts;
       a.cave.root.position.y = s.riding ? a.hang.hip : a.hip;
+      if (s.jetting && !s.grounded && !s.crouch) {
+        const roof = SIM.ceilingAt(s.x, s.z, s.y);
+        if (roof < Infinity) a.cave.root.position.y += BL.crew.flightLift(a.cave, roof - s.y, 0, C.HEIGHT, s.y - SIM.groundAt(s.x, s.z, s.y));
+      }
       p.armL.quaternion = null;
       p.armR.rotation.z = s.riding ? 0 : a.armZ; p.armL.rotation.z = -p.armR.rotation.z;
       p.forearmL.rotation.x = p.forearmR.rotation.x = -a.cave.elbow.rest;
@@ -2809,36 +2827,43 @@
   // only glitches away. Reduced motion and Low detail keep the tint and the phantoms but drop the drift and the jitter.
   const MIRAGE = { on: false, spin: 0, jx: 0, jz: 0 };
   const PHANTOMS = 3;
-  // A copy of an Ooga's built body, sharing its geometry, every node in `list` (to flicker them).
-  const ghostCopy = (src, list, copies) => {
-    const n = createNode({ geometry: src.geometry, position: { x: src.position.x, y: src.position.y, z: src.position.z }, rotation: { x: src.rotation.x, y: src.rotation.y, z: src.rotation.z }, scale: { x: src.scale.x, y: src.scale.y, z: src.scale.z }, sightHidden: true });
-    if (src.quaternion) n.quaternion = src.quaternion.slice ? src.quaternion.slice() : src.quaternion;
-    n.visible = src.visible;
-    list.push(n); copies.set(src, n);
-    for (const c of src.children) if (c.visible) addChild(n, ghostCopy(c, list, copies));
-    return n;
+  // A fresh clone from the published build, independent of the rival's match equipment and pose.
+  // Replacing only its body keeps a phantom on its circuit, including its timeout after a hit.
+  let stopMirageUpdates = null;
+  const fitPhantom = (P) => {
+    const cave = models.caveman(contributors.traitsFor(P.name)), body = cave.root, parts = cave.parts;
+    if (P.body) removeChild(P.root, P.body);
+    for (const part of [parts.dog, parts.club, parts.gun, parts.snack, parts.jetpack]) if (part?.parent) removeChild(part.parent, part);
+    for (const arm of [parts.armL, parts.armR]) { arm.quaternion = null; arm.rotation.x = -Math.PI; arm.rotation.z = 0; }
+    parts.forearmL.rotation.x = parts.forearmR.rotation.x = 0;
+    P.legL = parts.legL; P.legR = parts.legR;
+    P.legL.rotation.z = P.legR.rotation.z = 0;
+    P.block.position.y = body.position.y + parts.armR.position.y + (cave.elbow.length - cave.elbow.y) * cave.armScale + 0.48;
+    P.block.position.z = -cave.elbow.z * cave.armScale;
+    P.body = body;
+    addChild(P.root, body);
+    P.list.length = 0;
+    P.list.push(body, P.block);
+    for (const node of P.list) {
+      node.sightHidden = true;
+      for (const child of node.children) P.list.push(child);
+    }
+  };
+  const refreshPhantoms = (handle) => {
+    if (clankNodes?.phantoms) for (const P of clankNodes.phantoms) if (P.name === handle) fitPhantom(P);
   };
   const buildPhantoms = () => {
     const out = [], rivals = [];
     for (let i = 0; i < actors.length; i++) if (sim.actors[i].team !== sim.team && actors[i].cave) rivals.push(i);
     if (!rivals.length) return out;
     for (let k = 0; k < PHANTOMS; k++) {
-      const actor = actors[rivals[k % rivals.length]], cave = actor.cave, list = [], copies = new Map(), root = createNode();
-      const body = ghostCopy(cave.root, list, copies), parts = cave.parts;
-      body.position.y = actor.hip; body.rotation.x = body.rotation.z = 0; body.quaternion = null;
-      // A phantom carries a block, never a copied gun, jetpack, splat or mid-shot arm pose.
-      for (const part of [parts.club, parts.gun, actor.gun, actor.gunL, actor.jet]) if (copies.has(part)) copies.get(part).visible = false;
-      for (const part of [parts.armL, parts.armR]) { const n = copies.get(part); n.quaternion = null; n.rotation.x = -Math.PI; n.rotation.z = 0; }
-      for (const part of [parts.forearmL, parts.forearmR]) copies.get(part).rotation.x = 0;
-      const legL = copies.get(parts.legL), legR = copies.get(parts.legR);
-      legL.rotation.z = legR.rotation.z = 0;
-      addChild(root, body); root.visible = false;
+      const name = actors[rivals[k % rivals.length]].name, root = createNode({ visible: false });
       const block = createNode({ geometry: BM.block(TEAM_INDEX[sim.team]), sightHidden: true });
-      block.position.y = actor.hip + parts.armR.position.y + (cave.elbow.length - cave.elbow.y) * cave.armScale + 0.48;
-      block.position.z = -cave.elbow.z * cave.armScale;
-      addChild(root, block); list.push(block);
+      addChild(root, block);
+      const P = { name, root, list: [], block, r: 3 + k * 1.9, speed: 3.6 + k * 0.5, ang: k * 2.1, gone: 0, x: 0, z: 0 };
+      fitPhantom(P);
       addChild(mapRoot, root);
-      out.push({ root, list, legL, legR, block, r: 3 + k * 1.9, speed: 3.6 + k * 0.5, ang: k * 2.1, gone: 0, x: 0, z: 0 });
+      out.push(P);
     }
     return out;
   };
@@ -3003,6 +3028,7 @@
     audio = BL.blockAudio.create();
     live.block = 0;
     unfeed = BL.mempool.subscribe(onFeed);
+    stopMirageUpdates = BL.characterLive?.subscribe(refreshPhantoms);
     root = createNode();
     clock = daylight.createClock({ hour: hourParam, day: dayParam, now: new Date() });
     hud = hudMod.create({ roster: contributors.activeRoster });
@@ -3012,6 +3038,15 @@
     for (const id of ["board", "results", "strip", "center", "struggle", "struggle-fill", "struggle-left", "struggle-meter", "struggle-word", "notice", "best", "record", "score-blue", "score-red", "own", "theirs", "time", "drop", "summary", "stats", "result-title", "mirage", "rec-mined", "rec-home", "rec-splats", "rec-splatted", "rec-mvps", "trophy-stage", "final-blue", "final-red", "trophy-time", "side-blue", "side-red", "quiz", "quiz-q", "quiz-note", "quiz-fill"]) {
       el[id.replace(/-([a-z])/g, (_, c) => c.toUpperCase())] = document.getElementById(`block-${id}`);
     }
+    // On a phone the feed, map and tally start under these two panels, whose words can take a second line.
+    const hudBox = document.getElementById("block"), panels = el.strip.querySelectorAll(".race-hud");
+    stripWatch = new ResizeObserver(() => {
+      if (el.strip.hidden) return;
+      let y = 0;
+      for (const p of panels) y = Math.max(y, p.getBoundingClientRect().bottom);
+      hudBox.style.setProperty("--block-strip-bottom", `${Math.ceil(y - hudBox.getBoundingClientRect().top)}px`);
+    });
+    for (const p of panels) stripWatch.observe(p);
     el.struggleWord.textContent = COARSE ? "Tap fast!" : "Mash SPACE!";
     el.tallyOwn = document.getElementById("block-tally"); el.tallyBoard = document.getElementById("block-tally-board"); el.tallyCounts = el.tallyOwn.querySelectorAll("b");
     el.tallyLists = { blue: BL.hud.faceScores(document.getElementById("block-tally-blue")), red: BL.hud.faceScores(document.getElementById("block-tally-red")) };
@@ -3119,7 +3154,7 @@
     window.addEventListener("keydown", onBuildKey, true);
     window.addEventListener("keydown", onTabKey, true);
     window.addEventListener("keyup", onCrouchKey);
-    window.addEventListener("keydown", onTallyKey);
+    window.addEventListener("keydown", onTallyKey, true);
     window.addEventListener("keyup", onTallyKey);
     window.addEventListener("blur", onTallyKey);
     el.onPaint = (e) => { e.preventDefault(); if (inRound()) { trigger = true; paint(); } };
@@ -3304,8 +3339,10 @@
     BL.net.setBody(null);
     audio.dispose();
     audio = null;
+    stopMirageUpdates?.(); stopMirageUpdates = null;
     unfeed();
     unfeed = null;
+    stripWatch.disconnect(); stripWatch = null;
     window.clearInterval(stateTimer);
     window.clearTimeout(hintTimer);
     window.clearTimeout(centerTimer);
@@ -3347,7 +3384,7 @@
     window.removeEventListener("keydown", onBuildKey, true);
     window.removeEventListener("keydown", onTabKey, true);
     window.removeEventListener("keyup", onCrouchKey);
-    window.removeEventListener("keydown", onTallyKey);
+    window.removeEventListener("keydown", onTallyKey, true);
     window.removeEventListener("keyup", onTallyKey);
     window.removeEventListener("blur", onTallyKey);
     el.tallyOwn.removeEventListener("pointerdown", onTallyTap);

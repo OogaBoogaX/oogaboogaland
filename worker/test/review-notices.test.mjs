@@ -3,9 +3,10 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createHmac } from "node:crypto";
-import { readFileSync } from "node:fs";
+import { readFileSync, readdirSync } from "node:fs";
 import { DatabaseSync } from "node:sqlite";
 import { createSession, deletePlayer, ensureChatPlayer, upsertPlayerFromGitHub } from "../src/db.js";
+import { retainNoticeStatements } from "../src/review-notices.js";
 import { routeFixture } from "./routes.mjs";
 
 const SITE = "https://site.test", SECRET = "webhook-secret";
@@ -15,7 +16,7 @@ const { createWebhookHandler, createReviewsHandler, noticeFrom, mergedFrom, sign
 const database = () => {
   const sql = new DatabaseSync(":memory:");
   sql.exec("PRAGMA foreign_keys = ON");
-  for (const name of ["0001_init.sql", "0019_rescue_deletion.sql", "0024_review_notices.sql", "0025_review_notices_merged.sql", "0026_character_update_notices.sql"])
+  for (const name of readdirSync(new URL("../migrations/", import.meta.url)).filter(name => name.endsWith(".sql")).sort())
     sql.exec(readFileSync(new URL(`../migrations/${name}`, import.meta.url), "utf8"));
   const statement = (query, args = []) => {
     const execute = (method) => {
@@ -163,6 +164,11 @@ test("review notices: a newer review by the same reviewer replaces one not yet s
   for (let i = 0; i < CAP + 5; i++) await webhook(hook(event({ id: 100 + i, number: 2000 + i })), env);
   assert.equal(rows(DB).length, CAP);
   assert.ok(rows(DB).every(r => r.id >= 100));
+  // A room update uses one of the same slots, even on an already full bell.
+  await DB.batch([DB.prepare("INSERT INTO room_update_notices(player_id) VALUES (?)").bind(AUTHOR),
+    ...retainNoticeStatements(DB, AUTHOR, Math.floor(Date.now() / 1000))]);
+  assert.equal(rows(DB).length, CAP - 1);
+  assert.equal(DB.sql.prepare("SELECT player_id FROM room_update_notices").get().player_id, AUTHOR);
 });
 
 test("review notices: the page reads, marks seen and removes only its own account's, from the site", async (t) => {
@@ -172,6 +178,15 @@ test("review notices: the page reads, marks seen and removes only its own accoun
   let who = { player: { id: AUTHOR } };
   const reviews = createReviewsHandler(async () => who);
   const call = (path, method = "GET", body, origin = SITE) => reviews(new Request(`${SITE}${path}`, { method, headers: { origin, "content-type": "application/json" }, ...(body ? { body: JSON.stringify(body) } : {}) }), env, new URL(`${SITE}${path}`));
+  DB.sql.exec("INSERT INTO room_update_notices(player_id) VALUES (7), (8)");
+  const notices = (await (await call("/api/reviews")).json()).reviews.filter(n => n.state === "room");
+  assert.equal(notices.length, 1);
+  assert.match(notices[0].title, /7.5 × 9 m/);
+  const room = notices[0].id;
+  assert.equal((await call("/api/reviews/seen", "POST", { ids: [room] })).status, 200);
+  assert.equal((await (await call("/api/reviews")).json()).reviews.find(n => n.id === room).seen, true);
+  assert.equal((await call("/api/reviews/" + room, "DELETE")).status, 204);
+  assert.deepEqual(DB.sql.prepare("SELECT player_id, seen FROM room_update_notices").all().map(r => [r.player_id, r.seen]), [[8, 0]]);
   const list = await (await call("/api/reviews")).json();
   assert.deepEqual(list.reviews.map(r => r.id).sort(), [11, 12]);
   assert.equal(list.reviews[0].seen, false);

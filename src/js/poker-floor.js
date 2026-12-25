@@ -219,7 +219,7 @@
   const bridgeSlab = (w,h,d,runner,seed,lite) => {
     // Set the stone back a centimetre so its inner face cannot flicker through the animated lining.
     const y=h/2, hd=d/2, edge=runner+.01, shoulder=w/2-edge, rand=BL.math.mulberry32(seed*7919);
-    const parts=[M.box({w:edge*2,h:.025,d,color:NERO,offset:{y:.0125-y}})];
+    const parts=[M.box({w:edge*2,h:.025,d,color:lite?K.WHITE:NERO,offset:{y:.0125-y}})];
     for(const side of [-1,1]){
       const x=side*(edge+shoulder/2);
       const g=M.box({w:shoulder,h:h+TOP,d,color:K.WHITE,offset:{x,y:TOP/2}});
@@ -228,6 +228,14 @@
       parts.push(g);
     }
     return M.merge(...parts);
+  };
+  // The channel's bed under the open ink, in the deck's marble and with its soft glow. Its top is at y 0.
+  const bridgeBed = (half,d,seed) => {
+    const g=M.geometry(), rand=BL.math.mulberry32(seed*7919);
+    rect(g,-half,-d/2,half,d/2,0,K.WHITE);
+    veins(g,rand,0,0,half-.05,d/2-.05,LIFT,Math.round(half*10),VEINS.field,null,FINE);
+    for(const f of g.faces)f.emissive=.36;
+    return g;
   };
   // Canvas 2D's field tile: the pattern cut into its top side by side (an octagon, or a diamond, in `middle` and the four
   // corner triangles in `corner`), since its painter's sort cannot draw a flat laid over a larger one; plain sides, no veins.
@@ -556,8 +564,10 @@
   // facing +z (the node lays it face up, so its y runs along the room's -z).
   const glossGeometry = () => once("gloss", () => {
     const {lift,bounds}=BL.pokerTreasuryLayout;
+    // End the Vault exclusion at the polished marble. The terrace wraps around the sill.
+    const edges = [-24.25 - WEST_EXTENSION, 24.25];
     const geo = { verts: [], faces: [], lines: [], castShadow: false, reflector: true, gloss: GLOSS, restGloss: true, trimReflectionInstances: true,
-      polishRegion:[bounds.x0,bounds.x1,lift.z+lift.half,11] };
+      filterFloorReflection:true, reflectionEdges:edges, polishRegion:[bounds.x0,bounds.x1,lift.z+lift.half,11] };
     const add = (pts, glossScale = 1) => {
       let area = 0;
       for (let i = 0; i < pts.length; i++) { const a = pts[i], b = pts[(i + 1) % pts.length]; area += a[0] * b[1] - b[0] * a[1]; }
@@ -567,7 +577,7 @@
       geo.faces.push({ i: ids, color: [0, 0, 0], emissive: 0, glossScale });
     };
     const G=BL.pokerGlazing;
-    const xs = new Set([-24.25 - WEST_EXTENSION, G.westDoor.sillInner, lift.x-lift.carHalf,lift.x+lift.carHalf, 24.25, -6, 6, -CHANNEL_HALF, CHANNEL_HALF, -LOCK_WELL.half, LOCK_WELL.half]);
+    const xs = new Set([edges[0], G.westDoor.sillInner, lift.x-lift.carHalf,lift.x+lift.carHalf, edges[1], -6, 6, -CHANNEL_HALF, CHANNEL_HALF, -LOCK_WELL.half, LOCK_WELL.half]);
     const zs = new Set([-36.4, lift.z+lift.half, 36.4, -6, 6, -G.OPEN, G.OPEN, 26,34, LOCK_WELL.near]);
     const X = [...xs].sort((a, b) => a - b), Z = [...zs].sort((a, b) => a - b);
     const bare = (x, z) => (Math.abs(x) < 6 && (Math.abs(z) < 6 || (z>26 && z<34))) ||
@@ -673,5 +683,5 @@
     const dispose = () => { while (root.children.length) S.removeChild(root, root.children[root.children.length - 1]); };
     return { root, gloss, medallions, dispose };
   };
-  BL.pokerFloor = Object.freeze({ gallery, lakeSectors, poolBed, bridgeSlab, chapelFlag, LOCK_WELL, WEST_EXTENSION, GLOSS, Y, TOP, CLOTH, SQUARE, seamX, RUNNER_HALF, MEDALLIONS, ARRIVAL_DIAMOND, INLAYS, STRIP, ORANGE, TILE, MARK, REACH, COIN_X, entrancePair, coinMark, build, tiles, tilesSteps, mark, rosette });
+  BL.pokerFloor = Object.freeze({ gallery, lakeSectors, poolBed, bridgeSlab, bridgeBed, chapelFlag, LOCK_WELL, WEST_EXTENSION, GLOSS, Y, TOP, CLOTH, SQUARE, seamX, RUNNER_HALF, MEDALLIONS, ARRIVAL_DIAMOND, INLAYS, STRIP, ORANGE, TILE, MARK, REACH, COIN_X, entrancePair, coinMark, build, tiles, tilesSteps, mark, rosette });
 })();

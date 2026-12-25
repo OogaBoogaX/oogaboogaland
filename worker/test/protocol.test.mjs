@@ -1,7 +1,15 @@
 // Pure checks on the room's wire format and limits: no Durable Object, no sockets.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { castIndex, claimRefusal, DANCE_MAX, BOUND_XZ, BOUND_Y_MIN, BOUND_Y_MAX, CHALK, VISUAL_BODY, VISUAL_LIMITS, VISUAL_LOWS, MESSAGE_MAX, MOVE_HZ, parseClientMessage, playerFromHeaders, spawnPoint, takeToken } from "../src/protocol.js";
+import { castIndex, claimRefusal, DANCE_MAX, BOUND_XZ, BOUND_Y_MIN, BOUND_Y_MAX, CHALK, BEDS_MAX, VISUAL_BODY, VISUAL_LIMITS, VISUAL_LOWS, MESSAGE_MAX, MOVE_HZ, parseClientMessage, playerFromHeaders, spawnPoint, takeToken } from "../src/protocol.js";
+
+test("regression: escaped Room lines get the chat frame allowance only for speech", () => {
+  const line = { t: "bedroom", op: "say", token: crypto.randomUUID(), text: '"\\'.repeat(80) };
+  assert.ok(JSON.stringify(line).length > MESSAGE_MAX);
+  assert.deepEqual(parseClientMessage(JSON.stringify(line)), line);
+  assert.equal(parseClientMessage(JSON.stringify({ ...line, text: line.text + "x" })), null);
+  assert.equal(parseClientMessage(JSON.stringify({ ...line, op: "pause", on: true })), false);
+});
 
 test("poses inside the bounds are accepted, rounded and their yaw wrapped", () => {
   const m = parseClientMessage(JSON.stringify({ t: "pose", x: 1.23456, y: -7, z: 3, yaw: 7 }));
@@ -66,7 +74,9 @@ test("presentation phases are bounded integers and fit the existing pose envelop
   assert.ok(resting.length <= MESSAGE_MAX, "all presentation fields plus a hammock transition keep the existing 256-byte cap");
   assert.deepEqual(parseClientMessage(resting).r, r);
   assert.equal(parseClientMessage('{"t":"pose","x":0,"y":0,"z":0,"yaw":0,"r":0}').r, 0);
-  for (const r of [null, [], [0, 1, 0], [1, 1, 0, 0, 0, 0], [0, 0, 0, 0, 0, 0], [0, 4, 0, 0, 0, 0], [0, 1, 256, 0, 0, 0], [0, 1, 0, 1001, 0, 0], [0, 1, 0, 1000, 1000, 1000], [0, 1, 0, 0.5, 0, 0]])
+  for (const r of [[1, 1, 0, 0, 0, 0], [33, 2, 3, 0, 0, 0], [BEDS_MAX, 2, 2, 0, 0, 0]])
+    assert.deepEqual(parseClientMessage(JSON.stringify({ t: "pose", x: 0, y: 0, z: 0, yaw: 0, r })).r, r, "a bed, and the side lain on");
+  for (const r of [null, [], [0, 1, 0], [-1, 2, 0, 0, 0, 0], [BEDS_MAX + 1, 2, 0, 0, 0, 0], [1, 3, 0, 0, 0, 0], [1, 2, 4, 0, 0, 0], [1, 2, 0, 1, 0, 0], [0, 0, 0, 0, 0, 0], [0, 4, 0, 0, 0, 0], [0, 1, 256, 0, 0, 0], [0, 1, 0, 1001, 0, 0], [0, 1, 0, 1000, 1000, 1000], [0, 1, 0, 0.5, 0, 0]])
     assert.equal(parseClientMessage(JSON.stringify({ t: "pose", x: 0, y: 0, z: 0, yaw: 0, r })), null, "malformed rest never reserves a seat");
   assert.equal("v" in parseClientMessage('{"t":"pose","x":0,"y":0,"z":0,"yaw":0}'), false);
   assert.deepEqual(parseClientMessage(JSON.stringify({ t: "pose", x: 0, y: 0, z: 0, yaw: 0, v: v.slice(0, VISUAL_BODY) })).v, v.slice(0, VISUAL_BODY), "an older page's pose, without the body's own, still rides");
@@ -439,9 +449,9 @@ test("numeric owner retains the same Ooga and gorilla while a reused login canno
 });
 
 
-test("hub roster handshake accepts only a bounded SHA256 digest while preserving legacy messages", () => {
+test("contract: older hub messages may include a bounded roster digest without changing host selection", () => {
   const roster = "a".repeat(64);
-  assert.deepEqual(parseClientMessage(JSON.stringify({ t: "hub", on: true, props: true, roster })), { t: "hub", on: true, props: true, roster });
+  assert.deepEqual(parseClientMessage(JSON.stringify({ t: "hub", on: true, props: true, roster })), { t: "hub", on: true, props: true });
   assert.deepEqual(parseClientMessage('{"t":"hub","on":true}'), { t: "hub", on: true });
   for (const roster of [null, false, "A".repeat(64), "a".repeat(63), "a".repeat(65), []]) {
     assert.equal(parseClientMessage(JSON.stringify({ t: "hub", on: true, roster })), null);

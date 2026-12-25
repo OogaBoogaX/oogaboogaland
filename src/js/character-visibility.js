@@ -1,8 +1,15 @@
-// Character-attached UI shares one geometric visibility result per frame.
+// Character-attached UI shares one geometric visibility result per frame, held briefly between exact checks.
 (() => {
   "use strict";
-  const BL = window.BL = window.BL || {}, { mat4 } = BL.math, { boundsOf } = BL.scene;
+  const BL = window.BL = window.BL || {}, { mat4, outwardBoxes } = BL.math, { boundsOf } = BL.scene;
   const UP = { x: 0, y: 1, z: 0 }, VERTICES = 64, FRAGMENTS = 1024, EPS = 1e-10;
+  // Whether scenery hides a character holds for HOLD seconds while its head keeps placing the anchor every frame.
+  // The answers past half of that are renewed with the first one due, sharing its pass over the scene's blockers. A view
+  // that moves farther than HOLD_MOVE or turns past HOLD_TURN (a cosine) since the answer asks again at once.
+  // One hidden behind rock is asked about ray by ray over its whole body: past RAYS in a frame the rest of the scan
+  // waits for the next, the last answer standing meanwhile (hidden, for one never answered). Every speaker gets
+  // RAYS_EACH of its own, enough to find one in plain view.
+  const HOLD = 0.1, HOLD_MOVE = 1, HOLD_TURN = 0.99, RAYS = 400, RAYS_EACH = 40;
   const meshes = new WeakMap(), sourceVertices = new WeakMap(), builds = new WeakMap();
   // A witness can lazily bake another actor sharing its source mesh. Keep that bake's cursor separate from
   // the visible-face cursor held across exposed(), so nested blocker queries cannot overwrite its polygon.
@@ -117,7 +124,74 @@
     }
     box[0] = x0; box[1] = y0; box[2] = z0; box[3] = x1; box[4] = y1; box[5] = z1;
   };
+  // Triangle corners store component offsets (three times the vertex ID).
+  // Node counts include the complete subtree, and child IDs need a signed -1.
+  const offsetsFor = length => length <= 65536 ? Uint16Array : Uint32Array;
+  const rangesFor = count => count <= 65535 ? Uint16Array : Uint32Array;
+  const childrenFor = size => size <= 32768 ? Int16Array : Int32Array;
+  // The gallery walls already run in spatial order. Keep neighbouring
+  // triangles together and union their bounds bottom up. A first speech
+  // bubble then needs neither a median sort nor per-triangle scratch.
+  const orderedMesh = function* (vertices, data, slice) {
+    const { offsets, flags } = data;
+    let count = 0;
+    for (let f = 0; f < data.count; f++) {
+      if (!(f & 511) && slice.until !== Infinity && performance.now() >= slice.until) yield;
+      if (!(flags[f] & 1)) count += Math.max(0, offsets[f + 1] - offsets[f] - 2);
+    }
+    const Offset = offsetsFor(vertices.length), Range = rangesFor(count);
+    const indices = new Offset(count * 3), order = new Range(count);
+    // A complete tree stores each level contiguously. Split the original
+    // range evenly across the leaves, retaining the usual twelve-triangle cap.
+    let leaves = count ? 1 : 0;
+    while (leaves * 12 < count) leaves *= 2;
+    const size = Math.max(0, 2 * leaves - 1);
+    const Child = childrenFor(size), bounds = new Float64Array(size * 6), left = new Child(size), right = new Child(size);
+    const starts = new Range(size), counts = new Range(size);
+    let n = 0;
+    for (let f = 0; f < data.count; f++) {
+      if (!(f & 511) && slice.until !== Infinity && performance.now() >= slice.until) yield;
+      if (flags[f] & 1) continue;
+      const start = offsets[f];
+      for (let i = start + 2; i < offsets[f + 1]; i++) {
+        indices[3*n] = 3 * data.indices[start];
+        indices[3*n+1] = 3 * data.indices[i-1];
+        indices[3*n+2] = 3 * data.indices[i];
+        order[n] = n; n++;
+      }
+    }
+    for (let id = size - 1; id >= 0; id--) {
+      if (!(id & 63) && slice.until !== Infinity && performance.now() >= slice.until) yield;
+      const at = id * 6;
+      if (id >= leaves - 1) {
+        left[id] = right[id] = -1;
+        const leaf = id - leaves + 1;
+        const from = starts[id] = Math.floor(leaf * count / leaves);
+        const end = Math.floor((leaf + 1) * count / leaves);
+        counts[id] = end - from;
+        for (let axis = 0; axis < 3; axis++) {
+          let lo = Infinity, hi = -Infinity;
+          for (let j = from * 3; j < end * 3; j++) {
+            const v = vertices[indices[j] + axis];
+            lo = Math.min(lo, v); hi = Math.max(hi, v);
+          }
+          bounds[at + axis] = lo; bounds[at + axis + 3] = hi;
+        }
+      } else {
+        const a = left[id] = 2 * id + 1, b = right[id] = a + 1;
+        for (let axis = 0; axis < 3; axis++) {
+          bounds[at + axis] = Math.min(bounds[a*6 + axis], bounds[b*6 + axis]);
+          bounds[at + axis + 3] = Math.max(bounds[a*6 + axis + 3], bounds[b*6 + axis + 3]);
+        }
+        starts[id] = starts[a];
+        counts[id] = counts[a] + counts[b];
+      }
+    }
+    return { vertices, indices, order, bounds: outwardBoxes(bounds), left, right, starts, counts };
+  };
   const buildMesh = function* (geometry, slice) {
+    const orderedData = geometry.visibilityOrdered && BL.compactGeometry?.storageOf(geometry);
+    if (orderedData) return yield* orderedMesh(geometry.verts, orderedData, slice);
     const vertices = geometry.verts, nodes = [];
     // An immediate query drains the range. Idle work stops at 512-item boundaries.
     const chunkEnd = (i, end) => slice.until === Infinity ? end : Math.min(end, i + 512 - i % 512);
@@ -127,7 +201,8 @@
       const face = readFace(geometry, index);
       if (face.visibility !== false && face.i.length > 2) count += face.i.length - 2;
     }
-    const indices = new Uint32Array(count * 3), boxes = new Float64Array(count * 6), order = new Uint32Array(count);
+    const Offset = offsetsFor(vertices.length), Range = rangesFor(count);
+    const indices = new Offset(count * 3), boxes = new Float64Array(count * 6), order = new Range(count);
     const keys = new Float64Array(count * 3), split = { left: 0, right: 0 };
     let n = 0;
     for (let i = 0; i < geometry.faces.length;) {
@@ -187,7 +262,7 @@
     }
     // Keep one tree for both character visibility and object outlines. Only the builder needs node objects.
     const size = nodes.length, bounds = new Float64Array(size * 6);
-    const left = new Int32Array(size), right = new Int32Array(size), starts = new Uint32Array(size), counts = new Uint32Array(size);
+    const Child = childrenFor(size), left = new Child(size), right = new Child(size), starts = new Range(size), counts = new Range(size);
     for (let i = 0; i < size; i++) {
       if (!(i & 511) && slice.until !== Infinity && performance.now() >= slice.until) yield;
       const node = nodes[i];
@@ -195,7 +270,7 @@
       left[i] = node.left; right[i] = node.right;
       starts[i] = node.from; counts[i] = node.to - node.from;
     }
-    return { vertices, indices, order, bounds, left, right, starts, counts };
+    return { vertices, indices, order, bounds: outwardBoxes(bounds), left, right, starts, counts };
   };
   const create = ({ root, renderer, camera, occluded = null, renderOpts = null }) => {
     let records = new WeakMap(), memo = new WeakMap();
@@ -203,6 +278,7 @@
     const clipA = new Float64Array(VERTICES * 4), clipB = new Float64Array(VERTICES * 4), projected = new Float64Array(VERTICES * 2);
     const insideA = new Float64Array(VERTICES * 2), insideB = new Float64Array(VERTICES * 2), outside = new Float64Array(VERTICES * 2);
     const fragments = new Float64Array(FRAGMENTS * VERTICES * 2), counts = new Uint8Array(FRAGMENTS);
+    let clock = 0, rays = 0, rayBudget = Infinity, rayLimit = Infinity, scanFrom = 0, scanned = 0, paused = false;
     let frame = 0, viewVersion = 0, candidateCount = 0, prepared = false, width = 1, height = 1, tanX = 1, tanY = 1, invTanX = 1, invTanY = 1, sideX = 1, sideY = 1, near = 0.1, far = 1000;
     let orthoMix = 0, perspective = 1, projectionOffset = 0;
     const ray = { ox: 0, oy: 0, oz: 0, dx: 0, dy: 0, dz: 0 };
@@ -327,21 +403,39 @@
       const geometry = node.geometry;
       return geometry && geometry.faces && geometry.faces.length && !geometry.matrixGlyph && !geometry.surfaceOverlay
         && !geometry.mirrorRippleOnly && !node.mirrorRippleOnly && !node.mirrorPortal
+        && !(renderOpts?.streaming?.has(geometry) && !renderer.geometryReady(geometry))
         && !(node.smokeOpacity < 1) && !(renderOpts?.birdsEyeCutaway && geometry.cutawayHide);
     };
-    const visit = (node) => {
+    // A near speaker cannot be hidden by scenery behind its farthest
+    // vertex. Reject whole transformed boxes before caching individual
+    // instance poses. A second speaker gets the complete list below.
+    const behind = (b, m, i, limit) => {
+      if (m[i+3] || m[i+7] || m[i+11] || m[i+15] !== 1) return false;
+      const x = view[2], y = view[6], z = view[10];
+      const a = x*m[i] + y*m[i+1] + z*m[i+2];
+      const c = x*m[i+4] + y*m[i+5] + z*m[i+6];
+      const d = x*m[i+8] + y*m[i+9] + z*m[i+10];
+      const nearZ = -(x*m[i+12] + y*m[i+13] + z*m[i+14] + view[14])
+        - a*(a > 0 ? b.max[0] : b.min[0]) - c*(c > 0 ? b.max[1] : b.min[1]) - d*(d > 0 ? b.max[2] : b.min[2]);
+      return nearZ > limit;
+    };
+    let limited = false;
+    const visit = (node, limit = Infinity) => {
       if (!node.visible || node.cameraHidden) return;
       if (blockerGeometry(node)) {
         if (node.instanceData) {
           const data = node.instanceData, count = node.drawInstanceCount === undefined ? node.instanceCount : Math.min(node.instanceCount, node.drawInstanceCount);
-          for (let i = 0; i < count; i++) if (data[i * 20 + 18] >= -1) add(node, data, i * 20, i);
-        } else add(node, node.world);
+          const bounds = limit < Infinity && !node.matrixCloud && count ? boundsOf(node.geometry) : null;
+          for (let i = 0; i < count; i++) if (data[i * 20 + 18] >= -1 &&
+            (!bounds || !behind(bounds, data, i * 20, limit))) add(node, data, i * 20, i);
+        } else if (limit === Infinity || node.matrixCloud || !behind(boundsOf(node.geometry), node.world, 0, limit)) add(node, node.world);
       }
-      for (const child of node.children) visit(child);
+      for (const child of node.children) visit(child, limit);
     };
-    const prepare = owner => {
-      if (prepared) return true;
-      active.length = 0;
+    let viewFrame = -1;
+    const updateView = () => {
+      if (viewFrame === frame) return;
+      viewFrame = frame;
       const size = renderer.size, tangent = Math.tan(camera.fov / 2);
       const mix = camera.orthoHeight > 0 ? Math.max(0, Math.min(1, camera.orthoMix || 0)) : 0;
       const offset = mat4.projectionDepth(0, camera.fov, mix, camera.orthoHeight || 0);
@@ -355,12 +449,27 @@
         sideX = Math.hypot(1, perspective * tanX); sideY = Math.hypot(1, perspective * tanY);
         view.set(nextView); viewVersion++;
       }
+    };
+    const prepare = owner => {
+      if (prepared) {
+        if (limited) {
+          active.length = 0;
+          visit(root);
+          limited = false;
+        }
+        return true;
+      }
+      active.length = 0;
+      updateView();
       // A line from outside the view needs no blocker list. Use the very
       // same conservative part bounds as the full visit, then restore its order.
       visit(owner);
       if (!active.length) return false;
+      actorBack = -Infinity;
+      boundActor(owner);
       active.length = 0;
-      visit(root);
+      limited = actorBack < 16 && actorBack > 0;
+      visit(root, limited ? actorBack + 0.1 : Infinity);
       prepared = true;
       return true;
     };
@@ -375,6 +484,7 @@
       return true;
     };
     const nearest = (sx, sy, depth, owner) => {
+      rays++;
       let dx, dy, dz;
       if (orthoMix) {
         mat4.rayFromView(ray, view, width, height, camera.fov, camera.position, (sx + 1) * width / 2, (1 - sy) * height / 2, orthoMix, camera.orthoHeight);
@@ -541,17 +651,19 @@
       }
       return false;
     };
+    // Counts the faces it passes in `scanned`, starts at the `scanFrom`th and stops, `paused`, once the frame's rays are spent.
     const visiblePart = (node, owner, skip) => {
       if (node === skip || !node.visible || node.cameraHidden) return false;
       const entry = records.get(node)?.[0], geometry = node.geometry;
-      if (entry && entry.frame === frame && geometry) for (let index = 0; index < geometry.faces.length; index++) {
+      if (entry && entry.frame === frame && geometry) for (let index = Math.min(geometry.faces.length, Math.max(0, scanFrom - scanned)), before = (scanned += geometry.faces.length) - geometry.faces.length; index < geometry.faces.length; index++) {
+        if (rays >= rayLimit) { scanned = before + index; paused = true; return false; }
         const face = readFace(geometry, index, visibleCursors);
         for (let i = 1; i + 1 < face.i.length; i++) {
           const count = projectTriangle(entry, face.i[0] * 3, face.i[i] * 3, face.i[i + 1] * 3);
           if (count >= 3 && area(projected, count) >= 1e-14 && exposed(count, owner)) return true;
         }
       }
-      for (const child of node.children) if (visiblePart(child, owner, skip)) return true;
+      for (const child of node.children) { if (visiblePart(child, owner, skip)) return true; if (paused) return false; }
       return false;
     };
     let headMinX = Infinity, headMaxX = -Infinity, headTop = Infinity;
@@ -600,24 +712,53 @@
       }
       for (let i = candidateCount; i < previous; i++) candidates[i] = null;
     };
+    // Only an answer the head can place holds: with no head in view the anchor is the witness itself, found anew.
+    const held = (result) => {
+      if (!(clock - result.at < (prepared ? HOLD / 2 : HOLD))) return false;
+      const p = camera.position, dx = p.x - result.eyeX, dy = p.y - result.eyeY, dz = p.z - result.eyeZ;
+      return dx * dx + dy * dy + dz * dz < HOLD_MOVE * HOLD_MOVE
+        && view[2] * result.backX + view[6] * result.backY + view[10] * result.backZ > HOLD_TURN;
+    };
+    const placeByHead = (result, head) => {
+      headMinX = Infinity; headMaxX = -Infinity; headTop = Infinity;
+      projectHead(head);
+      if (headTop === Infinity) return false;
+      result.x = (headMinX + headMaxX) / 2; result.y = headTop;
+      return true;
+    };
+    const forget = (result) => { result.at = -Infinity; result.seen = false; result.scan = 0; return result; };
     const query = (cave) => {
       let result = memo.get(cave);
-      if (!result) { result = { frame: -1, visible: false, x: 0, y: 0 }; memo.set(cave, result); }
+      if (!result) { result = { frame: -1, visible: false, x: 0, y: 0, at: -Infinity, seen: false, scan: 0, eyeX: 0, eyeY: 0, eyeZ: 0, backX: 0, backY: 0, backZ: 0 }; memo.set(cave, result); }
       if (result.frame === frame) return result;
       result.frame = frame; result.visible = false;
-      if (!present(cave.root) || occluded && occluded(cave)) return result;
-      if (!prepare(cave.root)) return result;
-      selectCandidates(cave.root);
-      // A head in view gives both the anchor and a witness. Try it before scanning the body behind a wall.
+      if (!present(cave.root) || occluded && occluded(cave)) return forget(result);
+      updateView();
       const head = cave.visualHead || cave.parts?.head, shown = present(head);
       const first = shown && belongs(head, cave.root) ? head : null;
-      const headVisible = first && visiblePart(first, cave.root);
-      if (!headVisible && !visiblePart(cave.root, cave.root, first)) return result;
-      result.visible = true; result.x = (witnessX + 1) * width / 2; result.y = (1 - witnessY) * height / 2;
-      if (shown) {
-        headMinX = Infinity; headMaxX = -Infinity; headTop = Infinity;
-        projectHead(head);
-        if (headTop !== Infinity) { result.x = (headMinX + headMaxX) / 2; result.y = headTop; }
+      if (first && held(result)) {
+        if (!result.seen) return result;
+        const count = active.length;
+        visit(head);
+        result.visible = placeByHead(result, head);
+        active.length = count;
+      }
+      if (!result.visible) {
+        if (!prepare(cave.root)) return forget(result);
+        selectCandidates(cave.root);
+        // A head in view gives both the anchor and a witness. Try it before scanning the body behind a wall.
+        scanFrom = first ? result.scan : 0; scanned = 0; paused = false;
+        rayLimit = first ? Math.max(rayBudget, rays + RAYS_EACH) : Infinity;
+        const seen = first && visiblePart(first, cave.root) || !paused && visiblePart(cave.root, cave.root, first);
+        if (paused) result.scan = scanned;
+        else {
+          const p = camera.position;
+          result.scan = 0; result.at = first ? clock : -Infinity; result.seen = seen;
+          result.eyeX = p.x; result.eyeY = p.y; result.eyeZ = p.z;
+          result.backX = view[2]; result.backY = view[6]; result.backZ = view[10];
+        }
+        if (seen) { result.visible = true; result.x = (witnessX + 1) * width / 2; result.y = (1 - witnessY) * height / 2; if (shown) placeByHead(result, head); }
+        else if (paused && result.seen) result.visible = placeByHead(result, head);
       }
       result.x = Math.max(0, Math.min(width, result.x)); result.y = Math.max(0, Math.min(height, result.y));
       return result;
@@ -674,7 +815,12 @@
     };
     return {
       warm,
-      begin: () => { frame++; prepared = false; },
+      // `dt` advances the hold; without it nothing is held or put off and every answer is found whole.
+      begin: (dt) => {
+        frame++; prepared = false; rays = 0;
+        if (dt === undefined) { clock = 0; rayBudget = Infinity; memo = new WeakMap(); }
+        else { clock += dt; rayBudget = RAYS; }
+      },
       visible: (cave) => query(cave).visible,
       anchor: (cave, out) => { const result = query(cave); if (!result.visible) return false; out.x = result.x; out.y = result.y; return true; },
       dispose: () => { if (warming) cancelIdleCallback(warming); warming = 0; active.length = candidates.length = candidateCount = 0; records = new WeakMap(); memo = new WeakMap(); hitEntry = null; }

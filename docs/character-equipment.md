@@ -21,14 +21,15 @@ version. The authored appearance and no hat are separate choices.
 
 An explicit registry extracts only hats from the existing designs. Hair,
 glasses, facial features, weapons and character ownership do not transfer.
-Attachment adapters preserve the recipient's head and animation. Contributor
-NPCs keep their authored appearance; saved equipment belongs to the player's
-driven body.
+Attachment adapters preserve the recipient's head and animation. On the hub, a contributor's ghost mirrors the live outfit. With a
+[personal wardrobe](character-repos.md#personal-wardrobe), the same track
+also wears the saved equipment when the owner is away.
 
 The first registry contains the straw hat, spiked helmet, green Bitcoin beanie,
 flame crown, Taproot cap, gold space helmet, ruby crown, top hat and gold crown.
-Normal and slim heads, the nine source characters and `w-s-bitcoin`'s apple head
-have reviewed fittings (`REVIEWED_HEADS` in `character-equipment.js`). Every other
+Normal and slim heads use the shared fit. The island records reviewed custom
+heads in `character-fallbacks.json` as `reviewedHead`. The apple's crown measurements come
+from the [personal fallback](character-repos.md) in `character-fits.js`. Every other
 replacement head (a `skull`, `crown`, `headgear`, `refine` or `model` head, a
 snout or a pumpkin) is measured instead, once a head geometry (`measure`), with
 whatever its `headgear` hook stood on the head (a helmet, horns, a visor), which
@@ -117,6 +118,19 @@ later change makes a new item, and the old one stays registered, retired, for
 whoever wears it. There is no update offer for wardrobe pieces; choosing the
 piece again in the studio wears the current one.
 
+On a generated Ooga, both the regular and slim builds use the shared sculpt.
+The Body slot offers thin (`lean`), normal and large (`big`) shapes for each.
+The cheeks, jaw, torso, arms, legs and fitted hide change together. Within each
+build, the skeleton, hands, feet and height stay the same.
+Switching builds keeps an automatically sized Ooga in the same relative
+position in the new range (1.00–1.10 female, 1.10–1.20 male). A player’s
+chosen height or one specified in a character file takes priority.
+Choosing a painted garment brings back the body the garment was made for.
+A custom face or hairstyle uses the wardrobe head.
+The owner keeps the same LifeHash stone. Clearing the choices restores the
+sculpt. Saving a look as a repository bake uses the portable wardrobe body,
+which does not include the live rig or glass pendant.
+
 The studio shows a tile for each slot, two to a row: its pixel mark and its name,
 in the accent colour when something other than the Ooga's own is worn there.
 Choosing a tile opens its editor across the grid under that tile's row: a dropdown
@@ -144,7 +158,7 @@ need the stock head (no `skull`, `hat`, `crown`, `eyes`, `mark`, `refine` or
 body the character does not model, the mask a head it did not shape, and the
 weapon a hand without a nunchaku. The studio says so on the row.
 
-The body is the build an Ooga is drawn in: **Male** or **Female** (the regular and
+On the original wardrobe body, the options are **Male** and **Female** (the regular and
 slim builds), each also **lean** (a narrower trunk, thinner limbs, and on the male build smaller feet) or **big-boned**
 (a bigger, softer frame: the waist filled out, the chest's step and the limbs'
 swells evened, the arms only a little thicker, sloped shoulders domed over the top (`dome`, extra rings between
@@ -196,7 +210,8 @@ also moves each part the new build stands differently (a female build's arms and
 legs) where the crew has not posed it away, and the crew measures the body's girth
 again. A female build's face takes no beard or mouth piece. A character that models
 its own body keeps its build and height until its model has been reviewed in every
-build, shape and height (`character-wardrobe.js` `REVIEWED_BODIES`, all seven today).
+build, shape and height. The island grants this permission through
+`reviewedBody` in `character-fallbacks.json`. A personal fit cannot grant it.
 While a model is built, `hero-body.js` gives its `trunk()` and `build()` the build
 being worn (`dressed`), whatever build the file names, so a garment laid on the trunk
 (YellowBrokeIt's tank top, rules-without-rulers' straps, midy-machete's top) and a
@@ -215,14 +230,24 @@ reads its hip and height from the body. A pet keeps the size its file built it a
 whatever height its Ooga is worn at: the swap leaves the pet's node alone and keeps it
 on the ground (the crew's `pet.lift` follows the hip).
 
+[Pet presence](https://github.com/OogaBoogaX/oogaboogaland/issues/1635) uses the existing authenticated equipment PUT with just `revision` and boolean `away`. Migration `0039_pet_presence.sql` starts every existing pet in follow mode. An accepted change records its new revision as `trip`, positive for away and negative for following. Older clients and unrelated outfit changes preserve it. A snapshot settles without replaying travel. A valid claim in HQ or B1 allows the Room to send an equipment `home` view to an occupant. Reservations and special project rooms are excluded. A missing claim leaves the pet away until recalled. The island sends a separate list of roster handles without followers to signed-in clients, so a logout or outfit refresh cannot restore an away pet. On wake the Room settles each bedroom again from its last accepted pose. After a trip the aquarium reads the committed state for its own authenticated socket and routes the visual change only within the same suite.
+
+A [personal pet collection](character-repos.md#personal-pets) overrides the account pet. **No pet** puts away even an Ooga's built-in companion. **Save my look** writes the collection through the GitHub App. Outfits then leave the active pet alone.
+
 The Pet section offers Crocodile and Bearded dragon to every Ooga. Original look
 restores the character's own companion, or clears the slot for a character with
-no pet. The size slider runs from 50 to 150 percent. The account stores a shared
+no pet. The size slider runs from 50 to 150 percent. Without a collection, the account stores a shared
 choice as `{ item: "custom", version: null, species: "bearded-dragon", size: 100 }`.
 The crocodile uses `"crocodile"`. Existing size-only choices still size the native pet.
 
+The Pet editor explains what **P** does at the selected size. At 79% or
+larger, a crocodile can carry its Ooga. **Shift+P** keeps the Ooga standing
+while you drive the pet. See [Ride a pet](make-your-ooga.md#ride-a-pet)
+for the controls and how to fit a custom pet.
+
 Both reptiles walk on the shared articulated gait. With a jetpack equipped, the
-crocodile gets its own pack. The bearded dragon hops onto the head or hat and stands
+crocodile wears four small jets between its front and back legs. They stay lit
+while the Ooga rises after a quick tap. The bearded dragon hops onto the head or hat and stands
 still facing forward, opposite the leaf on the apple head, with its tail hanging
 over the back. It uses the shoulder if
 the crown cannot support it and hops down when the jetpack comes off.
@@ -241,7 +266,7 @@ Taking a piece off leaves the body's own shape bare: its blocks turn skin, a
 belt's turn the cloth over (or under) it, and only what was built out past the
 trunk goes, so a row never reads another slot's blocks.
 
-`scripts/equipment-wardrobe.mjs --author` (maintainer only) runs the character
+`scripts/equipment-wardrobe.mjs --author` runs the character
 files in a sandbox, as the hat's script does, and writes each piece under
 `src/equipment/wardrobe/<hash>.json` with `catalog.json`; `labels.json` holds the
 reviewed names of pieces whose generated name says too little. Every build checks
@@ -252,25 +277,51 @@ first time a body on the page wears one, in the studio the first one previewed).
 
 ### The equipment pipeline
 
-New pieces reach the studio through `.github/workflows/equipment-pieces.yml`, which runs
-after every push to `rock` that touches a character file or the equipment data (and by hand).
-Its first job runs `node scripts/equipment-pieces.mjs --author`: the wardrobe's authoring
-above, in the sandbox, with a read-only token and no secrets, plus the hats' source check.
-Its second job takes only the authored data (`--apply`: piece files named by their hash, the
-catalog and `labels.json`; an existing piece is never replaced), checks it as every build
-does without running any character's code, and opens or refreshes one PR from
-`automation/equipment-pieces` listing the new, retired and renamed pieces. A maintainer
-reviews the pieces in the studio, gives any generic name ("X's shirt") a reviewed one in
-`labels.json` on that branch, and merges. While the PR is open the next run keeps the names
-added, changed or taken away on the branch and takes every other name from rock (`--labels`). With nothing new the
-open PR closes.
+After character or equipment changes reach `rock`, `.github/workflows/equipment-pieces.yml`
+proposes one item on a new `automation/equipment-item-<run>-<attempt>` branch. The read-only job runs
+`node scripts/equipment-pieces.mjs --author untracked/equipment-pieces` without secrets.
+It counts each wardrobe
+piece once, including new, restored, retired and renamed pieces and changes to creator
+credits. The report shows the old and new credits even when the geometry stays the same.
 
-Hats are never published there. Each reviewed hat is built on its own, and any that draws
-something new, no longer builds, or a character's hat hook no reviewed definition names is
-listed in one issue, "Equipment: hats waiting on a maintainer" (and in the PR when there is
-one), which closes by itself once no hat is waiting. Publishing a hat offers its wearers
-an update, so a maintainer decides, as under "Updating an authored hat" below, and a new hat
-must pass the apple fitting check in `worker/test/equipment-hats.test.mjs` first.
+The same job tries each changed hat separately. Existing items keep their identity,
+profile and ancestry. A new character hat hook with an unambiguous owner can start a
+new item named `<lowercase-login>-hat`. The job tries the closed cap and standard
+profiles in that order. A special fit or a fork needs an explicit definition in
+`src/equipment/hats/sources.json`. Before including a hat, the job checks the generated
+wearable and its sizing on normal, slim, custom and apple heads using the tests in
+`worker/test/equipment-hats.test.mjs`.
+
+When a hat fails to build or fit, the job keeps the previous version and lists the
+problem in **Equipment: hats waiting on a maintainer**. Other passing items can proceed.
+Fix the hook or fitting definition and let the workflow retry. The issue closes when
+no hats need attention. The job never fetches or runs a player's personal repository.
+
+A separate job updates the issue even if a broken source later stops wardrobe extraction.
+The PR writer applies only JSON from the authoring job. It checks retained archives
+and verifies each new owner, hat hook and source hash against the checkout of `rock`.
+It regenerates the browser and Worker files without executing
+character code. With no changes to publish, the workflow exits without opening a PR.
+
+The maintainer's local Watchtower job reviews individual equipment PRs from
+`obl-character-bundles[bot]` targeting `rock`. Each new revision needs a clean review,
+a complete equipment-only diff and passing checks, including the Worker tests, before
+Watchtower sends it to the merge queue.
+
+Each PR updates one hat or one wardrobe version, with its credits, archive and
+generated files. The catalogs share generated files, so an open equipment PR
+finishes first. Merging it triggers a fresh extraction from `rock` for the next item.
+The workflow leaves existing PRs and their branches alone. To pause for a Studio
+preview, add `hold` before the PR queues. After manually closing an item, correct the source and rerun
+**Propose equipment pieces** if needed.
+
+To rename a wardrobe piece, start from a clean, trusted checkout of `rock`
+with no other pending wardrobe changes. Change its entry in
+`src/equipment/wardrobe/labels.json` and run
+`node scripts/equipment-wardrobe.mjs --author`. Check that only the intended
+piece changed. Submit the labels, wardrobe catalog and both regenerated
+`src/js/equipment-wardrobe*.gen.js` files that changed in the same PR.
+This keeps reviewed names and creator credits consistent for renamed accounts.
 
 The wardrobe is kept in `player_equipment.wardrobe` (migration
 `0014_player_wardrobe.sql`), checked JSON under the hat's revision, so a save of
@@ -286,14 +337,14 @@ published, and the release preflight refuses a target missing one.
 The existing custom character files expose `dress.hat(k, v)` for hat-only
 voxels and, where needed, `dress.hatNodes(k)` for hat-only nodes attached to
 `k.parts.head`. Hair, glasses and facial details remain in their existing hooks.
-Contributors submit only their character file, including when changing a hat.
-Their authored appearance changes with that character's code release.
+Contributors change only their character file, including for a hat, and publish it
+from [their own repository](make-your-ooga.md#10-your-own-character-repository).
 
 Ordinary builds generate shared wearable data from the committed catalog and
 immutable archives. They validate archive hashes, size, schema and retained
 history without reading or executing creator files for this step. A voice,
 body, date or hat edit therefore does not force a contributor to change shared
-files. Wearers keep the published geometry until a maintainer publishes an update.
+files. Wearers keep their saved version until they accept an update.
 
 After reviewing local source changes, a maintainer can check for drift:
 
@@ -311,7 +362,7 @@ a hat. Normal builds and contributor CI do not run this source-executing check.
 The `sources` hashes in `catalog.json` record the files used at the last explicit
 authoring operation; they are provenance, not a build freshness requirement.
 
-Review every reported geometry change before publishing. The reviewed definitions
+For manual repairs and special fits, check the definitions before publishing. The definitions
 in `src/equipment/hats/sources.json` identify each item's creator, fitting profile,
 parent item/version and source. A `character` source names the allowlisted character
 file whose hat hooks the authoring operation may execute. A `reuse` source names an
@@ -335,16 +386,20 @@ records under `src/equipment/hats/`. Identical content reuses its existing hash;
 a no-op authoring pass leaves the current version unchanged. A changed hat advances
 only that item's current version in `catalog.json`. The stable item ID
 does not change. All previous archives and their index entries stay committed.
-The maintainer commits the updated catalog and new archives in a separately
-reviewed change. A source edit alone never advances a wearable version.
+The individual equipment proposal or a separate reviewed PR carries the updated catalog and archives. A source edit alone never advances a wearable version.
 
 These initial hats come from custom JavaScript, so creator changes still require
-an approved manual code release and character-catalog baseline handoff. The
-equipment geometry served to wearers is data only. An already-open browser can
-fetch a newer immutable version when accepting an offer without replacing its
-character catalog or executing downloaded JavaScript.
+an approved code release. The equipment geometry served to wearers is data
+only. An already-open browser can fetch a newer immutable version when a
+player accepts an offer without replacing its built-in cast or executing
+downloaded JavaScript.
 
 ## Studio and live state
+
+A player can keep [named outfits](character-repos.md#personal-wardrobe)
+in their public repository and preview them in **My outfits**. Adding a
+preset writes only that repository. **Save my look** is still the action
+that equips the hat, mask, weapon and pet and publishes any body change. A repository pet is saved alongside the body.
 
 The local `character:studio` command stays an offline preview. A hosted studio
 uses same-origin account APIs to save equipment without taking over an island
@@ -411,24 +466,21 @@ Migration `0013_player_equipment_size.sql` adds the validated size, defaulting
 existing choices to 100. An older Worker can still update the other columns.
 There is no purchase history or paid inventory in this iteration.
 
-Staging and production set `EQUIPMENT_ENABLED=1`. The staging workflow
-has an explicit `catalog_preview` dispatch option so this draft can use the
-catalog-aware handoff without changing repository-wide automatic release flags.
-Turning equipment off hides account saving and live updates while keeping stored
-choices. Re-enable only with the immutable versions those choices reference.
+Staging and production set `EQUIPMENT_ENABLED=1`. Turning equipment off hides
+account saving and live updates while keeping stored choices. Re-enable only
+with the immutable versions those choices reference.
 
-Before fencing a catalog release, the deployment workflow compares the live
-public `/api/equipment/catalog` history with the target's hash-checked archives.
-Keeping every published version also covers a player who equips during the
-deployment. This history check also runs for a feature-off release, so disabling
-equipment cannot discard versions needed when it is enabled again. After
-migrations, a second check reads only distinct saved item and
-version pairs from D1 and refuses missing archives. A pre-equipment Worker can
-return 404 at the first bootstrap; other reading failures stop the release.
-Pin `CHARACTER_CATALOG_TOOLING_SHA` to tooling containing
-`scripts/equipment-retention.mjs` before using this workflow.
+Both island deployment workflows run `scripts/equipment-retention.mjs` against
+the target environment's Wrangler config. Before migrations they check every
+published hat version and wardrobe piece against the release archives, even
+when equipment is disabled. Keeping all versions covers players who equip an
+item during deployment. A Worker that predates a registry can return 404 on
+the first release. Other read failures stop the release.
 
-Use this guarded workflow for releases. A direct `wrangler versions rollback`
+After migrations, when equipment is enabled, the workflow reads only distinct
+saved hat item and version pairs from D1. Missing archives stop deployment.
+
+Use these workflows for releases. A direct `wrangler versions rollback`
 does not run the retention checks. To roll back rendering changes while keeping
 equipment enabled, make a forward release that retains the entire hat history.
 An explicit feature-off release can stop equipment temporarily without deleting
@@ -443,6 +495,11 @@ equipment revision. It never appears in equipment messages or public metadata.
 
 - Try every supported hat, restore authored headwear, remove it, and verify
   hair, face, motion and gameplay state remain intact.
+- Check [hair and clothing from both sides](sculpting-oogas.md#hair-and-clothing-from-both-sides)
+  on each supported build. Look behind the ears, under the top and along the
+  shoulder strap. Walk, sit and roll over. Check coverage with gear on and off.
+  Compare the grip with gloves equipped and the [back mount](sculpting-oogas.md#gear-and-rest-poses)
+  with the jetpack equipped. Restore the original outfit and repeat.
 - Save from the studio while another tab remains in the world; a nearby player
   sees the change without refreshing. A distant player catches up on arrival.
 - Refresh, reconnect and restore the Room with the same saved equipment.

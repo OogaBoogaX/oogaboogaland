@@ -1,8 +1,8 @@
-// Entrance audio: four recordings, quiet ducked music, and pooled walking sounds.
+// Entrance audio: four recordings, quiet ducked music composed here, and pooled walking sounds.
 (() => {
   "use strict";
   const BL = window.BL = window.BL || {};
-  // Five compressed recordings at most, shared across visits. Decode receives a copy because
+  // Four compressed recordings at most, shared across visits. Decode receives a copy because
   // decodeAudioData detaches its input. Failed requests are evicted so a later visit can retry.
   const recordings = BL.models?.scopedMap ? BL.models.scopedMap() : new Map();
   const recording = (url, held) => {
@@ -21,6 +21,31 @@
     }
     if (!held.has(entry)) { held.add(entry); entry.users++; }
     return entry.promise;
+  };
+  // The entrance music, rendered once a visit off the page's thread: eight slow open chords, each a root with its fifth,
+  // ninth and octave swelling and handing over to the next, and a few bells over them. The last chord and bell are
+  // silent by the end, so the piece loops.
+  const MUSIC_RATE = 24000, BAR = 4.5;
+  const ROOTS = [73.42, 87.31, 98, 65.41, 73.42, 58.27, 98, 55];
+  const BELLS = [[1.5, 587.33], [3.4, 880], [6, 783.99], [10.2, 698.46], [11.4, 1046.5], [15, 783.99], [19.6, 587.33], [20.5, 698.46], [21.4, 880], [25, 932.33], [28.8, 783.99], [30, 587.33], [32.6, 659.26]];
+  const compose = () => {
+    const length = ROOTS.length * BAR, score = new window.OfflineAudioContext(1, length * MUSIC_RATE, MUSIC_RATE);
+    const voice = (type, frequency, at, attack, end, peak, cut) => {
+      const osc = score.createOscillator(), low = score.createBiquadFilter(), gain = score.createGain();
+      osc.type = type; osc.frequency.value = frequency; low.type = "lowpass"; low.frequency.value = cut;
+      gain.gain.setValueAtTime(0, at); gain.gain.linearRampToValueAtTime(peak, at + attack);
+      gain.gain.setTargetAtTime(0, at + attack, (end - at - attack) / 5); gain.gain.linearRampToValueAtTime(0, end);
+      osc.connect(low); low.connect(gain); gain.connect(score.destination); osc.start(at); osc.stop(end);
+    };
+    ROOTS.forEach((root, i) => {
+      const at = i * BAR, end = Math.min(length, at + BAR * 1.9);
+      [1, 1.4983, 2.2449, 4].forEach((k, j) => voice(j ? "triangle" : "sawtooth", root * k, at, 1.6 + j * 0.25, end, [0.2, 0.2, 0.15, 0.08][j], j ? 1400 : 320));
+    });
+    for (const [at, f] of BELLS) {
+      voice("sine", f, at, 0.01, Math.min(length, at + 3.2), 0.13, 6000);
+      voice("sine", f * 2.76, at, 0.005, at + 0.9, 0.03, 9000);
+    }
+    return score.startRendering();
   };
   // All outdoor sources are started once; updates only automate this fixed graph.
   const createAmbience = (context, master) => {
@@ -147,8 +172,8 @@
       let at = 2;
       for (let i = 0; i < clips.length; i++) { triggers[i] = at / duration; at += (clips[i] ? clips[i].duration : 0) + 1; }
     };
-    // The voices alone set the schedule, so the passage is ready once they decode. The music, about five times
-    // their bytes, follows them rather than sharing their bandwidth and starts under the passage when it arrives.
+    // The voices alone set the schedule, so the passage is ready once they decode. The music is
+    // rendered after them and starts under the passage when it is done.
     const preload = async () => {
       const decoder = context, failed = () => { if (!disposed) failure = "An entrance audio track could not be decoded."; };
       const results = await Promise.allSettled(BL.dsbAudioData.voices.map(async (encoded, i) => {
@@ -163,7 +188,7 @@
       queued = next;
       ready = true;
       try {
-        const buffer = await decode(decoder, BL.dsbAudioData.music);
+        const buffer = await compose();
         if (!disposed && buffer && musicVersion === 0) startMusic(buffer);
       } catch { failed(); }
     };
@@ -222,7 +247,7 @@
       syncRadio();
     });
     // A fetch needs no gesture, so the hosted voices start downloading on arrival and are in hand when the visitor
-    // turns sound on. The music waits for that; a failed warm-up is evicted and fetched again when decode asks.
+    // turns sound on. A failed warm-up is evicted and fetched again when decode asks.
     if (!muted && !navigator.connection?.saveData && BL.dsbAudioData.external) for (const url of BL.dsbAudioData.voices) recording(url, heldRecordings).catch(() => {});
     // A click through the hub has already activated audio; direct visits wait for input.
     ensure();

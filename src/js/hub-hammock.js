@@ -1,4 +1,4 @@
-// One face-up resting place in a grass patch beside Ooga Arcade. Both palms and the entire
+// One face-up resting place per campfire clearing. Both palms and the entire
 // suspension span stay off paths. Two angled ropes join the trunks directly to the swinging
 // bed ends; the axis used to calculate sway is virtual, with no ridgeline or hanging cords.
 // Occupancy uses the existing crew seat and remote pose contracts. The seat advertises
@@ -1025,6 +1025,8 @@
     let shownBy = null;
     const claim = (rec) => {
       if (!rec.body || rec.bodyKind === "gorilla" || !shownBy(rec)) return;
+      // Only the camp at this position owns the transmitted hammock seat.
+      if (rec.rest && Math.hypot(rec.x - p.x, rec.z - p.z) >= 4) return;
       const k = rec.rest === 0 ? -1 : rec.rest ? rec.rest[0] : restingAt(rec.x, rec.y, rec.z);
       if (k >= 0 && k < seats.length && (!seats[k].remote || rec.id < seats[k].remote)) seats[k].remote = rec.id;
     };
@@ -1078,6 +1080,7 @@
       cave.root.quaternion = null;
       cave.parts.head.quaternion = null;
       cave.hammockRest = false;
+      cave.restBed = null;
       releaseEquipment(cave);
       tipped.splice(tipped.indexOf(cave), 1);
     };
@@ -1114,6 +1117,7 @@
       cave.parts.head.rotation.x = headPitch;
       cave.parts.head.rotation.y = headYaw;
       cave.hammockRest = true;
+      cave.restBed = bed;
       return true;
     };
     const dispose = () => {
@@ -1136,7 +1140,8 @@
       for (const seat of seats) if (seat.sitter) return true;
       return false;
     };
-    return { plan: p, seats, ridgeNode, bedNode, ropes, update, syncRopes, kick, bump, hit, blocks, crosses, tip, enter, restingAt, settle, free, near, reachable, landing, poseRemote, stateFor, releaseEquipment, dispose, get angle() { return angle; }, get amp() { return amp; }, get spilling() { return spilling(); }, get fallSide() { return fallSide; } };
+    const bed = { upright, plan: p, seats, ridgeNode, bedNode, ropes, update, syncRopes, kick, bump, hit, blocks, crosses, tip, enter, restingAt, settle, free, near, reachable, landing, poseRemote, stateFor, releaseEquipment, dispose, get angle() { return angle; }, get amp() { return amp; }, get spilling() { return spilling(); }, get fallSide() { return fallSide; } };
+    return bed;
   };
 
   BL.hubHammock = { SLOTS, TIE, SPAN_MIN, SPAN_MAX, SWAY_MAX, REST_HELD, STAND, GEAR_TOP, GEAR_CLEAR, plan, create, ridgeY };

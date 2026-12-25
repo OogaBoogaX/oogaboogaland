@@ -878,11 +878,47 @@
       }
     };
   };
+  // The communication cord across the last car, above the windows and clear of the tallest hood. Each fix
+  // the visitor clipped hangs from it as a card. One picture holds the cord and its cards.
+  const bellCord=(root,clips)=>{
+    const W=1024,H=184,sag=x=>18+40*(1-(2*x/W-1)**2),high=2.79;
+    const sheet=panel(3.12,.56,W,H,()=>{},true,1),surface=sheet.imageSurface,c=surface.canvas.getContext("2d");
+    const line=add(root,sheet,0,high,tailZ+1.6,pi);
+    const hang=clips=>{
+      c.clearRect(0,0,W,H);c.lineCap="round";
+      for(const [color,width] of [["#3a1512",13],["#a92f22",8],["#ee8a55",2]]){
+        c.strokeStyle=color;c.lineWidth=width;c.beginPath();c.moveTo(4,sag(0));
+        for(let x=16;x<=W;x+=16)c.lineTo(Math.min(x,W-4),sag(x));
+        c.stroke();
+      }
+      let n=0,j=0;
+      for(const v of clips)if(v)n++;
+      const step=n?(W-40)/n:0,w=Math.min(190,step-8);
+      c.textAlign="center";c.textBaseline="middle";
+      for(let i=1;i<clips.length;i++){
+        if(!clips[i])continue;
+        const x=20+step*(j++ +.5),y=sag(x);
+        c.fillStyle="#c88f45";c.fillRect(x-7,y-10,14,30);
+        c.fillStyle="#f7e2b4";c.fillRect(x-w/2,y+18,w,102);
+        c.strokeStyle="#7a3b22";c.lineWidth=4;c.strokeRect(x-w/2+5,y+23,w-10,92);
+        c.fillStyle="#7a3b22";c.font="bold 24px monospace";c.fillText("CAR "+i,x,y+43,w-18);
+        c.fillStyle="#1d2a2c";c.font="bold 44px Georgia,serif";c.fillText(BL.pokerDispatch.clips[i].tag(clips[i]-1),x,y+85,w-22);
+      }
+      surface.version++;
+    };
+    hang(clips);
+    let strain=0,time=0;
+    return {hang,tug(){strain=1;time=0;},sway(dt,calm){
+      if(!strain)return;
+      time+=dt;strain=calm || time>2.4?0:Math.exp(-2.2*time);
+      line.position.y=high+.07*strain*Math.abs(Math.sin(time*9));
+    }};
+  };
   const E=BL.pokerExhibits;
-  const build=function* (parent,lite,stamps,vapour,prepareGeometry,scenery=[]){
+  const build=function* (parent,lite,stamps,clips,vapour,prepareGeometry,scenery=[]){
     const root=add(parent,null,cab),joinery=marquetry(lite),exhibits=[],guests=[];
     root.visible=false;
-    const {carpet,spill,medal,floorPanel}=BL.pokerRailway;
+    const {carpet,spill,floorPanel}=BL.pokerRailway;
     const across=.35,up=.7,along=pitch/10;
     const glow=spill(2.2,2.2),halo=spill(3.2,2.3);
     const needles=[],dial=panel(.73,.73,192,192,c=>{
@@ -939,7 +975,7 @@
     const clock=chapter=>firstSign("1  ·  "+cars[1].toUpperCase(),chapter);
     const echo=board(root,0,2.81,tailZ+6.69,pi,2.36,.34,"12  ·  BITCOIN","210 000 BLOCKS PER ERA");
     yield;
-    const archiveRoom=add(root,null);
+    const archiveRoom=add(root,null),cord=bellCord(archiveRoom,clips);
     const accountant=yield* clerk(archiveRoom,1.07,0,tailZ+3.46,pi+.24,12,.64),keeper=accountant.root;yield;
     const vault=yield* archive(archiveRoom,glow),genesis=vault.desk;
     keeper.visible=false;
@@ -1012,8 +1048,6 @@
     const meshHanger=mesh(box(0,.34,0,.05,.77,.05,gold));
     const lamps=[],fittings=[],{dress,pendant}=yield* outfitting();
     yield;
-    const clockFace=medal(.88,true);
-    yield;
     // The cabinet's sloping upper reflection and the shadow below the
     // sill are painted once. Keep the working area optically clear.
     const relief=panel(3.216,1.893,384,224,(c,w,h)=>{
@@ -1026,7 +1060,7 @@
         c.closePath();c.fillStyle="#fff9e010";c.fill();
       }
     },true);
-    const kit={frame:E.casework(),relief,face:clockFace,hand:needle,gear:E.cog(.464,16),seal:mesh(
+    const kit={fix:BL.pokerFixes.kit(),frame:E.casework(),relief,seal:mesh(
       ring(0,0,0,.122,.024,gold),M.turnedZ(box(0,0,0,.148,.148,.055,glass,1),pi/4))};
     yield;
     for(let i=0;i<cars.length;i++){
@@ -1200,10 +1234,11 @@
         const flash=calm?0:Math.max(0,1-Math.abs(age-16-j*.49)*1.4);
         lamps[2*j].glow=lamps[2*j+1].glow=1+flash*1.8;
         if(guests[j])guests[j].pose(elapsed,calm,speaker===j,0,Math.atan((p.z-j*pitch-4.71)*.21)*.48);
-        if(exhibits[j])exhibits[j].update(dt,distance*.24,height,calm);
+        if(exhibits[j])exhibits[j].update(dt,distance*.24,calm);
       }
       vista(p,distance,chapter,elapsed,calm);
       stoke(elapsed,braking,calm,supper);
+      cord.sway(dt,calm);
       driver.pose(elapsed,calm,speaker===0 || braking>.15,braking,-.077+.44*braking);
       if(keeper.visible)accountant.pose(elapsed,calm,speaker===12);
       brake.rotation.x=braking*(1.37+(calm?0:.052*Math.sin(elapsed*31)));
@@ -1229,7 +1264,7 @@
         yield;
       }
     }
-    return {root,draw,sight,reveal,regulator,exhibits,gauge,clock,echo,keeper,genesis};
+    return {root,draw,sight,reveal,regulator,exhibits,gauge,clock,echo,keeper,genesis,cord};
   };
   BL.pokerCarriages={build,chapters};
 })();

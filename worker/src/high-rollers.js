@@ -27,7 +27,10 @@ export async function qualifies(env,id){
     }));
     if((await read())?.revision!==row.revision)continue;
     if(stacks.some(n=>!Number.isSafeInteger(n) || n<0))throw new Error("Unsettled sitting");
-    return stacks.reduce((sum,n)=>sum+n,row.chips)>=100000;
+    if(stacks.reduce((sum,n)=>sum+n,row.chips)>=100000)return true;
+    // Whatever they have left, one whose chair up here is kept since their page went comes back to it (game-host.js `seatKept`).
+    const kept=await Promise.all(seats.filter(([name])=>name.includes(":hr-")).map(([name])=>env.GAMES.get(env.GAMES.idFromName(name)).seatKept(name,id)));
+    return kept.some(until=>until>0);
   }
   throw new Error("Wallet changed during admission");
 }

@@ -579,7 +579,7 @@
       rig.steady = state.phase === "offer" || state.phase === "menu";
       rig.calm = rig.steady || state.phase === "talk";
       rig.watching = !!actor;
-      if (actor) { const p = actor.root.position; rig.watch.x = p.x; rig.watch.y = feetOf(actor) + (actor.bodyHeight || 1.2) * 0.8; rig.watch.z = p.z; }
+      if (actor) { const p = actor.root.position; rig.watch.x = p.x; rig.watch.y = feetOf(actor) + ((actor.visualHeight ?? actor.bodyHeight) || 1.2) * 0.8; rig.watch.z = p.z; }
       rig.update(dt, elapsed);
       state.beam = rig.shown;
     };

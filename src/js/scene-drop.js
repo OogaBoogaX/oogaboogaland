@@ -826,7 +826,7 @@
     camera = createCamera({ fov: 50, near: 0.4, far: 820 });
     root = createNode();
     clock = daylight.createClock({ hour: hourParam, daylen: daylenParam, day: dayParam, time: timeParam, now: new Date() });
-    island = terrain.island({ seed: SEED });
+    island = terrain.island(BL.caves.islandOptions());
     hud = hudMod.create({ signal: ctx.signal, roster: contributors.activeRoster });
     hooks = {};
     input = interactMod.create({ canvas: ctx.canvas, renderer, camera, hooks });
@@ -837,6 +837,7 @@
       return node;
     };
     place(createNode({ geometry: island.geometry }));
+    if (island.roofOpening) place(BL.factoryModels.roofChimney(island));
     const level = Math.floor(world.level), footprint = pileMod.footprintFor(level, 0.45);
     const growth = level <= pileMod.DISK_BANANAS ? pileMod.PACKING_HEIGHT * level / pileMod.DISK_BANANAS : pileMod.footprintFor(level, 1) * pileMod.PACKING_HEIGHT;
     const core = place(createNode({ position: { x: 0, y: 0.36, z: 0 }, scale: { x: footprint, y: 0.48 * growth, z: footprint }, geometry: models.bananaPileCoreGeometry(0.45 * 6, 0.48 * 6, 0.45), visible: level > 0 }));
@@ -1089,7 +1090,7 @@
     id: "drop", padContext: "drop", renderOpts: RENDER_OPTS, root: null, camera: null, input: null, debug: null, agent: null, agentControls: null,
     // The bare island is the cold visit's largest build, sliced behind the black hold; enter then adopts the completed,
     // scene-owned cache entry.
-    buildSteps: () => terrain.islandSteps({ seed: SEED }),
+    buildSteps: () => terrain.islandSteps(BL.caves.islandOptions()),
     enter, update, overlay, onDonation, onKey, leave, stats, liveGeometry,
     get inMotion() {
       return phase === "climb" || phase === "air" || phase === "down" || phase === "lost" || fx.inMotion;

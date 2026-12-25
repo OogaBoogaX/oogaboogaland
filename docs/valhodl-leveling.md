@@ -9,7 +9,7 @@ Each level costs `100 × level^1.6` XP, rounded to 10; level 21 is reached at 98
 | Source | XP |
 |---|---|
 | Enemy defeated, by its level 1 to 7 | 20, 40, 70, 110, 160, 220, 300 |
-| Ship sunk: small raider, great raider, galleon or BIG BTC ship | 150, 400, 800, and 25, 60, 120 bananas (`SINK_BANANAS`) |
+| Ship sunk: small raider, great raider or Cursed ship, galleon or BIG BTC ship | 150, 400, 800, and 25, 60, 120 bananas (`SINK_BANANAS`) |
 | Enemy tower brought down | 120 |
 | Quest done, once each on any device | Eryk's Crystal 300, Cannon Basics 600, Red Sails 1,500, Bones of Shards 1,200, Clear the Lanes 800, Siege of Outpost 1,500, The Red Galleon 3,000, Break the Wall 4,000, Galleon Hunt 5,000 |
 | Battle survived on land | 30 × the highest enemy level fought |
@@ -43,7 +43,8 @@ What a level gives:
 | Maul | 5 | 7 | 15 |
 | Wand | 9 | 11 | 18 |
 
-  Tiers 2 and 3 also need 100 and 1,200 mastery of that weapon (+1 a hit, +5 a kill with it in hand, only on enemies that still pay XP), besides their bananas. A blow does 1, 2 and 8 times the weapon's damage at levels 1 to 3; raising one costs its price (to level 2) and three times its price (to level 3). Every weapon swings three strikes at levels 1 and 2 and a fourth at level 3 (the sword's charge casting a path of fire along the ground, the maul's slam, the wand's charge and rune); the wand's loadup, a held strike, comes at every level, and the maul's and the sword's at level 3; every loadup fires as it is let go, at full power once held 1 s: the maul slams with a red pulse, and five of the wand's and the sword's fireballs come down before the Ooga whether or not an enemy stands there, the wand's in a star 11 m out (lightning at level 3), the sword's in two rows from 7 m out, left then right, each further away. There are three weapons: the sword, the maul and the wand (the staff is gone, and a save holding it lets it go). From level 2 the wand's second strike throws three fireballs in a V, and its third lobs one in an arc that bursts 10 m ahead, each throwing a fire swoosh larger than the level 3 sword's, as its slash and backhand do at level 1. Otherwise level 2 changes only damage and the look: the sword becomes the frost blade's shape in grey and black, sweeping fire with no flames or embers of its own; embers off the maul; a brighter gem on the wand. The maul's slam's pulse spreads 10 m. A save from before the dagger went is read with the sword in its place, its old level 4 as level 3 and its old level 3 as level 2.
+  Tiers 2 and 3 also need 100 and 1,200 mastery of that weapon (+1 a hit, +5 a kill with it in hand, only on enemies that still pay XP), besides their bananas. A weapon's damage (1, 2 and 8 times its own at levels 1 to 3) is what its shop and picker show; raising one costs its price (to level 2) and three times its price (to level 3). Every weapon swings three strikes at levels 1 and 2 and a fourth at level 3 (the sword's charge casting a path of fire along the ground, the maul's slam, the wand's charge and rune); the wand's loadup, a held strike, comes at every level, and the maul's and the sword's at level 3; every loadup fires as it is let go, at full power once held 1 s: the maul slams with a red pulse, and five of the wand's and the sword's fireballs come down before the Ooga whether or not an enemy stands there, the wand's in a star 11 m out (lightning at level 3), the sword's in two rows from 7 m out, left then right, each further away. There are three weapons: the sword, the maul and the wand (the staff is gone, and a save holding it lets it go). From level 2 the wand's second strike throws three fireballs in a V, and its third lobs one in an arc that bursts 10 m ahead, each throwing a fire swoosh larger than the level 3 sword's, as its slash and backhand do at level 1. Otherwise level 2 changes only damage and the look: the sword becomes the frost blade's shape in grey and black, sweeping fire with no flames or embers of its own; embers off the maul; a brighter gem on the wand. The maul's slam's pulse spreads 10 m. A save from before the dagger went is read with the sword in its place, its old level 4 as level 3 and its old level 3 as level 2.
+- **Blows to kill** (`blowOn` in `scene-keep.js`): a blow on an enemy is a share of the full health of an enemy of its level, whatever the weapon, rounded up to hundredths as the Worker keeps a blow, so plain blows bring one down in 3 while it matches or outlevels the player and in 2 once the player has outgrown it (player level at least 3 times its level, as for its XP). A boss (FUD Island's chairman, 4 times the health) takes 4 times the blows. A cut, charge or spell that hits harder than a plain blow counts as that many blows (a chain's third cut and the slam twice; a charged blow up to twice more), so weapon levels change the moves and the harder cuts, not a plain blow. Each player's blow is sized for their own level, so on a shared enemy two players bring it down faster.
 - **Weapon gates are off for now** (`FREE_PLAY` in `scene-keep.js`): everyone keeps every weapon at its top tier while XP and mastery still build. `?debug=1&keepgates=1` turns them on for a try.
 
 ## Ship level (1 to 10)
@@ -89,7 +90,7 @@ Every cannon fires **iron balls** by default: half a fireball's harm (to a hull,
 | The ship the player sails | Iron, until they buy fireballs: ship level 4, 1,500 bananas, at Old Gunnar's gun bench |
 | The cannons the player mans (turrets, tower galleries) | Iron, until they buy fireballs: player level 6, 1,000 bananas, at Old Gunnar's gun bench |
 | Allied towers, the escort longships | Iron |
-| Enemy ships | By their level: small raiders (3) iron; great raiders (5), galleons and BIG BTC ships (7) fireballs, from level 5 up |
+| Enemy ships | By their level: small raiders (3) iron; great raiders and the Cursed (5), galleons and BIG BTC ships (7) fireballs, from level 5 up |
 | Enemy (BIG BTC) towers | Fireballs (tower level 6) |
 
 The fireball upgrades are kept with the player's progress (`shot`).
@@ -126,5 +127,5 @@ How far along each is stays in this browser (`ooga-keep-wright`); the quests' st
 ## Not built yet
 
 - New quests and enemies to fill the higher levels.
-- The server deciding each kill itself. It already names whose blow brought down each shared land enemy (Cold Storj's, Shards' and Outpost Island's) and whose guns sank each raider of no quest, and only that player is paid; the blows themselves are each page's word, bounded (at most 64 a blow), and a save is bounded by `allowance`.
+- The server deciding each kill itself. It already names whose blow brought down each shared land enemy (Shards', Outpost Island's and Cold Storj's) and whose guns sank each raider of no quest, and only that player is paid; the blows themselves are each page's word, bounded (at most 64 a blow), and a save is bounded by `allowance`.
 - Runes and rested XP.

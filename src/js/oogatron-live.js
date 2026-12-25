@@ -16,7 +16,7 @@
   "use strict";
   const BL = window.BL = window.BL || {};
   const ENDPOINT = "https://oogatron.wickedsmartbitcoin.workers.dev/v2/stats";
-  const POLL_MS = 60000;
+  const POLL_MS = 60000, SHARED_MS = 45000;
   const subscribers = new Set();
   const state = { enabled: false, polls: 0, failures: 0, activity: -1, contributions: 0, lastAt: 0, lastError: "" };
   let timer = 0, inFlight = false, dueAt = 0, latestStats = null;
@@ -30,9 +30,13 @@
     inFlight = true;
     dueAt = Date.now() + POLL_MS;
     try {
-      const res = await fetch(ENDPOINT, { signal: AbortSignal.timeout(15000) });
-      if (!res.ok) throw new Error(`HTTP ${res.status}`);
-      const stats = await res.json();
+      // The island's room reads them once for everyone in it (room-feeds.js); without it, this page asks.
+      let stats = BL.roomFeeds && await BL.roomFeeds.read("stats", SHARED_MS);
+      if (!stats) {
+        const res = await fetch(ENDPOINT, { signal: AbortSignal.timeout(15000) });
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        stats = await res.json();
+      }
       if (!stats || !stats.meta || stats.meta.schema_version !== 3 || !stats.totals) {
         throw new Error("unexpected stats shape");
       }

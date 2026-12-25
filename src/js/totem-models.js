@@ -20,7 +20,7 @@
 // it cuts, and is reached by the hub at run time only.
 //
 // Repo Island's carvings (`repo-island-models.js`) come from the same kit through `layoutOf(design, importance)`,
-// `carve(L, word, seed, opts)`, `glyphsOf(L, word, true)` and `ringSectorOf(L)`, a design spelled out rather than looked up by index. `opts.detail`
+// `carve(L, word, seed, opts)`, `glyphsOf(L, word, true)` and `ringSectorOf(L, true)`, a design spelled out rather than looked up by index. `opts.detail`
 // (1 by default, which builds exactly what the four meadow totems have always been) scales every turned part's segments
 // down; under 0.45 it also leaves out the small carvings and thins the foot stones, and under 0.2 keeps only the masks,
 // eyes, bands and crest, a stand-in for seeing the island from across the water;
@@ -28,6 +28,7 @@
 // fewer, plainer foot stones and `opts.highlights` false skips the glow overlay. Merge Rock passes a repository hash
 // as `opts.ornament` for sculpted masks, plumes, back inlays, ear drops, a rune seal and a patterned foot.
 // Close carvings have tapered brows, inset eyes and raised bindings. The wood stain goes on after the glow surfaces are taken.
+// All lit sockets share eyeFire(), facing out of the mask along +z.
 // The island's crests add a key, a gear, a pickaxe, a scroll, an eye, a chain, a crescent moon, a shield, a flame, a stepped tower and a star
 // to the meadow's four.
 (() => {
@@ -209,6 +210,28 @@
     c.eyes.push([x, y, z + r * 0.8, flame]);
   };
   const faceEye = (c, f, x, y, r, flame, ring) => eye(c, x, y, surf(f, x, y) - 0.02, r, flame, ring);
+  // A white-hot heart projects from the socket. Three tongues curl around it at different depths,
+  // cooling from amber to red at the tips. A single mesh so all the eyes still instance together.
+  const eyeFire = models.cached(() => {
+    const hot = ["#ff7316", "#ffbd21", "#ffe34c", "#fff7ad", "#ffffe8", "#fffac2"];
+    const outer = ["#be270d", "#fb430c", "#ff8912", "#ff6610", "#f83909", "#b51f10"];
+    const tongue = (x, y, z, w, h, lean, ink) => {
+      const g = models.lathe({ profile: [[0, 0], [0.74, 0.08], [1, 0.22], [0.84, 0.41], [0.47, 0.62], [0.25, 0.82], [0, 1]],
+        segments: 8, color: t => ink[Math.round(t * 6)], emissive: 1 });
+      const v = g.verts;
+      for (let i = 0; i < v.length; i += 3) {
+        const u = v[i + 1];
+        v[i] = x + w * v[i] + lean * u * u + w * 0.28 * Math.sin(6 * u);
+        v[i + 1] = y + h * u;
+        v[i + 2] = z + w * v[i + 2] + 0.055 * u * u;
+      }
+      return g;
+    };
+    return noShadow(merge(tongue(0, -0.1, 0.01, 0.128, 0.59, 0.075, outer),
+      tongue(-0.064, -0.058, 0.036, 0.075, 0.4, -0.105, outer),
+      tongue(0.074, -0.042, 0.062, 0.066, 0.32, 0.095, outer),
+      tongue(0, -0.084, 0.108, 0.084, 0.37, 0.015, hot)));
+  });
   // A grin `rx` by `ry` at y: dark lips sunk into the mask round the throat, bone teeth from its top and foot; the
   // ember is a glyph.
   const grin = (c, f, y, rx, ry) => {
@@ -680,8 +703,10 @@
 
   // One facet of the painted stripe, just proud of the band. Copies stay aligned with its carved facets,
   // so the traveling light hugs the wood rather than floating as a rotating hoop. All rings on a pole share it.
-  const ringSectorOf = (L) => {
-    const g = turn([[R + 0.023, -0.019], [R + 0.023, 0.019]], RING_SEGMENTS, L.design.paint, 1);
+  const ringSectorOf = (L, island = false) => {
+    // The two simpler carvings have no recess. Clear their full rim at R + 0.03, even across the water.
+    const radius = R + (island ? 0.031 : 0.023), half = island ? 0.032 : 0.019;
+    const g = turn([[radius, -half], [radius, half]], RING_SEGMENTS, L.design.paint, 1);
     const f = g.faces[0];
     return noShadow(scaled({ verts: f.i.flatMap((k) => g.verts.slice(k * 3, k * 3 + 3)), faces: [{ ...f, i: [0, 1, 2, 3] }], lines: [], depthOffset: true, surfaceOverlay: true }, L.w, L.s));
   };
@@ -773,7 +798,9 @@
       // Keep just the face and crest paint for the glow overlay, before adding the board and foot stones.
       // The overlay shares these exact carved surfaces and is drawn only while the repository glows.
       if (opts.highlights !== false) {
-        const colors = [d.paint, d.paint2, BONE, OCHRE, RED, "#d38a22", "#a8661a"].map(hexToRgb);
+        // Keep contrast around the fire and the lit ₿. Leave the coin's face in shadow behind the stamp.
+        const colors = [d.paint, d.paint2, BONE, OCHRE, RED, "#a8661a"].map(hexToRgb);
+        if (hash === undefined) colors.push(hexToRgb("#d38a22"));
         const highlights = { verts: [], faces: [], lines: [], smooth: true, castShadow: false, depthOffset: true, surfaceOverlay: true };
         const remap = new Map();
         for (const f of geo.faces) {
@@ -790,7 +817,8 @@
             }
             return j;
           });
-          highlights.faces.push({ ...f, color, i: indices, emissive: 1 });
+          const bone = colors[2], ivory = color[0] === bone[0] && color[1] === bone[1] && color[2] === bone[2];
+          highlights.faces.push({ ...f, color, i: indices, emissive: hash !== undefined && ivory ? 0.28 : 1 });
         }
         geo.featureHighlights = highlights;
       }
@@ -829,7 +857,7 @@
       const step = Math.min(height * 1.35, (island ? f.h - 0.24 : to - from) / (end - start)), h = Math.min(height, step / 1.25);
       const first = mid + step * (end - start - 1) / 2;
       for (const turnY of turns) for (let k = start; k < end; k++) {
-        const rune = merge(bifrostGate.runeWord(runes[k], h, CUT, lit ? 1 : 0));
+        const rune = merge(bifrostGate.runeWord(runes[k], h, island && lit ? "#ffb835" : CUT, lit ? 1 : 0));
         parts.push(turnedY(moved(rune, 0, first - (k - start) * step, R - h * (lit ? 0.08 : 0.096)), turnY));
       }
     }
@@ -881,5 +909,5 @@
   };
   const hit = (i, ox, oy, oz, dx, dy, dz) => hitOf(layout(i), ox, oy, oz, dx, dy, dz);
 
-  BL.totemModels = { body, glyphs, ringSector, ringSectorOf, featureHighlights, layout, hit, layoutOf, carve, glyphsOf, hitOf, eyeOpacity, DESIGNS, KINDS: Object.keys(KINDS), CRESTS: Object.keys(CRESTS), CORE_HEIGHT, RING_SEGMENTS };
+  BL.totemModels = { body, glyphs, ringSector, ringSectorOf, featureHighlights, layout, hit, layoutOf, carve, glyphsOf, eyeFire, hitOf, eyeOpacity, DESIGNS, KINDS: Object.keys(KINDS), CRESTS: Object.keys(CRESTS), CORE_HEIGHT, RING_SEGMENTS };
 })();

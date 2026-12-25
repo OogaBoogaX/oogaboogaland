@@ -33,10 +33,17 @@
     // The route the address asks for, or null at the bare address so `?scene=` still decides; `#/` is home,
     // so a hash left by a trip home outranks the `?scene=` a disk page cannot drop. An unknown path or a
     // closed game lands home.
+    const pathOf = raw => raw.replace(/^[#/]+|\/+$/g, "").toLowerCase();
+    // Also accept zone hashes on hosted pages. Leave other fragments (suite invitations, chat) to their owners.
+    const hashRoute = () => {
+      if (!location.hash) return null;
+      return byPath.get(pathOf(location.hash)) || (SERVED ? null : HOME);
+    };
     const current = () => {
-      const raw = SERVED ? location.pathname : location.hash;
-      const path = raw.replace(/^[#/]+|\/+$/g, "").toLowerCase();
-      return path || (!SERVED && raw) ? byPath.get(path) || HOME : null;
+      const hashed = hashRoute();
+      if (hashed || !SERVED) return hashed;
+      const path = pathOf(location.pathname);
+      return path ? byPath.get(path) || HOME : null;
     };
     // A served route replaces `?scene=` in the address, or a reload after leaving a game would open it again.
     const urlOf = (entry) => {
@@ -90,18 +97,19 @@
       return entry;
     };
     // Back and Forward travel through `go`, so they fade and keep the leave contract like any other trip.
-    // Our entries always change scene; a hash edited by hand to another place in the same scene (only from
-    // disk, where a changed path would load a new page anyway) boots again there.
-    // A Back or Forward pressed while another trip is still building is queued, not dropped: it runs once that trip
-    // has settled (`settled`, from the director), as an ordinary trip that pushes its own entry, so the address never
-    // falls out of step with the scene.
+    // A history step to another place within this scene boots there again.
+    // If another trip is still building, take the last requested entry once that trip settles.
     const travel = (want) => {
       if (want.scene !== at.scene) return go(want.scene, want.place);
       if (want.place !== at.place) location.reload();
       return false;
     };
     const onPop = (e) => {
-      const want = e.state || current() || HOME;
+      // A manual hash edit can fire both events. Only our stamped history entries travel through go.
+      if (!e.state) return;
+      const want = e.state;
+      // Until arrive runs, at still names the departure. Forward can already be asking to go back there.
+      if (popped) { queued = want; return; }
       queued = null;
       popped = travel(want);
       if (!popped && want.scene !== at.scene) queued = want;
@@ -110,10 +118,25 @@
       if (!queued) return;
       const want = queued;
       queued = null;
-      if (!travel(want) && want.scene !== at.scene) queued = want;
+      // An ordinary trip may have pushed its own entry in the meantime. Reuse the requested one if still current.
+      if (travel(want)) popped = history.state?.scene === want.scene && history.state.place === want.place;
+      else if (want.scene !== at.scene) queued = want;
+    };
+    // An edited address starts at the destination's own entrance, even between places in one scene.
+    // Boot as a fresh link so a portal handoff or the previous zone's saved feet cannot override it.
+    const onHash = () => {
+      if (history.state) return;
+      const entry = hashRoute();
+      if (SERVED && !entry) return;
+      if (SERVED || !entry && location.search) history.replaceState(null, "", urlOf(entry || HOME));
+      location.reload();
     };
     window.addEventListener("popstate", onPop);
-    const dispose = () => window.removeEventListener("popstate", onPop);
+    window.addEventListener("hashchange", onHash);
+    const dispose = () => {
+      window.removeEventListener("popstate", onPop);
+      window.removeEventListener("hashchange", onHash);
+    };
     // A Back or Forward whose scene could not be prepared stays where it is, and so does the address.
     const abandon = () => {
       if (!popped) return;

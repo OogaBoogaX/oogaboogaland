@@ -1,6 +1,7 @@
 // The Worker's reads of the games it hosts apart from their sockets (game-host.js): a kind's lobby, every venue's short
 // public summary at /api/games/<kind> (a kind with `lobby`: Ember Den's tables), and letting go of an account's records
-// at every venue of a kind that keeps them (`accounts`), for DELETE /api/me, asking a venue that fails again.
+// at every venue of a kind that keeps them (`accounts`), for DELETE /api/me, asking a venue that fails again, and finding the
+// chair a table keeps for a player whose page went (`keptSeat`), for GET /api/me.
 //
 // The lobby read wakes each venue's object for a moment and starts nothing there (no timer, no hand: a table plays only
 // while a page follows it). It is cached at the edge for SUMMARY_MAX_AGE seconds, so however many pages poll it, each
@@ -56,6 +57,27 @@ export const createGameSummaries = (cacheOf = () => globalThis.caches && globalT
 };
 
 export const handleGameSummaries = createGameSummaries();
+
+// How long a sign-in waits for its tables, ms: past it the page loads without the chair, which its table still keeps.
+export const KEPT_MS = 1500;
+
+/** The chair a table keeps for account `id` since their page went, `{ kind, venue, left }` (ms), or null. Only the tables
+ * the account's own chips are at are asked (poker-bank.js `play`), so nobody else's sign-in wakes one. */
+export const keptSeat = (env, id, ms = KEPT_MS) => {
+  let timer;
+  return Promise.race([findSeat(env, id), new Promise((resolve) => { timer = setTimeout(resolve, ms, null); })]).finally(() => clearTimeout(timer));
+};
+const findSeat = async (env, id) => {
+  if (!env.GAMES || !env.DB) return null;
+  const row = await env.DB.prepare("SELECT play FROM poker_chips WHERE player_id = ?1").bind(id).first();
+  for (const name of Object.keys(row ? JSON.parse(row.play) : {})) {
+    const [kind, venue] = name.split(":");
+    if (kind !== "poker" && kind !== "blackjack") continue;
+    const until = await stubOf(env, name).seatKept(name, id);
+    if (until) return { kind, venue, left: until - Date.now() };
+  }
+  return null;
+};
 
 // How long to wait before asking a venue again that failed to let go of an account, ms.
 export const FORGET_RETRY_MS = [250, 1000];
