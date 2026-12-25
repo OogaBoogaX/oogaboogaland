@@ -6,6 +6,7 @@ import { InteractionBook } from "../src/interaction-book.js";
 import { interactionService } from "../src/interaction-service.js";
 import { actionBatch, recoverInteractions, interactionMessage } from "../src/interaction-recovery.js";
 import { routeDuel, duelPose, duelDelivery, rememberDuelPose, admitDuelShot, admitDuelSwing } from "../src/outside-duels.js";
+import { masonry } from "../src/duel-terrain.gen.js";
 import { readFileSync } from "node:fs";
 import { runInNewContext } from "node:vm";
 const { parseClientMessage, BLEND } = await import("../src/protocol.js");
@@ -232,20 +233,23 @@ test("contract: only a fresh matched shot crosses a moving opponent once across 
 
 test("rule: rock occludes a hit in either direction while a wall beyond first contact does not", async t => {
   const f = arenaHost(t), { a, b, invoke } = f;
-  // The eastern rim has a metre of full rock at 29 <= x < 30.
-  a.x = 28.5; b.x = 30.5;
+  // One stands before the left pillar of the arcade's doorway, the other behind it.
+  const m = masonry.find(m => m.id === "c3");
+  const at = out => ({ x: m.x - 2.75 * m.c + out * m.s, z: m.z + 2.75 * m.s + out * m.c });
+  Object.assign(a, at(1)); Object.assign(b, at(-1));
   await invoke(a, { op: "challenge", to: b.id });
   await invoke(b, { op: "accept", to: a.id });
   f.advance(3000);
   const shot = async () => {
     await invoke(a, { op: "hit", kind: "shot" });
-    await invoke(a, { t: "shot", a: [28.5, 1, 0, 31, 1, 0] });
+    const from = at(1), to = at(-1.5);
+    await invoke(a, { t: "shot", a: [from.x, 1, from.z, to.x, 1, to.z] });
   };
   await shot();
   assert.equal(f.replay().code, "rock");
   await invoke(b, { op: "hit", kind: "bash" });
   assert.equal(f.replay().code, "reach");
-  await invoke(b, { t: "pose", x: 28.9, z: 0 });
+  await invoke(b, { t: "pose", ...at(.6) });
   f.advance(251);
   await shot();
   assert.deepEqual(b.ws.at(-1).hp, [100, 96]);

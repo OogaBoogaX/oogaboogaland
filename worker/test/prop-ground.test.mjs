@@ -5,6 +5,19 @@ import { readFileSync } from "node:fs";
 import { runInNewContext } from "node:vm";
 import { ground, clear, arrival } from "../src/prop-ground.js";
 import { rockClear, sweep } from "../src/duel-sight.js";
+import { masonry } from "../src/duel-terrain.gen.js";
+
+// Places in a doorway's own frame, metres to its side and out onto the
+// meadow, so a cave that moves takes its checks along.
+const doorway = id => masonry.find(m => m.id === id);
+const at = (id, side, out) => {
+  const m = doorway(id);
+  return [m.x + side * m.c + out * m.s, m.z - side * m.s + out * m.c];
+};
+const passes = (check, id, side, from, to, y, ...body) => {
+  const [x, z] = at(id, side, from), [toX, toZ] = at(id, side, to);
+  return check(x, y, z, toX, y, toZ, ...body);
+};
 
 test("rule: only public scripted approaches land at verified outside stops", () => {
   for (const stop of ["pile", "gate", "lab", "factory", "arcade", "bca", "mirror",
@@ -12,7 +25,7 @@ test("rule: only public scripted approaches land at verified outside stops", () 
     const point = arrival(stop);
     assert.ok(point, stop);
     assert.equal(ground(point.x, point.z, point.y), point.y);
-    assert.ok(Math.hypot(point.x, point.z) < 30);
+    assert.ok(Math.hypot(point.x, point.z) < 45);
   }
   for (const side of [-1, 1]) {
     const point = arrival("leave-hq", { x: side * 20, z: 15 });
@@ -25,29 +38,31 @@ test("rule: only public scripted approaches land at verified outside stops", () 
 
 test("rule: body sweeps catch a glancing shoulder, a vertical floor crossing and the far cave wall", () => {
   assert.ok(sweep(0, 0, 0, 1, 0, 0, .26, 1.55));
-  assert.ok(sweep(21, 0, 0, 22, 0, 0, .26, 1.55));
-  assert.ok(rockClear(21, 1, 2.3, 21.8, 1, 2.3));
-  assert.equal(sweep(21, 0, 2.3, 21.8, 0, 2.3, .3, 1.55), false);
-  assert.equal(sweep(25, 1, 0, 25, -2, 0, .26, 1.55), false);
-  assert.equal(sweep(28.5, 0, 0, 30.5, 0, 0, .26, 1.55), false);
+  assert.ok(passes(sweep, "c3", 0, 1, 0, 0, .26, 1.55));
+  assert.ok(passes(rockClear, "c3", 2.3, 1, .2, 1));
+  assert.equal(passes(sweep, "c3", 2.3, 1, .2, 0, .3, 1.55), false);
+  const [x, z] = at("c3", 0, -3);
+  assert.equal(sweep(x, 1, z, x, -2, z, .26, 1.55), false);
+  assert.equal(passes(sweep, "c3", 0, -6.5, -8.5, 0, .26, 1.55), false);
 });
 
 test("rule: loose props keep their own cave floor, cliff and void, with passage through the opening only", () => {
   assert.equal(ground(0, 0, 1), 0);
-  assert.equal(ground(25, 0, 1), 0);
-  assert.ok(ground(25, 0, 10) > 5);
+  const [x, z] = at("c3", 0, -3);
+  assert.equal(ground(x, z, 1), 0);
+  assert.ok(ground(x, z, 10) > 5);
   assert.equal(ground(50, 0, 1), -Infinity);
-  assert.equal(clear(28.9, .3, 0, 29.1, .3, 0, .2, 1), false);
-  assert.equal(clear(21, .3, 0, 22.2, .3, 0, .2, 1), true);
-  assert.equal(clear(-21, .3, 0, -22.2, .3, 0, .2, 1), false);
-  assert.equal(clear(21, .3, 2.3, 21.7, .3, 2.3, .1, 1), true);
-  assert.equal(clear(21, .3, 2.3, 21.7, .3, 2.3, .3, 1), false);
-  assert.equal(clear(21.4, .3, 2.75, 21.2, .3, 2.75, .2, 1), true);
-  assert.equal(clear(21.4, .3, 2.75, 21.6, .3, 2.75, .2, 1), false);
-  assert.equal(rockClear(21, 1, 2.75, 21.8, 1, 2.75), false);
-  assert.equal(rockClear(21, 1, 0, 21.8, 1, 0), true);
-  assert.equal(ground(21.75, 0, 3.3), 3.485);
-  assert.equal(rockClear(21, 3.2, 0, 21.8, 3.2, 0), false);
+  assert.equal(passes(clear, "c3", 0, -6.9, -7.1, .3, .2, 1), false);
+  assert.equal(passes(clear, "c3", 0, 1, -.2, .3, .2, 1), true);
+  assert.equal(passes(clear, "c9", 0, 1, -.2, .3, .2, 1), false);
+  assert.equal(passes(clear, "c3", 2.3, 1, .3, .3, .1, 1), true);
+  assert.equal(passes(clear, "c3", 2.3, 1, .3, .3, .3, 1), false);
+  assert.equal(passes(clear, "c3", 2.75, .6, .8, .3, .2, 1), true);
+  assert.equal(passes(clear, "c3", 2.75, .6, .4, .3, .2, 1), false);
+  assert.equal(passes(rockClear, "c3", 2.75, 1, .2, 1), false);
+  assert.equal(passes(rockClear, "c3", 0, 1, .2, 1), true);
+  assert.equal(ground(...at("c3", 0, .25), 3.3), 3.485);
+  assert.equal(passes(rockClear, "c3", 0, 1, .2, 3.2), false);
 });
 
 test("contract: a falling box settles under the cliff and a moving ball rebounds from the cave jamb", () => {
@@ -56,19 +71,24 @@ test("contract: a falling box settles under the cliff and a moving ball rebounds
   runInNewContext(readFileSync(new URL("../../src/js/physics.js", import.meta.url), "utf8"), window);
   const physics = window.BL.physics.create({ ground, clear });
   const node = () => ({ position: {}, quaternion: new Float64Array(4) });
-  const box = physics.add({ node: node(), x: 25, y: 1.4, z: 0, half: [.25, .25, .25] });
-  const ball = physics.add({ node: node(), x: 21, y: .7, z: 2.7, radius: .2, mass: 1 });
+  const m = doorway("c3"), [boxX, boxZ] = at("c3", 0, -3), [x, z] = at("c3", 2.7, 1);
+  const box = physics.add({ node: node(), x: boxX, y: 1.4, z: boxZ, half: [.25, .25, .25] });
+  const ball = physics.add({ node: node(), x, y: .7, z, radius: .2, mass: 1 });
   physics.wake(box);
-  physics.impulseAt(ball, 21, .7, 2.7, 8, 0, 0);
-  const at = {};
-  let furthest = 21;
+  physics.impulseAt(ball, x, .7, z, -8 * m.s, 0, -8 * m.c);
+  const p = {};
+  const out = () => {
+    physics.position(ball, p);
+    return (p.x - m.x) * m.s + (p.z - m.z) * m.c;
+  };
+  let nearest = 1;
   for (let i = 0; i < 360; i++) {
     physics.step(window.BL.physics.STEP);
-    furthest = Math.max(furthest, physics.position(ball, at).x);
+    nearest = Math.min(nearest, out());
   }
-  assert.ok(furthest > 21 && furthest <= 21.31);
-  assert.ok(physics.position(ball, at).x < furthest);
-  assert.ok(Math.abs(physics.position(box, at).y - .25) < .02);
+  assert.ok(nearest < 1 && nearest >= .69);
+  assert.ok(out() > nearest);
+  assert.ok(Math.abs(physics.position(box, p).y - .25) < .02);
   assert.ok(physics.asleep(box));
   assert.equal(physics.stats.dropped, 0);
   physics.dispose();

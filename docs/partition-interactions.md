@@ -161,8 +161,9 @@ uses its own 280 ms recovery and needs no club windup. The resolver checks
 
 The staging writer checks torso to muzzle, muzzle to first contact and melee
 segments against the hub's full quarter-metre terrain voxels. Rebuild with
-`node scripts/duel-terrain.mjs` after changing the terrain or its inputs.
-Use `node scripts/duel-terrain.mjs --check` to compare with the current build.
+`node scripts/duel-terrain.mjs` after changing the terrain, caves or bridges.
+`worker/test/duel-terrain.test.mjs` compares with the current build and fails
+until that is done (`node scripts/duel-terrain.mjs --check` by hand).
 Both the resolver and the Worker prop surface include permanent cave frames,
 lintels and sealed stone faces in their original rotated coordinates. The
 bake packs the game's clipped window fragments and both sloping ramp layers

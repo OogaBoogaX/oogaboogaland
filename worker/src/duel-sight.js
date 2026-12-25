@@ -24,8 +24,9 @@ function index() {
   refs = new Uint16Array(decode(pieces));
   bank = new Float32Array(decode(planes));
   fragments = new Uint32Array(columns.length);
-  for (let i = 0; i < refs.length;) {
-    fragments[refs[i]] = i + 1;
+  for (let i = 0, column = 0; i < refs.length;) {
+    column += refs[i];
+    fragments[column] = i + 1;
     const end = refs[i + 1];
     i += 2;
     for (let j = 0; j < end; j++) i += refs[i] + 1;
