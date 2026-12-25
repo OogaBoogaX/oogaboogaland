@@ -65,7 +65,7 @@ The island caller must verify the authenticated account, character ownership, cu
 place before admission and again before commit. Never pass a player-supplied command to this service. The
 `session` field is an opaque server-assigned connection ID of 16–64 URL-safe characters. It cannot be a cookie,
 resume key, provider credential or login token. Names of objects and the pool size come from server configuration.
-The directory accepts only the public outside zone. Private venues, games, locked rooms and chat copies keep
+The directory accepts only the public outside zone. Private venues, games and locked rooms keep
 their existing admission paths. A directory row grants no voice, pose visibility or permission to enter a venue.
 
 ## Island socket lifecycle
@@ -199,7 +199,7 @@ clears that listener's membership and requests the latest poses again.
 
 The directory coordinates leases and snapshot revisions. It never receives
 each pose. This does not distribute all legacy Room features. In particular
-private zones and hosted chat copies need their own audience rules. Missing
+private zones and hosted chat stages need their own audience rules. Missing
 CPU telemetry cannot justify merging owners. Other measured congestion can
 still cause splits or diversion.
 
@@ -208,7 +208,7 @@ leases the incumbent for nine seconds and returns follower totals and eligible
 homes on each three-second renewal. It never receives simulation frames.
 The elected page's Room relays NPC and legacy loose prop frames directly to subscribed
 homes, retaining at most one newer frame per kind per busy link. Prop inputs
-take the reverse route. A different catalog, lost lease, replacement or wake
+take the reverse route. A lost lease, replacement or wake
 invalidates the old stream. This preserves the page-hosted simulation's trust
 model and best-effort updates. It cannot certify hits or award items.
 
@@ -260,12 +260,15 @@ The composed staging profile sets `SITE_COMMONS=1` to keep one public chat
 ring across numbered homes and ordinary venues. The original Commons
 authority accepts public text, deduplicates client retries and batches
 lines for occupied Rooms. A Room catches up from the last 100 lines on
-first use or a delivery gap. Private suites and hosted copies keep their
-existing boundaries. A full ring or a prolonged outage can lose lines.
+first use or a delivery gap. Private suites keep their existing boundaries. A full ring or a prolonged outage can lose lines.
 This replaces the outside pilot's direct chat delivery only. Reactions,
 combat and movement do not depend on the Commons writer.
 
 ## Admission and liveness
+
+`worker/src/movement-receipts.js` remembers the first result of a private
+control request, including a refusal. Only its time fence survives a restart.
+A retry that might repeat an earlier write then gets a refusal.
 
 * `admit` takes the verified `id`, `session`, `body`, `zone` and `replace` (zero for a new arrival, exact prior generation
   for a replacement). The account and the case-insensitive character claim are unique. A gorilla and its Ooga
