@@ -135,6 +135,9 @@
     }
     // Reflection captures skip atlas surfaces below high quality.
     const g = M.merge(stone, marble, ...rails, ...cages);
+    // Rails and lanterns are already laid out by span. Reuse that order
+    // for sight tests instead of sorting the deck on the first speech bubble.
+    g.visibilityOrdered = true;
     g.castShadow = false;
     let ice = null;
     if (supports.length) {
@@ -271,6 +274,8 @@
     const runs = !lite && quality === "high" && !K.compact() ? [] : null;
     for (const inside of [false, true]) {
       const { stone, ice, windows, runs: spans } = body(lite, inside), parent = inside ? far : root;
+      // The first chat line on the approach can already cross the near deck.
+      if (!inside && !lite && stone.compactGeometry) BL.characterVisibility.meshOf(stone);
       if (runs) runs.push(...spans);
       for (const geometry of [stone, ice]) {
         if (!geometry) continue;
@@ -525,10 +530,11 @@
     d[o + 16] = 1; d[o + 17] = 0; d[o + 18] = -1 - opacity; d[o + 19] = 0;
   };
   // `tier` is the renderer's quality ("high", "medium" or "low"); `lite` Canvas 2D. `update(elapsed, eye, sheets,
-  // beams, calm, back)` runs each frame the bank is shown: `elapsed` the scene's clock (s), `eye` the camera's position,
+  // beams, calm, back, density, above)` runs while the bank is shown: `elapsed` the scene's clock (s), `eye` the camera's position,
   // `sheets` and `beams` the strengths 0 to 1 (`pokerCrossing.veil`'s), `calm` reduced motion, which holds the drift,
   // `back` 0 to 1 the front layers (the sheets facing the hall within `BACK` of the front face, every Canvas 2D shape)
   // held at least that strong once the hall is hidden behind them, so from the island the bridge runs back into fog.
+  // `density` attenuates distant lights in fog and `above` fades the projected mark as the eye clears the bank.
   const bank = (tier, lite, phase = 0) => {
     const root = S.createNode({ sightHidden: true }), count = lite ? 0 : COUNTS[tier] || COUNTS.low;
     root.rotation.y=Math.PI/2;
@@ -597,7 +603,7 @@
       }
       return {x,pupil,bounce,fan,planes,layers};
     });
-    const update = (elapsed, eye, strength, light, calm, back = 0, density = 0) => {
+    const update = (elapsed, eye, strength, light, calm, back = 0, density = 0, above = 0) => {
       // The drift's own clock, held while calm; a restarted scene clock never runs it back.
       const dt = elapsed - last; last = elapsed;
       if (!calm && dt > 0) clock += Math.min(dt, 0.25);
@@ -675,7 +681,7 @@
           n.position.z=eye.z-gap*k; n.scale.x=n.scale.y=FIELD*t*k;
           const focus=t===1 ? .78*clarity : t===.98 ? .62-.28*clarity : .16*(1-t);
           // The scattered mark reaches the casino even after the lamps fade from view.
-          n.smokeOpacity=focus*power*smooth(gap,1.5,14);
+          n.smokeOpacity=focus*power*smooth(gap,1.5,14)*(1-above);
           n.visible=n.smokeOpacity>.002;
         }
       }

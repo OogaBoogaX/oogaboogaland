@@ -16,13 +16,14 @@ function rig({ shared = false } = {}) {
   const load = name => runInNewContext(readFileSync(new URL(`../../src/js/${name}.js`, import.meta.url), 'utf8'), context);
   for (const name of ['math', 'scene', 'models', 'sign-glyphs', 'hub-models', 'rescue-shared']) load(name);
   const B = context.window.BL, noop = () => {};
-  B.crew = { COMPANION_FLIGHT: { gain: 6 }, JET_SPEED: 15, JET_RISE: 8, JET_SPARKS: [], COMPANION_FOLLOW: {run: 7, behind: 5, moved: .02}, QUAD_GAIT: B.models.QUAD_GAIT };
+  B.pilot = { WALK: { speed: 7.75, gravity: 9.8 } };
+  load('crew');
   load('rescue-dogs');
   const root = B.scene.createNode(), targets = new Set(), pickOwners = new Map(), renderer = { quality: 'low' };
   const store = { dogs: {}, poops: [1, 0, 2], scooped: 3, ...(shared ? { shared: 1 } : {}) };
   const options = { root, crew: { player: null, cavemen: new Map() }, pile: { eat: () => false },
     fx: { burst: noop, puff: noop, zzzAt: noop, say: noop, sayAt: noop }, hud: { toast: noop },
-    yard: { spots: [], y: 0, x: 0, z: 0, wander: 0 }, door: [0, 0], ground: () => 0, standable: () => true, flyClear: () => true,
+    yard: { spots: [], y: 0, x: 0, z: 0, wander: 0 }, door: [0, 0], ground: () => 0, standable: () => true, raised: () => false, roofSegment: () => true, flyClear: () => true,
     addTarget: (node, owner) => { targets.add(node); pickOwners.set(node, owner); }, removeTarget: node => { targets.delete(node); pickOwners.delete(node); }, pickGeometry: B.models.box({ w: 1, h: 1, d: 1, color: '#ffffff' }),
     strays: { homes: new Float32Array(routes.flatMap(r => r[0].map(n => n / 100))), renderer, clearSegment: () => true },
     camera: { position: { x: 0, y: 2, z: 10 }, target: { x: 0, y: 0, z: 0 } }, store, onRelease: noop };
@@ -146,17 +147,34 @@ test('private rescue companions reject unauthenticated, foreign, malformed and s
 });
 
 test('private rescue companions use bounded real batches, all poses, no picks and no own-dog duplicate', () => {
-  const r = rig({ shared: true }), D = r.B.rescueDogs, dogs = D.create(r.options);
+  const r = rig({ shared: true }), D = r.B.rescueDogs, remotes = new Map();
+  let rosterChanged;
+  r.B.net = { remotes, subscribeRoster(fn) { rosterChanged = fn; return () => { rosterChanged = null; }; } };
+  const ooga = { jetFuel: 1 };
+  r.B.remotePlayers = { body: id => id === 72 ? ooga : null };
+  const dogs = D.create(r.options);
   const count = r.root.children.length, targets = r.targets.size;
   const activities = ['follow', 'sit', 'eat', 'poop', 'sleep', 'fly', 'land'];
   const rows = Array.from({ length: 64 }, (_, i) => companionRow(i + 1, {
     pose: { sequence: 1, x: (i % 8) - 4, y: 0, z: -Math.floor(i / 8), yaw: 0, activity: activities[i % activities.length] } }));
   const f = companionFrame(rows);
-  assert.equal(dogs.acceptCompanions(f, companionContext(f)), true);
+  rows[5].bodyId = r.B.rescueShared.companionBody(f.epoch, rows[5].generation, 'Peer');
+  // Ignore self, show one quarter tank and one empty tank in flight, leave
+  // another flying dog unequipped and keep old senders' flight equipment.
+  const fuel = rows.map(() => null);
+  fuel[0] = 100; fuel[5] = 25; fuel[12] = 0; fuel[19] = -1;
+  for (const bad of [[], [101, ...fuel.slice(1)], [-2, ...fuel.slice(1)], [.5, ...fuel.slice(1)]])
+    assert.equal(dogs.acceptCompanions(f, companionContext(f), bad), false);
+  assert.equal(dogs.acceptCompanions(f, companionContext(f), fuel), true);
+  const batch = geometry => r.root.children.find(n => n.instanceData && n.geometry === geometry);
+  const pack = batch(r.B.hubModels.jetpack()), fill = batch(r.B.hubModels.jetFuel()), flame = batch(r.B.hubModels.jetFlame());
+  const height = node => Math.hypot(...node.instanceData.slice(4, 7));
   assert.equal(dogs.stats().companions, 63);
   for (const quality of ['low', 'medium', 'high']) {
     r.renderer.quality = quality; dogs.update(.1, 1, 1, D.CHORA);
     assert.equal(dogs.stats().companions, 63); assert.equal(dogs.stats().dogsDrawn, 63);
+    assert.equal(pack.instanceCount, 17); assert.equal(flame.instanceCount, 7);
+    assert.equal(fill.instanceCount, 1); assert.ok(Math.abs(height(fill) / height(pack) - .25) < 1e-6);
     assert.equal(r.root.children.length, count); assert.equal(r.targets.size, targets);
     assert.equal([...r.pickOwners.keys()].filter(n => n.visible && r.pickOwners.get(n).kind === 'dog').length, 0);
     for (const node of r.root.children) if (node.instanceData) {
@@ -166,14 +184,32 @@ test('private rescue companions use bounded real batches, all poses, no picks an
   const active = r.root.children.filter(n => n.instanceCount > 0);
   assert.ok(active.some(n => n.instanceCount === 63), 'all remote tags occupy one breed batch');
   assert.ok(active.length >= 8, 'body, limb, tail, tag, jet and flame batches receive actual poses');
+  // The room can arrive after the rescue snapshot. Session 6 belongs to room
+  // player 72. Follow the displayed level between packets, even with no new pose.
+  remotes.set(6, { id: 6, login: 'other', zone: f.zone, bodyKind: 'ooga', jet: 5, jetFuel: .45 });
+  remotes.set(72, { id: 72, login: 'peer', zone: f.zone, bodyKind: 'ooga', jet: 5, jetFuel: .81 });
+  rosterChanged();
+  for (const level of [.83, .822, .81]) {
+    ooga.jetFuel = level;
+    dogs.update(.016, 1, 1, D.CHORA);
+    assert.equal(fill.instanceCount, 1);
+    assert.ok(Math.abs(height(fill) / height(pack) - level) < 1e-6);
+  }
+  remotes.get(72).jet = 0;
+  dogs.update(.016, 1, 1, D.CHORA);
+  assert.equal(fill.instanceCount, 0); assert.equal(pack.instanceCount, 16);
+  remotes.delete(72); rosterChanged();
+  dogs.update(.016, 1, 1, D.CHORA);
+  assert.equal(fill.instanceCount, 1); assert.ok(Math.abs(height(fill) / height(pack) - .25) < 1e-6);
   // Neither the caller mutating its rows nor a changed equal envelope can alter
   // the already copied presentation.
   f.companions[1].pose.x = 100;
-  assert.equal(dogs.acceptCompanions(f, companionContext(f)), false);
+  assert.equal(dogs.acceptCompanions(f, companionContext(f), fuel), false);
   dogs.update(.1, 2, 1, D.CHORA); assert.equal(dogs.stats().dogsDrawn, 63);
   assert.equal(dogs.acceptShared(frame()), true); assert.equal(dogs.stats().strays, 300);
   assert.equal(dogs.stats().companions, 63, 'public stray slots cannot evict private companion slots');
   dogs.dispose(); assert.equal(r.root.children.length, 0); assert.equal(r.targets.size, 0);
+  assert.equal(rosterChanged, null);
   assert.equal(dogs.acceptCompanions(f, companionContext(f)), false);
 });
 
@@ -297,7 +333,7 @@ test('actual DSB scene waits for shared adoption/release acknowledgements and ne
   const receive=(seq,dog,reason)=>{
     const f=frame(seq+1); f.world='dsb-rescue:dsb:v1';
     incoming({s:{frame:f,owner:{sequence:seq,command:JSON.stringify(sent.at(-1)),dog,scooped:0,migrated:seq>0,result:{ok:true,reason}},
-      context:{sessionId:1,zone:'other'}}});
+      context:{sessionId:1,zone:'other'},fuel:[]}});
   };
   receive(0,null,'');
   visit.debug.open('adopt',0,3,null);
@@ -308,6 +344,11 @@ test('actual DSB scene waits for shared adoption/release acknowledgements and ne
   const dog={id:'adopted:1:1:1',breed:0,name:'Buddy'};
   receive(1,dog,'adopted');
   assert.equal(visit.debug.dogs.dog().name,'Buddy');
+  cave.jet={power:0,thrust:false};cave.jetFuel=.37;
+  visit.update(.05,0,1);
+  assert.equal(sent.at(-1).t,'pose');assert.equal(sent.at(-1).fuel,37);
+  cave.jet=null;visit.update(.25,.25,1);
+  assert.equal(sent.at(-1).fuel,-1);
   releaseDog();assert.equal(sent.at(-1).dog,dog.id);
   assert.equal(visit.debug.dogs.dog().name,'Buddy');
   receive(2,null,'released');assert.equal(visit.debug.dogs.dog(),null);

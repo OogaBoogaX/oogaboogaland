@@ -1,7 +1,7 @@
 # The island's world on the server
 
 The island's Oogas nobody drives run on a server-owned Durable Object (`worker/src/games/island.js`).
-Signed-in pages follow that world over `game-net.js`. They moved there from one elected browser page,
+Signed-in pages run copies of that world, set right by the server about once a minute over `game-net.js`. They moved there from one elected browser page,
 the room's host (`npc-sync.js`), the way the ghost hunt moved (`docs/game-host.md`). That host still keeps the loose
 props in step (`prop-sync.js`) and carries the crew for a page opened with `?islandworld=0`.
 Players stay out of it: each page still owns its own Ooga, and the room still relays it.
@@ -18,9 +18,24 @@ the way.
 | Piece | Where | What it does |
 |---|---|---|
 | `src/js/island-layout.js` | page and Worker, baked | The hub's routine tables: the meadow's paths, fire seats, stroll spots, each work cave's fan of places that every Ooga may shoot from, and the sealed caves' fronts. `scripts/island-layout.mjs` bakes it from the real hub in the suite's Chrome, because those tables depend on props and geometry only the page builds. The hub's "island layout" check fails when the hub and the file disagree. |
-| `src/js/island-sim.js` | page and Worker | The passive routine (below) over those tables, with no terrain, props or collision. It runs fixed 50 ms steps, is seeded and allocates nothing per step. Its output is one `game-wire.js` row per Ooga. |
-| `worker/src/games/island.js` | Worker | Kind `island`, venue `main`, on `game-host.js`. It takes the cast from `characters.gen.json`, and states and caves from Oogatron's stats through the `OOGATRON` binding, read every minute while it runs, as a page polls them. Until the first reading it starts from the snapshot every deploy bakes into the page (`jumbotron-data.js`), as a page does, so a world that cannot reach Oogatron shows what a page would. The snapshot stays the page script the bot rebakes; the Worker lends it a `window` for its evaluation alone (`lend-window.js`, `return-window.js`). It sends motion at 10 Hz, each tick asked for 2 ms after its world finishes its second step since the last (`nextTickIn`), so every frame goes out just after the moment it stands for and frames stand 100 ms apart however late the object's timer fires; it skips frames while nothing moves (at most 2 s apart), and sends the cast's names as its state. It runs only while a page follows it, and keeps no record: a restart starts the routine afresh. |
-| `src/js/island-world.js` | page | Follows the world on the island, on every visit unless `?islandworld=0` (next section). |
+| `src/js/island-sim.js` | page and Worker | The passive routine (below) over those tables, with no terrain, props or collision. It runs fixed 50 ms steps, is seeded and allocates nothing per step. `save` gives the whole world as plain data and `restore` takes it up exactly, so the same steps after it give the same crew. Its output is one `game-wire.js` row per Ooga. |
+| `worker/src/games/island.js` | Worker | Kind `island`, venue `crew`, on `game-host.js`. It takes the cast from `characters.gen.json`, and states and caves from Oogatron's stats through the `OOGATRON` binding. Until the first reading it starts from the snapshot every deploy bakes into the page (`jumbotron-data.js`), as a page does, so a world that cannot reach Oogatron shows what a page would. The snapshot stays the page script the bot rebakes; the Worker lends it a `window` for its evaluation alone (`lend-window.js`, `return-window.js`). It sleeps between updates (next section). |
+| `src/js/island-world.js` | page | Runs the world on the island, a copy of the server's or its own, on every visit unless `?islandworld=0` (The page, below). |
+
+### An update
+
+The server's object is billed for as long as it is awake, so it sleeps. About once a minute while any page follows,
+the host's alarm wakes it (`wakeAt`). It then:
+
+1. reads who is active from Oogatron, and every 5 minutes the pile from bananapayserver;
+2. runs the routine on to one second from now, which takes a few milliseconds for a minute of it;
+3. takes the readings in at that moment, and only there, so nothing else ever changes the world's course;
+4. keeps the whole world in its record and sends it to every page: `{ v: 2, at, world }`, `at` the server's time it
+   stands for. That is a few KB with a few Oogas at work, and about 35 KB with twenty.
+
+Sleeping clears the object's memory, so it takes the world up from its record when it wakes. A page that joins wakes
+it too, and gets the world run on to about now. A record nobody has followed for 10 minutes goes, and the next page
+starts a new world. A reading that fails leaves the last one standing (it is kept with the world).
 
 ### The routine
 
@@ -48,9 +63,12 @@ three. A frame for 60 Oogas is about 750 bytes.
 
 ## Known approximations
 
-- **The pile's size.** The ring, reload fan and starting spots depend on the pile's platform radius. The server
+- **The pile's size.** The ring, reload fan and starting spots depend on the pile's platform radius.
+  On a resize, a returning worker keeps its bearing and walks to the new loading radius. A small adjustment
+  keeps the planned fork. The planner rebuilds the route once the ring moves more than 0.375 m from the last plan.
+  The server
   reads the pile from bananapayserver (its `pile` message, `{ bananas, at, eatPerHour }`) through the `DONATIONS`
-  binding when the world starts and every 5 minutes while it runs, and sizes it from a table baked from the hub
+  binding when the world starts and every 5 minutes while a page follows it, and sizes it from a table baked from the hub
   (`island-layout.js` `pile`). Between donations the pile only shrinks at its stated rate, so a reading is exact
   until the next donation, and at most 5 minutes behind after one. Without the binding (donations simulated) it keeps
   a nominal pile (`PLATFORM`, 2.4 m, about 30,000 bananas). A signed-out page's own world takes the page's pile.
@@ -66,20 +84,27 @@ three. A frame for 60 Oogas is about 750 bytes.
 
 `island-world.js` runs in the hub on every visit (`?islandworld=0` turns it off, leaving the crew to the room's browser host as before):
 
-- **Signed in, with the Worker offering `island`.** It follows the server's world over `game-net.js`.
+- **Signed in, with the Worker offering `island`.** It runs a copy of the server's world, taken from the server's
+  updates over `game-net.js`.
 - **Otherwise.** It runs `island-sim.js` itself, from the page's own contributors (`stateFor`) and the crew's own
   cave rule (`siteActive`). The crew has already placed its Oogas by then, so each Ooga the crew shows goes to the
   world only once the crew has placed it, with where it stands (`place`): the world takes it up from there, and a
   chiller on a seat or spot stays on it. One the crew has not placed within 2 s goes regardless. Its rows are ignored
   until then, so it is never hidden as away meanwhile.
 
-Either way the rows go into one `game-timeline.js`, eased between frames, as the ghost hunt draws. The local world is
-drawn two steps behind its clock. The server's frames are kept by the world time their rows stand for (`gameMs`),
-never by the tick that sent them, which runs up to a step ahead of the world and comes late as the object's timer
-pleases. The page draws them on a play clock of its own, kept as far behind the newest frame it could have by now as
-the gaps between frames and the spread of their arrivals need (at least 180 ms, at most 600 ms; rising at once,
-easing back slowly), and eased toward that at most 8% faster or slower than real time, jumping only when a second or
-more out (a hidden tab, a restarted world).
+Either way the rows go into one `game-timeline.js`, eased between steps, as the ghost hunt draws, and are drawn two
+steps behind the world's clock.
+
+A copy runs on the server's time, judged from its last five messages (the one that came quickest says most nearly
+what it is) and followed at most 8% faster or slower than real time, jumping only when a second or more out. An update
+stands for a moment a second after it was sent, so it is there before the page reaches that moment. The page then takes
+it up in place of its copy: the same crew, but for what the server has since heard of and anything the copy had
+drifted (Chrome's and Safari's engines stayed within a rounding error over an hour's run). A page shown again after a
+few minutes runs its copy straight to now; one more than 3 minutes behind holds still until the next update.
+If the server cannot be reached, the copy runs on with what it last knew.
+
+A page loaded before this change expected the server's rows ten times a second from venue `main`. The Worker answers
+that venue with a kick, and the page runs its own world until it is loaded again.
 
 Each Ooga is then handled according to its row:
 
@@ -88,7 +113,10 @@ Each Ooga is then handled according to its row:
   the crew's own code: `walkPose` for walking, the idle pose for standing and sitting (with its lines and the
   donation cheer), and for working, aiming into the cave, `fireWeapon`'s bursts there, and `startReload` at the
   pile. Its tint, nunchaku, pumpkin glow and weapon pose come from the crew's per-frame update as they always have.
-  There is one way of posing an Ooga, the crew's, so nothing has to be kept in step by hand.
+  At EntropyLab and B.C.A. each Ooga sweeps its rifle along a figure eight, oval, banana curve or triple loop.
+  Its name and the first world frame seen at the station choose the path, starting point and direction.
+  Pages that saw the same arrival follow the same path on the world clock. Joining mid-trip can give a
+  visitor a different path until the next arrival. The wire format and the server's routine stay the same.
 - **Sleeping or away.** The Ooga takes the row's state as `worldState`, which `stateOf` reads first. The page's own
   crew beds a sleeper and hides the away, as it always has. An Ooga leaving bed is beamed to its routine
   (`refreshStates`) before it is followed.
@@ -105,7 +133,9 @@ world moves it only while a page opened with `?islandworld=0` follows (`crew` in
 
 ## Cost
 
-A page follows the world only while it is on the island. The object is awake while any page follows. It sends one
-encoded frame to every follower each tick that something moved: about 7.5 KB/s a follower while the crew walks,
-nothing while it does not. Nothing is written to storage (`game-host.js` skips the write for a game that keeps no
-record). Oogatron is read once a minute while the world runs.
+A page follows the world only while it is on the island. The object is awake for each update's readings and for a page
+joining, a fraction of a second each, and sleeps the rest, however many pages follow. It used to be awake the whole
+time any page did. Each update writes its record once and sets its alarm once. Between updates pages hear nothing.
+
+Whatever keeps the object awake undoes this: a timer, or a socket or read left open. `readPile`'s socket closes only
+once bananapayserver answers the close.

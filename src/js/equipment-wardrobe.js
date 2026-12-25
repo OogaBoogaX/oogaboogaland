@@ -198,6 +198,21 @@
     return Object.freeze(value.size === undefined || value.size === 100 ? { item: value.item, version: value.version }
       : { item: value.item, version: value.version, size: value.size });
   };
+  // Only a repository can explicitly switch off the authored companion. A missing
+  // publication still means the account chooses. Keep each inactive size for later.
+  const repositoryPet = (book) => {
+    if (!own(book, ["format", "active", "sizes"]) || book.format !== 1 || !plain(book.sizes)) fail("Invalid pet collection");
+    const { active, sizes } = book;
+    for (const [id, size] of Object.entries(sizes)) {
+      if ((id !== "original" && !Object.hasOwn(PET_SPECIES, id)) || !Number.isInteger(size) || size < PET.min || size > PET.max)
+        fail("Invalid pet or size");
+    }
+    if (active === null) return { item: "none", version: null };
+    if (typeof active !== "string" || !Object.hasOwn(sizes, active)) fail("Missing active pet");
+    const pet = { item: "custom", version: null, size: sizes[active] };
+    if (active !== "original") pet.species = active;
+    return pet;
+  };
   // A whole saved wardrobe, in slot order: null when it changes nothing.
   const selection = (value) => {
     if (value === null) return null;
@@ -246,7 +261,7 @@
     if (lit) authored.lit = lit;
   };
   const hexRgb = (hex) => [parseInt(hex.slice(1, 3), 16), parseInt(hex.slice(3, 5), 16), parseInt(hex.slice(5, 7), 16)];
-  BL.equipmentWardrobe = { SLOTS, SLOT, WORN, HEIGHT, PET, PET_SPECIES, TOKENS, TRAITS, PARTS, MAX_BYTES, regionOf, validateContent, register, get, has, choice, selection, key,
+  BL.equipmentWardrobe = { SLOTS, SLOT, WORN, HEIGHT, PET, PET_SPECIES, TOKENS, TRAITS, PARTS, MAX_BYTES, regionOf, validateContent, register, get, has, choice, repositoryPet, selection, key,
     seed, paint, encode, canonical, hexRgb, content: (version) => contents.get(version) || null, slotItems: (id) => bySlot.get(id) || Object.freeze([]),
     get items() { return items; }, get seeded() { return seeded; } };
 })();

@@ -90,11 +90,11 @@ useful places to look when two views of the same model disagree.
   `legExtra` by the unit size when lifting the standing hip. Check the
   [V2 builder](../src/js/body-frame-v2.js) before changing those values.
   Preserve the leg rings and torso markers used to split the moving parts.
-- [The crew](../src/js/crew.js) measures the interaction radius from the
-  torso in `bodyRadiusOf`. A wide head or outstretched arm can pass through
-  a wall even when the torso stops correctly. `bodyHeightOf` includes the
-  head’s turning clearance, its visible children and the closed-eye mesh.
-  Check both measurements when the head is most of the silhouette.
+- [The crew](../src/js/crew.js) measures visual width from the torso in
+  `bodyRadiusOf`. `bodyHeightOf` includes the head’s turning clearance,
+  its visible children and the closed-eye mesh. Compare the silhouette
+  with the [standard movement cylinder](character-repos.md#gameplay-measurements).
+  A wide head or an outstretched arm can pass through a wall.
 - The pack and slung gear use the model’s `back` distance. If both sink into
   a deeper body, check that distance before adjusting individual items. If
   only a blade sticks out, inspect its `slingTurn` and `slingHiltUp`.
@@ -182,8 +182,8 @@ changes. Try a normal approach, action and exit as well as any direct preview.
 | Proof of Work-out bike and rower, hangar forklift | Watch the full pedal turn or rowing stroke from the side. Check both hands at the farthest reach, both feet at the closest point and the view past the wheel while moving. |
 | Rowboat, ship’s wheel, tower cannon, ship gun and arcade rail | Check movement with the seat, aiming over nearby obstacles and where the feet land on exit. |
 
-**Try both lengths on the articulated apple.** Press C in the studio, hub or
-lab. The standing eye reaches 1.71 m, about 12 cm below a six-foot crown.
+**Try both lengths on the articulated apple.** Press B in the studio, hub or
+lab. The standing eye reaches 1.71 m, about 12 cm below the 1.83 m crown.
 Walk, sprint and reverse the growth in first person. The view should follow
 the eyes through the change and stay at chair height if you toggle while
 seated. Check the hip joints from the side and watch the shoes roll from

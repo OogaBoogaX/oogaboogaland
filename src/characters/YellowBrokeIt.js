@@ -22,6 +22,7 @@
         lathe({ profile: [[0.072 * h, 0.18 * h], [0.065 * h, 0.195 * h], [0, 0.195 * h]], segments: 10, color: "#c9ccd2" }),
         box({ w: 0.055 * h, h: 0.008 * h, d: 0.025 * h, color: "#5f6670", offset: { y: 0.202 * h } })
       );
+      geo.keptInHand = true;
       energyCanCache.set(key, geo);
     }
     return geo;
@@ -47,6 +48,7 @@
     H.poly(geo, Array.from({ length: N }, (_, i) => at(i, last[1], last[0])), rim, [0, 1, 0]);
     H.poly(geo, Array.from({ length: N }, (_, i) => at(i, first[1], first[0])), rim, [0, -1, 0]);
     geo = merge(geo, box({ w: 0.05 * h, h: 0.008 * h, d: 0.024 * h, color: "#5f6670", offset: { x: IN * h, y: 0.196 * h, z: 0.02 * h } }));
+    geo.keptInHand = true;
     energyCanCache.set(key, geo);
     return geo;
   };

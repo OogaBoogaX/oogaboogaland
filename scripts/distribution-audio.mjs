@@ -12,14 +12,14 @@ export function externalizeAudio(html, root, out) {
   const context = { window: {} };
   vm.runInNewContext(source, context);
   const data = context.window.BL.dsbAudioData;
-  if (!Array.isArray(data.voices) || data.voices.length !== 4 || typeof data.music !== "string") throw new Error("distribution: invalid DSB recordings");
+  if (!Array.isArray(data.voices) || data.voices.length !== 4) throw new Error("distribution: invalid DSB recordings");
   mkdirSync(join(out, "audio"), { recursive: true });
   const asset = (encoded) => {
     const bytes = Buffer.from(encoded, "base64"), name = `dsb-${hash(bytes, "hex")}.mp3`;
     writeFileSync(join(out, "audio", name), bytes);
     return `/audio/${name}`;
   };
-  const descriptor = { external: true, voices: data.voices.map(asset), music: asset(data.music) };
+  const descriptor = { external: true, voices: data.voices.map(asset) };
   const replacement = `window.BL.dsbAudioData = ${JSON.stringify(descriptor)};`;
   const updated = script[1].replace(source, replacement);
   const oldPolicy = `script-src 'sha256-${hash(script[1], "base64")}'`;
@@ -30,11 +30,15 @@ export function externalizeAudio(html, root, out) {
 
 // A hunt track is the only module in its group. Give the deferred loader the MP3
 // itself so it can fetch the current and next tracks without parsing megabytes of JS.
+// The page's markup picks the file, so it is read as text and never run: a deploy's build runs reviewed files only.
 export function stageHuntTrack(group, parts, out) {
-  const key = group.slice("halloween-track-".length), context = { window: {} };
+  const key = group.slice("halloween-track-".length);
   if (parts.length !== 1 || !/^[a-z]+$/.test(key)) throw new Error("Invalid hunt group: " + group);
-  vm.runInNewContext(parts[0], context);
-  const encoded = context.window.BL.ghostMusic[key], bytes = Buffer.from(encoded, "base64");
+  // Site builds keep the assignment on its own line. In the packed portable
+  // page the same statement follows the BL declaration on a single line.
+  const found = [...parts[0].matchAll(/(?:^ *|(?<=;))\(BL\.ghostMusic *= *BL\.ghostMusic *\|\| *\{\}\)\.([a-z]+) *= *"([A-Za-z0-9+/=]+)";(?=$|\})/gm)];
+  if (found.length !== 1 || found[0][1] !== key) throw new Error("Invalid hunt recording: " + key);
+  const encoded = found[0][2], bytes = Buffer.from(encoded, "base64");
   if (bytes.toString("ascii", 0, 3) !== "ID3" || bytes.toString("base64") !== encoded) throw new Error("Invalid hunt recording: " + key);
   const name = `${group}-${hash(bytes, "hex").slice(0, 16)}.mp3`;
   mkdirSync(join(out, "audio"), { recursive: true });

@@ -8,7 +8,7 @@ stages one at a time.
 
 ## The idea
 
-The panels' tabs are something every visitor shares, so the stock set stays small. Instead
+The island menu is something every visitor shares, so the stock set stays small. Instead
 of adding tabs to it, the game will let each visitor shape their own:
 
 - **Builders can offer a tab with their character.** It is declared in their own
@@ -27,10 +27,10 @@ of adding tabs to it, the game will let each visitor shape their own:
 
 There are two surfaces with two lists, and both are fixed in code:
 
-| | The island (`sheet.js`, `hud.js`, `src/index.html`) | Ooga Chat (`src/ooga-chat/ooga-chat-app.js`) |
+| | The island (`sheet.js`, `game-menu.js`, `src/index.html`) | Ooga Chat (`src/ooga-chat/ooga-chat-app.js`) |
 |---|---|---|
 | Order | Bananas, Contributing Oogas, Online Oogas, The Commons, Ooga Chat | Ooga Chat, Bananas, Contributing Oogas, Online Oogas, The Commons |
-| Defined by | `NAMES` in `sheet.js` and the buttons in `#sheet`'s `.sheet-panels` | the `tabs` array passed to `BL.oogaChatShell.create` (`docs/ooga-chat-app.md`, Shell) |
+| Defined by | `NAMES` in `sheet.js` and the buttons in `#game-menu-panels` | the `tabs` array passed to `BL.oogaChatShell.create` (`docs/ooga-chat-app.md`, Shell) |
 | Shown when | `available(name)`: Online Oogas and The Commons signed in, Ooga Chat where the room speaks `audience-v1` | `visible(state)`: Online Oogas and The Commons only while `gates` says `contributor` |
 | Icons | `native-icons.js` (`bananas`, `roster`, `players`, `chat`, `cloud`) | the same module |
 | Saved | `oogaboogaland.sheet.v1`: the open tab, folds, docks and floating windows | `ooga-chat.v1.tab`: the chosen tab |
@@ -68,7 +68,7 @@ A new shared module, `src/js/panel-tabs.js` (`BL.panelTabs`), reading nothing at
   `game.load` is: a bad piece falls back to its default (nothing hidden, nothing added, the
   default order). A locked tab's id in `hidden` or `order` is ignored.
 
-`sheet.js` builds its buttons and panels from `list("island", …)` instead of `NAMES` and the
+`game-menu.js` and `sheet.js` would build the menu and panels from `list("island", …)` instead of `NAMES` and the
 fixed markup, and Ooga Chat passes `list("chat", …)` to its shell. Saved layouts naming a
 tab no longer offered (a hidden tab, a removed character) fall back to the surface's first
 locked tab, as a saved tab that is not `available` does today.
@@ -232,20 +232,17 @@ and a join or a line still shows its toast where it does today.
 
 ## Phone layout and accessibility
 
-- The tab row must keep each tab at least 44 px wide. A phone's row is the drawer's width
-  less 80 px (`PHONE_TAB_INSET`, which leaves room for the 44 px chevron at its end), so a
-  390 px phone has 310 px: seven tabs at 44.3 px each, and not one button more. That is why
-  **Choose tabs** lives in the panel header, not on the row. The registry enforces a cap:
-  **at most two character tabs added**, so the row never exceeds seven with every stock tab
-  showing. The dialog says so when the cap is reached.
+- On the island each item would have a menu button with a touch target at least 44 px high.
+  Keep **Choose tabs** in the panel header. The proposed cap of two added character tabs
+  still applies, and the dialog explains when it is reached.
 - The dialog's reorder buttons are real buttons with names ("Move The Commons up"), and a
   move is announced through a polite live region ("The Commons moved to place 3 of 6").
-- Character tabs use the same `role="tab"` and `role="tabpanel"` wiring, roving focus and
-  arrow keys as the stock ones. The accessible name is the title, spelled out (not carved).
+- On the island each button would name its panel with `aria-controls` and open a labelled
+  region. The accessible name is the title in plain text.
 - Text blocks are real text: selectable, readable by screen readers, scaled with the page.
   The icon is decorative (`aria-hidden`).
 - Under reduced motion nothing in a character tab moves, since nothing in it can.
-- The suite's phone sessions cover the row with two character tabs added.
+- Phone sessions should cover the menu with two character tabs added.
 
 ## Rollout
 

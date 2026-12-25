@@ -308,6 +308,77 @@ test("rule: the Keep runs the land's enemies for whoever stands near them, and n
   game.message(a, keep.parse({ t: "pos", off: 1 }));
 });
 
+test("rule: Cold Storj's blue Oogas patrol inside its wall of dice, come after whoever walks near one there and cut in a level 2 sword's chain of three, and leave alone whoever stays outside the wall", () => {
+  const F = globalThis.BL.keepFoesSim, L = globalThis.BL.keepLayout, S = L.STORJ, f = F.posts().findIndex((p) => p.kind === "blueooga"), q = F.posts()[f].post;
+  assert.ok(f >= 0 && F.posts().slice(f, f + S.foes.n).every((p) => p.kind === "blueooga" && p.chase === "storj" && p.post.patrol.length > 2), "the wall keeps them on patrol, all twenty together");
+  const run = (x, z, steps = 60) => {
+    const game = keep.create(), a = { id: 1 };
+    game.join(a);
+    game.message(a, keep.parse({ t: "pos", x, y: 0, z }));
+    const cuts = [];
+    let now = 1e6, row = null, moved = 0;
+    for (let i = 0; i < steps; i++) {
+      game.step(now += 100);
+      const r = game.state().land.rows.find((r) => r[0] === f);
+      if (r && row) moved += Math.hypot(r[1] - row[1], r[2] - row[2]);
+      row = r || row;
+      if (row && row[6] >= 0 && cuts.at(-1) !== row[7]) cuts.push(row[7]);
+    }
+    game.message(a, keep.parse({ t: "pos", off: 1 }));
+    return { row, cuts, moved };
+  };
+  // A step in from its post toward the island's middle.
+  const ix = q.x + (S.x - q.x) * 0.08, iz = q.z + (S.z - q.z) * 0.08, inside = run(ix, iz);
+  assert.ok(L.inStorjWall(ix, iz), "that stand is inside the wall");
+  assert.equal(inside.row[10], 1, "it hunts the player near it at once");
+  assert.deepEqual(inside.cuts.slice(0, 3), [0, 1, 2], "its cuts come as a chain: slash, sweep, spin");
+  // Outside the wall, past the dice, it walks its stretch and takes no one.
+  const ox = q.x + (q.x - S.x) * 0.15, oz = q.z + (q.z - S.z) * 0.15, outside = run(ox, oz, 120);
+  assert.ok(!L.inStorjWall(ox, oz) && outside.row[10] === 0, "one outside the wall is left alone");
+  assert.ok(outside.moved > 5 && outside.cuts.length === 0, "and it walks its patrol meanwhile");
+});
+
+test("rule: Outpost Island's skeletons stand about outside its courtyard, come after whoever walks near one there, and leave alone whoever is in the courtyard", () => {
+  const F = globalThis.BL.keepFoesSim, L = globalThis.BL.keepLayout, O = L.OUTPOST, f = F.posts().findIndex((p) => p.kind === "outskeleton"), q = F.posts()[f].post;
+  assert.ok(f >= 0 && F.posts().slice(f).every((p) => p.kind === "outskeleton" && p.chase === "outward" && L.outsideCourtyard(p.post.x, p.post.z)), "thirty outside the courtyard, after every other enemy");
+  const run = (x, z, steps) => {
+    const game = keep.create(), a = { id: 1 };
+    game.join(a);
+    game.message(a, keep.parse({ t: "pos", x, y: 0, z }));
+    let now = 1e6, row = null, swung = false;
+    for (let i = 0; i < steps; i++) {
+      game.step(now += 100);
+      const r = game.state().land.rows.find((r) => r[0] === f);
+      row = r || row;
+      if (row && row[6] >= 0) swung = true;
+    }
+    return { row, swung };
+  };
+  // A few metres from it toward the keep, still outside the courtyard.
+  const d = Math.hypot(q.x - O.x, q.z - O.z), nx = q.x - (q.x - O.x) / d * 1.5, nz = q.z - (q.z - O.z) / d * 1.5, near = run(nx, nz, 40);
+  assert.ok(L.outsideCourtyard(nx, nz), "that stand is outside the courtyard");
+  assert.ok(near.row[10] === 1 && near.swung, "it hunts the player near it at once and swings at them");
+  // In the courtyard by the keep, it stays at its spot and takes no one.
+  const inside = run(O.x + (q.x - O.x) / d * 20, O.z + (q.z - O.z) / d * 20, 60);
+  assert.ok(L.inCourtyard(O.x + (q.x - O.x) / d * 20, O.z + (q.z - O.z) / d * 20) && (!inside.row || inside.row[10] === 0) && !inside.swung, "one in the courtyard is left alone");
+});
+
+test("regression: a skeleton that ran a player down stood a moment within reach before it swung; it swings on arriving", () => {
+  const F = globalThis.BL.keepFoesSim, f = F.posts().findIndex((p) => p.kind === "skeleton" && p.chase === "shards"), q = F.posts()[f].post;
+  const game = keep.create(), a = { id: 1 }, px = q.x + 8, pz = q.z, py = q.y ?? 0, reach = F.AI.skeleton.reach - 0.3;
+  game.join(a);
+  game.message(a, keep.parse({ t: "pos", x: px, y: py, z: pz }));
+  let now = 1e6, arrived = -1, swung = -1;
+  for (let i = 0; i < 200 && swung < 0; i++) {
+    game.step(now += 100);
+    const r = game.state().land.rows.find((r) => r[0] === f);
+    if (!r) continue;
+    if (arrived < 0 && Math.hypot(r[1] - px, r[2] - pz) < reach) arrived = i;
+    if (arrived >= 0 && r[6] >= 0) swung = i;
+  }
+  assert.ok(arrived >= 0, "it runs the player down");
+  assert.ok(swung >= 0 && swung - arrived <= 1, `it swings within a step of arriving (arrived ${arrived}, swung ${swung})`);
+});
 test("rule: a saved copy keeps the sailing weapons bought and refuses one it does not know", () => {
   const P = globalThis.BL.keepProgress;
   assert.deepEqual(P.load({ xp: 0, shipXp: 0, gear: ["thor"] }).gear, ["thor"]);

@@ -1,6 +1,6 @@
 # Credits
 
-Ooga Booga Land is public domain under [The Ooga Booga License](LICENSE). Third-party works retain their own licences or public-domain dedications, listed below; their notices travel with the files that carry them.
+Ooga Booga Land is public domain under [The Ooga Booga License](LICENSE). Third-party works retain their own licences or public-domain dedications, and some artwork is reserved by its owner, all listed below; their notices travel with the files that carry them.
 
 ## Aquarium Lounge slots
 
@@ -76,3 +76,7 @@ The original in-game Charging Bull model takes its pose from Arturo Di Modica’
 ## Whale Watch onyx
 
 The storm cloud uses Victor Slyotov’s 2006 photograph of polished agate onyx. The photographer permits reuse and derivatives with attribution. The game crops the specimen, reduces its resolution and grades its bands to black, silver and amber. [Original photograph and permission](https://commons.wikimedia.org/wiki/File:AgateOnyxSl-.jpg)
+
+## HQ room 33 artwork
+
+The images in `src/js/headquarters-33-art.js` (the floor print, crest, glyph, back wall and night scene of HQ room 33) are the property of Without Rulers apparel and appear in Ooga Booga Land with its permission. They are not covered by The Ooga Booga License and are not available for resale. Any other use must be approved by GitHub user [rules-without-rulers](https://github.com/rules-without-rulers).

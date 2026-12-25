@@ -110,7 +110,8 @@
   const has = (id, version) => (id === "none" ? version === null : typeof version === "string" && hash(version)) && !!get(id, version);
   const minimumSize = (character, item, version = current(item)) => {
     const profile = get(item, version)?.profile;
-    return profile === "hood" || profile === "space-helmet" && typeof character === "string" && character.toLowerCase() === "w-s-bitcoin" ? 100 : 80;
+    if (profile === "space-helmet" && typeof character === "string") return BL.characterFits.get(character.toLowerCase())?.helmetMinimum || 80;
+    return profile === "hood" ? 100 : 80;
   };
   // Downloaded manifests add a verified revision to this page, never advance its item's current pointer.
   const accept = (id, version, value) => {

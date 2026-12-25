@@ -16,7 +16,7 @@
 // owns its canvas and adjusts its column widths independently of the cabinet and other readers.
 // `refreshData` accepts a live payload; a stable curved surface samples the repainted canvas, so refreshes
 // change one texture revision without rebuilding meshes. Hosted pages can fill the baked recent list from a separate file.
-// The bridge side has its own clock and rail controls. Its close-up reads the same canvas,
+// The bridge side has its own clock and rail controls. Its readers use the same counts and paint routine,
 // following Merge Rock's existing feed without touching the front readers or their filters.
 //
 // Its 5x7 alphabet is jumbotron-font.js's, exported again under `text`.
@@ -46,9 +46,29 @@
     woodJoint: "#42301a"
   };
 
-  const BOARD_W = 240, BOARD_H = 108;
+  const BASE_W = 240, BOARD_W = BASE_W + 8, BOARD_H = 108;
 
-  const { GLYPH_H, measureText, drawText, fitText } = BL.jumbotronFont;
+  const { GLYPH_H, measureText, fitText } = BL.jumbotronFont;
+  // Only the in-world displays use the pixel alphabet. Readers keep the same column grid but
+  // paint text at higher resolution on a clear canvas so the window supplies a single layer of glass.
+  const readerFonts = new WeakMap();
+  const readerContext = canvas => {
+    const ctx = canvas.getContext("2d");
+    readerFonts.set(ctx, getComputedStyle(document.body).getPropertyValue("--ui-font").trim() || "system-ui");
+    return ctx;
+  };
+  const drawText = (ctx, text, x, y, color, scale = 1, align = "left") => {
+    const font = readerFonts.get(ctx);
+    if (!font) {
+      BL.jumbotronFont.drawText(ctx, text, align === "right" ? x - measureText(text, scale) : x, y, color, scale);
+      return;
+    }
+    ctx.font = (y === 3 ? "650 " : "500 ") + 7 * scale + "px " + font;
+    ctx.fillStyle = color;
+    ctx.textBaseline = "middle";
+    ctx.textAlign = align;
+    ctx.fillText(text, x, y + GLYPH_H * scale / 2, measureText(text, scale));
+  };
 
   const normalizeCounts = (counts) => ({
     commits: (counts && counts.commits || 0) | 0, prs: (counts && counts.prs || 0) | 0,
@@ -114,9 +134,15 @@
   };
 
   const clearBoard = (ctx, resolution = 1, width = BOARD_W) => {
+    const reader = readerFonts.has(ctx);
+    if (reader) resolution = 4;
     if (ctx.canvas.width !== width * resolution) ctx.canvas.width = width * resolution;
     if (ctx.canvas.height !== BOARD_H * resolution) ctx.canvas.height = BOARD_H * resolution;
     ctx.setTransform(resolution, 0, 0, resolution, 0, 0);
+    if (reader) {
+      ctx.clearRect(0, 0, width, BOARD_H);
+      return;
+    }
     ctx.fillStyle = PALETTE.screenBg;
     ctx.fillRect(0, 0, width, BOARD_H);
   };
@@ -127,15 +153,15 @@
   };
   const countText = n => String(n).replace(/\B(?=(\d{3})+(?!\d))/g, ",");
   const rightText = (ctx, text, x, y, color, scale = 1) =>
-    drawText(ctx, text, x - measureText(text, scale), y, color, scale);
+    drawText(ctx, text, x, y, color, scale, "right");
   const emptyBoard = (ctx, text, width = BOARD_W) => drawText(ctx, text, Math.round((width - measureText(text)) / 2), 50, PALETTE.dim);
   const header = (ctx, title, right, color = PALETTE.accent, width = BOARD_W) => {
-    ctx.fillStyle = PALETTE.grid;
+    ctx.fillStyle = readerFonts.has(ctx) ? "#ffffff0c" : PALETTE.grid;
     ctx.fillRect(0, 0, width, 13);
     ctx.fillStyle = color;
     ctx.fillRect(0, 0, 2, 13);
     drawText(ctx, title, 6, 3, color);
-    rightText(ctx, right, width - 4, 3, PALETTE.dim);
+    if (right) rightText(ctx, right, width - 4, 3, PALETTE.dim);
   };
 
   // Shared body for the org (Live Wire) and per-repo totals boards:
@@ -154,7 +180,7 @@
       ["COMMENTS", totals.comments, PALETTE.comments]
     ];
     // Use the whole width when a contributor filter rules out a weekly series.
-    const extra = width - BOARD_W, shift = Math.round(extra / 2);
+    const extra = width - BASE_W, shift = Math.round(extra / 2);
     const edge = spark.length ? 153 + shift : width - 6;
     for (let i = 0; i < rows.length; i++) {
       const [label, value, color] = rows[i], y = 18 + 15 * i, v = countText(value);
@@ -167,7 +193,7 @@
     if (spark.length > 0) {
       const peak = Math.max(...spark.map(w => w.total), 1), latest = countText(spark[spark.length - 1].total);
       const x = 165 + shift, span = width - x - 8, step = (span + 3) / 10;
-      ctx.fillStyle = PALETTE.grid;
+      ctx.fillStyle = readerFonts.has(ctx) ? "#ffffff0c" : PALETTE.grid;
       ctx.fillRect(x - 5, 17, span + 10, 87);
       drawText(ctx, "WEEKLY", x, 22, PALETTE.dim);
       drawText(ctx, "ACTIVITY", x, 32, PALETTE.dim);
@@ -205,14 +231,15 @@
     const color = PALETTE[type] || PALETTE.accent;
     clearBoard(ctx, 1, width);
     const scope = repo ? repo.name : params?.scope === "multi" ? "MULTI" : model.filtered ? "FILTERED" : model.org;
-    header(ctx, `TOP ${type.toUpperCase()}`, shortLabel(scope.toUpperCase(), 128 + width - BOARD_W), color, width);
+    header(ctx, `TOP ${type.toUpperCase()}`, shortLabel(scope.toUpperCase(), 128 + width - BASE_W), color, width);
     const top = board.slice(0, 7);
     if (!top.length) emptyBoard(ctx, "NO ACTIVITY", width);
     const maxV = Math.max(...top.map((e) => e.count), 1);
-    const barX = 119 + Math.round((width - BOARD_W) / 2), barMax = width - barX - 10 - Math.max(29, measureText(countText(maxV)));
+    const barX = 119 + Math.round((width - BASE_W) / 2), barMax = width - barX - 10 - Math.max(29, measureText(countText(maxV)));
     top.forEach((e, i) => {
       const c = model.byLogin.get(e.login), y = 18 + i * 13;
-      const label = shortLabel(displayLabel(c || e).toUpperCase(), barX - 22);
+      const name = displayLabel(c || e);
+      const label = shortLabel(readerFonts.has(ctx) ? name : name.toUpperCase(), barX - 22);
       ctx.fillStyle = i === 0 ? color : PALETTE.grid;
       ctx.fillRect(3, y - 2, 11, 11);
       drawText(ctx, String(i + 1), 6, y, i === 0 ? PALETTE.screenBg : PALETTE.dim);
@@ -273,12 +300,22 @@
   const renderRecent = (ctx, model, params, nowMs, width = BOARD_W) => {
     clearBoard(ctx, 1, width);
     // In a single-repo reader, name the project once and give that column to the handles.
-    const extra = width - BOARD_W, repo = params?.repo;
-    const repoX = 79 + Math.round(extra / 2), typeX = 163 + extra;
-    header(ctx, "RECENT ACTIVITY", "AGE", PALETTE.accent, width);
-    // Right-align the scope above the repository column to leave the full title clear.
-    rightText(ctx, repo ? shortLabel(repo.toUpperCase(), 59 + extra) : params?.multi ? "MULTI REPO" : "REPOSITORY", typeX - 5, 3, PALETTE.dim);
-    drawText(ctx, "ACTION", typeX, 3, PALETTE.dim);
+    const extra = width - BOARD_W, repo = params?.repo, reader = readerFonts.has(ctx);
+    // Reserve the extra eight columns for 13-character handles on the fixed display.
+    const repoX = 87 + Math.round(extra / 2), typeX = 171 + extra;
+    // Center the heading over a three-character slot. Shorter ages end on the same edge as 10M.
+    const ageRight = width - 6, ageWidth = 16;
+    if (reader) {
+      header(ctx, "Recent", "", PALETTE.accent, width);
+      drawText(ctx, "Age", ageRight - ageWidth / 2, 3, PALETTE.dim, 1, "center");
+      if (repo) rightText(ctx, shortLabel(repo, 59 + extra), typeX - 5, 3, PALETTE.dim);
+      else drawText(ctx, params?.multi ? "Multi repo" : "Repository", repoX, 3, PALETTE.dim);
+      drawText(ctx, "Action", typeX, 3, PALETTE.dim);
+    } else {
+      header(ctx, "RECENT", "AGE", PALETTE.accent, width);
+      drawText(ctx, "REPOSITORY", repoX, 3, PALETTE.dim);
+      drawText(ctx, "ACTION", typeX, 3, PALETTE.dim);
+    }
     const rows = params?.rows || model.recent;
     if (!rows.length) {
       emptyBoard(ctx, "NO ACTIVITY", width);
@@ -292,43 +329,49 @@
       const draft = e.type === "pr" && e.draft && !(e.rolledCount > 1);
       const color = draft ? PALETTE.dim : PALETTE[TYPE_COLOR[e.type]] || PALETTE.accent;
       if (i % 2) {
-        ctx.fillStyle = PALETTE.grid;
+        ctx.fillStyle = readerFonts.has(ctx) ? "#ffffff0c" : PALETTE.grid;
         ctx.fillRect(0, y - 1, width, 9);
       }
-      drawText(ctx, shortLabel(displayLabel(e).toUpperCase(), repo ? typeX - 12 : repoX - 7), 6, y, PALETTE.text);
-      if (!repo) drawText(ctx, shortLabel(e.repo.toUpperCase(), typeX - repoX - 7), repoX, y, PALETTE.dim);
+      const name = displayLabel(e);
+      drawText(ctx, shortLabel(reader ? name : name.toUpperCase(), repo ? typeX - 12 : repoX - 7), 6, y, PALETTE.text);
+      if (!repo) drawText(ctx, shortLabel(reader ? e.repo : e.repo.toUpperCase(), typeX - repoX - 7), repoX, y, PALETTE.dim);
       const age = recentAge(Date.parse(e.occurredAt), nowMs);
-      const ageX = width - 4 - measureText(age, 1);
+      const ageX = reader ? ageRight - Math.max(ageWidth, measureText(age)) : width - 4 - measureText(age);
       const label = draft ? "DRAFT PR" : e.type.toUpperCase() + (e.rolledCount > 1 ? "+" : "");
       const scale = Math.min(1, (ageX - typeX - 3) / measureText(label));
       drawText(ctx, label, typeX, y + (GLYPH_H * (1 - scale)) / 2, color, scale);
-      drawText(ctx, age, ageX, y, PALETTE.dim, 1);
+      if (reader) rightText(ctx, age, ageRight, y, PALETTE.dim);
+      else drawText(ctx, age, ageX, y, PALETTE.dim, 1);
     }
     return false;
   };
 
   const VIEWS = { recent: renderRecent, totals: renderTotals, repo: renderRepo, leaderboard: renderLeaderboard };
   const SW = 20 / 9, SH = 1, BORDER = 0.16, DEPTH = 0.14, FRAME_D = 0.3;
-  // Wide thick frame: lit pixels meet the rails and sit back of them, so edge-on views show wood.
-  const RAIL = (SH + 2 * BORDER) / 7.5;
-  // TOP reaches the cap. The hub supplies the drop from the cabinet's middle to the ground in model units.
-  const CAP = 0.12, TOP = (SH + 2 * BORDER) / 2 + CAP;
-  const DROP = (SH + 2 * BORDER) / 2 + 0.336, POST_BURY = 0.25;
-  const OPEN_X = (SW + 2 * BORDER) / 2 - RAIL, OPEN_Y = (SH + 2 * BORDER) / 2 - RAIL;
+  // Enlarge the visible opening on both faces. The rails, cap, controls,
+  // fasteners and legs keep their original dimensions in cabinet space.
+  const RAIL = (SH + 2 * BORDER) / 7.5, SCREEN_SCALE = 1.5;
+  const OPEN_X = (SW / 2 + BORDER - RAIL) * SCREEN_SCALE * BOARD_W / BASE_W, OPEN_Y = (SH / 2 + BORDER - RAIL) * SCREEN_SCALE;
+  const OUTER_W = 2 * (OPEN_X + RAIL), OUTER_H = 2 * (OPEN_Y + RAIL);
   const FX = 2 * OPEN_X / SW, FY = 2 * OPEN_Y / SH;
-  const CURVE_HALF = (SW + 2 * BORDER + 0.2) / 2, CURVE_SAG = 0.07, CURVE_STEP = CURVE_HALF / 6;
+  const CAP = 0.12, TOP = OUTER_H / 2 + CAP;
+  const DROP = OUTER_H / 2 + 0.336, POST_BURY = 0.25;
+  const CURVE_HALF = (OUTER_W + 0.2) / 2, CURVE_SAG = 0.07, CURVE_STEP = CURVE_HALF / 6;
   const curveOffset = (x, curved) => curved ? CURVE_SAG * (x / CURVE_HALF) ** 2 : 0;
+  const FRAME_Z = 0.02 + DEPTH / 2 - FRAME_D / 2;
+  // The curved cabinet's front in its own space, for tracing it: half its width, its foot and its cap, and how far forward it is at `x`.
+  const FACE = { x: OUTER_W / 2, bottom: -OUTER_H / 2, top: TOP, front: (x) => 0.02 + DEPTH / 2 + curveOffset(x, true) };
   const cabinetGeometry = (drop) => {
-    const outerW = SW + 2 * BORDER, outerH = SH + 2 * BORDER;
+    const outerW = OUTER_W, outerH = OUTER_H;
     const t = RAIL;
     // Rails sit forward of the backing, never flush: coplanar faces make the board sparkle from either side.
     // The rails' faces stay where the chrome and the tap plane expect them (z = 0.02 + DEPTH / 2); the timber
     // grows backwards to FRAME_D, so the cabinet reads as thick bevelled wood like the island's signs.
-    const fz = 0.02 + DEPTH / 2 - FRAME_D / 2;
+    const fz = FRAME_Z;
     const parts = [
       // Backing is 0.024 narrower than the rails (0.012 a side): matching their extent flickers coplanar seams.
-      // Its back sits 0.02 behind the rails' backs, never flush with them.
-      box({ w: outerW - 0.024, h: outerH - 0.024, d: 0.2, color: PALETTE.plank, offset: { z: -0.13 } }),
+      // Recess the backing equally between both sets of controls, inside the bevelled rails.
+      box({ w: outerW - 0.024, h: outerH - 0.024, d: 0.16, color: PALETTE.plank, offset: { z: fz } }),
       bevelBox({ w: outerW - 0.008, h: t, d: FRAME_D, color: PALETTE.woodDark, offset: { y: outerH / 2 - t / 2, z: fz } }),
       bevelBox({ w: outerW - 0.008, h: t, d: FRAME_D, color: PALETTE.woodDark, offset: { y: -(outerH / 2 - t / 2), z: fz } }),
       // Side rails a clear 0.02 shallower front and back than the top and bottom ones they overlap at the corners.
@@ -339,9 +382,9 @@
     ];
     // No thin strips: edge-on they fall below a pixel and sparkle against the screen. Depth comes from chunky parts.
     const nx = outerW / 2 - t / 2, ny = outerH / 2 - t / 2;
-    for (const [px, py] of [[-nx, ny], [nx, ny], [-nx, -ny], [nx, -ny]]) {
-      parts.push(box({ w: 0.1, h: 0.1, d: 0.014, color: PALETTE.woodJoint, offset: { x: px, y: py, z: DEPTH / 2 + 0.025 } }));
-      parts.push(box({ w: 0.07, h: 0.07, d: 0.028, color: PALETTE.nail, offset: { x: px, y: py, z: DEPTH / 2 + 0.042 } }));
+    for (const side of [-1, 1]) for (const [px, py] of [[-nx, ny], [nx, ny], [-nx, -ny], [nx, -ny]]) {
+      parts.push(box({ w: 0.1, h: 0.1, d: 0.014, color: PALETTE.woodJoint, offset: { x: px, y: py, z: fz + side * (FRAME_D / 2 + 0.005) } }));
+      parts.push(box({ w: 0.07, h: 0.07, d: 0.028, color: PALETTE.nail, offset: { x: px, y: py, z: fz + side * (FRAME_D / 2 + 0.022) } }));
     }
     const legX = SW / 2 - 0.18, bottom = -outerH / 2;
     for (const sx of [-legX, legX]) {
@@ -425,7 +468,6 @@
   // the popup's dark stone and orange selection colours. Small clearance above the wood avoids coplanar flicker.
   const CHROME_WHITE = [243, 239, 228];
   const DOT_DARK = [38, 33, 28], DOT_ORANGE = [255, 179, 79];
-  const OUTER_W = SW + 2 * BORDER, OUTER_H = SH + 2 * BORDER;
   const CHROME_CELL = 0.031, CHROME_PIXEL = 0.03;
   const ARROW_Z = 0.074, DOT_Z = 0.1;
   const RAIL_X = OUTER_W / 2 - RAIL / 2, RAIL_Y = OUTER_H / 2 - RAIL / 2;
@@ -475,12 +517,12 @@
     return geo;
   };
 
-  // The wood ends at z = -0.23. Turn the back towards the bridge, then reverse the
-  // curvature in its own coordinates so the lettering stays right-reading.
-  const REAR_Z = -0.245;
+  // Mirror the face through the cabinet centre. Reverse the bend in rear-local space
+  // while keeping the same relief between the screen, arrows, dots and rails.
+  const REAR_Z = 2 * FRAME_Z - SCREEN_Z;
   const bendRear = (geometry, curved, fit) => {
     const v = geometry.verts;
-    for (let i = 0; i < v.length; i += 3) v[i + 2] = -curveOffset(v[i] * fit, curved);
+    for (let i = 0; i < v.length; i += 3) v[i + 2] -= SCREEN_Z + 2 * curveOffset(v[i] * fit, curved);
   };
   const mountChrome = (parent, curved, rear) => {
     // The navigation chrome lives on the wood frame, unscaled cabinet space.
@@ -528,7 +570,7 @@
       return { name: repo.name.toUpperCase(), entry: state.repos[i], section };
     });
     const canvas = document.createElement("canvas"), ctx = canvas.getContext("2d", { alpha: false });
-    const resolution = 4;
+    const resolution = 5;
     canvas.width = BOARD_W * resolution; canvas.height = BOARD_H * resolution;
     const root = createNode({ position: { x: 0, y: 0, z: REAR_Z }, rotation: { x: 0, y: Math.PI, z: 0 } });
     const geometry = screenGeometryFrom(ctx, curved);
@@ -538,8 +580,8 @@
     addChild(parent, root);
     const chrome = mountChrome(root, curved, true);
     const limit = 7, pages = Math.ceil(sections.length / limit), latest = new Array(limit);
-    const cool = "#8edefa", warm = PALETTE.accent;
-    let lit = 0, active = 0, newest = 0, minute = -1, boundary = Infinity, version = -1, status = "", last = 0, switched = 0;
+    const cool = PALETTE.prs, warm = PALETTE.accent;
+    let lit = 0, active = 0, newest = 0, minute = -1, boundary = Infinity, version = -1, status = "", last = 0, switched = 0, interval = 0;
     const tally = now => {
       lit = active = newest = 0;
       boundary = Infinity;
@@ -561,39 +603,39 @@
         if (newest < limit) newest++;
       }
     };
-    const metric = (label, x, count, total, color) => {
+    const metric = (ctx, label, x, count, total, color, span) => {
       drawText(ctx, label, x, 20, PALETTE.dim);
       drawText(ctx, (state.read ? count : "--") + "/" + total, x, 34, color, 2.5);
       ctx.fillStyle = PALETTE.track;
-      ctx.fillRect(x, 59, 108, 4);
+      ctx.fillRect(x, 59, span, 4);
       ctx.fillStyle = color;
-      if (count) ctx.fillRect(x, 59, Math.max(1, Math.round(108 * count / total)), 4);
+      if (count) ctx.fillRect(x, 59, Math.max(1, Math.round(span * count / total)), 4);
     };
-    const paint = () => {
-      const page = board.index;
-      clearBoard(ctx, resolution);
-      header(ctx, page === 0 ? "MERGE ROCK" : page === 1 ? "LATEST MERGES" : "LIT BY SECTION " + (page - 1) + "/" + pages,
-        status || "LAST 24H", cool);
+    const pageTitle = page => page === 0 ? "MERGE ROCK" : page === 1 ? "LATEST MERGES" : "LIT BY SECTION " + (page - 1) + "/" + pages;
+    const drawPage = (ctx, page, width) => {
+      const extra = width - BASE_W, half = Math.round(extra / 2);
+      clearBoard(ctx, resolution, width);
+      header(ctx, pageTitle(page), status || "LAST 24H", warm, width);
       const unavailable = status === "LOADING" ? "WAITING FOR MERGE DATA" : "MERGE DATA UNAVAILABLE";
       if (!page) {
-        metric("LIT REPOS", 6, lit, projects.length, warm);
-        metric("ACTIVE SECTIONS", 126, active, sections.length, cool);
+        metric(ctx, "LIT REPOS", 6, lit, projects.length, PALETTE.commits, 108 + half);
+        metric(ctx, "ACTIVE SECTIONS", 126 + half, active, sections.length, cool, 108 + half);
         if (!state.read) drawText(ctx, unavailable, 6, 83, PALETTE.dim);
         else if (newest) {
           drawText(ctx, "LATEST MERGE", 6, 73, PALETTE.dim);
-          drawText(ctx, shortLabel(latest[0].name, 128), 6, 87, PALETTE.text, 1.5);
-          rightText(ctx, recentAge(latest[0].entry.changedAt, minute), 234, 87, warm, 1.5);
+          drawText(ctx, shortLabel(latest[0].name, 128 + extra), 6, 87, PALETTE.text, 1.5);
+          rightText(ctx, recentAge(latest[0].entry.changedAt, minute), width - 6, 87, warm, 1.5);
         } else drawText(ctx, "NO MERGES IN THE LAST 24H", 6, 83, PALETTE.dim);
       } else if (page === 1) {
-        if (!newest) emptyBoard(ctx, state.read ? "NO MERGES IN THE LAST 24H" : unavailable);
+        if (!newest) emptyBoard(ctx, state.read ? "NO MERGES IN THE LAST 24H" : unavailable, width);
         for (let i = 0; i < newest; i++) {
           const { name, section, entry } = latest[i], y = 18 + i * 13;
           const pr = "PR " + entry.number;
           ctx.fillStyle = section.color;
           ctx.fillRect(4, y - 1, 4, 9);
-          drawText(ctx, shortLabel(name, 190 - measureText(pr)), 12, y, PALETTE.text);
-          rightText(ctx, pr, 207, y, cool);
-          rightText(ctx, recentAge(entry.changedAt, minute), 236, y, warm);
+          drawText(ctx, shortLabel(name, 190 + extra - measureText(pr)), 12, y, PALETTE.text);
+          rightText(ctx, pr, width - 33, y, cool);
+          rightText(ctx, recentAge(entry.changedAt, minute), width - 4, y, warm);
         }
       } else {
         const start = (page - 2) * limit;
@@ -603,25 +645,51 @@
           ctx.fillRect(4, y - 1, 4, 9);
           drawText(ctx, s.name, 12, y, s.lit ? PALETTE.text : PALETTE.dim);
           ctx.fillStyle = PALETTE.track;
-          ctx.fillRect(125, y + 1, 74, 5);
+          ctx.fillRect(125 + half, y + 1, 74 + half, 5);
           ctx.fillStyle = cool;
-          ctx.fillRect(125, y + 1, Math.round(74 * s.lit / s.total), 5);
-          rightText(ctx, (state.read ? s.lit : "--") + "/" + s.total, 236, y, s.lit ? warm : PALETTE.dim);
+          ctx.fillRect(125 + half, y + 1, Math.round((74 + half) * s.lit / s.total), 5);
+          rightText(ctx, (state.read ? s.lit : "--") + "/" + s.total, width - 4, y, s.lit ? warm : PALETTE.dim);
         }
       }
+    };
+    const paint = () => {
+      drawPage(ctx, board.index, BOARD_W);
       board.version = ++geometry.imageSurface.version;
     };
     const board = {
-      title: "Merge Rock", carousel: true, canvas, count: 2 + pages, index: 0, version: 0, paused: false,
-      get caption() {
-        if (!state.read) return status === "LOADING" ? "Checking for merges" : "Merge feed unavailable";
-        return board.index === 0 ? "A totem stays lit for 24 hours after a merge" :
-          board.index === 1 ? "Most recent merge per repository" : "Lit repositories / tracked repositories";
+      floating: true, canvas, count: 2 + pages, index: 0, version: 0, paused: false,
+      createReader(saved) {
+        const canvas = document.createElement("canvas"), context = readerContext(canvas);
+        const page = saved?.screen.params.page ?? board.index;
+        let width = BOARD_W, seen = -1, at = last;
+        const view = { name: "merge", params: { page: Math.max(0, Math.min(page, board.count - 1)) } };
+        return {
+          title: "Team Bitcoin", floating: true, canvas, count: board.count, view, version: 0, paused: saved?.paused ?? false,
+          get index() { return view.params.page; },
+          get caption() { return pageTitle(this.index); },
+          pageCaption: pageTitle,
+          setPaused(value) { this.paused = value; at = last; },
+          go(i) { view.params.page = i; seen = -1; at = last; },
+          setAspect(factor) {
+            const next = Math.round(BOARD_W * factor);
+            if (width === next) return false;
+            width = next; seen = -1;
+            return true;
+          },
+          update() {
+            if (state.read && !this.paused && interval > 0 && last - at >= interval) this.go((this.index + 1) % board.count);
+            if (seen === board.version) return;
+            drawPage(context, this.index, width);
+            seen = board.version;
+            this.version++;
+          },
+          dispose() { canvas.width = canvas.height = 0; }
+        };
       },
       setPaused(value) { board.paused = value; switched = last; },
       go(i) { board.index = i; switched = last; paint(); },
       tick(renderer, elapsed, cycle, now, minuteAt) {
-        last = elapsed;
+        last = elapsed; interval = cycle;
         const offline = !state.enabled || !state.supported || state.lastError;
         const label = state.read ? offline ? "LAST KNOWN" : "" : offline ? "OFFLINE" : "LOADING";
         const recount = state.version !== version || now >= boundary || minuteAt < minute;
@@ -669,7 +737,7 @@
     let lastSwitchAt = 0;
     let resetRotation = false;
     let dirty = true;
-    // All canvases use one minute-aligned age sample, even when painted at different times or paused on Recent Activity.
+    // All canvases use one minute-aligned age sample, even when painted at different times or paused on Recent.
     let recentNow = Math.floor(Date.now() / 60000) * 60000;
     // World->local for board taps, cached: the cabinet never moves once placed.
     const tapInverse = new Float32Array(16);
@@ -816,8 +884,8 @@
 
     // The slide's name for a caption: the view and, for a repository or a leaderboard, whose.
     const captionOf = (v) => {
-      if (v.name === "recent") return v.params?.repo ? `${v.params.repo} · recent activity`
-        : v.params?.scope === "multi" ? "Multi · recent activity" : "Recent activity";
+      if (v.name === "recent") return v.params?.repo ? `${v.params.repo} · recent`
+        : v.params?.scope === "multi" ? "Multi · recent" : "Recent";
       if (v.name === "totals") return v.params?.scope === "multi" ? "Multi totals" : "Org totals";
       if (v.name === "repo") return `${v.params.name} totals`;
       return `${v.params.repo || (v.params.scope === "multi" ? "multi" : "org")} · ${v.params.type}`;
@@ -873,9 +941,10 @@
       // Popup readers share the parsed feed, but own only a small bitmap and
       // their page/cycling state. They never build another cabinet or GPU mesh.
       createReader(state = null) {
+        if (state?.screen?.name === "merge") return rear.createReader(state);
         const canvas = document.createElement("canvas");
         canvas.width = BOARD_W; canvas.height = BOARD_H;
-        const context = canvas.getContext("2d", { alpha: false, willReadFrequently: true });
+        const context = readerContext(canvas);
         let filters = { repos: repoFilters(state?.filters?.repos ?? null), users: userFilters(state?.filters?.users ?? null), types: state?.filters?.types ?? null };
         let rollup = state?.rollup === true;
         let source = filteredModel(model, filters), pages = buildCycle(source, source !== model, filters.repos);
@@ -891,7 +960,7 @@
         let paused = state?.paused ?? false, dirty = true, version = 0, switchAt = lastElapsed;
         let shownRecentNow = -1, readerWidth = BOARD_W;
         const reader = {
-          title: "Oogatron", floating: true, help: "", note: "", canvas,
+          title: "Team Ooga Booga", floating: true, help: "", note: "", canvas,
           get count() { return pages.length; },
           get index() { return index; },
           get view() { return selected; },
@@ -1083,5 +1152,5 @@
 
   // The 5x7 bitmap font and its helpers are the island's only readable type; the Mempool cave
   // carves its wall panels with the same glyphs so both boards read alike.
-  BL.jumbotron = { create, parseStats, PALETTE, DROP, TOP, text: BL.jumbotronFont };
+  BL.jumbotron = { create, parseStats, PALETTE, DROP, TOP, FACE, text: BL.jumbotronFont };
 })();

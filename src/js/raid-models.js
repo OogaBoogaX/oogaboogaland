@@ -909,7 +909,8 @@
     out[WEAPON.AUTO] = banana(0.16, ["#ffb13b", "#e08a20"], 0.55);
     // The corkscrew's shot a purple berry with a leaf; the fan's a banana chip; the beam a bar of banana light.
     out[WEAPON.CORK] = merge(lathe({ profile: [[0, -0.06], [0.045, -0.05], [0.062, 0], [0.045, 0.05], [0, 0.06]], segments: 8, color: "#9b4fd9", emissive: 0.55 }), B(-0.005, 0.005, 0.055, 0.08, -0.005, 0.005, "#5a3a1a"), moved(turnedZ(B(0, 0.05, -0.01, 0.01, -0.003, 0.003, "#5fa243", 0.3), 0.5), 0, 0.07, 0));
-    out[WEAPON.FAN] = merge(disc(0.055, 0.025, 0, 0, 0, "#f3e6a0", 0.5, 12), disc(0.03, 0.03, 0, 0, 0.001, "#fff6c8", 0.7, 10), disc(0.008, 0.032, 0.015, 0.012, 0.002, "#8a6a3a", 0.2, 6), disc(0.008, 0.032, -0.012, -0.01, 0.002, "#8a6a3a", 0.2, 6));
+    // A blue rim (the fan pickup's colour) keeps the chip visible against the lake sky and apart from enemy coins.
+    out[WEAPON.FAN] = merge(disc(0.055, 0.025, 0, 0, 0, "#174787", 0.1, 12), disc(0.039, 0.03, 0, 0, 0.001, "#fff6c8", 0.7, 10), disc(0.008, 0.032, 0.015, 0.012, 0.002, "#8a6a3a", 0.2, 6), disc(0.008, 0.032, -0.012, -0.01, 0.002, "#8a6a3a", 0.2, 6));
     out[WEAPON.BEAM] = merge(B(-0.14, 0.14, -0.035, 0.035, -0.035, 0.035, "#ff7ac8", 0.9), B(-0.15, 0.15, -0.015, 0.015, -0.015, 0.015, "#fff4b8", 1), B(0.1, 0.16, -0.05, 0.05, -0.02, 0.02, "#ffd0ea", 1));
     return out;
   };
@@ -976,9 +977,13 @@
     if (out.normals) out.normals = Float32Array.from(out.normals);
     return out;
   };
-  const tellRing = (color, big) => {
+  const tellRing = (color, big, aimed = false) => {
     // The dark rim's tube is the thicker, so it stands far enough behind that its front stays behind the coloured ring's.
     const w = big ? 0.13 : 0.09, parts = [moved(forwardLathe(torus(1, w * 1.7, "#140c06", 0, 28, 6)), 0, 0, -w * 2.8), forwardLathe(torus(1, w, color, 1, 28, 6))];
+    if (aimed) for (let side = -1; side <= 1; side += 2) {
+      const arm = merge(B(-0.34, 0.34, -0.17, 0.17, 0, 0.04, "#140c06"), B(-0.29, 0.29, -0.095, 0.095, 0.05, 0.09, color, 1));
+      parts.push(moved(turnedZ(arm, -side * PI / 4), 1.36, side * 0.18, 0.08));
+    }
     if (big) for (let k = 0; k < 4; k++) parts.push(turnedZ(merge(B(-0.1, 0.1, 1.08, 1.5, -0.03, -0.01, "#140c06"), B(-0.06, 0.06, 1.1, 1.46, -0.01, 0.01, color, 1)), k * PI / 2 + PI / 4));
     return flat(merge(...parts));
   };
@@ -1033,6 +1038,7 @@
     return {
       enemies, shut, turned, turnedShut, opening, turnedOpening, winding, turnedWinding, heat, turnedHeat, wind, turnedWind, items, bullets: bullets(), shot: enemies[ENEMY.SHOT],
       bill: note, turnedBill: mirrored(note), smoke: smoke(), vault: { body, door, doorShut: shutDoor, gun },
+      aimTells: Object.fromEntries(Object.keys(FAMILY).map((f) => [f, tellRing(FAMILY[f], false, true)])),
       tells: Object.fromEntries(Object.keys(FAMILY).map((f) => [f, tellRing(FAMILY[f], false)])),
       bigTells: Object.fromEntries(Object.keys(FAMILY).map((f) => [f, tellRing(FAMILY[f], true)]))
     };

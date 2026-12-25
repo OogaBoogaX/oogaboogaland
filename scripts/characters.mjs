@@ -6,21 +6,27 @@
 //   node scripts/characters.mjs --json    the same cast as database rows, on stdout
 //
 // Each file carries a character's row (handle, joined, lastCommit, github, look,
-// voice) and its look code (dress). --json prints exactly the row half, in the
-// column names a backend would use, so seeding or checking a table is one command;
-// dress has no column and stays in the repository.
+// voice) and its look code (dress). --json prints the row and the migration
+// file list for a reviewed appearance. Dress stays in the repository.
 import { createHash } from "node:crypto";
 import { existsSync, readdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
-import { runInNewContext } from "node:vm";
+import { createContext, runInContext } from "node:vm";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { checkBaked, sourceOf } from "./character-bake.mjs";
+import { chatFaces, verifyFallbacks } from "./character-fallbacks.mjs";
+import { expandCast, expandHelpers } from "./character-helpers.mjs";
 import { generatedDefault } from "./character-default.mjs";
 import { checkHandle, declaredIdentity } from "./character-identity.mjs";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 
-export const writeCharacters = () => {
+export const writeCharacters = () => bundle(null);
+
+// An author may substitute their own source in the local preview bundle only.
+// Builds always start again with the reviewed cast and its published bakes.
+const bundle = (author) => {
+  const reviewed = verifyFallbacks();
   const dir = join(root, "src", "characters");
   const files = readdirSync(dir).filter((f) => f.endsWith(".js")).sort();
   // Baked characters (docs/character-repos.md), synced from their owners' repositories by scripts/character-repo.mjs,
@@ -29,7 +35,8 @@ export const writeCharacters = () => {
   const bakedDir = join(root, "src", "characters-baked");
   const baked = existsSync(bakedDir) ? readdirSync(bakedDir).filter((f) => f.endsWith(".json") && f !== "sources.json").sort() : [];
   const coded = new Set(files.map((f) => f.slice(0, -3).toLowerCase()));
-  const bakedBody = baked.map((f) => {
+  if (author && !files.includes(author.file)) throw new Error("No local character to preview");
+  const bakedBody = baked.filter(f => f !== author?.bake).map((f) => {
     const text = readFileSync(join(bakedDir, f), "utf8"), problem = checkBaked(text), character = JSON.parse(text).character, handle = character?.handle;
     if (problem) throw new Error(`characters-baked/${f}: ${problem}`);
     checkHandle(character);
@@ -41,7 +48,8 @@ export const writeCharacters = () => {
   });
   // Each code file's source, by the hash a bake made from it records (character-bake.mjs `sourceOf`).
   const coding = files.map((f) => {
-    const source = readFileSync(join(dir, f), "utf8");
+    const fallback = reviewed.get(f) ?? expandCast(readFileSync(join(dir, f), "utf8"));
+    const source = f === author?.file ? expandHelpers(author.source, fallback) : fallback;
     const identity = declaredIdentity(source);
     checkHandle(identity);
     const generated = generatedDefault(source, identity.handle);
@@ -57,14 +65,18 @@ export const writeCharacters = () => {
   return files.length;
 };
 
-// The registry as the page builds it, under a minimal window shim.
+// The registry's rows as the page builds them, `dress` only as whether there is one. Character files are not reviewed as
+// the scripts are, and deploys run this: their context holds nothing of Node's, and only text comes out of it.
 export const readCharacters = () => {
   writeCharacters();
-  const context = { window: {}, URLSearchParams, location: { search: "" } };
+  const context = createContext(Object.create(null));
+  runInContext("window = globalThis", context);
   for (const name of ["math", "scene", "models", "characters", "character-baked", "characters.gen"]) {
-    runInNewContext(readFileSync(join(root, "src", "js", `${name}.js`), "utf8"), context);
+    runInContext(readFileSync(join(root, "src", "js", `${name}.js`), "utf8"), context);
   }
-  return context.window.BL.characters.all();
+  const rows = runInContext("JSON.stringify(BL.characters.all().map((c) => ({ ...c, dress: !!c.dress })))", context);
+  if (typeof rows !== "string") throw new Error("characters: the registry could not be read");
+  return JSON.parse(rows);
 };
 
 const iso = (seconds) => new Date(seconds * 1e3).toISOString();
@@ -76,12 +88,37 @@ export const characterRows = () => readCharacters().map((c) => ({
   last_commit_at: iso(c.lastCommit),
   look: c.look || {},
   voice: c.voice || null,
+  custom_character: !!c.baked || !c.generated,
   has_look_code: !!c.dress
 }));
 
+// Only OBL decides which offline assets exist. The pinned portrait replaces
+// the atlas cell and a reviewed shell is distinct from the editable source.
+const workerRows = () => {
+  const rows = characterRows(), { cells } = chatFaces();
+  const pins = JSON.parse(readFileSync(join(root, "src/character-fallbacks.json"), "utf8"));
+  for (const row of rows) {
+    if (!row.custom_character || !row.has_look_code && !Object.keys(row.look).length) continue;
+    const files = row.migration_files = ["portrait.png", "legacy/voxel.js"];
+    if (Object.hasOwn(pins.characters, row.handle)) files.push("legacy/fit.json", "legacy/shell.json");
+    else {
+      if (pins.legacy[row.handle]?.fit) files.push("legacy/fit.json");
+      if (Object.hasOwn(cells, row.handle.toLowerCase())) files.push("legacy/portrait.png");
+    }
+  }
+  return rows;
+};
+
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const arg = process.argv[2];
-  if (arg === "--json") console.log(JSON.stringify(characterRows(), null, 1));
+  if (arg === "--author") {
+    const [, , , handle, file] = process.argv;
+    if (!file || process.env.CI) throw new Error("For local authoring only: --author <handle> <own-source.js>");
+    const source = readFileSync(file, "utf8");
+    if (declaredIdentity(source).handle !== handle) throw new Error("Wrong character source");
+    bundle({ source, file: handle + ".js", bake: handle + ".json" });
+    console.log("Local preview only. Run npm run build to restore the reviewed cast.");
+  } else if (arg === "--json") console.log(JSON.stringify(workerRows(), null, 1));
   else if (arg === "--list") {
     const rows = characterRows();
     for (const row of rows) {

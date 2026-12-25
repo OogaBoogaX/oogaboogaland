@@ -1,5 +1,6 @@
 // Only the read-only author job calls proposeHats. Fit one candidate at a time
 // against the real generated registry so a bad hat cannot hold up its neighbours.
+import { expandCast } from "./character-helpers.mjs";
 import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync, readdirSync, unlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -71,7 +72,7 @@ export const proposeHats = (base, fit = fitHat) => {
     if (!/^[A-Za-z0-9-]{1,39}\.js$/.test(file)) continue;
     const handle = file.slice(0, -3);
     if (listed.has(handle.toLowerCase())) continue;
-    const text = read(join(directory, file));
+    const text = expandCast(read(join(directory, file)));
     if (!/\b(hat|hatNodes)\s*(\(|:)/.test(text)) continue;
     try {
       const owner = ownerOfHat(text, handle);
@@ -108,7 +109,7 @@ export const checkHatUpdate = (base, previous, definitions) => {
     const names = handles(row), path = (name) => join(base, "src/characters", name + ".js");
     const handle = names.find((name) => existsSync(path(name)));
     if (!handle || names.some((name) => listed.has(name.toLowerCase()))) throw new Error("Missing or already registered hat owner");
-    const text = read(path(handle));
+    const text = expandCast(read(path(handle)));
     if (ownerOfHat(text, handle) !== row.creator || catalog.sources[row.id] !== hatHash(text))
       throw new Error("Hat registration does not match its source on rock");
     for (const name of names) listed.add(name.toLowerCase());

@@ -328,7 +328,7 @@
     // stopping where its head first meets it (the crew's `glideJetCeiling`, after the hub's under its island). A deck's
     // flat underside over it stops it as before, and so does anything in the way of the slide.
     const glideJetCeiling = (cave, dt) => {
-      const p = cave.root.position, feet = p.y - cave.baseY, height = cave.bodyHeight + Math.max(0, cave.viewLift), r = cave.bodyRadius || 0.35;
+      const p = cave.root.position, feet = p.y - cave.baseY, height = cave.bodyHeight, r = cave.bodyRadius || 0.35;
       const radius = Math.hypot(p.x, p.z), dome = roof(p.x, p.z, 0.3), head = feet + height;
       if (guided || radius < 0.05 || head <= L.c || dome - head > 0.15 || overhead(p.x, p.z, feet, r) < dome - 1e-6) return false;
       const step = Math.min(BL.crew.JET_SPEED * dt, BL.crew.JET_RISE * dt * (head - L.c) / radius, radius - 0.05), k = 1 - step / radius;
@@ -850,6 +850,7 @@
     };
     if (playerName) {
       const sharedCtx = { root, input, hud, game, world: playerWorld, playerName, fx, viewYaw: 0, outsideActors, outsideActorHeight: BL.remotePlayers.BODY_HEIGHT, groundAt, walkable, useNear, jetpackAllowed: () => !!kind.jetpack,
+        headCeiling: (x, z, feet) => overhead(x, z, feet, 0),
         ceilingAt: (x, z, feet, actor) => overhead(x, z, feet, actor ? actor.bodyRadius : 0.35), shoulderObstacle, shoulderObstacleActive, shoulderPropClear, slideStep, glideJetCeiling };
       people = sharedCtx.crew = BL.crew.create(sharedCtx);
       pilot.bind(sharedCtx);
@@ -1412,7 +1413,8 @@
         return true;
       }
       // A kind's own keys (the Lecture Hall's pause and sections).
-      return !!(motion && motion.key && !guide.stage && motion.key(e, hud));
+      if (motion && motion.key && !guide.stage && motion.key(e, hud)) return true;
+      return !guide.stage && !leaving && !exitAsk.open && BL.crew.signatureKeyDown(e, people);
     };
     // Escape asks before it walks the Ooga out (the Leave button and the Exit button do not): Leave walks out, Stay,
     // Escape again or a press outside closes it. The Ooga is held while it is open, as the controls panel holds it.
@@ -1441,7 +1443,7 @@
     holdings.start();
 
     shell.controlsHelp = touch => {
-      const help = pilot.controlsHelp(touch, kind.jetpack ? ["jetpack"] : []);
+      const help = BL.crew.signatureHelp(pilot.controlsHelp(touch, kind.jetpack ? ["jetpack"] : []), pilot.player, touch);
       // The room intercepts these bindings before the pilot, including R/F in
       // free-camera mode. Keep its reference under the same input policy.
       const claimed = motion && motion.claims || [];

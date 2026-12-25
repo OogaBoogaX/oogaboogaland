@@ -1,4 +1,4 @@
-// Joining without a pull request (docs/open-joining.md), on while OPEN_JOINING is "1": any GitHub account may sign in, and
+// Joining without a pull request (docs/open-joining.md), on while OPEN_JOINING is "1": eligible GitHub accounts may sign in, and
 // one the cast and Oogatron do not know drives an Ooga named by its own login, as a newly merged contributor always has.
 // Nothing here waits on a list that grows with the players: an account's Ooga is decided from its own session row.
 // Not here: Ooga Chat's speaking rule (chat-capability.js), which still asks for a contributor.

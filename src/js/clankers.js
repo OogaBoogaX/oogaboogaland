@@ -60,6 +60,30 @@
   const LAB_ENTRY_GOAL = -1;
   const LAB_ROUTE_START = -2.5;
   const LAB_TURN_SPEED = 6;
+  // Sample equal distances round each closed doorway path once. Interpolating between these points keeps
+  // the rifle moving through the turns and lets an in-flight round recover its own exact launch target.
+  const AIM_STEPS = 256;
+  const aimLoop = (across, height) => {
+    const length = new Float64Array(AIM_STEPS + 1), points = new Float32Array(2 * (AIM_STEPS + 1));
+    for (let i = 1; i <= AIM_STEPS; i++) {
+      const a = TAU * (i - 1) / AIM_STEPS, b = TAU * i / AIM_STEPS;
+      length[i] = length[i - 1] + Math.hypot(across(b) - across(a), height(b) - height(a));
+    }
+    for (let i = 0, j = 1; i < AIM_STEPS; i++) {
+      const d = length[AIM_STEPS] * i / AIM_STEPS;
+      while (length[j] < d) j++;
+      const a = TAU * (j - 1 + (d - length[j - 1]) / (length[j] - length[j - 1])) / AIM_STEPS;
+      points[2 * i] = across(a); points[2 * i + 1] = height(a);
+    }
+    points[2 * AIM_STEPS] = points[0]; points[2 * AIM_STEPS + 1] = points[1];
+    return points;
+  };
+  const AIM_LOOPS = [
+    aimLoop(a => -1.8 * Math.cos(a), a => 0.5 * Math.sin(2 * a)), // figure eight
+    aimLoop(a => 1.8 * Math.sin(a), a => 0.5 * Math.cos(a)), // oval
+    aimLoop(a => 1.8 * Math.sin(a), a => 0.7 * Math.sin(a) ** 2 - 0.27 * Math.cos(a) - 0.23), // banana
+    aimLoop(a => -1.8 * Math.cos(a), a => 0.5 * Math.sin(3 * a)) // triple loop
+  ];
   // B.C.A.: how many points a walk in the office takes, its pace, the time to sit or stand, one abacus stroke, and
   // each part of the desk routine's span in seconds, [least, most].
   const OFFICE_POINTS = 6, OFFICE_SPEED = 1.1, OFFICE_SIT = 1, OFFICE_SWIVEL = 0.8, OFFICE_STROKE = 1.1;
@@ -99,6 +123,7 @@
       if (index >= 0) officeOf[index] = { ...office, site: index, desks: new Array(office.stations.length).fill(null), waiting: new Array(office.waits.length).fill(null) };
     }
     const suitClip = offices.length ? BL.agent.suitClip(offices[0].mouth) : null;
+    for (let i = 0; i < sites.length; i++) sites[i].aimLoops = i === labSite || officeOf[i] ? AIM_LOOPS.length : 0;
     const labNodes = new Float64Array(16 * 3), labHeadings = new Float64Array(16), labCosts = new Float64Array(16), labTimes = new Float64Array(16), labWaits = new Float64Array(16), labFixed = new Uint8Array(16), labPrevious = new Int8Array(16), labQueue = new Uint8Array(16);
     const labEdges = new Uint8Array(16 * 16 * 2), labEdgeWaits = new Float64Array(16 * 16 * 2), labEdgeTimes = new Float64Array(16 * 16 * 2);
     const labPenalties = new Float64Array(16 * 16);
@@ -517,6 +542,10 @@
         if (!autonomousChill(e) || r.viaStages >= 3 || caveAt(p.x, p.y, p.z) >= 0) return;
         const here = moundTop(p.x, p.y, p.z), there = moundTop(e.goalX, e.goalY, e.goalZ);
         if (here === there) return;
+        // A nearby roof can be reached in a run-up and a hop. Leave that leg to
+        // moveRoam, which checks the whole arc and landing before leaving the ground.
+        if (e.loungeRoof && here >= 0 && there >= 0 && Math.hypot(e.goalX - p.x, e.goalZ - p.z) <= ROOF_RUN_UP + MAX_JUMP
+          && roofAt(p.x, p.y, p.z) === here && roofAt(e.goalX, e.goalY, e.goalZ) === there) return;
         const up = here < 0, index = up ? there : here, lane = pickLane(e, index, up);
         if (lane < 0) return;
         r.finalX = e.goalX; r.finalY = e.goalY; r.finalZ = e.goalZ;
@@ -4065,6 +4094,9 @@
       }
       if (side && vertical) for (let axis = 0; axis < 2; axis++) {
         const x = axis ? p.x : tx, y = axis ? ty : p.y, z = axis ? p.z : tz;
+        // A vanishing correction on the other axis must not count as a successful
+        // step and reset the blocked timer while the requested traverse is stuck.
+        if (Math.abs(x - p.x) + Math.abs(y - p.y) + Math.abs(z - p.z) < 1e-7) continue;
         const contact = wallContactShare(e, x, y, z, heading);
         if ((contact < WALL_ENTER_SHARE
           && !(c.lipBypass && wallLipHold(x, y, z, heading)))
@@ -5659,16 +5691,20 @@
       const body = makeEntry(npc.owner, list.length);
       body.npc = npc;
       const from = npc.root.position, heading = npc.heading;
+      // Match the walking rig before asking for clearance. The constructor height selects a broad cylinder
+      // that catches neighbouring treads even when the gorilla fits on this one.
+      body.heading = heading; body.height = WALK_HEIGHT;
       let placed = false;
       for (let r = 0; r < BODY_RING.length && !placed; r++) for (let k = 0; k < (r ? 8 : 1) && !placed; k++) {
         const a = heading + k * Math.PI / 4, x = from.x + Math.sin(a) * BODY_RING[r], z = from.z + Math.cos(a) * BODY_RING[r];
-        const y = support(body, x, z, from.y + STEP, STEP, heading);
-        if (!Number.isFinite(y) || ctx.clear && !ctx.clear(x, y, z, x, y, z, WALK_RADIUS, WALK_HEIGHT, body)) continue;
+        const y = support(body, x, z, from.y + STEP, STEP);
+        if (!Number.isFinite(y) || clear && !staticClear(body, x, y, z)) continue;
+        // Outside the lab a stationary walk checks only the centre, so also fit the resting torso at spawn.
+        if (!insideLab(x, y, z) && ctx.restPoseClear && !ctx.restPoseClear(body, 2, "", true, x, y, z, heading)) continue;
         Object.assign(body.root.position, { x, y, z }); placed = true;
       }
       if (!placed) { body.npc = null; body.gorilla.dispose(); return null; }
       npc.localBody = body;
-      body.heading = heading;
       activate(body, true);
       if (ctx.onBody) ctx.onBody(body, true);
       return body;
@@ -7988,11 +8024,13 @@
         || e.phase !== "work" && !(e.phase === "travel" && e.route === "enter")) return false;
       const p = e.root.position;
       if (e.site === labSite ? !insideLab(p.x, p.y, p.z) : caveAt(p.x, p.y, p.z) !== cave.work.site) return false;
-      if (e.site === labSite || officeOf[e.site]) {
+      if (sites[e.site].aimLoops) {
         // The entrance transforms incoming bananas; desk workers are never
         // projectile targets behind equipment or another scientist.
-        sitePoint(sites[e.site], Math.sin((sample + e.index) * 2.39996323) * 1.8, 0.5, out);
-        out.y += 1.3 + (Math.sin(sample * 1.7 + e.index) * 0.5 + 0.5);
+        const loop = Math.floor(sample), path = AIM_LOOPS[loop], step = (sample - loop) * AIM_STEPS;
+        const i = Math.floor(step), k = step - i, j = 2 * i;
+        sitePoint(sites[e.site], BL.math.lerp(path[j], path[j + 2], k), 0.5, out);
+        out.y += 1.8 + BL.math.lerp(path[j + 1], path[j + 3], k);
         return true;
       }
       e.gorilla.bodyTarget(out, sample);

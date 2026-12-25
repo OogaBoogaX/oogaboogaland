@@ -5,13 +5,16 @@
 // of exactly what is sent, so a client and a cache can tell when the cast changed. Public data only: nobody's session,
 // account, voice or position.
 
-import { BridgeRefusal } from "./chat-bridge-protocol.js";
+import { excludedContributor } from "./contributor-policy.js";
 import "../../src/js/contributor-identities.js";
 
 const CAST_MAX = 4096;
 
-// An invited guest (contributor-identities.js) has an Ooga but is no contributor, so the panel leaves them out.
-export const castRows = (cast) => cast.filter((row) => !globalThis.BL.contributorIdentities.invited(row.github_login || row.handle))
+// Invited guests and known automated accounts are not contributors, even if the cast still lists them.
+export const castRows = (cast) => cast.filter((row) => {
+  const login = row.github_login || row.handle;
+  return !excludedContributor(login) && !globalThis.BL.contributorIdentities.invited(login);
+})
   .slice(0, CAST_MAX).map((row) => ({
   handle: row.handle,
   github: row.github_login || row.handle,
@@ -27,27 +30,13 @@ const hex = async (text) => {
   return out;
 };
 
-export const publicOps = ({ cast, catalogFor, portraitsFor }) => {
+export const publicOps = ({ cast }) => {
   let answer = null;
-  const environments = new WeakMap();
   return {
     // Public browsing stays up whatever the bridge's switch says: nothing outward depends on it.
     cast: {
       always: true,
-      run: async (env) => {
-        if (catalogFor) {
-          const snapshot = await catalogFor(env).read();
-          if (!snapshot) throw new BridgeRefusal("unavailable", true);
-          const cached = environments.get(env);
-          if (cached && cached.catalogRevision === snapshot.revision && cached.catalogGeneration === snapshot.generation) return cached;
-          const rows = castRows(snapshot.rows), metadata = { catalogRevision: snapshot.revision, catalogGeneration: snapshot.generation };
-          const portraits = snapshot.catalog && portraitsFor ? await portraitsFor(env, snapshot).catch(() => null) : null;
-          if (snapshot.catalog && portraitsFor && !portraits) throw new BridgeRefusal("unavailable", true);
-          const result = { rows, revision: (await hex(JSON.stringify({ rows, ...metadata }))).slice(0, 16), count: rows.length, ...metadata,
-            ...(portraits ? { portraits } : {}) };
-          environments.set(env, result);
-          return result;
-        }
+      run: async () => {
         if (!answer) {
           const rows = castRows(cast);
           answer = { rows, revision: (await hex(JSON.stringify(rows))).slice(0, 16), count: rows.length };

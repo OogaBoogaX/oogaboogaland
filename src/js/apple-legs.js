@@ -1,37 +1,36 @@
-// The articulated apple's signature. Templates share a bounded set of lengths. Only the copy wearing them
+// Leg extension for an articulated shell. Templates share a bounded set of lengths. Only the copy wearing them
 // moves its joints. The root follows the hips on foot, while a chair keeps its own hip position.
 (() => {
   "use strict";
   const BL = window.BL, forms = new WeakMap();
   const calm = typeof window.matchMedia === "function" && window.matchMedia("(prefers-reduced-motion: reduce)");
-  // A six-foot adult's eyes sit about twelve centimetres below the crown. The midpoint
-  // of the apple's eye openings is 3.335 model units above the head pivot.
+  // The body supplies its eye line in cells above the pivot. The island sets the standing target.
   const EYE = 1.71, STEPS = 24, DURATION = .8, SIDES = ["L", "R"];
-  const eyeOffset = cave => cave.parts.head.position.y + 3.335 * cave.traits.height / 16;
+  const eyeOffset = cave => cave.parts.head.position.y + cave.traits.shell.eye * cave.traits.height / 16;
   const between = (x, a, b) => Math.max(0, Math.min(1, (x - a) / (b - a)));
-  const stretch = (source, upper, lower, knee, ankle) => {
+  const stretch = (source, upper, lower, knee, ankle, fit) => {
     const verts = (source.verts || BL.compactGeometry.storageOf(source).verts).slice();
     // Leave the rings either side of the knee, the cuffs and the whole shoe rigid.
     for (let i = 1; i < verts.length; i += 3) {
       const d = -verts[i];
-      verts[i] -= upper * between(d, 0, knee * .85) + lower * between(d, knee + ankle * .15, knee + ankle * .49);
+      verts[i] -= upper * between(d, 0, knee * fit.knee) + lower * between(d, knee + ankle * fit.calfStart, knee + ankle * fit.calfEnd);
     }
     return { ...source, verts };
   };
   const build = (template, lift, fraction = 1) => {
-    const p = template.parts;
-    const form = { lift, fraction, high: {}, normal: {} };
+    const p = template.parts, legs = template.traits.shell.legs;
+    const form = { lift, fraction, legs, high: {}, normal: {} };
     for (const side of SIDES) {
       const leg = p["leg" + side].skins, shin = p["shin" + side], foot = p["foot" + side];
       const knee = -shin.position.y, ankle = -foot.position.y;
       form.normal[side] = { leg, shin: shin.skins, knee: -knee, ankle: -ankle };
       // At a high counter or on a booster, put more of the extension below the knee so it clears the rail.
       for (const rig of fraction === 1 ? [form, form.high] : [form]) {
-        const upper = rig === form ? lift * .48 : Math.min(lift * .48, .15), lower = lift - upper;
-        const thigh = stretch(leg.thigh, upper, 0, knee, ankle);
+        const upper = rig === form ? lift * legs.thigh : Math.min(lift * legs.thigh, legs.seated), lower = lift - upper;
+        const thigh = stretch(leg.thigh, upper, 0, knee, ankle, legs);
         rig[side] = {
-          leg: { stand: stretch(leg.stand, upper, lower, knee, ankle), thigh, seated: { ...thigh }, ground: { ...thigh } },
-          shin: { calf: stretch(shin.skins.calf, 0, lower, 0, ankle) },
+          leg: { stand: stretch(leg.stand, upper, lower, knee, ankle, legs), thigh, seated: { ...thigh }, ground: { ...thigh } },
+          shin: { calf: stretch(shin.skins.calf, 0, lower, 0, ankle, legs) },
           knee: -knee - upper, ankle: -ankle - lower
         };
       }
@@ -81,7 +80,7 @@
     if ((cave.legForm || null) === form) return;
     const t = cave.template, p = cave.parts, on = !!form;
     const delta = (form?.lift || 0) - (cave.legForm?.lift || 0);
-    p.legR.long = form;
+    p.legR.long = p.legL.long = form;
     p.legR.highSeat = false;
     fit(p, on ? form : cave.legForm.normal);
     if (!on) p.legR.rotation.y = p.legL.rotation.y = 0;
@@ -90,7 +89,8 @@
     if (cave.baseY !== undefined) cave.baseY = t.root.position.y + (on ? form.lift : 0);
     cave.hip = t.hip + (on ? form.lift : 0);
     cave.headOffset = t.headOffset + (on ? form.lift : 0);
-    if (cave.bodyHeight !== undefined) cave.bodyHeight += delta;
+    if (cave.visualHeight !== undefined) cave.visualHeight += delta;
+    else if (cave.bodyHeight !== undefined) cave.bodyHeight += delta;
     if (cave.pet) cave.pet.lift -= delta;
     cave.seatBuild = null;
     cave.seatFwd = undefined;
@@ -110,7 +110,7 @@
     if (t === 0 || t === 1) cave.legDirection = 0;
     apply(cave, forms.get(cave.template)[Math.round(t * STEPS)]);
   };
-  // The apple wears bigger shoes than the standard V2 foot. Walk the lower outline
+  // Fit oversized shoes to the ground. Walk the lower outline
   // from heel to toe once per mesh. Only these corners can touch the floor as it rolls.
   const soles = new WeakMap();
   const outline = mesh => {
@@ -163,13 +163,13 @@
       // On long legs the short stride's toe-off sent the heel backwards before recovery.
       // Sweep the ankle in one arc. Roll the shoe flat as it passes under the hip and
       // ease off the ball of the foot through the airborne half of the cycle.
-      const sweep = Math.cos(phase) - .25;
+      const legs = leg.long.legs, sweep = Math.cos(phase) - legs.sweep;
       const lift = Math.max(0, -Math.sin(phase)) ** 2;
-      const tilt = .36 * sweep * Math.abs(sweep);
-      forward = BL.math.lerp(forward, .14 * (a + b) * sweep, longWalk);
+      const tilt = legs.roll * sweep * Math.abs(sweep);
+      forward = BL.math.lerp(forward, legs.stride * (a + b) * sweep, longWalk);
       pitch = BL.math.lerp(pitch, tilt, longWalk);
       toes.rotation.x = BL.math.lerp(toes.rotation.x, Math.min(0, tilt) * (1 - lift), longWalk);
-      rise = .09 * (a + b) * lift;
+      rise = legs.lift * (a + b) * lift;
     }
     const sole = shoeBottom(foot, toes, pitch);
     const floor = a + b - toes.position.y + sole;

@@ -485,7 +485,9 @@
   };
   // The clockmaker’s railway runs along the viaduct in the mosaic.
   // Each carriage passes behind the tunnel cheeks before wrapping.
-  const automaton=function* (wall,lite){
+  // `load.age` is the seconds since the visitor's lever put one more wagon on: -1 leaves the train to its rounds, 0 holds
+  // it in the middle of the wall. Every loan wagon needs a coal wagon, and every coal wagon another loan.
+  const automaton=function* (wall,lite,load){
     const field=panel(11.18,5.37,lite?768:1248,lite?512:832,(c,w,h)=>{
       c.fillStyle="#123039";c.fillRect(0,0,w,h);
     });
@@ -530,12 +532,17 @@
       stock.push(R.mesh(...parts));
     }
     const train=[];
-    for(let i=0;i<5;i++)train.push(add(wall,stock[i?1:0],0,1.451,.258));
+    const wagon=(...parts)=>R.mesh(box(0,.109,0,.644,.046,.118,brass),R.ring(-.211,.065,.062,.056,.017,edge),R.ring(.211,.065,.062,.056,.017,edge),...parts);
+    const loan=wagon(box(0,.232,0,.58,.2,.12,"#c33322",.7),box(0,.232,.062,.3,.11,.012,cream,1)),coal=wagon(box(0,.19,0,.6,.12,.13,iron),
+      box(-.14,.28,0,.24,.09,.11,"#0b0c10",.1),box(.12,.3,0,.28,.13,.11,"#0b0c10",.1));
+    for(let i=0;i<30;i++)train.push(add(wall,i>4?i%2?loan:coal:stock[i?1:0],0,1.451,.258));
     return t=>{
+      const age=load.age,lead=age<0?t%30*.68:8.6+age*.9;
       for(let i=0;i<train.length;i++){
-        const x=(t%30)*.68+10.2-i*.675;
-        train[i].position.x=x%20.4-10.2;
-        train[i].visible=Math.abs(train[i].position.x)<4.95;
+        const x=lead+20.4-i*.675,n=train[i];
+        n.position.x=(age<0?x-10.2:x)%20.4-10.2;
+        // Wagons join from the left. Until the engine comes round again nothing can be ahead of it.
+        n.visible=Math.abs(n.position.x)<4.95 && (i<5 || age>0 && lead>i*.675);
       }
     };
   };
@@ -684,6 +691,62 @@
     }
     return casting(ornaments,frame);
   };
+  // The trillion drop, the little train's lever and the newspaper rack. What stands still is one mesh.
+  const waitingRoom=function* (root,load){
+    const parts=[],spots=R.diversions.map(q=>add(root,null,q.x,0,q.z,q.x<8?pi-.9:.9-pi));
+    const fixed=(i,...list)=>{
+      const n=spots[i];
+      for(const g of list)parts.push(M.moved(M.turnedY(g,n.rotation.y),n.position.x,0,n.position.z));
+    };
+    fixed(0,box(0,.21,0,.98,.42,.72,R.wood),box(0,.43,0,1.04,.04,.78,gold),box(0,.03,0,1.06,.06,.8,copper),box(0,.95,-.3,.86,1,.04,"#0d1b20"),
+      box(0,1.47,0,1,.08,.74,copper),box(0,1.36,0,.22,.16,.22,gold),box(0,1.73,0,1.02,.4,.06,gold),box(.57,.86,.3,.16,.16,.16,iron));
+    for(const s of [-1,1])for(const z of [-.31,.31])fixed(0,box(s*.45,.95,z,.05,1,.05,gold));
+    // Each mark up the back is ten trillion dollars.
+    for(let j=1;j<4;j++)fixed(0,box(0,.45+.88*j*10000/BL.pokerLedger.debt,-.275,.82,.014,.012,cream,1));
+    fixed(1,box(0,.46,0,.48,.88,.38,R.wood),box(0,.91,0,.58,.05,.48,gold),box(0,.03,0,.58,.06,.48,copper),box(0,.62,.2,.42,.22,.03,"#1b3030"),
+      M.moved(R.carving("LOAD",R.signCell("LOAD",.42,.2),"#ffdfa0"),0,.62,.2));
+    for(const s of [-1,1])fixed(2,box(s*.71,.82,0,.06,1.64,.06,copper),box(s*.71,.03,0,.09,.06,.52,copper),box(s*.71,1.66,0,.1,.06,.1,gold));
+    fixed(2,box(0,.98,-.02,1.38,1.04,.03,R.wood),box(0,1.55,0,1.46,.045,.045,gold),box(0,.42,0,1.46,.045,.045,gold));
+    const ink="#282126";
+    add(spots[2],panel(1.32,.98,1100,816,(c,W,H)=>{
+      c.fillStyle="#14272b";c.fillRect(0,0,W,H);
+      const paper=(x,name,date,lines,by,art)=>{
+        c.save();c.translate(x,0);c.fillStyle="#ffebc5";c.fillRect(-258,16,516,H-32);c.fillStyle=ink;c.textAlign="center";
+        c.font="bold 50px Georgia,serif";c.fillText(name,0,92,476);c.fillRect(-236,112,472,5);c.fillRect(-236,122,472,2);
+        c.font="bold 27px monospace";c.fillText(date,0,164);c.font="bold 66px Georgia,serif";
+        lines.forEach((line,i)=>c.fillText(line,0,264+i*82,470));
+        c.font="bold 32px monospace";c.fillText(by,0,524);c.fillRect(-236,556,472,3);c.fillRect(-236,772,472,3);art();c.restore();
+      };
+      paper(280,"The Night Edition","8 SEPTEMBER 2024",["Why Nothing","Stops This","Fiscal Train"],"LYN ALDEN",()=>{c.translate(-236,622);c.scale(.98,1.3);R.vignette(c,4);});
+      paper(820,"The Morning Edition","DECEMBER 2026",["The Train","Has Stopped","Before"],"THE OTHER SIDE",()=>{
+        c.save();c.beginPath();c.rect(-236,560,472,172);c.clip();c.fillStyle="#d5722c";
+        for(let j=0;j<=12;j++){c.save();c.translate(0,732);c.rotate((j-6)*pi/13);c.fillRect(-5,-178,10,82);c.restore();}
+        c.beginPath();c.arc(0,732,78,pi,2*pi);c.fill();c.restore();c.fillStyle=ink;c.fillRect(-236,732,472,6);
+        for(let j=-8;j<=8;j++)c.fillRect(j*28-5,738,10,14);
+      });
+    },false,1),0,.985,.012);
+    add(root,R.mesh(...parts));yield;
+    const discs=[],drop=spots[0],handle=R.mesh(box(0,.17,0,.045,.34,.045,edge),box(0,.39,0,.12,.12,.12,"#e0452e",.9));
+    for(let j=0;j<24;j++)discs.push(R.drum((j%6-2.5)*.128,0,(Math.floor(j/6)-1.5)*.13,.062,.985+.015*(j*5%3),j%3?gold:"#e9bd5c"));
+    const heap=add(drop,R.mesh(...discs),0,.45),levers=[add(drop,handle,.57,.9,.3),add(spots[1],handle,0,.93)],coins=[],coin=R.mesh(R.drum(0,0,0,.055,.02,gold,.8));
+    for(let j=0;j<9;j++){const n=add(drop,coin);n.visible=false;coins.push(n);}
+    const sign=R.board(drop,0,1.73,.035,0,.96,.34,"$1 MILLION","EVERY SECOND");
+    heap.visible=false;
+    return {
+      load(age){load.age=age;},
+      sign,
+      heap(bn){heap.visible=bn>0;heap.scale.y=.88*bn/BL.pokerLedger.debt;},
+      // Coins from the spout while `t` runs, or none at -1. `pull` throws that piece's lever, 0 to 1.
+      play(t,i,pull){
+        for(let j=0;j<coins.length;j++){
+          const n=coins[j],u=(t*1.9+j/coins.length)%1,low=.46+heap.scale.y;
+          n.visible=t>=0 && 1.28-u*u*.9>low;
+          n.position.x=.05*Math.sin(j*2.4);n.position.z=.05*Math.cos(j*2.4);n.position.y=1.28-u*u*.9;n.rotation.x=u*9+j;
+        }
+        for(let j=0;j<2;j++)levers[j].rotation.x=j===i?1.1*pull-.5:-.5;
+      }
+    };
+  };
   const concourse=function* (root,lite){
     const piers=BL.pokerMarble.column({h:5.72+R.clerestory,r:.38}),web=[],curl=[];
     for(let j=0;j<24;j++){
@@ -782,7 +845,7 @@
         rim.push(flange(x,y,.254,.29,.031,edge),pin(x,y,.242,.13));
       }
     }
-    const traverse=yield* automaton(wall,lite);
+    const load={age:-1},traverse=yield* automaton(wall,lite,load);
     for(let j=0;j<48;j++){
       const a=j*pi/24,x=Math.cos(a),y=Math.sin(a),r=j%2?2.44:2.64;
       rays.push(beam(1.87*x,4.75+1.87*y,.23,r*x,4.75+r*y,.23,j%2?.043:.113,j%2?edge:brass));
@@ -813,11 +876,12 @@
     for(const z of R.waiting)R.floorPanel(root,rug,8,.033,z);
     const compass=R.medal(4.21,false,false);
     R.floorPanel(root,compass,8,.052,4);
-    return (t,clock)=>{
+    const waiting=yield* waitingRoom(root,load);waiting.play(-1,-1,0);
+    return {waiting,tick(t,clock){
       for(let i=0;i<3;i++)pointers[i].rotation.z=hands[i].rotation.z=clock[i].rotation.z;
       traverse(t);
       pair[0].rotation.z=t*.083;pair[1].rotation.z=-t*.083;
-    };
+    }};
   };
   // The sprung canopy spans one bay. Both sides of the glass use the
   // terrace's grazing reflection, while the tracery is solid and throws
@@ -902,7 +966,7 @@
       bay.scale.x=bay.scale.y=R.hallWidth(z)/r;bay.scale.z=(R.hallBays[i]-z)/d;
       add(bay,frame);if(!lite)add(bay,panes);
     }
-    const tick=yield* concourse(root,lite);
+    const {tick,waiting}=yield* concourse(root,lite);
     // A pair of suspended geared regulators flanks each dial. Brass bezels
     // sit in front of the console at its ends, clear of the printed legends.
     const balance=wheel(.328,20,brass,lite),rotors=[],round=[],stand=[];
@@ -931,7 +995,7 @@
     }
     body.push(lathe(0,-1.218,0,[[0,0],[.101,.146],[.21,.168],[.19,.22],[.126,.315],[.33,.405]],brass,16));
     const crown=casting(body,pins,.44);yield;
-    return {crown,tick,turn(t,phase){
+    return {crown,tick,waiting,turn(t,phase){
       for(let i=0;i<rotors.length;i++){
         const a=t*(.545+(i>>1)*.125)+phase*2.6;
         rotors[i].rotation.z=i%2?-a:a;

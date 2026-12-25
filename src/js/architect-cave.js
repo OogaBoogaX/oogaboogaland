@@ -197,7 +197,7 @@
     const penHandPoint = new Float64Array(3);
     const penViewInverse = BL.math.mat4.create(), penCameraView = BL.math.mat4.create();
     const penCameraUp = { x: 0, y: 1, z: 0 };
-    const seat = { kind: "architect-chair", combatView: true, x: 0, y: FLOOR + SEAT_TOP, z: 0, ry: 0, floor: FLOOR,
+    const seat = { kind: "architect-chair", handProp: true, combatView: true, x: 0, y: FLOOR + SEAT_TOP, z: 0, ry: 0, floor: FLOOR,
       walkAt: { x: 0, z: 1.7 }, sitter: null, releaseEquipment: () => removePen() };
     const seated = () => active && seat.sitter === pilot.player && !!seat.sitter && seat.sitter.camp.seat === seat;
     const restorePenArm = () => {
@@ -324,7 +324,10 @@
       const actor = seat.sitter;
       penArm = actor.parts.armR;
       // Run the barrel through the fist's depth center, behind the thumb on its palm side.
-      if (actor.modelled && actor.fist) {
+      if (actor.parts.loin?.studyWrap) {
+        pen.position.x = pen.position.y = pen.position.z = 0;
+        pen.scale.x = pen.scale.y = pen.scale.z = actor.traits.height / actor.armScale;
+      } else if (actor.modelled && actor.fist) {
         const unit = actor.fist.palm / (1.1 * actor.armScale);
         pen.position.x = -0.16 * unit; pen.position.y = -0.35 * unit; pen.position.z = 0;
         pen.scale.x = pen.scale.y = pen.scale.z = 14 * unit;
@@ -346,9 +349,11 @@
       addChild(parent, n);
       return n;
     };
-    const prepare = () => {
-      if (prepared) return;
-      prepared = true;
+    // The hidden chamber can span several approach frames. Keep the mirror
+    // live until the last screen has a mesh and a pick target.
+    const slice = { budget: 3, until: 0, work: 0 };
+    let building = null;
+    const buildRoom = function* () {
       addChild(root, group);
       add(disc(RADIUS + 0.3, 0, "#bdc8c7"));
       // The hangar's softened planar reflection, shared by the whole polished floor.
@@ -421,6 +426,7 @@
         tiles[row * layout.cols + col] = panels[panels.length - 1];
       };
       for (let i = 0; i < BANKS; i++) {
+        yield* BL.buildTasks.pause(slice);
         const angle = PORTAL_ANGLE + (i + 0.5) * BANK_ANGLE;
         const bank = createNode({ position: { x: Math.sin(angle) * RADIUS, y: 0, z: Math.cos(angle) * RADIUS },
           rotation: { x: 0, y: angle + Math.PI, z: 0 } });
@@ -431,6 +437,7 @@
       addChild(group, portal);
       // The monitors and feed-only infill follow the same arc as the usable glass.
       for (let col = 0; col < PORTAL_COLS; col++) {
+        yield* BL.buildTasks.pause(slice);
         const angle = TAU - PORTAL_ANGLE + (col + 0.5) * 2 * PORTAL_ANGLE / PORTAL_COLS;
         const bank = createNode({ position: { x: Math.sin(angle) * RADIUS, y: 0, z: Math.cos(angle) * RADIUS },
           rotation: { x: 0, y: angle + Math.PI, z: 0 } });
@@ -500,6 +507,7 @@
       returnMirror = add(glass, portal, { x: 0, y: RETURN_HEIGHT / 2, z: 0 });
       returnMirror.reflectionRevision = 0;
       // Sculpted black leather over a reclining shell, on a real five-spoke swivel pedestal.
+      yield* BL.buildTasks.pause(slice);
       const chairFrom = meshes.length, metal = "#dce3e8", dark = "#171c20";
       const base = [lathe({ profile: [[0, 0.15], [0.18, 0.15], [0.18, 0.25], [0.12, 0.31], [0.075, 0.31], [0.075, 0.56], [0, 0.56]],
         segments: 20, color: metal })];
@@ -561,7 +569,10 @@
       buttonGeometry.characterPart = true;
       penButton = add(buttonGeometry, pen, { x: 0, y: 0.19, z: 0 });
       const live = new Set(meshes); cameras.liveGeometry(live); renderer.prepareScene(live);
-      for (const mesh of live) renderer.prepareGeometry(mesh);
+      for (const mesh of live) {
+        yield* renderer.prepareGeometrySteps(mesh, slice);
+        yield* BL.buildTasks.pause(slice);
+      }
       const byNode = new Map(panels.map(p => [p.node, p]));
       const register = node => {
         if (node.geometry && !node.geometry.glassOpacity && !node.geometry.architectFeedOnly) {
@@ -571,6 +582,14 @@
         for (const child of node.children) register(child);
       };
       register(group);
+    };
+    const prepare = (budget = Infinity) => {
+      if (prepared) return true;
+      if (!building) building = buildRoom();
+      slice.budget = budget; slice.until = performance.now() + budget;
+      if (!building.next().done) return false;
+      building = null; prepared = true;
+      return true;
     };
     const trimFocus = () => {
       for (const g of focusMeshes) {
@@ -1026,6 +1045,8 @@
     // Explicit relocations/previews stay immediate; physical crossings walk
     // from the glass to the same safe landing used by those relocations.
     const travel = (inside, preserveView = true, walkOut = false) => {
+      // An explicit exit can supersede an address arrival still warming the room.
+      preview = false;
       endArrival();
       const actor = pilot.player, crossing = preserveView && actor && inside !== active;
       if (seat.sitter) crew.standPlayer(seat.sitter);
@@ -1079,7 +1100,8 @@
       updateArrival(dt);
       const actor = pilot.player;
       if (!actor) { if (active) travel(false); return; }
-      if (preview) { preview = false; travel(true, false); }
+      if (preview && !prepare(4)) return;
+      if (preview) travel(true, false);
       const p = actor.root.position, feet = p.y - actor.baseY;
       // This volume overlaps the outdoor abyss. Only travel (or the explicit debug
       // preview above) admits a visitor; falling through these coordinates never does.
@@ -1100,7 +1122,7 @@
           const followView = pilot.closeWanted || pilot.aiming;
           if (followView) { seat.ry = pilot.orbit.yaw + Math.PI; turnChair(); }
           actor.root.rotation.y = seat.ry; actor.parts.head.rotation.y = 0;
-          if (BL.models.deepBody(actor) || BL.crew.appleRig(actor)) {
+          if (BL.models.deepBody(actor) || BL.crew.shellRig(actor)) {
             actor.root.position.x = seat.x + .405 * Math.sin(seat.ry);
             actor.root.position.z = seat.z + .405 * Math.cos(seat.ry);
           }
@@ -1110,7 +1132,7 @@
         updateBroadcast(dt, actor);
         updateHover(dt);
         updatePen(dt);
-        if (rotating && broadcast === "feeds" && !layoutPending && !portraitActor) cameras.update(dt);
+        cameras.update(rotating && broadcast === "feeds" && !layoutPending && !portraitActor ? dt : 0);
         if (audio) audio.update(dt, camera, seated());
         if (!arrival.actor && !cooldown && Math.abs(p.x) < RETURN_HALF_W - 0.4 && p.z >= returnDepth(p.x)
           && feet >= FLOOR - 0.2 && feet < FLOOR + RETURN_HEIGHT - 0.5) travel(false, true, true);
@@ -1118,9 +1140,12 @@
       }
       const m = mirror.mouth, dx = p.x - m.x, dz = p.z - m.z, sr = Math.sin(m.ry), cr = Math.cos(m.ry);
       const along = dx * sr + dz * cr, across = dx * cr - dz * sr;
-      if (dx * dx + dz * dz < 18 * 18 && Math.abs(feet - m.floorY) < 6) prepare();
+      if (dx * dx + dz * dz < 18 * 18 && Math.abs(feet - m.floorY) < 6) prepare(3);
       if (!arrival.actor && !cooldown && Number.isFinite(previousAlong) && previousAlong > 0.5 && along <= 0.5
-        && Math.abs(across) < 2.1 && feet >= m.floorY - 0.2 && feet < m.floorY + 2.5) travel(true, true, true);
+        && Math.abs(across) < 2.1 && feet >= m.floorY - 0.2 && feet < m.floorY + 2.5) {
+        if (!prepared) return; // Preserve the crossing edge on an unusually fast approach.
+        travel(true, true, true);
+      }
       previousAlong = along;
     };
     const clampCamera = (p) => {
@@ -1136,7 +1161,7 @@
       arrival.cameraX = p.x - x; arrival.cameraY = p.y - y; arrival.cameraZ = p.z - z;
       camera.target.x += arrival.cameraX; camera.target.y += arrival.cameraY; camera.target.z += arrival.cameraZ;
     };
-    // A visitor who opened the Observatory's address (scene-hub.js `navigate`): taken in on the next frame with an Ooga.
+    // A visitor who opened the Observatory's address (scene-hub.js `navigate`): taken in with an Ooga once the chamber is ready.
     const admit = () => { preview = true; };
     return { prepare, update, travel, admit, clampCamera, feeds, renderFeeds: cameras.renderFeeds, viewRoots, panels, group, cameras, seat, sit, toggleView, enhanceAt, hoverAt, supportAt, segmentClear: chairClear,
       contains(x, y, z, actor = pilot.player) { return active && actor === visitor && contains(x, y, z); },
@@ -1158,9 +1183,9 @@
         context.save(); context.globalAlpha = veil / 0.45; context.fillStyle = "#000000";
         context.fillRect(0, 0, context.canvas.clientWidth, context.canvas.clientHeight); context.restore();
       },
-      suspend() { endArrival(); if (active) travel(false); audio?.setActive(false); },
+      suspend() { preview = false; endArrival(); if (active) travel(false); audio?.setActive(false); },
       liveGeometry(set) { for (const mesh of meshes) set.add(mesh); for (const mesh of focusMeshes) set.add(mesh); cameras.liveGeometry(set); },
-      dispose() { endArrival(); clearHover(); if (seat.sitter) crew.standPlayer(seat.sitter); active = false; parkEquipment(null); removePen(); audio?.dispose(); audio = null; for (const mesh of focusMeshes) renderer.releaseGeometry(mesh); focusMeshes.clear(); screenTargets.length = 0; cameras.dispose(); removeChild(root, group); meshes.length = panels.length = viewRoots.length = 0; tiles.fill(null); }
+      dispose() { building?.return(); building = null; endArrival(); clearHover(); if (seat.sitter) crew.standPlayer(seat.sitter); active = false; parkEquipment(null); removePen(); audio?.dispose(); audio = null; for (const mesh of focusMeshes) renderer.releaseGeometry(mesh); focusMeshes.clear(); screenTargets.length = 0; cameras.dispose(); removeChild(root, group); meshes.length = panels.length = viewRoots.length = 0; tiles.fill(null); }
     };
   };
   BL.architectCave = { create, contains, clear, segmentClear, FLOOR, RADIUS, HEIGHT, FACE_WAIT, FACE_SWEEP, FACE_HOLD };

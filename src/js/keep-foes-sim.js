@@ -1,12 +1,13 @@
 // Valhodl's land enemies as the server runs them (worker/src/games/keep.js), so every player in the land sees the same
 // ones: Shards' skeletons, trolls, blue and green skeletons and its two
-// roaming goblin sorcerers, the ember and ice wraiths of Outpost Island's courtyard, in `posts()`'s order, each one's
+// roaming goblin sorcerers, the ember and ice wraiths of Outpost Island's courtyard and the blue Oogas on patrol
+// inside Cold Storj's wall of dice, in `posts()`'s order, each one's
 // index there the `f` every message names (the islet's skeletons and the keep's halls stay each page's own). Pure and loadable in Node
 // (keep-layout.js's queries), seeded (`mulberry32`) and stepped in fixed `STEP`s.
 //
 // `AI` is how each kind moves and fights, scene-keep.js's specs' numbers (the page checks its own against these at
 // load and throws on a difference); the page keeps how each looks. Each enemy comes after the nearest player its rules
-// allow (`chase`: Shards' near it, Outpost's courtyard near it, Cold Storj's on that island), walking or running, turns to them,
+// allow (`chase`: Shards' near it, Outpost's courtyard near it, Cold Storj's inside its wall near it, Outpost's outside its courtyard near it), walking or running, turns to them,
 // and within reach swings, chains its cuts, leaps (an ogre), takes them in its jaws (a wolf) or fires (a troll, a
 // goblin); what lands on a player is each page's to work out from what it shows (a blow as the swing comes down, a
 // leap's landing, a shot's flight), but for a wolf's grab, which names whom it took (`grab`). A shot is an event
@@ -40,7 +41,9 @@
   const SHARDS_CHASE = { aggro: 12, leash: 26 }, REEL = 0.4, STEP_UP = L.STEP;
   const LEVELS = [null, { hp: 3, blow: 1 }, { hp: 6, blow: 1 }, { hp: 10, blow: 2 }, { hp: 16, blow: 3 }, { hp: 24, blow: 3 }, { hp: 32, blow: 4 }, { hp: 42, blow: 4 }];
   const at = (level, spec) => ({ ...spec, level, ...LEVELS[level] });
-  const SKEL = at(1, { respawn: 20, sprint: true, walk: 2.3, run: 5.6, near: 1.7, far: 6, accel: 9, turn: 6, r: 0.38, swing: 0.9, every: [0.7, 1.3], reach: 2.3, arc: 0.9, at: 0.5, grace: 5, tall: 2 });
+  // A skeleton (`ready`) keeps its wait between swings counting down as it runs after someone, so one that runs them
+  // down swings as it reaches them; the rest count it down only within reach.
+  const SKEL = at(1, { respawn: 20, ready: true, sprint: true, walk: 2.3, run: 5.6, near: 1.7, far: 6, accel: 9, turn: 6, r: 0.38, swing: 0.9, every: [0.7, 1.3], reach: 2.3, arc: 0.9, at: 0.5, grace: 5, tall: 2 });
   const OGRE = at(4, { respawn: 60, walk: 2.2, run: 5.2, near: 3.1, far: 10, accel: 6, turn: 3.6, r: 1.1, swing: 1.3, every: [0.9, 1.7], reach: 4.6, arc: 0.8, at: 0.5, grace: 6, tall: 4,
     leap: { from: 10, least: 4, tall: 9, wind: 0.3, time: 0.8, rise: 4.2, hit: 3, stun: 1, every: [4.5, 7] } });
   // The green skeleton is the white one half again as large (keep-models.js `GREEN_SCALE`).
@@ -65,12 +68,25 @@
   };
   // The ice wraith: the ember wraith in light blue and white at level 3, with a level 3 sword, its own level's blow.
   AI.icewraith = at(3, { ...AI.wraith });
+  // The blue Ooga: the island's default Ooga in blue, white haired and bearded, with our own level 2 sword, at level 3
+  // with a level 2 enemy's blow (as the ember wraith's sword is). It runs as fast as a player walks (pilot.js `WALK.speed`) and swings our
+  // sword's three cuts as a level 2 sword swings them: each as long as its strike and recovery (crew.js `COMBO`'s
+  // `strike` with `MELEE_RECOVER`), landing when ours lands (scene-keep.js `CUTS`' `after`) over our arc, the spin
+  // all round. scene-keep.js checks these against crew.js as it loads.
+  const OUR_CUTS = [[0.2, 0.15, 1.05], [0.22, 0.16, 1.75], [0.85, 0.4, 0]].map(([strike, after, arc]) => {
+    const swing = strike + 0.112;
+    return arc ? { swing, at: after / swing, arc } : { swing, at: after / swing, all: true };
+  });
+  AI.blueooga = { ...at(3, { ...AI.wraith, walk: 2.6, run: 7.75, near: 2.6, accel: 20, r: 0.45, tall: 2.2, combo: { cuts: OUR_CUTS } }), blow: LEVELS[2].blow };
   // FUD Island's (src/js/keep-fud.js gives each its level's hit points and blow, `tough` times and `hard` more): the
   // banker, a skeleton's rules in a suit; the bank chairman, half again a banker's size, slower and heavier; and the
   // gravedigger, a skeleton with a shovel that also throws dirt (`toss`: its first throw `first` s after it takes
   // after someone, then every `every`, standing `wind` s to throw).
-  AI.banker = { ...SKEL, grace: 1.5, reach: 2.4 };
-  AI.chairman = { ...SKEL, grace: 1.5, walk: 2, run: 4.4, near: SKEL.near * G, far: SKEL.far * G, accel: 6, turn: 4, r: SKEL.r * G, swing: 1.2, every: [0.9, 1.6], reach: SKEL.reach * G, tall: SKEL.tall * G, sprint: false, tough: 4, hard: 1 };
+  // Outpost Island's skeletons, outside its courtyard: the white skeleton under a kind of its own, for the page to
+  // dress (scene-keep.js `OUTWARD_SKEL`, heard struck as the other enemies are).
+  AI.outskeleton = SKEL;
+  AI.banker = { ...SKEL, ready: false, grace: 1.5, reach: 2.4 };
+  AI.chairman = { ...SKEL, ready: false, grace: 1.5, walk: 2, run: 4.4, near: SKEL.near * G, far: SKEL.far * G, accel: 6, turn: 4, r: SKEL.r * G, swing: 1.2, every: [0.9, 1.6], reach: SKEL.reach * G, tall: SKEL.tall * G, sprint: false, tough: 4, hard: 1 };
   AI.gravedigger = { ...SKEL, grace: 1.5, reach: 2.6, toss: { from: 4, to: 12, first: 0.4, every: [3, 5], wind: 0.6 } };
   let postList = null;
   /** The shared enemies, in order: `{ kind, chase, lazy, post }`, each `kind` a key of `AI`. Built once. */
@@ -86,6 +102,11 @@
     // Outpost Island's courtyard's: its ember wraiths, then its ice wraiths.
     L.OUTPOST.foes.wraiths.forEach((post) => put("wraith", "outpost", true, post));
     L.OUTPOST.foes.iceWraiths.forEach((post) => put("icewraith", "outpost", true, post));
+    // Cold Storj's blue Oogas, each on patrol round its own stretch inside the wall (its post's `patrol`), added last,
+    // so every enemy before them keeps its index.
+    L.STORJ.foes.oogas.forEach((post) => put("blueooga", "storj", false, post));
+    // Outpost Island's skeletons outside its courtyard, each standing at its spot, after them.
+    L.OUTPOST.foes.skeletons.forEach((post) => put("outskeleton", "outward", true, post));
     postList = out;
     return out;
   };
@@ -135,6 +156,18 @@
         const W = S.post;
         if (L.shardsDist(p.x, p.z) < 0.5 || Math.abs(p.y - k.y) > 4 || Math.hypot(p.x - W.x, p.z - W.z) > (W.leash || SHARDS_CHASE.leash)) return false;
         return mine || Math.hypot(p.x - k.x, p.z - k.z) < (W.aggro || SHARDS_CHASE.aggro);
+      }
+      // Cold Storj's: whoever walks inside its wall within the post's `aggro`, until they are its `leash` from the post
+      // or leave it.
+      // Outpost's outside its courtyard: whoever walks there within the post's `aggro`, until they are its `leash` from
+      // the post or go into the courtyard or off the island.
+      if (S.chase === "outward") {
+        const W = S.post;
+        return L.outsideCourtyard(p.x, p.z) && Math.abs(p.y - k.y) < 4 && Math.hypot(p.x - W.x, p.z - W.z) < W.leash && (mine || Math.hypot(p.x - k.x, p.z - k.z) < W.aggro);
+      }
+      if (S.chase === "storj") {
+        const W = S.post;
+        return L.inStorjWall(p.x, p.z) && Math.abs(p.y - k.y) < 4 && Math.hypot(p.x - W.x, p.z - W.z) < W.leash && (mine || Math.hypot(p.x - k.x, p.z - k.z) < W.aggro);
       }
       // Outpost's courtyard's: whoever walks it within the post's `aggro`, until they leave it.
       return L.inCourtyard(p.x, p.z) && Math.abs(p.y - k.y) < 4 && (mine || Math.hypot(p.x - k.x, p.z - k.z) < S.post.aggro);
@@ -258,7 +291,8 @@
           } else if (!S.shot) { k.swing = 0; k.cut = 0; }
           else if (Math.abs(off) < S.arc) { k.blind = !sighted(k, p); if (k.blind) k.next = 0.4; else k.swing = 0; }
         }
-      } else if (S.shot) k.blind = false;
+      } else if (S.ready && here) k.next = Math.max(0, k.next - dt);
+      else if (S.shot) k.blind = false;
     };
     const step = (dt, players) => {
       carry = Math.min(carry + dt, 1);

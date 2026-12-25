@@ -2127,7 +2127,7 @@
       const cave = crew.player;
       if (id === myId() && cave) {
         const p = local(cave.root.position);
-        STANDS.x = p.x; STANDS.y = p.y - cave.baseY; STANDS.z = p.z; STANDS.yaw = cave.root.rotation.y; STANDS.h = cave.bodyHeight;
+        STANDS.x = p.x; STANDS.y = p.y - cave.baseY; STANDS.z = p.z; STANDS.yaw = cave.root.rotation.y; STANDS.h = (cave.visualHeight ?? cave.bodyHeight);
         return true;
       }
       // The debug stand-in (Shift+E) lies where it was laid.
@@ -2138,7 +2138,7 @@
       const rec = net.remotes.get(id), body = rec && crew.cavemen.get(rec.body);
       if (!rec) return false;
       const p = local(rec);
-      STANDS.x = p.x; STANDS.y = p.y; STANDS.z = p.z; STANDS.yaw = rec.yaw; STANDS.h = body ? body.bodyHeight : 1.5;
+      STANDS.x = p.x; STANDS.y = p.y; STANDS.z = p.z; STANDS.yaw = rec.yaw; STANDS.h = body ? (body.visualHeight ?? body.bodyHeight) : 1.5;
       return true;
     };
     // Each player glowing: orange as a round starts, purple as the monkeys come to them, fading out.
@@ -2167,7 +2167,7 @@
         const geometry = MODELS.monkey(view, mirror), mine = q.id === myId();
         for (let k = 0; k < 2; k++) {
           const side = k ? -1 : 1, node = monkeyNodes[n++], bob = Math.sin(now / 380 + q.id + k * 1.7) * MONKEY_BOB;
-          SIM.monkeyOrigin(STANDS.x, STANDS.y, STANDS.z, STANDS.yaw, STANDS.h, side, MONKEY_AT);
+          SIM.monkeyPosition(STANDS.x, STANDS.y, STANDS.z, STANDS.yaw, STANDS.h, side, MONKEY_AT);
           const x = MONKEY_AT.x, y = MONKEY_AT.y - MONKEY_SIZE * 0.5 + bob, z = MONKEY_AT.z;
           sprite(node, geometry, x, y, z, MONKEY_SIZE, MONKEY_SIZE, 1, false);
           face(node, MONKEY_SIZE);
@@ -2203,7 +2203,9 @@
     // A monkey's rock (`k` 0 the one on the left, 1 the right) as this page's player fires from `from` toward `to`:
     // aimed to its own side of theirs, drawn in the air; the id of what it met, -1 for nothing.
     const monkeyRound = (k, from, to, rows) => {
-      const side = k ? -1 : 1, ox = myMonkeys[k * 3], oy = myMonkeys[k * 3 + 1], oz = myMonkeys[k * 3 + 2];
+      const side = k ? -1 : 1, cave = crew.player, p = cave.root.position;
+      SIM.monkeyOrigin(p.x - O.x, p.y - cave.baseY - O.y, p.z - O.z, cave.root.rotation.y, side, MONKEY_AT);
+      const ox = MONKEY_AT.x, oy = MONKEY_AT.y, oz = MONKEY_AT.z;
       SIM.monkeyAim(from.x, from.z, to.x, to.y, to.z, side, AIM);
       let dx = AIM.x - ox, dy = AIM.y - oy, dz = AIM.z - oz;
       const len = Math.hypot(dx, dy, dz) || 1;
@@ -2211,7 +2213,7 @@
       const struck = SIM.resolveShot(rows, ox, oy, oz, dx, dy, dz, ROCK_RANGE, -1, 0, 0, MET);
       const r = rockNext, o = r * 6;
       rockNext = (rockNext + 1) % MAX_ROCKS;
-      rockPath[o] = ox; rockPath[o + 1] = oy; rockPath[o + 2] = oz;
+      rockPath[o] = myMonkeys[k * 3]; rockPath[o + 1] = myMonkeys[k * 3 + 1]; rockPath[o + 2] = myMonkeys[k * 3 + 2];
       rockPath[o + 3] = struck ? MET.x : AIM.x; rockPath[o + 4] = struck ? MET.y : AIM.y; rockPath[o + 5] = struck ? MET.z : AIM.z;
       rockAt[r] = clock() / 1000;
       return struck ? landed(MET, rifleDamage()) : -1;

@@ -30,7 +30,10 @@ export const declaredIdentity = (source, { requireHat = false } = {}) => {
   for (let i = 0; i < source.length;) {
     const c = source[i];
     if (/\s/.test(c)) { i++; continue; }
-    if (source.startsWith("//", i)) { const end = source.indexOf("\n", i); i = end < 0 ? source.length : end; continue; }
+    if (source.startsWith("//", i)) {
+      while (i < source.length && !/[\r\n\u2028\u2029]/.test(source[i])) i++;
+      continue;
+    }
     if (source.startsWith("/*", i)) {
       const end = source.indexOf("*/", i + 2);
       if (end < 0) throw new Error("Unclosed comment");

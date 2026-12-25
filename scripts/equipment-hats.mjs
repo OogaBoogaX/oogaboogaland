@@ -1,5 +1,6 @@
 // Explicit authoring in the read-only equipment job or by a maintainer. Normal builds validate committed archives, never execute character sources.
 // Item revisions bind attribution, lineage and fitting; complete geometry blobs are shared by content hash.
+import { expandCast } from "./character-helpers.mjs";
 import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
@@ -136,7 +137,7 @@ const extractDefinition = (base, definition, previous = null) => {
   } else {
     // (A creator's file keeps its former name until the rename of it lands: docs/account-rename-operator-path.md.)
     const named = definition.source.handle, former = vm.runInContext(`BL.contributorIdentities.formerOf(${JSON.stringify(named)})`, context);
-    const handle = former && !existsSync(join(base, "src/characters", named + ".js")) ? former : named, text = read(join(base, "src/characters", handle + ".js"));
+    const handle = former && !existsSync(join(base, "src/characters", named + ".js")) ? former : named, text = expandCast(read(join(base, "src/characters", handle + ".js")));
     if (Buffer.byteLength(text) > 1024 * 1024) throw new Error("Character source is too large");
     source = hatHash(text);
     vm.runInContext(text, context, { timeout: 2000, filename: handle + ".js" });

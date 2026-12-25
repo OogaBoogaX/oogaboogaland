@@ -88,7 +88,8 @@
       trim(.21,.032,.21,.186,z,gold);
       trim(.214,.035,.214,.96,z,K.GOLD);
       trim(capWidth,.074,capWidth,railY-.037,z,K.WHITE);
-      if(i%2===0)parts.push(M.moved(M.merge(kit.lamp),x,y+railY,z));
+      // The lookout benches face the middle post at seated eye height.
+      if(i%2===0 && Math.abs(z-C.LOOKOUT.z)>.01)parts.push(M.moved(M.merge(kit.lamp),x,y+railY,z));
     }
   };
   // On High the handrails share one horizontal capture. Each inward-facing plane

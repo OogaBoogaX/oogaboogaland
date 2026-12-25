@@ -32,11 +32,10 @@ import { externalizeAudio, externalizeClipBundle, externalizePokerFoley, stageQu
 import { stageIcons } from "./distribution-icons.mjs";
 import { MAP_ENTRY, stageMap } from "./distribution-map.mjs";
 import { PICTURE_MODULES, externalizeBakedCharacters, externalizeModules, externalizePage, externalizePictures } from "./distribution-modules.mjs";
-import { writeTerrainWorker } from "./distribution-terrain.mjs";
+import { writeTerrainStart, writeTerrainWorker } from "./distribution-terrain.mjs";
 import { writeMicFilter } from "./distribution-mic.mjs";
 import { bakeKeepGeometry, writeKeepGeometry } from "./distribution-keep.mjs";
 import { writeHiddenClock } from "./distribution-clock.mjs";
-import { catalogPageAttributes } from "./character-catalog-build.mjs";
 import { pack } from "./distribution-minify.mjs";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
@@ -75,13 +74,20 @@ for (const voice of readdirSync(join(root, "src/media/genesis-voice"), { withFil
 // `npm run serve` answers them itself (scripts/serve.mjs).
 
 let shell = readFileSync(join(root, "oogaboogaland.html"), "utf8");
+// Worker pages need the same-origin screen share worklet. Only the
+// explicit local preview permits a third-party frame.
+const previewLaptop = /^[1-9]\d*$/.test(process.env.BEDROOM_LAPTOP_OWNER || "");
+if (previewLaptop)
+  shell = shell.replace("worker-src 'self';", "worker-src 'self'; frame-src https://www.youtube-nocookie.com;");
+if (previewLaptop || process.argv.includes("--worker-page"))
+  copyFileSync(join(root, "src/js/screen-share-pcm.js"), join(out, "screen-share-pcm.js"));
 // Search crawlers and browsers need fetchable favicon URLs: the portable page's exact PNG bytes at stable paths, with
 // /favicon.ico made from them and the existing Apple touch icon kept with its legacy alias (scripts/distribution-icons.mjs).
 shell = stageIcons(shell, out);
 if (process.argv.includes("--worker-page")) {
   const tag = '<html lang="en">';
   if (!shell.includes(tag)) throw new Error("oogaboogaland.html: expected <html lang=\"en\">");
-  shell = shell.replace(tag, `<html lang="en" data-worker-page="1"${catalogPageAttributes(process.env)}>`);
+  shell = shell.replace(tag, `<html lang="en" data-worker-page="1">`);
 }
 // Default site and preview builds share assets across routes just like the Worker.
 // Keep explicit combinations available for tools that exercise individual transforms.
@@ -100,7 +106,8 @@ const hostedModule = (src, text) => {
   if (pictures && src === "js/characters.gen.js") return externalizeBakedCharacters(text, out);
   return pictures && PICTURE_MODULES.includes(src) ? externalizePictures(src, text, out) : text;
 };
-shell = externalizeModules(shell, out, deferred, block, writeTerrainWorker(root, out), hostedModule, inlinePictures, writeMicFilter(root, out), writeKeepGeometry(await keepGeometry, out), writeHiddenClock(root, out), pack, deferredStyles);
+const terrainWorker = writeTerrainWorker(root, out), terrainStart = writeTerrainStart(root, out, terrainWorker, pack);
+shell = externalizeModules(shell, out, deferred, block, terrainWorker, hostedModule, inlinePictures, writeMicFilter(root, out), writeKeepGeometry(await keepGeometry, out), writeHiddenClock(root, out), pack, deferredStyles);
 if (shared || process.argv.includes("--page-assets")) shell = externalizePage(shell, out, block, ["js/jumbotron-data.js"], pack);
 if (shell.split("</title>").length !== 2 || shell.split("</head>").length !== 2) throw new Error("oogaboogaland.html: expected one <title> and one </head>");
 
@@ -131,7 +138,7 @@ const FEEDS = ["https://oogatron.wickedsmartbitcoin.workers.dev", "https://api.e
 const preconnect = FEEDS.map((origin) => `<link rel="preconnect" href="${origin}" crossorigin>`).join("\n  ");
 for (const entry of list) {
   const page = shell
-    .replace(/<title>[^<]*<\/title>/, `<title>${esc(routes.title(entry))}</title>`)
+    .replace(/<title>[^<]*<\/title>/, () => `<title>${esc(routes.title(entry))}</title>${entry.scene === "hub" ? `\n  <script async src="${terrainStart}"></script>` : ""}`)
     .replace("</head>", `  <link rel="manifest" href="manifest.webmanifest">\n  ${preconnect}\n  ${head(entry)}\n</head>`);
   writeFileSync(join(out, entry.path ? `${entry.path}.html` : "index.html"), page);
   if (!entry.image) continue;
@@ -181,7 +188,7 @@ For a first conversation about making an Ooga or contributing to the game, match
 
 For "make me a character in ooga booga land" or a similar request, read the [official character guide](${site}/${guide}) and follow it from section 1. If you cannot verify the current guide on rock, say so and help plan the look in chat only. Ask one short question at a time, offer an optional pet and show actual studio previews when available. Wait for approval before creating, committing, publishing or submitting.
 
-Keep design rounds local. With permission, publish the finished design to the player's own ooga-characters repository. For a new or empty repository, push the first commit to rock and verify that rock is the default branch. If it already has commits, follow its default branch. Then they sign in at ${site} with GitHub: any GitHub account has an Ooga at once, named by its login in lower case, and the island wears the one in their repository within about a minute. The guide's section 1 checks first whether joining is open.
+Keep design rounds local. With permission, publish the finished design to the player's own ooga repository. For a new or empty repository, push the first commit to rock and verify that rock is the default branch. If it already has commits, follow its default branch. Then they sign in at ${site} with GitHub: any GitHub account has an Ooga at once, named by its login in lower case, and the island wears the one in their repository within about a minute. The guide's section 1 checks first whether joining is open.
 
 - [Guide on GitHub](${repo}/blob/rock/docs/make-your-ooga.md)
 - [Raw Markdown](https://raw.githubusercontent.com/OogaBoogaX/oogaboogaland/rock/docs/make-your-ooga.md)

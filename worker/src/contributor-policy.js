@@ -6,7 +6,11 @@ export const MAX_CHARACTERS = 128;
 export const LOGIN = /^[a-z0-9](?:[a-z0-9-]{0,37}[a-z0-9])?$/i;
 // Oogatron currently includes AI author aliases as ordinary logins. Keep exact
 // exclusions here (not substring guesses: a human may have "bot" in their name).
-export const EXCLUDED = new Set(["claude", "codex", "copilot", "github-actions", "dependabot", "renovate"]);
+export const EXCLUDED = new Set(["claude", "codex", "copilot", "cursoragent", "github-actions", "dependabot", "renovate"]);
+// Cursor Agent is a GitHub User rather than a GitHub Bot. The ID also covers account renames.
+const CURSOR_AGENT_ID = 199161495;
+export const excludedContributor = (login, id) => id === CURSOR_AGENT_ID || id === String(CURSOR_AGENT_ID)
+  || typeof login === "string" && EXCLUDED.has(login.toLowerCase());
 const ISO = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})$/;
 const time = (value) => typeof value === "string" && ISO.test(value) ? Date.parse(value) : NaN;
 
@@ -21,7 +25,7 @@ export const contributorRows = (stats, now = Date.now()) => {
     if (!row || typeof row.login !== "string" || !LOGIN.test(row.login) || row.login.includes("--")) continue;
     const handle = row.login.toLowerCase();
     if (!(Number.isSafeInteger(row.counts?.commits) && row.counts.commits >= 1) && !globalThis.BL.contributorIdentities.CREDITED.has(handle)) continue;
-    if (EXCLUDED.has(handle) || row.is_bot === true || row.isBot === true
+    if (excludedContributor(handle) || row.is_bot === true || row.isBot === true
       || row.type !== undefined && row.type !== "User") continue;
     const first = time(row.first_seen_at), last = time(row.last_seen_at);
     if (!Number.isFinite(first) || !Number.isFinite(last) || first <= 0 || first > last || last > now) continue;
@@ -35,7 +39,7 @@ export const contributorRows = (stats, now = Date.now()) => {
   // Somebody credited by hand may have done nothing in public (a private security report): the day of it stands in.
   for (const [handle, day] of globalThis.BL.contributorIdentities.CREDITED) {
     const credited = time(day + "T00:00:00Z") / 1000;
-    if (!rows.has(handle) && credited * 1000 <= now) rows.set(handle, { handle, joined: credited, lastCommit: credited });
+    if (!excludedContributor(handle) && !rows.has(handle) && credited * 1000 <= now) rows.set(handle, { handle, joined: credited, lastCommit: credited });
   }
   return [...rows.values()].sort((a, b) => a.handle < b.handle ? -1 : a.handle > b.handle ? 1 : 0);
 };
@@ -46,7 +50,12 @@ export const oogatron = (env) => env?.OOGATRON && typeof env.OOGATRON.fetch === 
   ? (input, init) => env.OOGATRON.fetch(input, init) : undefined;
 
 export const readContributorSnapshot = async (fetcher = fetch) => {
-  const response = await fetcher(STATS_URL, { headers: { accept: "application/json" }, signal: AbortSignal.timeout(4000) });
+  // (a timer cleared once read, not AbortSignal.timeout, whose own would keep a Durable Object awake the whole 4 s)
+  const stop = new AbortController(), timer = setTimeout(() => stop.abort(), 4000);
+  try { return await readStats(await fetcher(STATS_URL, { headers: { accept: "application/json" }, signal: stop.signal })); }
+  finally { clearTimeout(timer); }
+};
+const readStats = async (response) => {
   if (!response.ok) throw new Error(`Oogatron returned ${response.status}`);
   // Bound the body while reading it, not after allocating an arbitrarily large response.
   const reader = response.body.getReader(), chunks = [];
@@ -114,17 +123,21 @@ export const createOwnedCharacterLookup = (cast, lookup = createContributorLooku
       lastCommit: Math.floor(Date.parse(row.last_commit_at) / 1000),
     });
   }
-  const owned = async (login, id, via) => {
-    if (typeof login !== "string" || !LOGIN.test(login) || login.includes("--")) return null;
+  // Only a valid login with no reserved name or pinned account can join as a newcomer.
+  // A missing contribution snapshot leaves that decision open without denying a bundled owner.
+  const check = async (login, id, via) => {
+    if (typeof login !== "string" || !LOGIN.test(login) || login.includes("--") || excludedContributor(login, id))
+      return { character: null, fresh: true };
     const account = globalThis.BL.accountIdentities.accountForId(id);
-    if (account) {
-      return owners.get(account.handle.toLowerCase()) || null;
-    }
+    if (account) return { character: owners.get(account.handle.toLowerCase()) || null, fresh: true };
     const key = login.toLowerCase(), own = owners.get(key);
-    if (own) return globalThis.BL.accountIdentities.accountForHandle(key) ? null : own;
-    if (handles.has(key)) return null;
-    return lookup(login, via);
+    if (own) return { character: globalThis.BL.accountIdentities.accountForHandle(key) ? null : own, fresh: true };
+    if (handles.has(key)) return { character: null, fresh: true };
+    const character = await lookup(login, via);
+    return character ? { character, fresh: true } : { character: null, fresh: owned.fresh(), open: true };
   };
+  const owned = async (login, id, via) => (await check(login, id, via)).character;
+  owned.check = check;
   // Ooga Chat's capability answer (worker/src/chat-capability.js) tells "ineligible" from "unknown" by this.
   owned.fresh = () => typeof lookup.fresh === "function" ? lookup.fresh() : true;
   return owned;

@@ -393,9 +393,22 @@
       parts.armR.rotation.y = parts.armL.rotation.y = 0;
       parts.armR.rotation.z = -0.12; parts.armL.rotation.z = 0.12; parts.head.rotation.x = 0;
       if (resting === ORGAN) { const q = instrument.organ.hands; parts.armR.rotation.x = -1.12 - q[0] * 0.14; parts.armL.rotation.x = -1.12 - q[1] * 0.14; parts.head.rotation.x = 0.12; }
+      else if (parts.loin?.studyWrap) {
+        // Undo the swimmer's tucked shoulders while the hands rest on the lap.
+        parts.armL.position.x = cave.template.parts.armL.position.x;
+        parts.armR.position.x = cave.template.parts.armR.position.x;
+        BL.oogaRig.supportArm(cave, 1);
+        BL.oogaRig.supportArm(cave, -1);
+      }
       return;
     }
     if (cave.parts.legR.niche) {
+      if (cave.parts.loin?.studyWrap) {
+        const tuck = .105 * cave.traits.height;
+        cave.parts.armL.position.x = cave.template.parts.armL.position.x - tuck;
+        cave.parts.armR.position.x = cave.template.parts.armR.position.x + tuck;
+        BL.oogaRig.releaseSupport(cave);
+      }
       cave.parts.legR.niche = null;
       if (cave.legForm) BL.appleLegs.set(cave, false);
       BL.bodyFrameV2.poseSeatedLegs(cave.parts, "stand");

@@ -690,6 +690,7 @@
  // pouring tools in one frame, with the waiter's feet back on the deck.
  const rise=.33,lip=.73;
  work=put(counter,null,0,rise,0);
+ work.visible=false;
  const server=BL.agent.create({groundAt:()=>0,x:0,z:0,managed:true,form:"ape",scale:1});
  server.poseManaged(1,0,-rise,0,pi,0,false,true);
  const waiter={agent:server,root:server.root,parts:server.parts,type:"waiter"};
@@ -720,7 +721,7 @@
  ];
  // Map the shared aisles into the counter frame once. Walk out on one curve
  // and retrace it after both empties are on the tray.
- const loungeTrip=(bay,index)=>{
+ const loungeTrip=function* (bay,index){
    const {west,east,back,gap,behind}=BL.rollerMotion.aisles;
    const inward=Math.sin(bay.yaw),face=-bay.yaw;
    const stop=bay.x-bar.x+inward*(coffee.z-coffee.d-.51),mid=bay.z-bar.z;
@@ -740,6 +741,7 @@
    if(index)path.push([-gap-1.6,back],[-gap,-65],[1.6-gap,behind],[gap-1.6,behind],[gap,-65],[gap+1.6,back],[east,back],[east,bay.z-4]);
    else path.push([west,back],[west,bay.z-4]);
    path.push([stop+bar.x,bay.z-4],[stop+bar.x,right+bar.z]);
+   yield* BL.buildTasks.pause(slice);
    walk(path,face);
    const arrival=t;
    add(1.82,stop,right,face);
@@ -753,14 +755,16 @@
    add(1.82,stop,centre,face);
    add(.95,stop,right,face);
    add(1.82,stop,right,face);
+   yield* BL.buildTasks.pause(slice);
    walk(path.reverse(),pi);
    add(.98,pickup,collectZ,pi);
    add(.5,pickup,collectZ,pi);
    return {route,ready:t,guests:[regulars[index*3+1],regulars[index*3+2]],
      take:[arrival+2.87,arrival+.1],give:[collect+.1,collect+2.87]};
  };
- const trips=[{route:barRoute,ready:keeper.ready,guests:[patrons[0],patrons[1]],take:[6.4,2.4],give:[14.6,18.6]},
-   ...lounges.map(loungeTrip)];
+ const trips=[{route:barRoute,ready:keeper.ready,guests:[patrons[0],patrons[1]],take:[6.4,2.4],give:[14.6,18.6]}];
+ for(let i=0;i<lounges.length;i++)trips.push(yield* loungeTrip(lounges[i],i));
+ yield* BL.buildTasks.pause(slice);
  let cycle=0;
  for(const trip of trips){
    trip.duration=trip.ready+keeper.exchange;
@@ -1038,13 +1042,16 @@
  const footShade=M.merge(pool,oval(0,0,0,1.41,.003,.82,"#58142a",.4),oval(0,.002,0,1.12,.003,.60,"#46112a",.37));
  for(let i=0;i<4;i++){
  const cello=i===3, x=[-3.37,-1.19,1.15,3.36][i],dz=[.05,-.51,-.51,.05][i],turn=[.49,.16,-.18,-.5][i];
+ yield* BL.buildTasks.pause(slice);
  const seat=put(band,null,x,.448,dz,turn);
  stands.push(seat);
+ seat.visible=false;
  // Ground the players on the velvet without a live shadow pass.
  put(seat,footShade,0,0,.09);
  const rig=BL.pokerCrowdModels.houseAgent(seat,0,0,0,false,"quartet");
  if(cello)rig.poseManaged(1,0,.58,0,0,0,false,false,"sit",{stool:true});
  players.push(rig);
+ yield* BL.buildTasks.pause(slice);
  // Use the house clanker's own stance and waist joint. Only the sleeves
  // and hands need bespoke articulation. Neither foot follows the sway.
  sc.updateWorld(rig.root);

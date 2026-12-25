@@ -5,8 +5,6 @@
   const { boundsOf, updateWorld, hideFromCamera } = BL.scene;
   const { create: createControls } = BL.controls;
   const { ACTION: PAD, state: pad } = BL.gamepad, padActions = pad.actions;
-  // The same eye line sets the leg extension and both the free and aiming views.
-  const appleEye = cave => cave.baseY + BL.appleLegs.eyeOffset(cave);
   const BASE_FOV = 48 * Math.PI / 180;
   const MAX_FOV = 64 * Math.PI / 180;
   const MIN_HFOV = 58 * Math.PI / 180;
@@ -40,7 +38,7 @@
   // A lying head may look toward either shoulder, the wall behind it or the
   // feet, but never back through its pillow or the ground beneath its face.
   const LYING_YAW_LIMIT = 80 * Math.PI / 180, LYING_PITCH_LIMIT = 70 * Math.PI / 180;
-  const CLOSE_GROUND_RATE = 9, CLOSE_TELEPORT = 0.8;
+  const CLOSE_GROUND_RATE = 9, CLOSE_TELEPORT = 0.8, STEP_CAMERA_RATE = 20;
   const WALK = { speed: 7.75, run: 1.5, gravity: 9.8, step: 0.6, ledgeRise: 2.4, ledgeSpeed: 3, ledgeDrag: 1.5 };
   const ACT_DO = "JUMP!", ACT_FLY = "Blast off!";
   // Compare the displayed eye with the actor's normal carry focus. A view at
@@ -254,6 +252,7 @@
     let panStrafe = 0, panForward = 0, panClimb = 0, panYaw = view.yaw;
     let closeWanted = false, shoulderView = false, closeMix = 0, closeVelocity = 0, closeRate = CLOSE_RATE, distanceVelocity = 0, closeExitScale = 1, closeCave = null, hiddenHead = null, viewPitch = orbit.pitch;
     let groundView = 0, groundTarget = 0, groundX = 0, groundZ = 0, groundZone = 0, groundValid = false, groundLift = 0, groundEasing = false;
+    let groundMoved = 0, stepLift = 0, stepVelocity = 0;
     let sleepingView = false, trailingPitchChosen = false;
     let restOrbitCave = null, restOrbitYaw = 0, restOrbitPitch = 0;
     let lyingView = 0, lyingCave = null, lyingYaw = 0, lyingPitch = 0;
@@ -300,7 +299,7 @@
       fx = systems.fx;
     };
     const player = () => crew ? crew.player : null;
-    const petView = BL.petControl?.create(camera);
+    const petView = BL.petControl?.create(camera, on => showPet(on));
     // A rider's visible body is above the pet's ground position. Use the same
     // origin for the shoulder camera, its handoff and shots from the carry HUD.
     const riderOrigin = { x: 0, y: 0, z: 0 };
@@ -313,6 +312,7 @@
     const petCamera = () => petView?.active && !(petView.mounted && armed());
     // A third-person pet drive keeps this pilot's orbit: the same angle and zoom, centred on the pet, so the view
     // the Ooga gets back is the one left. `petLast` carries the pet's own step into the centre without lag.
+    const petMax = ctx.petMaxDistance ?? DIST_MAX;
     const petAnchor = { x: 0, y: 0, z: 0 }, petLast = { x: 0, y: 0, z: 0 };
     let petFollowing = false;
     // The pet branch takes every pointer before interact.js sees it, so it reads a two-finger pinch itself;
@@ -351,9 +351,9 @@
     // Where a reset puts a carried Ooga's view: the scene's `follow.view` (pitch, dist), else the shoulder's angle
     // at the trailing distance.
     const carryView = follow && follow.view ? follow.view : { pitch: SHOULDER_PITCH, dist: carryOrbitMin };
-    // Carry has no shoulder view: its nearest orbit is as far off as combat's shoulder. A scroll in from there goes on
-    // into the Ooga's own eyes, and a scroll out of them comes back to it.
-    const carryNear = clamp(SHOULDER_DISTANCE, DIST_MIN, DIST_MAX);
+    // A driven Ooga can come closer than the free camera. The same distance
+    // starts the dolly into the eyes and stops the first gesture back out.
+    const carryNear = Math.min(2, DIST_MAX);
     const overheadDefault = ctx.birdsEyeMin ?? Math.max(OVERHEAD_MIN + 1, DIST_MAX * 0.5);
     let overheadActive = false, overheadMix = 0, overheadExit = 0, overheadTime = 0;
     let overheadHeight = overheadDefault, overheadWanted = overheadHeight, overheadVelocity = 0, overheadYaw = 0;
@@ -451,14 +451,14 @@
     let rightDownAt = -Infinity, rightTapAt = -Infinity, rightTravel = 0, rightExitHeld = false;
     // The Ooga whose AK the HUD's button holds the trigger of (full auto until let go), or null.
     let primaryButtonCave = null, triggerButtonCave = null;
-    // The weapon button the touch attack button stands for while it is held ("primary", "secondary"), or "scene" when the
+    // The weapon held when an attack began ("primary", "secondary"), or "scene" when the
     // scene's own primary action took it (`weapon-attack-down`).
     let attackWith = "";
-    // A scene flying a camera of its own with the pilot held (the studio's free camera) still lets the weapon buttons
+    // A scene flying a camera of its own with the pilot held (the studio's free camera) still lets the weapon selector
     // and the mode's switch reach the Ooga (`setButtonsHeld`).
     let buttonsHeld = false;
     const setButtonsHeld = (on) => { buttonsHeld = !!on; };
-    // The AK button let go of, or a hold ended for it (the Ooga changed, the gun went away, the view was taken).
+    // The trigger let go of, or a hold ended for it (the Ooga changed, the gun went away, the view was taken).
     const releaseTriggerButton = () => {
       if (triggerButtonCave && crew) crew.setWeaponTrigger(false);
       triggerButtonCave = null;
@@ -512,6 +512,23 @@
     const aimView = () => armed() && (closeWanted || shoulderView);
     const lyingType = (cave) => cave && (closeWanted || closeMix > 0) && cave.root.quaternion
       ? restingView(cave) ? 1 : cave.camp.rolling ? 2 : 0 : 0;
+    // The shell's eyes are painted on its curved front. At their midpoint the
+    // face reaches the front of the head mesh. Follow its pitch and leg pose
+    // in both views, leaving the shoulder and the weapon on the body.
+    const shellEye = cave => {
+      const head = cave.parts.head;
+      BL.scene.updateLocal(cave.root);
+      BL.scene.updateLocal(head);
+      mat4.multiply(headPartMatrix, cave.root.local, head.local);
+      mat4.transformPoint(headEye, headPartMatrix, 0, cave.traits.shell.eye * cave.traits.height / 16, boundsOf(head.geometry).max[2]);
+      return headEye;
+    };
+    const closeEye = cave => {
+      if (BL.crew.shellRig(cave)) return shellEye(cave);
+      if (!cave.camp.seat?.beanbag) return null;
+      posedHeadFrame(cave);
+      return headEye;
+    };
     const posedHeadFrame = (cave) => {
       updateWorld(cave.root, cave.root.parent ? cave.root.parent.world : undefined);
       const head = cave.parts.head, bounds = boundsOf(head.geometry), m = head.world;
@@ -1195,7 +1212,7 @@
       // Hop is measured from support, which can switch to the abyss floor
       // before the body falls. Aim and cut planes follow the actual body.
       const feet = cave.root.position.y - cave.baseY;
-      overheadCeiling = ctx.birdsEyeCeiling ? ctx.birdsEyeCeiling(cave) : feet + cave.bodyHeight + 0.4;
+      overheadCeiling = ctx.birdsEyeCeiling ? ctx.birdsEyeCeiling(cave) : feet + (cave.visualHeight ?? cave.bodyHeight) + 0.4;
       mat4.lookAt(cursorView, camera.position, camera.target, camera.up || cursorUp);
       mat4.rayFromView(cursorRay, cursorView, renderer.size.width, renderer.size.height, camera.fov, camera.position, x, y, camera.orthoMix, camera.orthoHeight);
       // Roofs above the revealed level must not steal either the zoom anchor
@@ -1408,6 +1425,40 @@
       centeredCarry = false;
       carrySelection = false;
     };
+    const trackGround = (cave, fixedFollow) => {
+      const p = cave.root.position, ground = p.y - cave.baseY - cave.hop;
+      const zone = close.zone ? close.zone() : 0;
+      groundMoved = Math.hypot(p.x - groundX, p.z - groundZ);
+      const airborne = cave.hop > 0.001 || Math.abs(cave.hopV) > 0.001 || !!cave.jet && cave.jet.thrust;
+      const reset = fixedFollow || !groundValid || airborne || zone !== groundZone || groundMoved > CLOSE_TELEPORT || Math.abs(ground - groundTarget) > close.maxStep + 1e-6;
+      groundX = p.x; groundZ = p.z; groundZone = zone;
+      groundTarget = ground;
+      groundValid = true;
+      groundEasing = !airborne;
+      return reset;
+    };
+    // The hub's centred and shoulder views follow the root directly. Cancel just
+    // the change of floor under a walking Ooga, then ease that offset to zero.
+    // Keep the real root for replay, weapon poses and contact with the ground.
+    const stepCamera = (cave, dt) => {
+      if (!close?.visualGroundAt) return 0;
+      const previous = groundTarget;
+      const fixed = ctx.fixedFollow?.() || closeMix === 1 || petView?.mounted || crew.sleeping
+        || cave.camp.seat || cave.camp.rolling || cave.ladder?.plane || cave.grabbedBy;
+      if (trackGround(cave, fixed)) {
+        stepLift = stepVelocity = 0;
+      } else if (groundMoved > 1e-6) stepLift += previous - groundTarget;
+      if (stepLift || stepVelocity) {
+        const decay = Math.exp(-STEP_CAMERA_RATE * dt), impulse = (stepVelocity + STEP_CAMERA_RATE * stepLift) * dt;
+        stepLift = (stepLift + impulse) * decay;
+        stepVelocity = (stepVelocity - STEP_CAMERA_RATE * impulse) * decay;
+        if (Math.abs(stepLift) < 1e-5 && Math.abs(stepVelocity) < 1e-4) stepLift = stepVelocity = 0;
+      }
+      groundValid = !fixed && groundEasing;
+      groundLift = 0;
+      groundView = groundTarget;
+      return stepLift;
+    };
     const updateCenteredCarry = (cave, dt) => {
       syncJetpackHud(); syncWeaponHud();
       if (!crew.sleeping) crew.elevate(0);
@@ -1425,7 +1476,7 @@
       const cp = Math.cos(orbit.pitch), sp = Math.sin(orbit.pitch), sy = Math.sin(orbit.yaw), cy = Math.cos(orbit.yaw);
       followTarget.x = orbit.tx = p.x; followTarget.y = orbit.ty = p.y; followTarget.z = orbit.tz = p.z;
       camera.position.x = p.x + sy * cp * orbit.dist;
-      camera.position.y = p.y + sp * orbit.dist;
+      camera.position.y = p.y + sp * orbit.dist + stepCamera(cave, dt);
       camera.position.z = p.z + cy * cp * orbit.dist;
       viewRotation(overheadRotation, -sy * cp, -sp, -cy * cp, -sy * sp, cp, -cy * sp, orbit.yaw);
       overheadViewRotation.set(carryStartRotation);
@@ -1641,6 +1692,28 @@
         if (e.button === 2) { mouseAds = false; ads = padAds; }
       }
     };
+    const petNote = document.getElementById("pet-note");
+    const leavePet = () => {
+      if (!active || menuOpen || externalControl || !petView.active) return;
+      petNote.blur();
+      if (petView.mounted) {
+        if (player()?.pet?.mount?.off) hud.toast("Getting off…");
+        else if ((player()?.hop || player()?.hopV) && !player()?.jet) hud.toast("Land before getting off");
+        else if (!petView.dismount()) hud.toast("No room to get off · Move to open space");
+        else if (!petView.third) exitClose();
+        return;
+      }
+      const flight = player()?.pet?.solo?.flight;
+      if (flight) captureControl(controlTransition);
+      stopPet();
+      if (flight) handoff.begin(controlTransition);
+    };
+    const showPet = on => {
+      petNote.hidden = !on;
+      petNote.onclick = on ? leavePet : null;
+      if (on) petNote.lastElementChild.textContent = petView.mounted ? "Dismount" : "Return to Ooga";
+      BL.hud.placeMic();
+    };
     const aimKey = (e) => {
       if (externalControl || menuOpen || e.metaKey || e.ctrlKey || e.altKey) return;
       if (e.key === "Tab") {
@@ -1658,26 +1731,25 @@
         if (!player()?.pet && !petView.active) return;
         e.preventDefault(); e.stopImmediatePropagation();
         if (e.repeat) return;
-        if (petView.mounted) {
-          if (player()?.hop || player()?.hopV) hud.toast("Land before getting off");
-          else if (!petView.dismount()) hud.toast("No room to get off · Move to open ground");
-          else if (!petView.third) exitClose();
-          return;
-        }
-        if (petView.active) { stopPet(); return; }
+        if (petView.active) { leavePet(); return; }
         const ride = !e.shiftKey && !firstOnly && !ctx.combatOnly?.() && BL.petControl.rideable(player().pet);
+        if (player().hop) captureControl(controlTransition);
         if (!crew.sleeping && petView.start(player(), !closeWanted, ride)) {
           if (petCamera() && petView.third) petOrbitFromView();
           petFingerA.id = petFingerB.id = -1; petPinchDist = 0;
-          controls.reset(); releaseTriggerButton(); handoff.cancel(); restoreHead();
+          if (!ride && !player().pet.solo.flight) controls.reset();
+          releaseTriggerButton(); handoff.cancel(); restoreHead();
           crew.stopBurst(player()); crew.releaseSwing(player(), true);
-          crew.steer(0, 0); crew.thrust(false); crew.holdRocketJump(false);
-          hud.toast(ride ? "Riding pet · Space jumps · P to get off" : "Driving pet · P to return");
-        } else hud.toast(ride ? "Stand beside your pet on clear ground · Shift+P to drive alone" : "Stand on the ground beside your pet first");
+          crew.steer(0, 0);
+          if (player().hop) handoff.begin(controlTransition);
+          else if (!ride) crew.thrust(false);
+          crew.holdRocketJump(false);
+          hud.toast(ride ? "Riding pet · Space jumps or jets · P to get off" : player().pet.solo.flight ? "Flying pet · Hold Space to climb · P to return" : "Driving pet · Space jumps · P to return");
+        } else hud.toast(ride ? "Move beside your pet with room above · Shift+P to drive alone" : "Stand on the ground beside your pet first");
         return;
       }
       if (petView?.active) {
-        const riderKey = petView.mounted && (e.key === " " || BL.controls.matches(e, "view") || BL.controls.matches(e, "weapon")
+        const riderKey = e.key === " " || petView.mounted && (BL.controls.matches(e, "jetpack") || BL.controls.matches(e, "view") || BL.controls.matches(e, "weapon")
           || BL.controls.matches(e, "swapWeapon") || BL.controls.matches(e, "attack"));
         if (!riderKey && e.key.length === 1 && !"wasdqerf".includes(e.key.toLowerCase())) {
           e.preventDefault(); e.stopImmediatePropagation();
@@ -1725,7 +1797,7 @@
       aimLeftAccepted = aimLeftFocused = false;
     };
     const aimMouseUp = (e) => {
-      if (externalControl) return;
+      if (externalControl || e.pointerType !== "mouse") return;
       // A scene-owned press released away from the canvas is cancelled, never fired.
       if (e.button === 0 && primaryTaken) { primaryTaken = false; ctx.primaryAction(false); return; }
       if (e.button === 2) {
@@ -1827,7 +1899,7 @@
     const setViewFrame = (m) => { viewFrame = m || null; };
     // Whether the camera's eye or near plane touches a head (the whole subtree under it, so hats and masks
     // count): the one test for hiding a driven body's head, the pilot's Ooga's and a driven gorilla's.
-    const headInView = (root, head) => {
+    const headInView = (root, head, camera) => {
       updateWorld(root, root.parent ? root.parent.world : undefined);
       mat4.invert(headInverse, head.world);
       if (viewFrame) mat4.multiply(headInverse, headInverse, viewFrame);
@@ -1848,6 +1920,14 @@
       const vx = ry * fz - rz * fy, vy = rz * fx - rx * fz, vz = rx * fy - ry * fx;
       const halfH = camera.near * Math.tan(camera.fov * 0.5), halfW = halfH * renderer.size.width / Math.max(1, renderer.size.height);
       mat4.transformPoint(headNear, headInverse, camera.position.x + fx * camera.near, camera.position.y + fy * camera.near, camera.position.z + fz * camera.near);
+      // A tilted head can still fill the view just beyond the near plane.
+      // During close zoom give the skull its full turning radius, even when
+      // the plane has cleared the flat back of the head.
+      if (closeMix > 0 && head.geometry) {
+        const b = boundsOf(head.geometry), c = b.center;
+        const dx = headNear[0] - c[0], dy = headNear[1] - c[1], dz = headNear[2] - c[2];
+        if (dx * dx + dy * dy + dz * dz <= b.radius * b.radius) return true;
+      }
       for (let axis = 0; axis < 3; axis++) {
         const m = headInverse;
         const extent = Math.abs(m[axis] * rx + m[axis + 4] * ry + m[axis + 8] * rz) * halfW
@@ -1859,7 +1939,7 @@
     // Past this the test is provably idle (see HEAD_HIDE_RANGE); a hidden head is always judged, so it always shows again.
     // Both sides where they are drawn: the body by its parent's world (a turned scene root moves it), the camera by
     // `viewFrame` when one is set.
-    const headInRange = (root) => {
+    const headInRange = (root, camera) => {
       const w = root.parent ? root.parent.world : null, p = root.position, c = camera.position, f = viewFrame;
       const bx = w ? w[0] * p.x + w[4] * p.y + w[8] * p.z + w[12] : p.x;
       const by = w ? w[1] * p.x + w[5] * p.y + w[9] * p.z + w[13] : p.y;
@@ -1870,11 +1950,11 @@
       const dx = cx - bx, dy = cy - by, dz = cz - bz;
       return dx * dx + dy * dy + dz * dz <= HEAD_HIDE_RANGE * HEAD_HIDE_RANGE;
     };
-    const syncHeadVisibility = (cave) => {
+    const syncHeadVisibility = (cave, shown = camera) => {
       if (solvingHandoff) return;
       if (!cave) { restoreHead(); return; }
-      if (!hiddenHead && !headInRange(cave.root)) return;
-      if (headInView(cave.root, cave.parts.head)) hideHead(cave); else restoreHead();
+      if (!hiddenHead && !headInRange(cave.root, shown)) return;
+      if (headInView(cave.root, cave.parts.head, shown)) hideHead(cave); else restoreHead();
     };
     // Judges every head from the camera exactly as it will be drawn: the director calls it (through `BL.pilot.settle`)
     // after the scene and everything else that moves the view this frame, so a view laid over the pilot's (a booth,
@@ -1888,7 +1968,7 @@
     };
     const onSettle = (fn) => { settlers.push(fn); };
     // For another body this pilot's camera shows from its eyes (a driven gorilla): true while its head should be hidden.
-    const judgeHead = (root, head, hidden) => (hidden || headInRange(root)) && headInView(root, head);
+    const judgeHead = (root, head, hidden) => (hidden || headInRange(root, camera)) && headInView(root, head, camera);
     livePilots.push(settle);
     const faceWith = (cave) => {
       closeCave = cave;
@@ -1956,7 +2036,7 @@
     const exitClose = (shoulder = true) => {
       const cave = player();
       if (petCamera()) { if (petView.setThird(true)) petOrbitFromView(); return; }
-      if (!closeWanted || firstOnly || !cave) return;
+      if (!closeWanted || firstOnly || !cave || cave.camp.seat?.beanbag) return;
       clearRightGesture();
       shoulderView = cave.weapon.aiming && (shoulder || noOverhead());
       if (aimView()) {
@@ -2030,10 +2110,11 @@
     let reloadPrompt = false;
     const syncWeaponHud = () => {
       const cave = player(), weapon = cave && cave.weapon;
-      // With no weapon to aim, combat's crosshair is a single dot: none owned, or all of them laid under the hammock.
-      const unarmed = String(!!weapon && (!weapon.primaryOwned && !weapon.secondaryOwned || !!cave.camp.seat?.lying));
+      // Combat uses a dot when the Ooga owns no weapons or has parked them to rest.
+      const seat = cave?.camp.seat;
+      const unarmed = String(!!weapon && (!weapon.primaryOwned && !weapon.secondaryOwned || !!seat?.lying || !!seat?.beanbag));
       if (reticle.dataset.unarmed !== unarmed) reticle.dataset.unarmed = unarmed;
-      const ready = !!crew?.weaponsEnabled && !!weapon && !cave.grabbedBy && !crew.sleeping && (!cave.camp.seat || cave.camp.seat.allowWeapons) && !cave.bedTravel.mode;
+      const ready = !!crew?.weaponsEnabled && !!weapon && !cave.grabbedBy && !crew.sleeping && (!seat || seat.allowWeapons) && !cave.bedTravel.mode;
       const primaryReady = ready && weapon.primaryOwned;
       const secondaryReady = ready && weapon.secondaryOwned;
       if (primaryButtonCave && (primaryButtonCave !== cave || !primaryReady || !weapon.primaryEquipped)) {
@@ -2042,11 +2123,7 @@
       }
       if (triggerButtonCave && (triggerButtonCave !== cave || !secondaryReady || !weapon.equipped)) releaseTriggerButton();
       const reload = secondaryReady && weapon.equipped && crew.canReload(cave);
-      const meleeCharge = weapon && weapon.meleeHeld ? weapon.meleeCharge : 0;
-      hud.setPrimary(primaryReady, !!weapon && !weapon.equipped, primaryReady ? cave.parts.club.geometry : null,
-        meleeCharge, !!weapon && weapon.meleeHeld,
-        weapon ? crew.meleePower(cave, meleeCharge) : 1, !!weapon && weapon.aiming, cave ? cave.traits.name : "");
-      hud.setWeapon(secondaryReady, !!weapon && weapon.equipped, weapon ? weapon.ammo : 0, !!weapon && weapon.reloading, reload, !!weapon && weapon.unlimited);
+      hud.setWeapon(ready ? cave : null);
       const count = secondaryReady && crew ? crew.magazineCount(cave) : 0, canSwap = !!crew && secondaryReady && crew.canSwapMagazine(cave);
       hud.setMagazine(count, crew ? crew.magazineAmmo(cave, 0) : 0, crew ? crew.magazineAmmo(cave, 1) : 0, canSwap,
         weapon && weapon.reloading && weapon.reloadSpare ? weapon.reloadMagazine : -1);
@@ -2060,7 +2137,7 @@
     };
     const showAct = () => {
       const cave = player();
-      if (cave) hud.setAct(petView?.mounted ? ACT_DO : cave.camp.burning ? "DROP & ROLL!" : cave.camp.seat ? "STAND UP!" : crew.sleeping ? "WAKE UP!" : cave.jet && !cave.jetRecovering ? ACT_FLY : ACT_DO);
+      if (cave) hud.setAct(petView?.active && !petView.mounted ? ACT_DO : cave.camp.burning ? "DROP & ROLL!" : cave.camp.seat ? "STAND UP!" : crew.sleeping ? "WAKE UP!" : cave.jet && !cave.jetRecovering ? ACT_FLY : ACT_DO);
       syncModeHud();
       syncJetpackHud();
     };
@@ -2080,10 +2157,8 @@
       return buttonTarget;
     };
     const weaponAction = (action, held = false) => {
-      // The touch attack button (hud.js `#attack-hud`, under the jump button in combat) is the weapon in
-      // hand's own button, held as that one is: the AK fires full auto, the club charges its swing; with neither in hand
-      // it takes the club out and swings (the AK with no club). A scene's own primary action (Cloud Hopper's hook) takes
-      // it first, as it does the pad's trigger.
+      // Attack below Jump and a desktop hold use the weapon in hand. With neither in hand, take the
+      // club out and swing. A scene's primary action (Cloud Hopper's hook) gets the press first.
       if (action === "weapon-attack-up" || action === "weapon-attack-cancel") {
         const was = attackWith;
         attackWith = "";
@@ -2138,16 +2213,16 @@
           // Navigation looks back toward the character. A HUD shot follows
           // the character's facing instead of that unrelated orbit-camera ray.
           const target = armed() && active ? null : facingTarget(cave);
-          // Held, the AK button fires full auto on the trigger's own shot clock until it is let go; a press from the
-          // keyboard is one burst, as a click was.
+          // The trigger runs full auto while held. A single press fires one burst.
           const fired = action === "weapon-secondary-down" ? crew.setWeaponTrigger(true, ads, target) : crew.fireWeapon(cave, target, ads ? 1 : undefined);
           if (fired && action === "weapon-secondary-down") triggerButtonCave = cave;
           if (!fired && !cave.weapon.unlimited && !cave.weapon.ammo) hud.hint("Empty magazine · press Space within reach of the pile to reload");
         }
-      } else if (action === "weapon-toggle") {
+      } else if (action === "weapon-toggle" || action === "weapon-switch") {
         crew.toggleWeapon(cave);
         syncAim();
-        if (armed() && cave.weapon.equipped) lockAim();
+        // The HUD leaves the cursor on the selector. G and the pad can take aim straight away.
+        if (action === "weapon-toggle" && armed() && cave.weapon.equipped) lockAim();
       } else if (action === "weapon-fire") {
         if (cave.weapon.primaryEquipped) crew.swingWeapon(cave, false, ads);
         else if (!(held ? crew.setWeaponTrigger(true, ads) : crew.fireWeapon(cave, null, ads ? 1 : undefined)) && cave.weapon.equipped && !cave.weapon.unlimited && !cave.weapon.ammo) hud.hint("Empty magazine · press Space within reach of the pile to reload");
@@ -2258,7 +2333,7 @@
     // alone; the scene gives the view back for the new mode itself.
     const modeAction = (action, held = false) => {
       const cave = player();
-      if (firstOnly && cave) {
+      if (cave && firstOnly) {
         hud.hint("First person only in here");
         return true;
       }
@@ -2315,8 +2390,8 @@
         crew.stopBurst(cave);
         crew.releaseSwing(cave, true);
         unlockAim();
-        // Carry has no shoulder view: syncAim's handoff swoops out from the shoulder to the near orbit.
-        if (shoulderView) { shoulderView = false; savedDist = carryNear; }
+        // Keep the shoulder distance through the handoff. Zoom can then bring the orbit closer.
+        if (shoulderView) { shoulderView = false; savedDist = clamp(SHOULDER_DISTANCE, DIST_MIN, DIST_MAX); }
       } else {
         // A freshly possessed character can carry its primary without an
         // equipped slot yet. Match scroll/right-click entry before posing it.
@@ -2409,7 +2484,7 @@
       carryExitMode = carryFocusRemaining = 0;
       cave.weapon.aiming = !!incoming.active && !!incoming.combat;
       if (cave.weapon.aiming && !crew.sleeping && !cave.weapon.equipped && !cave.weapon.primaryEquipped) crew.selectWeapon(cave.weapon.selectedSlot, cave);
-      hud.setWeapon(false, false, 0);
+      hud.setWeapon(null);
       eyeMotionValid = false;
       dollyTime = DOLLY_HANDOFF;
       distanceVelocity = 0;
@@ -2572,6 +2647,7 @@
     const release = () => {
       stopPet();
       if (firstOnly && player() && !disposed) return;
+      bagViewer = null;
       arrivalMovement = false;
       handoff.cancel();
       restoredPose = null;
@@ -2639,7 +2715,11 @@
     const action = () => {
       if (menuOpen) return true;
       if (petView?.active) {
-        if (petView.mounted && active && !externalControl) crew.jumpPlayer();
+        if (active && !externalControl) {
+          if (petView.mounted) return crew.playerAction();
+          if (player()?.pet?.solo?.flight && player().jet && player().jetFuel > 0) return false;
+          crew.jumpPlayer();
+        }
         return true;
       }
       // A press during a look goes back to the Ooga first, then acts as the Ooga's own.
@@ -2718,7 +2798,7 @@
         }
       },
       onZoom: (factor, gesture = null, px = null, py = null) => {
-        if (menuOpen || factor === 1 || firstOnly) return;
+        if (menuOpen || factor === 1 || firstOnly || player()?.camp?.seat?.beanbag) return;
         // As with the Ooga: zooming in past the nearest orbit goes into the pet's eyes, zooming out comes back.
         // A gesture that crosses between the eyes and the orbit is spent, as the Ooga's is.
         if (petCamera()) {
@@ -2726,7 +2806,7 @@
           const third = petView.third;
           if (!third) { if (factor > 1 && petView.setThird(true)) petOrbitFromView(); }
           else if (factor < 1 && orbit.tDist <= DIST_MIN + 1e-3) petView.setThird(false);
-          else orbit.tDist = clamp(orbit.tDist * factor, DIST_MIN, DIST_MAX);
+          else orbit.tDist = clamp(orbit.tDist * factor, DIST_MIN, petMax);
           if (petView.third !== third) petZoomSpent = gesture;
           return;
         }
@@ -2788,7 +2868,9 @@
           return;
         }
         const fromDistance = orbit.tDist;
-        if (factor < 1 && carryExitMode === 2) stopCarryExit();
+        // Inward zoom ends the shoulder handoff indoors too. Holding its
+        // height on a shorter boom can put the eye directly above its target.
+        if (factor < 1 && carryExitMode) stopCarryExit();
         const minimum = cave ? carryNear : DIST_MIN;
         orbit.tDist = clamp(fromDistance * factor, Math.min(fromDistance, minimum), Math.max(fromDistance, DIST_MAX));
         zoomPitch(cave, fromDistance);
@@ -2906,7 +2988,17 @@
       if (padActions.pressed & PAD.swapWeapon) weaponAction("weapon-toggle");
       if (padActions.pressed & PAD.bash && armed() && cave.weapon.equipped) weaponAction("weapon-bash");
     };
+    const rideThrust = axes => {
+      const pet = player()?.pet;
+      crew.thrust(!!(pet?.mount || pet?.solo?.flight) && axes.up > 0);
+    };
     const readInput = (dt) => {
+      if (BL.broadcastCamera?.controlling) {
+        crew.steer(0,0,0,0,0);
+        crew.thrust(false);
+        releaseTriggerButton();
+        return;
+      }
       if (petView?.active && (!active || externalControl || !player())) stopPet();
       if (!petView?.active || petView.mounted) readPad();
       if (petView?.active) {
@@ -2919,7 +3011,7 @@
             orbit.tPitch = clamp(orbit.tPitch + a.pitch * 1.9 * dt, TRAILING_PITCH[0], TRAILING_PITCH[1]);
           }
           if (triggerButtonCave === player()) crew.aimTrigger(facingTarget(player()));
-          if (petView.input(player(), a, dt, orbit.yaw + Math.PI)) return;
+          if (petView.input(player(), a, dt, orbit.yaw + Math.PI)) { rideThrust(a); return; }
         }
       }
       if (!active || externalControl || menuOpen) { if (!buttonsHeld) releaseTriggerButton(); return; }
@@ -2976,7 +3068,7 @@
       if (stickView && pad.rx && a.yaw) orbit.tYaw = orbit.yaw += a.yaw * YAW_RATE * dt;
       const movementYaw = birdsEye() ? overheadYaw : orbit.yaw;
       // The normal aim and trigger logic still runs in combat. Only the pet takes the stride.
-      if (petView?.mounted && petView.input(cave, a, dt, movementYaw + Math.PI, true, moveX, moveY)) return;
+      if (petView?.mounted && petView.input(cave, a, dt, movementYaw + Math.PI, true, moveX, moveY)) { rideThrust(a); return; }
       const fx0 = -Math.sin(movementYaw), fz0 = -Math.cos(movementYaw);
       const rx = Math.cos(movementYaw), rz = -Math.sin(movementYaw);
       if (cave) {
@@ -3067,6 +3159,11 @@
     const poseAim = () => {
       if (player()?.grabbedBy || player()?.camp.seat?.lying) return;
       const mix = seatedLook(player());
+      // Switching to combat leaves a seated head turned where the eye already is.
+      if (player().camp.seat?.beanbag) {
+        crew.look(orbit.yaw + Math.PI, orbit.pitch, mix);
+        return;
+      }
       if (aimPreserveFacing) {
         crew.look(aimBodyYaw, aimBodyPitch, mix);
         player().parts.head.rotation.y = aimBodyHeadYaw * mix;
@@ -3130,19 +3227,20 @@
       }
       const cp = Math.cos(orbit.pitch), sp = Math.sin(orbit.pitch), sy = Math.sin(orbit.yaw), cy = Math.cos(orbit.yaw);
       const shoulderHeight = cave.headOffset * 0.95 + cave.viewLift;
-      const eyeClearance = closeMix && BL.crew.appleRig(cave) ? shoulderHeight + closeMix * (appleEye(cave) - shoulderHeight) : shoulderHeight;
+      const face = closeMix ? closeEye(cave) : null;
+      const eyeClearance = face ? shoulderHeight + closeMix * (face[1] - p.y + cave.baseY - shoulderHeight) : shoulderHeight;
       const eyeY = p.y - cave.baseY + eyeClearance;
       // Aiming down the sights narrows the view only: the eye holds its place,
       // so the zoom spreads the actor out from the crosshair rather than in.
       const distance = shoulderDistance(cave, orbit.pitch) * h * (1 - closeMix), side = shoulderSide * h * (1 - closeMix);
-      const eyeForward = 0.16 * h * closeMix;
+      const eyeForward = face ? 0 : 0.16 * h * closeMix;
       // Ordinary aim stays above the head. Only a steep upward look lowers
       // the boom; distance supplies the room needed to keep the feet in view.
       const boomPitch = shoulderBoomPitch(orbit.pitch), horizontal = Math.cos(boomPitch) * distance - cp * eyeForward;
       const peek = peekMix * PEEK_CAMERA * h;
-      const x = p.x + sy * horizontal + cy * (side + peek);
+      const x = p.x + sy * horizontal + cy * (side + peek) + (face ? (face[0] - p.x) * closeMix : 0);
       const y = eyeY + Math.sin(boomPitch) * distance + shoulderLift(orbit.pitch) * h * (1 - closeMix);
-      const z = p.z + cy * horizontal - sy * (side + peek);
+      const z = p.z + cy * horizontal - sy * (side + peek) + (face ? (face[2] - p.z) * closeMix : 0);
       if (aimMix < 1 && closeMix > 0) {
         // A fresh inward scroll may arrive before shoulder entry finishes.
         // Approach the eyes directly; a polar arc flips sides as it crosses
@@ -3161,6 +3259,7 @@
       } else {
         camera.position.x = x; camera.position.y = y; camera.position.z = z;
       }
+      camera.position.y += stepCamera(cave, dt) * (1 - closeMix) * aimMix;
       // The outward dolly is an orbit path. Keep it unrestricted throughout
       // the handoff instead of dropping physical clearance only at mix zero.
       clampCamera(camera.position, closeMix, eyeClearance, false, dt, false, true, false, !closeWanted);
@@ -3284,7 +3383,7 @@
       const horizontal = Math.hypot(dx, dz);
       stopTurn();
       orbit.tx = t.x; orbit.ty = t.y; orbit.tz = t.z;
-      orbit.dist = orbit.tDist = clamp(Math.hypot(dx, dy, dz), DIST_MIN, DIST_MAX);
+      orbit.dist = orbit.tDist = clamp(Math.hypot(dx, dy, dz), DIST_MIN, petMax);
       if (horizontal > 1e-5) orbit.yaw = orbit.tYaw = Math.atan2(dx, dz);
       orbit.pitch = orbit.tPitch = clamp(Math.atan2(dy, horizontal), TRAILING_PITCH[0], TRAILING_PITCH[1]);
       distanceVelocity = 0;
@@ -3309,6 +3408,9 @@
     };
     const updateCamera = (dt) => {
       if (petCamera() && petView.view(player(), petAnchor)) {
+        syncJetpackHud();
+        const c = player();
+        hud.setAct((petView.mounted || c.pet.solo?.flight) && c.jet && !c.jetRecovering && c.jetFuel > 0 ? ACT_FLY : ACT_DO);
         if (petView.mounted) { syncModeHud(); syncWeaponHud(); }
         if (petView.third) updatePetOrbit(dt);
         return;
@@ -3326,7 +3428,6 @@
       }
       syncAim();
       const cave = player();
-      const fixedFollow = !!cave && !!ctx.fixedFollow?.();
       if (cave) cave.gunSightMix = 0;
       syncModeHud();
       if (birdsEye()) { updateOverhead(cave, dt); return; }
@@ -3336,6 +3437,8 @@
       if (aimView()) { updateAim(cave, dt); return; }
       if (centeredCarry && cave && !closeWanted && !shoulderView) { updateCenteredCarry(cave, dt); return; }
       endCenteredCarry();
+      stepLift = stepVelocity = 0;
+      const fixedFollow = !!cave && !!ctx.fixedFollow?.();
       camera.orthoMix = 0;
       if (!restingView(cave)) restOrbitCave = null;
       const sleeping = !!(cave && restingView(cave) && cave.root.quaternion);
@@ -3376,9 +3479,10 @@
               orbit.tx += dx; orbit.tz += dz;
             }
           }
-          followTarget.x = sleeping ? cave.sleepHead.x : p.x;
+          const focus = sleeping ? cave.sleepHead : !closeWanted && cave.camp.seat?.viewFocus || p;
+          followTarget.x = focus.x;
           followTarget.y = sleeping ? cave.sleepHead.y : p.y - cave.baseY + follow.y + frameLift;
-          followTarget.z = sleeping ? cave.sleepHead.z : p.z;
+          followTarget.z = focus.z;
         }
       }
       if (exitAngleHold && !closeWanted && closeMix === 0 && !sleeping) {
@@ -3423,14 +3527,10 @@
       }
       if (cave && close && !sleeping && !rolling) crew.look(orbit.yaw + Math.PI, orbit.pitch, closeMix);
       if (cave && close && !sleeping && !rolling) {
-        const p = cave.root.position;
-        const ground = p.y - cave.baseY - cave.hop;
-        const zone = close.zone ? close.zone() : 0;
-        const moved = Math.hypot(p.x - groundX, p.z - groundZ);
-        const airborne = cave.hop > 0.001 || Math.abs(cave.hopV) > 0.001 || !!cave.jet && cave.jet.thrust;
         // A fixed follow keeps the body and camera on the same physical
         // height, without terrain samples or lingering step-height offsets.
-        groundReset = fixedFollow || !groundValid || airborne || zone !== groundZone || moved > CLOSE_TELEPORT || Math.abs(ground - groundTarget) > close.maxStep + 1e-6;
+        groundReset = trackGround(cave, fixedFollow);
+        const p = cave.root.position, ground = groundTarget;
         if (groundReset) groundView = ground;
         else {
           const visualGround = close.visualGroundAt ? close.visualGroundAt(p.x, p.z, ground) : ground;
@@ -3440,20 +3540,18 @@
           // follow camera. Unlike time damping this keeps pace on a long
           // staircase instead of accumulating height lag. First person stays
           // fixed to the physical eye for precise aiming.
-          const groundStep = moved > 1e-6 ? moved * 1.05 : CLOSE_GROUND_RATE * dt * 0.08;
+          const groundStep = groundMoved > 1e-6 ? groundMoved * 1.05 : CLOSE_GROUND_RATE * dt * 0.08;
           groundView = closeMix > 0.5 ? visualGround : clamp(visualGround, groundView - groundStep, groundView + groundStep);
         }
-        groundLift = clamp(groundView - ground, -cave.baseY * 0.5, cave.baseY * 0.75);
-        groundTarget = ground;
-        groundX = p.x;
-        groundZ = p.z;
-        groundZone = zone;
-        groundValid = true;
-        groundEasing = !airborne;
+        // The orbit already eases toward its target. Give it the smooth floor
+        // before leg length or a low ceiling clips the body's correction.
+        const terrainLift = groundView - ground;
+        groundLift = clamp(terrainLift, -cave.baseY * 0.5, cave.baseY * 0.75);
         crew.elevate(groundLift);
         groundLift = cave.viewLift;
         groundView = ground + groundLift;
-        followTarget.y = p.y - cave.baseY + (headOrbit ? cave.headOffset * close.eyeRatio + headOrbitOffset.y : follow.y + frameLift) + cave.viewLift;
+        const lift = close.visualGroundAt ? terrainLift + (groundLift - terrainLift) * closeMix : groundLift;
+        followTarget.y = p.y - cave.baseY + (headOrbit ? cave.headOffset * close.eyeRatio + headOrbitOffset.y : follow.y + frameLift) + lift;
       } else {
         if (cave && close && !sleeping && !rolling) crew.elevate(0);
         groundLift = 0;
@@ -3518,10 +3616,15 @@
           eyeX = headEye[0]; eyeY = headEye[1]; eyeZ = headEye[2];
           eyeClearance = Math.max(0.1, eyeY - close.groundAt(eyeX, eyeZ, eyeY - 0.1));
         } else if (cave) {
-          const heading = cave.root.rotation.y, forward = close.eyeForward;
-          eyeX = cave.root.position.x + Math.sin(heading) * forward;
-          eyeY = cave.root.position.y - cave.baseY + (BL.crew.appleRig(cave) ? appleEye(cave) : cave.headOffset * close.eyeRatio + cave.viewLift);
-          eyeZ = cave.root.position.z + Math.cos(heading) * forward;
+          const face = closeEye(cave);
+          if (face) {
+            eyeX = face[0]; eyeY = face[1]; eyeZ = face[2];
+          } else {
+            const origin = bodyOrigin(cave), heading = cave.root.rotation.y, forward = close.eyeForward;
+            eyeX = origin.x + Math.sin(heading) * forward;
+            eyeY = origin.y - cave.baseY + cave.headOffset * close.eyeRatio + cave.viewLift;
+            eyeZ = origin.z + Math.cos(heading) * forward;
+          }
           eyeClearance = eyeY - close.groundAt(eyeX, eyeZ, cave.root.position.y - cave.baseY - cave.hop);
         }
       }
@@ -3643,8 +3746,55 @@
       cave.restLookYaw = looking ? lyingYaw : 0;
       cave.restLookPitch = looking ? lyingPitch : 0;
     };
+    // In a beanbag the eye follows the reclined head. Keep the horizon
+    // level and restore the incoming view only for the same driver.
+    const beforeBag = {};
+    let bagViewer = null;
+    const syncBagView = cave => {
+      const seat = cave?.camp?.seat;
+      if (!seat?.beanbag) {
+        const restore = cave && cave === bagViewer && beforeBag.view !== "first-person";
+        bagViewer = null;
+        if (restore && !crew.sleeping) {
+          // Keep the mode chosen in the bag when returning to third person.
+          if (beforeBag.combat !== cave.weapon.aiming) {
+            beforeBag.combat = cave.weapon.aiming;
+            beforeBag.view = beforeBag.combat ? "shoulder" : "orbit";
+          }
+          adopt(beforeBag);
+        }
+        return;
+      }
+      if (cave !== bagViewer) {
+        bagViewer = cave;
+        captureControl(beforeBag);
+        beforeBag.relYaw = beforeBag.yaw - cave.root.rotation.y;
+        if (beforeBag.view === "birds-eye") beforeBag.height -= cave.root.position.y - cave.baseY;
+        beforeBag.sourceHead = beforeBag.sourceRoot = null;
+        enterClose();
+        releaseCursorAim();
+        quat.fromEuler(entryRoll, 0, 0, 0);
+        if (seat.screen) {
+          posedHeadFrame(cave);
+          const dx = seat.screen.x - headEye[0], dz = seat.screen.z - headEye[2];
+          const yaw = Math.atan2(-dx, -dz);
+          orbit.tYaw = orbit.yaw + Math.atan2(Math.sin(yaw - orbit.yaw), Math.cos(yaw - orbit.yaw));
+          orbit.tPitch = Math.atan2(headEye[1] - seat.screen.y, Math.hypot(dx, dz));
+          turning = aimView();
+        }
+      } else if (!closeWanted) enterClose();
+      // Keep the eye and its input target inside the same arc as the seated
+      // head. Use the nearest revolution so switching modes can wrap yaw.
+      const forward = seat.ry + Math.PI, circle = 2 * Math.PI;
+      const centre = forward + circle * Math.round((orbit.yaw - forward) / circle);
+      orbit.yaw = clamp(orbit.yaw, centre - seat.turnLimit, centre + seat.turnLimit);
+      orbit.tYaw = clamp(orbit.tYaw, centre - seat.turnLimit, centre + seat.turnLimit);
+      orbit.pitch = clamp(orbit.pitch, -seat.lookUp, seat.lookDown);
+      orbit.tPitch = clamp(orbit.tPitch, -seat.lookUp, seat.lookDown);
+    };
     const update = (dt) => {
       arriving = null;
+      if (bagViewer || player()?.camp?.seat?.beanbag) syncBagView(player());
       if (ctx.carry && player()) remember(player());
       if (externalControl && !externalCamera) return;
       // Overhead where the scene no longer offers it (a hunt that ended, a view left lying down) comes down to the
@@ -4157,8 +4307,7 @@
       restoreHead();
       hud.el.act.hidden = true;
       hud.setAct(ACT_DO);
-      hud.setPrimary(false, false, null, 0, false, 1, false);
-      hud.setWeapon(false, false, 0);
+      hud.setWeapon(null);
       hud.setMagazine(0, 0, 0, false);
       if (hud.setMode) hud.setMode(null, false, "detached", false);
       controls.dispose();
@@ -4263,7 +4412,7 @@
         headBounds[3] = headBounds[4] = headBounds[5] = -Infinity;
         includeHeadPart(cave.parts.head);
         const base = from.y - cave.baseY + follow.y + cave.viewLift;
-        const top = Number.isFinite(headBounds[4]) ? headBounds[4] : from.y + cave.bodyHeight;
+        const top = Number.isFinite(headBounds[4]) ? headBounds[4] : from.y + (cave.visualHeight ?? cave.bodyHeight);
         const distance = orbit.tDist, sx = dx / horizontal, sz = dz / horizontal;
         const aspect = renderer.size.width / Math.max(1, renderer.size.height);
         const fov = clamp(2 * Math.atan(Math.tan(MIN_HFOV / 2) / aspect), BASE_FOV, MAX_FOV);
@@ -4299,7 +4448,7 @@
     const controlsHelp = (touch, shortcuts = []) => {
       const H = BL.controlsHelp, rows = [], cave = player();
       if (cave?.pet && !touch) rows.push(H.row(BL.controls.shortcutKeys("pet"), !firstOnly && !ctx.combatOnly?.() && BL.petControl.rideable(cave.pet)
-        ? "Ride / get off · Space jump · X combat · Shift+P drive pet alone" : "Drive pet / return · Q/E turn · R/F look"));
+        ? "Ride / get off · Space jump or jet · X combat · Shift+P drive pet alone" : "Drive pet / return · Q/E turn · R/F look"));
       const add = (action, text, gesture) => rows.push(H.row(touch ? [] : BL.controls.shortcutKeys(action), text, touch ? gesture : ""));
       if (touch) {
         rows.push(H.row([], "Walk", "Left stick"), H.row([], "Look around", "Drag"), H.row([], "Change camera distance", "Pinch"));
@@ -4317,12 +4466,12 @@
         if (!touch && armed() && shoulderView && !closeWanted) rows.push(H.row(["shiftright"], "Tap to swap shoulder · hold with A/D to peek"));
         if (!touch && birdsEye()) add("north", "Face north", "");
         if (crew.weaponsEnabled && !cave.grabbedBy && !crew.sleeping && (!cave.camp.seat || cave.camp.seat.allowWeapons) && !cave.bedTravel.mode && (cave.weapon.primaryOwned || cave.weapon.secondaryOwned)) {
-          if (touch || shortcuts.includes("weapon")) rows.push(H.row(touch ? [] : BL.controls.shortcutKeys("weapon").filter(key => key === "1" ? cave.weapon.primaryOwned : cave.weapon.secondaryOwned), "Select owned weapon", touch ? "Weapon buttons" : ""));
-          if (touch || shortcuts.includes("attack") || armed()) rows.push(H.row(touch || !shortcuts.includes("attack") ? [] : BL.controls.shortcutKeys("attack"), "Hit / shoot", touch ? "Attack button" : armed() ? "Left mouse click" : "Left click in combat mode"));
-          if (!touch && shortcuts.includes("swapWeapon")) add("swapWeapon", "Swap weapon", "Weapon buttons");
+          if (!touch && shortcuts.includes("weapon")) rows.push(H.row(BL.controls.shortcutKeys("weapon").filter(key => key === "1" ? cave.weapon.primaryOwned : cave.weapon.secondaryOwned), "Select owned weapon"));
+          if (cave.weapon.primaryOwned && cave.weapon.secondaryOwned && (touch || shortcuts.includes("swapWeapon"))) add("swapWeapon", "Swap weapon", "Tap weapon icon");
+          if (touch || shortcuts.includes("attack") || armed()) rows.push(H.row(touch || !shortcuts.includes("attack") ? [] : BL.controls.shortcutKeys("attack"), "Hit / shoot", touch ? "Hit! / Shoot!" : armed() ? "Left mouse click" : "Hold weapon icon"));
           if (cave.weapon.equipped) {
             add("reload", ctx.reloadAnywhere ? "Reload" : "Swap magazine", "Magazine button");
-            if (armed()) add("bash", "Rifle bash", "Attack button");
+            if (!touch && armed()) add("bash", "Rifle bash", "");
           }
           if (!touch && armed()) rows.push(H.row(["tab"], "Release the mouse cursor"));
         }

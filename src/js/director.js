@@ -7,8 +7,6 @@
   const { clearTweens, tweenCount } = scene;
   const params = new URLSearchParams(location.search);
   const DEBUG = params.has("debug");
-  // The banner's layout, chosen before any HUD is made: the new one (game-menu.js), or the classic one under `ui=classic`.
-  document.body.dataset.ui = window.BL.gameMenu.choose(params);
   // A game still being built sets `wip: true` on its scene and stays unregistered, so nothing can enter it
   // and its cave seals, unless the page opts in: ?wip=<scene id> opens that game and lands in it, wip=1 opens
   // every one. No debug needed, so anyone can play a shared link. Its saves are left alone for the day it opens. A scene
@@ -25,11 +23,11 @@
   const FADE = 0.25;
   const COARSE = window.matchMedia("(pointer: coarse)").matches;
   // Choose before renderer creation so a memory-limited device never allocates high-tier targets.
-  // The signal is approximate and optional; absent or invalid values leave the boot-time probe in charge.
+  // The signal is approximate and optional; absent or invalid values leave the auto-tier in charge.
   const DEVICE_MEMORY = navigator.deviceMemory;
   const MEMORY_LIMITED = Number.isFinite(DEVICE_MEMORY) && DEVICE_MEMORY > 0 && DEVICE_MEMORY <= 8;
   // A Retina screen (two or more pixels a point) starts at medium too, since high draws it at 1.5 times; `?quality=`
-  // names the starting tier outright, and the boot probe and the auto-tier can still only step down from it.
+  // names the starting tier outright, and the auto-tier can still only step down from it.
   const ASKED_QUALITY = ["high", "medium", "low"].includes(params.get("quality")) ? params.get("quality") : null;
   const INITIAL_QUALITY = ASKED_QUALITY || (COARSE || MEMORY_LIMITED || (window.devicePixelRatio || 1) >= 2 ? "medium" : "high");
   const $ = (id) => document.getElementById(id);
@@ -68,6 +66,7 @@
   };
   BL.destinationMap = BL.destinationMap.create({ current: () => active, ready: () => !!active && !transition });
   const minimap = BL.minimap.create({ current: () => active, ready: () => !!active && !transition });
+  BL.bedroomAccess.bind(() => !transition && active === scenes.hub ? active : null, minimap);
   // Map opens the full minimap wherever it can draw, and its own dialog elsewhere.
   BL.destinationMap.useMerged({ open: () => minimap.open(), close: chosen => minimap.close(chosen) });
   let helpHeld = false;
@@ -99,7 +98,6 @@
   const soundPanel = window.BL.soundPanel.create({ button: soundButton });
   // Every notification in one place, the banner's bell (notification-bell.js).
   const notificationBell = window.BL.notificationBell.create({ button: document.getElementById("notification-bell") });
-  // The new layout's rail and menu (game-menu.js); nothing under the classic one.
   const gameMenu = window.BL.gameMenu.create();
   showSound();
   // Reserve M before scene capture listeners and transition holds; editable fields keep it for typing. In a hosted chat
@@ -119,10 +117,11 @@
     else voice.setMuted(!voice.stats.muted);
   };
   window.addEventListener("keydown", onVoiceMuteKey, true);
+  let cachingHub = false;
   let renderer = null;
   if (!params.has("canvas2d")) {
     try {
-      renderer = glRenderer.createRenderer(sceneCanvas, { quality: INITIAL_QUALITY });
+      renderer = glRenderer.createRenderer(sceneCanvas, { quality: INITIAL_QUALITY, cacheUploads: () => cachingHub });
     } catch (err) {
       console.warn("WebGL2 renderer failed, using Canvas 2D fallback", err);
       // A canvas that has held a WebGL context can never return a 2D one: replace the element.
@@ -190,7 +189,8 @@
     bootPending = false;
     while (bootDonations.length) { const pending = bootDonations.shift(); game.recordDonation(pending.donation, pending.bananas && pending.bananas.exact); }
   };
-  let sceneTime = 0;
+  // Keep fractional time on one numeric record. Plain captured variables box each write in V8.
+  const time = { elapsed: 0, scene: 0 };
   let transition = null;
   let fade = 0;
   const positionDebug = $("position-debug"), POSITION_DEBUG = DEBUG && params.get("pos") !== "0";
@@ -227,9 +227,6 @@
     positionDebug.dataset.copied = "true";
     positionDebug.blur();
   };
-  const CLOCK_NS = "http://www.w3.org/2000/svg";
-  const clockSvg = document.createElementNS(CLOCK_NS, "svg");
-  const clockPath = document.createElementNS(CLOCK_NS, "path");
   const clockTime = DEBUG ? window.BL.daylight.parseTime(params.get("time")) : NaN;
   const clockDaylen = DEBUG ? Number(params.get("daylen")) : NaN;
   const clockStartDate = new Date();
@@ -238,12 +235,6 @@
   const clockBaseHour = Number.isFinite(requestedClockHour) ? requestedClockHour : clockStartDate.getHours() + clockStartDate.getMinutes() / 60 + clockStartDate.getSeconds() / 3600;
   let clockNextUpdate = 0, clockMinute = -1;
   const CLOCK_DATE = new Date();
-  clockSvg.setAttribute("viewBox", "0 0 30 6");
-  clockSvg.setAttribute("class", "sign");
-  clockSvg.setAttribute("role", "img");
-  clockPath.setAttribute("fill", "currentColor");
-  clockSvg.append(clockPath);
-  worldClock.replaceChildren(clockSvg);
   const updateWorldClock = (now) => {
     if (now < clockNextUpdate) return;
     clockNextUpdate = now + 100;
@@ -254,7 +245,7 @@
       minutes = total % 60;
     } else if (clockDaylen > 0) {
       const sceneDaylight = active && active.debug && active.debug.daylight;
-      const relative = sceneDaylight && Number.isFinite(sceneDaylight.hour) ? sceneDaylight.hour : clockBaseHour + elapsed * 24 / clockDaylen;
+      const relative = sceneDaylight && Number.isFinite(sceneDaylight.hour) ? sceneDaylight.hour : clockBaseHour + time.elapsed * 24 / clockDaylen;
       const total = Math.floor(((relative % 24 + 24) % 24) * 60) % 1440;
       hours = Math.floor(total / 60);
       minutes = total % 60;
@@ -269,25 +260,9 @@
     const twelve = hours % 12 || 12;
     const zone = (clockZoneFormat.formatToParts(CLOCK_DATE).find(part => part.type === "timeZoneName")?.value || "UTC").toUpperCase().replaceAll("−", "-");
     const text = `${twelve}:${Math.floor(minutes / 10)}${minutes % 10} ${hours < 12 ? "AM" : "PM"} ${zone}`;
-    let d = "", cursor = 0;
-    for (let i = 0; i < text.length; i++) {
-      const ch = text[i];
-      if (ch === " ") {
-        cursor += 2;
-        continue;
-      }
-      const glyph = window.BL.hubModels.SIGN_GLYPHS[ch];
-      if (!glyph) throw new Error(`No clock glyph for "${ch}"`);
-      const sx = 3 / glyph[0].length, pixel = 0.82 * sx;
-      for (let row = 0; row < glyph.length; row++) for (let col = 0; col < glyph[row].length; col++) if (glyph[row][col] === "1") d += `M${cursor + col * sx} ${row}h${pixel}v.82h-${pixel}z`;
-      cursor += 4;
-    }
-    const cells = cursor - 1;
-    clockSvg.setAttribute("viewBox", `0 0 ${cells} 6`);
-    worldClock.style.width = `${cells / 6}em`;
-    clockPath.setAttribute("d", d);
+    worldClock.textContent = text;
     worldClock.dateTime = `${String(hours).padStart(2, "0")}:${String(minutes).padStart(2, "0")}`;
-    clockSvg.setAttribute("aria-label", `${Number.isFinite(clockTime) || clockDaylen > 0 ? "Ooga Booga time" : "Local time"} ${text}`);
+    worldClock.setAttribute("aria-label", `${Number.isFinite(clockTime) || clockDaylen > 0 ? "Ooga Booga time" : "Local time"} ${text}`);
   };
   // A scene may `prepare(place, ctx)` before it is built (the Timechain Sphere's rooms: their code, deferred on a
   // hosted page, and whose visit it is). It answers null to go ahead, `{ scene, place }` to arrive there instead, or a
@@ -308,8 +283,8 @@
   };
   let cabinetView = null;
   const deepCrossingStatus = $("deep-crossing-status"), deepCrossingText = $("deep-crossing-text");
-  // A released Deep return blocks travel, so Safari must not wait for the idle
-  // timeout between slices. Keep this scheduler local to that crossing; the
+  // A released Deep return or a parked island blocks travel. Safari must not
+  // wait for idle time between slices. Keep this scheduler local to crossings; the
   // regular builder is also a source for the offline DSB route bake.
   const runCrossingBuild = async (steps, scope, signal, foreground) => {
     const tasks = BL.buildTasks;
@@ -346,6 +321,7 @@
     if (transition) return false;
     // Leaving a scene leaves the public outdoor scope at once, before the fade, and stays out of it until the transition
     // settles, whatever the old scene's last frames report (outdoor-scope.js `hold`); the next scene reports after.
+    window.BL.gameplayCapture.pause();
     window.BL.outdoorScope.hold(true);
     controlsHelp.close();
     const deepReturn = active?.id === "deep" && id === "hub" && place === "timechain";
@@ -358,6 +334,14 @@
       try { settle(transition, models.withScope(next.id, () => next.prepare(place, { ...ctx, signal: transition.controller.signal }, next.id))); }
       catch (error) { transition.failed = error; }
     }
+    // A direct return usually needs no deferred load. Restore the private
+    // island meshes while the previous scene is still fading out.
+    if (next === scenes.hub && parked.size && transition.ready && !transition.failed && !transition.redirect) {
+      const steps = walkRestore || restoreHub();
+      walkRestore = null;
+      settle(transition, runCrossingBuild(steps, next.id, transition.controller.signal, true));
+    }
+    stopWalkRestore();
     return true;
   };
   const router = routerMod.create(scenes, window.BL.routes, go);
@@ -367,12 +351,6 @@
   // deploy drops it): the page asks then (deferred.js `check`), never on a timer.
   const checkVersion = () => { if (!document.hidden) window.BL.deferred.check(); };
   window.BL.donationPopup.onClose(() => router.dismissPlace("hub", "donate"));
-  // The logo is the site's home link: from any scene it goes back to the island, as a website's logo goes home.
-  document.querySelector(".home-link").addEventListener("click", (e) => {
-    e.preventDefault();
-    e.currentTarget.blur();
-    if (active && active.id !== "hub") go("hub");
-  });
   const agentPlay = BL.agent.createPlay();
   const ctx = { renderer, pulse, canvas: sceneCanvas, overlay: overlayCanvas, game, world, go, agentPlay, hubPolicy: KEEP_HUB ? "keep" : "release", from: null, place: null, signal: null };
   cabinetView = window.BL.arcadeView.create({ canvas: sceneCanvas, renderer, go });
@@ -380,18 +358,13 @@
   // A held poker seat's card in every place but the Ember Den, which hands it over and takes it back (held-seat.js).
   window.BL.heldSeat = window.BL.heldSeat.create({ go });
   const sceneSections = [...document.querySelectorAll("[data-scene]")];
-  // The banner's line under its title says where the visitor is (zone-map.js `line`) in every place that carries
-  // `data-zone-line`; a game keeps its own words. A line's own markup (the Arcade's abbreviation on a phone) stands
-  // whenever it says the same thing.
-  const zoneLines = new Map(Array.from(document.querySelectorAll("[data-zone-line]"), (el) => [el, el.cloneNode(true)]));
+  // Menu follows the visitor's zone in a place marked data-zone-line. Games keep their own names.
   let zoneLine = null, zoneLineFor = "";
   const showZoneLine = () => {
     const zone = window.BL.net.state.zone;
     if (!zoneLine || zone === zoneLineFor) return;
     zoneLineFor = zone;
-    const text = window.BL.zoneMap.line(zone), home = zoneLines.get(zoneLine);
-    if (text === home.textContent) zoneLine.replaceChildren(...home.cloneNode(true).childNodes);
-    else zoneLine.textContent = text;
+    zoneLine.textContent = window.BL.zoneMap.line(zone);
   };
   // The address follows the zone the visitor stands in (router.js `follow`), never during a trip, when the history entry
   // may already be the next scene's. The scene hears its new place (`routed`), so what it remembers of where the visitor
@@ -405,11 +378,13 @@
   const intros = [...document.querySelectorAll("[data-intro]")];
   const coarse = window.matchMedia("(pointer: coarse)").matches;
   if (coarse) for (const n of document.querySelectorAll("[data-intro] [data-coarse]")) n.textContent = n.dataset.coarse;
-  const openIntro = () => { for (const el of intros) if (!el.hidden) return el; return null; };
+  // Only the current scene's title card can reopen. Check its live state without polling every cabinet.
+  let sceneIntro = null;
+  const openIntro = () => sceneIntro && !sceneIntro.hidden ? sceneIntro : null;
   const showMic = () => {
-    const BL = window.BL, voice = BL.voice.stats, { me, room, copy } = BL.net.state, can = BL.voice.support();
-    // Whom voice can take: a live player, outside a hosted chat (which has a microphone of its own) and its island.
-    const live = !!me && room === "live" && !copy && !BL.chatCall?.room && can.secure && can.webrtc && can.mic;
+    const BL = window.BL, voice = BL.voice.stats, { me, room } = BL.net.state, can = BL.voice.support();
+    // Whom voice can take: a live player, outside a hosted chat (which has a microphone of its own).
+    const live = !!me && room === "live" && !BL.chatCall?.room && can.secure && can.webrtc && can.mic;
     BL.hud.showMic(voice, voice.enabled || voice.joining || voice.returning, live);
     BL.hud.showMicButton(voice, live);
     showSound();
@@ -419,14 +394,20 @@
   const arcadeScenes = new Set([...window.BL.arcadeCabinets.entries.map(c => c.id), "race", "raid", "skee", "hoops", "shy", "claw", "hockey", "billiards", "darts", "pinball", "ride"]);
   const arriving = (next, place) => {
     const retainedTime = next.retained ? next.elapsed : 0;
+    cachingHub = KEEP_HUB && next === scenes.hub;
     ctx.from = active ? active.id : null;
     ctx.place = place;
     positionDebug.removeEventListener("click", copyPositionDebug);
     for (const el of sceneSections) el.hidden = el.dataset.scene !== next.id;
-    zoneLine = sceneSections.find((el) => el.dataset.scene === next.id && zoneLines.has(el)) || null;
+    zoneLine = sceneSections.find((el) => el.dataset.scene === next.id && el.hasAttribute("data-zone-line")) || null;
     zoneLineFor = "";
     // Off the zipline the sides board is the arrival: no title card first.
-    for (const el of intros) el.hidden = el.dataset.intro !== next.id || place === "zipline" || place === BL.blockWire.WATCH_DECK_PLACE;
+    sceneIntro = null;
+    for (const el of intros) {
+      const matches = el.dataset.intro === next.id;
+      if (matches) sceneIntro = el;
+      el.hidden = !matches || place === "zipline" || place === BL.blockWire.WATCH_DECK_PLACE;
+    }
     // Arcade games share the hall's controls and start with folded social panels.
     document.body.dataset.activeScene = next.id;
     // Until `arrived`: a scene entering in slices has its HUD made before its pilot has said who it drives, so its
@@ -446,13 +427,15 @@
   const arrived = (next, place, retainedTime) => {
     delete document.body.dataset.entering;
     activeMeshRigs = next.renderOpts?.meshRigs === true;
+    if (next === scenes.hub) awaySince = 0;
+    else if (!awaySince) awaySince = performance.now();
     active = next;
     gamepad.setContext(next.padContext || "foot");
     cabinetView.arrived(next);
     // Rasterize hidden render alternatives before the curtain lifts or the visitor can zoom out.
     renderer.prepareScene(liveGeometry());
     showMic();
-    sceneTime = retainedTime;
+    time.scene = retainedTime;
     router.arrive(next.id, place, ctx.from === null);
     if (POSITION_DEBUG && next.id !== "hub") {
       positionDebug.hidden = false;
@@ -475,11 +458,11 @@
     if (node.geometry) live.add(node.geometry);
     for (const child of node.children) visit(child);
   };
-  const liveGeometry = () => {
+  const liveGeometry = (includeHub = true) => {
     live.clear();
     visit(active.root);
     active.liveGeometry(live);
-    if (scenes.hub.retained) scenes.hub.cachedGeometry(live);
+    if (includeHub && scenes.hub.retained) scenes.hub.cachedGeometry(live);
     return BL.models.addLods(live);
   };
   // The page's first AudioContext wakes the browser's audio, about 60 ms on the main thread; every later one costs well
@@ -559,6 +542,7 @@
     wakeAudio();
     agentPlay.stop(true);
     let left;
+    BL.petPresence.leave();
     try { left = leaving.leave(); }
     finally { visitController.abort(); }
     // Where the Ooga stood belongs to the scene just left (visit-spot.js); the next one notes its own.
@@ -628,6 +612,7 @@
     let steps;
     try { steps = models.withScope(next.id, () => next.buildSteps(buildCtx)); }
     catch (error) { t.failed = error; t.ready = true; t.building = false; return true; }
+    if (next === scenes.hub && parked.size) steps = restoreHub(steps);
     runCrossingBuild(steps, next.id, t.controller.signal, deepRebuild).then(() => {
       t.ready = true;
       t.building = false;
@@ -698,7 +683,7 @@
   // Window ends on frames or ms, whichever comes first: at 8 fps that steps down in about a second.
   // A window counts as slow when its frames take longer than the frame cap allows, by `TIER_SLACK` (19 ms uncapped).
   const TIER_FRAMES = 45, TIER_MS = 900, TIER_INTERVAL = 19, TIER_SLACK = 1.12, TIER_WARMUP = 12;
-  const autoTier = (intervalMs, now) => {
+  const autoTier = (intervalMs, now, cap = fpsCap) => {
     if (renderer.kind !== "webgl2" || renderedFrames <= TIER_WARMUP) return;
     const idx = QUALITY_ORDER.indexOf(renderer.quality);
     // Stepping is one-way and stops at the bottom tier, so quality cannot oscillate.
@@ -715,23 +700,14 @@
     perf.since = now;
     // Two bad windows required: one slow window can be another program, and a step down lasts the session.
     // A genuinely slow machine still drops a tier inside two seconds.
-    if (avg <= (fpsCap > 0 ? 1000 / fpsCap * TIER_SLACK : TIER_INTERVAL)) { perf.bad = 0; return; }
+    if (avg <= (cap > 0 ? 1000 / cap * TIER_SLACK : TIER_INTERVAL)) { perf.bad = 0; return; }
     if (++perf.bad < 2) return;
     perf.bad = 0;
     renderer.setQuality(QUALITY_ORDER[idx + 1]);
   };
-  // Boot time is a device probe no browser can refuse: Safari masks GPU strings, where thresholds matter most.
-  // BOOT_MEDIUM / BOOT_LOW measure synchronous CPU across prepare, construction slices and enter, without await
-  // delays. Recalibrated 2026-09-24 against the hub as it now is: an M4 Max builds it in about 2.35 s, so the old 2200 started every machine at medium. The same ratio to
-  // that fast build is kept, and the frame-interval auto-tier still steps a slow device down while it plays.
-  const BOOT_MEDIUM = 3600, BOOT_LOW = 5400;
+  // The construction CPU of the first scene, for profiling only. It never picks a tier: the hub outgrows any threshold
+  // set for it, and a machine slow to build the island can still draw it well. `INITIAL_QUALITY` opens, `autoTier` judges.
   let bootCPU = null;
-  const tierFromBoot = (ms) => {
-    if (renderer.kind !== "webgl2") return;
-    const wanted = ms > BOOT_LOW ? "low" : ms > BOOT_MEDIUM || MEMORY_LIMITED ? "medium" : null;
-    if (!wanted || QUALITY_ORDER.indexOf(wanted) <= QUALITY_ORDER.indexOf(renderer.quality)) return;
-    renderer.setQuality(wanted);
-  };
 
   // At most `FPS` frames a second while focused (`ON_BATTERY` on a laptop running on its battery, where the browser
   // says so); 30 when another window is in front. A 120 Hz screen otherwise asks for frames no scene can keep up with,
@@ -752,6 +728,17 @@
   // whose refresh does not divide the cap still averages it (a 144 Hz screen draws on its second or third callback by
   // turns, 60 a second, rather than every third, 48); one that falls behind starts again from now.
   let lastRender = 0, capAt = 0;
+  // A 60 Hz source ticking every 16666 microseconds gains 40 parts per million
+  // on 1000/60. Left to accumulate, even a perfect run loses a refresh about
+  // every 25 seconds. Track that rounding only on accepted early callbacks,
+  // by at most 50 ppm. Keep the remainder on faster displays (e.g. 144 Hz).
+  const frameDue = (now, interval) => {
+    if (!interval) return true;
+    if (now < capAt - 1) return false;
+    if (now < capAt) capAt = Math.max(now, capAt - interval * .00005);
+    capAt = (now - capAt > interval ? now : capAt) + interval;
+    return true;
+  };
   let renderedFrames = 0;
   let firstDraw = false, firstPlayable = false;
   const openCurtain = () => {
@@ -762,28 +749,72 @@
     if (fade) fade.finished.then(uncover, uncover);
     else uncover();
   };
-  const frameInterval = () => {
-    const interval = fpsCap > 0 ? 1000 / fpsCap : 0;
-    return elapsed > WARMUP && !document.hasFocus() && !active?.inMotion ? Math.max(interval, UNFOCUSED_INTERVAL) : interval;
+  // Focused Raid needs a frame every two simulation steps even on battery.
+  // Keep the page cap for other scenes, background play and explicit overrides.
+  const frameCap = () => FPS_ASKED === null && fpsCap === ON_BATTERY && active?.id === "raid" && document.hasFocus() ? FPS : fpsCap;
+  const frameInterval = (cap = frameCap()) => {
+    const interval = cap > 0 ? 1000 / cap : 0;
+    return time.elapsed > WARMUP && !document.hasFocus() && !active?.inMotion ? Math.max(interval, UNFOCUSED_INTERVAL) : interval;
   };
 
-  const housekeep = () => { if (active) renderer.releaseUnused(liveGeometry()); };
+  // While another world is settled, drop large static uploads owned only by
+  // the sleeping hub. Keep the graph and all shared, animated and painted parts.
+  const parked = new Map();
+  let awaySince = 0;
+  const housekeep = () => {
+    if (!active || transition || active.walkingToHub) return;
+    if (!scenes.hub.retained || renderer.kind !== "webgl2" || performance.now() - awaySince < 60000) { renderer.releaseUnused(liveGeometry()); return; }
+    const shown = liveGeometry(false), held = new Set();
+    scenes.hub.cachedGeometry(held);
+    models.addLods(held);
+    for (const g of renderer.geometryRecords()) {
+      if (held.has(g) && !shown.has(g)) renderer.releaseGeometry(g, parked);
+    }
+    for (const g of held) shown.add(g);
+    renderer.releaseUnused(shown);
+  };
+  // Landing runs under the fade and honours cancellation between slices.
+  // Keep an interrupted upload on the list for the next return.
+  const restoreHub = function* (steps, budget = 14) {
+    if (steps) yield* steps;
+    const slice = { until: performance.now() + budget, budget, work: 0 };
+    for (const [g, upload] of parked) {
+      yield* renderer.prepareGeometrySteps(g, slice, scenes.hub.renderOpts?.crowdBatches, upload);
+      parked.delete(g);
+      yield* BL.buildTasks.pause(slice);
+    }
+  };
 
-  let elapsed = 0;
+  // The arcade, clean room and factory hand over the view without a fade.
+  // Only a committed walk starts warming. Give it a few ms per frame and
+  // pass the same iterator to go() if the eyes reach the exit first.
+  let walkRestore = null;
+  const stopWalkRestore = () => {
+    if (walkRestore) walkRestore.return();
+    walkRestore = null;
+  };
+  const warmWalk = () => {
+    if (!active.walkingToHub || !parked.size) return stopWalkRestore();
+    if (!walkRestore) walkRestore = restoreHub(null, 6);
+    if (walkRestore.next().done) walkRestore = null;
+  };
+
   let lastTime = performance.now();
   let raf = 0;
   // Shared by the display loop and the debug `advance`, so a stepped frame is exactly a displayed one.
   const step = (dt, now) => {
+    BL.broadcastGear.restore();
     gamepad.poll();
     BL.destinationMap.update(now);
     minimap.update(now);
-    elapsed += dt;
+    time.elapsed += dt;
     if (transition) {
       if (arrival.active) arrival.stop();
       stepTransition(dt);
     }
     if (pulse.epoch !== -Infinity) pulse.sample(net.serverNow(), !transition && !arrival.active &&
-      (active?.id === "hub" || active?.id === "factory" || active?.id === "poker"));
+      (active?.id === "hub" || active?.id === "factory" || active?.id === "poker" ||
+       (active?.id === "dsb" && active.renderOpts?.blockSky === pulse)));
     // Hold the fully black frame while resumable pure builders run; the old visit keeps its graph and controls.
     if (transition && transition.building) { drawFade(); return; }
     // The panels hold the scene, unless a live session needs it to keep stepping.
@@ -791,28 +822,32 @@
     if (panelHolds) dt = 0;
     if (!transition) holdInput(!!cabinetView.held);
     const sceneDt = cabinetView.held ? 0 : dt;
-    sceneTime += sceneDt;
+    time.scene += sceneDt;
     // In real mode the API owns the pile, so every browser shows the same one: its last count less what has been
     // eaten since it arrived, in whole bananas.
     if (pileFeed.at) world.level = Math.min(pileMod.MAX_BANANAS, Math.max(0, Math.floor(pileFeed.bananas - pileFeed.eatPerHour * (performance.now() - pileFeed.at) / 36e5)));
-    if (!panelHolds) active.update(sceneDt, sceneTime);
+    if (!panelHolds) active.update(sceneDt, time.scene, now);
+    if (!transition && (walkRestore || parked.size)) warmWalk();
     // The island and DSB Land report their own outdoor scope; any other scene is out of it, unless a cave cabinet's
     // seat holds the body on the island's surface for its game.
     if (active.id !== "hub" && active.id !== "dsb") {
       const reason = window.BL.outdoorScope.seatReason("scene");
       window.BL.outdoorScope.report(reason === "outdoor" ? "main" : null, reason);
     }
-    if (active.id !== "studio") BL.equipment.applyLocal(active.debug?.pilot?.player || active.debug?.crew?.player);
+    const wearer = active.id !== "studio" ? active.debug?.pilot?.player || active.debug?.crew?.player : null;
+    if (wearer) BL.equipment.applyLocal(wearer);
+    BL.petPresence.step(active.root, sceneDt, wearer);
     showZoneLine();
     if (!transition) followZone();
     cabinetView.update(dt, active, !!openIntro() || !!active.cabinetMenu, !!transition);
-    if (POSITION_DEBUG && active.id !== "hub" && elapsed >= positionDebugNext) {
-      positionDebugNext = elapsed + 0.1;
+    if (POSITION_DEBUG && active.id !== "hub" && now >= positionDebugNext) {
+      positionDebugNext = now + 100;
       updatePositionDebug(false);
     }
     if (!helpHeld) agentPlay.update(sceneDt);
     updateWorldClock(now);
     // The view is final now: judge the driven heads from it, whatever moved it after the pilot did (pilot.js `settle`).
+    if (!transition && firstPlayable) BL.gameplayCapture.prepare(active, sceneCanvas, renderer, activeMeshRigs, dt);
     BL.pilot.settle(active.camera);
     // An opaque crossing still advances the old simulation and controls.
     // No 3D pass can contribute a pixel while a deferred route is loading.
@@ -823,6 +858,9 @@
     if (drawn && !firstPlayable && !curtain.isConnected && !inputHeld && !transition) {
       firstPlayable = true;
       mark("first-playable");
+      // Asking which devices there are starts the browser's audio off the main thread, so the first sound finds it running.
+      navigator.mediaDevices?.enumerateDevices?.().catch(() => {});
+      if (BL.visitSpot.fromChat) BL.chatCall.playable();
       if (rehearsal) pulse.rehearse(rehearsal, net.serverNow(), params.get("adjustment"));
     }
     if (drawn && !firstDraw) {
@@ -850,6 +888,7 @@
     }
     active.input.update();
     active.overlay(sceneDt);
+    if (!transition && firstPlayable) BL.gameplayCapture.frame(active, sceneCanvas, drawn);
     cabinetView.afterDraw();
     if (fade > 0 || transition && transition.instant && !transition.ready) drawFade();
   };
@@ -877,8 +916,8 @@
     try {
       for (; left > 1e-4; left -= 0.1) {
         const dt = Math.min(0.1, left);
-        sceneTime += dt;
-        active.update(dt, sceneTime);
+        time.scene += dt;
+        active.update(dt, time.scene, now);
       }
       frameErrors = 0;
     } catch (error) { if (++frameErrors === 1) reportError(error); }
@@ -898,11 +937,8 @@
   };
   const frame = (now) => {
     raf = window.requestAnimationFrame(frame);
-    const interval = frameInterval();
-    if (interval) {
-      if (now < capAt - 1) return;
-      capAt = now - capAt > interval ? now + interval : capAt + interval;
-    }
+    const cap = frameCap();
+    if (!frameDue(now, frameInterval(cap))) return;
     const delivered = now - lastRender;
     lastRender = now;
     renderedFrames++;
@@ -915,7 +951,7 @@
     // Only a displayed frame carries a real interval; `advance` must not tier. A step resizes the canvas, which
     // clears it, so it comes before this frame's draw: after it, the browser presented one black frame. Every displayed
     // frame is judged (an unfocused one `autoTier` itself sets aside), so a laptop capped at 30 on battery still steps down.
-    autoTier(delivered, now);
+    autoTier(delivered, now, cap);
     // A throw every frame stops the picture while the panels, chat and voice carry on: report it once, and after a
     // moment offer the way out rather than leave the visitor with a frozen screen.
     try { step(dt, now); frameErrors = 0; }
@@ -1031,7 +1067,8 @@
     const height = Number.isInteger(snapshot.height) && snapshot.height > 0 ? snapshot.height : 0;
     if (height === shownBlockHeight) return;
     shownBlockHeight = height;
-    worldBlockHeight.textContent = height ? height.toLocaleString("en-US") : "\u2014";
+    worldBlock.hidden = !height;
+    worldBlockHeight.textContent = height ? height.toLocaleString("en-US") : "";
     worldBlock.setAttribute("aria-label", height ? `Bitcoin block height ${height}` : "Bitcoin block height unavailable");
   };
   const unsubscribeBlockHeight = chain.subscribe(snapshot => {
@@ -1196,16 +1233,11 @@
   const housekeepTimer = window.setInterval(housekeep, 6e4);
   // EntropyLab currently lives in its island cave; retain the isolated scene for debug checks only.
   // The character studio also opens directly for same-origin wardrobe saves.
-  // The bare address goes back to the place the visitor last stood in this browser (visit-spot.js), as its own route
-  // would: a Timechain room by its number, a DSB Land venue or a place on the island (its zone's route) by its name, any
-  // other scene as a whole. The island's own bare address stands its Ooga at its own spot.
-  const resumeRoute = () => {
-    const was = DEBUG || params.has("scene") || WIP ? null : window.BL.visitSpot.resume();
-    if (!was || was.scene === "hub" && !was.place || !Object.hasOwn(scenes, was.scene)) return null;
-    const list = window.BL.routes.list;
-    return list.find((e) => e.scene === was.scene && (e.place || "") === was.place) || list.find((e) => e.scene === was.scene && !e.place) || { scene: was.scene, place: null };
-  };
-  const routed = router.current() || resumeRoute();
+  // The address chooses the destination, including home. Only the arriving scene may restore a spot.
+  // A chat tab requests the visitor's last valid place. The destination scene validates the actual feet.
+  const returning = BL.visitSpot.fromChat ? BL.visitSpot.resume() : null;
+  const routed = router.current() || (returning && BL.routes.list.find((entry) =>
+    Object.hasOwn(scenes, entry.scene) && entry.scene === returning.scene && (entry.place || "") === returning.place));
   const requestedScene = (routed && routed.scene) || params.get("scene") || (WIP !== "1" ? WIP : null);
   const sceneId = requestedScene === "race" && !RALLY_TEST ? "arcade" : requestedScene === "lab" && !DEBUG ? null : requestedScene;
   // Building the first scene holds the main thread with nothing painted yet.
@@ -1229,10 +1261,7 @@
     if (terrainController && ISLAND_FIRST) {
       try {
         const ready = window.BL.deferred.load("terrain-cache"); if (ready) await ready;
-        const factory = first.id === "hub" && window.BL.caves.slots.find(slot => slot.status === "open" && slot.scene === "factory");
-        const roofHole = factory ? { id: factory.id, ...window.BL.factoryModels.ROOF_TUBE } : null;
-        const nook = first.id === "hub" ? first.libraryNook || null : null;
-        terrainOptions = { seed: 1, roofHole, nook };
+        terrainOptions = window.BL.caves.islandOptions();
         await BL.terrainCache.prepare(terrainOptions, first.id, terrainController.signal);
         // On a cold hub visit the Worker can build the ground while this
         // thread prepares the other islands, collision trees and costumes.
@@ -1259,6 +1288,11 @@
     await accountReady;
     if (destroyed) { models.release(first.id, []); return; }
     if (!DEBUG) world.pilot = net.prepareLocalCharacter().handle;
+    // A casino chair kept since the visitor's last page went brings them back to it, unless they asked for another place.
+    if (!DEBUG && !window.BL.visitSpot.fromChat && !params.has("view") && (first === scenes.hub && !place || first === scenes.poker) && window.BL.heldSeat.back()) {
+      if (!KEEP_HUB) models.release("hub", ["poker"]);
+      first = scenes.poker; place = null;
+    }
     if (first === scenes.hub && !place && !params.has("view") && !params.has("signin")) ctx.arrival = arrival;
     else arrival.stop();
     if (first.prepare) {
@@ -1281,11 +1315,12 @@
         const steps = window.BL.buildTasks.measure(() => models.withScope(first.id, () => first.buildSteps({ ...ctx, place, builtLandscape, signal: bootBuildController.signal })));
         await window.BL.buildTasks.run(steps, first.id, bootBuildController.signal);
         if (terrainFill && first === scenes.hub) {
-          // Slow storage or a stalled Worker must not hold the curtain.
-          // A late fill is useful next time but cannot replace the live map.
+          // The Worker has been building since before the landscape, so what is left of its build is shorter than
+          // starting the same island again here. A failure answers at once; only a stalled Worker costs the whole wait,
+          // and its late fill is useful next time but cannot replace the live map.
           let timer;
           const stored = await Promise.race([terrainFill, new Promise(resolve => {
-            timer = setTimeout(() => resolve(false), 1100);
+            timer = setTimeout(() => resolve(false), 8000);
           })]);
           clearTimeout(timer);
           if (stored && !destroyed) await BL.terrainCache.prepare(terrainOptions, first.id, terrainController.signal);
@@ -1308,7 +1343,7 @@
     let uploadCPU = 0;
     if (first.enterSteps) {
       // Boot gives the event loop the same responsive construction path as a scene swap. Scenes without steps keep
-      // their ordinary enter; GPU upload timing stays out of the construction input used to choose the opening tier.
+      // their ordinary enter; GPU upload timing stays out of `bootCPU`.
       try {
         holdInput(true);
         const retainedTime = arriving(first, place);
@@ -1360,10 +1395,8 @@
     }
     mark("core-ready");
     mark("ready");
-    // Seed the opening quality once, counting a restored island as the build it replaced.
-    // After the first paint, autoTier judges delivered frames, including any work on the walls.
+    // Counts a restored island as the build it replaced, so cached and cold boots compare.
     bootCPU = window.BL.buildTasks.cpu - constructionCPU - uploadCPU + (window.BL.terrainCache?.stats.credit || 0);
-    tierFromBoot(bootCPU);
     raf = window.requestAnimationFrame(frame);
     // Size the arriving room's radar before the first draw. Showing it forces
     // layout of the whole HUD, which would otherwise block the first frame.
@@ -1430,7 +1463,7 @@
         return frameInterval();
       },
       get fpsCap() {
-        return fpsCap;
+        return frameCap();
       },
       get mirror() {
         return renderer.mirror;
@@ -1464,6 +1497,8 @@
     terrainController?.abort();
     window.cancelAnimationFrame(raf);
     window.clearInterval(housekeepTimer);
+    stopWalkRestore();
+    parked.clear();
     overlayObserver.disconnect();
     if (unsubscribeDonations) unsubscribeDonations();
     unsubscribeBlockFeed();
@@ -1504,6 +1539,7 @@
     window.removeEventListener("online", checkVersion);
     positionDebug.removeEventListener("click", copyPositionDebug);
     try {
+      BL.petPresence.leave();
       if (active) active.leave(true);
       if (scenes.hub.retained) scenes.hub.leave(true);
     }

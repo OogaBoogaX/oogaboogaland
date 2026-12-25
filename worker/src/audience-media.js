@@ -135,7 +135,7 @@ export const createMediaBroker = (aud) => {
     }
     for (const c of aud.model.conns.values()) {
       // A speaker a host muted is not heard until they unmute themselves (docs/ooga-chat-hosts.md).
-      if (c.zone !== conn.zone || c.id === conn.id || !c.lease || c.lease.state !== "active" || c.forced) continue;
+      if (c.zone !== conn.zone || c.id === conn.id || !c.lease || c.lease.state !== "active" || c.forced || aud.throws.muted(c.id)) continue;
       const m = states.get(c.connId);
       // Source kind is part of the generation: the Room and Audience clocks can issue the same number on handoff.
       if (m && m.pub && m.track && !out.has(c.id)) out.set(c.id, { session: m.pub, track: m.track, gen: -m.gen - 1 });
@@ -177,13 +177,13 @@ export const createMediaBroker = (aud) => {
    * nothing; one that lost some already heard `prune`'s word.
    */
   const announced = new Map();
-  const published = () => {
+  const published = (restoring = false) => {
     const now = new Map();
     for (const s of aud.island.speakers) if (s.pub && s.pub.session && s.pub.track) now.set(s.zone, `${now.get(s.zone) || ""}|${s.id}:${s.pub.gen || 0}`);
     // A linked publication is announced to its partners' connections alone, keyed by identity.
     for (const l of aud.island.linked || []) if (l.pub) for (const to of l.to) now.set(`@${to}`, `${now.get(`@${to}`) || ""}|${l.id}:${l.pub.gen || 0}`);
     for (const c of aud.model.conns.values()) {
-      if (!c.zone || !c.lease || c.lease.state !== "active" || c.forced) continue;
+      if (!c.zone || !c.lease || c.lease.state !== "active" || c.forced || aud.throws.muted(c.id, restoring)) continue;
       const m = states.get(c.connId);
       if (m && m.pub && m.track) now.set(c.zone, `${now.get(c.zone) || ""}|${c.id}:${-m.gen - 1}`);
     }
@@ -193,7 +193,9 @@ export const createMediaBroker = (aud) => {
   // so the Room's first unchanged word after a wake tells nobody to sync again.
   const settle = () => {
     announced.clear();
-    for (const [zone, sig] of published()) announced.set(zone, sig);
+    // A mute may have expired while asleep. Start with that voice withheld, then announce its return.
+    for (const [zone, sig] of published(true)) announced.set(zone, sig);
+    announce();
   };
   const announce = () => {
     const now = published();
@@ -340,7 +342,8 @@ export const createMediaBroker = (aud) => {
       if (!current() || !leaseOk() || s.pub !== session) { await queueClose(session, [t.mid || body.mid]); return refuse("stale_epoch", 409); }
       s.pubMid = t.mid || body.mid; s.pending = true;
       await save(conn.connId);
-      return answer({ sessionDescription: res.sessionDescription });
+      // As the island's voice (room.js): VOICE_DTX=1 asks the page to send almost nothing while its microphone hears nothing.
+      return answer({ sessionDescription: res.sessionDescription, ...(env.VOICE_DTX === "1" ? { dtx: true } : {}) });
     }
     if (op === "publish/ready") {
       if (!leaseOk() || !s.pub || !s.pending || s.lease !== body.generation) return refuse("capability_required", 403);
@@ -411,7 +414,7 @@ export const createMediaBroker = (aud) => {
   };
 
   return {
-    request, restore, retirePublication, releaseAll, prune, announce, settle, chatSources, authorizedFor, runCleanup,
+    request, restore, queueClose, retirePublication, releaseAll, prune, announce, settle, chatSources, authorizedFor, runCleanup,
     /** The cleanup queue as the owner sees it: how many jobs and the oldest one's age. */
     backlog: (now = Date.now()) => ({ jobs: cleanup.length, oldestMs: cleanup.reduce((age, job) => Math.max(age, now - job.at), 0) }),
     get cleanup() { return cleanup; }, get states() { return states; }, get configured() { return !!sfu; },

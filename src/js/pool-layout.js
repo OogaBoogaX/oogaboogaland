@@ -351,7 +351,11 @@
         const along = x * Math.sin(stop) + z * Math.cos(stop), across = x * Math.cos(stop) - z * Math.sin(stop);
         if (Math.abs(across) < STOP.half && along > CHAMBER_R && along < CHAMBER_R + UNIT) wall = Math.floor(across);
       }
-      for (let j = 0; j < SY; j++) {
+      // Only cell centres in the solid column can contribute. Keep the
+      // inclusive tests at the two ends for fractional terrace heights.
+      const first = Math.max(0, Math.floor((c.bottom - ORIGIN.y) / UNIT));
+      const end = Math.min(SY, Math.ceil((c.top - ORIGIN.y) / UNIT));
+      for (let j = first; j < end; j++) {
         const y = ORIGIN.y + (j + 0.5) * UNIT;
         if (y > c.top || y < c.bottom) continue;
         let open = false;

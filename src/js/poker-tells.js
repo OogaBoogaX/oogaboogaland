@@ -244,39 +244,39 @@
     const hy = E.y - E.length * Math.cos(-fore), hz = E.z + E.length * Math.sin(-fore);
     const sx = arm.position.x, sy = arm.position.y + k * (hy * c - hz * sn), sz = arm.position.z + k * (hy * sn + hz * c);
     BL.crew.reachArm(cave, arm, forearm, out, sx + (x - sx) * e, sy + (y - sy) * e, sz + (z - sz) * e, side * PEEK_OUT_X * e, POLE_Y, POLE_Z);
-    // The solve starts in the y-z plane. Fade out the apple's seated
+    // The solve starts in the y-z plane. Fade out the seated
     // shoulder roll as the hand leaves home and restore it on return.
-    if (cave.parts.fingersR?.skins?.table && e < 1 && BL.crew.appleRig(cave)) {
+    if (cave.parts.fingersR?.skins?.table && e < 1 && BL.crew.shellRig(cave)) {
       BL.math.quat.fromAxisAngle(shoulderRoll, 0, 0, 1, arm.rotation.z * (1 - e));
       BL.math.quat.multiply(out, out, shoulderRoll);
     }
   };
-  // openHand in w-s-bitcoin builds seven rings of twelve points per digit,
-  // tip first. Three fingers precede the five 36-point palm rings, then
-  // the thumb. Keep the last ring welded to the palm as the others bend.
-  const RING = 12 * 3, DIGIT = 7 * RING, ROLL = Math.cos(0.82);
-  const bindGlove = (hand, side) => {
+  // The open skin has four runs of rings, tip first. Keep each last ring welded to the palm.
+  const bindGlove = (hand, side, shell) => {
     const skin = hand.skins?.open;
-    if (!skin || hand.skins.table !== skin || skin.verts.length !== 4 * DIGIT + 5 * 36 * 3) return null;
+    if (!skin || hand.skins.table !== skin) return null;
+    const layout = shell.glove, width = layout.sides * 3;
     const rest = skin.verts;
+    if (rest.length !== 3 * layout.starts[3] + width * layout.rings) return null;
     // Skins are shared by character clones. Each hand owns just its moving
     // vertices, and continues wearing the very same surface between gestures.
     const live = { ...skin, dynamic: true, revision: 0, verts: new Float64Array(rest) };
     hand.skins = { ...hand.skins, open: live };
-    const sin = side * Math.sin(0.82);
-    const center = i => (rest[i] + rest[i + RING / 2]) * 0.5;
-    const joint = (start, base, tip, spread) => {
-      const root = start + 6 * RING, hinge = start + 4 * RING;
+    const sin = side * Math.sin(shell.palmTurn), cos = Math.cos(shell.palmTurn), angles = shell.table.fingers;
+    const center = i => (rest[i] + rest[i + width / 2]) * 0.5;
+    const joint = (vertex, digit) => {
+      const start = 3 * vertex, i = digit * 3;
+      const base = angles[i], tip = angles[i + 1], spread = side * angles[i + 2];
+      const root = start + (layout.rings - 1) * width, hinge = start + layout.hinge * width;
       const x = center(root), y = center(root + 1), z = center(root + 2);
-      return { rest, live, sin, start, base, tip, spread, x, y, z,
-        hy: center(hinge + 1) - y, hz: ROLL * (center(hinge + 2) - z) - sin * (center(hinge) - x) };
+      return { rest, live, sin, cos, layout, width, start, base, tip, spread, x, y, z,
+        hy: center(hinge + 1) - y, hz: cos * (center(hinge + 2) - z) - sin * (center(hinge) - x) };
     };
-    hand.digits = [joint(0, 0.18, 0.48, -side * 0.12), joint(DIGIT, 0.14, 0.39, 0),
-      joint(2 * DIGIT, 0.09, 0.32, side * 0.1), joint(rest.length - DIGIT, 0.43, 0.28, side * 0.46)];
+    hand.digits = layout.starts.map(joint);
     return hand.digits;
   };
-  const glove = (hand, side = -1) => {
-    const d = hand.digits && hand.digits[0].live === hand.skins.open ? hand.digits : bindGlove(hand, side);
+  const glove = (hand, shell, side = -1) => {
+    const d = hand.digits && hand.digits[0].live === hand.skins.open ? hand.digits : bindGlove(hand, side, shell);
     if (d) {
       hand.geometry = d[0].live;
       hand.geometry.revision++;
@@ -294,33 +294,35 @@
   // Bend relative to the sculpted curl, in the unrolled frame of the
   // glove. Blend both joints across the rings rather than cutting the mesh.
   const flex = (d, base, tip, spread) => {
-    const src = d.rest, dst = d.live.verts, sin = d.sin;
+    const src = d.rest, dst = d.live.verts, sin = d.sin, cos = d.cos;
     base -= d.base; tip -= d.tip; spread -= d.spread;
-    for (let ring = 0; ring < 6; ring++) {
-      const w = ring === 5 ? 0.55 : 1, t = ring < 4 ? tip : ring === 4 ? tip * 0.5 : 0;
+    const g = d.layout;
+    for (let ring = 0; ring < g.rings - 1; ring++) {
+      const w = ring === g.rings - 2 ? g.rootWeight : 1, t = ring < g.hinge ? tip : ring === g.hinge ? tip * g.hingeWeight : 0;
       const ct = Math.cos(t), st = Math.sin(t), cb = Math.cos(base * w), sb = Math.sin(base * w);
       const cs = Math.cos(spread * w), ss = Math.sin(spread * w);
-      const first = d.start + RING * ring;
-      for (let i = first; i < first + RING; i += 3) {
+      const first = d.start + d.width * ring;
+      for (let i = first; i < first + d.width; i += 3) {
         const dx = src[i] - d.x, dy = src[i + 1] - d.y, dz = src[i + 2] - d.z;
-        const x = ROLL * dx + sin * dz, z = ROLL * dz - sin * dx;
+        const x = cos * dx + sin * dz, z = cos * dz - sin * dx;
         const ty = d.hy + ct * (dy - d.hy) + st * (z - d.hz);
         const tz = d.hz + ct * (z - d.hz) - st * (dy - d.hy);
         const by = cb * ty + sb * tz, bz = cb * tz - sb * ty, bx = cs * x - ss * by;
-        dst[i] = d.x + ROLL * bx - sin * bz;
+        dst[i] = d.x + cos * bx - sin * bz;
         dst[i + 1] = d.y + ss * x + cs * by;
-        dst[i + 2] = d.z + ROLL * bz + sin * bx;
+        dst[i + 2] = d.z + cos * bz + sin * bx;
       }
     }
   };
-  const cup = (hand, side, e) => {
-    const d = glove(hand, side);
+  const cup = (hand, side, e, shell) => {
+    const d = glove(hand, shell, side);
     if (!d) return;
     const lift = Math.sin(Math.PI * e), pinch = e * e, brace = Math.sin(Math.PI * Math.sqrt(e));
-    flex(d[0], 0.18 + 0.46 * brace, 0.48 + 0.37 * lift, -side * (0.12 + 0.22 * e));
-    flex(d[1], 0.14 - 0.43 * lift + 0.18 * e, 0.39 + 0.52 * brace, -side * 0.045 * e);
-    flex(d[2], 0.09 - 0.56 * lift, 0.32 + 0.21 * pinch, side * (0.1 + 0.21 * lift));
-    flex(d[3], 0.43 + 0.57 * lift - 0.28 * pinch, 0.28 + 0.51 * e, side * (0.46 + 0.36 * lift - 0.19 * pinch));
+    const { outer: o, middle: m, index: i, thumb: t } = shell.cup;
+    flex(d[0], d[0].base + o[0] * brace, d[0].tip + o[1] * lift, d[0].spread + side * o[2] * e);
+    flex(d[1], d[1].base + m[0] * lift + m[1] * e, d[1].tip + m[2] * brace, d[1].spread + side * m[3] * e);
+    flex(d[2], d[2].base + i[0] * lift, d[2].tip + i[1] * pinch, d[2].spread + side * i[2] * lift);
+    flex(d[3], d[3].base + t[0] * lift + t[1] * pinch, d[3].tip + t[2] * e, d[3].spread + side * t[3] * lift + side * t[4] * pinch);
   };
   // A look held at `e` (0 to 1) over the sitting pose, for whoever takes one: the visitor's own Ooga, another player's
   // while its pose carries the flag, and a chair's own (`peekLift`). The fists go `w` either side of the point (x, y, z),
@@ -329,22 +331,22 @@
   const peek = (cave, e, x, y, z, w, lean = 1) => {
     const p = cave.parts;
     let leftY = y;
-    // The apple sits high on a booster. Bring the shoulders forward with
-    // the fruit and let the long open gloves cup the near corners.
-    if (p.fingersR?.skins?.table && BL.crew.appleRig(cave)) {
+    // Bring the shoulders forward with the shell and cup the near corners.
+    if (p.fingersR?.skins?.table && BL.crew.shellRig(cave)) {
       // Arrive before the curl finishes, then let the fingers close
       // around the rising corners. Reverse that order on release.
-      cup(p.fingersL, 1, e); cup(p.fingersR, -1, e);
+      const shell = cave.traits.shell, fit = shell.table;
+      cup(p.fingersL, 1, e, shell); cup(p.fingersR, -1, e, shell);
       e = e * (2 - e);
-      leanIn(cave, 0.57 * e + (cave.handLean || 0) * (1 - e), 0.096 * e);
-      w = 0.365;
-      z -= lean ? 0.054 : 0.144;
+      leanIn(cave, fit.lean * e + (cave.handLean || 0) * (1 - e), fit.forward * e);
+      w = fit.span;
+      z -= lean ? fit.near : fit.far;
       // The right wrist clears the paused stacks. The left stays at
       // its card. The normal fist target is 0.081 below this hip.
-      leftY = 0.006;
-      y = leftY + 0.42 * (y + 0.081);
+      leftY = fit.wrist;
+      y = leftY + fit.clearance * (y + 0.081);
       // reachOne weights these targets by e, giving a low arc over the rail.
-      const rise = 0.46 * (1 - e);
+      const rise = fit.rise * (1 - e);
       leftY += rise; y += rise;
     } else leanIn(cave, PEEK_LEAN * e * lean + (cave.handLean || 0));
     if (p.head) p.head.rotation.x = PEEK_BOW * e + PEEK_LEAN * e * lean;
@@ -446,7 +448,7 @@
   const unreach = cave => {
     const r = cave.peekReach, p = cave.parts;
     leanOut(cave); cave.handLean = 0;
-    if (p.fingersR?.skins?.table && BL.crew.appleRig(cave)) {
+    if (p.fingersR?.skins?.table && BL.crew.shellRig(cave)) {
       releaseGlove(p.fingersR); releaseGlove(p.fingersL);
       if (cave.blackjackSign) BL.math.quat.fromAxisAngle(p.fingersR.quaternion, 0, 1, 0, Math.PI / 2);
     }

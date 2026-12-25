@@ -1,0 +1,120 @@
+// In-process public transfer with a fake lease and two private Room bindings.
+// No SFU, microphone, browser networking or real account data.
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { runInNewContext } from "node:vm";
+import * as transfer from "../src/voice-transfer.js";
+
+function pair() {
+  const rooms = new Map(), retired = [], tasks = [], linked = [2];
+  const source = "emberden-casino", target = "emberden-aquarium";
+  function host(name, revision) {
+    const values = new Map(), p = { id: 1, ws: {}, voice: {}, nextArrival: "arrival",
+      seat: { source: name, key: "private", revision, until: Date.now() + 30000 } };
+    const room = {
+      env: { ENVIRONMENT: "staging", VOICE_TRANSFER: "1", SITE_VOICE: "1", MOVEMENT_HOST: "partitioned",
+        DESTINATION_ADMISSION: "1", ROOM: { getByName: key => rooms.get(key) } },
+      ctx: { id: { name }, storage: {
+        async put(key, v) { values.set(key, structuredClone(v)); },
+        async delete(key) { values.delete(key); }, async list() { return new Map(values); }
+      } },
+      players: new Map([[1, p]]), socketHome: {}, capacity: 32, sfu: {},
+      links: new Map([[1, new Set([2])], [2, new Set([1])]]),
+      onChatStage: () => false, siteBridge: () => ({ allocated() {} }), scheduleAlarm() {},
+      roster: { voices: () => new Map([[2, { source, gen: 4 }]]) },
+      voiceSource: () => ({ gen: 4 }), siteVersions: () => [{ id: 2, gen: 4 }],
+      async queueClose(session, mids, inspect) { retired.push([session, mids, !!inspect]); },
+      background(promise) { tasks.push(promise); }, saveAttachment() {},
+      claimVoiceTransfer: (...args) => transfer.claimTransfer(room, ...args),
+      finishVoiceTransfer: (...args) => transfer.finishTransfer(room, ...args)
+    };
+    rooms.set(name, room);
+    return { room, p, values };
+  }
+  rooms.set("island", { linkViewOf: () => ({ linked }) });
+  const a = host(source, 8), b = host(target, 9);
+  a.p.voice = { pub: "tx", sub: "rx", gen: 7, pubMid: "out", track: "mic", carry: true,
+    mids: { friend: 2, floor: 3 }, reopened: { 2: 1 } };
+  a.p.muted = true;
+  const reserve = () => transfer.reserveTransfer(a.room, a.p, "arrival", target);
+  const accept = () => transfer.acceptTransfer(b.room, b.p, "arrival", source);
+  return { a, b, linked, reserve, accept, retired, tasks };
+}
+
+test("contract: only the next committed seat receives the existing sessions and a verified friend's MID", async () => {
+  const f = pair();
+  f.reserve();
+  assert.equal(f.a.p.voice.pub, null);
+  assert.deepEqual([...f.a.values.values()], [{ pub: "tx", sub: "rx" }]);
+  for (const field of ["revision", "key"]) {
+    const seat = f.b.p.seat, prior = seat[field];
+    seat[field] = field === "key" ? "wrong" : 8;
+    await f.accept();
+    seat[field] = prior;
+    assert.equal(f.b.p.voice.sub, undefined);
+  }
+  await f.accept();
+  assert.equal(f.b.p.voice.pub, "tx");
+  assert.equal(f.b.p.voice.sub, "rx");
+  assert.equal(f.b.p.voice.gen, 7);
+  assert.deepEqual(f.b.p.voice.mids, { friend: 2 });
+  assert.equal(f.b.p.muted, true);
+  assert.deepEqual(f.retired, [["rx", ["floor"], false]]);
+  assert.equal(f.a.values.size + f.b.values.size, 0);
+  assert.equal(f.a.room.voiceTransfers.size, 0);
+  assert.equal(await f.a.room.claimVoiceTransfer(1, "arrival", "emberden-aquarium", "private", 9), null);
+});
+
+test("rule: stale consent, publisher replacement, stage takeover and lost confirmations fail closed", async () => {
+  for (const reason of ["consent", "publisher", "stage", "ack"]) {
+    const f = pair();
+    f.reserve();
+    if (reason === "consent") f.linked.length = 0;
+    if (reason === "publisher") f.a.room.siteVersions = () => [{ id: 2, gen: 5 }];
+    if (reason === "stage") f.a.room.siteVersions = () => { f.b.p.call = true; return [{ id: 2, gen: 4 }]; };
+    if (reason === "ack") {
+      const finish = f.a.room.finishVoiceTransfer;
+      f.a.room.finishVoiceTransfer = async (...args) => { await finish(...args); throw Error("lost"); };
+    }
+    await f.accept();
+    assert.equal(f.b.p.voice.sub, undefined);
+    assert.equal(f.a.values.size + f.b.values.size, 0);
+    assert.deepEqual(f.retired.slice(1), [["tx", [], true], ["rx", [], true]]);
+  }
+});
+
+test("rule: pending signalling cannot move, and expiry or cold drain retires both orphan references", async t => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const f = pair();
+  f.a.p.voiceBusy = 1;
+  f.reserve();
+  assert.equal(f.a.values.size, 0);
+  f.a.p.voiceBusy = 0;
+  f.reserve();
+  t.mock.timers.tick(6001);
+  await Promise.all(f.tasks);
+  assert.equal(f.a.values.size, 0);
+  assert.equal(f.retired.length, 3);
+  const cold = pair();
+  cold.reserve();
+  cold.a.room.env.VOICE_TRANSFER = "drain";
+  await transfer.recoverTransfers(cold.a.room);
+  assert.equal(cold.a.values.size, 0);
+  assert.equal(cold.retired.length, 3);
+});
+
+test("contract: the browser silences floor tracks synchronously and keeps connected links without reacquiring a microphone", () => {
+  const code = readFileSync(new URL("../../src/js/voice.js", import.meta.url), "utf8");
+  const start = code.indexOf("  let crossingTimer ="), end = code.indexOf("  // Whom the room wants heard", start);
+  const context = { BL: { net: { state: { voiceTransfer: true, room: "live" } } }, stats: { enabled: true }, requests: new Set(),
+    passive: false, recover: false, subPc: { connectionState: "connected" }, pubPc: { connectionState: "connected" },
+    desired: [2, 3], listenerCount: 2, wantedGen: new Map([[2, 4], [3, 1]]), subs: new Map([[2, { on: true }], [3, { on: true }]]),
+    up: () => true, passiveOpening: false, gate() {}, hear: (s, on) => { s.on = on; },
+    restart: () => assert.fail("unexpected peer restart"), window: { setTimeout: () => 1, clearTimeout() {} } };
+  runInNewContext(code.slice(start, end) + "\nObject.assign(globalThis,{crossing,resumed})", context);
+  assert.ok(context.crossing(new Set([2])));
+  assert.equal(context.subs.get(3).on, false);
+  assert.equal(context.subs.get(2).on, true);
+  context.resumed();
+});

@@ -32,7 +32,7 @@
     });
   };
   // Account only synchronous construction, including nested prepare/run calls once. Task, network and storage
-  // waiting must not make a fast device look slow to the director's boot-quality probe.
+  // waiting must not count towards the director's `bootCPU`.
   let cpu = 0, measuring = 0;
   const measure = (work) => {
     const start = measuring++ === 0 ? performance.now() : 0;

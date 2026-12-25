@@ -1,5 +1,5 @@
 // The island's GitHub App, the one way the Worker writes to anyone's repository (docs/character-repos.md, Saving from the
-// island): a player installs it on their own `ooga-characters` and nothing else, and the studio's Save commits their
+// island): a player installs it on their own Ooga repository and nothing else, and the studio's Save commits their
 // look there. Configured by CHARACTER_APP_ID, CHARACTER_APP_KEY (the App's private key as GitHub gives it, PKCS#1 or
 // PKCS#8 PEM) and CHARACTER_APP_SLUG (its name in github.com/apps/<slug>). Each save asks GitHub for a token good for an
 // hour, limited to that one repository and to its contents, and lets it go: no token is stored anywhere.
@@ -8,6 +8,15 @@ const FETCH_MS = 8000, AGENT = "oogaboogaland-character-app";
 
 export const appConfigured = (env) => !!(env.CHARACTER_APP_ID && env.CHARACTER_APP_KEY && env.CHARACTER_APP_SLUG);
 export const installUrl = (env) => appConfigured(env) ? `https://github.com/apps/${encodeURIComponent(env.CHARACTER_APP_SLUG)}/installations/new` : null;
+
+// An installation webhook supplies only a number. Read the owner and
+// repository selection back from GitHub with the App's own credentials.
+export const appRead = async (jwt, path) => {
+  const response = await call(path, jwt);
+  if (response.status === 404) return null;
+  if (!response.ok) throw new Error("GitHub installation check failed");
+  return response.json();
+};
 
 const b64url = (bytes) => btoa(String.fromCharCode(...new Uint8Array(bytes))).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
 const fromPem = (pem) => Uint8Array.from(atob(pem.replace(/-----[A-Z ]+-----/g, "").replace(/\s+/g, "")), (c) => c.charCodeAt(0));
@@ -29,13 +38,14 @@ const signingKey = (pem) => {
   return key;
 };
 
-// The App's own JWT (RS256), good for nine minutes, back-dated a minute for GitHub's clock.
-export const appJwt = async (env, now = Math.floor(Date.now() / 1000)) => {
+// Both Apps sign the same JWT format. Each caller supplies its own App ID and private key.
+export const signAppJwt = async (id, pem, now = Math.floor(Date.now() / 1000)) => {
   const head = b64url(new TextEncoder().encode(JSON.stringify({ alg: "RS256", typ: "JWT" })));
-  const body = b64url(new TextEncoder().encode(JSON.stringify({ iat: now - 60, exp: now + 540, iss: String(env.CHARACTER_APP_ID) })));
-  const signature = await crypto.subtle.sign("RSASSA-PKCS1-v1_5", await signingKey(env.CHARACTER_APP_KEY.replace(/\\n/g, "\n")), new TextEncoder().encode(`${head}.${body}`));
+  const body = b64url(new TextEncoder().encode(JSON.stringify({ iat: now - 60, exp: now + 540, iss: String(id) })));
+  const signature = await crypto.subtle.sign("RSASSA-PKCS1-v1_5", await signingKey(pem.replace(/\\n/g, "\n")), new TextEncoder().encode(`${head}.${body}`));
   return `${head}.${body}.${b64url(signature)}`;
 };
+export const appJwt = (env, now) => signAppJwt(env.CHARACTER_APP_ID, env.CHARACTER_APP_KEY, now);
 
 const call = async (path, token, init = {}) => fetch(`https://api.github.com/${path}`, { ...init, redirect: "manual", signal: AbortSignal.timeout(FETCH_MS),
   headers: { accept: "application/vnd.github+json", "user-agent": AGENT, "x-github-api-version": "2022-11-28", authorization: `Bearer ${token}`,
@@ -74,6 +84,20 @@ export const readFile = async (token, full, path, branch) => {
   return { sha: body.sha, text };
 };
 
+// A pet edit may also change the body. Compare the branch head, including
+// the manifest, and write all changed files in a single GitHub App commit.
+export const writeLook = async (token, full, branch, head, files, headline) => {
+  const query = "mutation SaveLook($input: CreateCommitOnBranchInput!) { createCommitOnBranch(input: $input) { commit { oid } } }";
+  const input = {
+    branch: { repositoryNameWithOwner: full, branchName: branch }, expectedHeadOid: head, message: { headline },
+    fileChanges: { additions: files.map(({ path, text }) => ({ path, contents: base64(text) })) }
+  };
+  const reply = await call("graphql", token, { method: "POST", body: JSON.stringify({ query, variables: { input } }) });
+  if (!reply.ok) throw new Error(`GitHub answered ${reply.status}`);
+  const result = await reply.json();
+  return result.data?.createCommitOnBranch?.commit?.oid || null;
+};
+
 // One file written as one commit, refused by GitHub (409) when the file is no longer at `sha` (null: there was none).
 export const writeFile = async (token, full, path, branch, text, sha, message, author) => {
   const reply = await call(`repos/${full}/contents/${path}`, token, { method: "PUT",
@@ -88,5 +112,5 @@ export const branchOf = async (token, repoId) => {
   const reply = await call(`repositories/${repoId}`, token);
   if (!reply.ok) throw new Error(`GitHub answered ${reply.status}`);
   const body = await reply.json();
-  return { branch: body.default_branch, full: body.full_name };
+  return { branch: body.default_branch, full: body.full_name, owner: body.owner.id, visible: !body.private && body.visibility === "public" && body.owner.type === "User" };
 };

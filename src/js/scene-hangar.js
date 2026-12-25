@@ -474,7 +474,7 @@
       pilot.escape();
       return true;
     }
-    return false;
+    return !leaving && people?.player?.camp.seat !== scene.forklift.seat && BL.crew.signatureKeyDown(e, people);
   };
   // In real mode `counted` is the API's `{ exact, rounded }`, which the tally counts (the pile itself follows the API's).
   const onDonation = (donation, counted = null) => {
@@ -537,7 +537,9 @@
     addChild(root, body, createNode({ geometry: FL.mast() }), inner, createNode({ geometry: FL.fittings() }), lit,
       ...wheels, carriage, ...links, steering, stick, needle, speedo, beacon, button, cover, key, screen, ...doors, ...decals.body.map(picture));
     const sn = Math.sin(turn), cs = Math.cos(turn), [, sy, sz] = P.seat.map((v) => v * FL.SCALE);
-    const seat = { footFloor: P.floor * FL.SCALE, appleForward: .625, appleLift: .28, frontClearance: .4, grip: { x: .24, y: .213, z: .775 }, counterHeight: sy + FL.CUSHION * FL.SCALE + .21, x: x + sz * sn, y: sy + FL.CUSHION * FL.SCALE, z: z + sz * cs, ry: turn + Math.PI, floor: 0, sitter: null, walkAt: { x: 0, z: 0 } };
+    const wheel = P.steering, grip = { x: .24, y: .213, z: .775, shift: -wheel[0] * FL.SCALE,
+      above: (wheel[1] - P.seat[1] - FL.CUSHION) * FL.SCALE, ay: Math.sin(wheel[3]), az: Math.cos(wheel[3]) };
+    const seat = { footFloor: P.floor * FL.SCALE, steeringWheel: true, frontClearance: .4, grip, counterHeight: sy + FL.CUSHION * FL.SCALE + .21, x: x + sz * sn, y: sy + FL.CUSHION * FL.SCALE, z: z + sz * cs, ry: turn + Math.PI, floor: 0, sitter: null, walkAt: { x: 0, z: 0 } };
     const f = { root, body, cushion, wheels, inner, carriage, links, lift: 0, liftTo: -1, lifting: false, stick, needle, speedo, steering, helm, steer: 0, speed: 0, side: 1, getInZ: 0, beacon, button, cover, doors, key, screen, lit, seat, x, z, sn, cs, buttonY: P.button[1], pressT: -1, on: false, startT: -1, keyTo: 0, sweep: 0 };
     // Space in the seat starts it; running, Space gets out (and switches it off) beside the cab wherever it stands.
     seat.act = () => {
@@ -602,8 +604,20 @@
     SEAT_VIEW.mode = pilot.view;
     // The view turns down the forks from beside the cab at its own zoom and pitch, so first person enters looking where
     // the seat faces.
-    pilot.navigate({ position: { x: w.x, y: 0, z: w.z }, yaw: f.seat.ry - Math.PI, pitch: BL.crew.appleRig(cave) ? 0 : pilot.orbit.tPitch, dist: pilot.orbit.tDist });
+    pilot.navigate({ position: { x: w.x, y: 0, z: w.z }, yaw: f.seat.ry - Math.PI, pitch: BL.crew.shellRig(cave) ? 0 : pilot.orbit.tPitch, dist: pilot.orbit.tDist });
     if (!people.sitPlayer(f.seat)) { SEAT_VIEW.mode = null; return false; }
+    // Slide the cushion to put both hands in reach while the wheel stays on its column.
+    const FL = BL.forkliftModels, P = FL.PLACES, g = f.seat.grip, sculpted = !!cave.parts.loin?.studyWrap;
+    g.z = sculpted ? BL.oogaRig.barReach(cave, g.x, f.seat.y + g.above - cave.root.position.y, g.shift) : .775;
+    const forward = (P.seat[2] - P.steering[2]) * FL.SCALE - g.z;
+    f.seat.forward = sculpted ? forward : 0;
+    f.cushion.position.y = P.seat[1] + FL.CUSHION + (sculpted ? -.125 : .12);
+    f.cushion.position.z = P.seat[2] - (sculpted ? .5 * forward / FL.SCALE + .13 : .39);
+    f.cushion.scale.z = sculpted ? (forward / FL.SCALE + .28) / .59 : 1;
+    if (sculpted) {
+      cave.root.position.x = f.seat.x - f.sn * forward;
+      cave.root.position.z = f.seat.z - f.cs * forward;
+    }
     pilot.enterClose();
     return true;
   };
@@ -700,7 +714,7 @@
   // steer, turn toward where they are going (left, `steer` above 0, the rear wheels' fronts turned out to the right).
   const steerLife = (f, dt) => {
     const running = f.on && f.startT < 0 && people && people.player && people.player.camp.seat === f.seat;
-    f.cushion.visible = !!f.seat.sitter && BL.crew.appleRig(f.seat.sitter);
+    f.cushion.visible = !!f.seat.sitter && (BL.crew.shellRig(f.seat.sitter) || !!f.seat.sitter.parts.loin?.studyWrap);
     f.seat.lockMovement = running;
     const want = running ? -pilot.controls.axes.x * STEER.max : 0;
     f.steer += clamp(want - f.steer, -STEER.rate * dt, STEER.rate * dt);
@@ -760,7 +774,8 @@
     const sz = P.seat[2] * S, seat = f.seat;
     seat.x = nx + sz * f.sn; seat.z = nz + sz * f.cs; seat.ry = nt + Math.PI;
     if (seat.sitter) {
-      const forward = BL.crew.appleRig(seat.sitter) ? seat.appleForward : BL.models.deepBody(seat.sitter) ? seat.frontClearance : 0;
+      const forward = seat.sitter.parts.loin?.studyWrap ? seat.forward
+        : BL.crew.shellRig(seat.sitter) ? seat.sitter.traits.shell.controls.seatForward : BL.models.deepBody(seat.sitter) ? seat.frontClearance : 0;
       seat.sitter.root.position.x = seat.x - f.sn * forward;
       seat.sitter.root.position.z = seat.z - f.cs * forward;
       seat.sitter.root.rotation.y = seat.ry;
@@ -1744,7 +1759,7 @@
       targets.push(n);
     }));
     // The rooms' door keypads (`hangar-keypad.js`), dimmed with the glass; the Ooga stands still while one is open, and
-    // Tess, if she is coming over or offering, goes back to work.
+    // Tess, if her pop-up is on and she is coming over or offering, goes back to work.
     const pads = [{ ...HM.controlRoom().keypad, name: "Control room" }, ...HM.sideRooms().map((r, i) => ({ ...r.keypad, name: `Crew room ${i + 1}` })),
       { ...HM.commandRoom().keypad, name: "Command & Observation", bias: DETAIL_BIAS - 0.2 }];
     scene.keypad = BL.hangarKeypad.create({ audio, hud, pads, hold: (on) => {
@@ -1763,9 +1778,9 @@
     input.add(scene.terminals.projector, { kind: "projector", preset: null }, { radius: 1.2 });
     input.add(scene.terminals.screen, { kind: "screen", preset: null }, { radius: 4.5 });
     targets.push(scene.terminals.projector, scene.terminals.screen);
-    // Tess, the Factory's guide, helping out in here (`hangar-guide.js`): she greets whoever walks in once a page and
-    // shows them round, answers questions about the Jet, and flies to distract Kortik's Sis while she smashes it. Her
-    // beam finds Sis wherever she is (`sisHead`), and the projector and its screen.
+    // Tess, the Factory's guide, helping out in here (`hangar-guide.js`): she flies her round of its work spots
+    // and goes to distract Kortik's Sis while she smashes the Jet. With her pop-up on she also greets, shows visitors
+    // round and answers questions, her beam finding Sis wherever she is (`sisHead`), and the projector and its screen.
     scene.sisHead = { x: 0, y: 0, z: 0 };
     scene.guide = BL.hangarGuide.create({
       parent: root, input, fx, camera, pilot, visitor: () => people && people.player, world, hud, coarse: COARSE, landing: true,
@@ -1813,7 +1828,7 @@
     if (playerName) {
       // Keep the visitor's weapons and magazines across the doorway, as the hall does.
       playerWorld = { level: 0, weapons: world.weapons, magazine: world.magazine };
-      const shared = { root, input, hud, game, world: playerWorld, playerName, weaponsEnabled: true, fx, viewYaw: 0, outsideActors, outsideActorHeight: BL.remotePlayers.BODY_HEIGHT, groundAt: groundFor, walkable: walkableFor, flyable: flyableFor, clipProjectileTarget, absorbProjectile, reloadPolicy,
+      const shared = { headCeiling: () => HALL.h, root, input, hud, game, world: playerWorld, playerName, weaponsEnabled: true, fx, viewYaw: 0, outsideActors, outsideActorHeight: BL.remotePlayers.BODY_HEIGHT, groundAt: groundFor, walkable: walkableFor, flyable: flyableFor, clipProjectileTarget, absorbProjectile, reloadPolicy,
         useNear: (x, z, reach, feet) => scene.keypad.useNear() || scene.fire.useNear(x, z, reach, feet) || scene.terminals.useNear(x, z, reach, feet) || scene.sis.useNear() || getIn(scene.forklift, people.player) };
       shared.onModelChange = () => {
         if (!avatar) return;
@@ -2182,7 +2197,7 @@
         if (!touch) rows.push(H.row(BL.controls.shortcutKeys("resetView"), "Reset camera"), H.row(BL.controls.shortcutKeys("escape"), "Release cursor · leave"));
         return { title: "Lightning Jet Hangar · Forklift", rows };
       }
-      const help = pilot.controlsHelp(touch); help.title = "Lightning Jet Hangar · " + help.title; return help;
+      const help = BL.crew.signatureHelp(pilot.controlsHelp(touch), pilot.player, touch); help.title = "Lightning Jet Hangar · " + help.title; return help;
     },
     controlsHelpHold: on => { pilot.controls.reset(); pilot.setMenuOpen(on, false); },
     id: "hangar", enter, update, overlay, onDonation, onKey, renderOpts: RENDER_OPTS, leave, stats, liveGeometry,

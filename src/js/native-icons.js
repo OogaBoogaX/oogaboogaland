@@ -1,11 +1,15 @@
-// The sheet's tab icons as pixel paths, shared by the island's panel tabs and the Ooga Chat app (src/ooga-chat/), so
+// Pixel icons shared by the island menu and Ooga Chat (src/ooga-chat/), so
 // neither redraws them. `svg(name)` returns a fresh element; an element carrying `data-native-icon="<name>"` gets one
-// prepended by `fill(root)` (hud.js fills the island's tabs at load). `cloud` is Ooga Chat's mark, which its build also
+// prepended by `fill(root)` (hud.js fills the island's menu at load). `cloud` is Ooga Chat's mark, which its build also
 // draws as the app's favicons and icons (scripts/ooga-chat.mjs), and `dsb` DSB Land's destination mark; `voice()` is the roster's voice mark (the microphone, `mic`, and `drawMic` on a canvas), which hud.js and Ooga Chat both draw, and `link()` with `LINK_WORDS` the voice link's.
 (() => {
   "use strict";
   const BL = window.BL = window.BL || {};
   const NS = "http://www.w3.org/2000/svg";
+  // The dropdown triangle on the island, World Map and Ooga Chat. The views own images in Chat.
+  // native.css uses the same SVG for the select arrow and the button mask.
+  const caret = `<svg xmlns="${NS}" viewBox="0 0 10 5"><path fill="#f3efe4" d="M0 0h10L5 5Z"/></svg>`;
+  window.document?.documentElement?.style?.setProperty?.("--dropdown-caret", `url("data:image/svg+xml,${encodeURIComponent(caret)}")`);
   // name: [class, viewBox, crisp, [[fill, d, class?], ...]] or a circle list for the round online mark.
   const ICONS = {
     bananas: ["banana-icon", "-0.5 0 9 10", true, [
@@ -25,22 +29,18 @@
       ["#f3efe4", "M1 1h7v5H4v1H3v1H2V6H1z"],
       ["#5c4425", "M2 3h1v1H2zM4 3h1v1H4zM6 3h1v1H6z"]]],
     // Ooga Chat's mark: the outlined cloud under three dots in the purple of its speakers, the middle one a pixel higher.
-    // A part's third entry is its class: on a side-docked panel's tab the outer two dots stand a pixel nearer the middle
-    // (`cloud-near`, shown there by native.css in place of `cloud-wide`); the app's favicons draw the wide ones alone.
     cloud: ["cloud-icon", "0 0 11 11", true, [
       ["#2b1b10", "M5 1h1v1H5zM4 2h1v1H4zM6 2h1v1H6zM5 3h1v1H5zM4 5h3v1H4zM2 6h2v1H2zM7 6h2v1H7zM1 7h1v2H1zM9 7h1v2H9zM2 9h7v1H2z"],
-      ["#2b1b10", "M1 2h1v1H1zM0 3h1v1H0zM2 3h1v1H2zM1 4h1v1H1zM9 2h1v1H9zM8 3h1v1H8zM10 3h1v1H10zM9 4h1v1H9z", "cloud-wide"],
-      ["#2b1b10", "M2 2h1v1H2zM1 3h1v1H1zM3 3h1v1H3zM2 4h1v1H2zM8 2h1v1H8zM7 3h1v1H7zM9 3h1v1H9zM8 4h1v1H8z", "cloud-near"],
+      ["#2b1b10", "M1 2h1v1H1zM0 3h1v1H0zM2 3h1v1H2zM1 4h1v1H1zM9 2h1v1H9zM8 3h1v1H8zM10 3h1v1H10zM9 4h1v1H9z"],
       ["#f3efe4", "M4 6h3v1H4zM2 7h7v2H2z"],
       ["#b18aff", "M5 2h1v1H5z"],
-      ["#b18aff", "M1 3h1v1H1zM9 3h1v1H9z", "cloud-wide"],
-      ["#b18aff", "M2 3h1v1H2zM8 3h1v1H8z", "cloud-near"]]],
+      ["#b18aff", "M1 3h1v1H1zM9 3h1v1H9z"]]],
     // The Ember Den's seat: a playing card with a black spade.
     poker: ["poker-icon", "0 0 9 10", true, [
       ["#2b1b10", "M1 0h7v1H1zM0 1h1v8H0zM8 1h1v8H8zM1 9h7v1H1z"],
       ["#f3efe4", "M1 1h7v8H1z"],
       ["#151312", "M4 2h1v1H4zM3 3h3v1H3zM2 4h5v2H2zM4 6h1v1H4zM3 7h3v1H3z"]]],
-    // DSB Land's destination mark, the same paths as the island's `dsb-island-icon` (the suite holds them equal).
+    // DSB Land's destination mark.
     dsb: ["dsb-island-icon", "0 0 64 48", false, [
       ["#195c78", "m3 30 9-8 30-6 18 12-5 11-23 7-24-6z"],
       ["#d8bd7b", "m7 28 12-10 7-12 13 4 7 11 11 7-6 8-21 7-20-7z"],
@@ -54,7 +54,7 @@
   // The roster's voice mark, the microphone (`mic`, below) in currentColor; a stylesheet shows the parts each state needs:
   // hollow in voice, filling with the voice's level while speaking, crossed out when muted or silenced here.
   const voice = () => mic();
-  // The same microphone on a canvas (the nameplates over Oogas, remote-players.js and island-view.js): `size` pixels square
+  // The same microphone on a canvas (the nameplates over Oogas, remote-players.js): `size` pixels square
   // at `x`, `y` in `color`, its capsule filled from the bottom by `level` (0 to 1), and crossed out when `muted`, its slash
   // edged in `edge` as the names are. Its paths are made once; nothing is allocated a draw.
   let micPaths = null;
@@ -94,9 +94,8 @@
     el.setAttribute("viewBox", viewBox);
     if (crisp) el.setAttribute("shape-rendering", "crispEdges");
     el.setAttribute("aria-hidden", "true");
-    for (const [fill, shape, partClass] of parts) {
+    for (const [fill, shape] of parts) {
       const part = document.createElementNS(NS, typeof shape === "number" ? "circle" : "path");
-      if (partClass) part.setAttribute("class", partClass);
       if (typeof shape === "number") {
         part.setAttribute("cx", "4.5"); part.setAttribute("cy", "4.5"); part.setAttribute("r", String(shape));
       } else part.setAttribute("d", shape);
@@ -123,7 +122,8 @@
   };
   const LINK_WORDS = Object.freeze({
     none: (name) => `Ask ${name} to link voices`,
-    asked: (name) => `Waiting for ${name} to link back: click to cancel`,
+    asked: (name) => `Waiting for ${name} to link back. Click to cancel`,
+    incoming: (name) => `${name} wants to link voices. Click to accept`,
     linked: (name) => `Voices linked with ${name}: click to unlink`,
   });
   // The microphone, drawn smooth in currentColor on a 24-unit grid: a capsule, its yoke and stand. `mic-level` fills the

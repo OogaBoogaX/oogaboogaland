@@ -1,4 +1,4 @@
-// VAC 3 • Published one-time variants, checked against the merchant's Shopify catalog.
+// VAC 6 • Published one-time variants, checked against the merchant's Shopify catalog.
 // A code contains only the contents, never a customer, a price, or a checkout token.
 (() => {
   "use strict";

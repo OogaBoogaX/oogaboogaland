@@ -11,7 +11,7 @@ import { allowed, fromSite, readBody, refusal } from "./http.js";
 import { readSession } from "./session.js";
 import { chatParam } from "./chats.js";
 
-export const MEDIA_OPS = ["ice", "renegotiate", "leave", "receive/open", "receive/sync", "receive/close", "publish/open", "publish/offer", "publish/ready", "publish/close"];
+export const MEDIA_OPS = ["gameplay", "ice", "renegotiate", "leave", "receive/open", "receive/sync", "receive/close", "publish/open", "publish/offer", "publish/ready", "publish/close"];
 const BODY_MAX = 256 * 1024;
 
 export const handleMedia = async (request, env, url, deps) => {

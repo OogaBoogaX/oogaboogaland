@@ -1,0 +1,138 @@
+// One island publisher per hosted chat. The browser never supplies a provider session or a remote track name.
+// A pending seat counts toward admission until playback starts or negotiation expires. Voice has its own sessions.
+import { sfuClient } from "./sfu.js";
+
+const MAX = 25, PENDING = 30000, TRACKS = ["picture", "soundscape"];
+const reply = (data = {}, status = 200) => Response.json(data, { status, headers: { "cache-control": "no-store" } });
+const fail = (code, status = 409) => reply({ error: { code, retryable: status !== 403 } }, status);
+const sdp = (value) => typeof value === "string" && value.startsWith("v=0");
+
+export const createGameplay = (aud, sfu = sfuClient(aud.env, (...args) => aud.sfuMeasured(...args))) => {
+  const peers = new Map(), storage = aud.ctx.storage;
+  let source = null, phase = "paused", muted = false;
+  const info = () => ({ phase, muted, full: peers.size > MAX });
+  const save = () => peers.size ? storage.put("gameplay", { peers: [...peers], phase, muted }) : storage.delete("gameplay");
+  const changed = () => {
+    aud.background(save());
+    if (aud.chat && !aud.roles.ended) aud.sendChatInfo();
+  };
+  const host = (c) => c && c.id === aud.roles.host && c.principal === "ob_" + c.id.slice(3);
+  const drain = (peer) => {
+    if (peer.session) aud.background(aud.media.queueClose(peer.session, [], true).then(() => aud.scheduleAlarm()));
+  };
+  const stop = (next = "paused") => {
+    for (const peer of peers.values()) drain(peer);
+    source = null;
+    peers.clear();
+    phase = next;
+    changed();
+  };
+  const drop = (key) => {
+    const peer = peers.get(key);
+    if (!peer) return;
+    if (peer === source) return stop("reconnecting");
+    drain(peer);
+    peers.delete(key);
+    changed();
+  };
+  const sweep = (now) => {
+    if (source && !host(aud.model.conns.get(source.key))) return stop();
+    for (const [key, peer] of peers) if (!aud.model.conns.has(key) || peer.until <= now) drop(key);
+  };
+  const restore = async () => {
+    const data = await storage.get("gameplay");
+    if (!data) return;
+    phase = data.phase;
+    muted = data.muted;
+    for (const [key, peer] of data.peers) {
+      peers.set(key, peer);
+      if (peer.publisher) source = peer;
+    }
+    if (aud.chat?.zone !== "live" || !source) stop();
+    else sweep(Date.now());
+  };
+  const request = async (c, body) => {
+    const { action, token } = body, key = c.connId;
+    if (aud.chat?.zone !== "live" || !c.zone || aud.roles.ended || aud.roles.isRemoved(c.id)) return fail("unavailable", 403);
+    const publishing = action === "publish";
+    if (["publish", "mute", "pause", "stop", "retry"].includes(action)) {
+      if (!host(c) || source && source.key !== key) return fail("host_required", 403);
+      if (action === "stop") {
+        aud.chat.zone = "none";
+        stop();
+        await storage.put("chat", aud.chat);
+        aud.listed();
+        return reply();
+      }
+      if (action === "pause" || action === "retry") {
+        stop(action === "retry" ? "reconnecting" : "paused");
+        return reply();
+      }
+      if (action === "mute") { muted = body.muted === true; changed(); return reply(); }
+    }
+    if (!sfu) return fail("gameplay_unavailable", 503);
+    if (typeof token !== "string" || !/^[\w-]{8,64}$/.test(token)) return fail("malformed", 400);
+    let peer = peers.get(key);
+    const current = () => peers.get(key) === peer;
+    try {
+      if (publishing || action === "watch") {
+        if (peer || publishing && source) return fail("already_connected");
+        if (publishing) {
+          if (!sdp(body.sdp) || !Array.isArray(body.mids) || body.mids.length !== 2 ||
+            body.mids[0] === body.mids[1] || !body.mids.every((m) => typeof m === "string" && /^\d{1,6}$/.test(m))) return fail("malformed", 400);
+        } else {
+          if (!source || phase !== "live") return fail("not_live");
+          if (body.playable !== true || body.mbps !== null && (!Number.isFinite(body.mbps) || body.mbps < 0.6)) return fail("connection_weak");
+          if (peers.size > MAX) return fail("viewers_full");
+        }
+        // Reserve before the first await so two requests cannot both win the last place.
+        peer = { key, publisher: publishing, token, until: Date.now() + PENDING, state: "opening" };
+        peers.set(key, peer);
+        if (publishing) { source = peer; phase = "connecting"; }
+        changed();
+        await aud.scheduleAlarm();
+        const { sessionId } = await sfu.newSession();
+        peer.session = sessionId;
+        if (!current()) { drain(peer); return fail("stale_epoch"); }
+        await save();
+        if (!current()) return fail("stale_epoch");
+        const tracks = TRACKS.map((trackName, i) => publishing ? { location: "local", trackName, mid: body.mids[i] }
+          : { location: "remote", trackName, sessionId: source.session });
+        const result = await sfu.newTracks(sessionId, publishing ? { tracks, sessionDescription: { type: "offer", sdp: body.sdp } } : { tracks });
+        if (!current()) { drain(peer); return fail("stale_epoch"); }
+        if (result.tracks?.length !== 2 || result.tracks.some((t) => t.errorCode || typeof t.mid !== "string") ||
+          !sdp(result.sessionDescription?.sdp)) throw Error("tracks unavailable");
+        peer.state = publishing ? "connecting" : "answer";
+        await save();
+        return reply({ sessionDescription: result.sessionDescription });
+      }
+      if (!peer || token !== peer.token) return fail("stale_epoch");
+      if (action === "close") { drop(key); return reply(); }
+      if (action === "answer" && peer.state === "answer" && sdp(body.sdp)) {
+        peer.state = "answering";
+        await sfu.renegotiate(peer.session, body.sdp);
+        if (!current()) return fail("stale_epoch");
+        peer.state = "connecting";
+        await save();
+        return reply();
+      }
+      if (action === "ready" && peer.state === "connecting") {
+        peer.until = Infinity;
+        peer.state = "playing";
+        if (peer === source) phase = "live";
+        changed();
+        return reply();
+      }
+      return fail("malformed", 400);
+    } catch {
+      if (peer && current()) drop(key);
+      return fail("gameplay_unavailable", 503);
+    }
+  };
+  const next = () => {
+    let at = Infinity;
+    for (const peer of peers.values()) at = Math.min(at, peer.until);
+    return at;
+  };
+  return { info, request, restore, stop, drop, sweep, next };
+};

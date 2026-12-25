@@ -265,8 +265,8 @@
       save(state);
     };
     const resetAll = () => {
-      if (BL.mineSim) BL.mineSim.clear();
       try {
+        localStorage.removeItem("oogaboogaland.mine"); // Ooga Mine's own save (mine-sim.js, whose code may not be here yet).
         localStorage.removeItem(STORAGE_KEY);
         localStorage.removeItem("oogaboogaland.rescue.v1.shared");
         localStorage.removeItem("oogaboogaland.rescue.v1"); // Free Puppies Rescue's own save (rescue-dsb.js).

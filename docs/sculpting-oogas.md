@@ -28,6 +28,10 @@ inspection. The island uses the same [sculpt](../src/js/ooga-sculpt.js) and
 two sample names require the flag. Open a real generated handle without it
 to see that contributor’s colours, height and stone. Stop with **Ctrl+C**.
 
+Both default builds get their skin tone, hair and iris colour from the
+handle. The eyebrows match the hair, including when a player changes
+hair colour in the Studio. Worn eyes and colour choices take precedence.
+
 **What travels with a character?** A character can supply shapes, colours,
 pivots, measurements and supported poses. Use the stock body or
 [Body Frame V2](make-your-ooga.md#body-frame-v2) where it fits. The studies also
@@ -106,6 +110,36 @@ palm against the cuff at full extension and the shoulder at full lift.
 | Rifle carry | In the study the right hand holds the stock and the left supports the wood up front. Follow each forearm straight into its palm. |
 | Rifle combat | In the study the right hand holds the pistol grip and the left drops free. Only the index finger reaches the trigger. Fit the fingers and elbows after the camera updates the aim. Check the guard, recoil, reload and return to carry. |
 
+## Fitting a seat or a prop
+
+Give a chair all three armrest measurements in metres. Set `armTop` above
+`seat.floor`, `armX` from the seat centre to the centre of either pad, and
+`armFront` to the forward edge of the pad from the seat centre. For a
+table, set `counterHeight` above the floor and `counterEdge` to its near
+edge measured forward from the seat centre. The rig accounts for the
+sitter sliding forward. Check the elbows and fingertips at both ends of
+the height range, including fingers curling over the lip. Free hands
+rest on the lap if there's no support in reach. A held prop or active
+grip takes priority on that hand.
+
+For a fixed bar, give the seat a `grip` with `x` (half the
+distance between palms), `z` (forward from the rider) and `above` (height
+above the cushion). A wheel can offset both hands with `shift` and give the
+rim tangent with `ay` and `az`. Use `overhand: true` on horizontal gym bars.
+
+For moving handles set `grip.moving`. After the crew update, limit the
+stroke with `BL.oogaRig.barReach` and pass the same contact point to the
+prop and `BL.oogaRig.bar`. Those helpers use the character's local frame,
+so subtract the root height from the bar height. Use `BL.oogaRig.grasp`
+for independent hands. For a tool carried in the right hand, set
+`seat.handProp` and mount the handle along local X through `fingersR`.
+Keep the existing pose for characters without the sculpted rig.
+
+Check both builds and the extremes of player height. Look along the handle
+at both ends of its travel. Check the thumb underneath, the wrist against
+the rail, and the elbow against the chair. Check the free hand, the feet
+and the bottom of any carried item against the ground too.
+
 ## Hair and clothing from both sides
 
 **Find the kind of hole first.** A whole surface disappearing as you turn
@@ -161,8 +195,11 @@ is closed.
    the walking deformation starts from the rest mesh each frame with
    weights prepared once. Keep moving vertices private to each wearer.
    Share immutable shapes and avoid allocations in the frame loop.
-3. Inspect both the chair and the ground sit. Use the V2 seat shapes for
-   the lap. On a bed or hammock, let the centre fold settle between the
+3. Inspect both the chair and the ground sit. V2 selects a fitted shape
+   for each. Keep the whole lined wrap pinned to the tie, close around the
+   hips and over both thighs. Check the back and sides against the cushion
+   and allow for the higher knee on the ground.
+   On a bed or hammock, let the centre fold settle between the
    legs with continuous coverage underneath. Check midway through a roll
    as well as at rest. Repair openings on the mesh even if the normal
    orbit camera cannot reach them.

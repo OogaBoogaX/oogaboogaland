@@ -638,7 +638,9 @@
       if (matrixActive || matrixPermanentCave && hasMatrixReceiver(node) || g.matrixGlyph || g.matrixLocalGlyphSurface || g.clipPlane || g.clipSlab || g.clipSlab2 || g.clipMinY !== undefined || g.clipMaxY !== undefined || cutawayRegionCount || cutawayMaxY < Infinity || g.projective || g.portalSurface || g.lakeBody || g.lakeWaves || g.lakeChargeRise || node.matrixCloud || node.mirror || node.mirrorPortal || node.mirrorShard || node.mirrorRippleOnly || g.reflector) return false;
       return true;
     };
+    let cullBox = null;
     const boxOutsideView = (w, b, margin) => {
+      if (cullBox && cullBox(w, b)) return true;
       let outside = 31;
       for (let corner = 0; corner < 8 && outside; corner++) {
         const x = b[corner & 1 ? "max" : "min"][0], y = b[corner & 2 ? "max" : "min"][1], z = b[corner & 4 ? "max" : "min"][2];
@@ -688,6 +690,44 @@
       }
       blockBounds.set(packed, blocks);
       return blocks;
+    };
+    // The immutable island and hall meshes span many rooms. Index by
+    // first vertex, but include every corner in the cell bound. Keep their
+    // original paint order and retain the index only as long as the mesh.
+    const meshCells = new WeakMap();
+    const visibleCells = (geometry, w) => {
+      const { verts, faces } = geometry;
+      let cells = meshCells.get(faces);
+      if (!cells) {
+        cells = new Array(faces.length);
+        const bins = new Map(), list = [];
+        for (let i = 0; i < faces.length; i++) {
+          const indices = faces[i].i, first = indices[0] * 3;
+          const key = Math.floor(verts[first]) + 1024 * Math.floor(verts[first + 1]) +
+            1048576 * Math.floor(verts[first + 2]);
+          let cell = bins.get(key);
+          if (!cell) {
+            cell = { min: [Infinity, Infinity, Infinity], max: [-Infinity, -Infinity, -Infinity], hidden: false };
+            list.push(cell);
+            bins.set(key, cell);
+          }
+          cells[i] = cell;
+          for (let j = 0; j < indices.length; j++) {
+            const at = indices[j] * 3;
+            for (let k = 0; k < 3; k++) {
+              cell.min[k] = Math.min(cell.min[k], verts[at + k]);
+              cell.max[k] = Math.max(cell.max[k], verts[at + k]);
+            }
+          }
+        }
+        cells.list = list;
+        meshCells.set(faces, cells);
+      }
+      for (let i = 0; i < cells.list.length; i++) {
+        const cell = cells.list[i];
+        cell.hidden = boxOutsideView(w, cell, 3);
+      }
+      return cells;
     };
     const shadeNode = (node, reflectionClip = null) => {
       const objectClip = reflectionClip || node.geometry.clipPlane;
@@ -746,8 +786,11 @@
       if (faces) {
         const cursor = faceCursor(node.geometry);
         const packed = cursor && node.geometry.compactGeometry;
+        const cells = cullBox && !packed && (node.geometry.voxel || node.canvasCells) && faces.length >= 1024 && canCullBox(node) ?
+          visibleCells(node.geometry, w) : null;
         const blocks = packed && packed.count >= 256 && canCullBox(node) ? boundsForBlocks(packed) : null;
         for (let index = 0, total = faces.length; index < total; index++) {
+          if (cells && cells[index].hidden) continue;
           if (blocks && !(index % FACE_BLOCK) && boxOutsideView(w, blocks[index / FACE_BLOCK], 3)) { index += FACE_BLOCK - 1; continue; }
           const face = cursor ? BL.compactGeometry.readFace(node.geometry, index, cursor) : faces[index];
           const idx = cursor ? cursor.i.data : face.i, start = cursor ? cursor.i.start : 0, count = face.i.length;
@@ -1464,7 +1507,20 @@
       const rec=acquire();rec.tile=canvas;rec.tileScale=scale;rec.band=solids && above ? 3 : 0;rec.depth=depth;rec.depthOffset=rec.matrixGlyph=rec.line=false;
       rec.pts[0]=x;rec.pts[1]=y;rec.pts[2]=w;rec.pts[3]=h;
     };
-    const gatherNode = (node) => {
+    // A personal part can fail during culling as well as shading. Roll back
+    // this part's draw list and let traversal continue with the other actors.
+    const gatherPersonal = (node, gather) => {
+      const owner = node.geometry.personalBody;
+      if (owner.failed) return;
+      const before = poolUsed;
+      try { gather(node); }
+      catch {
+        poolUsed = before;
+        BL.characterLive.failMesh(owner);
+      }
+    };
+    const gatherNode = node => node.geometry?.personalBody ? gatherPersonal(node, gatherPart) : gatherPart(node);
+    const gatherPart = (node) => {
       if(node.canvasLayer){
         if(outsideView(node) || pastFog(node))return;
         const layer=node.canvasLayer;
@@ -1833,7 +1889,8 @@
     const originalView = mat4.create(), actorReflection = mat4.create(), actorView = mat4.create();
     const reflectedEye = { x: 0, y: 0, z: 0 }, actorPlane = new Float64Array(4);
     let actorGlassFace = null;
-    const gatherReflectedPart = part => {
+    const gatherReflectedPart = part => part.geometry?.personalBody ? gatherPersonal(part, reflectPart) : reflectPart(part);
+    const reflectPart = part => {
       const g = part.geometry;
       if (!g || g.meshRig || hiddenFromCutaway(part)) return;
       const bounds = BL.scene.boundsOf(g), face = actorGlassFace;
@@ -2500,12 +2557,15 @@
       solids = !environmentCapture && !matrixActive && !cutawayRegionCount && !characterProjection && !spotLight &&
         !blacklight && opts.canvasSolids?.begin(layerFrame, eye) ? opts.canvasSolids : null;
       const viewActor = !environmentCapture && opts.beforeView?.();
+      cullBox = !environmentCapture && !orthoMix && !cutawayFade && !opts.viewRoots && opts.canvasCullAt ?
+        opts.canvasCullAt(eye) : null;
       if (opts.viewRoots) {
         for (const node of opts.viewRoots) {
           updateWorld(node, node.parent?.world || null);
           traverseVisible(node, gatherNode);
         }
       } else { updateWorld(root, null); traverseVisible(root, gatherNode); }
+      cullBox = null;
       if (solids) solids.finish(emitTile);
       const mirrorNode = gatheredMirror;
       if (viewActor) { opts.afterView?.(); updateWorld(viewActor.root, viewActor.root.parent?.world || null); }
@@ -2772,7 +2832,7 @@
     }
     return {
       kind: "canvas2d",
-      render,
+      render: BL.scene.withDrawPoses(render),
       resize,
       project,
       ray,
@@ -2780,11 +2840,13 @@
       setScale: () => { },
       releaseGeometry: () => { },
       prepareScene: () => { },
+      prepareProjection: () => { },
       prepareGeometry: () => true,
       prepareGeometrySteps: function* () {},
       prepareSteps: function* () { },
       // Canvas has no resident GPU geometry records.
       geometryRecords: function* () { },
+      geometryReady: () => true,
       createRig: () => null,
       releaseUnused: (live) => { BL.models.addLods(live); canvasShades.release(live); if (environment.source && !live.has(environment.source.geometry)) destroyEnvironment(); return 0; },
       dispose: () => {

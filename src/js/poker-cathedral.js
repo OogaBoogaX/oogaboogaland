@@ -36,13 +36,14 @@
     const g=M.panel({w,h,tilesX:1,tilesY:1,color:"#ffffff",emissive:e});
     if(typeof CanvasRenderingContext2D==="undefined")return g;
     const canvas=document.createElement("canvas");canvas.width=cw;canvas.height=ch;
-    paint(canvas.getContext("2d",{willReadFrequently:read}),cw,ch);g.castShadow=false;
+    if(paint)paint(canvas.getContext("2d",{willReadFrequently:read}),cw,ch);
+    g.castShadow=false;
     g.imageSurface={canvas,rect:[-w/2,-h/2,w,h],smooth:true,version:1};
     return g;
   };
   // Cut the inscription and border into one height field. The two lips of
   // each groove catch different amounts of light against the brushed metal.
-  const engrave=(c,w,h,title,line,single=false)=>{
+  const engrave=function* (c,w,h,title,line,single,slice){
     c.textAlign="center";c.textBaseline="middle";c.fillStyle="white";c.strokeStyle="white";
     const inset=single?4:7;
     c.lineWidth=2;c.strokeRect(inset,inset,w-2*inset,h-2*inset);
@@ -62,6 +63,7 @@
     const mask=c.getImageData(0,0,w,h).data,pixels=c.createImageData(w,h),rgb=pixels.data;
     const random=BL.math.mulberry32(BL.math.fnv1a(title));
     for(let y=0;y<h;y++){
+      if(!(y&15))yield* BL.buildTasks.pause(slice);
       const brush=(random()-.5)*3.6;
       for(let x=0;x<w;x++){
         const i=4*(y*w+x),cut=mask[i+3]/255;
@@ -79,7 +81,11 @@
     }
     c.putImageData(pixels,0,0);
   };
-  const plaque=(title,line)=>sheet(.94,.24,768,192,(c,w,h)=>engrave(c,w,h,title,line),.17);
+  const plaque=function* (title,line,slice){
+    const g=sheet(.94,.24,768,192,null,.17);
+    if(g.imageSurface)yield* engrave(g.imageSurface.canvas.getContext("2d",{willReadFrequently:true}),768,192,title,line,false,slice);
+    return g;
+  };
   const relic=i=>{
     const p=[];
     if(i===0){
@@ -167,8 +173,10 @@
   // Four roundels read clockwise from the hearth. All dimensions below are in
   // the glazier's 512-unit cartoon; the floor uses a higher-resolution impression.
   const studioRadius=4.60;
-  const studioGlass=M.cached(()=>{
-    const g=circle(studioRadius,1024,(c,size)=>{
+  const studioGlass=M.cachedSteps(function* (slice){
+    const size=1024,g=circle(studioRadius,size,null,.55);
+    if(g.imageSurface){
+      const c=g.imageSurface.canvas.getContext("2d",{willReadFrequently:true});
       c.translate(size/2,size/2);c.scale(size/512,size/512);
       c.lineJoin=c.lineCap="round";
       const lead="#14251e",silver="#abc8ac",peridot="#8fc45a",jade="#55bc85";
@@ -242,7 +250,7 @@
       // silhouette, including every surviving wisp, before adding its soft halo.
       const stamp=document.createElement("canvas");
       const side=stamp.width=stamp.height=Math.ceil(size*168/512);
-      const pen=stamp.getContext("2d");
+      const pen=stamp.getContext("2d",{willReadFrequently:true});
       const logoScale=.423*size/512;
       pen.translate(side/2,side/2);pen.scale(logoScale,-logoScale);
       const flame=new Path2D();
@@ -252,6 +260,7 @@
         flame.closePath();
       }
       pen.fillStyle="#fff";pen.fill(flame,"evenodd");
+      yield* BL.buildTasks.pause(slice);
       const glass=pen.getImageData(0,0,side,side),mask=glass.data;
       let left=side,right=0,top=side,bottom=0;
       for(let y=0;y<side;y++)for(let x=0;x<side;x++){
@@ -276,18 +285,22 @@
       const rand=BL.math.mulberry32(2011);
       c.globalCompositeOperation="soft-light";
       for(let i=0;i<3600;i++){
+        if(!(i&255))yield* BL.buildTasks.pause(slice);
         const x=rand()*512-256,y=rand()*512-256;
         c.beginPath();c.moveTo(x,y);c.quadraticCurveTo(x+2,y-1,x+3+rand()*9,y-2+rand()*3);
         c.strokeStyle=i%3?"rgba(230,255,234,.30)":"rgba(16,40,27,.33)";c.lineWidth=.35+rand()*1.2;c.stroke();
       }
       c.globalCompositeOperation="source-over";
       // The solder stays dense while each coloured pane transmits the city below.
+      yield* BL.buildTasks.pause(slice);
       const pixels=c.getImageData(0,0,size,size),rgba=pixels.data;
       for(let i=0;i<rgba.length;i+=4){
+        if(!(i&65535))yield* BL.buildTasks.pause(slice);
         const green=rgba[i+1];
         rgba[i+3]=green<50?220:Math.round(49+.53*green);
       }
       c.putImageData(pixels,0,0);
+      yield* BL.buildTasks.pause(slice);
       // Milky streaks follow the draw of the glass. The thinner streaks transmit
       // more of the surrounding green, with a few small seed bubbles in the sheet.
       for(let y=0;y<side;y++)for(let x=0;x<side;x++){
@@ -300,6 +313,7 @@
         mask[i]=218+31*milk+4*depth;mask[i+1]=230+22*milk;
         mask[i+2]=225+22*milk+5*depth;mask[i+3]*=.75+.18*milk;
       }
+      yield* BL.buildTasks.pause(slice);
       pen.putImageData(glass,0,0);
       pen.save();pen.clip(flame,"evenodd");pen.setTransform(1,0,0,1,0,0);
       for(let i=0;i<150;i++){
@@ -317,8 +331,6 @@
       c.setTransform(1,0,0,1,0,0);
       c.shadowColor="rgba(234,251,235,.32)";c.shadowBlur=size*.006;
       c.drawImage(stamp,size/2-cx,size/2-cy);
-    },.55,true);
-    if(g.imageSurface){
       const {canvas,rect}=g.imageSurface;
       g.imageSurface={rect,fallback:()=>canvas,cutout:true,soft:true,blend:"alpha",bright:.18};
     }
@@ -336,11 +348,11 @@
       pixels.data[i+3]=Math.round(23*Math.exp(-3*u*u)*(1-h)**1.8);
     }
     c.putImageData(pixels,0,0);
-    g.castShadow=false;g.imageSurface={rect:[-.5,0,1,1],blend:"add",soft:true,cutout:true,bright:.03,fallback:()=>veil};
+    g.castShadow=false;g.imageSurface={rect:[-.5,0,1,1],blend:"add",soft:true,cutout:true,bright:.03,bakedLight:true,fallback:()=>veil};
     return g;
   });
-  const logoRays=(room,add,y)=>{
-    const image=studioGlass().imageSurface?.fallback();
+  const logoRays=(room,add,y,floorGlass)=>{
+    const image=floorGlass.imageSurface?.fallback();
     const rays=[];
     if(!image)return rays;
     const context=image.getContext("2d"),size=image.width,metres=2*studioRadius/size;
@@ -358,21 +370,55 @@
     }
     return rays;
   };
+  const webpBitmap=async (src,options={})=>{
+    // Give the decoder compressed bytes directly. Copying a decoded <img>
+    // into WebGL can synchronously decode the survey again.
+    // The staged site moves embedded art to hashed files on the same origin.
+    if(!src.startsWith("data:")){
+      const response=await fetch(src,{mode:"same-origin"});
+      if(!response.ok)throw new Error("Chapel image unavailable");
+      return createImageBitmap(await response.blob(),options);
+    }
+    const data=src.slice(src.indexOf(",")+1);
+    let bytes;
+    if(Uint8Array.fromBase64)bytes=Uint8Array.fromBase64(data);
+    else{
+      const raw=atob(data);bytes=new Uint8Array(raw.length);
+      for(let i=0;i<raw.length;i++)bytes[i]=raw.charCodeAt(i);
+    }
+    return createImageBitmap(new Blob([bytes],{type:src.slice(5,src.indexOf(";"))}),options);
+  };
   // Look through the stationary leadwork at a twenty-kilometre survey. Keep the
   // photograph's edges outside the aperture, even at a grazing angle from the door.
-  const cityView=(room,r,add,y)=>{
+  const cityView=(room,r,add,y,lite)=>{
     const city=disk(studioRadius,1),rect=[-6,-6,12,12],nadir=new Float32Array([.5,.5]);
-    let image,flat,ground,scatter,lastX=-1,lastY=-1,lastSpan=0;
-    const asset={load(){
+    let image,heights,flat,ground,scatter,lastX=-1,lastY=-1,lastSpan=0;
+    const asset={async bitmap(limit){
+      // Both layers have the same row count. Resize together only for small GPUs.
+      const side=Math.min(1024,Math.floor(limit/4));
+      const layers=await Promise.allSettled([
+        webpBitmap(BL.pokerMinneapolisArt,side<1024?{resizeWidth:3*side,resizeHeight:3*side}:{}),
+        webpBitmap(BL.pokerMinneapolisHeights,side<1024?{resizeWidth:side,resizeHeight:3*side}:{})
+      ]);
+      const failure=layers.find(layer=>layer.status==="rejected");
+      if(failure){
+        for(const layer of layers)layer.value?.close();
+        throw failure.reason;
+      }
+      return [layers[0].value,layers[1].value];
+    },load(){
       if(!image){image=new Image();image.src=BL.pokerMinneapolisArt;}
       return image;
+    },heights(){
+      if(!heights){heights=new Image();heights.src=BL.pokerMinneapolisHeights;}
+      return heights;
     }};
     const fallback=()=>{
       const photo=asset.load();
       if(!flat){flat=document.createElement("canvas");flat.width=flat.height=1;}
       if(!photo.naturalWidth)return flat;
       if(!ground){
-        const side=photo.naturalWidth*3/4;
+        const side=photo.naturalWidth;
         flat.width=flat.height=Math.min(1536,side);
         const ctx=flat.getContext("2d");
         ctx.drawImage(photo,0,0,side,photo.naturalHeight,0,0,flat.width,flat.height);
@@ -406,8 +452,8 @@
     add(room,city,0,y,0).rotation.x=-Math.PI/2;
     return eye=>{
       const x=eye.x-r.x,north=r.z-eye.z,height=Math.max(.3,eye.y-r.y-y);
-      // Preload on approach even when looking away. A visible disk always gets the original survey.
-      if(!image && x*x+north*north<100)asset.load();
+      // Canvas draws from the original survey. WebGL readies its own bitmap.
+      if(lite && !image && x*x+north*north<100)asset.load();
       const distance=Math.hypot(x,north,height),span=11.8+1.4*height/distance;
       const margin=(span/2-studioRadius)*.94;
       rect[0]=-span/2+margin*x/distance;rect[1]=-span/2+margin*north/distance;
@@ -537,7 +583,8 @@
       object.scale.x=object.scale.y=object.scale.z=.245;relics.push(object);
       items[items.length-1].extraTarget=object;
       // A small bronze tablet fastened to the bole below the opening.
-      const p=tree.plaqueFront,tablet=add(shrine,plaque(title,line),p.x,p.y,p.z+.020);
+      yield* BL.buildTasks.pause(slice);
+      const p=tree.plaqueFront,tablet=add(shrine,yield* plaque(title,line,slice),p.x,p.y,p.z+.020);
       tablet.scale.x=.18;tablet.scale.y=.21;
       add(shrine,box(p.x,p.y,p.z-.003,.169,.051,.041,"#76583c",.16));
       const off=bay*8;
@@ -546,7 +593,7 @@
       hollowLights[off+3]=.94;
       hollowLights[off+4]=.85;hollowLights[off+5]=.34;hollowLights[off+6]=.10;
       if(i===2 || i===3){
-        const ins=plaque(i===2?"THE TIMES":"Running bitcoin",i===2?"03/Jan/2009 · Chancellor on brink of second bailout for banks":"");
+        const ins=yield* plaque(i===2?"THE TIMES":"Running bitcoin",i===2?"03/Jan/2009 · Chancellor on brink of second bailout for banks":"",slice);
         const label=add(object,ins,0,i===2?0:-.15,.078);label.scale.x=.42;label.scale.y=.62;
       }
     }
@@ -590,15 +637,17 @@
     // Keep the opaque survey just above the turf at the rim. The leaded
     // panes need depth clearance over it even from a long camera boom.
     const inlayY=BL.pokerFloor.Y+.006;
-    const city=cityView(windowLight,r,add,inlayY-.014);
+    const city=cityView(windowLight,r,add,inlayY-.014,lite);
     yield* BL.buildTasks.pause(slice);
-    const rays=logoRays(windowLight,add,inlayY+.003);
+    const floorGlass=yield* studioGlass.steps(slice);
+    yield* BL.buildTasks.pause(slice);
+    const rays=logoRays(windowLight,add,inlayY+.003,floorGlass);
     yield* BL.buildTasks.pause(slice);
     const view=eye=>{
       city(eye);
       for(const ray of rays)ray.rotation.y=Math.atan2(eye.x-r.x-ray.position.x,eye.z-r.z-ray.position.z);
     };
-    const floorGlass=studioGlass();
+    yield* BL.buildTasks.pause(slice);
     yield* BL.pokerGlassMaterial.fitSteps(floorGlass.imageSurface,"floor",slice);
     const med=add(windowLight,floorGlass,0,inlayY,0);med.rotation.x=-Math.PI/2;
     const flash=circle(studioRadius,512,(c,w)=>{
@@ -708,5 +757,5 @@
       if(tier==="high")for(let i=0;i<dust.length;i++)dust[i].position.y=2.4+(i%5)*.39+.18*Math.sin(time*.44+i);
     }};
   };
-  BL.pokerCathedral={studioRadius,roseGlass,engrave,bayCount,bayWidth,bayCenter,pier,shrineAt,pedestal,installSteps};
+  BL.pokerCathedral={webpBitmap,studioRadius,roseGlass,engrave,bayCount,bayWidth,bayCenter,pier,shrineAt,pedestal,installSteps};
 })();
