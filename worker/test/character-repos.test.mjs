@@ -1695,7 +1695,7 @@ test("contract: the owner selects a private interior and only the visible room r
   const current = async () => (await (await get()).json()).rooms[0];
   const art = rev => get("&interior=" + rev);
   const library = () => ownerLayouts(DB, me.id, true);
-  const change = async (action, index) => editLayout(DB, me.id, { room, action, index, version: (await library()).version }, false, true);
+  const change = async (action, index, name) => editLayout(DB, me.id, { room, action, index, name, version: (await library()).version }, false, true);
   const data = {
     format: "obl-interior-1", name: "Panel", frame: { width: 7.5, depth: 9, height: 4.25 },
     pictures: [], interactions: [],
@@ -1710,6 +1710,16 @@ test("contract: the owner selects a private interior and only the visible room r
   assert.match((await sync()).error, /invalid bedroom layouts/);
   assert.ok(!gh.calls.some(url => url.endsWith("/room-data.json")));
   env.PERSONAL_ROOM_ART = "1";
+  gh.room = proposal.replace("room-data.json", "../room-data.json");
+  assert.match((await sync()).error, /invalid bedroom layouts/);
+  assert.ok(!gh.calls.some(url => url.endsWith("/room-data.json")));
+  gh.room = proposal;
+  assert.ok(await change("duplicate", 0, "Private"));
+  assert.ok(await change("duplicate", 0, "Saved"));
+  assert.match((await sync()).error, /free layout slot/);
+  assert.deepEqual((await library()).slots.map(s => s.name), ["Home", "Private", "Saved"]);
+  assert.ok(await change("delete", 2));
+  assert.ok(await change("delete", 1));
   assert.equal((await sync()).error, null);
   assert.ok(gh.calls.some(url => url.endsWith("/" + gh.head + "/main-room/room-data.json")));
   assert.deepEqual((await current()).layout, home);
@@ -1717,7 +1727,7 @@ test("contract: the owner selects a private interior and only the visible room r
   assert.equal(slot.art, gh.art);
   assert.equal((await art(slot.base.interior)).status, 404);
   assert.ok(await change("select", 1));
-  assert.equal(await change("duplicate", 1), null);
+  assert.equal(await change("duplicate", 1, "Copy"), null);
   const first = await current();
   assert.equal(first.layout.interior, slot.base.interior);
   assert.ok(!JSON.stringify(first).includes("geometries"));

@@ -159,6 +159,16 @@ The request identifies the door and carries no layout name, slot or account ID.
 Undo history lasts only for the editing session.
 Moving, swapping or losing a room keeps the library with its owner. Deleting
 the account deletes the library. The editor writes nothing to GitHub.
+
+When the [interior pilot](personal-room-format.md#publication-pilot) is enabled,
+D1 keeps one validated artwork document in the owner's library. The active
+layout holds its content digest. The public room feed supplies a revision
+for fetching that artwork on demand. The Worker serves only the currently
+visible version, including an approved rollback. The previous version may
+remain for seven days under the same room moderation rules. Removing the
+variation also removes the stored artwork and its rollback copy. Local
+hiding uses the existing publisher preference. No new preference is stored.
+
 Migration `0053` also records the account and kind of each qualifying built-in
 room. This association survives loss of the door and ends on account deletion.
 The room feed identifies the visible build by kind, without the account ID.

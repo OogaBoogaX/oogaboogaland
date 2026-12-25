@@ -139,7 +139,6 @@ const readDesigns = async (env, full, sha, claimed) => {
     const art = await file(full, sha, "main-room/room-data.json", MAX_ART);
     try { slot.art = JSON.stringify(publication(art)); }
     catch { throw refusal(MAIN_ROOM_PATH + ": check room-data.json with the OBL interior preview and publication limits."); }
-    if (new TextEncoder().encode(slot.art).length > MAX_ART) throw refusal(MAIN_ROOM_PATH + ": normalized interior exceeds 96 KiB.");
     slot.base.interior = await digestOf(slot.art);
   }
   return designs;
@@ -1178,6 +1177,8 @@ const roomArt = async (db, row, shown, digest) => {
   return json({}, 404, { "cache-control": "no-store" });
 };
 const roomList = async (env, ctx, revisions, requested) => {
+  if (requested !== null && (!personalArt(env) || !DIGEST.test(requested)))
+    return json({}, 404, { "cache-control": "no-store" });
   const results = await roomRows(env.DB, env);
   const now = Math.floor(Date.now() / 1000), first = results.find(row => row.login && row.checked_at !== null);
   if (ctx && first && first.checked_at <= now - ROOM_CHECK_S) {

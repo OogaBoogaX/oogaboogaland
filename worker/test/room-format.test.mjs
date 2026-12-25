@@ -212,3 +212,21 @@ test("rule: a portable interior must clear every eligible approach and fit the s
   assert.throws(publish, /publication budget/);
   assert.throws(() => globalThis.BL.roomData.publication(" ".repeat(98305)), /publication size/);
 });
+
+test("rule: a live room never builds meshes for a stale revision, mismatched file or invalid document", async t => {
+  const art = JSON.stringify(screen()), revision = "a".repeat(64);
+  const hash = async text => Buffer.from(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text))).toString("hex");
+  const site = { revision, layout: { interior: await hash(art) } };
+  let reply = { art, revision: "b".repeat(64) };
+  t.mock.method(globalThis, "fetch", async (url, options) => {
+    assert.equal(url, "/api/characters/published?rooms=1&interior=" + revision);
+    assert.equal(options.cache, "no-store");
+    return Response.json(reply);
+  });
+  const load = () => globalThis.BL.roomArt.load(site, new AbortController().signal);
+  await assert.rejects(load, /Stale interior/);
+  reply = { art: "{}", revision };
+  await assert.rejects(load, /Interior changed/);
+  site.layout.interior = await hash(reply.art);
+  await assert.rejects(load, /Invalid room version/);
+});

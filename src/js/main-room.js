@@ -900,7 +900,6 @@
           if (row.layout?.interior) {
             BL.characters.visibility?.identify(row.owner, row.ownerKey);
             site.checkedArt = readAt;
-            site.hiddenArt = BL.characters.visibility?.hidden(row.owner);
           }
           if (interiors && site.group?.interiors) site.interiorActions = site.group.interiors;
           if (site !== old && site.interior) site.ready = BL.doorReady.create({ code: site.interior.code, scope: "hub", steps: slice => interiorSteps(site, slice) });
@@ -1084,7 +1083,7 @@
         if (site.layout?.interior) {
           const gate = BL.bedroomSession?.gates.get(site.key);
           const allowed = underground && renderer.kind === "webgl2" && site.room === closest && site.revision &&
-            !site.hiddenArt && (!gate || gate.inside || gate.enter) && Date.now() - site.checkedArt < 60000;
+            !BL.characters.visibility?.hiddenOwner(site.ownerKey) && (!gate || gate.inside || gate.enter) && Date.now() - site.checkedArt < 60000;
           if (!allowed) {
             if (site.group || site.loadingArt) releaseArt(site);
           } else if (site.group) {

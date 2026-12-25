@@ -370,7 +370,7 @@
       confirm.textContent = action || editing ? "Confirm" : "Use layout";
       cancel.disabled = locked || !dirty && !action && active();
       const repair = profile && state.conflict?.index === index;
-      confirm.disabled = locked || !!slot.base.interior && !slot.art && !action || repair || !!reason || editing && !dirty || !action && !editing && active();
+      confirm.disabled = locked || (!!slot.base.interior && !slot.art && !action) || repair || !!reason || editing && !dirty || !action && !editing && active();
       note.textContent = busy ? "Saving…" : reason || message || (repair ? "Visit your room to review this update." :
         profile && active() ? "Active layout · Drag to look around." :
         managing && state.denOwner && !state.slots.some(s => s.base.builtIn === "den") ? "Free a slot to add The Den." :
@@ -677,7 +677,7 @@
       if (disposed || busy || drag || pinch || viewDrag || !next) return;
       if (!state) {
         const slot = next.slots[next.active];
-        if (!slot || JSON.stringify([row.layout, row.placements, row.builtIn]) ===
+        if (!slot || !!row.art === !!slot.art && JSON.stringify([row.layout, row.placements, row.builtIn]) ===
           JSON.stringify([slot.base, slot.placements, next.builtIn])) return;
         release();
         row = { ...row, layout: slot.base, art: slot.art, placements: slot.placements, builtIn: next.builtIn };

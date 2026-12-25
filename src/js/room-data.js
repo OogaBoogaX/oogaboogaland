@@ -283,7 +283,9 @@
       x: 0, z: 0, entrance: { x: 0, z: -4.75 } });
     requireField(report.preview, report.issues[0]);
     requireField(report.nodes <= 32 && report.meshes <= 24 && report.triangles <= 8000, "publication budget");
-    return JSON.parse(text);
+    const data = JSON.parse(text);
+    requireField(new TextEncoder().encode(JSON.stringify(data)).length <= MAX_ART, "normalized publication size");
+    return data;
   };
   BL.roomData = { LIMIT, MAX_ART, reviewRoom, inspect, publication, array };
 })();
