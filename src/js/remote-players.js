@@ -716,7 +716,7 @@
       // Retain the venue's own near selection, including camera and floor
       // preferences. The same visibility predicate applies to both tiers.
       if (net.remotes.size > MAX) {
-        crowd ||= BL.remoteCrowd.create(root, MAX, hideLocal, restoreLocal, worldY, overflowVisible);
+        crowd ||= BL.remoteCrowd.create(root, MAX, hideLocal, restoreLocal, worldY, overflowVisible, localOffset);
         const self = net.state.self;
         const eye = player?.()?.root.position || crew?.player?.root.position || (Number.isFinite(self?.x) ? self : origin);
         selected ||= crowd.select(net.remotes, bodies, visible, eye, cloudSeat ? net.state.clouds.length : 0,

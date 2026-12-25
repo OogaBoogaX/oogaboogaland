@@ -9,7 +9,10 @@ const enabled = room => multiplayerRuntime(room.env) && room.env.DUEL_PILOT === 
   room.env.INTERACTION_PILOT === "1" && !!room.islandName && !!room.motion;
 const eligible = (room, p) => p && p.body && !p.body.startsWith("gorilla:") && p.zone === "outside" &&
   !p.suite && !p.held && !p.pokerVoice && !p.travel && !p.cabinet && room.motion.assignment(p);
-const sees = (room, p, id, generation) => !p.pm.blocked.includes(id) &&
+// Blocking stops invitations and attacks. An already accepted pair may
+// still leave the ring or yield. Both homes must match that same fight.
+const sees = (room, p, id, generation, exit) => (!p.pm.blocked.includes(id) ||
+  exit && p.sharedFight?.id === exit && p.sharedFight.other === id) &&
   (room.players.has(id) ? eligible(room, room.players.get(id))?.generation === generation : room.motion.sees(p, id, generation));
 
 // Keep the two most recent accepted feet positions. Never sweep through
@@ -35,10 +38,10 @@ export function rememberDuelPose(room, p) {
   sample.duel = p.sharedFight.id;
 }
 
-export function duelPose(room, id, actor, generation) {
+export function duelPose(room, id, actor, generation, exit) {
   if (!enabled(room)) return null;
   const p = room.players.get(id), lease = eligible(room, p);
-  if (!lease || !sees(room, p, actor, generation) || room.authority && !room.authority.current(p)) return null;
+  if (!lease || !sees(room, p, actor, generation, exit) || room.authority && !room.authority.current(p)) return null;
   const at = Date.now();
   // An idle target may have reached the ground since its last socket
   // update. A correction breaks continuity with both historical poses.
@@ -68,7 +71,7 @@ export function duelDelivery(room, target, actor, rev, frames) {
   if (!enabled(room)) return;
   const p = room.players.get(target.id), lease = eligible(room, p);
   if (!lease || lease.session !== target.session || lease.generation !== target.generation ||
-      !sees(room, p, actor.id, actor.generation) || rev < (p.fightRev || 0)) return;
+      !sees(room, p, actor.id, actor.generation, frames.length === 1 && frames[0].op === "end" && frames[0].id) || rev < (p.fightRev || 0)) return;
   p.fightRev = rev;
   for (const m of frames) {
     if (m.op === "start") {
@@ -78,7 +81,7 @@ export function duelDelivery(room, target, actor, rev, frames) {
     }
     if (m.op === "end" && p.sharedFight?.id === m.id) finish(p);
     if (m.op === "challenging") p.challenging = m.to;
-    if (m.op === "declined" || m.op === "withdrawn") p.challenging = 0;
+    if (m.op === "declined" && m.from === p.challenging) p.challenging = 0;
     room.send(p.ws, m.op === "start" || m.op === "end" ? { ...m, shared: true } : m);
   }
 }
@@ -98,7 +101,7 @@ function spectators(room, p, stage) {
   }
   if (old) for (const id of old.keys()) if (!next.has(id)) {
     const end = stage.ended.find(m => m.id === id);
-    room.send(p.ws, end || { t: "duel", op: "end", id, reason: "lost" });
+    room.send(p.ws, end || { t: "duel", op: "unwatch", id });
   }
   for (const d of next.values()) {
     const before = old?.get(d.id);
@@ -143,13 +146,14 @@ async function route(room, p, msg, at, ws, lease, fight, shot, swing, admitted) 
   const id = msg.to || (msg.op === "cancel" ? p.challenging : fight?.other);
   const profile = room.players.has(id) ? eligible(room, room.players.get(id)) :
     room.motion.outsideProfiles().find(row => row.id === id);
-  if (!profile || !sees(room, p, id, profile.generation)) return "offline";
+  const exit = msg.op === "bounds" || msg.op === "forfeit" ? fight?.id : undefined;
+  if (!profile || !sees(room, p, id, profile.generation, exit)) return "offline";
   const peer = room.players.has(id) ? room : room.env.ROOM.getByName("island:" + profile.home);
-  const other = await peer.duelPose(id, p.id, lease.generation);
+  const other = await peer.duelPose(id, p.id, lease.generation, exit);
   // These replies contain records only. Release each RPC wrapper even
   // when the answer is stale or the caller has already timed out.
   other?.[Symbol.dispose]?.();
-  const current = duelPose(room, p.id, id, profile.generation);
+  const current = duelPose(room, p.id, id, profile.generation, exit);
   if (!other || other.generation !== profile.generation || !current || current.session !== lease.session ||
       current.generation !== lease.generation || p.ws !== ws) return "offline";
   const actor = admitted || current;

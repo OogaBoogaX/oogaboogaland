@@ -116,7 +116,10 @@ With the composed service, `DUEL_PILOT=1` on both the Room and the movement
 directory adds a separate staging path. Drain old duels before changing modes.
 All numbered homes route duel messages, including same-home pairs, to one writer.
 Only active outside Oogas with a mutual view can fight. Each home checks blocks,
-zone, body and membership before forwarding an accepted pose. Each sender has
+zone, body and membership before forwarding an accepted pose. A block stops
+new attacks. A participant can still yield or leave the ring in the same
+accepted duel. Spectators leaving range drop the flag without ending the fight.
+Each sender has
 eight queue slots and the existing hit and control rates. The directory does no
 remote work under its lock. It validates both movement leases and both samples
 (500 ms), checks a monotonic per-sender timestamp and the current duel ID, then
@@ -136,7 +139,8 @@ For a delayed read, the writer uses the two accepted target samples around
 attack admission, interpolating by server time. It uses the latest position
 when the target already crossed the ray before firing. Neither a transfer,
 physics correction nor a path through rock can bridge two poses. The writer
-calculates head damage from contact itself. The client can still
+uses the standing body (1.6 m high and 0.3 m in radius) and counts head damage
+only above 78% of its height. The client can still
 challenge another player by attacking. Consent remains mandatory.
 
 Without that setting, the client sends a projectile claim before the cosmetic shot. The

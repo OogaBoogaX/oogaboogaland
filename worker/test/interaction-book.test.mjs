@@ -2,7 +2,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import "./cloudflare-host.mjs";
-import { InteractionBook } from "../src/interaction-book.js";
+import { InteractionBook, PLAY_BODY } from "../src/interaction-book.js";
 import { interactionService } from "../src/interaction-service.js";
 import { actionBatch, recoverInteractions, interactionMessage } from "../src/interaction-recovery.js";
 import { routeDuel, duelPose, duelDelivery, rememberDuelPose, admitDuelShot, admitDuelSwing } from "../src/outside-duels.js";
@@ -129,7 +129,7 @@ function arenaHost(t, authority = false) {
       env, islandName, players: new Map([[p.id, p]]),
       authority: authority ? { current: () => true, settle: () => false } : undefined,
       background(work) { jobs.push(work); },
-      motion: { outsideProfiles: () => [a, b], assignment: s => people.get(s.id),
+      motion: { outsideProfiles: () => [a, b, c].filter(other => other !== p), assignment: s => people.get(s.id),
         sees: (s, id, generation) => people.get(id)?.generation === generation },
       duelPose(...args) {
         const pose = duelPose(this, ...args);
@@ -159,6 +159,33 @@ function arenaHost(t, authority = false) {
     replay: () => host.command(latest), sweep: () => host.sweep(now) };
 }
 
+test("regression: the outside cylinder matches the playable body, and spectators can reacquire a flag without a reset", () => {
+  const messages = [], BL = { duelRules: globalThis.BL.duelRules, pilot: { WALK: { speed: 1 } }, net: { state: { selfId: 3 }, remotes: new Map() },
+    hud: { toast: m => messages.push(m) } };
+  const box = { querySelector() {}, querySelectorAll() { return []; } };
+  const page = { window: { BL, matchMedia: () => ({}), addEventListener() {} }, performance,
+    document: { getElementById: () => box, addEventListener() {} } };
+  for (const name of ["math", "scene", "models", "crew", "duel"])
+    runInNewContext(readFileSync(new URL("../../src/js/" + name + ".js", import.meta.url), "utf8"), page, { filename: name });
+  assert.equal(PLAY_BODY.height, BL.crew.PLAY_BODY.height);
+  assert.equal(PLAY_BODY.radius, BL.crew.PLAY_BODY.radius);
+  let resets = 0;
+  const view = BL.duel.create({ root: BL.scene.createNode(), ended() { resets++; } });
+  const hear = view.debug.heard;
+  const start = { op: "start", id: 1, a: 1, b: 2, x: 0, z: 0, now: 10, at: 20 };
+  hear(start);
+  hear({ op: "unwatch", id: 1 });
+  assert.equal(view.flags, 0);
+  assert.equal(resets, 0);
+  hear(start);
+  assert.equal(view.flags, 1);
+  const end = { op: "end", shared: true, id: 2, winner: 3 };
+  hear(end);
+  hear({ ...end, recovered: true });
+  hear({ ...end, recovered: true });
+  assert.deepEqual(messages, ["You won your duel"]);
+});
+
 test("contract: outside authority ignores all hit claims and resolves the admitted attack, aim and head height once", async t => {
   const f = arenaHost(t, true), { a, b, invoke } = f;
   await invoke(a, { op: "challenge", to: b.id });
@@ -175,14 +202,19 @@ test("contract: outside authority ignores all hit claims and resolves the admitt
   a.yaw = Math.PI / 2;
   await invoke(a, { t: "shot", a: [1.1, 1, 0, 3, 1, 0] });
   assert.equal(b.ws.at(-1).op, "start");
+  // Above the standing head, torso, then head at first contact.
+  await invoke(a, { t: "shot", a: [1, 1, 0, 3, 3, 0] });
+  assert.equal(b.ws.at(-1).op, "start");
   await invoke(a, { t: "shot", a: [1, 1, 0, 3, 1.5, 0] });
+  f.advance(500);
+  await invoke(a, { t: "shot", a: [1, 1, 0, 3, 2, 0] });
   assert.equal(f.replay().code, "duplicate");
   f.advance(500);
   const swing = invoke(a, { t: "swing" });
   a.yaw = -Math.PI / 2;
   await swing;
   await invoke(a, { op: "hit", kind: "charged" });
-  assert.deepEqual(b.ws.filter(m => m.op === "hp").map(m => m.hp), [[100, 90], [100, 80]]);
+  assert.deepEqual(b.ws.filter(m => m.op === "hp").map(m => m.hp), [[100, 96], [100, 86], [100, 76]]);
 });
 
 test("regression: a prior crossing is a miss but a crossing at server fire time survives a delayed peer read", async t => {
@@ -303,6 +335,12 @@ test("contract: a nearby unblocked viewer recovers HP and both participants inde
   c.x = 1;
   await invoke(c);
   assert.equal(c.ws.at(-2).op, "start");
+  c.x = 90;
+  await invoke(c);
+  assert.equal(c.ws.at(-2).op, "unwatch");
+  c.x = 1;
+  await invoke(c);
+  assert.equal(c.ws.at(-2).op, "start");
   f.advance(3000);
   await invoke(a, { t: "swing" });
   await invoke(a, { op: "hit", kind: "swing" });
@@ -363,6 +401,32 @@ test("contract: two island sockets share consent, hit limits, current health and
   assert.equal(b.ws.at(-1).reason, "forfeit");
   assert.equal(f.replay().code, "lost");
   assert.doesNotMatch(JSON.stringify(a.ws.concat(b.ws)), /session|generation|test-connection|tokens/);
+});
+
+test("regression: another invitation being withdrawn leaves the outgoing challenge cancellable", async t => {
+  const { a, b, c, invoke } = arenaHost(t);
+  await invoke(a, { op: "challenge", to: b.id });
+  await invoke(c, { op: "challenge", to: a.id });
+  await invoke(c, { op: "cancel" });
+  assert.equal(a.ws.at(-1).op, "withdrawn");
+  await invoke(a, { op: "cancel" });
+  assert.equal(b.ws.at(-1).op, "withdrawn");
+});
+
+test("regression: blocking during a duel prevents hits but still permits yield and bounds", async t => {
+  const f = arenaHost(t), { a, b, invoke } = f;
+  await invoke(a, { op: "challenge", to: b.id });
+  await invoke(b, { op: "accept", to: a.id });
+  f.advance(3000);
+  b.pm.blocked.push(a.id);
+  await invoke(a, { t: "swing" });
+  await invoke(a, { op: "hit", kind: "swing" });
+  assert.equal(b.ws.at(-1).op, "start");
+  b.x = 50;
+  await invoke(b, { op: "bounds" });
+  assert.ok(JSON.parse(f.db.prepare("select data from arena where id=?").get(b.id).data).duelRec.out.some(Boolean));
+  await invoke(a, { op: "forfeit" });
+  for (const p of [a, b]) assert.equal(p.ws.at(-1).reason, "forfeit");
 });
 
 test("rule: blocks, private entry, replaced sessions, stale generations and expired invitations fence a duel", async t => {

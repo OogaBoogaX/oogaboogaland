@@ -311,6 +311,11 @@
       const op = msg.op;
       if (op === "lost") return lostAll();
       if (op === "start") return begin(msg);
+      if (op === "unwatch") {
+        const d = duels.get(msg.id);
+        if (d && d !== mine) { freeFlag(d); duels.delete(d.id); }
+        return;
+      }
       if (op === "list") { if (Array.isArray(msg.duels)) for (const d of msg.duels) if (d && typeof d === "object") begin(d); return; }
       if (op === "hp") {
         const d = duels.get(msg.id);
@@ -330,7 +335,9 @@
       }
       if (op === "end") {
         if (msg.shared && Number.isSafeInteger(msg.id)) {
-          if (endedShared.has(msg.id)) return;
+          // A missed start leaves no flag on which to show the live end.
+          // Leave the result available for the recovery toast.
+          if (endedShared.has(msg.id) || !msg.recovered && !duels.has(msg.id)) return;
           if (endedShared.size >= 64) endedShared.delete(endedShared.values().next().value);
           endedShared.add(msg.id);
           if (msg.recovered && !duels.has(msg.id)) {

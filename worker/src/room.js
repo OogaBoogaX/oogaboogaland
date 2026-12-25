@@ -2704,7 +2704,7 @@ export class Room extends DurableObject {
   }
 
   outsideEvents(events) { return receiveOutside(this, events); }
-  duelPose(id, actor, generation) { return duelPose(this, id, actor, generation); }
+  duelPose(id, actor, generation, exit) { return duelPose(this, id, actor, generation, exit); }
   duelDelivery(target, actor, revision, frames) { duelDelivery(this, target, actor, revision, frames); }
 
   // The host's frame of the island's loose props that move (src/js/prop-sync.js): taken only from the current host,

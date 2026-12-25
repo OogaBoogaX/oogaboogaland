@@ -24,7 +24,7 @@
     a[i] = a[i+10] = c; a[i+2] = -s; a[i+8] = s; a[i+5] = h;
     a[i+12] = x; a[i+13] = y; a[i+14] = z; a[i+15] = a[i+16] = 1;
   };
-  const create = (root, max, hide, restore, worldY, overflowVisible) => {
+  const create = (root, max, hide, restore, worldY, overflowVisible, localOffset) => {
     const near = [], ranks = new Float64Array(max), far = new Map(), free = [];
     const nodes = [];
     const batch = (geo, count) => {
@@ -47,6 +47,15 @@
       entry.name = entry.body = "";
       free.push(entry);
     };
+    // Match the full rig's room transform in both the shortlist and the batch.
+    const point = { x: 0, y: 0, z: 0 };
+    const locate = rec => {
+      const o = BL.zoneMap.offsetOf(rec.poseZone || rec.zone), shift = localOffset && localOffset(rec);
+      point.x = rec.x + o.x - (shift ? shift.x : 0);
+      point.z = rec.z + o.z - (shift ? shift.z : 0);
+      const y = rec.y - (shift ? shift.y : 0);
+      point.y = worldY ? worldY(point.x, y, point.z) : y;
+    };
     // A single pass over all eligible poses. Keep a small sorted prefix and
     // give incumbents a metre of slack to prevent constant rebuilding at the boundary.
     const select = (remotes, bodies, visible, eye, reserved, encounters, duel) => {
@@ -55,8 +64,8 @@
       if (!limit) return near;
       for (const rec of remotes.values()) {
         if (!rec.body || !visible(rec)) continue;
-        const o = BL.zoneMap.offsetOf(rec.poseZone || rec.zone);
-        const x = rec.x + o.x - eye.x, y = rec.y - eye.y, z = rec.z + o.z - eye.z;
+        locate(rec);
+        const x = point.x - eye.x, y = point.y - eye.y, z = point.z - eye.z;
         let score = Math.sqrt(x*x + y*y + z*z) - (bodies.has(rec.id) ? 1 : 0);
         if (rec.hand || rec.weapon || rec.jet) score -= 2;
         if (duel && (duel.a === rec.id || duel.b === rec.id)) score = -Infinity;
@@ -98,9 +107,8 @@
         }
         if (!visible(rec) || overflowVisible && !overflowVisible(rec) ||
             !e.gorilla && e.name === local) { counts.culledPlayers++; e.record = null; continue; }
-        const o = BL.zoneMap.offsetOf(rec.poseZone || rec.zone);
-        const x = rec.x + o.x, z = rec.z + o.z;
-        const y = worldY ? worldY(x, rec.y, z) : rec.y;
+        locate(rec);
+        const { x, y, z } = point;
         const dx = x - e.x, dy = y - e.y, dz = z - e.z;
         const snap = e.record !== rec || e.generation !== rec.outsideGeneration || dx*dx + dy*dy + dz*dz > 64;
         e.record = rec; e.generation = rec.outsideGeneration;

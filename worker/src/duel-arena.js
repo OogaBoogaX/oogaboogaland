@@ -2,7 +2,7 @@
 // checked mutual visibility and blocks. Recheck BOTH movement leases in the same
 // transaction as the duel. No remote reads, timers or per-pose traffic in that lock.
 import { duel } from "./duel.js";
-import { contact } from "./interaction-book.js";
+import { contact, PLAY_BODY } from "./interaction-book.js";
 import { rockClear } from "./duel-sight.js";
 const R = globalThis.BL.duelRules;
 const fail = code => ({ ok: false, code });
@@ -120,8 +120,8 @@ export function duelArena(storage, movement, authority = false) {
           !rockClear(from.x, from.y, from.z, from.x + (to.x - from.x) * t,
             from.y + (to.y - from.y) * t, from.z + (to.z - from.z) * t)) return fail("rock");
       const height = from.y + (to.y - from.y) * t - (before.y + (target.y - before.y) * t);
-      if (authority) message.kind = height > 1.4 * .78 ? "head" : "shot";
-      else if (message.kind === "head" && height <= 1.4 * .78) message.kind = "shot";
+      if (authority) message.kind = height > PLAY_BODY.height * .78 ? "head" : "shot";
+      else if (message.kind === "head" && height <= PLAY_BODY.height * .78) message.kind = "shot";
     } else if (message.op === "hit") {
       const target = authority ? targetAt(b, a.at) : b;
       if (Math.hypot(a.x - target.x, a.z - target.z) > 3.2 || Math.abs(a.y - target.y) > 1.8 ||

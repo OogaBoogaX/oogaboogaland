@@ -17,6 +17,9 @@ const active = (p, q, now) => p && p.state === "active" && !p.awaiting && p.zone
 const matches = (p, pose) => pose && pose.id === p.id && pose.session === p.session &&
   pose.owner === p.owner && pose.generation === p.generation && pose.zone === p.zone && pose.body === p.body;
 
+// The standing cylinder used by BL.crew.PLAY_BODY, regardless of costume.
+export const PLAY_BODY = Object.freeze({ height: 1.6, radius: .3 });
+
 // Intersect a point projectile with the moving outside Ooga cylinder (remote-players.js).
 // In the target's frame, the horizontal disc and the height interval must overlap at the same time.
 export function contact(from, to, before, after) {
@@ -24,13 +27,13 @@ export function contact(from, to, before, after) {
   const dx = to.x - after.x - x, dy = to.y - after.y - y, dz = to.z - after.z - z;
   let start = 0, end = 1;
   if (dy === 0) {
-    if (y < 0 || y > 2.2) return null;
+    if (y < 0 || y > PLAY_BODY.height) return null;
   } else {
-    const feet = -y / dy, head = (2.2 - y) / dy;
+    const feet = -y / dy, head = (PLAY_BODY.height - y) / dy;
     start = Math.max(start, Math.min(feet, head));
     end = Math.min(end, Math.max(feet, head));
   }
-  const a = dx * dx + dz * dz, b = x * dx + z * dz, c = x * x + z * z - 0.3 * 0.3;
+  const a = dx * dx + dz * dz, b = x * dx + z * dz, c = x * x + z * z - PLAY_BODY.radius * PLAY_BODY.radius;
   if (a === 0) {
     if (c > 0) return null;
   } else {

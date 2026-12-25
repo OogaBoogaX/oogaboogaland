@@ -75,6 +75,19 @@ test("contract: 199 others share one bounded hub view, promote without duplicate
   assert.equal(root.children.length, 0);
 });
 
+test("regression: a Studio offset follows a visitor from overflow to the nearest full rig", () => {
+  const offset = { x: 5, y: 2, z: 4 };
+  const { root, pool, put, remotes } = scene({ localOffset: r => r.id === 40 ? offset : null });
+  for (let id = 40; id; id--) put(id);
+  pool.update(.1);
+  const data = root.children.find(n => n.instanceCount === 8).instanceData;
+  assert.deepEqual(Array.from(data.subarray(12, 15)), [35, -2, -4]);
+  remotes.get(40).x = 35;
+  pool.update(.1);
+  assert.ok(pool.body(40));
+  pool.dispose();
+});
+
 test("rule: a venue keeps its own full rigs and hides disputed chairs and other floors in overflow", () => {
   const { root, pool, put, remotes, state } = scene({ ghost: null, worldY: (x, y) => y - 8,
     shortlist: all => [all.get(199)], overflowVisible: rec => rec.id !== 2 });
