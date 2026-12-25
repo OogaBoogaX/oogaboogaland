@@ -684,8 +684,12 @@
         redraw();
         return;
       }
-      if (state.version === next.version && !!state.slots[index].art === !!next.slots[index]?.art) return;
-      const revoked = row.art && !next.slots.some(slot => slot.art);
+      // Moderation can change availability without a library edit. Drop
+      // held art even from a closed slot while preserving an unsaved edit.
+      for (const slot of state.slots) if (slot.base.interior)
+        slot.art = next.slots.find(s => s.base.interior === slot.base.interior)?.art;
+      if (state.version === next.version && !!row.art === !!state.slots[index].art) return;
+      const revoked = row.art && !state.slots[index].art;
       if (!revoked && (action || history || managing || id && !same(draft, saved(id)) ||
           items.contains(document.activeElement))) return;
       const prior = state.slots[index].name;

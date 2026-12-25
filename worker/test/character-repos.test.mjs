@@ -1678,6 +1678,14 @@ test("regression: an opt-out reaches both rooms even if the following body withd
   assert.deepEqual(told, bothRooms(null));
 });
 
+const galleryData = () => ({
+  format: "obl-interior-1", name: "Panel", frame: { width: 7.5, depth: 9, height: 4.25 },
+  pictures: [], interactions: [],
+  geometries: [{ verts: Buffer.from(new Float32Array([0, 0, 0, 1, 0, 0, 0, 1, 0]).buffer).toString("base64"),
+    index: Buffer.from(new Uint32Array([0, 1, 2]).buffer).toString("base64"), sizes: "Aw==", colors: "AAAA", emissive: "AAAAAAAAAAA=" }],
+  nodes: [{ name: "stone", geometry: 0, place: "room", position: [-3, 0, 1], rotation: [0, 0, 0], scale: [1, 1, 1], day: 1, night: 0 }]
+});
+
 test("contract: the owner selects a private interior and only the visible room revision serves its art", async t => {
   const { DB, env, gh, me } = setup(t);
   const { ownerLayouts, editLayout } = await import("../src/bedroom-layouts.js");
@@ -1696,13 +1704,7 @@ test("contract: the owner selects a private interior and only the visible room r
   const art = rev => get("&interior=" + rev);
   const library = () => ownerLayouts(DB, me.id, true);
   const change = async (action, index, name) => editLayout(DB, me.id, { room, action, index, name, version: (await library()).version }, false, true);
-  const data = {
-    format: "obl-interior-1", name: "Panel", frame: { width: 7.5, depth: 9, height: 4.25 },
-    pictures: [], interactions: [],
-    geometries: [{ verts: Buffer.from(new Float32Array([0, 0, 0, 1, 0, 0, 0, 1, 0]).buffer).toString("base64"),
-      index: Buffer.from(new Uint32Array([0, 1, 2]).buffer).toString("base64"), sizes: "Aw==", colors: "AAAA", emissive: "AAAAAAAAAAA=" }],
-    nodes: [{ name: "stone", geometry: 0, place: "room", position: [-3, 0, 1], rotation: [0, 0, 0], scale: [1, 1, 1], day: 1, night: 0 }]
-  };
+  const data = galleryData();
   assert.equal((await sync()).error, null);
   const proposal = JSON.stringify({ ...home, layouts: [{ name: "Gallery", interior: "room-data.json" }] });
   gh.room = proposal;
@@ -1766,6 +1768,22 @@ test("contract: the owner selects a private interior and only the visible room r
   assert.equal(DB.raw.prepare("SELECT COUNT(*) AS n FROM appearance_previous WHERE kind = 'room' AND data IS NOT NULL").get().n, 0);
   assert.deepEqual((await current()).layout, home);
   assert.equal((await art(next.revision)).status, 404);
+
+  // A held Home can also be showing the now inactive Gallery as a rollback.
+  gh.room = proposal;
+  assert.equal((await sync()).error, null);
+  assert.ok(await change("select", 1));
+  const visible = await current();
+  assert.ok(await change("select", 0));
+  DB.raw.prepare("INSERT INTO appearance_quarantine VALUES (?, 100, 'room', ?, ?, unixepoch())").run(homeRevision, room, visible.revision);
+  assert.equal((await art(visible.revision)).status, 200);
+  gh.room = JSON.stringify(home);
+  assert.equal((await sync()).error, null);
+  assert.equal((await current()).layout, null);
+  assert.equal((await art(visible.revision)).status, 404);
+  assert.equal(DB.raw.prepare("SELECT COUNT(*) AS n FROM appearance_previous WHERE kind = 'room' AND data IS NOT NULL").get().n, 0);
+  DB.raw.exec("DELETE FROM appearance_quarantine");
+  assert.equal((await library()).slots.length, 1);
 });
 
 test("regression: Studio preserves a pushed body when the same commit requires an unclaimed interior", async t => {
@@ -1786,4 +1804,31 @@ test("regression: Studio preserves a pushed body when the same commit requires a
   assert.match((await reply.json()).error, /claim your door/);
   assert.deepEqual(gh.writes, []);
   assert.ok(!gh.calls.some(url => url.endsWith("/room-data.json")));
+});
+
+test("regression: a permanent door follows the first body and Gallery in a replacement repository", async t => {
+  const s = setup(t), { env, gh, me, DB } = s;
+  withApp(t, s);
+  Object.assign(env, { ENVIRONMENT: "staging", PERSONAL_BEDROOMS: "1", PERSONAL_ROOM_ART: "1" });
+  env.ROOM.getByName = () => ({ refreshBedrooms: async () => {}, charactersPublished: async () => {} });
+  const home = { format: 1, room: "HQ-13" };
+  Object.assign(gh, { name: "ooga", folder: "character", room: JSON.stringify(home),
+    manifest: JSON.stringify({ standard: 2, characters: [me.login], mainRoom: true }) });
+  const sync = () => syncRepository(env, me, { force: true });
+  assert.equal((await sync()).error, null);
+  gh.exists = false;
+  await sync();
+  assert.equal(DB.raw.prepare("SELECT repo_id FROM main_room_claims").get().repo_id, null);
+  gh.exists = true;
+  const newer = JSON.parse(CANONICAL);
+  newer.character.display = "Newer";
+  gh.head = SHA(2);
+  gh.files[gh.head] = JSON.stringify(newer);
+  gh.art = JSON.stringify(galleryData());
+  gh.room = JSON.stringify({ ...home, layouts: [{ name: "Gallery", interior: "room-data.json" }] });
+  assert.equal((await sync()).error, null);
+  assert.notEqual(DB.raw.prepare("SELECT digest FROM character_published").get().digest, DIGEST);
+  const reply = await saving(env, me, { handle: me.login, base: null, character: JSON.parse(CANONICAL) });
+  assert.equal(reply.status, 409);
+  assert.deepEqual(gh.writes, []);
 });

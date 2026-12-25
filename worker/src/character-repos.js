@@ -407,7 +407,9 @@ export const syncRepository = async (env, player, { force = false, tell = tellRo
           if (!mainRoom) decoration = null;
           else if (!held) {
             try {
-              ({ primary: layout, alternatives } = await readDesigns(env, info.full_name, sha, link.room_key && link.repo_id === repoId));
+              // main_room_relink keeps this player's door across a repository
+              // replacement. Read the same files Studio will see after relink.
+              ({ primary: layout, alternatives } = await readDesigns(env, info.full_name, sha, link.room_key));
             } catch (e) { if (!e.refusal) throw e; problems.push(e.message); }
           }
           if (!wardrobe || !handles.length) outfits = null;

@@ -154,9 +154,9 @@ const writes = async (db, id, row, generation = null, edit = null) => {
     layout = row.layout;
   const old = row.layout && JSON.parse(row.layout).interior;
   // A held Home must stay hidden by visibleRevisions, but it cannot
-  // veto removal of an active repository interior. Owner edits still
-  // need both a visible starting point and a permitted destination.
-  const withdrawing = generation && row.withdrawn && old;
+  // veto removal of art, including a rollback behind a held Home.
+  // Owner edits still need a visible start and a permitted destination.
+  const withdrawing = generation && row.withdrawn;
   const next = withdrawing ? null : await revisionOf({ kind: "room", subject: row.room_key, token: row.token, layout });
   const batch = [db.prepare(`INSERT INTO bedroom_layouts(player_id, version, designs)
     SELECT ?1, ?2, ?3 FROM main_room_claims m JOIN players p ON p.id = m.player_id

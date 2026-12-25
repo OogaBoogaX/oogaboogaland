@@ -79,6 +79,8 @@ test("rule: a visitor can sit but a revoked account or a stale layout cannot ope
   move(guest, 40, 40);
   const count = guest.ws.frames.length;
   sql.exec(`UPDATE bedroom_layouts SET designs='{"active":0}'; DELETE FROM bedroom_interiors`);
+  assert.equal((await act(visitor, -1)).taken[0][1], visitor.id);
+  assert.equal(visitor.saved.slot, 0);
   interiors.refreshLayout(room, key, 0);
   assert.equal(visitor.saved.slot, 0);
   assert.equal((await act(visitor, -1)).taken[0][1], visitor.id);
