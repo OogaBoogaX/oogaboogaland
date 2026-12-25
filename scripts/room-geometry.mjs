@@ -1,13 +1,36 @@
 // Local interior review only. The destination comes from the island, never
 // from the owner's file. Test all instances including hidden parts and the
 // complete sweep of a turn before offering any of the geometry to a renderer.
+import { createHash } from "node:crypto";
 import "../src/js/math.js";
-import { bedroomFrame } from "../worker/src/main-room.js";
+import { bedroomBoundary, bedroomFrame } from "../worker/src/main-room.js";
 import "../src/js/room-data.js";
 
-export const inspectInterior = (text, room, pilot = false) => {
-  const frame = bedroomFrame(room.roomKey);
+export const inspectInterior = (text, room, pilot = false, review = false) => {
+  const frame = (review ? bedroomBoundary : bedroomFrame)(room.roomKey);
   if (!frame || frame.floor !== room.floor || frame.radius !== room.radius)
     throw new Error("Unknown or mismatched bedroom destination");
   return globalThis.BL.roomData.inspect(text, room, pilot);
+};
+
+// Local evidence only. A reserved destination may fit perfectly and still
+// be ineligible. Check portability separately against the shared reader.
+export const migrationReview = (text, room, pilot = false) => {
+  const report = inspectInterior(text, room, pilot, true);
+  const { publication, limits } = globalThis.BL.roomData;
+  const bytes = Buffer.byteLength(text), normalizedBytes = Buffer.byteLength(JSON.stringify(JSON.parse(text)));
+  const used = { ...report, bytes, normalizedBytes };
+  const over = {};
+  for (const [field, limit] of Object.entries(limits))
+    if (used[field] > limit) over[field] = used[field] - limit;
+  const blockers = [];
+  if (!bedroomFrame(room.roomKey)) blockers.push("Reserved door. Keep this preview detached.");
+  if (pilot) blockers.push("Draft 0 needs an owner export in obl-interior-1.");
+  if (report.issues.length) blockers.push("Resolve destination clearance flags.");
+  if (Object.keys(over).length) blockers.push("Reduce the artwork to the publication limits.");
+  if (!pilot && !Object.keys(over).length) {
+    try { publication(text); }
+    catch (e) { blockers.push(e.message); }
+  }
+  return { ...report, sha256: createHash("sha256").update(text).digest("hex"), bytes, normalizedBytes, limits, over, blockers };
 };

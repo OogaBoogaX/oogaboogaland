@@ -280,15 +280,16 @@
   // fixed shell has no movable furniture or partition. Keep preview limits
   // independent of the smaller publication budget.
   const MAX_ART = 96 * 1024;
+  const limits = Object.freeze({ bytes: MAX_ART, normalizedBytes: MAX_ART, nodes: 32, meshes: 24, triangles: 8000 });
   const publication = text => {
     requireField(typeof text === "string" && new TextEncoder().encode(text).length <= MAX_ART, "publication size");
     const report = inspect(text, { width: 7.5, depth: 9, height: 4.25, corridorWidth: 2.6,
       x: 0, z: 0, entrance: { x: 0, z: -4.75 } });
     requireField(report.preview, report.issues[0]);
-    requireField(report.nodes <= 32 && report.meshes <= 24 && report.triangles <= 8000, "publication budget");
+    requireField(report.nodes <= limits.nodes && report.meshes <= limits.meshes && report.triangles <= limits.triangles, "publication budget");
     const data = JSON.parse(text);
     requireField(new TextEncoder().encode(JSON.stringify(data)).length <= MAX_ART, "normalized publication size");
     return data;
   };
-  BL.roomData = { LIMIT, MAX_ART, reviewRoom, inspect, publication, array };
+  BL.roomData = { LIMIT, MAX_ART, limits, reviewRoom, inspect, publication, array };
 })();

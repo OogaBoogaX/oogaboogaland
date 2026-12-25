@@ -2,7 +2,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { roomActions } from "../../scripts/room-actions.mjs";
-import { inspectInterior } from "../../scripts/room-geometry.mjs";
+import { inspectInterior, migrationReview } from "../../scripts/room-geometry.mjs";
 import { reviewRoom } from "../../scripts/room-format.mjs";
 import { parseMainRoom } from "../src/main-room.js";
 
@@ -101,6 +101,15 @@ test("rule: reject stale destinations, hidden obstructions, spanning faces and s
   const data = screen(), panel = data.nodes[0];
   for (const patch of [{ roomKey: "HQ-4" }, { floor: -7 }, { depth: 10 }, { entrance: null }])
     assert.throws(() => inspectInterior(JSON.stringify(data), { ...door, ...patch }), /destination/);
+  const reserved = { ...door, roomKey: "0,-7,23.25" }, text = JSON.stringify(data);
+  assert.throws(() => inspectInterior(text, reserved), /destination/);
+  assert.throws(() => parseMainRoom(JSON.stringify({ format: 1, room: reserved.roomKey })));
+  const result = migrationReview(text, reserved);
+  assert.equal(result.preview, true);
+  assert.equal(result.activation, false);
+  assert.match(result.blockers[0], /Reserved door/);
+  assert.deepEqual(migrationReview(text, door).blockers, []);
+  assert.throws(() => migrationReview(text, { ...reserved, floor: -7 }), /destination/);
   panel.visible = false;
   panel.rotation[1] = 0;
   panel.position = [-2, 0, 0];
@@ -219,6 +228,9 @@ test("rule: a portable interior must clear every eligible approach and fit the s
   data.nodes = Array.from({ length: 33 }, (_, i) => ({ ...data.nodes[0], name: "part-" + i }));
   assert.equal(check(data).nodes, 33);
   assert.throws(publish, /publication budget/);
+  const result = migrationReview(JSON.stringify(data), door);
+  assert.equal(result.over.nodes, data.nodes.length - result.limits.nodes);
+  assert.ok(result.blockers.length);
   assert.throws(() => globalThis.BL.roomData.publication(" ".repeat(98305)), /publication size/);
 });
 
