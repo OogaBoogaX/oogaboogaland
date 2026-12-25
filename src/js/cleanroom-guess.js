@@ -2,9 +2,10 @@
 // can guess a visitor's next coin flip. Round one, the visitor makes up forty flips and tries to be random. Round two,
 // a coin makes forty, and there is nothing to go on. Then a card says which habit showed.
 //
-// It never cheats: a guess is made from the flips before it (`guess`) and kept before the next one is chosen, and the
-// card says how. It can lose, and a fair coin beats it about as often as not, so the card is about the habit and not the
-// score, and never says that whoever beat it is random.
+// It never cheats, and it shows it: a guess is made from the flips before it (`think`) and lies face down before the next
+// one is chosen, the visitor may turn it over first (`PEEKS`, and that flip is left out of the score and the habits), and
+// each guess comes with its reason. It can lose, and a fair coin beats it about as often as not, so the card at the end is
+// about the habit and not the score, and never says that whoever beat it is random.
 //
 // Nothing is saved, sent or counted toward anything, the flips are gone once the dialog closes, and they are never made
 // into a key or a phrase.
@@ -17,7 +18,7 @@
   const BL = window.BL = window.BL || {};
   const { models } = BL, { cached } = models, { createNode, addChild } = BL.scene;
   const { LAYOUT, INK } = BL.cleanroomModels, { TONE, bag, piece, close } = BL.cleanroomKit, { SANS, INK: UI } = BL.cleanroomLessons;
-  const FLIPS = 40, HEADS = 1, SIDE = ["TAILS", "HEADS"];
+  const FLIPS = 40, PEEKS = 3, HEADS = 1, SIDE = ["TAILS", "HEADS"];
   // How near an Ooga stands to play and how near the gorilla calls out, once they are through the air shower, whose
   // walls would hide it; the seconds between the coin's flips, and how long the button after round one waits, so a
   // last quick press is not taken for it.
@@ -25,11 +26,13 @@
 
   // ---- the gorilla's guess ------------------------------------------------------------------------------------------
   /** Its guess at what follows `flips` (1 heads, 0 tails): whether the visitor has tended to switch sides or stay, over
-      all, after their last move and after their last two, starting from a lean toward switching, as people do. */
-  const guess = (flips) => {
+      all, after their last move and after their last two, starting from a lean toward switching, as people do. With it,
+      the reason in his words: whichever of the three leaned furthest his way, or the lean he starts from. */
+  const think = (flips) => {
     const n = flips.length;
-    if (!n) return HEADS;
+    if (!n) return { side: HEADS, why: "I always start with heads." };
     let lean = 0;
+    const seenBy = [];
     for (let back = 0; back < 3 && back < n; back++) {
       let switched = 2, seen = 3;
       for (let i = back + 1; i < n; i++) {
@@ -38,31 +41,41 @@
         if (same) { seen++; if (flips[i] !== flips[i - 1]) switched++; }
       }
       lean += switched / seen - 0.5;
+      seenBy.push([switched / seen - 0.5, switched - 2, seen - 3, back]);
     }
-    return lean >= 0 ? 1 - flips[n - 1] : flips[n - 1];
+    const move = (k) => flips[n - k] === flips[n - k - 1] ? "repeat" : "switch", switches = lean >= 0, way = switches ? 1 : -1;
+    const [, moved, of, back] = seenBy.filter(([, a, b]) => b > 1 && (switches ? 2 * a > b : 2 * a < b)).sort((a, b) => (b[0] - a[0]) * way)[0] || [0, 0, 0, 0];
+    const after = !back ? "You'd" : `After ${back === 1 ? `a ${move(1)}` : move(1) === move(2) ? `two ${move(1) === "switch" ? "switches" : "repeats"}` : `a ${move(2)} and a ${move(1)}`}, you'd`;
+    return { side: switches ? 1 - flips[n - 1] : flips[n - 1],
+      why: of ? `${after} ${switches ? "switched" : "repeated"} ${switches ? moved : of - moved} of ${of} times. I bet on a ${switches ? "switch" : "repeat"}.` : "People making up flips switch too often. I bet on a switch." };
   };
+  const guess = (flips) => think(flips).side;
   /** What `flips` show: `switches` between sides, the longest `run` of one, and `tell`, the clearest habit in words (""
-      for none at all). `clear` is whether it stands out from chance: about one fair coin in six looks as if it does. */
-  const habits = (flips) => {
+      for none at all). `clear` is whether it stands out from chance: about one fair coin in six looks as if it does.
+      `off` are the flips made with his guess in view: they are no habit, and `moves` is how many were left to switch in. */
+  const habits = (flips, off = []) => {
     const odd = [];
     // (`a` times out of `of`, where a coin would do it half the time)
     const found = (a, of, more, less) => { const far = Math.abs(2 * a - of) / Math.sqrt(of || 1); if (of >= 6 && far >= 1) odd.push([far, 2 * a > of ? more(a, of) : less(of - a, of)]); };
-    let switches = 0, run = 0, now = 0, heads = 0;
+    let switches = 0, moves = 0, run = 0, now = 0, heads = 0;
     const after = { [HEADS]: [0, 0], 0: [0, 0], again: [0, 0] };
     flips.forEach((side, i) => {
       const moved = i > 0 && side !== flips[i - 1];
-      heads += side; now = moved || !i ? 1 : now + 1; run = Math.max(run, now);
+      now = moved || !i ? 1 : now + 1; run = Math.max(run, now);
+      if (off.includes(i)) return;
+      heads += side;
+      if (i) moves++;
       if (moved) switches++;
       if (i < 2) return;
       const row = after[flips[i - 1] === flips[i - 2] ? flips[i - 1] : "again"];
       row[1]++; if (moved) row[0]++;
     });
-    found(switches, flips.length - 1, (a, of) => `You switched sides ${a} times out of ${of}. A coin does that about half the time.`, (a, of) => `You stayed on the same side ${a} times out of ${of}. A coin does that about half the time.`);
-    found(heads, flips.length, (a, of) => `You chose heads ${a} times out of ${of}.`, (a, of) => `You chose tails ${a} times out of ${of}.`);
+    found(switches, moves, (a, of) => `You switched sides ${a} times out of ${of}. A coin does that about half the time.`, (a, of) => `You stayed on the same side ${a} times out of ${of}. A coin does that about half the time.`);
+    found(heads, flips.length - off.length, (a, of) => `You chose heads ${a} times out of ${of}.`, (a, of) => `You chose tails ${a} times out of ${of}.`);
     for (const side of [HEADS, 0]) found(...after[side], (a, of) => `After two ${SIDE[side].toLowerCase()} in a row, you switched ${a} times out of ${of}.`, (a, of) => `After two ${SIDE[side].toLowerCase()} in a row, you stayed ${a} times out of ${of}.`);
     found(...after.again, (a, of) => `Right after switching sides, you switched again ${a} times out of ${of}.`, (a, of) => `Right after switching sides, you stayed ${a} times out of ${of}.`);
     const [far, tell] = odd.sort((a, b) => b[0] - a[0])[0] || [0, ""];
-    return { switches, run, tell, clear: far >= 2 };
+    return { switches, moves, run, tell, clear: far >= 2 };
   };
 
   // ---- the stand ----------------------------------------------------------------------------------------------------
@@ -98,46 +111,73 @@
     // itself, and what is on show. Null with the dialog shut.
     let game = null, calling = false, hailed = false;
     const sheet = () => el("section", "vault-reader sweep-reader guess-reader");
-    const newRound = () => ({ flips: [], right: 0, kept: guess([]) });
+    // (`off`: the flips made after a peek; `open`: his card is turned over now)
+    const newRound = () => { const { side, why } = think([]); return { flips: [], off: [], right: 0, kept: side, why, open: false }; };
+    const counted = (round) => round.flips.length - round.off.length;
 
     // A flip, judged by the guess kept before it; the next guess is made and kept at once.
     const flip = (round, side) => {
-      const was = round.kept, right = was === side;
-      round.flips.push(side); if (right) round.right++;
-      round.kept = guess(round.flips);
-      return { was, right };
+      const was = round.kept, why = round.why, right = was === side, peeked = round.open;
+      if (peeked) round.off.push(round.flips.length); else if (right) round.right++;
+      round.flips.push(side); round.open = false;
+      ({ side: round.kept, why: round.why } = think(round.flips));
+      return { was, why, right, peeked };
     };
-    const scoreOf = (round) => `Right ${round.right} of ${round.flips.length}`;
+    const scoreOf = (round) => `Right ${round.right} of ${counted(round)}`;
+    const quote = (why) => el("span", "guess-why", `“${why}”`);
 
     const intro = () => {
       const go = button("sweep-go", "Start", () => play());
       game.body.replaceChildren(el("h3", "", "“Bet I can guess your next flip.”"),
-        el("p", "", `Press heads or tails ${FLIPS} times and try to be random. The gorilla decides each guess before you press.`),
+        el("p", "", `Press heads or tails ${FLIPS} times and try to be random. The gorilla's guess is locked in face down before each press, and turns over after it.`),
+        el("p", "", `Don't trust him? Peek at his card first, up to ${PEEKS} times. That flip doesn't count.`),
         el("p", "", "Then a coin does the same, and you see the difference."),
         el("p", "vr-muted", "Nothing to win or lose. Nothing is saved or sent."), go);
       go.focus();
     };
-    // What a round shows: the last guess, how often it was right against an even half, and every flip so far.
-    const table = (title, words) => {
+    // What a round shows: the last guess turned over, the next one face down (`lock`), how often he was right against an
+    // even half, and every flip that counted.
+    const turned = (side) => el("span", side ? "guess-card guess-card-h" : "guess-card guess-card-t", el("b", "", SIDE[side]));
+    const table = (title, words, lock) => {
+      let last = el("span", "guess-card guess-card-none"); last.setAttribute("aria-hidden", "true");
       const said = el("p", "sweep-said", words), score = el("strong", "", "Right 0 of 0"), count = el("span", "vr-muted", `0 of ${FLIPS}`), fill = el("i"), row = el("ol", "guess-row");
       row.setAttribute("aria-hidden", "true");
       const bar = el("div", "guess-bar", fill); bar.setAttribute("aria-hidden", "true");
-      game.body.replaceChildren(el("div", "guess-top", el("h3", "", title), count), said, el("div", "guess-top", score, el("span", "vr-muted", "Orange: he guessed it")), bar, row);
-      return (round, { was, right }, words) => {
-        const side = round.flips.at(-1), n = round.flips.length;
-        said.textContent = words(SIDE[was], right); said.dataset.right = right ? "0" : "1";
+      game.body.replaceChildren(el("div", "guess-top", el("h3", "", title), count), el("div", "guess-cards", last, said, lock), el("div", "guess-top", score, el("span", "vr-muted", "Orange: he guessed it")), bar, row);
+      return { said, show(round, { was, why, right, peeked }) {
+        const side = round.flips.at(-1), n = counted(round), card = turned(was);
+        card.setAttribute("aria-hidden", "true"); last.replaceWith(card); last = card;
+        said.replaceChildren(peeked ? "You peeked, so that one didn't count. His next guess is in." : `He guessed ${SIDE[was]}. ${right ? "Right." : "Wrong."}`, ...(round === game.you && !peeked ? [quote(why)] : []));
+        if (peeked) { delete said.dataset.right; return; }
+        said.dataset.right = right ? "0" : "1";
         score.textContent = scoreOf(round); count.textContent = `${n} of ${FLIPS}`; fill.style.width = `${100 * round.right / n}%`;
         row.append(el("li", right ? "guess-right" : "", SIDE[side][0]));
-      };
+      } };
     };
     const play = () => {
-      const round = game.on = game.you = newRound(), show = table("Round 1 · You", "His first guess is in. Your turn.");
-      game.coin = null;
+      const round = game.on = game.you = newRound(), lock = button("guess-card guess-lock", "", () => game.peek());
+      const { said, show } = table("Round 1 · You", "His first guess is locked in. Your turn.", lock);
+      said.setAttribute("role", "status");
+      // His next guess: face down, or turned over by a peek. Never `disabled`, which would drop the keys' focus.
+      const lay = () => {
+        const left = PEEKS - round.off.length - (round.open ? 1 : 0);
+        lock.className = `guess-card guess-lock${round.open ? round.kept ? " guess-card-h" : " guess-card-t" : ""}`;
+        lock.replaceChildren(el("b", "", round.open ? SIDE[round.kept] : "?"), el("small", "", round.open ? "His guess" : "Locked in"), el("small", "guess-peek", round.open ? "Your turn" : left ? `Peek (${left})` : "No peeks left"));
+        lock.setAttribute("aria-disabled", String(round.open || !left));
+        lock.setAttribute("aria-label", round.open ? `His guess is ${SIDE[round.kept]}` : `His next guess is locked in, face down. ${left ? `Peek, ${left} left` : "No peeks left"}`);
+      };
+      game.coin = null; lay();
+      game.peek = () => {
+        if (game.on !== round || round.open || round.off.length >= PEEKS) return;
+        round.open = true; lay(); delete said.dataset.right;
+        said.textContent = `He'd already picked ${SIDE[round.kept]}. Press either one: this flip won't count.`;
+        sound("tick", AT.x, 1, AT.z, 0.5);
+      };
       game.pick = (side) => {
         if (game.on !== round) return;
-        show(round, flip(round, side), (was, right) => `He guessed ${was}. ${right ? "Right." : "Wrong."}`);
+        show(round, flip(round, side)); lay();
         sound("tick", AT.x, 1, AT.z, 0.5);
-        if (round.flips.length === FLIPS) between();
+        if (counted(round) === FLIPS) { lock.remove(); between(); }
       };
       const picks = [HEADS, 0].map((side) => button(side ? "guess-heads" : "guess-tails", el("span", "", SIDE[side], Object.assign(el("kbd", "", SIDE[side][0]), { ariaHidden: "true" })), () => game.pick(side)));
       game.picks = el("div", "guess-picks", ...picks);
@@ -150,14 +190,15 @@
     };
     // Round two runs by itself (`update`), on a coin that is fair by the browser's own secure numbers.
     const toss = () => {
-      const round = game.on = game.coin = newRound(), show = table("Round 2 · The coin", "Now he has nothing to go on.");
+      const lock = el("span", "guess-card guess-lock", el("b", "", "?"), el("small", "", "Locked in"));
+      const round = game.on = game.coin = newRound(), { show } = table("Round 2 · The coin", "Now he has nothing to go on.", lock);
       game.clock = 0;
-      game.toss = () => { show(round, flip(round, BL.math.randomInt(2)), (was, right) => `He guessed ${was}. ${right ? "Right." : "Wrong."}`); flipper.press(true); if (round.flips.length === FLIPS) card(); };
+      game.toss = () => { show(round, flip(round, BL.math.randomInt(2))); flipper.press(true); if (round.flips.length === FLIPS) card(); };
       // (the keys still have somewhere to land while it runs)
       game.body.tabIndex = -1; game.body.focus();
     };
     const card = () => {
-      const you = habits(game.you.flips), coin = habits(game.coin.flips), ahead = game.you.right * 2 > FLIPS;
+      const you = habits(game.you.flips, game.you.off), coin = habits(game.coin.flips), ahead = game.you.right * 2 > FLIPS;
       game.on = null;
       const row = (label, mine, its) => el("tr", "", Object.assign(el("th", "", label), { scope: "row" }), el("td", "", String(mine)), el("td", "", String(its)));
       const head = el("tr", "", el("td"), ...["You", "The coin"].map((words) => Object.assign(el("th", "", words), { scope: "col" })));
@@ -166,16 +207,16 @@
         el("p", "guess-tell", you.tell || "Forty flips are too few to show every habit, so this isn't proof that you were random."),
         you.tell && !you.clear ? el("p", "vr-muted", "Only a small lean: a coin can look like this too.") : "",
         el("p", "", `He counts what you tend to do next and bets you'll do it again. ${ahead ? "It worked: he was right more than half the time." : "You held him to half or less this time, but luck alone can do that."}`),
-        el("table", "guess-table", el("thead", "", head), el("tbody", "", row("He guessed right", `${game.you.right} of ${FLIPS}`, `${game.coin.right} of ${FLIPS}`), row("Switched sides", `${you.switches} of ${FLIPS - 1}`, `${coin.switches} of ${FLIPS - 1}`), row("Longest run", you.run, coin.run))),
+        el("table", "guess-table", el("thead", "", head), el("tbody", "", row("He guessed right", `${game.you.right} of ${FLIPS}`, `${game.coin.right} of ${FLIPS}`), row("Switched sides", `${you.switches} of ${you.moves}`, `${coin.switches} of ${coin.moves}`), row("Longest run", you.run, coin.run))),
         el("p", "vr-muted", "Against a coin he can only be lucky or unlucky. A good score, yours or the coin's, doesn't show that flips are secure."),
         el("p", "guess-rule", el("strong", "", "Never make up the randomness for a seed phrase or key, and never use flips from this game. "), "Flip a real coin, roll real dice or shuffle real cards. This coin is only a demonstration."), again);
       again.focus({ preventScroll: true }); game.body.parentElement.scrollTop = 0;
       sound("pass", AT.x, 1, AT.z, 0.6);
     };
     const open = () => {
-      const body = sheet(), mine = { body, you: null, coin: null, on: null, clock: 0, pick: null, picks: null, toss: null };
+      const body = sheet(), mine = { body, you: null, coin: null, on: null, clock: 0, pick: null, peek: null, picks: null, toss: null };
       hud.openBoard({ reader: body, title: "Beat the Gorilla", help: "", version: 1, count: 1, index: 0, go() {}, onClose() { if (game === mine) game = null; },
-        key: (k) => { const i = ["t", "h"].indexOf(k.toLowerCase()); if (i < 0 || !mine.on || mine.on !== mine.you) return false; mine.pick(i); return true; } });
+        key: (k) => { const i = ["t", "h", "p"].indexOf(k.toLowerCase()); if (i < 0 || !mine.on || mine.on !== mine.you) return false; if (i > 1) mine.peek(); else mine.pick(i); return true; } });
       game = mine; intro();
       return true;
     };
@@ -200,5 +241,5 @@
     const liveGeometry = (set) => { set.add(STAND()).add(FACE()); };
     return { near, open, update, dispose, liveGeometry, get game() { return game; } };
   };
-  BL.cleanroomGuess = { create, guess, habits, blocks, AT, FLIPS };
+  BL.cleanroomGuess = { create, guess, think, habits, blocks, AT, FLIPS, PEEKS };
 })();

@@ -5506,6 +5506,7 @@ const hudNoticeChecks = async () => {
       location: { reload() { reloads++; } }
     };
     runInNewContext(rosterSource, context);
+    runInNewContext(readFileSync(join(root, "src/js/character-portrait.js"), "utf8"), context);
     runInNewContext(source, context);
     // The oldest timer still set, or with `ms` the oldest of that length (a line's fade, set behind every other line's life).
     const expire = (ms) => { const [id, timer] = [...timers.entries()].find(([, t]) => ms === undefined || t.ms === ms) || [...timers.entries()][0]; timers.delete(id); timer.fn(); return timer.ms; };
@@ -20263,6 +20264,19 @@ const oogaChatAppChecks = async () => {
         await b.sleep(400);
         run.browsing = await b.evaluate(`(() => { const rows = [...document.querySelectorAll(".hc-chat-row")].filter((e) => e.offsetParent);
           return { space: document.querySelector(".oc-chat").dataset.space, first: rows[0]?.className || "", line: rows[0]?.querySelector(".hc-chat-row-host")?.textContent || "", others: rows.length - 1 }; })()`);
+        // Regression: the pinned voice chat counted as a match, so a fruitless search lost Show all chats.
+        run.filtered = await b.evaluate(`(() => {
+          const filters = [...document.querySelectorAll(".oc-browse button")], field = document.querySelector(".oc-search input");
+          const visible = () => [...document.querySelectorAll(".hc-chat-row")].filter((e) => e.offsetParent);
+          filters.find((e) => e.textContent.startsWith("OBL Live Stream")).click();
+          const streams = visible().map((e) => e.querySelector(".panel-chip").textContent).join();
+          field.value = "no such host";
+          field.dispatchEvent(new Event("input"));
+          const reset = document.querySelector(".oc-reset-search");
+          const pinned = visible().length === 1 && visible()[0].classList.contains("hc-chat-here") && !!reset.offsetParent;
+          reset.click();
+          return { streams, pinned, cleared: !field.value && document.activeElement === filters[0] && visible().length };
+        })()`);
         await b.evaluate(`[...document.querySelectorAll(".hc-chat-row")].find((e) => e.offsetParent && !e.classList.contains("hc-chat-here"))?.click()`);
         await b.sleep(500);
         run.browseSwitch = await b.evaluate(`(() => ({ line: document.querySelector(".hc-switch-line:not([hidden])")?.textContent || "",
@@ -20396,6 +20410,7 @@ const oogaChatAppChecks = async () => {
       left: r.left.space === "list",
       dialog: r.dialog.open && r.dialog.title === "sample-contributor's chat" && r.dialog.zones === "none:true,live:false" && r.arrowed === "none:false,live:true",
       browse: r.browsing.space === "list" && /hc-chat-here/.test(r.browsing.first) && r.browsing.line === "You're in this chat · hosting" && r.browsing.others >= 1
+        && r.filtered.streams === "Voice Only,OBL Live Stream" && r.filtered.pinned && r.filtered.cleared === r.browsing.others + 1
         && r.browseSwitch.line === "You host sample-contributor's chat. End it first, or add a co-host to hand it to." && r.browseSwitch.buttons === "End chat and join,Stay"
         && r.browseBack.space === "on" && r.browseBack.title === "sample-contributor's chat",
       links: r.standalone && r.handoff && r.liveLink === "https://ooga.chat/fixtureChatOak01" && r.voiceLink === "https://ooga.chat/fixtureStarted01",
@@ -21318,6 +21333,7 @@ const donationClientChecks = async () => {
     document: { querySelectorAll: () => [], createElementNS: () => ({ setAttribute() {}, append() {} }) } };
   runInNewContext(await readFile(new URL("../src/js/banana-panel.js", import.meta.url), "utf8"), valueContext);
   runInNewContext(await readFile(new URL("../src/js/roster-panel.js", import.meta.url), "utf8"), valueContext);
+  runInNewContext(await readFile(new URL("../src/js/character-portrait.js", import.meta.url), "utf8"), valueContext);
   runInNewContext(await readFile(new URL("../src/js/hud.js", import.meta.url), "utf8"), valueContext);
   const valueText = valueBL.hud.donationValueText, values = [valueText()];
   valueBL.donationRate.current = { usdPerBtc: 100000, at: 9 }; values.push(valueText());
@@ -34585,6 +34601,26 @@ const hostedChatsIsland = (phone) => ({ name: phone ? "hosted chats island phone
   await click('.hc-start button[type="submit"]');
   await showStage();
   const hosting = await until((s) => s.chip === "Requests 2");
+  // A hidden listener changes appearance without the hosted roster changing.
+  const listenerRefresh = await b.evaluate(`(async () => {
+    const panel = document.getElementById("cloud-panel"), roster = BL.chatCall.state.audience;
+    const p = roster.list.find(row => row.role === "listener");
+    const tile = [...document.querySelectorAll("#cloud-roster .cloud-tile")].find(el => el.dataset.id === p.id);
+    const before = p.character, version = roster.version;
+    try {
+      panel.hidden = true;
+      await Promise.resolve();
+      p.character = "w-s-bitcoin";
+      BL.characterLive.notify(p.character);
+      panel.hidden = false;
+      await Promise.resolve();
+      return tile.isConnected && BL.chatCall.state.audience.version === version &&
+        tile.querySelector(".cloud-portrait img")?.src === BL.cloudPanel.faceUrl(p.character);
+    } finally {
+      p.character = before;
+      BL.characterLive.notify("w-s-bitcoin");
+    }
+  })()`);
   const voiceLink = await sharedRoomLink(b);
   // The island's own Join voice leaves a chat for the island's voice, but a host steps down only by handing it over:
   // for them it keeps the chat and says so.
@@ -34698,7 +34734,7 @@ const hostedChatsIsland = (phone) => ({ name: phone ? "hosted chats island phone
   const rejoined = await until((s) => s.offer === 0 && s.foot.includes("Leave voice") && /\(you\), co-host, speaking/.test(s.tiles));
   await click(".hc-leave");
   const left = await until((s) => s.space === "list");
-  const ok = { list: list.space === "list" && list.rows === 2 && !list.call,
+  const ok = { listenerRefresh, list: list.space === "list" && list.rows === 2 && !list.call,
     dialog: dialog.open && dialog.title.endsWith("'s chat") && dialog.zones === "none:true,live:false" && dialog.layer,
     links: voiceLink === "https://ooga.chat/fixtureStarted01" && liveLink === "https://ooga.chat/fixtureChatOak01",
     hosting: hosting.space === "on" && hosting.call && hosting.foot.includes("End chat") && /asked to speak/.test(hosting.toast) && hosting.chipBeside
@@ -41826,6 +41862,12 @@ const cleanroomStations = { name: "cleanroom stations", why: "playthrough: an Oo
     // Every lesson, through the dialog: its title lettered, its four pages turned.
     const lessons = {};
     for (const id of Object.keys(BL.cleanroomLessons.LESSONS)) { try { const board = BL.cleanroomLessons.board(id).open(); hud.openBoard(board); for (let i = 0; i < board.count; i++) { board.go(i); B.advance(1 / 30, 1 / 30); } lessons[id] = board.count; hud.closeBoard(); } catch (error) { lessons[id] = String(error.message || error); } }
+    // A drag across a lesson's picture turns its page either way; a short one, or one up or down, turns nothing.
+    const swiped = [], leaf = BL.cleanroomLessons.board("entropy").open(), drag = (dx, dy) => { for (const [type, x, y] of [["pointerdown", 0, 0], ["pointermove", dx, dy], ["pointerup", dx, dy]]) document.getElementById("board-screen").dispatchEvent(new PointerEvent(type, { pointerId: 7, isPrimary: true, button: 0, clientX: 400 + x, clientY: 300 + y, bubbles: true, cancelable: true })); swiped.push(leaf.index); };
+    hud.openBoard(leaf); drag(-90, 6); drag(-90, 6); drag(90, 6); drag(-15, 0); drag(-60, 120);
+    // A press on a painted tab opens it, and one on the page's words turns nothing.
+    { const screen = document.getElementById("board-screen"), r = screen.getBoundingClientRect(), k = screen.clientWidth / screen.width, tap = (x, y) => { drag(0, 0); swiped.pop(); screen.dispatchEvent(new MouseEvent("click", { clientX: r.left + screen.clientLeft + x * k, clientY: r.top + screen.clientTop + y * k, bubbles: true, cancelable: true })); swiped.push(leaf.index); }; tap(400, 160); tap(60, 160); tap(400, 400); }
+    hud.closeBoard();
     // The other stations, each from its own console.
     const one1 = (id, n = 1, wait = 0) => { press(con(id), n); if (wait) B.advance(wait, 1 / 30); return { ...S.state()[id] }; };
     // (the format chosen then Secure entry on; three transactions by turns; an invoice and one for another network;
@@ -41876,7 +41918,7 @@ const cleanroomStations = { name: "cleanroom stations", why: "playthrough: an Oo
     coin.press(true); play();
     pieces.coin = { flips, staff: +Math.cos(coin.pick.rotation.x).toFixed(3) };
     for (const g of staff) g.dur = 0;
-    return { stand, acts, used, picked, deriving, one, grounded, lessons, more, logged, wiping, ended, after, furnished: S.furnished, bays: CM.LAYOUT.BAYS.map((x) => x.id), heard, pieces }; })()`);
+    return { stand, acts, used, picked, deriving, one, grounded, lessons, swiped, more, logged, wiping, ended, after, furnished: S.furnished, bays: CM.LAYOUT.BAYS.map((x) => x.id), heard, pieces }; })()`);
   const sum = (a) => a.reduce((x, y) => x + y, 0);
   record("cleanroom stations: every spot to press is a place to stand, at the entropy bay's console the act button says ROLL, and the seed phrase's follows its procedure: PICK WORDS, then FINAL WORD",
     r.stand.length > 0 && r.stand.every(Boolean) && r.acts.entropy === "ROLL" && r.acts.seed === "PICK WORDS" && r.acts.seedNext === "FINAL WORD", JSON.stringify({ stand: r.stand, acts: r.acts }));
@@ -41890,10 +41932,10 @@ const cleanroomStations = { name: "cleanroom stations", why: "playthrough: an Oo
     && m.lightning.runs === 1 && m.lightning.kind === 0 && !m.lightning.busy && m.testnet.runs === 2 && m.testnet.kind === 1 && m.core.runs === 1 && m.core.kind === 0 && !m.core.busy && m.failed.runs === 2 && m.failed.kind === 1 && !m.failed.busy
     && m.bip85.index === 1 && m.bip85.app === 0 && m.address.derived === 1 && m.address.sent === 0 && m.privacy.sent === 2 && m.privacy.lit === 2 && m.scan.found === 2 && !m.scan.busy && m.scan.mode === 0 && r.pieces.rack.sent === 13 && r.pieces.rack.lit === 1
     && !m.vanity.on && m.vanity.found > 0 && m.vanity.chars === 2 && /^bc1q[ac-hj-np-z02-9]{2}$/.test(m.vanity.prefix), JSON.stringify({ ...m, rack: r.pieces.rack }));
-  record("cleanroom stations: every bay's lesson and the lobby's two open in the board dialog with six pages, the journal has logged what the stations were given, and End Session at its console wipes every station after its four passes",
-    r.bays.every((id) => r.lessons[id] === 6) && r.lessons.offline === 6 && r.lessons.verify === 6 && r.logged === 28 && r.wiping.wiping === true && r.wiping.ended === 0 && r.ended.ended === 1 && !r.ended.wiping && r.ended.events === 0
+  record("cleanroom stations: every bay's lesson and the lobby's two open in the board dialog with six pages a swipe or a press on a tab turns, the journal has logged what the stations were given, and End Session at its console wipes every station after its four passes",
+    r.bays.every((id) => r.lessons[id] === 6) && r.lessons.offline === 6 && r.lessons.verify === 6 && String(r.swiped) === "1,2,1,1,1,2,0,0" && r.logged === 28 && r.wiping.wiping === true && r.wiping.ended === 0 && r.ended.ended === 1 && !r.ended.wiping && r.ended.events === 0
     && r.after.entropy.rolls === 0 && r.after.seed.pass === false && r.after.seed.stage === 0 && r.after.keys.type === 84 && r.after.multisig.signed.every((x) => !x)
-    && r.after.psbt.runs === 0 && r.after.bip85.index === -1 && r.after.privacy.sent === 0 && r.after.privacy.mode === 0 && r.after.vanity.found === 0 && r.after.privkey.secure === false && r.after.privkey.stage === 0, JSON.stringify({ lessons: r.lessons, logged: r.logged, wiping: r.wiping, ended: r.ended, after: r.after }));
+    && r.after.psbt.runs === 0 && r.after.bip85.index === -1 && r.after.privacy.sent === 0 && r.after.privacy.mode === 0 && r.after.vanity.found === 0 && r.after.privkey.secure === false && r.after.privkey.stage === 0, JSON.stringify({ lessons: r.lessons, swiped: r.swiped, logged: r.logged, wiping: r.wiping, ended: r.ended, after: r.after }));
   record("cleanroom stations: each demonstration is heard where it happens: dice rattle twelve times, two keys turn, the quorum's valve opens with the seed train's two and the tube's two, the inspector warns twice and the decoder and the wallet check once each, the robot's servo runs twice, parcels and children land and the autoclave lets off steam",
     r.heard.roll === 12 && r.heard.key === 2 && r.heard.valve === 5 && r.heard.warn === 4 && r.heard.pass >= 11 && r.heard.servo === 2 && r.heard.drop >= 4 && r.heard.steam === 1 && r.heard.beep >= 22 && r.heard.zap === 2, JSON.stringify(r.heard));
   const p = r.pieces;
@@ -41963,7 +42005,11 @@ const cleanroomGuess = { name: "cleanroom guess", why: "playthrough: Beat the Go
     go().click(); out.early = G.game.coin === null; B.advance(1, 1 / 30); const bay = JSON.stringify(S.state().entropy);
     go().click(); for (let i = 0; i < 300 && !document.querySelector(".guess-table"); i++) B.advance(0.1, 1 / 30);
     out.two = { n: G.game.coin.flips.length, sides: new Set(G.game.coin.flips).size }; out.card = text(); out.bay = bay === JSON.stringify(S.state().entropy);
-    go().click(); out.again = [G.game.you.flips.length, G.game.coin === null]; press("H"); press("Escape"); out.gone = G.game === null && !modal.open;
+    go().click(); out.again = [G.game.you.flips.length, G.game.coin === null];
+    // A peek turns over the guess already kept, and the flip after it is left out of the score, three times a round.
+    const lock = () => document.querySelector(".guess-lock").textContent, score = () => document.querySelector(".guess-reader strong").textContent; out.peeks = []; press("H"); press("T");
+    for (let i = 0; i < 4; i++) { const kept = G.game.you.kept, was = score(), down = lock(); press("P"); const up = lock(); press("TH"[1 - kept]); out.peeks.push([/^\\?Locked in/.test(down), up.startsWith(["TAILS", "HEADS"][kept]), score() === was].map(Number).join("")); }
+    for (let i = 0; i < 60 && G.game.on; i++) press("TH"[i % 2]); out.peeked = [G.game.you.flips.length, G.game.you.off.length, C.habits(G.game.you.flips, G.game.you.off).moves]; press("Escape"); out.gone = G.game === null && !modal.open;
     out.stored = stored.filter((s) => /guess|gorilla|flips/i.test(s)); window.fetch = real; Storage.prototype.setItem = put;
     // It plays a habit well and can do nothing with a fair coin (a coin of its own seed, so the figure never moves).
     const rnd = BL.math.mulberry32(7), rate = (next) => { let right = 0; for (let g = 0; g < 400; g++) { const h = []; for (let i = 0; i < C.FLIPS; i++) { const guess = C.guess(h), side = next(h); if (guess === side) right++; h.push(side); } } return right / 400 / C.FLIPS; };
@@ -41972,6 +42018,7 @@ const cleanroomGuess = { name: "cleanroom guess", why: "playthrough: Beat the Go
   record("cleanroom guess: the gorilla's stand is reached on foot and shuts nothing else off, and Space opens the game", r.reach && !r.shut.length && r.act === "PLAY" && /Bet I can guess/.test(r.intro), JSON.stringify([r.reach, r.shut, r.act, r.intro]));
   record("cleanroom guess: both rounds play to forty flips by the letter keys, each judged on a guess kept before it, and the card names the habit", r.kept.length === 40 && r.kept.every(Boolean) && r.one.n === 40 && r.one.right > 20 && r.over === 40 && r.early && r.two.n === 40 && r.two.sides === 2 && /^What gave you away/.test(r.card) && /You switched sides \d+ times out of 39/.test(r.card) && /doesn't show that flips are secure/.test(r.card) && /Never make up the randomness/.test(r.card), JSON.stringify(r));
   record("cleanroom guess: the gorilla calls out to a visitor who is out of the air shower, until he has been seen to once", String(r.called) === "0,1,1,2,2,2", JSON.stringify(r.called));
+  record("cleanroom guess: his card lies face down, a peek shows the guess already kept, and only three flips a round go uncounted for it", String(r.peeks) === "111,111,111,100" && String(r.peeked) === "43,3,39", JSON.stringify([r.peeks, r.peeked]));
   record("cleanroom guess: it guesses a habit and not a coin", Math.abs(r.rates[0] - 0.5) < 0.02 && r.rates[1] > 0.6, JSON.stringify(r.rates));
   record("cleanroom guess: nothing is sent or saved, the bay's own count is left alone, and closing it forgets the flips", r.sent === 0 && !r.stored.length && r.bay && r.again[0] === 0 && r.again[1] && r.gone, JSON.stringify([r.sent, r.stored, r.bay, r.again, r.gone]));
 } };
@@ -61450,7 +61497,7 @@ const chatMembersNetChecks = async BL => {
 // hand on the room's word, shows a gap honestly with a Retry that asks afresh (joining too), draws the roster again
 // after a reconnect it sat out hidden, and forgets everything on sign-out.
 const cloudPanelChecks = async BL => {
-  let made = 0;
+  let made = 0, revision = 1, publish, refreshed;
   const top = { parent: null };
   const el = (tag = "div") => { made++; return {
     tag, children: [], parent: null, dataset: {}, attrs: {}, hidden: false, disabled: false, textContent: "", title: "", className: "", handlers: {}, cleared: 0, replaced: 0,
@@ -61467,7 +61514,7 @@ const cloudPanelChecks = async BL => {
     remove() { if (this.parent) { this.parent.children.splice(this.parent.children.indexOf(this), 1); this.parent = null; } },
     get isConnected() { let p = this; while (p.parent) p = p.parent; return p === top; },
     closest(sel) { for (let p = this; p; p = p.parent) if (p.className && p.className.split(" ").includes(sel.slice(1))) return p; return null; },
-    cloneNode() { return el(this.tag); }, toDataURL() { return "data:image/png;base64,"; }, blur() {}, get childElementCount() { return this.children.length; } }; };
+    cloneNode() { return el(this.tag); }, toDataURL() { return "data:image/png;base64," + revision; }, blur() {}, get childElementCount() { return this.children.length; } }; };
   const nodes = new Map(), $ = id => { if (!nodes.has(id)) nodes.set(id, el()); return nodes.get(id); };
   const panel = $("cloud-panel"); panel.parent = top;
   const list = $("cloud-roster"); panel.append(list, $("account")); $("account").parentElement = panel;
@@ -61481,6 +61528,8 @@ const cloudPanelChecks = async BL => {
   const icons = { window: {} };
   runInNewContext(readFileSync(join(root, "src/js/native-icons.js"), "utf8"), icons);
   const window = { BL: { audience: BL.audience, reactionPolicy: BL.reactionPolicy,
+    characterLive: { subscribe(fn) { publish = fn; return () => { publish = null; }; } },
+    chat: { account() {}, refreshFaces(key) { refreshed = key; } },
     net: { state, subscribe: sub("net"), subscribeAudience: sub("audience"), subscribeReactions: sub("reactions"), subscribeChatMembers: sub("chatMembers"), sendAudience: (type, fields) => { sent.push({ type, ...fields }); return true; }, logout() {} },
     voice: { stats, support: () => ({ secure: true, webrtc: true, mic: true }), subscribe: sub("voice"), subscribeLevels: () => () => {}, level: () => 0, ownLevel: () => 0, mutedLocally: login => local.has(login), muteLocal: (login, on) => on ? local.add(login) : local.delete(login), setMuted() {}, toggle() {}, leave() {}, speaking: () => false, inEarshot: () => true },
     hud: { voiceIcon: el("svg"), voiceWords: (look, self) => `${look}${self ? " (you)" : ""}`, renderFaceIcon() {}, showAccount() {} },
@@ -61508,7 +61557,11 @@ const cloudPanelChecks = async BL => {
   const eligible = !$("account-voice").disabled;
   list.handlers.click[0]({ target: part(w1, "cloud-mic") });
   const localMute = local.has("w1") && part(w1, "cloud-mic").getAttribute("aria-pressed") === "true";
+  const tile = list.children[1], before = part(tile, "cloud-portrait").children[0].src;
+  revision++;
+  publish("Ooga");
   const c1img = part(list.children[1], "cloud-portrait").children[0];
+  const liveFace = refreshed === "ooga" && list.children[1] === tile && c1img.src !== before;
   // The room names a chat speaker's picture by Ooga Chat's own path, which the island does not serve: no request for it.
   hear({ t: "audience", v: 1, kind: "delta", epoch: 1, rev: 3, base: 2, zone: "main", remove: ["c1"], upsert: [row("tester", "speaker", { source: "chat", self: true, avatar: "/api/chat/avatar/tester" })] });
   const removed = c1img.tag === "img" && c1img.cleared === 1 && !list.children.some(li => li.dataset.id === "c1") && refreshes.at(-1) === true && !nodes.has("cloud-foot-name") && !nodes.has("cloud-logout");
@@ -61540,8 +61593,8 @@ const cloudPanelChecks = async BL => {
   record("Ooga Chat panel: asks for Main Island wherever the visitor's Ooga stands, draws the whole of a long roster as tiles, keeps each tile's nodes through a delta, drops removed tiles and their pictures, asks for no picture the island cannot serve, asks again when the room comes back, gates Join voice and the hand on the room's word, shows a gap with a Retry that asks afresh (joining too), draws the roster again after a hidden reconnect, and forgets everything on sign-out",
     asked === "audience-view:main" && drawn.rows === 303 && drawn.cached === 303 && drawn.order === "w1,c1,tester"
       && ring === "world" && listenerMic && pending && delta && eligible && localMute && removed && noPicture && again && joinRetry && stale && staleRetry
-      && dropped && rejoined && signedOut && unsubs.length === 5,
-    JSON.stringify({ asked, drawn, ring, listenerMic, pending, delta, eligible, localMute, removed, noPicture, again, joinRetry, stale, staleRetry, dropped, rejoinAsk, rejoined, signedOut, unsubs }));
+      && dropped && rejoined && signedOut && unsubs.length === 5 && !publish && liveFace,
+    JSON.stringify({ asked, drawn, liveFace, ring, listenerMic, pending, delta, eligible, localMute, removed, noPicture, again, joinRetry, stale, staleRetry, dropped, rejoinAsk, rejoined, signedOut, unsubs }));
 };
 const chatClientChecks = async () => {
   const nodes = new Map(), timers = new Map(); let timerId = 0, uuid = 0;

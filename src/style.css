@@ -5613,6 +5613,10 @@ body.game-mode .weapon-hud[data-skin="ghost"] { display: flex; }
   image-rendering: auto;
   touch-action: none;
 }
+.board-expanded .board-screen.board-swipe { touch-action: pan-y pinch-zoom; cursor: grab; user-select: none; -webkit-user-select: none; }
+.board-expanded .board-screen.board-swipe:active { cursor: grabbing; }
+/* (the picture pulled aside never widens the dialog) */
+.board-modal.board-expanded[open]:has(.board-swipe) { overflow-x: hidden; }
 .board-expanded .board-note,
 .board-expanded .help { margin: 0; }
 
@@ -12270,7 +12274,23 @@ body.game-mode .notification-pops, body[data-active-scene="studio"] .notificatio
 .guess-reader:focus { outline:none; }
 .guess-top { display:flex; align-items:baseline; justify-content:space-between; gap:12px; }
 .guess-reader .guess-top h3 { margin:0; }
-.guess-reader .sweep-said { min-height:44px; margin-bottom:12px; }
+.guess-cards { display:flex; align-items:stretch; gap:10px; margin:10px 0 12px; }
+.guess-reader .sweep-said { flex:1; min-width:0; min-height:92px; margin:0; }
+.guess-why { display:block; margin-top:4px; color:var(--vr-muted); font-size:13px; line-height:1.35; }
+.guess-card, .board-reader .guess-reader .guess-lock { flex:none; width:76px; min-height:92px; padding:4px; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:3px; border:2px solid #31536b; border-radius:8px; background:var(--vr-dark); color:#fff5d8; text-align:center; }
+.guess-card b { font-size:16px; line-height:1.1; }
+.guess-card small { font-size:11px; font-weight:600; line-height:1.2; }
+.guess-card-none { border-style:dashed; opacity:.5; }
+.board-reader .guess-reader .guess-lock { border-color:#ffb35c; background:repeating-linear-gradient(45deg,#1b3145 0 7px,#22405a 7px 14px); }
+.guess-lock b { font-size:24px; }
+.guess-peek { text-decoration:underline; }
+.guess-lock[aria-disabled="true"] { cursor:default; }
+.guess-lock[aria-disabled="true"] .guess-peek { text-decoration:none; }
+.guess-reader .guess-card-h, .board-reader .guess-reader .guess-lock.guess-card-h { background:#ffb23e; color:#182638; }
+.guess-reader .guess-card-t, .board-reader .guess-reader .guess-lock.guess-card-t { background:#5db0ff; color:#182638; }
+.guess-lock:is(.guess-card-h,.guess-card-t) b { font-size:16px; }
+@media (prefers-reduced-motion:no-preference) { .guess-card-h, .guess-card-t { animation:guess-turn .18s ease-out; } }
+@keyframes guess-turn { from { transform:rotateY(90deg); } }
 .guess-bar { position:relative; height:14px; margin-top:6px; background:var(--vr-dark); border:1px solid #31536b; border-radius:7px; overflow:hidden; }
 .guess-bar i { display:block; height:100%; width:0; background:#ffb35c; }
 .guess-bar::after { content:""; position:absolute; inset:0 auto 0 50%; width:2px; margin-left:-1px; background:#fff5d8; }
@@ -12287,6 +12307,7 @@ body.game-mode .notification-pops, body[data-active-scene="studio"] .notificatio
 .guess-table :is(th,td) { padding:6px 8px; border-bottom:1px solid #31536b; text-align:left; font-variant-numeric:tabular-nums; }
 .guess-table thead th { color:var(--vr-blue); font-size:13px; }
 .guess-table tbody th { font-weight:400; color:var(--vr-muted); }
+@media (max-width:480px) { .guess-reader .sweep-said { min-height:138px; } }
 @media (pointer:coarse) { .guess-picks kbd { display:none; } }
 @media (max-width:670px) {
   .vault-reader { padding:12px; font-size:14px; }

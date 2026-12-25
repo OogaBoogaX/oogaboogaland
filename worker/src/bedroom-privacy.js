@@ -71,7 +71,7 @@ export class BedroomPrivacy {
     const painted = await paintedWindow(this.room.env);
     const grants = this.owners === claims ? "NULL AS guest" : "g.guest";
     const join = this.owners === claims ? "" : "LEFT JOIN bedroom_guests g ON g.owner = b.player_id";
-    const { results } = await db.prepare(`SELECT b.room_key, b.player_id AS owner, p.login,
+    const { results } = await db.prepare(`SELECT b.room_key, b.player_id AS owner, p.login, m.layout,
       CASE WHEN json_valid(m.layout) THEN json_extract(m.layout, '$.palette') END AS palette,
       CASE WHEN json_valid(m.layout) THEN json_extract(m.layout, '$.architecture') END AS architecture,
       v.locked, v.dnd, v.suspend, coalesce(v.away, 1) AS away, v.pane, ${grants}
@@ -79,14 +79,16 @@ export class BedroomPrivacy {
       LEFT JOIN main_room_claims m ON m.room_key = b.room_key AND m.player_id = b.player_id
       LEFT JOIN bedroom_privacy v ON v.player_id = b.player_id ${join}`).all();
     const rooms = new Map();
+    let changed = false;
     for (const row of results) {
       const key = row.room_key, frame = bedroomBoundary(key);
       if (!frame) continue;
       if (!rooms.has(key)) {
         const old = this.rooms.get(key);
+        if (old?.owner !== row.owner || old.layout !== row.layout) changed = true;
         const r = old?.owner === row.owner ? old : { ...frame, key, owner: row.owner, held: false, present: false,
           door: frame.zone === "hq" ? 25.12 : 16.62, back: frame.radius + 4.3, mask: 0 };
-        Object.assign(r, { login: row.login, locked: !!row.locked, dnd: !!row.dnd, suspend: !!row.suspend,
+        Object.assign(r, { layout: row.layout, login: row.login, locked: !!row.locked, dnd: !!row.dnd, suspend: !!row.suspend,
           away: !!row.away, pane: !!row.pane, guests: new Set() });
         const design = row.architecture && JSON.parse(row.architecture);
         r.window = (key !== painted || !!row.palette) && design?.window?.material !== "wall";
@@ -100,6 +102,8 @@ export class BedroomPrivacy {
     }
     for (const old of this.rooms.values()) if (rooms.get(old.key) !== old && old.leaves)
       for (const leaf of old.leaves.values()) clearTimeout(leaf.timer);
+    const announce = this.loaded && (changed || rooms.size !== this.rooms.size);
+    this.loaded = true;
     this.rooms = rooms;
     for (const r of rooms.values()) {
       const p = this.room.players.get(r.owner);
@@ -118,6 +122,13 @@ export class BedroomPrivacy {
       this.updateApproach(p);
     }
     this.sync();
+    // A single hint covers both doors of a swap. Never send private layout
+    // names, guest lists or a design through the socket.
+    if (announce) {
+      this.room.feeds?.delete("rooms");
+      for (const p of this.room.players.values()) if (p.y < -4 || p.id === this.room.hostId)
+        this.room.send(p.ws, { t: "bedroom-changed" });
+    }
     // A public entrance can keep a former guest inside after their
     // permission to hold the bed or a book has ended.
     this.protocol.interiors?.refreshAccess?.(this.room);

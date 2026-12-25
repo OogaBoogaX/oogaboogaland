@@ -13,7 +13,7 @@
 // voice for this visitor alone (voice.js `muteLocal`, which #661 extends to Ooga Chat's speakers). Retry, offered while
 // joining, catching up or unreachable, asks the room for a fresh snapshot.
 // Cost: tiles are kept by the server's id and drawn only while the panel shows; a change writes only the fields it
-// changed and moves a tile only when the order moved. Portraits are drawn once a character a page. No timers, no
+// changed and moves a tile only when the order moved. Portraits follow the installed character. No timers, no
 // frame work.
 // The sheet moves one footer between this panel and the two people lists. Its island controls follow hud.js;
 // the older audience relay gates voice and the hand here, and a hosted chat takes over the controls everywhere.
@@ -70,15 +70,17 @@
     return { t: "audience", v: A.VERSION, kind: "snapshot", epoch: 1, rev: 1, zone, you: { speak: "eligible" }, rows };
   };
 
-  // Portraits: an Ooga's face drawn once a character a page, or the native Ooga face.
+  // Portraits: an Ooga's current face, or the native Ooga face.
   const faces = new Map();
   const faceUrl = (handle) => {
-    if (!faces.has(handle)) {
+    const key = handle.toLowerCase();
+    if (!faces.has(key)) {
+      if (faces.size >= 256) faces.delete(faces.keys().next().value);
       const canvas = document.createElement("canvas");
       BL.hud.renderFaceIcon(canvas, BL.models.caveman(BL.contributors.traitsFor(handle)), null, 64);
-      faces.set(handle, canvas.toDataURL("image/png"));
+      faces.set(key, canvas.toDataURL("image/png"));
     }
-    return faces.get(handle);
+    return faces.get(key);
   };
   // A row as the tiles draw it: its picture, its microphone's look and words, and whether this visitor muted it.
   const describe = (id, t) => {
@@ -357,7 +359,11 @@
       if (!room || room !== calls.room) return;
       if (msg.type === "roomText") {
         const line = msg.line;
-        stream.heard([{ ...line, face: chatFace({ id: line.participantId, login: line.login, character: line.character }) }], false);
+        // Keep only the account picture as a fallback. A generated data URL
+        // belongs to the current revision and must not survive a withdrawal.
+        const id = line.participantId, handle = BL.audienceTiles.portraitHandle({ id, login: line.login, character: line.character });
+        const face = !calls.fixture && !BL.characters.get(handle || line.character) && /^gh:\d+$/.test(id) ? `/api/avatar/${id.slice(3)}` : "";
+        stream.heard([{ ...line, face }], false);
         if (!active && msg.line.participantId !== myId()) { count = Math.min(100, count + 1); badge(); }
       } else if (request && msg.type === "result" && msg.requestId === request) {
         request = 0;
@@ -402,7 +408,7 @@
       views.remove(); pane.remove();
       panel.classList.remove("cloud-reading");
     };
-    return { show, update, dispose, onStage: (current) => room === current && !reading };
+    return { show, update, dispose, refreshFaces: stream.refreshFaces, onStage: (current) => room === current && !reading };
   };
 
   // --- hosted chats ---
@@ -658,6 +664,17 @@
   };
 
   if (fixture) { model.setDesired(ZONE); model.apply(sample(model.desired)); }
+  // Repaint existing nodes without touching the message history or voice state.
+  subs.push(BL.characterLive.subscribe(handle => {
+    const key = handle.toLowerCase();
+    faces.delete(key);
+    BL.chat.refreshFaces(key);
+    messages?.refreshFaces(key);
+    if (hosts) hosts.redraw();
+    // A hidden hosted roster would otherwise repaint speakers alone on reopen.
+    if (!showing) chatDrawn = -1;
+    else if (!chatsOn() || inChat()) tiles.repaint(chatsOn() ? chatDescribe : describe, true);
+  }));
   updateShowing();
   account();
   paintChat();

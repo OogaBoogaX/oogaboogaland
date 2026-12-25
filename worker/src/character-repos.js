@@ -1179,11 +1179,29 @@ const roomList = async (env, ctx, revisions) => {
 
 // Bytes at a digest are immutable, permission to serve them is rechecked.
 const FILE_CACHE = "private, no-cache, must-revalidate, immutable";
-const handlePublished = async (request, env, url, ctx) => {
+// Chat has already charged its public limiter. Construct only these public
+// reads here, never forward a caller's path, headers or account credentials.
+export const chatAppearance = async (env, { handles, format, digest, decisions, revalidate }, ctx) => {
+  if (!characterReposEnabled(env)) return null;
+  const url = new URL("https://island.invalid/api/characters/published");
+  if (decisions === true) url.search = "decisions=1";
+  else if (typeof handles === "string") {
+    url.search = "movements=1&revisions=1";
+    url.searchParams.set("handles", handles);
+  } else if ((format === "json" || format === "pack") && typeof digest === "string" && DIGEST.test(digest)) {
+    url.pathname += "/" + format + "/" + digest;
+  } else return null;
+  const request = new Request(url);
+  if (!url.search && revalidate === true) request.headers.set("if-none-match", '"' + digest + '"');
+  const response = await handlePublished(request, env, url, ctx, () => true);
+  return { status: response.status, packed: response.headers.get("content-type") === "application/octet-stream",
+    bytes: await response.arrayBuffer() };
+};
+
+const handlePublished = async (request, env, url, ctx, spend = () => allowed(env.CHARACTER_READ_LIMITER, clientIp(request))) => {
   if (request.method !== "GET" && request.method !== "HEAD") return json({ error: "method not allowed" }, 405, { allow: "GET, HEAD" });
   const digest = url.pathname.slice("/api/characters/published/".length).replace(/^(?:json|pack)\//, ""), packed = url.pathname.startsWith("/api/characters/published/pack/");
   // A public file still needs authority on an edge hit.
-  const spend = () => allowed(env.CHARACTER_READ_LIMITER, clientIp(request));
   const revisions = url.searchParams.get("revisions") === "1";
   const decisions = () => env.DB.prepare("SELECT stamp FROM appearance_decisions WHERE id = 1").first();
   if (url.pathname === "/api/characters/published" && url.searchParams.get("decisions") === "1") {

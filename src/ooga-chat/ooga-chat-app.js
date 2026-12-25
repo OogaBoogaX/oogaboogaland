@@ -356,6 +356,7 @@
           feeding?.receive(donation, bananas);
         }, { onSeen: (id, sats, due, left, pricing) => feeding?.seen(id, sats, due, left, pricing) });
       });
+      if (!fixture) BL.oogaChatPortraits.enable(page.signal);
       set({ mode: "live", boot });
       const once = returned;
       returned = null;
@@ -429,6 +430,7 @@
         badge: profileControls.badge,
         volume: profileControls.volume,
         load: (who) => adapter.profile(who),
+        closed: () => BL.oogaChatPortraits.profile(null),
         save: async (body) => {
           const answer = await adapter.saveProfile(body);
           if (answer.status === 200 && body.display) auth.check("rename");
@@ -442,8 +444,13 @@
         // The tips' QR codes draw with qr.js, which comes with the `bananas` chunk.
         qr: () => BL.oogaChatChunks.load("bananas"),
       });
+      BL.oogaChatPortraits.profile(null);
       return profiles.open(handle, options);
     };
+    const offPortrait = BL.oogaChatPortraits.onChange(handle => {
+      if (handle && profiles?.node?.open) profiles.refresh(handle);
+    });
+    page.signal.addEventListener("abort", offPortrait, { once: true });
     BL.profileOpen = openProfile;
     const ctx = { actions, media, profile: { open: openProfile, mine: () => state.mode === "live" && state.session ? state.session.character : null }, install: () => device.install(), reload: () => device.reload(), storageKey: (name) => storageKey(adapter.kind, name),
       demo: fixture ? adapter.demo : null, feed: feedOogas, commons: { model: town, send: (data) => !!member && member.send(data),

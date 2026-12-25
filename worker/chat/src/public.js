@@ -117,6 +117,32 @@ export const handlePublic = async (request, env, url, deps) => {
     return request.method === "HEAD" ? new Response(null, { status: 404, headers: { "cache-control": "no-store" } })
       : json({ error: "catalog_disabled" }, 404);
   }
+  const base = "/api/chat/public/appearance";
+  if (url.pathname === base || url.pathname.startsWith(base + "/")) {
+    if (request.method !== "GET") return refusal("method_not_allowed", 405);
+    const file = /^\/(pack|json)\/([a-f0-9]{64})$/.exec(url.pathname.slice(base.length));
+    const handles = url.searchParams.get("handles");
+    const payload = file ? { format: file[1], digest: file[2] } : url.pathname !== base ? null :
+      url.searchParams.get("decisions") === "1" ? { decisions: true } :
+      handles && handles.length <= 1600 ? { handles } : null;
+    if (!payload) return refusal("not_found", 404);
+    // Only convey a match for this exact digest. The island still checks
+    // publication authority before deciding whether to send a 304.
+    if (file && request.headers.get("if-none-match")?.replace(/^W\//, "") === '"' + payload.digest + '"') payload.revalidate = true;
+    if (!(await allowed(env.CHAT_PUBLIC_LIMITER, clientIp(request)))) return refusal("rate_limited", 429, { retryable: true, retryAfter: 60 });
+    const reply = await bridgeCall(env, "appearance", payload);
+    const result = reply.ok && reply.result;
+    if (!(result?.bytes instanceof ArrayBuffer)) return refusal("unavailable", 503);
+    const headers = { "cache-control": "no-store", "x-content-type-options": "nosniff" };
+    // A 304 keeps the cached representation's type. A pack URL can
+    // legitimately serve either packed bytes or the JSON fallback.
+    if (result.status !== 304) headers["content-type"] = result.packed ? "application/octet-stream" : "application/json";
+    if (file && (result.status === 200 || result.status === 304)) {
+      headers.etag = '"' + payload.digest + '"';
+      headers["cache-control"] = "private, no-cache, must-revalidate";
+    }
+    return new Response(result.status === 304 ? null : result.bytes, { status: result.status, headers });
+  }
   if (url.pathname !== "/api/chat/public/contributors") return refusal("not_found", 404);
   if (request.method !== "GET" && request.method !== "HEAD") return refusal("method_not_allowed", 405);
   if (!(await allowed(env.CHAT_PUBLIC_LIMITER, clientIp(request)))) return refusal("rate_limited", 429, { retryable: true, retryAfter: 60 });

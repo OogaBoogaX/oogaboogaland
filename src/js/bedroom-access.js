@@ -84,9 +84,10 @@
   };
   const panel = make("section", "bedroom-panel profile-collection slab");
   panel.hidden = true;
-  let active = 0, generation = 0, timer = 0, controls = null;
+  let active = 0, generation = 0, timer = 0, controls = null, stopSaved = null;
   const clear = () => {
     ++generation; active = 0;
+    stopSaved?.(); stopSaved = null;
     controls?.dispose(); controls = null;
     clearTimeout(timer);
     panel.hidden = true;
@@ -136,7 +137,11 @@
     details.open = !!expanded;
     let serial = 0, busy = false, room = null;
     const designs = make("div", "bedroom-list");
+    let designsKey = "";
     const showDesigns = saved => {
+      const key = JSON.stringify(saved || null);
+      if (key === designsKey) return;
+      designsKey = key;
       designs.replaceChildren();
       designs.hidden = !saved;
       if (!saved) return;
@@ -266,6 +271,30 @@
       timer = setTimeout(load, 300);
     };
     await load();
+    if (!current() || !self) return;
+    // Refresh only the owner's saved choices. Leave search, guest focus
+    // and any detached editor alone. A newer action always wins.
+    let reading = false;
+    const updated = async () => {
+      if (document.hidden || busy || reading || !current()) return;
+      const before = serial, saved = designsKey;
+      reading = true;
+      try {
+        const data = await request(account, "profile", {});
+        if (!current() || busy || serial !== before || designsKey !== saved) return;
+        if (data.room !== room) await load();
+        else if (room) showDesigns(data.saved);
+      } catch { /* Keep the last confirmed choices until the next read. */ }
+      finally { reading = false; }
+    };
+    const interval = setInterval(updated, 20000);
+    document.addEventListener("visibilitychange", updated);
+    window.addEventListener("bedroom-update", updated);
+    stopSaved = () => {
+      clearInterval(interval);
+      document.removeEventListener("visibilitychange", updated);
+      window.removeEventListener("bedroom-update", updated);
+    };
   };
   let hub, map;
   const bind = (current, minimap) => { hub = current; map = minimap; };

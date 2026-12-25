@@ -74,9 +74,14 @@
     return (staging ? STAGING_CHAT : "https://ooga.chat") + "/" + id;
   };
   const rosterZone = () => "main";
-  // A chat's land as its tag says it, short (the Chats list's rows, the preview, the chat's own title), its whole name the tag's title.
+  // The island has compact tags and a Go Live action. In the app, name the kind of chat from setup through listening.
   const ZONE_TAGS = { none: "Voice", live: "Live" };
-  const tagged = (el, zone) => { el.textContent = ZONE_TAGS[zone] || ""; el.title = ZONE_NAMES[zone] || ""; return el; };
+  const OC_MODES = { none: ZONE_NAMES.none, live: "OBL Live Stream" };
+  const tagged = (el, zone, labels = ZONE_TAGS) => {
+    set(el, "textContent", labels[zone] || "");
+    set(el, "title", labels === OC_MODES && zone === "live" ? "Live gameplay from Ooga Booga Land" : ZONE_NAMES[zone] || "");
+    return el;
+  };
   // Main Island's mark for the zone cards, drawn as DSB Land's is (native-icons.js `dsb`): a floating isle on the sea,
   // its grass, a cave mouth, a palm and the banana pile. Kept here, in the deferred chunk, off the first load.
   const MAIN_ISLAND = [
@@ -119,7 +124,9 @@
   const parsePreview = (raw) => {
     if (!raw || typeof raw !== "object" || !raw.chat || typeof raw.chat !== "object" || !Array.isArray(raw.stage)) return null;
     const rows = raw.stage.slice(0, 64).map((r) => BL.oogaChatRoster.parseParticipant(r)).filter(Boolean);
-    return { open: raw.chat.open === true, stage: order(rows), listeners: count(raw.listeners), requests: count(raw.requests) };
+    const game = raw.chat.gameplay;
+    return { open: raw.chat.open === true, stage: order(rows), listeners: count(raw.listeners), requests: count(raw.requests),
+      voiceOnly: raw.chat.zone === "none", full: game?.full === true, paused: game?.phase === "paused", reconnecting: game?.phase === "reconnecting" };
   };
   const parseList = (raw) => Array.isArray(raw) ? raw.slice(0, 50).map(parseEntry).filter(Boolean) : null;
   // What the viewer (`{ id, rank, slots }`, `slots` the co-hosts and open offers the chat holds) may do to a participant
@@ -210,13 +217,14 @@
     const cards = make("div", "hc-start-zones");
     cards.setAttribute("role", "radiogroup");
     cards.setAttribute("aria-label", "Chat mode");
-    const zones = Object.entries(ZONE_NAMES).map(([value, words]) => {
+    const zones = Object.entries(openIsland ? OC_MODES : ZONE_NAMES).map(([value, words]) => {
       const card = tap("hc-zone-card", make("span", "hc-zone-art", value === "live" ? mainIsland() : BL.nativeIcons.svg("cloud")), make("span", "hc-zone-name", words));
       card.setAttribute("role", "radio");
       card.dataset.zone = value;
       cards.append(card);
       return card;
     });
+    const setup = openIsland && make("p", "help", "Choose your camera and start streaming in Ooga Booga Land.");
     let zone = first;
     const choose = (value, focus = false) => {
       zone = value;
@@ -225,6 +233,7 @@
         if (value !== "live") BL.broadcastCamera.reset();
       }
       // Ooga Chat only names a Go Live chat; the island's own dialog opens with the name and starts it.
+      if (setup) setup.hidden = value !== "live";
       go.textContent = openIsland && value === "live" ? "Open Ooga Booga Land" : value === "live" ? "Start" : "Start chat";
       for (const card of zones) {
         const on = card.dataset.zone === value;
@@ -245,6 +254,7 @@
     why.setAttribute("role", "alert");
     go.type = "submit";
     const form = make("form", "slab hc-start-slab", label, cards, why, make("div", "hc-start-go", cancel, go));
+    if (setup) cards.after(setup);
     const camera = !openIsland && BL.broadcastCamera?.menu(make,button);
     if (camera) {
       cards.after(camera.box);
@@ -323,8 +333,9 @@
     };
 
     // --- the Chats list ---
+    const labels = openIsland ? OC_MODES : ZONE_TAGS;
     const startOpen = button("foot-button foot-primary", "Start a chat");
-    const listHead = make("div", "hc-chats-head", make("span", "section-head", "Live chats"), startOpen);
+    const listHead = make("div", "hc-chats-head", make("span", "section-head", openIsland ? "Active chats" : "Live chats"), startOpen);
     const rows = make("ul", "hc-chats-list"), listNote = make("p", "hc-chats-note"), again = button("link", "Try again");
     again.hidden = true;
     const listStatus = make("p", "hc-chats-status", listNote, " ", again);
@@ -332,7 +343,20 @@
     const list = make("div", "slab hc-chats", listHead, rows, listStatus);
     let entries = null, reading = false, readAt = -Infinity;
     // The host's face: the page's own portrait of their Ooga (`faceOf`), else the native Ooga face.
-    const faceOf = (character) => character ? portrait(character) : "";
+    const subjects = new WeakMap();
+    const paintFace = (face, p, host) => {
+      const url = host ? p.character && portrait(p.character) : rowFace(p);
+      if (url) {
+        const img = make("img"); img.alt = ""; img.src = url; face.replaceChildren(img);
+      } else if (host) face.replaceChildren(BL.nativeIcons.svg("roster"));
+      else face.textContent = (p.display || "?").slice(0, 1).toUpperCase();
+      subjects.set(face, p);
+    };
+    const redraw = () => {
+      for (const face of rows.querySelectorAll(".cloud-portrait")) paintFace(face, subjects.get(face), true);
+      if (popKind === "queue") for (const face of pop.querySelectorAll(".hc-queue-face")) paintFace(face, subjects.get(face), false);
+      if (preview.open) previewTiles.repaint(previewDescribe, true);
+    };
     const drawList = () => {
       const github = state?.session?.identity.provider === "github";
       // Hosting one already, the visitor's way back is its row; there is no second chat to start.
@@ -343,27 +367,36 @@
       let shownRows = entries || [];
       if (here) shownRows = [shownRows.find((c) => c.id === here.id) || { id: here.id, title: here.title, zone: here.zone, host: { login: "", display: "", character: null }, speakers: 0, listeners: 0, open: false, bare: true },
         ...shownRows.filter((c) => c.id !== here.id)];
+      // A refresh can reorder the chats while someone is tabbing through them.
+      const focused = rows.contains(document.activeElement) && document.activeElement.dataset.chat;
+      let restore = null;
       rows.replaceChildren(...shownRows.map((c) => {
-        const face = make("span", "cloud-portrait"), url = faceOf(c.host.character), own = hosting(c), inIt = !!here && c.id === here.id;
+        const face = make("span", "cloud-portrait"), own = hosting(c), inIt = !!here && c.id === here.id;
+        paintFace(face, c.host, true);
+        const hostLine = inIt ? `You're in this chat · ${roleIn()}` : own ? "Hosted by you" : `Hosted by ${c.host.display}`;
+        const counts = c.bare ? "Tap to go back" : `${c.speakers} speaking · ${c.listeners} listening` + (inIt ? " · tap to go back" : "");
+        const text = make("span", "hc-chat-row-text", Object.assign(make("span", "hc-chat-row-title", c.title), { title: c.title }),
+          make("span", "hc-chat-row-host", hostLine), make("span", "hc-chat-row-count", counts));
+        const pick = tap("hc-chat-row", face, text, tagged(make("span", "panel-chip"), c.zone, labels));
+        pick.dataset.chat = c.id;
+        pick.dataset.zone = c.zone;
+        pick.dataset.host = c.host.display;
+        if (focused === c.id) restore = pick;
         if (inIt) {
-          const pick = tap("hc-chat-row hc-chat-here", face, make("span", "hc-chat-row-text", Object.assign(make("span", "hc-chat-row-title", c.title), { title: c.title }),
-            make("span", "hc-chat-row-host", `You're in this chat · ${roleIn()}`), make("span", "hc-chat-row-count", c.bare ? "Tap to go back" : `${c.speakers} speaking · ${c.listeners} listening · tap to go back`)),
-          tagged(make("span", "panel-chip"), c.zone));
-          if (url) { const img = make("img", ""); img.alt = ""; img.src = url; face.append(img); } else face.append(BL.nativeIcons.svg("roster"));
+          pick.classList.add("hc-chat-here");
           pick.setAttribute("aria-current", "true");
           pick.addEventListener("click", () => browse(false));
           return make("li", "", pick);
         }
-        if (url) { const img = make("img", ""); img.alt = ""; img.src = url; face.append(img); } else face.append(BL.nativeIcons.svg("roster"));
-        const pick = tap(own ? "hc-chat-row hc-chat-mine" : "hc-chat-row", face, make("span", "hc-chat-row-text", Object.assign(make("span", "hc-chat-row-title", c.title), { title: c.title }),
-          make("span", "hc-chat-row-host", own ? "Hosted by you" : `Hosted by ${c.host.display}`), make("span", "hc-chat-row-count", `${c.speakers} speaking · ${c.listeners} listening`)),
-        tagged(make("span", "panel-chip"), c.zone));
+        if (own) pick.classList.add("hc-chat-mine");
         pick.addEventListener("click", () => showPreview(c, pick));
         // A row drawn again while its preview is open (a portrait arriving) is where Cancel hands the focus back.
         if (previewing && previewing.id === c.id && previewFrom && rows.contains(previewFrom)) previewFrom = pick;
         return make("li", "", pick);
       }));
-      set(listNote, "textContent", shownRows.length ? "" : !entries ? "" : "Nobody is chatting right now. When a host starts a chat, you can join and ask to speak.");
+      restore?.focus({ preventScroll: true });
+      // A failed refresh keeps the last rows and the warning together until a successful read.
+      if (again.hidden) set(listNote, "textContent", shownRows.length ? "" : "Nobody is chatting right now. When a host starts a chat, you can join and ask to speak.");
     };
     const read = async (force = false) => {
       if (reading || !force && Date.now() - readAt < LIST_MS) return;
@@ -377,7 +410,7 @@
       // The visitor's own chat first, the rest in the server's order.
       if (parsed) entries = parsed.filter(hosting).concat(parsed.filter((c) => !hosting(c)));
       again.hidden = !!parsed;
-      if (!parsed) set(listNote, "textContent", entries ? "The list may be out of date: it couldn't be read." : "The chats couldn't be read.");
+      if (!parsed) set(listNote, "textContent", entries?.length ? "Couldn’t refresh chats. This list may be out of date." : "Couldn’t load chats.");
       drawList();
     };
     again.addEventListener("click", () => read(true), { signal });
@@ -425,6 +458,19 @@
     switchLine.hidden = hostGo.hidden = true;
     preview.append(make("div", "hc-preview-head", previewTitle, previewZone, previewOpen),
       make("div", "slab hc-start-slab", previewStage, previewCount, switchLine, hostGo, make("div", "hc-start-go", previewCancel, joinSpeaker, joinListener)));
+    const viewing = openIsland && make("p", "help");
+    if (viewing) previewCount.after(viewing);
+    // A host may pause or stop streaming while the preview is open. Voice stays available.
+    const previewMode = (entry, shown) => {
+      if (shown?.voiceOnly) entry.zone = "none";
+      tagged(previewZone, entry.zone, labels);
+      if (!viewing) return;
+      viewing.hidden = entry.zone !== "live";
+      if (!viewing.hidden) set(viewing, "textContent", shown?.paused ? "Gameplay is paused. You can still join the voice chat."
+        : shown?.reconnecting ? "The stream is reconnecting. You can still join the voice chat."
+          : shown?.full ? "All viewing spots are taken. You can still join the voice chat."
+            : "Join to listen, then choose Watch gameplay to see the stream.");
+    };
     // The stage drawn as the chat draws it, to look at only: no menu, no volume, no microphone to press.
     const previewTiles = BL.audienceTiles.create(previewStage);
     const previewDescribe = (p, t) => {
@@ -460,6 +506,7 @@
       if (answer && answer.code === "ended") { previewFrom = null; preview.close(); say("That chat has ended"); read(true); return; }
       const shown = parsePreview(answer);
       if (!shown) return;
+      previewMode(entry, shown);
       previewOpen.hidden = !shown.open;
       // A co-host (or the host, under another name) on its stage goes back as what they are: one button, no listening.
       const mine = shown.stage.find((p) => p.id === me && (p.rank === "host" || p.rank === "cohost"));
@@ -512,7 +559,7 @@
       previewing = entry;
       previewFrom = from;
       set(previewTitle, "textContent", entry.title);
-      tagged(previewZone, entry.zone);
+      previewMode(entry);
       previewOpen.hidden = !entry.open;
       // On an open stage joining as a speaker speaks at once; otherwise it joins and asks.
       set(joinSpeaker, "textContent", entry.open ? "Join as speaker" : "Ask to speak");
@@ -860,8 +907,8 @@
       const held = !opening && pop.contains(document.activeElement);
       // A row: the person's face (their portrait, else their initial), their name, then its buttons.
       const rowOf = (p, ...buttons) => {
-        const face = make("span", "hc-queue-face"), url = rowFace(p), name = make("span", "hc-queue-name", p.display);
-        if (url) { const img = make("img"); img.alt = ""; img.src = url; face.append(img); } else face.textContent = (p.display || "?").slice(0, 1).toUpperCase();
+        const face = make("span", "hc-queue-face"), name = make("span", "hc-queue-name", p.display);
+        paintFace(face, p, false);
         name.title = p.display;
         return make("div", "hc-queue-row", face, name, ...buttons);
       };
@@ -1065,6 +1112,8 @@
       // Signed out: the list, a preview and Start a chat go with the account, and the chats it was shown are forgotten.
       if (!next.session) {
         entries = null; readAt = -Infinity;
+        again.hidden = true;
+        set(listNote, "textContent", "");
         starter.close();
         if (preview.open) { previewFrom = null; preview.close(); }
       }
@@ -1123,7 +1172,7 @@
       // The app says the panel is in a chat; browsing, the list stands over it, the chat's land off its title.
       if (room) {
         node.dataset.space = browsing ? "list" : "on";
-        if (zoneTag) { if (browsing) { zoneTag.textContent = ""; zoneTag.title = ""; } else tagged(zoneTag, room.zone); }
+        if (zoneTag) { if (browsing) { zoneTag.textContent = ""; zoneTag.title = ""; } else tagged(zoneTag, room.zone, labels); }
       }
       paint();
       if (!room || browsing) drawList();
@@ -1192,7 +1241,7 @@
       confirm(at, cohostsOf().length ? "Sign out? You'll leave your chat, and a co-host takes it over in about a minute."
         : "Sign out? Your chat ends in about a minute unless you sign back in.", "Sign out", out, true);
     };
-    return { setupLive: (called) => starter.open(state.session.identity.display, "live", called), update: (next) => { attach(); update(next); }, redraw: () => drawList(), preview: (entry, from = null) => showPreview(entry, from), invitationsBefore, endFrom, leaveFrom, signOutFrom, dispose };
+    return { setupLive: (called) => starter.open(state.session.identity.display, "live", called), update: (next) => { attach(); update(next); }, redraw, preview: (entry, from = null) => showPreview(entry, from), invitationsBefore, endFrom, leaveFrom, signOutFrom, dispose };
   };
-  BL.chatHosts = { shareUrl, create, startDialog, mainIsland, icon, ZONE_NAMES, ZONE_TAGS, tagged, rosterZone, order, parseRemoved, parsePreview, parseEntry, parseList, canModerate, authorMenus, actionsFor, noticeText, joinNames, REFUSED, STARTS, LIST_MS, ASKED_MS, COHOST_SLOTS };
+  BL.chatHosts = { shareUrl, create, startDialog, mainIsland, icon, ZONE_NAMES, ZONE_TAGS, OC_MODES, tagged, rosterZone, order, parseRemoved, parsePreview, parseEntry, parseList, canModerate, authorMenus, actionsFor, noticeText, joinNames, REFUSED, STARTS, LIST_MS, ASKED_MS, COHOST_SLOTS };
 })();

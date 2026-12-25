@@ -8,6 +8,21 @@ import { changeRoom } from "../src/main-room.js";
 import { appearances } from "../src/appearance-revisions.js";
 
 const key = "HQ-34";
+
+test("contract: a changed public room prompts a fresh read without sending designs or repeating on unchanged access", async () => {
+  const { privacy, DB, guest, other } = await setup();
+  other.y = 0;
+  const notices = player => player.ws.filter(m => m.t === "bedroom-changed");
+  DB.raw.prepare("UPDATE main_room_claims SET layout=? WHERE player_id=1").run(JSON.stringify({ room: key, format: 1 }));
+  await privacy.refresh();
+  await privacy.refresh();
+  assert.deepEqual(notices(guest), [{ t: "bedroom-changed" }]);
+  assert.deepEqual(notices(other), []);
+  DB.raw.exec("UPDATE main_room_claims SET layout=NULL WHERE player_id=1");
+  await privacy.refresh();
+  assert.equal(notices(guest).length, 2);
+});
+
 const setup = async () => {
   const DB = memoryD1(new URL("../migrations/", import.meta.url));
   DB.raw.exec(`

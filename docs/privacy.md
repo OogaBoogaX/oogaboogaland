@@ -170,6 +170,11 @@ the destination shell.
 
 **Pet presence.** A signed-in owner can send their selected pet away or recall it. D1 keeps the latest signed equipment revision in `player_equipment.pet_trip` until replaced or the account is deleted. Its sign tells the game whether the pet follows. Players who can see the owner receive the same visual state, with no destination. Signed-in island clients also receive the roster handles whose followers are away, including offline owners. This list carries no wardrobe, address, account ID or room status. The public wardrobe feed is unchanged. The Room uses existing claims and accepted positions to show a resting pet only inside its owner's eligible bedroom. That message carries the owner login, character, pet choice and revisions, with no room key or travel history. Public profile and room lists carry no pet location.
 
+Ooga Chat requests public Ooga appearances for displayed handles through its own origin. Its bridge sends
+the requested handles or a file digest to the island without the viewer’s account or credentials. The shared
+change stamp contains no names. A browser may keep a private copy of a public digest file. Before
+reusing it, Chat checks that the island still permits the file. Appearance requests do not join the viewer to a game room.
+
 The [personal wardrobe](character-repos.md#personal-wardrobe) is opt-in. Outfit names and catalog choices are public in the player's GitHub repository. The Worker caches the last valid set in the repository link’s `outfits` column until replaced, withdrawn or deleted with the account. Studio returns the presets only to their owner. The public hub feed shows the contributor handle and worn choices for opted-in characters, cached for 15 seconds. It omits account IDs, declined upgrades and preset names. Removing the manifest flag stops the feed entry after sync and cache expiry. Deleting an island account leaves the player's GitHub files alone.
 
 The optional [personal pet collection](character-repos.md#personal-pets) is public on GitHub. The Worker keeps the validated choice and sizes with the published character in D1 and serves them with the public movement list. Removing the flag, withdrawing the character or deleting the account clears this copy. The previous account pet remains available if the owner opts out.
@@ -203,7 +208,7 @@ observation stay unattributed to a particular revision. A quarantine stores
 the account, subject, time, revision and optional replacement revision until
 release or account deletion. It keeps no additional copy of the content.
 
-This browser’s `ooga-local-looks` holds up to 256 hidden publishers (public
+The island and standalone Chat each use their own origin’s `ooga-local-looks`. It holds up to 256 hidden publishers (public
 key and last known login, or login alone until identified) and up to 512
 handles with known holds for offline fallback. Restore clears a preference.
 A fresh decision with no outstanding hold on that handle clears the hint. Clearing site data removes

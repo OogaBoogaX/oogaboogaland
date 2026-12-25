@@ -21,7 +21,8 @@
     pc.addEventListener("icegatheringstatechange", change);
   });
   const create = (chats, list, make, button, island, signal) => {
-    const { icon } = BL.chatHosts;
+    const { icon, OC_MODES } = BL.chatHosts;
+    const liveStatus = island ? "Live" : "Live video";
     const tool = (className, label, ...paths) => {
       const el = button("hc-tool " + className, "");
       el.append(...paths.map(icon));
@@ -42,7 +43,7 @@
     const box = make("section", "hc-gameplay", screen, row);
     screen.append(note);
     box.hidden = screen.hidden = true;
-    box.setAttribute("aria-label", "Gameplay");
+    box.setAttribute("aria-label", island ? "Gameplay" : OC_MODES.live);
     status.setAttribute("role", "status");
     Object.assign(volume, { type: "range", min: "0", max: "1", step: "0.05", value: "1" });
     volume.setAttribute("aria-label", "Soundscape volume");
@@ -66,7 +67,7 @@
       const state = !host && !live ? phase === "paused" ? "Gameplay paused" : "Gameplay reconnecting" : "";
       box.dataset.live = String(host ? live && !paused : wanted ? playing && live : live);
       status.textContent = host ? waiting || (paused || phase === "paused" ? "Paused" : live ? "On air" : "Reconnecting")
-        : wanted ? playing ? "Live" : state ? phase === "paused" ? "Paused" : "Reconnecting" : halted ? "Not playing" : attempts ? "Reconnecting" : "Connecting"
+        : wanted ? playing ? liveStatus : state ? phase === "paused" ? "Paused" : "Reconnecting" : halted ? "Not playing" : attempts ? "Reconnecting" : "Connecting"
           : blocked || state || "Gameplay is live";
       screen.hidden = host || !wanted;
       note.hidden = playing;

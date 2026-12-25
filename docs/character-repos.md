@@ -15,7 +15,11 @@ setup, baking and publication.
 
 The island ships its [built-in cast](character-bundles.md) with each game release.
 Ooga Chat bundles the cast for profile previews and ships its own [face sheet](ooga-chat-app.md#artwork).
-On the island, a verified personal revision can replace a look without waiting for a release.
+Both clients install verified personal revisions without a game release. The island receives socket hints.
+Chat asks for the Oogas its portraits and profiles need through its public bridge. Both check an opaque
+change stamp while visible and on return. Apply migration `0054_appearance_publication.sql` before rollout
+so the stamp includes first publications and changes to bodies, pets and movements as well as withdrawals
+and moderation decisions. A changed stamp prompts a fresh authorized read. It never grants access.
 A failed download or digest check leaves the last good look in place.
 
 Older tabs receive a 404 for the retired catalog and keep their bundled cast.

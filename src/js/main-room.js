@@ -750,9 +750,20 @@
       site.group.visible = viewed(room) || holds(room, p.x, feet, p.z, 9);
       if (site.group.visible) site.animate(now, camera.position);
     };
+    // A publication can fill an empty door or remove the last site. Read
+    // the public list once even when both ends of a move changed.
+    let freshAfter = 0;
     const receive = key => {
-      if (sites.has(doors.get(key)?.room)) refresh();
+      if (!active || key !== undefined && !doors.has(key)) return;
+      freshAfter = Date.now();
+      if (!document.hidden && !busy) refresh();
+      else next = 0;
     };
+    const resume = () => {
+      if (below && !document.hidden) receive();
+    };
+    document.addEventListener("visibilitychange", resume);
+    window.addEventListener("online", resume);
     const previewSaved = async (key, index, name, current, saved) => {
       if (!active || editor || !current()) return false;
       if (!await refresh() || !current() || own?.key !== key || claim?.library?.slots[index]?.name !== name) return false;
@@ -799,7 +810,8 @@
       const generation = ++request, user = BL.net.state.me?.login;
       const stale = () => !active || generation !== request || user !== BL.net.state.me?.login;
       try {
-        const shared = !fresh && await BL.roomFeeds?.read("rooms", 15000);
+        let shared = !fresh && await BL.roomFeeds?.read("rooms", 15000);
+        if (shared && BL.roomFeeds.at(shared) <= freshAfter) shared = null;
         // The room can take seconds to answer: ask the Worker only for a visitor still here.
         if (stale()) return;
         const feed = preview ? BL.bedroomInteriors.fixture() : shared || await read("/api/characters/published?rooms=1", { "x-ooga-revisions": "1" });
@@ -807,7 +819,7 @@
         const { rooms, keys, now } = feed, readAt = shared ? BL.roomFeeds.at(shared) : Date.now(), around = JSON.stringify([rooms, keys, feed.vacant, feed.denReserved]);
         let account = user === claimOf ? claim : null;
         const ask = user && (fresh || below && (!account || around !== beside || Date.now() >= claimAt || near && account.home === near.roomKey));
-        if (ask) account = await read("/api/characters/repo/room").catch(() => null);
+        if (ask) account = await read("/api/characters/repo/room").catch(() => editor ? account : null);
         if (stale() || !Array.isArray(rooms) || rooms.length > doors.size) return;
         if (ask) { beside = around; claimAt = Date.now() + 300000; }
         claim = account; claimOf = user;
@@ -856,6 +868,7 @@
           sites.set(room, site); visible.push(site);
         }
         if (editor && (editingRoom !== own?.room || !claim?.library || own?.owner !== login)) editor.dispose();
+        else if (editor && ask) editor.sync(claim.library);
         if (changed) for (const bed of hq.mattresses) {
           const site = sites.get(bed.room);
           const bag = site?.group?.interiors?.sleepingBag;
@@ -1158,6 +1171,8 @@
     };
     const dispose = () => {
       active = false;
+      document.removeEventListener("visibilitychange", resume);
+      window.removeEventListener("online", resume);
       BL.bedroomMedia.leave();
       editor?.dispose();
       switches?.dispose();

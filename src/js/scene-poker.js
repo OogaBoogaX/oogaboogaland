@@ -3667,6 +3667,14 @@
   // cast member, a live player's stand-in). The key changes only when the character does, so the panel paints only then.
   const faces = [];
   // The seat painters outlive a visit. Create them here so they cannot close over enterSteps and its HUD.
+  let nextFace = 0;
+  const picture = (f, cave, tag) => {
+    if (f.cave !== cave || f.tag !== tag || f.head !== cave.portraitHead || f.template !== cave.template) {
+      f.cave = cave; f.tag = tag; f.head = cave.portraitHead; f.template = cave.template;
+      f.key = ++nextFace;
+    }
+    return f;
+  };
   const seatFace = () => {
     const f = { key: "", cave: null, tag: null, paint: canvas => BL.hud.renderFaceIcon(canvas, f.cave, null, 96) };
     return f;
@@ -3674,16 +3682,11 @@
   const faceFor = (i, p) => {
     if (!p) return null;
     const mine = p.id === HERO, rec = !mine && !p.bot ? owner[selected * 9 + i] : null, body = rec ? remotes.body(rec.id) : null;
-    if (body) {
-      const f = faces[i];
-      if (f.cave !== body || f.tag !== rec) { f.cave = body; f.tag = rec; f.key = "remote:" + rec.id + ":" + rec.body; }
-      return f;
-    }
+    if (body) return picture(faces[i], body, rec);
     const cave = mine ? avatar : gameTables[selected].actors[i] || (p.login && onFloor(p.login));
     if (!cave) return null;
     const f = faces[i], tag = mine ? HERO : p.bot ? "" : p.id;
-    if (f.cave !== cave || f.tag !== tag) { f.cave = cave; f.tag = tag; f.key = mine ? "me:" + cave.traits.name : p.bot ? "bot:" + cave.traits.name : "live:" + p.id; }
-    return f;
+    return picture(f, cave, tag);
   };
   // Whose own Ooga sits at seat j of the selected table, for the rail's voice marks: their id in the room, 0 the visitor,
   // -1 nobody's (an empty chair, a computer opponent or a stand-in).
@@ -6603,7 +6606,7 @@
     tells = tellViews = tellFresh = null; tellsOn = true; botUntil.fill(0); botFor.fill(-1); botPot.fill(-1); botPlan.fill(null);
     liftE = null;
     nearTable = lifted = plaqueShine = flatGeo = bentGeo = allInT = betIdle = remotePeek = remotePosed = remoteHead = markers = backGeo = lineTimer = null; peekK = 0; peekPosed = false;
-    for (const f of faces) { f.cave = f.tag = null; f.key = ""; }
+    for (const f of faces) { f.cave = f.tag = f.head = f.template = null; f.key = ""; }
     return { targets: count };
   };
   const liveGeometry = set => { if (rollerBeam) rollerBeam.liveGeometry(set); if (room) { for (const t of gameTables || room.tables) t.agent?.liveGeometry(set); for (const t of room.blackjack) t.agent.liveGeometry(set); room.games.liveGeometry(set); for (const cashier of room.cashiers) cashier.liveGeometry(set); } if (chips) chips.liveGeometry(set); if (avatar) set.add(avatar.headOpen).add(avatar.headClosed); if (remotes) remotes.liveGeometry(set); if (crowd) crowd.liveGeometry(set);

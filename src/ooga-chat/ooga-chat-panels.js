@@ -258,7 +258,7 @@
       },
       unicode: () => true, escape: returnFocus
     }, menus);
-    const offFaces = BL.oogaChatPortraits.onChange(() => { town.refreshFaces(); chat.refreshFaces(); });
+    const offFaces = BL.oogaChatPortraits.onChange(key => { town.refreshFaces(key); chat.refreshFaces(key); });
     const node = make("section", "panel oc-panel oc-commons", switcher, account.node);
     node.dataset.panel = "chat";
     const show = () => {

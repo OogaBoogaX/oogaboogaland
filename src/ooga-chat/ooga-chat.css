@@ -462,7 +462,7 @@ body {
 .oc .hc-chats-head {
   position: relative;
   isolation: isolate;
-  overflow: hidden;
+  flex-wrap: wrap;
   justify-content: space-between;
   min-height: calc(44px + var(--inset));
   box-sizing: border-box;
@@ -496,13 +496,17 @@ body {
 .oc-search input::placeholder { color: var(--ui-muted); font-size: 14px; }
 .oc-search input:focus { outline: 2px solid var(--ui-highlight, var(--ui-gold-bright)); outline-offset: 1px; }
 .oc-results { margin: 0; font-size: 14px; color: var(--ui-muted); }
-.oc-results:empty { display: none; }
+.oc-results:empty { position: absolute; }
 .oc-reset-search {
   justify-self: start; min-height: 44px; padding: 0 14px; border: 1px solid var(--ui-edge);
   border-radius: var(--ui-r-btn); background: var(--ui-face); color: var(--ui-gold); font: 700 13px var(--ui-font); cursor: pointer;
 }
 .oc-reset-search:hover { background: var(--ui-face-hover); }
 .oc-reset-search:focus-visible { outline: 2px solid var(--ui-highlight, var(--ui-gold-bright)); }
+.oc .hc-chats-status .link { min-height: 44px; font: 700 14px var(--ui-font); color: var(--ui-gold); }
+.oc .hc-chats-note { margin: 0; }
+.oc .hc-chat-row > .panel-chip { text-transform: none; letter-spacing: normal; font-size: 12px; }
+.oc .hc-chat-row[data-zone="none"] > .panel-chip { color: var(--ui-muted); border-color: var(--ui-edge); background: none; }
 .oc .oc-chat[data-space="list"] > .panel-foot { border-top: 1px solid var(--ui-edge); padding: 6px 14px; }
 .oc .cloud-foot-who { font: 13px var(--ui-font); }
 .oc .cloud-foot-who > :is(.cloud-foot-name, .link) { font: 600 13px var(--ui-font); text-transform: none; letter-spacing: normal; min-height: 32px; }
@@ -512,6 +516,8 @@ body {
 /* In the room, keep the island's ring colours and layout. Separate leaving from the speaking controls. */
 .oc .hc-room-titles { font: 700 16px var(--ui-font); }
 .oc .hc-room-count { font: 12px var(--ui-font); }
+.oc .hc-gameplay .foot-button { min-height: 44px; }
+.oc .hc-live-controls .help { flex-basis: max-content; overflow-wrap: break-word; }
 .oc .panel-title .hc-room-bar .hc-room-back { min-width: 32px; min-height: 40px; }
 .oc .cloud-name, .oc .cloud-role { font-family: var(--ui-font); }
 .oc .cloud-name { font-size: 12px; }
@@ -563,6 +569,7 @@ body {
   color: var(--ui-text); font: 600 14px var(--ui-font); cursor: pointer; text-align: left;
 }
 .oc-side-button svg { flex: none; width: 24px; height: 24px; color: var(--ui-muted); }
+.oc-rail .oc-browse .oc-side-button { gap: 6px; padding-inline: 8px; }
 .oc-grid-icon {
   flex: none; width: 8px; height: 8px; margin: -10px 13px 0 3px; border-radius: 2px;
   background: var(--ui-gold); box-shadow: 10px 0 var(--ui-gold), 0 10px var(--ui-gold), 10px 10px var(--ui-gold);
@@ -576,7 +583,7 @@ body {
 .hc-chats .oc-browse :is(h2, .oc-total) { display: none; }
 .hc-chats .oc-side-button {
   flex: 1 1 auto; justify-content: center; gap: 7px; min-width: 0; padding: 0 8px;
-  border: 1px solid var(--ui-edge); color: var(--ui-muted); font-size: 13px; white-space: nowrap;
+  border: 1px solid var(--ui-edge); color: var(--ui-muted); font-size: 13px; text-align: center; text-wrap: balance;
 }
 .hc-chats .oc-side-button svg { width: 20px; height: 20px; }
 .hc-chats .oc-grid-icon { margin: -10px 11px 0 0; }
@@ -586,7 +593,15 @@ body {
 .oc-level { display: grid; grid-template-columns: 1fr auto; gap: 8px; padding: 0 10px 10px; font-weight: 600; }
 .oc-level output { color: var(--ui-on-text); font-variant-numeric: tabular-nums; }
 .oc-level input { grid-column: 1 / -1; width: 100%; min-width: 0; margin: 0; accent-color: var(--ui-on); cursor: pointer; }
-.oc-wide .hc-chats { container-type: inline-size; }
+.oc .hc-chats { container-type: inline-size; }
+/* Leave the room name the full text column on phones. Keep the three filter names even when their art won't fit. */
+@container (max-width: 390px) {
+  .hc-chats .oc-browse { gap: 5px; }
+  .hc-chats .oc-side-button { padding-inline: 4px; }
+  .hc-chats .oc-side-button :is(svg, .oc-grid-icon) { display: none; }
+  .oc .hc-chat-row > .panel-chip { grid-column: 2; grid-row: 4; justify-self: start; }
+  .oc .hc-chat-row > .cloud-portrait, .oc .hc-chat-row::after { grid-row: 1 / span 4; }
+}
 @container (min-width: 790px) {
   .oc-wide .hc-chats-list { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
   .oc-wide .hc-chat-row { height: 100%; }
@@ -801,13 +816,17 @@ body {
 }
 .oc .oc-chat .hc-open-island:hover { background: var(--ui-face-hover); }
 .oc .oc-chat .hc-open-island svg { width: 18px; height: 18px; }
-.oc:not(.oc-wide) .oc-chat .hc-open-island { width: 40px; height: 40px; padding: 0; }
-.oc:not(.oc-wide) .oc-chat .hc-open-island span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
-@media (pointer: coarse) { .oc:not(.oc-wide) .oc-chat .hc-open-island { width: 44px; height: 44px; } }
+@media (max-width: 1280px) {
+  .oc:is(:not(.oc-wide), .oc-docked) .oc-chat .hc-open-island { width: 44px; height: 44px; padding: 0; }
+  .oc:is(:not(.oc-wide), .oc-docked) .oc-chat .hc-open-island span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+}
 
 /* The dialogs' one frame is their own: the slab inside draws none, and what is chosen is teal and focus is orange, as in the panels. */
 .oc :is(.hc-preview, .hc-start) { padding: 20px; }
 .oc :is(.hc-preview, .hc-start) .hc-start-slab { gap: 14px; padding: 0; border: 0; background: none; box-shadow: none; }
+.oc .hc-start-slab .help { margin: 0; color: var(--ui-muted); font: 13px/1.45 var(--ui-font); }
+.oc .hc-preview-head h2 { flex-basis: 100%; }
+.oc .hc-zone-name { text-wrap: balance; }
 .oc :is(.hc-preview, .hc-start) .hc-start-go { margin-top: 6px; }
 .oc .hc-preview-stage { grid-template-columns: repeat(auto-fit, minmax(84px, 1fr)); padding: 12px 8px; border-radius: var(--ui-r-btn); background: var(--ui-face); }
 .oc :is(.hc-start-title, .hc-zone-card) { border: 1px solid var(--ui-face-edge); border-radius: var(--ui-r-btn); }

@@ -63,6 +63,65 @@ const portraitClient = () => {
 };
 const drain = async () => { for (let i = 0; i < 12; i++) await Promise.resolve(); };
 
+test("contract: a mounted Chat portrait follows the installed Ooga, a hold and a withdrawal", async () => {
+  const { BL, portraits, images, context, clock } = portraitClient();
+  let current, publish, paints = 0;
+  context.window.navigator = { deviceMemory: 4 };
+  runInNewContext(readFileSync(new URL("../../src/js/character-loads.js", import.meta.url), "utf8"), context);
+  BL.oogaChatChunks = { load: async group => assert.equal(group, "live") };
+  BL.characterLive = { subscribe(fn) { publish = fn; }, portrait() {}, observedRevision: () => current?.revision };
+  BL.characters = { get: () => current, traitsFor: handle => handle };
+  BL.models = { caveman: name => name };
+  BL.characterPortrait = { renderFaceIcon(out, name) { paints++; out.name = name; } };
+  const face = () => portraits.canvas("Alice");
+  face(); images[0].load();
+  const fallback = face();
+  let mounted;
+  portraits.onChange(() => { mounted = face(); });
+  const lane = BL.characterLoads, body = {}, stage = {}, resumed = [];
+  BL.characterLive.retire = name => lane.release(name);
+  BL.characterLive.revisit = name => resumed.push(name);
+  lane.measure(body, { bytes: 1, faces: 1, verts: 1 });
+  for (let i = 0; i < lane.stats().limits.bodies; i++) assert.ok(lane.admit("other" + i, body));
+  assert.equal(lane.admit("alice", body), false);
+  portraits.enable();
+  portraits.visible(stage, new Map([[{}, "Alice"]]));
+  face(); await drain();
+  assert.deepEqual(resumed, ["alice"]);
+  clock.at += 5000;
+  assert.ok(lane.admit("alice", body), "a slow visible tile outranks an offscreen body");
+  const full = {};
+  lane.measure(full, { bytes: lane.stats().limits.bytes, faces: 1, verts: 1 });
+  portraits.profile("NewProfile");
+  clock.at += 5000;
+  assert.ok(lane.admit("newprofile", full), "priority predates the first profile request");
+  assert.ok(lane.isParked("alice"));
+  for (let i = 0; i < 10; i++) portraits.visible(stage, new Map([[{}, "Alice"]]));
+  assert.deepEqual(resumed, ["alice"], "an unchanged visible set never retries a parked tile");
+  portraits.profile(null);
+  assert.deepEqual(resumed, ["alice", "alice"], "closing the profile restores a displaced tile without scrolling");
+  assert.ok(lane.admit("alice", body));
+  portraits.visible(stage, null);
+  portraits.profile("Next");
+  assert.ok(lane.admit("next", full), "neither the old tile nor the closed profile is still pinned");
+  portraits.profile(null);
+  current = { handle: "Alice", revision: "initial" };
+  publish("Alice");
+  assert.equal(mounted.name, "Alice");
+  assert.equal(mounted, face());
+  assert.equal(paints, 1);
+  const old = mounted;
+  current = { handle: "Alice", revision: "replacement" };
+  publish("Alice");
+  assert.notEqual(mounted, old);
+  current = { handle: "Alice", filtered: true };
+  publish("Alice");
+  assert.equal(paints, 3);
+  current = undefined;
+  publish("Alice");
+  assert.equal(mounted, fallback);
+});
+
 test("rule: Chat caches bundled face crops and bounds retries after a sheet fails", () => {
   const f = portraitClient(), face = () => f.portraits.canvas("Alice");
   assert.equal(face(), null);
@@ -122,6 +181,7 @@ test("rule: Listen paints bundled speaker and account portraits without polling"
       return on;
     } };
     append(...children) { for (const child of children) if (child && typeof child === "object") { child.parentElement = this; this.children.push(child); } }
+    replaceChildren(...children) { this.children.length = 0; this.append(...children); }
     setAttribute(key, value) { this.attributes.set(key, String(value)); }
     getAttribute(key) { return this.attributes.get(key) ?? null; }
     closest() { for (let node = this; node; node = node.parentElement) if (node.hidden) return node; return null; }
@@ -148,10 +208,25 @@ test("rule: Listen paints bundled speaker and account portraits without polling"
   BL.signGlyphs = { letter: noop }; BL.oogaChatAuth = { gates: () => ({ joinVoice: false }) }; BL.nativeIcons = { label: (el, text) => { el.textContent = text; } };
   // Exercise the shared footer and volume controls. Only intercept the tiles to observe their cached portraits.
   runInNewContext(readFileSync(new URL("../../src/js/audience-tiles.js", import.meta.url), "utf8"), f.context);
-  BL.audienceTiles.create = () => {
+  let starts = 0, stops = 0;
+  f.context.window.IntersectionObserver = class {
+    observe(target) { starts++; }
+    unobserve(target) { stops++; }
+    disconnect() { stops++; }
+  };
+  BL.audienceTiles.create = host => {
+    const listener = new Element("li");
+    listener.dataset.role = "listener";
     let people = [];
     const paint = (describe) => { for (const person of people) { const tile = {}; describe(person, tile); drawn.set(person.id, tile); } };
-    return { draw(list, describe) { people = list; paint(describe); }, repaint: paint, pop: noop, dispose: noop };
+    return { draw(list, describe) {
+      people = list;
+      if (list.length === 1 && list[0].role === "listener") {
+        listener.dataset.id = list[0].id;
+        host.replaceChildren(listener);
+      } else host.replaceChildren();
+      paint(describe);
+    }, repaint: paint, pop: noop, dispose: noop };
   };
   runInNewContext(readFileSync(new URL("../../src/js/microphone-picker.js", import.meta.url), "utf8"), f.context);
   runInNewContext(readFileSync(new URL("../../src/ooga-chat/ooga-chat-views.js", import.meta.url), "utf8"), f.context);
@@ -174,7 +249,37 @@ test("rule: Listen paints bundled speaker and account portraits without polling"
   assert.equal(drawn.get("x:3").face, apple.avatar);
   view.update(state); render();
   assert.ok(original.includes("art/ooga-faces.png"));
+  // A participant's avatar must not freeze an already mounted room message.
+  runInNewContext(readFileSync(new URL("../../src/js/commons-log.js", import.meta.url), "utf8"), f.context);
+  const row = new Element("li"), log = new Element("ol");
+  row.querySelector = () => new Element("span");
+  row.prepend = el => row.children.unshift(el);
+  const line = { login: "Alice", participantId: "gh:2", name: "A", face: "/avatars/2.png" };
+  const paint = el => el.replaceChildren(new Element("canvas"));
+  BL.commonsLog.decorate(row, line, null, paint);
+  const author = row.children[0].children[0], face = author.children[0], avatar = face.children[0];
+  log.querySelectorAll = () => [face];
+  assert.equal(avatar.src, line.face);
+  BL.characters = { ownedBy: () => ({ handle: "Alice" }), get: () => ({}) };
+  BL.characterLive = { observedRevision: () => "published" };
+  assert.equal(BL.audienceTiles.portraitHandle({ id: "gh:2", login: "Alice" }), "Alice");
+  assert.equal(BL.audienceTiles.portraitHandle({ id: "x:2", login: "Alice" }), "");
+  BL.commonsLog.repaint(log, paint, "alice");
+  assert.equal(face.children[0].tagName, "canvas");
+  BL.characterLive.observedRevision = () => undefined;
+  BL.commonsLog.repaint(log, paint, "alice");
+  assert.equal(face.children[0], avatar);
+  assert.equal(row.children[0].children[0], author);
   for (let i = 0; i < 50; i++) view.update(state);
+  for (let i = 0; i < 10; i++) {
+    const me = { id: "gh:1", role: "listener", display: "Alice", login: "Alice", hand: i % 2 ? "hand" : "" };
+    view.update({ ...state, audience: { ...state.audience, version: i + 2, list: [me] } });
+    render();
+  }
+  assert.equal(starts, 1, "new roster versions reuse the same observer for the same listener");
+  assert.equal(stops, 0);
+  view.update(state); render();
+  assert.equal(stops, 1, "a removed tile is no longer observed");
   assert.equal(timers.size, 0);
   view.dispose(); assert.equal(timers.size, 0); assert.equal(frames.size, 0);
   assert.ok(observers.every((observer) => !observer.target));

@@ -245,5 +245,5 @@
     const me = net.state.me && net.state.me.login;
     for (const line of list) BL.hud.chat(line.name || line.login, line.text, line.login && line.login !== me ? colorOf(String(line.login)) : "");
   });
-  BL.chat = { account, heard, setFull, paintFace, fitInput, get full() { return full; }, get stats() { return { ...conversation.stats, unread, full }; } };
+  BL.chat = { account, heard, setFull, paintFace, refreshFaces: key => BL.commonsLog.repaint(log, paintFace, key), fitInput, get full() { return full; }, get stats() { return { ...conversation.stats, unread, full }; } };
 })();
