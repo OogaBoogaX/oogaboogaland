@@ -8,7 +8,7 @@ import { auditCheckout, auditRows, checkLegacy, completion, exportCast, ownerCas
 import { digestOf } from "../src/character-repos.js";
 import { sourceOf } from "../../scripts/character-bake.mjs";
 import { ownerGuide } from "../../scripts/character-audit.mjs";
-import { expandHelpers, personalSource, sharedHelpers } from "../../scripts/character-helpers.mjs";
+import { expandCast, expandHelpers, personalSource, sharedHelpers } from "../../scripts/character-helpers.mjs";
 import { parseMainRoom } from "../src/main-room.js";
 
 const scratch = t => {
@@ -28,6 +28,14 @@ test("contract: shared helpers stay in OBL and restore the exact authoring sourc
   assert.equal(expandHelpers(personal.replace("k.boots", "k.shoes"), first), first.replace("k.boots", "k.shoes"));
   assert.throws(() => expandHelpers(personal, first.replace("k.arms", "k.paws")), /changed OBL helper/);
   assert.throws(() => expandHelpers(personal + personal, first), /changed OBL helper/);
+
+  const ref = "  // OBL helper b 993be0e9537ab419805ae65003777ac0afdd4325b6540b87ef3181885bccb0b2";
+  const reviewed = expandCast(ref + "\n" + first);
+  assert.equal(sourceOf(reviewed.split("\n")[0]), ref.split(" ").at(-1));
+  assert.equal(expandHelpers(ref + "\n" + personal, reviewed), reviewed);
+  assert.throws(() => expandHelpers(ref, first), /changed OBL helper/);
+  assert.throws(() => expandCast(ref.slice(0, -1) + "0"), /changed OBL helper/);
+  assert.throws(() => expandCast(ref + "\n" + ref), /changed OBL helper/);
 });
 
 test("contract: a personal export requires a matching owner, source and empty destination", t => {

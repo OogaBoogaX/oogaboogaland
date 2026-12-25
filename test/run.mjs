@@ -20,6 +20,7 @@ import { bakeKeepGeometry, writeKeepGeometry } from "../scripts/distribution-kee
 import { PICTURE_MODULES, externalizeModules, externalizePage, externalizePictures } from "../scripts/distribution-modules.mjs";
 import { minifyCss, minifyJs, pack } from "../scripts/distribution-minify.mjs";
 import { launch, acquire, dispose, driverError } from "./browser.mjs";
+import { expandCast } from "../scripts/character-helpers.mjs";
 import { writeCharacters } from "../scripts/characters.mjs";
 import { previewResponse } from "../scripts/preview-response.mjs";
 const emptyPeerPreviewProof = async () => {
@@ -5542,8 +5543,13 @@ const hudNoticeChecks = async () => {
 // A character's source as the page joins it: its file in src/characters/, or, once it has moved to its owner's
 // repository (docs/character-repos.md), its baked registration from src/characters-baked/.
 const characterSourceFor = async (handle) => {
-  try { return await readFile(new URL(`../src/characters/${handle}.js`, import.meta.url), "utf8"); }
-  catch { return `window.BL.characters.add(window.BL.characterBaked.entry(${await readFile(new URL(`../src/characters-baked/${handle}.json`, import.meta.url), "utf8")}));`; }
+  let source;
+  try { source = await readFile(new URL(`../src/characters/${handle}.js`, import.meta.url), "utf8"); }
+  catch (error) {
+    if (error.code !== "ENOENT") throw error;
+    return `window.BL.characters.add(window.BL.characterBaked.entry(${await readFile(new URL(`../src/characters-baked/${handle}.json`, import.meta.url), "utf8")}));`;
+  }
+  return expandCast(source);
 };
 // Every file in src/characters/ must register once and build a whole Ooga, so a
 // new contributor is covered without editing this suite.
@@ -9246,7 +9252,7 @@ const hammockChecks = async () => {
   // Every Ooga on the roster as the live crew builds it (its hashed or authored traits, so its own height scales its
   // club, rifle and jetpack), its own pack or the hub's put on as the crew puts it on, stowed by a resting peer's pose.
   for (const file of readdirSync(new URL("../src/characters/", import.meta.url)))
-    if (!R.characters.get(file.replace(/\.js$/, ""))) runGame(await readFile(new URL(`../src/characters/${file}`, import.meta.url), "utf8"), real);
+    if (!R.characters.get(file.replace(/\.js$/, ""))) runGame(await characterSourceFor(file.replace(/\.js$/, "")), real);
   for (const file of readdirSync(new URL("../src/characters-baked/", import.meta.url)))
     if (file.endsWith(".json") && file !== "sources.json" && !R.characters.get(file.replace(/\.json$/, ""))) runGame(await characterSourceFor(file.replace(/\.json$/, "")), real);
   for (const name of ["caves", "contributor-identities", "activity-repos", "roster-panel", "contributors"])

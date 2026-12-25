@@ -414,6 +414,11 @@ Where reviewed builders share identical routines or constants, the export can le
 `// OBL helper` line in their place. Keep these lines in the personal source.
 The [local author command](#local-authoring-with-a-reviewed-fallback) expands
 each name and hash from that handle's reviewed island file before baking.
+Some island files use the same references for repeated declarations in
+`scripts/character-parts.js`. The build restores those blocks before computing
+source hashes, exporting builders or fitting equipment. A cast edit using a
+reference requires manual review. Personal builders still have access only
+to the helpers in their own reviewed fallback.
 The unchanged source must round-trip exactly to preserve equipment fits.
 If a helper changes, use the matching OBL revision and review the upgrade.
 Keep the reviewed fallback available until those references have been

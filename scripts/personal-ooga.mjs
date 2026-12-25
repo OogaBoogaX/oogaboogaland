@@ -6,7 +6,7 @@ import { constants, closeSync, fstatSync, lstatSync, mkdirSync, openSync, readdi
 import { dirname, join, relative, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { sourceOf } from "./character-bake.mjs";
-import { expandHelpers, HelperReferenceError, personalSource, sharedHelpers } from "./character-helpers.mjs";
+import { expandCast, expandHelpers, HelperReferenceError, personalSource, sharedHelpers } from "./character-helpers.mjs";
 import { compareCast } from "./character-migration.mjs";
 import { auditCast } from "./character-audit.mjs";
 import fallbackPins from "../src/character-fallbacks.json" with { type: "json" };
@@ -30,7 +30,7 @@ const read = (path, limit, encoding = "utf8") => {
   } finally { closeSync(fd); }
 };
 
-const castSource = handle => read(join(cast, handle + ".js"), 1024 * 1024);
+const castSource = handle => expandCast(read(join(cast, handle + ".js"), 1024 * 1024));
 // Match the Worker's UTF-8 decoder for JSON. Fingerprint the original bytes separately.
 const readJson = (path, limit) => read(path, limit).replace(/^\uFEFF/, "");
 const readBake = file => readJson(file, globalThis.BL.characterBaked.LIMITS.bytes);
