@@ -1,5 +1,5 @@
 // Synthetic browser peers and a private controller. No real media.
-import { test } from "node:test";
+import { test, mock } from "node:test";
 import assert from "node:assert/strict";
 import { voiceRun } from "../crowd/voice-run.js";
 
@@ -41,9 +41,17 @@ test("contract: approved linked groups share a publication barrier and stop on i
   assert.deepEqual([stopped, fenced, closed], [1, 1, 200]);
 });
 
+const flush = () => new Promise(resolve => setImmediate(resolve));
+// Steps over the 200 ms between the two pages of each pair.
 async function joinAll(session, players) {
-  for (let joined = 2; joined <= players; joined += 2)
-    assert.deepEqual(await session.join(), { joined, late: joined < players ? 2 : 0 });
+  for (let joined = 2; joined <= players; joined += 2) {
+    mock.timers.enable({ apis: ["setTimeout"] });
+    const step = session.join();
+    await flush();
+    mock.timers.tick(200);
+    assert.deepEqual(await step, { joined, late: joined < players ? 2 : 0 });
+    mock.timers.reset();
+  }
 }
 
 test("rule: Phase B rotates two sources and stops on a missing subscribed signal", async t => {
@@ -200,32 +208,50 @@ test("regression: Phase B cannot sample before every receiver has its first pack
 });
 
 // In series 45 six connections opened together, the provider let the last one in after three seconds
-// and the start missed its five-second window.
-test("regression: Phase B listeners join two to a step, and the run starts only once each has a packet", async t => {
+// and the start missed its five-second window. In series 51 and 58 both pages of a pair asked together,
+// and the connection of the one that was ready second took 604 ms.
+test("regression: Phase B listeners join two to a step, 200 ms apart, and the run starts only once each has a packet", async t => {
   t.mock.timers.enable({ apis: ["Date", "setTimeout"], now: 100000 });
-  const flush = () => new Promise(resolve => setImmediate(resolve));
   const plan = { run: "b".repeat(32), players: 8, publishers: 2, machines: 2, deadline: 200000 };
   async function open(refuse) {
     const packets = Array.from({ length: 8 }, () => Promise.withResolvers()), asked = [];
+    const both = Array.from({ length: 4 }, () => Promise.withResolvers());
     const seen = { fences: 0, closed: 0 };
     const session = voiceRun({ ...plan, environment: "crowd-staging", scenario: "phase-b",
       controller: { command: () => ({ plan, monitor: { samples: 1 }, mediaScenario: "phase-b" }) },
       inventory: { fence() { seen.fences++; } } });
     assert.ok(await session.begin((machine, slot) => ({ close() { seen.closed++; }, speak: () => true,
-      subscribe(defer) { asked.push(slot); return defer && slot !== refuse; }, prime: () => packets[slot].promise })));
+      async subscribe(defer) {
+        asked.push(slot);
+        if (slot % 2) both[slot >> 1].resolve();
+        else if (slot !== refuse) await both[slot >> 1].promise;
+        return defer && slot !== refuse;
+      }, prime: () => packets[slot].promise })));
     return { session, packets, asked, seen };
   }
-  const { session, packets, asked, seen } = await open();
+  // The second page of a pair asks 200 ms after the first, which is still connecting then.
+  async function join({ session, asked }) {
+    const before = asked.length, step = session.join();
+    step.catch(() => {});
+    await flush();
+    t.mock.timers.tick(199);
+    await flush();
+    assert.deepEqual(asked.slice(before), [before]);
+    t.mock.timers.tick(1);
+    await flush();
+    assert.deepEqual(asked.slice(before), [before, before + 1]);
+    return { step };
+  }
+  const run = await open(), { session, packets, asked, seen } = run;
   assert.deepEqual(asked, [], "opening the pages asks for no tracks");
   // Slot 3's packet is late, and every pair's comes only after its own step. No other pair waits for either.
   for (const joined of [2, 4, 6]) {
-    assert.deepEqual(await session.join(), { joined, late: joined > 4 ? 3 : 2 });
-    assert.deepEqual(asked, Array.from({ length: joined }, (_, slot) => slot));
+    assert.deepEqual(await (await join(run)).step, { joined, late: joined > 4 ? 3 : 2 });
     for (const slot of [joined - 2, joined - 1]) if (slot !== 3) packets[slot].resolve(true);
     await flush();
   }
   let row;
-  const joining = session.join().then(value => { row = value; });
+  const joining = (await join(run)).step.then(value => { row = value; });
   packets[6].resolve(true);
   packets[7].resolve(true);
   await flush();
@@ -247,19 +273,28 @@ test("regression: Phase B listeners join two to a step, and the run starts only 
   // Nobody speaks before every page has a packet. A refused page, a second opening or a lost page
   // ends the run, even between steps.
   const early = await open();
-  for (const joined of [2, 4, 6]) assert.deepEqual(await early.session.join(), { joined, late: joined });
-  const waiting = early.session.join();
-  await flush();
+  for (const joined of [2, 4, 6]) assert.deepEqual(await (await join(early)).step, { joined, late: joined });
+  const waiting = await join(early);
   t.mock.timers.tick(1500);
-  assert.deepEqual(await waiting, { joined: 8, late: 8 });
+  assert.deepEqual(await waiting.step, { joined: 8, late: 8 });
   await assert.rejects(early.session.change());
   const refused = await open(1);
-  await assert.rejects(refused.session.join());
+  await assert.rejects((await join(refused)).step);
+  // Once the run has ended, the second page of the pair is not asked any more.
+  const first = await open(0), halfway = await open();
+  await assert.rejects(first.session.join());
+  const cut = assert.rejects(halfway.session.join());
+  await flush();
+  halfway.session.stop();
+  await cut;
+  t.mock.timers.tick(200);
+  await flush();
+  assert.deepEqual([first.asked, halfway.asked], [[0], [0]]);
   const again = await open();
   await assert.rejects(again.session.begin(() => ({ close() {} })));
   const lost = await open();
-  assert.deepEqual(await lost.session.join(), { joined: 2, late: 2 });
+  assert.deepEqual(await (await join(lost)).step, { joined: 2, late: 2 });
   lost.packets[1].resolve(false);
   await flush();
-  for (const run of [early, refused, again, lost]) assert.deepEqual(run.seen, { fences: 1, closed: 8 });
+  for (const { seen } of [early, refused, first, halfway, again, lost]) assert.deepEqual(seen, { fences: 1, closed: 8 });
 });

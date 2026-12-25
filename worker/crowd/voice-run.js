@@ -75,6 +75,9 @@ export function voiceRun({ run, scenario, players = 200, machines, deadline, env
   // others about a second apart. So Phase B listeners join two to a step, in
   // slot order. No pair waits for the packets of the one before it. The last
   // step does, and the run starts only once every page has one.
+  // When both asked together, one page's first connection checks went
+  // unanswered in 33 of 86 pairs, never those of the page that was ready
+  // first. So the second asks 200 ms after the first.
   const late = new Map();
   let joined = 0;
   async function arrive(slot) {
@@ -85,8 +88,10 @@ export function voiceRun({ run, scenario, players = 200, machines, deadline, env
     return bounded(async () => {
       if (!opened || started) return failure();
       const pair = slots.slice(joined, joined + 2);
-      const ready = await Promise.all(pair.map(slot => calls.get(slot).subscribe(true)));
-      if (!ready.every(v => v === true)) return failure();
+      await Promise.all(pair.map(async (slot, second) => {
+        if (second) await new Promise(resolve => setTimeout(resolve, 200));
+        if (stopped || await calls.get(slot).subscribe(true) !== true) return failure();
+      }));
       joined += pair.length;
       for (const slot of pair) late.set(slot, arrive(slot).catch(stop));
       if (joined === players) {
