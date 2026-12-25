@@ -3,10 +3,10 @@
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { roomActions } from "./room-actions.mjs";
-import { bedroomFrame } from "../worker/src/main-room.js";
+import { bedroomBoundary, bedroomFrame } from "../worker/src/main-room.js";
 import { draw, withRoomPage } from "./room-canvas.mjs";
 import { readRoomFile } from "./room-format.mjs";
-import { inspectInterior } from "./room-geometry.mjs";
+import { inspectInterior, migrationReview } from "./room-geometry.mjs";
 
 // Run in the detached preview. Share a mesh across all instances and a
 // canvas across all uses of the same picture within this draw.
@@ -73,16 +73,18 @@ const destination = key => {
 
 const args = process.argv.slice(2);
 const pilot = args[0] === "--pilot", reduced = args[0] === "--reduced-motion", animate = args[0] === "--animate";
-if (pilot || reduced || animate) args.shift();
+const review = args[0] === "--review" || pilot;
+if (review || reduced || animate) args.shift();
 const [key, file, out] = args;
-if (args.length !== 3 || !bedroomFrame(key)) throw new Error("Expected [--pilot | --reduced-motion | --animate] <eligible-door> <room-data.json> <new-dir>");
+if (args.length !== 3 || !(review ? bedroomBoundary : bedroomFrame)(key)) throw new Error("Expected [--review | --pilot | --reduced-motion | --animate] <door> <room-data.json> <new-dir>");
 const text = readRoomFile(file);
 await withRoomPage(async page => {
   const room = await page.evaluate(`(${destination})(${JSON.stringify(key)})`);
-  const report = inspectInterior(text, room, pilot);
+  const report = review ? migrationReview(text, room, pilot) : inspectInterior(text, room);
   mkdirSync(out);
   writeFileSync(join(out, "review.json"), JSON.stringify(report, null, 2) + "\n", { flag: "wx" });
   console.log(join(out, "review.json"), report.issues.length, "clearance flags");
+  if (review) for (const reason of report.blockers) console.log(reason);
   if (!report.preview) {
     if (!pilot) process.exitCode = 1;
     return;
