@@ -1160,9 +1160,17 @@ it accessible. The sofa, rocker and hearth use the interactive interiors module.
 Drag to move a furnishing. Drag any gold corner around its
 centre to turn it, or type the angle in **Turn (°)**. Both controls show
 the same angle. You can also enter a position in metres. Grid snapping is
-optional. Dragging, resetting, undoing and redoing show a private preview.
-**Save layout** publishes a valid placement. **Cancel** discards it. Undo and
-redo last for the current editing session.
+optional. Move or turn as many furnishings as you like in the private
+preview. You can move another item out of the way even while the first
+one is blocked. **Undo** and **Redo** follow individual edits across
+items during this session. **Reset item** affects only the selected piece.
+
+**Save layout** publishes the whole arrangement at once. Check the named
+item if a path is blocked or a seat is occupied. A rejected save leaves
+your preview open. **Cancel** returns every item to the last save. If
+you close the editor or press Escape with unsaved changes, choose **Keep
+editing** or **Discard changes**. Reviewing a conflicting repository
+update still handles the indicated item separately.
 
 Drag empty space to orbit and tilt the camera. A right-button drag also
 works over furniture. Scroll or pinch to zoom where you're pointing, or
