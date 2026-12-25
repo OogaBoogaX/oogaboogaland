@@ -70,7 +70,10 @@ The newest list still mutes withdrawn sources immediately.
 
 To keep the socket attachment bounded the staging Room stores the receiver's current MID map
 separately by opaque receiver key. Pose writes reuse the checkpoint. A wake restores the map
-or retires an unknown provider session. Stop and disconnect queue cleanup before removing the record.
+before any socket can store over it, or retires an unknown provider session. Stop and disconnect
+queue cleanup before removing the record. One cleanup pass closes every batch of 64 tracks within
+its 20-second budget. A voice request waits for one batch and the rest follow it. A cleanup record
+that cannot be read resets the Room, so a later save cannot drop the closes it still owes.
 Small Rooms store a manifest and one slot per receiver in the same write. An enlarged destination
 uses one cleanup record per outstanding session and a threshold of two jobs per admitted seat.
 Only changed sessions are written. Recovery reads 32 records at a time, even during a drain.

@@ -13,7 +13,7 @@ const source = readFileSync(new URL("../src/room.js", import.meta.url), "utf8")
   .replace("export class Room", "class Room") + "\nglobalThis.Room = Room;";
 const context = { ...protocol, ...studio, roomVoiceReceiver, receiverOffer, answerReceiver, cancelReceiverOffer,
   wideAttachment, retireReceiver, restoreReceivers, saveVoiceJobs, loadVoiceJobs,
-  ownedBody: () => true, DurableObject: class {},
+  ownedBody: () => true, DurableObject: class { constructor(ctx, env) { this.ctx = ctx; this.env = env; } }, sfuClient: env => env.SFU,
   WebSocketRequestResponsePair: class {}, CAST_ROWS: [], Date, Map, Set, Response, Promise, setTimeout, clearTimeout };
 runInNewContext(source, context);
 
@@ -101,6 +101,87 @@ test("contract: a 1,000-seat venue persists only changed cleanup sessions and re
   back.cleanupJobs.length = 0;
   await saveVoiceJobs(back);
   assert.equal(values.size, 1, "the empty manifest retains no provider references");
+});
+
+// Wake a real Room on what an earlier one left behind: its storage, its one socket and the provider.
+function sleeper(stored) {
+  const saved = new Map(Object.entries(stored)), closed = [], work = [], unread = new Set(), refused = new Set(), slow = { later: null };
+  const ws = { readyState: 1, send() {}, close() {}, deserializeAttachment: () => structuredClone(ws.store),
+    serializeAttachment(value) { ws.store = structuredClone(value); },
+    store: { id: 1, login: "a", zone: "outside", body: null, x: 0, y: 0, z: 0, yaw: 0,
+      voice: { sub: "receiver", mids: {}, reopened: {}, gen: 0, wide: "opaque", wideRevision: 3 } } };
+  const read = key => { if (unread.delete(key)) throw new Error("storage unavailable"); return structuredClone(saved.get(key)); };
+  const storage = {
+    async get(key) { return Array.isArray(key) ? new Map(key.map(k => [k, read(k)])) : read(key); },
+    async put(key, value) { for (const [k, v] of typeof key === "string" ? [[key, value]] : Object.entries(key)) saved.set(k, structuredClone(v)); },
+    async delete(keys) { for (const key of [keys].flat()) saved.delete(key); },
+    async list({ prefix, startAfter = "", limit }) {
+      return new Map([...saved.keys()].sort().filter(key => key.startsWith(prefix) && key > startAfter).slice(0, limit).map(key => [key, read(key)]));
+    },
+    async getAlarm() { return null; }, async setAlarm() {}
+  };
+  const env = { ENVIRONMENT: "staging", VOICE_WIDE: "1", SFU: {
+    async getSession() { return { tracks: [] }; },
+    async closeTracks(session, mids) {
+      closed.push(mids);
+      if (closed.length > 1) await slow.later;
+      return { tracks: mids.map(mid => refused.has(mid) ? { mid, errorCode: "temporarily_unavailable" } : { mid }) };
+    }
+  } };
+  const wake = async () => {
+    let ready;
+    const room = new context.Room({ id: { name: "island" }, storage, getWebSockets: () => [ws], getWebSocketAutoResponseTimestamp: () => null,
+      setWebSocketAutoResponse() {}, waitUntil: task => work.push(task), blockConcurrencyWhile: fn => ready = fn() }, env);
+    await ready;
+    return room;
+  };
+  return { saved, closed, unread, refused, slow, wake, settle: async () => { while (work.length) await Promise.all(work.splice(0)); } };
+}
+
+test("regression: a wake keeps every track of a wide receiver, and losing 200 speakers closes them all without a sweep", async () => {
+  const mids = Object.fromEntries(Array.from({ length: 200 }, (_, i) => [String(i), i + 2]));
+  const { saved, closed, refused, slow, wake, settle } = sleeper({ "wideReceiver:opaque": { session: "receiver", mids, reopened: { 7: 2 } } });
+  const room = await wake();
+  assert.deepEqual(room.players.get(1).voice.mids, mids);
+  assert.deepEqual(saved.get("wideReceiver:opaque"), { session: "receiver", mids, reopened: { 7: 2 } }, "a woken socket cannot replace what it has not read");
+  // Tracks the provider refuses wait for the next wake. They never hold the others back.
+  for (const mid of Object.keys(mids).slice(0, 70)) refused.add(mid);
+  room.enforceStudio();
+  await settle();
+  assert.equal(closed.length, 5);
+  assert.equal(new Set(closed.flat()).size, 200);
+  assert.deepEqual(saved.get("wideReceiver:opaque").mids, {});
+  assert.deepEqual([...room.cleanupJobs[0].mids], [...refused]);
+  // A request waits for one batch alone, however slow the others are. An alarm closes every batch of a stored job too.
+  refused.clear();
+  room.cleanupJobs.length = closed.length = 0;
+  let answer;
+  slow.later = new Promise(resolve => { answer = resolve; });
+  await room.queueClose("receiver", Object.keys(mids));
+  assert.ok(closed.length < 3);
+  answer();
+  await settle();
+  assert.equal(closed.length, 4);
+  assert.equal(room.cleanupJobs.length, 0);
+  room.cleanupJobs.push({ session: "gone", at: Date.now(), revision: 0, mids: Object.keys(mids), inspect: false, inspectUntil: 0 });
+  await room.retryCleanup();
+  assert.equal(closed.length, 8);
+  assert.equal(room.cleanupJobs.length, 0);
+});
+
+test("regression: a cleanup record that cannot be read resets the Room before a save can drop the provider closes it holds", async () => {
+  const job = i => ({ session: "gone" + i, at: Date.now() + i, revision: 0, mids: ["1"], midVersions: { 1: 0 }, inspect: false, inspectUntil: 0 });
+  const rows = prefix => Object.fromEntries(Array.from({ length: 40 }, (_, i) => [prefix + String(i).padStart(prefix === "voiceRetire:" ? 2 : 0, "0"), job(i)]));
+  for (const [prefix, manifest] of [["voiceRetire:", { individual: true }], ["voiceCleanup:", { slots: 40 }]]) {
+    const { saved, unread, wake } = sleeper({ voiceCleanup: manifest, ...rows(prefix),
+      "wideReceiver:opaque": { session: "receiver", mids: {}, reopened: {} } });
+    const jobs = () => [...saved].filter(([key]) => key.startsWith("voice")), before = structuredClone(jobs());
+    unread.add(prefix + "35");
+    await assert.rejects(wake(), /storage unavailable/);
+    assert.deepEqual(jobs(), before);
+    const room = await wake();
+    assert.deepEqual(Array.from(room.cleanupJobs, j => j.session), Array.from({ length: 40 }, (_, i) => "gone" + i));
+  }
 });
 
 test("contract: 999 authorized publications fit one staged receiver across wake, close and retirement", async () => {

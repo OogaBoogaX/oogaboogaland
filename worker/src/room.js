@@ -46,7 +46,7 @@ import {
   PM_FEATURE, PM_HZ, PM_BURST, PM_INVITE_HZ, PM_INVITE_BURST, PM_CONTROL_HZ, PM_CONTROL_BURST, PM_INVITES, PM_BLOCKS, PM_ACCOUNT_KEEP,
   callFeatures, callOn, LINK_FEATURE, LINK_HZ, LINK_BURST, LINK_WANTS, LINK_ACCOUNTS, voiceLinked, restoreLinks, storedLinks, linkView, inVoice,
   chatLog, flooding, floodList, IDLE_MS, castIndex, bodyName, ownedBody, electHost, npcFollowers, claimRefusal, fromRail, toRail, tableListeners, parseClientMessage, playerFromHeaders, spawnPoint, takeToken, voicePeers,
-  broadcastWire, BLEND, BLEND_HZ, seenTogether, poseTier, TIERED_GROUPS, POSE_FULL, POSE_REDUCED, POSE_HELD, POSE_EVERY, inspectReporter, INSPECT_FEATURE, worldReporter, audienceRoom, commonsRoom, chatMembersRoom, equipmentRoom, roomFeeds, sessionGone, cleanupPass,
+  broadcastWire, BLEND, BLEND_HZ, seenTogether, poseTier, TIERED_GROUPS, POSE_FULL, POSE_REDUCED, POSE_HELD, POSE_EVERY, inspectReporter, INSPECT_FEATURE, worldReporter, audienceRoom, commonsRoom, chatMembersRoom, equipmentRoom, roomFeeds, sessionGone, cleanupPass, CLEANUP_BUDGET_MS,
   roomRoster, ROSTER_FEATURE, BedroomLaptop, laptopEnabled, VIDEO, AUDIO,
 } from "./protocol.js";
 import { randomToken, sha256Hex } from "./crypto.js";
@@ -162,6 +162,8 @@ export class Room extends DurableObject {
     // Until the stored voice links load, the island's word to the Audience waits (room-audience.js `world`): sent sooner,
     // it would name no linked partner and close every pull a partner in Ooga Chat holds.
     this.linksReady = false;
+    // Until the stored receivers load, a woken socket names its checkpoint without the MIDs in it (receiver-state.js).
+    this.receiversReady = false;
     this.doorQueue = [];
     this.doorActive = null;
     this.doorPasses = new Map();
@@ -197,16 +199,20 @@ export class Room extends DurableObject {
         this.studio.hands = [...new Set((Array.isArray(this.studio.hands) ? this.studio.hands : []).filter(seated))].slice(0, MAX_PLAYERS);
         this.studio.invited = this.studio.mode === "qa" ? [...new Set((Array.isArray(this.studio.invited) ? this.studio.invited : []).filter(seated))].slice(0, MAX_PLAYERS) : [];
       }, () => { this.studio = studioState(); });
-      await this.restoring("voiceCleanup", async (jobs) => {
-        if (jobs?.individual === true) jobs = await loadVoiceJobs(this, "individual");
-        if (Number.isSafeInteger(jobs?.slots) && jobs.slots > 0 && jobs.slots <= CLEANUP_JOBS_MAX + 2 * MAX_PLAYERS)
-          jobs = await loadVoiceJobs(this, jobs.slots);
-        if (jobs !== undefined && (!Array.isArray(jobs) || !jobs.every(cleanupJob))) throw new InvalidStoredValue("voiceCleanup is not a list of jobs");
-        this.cleanupJobs = jobs || [];
+      // Reading the records is part of the storage read, as the links' pages are below. A partial list must never reach
+      // saveVoiceJobs, which would drop every job left out of it.
+      let records;
+      await this.restoring("voiceCleanup", (jobs) => {
+        if (jobs?.individual === true) records = "individual";
+        else if (Number.isSafeInteger(jobs?.slots) && jobs.slots > 0 && jobs.slots <= CLEANUP_JOBS_MAX + 2 * MAX_PLAYERS) records = jobs.slots;
+        else if (jobs !== undefined && (!Array.isArray(jobs) || !jobs.every(cleanupJob))) throw new InvalidStoredValue("voiceCleanup is not a list of jobs");
+        this.cleanupJobs = !records && jobs || [];
       });
+      if (records) this.cleanupJobs = (await loadVoiceJobs(this, records)).filter(cleanupJob);
       if (this.wideReceiver() || multiplayerRuntime(this.env) && this.env.VOICE_WIDE === "drain" ||
           [...this.players.values()].some(p => p.voice?.wide))
         await restoreReceivers(this);
+      this.receiversReady = true;
       // Ooga Chat's speakers the island's open outdoor grants hear (#666), as the Audience last sent them.
       await this.restoring("chatVoices", (stored) => {
         this.chatVoices = new Map((Array.isArray(stored) ? stored : []).filter((e) => Array.isArray(e) && Number.isSafeInteger(e[0]) && typeof e[1] === "string"));
@@ -3627,8 +3633,18 @@ export class Room extends DurableObject {
     return true;
   }
 
-  // One job: inspect the session if asked, close its mids, and leave the queue once the SFU confirms. Never throws.
-  async cleanupOne(job, background) {
+  // An SFU call closes 64 tracks, and a wide receiver can lose hundreds of sources at once: take the next batches in the
+  // same run, within one pass's budget, not one a sweep. Each is a task of its own, so a request for this session waits for
+  // one batch, closes one, and leaves the rest to follow it.
+  async cleanupBatches(job, background) {
+    const tried = new Set(), until = Date.now() + CLEANUP_BUDGET_MS;
+    while (await this.cleanupOne(job, background, tried) && Date.now() < until)
+      if (!background) return this.background(this.retryCleanup(job.session, true));
+  }
+
+  // One job: inspect the session if asked, close its next mids, and leave the queue once the SFU confirms. Never throws.
+  // True when it was answered and mids beyond this call's 64 are still to be tried.
+  async cleanupOne(job, background, tried) {
     const tasks = this.cleanupTasks ||= new Map();
     // Taken out only while still in the queue: a shed (`shedCleanup`) or another run may have taken it already.
     const done = () => { const i = this.cleanupJobs.indexOf(job); if (i >= 0) this.cleanupJobs.splice(i, 1); };
@@ -3664,7 +3680,8 @@ export class Room extends DurableObject {
           // even if those closes succeed: the timed-out allocation may still have left other tracks behind.
         }
       }
-      const mids = job.mids.slice(0, 64);
+      const due = job.mids.filter(mid => !tried.has(mid)), mids = due.slice(0, 64);
+      for (const mid of mids) tried.add(mid);
       const versions = { ...(job.midVersions || {}) };
       if (mids.length) attempt.operation = "close";
       const res = mids.length ? await this.sfu.closeTracks(job.session, mids, background) : { tracks: [] };
@@ -3675,7 +3692,7 @@ export class Room extends DurableObject {
       // A close this pass sent that the SFU did not confirm; a mid queued while it was on its way is simply next.
       if (mids.some(mid => job.mids.includes(mid))) job.inspect = true;
       // A concurrent queue may have appended/reallocated owned MIDs while upstream was pending.
-      if (!inspected || (job.revision || 0) !== revision || job.mids.length || (job.inspect && Date.now() < job.inspectUntil)) return;
+      if (!inspected || (job.revision || 0) !== revision || job.mids.length || (job.inspect && Date.now() < job.inspectUntil)) return due.length > 64;
       done();
     } catch (err) {
       attempt.status = Number(err.status) || 0;
@@ -3691,8 +3708,8 @@ export class Room extends DurableObject {
     const running = (async () => {
       // A request waits for its own session's job alone; a wake's pass is bounded in time and runs a few jobs at once
       // (`cleanupPass`), what is left waiting for the next wake, which starts with the jobs this one never reached.
-      if (session) for (const job of this.cleanupJobs.filter(job => job.session === session)) await this.cleanupOne(job, background);
-      else await cleanupPass(this.cleanupJobs, job => this.cleanupOne(job, background));
+      if (session) for (const job of this.cleanupJobs.filter(job => job.session === session)) await this.cleanupBatches(job, background);
+      else await cleanupPass(this.cleanupJobs, job => this.cleanupBatches(job, background));
       // Remaining jobs retry at the next wake: at most a sweep interval away, and sooner if another wake comes first.
       if (!this.cleanupJobs.length) this.cleanupAt = 0;
       else if (!this.cleanupAt || this.cleanupAt <= Date.now()) this.cleanupAt = Date.now() + SWEEP_MS;

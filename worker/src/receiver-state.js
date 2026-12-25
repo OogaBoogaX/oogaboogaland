@@ -85,9 +85,11 @@ export function wideAttachment(room, p, fields) {
   fields.sent = null;
   const v = p.voice;
   if (!v.sub) return;
-  const prior = checkpoints.get(v);
+  // A woken socket brings its key without the MIDs. Until `restoreReceivers` has read them, saving
+  // that socket must not store its empty map over the checkpoint.
+  const prior = checkpoints.get(v), unread = v.wide && room.receiversReady === false;
   if (!v.wide) v.wide = crypto.randomUUID();
-  if (!prior || prior.serial !== v.wideRevision) {
+  if (!unread && (!prior || prior.serial !== v.wideRevision)) {
     const state = { session: v.sub, mids: v.mids, reopened: v.reopened || {} };
     room.background(room.ctx.storage.put(PREFIX + v.wide, state));
     checkpoints.set(v, { serial: v.wideRevision });
