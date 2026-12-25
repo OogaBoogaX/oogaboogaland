@@ -24,6 +24,7 @@
   const id = (v) => Number.isSafeInteger(v) && v > 0;
   // A client's duel frame as the room takes it, or null to ignore.
   const parse = (msg) => {
+    if (msg.op === "wind" || msg.op === "relax") return { t: "duel", op: msg.op };
     if (!OPS.includes(msg.op)) return null;
     if (msg.op === "hit") return Object.prototype.hasOwnProperty.call(DAMAGE, msg.kind) ? { t: "duel", op: "hit", kind: msg.kind } : null;
     if (msg.op === "cancel" || msg.op === "forfeit") return { t: "duel", op: msg.op };
