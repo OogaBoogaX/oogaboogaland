@@ -337,7 +337,15 @@
       refresh();
       cancel.focus();
     };
+    // Repeated native close requests can become non-cancelable. Own Escape
+    // while the draft is open and release the scene on any native close.
+    dialog.onkeydown = e => {
+      if (e.key !== "Escape" || e.isComposing || e.defaultPrevented) return;
+      e.preventDefault();
+      if (!e.repeat) requestClose();
+    };
     dialog.oncancel = e => { e.preventDefault(); requestClose(); };
+    dialog.onclose = dispose;
     close.onclick = requestClose;
 
     const initial = key => BL.roomPlacement.defaults(row.layout, room.roomKey, simple)[key];
@@ -407,8 +415,10 @@
       const locked = busy || !!drag, editing = (active() || reviewing) && !managing && !!id;
       changes = {};
       if (editing) for (const key in plan) {
-        const next = key === id ? entry() : plan[key];
-        if (!same(next.position, baseline[key].position)) changes[key] = next;
+        const next = key === id ? entry() : plan[key], saved = baseline[key];
+        // Undo can change only the ordinary placement behind a study default.
+        if (!same(next.position, saved.position) || !!next.stored !== !!saved.stored ||
+            next.stored && !same(next.stored, saved.stored)) changes[key] = next;
       }
       const wasDirty = changed.length > 0;
       changed = Object.keys(changes);
@@ -456,10 +466,11 @@
         managing && state.denOwner && !state.slots.some(s => s.base.builtIn === "den") ? "Free a slot to add The Den." :
         reviewing && state.conflict.relocation ? "Position clear · Saves this layout only." :
         reviewing ? "Adjust the item to accept the update." :
-        dirty ? changed.length + (changed.length === 1 ? " unsaved item" : " unsaved items") + " · Private preview" :
+        dirty ? changed.length + (changed.length === 1 ? " unsaved item" : " unsaved items") +
+          (selectedTaken ? " · Selected item is occupied" : " · Private preview") :
         selectedTaken ? "This item is occupied" : !active() ? "Preview only · Your room is unchanged." : managing ? state.slots.length + " of 3 layouts" :
         builtIn(row) || row.layout.interior ? "Fixed furnishings · Drag to look around." : "Position clear");
-      note.classList.toggle("blocked", !!reason || discarding || !dirty && selectedTaken);
+      note.classList.toggle("blocked", !!reason || discarding || selectedTaken);
       redraw();
     };
     const show = (next, message = "", keepManaging = false) => {
