@@ -11,7 +11,7 @@ const PHASES = [
     "audioAtCurrentLimits1489", "chat669", "casinoOwner"] },
   { cases: { twoOwners: 3 }, drills: ["transfer1485", "delivery1486", "twoObserversAndDriver", "lastSeatRace",
     "hostLoss", "coldWake", "staleSnapshot", "preCommitFailure", "lostCommitAck", "travelAndVoiceRestored"] },
-  { cases: { distributed: 2, pile: 200 }, drills: ["interaction1487", "destinations1488", "movingBoundary",
+  { cases: { distributed: 200, pile: 200 }, drills: ["interaction1487", "destinations1488", "movingBoundary",
     "overlappingOwners", "propAndDuelConflict", "hearing", "tableContinuity1025", "liveHand962"] },
   { cases: { distributed: 500, hubConcentration: 500 }, drills: ["burstJoins", "crossings", "reconnectSurge",
     "busyVenue", "directoryOutage", "relayOutage", "realtimeDeploy", "quietDrain", "degradationAndHeadroom"] },
@@ -170,6 +170,8 @@ export function superviseRun(controller, guard, { environment, runId, capMicros,
     if (busy) throw new Error("Observation already pending");
     busy = true;
     try {
+      // The campaign already rejected this window. Do not delay its stop for more reads.
+      if (sample == null && action !== "stop") stop("missing-evidence");
       if (action !== "stop") {
         const [s, a] = await Promise.all([read(() => controller.command(runId, "status")), read(() => guard.alerts(runId))]);
         const now = Date.now(), m = s?.monitor;
@@ -576,6 +578,14 @@ export const assess = (records, now = Date.now()) => {
     }
     require(typeof r.joinOffered === "boolean", path + "joinOffered");
     require(r.cases && Object.keys(r.cases).length === Object.keys(phase.cases).length, path + "cases");
+    if (i === 3) {
+      // Check the two layouts against each other as well as each run's own minimum.
+      for (const k of ["target", "actual"])
+        require(r.cases?.distributed?.[k]?.signedIn === r.cases?.pile?.[k]?.signedIn, path + "population." + k);
+      const rows = r.accounting?.rows;
+      require(Array.isArray(rows) && rows.length === 2 && rows[0]?.players === rows[1]?.players,
+        path + "population.players");
+    }
     const crowded = i === 3 ? "pile" : i === 4 ? "hubConcentration" : null;
     if (crowded) for (const k of ["target", "actual"])
       require(r.cases?.[crowded]?.[k]?.hotRegion > r.cases?.distributed?.[k]?.hotRegion, path + crowded + "." + k);

@@ -79,6 +79,10 @@ test("contract: sequential review can advance while release and capacity decisio
 test("rule: gates require their own observed populations, layouts, evidence and approvals", () => {
   for (const change of [
     r => { r[3].cases.pile.actual.hotRegion = 199; },
+    r => { r[3].cases.distributed.target.signedIn = r[3].cases.distributed.actual.signedIn = 3; },
+    r => { r[3].cases.distributed.target.signedIn = 199; },
+    r => { r[3].cases.pile.actual.signedIn++; for (const row of r[3].accounting.rows) row.players++; },
+    r => { r[3].accounting.rows[0].players++; },
     r => { delete r[4].cases.distributed; },
     r => { r[4].cases.hubConcentration.actual.hotRegion = 3; },
     r => { r[4].cases.distributed.actual.signedIn = 499; },
@@ -333,10 +337,11 @@ test("contract: lifecycle import binds the offline rehearsal to one run and keep
 
 test("contract: an operations window charges once and latches stop on generator loss or a missing cost feed", async t => {
   const runId = "c".repeat(32), startMs = 10000, hazards = records()[0].hazards;
-  let now = 12000, charged = 0, stop = 0;
+  let now = 12000, charged = 0, stop = 0, reads = 0;
   t.mock.method(Date, "now", () => now);
   const controller = { command(run, action) {
     if (action === "stop") stop++;
+    if (action === "status") reads++;
     return { phase: action === "stop" ? "stopped" : "hold", plan: { run, limit: { micros: 100 } },
       reason: null, actual: { micros: 10 }, reserved: { micros: 20 },
       monitor: { samples: charged, at: now, spentMicros: 10, tailMicros: 5 } };
@@ -369,7 +374,9 @@ test("contract: an operations window charges once and latches stop on generator 
   assert.equal(stopped.fault, "cost-delivery");
   assert.equal(stop, 2);
   const unsafe = watchCampaign(controller, guard, { ...settings, startMs: now - 2000 }, () => { charged++; });
+  const before = reads;
   const failure = await unsafe({ ...report([]), hazards: { ...hazards, overloadErrors: 1 } });
+  assert.equal(reads, before, "no status round before stopping on a known hazard");
   assert.equal(failure.action, "stop");
   assert.equal(failure.fault, "overloadErrors");
   assert.equal(charged, 3);
