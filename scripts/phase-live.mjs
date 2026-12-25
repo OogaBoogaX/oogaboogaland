@@ -35,6 +35,13 @@ function sound(run, op, reply, data) {
   return reply?.plan?.run === run && reply.reason === null && reply.phase !== "drain";
 }
 
+// The calls a reply says were added, in the order of PARTS. Keep these counts and nothing else from it.
+function added(counts, reason) {
+  check(Array.isArray(counts) && counts.length === PARTS.length && counts.every(valid) &&
+    counts.reduce((a, b) => a + b) <= MOST, reason);
+  return Object.fromEntries(PARTS.map((part, i) => [part, counts[i]]));
+}
+
 // Node timers may fire one millisecond early. Read the clock again rather
 // than assuming the requested sleep elapsed. Never change a provider time.
 async function observationEnd(target, start) {
@@ -146,10 +153,7 @@ export function connect({ port, protocol, media, reader, operator, machines }) {
       const [controller, guard, placement] = parts;
       receipt.finished = { controller, guard, placement };
     }
-    if (again) {
-      check(Array.isArray(again) && again.length === PARTS.length && again.every(valid), "Invalid inspection timing");
-      receipt.again = Object.fromEntries(PARTS.map((part, i) => [part, again[i]]));
-    }
+    if (again) receipt.again = added(again, "Invalid inspection timing");
     return receipt;
   }
   // With a deadline the private service asks a silent object again itself. Record each request that needed
@@ -161,10 +165,9 @@ export function connect({ port, protocol, media, reader, operator, machines }) {
     let used = MOST;
     try {
       return await dispatch(run, op, data, nonce, signal, sent, until, again => {
-        const counts = PARTS.map(part => again?.[part]), sum = counts.reduce((a, b) => a + b, 0);
-        check(counts.every(valid) && sum <= MOST, "Unexpected repeat count");
-        Object.assign(row, { ms: Date.now() - at, again });
-        used = sum;
+        row.again = added(PARTS.map(part => again?.[part]), "Unexpected repeat count");
+        row.ms = Date.now() - at;
+        used = Object.values(row.again).reduce((a, b) => a + b);
         requests.repeat(used - MOST);
       });
     } finally { if (used) repeats.push(row); }

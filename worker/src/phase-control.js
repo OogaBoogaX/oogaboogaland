@@ -38,6 +38,15 @@ const reads = new Set(["status", "alerts", "result", "inspect", "verify", "admis
 // What the operator may let this service ask again. The controller answers a repeated cost reading and heartbeat
 // as it did the first time, a machine runs each numbered tick once, and the rest only read.
 const repeatable = new Set(["status", "alerts", "inspect", "observe", "heartbeat", "tick"]);
+// The answers that end a run whatever the others say. The operator still gets them and decides. Until then
+// nobody else is asked again.
+const ending = {
+  controller: reply => !reply || !!reply.reason,
+  guard: reply => !reply || !!reply.attempts,
+  directory: reply => !reply?.ok,
+  home: reply => !reply,
+  machine: reply => !reply || !!(reply.stopped || reply.saturated || reply.ended || reply.failure)
+};
 // The operator checks a read's reply against the time it asked. Its clock can
 // run just ahead of this one. Wait once until this clock has reached that
 // time, as the cost path does, and change no timestamp and no check.
@@ -292,9 +301,9 @@ export default {
           !sameString(hash, reads.has(op) ? reader : operator)) return deny();
       if (reads.has(op)) await operatorClock(sent);
       const again = repeatable.has(op) && count(until) ? Object.fromEntries(PARTS.map(part => [part, 0])) : null;
-      const ask = again ? freshCalls(Math.min(until, Date.now() + 3500), again) : (part, send) => send();
       if (side === "P" && op === "inspect") trace = { start: Date.now(), rows: [], again };
-      const result = await operate(env, side, run, op, data, ask, trace);
+      const work = ask => operate(env, side, run, op, data, ask, trace);
+      const result = await (again ? freshCalls(Math.min(until, Date.now() + 3500), again, ending, work) : work((part, send) => send()));
       return Response.json({ run, op, result, ...(again && { again }) }, { headers: timing({ "cache-control": "no-store" }, trace, 200) });
     } catch (error) {
       const label = refusals.get(error?.message);

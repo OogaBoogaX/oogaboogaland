@@ -979,8 +979,8 @@ while a later one gets through at once. During the timed hold `status`,
 `alerts`, `inspect`, `observe`, `heartbeat` and the grouped tick therefore
 carry the operator's deadline, the same in both sends. The service asks a
 silent object again on a fresh stub every half second, a machine every
-second, and sends nothing in the last half second. The first answer decides,
-and an error ends the whole request.
+second, and sends nothing in the last half second. The first answer decides.
+After an error, or an answer that ends the run, nobody else is asked again.
 
 The service adds at most ten calls to one request. The operator charges all
 ten before the request leaves and takes back what its answer did without.

@@ -46,8 +46,11 @@ test("regression: slow and late voice starts keep the first renewals and their s
     let window = 0, rotations = 0, generator = "idle", open = false, busy = false, changed, done, closed = false;
     let joined = 0, late = 0, first, dispatch, due, begun;
     // Each of the four pages has lost one of its two connections by the fourth sample.
+    // One case runs to its end. Everything sent twice in it has to be named in its result.
+    const whole = fault === "whole", copies = [{ op: "inspect" }], repeats = [{ op: "status" }];
+    let muted = false, drained = false, slowed = false;
     const lost = () => fault === "recount" && samples.length > 1 ? 0 : fault === "uncounted" && samples.length ? undefined :
-      Math.min(samples.length, fault === "excess" ? 5 : fault === "complete" || fault === "recount" ? 4 : 0);
+      Math.min(samples.length, fault === "excess" ? 5 : whole || fault === "complete" || fault === "recount" ? 4 : 0);
     function lane(id, players, publishers) {
       const plan = { run: id, players, publishers, seed: 1482, deadline, machines: 1,
         maxLagMs: 3000, limit: { micros: 200000000 } };
@@ -70,7 +73,8 @@ test("regression: slow and late voice starts keep the first renewals and their s
                 if (publishers && fault === "hold-beat") return null;
               }
             }
-            return { plan, started, heartbeatUntil: deadline, reason: null, actual: { micros: 0 }, reserved: { micros: 0 },
+            drained ||= action === "drain";
+            return { plan, started, heartbeatUntil: deadline, reason: drained ? "drained" : null, actual: { micros: 0 }, reserved: { micros: 0 },
               phase: action === "start" || fault === "phase" ? "arrive" : action === "stop" ? "stopped" : action,
               monitor: { samples: window, at, spentMicros: 0, tailMicros: exposure(maximum) } };
           },
@@ -104,9 +108,12 @@ test("regression: slow and late voice starts keep the first renewals and their s
       async tick(run, machines, ordinal) {
         generator = "driven";
         // Series 42's seven generators took 2,617 ms for their first tick.
-        await wait(ordinal !== 1 ? 130 : fault === "lost" ? 5000 : fault === "delayed" ? 3300 : fault === "arriving" ? 2617 : 1149);
+        const slow = whole && ordinal === 1000 && !slowed;
+        slowed ||= slow;
+        await wait(slow ? 1200 : ordinal !== 1 ? 130 : fault === "lost" ? 5000 : fault === "delayed" ? 3300 : fault === "arriving" ? 2617 : 1149);
         return [{ run, machine: 0, ordinal, sequence: ordinal, online: 16, stopped: false, saturated: false, peakLag: 0 }];
-      }
+      },
+      pulse: async () => ({ run, machine: 0, sequence: 1, online: 0, stopped: true, ended: true, saturated: false, failure: "drained" })
     };
     voice.browser = { async step(key, action, config) {
       assert.equal(busy, false, action + " beside another voice call");
@@ -157,9 +164,10 @@ test("regression: slow and late voice starts keep the first renewals and their s
         samples.push(Date.now() - changed);
         if (fault === "late") await wait(1600);
         if (burst()) assert.equal(lastHeartbeats, 2, "sample before both heartbeats");
-        if (samples.length === 8) throw new Error("End of trace");
+        if (samples.length === 8 && !whole) throw new Error("End of trace");
       }
       if (action === "rotate") rotations++;
+      if (action === "rotate" || action === "quiet") muted = action === "quiet";
       // Keep the old slow handoff at generator admission. Before then
       // the publishers and each pair have their own five-second windows.
       const fast = holdingTrace || ["arriving", "lost", "delayed"].includes(fault);
@@ -167,21 +175,26 @@ test("regression: slow and late voice starts keep the first renewals and their s
         rotate: holdingTrace ? 156 : rotations > 1 ? 150 : fault === "turn" ? 1500 : 251,
         renew: opening ? (fault === "slow" ? 4700 : fast ? 549 : 3545) :
           burst() && fault === "hold-wait" ? 2600 : fault === "silent" && renewals.length === 1 ? 1500 : 549,
-        prime: fault === "silent" ? begun + 6750 - Date.now() : 882 }[action]);
+        prime: fault === "silent" ? begun + 6750 - Date.now() : 882, quiet: 156, drain: 156 }[action]);
       busy = false;
+      if (action === "drain") return true;
       if (action === "rotate" && fault === action) throw new Error("Rotation failed");
       if (action === "renew" && !opening && fault === "protocol") return null;
-      if (action === "rotate" || action === "prime") changed = Date.now();
-      return { until: deadline, cut: lost(), result: action === "sample" ? { receivers: 4, matching: 2, expected: 2 } : true };
+      if (["rotate", "prime", "quiet"].includes(action)) changed = Date.now();
+      const heard = muted ? 0 : 2;
+      return { until: deadline, cut: lost(), result: action === "sample" ? { receivers: 4, matching: heard, expected: heard } :
+        action === "quiet" ? 0 : true };
     } };
     const id = "16-distributed";
     const attempt = runCase(id, file, { protocol, media: voice, reviewed: true, verify() {},
       evidence: { priorReceipt: true, reviewedReserve: true, ownerFeed: true, hazardFeed: true, privateBrowsers: true,
         caseId: id, machines: 1, receivers: 4, inspector: false },
       budget: { policy: "prepaid200", prepaid: true, monitors: 510, maximum, bounds: { tracks: 6 }, owners: ["test"] },
-      asks: { open: minutes => asks.push([window, minutes]), close: () => asks.push("closed") },
+      asks: { copies, repeats, open: minutes => asks.push([window, minutes]), close: () => asks.push("closed"), async finish() {} },
       async attach() { await wait(fault === "slow" ? 5000 : 1439); open = true; return fault !== "absent"; },
       close() { closed = true; },
+      reconcile: () => Object.fromEntries([["protocol", run], ["media", media]].map(([side, run]) =>
+        [side, { run, fenced: true, remaining: { machines: 0, grants: 0, leases: 0, sessions: 0, tracks: 0 } }])),
       async window(run, start, requested, rows, holding, preparing) {
         window++;
         if (preparing) assert.deepEqual([rows.length, holding, generator], [0, false, "idle"]);
@@ -201,11 +214,11 @@ test("regression: slow and late voice starts keep the first renewals and their s
           placement: { run, at: end, ready: window >= 7, layout: "distributed", inspect: false, players: 16,
             homes: 2, owners: 2, used: [1, 2].map(home => ({ home, batches: window, picks: burst() && fault === "hold-motion" ? 0 : window })) } };
       }
-    }).then(() => "Unexpected pass", error => error.message).then(message => { done = message; });
+    }).then(result => whole ? result : "Unexpected pass", error => error.message).then(message => { done = message; });
     // Keep the original trace budget, plus the simulated time spent
     // joining pairs. The operator still cuts preparation off at 30 s.
-    for (let i = 0; !done && i < 35000 + (begun ? begun - dispatch : 0); i++) {
-      t.mock.timers.tick(1);
+    for (let i = 0; !done && i < 35000 + (begun ? begun - dispatch : 0) + (whole ? 15000 : 0); i++) {
+      t.mock.timers.tick(whole ? 20 : 1);
       await new Promise(resolve => setImmediate(resolve));
     }
     assert.ok(done);
@@ -215,7 +228,7 @@ test("regression: slow and late voice starts keep the first renewals and their s
       t.mock.timers.tick(1);
       await new Promise(resolve => setImmediate(resolve));
     }
-    assert.ok(closed && stops.includes(run) && stops.includes(media));
+    assert.ok(closed && (whole ? !stops.length : stops.includes(run) && stops.includes(media)));
     return { done, prep, renewals, samples, receipts, beats, asks, generator };
   }
   const twice = windows => Array.from({ length: 2 * windows }, (_, i) => 1 + (i >> 1));
@@ -264,6 +277,10 @@ test("regression: slow and late voice starts keep the first renewals and their s
     // Calls may be repeated from the first counted window until the case ends, however it ends.
     assert.deepEqual(run.asks, [[run === slow ? 9 : 8, 15], "closed"]);
   }
+  // A case that passes names each connection it lost and every call it sent twice.
+  const { cut, tickCopies, callCopies, callRepeats } = (await replay("whole")).done;
+  assert.deepEqual([cut, tickCopies.map(copy => copy.ordinal), callCopies, callRepeats],
+    [4, [1000], [{ op: "inspect" }], [{ op: "status" }]]);
   // A fast renewal must not send an empty row to the first live observation.
   const arriving = await replay("arriving");
   assert.equal(arriving.done, "End of trace");

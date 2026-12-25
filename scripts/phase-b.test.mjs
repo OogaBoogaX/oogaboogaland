@@ -1026,7 +1026,7 @@ test("rule: a copied operator call keeps its deadline, its ceiling and any refus
   }
   assert.equal(await link.inspectionReceipt(), null);
   for (const [parts, again] of [[[1, 1, null]], [[0, 1, 2]], [[1, 1, 3]], [[1, 1]], [[1, 1, "detail"]],
-    [[1, 1, 1], [1]], [[1, 1, 1], [0, 0, 0, 0, -1]]]) {
+    [[1, 1, 1], [1]], [[1, 1, 1], [0, 0, 0, 0, -1]], [[1, 1, 1], [6, 5, 0, 0, 0]]]) {
     const bad = open();
     answer = bad.calls.inspect();
     tick(3500);
@@ -1189,7 +1189,19 @@ async function route(t, stub, more = {}) {
   });
   const link = connect({ port: 1024, protocol, media, reader, operator, machines: ["m".repeat(43)] });
   const settle = async () => { for (let i = 0; i < 20; i++) await new Promise(resolve => setImmediate(resolve)); };
-  return { link, env, timings, settle, async pass(ms) {
+  // One request straight to the private service, without the operator's copy.
+  function post(op, data, until = Date.now() + 3500) {
+    const out = {}, key = ["status", "result", "inspect"].includes(op) ? reader : operator;
+    controls.fetch(new Request("https://private.invalid/protocol", { method: "POST",
+      headers: { authorization: "Bearer " + key, "content-type": "application/json" },
+      body: JSON.stringify({ run: protocol, op, data, until }) }), env).then(async r => {
+      out.status = r.status;
+      out.timing = JSON.parse(r.headers.get("x-inspection-timing"));
+      out.body = r.ok && await r.json();
+    });
+    return out;
+  }
+  return { link, env, timings, settle, post, async pass(ms) {
     for (let left = ms; left > 0; left -= 100) {
       await settle();
       t.mock.timers.tick(Math.min(left, 100));
@@ -1256,14 +1268,11 @@ test("regression: series 60's status calls, seconds on their way to the controll
 test("rule: the private service asks again only what acts once, only when allowed, and at most ten times a request", async t => {
   let calls = 0, answer = () => new Promise(() => {});
   const silent = () => { calls++; return answer(calls); };
-  const { link, env, pass } = await route(t, () => ({ command: silent, observe: silent, result: silent }), { GENERATORS: { pulse: silent } });
-  const post = (op, data, until = Date.now() + 3500) => {
+  const service = await route(t, () => ({ command: silent, observe: silent, result: silent }), { GENERATORS: { pulse: silent } });
+  const { link, pass } = service;
+  const post = (...request) => {
     calls = 0;
-    const out = {};
-    controls.fetch(new Request("https://private.invalid/protocol", { method: "POST",
-      headers: { authorization: "Bearer " + (["status", "result"].includes(op) ? "r" : "o").repeat(43), "content-type": "application/json" },
-      body: JSON.stringify({ run: protocol, op, data, until }) }), env).then(async r => { out.status = r.status; out.body = r.ok && await r.json(); });
-    return out;
+    return service.post(...request);
   };
   // What starts, ends or settles a run is asked once, whatever the request says.
   for (const op of ["start", "hold", "cross", "drain", "stop", "result"]) {
@@ -1306,19 +1315,67 @@ test("rule: the private service asks again only what acts once, only when allowe
     assert.equal(calls, 2);
   }
   // It ends the whole request: a machine still silent is not asked again.
-  answer = n => n === 2 ? new Promise((_, reject) => setTimeout(reject, 1200)) : new Promise(() => {});
-  const out = post("tick", { machines: 3, ordinal: 1 });
-  await pass(1200);
-  assert.deepEqual([out.status, calls], [503, 6]);
-  await pass(4000);
-  assert.equal(calls, 6);
-  // An error that comes after its own answer ends nothing.
-  answer = n => n === 1 ? new Promise((_, reject) => setTimeout(reject, 1200)) : n === 4 ? {} : new Promise(() => {});
-  post("tick", { machines: 3, ordinal: 1 });
-  await pass(1900);
-  assert.equal(calls, 6);
-  await pass(100);
-  assert.equal(calls, 8);
+  const tick = () => post("tick", { machines: 3, ordinal: 1 });
+  for (const [reply, status] of [[() => Promise.reject(new Error("refused")), 503], [() => null],
+    ...["stopped", "saturated", "ended", "failure"].map(key => [() => ({ [key]: true })])]) {
+    answer = n => n === 2 ? new Promise(resolve => setTimeout(() => resolve(reply()), 1200)) : new Promise(() => {});
+    const out = tick();
+    await pass(1200);
+    assert.deepEqual([out.status, calls], [status, 6]);
+    await pass(4000);
+    assert.equal(calls, 6);
+  }
+  // An error or a refusal that comes after its own answer ends nothing.
+  for (const reply of [() => Promise.reject(new Error("late")), () => null]) {
+    answer = n => n === 1 ? new Promise(resolve => setTimeout(() => resolve(reply()), 1200)) : n === 4 ? {} : new Promise(() => {});
+    tick();
+    await pass(1900);
+    assert.equal(calls, 6);
+    await pass(100);
+    assert.equal(calls, 8);
+    await pass(4000);
+  }
+});
+
+test("rule: an inspection asks nobody again once one answer ends the run", async t => {
+  const state = { plan: { run: protocol }, reason: null, phase: "hold" }, held = { run: protocol, attempts: 0, cleanupPending: false };
+  const homes = n => ({ ok: true, total: n, homes: Array.from({ length: 32 }, (_, i) => ({ home: i + 1, seats: Number(i < n) })) });
+  let calls, late, open;
+  const reply = (who, value) => {
+    calls[who] = (calls[who] || 0) + 1;
+    const [ms, answer] = late[who] || [0, value];
+    return new Promise(resolve => setTimeout(resolve, ms, answer));
+  };
+  const { env, pass, post } = await route(t, () => ({ command: () => reply("controller", state) }), {
+    P_GUARD: { getByName: () => ({ alerts: () => reply("guard", held) }) },
+    ROOMS: { getByName: name => ({ fixtureView: () => reply(name) }) } });
+  const { command } = env.MOVE;
+  env.MOVE = { command: ({ op }) => reply(op, op === "counts" ? command({ op }) : homes(open)) };
+  // One object ends the run at 0.7 seconds, the others named still say nothing. Each has been asked again once.
+  for (const [who, answer, silent, status] of [
+    ["controller", null, ["guard"], 200],
+    ["controller", { ...state, reason: "cost" }, ["guard"], 200],
+    ["guard", null, ["controller"], 200],
+    ["guard", { ...held, attempts: 1 }, ["controller"], 200],
+    ["socketCounts", null, ["guard", "counts"], 503],
+    ["counts", { ok: false }, ["guard", "socketCounts"], 503],
+    ["socketCounts", { ok: true, homes: [] }, ["guard"], 503],
+    ["island:1", null, ["guard", "island:2"], 503]
+  ]) {
+    calls = {};
+    open = who.startsWith("island") ? 2 : 0;
+    late = { [who]: [700, answer] };
+    for (const other of silent) late[other] = [1300, { controller: state, guard: held }[other]];
+    const out = post("inspect");
+    await pass(800);
+    const sent = { ...calls };
+    for (const one of [who, ...silent]) assert.equal(sent[one], 2, who + " " + one);
+    await pass(4000);
+    assert.deepEqual([out.status, calls], [status, sent], who);
+    // The receipt has every call that was added, also with a refusal.
+    const added = (...names) => names.filter(name => name === who || silent.includes(name)).length;
+    assert.deepEqual(out.timing[5], [added("controller"), added("guard"), added("socketCounts", "counts"), added("island:1", "island:2"), 0], who);
+  }
 });
 
 test("rule: a request is charged for every call it may add before it leaves, and only a counted answer gives any back", async t => {
@@ -1332,7 +1389,8 @@ test("rule: a request is charged for every call it may add before it leaves, and
   const [first, copy] = sends.splice(0);
   assert.equal(JSON.parse(first.body).until, 13500);
   assert.equal(copy.body, first.body);
-  answer(first, "heartbeat", again(2));
+  // Of what a reply says, only the known counts are kept.
+  answer(first, "heartbeat", { ...again(2), detail: "none" });
   await reply;
   answer(copy, "heartbeat", again(0));
   await settle();
