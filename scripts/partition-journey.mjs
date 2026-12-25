@@ -46,6 +46,8 @@ function worker(name, entry, durableObjects, serviceBindings) {
         .includes(key)) bindings[key] = value;
   }
   if (entry && !production) Object.assign(bindings, { HUNT_MATCHES: "1", DESTINATION_CAPACITY: "200" });
+  // The offline cast has no character repositories or D1 wardrobe.
+  if (entry) bindings.CHARACTER_REPOS = "0";
   if (entry && count) bindings.LOCAL_RAMP = count;
   return { name, compatibilityDate: config.compatibility_date, modules, bindings, durableObjects, serviceBindings,
     outboundService: () => new Response("Offline", { status: 403 }) };

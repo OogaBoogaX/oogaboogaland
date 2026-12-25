@@ -25,6 +25,11 @@ export class Island extends Room {
     return super.send(ws, frame, ...args);
   }
   lostFrame() { return !!this.lost; }
+  loadOwner(owner) { this.loaded = owner; }
+  motionPressure(owner) {
+    if (owner !== this.loaded) return super.motionPressure(owner);
+    return { at: Date.now(), cpu: .94, incoming: 0, outgoing: 0, tickLate: 0, snapshotAge: 0, backlog: 0 };
+  }
   publish(id) {
     const p = this.players.get(id);
     p.voice = { ...p.voice, carry: true, pub: "fixture-pub", sub: "fixture-sub", track: "track", pubMid: "a", gen: 3 };
@@ -173,7 +178,15 @@ async function ramp(env, count) {
     }
   }
   await grow(200);
+  // Placement now stops filling an owner below its split threshold.
+  // Sustain pressure on one occupied owner through real lease renewals.
+  const first = await until(async () => {
+    const { owners } = await command("counts");
+    return owners.reduce((n, o) => n + o.seats, 0) === 200 && owners.find(o => o.seats > 1);
+  }, 30000, "Initial movement admission");
+  for (const name of homes) await env.ROOM.getByName(name).loadOwner(first.owner);
   await until(async () => (await command("counts")).balancing.moves > 0, 30000, "No transfer with headroom");
+  for (const name of homes) await env.ROOM.getByName(name).loadOwner(null);
   if (count > 200) await grow(count);
   const active = await until(async () => {
     const state = await command("counts");
