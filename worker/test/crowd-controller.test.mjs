@@ -945,12 +945,15 @@ test("contract: duplicate operator calls acknowledge one cost window and arm onc
   const beat = () => h.env.CROWD_CONTROLLER.getByName("campaign").command(plan.run, "heartbeat", reading.at);
   const initial = await beat(), saved = h.guardState();
   assert.equal(initial.heartbeatUntil, reading.at + 30000);
+  assert.deepEqual([initial.since, (await h.alerts(plan.run)).since], [plan.opens, plan.opens]);
   h.wake();
   h.advance(1000);
   assert.equal(await h.observe({ ...reading }), true);
   for (const bad of [{ startMs: plan.opens - 1 }, { spentMicros: 24 }, { tailMicros: 13 }])
     assert.equal(await h.observe({ ...reading, ...bad }), false);
-  assert.deepEqual(await beat(), initial);
+  // Only the time each object started shows that it was a new one that answered.
+  assert.deepEqual(await beat(), { ...initial, since: reading.at });
+  assert.equal((await h.alerts(plan.run)).since, reading.at);
   assert.equal(h.stored().monitor.samples, 2);
   assert.deepEqual(h.guardState(), saved);
   h.advance(2500);

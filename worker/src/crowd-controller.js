@@ -84,6 +84,8 @@ async function costClock(at) {
 }
 
 export class CrowdGuard extends DurableObject {
+  // When this object started. Its state survives a restart in storage, so nothing else would show one.
+  #since = Date.now();
   admission(run, challenge) { return admission(this.ctx, this.env, WATCH, WATCH, run, challenge); }
 
   // A replayed start cannot resurrect the campaign after controller storage loss.
@@ -129,7 +131,7 @@ export class CrowdGuard extends DurableObject {
       const s = await this.ctx.storage.get(WATCH);
       if (!isolated(this.env) || this.ctx.id.name !== WATCH || !s || s.run !== run) return null;
       const { until, lastCostMs, peakMicros, forecastMicros, capMicros, cause, attempts, confirmedMs } = s;
-      return { run, until, lastCostMs, peakMicros, forecastMicros, capMicros, cause, attempts, confirmedMs,
+      return { run, since: this.#since, until, lastCostMs, peakMicros, forecastMicros, capMicros, cause, attempts, confirmedMs,
         lastCostRecordedMs: s.lastCostRecordedMs ?? 0,
         forecastExceeded: peakMicros > forecastMicros, review25: peakMicros >= 25000000,
         recoveredMs: s.recoveredMs ?? null,
@@ -275,6 +277,9 @@ export default {
 };
 
 export class CrowdController extends DurableObject {
+  #since = Date.now();
+  #record(s) { return { ...record(s), since: this.#since }; }
+
   admission(run, challenge) { return admission(this.ctx, this.env, NAME, KEY, run, challenge); }
 
   // A heartbeat names the reading it acknowledges, a stop what caused it.
@@ -402,7 +407,7 @@ export class CrowdController extends DurableObject {
           supervise(fresh);
           if (!await this.#armHeartbeat(guard, fresh, now, false)) return null;
           s = fresh;
-          reply = record(s);
+          reply = this.#record(s);
         } else if (s && action !== "start") {
           if (action === "result") reply = settlement(s, "crowd-staging");
           else if (action === "renewMedia") reply = renewMatrix(s, request, now);
@@ -434,7 +439,7 @@ export class CrowdController extends DurableObject {
             const keyed = action === "heartbeat" && request !== undefined;
             if (keyed && !s.reason && s.phase !== "drain") {
               if (!s.monitor.samples || request !== s.monitor.at) return null;
-              if (s.heartbeatAt === request) return record(s);
+              if (s.heartbeatAt === request) return this.#record(s);
             }
             const previous = s.heartbeatUntil, running = !s.reason;
             control(s, action, now);
@@ -446,7 +451,7 @@ export class CrowdController extends DurableObject {
                 control(s, "stop", Date.now());
               } else if (keyed) s.heartbeatAt = request;
             }
-            reply = record(s);
+            reply = this.#record(s);
             if (action === "status" && s.media) reply.mediaScenario = s.media.scenario;
           } else reply = exchange(s, request, now);
         }
