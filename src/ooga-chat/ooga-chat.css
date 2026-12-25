@@ -849,9 +849,8 @@ body {
 }
 
 /* Public voice may be unavailable while the member can still use The Commons. */
-.oc .oc-chat-foot.oc-no-audio,
-.oc:has(.oc-chat-foot.oc-no-audio) .oc-commons > .account { display: none; }
-.oc .oc-chat:has(.oc-no-audio) > .cloud-status { padding: 12px; font: 14px/1.5 var(--ui-font); }
+.oc:has(.oc-chat-foot[hidden]) .oc-commons > .account .account-actions { display: none; }
+.oc .oc-chat:has(.oc-chat-foot[hidden]) > .cloud-status { padding: 12px; font: 14px/1.5 var(--ui-font); }
 
 /* With nothing but the account in it, the menu shows no empty list. */
 .oc .game-menu-list:not(:has(> button:not([hidden]))) { display: none; }

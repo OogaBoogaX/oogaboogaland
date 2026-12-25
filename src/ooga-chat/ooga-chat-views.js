@@ -505,7 +505,7 @@
       room = state.room;
       footRow.classList.toggle("hc-stage-actions", !!room);
       footRow.classList.toggle("oc-idle", !!state.session && !!state.boot?.features.chats && !room);
-      if (!state.session) { footRow.classList.remove("oc-no-audio"); chooseVolume(null); return; }
+      if (!state.session) { footRow.hidden = false; chooseVolume(null); return; }
       const { audience: now, zone } = state;
       // The feed's state first; then voice's (playback the browser held back, a receiver that gave up, what the last try
       // to speak said, which in a Main Island chat floats over the island view instead, chat-hosts.js); then an empty zone.
@@ -517,7 +517,7 @@
       const unavailable = now.status === "unavailable" && !room && state.voice.role !== "speaker";
       const text = unavailable && state.device.online && gates(state, Date.now()).contributor &&
         state.commons.status === "live" && ctx.commons.model.state.send;
-      footRow.classList.toggle("oc-no-audio", unavailable);
+      set(footRow, "hidden", unavailable);
       set(statusText, "textContent", text ? words + " You can still write in The Commons." : words);
       set(retryVoice, "hidden", !failed);
       set(heard, "hidden", !words);
@@ -535,7 +535,7 @@
       } else if (mics && !frame) tiles.repaint(describe);
     };
     const focus = () => {
-      if (footRow.classList.contains("oc-no-audio")) { heard.tabIndex = -1; heard.focus(); }
+      if (footRow.hidden) { heard.tabIndex = -1; heard.focus(); }
       else if (toggleBar.getClientRects().length) toggleBar.focus();
       else foot.focus();
     };
