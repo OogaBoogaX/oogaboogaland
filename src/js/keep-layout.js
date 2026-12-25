@@ -1223,6 +1223,9 @@
       return KEEP.roof <= feet + STEP && KEEP.roof >= feet - DROP ? 1 : -1;
     }
     if (outpostTowerTop(x, z, r, 0) > feet + STEP || outpostKeepTop(x, z, r, 0) > feet + STEP) return -1;
+    // On the slates, over the sea a tower stands in.
+    const roof = Math.max(outpostTowerTop(x, z), outpostKeepTop(x, z));
+    if (roof > -Infinity) return roof >= feet - DROP ? 1 : -1;
     return 0;
   };
   /** Whether (x, y, z) a body `r` across is in the open air of Outpost Island's keep's top level, in from its room or
