@@ -14,7 +14,9 @@ through its serialized renegotiation request and echoes that token. Deploy the c
 The receiver keeps one pending offer in memory for 15 seconds. It checks the socket, receiver,
 publication generations, live MIDs and current hearing plan before and after the provider accepts
 the answer. Failure or timeout retires that receiver through normal cleanup. A failed answer
-always gets a fresh receiver on retry. Further failures use the slower timer. No audio is sampled.
+or a pull or close without a usable reply gets a fresh receiver on retry, even if the Room has since
+sent an empty peer list. A valid partial reply can keep its live tracks. Further failures use
+the slower timer. No audio is sampled.
 
 A pause by itself changes only the private Room routes. It sends no public roster update.
 
@@ -77,8 +79,10 @@ The newest list still mutes withdrawn sources immediately.
 
 To keep the socket attachment bounded the staging Room stores the receiver's current MID map
 separately by opaque receiver key. Pose writes reuse the checkpoint. A wake restores the map
-before any socket can store over it, or retires an unknown provider session. Stop and disconnect
-queue cleanup before removing the record. One cleanup pass closes every batch of 64 tracks within
+before any socket can store over it. If the checkpoint is missing, the Room retires the unknown
+session and tells that listener to reopen on the next retry. Stop and disconnect
+queue cleanup before removing the record. Retirement drops the per-speaker generation
+bumps with the track map before the socket is saved. One cleanup pass closes every batch of 64 tracks within
 its 20-second budget. A voice request waits for one batch and the rest follow it. A cleanup record
 that cannot be read resets the Room, so a later save cannot drop the closes it still owes.
 Small Rooms store a manifest and one slot per receiver in the same write. An enlarged destination

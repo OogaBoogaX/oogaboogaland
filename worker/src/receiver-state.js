@@ -131,9 +131,16 @@ export async function restoreReceivers(room) {
     // A missing checkpoint cannot authorize a partially known receiver.
     const v = p.voice, session = v.sub;
     v.sub = null;
+    v.mids = {};
+    delete v.reopened;
+    v.answerPending = false;
     delete v.wide;
     p.sent = null;
     room.saveAttachment(p);
-    await room.queueClose(session, [], true, true);
+    if (session) {
+      // No page request failed to tell the listener it needs a new receiver.
+      room.send(p.ws, { t: "voice", peers: [], resetReceiver: true });
+      await room.queueClose(session, [], true, true);
+    }
   }
 }

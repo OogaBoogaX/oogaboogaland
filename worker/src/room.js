@@ -3157,7 +3157,9 @@ export class Room extends DurableObject {
           // Unknown MIDs after timeout: abandon this receiver and inspect its server allocations.
           if (p.voice.sub === receivingSession) {
             if (p.voice.wide) retireReceiver(this, p.voice);
-            p.voice.sub = null; p.voice.mids = {}; p.sent = null; p.ws.serializeAttachment(this.attachment(p));
+            p.voice.sub = null; p.voice.mids = {}; delete p.voice.reopened;
+            p.voice.answerPending = false; p.sent = null;
+            p.ws.serializeAttachment(this.attachment(p));
           }
           await this.queueClose(receivingSession, [], true, true); throw err;
         }
@@ -3576,7 +3578,9 @@ export class Room extends DurableObject {
     const mids = kind === "pub" ? (v.pubMid ? [v.pubMid] : []) : Object.keys(v.mids || {});
     const session = v[kind]; v[kind] = null;
     if (kind === "pub") { v.track = v.pending = v.pubMid = null; }
-    else { v.mids = {}; v.answerPending = false; }
+    // Generation bumps belong to this receiver. Abandonment saves the
+    // socket before cleanup finishes, with no checkpoint for these maps.
+    else { v.mids = {}; delete v.reopened; v.answerPending = false; }
     if (p.roomVoice) this.voiceMovement(p, this.motion?.assignment(p));
     await this.queueClose(session, mids, !!session && !mids.length, true);
     if (kind === "sub" && v.wide) retireReceiver(this, v);

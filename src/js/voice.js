@@ -1533,7 +1533,7 @@
   };
 
   // Whom the room wants heard, and each one's publication count (`gens`; none from an older room).
-  const setPeers = (ids, gens = null, listeners = null, allowSuppression = false, wide = false) => {
+  const setPeers = (ids, gens = null, listeners = null, allowSuppression = false, wide = false, resetReceiver = false) => {
     syncPreferences();
     suppress = allowSuppression === true && !!preferenceOwner && !suppressionFailed;
     if (!suppress && demandTimer) clearDemandTimers();
@@ -1548,23 +1548,29 @@
     const was = stats.alone;
     gate();
     if (stats.alone !== was) emit();
-    schedule();
+    schedule(resetReceiver);
   };
 
-  // A failed change gets one fast rebuild, then slower retries. A refused
-  // answer retires even a newly opened session, so restart it on either timer.
+  // One fast rebuild, then slower retries. A lost pull can leave an
+  // unanswered offer even on the replacement. An empty peer list from
+  // the Room must not cancel the rebuild when that offer expires.
   let retried = false, rebuilding = false, retryTimer = 0, pendingSync = null;
-  const refusedAnswer = new Error("voice answer refused");
-  const schedule = () => {
+  const lostReceiver = new Error("voice receiver out of sync");
+  const schedule = (reset = false) => {
     const token = lifecycle;
     // A queued pass reads the latest list. While negotiating, one successor
     // is enough even if every publication changes before the next answer.
-    if (pendingSync?.token === token) return;
-    const pass = pendingSync = { token };
+    if (pendingSync?.token === token) {
+      if (reset) pendingSync.reset = true;
+      return;
+    }
+    const pass = pendingSync = { token, reset };
     queue = queue.then(() => {
       if (pendingSync === pass) pendingSync = null;
       current(token);
-      if (!rebuilding) return apply(token);
+      if (rebuilding) return;
+      if (pass.reset && up()) throw lostReceiver;
+      return apply(token);
     }).then(() => {
       if (token !== lifecycle || rebuilding) return;
       retried = false;
@@ -1573,7 +1579,7 @@
     }, error => {
       if (token !== lifecycle || !up() || rebuilding) return;
       if (retried && !passive) { stats.error = "voice unavailable"; emit(); }
-      if (!retried || error === refusedAnswer) {
+      if (!retried || error === lostReceiver) {
         const delay = retried ? SLOW_RETRY_MS : RETRY_MS;
         retried = rebuilding = true;
         window.clearTimeout(retryTimer);
@@ -1682,7 +1688,9 @@
     }
     if (mids.length) reflectBlocked();
     for (let i = 0; i < mids.length; i += 64) {
-      await api("close", { mids: mids.slice(i, i + 64) }, token); valid();
+      try { await api("close", { mids: mids.slice(i, i + 64) }, token); }
+      catch { valid(); throw lostReceiver; }
+      valid();
     }
     // One offer at a time. Membership changes during negotiation queue another pass, and
     // withdrawals before a later batch must never ask the provider to allocate that track.
@@ -1692,29 +1700,30 @@
       if (!add.length) continue;
       stats.receiveState = pc.connectionState === "connected" ? "connected" : "connecting"; emit();
       const generations = new Map(add.map(id => [id, wantedGen.get(id)]));
-      const res = await api("pull", { ids: add }, token); valid();
-      for (const t of res.tracks) {
-        if (t.errorCode || t.id === null) continue;
-        if (subsByMid.has(t.mid) || subs.has(t.id) || !generations.has(t.id)) throw new Error("invalid voice subscription");
-        const el = new Audio(), sub = { id: t.id, mid: t.mid, el, meter: null, gain: null, limiter: null, on: false, gen: generations.get(t.id), near: nearness(t.id), inRange: withinRange(t.id) };
-        setLevel(sub);
-        el.autoplay = true;
-        el.muted = true;
-        hear(sub, heard(t.id) && generations.get(t.id) === wantedGen.get(t.id));
-        subs.set(t.id, sub);
-        subsByMid.set(t.mid, sub);
-      }
-      if (res.requiresImmediateRenegotiation && res.sessionDescription) {
-        try {
+      try {
+        const res = await api("pull", { ids: add }, token); valid();
+        for (const t of res.tracks) {
+          if (t.errorCode || t.id === null) continue;
+          if (typeof t.mid !== "string" || subsByMid.has(t.mid) || subs.has(t.id) || !generations.has(t.id)) throw lostReceiver;
+          const el = new Audio(), sub = { id: t.id, mid: t.mid, el, meter: null, gain: null, limiter: null, on: false, gen: generations.get(t.id), near: nearness(t.id), inRange: withinRange(t.id) };
+          setLevel(sub);
+          el.autoplay = true;
+          el.muted = true;
+          hear(sub, heard(t.id) && generations.get(t.id) === wantedGen.get(t.id));
+          subs.set(t.id, sub);
+          subsByMid.set(t.mid, sub);
+        }
+        if (res.requiresImmediateRenegotiation) {
+          if (!res.sessionDescription) throw lostReceiver;
           await pc.setRemoteDescription(res.sessionDescription); valid();
           const answer = await pc.createAnswer(); valid();
           await pc.setLocalDescription(answer); valid();
           await gathered(pc, relayConfig !== ICE); valid();
           await api("renegotiate", { sdp: pc.localDescription.sdp, ...(res.offer ? { offer: res.offer } : {}) }, token); valid();
-        } catch {
-          valid();
-          throw refusedAnswer;
         }
+      } catch {
+        valid();
+        throw lostReceiver;
       }
       // Against the list as it stands now: someone who left while this pull was out is no failure, and must not cost the listener every other voice.
       for (const id of add) if (!subs.has(id) && wantedGen.has(id) && requested(id)) throw new Error("voice pull incomplete");

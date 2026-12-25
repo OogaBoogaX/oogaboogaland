@@ -74,6 +74,14 @@ test("contract: the page finishes each answer before another batch, skips withdr
       context.subPc = { ...context.subPc };
     },
     async api(op, data) {
+      // The third session loses the reply after allocation. Then the Room
+      // reports the outstanding offer, and eventually removes every peer.
+      if (op === "pull" && opened === 2) throw new Error("response lost");
+      if (op === "pull" && opened === 3) {
+        desired.length = 0;
+        wantedGen.clear();
+        throw new Error("answer pending");
+      }
       const result = await call(op, data);
       if (op === "renegotiate" && ++answers <= 2) throw new Error("refused");
       return result;
@@ -85,14 +93,37 @@ test("contract: the page finishes each answer before another batch, skips withdr
   wantedGen.set(1, 1);
   context.request();
   await context.queue;
-  for (const delay of [200, 5000]) {
+  for (const delay of [200, 5000, 5000, 5000]) {
     assert.equal(timer.ms, delay);
+    if (!desired.length) {
+      context.request();
+      await context.queue;
+      assert.equal(timer.ms, delay);
+    }
     timer.fn();
     await context.queue;
   }
-  assert.equal(opened, 2);
+  assert.equal(opened, 4);
+  assert.equal(answers, 2);
+  desired.push(1);
+  wantedGen.set(1, 1);
+  context.request();
+  await context.queue;
   assert.equal(answers, 3);
   assert.equal(context.stats.error, "");
+
+  // The Room discarded its checkpoint on wake. Even behind a queued
+  // empty plan, the reset still has to reach the page's retry timer.
+  desired.length = 0;
+  wantedGen.clear();
+  timer = null;
+  context.request();
+  context.request(true);
+  await context.queue;
+  assert.equal(timer?.ms, 200);
+  timer.fn();
+  await context.queue;
+  assert.equal(opened, 5);
 });
 
 test("rule: publication bursts queue one successor behind an outstanding negotiation", async () => {
@@ -133,7 +164,7 @@ test("contract: explicit silence changes delivery only, a positive gain restores
   const page = readFileSync(new URL("../../src/js/voice.js", import.meta.url), "utf8");
   const part = (start, end) => page.slice(page.indexOf(start), page.indexOf(end, page.indexOf(start)));
   const code = part("  const setPlayersLevel =", "  const setRadius =") +
-    part("  const setPeers =", "  // A failed change") +
+    part("  const setPeers =", "  let retried = false") +
     part("  const requested = id", "  // Whether a voice this page receives") +
     part("  const setPreference =", "  const volumeOf =");
   const actions = [], subs = new Map();

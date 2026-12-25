@@ -117,7 +117,8 @@ test("contract: a 1,000-seat venue persists only changed cleanup sessions and re
 // Wake a real Room on what an earlier one left behind: its storage, its one socket and the provider.
 function sleeper(stored) {
   const saved = new Map(Object.entries(stored)), closed = [], work = [], unread = new Set(), refused = new Set(), slow = { later: null };
-  const ws = { readyState: 1, send() {}, close() {}, deserializeAttachment: () => structuredClone(ws.store),
+  const sent = [];
+  const ws = { readyState: 1, send(data) { sent.push(data); }, close() {}, deserializeAttachment: () => structuredClone(ws.store),
     serializeAttachment(value) { ws.store = structuredClone(value); },
     store: { id: 1, login: "a", zone: "outside", body: null, x: 0, y: 0, z: 0, yaw: 0,
       voice: { sub: "receiver", mids: {}, reopened: {}, gen: 0, wide: "opaque", wideRevision: 3 } } };
@@ -146,7 +147,7 @@ function sleeper(stored) {
     await ready;
     return room;
   };
-  return { saved, closed, unread, refused, slow, wake, settle: async () => { while (work.length) await Promise.all(work.splice(0)); } };
+  return { saved, closed, sent, unread, refused, slow, wake, settle: async () => { while (work.length) await Promise.all(work.splice(0)); } };
 }
 
 test("regression: a wake keeps every track of a wide receiver, and losing 200 speakers closes them all without a sweep", async () => {
@@ -178,6 +179,12 @@ test("regression: a wake keeps every track of a wide receiver, and losing 200 sp
   await room.retryCleanup();
   assert.equal(closed.length, 8);
   assert.equal(room.cleanupJobs.length, 0);
+
+  // A missing checkpoint on wake retires the receiver without a page request.
+  const lost = sleeper({});
+  const restored = await lost.wake();
+  assert.equal(restored.players.get(1).voice.sub, null);
+  assert.equal(lost.sent.filter(data => typeof data === "string" && JSON.parse(data).resetReceiver).length, 1);
 });
 
 test("regression: a cleanup record that cannot be read resets the Room before a save can drop the provider closes it holds", async () => {
@@ -238,7 +245,22 @@ test("contract: 999 authorized publications fit one staged receiver across wake,
   p.voice = attachment.voice;
   await restoreReceivers(room);
   assert.equal(p.voice.mids["200"], undefined);
-  await room.clearVoiceKind(p, "sub");
+  // Revocations accumulate per-speaker generation bumps on the live receiver.
+  // Both the immediate save on abandonment and a failed provider pull must fit.
+  const revoked = () => Object.fromEntries(ids.slice(1).map(id => [id, 1]));
+  p.voice.reopened = revoked();
+  const retiring = room.clearVoiceKind(p, "sub");
+  room.saveAttachment(p);
+  assert.equal(Object.keys(attachment.voice.reopened || {}).length, 0);
+  await retiring;
+  assert.equal(saved.size, 0);
+  p.voice.sub = "secondReceiver";
+  p.voice.reopened = revoked();
+  room.saveAttachment(p);
+  room.sfu.newTracks = async () => { throw new Error("lost allocation"); };
+  assert.equal((await pull([2])).status, 502);
+  assert.equal(attachment.voice.sub, null);
+  assert.equal(Object.keys(attachment.voice.reopened || {}).length, 0);
   assert.equal(saved.size, 0);
 });
 
