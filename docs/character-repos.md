@@ -990,7 +990,7 @@ With a default Ooga you can claim directly through GitHub without reserving.
 Every HQ and B1 bedroom has **Room controls** at the top of the screen.
 Open it for sound levels and the actions available to you in that room.
 Close the card with × or Escape. Only the holder sees
-**Give up reservation**. Choosing it ends the hold immediately.
+**Release reservation**. Choosing it ends the hold immediately.
 
 At your claimed door, **Copy design prompt** (called **Copy prompt** in the study toolbar) gives your assistant your
 current door key and the [local setup and preview steps](#preparing-a-room-change).
@@ -1159,7 +1159,7 @@ Drag to move a furnishing. Drag any gold corner around its
 centre to turn it, or type the angle in **Turn (°)**. Both controls show
 the same angle. You can also enter a position in metres. Grid snapping is
 optional. Dragging, resetting, undoing and redoing show a private preview.
-**Confirm** publishes a valid placement. **Cancel** discards it. Undo and
+**Save layout** publishes a valid placement. **Cancel** discards it. Undo and
 redo last for the current editing session.
 
 Drag empty space to orbit and tilt the camera. A right-button drag also
