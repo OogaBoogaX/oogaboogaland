@@ -954,7 +954,8 @@ export const saveCharacter = async (request, env, player) => {
     // A push the island has not read yet is read first, so what the page was editing is compared with the newest.
     const head = (await headOf(env, link.repo_id, null)).sha;
     if (head !== link.head) await syncRepository(env, player, { force: true });
-    const verified = await env.DB.prepare(`SELECT r.head, c.digest, c.pets FROM character_repos r
+    const verified = await env.DB.prepare(`SELECT r.head, c.digest, c.pets, m.room_key FROM character_repos r
+      LEFT JOIN main_room_claims m ON m.player_id = r.player_id AND m.repo_id = r.repo_id
       LEFT JOIN character_published c ON c.player_id = r.player_id AND c.handle = ?1
       WHERE r.player_id = ?2 AND r.repo_id = ?3`).bind(handle, player.id, link.repo_id).first();
     if (!verified) return json({ error: "Your repository changed. Check it again before saving." }, 409);
@@ -994,7 +995,7 @@ export const saveCharacter = async (request, env, player) => {
       catch (e) { if (e.refusal) return json({ error: e.message }, 409); throw e; }
     }
     if (layout.mainRoom) {
-      try { await readDesigns(env, full, head, true); }
+      try { await readDesigns(env, full, head, verified.room_key); }
       catch (e) { if (e.refusal) return json({ error: e.message }, 409); throw e; }
     }
     const author = { name: player.login, email: `${player.id}+${player.login}@users.noreply.github.com` };
@@ -1110,7 +1111,7 @@ const handleRepo = async (request, env, url) => {
   const custom = room && CAST.get(castHandleOf(player.login)?.toLowerCase())?.custom_character === true;
   if (room && request.method === "GET") {
     const account = await roomAccount(env.DB, player.id, custom);
-    if (editing(env) && account.home) account.library = await ownerLayouts(env.DB, player.id, personalArt(env));
+    if (editing(env) && account.home) account.library = await ownerLayouts(env.DB, player.id, personalArt(env) && url.searchParams.get("art") === "1");
     return json(account);
   }
   if (!room && url.pathname !== "/api/characters/repo/sync" && url.pathname !== "/api/characters/repo/save") return json({ error: "not found" }, 404);

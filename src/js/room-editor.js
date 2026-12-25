@@ -685,7 +685,8 @@
         return;
       }
       if (state.version === next.version && !!state.slots[index].art === !!next.slots[index]?.art) return;
-      if (!row.layout.interior && (action || history || managing || id && !same(draft, saved(id)) ||
+      const revoked = row.art && !next.slots.some(slot => slot.art);
+      if (!revoked && (action || history || managing || id && !same(draft, saved(id)) ||
           items.contains(document.activeElement))) return;
       const prior = state.slots[index].name;
       const found = next.slots.findIndex(slot => slot.name === prior);

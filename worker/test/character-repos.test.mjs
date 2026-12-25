@@ -1723,6 +1723,7 @@ test("contract: the owner selects a private interior and only the visible room r
   assert.equal((await sync()).error, null);
   assert.ok(gh.calls.some(url => url.endsWith("/" + gh.head + "/main-room/room-data.json")));
   assert.deepEqual((await current()).layout, home);
+  const homeRevision = (await current()).revision;
   const slot = (await library()).slots[1];
   assert.equal(slot.art, gh.art);
   assert.equal((await art(slot.base.interior)).status, 404);
@@ -1755,10 +1756,34 @@ test("contract: the owner selects a private interior and only the visible room r
   assert.equal((await art(first.revision)).status, 404);
   env.PERSONAL_ROOM_ART = "1";
   DB.raw.exec("DELETE FROM appearance_quarantine");
+  DB.raw.prepare("INSERT INTO appearance_quarantine VALUES (?, 100, 'room', ?, NULL, unixepoch())").run(homeRevision, room);
   gh.room = JSON.stringify(home);
   assert.equal((await sync()).error, null);
+  assert.equal((await current()).layout, null);
+  assert.equal((await art(next.revision)).status, 404);
+  DB.raw.exec("DELETE FROM appearance_quarantine");
   assert.equal((await library()).slots.length, 1);
   assert.equal(DB.raw.prepare("SELECT COUNT(*) AS n FROM appearance_previous WHERE kind = 'room' AND data IS NOT NULL").get().n, 0);
   assert.deepEqual((await current()).layout, home);
   assert.equal((await art(next.revision)).status, 404);
+});
+
+test("regression: Studio preserves a pushed body when the same commit requires an unclaimed interior", async t => {
+  const s = setup(t), { env, gh, me } = s;
+  withApp(t, s);
+  Object.assign(env, { ENVIRONMENT: "staging", PERSONAL_BEDROOMS: "1", PERSONAL_ROOM_ART: "1" });
+  const manifest = { standard: 2, characters: [me.login] };
+  Object.assign(gh, { name: "ooga", folder: "character", manifest: JSON.stringify(manifest) });
+  assert.equal((await syncRepository(env, me, { force: true })).error, null);
+  const newer = JSON.parse(CANONICAL);
+  newer.character.display = "Newer";
+  gh.head = SHA(2);
+  gh.files[gh.head] = JSON.stringify(newer);
+  gh.manifest = JSON.stringify({ ...manifest, mainRoom: true });
+  gh.room = JSON.stringify({ format: 1, room: "HQ-13", layouts: [{ name: "Gallery", interior: "room-data.json" }] });
+  const reply = await saving(env, me, { handle: me.login, base: DIGEST, character: JSON.parse(CANONICAL) });
+  assert.equal(reply.status, 409);
+  assert.match((await reply.json()).error, /claim your door/);
+  assert.deepEqual(gh.writes, []);
+  assert.ok(!gh.calls.some(url => url.endsWith("/room-data.json")));
 });

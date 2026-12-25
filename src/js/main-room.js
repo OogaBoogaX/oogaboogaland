@@ -370,8 +370,15 @@
     }
     actions.hidden = true; card.append(actions);
     let editor = null, editingRoom = null, profileCurrent = null;
-    const arrange = (target, profile) => {
+    const arrange = async (target, profile) => {
       if (editor || !claim?.library || !own || own.key !== claim.library.room || login !== BL.net.state.me?.login) return;
+      // Poll only the descriptors. Request the owner's artwork when
+      // opening a preview, and discard it on a room or account change.
+      if (claim.library.slots.some(slot => slot.base.interior && !slot.art)) {
+        const prior = claim.library, user = login;
+        if (!await refresh(true, true) || editor || !active || login !== user || !claim?.library ||
+            own?.key !== prior.room || claim.library.version !== prior.version || profile && !profile.current()) return;
+      }
       if (media && !media.live.hidden) {
         BL.hud.toast("Stop sharing before editing the room.");
         return;
@@ -808,7 +815,7 @@
     const previewSaved = async (key, index, name, current, saved) => {
       if (!active || editor || !current()) return false;
       if (!await refresh() || !current() || own?.key !== key || claim?.library?.slots[index]?.name !== name) return false;
-      arrange(null, { index, current, saved });
+      await arrange(null, { index, current, saved });
       return !!editor;
     };
     if (BL.roomPlacement) Object.assign(BL.roomPlacement, { receive, previewSaved });
@@ -868,7 +875,7 @@
     };
     // Use a fresh public list after an action. Otherwise share the island's read
     // and fetch private offers separately while the visitor is in their room.
-    const refresh = async (fresh = true) => {
+    const refresh = async (fresh = true, previewArt = false) => {
       if (!active) return;
       const generation = ++request, user = BL.net.state.me?.login;
       const stale = () => !active || generation !== request || user !== BL.net.state.me?.login;
@@ -882,7 +889,8 @@
         const { rooms, keys, now } = feed, readAt = shared ? BL.roomFeeds.at(shared) : Date.now(), around = JSON.stringify([rooms, keys, feed.vacant, feed.denReserved]);
         let account = user === claimOf ? claim : null;
         const ask = user && (fresh || below && (!account || around !== beside || Date.now() >= claimAt || near && account.home === near.roomKey));
-        if (ask) account = await read("/api/characters/repo/room").catch(() => editor ? account : null);
+        if (ask) account = await read("/api/characters/repo/room" + (editor || previewArt ? "?art=1" : ""))
+          .catch(() => editor ? account : null);
         if (stale() || !Array.isArray(rooms) || rooms.length > doors.size) return;
         if (ask) { beside = around; claimAt = Date.now() + 300000; }
         claim = account; claimOf = user;

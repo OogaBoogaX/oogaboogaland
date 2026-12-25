@@ -152,7 +152,12 @@ const writes = async (db, id, row, generation = null, edit = null) => {
   // field to the end alone must not mint a new moderation revision.
   if (row.layout && JSON.stringify({ room: null, ...JSON.parse(row.layout) }) === JSON.stringify({ room: null, ...JSON.parse(layout) }))
     layout = row.layout;
-  const next = await revisionOf({ kind: "room", subject: row.room_key, token: row.token, layout });
+  const old = row.layout && JSON.parse(row.layout).interior;
+  // A held Home must stay hidden by visibleRevisions, but it cannot
+  // veto removal of an active repository interior. Owner edits still
+  // need both a visible starting point and a permitted destination.
+  const withdrawing = generation && row.withdrawn && old;
+  const next = withdrawing ? null : await revisionOf({ kind: "room", subject: row.room_key, token: row.token, layout });
   const batch = [db.prepare(`INSERT INTO bedroom_layouts(player_id, version, designs)
     SELECT ?1, ?2, ?3 FROM main_room_claims m JOIN players p ON p.id = m.player_id
     JOIN character_repos r ON r.player_id = m.player_id AND r.repo_id = m.repo_id
@@ -164,15 +169,12 @@ const writes = async (db, id, row, generation = null, edit = null) => {
       AND NOT EXISTS (SELECT 1 FROM main_room_holds WHERE room_key = ?4)
       AND NOT EXISTS (SELECT 1 FROM appearance_quarantine WHERE revision IN (?9, ?10))
     ON CONFLICT(player_id) DO UPDATE SET version = excluded.version, designs = excluded.designs`)
-    // An owner edit needs a visible starting point. A new repository
-    // revision can correct a quarantined one, but must itself be allowed.
     .bind(id, version, JSON.stringify(row.library), row.room_key, row.layout, row.repo_id, generation, row.version, edit ? row.revision : null, next),
     db.prepare(`UPDATE main_room_claims SET layout = ?3 WHERE player_id = ?1
       AND EXISTS (SELECT 1 FROM bedroom_layouts WHERE player_id = ?1 AND version = ?2)`).bind(id, version, layout)];
   // The trigger kept the previous descriptor. Attach exactly its bytes
   // in the same winning batch, for the lifetime of that one rollback.
-  const old = row.layout && JSON.parse(row.layout).interior;
-  if (old && layout !== row.layout && row.designs) {
+  if (old && !row.withdrawn && layout !== row.layout && row.designs) {
     const prior = JSON.parse(row.designs).slots.find(s => s.base.interior === old);
     if (prior?.art) batch.push(db.prepare(`UPDATE appearance_previous SET data = CAST(?1 AS BLOB)
       WHERE kind = 'room' AND player_id = ?2 AND subject = ?3 AND layout = ?4
