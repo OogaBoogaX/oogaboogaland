@@ -140,6 +140,11 @@ test("rule: a known failure outranks incomplete evidence and never echoes the su
     assert.deepEqual(result.breaches, ["gate0.hazards." + k]);
     assert.ok(!JSON.stringify(result).includes("fixture"));
   }
+  const excess = records(), phones = excess[0].cases.baseline.phones;
+  while (phones.length < 33) phones.push({ model: "phone", frameMs: tail() });
+  assert.equal(assess(excess).decision, "hold");
+  phones[32].frameMs = { p95: 6 };
+  assert.equal(assess(excess).decision, "revert");
   const partial = records(3), gate = partial[3], c = gate.cases.distributed;
   delete gate.accounting.source;
   delete gate.joinOffered;
@@ -416,6 +421,9 @@ test("rule: elevated venue capacity needs measured movement, gameplay and exclus
     ticks: 500, receivers: 6000, rows: 30000, bytes: 1200000, deferred: 30, failures: 0, peakDoors: 0, peakLocks: 0,
     wire: { sends: 7000, sentBytes: 2000000, failed: 0, welcome: 150, welcomeBytes: 100000, legacy: 0, legacyBytes: 0,
       roster: 300, rosterBytes: 500000, site: 0, siteBytes: 0, voice: 150, voiceBytes: 100000 } };
+  const incomplete = structuredClone(chain);
+  incomplete[4].destinationCapacity = null;
+  assert.equal(assess(incomplete).decision, "hold", "missing capacity does not imply a zero limit");
   const wire = row.venue.wire;
   assert.equal(assess(chain).decision, "advance");
   for (const update of [{ name: "dsb-studio" }, { peakConnected: 149 }, { runId: "other" }, { rows: 0 },

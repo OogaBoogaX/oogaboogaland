@@ -480,8 +480,10 @@ function checkCosts(r, names, started, finished, path, require, breach) {
     for (const [key, limit] of [["linkMs", r.limits?.linkResetMs], ["placementMs", r.limits?.placementMs]])
       breach(finite(recovery?.[key]) && finite(limit) && recovery[key] > limit, path + name + "." + key);
   }
-  const capacity = r.destinationCapacity;
-  require(count(capacity) && capacity >= 32 && capacity <= 1000, path + "destinationCapacity");
+  const limit = r.destinationCapacity;
+  // A missing capacity is not a capacity of zero.
+  const capacity = count(limit) && limit >= 32 && limit <= 1000 ? limit : undefined;
+  require(capacity !== undefined, path + "destinationCapacity");
   if (capacity > 32) require(names.some(name => r.cases?.[name]?.venue != null), path + "venue");
   let total = 0, previous = started;
   for (const [i, row] of rows.entries()) {
@@ -601,6 +603,11 @@ export const assess = (records, now = Date.now()) => {
         require(label(phone?.model), prefix + "phones." + j + ".model");
         metric("phones." + j + ".frameMs", phone?.frameMs, limits.frameMs);
       }
+      // Bound the diagnostic list even for an oversized record. A known
+      // failure beyond the allowed 32 devices still requires recovery.
+      if (Array.isArray(c.phones) && c.phones.length > 32 && finite(limits.frameMs) && limits.frameMs > 0)
+        breach(c.phones.some((p, j) => j >= 32 && finite(p?.frameMs?.p95) && p.frameMs.p95 > limits.frameMs),
+          prefix + "phones");
       for (const k of ["linkA", "linkB", "voice"]) {
         const ms = c.resetMs?.[k], limit = k === "voice" ? limits.voiceResetMs : limits.linkResetMs;
         require(finite(ms) && finite(limit) && limit > 0, prefix + "resetMs." + k);
