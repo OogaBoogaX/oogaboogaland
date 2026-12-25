@@ -28,10 +28,10 @@
 //   the server's refusal in words; from inside a chat (`browsing`), that chat leads the list in purple, "You're in this
 //   chat · <role>", and brings it back, and another chat's preview says what joining does there by the visitor's role
 //   (a host makes a co-host host or ends it first, `hostGo`) and leaves it as it joins (`moveTo`), Stay changing nothing;
-// - in a chat: Back to chats (to the list, the chat playing on: `browse`) and its title; for a host or co-host the Requests bell, in the panel's title right of the
+// - in a chat: Back to chats (to the list, the chat playing on: `browse`) and its title; for a host or co-host the Requests button, in the panel's title right of the
 //   zone tag, and its pop-up: the queue, then who was removed with Allow back (`allow`, the server's `removed` list); the footer's
 //   Ask to speak, Cancel request or Speak now. Speakers can switch to Listen only. Hosts stay on stage until
-//   they end the chat or hand it over. The Requests bell has no badge while none wait, an Open stage tag beside the title, and in the Requests
+//   they end the chat or hand it over. The Requests button has no badge while none wait, an Open stage tag beside the title, and in the Requests
 //   pop-up the host's switch for it (`open`);
 //   the invite card, focused unless editing or in another dialog, Start speaking being Join voice inside its press; the co-host offer card
 //   (Accept, then Join voice off stage; Not now), again when a co-host left the stage; and a tile's menu, opened by
@@ -603,11 +603,11 @@
     // Leaving, for everyone but the host, who hands the chat over first (`leaveAsHost`).
     const goOut = (at) => rank === "host" ? leaveAsHost(at) : chats.leave();
     back.addEventListener("click", () => browse(true), { signal });
-    // Requests, a host's or co-host's: a bell with a badge counting who waits, its words beside it for assistive
+    // Requests, a host's or co-host's: a hand with a badge counting who waits, its words beside it for assistive
     // technology and the tooltip ("Requests 2"); the pop-up holds the queue and who was removed (`openQueue`).
     const requestsWord = make("span", "hc-requests-word", "Requests"), requestsBadge = make("span", "hc-badge");
     requestsBadge.hidden = true;
-    requests.append(icon("M6 16V11a6 6 0 0 1 12 0v5l1.5 2h-15zM10 20.5a2 2 0 0 0 4 0"), requestsWord, requestsBadge);
+    requests.append(requestsWord, requestsBadge);
     requests.setAttribute("aria-haspopup", "dialog");
     // Under the title, how many speak and listen, so the roster needs no headings of its own.
     const roomCount = make("span", "hc-room-count"), titles = make("span", "hc-room-titles", roomTitle, roomCount);
@@ -769,6 +769,8 @@
       pop.classList.toggle("hc-participant", !!participant);
       pop.classList.toggle("hc-handover", kind === "handover");
       pop.classList.toggle("hc-settings", kind === "settings");
+      pop.classList.toggle("hc-confirm", kind === "confirm");
+      pop.classList.toggle("hc-leave-options", kind === "leave");
       pop.setAttribute("role", participant ? "dialog" : role);
       pop.setAttribute("aria-label", heading);
       const slab = make("div", "slab hc-pop-slab");
@@ -793,6 +795,7 @@
         if (participant && item.cancel) continue;
         if (item.node) { slab.append(item.node); continue; }
         const el = button(`foot-button${item.primary ? " foot-primary" : ""}${item.danger ? " hc-danger" : ""}${item.cancel ? " hc-pop-cancel" : ""}`, item.label);
+        if (item.action?.type === "cohost" || item.action?.type === "handover") el.classList.add("hc-host-action");
         if (participant) el.prepend(participant.icon(item.action));
         if (role === "menu") el.setAttribute("role", "menuitem");
         if (item.name) el.setAttribute("aria-label", item.name);
@@ -818,7 +821,7 @@
       pop.hidden = false;
       place();
       if (focus) {
-        const first = participant ? "button:not(.hc-pop-close, :disabled, [hidden] *), input[type=range]" : "button:not(.hc-pop-close, .hc-danger)";
+        const first = kind === "leave" ? ".hc-pop-cancel" : participant ? "button:not(.hc-pop-close, :disabled, [hidden] *), input[type=range]" : "button:not(.hc-pop-close, .hc-danger)";
         (pop.querySelector(first) || pop.querySelector("button"))?.focus({ preventScroll: true });
       }
     };
@@ -910,14 +913,13 @@
         name.title = p.display;
         return make("div", "hc-queue-row", face, name, ...buttons);
       };
-      // A request's answers, round and alike on every row (a queue of many has no one amber action): a green ✓ and an
-      // outlined red ✕, their words for assistive technology and the tooltip.
-      const round = (kind, path, words, run) => {
-        const b = button(`foot-button hc-round hc-${kind}`, "");
-        b.append(icon(path));
+      // Keep the name in the accessible label as well as in the row.
+      const decision = (p, approve) => {
+        const label = approve ? "Approve" : "Decline", words = label + " " + p.display;
+        const b = button(approve ? "foot-button hc-approve" : "foot-button hc-decline", label);
         b.setAttribute("aria-label", words);
         b.title = words;
-        b.addEventListener("click", run);
+        b.addEventListener("click", () => send("answer", { id: p.id, approve }));
         return b;
       };
       const back = removed.length ? [{ node: make("p", "hc-pop-section", `Removed · ${removed.length}`) }, ...removed.map((p) => {
@@ -928,9 +930,8 @@
         row.classList.add("hc-queue-removed");
         return { node: row };
       })] : [];
-      openPop("queue", requests, "Requests to speak", [...rank === "host" ? [{ node: openLabel }] : [], ...waiting.length ? waiting.map((p) => ({ node: rowOf(p,
-        round("approve", "M5 12.5l4.5 4.5L19 7.5", `Approve ${p.display}`, () => send("answer", { id: p.id, approve: true })),
-        round("decline", "M6.5 6.5l11 11M17.5 6.5l-11 11", `Decline ${p.display}`, () => send("answer", { id: p.id, approve: false }))) }))
+      openPop("queue", requests, "Requests to speak", [...rank === "host" ? [{ node: openLabel }] : [], ...waiting.length
+        ? waiting.map((p) => ({ node: rowOf(p, decision(p, true), decision(p, false)) }))
         : [{ node: make("p", "hc-pop-note", "No requests right now.") }], ...back], "dialog", opening);
       requests.setAttribute("aria-expanded", "true");
       if (held && !pop.contains(document.activeElement)) (pop.querySelector("button:not(.hc-pop-close)") || requests).focus();
@@ -1182,7 +1183,7 @@
       observer.observe(node.parentElement, { attributes: true, attributeFilter: ["hidden"] });
     };
     head.after(bar, dock, noticeHost, list);
-    // The Requests bell stands in the panel's title, right of the zone tag.
+    // The Requests button stands in the panel's title, right of the zone tag.
     const zoneTag = head.querySelector(".panel-chip");
     if (zoneTag) zoneTag.after(requests); else head.append(requests);
     // Share right of Requests, for everyone in the chat.
