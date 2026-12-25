@@ -95,9 +95,20 @@ test("contract: a 1,000-seat venue persists only changed cleanup sessions and re
   room.cleanupJobs[42].mids = ["1", "2"];
   await room.saveCleanup();
   assert.deepEqual(writes, [1]);
+  // A stalled close consumes the entire pass. Waking must not put it
+  // back in front of all the jobs we never reached.
+  let now = 0;
+  const tried = await protocol.cleanupPass(room.cleanupJobs, async () => {
+    now = protocol.CLEANUP_BUDGET_MS;
+  }, () => now);
+  assert.ok(tried > 0 && tried < room.cleanupJobs.length);
+  writes.length = 0;
+  await room.saveCleanup();
   const back = { ctx: room.ctx, capacity: 32 };
   back.cleanupJobs = await loadVoiceJobs(back, "individual");
+  assert.equal(back.cleanupJobs[0].session, "private" + tried);
   assert.deepEqual(back.cleanupJobs, room.cleanupJobs);
+  assert.deepEqual(writes, [tried], "only rotated jobs need new positions");
   back.cleanupJobs.length = 0;
   await saveVoiceJobs(back);
   assert.equal(values.size, 1, "the empty manifest retains no provider references");
@@ -349,6 +360,41 @@ test("regression: an equivalent movement lease may renew while the provider allo
   assert.equal((await f.pull()).status, 200);
   assert.equal(f.checks.length, 2);
   assert.deepEqual(f.closed, []);
+});
+
+test("regression: a remote proof that ends during a provider call leaves the decision with the authority", async () => {
+  for (const [stage, outcome] of [["pull", "renewed"], ["pull", "lost"], ["answer", "renewed"], ["answer", "moved"], ["answer", "lost"]]) {
+    const { room, p, q, closed, pull } = fixture(), proofs = [], send = room.sfu.newTracks;
+    room.players.delete(2);
+    room.roster = { voices: () => new Map([[2, { outside: true, gen: 123 }]]) };
+    room.voiceSource = () => ({ gen: 123, remote: true });
+    room.updateVoice = room.saveAttachment = () => {};
+    room.siteBridge = () => ({ allocated() {}, async resolve() {
+      proofs.push({ ...q.roomVoice });
+      return new Map([[2, { id: 2, gen: 123, session: "providerPublisher", track: "providerTrack", proof: proofs.at(-1) }]]);
+    } });
+    room.env.VOICE_RECEIVER.command = async ({ sources: [{ key }] }) => key.generation === q.roomVoice.key.generation
+      ? { ok: true, expiresAt: q.roomVoice.expiresAt } : { ok: false };
+    const pass = () => {
+      if (outcome === "moved") q.roomVoice = { ...q.roomVoice, key: { ...q.roomVoice.key, owner: 3, generation: q.roomVoice.key.generation + 1 } };
+      if (outcome === "lost") q.roomVoice = { ...q.roomVoice, expiresAt: Date.now() };
+      for (const proof of proofs) proof.expiresAt = Date.now();
+    };
+    room.sfu.newTracks = async (...args) => {
+      if (stage === "pull") pass();
+      return { ...await send(...args), requiresImmediateRenegotiation: true };
+    };
+    room.sfu.renegotiate = async () => pass();
+    let reply = await pull();
+    if (stage === "answer") {
+      const { offer } = await reply.json();
+      pass();
+      reply = await room.voiceOperation("renegotiate", { headers: new Headers({ "x-player-id": "1" }),
+        json: async () => ({ offer, sdp: "private answer" }) }, p);
+    }
+    assert.equal(reply.status, outcome === "lost" ? 409 : 200, stage + " " + outcome);
+    assert.equal(closed.length, outcome === "lost" ? 1 : 0);
+  }
 });
 
 test("rule: a transfer or a lost confirmation after allocation retires the new MID", async () => {

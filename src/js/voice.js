@@ -1551,9 +1551,10 @@
     schedule();
   };
 
-  // A failed change is tried once more after RETRY_MS on a fresh receive session (the SFU can call a new
-  // one disconnected) before the button says voice is unavailable; the room's next change tries again.
+  // A failed change gets one fast rebuild, then slower retries. A refused
+  // answer retires even a newly opened session, so restart it on either timer.
   let retried = false, rebuilding = false, retryTimer = 0, pendingSync = null;
+  const refusedAnswer = new Error("voice answer refused");
   const schedule = () => {
     const token = lifecycle;
     // A queued pass reads the latest list. While negotiating, one successor
@@ -1563,18 +1564,17 @@
     queue = queue.then(() => {
       if (pendingSync === pass) pendingSync = null;
       current(token);
-      return apply(token);
+      if (!rebuilding) return apply(token);
     }).then(() => {
-      if (token !== lifecycle) return;
+      if (token !== lifecycle || rebuilding) return;
       retried = false;
       if (!stats.error || stats.blocked) return;
       stats.error = ""; emit();
-    }, () => {
-      if (token !== lifecycle || !up()) return;
-      // A failed answer retires the receive session. Its empty plan can
-      // fail to close an old MID before this timer fires. Keep the rebuild.
-      if (rebuilding) return;
-      if (!retried) {
+    }, error => {
+      if (token !== lifecycle || !up() || rebuilding) return;
+      if (retried && !passive) { stats.error = "voice unavailable"; emit(); }
+      if (!retried || error === refusedAnswer) {
+        const delay = retried ? SLOW_RETRY_MS : RETRY_MS;
         retried = rebuilding = true;
         window.clearTimeout(retryTimer);
         retryTimer = window.setTimeout(() => {
@@ -1583,11 +1583,9 @@
           pendingSync = null;
           queue = queue.then(() => openReceiver(token, passive)).catch(() => {});
           schedule();
-        }, RETRY_MS);
+        }, delay);
         return;
       }
-      // An overheard conversation that can't be reached says nothing: the visitor asked for no voice.
-      if (!passive) { stats.error = "voice unavailable"; emit(); }
       // Whoever is still wanted goes on being tried, slowly, rather than waiting on the room's next change.
       window.clearTimeout(retryTimer);
       retryTimer = window.setTimeout(() => { if (token === lifecycle && up()) schedule(); }, SLOW_RETRY_MS);
@@ -1707,11 +1705,16 @@
         subsByMid.set(t.mid, sub);
       }
       if (res.requiresImmediateRenegotiation && res.sessionDescription) {
-        await pc.setRemoteDescription(res.sessionDescription); valid();
-        const answer = await pc.createAnswer(); valid();
-        await pc.setLocalDescription(answer); valid();
-        await gathered(pc, relayConfig !== ICE); valid();
-        await api("renegotiate", { sdp: pc.localDescription.sdp, ...(res.offer ? { offer: res.offer } : {}) }, token); valid();
+        try {
+          await pc.setRemoteDescription(res.sessionDescription); valid();
+          const answer = await pc.createAnswer(); valid();
+          await pc.setLocalDescription(answer); valid();
+          await gathered(pc, relayConfig !== ICE); valid();
+          await api("renegotiate", { sdp: pc.localDescription.sdp, ...(res.offer ? { offer: res.offer } : {}) }, token); valid();
+        } catch {
+          valid();
+          throw refusedAnswer;
+        }
       }
       // Against the list as it stands now: someone who left while this pull was out is no failure, and must not cost the listener every other voice.
       for (const id of add) if (!subs.has(id) && wantedGen.has(id) && requested(id)) throw new Error("voice pull incomplete");

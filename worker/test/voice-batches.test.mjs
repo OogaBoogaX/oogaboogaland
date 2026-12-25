@@ -59,6 +59,40 @@ test("contract: the page finishes each answer before another batch, skips withdr
   fire("2");
   assert.equal(context.stats.hearing, 0);
   assert.equal(context.subsByMid.size, 0);
+
+  // Both the initial answer and its fresh-session retry are refused.
+  // An empty plan on the retired receiver must not count as recovery.
+  let opened = 0, answers = 0, timer;
+  const call = context.api;
+  Object.assign(context, {
+    queue: Promise.resolve(), passive: false, RETRY_MS: 200, SLOW_RETRY_MS: 5000,
+    window: { setTimeout(fn, ms) { timer = { fn, ms }; return 1; }, clearTimeout() { timer = null; } },
+    openReceiver() {
+      opened++;
+      subs.clear();
+      context.subsByMid.clear();
+      context.subPc = { ...context.subPc };
+    },
+    async api(op, data) {
+      const result = await call(op, data);
+      if (op === "renegotiate" && ++answers <= 2) throw new Error("refused");
+      return result;
+    }
+  });
+  runInNewContext(code.slice(code.indexOf("  let retried = false"), code.indexOf("  // Close whom the room")) +
+    "\nglobalThis.request = schedule;", context);
+  desired.push(1);
+  wantedGen.set(1, 1);
+  context.request();
+  await context.queue;
+  for (const delay of [200, 5000]) {
+    assert.equal(timer.ms, delay);
+    timer.fn();
+    await context.queue;
+  }
+  assert.equal(opened, 2);
+  assert.equal(answers, 3);
+  assert.equal(context.stats.error, "");
 });
 
 test("rule: publication bursts queue one successor behind an outstanding negotiation", async () => {

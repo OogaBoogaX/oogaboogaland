@@ -20,18 +20,21 @@ async function* records(storage, prefix) {
   }
 }
 
-const checkpoint = (key, job) => ({ key, mids: job.mids, revision: job.revision, inspect: job.inspect });
+const checkpoint = (key, job, order) => ({ key, order, mids: job.mids, revision: job.revision, inspect: job.inspect });
 async function saveIndividual(room) {
   const storage = room.ctx.storage, initial = !room.voiceLedger, ledger = room.voiceLedger ||= new Map();
   const kept = new Set(), writes = [], expired = [];
-  let fields = {}, count = 0;
+  let fields = {}, count = 0, order = 0;
   for (const job of room.cleanupJobs) {
     const old = ledger.get(job.session);
     kept.add(job.session);
-    if (old?.mids === job.mids && old.revision === job.revision && old.inspect === job.inspect) continue;
+    // cleanupPass moves tried jobs to the tail. Preserve gaps when a
+    // session closes so only new or rotated jobs need a new position.
+    order = old?.order > order ? old.order : order + 1;
+    if (old?.order === order && old.mids === job.mids && old.revision === job.revision && old.inspect === job.inspect) continue;
     const key = old?.key || JOB + crypto.randomUUID();
-    fields[key] = job;
-    ledger.set(job.session, checkpoint(key, job));
+    fields[key] = { ...job, order };
+    ledger.set(job.session, checkpoint(key, job, order));
     if (++count === PAGE) {
       writes.push(storage.put(fields));
       fields = {};
@@ -69,11 +72,13 @@ export async function loadVoiceJobs(room, slots) {
   if (slots === "individual") {
     const jobs = [];
     room.voiceLedger = new Map();
-    for await (const [key, job] of records(room.ctx.storage, JOB)) {
-      room.voiceLedger.set(job.session, checkpoint(key, job));
+    for await (const [key, { order = 0, ...job }] of records(room.ctx.storage, JOB)) {
+      room.voiceLedger.set(job.session, checkpoint(key, job, order));
       jobs.push(job);
     }
-    return jobs.sort((a, b) => a.at - b.at);
+    // Earlier records have only their creation time. First save assigns
+    // their positions without changing the expiry clock.
+    return jobs.sort((a, b) => room.voiceLedger.get(a.session).order - room.voiceLedger.get(b.session).order || a.at - b.at);
   }
   const keys = Array.from({ length: slots }, (_, i) => slot(i));
   const values = await room.ctx.storage.get(keys);

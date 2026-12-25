@@ -126,13 +126,13 @@ export class Directory {
       const v = !p.until && !p.held && p.voice;
       const route = v ? { id, source: p.source, zone: p.zone, gen: v.gen, listener: v.listener, outside: v.outside, paused: v.paused } : null;
       if (route) row.audio = v.audio;
-      if (!same || old.row.display !== row.display || old.row.zone !== row.zone || old.row.audio !== row.audio ||
-          old.row.profile !== row.profile || old.row.outfit !== row.outfit ||
-          old.route?.gen !== route?.gen || old.route?.listener !== route?.listener || old.route?.outside !== route?.outside ||
-          old.route?.paused !== route?.paused) {
-        changes.push(row);
-        if (route) routes.push(route);
-      }
+      const publish = !same || old.row.display !== row.display || old.row.zone !== row.zone ||
+        old.row.audio !== row.audio || old.row.profile !== row.profile || old.row.outfit !== row.outfit;
+      if (publish) changes.push(row);
+      // A public row replaces its route. A route alone, including a link
+      // pause, travels on the private batch without a public revision.
+      if (route && (publish || old.route?.gen !== route.gen || old.route?.listener !== route.listener ||
+          old.route?.outside !== route.outside || old.route?.paused !== route.paused)) routes.push(route);
       next.set(id, { source: p.source, since: p.since, row, route, mailbox: !p.until && !p.held && p.mailbox });
     }
     for (const [id, old] of this.rows) if (!next.has(id)) changes.push({ id, generation: old.row.generation, left: true });
@@ -147,10 +147,11 @@ export class Directory {
     // One slow or resetting relay cannot prevent the others receiving this batch. A missing base takes a snapshot.
     const delivery = await Promise.allSettled(targets.map(async name => {
       const view = this.views.get(name);
-      if (view.revision === revision && !this.repair.has(name)) return;
+      if (view.revision === revision && !routes.length && !this.repair.has(name)) return;
       const room = this.rooms.getByName(name);
       const send = frame => rosterReply(room.rosterUpdate({ ...frame, batch, epoch: view.epoch, sample: view.sample }), this.timeout);
-      const incremental = !this.repair.has(name) && changed && changes.length <= MAX_ROWS && view.revision === revision - 1;
+      const incremental = !this.repair.has(name) && changes.length <= MAX_ROWS &&
+        view.revision === (changed ? revision - 1 : revision);
       if (!incremental || !await send(delta)) {
         if (!await send(full())) throw new Error("Roster relay declined snapshot");
       }

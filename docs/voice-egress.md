@@ -13,15 +13,20 @@ the Room adds a one-use offer token to each pull requiring an answer. The existi
 through its serialized renegotiation request and echoes that token. Deploy the compatible page first.
 The receiver keeps one pending offer in memory for 15 seconds. It checks the socket, receiver,
 publication generations, live MIDs and current hearing plan before and after the provider accepts
-the answer. Failure or timeout retires that receiver through normal cleanup. If closing a
-retired track also fails, the page keeps its scheduled receiver rebuild. No audio is sampled.
+the answer. Failure or timeout retires that receiver through normal cleanup. A failed answer
+always gets a fresh receiver on retry. Further failures use the slower timer. No audio is sampled.
+
+A pause by itself changes only the private Room routes. It sends no public roster update.
 
 In verification mode both local and remote outside sources require a live movement grant. The
 publishing Room in #1497 supplies the remote proof with its authorized publication and the receiving
 Room independently confirms it with the private authority. The browser sees neither grant nor
 provider session. A renewal can complete during allocation only with the same movement
-key, epoch, listener role, publication version and voice revision. Linked partners on
-different floors still require reciprocal consent. A pause silences links in both directions.
+key, epoch, listener role, publication version and voice revision. Until its reply the grant
+being renewed counts to its own end. A remote proof is a copy that no renewal reaches, so the
+authority's reply decides whether its grant has ended. An answer is checked with proofs fetched
+for it. Linked partners on different floors still require reciprocal consent. A pause silences
+links in both directions.
 
 ## Explicit listener silence on staging
 
@@ -52,6 +57,8 @@ A Room with wide receivers enabled sends `wideVoice: true` in its welcome.
 `worker/src/room-voice-receiver.js` checks which outside tracks the account
 may pull. `worker/src/receiver-state.js` keeps a checkpoint per receiving
 session outside the WebSocket attachment. It stores no audio or provider answers.
+Individual cleanup records keep their retry order across a wake, so sessions
+that used up the previous pass wait behind those it never reached.
 The page accepts audience totals through 2,304 for that connection and through 1,024
 otherwise. Each welcome replaces this choice. The audience count controls whether a
 lone microphone stays silent and grants no right to subscribe.
