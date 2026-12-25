@@ -11,9 +11,16 @@ Four changes (#1492, #1493, #1497 and #1501) have landed on `rock`.
 The remaining seven target the same branch. The combined checkout is needed to exercise
 the island, private placement and private motion Workers together. Start with
 [the master issue](https://github.com/OogaBoogaX/oogaboogaland/issues/1480).
-Read the drafts in groups so the caller and its authority can be checked together.
+Read the pull requests in groups so the caller and its authority can be checked together.
 
-| Review | Drafts | Look for |
+**Merge #1502 last.** Keep its hold until the other six changes are on `rock`.
+Both deployment workflows run the release checks even for a default deployment.
+Those checks use the partition renderer from #1495, venue motion from #1496 and
+the crowd renderer from #1498. Merging the workflow first would block deployments.
+On the prospective merge with all six changes, run `npm run build:worker-data` and
+`node --test scripts/multiplayer-release.test.mjs` before removing the hold.
+
+| Review | Pull requests | Look for |
 |---|---|---|
 | Telemetry and workload | [Inspector #1493](https://github.com/OogaBoogaX/oogaboogaland/pull/1493), [crowd #1494](https://github.com/OogaBoogaX/oogaboogaland/pull/1494) | Separate live sockets, reservations and role counts. Verify private fixture isolation, per-run fencing and teardown. |
 | Membership and travel | [roster #1492](https://github.com/OogaBoogaX/oogaboogaland/pull/1492), [destinations #1500](https://github.com/OogaBoogaX/oogaboogaland/pull/1500) | One account across the waterline, fresh visibility after a door change, lost welcome recovery, no private grant from a roster entry. |

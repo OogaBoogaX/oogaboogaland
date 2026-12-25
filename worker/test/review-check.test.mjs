@@ -59,7 +59,7 @@ test("what runs with a secret or builds the site is protected, through its impor
   const named = readdirSync(new URL(".github/workflows/", root)).flatMap((name) => [...text(`.github/workflows/${name}`).matchAll(/\bnode (?:(?:tooling|workflow)\/)?([\w./-]+\.mjs)/g)].map(([, path]) => path));
   assert.ok(named.length > 20);
   assert.deepEqual(open(named), [], "every script a workflow runs");
-  assert.deepEqual(open(["scripts/multiplayer-release.mjs", "scripts/multiplayer-tree.mjs"]), [], "deployment profile and preview checks");
+  assert.deepEqual(open(["scripts/multiplayer-release.mjs", "scripts/multiplayer-tree.mjs", "scripts/partition-config.mjs"]), [], "deployment profile and preview checks");
   assert.deepEqual(open(["scripts/character-identity.mjs", "scripts/character-account-rename.mjs", "src/js/contributor-identities.js", "src/js/profile-policy.js",
     "scripts/distribution-modules.mjs", "scripts/distribution-audio.mjs", "scripts/ooga-chat.mjs"]), [], "what they and the Workers import");
   assert.deepEqual(open(["src/js/equipment-hats.js", "src/js/equipment-wardrobe.js"]), [], "run by name");
