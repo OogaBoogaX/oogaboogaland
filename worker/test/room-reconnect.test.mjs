@@ -6,6 +6,8 @@ import { runInNewContext } from "node:vm";
 import * as protocol from "../src/protocol.js";
 import * as studio from "../src/studio-policy.js";
 import { publicCommons } from "../src/public-commons.js";
+import { memoryD1 } from "./cloudflare-host.mjs";
+import { BedroomPrivacy } from "../src/bedroom-privacy.js";
 import { splitIsland } from "../src/socket-home.js";
 
 const START = 1800000000000, KEY = "characterCatalogV1";
@@ -20,7 +22,7 @@ const host = async ({ rows = [{ handle: "New-Ooga", github_login: "owner" }], na
     serializeAttachment(value) { this.attachment = structuredClone(value); }, deserializeAttachment() { return this.attachment; } });
   class Response { constructor(body, options = {}) { this.body = body; this.status = options.status || 200; this.webSocket = options.webSocket; } async json() { return JSON.parse(this.body); } }
   const env = {};
-  const context = { ...protocol, ...studio, publicCommons, splitIsland, CAST_ROWS: rows, Date: Clock, Map, Set, ArrayBuffer, DataView, URL, Headers, Response, crypto, console,
+  const context = { protocol, BedroomPrivacy, ...protocol, ...studio, publicCommons, splitIsland, CAST_ROWS: rows, Date: Clock, Map, Set, ArrayBuffer, DataView, URL, Headers, Response, crypto, console,
     DurableObject: class { constructor(ctx, e) { this.ctx = ctx; this.env = e; } }, WebSocketRequestResponsePair: class {},
     WebSocketPair: class { constructor() { this[0] = socket(); this[1] = socket(); } }, sfuClient: () => null,
     getPlayer: async () => ({ banned_at: null }), deliverHighscores: async () => {}, sha256Hex: async () => "hash",
@@ -48,6 +50,42 @@ const host = async ({ rows = [{ handle: "New-Ooga", github_login: "owner" }], na
   await h.wake();
   return h;
 };
+
+test("regression: the original island still checks bedroom doors and voices when its sockets wake during a drain", async t => {
+  const names = ["owner", "guest", "visitor"];
+  const h = await host({ rows: names.map(handle => ({ handle })) });
+  const DB = memoryD1(new URL("../migrations/", import.meta.url));
+  t.after(() => DB.raw.close());
+  DB.raw.exec(`
+    INSERT INTO players(id,login,created_at,last_login_at) VALUES (1,'owner',0,1),(2,'guest',0,1),(3,'visitor',0,1);
+    INSERT INTO character_repos(player_id) VALUES(1);
+    INSERT INTO main_room_claims(room_key,player_id) VALUES('HQ-34',1);
+    INSERT INTO bedroom_guests(owner,guest) VALUES(1,2);
+    INSERT INTO bedroom_privacy(player_id,locked) VALUES(1,1);`);
+  Object.assign(h.env, { DB, ENVIRONMENT: "staging", PERSONAL_BEDROOMS: "1", CHARACTER_REPOS: "1" });
+  await h.wake();
+  const pose = z => ({ t: "pose", x: 0, y: -7, z, yaw: 0 });
+  for (const [i, name] of names.entries()) {
+    const { ws } = await h.join(i + 1, name);
+    h.send(ws, { t: "body", name });
+    h.send(ws, { t: "zone", name: "hq" });
+    h.send(ws, pose(i === 2 ? 22 : 37));
+    h.room.saveAttachment(h.room.players.get(i + 1));
+  }
+  assert.equal(h.room.players.get(2).bedroom.key, "HQ-34");
+  h.env.MOVEMENT_HOST = "drain";
+  const room = await h.wake();
+  const visitor = room.players.get(3);
+  h.send(visitor.ws, pose(37));
+  assert.ok(visitor.z < 25);
+  assert.ok(visitor.ws.sent.some(m => m.t === "bedroom-return" && m.key === "HQ-34"));
+  assert.equal(room.players.get(1).bedroom.key, "HQ-34");
+  assert.equal(room.players.get(2).bedroom.key, "HQ-34");
+  for (const p of room.players.values()) p.voice = { sub: "sub", pub: "pub", track: "mic", gen: 1, mids: {} };
+  const plan = room.voicePlan();
+  assert.deepEqual([...plan.get(1)], [2]);
+  assert.deepEqual([...plan.get(3)], []);
+});
 
 test("contract: an older tab can claim its alias, follow the crew and reconnect without catalog storage", async () => {
   const h = await host({ rows: [{ handle: "New-Ooga", github_login: "owner" }, { handle: "Second", github_login: "two" }] });

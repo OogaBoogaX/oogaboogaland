@@ -75,6 +75,8 @@ test("rule: no split goes out while a personal bedroom would lose its door, and 
     assert.throws(() => releaseConfigs(target, split, { sha }), /Personal bedrooms/);
     const { island } = releaseConfigs(target, { ...split, mode: "drain" }, { sha });
     assert.equal(privacy(island.vars), false, "no home offers what it cannot keep");
+    assert.equal(privacy(island.vars, "island:1"), false);
+    assert.equal(privacy(island.vars, "island"), true, "the original Room still owns its connected players");
     for (const mode of ["roster", "legacy"])
       assert.equal(privacy(releaseConfigs(target, { mode, sha }, { sha }).island.vars), true, mode);
   }

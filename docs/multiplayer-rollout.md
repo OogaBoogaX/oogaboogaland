@@ -76,7 +76,9 @@ sites. A split island has nobody to hold a bedroom's door (see
 [partitioned island sockets](movement-ownership.md#partitioned-island-sockets)).
 Bring the bedrooms to the numbered homes first. Switching them off also lifts
 the refusal, but it opens every room, so it is the maintainer's decision and
-never a way to keep one private. `drain` is never refused.
+never a way to keep one private. `drain` is never refused. The original
+`island` Room keeps enforcing bedroom privacy for its existing connections
+during a drain. Check those connections as well as new admissions.
 
 Use the same owner count, capacity and enabled venues when draining.
 The optional `venues` list selects among `casino`, `arcade`, `studio` and

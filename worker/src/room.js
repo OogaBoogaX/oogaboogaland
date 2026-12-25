@@ -168,7 +168,9 @@ export class Room extends DurableObject {
     this.venueWire = this.inspect.venueWire(env, ctx?.id?.name);
     this.flushDue = 0;
     this.players = new Map();
-    if (bedroomPrivacy(env) && ctx.id?.name === "island")
+    // An empty island in drain offers no bedrooms. Surviving sockets still need their old doors.
+    const waking = ctx.getWebSockets();
+    if (ctx.id?.name === "island" && bedroomPrivacy(env, waking.length ? ctx.id.name : undefined))
       this.bedrooms = new BedroomPrivacy(this, protocol);
     this.roster = roomRoster(this);
     // Accounts on a hosted chat's stage (docs/ooga-chat-hosts.md), GitHub id -> chat id: their island voice gives way.
@@ -411,7 +413,7 @@ export class Room extends DurableObject {
     // A woken room rebuilds its roster from the attachments its sockets carry. The runtime still lists a socket that is
     // closing, newest first, and a half-open one can stay closing for minutes: it must never take a player's record from
     // the socket that replaced it, or bring back a player evicted.
-    for (const ws of ctx.getWebSockets()) {
+    for (const ws of waking) {
       if (ws.readyState > 1) continue;
       const a = ws.deserializeAttachment();
       // Ooga Chat's community members (room-commons.js) have no player record.

@@ -173,8 +173,9 @@ Remove a route only after its active, held and pending counts reach zero.
 
 Personal bedrooms stay with the one Room named `island`. It alone admits a
 visitor, holds a door and parts the voices behind it. The switches in
-`bedroom-features.js` therefore read as off on a split or draining island:
-owners get no controls, interiors, lighting or laptop. This is no privacy.
+`bedroom-features.js` stay off for the public edge and numbered homes during
+a split or drain. The original `island` Room keeps checking locks, guests and
+voice for sockets that wake during a drain with personal bedrooms enabled.
 A numbered home lets anyone into any bedroom, whatever its owner saved. A pet
 resting there shows to whoever stands inside, and voices carry as in the hall.
 The same holds with `PERSONAL_BEDROOMS` off. Bring admission, voices and
