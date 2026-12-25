@@ -16,7 +16,7 @@ test("contract: the page finishes each answer before another batch, skips withdr
     desired, wantedGen, subs, subsByMid: new Map(), blockedSubs: new Set(), stats: { hearing: 0 }, suppress: false, relayConfig: null, ICE: null,
     up: () => true, current() {}, emit() {}, Audio: class { pause() {} }, reflectBlocked() {},
     syncPreferences() {}, relayProbe: null, lifecycle: 1, unplug() {}, MediaStream: class { getTracks() { return []; } },
-    GAIN_PLAY: false, meter() {}, playSub() {},
+    GAIN_PLAY: false, meter() {}, playSub() {}, BL: { net: { state: { room: "live" } } },
     setLevel() {}, heard() {}, hear() {}, nearness() {}, withinRange() {}, gathered() {},
     subPc: { connectionState: "connected", getTransceivers() { scans++; return []; }, setRemoteDescription() {},
       createAnswer() { return { sdp: "answer" }; }, setLocalDescription(a) { this.localDescription = a; } },
@@ -167,6 +167,132 @@ test("contract: the page finishes each answer before another batch, skips withdr
   assert.equal(opened, 6);
 });
 
+test("regression: a busy service costs no voice that plays, and passes slow down before the request limit", async () => {
+  const page = readFileSync(new URL("../../src/js/voice.js", import.meta.url), "utf8");
+  const part = (start, end) => page.slice(page.indexOf(start), page.indexOf(end, page.indexOf(start)));
+  const subs = new Map(), calls = [], timers = [], refused = {};
+  let now = 0, opened = 0, status = 0;
+  const context = {
+    desired: [1, 2], wantedGen: new Map([[1, 1], [2, 2]]), subs, subsByMid: new Map(), blockedSubs: new Set(), stats: {},
+    suppress: false, passive: false, preferences: new Map(), relayConfig: null, ICE: null, lifecycle: 1, queue: Promise.resolve(),
+    RETRY_MS: 200, SLOW_RETRY_MS: 5000, CONNECT_MS: 9999, performance: { now: () => now }, AbortController, requests: new Set(),
+    window: { setTimeout(fn, ms) { return timers.push({ fn, ms }); }, clearTimeout(id) { if (id) timers[id - 1] = null; } },
+    BL: { net: { state: { room: "live" } } }, up: () => true, current() {}, emit() {}, reflectBlocked() {}, syncPreferences() {}, unplug() {},
+    Audio: class { pause() {} }, setLevel() {}, nearness() {}, withinRange() {}, heard() {}, hear() {}, gathered() {},
+    subPc: { connectionState: "connected", getTransceivers: () => [], setRemoteDescription() {}, createAnswer: () => ({ sdp: "answer" }),
+      setLocalDescription(a) { this.localDescription = a; } },
+    openReceiver() { opened++; subs.clear(); context.subsByMid.clear(); },
+    async fetch(url, { body }) {
+      const op = url.split("/").pop(), sent = JSON.parse(body);
+      calls.push(op + " " + (sent.ids || sent.mids || ""));
+      const no = refused[op];
+      return { ok: !no, status: no || 200, json: async () => { if (no === 429) throw new Error("plain text");
+        return no ? { error: no === 503 ? "media cleanup backlog; try later" : "answer pending" } : { tracks: (sent.ids || []).map(id => ({ id, mid: "m" + id + "-" + calls.length })) }; } };
+    }
+  };
+  runInNewContext(part("  const silence =", "  // Whether this page plays a remote") + part("  const api = async", "  // Keep the direct candidates") +
+    part("  let retried = false", "  // Close whom the room") + part("  const requested = id", "  // Whether a voice this page receives") +
+    "\nglobalThis.request = schedule;", context);
+  const pass = async () => { context.request(); await context.queue; };
+  const list = ids => { context.desired = ids; context.wantedGen.clear(); for (const id of ids) context.wantedGen.set(id, id); };
+  await pass();
+  assert.deepEqual([...subs.keys()], [1, 2]);
+  const first = subs.get(1);
+
+  // The Room did nothing with either request. What plays goes on, and the open close is asked for again first.
+  for (status of [429, 503]) {
+    refused.pull = status;
+    list([1, 2, 3]);
+    await pass();
+    assert.deepEqual([...subs.keys()], [1, 2]);
+    assert.equal(timers.findLast(Boolean).ms, 5000);
+    delete refused.pull;
+  }
+  await pass();
+  const gone = subs.get(2).mid;
+  refused.close = 429;
+  list([1, 3, 4]);
+  await pass();
+  assert.deepEqual([...subs.keys()], [1, 3]);
+  delete refused.close;
+  calls.length = 0;
+  await pass();
+  assert.deepEqual(calls, ["close " + gone, "pull 4"]);
+  assert.deepEqual([...subs.keys()], [1, 3, 4]);
+  await pass();
+  assert.equal(calls.length, 2, "a confirmed close is not repeated");
+  assert.equal(subs.get(1), first);
+  assert.equal(opened, 0);
+
+  // Forty requests within a minute are free. After that a pass waits two seconds and takes up everything since.
+  let id = 4;
+  for (let tries = 0; tries < 60; tries++) {
+    const before = calls.length;
+    context.desired.push(++id);
+    context.wantedGen.set(id, id);
+    context.request();
+    for (let i = 0; i < 40; i++) await null;
+    if (calls.length === before) break;
+    now += 100;
+  }
+  const sent = calls.length, gap = timers.findLast(Boolean);
+  assert.equal(gap.ms, 1900);
+  assert.ok(sent > 20 && sent < 40);
+  for (const more of [100, 101, 102]) { context.desired.push(more); context.wantedGen.set(more, more); context.request(); }
+  now += gap.ms;
+  gap.fn();
+  await context.queue;
+  assert.equal(calls.length, sent + 1);
+  assert.equal(calls.at(-1), "pull " + [id, 100, 101, 102]);
+
+  // The socket drops during the gap. The Room would refuse a request without its token, and lists everyone after its welcome.
+  const wait = async id => {
+    list([...context.desired, id]);
+    context.request();
+    for (let i = 0; i < 40; i++) await null;
+    return timers.findLast(Boolean);
+  };
+  let woken = await wait(110);
+  context.BL.net.state.room = "connecting";
+  now += woken.ms;
+  woken.fn();
+  await context.queue;
+  assert.equal(calls.length, sent + 1);
+  context.BL.net.state.room = "live";
+  await pass();
+  assert.equal(calls.at(-1), "pull 110");
+  assert.equal(opened, 0);
+
+  // The receiver is lost, and its rebuild falls due while a pass still waits. Only the new receiver is asked, once, for everyone.
+  now += 2000;
+  refused.pull = 409;
+  list([...context.desired, 111]);
+  await pass();
+  const rebuild = timers.findLast(Boolean);
+  assert.equal(rebuild.ms, 200);
+  delete refused.pull;
+  woken = await wait(112);
+  rebuild.fn();
+  calls.length = 0;
+  now += woken.ms;
+  woken.fn();
+  await context.queue;
+  assert.equal(opened, 1);
+  assert.deepEqual(calls, ["pull " + context.desired]);
+
+  // A quiet minute gives the free requests back.
+  now += 60001;
+  context.desired.push(103);
+  context.wantedGen.set(103, 103);
+  await pass();
+  now += 1;
+  context.desired.push(104);
+  context.wantedGen.set(104, 104);
+  await pass();
+  assert.equal(calls.length, 3);
+  assert.equal(opened, 1);
+});
+
 test("rule: publication bursts queue one successor behind an outstanding negotiation", async () => {
   const page = readFileSync(new URL("../../src/js/voice.js", import.meta.url), "utf8");
   const scheduler = page.slice(page.indexOf("  let retried = false"), page.indexOf("  // Close whom the room"));
@@ -214,7 +340,7 @@ test("contract: explicit silence changes delivery only, a positive gain restores
     performance: { now: () => now },
     window: { setTimeout(fn, wait) { timer = { fn, wait }; return 1; }, clearTimeout() { timer = null; } },
     preferenceOwner: 1, preferences: new Map([[2, { muted: true, volume: 1 }]]), subs,
-    PREF_MAX: 32, VOLUME_MAX: 2, LISTENERS_MAX: 2304, stats: { playersLevel: 1 }, passive: false,
+    PREF_MAX: 32, VOLUME_MAX: 2, LISTENERS_MAX: 2304, stats: { playersLevel: 1 }, passive: false, BL: { net: { state: { room: "live" } } },
     suppress: false, wantedGen: new Map(), desired: [], listenerCount: null, up: () => true,
     current() {}, emit() {}, gate() {}, schedule() { scheduled++; }, subsByMid: new Map(), reflectBlocked() {}, savePreferences() {},
     playerId: id => id, syncPreferences() {}, Audio: class {}, silence() {}, setLevel() {}, heard(id) {
