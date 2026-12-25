@@ -123,11 +123,10 @@ move times to limit repeat requests and enforce the shared 24-hour cooldown.
 Expired limits are cleared with expired offers. Account deletion removes
 that player's limits and offers. There is no public list or move history.
 
-**Bedroom laptop (local pilot only).** The [laptop](bedroom-laptop.md) sends
-a video ID and start time or the picture and optional audio from a tab,
+**HQ 2 screen sharing.** The [laptop](bedroom-laptop.md) sends the picture and optional audio from a tab,
 window or display chosen by the owner in the browser. A share can reveal
 navigation, notifications, other windows and sound from other apps. The
-local island receives no separate window title or display identifier.
+island receives no separate window title or display identifier.
 Cropping the picture does not restrict what the browser captures.
 Only admitted viewers past the entrance passage and any inner door receive
 the picture. A vestibule gets audio only while the inner door passes sound.
@@ -136,8 +135,7 @@ receive shared audio within eight metres of an open door or window on the
 same floor. The entrance passage carries audio only. The owner sees counts for both
 audiences. No microphone access, recording, saved media links or playback
 history. The island holds the source, time, projector state and recipients in memory.
-The embedded YouTube player contacts [external services](external-sources.md)
-when a viewer enters during playback. An active screen share defers the host’s ordinary ten-minute idle exit only while the room reports a viewer or listener. Voice keeps its own inactivity checks. Stopping, leaving or the owner sleeping in either bunk or the sleeping beanbag ends delivery.
+Only an explicit local preview supports a video ID and start time and loads the [embedded player](external-sources.md). An active screen share defers the host’s ordinary ten-minute idle exit only while the room reports a viewer or listener. Voice keeps its own inactivity checks. Stopping, leaving or the owner sleeping in either bunk or the sleeping beanbag ends delivery.
 
 **Saved bedrooms.** With the [bedroom editor](character-repos.md#bedroom-editor)
 enabled, D1 stores a private library by numeric account ID. It includes layout

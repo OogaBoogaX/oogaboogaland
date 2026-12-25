@@ -697,6 +697,78 @@ body[data-active-scene="block"] .view-hud {
   }
 }
 
+/* Block Frenzy on a phone. The scores and gauges and the clock and block states take as many lines as their words need,
+   and the feed, the map and the tally beside it start under the lower of the two (`--block-strip-bottom`, scene-block.js).
+   Upright: the place's buttons keep to one line (Drop, not Drop block) and the clock panel stands under the scores. */
+@media (pointer: coarse) and (orientation: portrait) and (max-width: 720px), (pointer: coarse) and (orientation: landscape) and (max-height: 480px) {
+  #block { --block-below: calc(var(--block-strip-bottom, 180px) + 7px); --block-map-right: 12px; }
+  #block-strip:not([hidden]) { display: flex; align-items: flex-start; gap: 4px 8px; }
+  #block-strip > .race-hud { position: static; flex-flow: row wrap; gap: 2px 8px; min-width: 0; max-width: 100%; box-sizing: border-box; justify-content: flex-start; }
+  #block-strip .block-state, #block-strip .block-power { min-width: 0; white-space: normal; }
+  #block-strip .race-hud span { flex: none; white-space: nowrap; }
+  #block-strip :is(.block-state, .block-power) b { font-size: 12px; line-height: 1.25; }
+  .block-feed, .block-map, .block-tally { top: var(--block-below); }
+  .block-map { right: calc(var(--block-map-right) + var(--safe-right)); width: 66px; height: 111px; }
+  .block-tally { right: calc(var(--block-map-right) + 72px + var(--safe-right)); min-width: 66px; padding: 3px 4px; font-size: 8px; letter-spacing: 0; }
+}
+
+@media (pointer: coarse) and (orientation: portrait) and (max-width: 720px) {
+  #block-drop span { display: none; }
+  #block-strip:not([hidden]) { flex-direction: column; padding: calc(100px + var(--safe-top)) 10px 0; }
+}
+
+/* Short screens keep the newest lines of the feed, clear of the weapons. */
+@media (pointer: coarse) and (orientation: portrait) and (max-width: 720px) and (max-height: 820px), (pointer: coarse) and (orientation: landscape) and (max-height: 480px) {
+  .block-feed li:nth-child(4) { display: none; }
+}
+
+@media (pointer: coarse) and (orientation: portrait) and (max-width: 720px) and (max-height: 700px) {
+  .block-feed li:nth-child(3) { display: none; }
+}
+
+/* The notice goes under the thumb controls, where the screen has the room. */
+@media (pointer: coarse) and (orientation: portrait) and (max-width: 720px) and (min-height: 641px) {
+  #block-notice { bottom: calc(8px + var(--safe-bottom)); box-sizing: border-box; width: max-content; }
+}
+
+@media (pointer: coarse) and (orientation: portrait) and (max-width: 380px) {
+  #block { --block-map-right: 4px; }
+  :root body .topbar > .presets[data-scene="block"] { gap: 4px; }
+  :root body .presets[data-scene="block"] button { padding: 0 8px; }
+}
+
+@media (pointer: coarse) and (orientation: portrait) and (max-width: 380px), (pointer: coarse) and (orientation: landscape) and (max-width: 760px) {
+  #block-strip > .race-hud { gap: 2px 6px; padding: 6px 8px; }
+  #block-strip > .race-hud span { letter-spacing: 0; }
+  #block-strip .block-sprint-bar { width: 40px; }
+}
+
+@media (pointer: coarse) and (orientation: portrait) and (max-width: 340px), (pointer: coarse) and (orientation: landscape) and (max-width: 600px) {
+  #block-strip > .race-hud { gap: 2px 3px; padding: 6px 4px; }
+  #block-strip > .race-hud span { font-size: 9px; }
+}
+
+/* Sideways: the two panels share a row, the weapons bar stands along the bottom between the move stick and the Jump and
+   Throw pair, the map left of the pair, and the notice between the feed and the tally. */
+@media (pointer: coarse) and (orientation: landscape) and (max-height: 480px) {
+  #block { --block-map-right: calc(var(--stick-size) + 28px); --block-feed-width: min(260px, 50vw - 134px); }
+  #block-strip:not([hidden]) { justify-content: space-between; padding: calc(64px + var(--safe-top)) calc(10px + var(--safe-right)) 0 calc(10px + var(--safe-left)); }
+  #block-strip > .race-hud-right { flex: none; max-width: 50%; }
+  .block-tools { bottom: calc(10px + var(--safe-bottom)); width: max-content; max-width: calc(100% - 232px); }
+  .block-feed { max-width: var(--block-feed-width); }
+  .block-map { width: 62px; height: 104px; }
+  #block-notice {
+    top: var(--block-below); bottom: auto; transform: none; box-sizing: border-box; width: fit-content; max-width: none; margin-inline: auto;
+    left: calc(18px + var(--block-feed-width) + var(--safe-left)); right: calc(var(--block-map-right) + 144px + var(--safe-right));
+    padding: 5px 8px; font-size: 11px; letter-spacing: 0; text-align: center;
+  }
+  #block-struggle { top: 46%; }
+}
+
+@media (pointer: coarse) and (orientation: landscape) and (max-height: 480px) and (max-width: 660px) {
+  .block-slots { gap: 2px; }
+}
+
 /* Short portrait phones need the tally below the sticks, not over the look pad. */
 @media (pointer: coarse) and (max-width: 520px) and (min-height: 481px) and (max-height: 640px) {
   .block-tally {

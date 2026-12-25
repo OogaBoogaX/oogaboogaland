@@ -2,7 +2,7 @@
 // positions outlive a connection. Neither a pose nor a door key grants access.
 import { interiors as enabled, privacy, editing } from "./bedroom-features.js";
 import { bedroomFrame, insideBedroom, roomKeys } from "./main-room.js";
-import { pilot } from "./bedroom-laptop.js";
+import { canHost, pilot } from "./bedroom-laptop.js";
 import { revisionOf } from "./appearance-revisions.js";
 
 export { enabled };
@@ -272,7 +272,7 @@ export const command = async (room, p, m) => {
         p.interior = { key: m.key, revision, slot: row.slot, i, rest, x, z, until: Date.now() + 20000 };
         if (bagSeat) p.interior.bagSeat = true;
         // Revoke immediately, including a start still awaiting publication.
-        if (rest && laptop && p.id === row.owner) room.laptop?.stop();
+        if (rest && p.id === row.owner && canHost(room.env, p.id, m.key)) room.laptop?.stop();
         room.saveAttachment(p);
         publish(room, m.key, revision, { cue: i });
         ok = true;

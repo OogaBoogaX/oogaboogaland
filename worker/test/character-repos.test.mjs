@@ -1135,9 +1135,12 @@ test("rule: the move notice is asked of an Ooga not yet published where the isla
   assert.doesNotMatch(both, /downloaded/);
   const layout = instructions(progress(1, true, current));
   assert.match(layout, /standard 1 to 2/);
+  assert.match(layout, /personal-ooga\.mjs upgrade me .*characters\/Former\/ to character\/Former\/.*verify-upgrade me /);
+  assert.doesNotMatch(layout, /verify-migration/);
   assert.doesNotMatch(layout, /renaming|editable source|downloaded/);
   const optional = instructions(progress(2, false, current));
   assert.match(optional, /editable source/);
+  assert.match(optional, /keep the live export[\s\S]*verify-migration me /);
   assert.doesNotMatch(optional, /standard 1|renaming|downloaded/);
   const assets = (files, extra = {}) => of({ ...published, ...current, migration: { standard: 2, source: true, named: "Former", files }, ...extra });
   const gaps = assets({ "portrait.png": true, "legacy/voxel.js": true, "legacy/fit.json": false,

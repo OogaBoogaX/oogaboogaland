@@ -34,7 +34,7 @@ card), `src/block.css` (the game's panels), `test/run.mjs` (rules in the global 
   where it was. Where it can't lie as it fell (against a parapet, in a hut's window) it lies at the nearest spot on
   the same top where a body can stand. Only a top above the loose-block placement limit
   (`LOOSE_TOP`, still 7 m after the jetpack upgrade: the higher jungle canopies and the towers' rails) sends it
-  to the nearest open ground beside (`restSpot`), as does a carrier falling past the island's edge. A block on a crate falls when the crate goes.
+  to the nearest open ground beside (`restSpot`), as does a carrier falling past the island's edge, on foot or piggyback. A block on a crate falls when the crate goes.
   Bots fetch a block from a top (`fetchUp`): to the open ground beside it on their own side (`launchSpot`), a jump
   and the jetpack straight up from a full tank until their feet clear the top, then straight at the block.
   A carrier can't pick the same block up again until they have left its circle.
@@ -49,7 +49,8 @@ card), `src/block.css` (the game's panels), `test/run.mjs` (rules in the global 
   block, plays "doesn't need to be home" and any other count plays classic (`blockWire.ruleFor`); the pick leaves with
   whoever made it, however they stop being first in (the Worker keeps who picked, `picker`, and `pickOf` counts it only
   while they are `reg[0]`). The first in waiting through a round can pick for the next. The lobby's status line, the start of the round, the status strip and the help card all name the rule.
-  A throw scores too, by the same rule: their block coming down in your capture zone (within `STAND_R` of your stand, or
+  A score sends the scorer's own block home as well, out of a
+  rival's hands if one has it. A throw scores too, by the same rule: their block coming down in your capture zone (within `STAND_R` of your stand, or
   `GOAL_R` of a map's own scoring spot, on the ground rather than a roof over it, including falling there off a wall) is
   a capture for whoever threw it, and wins the Golden AKs as a carried one does. Under classic, if your own block isn't
   home the same banner says so and the block lies where it landed. A side can't score by throwing its own block, and a
@@ -410,7 +411,12 @@ grip, zipline bar and raised trophy against regular, slim and wide Oogas' actual
 bar. Both teams' Ride controls and warning lamps are checked with their own block home and away; the trap event
 also crosses the binary wire into an opposing client's actor numbering. The phone session checks the board,
 play and results at portrait, landscape and narrow sizes, including a real touch event that fires Throw and the
-shared controls reference. Jump and Throw sit together under the right thumb, with the weapons bar above them.
+shared controls reference. Jump and Throw sit together under the right thumb. Upright, the weapons bar is above them,
+the clock and block states stand under the scores and gauges, and the notice is along the bottom. Sideways, the weapons
+bar is along the bottom between the move stick and that pair, with the map left of the pair and the tally beside it. The
+feed, map and tally start under the lower of the two panels (`--block-strip-bottom`, set by `scene-block.js` as their
+size changes), so longer words push them down. A check measures it with a block held, in the "you can still score" state
+and with a power-up running.
 
 ## The trophy screen
 

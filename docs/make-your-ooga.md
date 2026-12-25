@@ -374,7 +374,10 @@ its player's own repository; the intake does not take it in a cast file yet.
 
 A flame that burns is custom code: build each tongue of flame as a node of its own, its foot
 at the node's origin, and list the nodes as `k.parts.torch` (section 5). A circle laid flat on
-the ground under the Ooga turns slowly when its node is `k.parts.sigil`.
+the ground under the Ooga turns slowly when its node is `k.parts.sigil`. An axolotl's gills sway
+and softly flick when they are listed as `k.parts.gills`: one node for each side of the head, its root at
+the node's origin. They sway from the `rotation` each was built with; the check refuses a gill turned by a
+`quaternion`.
 
 A value outside these sends the file to custom review even though it holds no code.
 `npm run character:check` says so and names the field.

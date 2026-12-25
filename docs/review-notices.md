@@ -65,6 +65,12 @@ publishing or renaming. Only an unpublished cast look downloads `<handle>-ooga.j
 Existing published designs stay in place, including those under a former name. An editable builder
 is optional. The island never requires a pet, outfit, movement or bedroom for migration.
 
+The copied message asks owners with a standard 1 checkout to
+[plan and verify the move](character-repos.md#upgrade-a-standard-1-checkout)
+before adding backups. For missing source it preserves the published body
+even when an older rig needs authoring help. Owners can compare the
+[individual files](character-repos.md#check-a-published-migration) locally.
+
 The [completion tool](character-repos.md#finish-a-partial-migration) prepares additions outside
 the checkout. The bell uses file presence only. It never certifies a source, approves new
 artwork or compares a player's work with the island fallback. Verify the live body and offline
