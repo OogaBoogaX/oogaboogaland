@@ -1,6 +1,7 @@
 // Personal rooms are local proposals. A successful review must never grant access or publish a layout.
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { inspectInterior } from "../../scripts/room-geometry.mjs";
 import { reviewRoom } from "../../scripts/room-format.mjs";
 import { parseMainRoom } from "../src/main-room.js";
 
@@ -47,7 +48,7 @@ test("rule: pilot input needs explicit review and cannot install a passage, coll
 
 test("rule: reject unsupported room capabilities, malformed arrays and excessive repeated geometry", () => {
   for (const edit of [
-    d => d.owner = "someone", d => d.frame.width++, d => d.nodes[0].place = "passage",
+    d => d.nodes = [], d => d.owner = "someone", d => d.frame.width++, d => d.nodes[0].place = "passage",
     d => d.nodes[0].script = "run", d => d.pictures[0].url = "https://example.org",
     d => d.pictures[0].pixels = "AA==", d => d.geometries[0].index = encode(Uint32Array, [0, 1, 3]),
     d => d.geometries[0].emissive = encode(Float64Array, [NaN]), d => d.nodes[0].geometry = 1,
@@ -65,4 +66,63 @@ test("rule: reject unsupported room capabilities, malformed arrays and excessive
   mesh.emissive = Buffer.alloc(8 * faces).toString("base64");
   mesh.colors = Buffer.alloc(3 * faces).toString("base64");
   assert.throws(() => check(data), /triangle budget/);
+});
+
+const door = { roomKey: "HQ-13", x: 0, z: -33, floor: -12.5, radius: 33, entrance: { x: 0, z: -24.75 },
+  width: 7.5, depth: 9, height: 4.25, corridorWidth: 2.6 };
+const screen = () => {
+  const data = room(), panel = data.nodes[2];
+  delete data.bed;
+  panel.position = [3.1, 0, -1.5];
+  panel.rotation[1] = -Math.PI / 2;
+  data.nodes = [panel];
+  data.interactions = [];
+  return data;
+};
+const inspect = data => inspectInterior(JSON.stringify(data), door);
+
+test("rule: turns must fit for the full arc, even if both ends fit", () => {
+  const data = screen(), panel = data.nodes[0];
+  assert.equal(inspect(data).preview, true);
+  panel.rotation[1] = Math.PI / 2;
+  assert.equal(inspect(data).preview, true);
+  panel.rotation[1] = -Math.PI / 2;
+  const pivot = { kind: "turn", id: "picture", node: "screen", at: panel.position, yaw: Math.PI };
+  data.interactions.push(pivot);
+  assert.deepEqual(inspect(data).issues, ["screen: outside bedroom"]);
+  pivot.yaw = -Math.PI;
+  assert.equal(inspect(data).preview, true);
+  data.interactions.push({ ...pivot, id: "again" });
+  assert.equal(inspect(data).preview, false);
+});
+
+test("rule: reject stale destinations, hidden obstructions, spanning faces and seats across a bed exit", () => {
+  const data = screen(), panel = data.nodes[0];
+  for (const patch of [{ roomKey: "HQ-4" }, { floor: -7 }, { depth: 10 }, { entrance: null }])
+    assert.throws(() => inspectInterior(JSON.stringify(data), { ...door, ...patch }), /destination/);
+  panel.visible = false;
+  panel.rotation[1] = 0;
+  panel.position = [-2, 0, 0];
+  panel.scale[0] = 4;
+  assert.deepEqual(inspect(data).issues, ["screen: walking path"]);
+  panel.scale[0] = 1;
+  assert.equal(inspect(data).preview, true);
+  panel.scale[1] = 5;
+  assert.equal(inspect(data).preview, false);
+  panel.scale[1] = 1;
+  data.interactions.push({ id: "chair", kind: "seat", at: [1.15, 0.5, 2.625], yaw: 0 });
+  assert.ok(inspect(data).issues.includes("chair: bed exit"));
+  data.interactions = [];
+  for (const [position, zone] of [[[0, 0, -4.3], "entrance"], [[-3.5, 0, 0], "switch near"],
+    [[-0.5, 0, 4.3], "window"], [[2, 0, 2.6], "bed"]]) {
+    panel.position = position;
+    assert.ok(inspect(data).issues.includes("screen: " + zone));
+  }
+});
+
+test("rule: instance work includes unused vertices even on a mesh with only one face", () => {
+  const data = screen();
+  data.geometries[0].verts = encode(Float32Array, new Float32Array(3 * 10000));
+  data.nodes = Array.from({ length: 41 }, (_, i) => ({ ...data.nodes[0], name: "panel-" + i }));
+  assert.throws(() => inspect(data), /instanced bedroom geometry/);
 });
