@@ -312,7 +312,7 @@ additional binding, including the island database or media credentials.
 Outside the partitioned profile the driver takes a private lease and an explicit per-frame cost. Call `advance()`
 to open and `advance(nextSlice, lagMs)` to renew or retire. Each fixed-home private
 `fixtures:<run>:<home>` holds at most 32 deterministic slots. The Room redeems each
-proof once and supplies its own disposable identities and catalog to the ordinary
+proof once and supplies its own disposable identities and cast to the ordinary
 Room admission path. Client-provided player headers cannot name an account.
 Only the lease serial and expiry join the normal synthetic socket attachment.
 Reads at wake, a message check and the Room alarm all enforce expiry. A fresh proof
@@ -796,6 +796,12 @@ observations during an already fenced window and grants no right to redeploy or 
 No island binding is available to the generator controller. No adapter is deployed.
 
 ## Phase B fixtures
+
+`worker/src/crowd-budget.js` checks the run limits. `worker/src/crowd-fixtures.js`
+issues a one-use proof for a leased slot. The private Room in
+`worker/src/crowd-room.js` provides its own cast and checks admission.
+`scripts/crowd-loopback.mjs` exercises the browser adapter locally with
+in-memory signaling. It cannot establish provider quality or cost.
 
 `scripts/phase-cases.mjs` lists the 19 cases in order. In the combined checkout, `node scripts/island-campaign.mjs --case 16-packed-inspect` rehearses a short local admission, movement, private Inspector and fence cycle. The crossing case verifies lab entry and return on the same socket. The lab cannot establish a casino or aquarium destination handoff. Rehearsals are offline and do not count toward the 15 or 30 minute holds. Record actual layout and occupancy independently of the requested radius. The two 64-player drills require separate socket-home and movement-owner observations.
 
