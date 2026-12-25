@@ -127,7 +127,7 @@ export function restoreDuel(room, p, state, stage) {
   const d = state.start, other = d?.a === p.id ? d.b : d?.a;
   // Renewal may precede the new visibility plan during a transfer. Wait for
   // a confirmed view instead of treating that gap as a terminal result.
-  if (d && (!eligible(room, p) || !sees(room, p, other, state.generation))) return;
+  if (d && (!eligible(room, p) || !sees(room, p, other, state.generation, d.id))) return;
   if (p.sharedFight && p.sharedFight.id !== d?.id) {
     room.send(p.ws, { t: "duel", op: "end", id: p.sharedFight.id, reason: "lost" });
     finish(p);
@@ -138,6 +138,9 @@ export function restoreDuel(room, p, state, stage) {
   p.sharedFight = { id: d.id, other, x: d.x, z: d.z, out: check };
   if (p.fightSample?.duel !== d.id) rememberDuelPose(room, p);
   if (check || previous) routeDuel(room, p, { op: "bounds" });
+  // An existing fight may still end at the boundary after a block.
+  // Do not refresh the blocked opponent on the page.
+  if (p.pm.blocked.includes(other)) return;
   room.send(p.ws, { ...d, shared: true });
   room.send(p.ws, { t: "duel", op: "hp", id: d.id, hp: d.hp });
 }

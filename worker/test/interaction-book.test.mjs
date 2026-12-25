@@ -422,9 +422,13 @@ test("regression: blocking during a duel prevents hits but still permits yield a
   await invoke(a, { t: "swing" });
   await invoke(a, { op: "hit", kind: "swing" });
   assert.equal(b.ws.at(-1).op, "start");
+  // Bounds come from a renewal, never a client request. A blocked
+  // player gets no fresh start or HP frames while crossing the line.
+  const sent = b.ws.length;
   b.x = 50;
-  await invoke(b, { op: "bounds" });
+  await invoke(b);
   assert.ok(JSON.parse(f.db.prepare("select data from arena where id=?").get(b.id).data).duelRec.out.some(Boolean));
+  assert.ok(!b.ws.slice(sent).some(m => m.op === "start" || m.op === "hp"));
   await invoke(a, { op: "forfeit" });
   for (const p of [a, b]) assert.equal(p.ws.at(-1).reason, "forfeit");
 });
