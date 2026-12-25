@@ -86,7 +86,12 @@ export const motionView = (subscription, shared = null) => {
         slot.sent = p.sequence;
         selected.push(p);
       }
-      if (selected.length) cursor++;
+      // After a wake the home can still acknowledge the old view. Never
+      // issue that same cursor for a reply the home might lose.
+      if (selected.length) {
+        cursor++;
+        if (cursor === acknowledged) cursor++;
+      }
       return selected;
     }
   };

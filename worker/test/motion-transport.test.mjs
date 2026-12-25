@@ -128,7 +128,12 @@ test("contract: socket homes share one epoch and a delayed recovery cannot repla
   assert.equal(first[0].profiles.length, 2);
   assert.ok(!JSON.stringify(first[0]).includes(members[0].session));
   assert.equal((await control.shared()).epoch, first[0].epoch);
+  const request = { id: crypto.randomUUID(), until: Date.now() + 2400 };
+  const cached = await control.shared(0, [], request);
+  assert.deepEqual((await control.shared(0, [], request)).profiles, cached.profiles);
   const recovered = await control.shared(first[0].epoch);
+  // A delayed copy cannot recover a retired graph's cached profiles.
+  assert.deepEqual(await control.shared(0, [], request), { ok: false, code: "resync" });
   assert.ok(recovered.epoch > first[0].epoch);
   assert.equal((await control.shared(first[0].epoch)).epoch, recovered.epoch);
   members.pop();
@@ -244,7 +249,7 @@ test("regression: a delayed identical input gets its publication receipt without
 });
 
 test("regression: losing a home reply cannot suppress the last resting pose for that listener", async t => {
-  const { control, members, a } = await network(t);
+  const { control, members, a, wake } = await network(t);
   const [source, viewer] = members, { epoch } = await control.sync();
   assert.equal((await control.input(1, epoch, [{ ...source, ...at, sequence: 1 }])).accepted, 1);
   await until(() => a.stats().transport.replies === 1);
@@ -257,6 +262,14 @@ test("regression: losing a home reply cannot suppress the last resting pose for 
   assert.deepEqual((await read()).rows, []);
   request.ack = lost.cursor;
   assert.equal((await read()).rows[0].sequence, 1);
+  // The home kept the first cursor. Lose the first reply after a cold
+  // start in the same epoch, then have the home retry its unchanged ack.
+  await wake(2);
+  assert.equal((await read()).rows[0].sequence, 1);
+  const retry = await read();
+  assert.equal(retry.rows[0].sequence, 1);
+  request.ack = retry.cursor;
+  assert.deepEqual((await read()).rows, []);
   for (const patch of [{ ack: -1 }, { target: [1, 2] }])
     assert.equal((await control.pickHome(epoch, [{ ...request, ...patch }])).code, "stale");
 });

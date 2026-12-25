@@ -105,12 +105,22 @@ export class MotionTopology extends DurableObject {
     const { id, until } = request;
     for (const [key, row] of this.#requests) if (row.until <= Date.now()) this.#requests.delete(key);
     const seen = this.#requests.get(id);
-    if (seen) return seen.until === until && seen.failed === failed && JSON.stringify(seen.retired) === JSON.stringify(retired) ?
-      seen.reply : refuse("routes");
+    if (seen) {
+      if (seen.until !== until || seen.failed !== failed || JSON.stringify(seen.retired) !== JSON.stringify(retired))
+        return refuse("routes");
+      const result = await seen.reply;
+      if (!result.ok) return result;
+      const graph = this.#current;
+      if (graph?.epoch !== result.epoch || graph.expiresAt && graph.expiresAt <= Date.now()) return refuse("resync");
+      return { ...result, profiles: graph.profiles };
+    }
     if (this.#requests.size >= 1024) return refuse("routes");
     const round = { until, request, copies: 0, copied() { round.copies++; } };
     const reply = this.#join(failed, retired, round);
-    this.#requests.set(id, { until, failed, retired, reply });
+    // Keep the duplicate receipt independent of the profile cache. A
+    // replaced or expired graph must release its last profile reference.
+    const receipt = reply.then(({ profiles, ...result }) => result, () => refuse("resync"));
+    this.#requests.set(id, { until, failed, retired, reply: receipt });
     return reply;
   }
 

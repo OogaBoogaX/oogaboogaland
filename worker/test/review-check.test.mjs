@@ -43,7 +43,7 @@ const world = (files = [file("worker/src/auth.js")]) => {
 
 test("only protected files need a review", () => {
   const needs = (...files) => protectedFile(files);
-  for (const path of [".github/workflows/tests.yml", ".github/character-bundles/daily.json", "worker/src/auth.js", "worker/src/games/keep.js", "worker/motion/next.js", "worker/chat/migrations/0001.sql", "wrangler.production.jsonc", "worker/_headers",
+  for (const path of [".github/workflows/tests.yml", ".github/character-bundles/daily.json", "worker/src/auth.js", "worker/src/games/keep.js", "worker/motion/next.js", "worker/crowd/copy.js", "worker/chat/migrations/0001.sql", "wrangler.production.jsonc", "worker/_headers",
     "package.json", "worker/package-lock.json", ".npmrc", "worker/.npmrc", "npm-shrinkwrap.json", ".env.production", "tsconfig.json", "worker/node_modules/a/index.js", ".wrangler/deploy/config.json", "src/js/donations.js", "src/js/factory-kiosk-model.js", "scripts/review-check.mjs"]) assert.equal(needs(file("README.md"), file(path)), path);
   assert.equal(needs(file("src/js/hud.js"), file("worker/test/auth.test.mjs"), file("worker/src/equipment-hat-data.gen.json")), null);
   assert.equal(needs(file("docs/old.js", [], { status: "renamed", previous_filename: "worker/src/auth.js" })), "worker/src/auth.js", "moving a protected file out");
