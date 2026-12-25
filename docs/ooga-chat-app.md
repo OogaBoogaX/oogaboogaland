@@ -120,8 +120,8 @@ nodes and listeners (a draft, a voice control) survive both. On desktop, `beside
 messages view next to the chats. `beside(null)` closes it. Losing access also closes it. `dispose` is the only teardown.
 
 **Desktop.** At 1060 CSS pixels and up the frame fills the available height and spans up to 1840 pixels.
-The left column holds the directory filters, island and audio controls. Voice volume shares the Sound dialog's
-setting. The directory uses two columns when its own content area reaches 790 pixels. Speakers appear first
+The left column holds the directory filters, island and audio controls. Voice volume replaces the narrow layout's
+Sound shortcut and adjusts the same level. The directory uses two columns when its own content area reaches 790 pixels. Speakers appear first
 in the voice room. Listeners fill any space left on the last speaker row before wrapping to the next row.
 "You" appears beside the visitor's role. Joining a room opens Room chat on
 the right for listeners and speakers. Messages in the bar or menu toggles it. Contributors can switch to
@@ -154,8 +154,8 @@ Profile, `ctx.profile`, the island face button's pop-up, or the menu for an acco
 the menu button. The menu is the island's (`.game-menu-*`, taken by `ISLAND_RULES`):
 Feed the Oogas (the donation dialog, greyed out with "Not open right now" while the feed is off), Messages or
 The Commons, Microphone (the shared picker in voice or while listening in a hosted chat), Sound (one level for everyone's voices,
-`ooga-chat-media.js` `setEveryone`, kept per account as `<preferenceKey><owner>.all`, and the duelists' automatic
-mute), Open the island (the bootstrap's `island`, else `https://oogabooga.land`, in a new tab), Install Ooga Chat
+`ooga-chat-media.js` `setEveryone`, kept per account as `<preferenceKey><owner>.all`), Open the island
+(the bootstrap's `island`, else `https://oogabooga.land`, in a new tab), Install Ooga Chat
 (an install prompt where available, or instructions for Safari on iOS) and the account at its foot (Sign out,
 or Sign in, which focuses the first available provider). It
 closes on its ×, Escape or a press outside.
@@ -395,8 +395,10 @@ uses the island's gain smoothing and boosted-peak limiter, with only one playbac
 the gain, so a quieted or muted speaker still shows as speaking. Replacement tracks start at the saved level;
 disconnecting releases their source, gain and limiter. The fixture's synthetic tracks use the element path.
 
-**Duel listening.** On the island Online Oogas → Advanced settings, and in Ooga Chat the menu's Sound, has **Automatically mute duelists**, unchecked
-by default and remembered for the signed-in account in that browser. It temporarily silences both players in every
+**Duel listening.** On the island, Online Oogas → Advanced settings still offers **Automatically mute duelists**.
+Ooga Chat no longer offers the switch. It honors earlier choices for the signed-in account in that browser.
+Only accounts with it on see **Turn off automatic muting** beside Voice volume or in Sound. Turning it off
+removes that action and returns focus to the slider. While on, it temporarily silences both players in every
 active duel except the listener's own pair; other duels still mute while the listener is dueling. Manual mute and
 volume remain independent, so ending a duel or disabling this choice restores those choices. `duel-listening.js`
 keeps the bounded active pairs for both voice controllers. OBL reads its existing duel feed; OC reads only the pair

@@ -5,8 +5,8 @@
 // builds the menu; `update(state)` follows the app's state; `dispose` takes down everything it added. The face opens the
 // visitor's own Character Profile (character-profile.js, through `ctx.profile`), the island's face button's pop-up; an
 // account with no Ooga to show (an X account) gets the menu. Sound is a small dialog of its own, in
-// the microphone dialog's frame: one level for everyone's voices (ooga-chat-media.js `setEveryone`) and the duelists'
-// automatic mute, which Online Oogas held. Wide screens also keep the audio controls at the left, with a slot
+// the microphone dialog's frame: one level for everyone's voices (ooga-chat-media.js `setEveryone`).
+// Wide screens keep the audio controls at the left instead, with a slot
 // for the directory's filters, and can show the same Commons at the right without leaving the voice view.
 (() => {
   "use strict";
@@ -103,25 +103,38 @@
       b.addEventListener("click", () => { shut(false); act[name](); }, { signal });
       return b;
     };
-    const soundSettings = sideButton("sound", "Sound settings"), microphone = sideButton("mic", "Microphone");
+    const microphone = sideButton("mic", "Microphone");
     const island = sideButton("island", "Open the island"), feedKey = sideButton("feed", "Feed the Oogas");
+    // Accounts that opted in before the switch retired can still undo that choice.
+    const muteReset = (range) => {
+      const reset = make("button", "oc-mute-reset", "Turn off automatic muting");
+      reset.type = "button";
+      reset.addEventListener("click", () => {
+        ctx.media.setMuteDuels(false);
+        reset.hidden = true;
+        range.focus();
+      });
+      return reset;
+    };
     const slider = make("input", ""), percent = make("output", "");
     Object.assign(slider, { type: "range", min: 0, max: ctx.media.VOLUME_MAX, step: 0.05, id: "oc-voices" });
     const volume = make("label", "", icon("sound"), "Voice volume");
     volume.htmlFor = percent.htmlFor = slider.id;
+    const reset = muteReset(slider);
     let painted = -1;
     const paintVolume = () => {
       const value = ctx.media.everyone();
       if (painted === value) return;
       painted = value;
       slider.value = String(value);
+      slider.style.setProperty("--fill", `${value / ctx.media.VOLUME_MAX * 100}%`);
       percent.textContent = Math.round(value * 100) + "%";
       slider.setAttribute("aria-valuetext", percent.textContent);
     };
     slider.addEventListener("input", () => { ctx.media.setEveryone(slider.value); paintVolume(); }, { signal });
     const rail = make("aside", "oc-rail",
       make("div", "oc-side-group", make("h2", "", "Ooga Booga Land"), island, feedKey),
-      make("div", "oc-side-group oc-audio", make("div", "oc-level", volume, percent, slider), microphone, soundSettings));
+      make("div", "oc-side-group oc-audio", make("div", "oc-level oc-sound", volume, percent, slider), reset, microphone));
     rail.setAttribute("aria-label", "Chat navigation and audio");
     root.querySelector(".oc-frame").prepend(rail);
 
@@ -207,12 +220,8 @@
       level.addEventListener("input", () => { media.setEveryone(level.value); paint(); paintVolume(); });
       const label = make("label", "oc-sound-row", make("span", "", "Everyone's voices"), readout);
       label.htmlFor = level.id;
-      const duels = make("input", "");
-      duels.type = "checkbox";
-      duels.checked = !!media.state.muteDuels;
-      duels.addEventListener("change", () => media.setMuteDuels(duels.checked));
-      const help = make("p", "", "Mute players during their duels unless you’re in the duel. Your individual volume and mute settings stay the same.");
-      showDialog("Sound", "oc-sound-title", label, level, make("label", "oc-sound-check", duels, " Automatically mute duelists"), help);
+      const help = make("p", "", "This changes what you hear. Your microphone and individual volume settings stay the same.");
+      showDialog("Sound", "oc-sound-title", label, level, help, ...(media.state.muteDuels ? [muteReset(level)] : []));
     };
 
     const act = {
@@ -256,6 +265,8 @@
     }, { signal });
 
     const update = (next) => {
+      if (modal?.open && modal.querySelector("#oc-sound-level") &&
+          (next?.mode !== "live" || next.session?.identity.participant !== state.session?.identity.participant)) modal.close();
       state = next;
       if (!state) return;
       const live = state.mode === "live", session = live && state.session, feed = live ? state.boot?.features.feed : "off";
@@ -280,6 +291,7 @@
       root.classList.toggle("oc-wide", split);
       root.classList.toggle("oc-docked", !!docked);
       set(rail, "hidden", !split || !session);
+      set(reset, "hidden", !ctx.media.state.muteDuels);
       if (split && session) paintVolume();
       if (split) {
         if (commons.getAttribute("aria-expanded") !== String(docked)) commons.setAttribute("aria-expanded", String(docked));
@@ -317,7 +329,7 @@
       set(rows.mic, "disabled", micPicker.button.disabled);
       note("mic", mic?.active ? `Using ${mic.label}` : micPicker.button.disabled ? "Join voice to choose one" : "Choose your input before joining");
       set(rows.sound, "disabled", !session);
-      note("sound", session ? "Everyone's voices and duels" : "Sign in to set");
+      note("sound", session ? "Adjust everyone’s voice volume" : "Sign in to set");
       note("island", "Ooga Booga Land, in a new tab");
       const way = state.device?.install;
       set(rows.install, "hidden", !way);
