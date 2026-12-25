@@ -20449,7 +20449,7 @@ const oogaChatAppChecks = async () => {
       joined: r.first && r.joined.space === "on" && r.joined.title === "Sample Oak's chat" && r.joined.foot.includes("Ask to speak") && !r.joined.foot.includes("End chat") && r.joined.ranks === "host,cohost" && r.joined.asked === 2
         && r.joined.names === "sample-oak,sample-fern,sample-reed,sample-wren,sample-kite,sample-lark,sample-heron,sample contributor" && r.joined.rings === "chat,chat,chat" && /sample-fern, co-host, speaking, reconnecting/.test(r.joined.tiles),
       openStage: r.openSpeaking.invite === 0 && r.openSpeaking.openTag === 1 && r.openSpeaking.captures === 1,
-      offer: r.offer.offer === 1 && r.offer.offerHead === "The host invited you to co-host" && r.offer.focus === "Accept" && r.offer.offerInside
+      offer: r.offer.offer === 1 && r.offer.offerHead === "Become a co-host?" && r.offer.focus === "Accept" && r.offer.offerInside
         && /\(you\), co-host, speaking/.test(r.cohosting.tiles) && r.cohosting.notice === "You're a co-host now",
       offerAgain: r.offerAgain.offerHead === "You left the stage. Rejoin as co-host?" && /\(you\), listening, invited to co-host/.test(r.offerAgain.tiles) && r.offerAgain.offerInside
         && r.rejoined.foot.includes("Listen only") && r.rejoined.captures === r.cohosting.captures + 1,
@@ -34807,7 +34807,7 @@ const hostedChatsIsland = (phone) => ({ name: phone ? "hosted chats island phone
     cohosting: /sample-pebble, co-host, speaking/.test(cohosted.tiles) && cohostMenu.menu === "View profile,Move to listener,Remove co-host privileges,Make host,Remove from chat"
       && /sample-pebble, speaking/.test(madeSpeaker.tiles) && !/sample-pebble, co-host/.test(madeSpeaker.tiles),
     slotsFull: full.disabled === "Make co-host" && full.why === "All 3 co-host slots are taken" && full.popInside && !/heron[^|]*co-host/.test(withdrawn.tiles),
-    offer: offer.offerHead === "The host invited you to co-host" && offer.focus === "Accept" && offer.offerInside && offer.layer && /\(you\), co-host, speaking/.test(cohosting.tiles),
+    offer: offer.offerHead === "Become a co-host?" && offer.focus === "Accept" && offer.offerInside && offer.layer && /\(you\), co-host, speaking/.test(cohosting.tiles),
     offerAgain: offerAgain.offerHead === "You left the stage. Rejoin as co-host?" && /\(you\), listening, invited to co-host/.test(offerAgain.tiles) && offerAgain.offerInside && rejoined.foot.includes("Listen only"),
     left: left.space === "list" && !left.call, fits: [list, hosting, queue, menu, invited, preview].every((s) => !s.wide) };
   record(`island hosted chats${phone ? " (390 px)" : ""}: the cloud tab lists the chats, previews one's stage before joining, starts one from the dialog with Voice Only chosen, runs its queue, open stage and tile menu as host (the island's own Join voice keeping the chat and saying why), offers co-hosting (accepted, made a speaker, the three slots filled so Make co-host is dimmed with its reason, an offer withdrawn), removes someone and lets them back, and ends it, with the Requests chip right of the zone tag and the roster in the chat's order; joining as a listener, as a speaker on a closed stage (asking, then the invite card) and on an open one (straight to speaking, then its host's co-host offer accepted onto the stage, back as the co-host leaves voice and accepted again), the room told of the call and every pop-up on screen and in the pad's layers`,
@@ -49749,12 +49749,12 @@ const hubInOogaChat = (phone) => ({ name: phone ? "in ooga chat phone" : "in oog
   await b.evaluate(`(() => { __inChats.room({ t: "chat-summary", chat: "EEEEEEEEEEEEEEEE", title: "", speakers: 0, listeners: 0, app: 0 }); BL.chatCall.leave(); __inChats.toPlayers(); })()`);
   await b.sleep(200);
   record(`in ooga chat${phone ? " (390 px)" : ""}: a chat pressed in Ooga Chats opens its preview (its stage, the Open stage tag, its counts, Join as listener focused, on screen) over Online Oogas; Join as listener opens it in the Ooga Chat tab and its row then reads "You're in this chat", and pressing it again only shows that tab; from another chat the preview says what joining does there: its host is told to end it first, with End chat and join and Stay in place of the ways in, Stay keeping the chat and giving the row the focus back, and anyone else is told joining leaves it, Join as listener moving; a chat no longer listed is said to have ended`,
-    previewed?.title === "Lightning dev call" && previewed.open && previewed.stage === 3 && previewed.count === "12 listening · 1 waiting to speak" && previewed.join === "Join as speaker,Join as listener" && previewed.focus === "Join as listener" && previewed.inside && previewed.shown
+    previewed?.title === "Lightning dev call" && previewed.open && previewed.stage === 3 && previewed.count === "12 listening · 1 waiting to speak" && previewed.join === "Join as listener,Join as speaker" && previewed.focus === "Join as listener" && previewed.inside && previewed.shown
       && joined.room === "AAAAAAAAAAAAAAAA" && joined.cloud && !joined.preview && marked.rows.includes("Lightning dev call=3 speaking · 12 listening=here")
       && again.room === "AAAAAAAAAAAAAAAA" && again.cloud && !againPop
-      && hostPop?.line === "You host Lightning dev call. End it first, or add a co-host to hand it to." && hostPop.go === "End chat and join" && hostPop.ways === "Stay" && hostPop.inside
+      && hostPop?.line === "You host Lightning dev call. End it first, or add a co-host to hand it to." && hostPop.go === "End chat and join" && hostPop.ways === "Stay" && hostPop.focus === "Stay" && hostPop.inside
       && !stayed.preview && stayed.room === "AAAAAAAAAAAAAAAA" && stayed.focus === ROUTING
-      && listenerPop?.line === "Joining leaves Lightning dev call." && listenerPop.go === "" && listenerPop.ways === "Stay,Ask to speak,Join as listener" && listenerPop.focus === "Join as listener"
+      && listenerPop?.line === "Joining leaves Lightning dev call." && listenerPop.go === "" && listenerPop.ways === "Join as listener,Ask to speak,Stay" && listenerPop.focus === "Join as listener"
       && switched.room === "BBBBBBBBBBBBBBBB" && switched.cloud && gone.room === "BBBBBBBBBBBBBBBB" && /That chat has ended/.test(gone.toast) && !gone.preview,
     JSON.stringify({ previewed, joined, marked, again, againPop, hostPop, stayed, listenerPop, switched, gone }));
   // The counts follow each chat's word, and the group goes with the last chat.

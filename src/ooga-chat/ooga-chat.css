@@ -854,17 +854,9 @@ body {
   .oc:is(:not(.oc-wide), .oc-docked) .oc-chat .hc-open-island span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 }
 
-/* The dialogs' one frame is their own: the slab inside draws none, and what is chosen is teal and focus is orange, as in the panels. */
-.oc :is(.hc-preview, .hc-start) { padding: 20px; }
-.oc :is(.hc-preview, .hc-start) .hc-start-slab { gap: 14px; padding: 0; border: 0; background: none; box-shadow: none; }
-.oc .hc-start-slab .help { margin: 0; color: var(--ui-muted); font: 13px/1.45 var(--ui-font); }
-.oc .hc-preview-head h2 { flex-basis: 100%; }
-.oc .hc-zone-name { text-wrap: balance; }
-.oc :is(.hc-preview, .hc-start) .hc-start-go { margin-top: 6px; }
-.oc .hc-preview-stage { grid-template-columns: repeat(auto-fit, minmax(84px, 1fr)); padding: 12px 8px; border-radius: var(--ui-r-btn); background: var(--ui-face); }
-.oc :is(.hc-start-title, .hc-zone-card) { border: 1px solid var(--ui-face-edge); border-radius: var(--ui-r-btn); }
-.oc .hc-start-title:focus { outline: 2px solid var(--ui-highlight, var(--ui-gold-bright)); outline-offset: 1px; }
-.oc .hc-zone-card[aria-checked="true"] { border-color: var(--ui-on); background: var(--ui-on-face); color: var(--ui-on-text); }
+/* Public voice may be unavailable while the member can still use The Commons. */
+.oc:has(.oc-chat-foot[hidden]) .oc-commons > .account .account-actions { display: none; }
+.oc .oc-chat:has(.oc-chat-foot[hidden]) > .cloud-status { padding: 12px; font: 14px/1.5 var(--ui-font); }
 
 /* With nothing but the account in it, the menu shows no empty list. */
 .oc .game-menu-list:not(:has(> button:not([hidden]))) { display: none; }
