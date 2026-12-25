@@ -121,8 +121,18 @@ body {
   outline: none;
 }
 .oc .game-menu[hidden] { display: none; }
-.oc .game-menu :is(.game-menu-close, .game-menu-account button) { min-width: 40px; min-height: 40px; }
-.oc .game-menu :focus-visible { outline-color: var(--ui-highlight); }
+.oc .game-menu :is(.game-menu-close, .game-menu-account button) { min-width: 44px; min-height: 44px; }
+.oc .game-menu-head { align-items: center; }
+.oc .game-menu-place { padding-top: 0; }
+.oc .game-menu-close, .oc .game-menu-account button[data-primary="false"] { border: 0; background: none; }
+.oc .game-menu-account button[data-primary="false"] { color: #ffb4a6; }
+.oc .game-menu :is(.game-menu-close, .game-menu-account button[data-primary="false"]):enabled:hover { background: var(--ui-face-hover); }
+.oc .game-menu :focus-visible { outline-color: var(--ui-highlight); outline-offset: 0; }
+.oc .game-menu-list, .oc .game-menu-account { background: none; border: 0; border-radius: 0; }
+.oc .game-menu-list { gap: 2px; padding: 8px 0 0; border-top: 1px solid var(--ui-edge); }
+.oc .game-menu-list:not(:has(> button:not([hidden]))) { display: none; }
+.oc .game-menu-list > button { min-height: 56px; padding-inline: 9px; }
+.oc .game-menu-account { padding: 12px 5px 0; border-top: 1px solid var(--ui-edge); }
 .oc .game-menu-list > button:disabled { opacity: 0.45; cursor: default; background: none; }
 .oc .game-menu-list > button:disabled > svg { color: var(--ui-muted); }
 
@@ -139,8 +149,15 @@ body {
 .oc-sound { --accent: var(--ui-on); }
 .oc-sound .oc-sound-row { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; font-size: 14px; }
 .oc-sound-value { color: var(--ui-on-text); font-variant-numeric: tabular-nums; }
-.oc-sound .oc-sound-check { display: flex; align-items: center; gap: 10px; min-height: 44px; border-top: 1px solid var(--ui-edge); font-size: 14px; cursor: pointer; }
-.oc-sound-check input { margin: 0; width: 20px; height: 20px; accent-color: var(--ui-on); }
+.oc-sound input[type="range"], .oc-volume .players-volume-range { height: 44px; border-radius: var(--ui-r-btn); }
+.oc-mute-reset, .oc-sound:has(#oc-sound-level) .foot-button {
+  min-height: 44px; border: 0; border-radius: var(--ui-r-btn); background: none; box-shadow: none;
+  color: var(--ui-gold); font: 700 13px var(--ui-font); cursor: pointer;
+}
+.oc-mute-reset:hover, .oc-sound:has(#oc-sound-level) .foot-button:hover { background: var(--ui-face-hover); }
+.oc-mute-reset:focus-visible, .oc-sound :focus-visible, .oc-volume :focus-visible {
+  outline: 2px solid var(--ui-highlight, var(--ui-gold-bright)); outline-offset: 0;
+}
 .oc-sound p { color: var(--ui-muted); font-size: 13px; }
 
 .oc > .oc-frame {
@@ -327,8 +344,11 @@ body {
 .oc-volume-toggle:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .oc-volume-head { display: flex; align-items: center; gap: 12px; }
 .oc-volume-name { flex: 1; min-width: 0; overflow-wrap: anywhere; }
-.oc .oc-volume { font: 600 13px var(--ui-font); }
-.oc .oc-volume-head .link { min-height: 40px; padding: 0 10px; color: var(--ui-gold); font: inherit; text-transform: none; letter-spacing: normal; }
+.oc .oc-volume { padding: 5px 16px 12px; border-top: 1px solid var(--ui-edge); font: 600 14px var(--ui-font); }
+.oc .oc-volume-head .link { min-height: 44px; padding: 0 10px; color: var(--ui-gold); font: inherit; text-transform: none; letter-spacing: normal; }
+.oc-volume .players-volume { padding: 0; background: none; }
+.oc-volume .players-volume-range { accent-color: var(--ui-on); }
+.oc-volume .players-hearing-label { font-size: 12px; text-transform: none; letter-spacing: normal; }
 .oc-chat[data-space="off"] > .oc-volume,
 .oc-chat[data-space="foot"] > .oc-volume { display: none; }
 
@@ -505,8 +525,15 @@ body {
 .oc-reset-search:focus-visible { outline: 2px solid var(--ui-highlight, var(--ui-gold-bright)); }
 .oc .hc-chats-status .link { min-height: 44px; font: 700 14px var(--ui-font); color: var(--ui-gold); }
 .oc .hc-chats-note { margin: 0; }
-.oc .hc-chat-row > .panel-chip { text-transform: none; letter-spacing: normal; font-size: 12px; }
-.oc .hc-chat-row[data-zone="none"] > .panel-chip { color: var(--ui-muted); border-color: var(--ui-edge); background: none; }
+.oc .hc-chats-list { gap: 0; }
+.oc .hc-chats-list > li { border-bottom: 1px solid var(--ui-edge); }
+.oc .hc-chat-row { padding-inline: 4px; border: 0; border-radius: 0; background: none; box-shadow: none; }
+.oc .hc-chat-row.hc-chat-here { background: #b18aff17; }
+.oc .hc-chat-row:hover { background: var(--ui-face-hover); }
+.oc .hc-chat-row > .panel-chip {
+  padding: 0; background: none; border: 0; box-shadow: none; text-transform: none; letter-spacing: normal; font-size: 12px;
+}
+.oc .hc-chat-row[data-zone="none"] > .panel-chip { color: var(--ui-muted); }
 .oc .oc-chat[data-space="list"] > .panel-foot { border-top: 1px solid var(--ui-edge); padding: 6px 14px; }
 .oc .cloud-foot-who { font: 13px var(--ui-font); }
 .oc .cloud-foot-who > :is(.cloud-foot-name, .link) { font: 600 13px var(--ui-font); text-transform: none; letter-spacing: normal; min-height: 32px; }
@@ -529,7 +556,7 @@ body {
 .oc:not(.oc-wide) .panel[data-space="on"] > .panel-title > :is(.hc-requests, .hc-share) { width: 40px; height: 40px; }
 .oc:not(.oc-wide) .hc-room-bar .hc-room-back { min-width: 40px; }
 @media (max-width: 479px) {
-  .oc .hc-chat-row { padding: 12px; column-gap: 11px; grid-template-columns: 40px minmax(0, 1fr) auto; }
+  .oc .hc-chat-row { padding-block: 12px; column-gap: 11px; grid-template-columns: 40px minmax(0, 1fr) auto; }
   .oc .hc-chat-row-title { font-size: 16px; }
   .oc .hc-chat-row .hc-chat-row-count { font-size: 12px; }
   .oc .oc-chat .cloud-foot :is(.foot-button, .hc-leave) { font-size: 12px; letter-spacing: normal; padding: 0 8px; }
@@ -569,41 +596,41 @@ body {
   color: var(--ui-text); font: 600 14px var(--ui-font); cursor: pointer; text-align: left;
 }
 .oc-side-button svg { flex: none; width: 24px; height: 24px; color: var(--ui-muted); }
-.oc-rail .oc-browse .oc-side-button { gap: 6px; padding-inline: 8px; }
-.oc-grid-icon {
-  flex: none; width: 8px; height: 8px; margin: -10px 13px 0 3px; border-radius: 2px;
-  background: var(--ui-gold); box-shadow: 10px 0 var(--ui-gold), 0 10px var(--ui-gold), 10px 10px var(--ui-gold);
-}
+.oc-side-button svg:not(.banana-icon), .oc-level svg { flex: none; width: 20px; height: 20px; color: var(--ui-muted); }
+.oc-side-button:has(.banana-icon) { gap: 6px; }
 .oc-side-button:hover { background: var(--ui-face-hover); }
-.oc-side-button:focus-visible, .oc-level input:focus-visible { outline: 2px solid var(--ui-highlight, var(--ui-gold-bright)); outline-offset: 1px; }
-.oc:has(.oc-chat[data-space="list"]) .oc-side-button[aria-pressed=true] { background: var(--ui-on-face); box-shadow: var(--ui-on-ring); color: var(--ui-on-text); }
+.oc-side-button:focus-visible { outline: 2px solid var(--ui-highlight, var(--ui-gold-bright)); outline-offset: 1px; }
+.oc:has(.oc-chat[data-space="list"]) .oc-side-button[aria-pressed=true] { background: var(--ui-on-face); color: var(--ui-on-text); }
+.oc:has(.oc-chat[data-space="list"]) .oc-side-button[aria-pressed=true] :is(svg, .oc-total) { color: var(--ui-on); }
 .hc-chats .oc-browse {
-  display: flex; gap: 8px; padding: 0;
+  display: flex; gap: 0; padding: 0; border-radius: var(--ui-r-btn); background: var(--ui-face);
 }
 .hc-chats .oc-browse :is(h2, .oc-total) { display: none; }
 .hc-chats .oc-side-button {
   flex: 1 1 auto; justify-content: center; gap: 7px; min-width: 0; padding: 0 8px;
-  border: 1px solid var(--ui-edge); color: var(--ui-muted); font-size: 13px; text-align: center; text-wrap: balance;
+  color: var(--ui-muted); font-size: 13px; text-align: center; text-wrap: balance;
 }
-.hc-chats .oc-side-button svg { width: 20px; height: 20px; }
-.hc-chats .oc-grid-icon { margin: -10px 11px 0 0; }
 .oc-total { margin-left: auto; color: var(--ui-muted); font: 600 12px var(--ui-font); }
 .oc-wide:has(.oc-chat[data-space="on"]) .oc-total { display: none; }
 .oc-audio { margin-top: auto; }
-.oc-level { display: grid; grid-template-columns: 1fr auto; gap: 8px; padding: 0 10px 10px; font-weight: 600; }
-.oc-level output { color: var(--ui-on-text); font-variant-numeric: tabular-nums; }
-.oc-level input { grid-column: 1 / -1; width: 100%; min-width: 0; margin: 0; accent-color: var(--ui-on); cursor: pointer; }
+.oc-level { display: grid; align-items: center; grid-template-columns: 1fr auto; gap: 10px 4px; padding: 0 10px 4px; font-weight: 600; }
+.oc-level label { display: flex; align-items: center; gap: 10px; }
+.oc-level output { font-size: 13px; color: var(--ui-on-text); font-variant-numeric: tabular-nums; }
+@media (min-width: 1060px) and (max-width: 1230px) {
+  .oc-side-button, .oc-level { font-size: 13px; }
+  .oc-side-button, .oc-level label { gap: 8px; }
+}
+.oc-level input { grid-column: 1 / -1; min-width: 0; }
 .oc .hc-chats { container-type: inline-size; }
 /* Leave the room name the full text column on phones. Keep the three filter names even when their art won't fit. */
 @container (max-width: 390px) {
-  .hc-chats .oc-browse { gap: 5px; }
   .hc-chats .oc-side-button { padding-inline: 4px; }
-  .hc-chats .oc-side-button :is(svg, .oc-grid-icon) { display: none; }
+  .hc-chats .oc-side-button svg { display: none; }
   .oc .hc-chat-row > .panel-chip { grid-column: 2; grid-row: 4; justify-self: start; }
   .oc .hc-chat-row > .cloud-portrait, .oc .hc-chat-row::after { grid-row: 1 / span 4; }
 }
 @container (min-width: 790px) {
-  .oc-wide .hc-chats-list { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
+  .oc-wide .hc-chats-list { grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: 14px; }
   .oc-wide .hc-chat-row { height: 100%; }
 }
 .oc-wide .hc-room-titles { font-size: 18px; }
@@ -638,6 +665,7 @@ body {
 .oc-reaction-toggle svg, .commons-emoji svg {
   width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round;
 }
+.oc .commons-emoji { border-color: transparent; background: none; }
 .oc .oc-chat-foot .oc-reaction-toggle:hover, .oc .commons-emoji:enabled:hover { background: var(--ui-face-hover); }
 .oc .commons-emoji:disabled { opacity: 0.45; cursor: default; }
 .oc .oc-chat-foot .oc-reaction-toggle[aria-expanded="true"], .oc .commons-emoji[aria-expanded="true"] {
@@ -721,16 +749,18 @@ body {
 }
 .oc .chat-form:focus-within { border-color: var(--ui-highlight, var(--ui-gold-bright)); }
 .oc .chat-form input { min-height: 44px; padding-right: 38px; border: 0; background: none; box-shadow: none; font: 14px var(--ui-font); }
-.oc .chat-form input:placeholder-shown + .chat-left { display: none; }
-.oc .chat-form .commons-emoji { border-color: transparent; background: none; }
-.oc .chat-form .chat-send { min-height: 44px; border-radius: 9px; }
+.oc .chat-form input::placeholder { color: var(--ui-muted); opacity: 1; }
+.oc .chat-form .chat-left:not([data-over="true"]) { color: var(--ui-muted); }
+.oc .chat-form .chat-send { min-height: 44px; border: 1px solid transparent; border-radius: var(--ui-r-btn); }
 @container composer (max-width: 359px) {
   .oc .chat-send { padding-inline: 7px; }
-  .oc .chat-form input:placeholder-shown { padding-inline: 6px; }
-  .oc .chat-form input:placeholder-shown + .chat-left { display: none; }
   .oc .chat-form input::placeholder { font-size: clamp(12px, 4.5cqi, 14px); }
 }
-.oc .chat-send:disabled { background: var(--ui-face); color: var(--ui-muted); opacity: 1; box-shadow: none; border: 1px solid var(--ui-edge); }
+@container composer (max-width: 339px) {
+  .oc .chat-form input:placeholder-shown { padding-inline: 6px; }
+  .oc .chat-form input:placeholder-shown + .chat-left { display: none; }
+}
+.oc .chat-send:disabled { background: none; color: var(--ui-muted); opacity: 1; box-shadow: none; }
 /* One amber for every main action, as Start a chat has it. */
 .oc :is(.chat-send, .oc-provider[data-provider="github"]):enabled, .microphone-dialog .foot-primary {
   background: linear-gradient(var(--action-top, #e2a04a), var(--action-bottom, #d8892b)); border-color: transparent;
@@ -795,7 +825,6 @@ body {
   .oc .hc-invite { min-height: 0; gap: 4px; padding: 6px 10px; }
   .oc .oc-commons > .chat-log { min-height: 36px; }
   .oc:not(.oc-docked) .oc-commons { padding-block: 6px; gap: 6px; }
-  .oc:not(.oc-docked) .oc-commons .chat-form { padding-top: 6px; }
   .oc:not(.oc-docked) .oc-scope { margin-top: 0; padding-bottom: 4px; }
 }
 @media (max-height: 520px) and (min-width: 580px) {

@@ -94,13 +94,12 @@
     const rail = node.closest(".oc-frame").querySelector(".oc-rail");
     const browse = make("nav", "oc-side-group oc-browse", make("h2", "", "Browse chats"));
     browse.setAttribute("aria-label", "Browse chats");
-    const { OC_MODES, mainIsland } = BL.chatHosts;
-    const grid = make("span", "oc-grid-icon");
-    grid.setAttribute("aria-hidden", "true");
+    const { OC_MODES } = BL.chatHosts;
+    const { icon } = BL.oogaChatMenu;
     const choices = [
-      ["", "All chats", grid],
-      ["live", OC_MODES.live, mainIsland()],
-      ["none", OC_MODES.none, BL.nativeIcons.svg("cloud")]
+      ["", "All chats", icon("radio")],
+      ["live", OC_MODES.live, icon("stream")],
+      ["none", OC_MODES.none, icon("wave")]
     ];
     let query = "", mode = "";
     const filters = choices.map(([id, name, icon]) => {
@@ -313,7 +312,7 @@
     t.micDisabled = self && !own;
     const words = own ? muted ? "Your microphone is muted: click to unmute" : "Your microphone: click to mute"
       : self ? "Your microphone is on another device" : `${VOICE_WORDS[t.look]}${t.micPressed ? ". Muted for you: click to unmute" : ". Click to mute for you"}`;
-    t.micWords = speaker ? `${p.display}: ${words}${!self && ctx.media.mutedByDuel(p.id) ? ". Automatically muted until their duel ends" : ""}` : "";
+    t.micWords = speaker ? `${p.display}: ${words}${!self && ctx.media.mutedByDuel(p.id) ? ". Temporarily muted for you" : ""}` : "";
   };
   const pressMic = (ctx, id, self) => {
     if (self) ctx.actions.mute();
@@ -366,7 +365,7 @@
       volumeBox.hidden = !p;
       if (!p) return;
       volumeButtons.get(selected)?.setAttribute("aria-expanded", "true");
-      set(volumeName, "textContent", p.display);
+      set(volumeName, "textContent", `${p.display} · Volume for you`);
       set(volumeName, "title", p.display);
       volume.select(p);
       if (focus) volume.slider.focus();
