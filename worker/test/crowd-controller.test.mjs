@@ -960,6 +960,43 @@ test("contract: duplicate operator calls acknowledge one cost window and arm onc
   assert.equal(h.guardDue(), initial.heartbeatUntil);
 });
 
+test("rule: a cost reading and heartbeat sent again around a newer pair record and renew once in any order", async t => {
+  // The operations service asks a silent controller again. A send that was stuck still arrives, after later ones.
+  // Each step is sent only once the one before it is answered, so first arrivals keep their order.
+  const orders = [];
+  function extend(order) {
+    const seen = new Set(order).size;
+    if (order.length === 8) return orders.push(order);
+    if (seen < 4) extend([...order, seen]);
+    for (let step = 0; step < seen; step++) if (order.filter(s => s === step).length === 1) extend([...order, step]);
+  }
+  extend([]);
+  assert.equal(orders.length, 105);
+  for (const order of orders) {
+    const h = host(t);
+    await h.post("start");
+    const guard = h.env.CROWD_GUARD.getByName("guard"), cost = t.mock.method(guard, "cost"), arm = t.mock.method(guard, "arm");
+    const beat = at => h.env.CROWD_CONTROLLER.getByName("campaign").command(plan.run, "heartbeat", at);
+    const readings = [23, 24].map(spentMicros => ({ at: 0, spentMicros, tailMicros: 14 }));
+    for (const [i, step] of order.entries()) {
+      const reading = readings[step >> 1], renewal = step & 1, first = order.indexOf(step) === i;
+      if (first && !renewal) {
+        h.advance(2000);
+        reading.at = Date.now();
+      }
+      const before = structuredClone([h.stored(), h.guardState(), h.guardDue()]);
+      const answer = await (renewal ? beat(reading.at) : h.observe(reading));
+      const newest = step > 1 || !order.slice(0, i).includes(2);
+      assert.equal(!!answer, first || newest, order + " at " + i);
+      if (!first) assert.deepEqual([h.stored(), h.guardState(), h.guardDue()], before, order + " at " + i);
+    }
+    const { monitor, heartbeatUntil } = h.stored();
+    assert.deepEqual([cost.mock.callCount(), arm.mock.callCount(), monitor.samples, monitor.spentMicros, heartbeatUntil],
+      [2, 2, 3, 24, readings[1].at + 30000]);
+    t.mock.restoreAll();
+  }
+});
+
 test("regression: a cost reading whose request or reply stalls is recorded once through one identical second write", async t => {
   // Series 40 lost a heartbeat whose request reached the guard late. A copy that only read the guard could
   // not have saved a cost reading from the same stall.
