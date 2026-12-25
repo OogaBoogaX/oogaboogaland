@@ -41,6 +41,10 @@
   display: block; margin-top: 5px; width: 100%; font-size: 16px; background-color: #171514; color: #fff4da;
 }
 .room-editor input:not([type=checkbox]) { cursor: text; }
+.room-editor .room-slice { display: flex; align-items: center; justify-content: center; gap: 8px; padding: 0 12px 6px; }
+.room-editor .room-slice[hidden] { display: none; }
+.room-editor .room-slice input[type=range] { flex: 1; max-width: 220px; padding: 0; margin: 0; border: none; background: transparent; cursor: pointer; accent-color: #ffb856; }
+.room-editor .room-slice-value { min-width: 64px; font-variant-numeric: tabular-nums; }
 .room-editor header .room-manage-button { margin-left: auto; width: auto; min-width: 80px; font-size: 14px; }
 .room-editor .room-apply { background: #ffb856; color: #221910; }
 .room-editor :disabled { opacity: .54; cursor: default; }
