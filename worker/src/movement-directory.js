@@ -62,9 +62,8 @@ export class MovementDirectory extends DurableObject {
   #scheduled = 0;
   #renewStep;
   #receipts = new MovementReceipts();
-  // The last change that runs alone, every change so far, and each player's latest admission.
+  // The last change that runs alone, and each player's latest admission until it has ended.
   #turn = Promise.resolve();
-  #idle = this.#turn;
   #arriving = new Map();
   // Seat calls that can end a membership and still wait for their turn.
   #leaving = 0;
@@ -115,16 +114,15 @@ export class MovementDirectory extends DurableObject {
   // blockConcurrencyWhile would hold every other call back too. As there, a change that never
   // ends costs the object its memory.
   #inOrder(run, player) {
-    const before = player === undefined ? this.#idle : Promise.all([this.#turn, this.#arriving.get(player)]);
-    const turn = before.then(async () => {
+    const before = player === undefined ? this.#arriving.values() : [this.#arriving.get(player)];
+    const turn = Promise.all([this.#turn, ...before]).then(async () => {
       const timer = setTimeout(() => this.ctx.abort("A movement transition waited too long and the directory was reset"), 30000);
       try { return await run(); }
       finally { clearTimeout(timer); }
     });
     const done = turn.catch(() => {});
-    if (player === undefined) this.#turn = this.#idle = done;
+    if (player === undefined) this.#turn = done;
     else {
-      this.#idle = Promise.all([this.#idle, done]);
       this.#arriving.set(player, done);
       done.then(() => { if (this.#arriving.get(player) === done) this.#arriving.delete(player); });
     }
