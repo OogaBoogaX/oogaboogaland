@@ -72,7 +72,9 @@ The game, the studio and browser regression checks use the same layout.
   The menu names a game with no zone line of its own (Ooga Drop, Orbit, Mine, Block Frenzy) by its title card.
 - **Shared controls.** Online Oogas, Contributing Oogas and Ooga Chat share one footer. It follows the lowest
   visible bottom edge among those windows, with the frontmost winning a tie. The smile opens reactions for the
-  active voice session. The row reserves space for Mute/Unmute, the microphone picker and Join/Leave voice.
+  active voice session. Public voice reserves space for Mute/Unmute, the microphone picker and Join/Leave voice.
+  In a hosted chat, Menu’s Mic shortcut opens the same picker. Listeners can ask to speak or cancel, speakers can
+  mute or switch to Listen only, and a host can end the chat or hand it to a co-host before leaving.
   If a profile fails to load, the selected handle stays visible alongside the player's voice controls.
   Unavailable actions stay disabled, including when signed out on a hosted island. The Commons and Room chat
   keep their own composer buttons. Sign in and Sign out live in Menu.

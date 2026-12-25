@@ -83,7 +83,7 @@ import "../../src/js/reaction-policy.js";
 //                                                top over the feet (cm, -400 to 400), 1 + the throw (0-100) while
 //                                                dragging an Ooga (0 not)]; a page sending none, or anything else, has
 //                                                none, and an older page ignores it (GORILLA_EXTRA)
-//                 pose.j                         optional jetpack, for drawing only: 1 while an Ooga wears one, plus its
+//                 pose.j                         optional jetpack request: 1 while an Ooga wears one, plus its
 //                                                flame's power (0-3) times 2; absent is none
 //                 pose.w                         optional weapons, for drawing only: the one in an Ooga's hand (1 its
 //                                                primary, 2 the gun), 4 while aiming, plus the gun's rounds (0-31) times 8
@@ -503,6 +503,7 @@ export const parseClientMessage = (text) => {
     if (!finite(x) || !finite(y) || !finite(z) || !finite(yaw)) return null;
     if (Math.abs(x) > BOUND_XZ || Math.abs(z) > BOUND_XZ || y < BOUND_Y_MIN || y > BOUND_Y_MAX) return null;
     const pose = { t: "pose", x: round(x), y: round(y), z: round(z), yaw: round(Math.atan2(Math.sin(yaw), Math.cos(yaw))) };
+    if (typeof msg.landmark === "string" && /^(?:[a-z]{3,10}|leave-(?:sphere|rainforest|bifrost|repos|hq))$/.test(msg.landmark)) pose.landmark = msg.landmark;
     // Presentation only. The player's feet still govern every interaction.
     if (msg.pet !== undefined) {
       const a = msg.pet;
@@ -663,6 +664,12 @@ export const parseClientMessage = (text) => {
   if (msg.t === "link") return Number.isSafeInteger(msg.to) && msg.to > 0 && typeof msg.on === "boolean" ? { t: "link", to: msg.to, on: msg.on } : null;
   if (msg.t === "link-all") return { t: "link-all" };
   if (msg.t === "shot") {
+    if (msg.aim !== undefined) {
+      const aim = msg.aim;
+      if (!Array.isArray(aim) || aim.length !== 2 || !aim.every(finite) ||
+          Math.abs(aim[0]) > 3.142 || Math.abs(aim[1]) > 1.571) return null;
+      return { t: "shot", aim };
+    }
     const a = msg.a;
     if (!Array.isArray(a) || a.length !== 6 || !a.every(finite)) return null;
     for (let i = 0; i < 6; i += 3) {
@@ -671,7 +678,7 @@ export const parseClientMessage = (text) => {
     if (Math.hypot(a[3] - a[0], a[4] - a[1], a[5] - a[2]) > SHOT_RANGE) return null;
     return { t: "shot", a: a.map(round) };
   }
-  if (msg.t === "swing") return { t: "swing" };
+  if (msg.t === "swing") return msg.bash === true ? { t: "swing", bash: true } : { t: "swing" };
   if (msg.t === "pm") {
     const { op, to } = msg;
     if (!Number.isSafeInteger(to) || to <= 0) return null;
@@ -787,13 +794,16 @@ export const playerFromHeaders = (headers) => {
 // Signed-out local play never claims a room body.
 export const castIndex = (cast) => {
   const owners = new Map(), handleOf = new Map();
+  const tanks = new Map();
   for (const row of cast) {
     const handle = row.handle.toLowerCase();
     const login = String(row.github_login || row.handle).toLowerCase();
     owners.set(handle, login);
     handleOf.set(login, handle);
+    const capacity = row.look?.jetTank;
+    if (Number.isFinite(capacity) && capacity > 0 && capacity < 1) tanks.set(handle, capacity);
   }
-  return { owners, handleOf };
+  return { owners, handleOf, tanks };
 };
 
 export const ownedBody = (index, login, contributor = false, id) => {

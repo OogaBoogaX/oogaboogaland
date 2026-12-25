@@ -24,6 +24,7 @@ const PROTECTED = [
   /^wrangler[^/]*$/,
   /(^|\/)_headers$/,
   /^worker\/(chat\/)?(src|migrations)\//,
+  /^worker\/motion\//,
   /^src\/js\/(donations|donation-popup|donation-rate|factory-kiosk[^/]*|qr|dsb-tv|net)\.js$/,
   /^(worker\/chat\/stage|test\/browser)\.mjs$/,
   /^src\/ooga-chat\/(service-worker|ooga-chat-(app|auth|http|donor))\.js$/,
@@ -58,7 +59,7 @@ export const reachable = () => {
       for (const [, name] of source.matchAll(/["'/]([\w.-]+?)(?:\.js)?["'`]/g)) if (page.has(`${name}.js`)) reached.add(`src/js/${name}.js`);
     for (const [, from] of source.matchAll(/(?:\bfrom|\bimport)\s*\(?\s*["'](\.[^"']+)["']/g)) follow(new URL(from, new URL(path, root)).pathname.slice(root.pathname.length));
   };
-  for (const dir of ["worker/src/", "worker/chat/src/"]) for (const name of readdirSync(new URL(dir, root), { recursive: true })) if (/\.m?js$/.test(name)) follow(dir + name);
+  for (const dir of ["worker/src/", "worker/chat/src/", "worker/motion/"]) for (const name of readdirSync(new URL(dir, root), { recursive: true })) if (/\.m?js$/.test(name)) follow(dir + name);
   for (const name of readdirSync(new URL(".github/workflows/", root))) for (const [path] of text(`.github/workflows/${name}`).matchAll(/scripts\/[\w-]+\.mjs/g)) follow(path);
   for (const [name, command] of Object.entries(JSON.parse(text("package.json")).scripts)) if (/^build(:|$)/.test(name)) for (const [path] of command.matchAll(/scripts\/[\w-]+\.mjs/g)) follow(path);
   return reached;

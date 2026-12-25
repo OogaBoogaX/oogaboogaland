@@ -159,6 +159,16 @@ The request identifies the door and carries no layout name, slot or account ID.
 Undo history lasts only for the editing session.
 Moving, swapping or losing a room keeps the library with its owner. Deleting
 the account deletes the library. The editor writes nothing to GitHub.
+
+When the [interior pilot](personal-room-format.md#publication-pilot) is enabled,
+D1 keeps one validated artwork document in the owner's library. The active
+layout holds its content digest. The public room feed supplies a revision
+for fetching that artwork on demand. The Worker serves only the currently
+visible version, including an approved rollback. The previous version may
+remain for seven days under the same room moderation rules. Removing the
+variation also removes the stored artwork and its rollback copy. Local
+hiding uses the existing publisher preference. No new preference is stored.
+
 Migration `0053` also records the account and kind of each qualifying built-in
 room. This association survives loss of the door and ends on account deletion.
 The room feed identifies the visible build by kind, without the account ID.
@@ -241,6 +251,22 @@ A poker seat held while its player is away from the Ember Den is kept in this br
 
 The hosted slot floor uses the existing poker chip account. While a pull settles, including a timed free round, the game keeps the player id, a random sitting id and the pending debit or payout so a restart can retry it once safely. The private account record holds the spin’s end time and cabinet ID so the player can reconnect during the reveal. The record is removed on account deletion or after 30 days of inactivity. The shared floor retains each cabinet's last result and jackpot indefinitely, with no player identifier. The result includes the bet, time, serial number, selected line count and pattern or group, reel symbols or board draw, bonus route and stops, replay flag, any pending free round and deadline, payout and meter values. Spectators receive these public results. The Aquarium Room uses existing body positions to check B2 occupancy and free stools. It sends only the scheduled turn number to the slot host, which keeps the last credited turn to prevent duplicate contributions from regulars. A player's own socket also receives their available chips and settlement status. Standalone play uses the existing browser poker total. Recent plays shows up to five completed results in this browser’s memory for the slot visit. The list has no account identifier and is never saved or sent.
 
+## Private outside movement streams
+
+The disabled staging [motion service](net-inventory.md#trusted-outside-delivery)
+stores a short-lived plan per participating owner. It includes numeric account IDs,
+generations, owner numbers, the outside zone, local session IDs, server-generated
+link grants and lease deadlines. The service deletes the plan on retirement or abort
+and schedules deletion at the earliest included deadline (at most 45 seconds).
+Expired plans cannot be used. Only the last numeric epoch survives cleanup.
+Pose caches and delivery counters live in memory. Private WebSockets carry
+slot numbers, sequences, coordinates, headings and acknowledgement metadata.
+No movement plan or link grant goes to the browser.
+The optional shared graph caches authorized outside IDs, public names, body,
+owner, generation and socket home in memory until the earliest lease deadline.
+Only the last list of occupied owner numbers persists at the graph coordinator.
+Private wake notifications carry an epoch number and no account data.
+
 ## Ember Den Aquarium
 
 When the staging site roster is enabled, signed-in players in registered Rooms can see the other Rooms' account IDs,
@@ -316,6 +342,69 @@ A room, game instance or Ooga Chat that puts an account out for sending far too 
 ## Farmer Bill’s Provisions
 
 In connected mode the Worker sends Shopify the buyer IP for Storefront requests, including catalog refreshes and cart creation, and sends variant IDs and quantities for a cart. The merchant API does not forward OBL identities, game activity or browser cookies. OBL does not store orders or checkout links in D1. Demo mode makes no Shopify calls and collects no customer, address or payment information. The fictional delivery selection and receipt stay in memory.
+
+## Movement ownership pilot
+
+When movement authority is enabled on staging, a numbered Room retains the last accepted outside
+position, yaw, aim elevation, movement and fuel allowances, jump peak and deadline, travel cooldown, correction counter and update times in the same
+private socket attachment. Corrections go to that socket alone. The attachment expires with the player
+record and its reconnect hold. When leaving a numbered island for a shared venue, the last accepted
+outside position, heading, fuel fraction, recharge lock and travel cooldown also accompany the
+private socket lease until its expiry or revocation.
+Only the returning numbered home receives that position. The browser keeps one pending public landmark
+request for up to five seconds of play and sends the stop name on its next eligible pose. A shot sends
+two aim angles. No input or travel history is recorded.
+
+The [staging pilot](movement-ownership.md) is off. If explicitly enabled, the island Room keeps a
+random private movement session in its socket attachment during an outside claim and in memory
+through a short reconnect hold. It sends authorized IDs, body, session and absolute poses to the
+private services. The Room discards listener caches on membership changes or failure.
+The private directory
+keeps the account ID, opaque connection ID, claimed character, owner, generation, lease status, transfer receipts
+and input and action watermarks in SQLite. A reservation keeps a one-use ticket or readiness value for at most
+five seconds. A committed handoff keeps its last outside position and heading until confirmation or lease expiry.
+An unconfirmed handoff cannot renew its 45-second lease. Release removes the account row. An alarm removes
+expired rows, including held and returning seats. The directory stores pending repairs by account
+ID, due time and attempt count, with the operation and generation for a pending hold, travel or release.
+A completed repair or lease expiry removes that job. Disabling the pilot keeps a pending revocation
+fenced until expiry. After account rows expire, the numeric generation and membership revision counters can persist alongside
+the latest per-owner pressure summary and cooldown time (up to 32 entries) and aggregate automatic
+move and overflow counts. These summaries have no account, connection or character fields.
+
+The two private movement owners (up to 32 with automatic placement) keep the last accepted position, heading and sequence for each assigned account
+in separate SQLite databases alongside the account ID, opaque session, generation, freeze flag and lease deadline.
+Release, hold and completed transfers retire the source pose. A missed cleanup leaves it frozen until lease expiry.
+Only trusted services may read the outside membership snapshot, which includes session identifiers for fencing.
+Never pass these identifiers to clients, Inspector or logs.
+
+In the staging partition pilot the private socket directory also holds the
+account ID, login, display name, numbered home, random lease key, expiry,
+current physical Room and a revision to reject delayed handoffs. Changing
+rooms replaces that location in place. There is no travel history.
+An unconfirmed seat lasts 15 seconds. A confirmed seat lasts up to 45 seconds
+after renewal, including the return seat during travel. An alarm removes
+expired seats. The key also travels in private upgrade headers and the
+socket attachment. Only public identity, body and generation accompany
+eligible outside poses to players on other island Rooms.
+
+The same service keeps one hub candidate ID per numbered Room with its
+catalog fingerprint, counts of interested pages, random election term and
+deadline for up to nine seconds after a report. Only a matching catalog
+receives the host's binary NPC or prop frames. Prop inputs carry no sender
+identity to the elected page. Frames and inputs are never stored on disk.
+With the staging server physics switch, numbered Rooms instead send
+nearby positions, velocities and prop actions to a private Room without
+account names or IDs. It keeps the current props in memory and receives
+home numbers and random delivery keys for nine-second subscriptions.
+Walker contacts expire after 160 ms. No prop data goes to disk.
+
+The staging Commons relay shares the existing last 100 public lines
+with numbered island Rooms and public venues in memory. A retry or a gap
+uses the same ring. Private suites, hosted chat copies and sealed messages
+do not enter the public ring. No new chat history goes to disk. In this
+pilot the in-memory retry cache keeps up to 100 message keys and digests
+times the configured player capacity (at most 100,000 on the public writer).
+Rate limits retain up to twice the venue capacity in account buckets.
 
 ## The Ooga Deep
 

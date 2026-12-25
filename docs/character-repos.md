@@ -1224,6 +1224,11 @@ not run the desk, seats or door. If WebGL or the artwork is unavailable,
 the caption identifies the standard room shown instead. Switching designs
 or restoring a layout sends everyone in the room back to the hall.
 
+A separately gated [interior pilot](personal-room-format.md#publication-pilot)
+can reserve one variation for fixed artwork on an existing claim. Leave
+that variation out on ordinary Workers. The following rules describe the
+standard preset variations.
+
 With the editor enabled, a format 1 preset can add a `layouts` array of
 up to two named variations in the same 2 KiB file. Each entry supplies a
 unique `name` and the settings it changes. It inherits the main preset and

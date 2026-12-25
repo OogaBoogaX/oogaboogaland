@@ -1740,31 +1740,18 @@
     out.getContext("2d").drawImage(source, 0, 0, px, px);
     return out;
   };
-  // The weapon selector at the head of the left column (`#keep-arms`): one button showing the weapon in hand, which a
-  // press opens into the weapons owned laid out on an arc beside it (`#keep-arms-fan`, `FAN`), in the merchant's order;
-  // a press on one takes it and folds the arc away, as does a press anywhere else. Each press clicks and the pointer
-  // coming over a button ticks more softly (keep-audio.js `click`).
-  // The arc's middle is `ox` right of and `oy` below the selector's, so it stands clear of the screen's edge and low.
-  const FAN = { r: 172, step: 0.6, spread: 2.4, ox: 97, oy: 70, coarse: { r: 124, step: 0.66, spread: 2.0, ox: 40, oy: 40 }, up: { r: 150, step: 0.62, spread: 2.2, ox: 0, oy: -20 } };
+  // The weapon in hand opens a row of the weapons owned, in the merchant's order. The opener,
+  // a choice or an outside press closes it. The same buttons serve the keyboard wheel.
   // Each weapon's key, as a hotbar's (1 the sword to 3 the wand, in the merchant's order), in a badge on its button.
   const keyBadge = (w) => { const b = document.createElement("b"); b.className = "keep-arm-key"; b.textContent = String(WARES.indexOf(w) + 1); b.setAttribute("aria-hidden", "true"); return b; };
   const arms = (() => {
     let crew = null, cave = null, refresh = null, bar = null, opener = null, fan = null, sound = null, shownActive = null;
     const tick = (soft) => { const a = sound && sound(); if (a) a.click(soft); };
     const isOpen = () => !!fan && fan.dataset.open === "true";
-    const lay = () => {
-      // Beside the column on a touch screen; up over the menu where it runs along the foot of the view (`FAN.up`).
-      const side = document.getElementById("keep-side"), up = !!side && getComputedStyle(side).flexDirection === "row";
-      const items = fan.children, n = items.length, F = up ? FAN.up : COARSE ? FAN.coarse : FAN, step = Math.min(F.step, n > 1 ? F.spread / (n - 1) : 0), r = F.r, a0 = (up ? -Math.PI / 2 : 0) - step * (n - 1) / 2;
-      for (let i = 0; i < n; i++) {
-        const a = a0 + step * i, el = items[i];
-        el.style.setProperty("--fx", `${(Math.cos(a) * r + F.ox).toFixed(1)}px`); el.style.setProperty("--fy", `${(Math.sin(a) * r + F.oy).toFixed(1)}px`); el.style.setProperty("--fd", `${i * 35}ms`);
-      }
-    };
     const outside = (e) => { if (isOpen() && !bar.contains(e.target)) { if (wheelOpen) wheelClose(); else fold(); } };
     const unfold = () => {
       if (!fan || isOpen() || !fan.children.length) return;
-      lay(); fan.inert = false; fan.dataset.open = "true"; opener.setAttribute("aria-expanded", "true");
+      fan.inert = false; fan.dataset.open = "true"; opener.setAttribute("aria-expanded", "true");
       document.addEventListener("pointerdown", outside, true);
     };
     const fold = () => {
@@ -1786,9 +1773,9 @@
       if (!b || !bar.contains(b) || (e.relatedTarget && b.contains(e.relatedTarget))) return;
       if (b === opener || isOpen()) tick(true);
     };
-    // The weapon wheel from the keyboard (`wheel`, Tab, pilot.js `tabKey`), the mouse left captured: the arc unfolds
+    // The weapon wheel from the keyboard (`wheel`, Tab, pilot.js `tabKey`), the mouse left captured: the row opens
     // with the focus on the weapon in hand, and W A S D or the arrows move along it, each weapon highlighted taken in
-    // hand at once; the arc folds itself away `WHEEL_LINGER` seconds after the last of them, back to the fight, or at
+    // hand at once; the row closes `WHEEL_LINGER` seconds after the last of them, back to the fight, or at
     // once on Enter, Space, E, Tab again, a weapon's number or Escape. While it is open the selector is a dialog, so
     // the movement keys reach it and not the Ooga (controls.js `uiKey`).
     const WHEEL_LINGER = 0.8;
@@ -1805,7 +1792,7 @@
       clearTimeout(wheelTimer); wheelTimer = 0;
       if (!wheelOpen) return;
       wheelOpen = false;
-      bar.removeAttribute("role"); bar.removeAttribute("aria-label");
+      bar.removeAttribute("role"); bar.setAttribute("aria-label", "Weapons");
       bar.removeEventListener("keydown", wheelKey);
       if (bar.contains(document.activeElement)) document.activeElement.blur();
       fold();
@@ -1864,7 +1851,7 @@
         levelPips(opener, held);
         opener.title = `${held.name}${levelText(held)} · damage ${damageText(damageOf(held))} · choose a weapon`; opener.setAttribute("aria-label", `Weapon in hand: ${held.name}${levelText(held)}. Choose a weapon`);
       }
-      // The arc: in the merchant's order, whatever order they were had in.
+      // In the merchant's order, whatever order they were had in.
       let at = 0;
       for (const w of WARES) {
         let b = fan.querySelector(`button[data-arm="${w.id}"]`);
@@ -1881,7 +1868,6 @@
         b.dataset.active = String(on); b.setAttribute("aria-pressed", String(on)); b.title = `${w.name}${levelText(w)} · damage ${damageText(damageOf(w))}${on ? " · in hand" : ""}`;
         b.setAttribute("aria-label", `${w.name}${levelText(w)}`);
       }
-      if (isOpen()) lay();
     };
     // The weapon in hand, in the primary's place, drawn; none puts the character's own club back and parks it.
     const arm = () => {
@@ -7225,6 +7211,7 @@
           button.disabled = true; button.textContent = "Max level"; price.textContent = "";
         }
         row.dataset.owned = String(owned);
+        row.querySelector(".keep-equipped").hidden = w.id !== BL.keepPurse.active;
       }
     };
     const buy = (e) => {
@@ -7300,7 +7287,8 @@
           const row = document.createElement("li"), info = document.createElement("div"), title = document.createElement("div"), name = document.createElement("span"), damage = document.createElement("span"), next = document.createElement("span"), price = document.createElement("span"), button = document.createElement("button");
           row.dataset.ware = String(i); info.className = "keep-shop-info"; title.className = "keep-shop-title"; name.className = "keep-shop-name"; name.textContent = w.name;
           damage.className = "keep-shop-damage"; next.className = "keep-shop-next"; price.className = "keep-shop-price"; button.type = "button"; button.dataset.buy = String(i);
-          title.append(name); info.append(title, damage, next);
+          const equipped = document.createElement("span"); equipped.className = "keep-equipped"; equipped.textContent = "Equipped";
+          title.append(name); info.append(title, equipped, damage, next);
           if (w.levels) {
             const down = document.createElement("button"); down.type = "button"; down.className = "keep-shop-down"; down.dataset.down = String(i); down.textContent = "Downgrade"; down.hidden = true; info.append(down);
             const fold = document.createElement("button"); fold.type = "button"; fold.className = "keep-shop-down keep-shop-fold"; fold.dataset.levels = String(i); fold.hidden = true; info.append(fold);

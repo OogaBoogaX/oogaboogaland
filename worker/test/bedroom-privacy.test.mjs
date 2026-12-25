@@ -341,6 +341,11 @@ test("contract: a portable painted window blocks sound only while its build is v
   await privacy.refresh();
   assert.equal(privacy.rooms.get(key).window, false);
   assert.deepEqual(hear(), []);
+  DB.raw.exec(`UPDATE main_room_claims SET layout='{"format":1,"room":"HQ-34","interior":"art"}'`);
+  await privacy.refresh();
+  assert.equal(privacy.rooms.get(key).window, true);
+  assert.deepEqual(hear(), [1]);
+  DB.raw.exec(`UPDATE main_room_claims SET layout='{"room":"HQ-34","format":1}'`);
   const [current] = await appearances(DB, "room", key);
   DB.raw.prepare("INSERT INTO appearance_quarantine VALUES (?,1,'room',?,NULL,0)").run(current.revision, key);
   await privacy.refresh();
@@ -417,4 +422,22 @@ test("regression: a dropped bedroom socket cannot become a hall microphone befor
   assert.deepEqual(plan().get(2), []);
   assert.ok(move(guest, 22));
   assert.deepEqual(plan().get(2), [3]);
+});
+
+test("regression: repository withdrawal below an unchanged active layout carries its seated visitor", async () => {
+  const { privacy, DB, guest } = await setup();
+  const room = privacy.room;
+  Object.assign(room.env, { BEDROOM_EDITOR: "1", BEDROOM_INTERIORS: "1", SITE_ORIGIN: "http://localhost:8787" });
+  privacy.protocol.interiors = await import("../src/bedroom-interiors.js");
+  DB.raw.exec(`UPDATE main_room_claims SET layout='{"room":"HQ-34","format":1,"palette":"cedar"}';
+    INSERT INTO bedroom_layouts VALUES (1,'a','{"active":2,"slots":[{},{"art":"drawing"},{}]}')`);
+  await privacy.refresh();
+  guest.interior = { key, i: 16, slot: 2 };
+  let saved = 0;
+  room.saveAttachment = p => { if (p === guest) saved++; };
+  DB.raw.exec(`UPDATE bedroom_layouts SET version='b', designs='{"active":1,"slots":[{},{}]}'`);
+  await privacy.refresh();
+  await privacy.refresh();
+  assert.equal(guest.interior.slot, 1);
+  assert.equal(saved, 1);
 });

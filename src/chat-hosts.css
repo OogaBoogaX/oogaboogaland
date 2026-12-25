@@ -436,7 +436,7 @@
   overflow-x: auto; scrollbar-width: thin;
 }
 #account .cloud-foot-actions { display: contents; }
-#account .cloud-foot-actions:has(#account-mute[hidden]) { display: none; }
+#account:not([data-chat="true"]) .cloud-foot-actions:has(#account-mute[hidden]) { display: none; }
 #players-pause-links,
 #account .cloud-foot button:not(.panel-primary) {
   box-sizing: border-box; flex: none; min-width: 0; height: var(--action-size); min-height: var(--action-size);
@@ -480,13 +480,32 @@
 #account[data-chat="true"] #cloud-reactions,
 #account:not([data-chat="true"]) #cloud-chat-reactions,
 #account:not(:has(.oc-reaction-toggle[aria-expanded="true"])) .reaction-bar,
-#account:not(:has(#account-mute:not([hidden]), .cloud-foot > button:not([hidden]))) { display: none; }
+#account:not([data-chat="true"]):not(:has(#account-mute:not([hidden]), .cloud-foot > button:not([hidden]))) { display: none; }
 #account .reaction-bar {
   position: absolute; bottom: calc(100% + 5px); left: 0; z-index: 3; box-sizing: border-box; width: 100%; padding: 8px;
   border: 1px solid #dfbe774d; --slab-dark: #161816; border-radius: var(--ui-r); background: #161816fa; box-shadow: 0 8px 28px #0009;
 }
-/* Requests, joining and leaving use the same slot, even with a host's two chat actions. */
-#account[data-chat="true"] .cloud-foot :is(#account-voice, .hc-ask) { width: 148px; min-width: 0; }
+/* Public voice keeps four stable targets while a device or permission changes. */
+#account:not([data-chat="true"]) .cloud-foot { align-items: stretch; }
+#account:not([data-chat="true"]) .cloud-foot-actions > button:not([hidden]) {
+  display: flex; flex: 1 0 0; flex-direction: column; gap: 3px; align-items: center; justify-content: center;
+  width: auto; min-width: 0; height: auto; min-height: 48px; padding: 3px 2px; border: 0;
+  background: none; box-shadow: none; text-align: center; font: 650 12px/1.2 var(--ui-font);
+  white-space: normal; overflow-wrap: anywhere;
+}
+#account:not([data-chat="true"]) .cloud-foot #account-voice { min-width: 0; flex-grow: 1.45; color: var(--ui-on-text); }
+#account:not([data-chat="true"]) .cloud-foot #account-mute { min-width: 0; }
+#account:not([data-chat="true"]) .cloud-foot-actions > button.microphone-picker { padding-inline-end: 2px !important; }
+#account:not([data-chat="true"]) .microphone-picker::after { display: none; }
+#account:not([data-chat="true"]) .cloud-foot svg { width: 19px; height: 19px; }
+#account:not([data-chat="true"]) .oc-reaction-toggle::after { content: "React"; }
+#account:not([data-chat="true"]) .oc-reaction-toggle svg { color: var(--ui-gold-bright); }
+#account:not([data-chat="true"]) .cloud-foot-actions > button:enabled:is(:hover, [aria-expanded="true"]) { background: var(--ui-face-hover); }
+#account:not([data-chat="true"]) :is(.microphone-picker, #account-voice)::before {
+  content: ""; width: 19px; height: 19px; background: currentColor; mask: var(--voice-icon) center / contain no-repeat;
+}
+#account .microphone-picker { --voice-icon: var(--voice-input); }
+#account-voice { --voice-icon: var(--voice-join); }
 @container panel-foot (max-width: 339px) {
   #account .cloud-foot { gap: 4px; }
   #account .cloud-foot button:not(.panel-primary, .oc-reaction-toggle, .microphone-picker) { padding-inline: 8px; }
@@ -494,23 +513,44 @@
   #account .cloud-foot #account-voice { min-width: 96px; }
   #account .cloud-foot button.microphone-picker { width: 58px; padding-inline-start: 7px; }
 }
-@container panel-foot (max-width: 570px) {
-  #account[data-chat="true"] .cloud-foot { gap: 5px; }
-  #account[data-chat="true"] .cloud-foot #account-mute { width: var(--action-size); min-width: 0; padding: 0; }
-  #account[data-chat="true"] .mic-label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
-  #account[data-chat="true"] .mic-icon { width: 21px; height: 21px; }
-  #account[data-chat="true"] .cloud-foot .microphone-picker { width: 58px; padding-inline-start: 7px; }
-  #account[data-chat="true"] .cloud-foot button:is(.cloud-voice, .hc-end, .hc-leave) {
-    flex: 1 1 0; max-width: 94px; min-width: var(--action-size); padding-inline: 6px;
-    white-space: normal; text-wrap: balance; line-height: 1.1;
-  }
-  #account[data-chat="true"] .cloud-foot button.cloud-voice { flex-grow: 1.55; max-width: 148px; }
-  #account[data-chat="true"]:has(.hc-end:not([hidden])) .cloud-foot button.cloud-voice { flex-grow: 1.25; }
+/* The island owns the smile inside the actions. Chat owns it beside the tray. Give both one row. */
+#account[data-chat="true"] .cloud-foot,
+.oc .oc-chat .oc-chat-foot.hc-stage-actions {
+  display: flex; flex-wrap: nowrap; align-items: stretch; justify-content: center; gap: 2px;
+}
+.oc .oc-chat .hc-stage-actions :is(.cloud-foot, .cloud-foot-actions) { display: contents; }
+:is(#account[data-chat="true"], .hc-stage-actions) .cloud-foot-actions > .microphone-picker { display: none; }
+:is(#account[data-chat="true"], .hc-stage-actions) .cloud-foot-actions > button:not(.microphone-picker),
+.oc .oc-chat[data-space="on"] .hc-stage-actions .oc-reaction-toggle:has(+ .reactions:not([hidden])) {
+  display: flex; align-items: center; justify-content: center; flex-direction: column; flex: 1 1 0;
+  height: auto; min-height: 56px; min-width: 0; max-width: 185px; width: auto; box-sizing: border-box;
+  margin: 0; padding: 4px 1px; gap: 4px; border: 0; border-radius: var(--ui-r-in); background: none;
+  font: 650 12px/1.15 var(--ui-font); color: var(--ui-text); letter-spacing: normal; text-transform: none;
+  white-space: normal; overflow-wrap: anywhere; text-align: center; text-shadow: none; box-shadow: none; cursor: pointer;
+}
+#account[data-chat="true"] .cloud-foot :is(#account-voice, #account-mute) { min-width: 0; }
+:is(#account[data-chat="true"], .hc-stage-actions) .oc-reaction-toggle::after { content: "React"; }
+:is(#account[data-chat="true"], .hc-stage-actions) .oc-reaction-toggle svg { color: var(--ui-gold-bright); }
+:is(#account[data-chat="true"], .hc-stage-actions) :is(.mic-icon, .oc-reaction-toggle svg) { flex: none; width: 19px; height: 19px; }
+:is(#account[data-chat="true"], .hc-stage-actions) .mic-label { position: static; width: auto; height: auto; clip-path: none; }
+:is(#account[data-chat="true"], .hc-stage-actions) .cloud-foot-actions > button.cloud-voice {
+  --voice-icon: var(--voice-join); color: #afe7df;
+}
+:is(#account[data-chat="true"], .hc-stage-actions) .cloud-foot-actions > button.cloud-voice[data-voice="speaker"] { --voice-icon: var(--voice-listen); }
+:is(#account[data-chat="true"], .hc-stage-actions) .cloud-foot-actions > button.hc-ask { --voice-icon: var(--voice-ask); }
+:is(#account[data-chat="true"], .hc-stage-actions) .cloud-foot-actions > button:is(.hc-leave,.hc-end) {
+  --voice-icon: var(--voice-leave); color: #ffb4a6;
+}
+:is(#account[data-chat="true"], .hc-stage-actions) .cloud-foot-actions > button.hc-end { --voice-icon: var(--voice-end); }
+:is(#account[data-chat="true"], .hc-stage-actions) :is(.cloud-voice,.hc-leave,.hc-end)::before {
+  content: ""; flex: none; width: 19px; height: 19px; background: currentColor; mask: var(--voice-icon) center / contain no-repeat;
+}
+:is(#account[data-chat="true"], .hc-stage-actions) :is(.cloud-foot-actions > button,.oc-reaction-toggle):enabled:is(:hover,[aria-expanded=true]) { background: var(--ui-face-hover); }
+:is(#account[data-chat="true"], .hc-stage-actions) :is(.cloud-foot-actions > button,.oc-reaction-toggle):focus-visible {
+  outline: 2px solid var(--ui-highlight,var(--ui-gold-bright)); outline-offset: -2px;
 }
 @container panel-foot (max-width: 339px) {
-  #account[data-chat="true"] .cloud-foot { gap: 4px; }
-  #account[data-chat="true"] .cloud-foot .microphone-picker { width: 56px; padding-inline-start: 5px; }
-  #account[data-chat="true"]:has(.hc-end:not([hidden])) .cloud-foot button { font-size: 11px; }
+  :is(#account[data-chat="true"], .hc-stage-actions) .cloud-foot-actions > button:not(.microphone-picker) { font-size: 11px; }
 }
 /* In a short drawer let the panel scroll, keeping the composer clear of the voice controls. */
 #cloud-messages:not([hidden]) { flex: 1 1 auto; min-height: min-content; display: flex; flex-direction: column; gap: 6px; }
@@ -607,12 +647,11 @@
 }
 #players-pause-links[data-paused],
 :is(.hc-transfer, .hc-start-go) .foot-primary:enabled:not(.hc-danger),
-:is(.oc, #account) .cloud-foot .hc-ask:enabled,
 :is(.oc, #cloud-panel) :is(.hc-start-go, .hc-chats-head, .hc-invite, .hc-alone, .hc-pop) .foot-primary:enabled:not(.hc-danger) {
   background: linear-gradient(var(--action-top, #e2a04a), var(--action-bottom, #d8892b));
   color: var(--accent-ink, #23180b); border-color: transparent; text-shadow: none; box-shadow: none;
 }
-/* Watch gameplay stays quiet: asking to speak is the room's one amber action. */
+/* Keep Watch gameplay distinct from the voice toolbar. */
 :is(.oc, #cloud-panel) .hc-live-controls .foot-primary:enabled {
   border: 1px solid #dfbe7759; background: #dfbe771f; color: var(--ui-gold-bright, #f0d79a); text-shadow: none; box-shadow: none;
 }

@@ -148,7 +148,7 @@
       targetBox.hidden = !on;
       if (!on) return;
       targetName.textContent = nameOf(target);
-      challengeButton.textContent = challenging === target ? "Challenge sent…" : "Duel";
+      challengeButton.textContent = challenging === target ? "Challenge sent…" : "Challenge";
       challengeButton.disabled = challenging === target;
       BL.hud.placeMic();
     };

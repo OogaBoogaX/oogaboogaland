@@ -370,8 +370,16 @@
     }
     actions.hidden = true; card.append(actions);
     let editor = null, editingRoom = null, profileCurrent = null;
-    const arrange = (target, profile) => {
+    const arrange = async (target, profile) => {
       if (editor || !claim?.library || !own || own.key !== claim.library.room || login !== BL.net.state.me?.login) return;
+      // Poll only the descriptors. Request the owner's artwork when
+      // opening a preview, and discard it on a room or account change.
+      if (claim.library.slots.some(slot => slot.base.interior && !slot.art)) {
+        const prior = claim.library, user = login, door = near, choice = review;
+        if (!await refresh(true, true) || editor || !active || login !== user || !claim?.library ||
+            own?.key !== prior.room || claim.library.version !== prior.version || profile && !profile.current() ||
+            !profile && (card.hidden || near !== door || review !== choice)) return;
+      }
       if (media && !media.live.hidden) {
         BL.hud.toast("Stop sharing before editing the room.");
         return;
@@ -406,7 +414,7 @@
       if (target) {
         const state = claim.library, slot = state.slots[state.active];
         editor = BL.roomEditor.open({ room: target, rendererKind: renderer.kind, label: labelOf(target) + " · Private move preview",
-          row: { owner: user, laptop: own.laptop, layout: slot.base, placements: slot.placements, builtIn: state.builtIn }, closed });
+          row: { owner: user, laptop: own.laptop, layout: slot.base, art: slot.art, placements: slot.placements, builtIn: state.builtIn }, closed });
       } else editor = BL.roomEditor.open({ room: own.room, rendererKind: renderer.kind, owner: user, laptop: own.laptop,
         label: labelOf(own.room), state: claim.library, start: profile?.index, write, closed, occupied });
     };
@@ -808,11 +816,33 @@
     const previewSaved = async (key, index, name, current, saved) => {
       if (!active || editor || !current()) return false;
       if (!await refresh() || !current() || own?.key !== key || claim?.library?.slots[index]?.name !== name) return false;
-      arrange(null, { index, current, saved });
+      await arrange(null, { index, current, saved });
       return !!editor;
     };
     if (BL.roomPlacement) Object.assign(BL.roomPlacement, { receive, previewSaved });
+    const releaseArt = site => {
+      site.loadingArt?.abort();
+      site.loadingArt = null;
+      if (site.group) removeChild(root, site.group);
+      site.group = null;
+    };
+    const requestArt = async site => {
+      const controller = site.loadingArt = new AbortController();
+      try {
+        const group = await BL.roomArt.load(site, controller.signal);
+        if (!active || controller.signal.aborted || sites.get(site.room) !== site) return;
+        site.group = group;
+        addChild(root, group);
+      } catch {
+        // Stay in the standard shell. Retry only on a subsequent fresh
+        // room decision, never at frame rate or on a retired site.
+        if (!controller.signal.aborted) site.failedArt = site.checkedArt;
+      } finally {
+        if (site.loadingArt === controller) site.loadingArt = null;
+      }
+    };
     const remove = site => {
+      if (site.layout?.interior) releaseArt(site);
       site.gates?.dispose();
       site.group?.interiors?.dispose();
       if (site.ready) site.ready.reset();
@@ -846,7 +876,7 @@
     };
     // Use a fresh public list after an action. Otherwise share the island's read
     // and fetch private offers separately while the visitor is in their room.
-    const refresh = async (fresh = true) => {
+    const refresh = async (fresh = true, previewArt = false) => {
       if (!active) return;
       const generation = ++request, user = BL.net.state.me?.login;
       const stale = () => !active || generation !== request || user !== BL.net.state.me?.login;
@@ -860,7 +890,8 @@
         const { rooms, keys, now } = feed, readAt = shared ? BL.roomFeeds.at(shared) : Date.now(), around = JSON.stringify([rooms, keys, feed.vacant, feed.denReserved]);
         let account = user === claimOf ? claim : null;
         const ask = user && (fresh || below && (!account || around !== beside || Date.now() >= claimAt || near && account.home === near.roomKey));
-        if (ask) account = await read("/api/characters/repo/room").catch(() => editor ? account : null);
+        if (ask) account = await read("/api/characters/repo/room" + (editor || previewArt ? "?art=1" : ""))
+          .catch(() => editor ? account : null);
         if (stale() || !Array.isArray(rooms) || rooms.length > doors.size) return;
         if (ask) { beside = around; claimAt = Date.now() + 300000; }
         claim = account; claimOf = user;
@@ -875,6 +906,10 @@
           const interior = interiorOf(row);
           const site = old?.signature === signature ? old : { ...row, signature, room, plate: nameplate(door, row),
             group: row.layout?.palette ? dress(room, row, null, camera, renderer.size, interiors) : null, painted: !!interior, interior: renderer.kind === "webgl2" ? interior : null };
+          if (row.layout?.interior) {
+            BL.characters.visibility?.identify(row.owner, row.ownerKey);
+            site.checkedArt = readAt;
+          }
           if (interiors && site.group?.interiors) site.interiorActions = site.group.interiors;
           if (site !== old && site.interior) site.ready = BL.doorReady.create({ code: site.interior.code, scope: "hub", steps: slice => interiorSteps(site, slice) });
           if (row.expiresAt) timed = true;
@@ -973,7 +1008,7 @@
       }
       return null;
     };
-    const step = (now, p, feet, dt = 0, actors, pet) => {
+    const step = (now, p, feet, dt = 0, actors, pet, hour = 12) => {
       // The local Worker can enforce admission even on a page opened
       // without the debug controls.
       if (!spaces.length && (previewDoors || BL.bedroomSession?.gates.size)) enablePrivacy();
@@ -1054,7 +1089,17 @@
           if (!hearth) site.gates ||= BL.bedroomGates.create(root, hq, site);
         }
         site.gates?.step(dt, p, feet, camera.position, actors);
-        if (site.interior) stepInterior(site, now, p, feet);
+        if (site.layout?.interior) {
+          const gate = BL.bedroomSession?.gates.get(site.key);
+          const allowed = underground && renderer.kind === "webgl2" && site.room === closest && site.revision &&
+            !BL.characters.visibility?.hiddenOwner(site.ownerKey) && (!gate || gate.inside || gate.enter) && Date.now() - site.checkedArt < 60000;
+          if (!allowed) {
+            if (site.group || site.loadingArt) releaseArt(site);
+          } else if (site.group) {
+            site.group.visible = viewed(site.room);
+            if (site.group.visible) site.group.sampleArt(now, hour < 5 || hour >= 19);
+          } else if (!site.loadingArt && site.checkedArt !== site.failedArt) requestArt(site);
+        } else if (site.interior) stepInterior(site, now, p, feet);
         else if (site.group) {
           site.group.visible = viewed(site.room);
           const props = site.group.interiors;

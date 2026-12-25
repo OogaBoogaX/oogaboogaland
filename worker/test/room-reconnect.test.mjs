@@ -5,6 +5,8 @@ import { readFileSync } from "node:fs";
 import { runInNewContext } from "node:vm";
 import * as protocol from "../src/protocol.js";
 import * as studio from "../src/studio-policy.js";
+import { publicCommons } from "../src/public-commons.js";
+import { splitIsland } from "../src/socket-home.js";
 
 const START = 1800000000000, KEY = "characterCatalogV1";
 const plain = (value) => JSON.parse(JSON.stringify(value));
@@ -18,7 +20,7 @@ const host = async ({ rows = [{ handle: "New-Ooga", github_login: "owner" }], na
     serializeAttachment(value) { this.attachment = structuredClone(value); }, deserializeAttachment() { return this.attachment; } });
   class Response { constructor(body, options = {}) { this.body = body; this.status = options.status || 200; this.webSocket = options.webSocket; } async json() { return JSON.parse(this.body); } }
   const env = {};
-  const context = { ...protocol, ...studio, CAST_ROWS: rows, Date: Clock, Map, Set, ArrayBuffer, DataView, URL, Headers, Response, crypto, console,
+  const context = { ...protocol, ...studio, publicCommons, splitIsland, CAST_ROWS: rows, Date: Clock, Map, Set, ArrayBuffer, DataView, URL, Headers, Response, crypto, console,
     DurableObject: class { constructor(ctx, e) { this.ctx = ctx; this.env = e; } }, WebSocketRequestResponsePair: class {},
     WebSocketPair: class { constructor() { this[0] = socket(); this[1] = socket(); } }, sfuClient: () => null,
     getPlayer: async () => ({ banned_at: null }), deliverHighscores: async () => {}, sha256Hex: async () => "hash",
@@ -131,6 +133,89 @@ test("contract: crossing rooms replaces the old voice but carries Commons histor
   assert.equal(island.room.players.has(1), false);
   assert.equal(aquarium.room.players.has(1), true);
   assert.equal(island.room.joins.size, 0);
+});
+
+test("regression: a public line that finds a home asleep is shown there once, without the lines before it", async t => {
+  const rows = [{ handle: "owner" }, { handle: "guest" }];
+  const island = await host({ rows }), home = await host({ rows, name: "island:1" });
+  let asleep = false;
+  const wake = async () => { if (asleep) { asleep = false; await home.wake(); } return home.room; };
+  const names = { island: { publicHistory: () => island.room.publicHistory() },
+    "island:1": { commonsLines: async (...args) => (await wake()).commonsLines(...args) } };
+  for (const h of [island, home]) {
+    Object.assign(h.env, { ENVIRONMENT: "staging", MOVEMENT_HOST: "partitioned", SITE_COMMONS: "1",
+      ROOM: { getByName: name => names[name] || { commonsLines() {}, replacePlayer() {} } },
+      MOVEMENT_CONTROL: { command: () => ({ ok: true, homes: [{ home: 1, seats: 1 }] }) } });
+    await h.wake();
+  }
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const settle = async () => { for (const ms of [0, 80]) { t.mock.timers.tick(ms); await new Promise(resolve => setImmediate(resolve)); } };
+  let speaker = 10;
+  const say = text => island.room.aquariumLine({ id: speaker++, login: "far", display: "Far" }, text);
+  const join = async (id, login) => {
+    const room = await wake(), count = home.sockets.length;
+    await room.fetch({ url: "https://island.invalid/room", headers: new Headers({ upgrade: "websocket",
+      "x-player-id": String(id), "x-player-login": login, "x-player-contributor": "0" }) });
+    return home.sockets[count];
+  };
+  const heard = ws => ws.sent.filter(m => m.t === "chat").map(m => m.text);
+  const history = ws => ws.sent.find(m => m.t === "chat-history").messages.map(m => m.text);
+  const owner = await join(1, "owner");
+  say("one");
+  await settle();
+  asleep = true;
+  say("two");
+  await settle();
+  assert.deepEqual(heard(owner), ["one", "two"]);
+  // The wake's own read of the ring fails.
+  const { publicHistory } = names.island;
+  names.island.publicHistory = () => { names.island.publicHistory = publicHistory; throw new Error("simulated outage"); };
+  asleep = true;
+  say("three");
+  await settle();
+  assert.deepEqual(heard(owner), ["one", "two", "three"]);
+  // A guest's arrival wakes the home while a line is still on its way there, and the wake's read is slow.
+  names.island.publicHistory = async () => { await new Promise(resolve => setImmediate(resolve)); return publicHistory(); };
+  asleep = true;
+  say("four");
+  const guest = await join(2, "guest");
+  assert.deepEqual(history(guest), ["one", "two", "three", "four"]);
+  await settle();
+  say("five");
+  await settle();
+  assert.deepEqual(heard(owner), ["one", "two", "three", "four", "five"]);
+  assert.deepEqual(heard(guest), ["five"]);
+  // A line misses the home that has woken and filled its ring. The next one brings it along, and nothing older.
+  names.island.publicHistory = publicHistory;
+  await home.wake();
+  await settle();
+  const { commonsLines } = names["island:1"];
+  names["island:1"].commonsLines = () => { throw new Error("simulated outage"); };
+  say("six");
+  await settle();
+  names["island:1"].commonsLines = commonsLines;
+  say("seven");
+  await settle();
+  assert.deepEqual(heard(guest), ["five", "six", "seven"]);
+  // The writer restarts after such a wake. Its first line names no line before it.
+  await home.wake();
+  await settle();
+  island.state.now += 1000;
+  await island.wake();
+  say("eight");
+  await settle();
+  assert.deepEqual(heard(guest), ["five", "six", "seven", "eight"]);
+  // The home is empty, and whoever comes back cannot be given the history.
+  owner.close(1000);
+  guest.close(1000);
+  await home.wake();
+  await settle();
+  names.island.publicHistory = () => { names.island.publicHistory = publicHistory; throw new Error("simulated outage"); };
+  const back = await join(1, "owner");
+  assert.deepEqual(history(back), []);
+  say("nine");
+  await settle();
+  assert.deepEqual(heard(back), ["nine"]);
 });
 
 test("contract: two riders and both Ember Den rooms follow the same lifts across simultaneous calls and sleep", async () => {

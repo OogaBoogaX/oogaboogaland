@@ -1,5 +1,6 @@
 // Stage 1 supplies the ownership view and private guest relation. Recreate
 // just those boundaries here so this draft can run independently on rock.
+import { runInNewContext } from "node:vm";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
@@ -75,10 +76,30 @@ test("rule: a visitor can sit but a revoked account or a stale layout cannot ope
   room.env.BEDROOM_EDITOR = "1";
   sql.exec(`INSERT INTO bedroom_layouts VALUES (1,'{"active":1}')`);
   assert.equal((await act(owner, -1)).bits & 32, 0);
-  assert.equal((await act(visitor, 16, { slot: 1 })).ok, true);
+  const sent = [], BL = { net: { state: { interiors: true, selfId: visitor.id }, interior: msg => sent.push(msg) } };
+  runInNewContext(readFileSync(new URL("../../src/js/bedroom-use.js", import.meta.url), "utf8"), { window: { BL }, document: { hidden: false } });
+  let revoked = 0;
+  const client = BL.bedroomUse.create({ key, revision }, () => {}, () => revoked++, () => {});
+  const deliver = async () => {
+    const { i, seq, slot } = sent.shift();
+    const frame = await act(visitor, i, { slot });
+    client.receive({ ...frame, seq });
+    return frame;
+  };
+  client.step(0, true, true);
+  await deliver();
+  client.request(16, true, () => true);
+  assert.equal((await deliver()).ok, true);
+  assert.equal(client.held, 16);
   move(guest, 40, 40);
   const count = guest.ws.frames.length;
   sql.exec(`UPDATE bedroom_layouts SET designs='{"active":0}'; DELETE FROM bedroom_interiors`);
+  client.step(5, true, true);
+  assert.equal((await deliver()).taken[0][1], visitor.id);
+  assert.equal(client.held, 16);
+  assert.equal(revoked, 0);
+  assert.deepEqual(sent, []);
+  assert.equal(visitor.saved.slot, 0);
   interiors.refreshLayout(room, key, 0);
   assert.equal(visitor.saved.slot, 0);
   assert.equal((await act(visitor, -1)).taken[0][1], visitor.id);

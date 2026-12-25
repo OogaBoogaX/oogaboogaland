@@ -73,7 +73,7 @@ No audio is published. The listener stays muted and can change the choice while 
   to listener or removes them. Their place counts against the speaker cap all the while, so the stage never reshuffles.
   Back and speaking again (Ooga Chat does it by itself), their tile carries on where it stood; still gone when the hold
   ends, the roster shows them gone. A microphone that only publishes again after a failed connection (`publish/close`
-  with `recover`) keeps the place, rank and tile the same way; Leave voice is the speaker's own word and gives the place
+  with `recover`) keeps the place, rank and tile the same way. Listen only is the speaker’s own choice and gives the place
   (and a co-host's rank) up.
 - **Mute:** a host or co-host can mute a speaker; only the speaker can unmute themselves (X Spaces' rule). Move to
   listener ends their lease. Remove from chat closes every connection of that account to the chat and keeps it out of
@@ -82,7 +82,9 @@ No audio is published. The listener stays muted and can change the choice while 
 
 ## Requests
 
-- A listener sees **Request to speak** in place of Join voice. After a request, that button reads **Cancel request** on the island and **Requested · Cancel** in the standalone app.
+- Both pages offer **React**, **Ask to speak** and **Leave chat** to a listener. A pending request changes the middle
+  action to **Cancel request**. An invitation has its own Start speaking button. An eligible listener can use Join voice.
+  A speaker gets Mute or Unmute and **Listen only** between React and Leave chat. The input picker is in Menu.
   A requester's tile carries a small microphone badge. The raised hand keeps its meaning for speakers only.
 - The host and co-hosts see a **Requests** bell with its count in the chat's bar; it drops the queue from the bar over
   the top of the live view (never pushing the view or the roster, and scrolling itself past what the panel has room
@@ -102,7 +104,7 @@ No audio is published. The listener stays muted and can change the choice while 
 - **Decline:** the request goes; the person may ask again after 60 s. Cancel takes a request back at any time.
 - One request an identity a chat; the queue holds at most 50 a chat (a full queue refuses, retryable).
 - **Open stage**: the host (alone) can switch it on at the top of the Requests pop-up ("Open stage: anyone who asks may
-  speak"); everyone sees an Open stage tag beside the chat's title while it is on, and on the island Request to speak
+  speak"); everyone sees an Open stage tag beside the chat's title while it is on, and on both pages Ask to speak
   reads Speak now. While it is on, every request is approved the
   moment it is made, as an invite, and switching it on approves everyone waiting. Removed accounts stay out and the
   speaker cap still holds.
@@ -146,13 +148,13 @@ joins, Stay changes nothing. Its host instead ("You host <title>. Hand it to a c
 stepping down. Only Leave chat, End chat or choosing another chat leaves one.
 
 A host steps down only by handing the chat over or ending it. While hosting they stay on the stage.
-The island disables Leave voice and the standalone app hides it. The island's own Join voice, which otherwise
+Both pages hide Listen only. The island's own Join voice, which otherwise
 leaves a chat for the island's voice, only says so in a toast. Leave chat opens **Choose who hosts
 the chat after you leave**: one button a co-host, "Make <name> host and leave", connected co-hosts first, the
 longest-serving of them amber, and Cancel; the chat is handed over (`handover`) and only then left. A co-host whose
 connection dropped stays listed but dimmed, "Reconnecting…" under it, since handed the chat they would leave it with no
 host there; the picker follows them as they drop or come back, and with every co-host reconnecting it says to wait for
-them or end the chat. With no co-host, Leave chat is disabled on the island and hidden in the standalone app. End chat remains available. A host's dropped connection
+them or end the chat. With no co-host, both pages hide Leave chat. End chat remains available. A host's dropped connection
 still waits a minute and passes to a co-host, as below.
 
 **OBL** (`src/js/cloud-panel.js`): the same Chats list and chat view in the sheet's cloud tab, through the same shared
@@ -180,7 +182,7 @@ emoji buttons. The account lives in the top-right menu. Sign out asks a host fir
 If they sign out, a co-host takes the chat over in about a minute, or with none it ends then,
 unless they sign back in. A speaker who signs out (or reloads) and rejoins the same chat as the same account within that
 minute speaks again by themselves, muted or live as they were: the tab keeps the chat, the account and the microphone's
-mute in sessionStorage (`ooga-chat-voice-back`), stamped as the page signs out or goes, and Leave voice, Leave chat, End
+mute in sessionStorage (`ooga-chat-voice-back`), stamped as the page signs out or goes, and Listen only, Leave chat, End
 chat, being moved to listener or removed, or the chat ending forget it.
 
 **Who the island sees in chats.** Each chat tells the island room its title and counts as they change (the Room's RPC
@@ -262,7 +264,7 @@ Add `&roster=crowd` to have all the sample listeners throw at your target at the
 |---|---|---|
 | a request arrives | host and co-hosts | the Requests bell's count, the cloud tab's unread badge (`sheet.setBadge`) while the panel is not watched, a toast "bea asked to speak" (at most one every 5 s, joined into "bea and 2 others asked to speak"), a soft chime once a burst |
 | approved or invited | the requester | the invite card and a toast; a chime |
-| declined | the requester | the footer goes back to Request to speak; a quiet note "Your request wasn't accepted" |
+| declined | the requester | the footer goes back to Ask to speak; a quiet note "Your request wasn't accepted" |
 | muted by a host | the speaker | a toast "A host muted you" |
 | moved to listening | the speaker | a toast "A host moved you to listening" |
 | offered co-hosting | that person | the co-host card, focused |
@@ -357,7 +359,7 @@ Everything audience protocol 1 has (docs/ooga-chat-app.md), with these differenc
 
   | type | fields | who |
   |---|---|---|
-  | `ask` | | a listener: Request to speak |
+  | `ask` | | a listener choosing Ask to speak |
   | `cancel` | | the asker: Cancel |
   | `decline` | | the invited: Not now |
   | `invite` | `id` | a host or co-host, to anyone they outrank who isn't on the stage |

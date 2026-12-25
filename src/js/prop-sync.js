@@ -1,6 +1,7 @@
 // The island's loose props (physics.js) in step for signed-in players, on the crew's host (npc-sync.js): the room's
 // elected page (`net.state.hostId`) simulates them as always and sends what moved; every other page showing the
 // island stops simulating and plays them back, and sends its own rounds, blows and pokes at a prop to the host.
+// With server-props-v1 every page follows the private island physics writer, even the elected NPC host.
 // Signed out, with no room, or under a host that sends nothing this page can read (another build, Canvas 2D, which
 // has no props), each page simulates its own, as before.
 //
@@ -20,11 +21,24 @@
 // Nothing here allocates a frame; a sent frame reuses one buffer and a view per length, a heard one costs its view.
 (() => {
   "use strict";
-  const BL = window.BL = window.BL || {};
+  const BL = globalThis.BL = globalThis.BL || {};
   const MAGIC = 0x31504f52, HEADER = 10, RECORD = 14, FULL = 1;
   const HOME = 0, MOVING = 1, REST = 2, UNSENT = 255;
   const SEND_S = 1 / 15, EASE_S = SEND_S * 1.2, FULL_S = 3, HANDOVER_S = 2, SNAP = 4, ASK_S = 2, ASK_MAX_S = 32;
   const POS = 256, TURN = 32767 / Math.SQRT1_2;
+
+  // Both the browser host and the staging authority use this record layout.
+  const encode = (world, out, S, HOME_AT, o, i, state) => {
+    out.setUint8(o, i);
+    if (state === HOME) { out.setUint8(o + 1, HOME); for (let k = 2; k < RECORD; k += 2) out.setInt16(o + k, 0, true); return; }
+    world.read(i, S); world.restAt(i, HOME_AT);
+    let m = 3;
+    for (let k = 4; k < 7; k++) if (Math.abs(S[k]) > Math.abs(S[m])) m = k;
+    const sign = S[m] < 0 ? -TURN : TURN;
+    out.setUint8(o + 1, state | (m - 3) << 2);
+    for (let k = 0; k < 3; k++) out.setInt16(o + 2 + 2 * k, Math.max(-32767, Math.min(32767, Math.round((S[k] - HOME_AT[k]) * POS))), true);
+    for (let k = 3, w = o + 8; k < 7; k++) if (k !== m) { out.setInt16(w, Math.max(-32767, Math.min(32767, Math.round(S[k] * sign))), true); w += 2; }
+  };
 
   const create = ({ physics, net = BL.net, onHome = null }) => {
     const N = BL.physics.MAX_BODIES;
@@ -44,20 +58,10 @@
       if (world.count !== sigCount) { sigCount = world.count; sig = world.signature(); }
       return true;
     };
-    const live = () => net.state.room === "live" && net.state.props && net.state.hostId > 0;
+    const owner = () => net.state.serverProps ? -1 : net.state.hostId;
+    const live = () => net.state.room === "live" && net.state.props && !!owner();
 
     // ---- the host ----
-    const encode = (o, i, state) => {
-      out.setUint8(o, i);
-      if (state === HOME) { out.setUint8(o + 1, HOME); for (let k = 2; k < RECORD; k += 2) out.setInt16(o + k, 0, true); return; }
-      world.read(i, S); world.restAt(i, HOME_AT);
-      let m = 3;
-      for (let k = 4; k < 7; k++) if (Math.abs(S[k]) > Math.abs(S[m])) m = k;
-      const sign = S[m] < 0 ? -TURN : TURN;
-      out.setUint8(o + 1, state | (m - 3) << 2);
-      for (let k = 0; k < 3; k++) out.setInt16(o + 2 + 2 * k, Math.max(-32767, Math.min(32767, Math.round((S[k] - HOME_AT[k]) * POS))), true);
-      for (let k = 3, w = o + 8; k < 7; k++) if (k !== m) { out.setInt16(w, Math.max(-32767, Math.min(32767, Math.round(S[k] * sign))), true); w += 2; }
-    };
     const publish = (dt) => {
       if (!hosting) return;
       const state = net.state;
@@ -71,7 +75,7 @@
       for (let i = 0; i < world.count; i++) {
         const now = !world.asleep(i) ? MOVING : world.displaced(i) || !world.atHome(i) ? REST : HOME;
         if (now !== SENT[i]) changed = true;
-        if (full ? now !== HOME : now === MOVING || now !== SENT[i]) encode(HEADER + RECORD * n++, i, now);
+        if (full ? now !== HOME : now === MOVING || now !== SENT[i]) encode(world, out, S, HOME_AT, HEADER + RECORD * n++, i, now);
         SENT[i] = now;
       }
       if (full) sinceFull = 0;
@@ -110,12 +114,12 @@
     };
     const frame = (data) => {
       const state = net.state;
-      if (!live() || state.hostId === state.selfId || !bodies()) return;
+      if (!live() || owner() === state.selfId || !bodies()) return;
       const view = new DataView(data), n = data.byteLength >= HEADER ? view.getUint8(9) : -1;
       if (n < 0 || data.byteLength !== HEADER + RECORD * n || view.getUint32(4, true) !== sig) return;
       const full = (view.getUint8(8) & FULL) !== 0;
       // The first frame from a host is where everything is now; a delta alone could leave a body behind.
-      if (confirmed !== state.hostId) { if (!full) return; confirmed = state.hostId; snap = !following; }
+      if (confirmed !== owner()) { if (!full) return; confirmed = owner(); snap = !following; }
       stats.heard++;
       if (full) SEEN.fill(0);
       for (let r = 0, o = HEADER; r < n; r++, o += RECORD) {
@@ -157,7 +161,7 @@
 
     // Once a frame, before the scene steps its props: true when another page simulates them and they were played back.
     const update = (dt) => {
-      const state = net.state, on = bodies() && live(), host = on && state.hostId === state.selfId;
+      const state = net.state, on = bodies() && live(), host = on && owner() === state.selfId;
       if (host && !hosting) {
         // Elected: carry on from exactly what this page shows, and say where everything is.
         release();
@@ -166,13 +170,13 @@
       hosting = host;
       let next = false;
       if (on && !host) {
-        if (confirmed === state.hostId) { next = true; handover = 0; }
+        if (confirmed === owner()) { next = true; handover = 0; }
         // A new host's first frame is waited for a moment where this page was already following, rather than
         // simulating a second copy in between.
         else {
           if (following && (handover += dt) <= HANDOVER_S) next = true;
           // Its first FULL frame may have gone by before this page listened, or been refused: ask, ever less often.
-          if (asked !== state.hostId) { asked = state.hostId; askIn = ASK_S; askEvery = 2 * ASK_S; }
+          if (asked !== owner()) { asked = owner(); askIn = ASK_S; askEvery = 2 * ASK_S; }
           if ((askIn -= dt) <= 0) { askIn = askEvery; askEvery = Math.min(ASK_MAX_S, askEvery * 2); tell("f", 0, 0, 0, 0, 0, 0); }
         }
       } else { confirmed = 0; handover = 0; asked = 0; }
@@ -215,5 +219,5 @@
     const dispose = () => { suspend(); unsubscribe(); world = null; };
     return { update, publish, shot, blow, knock, reset, suspend, dispose, stats, get following() { return following; }, get hosting() { return hosting; } };
   };
-  BL.propSync = { create, MAGIC, HEADER, RECORD, SEND_S };
+  BL.propSync = { create, encode, MAGIC, HEADER, RECORD, SEND_S };
 })();

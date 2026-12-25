@@ -18,6 +18,7 @@ import { appearances, visibleRevisions } from "./appearance-revisions.js";
 import { roomKeys } from "./main-room.js";
 import { announce, invalidateFiles, withdrawAll } from "./character-repos.js";
 import { revokeChats } from "./chat-revoke.js";
+import { revokeHome } from "./socket-home.js";
 import { deleteAllSessions } from "./db.js";
 import { allowed, fromSite, getSessionFromRequest, json, readBody } from "./http.js";
 import { PAUSES } from "./open-joining.js";
@@ -163,6 +164,7 @@ const act = async (env, me, body, now) => {
   if (action === "ban") {
     await env.DB.prepare("UPDATE players SET banned_at = ?, ban_reason = ? WHERE id = ?").bind(now, `${reason} (by ${me.id})`, them.id).run();
     await deleteAllSessions(env.DB, them.id);
+    await revokeHome(env, them.id);
     // Out of both rooms now; one that cannot be reached puts them out at its next sweep.
     if (env.ROOM) await Promise.allSettled(["island", "emberden-aquarium"].map(async (name) => env.ROOM.getByName(name).forgetEquipment(them.id)));
     await revokeChats(env, { id: `ob_${them.id}` }, "logout-all").catch(() => 0);

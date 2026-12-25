@@ -211,10 +211,10 @@
       if(i===near)return;
       near=i;panel.hidden=i<0;
       if(i<0)return;
-      label.textContent=names[i]+" · Lift";
+      label.textContent="Lift · "+(i+1)+" "+names[i];
       for(let n=0;n<3;n++){
         buttons[n].hidden=n===i;
-        buttons[n].textContent=(n===i+1?"↑ ":n===i-1?"↓ ":"")+(n+1)+" "+names[n];
+        buttons[n].textContent=(n>i?"↑ ":"↓ ")+(n+1)+" "+names[n];
       }
     };
     const ride=(guest,start,end)=>{
