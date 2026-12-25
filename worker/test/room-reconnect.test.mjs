@@ -51,7 +51,7 @@ const host = async ({ rows = [{ handle: "New-Ooga", github_login: "owner" }], na
   return h;
 };
 
-test("regression: the original island still checks bedroom doors and voices when its sockets wake during a drain", async t => {
+test("regression: the original island still checks bedroom doors, voices and seating when its sockets wake during a drain", async t => {
   const names = ["owner", "guest", "visitor"];
   const h = await host({ rows: names.map(handle => ({ handle })) });
   const DB = memoryD1(new URL("../migrations/", import.meta.url));
@@ -69,8 +69,11 @@ test("regression: the original island still checks bedroom doors and voices when
     const { ws } = await h.join(i + 1, name);
     h.send(ws, { t: "body", name });
     h.send(ws, { t: "zone", name: "hq" });
+    h.send(ws, { t: "hub", on: true });
     h.send(ws, pose(i === 2 ? 22 : 37));
-    h.room.saveAttachment(h.room.players.get(i + 1));
+    const p = h.room.players.get(i + 1);
+    if (i < 2) p.interior = { key: "HQ-34", revision: "r1", slot: 0, i: 17 + i, x: p.x, z: p.z, until: START + 20000 };
+    h.room.saveAttachment(p);
   }
   assert.equal(h.room.players.get(2).bedroom.key, "HQ-34");
   h.env.MOVEMENT_HOST = "drain";
@@ -85,6 +88,11 @@ test("regression: the original island still checks bedroom doors and voices when
   const plan = room.voicePlan();
   assert.deepEqual([...plan.get(1)], [2]);
   assert.deepEqual([...plan.get(3)], []);
+  // When the owner stands, only occupants should learn who is still seated.
+  const owner = room.players.get(1);
+  protocol.interiors.leave(room, owner);
+  assert.deepEqual(owner.ws.sent.findLast(m => m.t === "interior")?.taken, [[18, 2]]);
+  assert.equal(visitor.ws.sent.some(m => m.t === "interior"), false);
 });
 
 test("contract: an older tab can claim its alias, follow the crew and reconnect without catalog storage", async () => {

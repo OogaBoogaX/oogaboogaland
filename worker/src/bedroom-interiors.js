@@ -13,7 +13,7 @@ const lower = [1,3,8,10,12,32,34,36,38,40,46,48,50,52,54,56,58,60,66,68,70,72,74
 const bedId = key => lower[roomKeys.indexOf(key)];
 const atHome = (room, key) => !!room.players.get(room.hostId)?.homeBeds?.includes(bedId(key));
 const defaults = (1 << 11) | (1 << 12); // candle and torch
-const admitted = (room, p, key) => !privacy(room.env) ||
+const admitted = (room, p, key) => !privacy(room.env, room.ctx?.id?.name) ||
   !!room.bedrooms && p.bedroom?.key === key && room.bedrooms.rooms.get(key) === p.bedroom;
 const chair = i => i >= 16 && i < 20;
 const present = p => !p.cabinet && p.visible && p.inHub && !p.held && p.bedroomPose && p.body && !p.body.startsWith("gorilla:");
