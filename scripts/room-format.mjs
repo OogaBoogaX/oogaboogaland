@@ -138,11 +138,14 @@ export const reviewRoom = (text, pilot = false) => {
     interactions: actions.map(a => a.kind), review, activation: false };
 };
 
+export const readRoomFile = file => {
+  const stat = lstatSync(file);
+  requireField(stat.isFile() && stat.size <= LIMIT, "file");
+  return new TextDecoder("utf-8", { fatal: true }).decode(readFileSync(file));
+};
+
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const args = process.argv.slice(2), pilot = args[0] === "--pilot";
   if (args.length !== (pilot ? 2 : 1)) throw new Error("Expected [--pilot] <room-data.json>");
-  const stat = lstatSync(args.at(-1));
-  requireField(stat.isFile() && stat.size <= LIMIT, "file");
-  const text = new TextDecoder("utf-8", { fatal: true }).decode(readFileSync(args.at(-1)));
-  console.log(JSON.stringify(reviewRoom(text, pilot), null, 2));
+  console.log(JSON.stringify(reviewRoom(readRoomFile(args.at(-1)), pilot), null, 2));
 }

@@ -293,6 +293,29 @@ the owner. Only use [complete](#finish-a-partial-migration) for missing files.
 The check does not publish, verify ownership, change permissions or replace
 the [offline importer](#reviewed-offline-copies).
 
+### Compare two bakes before replacing one
+
+Keep your published JSON as the reference. Run your own trusted builder
+separately and save the new JSON to another file. After the same builds
+as above, use a new output directory.
+
+```sh
+node scripts/compare-bakes.mjs your-login reference.json fresh.json untracked/comparison
+```
+
+Both files must validate for the same cast member. The tool reads only
+data. Open `comparison.png` to compare the reference (top) with the new
+body (bottom). The columns show portrait, standing, walking, seated,
+aiming, reloading, bare head, axe and stride. Check hands, props, feet
+and head alignment in both rows.
+
+In `report.json`, `sameFile` compares the original bytes. The two digests
+identify the validated bodies. Review changed top-level `sections` and
+`rig` fields even when `differences` is empty. A difference in the sampled
+views or poses sets exit status 1 and leaves the evidence for review.
+Matching samples cannot prove every animation or that the second file
+came from a fresh build. Nothing is installed or published.
+
 ### Audit the whole custom cast
 
 After both builds, run this in the same clean OBL checkout.

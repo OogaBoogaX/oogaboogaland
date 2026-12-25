@@ -20,6 +20,38 @@ This checks structure and preliminary budgets only. It cannot certify
 that a design fits a door or is safe to render. No personal script, URL,
 HTML, permission, door identifier or network action is part of this format.
 
+## Check a destination and preview the room
+
+Build the game and Worker data as for the [room editor preview](character-repos.md#preparing-a-room-change).
+With Chrome available, choose an ordinary bedroom key and a new directory.
+
+```sh
+node scripts/interior-preview.mjs HQ-13 /path/to/room-data.json untracked/study
+```
+
+The tool reads the door from the built island and checks it against the
+Worker's eligible bedrooms. It uses the plain shell and default bed. It
+does not look up who owns the room or load anyone's live furnishings.
+
+- `scripts/room-geometry.mjs` checks all transformed vertices, even those
+  hidden or unused, against the room. It limits the sum of vertex and
+  index counts across instances to 400,000. It checks each face and the
+  full arc of each proposed turn against the entry, walking path, switches,
+  window, bed and exits. At most one turn per node is allowed.
+- Look in `review.json` for the part or anchor and the space it touches.
+  The checks use conservative boxes. One part can raise several flags.
+  For a design with clearance flags, the tool exits with status 1 and
+  does not render. Change the source and check again at the intended door.
+- On a clear result, `scripts/room-canvas.mjs` draws the design in the
+  same detached editor as the existing layout preview. Compare
+  `day.png` and `night.png` for the two part brightness settings under
+  fixed editor lighting. If requested, `turn.png` shows the final angles
+  in daylight. Water stays still. Seat and feeding requests are inert.
+
+These static views cannot certify playability. They do not simulate
+occupancy, collisions between furnishings, partitions, custom bed positions,
+motion or interaction reach. The output never grants access or activates a room.
+
 ## The document
 
 Use `format` equal to `"obl-interior-1"`, a plain `name` (1–64 UTF-16
@@ -32,7 +64,7 @@ production entitlements.
   is floor centre. Positive x points to the bed, y up and z toward the
   window. The actual assigned boundary always takes precedence. Passage,
   floor level, door, window and partitions belong to OBL.
-- Maximum 2 MiB of JSON, 96 geometries, 96 nodes, 40,000 stored vertices,
+- Maximum 2 MiB of JSON, 96 geometries, 1–96 nodes, 40,000 stored vertices,
   30,000 stored faces and 60,000 triangles after instancing. Count even
   hidden nodes and the bed decoration. Each polygon costs its size minus two.
 - Use up to 16 pictures with integer `width` and `height` of 1–256,
@@ -64,7 +96,8 @@ height (each within ±16), and optional `add` from 0 to 1.
 Each node has a unique `name`, `place` equal to `"room"`, a `geometry`
 index, `position`, `rotation` and `scale` triples, and `day` and `night`
 brightnesses in 0–1. Optional `visible` is boolean. Use local scale
-(positive, up to 16), XYZ Euler angles in radians (within ±8), then
+(positive, up to 16), rotation as x, y, z angles in radians (within ±8, applied in the
+engine’s Z, X, Y order), then
 translation (within ±16 m). There is no parent graph. Optional `bed`
 takes a decoration geometry index and `mattress` equal to `"plain"`.
 Its frame is the existing OBL bed. The island defines sleep and wake.
@@ -92,7 +125,9 @@ persistent state, rewards or player messages.
 - [Cenote](https://github.com/OogaBoogaX/oogaboogaland/issues/1834).
   Inspect the original draft 0 with
   `node scripts/room-format.mjs --pilot /path/to/room-data.json`.
-  The report flags passage parts, the proposed standing mesh, suggested
+  Add a destination check with
+  `node scripts/interior-preview.mjs --pilot HQ-13 /path/to/room-data.json untracked/cenote`.
+  This always produces diagnostics only. The report flags passage parts, the proposed standing mesh, suggested
   motions and excess brightness. It ignores the contents of the draft's
   stand and motion proposals. It never converts or clips the design.
   Keep the level floor and shared entrance. Review the side walls, pool,
@@ -108,5 +143,5 @@ Validate every transformed vertex, swept motion, occupancy and collision
 shape, bed and exit path against each actual destination in the reader,
 preview and game. Recheck on moves and swaps. Require explicit owner choice
 for a slot and preserve private designs, protected originals and the last
-good layout. A rejected file must never replace it. Rendering, moderation,
+good layout. A rejected file must never replace it. In-game rendering, moderation,
 revocation, reduced motion and live sync require separate implementation.
