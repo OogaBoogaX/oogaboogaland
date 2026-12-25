@@ -117,7 +117,7 @@ export function fixtureDriver(controller, rooms, firstLease, micros, controllers
                 "x-serial": String(lease.serial), "x-ticket": ticket } }));
               const ws = response.webSocket;
               if (response.status !== 101 || !ws) throw new Error("Fixture refused");
-              if (ended) { ws.close(1000, "expired"); throw new Error("Expired lease"); }
+              if (ended) { ws.accept(); ws.close(1000, "expired"); throw new Error("Expired lease"); }
               peers.set(slot, ws);
               opened++;
               ws.addEventListener("close", () => { if (peers.get(slot) === ws) fail("socket-close"); });

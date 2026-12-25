@@ -480,6 +480,20 @@ test("regression: a fixture kick identifies the failing gate without copying arb
     assert.equal(driver.stats().failure, expected);
     assert.equal(driver.stats().online, 0);
   }
+  // A kick on one lane can end the driver while another upgrade is in flight.
+  // workerd requires accept before close even when we never use the socket.
+  const active = new EventTarget(), order = [];
+  active.accept = () => active.dispatchEvent(new MessageEvent("message", { data: '{"t":"kick","reason":"expired"}' }));
+  active.close = () => {};
+  const late = { accept() { order.push("accept"); }, close(code, reason) { order.push(code, reason); } };
+  const room = { fetch: request => ({ status: 101, webSocket: request.headers.get("x-slot") === "0" ? active : late }) };
+  const driver = fixtureDriver({ issueFixtures: () => ({ items: [0, 1].map(slot => ({ slot, ticket: "local" })) }) },
+    { getByName: () => room }, lease, 1);
+  t.after(driver.stop);
+  assert.equal(await driver.advance(), false);
+  assert.deepEqual(order, ["accept", 1000, "expired"]);
+  const { failure, opened, closed, online } = driver.stats();
+  assert.deepEqual([failure, opened, closed, online], ["kick-expired", 1, 1, 0]);
 });
 
 test("rule: idle leases abort on the deadline and cancelled reports cannot settle", async t => {
