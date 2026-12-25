@@ -157,7 +157,12 @@ test("contract: a scripted command selects a server landmark, blocks immediate f
   authority.pose(p, command);
   assert.equal(p.x, 0);
   p.sharedFight = null;
+  authority.pose(p, { j: 5 });
+  t.mock.timers.tick(2000);
+  command.j = 5;
+  command.f = 99;
   authority.pose(p, command);
+  assert.deepEqual([command.j, command.f, p.outsideAnchor.burn], [1, 75, 0]);
   assert.deepEqual([p.x, p.y, p.z, p.yaw], [1, 0, -15, 0]);
   assert.equal(sent.at(-1).landing, true);
   assert.equal(parseClientMessage('{"t":"shot","aim":[4,0]}'), null);

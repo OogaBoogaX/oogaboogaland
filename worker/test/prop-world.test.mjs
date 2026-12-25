@@ -171,17 +171,20 @@ test("rule: replacing a movement assignment before flush invalidates a queued ac
   t.mock.timers.enable({ apis: ["Date", "setTimeout"], now: 1000 });
   const calls = [];
   const p = { ...poke, id: 4, body: "fixture", props: true, seat: { until: 5000 }, zone: "outside", ws: {} };
-  let lease = {};
+  let lease = { owner: 1, generation: 1, session: "one" };
   const h = propHome({ islandName: "island:2", players: new Map([[4, p]]), npcEligible: () => true,
     motion: { assignment: () => lease }, env: { ROOM: { getByName: () => ({ propsUpdate: q => calls.push(q) }) } } });
-  h.renew([p]);
+  for (const change of [{ owner: 2 }, { generation: 2 }, { session: "two" }]) {
+    h.renew([p]);
+    h.input(p, poke);
+    lease = { ...lease, ...change };
+    t.mock.timers.tick(40);
+    await Promise.resolve();
+    assert.equal(calls.at(-1).actions.length, 0, JSON.stringify(change));
+  }
+  assert.equal(calls.length, 3);
   h.input(p, poke);
-  lease = {};
   t.mock.timers.tick(40);
-  await Promise.resolve();
-  assert.equal(calls[0].actions.length, 0);
-  h.input(p, poke);
-  t.mock.timers.tick(40);
-  assert.equal(calls[1].actions.length, 1);
-  assert.equal(calls[1].actions[0].id, undefined);
+  assert.equal(calls[3].actions.length, 1);
+  assert.equal(calls[3].actions[0].id, undefined);
 });

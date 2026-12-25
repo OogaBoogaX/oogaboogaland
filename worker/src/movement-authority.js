@@ -143,7 +143,6 @@ export function movementAuthority(room, surface) {
   function pose(p, input) {
     const a = anchor(p), now = Date.now(), dt = Math.max(0, now - a.at) / 1000;
     if (!p.body) return restore(p);
-    if (input?.landmark && arrive(p, a, input.landmark, now)) return;
     const limited = turn(a, p.yaw, now);
     a.at = Math.max(a.at, now);
     // Separate budgets for running, vertical travel (jumps, flight and
@@ -166,11 +165,15 @@ export function movementAuthority(room, surface) {
     if (grounded && !prior) a.fuel = Math.min(1, a.fuel + dt / (4 * tank));
     if (a.fuel > .2) a.recovering = false;
     a.tank = tank;
-    a.burn = !a.recovering && a.fuel > 0 ? power : 0;
+    // Charge the preceding interval even on the landing pose. Arriving
+    // stops thrust and the observer sees the server's remaining fuel.
+    const landed = input?.landmark && arrive(p, a, input.landmark, now);
+    a.burn = !landed && !a.recovering && a.fuel > 0 ? power : 0;
     if (input?.j) {
       input.j = gorilla ? 0 : 1 | (a.burn << 1);
       input.f = a.fuel < 1 ? Math.round(100 * a.fuel) : undefined;
     }
+    if (landed) return;
     if (grounded || a.ceiling === undefined) a.ceiling = a.y + 3;
     // Reserve the ballistic apex of a double jump or released thrust.
     // Without fresh power the reserve cannot compound on successive poses.

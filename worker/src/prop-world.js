@@ -10,6 +10,8 @@ export const PROP_ROOM = "island-props";
 const LIFE = 9000;
 const { MAGIC, HEADER, RECORD, SEND_S } = propSync;
 const fresh = (q, now) => q.until > now && q.until <= now + LIFE;
+// Every renewal hands out a new lease object for the same membership.
+const same = (a, b) => !!a && a.owner === b.owner && a.generation === b.generation && a.session === b.session;
 
 function piecesWorld(surface) {
   const world = physics.create(surface);
@@ -206,9 +208,9 @@ export function propHome(room) {
     timer = null;
     const now = Date.now(), q = { home, token, request: ++request, until: now + LIFE, refresh, actions: [], walkers: [] };
     refresh = false;
-    for (const row of actions) if (row.until > now && actor(row.p) === row.assignment) q.actions.push(row.input);
+    for (const row of actions) if (row.until > now && same(actor(row.p), row.assignment)) q.actions.push(row.input);
     actions.length = 0;
-    for (const [p, row] of walks) if (row.until > now && actor(p) === row.assignment) q.walkers.push(row.input);
+    for (const [p, row] of walks) if (row.until > now && same(actor(p), row.assignment)) q.walkers.push(row.input);
     walks.clear();
     if (!renew && !q.refresh && !q.actions.length && !q.walkers.length) return;
     renew = false;

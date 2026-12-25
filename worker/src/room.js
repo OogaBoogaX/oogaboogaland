@@ -1467,7 +1467,10 @@ export class Room extends DurableObject {
     }
     this.roster?.welcomed(p);
     // A message of its own after welcome, so a page that does not know chat ignores it; empty after the room slept.
-    this.send(server, { t: "chat-history", messages: p.suite ? [] : this.chat.list() });
+    const lines = p.suite ? [] : this.chat.list();
+    // After a wake the ring can hold a line that the others here have yet to be sent (public-commons.js).
+    if (this.publicChat && lines.length) p.chatFrom = lines.at(-1).id;
+    this.send(server, { t: "chat-history", messages: lines });
     this.sendLinks(p);
     if (this.aquarium) {
       if (!resumed) this.showSuites(p);
@@ -2368,7 +2371,7 @@ export class Room extends DurableObject {
   }
 
   publicLine(message) {
-    for (const p of this.players.values()) if (!p.suiteEntry && this.inCommons(p)) this.send(p.ws, message);
+    for (const p of this.players.values()) if (!p.suiteEntry && this.inCommons(p) && !(message.id <= p.chatFrom)) this.send(p.ws, message);
   }
 
   retryLine(key, fingerprint, clientId) {

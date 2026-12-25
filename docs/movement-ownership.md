@@ -104,8 +104,8 @@ uncertain members lose the voice and action adapters, until each is read
 back. A pose write, view read or topology read with no answer changes no
 assignment: the pass counts as failed and waits. A listener's remote view
 survives one failed pass and replays from its acknowledged cursor. A second
-failure in a row clears it. A member the directory refuses does not stop
-renewal or delivery for the rest of the home. Individual private calls have a
+failure in a row clears it. A directory refusal delays only that member's next
+attempt. Even repeated refusals leave the other listeners' views and renewals intact. Individual private calls have a
 two-second deadline. Retry delays range from half a second to five seconds.
 Hold, exit and revocation invalidate the voice and action adapters immediately.
 The optional interaction subclass can supply a receipt service and its expiry
@@ -197,7 +197,9 @@ binding. Group action recovery for the duration of one movement pass so
 renewal of a crowded home can share a single directory command.
 The socket home remains stable while movement ownership changes. A remote
 state delta carries only public membership changes and eligible outside
-poses. Local players win over delayed remote membership. A missing graph
+poses (position and yaw). This pilot keeps jetpack, weapon, pet, rest and
+gorilla stance details local to the socket home. A player on another home
+can see someone fly without seeing their pack. Local players win over delayed remote membership. A missing graph
 clears the remote view. Repeated resync requests back off. Three in a row on
 the same membership fail the pass. A newer membership revision restarts that
 count, and more than eight in a row with no view served fail it whatever the
@@ -269,7 +271,9 @@ The composed staging profile sets `SITE_COMMONS=1` to keep one public chat
 ring across numbered homes and ordinary venues. The original Commons
 authority accepts public text, deduplicates client retries and batches
 lines for occupied Rooms. A Room catches up from the last 100 lines on
-first use or a delivery gap. Private suites keep their existing boundaries. A full ring or a prolonged outage can lose lines.
+first use or a delivery gap. A woken Room fills its ring silently and shows its
+players what came after the writer's previous batch. Lines held back by an outage
+go out with the next one. A full ring can lose lines. Private suites keep their existing boundaries.
 This replaces the outside pilot's direct chat delivery only. Reactions,
 combat and movement do not depend on the Commons writer.
 

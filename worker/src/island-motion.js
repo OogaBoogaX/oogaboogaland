@@ -95,7 +95,7 @@ export function islandMotion(room) {
     } finally { clearTimeout(timer); }
   }
   let plan = null, refresh = false, running = null, pending = false, retry = 0, renew = 0;
-  let revision = 0, backoff = 500, resyncs = 0, unserved = 0;
+  let revision = 0, backoff = 500, resyncs = 0, unserved = 0, memberRetry = Infinity;
   // Only one pass runs per home. Keep the failed operation, never the
   // exception text or the members of the affected group.
   let stage = "reconcile";
@@ -135,7 +135,10 @@ export function islandMotion(room) {
       if (!p.held) room.saveAttachment(p);
     }
     const e = entries.get(p.id);
-    if (e && !current(e)) notify(e, null);
+    if (e && !current(e)) {
+      e.retryAt = 0;
+      notify(e, null);
+    }
     invalidate();
     kick();
   }
@@ -193,20 +196,45 @@ export function islandMotion(room) {
     return byOwner;
   }
 
+  function recordFailure(error) {
+    if (!stats.failures) {
+      stats.firstStage = stage;
+      stats.firstReason = classify(error);
+      stats.firstAt = Date.now();
+    }
+    stats.failures++;
+    stats.failureStage = stage;
+    stats.lastAt = Date.now();
+  }
+
   async function pass() {
-    // One player the directory refuses must not stop renewal and delivery for
-    // the rest of the home. Keep the first error and raise it after the pass,
-    // so it is still counted and backed off. No answer at all means the
-    // service is unreachable: ask no further player in this pass.
-    let deferred = null, reachable = true;
+    // A refusal is local to that membership. No answer at all still
+    // stops directory calls and backs off the entire home after delivery.
+    let deferred = null;
+    memberRetry = Infinity;
     const attempt = async e => {
-      if (!reachable) return;
-      try { await reconcile(e); }
-      catch (error) {
+      if (deferred) return;
+      if (e.retryAt > Date.now()) {
+        memberRetry = Math.min(memberRetry, e.retryAt);
+        return;
+      }
+      try {
+        await reconcile(e);
+        e.retryAt = e.delay = 0;
+      } catch (error) {
         e.uncertain = true;
         notify(e, null);
-        deferred ??= error;
-        reachable = answered.has(error?.message);
+        if (!answered.has(error?.message)) {
+          deferred = error;
+          return;
+        }
+        recordFailure(error);
+        peers?.clear(e.player);
+        e.sent = -1;
+        e.rows.clear();
+        e.delay = Math.min(5000, e.delay ? 2 * e.delay : 500);
+        e.retryAt = Date.now() + e.delay;
+        memberRetry = Math.min(memberRetry, e.retryAt);
       }
     };
     for (const e of entries.values()) if (e.uncertain || !active(e)) await attempt(e);
@@ -380,7 +408,7 @@ export function islandMotion(room) {
     wake = Infinity;
     running = Promise.resolve().then(async () => {
       pending = false;
-      const prior = renew;
+      const prior = renew, priorRetry = memberRetry;
       try {
         stage = "reconcile";
         room.actionBatch?.(true);
@@ -389,14 +417,7 @@ export function islandMotion(room) {
         backoff = 500;
         retry = 0;
       } catch (error) {
-        if (!stats.failures) {
-          stats.firstStage = stage;
-          stats.firstReason = classify(error);
-          stats.firstAt = Date.now();
-        }
-        stats.failures++;
-        stats.failureStage = stage;
-        stats.lastAt = Date.now();
+        recordFailure(error);
         // A second failure in a row clears every remote view. One lost reply
         // repairs itself from each listener's acknowledged cursor.
         if (backoff > 500) peers?.reset();
@@ -416,12 +437,12 @@ export function islandMotion(room) {
         poll();
         // A renewal that fell due while this pass ran was not made by it, and
         // its alarm found the pass running. It needs one more pass at once.
-        if ((pending || entries.size && renew <= Date.now()) && !retry) kick();
+        if ((pending || entries.size && Math.min(renew, memberRetry) <= Date.now()) && !retry) kick();
         else {
           const now = Date.now(), due = probe;
           if (!peers || !entries.size || retry) probe = Infinity;
           else if (probe <= now || probe === Infinity) probe = now + 800;
-          if (retry || renew !== prior || probe !== due) await room.scheduleAlarm();
+          if (retry || renew !== prior || probe !== due || memberRetry !== priorRetry) await room.scheduleAlarm();
         }
       }
     });
@@ -468,7 +489,7 @@ export function islandMotion(room) {
       // or runs as it ends.
       const now = Date.now();
       if (running) return Math.min(probe, renew > now ? renew : Infinity, now + RENEW);
-      return retry || (entries.size ? Math.min(probe, wake, renew || Date.now() + RENEW) : Infinity);
+      return retry || (entries.size ? Math.min(probe, wake, memberRetry, renew || Date.now() + RENEW) : Infinity);
     },
     assignment(p) {
       const e = entries.get(p.id);

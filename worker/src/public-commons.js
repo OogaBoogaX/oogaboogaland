@@ -17,7 +17,9 @@ async function bounded(call) {
 export function publicCommons(room) {
   const central = room.ctx.id.name === "island";
   const authority = () => room.env.ROOM.getByName("island");
-  let last = 0, queued = 0, running = false, reading = null, retry = false;
+  // `last` is the newest line in a home's ring, or the newest one the writer has published. `sent` is the newest a
+  // home's players were sent. A wake forgets both and fills the ring again silently, so they are kept apart.
+  let last = 0, sent = null, queued = 0, running = false, reading = null, retry = false;
 
   // Keep no additional history at the writer. Queue a count, bounded by
   // the existing ring. Delivery retries are safe against the receiver ID.
@@ -26,7 +28,7 @@ export function publicCommons(room) {
     try {
       await new Promise(resolve => setTimeout(resolve, 80));
       const targets = await occupiedRooms(room.env);
-      const lines = room.chat.list().slice(-queued), prior = last;
+      const lines = room.chat.list().filter(line => line.id > last), prior = last;
       queued = 0;
       last = lines.at(-1).id;
       await Promise.allSettled(targets.map(async name => {
@@ -40,7 +42,7 @@ export function publicCommons(room) {
       }));
     } catch {
       // When the directory is down, repeat the bounded tail once. After
-      // that the next successful batch triggers repair at each receiver.
+      // that the next line takes along what the ring still holds.
       if (retry) queued = 0;
       retry = true;
     } finally {
@@ -49,19 +51,18 @@ export function publicCommons(room) {
     }
   }
 
-  function accept(lines, live) {
+  function accept(lines) {
     for (const line of lines) {
       if (line.id <= last) continue;
       last = line.id;
       room.chat.push(line);
-      if (live) room.publicLine({ t: "chat", ...line });
     }
   }
 
-  async function read(live) {
+  async function read() {
     const lines = await bounded(authority().publicHistory());
-    if (!live && !room.players.size) { room.chat = chatLog(); last = 0; }
-    accept(lines, live);
+    if (!room.players.size) { room.chat = chatLog(); last = 0; }
+    accept(lines);
   }
 
   return {
@@ -73,13 +74,23 @@ export function publicCommons(room) {
       if (!running) room.background(publish());
     },
     seed(wake = false) {
-      if (central || !wake && room.players.size) return;
-      return reading ||= read(false).catch(() => {}).finally(() => { reading = null; });
+      if (central || !wake && !reading && room.players.size) return;
+      return reading ||= read().catch(() => {}).finally(() => {
+        reading = null;
+        // Whoever comes into an empty home gets the whole ring as history.
+        if (!room.players.size) sent = last;
+      });
     },
     async receive(prior, lines) {
       if (central || !room.players.size || !lines.length || lines.length > CHAT_KEEP) return;
-      if (last < prior) await read(true);
-      accept(lines, true);
+      // After a wake: the batches before this one reached these players.
+      sent ??= prior;
+      if (last < prior) await read();
+      accept(lines);
+      for (const line of room.chat.list()) if (line.id > sent) {
+        sent = line.id;
+        room.publicLine({ t: "chat", ...line });
+      }
     },
     async say(p, text, clientId, key, fingerprint) {
       const ws = p.ws;

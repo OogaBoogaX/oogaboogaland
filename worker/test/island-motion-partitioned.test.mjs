@@ -5,6 +5,8 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { islandMotion } from "../src/island-motion.js";
+import { propHome } from "../src/prop-world.js";
+import { pieces } from "../src/prop-catalog.js";
 
 // A socket home with only what the adapter touches. `ownerOf` places a player on a movement owner.
 function home(t, ownerOf = () => 1) {
@@ -417,6 +419,26 @@ test("regression: one lost view reply keeps every assignment and remote view in 
   assert.equal(h.motion.stats().failures, 1);
 });
 
+test("regression: a poke and a walk queued as the home renews its leases still reach the loose pieces", async t => {
+  const h = home(t), p = await h.join(1), sent = [];
+  h.room.motion = h.motion;
+  h.room.npcEligible = () => true;
+  h.room.env.ROOM = { getByName: () => ({ propsUpdate: q => sent.push(q) }) };
+  const props = propHome(h.room);
+  Object.assign(p, { props: true, x: pieces[0].x - 1, z: pieces[0].z });
+  props.walk(p);
+  await h.pass(2990);
+  p.x += .1;
+  props.walk(p);
+  props.input(p, { k: "k", a: [0] });
+  const lease = h.motion.assignment(p), renewals = h.calls.filter(op => op === "renew").length;
+  await h.pass(20);
+  assert.equal(h.calls.filter(op => op === "renew").length, renewals + 1);
+  assert.notEqual(h.motion.assignment(p), lease);
+  await new Promise(resolve => setTimeout(resolve, 50));
+  assert.deepEqual(sent.map(q => [q.actions.length, q.walkers.length]), [[1, 1]]);
+});
+
 test("regression: a second failure in a row still clears every remote view", async t => {
   const h = home(t);
   await h.join(1); await h.join(2);
@@ -478,11 +500,24 @@ test("regression: a player the directory cannot admit does not stop the others",
   assert.equal(h.motion.assignment(b)?.owner, 1);
   assert.equal(h.motion.assignment(c), null);
   assert.deepEqual(h.lost(), []);
-  // The refused player is retried after the backoff and admitted once the directory allows it.
+  // Back off only the rejected player. A second refusal must not clear
+  // the other listeners or stop their polls during the longer delay.
+  const resets = h.resets();
+  assert.equal(h.motion.deadline(), Date.now() + 500);
+  await h.pass(250);
+  assert.equal(h.calls.filter(op => op === "admit").length, 3);
+  assert.equal(h.picks(), picks + 2);
+  await h.pass(250);
+  assert.equal(h.motion.stats().failures, 2);
+  assert.equal(h.resets(), resets);
   h.fail.admit.clear();
-  await h.pass(600);
+  await h.pass(999);
+  assert.equal(h.motion.assignment(c), null);
+  assert.equal(h.picks(), picks + 4);
+  assert.equal(h.motion.deadline(), Date.now() + 1);
+  await h.pass(1);
   assert.equal(h.motion.assignment(c)?.owner, 1);
-  assert.equal(h.motion.stats().failures, 1);
+  assert.equal(h.motion.stats().failures, 2);
 });
 
 test("regression: a home replaces the membership a lost connection left, without a failed pass", async t => {

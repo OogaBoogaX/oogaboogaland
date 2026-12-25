@@ -13,9 +13,10 @@ const Room = runInNewContext(code + "\nRoom", { ...protocol, DurableObject: clas
 
 test("contract: one public ring deduplicates a retry on another home and repairs missed batches outside private suites", async () => {
   const rooms = new Map(), jobs = [];
+  let directory = true;
   const env = { ENVIRONMENT: "staging", MOVEMENT_HOST: "partitioned", DESTINATION_ARCADE: "1",
     ROOM: { getByName(name) { return rooms.get(name); } },
-    MOVEMENT_CONTROL: { command: () => ({ ok: true, homes: [{ home: 1, seats: 1 }, { home: 2, seats: 1 }] }) } };
+    MOVEMENT_CONTROL: { command: () => ({ ok: directory, homes: [{ home: 1, seats: 1 }, { home: 2, seats: 1 }] }) } };
   function make(name) {
     const r = Object.assign(Object.create(Room.prototype), {
       ctx: { id: { name } }, env, chat: protocol.chatLog(), chatId: 0, chatBuckets: new Map(),
@@ -51,10 +52,28 @@ test("contract: one public ring deduplicates a retry on another home and repairs
   await a.say(author, "third", "three");
   await Promise.all(jobs);
   assert.deepEqual(listener.ws.map(m => m.text), ["hello", "second", "third"]);
+  // The writer gives up on a line after two refusals. The next line has to bring it.
+  directory = false;
+  writer.aquariumLine({ id: 6, login: "far", display: "Far" }, "fourth");
+  for (let i = 0; i < jobs.length; i++) await jobs[i];
+  assert.equal(listener.ws.length, 3);
+  directory = true;
+  writer.aquariumLine({ id: 7, login: "far", display: "Far" }, "fifth");
+  await Promise.all(jobs);
+  assert.deepEqual(listener.ws.map(m => m.text).slice(3), ["fourth", "fifth"]);
   assert.equal(privateSeat.ws.length + crossing.ws.length, 0);
   const fresh = make("arcade");
   await fresh.publicChat.seed();
-  assert.equal(fresh.chat.size, 3);
+  assert.equal(fresh.chat.size, 5);
+  // Its first player has those as history. The home misses the next batch.
+  const late = join(fresh, 8);
+  fresh.commonsLines = () => { throw new Error("simulated outage"); };
+  writer.aquariumLine({ id: 6, login: "far", display: "Far" }, "sixth");
+  await Promise.all(jobs);
+  delete fresh.commonsLines;
+  writer.aquariumLine({ id: 7, login: "far", display: "Far" }, "seventh");
+  await Promise.all(jobs);
+  assert.deepEqual(late.ws.map(m => m.text), ["sixth", "seventh"]);
   // Fill the unpublished ring in one turn, then retry the next line after delivery.
   fresh.capacity = 200;
   for (let id = 10; id <= 209; id++) assert.ok(fresh.chatBucketFor(id, Date.now()));
