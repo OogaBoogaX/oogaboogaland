@@ -19201,6 +19201,86 @@ body.game-mode .notification-pops, body[data-active-scene="studio"] .notificatio
   --close-face: transparent;
 }
 
+/* Valhodl windows use the same surface for stock, status and navigation. */
+dialog:is(.keep-shop,.keep-map,.keep-talk,.keep-quests) {
+  box-sizing: border-box; padding: clamp(12px,3vw,18px); border: 1px solid var(--ui-edge); border-radius: var(--ui-r);
+  background: var(--ui-glass); color: var(--ui-text); font: 14px/1.4 var(--ui-font); text-shadow: none;
+}
+dialog .keep-shop-head h3 { font: 700 17px/1.2 var(--ui-font); letter-spacing: normal; text-shadow: none; }
+dialog .keep-shop-head .modal-close { position: static; flex: none; width: 44px; height: 44px; border: 0; background: none; box-shadow: none; }
+dialog :is(.keep-shop-note,.keep-shop-purse) { font: 13px var(--ui-font); text-shadow: none; }
+dialog :is(.keep-shop-list,.keep-quests-list,.keep-talk-line) {
+  padding-inline: 0; border: 0; background: none; box-shadow: none; border-radius: 0; text-shadow: none;
+}
+dialog .keep-shop-list > li { padding-block: 8px; font-size: 14px; gap: 8px; }
+dialog .keep-shop-list > li :is(.keep-shop-info,.keep-shop-price) { min-width: 0; overflow-wrap: anywhere; }
+dialog :is(.keep-quest-text,.keep-shop-next,.keep-wright-about,.keep-shop-damage) { font-size: 12px; line-height: 1.4; }
+dialog .keep-shop-price { font-variant-numeric: tabular-nums; font-size: 12px; text-align: right; }
+#keep-player-list > li { grid-template-columns: minmax(0,1fr) minmax(0,40%); }
+#keep-boats-list > li { grid-template-columns: minmax(0,1fr) 96px; }
+#keep-yard-list > li { grid-template-columns: minmax(0,1fr) 100px 112px; }
+#keep-shop-list > li { grid-template-columns: 50px minmax(0,1fr) 96px 108px; }
+#keep-shop-list .keep-arm-picture { width: 100%; height: auto; aspect-ratio: 1; border: 0; background: none; }
+#keep-shop-list .keep-shop-title { flex-wrap: wrap; gap: 5px; }
+#keep-shop-list .keep-equipped { font: 650 12px var(--ui-font); color: #b6f1eb; }
+#keep-shop-list .keep-shop-levels { grid-column: 1 / -1; padding-inline: 0; background: none; border: 0; box-shadow: none; }
+dialog .keep-wright-tabs, #keep-map .keep-map-tools { position: static; display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: 2px; margin-top: 8px; }
+#keep-map .keep-map-view { border: 0; border-radius: var(--ui-r-in); }
+#keep-map .keep-map-canvas { height: clamp(110px,calc(100dvh - 210px),560px); }
+dialog .keep-talk-line { margin: 0; font-size: 15px; }
+dialog .keep-talk-actions { flex-wrap: wrap; padding-top: 10px; border-top: 1px solid var(--ui-edge); }
+dialog .keep-talk-actions button { flex: 1 1 110px; }
+dialog .keep-quest-title { font-size: 14px; }
+dialog .keep-quest-chip { flex: none; padding: 0; font: 650 12px var(--ui-font); letter-spacing: normal; text-transform: none; background: none; color: var(--ui-gold-bright); }
+dialog .keep-quest-chip[data-done=true] { background: none; color: #b6f1eb; }
+dialog :is(.keep-wright-tabs,.keep-talk-actions,.keep-shop-list,.keep-quests) button,
+#keep-quests .keep-quests-reset, #keep-map .keep-map-tools button, #keep-shop-list .keep-shop-levels button {
+  box-sizing: border-box; height: auto; width: auto; min-width: 0; min-height: 44px; padding: 5px; white-space: normal;
+  font: 650 13px/1.25 var(--ui-font); letter-spacing: normal; overflow-wrap: anywhere; border: 0; border-radius: var(--ui-r-in);
+  color: var(--ui-text); background: var(--ui-face); box-shadow: none; text-shadow: none;
+}
+dialog .keep-shop-list button:disabled { color: var(--ui-muted); background: none; }
+dialog .keep-shop-list button:enabled, dialog .keep-wright-tabs button[aria-selected=true],
+dialog .keep-talk-actions button[data-main], #keep-shop-list .keep-shop-levels button:enabled { color: #b6f1eb; background: #24423e; }
+#keep-quests .keep-quests-reset { color: #ffb4a6; }
+dialog:is(.keep-shop,.keep-map,.keep-talk,.keep-quests) button:enabled:hover { filter: brightness(1.2); }
+dialog:is(.keep-shop,.keep-map,.keep-talk,.keep-quests) button:focus-visible { outline: 2px solid var(--ui-gold-bright); outline-offset: -2px; }
+@media (max-width: 520px) {
+  #keep-shop-list > li { grid-template-columns: 38px minmax(0,1fr) minmax(78px,30%); }
+  #keep-yard-list > li { grid-template-columns: minmax(0,1fr) minmax(78px,30%); }
+  :is(#keep-shop-list,#keep-yard-list) > li > .keep-shop-info { grid-row: 1 / 3; }
+  #keep-shop-list > li > .keep-arm-picture { grid-area: 1 / 1 / 3; }
+  #keep-yard-list > li > .keep-shop-info { grid-column: 1; }
+  #keep-shop-list > li > .keep-shop-info { grid-column: 2; }
+  :is(#keep-shop-list,#keep-yard-list) > li > :is(.keep-shop-price,button) { grid-column: -2; text-align: center; }
+  :is(#keep-shop-list,#keep-yard-list) > li > .keep-shop-price { align-self: end; }
+  :is(#keep-shop-list,#keep-yard-list) > li > button { align-self: start; }
+}
+
+/* Keep the opener available beside the weapon row, including when a touch screen uses the side rail. */
+#keep-arms-fan { display: none; }
+#keep-arms-fan[data-open=true] {
+  display: flex; flex-wrap: wrap; gap: 4px; width: min(296px,90vw); height: auto; box-sizing: border-box;
+  inset: auto auto calc(100% + 14px) 0; padding: 10px; background: var(--ui-glass); border-radius: var(--ui-r);
+  border: 1px solid var(--ui-edge); pointer-events: auto;
+}
+#keep-arms-fan::before { content: attr(aria-label); flex-basis: 100%; font: 650 14px var(--ui-font); color: var(--ui-gold-bright); }
+#keep-arms-fan .keep-arm.keep-arm-choice {
+  flex: 1; min-width: 0; width: auto; position: relative; transform: none; transition: none;
+  padding: 8px 0; border: 0; font: 650 12px var(--ui-font); border-radius: var(--ui-r-in); text-shadow: none;
+}
+#keep-arms-fan .keep-arm.keep-arm-choice .keep-arm-picture { width: 44px; height: 44px; }
+#keep-arms #keep-arms-fan button:hover { background: var(--ui-face-hover); }
+#keep-arms #keep-arms-fan [aria-pressed=true] { background: #24423e; color: #b6f1eb; }
+#keep-arms #keep-arms-fan button .keep-arm-picture { background: none; filter: none; }
+#keep-arms #keep-arms-fan button:focus-visible { outline: 2px solid var(--ui-gold-bright); outline-offset: -2px; }
+@media (pointer: coarse) {
+  #keep-arms-fan[data-open=true] {
+    position: fixed; inset: min(calc(150px + var(--safe-top)),100dvh - 144px - var(--safe-bottom)) auto auto calc(84px + var(--safe-left));
+    width: min(296px,calc(100vw - 96px - var(--safe-left) - var(--safe-right)));
+  }
+}
+
 /* The menu: shortcuts above the panel list, the account and the way out at its foot. */
 .game-menu { display: none; }
 :root body .game-menu {
