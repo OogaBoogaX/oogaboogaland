@@ -18976,7 +18976,7 @@ dialog.poker-chips > p:empty { display:none; }
 #orbit :is(.orbit-tab,.orbit-preset)[aria-pressed="true"] { background: var(--ui-on-face); color: var(--ui-on-text); }
 #orbit :is(.orbit-clear,.orbit-remove) { color: #ffb4a8; }
 #orbit .orbit-clear { min-width: 68px; font: 600 13px var(--ui-font); background: none; text-decoration: none; }
-#orbit .orbit-pilot { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#orbit .orbit-pilot { white-space: normal; overflow-wrap: anywhere; }
 #orbit .orbit-stack li[data-index] { grid-template-columns: minmax(0,1fr) auto; }
 #orbit .orbit-tools { opacity: 1; }
 :is(#garage,#drop-board) .garage-list button:enabled:hover,
@@ -18992,6 +18992,7 @@ dialog.poker-chips > p:empty { display:none; }
 @media (max-width: 720px) {
   #orbit .orbit-panel { padding: 8px; }
   #orbit .orbit-rocket-head { grid-template-columns: minmax(0,1fr) 44px; }
+  #orbit .orbit-rocket-head h3 { font-size: 12px; }
   #orbit .orbit-rocket-head .panel-fold { grid-area: 1 / 2; }
   #orbit-pilot { grid-column: 1 / -1; }
   #orbit .orbit-ready-rockets h4 { flex-wrap: wrap; }
