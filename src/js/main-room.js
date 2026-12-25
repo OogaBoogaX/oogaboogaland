@@ -378,7 +378,7 @@
         const prior = claim.library, user = login, door = near, choice = review;
         if (!await refresh(true, true) || editor || !active || login !== user || !claim?.library ||
             own?.key !== prior.room || claim.library.version !== prior.version || profile && !profile.current() ||
-            target && (near !== door || review !== choice)) return;
+            !profile && (card.hidden || near !== door || review !== choice)) return;
       }
       if (media && !media.live.hidden) {
         BL.hud.toast("Stop sharing before editing the room.");

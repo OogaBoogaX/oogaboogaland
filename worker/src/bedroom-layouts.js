@@ -219,9 +219,11 @@ const writes = async (db, id, row, generation = null, edit = null) => {
   if (row.withdrawn) batch.push(db.prepare(`DELETE FROM appearance_previous
     WHERE kind = 'room' AND player_id = ?1 AND json_extract(layout, '$.interior') IS NOT NULL
       AND EXISTS (SELECT 1 FROM bedroom_layouts WHERE player_id = ?1 AND version = ?2)`).bind(id, version));
+  // A later read failure can replace the conflict message. Retry any
+  // failed publication once the owner frees a name or a slot.
   if (edit?.action === "delete" || edit?.action === "rename")
-    batch.push(db.prepare(`UPDATE character_repos SET head = NULL WHERE player_id = ?1 AND error = ?2
-      AND EXISTS (SELECT 1 FROM bedroom_layouts WHERE player_id = ?1 AND version = ?3)`).bind(id, slotConflict, version));
+    batch.push(db.prepare(`UPDATE character_repos SET head = NULL WHERE player_id = ?1 AND error IS NOT NULL
+      AND EXISTS (SELECT 1 FROM bedroom_layouts WHERE player_id = ?1 AND version = ?2)`).bind(id, version));
   if (row.removed !== undefined) edit = { action: "delete", index: row.removed };
   // Switches and mechanisms use the slot index, not the layout name.
   // Keep their rows in the same winning transaction as the library.

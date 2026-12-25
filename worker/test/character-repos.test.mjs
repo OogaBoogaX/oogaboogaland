@@ -1738,6 +1738,11 @@ test("contract: the owner selects a private interior and only the visible room r
   assert.equal(conflict.head, gh.head);
   assert.equal((await syncRepository(env, me)).error, conflict.error);
   assert.deepEqual(receipt(), conflict);
+  const fetch = globalThis.fetch;
+  globalThis.fetch = async () => new Response("", { status: 503 });
+  try { assert.match((await syncRepository(env, me)).error, /GitHub could not be read/); }
+  finally { globalThis.fetch = fetch; }
+  assert.equal(receipt().head, gh.head);
   assert.ok(await change("delete", 2));
   assert.equal(receipt().head, null);
   assert.ok(await change("delete", 1));
