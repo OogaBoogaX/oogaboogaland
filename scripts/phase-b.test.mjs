@@ -253,7 +253,7 @@ test("rule: tick copies cannot mask failures, bypass the ceiling, copy startup o
   }
 });
 
-test("contract: only the correct private key can operate its assigned lane", async () => {
+test("contract: only the correct private key can operate its assigned lane", async t => {
   const reader = "r".repeat(43), operator = "o".repeat(43);
   const hash = key => createHash("sha256").update(key).digest("hex");
   const config = phaseBindings(protocol, media, hash(reader));
@@ -330,13 +330,23 @@ test("contract: only the correct private key can operate its assigned lane", asy
       rows: [{ slot: owner - 1, outside: owner === 1, lab: owner === 2, visits: owner, body: true,
         movementOwner: owner === 1 ? 1 : null, poses: 4 + owner }] };
   } }) };
-  const inspect = () => controls.fetch(new Request("https://private.invalid/protocol", { method: "POST",
+  const inspect = (bindings = env) => controls.fetch(new Request("https://private.invalid/protocol", { method: "POST",
     headers: { authorization: "Bearer " + reader, "content-type": "application/json" },
-    body: JSON.stringify({ run: protocol, op: "inspect" }) }), env);
+    body: JSON.stringify({ run: protocol, op: "inspect" }) }), bindings);
   const { counters } = (await (await inspect()).json()).result;
   assert.deepEqual([counters.assigned, counters.tracked, counters.owners, counters.stage], [2, 2, 1, "mixed"]);
   assert.deepEqual([counters.lab, counters.visitors, counters.trips, counters.minTrips, counters.maxTrips], [1, 2, 2, 1, 1]);
   assert.deepEqual(calls, ["status", "start", "status"]);
+  // Regression: both sets of home timings were fast in series 60. The
+  // inspection receipt could not tell which of the other two calls waited.
+  let clock = 100;
+  const stamp = t.mock.method(Date, "now", () => clock);
+  const after = at => new Promise(resolve => setImmediate(() => { clock = at; resolve({}); }));
+  const delayed = await inspect({ ...env, P_CONTROL: { getByName: () => ({ command: () => after(200) }) },
+    P_GUARD: { getByName: () => ({ alerts: () => after(6100) }) } });
+  stamp.mock.restore();
+  assert.equal(delayed.status, 200);
+  assert.deepEqual(JSON.parse(delayed.headers.get("x-inspection-timing"))[4], [200, 6100, 100]);
   assert.deepEqual(counters.faults[0], { home: 1, firstStage: "input", firstReason: "timeout", firstAt: 30, latest: "renew", count: 1,
     since: 21, rejections: { count: 1, recent: [], first: { method: "input", source: "reply", at: 29, name: "Error", message: "rpc canceled",
       remote: true, overloaded: false, disconnected: false, retryable: false } }, commandErrors: null,
@@ -868,7 +878,7 @@ test("regression: a timed out protocol read keeps one timing receipt without sup
   // The first local lookup can beat the late response. Keep the key alive.
   assert.equal(await link.inspectionReceipt(), null);
   finish(new Response(null, { status: 503, headers: { "x-refusal": "aged",
-    "x-inspection-timing": "[100,6100,503,[[2,110,120,6090,5900,42,1500,5100,6000]]]" } }));
+    "x-inspection-timing": "[100,6100,503,[[2,110,120,6090,5900,42,1500,5100,6000]],[122,null,6100]]" } }));
   await Promise.all([delivery, observer]);
   const read = (nonce, token) => bridge.fetch(new Request("http://127.0.0.1:1024/inspection", {
     method: "POST", headers: { authorization: "Bearer " + token, "x-inspection-key": nonce }
@@ -876,6 +886,7 @@ test("regression: a timed out protocol read keeps one timing receipt without sup
   assert.equal((await read("a".repeat(36), reader)).status, 404);
   assert.equal((await read(key, "wrong")).status, 404);
   assert.deepEqual(await link.inspectionReceipt(), { start: 100, end: 6100, status: 503, refusal: "aged",
+    finished: { controller: 122, guard: null, placement: 6100 },
     homes: [{ home: 2, sent: 110, at: 120, received: 6090, confirm: 5900, gap: 42, confirmPending: 1500, confirmLast: 5100, confirmAt: 6000 }] });
   assert.equal(await link.inspectionReceipt(), null);
   assert.equal((await read(key, reader)).status, 404);
@@ -1012,6 +1023,16 @@ test("rule: a copied operator call keeps its deadline, its ceiling and any refus
     assert.equal((await receipt).status, 503);
   }
   assert.equal(await link.inspectionReceipt(), null);
+  for (const parts of [[1, 1, null], [0, 1, 2], [1, 1, 3], [1, 1], [1, 1, "detail"]]) {
+    const bad = open();
+    answer = bad.calls.inspect();
+    tick(3500);
+    await assert.rejects(answer, /No reply inspect/);
+    sends.splice(0);
+    const receipt = bad.link.inspectionReceipt();
+    sends.pop().reply([1, 2, 200, [], parts]);
+    await assert.rejects(receipt, /Invalid inspection timing/);
+  }
   // The timers can run early or late. The clock decides when to copy and when an answer is too late.
   const now = Date.now(), clock = t.mock.method(Date, "now", () => now + 5);
   answer = calls.heartbeat();

@@ -75,9 +75,16 @@ function diagnostic(log, ops) {
 }
 
 // A failed or late read may supply timing evidence, never a replacement
-// sample. Keep only the numeric fields from the private home snapshot.
+// sample. Record when each parallel read settled on the same Worker
+// clock. A refusal can leave another read in flight, encoded as null.
+async function finished(trace, key, reply) {
+  try { return await reply; }
+  finally { if (trace) trace[key] = Date.now(); }
+}
+
 function timing(headers, trace, status) {
-  if (trace) headers["x-inspection-timing"] = JSON.stringify([trace.start, Date.now(), status, trace.rows]);
+  if (trace) headers["x-inspection-timing"] = JSON.stringify([trace.start, Date.now(), status, trace.rows,
+    [trace.controller, trace.guard, trace.placement]]);
   return headers;
 }
 
@@ -250,9 +257,10 @@ async function operate(env, side, run, op, data, trace) {
     }));
   }
   if (op === "inspect") {
-    const [state, guard, counters] = await Promise.all([controller.command(run, "status"),
-      env[side + "_GUARD"].getByName("guard").alerts(run),
-      side === "P" ? placement(env, run, trace) : env.REGISTRY.getByName(run).counts(run)]);
+    const [state, guard, counters] = await Promise.all([
+      finished(trace, "controller", controller.command(run, "status")),
+      finished(trace, "guard", env[side + "_GUARD"].getByName("guard").alerts(run)),
+      side === "P" ? finished(trace, "placement", placement(env, run, trace)) : env.REGISTRY.getByName(run).counts(run)]);
     return { run, at: Date.now(), state, guard, counters };
   }
   throw new Error("Unknown action");

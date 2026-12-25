@@ -114,7 +114,7 @@ export function connect({ port, protocol, media, reader, operator, machines }) {
       break;
     }
     if (!response?.ok) return null;
-    const [start, end, status, rows] = await response.json();
+    const [start, end, status, rows, parts] = await response.json();
     check(valid(start) && valid(end) && end >= start && (status === 200 || status === 503) &&
       Array.isArray(rows) && rows.length <= 32, "Invalid inspection receipt");
     const homes = rows.map(row => {
@@ -127,7 +127,14 @@ export function connect({ port, protocol, media, reader, operator, machines }) {
     check(new Set(homes.map(r => r.home)).size === homes.length, "Duplicate inspection timing");
     const label = response.headers.get("x-refusal") || "";
     const refusal = refusals.test(label) ? label : null;
-    return { start, end, status, refusal, homes };
+    const receipt = { start, end, status, refusal, homes };
+    if (parts !== undefined) {
+      check(Array.isArray(parts) && parts.length === 3 &&
+        parts.every(at => status === 503 && at === null || valid(at) && start <= at && at <= end), "Invalid inspection timing");
+      const [controller, guard, placement] = parts;
+      receipt.finished = { controller, guard, placement };
+    }
+    return receipt;
   }
   async function invoke(run, op, data, nonce, signal, sent = Date.now()) {
     const token = read.has(op) ? reader : operator;
