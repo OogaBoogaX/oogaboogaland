@@ -8,27 +8,6 @@
   // by choice, `ooga-roster-sort`), Show away and the stats strip. This file hands it the island's contributors and their
   // faces, and keeps the presence, host and voice marks on its rows.
   const { STATE_LABELS } = BL.rosterPanel;
-  // The free-mode icon, the favicon with its black keyed out, made once a page (hud `create`).
-  let freeIcon = "", freeIconPending = false;
-  const keyFavicon = (favicon) => {
-    const canvas = document.createElement("canvas");
-    canvas.width = favicon.width;
-    canvas.height = favicon.height;
-    const ctx = canvas.getContext("2d", { willReadFrequently: true });
-    ctx.drawImage(favicon, 0, 0);
-    const image = ctx.getImageData(0, 0, canvas.width, canvas.height);
-    for (let i = 0; i < image.data.length; i += 4) {
-      const brightness = Math.max(image.data[i], image.data[i + 1], image.data[i + 2]);
-      const alpha = Math.max(0, Math.min(1, (brightness - 24) / 56));
-      image.data[i + 3] = Math.round(alpha * 255);
-      if (alpha > 0 && alpha < 1) for (let color = 0; color < 3; color++) image.data[i + color] = Math.min(255, image.data[i + color] / alpha);
-    }
-    ctx.putImageData(image, 0, 0);
-    freeIcon = canvas.toDataURL("image/png");
-    // Whichever HUD is up now wears it; a later one takes it from `freeIcon`.
-    const free = document.getElementById("freeroam-icon");
-    if (free) free.src = freeIcon;
-  };
   const stampOf = (contributor) => contributor.lastContributionAt || contributor.lastCommitAt;
   // Local control is online only while signed in; remote presence remains independent. An NPC ghost track
   // (npc-ghosts.js) shows its own activity (a gorilla its Ooga's), never online: the player driving that character
@@ -63,23 +42,15 @@
     return donatedValueText;
   };
   const MESSAGE_FADE_MS = 300;
-  // The window width from which the top buttons stand as large as the equipment row's, each named inside it.
-  const WIDE_BANNER = 1100;
-  // The page's one message list (`#message-log`), which every scene's HUD, the director and The Commons share: plain
-  // text at the lower left, each new line coming in at the bottom and pushing the older up, at most `LOG_MAX` at once
-  // (the oldest going as another comes), each fading after `LOG_LIFE_MS`. The same text as the newest line counts up
-  // on it (×2) instead of adding one, and a line given a `key` (`toast(text, key)`) is written over in place while it
-  // shows (`toastShown`). Its elements are a pool of `LOG_MAX`, reused.
+  // The bottom-centre log holds toasts, Commons lines and timed hints in arrival
+  // order. Pool at most ten plain messages. The actual line budget includes wrapping.
   const LOG_MAX = 10, LOG_LIFE_MS = 8000;
   const logFree = [], logLive = [];
-  const logLine = () => {
-    let li = logFree.pop();
-    if (!li) {
-      li = document.createElement("li");
-      li.className = "message-line";
-      li.append(document.createElement("b"), document.createElement("span"), document.createElement("i"));
-      li.timer = 0; li.gone = 0;
-    }
+  const makeLine = (className) => {
+    const li = document.createElement("li");
+    li.className = className;
+    li.append(document.createElement("b"), document.createElement("span"), document.createElement("i"));
+    li.timer = 0; li.gone = 0;
     return li;
   };
   const logDrop = (li) => {
@@ -93,10 +64,33 @@
     for (const c of li.children) c.textContent = "";
     logFree.push(li);
   };
+  // Measure only when the contents or available space change. Read before removing anything, and retire
+  // whole entries so an older message cannot come back when a newer one expires. The hint owns its timer.
+  const watchMessages = () => {
+    const feed = $("message-feed"), log = $("message-log");
+    const fit = () => {
+      let over = log.offsetHeight - feed.clientHeight, count = 0;
+      while (over > 0 && count < log.children.length - 1) over -= log.children[count++].offsetHeight;
+      while (count-- > 0) {
+        const oldest = log.firstElementChild;
+        if (oldest.dismissMessage) oldest.dismissMessage();
+        else logDrop(oldest);
+      }
+    };
+    const resize = new ResizeObserver(fit), changes = new MutationObserver(fit);
+    resize.observe(feed);
+    changes.observe(log, { childList: true, subtree: true });
+    return () => { resize.disconnect(); changes.disconnect(); };
+  };
+  const logFade = (li) => {
+    window.clearTimeout(li.timer);
+    li.dataset.gone = "true";
+    li.gone = window.setTimeout(() => logDrop(li), MESSAGE_FADE_MS);
+  };
   const logLife = (li) => {
     window.clearTimeout(li.timer); window.clearTimeout(li.gone);
     li.removeAttribute("data-gone");
-    li.timer = window.setTimeout(() => { li.dataset.gone = "true"; li.gone = window.setTimeout(() => logDrop(li), MESSAGE_FADE_MS); }, LOG_LIFE_MS);
+    li.timer = window.setTimeout(() => logFade(li), LOG_LIFE_MS);
   };
   const logWrite = (li, name, text) => {
     li.children[0].textContent = name ? name + ": " : "";
@@ -110,12 +104,18 @@
     const label = String(text == null ? "" : text), last = logLive[logLive.length - 1];
     if (key) {
       const was = logLive.find((li) => li.key === key);
-      if (was) { was.text = label; was.count = 1; logWrite(was, name, label); logLife(was); return; }
-    } else if (last && !last.key && last.text === label && last.name === name) {
+      if (was) {
+        was.text = label; was.count = 1; logWrite(was, name, label);
+        if (was !== last) { logLive.splice(logLive.indexOf(was), 1); logLive.push(was); }
+        box.append(was);
+        logLife(was);
+        return;
+      }
+    } else if (last && last === box.children[box.children.length - 1] && !last.key && last.text === label && last.name === name) {
       last.count++; logWrite(last, name, label); logLife(last); return;
     }
     while (logLive.length >= LOG_MAX) logDrop(logLive[0]);
-    const li = logLine();
+    const li = logFree.pop() || makeLine("message-line");
     li.key = key || ""; li.text = label; li.name = name; li.count = 1;
     li.style.color = color;
     logWrite(li, name, label);
@@ -124,6 +124,11 @@
     logLife(li);
   };
   const toast = (text, key) => logPush("", text, key);
+  const clearToast = (key, fade = false) => {
+    const li = logLive.find((line) => line.key === key);
+    if (!li) return;
+    if (fade) logFade(li); else logDrop(li);
+  };
   const toastShown = (key, text) => logLive.some((li) => li.key === key && li.text === text && !li.dataset.gone);
   /** A Commons line in the list too, its speaker's name before it, in `color` (another player's own, chat.js). */
   const chatLine = (name, text, color) => { logPush(String(name || ""), text, "", color || ""); const li = logLive[logLive.length - 1]; if (li) li.chat = true; };
@@ -173,17 +178,19 @@
   };
   const BOARD_STATE_KEY = "oogaboogaland.oogatron.windows.v1";
   const MAX_FLOATING_BOARDS = 12;
+  const BOARD_RATIO = 550 / 368;
   const readBoardState = () => {
     try {
       const state = JSON.parse(localStorage.getItem(BOARD_STATE_KEY));
       if (!state || state.version !== 1 || !Array.isArray(state.windows)) return null;
       const windows = [];
       for (const entry of state.windows.slice(0, MAX_FLOATING_BOARDS)) {
-        if (!entry || !Number.isFinite(entry.x) || entry.x < 0 || !Number.isFinite(entry.y) || entry.y < 0
+        if (!entry || !Number.isFinite(entry.x) || entry.x < 0 || !Number.isFinite(entry.y) || entry.y < 0 && entry.controlsHidden !== true
           || !Number.isFinite(entry.width) || entry.width <= 0 || typeof entry.paused !== "boolean") continue;
         const screen = entry.screen;
-        if (!screen || !["recent", "totals", "repo", "leaderboard"].includes(screen.name)) continue;
+        if (!screen || !["recent", "totals", "repo", "leaderboard", "merge"].includes(screen.name)) continue;
         const params = {};
+        if (screen.name === "merge" && Number.isInteger(screen.params?.page)) params.page = screen.params.page;
         let valid = true;
         for (const key of ["name", "repo", "type"]) {
           const value = screen.params?.[key];
@@ -200,15 +207,16 @@
             .filter((value) => typeof value === "string" && value.length <= 256
               && (kind !== "types" || ["commit", "pr", "review", "merge", "issue", "comment"].includes(value))))] : null;
         }
-        windows.push({ x: entry.x, y: entry.y, width: entry.width, paused: entry.paused, screen: { name: screen.name, params }, filters, rollup: entry.rollup === true,
+        const height = Number.isFinite(entry.height) && entry.height > 0 ? entry.height : entry.width / BOARD_RATIO;
+        windows.push({ x: entry.x, y: entry.y, width: entry.width, height, paused: entry.paused, screen: { name: screen.name, params }, filters, rollup: entry.rollup === true,
           controlsHidden: entry.controlsHidden === true });
       }
       return { windows, lastUsed: Number.isInteger(state.lastUsed) ? state.lastUsed : -1,
+        lastHeight: Number.isFinite(state.lastHeight) && state.lastHeight > 0 ? state.lastHeight : null,
         lastWidth: Number.isFinite(state.lastWidth) && state.lastWidth > 0 ? state.lastWidth : 440 };
     } catch { return null; }
   };
-  // Sign headings and the panel tabs' icons: sign-glyphs.js and native-icons.js draw them, shared with the Ooga Chat
-  // app. The tabs fill before sheet.js copies them for its windows.
+  // The menu and Ooga Chat share sign headings and icons.
   const { lettering: signLettering, letter: letterSign } = BL.signGlyphs;
   for (const el of document.querySelectorAll("[data-sign]")) letterSign(el);
   BL.nativeIcons.fill(document);
@@ -250,54 +258,58 @@
     renderer.render(root, camera);
     renderer.dispose();
   };
-  const copyPortraitNode = (source, portraitRoot, portraitGeometry, excluded = null) => {
-    if (source.portraitHidden) return null;
-    const copy = createNode({ geometry: source === portraitRoot ? portraitGeometry : source.geometry });
-    Object.assign(copy.position, source.position);
-    Object.assign(copy.rotation, source.rotation);
-    Object.assign(copy.scale, source.scale);
-    copy.visible = source.visible;
-    for (const child of source.children) if (child.visible && !child.portraitHidden && !excluded?.has(child)) addChild(copy, copyPortraitNode(child, portraitRoot, portraitGeometry, excluded));
-    return copy;
+  const { copyPortraitNode, renderFaceIcon } = BL.characterPortrait;
+  // Height alone can crop a wide stance or a tool pointing at the viewer.
+  // Allow for depth on each side. Recenter a wide silhouette (a companion
+  // to one side, for example) before backing up, keeping the viewing angle.
+  const fitBody = (root, camera, aspect) => {
+    const { mat4 } = BL.math, view = mat4.create(), localView = mat4.create(), point = new Float32Array(3);
+    const slope = 0.96 * Math.tan(camera.fov / 2), widthSlope = aspect * slope;
+    mat4.lookAt(view, camera.position, camera.target, { x: 0, y: 1, z: 0 });
+    let back = 0, left = -Infinity, right = -Infinity;
+    BL.scene.updateWorld(root);
+    BL.scene.traverseVisible(root, node => {
+      if (!node.geometry) return;
+      const v = node.geometry.verts;
+      mat4.multiply(localView, view, node.world);
+      for (let i = 0; i < v.length; i += 3) {
+        mat4.transformPoint(point, localView, v[i], v[i + 1], v[i + 2]);
+        left = Math.max(left, point[2] * widthSlope - point[0]);
+        right = Math.max(right, point[2] * widthSlope + point[0]);
+        back = Math.max(back, point[2] + Math.max(camera.near, Math.abs(point[1]) / slope));
+      }
+    });
+    if (left > 0 || right > 0) {
+      camera.position.x = camera.target.x = (right - left) * 0.5;
+      back = Math.max(back, (right + left) * 0.5 / widthSlope);
+    }
+    camera.position.y += view[6] * back;
+    camera.position.z += view[10] * back;
   };
-  const renderFaceIcon = (canvas, cave, gorilla = null, px = ICON_PX, unlit = false) => {
-    const renderer = iconRendererMod.createRenderer(canvas, { width: px, height: px, transparent: true, unlit });
-    const source = gorilla ? gorilla.visualHead || gorilla.parts.head : cave.parts.head, geometry = gorilla ? source.geometry : cave.portraitHead;
-    const root = createNode(), head = copyPortraitNode(source, source, geometry);
-    const bounds = boundsOf(geometry), fit = (!gorilla && cave.traits.gasMask ? 0.68 : 0.78) / Math.max(bounds.radius, 0.05);
-    head.position.x = head.position.y = head.position.z = 0;
-    head.rotation.x = head.rotation.y = head.rotation.z = 0;
-    head.scale.x = head.scale.y = head.scale.z = fit;
-    head.position.x = -bounds.center[0] * fit;
-    head.position.y = -bounds.center[1] * fit;
-    head.position.z = -bounds.center[2] * fit;
-    addChild(root, head);
-    const camera = createCamera({ fov: 28, near: 0.1, far: 20 });
-    // Caveman faces are built on +Z. Keep the portrait square to that plane so
-    // the mode button reads as a face instead of another angled item icon.
-    camera.position.x = camera.position.y = 0;
-    camera.position.z = 2.7;
-    camera.target.x = camera.target.y = camera.target.z = 0;
+  const drawBody = (cave, camera, renderer, { excluded, aspect }) => {
+    // Sample personal movements through the game's reversible draw pass.
+    if (cave.root.drawPose) BL.scene.updateWorld(cave.root, cave.root.parent?.world);
+    const root = createNode(), body = copyPortraitNode(cave.root, excluded);
+    body.visible = true;
+    body.position.y = cave.baseY;
+    addChild(root, body);
+    fitBody(root, camera, aspect);
     renderer.render(root, camera);
-    renderer.dispose();
   };
   // An Ooga standing square to the view, whole, as it stands posed now: its built parts copied (hidden ones left out)
   // and turned to face the camera, `w` by `h` pixels. A podium's portraits (HALLOWEEN: the arcade's ghost hunt's winners).
   const renderBodyIcon = (canvas, cave, w, h, weapons = true) => {
     const renderer = iconRendererMod.createRenderer(canvas, { width: w, height: h, transparent: true });
     const excluded = weapons ? null : new Set([cave.parts.club, cave.parts.gun]);
-    const root = createNode(), body = copyPortraitNode(cave.root, null, null, excluded), tall = cave.bodyHeight;
-    body.visible = true;
-    body.position.x = body.position.z = 0;
-    body.position.y = cave.baseY;
-    body.rotation.x = body.rotation.y = body.rotation.z = 0;
-    addChild(root, body);
+    const tall = cave.visualHeight ?? cave.bodyHeight;
     // Back far enough that the view's 28 degrees take in 1.2 of its height, for room over its head and under its feet.
     const camera = createCamera({ fov: 28, near: 0.1, far: 40 }), fit = tall * 0.6 / Math.tan(14 * Math.PI / 180);
     camera.position.x = 0; camera.position.y = tall * 0.55; camera.position.z = fit;
     camera.target.x = 0; camera.target.y = tall * 0.5; camera.target.z = 0;
-    renderer.render(root, camera);
-    renderer.dispose();
+    try {
+      const draw = cave.root.drawPose ? BL.scene.withDrawPoses(drawBody) : drawBody;
+      draw(cave, camera, renderer, { excluded, aspect: w / h });
+    } finally { renderer.dispose(); }
   };
   const create = ({ roster, healthEnabled = false, signal = null, escapeHeld = null }) => {
     const lifetime = signal ? null : new AbortController();
@@ -312,8 +324,7 @@
       donationMessageLabel: $("donation-message-label"),
       bananaPanel: $("bananas-panel"),
       subtitle: $("subtitle"),
-      topbar: document.querySelector(".topbar"), brand: document.querySelector(".brand"), stage: $("stage"),
-      clock: $("world-clock"), block: $("world-block"),
+      topbar: document.querySelector(".topbar"), stage: $("stage"),
       equipment: $("equipment-hud"), equipmentRow: document.querySelector(".weapon-equipment-row"), attack: $("attack-hud"),
       micNote: $("mic-note"),
       actions: [...document.querySelectorAll("[data-action]")],
@@ -325,31 +336,20 @@
       view: $("view-hud"),
       modeDestination: $("destination-hud"),
       modeDestinationLabel: $("destination-hud-label"),
-      modeFree: $("freeroam-icon"),
       modeFace: $("mode-face-icon"),
-      modeHealth: $("mode-health"),
-      modeHealthFill: $("mode-health-fill"),
       modeDestinationName: $("detached-destination-name"),
-      primary: $("primary-hud"),
       primaryIcon: $("primary-icon"),
       gorillaSmash: $("gorilla-smash-hud"),
       gorillaStrength: $("gorilla-strength"),
       gorillaStrengthFill: $("gorilla-strength-fill"),
       weapon: $("weapon-hud"),
-      weaponToggle: $("weapon-hud"),
-      weaponReadout: $("weapon-readout"),
-      weaponLabel: $("weapon-ammo-label"),
       weaponAmmo: $("weapon-ammo-count"),
-      weaponCompact: $("weapon-ammo-compact"),
-      weaponMagazine: $("weapon-magazine"),
-      weaponBananas: [...$("weapon-magazine").querySelectorAll(".weapon-banana")],
+      weaponBananas: [...$("weapon-bananas").children],
       magazine: $("magazine-hud"),
-      magazineIcon: $("magazine-hud").querySelector(".magazine-icon"),
-      magazineFront: $("magazine-front"),
       magazineAmmo: $("magazine-ammo"),
-      magazineBananas: [...$("magazine-front").querySelectorAll(".magazine-banana")],
+      magazineFill: $("magazine-fill"),
       magazineLowAmmo: $("magazine-ammo-low"),
-      magazineRearBananas: [...$("magazine-back").querySelectorAll(".magazine-banana")],
+      magazineLowFill: $("magazine-fill-low"),
       jetpack: $("jetpack-hud"),
       jetpackCompactFuel: $("jetpack-fuel-compact"),
       jetpackCompactFill: $("jetpack-fuel-compact-fill"),
@@ -360,30 +360,18 @@
       tooltipHealthFill: $("tooltip-health-fill"),
       hint: $("hint"),
       sheet: $("sheet"),
-      presets: [...document.querySelectorAll("[data-preset]")],
       recipe: $("recipe"),
       recipeText: $("recipe-text")
     };
-    // The free-mode icon is the favicon keyed out of its black: worked once a page (`freeIcon`, kept across scenes) in an
-    // idle moment, as its pixel pass and PNG encoding cost a long task when they ran in the image's load.
-    if (freeIcon) el.modeFree.src = freeIcon;
-    else if (!freeIconPending) {
-      freeIconPending = true;
-      const favicon = new Image();
-      favicon.onload = () => (window.requestIdleCallback || ((fn) => window.setTimeout(fn, 1)))(() => keyFavicon(favicon), { timeout: 2000 });
-      favicon.src = document.querySelector('link[rel="icon"][sizes="64x64"]').href;
-    }
     const sheet = BL.sheet.create({ signal });
     sheet.setPlaying(document.body.classList.contains("arcade-game"));
-    el.primary.hidden = true;
+    el.attack.hidden = true;
     el.gorillaSmash.hidden = true;
     el.mode.hidden = true;
-    el.mode.dataset.health = String(healthEnabled);
-    el.modeHealth.hidden = true;
     el.weapon.hidden = true;
     el.magazine.hidden = true;
     el.jetpack.hidden = true;
-    const listeners = [];
+    const listeners = [watchMessages()];
     const on = (target, type, fn, opts) => {
       target.addEventListener(type, fn, typeof opts === "boolean" ? { capture: opts, signal } : { ...opts, signal });
       listeners.push(() => target.removeEventListener(type, fn, opts));
@@ -392,9 +380,12 @@
     // layout on a phone's viewport.
     let viewW = window.innerWidth, viewH = window.innerHeight;
     on(window, "resize", () => { viewW = window.innerWidth; viewH = window.innerHeight; });
-    // Fit each environment's controls between the title and clock when their actual visible widths allow it.
+    // Fit equipment and scene controls around the rail.
     // Observers only schedule a pass after layout or equipment changes; ammo and animation never poll it.
-    const bannerScene = document.body.dataset.activeScene;
+    const bannerScene = document.body.dataset.activeScene, touch = window.matchMedia("(pointer: coarse)");
+    const setBanner = (foot, corner, edge) => {
+      if (sheet.setBanner(foot, corner, edge)) for (const popup of floatingBoards) popup.fit();
+    };
     {
       const presets = el.topbar.querySelector(`.presets[data-scene="${bannerScene}"]`);
       let bannerFrame = 0;
@@ -410,9 +401,9 @@
         return { left: (r.left - stage.left) / stage.k, right: (r.right - stage.left) / stage.k,
           top: (r.top - stage.top) / stage.k, bottom: (r.bottom - stage.top) / stage.k, width: r.width / stage.k };
       };
-      // The new layout (game-menu.js): the rail at the top right, and at the top left the equipment row (beside the rail
-      // when it fits, else under it) with the place's own strip after it or under it; the messages stand under them all.
-      const fitNext = () => {
+      // The shared layout (game-menu.js): the rail at the top right, and at the top left the equipment row (beside the rail
+      // when it fits, else under it) with the place's own strip after it or under it.
+      const fitControls = () => {
         // Read before any write below: the stage's width does not move with the banner, and reading it after them forced a
         // second layout.
         const box = el.stage.getBoundingClientRect(), stageWidth = el.stage.offsetWidth;
@@ -473,7 +464,8 @@
         }
         // The mic note is measured while the layout is still clean, before the writes after it: the body's properties
         // restyle the whole page, and a read after them forced it again.
-        micRow = { left: free, right: rail.left, top: rail.top, bottom: rail.bottom, below: controlsBottom + 8, width: stageWidth, controls: Math.max(free, controlsRight) };
+        micRow = { left: free, right: rail.left, top: rail.top, bottom: rail.bottom, below: controlsBottom + 8,
+          width: stageWidth, controls: Math.max(free, controlsRight), foot: controlsBottom + rowTop, setBanner };
         placeMic();
         const bottom = `${controlsBottom + 8}px`;
         bannerStyle(el.messageStack, "--hub-equipment-bottom", bottom);
@@ -482,128 +474,69 @@
         // The rail's corner, from its left edge to the screen's right, which a screen over the banner leaves it (the
         // Ember Den's table view, poker-panel.css).
         bannerStyle(document.body, "--rail-room", `${Math.ceil(stageWidth - rail.left)}px`);
-        // As high as a panel may reach: as far under the buttons as the highest of them stands under the screen's top
-        // (under the rail alone, as far as the rail stands).
-        const foot = Math.round(controlsBottom + rowTop);
-        bannerStyle(document.body, "--banner-foot", `${foot}px`);
-        sheet.setBanner(foot, Math.round(rail.bottom + rail.top), controlsRight);
       };
+      const radar = $("minimap");
       const fitBanner = () => {
         bannerFrame = 0;
         if (document.body.dataset.activeScene !== bannerScene) return;
-        if (document.body.dataset.ui === "next") { fitNext(); return; }
-        // The Sign in button's and the bell's room, set before the clock is measured: the clock stands clear of them. The
-        // bell stands left of the Sign in button where that shows (`--hub-banner-bell-slot`, the buttons right of it).
-        const accountWidth = accountTop().offsetWidth, bellWidth = bellTop().offsetWidth;
-        bannerStyle(el.topbar, "--hub-banner-account", `${(accountWidth ? accountWidth + 8 : 0) + (bellWidth ? bellWidth + 8 : 0)}px`);
-        bannerStyle(el.topbar, "--hub-banner-bell-slot", accountWidth ? "3" : "2");
-        const box = el.stage.getBoundingClientRect();
-        stage.left = box.left; stage.top = box.top; stage.k = el.stage.offsetWidth ? box.width / el.stage.offsetWidth : 1;
-        const brand = inStage(el.brand), clock = inStage(el.clock), block = inStage(el.block);
-        const topbar = getComputedStyle(el.topbar), row = getComputedStyle(el.equipmentRow);
-        const fontSize = parseFloat(getComputedStyle(el.clock).fontSize) || 22;
-        const scale = Math.max(0.7, Math.min(0.85, 0.7 + (fontSize - 13) / 60));
-        const leftEdge = brand.right + 12, measured = Math.min(clock.left, block.width ? block.left : clock.left) - 12 - leftEdge;
-        // The clock stands left of the two buttons and the Sign in button, so it moves with their width. Work out the room
-        // there would be beside the small buttons and beside the wide ones, so the choice never depends on the last one.
-        const topEdge = Math.min(brand.top, clock.top, block.top), bottomEdge = Math.max(brand.bottom, clock.bottom, block.bottom);
-        const narrowSide = Math.round(Math.max(28, Math.min(36, bottomEdge - topEdge))), wideSide = Math.round(78 * scale);
-        const shownWidth = parseFloat(topbar.getPropertyValue("--hub-banner-button-w")) || parseFloat(topbar.getPropertyValue("--hub-banner-button")) || 36;
-        const buttons = 2 + (accountWidth ? 1 : 0) + (bellWidth ? 1 : 0);
-        const narrowRoom = measured + buttons * (shownWidth - narrowSide), wideRoom = measured + buttons * (shownWidth - wideSide);
-        let presetWidth = 0, presetCount = 0;
-        if (presets && !presets.hidden && getComputedStyle(presets).display !== "none") {
-          for (const button of presets.children) {
-            if (button.hidden || getComputedStyle(button).display === "none") continue;
-            presetWidth += button.offsetWidth; presetCount++;
-          }
-          presetWidth += Math.max(0, presetCount - 1) * (parseFloat(getComputedStyle(presets).columnGap) || 0);
+        if (touch.matches) {
+          // The drawer lifts both buttons. Jump stands above Attack when armed.
+          const jump = el.act.getBoundingClientRect(), attack = el.attack.getBoundingClientRect();
+          const limit = Math.min(jump.height ? jump.top : viewH, attack.height ? attack.top : viewH);
+          bannerStyle(radar, "--map-limit", Math.floor(limit) + "px");
         }
-        let compactWidth = 0, count = 0, expanded = false;
-        for (const button of el.equipmentRow.children) {
-          if (button.hidden || getComputedStyle(button).display === "none") continue;
-          compactWidth += button === el.weapon ? 78 : button.offsetWidth;
-          if (button === el.weapon) expanded = button.dataset.equipped === "true" && button.dataset.skin !== "ghost";
-          count++;
-        }
-        compactWidth += Math.max(0, count - 1) * (parseFloat(row.columnGap) || 0);
-        const presetSpace = presetWidth + (presetCount && count ? 12 : 0);
-        // On a wide screen with the row in the banner the top buttons stand as large as the row's, each named inside it.
-        const fullWidth = (compactWidth + (expanded ? 140 : 0)) * scale + presetSpace;
-        const wide = window.innerWidth >= WIDE_BANNER && fullWidth <= wideRoom;
-        const banner = wide || fullWidth <= narrowRoom ? "full" : compactWidth * scale + presetSpace <= narrowRoom ? "compact" : "below";
-        const paddingLeft = parseFloat(topbar.paddingLeft) || 0, paddingRight = parseFloat(topbar.paddingRight) || 0;
-        // Below the title (a phone), the row sits close under the banner's text and near the screen's left edge, still
-        // inside a notch's safe area.
-        const belowLeft = Math.max(4, paddingLeft - 4);
-        const top = banner === "below" ? bottomEdge + 4 : (topEdge + bottomEdge - 52 * scale) / 2;
-        // The controls and sound buttons at the top right. With the row below the title (a phone) they take its buttons'
-        // size and margins: as tall as they are, 4px from the top and right edges and from each other, inside any safe
-        // area. Otherwise they stand in line with the row: as tall as the banner's text (28 to 36px), their tops level with
-        // the row's buttons' tops, 8px from the right edge (past any safe area) and from each other.
-        const below = banner === "below", paddingTop = parseFloat(topbar.paddingTop) || 0;
-        const side = below || wide ? Math.round(52 * scale) : narrowSide;
-        bannerStyle(el.topbar, "--hub-banner-button", `${side}px`);
-        bannerStyle(el.topbar, "--hub-banner-button-w", `${wide ? wideSide : side}px`);
-        if (el.topbar.dataset.bannerLabels !== String(wide)) el.topbar.dataset.bannerLabels = String(wide);
-        bannerStyle(el.topbar, "--hub-banner-button-top", `${below ? Math.max(4, paddingTop - 6) : Math.round(top * 10) / 10}px`);
-        bannerStyle(el.topbar, "--hub-banner-button-right", below ? `${Math.max(4, paddingRight - 4)}px` : "calc(var(--safe-right) + 8px)");
-        bannerStyle(el.topbar, "--hub-banner-button-gap", `${below ? 4 : 8}px`);
-        if (el.equipment.dataset.banner !== banner) el.equipment.dataset.banner = banner;
-        bannerStyle(el.equipment, "--hub-equipment-scale", String(scale));
-        bannerStyle(el.equipment, "--hub-equipment-left", `${banner === "below" ? belowLeft : leftEdge}px`);
-        bannerStyle(el.equipment, "--hub-equipment-top", `${top}px`);
-        bannerStyle(el.equipment, "--hub-equipment-width", `${Math.max(0, window.innerWidth - paddingLeft - paddingRight) / scale}px`);
-        const equipmentHeight = count ? el.equipmentRow.offsetHeight * scale : 0;
-        let controlsBottom = top + equipmentHeight, controlsRight = Math.ceil(leftEdge + (compactWidth + (expanded ? 140 : 0)) * scale);
-        if (presets && presetCount) {
-          const presetTop = banner === "below" ? top + equipmentHeight + (count ? 8 : 0) : (topEdge + bottomEdge - 28) / 2;
-          const equipmentWidth = (compactWidth + (banner === "full" && expanded ? 140 : 0)) * scale;
-          const presetLeft = banner === "below" ? belowLeft : leftEdge + equipmentWidth + (count ? 12 : 0);
-          bannerStyle(presets, "--banner-equipment-right", `${inStage(el.equipmentRow).left + equipmentWidth + 8}px`);
-          bannerStyle(presets, "--banner-presets-top", `${presetTop}px`);
-          bannerStyle(presets, "--banner-presets-left", `${presetLeft}px`);
-          bannerStyle(presets, "--banner-presets-width", `${Math.max(0, window.innerWidth - presetLeft - paddingRight)}px`);
-          controlsBottom = Math.max(controlsBottom, presetTop + presets.offsetHeight);
-          controlsRight = Math.ceil(presetLeft + presetWidth);
-        }
-        const bottom = `${Math.max(bottomEdge, controlsBottom) + 8}px`;
-        bannerStyle(el.messageStack, "--hub-equipment-bottom", bottom);
-        bannerStyle(el.micNote, "--hub-equipment-bottom", bottom);
-        // Where the banner's controls end, for a scene's own strip under them (Ooga Mine's).
-        bannerStyle(document.body, "--banner-controls-bottom", bottom);
-        // As high as a panel may reach: as far under the banner's buttons as they stand under the screen's top.
-        const foot = Math.round(Math.max(bottomEdge, controlsBottom) + (below ? 4 : top));
-        bannerStyle(document.body, "--banner-foot", `${foot}px`);
-        sheet.setBanner(foot, below ? foot : Math.round(Math.max(clock.bottom, block.bottom, top + side + top)), controlsRight);
+        fitControls();
       };
       const scheduleBanner = () => {
         if (!bannerFrame) bannerFrame = window.requestAnimationFrame(fitBanner);
       };
       const bannerResize = new ResizeObserver(scheduleBanner), bannerEquipment = new MutationObserver(scheduleBanner);
       // Cabinet zooms resize the stage without changing the viewport or the title's own size.
-      for (const node of [el.topbar, el.brand, el.clock, el.block, el.equipmentRow, accountTop(), bellTop(), $("rail")]) bannerResize.observe(node);
+      for (const node of [el.topbar, el.equipmentRow, accountTop(), bellTop(), $("rail")]) bannerResize.observe(node);
+      // Jump can move without resizing when the combat button or drawer changes state.
+      for (const node of [el.act, el.attack, el.sheet]) bannerResize.observe(node);
+      bannerEquipment.observe(el.attack, { attributes: true, attributeFilter: ["hidden"] });
+      bannerEquipment.observe(el.sheet, { attributes: true, attributeFilter: ["data-open", "data-sticks", "data-dock"] });
+      on(touch, "change", scheduleBanner);
+      if (bannerScene === "hub") {
+        // HQ is built after the HUD, sometimes several frames later. Watch for the row only until it mounts.
+        const attach = () => {
+          const action = document.querySelector(".banner-action");
+          if (!action) return;
+          mount.disconnect();
+          bannerResize.observe(action);
+        };
+        const mount = new MutationObserver(attach);
+        mount.observe(document.body, { childList: true });
+        attach();
+        bannerResize.observe($("duel-stack"));
+        listeners.push(() => mount.disconnect());
+      }
       if (presets) {
         bannerResize.observe(presets);
         bannerEquipment.observe(presets, { attributes: true, subtree: true, childList: true, characterData: true, attributeFilter: ["hidden", "disabled"] });
       }
       for (const button of el.equipmentRow.children) bannerEquipment.observe(button, {
-        attributes: true, attributeFilter: button === el.weapon ? ["hidden", "data-equipped", "data-skin"] : ["hidden"]
+        attributes: true, attributeFilter: button === el.weapon ? ["hidden", "data-skin"] : ["hidden"]
       });
       on(window, "resize", scheduleBanner);
       listeners.push(() => {
+        micRow = null;
+        radar.style.removeProperty("--middle-bottom");
+        radar.style.removeProperty("--map-limit");
         bannerResize.disconnect();
         bannerEquipment.disconnect();
         window.cancelAnimationFrame(bannerFrame);
-        if (presets) for (const property of ["--banner-presets-top", "--banner-presets-left", "--banner-presets-width", "--banner-equipment-right"]) presets.style.removeProperty(property);
+        if (presets) for (const property of ["--banner-presets-top", "--banner-presets-left", "--banner-presets-width"]) presets.style.removeProperty(property);
         delete el.equipment.dataset.banner;
-        for (const property of ["--hub-equipment-scale", "--hub-equipment-left", "--hub-equipment-top", "--hub-equipment-width"]) el.equipment.style.removeProperty(property);
+        for (const property of ["--hub-equipment-scale", "--hub-equipment-left", "--hub-equipment-top"]) el.equipment.style.removeProperty(property);
         el.messageStack.style.removeProperty("--hub-equipment-bottom");
         el.micNote.style.removeProperty("--hub-equipment-bottom");
         document.body.style.removeProperty("--banner-controls-bottom");
         document.body.style.removeProperty("--banner-foot");
-        for (const property of ["--hub-banner-button", "--hub-banner-button-w", "--hub-banner-button-top", "--hub-banner-button-right", "--hub-banner-button-gap", "--hub-banner-account", "--hub-banner-bell-slot"]) el.topbar.style.removeProperty(property);
-        delete el.topbar.dataset.bannerLabels;
+        el.equipmentRow.style.removeProperty("--hub-equipment-wrap");
+        el.equipmentRow.style.removeProperty("--hub-equipment-gap");
+        document.body.style.removeProperty("--rail-room");
       });
       scheduleBanner();
     }
@@ -627,11 +560,12 @@
       // The visitor's own mark mutes and unmutes their microphone; anyone else's mutes them for this visitor.
       voice: (button) => {
         if (button.dataset.self === "true") BL.voice.toggle();
-        else BL.voice.muteLocal(button.dataset.login, button.getAttribute("aria-pressed") !== "true");
+        else BL.voice.muteLocal(Number(button.dataset.player), button.getAttribute("aria-pressed") !== "true");
       }
     });
     const rosterRows = rosterPanel.rows, setRosterRow = rosterPanel.setRow, showOnline = rosterPanel.showOnline;
     listeners.push(() => rosterPanel.dispose());
+    listeners.push(BL.characterLive.subscribe(handle => rosterPanel.faceChanged(false, handle)));
     listeners.push(BL.net.subscribeClouds(() => { for (const row of rosterRows.values()) showOnline(row); }));
     // Contribution data and its age stay live even in rooms with only one local Ooga.
     // Preserve the scene's presence flags when refreshing activity across the whole panel.
@@ -697,7 +631,7 @@
       el.act.textContent = label;
     };
     let actionHandler = null;
-    const DETACHED_NAMES = { pile: "Pile", lab: "Lab", mirror: "Mirror", underground: "HQ", basement: "Basement", mempool: "Mempool", factory: "LN Factory", arcade: "Ooga Arcade", bca: "B.C.A.", gate: "North gate", bifrost: "₿IFRÖST", timechain: "TC Sphere", repos: "Merge Rock" };
+    const DETACHED_NAMES = { pile: "Pile", lab: "EntropyLab", mirror: "Ooga Booga Land", underground: "HQ", "hq-balcony": "HQ balcony", basement: "B1", "b1-balcony": "B1 balcony", disc: "Disc", mempool: "Mempool Rainforest", factory: "LN Factory", arcade: "Ooga Arcade", bca: "B.C.A.", bifrost: "₿IFRÖST", timechain: "Timechain Sphere", repos: "Merge Rock" };
     let destinationLabels = DETACHED_NAMES, mapViews = null;
     let destinationNames = [];
     let detachedPreset = "pile", detachedNameShown = false, detachedSelectionShown = false, areaLabel = "";
@@ -722,15 +656,8 @@
     const setMapViews = views => { mapViews = views; };
     BL.destinationMap.connect(mapProvider);
     let destinationAnchored = false, destinationX = 0, destinationY = 0, destinationZ = 0;
-    let destinationLabelTimer = 0;
     const showDestinationLabel = text => {
       if (el.modeDestinationName.textContent !== text) el.modeDestinationName.textContent = text;
-      window.clearTimeout(destinationLabelTimer);
-      el.modeDestinationName.classList.toggle("show", !!text);
-      destinationLabelTimer = text ? window.setTimeout(() => {
-        destinationLabelTimer = 0;
-        el.modeDestinationName.classList.remove("show");
-      }, 3000) : 0;
     };
     const showAreaLabel = () => showDestinationLabel(areaLabel);
     const fadeDetachedName = (force = false) => {
@@ -761,7 +688,7 @@
       showDestinationLabel(destinationLabels[name]);
     };
     let gorillaEntry = null, gorillaView = "orbit", gorillaCombat = false, gorillaCombatEnabled = true;
-    let modeName = "", modeGeometry = null, modeSelected = false, modeCombat = false, modeView = "", modeHealth = -1, modeHealthMax = 0, modeGorilla = false;
+    let modeName = "", modeGeometry = null, modeFrame = null, modeSelected = false, modeCombat = false, modeView = "", modeGorilla = false;
     let modeActor = null, modeCombatEnabled = true, modeVisible = true;
     const setMode = (cave, combat = false, view = cave ? "orbit" : "detached", visible = true, combatEnabled = true) => {
       const gorilla = gorillaEntry ? gorillaEntry.gorilla : null;
@@ -779,33 +706,22 @@
       const showDestinations = visible && destinationNames.length > 0;
       if (el.modeDestination.hidden === showDestinations) el.modeDestination.hidden = !showDestinations;
       const geometry = selected ? (gorilla ? (gorilla.visualHead || gorilla.parts.head).geometry : cave.parts.head.geometry) : null;
-      if (selected && (identityChanged || geometry !== modeGeometry)) {
-        renderFaceIcon(el.modeFace, cave, gorilla);
+      // Read the active template so a live revision can add or remove a frame.
+      const frame = selected && !gorilla ? (cave.template || cave).parts.head.skins?.portraitFrame : null;
+      if (selected && (identityChanged || geometry !== modeGeometry || frame !== modeFrame)) {
+        renderFaceIcon(el.modeFace, cave, gorilla, ICON_PX, false, frame);
+        modeFrame = frame;
         el.mode.dataset.portrait = "face-crop";
         modeName = name;
         modeGeometry = geometry;
       }
-      if (!!gorilla !== modeGorilla) { modeGorilla = !!gorilla; el.mode.dataset.gorilla = String(modeGorilla); }
+      modeGorilla = !!gorilla;
       if (selected !== modeSelected) {
         modeSelected = selected;
         el.mode.dataset.selected = String(selected);
       }
       if (el.modeFace.hidden === selected) el.modeFace.hidden = !selected;
-      const showHealth = healthEnabled && selected;
-      if (el.modeHealth.hidden === showHealth) el.modeHealth.hidden = !showHealth;
-      if (showHealth) {
-        const sourceHealth = gorilla ? gorillaEntry.health : cave && cave.health;
-        const healthMax = sourceHealth ? sourceHealth.max : BL.crew.HEALTH_MAX;
-        const health = sourceHealth ? Math.max(0, Math.min(healthMax, sourceHealth.value)) : healthMax;
-        if (health !== modeHealth || healthMax !== modeHealthMax) {
-          modeHealth = health;
-          modeHealthMax = healthMax;
-          el.modeHealthFill.style.transform = `scaleY(${health / healthMax})`;
-          el.modeHealth.setAttribute("aria-valuemax", String(healthMax));
-          el.modeHealth.setAttribute("aria-valuenow", String(Math.ceil(health)));
-        }
-      }
-      if (stateChanged) { modeCombat = combat; modeView = view; modeCombatEnabled = combatEnabled; syncAttack(); }
+      if (stateChanged) { modeCombat = combat; modeView = view; modeCombatEnabled = combatEnabled; }
       if (identityChanged || stateChanged) {
         el.mode.dataset.shooter = String(selected && combat && combatEnabled);
         el.mode.dataset.combat = String(selected && combat);
@@ -832,180 +748,88 @@
       }
     };
     setDetachedView(detachedPreset);
-    let primaryShown = false, primarySelected = false, primaryAiming = false, primaryHeld = false;
-    let primaryGeometry = null, primaryPointer = -1, primaryKey = "";
-    const finishPrimary = (cancel) => {
-      if (primaryPointer < 0 && !primaryKey) return;
-      const pointer = primaryPointer;
-      primaryPointer = -1; primaryKey = "";
-      if (pointer >= 0 && el.primary.hasPointerCapture(pointer)) el.primary.releasePointerCapture(pointer);
-      if (actionHandler) actionHandler(cancel ? "weapon-primary-cancel" : "weapon-primary-up");
+    // A tap on the item in hand switches weapons. Only a mouse hold can attack from here.
+    // The touch attack below Jump starts immediately. One pointer owns the press through release or cancellation.
+    let weaponPointer = -1, weaponButton = null, weaponTimer = 0, attacking = false;
+    const startAttack = () => {
+      weaponTimer = 0;
+      attacking = true;
+      if (actionHandler) actionHandler("weapon-attack-down");
     };
-    // The AK button's press, held from its pointer's down to its up (its handlers are with the primary's).
-    let weaponPointer = -1;
     const finishWeapon = (cancel) => {
-      if (weaponPointer < 0) return;
-      const pointer = weaponPointer;
-      weaponPointer = -1;
-      if (el.weapon.hasPointerCapture(pointer)) el.weapon.releasePointerCapture(pointer);
-      if (actionHandler) actionHandler(cancel ? "weapon-secondary-cancel" : "weapon-secondary-up");
+      if (!weaponButton) return;
+      const button = weaponButton, pointer = weaponPointer, attack = attacking;
+      window.clearTimeout(weaponTimer);
+      weaponPointer = -1; weaponButton = null; weaponTimer = 0; attacking = false;
+      if (button.hasPointerCapture(pointer)) button.releasePointerCapture(pointer);
+      if (!actionHandler) return;
+      if (attack) actionHandler(cancel ? "weapon-attack-cancel" : "weapon-attack-up");
+      else if (!cancel && canSwitch) actionHandler(el.weapon.dataset.action);
     };
-    // The attack button's press (`#attack-hud`, under the jump button on a touch screen), held as the weapon
-    // button it stands for is: the AK in hand fires while it is held, the club charges its swing (pilot.js
-    // `weapon-attack-down`). Shown in combat while either weapon button is, and named for what it does.
-    let attackPointer = -1, attackLabel = "";
-    const finishAttack = (cancel) => {
-      if (attackPointer < 0) return;
-      const pointer = attackPointer;
-      attackPointer = -1;
-      if (el.attack.hasPointerCapture(pointer)) el.attack.releasePointerCapture(pointer);
-      if (actionHandler) actionHandler(cancel ? "weapon-attack-cancel" : "weapon-attack-up");
-    };
-    const syncAttack = () => {
-      const shown = modeCombat && (!el.primary.hidden || !el.weapon.hidden);
-      if (el.attack.hidden === shown) el.attack.hidden = !shown;
-      if (!shown) finishAttack(true);
-      const label = weaponEquipped || el.primary.hidden ? "Shoot!" : "Hit!";
-      if (label !== attackLabel) { attackLabel = label; el.attack.textContent = label; el.attack.setAttribute("aria-label", label === "Shoot!" ? "Shoot" : "Hit"); }
-    };
-    // (`power`, a swing's strength, is no longer shown: the club's button is the club alone)
-    const setPrimary = (available, selected, geometry, charge = 0, held = false, power = 1, aiming = false, ownerName = "") => {
-      if (!available || !selected && primarySelected || geometry !== primaryGeometry) finishPrimary(true);
-      if (available !== primaryShown) {
-        primaryShown = available;
-      }
-      if (el.primary.hidden !== (!available || !!gorillaEntry)) el.primary.hidden = !available || !!gorillaEntry;
-      if (available && geometry !== primaryGeometry) {
-        renderPrimaryIcon(el.primaryIcon, geometry, ownerName === "timechainb");
-        primaryGeometry = geometry;
-      }
-      if (selected !== primarySelected || aiming !== primaryAiming) {
-        primarySelected = selected; primaryAiming = aiming;
-        el.primary.dataset.equipped = String(selected);
-        el.primary.setAttribute("aria-pressed", String(selected));
-        el.primary.title = !selected ? "Equip primary melee weapon (1)" : "Melee weapon · 0.2s between swings for full power · hold for double damage (1)";
-        el.primary.setAttribute("aria-label", !selected ? "Equip primary melee weapon" : "Melee weapon · allow 0.2 seconds between swings for full power, then hold for double damage");
-      }
-      if (held !== primaryHeld) {
-        primaryHeld = held;
-        el.primary.dataset.charging = String(held);
-      }
-      syncAttack();
-    };
-    let weaponShown = false, weaponEquipped = false, weaponAmmo = -1, weaponDisplayAmmo = -1, weaponReloading = false, weaponCanReload = false, weaponUnlimited = false;
+    let weaponOwner = null, primaryGeometry = null, rifle = false, canSwitch = false, weaponName = "AK-47";
+    let weaponAmmo = -1, weaponLevel = "", weaponFilled = 0;
     let magazineCount = 0, magazineHigh = -1, magazineLow = -1, magazineCanSwap = false;
     let magazineHighReloading = false, magazineLowReloading = false;
-    let weaponTotal = -1, weaponLabelAmmo = -1, weaponLabelEquipped = false, weaponName = "AK-47";
-    const refreshWeaponSummary = () => {
-      const total = weaponUnlimited ? Infinity : Math.max(0, weaponAmmo) + (magazineCount ? Math.max(0, magazineHigh) : 0) + (magazineCount > 1 ? Math.max(0, magazineLow) : 0);
-      const shown = !gorillaEntry && weaponShown && weaponEquipped && magazineCount > 0;
+    const syncMagazine = () => {
+      const shown = !el.weapon.hidden && rifle && magazineCount > 0;
       if (el.magazine.hidden === shown) el.magazine.hidden = !shown;
       const disabled = !shown || !magazineCanSwap;
       if (el.magazine.disabled !== disabled) el.magazine.disabled = disabled;
-      if (total !== weaponTotal) {
-        weaponTotal = total;
-        el.weaponCompact.firstChild.data = weaponUnlimited ? "∞" : String(total);
-        el.weaponCompact.dataset.level = total === 0 ? "empty" : total <= 5 ? "low" : "ok";
-      }
-      const labelAmmo = weaponEquipped ? weaponDisplayAmmo : total;
-      if (labelAmmo !== weaponLabelAmmo || weaponEquipped !== weaponLabelEquipped) {
-        weaponLabelAmmo = labelAmmo; weaponLabelEquipped = weaponEquipped;
-        el.weaponToggle.setAttribute("aria-label", weaponUnlimited ? `${weaponEquipped ? "Fire" : "Equip"} ${weaponName}; unlimited ammunition` : weaponEquipped ? `Fire ${weaponName}; ammo ${labelAmmo} of 30 rounds` : `Equip ${weaponName}; ${total} rounds total`);
-      }
-      syncAttack();
     };
-    // HALLOWEEN: the ghost hunt's gun shows its own icon and name on the one weapon button ("" is the AK's).
+    const labelWeapon = () => {
+      const held = rifle ? weaponName : "Melee weapon";
+      const status = !rifle ? "" : weaponLevel === "unlimited" ? " · unlimited ammunition"
+        : ` · ${weaponAmmo} rounds${weaponLevel === "reloading" ? " · reloading" : ""}`;
+      const swap = canSwitch ? rifle ? " · switch to melee" : " · switch to " + weaponName : "";
+      const label = held + status + swap;
+      el.weapon.setAttribute("aria-label", label);
+      el.weapon.title = touch.matches ? label : label + (rifle ? " · hold to fire" : " · hold to charge");
+    };
+    // The ghost hunt lends only the blaster. The club canvas keeps the Ooga's own gear between switches.
     const setWeaponSkin = (skin) => {
-      const name = skin === "ghost" ? "ghost blaster" : "AK-47";
+      const name = skin === "ghost" ? "Ghost blaster" : "AK-47";
       if (name === weaponName) return;
       weaponName = name;
       el.weapon.dataset.skin = skin;
-      el.weaponToggle.title = weaponEquipped ? `Fire ${name}` : `Equip ${name} (2)`;
-      weaponLabelAmmo = -1;
-      refreshWeaponSummary();
+      labelWeapon();
     };
-    const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
-    const showWeaponAmmo = (ammo) => {
-      if (ammo === weaponDisplayAmmo) return;
-      weaponDisplayAmmo = ammo;
-      el.weaponAmmo.firstChild.data = weaponUnlimited ? "∞" : `${ammo} / 30`;
-      el.weaponMagazine.setAttribute("aria-valuenow", String(ammo));
-      el.weaponMagazine.setAttribute("aria-valuetext", weaponUnlimited ? "Unlimited ammunition" : `${ammo} of 30 rounds`);
-      el.weaponMagazine.dataset.level = weaponUnlimited ? "ok" : ammo === 0 ? "empty" : ammo <= 5 ? "low" : "ok";
-      refreshWeaponSummary();
-    };
-    const clearWeaponLoad = () => {
-      for (const banana of el.weaponBananas) {
-        banana.classList.remove("weapon-banana--loading");
-        banana.style.removeProperty("animation-delay");
+    const setWeapon = (cave) => {
+      const w = cave && cave.weapon;
+      const owner = w && (w.primaryOwned || w.secondaryOwned) ? cave : null;
+      const gun = !!owner && (w.equipped || !w.primaryOwned);
+      const both = !!owner && w.primaryOwned && w.secondaryOwned;
+      const geometry = owner && w.primaryOwned ? cave.parts.club.geometry : null;
+      const changed = owner !== weaponOwner || gun !== rifle || both !== canSwitch;
+      if (changed || geometry !== primaryGeometry) {
+        finishWeapon(true);
+        weaponOwner = owner; rifle = gun; canSwitch = both;
+        if (geometry && geometry !== primaryGeometry) renderPrimaryIcon(el.primaryIcon, geometry, BL.characterLegacy.get(cave.traits.name)?.fit?.tallIcon);
+        primaryGeometry = geometry;
+        el.weapon.dataset.weapon = gun ? "rifle" : "melee";
+        el.weapon.hidden = el.attack.hidden = !owner || !!gorillaEntry;
+        el.attack.textContent = gun ? "Shoot!" : "Hit!";
+        el.attack.setAttribute("aria-label", gun ? "Shoot" : "Hit");
+        syncMagazine();
+      }
+      // Mirror the held AK from the receiver down. The last burst leaves no bananas visible in the magazine.
+      const bananas = gun && cave.parts.gunBananas;
+      while (weaponFilled && (!gun || weaponFilled > bananas.length || !bananas[weaponFilled - 1].visible)) {
+        el.weaponBananas[--weaponFilled].removeAttribute("data-filled");
+      }
+      while (gun && weaponFilled < bananas.length && bananas[weaponFilled].visible) {
+        el.weaponBananas[weaponFilled++].setAttribute("data-filled", "");
+      }
+      const ammo = gun && !w.unlimited ? w.ammo : -1;
+      const level = !gun ? "" : w.unlimited ? "unlimited" : w.reloading ? "reloading" : !ammo ? "empty" : ammo <= 5 ? "low" : "ok";
+      if (changed || ammo !== weaponAmmo || level !== weaponLevel) {
+        weaponAmmo = ammo; weaponLevel = level;
+        if (gun) el.weaponAmmo.firstChild.data = w.unlimited ? "∞" : String(ammo);
+        el.weapon.dataset.level = level;
+        labelWeapon();
       }
     };
-    on(el.weaponMagazine, "animationstart", (event) => {
-      if (event.animationName !== "weapon-banana-load" || !weaponShown || !weaponEquipped) return;
-      const banana = event.target.closest(".weapon-banana");
-      if (!banana.classList.contains("weapon-banana--loading") || banana.dataset.filled !== "true") return;
-      // A banana credits three rounds at once; the readout follows each
-      // already-loaded slot as its staggered fill actually appears.
-      showWeaponAmmo(Math.min(weaponAmmo, Math.max(weaponDisplayAmmo, el.weaponBananas.indexOf(banana) + 1)));
-    });
-    on(el.weaponMagazine, "animationend", (event) => {
-      if (event.animationName !== "weapon-banana-load") return;
-      const banana = event.target.closest(".weapon-banana");
-      banana.classList.remove("weapon-banana--loading");
-      banana.style.removeProperty("animation-delay");
-    });
-    on(reducedMotion, "change", () => {
-      if (!reducedMotion.matches) return;
-      clearWeaponLoad();
-      showWeaponAmmo(weaponAmmo);
-    });
-    const setWeapon = (available, equipped, ammo, reloading = false, canReload = false, unlimited = false) => {
-      const modeChanged = weaponUnlimited !== unlimited;
-      if (modeChanged) {
-        weaponUnlimited = unlimited;
-        weaponDisplayAmmo = weaponTotal = weaponLabelAmmo = -1;
-      }
-      ammo = Math.max(0, Math.min(30, Math.floor(ammo)));
-      const animateReload = !unlimited && available && weaponShown && equipped && weaponEquipped && weaponAmmo >= 0
-        && ammo > weaponAmmo && ammo <= weaponAmmo + 3 && (reloading || weaponReloading) && !reducedMotion.matches;
-      if (modeChanged || (!available && weaponShown) || (!equipped && weaponEquipped) || ammo !== weaponAmmo && !animateReload) clearWeaponLoad();
-      if (available !== weaponShown) {
-        weaponShown = available;
-      }
-      if (el.weapon.hidden !== (!available || !!gorillaEntry)) el.weapon.hidden = !available || !!gorillaEntry;
-      if (el.weapon.hidden) finishWeapon(true);
-      if (equipped !== weaponEquipped) {
-        weaponEquipped = equipped;
-        el.weapon.dataset.equipped = String(equipped);
-        el.weaponToggle.setAttribute("aria-pressed", String(equipped));
-        el.weaponToggle.setAttribute("aria-expanded", String(equipped));
-        el.weaponToggle.title = equipped ? `Fire ${weaponName}` : `Equip ${weaponName} (2)`;
-        el.weaponReadout.setAttribute("aria-hidden", String(!equipped));
-      }
-      if (modeChanged || reloading !== weaponReloading || canReload !== weaponCanReload) {
-        weaponReloading = reloading;
-        weaponCanReload = canReload;
-        el.weapon.dataset.reloading = String(reloading);
-        el.weapon.dataset.canReload = String(canReload);
-        el.weaponLabel.firstChild.data = reloading ? "Reloading" : "Ammo";
-        el.weaponMagazine.title = unlimited ? "Unlimited ammunition; firing does not consume rounds" : reloading ? "Stay near the pile to keep reloading; leave its range to stop" : canReload ? "Press Space to reload beside the pile; its level stays the same" : "Each slot is 1 round. Press Space beside the pile to reload.";
-      }
-      if (ammo === weaponAmmo) {
-        if (modeChanged || !available || !equipped || reducedMotion.matches) showWeaponAmmo(ammo);
-        refreshWeaponSummary(); return;
-      }
-      const from = Math.max(0, Math.min(ammo, weaponAmmo)), to = weaponAmmo < 0 ? 30 : Math.max(ammo, weaponAmmo);
-      weaponAmmo = ammo;
-      if (!animateReload) showWeaponAmmo(ammo);
-      for (let i = from; i < to; i++) {
-        const banana = el.weaponBananas[i];
-        banana.dataset.filled = String(i < ammo);
-        banana.classList.toggle("weapon-banana--loading", animateReload);
-        if (animateReload) banana.style.animationDelay = `${(i - from) * 70}ms`;
-        else banana.style.removeProperty("animation-delay");
-      }
-      refreshWeaponSummary();
-    };
+    // Each row in the spare's SVG is 20 units high. Round as the Ooga's belt magazines do in models.js.
+    const spareFill = (rounds) => Math.round(rounds / BL.crew.AMMO_PER_BANANA) * 20;
     const setMagazine = (count, firstAmmo, secondAmmo, canSwap, reloadingIndex = -1) => {
       const button = el.magazine;
       firstAmmo = Math.max(0, Math.min(30, Math.floor(firstAmmo)));
@@ -1020,34 +844,28 @@
         magazineCount = count;
         button.dataset.count = String(count);
         button.dataset.owned = String(count > 0);
-        el.magazineIcon.setAttribute("viewBox", count === 2 ? "0 0 32 32" : "2 0 32 32");
-        el.magazineFront.setAttribute("transform", count === 2
-          ? "translate(11.15 16) scale(0.86) rotate(20) scale(-1 1) translate(-12 -17)"
-          : "translate(16 16) scale(0.94) rotate(20) scale(-1 1) translate(-12 -17)");
       }
       magazineCanSwap = canSwap;
       magazineHighReloading = highReloading; magazineLowReloading = lowReloading;
       button.dataset.reloading = String(highReloading);
       el.magazineLowAmmo.dataset.reloading = String(lowReloading);
       button.title = reloadingIndex >= 0 ? "Loading spare magazines; stay near the banana pile"
-        : canSwap ? "Click or press R to use the fullest spare. Each banana is 6 rounds."
+        : canSwap ? "Click or press R to use the fullest spare."
         : "Equip the AK-47 to swap magazines";
       button.setAttribute("aria-label", `${count} spare magazine${count === 1 ? "" : "s"}; ${high} of 30 rounds${count > 1 ? ` fullest, ${low} of 30 rounds lowest` : ""}${reloadingIndex >= 0 ? "; reloading" : canSwap ? "; click to use the fullest spare" : ""}`);
       if (high !== magazineHigh) {
-        const filled = Math.round(high / 6), previous = Math.round(magazineHigh / 6);
-        for (let i = 0; i < el.magazineBananas.length; i++) if (magazineHigh < 0 || (i < filled) !== (i < previous)) el.magazineBananas[i].dataset.filled = String(i < filled);
+        el.magazineFill.setAttribute("height", spareFill(high));
         magazineHigh = high;
         el.magazineAmmo.firstChild.data = String(high);
         button.dataset.level = high === 0 ? "empty" : high <= 5 ? "low" : "ok";
       }
       if (low !== magazineLow) {
-        const filled = Math.round(low / 6), previous = Math.round(magazineLow / 6);
-        for (let i = 0; i < el.magazineRearBananas.length; i++) if (magazineLow < 0 || (i < filled) !== (i < previous)) el.magazineRearBananas[i].dataset.filled = String(i < filled);
+        el.magazineLowFill.setAttribute("height", spareFill(low));
         magazineLow = low;
         el.magazineLowAmmo.firstChild.data = String(low);
         el.magazineLowAmmo.dataset.level = low === 0 ? "empty" : low <= 5 ? "low" : "ok";
       }
-      refreshWeaponSummary();
+      syncMagazine();
     };
     let jetpackShown = false, jetpackEquipped = false, jetpackBlocked = false, jetpackPercent = -1, jetpackLevel = "";
     const setJetpack = (owned, equipped, fuel, blocked = false) => {
@@ -1061,8 +879,8 @@
         el.jetpack.disabled = blocked;
         el.jetpack.dataset.equipped = String(equipped);
         el.jetpack.setAttribute("aria-pressed", String(equipped));
-        el.jetpack.setAttribute("aria-label", blocked ? "Jetpack unavailable underground" : equipped ? "Take off jetpack" : "Put on jetpack");
-        el.jetpack.title = blocked ? "Jetpack unavailable underground" : "";
+        el.jetpack.setAttribute("aria-label", blocked ? "Jetpack unavailable here" : equipped ? "Take off jetpack" : "Put on jetpack");
+        el.jetpack.title = blocked ? "Jetpack unavailable here" : "";
       }
       if (!owned) return;
       const percent = Math.ceil(fuel * 100);
@@ -1078,16 +896,15 @@
     };
     const setGorilla = (entry, view = "orbit", combat = false, combatEnabled = true) => {
       if (entry === gorillaEntry && view === gorillaView && combat === gorillaCombat && combatEnabled === gorillaCombatEnabled) return;
-      if (entry !== gorillaEntry) { finishPrimary(true); finishWeapon(true); }
+      if (entry !== gorillaEntry) finishWeapon(true);
       gorillaEntry = entry;
       gorillaView = view;
       gorillaCombat = combat;
       gorillaCombatEnabled = combatEnabled;
       el.gorillaSmash.hidden = !entry || !combatEnabled;
-      el.primary.hidden = !primaryShown || !!entry;
-      el.weapon.hidden = !weaponShown || !!entry;
+      el.weapon.hidden = el.attack.hidden = !weaponOwner || !!entry;
       el.jetpack.hidden = !jetpackShown || jetpackBlocked || !!entry;
-      refreshWeaponSummary();
+      syncMagazine();
       setMode(null);
     };
     const setGorillaSmashPower = (power, returning = false, throwing = false) => {
@@ -1122,14 +939,14 @@
       for (let i = 0; i < floatingBoards.length; i++) floatingBoards[i].setLayer(20 + i);
     };
     let boardWindowId = 0;
-    let lastBoard = null, lastBoardWidth = 550, boardSaveTimer = 0, boardSavingEnabled = false, boardSavingSuspended = false;
+    let lastBoard = null, lastBoardWidth = 550, lastBoardHeight = 368, boardSaveTimer = 0, boardSavingEnabled = false, boardSavingSuspended = false;
     const saveBoardState = () => {
       window.clearTimeout(boardSaveTimer);
       boardSaveTimer = 0;
       if (!boardSavingEnabled || boardSavingSuspended) return;
-      if (lastBoard) lastBoardWidth = lastBoard.width;
+      if (lastBoard) { lastBoardWidth = lastBoard.width; lastBoardHeight = lastBoard.height; }
       try {
-        localStorage.setItem(BOARD_STATE_KEY, JSON.stringify({ version: 1, lastWidth: lastBoardWidth,
+        localStorage.setItem(BOARD_STATE_KEY, JSON.stringify({ version: 1, lastWidth: lastBoardWidth, lastHeight: lastBoardHeight,
           lastUsed: floatingBoards.indexOf(lastBoard), windows: floatingBoards.map((popup) => popup.snapshot()) }));
       } catch { /* Storage may be unavailable or full. */ }
     };
@@ -1155,6 +972,24 @@
         el.boardScreen.tabIndex = 0;
         el.boardScreen.setAttribute("role", "button");
         el.boardScreen.setAttribute("aria-label", "Toggle Oogatron header and footer");
+        el.boardFilter.title = "Filter activity";
+        el.boardPrev.title = "Previous page";
+        el.boardNext.title = "Next page";
+        for (const edge of ["n", "s", "w", "e", "nw", "ne", "sw", "se"]) {
+          const handle = edge === "se" ? el.boardResize : document.createElement("button");
+          const kind = edge.length === 1 ? "sheet-edge" : "sheet-corner";
+          handle.type = "button";
+          handle.classList.add(kind, kind + "-" + edge);
+          handle.dataset.edge = edge;
+          const side = (edge.includes("n") ? "top" : edge.includes("s") ? "bottom" : "")
+            + (edge.length === 2 ? " " : "") + (edge.includes("w") ? "left" : edge.includes("e") ? "right" : "");
+          if (edge === "w" || edge === "e") {
+            handle.classList.add("board-side");
+            handle.dataset.side = side;
+          }
+          handle.setAttribute("aria-label", "Resize Oogatron from " + side + " with arrow keys");
+          node.append(handle);
+        }
       }
       el.boardFilter.setAttribute("aria-controls", el.boardFilterMenu.id);
       el.boardFilterRepos.setAttribute("aria-controls", el.boardFilterList.id);
@@ -1173,6 +1008,7 @@
       // and `plain` with it gives a page that says its own note nearly all of it (the note stays for a screen reader).
       // Optional `hover(x,y)`, `dragStart(x,y)`, `dragMove(x,y)`, `dragEnd(cancelled)` and `onClose()` keep interactive
       // canvases in their own pixel coordinates; a captured drag suppresses its following click.
+      // `swipe` lets a drag sideways across the picture, by finger or mouse, turn a page as the chevrons do.
       // A `floating` board also supplies `paused` and `setPaused`, and keeps island input available.
       let board = null, boardShown = -1, boardDots = -1;
       let controlsHidden = saved?.controlsHidden === true;
@@ -1191,11 +1027,12 @@
         const row = (value, text, checked, all = false) => {
           const label = document.createElement("label"), input = document.createElement("input"), caption = document.createElement("span");
           input.type = "checkbox"; input.checked = checked; input.value = value;
+          if (all) input.indeterminate = !checked && selected.length > 0;
           input.dataset.filterChoice = all ? "all" : "one";
           caption.textContent = text;
           label.append(input, caption); rows.push(label);
         };
-        row("", filterTab === "repos" ? "All repos" : filterTab === "users" ? "All contributors" : "All types", selected === null, true);
+        row("", filterTab === "repos" ? "All repos" : filterTab === "users" ? "All participants" : "All types", selected === null, true);
         for (const entry of filterOptions()) {
           const key = filterKey(entry);
           const label = filterTab === "repos" ? key
@@ -1214,23 +1051,20 @@
           tab.setAttribute("aria-selected", String(active)); tab.tabIndex = active ? 0 : -1;
         }
       };
-      const positionFilters = () => {
-        const screen = el.boardScreen, play = el.boardPause, menu = el.boardFilterMenu;
-        // Match the screen's edges and stop at the play button's bottom.
-        menu.style.left = `${screen.offsetLeft}px`;
-        menu.style.top = `${screen.offsetTop}px`;
-        menu.style.width = `${screen.offsetWidth}px`;
-        menu.style.height = `${play.offsetTop + play.offsetHeight - screen.offsetTop}px`;
-      };
       const showFilters = (open) => {
         el.boardFilterMenu.hidden = !open;
+        if (floatingId) el.boardScreen.inert = open;
+        el.boardScreen.style.visibility = open ? "hidden" : "";
         el.boardFilter.setAttribute("aria-expanded", String(open));
-        if (open) { paintFilters(); positionFilters(); }
+        if (open) {
+          paintFilters();
+          filterTabs.find(tab => tab.dataset.filterTab === filterTab).focus({ preventScroll: true });
+        }
       };
       // Geometry and pointer state belong to this window for this visit.
-      const boardRatio = 550 / 368;
       const width = saved?.width ?? lastBoard?.width ?? lastBoardWidth;
-      const boardWindow = { x: saved?.x ?? 0, y: saved?.y ?? 0, width, height: width / boardRatio, placed: !!saved };
+      const height = saved?.height ?? lastBoard?.height ?? lastBoardHeight;
+      const boardWindow = { x: saved?.x ?? 0, y: saved?.y ?? 0, width, height, placed: !!saved };
       const boardBounds = { left: 0, top: 0, right: 0, bottom: 0 };
       const overlapsBoard = (a, b) => a.left < b.right && a.right > b.left && a.top < b.bottom && a.bottom > b.top;
       const readBoardBounds = () => {
@@ -1241,7 +1075,6 @@
       const interactBoard = () => {
         if (!floatingId) return;
         lastBoard = controller;
-        lastBoardWidth = boardWindow.width;
         const index = floatingBoards.indexOf(controller);
         if (index >= 0 && index !== floatingBoards.length - 1) {
           floatingBoards.splice(index, 1);
@@ -1254,7 +1087,7 @@
       const paintBoardControls = () => {
         el.board.classList.toggle("board-controls-hidden", controlsHidden);
         el.boardScreen.setAttribute("aria-expanded", String(!controlsHidden));
-        el.boardScreen.title = controlsHidden ? "Show header and footer" : "Hide header and footer";
+        el.boardScreen.title = controlsHidden ? "Drag to move · Click to show controls" : "Drag to move · Click to hide controls";
       };
       const toggleBoardControls = () => {
         if (!board?.floating) return;
@@ -1262,6 +1095,7 @@
         controlsHidden = !controlsHidden;
         showFilters(false);
         paintBoardControls();
+        if (!controlsHidden && boardWindow.y < sheet.windowTop(boardWindow.x)) fitBoard();
         scheduleBoardSave();
       };
       let screenPointer = -1, suppressScreenPick = false;
@@ -1271,7 +1105,38 @@
         screenPoint.x = (e.clientX - r.left - el.boardScreen.clientLeft) * src.width / el.boardScreen.clientWidth;
         screenPoint.y = (e.clientY - r.top - el.boardScreen.clientTop) * src.height / el.boardScreen.clientHeight;
       };
+      // A swipe: the picture gives a little under the finger, and past SWIPE_PX across it turns the page on letting go.
+      const SWIPE_PX = 40;
+      const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
+      let swipePointer = -1, swipeX = 0, swipeY = 0;
+      const endSwipe = () => {
+        if (swipePointer < 0) return;
+        const id = swipePointer; swipePointer = -1;
+        el.boardScreen.style.translate = "";
+        if (el.boardScreen.hasPointerCapture(id)) el.boardScreen.releasePointerCapture(id);
+      };
+      on(el.boardScreen, "pointerdown", e => {
+        if (swipePointer >= 0) { endSwipe(); return; }
+        if (!board?.swipe || board.count < 2 || e.button !== 0 || !e.isPrimary) return;
+        swipePointer = e.pointerId; swipeX = e.clientX; swipeY = e.clientY;
+        if (e.isTrusted) el.boardScreen.setPointerCapture(e.pointerId);
+      });
+      on(el.boardScreen, "pointermove", e => {
+        if (e.pointerId === swipePointer && !reducedMotion.matches) el.boardScreen.style.translate = `${Math.max(-60, Math.min(60, (e.clientX - swipeX) * 0.35))}px`;
+      });
+      on(el.boardScreen, "pointerup", e => {
+        if (e.pointerId !== swipePointer) return;
+        const dx = e.clientX - swipeX, step = dx < 0 ? 1 : -1;
+        endSwipe();
+        // (a press that moved is no pick of what it lands on)
+        if (Math.hypot(dx, e.clientY - swipeY) > 10) suppressScreenPick = true;
+        if (Math.abs(dx) < SWIPE_PX || Math.abs(dx) < Math.abs(e.clientY - swipeY)) return;
+        pageBoard(step);
+        if (!reducedMotion.matches) el.boardScreen.animate([{ translate: `${step * 60}px`, opacity: 0.3 }, { translate: "0px", opacity: 1 }], { duration: 160, easing: "ease-out" });
+      });
+      for (const type of ["pointercancel", "lostpointercapture"]) on(el.boardScreen, type, e => { if (e.pointerId === swipePointer) endSwipe(); });
       const finishScreenPointer = (cancelled) => {
+        endSwipe();
         if (screenPointer < 0) return;
         const id = screenPointer; screenPointer = -1;
         if (el.boardScreen.hasPointerCapture(id)) el.boardScreen.releasePointerCapture(id);
@@ -1327,24 +1192,32 @@
         e.preventDefault(); e.stopPropagation();
         if (!e.repeat) toggleBoardControls();
       });
-      let boardPointer = -1, boardHandle = null, boardResizing = false;
-      let boardStartX = 0, boardStartY = 0, boardStartLeft = 0, boardStartTop = 0, boardStartWidth = 0;
+      let boardPointer = -1, boardHandle = null, boardResizing = false, boardDragging = false, suppressBoardClick = false;
+      let boardStartX = 0, boardStartY = 0, boardStartLeft = 0, boardStartTop = 0, boardStartWidth = 0, boardStartHeight = 0;
+      const syncBoardAspect = () => {
+        if (board.setAspect(boardWindow.width / (boardWindow.height * BOARD_RATIO))) updateBoard();
+      };
+      // Only the visible part stops under the banner. A hidden heading can slide behind it.
+      let displayInset = 0;
+      const boardTop = x => sheet.windowTop(x) - (controlsHidden ? displayInset : 0);
       const layoutBoard = () => {
-        const w = window.innerWidth, h = window.innerHeight, b = boardWindow;
-        const maxWidth = Math.min(w, h * boardRatio);
-        b.width = Math.min(maxWidth, Math.max(Math.min(260, maxWidth), b.width));
-        b.height = b.width / boardRatio;
+        const w = Math.max(1, window.innerWidth), h = Math.max(1, window.innerHeight), b = boardWindow;
+        // Widen columns at the same glyph height. Bound each reader's
+        // bitmap to three times its normal width, including when restoring old saves.
+        const available = Math.max(1, h - sheet.windowTop(0));
+        b.width = Math.min(w, available * BOARD_RATIO * 3, Math.max(260, b.width));
+        b.height = Math.min(available, b.width / BOARD_RATIO, Math.max(260 / BOARD_RATIO, b.width / (3 * BOARD_RATIO), b.height));
         b.x = Math.max(0, Math.min(w - b.width, b.x));
         el.board.style.width = `${b.width}px`;
         el.board.style.height = `${b.height}px`;
         el.board.style.left = `${b.x}px`;
-        el.board.style.setProperty("--board-scale", String(Math.min(b.width, 550) / 440));
-        // The footer may sit below the viewport; keep the black display itself in view.
-        const screenBottom = el.boardScreen.getBoundingClientRect().bottom - el.board.getBoundingClientRect().top;
-        b.y = Math.max(0, Math.min(h - screenBottom, b.y));
+        el.board.style.setProperty("--board-scale", String(Math.min(b.height * BOARD_RATIO, 550) / 440));
+        // The footer may sit below the viewport; keep the display itself in view.
+        const screen = el.boardScreen.getBoundingClientRect(), top = el.board.getBoundingClientRect().top;
+        displayInset = screen.top - top;
+        b.y = Math.max(boardTop(b.x), Math.min(h - (screen.bottom - top), b.y));
         el.board.style.top = `${b.y}px`;
         readBoardBounds();
-        if (!el.boardFilterMenu.hidden) positionFilters();
       };
       const moveBoard = (x, y) => {
         const b = boardWindow, left = b.x, top = b.y;
@@ -1352,7 +1225,7 @@
         b.x = x; b.y = y;
         layoutBoard();
         let dx = b.x - left, dy = b.y - top, movedX = 0, movedY = 0;
-        // Sweep the black display, then slide along contact. A fast pointer must
+        // Sweep the display, then slide along contact. A fast pointer must
         // not jump through a neighbour, and transparent controls are not walls.
         for (let pass = 0; pass < 3 && (dx || dy); pass++) {
           let time = 1, stopX = false, stopY = false;
@@ -1382,28 +1255,44 @@
           dx = stopX ? 0 : dx * (1 - time);
           dy = stopY ? 0 : dy * (1 - time);
         }
-        b.x = left + movedX; b.y = top + movedY;
+        b.x = left + movedX; b.y = Math.max(boardTop(b.x), top + movedY);
         el.board.style.left = `${b.x}px`; el.board.style.top = `${b.y}px`;
         readBoardBounds();
       };
-      const resizeBoard = (width) => {
+      const resizeBoard = (edge, dx, dy, width, height) => {
+        const left = edge.includes("w"), top = edge.includes("n");
+        if (left || edge.includes("e")) width += left ? -dx : dx;
+        if (top || edge.includes("s")) height += top ? -dy : dy;
+        // A vertical edge can grow the reader beyond its initial size. Keep the rows in proportion
+        // by widening only when the column grid reaches its narrowest setting.
         const before = { ...boardWindow }, bounds = { ...boardBounds };
-        const maxWidth = window.innerWidth - boardWindow.x;
-        boardWindow.width = Math.min(maxWidth, Math.max(Math.min(260, maxWidth), width));
+        const bottom = before.y + before.height;
+        height = Math.min(top ? bottom - boardTop(before.x) : Math.max(before.height, window.innerHeight - before.y), height);
+        if (edge === "n" || edge === "s") width = Math.max(width, height * BOARD_RATIO);
+        const right = before.x + before.width;
+        const maxWidth = Math.min(left ? right : window.innerWidth - before.x, window.innerHeight * BOARD_RATIO * 3);
+        boardWindow.width = Math.min(maxWidth, Math.max(260, width));
+        boardWindow.height = height;
+        if (top) {
+          boardWindow.height = BL.math.clamp(boardWindow.height, Math.max(260, boardWindow.width / 3) / BOARD_RATIO, boardWindow.width / BOARD_RATIO);
+          boardWindow.y = bottom - boardWindow.height;
+        }
+        if (left) boardWindow.x = right - boardWindow.width;
         layoutBoard();
         for (const popup of floatingBoards) {
           if (popup === controller || overlapsBoard(bounds, popup.bounds) || !overlapsBoard(boardBounds, popup.bounds)) continue;
-          boardWindow.x = before.x; boardWindow.y = before.y; boardWindow.width = before.width;
+          Object.assign(boardWindow, before);
           layoutBoard();
-          break;
+          return;
         }
+        syncBoardAspect();
       };
       const placeBoard = () => {
         if (!floatingBoards.some(popup => popup !== controller && overlapsBoard(boardBounds, popup.bounds))) return;
         const b = boardWindow, width = boardBounds.right - boardBounds.left, height = boardBounds.bottom - boardBounds.top;
         const offsetX = boardBounds.left - b.x, offsetY = boardBounds.top - b.y;
         const maxX = window.innerWidth - b.width, maxY = window.innerHeight - offsetY - height;
-        const xs = [b.x, 0, maxX], ys = [b.y, 0, maxY];
+        const xs = [b.x, 0, maxX], ys = [b.y, boardTop(0), boardTop(maxX), maxY];
         for (const popup of floatingBoards) {
           if (popup === controller) continue;
           xs.push(popup.bounds.left - width - offsetX - 0.02, popup.bounds.right - offsetX + 0.02);
@@ -1412,7 +1301,7 @@
         const candidate = { left: 0, top: 0, right: 0, bottom: 0 };
         let best = Infinity, bestX = b.x, bestY = b.y;
         for (const x of xs) for (const y of ys) {
-          if (x < 0 || x > maxX || y < 0 || y > maxY) continue;
+          if (x < 0 || x > maxX || y < boardTop(x) || y > maxY) continue;
           const distance = (x - b.x) ** 2 + (y - b.y) ** 2;
           if (distance >= best) continue;
           candidate.left = x + offsetX; candidate.top = y + offsetY;
@@ -1424,71 +1313,94 @@
         layoutBoard();
       };
       const finishBoardPointer = () => {
+        if (boardPointer < 0) return;
         const id = boardPointer, handle = boardHandle;
         boardPointer = -1;
         boardHandle = null;
-        if (handle && handle.hasPointerCapture(id)) handle.releasePointerCapture(id);
-        if (id >= 0) scheduleBoardSave();
+        if (boardDragging) el.board.classList.remove("board-dragging");
+        boardDragging = false;
+        if (handle.hasPointerCapture(id)) handle.releasePointerCapture(id);
+        scheduleBoardSave();
       };
-      const startBoardPointer = (e, resizing) => {
-        if (!board?.floating || boardPointer >= 0 || e.button !== 0 || !e.isPrimary) return;
-        if (!resizing && e.target.closest("button")) return;
+      // Capture on the pressed control so a tap still goes to it. A drag consumes the ensuing
+      // click before the screen, a checkbox label or any of the buttons can act on it.
+      on(el.board, "click", e => {
+        if (!suppressBoardClick || !e.detail && !e.pointerType) return;
+        e.preventDefault(); e.stopImmediatePropagation();
+      }, true);
+      on(el.board, "pointerdown", e => {
+        if (!board?.floating || e.button !== 0) return;
+        if (boardPointer >= 0 || !e.isPrimary) {
+          finishBoardPointer();
+          suppressBoardClick = true;
+          e.preventDefault();
+          return;
+        }
+        suppressBoardClick = false;
         interactBoard();
-        e.preventDefault();
+        // Let the browser scroll a long list by touch or its scrollbar.
+        if (el.boardFilterList.contains(e.target) && (e.pointerType === "touch"
+          || e.target === el.boardFilterList && e.offsetX >= el.boardFilterList.clientWidth)) return;
+        if (!e.target.closest("button, input, label")) e.preventDefault();
         e.stopPropagation();
-        document.activeElement?.blur();
         boardPointer = e.pointerId;
-        boardHandle = resizing ? el.boardResize : el.boardHead;
-        boardResizing = resizing;
+        boardHandle = e.target;
+        boardResizing = !!boardHandle.dataset.edge;
         boardStartX = e.clientX; boardStartY = e.clientY;
         boardStartLeft = boardWindow.x; boardStartTop = boardWindow.y;
-        boardStartWidth = boardWindow.width;
+        boardStartWidth = boardWindow.width; boardStartHeight = boardWindow.height;
         // The locked virtual cursor already captures its synthetic pointer itself.
         if (e.isTrusted) boardHandle.setPointerCapture(e.pointerId);
-      };
-      on(el.boardHead, "pointerdown", (e) => startBoardPointer(e, false));
-      on(el.boardResize, "pointerdown", (e) => startBoardPointer(e, true));
-      on(el.board, "pointerdown", (e) => {
-        if (board?.floating) {
-          interactBoard();
-          if (!e.target.closest("button, input, label")) e.preventDefault();
-        }
       });
-      on(el.board, "pointermove", (e) => {
+      on(el.board, "pointermove", e => {
         if (e.pointerId !== boardPointer) return;
+        const dx = e.clientX - boardStartX, dy = e.clientY - boardStartY;
+        if (!boardDragging) {
+          if (dx * dx + dy * dy < 25) return;
+          boardDragging = suppressBoardClick = true;
+          if (!boardResizing) el.board.classList.add("board-dragging");
+          document.activeElement?.blur();
+        }
         e.preventDefault(); e.stopPropagation();
         if (boardResizing) {
-          // Project the pointer's motion onto the fixed-ratio corner diagonal.
-          const dx = e.clientX - boardStartX, dy = e.clientY - boardStartY;
-          resizeBoard(boardStartWidth + (dx + dy / boardRatio) / (1 + 1 / (boardRatio * boardRatio)));
-        } else {
-          moveBoard(boardStartLeft + e.clientX - boardStartX, boardStartTop + e.clientY - boardStartY);
-        }
+          resizeBoard(boardHandle.dataset.edge, dx, dy, boardStartWidth, boardStartHeight);
+        } else moveBoard(boardStartLeft + dx, boardStartTop + dy);
       });
-      const endBoardPointer = (e) => {
+      const endBoardPointer = e => {
         if (e.pointerId !== boardPointer) return;
-        e.preventDefault(); e.stopPropagation();
+        if (e.type === "lostpointercapture" && e.target !== boardHandle && e.target !== document) return;
+        if (e.type !== "pointerup") suppressBoardClick = true;
+        if (boardDragging) { e.preventDefault(); e.stopPropagation(); }
         finishBoardPointer();
       };
       on(el.board, "pointerup", endBoardPointer);
       on(el.board, "pointercancel", endBoardPointer);
-      on(el.board, "lostpointercapture", endBoardPointer);
-      on(window, "blur", finishBoardPointer);
-      on(window, "resize", () => {
-        if (board?.floating && !panelsHidden) { layoutBoard(); placeBoard(); scheduleBoardSave(); }
-      });
-      on(el.boardResize, "keydown", (e) => {
-        let step;
-        if (e.key === "ArrowLeft" || e.key === "ArrowUp") step = -20;
-        else if (e.key === "ArrowRight" || e.key === "ArrowDown") step = 20;
-        else return;
+      // A refreshed filter can remove the pressed row. Capture loss then targets the document.
+      on(document, "lostpointercapture", endBoardPointer);
+      const cancelBoardPointer = () => {
+        if (boardPointer >= 0) suppressBoardClick = true;
+        finishBoardPointer();
+      };
+      on(window, "blur", cancelBoardPointer);
+      on(document, "visibilitychange", () => { if (document.hidden) cancelBoardPointer(); });
+      const fitBoard = () => {
+        if (board?.floating && !panelsHidden) { layoutBoard(); placeBoard(); syncBoardAspect(); scheduleBoardSave(); }
+      };
+      on(window, "resize", fitBoard);
+      const resizeByKey = e => {
+        const dx = e.key === "ArrowLeft" ? -20 : e.key === "ArrowRight" ? 20 : 0;
+        const dy = e.key === "ArrowUp" ? -20 : e.key === "ArrowDown" ? 20 : 0;
+        if (!dx && !dy) return;
         e.preventDefault(); e.stopPropagation();
         interactBoard();
-        resizeBoard(boardWindow.width + step);
+        resizeBoard(e.target.dataset.edge, dx, dy, boardWindow.width, boardWindow.height);
         scheduleBoardSave();
-      });
+      };
+      for (const handle of node.querySelectorAll("[data-edge]")) on(handle, "keydown", resizeByKey);
       const paintBoardPause = () => {
-        el.boardPause.setAttribute("aria-label", board.paused ? "Resume screen cycling" : "Pause screen cycling");
+        const label = board.paused ? "Resume screen cycling" : "Pause screen cycling";
+        el.boardPause.setAttribute("aria-label", label);
+        if (floatingId) el.boardPause.title = label;
         el.boardPause.setAttribute("aria-pressed", String(board.paused));
       };
       const paintBoard = () => {
@@ -1496,11 +1408,13 @@
         if (board.reader) return;
         const src = board.canvas, screen = el.boardScreen;
         if (screen.width !== src.width || screen.height !== src.height) {
-          screen.width = src.width;
-          screen.height = src.height;
+          if (screen.width !== src.width) screen.width = src.width;
+          if (screen.height !== src.height) screen.height = src.height;
           screen.style.setProperty("--board-ratio", String(src.width / src.height));
         }
-        screen.getContext("2d").drawImage(src, 0, 0);
+        const context = screen.getContext("2d");
+        if (floatingId) context.clearRect(0, 0, screen.width, screen.height);
+        context.drawImage(src, 0, 0);
         el.boardCaption.textContent = board.caption;
         el.boardNote.textContent = board.note || "";
         el.boardNote.hidden = !!board.floating || !board.note;
@@ -1521,7 +1435,7 @@
           if (i < links.length) { a.href = links[i].href; a.textContent = links[i].label; }
         }
         if (board.floating || board.carousel) paintBoardPause();
-        if (board.floating) {
+        if (board.floating && board.filters) {
           el.boardRollup.checked = board.rollup;
           el.boardFilter.dataset.active = String(board.rollup || board.filters.repos !== null || board.filters.users !== null || board.filters.types !== null);
           if (!el.boardFilterMenu.hidden && filterShown !== board.filterVersion) paintFilters();
@@ -1541,8 +1455,15 @@
           el.boardDots.hidden = el.boardPrev.hidden = el.boardNext.hidden = !board.floating && board.count < 2;
           el.boardPrev.disabled = el.boardNext.disabled = board.count < 2;
         }
-        for (const dot of el.boardDots.children) dot.setAttribute("aria-current", String(+dot.dataset.page === board.index));
-        if (!el.boardFilterMenu.hidden) positionFilters();
+        for (const dot of el.boardDots.children) {
+          const page = +dot.dataset.page;
+          dot.setAttribute("aria-current", String(page === board.index));
+          if (floatingId) {
+            dot.title = board.pageCaption(page);
+            dot.setAttribute("aria-label", dot.title);
+          }
+        }
+        if (floatingId) el.boardCaption.title = el.boardCaption.textContent;
         if (floatingId) scheduleBoardSave();
       };
       const openBoard = (next) => {
@@ -1567,10 +1488,12 @@
         el.board.classList.toggle("board-caption-above", !!board.captionAbove);
         el.board.classList.toggle("board-carousel", !!board.carousel);
         el.boardScreen.classList.toggle("board-pickable", !!board.pick && board.pickable);
+        el.boardScreen.classList.toggle("board-swipe", !!board.swipe);
         if (board.floating) {
           paintBoardControls();
           boardCenter.prepend(el.boardCaption);
-          el.boardHead.insertBefore(el.boardDots, el.boardHead.lastElementChild);
+          boardNav.prepend(el.boardPause);
+          boardCenter.prepend(el.boardDots);
         } else if (board.carousel) {
           el.boardScreen.before(el.boardCaption);
           boardCenter.prepend(el.boardPause);
@@ -1582,10 +1505,10 @@
           boardCenter.prepend(el.boardCaption);
           boardNav.after(el.boardDots);
         }
-        el.boardCaption.hidden = !!board.floating || !!board.hideCaption;
+        el.boardCaption.hidden = !!board.hideCaption;
         el.boardPause.hidden = !board.floating && !board.carousel;
         el.boardResize.hidden = !board.floating;
-        el.boardFilter.hidden = !board.floating;
+        el.boardFilter.hidden = !board.floating || !board.filters;
         showFilters(false);
         el.boardHelp.hidden = !!board.floating || !board.help;
         el.boardHelp.textContent = board.help;
@@ -1607,7 +1530,7 @@
             document.activeElement?.blur();
           } else el.board.showModal();
         }
-        if (board.floating) { layoutBoard(); placeBoard(); }
+        if (board.floating) { layoutBoard(); placeBoard(); syncBoardAspect(); }
       };
       const closeBoard = () => {
         finishScreenPointer(true); finishBoardPointer();
@@ -1617,7 +1540,7 @@
         closing?.reader?.remove();
         if (el.board.open) el.board.close();
         if (floatingId) {
-          if (lastBoard === controller) { lastBoardWidth = boardWindow.width; lastBoard = null; }
+          if (lastBoard === controller) { lastBoardWidth = boardWindow.width; lastBoardHeight = boardWindow.height; lastBoard = null; }
           for (const off of boardListeners) off();
           boardListeners.length = 0;
           closing?.dispose();
@@ -1676,6 +1599,7 @@
         const next = e.key === "Home" ? 0 : e.key === "End" ? filterTabs.length - 1
           : (current + (e.key === "ArrowRight" ? 1 : filterTabs.length - 1)) % filterTabs.length;
         filterTab = filterTabs[next].dataset.filterTab;
+        el.boardFilterList.scrollTop = 0;
         paintFilters();
         filterTabs[next].focus();
       });
@@ -1719,7 +1643,7 @@
         else if (button.dataset.action === "board-prev") pageBoard(-1);
         else if (button.dataset.action === "board-next") pageBoard(1);
         else if (button.dataset.action === "board-filter") showFilters(el.boardFilterMenu.hidden);
-        else if (button.dataset.action === "board-filter-done") showFilters(false);
+        else if (button.dataset.action === "board-filter-done") { showFilters(false); el.boardFilter.focus({ preventScroll: true }); }
         else if (button.dataset.action === "board-pause" && (board?.floating || board?.carousel)) {
           board.setPaused(!board.paused);
           paintBoardPause();
@@ -1727,7 +1651,7 @@
         }
       });
       const controller = {
-        open: openBoard, close: closeBoard, update: updateBoard,
+        open: openBoard, close: closeBoard, update: updateBoard, fit: fitBoard,
         setHidden(on) {
           if (el.board.hidden === on) return;
           finishScreenPointer(true); finishBoardPointer();
@@ -1739,13 +1663,15 @@
             updateBoard();
             layoutBoard();
             placeBoard();
+            syncBoardAspect();
           }
         },
         escape() { if (!el.boardFilterMenu.hidden) showFilters(false); else closeBoard(); },
         bounds: boardBounds,
         setLayer(layer) { el.board.style.zIndex = String(layer); },
         get width() { return boardWindow.width; },
-        snapshot() { return { x: boardWindow.x, y: boardWindow.y, width: boardWindow.width, screen: board.view, paused: board.paused, filters: board.filters, rollup: board.rollup, controlsHidden }; },
+        get height() { return boardWindow.height; },
+        snapshot() { return { x: boardWindow.x, y: boardWindow.y, width: boardWindow.width, height: boardWindow.height, screen: board.view, paused: board.paused, filters: board.filters, rollup: board.rollup, controlsHidden }; },
         dispose() {
           closeBoard();
           for (const off of boardListeners) off();
@@ -1776,6 +1702,7 @@
       boardSavingSuspended = true;
       if (saved) {
         lastBoardWidth = saved.lastWidth;
+        lastBoardHeight = saved.lastHeight ?? lastBoardWidth / BOARD_RATIO;
         for (const entry of saved.windows) openFloatingBoard(next, entry);
         lastBoard = floatingBoards[saved.lastUsed] || null;
       }
@@ -1869,91 +1796,36 @@
       button.textContent = copied ? "Copied" : "Copy the selected text";
       copyTimer = window.setTimeout(() => { button.textContent = "Copy prompt"; }, 1600);
     };
-    const primaryPointerEvent = (e) => {
-      if (e.button !== 0) return;
-      // Pressing or releasing one mouse button while another stays held is a
-      // pointermove, both natively and through the virtual carry cursor.
-      const down = e.type === "pointerdown" || e.type === "pointermove" && (e.buttons & 1);
-      if (down) {
-        if (primaryPointer >= 0 || primaryKey || el.primary.hidden) return;
-        e.preventDefault(); e.stopPropagation();
-        primaryPointer = e.pointerId;
-        // The locked carry cursor already captures its synthetic pointer target.
-        if (e.isTrusted && !document.pointerLockElement) el.primary.setPointerCapture(e.pointerId);
-        if (actionHandler) actionHandler("weapon-primary-down");
-      } else if (e.pointerId === primaryPointer) {
-        e.preventDefault(); e.stopPropagation();
-        finishPrimary(false);
-        el.primary.blur();
-      }
-    };
-    on(el.primary, "pointerdown", primaryPointerEvent);
-    on(el.primary, "pointerup", primaryPointerEvent);
-    on(el.primary, "pointermove", primaryPointerEvent);
-    on(el.primary, "pointercancel", (e) => { if (e.pointerId === primaryPointer) finishPrimary(true); });
-    on(el.primary, "lostpointercapture", (e) => { if (e.pointerId === primaryPointer) finishPrimary(true); });
-    on(el.primary, "keydown", (e) => {
-      if (e.code !== "Space" && e.code !== "Enter") return;
-      e.preventDefault(); e.stopPropagation();
-      if (e.repeat || primaryKey || primaryPointer >= 0 || el.primary.hidden) return;
-      primaryKey = e.code;
-      if (actionHandler) actionHandler("weapon-primary-down");
-    });
-    on(el.primary, "keyup", (e) => {
-      if (e.code !== primaryKey) return;
-      e.preventDefault(); e.stopPropagation();
-      finishPrimary(false);
-    });
-    on(el.primary, "blur", () => finishPrimary(true));
-    on(window, "blur", () => finishPrimary(true));
-    on(document, "visibilitychange", () => { if (document.hidden) finishPrimary(true); });
-    on(el.primary, "contextmenu", (e) => e.preventDefault());
-    // The AK button fires while it is held: a press pulls the trigger (or, with the AK put away, takes it out) and
-    // letting go releases it, so a held press is full auto. A keyboard press is still one burst, through the click.
     const weaponPointerEvent = (e) => {
-      if (e.button !== 0) return;
-      // As the primary's: a press or release under another held button arrives as a pointermove.
-      const down = e.type === "pointerdown" || e.type === "pointermove" && (e.buttons & 1);
-      if (down) {
-        if (weaponPointer >= 0 || el.weapon.hidden) return;
+      if (e.button !== 0 || e.type === "pointermove" && e.pointerType !== "mouse") return;
+      const button = e.currentTarget;
+      // A mouse press or release under another held button arrives as a pointermove.
+      if (e.type === "pointerdown" || e.type === "pointermove" && (e.buttons & 1)) {
+        if (weaponButton || button.hidden) return;
         e.preventDefault(); e.stopPropagation();
-        weaponPointer = e.pointerId;
-        if (e.isTrusted && !document.pointerLockElement) el.weapon.setPointerCapture(e.pointerId);
-        if (actionHandler) actionHandler("weapon-secondary-down");
-      } else if (e.pointerId === weaponPointer) {
+        weaponButton = button; weaponPointer = e.pointerId;
+        if (e.isTrusted && !document.pointerLockElement) button.setPointerCapture(e.pointerId);
+        if (button === el.attack) startAttack();
+        else if (e.pointerType === "mouse" && !touch.matches) weaponTimer = window.setTimeout(startAttack, 220);
+      } else if (button === weaponButton && e.pointerId === weaponPointer) {
         e.preventDefault(); e.stopPropagation();
         finishWeapon(false);
-        el.weapon.blur();
+        button.blur();
       }
     };
-    on(el.weapon, "pointerdown", weaponPointerEvent);
-    on(el.weapon, "pointerup", weaponPointerEvent);
-    on(el.weapon, "pointermove", weaponPointerEvent);
-    on(el.weapon, "pointercancel", (e) => { if (e.pointerId === weaponPointer) finishWeapon(true); });
-    on(el.weapon, "lostpointercapture", (e) => { if (e.pointerId === weaponPointer) finishWeapon(true); });
+    const cancelWeapon = (e) => {
+      if (e.currentTarget === weaponButton && e.pointerId === weaponPointer) finishWeapon(true);
+    };
+    for (const button of [el.weapon, el.attack]) {
+      on(button, "pointerdown", weaponPointerEvent);
+      on(button, "pointerup", weaponPointerEvent);
+      on(button, "pointermove", weaponPointerEvent);
+      on(button, "pointercancel", cancelWeapon);
+      on(button, "lostpointercapture", cancelWeapon);
+      on(button, "contextmenu", (e) => e.preventDefault());
+    }
     on(window, "blur", () => finishWeapon(true));
     on(document, "visibilitychange", () => { if (document.hidden) finishWeapon(true); });
-    on(el.weapon, "contextmenu", (e) => e.preventDefault());
-    const attackPointerEvent = (e) => {
-      if (e.button !== 0) return;
-      if (e.type === "pointerdown") {
-        if (attackPointer >= 0 || el.attack.hidden) return;
-        e.preventDefault(); e.stopPropagation();
-        attackPointer = e.pointerId;
-        if (e.isTrusted) el.attack.setPointerCapture(e.pointerId);
-        if (actionHandler) actionHandler("weapon-attack-down");
-      } else if (e.pointerId === attackPointer) {
-        e.preventDefault(); e.stopPropagation();
-        finishAttack(false);
-      }
-    };
-    on(el.attack, "pointerdown", attackPointerEvent);
-    on(el.attack, "pointerup", attackPointerEvent);
-    on(el.attack, "pointercancel", (e) => { if (e.pointerId === attackPointer) finishAttack(true); });
-    on(el.attack, "lostpointercapture", (e) => { if (e.pointerId === attackPointer) finishAttack(true); });
-    on(window, "blur", () => finishAttack(true));
-    on(document, "visibilitychange", () => { if (document.hidden) finishAttack(true); });
-    on(el.attack, "contextmenu", (e) => e.preventDefault());
     // The face opens the driven Ooga's Character Profile (profile-island.js; a gorilla's, its Ooga's), where its owner
     // edits it; carry or combat is X, or on a touch screen the target beside it (`view`). With no profiles on the page
     // it switches them as it did.
@@ -1988,8 +1860,7 @@
     for (const b of el.actions.filter((button) => !button.dataset.action.startsWith("board-"))) on(b, "click", (e) => {
       // Native and virtual pointer clicks already completed their press/release.
       // A detail-zero click is an assistive or programmatic tap without a hold.
-      if (b === el.primary && (e.detail !== 0 || primaryPointer >= 0 || primaryKey)) return;
-      if (b === el.weapon && (e.detail !== 0 || weaponPointer >= 0)) return;
+      if (b === el.weapon && (e.detail !== 0 || weaponButton || b.hidden || !canSwitch)) return;
       if (b === el.mode && e.detail !== 0) return;
       if (b.dataset.action === "recipe-copy") return copyRecipe(b);
       b.blur();
@@ -2001,14 +1872,7 @@
       else if (b.dataset.action === "account-login") BL.net.login();
       else if (b.dataset.action === "account-logout") BL.cloudPanel?.signOutFrom ? BL.cloudPanel.signOutFrom(b, () => BL.net.logout()) : BL.net.logout();
       else if (b.dataset.action === "account-rejoin") BL.net.rejoin();
-      // In a hosted chat the row is the chat's footer (`showAccount`): its microphone, its stage and its way out.
-      else if (BL.chatCall?.room && b.dataset.action === "account-mute") BL.chatCall.media.mute();
-      else if (BL.chatCall?.room && b.dataset.action === "account-voice") BL.chatCall.media.join();
-      else if (BL.chatCall?.room && b.dataset.action === "account-voice-leave") BL.chatCall.media.leave();
-      else if (b.dataset.action === "account-chat-end") BL.cloudPanel?.endChat(b);
-      else if (b.dataset.action === "account-chat-leave") BL.cloudPanel?.leaveChat(b);
-      else if (b.dataset.action === "account-voice" || b.dataset.action === "account-mute" || b.dataset.action === "rail-mic") BL.voice.toggle();
-      else if (b.dataset.action === "account-voice-leave") BL.voice.leave();
+      else if (b.dataset.action === "rail-mic") BL.voice.toggle();
       else actionHandler && actionHandler(b.dataset.action);
     });
     // A game's side panels fold away and come back from a tab on the screen's edge: a `data-fold`
@@ -2156,28 +2020,32 @@
       return tooltip;
     };
     const tooltip = createTooltip(el.tooltip, el.tooltipText, el.tooltipHealth, el.tooltipHealthFill);
+    // A hint follows the scene's current action. Return the one hint node to its home when hidden so the
+    // next visit can still find it and the log contains only live messages.
+    const hintLine = makeLine("message-hint");
+    const removeHint = () => {
+      window.clearTimeout(hintTimer);
+      window.clearTimeout(hintHideTimer);
+      el.hint.classList.remove("show");
+      el.hint.hidden = true;
+      if (hintLine.parentNode) { el.messageStack.append(el.hint); hintLine.remove(); }
+    };
+    hintLine.dismissMessage = removeHint;
+    const hideHint = () => {
+      window.clearTimeout(hintTimer);
+      window.clearTimeout(hintHideTimer);
+      el.hint.classList.remove("show");
+      hintHideTimer = window.setTimeout(removeHint, MESSAGE_FADE_MS);
+    };
     const hint = (text, ms = 4200) => {
       window.clearTimeout(hintTimer);
       window.clearTimeout(hintHideTimer);
       el.hint.textContent = BL.controls.words(text);
       el.hint.hidden = false;
-      el.messageStack.append(el.hint);
+      hintLine.children[1].append(el.hint);
+      $("message-log").append(hintLine);
       el.hint.classList.add("show");
-      hintTimer = window.setTimeout(() => {
-        el.hint.classList.remove("show");
-        hintHideTimer = window.setTimeout(() => {
-          if (!el.hint.classList.contains("show")) el.hint.hidden = true;
-        }, MESSAGE_FADE_MS);
-      }, ms);
-    };
-    // Takes the hint down now: a scene whose state moved on (a race starting) does not leave garage advice up.
-    const hideHint = () => {
-      window.clearTimeout(hintTimer);
-      window.clearTimeout(hintHideTimer);
-      el.hint.classList.remove("show");
-      hintHideTimer = window.setTimeout(() => {
-        if (!el.hint.classList.contains("show")) el.hint.hidden = true;
-      }, MESSAGE_FADE_MS);
+      hintTimer = window.setTimeout(hideHint, ms);
     };
     const selectTab = (name) => sheet.selectTab(name);
     const foldPanels = () => sheet.fold();
@@ -2187,7 +2055,7 @@
     on(window, "keydown", (e) => {
       if (e.key !== "Escape" || e.metaKey || e.ctrlKey || e.altKey || e.isComposing) return;
       if (e.repeat) { e.preventDefault(); e.stopImmediatePropagation(); return; }
-      // Chat owns IME state and first returns focus from its editor to its tab.
+      // Chat owns IME state and returns focus from its editor to Menu or the full-screen control.
       if (e.target.id === "chat-input" || e.target.id === "chat-display") return;
       // A field marked `data-own-escape` (the seated HUD's typed bet) takes Escape itself, to put back what was typed.
       if (e.target.closest && e.target.closest("[data-own-escape]")) return;
@@ -2210,25 +2078,13 @@
       if (!closed && !(escapeHeld?.() && !e.target.closest?.(".sheet"))) closed = sheet.escape();
       if (closed) { e.preventDefault(); e.stopImmediatePropagation(); }
     }, true);
-    let presetHandler = null;
-    for (const b of el.presets) if (!b.closest(".hub-presets")) b.title = "Camera viewpoint · releases character control";
-    for (const b of el.presets) on(b, "click", () => {
-      b.blur();
-      presetHandler && presetHandler(b.dataset.preset);
-    });
-    const onPreset = (fn) => {
-      presetHandler = fn;
-    };
     // End this visit; the attached sheet rows belong to the page.
     const dispose = () => {
       BL.destinationMap.disconnect(mapProvider);
       delete document.body.dataset.bannerOogas;
       sheet.dispose();
-      finishPrimary(true);
       finishWeapon(true);
-      finishAttack(true);
-      window.clearTimeout(hintTimer);
-      window.clearTimeout(hintHideTimer);
+      removeHint();
       window.clearTimeout(copyTimer);
       for (const off of listeners) off();
       listeners.length = 0;
@@ -2236,16 +2092,12 @@
       if (liveRows === rosterRows) liveRows = liveOnline = null;
       if (liveDonors === bananas.refresh) liveDonors = null;
       // Page-owned roster and donation rows remain attached; the next visit reconciles their contents.
-      el.hint.classList.remove("show");
-      el.hint.hidden = true;
       tooltip.hide();
       modePointer = -1;
       setGorilla(null);
       setMode(null, false, "detached", false);
-      setPrimary(false, false, null);
-      primaryGeometry = null;
+      setWeapon(null);
       el.primaryIcon.width = ICON_PX;
-      setWeapon(false, false, 0);
       setMagazine(0, 0, 0, false);
       setJetpack(false, false, 0);
       closeRecipe();
@@ -2254,8 +2106,7 @@
       mainBoard.dispose();
       el.board.classList.remove("board-floating");
       el.board.removeAttribute("style");
-      window.clearTimeout(destinationLabelTimer);
-      el.modeDestinationName.classList.remove("show");
+      el.modeDestinationName.textContent = "";
     };
     // Hidden until a scene's pilot shows it (pilot.js `syncModeHud`): a game with no pilot (Drop, Orbit, Mine, the hall's
     // machines and cabinets) has no carry or combat to switch between.
@@ -2265,13 +2116,13 @@
       renew(signal) {
         const next = create({ roster, healthEnabled, signal, escapeHeld });
         next.tooltip.setVisibility(this.tooltip.visibility);
-        next.onAction(actionHandler); next.onPreset(presetHandler);
+        next.onAction(actionHandler);
         Object.defineProperties(this, Object.getOwnPropertyDescriptors(next));
         return this;
       },
-      el, genesis, showGenesisPortal, openReader, closeReader, openFeed, openRecipe, closeRecipe, dismissOutside, openBoard, closeBoard, updateBoard, restoreBoards, setPanelsHidden, foldPanels, setRosterRow, setStats, setAct, setMode, setWeaponSkin, setDestinations, setMapViews, setGorilla, setGorillaSmashPower, setDetachedView, fadeDetachedName, setAreaLabel, setPrimary, setWeapon, setMagazine, setJetpack, setSubtitle, onAction, toast, toastShown, chat: chatLine, tooltip, hint, hideHint, letterSign, selectTab, onPreset, setPileValueVisible, dispose };
+      el, genesis, showGenesisPortal, openReader, closeReader, openFeed, openRecipe, closeRecipe, dismissOutside, openBoard, closeBoard, updateBoard, restoreBoards, setPanelsHidden, foldPanels, setRosterRow, setStats, setAct, setMode, setWeaponSkin, setDestinations, setMapViews, setGorilla, setGorillaSmashPower, setDetachedView, fadeDetachedName, setAreaLabel, setWeapon, setMagazine, setJetpack, setSubtitle, onAction, toast, toastShown, chat: chatLine, tooltip, hint, hideHint, letterSign, selectTab, setPileValueVisible, dispose };
   };
-  // Detached panels can be visible together. Each has a view of the same account and voice state.
+  // The menu and rail share the account actions. The sheet keeps one set of session controls.
   const ROOM_WORDS = { replaced: "open in another tab", full: "island full" };
   // What voice needs cannot change in a page's life: worked out once, so the button can name what this browser lacks
   // before the visitor is asked to join.
@@ -2283,29 +2134,11 @@
     }
     return voiceSupportReason;
   };
-  const accountPrefixes = [""];
-  for (const slot of document.querySelectorAll("[data-account-copy]")) {
-    const prefix = slot.dataset.accountCopy + "-";
-    const copy = $("account").cloneNode(true);
-    copy.id = prefix + copy.id;
-    for (const child of copy.querySelectorAll("[id]")) child.id = prefix + child.id;
-    slot.replaceWith(copy);
-    accountPrefixes.push(prefix);
-  }
-  let accountPickers = null;
-  const accountFields = new Map();
-  const fieldsFor = (id) => {
-    if (!accountFields.has(id)) accountFields.set(id, accountPrefixes.map((prefix) => $(prefix + id)));
-    return accountFields.get(id);
-  };
+  let accountPicker = null;
   const writeAccount = (id, key, value) => {
-    for (const el of fieldsFor(id)) {
-      if (el[key] !== value) el[key] = value;
-    }
+    const el = $(id);
+    if (el[key] !== value) el[key] = value;
   };
-  // The banner's own Sign in, which turns into Sign out, in sight without a panel open: its `data-action` is whichever of
-  // the account row's two applies, so a scene's HUD presses it as it presses the row's. Found when first asked for, as
-  // nothing here reads the document at load.
   let accountTopNode = null;
   const accountTop = () => accountTopNode || (accountTopNode = $("account-top"));
   let bellTopNode = null;
@@ -2324,12 +2157,11 @@
     if (!recipe.open) recipe.showModal();
   };
   const showAccount = (state) => {
-    if (!accountPickers) accountPickers = accountPrefixes.map((prefix) => {
-      const picker = BL.microphonePicker.create();
-      $(prefix + "account-mute").after(picker.button);
-      return picker;
-    });
-    // The name carries no count of who is online (the Online Oogas tab's title says it): only the room's own trouble.
+    const button = $("account-mute");
+    if (!accountPicker) {
+      accountPicker = BL.microphonePicker.create({ reserve: true });
+      button.after(accountPicker.button);
+    }
     const { backend, me, room } = state;
     const live = !!me && room === "live", words = live ? "" : ROOM_WORDS[room] || "";
     const top = accountTop(), topTip = me ? `Signed in as ${me.display} · Sign out` : state.openJoining ? "Sign in with GitHub" : "Sign in with GitHub · needs your own Ooga";
@@ -2340,43 +2172,13 @@
       top.dataset.signed = String(!!me);
       top.dataset.action = me ? "account-logout" : "account-login";
     }
-    writeAccount("account", "hidden", !backend);
-    writeAccount("account-name", "textContent", me ? me.display : "");
-    writeAccount("account-name", "hidden", !me);
-    writeAccount("account-login", "hidden", !!me);
-    writeAccount("account-logout", "hidden", !me);
-    writeAccount("account-room", "textContent", words);
-    writeAccount("account-room", "hidden", !me || !words);
-    writeAccount("account-rejoin", "hidden", !me || !ROOM_WORDS[room]);
-    // In a hosted chat every tab's buttons are the chat's, as Ooga Chat's tabs have them (ooga-chat-panels.js): the
-    // chat's microphone, Join voice or Leave voice on its stage, then End chat for its host or Leave chat for anyone
-    // else; the name and Sign out stay under them.
-    const calls = BL.chatCall, chat = me && calls && calls.room || null;
-    for (const picker of accountPickers) picker.update(chat ? calls.media : BL.voice, !!me && (chat || live && !state.copy));
-    writeAccount("account-chat-end", "hidden", !chat || chat.you?.rank !== "host");
-    writeAccount("account-chat-leave", "hidden", !chat || chat.you?.rank === "host");
-    for (const row of fieldsFor("account")) if (row.dataset.chat !== String(!!chat)) row.dataset.chat = String(!!chat);
-    if (chat) {
-      const v = calls.state.voice, you = chat.you || {}, speaker = v.role === "speaker", host = you.rank === "host";
-      const may = speaker || v.busy || you.speak === "eligible" || !!v.elsewhere;
-      writeAccount("account-mute", "hidden", !may);
-      writeAccount("account-mute", "disabled", !speaker || v.busy);
-      writeAccount("account-mute", "title", "");
-      for (const el of fieldsFor("account-mute")) BL.nativeIcons.label(el, speaker && !v.muted ? "Mute" : "Unmute");
-      const mic = speaker && !v.busy ? v.muted ? "muted" : "live" : "", pressed = String(speaker && v.muted);
-      for (const button of fieldsFor("account-mute")) {
-        if (button.getAttribute("aria-pressed") !== pressed) button.setAttribute("aria-pressed", pressed);
-        if (button.dataset.mic !== mic) button.dataset.mic = mic;
-      }
-      writeAccount("account-voice", "hidden", speaker || !may);
-      writeAccount("account-voice", "textContent", v.busy ? "Joining…" : "Join voice");
-      writeAccount("account-voice", "disabled", v.busy);
-      writeAccount("account-voice", "title", "");
-      // A host stays on the stage while hosting (chat-hosts.js): Mute, never Leave voice.
-      writeAccount("account-voice-leave", "hidden", !speaker || host);
-      for (const row of fieldsFor("account")) if (row.dataset.live !== String(live)) row.dataset.live = String(live);
-      return;
-    }
+    writeAccount("account-rejoin", "hidden", !me || !words);
+    writeAccount("account-rejoin", "title", words);
+    const chat = BL.chatCall?.room;
+    accountPicker.update(chat ? BL.chatCall.media : BL.voice, !!chat || live, !!chat);
+    if (!chat) writeAccount("account-react", "disabled", !live || !state.reactions);
+    // The hosted stage and the older audience relay have their own eligibility rules (cloud-panel.js).
+    if (chat || BL.cloudPanel?.relay()) return;
     const voice = BL.voice.stats;
     const iceBlocked = voice.error === BL.voice.ICE_BLOCKED;
     const voiceFailure = iceBlocked ? voice.error : voice.returning ? voice.micError : voice.enabled ? "" : voice.error || voice.micError;
@@ -2385,17 +2187,19 @@
     // voice. In voice the microphone is Mute or Unmute in Ooga Chat's colours (green while live, red while muted), says
     // Reconnecting voice while a dropped voice comes back (still setting the mute it lands with), and says why a
     // returning visitor's voice failed rather than offering an unexplained Unmute.
-    const inVoice = voice.enabled || voice.returning || voice.reconnecting, micOn = inVoice && !reason;
+    const showControls = live || backend;
+    // A returning visitor's first pointerup starts listening before the click. Keep that click and
+    // a recovering speaker's choice of how to land available while their connection is joining.
+    const resuming = voice.returning || voice.reconnecting, inVoice = voice.enabled || resuming;
+    const micOn = live && inVoice && !reason && (!voice.joining || resuming);
     const failed = micOn && !voice.reconnecting && voiceFailure, asMic = micOn && !voice.reconnecting && !voiceFailure;
-    // On a chat's island (chat-copy.js) the island's voice waits paused: its controls step aside for the chat's.
-    const copy = !!state.copy;
-    writeAccount("account-mute", "hidden", !live || copy);
+    writeAccount("account-mute", "hidden", !showControls);
     writeAccount("account-mute", "disabled", !micOn);
     const muteWords = micOn && voice.reconnecting ? "Reconnecting voice" : failed ? `Voice: ${voiceFailure}` : asMic && !voice.muted ? "Mute" : "Unmute";
-    for (const el of fieldsFor("account-mute")) BL.nativeIcons.label(el, muteWords);
-    writeAccount("account-voice", "hidden", !live || inVoice || copy);
-    writeAccount("account-voice", "textContent", reason ? reason : voice.joining ? "Joining…" : voiceFailure ? `Voice: ${voiceFailure}` : "Join voice");
-    writeAccount("account-voice", "disabled", !!reason);
+    BL.nativeIcons.label(button, muteWords);
+    writeAccount("account-voice", "hidden", !showControls);
+    writeAccount("account-voice", "textContent", inVoice ? "Leave voice" : reason ? reason : voice.joining ? "Joining…" : voiceFailure ? `Voice: ${voiceFailure}` : "Join voice");
+    writeAccount("account-voice", "disabled", !live || !inVoice && (voice.joining || !!reason));
     // A blocked WebRTC explains itself in a tooltip, and only while it is the reason: a VPN's leak protection is what
     // usually does it, by turning off non-proxied UDP (Brave's "WebRTC IP handling policy").
     const voiceTip = iceBlocked
@@ -2403,14 +2207,9 @@
       : "";
     writeAccount("account-voice", "title", inVoice ? "" : voiceTip);
     writeAccount("account-mute", "title", failed ? voiceTip : "");
-    writeAccount("account-voice-leave", "hidden", !live || !inVoice || copy);
-    const pressed = String(asMic && voice.muted), onlineDot = String(live);
-    for (const row of fieldsFor("account")) if (row.dataset.live !== onlineDot) row.dataset.live = onlineDot;
-    const mic = asMic ? voice.muted ? "muted" : "live" : "";
-    for (const button of fieldsFor("account-mute")) {
-      if (button.getAttribute("aria-pressed") !== pressed) button.setAttribute("aria-pressed", pressed);
-      if (button.dataset.mic !== mic) button.dataset.mic = mic;
-    }
+    const pressed = String(asMic && voice.muted), mic = asMic ? voice.muted ? "muted" : "live" : "";
+    if (button.getAttribute("aria-pressed") !== pressed) button.setAttribute("aria-pressed", pressed);
+    if (button.dataset.mic !== mic) button.dataset.mic = mic;
   };
   // The microphone's note (#181), page-level as the account line is: muted in voice, it stays until unmuted;
   // alone in voice (nobody here to hear, so the microphone is held off), it says so until someone comes; held (Ooga Chat's
@@ -2419,41 +2218,60 @@
   // `keyed` is whether the page reserves M for voice mute outside editable fields.
   const MIC_ON_MS = 1500, MIC_COARSE = window.matchMedia("(pointer: coarse)").matches;
   let micShown = "", micTimer = 0;
-  // Under the new layout the note stands up in the rail's row (`micRow`, from `fitNext`: the free stretch between the
-  // controls on the left and the rail), in the screen's middle where it fits there, else in the middle of that stretch;
-  // where it fits neither, under the controls. Placed again whenever the banner is fitted or the note's words change. A
-  // phone or a touch screen has only the rail's microphone button (`#rail-mic`), not the note (style.css).
+  // The middle of the banner belongs to visible actions only. Measure every line before moving any of them.
+  // A wide later line can drop below the controls without pulling the first one out of the rail.
   let micRow = null;
-  // The duel's boxes (duel.js) stand in the screen's middle under the mic note, whose foot is `foot` (0 while hidden),
-  // else at the top of the rail's row; under the controls where they would meet them or the rail.
-  const placeDuel = (foot) => {
-    const stack = $("duel-stack"), w = stack.offsetWidth, mid = micRow.width / 2;
-    if (!w) return;
-    const fits = mid - w / 2 >= micRow.controls + 12 && mid + w / 2 <= micRow.right - 12;
-    const top = `${Math.max(fits ? micRow.top : micRow.below, foot ? foot + 8 : 0)}px`;
-    if (stack.style.getPropertyValue("--duel-top") !== top) stack.style.setProperty("--duel-top", top);
+  const middle = Array.from({ length: 5 }, () => ({ node: null, width: 0, height: 0 }));
+  const measureLine = (line, node) => {
+    line.width = node && !node.hidden ? node.offsetWidth : 0;
+    line.height = line.width ? node.offsetHeight : 0;
+    line.node = line.height ? node : null;
+  };
+  const positionLine = (node, x, y, row) => {
+    if (node.dataset.row !== row) node.dataset.row = row;
+    if (node.style.getPropertyValue("--mic-x") !== x) node.style.setProperty("--mic-x", x);
+    if (node.style.getPropertyValue("--mic-top") !== y) node.style.setProperty("--mic-top", y);
+  };
+  // The touch radar starts below the visible banner actions.
+  const clearMinimap = bottom => {
+    const style = $("minimap").style, limit = Math.ceil(bottom) + "px";
+    if (style.getPropertyValue("--middle-bottom") !== limit) style.setProperty("--middle-bottom", limit);
   };
   const placeMic = () => {
-    const note = $("mic-note"), den = $("poker-now"), music = den && !den.hidden ? den : $("keep-now");
-    const playing = music && !music.hidden;
-    if (!micRow || document.body.dataset.ui !== "next") return;
-    const noted = note.offsetWidth > 0;
-    if (!noted && !playing) { placeDuel(0); return; }
-    // Size the two as one column. Only the first item sits in the rail.
-    const w = Math.max(note.offsetWidth, playing ? music.offsetWidth : 0);
-    const h = (playing ? music : note).offsetHeight, { left, right, width } = micRow, gap = 12, mid = width / 2;
-    const fits = right - left - 2 * gap >= w, centred = mid - w / 2 >= left + gap && mid + w / 2 <= right - gap;
-    const row = fits ? "banner" : "below", x = `${fits && !centred ? (left + right) / 2 : mid}px`;
-    const y = fits ? (micRow.top + micRow.bottom - h) / 2 : micRow.below;
-    const place = (line, top) => {
-      if (line.dataset.row !== row) line.dataset.row = row;
-      if (line.style.getPropertyValue("--mic-x") !== x) line.style.setProperty("--mic-x", x);
-      if (line.style.getPropertyValue("--mic-top") !== top) line.style.setProperty("--mic-top", top);
-    };
-    if (playing) place(music, y + "px");
-    const noteTop = playing ? y + h + 5 : y;
-    if (noted) place(note, noteTop + "px");
-    placeDuel(noted ? noteTop + note.offsetHeight : y + h);
+    if (!micRow) return;
+    const note = $("mic-note"), pet = $("pet-note"), duel = $("duel-stack");
+    const action = document.querySelector(".banner-action"), panel = document.querySelector(".banner-panel");
+    const den = $("poker-now");
+    measureLine(middle[0], den && !den.hidden ? den : $("keep-now"));
+    measureLine(middle[1], note);
+    measureLine(middle[2], pet);
+    measureLine(middle[3], action);
+    measureLine(middle[4], duel);
+    const { top, bottom, below, right, width } = micRow, mid = width / 2;
+    let y = top, foot = micRow.foot, edge = micRow.controls;
+    for (const line of middle) {
+      const node = line.node;
+      if (!node) continue;
+      // A wrapped equipment row can extend further right than the first one.
+      const left = y + line.height > bottom && below > bottom + 8 ? micRow.controls : micRow.left;
+      const fits = y < bottom && right - left >= line.width + 24;
+      if (!fits) y = Math.max(y, below);
+      const x = fits ? Math.max(left + 12 + line.width / 2, Math.min(mid, right - 12 - line.width / 2)) : mid;
+      positionLine(node, x + "px", y + "px", fits ? "banner" : "below");
+      y += line.height + 6;
+      // The drawer and movable windows must leave the folded action reachable too.
+      if (node === action) {
+        foot = Math.max(foot, y);
+        edge = Math.max(edge, Math.ceil(x + line.width / 2));
+      }
+      line.node = null;
+    }
+    clearMinimap(y);
+    // An open panel scrolls in the space left below both the actions and the side controls.
+    if (panel) positionLine(panel, "50%", Math.max(y, below) + "px", "below");
+    const limit = Math.ceil(foot) + "px";
+    if (document.body.style.getPropertyValue("--banner-foot") !== limit) document.body.style.setProperty("--banner-foot", limit);
+    micRow.setBanner(Math.ceil(foot), Math.round(bottom + top), edge);
   };
   // Why the microphone's last try failed. Voices the browser will not play yet (`blocked`) are no failure of it.
   const micFailure = (voice) => voice.micWanted || voice.joining ? "" : voice.micError || (voice.blocked ? "" : voice.error) || "";
@@ -2489,7 +2307,7 @@
     note.dataset.look = look;
     note.disabled = look !== "join" && look !== "failed";
     if (shown && look !== "on") note.hidden = false;
-    else if (shown && was && !note.hidden) micTimer = window.setTimeout(() => { note.hidden = true; }, MIC_ON_MS);
+    else if (shown && was && !note.hidden) micTimer = window.setTimeout(() => { note.hidden = true; placeMic(); }, MIC_ON_MS);
     else note.hidden = true;
     placeMic();
   };
@@ -2532,13 +2350,15 @@
     return canvas;
   };
   const paintMarks = (row) => {
-    const blocked = !!row.nextLogin && BL.voice.mutedLocally(row.nextLogin);
-    if (row.look !== row.nextLook || row.login !== row.nextLogin || row.blocked !== blocked || row.self !== row.nextSelf) {
+    const blocked = !!row.nextLogin && BL.voice.mutedLocally(row.voiceId);
+    if (row.look !== row.nextLook || row.login !== row.nextLogin || row.blocked !== blocked || row.self !== row.nextSelf || row.markId !== row.voiceId) {
       row.look = row.nextLook;
       row.login = row.nextLogin;
       row.blocked = blocked;
       row.self = row.nextSelf;
       const button = row.voice;
+      row.markId = row.voiceId;
+      button.dataset.player = String(row.voiceId);
       button.hidden = !row.look;
       BL.nativeIcons.setVoiceLook(button, row.look);
       button.dataset.login = row.login;
@@ -2572,6 +2392,17 @@
     liveSignedIn = signedIn;
     if (net.room === "live" && net.me) {
       markOnline(net.me.login, net.body);
+      if (net.siteRoster?.rows) for (const rec of net.siteRoster.rows.values()) {
+        if (!rec.profile) continue;
+        const character = BL.characters.get(rec.profile), row = character && liveRows.get(character.handle);
+        if (!row) continue;
+        row.nextOnline = true;
+        if (rec.audio & 2 && !BL.net.remotes.has(rec.id)) {
+          row.nextLook = rec.audio & 4 ? "muted" : BL.voice.speaking(rec.id) ? "speaking" : "on";
+          row.nextLogin = rec.profile;
+          row.voiceId = rec.id;
+        }
+      }
       for (const rec of BL.net.remotes.values()) markOnline(rec.login, rec.body);
       const self = voiceRowOf(net.me.login, net.body);
       if (self) {
@@ -2623,7 +2454,7 @@
     if (name) list.append(rows.get(name).parentElement);
   };
   // A game's exits say where they go: back to the arcade when one of its cabinets started it, else the island. A
-  // header button names the place in its span (a phone shows only "Back"), and the new layout's menu reads it from
+  // header button names the place in its span (a phone shows only "Back"), and the menu reads it from
   // there; a card's button says it all.
   const leaveTo = (scene, home) => {
     const place = home === "arcade" ? "arcade" : "the island";
@@ -2655,7 +2486,9 @@
         if (i >= count) { if (r.li.parentNode) r.li.remove(); continue; }
         const row = rows[i];
         if (!r.li.parentNode) list.append(r.li);
-        if (r.cave !== row.cave) {
+        if (r.cave !== row.cave || r.head !== row.cave?.portraitHead || r.template !== row.cave?.template) {
+          r.head = row.cave?.portraitHead;
+          r.template = row.cave?.template;
           r.cave = row.cave;
           if (row.cave) renderFaceIcon(r.canvas, row.cave, null, 68);
           else r.canvas.getContext("2d").clearRect(0, 0, r.canvas.width, r.canvas.height);
@@ -2676,5 +2509,5 @@
     const clear = () => { for (const r of pool) r.li.remove(); pool.length = 0; };
     return { set, clear };
   };
-  BL.hud = { REFUSALS, tooltipFloor: 0, toastShown, chat: chatLine, clearChat, create, renderIcon, renderFaceIcon, renderBodyIcon, faceScores, signLettering, showAccount, openRecipe: showRecipe, showMic, showMicButton, placeMic, showVoices, showLevels, setDonationStats, donationValueText, toast, offerReload, offerUpdate, holdRow, leaveTo, STATE_LABELS, statusFor, voiceWords };
+  BL.hud = { REFUSALS, tooltipFloor: 0, toastShown, clearToast, chat: chatLine, clearChat, create, renderIcon, renderFaceIcon, renderBodyIcon, faceScores, signLettering, showAccount, openRecipe: showRecipe, showMic, showMicButton, placeMic, showVoices, showLevels, setDonationStats, donationValueText, toast, offerReload, offerUpdate, holdRow, leaveTo, STATE_LABELS, statusFor, voiceWords };
 })();

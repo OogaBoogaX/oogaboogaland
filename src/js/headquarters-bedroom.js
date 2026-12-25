@@ -1,0 +1,1142 @@
+// HQ room 4 (LifeHash 45431C0C), dressed as MrHodlX's bedroom in the room's own frame: origin on the floor
+// at the room's centre, +z toward the window and +x toward the bed's wall. The scene turns it by PI - room.angle.
+// `fit(room)` comes first. The HQ's own LifeHash mattress stays the bed, with its whole sheet and open side clear.
+// The wardrobe slides along the right wall and the portrait swings out from the bed's wall. The split-flap board
+// reads the page's block height. Only the scene moves these things or repaints the board, and only in view.
+// The monitor shows MrHodlX's own Ooga profile, painted once as an emissive picture, not a live page or a light.
+// Nothing here collides, casts a shadow, adds a seat or changes a sleep route. The cutaway slices the four walls,
+// floor and ceiling and hides the furnishings whole. `build.steps(slice)` yields a piece at a time.
+(() => {
+  "use strict";
+  const BL = window.BL = window.BL || {};
+  const { box, bevelBox, lathe, prism, torus, merge, moved, turnedX, turnedY, turnedZ, noShadow } = BL.models;
+  const HEIGHT = 4.25, HALF_PI = Math.PI / 2;
+  // The panels stand this far in from the room's edges. The rock is carved in 0.25 m cells, so a room turned off the
+  // grid keeps steps up to half a cell's diagonal inside its edges. The steel posts cover the additional corner bevels.
+  const INSET = 0.19;
+  // The headboard's padded face stands this far in from the room's edge, just proud of the back panel: a sleeper's club,
+  // rifle and jetpack lean on it (scene-hub.js `DEN_ROOMS`), so the floor from it to the mattress is left to them.
+  const HEADBOARD = 0.215;
+  const BLACK = "#111115", STEEL = "#24282d", EDGE = "#444b50", STONE = "#363b40";
+  const WALNUT = "#593b2d", WALNUT_DK = "#38261f", WALNUT_LT = "#805640";
+  const ORANGE = "#f7931a", AMBER = "#b8560c", LEATHER = "#17191d", CLOTH = "#30353b";
+  const ROBE = "#1b232c", ROBE_DK = "#171c1f", ROBE_LT = "#292e31", MINT = "#a9a9a3", GREY = "#858680";
+  const TAPE = "#e1dace", PAPER = "#ded7c8", SASH = 0.3;
+  const FIT = { corridor: 2.6, width: 5, depth: 5, height: HEIGHT, window: true, room: null };
+  const pause = function* (slice) { if (slice) yield* BL.buildTasks.pause(slice); };
+
+  const canvasOf = (w, h) => {
+    const canvas = document.createElement("canvas");
+    canvas.width = w; canvas.height = h;
+    return canvas;
+  };
+
+  // A canvas in local xy, facing +z. Several quads can share the same picture, notably the two jambs and lintel.
+  const pictured = (canvas, rect, z, emissive, panels = [rect]) => {
+    const geo = { verts: [], faces: [], lines: [], castShadow: false };
+    for (const [x, y, w, h] of panels) {
+      const i = geo.verts.length / 3;
+      geo.verts.push(x, y, z, x + w, y, z, x + w, y + h, z, x, y + h, z);
+      geo.faces.push({ i: [i, i + 1, i + 2, i + 3], color: [255, 255, 255], emissive });
+    }
+    geo.imageSurface = { canvas, version: 1, rect, background: null, tessellated: false, smooth: true };
+    return geo;
+  };
+
+  // Charcoal courses above smoked walnut, with black steel caps and a narrow orange inlay.
+  const wallPaint = (w, h, windowed) => {
+    const px = 72, canvas = canvasOf(Math.round(w * px), Math.round(h * px)), ctx = canvas.getContext("2d");
+    const W = canvas.width, H = canvas.height, col = (x) => (x / w + 0.5) * W, row = (y) => (1 - y / h) * H;
+    const stones = ["#373d42", "#3c4146", "#353b40", "#40454a", "#393f44"];
+    ctx.fillStyle = "#22272b";
+    ctx.fillRect(0, 0, W, H);
+    const course = 0.47 * px, width = 1.02 * px;
+    for (let j = 0; j * course < H; j++) {
+      for (let i = 0, x = -(j % 2) * width / 2; x < W; x += width, i++) {
+        ctx.fillStyle = stones[(i * 7 + j * 3 + (i * j) % 3) % stones.length];
+        ctx.fillRect(x + 1, j * course + 1, width - 2, course - 2);
+        ctx.fillStyle = "#474d51";
+        ctx.fillRect(x + 1, j * course + 1, width - 2, 1);
+      }
+    }
+    const panels = (top, bottom) => {
+      const step = W / Math.max(1, Math.round(w / 0.23));
+      for (let x = 0, i = 0; x < W; x += step, i++) {
+        ctx.fillStyle = i % 3 === 0 ? "#4b3329" : i % 3 === 1 ? "#593d30" : "#51372c";
+        ctx.fillRect(x, top, step - 1, bottom - top);
+        ctx.fillStyle = "#76503b";
+        ctx.fillRect(x, top, 1, bottom - top);
+        ctx.fillStyle = "#402b23";
+        ctx.fillRect(x + step * (0.35 + (i % 4) * 0.09), top, 1, bottom - top);
+      }
+    };
+    panels(row(1.02), H);
+    panels(0, row(h - 0.34));
+    for (const y of [0.13, 1.02, h - 0.34]) {
+      ctx.fillStyle = BLACK;
+      ctx.fillRect(0, row(y) - 4, W, 8);
+      ctx.fillStyle = EDGE;
+      ctx.fillRect(0, row(y) - 4, W, 1);
+      if (y > 0.2) {
+        ctx.fillStyle = ORANGE;
+        ctx.fillRect(0, row(y) - 1, W, 1.5);
+      }
+    }
+    ctx.fillStyle = STEEL;
+    ctx.fillRect(0, row(0.12), W, H - row(0.12));
+
+    if (windowed) {
+      const x0 = col(-0.85), x1 = col(0.85), y0 = row(2.55), y1 = row(1.05);
+      const ww = x1 - x0, hh = y1 - y0;
+      ctx.fillStyle = BLACK;
+      ctx.fillRect(x0 - 8, y0 - 8, ww + 16, hh + 16);
+      ctx.fillStyle = WALNUT_LT;
+      ctx.fillRect(x0 - 5, y0 - 5, ww + 10, hh + 10);
+      ctx.fillStyle = "#29383e";
+      ctx.fillRect(x0 - 3, y0 - 3, ww + 6, hh + 6);
+      ctx.fillStyle = "#afcbd0";
+      ctx.fillRect(x0, y0, ww, hh);
+      ctx.fillStyle = "#90b2bc";
+      ctx.fillRect(x0, y0 + hh * 0.53, ww, hh * 0.47);
+      ctx.fillStyle = "#c8dcdd";
+      ctx.fillRect(x0, y0, ww, hh * 0.18);
+      ctx.fillStyle = "#34454a";
+      ctx.fillRect(x0 + ww / 2 - 2, y0, 4, hh);
+      ctx.fillRect(x0, y0 + hh * 0.53 - 2, ww, 4);
+      ctx.fillStyle = BLACK;
+      ctx.fillRect(x0 - 10, y1 + 5, ww + 20, 5);
+      ctx.fillStyle = ORANGE;
+      ctx.fillRect(x0 - 8, y1 + 5, ww + 16, 1);
+    }
+    return canvas;
+  };
+
+  const floorPaint = (w, d) => {
+    const px = 64, canvas = canvasOf(Math.round(w * px), Math.round(d * px)), ctx = canvas.getContext("2d");
+    const W = canvas.width, H = canvas.height, nx = Math.max(1, Math.round(w / 0.73)), nz = Math.max(1, Math.round(d / 0.73));
+    const dx = W / nx, dz = H / nz, tiles = ["#30353a", "#363a3e", "#34393e", "#393d41"];
+    ctx.fillStyle = "#21252a";
+    ctx.fillRect(0, 0, W, H);
+    for (let j = 0; j < nz; j++) for (let i = 0; i < nx; i++) {
+      const x = i * dx, z = j * dz;
+      ctx.fillStyle = tiles[(i * 5 + j * 3 + i * j) % tiles.length];
+      ctx.fillRect(x + 1, z + 1, dx - 1.5, dz - 1.5);
+      ctx.fillStyle = "#454a4e";
+      ctx.fillRect(x + 1, z + 1, dx - 2, 1);
+    }
+    for (const x of [0.16 * px, W - 0.16 * px]) {
+      ctx.fillStyle = BLACK;
+      ctx.fillRect(x - 4, 0, 8, H);
+      ctx.fillStyle = AMBER;
+      ctx.fillRect(x - 0.75, 0, 1.5, H);
+    }
+    return canvas;
+  };
+
+  const ceilingPaint = (w, d) => {
+    const px = 48, canvas = canvasOf(Math.round(w * px), Math.round(d * px)), ctx = canvas.getContext("2d");
+    const W = canvas.width, H = canvas.height, nx = 5, nz = Math.max(3, Math.round(d / 1.1));
+    ctx.fillStyle = "#25282b";
+    ctx.fillRect(0, 0, W, H);
+    for (let j = 0; j < nz; j++) for (let i = 0; i < nx; i++) {
+      const x = i * W / nx, y = j * H / nz, sw = W / nx, sh = H / nz;
+      ctx.fillStyle = (i + j) % 2 ? "#494c4e" : "#44484b";
+      ctx.fillRect(x + 2, y + 2, sw - 4, sh - 4);
+      if (i === 1 || i === 3) {
+        ctx.fillStyle = "#282b2d";
+        ctx.fillRect(x + sw / 2 - 5, y + 4, 10, sh - 8);
+        ctx.fillStyle = "#e2d4bc";
+        ctx.fillRect(x + sw / 2 - 2, y + 6, 4, sh - 12);
+      }
+    }
+    return canvas;
+  };
+
+  // The jersey hangs flat against a slate backing. The numerals are cut from the same orange as the sleeve bands.
+  const jerseyPaint = () => {
+    const canvas = canvasOf(256, 256), ctx = canvas.getContext("2d");
+    const patch = (color, points) => {
+      ctx.fillStyle = color;
+      ctx.beginPath();
+      ctx.moveTo(points[0][0], points[0][1]);
+      for (let i = 1; i < points.length; i++) ctx.lineTo(points[i][0], points[i][1]);
+      ctx.closePath();
+      ctx.fill();
+    };
+    ctx.fillStyle = "#485157";
+    ctx.fillRect(0, 0, 256, 256);
+    ctx.fillStyle = "#40484e";
+    for (let y = 4; y < 256; y += 8) ctx.fillRect(0, y, 256, 1);
+    ctx.fillStyle = "#202629";
+    ctx.fillRect(122, 8, 12, 24);
+    ctx.fillRect(72, 25, 112, 5);
+    for (const mirror of [false, true]) {
+      ctx.save();
+      if (mirror) { ctx.translate(256, 0); ctx.scale(-1, 1); }
+      patch(BLACK, [[86, 29], [48, 42], [9, 135], [48, 151], [77, 94], [87, 75]]);
+      patch(ORANGE, [[48, 42], [86, 29], [87, 48], [42, 59]]);
+      patch(ORANGE, [[24, 99], [61, 114], [55, 127], [18, 112]]);
+      patch(AMBER, [[15, 120], [52, 135], [50, 140], [13, 125]]);
+      patch("#303337", [[69, 72], [78, 63], [70, 106], [58, 124]]);
+      ctx.restore();
+    }
+    patch(BLACK, [[81, 29], [105, 23], [151, 23], [175, 29], [185, 221], [173, 231], [83, 231], [71, 221]]);
+    patch("#21252a", [[82, 61], [94, 79], [88, 206], [73, 215]]);
+    patch("#202329", [[174, 61], [162, 79], [168, 206], [183, 215]]);
+    patch(ORANGE, [[100, 24], [109, 22], [128, 39], [147, 22], [156, 24], [128, 54]]);
+    patch("#333a40", [[110, 22], [146, 22], [128, 38]]);
+    ctx.fillStyle = ORANGE;
+    ctx.fillRect(74, 194, 108, 11);
+    ctx.fillRect(75, 212, 106, 4);
+    patch(ORANGE, [[86, 86], [96, 76], [119, 76], [129, 86], [129, 116], [101, 144],
+      [101, 155], [129, 155], [129, 170], [86, 170], [86, 138], [114, 110], [114, 91], [101, 91], [101, 103], [86, 103]]);
+    patch(ORANGE, [[137, 89], [151, 76], [164, 76], [164, 155], [173, 155], [173, 170],
+      [138, 170], [138, 155], [149, 155], [149, 98], [137, 106]]);
+    return canvas;
+  };
+
+  // MrHodlX's own Ooga profile. A single picture painted in the room's colours, not a live page.
+  // The portrait, status and little room badges are all decoration. There is no repaint callback.
+  const profilePaint = () => {
+    const canvas = canvasOf(512, 288), ctx = canvas.getContext("2d");
+    const ink = "#10161b", orange = ORANGE, paper = PAPER, mint = "#5fe3b0";
+    const font = '"Helvetica Neue", Helvetica, Arial, sans-serif';
+    const text = (s, x, y, size, color, width, weight = 700) => {
+      ctx.fillStyle = color;
+      ctx.font = `${weight} ${size}px ${font}`;
+      ctx.textAlign = "left";
+      ctx.textBaseline = "middle";
+      ctx.fillText(s, x, y, width);
+    };
+    const patch = (color, points) => {
+      ctx.fillStyle = color;
+      ctx.beginPath();
+      ctx.moveTo(points[0][0], points[0][1]);
+      for (let i = 1; i < points.length; i++) ctx.lineTo(points[i][0], points[i][1]);
+      ctx.closePath();
+      ctx.fill();
+    };
+    const disc = (x, y, r, color) => {
+      ctx.fillStyle = color;
+      ctx.beginPath();
+      ctx.arc(x, y, r, 0, Math.PI * 2);
+      ctx.fill();
+    };
+    const line = (color, width, points) => {
+      ctx.strokeStyle = color;
+      ctx.lineWidth = width;
+      ctx.beginPath();
+      ctx.moveTo(points[0][0], points[0][1]);
+      for (let i = 1; i < points.length; i++) ctx.lineTo(points[i][0], points[i][1]);
+      ctx.stroke();
+    };
+    const square = (x, y, side, r, color) => {
+      ctx.fillStyle = color;
+      ctx.beginPath();
+      ctx.moveTo(x + r, y);
+      ctx.lineTo(x + side - r, y);
+      ctx.quadraticCurveTo(x + side, y, x + side, y + r);
+      ctx.lineTo(x + side, y + side - r);
+      ctx.quadraticCurveTo(x + side, y + side, x + side - r, y + side);
+      ctx.lineTo(x + r, y + side);
+      ctx.quadraticCurveTo(x, y + side, x, y + side - r);
+      ctx.lineTo(x, y + r);
+      ctx.quadraticCurveTo(x, y, x + r, y);
+      ctx.fill();
+    };
+
+    ctx.lineJoin = "round";
+    ctx.lineCap = "round";
+
+    // The same little stamped coin for the lenses and the stack badge.
+    // Draw the ₿ too, so the portrait doesn't depend on a currency glyph in the font.
+    const coin = (x, y, r) => {
+      ctx.save();
+      ctx.translate(x, y);
+      ctx.scale(r / 12, r / 12);
+      disc(0, 0, 12, "#ffe39a");
+      disc(0, 0, 10.5, orange);
+      ctx.rotate(0.18);
+      const stamp = "#63300e";
+      line(stamp, 1.6, [[-2.5, -8], [-2.5, 8]]);
+      line(stamp, 1.6, [[1, -8], [1, 8]]);
+      line(stamp, 2, [[-5, -5.5], [-3.5, -5.5], [-3.5, 5.5], [-5, 5.5]]);
+      ctx.strokeStyle = stamp;
+      ctx.lineWidth = 2.3;
+      ctx.beginPath();
+      ctx.moveTo(-3.5, -5.5);
+      ctx.lineTo(1, -5.5);
+      ctx.bezierCurveTo(6, -5.5, 6, 0, 1, 0);
+      ctx.lineTo(-3.5, 0);
+      ctx.moveTo(1, 0);
+      ctx.bezierCurveTo(7, 0, 7, 5.5, 1, 5.5);
+      ctx.lineTo(-3.5, 5.5);
+      ctx.stroke();
+      ctx.restore();
+    };
+
+    ctx.fillStyle = ink;
+    ctx.fillRect(0, 0, 512, 288);
+
+    // A thin orange strip with a cut corner on the title tab.
+    ctx.fillStyle = orange;
+    ctx.fillRect(0, 0, 512, 5);
+    patch(orange, [[0, 0], [193, 0], [176, 32], [0, 32]]);
+    text("OOGA PROFILE", 15, 18, 19, ink, 153, 800);
+    disc(379, 22, 7, mint);
+    text("IN THE HQ", 394, 23, 18, paper, 103, 800);
+
+    // The hood and respirator, in a 136 px portrait beside the name.
+    ctx.save();
+    ctx.translate(16, 41);
+    square(0, 0, 136, 17, "#354b50");
+    square(3, 3, 130, 15, "#1c2c34");
+
+    // Dark teal hood, with the crown leaning towards the viewer's right.
+    patch("#17302f", [
+      [9, 51], [16, 35], [39, 16], [60, 6], [87, 5], [106, 12],
+      [121, 29], [128, 50], [124, 104], [109, 124], [78, 132],
+      [36, 128], [15, 112]
+    ]);
+    patch("#24403f", [
+      [9, 51], [16, 35], [39, 16], [60, 6], [87, 5],
+      [105, 13], [117, 33], [108, 49], [68, 35], [29, 40]
+    ]);
+    patch("#122627", [
+      [117, 33], [128, 50], [124, 104], [109, 124],
+      [105, 101], [112, 67], [108, 49]
+    ]);
+    for (const [x, y, u, v] of [
+      [28, 34, 49, 15], [45, 30, 63, 11], [65, 29, 82, 9],
+      [84, 32, 98, 16], [101, 38, 111, 26], [117, 62, 124, 53],
+      [115, 85, 122, 76]
+    ]) line("#39605e", 2.5, [[x, y], [u, v]]);
+
+    // Heavy hood seam and the faceted grey-teal face plate.
+    patch("#0d1a21", [
+      [10, 49], [23, 35], [48, 29], [75, 29], [102, 36],
+      [115, 49], [119, 78], [111, 114], [97, 126],
+      [64, 131], [31, 125], [16, 112], [10, 78]
+    ]);
+    patch("#456167", [
+      [15, 51], [26, 40], [48, 34], [74, 34], [99, 40],
+      [110, 51], [114, 78], [106, 111], [94, 121],
+      [63, 126], [33, 120], [21, 109], [15, 77]
+    ]);
+    patch("#5a7779", [[26, 40], [64, 34], [64, 79], [39, 99], [19, 80]]);
+    patch("#354e56", [[64, 34], [99, 40], [110, 51], [114, 78], [88, 99], [64, 79]]);
+    patch("#76928e", [[64, 54], [52, 81], [64, 95], [77, 81]]);
+    patch("#293f48", [[21, 99], [48, 94], [79, 93], [109, 96], [94, 121], [63, 126], [33, 120]]);
+
+    // Two hot pink-red lenses with metal rims, bright reflections and gold centres.
+    for (const x of [39, 90]) {
+      disc(x, 65, 25, "#15212b");
+      disc(x, 65, 23, "#91a19d");
+      disc(x, 65, 21, "#562735");
+      ctx.save();
+      ctx.shadowColor = "#ff3b5c";
+      ctx.shadowBlur = 7;
+      disc(x, 65, 19.5, "#ff3b5c");
+      ctx.restore();
+      disc(x, 65, 16.5, "#ff6f8a");
+      disc(x, 65, 14.5, "#ff3b5c");
+      line("#ffc0cc", 2.5, [[x - 14, 65], [x - 10, 74], [x - 4, 79]]);
+      line("#ffb3c2", 2, [[x + 13, 58], [x + 16, 64]]);
+      coin(x, 64, 11.5);
+    }
+
+    // Small side port on the viewer's right.
+    disc(98, 105, 11, "#182c33");
+    disc(98, 105, 9, "#759b92");
+    disc(98, 105, 7.5, mint);
+    disc(98, 105, 5.5, "#183239");
+
+    // Round filter with a luminous mint rim and horizontal grille.
+    disc(57, 108, 24, "#11212a");
+    disc(57, 108, 22, "#648c87");
+    ctx.save();
+    ctx.shadowColor = mint;
+    ctx.shadowBlur = 5;
+    disc(57, 108, 19.5, mint);
+    ctx.restore();
+    disc(57, 108, 17.5, "#12232b");
+    for (let dy = -12; dy <= 12; dy += 4) {
+      const dx = Math.sqrt(16 * 16 - dy * dy);
+      line("#5d9990", 2, [[57 - dx, 108 + dy], [57 + dx, 108 + dy]]);
+    }
+    ctx.restore();
+
+    // His room, his door and the three things worth putting on the page.
+    text("MrHodlX", 168, 71, 48, paper, 328, 800);
+    text("HQ ROOM 4 · DOOR 45431C0C", 169, 111, 21, orange, 327, 800);
+    text("HODL · HOCKEY · GOOD DOG", 169, 150, 23, paper, 327, 800);
+
+    ctx.fillStyle = "#35434a";
+    ctx.fillRect(16, 184, 480, 2);
+
+    const tile = (x, caption) => {
+      square(x - 30, 193, 60, 10, "#38464c");
+      square(x - 28, 195, 56, 8, "#202d34");
+      ctx.font = `800 18px ${font}`;
+      const width = Math.min(ctx.measureText(caption).width, 132);
+      text(caption, x - width / 2, 271, 18, paper, 132, 800);
+    };
+    tile(96, "HOCKEY");
+    tile(256, "DOG");
+    tile(416, "STACK");
+
+    // Crossed sticks, taped blades and a puck.
+    for (const sign of [-1, 1]) {
+      line(paper, 5, [[96 + sign * 15, 203], [96 - sign * 11, 234]]);
+      line(orange, 7, [[96 - sign * 11, 234], [96 - sign * 21, 234]]);
+      line(orange, 5, [[96 + sign * 15, 203], [96 + sign * 11, 208]]);
+    }
+    line("#080e12", 8, [[90, 242], [102, 242]]);
+    line("#89979b", 2, [[90, 240], [102, 240]]);
+
+    // Four toes and a broad paw pad.
+    for (const [x, y] of [[239, 218], [250, 209], [262, 209], [273, 218]]) {
+      disc(x, y, 5.5, paper);
+    }
+    ctx.fillStyle = paper;
+    ctx.beginPath();
+    ctx.moveTo(256, 218);
+    ctx.bezierCurveTo(249, 218, 240, 230, 241, 235);
+    ctx.bezierCurveTo(242, 244, 250, 239, 256, 239);
+    ctx.bezierCurveTo(262, 239, 270, 244, 271, 235);
+    ctx.bezierCurveTo(272, 230, 263, 218, 256, 218);
+    ctx.fill();
+
+    coin(416, 223, 21);
+
+    return canvas;
+  };
+
+  // Front portrait. The brindle patch belongs to the dog's left eye, on the viewer's right.
+  const dogPaint = () => {
+    const canvas = canvasOf(320, 320), ctx = canvas.getContext("2d");
+    const white = "#f2efe9", trim = "#f5f0e8", fur = "#d7d6d1", red = "#c8162e", ink = "#29252a";
+    const oval = (x, y, rx, ry, color, angle = 0) => {
+      ctx.fillStyle = color;
+      ctx.beginPath();
+      ctx.ellipse(x, y, rx, ry, angle, 0, Math.PI * 2);
+      ctx.fill();
+    };
+    const patch = (color, points) => {
+      ctx.fillStyle = color;
+      ctx.beginPath();
+      ctx.moveTo(points[0][0], points[0][1]);
+      for (let i = 1; i < points.length; i++) ctx.lineTo(points[i][0], points[i][1]);
+      ctx.closePath();
+      ctx.fill();
+    };
+    const stroke = (color, width, points) => {
+      ctx.strokeStyle = color;
+      ctx.lineWidth = width;
+      ctx.lineCap = "round";
+      ctx.lineJoin = "round";
+      ctx.beginPath();
+      ctx.moveTo(points[0][0], points[0][1]);
+      for (let i = 1; i < points.length; i++) ctx.lineTo(points[i][0], points[i][1]);
+      ctx.stroke();
+    };
+
+    ctx.fillStyle = "#345156";
+    ctx.fillRect(0, 0, 320, 320);
+    oval(160, 147, 140, 140, "#48666a");
+    oval(160, 147, 122, 122, "#547377");
+    for (let i = 0; i < 32; i++) {
+      const x = (i * 83 + 17) % 320, y = (i * 47 + 23) % 320;
+      oval(x, y, 1 + i % 3, 1 + i % 3, "#a8bdb9");
+    }
+
+    // Chest, shoulders and collar behind the jowls.
+    oval(160, 332, 124, 88, fur);
+    oval(160, 306, 83, 91, white);
+    patch("#c8cac7", [[102, 249], [127, 267], [145, 314], [105, 286]]);
+    patch("#deded9", [[218, 249], [194, 267], [175, 314], [215, 286]]);
+    oval(160, 252, 79, 32, "#206139");
+    oval(160, 245, 80, 30, "#2f8f4e");
+    stroke("#61ae6d", 4, [[91, 248], [120, 259], [157, 263], [199, 259], [229, 248]]);
+    ctx.fillStyle = "#b7b8a5";
+    ctx.fillRect(146, 256, 28, 20);
+    ctx.fillStyle = "#256b3d";
+    ctx.fillRect(151, 260, 18, 11);
+
+    // Folded ears and the broad, short head.
+    patch(fur, [[90, 100], [49, 91], [21, 118], [32, 162], [66, 190], [97, 147]]);
+    patch("#a99089", [[69, 113], [42, 112], [40, 146], [64, 166], [86, 124]]);
+    patch("#d4cec6", [[228, 99], [271, 91], [299, 119], [287, 161], [255, 187], [222, 144]]);
+    patch("#ab9084", [[250, 112], [278, 113], [279, 145], [254, 166], [234, 125]]);
+    oval(160, 159, 105, 99, fur);
+    oval(160, 149, 100, 91, white);
+    oval(105, 191, 49, 52, white);
+    oval(215, 191, 49, 52, white);
+    oval(160, 223, 62, 37, fur);
+
+    // Stripes are clipped to the tan patch, not to the white cheek or the eye.
+    ctx.save();
+    ctx.beginPath();
+    ctx.ellipse(210, 141, 44, 53, -0.34, 0, Math.PI * 2);
+    ctx.clip();
+    ctx.fillStyle = "#ac774b";
+    ctx.fillRect(154, 76, 111, 137);
+    for (let i = 0; i < 7; i++) {
+      const x = 151 + i * 17;
+      patch(i % 2 ? "#58382a" : "#67412d", [[x, 76], [x + 9, 76], [x + 22, 112],
+        [x + 16, 132], [x + 35, 175], [x + 28, 196], [x + 13, 148], [x + 9, 116]]);
+    }
+    ctx.restore();
+
+    for (const x of [110, 210]) {
+      oval(x, 151, 17, 14, "#50433c");
+      oval(x, 152, 13, 12, "#211e20");
+      oval(x + 4, 148, 4, 4, "#fffdf5");
+      oval(x - 4, 157, 2, 2, "#957554");
+    }
+    stroke("#bfc0bb", 5, [[88, 129], [105, 124], [121, 129]]);
+    stroke("#694532", 5, [[196, 127], [212, 123], [229, 128]]);
+
+    // A short muzzle, dark nose and just the tip of the tongue.
+    oval(160, 219, 42, 25, ink);
+    oval(160, 233, 19, 19, "#cf7478");
+    stroke("#a54f59", 2, [[160, 231], [160, 242]]);
+    oval(133, 203, 38, 30, "#e8e5df");
+    oval(187, 203, 38, 30, "#e8e5df");
+    oval(133, 196, 35, 27, white);
+    oval(187, 196, 35, 27, white);
+    patch(ink, [[134, 179], [144, 171], [176, 171], [186, 179], [177, 195], [160, 202], [143, 195]]);
+    oval(149, 184, 6, 4, "#100f12");
+    oval(171, 184, 6, 4, "#100f12");
+    oval(157, 176, 10, 3, "#565155");
+    stroke(ink, 3, [[160, 199], [160, 215], [147, 222], [133, 219]]);
+    stroke(ink, 3, [[160, 215], [173, 222], [187, 219]]);
+    for (const x of [119, 128, 192, 201]) {
+      oval(x, 201, 1.8, 1.8, "#aaa39a");
+      oval(x + 3, 209, 1.5, 1.5, "#aaa39a");
+    }
+
+    // The cap folds over to the dog's right.
+    patch("#92172a", [[60, 92], [84, 48], [172, 9], [230, 38], [255, 87], [206, 79], [141, 66], [84, 107]]);
+    patch(red, [[67, 80], [86, 45], [156, 12], [186, 12], [226, 39], [248, 81],
+      [190, 71], [126, 75], [92, 91]]);
+    patch("#e33340", [[109, 43], [156, 20], [185, 20], [143, 31], [97, 68]]);
+    patch("#9d1428", [[92, 47], [105, 43], [94, 77], [73, 100], [57, 94]]);
+    oval(57, 99, 23, 23, "#d5d5ce");
+    oval(54, 95, 22, 22, trim);
+    for (let i = 0; i < 12; i++) {
+      const x = 73 + i * 16, y = 89 - Math.sin(i / 11 * Math.PI) * 17;
+      oval(x, y + 4, 17, 16, "#d8d7d1");
+    }
+    for (let i = 0; i < 12; i++) {
+      const x = 73 + i * 16, y = 89 - Math.sin(i / 11 * Math.PI) * 17;
+      oval(x, y, 17, 16, trim);
+    }
+    return canvas;
+  };
+
+  // Nine flap cells. A change takes four pictures: the old top folding away, the split, the new bottom
+  // folding down, then the settled row. The previous row stays on the lower halves until the split.
+  const makeFlap = (at) => {
+    const canvas = canvasOf(256, 64), ctx = canvas.getContext("2d");
+    const geometry = pictured(canvas, [-1.12, -0.28, 2.24, 0.56], 0, 0.6);
+    const surface = geometry.imageSurface;
+    surface.smooth = false;
+    surface.version = 0;
+    let previous = "---------", current = "", painted = -1;
+    const cells = (text) => text.padStart(9, " ").slice(-9);
+    const paintFlap = (text, t = 1) => {
+      text = String(text);
+      const frame = Math.max(0, Math.min(3, Math.round(t * 3)));
+      if (current === text && painted === frame) return;
+      if (current !== text) {
+        previous = current || text;
+        current = text;
+      }
+      painted = frame;
+      const old = cells(previous), next = cells(current);
+      ctx.fillStyle = "#0b0d0f";
+      ctx.fillRect(0, 0, 256, 64);
+      for (let i = 0; i < 9; i++) {
+        const x = 7 + i * 27;
+        const half = (ch, bottom, scale, ink) => {
+          ctx.save();
+          ctx.translate(0, 32);
+          ctx.scale(1, scale);
+          ctx.beginPath();
+          ctx.rect(x, bottom ? 0 : -24, 25, 24);
+          ctx.clip();
+          ctx.fillStyle = bottom ? "#24292d" : "#30363a";
+          ctx.fillRect(x, -24, 25, 48);
+          if (ch !== " ") BL.jumbotronFont.drawText(ctx, ch, x + 3, -14, ink, 4);
+          ctx.restore();
+        };
+        const ink = current === "NEW BLOCK" ? ORANGE : "#f5d9a3";
+        const oldInk = previous === "NEW BLOCK" ? ORANGE : "#f5d9a3";
+        half(next[i], false, 1, ink);
+        if (frame === 3 || old[i] === next[i]) {
+          half(next[i], true, 1, ink);
+        } else {
+          half(old[i], true, 1, oldInk);
+          if (frame === 0) half(old[i], false, 0.55, oldInk);
+          if (frame === 2) half(next[i], true, 0.55, ink);
+        }
+        ctx.fillStyle = "#101316";
+        ctx.fillRect(x, 31, 25, 2);
+        ctx.fillStyle = "#50575b";
+        ctx.fillRect(x, 8, 25, 1);
+        ctx.fillRect(x, 31, 2, 2);
+        ctx.fillRect(x + 23, 31, 2, 2);
+      }
+      if (frame === 3) previous = current;
+      surface.version++;
+    };
+    paintFlap("---------");
+    return {
+      geometry, at, yaw: HALF_PI, canvas, surface, imageSurface: surface, paintFlap,
+      get text() { return current; },
+      get frame() { return painted; }
+    };
+  };
+
+  const fit = (room) => {
+    const id = room.index + (room.basement ? 11 : 0);
+    if (FIT.room !== null) {
+      if (FIT.room !== id) throw new Error("The bedroom is fitted to one room per page");
+      return;
+    }
+    FIT.room = id;
+    FIT.width = room.width;
+    FIT.depth = room.depth;
+    FIT.corridor = room.corridorWidth ?? room.width - 1.3;
+    FIT.height = room.height ?? HEIGHT;
+    FIT.window = room.window !== false;
+  };
+
+  // The scene turns the mattress half a turn, so its pillow points at the window (+z).
+  const bedBox = () => {
+    const M = BL.headquartersModels.MATTRESS;
+    const x = FIT.width / 2 - M.wallInset - M.width / 2, z = FIT.depth / 2 - M.wallInset - M.depth / 2;
+    return { x, z, hw: M.width / 2, hd: M.depth / 2 };
+  };
+
+  const build = BL.models.cachedSteps(function* (slice = null) {
+    const side = FIT.width / 2 - INSET, back = FIT.depth / 2 - INSET, front = back - 0.005;
+    const height = FIT.height, edge = side - 0.04, bed = bedBox();
+    const still = [], small = [], canvases = [];
+    const block = (w, h, d, x, y, z, color, bevel = 0) => {
+      const opts = { w, h, d, color, offset: { x, y, z } };
+      return bevel ? bevelBox({ ...opts, bevel }) : box(opts);
+    };
+    // A strip between two points in a picture's xy plane, and a disc facing out of the picture.
+    const strip = (x0, y0, x1, y1, z, h, d, color) => {
+      const geo = box({ w: Math.hypot(x1 - x0, y1 - y0), h, d, color });
+      return moved(turnedZ(geo, Math.atan2(y1 - y0, x1 - x0)), (x0 + x1) / 2, (y0 + y1) / 2, z);
+    };
+    const disc = (x, y, z, r, d, color, n = 12, emissive = 0) => {
+      const points = Array.from({ length: n }, (_, i) => {
+        const a = i * Math.PI * 2 / n;
+        return [Math.cos(a) * r, Math.sin(a) * r];
+      });
+      return moved(prism(points, d, color, emissive), x, y, z);
+    };
+    const rim = (x, y, z, r, thickness, color, n = 16) =>
+      moved(turnedX(torus(r, thickness, color, 0, n, 6), HALF_PI), x, y, z);
+    // The two side walls' furnishings are built facing +z, then stood against their wall. Local +z points
+    // into the room; local +x points toward the door on the right wall and the window on the bed's wall.
+    const right = (parts, z) => moved(turnedY(merge(...parts), HALF_PI), -edge, 0, z);
+    const left = (parts, z) => moved(turnedY(merge(...parts), -HALF_PI), edge, 0, z);
+
+    // Four full-height square steel posts. Each overlaps both panels by 20 mm and projects 160 mm
+    // into the room. The front pair stops short of the wardrobe carcass and stays outside the doorway.
+    const postSize = 0.18, postOffset = 0.07;
+    for (const sign of [-1, 1]) {
+      const x = sign * (side - postOffset);
+      for (const z of [-front + postOffset, back - postOffset]) {
+        still.push(
+          block(postSize, height, postSize, x, height / 2, z, BLACK),
+          block(0.008, height - 0.16, 0.013, x - sign * 0.092, height / 2, z, ORANGE)
+        );
+      }
+    }
+    yield* pause(slice);
+
+    // The bed's open side has no rail. The valance dresses the other side and foot, below the sheet's surface.
+    const foot = bed.z - bed.hd, outer = bed.x + bed.hw, face = FIT.depth / 2 - HEADBOARD;
+    const bedW = bed.hw * 2, bedD = bed.hd * 2;
+    still.push(
+      block(bedW + 0.08, 1.11, 0.06, bed.x + 0.04, 0.575, face + 0.04, WALNUT_DK, 0.01),
+      block(bedW + 0.06, 0.025, 0.03, bed.x + 0.03, 1.085, face + 0.013, ORANGE),
+      block(0.07, 0.19, bedD, outer + 0.045, 0.125, bed.z, CLOTH, 0.016),
+      block(0.012, 0.014, bedD - 0.04, outer + 0.083, 0.193, bed.z, GREY),
+      block(bedW + 0.08, 0.18, 0.105, bed.x + 0.04, 0.117, foot - 0.066, CLOTH, 0.018),
+      block(bedW + 0.06, 0.018, 0.012, bed.x + 0.03, 0.177, foot - 0.123, ROBE_LT)
+    );
+    const pad = (bedW + 0.04) / 6;
+    for (let i = 0; i < 6; i++) {
+      const x = bed.x - bed.hw + pad * (i + 0.5);
+      still.push(block(pad - 0.014, 0.78, 0.05, x, 0.656, face + 0.025, LEATHER, 0.02));
+      still.push(block(pad - 0.055, 0.012, 0.012, x, 0.993, face - 0.003, "#39393c"));
+    }
+    yield* pause(slice);
+
+    // A low, three-panel charcoal leather bench on two black steel sleds.
+    // Dressing only: no seat or solid. Its open-side edge is x = 1.0, outside the sleep route.
+    const benchX = bed.x + 0.025, benchZ = 1.025, benchW = 1.30, benchD = 0.45;
+    for (const sign of [-1, 1]) {
+      const x = benchX + sign * 0.55;
+      still.push(
+        block(0.047, 0.039, 0.386, x, 0.0295, benchZ, BLACK),
+        block(0.047, 0.281, 0.047, x, 0.173, benchZ - 0.169, BLACK),
+        block(0.047, 0.281, 0.047, x, 0.173, benchZ + 0.169, BLACK)
+      );
+    }
+    still.push(
+      block(1.278, 0.06, 0.424, benchX, 0.323, benchZ, BLACK, 0.012),
+      block(1.284, 0.012, 0.432, benchX, 0.344, benchZ, ORANGE)
+    );
+    for (let i = 0; i < 3; i++) {
+      const x = benchX + (i - 1) * (benchW / 3);
+      still.push(block(benchW / 3 - 0.006, 0.1, benchD, x, 0.4, benchZ, CLOTH, 0.024));
+    }
+
+    // The folded throw now lies across the bench and falls down its door-facing edge.
+    // Its width is still the robe's sash width. Nothing extends back onto the foot rail or sheet.
+    const throwX = bed.x + 0.08;
+    still.push(
+      block(SASH, 0.04, 0.45, throwX, 0.469, 0.996, ORANGE, 0.01),
+      block(SASH, 0.313, 0.04, throwX, 0.315, 0.782, ORANGE, 0.012),
+      block(SASH, 0.044, 0.028, throwX, 0.174, 0.762, AMBER, 0.008),
+      block(SASH - 0.022, 0.009, 0.008, throwX, 0.197, 0.746, "#ffb852")
+    );
+    for (let i = 0; i < 8; i++) {
+      still.push(block(0.014, 0.027, 0.012, throwX - 0.13 + i * 0.037, 0.142, 0.76, ORANGE));
+    }
+    yield* pause(slice);
+
+    // The desk and its wall share an origin. The keyboard, book and pucks are on the slab, not on the floor.
+    const deskZ = FIT.depth * 0.1, desk = [], deskFine = [];
+    desk.push(
+      block(3.48, 0.16, 0.12, 0, 0.69, 0.07, BLACK),
+      block(3.56, 0.105, 0.8, 0, 0.775, 0.405, WALNUT, 0.022),
+      block(3.48, 0.012, 0.012, 0, 0.782, 0.809, ORANGE),
+      block(1.36, 0.014, 0.54, -0.05, 0.835, 0.45, "#22272b"),
+      block(0.83, 0.04, 0.275, -0.05, 0.864, 0.54, BLACK, 0.009)
+    );
+    for (const sign of [-1, 1]) {
+      desk.push(
+        block(0.77, 0.255, 0.59, sign * 1.31, 0.588, 0.34, WALNUT_DK, 0.025),
+        block(0.69, 0.18, 0.04, sign * 1.31, 0.588, 0.65, WALNUT, 0.012),
+        block(0.24, 0.026, 0.033, sign * 1.31, 0.6, 0.681, STEEL)
+      );
+    }
+    for (let row = 0; row < 4; row++) {
+      for (let i = 0; i < 11; i++) {
+        if (row === 3 && i >= 3 && i <= 7) continue;
+        const color = !row && !i ? ORANGE : (i + row) % 5 ? "#50565b" : "#666b6e";
+        deskFine.push(block(0.061, 0.014, 0.048, -0.4 + i * 0.07, 0.891, 0.451 + row * 0.059, color));
+      }
+    }
+    deskFine.push(block(0.34, 0.014, 0.048, -0.05, 0.891, 0.628, "#666b6e"));
+    // A closed notebook with a page block, spine, elastic and a pencil.
+    const book = merge(
+      block(0.41, 0.045, 0.50, 0, 0.855, 0, WALNUT_DK, 0.009),
+      block(0.38, 0.024, 0.467, 0.013, 0.859, 0.015, PAPER),
+      block(0.414, 0.016, 0.50, 0, 0.88, 0, ROBE, 0.005),
+      block(0.024, 0.009, 0.502, 0.132, 0.891, 0, ORANGE),
+      block(0.015, 0.012, 0.495, -0.18, 0.89, 0, GREY)
+    );
+    desk.push(moved(turnedY(book, -0.15), 0.95, 0, 0.445));
+    deskFine.push(block(0.018, 0.018, 0.33, 1.275, 0.839, 0.47, ORANGE));
+    deskFine.push(block(0.018, 0.018, 0.045, 1.275, 0.839, 0.282, TAPE));
+    for (const [x, y, z] of [[-1.33, 0.85, 0.32], [-1.33, 0.894, 0.32], [-1.33, 0.938, 0.32], [-1.075, 0.85, 0.51]]) {
+      const puck = disc(0, 0, 0, 0.105, 0.043, BLACK, 16);
+      deskFine.push(moved(turnedX(puck, -HALF_PI), x, y, z));
+      deskFine.push(moved(lathe({ profile: [[0.106, -0.003], [0.106, 0.003]], segments: 16, color: EDGE }), x, y, z));
+    }
+    yield* pause(slice);
+
+    // A slim desktop monitor centred behind the keyboard. The stand rests on the desk mat.
+    // Its bezel tops out at 1.33 m, leaving 50 mm below the existing jersey frame.
+    const monitorX = -0.05, monitorY = 1.15, monitorZ = 0.28;
+    const screenAt = { x: -edge + 0.306, y: monitorY, z: deskZ - monitorX };
+    desk.push(
+      block(0.242, 0.018, 0.18, monitorX, 0.851, 0.281, STEEL, 0.006),
+      block(0.043, 0.242, 0.052, monitorX, 0.971, 0.235, STEEL),
+      block(0.60, 0.36, 0.046, monitorX, monitorY, monitorZ, BLACK, 0.012),
+      block(0.055, 0.005, 0.006, monitorX, 0.98, 0.304, ORANGE)
+    );
+
+    // Compact tower in the open bay beneath the desk, clear of the drawers and wall bracket.
+    // Its vent slots and tiny power button are paint-coloured geometry, not lights.
+    const towerX = 0.715;
+    desk.push(
+      block(0.204, 0.04, 0.414, towerX, 0.03, 0.29, BLACK),
+      block(0.23, 0.46, 0.46, towerX, 0.275, 0.29, STEEL, 0.019),
+      block(0.19, 0.411, 0.016, towerX, 0.275, 0.523, BLACK),
+      block(0.009, 0.36, 0.008, towerX - 0.073, 0.275, 0.534, ORANGE),
+      block(0.024, 0.024, 0.009, towerX + 0.056, 0.437, 0.534, GREY)
+    );
+    for (let i = 0; i < 5; i++) {
+      deskFine.push(block(0.118, 0.012, 0.009, towerX + 0.012, 0.125 + i * 0.034, 0.534, EDGE));
+    }
+    yield* pause(slice);
+
+    // Two taped sticks, with their blades pointing in toward the jersey. The wall hooks sit behind the shafts.
+    const jerseyY = 2.075;
+    desk.push(
+      block(1.39, 1.39, 0.075, 0, jerseyY, 0.062, BLACK, 0.018),
+      block(1.33, 1.33, 0.02, 0, jerseyY, 0.108, "#60686c")
+    );
+    canvases.push({
+      geometry: pictured(jerseyPaint(), [-0.64, -0.64, 1.28, 1.28], 0, 0.14),
+      at: { x: -edge + 0.122, y: jerseyY, z: deskZ }, yaw: HALF_PI
+    });
+    canvases.push({
+      geometry: pictured(profilePaint(), [-0.28, -0.1575, 0.56, 0.315], 0, 0.85),
+      at: screenAt, yaw: HALF_PI
+    });
+    for (const sign of [-1, 1]) {
+      const x = sign * 0.87;
+      desk.push(
+        strip(x, 1.145, x + sign * 0.18, 2.985, 0.17, 0.066, 0.072, BLACK),
+        strip(x + sign * 0.012, 1.28, x + sign * 0.149, 2.67, 0.211, 0.013, 0.012, ORANGE),
+        strip(x, 1.15, x - sign * 0.48, 1.09, 0.17, 0.125, 0.079, STEEL)
+      );
+      for (const y of [1.51, 2.54]) {
+        const u = x + sign * (y - 1.145) * 0.18 / 1.84;
+        desk.push(block(0.16, 0.04, 0.18, u, y, 0.092, EDGE, 0.009));
+      }
+      for (let i = 0; i < 5; i++) {
+        const y = 2.74 + i * 0.048, u = x + sign * (y - 1.145) * 0.18 / 1.84;
+        desk.push(strip(u, y, u + sign * 0.004, y + 0.043, 0.17, 0.08, 0.084, i % 2 ? "#c7c2b8" : TAPE));
+      }
+      for (let i = 0; i < 6; i++) {
+        const u = x - sign * (0.14 + i * 0.056), y = 1.15 - (0.14 + i * 0.056) * 0.125;
+        desk.push(strip(u, y - 0.064, u - sign * 0.014, y + 0.064, 0.17, 0.049, 0.087, i % 2 ? TAPE : "#c8c4bb"));
+      }
+    }
+    yield* pause(slice);
+
+    // A pair of skates hangs by its laces from one hook, clear of the stick beside it.
+    desk.push(
+      block(0.145, 0.17, 0.055, 1.425, 2.65, 0.055, STEEL, 0.015),
+      block(0.034, 0.04, 0.22, 1.425, 2.62, 0.176, GREY),
+      block(0.034, 0.088, 0.035, 1.425, 2.66, 0.27, GREY)
+    );
+    for (let i = 0; i < 2; i++) {
+      const x = 1.34 + i * 0.205, y = 1.95 - i * 0.33, z = 0.18 + i * 0.115;
+      desk.push(
+        strip(1.425, 2.67, x - 0.075, y + 0.25, z, 0.012, 0.014, TAPE),
+        strip(1.425, 2.67, x + 0.075, y + 0.25, z, 0.012, 0.014, TAPE),
+        block(0.215, 0.31, 0.125, x + 0.03, y + 0.12, z, LEATHER, 0.028),
+        block(0.38, 0.145, 0.137, x - 0.05, y - 0.015, z, BLACK, 0.035),
+        block(0.19, 0.035, 0.135, x + 0.03, y + 0.25, z, ORANGE),
+        block(0.38, 0.032, 0.125, x - 0.05, y - 0.095, z, GREY),
+        block(0.425, 0.024, 0.024, x - 0.055, y - 0.18, z, "#c4ced1", 0.006)
+      );
+      for (const u of [-0.16, 0.065]) desk.push(block(0.028, 0.077, 0.045, x + u, y - 0.14, z, "#9da6aa"));
+      for (let j = 0; j < 4; j++) {
+        desk.push(strip(x - 0.071, y + 0.053 + j * 0.043, x + 0.065, y + 0.075 + j * 0.043, z + 0.071, 0.012, 0.012, TAPE));
+      }
+    }
+
+    const flapY = Math.min(3.46, height - 0.59);
+    desk.push(
+      block(2.47, 0.755, 0.16, 0, flapY, 0.099, BLACK, 0.035),
+      block(2.32, 0.635, 0.024, 0, flapY, 0.181, EDGE, 0.009),
+      block(2.18, 0.012, 0.012, 0, flapY - 0.34, 0.174, ORANGE)
+    );
+    for (const x of [-1.19, 1.19]) {
+      for (const y of [-0.3, 0.3]) desk.push(disc(x, flapY + y, 0.184, 0.017, 0.012, GREY, 8));
+    }
+    const flap = makeFlap({ x: -edge + 0.198, y: flapY, z: deskZ });
+    still.push(right(desk, deskZ));
+    small.push(right(deskFine, deskZ));
+    yield* pause(slice);
+
+    // The wardrobe has two bays. The vented panel slides over the fixed walnut bay, not into the desk or doorway.
+    const wardrobeZ = 0.91 - front, wardrobeTravel = 1.48;
+    const wardrobe = [], door = [];
+    wardrobe.push(
+      block(2.96, 2.87, 0.075, -0.74, 1.46, 0.043, WALNUT_DK),
+      block(2.96, 0.125, 0.64, -0.74, 0.085, 0.325, STEEL, 0.018),
+      block(2.96, 0.125, 0.64, -0.74, 2.835, 0.325, STEEL, 0.018),
+      block(1.415, 2.62, 0.09, -1.48, 1.46, 0.548, WALNUT, 0.018),
+      block(1.33, 2.55, 0.035, 0, 1.46, 0.093, "#4b4037"),
+      block(2.95, 0.04, 0.09, -0.74, 0.153, 0.68, EDGE),
+      block(2.95, 0.04, 0.09, -0.74, 2.768, 0.68, EDGE)
+    );
+    for (const x of [-2.18, -0.74, 0.7]) {
+      wardrobe.push(block(0.075, 2.68, 0.56, x, 1.46, 0.323, WALNUT_DK, 0.012));
+    }
+    for (let i = 0; i < 9; i++) {
+      wardrobe.push(block(0.116, 2.49, 0.033, -2.075 + i * 0.149, 1.46, 0.609, i % 2 ? WALNUT : WALNUT_LT, 0.008));
+    }
+    wardrobe.push(
+      block(1.24, 0.035, 0.035, 0, 2.655, 0.309, GREY),
+      block(1.24, 0.11, 0.37, 0, 0.235, 0.324, WALNUT, 0.018),
+      block(1.19, 0.014, 0.025, 0, 0.28, 0.513, ORANGE)
+    );
+    // Hanger and hook. The robe flares below the belt and the two sleeve stripes repeat the hood's trim.
+    wardrobe.push(
+      strip(-0.49, 2.015, 0, 2.36, 0.202, 0.044, 0.044, GREY),
+      strip(0, 2.36, 0.49, 2.015, 0.202, 0.044, 0.044, GREY),
+      strip(-0.49, 2.015, 0.49, 2.015, 0.202, 0.032, 0.032, GREY),
+      strip(0, 2.36, 0, 2.67, 0.202, 0.033, 0.033, MINT),
+      block(0.034, 0.032, 0.162, 0, 2.67, 0.263, MINT)
+    );
+    wardrobe.push(
+      moved(prism([[-0.415, 0.365], [0.415, 0.365], [0.3, 1.29], [0.245, 1.72], [-0.245, 1.72], [-0.3, 1.29]], 0.16, ROBE), 0, 0, 0.252),
+      moved(prism([[-0.325, 1.23], [0.325, 1.23], [0.37, 1.89], [0.245, 2.08], [-0.245, 2.08], [-0.37, 1.89]], 0.18, ROBE_LT), 0, 0, 0.27),
+      moved(prism([[-0.31, 1.885], [0.31, 1.885], [0.36, 2.19], [0.265, 2.43], [0.08, 2.535],
+        [-0.08, 2.535], [-0.265, 2.43], [-0.36, 2.19]], 0.15, ROBE), 0, 0, 0.276),
+      moved(prism([[-0.265, 1.95], [0.265, 1.95], [0.281, 2.22], [0.195, 2.397], [0, 2.456],
+        [-0.195, 2.397], [-0.281, 2.22]], 0.03, BLACK), 0, 0, 0.36)
+    );
+    for (const sign of [-1, 1]) {
+      const sleeve = merge(
+        block(0.228, 0.76, 0.2, 0, 0, 0, ROBE, 0.044),
+        block(0.234, 0.047, 0.207, 0, 0.17, 0, MINT),
+        block(0.234, 0.028, 0.207, 0, 0.099, 0, GREY),
+        block(0.232, 0.135, 0.208, 0, -0.298, 0, ROBE_DK, 0.022),
+        block(0.17, 0.173, 0.167, 0, -0.426, 0, BLACK, 0.035)
+      );
+      wardrobe.push(moved(turnedZ(sleeve, sign * 0.18), sign * 0.426, 1.64, 0.222));
+      wardrobe.push(
+        strip(sign * 0.25, 2.37, sign * 0.315, 2.19, 0.363, 0.024, 0.019, MINT),
+        strip(sign * 0.315, 2.19, sign * 0.277, 1.955, 0.363, 0.024, 0.019, GREY),
+        strip(sign * 0.268, 1.975, sign * 0.084, 1.407, 0.374, 0.044, 0.023, ROBE_DK),
+        strip(sign * 0.11, 1.1, sign * 0.196, 0.411, 0.342, 0.032, 0.018, ROBE_LT),
+        strip(sign * 0.26, 1.1, sign * 0.34, 0.411, 0.342, 0.022, 0.018, ROBE_DK)
+      );
+    }
+    wardrobe.push(
+      block(0.71, SASH, 0.07, 0, 1.23, 0.374, ORANGE, 0.018),
+      block(0.67, 0.019, 0.015, 0, 1.328, 0.414, "#ffb64f"),
+      block(0.67, 0.026, 0.015, 0, 1.116, 0.414, AMBER),
+      strip(0.249, 1.216, 0.327, 0.684, 0.397, 0.142, 0.041, AMBER),
+      block(0.715, 0.085, 0.068, 0, 1.067, 0.404, BLACK, 0.012),
+      block(0.158, 0.096, 0.03, 0, 1.067, 0.447, GREY, 0.01),
+      block(0.113, 0.055, 0.014, 0, 1.067, 0.465, BLACK)
+    );
+    yield* pause(slice);
+
+    // The respirator hangs in front of the hood. Two red-orange lenses, mint rims, the round cartridge and
+    // seven horizontal louvers. The eyes have paint of their own, not a light in the room.
+    wardrobe.push(
+      block(0.032, 0.225, 0.032, 0, 2.518, 0.391, GREY),
+      block(0.032, 0.036, 0.129, 0, 2.613, 0.354, GREY),
+      moved(prism([[-0.133, 1.823], [0.133, 1.823], [0.253, 2.006], [0.258, 2.234],
+        [0.178, 2.367], [-0.178, 2.367], [-0.258, 2.234], [-0.253, 2.006]], 0.106, "#131e20"), 0, 0, 0.428)
+    );
+    for (const sign of [-1, 1]) {
+      const x = sign * 0.127;
+      wardrobe.push(
+        disc(x, 2.194, 0.492, 0.12, 0.045, BLACK, 16),
+        rim(x, 2.194, 0.517, 0.103, 0.014, "#9dbdb2"),
+        disc(x, 2.194, 0.526, 0.085, 0.018, "#e53d27", 16, 0.48),
+        disc(x, 2.194, 0.538, 0.059, 0.01, "#ff692e", 16, 0.65),
+        disc(x - 0.025, 2.225, 0.546, 0.019, 0.007, "#ffd5a0", 8, 0.65),
+        disc(sign * 0.171, 1.98, 0.497, 0.057, 0.04, BLACK, 12),
+        rim(sign * 0.171, 1.98, 0.519, 0.045, 0.008, GREY, 12)
+      );
+    }
+    wardrobe.push(
+      disc(0, 1.945, 0.525, 0.139, 0.114, BLACK, 20),
+      rim(0, 1.945, 0.586, 0.127, 0.012, "#9dc5b7", 20),
+      disc(0, 1.945, 0.586, 0.116, 0.014, "#17282a", 20)
+    );
+    for (let i = -3; i <= 3; i++) {
+      const y = i * 0.027, w = 2 * Math.sqrt(0.108 ** 2 - y ** 2);
+      wardrobe.push(block(w, 0.012, 0.012, 0, 1.945 + y, 0.598, "#71948b"));
+    }
+    still.push(right(wardrobe, wardrobeZ));
+    yield* pause(slice);
+
+    // The sliding panel repeats the cartridge at a larger scale, with exactly seven vents.
+    door.push(
+      block(1.44, 2.56, 0.085, 0, 0, 0, STEEL, 0.026),
+      block(1.32, 2.43, 0.035, 0, 0, 0.046, "#30363a", 0.014),
+      block(1.235, 0.016, 0.012, 0, 1.145, 0.068, ORANGE),
+      block(1.235, 0.016, 0.012, 0, -1.145, 0.068, ORANGE),
+      disc(0, 0.165, 0.074, 0.415, 0.026, BLACK, 32),
+      rim(0, 0.165, 0.095, 0.425, 0.019, GREY, 24),
+      rim(0, 0.165, 0.097, 0.383, 0.009, EDGE, 24)
+    );
+    for (let i = -3; i <= 3; i++) {
+      const y = i * 0.091, w = 2 * Math.sqrt(0.352 ** 2 - y ** 2);
+      door.push(
+        block(w, 0.046, 0.043, 0, 0.165 + y, 0.107, "#465254", 0.009),
+        block(w - 0.016, 0.008, 0.012, 0, 0.178 + y, 0.132, "#788b88")
+      );
+    }
+    door.push(
+      block(0.047, 0.43, 0.048, 0.559, -0.405, 0.144, BLACK, 0.012),
+      block(0.012, 0.36, 0.009, 0.559, -0.405, 0.171, ORANGE)
+    );
+    for (const y of [-0.59, -0.22]) door.push(block(0.045, 0.04, 0.076, 0.559, y, 0.104, GREY));
+    const wardrobeDoor = noShadow(merge(...door));
+    const wardrobeAt = { x: -edge + 0.7, y: 1.46, z: wardrobeZ };
+    yield* pause(slice);
+
+    // A recessed steel safe in a walnut surround. The recess is built out from the wall, not cut into the room.
+    const dogZ = 1.62 - front, portraitY = 1.825, portraitHalf = 0.64;
+    const safe = [];
+    for (const sign of [-1, 1]) {
+      safe.push(
+        block(0.28, 2.89, 0.272, sign * 0.724, 1.74, 0.143, WALNUT, 0.022),
+        block(0.017, 2.77, 0.014, sign * 0.793, 1.74, 0.284, WALNUT_LT),
+        block(0.066, 1.155, 0.272, sign * 0.553, portraitY, 0.162, STEEL, 0.009),
+        block(0.021, 1.12, 0.017, sign * 0.518, portraitY, 0.298, EDGE),
+        block(1.106, 0.066, 0.272, 0, portraitY + sign * 0.545, 0.162, STEEL, 0.009),
+        block(1.02, 0.021, 0.017, 0, portraitY + sign * 0.51, 0.298, EDGE)
+      );
+    }
+    safe.push(
+      block(1.166, 0.951, 0.272, 0, 0.77, 0.143, WALNUT_DK, 0.019),
+      block(1.166, 0.777, 0.272, 0, 2.796, 0.143, WALNUT_DK, 0.019),
+      block(1.09, 1.09, 0.042, 0, portraitY, 0.045, "#13181d"),
+      block(1.68, 0.089, 0.306, 0, 3.2, 0.156, BLACK, 0.015),
+      block(1.62, 0.012, 0.012, 0, 3.197, 0.315, ORANGE),
+      block(1.68, 0.086, 0.306, 0, 0.29, 0.156, BLACK, 0.015)
+    );
+    for (const y of [0.48, 0.675, 0.87, 1.065, 2.55, 2.745, 2.94, 3.1]) {
+      safe.push(block(1.115, 0.014, 0.012, 0, y, 0.283, WALNUT_LT));
+    }
+    for (const sign of [-1, 1]) {
+      for (const y of [-0.46, 0.46]) safe.push(disc(sign * 0.476, portraitY + y, 0.303, 0.022, 0.018, GREY, 8));
+    }
+    // One plain orange coin, on an edge in the stand. No lettering or device on either face.
+    safe.push(
+      block(0.59, 0.095, 0.202, 0, portraitY - 0.451, 0.17, BLACK, 0.015),
+      block(0.43, 0.054, 0.145, 0, portraitY - 0.387, 0.17, EDGE, 0.012),
+      disc(0, portraitY - 0.126, 0.17, 0.26, 0.073, AMBER, 28),
+      disc(0, portraitY - 0.126, 0.211, 0.248, 0.019, ORANGE, 28, 0.23),
+      rim(0, portraitY - 0.126, 0.221, 0.223, 0.012, "#ffb84e", 24)
+    );
+    // Hinge barrels are in the fixed surround. The frame turns about its window-side edge.
+    for (const y of [-0.415, 0.415]) {
+      safe.push(moved(lathe({ profile: [[0.028, -0.095], [0.036, -0.079], [0.036, 0.079], [0.028, 0.095]], segments: 10, color: EDGE }),
+        portraitHalf, portraitY + y, 0.35));
+    }
+    still.push(left(safe, dogZ));
+    yield* pause(slice);
+
+    const frame = [];
+    frame.push(block(1.268, 1.268, 0.058, -portraitHalf, 0, 0, WALNUT_DK, 0.015));
+    for (const sign of [-1, 1]) {
+      frame.push(
+        block(0.081, 1.28, 0.085, -portraitHalf + sign * 0.599, 0, 0.039, WALNUT_LT, 0.015),
+        block(1.119, 0.081, 0.085, -portraitHalf, sign * 0.599, 0.039, WALNUT_LT, 0.015),
+        block(0.013, 1.108, 0.012, -portraitHalf + sign * 0.555, 0, 0.084, ORANGE),
+        block(1.105, 0.013, 0.012, -portraitHalf, sign * 0.555, 0.084, ORANGE)
+      );
+    }
+    const portrait = noShadow(merge(...frame));
+    const portraitAt = { x: edge - 0.36, y: portraitY, z: dogZ + portraitHalf };
+    const portraitArt = pictured(dogPaint(), [-portraitHalf - 0.548, -0.548, 1.096, 1.096], 0.073, 0.21);
+    const portraitYaw = -HALF_PI, portraitAngle = Math.PI * 0.66;
+    yield* pause(slice);
+
+    // The dog's own bed, running along the +x wall beneath the portrait.
+    // A 1.05 by 0.80 m steel frame, thick cushion and three upholstered bolsters.
+    // The long -x side is deliberately open toward the room.
+    const dogX = edge - 0.78;
+    still.push(
+      block(0.8, 0.086, 1.05, dogX, 0.053, dogZ, BLACK, 0.018),
+      block(0.772, 0.144, 1.022, dogX, 0.16, dogZ, "#41474d", 0.04)
+    );
+
+    // One continuous orange welt around the cushion, with clipped corners following its upholstery.
+    const dogPiping = prism([
+      [-0.35, -0.518], [0.35, -0.518], [0.393, -0.475], [0.393, 0.475],
+      [0.35, 0.518], [-0.35, 0.518], [-0.393, 0.475], [-0.393, -0.475]
+    ], 0.014, ORANGE);
+    still.push(moved(turnedX(dogPiping, HALF_PI), dogX, 0.178, dogZ));
+
+    // The back bolster runs the full length. The end bolsters stop at the open edge.
+    still.push(
+      block(0.164, 0.184, 1.004, dogX + 0.3, 0.309, dogZ, CLOTH, 0.052)
+    );
+    for (const sign of [-1, 1]) {
+      const z = dogZ + sign * 0.419;
+      still.push(
+        block(0.598, 0.167, 0.163, dogX - 0.08, 0.3, z, CLOTH, 0.047),
+        block(0.012, 0.018, 0.071, dogX - 0.379, 0.296, z, ORANGE)
+      );
+    }
+
+    // A little ash-grey pillow with a matching woven band, tucked into the window-side end.
+    const dogPillow = merge(
+      block(0.282, 0.096, 0.174, 0, 0, 0, "#777d80", 0.035),
+      block(0.024, 0.008, 0.135, -0.076, 0.048, 0, ORANGE)
+    );
+    still.push(moved(turnedY(dogPillow, -0.13), dogX + 0.035, 0.277, dogZ + 0.207));
+
+    // The original chew toy rests on the new cushion and stays in the fine-detail mesh.
+    const toy = [block(0.31, 0.074, 0.076, 0, 0, 0, TAPE, 0.021)];
+    for (const x of [-0.147, 0.147]) {
+      for (const z of [-0.047, 0.047]) toy.push(block(0.102, 0.095, 0.102, x, 0, z, PAPER, 0.029));
+    }
+    toy.push(block(0.076, 0.08, 0.082, 0, 0, 0, ORANGE, 0.012));
+    small.push(moved(turnedY(merge(...toy), -0.57), dogX - 0.055, 0.278, dogZ - 0.12));
+    yield* pause(slice);
+
+    const furniture = noShadow(merge(...still));
+    yield* pause(slice);
+    const fine = noShadow(merge(...small));
+    yield* pause(slice);
+
+    // The shell follows the office's planes, including its actual gap under the lintel. A transparent picture
+    // across the doorway would still leave a wall there for the cutaway to slice.
+    const wallW = 2 * side, wallD = back * 2;
+    const sideRect = [-back, 0, wallD, height], endRect = [-wallW / 2, 0, wallW, height];
+    const grain = wallPaint(wallD, height, false);
+    const sideBed = pictured(grain, sideRect, -side, 0.09);
+    const sideRight = pictured(grain, sideRect, -side, 0.09);
+    yield* pause(slice);
+
+    const backGeo = pictured(wallPaint(wallW, height, FIT.window), endRect, -back, 0.12);
+    const gap = FIT.corridor / 2 - 0.05, doorTop = 3.45;
+    const doorGeo = pictured(wallPaint(wallW, height, false), endRect, -front, 0.09, [
+      [-wallW / 2, 0, wallW / 2 - gap, height],
+      [gap, 0, wallW / 2 - gap, height],
+      [-gap, doorTop, gap * 2, height - doorTop]
+    ]);
+    yield* pause(slice);
+
+    const flatRect = [-wallW / 2, -back, wallW, wallD];
+    const ceiling = pictured(ceilingPaint(wallW, wallD), flatRect, -(height - 0.01), 0.45);
+    const floor = pictured(floorPaint(wallW, wallD), flatRect, 0.01, 0.09);
+    yield* pause(slice);
+
+    const faces = [furniture, fine, wardrobeDoor, portrait, portraitArt, flap.geometry,
+      sideBed, sideRight, backGeo, doorGeo, ceiling, floor, ...canvases.map((pic) => pic.geometry)]
+      .reduce((n, geo) => n + geo.faces.length, 0);
+    return {
+      walls: [
+        { geometry: sideBed, rotation: { x: 0, y: -HALF_PI, z: 0 } },
+        { geometry: sideRight, rotation: { x: 0, y: HALF_PI, z: 0 } },
+        { geometry: backGeo, rotation: { x: 0, y: Math.PI, z: 0 } },
+        { geometry: doorGeo, rotation: { x: 0, y: 0, z: 0 } }
+      ],
+      ceiling: { geometry: ceiling, rotation: { x: HALF_PI, y: 0, z: 0 } },
+      floor: { geometry: floor, rotation: { x: -HALF_PI, y: 0, z: 0 } },
+      furniture, fine, canvases,
+      wardrobeDoor, wardrobeAt, wardrobeYaw: HALF_PI, wardrobeAxis: "z", wardrobeTravel,
+      portrait, portraitAt, portraitArt, portraitYaw, portraitAngle, portraitHalf,
+      flap, paintFlap: flap.paintFlap,
+      picks: [
+        { piece: "hodlWardrobe", at: { x: wardrobeAt.x + 0.09, y: wardrobeAt.y, z: wardrobeAt.z }, radius: 0.73 },
+        { piece: "hodlPortrait", at: { x: portraitAt.x - 0.073, y: portraitY, z: dogZ }, radius: 0.65 },
+        { piece: "hodlFlap", at: { x: flap.at.x, y: flapY, z: deskZ }, radius: 0.46 },
+        { piece: "hodlJersey", at: { x: -edge + 0.14, y: jerseyY, z: deskZ }, radius: 0.57 },
+        { piece: "hodlComputer", at: { x: screenAt.x + 0.015, y: screenAt.y, z: screenAt.z }, radius: 0.28 }
+      ],
+      faces
+    };
+  });
+
+  BL.headquartersBedroom = { FIT, fit, build };
+})();

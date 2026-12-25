@@ -497,10 +497,18 @@
       qmul(tilt.quaternion, tilt.quaternion, qa); };
     const liveGeometry = (set) => { if (dress) dress.liveGeometry(set); for (const f in rigs) { const r = rigs[f].r;
         (function w(n) { if (n.geometry) set.add(n.geometry); for (const c of n.children) w(c); })(r.root);
-        // (once its form's welds are all made, every weld step of its look, so what is kept does not depend on the stances it
-        // has happened to reach and none uploads mid-move; until then the ones it has, never making one here)
+        // An outfit pool already contains every weld shown by any wearer.
+        // A cleanup pass must not paint the missing poses just to retain them.
         if (r.chestGeo) set.add(r.chestGeo); if (r.chestWeld) set.add(r.chestWeld);
-        if (r.weldGeos) { const all = BL.clankerModel.ready(f.split(":")[0].split("~")[0]); for (let k = 0; k < r.weldGeos.length; k++) { const g = all ? BL.clankerModel.weld(r, k) : r.weldGeos[k]; if (g) set.add(g); } } } };
+        if (r.weldGeos) {
+          const all = !r.sharedWelds && BL.clankerModel.ready(r.form);
+          for (let k = 0; k < r.weldGeos.length; k++) {
+            const g = all ? BL.clankerModel.weld(r, k) : r.weldGeos[k];
+            if (g) set.add(g);
+          }
+        }
+      }
+    };
     const dispose = () => { if (root.parent) removeChild(root.parent, root); root.beforeWorld = null; };
     // ---- What it wears (clanker-dress.js) ----
     // A look's rig: the plain form, or (with the dresser) the form in an outfit, or one side of a veil; the outfit's own

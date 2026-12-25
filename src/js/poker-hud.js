@@ -118,22 +118,29 @@
   // A practice table's Auto deal (the Options pane), this browser's choice; the scene reads it as the visitor sits.
   const AUTO_KEY = "ooga-poker-auto-deal";
   const position = (seat, own) => (seat - Math.max(0, own) + R.SEATS) % R.SEATS;
-  // Only public, revealed winners contribute highlights. Pick one deterministic
-  // best five per winner; the board shows their union for split and side pots.
+  // The table highlights and the terrace use the same five, even when several picks tie.
+  // Bits 0 and 1 are the hole cards, the next five the board in deal order.
+  const showdownFive = (s, i) => {
+    if (!s.result?.revealed || s.board.length !== 5 || !s.board.every(Number.isInteger)) return null;
+    const p = s.seats[i];
+    if (!p?.inHand || p.folded || p.cards.length !== 2 || !p.cards.every(Number.isInteger)) return null;
+    const all = p.cards.concat(s.board);
+    let best = -1, mask = 0;
+    for (let a = 0; a < 3; a++) for (let b = a + 1; b < 4; b++) for (let c = b + 1; c < 5; c++)
+      for (let d = c + 1; d < 6; d++) for (let e = d + 1; e < 7; e++) {
+        const score = R.evaluate([all[a], all[b], all[c], all[d], all[e]]).score;
+        if (score > best) { best = score; mask = (1 << a) | (1 << b) | (1 << c) | (1 << d) | (1 << e); }
+      }
+    return { seat: i, score: best, mask, cards: all.filter((_, j) => mask & (1 << j)) };
+  };
+  // Only public, revealed winners contribute highlights. The board shows their union for split and side pots.
   const winningCards = s => {
     const masks = new Uint8Array(R.SEATS), winners = new Set(); let board = 0;
-    if (!s.result?.revealed || s.board.length !== 5 || !s.board.every(Number.isInteger)) return { board, seats: masks };
+    if (!s.result?.revealed) return { board, seats: masks };
     for (const pot of s.result.pots) if (!pot.refund) for (const i of pot.winners) winners.add(i);
     for (const i of winners) {
-      const p = s.seats[i];
-      if (!p?.inHand || p.folded || p.cards.length !== 2 || !p.cards.every(Number.isInteger)) continue;
-      const all = p.cards.concat(s.board); let best = -1, mask = 0;
-      for (let a = 0; a < 3; a++) for (let b = a + 1; b < 4; b++) for (let c = b + 1; c < 5; c++)
-        for (let d = c + 1; d < 6; d++) for (let e = d + 1; e < 7; e++) {
-          const score = R.evaluate([all[a], all[b], all[c], all[d], all[e]]).score;
-          if (score > best) { best = score; mask = (1 << a) | (1 << b) | (1 << c) | (1 << d) | (1 << e); }
-        }
-      masks[i] = mask & 3; board |= mask >> 2;
+      const five = showdownFive(s, i);
+      if (five) { masks[i] = five.mask & 3; board |= five.mask >> 2; }
     }
     return { board, seats: masks };
   };
@@ -426,7 +433,7 @@
         n.setAttribute("role", "img"); n.setAttribute("aria-label", key === "empty" ? "Community card not dealt" : BL.pokerCards.label(c));
         n.replaceChildren();
         delete n.dataset.face; delete n.dataset.rank; delete n.dataset.suit; delete n.dataset.red;
-        if (key !== "empty") n.appendChild(BL.pokerCards.svg(c, true));
+        if (key !== "empty") n.appendChild(BL.pokerCards.svg(c, true, focused || !!viewerId));
         if (Number.isInteger(c)) {
           const face = R.cardName(c).replace(/^T/, "10");
           n.dataset.face = face; n.dataset.rank = face.slice(0, -1); n.dataset.suit = face.slice(-1);
@@ -779,7 +786,7 @@
       if (!focused) { setChairView(false); if (leaveDialog.open) leaveDialog.close(); closeEmoteMenu(); closeSheet(); }
       else if (snapshot && lastIndex >= 0) era.update(lastIndex,true);
       el.dataset.tableView = String(focused);
-      if (focused) { document.body.dataset.pokerTableView = "true"; by("title").focus({ preventScroll: true }); }
+      if (focused) { BL.pokerCards.warm(true); document.body.dataset.pokerTableView = "true"; by("title").focus({ preventScroll: true }); }
       else { document.body.removeAttribute("data-poker-table-view"); if (leaving) document.getElementById("scene").focus({ preventScroll: true }); }
     };
     // What the visitor's seat can be topped up to now, 0 while it can't (a hand under way, or nothing to bring).
@@ -842,7 +849,8 @@
       by("seat-count").textContent = `${s.seats.filter(Boolean).length} / ${R.SEATS} seated`;
       by("private-label").textContent = own ? "YOUR HAND" : "WATCHING THE TABLE";
       by("return").hidden = focused || !viewer; by("return").disabled = pendingStand;
-      by("return-label").textContent = index === BL.pokerTableHud.ROOM ? "Your seat · " + themes[index][0] : `Your seat · Table ${String(index + 1).padStart(2, "0")}`;
+      const place = index === BL.pokerTableHud.ROOM ? themes[index][0] : `Table ${String(index + 1).padStart(2, "0")}`;
+      by("return-label").textContent = "Your seat · " + place; by("held-title").textContent = "Seat held · " + place;
       by("floor-turn").textContent = heldText || (pendingStand ? "Leaving when the live hand settles" : blocked ? live?.connection === "failed" ? "Reconnect to recover your seat" : "Waiting for the table to confirm…" : legal ? "Your turn — return to act" : own?.folded ? "You folded · the hand continues" : own?.stack === 0 && own.inHand ? "All in · waiting for the result" : idle ? "Ready for the next hand" : "Your seat is waiting for you");
       el.dataset.yourTurn = String(!!legal && !paused && !pendingStand && !blocked);
       by("pot-label").textContent = s.result ? "LAST POT" : "TOTAL POT";
@@ -1226,10 +1234,12 @@
       },
       // The seat menu for a chair tapped in the seated 3D view (scene-poker.js `onChairUp`), where it offers a change of seats.
       seatMenu(seat) { if (movable(seat)) openSheet("seat", seat, true); },
-      // A held seat's line under Your seat (scene-poker.js `heldClock`), with Give up seat beside it; "" for none.
-      held(text) {
-        heldText = text; by("give-up").hidden = !text;
-        if (text) by("floor-turn").textContent = text;
+      // A held seat's card in place of Your seat (scene-poker.js `heldClock`): the time left inside a ring run down to `frac`
+      // of the hold, with Sit back and Give up; "" for none.
+      held(text, frac) {
+        heldText = text; by("held").hidden = !text; el.toggleAttribute("data-seat-held", !!text);
+        if (!text) return;
+        by("held-clock").textContent = text; by("held-ring").style.setProperty("--held", frac);
       }, actions, get autoRefill() { return autoRefill.checked; }, get autoTopUp() { return autoTopUp.checked; }, get topTo() { return topTo; }, get rulesOpen() { return rulesDialog.open; }, openTools: () => openSheet("history", -1, true), dockTools, undockTools, get chipStyle() { return chipStyle; }, showChairPlayer, get chairView(){return chairView;}, get chairYaw(){return chairYaw;}, get chairPitch(){return chairPitch;}, update, countdown, clock, setPre, requestWalk, setFocused, setLive, setPracticeRules, closeRules() { if (rulesDialog.open) rulesDialog.close(); }, setDealer, setEmoteAvailable, closeEmoteMenu, showEmote, carry, nowPlaying, openMusic, get musicOpen() { return musicDialog.open; }, setConnecting(value) { viewBusy = !!value; setLive(live); }, notice: noticeText, get focused() { return focused; }, dispose() {
       if (leaveDialog.open) leaveDialog.close(); if (rulesDialog.open) rulesDialog.close(); closeSheet(); phone.removeEventListener("change",seatButtons); sheet.removeEventListener("cancel",cancelSheet); rulesDialog.removeEventListener("cancel", cancelRules); rulesStart.removeEventListener("input", pickStart);
       look.removeEventListener("pointerdown",lookStart);look.removeEventListener("pointermove",lookMove);
@@ -1285,5 +1295,5 @@
     };
     return { openLock, openPay, refuse, hold, dispose, get lockOpen() { return lock.open; }, get shown() { return lock.open || card.open; } };
   };
-  BL.pokerHud = { create, leaveWarning, holdToFold, FOLD_HOLD_MS, htlc, betAmount, potChips, preDecision, position, resultText, winningCards, CREDIT_NOTE, AUTO_KEY };
+  BL.pokerHud = { create, leaveWarning, holdToFold, FOLD_HOLD_MS, htlc, betAmount, potChips, preDecision, position, resultText, showdownFive, winningCards, CREDIT_NOTE, AUTO_KEY };
 })();

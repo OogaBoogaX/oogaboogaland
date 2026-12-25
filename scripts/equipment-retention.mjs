@@ -1,11 +1,10 @@
-// Read-only release checks: retain all publicly offered versions before fencing, then recheck distinct
+// Read-only release checks: retain all publicly offered versions before migrations, then recheck distinct
 // saved D1 versions before deployment. Neither source contains account IDs or other player data.
 import { createHash } from "node:crypto";
-import { lstatSync, readFileSync, realpathSync } from "node:fs";
+import { appendFileSync, lstatSync, readFileSync, realpathSync } from "node:fs";
 import { join, sep } from "node:path";
 import { pathToFileURL } from "node:url";
 import vm from "node:vm";
-import { parseWranglerConfig } from "./character-catalog-deploy.mjs";
 
 const MAX_RESULT_BYTES = 128 * 1024, MAX_VERSIONS = 256;
 const HASH = /^[a-f0-9]{64}$/, ITEM = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
@@ -22,7 +21,29 @@ const read = (root, relative, limit) => {
   try { return new TextDecoder("utf-8", { fatal: true }).decode(bytes); } catch { fail("invalid target encoding"); }
 };
 const parse = (text, message) => { try { return JSON.parse(text); } catch { fail(message); } };
-const enabledFor = config => {
+
+// Read JSONC without evaluating it. Preserve strings while removing comments and trailing commas.
+const parseWranglerConfig = (source) => {
+  let clean = "", quoted = false;
+  for (let i = 0; i < source.length; i++) {
+    const c = source[i];
+    if (quoted) { clean += c; if (c === "\\") clean += source[++i] || ""; else if (c === '"') quoted = false; continue; }
+    if (c === '"') { quoted = true; clean += c; continue; }
+    if (c === "/" && source[i + 1] === "/") { while (i < source.length && source[i] !== "\n") i++; clean += "\n"; continue; }
+    if (c === "/" && source[i + 1] === "*") { const end = source.indexOf("*/", i + 2); if (end < 0) throw new Error("Unclosed config comment"); i = end + 1; clean += " "; continue; }
+    if (c === "," && /^\s*[}\]]/.test(source.slice(i + 1))) continue;
+    clean += c;
+  }
+  // Comments can separate a final comma from its closing token; repeat with the comment-free input once.
+  if (clean !== source && /,\s*[}\]]/.test(clean)) return parseWranglerConfig(clean);
+  return JSON.parse(clean);
+};
+const enabledFor = (root, environment) => {
+  if (!Object.hasOwn(ORIGINS, environment)) fail("explicit valid environment required");
+  let config;
+  try { config = parseWranglerConfig(read(root, `wrangler.${environment}.jsonc`, MAX_RESULT_BYTES)); } catch { fail("invalid target environment config"); }
+  if (config.name !== `oogaboogaland-${environment}` || config.vars?.ENVIRONMENT !== environment || config.vars.SITE_ORIGIN !== ORIGINS[environment])
+    fail("target environment differs");
   const enabled = config.vars?.EQUIPMENT_ENABLED;
   if (enabled === undefined || enabled === "0") return false;
   if (enabled !== "1") fail("invalid feature flag");
@@ -96,19 +117,23 @@ const retainWardrobe = (root, rows) => {
   try { catalog = parse(read(root, "src/equipment/wardrobe/catalog.json", 1024 * 1024), "invalid target wardrobe catalog"); }
   catch { if (rows.length) fail("target has no wardrobe for a published piece"); return 0; }
   if (catalog.format !== 1 || !Array.isArray(catalog.items) || catalog.items.length > WARDROBE_MAX) fail("invalid target wardrobe catalog");
-  const target = new Map(catalog.items.map((row) => [row?.id, row?.version])), context = vm.createContext({});
+  // Wardrobe IDs start with the exact slot name (including hairColor and eyeColor). Use the game's registry.
+  const context = vm.createContext({ rows: JSON.stringify(catalog.items) });
   vm.runInContext(wardrobeSchema, context, { timeout: 1000 });
+  try { vm.runInContext("BL.equipmentWardrobe.register(JSON.parse(rows))", context, { timeout: 1000 }); }
+  catch { fail("invalid target wardrobe catalog"); }
+  const target = context.BL.equipmentWardrobe;
   const seen = new Set();
   for (const row of rows) {
     if (!row || typeof row !== "object" || Object.keys(row).sort().join(",") !== "id,version" || typeof row.id !== "string"
-      || !ITEM.test(row.id) || row.id.length > 64 || !HASH.test(row.version || "") || seen.has(row.id)) fail("expected only wardrobe id/version pairs");
+      || row.id.length > 64 || typeof row.version !== "string" || !HASH.test(row.version) || seen.has(row.id)) fail("expected only wardrobe id/version pairs");
     seen.add(row.id);
-    if (target.get(row.id) !== row.version) fail("target omits a published wardrobe piece");
-    const text = read(root, `src/equipment/wardrobe/${row.version}.json`, context.BL.equipmentWardrobe.MAX_BYTES);
+    if (!target.has(row.id, row.version)) fail("target omits a published wardrobe piece");
+    const text = read(root, `src/equipment/wardrobe/${row.version}.json`, target.MAX_BYTES);
     if (createHash("sha256").update(text).digest("hex") !== row.version) fail("wardrobe piece digest differs");
-    context.content = text;
+    context.content = text; context.slot = target.get(row.id).slot;
     try {
-      if (vm.runInContext("BL.equipmentWardrobe.encode(BL.equipmentWardrobe.validateContent(JSON.parse(content)))", context, { timeout: 1000 }) !== text)
+      if (vm.runInContext("BL.equipmentWardrobe.encode(BL.equipmentWardrobe.validateContent(JSON.parse(content), slot))", context, { timeout: 1000 }) !== text)
         fail("wardrobe piece is not canonical");
     } catch { fail("wardrobe piece is invalid or noncanonical"); }
   }
@@ -128,9 +153,9 @@ const publishedWardrobe = async (fetcher, origin, signal, deadline) => {
   return value.items;
 };
 
-export const validateEquipmentRetention = (releaseDir, resultJSON) => {
-  const root = realpathSync(releaseDir), config = parse(read(root, ".catalog-wrangler.json", MAX_RESULT_BYTES), "invalid release config");
-  if (!enabledFor(config)) return { enabled: false, retained: 0 };
+export const validateEquipmentRetention = (releaseDir, environment, resultJSON) => {
+  const root = realpathSync(releaseDir);
+  if (!enabledFor(root, environment)) return { enabled: false, retained: 0 };
   const context = targetRegistry(root);
   if (typeof resultJSON !== "string" || Buffer.byteLength(resultJSON) > MAX_RESULT_BYTES) fail("invalid or oversized D1 result");
   const result = parse(resultJSON, "invalid D1 result");
@@ -140,13 +165,9 @@ export const validateEquipmentRetention = (releaseDir, resultJSON) => {
 };
 
 export const preflightEquipmentRetention = async ({ releaseDir, environment, fetcher = fetch, timeoutMs = 4000 }) => {
-  if (!ORIGINS[environment] || !Number.isFinite(timeoutMs) || timeoutMs <= 0 || timeoutMs > 10000) fail("explicit valid environment required");
+  if (!Number.isFinite(timeoutMs) || timeoutMs <= 0 || timeoutMs > 10000) fail("explicit valid environment required");
   const root = realpathSync(releaseDir);
-  let config;
-  try { config = parseWranglerConfig(read(root, `wrangler.${environment}.jsonc`, MAX_RESULT_BYTES)); } catch { fail("invalid target environment config"); }
-  if (config.name !== `oogaboogaland-${environment}` || config.vars?.ENVIRONMENT !== environment || config.vars.SITE_ORIGIN !== ORIGINS[environment])
-    fail("target environment differs");
-  const enabled = enabledFor(config), context = enabled ? targetRegistry(root) : null, controller = new AbortController();
+  const enabled = enabledFor(root, environment), context = enabled ? targetRegistry(root) : null, controller = new AbortController();
   let timer, reader = null;
   const deadline = new Promise((_, reject) => { timer = setTimeout(() => {
     controller.abort(); reader?.cancel().catch(() => {}); reject(new Error("Equipment retention: public catalog deadline exceeded"));
@@ -185,10 +206,11 @@ export const preflightEquipmentRetention = async ({ releaseDir, environment, fet
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   try {
-    const args = process.argv.slice(2);
-    const result = args.length === 1 ? validateEquipmentRetention(args[0], process.env.EQUIPMENT_RETENTION_RESULT)
-      : args.length === 3 && args[0] === "preflight" ? await preflightEquipmentRetention({ environment: args[1], releaseDir: args[2] })
-      : fail("provide the approved release directory, or preflight staging|production DIR");
+    const [operation, environment, releaseDir, ...extra] = process.argv.slice(2);
+    if (!releaseDir || extra.length || !["preflight", "saved"].includes(operation)) fail("expected preflight|saved staging|production DIR");
+    const result = operation === "preflight" ? await preflightEquipmentRetention({ environment, releaseDir })
+      : validateEquipmentRetention(releaseDir, environment, process.env.EQUIPMENT_RETENTION_RESULT);
+    if (operation === "preflight" && process.env.GITHUB_OUTPUT) appendFileSync(process.env.GITHUB_OUTPUT, `enabled=${result.enabled}\n`);
     process.stdout.write(JSON.stringify(result) + "\n");
   } catch (error) { process.stderr.write(error.message + "\n"); process.exitCode = 1; }
 }

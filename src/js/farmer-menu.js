@@ -58,7 +58,7 @@
       if(root)return;
       root=el("dialog",null,"farmer-menu");root.id="farmer-panel";root.setAttribute("aria-label","Farmer Bill’s Provisions");
       const header=el("header"),title=el("div");
-      title.append(el("small","CHORA   /   VAC 03"),el("h2","Farmer Bill’s"));
+      title.append(el("small","CHORA   /   VAC "+String(BL.dsbVacancies.provisions.number).padStart(2,"0")),el("h2","Farmer Bill’s"));
       header.append(title,button("Back to world",close));
       body=el("section");foot=el("footer");foot.setAttribute("aria-live","polite");
       root.append(header,body,foot);document.body.append(root);

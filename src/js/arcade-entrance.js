@@ -60,8 +60,32 @@
     const doorActions = { enter: { kind: "arcade-door", state: "enter" }, loading: { kind: "arcade-door", state: "loading" }, retry: { kind: "arcade-door", state: "retry" } };
     let visit = null, walk = null, off = null, barrier = false, prefetch = 0, request = 0, taken = false;
 
-    // A cabinet's whole loop on the GPU at once, so the loop never hitches and a later visit holds nothing more.
-    const warmFrames = (e) => { if (e.frames && visit) for (const f of e.frames) visit.renderer.prepareGeometry(f); };
+    // Bake changed loops one cabinet at a time, then switch all four seat
+    // assignments together. A newer ranking supersedes any unfinished one.
+    let ranking = null, slot = 0, cursor = 0, refresh = false;
+    const rank = top => { ranking = top; slot = 0; };
+    const warm = () => {
+      if (ranking) {
+        while (slot < entries.length) {
+          const i = slot++;
+          if (entries[i].game === ranking[i]) continue;
+          const c = cabinetOf(ranking[i]), game = gameOf(c);
+          framesOf(c);
+          AM.cabinetBare(c.index);
+          BL.hubModels.caveSign(game.title, game.icon);
+          return;
+        }
+        show(ranking); ranking = null;
+      }
+      // Walk in frame order so each cabinet has its next picture early.
+      const end = AM.FRAMES * entries.length;
+      if (cursor >= end) return;
+      const until = performance.now() + 1, stop = Math.min(cursor + 8, end);
+      do {
+        const e = entries[cursor % entries.length], frame = Math.floor(cursor++ / entries.length);
+        if (e.frames && frame < e.frames.length) visit.renderer.prepareGeometry(e.frames[frame]);
+      } while (cursor < stop && performance.now() < until);
+    };
     // One cabinet shows one game: its body, marquee and attract loop, and the footprint the walkers meet.
     const setGame = (e, id) => {
       if (e.game === id) return;
@@ -72,7 +96,7 @@
       dress(e, id);
       solids.add(e.body);
       if (visit) BL.remotePlayers.joystick(AC.outdoorSeat(e.game), e.stick);
-      warmFrames(e);
+      cursor = 0;
     };
     const show = (top) => { entries.forEach((e, i) => setGame(e, top[i])); };
     const setBarrier = (on) => {
@@ -94,7 +118,14 @@
       };
       return asked && asked.then ? asked.then(built) : built();
     };
-    const refreshFrames = () => { for (const e of entries) if (!e.frames && (e.frames = framesOf(e.cabinet))) { e.shown = -1; e.screen.visible = true; e.screen.geometry = e.frames[0]; warmFrames(e); } };
+    const refreshFrames = () => {
+      refresh = false;
+      for (const e of entries) if (!e.frames && (e.frames = framesOf(e.cabinet))) {
+        refresh = true;
+        e.shown = -1; e.screen.visible = true; e.screen.geometry = e.frames[0]; cursor = 0;
+        return;
+      }
+    };
 
     const onThrough = (crossing) => {
       const { pilot, world, go, hud, input, controls, player } = visit, o = pilot.orbit;
@@ -117,11 +148,11 @@
         addTarget(e.body, e.owner, { radius: 0.9 });
         if (e.game !== null) BL.remotePlayers.joystick(AC.outdoorSeat(e.game), e.stick);
       }
-      off = BL.arcadePopular.subscribe(show);
+      off = BL.arcadePopular.subscribe(rank);
       BL.arcadePopular.load();
       show(BL.arcadePopular.top());
       refreshFrames();
-      entries.forEach(warmFrames);
+      cursor = 0;
     };
     const unbind = () => {
       if (!visit) return;
@@ -134,15 +165,21 @@
       if (walk) walk.reset();
       // A seat granted after the island was left has no one to use it. A cabinet visit under way keeps its own.
       if (!visit.cabinet.active) BL.net.leaveCabinet();
-      visit = walk = null;
+      ranking = visit = walk = null;
     };
 
+    // The HQ floors run directly under the cabinets. Judge the driven
+    // body's feet even when a detached camera can see into the cave.
+    const below = player => player && player.root.position.y - player.baseY < frame.floor - .3;
     const update = (dt, elapsed, player) => {
       if (!walk) return;
+      if (below(player) && !walk.holding) player = null;
       walk.update(dt, player);
       setBarrier(door.k === 0);
       const near = player ? (player.root.position.x - m.x) ** 2 + (player.root.position.z - m.z) ** 2 < NEAR_SQ : false;
-      if (near && elapsed >= prefetch) { prefetch = elapsed + 1; BL.deferred.prefetchScene("arcade"); refreshFrames(); }
+      if (near && elapsed >= prefetch) { prefetch = elapsed + 1; BL.deferred.prefetchScene("arcade"); refresh = true; }
+      if (refresh) refreshFrames();
+      warm();
       if (near) {
         const frame = Math.floor(elapsed * AM.FPS) % AM.FRAMES;
         for (let i = 0; i < entries.length; i++) {
@@ -155,7 +192,7 @@
     const afterCamera = (camera, dt) => { if (walk) walk.view(dt); };
 
     const nearby = (x, y, z, player) => {
-      if (!walk) return null;
+      if (!walk || below(player)) return null;
       if (player && !walk.holding) {
         const p = player.root.position, yaw = player.root.rotation.y;
         for (let i = 0; i < entries.length; i++) {
@@ -170,10 +207,12 @@
     };
 
     const tip = (o) => {
+      if (below(visit?.pilot.player)) return "";
       const e = entries[o.slot], seat = BL.net.cabinetSeats.get(AC.outdoorSeat(e.game));
       return seat ? `${seat.name} is playing · cabinet occupied` : `${gameOf(e.cabinet).name} · ${visit && visit.coarse ? "tap" : "click"} to play`;
     };
     const use = (action) => {
+      if (below(visit.pilot.player)) return;
       // Asked while the hall is still loading, the walk starts as soon as it is ready.
       if (action.kind === "arcade-door") { walk.ask(); return; }
       play(entries[action.slot]);
@@ -198,7 +237,7 @@
     // Into a cabinet here: the seat is the game's outdoor one, held at this slot, and the same glass view as the hall's.
     const play = (e) => {
       const { pilot, world, cabinet, camera, hud } = visit, id = e.game, seat = AC.outdoorSeat(id);
-      if (visit.entering()) return;
+      if (visit.entering() || below(pilot.player)) return;
       const held = BL.net.cabinetSeats.get(seat);
       if (held && held.player !== BL.net.state.selfId) { hud.toast(`${held.name} is playing · cabinet occupied`); return; }
       const actor = pilot.player;

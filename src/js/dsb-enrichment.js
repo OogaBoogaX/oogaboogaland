@@ -8,6 +8,8 @@
     "coastal-overview":{yaw:-.12,pitch:.66,dist:222,target:{x:-4,y:12,z:3}},
     "coastal-chora":{yaw:.55,pitch:.34,dist:31,target:{x:26,y:7,z:44}},
     "coastal-harbor":{yaw:.5,pitch:.4,dist:48,target:{x:-49,y:3,z:36}},
+    // Look between the twin breakwater lights, keeping open sky above the sea.
+    "sea-watch":{yaw:Math.PI,pitch:.1,dist:42,target:{x:-38.5,y:3,z:93}},
     "coastal-beach":{yaw:.25,pitch:.34,dist:40,target:{x:24,y:2,z:66}},
     "coastal-ruins":{yaw:.65,pitch:.36,dist:27,target:{x:75,y:5,z:8}},
     "coastal-trail":{yaw:-.25,pitch:.47,dist:48,target:{x:-18,y:7,z:9}}
@@ -49,10 +51,20 @@
     const lamp=(x,y,z,yaw=0,region="facade",scale=1)=>{add("lantern",x,y,z,yaw,scale,scale,scale,region);add("glass",x,y,z,yaw,scale,scale,scale,region);};
     const at=(b,lx,y,lz,kind,scale=1,turn=0)=>{const c=Math.cos(b.yaw),s=Math.sin(b.yaw);return add(kind,b.x+c*lx+s*lz,b.floor+y,b.z-s*lx+c*lz,b.yaw+turn,scale,scale,scale,"facade");};
     // Roof/side-mounted foliage and recessed warm windows leave door fronts and venue signs visible.
-    const heights=[5.8,4.4,6,4.6,6.5,5,4.5,4,4.6,4.8,4.4,4,5,4.5,5.5,4.5,5,4.5,5,5.5,4.5,4,5,4.5,4,4,4.5,4];
+    const windows=[],linen={...BL.dressing.coastal("linen"),sway:0};
     for(let i=0;i<land.buildings.length;i++){
       const b=land.buildings[i];if(b.name==="Noderunner waterfront")continue;
-      const h=heights[i]||(b.name==="Harbor workshop"?4.5:4),front=b.d/2;
+      const h=b.h,front=b.d/2;
+      // Finish the existing door within its jambs. This decorative skin stays
+      // outside the collision tree and leaves the bespoke storefronts alone.
+      if(b.name!=="Maxis Club Theater"&&b.name!==BL.dsbVacancies.provisions.buildingId){
+        // The offline rescue terrain has no rooms. Door skins are visual only.
+        const live=BL.dsbInteriors?.definitions.some(d=>d.building===b.name);
+        const door=live?"shop-door":i%3===1?"green-door":"blue-door";
+        const n=S.createNode({geometry:BL.dressing.coastal(door),position:{x:b.x+b.sinYaw*(front+.086),y:b.floor,z:b.z+b.cosYaw*(front+.086)},rotation:{x:0,y:b.yaw,z:0},sightHidden:true});
+        S.addChild(group,n);
+        if(live)windows.push(n);
+      }
       for(const side of [-1,1]){
         at(b,side*(b.w/2+.2),h*.6,0,"windowglow",.8,side*Math.PI/2);
         at(b,side*(b.w/2+.12),h*.6-.73,0,"flowerbox",.85,side*Math.PI/2);
@@ -63,17 +75,24 @@
         at(b,side*b.w*.26,2.1,-front-.06,"window",.8,Math.PI);
         at(b,side*b.w*.26,1.5,-front-.1,"flowerbox",.85,Math.PI);
         at(b,side*b.w*.26,2.1,-front-.23,"windowglow",.72,Math.PI);
-        const p=at(b,side*(b.w/2-.4),b.name==="VACANT 19"?1.62:2.6,front+.28,"lantern",.7);add("glass",p.x,p.y,p.z,p.yaw,.7,.7,.7,"facade");
+        const p=at(b,side*(b.w/2-.4),b.name===BL.dsbVacancies.provisions.buildingId?1.62:2.6,front+.28,"lantern",.7);add("glass",p.x,p.y,p.z,p.yaw,.7,.7,.7,"facade");
       }
       // Rooftop terraces are scenery, located inside existing building footprints.
-      if(i%4===1&&b.w>=5&&b.d>=5){at(b,0,h+.06,-.2,"pergola",.9);at(b,0,h+.06,-.2,"shade",.9);at(b,0,h+.08,0,"table",.8);at(b,-1.3,h+.05,-1,"planter",1.1);}
+      if(i%4===1&&b.w>=5&&b.d>=5&&land.roofStyle(i)==="flat"){
+        at(b,0,h,-.2,"pergola",.9);at(b,0,h,-.2,"shade",.9);at(b,0,h,0,"table",.8);at(b,-1.3,h,-1,"planter",1.1);
+        // The warp runs down from the beam. Rotate the positive local Y axis
+        // downward so only the hanging ends move in the renderer's breeze.
+        const z=1.39;
+        S.addChild(group,S.createNode({geometry:linen,position:{x:b.x+b.sinYaw*z,y:b.floor+h+2.69,z:b.z+b.cosYaw*z},
+          rotation:{x:0,y:b.yaw,z:Math.PI},sightHidden:true}));
+      }
       for(const side of [-1,1]){const p=at(b,side*(b.w/2-.3),h-.25,-front+.25,"lantern",.72);add("glass",p.x,p.y,p.z,p.yaw,.72,.72,.72,"facade");}
     }
     // Small town courtyards: search actual vacant pockets, never squeeze furniture into lanes.
     for(const [cx,cz] of [[7,36],[30,25],[57,17],[36,9],[12,7],[4,28],[48,15]]){
       for(let i=0;i<12;i++){const a=i*2.4,r=1+i*.38;ground(i===0?"olive":i%4===0?"bench":i%3===0?"agave":"planter",cx+Math.cos(a)*r,cz+Math.sin(a)*r,i===0?2.1:i%4===0?1.05:.52,a,i===0?.8:1,"chora");}
     }
-    // Harbor side walls and pier edges; the original navigable deck width is retained.
+    // Harbor walls and quay equipment. The berths follow the timber deck plan.
     for(const b of land.buildings.filter(b=>b.name.startsWith("Harbor"))){
       for(const side of [-1,1]){at(b,side*(b.w/2+.04),1.45,0,"net",1,side*Math.PI/2);at(b,side*(b.w/2+.12),2.65,-.7,"lantern",.75,side*Math.PI/2);const p=at(b,side*(b.w/2+.12),2.65,-.7,"glass",.75,side*Math.PI/2);p.priority=0;}
       for(let j=0;j<10;j++){const a=j*2.4;ground(j%3===0?"netrack":j%2?"crate":"barrel",b.x+Math.cos(a)*(b.w/2+2),b.z+Math.sin(a)*(b.d/2+2),j%3===0?1:.65,a,.85,"harbor");}
@@ -81,13 +100,8 @@
     for(const [cx,cz] of [[-58,48],[-53,44],[-49,37],[-28,35]]){
       for(let i=0;i<16;i++){const a=i*2.4,r=i*.22;ground(["crate","barrel","fishing","coil"][i%4],cx+Math.cos(a)*r,cz+Math.sin(a)*r,i%4===2?.65:.5,a,.75,"harbor");}
     }
-    for(const x of [-43,-34])for(const z of [44.5,48.5,52.5,56.5])for(const side of [-1,1]){
-      const px=x+side*1.05;add("ropepost",px,-.8,z,0,.85,2,.85,"pier");lamp(px,1.38,z,0,"pier",.65);
-      add("fender",x+side*1.3,.1,z+.7,0,1,1,1,"pier");
-      if(z<56)add("rope",px,1.35,z+2,Math.PI/2,4,1,1,"pier");
-    }
-    for(const [x,z] of [[-48.5,41.7],[-29.2,41.7]]){add("crate",x,1.35,z,0,.65,.65,.65,"quay");add("coil",x,2,z,0,.8,.8,.8,"quay");lamp(x,2.03,z+.25,0,"quay",.55);}
-    for(const [x,z,yaw] of [[-46.4,51,.07],[-30.5,55,-.13],[-47,57,.08]]){add("boat",x,-.15,z,yaw,1,1,1,"marine");add("coil",x,-.15+.62,z-.5,yaw,.8,.8,.8,"marine");}
+    for(const [x,z] of [[-48.5,41.7],[-29.2,41.7]]){add("crate",x,1.35,z,0,.65,.65,.65,"quay");add("coil",x,1.9,z,0,.8,.8,.8,"quay");lamp(x,1.9,z,0,"quay",.55);}
+    for(const b of BL.dsbHarbor.berths)add("boat",b.x,BL.dsbCoast.LEVEL,b.z,b.yaw,1,1,1,"marine");
     // A real visible beach material follows the existing triangles exactly: no terrain/collision edits.
     const base=land.root.children[0].geometry,sand={verts:[],faces:[],lines:[],castShadow:false};
     for(const face of base.faces){
@@ -112,7 +126,6 @@
         add("shade",x,y,z,0,1,1,1,"beach");
         for(const [px,pz,h] of feet){const base=Math.min(...[-.085,.085].flatMap(dx=>[-.085,.085].map(dz=>land.heightAt(px+dx,pz+dz))));const q=add("post",px,base-.025,pz,0,1,y+3-base,1,"beach");Object.assign(q,{bottom:0,low:base,high:h,footing:true});}
         lamp(x-2,y+2,z+1.5,0,"beach",.7);
-        add("table",x,land.heightAt(x,z)-.15,z,0,1,1,1,"beach",(land.heightAt(x+.3,z)-land.heightAt(x-.3,z))/.6,(land.heightAt(x,z+.3)-land.heightAt(x,z-.3))/.6);
         break;
       }
     }
@@ -152,7 +165,8 @@
         const t=(j+.5)/count,x=a[0]+dx*t+side*dz/len*.68,z=a[1]+dz*t-side*dx/len*.68,h=land.heightAt(x,z);
         if(h<.5||!land.clearAt(x,z,.5))continue;const gx=(land.heightAt(x+.3,z)-land.heightAt(x-.3,z))/.6,gz=(land.heightAt(x,z+.3)-land.heightAt(x,z-.3))/.6;
         if(Math.hypot(gx,gz)>.6)continue;
-        add("paving",x,h+.02,z,Math.atan2(-dz,dx),1,1,1,"path",gx,gz,1);
+        const turn=(j+i+(side===1?1:0))%2?Math.PI:0;
+        add("paving",x,h+.02,z,Math.atan2(-dz,dx)+turn,1,1,1,"path",gx,gz,1);
       }
     }
     // Three modest wayfinding boards, all offset from the named circulation lines.
@@ -187,11 +201,12 @@
       // cached vertices/faces stay shared, but Olympus' ordinary props must not extend this fixed pool.
       const geometry={...f.geometry},lowGeometry=f.kind==="flowerbox"||f.kind==="vine"?{...BL.dressing.coastal(f.kind+"-low")}:geometry;
       const node=S.createNode({geometry,instanceData:new Float32Array(source.length),instanceCount:0,instanceVersion:0,fixedInstanceCapacity:true,sightHidden:true,cullSphere:new Float32Array([0,20,0,145])});S.addChild(group,node);
-      fields.push({...f,geometry,node,source,lowGeometry});if(f.kind==="glass"||f.kind==="windowglow")glows.push(node);
+      fields.push({...f,geometry,node,source,lowGeometry});if(f.kind==="glass"||f.kind==="windowglow"||f.kind==="boat")glows.push(node);
     }
+    const panes=fields.find(f=>f.kind==="windowglow").node;
     const stats={total:placements.length,visible:0,batches:fields.length+surfaces.length,tier:"",foam:foamSubset.length,sandFaces:sand.faces.length,lights:0};
-    let lastX=Infinity,lastZ=Infinity,lastY=Infinity,lastWash=-1,lastGlow=-1,disposed=false;
-    const update=(time,lampFactor)=>{
+    let lastX=Infinity,lastZ=Infinity,lastY=Infinity,lastWash=-1,lastGlow=-1,lastWave=-1,disposed=false;
+    const update=(time,lampFactor,wind=0,calm=false,pulse=null)=>{
       if(disposed)return;
       const tier=renderer.kind==="canvas2d"?"low":renderer.quality,p=camera.position,changed=stats.tier!==tier||Math.hypot(p.x-lastX,p.z-lastZ,p.y-lastY)>4;
       if(changed){stats.tier=tier;lastX=p.x;lastZ=p.z;lastY=p.y;stats.visible=0;
@@ -200,8 +215,32 @@
           f.node.instanceCount=n;f.node.instanceVersion++;stats.visible+=n;
         }
       }
+      linen.sway=tier==="low"||calm?0:.045+.11*wind;
       const glow=Math.round(lampFactor*72)/100;
-      if(changed||glow!==lastGlow){lastGlow=glow;for(const n of glows){n.glow=glow;for(let i=0;i<n.instanceCount;i++)n.instanceData[i*20+16]=glow;n.instanceVersion++;}}
+      // One soft wave from the Portara to the boats per block. Sample the
+      // shared age so stepping out of a shop joins it partway through.
+      const wave=pulse?.power>0&&!calm&&pulse.age<18?Math.floor(pulse.age*12):-1;
+      if(changed||glow!==lastGlow||wave!==lastWave){
+        lastGlow=glow;lastWave=wave;
+        for(const n of windows)n.glow=glow;
+        for(const n of glows){
+          n.glow=glow;
+          for(let i=0;i<n.instanceCount;i++){
+            // At dusk different households light up in turn. All are on by
+            // nightfall and the quayside lamps continue to follow the clock.
+            const delay=n===panes?(i*17%31)*.012:0;
+            const a=n.instanceData,j=i*20;
+            let light=Math.max(0,(glow-delay)*.72/(.72-delay));
+            if(wave>=0){
+              const distance=Math.hypot(a[j+12]-land.marks.summit.x,a[j+14]-land.marks.summit.z);
+              const crest=Math.max(0,1-Math.abs(wave/12-2-distance/11)/2);
+              light+=(1-light)*pulse.power*crest*crest*(3-2*crest);
+            }
+            a[j+16]=light;
+          }
+          n.instanceVersion++;
+        }
+      }
       const wash=Math.floor(time*6);if(tier!=="low"&&wash!==lastWash){lastWash=wash;const f=fields[fields.length-1],a=f.node.instanceData,width=.65+.35*Math.sin(time*1.2);for(let i=0;i<f.node.instanceCount;i++){const o=i*20,len=Math.hypot(a[o],a[o+2]),w=.065+width*.1;a[o+8]=-a[o+2]/len*w;a[o+10]=a[o]/len*w;}f.node.instanceVersion++;}
     };
     // As the nature layer's: a ground piece standing where a later layer needs room moves to free ground close by.
@@ -219,7 +258,7 @@
       }
       lastX=Infinity;return moved;
     };
-    const dispose=()=>{if(disposed)return;disposed=true;S.removeChild(root,group);while(group.children.length)S.removeChild(group,group.children[group.children.length-1]);placements.length=fields.length=glows.length=surfaces.length=0;batches.clear();stats.total=stats.visible=0;};
+    const dispose=()=>{if(disposed)return;disposed=true;S.removeChild(root,group);while(group.children.length)S.removeChild(group,group.children[group.children.length-1]);placements.length=fields.length=windows.length=glows.length=surfaces.length=0;batches.clear();stats.total=stats.visible=0;};
     return {group,placements,fields,surfaces,stats,reserved,rehome,update,dispose,beachRoute:BEACH_ROUTE,ruinRoute:RUIN_ROUTE};
   };
   BL.dsbEnrichment={create,REVIEWS};

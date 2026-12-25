@@ -1,24 +1,29 @@
 // The EntropyLab clean room's lessons: what each station's tool is, how it is used, its numbers and what the app itself
-// says to watch for, a page each, painted in the app's own look (its dark page, serif headings, monospace values, and
-// its three note colours: orange for a note, green for what is public or safe, red for what is private or dangerous).
+// says to watch for, a page each, then three questions to answer before the page turn tells, painted in the app's own
+// look (its dark page, serif headings, monospace values, and its three note colours: orange for a note, green for what
+// is public or safe, red for what is private or dangerous).
 // The words are EntropyLab's: every name, step, number and warning here is the app's own, from its source at
 // github.com/OogaBoogaX/entropylab, so a visitor who opens the app finds what the lab taught. Nothing here derives,
-// shows or stores a key: the lessons are text and drawings.
+// shows or stores a key: the lessons are text and drawings. The questions ask only what the lesson's own pages say,
+// or a sum on its numbers.
 //
 // `LESSONS[id]` is a station's lesson (`id` a bay's, or `offline` and `verify` for the lobby's two); `board(id)` is the
-// object the HUD's board dialog pages through (hud.js `openBoard`), all of them painting the one canvas.
+// object the HUD's board dialog pages through (hud.js `openBoard`), all of them painting the one canvas. `watch(fn)`
+// hears `fn(id, page)` as a page is shown and `fn(id, -1)` as its board is put away.
 (() => {
   "use strict";
   const BL = window.BL = window.BL || {};
   const SANS = '"Segoe UI", system-ui, "Helvetica Neue", Arial, sans-serif', SERIF = '"Iowan Old Style", Palatino, Georgia, serif', MONO = 'ui-monospace, "Cascadia Code", Menlo, Consolas, monospace';
   const INK = { bg: "#000000", surface: "#141414", raised: "#202020", fg: "#eeeeee", muted: "#a3a3a3", faint: "#737373", border: "#333333", accent: "#d8892b", orange: "#ff9900", red: "#ff4438", green: "#26b54c", blue: "#3b9eff", warn: "#c9a44a" };
   const TONE = { note: [INK.accent, "Note"], safe: [INK.green, "Do this"], danger: [INK.red, "Warning"] };
-  const TABS = ["What it is", "How to use it", "The numbers", "Stay safe"];
+  const TABS = ["What it is", "How to use it", "The numbers", "Stay safe", "Check yourself", "Answers"];
+  // Where each tab ends across the page, as last painted: a press on one opens it.
+  const tabEnds = [];
   const SITE = [{ href: "https://entropylab.online", label: "Open EntropyLab" }, { href: "https://github.com/OogaBoogaX/entropylab", label: "Source on GitHub" }];
 
-  // A lesson: its station's number and name, the app's own name for the tool, and four pages. A page is a heading,
-  // its paragraphs (`say`) or numbered steps (`steps`), a side card of labelled values (`rows`) or a drawing
-  // (`draw`), and the note at its foot: [tone, words].
+  // A lesson: its station's number and name, the app's own name for the tool, and four pages (the two of `CHECKS`
+  // follow). A page is a heading, its paragraphs (`say`) or numbered steps (`steps`), a side card of labelled values
+  // (`rows`) or a drawing (`draw`), and the note at its foot: [tone, words].
   const L = (number, name, app, pages) => ({ number, name, app, pages });
   const LESSONS = {
     entropy: L("01", "Bring your own entropy", "Dice rolls · Cards · Number bases", [
@@ -30,10 +35,10 @@
       { head: "What the numbers cannot tell you", say: ["A short list of rolls is weak however it is hashed. Hashing adds no entropy.", "The fairness panel counts faces only. It cannot prove a die is fair, and it cannot see a pattern.", "The bits shown are what the input could hold, not proof that it was random."], rows: [["Under the recommendation", "Use only for testing"], ["Fairness panel", "checks face counts only"], ["Its own example", "123456 repeated looks balanced"]], note: ["danger", "Use only for testing until the recommendation is met."] }
     ]),
     seed: L("02", "Seed phrase", "Seed phrase · Passphrase · Fingerprint", [
-      { head: "For a phrase you already hold", say: ["This station checks every word and the checksum of a seed phrase, then derives the wallet, so you can compare it with your real one.", "The words come from one list of 2,048. Each word stands for 11 bits, and the last word carries the checksum."], rows: [["Word list", "2,048 English words"], ["Each word", "11 bits"], ["Lengths", "12, 15, 18, 21 or 24 words"], ["Checksum", "entropy bits ÷ 32"]], note: ["note", "The vials round this bay are that list: 2,048 of them, one a word."] },
-      { head: "Checking a phrase", steps: ["Choose Direct word entry or BIP39 word numbers.", "Type or paste the words.", "With one word missing, pick it from Valid final word.", "Read the status: Checksum valid · ready to derive.", "Add the passphrase if the wallet uses one. Press Derive Key."], rows: [["Word numbers", "1 through 2048"], ["12 words", "128 final-word choices"], ["24 words", "8 final-word choices"]], note: ["note", "The same field accepts a pasted extended key in place of words."] },
+      { head: "For a phrase you already hold", say: ["This station checks every word and the checksum of a seed phrase, then derives the wallet, so you can compare it with your real one.", "The words come from one list of 2,048. Each word stands for 11 bits, and the last word also carries the checksum."], rows: [["Word list", "2,048 English words"], ["Each word", "11 bits"], ["Lengths", "12, 15, 18, 21 or 24 words"], ["Checksum", "entropy bits ÷ 32"]], note: ["note", "The vials round this bay are that list: 2,048 of them, one a word."] },
+      { head: "Checking a phrase", steps: ["Choose Direct word entry or BIP39 word numbers.", "Type or paste the words.", "With only the last word missing, pick it from Valid final word.", "Read the status: Checksum valid · ready to derive.", "Add the passphrase if the wallet uses one. Press Derive Key."], rows: [["Word numbers", "1 through 2048"], ["12 words", "128 final-word choices"], ["24 words", "8 final-word choices"]], note: ["note", "The same field accepts a pasted extended key in place of words."] },
       { head: "Bits become words", say: ["The entropy is cut into groups of 11 bits. Each group is a number, and the number picks a word.", "A passphrase is stretched in with the words: 2,048 rounds make the seed. A different passphrase makes a different wallet, with its own Master fingerprint."], draw: "words", note: ["note", "Master fingerprint: Base seed, then With passphrase. Work the console in this bay through its steps and watch it change."] },
-      { head: "A valid phrase is not the right phrase", say: ["The checksum catches most typing mistakes. It cannot tell you that the phrase is yours.", "Every passphrase works. A mistyped one gives no error, only a different, empty wallet.", "Some hardware wallets cannot restore a passphrase longer than 50 characters."], rows: [["Passphrase", "not on the recovery sheet"], ["Wrong passphrase", "no warning, another wallet"], ["Check with", "the fingerprint on your signer"]], note: ["danger", "A passing checksum does not confirm this is the seed you intended."] }
+      { head: "A valid phrase is not the right phrase", say: ["The checksum catches most typing mistakes. It cannot tell you that the phrase is yours.", "Every passphrase works. A mistyped one gives no error, only a different wallet, most likely empty.", "Some hardware wallets cannot restore a passphrase longer than 50 characters."], rows: [["Passphrase", "not on the recovery sheet"], ["Wrong passphrase", "no warning, another wallet"], ["Check with", "the fingerprint on your signer"]], note: ["danger", "A passing checksum does not confirm this is the seed you intended."] }
     ]),
     privkey: L("03", "Private key", "Private key · Secure entry · Scan QR", [
       { head: "One key, on its own", say: ["This station decodes a single private key and shows its public keys and its addresses.", "A single key is not a seed. It has no words, and it makes no other addresses."], rows: [["WIF", "the usual wallet format"], ["Private key hex", "64 characters"], ["Mini key", "starts with S"], ["Brain wallet", "text hashed into a key"]], note: ["note", "Secure entry keeps a secret out of ordinary text boxes while you type it."] },
@@ -55,19 +60,19 @@
     ]),
     psbt: L("06", "PSBT stations", "Inspector · Editor · Nonce Inspector", [
       { head: "See what's in a transaction", say: ["The PSBT Inspector opens an unsigned or signed transaction file and shows where the coins go, the fee and the signatures. It never signs.", "With your key loaded it marks the outputs that are yours, so a swapped change address stands out."], rows: [["PSBT Inspector", "read it before you sign"], ["PSBT Editor", "every field, editable"], ["Nonce Inspector", "check for nonce reuse"]], note: ["note", "The line in this bay carries a transaction past the inspector. Press the console to run one."] },
-      { head: "Inspecting", steps: ["Paste the PSBT, Upload .psbt File, or Scan PSBT QR.", "Add your key, so your own outputs are marked.", "Press Inspect.", "Read the Overall line.", "Read each check: Completed, Problem found or Incomplete."], rows: [["All clear", "LISTED CHECKS COMPLETE"], ["Not enough to judge", "ANALYSIS INCOMPLETE"], ["Stop", "ISSUES FOUND"]], note: ["note", "For a fee bump, add your own copy of the original."] },
+      { head: "Inspecting", steps: ["Paste the PSBT, Upload .psbt File, or Scan PSBT QR.", "Add your key, so your own outputs are marked.", "Press Inspect.", "Read the Overall line.", "Read each check: Completed, Problem found or Incomplete."], rows: [["Every check ran", "LISTED CHECKS COMPLETE"], ["Not enough to judge", "ANALYSIS INCOMPLETE"], ["Stop", "ISSUES FOUND"]], note: ["note", "For a fee bump, add your own copy of the original."] },
       { head: "Inputs, outputs, and what is left over", say: ["A transaction spends inputs and makes outputs. What the outputs do not claim is the fee.", "The inspector looks for your addresses across accounts 0 to 2, 50 receive and 50 change, in all four script types."], draw: "flow", note: ["note", "Amounts are the PSBT's own claims. They are not checked against the blockchain."] },
-      { head: "A check that ran is not a promise", say: ["Completed means only that the named check ran. It does not prove the file's claims are true.", "Every signature holds a one-time number, a nonce. If a signer uses one twice, the private key can be worked out."], rows: [["Expected change, none shown", "do not sign"], ["A claimed path your key cannot make", "PSBT lies · do not sign"], ["A repeated nonce", "do not broadcast"]], note: ["danger", "If you expected change, do not sign."] }
+      { head: "A check that ran is not a promise", say: ["Completed means only that the named check ran. It does not prove the file's claims are true.", "Every signature holds a one-time number, a nonce. If a signer uses one twice, the private key can be worked out."], rows: [["Expected change, none shown", "do not sign"], ["A claimed path your key cannot make", "PSBT lies · do not sign"], ["A repeated nonce", "do not broadcast"]], note: ["danger", "No output is yours? If you expected change, do not sign."] }
     ]),
     lightning: L("07", "Lightning", "Decode an invoice · Derive a node key", [
       { head: "Read a payment request", say: ["Decode an invoice or offer unpacks a Lightning payment request into fields you can read: who you would pay, how much, and until when.", "It never pays, creates or sends anything."], rows: [["Decode", "BOLT11 invoice, BOLT12 offer"], ["Derive a node key", "from a node's backup words"]], note: ["note", "The instrument in this bay separates a sample into its parts, as Decode does an invoice."] },
       { head: "Decoding, and finding a node's key", steps: ["Paste the invoice, or Scan invoice or offer QR.", "Press Decode and read the fields.", "For a node: choose the Seed format.", "Enter the backup words and the passphrase.", "Press Derive node key, and compare the key with your node's."], rows: [["aezeed", "LND cipher seed, 24 words"], ["BIP-39", "LDK (ldk-node)"], ["hsm_secret", "Core Lightning"]], note: ["note", "The node key is the public identity other nodes see."] },
-      { head: "What is in an invoice", say: ["The start of an invoice names its network. The rest carries the amount, a description, the payment hash, the node to pay, an expiry and route hints."], rows: [["lnbc", "Bitcoin, real coins"], ["lntb", "Testnet"], ["lntbs", "Signet"], ["lnbcrt", "Regtest"], ["LND node key", "m/1017'/coinType'/6'/0/0"]], note: ["note", "A network that does not match the page's is reported."] },
+      { head: "What is in an invoice", say: ["The start of an invoice names its network. The rest can carry an amount, a description, the payment hash, the node to pay, an expiry and route hints."], rows: [["lnbc", "Bitcoin, real coins"], ["lntb", "Testnet"], ["lntbs", "Signet"], ["lnbcrt", "Regtest"], ["LND node key", "m/1017'/coinType'/6'/0/0"]], note: ["note", "A network that does not match the page's is reported."] },
       { head: "Decoded is not verified", say: ["A BOLT12 offer's signature is not checked here, so it is never marked verified.", "An aezeed notices a wrong passphrase. A BIP-39 phrase cannot: it simply derives a different wallet."], rows: [["Node key", "a single key"], ["It is not", "a channel backup"], ["Root key revealed", "can spend the node's wallet"]], note: ["danger", "Single key. This is not a channel backup."] }
     ]),
     core: L("08", "Bitcoin Core", "Check a Bitcoin Core wallet", [
       { head: "A wallet file, checked against itself", say: ["This station opens a wallet.dat made by Bitcoin Core and re-checks every record in it against the others.", "It is about the file. It does not run a node, and it does not look at the blockchain."], rows: [["Reads", "descriptor wallets, Core 23 and later"], ["Checks", "every record against the rest"], ["Can add", "a descriptor, then save the file"]], note: ["note", "The freezers in this bay are the file's records: each one checked against its neighbours."] },
-      { head: "Checking a wallet file", steps: ["Press Upload wallet.dat.", "Read Wallet verification.", "Add a descriptor if you need one.", "Press Download updated wallet.dat.", "Or Import into Key Station, derive there, and compare."], rows: [["All good", "ALL CHECKS PASSED"], ["Look closer", "PASSED WITH n WARNING(S)"], ["Stop", "n CHECK(S) FAILED"]], note: ["note", "File limit: 64 MiB."] },
+      { head: "Checking a wallet file", steps: ["Press Upload wallet.dat.", "Read Wallet verification.", "Add a descriptor if you need one.", "Press Download updated wallet.dat.", "Or Import into Key Station, derive there, and compare."], rows: [["Records agree", "ALL CHECKS PASSED"], ["Look closer", "PASSED WITH n WARNING(S)"], ["Stop", "n CHECK(S) FAILED"]], note: ["note", "File limit: 64 MiB."] },
       { head: "What gets checked", say: ["The network the file was made for, its version and flags, each descriptor's checksum and range, and every private key against its public key."], rows: [["Network", "the one the file was made for"], ["Descriptor", "checksum recomputed"], ["Keys", "private matched to public"], ["Records", "no duplicates, no orphans"]], note: ["note", "Exporting a wallet for Core from the Key Station, Wallet birthday sets where its rescan starts."] },
       { head: "Passed means the file agrees with itself", say: ["A pass says the records are consistent. It does not say the wallet is yours, or that it holds what you expect.", "Older Berkeley DB wallets are refused."], rows: [["After import", "press Derive Key there"], ["Then", "compare the fingerprint"], ["Before", "trusting any address"]], note: ["danger", "Passed means only that the file's records agree with each other."] }
     ]),
@@ -81,13 +86,13 @@
       { head: "One address to publish, a new one every time", say: ["A Silent Payment address is one reusable address you can publish. Each payment still lands on a fresh address on chain.", "A BIP-47 payment code does the same between two wallets that have exchanged codes."], rows: [["Silent Payments", "the SP Station"], ["BIP-47", "payment codes"], ["Both", "no chain, no network"]], note: ["note", "The hatches in this bay pass a parcel through without the two sides meeting."] },
       { head: "The SP Station", steps: ["Choose the Mode: Receive, Send or Verify.", "Pick a key. Set the network and the account.", "Receive: Derive silent payment address.", "Send: paste recipients and inputs, Compute taproot outputs.", "Verify: paste inputs and outputs, Scan pasted outputs."], rows: [["Address starts", "sp1q on mainnet"], ["Scan key", "m/352'/coin'/account'/1'/0"], ["Spend key", "m/352'/coin'/account'/0'/0"]], note: ["note", "The scan key finds your payments. Only the spend key can spend them."] },
       { head: "Payment codes", say: ["With BIP-47 you derive your own code, decode a contact's, and list the addresses the two of you share.", "The first payment to a new contact is announced by a notification transaction."], rows: [["Account path", "m/47'/0'/0'"], ["Addresses", "10 to a page"], ["Buttons", "Derive · Decode · Next 10 · Check"]], note: ["note", "It never builds, signs or broadcasts transactions, and it does not check the blockchain."] },
-      { head: "What still shows", say: ["A Silent Payment label 0 is kept for change. Do not hand it out.", "A BIP-47 notification leaves a link on chain between the two wallets.", "A payment name is only written out here. The page never looks it up."], rows: [["Label 0", "reserved for change"], ["BIP-47 notification", "an on-chain link"], ["A receive key", "never share it"]], note: ["danger", "No chain. No network."] }
+      { head: "What still shows", say: ["A Silent Payment label 0 is kept for change. Do not hand it out.", "A BIP-47 notification leaves a link on chain between the two wallets.", "A payment name is only written out here. The page never looks it up."], rows: [["Label 0", "reserved for change"], ["BIP-47 notification", "an on-chain link"], ["Derived receive keys", "can spend · never share"]], note: ["danger", "No chain. No network."] }
     ]),
     vanity: L("11", "Vanity", "Grind a vanity address", [
-      { head: "An address that starts your way", say: ["Vanity searches for an address that begins with letters you choose.", "It makes no new key. It tries one passphrase or one account number after another on a key you already hold, and tells you which one gives the address."], rows: [["Passphrase grind", "tries passphrases"], ["Derivation grind", "tries account numbers"], ["New entropy", "none"]], note: ["note", "Each machine in this bay is a Worker. Press the console to start them grinding."] },
+      { head: "An address that starts your way", say: ["Vanity searches for an address that begins with letters you choose.", "It adds no new randomness. It tries one passphrase or one account number after another on a key you already hold, and tells you which one gives the address."], rows: [["Passphrase grind", "tries passphrases"], ["Derivation grind", "tries account numbers"], ["New entropy", "none"]], note: ["note", "Each machine in this bay is a Worker. Press the console to start them grinding."] },
       { head: "Grinding", steps: ["Derive a key on the Keys tab.", "Pick it under Use an existing key.", "Choose the Mode and the Address type.", "Type the Custom chars in the Vanity Formula.", "Set the Workers. Press Start Grinding.", "Press Update Key on a match."], rows: [["Vanity Formula", "Prefix + Custom chars"], ["Counter alphabet", "a-z, A-Z, 0-9"], ["Default range", "1,000,000 candidates"]], note: ["note", "Matching is Bitcoin mainnet only."] },
-      { head: "Every letter costs more", say: ["Each extra character you ask for multiplies the work: by about 32 for a Bech32 address, by about 58 for Base58.", "And every single try costs 2,048 rounds of stretching."], draw: "grind", note: ["note", "One Web Worker for each processor core."] },
-      { head: "The match is a setting, not a secret", say: ["A vanity passphrase is a real BIP39 passphrase. Once you use the address, the seed words alone no longer recover the wallet.", "Write the passphrase or the account number down with the seed."], rows: [["Passphrase grind", "back up the passphrase too"], ["Derivation grind", "back up the account number"]], note: ["danger", "A vanity passphrase is a BIP39 passphrase: the seed words alone no longer recover the wallet."] }
+      { head: "Every letter costs more", say: ["Each extra character you ask for multiplies the work: by about 32 for a Bech32 address, by about 58 for Base58.", "In a Passphrase grind, every try also costs 2,048 rounds of stretching."], draw: "grind", note: ["note", "One Web Worker for each processor core."] },
+      { head: "A match changes what you back up", say: ["A vanity passphrase is a real BIP39 passphrase. Once you use the address, the seed words alone no longer recover the wallet.", "Write the passphrase or the account number down with the seed."], rows: [["Passphrase grind", "back up the passphrase too"], ["Derivation grind", "back up the account number"]], note: ["danger", "A vanity passphrase is a BIP39 passphrase: the seed words alone no longer recover the wallet."] }
     ]),
     journal: L("12", "Entropy Journal", "Notes · Keys · Session · End Session", [
       { head: "A notebook for one sitting", say: ["The Entropy Journal lives only in the page's memory. Nothing is saved unless you download it.", "Download one file to keep it. A password encrypts that file."], rows: [["Notes", "timestamped pages"], ["Keys", "the inputs that made each key"], ["Session", "a report and a log"], ["End Session", "wipe and close"]], note: ["note", "The console in this bay logs what each station was given. The autoclave is End Session: when you finish, everything is wiped."] },
@@ -108,6 +113,103 @@
       { head: "The header is your word", say: ["The station does not check that the header is real. It has no chain to check it against.", "Get the header from a source you trust, and from more than one."], rows: [["Chain membership", "not verified"], ["Proof-of-work", "not verified"]], note: ["danger", "A fabricated header would also pass."] }
     ])
   };
+
+  // The visitor predicts three answers before the page turn reveals them and the reasons why.
+  const C = (questions, answers, terms, mistake) => ({ questions, answers, terms, mistake });
+  const CHECKS = {
+    entropy: C(
+      ["You have 99 rolls of a fair die. Enough for 24 words?", "You hash 20 fair rolls. About how many bits of entropy do you have?", "Every face came up equally often. Does that prove the rolls were fair?"],
+      ["No. 99 × 2.585 gives about 255.9 bits, just under 256. With 100 rolls you get about 258.5.", "About 52 bits. 20 × 2.58 gives 51.6 bits. Hashing adds none.", "Not proven. The sequence 123456 repeated looks balanced too. The panel counts faces, not patterns."],
+      [["Entropy", "how much uncertainty there is"], ["Bit", "one binary digit, 0 or 1"], ["Seed phrase", "words used to make a wallet"], ["Hashing", "making a fingerprint of an input"]],
+      "Do not mistake a balanced chart for proof of randomness. The counter cannot tell how you chose the rolls."
+    ),
+    seed: C(
+      ["You have the first 23 words. How many last words pass the checksum?", "You mistype one letter of a BIP-39 passphrase. What error do you see?", "You replace one word of 12 at random. Will the checksum always catch it?"],
+      ["8. Of the last 11 bits, 3 are yours and 8 are checksum. Three bits give 8 choices. A 12-word phrase has 128 final-word choices.", "None. You get a different wallet with its own fingerprint, most likely empty. Compare it with the fingerprint on your signer.", "No. With 4 checksum bits, about 1 in 16 random changes still passes."],
+      [["Checksum", "extra bits for spotting mistakes"], ["Passphrase", "extra text mixed with the words"], ["Master fingerprint", "a short identifier for a wallet"], ["Extended key", "a key that can give more keys"]],
+      "Do not take a valid checksum as proof that you restored the wallet you meant to."
+    ),
+    privkey: C(
+      ["You photograph the key's QR with your phone. What have you made?", "Why is a brain wallet weak even if nobody reverses its hash?", "You saved one WIF. Can it restore a whole wallet made from a seed?"],
+      ["A second copy of the secret. The photo holds the same information as the QR, now on your phone.", "The sentence is guessable. A computer can hash billions of guesses without reversing the hash.", "No. A WIF carries one private key. It has no seed words or tree of keys."],
+      [["Private key", "a secret used to sign a payment"], ["WIF", "Wallet Import Format"], ["Public key", "the public part of a key pair"], ["QR code", "a pattern a camera can read"]],
+      "Secure entry limits copies while you type. It cannot protect a photograph you make of the secret."
+    ),
+    keys: C(
+      ["Read m/84'/0'/0'/1/3. Which account, branch and address is it?", "A stranger gets your watch-only export. What can they learn or spend?", "How many addresses of each kind does the station show by default?"],
+      ["Account 0, change branch, fourth address. 84' is Native SegWit and 0' is Bitcoin. Branch 1 is change, and index 3 is the fourth address: counting starts at 0.", "They can see the account, not spend from it. Its addresses, history and balance are visible to them.", "10 receive and 10 change. Each branch shows addresses 0 through 9."],
+      [["Derivation path", "a route through the tree of keys"], ["Hardened (')", "a step needing a private key"], ["Watch-only", "an account view from public keys"], ["Change", "coins sent back to your wallet"]],
+      "Do not publish a watch-only export just because it cannot spend. It reveals the whole account."
+    ),
+    multisig: C(
+      ["In a 2 of 3 wallet you kept two seeds but lost the descriptor. Enough?", "In a 2 of 3, how many seeds can you lose? How many can a thief hold safely?", "Why compare address 0 on every signer before accepting coins?"],
+      ["Not from the seeds alone. The wallet's recipe also needs the third co-signer's public key, the key order and the signing rule.", "One, and one. With the descriptor, two seeds still let you spend. A thief with just one cannot meet the quorum.", "To catch a swapped key. A signer using a different co-signer key would show a different address."],
+      [["Descriptor", "a recipe for a wallet's addresses"], ["Co-signer", "one signer in a shared wallet"], ["xpub", "an extended public key"], ["Quorum", "the number of signatures needed"]],
+      "Do not back up the seeds and forget the descriptor. Keep the recipe with every seed backup."
+    ),
+    psbt: C(
+      ["Inputs: 0.5 + 0.25 BTC. Outputs: 0.6 + 0.1495 BTC. What is the fee?", "The 0.1495 BTC change output disappears. What is the fee now?", "The inspector says LISTED CHECKS COMPLETE. Is that enough to sign?"],
+      ["0.0005 BTC. The inputs total 0.75 BTC and the outputs total 0.7495 BTC. The difference is the fee.", "0.15 BTC. Only 0.6 of the 0.75 BTC now goes to an output. You expected change. Do not sign.", "No. The checks ran on the file's own claims. The inspector did not check the amounts against the blockchain."],
+      [["PSBT", "a Bitcoin transaction file to sign"], ["Output", "an amount and where it goes"], ["Fee", "the cost of a transaction"], ["Nonce", "a one-time number used in signing"]],
+      "Do not skip the outputs when the checks finish. Look for your change and work out the fee."
+    ),
+    lightning: C(
+      ["An invoice starts with lntb. Which network is it for?", "The node key matches your node's. Are your channels backed up?", "You enter a wrong passphrase. How do aezeed and BIP-39 differ?"],
+      ["Testnet. The start names the network. An invoice for real bitcoin starts with lnbc.", "No. The node key is a single key. It is not a channel backup.", "Only aezeed notices. BIP-39 accepts the passphrase and derives a different wallet."],
+      [["Invoice", "a request for a Lightning payment"], ["Node key", "the key behind a node's identity"], ["aezeed", "LND's 24-word backup format"], ["BOLT12 offer", "a kind of Lightning payment request"]],
+      "Do not take a decoded offer for a verified one. This station does not check a BOLT12 offer's signature."
+    ),
+    core: C(
+      ["A file gets ALL CHECKS PASSED. Does that show it is your wallet?", "How can you compare the file with your wallet before trusting an address?", "Will this station accept an older Berkeley DB wallet?"],
+      ["No. The records agree with each other. That does not show whose wallet it is or what it holds.", "Use Import into Key Station. Press Derive Key there and compare the fingerprint with your wallet's.", "No. It reads descriptor wallets from Core 23 and later. Older Berkeley DB wallets are refused."],
+      [["wallet.dat", "Bitcoin Core's wallet file"], ["Record", "one entry in the file"], ["Wallet birthday", "where Core starts its rescan"], ["Rescan", "looking back through the blockchain"]],
+      "Do not trust an address just because the file passed. Compare the fingerprint first."
+    ),
+    bip85: C(
+      ["Ten years later you use the same parent and settings. Which child do you get?", "Child 7 leaks. Does that reveal the parent? What if the parent leaks?", "You forgot a child's index. Does the parent's backup remember it?"],
+      ["The same child. The parent and the settings determine the child, not the date.", "No. A child does not reveal the parent. The other way round, a leaked parent lets someone remake every child.", "No. Write the index down with the child's purpose. You need the same settings to get that child again."],
+      [["Child seed", "a seed made from a parent key"], ["Index", "the number selecting a child"], ["Application", "the kind of child to make"], ["Parent key", "the starting key for the children"]],
+      "Do not record just the parent and forget which application, length and index you used for each child."
+    ),
+    privacy: C(
+      ["Three payments go to one published sp1q address. How many addresses appear on chain?", "Someone has only your scan key. Can they spend a payment they spot?", "Which leaves a link on chain between wallets: Silent Payments or BIP-47?"],
+      ["Three. Each payment lands on a fresh address even though you published just one.", "No. The scan key can find your payments, but it cannot spend them.", "BIP-47. Its notification transaction announces the first payment to a new contact and leaves a link on chain."],
+      [["Silent Payment address", "a reusable address to publish"], ["Scan key", "a key for checking payment outputs"], ["Payment code", "a BIP-47 code shared with a contact"], ["Label", "a numbered variant of the address"]],
+      "Do not hand out label 0. It is reserved for change. Never share derived receive keys."
+    ),
+    vanity: C(
+      ["Three Bech32 characters take about 32,768 tries on average. What about four?", "In 1,000,000 tries, what are the odds of a four-character Bech32 match?", "You saved the seed words but lost the vanity passphrase. Enough to recover?"],
+      ["About 1,048,576 tries. Each extra Bech32 character multiplies the average by about 32.", "About 61%. Each try has about 1 chance in 1,048,576. For five characters the chance over the whole run is about 3%.", "No. A vanity passphrase is a real BIP39 passphrase. The words alone no longer recover that wallet."],
+      [["Vanity prefix", "the address start you choose"], ["Web Worker", "a background task in the browser"], ["Candidate", "one possible match to try"], ["Grind", "a search by repeated tries"]],
+      "An average is not a promise. A search can run through every candidate without finding a match."
+    ),
+    journal: C(
+      ["The journal keeps inputs, not results. Is an unprotected copy safe to email?", "You close the tab before Download backup. Where is the journal now?", "You kept the encrypted file but lost its password. Can you open it?"],
+      ["No. The rolls, words and path can remake the keys. Treat those inputs like a seed backup.", "Gone. It lived only in the page's memory. No file was saved.", "No. The password cannot be recovered. Without it the file stays shut."],
+      [["Session", "one sitting with the app"], ["Backup", "a copy you keep for later"], ["Encryption", "locking data with a secret"], ["Debug log", "a list of events in the app"]],
+      "Do not leave the password blank and assume the download is locked. Anyone with that file can open it."
+    ),
+    offline: C(
+      ["The Offline tag shows. Does that prove the computer is air-gapped?", "Why not let the downloaded app check its own copy?", "You pressed End Session. What should you do next?"],
+      ["No. The tag reports the browser's own signal. It cannot prove that the computer is cut off from every network.", "A changed copy could say it was fine. Use tools outside the file to check its SHA-256 and the signatures on the list.", "Quit the browser and shut down. Clearing memory is best effort, not a guarantee."],
+      [["Air gap", "separation from every network"], ["SHA-256", "a way to fingerprint a file"], ["SHA256SUMS.txt", "a list of file fingerprints"], ["Reproducible build", "a build that repeats byte for byte"]],
+      "Do not stop at a matching file fingerprint. Check the signatures on the list too."
+    ),
+    verify: C(
+      ["MATCHES SUPPLIED HEADER, but a stranger supplied it. Is the timestamp proven?", "The proof says PENDING. What does that mean for the timestamp?", "The proof checks out against a trusted block. Does it show who made the file?"],
+      ["No. A fabricated header would also pass. Check the header with more than one trusted source.", "Not anchored yet. A pending proof is not a confirmed timestamp.", "No. The link shows the file existed by that block. It does not name the person who made it."],
+      [["Block header", "an 80-byte summary of a block"], ["Merkle root", "a fingerprint of the transactions"], ["Digest", "a file's digital fingerprint"], [".ots file", "an OpenTimestamps proof file"]],
+      "Do not confuse a matching header with a real one. The station does not check chain membership or proof-of-work."
+    )
+  };
+  for (const [id, lesson] of Object.entries(LESSONS)) {
+    const { questions, answers, terms, mistake } = CHECKS[id];
+    lesson.pages.push(
+      { head: "Check yourself", steps: questions, rows: terms, note: ["note", "Decide each answer, then turn the page."] },
+      { head: "Answers, and why", steps: answers, note: ["danger", mistake] }
+    );
+    if (lesson.pages.length !== TABS.length) throw new Error(`Page count does not match tabs for ${id}`);
+  }
 
   // ---- painting -------------------------------------------------------------------------------------------------
   const W = 1280, H = 800;
@@ -192,7 +294,7 @@
     // The work for each extra character.
     grind: (g, x, y, w, h) => {
       const rows = [[1, "32"], [2, "1,024"], [3, "32,768"], [4, "1,048,576"], [5, "33,554,432"]], x0 = x + 28, room = w - 56, step = (h - 70) / rows.length;
-      g.font = `600 17px ${SANS}`; g.fillStyle = INK.muted; g.textAlign = "left"; g.fillText("TRIES FOR A BECH32 PREFIX, ON AVERAGE", x0, y + 36);
+      g.font = `600 17px ${SANS}`; g.fillStyle = INK.muted; g.textAlign = "left"; g.fillText("AVERAGE TRIES · ×32 PER CHARACTER", x0, y + 36);
       rows.forEach(([chars, tries], i) => {
         const top = y + 56 + i * step;
         g.fillStyle = INK.border; g.fillRect(x0, top + 26, room, 12);
@@ -222,7 +324,7 @@
       g.fillStyle = on ? INK.raised : INK.surface; g.beginPath(); g.roundRect(tx, 140, tw, 42, [10, 10, 0, 0]); g.fill();
       if (on) { g.fillStyle = INK.orange; g.fillRect(tx, 140, tw, 4); }
       g.fillStyle = on ? INK.fg : INK.faint; g.fillText(tab, tx + 18, 168);
-      tx += tw + 8;
+      tx += tw + 8; tabEnds[i] = tx;
     });
     g.fillStyle = INK.border; g.fillRect(pad, 182, W - pad * 2, 2);
     // The body: a heading, then paragraphs or numbered steps.
@@ -273,7 +375,7 @@
   };
 
   // One canvas for every lesson, painted for the page shown; made the first time a board opens.
-  let canvas = null;
+  let canvas = null, watcher = null;
   const boards = BL.models?.scopedMap ? BL.models.scopedMap() : new Map();
   const board = (id) => {
     let made = boards.get(id);
@@ -284,18 +386,22 @@
       if (!canvas) { canvas = document.createElement("canvas"); canvas.width = W; canvas.height = H; }
       paint(canvas.getContext("2d"), lesson, made.index);
       made.version++;
+      if (watcher) watcher(id, made.index);
     };
     made = {
-      title: `${lesson.number} ${lesson.name}`, help: "Arrow keys turn the pages.", count: lesson.pages.length, index: 0, version: 0, expanded: true, plain: true, links: SITE,
+      title: `${lesson.number} ${lesson.name}`, help: "Press a tab, swipe the picture or use the arrow keys to turn the pages.", swipe: true, count: lesson.pages.length, index: 0, version: 0, expanded: true, plain: true, links: SITE,
       get canvas() { if (!canvas) show(); return canvas; },
       get caption() { return `${TABS[made.index]} · page ${made.index + 1} of ${lesson.pages.length}`; },
       get note() { return lesson.pages[made.index].note[1]; },
       go(i) { made.index = (i + lesson.pages.length) % lesson.pages.length; show(); },
+      // (taller than the tab is painted, for a finger on a phone)
+      pick(x, y) { const i = y > 112 && y < 212 ? tabEnds.findIndex((end) => x < end) : -1; if (i >= 0 && i !== made.index) made.go(i); },
       // Opened afresh it starts from its first page, repainted, since another lesson may have had the canvas.
-      open() { made.index = 0; show(); return made; }
+      open() { made.index = 0; show(); return made; },
+      onClose() { if (watcher) watcher(id, -1); }
     };
     boards.set(id, made);
     return made;
   };
-  BL.cleanroomLessons = { LESSONS, TABS, board, paint, SIZE: [W, H] };
+  BL.cleanroomLessons = { LESSONS, TABS, INK, SANS, SERIF, MONO, board, paint, watch: (fn) => { watcher = fn; }, SIZE: [W, H] };
 })();

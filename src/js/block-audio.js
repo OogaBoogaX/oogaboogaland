@@ -13,7 +13,7 @@
   const MASTER = 0.5;
   const NOTE = (semis) => 220 * Math.pow(2, semis / 12);
   const create = () => {
-    // The page-wide environment mute (sound.js), shared with the banner speaker and M.
+    // The page-wide environment mute (sound.js), shared with Menu → Sound and M.
     let ctx = null, master = null, ready = false, muted = BL.sound.muted;
     const soundChannel = BL.sound.channel("block");
     const voices = [];

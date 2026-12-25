@@ -9,9 +9,11 @@
     arcade: ["Play", "Games and prizes · enter through the cave, then choose a cabinet."],
     pile: ["Explore", "The heart of the island · meet the Oogas."],
     underground: ["Explore", "Headquarters and its sleeping crew."],
-    basement: ["Explore", "The rooms beneath headquarters."],
+    "hq-balcony": ["Explore", "The upper rooms and ramps to the meadow."],
+    basement: ["Explore", "B1 bedrooms around the open shaft."],
+    "b1-balcony": ["Explore", "The upper B1 rooms and ramps to HQ."],
+    disc: ["Explore", "Open air beneath the island. Use the Map to return."],
     mirror: ["Explore", "The mirror cave."],
-    gate: ["Explore", "The north pass and its arch."],
     bifrost: ["Explore", "Walk through the gateway to other worlds."],
     mempool: ["Learn", "See how many Bitcoin transactions are waiting for a block."],
     factory: ["Learn", "A Lightning node at work · enter through its shield."],
@@ -77,12 +79,17 @@
     },
     dsb: {
       overview: ["Views", "See the town and the coastline together."],
-      portara: ["Explore", "The gateway between DSB Land and ₿IFRÖST."],
-      "coastal-chora": ["Explore", "Explore the streets and shops of Chora."],
-      "coastal-harbor": ["Explore", "Follow the waterfront to the docks."],
-      "coastal-beach": ["Explore", "The sandy shore below town."],
-      "coastal-ruins": ["Explore", "Explore the ruins near the coast."],
-      "coastal-trail": ["Explore", "Follow the footpath across the island."],
+      portara: ["Explore", "Use the dialer beside the marble gate to return to ₿IFRÖST."],
+      "coastal-chora": ["Explore", "Follow the striped awnings to Chora’s shops and studio."],
+      "coastal-harbor": ["Explore", "Walk the timber piers or dance by the Noderunners booth."],
+      "evening-gate": ["Explore", "Gather on the compass near the Portara. In summer the setting sun passes between the marble pillars."],
+      fishers: ["Explore", "Look for the fishing boat at dawn and the catch coming ashore after 17:09."],
+      panigyri: ["Play", "Follow the lanterns to Noderunners after 18:00. Join the dance beside the booth."],
+      "sea-rose": ["Play", "Read the mosaic above the eastern cove and follow three clues to light the water after dark."],
+      "sea-watch": ["Views", "Look out between the beacons. A new Bitcoin block lights the sky for 30 seconds."],
+      "coastal-beach": ["Explore", "Take a lounger to order a drink or keep the beach ball in the air."],
+      "coastal-ruins": ["Explore", "Follow the stones east to the broken columns above the sea."],
+      "coastal-trail": ["Explore", "Take the switchbacks down from the Portara toward Chora."],
       "water-falls": ["Explore", "Follow the water downhill toward the pool."],
       "water-pool": ["Explore", "The pool below the waterfalls."],
       "vac-windmills": ["Explore", "The windmills on the hillside above town."],
@@ -113,22 +120,130 @@
     const slot = BL.caves.slots.find(s => s.place === name || s.scene === name || s.status === "mirror" && name === "mirror");
     return slot && (slot.repo || slot.link) || "";
   };
-  // A first visit to the island pulses the controls button (issue 755): an amber ring three times, no text.
+  // A small solid arrow for the HUD. The knapped edge and dark wood use
+  // the stone and haft colours of w-s-bitcoin's axe.
+  const makeArrow = canvas => {
+    const g = canvas.getContext("2d"), sides = 8;
+    const flint = ["#343235", "#47443f", "#57534c", "#68635a", "#7f796e", "#918a7c", "#b8b09e", "#e2d9c5"];
+    const haft = ["#271409", "#2f1a0d", "#4a2b16", "#68401f", "#85512d", "#a16b40", "#ba8556", "#d49e66"];
+    const feather = ["#775739", "#977048", "#b28c61", "#cba578", "#e1be8f", "#eed6ab", "#f8e9c6", "#fff7de"];
+    const cord = ["#663a1e", "#8c5627", "#b17232", "#cd9046", "#e4af62", "#ebc47f", "#ffdf95", "#ffedb5"];
+    const amber = ["#ff9011", "#ffab18", "#ffc131", "#ffd449", "#ffe97a", "#fff5a3", "#fff9c4", "#fffde2"];
+    // Station along the shaft, half-width, half-depth, surface, sweep of
+    // the two outer edges. The feather vanes and stone barbs trail the spine.
+    const profile = [
+      [-36, 0, 0], [-36, 3, 3, amber], [-35, 4, 4, haft],
+      [-30, 12, 5, feather, 8], [-27, 12, 5, feather, 8], [-25, 11, 5, haft, 8],
+      [-22, 11, 5, amber, 8], [-19, 11, 5, feather, 8], [-15, 4, 4, feather],
+      [-3, 4, 4, haft], [-2, 6, 5, cord], [0, 6, 5, cord], [0.5, 5, 5, haft],
+      [1, 6, 5, cord], [3, 6, 5, cord], [4, 5, 4, haft],
+      [7, 9, 7, flint], [8, 22, 8, flint, 12], [10, 23, 9, flint, 11],
+      [13, 19, 9, flint, 7], [14, 20, 9, flint, 6], [16, 17, 8, flint, 4],
+      [17, 16, 8, amber, 4], [20, 16, 8, flint, 4], [23, 12, 6, flint, 2],
+      [24, 13, 6, flint, 2], [30, 8, 4, flint], [39, 0, 0, flint]
+    ];
+    const rings = profile.length, x = new Float32Array(rings * sides), y = new Float32Array(x.length);
+    const u = new Float32Array(sides), v = new Float32Array(sides);
+    const width = new Float32Array(x.length), height = new Float32Array(x.length), along = new Float32Array(x.length);
+    for (let i = 0; i < sides; i++) {
+      const a = i * 2 * Math.PI / sides;
+      u[i] = Math.cos(a); v[i] = Math.sin(a);
+      for (let k = 0; k < rings; k++) {
+        const ring = profile[k], j = k * sides + i;
+        const chip = ring[3] === flint && i % 2 ? (k * 5 + i) % 3 - 1 : 0;
+        width[j] = ring[1] * u[i];
+        height[j] = ring[2] * v[i];
+        along[j] = ring[0] - (ring[4] || 0) * Math.abs(u[i]) + (k < rings - 1 ? chip * 0.55 : 0);
+      }
+    }
+    const view = new Float32Array(16), up = { x: 0, y: 1, z: 0 };
+    let lastX = Infinity, lastY = 0, lastZ = 0;
+    g.scale(3, 3);
+    g.lineJoin = "round"; g.lineWidth = 0.45;
+    return (camera, p, target, anchorX, anchorY) => {
+      const eye = camera.position, dx = target.x - eye.x, dy = target.y - eye.y, dz = target.z - eye.z;
+      BL.math.mat4.lookAt(view, eye, camera.target, camera.up || up);
+      // At the waypoint's depth, subtract the HUD centre projected onto
+      // that plane. The shaft then lines up with the visible doorway even
+      // when the camera is pitched or pulled back behind the player.
+      const depth = -(dx * view[2] + dy * view[6] + dz * view[10]);
+      const plane = BL.math.mat4.projectionDepth(depth, camera.fov, camera.orthoMix, camera.orthoHeight);
+      const halfHeight = Math.max(0, plane) * Math.tan(camera.fov / 2);
+      const right = dx * view[0] + dy * view[4] + dz * view[8] - anchorX * halfHeight;
+      const rise = dx * view[1] + dy * view[5] + dz * view[9] - anchorY * halfHeight;
+      // Ahead or behind is relative to the player, even in third person.
+      const forward = -((target.x - p.x) * view[2] + (target.y - p.y) * view[6] + (target.z - p.z) * view[10]);
+      const length = Math.hypot(right, rise, forward);
+      if (length < 0.001) return;
+      const fx = right / length, fy = rise / length, fz = forward / length;
+      if (Math.abs(fx - lastX) + Math.abs(fy - lastY) + Math.abs(fz - lastZ) < 0.001) return;
+      lastX = fx; lastY = fy; lastZ = fz;
+      // Recover world yaw from the corrected axis to keep the flint upright.
+      const yaw = Math.atan2(fx * view[0] + fy * view[1] - fz * view[2], fx * view[8] + fy * view[9] - fz * view[10]);
+      const c = Math.cos(yaw), s = Math.sin(yaw);
+      const ax = s * view[8] - c * view[0], ay = s * view[9] - c * view[1], az = c * view[2] - s * view[10];
+      const bx = fy * az - fz * ay, by = fz * ax - fx * az, bz = fx * ay - fy * ax;
+      for (let j = 0; j < x.length; j++) {
+        const a = width[j], b = height[j], z = along[j];
+        const scale = 200 / (200 + z * fz + a * az + b * bz);
+        x[j] = 48 + scale * (z * fx + a * ax + b * bx);
+        y[j] = 42 - scale * (z * fy + a * ay + b * by);
+      }
+      // Draw from the far end toward the eye, culling back faces. A fixed
+      // light above the left shoulder picks out the chisel planes.
+      const lf = -0.4 * fx + 0.72 * fy - 0.56 * fz;
+      const la = -0.4 * ax + 0.72 * ay - 0.56 * az, lb = -0.4 * bx + 0.72 * by - 0.56 * bz;
+      g.clearRect(0, 0, 96, 84);
+      for (let n = 1; n < rings; n++) {
+        const k = fz > 0 ? rings - n : n, band = profile[k], prev = profile[k - 1];
+        const dh = band[0] - prev[0], dr = band[1] - prev[1], len = Math.hypot(dh, dr);
+        for (let i = 0; i < sides; i++) {
+          const j = (i + 1) % sides, a = (k - 1) * sides + i, b = (k - 1) * sides + j;
+          const d = a + sides, e = b + sides;
+          if ((x[e] - x[a]) * (y[d] - y[b]) <= (y[e] - y[a]) * (x[d] - x[b])) continue;
+          const radial = ((u[i] + u[j]) * la + (v[i] + v[j]) * lb) * 0.5;
+          const shade = (dh * radial - dr * lf) / len;
+          const chip = band[3] === flint ? (i * 7 + k * 5) % 3 - 1 : 0;
+          g.fillStyle = g.strokeStyle = band[3][Math.max(0, Math.min(7, Math.round(3 + shade * 4 + chip)))];
+          g.beginPath(); g.moveTo(x[a], y[a]); g.lineTo(x[b], y[b]);
+          g.lineTo(x[e], y[e]); g.lineTo(x[d], y[d]); g.closePath();
+          g.fill(); g.stroke();
+        }
+      }
+    };
+  };
+  // A first visit to the island pulses Menu (issue 755): an amber ring three times, no text.
   const HINT_MS = 600 + 3 * 1400;
   const create = ({ current, ready }) => {
     const $ = id => document.getElementById(id);
     const dialog = $("destination-map"), list = $("destination-map-list"), status = $("destination-map-status");
     const button = $("destination-hud"), closeButton = $("destination-map-close"), title = $("destination-map-title");
-    const controls = $("controls-help-button"), controlsDialog = $("controls-help");
+    const menu = $("rail-menu"), controlsDialog = $("controls-help");
     const mode = $("destination-map-mode"), go = $("destination-map-go"), selection = $("destination-map-selection"), detail = $("destination-map-detail");
     const guide = $("destination-map-guide"), returnButton = $("destination-return"), waypoint = $("destination-waypoint"), waypointText = $("destination-waypoint-text"), waypointArrow = $("destination-waypoint-arrow"), waypointStop = $("destination-waypoint-stop");
+    const waypointDistance = $("destination-waypoint-distance"), drawArrow = makeArrow(waypointArrow);
     const mapTab = $("destination-show-map"), listTab = $("destination-show-list"), layers = $("destination-map-layers");
-    const source = $("destination-map-source"), visit = $("destination-map-visit");
+    const travel = $("destination-map-travel"), source = $("destination-map-source"), visit = $("destination-map-visit");
     const showSource = repo => { source.hidden = !repo; if (repo) source.href = `https://github.com/${repo}`; };
     let layer = "all", waypointName = "", waypointOwner = null, waypointAt = 0, merged = null, mergedOpen = false, mergedFromButton = false;
     const waypointPoint = { x: 0, y: 0, z: 0, note: "" }, probe = { x: 0, y: 0, z: 0, note: "" };
+    let anchorX = 0, anchorY = 0;
     let onReach = null;
-    const stopGuidance = () => { onReach = null; waypointName = ""; waypointOwner = null; waypoint.hidden = true; };
+    // Keep just the chosen map key. The scene resolves a fresh waypoint
+    // once both the hub and the controlled actor are available again.
+    const GUIDE_KEY = "ooga-map-guide";
+    let savedGuide = "";
+    try { savedGuide = localStorage.getItem(GUIDE_KEY) || ""; } catch { /* Storage unavailable. */ }
+    const saveGuide = name => {
+      if (name === savedGuide) return;
+      savedGuide = name;
+      try {
+        if (name) localStorage.setItem(GUIDE_KEY, name);
+        else localStorage.removeItem(GUIDE_KEY);
+      } catch { /* Keep directions for this visit. */ }
+    };
+    const hideGuidance = () => { onReach = null; waypointName = ""; waypointOwner = null; waypoint.hidden = true; };
+    const stopGuidance = () => { if (waypointOwner?.id !== "dsb") saveGuide(""); hideGuidance(); };
     const returnToActor = () => { current()?.navigationReturn?.(); hideReceipt(); returnButton.hidden = true; $("scene").focus({ preventScroll: true }); };
     const setDisplay = view => { dialog.dataset.display = view; mapTab.setAttribute("aria-pressed", String(view === "map")); listTab.setAttribute("aria-pressed", String(view === "list")); };
     const showMap = () => setDisplay("map"), showList = () => setDisplay("list");
@@ -146,12 +261,17 @@
       detail.textContent = "Choose a landmark on this floor."; status.textContent = "";
       atlas?.select("", provider?.position?.());
     };
-    const guideTo = (name, reached = null) => {
+    const guideTo = (name, reached = null, restoring = false) => {
       const scene = current();
       if (!canOpen() || !name || !provider.names().includes(name) || !scene.navigationWaypoint?.(name, waypointPoint)) return false;
       onReach = reached; waypoint.classList.toggle("expedition", !!onReach);
       waypointName = name; waypointOwner = scene; waypointAt = 0;
-      scene.navigationReturn?.(); hideReceipt();
+      if (!restoring) {
+        // Walking bearings on DSB last for this visit. Only the main island
+        // restores a guide, so its saved destination survives a detour.
+        if (scene.id === "hub") saveGuide(reached ? "" : name);
+        scene.navigationReturn?.(); hideReceipt();
+      }
       return true;
     };
     const startGuidance = () => { if (guideTo(selectedName)) close(true); };
@@ -163,10 +283,8 @@
     let provider = null, owner = null, rows = [], seen = false, hinted = false, hinting = false, hintTimer = 0, hintNode = null;
     const visible = el => !!el && el.isConnected !== false && !el.hidden && (typeof el.getClientRects !== "function" || el.getClientRects().length > 0);
     const focusInvoker = () => {
-      const target = visible(button) ? button : document.getElementById("rail-menu");
-      if (visible(target)) target.focus({ preventScroll: true });
+      if (visible(menu)) menu.focus({ preventScroll: true });
     };
-    const hintTarget = () => visible(controls) ? controls : document.getElementById("rail-menu") || controls;
     try { seen = localStorage.getItem(KEY) === "1"; } catch { /* The hint also works without storage. */ }
     const remember = () => { seen = true; try { localStorage.setItem(KEY, "1"); } catch { /* No persistence. */ } };
     // The pulse ends by itself after its three rings, unstored, so it shows again next visit. Opening Controls or a
@@ -192,7 +310,7 @@
       else focusInvoker();
       rows = []; list.replaceChildren(); status.textContent = "";
       atlas?.clear(); mapData = null; selectedName = ""; acting = false; go.disabled = guide.disabled = true; guide.hidden = true;
-      go.hidden = false; visit.hidden = true; showSource("");
+      go.hidden = false; travel.hidden = visit.hidden = true; showSource("");
       dialog.setAttribute("aria-busy", "false");
     };
     const close = (chosen = false) => { merged?.close(chosen); if (dialog.open) dialog.close(); finish(chosen); };
@@ -205,13 +323,20 @@
       const outside = current().id === "dsb" && name === "outside", point = mapData?.points.find(p => p.name === name);
       selection.textContent = provider.label(name);
       phase.textContent = outside ? "RETURN TO TOWN" : directionsOnly ? "ON FOOT" : "VIEW PREVIEW";
-      const place = current().id === "hub" ? PLACES[name] : null;
+      const place = current().id === "hub" ? PLACES[name] : AREAS[current().id]?.[name];
       detail.textContent = [point?.level, outside ? "Walk up to the exit and use the door." : place ? place[1] : "Look around this part of DSB Land.",
         outside || directionsOnly ? "" : "Camera only. Move, Escape or Return to my Ooga to resume."].filter(Boolean).join(" · ");
       go.hidden = directionsOnly;
       go.textContent = outside ? "Use the doorway" : `View ${provider.label(name)}`;
       const refusal = current().navigationStatus?.(name) || "";
       go.disabled = outside || directionsOnly || !!refusal;
+      travel.hidden = !current().navigationTravel || !point?.landing || !provider.controlled() || directionsOnly;
+      travel.disabled = !!refusal;
+      if (!travel.hidden) {
+        travel.textContent = "Travel to " + provider.label(name);
+        phase.textContent = "TRAVEL OR PREVIEW";
+        detail.textContent = place[1] + " Travel moves your Ooga. View moves only the camera.";
+      }
       guide.hidden = !current().navigationWaypoint;
       guide.disabled = !current().navigationWaypoint?.(name, waypointPoint);
       if (refusal) detail.textContent += ` · ${refusal}`;
@@ -220,7 +345,7 @@
       for (const row of rows) row.setAttribute("aria-pressed", String(row.dataset.destination === name));
       const position = provider.position?.() || mapData?.origin;
       atlas?.select(name, position ? { x: position.x, z: position.z } : null);
-      status.textContent = `${provider.label(name)} selected. ${outside ? "Use the door to return to town." : directionsOnly && !guide.disabled ? "Choose Guide me there for walking directions." : refusal || "Confirm to change the view; your Ooga stays in place."}`;
+      status.textContent = `${provider.label(name)} selected. ${outside ? "Use the door to return to town." : directionsOnly && !guide.disabled ? "Choose Guide me there for walking directions." : refusal || (travel.hidden ? "Confirm to change the view; your Ooga stays in place." : "Choose Travel to move or View to preview.")}`;
     };
     // A land beyond the scene: directions to its window or a link to its independent site.
     const selectLand = land => {
@@ -229,7 +354,7 @@
       selection.textContent = land.label;
       phase.textContent = land.href ? "INDEPENDENT SITE" : land.walk ? "ON FOOT" : "UNAVAILABLE";
       detail.textContent = land.about;
-      go.hidden = !!land.href || !!land.walk; visit.hidden = !land.href; guide.hidden = true;
+      go.hidden = !!land.href || !!land.walk; travel.hidden = true; visit.hidden = !land.href; guide.hidden = true;
       if (land.href) { visit.href = land.href; visit.dataset.externalLand = land.id; visit.textContent = `Visit ${land.label} ↗`; }
       else { go.disabled = true; go.textContent = "Unavailable"; }
       showSource(land.repo);
@@ -237,7 +362,7 @@
       if (mapData) atlas?.select("", null);
       status.textContent = land.href ? `${land.label} selected. It opens in this tab.` : land.about;
     };
-    const choose = () => {
+    const choose = event => {
       if (acting || !selectedName || go.disabled) return;
       if (!provider || !ready() || current() !== owner) { close(); return; }
       if (!canOpen()) { status.textContent = "That destination is unavailable right now. Close the map to continue."; return; }
@@ -245,7 +370,8 @@
       if (provider.directionsOnly() !== directionsOnly) { select(selectedName); status.textContent = "Your controls changed. Review the action and confirm again."; return; }
       const name = selectedName, label = provider.label(name);
       acting = true; go.disabled = true; dialog.setAttribute("aria-busy", "true");
-      const result = provider.travel(name);
+      const move = event?.currentTarget === travel;
+      const result = move ? owner.navigationTravel(name) : provider.travel(name);
       if (result !== true) {
         acting = false; go.disabled = false; dialog.setAttribute("aria-busy", "false");
         status.textContent = typeof result === "string" ? result : "That destination is unavailable right now. Choose another zone or close the map.";
@@ -253,6 +379,7 @@
         return;
       }
       close(true);
+      if (move) { stopGuidance(); hideReceipt(); return; }
       hideReceipt(); receipt.dataset.kind = "view";
       receipt.textContent = `View selected · ${label}. Your Ooga stays in place. Move or Escape to return.`;
       receipt.hidden = false;
@@ -273,9 +400,9 @@
       setDisplay("map"); layer = "all"; atlas?.filter(layer);
       mapData = owner.navigationMap?.() || null;
       title.textContent = mapData?.title || "Explore the world";
-      mode.textContent = owner.id === "dsb" && provider.names().length === 1 && provider.names()[0] === "outside" ? "RETURN TO TOWN · Leave this room to explore CHORA." : directionsOnly ? "ON FOOT · Choose a landmark for walking directions." : "CAMERA VIEW · Your Ooga stays where it is.";
+      mode.textContent = owner.id === "dsb" && provider.names().length === 1 && provider.names()[0] === "outside" ? "RETURN TO TOWN · Leave this room to explore CHORA." : directionsOnly ? "ON FOOT · Choose a landmark for walking directions." : owner.navigationTravel ? "Preview a destination or travel to a landing." : "CAMERA VIEW · Your Ooga stays where it is.";
       selectedName = ""; acting = false; go.disabled = guide.disabled = true; guide.hidden = !owner.navigationWaypoint; go.textContent = "Choose a zone";
-      go.hidden = directionsOnly; visit.hidden = true; showSource("");
+      go.hidden = directionsOnly; travel.hidden = visit.hidden = true; showSource("");
       selection.textContent = "Where next?"; phase.textContent = "SELECT A ZONE";
       detail.textContent = "Choose a landmark on the map or in the list.";
       dialog.setAttribute("aria-busy", "false");
@@ -367,7 +494,7 @@
     };
     mapTab.addEventListener("click", showMap); listTab.addEventListener("click", showList); layers.addEventListener("click", changeLayer);
     guide.addEventListener("click", startGuidance); returnButton.addEventListener("click", returnToActor); waypointStop.addEventListener("click", stopGuidance);
-    go.addEventListener("click", choose);
+    travel.addEventListener("click", choose); go.addEventListener("click", choose);
     // The site opens in this tab: the map closes first, so a page kept for Back comes back without it.
     const leaveForSite = () => close(true);
     visit.addEventListener("click", leaveForSite);
@@ -403,6 +530,7 @@
             about: info?.[1] || point?.about || (scene.id === "arcade" ? `Walk up to the ${label} cabinet to play.` : ""),
             level: point?.level || "", layer: point?.layer || "", x: point ? point.x : NaN, z: point ? point.z : NaN,
             storey: scene.id === "keephalls" ? point.y : undefined,
+            landing: !!point?.landing && !directions && provider.controlled(),
             view: !marker && !directions, guide: !!scene.navigationWaypoint?.(name, probe),
             refusal: scene.navigationStatus?.(name) || "", repo: hub ? repoOf(name) : "", selected: !marker && name === last
           };
@@ -436,18 +564,27 @@
         if (mergedFromButton && !chosen) focusInvoker();
         mergedFromButton = false;
       },
+      moveTo(name) {
+        if (!canOpen() || !provider.controlled() || provider.directionsOnly() || !provider.names().includes(name)) return false;
+        const result = current().navigationTravel?.(name);
+        if (result === true) stopGuidance();
+        return result;
+      },
       travel(name) {
         if (!canOpen() || provider.directionsOnly() || !provider.names().includes(name)) return "That view is unavailable right now.";
         const refusal = current().navigationStatus?.(name);
         return refusal || provider.travel(name);
       },
-      connect(next) { close(); hideReceipt(); stopGuidance(); provider = next; },
-      disconnect(previous) { if (provider === previous) { close(); hideReceipt(); stopGuidance(); returnButton.hidden = true; provider = null; } },
+      connect(next) { close(); hideReceipt(); hideGuidance(); provider = next; },
+      disconnect(previous) { if (provider === previous) { close(); hideReceipt(); hideGuidance(); returnButton.hidden = true; provider = null; } },
       update() {
         returnButton.hidden = dialog.open || !current()?.navigationLooking?.();
+        if (savedGuide && !waypointName && current()?.id === "hub" && canOpen() && provider.position()) {
+          if (!guideTo(savedGuide, null, true)) saveGuide("");
+        }
         if (waypointName) {
-          const scene = current(), at = performance.now();
-          if (scene !== waypointOwner || !provider?.position?.()) stopGuidance();
+          const scene = current(), at = performance.now(), p = provider?.position?.();
+          if (scene !== waypointOwner || !p) hideGuidance();
           else if (at >= waypointAt) {
             waypointAt = at + 100;
             if (!scene.navigationWaypoint(waypointName, waypointPoint)) stopGuidance();
@@ -457,31 +594,42 @@
               reached();
             }
             else {
-              const p = provider.position(), camera = scene.camera, dx = waypointPoint.x - p.x, dz = waypointPoint.z - p.z, distance = Math.hypot(dx, dz);
-              const arrived = distance < 2.5 && Math.abs(p.y - waypointPoint.y) < 3;
-              const facing = camera ? Math.atan2(camera.target.x - camera.position.x, camera.target.z - camera.position.z) : 0;
-              waypointArrow.style.transform = `rotate(${(facing - Math.atan2(dx, dz)) * 180 / Math.PI}deg)`;
+              const dx = waypointPoint.x - p.x, dy = waypointPoint.y - p.y, dz = waypointPoint.z - p.z;
+              const distance = Math.hypot(dx, dy, dz);
+              const arrived = Math.hypot(dx, dz) < 2.5 && Math.abs(dy) < 3;
               waypointArrow.hidden = arrived;
-              const text = onReach && waypointPoint.vineBridge ? (arrived ? "Cross the vine bridge" : "Vine bridge · " + Math.round(distance) + " m") :
-                `${provider.label(waypointName)} · ${arrived ? waypointPoint.note || "Entrance reached · use the on-screen action" : Math.round(distance) + " m to next entrance · follow paths"}`;
+              const bridge = onReach && waypointPoint.vineBridge;
+              const text = arrived ? (bridge ? "Cross the vine bridge" : waypointPoint.note || "Entrance reached · use the on-screen action")
+                : bridge ? "Vine bridge" : provider.label(waypointName);
+              const metres = Math.round(distance) + " m";
+              if (waypointDistance.textContent !== metres) waypointDistance.textContent = metres;
               if (waypointText.textContent !== text) waypointText.textContent = text;
               waypoint.hidden = dialog.open;
+              if (!waypoint.hidden && !arrived) {
+                // Sample the floating arrow with the route, in units of
+                // half the viewport height, including any banner offset.
+                const rect = waypointArrow.getBoundingClientRect();
+                anchorX = (2 * rect.left + rect.width - innerWidth) / innerHeight;
+                anchorY = (innerHeight - 2 * rect.top - rect.height) / innerHeight;
+              }
             }
           }
+          // Keep camera motion smooth between the slower route queries.
+          if (!waypoint.hidden && !waypointArrow.hidden) drawArrow(scene.camera, p, waypointPoint, anchorX, anchorY);
         }
         if (dialog.open && (!ready() || current() !== owner)) close();
         if (hinting) { if (controlsDialog.open) { remember(); endHint(); } return; }
         if (seen || hinted || current()?.id !== "hub") return;
         if (!receipt.hidden || !canOpen() || current().coachingReady === false || document.querySelector("dialog:modal, dialog[open]:not(.board-floating)")) return;
-        hinted = hinting = true; hintNode = hintTarget(); hintNode.dataset.hint = "pulse";
+        hinted = hinting = true; hintNode = menu; hintNode.dataset.hint = "pulse";
         hintTimer = window.setTimeout(endHint, HINT_MS);
         document.addEventListener("pointerdown", onHintPress, true);
       },
       dispose() {
-        close(); hideReceipt(); stopGuidance(); endHint(); returnButton.hidden = true; atlas?.dispose();
+        close(); hideReceipt(); hideGuidance(); endHint(); returnButton.hidden = true; atlas?.dispose();
         mapTab.removeEventListener("click", showMap); listTab.removeEventListener("click", showList); layers.removeEventListener("click", changeLayer);
         guide.removeEventListener("click", startGuidance); returnButton.removeEventListener("click", returnToActor); waypointStop.removeEventListener("click", stopGuidance); provider = null;
-        go.removeEventListener("click", choose); visit.removeEventListener("click", leaveForSite);
+        travel.removeEventListener("click", choose); go.removeEventListener("click", choose); visit.removeEventListener("click", leaveForSite);
         closeButton.removeEventListener("click", closeFromButton); dialog.removeEventListener("cancel", onCancel);
         dialog.removeEventListener("close", onClose); dialog.removeEventListener("click", onBackdrop);
         window.removeEventListener("keydown", onDown, true); window.removeEventListener("keyup", onUp, true); window.removeEventListener("blur", onBlur);

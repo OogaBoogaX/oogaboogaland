@@ -1259,8 +1259,8 @@
     const shape = { verts, faces };
     letterSurfaces.set(glyph, shape); return shape;
   };
-  const carve = (text, { cell = 0.14, color = GOLD, emissive = 0.55, joined = false } = {}) => {
-    const glyphs = BL.hubModels.SIGN_GLYPHS, geos = [], solid = joined ? BL.models.geometry() : null;
+  const carve = (text, { cell = 0.14, color = GOLD, emissive = 0.55, joined = false, glyphs = BL.hubModels.SIGN_GLYPHS } = {}) => {
+    const geos = [], solid = joined ? BL.models.geometry() : null;
     const rgb = joined ? hexToRgb(color) : null;
     let cursor = 0;
     for (const ch of String(text).toUpperCase()) {

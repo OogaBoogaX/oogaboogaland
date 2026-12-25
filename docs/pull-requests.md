@@ -29,6 +29,11 @@ a person's to do and you have told them exactly what that is. Nobody should have
 
 ## Before you mark it ready
 
+Before opening the draft and again before marking it ready, have the assistant
+[refresh the instructions](agent-guidance.md) and apply relevant changes. The
+**Check upstream guidance** job also flags guides changed on `rock` since the
+branch diverged. Read its summary. A warning alone needs no branch update.
+
 Watchtower reviews only PRs that are ready, so a draft gets no review however long you wait. About half of first
 reviews ask for fixes, and each round costs a push, a CI run and another review. Look for what it finds most, by
 reading your whole diff (`git diff origin/rock...HEAD`) as a reviewer would:
@@ -148,8 +153,13 @@ A review signed **Watchtower (supplemental)** comes from another maintainer's re
 
 - **Nobody merges by hand.** `rock` takes changes through a merge queue, which tests each PR on top of the latest `rock`
   and merges it if that passes.
-- **Who queues it.** A maintainer's clean PR queues itself. Anyone else's waits for a maintainer, who plays it first:
+- **Who queues it.** A maintainer's clean PR queues itself. So does a maintainer's
+  [character PR](character-bundles.md) after Watchtower and all checks pass.
+  Other PRs wait for a maintainer, who plays them first:
   minutes or days. Do not ask repeatedly; one comment saying it is clean and what to try is enough.
+- **Some files need the review.** On a PR that touches sign-in, saves, payments, workflows or production config, the
+  **Watchtower review** check stays yellow until a clean review covers the change ([which files, and what if the
+  reviewer is offline](review-check.md)). Every other PR passes it at once.
 - **Never queue a PR whose latest commit has no review yet.** Several have merged a minute or two before a review that
   asked for fixes, and those fixes were then nobody's.
 - **Do not press Update branch, or merge `rock` in, only because the PR is behind.** The queue handles that, and the push

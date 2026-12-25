@@ -419,6 +419,7 @@
     install(true);
     parent=furnishings;
     const glacier=yield* BL.pokerGlacier.build(furnishings,lite,slice);
+    root.floorReflectionHidden=glacier.vista.floorReflectionHidden=true;
     glacier.underside.geometry=BL.pokerGlacier.galleryIce(bottom,lite);
     S.addChild(glacier.underside,S.createNode({geometry:rock}));
     const medium={min:[0,0,0],max:[0,0,0],strength:0,grain};

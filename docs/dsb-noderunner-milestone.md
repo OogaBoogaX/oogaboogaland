@@ -1,7 +1,8 @@
 # Milestone 7: outdoor Noderunner harbor
 
 The original implementation below is historical. The Radio/TV correction section
-supersedes its synthesized-only audio and absent TV behavior.
+supersedes its synthesized-only audio and absent TV behavior. The shared harbor
+dance section describes the current stage, lighting and playlist.
 
 Base: `2cf648e4fd6dcd350910597bf38468cb44b685ab` on `feature/dsb-land-master`.
 
@@ -108,14 +109,15 @@ than duplicating it; the old scene and entrance audio implementation are not res
   both sources cannot be audible together. Autoplay denial waits for Play rather
   than repeatedly retrying. Disposal invalidates handlers and timers, releases the
   stream and stops/disconnects the fallback before closing the shared context.
-- The physical screen is a pick target. Nearby Space or the touch action opens
-  the five-channel DSB TV menu. Channel 1 is Noderunners; 2–5 remain disabled.
-  TV freezes movement, supports Back/Close/Escape, and returns to walking on close.
+- Tap the booth screen or choose **Open DSB TV** nearby to open the five-channel
+  menu. Space also opens it when standing by the booth, except while dancing.
+  Channel 1 is Noderunners and 2–5 remain disabled.
+  TV freezes movement, supports Back/Close/Escape, and restores control on close.
   Closing TV stops neither the radio nor an outstanding song request: its
   invoice monitoring continues and reopening the TV returns to it (#261).
 - One uncached screen-text geometry updates only when displayed status or metadata
   changes and releases its predecessor. The approved frame, lettering depth bias,
-  facade, pergola, road and props remain. No new light or render target is added.
+  facade, pergola, road and props remain. The screen needs no extra render target.
 - Metadata refreshes every 15 seconds only while the screen is in view or the TV is
   open (#261), skips hidden pages, times out at 10 seconds
   and preserves last-good values. Now Playing, station note, eight queued tracks
@@ -161,3 +163,63 @@ Strict console assertions still flag only the known software-GPU ReadPixels
 warnings; no application exceptions appeared in the successful final runs.
 The unit suite reproduced the documented cave/mirror assertions and breakables
 fixture exception. No unrelated test or locked environment system was changed.
+
+## Shared harbor dance
+
+The board shows the current song and the next request. Open DSB TV and choose
+**Playlist** for the queue and recent tracks or **Jukebox** for song search.
+The DJ, decks, meters and six dancers live in `dsb-performance.js`. The local
+loop feeds the Web Audio analyser. The cross-origin station plays directly
+and never enters Web Audio. The timing feed drives the DJ, meters and dancing.
+Players can hear different delays from their local station buffers. The show
+shares a pulse across browsers without seeking or retiming their audio.
+
+Walk up to the booth and choose **Join the Dance**. When a listener request
+is playing or a nearby dancer is leading the circle, the button reads
+**Join the circle**. Use **Stop dancing**, move or jump to leave. Jump with
+Space, controller A or the touch jump button. To browse while dancing, choose
+**Open DSB TV** or tap the booth screen. The game also works without a room.
+The booth uses two nearby stage lights within the existing light budget.
+A worn jetpack, a stowed skateboard and a pet on its Ooga's hat move with the
+dancing body. Foot rockets stay with the feet.
+
+The existing room feature `dance-v1` carries the player's move in their ordinary
+pose. On the outdoor DSB dance floor, 0 means standing, 1 means dancing and 2
+means dancing to a confirmed listener request. The station's current play is
+the only source of the request cue. A queued song or an invoice cannot start
+it. A peer's cue can lead the group while another listener's radio is muted
+or their playlist is catching up. Each participant sends only their own move,
+so the cue cannot circulate after the last leader leaves.
+
+## Live timing
+
+While near the outdoor booth with a live radio or watching other players there,
+visible pages with a backend ask `GET /api/dsb/timing` every three seconds.
+This is independent of the TV and song request endpoints. A dedicated
+`WorldWatch` instance named `dsb-radio-timing` measures one stream for everyone.
+It has no map viewers or room connections. No player reports the beat.
+
+`worker/src/dsb-beat.js` scans the side information of the station's 192 kb/s,
+44.1 kHz stereo MPEG-1 Layer III frames and skips the audio payload. It looks
+for periodic activity between 80 and 190 BPM over the last twelve seconds.
+Faster regular subdivisions up to 380 per minute can mark two pulses per step.
+Two agreeing estimates establish the beat. When the sample clock is still more
+than 1.5 seconds behind wall time after a complete chunk, the detector discards
+its old reference and waits for fresh agreeing estimates. A delayed burst that
+catches the sample clock up does not reset the beat. The response gives the server
+time and either a null grid or a beat number, timestamp, period in milliseconds,
+strength and measurement time. No recording, archive or audio response.
+
+Signed-in players advance that reference with room time. Other clients estimate
+the offset from the request midpoint. An expired or uncertain estimate returns
+multiplayer to the 120 BPM room count. Muting audio leaves the shared steps
+intact. During a shared performance the same beat drives the DJ, crowd, decks,
+meters and lamps. A late arrival sees the current phrase even if their browser
+is playing the local fallback loop. The local loop keeps its own analyser for
+solo listening. Dance poses are restored before the next crew update.
+
+To check staging, have two players join the dance at different times. Compare
+`__ooga.dsb.noderunner.stats` BPM and beat at the same instant with debug on.
+Mute one, then jump out and check the other player sees the change. Walk away
+and check that polling stops. The measuring connection closes ten seconds
+after the last poll and aborts after eight seconds without data.

@@ -335,18 +335,18 @@ body[data-poker-seated] #poker:not([data-chair-view]) .poker-seat.empty:not(.npc
  #poker:not([data-chair-view]) .poker-card { transition:none; }
 }
 
-/* The new layout (docs/hud-layout.md): over the table view only the rail's bell and menu stand at the top right (the
+/* The shared HUD (docs/hud-layout.md): over the table view only the rail's bell and menu stand at the top right (the
    panels lie under the table, so their button stands aside here). The header's own buttons go into the menu, which
    lists them while the table view is up (scene-poker.js `menuItems`) and presses them from there; the header keeps its
    title, starting on the rail's row with its crest as tall as the rail's buttons, and leaves the rail its corner
    (hud.js `--rail-room`, less the table's own side padding, which `100%` in a padding gives). The watcher's tools keep
    their place, empty, for the Emote menu that opens under them. */
-body[data-ui="next"][data-poker-table-view] .rail { z-index: 30; }
-body[data-ui="next"][data-poker-table-view] :is(#game-menu-panels, .game-menu-panel) { display: none; }
-body[data-ui="next"] #poker:not([data-chair-view]) .poker-focus { padding-top: calc(var(--ui-gap) + var(--safe-top, 0px)); }
-body[data-ui="next"] #poker:not([data-chair-view]) .poker-table-head { align-items: flex-start; padding-right: max(0px, calc(var(--rail-room, 160px) + 8px - (100vw - 100%) / 2)); }
-body[data-ui="next"] #poker:not([data-chair-view]) .poker-crest { width: 44px; height: 44px; }
-body[data-ui="next"] #poker:not([data-chair-view]) :is(.poker-head-seat, .poker-table-tools > button) { display: none; }
+:root body[data-poker-table-view] .rail { z-index: 30; }
+:root body[data-poker-table-view] :is(#game-menu-panels, .game-menu-panel) { display: none; }
+:root body #poker:not([data-chair-view]) .poker-focus { padding-top: calc(var(--ui-gap) + var(--safe-top, 0px)); }
+:root body #poker:not([data-chair-view]) .poker-table-head { align-items: flex-start; padding-right: max(0px, calc(var(--rail-room, 160px) + 8px - (100vw - 100%) / 2)); }
+:root body #poker:not([data-chair-view]) .poker-crest { width: 44px; height: 44px; }
+:root body #poker:not([data-chair-view]) :is(.poker-head-seat, .poker-table-tools > button) { display: none; }
 
 /* A punched railway ticket, confined to the terrace service dialog. */
 #poker dialog.rail-ticket {
@@ -389,8 +389,6 @@ body[data-ui="next"] #poker:not([data-chair-view]) :is(.poker-head-seat, .poker-
 .rail-ticket label {display:flex;align-items:center;justify-content:space-between;gap:.6rem}
 .rail-ticket input {width:43%;min-width:4rem;height:44px;margin:0;accent-color:var(--foil);touch-action:pan-y}
 .rail-ticket .rail-stamps {display:grid;grid-template-columns:1fr 1fr;gap:.45rem;border-block:1px dashed var(--foil);padding:.8rem 0;color:#ffd99d;font-size:.87rem}
-.rail-wagons {font:1rem/1 var(--ui-font);letter-spacing:.12rem;overflow-wrap:anywhere;color:#85e1d2}
-.rail-wagons b {color:#ff9865}
 
 @media(max-width:440px) {
   #poker dialog.rail-ticket {max-height:94dvh;font-size:.94rem;line-height:1.36}
@@ -440,6 +438,7 @@ body[data-ui="next"] #poker:not([data-chair-view]) :is(.poker-head-seat, .poker-
 .rail-ticket .rail-punches,.rail-ticket .rail-rigs {flex-wrap:nowrap;display:flex;align-items:center;gap:.24rem}
 .rail-punches {margin-top:.72rem;padding-top:.68rem;border-top:2px dashed #9b6b3b}
 .rail-punches b {flex:1;aspect-ratio:1;border:1px solid #885e39;border-radius:50%;display:grid;place-items:center;font:700 .72rem var(--ui-font)}
+.rail-punches b.mine {outline:2px solid #9c3524;outline-offset:2px}
 .rail-punches b.filled {background:#14262a;color:#7cddce;box-shadow:inset 1px 2px 4px #0009}
 .rail-stamps .empty {color:#baafa0}
 .rail-stamps .punched {color:#fdd390}
@@ -458,7 +457,7 @@ body[data-ui="next"] #poker:not([data-chair-view]) :is(.poker-head-seat, .poker-
 .rail-ticket details {clear:both;border-top:1px solid #f3cd8845;margin-top:1rem;padding-top:.45rem}
 .rail-ticket summary {color:#eed4a6;cursor:pointer;line-height:1.4;padding:.75rem .2rem;font-weight:600}
 #poker .rail-ticket details button {width:100%;margin:.28rem 0;text-align:left;padding-inline:1rem}
-#poker .rail-ticket:is([data-page=car],[data-page=station]) > button:not(.rail-dismiss) {
+#poker .rail-ticket:is([data-page=car],[data-page=station],[data-page=fix]) > button:not(.rail-dismiss) {
   width:100%;margin:.32rem 0;min-height:48px;text-align:left;padding-inline:1rem;font-size:16px
 }
 #poker dialog.rail-ticket:is([data-page=machine],[data-page=engine]) {
@@ -479,7 +478,7 @@ body[data-ui="next"] #poker:not([data-chair-view]) :is(.poker-head-seat, .poker-
 .rail-ticket[data-page=engine] details {margin-top:.58rem}
 .rail-ticket[data-page=engine] details:not([open]) {padding-top:.12rem}
 .rail-ticket[data-page=engine] summary {font-size:14px}
-.rail-ticket[data-page=station] h3 {text-wrap:balance}
+.rail-ticket:is([data-page=station],[data-page=fix]) h3 {text-wrap:balance}
 @media(min-width:620px) and (min-aspect-ratio:5/4) {
   #poker dialog.rail-ticket.rail-closeup[data-page=engine] {
     inset:0 3vw 0 auto;width:min(46vw,32rem);max-height:91dvh;margin:auto 0
@@ -489,13 +488,13 @@ body[data-ui="next"] #poker:not([data-chair-view]) :is(.poker-head-seat, .poker-
 .rail-ticket[data-page=engine] output span+span {margin-top:.3rem;color:#f1e4cd}
 .rail-ticket.rail-closeup output.rail-success {color:#99efda}
 .rail-ticket .rail-dial,.rail-ticket .rail-actions {display:grid;gap:12px;clear:both}
-.rail-ticket .rail-actions {grid-template-columns:1fr auto auto;margin-top:1.05rem;padding-top:1rem;border-top:1px solid #e4bc784f}
-.rail-ticket .rail-actions:has([hidden]) {grid-template-columns:1fr auto}
+.rail-ticket .rail-actions {grid-template-columns:1fr 1fr;margin-top:1.05rem;padding-top:1rem;border-top:1px solid #e4bc784f}
 .rail-dial strong {grid-column:1/-1;color:#9adacb;font:600 14px var(--ui-font)}
 .rail-dial:has(>strong):has(:nth-child(3):last-child) {grid-template-columns:1fr 1fr}
 #poker .rail-ticket :is(.rail-dial,.rail-actions) button {
   font-size:15px;min-width:0;min-height:46px;margin:0;padding:.45rem .6rem;line-height:1.2
 }
+#poker .rail-ticket .rail-picks {grid-template-columns:1fr 1fr;margin-block:.9rem}
 #poker .rail-ticket button:focus-visible {outline:2px dashed #ffdfa2;outline-offset:3px}
 @media(max-width:520px) {
   #poker dialog.rail-ticket:is([data-page=machine],[data-page=engine]) {font-size:15px;--gutter:16px}
@@ -512,24 +511,17 @@ body[data-ui="next"] #poker:not([data-chair-view]) :is(.poker-head-seat, .poker-
 #poker dialog.rail-ticket[data-page=edition] {width:min(38rem,94vw);line-height:1.38}
 .rail-ticket[data-page=edition] .rail-pass {clear:both}
 .rail-ticket[data-page=edition] .rail-pass span {display:block;font-size:.97rem}
-.rail-ticket[data-page=edition] .rail-dial {grid-template-columns:repeat(3,minmax(0,1fr))}
 .rail-ticket[data-page=edition] a {
   display:block;margin:.35rem 0 .55rem;padding-bottom:.5rem;border-bottom:3px double #81583a;
   font:bold 1.23rem/1.22 var(--era-font,var(--ui-font));color:#452614;text-decoration-thickness:1px;text-underline-offset:3px
 }
 .rail-ticket[data-page=edition] a:focus-visible {outline:2px solid #512e16;outline-offset:3px}
-.rail-ticket[data-page=edition] canvas {
-  display:block;width:100%;height:auto;box-sizing:border-box;margin-top:1rem;padding:.4rem .55rem;
-  background:#f7e5bf;border-radius:var(--ui-r-card)
-}
-.rail-ticket[data-page=edition] output {color:#ffe3ad;font-variant-numeric:tabular-nums}
 
 @media(min-width:660px) and (max-height:740px) {
   #poker dialog.rail-ticket[data-page=edition] {--gutter:1rem;max-height:95dvh}
   .rail-ticket[data-page=edition] .rail-pass {padding:.6rem .85rem}
   .rail-ticket[data-page=edition] > header {margin-bottom:.55rem}
   .rail-ticket[data-page=edition] :is(p,output) {margin:.6rem 0}
-  .rail-ticket[data-page=edition] canvas {margin-top:.6rem;max-width:26rem;margin-inline:auto}
 }
 
 /* The brass exit tab stays within reach from the aisle and window seats. */
@@ -543,9 +535,6 @@ body[data-ui="next"] #poker:not([data-chair-view]) :is(.poker-head-seat, .poker-
 #poker .rail-ticket button.rail-leave {color:#ffdfa1;border-color:#ba955e}
 #poker .rail-exit:focus-visible {outline:3px solid #8cf9f5;outline-offset:2px}
 #poker:has(.rail-ticket[open]) .rail-exit {visibility:hidden}
-body[data-ui="next"]:has(#poker .rail-exit:not([hidden])) #message-log {
-  top:max(calc(var(--banner-controls-bottom,64px) + 52px),calc(env(safe-area-inset-top,0px) + 4rem + 48px))
-}
 #poker:has(.rail-exit:not([hidden])) .rail-caption {top:calc(env(safe-area-inset-top,0px) + 7rem)}
 #poker .rail-ticket[data-page=exit] > button {width:100%;margin:.29rem 0}
 #poker .rail-ticket[data-page=exit] .rail-pass {margin-top:1.2rem}
@@ -572,11 +561,17 @@ body:has(#poker .rail-ticket[open],#poker .rail-transit,#poker .rail-caption:not
 }
 #poker .rail-ticket[data-page=machine] .rail-dial {row-gap:0;grid-template-columns:repeat(3,minmax(0,1fr))}
 #poker .rail-ticket[data-page=machine] .rail-dial:not(:has(>button:nth-last-child(3))) {grid-template-columns:1fr 1fr}
+#poker .rail-ticket:is([data-page=drop],[data-page=toy]) .rail-dial {grid-template-columns:1fr 1fr;margin:.5rem 0}
+#poker .rail-ticket:is([data-page=drop],[data-page=toy]) .rail-dial > button:only-child {grid-column:1/-1}
 #poker .rail-ticket[data-page=machine] .rail-lever {width:94%;min-height:44px;margin:0}
-#poker .rail-ticket[data-page=machine] .rail-dial.rail-tax:not(:has(button)) {
-  grid-template-columns:auto 1fr;align-items:center;color:#efce95;font-size:14px
-}
-#poker .rail-ticket[data-page=machine] .rail-tax input.rail-lever {grid-column:2}
+#poker .rail-ticket[data-page=machine] .rail-dial.rail-chutes {grid-template-columns:repeat(4,minmax(0,1fr));row-gap:6px}
+#poker .rail-ticket[data-page=machine] .rail-dial > button:only-of-type {grid-column:1/-1}
+#poker .rail-ticket[data-page=machine] .rail-dial.rail-bill {row-gap:6px}
+#poker .rail-ticket[data-page=machine] :is(.rail-chutes,.rail-bill) button {font-size:13px;padding:.3rem .2rem}
+#poker .rail-ticket[data-page=machine] .rail-chutes ~ output {min-height:1.4em}
+.rail-tag {display:inline-block;margin-right:.5em;padding:0 .4em;border:1px solid currentColor;border-radius:var(--ui-r-card);font:700 11px/1.5 var(--ui-font);letter-spacing:.06em}
+#poker .rail-ticket[data-page=machine] details {margin-top:.5rem;font-size:14px}
+#poker .rail-ticket[data-page=machine] details p {margin:.5rem 0}
 #poker .rail-ticket[data-page=machine] button:disabled {opacity:.58}
 #poker .rail-ticket[data-page=machine] output {min-height:2.8em;margin:.55rem 0;line-height:1.32}
 #poker .rail-ticket[data-page=machine] p {margin-bottom:.18rem}
@@ -586,16 +581,41 @@ body:has(#poker .rail-ticket[open],#poker .rail-transit,#poker .rail-caption:not
   #poker dialog.rail-ticket.rail-closeup[data-page=machine] {inset:0 3vw 0 auto;width:min(42vw,30rem);max-height:91dvh;margin:auto 0}
 }
 @media(max-width:520px) {
-  #poker dialog.rail-ticket.rail-closeup:is([data-page=machine],[data-page=engine]) {max-height:56dvh;--gutter:14px}
-  #poker .rail-ticket.rail-closeup > header {margin-bottom:.52rem;padding-block:.48rem}
-  #poker .rail-ticket.rail-closeup h3 {margin:.15rem 0;font-size:20px}
+  /* The controls stay under half the screen, so the machine they move is never the smaller part. */
+  #poker dialog.rail-ticket.rail-closeup:is([data-page=machine],[data-page=drop],[data-page=toy]) {max-height:49dvh;--gutter:14px}
+  #poker dialog.rail-ticket.rail-closeup[data-page=engine] {max-height:56dvh;--gutter:14px}
+  #poker .rail-ticket.rail-closeup > header {margin-bottom:.3rem;padding-block:.3rem}
+  #poker .rail-ticket.rail-closeup h3 {margin:.1rem 0;font-size:18px}
+  #poker .rail-ticket[data-page=machine] .rail-actions {margin-top:.3rem;padding-top:.3rem}
+  #poker .rail-ticket[data-page=machine] output {margin:.25rem 0;line-height:1.28}
+  #poker .rail-ticket[data-page=machine] .rail-actions button {margin-block:.1rem}
+  #poker .rail-ticket[data-page=machine] summary {padding-block:.6rem}
+  #poker .rail-ticket[data-page=machine] details {margin-top:.1rem;padding-top:.2rem}
   #poker .rail-ticket[data-page=engine] p {margin-bottom:.45rem;line-height:1.3}
   #poker .rail-ticket[data-page=engine] output {min-height:0;margin:.6rem 0;padding:.45rem .6rem;line-height:1.32}
   #poker .rail-ticket[data-page=engine] details {margin-top:.3rem}
 }
-#poker .rail-ticket:is([data-page=arrival],[data-page=settle]) > button {width:100%;margin:.3rem 0;min-height:46px}
-.rail-ticket[data-page=settle] .rail-pass {min-height:6.6rem}
+#poker .rail-ticket[data-page=arrival] > button {width:100%;margin:.3rem 0;min-height:46px}
 .rail-ticket[data-page=ticket] .rail-pass {overflow-wrap:anywhere}
+/* The cord: what hangs on it, the votes for it, the ten years and how they end. */
+.rail-ticket .rail-clips {display:flex;flex-wrap:wrap;gap:.35rem;list-style:none;margin:.6rem 0;padding:0}
+.rail-clips li {padding:.2rem .55rem;border:1px solid #c88f45;border-radius:var(--ui-r-card);background:#f7e2b4;color:#1d2a2c;font-size:.88rem}
+.rail-votes {display:flex;flex-wrap:wrap;align-items:center;gap:.25rem;margin:.6rem 0}
+.rail-votes span {flex-basis:100%}
+.rail-votes b {width:1.25rem;height:1.25rem;border:1px solid #cfa869;border-radius:50%;font:700 .8rem/1.25rem var(--ui-font);text-align:center}
+.rail-ticket.rail-closeup .rail-tally {margin:.3rem 0 .7rem;font:700 clamp(1.5rem,5vw,2.1rem)/1.2 var(--ui-font)}
+.rail-tally::first-line {font-size:1rem;color:#f1e4cd}
+.rail-verdict small+strong {margin-top:0}
+.rail-verdict span {display:block}
+.rail-verdict small:not(:first-child) {display:block;margin-top:.55rem;padding-top:.5rem;border-top:2px dashed #9b6b3b}
+#poker .rail-ticket:is([data-page=cord],[data-page=result]) > button:not(.rail-dismiss) {font-size:15px}
+.rail-ticket[data-page=result] details a {color:var(--foil)}
+@media(min-width:620px) and (min-aspect-ratio:5/4) {
+  #poker dialog.rail-ticket.rail-closeup:is([data-page=cord],[data-page=run],[data-page=result],[data-page=drop],[data-page=toy]) {inset:0 3vw 0 auto;width:min(42vw,30rem);max-height:91dvh;margin:auto 0}
+}
+@media(max-width:520px) {
+  #poker dialog.rail-ticket.rail-closeup[data-page=result] {max-height:66dvh}
+}
 
 /* Leave the apparatus in the left half of a landscape phone. */
 @media(min-width:620px) and (min-aspect-ratio:5/4) and (max-height:580px) {
@@ -604,7 +624,7 @@ body:has(#poker .rail-ticket[open],#poker .rail-transit,#poker .rail-caption:not
   }
   #poker dialog.rail-ticket:not(.rail-closeup) {width:min(40rem,94vw);max-height:95dvh}
   #poker .rail-ticket[data-page=station] h3 {text-wrap:wrap}
-  #poker .rail-ticket:is([data-page=arrival],[data-page=settle]) > button {margin:.14rem 0}
+  #poker .rail-ticket[data-page=arrival] > button {margin:.14rem 0}
 }
 @media(max-height:700px) {
   #poker dialog.rail-ticket {--gutter:12px;font-size:14px;line-height:1.3}
@@ -669,9 +689,6 @@ body:has(#poker .rail-ticket[open],#poker .rail-transit,#poker .rail-caption:not
   #den-news:not([hidden]) ~ #minimap .minimap-caption {display:none}
   #den-news:not([hidden]) ~ #minimap .minimap-zoom {left:72px;right:auto;flex-direction:row}
 }
-body[data-ui=classic]:has(.sheet[data-dock=bottom]:not([hidden])) #den-news {bottom:42px}
-body[data-ui=classic]:has(.sheet[data-dock=right]:not([hidden])) #den-news {padding-right:calc(46px + var(--safe-right))}
-body[data-ui=classic]:has(.sheet[data-dock=left]:not([hidden])) #den-news {padding-left:calc(46px + var(--safe-left))}
 
 /* A compact console below the glass.
    Keep the action and utility keys in place when a free round hides choices. */
@@ -721,7 +738,7 @@ body[data-ui=classic]:has(.sheet[data-dock=left]:not([hidden])) #den-news {paddi
 #den-news .news-ledger {order:-3}
 #den-news .news-paths {order:-2}
 #den-news .news-keys > button:last-child {grid-column:2}
-#den-news .news-keys > button[autofocus] {grid-column:3;order:1}
+#den-news .news-keys > button.news-spin {grid-column:3;order:1}
 #den-news button {
   box-sizing:border-box;min-height:44px;min-width:0;padding:5px 3px;border-radius:11px;border:2px solid #ffffff52;
   background:linear-gradient(#ffffff17,#020718ad 65%),#10142af7;box-shadow:inset 0 2px #ffffff26,0 3px #030415;
@@ -750,14 +767,14 @@ body[data-ui=classic]:has(.sheet[data-dock=left]:not([hidden])) #den-news {paddi
 #den-news[data-lines] .news-keys div button {display:grid;grid-template-columns:auto auto;gap:2px 4px;font-size:clamp(11px,2.85vw,16px)}
 #den-news[data-lines] .news-keys div button::after {grid-column:2}
 #den-news .news-keys canvas {grid-row:1/3;width:clamp(29px,9vw,56px);background:#090821;border-radius:4px}
-#den-news button[autofocus] {
+#den-news button.news-spin {
   background:linear-gradient(#fff8c7,var(--key) 43%,#ff9b1b 88%,#ffcc6b);border-color:#fff3bb;color:#301500;
   box-shadow:0 3px #934117,0 0 12px #ffab326e;border-radius:19px;
   font:var(--slot-slant,normal) 900 clamp(15px,4vw,23px)/1.05 var(--slot-type,system-ui);min-height:52px
 }
 #den-news button[data-cost]::after {content:attr(data-cost);display:block;margin-top:3px}
 @media(prefers-reduced-motion:no-preference) {
-  #den-news:not([data-spinning]) button[autofocus]:enabled {animation:den-ready 2.8s ease-in-out infinite}
+  #den-news:not([data-spinning]) button.news-spin:enabled {animation:den-ready 2.8s ease-in-out infinite}
   @keyframes den-ready {50% {box-shadow:0 3px #934117,0 0 14px var(--key),inset 0 2px 6px #fff9}}
 }
 @media(max-width:360px){
@@ -784,7 +801,7 @@ body[data-ui=classic]:has(.sheet[data-dock=left]:not([hidden])) #den-news {paddi
   #den-news .news-paths[hidden] + .news-keys div {grid-row:2/4}
   #den-news .news-keys > button:first-child {grid-area:2/1}
   #den-news .news-keys > button:last-child {grid-area:3/1}
-  #den-news .news-keys > button[autofocus] {grid-area:2/3/4;font-size:clamp(17px,2.1vw,24px)}
+  #den-news .news-keys > button.news-spin {grid-area:2/3/4;font-size:clamp(17px,2.1vw,24px)}
   #den-news button {font-size:clamp(12px,1.7vw,16px)}
   #den-news .news-keys div button {font-size:clamp(16px,2.6vw,22px)}
   #den-news[data-lines] .news-keys div button {font-size:clamp(11px,1.5vw,15px)}
@@ -802,7 +819,7 @@ body[data-ui=classic]:has(.sheet[data-dock=left]:not([hidden])) #den-news {paddi
   #den-news .news-paths:not([hidden]) {grid-area:2/3}
   #den-news .news-keys div {grid-area:2/4}
   #den-news .news-paths[hidden] + .news-keys div {grid-area:2/3/3/5}
-  #den-news .news-keys > button[autofocus] {grid-area:2/5}
+  #den-news .news-keys > button.news-spin {grid-area:2/5}
 }
 @media(orientation:landscape) and (max-height:500px) {
   #den-news footer {padding:4px;gap:4px;margin-bottom:max(4px,var(--safe-bottom))}
@@ -816,7 +833,7 @@ body[data-ui=classic]:has(.sheet[data-dock=left]:not([hidden])) #den-news {paddi
 }
 /* A seated bonus replaces the wager controls in the same deck. */
 #den-news .news-action[hidden],#den-news .news-ledger button[hidden],
-#den-news[data-challenge] :is(.news-paths,.news-keys div,.news-keys > button[autofocus]) {display:none}
+#den-news[data-challenge] :is(.news-paths,.news-keys div,.news-keys > button.news-spin) {display:none}
 #den-news .news-action {
   grid-column:1/-1;order:-1;border-color:var(--trim);min-height:52px;font-size:clamp(14px,3vw,22px);
   font-variant-numeric:tabular-nums;text-transform:none;background:linear-gradient(#ffffff19,#0003),var(--deck)

@@ -446,8 +446,13 @@
     const t0 = new Float64Array(CAP), d1 = new Float32Array(CAP), hold = new Float32Array(CAP), d2 = new Float32Array(CAP), arc = new Float32Array(CAP), slopeX = new Float32Array(CAP), slopeZ = new Float32Array(CAP), near = new Int16Array(CAP), via = new Uint8Array(CAP);
     const free = new Int16Array(CAP);
     let freeN = CAP;
+    // One backing store per table, including chips waiting in the pool.
+    // Every local and world transform has its own disjoint 16-float view.
+    const transforms = new Float32Array(CAP * 32);
     for (let c = 0; c < CAP; c++) {
-      const n = S.createNode({ geometry: geos[0] }); n.visible = false; nodes[c] = n; S.addChild(holder, n);
+      const at = c * 32, world = BL.math.mat4.identity(transforms.subarray(at, at + 16));
+      const local = BL.math.mat4.identity(transforms.subarray(at + 16, at + 32));
+      const n = S.createNode({ geometry: geos[0], world, local }); n.visible = false; nodes[c] = n; S.addChild(holder, n);
       free[c] = CAP - 1 - c;
     }
     const cnt = new Int32Array(BUCKETS * N), want = new Int32Array(BUCKETS * N), amount = new Int32Array(BUCKETS), delta = new Int32Array(BUCKETS);

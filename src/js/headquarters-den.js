@@ -1,7 +1,7 @@
-// Cached geometry for the one dressed sleeping room, basement room 6 (door sign 3D3C7381), in the room's own frame:
+// Cached geometry for the Den, originally basement room 6 (LifeHash 3D3C7381), in the room's own frame:
 // origin on the floor at the room's centre, +z toward the window, +x toward the bed's wall (the left as you walk
-// in), so the scene turns it by `PI - room.angle`. `fit(room)` comes first: it reads the room's width and corridor,
-// so the set stands against the walls of any 5 or 5.5 m room and the curtain fills its corridor. `SWAP` -1 puts the
+// in), so the scene turns it by `PI - room.angle`. `fit(room)` comes first: it reads the room's dimensions,
+// so the set stands against the walls of the room and the curtain fills its corridor. `SWAP` -1 puts the
 // poster, its tunnel and miner on the bed's wall and the tank and skeleton painting on the right (+1 the reverse);
 // the desk keeps its side, since the bed is always rear-left. Round things are turned on a
 // lathe or drawn along a path and shaded smooth (`turned`, `ball`, the shared `tube` and `torus`); flat ones keep
@@ -26,14 +26,15 @@
   const SWAP = -1;
   // Authored for a 5 m room; `out` moves anything more than 0.9 m off the centre line out by the room's extra
   // half-width, and `swap` mirrors the poster's and the tank's pieces to their side before that.
-  const FIT = { dw: 0, corridor: 3.7, room: null };
+  const FIT = { dw: 0, depth: 5, corridor: 3.7 };
   const out = (x) => x + (x > 0.9 ? FIT.dw : x < -0.9 ? -FIT.dw : 0);
   const AT = {
     poster: { x: 0, y: 2.3, z: -1 },
     fan: { x: 0, y: 0.971, z: -1.05 },
     led: { x: 0, y: 0.943, z: -1.11 },
     screen: { x: 0, y: 0.97, z: -0.91 },
-    curtain: { z: -3.9, top: 3.58, xs: [] },
+    plushZ: 0,
+    curtain: { top: 3.58, xs: [] },
     bump: 0
   };
   const POSTER = { width: 1, height: 1.5, open: 1.9 };
@@ -549,7 +550,11 @@
       G.deco.round.push(at(moved(turned([[0.013, -0.395], [0.013, -0.05]], 8, IRON), -0.058, 0, 0)),
         at(moved(turned([[0, -0.395], [0.085, -0.395], [0.09, -0.391], [0.086, -0.386], [0.03, -0.379], [0.013, -0.375]], 14, (t) => t > 0.4 ? "#3a3d44" : IRON), -0.058, 0, 0)));
       const yaw = (k - 1) * 0.2, screen = canvasPlane(shows[k], 0.52, 0.31, { glow: 1 });
-      if (shows[k] === BOARD.canvas) BOARD.surface = screen.imageSurface;
+      if (shows[k] === BOARD.canvas) {
+        // A private preview and an approach can finish their builds in either order.
+        BOARD.surface ||= screen.imageSurface;
+        screen.imageSurface = BOARD.surface;
+      }
       G.canvases.push({ geometry: screen, at: { x: out(-2.25 + Math.abs(k - 1) * 0.04) + 0.0155 * Math.cos(yaw), y: 1.135, z: z - 0.0155 * Math.sin(yaw) }, yaw: Math.PI / 2 + yaw });
       G.glow.push(at(box({ w: 0.002, h: 0.005, d: 0.012, color: "#5dff9e", emissive: 1, offset: { x: 0.0145, y: -0.166, z: -0.245 } })));
     });
@@ -705,7 +710,7 @@
   // The wrestling buddy: a soft, muscly Ooga toy sat at the foot of the bed facing the door, bald, bearded, in a
   // purple singlet with a teal belt and boots. Every part of it is a stuffed ball.
   const plush = (G) => {
-    const cx = 1.66, cz = -0.38, y = 0.25, S = "#d9a47a", SUIT = "#7b3fbf", TRIM = "#1fbfae";
+    const cx = 1.66, cz = AT.plushZ, y = 0.25, S = "#d9a47a", SUIT = "#7b3fbf", TRIM = "#1fbfae";
     const puff = (r, color, dx, dy, dz, sx = 1, sy = 1, sz = 1) => G.deco.round.push(set(stretched(ball(r, color, r > 0.06 ? 12 : 8, r > 0.06 ? 6 : 4), sx, sy, sz), cx + dx, y + dy, cz + dz));
     puff(0.1, SUIT, 0, 0.14, 0, 1, 1.15, 0.8);
     G.deco.round.push(set(stretched(torus(0.093, 0.013, TRIM, 0, 12, 4), 1, 1, 0.82), cx, y + 0.085, cz));
@@ -871,14 +876,15 @@
   };
   const strands = [cached(() => strand(0)), cached(() => strand(1))];
   // The pole over the doorway, a ball at each end, on two iron brackets.
-  const curtainRod = (G) => {
-    const z = AT.curtain.z, y = AT.curtain.top + 0.02, half = FIT.corridor / 2 + 0.14;
+  const curtainRod = cached(() => {
+    const G = groups(), z = 0, y = AT.curtain.top + 0.02, half = FIT.corridor / 2 + 0.14;
     G.deco.round.push(moved(turnedZ(turned([[0.022, -half], [0.022, half]], 8, WOOD_DARK), -Math.PI / 2), 0, y, z));
     for (const s of [-1, 1]) {
       G.deco.round.push(moved(ball(0.042, WOOD), s * half, y, z));
       G.deco.flat.push(box({ w: 0.02, h: 0.07, d: 0.05, color: IRON, offset: { x: s * (half - 0.12), y: y + 0.03, z } }));
     }
-  };
+    return lamplit(noShadow(shaded(G.deco.round, G.deco.flat)));
+  });
   // The papel-picado bunting under the pole, on its own node at the curtain: cut-paper flags drawn once on a clear
   // canvas (flowers, suns and birds cut through them, a scalloped hem), one plane seen from both sides.
   const BUNTING = { drop: 0.3, px: 220 };
@@ -991,12 +997,12 @@
   const build = BL.models.cachedSteps(function* (slice = null) {
     const G = groups(), art = {};
     // The desk's screens are painted first, a canvas a step.
-    BOARD.canvas = canvas(480, 270);
+    BOARD.canvas ||= canvas(480, 270);
     for (const [key, painter] of [["board", () => paintBoard(BOARD.canvas, BOARD.rows, true)], ["museum", museumScreen], ["frenzy", blockFrenzyScreen], ["play", cloudHopperPlay], ["code", codeEditor]]) {
       art[key] = painter();
       yield* pause(slice);
     }
-    for (const part of [desk, bowls, tank, pictures, plush, guitar, tunnel, curtainRod]) { part(G, art); yield* pause(slice); }
+    for (const part of [desk, bowls, tank, pictures, plush, guitar, tunnel]) { part(G, art); yield* pause(slice); }
     const room = lamplit(noShadow(shaded([...G.solid.round, ...G.deco.round], [...G.solid.flat, ...G.deco.flat, ...G.glow])));
     yield* pause(slice);
     const fine = lamplit(noShadow(shaded(G.fine.round, G.fine.flat)));
@@ -1026,10 +1032,15 @@
   const SPEED = 0.06, STOP = 28;
   const legs = [];
   let lap = 0;
+  // The island gives HQ and B1 the same room and opening dimensions.
+  // Only the distance to the lintel varies. Never bake that into the set.
+  const curtainAt = room => -Math.hypot(room.entrance.x - room.x, room.entrance.z - room.z) - 0.08;
   const fit = (room) => {
-    if (FIT.room) { if (FIT.room !== room.index + (room.basement ? 11 : 0)) throw new Error("The den is fitted to one room per page"); return; }
-    FIT.room = room.index + (room.basement ? 11 : 0);
+    if (AT.curtain.xs.length) return;
     FIT.dw = room.width / 2 - 2.5;
+    FIT.depth = room.depth;
+    const mattress = BL.headquartersModels.MATTRESS;
+    AT.plushZ = room.depth / 2 - mattress.wallInset - mattress.depth + 0.22;
     FIT.corridor = room.corridorWidth ?? room.width - 1.3;
     const strands = Math.floor((FIT.corridor - 0.5) / 0.3) + 1;
     for (let i = 0; i < strands; i++) AT.curtain.xs.push(-(strands - 1) * 0.15 + i * 0.3);
@@ -1043,12 +1054,15 @@
       "denCandy", 0, out(-1.86), 0.86, 0.2, 0.16,
       "denTank", 0, out(SWAP * (TANK.x0 + TANK.x1) / 2), TANK.stand + 0.22, (TANK.z0 + TANK.z1) / 2, 0.45,
       "denSkull", 0, out(SWAP * (WALL_LEFT - 0.05)), 1.95, -1.3, 0.5,
-      "denPlush", 0, out(1.66), 0.45, -0.38, 0.25,
+      "denPlush", 0, out(1.66), 0.45, AT.plushZ, 0.25,
       "denMiner", 0, out(SWAP * -2.15), 0.97, -1.0, 0.18,
       "denGuitar", 0, out(-WALL_LEFT + 0.08), 1.5, GUITAR.z, 0.4,
-      "denCurtain", 0, 0, 2.2, AT.curtain.z, 0.9
+      "denCurtain", 0, 0, 2.2, 0, 0.9
     );
     const route = ROUTES[SWAP].map(([x, z, hide]) => [out(x), z, hide]);
+    // The final turn and hiding spot follow the gap behind the bed.
+    route[route.length - 2][1] += room.depth / 2 - 2.5;
+    route[route.length - 1][1] += room.depth / 2 - 2.5;
     for (let i = 0; i < route.length; i++) {
       const [x, z, hide] = route[i];
       if (hide) { legs.push({ x0: x, z0: z, x1: x, z1: z, t: STOP, hide: true }); lap += STOP; }
@@ -1076,6 +1090,40 @@
     }
     return pose;
   };
-  BL.headquartersDen = { SWAP, FIT, AT, POSTER, HOLE, SURROUND, PICKS, LAMP, SCREEN, lamplit, fit, build, lights, bunting, turtle, turtleHead, poster, posterArtPlane, liveBoard, fan, led, glint, glintBright, screen, found, strands, turtleAt,
+  // The hub and the detached cutaway share finished geometry, never
+  // nodes, poses, pick registrations or subscriptions.
+  const furnish = (group, baked, shell, curtain) => {
+    const D = BL.headquartersDen, { createNode, addChild } = BL.scene;
+    const nodes = [];
+    // Nothing in the den guides the view or blocks it: every node is `sightHidden`, so no guide is rebuilt for it.
+    const part = (geometry, at, opts = {}) => {
+      const node = createNode({ geometry, position: { x: at ? at.x || 0 : 0, y: at ? at.y || 0 : 0, z: at ? at.z || 0 : 0 }, sightHidden: true, ...opts });
+      addChild(group, node);
+      nodes.push(node);
+      return node;
+    };
+    part(shell.lantern);
+    part(baked.room);
+    const fine = part(baked.fine);
+    part(baked.glass);
+    // The painted pictures and screens, each on its own canvas plane: turned to its wall, a laptop's leant back.
+    for (const pic of baked.canvases) {
+      const holder = part(null, pic.at, { rotation: { x: 0, y: pic.yaw, z: 0 } });
+      addChild(holder, createNode({ geometry: pic.geometry, rotation: { x: -(pic.tilt || 0), y: 0, z: 0 }, sightHidden: true }));
+    }
+    const rod = part(curtainRod(), { z: curtain });
+    const flags = part(bunting(), { z: curtain + 0.075 });
+    const turtle = part(D.turtle());
+    const head = createNode({ geometry: D.turtleHead(), position: { x: 0, y: 0, z: 0.13 }, sightHidden: true });
+    addChild(turtle, head);
+    const poster = part(D.poster(), D.AT.poster), art = D.posterArtPlane();
+    addChild(poster, createNode({ geometry: art.geometry, position: { x: art.x, y: 0, z: 0 }, rotation: { x: 0, y: art.yaw, z: 0 }, sightHidden: true }));
+    const fan = part(D.fan(), D.AT.fan), led = part(D.led(), D.AT.led);
+    const glint = part(D.glint(), D.AT.glint, { visible: false }), glintBright = part(D.glintBright(), D.AT.glint, { visible: false });
+    const screen = part(D.screen(), D.AT.screen), found = part(D.found(), D.AT.screen, { visible: false });
+    const strands = D.AT.curtain.xs.map((x, i) => ({ x, velocity: 0, node: part(D.strands[i % 2](), { x, y: D.AT.curtain.top, z: curtain }) }));
+    return { group, nodes, fine, turtle, head, poster, fan, led, glint, glintBright, screen, found, strands, rod, flags, curtain };
+  };
+  BL.headquartersDen = { furnish, curtainAt, curtainRod, SWAP, FIT, AT, POSTER, HOLE, SURROUND, PICKS, LAMP, SCREEN, lamplit, fit, build, lights, bunting, turtle, turtleHead, poster, posterArtPlane, liveBoard, fan, led, glint, glintBright, screen, found, strands, turtleAt,
     get watching() { return BOARD.off.length > 0; } };
 })();

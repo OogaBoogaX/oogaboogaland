@@ -5,6 +5,8 @@
   const { updateWorld, traverseVisible, matrixModeOf, hiddenFromCamera, hiddenFromCutaway } = BL.scene;
   const DEFAULT_SKY = [0.5, 0.52, 0.58];
   const DEFAULT_GROUND = [0.22, 0.2, 0.19];
+  // Same indirect-light curve as the mesh shader, before mixing emissive paint.
+  const bodyFill = (light) => light * (1 + 0.9 * Math.max(0, 0.86 - light));
   // The depth one face `layer` sorts before the next (view metres): far below anything a stack's layers could be told from.
   const LAYER_DEPTH = 1e-5;
   // Approximate near-side outlines, north up and east right, matching SKY_FS.
@@ -264,17 +266,19 @@
     // Six cave planes, height limits, eight five-plane cut prisms and the
     // near plane can add at most 49 vertices to an original 16-vertex face.
     const CLIP_VERTICES = 72, CUTAWAY_REGIONS = 8;
-    const V = Array.from({ length: CLIP_VERTICES }, () => new Float32Array(3));
-    const CLIP_IN = new Float32Array(CLIP_VERTICES * 3);
-    const CLIP_OUT = new Float32Array(CLIP_VERTICES * 3);
-    const MIRROR_CLIP_IN = new Float32Array(CLIP_VERTICES * 3);
-    const MIRROR_CLIP_OUT = new Float32Array(CLIP_VERTICES * 3);
-    const permanentFace = new Float32Array(CLIP_VERTICES * 3);
+    // Corners are 64-bit: a land can stand kilometres from its origin, where 32-bit ones each round on their own and the
+    // thin layers of a face sort through one another (gl-renderer.js FROM_EYE_GLSL is the WebGL half).
+    const V = Array.from({ length: CLIP_VERTICES }, () => new Float64Array(3));
+    const CLIP_IN = new Float64Array(CLIP_VERTICES * 3);
+    const CLIP_OUT = new Float64Array(CLIP_VERTICES * 3);
+    const MIRROR_CLIP_IN = new Float64Array(CLIP_VERTICES * 3);
+    const MIRROR_CLIP_OUT = new Float64Array(CLIP_VERTICES * 3);
+    const permanentFace = new Float64Array(CLIP_VERTICES * 3);
     const cutawayPlanes = new Float64Array(CUTAWAY_REGIONS * 20);
-    const cutawayStack = Array.from({ length: CUTAWAY_REGIONS * 4 + 1 }, () => new Float32Array(CLIP_VERTICES * 3));
+    const cutawayStack = Array.from({ length: CUTAWAY_REGIONS * 4 + 1 }, () => new Float64Array(CLIP_VERTICES * 3));
     const cutawayCounts = new Uint8Array(cutawayStack.length), cutawayNext = new Uint8Array(cutawayStack.length);
-    const cutawayA = new Float32Array(CLIP_VERTICES * 3), cutawayB = new Float32Array(CLIP_VERTICES * 3);
-    const lineWorld = new Float32Array(6), lineRanges = new Float64Array((CUTAWAY_REGIONS + 1) * 2);
+    const cutawayA = new Float64Array(CLIP_VERTICES * 3), cutawayB = new Float64Array(CLIP_VERTICES * 3);
+    const lineWorld = new Float64Array(6), lineRanges = new Float64Array((CUTAWAY_REGIONS + 1) * 2);
     let cutawayUsed = 0, cutawayCount = 0, cutawaySurface = null, cutawayRegionCount = 0, lineRangeCount = 0, cutawayFade = 0;
     const rippleView = mat4.create();
     const rippleCircle = new Float32Array(98);
@@ -285,15 +289,15 @@
     const BATCH_NODE = { geometry: null, world: new Float32Array(16), glow: 1, highlight: 0, scorch: 0, ember: 0, tip: 0, smokeOpacity: 1, depthBias: 0, matrixLiving: false, matrixEmissiveLiving: false, matrixCloud: false, matrixFullCave: 0 };
     // Per-vertex transform memo inside one shadeNode call: welded geometry
     // (island, water, boxes) references each vertex once per face, and the
-    // world and view stages round through Float32Array storage either way, so
-    // cached Float32Array copies are bit-identical to recomputing. Each vertex
-    // needs one slot, or two when lake and ordinary faces deform differently.
-    let wCache = new Float32Array(0), vCache = new Float32Array(0), screenCache = new Float32Array(0);
+    // world and view copies are 64-bit like V, so a cached one is bit-identical
+    // to recomputing. Each vertex needs one slot, or two when lake and ordinary
+    // faces deform differently.
+    let wCache = new Float64Array(0), vCache = new Float64Array(0), screenCache = new Float32Array(0);
     let wStamp = new Int32Array(0), vStamp = new Int32Array(0), vertexGen = 0;
     const growVertexCache = (slots) => {
       let capacity = Math.max(4096, wStamp.length);
       while (capacity < slots) capacity *= 2;
-      const wNext = new Float32Array(capacity * 3), vNext = new Float32Array(capacity * 3);
+      const wNext = new Float64Array(capacity * 3), vNext = new Float64Array(capacity * 3);
       const wsNext = new Int32Array(capacity), vsNext = new Int32Array(capacity);
       const projected = new Float32Array(capacity * 2); projected.set(screenCache); screenCache = projected;
       wNext.set(wCache); vNext.set(vCache); wsNext.set(wStamp); vsNext.set(vStamp);
@@ -634,7 +638,9 @@
       if (matrixActive || matrixPermanentCave && hasMatrixReceiver(node) || g.matrixGlyph || g.matrixLocalGlyphSurface || g.clipPlane || g.clipSlab || g.clipSlab2 || g.clipMinY !== undefined || g.clipMaxY !== undefined || cutawayRegionCount || cutawayMaxY < Infinity || g.projective || g.portalSurface || g.lakeBody || g.lakeWaves || g.lakeChargeRise || node.matrixCloud || node.mirror || node.mirrorPortal || node.mirrorShard || node.mirrorRippleOnly || g.reflector) return false;
       return true;
     };
+    let cullBox = null;
     const boxOutsideView = (w, b, margin) => {
+      if (cullBox && cullBox(w, b)) return true;
       let outside = 31;
       for (let corner = 0; corner < 8 && outside; corner++) {
         const x = b[corner & 1 ? "max" : "min"][0], y = b[corner & 2 ? "max" : "min"][1], z = b[corner & 4 ? "max" : "min"][2];
@@ -684,6 +690,44 @@
       }
       blockBounds.set(packed, blocks);
       return blocks;
+    };
+    // The immutable island and hall meshes span many rooms. Index by
+    // first vertex, but include every corner in the cell bound. Keep their
+    // original paint order and retain the index only as long as the mesh.
+    const meshCells = new WeakMap();
+    const visibleCells = (geometry, w) => {
+      const { verts, faces } = geometry;
+      let cells = meshCells.get(faces);
+      if (!cells) {
+        cells = new Array(faces.length);
+        const bins = new Map(), list = [];
+        for (let i = 0; i < faces.length; i++) {
+          const indices = faces[i].i, first = indices[0] * 3;
+          const key = Math.floor(verts[first]) + 1024 * Math.floor(verts[first + 1]) +
+            1048576 * Math.floor(verts[first + 2]);
+          let cell = bins.get(key);
+          if (!cell) {
+            cell = { min: [Infinity, Infinity, Infinity], max: [-Infinity, -Infinity, -Infinity], hidden: false };
+            list.push(cell);
+            bins.set(key, cell);
+          }
+          cells[i] = cell;
+          for (let j = 0; j < indices.length; j++) {
+            const at = indices[j] * 3;
+            for (let k = 0; k < 3; k++) {
+              cell.min[k] = Math.min(cell.min[k], verts[at + k]);
+              cell.max[k] = Math.max(cell.max[k], verts[at + k]);
+            }
+          }
+        }
+        cells.list = list;
+        meshCells.set(faces, cells);
+      }
+      for (let i = 0; i < cells.list.length; i++) {
+        const cell = cells.list[i];
+        cell.hidden = boxOutsideView(w, cell, 3);
+      }
+      return cells;
     };
     const shadeNode = (node, reflectionClip = null) => {
       const objectClip = reflectionClip || node.geometry.clipPlane;
@@ -742,8 +786,11 @@
       if (faces) {
         const cursor = faceCursor(node.geometry);
         const packed = cursor && node.geometry.compactGeometry;
+        const cells = cullBox && !packed && (node.geometry.voxel || node.canvasCells) && faces.length >= 1024 && canCullBox(node) ?
+          visibleCells(node.geometry, w) : null;
         const blocks = packed && packed.count >= 256 && canCullBox(node) ? boundsForBlocks(packed) : null;
         for (let index = 0, total = faces.length; index < total; index++) {
+          if (cells && cells[index].hidden) continue;
           if (blocks && !(index % FACE_BLOCK) && boxOutsideView(w, blocks[index / FACE_BLOCK], 3)) { index += FACE_BLOCK - 1; continue; }
           const face = cursor ? BL.compactGeometry.readFace(node.geometry, index, cursor) : faces[index];
           const idx = cursor ? cursor.i.data : face.i, start = cursor ? cursor.i.start : 0, count = face.i.length;
@@ -1101,7 +1148,8 @@
                 const diffuse = Math.max(diffuseFloor, nx * lightDir[0] + ny * lightDir[1] + nz * lightDir[2]);
                 const hemi = Math.max(ambientFloor, lerp(groundLuma, skyLuma, ny * 0.5 + 0.5));
                 const relit = relitCount ? relitAt(centerX, centerY, centerZ) : 1;
-                k = lerp(Math.min(1, (hemi + diffuse * 0.7 * directStrength) * relit), 1.1, Math.min(1, emissive));
+                const light = Math.min(1, (hemi + diffuse * 0.7 * directStrength) * relit);
+                k = lerp(node.oogaBody ? bodyFill(light) : light, 1.1, Math.min(1, emissive));
               }
               k = lerp(k, 1.3, node.scorch > 0 ? 0 : node.highlight * 0.4);
               const c = cursor ? cursor.color.data : face.color, colorStart = cursor ? cursor.color.start : 0;
@@ -1200,7 +1248,10 @@
                 const range=Math.hypot(eye.x-centerX,eye.z-centerZ);
                 const swell=(.5+.31*Math.sin(centerX*.24-centerZ*.17+waterTime*.54)
                   +.19*Math.sin(centerX*.11+centerZ*.31-waterTime*.32))/(1+range*.027);
-                red=13+18*swell; green=45+53*swell; blue=71+48*swell;
+                const haze=eye.y>centerY?smooth((range-160)/660):0;
+                red=lerp(13+18*swell,skyInts[0],haze);
+                green=lerp(45+53*swell,skyInts[1],haze);
+                blue=lerp(71+48*swell,skyInts[2],haze);
                 rec.smokeOpacity=Math.min(.98,opacity+.44*range/(range+8));
               } else if (face.lake && node.geometry.lakeWaves?.basin) {
                 BL.poolWater.sampleWaves(waterWave,centerX,centerZ,node.geometry.lakeWaves);
@@ -1447,7 +1498,7 @@
     // The per-frame gather callback is module-level: render() re-arms the two
     // scratch fields instead of allocating a closure each frame.
     let gatheredMirror = null;
-    const layerFrame = {};
+    const layerFrame = { bodyFill };
     let solids = null;
     const gatherLayerGlass = node => {
       if ((node.geometry?.glassOpacity || node.geometry?.glass) && !outsideView(node) && !pastFog(node)) shadeNode(node);
@@ -1456,7 +1507,20 @@
       const rec=acquire();rec.tile=canvas;rec.tileScale=scale;rec.band=solids && above ? 3 : 0;rec.depth=depth;rec.depthOffset=rec.matrixGlyph=rec.line=false;
       rec.pts[0]=x;rec.pts[1]=y;rec.pts[2]=w;rec.pts[3]=h;
     };
-    const gatherNode = (node) => {
+    // A personal part can fail during culling as well as shading. Roll back
+    // this part's draw list and let traversal continue with the other actors.
+    const gatherPersonal = (node, gather) => {
+      const owner = node.geometry.personalBody;
+      if (owner.failed) return;
+      const before = poolUsed;
+      try { gather(node); }
+      catch {
+        poolUsed = before;
+        BL.characterLive.failMesh(owner);
+      }
+    };
+    const gatherNode = node => node.geometry?.personalBody ? gatherPersonal(node, gatherPart) : gatherPart(node);
+    const gatherPart = (node) => {
       if(node.canvasLayer){
         if(outsideView(node) || pastFog(node))return;
         const layer=node.canvasLayer;
@@ -1825,7 +1889,8 @@
     const originalView = mat4.create(), actorReflection = mat4.create(), actorView = mat4.create();
     const reflectedEye = { x: 0, y: 0, z: 0 }, actorPlane = new Float64Array(4);
     let actorGlassFace = null;
-    const gatherReflectedPart = part => {
+    const gatherReflectedPart = part => part.geometry?.personalBody ? gatherPersonal(part, reflectPart) : reflectPart(part);
+    const reflectPart = part => {
       const g = part.geometry;
       if (!g || g.meshRig || hiddenFromCutaway(part)) return;
       const bounds = BL.scene.boundsOf(g), face = actorGlassFace;
@@ -2492,12 +2557,15 @@
       solids = !environmentCapture && !matrixActive && !cutawayRegionCount && !characterProjection && !spotLight &&
         !blacklight && opts.canvasSolids?.begin(layerFrame, eye) ? opts.canvasSolids : null;
       const viewActor = !environmentCapture && opts.beforeView?.();
+      cullBox = !environmentCapture && !orthoMix && !cutawayFade && !opts.viewRoots && opts.canvasCullAt ?
+        opts.canvasCullAt(eye) : null;
       if (opts.viewRoots) {
         for (const node of opts.viewRoots) {
           updateWorld(node, node.parent?.world || null);
           traverseVisible(node, gatherNode);
         }
       } else { updateWorld(root, null); traverseVisible(root, gatherNode); }
+      cullBox = null;
       if (solids) solids.finish(emitTile);
       const mirrorNode = gatheredMirror;
       if (viewActor) { opts.afterView?.(); updateWorld(viewActor.root, viewActor.root.parent?.world || null); }
@@ -2764,7 +2832,7 @@
     }
     return {
       kind: "canvas2d",
-      render,
+      render: BL.scene.withDrawPoses(render),
       resize,
       project,
       ray,
@@ -2772,11 +2840,13 @@
       setScale: () => { },
       releaseGeometry: () => { },
       prepareScene: () => { },
+      prepareProjection: () => { },
       prepareGeometry: () => true,
       prepareGeometrySteps: function* () {},
       prepareSteps: function* () { },
       // Canvas has no resident GPU geometry records.
       geometryRecords: function* () { },
+      geometryReady: () => true,
       createRig: () => null,
       releaseUnused: (live) => { BL.models.addLods(live); canvasShades.release(live); if (environment.source && !live.has(environment.source.geometry)) destroyEnvironment(); return 0; },
       dispose: () => {

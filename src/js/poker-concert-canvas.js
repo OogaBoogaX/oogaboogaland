@@ -136,7 +136,8 @@
           let nx=w[0]*f[i]+w[4]*f[i+1]+w[8]*f[i+2],ny=w[1]*f[i]+w[5]*f[i+1]+w[9]*f[i+2],nz=w[2]*f[i]+w[6]*f[i+1]+w[10]*f[i+2];
           const len=Math.hypot(nx,ny,nz)||1;nx/=len;ny/=len;nz/=len;
           const e=Math.min(1,f[i+6]*node.glow), hemi=Math.max(frame.ambient,frame.ground+(frame.sky-frame.ground)*(.5+.5*ny));
-          const key=Math.min(1,hemi+.7*frame.direct*Math.max(frame.diffuse,nx*light[0]+ny*light[1]+nz*light[2]))*(1-e)+1.1*e;
+          const lit=Math.min(1,hemi+.7*frame.direct*Math.max(frame.diffuse,nx*light[0]+ny*light[1]+nz*light[2]));
+          const key=(node.oogaBody?frame.bodyFill(lit):lit)*(1-e)+1.1*e;
           let r=key,b=key,h=key;
           for(let j=0;j<count*8;j+=8){
             const x=lights[j]-px,y=lights[j+1]-py,z=lights[j+2]-pz,d2=x*x+y*y+z*z,radius=lights[j+3];

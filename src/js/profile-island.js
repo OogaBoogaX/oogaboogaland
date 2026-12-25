@@ -7,7 +7,8 @@
 // Opened on another player in the room (`options.player`, their room id, from Online Oogas' names in players.js), the
 // profile carries their voice for this visitor: Mute, a volume slider (voice.js `muteLocal`, `setVolume`, kept per
 // listener as the roster's were) and, while the island can hold one, a duel (duel.js). They follow the player while the
-// profile shows them and grey out once the player has left the room.
+// profile shows them. A synchronized public row can keep voice controls across a door.
+// Local duel eligibility always requires a matching local player.
 // The owner connects an X account by signing in with it (worker/src/x-link.js): the page leaves for X and comes back with
 // `?xlink=<result>`, which `xReturned` (the director's, at the first drawn frame) says over their open profile.
 (() => {
@@ -60,7 +61,18 @@
       try { const res = await askX("DELETE"); return res.ok ? (await res.json()).profile || null : null; } catch { return null; }
     }
   };
+  // Only the two chat panels pass a chat identity. Island proximity audio has its own controls.
+  const controls = BL.audienceTiles.profileControls();
+  let participant = "";
+  const updateChat = () => {
+    const call = BL.chatCall;
+    const audience = participant && call.room && call.state.audience;
+    const row = audience && audience.status === "live" && audience.list.find((p) => p.id === participant);
+    controls.update(call, row, row && call.identity()?.participant);
+  };
   const dialog = BL.characterProfile.create({
+    bedroom: BL.bedroomAccess?.panel, closed: BL.bedroomAccess?.clear,
+    badge: controls.badge, volume: controls.volume, accountMarks: true,
     load,
     save: async (body) => {
       try {
@@ -72,7 +84,7 @@
     },
     mine: () => net.state.backend ? mine() : null,
     lines: (handle) => BL.characters.get(handle)?.voice?.idle || null,
-    preview: async () => !!BL.characterPreview,
+    preview: async () => { await BL.deferred.load("character-preview"); return !!BL.characterPreview; },
     saved: () => { readSayings(); },
     x: () => net.state.xLink ? X : null,
   });
@@ -116,27 +128,40 @@
   // Another player's voice, built once a page and filled for whoever's profile carries it.
   const V = BL.voice;
   let voice = null, voiceFor = 0;
+  // Keep listener preferences keyed by account. Never bind a visible
+  // profile to a namesake or promote a directory row into a local actor.
+  const member = (id, handle) => {
+    const local = net.remotes.get(id), row = net.state.siteRoster?.rows?.get(id);
+    if (local && (!row || row.zone === local.zone)) return local;
+    return row?.profile && row.profile.toLowerCase() === handle.toLowerCase() && row.audio & 1 ? row : null;
+  };
+  const target = () => voiceFor && member(voiceFor, dialog.handle);
+  const localTarget = () => !!voiceFor && net.remotes.has(voiceFor) && target() === net.remotes.get(voiceFor);
+  const canLink = () => net.state.voiceLinks && target() &&
+    (localTarget() || !!(net.state.siteRoster?.rows?.get(voiceFor)?.audio & 1));
   const buildVoice = () => {
     const el = (tag, cls, text) => { const n = document.createElement(tag); n.className = cls; if (text) n.textContent = text; return n; };
     const box = el("section", "profile-section profile-voice"), head = el("h3", "profile-section-head", "Voice");
     const mute = el("button", "profile-voice-mute"), label = el("label", "profile-voice-label", "Volume");
     const slider = el("input", "profile-voice-range"), value = el("output", "profile-voice-value"), away = el("p", "profile-voice-away", "Not on the island right now.");
     const duel = el("button", "duel-button profile-duel", "Challenge to a duel");
-    mute.type = duel.type = "button";
+    const link = el("button", "profile-voice-mute profile-link");
+    mute.type = duel.type = link.type = "button";
     slider.type = "range"; slider.id = "profile-voice-range"; label.htmlFor = slider.id; value.htmlFor = slider.id;
     slider.min = "0"; slider.max = String(V.VOLUME_MAX * 100); slider.step = "5";
     const row = el("div", "profile-voice-row");
     row.append(mute, label, slider, value);
-    box.append(head, row, away, duel);
-    mute.addEventListener("click", () => { if (net.remotes.has(voiceFor)) V.muteLocal(voiceFor, !V.mutedLocally(voiceFor)); });
-    slider.addEventListener("input", () => { if (net.remotes.has(voiceFor)) V.setVolume(voiceFor, Number(slider.value) / 100); });
-    duel.addEventListener("click", () => { if (BL.duel && BL.duel.challenge(voiceFor)) dialog.close(); });
-    voice = { box, mute, slider, value, away, duel };
+    box.append(head, row, link, away, duel);
+    mute.addEventListener("click", () => { if (target()) V.muteLocal(voiceFor, !V.mutedLocally(voiceFor)); });
+    slider.addEventListener("input", () => { if (target()) V.setVolume(voiceFor, Number(slider.value) / 100); });
+    link.addEventListener("click", () => { if (canLink()) net.toggleVoiceLink(voiceFor); });
+    duel.addEventListener("click", () => { if (localTarget() && BL.duel && BL.duel.challenge(voiceFor)) dialog.close(); });
+    voice = { box, mute, slider, value, away, link, duel };
   };
   // Drawn again on every change of voice, room or duel while the profile shows the box; nothing otherwise.
   const paintVoice = () => {
     if (!voice || !voice.box.isConnected) return;
-    const rec = net.remotes.get(voiceFor), here = !!rec, muted = here && V.mutedLocally(voiceFor);
+    const rec = target(), here = !!rec, muted = here && V.mutedLocally(voiceFor);
     const level = here ? V.volumeOf(voiceFor) : 1, words = `${Math.round(level * 100)}%`, who = rec ? rec.display : "this player";
     voice.mute.disabled = voice.slider.disabled = !here;
     voice.mute.setAttribute("aria-pressed", String(muted));
@@ -146,11 +171,17 @@
     voice.slider.setAttribute("aria-label", `Volume for ${who}`); voice.slider.setAttribute("aria-valuetext", words);
     voice.value.textContent = words;
     voice.away.hidden = here;
-    voice.duel.hidden = !(here && BL.duel && BL.duel.offered(voiceFor));
+    voice.link.hidden = !canLink();
+    if (!voice.link.hidden) {
+      const state = net.voiceLink(voiceFor);
+      voice.link.textContent = state === "linked" ? "Break voice link" : state === "asked" ? "Cancel voice link request"
+        : state === "incoming" ? "Accept voice link" : "Request voice link";
+    }
+    voice.duel.hidden = !(localTarget() && BL.duel && BL.duel.offered(voiceFor));
   };
   // Reporting another player's Ooga (worker/src/character-moderation.js), and for Team Ooga Booga acting on it at once.
   const REASONS = [["look", "How it looks"], ["words", "Words on it or in its lines"], ["behaviour", "What they say or do"], ["impersonation", "Pretending to be someone"], ["other", "Something else"]];
-  let care = null, careFor = "";
+  let care = null, careFor = "", seen, roomSeen;
   const buildCare = () => {
     const el = (tag, cls, text) => { const n = document.createElement(tag); n.className = cls; if (text) n.textContent = text; return n; };
     const box = el("section", "profile-section profile-care"), head = el("h3", "profile-section-head", "Report this player");
@@ -166,9 +197,15 @@
       } catch { /* Said below. */ }
       if (careFor === handle) said.textContent = words;
     };
-    send.addEventListener("click", () => post("/api/characters/report", { reason: why.value }, "Thank you. A moderator will look."));
+    const report = details => post("/api/characters/report", { reason: why.value, ...details }, "Thank you. A moderator will look.");
+    // Capture when the profile opens. An intervening sync must never
+    // silently transfer a report to the replacement.
+    send.addEventListener("click", () => report(why.value === "behaviour" ? {} : { revision: seen }));
+    const room = el("button", "profile-voice-mute", "Report room décor");
+    room.type = "button";
+    room.addEventListener("click", () => { if (roomSeen) report(roomSeen); });
     row.append(why, send);
-    box.append(head, row);
+    box.append(head, row, room);
     if (net.state.moderator) {
       const team = el("div", "profile-voice-row");
       // An Ooga in the cast goes back to the copy built into the island, which only a change to the island takes out.
@@ -186,22 +223,108 @@
       box.append(team);
     }
     box.append(said);
-    care = { box, said };
+    care = { box, room, said };
   };
   V.subscribe(paintVoice); net.subscribe(paintVoice); net.subscribeRoster(paintVoice); net.subscribeDuel(paintVoice);
+  // Reuse the profile's existing aside. Re-check the live player on click, including
+  // after a model refresh or an account change while the editor is open.
+  const petBox = document.createElement("section"), petButton = document.createElement("button");
+  const petHint = document.createElement("p");
+  petBox.className = "profile-section";
+  petButton.className = "profile-voice-mute"; petButton.type = "button";
+  petHint.className = "profile-voice-away"; petHint.setAttribute("role", "status");
+  petBox.append(petButton, petHint);
+  const petOwner = handle => {
+    const c = BL.petPresence.player, name = mine()?.toLowerCase();
+    return name && name === handle.toLowerCase() && c?.traits.name.toLowerCase() === name ? c : null;
+  };
+  const paintPet = () => {
+    if (!petBox.isConnected) return;
+    const c = petOwner(dialog.handle), s = BL.equipment.state;
+    petBox.hidden = !c || !s.supported;
+    petButton.disabled = !c?.pet || !s.loaded || s.busy;
+    petButton.textContent = s.record.trip > 0 ? "Show pet" : "Hide pet";
+    petHint.textContent = s.busy ? "Saving…" : s.error || (!c?.pet ? "No pet selected" : "");
+    petHint.hidden = !petHint.textContent;
+  };
+  petButton.addEventListener("click", async () => {
+    const c = petOwner(dialog.handle), pet = c?.pet;
+    if (!pet || !petBox.isConnected || !dialog.node?.open) return;
+    const away = BL.equipment.state.record.trip > 0;
+    const hint = pet.mount ? "Land and dismount first" : pet.solo ? "Return to Ooga first"
+      : c.hop || c.hopV || c.jet?.thrust ? "Land first"
+      : c.camp?.seat || c.grabbedBy || c.ladder?.plane || pet.hold || !away && (!pet.warm || !pet.node.visible || pet.mode) ? "Stand on open ground first" : "";
+    if (hint) { petHint.textContent = hint; petHint.hidden = false; return; }
+    await BL.equipment.setAway(!away);
+    paintPet();
+  });
+  BL.equipment?.subscribe(paintPet);
+  net.subscribe(paintPet);
+  // This visitor alone sees these choices. Keep restore available on
+  // their own profile after a player goes offline or changes their login.
+  const looks = document.createElement("section");
+  looks.className = "profile-section profile-care";
+  const lookControls = (handle, self) => {
+    looks.replaceChildren();
+    const visibility = BL.characters.visibility;
+    if (!visibility || !BL.characterLive) return null;
+    const button = (text, run) => {
+      const b = document.createElement("button");
+      b.className = "profile-voice-mute"; b.type = "button"; b.textContent = text;
+      b.addEventListener("click", run);
+      looks.append(b);
+    };
+    if (self) {
+      for (const [id, name] of visibility.entries()) button("Restore @" + name + " on this device", () => {
+        BL.characterLive.setHidden(name, false, id);
+        lookControls(handle, true);
+      });
+    } else {
+      const hide = !visibility.hidden(handle);
+      button((hide ? "Hide" : "Restore") + " custom look & actions", () => {
+        if (BL.characterLive.setHidden(handle, hide)) {
+          if (!BL.characters.get(handle)) dialog.refresh(handle);
+          lookControls(handle, false);
+        } else looks.append("Restore another look first. This device can hide 256 players.");
+      });
+    }
+    return looks.childElementCount ? looks : null;
+  };
+  const personal = document.createElement("div");
   BL.profileOpen = (handle, options) => {
+    participant = options?.participantId || "";
+    if (options?.commons && BL.chatCall.room) {
+      const login = handle.toLowerCase();
+      participant = BL.chatCall.state.audience.list.find((p) => p.id.startsWith("gh:") && p.login.toLowerCase() === login)?.id || "";
+    }
+    updateChat();
     const own = signedOutOwn(handle);
-    const player = options && Number.isSafeInteger(options.player) && net.remotes.has(options.player) ? options.player : 0;
+    const player = options && Number.isSafeInteger(options.player) && typeof handle === "string" &&
+      member(options.player, handle) ? options.player : 0;
     if (player && !voice) buildVoice();
-    const reportable = player && net.state.me && net.state.characterRepos;
+    const name = BL.characters.get(handle)?.handle || handle;
+    const self = !!own || name.toLowerCase() === mine()?.toLowerCase();
+    const controls = lookControls(name, self);
+    seen = BL.characterLive?.observedRevision?.(name);
+    roomSeen = BL.mainRoom?.observed?.(BL.characters.ownerOf(name));
+    const reportable = !self && (player || seen || roomSeen) && net.state.me && net.state.characterRepos;
     if (reportable) {
       if (!care) buildCare();
-      careFor = BL.characters.get(handle)?.handle || handle;
+      careFor = name;
+      care.room.hidden = !roomSeen;
       care.said.textContent = "";
-      voice.box.append(care.box);
+      if (player) voice.box.append(care.box);
     } else if (care) care.box.remove();
     voiceFor = player;
-    const opened = dialog.open(own ? own.profile ? own.profile.handle : handle : handle, { ...options, ...own, aside: player ? voice.box : null });
+    let aside = player ? voice.box : BL.equipment?.state.supported && petOwner(handle) ? petBox : null;
+    if (player && controls) voice.box.append(controls);
+    if (!player && (controls || reportable)) {
+      personal.replaceChildren(...[aside, controls, reportable && care.box].filter(Boolean));
+      aside = personal;
+    }
+    BL.bedroomAccess?.show(name, self, player, options?.guests);
+    const opened = dialog.open(own ? own.profile ? own.profile.handle : handle : handle, { ...options, ...own, aside });
+    if (aside === petBox || aside === personal) paintPet();
     paintVoice();
     return opened;
   };
@@ -234,5 +357,5 @@
     show();
     if (lead && !shown && !net.state.resolved) stop = net.subscribe(show);
   };
-  BL.profileIsland = { dialog, readSayings, xReturned };
+  BL.profileIsland = { dialog, readSayings, xReturned, updateChat };
 })();

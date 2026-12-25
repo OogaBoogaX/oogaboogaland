@@ -79,6 +79,7 @@
     return geo;
   };
   const create = ({ renderer, onOpen, onClose, onRefused }) => {
+    const touch = window.matchMedia("(pointer: coarse)").matches;
     const dialog = document.getElementById("chalk-modal"), frame = document.getElementById("chalk-frame");
     const canvas = document.getElementById("chalk-canvas"), ctx = canvas.getContext("2d", { alpha: false, willReadFrequently: true });
     const pointer = document.getElementById("chalk-pointer"), held = document.getElementById("chalk-held"), caret = document.getElementById("chalk-caret"), typeInput = document.getElementById("chalk-type-input"), hint = document.getElementById("chalk-hint");
@@ -328,15 +329,17 @@
       keyboard.setAttribute("aria-pressed", String(tool === "k"));
       pointer.classList.toggle("eraser", tool === "e");
       pointer.classList.toggle("upright", turn === 2);
-      eraser.setAttribute("aria-label", tool === "e" ? `Eraser, held ${turn === 2 ? "upright" : "sideways"}. Click again or press R to turn it` : "Eraser");
+      eraser.setAttribute("aria-label", tool === "e" ? `Eraser, held ${turn === 2 ? "upright" : "sideways"}. ${touch ? "Tap again" : "Click again or press R"} to turn it` : "Eraser");
       if (tool !== "e") held.style.width = held.style.height = "";
       frame.classList.toggle("has-tool", !!tool);
       frame.classList.toggle("typing", tool === "k");
       caret.hidden = tool !== "k";
       if (tool === "k") { pointer.classList.remove("visible"); placeCaret(); typeInput.focus({ preventScroll: true }); }
       else { typeInput.blur(); typeHistory.length = 0; }
-      hint.textContent = tool === "e" ? "Drag to erase · Click Eraser again or press R to turn it" : tool === "c" ? "Drag on the board to write · Esc to leave"
-        : tool === "k" ? "Type to write · Click board to place cursor · Enter for a new line" : "Pick up the chalk, eraser, or keyboard";
+      if (tool === "e") hint.textContent = touch ? "Drag to erase · Tap Eraser again to turn it" : "Drag to erase · Click Eraser again or press R to turn it";
+      else if (tool === "c") hint.textContent = touch ? "Drag on the board to write" : "Drag on the board to write · Esc to leave";
+      else if (tool === "k") hint.textContent = touch ? "Tap the board to place the cursor, then type" : "Type to write · Click board to place cursor · Enter for a new line";
+      else hint.textContent = "Pick up the chalk, eraser, or keyboard";
     };
     const movePointer = (e) => {
       lastMove = e;

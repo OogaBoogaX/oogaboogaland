@@ -1,38 +1,95 @@
 # The banner's bell and review notices
 
-Every notification for a signed-in visitor sits under one bell in the banner, beside Sign out, Controls and Sound. It
+Every notification for a signed-in visitor sits under one bell in the banner, beside Menu. It
 holds two kinds:
 
 - **On the island**: what the panels count while the visitor is not looking at them. Players signing in and out
   (`players.js`), runs of new lines in The Commons (`chat.js`) and requests to speak in a hosted chat (`cloud-panel.js`).
   `sheet.js` keeps these lines for the page (`notices`, `subscribeNotices`).
 - **Your updates**: reviews and merges of the visitor’s pull requests, plus **Character updated** when a new baked
-  character revision (including a pet edit) is accepted from their own repository. The Worker keeps these for a week
-  and pushes them privately to the owner. Character receipts link to the accepted commit and confirm publication,
+  character revision (including a pet model edit) is accepted from their own repository, the mainland expansion notice for custom-room owners and private bedroom grants.
+  A grant links to the owner's current room on the map. Removing access deletes the link silently.
+  Dismissing a notice never changes access.
+  Switching companions in a [pet collection](character-repos.md#personal-pets) alone sends no receipt. The Worker keeps these for a week
+  and delivers them privately to the owner. Character receipts link to the accepted commit and confirm publication,
   not on-screen rendering. An unchanged, invalid or withdrawn revision produces no receipt.
 
-The panels' own bells are gone. A closed tab still shows its own count.
+A live knock appears in the same bell with Give Room Access and Decline.
+It expires after a minute. Turning on Do Not Disturb clears pending
+requests in the local doors preview. Only a successful grant produces a receipt.
+Unlike saved updates, knocks never accumulate for offline owners.
+
+Menu shows the unread count for each panel.
+
+## Room guidance
+
+With personal bedrooms enabled, **Your updates** can also show one current
+room task. Select a row with a door to find it on the map. The bell checks
+when signing in, reconnecting, opening the list and after room actions.
+Reading it clears the count for that task this visit. No pop-up or receipt
+is sent. A reservation hint expires with the hold.
+
+| Your situation | Next step |
+| --- | --- |
+| A door reserved for you | Copy the claim prompt in Room controls, publish and check before expiry |
+| First in line | Wait for the reservation to end |
+| Missing file or invalid design | Restore the room file or validate and preview the proposed correction |
+| A door conflict or change during publication | Recheck the current assignment before trying again |
+| A repository update or a move leaves furniture blocked | Review the highlighted item at your door |
+| Private layouts kept after relinking | Preview in My Room and confirm a selection to show it |
+
+The migration card handles a room sync problem when it already offers a
+repair. When **Check now** clears that problem the bell checks for the
+next room step. A temporary read failure keeps the original reservation
+deadline and read status. Players without a pending step see no room task. Leaving a room
+unfurnished is a complete choice.
 
 ## Moving your Ooga (`src/js/character-move.js`)
 
-A player whose Ooga is still in the island's own code gets a notice that stays until it lives in their own
-`ooga-characters` repository ([character-repos.md](character-repos.md)). It is pinned first in the bell's list and counts
-on the bell. On a desktop it is also a card under the rail, which × puts away for that visit; on a phone one toast points
-at the bell. **Clear all** leaves it. The island knows from `GET /api/characters/repo`, asked once an account a page, so
-nobody is asked whose Ooga is already published.
+The signed-in owner sees one pinned card for the work still to do. It counts once. **Clear all**
+leaves it in the bell. On desktop, × puts away the pop-up for this visit. On a phone a toast
+points to the same card. There is no broadcast or new inbox record.
 
-**Copy message for my clanker** is the whole of it. It copies a message that asks the player's own agent to do the job
-(`promptOf`), and downloads `<handle>-ooga.json`: their Ooga baked in the page from the cast's own code, in the look
-saved with their account (`bakeOwn`), checked by the same validator. The agent makes the public repository and pushes
-that file and `ooga.json`. It needs `gh`, and no build, clone or GitHub App. While the tab shows, the page then asks
-`POST /api/characters/repo/sync` every 20 s for up to 20 minutes, passes on anything the island refused, and drops the
-notice once the Ooga is published. The browser remembers for two days that this account copied the message
-(localStorage `oogaboogaland.move-asked.<id>`, gone once the Ooga has moved), so a page loaded meanwhile looks too.
+| What the island sees | What the card offers |
+| --- | --- |
+| A custom cast look without a personal publication | Start a public `ooga` repository or use the linked one. Download the current look for review |
+| A linked `ooga-characters` repository | Rename in place, preserving the numeric ID and history |
+| Standard 1 | Move the declared folders and manifest together to standard 2, preserving character data |
+| A published cast design without the usual editable file | An optional check for alternate sources and a [local comparison](character-repos.md). A missing conventional path alone cannot prove the source is absent |
+| A published design with missing backup files | Only the missing current portrait, original builder, individual fit or historical Chat tile. Pinned offline copies use their reviewed files, including the original shell |
+| A sync problem | Resolve that first. A pause or daily limit calls for waiting. A room problem calls for checking the room |
+| A current layout with no known steps | No migration card |
+
+**Copy message for my clanker** combines the known steps. The agent checks ownership and asks before
+publishing or renaming. Only an unpublished cast look downloads `<handle>-ooga.json`, baked as worn.
+Existing published designs stay in place, including those under a former name. An editable builder
+is optional. The island never requires a pet, outfit, movement or bedroom for migration.
+
+The copied message asks owners with a standard 1 checkout to
+[plan and verify the move](character-repos.md#upgrade-a-standard-1-checkout)
+before adding backups. For missing source it preserves the published body
+even when an older rig needs authoring help. Owners can compare the
+[individual files](character-repos.md#check-a-published-migration) locally.
+
+The [completion tool](character-repos.md#finish-a-partial-migration) prepares additions outside
+the checkout. The bell uses file presence only. It never certifies a source, approves new
+artwork or compares a player's work with the island fallback. Verify the live body and offline
+archive separately. A generic Chat portrait never becomes a player task.
+
+The private [repository status](character-repos.md) is read on sign-in and when the player's
+character changes. **Check now** also finds a rename, layout change or file-only commit.
+If metadata is temporarily unavailable during an update, the card offers a retry.
+After a handoff the visible page checks every 20 seconds for up to 20 minutes. When only
+optional files or a metadata retry remain, automatic checks read the synced commit without
+using the owner's daily file checks. **Check now** still requests a fresh sync. The account's
+copy time in localStorage lets a reload resume checks for up to two days. Successful completion
+clears it. A timeout on reload resumes the retry card only for a recent handoff.
+A publishing hold stops polling.
 
 Folded under it, for a player with no agent, where the Worker can save to repositories:
 
 1. **Make your repository** opens GitHub's new repository page with the name, description and public already filled in.
-   The player turns on **Add README**, since the island cannot save to an empty one, and creates it.
+   Add a README, then create `ooga.json` containing `{"standard":2,"characters":[]}` to opt in.
 2. **Let the island save to it** opens the GitHub App's install page, for that one repository.
 3. **Move my Ooga** looks for the repository at once, says what is missing if it cannot be used yet, and otherwise
    opens the studio on their Ooga, where **Save my look** bakes it and writes it there.
@@ -44,12 +101,12 @@ Folded under it, for a player with no agent, where the Worker can save to reposi
 - **Signed out**, which has none of them, its list holds only a line on what signing in brings and Sign in with GitHub
   (`net.login`), or, on a page with no backend, a line saying this copy can't sign in; no rows, Clear all or foot.
 - **Opening it reads everything.** Pressing the bell opens the list under it. Unseen reviews are marked seen on the
-  page, and each one gets an orange dot while the list stays open. Each counted tab hears `sheetview`
-  (`sheet.acknowledge`), just as opening the tab would, so `players.js`, `chat.js` and `cloud-panel.js` clear their own
+  page, and each one gets an orange dot while the list stays open. Each counted panel hears `sheetview`
+  (`sheet.acknowledge`), just as opening the panel would, so `players.js`, `chat.js` and `cloud-panel.js` clear their own
   counts. The island lines that were read move into the list's snapshot, newest first, at most 12, with an "N earlier"
   line for the rest. They stay there until the next lines arrive or the page closes.
 - **Island rows** are buttons. Each shows how long ago its line was heard (a run of messages, its latest), as a review
-  row does; the "N earlier" line and the pop-up cards show none. Pressing one closes the list and opens that tab
+  row does; the "N earlier" line and the pop-up cards show none. Pressing one closes the list and opens that panel
   (`sheet.selectTab`).
 - **Review rows** link to the review on GitHub, in a new tab with `noopener noreferrer`. Each shows:
   - the reviewer's picture from this origin (`/api/avatar/<id>`), or their initial if it does not load. Watchtower
@@ -72,7 +129,7 @@ Folded under it, for a player with no agent, where the Worker can save to reposi
 - **A new review** rings the bell (no animation under reduced motion) and plays a soft two-note chime. The chime plays only
   after the page has had a gesture, at the game sounds' level, and never while muted. An `aria-live` line says it
   politely, for example "New review on #1125: 10 required fixes". Island notices do not ring, because they already toast.
-- **Pop-ups.** On a desktop in the new layout (`popsUp`: not `ui=classic`, wider than 720px, a fine pointer) each new review
+- **Pop-ups.** On a desktop (`popsUp`: wider than 720px, a fine pointer) each new review
   and each island line the panels add (`sheet.subscribeNotices` hands the bell the line it added or grew) also pops up
   under the rail as a card made from its list row (`#notification-pops`): at most three, newest on top, each gone after
   six seconds unless the pointer rests on them, a run of messages in The Commons growing in its one card. A click does
@@ -83,21 +140,27 @@ Folded under it, for a player with no agent, where the Worker can save to reposi
   BroadcastChannel.
 - **When reviews are read.** There is no timer. The page reads them on sign-in, on each room welcome (a page back from a
   dropped socket picks up what it missed), and when a tab that is shown again has not read them for a minute.
-- **Placement.** The list opens under the bell and stays inside the window. On a phone (640 px or narrower) the banner's
-  Sign out button stays hidden while the bell shows; Sign out is still in Contributing Oogas. Signed out there, the classic banner's Sign in
-  button stays and the bell steps aside, since it would only offer the same.
+- **Placement.** The list opens under the bell beside Menu and stays inside the window. Sign out lives in Menu.
 - **Controller.** A pad drives the list through `pad-focus.js` (`#notifications` is one of its layers).
 - **Moving your Ooga.** See below; `&move=1` beside the fixture shows it.
 - **Fixture.** `?debug=1&reviews=fixture` shows five samples (four reviews and a merge), signed in or not, and reads none.
 
 ## The Worker (`worker/src/review-notices.js`)
 
+### Mainland room update
+
+After the wider rooms go live, the release sends one bell entry per affected account.
+The entry links to [the layout change](https://github.com/OogaBoogaX/oogaboogaland/issues/1764).
+The page reads it on the usual bell refresh, including on the next sign-in. The Worker
+uses a reserved negative ID for this account-scoped entry. It shares the bell's retention,
+seen and dismissal rules.
+
 ### Character receipts
 
 The character publisher stores one receipt transactionally with an accepted revision, deduped by player, handle,
 commit and digest. Its signed-in owner can read, mark seen and dismiss it through the same bell endpoints; other
 accounts cannot. The numeric API ID is negative to keep it distinct from GitHub IDs. The most recent 30 total notices per account (reviews,
-merges and character updates together) stay for up to one week. Account deletion removes them.
+merges, room and character updates together) stay for up to one week. Account deletion removes them.
 
 ### Webhook: `POST /api/github/webhook`
 

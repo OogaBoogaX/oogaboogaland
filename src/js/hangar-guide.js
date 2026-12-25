@@ -1,3 +1,6 @@
+// Her greeting, tour and questions are off with the island's pop-up (`POPUP` in `hub-guide.js`): she flies her round of
+// `WORK` (`tess-round.js`) and can be lent, as below. The next paragraph is her with it on (`debug=1&tesspopup=1`).
+//
 // Tess in the Lightning Jet Hangar, on the island guide's machinery (`hub-guide.js`, handed the hangar's own tables as
 // `guide`): she works the hangar's machines with her beam, notices a visitor walking in once a page and offers the
 // hangar's tour, a stop at each of its sights, until this browser has answered it; a tap on her brings it at any time.

@@ -262,6 +262,11 @@
               if (own && own.handle.toLowerCase() === handle) { player = rec.id; break; }
               if (!driver && rec.body && rec.body.toLowerCase() === handle) driver = rec.id;
             }
+            if (!player && BL.net.state?.siteRoster?.rows) {
+              for (const rec of BL.net.state.siteRoster.rows.values()) {
+                if (rec.profile?.toLowerCase() === handle) { player = rec.id; break; }
+              }
+            }
             if (!player) player = driver;
           }
           BL.profileOpen(row.contributor.name, player ? { player } : undefined);
@@ -284,7 +289,7 @@
       own.sinceResize.observe(facts);
       row.name.setAttribute("aria-controls", box.id);
     };
-    // The face is drawn once a page a contributor, when there is one to draw (the app's face sheet may still be coming:
+    // The face is drawn once per installed appearance, when there is one to draw (the app's face sheet may still be coming:
     // a face drawn later fills every open strip again through `faceChanged`).
     const paintFace = (row) => {
       const strip = row.nodes.stats, contributor = row.contributor;
@@ -462,9 +467,14 @@
       if (own.sort === "most") sortRoster();
     };
     // Faces that arrived after a strip opened.
-    const faceChanged = (reset = false) => {
+    const faceChanged = (reset = false, handle = null) => {
       if (reset) own.faces.clear();
-      for (const row of rosterRows.values()) if (row.open) paintFace(row);
+      const key = handle?.toLowerCase();
+      for (const row of rosterRows.values()) {
+        if (key && row.contributor.name.toLowerCase() !== key) continue;
+        if (key) own.faces.delete(row.contributor.name);
+        if (row.open) paintFace(row);
+      }
     };
     const dispose = () => listeners.abort();
     return { rows: rosterRows, setRow, showOnline, statsChanged, faceChanged, contributionsOf, dispose };

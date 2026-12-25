@@ -1017,17 +1017,26 @@
 
   // The hub's end. Beyond the shield, the factory's bolt glows at the end of the tunnel against a dark wall, so the
   // path pulls people in: the smooth bolt, not the voxel one. A plain start, to be dressed further later.
-  const ROOF_TUBE = { x: 0, z: -2, height: 1.6, radius: 0.29 };
+  const { ROOF_TUBE } = BL.caves;
   const outletShaft = (depth) => lathe({ profile: [[0.35, -depth], [0.35, 0], [0.29, 0], [0.29, -depth], [0.35, -depth]], segments: 16, color: IRON_DK });
   const bananaOutlet = cached(() => {
     const h = ROOF_TUBE.height;
     return shaded([
       lathe({ profile: [[0.4, 0], [0.35, 0.15], [0.35, h - 0.25], [0.46, h - 0.1], [0.46, h], [0.4, h], [0.29, h - 0.25], [0.29, 0], [0.4, 0]], segments: 16, color: IRON_DK }),
+      lathe({ profile: [[ROOF_TUBE.radius, h - 0.4], [0, h - 0.4]], segments: 16, color: "#090a10" }),
       moved(torus(0.37, 0.04, ORANGE, 0, 16, 6), 0, 0.45, 0),
       moved(torus(0.37, 0.04, ORANGE, 0, 16, 6), 0, h - 0.45, 0),
       moved(torus(0.46, 0.035, BRASS, 0, 16, 6), 0, h - 0.04, 0)
     ]);
   });
+  // The chimney over the roof opening `island` was cut with, for a scene that shows the island without the hub's cave
+  // fronts. The hub stands its own in the mouth's group.
+  const roofChimney = (island) => {
+    const { x, z, y, bottom } = island.roofOpening, base = y + 0.05, { createNode, addChild } = BL.scene;
+    const chimney = createNode({ position: { x, y: base, z }, geometry: bananaOutlet() });
+    addChild(chimney, createNode({ geometry: outletShaft(base - bottom) }));
+    return chimney;
+  };
   const hubTunnel = cached(() => {
     // The boards stop just inside where the mouth's stone meets the island's grass and path, which lies on the terrain's
     // grid at up to z 0.1 across the width of the mouth, so none of them lies over either.
@@ -1692,7 +1701,7 @@
     return geo;
   };
   BL.factoryModels = {
-    FLOOR_BIAS, LAYOUT, LEVEL, HALL, WALL_LEAN, STATION_BACK, KORTIK, kortikAt, kortikFrom, kortikLamps, kortikLights, stationX, stationZ, SHIELD_Z, porchOf, FORGE_TRACKS, FORGE_STORES, FORGE_CY, SHAFTS, LINE_STEP, COIN_R, forgeWave, COILS, banner, TUNNEL_SIGN, TUNNEL_POST, EXIT_Z, CONDUIT_SAMPLES, TUNNEL_THEMES, STEP, sat, satFailed, REB, TRE, COOK, ROOF_TUBE, bananaOutlet, outletShaft, KIOSK, donationCorner, BOARD, LOOKOUT_BEAM, STUDY, label, lanterns, hubTunnel, hubWindow, bakeWindow, windowLights, outsideView, hangarEntry, HANGAR_DOOR, hangarLamps, hangarLanding, beam, moved, turnedY, smoothBolt, smoothBitcoin, bitcoinOutline
+    FLOOR_BIAS, LAYOUT, LEVEL, HALL, WALL_LEAN, STATION_BACK, KORTIK, kortikAt, kortikFrom, kortikLamps, kortikLights, stationX, stationZ, SHIELD_Z, porchOf, FORGE_TRACKS, FORGE_STORES, FORGE_CY, SHAFTS, LINE_STEP, COIN_R, forgeWave, COILS, banner, TUNNEL_SIGN, TUNNEL_POST, EXIT_Z, CONDUIT_SAMPLES, TUNNEL_THEMES, STEP, sat, satFailed, REB, TRE, COOK, ROOF_TUBE, bananaOutlet, outletShaft, roofChimney, KIOSK, donationCorner, BOARD, LOOKOUT_BEAM, STUDY, label, lanterns, hubTunnel, hubWindow, bakeWindow, windowLights, outsideView, hangarEntry, HANGAR_DOOR, hangarLamps, hangarLanding, beam, moved, turnedY, smoothBolt, smoothBitcoin, bitcoinOutline
   };
   // Private lexical bindings used by the scene-only extension; read once when that group evaluates.
   BL.factoryModelsSceneKit = { BL, BOARD, BOARD_FACE, BOARD_VALUES, BRASS, BRONZE, BRONZE_DK, CAP, CAP_BLUE, CAP_ORANGE, COILS, COIN_R, CONDUIT_SAMPLES, CONSOLE, COOK, COPPER, COPPER_DK, CRYSTAL, CYAN, FALLS, FLOOR, FORGE_CONSOLE, FORGE_CY, FORGE_TRACKS, GOLD, HALL, HANGAR_DOOR, HANGAR_SET_BACK, IRON_BK, IRON_DK, IRON_LT, KIOSK, LABEL_FONT, LAYOUT, LEVEL, LINE_STEP, LOOKOUT_BEAM, MONITORS, ORANGE, PORCH_HALF, REB, RING_BRIDGES, SHAFTS, STEP, STONE, STONE_DK, STUDY, TAU, TIMBER, TIMBER_DK, TIMBER_LT, TRE, TUNNEL_BOX, TUNNEL_POST, TUNNEL_THEMES, WALL_LEAN, along, banner, beam, bevelBox, box, cached, chain, columnParts, conduitPath, deckParts, donationCorner, face, flame, forwardLathe, gem, geometry, groundUnder, hangarEntry, hexToRgb, label, labelCache, lanternParts, lathe, makeVox, merge, models, moved, mulberry32, networkGlyph, noShadow, outcropTop, outcrops, plate, porchOf, prism, pushVert, railParts, railPlan, deckRailing, walkRails, ringLanding, shaded, smoothBitcoin, smoothBolt, span, stairParts, stationX, stationZ, torus, tube, tunnelFrame, HALL_FLOOR, turn, turnedX, turnedY, turnedZ, voxelGeometry };

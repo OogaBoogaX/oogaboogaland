@@ -22,7 +22,8 @@
 //   REPO_TRUCK     armour and a machine: a tow truck that drives left at TRUCK_V, falling as a walker, and parks as a
 //                  gate after TRUCK_RUN, or sooner where TRUCK_LOOK ahead of its front (TRUCK_NOSE ahead of its x, the
 //                  front of its box) is a pit or a solid cell at its feet, so its cab never stands in a wall or over a
-//                  pit.
+//                  pit. The moving truck's vault door blocks shots. When it parks, the door swings open and
+//                  the truck takes damage. Both states are drawn by raid-art-field.js.
 //                  Driving or parked, every TRUCK_DROP it lets a RUNNER out at TRUCK_TROOP_X behind it while it has any
 //                  of its TRUCK_TROOPS left and `attack` holds (a drop skipped, for no attack, no free slot or a spawn
 //                  point inside solid ground, a wall close behind it, keeps its runner for the next). `eTimer` is the seconds since it appeared: driving at a fixed speed, that is
@@ -155,7 +156,7 @@
     if (ctx.wallAt(x, s.ey[i], ctx.RULES.BOX[ctx.POSE.STAND][1])) return;
     if (ctx.spawn(ENEMY.RUNNER, x, s.ey[i], 0) >= 0) s.eBurst[i]--;
   };
-  const truckPark = (s, i) => { s.evx[i] = 0; s.eRoutine[i] = PARKED; };
+  const truckPark = (s, i) => { s.evx[i] = 0; s.eRoutine[i] = PARKED; s.eFlags[i] &= ~FLAG.SHUT; };
   const truckDrive = (ctx, i, dt) => {
     const s = ctx.state;
     let parked = false;
@@ -199,7 +200,7 @@
     hp: 1, tier: 0, points: 200, origin: 0.5, belted: true
   });
   register(ENEMY.REPO_TRUCK, {
-    routines: [truckInit, truckDrive, truckParked, dieStart, dieFade, release], destroyed: 3, flags: FLAG.MACHINE,
+    routines: [truckInit, truckDrive, truckParked, dieStart, dieFade, release], destroyed: 3, flags: FLAG.MACHINE | FLAG.SHUT,
     hp: 12, tier: 2, points: 2000, origin: 1
   });
   register(ENEMY.SPARK, {

@@ -345,6 +345,7 @@
         for (let i = 0; i < N; i++) shown[i] += (o[i] - shown[i]) * f;
         save(st);
         apply(st, shown, smooth(st.k));
+        BL.crew.reseatPet(cave);
         posed.push(st);
         return st.spun;
       },
