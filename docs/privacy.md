@@ -168,8 +168,9 @@ only a task type and, where applicable, a door key and seconds remaining.
 It keeps the read state in this page only, clears it on sign-out and
 creates no notification record. The room feed marks B1 6 as
 reserved while its original owner holds a standard claim. That marker is
-independent of the selected design. All furniture edits stay on the device
-until confirmed.
+independent of the selected design. Furniture edits stay on the device
+until confirmed. Save layout submits the changed pieces together. The
+island checks the final positions before committing the whole arrangement.
 After a successful save the island sends a refresh notice with the room key
 to admitted occupants. When a layout changes or moves, nearby clients with
 interiors enabled can also receive a request to refresh that room's mechanisms.
