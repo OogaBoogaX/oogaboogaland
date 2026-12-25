@@ -15,8 +15,8 @@ const { pictures, comparison } = previewPlan(checkout, out, values);
 
 await withRoomPage(async page => {
   const frames = [];
-  for (const { layout } of pictures) {
-    const png = await page.evaluate(`(${draw})(${JSON.stringify(login)},${JSON.stringify(layout)})`);
+  for (const { layout, art } of pictures) {
+    const png = await page.evaluate(`(${draw})(${JSON.stringify(login)},${JSON.stringify(layout)},null,null,${JSON.stringify(art)})`);
     if (!png?.startsWith("data:image/png;base64,")) throw new Error("Missing preview");
     frames.push(Buffer.from(png.split(",")[1], "base64"));
   }

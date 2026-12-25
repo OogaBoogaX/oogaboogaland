@@ -248,6 +248,43 @@ Seats and turns use a local 1.5 m reach. The same seat toggles off.
 A second turn reverses from the current angle. All state belongs to one
 preview and disappears when it closes.
 
+## Check a migration offline
+
+Start with the door shown in My Room. A move can leave a previous key in
+the owner's file. Check the same document at both doors if they differ.
+
+```sh
+npm run build
+node scripts/interior-preview.mjs --review "$door" "$art" untracked/interior-check
+```
+
+Read `review.json` even when the command reports a clearance failure.
+It identifies the input by SHA-256, lists affected parts and shows how
+far the design exceeds each publication limit. A clear destination may
+still exceed the portable budget. Only detached review accepts reserved
+keys, including HQ 4 (`0,-7,23.25`). This grants no claim or activation.
+For an older draft 0 file, use `--pilot` for diagnostics only.
+
+Keep the owner's source intact. Correct the export with the owner and
+repeat the check. Check the window opening out to both edges and above
+reach, including the 20 cm between the glass and the rear wall. Look
+down into the editor too. Ceiling top faces can hide the entire room.
+Review any interactions separately, since only passive decor is live.
+
+With a valid portable file and an existing Home, stage one proposal
+outside the personal checkout. Keep the proposal offline during review.
+
+```sh
+node scripts/personal-ooga.mjs room-interior "$checkout" Gallery "$art" untracked/proposal
+node scripts/room-preview.mjs "$login" untracked/proposal untracked/compare --compare "$checkout" --door="$door"
+```
+
+Open `untracked/compare/index.html`. Compare Home and every named design.
+The comparison uses the same validated artwork as the editor and records
+content hashes in the diff. The overlay keeps the original artwork bytes.
+It never changes the checkout. Leave existing variations, the owner's
+builder and the published room alone until the owner approves the result.
+
 ## Pilot handoff
 
 - [Cenote](https://github.com/OogaBoogaX/oogaboogaland/issues/1834).
