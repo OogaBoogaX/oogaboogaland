@@ -28,6 +28,7 @@ import { MANIFEST_BYTES, CHARACTERS_PER_REPO, parseManifest, characterPath } fro
 import { characterNotice, pushNoticeToRoom, retainNoticeStatements } from "./review-notices.js";
 import "../../src/js/character-baked.js";
 import "../../src/js/character-movements.js";
+import fallbackPins from "../../src/character-fallbacks.json" with { type: "json" };
 import CAST_ROWS from "./characters.gen.json" with { type: "json" };
 import { allowed, clientIp, fromSite, getSessionFromRequest, json, readBody } from "./http.js";
 import { accountDecision, openJoining, paused, publishingBlocked } from "./open-joining.js";
@@ -836,6 +837,23 @@ const presentAt = async (base, path, signal) => {
   } catch { return null; }
 };
 
+// Only confirm the publication that is actually visible, still under
+// this owner at the checked head. A restored revision may share a digest.
+// A reviewed OBL backup says nothing about the bytes behind repo headers.
+const migrationProgress = async (db, player, handle, state) => {
+  const body = state.characters.find(c => c.handle.toLowerCase() === handle.toLowerCase());
+  if (!body || !state.migration?.named) return null;
+  const row = await db.prepare(`SELECT 'character' AS kind, c.handle AS subject, c.digest, c.movements, c.pets, o.token
+    FROM character_published c JOIN appearance_owners o USING(player_id) JOIN character_repos r USING(player_id)
+    WHERE c.player_id = ? AND c.handle = ? AND c.digest = ? AND r.repo_id = ? AND r.head = ? AND r.error IS NULL`)
+    .bind(player.id, body.handle, body.digest, state.repositoryId, state.head).first();
+  if (!row) return null;
+  const [visible] = await visibleRevisions(db, [row]);
+  if (visible.revoked || visible.digest !== body.digest) return { live: false, reviewedBackup: false };
+  const pin = fallbackPins.characters[handle] || fallbackPins.archives?.[handle];
+  return { live: true, reviewedBackup: pin?.ownerId === player.id && pin.repositoryId === state.repositoryId };
+};
+
 const migrationStatus = async (env, player, handle, state) => {
   const { head, repository, repositoryId, error, characters } = state;
   if (!repositoryId || !repository || !SHA.test(head) || error) return null;
@@ -1059,6 +1077,7 @@ const handleRepo = async (request, env, url) => {
       state.ownerId = player.id;
       state.canExport = !!cast?.migration_files;
       state.migration = await migrationStatus(env, player, found.character.handle, state);
+      if (state.canExport) state.migrationProgress = await migrationProgress(env.DB, player, found.character.handle, state);
     }
     return json(state);
   };

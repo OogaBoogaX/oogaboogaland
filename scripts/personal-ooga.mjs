@@ -392,22 +392,68 @@ export const auditCheckout = (root, row, archived, portrait) => {
   return { status, standard: owner.standard, named: owner.named, missing, review };
 };
 
-const verifyMigration = async (login, repo, list) => {
+// The live body, historical backup and editable files have different
+// references. Never mark a backup verified from a publication alone.
+export const migrationReview = (handle, standard, checks) => {
+  const archive = checks.filter(c => c.path.startsWith("legacy/"));
+  const portrait = !Object.hasOwn(fallbackPins.characters, handle) || checks.some(c => c.path === "portrait.png" && c.status === "match");
+  const backup = portrait && archive.some(c => c.path === "legacy/voxel.js") && archive.every(c => c.status === "match");
+  const complete = standard === 2 && backup && checks.every(c => c.status === "match");
+  return { backup, complete };
+};
+
+const offlineBody = async handle => {
+  const text = readBake(join(cast, "..", "characters-baked", handle + ".json"));
+  if (await digestOf(JSON.stringify(JSON.parse(text))) !== fallbackPins.characters[handle]?.digest)
+    throw new Error("Offline body differs from the reviewed digest for " + handle);
+  return text;
+};
+
+const verifyMigration = async (login, repo, list, out) => {
+  if (out) outside(repo, out);
   const row = ownerCast(login, repo);
   console.log(await published(row, list));
-  const report = (archived, portrait) => {
+  const report = (archived, portrait, candidate, publication) => {
     const checks = verifyFiles(login, repo, row, archived, portrait);
-    console.log(dirname(characterPath(row.standard, row.named)));
+    const { backup, complete } = migrationReview(row.handle, row.standard, checks);
+    const folder = dirname(characterPath(row.standard, row.named));
+    console.log(folder);
     for (const { path, status } of checks) console.log(status, path);
+    if (out) {
+      const lines = ["# " + row.handle + " migration", "", "The body matches the supplied publication list.",
+        backup ? "The historical backup matches OBL." : "The historical backup needs review.",
+        complete ? "All checked files and the layout match." : "There are steps left to review.", "",
+        "![Bundled above, published below](comparison.png)", "",
+        "Compare the bundled look above with your publication below. A later design may differ intentionally.",
+        publication.differences.length ? "Review the changed samples in report.json." : "The sampled views and poses match.", ""];
+      if (row.standard === 1) lines.push("Upgrade the layout before adding files. Preserve the existing folder contents.", "");
+      for (const { path, status } of checks) {
+        const action = status === "match" ? "Matches" : status === "review" ? "Keep and review your version"
+          : path.startsWith("src/") ? "Find the original editable source in your history" : "Check your history for this missing backup";
+        lines.push("- " + action + " — `" + folder + "/" + path + "`");
+      }
+      lines.push("", "Keep this report local. It does not establish ownership or approve any changes.", "");
+      mkdirSync(out, { mode: 0o700 });
+      const save = (name, body) => writeFileSync(join(out, name), body, { flag: "wx", mode: 0o600 });
+      save("comparison.png", png(publication.sheet));
+      save("report.json", json({ handle: row.handle, folder, standard: row.standard, publication: publication.digest,
+        fallback: candidate.digest, differences: publication.differences, backup, complete, checks }));
+      save("README.md", lines.join("\n"));
+      console.log(join(out, "README.md"));
+      if (!complete) process.exitCode = 1;
+    }
     if (checks.some(check => check.status !== "match")) {
       console.log("Keep existing files. Check other source locations, custom artwork and unpublished edits with the owner.");
       process.exitCode = 1;
     }
   };
-  if (Object.hasOwn(fallbackPins.characters, row.handle)) return report();
+  if (Object.hasOwn(fallbackPins.characters, row.handle)) {
+    if (!out) return report();
+    row.offline = await offlineBody(row.handle);
+  }
   await compareCast([row], (handle, differences, text, result, existing) => {
     if (!existing || differences.length) throw new Error(handle + " needs a fresh cast comparison");
-    report(result.archived, existing.portrait);
+    report(result.archived, existing.portrait, result, existing);
   });
 };
 
@@ -497,12 +543,7 @@ export const auditRows = async dir => {
     const { handle } = entry, row = castRow(handle), login = row.github_login || handle;
     const builder = builderFor(castSource(handle), helpers);
     row.helpers = Array.from(builder.matchAll(/^  \/\/ OBL helper (\w+) /gm), match => match[1]);
-    if (Object.hasOwn(offlineSources, handle)) {
-      row.offline = readBake(join(cast, "..", "characters-baked", handle + ".json"));
-      const pin = fallbackPins.characters[handle];
-      if (pin && await digestOf(JSON.stringify(JSON.parse(row.offline))) !== pin.digest)
-        throw new Error("Offline body differs from the reviewed digest for " + handle);
-    }
+    if (Object.hasOwn(fallbackPins.characters, handle)) row.offline = await offlineBody(handle);
     const item = published.get(handle.toLowerCase());
     if (item) {
       const body = readBake(join(dir, item.digest + ".json"));
@@ -606,7 +647,7 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   else if ((command === "legacy" && args.length === 3 && args[2]) || (command === "verify-legacy" && args.length === 2))
     await legacy(...args);
   else if (command === "verify" && args.length === 3) console.log(await verifyBody(...args));
-  else if (command === "verify-migration" && args.length === 3) await verifyMigration(...args);
+  else if (command === "verify-migration" && (args.length === 3 || args.length === 4 && args[3])) await verifyMigration(...args);
   else if (command === "audit" && args.length >= 1 && args.length <= 3) {
     const [out, snapshot, root] = args;
     if (root) outside(root, out);
@@ -640,5 +681,5 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
       if (differences.length) throw new Error(name + " needs review: " + differences.join(", "));
       exportCast(login, handle, bake, args.at(-1), command === "add" ? args[3] : null, text, result.portrait, result.archived);
     }, exact);
-  } else throw new Error("Expected archive <login> <checkout> <new-dir> <origin.json>, upgrade <login> <checkout> <new-plan>, verify-upgrade <login> <checkout> <plan>, complete <login> <checkout> <new-dir>, legacy <login> <checkout> <new-dir>, verify-legacy <login> <checkout>, audit <new-dir> [snapshot-dir [checkouts-dir]], migrate <login> <--new | checkout> <new-dir>, verify <login> <checkout> <published.json>, check <handle ... | --all>, export <login> <handle> <--fresh | bake.json> <new-dir>, add <login> <handle> <--fresh | bake.json> <checkout> <new-dir>, verify-migration <login> <checkout> <published.json>, room <checkout> [<layout.json> <new-dir>] or room-design <checkout | --new> <door> <new-dir> [key=value ...]");
+  } else throw new Error("Expected archive <login> <checkout> <new-dir> <origin.json>, upgrade <login> <checkout> <new-plan>, verify-upgrade <login> <checkout> <plan>, complete <login> <checkout> <new-dir>, legacy <login> <checkout> <new-dir>, verify-legacy <login> <checkout>, audit <new-dir> [snapshot-dir [checkouts-dir]], migrate <login> <--new | checkout> <new-dir>, verify <login> <checkout> <published.json>, check <handle ... | --all>, export <login> <handle> <--fresh | bake.json> <new-dir>, add <login> <handle> <--fresh | bake.json> <checkout> <new-dir>, verify-migration <login> <checkout> <published.json> [new-dir], room <checkout> [<layout.json> <new-dir>] or room-design <checkout | --new> <door> <new-dir> [key=value ...]");
 }
