@@ -451,9 +451,10 @@ export class CrowdController extends DurableObject {
           } else reply = exchange(s, request, now);
         }
       }
-      // Read-only negotiation checks share a single private lease snapshot.
-      // Never rewrite the entire campaign or re-arm its alarm for each peer.
-      if (action === "checkMedia" && s && !s.reason && s.phase !== "drain") return reply;
+      // Active status and media checks only read the current lease. A poll
+      // must not enqueue a new alarm or commit behind the one it observes.
+      // Expiry, grant loss and draining still take the persistence path.
+      if ((action === "status" || action === "checkMedia") && s && !s.reason && s.phase !== "drain") return reply;
       if (s) {
         // Arm the watchdog before returning any authority. A terminal record survives through the
         // entire start window, so a replayed grant cannot restart a stopped campaign.

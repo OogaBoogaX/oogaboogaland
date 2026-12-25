@@ -318,6 +318,29 @@ for (const late of ["request", "reply"]) test("regression: a delayed reserve " +
   assert.equal(fresh, 1);
 });
 
+test("regression: status and its copy leave the live watchdog alone but persist expiry", async t => {
+  const h = host(t);
+  await h.post("start");
+  const lease = await h.reserve(ask(0));
+  h.wake();
+  const controller = h.env.CROWD_CONTROLLER.getByName("campaign"), storage = controller.ctx.storage;
+  const alarm = t.mock.method(storage, "setAlarm"), put = t.mock.method(storage, "put");
+  const read = () => controller.command(plan.run, "status");
+  h.advance(lease.until - Date.now() - 1);
+  const [first, copy] = await Promise.all([read(), read()]);
+  assert.deepEqual(copy, first);
+  assert.equal(first.reason, null);
+  assert.equal(first.machines, 1);
+  assert.equal(h.due(), lease.until);
+  assert.equal(alarm.mock.callCount(), 0);
+  assert.equal(put.mock.callCount(), 0);
+  h.advance(1);
+  assert.equal((await read()).reason, "generator-lost");
+  assert.equal(h.stored().reason, "generator-lost");
+  assert.equal(h.guardState().cause, "stopped");
+  assert.ok(h.due() > plan.deadline);
+});
+
 test("rule: a lost generator cannot renew or spend past its lease, even before the alarm arrives", async t => {
   const h = host(t);
   await h.post("start");
