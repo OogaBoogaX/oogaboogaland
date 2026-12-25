@@ -130,7 +130,7 @@ login, even after a display name change. In Room chat, pressing a portrait, name
 the stage menu when you can adjust that person's volume, throw at them or moderate them. This works for X accounts without an Ooga too.
 Otherwise the author's profile opens directly when available, as it always does in The Commons. Each destination
 keeps its own draft. Edit name opens the island
-display name field. New messages jumps to the latest line when a message arrives while reading back.
+display name field. Cancel or Escape restores the last saved name. New messages jumps to the latest line when a message arrives while reading back.
 In both conversations the smiley beside Send opens the island's searchable emoji picker. On desktop it
 opens just above the smiley in the sidebar. A choice replaces the selection or inserts at the cursor.
 The message stays in the draft until sent.
@@ -141,7 +141,8 @@ Full-screen island view hides both sides until exit. Signed out, the two columns
 
 **Single column.** The same three filters sit in a row under search. A filter stays selected when the layout changes.
 In a single column, joining a chat opens its stage, and Messages in the bar opens Room chat. Room chat and The Commons share the desktop layout
-with larger touch targets. The back button and the menu return to Room or Chats, keeping the voice connection.
+with larger touch targets. The stage toolbar and invitations follow the visitor into Messages.
+Docking returns the same controls to the stage. The back button and the menu return to Room or Chats, keeping the voice connection.
 When a host signs out from Messages the confirmation appears in the conversation. Cancel keeps the draft.
 Short landscape windows use a compact directory and place invitation actions beside the invitation when space allows.
 
@@ -405,8 +406,8 @@ keeps the bounded active pairs for both voice controllers. OBL reads its existin
 ids from the Commons welcome and sanitized start/end frames. Losing that feed clears temporary mutes; reconnecting
 replaces the list from the server. This setting never captures audio or sends a mute to anyone else.
 
-**Footer.** Reactions opens the island's ten emoji (`reaction-bar.js`, #655) over the roster in one row.
-On narrow screens the row scrolls horizontally. The persistent emoji stays to the right of the divider.
+**Footer.** Reactions opens the island's ten emoji (`reaction-bar.js`, #655) above the controls.
+On narrow screens they wrap into two rows. The persistent hand stays to the right of the divider.
 Any signed-in listener or speaker can send several while the audience is live. Press Reactions again, press
 Escape or click outside to close the tray. Long-press an emoji to change it. Speakers can raise or lower
 their hand there. For a hosted chat, the microphone picker is in the sidebar on desktop and Menu on a phone.
