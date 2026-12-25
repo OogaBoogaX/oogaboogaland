@@ -1143,7 +1143,14 @@ const handleRepo = async (request, env, url) => {
   if (room) {
     if (!await allowed(env.ROOM_LIMITER, "reserve:" + player.id)) return json({ error: "Try again in a minute." }, 429);
     let body;
-    try { body = JSON.parse(await readBody(request, changing ? editing(env) ? 512 : 256 : 128)); } catch { /* checked below */ }
+    try {
+      // Only a whole furniture draft needs more space than a single placement.
+      const bytes = await readBody(request, changing ? editing(env) ? 2048 : 256 : 128, true);
+      if (bytes) {
+        body = JSON.parse(new TextDecoder().decode(bytes));
+        if (bytes.length > 512 && (body?.action !== "layout" || body.operation !== "arrange")) body = null;
+      }
+    } catch { /* checked below */ }
     const key = body?.room;
     if (!roomKeys.includes(key)) return json({ error: "Choose an open bedroom." }, 400);
     if (changing) {

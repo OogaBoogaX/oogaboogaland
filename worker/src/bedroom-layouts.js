@@ -5,7 +5,7 @@ import "../../src/js/room-placement.js";
 import { parseMainRoom, MAIN_ROOM_BYTES, MAIN_ROOM_PATH } from "./main-room.js";
 import { revisionOf } from "./appearance-revisions.js";
 
-const { present, obstruction, defaults, same, conflict } = globalThis.BL.roomPlacement;
+const { present, arrange, conflict } = globalThis.BL.roomPlacement;
 export { editing } from "./bedroom-features.js";
 // The same permanent account as B1 6 in 0048. The Den is a design,
 // never a second claim. Only the island can author this built-in marker.
@@ -364,7 +364,7 @@ export const editLayout = async (db, id, body, laptop = false, art = false) => {
     Object.assign(slot, { base, placements: {} });
     delete slot.pending;
     review(library);
-  } else if (action === "place" || action === "resolve") {
+  } else if (action === "place" || action === "arrange" || action === "resolve") {
     const resolving = action === "resolve", target = resolving ? adjustment(row) : slot;
     if (resolving ? index !== (target?.index ?? 0) || target?.item !== item : index !== library.active) return null;
     if (!resolving && (slot.pending || library.conflict && (library.conflict.index ?? 0) === index)) return null;
@@ -372,13 +372,15 @@ export const editLayout = async (db, id, body, laptop = false, art = false) => {
     // Publication and relocation conflicts name ordinary furnishings,
     // including items hidden by the study. Match the editor's repair view.
     const simple = !resolving && globalThis.BL.roomPlacement.simpleStudy(target.base, laptop);
-    const stored = simple && body.stored;
-    if (!present(target.base, item, simple) || obstruction(item, position, target.base, target.placements, row.room_key, simple, stored)) return null;
-    const { x, z, yaw } = stored || position;
-    if (!stored && same(defaults(target.base, row.room_key, simple)[item], position)) delete target.placements[item];
-    else target.placements[item] = { x, z, yaw };
-    // For relocations target.placements is the private slot itself. Keep
-    // the current public design and any pending repository update intact.
+    if (action !== "arrange" && typeof item !== "string") return null;
+    const changes = action === "arrange" ? body.changes : { [item]: { position, stored: body.stored } };
+    if (!changes || typeof changes !== "object" || Array.isArray(changes) || !Object.keys(changes).length) return null;
+    const result = arrange(target.base, target.placements, row.room_key, simple, changes);
+    if (result.reason) return null;
+    if (target.relocation) slot.placements = result.placements;
+    else target.placements = result.placements;
+    // A relocation repairs only the private slot. A repository update
+    // may still have another conflict to review.
     if (resolving && !target.relocation) {
       const next = conflict(target.base, target.placements, row.room_key);
       if (next) slot.pending = { item: next, base: target.base, placements: target.placements };

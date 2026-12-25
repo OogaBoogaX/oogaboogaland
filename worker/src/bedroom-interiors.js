@@ -116,7 +116,9 @@ export const occupied = (room, key, id) => {
 // Stage 5 calls this inside the island, wrapping its owner-checked D1
 // operation. A separate availability RPC followed by a write would race.
 export const withLayoutEdit = async (room, key, id, write) => {
-  if (!roomKeys.includes(key) || room.interiorEdits?.has(key) || occupied(room, key, id)) return null;
+  if (!roomKeys.includes(key) || room.interiorEdits?.has(key)) return null;
+  const items = Array.isArray(id) ? id : [id];
+  if (items.some(item => occupied(room, key, item))) return null;
   room.interiorEdits ||= new Set();
   room.interiorEdits.add(key);
   try { return await write(); }
