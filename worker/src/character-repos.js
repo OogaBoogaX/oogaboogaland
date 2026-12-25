@@ -321,7 +321,8 @@ export const syncRepository = async (env, player, { force = false, tell = tellRo
       WHERE (?6 > 0 OR forced_until <= unixepoch())
         AND (?3 IS NULL OR ((repo_id IS NULL OR repo_id = ?4) AND sync_id IS ?5))`)
       .bind(playerId, sync, grant, selected?.body.id ?? null, selected?.generation ?? null, force ? now + 120 : 0),
-    env.DB.prepare(`SELECT r.repo_id, r.repo, r.head, r.verified_at, r.error, m.room_key
+    env.DB.prepare(`SELECT r.repo_id, r.repo, r.head, r.verified_at, r.error, m.room_key,
+        EXISTS (SELECT 1 FROM bedroom_layouts l WHERE l.player_id = r.player_id) AS has_library
       FROM character_repos r LEFT JOIN main_room_claims m USING(player_id) WHERE r.player_id = ?`).bind(playerId),
   ]);
   if (!started.meta.changes) return { error: "Repository access changed", changes: [] };
@@ -548,7 +549,10 @@ export const syncRepository = async (env, player, { force = false, tell = tellRo
   const following = editing(env) && link.room_key && decoration && repoId === link.repo_id;
   const room = following ? await publication(env.DB, playerId, repoId, link.room_key, decoration, committed, alternatives) :
     decoration !== undefined && repoId ? publishRoom(env.DB, playerId, repoId, decoration, replacing?.id, committed) : [];
-  if (!following && (link.repo_id && link.repo_id !== repoId || link.room_key && decoration === null || alternatives?.some(slot => slot.art)))
+  // A library can outlive its door. A refused push (undefined) preserves
+  // it intact unless the repository itself was detached. Only an accepted
+  // replacement or withdrawal may retire the artwork outside publication.
+  if (!following && link.has_library && (link.repo_id !== repoId || decoration !== undefined))
     room.push(...detachArt(env.DB, playerId, committed));
   if (!following && decoration && alternatives?.length && repoId)
     room.push(...provision(env.DB, playerId, repoId, decoration, alternatives, committed));
@@ -961,7 +965,7 @@ export const saveCharacter = async (request, env, player) => {
     // A refused room can leave the head recorded but the body unread.
     // Recheck it even at the same SHA after a feature or claim change.
     if (head !== link.head || link.error) await syncRepository(env, player, { force: true });
-    const verified = await env.DB.prepare(`SELECT r.head, r.error, c.digest, c.pets, m.room_key FROM character_repos r
+    const verified = await env.DB.prepare(`SELECT r.head, c.digest, c.pets, m.room_key FROM character_repos r
       LEFT JOIN main_room_claims m ON m.player_id = r.player_id AND m.repo_id = r.repo_id
       LEFT JOIN character_published c ON c.player_id = r.player_id AND c.handle = ?1
       WHERE r.player_id = ?2 AND r.repo_id = ?3`).bind(handle, player.id, link.repo_id).first();
@@ -1002,7 +1006,6 @@ export const saveCharacter = async (request, env, player) => {
       catch (e) { if (e.refusal) return json({ error: e.message }, 409); throw e; }
     }
     if (layout.mainRoom) {
-      if (verified.error) return json({ error: verified.error }, 409);
       try { await readDesigns(env, full, head, verified.room_key); }
       catch (e) { if (e.refusal) return json({ error: e.message }, 409); throw e; }
     }

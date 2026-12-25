@@ -1737,6 +1737,14 @@ test("contract: the owner selects a private interior and only the visible room r
   const response = await art(first.revision);
   assert.equal(response.headers.get("cache-control"), "no-store");
   assert.equal((await response.json()).art, slot.art);
+  const manifest = gh.manifest;
+  gh.manifest = JSON.stringify({ ...JSON.parse(manifest), characters: [me.login], pets: true });
+  gh.pets = "invalid";
+  assert.match((await sync()).error, /pets\/pets.json/);
+  assert.deepEqual(await current(), first);
+  assert.equal((await (await art(first.revision)).json()).art, slot.art);
+  assert.ok(!(await library()).retained);
+  gh.manifest = manifest;
   gh.art = JSON.stringify({ ...data, script: "no" });
   assert.match((await sync()).error, /room-data.json/);
   assert.deepEqual(await current(), first);
@@ -1784,6 +1792,14 @@ test("contract: the owner selects a private interior and only the visible room r
   assert.equal(DB.raw.prepare("SELECT COUNT(*) AS n FROM appearance_previous WHERE kind = 'room' AND data IS NOT NULL").get().n, 0);
   DB.raw.exec("DELETE FROM appearance_quarantine");
   assert.equal((await library()).slots.length, 1);
+
+  gh.room = proposal;
+  assert.equal((await sync()).error, null);
+  assert.ok((await library()).slots[1].art);
+  DB.raw.exec("DELETE FROM main_room_claims");
+  gh.room = JSON.stringify(home);
+  assert.equal((await sync()).error, null);
+  assert.deepEqual((await library()).slots.map(slot => slot.name), ["Home"]);
 });
 
 test("regression: Studio preserves a pushed body when the same commit requires an unclaimed interior", async t => {
@@ -1868,4 +1884,18 @@ test("regression: Studio rechecks the same refused head after the interior pilot
   assert.equal(reply.status, 409);
   assert.notEqual(DB.raw.prepare("SELECT digest FROM character_published").get().digest, DIGEST);
   assert.deepEqual(gh.writes, []);
+});
+
+test("regression: a valid room still allows Studio to repair a malformed character file", async t => {
+  const s = setup(t), { env, gh, me } = s;
+  withApp(t, s);
+  Object.assign(env, { ENVIRONMENT: "staging", PERSONAL_BEDROOMS: "1" });
+  env.ROOM.getByName = () => ({ refreshBedrooms: async () => {}, charactersPublished: async () => {} });
+  Object.assign(gh, { name: "ooga", folder: "character", room: JSON.stringify({ format: 1, room: "HQ-13" }),
+    manifest: JSON.stringify({ standard: 2, characters: [me.login], mainRoom: true }) });
+  gh.files[gh.head] = "invalid";
+  assert.ok((await syncRepository(env, me, { force: true })).error);
+  const reply = await saving(env, me, { handle: me.login, base: null, character: JSON.parse(CANONICAL) });
+  assert.equal(reply.status, 200);
+  assert.equal(gh.writes.length, 1);
 });
