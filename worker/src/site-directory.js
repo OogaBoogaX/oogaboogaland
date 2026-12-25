@@ -124,11 +124,12 @@ export class Directory {
       }
       // Project each field explicitly. Authorization and provider references never enter this directory.
       const v = !p.until && !p.held && p.voice;
-      const route = v ? { id, source: p.source, zone: p.zone, gen: v.gen, listener: v.listener, outside: v.outside } : null;
+      const route = v ? { id, source: p.source, zone: p.zone, gen: v.gen, listener: v.listener, outside: v.outside, paused: v.paused } : null;
       if (route) row.audio = v.audio;
       if (!same || old.row.display !== row.display || old.row.zone !== row.zone || old.row.audio !== row.audio ||
           old.row.profile !== row.profile || old.row.outfit !== row.outfit ||
-          old.route?.gen !== route?.gen || old.route?.listener !== route?.listener || old.route?.outside !== route?.outside) {
+          old.route?.gen !== route?.gen || old.route?.listener !== route?.listener || old.route?.outside !== route?.outside ||
+          old.route?.paused !== route?.paused) {
         changes.push(row);
         if (route) routes.push(route);
       }

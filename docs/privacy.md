@@ -296,7 +296,10 @@ resource and current movement key only to retire that binding and close affected
 With the Room bridge enabled, a publishing Room can give another Room its current
 provider publication session and track name in memory for an authorized pull. The other Room checks
 the publication again after allocation. Neither value goes to the roster or to a player. The bridge
-uses the existing island voice links and does not persist a second graph or listening history.
+uses the existing island voice links. The private route also includes whether
+the player paused those links, so both Rooms can silence them. The directory
+keeps that flag in memory with the route and sends it to no page. The bridge
+does not persist a second graph or listening history.
 
 In an enlarged public venue, the Room can reuse a list of currently audible account IDs
 and publication generations. Each receiver removes itself from that list. Only the intended
