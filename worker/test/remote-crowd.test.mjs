@@ -91,6 +91,30 @@ test("regression: a Studio offset follows a visitor from overflow to the nearest
 test("rule: a venue keeps its own full rigs and hides disputed chairs and other floors in overflow", () => {
   const { root, pool, put, remotes, state } = scene({ ghost: null, worldY: (x, y) => y - 8,
     shortlist: all => [all.get(199)], overflowVisible: rec => rec.id !== 2 });
+  const BL = { blackjackRules: { SEATS: 1 }, blackjackFloor: { hallSeats: [{ x: 0, z: 0 }] } };
+  const page = createContext({ window: { BL } });
+  for (const name of ["poker-presence", "blackjack-table"])
+    runInContext(readFileSync(new URL("../../src/js/" + name + ".js", import.meta.url), "utf8"), page);
+  const rec = { id: 7, x: 0, y: .18, z: 0, zone: "emberden", body: "guest" };
+  let sitter = null;
+  const input = { remotes: [rec], tables: [{ x: 0, z: 0 }], seats: [{ x: 0, z: 0 }], zone: rec.zone, seatOf: () => sitter };
+  const chairs = [null], places = [{ x: 10, z: 0, y: 20 }], models = [{ occupied: () => !!sitter }];
+  const visible = () => BL.pokerPresence.overflowVisible(input, chairs, rec, places, models);
+  BL.pokerPresence.resolve(input, chairs);
+  assert.equal(visible(), true, "empty practice chair");
+  input.live = true;
+  input.followed = 1;
+  BL.pokerPresence.resolve(input, chairs);
+  assert.equal(visible(), true, "the summary has not arrived");
+  sitter = { id: 7, name: "Player 1" };
+  assert.equal(visible(), false, "the table draws a seated figure");
+  rec.x = 10; rec.y = 20.18;
+  assert.equal(visible(), false, "an occupied blackjack chair on the upper floor");
+  rec.y = 20;
+  assert.equal(visible(), true, "a passerby");
+  rec.y = 20.18;
+  sitter = null;
+  assert.equal(visible(), true, "blackjack has no stand-in yet");
   state.zone = "emberden";
   for (let id = 1; id <= 199; id++) { put(id); remotes.get(id).zone = state.zone; }
   remotes.get(3).zone = "emberden-aquarium";

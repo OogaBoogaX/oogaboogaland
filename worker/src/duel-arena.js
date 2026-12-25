@@ -210,7 +210,8 @@ export function duelArena(storage, movement, authority = false) {
         .toArray().map(r => JSON.parse(r.frame));
       if (!d) return { rev, results, challenge: r?.data.duelInvite?.to || 0 };
       const generation = movement.current(r.peer).generation;
-      return { rev, results, generation, start: { t: "duel", op: "start", id: d.id, a: d.a, b: d.b, x: d.x, z: d.z, at: d.at, hp: d.hp, now } };
+      return { rev, results, generation, outside: !!d.out[d.a === p.id ? 0 : 1],
+        start: { t: "duel", op: "start", id: d.id, a: d.a, b: d.b, x: d.x, z: d.z, at: d.at, hp: d.hp, now } };
     },
     sweep(now) {
       storage.transactionSync(() => {

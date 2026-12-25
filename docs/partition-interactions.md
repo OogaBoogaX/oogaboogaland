@@ -203,7 +203,8 @@ host by itself.
 One slot per participant holds an outgoing invitation or a duel. An unrelated
 invitation cannot reserve another person. A new target needs cancellation or
 expiry of the previous challenge. Lease renewal restores current HP and checks
-flag bounds for a player outside the radius. A lost update is never retried as a
+flag bounds for a player outside the radius. On reentry, renewal keeps
+checking until the writer confirms an inside position. A lost update is never retried as a
 hit. The writer reserves a result slot on acceptance, with 1,024 total slots
 for active pairs and results combined. Defeat, forfeit and fleeing commit the
 result in the same transaction. Renewal or alarm settles a departed partner or
@@ -231,7 +232,9 @@ and moving legs. A generation change or a jump over eight metres resets smoothin
 Destination scenes use that same pool without requiring a hub NPC ghost.
 The casino retains its camera shortlist, floor height mapping and disputed
 chair filter. The ordinary zone and scene visibility rules apply to both
-tiers. A distant seated figure uses the simplified standing silhouette.
+tiers. Poker and blackjack chairs with their own seated figure hide the
+extra silhouette. An empty chair can still show its distant owner as a
+simplified standing figure until the table catches up.
 Promoting it to a full rig restores the detailed seat pose and interactions.
 
 The full rigs retain the existing nameplates, picks, pets, actor collisions and equipment.

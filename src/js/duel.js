@@ -219,8 +219,13 @@
     };
 
     const placeFlag = (d) => {
-      const f = flags.find((x) => !x.duel);
+      // Keep a finished fight's flag only until a live pair needs its slot.
+      const f = flags.find(x => !x.duel) || flags.find(x => x.duel.endT);
       if (!f) return;
+      if (f.duel) {
+        duels.delete(f.duel.id);
+        f.duel.flag = null;
+      }
       const a = feet(d.a), b = feet(d.b);
       const ay = a && Number.isFinite(a.y) ? a.y : NaN, by = b && Number.isFinite(b.y) ? b.y : NaN;
       const y = Number.isFinite(ay) && Number.isFinite(by) ? (ay + by) / 2 : Number.isFinite(ay) ? ay : Number.isFinite(by) ? by : 0;

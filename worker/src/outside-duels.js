@@ -11,9 +11,10 @@ const eligible = (room, p) => p && p.body && !p.body.startsWith("gorilla:") && p
   !p.suite && !p.held && !p.pokerVoice && !p.travel && !p.cabinet && room.motion.assignment(p);
 // Blocking stops invitations and attacks. An already accepted pair may
 // still leave the ring or yield. Both homes must match that same fight.
+const visible = (room, p, id, generation) => room.players.has(id) ?
+  eligible(room, room.players.get(id))?.generation === generation : room.motion.sees(p, id, generation);
 const sees = (room, p, id, generation, exit) => (!p.pm.blocked.includes(id) ||
-  exit && p.sharedFight?.id === exit && p.sharedFight.other === id) &&
-  (room.players.has(id) ? eligible(room, room.players.get(id))?.generation === generation : room.motion.sees(p, id, generation));
+  exit && p.sharedFight?.id === exit && p.sharedFight.other === id) && visible(room, p, id, generation);
 
 // Keep the two most recent accepted feet positions. Never sweep through
 // a teleport, a stale update or another owner's view.
@@ -127,17 +128,19 @@ export function restoreDuel(room, p, state, stage) {
   const d = state.start, other = d?.a === p.id ? d.b : d?.a;
   // Renewal may precede the new visibility plan during a transfer. Wait for
   // a confirmed view instead of treating that gap as a terminal result.
-  if (d && (!eligible(room, p) || !sees(room, p, other, state.generation, d.id))) return;
+  // The writer proves membership even if this home missed the start
+  // before a block. Restore the exit path without revealing the opponent.
+  if (d && (!eligible(room, p) || !visible(room, p, other, state.generation))) return;
   if (p.sharedFight && p.sharedFight.id !== d?.id) {
     room.send(p.ws, { t: "duel", op: "end", id: p.sharedFight.id, reason: "lost" });
     finish(p);
   }
   if (!d) return;
   const check = Math.hypot(p.x - d.x, p.z - d.z) > R.RADIUS;
-  const previous = p.sharedFight?.out;
-  p.sharedFight = { id: d.id, other, x: d.x, z: d.z, out: check };
+  const out = check || state.outside === true || !!p.sharedFight?.out;
+  p.sharedFight = { id: d.id, other, x: d.x, z: d.z, out };
   if (p.fightSample?.duel !== d.id) rememberDuelPose(room, p);
-  if (check || previous) routeDuel(room, p, { op: "bounds" });
+  if (out) routeDuel(room, p, { op: "bounds" });
   // An existing fight may still end at the boundary after a block.
   // Do not refresh the blocked opponent on the page.
   if (p.pm.blocked.includes(other)) return;
@@ -167,6 +170,10 @@ async function route(room, p, msg, at, ws, lease, fight, shot, swing, admitted) 
     actor, peer: other, duel: fight?.id, shot, swing, admitted: !!admitted });
   result?.[Symbol.dispose]?.();
   if (!result?.ok) return result?.code || "offline";
+  // Only a confirmed inside pose can clear the writer's outside timer.
+  // A late reply must not clear a later renewal's pending check.
+  if (msg.op === "bounds" && fight && p.sharedFight === fight &&
+      Math.hypot(actor.x - fight.x, actor.z - fight.z) <= R.RADIUS) fight.out = false;
   const [own, theirs] = result.frames;
   if (own.length) duelDelivery(room, actor, other, result.rev, own);
   if (theirs.length) await peer.duelDelivery(other, actor, result.rev, theirs);

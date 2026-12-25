@@ -184,6 +184,13 @@ test("regression: the outside cylinder matches the playable body, and spectators
   hear({ ...end, recovered: true });
   hear({ ...end, recovered: true });
   assert.deepEqual(messages, ["You won your duel"]);
+  for (let id = 3; id <= 17; id++) hear({ ...start, id, a: 2 * id, b: 2 * id + 1 });
+  assert.equal(view.flags, 16);
+  hear({ op: "end", id: 1 });
+  hear({ ...start, id: 18 });
+  assert.equal(view.flags, 16, "the new start takes the lingering flag");
+  hear({ op: "unwatch", id: 18 });
+  assert.equal(view.flags, 15);
 });
 
 test("contract: outside authority ignores all hit claims and resolves the admitted attack, aim and head height once", async t => {
@@ -422,6 +429,8 @@ test("regression: blocking during a duel prevents hits but still permits yield a
   await invoke(a, { t: "swing" });
   await invoke(a, { op: "hit", kind: "swing" });
   assert.equal(b.ws.at(-1).op, "start");
+  // Recover even if this home missed the original start before the block.
+  b.sharedFight = b.fightSample = null;
   // Bounds come from a renewal, never a client request. A blocked
   // player gets no fresh start or HP frames while crossing the line.
   const sent = b.ws.length;
@@ -429,6 +438,23 @@ test("regression: blocking during a duel prevents hits but still permits yield a
   await invoke(b);
   assert.ok(JSON.parse(f.db.prepare("select data from arena where id=?").get(b.id).data).duelRec.out.some(Boolean));
   assert.ok(!b.ws.slice(sent).some(m => m.op === "start" || m.op === "hp"));
+  const control = f.env.MOVEMENT_CONTROL, send = control.command;
+  b.x = 2;
+  control.command = q => q.frame?.op === "bounds" ? { ok: false, code: "offline" } : send(q);
+  await invoke(b);
+  control.command = send;
+  assert.equal(b.sharedFight.out, true);
+  // The writer's outstanding marker also survives loss of the home's copy.
+  b.sharedFight = b.fightSample = null;
+  f.wake();
+  await invoke(b);
+  assert.ok(!JSON.parse(f.db.prepare("select data from arena where id=?").get(b.id).data).duelRec.out.some(Boolean));
+  assert.equal(b.sharedFight.out, false);
+  f.advance(5000);
+  b.x = 50;
+  await invoke(b);
+  assert.deepEqual(b.ws.slice(sent).map(m => m.t), Array(4).fill("action-state"),
+    "each renewal still delivers its receipt, with no new duel view or premature forfeit");
   await invoke(a, { op: "forfeit" });
   for (const p of [a, b]) assert.equal(p.ws.at(-1).reason, "forfeit");
 });
