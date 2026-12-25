@@ -551,8 +551,6 @@ body {
 .oc .cloud-role { font-size: 11px; }
 .oc .cloud-foot .hc-leave { color: #ffb4a6; background: #ef6a5514; }
 .oc .cloud-foot .hc-leave:hover { background: #ef6a552b; }
-/* Start speaking and Not now already answer the invitation. Keep the ordinary controls while browsing. */
-.oc-chat[data-space="on"] > .hc-invite:not(.hc-offer, [hidden]) ~ .oc-chat-foot :is(.cloud-mute, .cloud-voice) { display: none; }
 .oc:not(.oc-wide) .panel[data-space="on"] > .panel-title > :is(.hc-requests, .hc-share) { width: 40px; height: 40px; }
 .oc:not(.oc-wide) .hc-room-bar .hc-room-back { min-width: 40px; }
 @media (max-width: 479px) {
@@ -649,7 +647,7 @@ body {
 .oc-wide .oc-chat > .cloud-roster .cloud-name { font-size: 13px; }
 /* The account is in the menu. Keep voice controls available while browsing in a room. */
 .oc-reaction-toggle, .oc .oc-chat-foot.oc-idle,
-.oc .oc-chat:not([data-space="foot"]) .cloud-foot-who { display: none; }
+.oc .oc-commons .cloud-foot-who, .oc .oc-chat:not([data-space="foot"]) .cloud-foot-who { display: none; }
 .oc .oc-chat-foot { position: relative; padding: 8px 0; }
 .oc .oc-chat-foot .cloud-foot { flex: 0 1 auto; }
 .oc:not(.oc-wide) .oc-chat[data-space="on"] .oc-chat-foot { gap: 8px; padding: 6px 4px; }
@@ -672,9 +670,10 @@ body {
   color: var(--ui-on-text); background: var(--ui-on-face); border-color: var(--ui-on);
 }
 .oc :is(.oc-reaction-toggle, .commons-emoji):focus-visible { outline: 2px solid var(--ui-highlight, var(--ui-gold-bright)); outline-offset: 2px; }
-.oc .oc-chat[data-space="on"] .oc-chat-foot .reactions { display: contents; }
+.oc :is(.oc-chat[data-space="on"],.oc-commons) .oc-chat-foot .reactions { display: contents; }
 .oc .oc-reaction-toggle[aria-expanded="false"] + .reactions .reaction-bar { display: none; }
-/* Ten 44px cells and the island's fixed divider and hand. The shared grid scrolls inside this width. */
+/* The tray follows the shared toolbar into Messages. */
+.oc .oc-commons .oc-chat-foot { flex: none; padding: 0; }
 .oc .oc-chat-foot .reaction-bar {
   position: absolute; z-index: 3; bottom: calc(100% + 4px); left: 50%; transform: translateX(-50%);
   width: min(100%, 537px); padding: 8px; border: 1px solid #dfbe774d; --slab-dark: #161816;
@@ -734,12 +733,15 @@ body {
 .oc .oc-scope:has([aria-expanded=false]) + .chat-identity:not(:focus-within) { display: none; }
 .oc .chat-display-form label { font: 600 12px var(--ui-font); letter-spacing: 0; text-transform: none; }
 .oc .chat-display-form input { font: 13px var(--ui-font); min-height: 34px; }
+.oc .chat-display-form :is(input,.chat-display-save) { min-height: 44px; }
+.oc .chat-display-form input { border: 1px solid var(--ui-face-edge); box-shadow: none; background: var(--ui-face); }
+.oc .chat-display-form input:focus { border-color: var(--ui-gold-bright); }
 .oc .chat-display-save, .oc .chat-send {
   border-radius: var(--ui-r-in); font: 650 13px var(--ui-font); letter-spacing: 0; text-transform: none; min-height: 34px;
 }
 .oc .chat-log { padding: 0; border: 0; border-radius: 0; background: none; box-shadow: none; scrollbar-width: thin; }
 .oc .chat-log:empty::before { font: 13px var(--ui-font); color: var(--ui-muted); }
-.oc .chat-row[data-own=true] { margin-left: 0; padding-left: 8px; }
+.oc .chat-row[data-own=true] { margin-left: 0; padding-left: 0; border: 0; background: none; }
 .oc .chat-login-name, .oc .chat-time { font-size: 11px; color: var(--ui-muted); }
 .oc .chat-text { font-size: 14px; }
 /* One field holds the message, the smiley and Send. */
@@ -748,7 +750,9 @@ body {
   border: 1px solid var(--ui-face-edge); border-radius: var(--ui-r); background: #0003;
 }
 .oc .chat-form:focus-within { border-color: var(--ui-highlight, var(--ui-gold-bright)); }
-.oc .chat-form input { min-height: 44px; padding-right: 38px; border: 0; background: none; box-shadow: none; font: 14px var(--ui-font); }
+.oc .chat-form .chat-field { align-items: center; }
+.oc .chat-form .chat-left { flex: none; position: static; transform: none; }
+.oc .chat-form input { height: 44px; min-height: 44px; box-sizing: border-box; padding: 0 8px; border: 0; background: none; box-shadow: none; font: 14px var(--ui-font); }
 .oc .chat-form input::placeholder { color: var(--ui-muted); opacity: 1; }
 .oc .chat-form .chat-left:not([data-over="true"]) { color: var(--ui-muted); }
 .oc .chat-form .chat-send { min-height: 44px; border: 1px solid transparent; border-radius: var(--ui-r-btn); }
@@ -757,8 +761,8 @@ body {
   .oc .chat-form input::placeholder { font-size: clamp(12px, 4.5cqi, 14px); }
 }
 @container composer (max-width: 339px) {
-  .oc .chat-form input:placeholder-shown { padding-inline: 6px; }
-  .oc .chat-form input:placeholder-shown + .chat-left { display: none; }
+  .oc .chat-form input { padding-inline: 4px; }
+  .oc:not(.oc-docked) .oc-commons .chat-form .chat-send { min-width: 44px; padding-inline: 5px; }
 }
 .oc .chat-send:disabled { background: none; color: var(--ui-muted); opacity: 1; box-shadow: none; }
 /* One amber for every main action, as Start a chat has it. */
@@ -850,17 +854,9 @@ body {
   .oc:is(:not(.oc-wide), .oc-docked) .oc-chat .hc-open-island span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 }
 
-/* The dialogs' one frame is their own: the slab inside draws none, and what is chosen is teal and focus is orange, as in the panels. */
-.oc :is(.hc-preview, .hc-start) { padding: 20px; }
-.oc :is(.hc-preview, .hc-start) .hc-start-slab { gap: 14px; padding: 0; border: 0; background: none; box-shadow: none; }
-.oc .hc-start-slab .help { margin: 0; color: var(--ui-muted); font: 13px/1.45 var(--ui-font); }
-.oc .hc-preview-head h2 { flex-basis: 100%; }
-.oc .hc-zone-name { text-wrap: balance; }
-.oc :is(.hc-preview, .hc-start) .hc-start-go { margin-top: 6px; }
-.oc .hc-preview-stage { grid-template-columns: repeat(auto-fit, minmax(84px, 1fr)); padding: 12px 8px; border-radius: var(--ui-r-btn); background: var(--ui-face); }
-.oc :is(.hc-start-title, .hc-zone-card) { border: 1px solid var(--ui-face-edge); border-radius: var(--ui-r-btn); }
-.oc .hc-start-title:focus { outline: 2px solid var(--ui-highlight, var(--ui-gold-bright)); outline-offset: 1px; }
-.oc .hc-zone-card[aria-checked="true"] { border-color: var(--ui-on); background: var(--ui-on-face); color: var(--ui-on-text); }
+/* Public voice may be unavailable while the member can still use The Commons. */
+.oc:has(.oc-chat-foot[hidden]) .oc-commons > .account .account-actions { display: none; }
+.oc .oc-chat:has(.oc-chat-foot[hidden]) > .cloud-status { padding: 12px; font: 14px/1.5 var(--ui-font); }
 
 /* With nothing but the account in it, the menu shows no empty list. */
 .oc .game-menu-list:not(:has(> button:not([hidden]))) { display: none; }

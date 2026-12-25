@@ -42,7 +42,7 @@ is unchanged and never stages the app.
 | `src/ooga-chat/ooga-chat-chunks.js` | `BL.oogaChatChunks`: the deferred chunks (Load order, below): `load(group)`, `ready(group, fn)`, `prefetch()` once the first view has painted, and `stale` once a chunk was found gone after a deploy |
 | `src/ooga-chat/ooga-chat-views.js` | `BL.oogaChatViews`: the Ooga Chat tab (sign-in, or the island's Ooga Chat panel: the zones, the roster and its footer), the stand-in for a tab whose chunk is on its way (`deferred`), the stand-in for a panel not built yet, and the kit the chunks' views build with. Every view is the island's own panel in its markup (#656) |
 | `src/ooga-chat/ooga-chat-panels.js` | Room chat and The Commons share the messaging panel and keep separate drafts. On phones the panel also carries the call controls. |
-| `src/js/chat-hosts.js`, `src/js/chat-throws.js`, `src/js/chat-throw-policy.js`, `src/chat-hosts.css`, `src/ooga-chat/ooga-chat-hosts.js` | the `hosts` chunk, with its own stylesheet: hosted chats ([ooga-chat-hosts.md](ooga-chat-hosts.md)) where the bootstrap lists `features.chats`. The views and their look are shared with the island's cloud tab (`chat-hosts.js`, `chat-hosts.css`): the Chats list, the Start a chat dialog, and in a chat its bar, Requests bell and queue, invite card, tile menu, the footer's Request to speak, End chat and Leave, and one polite notice line. `ooga-chat-hosts.js` hands them the app's chats, voice and face sheet and links the stylesheet |
+| `src/js/chat-hosts.js`, `src/js/chat-throws.js`, `src/js/chat-throw-policy.js`, `src/chat-hosts.css`, `src/ooga-chat/ooga-chat-hosts.js` | the `hosts` chunk, with its own stylesheet: hosted chats ([ooga-chat-hosts.md](ooga-chat-hosts.md)) where the bootstrap lists `features.chats`. The views and their look are shared with the island's cloud tab (`chat-hosts.js`, `chat-hosts.css`): the Chats list, the Start a chat dialog, and in a chat its bar, Requests button and queue, invite card, tile menu, the footer's Ask to speak, Listen only, End chat and Leave, and one polite notice line. `ooga-chat-hosts.js` hands them the app's chats, voice and face sheet and links the stylesheet |
 | `src/ooga-chat/ooga-chat-http.js` | `BL.oogaChatHttp`: the production adapter |
 | `src/ooga-chat/ooga-chat-media.js` | `BL.oogaChatMedia`: voice (#654), one controller apart from the views: hearing the zone through the server's media operations and speaking from it (Voice, below) |
 | `src/ooga-chat/ooga-chat-faces.js` | `BL.oogaChatFaces`: the bundled fallback index for `art/ooga-faces.png`, by handle, with a default face. Generated with the sheet by `npm run ooga-chat:faces` (`scripts/ooga-chat-faces.mjs`, the island's own renderer in the suite's Chrome), never edited |
@@ -130,7 +130,7 @@ login, even after a display name change. In Room chat, pressing a portrait, name
 the stage menu when you can adjust that person's volume, throw at them or moderate them. This works for X accounts without an Ooga too.
 Otherwise the author's profile opens directly when available, as it always does in The Commons. Each destination
 keeps its own draft. Edit name opens the island
-display name field. New messages jumps to the latest line when a message arrives while reading back.
+display name field. Cancel or Escape restores the last saved name. New messages jumps to the latest line when a message arrives while reading back.
 In both conversations the smiley beside Send opens the island's searchable emoji picker. On desktop it
 opens just above the smiley in the sidebar. A choice replaces the selection or inserts at the cursor.
 The message stays in the draft until sent.
@@ -141,7 +141,8 @@ Full-screen island view hides both sides until exit. Signed out, the two columns
 
 **Single column.** The same three filters sit in a row under search. A filter stays selected when the layout changes.
 In a single column, joining a chat opens its stage, and Messages in the bar opens Room chat. Room chat and The Commons share the desktop layout
-with larger touch targets. The back button and the menu return to Room or Chats, keeping the voice connection.
+with larger touch targets. The stage toolbar and invitations follow the visitor into Messages.
+Docking returns the same controls to the stage. The back button and the menu return to Room or Chats, keeping the voice connection.
 When a host signs out from Messages the confirmation appears in the conversation. Cancel keeps the draft.
 Short landscape windows use a compact directory and place invitation actions beside the invitation when space allows.
 
@@ -405,12 +406,12 @@ keeps the bounded active pairs for both voice controllers. OBL reads its existin
 ids from the Commons welcome and sanitized start/end frames. Losing that feed clears temporary mutes; reconnecting
 replaces the list from the server. This setting never captures audio or sends a mute to anyone else.
 
-**Footer.** Reactions opens the island's ten emoji (`reaction-bar.js`, #655) over the roster in one row.
-On narrow screens the row scrolls horizontally. The persistent emoji stays to the right of the divider.
+**Footer.** Reactions opens the island's ten emoji (`reaction-bar.js`, #655) above the controls.
+On narrow screens they wrap into two rows. The persistent hand stays to the right of the divider.
 Any signed-in listener or speaker can send several while the audience is live. Press Reactions again, press
 Escape or click outside to close the tray. Long-press an emoji to change it. Speakers can raise or lower
-their hand there. On compact screens the menu holds the microphone picker, except in full screen
-where the footer keeps it.
+their hand there. For a hosted chat, the microphone picker is in the sidebar on desktop and Menu on a phone.
+Listeners can prepare an input before joining voice. Speakers choose Listen only to stop speaking and stay in the chat.
 
 The server's acknowledged lease makes a speaker. The microphone toggles Mute and Unmute. Join voice is for
 a listener the server allows to speak. A disabled button explains why. While joining the button reads Joining…
@@ -446,7 +447,7 @@ quiet stage sends its listeners almost nothing. Only that acknowledgement makes 
 microphone, a refusal (`speaker_capacity`, `source_in_use`, `capability_required`) or a failed connection returns to
 listening with nothing held, the lease given back with `publish/close`, and says why in the space's status line.
 Mute and Unmute (the footer, the visitor's own circle, M) flip the track at once and tell the server (`setMic`).
-Leave voice stops and releases the microphone, then `publish/close`, and keeps listening. A `you` that no longer says
+Listen only in hosted chats and Leave voice in public voice stop and release the microphone, send `publish/close` and keep the player listening. A `you` that no longer says
 `pending` or `active` (an expiry, a revocation, the island's own voice taking the identity) stops capture at once.
 
 **Changes.** Another zone ends speaking (capture stops before the join, which ends the lease at the server) and drops
@@ -488,7 +489,7 @@ that goes to another app, a network change, a microphone another app takes.
   dropped socket: it asks for the microphone, `setRole` with `replaces`, and lands as it left, the microphone open
   again if the word says it was open (`open`), muted otherwise, with the same words. A microphone the browser no
   longer allows, or a refusal, listens: "Voice reconnected. Join voice to speak again."
-  Leave voice, a lease the server ended, signing out, another tab and a later return leave no word and stay listeners.
+  Listen only or Leave voice, a lease the server ended, signing out, another tab and a later return leave no word and stay listeners.
 - *A dead socket.* A socket the page was away from can read open long after it died. When the page is shown again or
   back online (`feed.wake`), or after 75 s of silence, the feed asks for a pong, and with no frame in 4 s closes the
   socket itself and opens another at once.

@@ -1010,7 +1010,7 @@
       // canvases in their own pixel coordinates; a captured drag suppresses its following click.
       // `swipe` lets a drag sideways across the picture, by finger or mouse, turn a page as the chevrons do.
       // A `floating` board also supplies `paused` and `setPaused`, and keeps island input available.
-      let board = null, boardShown = -1, boardDots = -1;
+      let board = null, boardShown = -1, boardDots = -1, boardPage = -1;
       let controlsHidden = saved?.controlsHidden === true;
       let filterTab = "repos", filterShown = -1;
       const filterTabs = [el.boardFilterRepos, el.boardFilterUsers, el.boardFilterTypes];
@@ -1439,6 +1439,10 @@
           el.boardRollup.checked = board.rollup;
           el.boardFilter.dataset.active = String(board.rollup || board.filters.repos !== null || board.filters.users !== null || board.filters.types !== null);
           if (!el.boardFilterMenu.hidden && filterShown !== board.filterVersion) paintFilters();
+        }
+        if (floatingId && (boardDots !== board.count || boardPage !== board.index)) {
+          boardPage = board.index;
+          boardNav.dataset.position = `${boardPage + 1} / ${board.count}`;
         }
         if (boardDots !== board.count) {
           boardDots = board.count;
@@ -2161,6 +2165,10 @@
     if (!accountPicker) {
       accountPicker = BL.microphonePicker.create({ reserve: true });
       button.after(accountPicker.button);
+      $("game-menu-microphone").addEventListener("click", () => {
+        $("rail-menu").focus({ preventScroll: true });
+        accountPicker.button.click();
+      });
     }
     const { backend, me, room } = state;
     const live = !!me && room === "live", words = live ? "" : ROOM_WORDS[room] || "";
@@ -2176,6 +2184,9 @@
     writeAccount("account-rejoin", "title", words);
     const chat = BL.chatCall?.room;
     accountPicker.update(chat ? BL.chatCall.media : BL.voice, !!chat || live, !!chat);
+    writeAccount("game-menu-microphone", "hidden", !chat);
+    writeAccount("game-menu-microphone", "disabled", accountPicker.button.disabled);
+    writeAccount("game-menu-microphone", "title", accountPicker.button.disabled ? "Microphone selection is unavailable" : accountPicker.button.title);
     if (!chat) writeAccount("account-react", "disabled", !live || !state.reactions);
     // The hosted stage and the older audience relay have their own eligibility rules (cloud-panel.js).
     if (chat || BL.cloudPanel?.relay()) return;

@@ -1525,3 +1525,103 @@ body[data-active-scene="raid"] #act {
   --arcade-button: linear-gradient(#bdb8b0, #87827b);
   --arcade-button-hover: linear-gradient(#d1cdc6, #bdb8b0); color: var(--accent-ink);
 }
+
+/* Raid keeps the player choice and controller mark separate from the play actions. */
+#raid-intro :is(.game-intro-goal,.game-rules li), #raid-rows {
+  border: 0; border-radius: 0; box-shadow: none; background: none; padding-inline: 0;
+}
+#raid-intro .game-rules { row-gap: 0; }
+#raid-intro .game-rules li { border-top: 1px solid var(--ui-edge); }
+#raid-intro .game-rules :is(b,small) { white-space: normal; overflow-wrap: anywhere; }
+#raid-intro .actions, #raid-pause .actions, #raid-results .actions {
+  display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 6px; align-items: stretch;
+}
+#raid .actions button, #raid .raid-start-step {
+  min-height: 44px; height: auto; margin: 0; padding: 6px 8px; border: 0; box-shadow: none;
+  border-radius: var(--ui-r-in); letter-spacing: normal;
+}
+#raid :is(.raid-start-step,.actions button):focus-visible { outline: 2px solid var(--accent-text); outline-offset: 2px; }
+#raid-pause .raid-pause-help, #raid-summary { line-height: 1.45; margin-block: 12px; }
+#raid-pause [data-action="raid-resume"], #raid-secrets .actions button { background: #f5c542; color: var(--accent-ink); }
+#raid-rows li { align-items: baseline; box-shadow: none; border-color: var(--ui-edge); }
+#raid-secrets:not([hidden]) {
+  display: flex; flex-direction: column; gap: 8px; padding: 16px; border: 1px solid var(--ui-edge);
+  background: #191b1a; box-shadow: 0 0 0 100vmax #08060480;
+  max-height: calc(100% - 32px - var(--safe-top) - var(--safe-bottom));
+}
+#raid-secrets h2 { filter: none; }
+#raid-secrets .raid-secret-list { min-height: 44px; overflow: auto; overscroll-behavior: contain; gap: 0 14px; margin: 0; }
+#raid-secrets .raid-secret-list li { min-width: 0; border-top: 1px solid var(--ui-edge); }
+#raid-secrets .raid-secret {
+  grid-template-columns: minmax(0,1fr) auto; gap: 2px 6px; padding: 6px 3px; height: 100%; min-height: 46px;
+  border: 0; background: none; box-shadow: none; color: var(--ui-text); outline-offset: -2px;
+}
+#raid-secrets .raid-secret:not([data-locked="true"]):hover { background: var(--ui-face-hover); }
+#raid-secrets .raid-secret b { font: 650 13px/1.2 var(--ui-font); white-space: normal; }
+#raid-secrets .raid-secret small { color: #c9c4b9; font: 11px/1.3 var(--ui-font); }
+#raid-secrets .raid-secret[data-locked="true"] i { background: none; padding: 0; color: var(--ui-gold-bright); }
+@media (forced-colors: none) {
+  #raid-secrets .raid-secret[data-locked="false"] i {
+    font-size: 0; padding: 0; width: 36px; height: 20px; border-radius: var(--ui-r-pill);
+    background: radial-gradient(circle at 10px center,var(--ui-text) 6.5px,transparent 7.5px) #565b59;
+  }
+  #raid-secrets .raid-secret[aria-pressed="true"] i {
+    background: radial-gradient(circle at 26px center,#14231d 6.5px,transparent 7.5px) var(--ui-on);
+  }
+}
+#raid-secrets .raid-secrets-help { margin: 0; color: var(--ui-text); font: 13px/1.4 var(--ui-font); }
+#raid-secrets .actions { margin: 0; }
+#raid-secrets .actions button { width: 100%; }
+#raid .raid-card { width: max-content; padding: 10px 20px; border-width: 1px; background: #171411eb; box-shadow: 0 4px 14px #0006; }
+#raid .raid-card-kicker { font: 700 12px/1.2 var(--ui-font); letter-spacing: .12em; margin-bottom: 5px; }
+#raid .raid-card h2 { line-height: 1.15; }
+#raid .raid-card [data-sign] { max-width: 100%; }
+@media (max-height: 500px) {
+  #raid-secrets:not([hidden]) { padding: 10px 14px; gap: 5px; }
+  #raid-secrets .game-intro-kicker { display: none; }
+  #raid .raid-card { padding: 6px 12px; }
+}
+/* Arcade instructions share one list. Cabinet mode also needs room for its scoreboard toggle. */
+#carnival :is(.game-intro-goal,.game-rules li,.carnival-rows,.carnival-help),
+:is(#ghost-intro,#ghost-lobby,#ghost-results) :is(.game-intro-goal,.game-rules li),
+#prize-panel :is(.prize-balance,.prize) {
+  background: none; box-shadow: none; border: 0; outline: 0; border-radius: 0;
+}
+#carnival .game-intro-goal, #ghost-intro .game-intro-goal { margin-block: 4px 8px; padding-inline: 0; line-height: 1.35; }
+#carnival .game-intro-title { overflow-wrap: anywhere; white-space: normal; }
+#carnival .game-rules { row-gap: 0; align-content: safe center; }
+#carnival .game-rules li, :is(#ghost-lobby,#ghost-results) .game-rules li {
+  border-top: 1px solid #ffde9a36; min-width: 0; color: var(--paper);
+}
+#carnival .game-rules li:only-child { grid-column: 1 / -1; }
+#carnival .game-rules :is(b,small) { white-space: normal; overflow-wrap: anywhere; }
+#carnival .game-rules small { color: var(--paper); }
+:is(#carnival,#prize-panel,#ghost-lobby) .actions {
+  display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0,1fr); align-items: stretch; gap: 6px;
+}
+:is(#carnival,#prize-panel,#ghost-lobby) .actions button, #prize-panel .prize-buy {
+  min-width: 0; min-height: 44px; height: auto; margin: 0; border: 0; box-shadow: none;
+  white-space: normal; overflow-wrap: anywhere; letter-spacing: normal; border-radius: var(--ui-r-in);
+}
+#carnival .actions button:focus-visible, #prize-panel button:focus-visible, #ghost-lobby button:focus-visible {
+  outline: 2px solid var(--ui-gold-bright); outline-offset: 2px;
+}
+#carnival .carnival-rows li { box-shadow: none; border-bottom: 1px solid var(--ui-edge); }
+#carnival .carnival-rows li:last-child { border-bottom: 0; }
+#carnival-won { color: var(--ui-gold-bright); }
+#carnival-paused-game { margin: 0 0 6px; font: 650 14px var(--ui-font); color: var(--ui-gold-bright); }
+#prize-panel .prize { grid-template-rows: 40px 1fr auto auto; align-items: center; border-top: 1px solid var(--ui-edge); padding: 8px 2px; }
+#prize-panel .prize small { font-size: 12px; }
+#prize-panel .prize-buy { padding: 4px; }
+#prize-panel .prize-buy:disabled { opacity: 1; background: none; color: var(--ui-muted); text-shadow: none; }
+#prize-panel .prize[data-owned=true] .prize-buy { color: var(--ui-gold-bright); }
+#ghost-lobby-decline { color: var(--paper); background: var(--ui-face); }
+#ghost-lobby-decline:hover { background: var(--ui-face-hover); }
+#ghost-intro .ghost-intro-art { height: auto; margin: 12px 0 0; align-items: center; }
+#ghost-intro .ghost-intro-art .ghost-intro-solo { height: clamp(76px,17dvh,124px); width: auto; max-width: 100%; object-fit: contain; }
+#ghost-results .ghost-podium-step { min-width: 0; }
+#ghost-results-players b { white-space: normal; overflow-wrap: anywhere; }
+@media (max-width: 520px) {
+  #carnival .actions button, #ghost-lobby .actions button { padding-inline: 4px; font-size: 13px; }
+  body:not(:has(.cabinet-display)) #carnival .game-rules { grid-template-columns: minmax(0,1fr); }
+}

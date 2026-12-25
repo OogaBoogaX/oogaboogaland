@@ -13,6 +13,7 @@ import { access as bedroomsEnabled } from "./bedroom-features.js";
 import { refreshBedroomAccess } from "./main-room.js";
 import { handleBedroom } from "./bedroom-access.js";
 import { handleMerchant } from "./merchants.js";
+import { revokeHome } from "./socket-home.js";
 import { cookieNames, isSecureOrigin, serializeCookie } from "./cookies.js";
 import { deletePlayer, getPlayer, publicPlayer, sanitizeDisplay, updateDisplay } from "./db.js";
 import { fromSite, getSessionForRemoval, getSessionFromRequest, json, text } from "./http.js";
@@ -83,6 +84,7 @@ const me = async (request, env, ctx) => {
       await dropFiles(env, published.results.map((r) => r.digest));
       await announce(env, published.results.map(({ handle }) => ({ handle, digest: null })));
     }
+    await revokeHome(env, found.player.id, true);
     // The room's voice links are by account; one that cannot be reached now must not undo the deletion.
     await Promise.allSettled(["island", "emberden-aquarium"].map(async name => env.ROOM.getByName(name).forgetVoiceLinks(found.player.id)));
     // Its hosted chat sockets from the island close; one that cannot be reached now must not undo the deletion.

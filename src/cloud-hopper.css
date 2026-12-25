@@ -256,3 +256,22 @@ body[data-cabinet-phase="menu"] .cloud-hopper-intro .cloud-hopper-scores-title {
   body[data-cabinet-phase="menu"] .cloud-hopper-intro .cloud-hopper-level-name { font-size: 11px; margin: 0; letter-spacing: 0; }
   body[data-cabinet-phase="menu"] .cloud-hopper-intro .cloud-hopper-level-note { font-size: 10px; margin: 0; }
 }
+
+/* Cloud Hopper retains every posted time. Empty ranks do not displace Play. */
+@media (min-width: 1024px) {
+  .cloud-hopper-panel .cloud-hopper-levels { --level-shown: 5; }
+}
+.cloud-hopper-panel .cloud-hopper-level { border-width: 2px; }
+.cloud-hopper-panel .cloud-hopper-level-name { white-space: normal; overflow-wrap: anywhere; }
+.cloud-hopper-panel .cloud-hopper-scores .race-podium { background: none; border: 0; box-shadow: none; }
+.cloud-hopper-panel .cloud-hopper-scores li.empty { display: none; }
+.cloud-hopper-panel .cloud-hopper-scores .race-podium:not(:has(li:nth-child(6):not(.empty))) { grid-template-columns: 1fr; }
+.cloud-hopper-panel.cloud-hopper-guide .actions { grid-template-columns: repeat(3,minmax(0,1fr)); }
+.cloud-hopper-panel.cloud-hopper-guide .game-intro-who { margin: 8px auto 12px; font: 14px/1.45 var(--ui-font); }
+.cloud-hopper-panel .actions { align-items: stretch; }
+.cloud-hopper-panel .actions button:focus-visible { outline: 2px solid var(--accent-text); outline-offset: 2px; }
+@media (max-width: 600px) {
+  .cloud-hopper-panel .cloud-hopper-scores .race-podium { display: block; }
+  .cloud-hopper-panel .cloud-hopper-scores .race-podium li { border-left: none; }
+  .cloud-hopper-panel .actions button { padding-inline: 3px; font-size: 13px; }
+}

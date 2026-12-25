@@ -3,10 +3,12 @@ import { launch, dispose } from "../test/browser.mjs";
 
 // Capture only the editor canvas on its first complete draw. It can take
 // several frames to compile the shaders. Never capture the island behind it.
-export const draw = async (owner, layout, install, record) => {
+export const draw = async (owner, layout, install, record, art) => {
   const hq = BL.scenes.hub.debug.island.headquarters;
   const room = [...hq.rooms, ...hq.basement.rooms].find(r => r.roomKey === layout.room);
   if (!room) throw new Error("Build the game with the current bedroom keys");
+  // Only the local, trusted preview hook may request a fixed cutaway.
+  const viewHeight = install?.viewHeight;
   const engine = BL.glRenderer, create = engine.createRenderer;
   let editor, timer, motion, capturing = false;
   try {
@@ -19,6 +21,7 @@ export const draw = async (owner, layout, install, record) => {
         renderer.render = (root, camera, opts) => {
           // Compare designs at the same instant of the renderer's animation clock.
           opts.windTime = 0;
+          if (Number.isFinite(viewHeight)) opts.cutawayMaxY = viewHeight < room.height ? viewHeight : 1e6;
           let drawn;
           try {
             if (install) {
@@ -40,7 +43,7 @@ export const draw = async (owner, layout, install, record) => {
         return renderer;
       };
       editor = BL.roomEditor.open({ room, rendererKind: "webgl2", label: "Private preview",
-        row: { owner, layout, placements: {} }, closed: () => reject(new Error("Preview closed before drawing")) });
+        row: { owner, layout, art, placements: {} }, closed: () => reject(new Error("Preview closed before drawing")) });
     });
   } finally {
     engine.createRenderer = create;

@@ -8,12 +8,16 @@ const helpers = new Set(["b", "onHead", "byH", "arms", "legs", "loft", "plate", 
   "twins", "modelled", "AXE", "U", "GLYPHS", "CROWN", "SHAPE", "CHUK_PALETTE", "STICK", "CHUK_TRAIL", "CHAIN_Y", "FLAME_GLOW"]);
 const marker = "// OBL helper ";
 
-// Only the outer declarations in the cast's existing layout. Leave any
-// differently written code alone. No parsing or execution of owner code.
-const blocks = source => source.split(/(?=^  (?:const |function |BL\.characters\.add\())/m);
+// Match the existing layout without evaluating any code. Within dress,
+// keep each property's trailing comma and leave the owner's skull in place.
+const blocks = source => source.split(/(?=^  (?:const |function |BL\.characters\.add\())/m).flatMap(block =>
+  block.startsWith("  const dress = {") || (block.startsWith("  BL.characters.add(") && block.includes("\n    dress: {"))
+    ? block.split(/(?=^      \w+[:(]|^    \}|^  \};)/m) : block);
 const keyOf = block => {
   const name = /^  const (\w+) = /.exec(block)?.[1];
-  return helpers.has(name) ? name + " " + sourceOf(block) : null;
+  if (helpers.has(name)) return name + " " + sourceOf(block);
+  const method = /^      (gear|club|tint|extras)(?:\(k\) \{|: \(k[,)])/.exec(block)?.[1];
+  return method ? method + " " + sourceOf(block) : null;
 };
 
 export const sharedHelpers = sources => {
@@ -30,7 +34,8 @@ export const sharedHelpers = sources => {
 
 export const personalSource = (source, shared) => blocks(source).map(block => {
   const key = keyOf(block);
-  return shared.has(key) ? "  " + marker + key + block.slice(block.trimEnd().length) : block;
+  if (!shared.has(key)) return block;
+  return (block.startsWith("      ") ? "      " : "  ") + marker + key + block.slice(block.trimEnd().length);
 }).join("");
 
 export class HelperReferenceError extends Error {}

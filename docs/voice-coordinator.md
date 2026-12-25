@@ -22,7 +22,9 @@ The directory carries a publication generation, eligibility and routing hints on
 
 During an island pull the receiving Room asks each relevant source Room for its own publications.
 The source verifies the listener's Room, checks reciprocal consent on the island when needed, and
-checks the current publisher before answering. After allocation the receiver repeats the checks and
+checks the current publisher before answering. A paused account's links carry nothing either way (see
+[bedroom admission](auth-and-presence.md#bedroom-admission)): the private route says that they rest, and the
+source asks its own copy first. Sound outside stays public. After allocation the receiver repeats the checks and
 retires rejected MIDs. A five-second check of active remote subscriptions groups liveness by source
 Room, including recovery from a lost revocation signal. The browser still owns one receive session.
 

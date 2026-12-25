@@ -2,7 +2,7 @@
 
 The character studio uses the shared rail even on old links. Its picker sits beside Menu, so the
 equipment row wraps around both. Menu offers Sound, Controls and Return to pad, plus account
-actions when the studio is served with sign-in. The pose buttons scroll down the left when the screen is short.
+actions when the studio is served with sign-in. Pose, Test scene, Camera & play and Appearance scroll on the left. Narrow screens open just Pose by default.
 
 The game, the studio and browser regression checks use the same layout.
 
@@ -68,11 +68,13 @@ The game, the studio and browser regression checks use the same layout.
     out of sight.
   - the account: who is signed in, with Sign out, or Sign in with GitHub
 
-  Map, Controls and Sound open directly from their menu buttons. Escape, × or a press outside closes it.
+  Map, Controls and Sound share a shortcut row. Each opens directly from its button. Unavailable panel rows explain the sign-in requirement in place. Escape, × or a press outside closes it.
   The menu names a game with no zone line of its own (Ooga Drop, Orbit, Mine, Block Frenzy) by its title card.
 - **Shared controls.** Online Oogas, Contributing Oogas and Ooga Chat share one footer. It follows the lowest
   visible bottom edge among those windows, with the frontmost winning a tie. The smile opens reactions for the
-  active voice session. The row reserves space for Mute/Unmute, the microphone picker and Join/Leave voice.
+  active voice session. Public voice reserves space for Mute/Unmute, the microphone picker and Join/Leave voice.
+  In a hosted chat, Menu’s Mic shortcut opens the same picker. Listeners can ask to speak or cancel, speakers can
+  mute or switch to Listen only, and a host can end the chat or hand it to a co-host before leaving.
   If a profile fails to load, the selected handle stays visible alongside the player's voice controls.
   Unavailable actions stay disabled, including when signed out on a hosted island. The Commons and Room chat
   keep their own composer buttons. Sign in and Sign out live in Menu.
@@ -131,7 +133,7 @@ The chalkboard keeps its wooden frame, tool ledge and lettering. The donation sc
 portraits keep their own artwork.
 
 On small screens the chalkboard reserves room for tools before fitting its 8 by 5 canvas. In phone landscape
-the tools sit beside it. The controller editor scrolls between its header and footer. Selecting a map destination
+the tools sit beside it. The controller editor scrolls between its header and footer. On narrow portrait screens, both pages keep the live controller diagram. Button mapping also shows the layout picker. Selecting a map destination
 expands the phone sheet to leave room for its settings. In short landscape windows the list sits beside the map
 with the switches below the map.
 
@@ -145,7 +147,7 @@ Use the live menus from the top-right menu button. They exercise the same markup
 
 | Open | Compare |
 | --- | --- |
-| Sound | Panel, close button, labelled sliders, changing values and reset |
+| Sound | Game sound switch, close button, labelled sliders, changing values and reset |
 | Controls | Selected mode, keyboard focus and touch targets |
 | Map | Selected tools, long labels and the narrow layout |
 | HQ room card | Fold and reopen, with a voice notice and without it |

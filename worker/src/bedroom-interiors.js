@@ -226,6 +226,9 @@ export const command = async (room, p, m) => {
     const revision = row && await revisionOf({ ...row, subject: m.key, kind: "room" });
     if (!live()) return;
     const seat = p.interior;
+    // A renewal can beat the roster refresh when an earlier slot goes
+    // away. The same revision pins both the claim and the exact layout.
+    if (seat?.key === m.key && seat.revision === revision && seat.slot > row.slot) seat.slot = row.slot;
     if (seat?.key === m.key && (!admitted(room, p, m.key) || seat.revision !== revision || seat.slot !== row?.slot || !chair(seat.i) && !row?.operate)) leave(room, p);
     if (revision !== m.revision) return reply({ denied: true });
     if (p.interior?.key === m.key) {

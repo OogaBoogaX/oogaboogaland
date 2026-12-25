@@ -9,7 +9,7 @@
   const HISTORY = 21;
   // The private library supplies the build, never the destination door.
   // Keep the camera in the standard room frame, even after a swap.
-  const builtIn = row => !row.layout.palette && (row.layout.builtIn || row.builtIn);
+  const builtIn = row => !row.layout.interior && !row.layout.palette && (row.layout.builtIn || row.builtIn);
   const den = async (root, room, signal) => {
     await BL.deferred.load("hq-den");
     signal.throwIfAborted();
@@ -54,6 +54,7 @@
     const design = row.layout?.architecture;
     const fittings = design && BL.bedroomDesign.valid(design);
     const root = row.layout?.palette ? BL.mainRoom.dress(local, { ...row, portable: true, privatePreview: true }, pieces, camera, size) : createNode();
+    if (row.layout?.interior && row.art) BL.roomArt.install(root, BL.roomData.publication(row.art));
     root.visible = true;
     const parts = [], plank = (x, y, z, w, h, d, color, emissive = 0) =>
       parts.push(BL.models.box({ w, h, d, color, emissive, offset: { x, y, z } }));
@@ -126,7 +127,8 @@
       '<button aria-label="Rotate view left" title="Rotate view left">↶</button><button aria-label="Rotate view right" title="Rotate view right">↷</button>' +
       '<button aria-pressed="false" title="Zoom in to pan. Shift-drag or use two fingers for a shortcut." disabled>Pan</button>' +
       '<button aria-label="Zoom out" title="Zoom out">−</button><span></span><button aria-label="Zoom in" title="Zoom in">+</button>' +
-      '<button>Reset view</button></nav><figcaption></figcaption></figure>' +
+      '<button>Reset view</button></nav>' +
+      '<label class="room-slice" hidden><span>View height</span><input type="range" min="0.75" step="0.25" aria-label="View height"><span class="room-slice-value"></span></label><figcaption></figcaption></figure>' +
       '<section><label>Layout<select aria-label="Layout"></select></label>' +
       '<div class="room-items"><label>Furniture<select aria-label="Furniture"></select></label>' +
       '<p>Drag empty space to orbit. Drag an item to move it or a corner to turn it.</p><div class="room-axes"></div>' +
@@ -138,13 +140,18 @@
       '<output role="status"></output><nav><button>Cancel</button><button class="room-apply">Confirm</button></nav></section></article>';
     const [manage, close, undo, redo, reset, rename, duplicate, restore, remove, cancel, confirm] = dialog.querySelectorAll("header button, section button");
     const [left, right, pan, out, percent, into, resetView] = dialog.querySelector(".room-camera").children;
-    const [layouts, furniture] = dialog.querySelectorAll("select"), [snap, name] = dialog.querySelectorAll("input");
+    const [layouts, furniture] = dialog.querySelectorAll("select"), [snap, name] = dialog.querySelectorAll("section input");
+    const slice = dialog.querySelector(".room-slice"), sliceHeight = slice.querySelector("input"), sliceValue = slice.querySelector(".room-slice-value");
+    const initialSlice = Math.max(0.75, room.height - 1);
+    sliceHeight.max = room.height;
+    sliceHeight.value = initialSlice;
     const panel = dialog.querySelector("section"), items = panel.querySelector(".room-items"), details = panel.querySelector(".room-manage");
     const note = panel.querySelector("output"), canvas = dialog.querySelector("canvas"), caption = dialog.querySelector("figcaption");
     const handles = dialog.querySelector(".room-corners");
     const hint = items.querySelector("p"), editHint = hint.textContent;
     dialog.querySelector("small").textContent = label;
-    dialog.querySelector("h2").textContent = profile ? "Saved layouts" : state ? "Arrange room" : "Your room here";
+    const heading = dialog.querySelector("h2");
+    if (!state) heading.textContent = "Your room here";
     manage.hidden = panel.hidden = !state;
     const fields = {};
     for (const [key, title, max] of [["x", "Across (m)", 3.75], ["z", "Depth (m)", 4.5], ["yaw", "Turn (°)", 360]]) {
@@ -239,7 +246,7 @@
         BL.scene.traverseVisible(root, node => { if (node.geometry) count++; });
         const lights = opts.lightCount || 0;
         const blocked = !state && BL.roomPlacement.conflict(row.layout, row.placements, room.roomKey);
-        caption.textContent = builtIn(row) ? "Custom preview unavailable · Standard room shown" :
+        caption.textContent = builtIn(row) || row.layout.interior && !row.art ? "Custom preview unavailable · Standard room shown" :
           blocked ? BL.roomPlacement.name(blocked, row.layout) + " · " +
           obstruction(blocked, row.placements[blocked], row.layout, row.placements, room.roomKey) :
           "Private preview · " + count + " meshes · " + lights + (lights === 1 ? " light" : " lights");
@@ -250,6 +257,14 @@
         pieces.artWall.visible = s > 0;
         pieces.bedWall.visible = s < 0;
       }
+      // Slice only this detached renderer. The source art, its full bounds,
+      // collision checks and the live room never change with the camera.
+      slice.hidden = !(row.layout?.interior && row.art);
+      const cut = Number(sliceHeight.value), full = cut >= room.height;
+      const heightLabel = full ? "Full room" : cut.toFixed(2) + " m";
+      sliceValue.textContent = heightLabel;
+      sliceHeight.setAttribute("aria-valuetext", heightLabel);
+      opts.cutawayMaxY = slice.hidden || full ? 1e6 : cut;
       if (state) {
         if (id && draft !== pieces.drawn && Number.isFinite(draft.x + draft.z + draft.yaw)) {
           position(pieces, id, draft);
@@ -346,6 +361,7 @@
       details.hidden = !managing || !!state.retained;
       close.disabled = busy;
       manage.hidden = profile || !!state.retained || reviewing || !id && !builtIn(row) && active() && !action;
+      heading.textContent = profile ? "Saved layouts" : managing ? "Manage layouts" : "Arrange room";
       manage.textContent = managing ? "Done" : "Manage";
       manage.disabled = locked || dirty || !!action;
       layouts.disabled = locked || dirty || !!action;
@@ -362,21 +378,21 @@
       duplicate.disabled ||= state.slots.length >= 3;
       rename.disabled ||= name.value.trim() === state.slots[index].name;
       const slot = state.slots[index], fixed = slot.base.builtIn === "den";
-      duplicate.hidden = fixed;
+      duplicate.hidden = fixed || !!slot.base.interior;
       remove.hidden = active() || fixed || state.denOwner && slot.repository === "";
-      restore.hidden = !active() || fixed;
+      restore.hidden = !active() || fixed || !!slot.base.interior;
       confirm.parentNode.hidden = !action && !editing && active();
-      confirm.textContent = action || editing ? "Confirm" : "Use layout";
+      confirm.textContent = action || reviewing ? "Confirm" : editing ? "Save layout" : "Use layout";
       cancel.disabled = locked || !dirty && !action && active();
       const repair = profile && state.conflict?.index === index;
-      confirm.disabled = locked || repair || !!reason || editing && !dirty || !action && !editing && active();
+      confirm.disabled = locked || (!!slot.base.interior && !slot.art && !action) || repair || !!reason || editing && !dirty || !action && !editing && active();
       note.textContent = busy ? "Saving…" : reason || message || (repair ? "Visit your room to review this update." :
         profile && active() ? "Active layout · Drag to look around." :
         managing && state.denOwner && !state.slots.some(s => s.base.builtIn === "den") ? "Free a slot to add The Den." :
         reviewing && state.conflict.relocation ? "Position clear · Saves this layout only." :
         reviewing ? "Adjust the item to accept the update." :
         dirty ? "Preview only" : !active() ? "Preview only · Your room is unchanged." : managing ? state.slots.length + " of 3 layouts" :
-        builtIn(row) ? "Fixed furnishings · Drag to look around." : "Position clear");
+        builtIn(row) || row.layout.interior ? "Fixed furnishings · Drag to look around." : "Position clear");
       note.classList.toggle("blocked", !!reason);
       redraw();
     };
@@ -389,7 +405,7 @@
       // A pending conflict is against the ordinary room. Show that room
       // so even a cabinet or rocker omitted by the study can be repaired.
       const layout = reviewing ? { ...design.base, study: false } : design.base;
-      row = { owner, laptop: laptop && !reviewing, layout, placements: design.placements, builtIn: state.builtIn };
+      row = { owner, laptop: laptop && !reviewing, layout, art: slot.art, placements: design.placements, builtIn: state.builtIn };
       layouts.replaceChildren();
       for (const [i, entry] of state.slots.entries())
         layouts.add(new Option(entry.name + (!state.retained && i === state.active ? " · Active" : ""), i));
@@ -551,10 +567,12 @@
     };
     out.onclick = () => { if (!drag && !viewDrag && !pinch) magnify(zoom / 1.25); };
     into.onclick = () => { if (!drag && !viewDrag && !pinch) magnify(zoom * 1.25); };
+    sliceHeight.oninput = redraw;
     resetView.onclick = () => {
       if (drag || viewDrag || pinch) return;
       angle = initialAngle; pitch = initialPitch; zoom = 1;
       camera.target.x = camera.target.z = 0;
+      sliceHeight.value = initialSlice;
       updateView();
     };
     canvas.oncontextmenu = e => e.preventDefault();
@@ -598,7 +616,7 @@
       const key = turn ? id : editing && pick(x, y);
       const original = id, beforeSelection = draft;
       const blocked = key && key !== id && (reviewing || !same(draft, saved(id)));
-      if (blocked && !reviewing) refresh("Confirm or cancel this change first.");
+      if (blocked && !reviewing) refresh("Save or cancel this change first.");
       if (key && key !== id && !blocked) select(key);
       if (!key || blocked || occupied(key)) {
         if (key && !touch) return;
@@ -676,15 +694,21 @@
       if (disposed || busy || drag || pinch || viewDrag || !next) return;
       if (!state) {
         const slot = next.slots[next.active];
-        if (!slot || JSON.stringify([row.layout, row.placements, row.builtIn]) ===
+        if (!slot || !!row.art === !!slot.art && JSON.stringify([row.layout, row.placements, row.builtIn]) ===
           JSON.stringify([slot.base, slot.placements, next.builtIn])) return;
         release();
-        row = { ...row, layout: slot.base, placements: slot.placements, builtIn: next.builtIn };
+        row = { ...row, layout: slot.base, art: slot.art, placements: slot.placements, builtIn: next.builtIn };
         redraw();
         return;
       }
-      if (state.version === next.version || action || history || managing || id && !same(draft, saved(id)) ||
-          items.contains(document.activeElement)) return;
+      // Moderation can change availability without a library edit. Drop
+      // held art even from a closed slot while preserving an unsaved edit.
+      for (const slot of state.slots) if (slot.base.interior)
+        slot.art = next.slots.find(s => s.base.interior === slot.base.interior)?.art;
+      if (state.version === next.version && !!row.art === !!state.slots[index].art) return;
+      const revoked = row.art && !state.slots[index].art;
+      if (!revoked && (action || history || managing || id && !same(draft, saved(id)) ||
+          items.contains(document.activeElement))) return;
       const prior = state.slots[index].name;
       const found = next.slots.findIndex(slot => slot.name === prior);
       const follow = !profile && index === state.active && !reviewing;

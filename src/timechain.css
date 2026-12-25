@@ -412,3 +412,25 @@ body[data-active-scene="timechain"] .weapon-reticle > span {
 @media (max-height: 350px) and (orientation: landscape) {
   #curve-stage.learning #curve-projector { padding: 6px 9px; }
 }
+
+#curve-stage #curve-class-panel:not([hidden]) { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+#curve-class-panel > :not(button), #curve-class-panel :is(#curve-ask, #curve-leave, #curve-dismiss) { grid-column: 1 / -1; }
+#curve-stage #curve-class-panel button { min-height: 44px; padding: 6px; margin: 0; border: none; }
+#curve-stage #curve-lead { background: #ffbc64; color: #121c27; }
+#curve-stage #curve-dismiss { background: transparent; color: #b6cbdb; }
+#curve-stage #curve-leave { color: #ffb4a6; }
+#curve-stage #curve-class-panel button:hover { text-decoration: underline; }
+
+/* All eleven chapters stay reachable by name. Snap to whole targets on a narrow strip. */
+#curve-lab[open] nav { gap: 2px; padding-inline: 6px; scroll-snap-type: x proximity; }
+#curve-lab[open] nav button { scroll-snap-align: center; padding-inline: 7px; font-size: 13px; }
+#curve-lab[open] nav button::before { content: none; }
+#curve-lab[open] #curve-next { background: #ffbc64; color: #101d28; border: 0; }
+#curve-lab[open] footer button { min-width: 0; padding-inline: 6px; }
+@media (max-width: 480px) {
+  #curve-lab[open] nav button { flex: 1 0 max(60px, 19%); padding-inline: 3px; font-size: 12px; }
+  #curve-lab[open] footer button { flex: 1; padding: 2px; font-size: 12px; white-space: normal; }
+  #curve-lab[open] header { flex-wrap: wrap; }
+  #curve-lab[open] header div { flex: 1 0 100%; }
+  #curve-lab[open] #curve-depth { flex: 1; max-width: none; }
+}

@@ -9,6 +9,7 @@ import { createSession, deleteAllSessions, deleteSession, getPlayer, SESSION_SEC
 import { allowed, clientIp, fromSite, getSessionForRemoval, redirect, safeNext, text } from "./http.js";
 import { revokeChats } from "./chat-revoke.js";
 import { accountDecision, openJoining, paused } from "./open-joining.js";
+import { revokeHome } from "./socket-home.js";
 
 const STATE_SECONDS = 600;
 const GITHUB_AUTHORIZE = "https://github.com/login/oauth/authorize";
@@ -114,6 +115,7 @@ const logout = async (request, env, url) => {
   if (found) {
     if (url.searchParams.get("all") === "1") {
       await deleteAllSessions(env.DB, found.player.id);
+      await revokeHome(env, found.player.id);
       // Signed out everywhere: the account's hosted chat sockets from the island close too (docs/ooga-chat-hosts.md).
       await revokeChats(env, { id: `ob_${found.player.id}` }, "logout-all").catch(() => 0);
     }

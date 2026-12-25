@@ -27,12 +27,13 @@
       <div class="mx-recovery" role="status" hidden><span></span> <button data-retry hidden>Retry</button></div>
       <dialog data-confirm aria-labelledby="mx-exit-heading"><h2 id="mx-exit-heading">Leave screening?</h2>
       <p>Your seat will be released and private voice will disconnect.</p>
-      <button data-stay>Keep watching</button> <button data-out>Leave screening</button></dialog>
+      <div class="mx-choices"><button data-stay autofocus>Keep watching</button><button data-out>Leave screening</button></div></dialog>
       <div class="mx-aisle"><span></span><button data-skip>Skip to seat</button><progress aria-label="Walk to seat" max="1"></progress></div>
       <dialog aria-labelledby="mx-voice-heading"><button data-back aria-label="Close">×</button>
       <small>MAXIS CLUB &nbsp; / &nbsp; <b></b></small><h2 id="mx-voice-heading">Private voice</h2>
       <p>Both guests must agree to link. Nearby guests hear only the film. Links work on the way to your seat, too.</p>
-      <div data-people></div><button data-mic disabled aria-pressed="false">Turn on mic</button><output role="status">Mic off</output>
+      <div data-people></div>
+      <div class="mx-mic"><button data-mic disabled aria-pressed="false">Turn on mic</button><output role="status">Mic off</output></div>
       <button data-leave>Leave screening</button></dialog>`;
     document.body.append(card,bar);
     const el=s=>card.querySelector(s),get=s=>bar.querySelector(s);

@@ -645,3 +645,49 @@ body.dsb-riding :is(#minimap,.topbar,.equipment-hud,.bottom-hud,#joy-look,.posit
   body.dsb-riding #sheet~.joysticks { display: block; }
   body.dsb-riding #joy-move { bottom: calc(24px + var(--safe-bottom)); }
 }
+
+#farmer-panel .fb-line:has(.fb-item) { align-items: stretch; gap: 8px; }
+#farmer-panel .fb-line:has(.fb-item) .fb-add { min-width: 66px; border: 0; color: #214537; background: #134c3914; }
+#farmer-panel nav button { min-height: 44px; }
+dialog:is(.rescue-menu,.wallets-menu) .panel-title .foot-button { min-width: 44px; min-height: 44px; border: 0; background: none; box-shadow: none; }
+dialog.rescue-menu .rescue-breed[aria-pressed=true] { color: #241808; background: #ffce82; border-color: transparent; box-shadow: none; }
+dialog.wallets-menu .panel-title .foot-button, dialog.wallets-menu .help { color: #fff4e3; }
+dialog.wallets-menu .wallets-picks { background: none; border: 0; box-shadow: none; }
+dialog.wallets-menu button.wallets-pick {
+  position: relative; color: #fff7ed; background: #6616114d; border: 0; box-shadow: none; text-shadow: none;
+}
+dialog.wallets-menu button.wallets-pick[aria-pressed=true], dialog.wallets-menu button.wallets-take {
+  color: #5c190f; background: #fff1d8; border: 0; box-shadow: none; text-shadow: none; font-weight: 750;
+}
+dialog.wallets-menu button.wallets-take { min-height: 44px; }
+dialog.wallets-menu .wallets-pick b { font-size: 12px; text-decoration: none; }
+dialog.wallets-menu .wallets-pick[aria-pressed=true]::after {
+  content: ""; position: absolute; top: 7px; right: 10px; width: 5px; height: 10px; transform: rotate(45deg);
+  border: solid currentColor; border-width: 0 2px 2px 0;
+}
+dialog.wallets-menu button:is(:enabled:hover,:focus-visible) { box-shadow: none; outline: 2px solid #fff1d8; outline-offset: 2px; }
+dialog.studio-session > header button[data-close] { background: none; color: #b6f1eb; }
+dialog.studio-session :is(button,select) { min-height: 44px; margin: 0; font: 600 14px var(--ui-font); }
+dialog.studio-session button { padding: 7px 12px; background: var(--ui-face); color: var(--ui-text); border: 0; border-radius: var(--ui-r-in); }
+dialog.studio-session button:disabled { opacity: .55; }
+dialog.studio-session button:enabled:hover { background: var(--ui-face-hover); }
+dialog.studio-session button:focus-visible { outline: 2px solid var(--ui-gold); outline-offset: 2px; }
+dialog.studio-session .studio-controls:not([hidden]):not([data-stage]) { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); align-items: stretch; margin: 8px 0; gap: 8px; }
+dialog.studio-session .studio-controls button { min-width: 0; padding-inline: 4px; white-space: normal; }
+dialog.studio-session :is([data-listen-off],[data-retry],[data-captions]) { grid-column: 1 / -1; }
+dialog.studio-session [data-listen-off] { color: #ffb4a6; background: none; }
+dialog.studio-session [data-mic] { grid-area: 1 / 2; color: #b6f1eb; }
+dialog.studio-session details { padding: 0; border: 0; border-top: 1px solid var(--ui-edge); }
+dialog.studio-session summary { min-height: 44px; padding: 12px 0; box-sizing: border-box; }
+
+#dsb-panel:not([data-folded=true]) .dsb-actions { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 6px; margin: 8px 0; }
+#dsb-panel .dsb-world button, #dsb-shop button { box-sizing: border-box; margin: 0; min-width: 0; min-height: 44px; border: 0; background: var(--ui-face); }
+#dsb-panel .dsb-world button[aria-pressed=true] { background: #503861; color: #ffdc8a; }
+#dsb-panel .dsb-stop { grid-column: 1 / -1; }
+#dsb-panel .dsb-world summary { padding: 12px 0; min-height: 44px; box-sizing: border-box; border-top: 1px solid var(--ui-edge); }
+#dsb-panel #dsb-shop { margin-top: 0; border: 0; }
+#dsb-panel #dsb-shop button { width: 100%; margin-top: 5px; }
+#dsb-panel #dsb-shop [data-action="dsb-close-shop"] { color: #b6f1eb; background: none; }
+#dsb-panel .dsb-world button:enabled:hover, #dsb-panel #dsb-shop button:enabled:hover { background: var(--ui-face-hover); }
+#dsb-panel .dsb-world button[aria-pressed=true]:enabled:hover { background: #65477a; }
+#dsb-panel button:focus-visible { outline: 2px solid #ffdf38; outline-offset: -2px; }
