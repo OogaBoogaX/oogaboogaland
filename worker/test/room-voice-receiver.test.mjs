@@ -349,7 +349,7 @@ test("contract: answers are single-use, specific to the live offer and revalidat
 
 test("regression: speakers who leave or publish again during an answer end only their own tracks once each close is confirmed", async () => {
   for (const [when, confirmed] of [["before", true], ["during", true], ["before", false], ["during", false],
-    ["expired", false], ["strict", false]]) {
+    ["crossed", true], ["expired", false], ["strict", false]]) {
     const { room, p, pull } = fixture(), order = [], heard = new Set([2, 3, 4]);
     for (const id of [3, 4]) room.players.set(id, { id, voice: { pub: "leaver" + id, track: "providerTrack", gen: id } });
     let lists = 0;
@@ -362,6 +362,8 @@ test("regression: speakers who leave or publish again during an answer end only 
         async closeTracks(session, mids) {
           if (!confirmed) throw new Error("no reply");
           order.push("close " + mids);
+          // Someone already heard walks away at the same moment. The Room closes that track on its own.
+          if (when === "crossed" && order.length === 1) room.queueClose(session, ["m9"]);
           room.players.get(4).voice.gen = 5; // Another one publishes again meanwhile.
           return { tracks: mids.map(mid => ({ mid })) };
         }
@@ -378,7 +380,7 @@ test("regression: speakers who leave or publish again during an answer end only 
     assert.equal(p.voice.sub, confirmed ? "providerReceiver" : null);
     assert.deepEqual({ ...p.voice.mids }, confirmed ? { m0: 2 } : {});
     // No answer may start a track that is still open.
-    const closes = confirmed ? ["close m1", "close m2"] : [];
+    const closes = !confirmed ? [] : when === "crossed" ? ["close m1", "close m9", "close m2"] : ["close m1", "close m2"];
     assert.deepEqual(order, when === "during" ? ["answer", ...closes] : confirmed ? [...closes, "answer"] : []);
     // The page hears that 3 would be new if the same publication came back. 4 already is.
     if (confirmed) assert.deepEqual({ ...p.voice.reopened }, { 3: 1 });

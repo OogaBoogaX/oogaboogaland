@@ -3618,7 +3618,8 @@ export class Room extends DurableObject {
     await this.retryCleanup(session);
     // Expiry or a missing session removes a job without confirming its
     // tracks. Only a provider receipt takes the MIDs off the job itself.
-    return queued.mids.length === 0;
+    // Someone else's track may have joined the same job meanwhile.
+    return !mids.some(mid => queued.mids.includes(mid));
   }
 
   // A full queue lets go of its oldest jobs for sessions no player holds any more, rather than refuse everyone's voice
