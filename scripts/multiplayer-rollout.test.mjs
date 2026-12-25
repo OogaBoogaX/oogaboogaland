@@ -351,6 +351,20 @@ test("contract: an operations window charges once and latches stop on generator 
   assert.equal(failure.fault, "overloadErrors");
   assert.equal(charged, 3);
   assert.equal(stop, 3);
+  const start = now - 2000;
+  const staggered = watchCampaign(controller, guard, { ...settings, startMs: start, machines: 3, arrivalMs: 30000 }, usage => {
+    charged++;
+    return { reading: { run: usage.run, at: usage.end, startMs: start, spentMicros: 10, tailMicros: 5 } };
+  });
+  const waiting = { ...rows[0], machine: 1, sequence: 0, online: 0 };
+  assert.equal((await staggered(report([]))).action, "watch");
+  now += 2000;
+  assert.equal((await staggered(report([...rows, waiting, { ...waiting, machine: 2 }]))).action, "watch");
+  now += 2000;
+  const duplicate = await staggered(report([{ ...rows[0], sequence: 11 }, waiting, waiting]));
+  assert.equal(duplicate.fault, "generator");
+  assert.equal(duplicate.action, "stop");
+  assert.equal(charged, 5);
 });
 
 test("contract: on-call observer can only watch, drain or latch an emergency stop for its own run", async t => {
@@ -424,6 +438,8 @@ test("rule: elevated venue capacity needs measured movement, gameplay and exclus
   const incomplete = structuredClone(chain);
   incomplete[4].destinationCapacity = null;
   assert.equal(assess(incomplete).decision, "hold", "missing capacity does not imply a zero limit");
+  incomplete[4].accounting.rows[0].venue.peakOccupied = 201;
+  assert.equal(assess(incomplete).decision, "revert", "the venue exceeded its own recorded limit");
   const wire = row.venue.wire;
   assert.equal(assess(chain).decision, "advance");
   for (const update of [{ name: "dsb-studio" }, { peakConnected: 149 }, { runId: "other" }, { rows: 0 },

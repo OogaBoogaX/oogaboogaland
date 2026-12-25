@@ -244,7 +244,7 @@ export function watchCampaign(controller, guard, limits, deliver) {
       let peakLagMs = 0, online = 0;
       for (const row of generators) {
         const id = row?.machine;
-        if (row?.run !== runId || !count(id) || id >= machines || rows[id] || row.stopped !== false ||
+        if (row?.run !== runId || !count(id) || id >= machines || rows[id] !== undefined || row.stopped !== false ||
             row.saturated !== false || row.ended === true || !count(row.sequence) || !count(row.peakLag) ||
             row.peakLag > maxLagMs) throw new Error("Generator unavailable");
         if (!row.sequence && !previous[id] && usage.end < startMs + Math.floor(arrivalMs * id / machines)) {
@@ -325,6 +325,8 @@ function validVenue(v, row) {
     && v.peakConnected <= row.players && v.peakConnected <= v.peakOccupied && v.peakOccupied <= 1000;
 }
 
+const validCapacity = n => count(n) && n >= 32 && n <= 1000;
+
 function checkVenue(row, plan, capacity, path, require, breach) {
   const v = row.venue;
   if (plan == null && v == null) return;
@@ -336,7 +338,10 @@ function checkVenue(row, plan, capacity, path, require, breach) {
   require(count(plan?.targetConnected) && plan.targetConnected > 32 && plan.targetConnected <= capacity &&
     v?.peakConnected >= plan.targetConnected, path + "population");
   require(v?.ticks > 0 && v?.receivers > 0 && v?.rows > 0 && v?.bytes > 0, path + "motion");
-  breach(v?.peakOccupied > capacity || v?.failures > 0 || overBudget(v, plan), path + "limits");
+  // The plan and the measured venue each supply a ceiling. Exceeding
+  // either is a breach, even when the other cannot be checked.
+  const overfull = v?.peakOccupied > capacity || validCapacity(v?.capacity) && v.peakOccupied > v.capacity;
+  breach(overfull || v?.failures > 0 || overBudget(v, plan), path + "limits");
 }
 
 function validDrain(row) {
@@ -482,7 +487,7 @@ function checkCosts(r, names, started, finished, path, require, breach) {
   }
   const limit = r.destinationCapacity;
   // A missing capacity is not a capacity of zero.
-  const capacity = count(limit) && limit >= 32 && limit <= 1000 ? limit : undefined;
+  const capacity = validCapacity(limit) ? limit : undefined;
   require(capacity !== undefined, path + "destinationCapacity");
   if (capacity > 32) require(names.some(name => r.cases?.[name]?.venue != null), path + "venue");
   let total = 0, previous = started;
