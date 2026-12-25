@@ -105,6 +105,7 @@
     },
     forget(name) { publishers.delete(ownerOf(name)); },
     hidden: name => !!hiddenId(name),
+    hiddenOwner: id => hidden.has(id),
     entries: () => [...hidden],
     hide(name) {
       const h = ownerOf(name);

@@ -12,3 +12,6 @@ export const lighting = env => hosted(env) ? live(env) :
   env?.BEDROOM_LIGHTING === "1" && privacy(env) && access(env) && editing(env);
 export const interiors = env => hosted(env) ? live(env) :
   env?.BEDROOM_INTERIORS === "1" && access(env) && loopback(env);
+// Separate rollout. A standalone editor or a partial set of switches
+// cannot publish assets to visitors.
+export const personalArt = env => env?.PERSONAL_ROOM_ART === "1" && editing(env) && privacy(env) && interiors(env);

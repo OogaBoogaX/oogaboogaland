@@ -2637,7 +2637,7 @@
   const updateDen = (dt) => {
     const player = clankerPlay?.player || pilot?.player, p = player ? player.root.position : camera.target, feet = player ? player.baseY : 0;
     if (player && BL.bedroomSession.correction) returnToHall(BL.bedroomSession.correction, player);
-    headquarters.mainRooms.step(now, p, player?.camp?.seat?.beanbag ? player.camp.seat.floor : p.y - feet, dt, remotes?.actors(), player?.pet);
+    headquarters.mainRooms.step(now, p, player?.camp?.seat?.beanbag ? player.camp.seat.floor : p.y - feet, dt, remotes?.actors(), player?.pet, skyHour);
     BL.bedroomPower.step(headquarters, player && p, dt);
     if (BL.net.state.interiors) BL.bedroomUse.reportHomes(now, headquarters.mattresses);
     if (renderer.kind === "webgl2") BL.hq21.step(dt, p, p.y - feet, player, root, headquarters, solids, camera, crew);

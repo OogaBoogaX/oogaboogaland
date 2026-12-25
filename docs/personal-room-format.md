@@ -1,8 +1,61 @@
 # Personal bedroom interior data
 
-This draft is for local design review. Keep the data outside the live
-manifest. The 2 KiB `main-room/room.json` format, editor, assignment and
-publication paths are unchanged. No new room is activated by these tools.
+The local tools never activate a room. Keep artwork out of live manifests
+until the pilot is enabled. Existing settings, door assignments and the
+2 KiB limit for `main-room/room.json` remain in place.
+
+## Publication pilot
+
+The Worker switch `PERSONAL_ROOM_ART=1` is off by default. It requires
+bedroom editing, access, privacy and interiors. No deployment sets it here.
+For a disposable pilot account on an enabled Worker, use the following steps.
+
+1. Claim a permanent eligible bedroom with the existing standard 2
+   `mainRoom` setting. Leave one of the three saved layout slots free.
+2. Keep your builder and artwork in your own repository. Export the
+   document below as `main-room/room-data.json`. Run
+   `node scripts/room-format.mjs --portable /path/to/room-data.json`,
+   then use the destination preview below. Publication checks the full
+   boundary and the shortest eligible entry, even for an upstairs room.
+   Both the submitted and normalized JSON must fit 96 KiB. The pilot
+   allows 32 nodes, 24 meshes and 8,000 instanced triangles. All picture,
+   vertex, face, motion and interaction checks still apply.
+3. Keep your existing Home settings. Append one separate variation to
+   `layouts` in `main-room/room.json`. For example, an existing claim with
+   an empty Home might use this file.
+
+   ```json
+   {
+     "format": 1,
+     "room": "HQ-13",
+     "layouts": [{ "name": "Gallery", "interior": "room-data.json" }]
+   }
+   ```
+
+4. Publish both files together. The Worker reads that one fixed sibling
+   from the same verified commit. Use **My Room** to preview the saved
+   variation before selecting it. It uses the standard shell and bed.
+   It cannot inherit a desk, media, custom walls, a partition or another
+   layout's placements. Change the design in the repository. Keep its
+   original name there even after an in-game rename.
+5. A later valid push updates the selected art through the room feed.
+   Invalid art leaves the last accepted design in place. Remove the
+   variation to withdraw it and free its slot. OBL returns an active
+   interior to Home or the primary preset if Home is unavailable.
+
+The WebGL visitor loads only nearby art for the visible revision. The
+standard room remains while loading or when the bytes fail validation.
+Static meshes, picture surfaces, day and night brightness and decorative
+sway use the shared preview code. Reduced motion disables sway. Seats,
+turns and feeding remain detached demonstrations. They grant no gameplay,
+collision, media or network capability. The room lock governs admission.
+Selected artwork is public, just like the owner’s public source repository.
+
+For release review, check an inactive variation, selection, a push during
+a visit, an invalid replacement, local hide and restore, quarantine with
+and without rollback, and withdrawal while a download is in flight.
+Confirm access and walking at both kinds of doors, then check rendering
+cost on a phone. Keep real player rooms unchanged until that review.
 
 ## Approved follow-up design rules
 

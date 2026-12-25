@@ -2,6 +2,7 @@
 // admitted set and the safe return to the hall. Never trust a client list.
 import { changeRoom, insideBedroom } from "./main-room.js";
 import { editing, editLayout } from "./bedroom-layouts.js";
+import { personalArt } from "./bedroom-features.js";
 import { pilot } from "./bedroom-laptop.js";
 import * as protocol from "./protocol.js";
 
@@ -69,7 +70,7 @@ export const commit = async (room, id, body) => {
     if (gates && !admitted(room, p, key) || occupied(room, key, item)) return null;
   }
   const laptop = pilot(room.env, id);
-  const write = () => editLayout(room.env.DB, id, { ...body, action: operation }, laptop);
+  const write = () => editLayout(room.env.DB, id, { ...body, action: operation }, laptop, personalArt(room.env));
   const state = placing && interiors ? await interiors.withLayoutEdit(room, key, item, write) : await write();
   if (!state) return null;
   const live = !state.retained && state.active === body.index;
