@@ -295,7 +295,7 @@
       let saved = 1; try { saved = Number(localStorage.getItem(WIDE_KEY)) || 1; } catch { /* storage refused */ }
       widen(saved, false);
     }
-    // In the new layout (body[data-ui="next"]), wide and tall enough that the betting panel stands under this one as one
+    // On a screen wide and tall enough that the betting panel stands under this one as one
     // (style.css), the two are a window, as the panels' windows are (sheet.js): its title (the Players heading, or a
     // spectator's table name) or its bare glass dragged past a few pixels moves both (`--poker-move-x`, `--poker-move-y`
     // on the root, laid on as margins), kept on the screen and under the banner, and for this browser (localStorage MOVE_KEY; let go within
@@ -304,7 +304,7 @@
     // top stays), the right and left its width (the left moving it left), a corner both. The top and right are the grips
     // above, which keep their keys.
     const MOVE_KEY = "ooga-poker-panel-at", SNAP = 12, joinedQuery = window.matchMedia("(min-width: 561px) and (min-height: 521px)");
-    const windowed = () => !!ownPanel && document.body.dataset.ui === "next" && joinedQuery.matches && !document.body.hasAttribute("data-poker-seated-table");
+    const windowed = () => !!ownPanel && joinedQuery.matches && !document.body.hasAttribute("data-poker-seated-table");
     let moveX = 0, moveY = 0;
     const setMove = (x, y, keep) => {
       moveX = Math.round(x); moveY = Math.round(y);
@@ -1245,6 +1245,16 @@
     // The note's own line (`planText`), and until the visitor has looked at the cards in front of them, how to.
     let planText = "", hintOn = false;
     const coarse = window.matchMedia("(pointer: coarse)");
+    // A small phone, the seat's menus over much of the table, where a press on the cards is hard to make: the rail shows
+    // the visitor their cards as they land, as the Table view does, with no peek (others see none from their chair).
+    const small = window.matchMedia("(max-width: 560px), (max-height: 500px)");
+    // There the players list is a few rows high, so it scrolls the visitor's own row into sight as their cards turn up.
+    const ownInView = () => {
+      const li = own >= 0 ? railRows[own].li : null, list = li && li.parentElement;
+      if (!list || li.hidden) return;
+      const a = li.getBoundingClientRect(), b = list.getBoundingClientRect();
+      if (a.bottom > b.bottom) list.scrollTop += a.bottom - b.bottom; else if (a.top < b.top) list.scrollTop -= b.top - a.top;
+    };
     const peekHint = () => hintOn ? coarse.matches ? "Press and hold your cards to see them" : "Press Space to see your cards" : "";
     // The acting seat's clock in the rail too: a thin ring draining round their face with the seconds over it, in the
     // bar's colours (the visitor's own turn included), written only when its step, stage or number changes.
@@ -1276,11 +1286,13 @@
     const frame = (on, x, y, z, seconds, bank, quad, held, landed, fraction = 1) => {
       if (snap && (landed & ~landedBits) && snap.hand === landedHand) { landedBits |= landed; showHand(snap); }
       // A peek turns up, in the rail, each card lying in front of the visitor as they look, for the rest of the hand; so does
-      // the Table view, which shows them their cards as they land (and the rail keeps them up back in first person).
-      if (snap && (peekOn || view === "2d") && held && landed) { railFresh(); if (landed & ~railSeen) { railSeen |= landed; rail(snap, own); } }
+      // the Table view, which shows them their cards as they land (and the rail keeps them up back in first person), and a
+      // small phone (`small`).
+      const open = view === "2d" || small.matches;
+      if (snap && (peekOn || open) && held && landed) { railFresh(); if (landed & ~railSeen) { railSeen |= landed; rail(snap, own); if (small.matches) ownInView(); } }
       // (the how-to-look note, while a card lies in front of the visitor unseen and the note has nothing else to say; not
-      // in the Table view, where the cards show anyway)
-      const hint = !!snap && held && !!(landed & ~railSeen) && !peekOn && view !== "2d";
+      // in the Table view or on a small phone, where the cards show anyway)
+      const hint = !!snap && held && !!(landed & ~railSeen) && !peekOn && !open;
       if (hint !== hintOn) { hintOn = hint; if (!planText && !releaseAt) write(planNote, "plan", peekHint()); }
       mark.on = on; mark.x = x; mark.y = y; mark.z = z; mark.seconds = seconds; mark.bank = bank; mark.fraction = fraction;
       if (!watched) showClock(on ? seconds : -1, bank, fraction);

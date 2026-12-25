@@ -68,9 +68,10 @@
   });
   // Split the underside at the same landing boundaries as the upstairs
   // water and at the vault windows. No face can bridge a dry opening.
-  const makeCanopy=(lite,cx,cz)=>{
-    const g=M.geometry(),left=cx-112,right=cx+112,rear=cz-84,front=BL.pokerAquarium.farBank;
-    const holes=[...BL.pokerGalleryLifts.shells,...BL.pokerGlacier.panes.map(([x0,x1,z0,z1])=>({x0,x1,z0,z1}))];
+  // Away from the den (Cold Storj's cave) the surface is whole.
+  const makeCanopy=(lite,cx,cz,den)=>{
+    const g=M.geometry(),left=cx-112,right=cx+112,rear=cz-84,front=den?BL.pokerAquarium.farBank:cz+84;
+    const holes=den?[...BL.pokerGalleryLifts.shells,...BL.pokerGlacier.panes.map(([x0,x1,z0,z1])=>({x0,x1,z0,z1}))]:[];
     const xs=new Set([left,right]),zs=new Set([rear,front]);
     for(const h of holes){xs.add(h.x0);xs.add(h.x1);zs.add(h.z0);zs.add(h.z1);}
     // Shorter tiles keep the Canvas painter's depth ordering local.
@@ -264,20 +265,23 @@
     }
     return {body:pack(M.merge(g,...parts)),wing:pack(wing)};
   };
-  const buildSteps=function* (add,lite,slice,{west,east,rear,front}) {
+  // `den` false builds the same sea round any other glass (Cold Storj's cave, keep-storj-cave.js): no volcano, none
+  // of the Ember Den's own landings, ledges or channel, and the schools kept over `clear` (a box: x0, x1, z0, z1, and
+  // the depth `y` they rise to over it) where a way in runs under the sea.
+  const buildSteps=function* (add,lite,slice,{west,east,rear,front,den=true,clear=null}) {
     const rand=BL.math.mulberry32(36704),cx=(west+east)/2,cz=(rear+front)/2;
-    const lid=add(makeCanopy(lite,cx,cz),0,-.12,0);
+    const lid=add(makeCanopy(lite,cx,cz,den),0,-.12,0);
     lid.rotation.x=-pi/2;
     if(lite)lid.depthBias=10;
-    const a=(east-west)/2,b=(front-rear)/2,blue=water(),landing=BL.pokerGalleryLifts.front;
+    const a=(east-west)/2,b=(front-rear)/2,blue=water(),landing=den?BL.pokerGalleryLifts.front:-Infinity;
     // Extend the south backdrop beyond the crater. The side sheets grow
     // only at that end so the north wall stays by the vault windows.
-    const stretch=112/84,southReach=BL.pokerAquarium.farBank-cz;
+    const stretch=112/84,southReach=den?BL.pokerAquarium.farBank-cz:84;
     const shift=(southReach-84)/2;
     for(let j=0;j<4;j++){
       const angle=j*pi/2;
       const x=cx-112*Math.sin(angle),z=cz-(j===2?southReach:84)*Math.cos(angle);
-      const south=j===2?volcanicWater():null;
+      const south=den && j===2?volcanicWater():null;
       const wall=add(south || blue,x,-11.65,z,angle);
       if(j%2){
         wall.position.z+=shift;
@@ -301,10 +305,12 @@
           const offset=(side%2?a:b)+(row?34+rand()*5:(side===2?8:6)+rand()*3);
           const x=cx+(side%2?sign*offset:along),z=cz+(side%2?along:sign*offset);
           // Keep the full radius of the near coral beds outside the glass.
-          if(!row && z<rear && Math.abs(x-cx)>22)continue;
+          if(den && !row && z<rear && Math.abs(x-cx)>22)continue;
           if(!row && side%2 && z<landing+7)continue;
           const height=row?-12-rand()*16:-20-rand()*8;
-          if(!row && (Math.abs(along)<4 || side%2 && Math.abs(z)<13) || side===0 && (row || Math.abs(along)<14))continue;
+          if(den && (!row && (Math.abs(along)<4 || side%2 && Math.abs(z)<13) || side===0 && (row || Math.abs(along)<14)))continue;
+          // None in the rock round the way in.
+          if(clear && x>clear.x0-6 && x<clear.x1+6 && z>clear.z0-6 && z<clear.z1+6)continue;
           const size=row?1.4+rand()*.76:.93+rand()*.43;
           const node=add(gardens[4*row+(side+j+row)%4],x,height,z,rand()*tau,size,size);
           node.scale.y=size;
@@ -314,19 +320,21 @@
     }
     // Continue the eastern reef along the crabs' paths. Each garden
     // has a bare central rock with the fans and kelp around its edge.
-    for(let j=0;j<3;j++){
+    if(den)for(let j=0;j<3;j++){
       const size=j%2?.75:1.03;
       const bed=add(gardens[j%4],east+6+(j%2)*2,-28.6+1.5*Math.cos(j*1.63),6*j-12,j,size,size);
       bed.scale.y=size;
     }
-    let ledge=0;
-    for(const [x,z] of BL.pokerOceanModels.crabLedges)add(gardens[ledge++],x,-27.98,z);
-    // Coral and basalt continue into the deeper water west and south.
-    add(gardens[5],-48,-26,0);
-    add(gardens[6],-13,-42,67);
-    add(gardens[7],1,-42,67);
+    if(den){
+      let ledge=0;
+      for(const [x,z] of BL.pokerOceanModels.crabLedges)add(gardens[ledge++],x,-27.98,z);
+      // Coral and basalt continue into the deeper water west and south.
+      add(gardens[5],-48,-26,0);
+      add(gardens[6],-13,-42,67);
+      add(gardens[7],1,-42,67);
+    }
     // Reuse the shallow coral shelves in the view through each cabin.
-    for(const side of [-1,1])for(let j=0;j<3;j++){
+    if(den)for(const side of [-1,1])for(let j=0;j<3;j++){
       const q=32+j*6.3,x=side<0?-12-q:q;
       add(gardens[j],x,-12-j*5.9,-53-j%2*2,j*1.9);
     }
@@ -334,7 +342,7 @@
     if(!lite)for(let j=0;j<4;j++){
       // Each cloud spans 38 m and drifts up to 6 m towards the glass.
       const angle=j*pi/2,d=j===0?b+14:(j%2?a:b)+8.5;
-      const centre=j%2?landing+39:cz;
+      const centre=den && j%2?landing+39:cz;
       for(const u of [-19,19])snow.push(add(marineSnow(),cx-d*Math.sin(angle)+u*Math.cos(angle),0,
         centre-d*Math.cos(angle)-u*Math.sin(angle),angle));
     }
@@ -364,7 +372,7 @@
     const bells=[];
     for(let j=0;j<(lite?4:11);j++){
       const r=j===0?2.25:.63+.64*rand();
-      bells.push(add(jelly(),east+4+j%4*1.4,0,j?j*2.24-12:2,0,r,r));
+      bells.push(add(jelly(),east+4+j%4*1.4,0,(den?0:cz)+(j?j*2.24-12:2),0,r,r));
     }
     const update=(time,calm,scatter,sharks,above=false)=>{
       // The underside of the water is a backdrop only for eyes below it.
@@ -419,7 +427,12 @@
         }else if(!wings && !bell)rot.z=0;
         // Apply after both scatter and flight so neither can push a school
         // back into the basalt. The detached wings inherit the same depth.
-        p.y=BL.pokerOceanModels.channelY(p.y,p.z);
+        if(den)p.y=BL.pokerOceanModels.channelY(p.y,p.z);
+        else if(clear){
+          // Eased up over the last 6 m before the box, so no school jumps.
+          const inside=Math.min(p.x-clear.x0,clear.x1-p.x,p.z-clear.z0,clear.z1-p.z);
+          if(inside>-6 && p.y<clear.y){const q=Math.min(1,(inside+6)/6);p.y+=(clear.y-p.y)*q*q*(3-2*q);}
+        }
         if(wings){
           const flap=.38*Math.sin(t*1.48+phase)+.12;
           for(let k=0;k<2;k++){
@@ -433,5 +446,5 @@
     };
     return {update,lid};
   };
-  BL.pokerReef=Object.freeze({buildSteps});
+  BL.pokerReef=Object.freeze({buildSteps,makeCanopy});
 })();

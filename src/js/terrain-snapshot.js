@@ -2,20 +2,27 @@
 (() => {
   "use strict";
   const BL = window.BL;
-  const validate = state => {
-    const c = state?.constants;
-    if (state?.version !== 1 || c?.SX !== 248 || c?.SY !== 156 || c?.SZ !== 248 || c?.UNIT !== 0.25) throw new Error("Unknown terrain snapshot");
+  // `stored` is the record the state was unpacked from: the same values, each once, so the graph check walks a few
+  // thousand objects there instead of every face the unpacking just made.
+  const validate = (state, stored = state) => {
+    const c = state?.constants, grid = BL.terrain.SNAPSHOT;
+    if (state?.version !== grid.version || c?.SX !== grid.SX || c.SY !== grid.SY || c.SZ !== grid.SZ
+      || c.UNIT !== grid.UNIT || c.SURFACE !== grid.SURFACE) throw new Error("Unknown terrain snapshot");
     const columns = c.SX * c.SZ, cells = columns * c.SY;
+    // Keep the original per-area limits on the mesh and its object graph.
+    // Derive them only from the running builder, never the stored record.
+    const area = grid.SX * grid.SZ / (248 * 248);
     const arrays = { gridData: [Uint8Array, cells], cavities: [Uint16Array, columns], lowerCavities: [Uint16Array, columns],
+      hqFloors: [Uint16Array, columns], b1Floors: [Uint16Array, columns],
       basementCavities: [Uint16Array, columns], basementCells: [Uint8Array, columns], basementCollision: [Uint32Array, columns],
       basementHeights: [Float32Array, (c.SX + 1) * (c.SZ + 1)], rampCells: [Uint8Array, columns],
       rampHeights: [Float32Array, (c.SX + 1) * (c.SZ + 1)], rampCollision: [Uint32Array, columns], frontageCells: [Uint8Array, columns],
       height: [Float32Array, columns], surface: [Float32Array, columns], land: [Uint8Array, columns], meadow: [Uint8Array, columns],
-      birdseyeWindowMask: [Uint8Array, columns], birdseyeWindowTops: [Float32Array, columns * 2],
-      birdseyeWindowCeilings: [Float32Array, 2], sightColumnWork: [Uint8Array, columns] };
+      birdseyeWindowMask: [Uint8Array, columns], birdseyeWindowTops: [Float32Array, columns * 4],
+      birdseyeWindowCeilings: [Float32Array, 4], sightColumnWork: [Uint8Array, columns] };
     for (const [name, [Type, count]] of Object.entries(arrays)) if (!(state[name] instanceof Type) || state[name].length !== count) throw new Error(`Invalid terrain ${name}`);
     if (!Array.isArray(state.windowColumns) || state.windowColumns.length !== columns || !(state.geometry?.verts instanceof Float64Array)
-      || state.geometry.verts.length % 3 || !Array.isArray(state.geometry.faces) || state.geometry.faces.length > 200000) throw new Error("Invalid terrain geometry");
+      || state.geometry.verts.length % 3 || !Array.isArray(state.geometry.faces) || state.geometry.faces.length > 200000 * area) throw new Error("Invalid terrain geometry");
     const vertices = state.geometry.verts.length / 3;
     for (const face of state.geometry.faces) if (!Array.isArray(face.i) || face.i.length < 3 || face.i.length > 72
       || !face.i.every(i => Number.isInteger(i) && i >= 0 && i < vertices)) throw new Error("Invalid terrain face");
@@ -36,12 +43,12 @@
       || !(paths.lengths instanceof Float32Array) || paths.lengths.length !== 4 || !(paths.initial instanceof Uint8Array) || paths.initial.length !== 4
       || !(paths.bottomByStation instanceof Float32Array) || paths.bottomByStation.length !== 1024) throw new Error("Invalid terrain cutaway paths");
     // Native structured clone is the codec. Reject executable/accessor-bearing graphs and cap malformed records.
-    const pending = [state], seen = new Set(), buffers = new Set(); let bytes = 0;
+    const pending = [stored], seen = new Set(), buffers = new Set(); let bytes = 0;
     while (pending.length) {
       const value = pending.pop();
       if (typeof value === "function" || typeof value === "symbol") throw new Error("Executable terrain snapshot");
       if (!value || typeof value !== "object" || seen.has(value)) continue;
-      seen.add(value); if (seen.size > 1000000) throw new Error("Oversized terrain snapshot");
+      seen.add(value); if (seen.size > 1000000 * area) throw new Error("Oversized terrain snapshot");
       if (ArrayBuffer.isView(value) || value instanceof ArrayBuffer) {
         const buffer = value instanceof ArrayBuffer ? value : value.buffer;
         if (!buffers.has(buffer)) { buffers.add(buffer); bytes += buffer.byteLength; } continue;
@@ -66,8 +73,9 @@
     if (bytes > 64 * 1024 * 1024) throw new Error("Oversized terrain buffers");
     return bytes;
   };
-  const create = state => {
-    validate(state);
+  const create = saved => {
+    const state = saved?.packed ? BL.terrainPack.unpack(saved) : saved;
+    validate(state, saved);
     const { PATH_TILE } = state.constants;
     // Structured clone returns every plain array with generic elements, so a double in one is a boxed number. The road
     // tile is the one such array the renderer reads as it reads every model's vertices; seeing it there, V8 moved each

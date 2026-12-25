@@ -597,8 +597,43 @@
     leg.position.y += lift - (leg.strideLift || 0);
     leg.strideLift = lift;
   };
+  const bendKnee = (knee, shin, bend) => {
+    // A chord centred halfway through its arc touches both neighbouring strips exactly.
+    const half = bend / (2 * knee.length), height = Math.sin(half), depthScale = Math.cos(half);
+    for (let j = 0; j < knee.length; j++) {
+      const strip = knee[j];
+      strip.visible = true;
+      strip.geometry = strip.skins.band;
+      strip.rotation.x = (2 * j + 1) * half;
+      strip.scale.y = height;
+      strip.scale.z = depthScale;
+    }
+    shin.rotation.x = bend;
+  };
+  // A long thigh rests across the cushion. Bend the shin as far down as the floor allows and keep the sole
+  // level. The foot hangs straight down from a high stool. The seated mesh is the extended thigh alone.
+  const chairLeg = (leg, knee, shin, foot, toes, height, ground) => {
+    // Pull the knees up by the fire, leaving the heels just in front of the sitter.
+    const rise = ground ? Math.min(-shin.position.y * .78, -foot.position.y - height - toes.position.y) : 0;
+    const up = Math.asin(Math.max(0, rise) / -shin.position.y);
+    const down = Math.max(0, height + toes.position.y + Math.max(0, rise));
+    const bend = up + Math.asin(Math.min(1, down / -foot.position.y));
+    leg.rotation.x -= up;
+    shin.geometry = shin.skins.calf;
+    shin.visible = true;
+    bendKnee(knee, shin, bend);
+    foot.rotation.x = Math.PI / 2 + up - bend;
+    toes.rotation.x = 0;
+  };
   const poseSeatedLegs = (parts, pose) => {
     const r = parts.legR, l = parts.legL;
+    const height = r.seatHeight ?? .55;
+    if (r.long) {
+      BL.appleLegs.seat(parts, pose === "seated" && height >= .81);
+      // Open the knees either side of the view when sitting around the fire.
+      r.rotation.y = pose === "ground" ? -.62 : 0;
+      l.rotation.y = -r.rotation.y;
+    }
     r.geometry = r.skins[pose];
     l.geometry = l.skins[pose];
     setStrideLift(r, 0); setStrideLift(l, 0);
@@ -606,6 +641,24 @@
     for (let i = 0; i < parts.kneeR.length; i++) parts.kneeR[i].visible = parts.kneeL[i].visible = false;
     drape(parts, 0, 0, 0, pose);
     r.rotation.x = l.rotation.x = pose === "stand" ? 0 : -Math.PI / 2;
+    if (r.long && pose !== "stand") {
+      chairLeg(r, parts.kneeR, parts.shinR, parts.footR, parts.toesR, height, pose === "ground");
+      chairLeg(l, parts.kneeL, parts.shinL, parts.footL, parts.toesL, height, pose === "ground");
+    }
   };
-  BL.bodyFrameV2 = { build, stride, drape, setStrideLift, poseSeatedLegs, restArm: -0.33 };
+  // In a seated skin local -Y points forward and Z points up. Only the part below the seat top
+  // needs to clear its front edge. Use the unextended build so changing length never moves the hips.
+  const legFront = (leg, above) => {
+    const g = leg.skins.seated, v = g.verts || BL.compactGeometry.storageOf(g).verts;
+    let back = Infinity;
+    for (let i = 0; i < v.length; i += 3) {
+      if (v[i + 2] + leg.position.y < -above - .001) back = Math.min(back, leg.position.z - v[i + 1]);
+    }
+    return back;
+  };
+  const seatForward = (cave, front, above) => {
+    const p = cave.template.parts;
+    return Math.max(0, front + .01 - Math.min(legFront(p.legR, above), legFront(p.legL, above)));
+  };
+  BL.bodyFrameV2 = { seatForward, build, stride, drape, setStrideLift, bendKnee, poseSeatedLegs, restArm: -0.33 };
 })();

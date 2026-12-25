@@ -89,7 +89,7 @@
       state,
       get sim() { return sim; },
       // Player p's held buttons, on the current sim.
-      setInput(bits, p = 0) { sim.setInput(bits, p); },
+      setInput(bits, p = 0, presses = 0) { sim.setInput(bits, p, presses); },
       pause(on) { state.paused = on ? 1 : 0; sim.pause(on || state.phase === PHASE.TRANSITION || state.phase === PHASE.ENDING); },
       tick(dt) {
         if (state.paused) return 0;

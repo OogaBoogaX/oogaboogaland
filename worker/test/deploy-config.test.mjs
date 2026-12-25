@@ -1,7 +1,12 @@
 // What every deploy of the island's Worker relies on in its wrangler configs.
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
 import { readJsonc } from "./cloudflare-host.mjs";
+import { takeInputs } from "../../scripts/deploy-inputs.mjs";
+import { stageHuntTrack } from "../../scripts/distribution-audio.mjs";
 
 test("staging and production move every Durable Object onto new code the moment a deploy lands", () => {
   for (const env of ["staging", "production"]) {
@@ -9,4 +14,95 @@ test("staging and production move every Durable Object onto new code the moment 
     // Omitted, Cloudflare defers it up to 5 minutes, and a fix to the room waits for the room to hibernate.
     assert.deepEqual(config.durable_objects.code_update_strategy, { mode: "immediate" }, env);
   }
+});
+
+test("regression: staging keeps the v7 class its pilot made, or Cloudflare refuses every deploy from rock", () => {
+  const config = readJsonc(new URL("../../wrangler.staging.jsonc", import.meta.url));
+  assert.ok(config.migrations.some(({ tag, new_sqlite_classes: made }) => tag === "v7" && made.includes("SiteRoster")));
+  const read = (path) => readFileSync(new URL(path, import.meta.url), "utf8"), named = /^export (class SiteRoster\b|\{[^}]*\bSiteRoster\b)/m;
+  const real = named.test(read("../src/index.js"));
+  assert.equal(config.main, real ? "worker/src/index.js" : "worker/src/staging-entry.js");
+  if (real) return;
+  assert.match(read("../src/staging-entry.js"), named);
+  // Bound, the empty class would answer for the Room's own voice refresh (site-voice.js), and other rooms would miss it.
+  assert.ok(!config.durable_objects.bindings.some(({ class_name: name }) => name === "SiteRoster"));
+});
+
+test("no job with a deploy secret or the App's key builds the site or runs tests", () => {
+  const dir = new URL("../../.github/workflows/", import.meta.url);
+  let deploys = 0, builds = 0;
+  for (const name of readdirSync(dir)) {
+    const jobs = readFileSync(new URL(name, dir), "utf8").split("\njobs:\n")[1].split(/^(?=  [\w-]+:$)/m);
+    for (const job of jobs.filter((text) => /name: deploy-inputs/.test(text) && text.includes("upload-artifact"))) {
+      assert.doesNotMatch(job, /node --test|npm test|secrets\./, `${name}: tests where the deployed files are built`);
+      builds++;
+    }
+    for (const job of jobs.filter((text) => /secrets\.(CLOUDFLARE_API_TOKEN|CHARACTER_APP_PRIVATE_KEY)/.test(text) && !/^    uses:/m.test(text))) {
+      assert.doesNotMatch(job, /npm run|npm test|node --test|(build|site|stage|jumbotron-data)\.mjs/, `${name}: ${job.split("\n")[0]}`);
+      if (job.includes("CLOUDFLARE_API_TOKEN")) deploys++;
+    }
+  }
+  assert.equal(builds, 4);
+  assert.equal(deploys, 4, "both Workers on staging and production");
+});
+
+test("rule: island deployments serialize equipment retention, migrations and the Worker release", () => {
+  for (const env of ["staging", "production"]) {
+    const workflow = readFileSync(new URL(`../../.github/workflows/cloudflare-${env}.yml`, import.meta.url), "utf8");
+    assert.ok(workflow.includes(`group: cloudflare-${env}`));
+    const [prepare, deploy] = workflow.split("\n  deploy:\n");
+    assert.equal(prepare.split("if: github.ref == 'refs/heads/rock'").length - 1, env === "production" ? 2 : 0);
+    assert.match(deploy, /needs: \[build, check\]/);
+    const config = `--config wrangler.${env}.jsonc`;
+    let index = -1;
+    for (const step of [`equipment-retention.mjs preflight ${env} .`, `d1 migrations apply DB --remote ${config}`,
+      "if: steps.equipment.outputs.enabled == 'true'", `d1 execute DB --remote ${config}`, "SELECT DISTINCT item, version FROM player_equipment",
+      `equipment-retention.mjs saved ${env} .`, "EQUIPMENT_RETENTION_RESULT: ${{ steps.equipment_versions.outputs.command-output }}",
+      `command: deploy ${config}`]) {
+      index = deploy.indexOf(step, index + 1);
+      assert.ok(index >= 0, `${env} missing or out of order: ${step}`);
+    }
+  }
+});
+
+test("a deploy takes the built files and data, and no code", () => {
+  const dir = mkdtempSync(join(tmpdir(), "ooga-deploy-")), from = join(dir, "from"), to = join(dir, "to");
+  const put = (base, path, text) => { mkdirSync(dirname(join(base, path)), { recursive: true }); writeFileSync(join(base, path), text); };
+  const snapshot = (data, before = "") => `// Generated\n(() => {\n  ${before}const BL = window.BL;\n  BL.jumbotronData = ${data};\n})();\n`;
+  const SNAPSHOT = "src/js/jumbotron-data.js", INDEX = "worker/src/index.js";
+  try {
+    for (const name of ["index.html", "_headers", "js/app.js"]) put(from, `_site/${name}`, name);
+    for (const name of ["characters", "tess-facts"]) put(from, `worker/src/${name}.gen.json`, '[{"a": 1}]');
+    put(from, SNAPSHOT, snapshot('{"n":2}'));
+    put(from, INDEX, "stolen");
+    put(to, INDEX, "reviewed");
+    put(to, SNAPSHOT, snapshot('{"n":1}'));
+    put(to, "worker/src/characters.gen.json", "[]");
+    takeInputs(from, "_site", to);
+    const read = (path) => readFileSync(join(to, path), "utf8");
+    assert.equal(read(INDEX), "reviewed");
+    assert.equal(read("_site/js/app.js"), "js/app.js");
+    assert.equal(read("worker/src/characters.gen.json"), '[{"a":1}]');
+    assert.equal(read(SNAPSHOT), snapshot('{"n":2}'));
+    for (const bad of [snapshot('{"n":3}', "steal(); "), snapshot('{"n":3};steal()'), snapshot('{"n":3}') + "steal();\n"]) {
+      put(from, SNAPSHOT, bad);
+      assert.throws(() => takeInputs(from, "_site", to));
+      assert.equal(read(SNAPSHOT), snapshot('{"n":2}'), "code in the snapshot");
+    }
+    put(from, SNAPSHOT, snapshot("{}"));
+    put(from, "worker/src/characters.gen.json", "steal()");
+    assert.throws(() => takeInputs(from, "_site", to), "data that is not JSON");
+    assert.throws(() => takeInputs(from, "worker", to), /Unknown static files/);
+    assert.ok(!existsSync(join(to, "untracked")));
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
+test("the build reads a hunt track as text, and never runs it", () => {
+  const out = mkdtempSync(join(tmpdir(), "ooga-track-")), mp3 = Buffer.from("ID3 a recording"), line = (key) => `  (BL.ghostMusic = BL.ghostMusic || {}).${key} = "${mp3.toString("base64")}";`;
+  try {
+    const path = stageHuntTrack("halloween-track-colt", [`throw new Error("ran");\n${line("colt")}\n`], out);
+    assert.deepEqual(readFileSync(join(out, path)), mp3);
+    for (const bad of [line("other"), `${line("colt")}\n${line("colt")}`, "window.BL.ghostMusic = {};"])
+      assert.throws(() => stageHuntTrack("halloween-track-colt", [bad], out), /Invalid hunt recording/);
+  } finally { rmSync(out, { recursive: true, force: true }); }
 });

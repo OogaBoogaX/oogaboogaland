@@ -47,7 +47,8 @@
   // The lock's shackle over a body at rows 4 to 8 (viewBox 7x9): raised with its left leg two rows clear of the body
   // while the line is not sealed, so it reads open even at 12 pixels, and shut once it is.
   const SHACKLE = Object.freeze({ open: "M2 0h3v1H2zM1 1h1v1H1zM5 1h1v3H5z", shut: "M2 1h3v1H2zM1 2h1v2H1zM5 2h1v2H5z" });
-  const lockBoxes = [views.find((b) => b.dataset.pmView === "private"), title.parentElement];
+  const privateButton = views.find(b => b.dataset.pmView === "private"), roomButton = views.find(b => b.dataset.pmView === "room");
+  const lockBoxes = [privateButton, title.parentElement];
   const shackles = lockBoxes.map((box) => box.querySelector(".pm-shackle"));
   const watchers = new Set();
   let lockKey = "", lockShown = "", serial = 0;
@@ -61,8 +62,8 @@
   let drawn = -1;
 
   const who = (id) => {
-    const rec = net.remotes.get(id);
-    return { login: rec ? rec.login : "", name: rec ? rec.display || rec.login : "someone" };
+    const rec = net.remotes.get(id) || net.state.siteRoster?.rows?.get(id);
+    return { login: rec?.login || "", name: rec ? rec.display || rec.login : "someone" };
   };
   const me = () => net.state.me ? net.state.me.login : "";
   const available = () => !!(net.state.privateChat && net.state.me && subtle && P);
@@ -282,6 +283,9 @@
       if ((c.phase !== "inviting" && c.phase !== "accepting") || msg.with !== c.peer) { net.sendPrivate("end", msg.with); return; }
       const asked = c.phase === "inviting";
       begin("open", msg.with);
+      // A partner outside this Room has no drawable record. The consenting pair alone
+      // receives the server's account login needed for the existing pad-file check.
+      if (typeof msg.login === "string" && /^[A-Za-z0-9-]{1,39}$/.test(msg.login)) c.login = msg.login;
       c.invites = c.invites.filter((id) => id !== msg.with);
       nudge(asked ? `${c.name} said yes. Load or make your pad to talk privately.` : `Your private conversation with ${c.name} is open. Load or make your pad to talk.`);
     } else if (msg.op === "declined" && c.phase === "inviting" && from === c.peer) {
@@ -327,14 +331,15 @@
     c.view = view;
     // A notice left from an ended conversation is read once the visitor turns back to the island.
     if (view === "island" && c.phase === "idle") c.notice = "";
-    if (view === "private") panel.dataset.view = "private";
+    if (view !== "island") panel.dataset.view = view;
     else delete panel.dataset.view;
     if (view === "private") c.unseen = 0;
+    if (view === "room") $("bedroom-log").scrollTop = $("bedroom-log").scrollHeight;
     render();
   };
   const showPrivate = () => {
     setView("private");
-    if (!BL.sheet.visible(panel)) { const tab = BL.sheet.tabFor(panel); if (tab) tab.click(); }
+    if (!BL.sheet.visible(panel)) BL.sheet.selectTab("chat", true);
   };
 
   // A note from the page has no name, so no display name can pass for one; the other side's lines carry their login.
@@ -373,7 +378,8 @@
   const render = () => {
     // A notice outlives the room (a dropped connection, another tab), so the private view can still say why it ended.
     const on = !!(net.state.me && subtle && P) && (c.phase !== "idle" || c.invites.length > 0 || !!c.notice);
-    switcher.hidden = !on;
+    privateButton.hidden = !on;
+    switcher.hidden = !on && roomButton.hidden;
     if (!on && c.view === "private") { c.view = "island"; delete panel.dataset.view; }
     for (const b of views) b.setAttribute("aria-pressed", String(b.dataset.pmView === c.view));
     if (viewing()) c.unseen = 0;
@@ -524,6 +530,16 @@
     });
   });
 
+  BL.bedroomSession.conversation(panel, (active, focused) => {
+    const restore = focused || document.activeElement === roomButton;
+    roomButton.hidden = !active;
+    if (c.view === "room") setView("island");
+    else render();
+    if (restore) {
+      const target = switcher.hidden ? BL.chat.full ? $("chat-full") : $("rail-menu") : views[0];
+      target?.focus({ preventScroll: true });
+    }
+  });
   net.subscribePrivate(heard);
   net.subscribe(() => net.state.me ? render() : forget());
   render();

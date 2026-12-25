@@ -1949,7 +1949,7 @@
       } else if (it.kind === "stool") {
         // A place to sit: the scene's crew seats the visitor's Ooga on it, and Space gets it up again. Which way it
         // faces, and where it gets up to, are settled once every piece of its bay is known.
-        const seat = { x: it.seat.x, y: it.seat.y, z: it.seat.z, ry: at.turn, walkAt: { x: item.sx, z: item.sz }, floor: 0, sitter: null };
+        const seat = { counterHeight: .91, x: it.seat.x, y: it.seat.y, z: it.seat.z, ry: at.turn, walkAt: { x: item.sx, z: item.sz }, floor: 0, sitter: null };
         item.seat = seat; item.pick = node(SPECK(), { x: at.x, y: at.y - 0.03, z: at.z, turn: at.turn }); item.sx = at.x; item.sz = at.z; item.reach = 0.8;
         item.press = (quiet) => { if (quiet || !sit) return true; if (sit(seat)) say("tick", at, 0.5); else tell("No room to sit down here."); return true; };
       } else {
@@ -2056,5 +2056,5 @@
   };
   /** Every station's boxes for the floor: what its equipment keeps walkers off. */
   const blocks = () => { const out = [], made = build(); for (const id in made) for (const b of made[id].blocks) out.push(b); return out; };
-  BL.cleanroomStations = { build, blocks, create, frameOf };
+  BL.cleanroomStations = { build, blocks, create, frameOf, DIE };
 })();

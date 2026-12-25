@@ -103,7 +103,7 @@ Walk through the open vault door. When a block is mined, nearby cubes roll into 
 
 Each column represents one difficulty epoch of 2,016 blocks. Inspect the current epoch, the five most recent completed epochs, the first five epochs and the five largest increases and decreases. The plaques show elapsed time and the difficulty change. Green on the live track means ahead of schedule and red marks the gap when behind. Look down through the blue ice to see the columns descend toward the aquarium. At the back, inspect Block 0 to read about the start of the chain.
 
-To find the Cypherpunk Lounge, go through the open double doors in the casino’s west wall. Walk straight across the terrace and follow the 150 m marble bridge to the chapel island. Amber blocks float above scrolling code under the same brass-edged glass as the casino floor. Lanterns stand above bronze rings and gold diamonds along both rails. Farther along the bridge, flecks of amber light resolve into a ₿. Stars, lanterns and the chapel light reflect in the bridge’s softly glowing white marble. The reflections fade as slow banks of fog cross the path. In the thickest stretch you can see just a few spans ahead. The hooded figure’s eyes cast the same amber light in a slow sweep that continues over the forecourt. Follow it until the fog lifts and reveals the chapel, its parapet and the roots hanging below the island. Zoom is held short on the bridge and the bird's-eye view is refused there, and a player in the chapel is not drawn to one in the hall. The doors slide open onto the finished stained-glass nave. Follow the white marble path through the flowering desert garden to walk all the way around the chapel. Hummingbirds visit the trumpet flowers along the path, and from the parapet you can look down at the roots. Look on the front of the central lectern for the founder’s pass. It unlocks the shortcuts to and from the Genesis Vault.
+To find the Cypherpunk Lounge, go through the open double doors in the casino’s west wall. Walk straight across the terrace and follow the 150 m marble bridge to the chapel island. Polished marble cubes float above charcoal code that scrolls over the bridge’s own veined marble, under the same brass-edged glass as the casino floor. Gold trim follows the veined white marble rails around both lookouts. Warm lanterns stand above glass panels, each with an amber star inside a gold-edged teal diamond. On High WebGL outside compact mode, the polished marble rails reflect the scene as you walk past. From the casino, look west to see an amber ₿ sweeping through the fog above the bridge. Stars, lanterns and the chapel light reflect in the bridge’s softly glowing white marble. The reflections fade as slow banks of fog cross the path. In the thickest stretch you can see just a few spans ahead. The hooded figure’s eyes cast the same amber light in a slow sweep that continues over the forecourt. Follow it until the fog lifts and reveals the chapel, its parapet and the roots hanging below the island. Zoom is held short on the bridge and the bird's-eye view is refused there, and a player in the chapel is not drawn to one in the hall. The doors slide open onto the finished stained-glass nave. Follow the white marble path through the flowering desert garden to walk all the way around the chapel. Hummingbirds visit the trumpet flowers along the path, and from the parapet you can look down at the roots. Look on the front of the central lectern for the founder’s pass. It unlocks the shortcuts to and from the Genesis Vault.
 
 The founder’s pass, a big win or the twenty-first visit opens the shortcuts. Fly into the ring underneath the ₿IFRÖST islet to rise out of the ice tube facing Block 0. The main entrance stays open to everyone.
 
@@ -111,7 +111,15 @@ For the Lightning shortcut, stand to the left of Block 0 and use the action butt
 
 The hourglass on the west side of the promenade shows the observed block height. Gold sand drains according to the time since the tip and the recent average block interval. When a new tip arrives, the height lifts and a two-tone chime sounds. For 15 seconds, orange light travels across the three chandeliers from the hourglass toward the vault. The block hash selects which crystal facets and table bank catch the light first. With reduced motion, the chandeliers brighten together, hold steady, and fade gradually. On compact screens, one shaft lights up and reflections concentrate on the watched or nearest table. Opening the room on an existing tip is quiet. The sound follows the room audio controls.
 
-Walk through the middle of the even-numbered table wall to reach the marble terrace. Your Ooga gets a jetpack on the terrace and rooftop, around the exterior walkway, across the chapel bridge, on the chapel island and inside the chapel, and on both aquarium floors below. Hold Jump to climb, use J or the jetpack button to toggle it, and land to walk back through the doorway. The brass telescope has controls for the Moon, black hole and Earth. At the portrait camera, use **Act**, take a picture and select **Save PNG**. Leaving the camera returns you to where you stood. The three Wall of Fame plaques on the hall side of the terrace near the Aquarium Lifts rank settled player awards of at least 100 play chips observed by this browser. Returned bets are excluded. The board resets at 6 a.m. local time.
+Walk through the middle of the even-numbered table wall to reach the marble terrace. Your Ooga gets a jetpack on the terrace and rooftop, around the exterior walkway, across the chapel bridge, on the chapel island and inside the chapel, and on both aquarium floors below. Hold Jump to climb, use J or the jetpack button to toggle it, and land to walk back through the doorway. The brass telescope has controls for the Moon, black hole and Earth. At the portrait camera, use **Act**, take a picture and select **Save PNG**. Leaving the camera returns you to where you stood.
+
+On the hall side of the terrace near the Aquarium Lifts, the **Wall of Fame** follows hands this browser sees finish at public tables, including computer games. Private rooms are excluded. The board resets at 6 a.m. local time.
+
+- **Hand of the Night** shows the strongest winning five at showdown. **Toughest Beat** shows the strongest hand that came away empty and the five cards that beat it. **River Reversal** means the losing hand was ahead of the displayed winner on the turn. A larger pot breaks ties for either record. Both show the table and total pot, and only use cards turned up at showdown.
+- The top row counts poker hands, showdowns and hands with at least one split pot. **Biggest Pot** counts the main and side pots together, including wins by folds. Uncalled bets never count.
+- **Tonight’s Top Payouts** ranks the three largest player awards of at least 100 play chips across poker and blackjack. Computer opponents can make the featured hands but cannot take a payout spot.
+
+The browser saves the poker totals and featured cards locally without player names attached. The separate chip leaderboard in the banner still ranks signed-in players by chips.
 
 Four fire lounges stand on the terrace, two either side of the walk from the casino's door to Station 21, whose arch is straight ahead of the door. Each is a low curved couch of five seats round a circular firepit, facing in to that walk. Use **Act** by a cushion, or select it, to sit facing the fire. Move or use **Act** again to stand. The couches can be walked over from either side: up the drinks ledge behind, over the back and down the seat.
 
@@ -372,27 +380,24 @@ each table lamp's cable from the purlin over its row on slim gold rods.
 
 Outside the glass is ₿IFRÖST's night sky, the same sky its chamber shows, and
 here it goes on below the horizon too, so every direction has stars:
-twinkling stars and the brightest in halos, glinting stars, the galaxy band's
-soft clouds crossing the vault and running on round under the hall, shooting
-stars, and the ₿ ship that sails out of the ringed giant to the glinting stars
-round it and back, with its exhaust. The band's clouds and the halos are drawn
-rounder here than in ₿IFRÖST's chamber. The sky is composed for this hall.
-Walking in from the mirror, the amber ringed giant hangs over the bar end, a
-little to the right, clear of the chandeliers, its rings well open. A world
-hangs low off each long side, so a seated player can look out at one: the red
-world, large, off the left side toward the bar, a small ice world off the left
-side toward the mirror, and the ice world, half lit, off the right side toward
-the bar. The planets hold still while the stars turn slowly behind them. On
-WebGL the renderer's own sky pass adds its deep blue gradient, its star field
-and the moon, full and lit from the front, high to the left over the bar end.
+twinkling stars, halos around the brightest ones, shooting stars and the ₿
+ship flying between the moon and the glinting stars. Walking in from the
+mirror, look above the wooded hills to the right of the bar for the moon
+and the large ice world. Through the left windows the red world hangs above
+the water toward the bar and a smaller ice world toward the mirror.
+The planets hold still while the stars turn slowly behind them. On WebGL
+the renderer's sky pass adds its deep blue gradient and star field.
 
 On WebGL the polished stone mirrors the room, the orange runner included: the
 chandeliers, lamps, tables, chairs, people and the bottle wall show upside down
 in the floor, stronger at a glancing angle, while the carpets and rugs stay
-matte. The reflection is one gloss sheet over the stone, added only on WebGL and never on a touch device,
+matte. The hall floor omits the Genesis Vault, its sign and its door.
+The side terraces keep the Vault in the same capture. A plane through the
+reflected eye and the nearer edge of the marble clips only the Vault. The reflection
+is one gloss sheet over the stone, added only on WebGL and never on a touch device,
 sharing the frame's two reflection captures with the
 arrival mirror. The reflection now carries the roof too: the gold ribs as arcs
-across the runner, the stars as specks, the ringed giant's glow in the orange.
+across the runner, the stars as specks and the glow of the moon.
 The night is dark, so the reflected sky adds little light: the floor shows the
 sky where it is darkest, over the nero diamonds and the runner's frame. Canvas
 2D has no reflection.
@@ -405,7 +410,7 @@ than any other light. At the edges, where the marble walls' warm wash was, each
 statue stands lit warm from a light low before its plinth, glowing against the
 night, and that light catches the sill and the glass round it. The main light
 is the moon's: it comes cool through the glass from the moon's direction, high
-over the bar end to the left, as an accent beside the warm lamps; the columns,
+over the bar end to the right, as an accent beside the warm lamps. The columns,
 ribs and furniture cast its soft shadows, while the glass frames and the
 purlins cast none, so no grid lies over the floor. A thin warm haze deepens down the hall, thin enough
 that the bar reads from the mirror, and the crystals, lantern glass, candle
@@ -585,8 +590,8 @@ These are open until checked by eye in the built page:
 - whether the glass reads as glass to a player: face on it is nearly invisible,
   and it shows itself through its frames, the warm sheen low on the panes and
   a pale sheen far down a wall;
-- the ringed giant from the arrival and the promenade still has vault ribs and
-  purlins crossing it (a glass house's lattice); it is clear of the chandeliers;
+- the view of the moon and ice world above the railway ridge from the arrival
+  and the promenade, including where the vault ribs and chandeliers cross the view;
 - the hall's frame cost with the statues' eight lights and the softened sky: the measurements were taken while other programs loaded the
   machine and are noisy (see the Task C report);
 - the sky's composition from every seat (pictured from one side table and the
@@ -1000,9 +1005,8 @@ moving bars and follows the music, and an open dialog switches between jazz and
 classical as the Ooga walks between them. Between jazz records the head names
 the house trio; between movements it says the next one begins shortly.
 
-The speaker panel’s **Music** row controls both programs. The mix dips while a
-table’s playing view is open and briefly dips further when a hand ends at the
-table you sit at or watch. **Room hum** controls positional sounds such as
+The speaker panel’s **Music** row controls both programs, and it alone sets
+their level: sitting down, a hand ending or a train braking never lowers it. **Room hum** controls positional sounds such as
 footsteps, and **Table sounds** controls the spread, gather, wash, deal, turn
 and win sounds. The page mute silences all three. Leaving the scene stops playback.
 
@@ -1250,10 +1254,30 @@ Ember Den, the table goes back to the practice tables' own rules and NPCs.
 **Stand up** at a live table offers **Sit out and walk around**: the seat and its
 chips are held for 10 minutes (a hand under way is checked or folded at once) while
 the Ooga walks the Ember Den, blackjack included, however long the page is away from
-the table. **Your seat** at the top right counts the time down, with **Give up seat**
-under it; Return, or Space at the chair, sits back down still sitting out. Stand up
+the table. In place of **Your seat** at the top right, a card counts the time down
+inside a ring, with **Sit back** and **Give up** beside it (smaller on a small phone),
+and the seat's ghost wears the same time over its head for everyone signed in to
+see; Sit back, or Space at the chair, sits back down still sitting out. Stand up
 while already sitting out walks off with the seat held, nothing asked. Ten minutes
-on, the seat is let go and its chips go back to the player's total.
+on, the seat is let go and its chips go back to the player's total. The held seat
+also goes with them out of the Ember Den: through the mirror or any other way out,
+the same card stays at the top right in every place (the main island, Valhodl, the
+Sphere and the rest) until the time runs out. Sit back there brings them back to
+the Ember Den and sits them in the chair; Give up lets the seat go from where they
+are. The card comes back after a reload too, for the same signed-in account.
+
+**A page that goes away** (closed, reloaded, a lost connection) keeps its player's chair
+too, at poker and at blackjack. A hand under way plays out on its usual clocks. After
+30 seconds the player sits out, with the same ghost and time over the chair, and ten
+minutes after the page went the chair is let go and its chips go back to their total.
+Signing in again before then, on any device, loads the page straight into the Ember Den
+and that chair, dealt in from the next hand; opening another place by its address shows
+the Seat held card there instead. At blackjack a round never waits for a held chair's
+bet. A chair kept at a High Rollers table lets its player back up even with fewer than
+100,000 chips. A host whose page went hands the table on to someone still at it. A table cannot
+tell a lost connection from a tab closed on purpose, so both keep the chair. A
+tournament keeps its own rules, and a private room with nobody left in it closes after
+two minutes as before.
 
 Seated at a live table, a click on another chair (in 2D, or a tap on it in the
 seated 3D view) opens its menu with **Move to this seat**, or **Swap seats with**
@@ -1302,7 +1326,7 @@ hole cards (only while they hold cards: dealt in, not folded, the hand not
 over), a drag that looks the way it goes, their Ooga sitting square to its
 stretch of rail as every seated figure does, the betting actions (F, C, R) on
 their turn, and a
-turn marker over the acting seat at the tables near the view. While they wait
+turn marker over the acting seat at the table they sit at (no other table shows one). While they wait
 to act in a hand the same betting panel stays up with "Choose now: it plays
 when your turn comes": Fold (Check/Fold while nothing is owed), Check or Call
 of the bet as it stands, or a raise to the amount chosen, each a toggle taken
@@ -1435,7 +1459,8 @@ round: about half the time before the flop and about one time in seven on a
 later street, never while the hand is still being dealt, and never under
 reduced motion. It lasts 2 seconds and is let go the moment the seat acts. The
 visitor and signed-in players peek only when they choose to (Peek, or Space
-held). Whoever peeks, both fists go to the pair where it bends and the near
+held); on a small phone the rail shows the visitor their cards as they land, with
+no peek. Whoever peeks, both fists go to the pair where it bends and the near
 half of each card curls up toward its player, face down: the faces are printed
 under the curled half on the visitor's own cards only, so every other page and
 every other seat sees paper there. In first person the view ducks in over the

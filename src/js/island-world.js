@@ -1,15 +1,14 @@
 // The island's world on the page (docs/island-world.md): every Ooga nobody drives goes where the island's world puts
-// it. Signed in, and offered the `island` game by the Worker, the page follows the server's world (worker/src/games/
-// island.js, over game-net.js); otherwise it runs the same world itself (island-sim.js), from this page's own
-// contributors. Either way the rows go into one timeline and are drawn a little behind the newest, eased between
-// frames, as the ghost hunt draws its enemies.
+// it. The page runs the world itself (island-sim.js). Signed in, and offered the `island` game by the Worker, it runs a
+// copy of the server's (worker/src/games/island.js, over game-net.js), so everyone sees the same crew; otherwise one of
+// its own, from this page's own contributors. Either way the rows go into one timeline and are drawn a little behind
+// the newest, eased between steps, as the ghost hunt draws its enemies.
 //
-// The server's frames are kept by the moment the world's rows stand for (`gameMs`, the world's own clock in whole
-// steps), never by the tick that sent them, which runs up to a step ahead of the world and comes late as the object's
-// timer pleases: drawn by those stamps, every walker sped up and slowed down from one frame to the next. They are drawn
-// on a play clock this page runs at its own frame rate, kept `delay` behind the newest it could have by now: as far
-// behind as the gaps between frames and how unevenly they arrive need (`heard`), so the next frame is nearly always in
-// before it is wanted, and eased toward where it should be a little at a time (`SLEW`) rather than jumped.
+// The server sends its whole world as a page joins and about once a minute, each time as it will stand a moment from
+// now. The page runs its copy on the server's clock until that moment, then takes the new one up in its place: the same
+// crew, but for what the server has since heard of (who is active, the pile) and anything this page's copy had drifted.
+// The server's clock is judged from its last few messages, the quickest to arrive, and followed a little at a time
+// (`SLEW`) rather than jumped.
 //
 // A working or chilling Ooga the world shows is followed: its `follow` (where it stands, its heading, what it does and
 // the cave it works) is written here before the crew's update, and the crew poses it as it poses its own (crew.js
@@ -25,13 +24,12 @@
   const BL = window.BL;
   const SIM = BL.islandSim, W = BL.gameWire, TIMELINE = BL.gameTimeline;
   const { ACT, STATES } = SIM;
-  // A row in the timeline: the Ooga's id, x, z, its heading's cosine and sine, its gorilla's cave plus one, flags.
-  const WIDTH = 7, DEPTH = 24, LOCAL_DELAY_MS = 2 * SIM.STEP * 1000, ACTIVITY_S = 1, REFRESH_S = 0.5, SEED_S = 2;
-  // The server's play clock: the last `HEARD` frames' leads (their world time less when they came) and gaps; the delay
-  // never under `DELAY_MIN_MS` or over `DELAY_MAX_MS`, `MARGIN_MS` over what they need, rising at once and easing back
-  // at `EASE_MS_S` a second; a gap over `GAP_MAX_MS` is the world resting (a frame every 2 s while nothing moves), which
-  // needs no delay. The clock runs at most `SLEW` faster or slower than real time, and jumps only past `SNAP_MS` out.
-  const HEARD = 40, DELAY_MIN_MS = 180, DELAY_MAX_MS = 600, MARGIN_MS = 40, EASE_MS_S = 25, GAP_MAX_MS = 500, SLEW = 0.08, SNAP_MS = 1000;
+  // A row in the timeline: the Ooga's id, x, z, its heading's cosine and sine, its gorilla's cave plus one, aim start, flags.
+  const WIDTH = 8, DEPTH = 24, KEEP_STEPS = 4, LOCAL_DELAY_MS = 2 * SIM.STEP * 1000, ACTIVITY_S = 1, REFRESH_S = 0.5, SEED_S = 2;
+  // The server's clock: judged from its last `HEARD` messages, run at most `SLEW` faster or slower than real time, and
+  // jumped only past `SNAP_MS` out. A copy more than `CATCH_UP_MS` behind (a tab long hidden) waits for the server's next
+  // world rather than run all that way with old news.
+  const HEARD = 5, SLEW = 0.08, SNAP_MS = 1000, CATCH_UP_MS = 3 * 60000, STEP_MS = Math.round(SIM.STEP * 1000);
 
   const enabled = () => !/(?:^|[?&])islandworld=0(?:&|$)/.test(location.search.slice(1));
   // The account this page was kicked from the server's world as, if it was, for the page's life: it stays on its own
@@ -46,28 +44,35 @@
     const timeline = TIMELINE.create({ slots: n, width: WIDTH, depth: DEPTH, lerp: [1, 2, 3, 4] });
     const table = new Float64Array(n * WIDTH), shown = new Float64Array(n * WIDTH);
     const slots = new Array(n).fill(null), plans = new Int16Array(n).fill(-1);
-    let link = null, sim = null, frame = null, activityIn = 0, live = false, refresh = false, refreshIn = 0, age = 0, unseeded = 0;
+    // `copy` is this page's run of the server's world, `coming` the server's newest not yet taken up.
+    let link = null, sim = null, copy = null, coming = null, frame = null, activityIn = 0, live = false, refresh = false, refreshIn = 0, age = 0, unseeded = 0;
     // When each Ooga went to the local world, in its clock's ms (Infinity before): its rows before then are not its.
     const seededAt = new Float64Array(n).fill(Infinity);
-    const stats = { mode: "", frames: 0, followed: 0, refused: "", delay: 0, behind: 0 };
-    const leads = new Float64Array(HEARD), gaps = new Float64Array(HEARD);
-    let heardCount = 0, heardHead = -1, lastGame = NaN, play = NaN, delay = DELAY_MIN_MS, ranAt = NaN;
-    const resetClock = () => { heardCount = 0; heardHead = -1; lastGame = NaN; play = NaN; delay = DELAY_MIN_MS; ranAt = NaN; };
+    const stats = { mode: "", frames: 0, followed: 0, refused: "", worlds: 0 };
+    // `clock` is the server's time as this page follows it, `copyAt` the time its copy has been run to, and `epoch` when
+    // the world's own clock read 0.
+    const leads = new Float64Array(HEARD);
+    let heardCount = 0, clock = NaN, ranAt = NaN, copyAt = 0, epoch = 0;
 
     // A frame's rows into the timeline at `t` (ms), in the slots the cast puts them.
     const take = (f, t) => {
-      table.fill(0);
+      table.fill(0, f.count * WIDTH);
       for (let i = 0; i < f.count && i < n; i++) {
         const r = f.rows, k = i * 8, o = i * WIDTH;
+        // Remember the first world frame at the station, including when a page joins mid-burst. The seed
+        // travels with the row through interpolation, independent of when this browser draws that frame.
+        const act = r[k + 7] & 7;
+        if (act !== ACT.AIM && act !== ACT.FIRE) table[o + 6] = -1;
+        else if (!live || !table[o + 7] || table[o + 6] < 0 || table[o] !== r[k + 2]) table[o + 6] = t;
         table[o] = r[k + 2]; table[o + 1] = r[k + 3]; table[o + 2] = r[k + 5];
-        table[o + 3] = Math.cos(r[k + 6]); table[o + 4] = Math.sin(r[k + 6]); table[o + 5] = r[k + 4]; table[o + 6] = r[k + 7] + 1;
+        table[o + 3] = Math.cos(r[k + 6]); table[o + 4] = Math.sin(r[k + 6]); table[o + 5] = r[k + 4]; table[o + 7] = r[k + 7] + 1;
       }
       timeline.push(t, table);
       stats.frames++;
       live = true;
     };
-    // The cast in row order. The server sends it again every few seconds; only a changed one starts the timeline afresh,
-    // or every resend would stop the crew until the next frame.
+    // The cast in row order. The server's comes with every world; only a changed one starts the timeline afresh, or each
+    // would stop the crew until the next step.
     const cast = (names) => {
       let changed = false;
       for (let i = 0; i < n; i++) {
@@ -80,6 +85,7 @@
     // stands, as `activity` hands each Ooga over.
     const startLocal = () => {
       stats.mode = "local";
+      copy = coming = null;
       sim = SIM.create({ seed: (Math.random() * 0x100000000) >>> 0 });
       sim.setCast(caves.slice(0, n).map((cave) => ({ name: cave.traits.name, maintainer: !!cave.traits.maintainer })));
       frame = W.frame();
@@ -91,53 +97,59 @@
     // The server's world, for a signed-in page the Worker offers it to.
     const startServer = () => {
       stats.mode = "server";
-      sim = null;
-      timeline.clear(); live = false; resetClock();
-      link = BL.gameNet.open("island", "main", {
-        state: (msg) => { if (msg.s && Array.isArray(msg.s.cast)) cast(msg.s.cast); },
-        motion: (f) => { if (f.kind === SIM.KIND && slots.some(Boolean)) heard(f); }
+      sim = copy = coming = null; heardCount = 0; clock = ranAt = NaN;
+      frame = W.frame();
+      timeline.clear(); live = false;
+      link = BL.gameNet.open("island", "crew", {
+        state: (msg) => {
+          leads[heardCount++ % HEARD] = msg.now - performance.now();
+          if (msg.s && msg.s.world) { coming = msg.s; stats.worlds++; }
+        }
       });
     };
-    // A server frame, kept by its world time. One no newer than the last is a repeat, unless it is far older: the
-    // world started afresh (its object restarted), and the page starts with it.
-    const heard = (f) => {
-      const g = f.gameMs, now = performance.now();
-      if (lastGame === lastGame && g <= lastGame) {
-        if (g > lastGame - SNAP_MS) return;
-        timeline.clear(); live = false; resetClock();
-      }
-      const gap = lastGame === lastGame ? g - lastGame : 0;
-      lastGame = g;
-      heardHead = (heardHead + 1) % HEARD;
-      leads[heardHead] = g - now; gaps[heardHead] = gap <= GAP_MAX_MS ? gap : 0;
-      if (heardCount < HEARD) heardCount++;
-      take(f, g);
-    };
-    // The world time to draw this frame. The newest frame there could be by now is the soonest one's lead on: the next
-    // comes a gap after it and as much later as the leads spread, so the delay covers the widest gap and that spread.
-    // The clock moves by the real time since it last ran, never the scene's `dt`, which the director caps at 0.1 s: under
-    // 10 fps the Oogas would walk slow and then jump.
+    // The server's time now. The message that came quickest says most nearly what it is. The clock moves by the real time
+    // since it last ran, never the scene's `dt`, which the director caps at 0.1 s: under 10 fps the Oogas would walk slow
+    // and then jump.
     const serverClock = () => {
       const now = performance.now(), step = ranAt === ranAt ? now - ranAt : 0;
       ranAt = now;
-      let lead = -Infinity, low = Infinity, gap = 0;
-      for (let k = 0; k < heardCount; k++) {
-        const v = leads[k];
-        if (v > lead) lead = v;
-        if (v < low) low = v;
-        if (gaps[k] > gap) gap = gaps[k];
-      }
-      const need = Math.min(DELAY_MAX_MS, Math.max(DELAY_MIN_MS, gap + lead - low + MARGIN_MS));
-      delay = need > delay ? need : Math.max(need, delay - EASE_MS_S * step / 1000);
-      const target = now + lead - delay;
-      if (!(Math.abs(target - play) < SNAP_MS)) play = target;
+      let lead = -Infinity;
+      for (let k = 0; k < heardCount && k < HEARD; k++) if (leads[k] > lead) lead = leads[k];
+      const target = now + lead;
+      if (!(Math.abs(target - clock) < SNAP_MS)) clock = target;
       else {
-        play += step;
-        const err = target - play, most = SLEW * step;
-        play += err > most ? most : err < -most ? -most : err;
+        clock += step;
+        const err = target - clock, most = SLEW * step;
+        clock += err > most ? most : err < -most ? -most : err;
       }
-      stats.delay = delay; stats.behind = lastGame - play;
-      return play;
+    };
+    // Takes up the server's newest world. One whose own clock is not this copy's started afresh (its object lost it), so
+    // what is kept of the old one goes.
+    const takeUp = () => {
+      const world = coming.world, began = coming.at - world.t * 1000;
+      cast(world.oogas.map((o) => o[0]));
+      if (Math.abs(began - epoch) > STEP_MS / 2) { timeline.clear(); live = false; }
+      if (!copy) copy = SIM.create();
+      copy.restore(world);
+      copyAt = coming.at; epoch = began; coming = null;
+    };
+    // The copy's rows into the timeline, unless it already holds that moment (a world that came after the page had run
+    // past where it stands).
+    const keep = () => {
+      const t = copy.t * 1000;
+      if (timeline.newest > t - STEP_MS / 2) return;
+      copy.motion(frame, 0); take(frame, t);
+    };
+    // Runs the copy up to the server's time, keeping only the last few steps: all the drawing needs after a catch-up.
+    const runCopy = () => {
+      serverClock();
+      if (coming && (!copy || clock >= coming.at)) { takeUp(); keep(); }
+      if (!copy || clock - copyAt > CATCH_UP_MS) return;
+      const steps = Math.floor((clock - copyAt) / STEP_MS), kept = Math.min(steps, KEEP_STEPS);
+      if (steps <= 0) return;
+      copy.advance(steps - kept);
+      for (let k = 0; k < kept; k++) { copy.advance(1); keep(); }
+      copyAt += steps * STEP_MS;
     };
     const offered = () => {
       const id = net.state.me ? net.state.me.id : null;
@@ -193,25 +205,31 @@
         sim.step(dt);
         if (sim.t !== before) { sim.motion(frame, 0); take(frame, sim.t * 1000); }
       }
-      // The local world steps 20 times a second; drawn by `t` alone, every Ooga would stand still for frames and then jump.
-      // The server's play clock runs on while the timeline is refilled, so it never comes back to a stale one.
-      const at = sim ? sim.clock * 1000 - LOCAL_DELAY_MS : heardCount ? serverClock() : NaN;
+      else if (heardCount) runCopy();
+      // The world steps 20 times a second; drawn by `t` alone, every Ooga would stand still for frames and then jump.
+      const at = sim ? sim.clock * 1000 - LOCAL_DELAY_MS : clock - epoch - LOCAL_DELAY_MS;
       if (!live || at !== at) return;
       if (Number.isNaN(timeline.sample(at, shown))) return;
-      let followed = 0;
+      let followed = 0, readied = false;
       for (let i = 0; i < n; i++) {
         const cave = slots[i], o = i * WIDTH;
-        if (!cave || !shown[o + 6] || sim && at < seededAt[i]) continue;
-        const flags = shown[o + 6] - 1, act = flags & 7, state = STATES[flags >> 3 & 3], site = (flags >> 5) - 1;
+        if (!cave || !shown[o + 7] || sim && at < seededAt[i]) continue;
+        const flags = shown[o + 7] - 1, act = flags & 7, state = STATES[flags >> 3 & 3], site = (flags >> 5) - 1;
         const plan = Math.round(shown[o + 5]) - 1;
         if (plan !== plans[i]) { plans[i] = plan; if (plan >= 0 && clankers) clankers.plan(cave, plan); }
+        // One coming back from away has its own body before it takes the world's state: one Ooga at a time, while hidden.
+        if (cave.standIn && state !== "away") {
+          if (!readied) { readied = true; crew.readyBody(cave); }
+          continue;
+        }
         if (cave.worldState !== state) { cave.worldState = state; refresh = true; }
         const shows = act !== ACT.HIDDEN && (state === "working" || state === "chilling");
         if (!shows) { if (cave.follow) { unfollow(cave); refresh = true; } continue; }
         // Out of bed, or another state, first: the crew beams it to its routine, then it is followed.
         if (!cave.follow && (cave.state !== state || cave.bedTravel.mode)) { refresh = true; continue; }
         if (cave.state !== state) { cave.state = state; crew.refreshRosterRow(cave); }
-        const f = cave.follow || (cave.follow = { x: 0, z: 0, heading: 0, act: 0, site: -1 });
+        const f = cave.follow || (cave.follow = { x: 0, z: 0, heading: 0, act: 0, site: -1, aimAt: -1, clock: 0 });
+        f.aimAt = shown[o + 6]; f.clock = at / 1000;
         f.x = shown[o + 1]; f.z = shown[o + 2]; f.heading = Math.atan2(shown[o + 4], shown[o + 3]); f.act = act; f.site = site;
         cave.root.visible = true;
         followed++;
@@ -223,11 +241,11 @@
     const dispose = () => {
       unsubscribe();
       if (link) link.close();
-      link = sim = null;
+      link = sim = copy = coming = null;
       for (const cave of caves) { unfollow(cave); cave.worldState = null; }
       crew.refreshStates(true);
     };
-    return { update, dispose, stats, get live() { return live; }, get link() { return link; }, get sim() { return sim; } };
+    return { update, dispose, stats, get live() { return live; }, get link() { return link; }, get sim() { return sim; }, get copy() { return copy; } };
   };
 
   BL.islandWorld = { enabled, create };

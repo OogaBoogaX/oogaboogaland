@@ -1,21 +1,12 @@
-// The equipment pipeline (.github/workflows/equipment-pieces.yml): after character files reach rock, what the wardrobe
-// and the hats would publish from them, for a maintainer to review in a PR. Two modes, run in two jobs so the job that
-// runs character code never holds a write token:
-//   --author <dir>   runs the wardrobe's authoring (scripts/equipment-wardrobe.mjs, which runs every character file in a
-//                    sandbox) and the hats' source check, and writes the report to <dir> (report.md, report.json).
-//   --labels <base> <branch>
-//                    merges the names a maintainer gave on the open PR's branch into rock's labels.json: a name the
-//                    branch added, changed or took away since <base> (its labels where it was cut) wins, every other
-//                    entry stays rock's.
-//   --apply <from>   copies the authored wardrobe data from <from> (a copy of src/equipment/wardrobe) over the checkout,
-//                    data files only, and checks it as every build does, without running any character's code.
-// Hats are only reported: publishing one advances a version its wearers are offered, so a maintainer decides.
-import { copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
+// Equipment proposals from rock (.github/workflows/equipment-pieces.yml). --author <dir> extracts wardrobe pieces and fits hats in the read-only job.
+// --apply <equipment dir> selects one change from the JSON
+// from that job, validates it and regenerates the browser and Worker files without running character code.
+import { copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { authorWardrobe, writeWardrobe } from "./equipment-wardrobe.mjs";
-import { checkEquipmentHatSources } from "./equipment-hats.mjs";
-import "../src/js/contributor-identities.js";
+import { sourceDefinitions } from "./equipment-hats.mjs";
+import { proposeHats, checkHatUpdate } from "./equipment-hat-batch.mjs";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 const wardrobe = join(root, "src/equipment/wardrobe");
@@ -23,41 +14,38 @@ const PIECE = /^[a-f0-9]{64}\.json$/;
 const read = (file) => readFileSync(file, "utf8");
 const catalogOf = (dir) => existsSync(join(dir, "catalog.json")) ? JSON.parse(read(join(dir, "catalog.json"))).items : [];
 
-// A reviewed name for a piece: `<slot>:<handle>` to a short name.
-const checkLabels = (value) => {
-  if (!value || typeof value !== "object" || Array.isArray(value) || Object.keys(value).length > 512) throw new Error("Invalid wardrobe labels");
-  for (const [key, label] of Object.entries(value))
-    if (!/^[a-zA-Z]+:[A-Za-z0-9-]{1,39}$/.test(key) || typeof label !== "string" || !label.trim() || label.length > 80) throw new Error(`Invalid wardrobe label ${key}`);
-  return value;
-};
-
-// Characters whose file has a hat hook no reviewed hat definition names. A file not yet renamed is listed by its owner's
-// login, as the definitions are.
-const unlistedHats = () => {
-  const listed = new Set(JSON.parse(read(join(root, "src/equipment/hats/sources.json"))).items
-    .filter((row) => row.source.kind === "character").flatMap((row) => [row.source.handle, globalThis.BL.contributorIdentities.formerOf(row.source.handle)])
-    .filter(Boolean).map((handle) => handle.toLowerCase()));
-  return readdirSync(join(root, "src/characters")).filter((f) => f.endsWith(".js")).map((f) => f.slice(0, -3))
-    .filter((handle) => /\b(hat|hatNodes)\s*(\(\s*k\b|:)/.test(read(join(root, "src/characters", handle + ".js"))) && !listed.has(handle.toLowerCase()));
-};
-
-const author = (out) => {
-  const before = new Map(catalogOf(wardrobe).map((row) => [row.version, row]));
-  authorWardrobe(root);
-  const after = catalogOf(wardrobe);
-  const added = after.filter((row) => !before.has(row.version) && !row.retired);
+export const wardrobeChanges = (previous, after) => {
+  const before = new Map(previous.map((row) => [row.version, row]));
+  const added = after.filter((row) => !row.retired && (!before.has(row.version) || before.get(row.version).retired));
   const retired = after.filter((row) => row.retired && before.has(row.version) && !before.get(row.version).retired);
   const renamed = after.filter((row) => before.has(row.version) && before.get(row.version).label !== row.label)
     .map((row) => ({ ...row, was: before.get(row.version).label }));
-  // Each reviewed hat is built on its own: one that no longer builds is reported, never stopping the wardrobe's run.
-  const drift = checkEquipmentHatSources(root), unlisted = unlistedHats();
-  const report = { added, retired, renamed, hats: { geometryChanged: drift.geometryChanged.map((row) => row.id), failed: drift.failed, unlisted } };
+  const credited = after.filter((row) => before.has(row.version) && before.get(row.version).creators.join(",") !== row.creators.join(","))
+    .map((row) => ({ ...row, was: before.get(row.version).creators }));
+  const waiting = new Set([...added, ...retired, ...renamed, ...credited].map((row) => row.version)).size;
+  return { added, retired, renamed, credited, waiting };
+};
+
+const author = (out) => {
+  const before = catalogOf(wardrobe), { published, failed, brokenHats } = proposeHats(root);
+  // Save failures even if a whole character file later prevents wardrobe extraction.
+  const hatLines = [];
+  if (failed.length) {
+    hatLines.push("**Hats held for manual review**", "");
+    for (const { id, reason } of failed) hatLines.push(`- ${id} — ${reason}. Check the character hook and its fitting profile before publishing.`);
+    hatLines.push("");
+  }
+  mkdirSync(out, { recursive: true });
+  writeFileSync(join(out, "hats.md"), hatLines.length ? ["## Hats waiting on a maintainer", "", ...hatLines.slice(2)].join("\n") + "\n" : "");
+  authorWardrobe(root, brokenHats);
+  const changes = wardrobeChanges(before, catalogOf(wardrobe)), { added, retired, renamed, credited } = changes;
+  const report = { ...changes, waiting: changes.waiting + published.length, hats: { published, failed } };
   const who = (row) => row.creators.join(", ");
   const lines = ["## Equipment pieces from rock", ""];
   if (added.length) {
     lines.push("**New wardrobe pieces**", "", "| Slot | Name | From |", "|---|---|---|");
     for (const row of added) lines.push(`| ${row.slot} | ${row.label} | ${who(row)} |`);
-    lines.push("", "A generic name (\"X's shirt\") can be replaced on this branch in `src/equipment/wardrobe/labels.json`, keyed `<slot>:<handle>`, and the next run keeps it.", "");
+    lines.push("", "A generic name (\"X's shirt\") can be replaced in `src/equipment/wardrobe/labels.json`, keyed `<slot>:<handle>`, through a separate PR.", "");
   }
   if (retired.length) {
     lines.push("**Retired** (no character makes these any more; whoever wears one keeps it)", "", "| Slot | Name | From |", "|---|---|---|");
@@ -69,52 +57,83 @@ const author = (out) => {
     for (const row of renamed) lines.push(`- ${row.slot}: ${row.was} → ${row.label}`);
     lines.push("");
   }
-  const hatLines = [];
-  if (report.hats.geometryChanged.length || drift.failed.length || unlisted.length) {
-    hatLines.push("**Hats need a maintainer** (never published by this pipeline)", "");
-    for (const id of report.hats.geometryChanged) hatLines.push(`- \`${id}\`: its creator's hat hook draws something new. Publish it as an update to its wearers (\`node scripts/equipment-hats.mjs --author ${id}\`), or, if it is a different hat, add a new reviewed definition in \`src/equipment/hats/sources.json\` and leave this one as it is.`);
-    for (const { id, error } of drift.failed) hatLines.push(`- \`${id}\` no longer builds from its creator's file (${error}). Fix the file, or take the definition out of \`src/equipment/hats/sources.json\`; its published versions stay for their wearers.`);
-    for (const handle of unlisted) hatLines.push(`- \`${handle}\` has a hat hook no reviewed definition names: add one to \`src/equipment/hats/sources.json\` and run \`node scripts/equipment-hats.mjs --author <id>\`.`);
-    hatLines.push("");
+  if (credited.length) {
+    lines.push("**Wardrobe creator credits**", "");
+    for (const row of credited) lines.push(`- ${row.slot}: ${row.label} — ${row.was.join(", ")} → ${who(row)}`);
+    lines.push("");
+  }
+  if (published.length) {
+    lines.push("**Hats that passed fitting**", "");
+    for (const { id, previous, version } of published) lines.push(`- ${id} (${previous ? "update" : "new"}) — ${version}`);
+    lines.push("");
   }
   lines.push(...hatLines);
   if (lines.length === 2) lines.push("Nothing new: every piece the characters make is published.");
-  mkdirSync(out, { recursive: true });
   writeFileSync(join(out, "report.json"), JSON.stringify(report, null, 2) + "\n");
   writeFileSync(join(out, "report.md"), lines.join("\n") + "\n");
-  writeFileSync(join(out, "hats.md"), hatLines.length ? ["## Hats waiting on a maintainer", "", ...hatLines.slice(2)].join("\n") + "\n" : "");
   return report;
 };
 
-const mergeLabels = (baseFile, branchFile) => {
-  const file = join(wardrobe, "labels.json"), rock = existsSync(file) ? checkLabels(JSON.parse(read(file))) : {};
-  const base = checkLabels(JSON.parse(read(baseFile))), branch = checkLabels(JSON.parse(read(branchFile)));
-  // A name added, changed or taken away on the branch since it was cut is the maintainer's; every other entry is rock's.
-  for (const key of new Set([...Object.keys(base), ...Object.keys(branch)])) {
-    if (base[key] === branch[key]) continue;
-    if (Object.hasOwn(branch, key)) rock[key] = branch[key]; else delete rock[key];
-  }
-  writeFileSync(file, JSON.stringify(checkLabels(rock), null, 2) + "\n");
-  return { labels: Object.keys(rock).length };
+// Select one catalog entry on the trusted writer, never a path supplied by the
+// report. Apply the next entry from a fresh extraction after this one merges.
+const archive = (from, to, version) => {
+  const name = version + ".json";
+  if (!PIECE.test(name)) throw new Error("Invalid equipment archive name");
+  const file = join(from, name), dest = join(to, name);
+  if (!existsSync(dest)) copyFileSync(file, dest);
+  else if (read(dest) !== read(file)) throw new Error(`Immutable equipment file changed: ${name}`);
+  return JSON.parse(read(dest));
 };
+const catalog = dir => JSON.parse(read(join(dir, "catalog.json")));
+const save = (dir, name, data) => writeFileSync(join(dir, name), JSON.stringify(data, null, 2) + "\n");
 
-const apply = (from) => {
-  for (const name of readdirSync(from)) {
-    if (name === "labels.json") checkLabels(JSON.parse(read(join(from, name))));
-    else if (name !== "catalog.json" && !PIECE.test(name)) throw new Error(`Unexpected file in the authored wardrobe: ${name}`);
-    // A piece is immutable: an existing one is never replaced, only new ones added.
-    if (PIECE.test(name) && existsSync(join(wardrobe, name))) {
-      if (read(join(wardrobe, name)) !== read(join(from, name))) throw new Error(`Authored piece ${name} differs from the published one`);
-      continue;
+export const applyEquipment = (base, from) => {
+  const hats = join(base, "src/equipment/hats"), incoming = join(from, "hats");
+  const before = catalog(hats), after = catalog(incoming);
+  const hat = after.items.find(row => row.current !== before.items.find(old => old.id === row.id)?.current);
+  if (hat) {
+    const previous = before.items.slice(), definitions = sourceDefinitions(base);
+    const index = before.items.findIndex(row => row.id === hat.id);
+    if (index === -1) before.items.push(hat);
+    else before.items[index] = hat;
+    if (!definitions.some(row => row.id === hat.id)) {
+      const sources = JSON.parse(read(join(incoming, "sources.json")));
+      const added = sources.items.find(row => row.id === hat.id);
+      if (!added) throw new Error("Missing new hat registration");
+      save(hats, "sources.json", { format: 1, items: [...definitions, added] });
     }
-    copyFileSync(join(from, name), join(wardrobe, name));
+    const revision = archive(incoming, hats, hat.current);
+    archive(incoming, hats, revision.content);
+    before.sources[hat.id] = after.sources[hat.id];
+    save(hats, "catalog.json", before);
+    checkHatUpdate(base, previous, definitions);
+    return { kind: "hat", id: hat.id, version: hat.current };
   }
-  return writeWardrobe(root);
+  const dir = join(base, "src/equipment/wardrobe"), proposed = join(from, "wardrobe");
+  const current = catalog(dir), rows = catalogOf(proposed);
+  const { added, credited, renamed, retired } = wardrobeChanges(current.items, rows);
+  const change = added[0] || credited[0] || renamed[0] || retired[0];
+  if (!change) return null;
+  const row = rows.find(item => item.version === change.version);
+  const index = current.items.findIndex(item => item.version === row.version);
+  if (index !== -1 && (current.items[index].id !== row.id || current.items[index].slot !== row.slot))
+    throw new Error("Existing wardrobe identity changed");
+  // Insert in authored order even when a new label changes the position.
+  // Other pending renames will move too, so only anchor on settled rows.
+  if (index !== -1) current.items.splice(index, 1);
+  const moving = new Set([...added, ...renamed, ...retired].map(item => item.version));
+  const following = new Set(rows.slice(rows.indexOf(row) + 1).map(item => item.version));
+  const next = current.items.findIndex(item => following.has(item.version) && !moving.has(item.version));
+  current.items.splice(next === -1 ? current.items.length : next, 0, row);
+  archive(proposed, dir, row.version);
+  save(dir, "catalog.json", current);
+  writeWardrobe(base);
+  return { kind: "wardrobe", id: row.id, version: row.version };
 };
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
-  const [mode, dir, other] = process.argv.slice(2);
-  if (!["--author", "--apply", "--labels"].includes(mode) || !dir || mode === "--labels" && !other)
-    throw new Error("Usage: node scripts/equipment-pieces.mjs --author <report dir> | --labels <base labels> <branch labels> | --apply <authored wardrobe dir>");
-  console.log(JSON.stringify(mode === "--author" ? author(dir) : mode === "--labels" ? mergeLabels(dir, other) : apply(dir)));
+  const [mode, dir] = process.argv.slice(2);
+  if (!["--author", "--apply"].includes(mode) || !dir)
+    throw new Error("Usage: node scripts/equipment-pieces.mjs --author <report dir> | --apply <authored equipment dir>");
+  console.log(JSON.stringify(mode === "--author" ? author(dir) : applyEquipment(root, dir)));
 }

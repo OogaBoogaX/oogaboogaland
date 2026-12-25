@@ -116,6 +116,8 @@
       if (!s.seats[index] || occupied(s.seats[index])) return false;
       s.seats[index] = null; return touch();
     };
+    // A chair kept for someone whose page is gone, until `until` (ms, 0 once they are back): a round never waits on its bet.
+    const hold = (index, until) => { s.seats[index].held = until; return touch(); };
     // The table's rules, changed only while nobody has chips down.
     const setRules = r => {
       if (s.phase !== "bets" || s.seats.some(p => p?.wager)) return false;
@@ -138,7 +140,7 @@
       if (!s.deck.length) newShoe(now);
       p.stack += staked(p) - amount - sum(sides); p.wager = amount; p.sides = sides.slice();
       // Everyone who can bet has: no reason to wait out the clock. A changed bet never puts the deal back.
-      if (!s.called && s.seats.every(q => !q || q.bot || q.wager || q.stack < s.rules.min)) {
+      if (!s.called && s.seats.every(q => !q || q.bot || q.wager || q.held || q.stack < s.rules.min)) {
         s.called = true; s.due = Math.max(s.ready, Math.min(s.due || Infinity, now + DEAL_MS));
       } else if (!s.due) s.due = Math.max(s.ready, now + s.rules.pace * 1000);
       return touch();
@@ -326,7 +328,7 @@
       dealer: s.phase === "players" || s.phase === "insurance" ? [s.dealer[0], null] : s.dealer.slice(),
       seats: s.seats.map(p => p && { ...p, sides: p.sides.slice(), extras: p.extras.map(x => ({ ...x })), hands: p.hands.map(h => ({ ...h, cards: h.cards.slice() })) }),
       actions: s.turn < 0 ? [] : legal(s.turn) });
-    return { join, leave, withdraw, forfeit, setRules, setBots, bet, act, insure, step, botsBet, credit, snapshot, get state() { return s; },
+    return { join, leave, hold, withdraw, forfeit, setRules, setBots, bet, act, insure, step, botsBet, credit, snapshot, get state() { return s; },
       dump: () => structuredClone(s), restore: data => {
         s = { called: false, rules: { ...defaults }, shoes: 0, cut: CUT, ready: 0, ...structuredClone(data) };
         s.rules.max = betLimit(s.rules.max);

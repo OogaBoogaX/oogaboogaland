@@ -11,7 +11,7 @@ import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import "../src/js/contributor-identities.js";
-import { EXCLUDED, LOGIN, readContributorSnapshot } from "../worker/src/contributor-policy.js";
+import { excludedContributor, LOGIN, readContributorSnapshot } from "../worker/src/contributor-policy.js";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 const HOME = "oogaboogaland", LATELY_MS = 7 * 86400000;
@@ -24,7 +24,7 @@ export const promoted = async (players, stats, { commits, files }, now = Date.no
   const out = new Set();
   for (const repo of stats.repos || []) for (const row of repo.contributors || []) {
     const login = String(row.login).toLowerCase();
-    if (!players.has(login) || out.has(login) || !(now - Date.parse(row.last_seen_at) < LATELY_MS)) continue;
+    if (!players.has(login) || excludedContributor(login) || out.has(login) || !(now - Date.parse(row.last_seen_at) < LATELY_MS)) continue;
     for (const commit of await commits(repo.name, login)) {
       // A merge brings in other people's files.
       if (commit.parents.length > 1) continue;
@@ -38,7 +38,7 @@ export const promoted = async (players, stats, { commits, files }, now = Date.no
 
 /** Who reported the `issues` (GitHub GraphQL nodes) that a merged pull request closed, in lower case. */
 export const reporters = (issues) => [...new Set(issues.filter((issue) => issue.author?.__typename === "User"
-  && LOGIN.test(issue.author.login) && !EXCLUDED.has(issue.author.login.toLowerCase())
+  && LOGIN.test(issue.author.login) && !excludedContributor(issue.author.login, issue.author.databaseId)
   && issue.closedByPullRequestsReferences.nodes.some((pull) => pull.merged)).map((issue) => issue.author.login.toLowerCase()))].sort();
 
 /** `source` (contributor-identities.js) with the list `name` holding `rows`: logins, or [login, day] for `CREDITED`. */
@@ -54,7 +54,7 @@ export const applyLists = (source, lists, now = globalThis.BL.contributorIdentit
     if (!Array.isArray(list) || new Set(list).size !== list.length || !list.every((login) => now[name].has(login))) refuse();
   if (!Array.isArray(CREDITED) || CREDITED.length > now.CREDITED.size + 100) refuse();
   for (const row of CREDITED) if (!Array.isArray(row) || row.length !== 2 || typeof row[0] !== "string" || row[0] !== row[0].toLowerCase()
-    || !LOGIN.test(row[0]) || typeof row[1] !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(row[1]) || !Number.isFinite(Date.parse(row[1]))) refuse();
+    || !LOGIN.test(row[0]) || excludedContributor(row[0]) && !now.CREDITED.has(row[0]) || typeof row[1] !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(row[1]) || !Number.isFinite(Date.parse(row[1]))) refuse();
   const credited = new Map(CREDITED);
   if (credited.size !== CREDITED.length || [...now.CREDITED].some(([login, day]) => credited.get(login) !== day)
     || [...PLAYERS, ...INVITED].some((login) => credited.has(login))) refuse();
@@ -75,7 +75,7 @@ if (process.argv[1] === fileURLToPath(import.meta.url) && process.argv[2] === "-
   const closedLately = async () => {
     const since = new Date(Date.now() - LATELY_MS).toISOString().slice(0, 10);
     const { data } = await ask("graphql", { query: `{ search(type: ISSUE, first: 100, query: "org:OogaBoogaX is:issue is:closed closed:>=${since} sort:updated-desc") {
-      nodes { ... on Issue { author { __typename login } closedByPullRequestsReferences(first: 10, includeClosedPrs: true) { nodes { merged } } } } } }` });
+      nodes { ... on Issue { author { __typename login ... on User { databaseId } } closedByPullRequestsReferences(first: 10, includeClosedPrs: true) { nodes { merged } } } } } }` });
     return data.search.nodes;
   };
   try {

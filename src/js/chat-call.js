@@ -9,23 +9,10 @@
 // `{ t: "call", on }` (`net.setCall`), so other pages mark this player as in a chat. Leaving it, the chat ending or
 // removing them (4404, 4403), signing out or the room's chats going away ends the call.
 // `open(entry)`, `leave(kind)`, `request(type, fields)` (its id, 0 while the socket isn't open), `hear(fn)` (the chat's
-// notices, request answers, reactions and the island view's `walk` and `looks` frames), `subscribe(fn)` (anything changed), `list()`, `start(body)`, `preview(id)`, `identity()` (the visitor as
+// notices, request answers, reactions and room messages), `subscribe(fn)` (anything changed), `list()`, `start(body)`, `preview(id)`, `identity()` (the visitor as
 // the views know them), and `state` in Ooga Chat's shape for the shared views: `room` (the chat, with the server's
 // `you`), `voice` (the controller's state), `audience` (`status`, `list`, `version`). `media` is the controller, for the
-// panel's footer and tiles. No timer but the open chat socket's ping and reconnect, and one wait on a Go there ticket's
-// answer (REDEEM_MS); nothing per frame.
-// Go there from Ooga Chat (docs/ooga-chat-hosts.md): a page opened, in Ooga Chat's own tab, as
-// `?chat=<id>&mic=<0|1>#handoff=<ticket>` (ooga-chat-hosts.js) takes the address's parts out at once and keeps the wish
-// in sessionStorage (`ooga-chat-arrive`, ARRIVE_MS), so a sign-in on the way keeps it; once signed in and the room is
-// live it opens that chat, listening. With a ticket (the Audience's `handoff`, minted only by that account's own
-// speaking connection) it hands it back (`redeem`) and, the chat agreeing it is this account's, takes the voice from
-// Ooga Chat (`join({ takeover })`), opens the microphone when it was open there (the chat's word, not the address's)
-// and walks the Ooga into the chat's island (chat-copy.js `goSoon`), with no card. A link without a ticket, or one the
-// chat refuses, is a link anyone could post, so it never speaks by itself: for a visitor who may speak there it asks
-// first (voice-handoff.js's card, "Speak from here?"), and only Switch here, a press on this page, takes the voice
-// (inside the press), unmuting when the address said the microphone was open there (the card says so). Not now leaves the voice where it is and the visitor
-// listening. A host is still the host: roles belong to the account. A chat no longer listed says so; one the visitor may
-// only listen in is listened to. `arrival` says where it stands.
+// panel’s footer and tiles. Old island links open the chat as a listener only.
 // Under `?debug=1&chats=fixture` it runs on Ooga Chat's fixture adapter (ooga-chat-fixtures.js, a deferred group the
 // page fetches then): sample chats, a contributor's account and fake WebRTC, nothing sent anywhere, for review.
 (() => {
@@ -153,7 +140,10 @@
   const start = (body) => transport() ? transport().startChat(boot(), body) : Promise.resolve({});
   const preview = (id) => transport() ? transport().chatPreview(boot(), id) : Promise.resolve({});
   const request = (type, fields = {}) => room && feed ? feed.request(type, fields) : 0;
-  const setStatus = (next) => { status = next; controller().status(next); emit(); };
+  const setStatus = (next) => {
+    if (status === "live" && next !== "live" && room?.zone === "live") BL.gameplayCapture.pause();
+    status = next; controller().status(next); emit();
+  };
   // What the chat says, as Ooga Chat's app hears it (ooga-chat-app.js): the visitor's standing, notices and answers to
   // the chat views, a host's mute on the microphone here, and the roster's snapshots and deltas.
   const message = (chat) => (msg) => {
@@ -161,7 +151,20 @@
     const m = controller();
     if (msg.you && typeof msg.you === "object") chat.you = msg.you;
     // The chat's own word (its host, co-hosts and open stage): on the snapshot, and again whenever it changes.
-    if (msg.chat && typeof msg.chat === "object") chat.chat = msg.chat;
+    if (msg.chat && typeof msg.chat === "object") {
+      chat.chat = msg.chat;
+      if (msg.chat.zone === "none") chat.zone = "none";
+    }
+    if (msg.type === "snapshot") { chat.connection = msg.connection; chat.throwState = msg.throws; }
+    if (msg.type === "throws") { m.heard(msg); for (const fn of heard) fn(msg); return; }
+    if (msg.type === "roomText") {
+      const line = BL.oogaChatRoster.roomLine(chat, msg, roster.get(msg.participantId));
+      if (!line || chat.textIds.includes(line.id)) return;
+      if (chat.textIds.length === 100) chat.textIds.shift();
+      chat.textIds.push(line.id);
+      for (const fn of heard) fn({ type: "roomText", line });
+      return;
+    }
     if (msg.type === "chat") return emit();
     if (msg.type === "notice") {
       if (msg.kind === "muted" && m.state.role === "speaker" && !m.state.muted) m.mute();
@@ -174,11 +177,10 @@
     if (msg.type === "you" || msg.type === "media") { m.heard(msg); return emit(); }
     // A reaction over a participant's circle (cloud-panel.js), the visitor's own included.
     if (msg.type === "reaction") { for (const fn of heard) fn(msg); return; }
-    // The island view's walkers, how they look and who sits on the clouds (chat-hosts.js, island-view.js), heard while it asked for them.
-    if (msg.type === "walk" || msg.type === "looks" || msg.type === "clouds") { for (const fn of heard) fn(msg); return; }
     const result = roster.apply(msg);
     if (result === "gap") feed.resync(BL.chatHosts.rosterZone(chat.zone));
     if (result === "applied") {
+      if (msg.type === "snapshot") chat.textReady = msg.roomText === true;
       listed++;
       setStatus("live");
       if (msg.type === "snapshot") m.heard(msg);
@@ -190,7 +192,7 @@
     if (room) leave();
     const m = controller();
     if (voice.stats.enabled || voice.stats.joining || voice.stats.returning) { resumeVoice = true; voice.stop(); }
-    const chat = room = { id: entry.id, title: entry.title, zone: entry.zone, you: null };
+    const chat = room = { id: entry.id, title: entry.title, zone: entry.zone, you: null, textReady: false, textIds: [] };
     roster.expect(BL.chatHosts.rosterZone(entry.zone));
     listed++;
     m.identify(identity()?.participant || null);
@@ -203,7 +205,7 @@
       if (next === "removed" || next === "ended") return leave(next);
       setStatus(next === "signed-out" ? "reconnecting" : next);
     } }, entry.id);
-    feed.zone(entry.zone);
+    feed.zone(BL.chatHosts.rosterZone(entry.zone));
     emit();
   };
   // The chat left (`kind`: "ended" or "removed" for the chat's own word, null for Leave): its socket and voice end, the
@@ -231,41 +233,19 @@
     account = me;
     if (available() !== gate) { gate = available(); emit(); }
   });
-  // --- Go there from Ooga Chat ---
-  // `arrival`: `{ id, mic, ticket, at, step }`, step "open" (find the chat and open it), "ask" (the ticket handed back,
-  // else the card, until it is answered), "redeem" (waiting on the chat's word on the ticket),
-  // "voice" (take the voice, after Switch here), "mic" (open the microphone as it was), "go" (walk into the chat's
-  // island), then gone.
-  // REDEEM_MS: how long the chat's word on a ticket is waited for before the card asks instead.
-  const ARRIVE_KEY = "ooga-chat-arrive", ARRIVE_MS = 5 * 60 * 1000, JOIN_TRIES = 3, REDEEM_MS = 6000;
-  let arrival = null, arriving = false, joinTries = 0, signInSaid = false, card = null;
-  // The card, made the first time it is wanted, in voice-handoff.js's look with this arrival's words.
-  const askVoice = () => {
-    if (!card) {
-      card = BL.voiceHandoff.build({ onSwitch: () => {
-        if (!arrival || arrival.step !== "ask" || !room || room.id !== arrival.id) return;
-        arrival.step = "voice";
-        joinTries = 1;
-        // Inside the press: the gesture a microphone needs.
-        controller().join({ takeover: !!(room.you && room.you.elsewhere) });
-      }, onDismiss: () => arrived() });
-      document.body.append(card.node);
-    }
-    card.node.querySelector(".voice-handoff-title").textContent = "Speak from here?";
-    card.node.querySelector(".voice-handoff-body").textContent = `Your voice in ${room.title} is in Ooga Chat. Switch it here and walk your Ooga onto the chat's island?`
-      + (arrival.mic ? " Your microphone will be on, as it was there." : " You'll stay muted.") + " Ooga Chat stops speaking.";
-    card.open();
-  };
+  // Old public links may name a room. Ignore any former microphone or ticket parameters.
+  const ARRIVE_KEY = "ooga-chat-arrive", ARRIVE_MS = 5 * 60 * 1000;
+  let arrival = null, arriving = false, signInSaid = false;
   {
-    const id = params.get("chat"), hashed = /^#handoff=([A-Za-z0-9_-]{22})$/.exec(location.hash);
+    const id = params.get("chat");
     if (id && /^[A-Za-z0-9_-]{16}$/.test(id)) {
-      arrival = { id, mic: params.get("mic") === "1", ticket: hashed ? hashed[1] : "", at: Date.now(), step: "open" };
+      arrival = { id, at: Date.now() };
       try { sessionStorage.setItem(ARRIVE_KEY, JSON.stringify(arrival)); } catch { /* kept for this page alone */ }
     } else {
       try {
         const kept = JSON.parse(sessionStorage.getItem(ARRIVE_KEY) || "null");
         if (kept && /^[A-Za-z0-9_-]{16}$/.test(kept.id) && Number.isFinite(kept.at) && Date.now() - kept.at < ARRIVE_MS)
-          arrival = { id: kept.id, mic: kept.mic === true, ticket: typeof kept.ticket === "string" && /^[A-Za-z0-9_-]{22}$/.test(kept.ticket) ? kept.ticket : "", at: kept.at, step: "open" };
+          arrival = { id: kept.id, at: kept.at };
       } catch { /* none */ }
     }
     if (params.has("chat") || params.has("mic") || location.hash.startsWith("#handoff=")) {
@@ -277,7 +257,6 @@
   }
   const arrived = (words = "") => {
     arrival = null;
-    card?.close();
     try { sessionStorage.removeItem(ARRIVE_KEY); } catch { /* none kept */ }
     if (words && BL.hud) BL.hud.toast(words);
   };
@@ -290,90 +269,42 @@
       return;
     }
     if (!available()) return;
-    if (arrival.step === "open") {
-      if (room && room.id === arrival.id) { arrival.step = "ask"; return arrive(); }
-      arriving = true;
-      list().then((answer) => {
-        arriving = false;
-        if (!arrival || arrival.step !== "open") return;
-        const entry = (BL.chatHosts.parseList(answer.chats) || []).find((c) => c.id === arrival.id);
-        if (!answer.chats) return arrived("The chat couldn't be reached from here");
-        if (!entry) return arrived("That chat has ended");
-        open(entry);
-        if (BL.cloudPanel) BL.cloudPanel.preview(entry.id);
-        arrival.step = "ask";
-        arrive();
-      });
-      return;
-    }
-    if (!room || room.id !== arrival.id) return arrived();
-    const m = controller(), v = m.state, you = room.you;
-    if (arrival.step === "ask") {
-      // Until the chat's voice is connected here, Switch here could not start.
-      if (!you || v.busy || v.phase === "off" || v.phase === "connecting") return;
-      // Not on the stage there: listening here is all there is.
-      if (you.speak !== "eligible" && !you.elsewhere) return arrived();
-      // The ticket: the chat's word that this account sent itself here, so the voice comes straight over.
-      if (arrival.ticket) {
-        const asked = request("redeem", { ticket: arrival.ticket });
-        arrival.ticket = "";
-        if (asked) {
-          arrival.step = "redeem"; arrival.asked = asked; arrival.redeemAt = Date.now(); arrival.over = status;
-          // The one bounded wait: no answer in time (a socket that dropped took it, and the ticket is spent), the card.
-          setTimeout(arrive, REDEEM_MS + 50);
-          return;
-        }
-      }
-      if (!card || !card.shown) askVoice();
-      return;
-    }
-    // Waiting on the chat's word: a socket that dropped or reconnected meanwhile, or no answer in time, falls back to
-    // the card, since the ticket is spent either way.
-    if (arrival.step === "redeem") {
-      if (status === arrival.over && Date.now() - arrival.redeemAt < REDEEM_MS) return;
-      arrival.step = "ask"; arrival.asked = 0;
-      return arrive();
-    }
-    if (arrival.step === "voice") {
-      if (!you) return;
-      if (v.role === "speaker" && !v.busy) { arrival.step = "mic"; return arrive(); }
-      if (v.busy || v.phase === "off" || v.phase === "connecting") return;
-      // A join that could not start (the press's first try is counted already) is tried again a few times.
-      if (you.speak !== "eligible" && !you.elsewhere) return arrived();
-      if (++joinTries > JOIN_TRIES) return arrived(v.notice || "");
-      m.join({ takeover: !!you.elsewhere });
-      return;
-    }
-    if (arrival.step === "mic") {
-      if (v.busy) return;
-      // The step moves on first: unmuting tells every subscriber, this one included, at once.
-      arrival.step = "go";
-      if (arrival.mic && v.role === "speaker" && v.muted) m.mute();
-      if (!arrival || arrival.step !== "go") return;
-    }
-    if (arrival.step === "go") {
-      const id = arrival.id;
+    if (room) return arrived();
+    arriving = true;
+    list().then((answer) => {
+      arriving = false;
+      if (!arrival || room || !available()) return arrived();
+      const entry = BL.chatHosts.parseList(answer.chats)?.find((c) => c.id === arrival.id);
+      if (!entry) return arrived(answer.chats ? "That chat has ended" : "The chat couldn’t be reached from here");
       arrived();
-      if (BL.chatCopy && room.zone === "main") BL.chatCopy.goSoon(id);
-    }
+      open(entry);
+      BL.cloudPanel.preview(entry.id);
+    });
   };
-  // The chat's word on the ticket: good, the voice comes over as it was there (the step after Switch here's); refused, the card.
-  heard.add((msg) => {
-    if (msg.type !== "result" || !arrival || arrival.step !== "redeem" || msg.requestId !== arrival.asked) return;
-    if (msg.ok) {
-      arrival.mic = msg.mic === true;
-      arrival.step = "voice";
-      joinTries = 1;
-      controller().join({ takeover: true });
-    } else arrival.step = "ask";
-    arrive();
-  });
   subs.add(arrive);
+  // Only an explicit listener handoff has an opener. Ordinary room links never open OBL.
+  const chatOrigin = location.origin === "https://oogabooga.land" ? "https://ooga.chat"
+    : location.origin === "https://oogaboogaland-staging.wickedsmartbitcoin.workers.dev" ? "https://ooga-chat-staging.wickedsmartbitcoin.workers.dev" : null;
+  // A sheet belongs to a scene. Opening it during script load loses it when the scene takes over.
+  let ready = false;
+  if (BL.visitSpot.fromChat) arrived();
+  const playable = () => {
+    ready = true;
+    if (!fixture && !net.state.me) return BL.hud.toast("Sign in to continue to Ooga Chat.");
+    if (params.get("listenChat") === "1" && window.opener && chatOrigin) {
+      BL.chatTransfer.destination(BL.chatCall, chatOrigin, window.opener);
+      const url = new URL(location.href);
+      url.searchParams.delete("listenChat");
+      history.replaceState(history.state, "", url);
+    }
+    emit();
+  };
   net.subscribe(arrive);
   // deferred.js loads after this file: the fixture is fetched once the page's scripts have all run.
   if (fixture) addEventListener("DOMContentLoaded", () => fixtureAdapter().catch(() => {}), { once: true });
   BL.chatCall = {
-    open, leave, request, list, start, preview, identity, available, fixture,
+    open, leave, request, list, start, preview, identity, available, fixture, playable, get ready() { return ready; },
+    gameplay: (id) => transport().media(boot(), id),
     hear(fn) { heard.add(fn); return () => heard.delete(fn); },
     subscribe(fn) { subs.add(fn); return () => subs.delete(fn); },
     get media() { return controller(); },
@@ -387,6 +318,6 @@
       return { room, voice: media ? media.state : BL.oogaChatMedia.IDLE, audience: { status, list: shown.list, version: listed } };
     },
     get arrival() { return arrival ? { ...arrival } : null; },
-    get stats() { return { open: !!room, status, rows: roster.size, resumeVoice, version, fixture, arrival: arrival ? arrival.step : "" }; }
+    get stats() { return { open: !!room, status, rows: roster.size, resumeVoice, version, fixture, arrival: arrival ? "open" : "" }; }
   };
 })();

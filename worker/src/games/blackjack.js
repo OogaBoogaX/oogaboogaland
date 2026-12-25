@@ -4,6 +4,11 @@
 // The first person to sit hosts the table, as at a poker table: they choose its bets, starting stack, clocks and computer
 // players (`setup`) and nothing is bet, and no chips drawn, until they have (`awaiting`). A host who keeps others waiting
 // SETUP_MS, or leaves, hands the table to whoever has sat longest; with nobody left it goes back to its defaults.
+//
+// A player whose page has been gone AWAY_MS keeps the chair HOLD_MS more (ten minutes in all), its ghost and the time left shown to everyone signed
+// in (`held`): a hand in play plays out on its clocks, no round waits on their bet, and a host so gone hands the table on.
+// Their page back, they play on; not back in time, they are stood up and paid. With no chips of theirs on the table, as
+// before its rules are chosen, the chair is let go at once.
 import "../../../src/js/poker-rules.js";
 import "../../../src/js/blackjack-rules.js";
 import { BIG, IDLE_MS, LINE, run } from "./poker-bank.js";
@@ -36,6 +41,7 @@ const parse = (m, high = false) => {
 };
 
 const SETUP_MS = 60000, BOTS = 2;
+export const AWAY_MS = 30000, HOLD_MS = 600000 - AWAY_MS;
 const botName = i => "Ooga " + (i + 1);
 const create = (now, env, name) => {
   const venue = name, game = R.create(/^blackjack:hr-b/.test(name)), people = new Map(), writes = new Map();
@@ -68,7 +74,12 @@ const create = (now, env, name) => {
     }
     job(q, "cash"); rehost(at);
   };
-  const seated = q => q.seat >= 0 && !q.leaving;
+  const seated = q => q.seat >= 0 && !q.leaving, heldFor = q => q.seat >= 0 && game.state.seats[q.seat].held || 0;
+  // Whether a player's chair is held for them once their page is gone: the game is on, with chips of theirs in it.
+  const keeps = q => !setup.awaiting && seated(q) && game.state.seats[q.seat].stack + R.staked(game.state.seats[q.seat]) > 0;
+  // When something is due for a player whose page is gone (`away`, AWAY_MS on): their chair is held from then, and let go
+  // HOLD_MS later. With nobody here to see it held, only the letting go wakes the table.
+  const goneAt = q => heldFor(q) || q.away + (keeps(q) && !online.size ? HOLD_MS : 0);
   const apply = () => {
     if (!setup.want || !game.setRules(setup.want)) return false;
     setup.bots = game.setBots(setup.want.bots, botName); setup.want = null; return true;
@@ -77,8 +88,8 @@ const create = (now, env, name) => {
   const waiting = () => setup.awaiting ? [...people.values()].find(q => q.id !== setup.host && seated(q) && !q.away) : null;
   const rehost = at => {
     const host = people.get(setup.host);
-    if (setup.host && !(host && seated(host))) {
-      const next = [...people.values()].find(seated);
+    if (setup.host && !(host && seated(host) && !(heldFor(host) && [...people.values()].some(q => seated(q) && !q.away)))) {
+      const next = [...people.values()].find(q => seated(q) && !heldFor(q)) || [...people.values()].find(seated);
       if (next) setup.host = next.id;
       else setup = { host: 0, awaiting: false, due: 0, bots: BOTS, want: { ...R.DEFAULTS, bots: BOTS } };
       setup.due = waiting() ? at + SETUP_MS : 0;
@@ -119,7 +130,7 @@ const create = (now, env, name) => {
   };
   const due = () => {
     let next = Math.min(game.state.due || Infinity, setup.due || Infinity);
-    for (const q of people.values()) if (q.away && !q.leaving) next = Math.min(next, q.away);
+    for (const q of people.values()) if (q.away && !q.leaving) next = Math.min(next, goneAt(q));
     return Number.isFinite(next) ? next : 0;
   };
   const changed = (before, at) => {
@@ -142,7 +153,7 @@ const create = (now, env, name) => {
   };
   const publicView = () => {
     const state = game.snapshot();
-    state.seats.forEach((p, i) => { if (p && !p.bot) p.name = "Player " + (i+1); });
+    state.seats.forEach((p, i) => { if (p && !p.bot) { p.name = "Player " + (i+1); delete p.held; } });
     return state;
   };
   const namedView = () => {
@@ -154,8 +165,8 @@ const create = (now, env, name) => {
     return state;
   };
   return {
-    join(p, at, kept) { online.add(p.id); recover(p.id, kept); const q = people.get(p.id); if (q) { q.away = 0; q.login = p.login; } },
-    leave(p, at) { online.delete(p.id); const q = people.get(p.id); if (q) q.away = at + 30000; },
+    join(p, at, kept) { online.add(p.id); recover(p.id, kept); const q = people.get(p.id); if (q) { q.away = 0; q.login = p.login; if (heldFor(q)) { game.hold(q.seat, 0); return true; } } },
+    leave(p, at) { online.delete(p.id); const q = people.get(p.id); if (q) q.away = at + AWAY_MS; },
     message(p, m, at) {
       if (p.watcher) return false;
       const q = people.get(p.id), before = game.state.phase;
@@ -188,7 +199,12 @@ const create = (now, env, name) => {
     step(at) {
       const before = game.state.phase;
       let moved = game.step(at);
-      for (const q of people.values()) if (q.away && at >= q.away && !q.leaving) { release(q, at); moved = true; }
+      for (const q of people.values()) if (q.away && at >= q.away && !q.leaving) {
+        if (!keeps(q) || at >= q.away + HOLD_MS) release(q, at);
+        else if (!heldFor(q)) { game.hold(q.seat, q.away + HOLD_MS); rehost(at); }
+        else continue;
+        moved = true;
+      }
       if (setup.due && at >= setup.due) {
         const next = waiting();
         if (next) setup.host = next.id;
@@ -206,6 +222,8 @@ const create = (now, env, name) => {
     // (an idle seat is told of by the alarm, never a running table)
     wakeAt() { let next = due() || Infinity; for (const q of people.values()) if (q.tell) next = Math.min(next, q.tell); return next < Infinity ? next : 0; },
     motion: () => false,
+    /** Until when (ms) account `id`'s chair is kept with their page gone, 0 for none. */
+    seatKept(id) { const q = people.get(id); return !q || !keeps(q) ? 0 : heldFor(q) || (q.away || Date.now() + AWAY_MS) + HOLD_MS; },
     ownedStack(id,sid){
       const q=people.get(id);
       if(!q || q.sid!==sid || q.job || q.seat<0)return null;
@@ -222,7 +240,7 @@ const create = (now, env, name) => {
       game.restore(data.game);
       // (a record from before tables had hosts: its game goes on, hosted by whoever has sat longest)
       setup = data.setup || { host: data.people.find(q => q.seat >= 0)?.id || 0, awaiting: false, due: 0, bots: BOTS, want: null };
-      for (const q of data.people) { q.token ||= crypto.randomUUID(); q.ends ||= []; q.away ||= at + 30000; q.tell ??= at + IDLE_MS; people.set(q.id, q); if (q.job) queued.push(q.job); }
+      for (const q of data.people) { q.token ||= crypto.randomUUID(); q.ends ||= []; q.away ||= at + AWAY_MS; q.tell ??= at + IDLE_MS; people.set(q.id, q); if (q.job) queued.push(q.job); }
     },
     accountWrites() { const out = [...writes]; writes.clear(); return out; },
     jobs: () => queued.splice(0),

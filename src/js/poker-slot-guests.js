@@ -202,9 +202,23 @@
   // Round only the corners between clear runs. The bend stays inside the
   // triangle formed by the corner and its two tangent points. Sample once,
   // then use the same distance and heading lookup as the rooftop staff.
-  // A skater's bends ease in and out from straight (a cubic with both
-  // handles on the corner), so his turn never starts or stops at once.
+  // A skater's bends ease in and out from straight (a cubic with its
+  // handles most of the way to the corner, which spreads the turn wider
+  // than handles on it), so his turn never starts or stops at once.
+  // He skates through near-straight corners as one line and opens each
+  // bend along both sides as far as each allows, so a short stub off a
+  // seat no longer pinches the turn into a long aisle.
   const curve=(points,skate=false)=>{
+    if(skate){
+      const kept=[points[0]];
+      for(let i=1;i<points.length-1;i++){
+        const a=kept[kept.length-1],b=points[i],c=points[i+1];
+        const ux=b.x-a.x,uz=b.z-a.z,vx=c.x-b.x,vz=c.z-b.z;
+        if(ux*vx+uz*vz<Math.cos(.26)*Math.hypot(ux,uz)*Math.hypot(vx,vz))kept.push(b);
+      }
+      kept.push(points[points.length-1]);
+      points=kept;
+    }
     const x=[],z=[],dx=[],dz=[],at=[];
     let length=0;
     const sample=(u,v,du,dv)=>{
@@ -219,13 +233,16 @@
       const a=points[i-1],b=points[i],c=points[i+1];
       const ux=b.x-a.x,uz=b.z-a.z,vx=c.x-b.x,vz=c.z-b.z;
       const u=Math.hypot(ux,uz),v=Math.hypot(vx,vz),r=Math.min(3.5,.45*u,.45*v);
-      const ax=b.x-r*ux/u,az=b.z-r*uz/u,cx=b.x+r*vx/v,cz=b.z+r*vz/v;
-      const steps=Math.ceil((skate?20:12)*r);
+      const ri=skate?Math.min(6,.45*u):r,ro=skate?Math.min(6,.45*v):r;
+      const ax=b.x-ri*ux/u,az=b.z-ri*uz/u,cx=b.x+ro*vx/v,cz=b.z+ro*vz/v;
+      const steps=Math.ceil((skate?20:12)*Math.max(ri,ro));
       for(let j=0;j<=steps;j++){
         const k=j/steps;
         if(skate){
-          const e=(1-k)*(1-k),f=3*k*(1-k),g=k*k;
-          sample(ax*e*(1-k)+b.x*f+cx*g*k,az*e*(1-k)+b.z*f+cz*g*k,b.x*(1-2*k)+cx*g-ax*e,b.z*(1-2*k)+cz*g-az*e);
+          const px=mix(ax,b.x,.8),pz=mix(az,b.z,.8),qx=mix(cx,b.x,.8),qz=mix(cz,b.z,.8);
+          const e=(1-k)*(1-k),f=2*k*(1-k),g=k*k;
+          sample(ax*e*(1-k)+3*k*e*px+3*g*(1-k)*qx+cx*g*k,az*e*(1-k)+3*k*e*pz+3*g*(1-k)*qz+cz*g*k,
+            e*(px-ax)+f*(qx-px)+g*(cx-qx),e*(pz-az)+f*(qz-pz)+g*(cz-qz));
           continue;
         }
         const p=mix(ax,b.x,k),q=mix(az,b.z,k),s=mix(b.x,cx,k),t=mix(b.z,cz,k);
@@ -394,7 +411,9 @@
     stride.speed=Math.max(0,speed*rate*(1-.03*pi/.69*drive*Math.cos(2*phase)));
     const pressure=calm?0:Math.min(1,stride.speed/3);
     // Facing backwards, the same lean into the bend rolls the other way.
-    stride.bank=Math.atan(bend*stride.speed*stride.speed/(.85*9.81))*.48*pressure*(1-stride.tuck)*(1-2*back);
+    // Ease the lean toward 16° at most, so a quick bend never tips him.
+    const lean=Math.atan(bend*stride.speed*stride.speed/(.85*9.81))*.48;
+    stride.bank=.28*Math.tanh(lean/.28)*pressure*(1-stride.tuck)*(1-2*back);
     stride.look=back*(leg.dir || 0);
     stride.phase=phase;
     stride.push=drive*pressure;
@@ -950,7 +969,41 @@
         }
       }
     };
-    return {update,server,guests,liveGeometry:skating.liveGeometry,dispose:skating.dispose};
+    let transferRoot=null;
+    // On a direct gallery visit even a later missed lift can be the first
+    // switch to code. Idle weld preparation alone does not dress that form.
+    const prepareTransfer=function* (slice){
+      if(!server.body)return;
+      // The deepest lean is a moving spiral. Fit the whole turn before the first service round.
+      yield* BL.clankerDress.leanRangeSteps("waiter",.14+.17+.43,slice);
+      if(!beam || beam.still)return;
+      yield* BL.clankerModel.prepareSteps("code",slice,true);
+      yield* BL.clankerDress.outfitSteps("waiter",slice,"code");
+      // The rig, its outlines and the first pose belong to this waiter.
+      const form=server.form;
+      try{
+        server.setForm("code");
+        server.body.sync(landing.world);
+        transferRoot=server.body.rig.root;
+      }finally{
+        server.setForm(form);
+        server.body.sync(landing.world);
+      }
+      yield* BL.buildTasks.pause(slice);
+    };
+    // Only visible meshes upload. Expose the prepared rig just for this walk,
+    // without changing the waiter's arrival pose or form across yields.
+    const uploadTransfer=function* (slice,renderer){
+      if(!transferRoot)return;
+      const visible=transferRoot.visible;
+      try{
+        transferRoot.visible=true;
+        yield* renderer.prepareSteps(transferRoot,false,slice);
+      }finally{
+        transferRoot.visible=visible;
+      }
+    };
+    return {update,server,guests,prepareTransfer,uploadTransfer,liveGeometry:skating.liveGeometry,dispose:skating.dispose};
   };
   BL.pokerSlotGuests={create};
 })();

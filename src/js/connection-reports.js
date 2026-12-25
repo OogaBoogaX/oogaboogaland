@@ -5,12 +5,12 @@
   const net = BL.net, box = document.getElementById("players-diagnostics");
   const input = document.getElementById("players-diagnostics-input");
   const status = document.getElementById("players-diagnostics-status");
-  const notice = document.getElementById("diagnostics-notice");
+  const noticeKey = "dropout-diagnostics";
   const helpButton = document.getElementById("players-diagnostics-info");
   const help = document.getElementById("players-diagnostics-help");
   if (!box || !input || !status) return;
-  const build = typeof BL.clientBuild === "string" && /^[a-f0-9]{8,64}$/.test(BL.clientBuild) ? BL.clientBuild
-    : document.currentScript?.src.match(/\/main-([a-f0-9]{8,64})\.js(?:\?|$)/)?.[1] || "";
+  // Keep only the public asset hash, never the script URL or its query.
+  const build = BL.clientBuild = document.currentScript?.src.match(/\/main-([a-f0-9]{8,64})\.js(?:\?|$)/)?.[1] || "";
   const kinds = new Set(["connect", "open", "welcome", "clear", "retry", "visibility",
     "socket-error", "socket-close", "heartbeat-timeout", "kick", "peer-return"]);
   const rooms = new Set(["off", "connecting", "live", "paused", "replaced", "full", "revoked", "protocol", "other"]);
@@ -30,11 +30,10 @@
   const eligible = () => !disposed && net.state.backend && net.state.connectionReports && net.state.me;
   const say = (text, announce = false) => {
     status.textContent = text;
-    if (!announce || !notice) return;
-    notice.textContent = text;
-    notice.hidden = false;
+    if (!announce) return;
+    BL.hud.toast(text, noticeKey);
     window.clearTimeout(noticeTimer);
-    noticeTimer = window.setTimeout(() => { notice.hidden = true; noticeTimer = 0; }, 6000);
+    noticeTimer = window.setTimeout(() => { BL.hud.clearToast(noticeKey, true); noticeTimer = 0; }, 6000);
   };
   const showHelp = on => {
     if (!help || !helpButton) return;
@@ -67,7 +66,7 @@
     controller?.abort(); controller = null;
     input.checked = false;
     window.clearTimeout(noticeTimer); noticeTimer = 0;
-    if (notice) notice.hidden = true;
+    BL.hud.clearToast(noticeKey);
     showHelp(false);
     say("Off");
   };

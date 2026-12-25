@@ -1,0 +1,34 @@
+{
+  "module": "460d1974a5f184b30c47f4364ee56cc586360cabd2963d5479784a59e5630bd6",
+  "legacy": {
+    "2140data": { "fit": { "signatureKey": "c" } },
+    "Bitclank-Bill": { "reviewedHead": true, "reviewedBody": true, "fit": { "hat": { "height": 9, "lift": 2, "except": "bitcoin-bill-mail-helm" } } },
+    "Global-DSB": { "reviewedHead": true },
+    "hodldee": { "fit": { "visor": "hood" } },
+    "hotpixelgroup": { "reviewedHead": true, "fit": { "visor": "integrated" } },
+    "johnstackton21m": { "reviewedHead": true, "fit": { "visor": "space-helmet" } },
+    "LiranCohen": { "reviewedHead": true },
+    "midy-machete": { "reviewedHead": true, "reviewedBody": true, "fit": { "hat": { "height": 5.8, "scale": 0.85, "neck": 0.7 } } },
+    "MrHodlX": { "fit": { "club": { "carry": 10, "upright": 13, "slingX": -0.29, "slingY": 0.21 } } },
+    "natalievarty": { "reviewedBody": true },
+    "ottoz0r": { "reviewedHead": true },
+    "reardencode": { "fit": { "visor": "hood" } },
+    "rules-without-rulers": { "reviewedHead": true, "reviewedBody": true, "fit": { "visor": "shell" } },
+    "tiffanyvarty": { "reviewedBody": true },
+    "timechainb": { "reviewedHead": true, "fit": { "tallIcon": true } },
+    "YellowBrokeIt": { "reviewedBody": true }
+  },
+  "characters": {
+    "w-s-bitcoin": {
+      "ownerId": 95375789,
+      "repositoryId": 1487313291,
+      "reviewedBody": true,
+      "helmetMinimum": 100,
+      "digest": "f04cf7acac99d65a27aaa66159b8bc14cf30c47f643a19b8d0c0eeb41c09cf31",
+      "voxel": "06a22de97b06dfe08d939f08fc9fc265c61922299ec8c5a664c075169138a84b",
+      "portrait": "c6d446df85020dced15bb89e0b09d5d4d8845abda95c32996edf19bd97d2d52a",
+      "crown": "2875153080a75aaab4ae432f507f0aaca88515c341e4a2132ee2763fe2509f7f",
+      "shell": "9fc40db40457a257209d6a63f278945e8ee6019f1aa284b030ef99f369af4f5b"
+    }
+  }
+}

@@ -118,6 +118,22 @@
     return d;
   };
   const facade=(p,front)=>{
+    // Keep the planked door and its hardware together against the plaster in Canvas.
+    const door=kit();
+    const panel=(c,x,y,z,w,h,d,layer)=>{
+      const part=door.box(c,x,y-1.2,z-.32,w,h,d);
+      for(const face of part.faces)face.layer=layer;
+    };
+    panel(ink,0,1.2,.1,1.2,2,.08,0);
+    for(let i=-3;i<=3;i++)panel(i%2?red:"#aa3e28",i*.163,1.2,.15,.154,1.95,.04,1);
+    for(const y of [.42,1.96])panel(oak,0,y,.185,1.15,.106,.045,2);
+    for(const side of [-1,1]){
+      panel(oak,side*.64,1.2,.15,.14,2.08,.12,2);
+      for(const y of [.42,1.96])panel(brass,side*.47,y,.22,.05,.05,.04,3);
+      for(const y of [1.38,1.69])panel("#203e46",side*.19,y,.18,.34,.27,.04,2);
+    }
+    panel(brass,.42,1.11,.22,.065,.22,.085,3);
+    node(p,door.finish(),0,1.2,front+.32);
     const k=kit();
     for(let i=-5;i<=5;i++){
       const x=i*.34,c=i%2?"#f9d699":red;

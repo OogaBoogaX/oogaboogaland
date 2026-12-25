@@ -246,19 +246,20 @@
       refresh(true);
       el.bar.blur();
     }, { signal });
-    let shownTally, shownBoard, shownRecent, shownReal, shownNetwork, shownOpen, shownBar;
+    let shownTally, shownBoard, shownRecent, shownReal, shownNetwork, shownOpen, shownBar, shownSynced;
     const refresh = (force = false) => {
       const { real, state, testNetwork, messageMinSats: bar } = donations;
       showRate();
-      if (!force && shownTally === state.tally && shownBoard === state.board && shownRecent === state.recent && shownReal === real && shownNetwork === testNetwork && shownOpen === state.open && shownBar === bar) return;
+      if (!force && shownTally === state.tally && shownBoard === state.board && shownRecent === state.recent && shownReal === real && shownNetwork === testNetwork && shownOpen === state.open && shownBar === bar && shownSynced === state.synced) return;
+      shownSynced = state.synced;
       shownTally = state.tally; shownBoard = state.board; shownRecent = state.recent; shownReal = real; shownNetwork = testNetwork; shownOpen = state.open; shownBar = bar;
       const unit = own.unit, stats = demo();
       const tally = real ? state.tally : stats;
       // The chip says whose figures these are: this browser's demo, a test network's, the feed still loading,
       // donations closed, or the island's live feed.
-      const tone = !real ? "idle" : testNetwork ? "test" : !tally ? "wait" : state.open === false ? "closed" : "live";
+      const tone = !real ? "idle" : testNetwork ? "test" : !state.synced ? "wait" : state.open === false ? "closed" : "live";
       el.source.dataset.tone = tone;
-      el.source.textContent = tone === "idle" ? "Demo" : tone === "test" ? `Test · ${testNetwork}` : tone === "wait" ? "Loading" : tone === "closed" ? "Closed" : "Live";
+      el.source.textContent = tone === "idle" ? "Demo" : tone === "test" ? `Test · ${testNetwork}` : tone === "wait" ? tally ? "Reconnecting" : "Loading" : tone === "closed" ? "Closed" : "Live";
       el.source.title = tone === "idle" ? "Demo donations saved in this browser" : tone === "test" ? `Test donations on ${testNetwork}, not real bitcoin`
         : tone === "wait" ? "Waiting for the island’s donation feed" : tone === "closed" ? "Donations are closed for now" : "The island’s donation feed";
       el.donations.textContent = tally ? BANANA_COUNT.format(real ? tally.count : tally.donations) : "—";

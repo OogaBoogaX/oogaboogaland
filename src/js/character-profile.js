@@ -2,7 +2,8 @@
 // portrait, a tile). The viewer shows the Ooga itself, looked round, over and under by a drag or swipe and moved in and
 // out by the wheel or a pinch, easing back face on when let go (character-preview.js), with arrows either side to show
 // an Ooga with a pet together, the Ooga alone and the pet alone; and under
-// it the display name, bio, sayings, links and tipping details its owner chose to publish (profile-policy.js), each
+// it what its account has earned, a section each for badges, items, weapons and gear (`collection`, achievements.js),
+// and the display name, bio, sayings, links and tipping details its owner chose to publish (profile-policy.js), each
 // tipping detail copied by a press on it, with a QR button (a pop-up of the code a wallet scans, the code and the
 // address there copied the same way); nothing here pays. The owner sees the editor in its place from the start, beside the
 // viewer on a wide screen and under it on a narrow one: the display name (the island's own, which the world and Ooga Chat show), a short bio, the sayings (added,
@@ -14,7 +15,7 @@
 // `create(host)` takes what only the page knows: `load(handle)` (a promise of the public profile, `{ handle, display,
 // revision, equipment, … }`), `save(body)` (a promise of `{ status, profile?, errors? }`), `mine()` (the handle the
 // visitor owns, or null), `lines(handle)` (its file's own sayings), `preview()` (a promise, true once the 3D code is
-// here), optional `saved(profile)`, optional `x()` (how X is connected from this page: `{ connect, disconnect }`,
+// here), optional `accountMarks` for GitHub and X, `badge` beside the name, `volume` for a chat speaker, optional `saved(profile)`, optional `x()` (how X is connected from this page: `{ connect, disconnect }`,
 // `connect(ready)` a promise of an error's words, or of nothing, the page leaving for X only if `ready()` still says so once X's address is here, and `disconnect` a promise of the
 // profile without it, or null; `{ href }`, the page where it is; or null, where it can't be) and optional `qr()` (a promise, settled once `BL.qr` is here, for a page that
 // fetches it later). `open`'s `aside`, a node the page builds, shows under the profile while it
@@ -67,6 +68,24 @@
     b.setAttribute("aria-label", `Show ${label} QR code`); b.title = "Show QR code";
     return b;
   };
+  const ACCOUNT_MARK = {
+    GitHub: "M12 .3a12 12 0 0 0-3.8 23.4c.6.1.8-.3.8-.6v-2.3c-3.3.7-4-1.4-4-1.4-.5-1.4-1.3-1.8-1.3-1.8-1.1-.7.1-.7.1-.7 1.2.1 1.8 1.3 1.8 1.3 1.1 1.8 2.8 1.3 3.5 1 .1-.8.4-1.3.8-1.6-2.7-.3-5.5-1.3-5.5-6a4.7 4.7 0 0 1 1.2-3.2c-.1-.3-.5-1.5.1-3.2 0 0 1-.3 3.3 1.2a11 11 0 0 1 6 0c2.3-1.5 3.3-1.2 3.3-1.2.6 1.7.2 2.9.1 3.2a4.7 4.7 0 0 1 1.2 3.2c0 4.7-2.8 5.7-5.5 6 .5.4.9 1.1.9 2.2v3.3c0 .3.2.7.8.6A12 12 0 0 0 12 .3Z",
+    X: "M2 2h6.4L14 9.5 20.5 2H23l-7.9 9L23 22h-6.4l-6-8L3.5 22H1l8.5-9.6ZM5.3 3.8l12.2 16.4h2.2L7.5 3.8Z"
+  };
+  const accountRow = (provider, href, words, marks) => {
+    const row = make("li", "", make("span", "profile-label", provider), outLink(href, words));
+    if (marks) {
+      const svg = document.createElementNS(SVG, "svg"), path = document.createElementNS(SVG, "path");
+      svg.setAttribute("viewBox", "0 0 24 24");
+      svg.setAttribute("aria-hidden", "true");
+      svg.setAttribute("class", "profile-provider");
+      path.setAttribute("d", ACCOUNT_MARK[provider]);
+      path.setAttribute("fill-rule", "evenodd");
+      svg.append(path);
+      row.prepend(svg);
+    }
+    return row;
+  };
   // The GitHub account behind an Ooga: its character's own login, else its handle, which is one. Shown, never edited.
   const LOGIN = /^[A-Za-z0-9-]{1,39}$/;
   const githubOf = (p) => { const login = p.github || BL.characters?.get(p.handle)?.github || p.handle; return LOGIN.test(login) ? login : null; };
@@ -97,6 +116,10 @@
       const viewName = make("p", "profile-view-name");
       viewName.setAttribute("aria-live", "polite");
       const stage = make("div", "profile-stage-wrap", canvas, hint, stageNote, viewName, prev, next);
+      // What the account has earned, under the viewer.
+      const collection = make("div", "profile-collection slab");
+      collection.hidden = true;
+      const look = make("div", "profile-look", stage, host.bedroom, collection);
       const name = make("p", "profile-name"), handleLine = make("p", "profile-handle");
       const bio = make("p", "profile-bio");
       const sayings = make("ul", "profile-sayings");
@@ -110,7 +133,8 @@
       // A page's own words under the Ooga (`open`'s `note`): a returning visitor signed out, or a first one's way in.
       const note = make("div", "profile-note slab");
       note.hidden = true;
-      const body = make("div", "profile-body slab", name, handleLine, bio, sayingsBox, linksBox, tipsBox);
+      const identity = host.badge ? make("div", "profile-identity", name, host.badge) : name;
+      const body = make("div", "profile-body slab", identity, handleLine, host.volume || null, bio, sayingsBox, linksBox, tipsBox);
       // The editor, the owner's in place of the profile under the note.
       const form = make("form", "profile-form");
       form.noValidate = true; form.autocomplete = "off";
@@ -119,7 +143,7 @@
       const aside = make("div", "profile-aside slab");
       aside.hidden = true;
       const side = make("div", "profile-side", note, body, aside, status, form);
-      const main = make("div", "profile-main", stage, side);
+      const main = make("div", "profile-main", look, side);
       dialog.append(head, main);
       document.body.append(dialog);
       close.addEventListener("click", () => { if (!form.hidden && dirty()) return confirmLeave(); closeDialog(); });
@@ -130,7 +154,7 @@
       dialog.addEventListener("keyup", (event) => event.stopPropagation());
       prev.addEventListener("click", () => stepView(-1));
       next.addEventListener("click", () => stepView(1));
-      ui = { title, canvas, hint, stageNote, prev, next, viewName, stage, note, body, name, handleLine, bio, sayings, sayingsBox, links, linksBox, tips, tipsBox, aside, status, form };
+      ui = { title, canvas, hint, stageNote, prev, next, viewName, stage, collection, note, body, name, handleLine, bio, sayings, sayingsBox, links, linksBox, tips, tipsBox, aside, status, form };
     };
 
     // The arrows and the view's name, shown only for an Ooga with a pet.
@@ -185,12 +209,30 @@
       if (pageTitle) ui.title.textContent = pageTitle;
       if (pageNote) ui.status.textContent = "";
     };
+    // A section of the collection for each kind of thing the account holds. Badges come from the server alone, so a
+    // profile it did not answer (`collection` missing) shows none; its owner sees where the first is earned.
+    const showCollection = (p, owner) => {
+      const boxes = [];
+      for (const [key, label] of BL.achievements.SECTIONS) {
+        const rows = (p.collection && p.collection[key] || []).map(({ id, at }) => {
+          const a = BL.achievements.get(id);
+          return a && make("li", "", BL.achievements.mark(a, "profile-badge"), make("div", "", make("p", "profile-badge-name", a.name),
+            make("p", "profile-badge-about", `${a.about} ${new Date(at).toLocaleDateString(undefined, { year: "numeric", month: "short", day: "numeric" })}`)));
+        }).filter(Boolean);
+        const empty = !rows.length && owner && p.collection && key === "badges";
+        if (rows.length || empty) boxes.push(make("section", "profile-section", make("h3", "profile-section-head", label),
+          empty ? make("p", "profile-badge-about", "None yet. Open every lesson in EntropyLab's hall to earn your first.") : make("ul", "profile-badges", ...rows)));
+      }
+      ui.collection.replaceChildren(...boxes);
+      ui.collection.hidden = !boxes.length;
+    };
     const sayingsOf = (p) => Array.isArray(p.sayings) ? p.sayings : host.lines(p.handle) || [];
     const fill = (p) => {
       profile = p;
       const owner = !!host.mine() && host.mine().toLowerCase() === p.handle.toLowerCase();
       ui.title.textContent = owner ? "Your Ooga" : "Ooga profile";
       ui.canvas.setAttribute("aria-label", `${p.display}'s Ooga. Drag or use the arrow keys to look round it, and scroll, pinch or use + and - to zoom.`);
+      showCollection(p, owner);
       ui.name.textContent = p.display;
       ui.handleLine.textContent = p.handle.toLowerCase() === p.display.toLowerCase() ? "" : p.handle;
       ui.handleLine.hidden = !ui.handleLine.textContent;
@@ -200,8 +242,8 @@
       ui.sayings.replaceChildren(...lines.map((line) => make("li", "", line)));
       ui.sayingsBox.hidden = !lines.length;
       const linkRows = [], login = githubOf(p);
-      if (login) linkRows.push(make("li", "", make("span", "profile-label", "GitHub"), outLink(`https://github.com/${login}`, login)));
-      if (p.x) linkRows.push(make("li", "", make("span", "profile-label", "X"), outLink(`https://x.com/${p.x}`, `@${p.x}`)));
+      if (login) linkRows.push(accountRow("GitHub", `https://github.com/${login}`, login, host.accountMarks));
+      if (p.x) linkRows.push(accountRow("X", `https://x.com/${p.x}`, `@${p.x}`, host.accountMarks));
       if (p.npub) linkRows.push(tipRow("Nostr", p.npub));
       for (const row of p.links || []) linkRows.push(make("li", "", make("span", "profile-label", "Link"), outLink(row.url, P.linkText(row))));
       ui.links.replaceChildren(...linkRows);
@@ -510,6 +552,7 @@
       fields = null;
       ui.form.hidden = true; ui.form.replaceChildren(); ui.body.hidden = false;
       ui.aside.hidden = true; ui.aside.replaceChildren();
+      host.closed?.();
       dialog.close();
     };
     // The open profile's Ooga drawn again from the cast as it is now, in the outfit given (undefined keeps its own), and
@@ -556,23 +599,32 @@
       fields = null;
       ui.form.hidden = true; ui.form.replaceChildren();
       ui.title.textContent = "Ooga profile";
+      ui.collection.hidden = true;
       ui.name.textContent = "Loading…"; ui.handleLine.hidden = true; ui.bio.hidden = true;
       ui.sayingsBox.hidden = ui.linksBox.hidden = ui.tipsBox.hidden = true; ui.status.textContent = "";
       showNote(note);
       ui.body.hidden = bare;
+      // Keep the viewer's space while loading, without showing the last player's Ooga or pet controls.
+      ui.stage.hidden = false; ui.stage.dataset.state = "loading"; ui.stageNote.textContent = ""; showViews();
       ui.aside.replaceChildren(...(aside ? [aside] : [])); ui.aside.hidden = !aside;
       if (!dialog.open) dialog.showModal();
       let p = given;
       if (!p) try { p = await host.load(who); } catch { p = null; }
       if (ask !== asked || !dialog.open) return false;
-      if (!p) { ui.name.textContent = "Couldn't load this profile."; ui.stage.dataset.state = "none"; ui.stageNote.textContent = ""; return false; }
+      if (!p) {
+        // The player's voice controls can still be used without a public profile.
+        ui.name.textContent = "@" + who;
+        ui.status.textContent = "Couldn't load this profile.";
+        ui.stage.hidden = true; ui.stage.dataset.state = "none";
+        return false;
+      }
       if (fill(p)) openEditor();
       if (title) ui.title.textContent = title;
       if (note) ui.status.textContent = "";
       showPreview();
       return true;
     };
-    return { open, refresh, close: closeDialog, get node() { return dialog; }, get preview() { return preview; }, get handle() { return handle; }, get profile() { return profile; } };
+    return { open, refresh, dirty, close: closeDialog, get node() { return dialog; }, get preview() { return preview; }, get handle() { return handle; }, get profile() { return profile; } };
   };
   BL.characterProfile = { create };
 })();

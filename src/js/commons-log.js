@@ -5,6 +5,7 @@
 //   send(text, clientId)  hands a line to the page's socket, false when it could not go
 //   unicode()             whether the room takes extended text (chat-unicode-v1)
 //   escape()              where Escape in the input takes the focus
+//   decorate(row, line)   optional portrait and role for a hosted chat
 // It returns `heard(list, joined, receipt)` (the room's lines, or its receipt for one of this page's), which answers how
 // many new lines from others this page had not had; `setLive({ live, me, words })`, the socket's state and the words for
 // it; `show(showing)`, whether the log is in sight; `clear()`, forgetting everything on a sign-out; `update()` and `stats`.
@@ -20,18 +21,19 @@
   // Scrolled within this many pixels of the foot counts as following the newest line.
   const FOLLOW_PX = 24, ACK_MS = 10000;
   const TIME = new Intl.DateTimeFormat(undefined, { hour: "numeric", minute: "2-digit" });
-  const create = ({ log, form, input, left, send: sendButton, status, statusText, announcement }, { keep = 100, send, unicode, escape }) => {
+  const create = ({ log, form, input, left, send: sendButton, status, statusText, announcement }, { keep = 100, send, unicode, escape, decorate }) => {
     const announce = (text) => { if (announcement && announcement.textContent !== text) announcement.textContent = text; };
     const lines = [];
     let showing = false, drawn = true, live = false, me = "", composing = false, pending = null, notice = "", revision = 0, ackTimer = 0;
     let newest = -1, synced = false;
     const stopWaiting = () => { window.clearTimeout(ackTimer); ackTimer = 0; if (pending) pending.awaiting = false; };
 
+    const mine = (line) => (line.participantId || line.login.toLowerCase()) === me;
     const row = (line) => {
       const li = document.createElement("li"), name = document.createElement("span"), text = document.createElement("span"), login = document.createElement("span"), time = document.createElement("time");
       li.className = "chat-row";
       li.dataset.id = String(line.id);
-      if (line.login.toLowerCase() === me) li.dataset.own = "true";
+      if (mine(line)) li.dataset.own = "true";
       if (line.at) {
         li.title = TIME.format(line.at);
         time.className = "chat-time";
@@ -47,6 +49,7 @@
       li.append(name, login);
       if (line.at) li.append(time);
       li.append(text);
+      if (decorate) decorate(li, line);
       return li;
     };
     const redraw = (follow = true) => {
@@ -100,13 +103,13 @@
         const seen = new Set(lines.map((line) => line.id));
         for (const line of list) if (!seen.has(line.id)) {
           lines.push(line);
-          if (synced && line.id > newest && line.login.toLowerCase() !== me) fresh++;
+          if (synced && line.id > newest && !mine(line)) fresh++;
         }
         lines.sort((a, b) => a.id - b.id);
         synced = true;
       } else for (const line of list) {
         lines.push(line);
-        if (line.id > newest && line.login.toLowerCase() !== me) fresh++;
+        if (line.id > newest && !mine(line)) fresh++;
       }
       for (const line of list) if (line.id > newest) newest = line.id;
       const over = Math.max(0, lines.length - keep);
@@ -211,5 +214,175 @@
     return { heard, setLive, show, clear, update, announce,
       get stats() { return { lines: lines.length, rows: log.childElementCount, showing, drawn, live }; } };
   };
-  BL.commonsLog = { create };
+  const make = (tag, className, ...children) => {
+    const el = document.createElement(tag);
+    if (className) el.className = className;
+    for (const child of children) el.append(child);
+    return el;
+  };
+  const button = (className, text) => {
+    const el = make("button", className, text);
+    el.type = "button";
+    return el;
+  };
+  const set = (el, key, value) => { if (el[key] !== value) el[key] = value; };
+  const attr = (el, key, value) => { if (el.getAttribute(key) !== value) el.setAttribute(key, value); };
+  // Independent logs and composers keep drafts and acknowledgements tied to the destination that owns them.
+  const stream = ({ reactions, profile, actions }, label, prompt, options, menus = null) => {
+    const { paintFace, emojiReady, ...settings } = options;
+    const log = make("ol", "chat-log slab");
+    log.setAttribute("role", "log");
+    log.setAttribute("aria-live", "off");
+    log.setAttribute("aria-label", label);
+    log.tabIndex = 0;
+    log.addEventListener("click", (event) => {
+      const author = event.target.closest(".oc-author-profile");
+      if (!author) return;
+      const { participant: participantId, handle } = author.dataset;
+      if (menus?.has(participantId)) actions.roomMenu(participantId, author);
+      else if (handle) profile.open(handle, { participantId });
+    });
+    const statusText = make("span", ""), status = make("p", "help chat-status", statusText);
+    const announcement = make("span", "chat-announcement");
+    announcement.setAttribute("role", "status");
+    announcement.setAttribute("aria-live", "polite");
+    announcement.setAttribute("aria-atomic", "true");
+    const input = make("input", "");
+    Object.assign(input, { type: "text", maxLength: 320, enterKeyHint: "send", spellcheck: true, disabled: true, autocomplete: "off" });
+    input.setAttribute("aria-label", prompt);
+    input.setAttribute("data-own-escape", "");
+    const left = make("span", "chat-left", String(BL.chatPolicy.MAX));
+    left.title = "Characters left";
+    const send = make("button", "chat-send", "Send");
+    send.type = "submit";
+    send.disabled = true;
+    const emoji = BL.audienceTiles.smileButton("commons-emoji", "Insert emoji");
+    emoji.setAttribute("aria-haspopup", "dialog");
+    const form = make("form", "chat-form", make("span", "chat-field", input, left), emoji, send);
+    form.autocomplete = "off";
+    // Each draft owns its own selection. The island picker is shared with the other composer and the stage.
+    const closeEmoji = () => {
+      if (emoji.getAttribute("aria-expanded") === "true") reactions.picker.close(false);
+    };
+    const syncEmoji = () => {
+      emoji.disabled = input.disabled || !reactions.picker;
+      if (emoji.disabled) closeEmoji();
+    };
+    emoji.disabled = true;
+    if (emojiReady) emojiReady(syncEmoji);
+    const insert = (value) => {
+      if (input.disabled || !input.isConnected) return;
+      const start = input.selectionStart, end = input.selectionEnd;
+      if (input.value.length - (end - start) + value.length <= input.maxLength) {
+        input.setRangeText(value, start, end, "end");
+        input.dispatchEvent(new Event("input", { bubbles: true }));
+      }
+      input.focus({ preventScroll: true });
+    };
+    emoji.addEventListener("click", () => {
+      if (emoji.getAttribute("aria-expanded") === "true") reactions.picker.close(true);
+      else reactions.picker.insert(insert, input, emoji);
+    });
+    const latest = button("oc-latest", "New messages ↓");
+    latest.hidden = true;
+    latest.addEventListener("click", () => {
+      log.scrollTop = log.scrollHeight;
+      latest.hidden = true;
+      log.focus({ preventScroll: true });
+    });
+    log.addEventListener("scroll", () => {
+      if (!latest.hidden && log.scrollHeight - log.scrollTop <= log.clientHeight + 1) latest.hidden = true;
+    }, { passive: true });
+    const conversation = create({ log, form, input, left, send, status, statusText, announcement },
+      { decorate: (row, line) => decorate(row, line, menus, paintFace), ...settings });
+    const heard = (lines, joined, receipt) => {
+      const fresh = conversation.heard(lines, joined, receipt);
+      if (fresh && log.clientHeight && log.scrollHeight - log.scrollTop > log.clientHeight + 1) latest.hidden = false;
+    };
+    const clear = () => {
+      closeEmoji();
+      conversation.clear();
+      conversation.announce("");
+      latest.hidden = true;
+    };
+    const refreshFaces = key => repaint(log, paintFace, key);
+    const refreshAuthors = () => {
+      for (const author of log.querySelectorAll(".oc-author-profile")) authorAction(author, menus);
+    };
+    const show = (visible) => {
+      if (!visible) closeEmoji();
+      conversation.show(visible);
+    };
+    const setLive = (state) => {
+      conversation.setLive(state);
+      syncEmoji();
+    };
+    return { nodes: [log, latest, status, announcement, form], input, heard, clear, refreshFaces, refreshAuthors, show, setLive };
+  };
+  const badges = { host: "Host", cohost: "Co-host", speaker: "Speaker" };
+  // Both feeds carry the login. A display name can change and a Commons line has no participant id.
+  const authorColor = (login) => {
+    let hash = 2166136261;
+    for (let i = 0; i < login.length; i++) hash = Math.imul(hash ^ login.charCodeAt(i), 16777619);
+    return String((hash >>> 16) % 5);
+  };
+  const authorAction = (author, menus) => {
+    const verb = menus?.get(author.dataset.participant) || (author.dataset.handle ? "View Ooga profile for" : "");
+    const title = verb ? `${verb} ${author.dataset.name}` : "";
+    set(author, "disabled", !verb);
+    set(author, "title", title);
+    attr(author, "aria-label", title || author.dataset.name);
+  };
+  // Keep the original avatar for a withdrawal. Never replace the message,
+  // its keyboard target or its author menu when a publication arrives.
+  const avatars = new WeakMap();
+  const drawFace = (face, paintFace) => {
+    const who = face.dataset.handle, avatar = avatars.get(face);
+    if (avatar && !BL.characters?.get(who)?.filtered && !BL.characterLive?.observedRevision(who)) {
+      if (face.firstChild !== avatar) face.replaceChildren(avatar);
+    } else paintFace(face);
+  };
+  const decorate = (row, line, menus, paintFace) => {
+    const face = make("span", "oc-author-face"), login = row.querySelector(".chat-login-name");
+    const handle = line.login.toLowerCase();
+    // Resolve the author from the message, even after they leave or change their display name.
+    // The Commons is GitHub-only. An X login must never open a GitHub namesake's profile.
+    const who = line.character || (!line.participantId || line.participantId.startsWith("gh:") ? handle : "");
+    face.setAttribute("aria-hidden", "true");
+    face.dataset.handle = who;
+    if (line.face) {
+      if (who) BL.oogaChatPortraits?.observe(who);
+      const img = make("img", "");
+      img.alt = "";
+      img.addEventListener("error", () => { avatars.delete(face); paintFace(face); }, { once: true });
+      img.src = line.face;
+      avatars.set(face, img);
+    }
+    drawFace(face, paintFace);
+    row.dataset.color = authorColor(handle);
+    login.hidden = line.name === line.login;
+    const by = make("span", "oc-byline"), name = row.querySelector(".chat-name");
+    row.prepend(by);
+    const hasProfile = /^[a-z0-9-]{1,39}$/i.test(who);
+    if (hasProfile || line.participantId) {
+      // One keyboard stop for the portrait, display name and @login. Leave the badge and message outside.
+      const author = button("oc-author-profile", "");
+      if (hasProfile) author.dataset.handle = who;
+      if (line.participantId) author.dataset.participant = line.participantId;
+      author.dataset.name = login.hidden ? line.name : `${line.name} (@${line.login})`;
+      authorAction(author, menus);
+      author.setAttribute("aria-haspopup", "dialog");
+      author.append(face, name, login);
+      by.append(author);
+    } else {
+      row.prepend(face);
+      by.append(name, login);
+    }
+    if (badges[line.role]) by.append(make("span", "oc-author-role", badges[line.role]));
+  };
+  const repaint = (log, paintFace, key) => {
+    for (const face of log.querySelectorAll(".oc-author-face[data-handle]"))
+      if (!key || face.dataset.handle.toLowerCase() === key) drawFace(face, paintFace);
+  };
+  BL.commonsLog = { create, stream, decorate, repaint };
 })();

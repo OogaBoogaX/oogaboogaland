@@ -1038,8 +1038,7 @@
   };
   // Resting club angles: x tilts the head forward, z rolls it; carry is the working hang.
   const CLUB_REST = { x: 0.95, z: 0 };
-  // The four-legged gait DSB Land's dogs walk with (`rescue-dogs.js` reads it from crew.js, which keeps it by name, and Ooga Chat's island view
-  // from here), shared with a companion built
+  // The four-legged gait DSB Land's dogs walk with (`rescue-dogs.js` reads it from crew.js, which keeps it by name), shared with a companion built
   // with legs (a character's `parts.dog` whose node lists them as `legs`: fore left, fore right, hind left, hind right,
   // each hinged at its hip, and an optional `tail` at its root): the legs swing in diagonal pairs, `swing` radians at
   // `pace` metres a second, a stride `stride` radians a metre, the body bobbing `bob`; aloft they stretch fore and aft
@@ -1376,7 +1375,7 @@
   const colorOrders = new WeakMap();
   const buildCaveman = (traits) => {
     const { skin, hair, height: h, belly, rand } = traits;
-    const dress = traits.dress || {};
+    const dress = traits.dress || (traits.stoneIdentity && STYLE === "R" && BL.oogaRig?.dress) || {};
     const u = h / 16;
     const P = { skin: 0, skinDk: 1, hair: 2, hairDk: 3, fur: 4, spot: 5, white: 6, black: 7, nose: 8, stubble: 9, wood: 10, stone: 11, stoneDk: 12 };
     const palette = [
@@ -2170,6 +2169,8 @@
         {
           const surface = BL.heroBody.dressed(traits, () => BL.heroBody.trunk(ownSlim)), moved = rebuilt, mine = surface.own;
           for (const laid of parts.torso.children) {
+            // The sculpt already fits both the pendant and the lap to its own trunk.
+            if (laid.fittedStone || (traits.stoneIdentity && laid === parts.loin)) continue;
             // Where a piece is: its node, or the middle of its mesh where the mesh was drawn away from the node (SatsMason's
             // pockets), so it is moved by where it shows.
             const box = laid.geometry && laid.geometry.verts.length ? BL.scene.boundsOf(laid.geometry) : null, mid = (i) => box ? (box.min[i] + box.max[i]) / 2 * [laid.scale.x, laid.scale.y, laid.scale.z][i] : 0;
@@ -2372,27 +2373,49 @@
   // body still showing one keeps its own meshes, and once nothing does the renderer frees them at housekeeping. Asking
   // again for one let go builds it again.
   const WARDROBE_TEMPLATES = 32, wardrobeRecent = new Set();
+  // A smooth head can put glass first, then wax, ahead of matte details.
+  // Both counts travel in the character's look, including on older bake readers.
+  const headFinish = (body, { headGlossFaces: gloss, headGlassFaces: glass }) => {
+    if (!gloss && !glass) return;
+    const { headOpen, headClosed } = body;
+    if (!headOpen.smooth || !headClosed.smooth) return;
+    const limit = Math.min(headOpen.faces.length, headClosed.faces.length);
+    if (Number.isInteger(gloss) && gloss > 0 && gloss <= limit) headOpen.glossFaces = headClosed.glossFaces = gloss;
+    if (Number.isInteger(glass) && glass > 0 && glass <= limit) headOpen.glassFaces = headClosed.glassFaces = glass;
+  };
   const templateFor = (traits) => {
-    const key = traits.name + (traits.equipmentBare ? "\0bare-head" : "") + (traits.wardrobeKey ? "\0" + traits.wardrobeKey : "");
+    const key = traits.name + (traits.stoneIdentity ? "\0sculpt" : "") + (traits.equipmentBare ? "\0bare-head" : "") + (traits.wardrobeKey ? "\0" + traits.wardrobeKey : "");
     // A baked character is restored, never built: its one template stands for every build of it and its bare heads come
     // with it. Only a worn wardrobe of one made from this page's own code of it (`reproducible`) is built, from that code.
     if (traits.baked && !(traits.wardrobeKey && BL.characterBaked.reproducible(traits))) {
       const name = traits.name + "\0baked";
       let baked = cavemen.get(name);
       if (!baked) {
-        baked = BL.characterBaked.restore(traits.baked, { ...traits, wardrobeKey: undefined, equipmentBare: undefined });
+        try {
+          baked = BL.characterBaked.restore(traits.baked, { ...traits, wardrobeKey: undefined, equipmentBare: undefined });
+        } catch (error) {
+          if (!BL.characterLive?.failBuild(traits)) throw error;
+          return templateFor((BL.contributors || BL.characters).traitsFor(traits.name));
+        }
         // Older files embed the shared prop. Refresh just the default once per template, leaving
         // hidden parts, character-specific meshes and alternate skins alone.
         const node = baked.parts.gunBody;
         if (node?.visible && node.geometry && node.geometry === baked.skins.gun.default && !traits.baked.hooks.includes("gear")) {
           node.geometry = baked.skins.gun.default = characterGeometry(gunGeometry(baked.traits.height, GUN_PALETTE));
         }
+        const look = traits.baked.character.look;
+        headFinish(baked, look);
+        if (baked.bare) headFinish(baked.bare, look);
         cavemen.set(name, baked);
       }
       return baked;
     }
     let found = cavemen.get(key);
-    if (!found) cavemen.set(key, found = buildCaveman(traits));
+    if (!found) {
+      found = buildCaveman(traits);
+      headFinish(found, traits);
+      cavemen.set(key, found);
+    }
     if (traits.wardrobeKey) {
       wardrobeRecent.delete(key); wardrobeRecent.add(key);
       for (const old of wardrobeRecent) {
@@ -2418,8 +2441,18 @@
     }
     return root;
   };
-  const caveman = (traits) => {
-    const template = templateFor(traits);
+  // Mark joints on the live clone, so a blink, wardrobe swap or bent knee keeps
+  // the same fill light. Shared geometry can also appear as a prop elsewhere.
+  const markBody = (node, parts) => {
+    if (node === parts.club || node === parts.gun || node === parts.snack || node === parts.dog) return;
+    node.oogaBody = true;
+    for (const child of node.children) markBody(child, parts);
+  };
+  const caveman = (traits, template) => {
+    if (!template) {
+      template = templateFor(traits);
+      if (traits.baked && !template.baked && !traits.wardrobeKey) traits = template.traits;
+    }
     // A baked one is drawn at the height and build it was baked at (a worn height in its owner's repository).
     if (template.baked && (template.traits.height !== traits.height || !!template.traits.slim !== !!traits.slim)) traits = { ...traits, height: template.traits.height, slim: template.traits.slim };
     const copies = new Map(), root = cloneArticulated(template.root, copies), parts = {};
@@ -2427,6 +2460,11 @@
       const part = template.parts[key];
       parts[key] = Array.isArray(part) ? part.map((node) => copies.get(node)) : copies.get(part);
     }
+    // Moving elbows and cloth belong to this copy, never to its cached template.
+    if (parts.loin) BL.oogaRig?.fitSkirt(parts);
+    markBody(parts.head, parts); markBody(parts.torso, parts);
+    markBody(parts.armR, parts); markBody(parts.armL, parts);
+    markBody(parts.legR, parts); markBody(parts.legL, parts);
     const skins = { club: { ...template.skins.club }, gun: { ...template.skins.gun } };
     // The face button's head is the template's, built when first read; a clone swapping colourways may set its own.
     let face;
@@ -2438,18 +2476,21 @@
       // The bare head of the build this clone shows, a worn wardrobe's (its height, its hair) included.
       bareHead() {
         if (this.template.baked) return this.template.bare || { headOpen: this.template.headOpen, headClosed: this.template.headClosed, portraitHead: this.template.portraitHead };
-        const worn = this.template.traits, key = traits.name + (worn.wardrobeKey ? "\0" + worn.wardrobeKey : "");
+        const worn = this.template.traits, key = traits.name + (worn.stoneIdentity ? "\0sculpt" : "") + (worn.wardrobeKey ? "\0" + worn.wardrobeKey : "");
         let bare = bareHeads.get(key);
         if (!bare) {
           // A fresh draw of the character's own hashes: the worn template's build has already spent its `rand`. The
-          // roster's, or the cast's where a page has no roster (Ooga Chat's island view).
-          const fresh = (BL.contributors || BL.characters).traitsFor(traits.name), body = buildCaveman({ ...(worn.wardrobeKey ? worn : fresh), rand: fresh.rand, equipmentBare: true });
+          // roster's, or the cast's where a page has no roster.
+          const fresh = (BL.contributors || BL.characters).traitsFor(traits.name), body = buildCaveman({ ...(worn.wardrobeKey ? worn : fresh), stoneIdentity: worn.stoneIdentity, rand: fresh.rand, equipmentBare: true });
           bare = { headOpen: body.headOpen, headClosed: body.headClosed, portraitHead: body.portraitHead };
           bareHeads.set(key, bare);
         }
         return bare;
       } };
   };
+  // The one plain body every Ooga away from a scene shares, under its own name and traits, so it costs no model until it
+  // comes back and has its own built (crew.js `embody`). Never shown.
+  const standIn = (traits) => caveman(traits, templateFor((BL.contributors || BL.characters).traitsFor("Ooga stand-in")));
   // A real die: opposite faces sum to seven. Round pip faces sit just above the
   // voxel shell so even the smallest die does not render them as square cells.
   const DIE_PIPS = [[], [[2, 2]], [[1, 1], [3, 3]], [[1, 1], [2, 2], [3, 3]],
@@ -3106,5 +3147,19 @@
     for (const geo of set) if (geo.foliageLods?.owner === geo) { set.add(geo.foliageLods.medium); set.add(geo.foliageLods.far); }
     return set;
   };
-  BL.models = { cloneArticulated, STYLE, GUN_BANANA_SCALE, BODY, characterGeometry, foliageLods, paintFoliageAtlas, addLods, beam, forwardLathe, turn, shaded, shadedSteps, torus, along, chain, railParts, columnParts, deckGrid, deckPosts, deckParts, deckRailSpans, stairParts, stairTreads, lanternParts, LANTERN_GLASS, geometry, pushVert, face, cutCylinder, voxCoords, box, bevelBox, panel, lathe, glassVessel, attachGlassShell, tube, ring, polyline, merge, mergeSteps, forward, moved, turnedX, turnedY, turnedZ, prism, cached, cachedSteps, variants, scopedMap, track, setScope, withScope, release, assertReleased, noShadow, makeVox, voxelGeometry, voxelGeometrySteps, voxelFaces, banana, bananaGeometry, bananaTileGeometry, bananaPileCoreGeometry, bananaPileRadiusScale, bananaPileHeightOffset, BANANA_AMMO_SCALE, BANANA_PILE_PROFILE, particleGeometry, spareMagazine, caveman, QUAD_GAIT, poseQuadruped, templateFor, forgetBaked: (name) => cavemen.delete(name + "\0baked"), forgetCharacter, templateNode: (node) => TEMPLATE_NODE.get(node) || null, CLUB_PALETTE, GOLD_CLUB_PALETTE, labRoom, buildableGeos, die, dieRotationFor };
+  // A body whose head is at least DEEP_BODY of its height deep, front to back, is mostly head, as a round fruit is:
+  // seats sit it forward of their backs, lift it to the counters it eats at and pose its short arms to their handles.
+  // The cast's deepest other head is 0.69 of its height. Measured once a build; a wardrobe swap is a new build.
+  const DEEP_BODY = 0.8, deepBodies = new WeakMap();
+  const deepBody = (cave) => {
+    const t = cave.template;
+    let deep = deepBodies.get(t);
+    if (deep === undefined) {
+      const b = cave.gunHeadBounds;
+      deep = (b.max[2] - b.min[2]) * t.parts.head.scale.z >= DEEP_BODY * cave.traits.height;
+      deepBodies.set(t, deep);
+    }
+    return deep;
+  };
+  BL.models = { deepBody, cloneArticulated, STYLE, GUN_BANANA_SCALE, BODY, characterGeometry, foliageLods, paintFoliageAtlas, addLods, beam, forwardLathe, turn, shaded, shadedSteps, torus, along, chain, railParts, columnParts, deckGrid, deckPosts, deckParts, deckRailSpans, stairParts, stairTreads, lanternParts, LANTERN_GLASS, geometry, pushVert, face, cutCylinder, voxCoords, box, bevelBox, panel, lathe, glassVessel, attachGlassShell, tube, ring, polyline, merge, mergeSteps, forward, moved, turnedX, turnedY, turnedZ, prism, cached, cachedSteps, variants, scopedMap, track, setScope, withScope, release, assertReleased, noShadow, makeVox, voxelGeometry, voxelGeometrySteps, voxelFaces, banana, bananaGeometry, bananaTileGeometry, bananaPileCoreGeometry, bananaPileRadiusScale, bananaPileHeightOffset, BANANA_AMMO_SCALE, BANANA_PILE_PROFILE, particleGeometry, spareMagazine, caveman, standIn, QUAD_GAIT, poseQuadruped, templateFor, forgetBaked: (name) => cavemen.delete(name + "\0baked"), forgetCharacter, templateNode: (node) => TEMPLATE_NODE.get(node) || null, CLUB_PALETTE, GOLD_CLUB_PALETTE, labRoom, buildableGeos, die, dieRotationFor };
 })();

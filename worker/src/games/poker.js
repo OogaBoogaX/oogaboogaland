@@ -73,9 +73,11 @@
 // resets the object to its last record, from which the hand goes on). A hand is lost only when its record is older than
 // the host's RESUME_MS when the object starts again, which the wakes above make unlikely; it is then void, its players'
 // records holding their stacks from before it. An NPC-only table keeps no record. `forget` drops an account's seat and its
-// record (DELETE /api/me). A player whose page has gone stands at a hand's start once it has been gone AWAY_MS (with
-// nobody left at the table, an alarm stands them EMPTY_MS on, so their chips are free for another table), as one whose account is
-// deleted does, and the chair stays open: no NPC takes a chair a player has left.
+// record (DELETE /api/me). A player whose page has gone AWAY_MS from the game sits out once no hand has them in it, the seat
+// held until SIT_OUT_MS after their page went, as if they had walked off (`dropped`), and is dealt in again when their page is back (`join`), which
+// loads into the chair by itself (`seatKept`, game-summaries.js `keptSeat`). A host so gone hands the table on. One with no
+// chips, or alone in a private room, stands instead (with nobody left at the table, an alarm stands them EMPTY_MS on), as one
+// whose account is deleted does, and the chair stays open: no NPC takes a chair a player has left.
 //
 // Sitting out: `sitout` and `back`. Between hands either applies at once; during a hand it is a wish (`out`: 1 to sit
 // out, 2 to come back) applied as the next hand starts, so the rules' version, and with it the clock of the turn under
@@ -183,7 +185,7 @@ const within = (range) => range[0] + Math.random() * (range[1] - range[0]);
 /** A person's name in the rules and wherever a signed-out page looks: their seat's label. */
 const label = (at) => `Player ${at + 1}`;
 const PERSON = ["id", "seatId", "name", "connected", "awayAt", "stack", "bank", "hands", "standing", "forgotten", "pending", "ack", "plan", "style", "since", "out", "outAt", "look",
-  "sid", "op", "done", "want", "due", "purse", "away", "rest", "full", "ends", "given", "walking", "moveTo", "movedAt"];
+  "sid", "op", "done", "want", "due", "purse", "away", "rest", "full", "ends", "given", "walking", "moveTo", "movedAt", "dropped"];
 
 const create = (now, env, name = "") => {
   const venue = String(name).split(":")[1], index = Math.max(0, allVenues.indexOf(venue));
@@ -445,12 +447,14 @@ const create = (now, env, name = "") => {
     else rules.topUp(q.seatId, got, setup.stack);
   };
   // The host gone from their seat: the person playing longest hosts (else the one watching longest), or with nobody seated the table is as it was made.
-  const rehost = () => {
+  // (`gone`: a host whose page went, their seat held: only someone whose page is here takes over, else it stays theirs)
+  const rehost = (gone = null) => {
     const host = people.get(setup.host);
-    if (host && seatOf(host) >= 0) return;
+    if (host && host !== gone && seatOf(host) >= 0) return;
     let next = null;
-    for (const q of people.values()) if (seatOf(q) >= 0 && !q.forgotten && (!setup.awaiting || opens(q)) && (!next || !!q.look === !!next.look && q.since < next.since || next.look && !q.look)) next = q;
+    for (const q of people.values()) if (seatOf(q) >= 0 && !q.forgotten && (!gone || q !== gone && q.connected) && (!setup.awaiting || opens(q)) && (!next || !!q.look === !!next.look && q.since < next.since || next.look && !q.look)) next = q;
     if (next) { setup.host = next.id; setup.opening = false; setup.due = 0; if (setup.awaiting) next.outAt = 0; return; }
+    if (gone) return;
     if (setup.kept && den && !setup.awaiting) { setup.host = 0; setup.opening = false; setup.due = 0; return; }
     unkeep();
   };
@@ -520,7 +524,7 @@ const create = (now, env, name = "") => {
     if (rules.playing) rules.quit(q.seatId);
     else rules.leave(q.seatId);
     pay(q, stack);
-    q.standing = false; q.walking = false; q.out = 0; q.outAt = 0; q.look = false; q.moveTo = -1;
+    q.standing = false; q.walking = false; q.dropped = false; q.out = 0; q.outAt = 0; q.look = false; q.moveTo = -1;
     if (q.id === setup.host) rehost();
   };
   // A seat's sitting out, `on` or back, at once (between hands, or as one starts).
@@ -531,13 +535,27 @@ const create = (now, env, name = "") => {
   const sittingOut = (q) => { const s = seatFor(q); return !!s && s.state === "sittingOut"; };
   // A seat sitting out, or watching from its chair, is let go SIT_OUT_MS on, hand or no hand; one watching whose page has
   // gone, AWAY_MS on; never one coming back at the next deal (`out` 2). `releaseAt`: when the next of them is due.
-  // Anyone gone EMPTY_MS from a table nobody follows is too, where no next hand comes to stand them. A seat sitting out
+  // Anyone else gone EMPTY_MS from a table nobody follows is too, where no next hand comes to stand them. A seat sitting out
   // (`keptOut`) is kept its whole SIT_OUT_MS however long its page is gone: its player is walking the Ember Den, maybe at
   // another table or the blackjack, and comes back to it.
   const keptOut = (q) => !!q.outAt && q.out !== 2 && !q.look && (sittingOut(q) || !!q.walking);
-  const releaseOf = (q) => tourney() && !q.look ? Infinity : keptOut(q) ? q.outAt + SIT_OUT_MS : Math.min(q.outAt && q.out !== 2 ? q.outAt + SIT_OUT_MS : Infinity, q.connected ? Infinity : q.look ? q.awayAt + AWAY_MS : connected ? Infinity : q.awayAt + EMPTY_MS);
-  const release = (now) => {
+  const releaseOf = (q) => tourney() && !q.look ? Infinity : keptOut(q) ? q.outAt + SIT_OUT_MS : Math.min(q.outAt && q.out !== 2 ? q.outAt + SIT_OUT_MS : Infinity, q.connected ? Infinity : q.look ? q.awayAt + AWAY_MS : connected ? Infinity : q.awayAt + (keepsFor(q) ? SIT_OUT_MS : EMPTY_MS));
+  // Whether a player's seat is held for them once their page is gone: they are in the game, with chips (a private room's
+  // only while someone else is there, so an empty one closes).
+  const keepsFor = (q) => !tourney() && !setup.awaiting && !q.look && !q.standing && !q.forgotten && (stackOf(q) > 0 || dealtIn(q)) && (!suite || connected > 0);
+  // Gone AWAY_MS, and in no hand: held, until SIT_OUT_MS after they went. True when anyone was.
+  const holdDropped = (now) => {
     let any = false;
+    for (const q of people.values()) {
+      if (q.connected || now - q.awayAt < AWAY_MS || seatOf(q) < 0 || dealtIn(q) || keptOut(q) || !keepsFor(q)) continue;
+      still(() => sitOutNow(q, true, now));
+      q.outAt = q.awayAt; q.dropped = any = true;
+      if (q.id === setup.host) rehost(q);
+    }
+    return any;
+  };
+  const release = (now) => {
+    let any = holdDropped(now);
     for (const q of [...people.values()]) {
       if (releaseOf(q) > now || seatOf(q) < 0 || dealtIn(q)) continue;
       still(() => standUp(q));
@@ -815,13 +833,18 @@ const create = (now, env, name = "") => {
       let q = people.get(p.id);
       if (!q) people.set(p.id, q = { id: p.id, seatId: `u${p.id}`, name: String(p.display || p.login).slice(0, 32), connected: false, awayAt: 0,
         stack: 0, bank: BANK_MS, hands: 0, standing: false, forgotten: false, pending: NONE, ack: -1, plan: "post", style: -1, since: 0, out: 0, outAt: 0, look: false,
-        sid: "", op: 0, done: 0, want: 0, due: 0, purse: -1, away: false, rest: 0, full: FREE, ends: [], given: -1 });
+        sid: "", op: 0, done: 0, want: 0, due: 0, purse: -1, away: false, rest: 0, full: FREE, ends: [], given: -1, dropped: false });
       q.connected = true; q.awayAt = 0; q.tops = q.topped = q.settles = q.settled = 0;
       owes(p.id, kept);
       // (kept while their page is here, never in the table's record)
       q.login = p.login; q.mayHost = !!p.mayHost;
       // (their total, for the page to show as they walk the floor)
       if (seatOf(q) < 0) { job("read", q); return false; }
+      // Back in the chair held since their page went: dealt in from the next hand.
+      if (q.dropped) {
+        q.dropped = false;
+        if (rules.playing) q.out = 2; else { still(() => sitOutNow(q, false, at)); dealNow(at); }
+      }
       return true;
     },
     leave(p, at) {
@@ -1050,6 +1073,12 @@ const create = (now, env, name = "") => {
       if (changed && !connected) pausedAt = at;
       return changed;
     },
+    /** Until when (ms) account `id`'s chair is kept with their page gone, 0 for none, nor one they walked away from. */
+    seatKept(id) {
+      const q = people.get(id);
+      if (!q || seatOf(q) < 0 || !keepsFor(q) || keptOut(q) && !q.dropped) return 0;
+      return q.dropped ? releaseOf(q) : (q.connected ? clock : q.awayAt) + SIT_OUT_MS;
+    },
     ownedStack(id,sid){
       const q=people.get(id);
       if(!q || q.sid!==sid || q.want || seatOf(q)<0)return null;
@@ -1139,7 +1168,7 @@ const create = (now, env, name = "") => {
         if (!Array.isArray(q.ends)) q.ends = [];
         if (q.out !== 1 && q.out !== 2) q.out = 0; if (!Number.isSafeInteger(q.outAt)) q.outAt = 0;
         // (a record from before seat changes and walks: none asked for, none made)
-        q.walking = q.walking === true; if (!Number.isInteger(q.moveTo)) q.moveTo = -1; if (!Number.isSafeInteger(q.movedAt)) q.movedAt = 0;
+        q.dropped = q.dropped === true; q.walking = q.walking === true; if (!Number.isInteger(q.moveTo)) q.moveTo = -1; if (!Number.isSafeInteger(q.movedAt)) q.movedAt = 0;
         // Seated since before players had a total (their chips there go with the seat), or a draw under way: asked for again.
         if (typeof q.sid !== "string" || !q.sid) { q.sid = crypto.randomUUID(); q.op = q.done = q.want = q.due = 0; q.away = false; q.purse = -1; }
         if (seatOf(q) >= 0) { if (q.want) job("buy", q, { want: q.want }); else if (q.purse < 0) job("read", q); }

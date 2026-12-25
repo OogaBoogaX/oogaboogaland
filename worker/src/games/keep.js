@@ -37,7 +37,7 @@
 // somebody steers or rows (`helm`). A page's hit on a raider comes as `hit { r, n, mine }` (`mine`: their own gun's),
 // and a raider sunk names whose it was.
 //
-// And the land's enemies on Cold Storj, Shards and in Outpost Island's courtyard (src/js/keep-foes-sim.js, imported unchanged), their
+// And the land's enemies on Shards and in Outpost Island's courtyard (src/js/keep-foes-sim.js, imported unchanged), their
 // rows and latest events in the state as `land`. Their marks are the players on foot in the yard, each one's page
 // saying where it stands (`pos { x, y, z }`, a few times a second near an enemy's post or the ShipWars dock, `{ off: 1 }` once it is no longer there); a page's
 // blow on one comes as `fhit { f, n, push, dx, dz, hold, ash, mine }`, and the one that brings it down names whose it
@@ -91,16 +91,39 @@ const MOVES = ["cut", "release", "cast", "charge", "blast", "cancel", "hold", "u
 // A ship unused this long goes; at most this many in the land at once (one ship and one rowboat a player).
 const TTL = 60 * 60000, SHIPS_MAX = 80;
 const num = (v, lo, hi) => typeof v === "number" && Number.isFinite(v) ? Math.min(hi, Math.max(lo, Math.round(v * 100) / 100)) : null;
+// A ship's mending rings (`dm`), where she was struck and how much she lost there: [along, across, points] each, in her
+// own frame, at most `RINGS` of them; anything else is no rings at all.
+const RINGS = 8, REACH = 80;
+const ringsOf = (dm) => {
+  if (!Array.isArray(dm) || !dm.length || dm.length > RINGS * 3 || dm.length % 3) return null;
+  const out = [];
+  for (let i = 0; i < dm.length; i += 3) {
+    const a = num(dm[i], -REACH, REACH), c = num(dm[i + 1], -REACH, REACH), n = dm[i + 2];
+    if (a === null || c === null || !Number.isInteger(n) || n < 1 || n > 30) return null;
+    out.push(a, c, n);
+  }
+  return out;
+};
 const shipOf = (m) => {
   if (!KINDS.includes(m.k)) return null;
   if (m.off) return { t: "ship", k: m.k, off: true };
   const x = num(m.x, -SPAN, SPAN), z = num(m.z, -SPAN, SPAN), yaw = num(m.yaw, -10, 10), v = num(m.v, -40, 40), hp = Number.isInteger(m.hp) && m.hp >= 0 && m.hp <= 30 ? m.hp : null, sink = num(m.sink, -1, 30);
-  return x === null || z === null || yaw === null || v === null || hp === null || sink === null ? null : { t: "ship", k: m.k, x, z, yaw, v, hp, sink, helm: m.helm === true || m.helm === 1, use: m.use === true || m.use === 1, ...((num(m.sm ?? 0, 0, 30) ?? 0) > 0 ? { sm: num(m.sm, 0, 30) } : {}), max: Number.isInteger(m.max) && m.max >= 1 && m.max <= 30 ? m.max : 30 };
+  return x === null || z === null || yaw === null || v === null || hp === null || sink === null ? null : { t: "ship", k: m.k, x, z, yaw, v, hp, sink, helm: m.helm === true || m.helm === 1, use: m.use === true || m.use === 1, ...((num(m.sm ?? 0, 0, 30) ?? 0) > 0 ? { sm: num(m.sm, 0, 30) } : {}), ...(ringsOf(m.dm) ? { dm: ringsOf(m.dm) } : {}), max: Number.isInteger(m.max) && m.max >= 1 && m.max <= 30 ? m.max : 30 };
 };
-const mendOf = (m) => Number.isSafeInteger(m.o) && m.o > 0 && KINDS.includes(m.k) && m.k !== "row" && Number.isInteger(m.n) && m.n >= 1 && m.n <= 3 ? { t: "mend", o: m.o, k: m.k, n: m.n } : null;
+const mendOf = (m) => Number.isSafeInteger(m.o) && m.o > 0 && KINDS.includes(m.k) && m.k !== "row" && Number.isInteger(m.n) && m.n >= 1 && m.n <= 3 ? { t: "mend", o: m.o, k: m.k, n: m.n, ...(Number.isInteger(m.i) && m.i >= 0 && m.i < RINGS ? { i: m.i } : {}) } : null;
 const gunOf = (m) => {
   if (m.off) return { t: "gun", off: true };
   return Number.isSafeInteger(m.o) && m.o > 0 && KINDS.includes(m.k) && m.k !== "row" && Number.isInteger(m.g) && m.g >= 0 && m.g < GUNS ? { t: "gun", o: m.o, k: m.k, g: m.g } : null;
+};
+// Where a player stands on a ship's deck (`deck`): her owner and kind (`o`, `k`) or the ShipWars ship (`s`), and the
+// player's place along, across and over her waterline and their heading off her bow, so every page carries them on her
+// deck as it draws her.
+const deckOf = (m) => {
+  if (m.off) return { t: "deck", off: true };
+  const a = num(m.a, -REACH, REACH), c = num(m.c, -REACH, REACH), y = num(m.y, -REACH, REACH), ry = num(m.ry, -10, 10);
+  if (a === null || c === null || y === null || ry === null) return null;
+  if (Number.isInteger(m.s) && m.s >= 0 && m.s < 64) return { t: "deck", s: m.s, a, c, y, ry };
+  return Number.isSafeInteger(m.o) && m.o > 0 && KINDS.includes(m.k) && m.k !== "row" ? { t: "deck", o: m.o, k: m.k, a, c, y, ry } : null;
 };
 const shotOf = (m) => {
   const x = num(m.x, -SPAN, SPAN), y = num(m.y, -200, 400), z = num(m.z, -SPAN, SPAN), vx = num(m.vx, -200, 200), vy = num(m.vy, -200, 200), vz = num(m.vz, -200, 200);
@@ -129,6 +152,7 @@ const parse = (m) => {
   if (m.t === "gun") return gunOf(m);
   if (m.t === "mend") return mendOf(m);
   if (m.t === "shot") return shotOf(m);
+  if (m.t === "deck") return deckOf(m);
   if (m.t === "arm") return armOf(m);
   if (m.t === "atk") return atkOf(m);
   if (m.t === "pos") {
@@ -291,6 +315,7 @@ const create = (at, env) => {
       if (m.t === "gun") return gun(p, m);
       if (m.t === "mend") return mend(m);
       if (m.t === "shot") return relay(m);
+      if (m.t === "deck") return relay(m);
       if (m.t === "arm") { arms.set(p.id, m); return relay(m); }
       if (m.t === "atk") return relay(m);
       if (m.t === "pos") { if (m.off) stands.delete(p.id); else stands.set(p.id, { id: p.id, x: m.x, y: m.y, z: m.z, at: Date.now() }); return false; }
@@ -353,8 +378,8 @@ export const keep = {
   // A record outlasts its players this long, for the ships left lying about.
   keepMs: TTL,
   limits: { sockets: 40, chars: 320 },
-  buckets: { here: { rate: 0.1, burst: 2 }, lv: { rate: 0.2, burst: 4 }, ship: { rate: 24, burst: 24 }, gun: { rate: 2, burst: 4 }, mend: { rate: 1, burst: 3 }, shot: { rate: 12, burst: 20 }, arm: { rate: 1, burst: 4 }, atk: { rate: 10, burst: 10 }, hit: { rate: 10, burst: 10 }, pos: { rate: 6, burst: 8 }, fhit: { rate: 20, burst: 30 } , swready: { rate: 2, burst: 6 }, swship: { rate: 24, burst: 24 }, swhit: { rate: 16, burst: 24 }, swmend: { rate: 1, burst: 3 }, swgun: { rate: 2, burst: 4 },
+  buckets: { here: { rate: 0.1, burst: 2 }, lv: { rate: 0.2, burst: 4 }, ship: { rate: 24, burst: 24 }, gun: { rate: 2, burst: 4 }, mend: { rate: 1, burst: 3 }, shot: { rate: 12, burst: 20 }, deck: { rate: 12, burst: 16 }, arm: { rate: 1, burst: 4 }, atk: { rate: 10, burst: 10 }, hit: { rate: 10, burst: 10 }, pos: { rate: 6, burst: 8 }, fhit: { rate: 20, burst: 30 } , swready: { rate: 2, burst: 6 }, swship: { rate: 24, burst: 24 }, swhit: { rate: 16, burst: 24 }, swmend: { rate: 1, burst: 3 }, swgun: { rate: 2, burst: 4 },
     fudpos: { rate: 6, burst: 8 }, fudready: { rate: 2, burst: 6 }, fuddown: { rate: 1, burst: 3 }, fudrevive: { rate: 4, burst: 8 }, fudthrough: { rate: 1, burst: 3 }, fudretry: { rate: 1, burst: 3 }, fudleave: { rate: 1, burst: 3 }, fudhit: { rate: 20, burst: 30 } },
-  bucketOf: (t) => t === "here" || t === "lv" || t === "ship" || t === "gun" || t === "mend" || t === "shot" || t === "arm" || t === "atk" || t === "hit" || t === "pos" || t === "fhit" || t === "swready" || t === "swship" || t === "swhit" || t === "swmend" || t === "swgun" || t === "fudpos" || t === "fudready" || t === "fuddown" || t === "fudrevive" || t === "fudthrough" || t === "fudretry" || t === "fudleave" || t === "fudhit" ? t : "here",
+  bucketOf: (t) => t === "here" || t === "lv" || t === "ship" || t === "gun" || t === "mend" || t === "shot" || t === "deck" || t === "arm" || t === "atk" || t === "hit" || t === "pos" || t === "fhit" || t === "swready" || t === "swship" || t === "swhit" || t === "swmend" || t === "swgun" || t === "fudpos" || t === "fudready" || t === "fuddown" || t === "fudrevive" || t === "fudthrough" || t === "fudretry" || t === "fudleave" || t === "fudhit" ? t : "here",
   parse, create
 };

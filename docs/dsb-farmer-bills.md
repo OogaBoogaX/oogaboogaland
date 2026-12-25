@@ -1,6 +1,6 @@
-# Farmer Bill’s Provisions · VAC 3
+# Farmer Bill’s Provisions · VAC 6
 
-Walk to the red sign above the harbor in Chora (x 57, z 57, historical building `VACANT 19`). Use the context button or Space. A direct visit to `/dsb-farmer-bills` starts at the table. Arrival through Bifrost keeps the normal island entrance.
+Look for the red sign and striped awning on the west face of VAC 6 in lower Chora (x 4, z 44, historical building `VACANT 5`). The house opposite Maxis Club is vacant again. Use the context button or Space. A direct visit to `/dsb-farmer-bills` starts at the table. Arrival through Bifrost keeps the normal island entrance.
 
 ## A first visit
 

@@ -1,19 +1,17 @@
 // Hosted chats from the island's own page (docs/ooga-chat-hosts.md): the list, starting one, a chat's socket and its
 // media, each from the island session. Ooga Chat reaches the same chats through the bridge (chat-bridge.js), so the
-// list, the rules and each chat's object are one. Every island account has an Ooga, so every one may start a chat; the
+// list, the rules and each chat's object are one. ChatDirectory checks host access on each start; the
 // principal handed to a chat is the island's own (`ob_<GitHub id>`), so a chat tells it apart from an Ooga Chat one.
 //   GET  /api/chats                 the live chats, through a short edge cache
 //   POST /api/chats                 start one: `{ title, zone }`
 //   GET  /api/chats/<id>/live       the chat's socket (audience protocol 2)
 //   POST /api/chats/<id>/media/<op> its media, as Ooga Chat's `/api/chat/media/<op>`
 //   GET  /api/chats/<id>            its preview: the chat, its stage and how many listen (chat-directory.js)
-//   GET  /api/chats/<id>/world      a speaker's socket to the chat's copy of its zone (room-copy.js), as `/room` is
-// Off unless the island's `OOGA_CHAT_FEATURES` names `chats`; the copy also needs `copies`.
 
 import { chatName, CHAT_ID, DIRECTORY_NAME } from "./audience.js";
 import { previewChat, startChat } from "./chat-directory.js";
 import { bridgeFeatures } from "./chat-bridge-protocol.js";
-import { allowed, asPlayer, fromSite, getSessionFromRequest, json, readBody, serviceSession, text } from "./http.js";
+import { allowed, fromSite, getSessionFromRequest, json, readBody, text } from "./http.js";
 
 export const LIST_CACHE_S = 2;
 
@@ -25,22 +23,8 @@ const endedSocket = () => {
 };
 const BODY_MAX = 512;
 const MEDIA_BODY_MAX = 256 * 1024;
-const MEDIA_OP = /^(ice|renegotiate|leave|receive\/(open|sync|close)|publish\/(open|offer|ready|close))$/;
+const MEDIA_OP = /^(gameplay|ice|renegotiate|leave|receive\/(open|sync|close)|publish\/(open|offer|ready|close))$/;
 const SOCKET_HEADERS = ["upgrade", "connection", "sec-websocket-key", "sec-websocket-version", "sec-websocket-extensions"];
-
-// A speaker's socket to the chat's copy (`chat:<id>`, the island's Room in its copy mode): who the player is decided
-// here, as for `/room`, and whether they may walk it by the chat itself as the copy admits them.
-const copySocket = async (request, env, id) => {
-  if (!bridgeFeatures(env).copies || !env.ROOM) return json({ error: { code: "unavailable", retryable: true } }, 503);
-  if (request.headers.get("upgrade") !== "websocket") return text("Expected WebSocket", 426);
-  const found = await serviceSession(request, env);
-  if (found instanceof Response) return found;
-  if (!found) return text("Sign in first", 401);
-  if (!(await allowed(env.ROOM_LIMITER, `copy:${found.player.id}`))) return text("Too many reconnects", 429);
-  if (!CHAT_ID.test(id) || !(await env.CHATS.getByName(DIRECTORY_NAME).has(id))) return endedSocket();
-  return env.ROOM.getByName(chatName(id)).fetch(asPlayer(request, found,
-    env.EQUIPMENT_ENABLED === "1" ? { "x-player-equipment-session": found.session.token_hash } : null));
-};
 
 /** The island account as a chat's principal (audience.js `readPrincipal`). */
 export const islandPrincipal = (found) => ({
@@ -63,20 +47,21 @@ export const handleChats = async (request, env, url) => {
   const parts = url.pathname.split("/").slice(3);
   const id = parts[0] || "";
   if (request.method !== "GET" || id) { if (!fromSite(request, env.SITE_ORIGIN)) return text("Forbidden", 403); }
-  if (parts[1] === "world" && parts.length === 2 && request.method === "GET") return copySocket(request, env, id);
   let found;
   try { found = await getSessionFromRequest(request, env, true); } catch { return json({ error: { code: "unavailable", retryable: true } }, 503); }
   if (!found) return json({ error: { code: "auth_required" } }, 401);
   if (!id) {
     if (request.method === "GET") return json({ chats: await listChats(env) });
     if (request.method !== "POST") return text("Method not allowed", 405);
+    if (!(await allowed(env.ROOM_LIMITER, `start-chat:${found.player.id}`)))
+      return json({ error: { code: "rate_limited", retryable: true, retryAfter: 60 } }, 429);
     const raw = await readBody(request, BODY_MAX);
     if (raw === null) return text("Too large", 413);
     let body;
     try { body = JSON.parse(raw); } catch { return json({ error: { code: "malformed" } }, 400); }
-    const res = await startChat(env, { id: `gh:${found.player.id}`, login: found.player.login, display: found.player.display, character: found.character ? found.character.handle : null }, body);
+    const res = await startChat(env, { id: `gh:${found.player.id}`, login: found.player.login, display: found.player.display, character: found.character ? found.character.handle : null }, body, true);
     if (res.ok) return json({ chat: res.chat }, 201);
-    return json({ error: { code: res.code, retryable: !!res.retryable, ...(res.retryAfter ? { retryAfter: res.retryAfter } : {}) } }, res.code === "already_hosting" ? 409 : res.retryable ? 429 : 400);
+    return json({ error: { code: res.code, retryable: !!res.retryable, ...(res.retryAfter ? { retryAfter: res.retryAfter } : {}) } }, res.code === "capability_required" ? 403 : res.code === "unavailable" ? 503 : res.code === "already_hosting" ? 409 : res.retryable ? 429 : 400);
   }
   if (parts.length === 1 && request.method === "GET") {
     const preview = await previewChat(env, id);

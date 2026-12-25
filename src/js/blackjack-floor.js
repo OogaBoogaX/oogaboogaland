@@ -318,6 +318,8 @@
       if (hallFixtures) node(root, cable);
       for (const s of seats) {
         const chair = node(root, kit.chair, s.x, 0, s.z); chair.rotation.y = s.yaw; chairs.push(chair);
+        chair.booster = node(chair, kit.booster, 0, PM.SEAT_TOP, .045);
+        chair.booster.visible = false;
         wagers.push([]);
       }
       const agent = hallFixtures ? PM.dealerAgent(root, kit, DEALER) : null;
@@ -336,19 +338,20 @@
       // own chips they hold.
       let lastResult = -1, occupied = [];
       const handled = new Int32Array(R.SEATS), handledRound = new Int32Array(R.SEATS).fill(-1), ownUsed = new Int32Array(R.SEATS);
-      const figures = (mine, remoteMask, build) => {
+      // (a chair held for a player whose page went, `held`, keeps their ghost in it, `ghostOf(login)`)
+      const figures = (mine, remoteMask, build, ghostOf) => {
         for (let j = 0; j < occupied.length; j++) {
-          const p = occupied[j], visible = p && j !== mine && !(remoteMask & (1 << j));
+          const p = occupied[j], visible = p && j !== mine && !(remoteMask & (1 << j)), ghost = visible && p.held && p.login ? p.login : "";
           let cave = actors[j];
-          if (visible && (!cave || cave.blackjackName !== p.name)) {
+          if (visible && (!cave || cave.blackjackName !== p.name || cave.ghost !== ghost)) {
             // (out of builds this frame: the chair stays empty, or its old figure hidden, until a later frame)
             if (build && build.left <= 0) { if (cave) cave.root.visible = false; continue; }
             if (build) build.left--;
             if (cave) S.removeChild(root, cave.root);
-            const traits = BL.contributors.traitsFor(p.name), a = seats[j];
-            cave = actors[j] = M.caveman(traits); cave.blackjackName = p.name;
+            const a = seats[j];
+            cave = actors[j] = ghost ? ghostOf(ghost) : M.caveman(BL.contributors.traitsFor(p.name)); cave.blackjackName = p.name; cave.ghost = ghost;
             for (const key of ["club","gun","snack","jetpack","jetFlame"]) if (cave.parts[key]) cave.parts[key].visible = false;
-            cave.root.position.x = a.x; cave.root.position.z = a.z; cave.root.position.y = PM.sitY(traits.height);
+            cave.root.position.x = a.x; cave.root.position.z = a.z; cave.root.position.y = PM.sitY(cave.traits.height);
             cave.root.rotation.y = a.yaw; PM.sitPose(cave); S.addChild(root, cave.root);
           }
           if (cave) {

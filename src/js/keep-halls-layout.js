@@ -150,7 +150,7 @@
   const SIZE = {
     armchair: [0.55, 0.55, 2.6], sideTable: [0.35, 0.35, 0.7], station: [0.85, 0.62, 1.0], cauldron: [1.6, 1.6, 1.3], shelf: [1.5, 0.22, 2.4], cellBars: [0, 0, 0],
     weaponRack: [1.15, 0.42, 2.3], shieldStand: [1.2, 0.4, 2.2], armorStand: [0.6, 0.6, 2.4], armsTable: [1.5, 0.8, 0.95], wallShield: [0, 0, 0], numeral: [0, 0, 0], merchant: [2.35, 1.75, 3.6], anvil: [0.5, 0.35, 0.85], grindstone: [0.55, 0.45, 1.05], arrowBarrel: [0.42, 0.42, 1.3],
-    jailTable: [0.6, 0.45, 0.8], barrel: [0.45, 0.45, 1.05], firepit: [1.9, 1.9, 1.1], roofChair: [0.55, 0.55, 2.6], guardian: [0.6, 0.6, 3.2], keg: [0.4, 0.4, 0.9],
+    jailTable: [0.6, 0.45, 0.8], barrel: [0.45, 0.45, 1.05], firepit: [1.9, 1.9, 1.1], roundTable: [0, 0, 0], roofChair: [0.55, 0.55, 2.6], guardian: [0.6, 0.6, 3.2], keg: [0.4, 0.4, 0.9],
     rug: [0, 0, 0], windowBars: [0, 0, 0], banner: [0, 0, 0], mantel: [0, 0, 0], fireJamb: [0.55, 0.42, 4.6], logs: [1.5, 0.5, 2.6], chandelier: [0, 0, 0], cell: [0, 0, 0], chains: [0, 0, 0]
   };
   const put = (k, roomId, x, z, turn = 0, o = {}) => PROPS.push({ k, room: roomId, x, z, turn, y: o.y ?? ROOM[roomId].floor, ...o });
@@ -212,15 +212,20 @@
   });
   { const [x, z] = polar(200 * DEG, 3.2); put("jailTable", "dungeon", x, z, inward(x, z)); }
   for (const [a, r] of [[214, 4.2], [222, 4.4], [218, 5.3]]) { const [x, z] = polar(a * DEG, r); put("barrel", "dungeon", x, z); }
-  // The top level: the great firepit in its middle with eight high seats round it, and kegs by the wall.
+  // The top level: the great firepit in its middle, burning up through the open heart of a great round table
+  // (keep-halls-models.js `roundTable`: `r` out, open `hole` across round the pit, its top `top` over the floor, in a
+  // walker's way as a ring), eight high seats round the table `seat` out (far enough that the spot a pace before each,
+  // where a sitter is stood up, is clear of the table), a knight behind each `guard` out, and kegs by the wall.
   const FIRE_AT = { x: KC.x, z: KC.z };
+  const TABLE = { r: 4.6, hole: 2.15, top: 1.0, seat: 6.6, guard: 9.8 };
   put("firepit", "roof", FIRE_AT.x, FIRE_AT.z);
+  put("roundTable", "roof", FIRE_AT.x, FIRE_AT.z);
   for (let k = 0; k < 8; k++) {
-    const a = k / 8 * TAU + TAU / 16, x = FIRE_AT.x + Math.sin(a) * 4.9, z = FIRE_AT.z + Math.cos(a) * 4.9;
+    const a = k / 8 * TAU + TAU / 16, x = FIRE_AT.x + Math.sin(a) * TABLE.seat, z = FIRE_AT.z + Math.cos(a) * TABLE.seat;
     put("roofChair", "roof", x, z, a + Math.PI);
     SEATS.push({ x, z, y: ROOF + 0.5, floor: ROOF, ry: a + Math.PI });
     // A knight stands guard behind each seat, on the deck itself, looking out.
-    put("guardian", "roof", FIRE_AT.x + Math.sin(a) * 7.6, FIRE_AT.z + Math.cos(a) * 7.6, a);
+    put("guardian", "roof", FIRE_AT.x + Math.sin(a) * TABLE.guard, FIRE_AT.z + Math.cos(a) * TABLE.guard, a);
   }
   for (const a of [0, 90, 180]) { const [x, z] = polar(a * DEG, R - 1.2); put("keg", "roof", x, z); }
   // What stands in the way, as boxes: [x0, x1, z0, z1, y0, y1]. A piece turned off the quarter turns stands in a square
@@ -346,49 +351,62 @@
     }
   }
   const clamp01 = (v) => v < 0 ? 0 : v > 1 ? 1 : v;
-  // ---------- Cold Storj's ice caves ----------
-  // Under each of Cold Storj's four cave mouths (keep-layout.js `STORJ.caveAt`, named by `STORJ.caveNames`), past
-  // Outpost Island's last tower's inside, `TOWER_SPAN` apart and all of one shape: in from its mouth at `x` toward +x,
-  // a tunnel of ice `entry.len` long sloping `entry.drop` down, `half` either side and `tall` under its crown, torches
-  // on its walls by turns every `torch.every` metres; then a great round cave `chamber.r` across its middle
-  // `chamber.at` in, its wall straight and smooth `wall` high (where its glyphs run, keep-halls-models.js `iceGlyphs`)
-  // under a dome `tall` high, a torch at each of `chamber.torches`' bearings round it (0 straight on, away from the way
-  // in), and a fire in its middle (`fire`, a walker's way `fire.r` round it). Cut in blocks `unit` across from the ice
-  // (keep-halls-models.js `iceCave`).
-  const ICE_CAVE = { entry: { len: 26, half: 2.6, tall: 6, drop: 6 }, chamber: { at: 38, r: 14, wall: 6, tall: 14, torches: [-150, -90, -30, 30, 90, 150] },
-    torch: { every: 6, first: 3, y: 2.4 }, grid: { x0: -6, x1: 54, z0: -16, z1: 16, y0: -7.5, y1: 9 } };
-  const ICE_CAVES = KL.STORJ.caveNames.map((name, i) => {
-    const C = { id: `storj-${i}`, name, cave: true, ice: true, x: OUTPOST_X + (TOWERS.length - CASTLE_TOWERS + i) * TOWER_SPAN, z: 0, unit: 2 * U, ...ICE_CAVE };
+  // ---------- Cold Storj's great cave ----------
+  // Under Cold Storj's mouth in its mountain's east face (keep-layout.js `STORJ.mouth`), past Outpost Island's last
+  // tower's inside: in from its mouth at `x` toward +x, a tunnel of ice `entry.len` long sloping evenly `entry.drop`
+  // down, a flat walkway `half` either side between straight walls `side` high, `tall` under its crown, torches on its walls by turns every `torch.every` metres, its air
+  // in blocks `unit` across and its ice smooth as the hall's (keep-storj-cave.js `tunnel`; `carve` its box); then the hall (`hall`),
+  // the Ember Den's lower deck again under the berg: an oval floor `a` by `b` about its middle `at` in, walled in bays
+  // of ice and glass `wall` high with a column at each joint and the sea beyond (keep-storj-cave.js), under a vault
+  // `top` over the floor at its crown. A walker keeps `inset` inside the wall's line. The sea outside stands as it does past the Ember Den's glass, its
+  // reef's frame `sea` over the floor (poker-reef.js, the Ember Den's lower deck 27.6 under its water).
+  const STORJ_CAVE = { id: "storj-0", name: "Cold Storj", cave: true, ice: true, x: OUTPOST_X + (TOWERS.length - CASTLE_TOWERS) * TOWER_SPAN, z: 0, unit: 2 * U,
+    entry: { len: 44, half: 4, side: 5, tall: 9, drop: 12 }, hall: { at: 86, a: 42, b: 30, inset: 1.5, wall: 13.2, top: 25, door: 10 }, sea: 27.6,
+    torch: { every: 7, first: 3, y: 2.4 }, grid: { x0: -6, x1: 130, z0: -32, z1: 32, y0: -14, y1: 14 }, carve: { x0: -6, x1: 46, z0: -7.5, z1: 7.5, y0: -14, y1: 10 } };
+  {
+    const C = STORJ_CAVE, E = C.entry, H = C.hall, deep = -E.drop;
     C.arrive = { x: C.x + 3, z: C.z, yaw: Math.PI / 2 };
-    C.fire = { x: C.x + C.chamber.at, z: C.z, r: 1.9, top: 1.1 };
+    // In the hall's middle (`circle`): a portal bordered in the bridge's dark stone with water turning in it (`portal`,
+    // water `r` across, its border `rim` wide and `h` high, in a walker's way), a great ice die (`die`, `size` on a side) hanging `y`
+    // over it and bobbing `bob`, and round it `n` small ice dice on the floor `ring` out, `seat` on a side, each a seat
+    // facing the portal (keep-halls-models.js none: the scene stands them, scene-keep-halls.js `STORJ_CIRCLE`).
+    C.circle = { x: C.x + H.at, z: C.z, ring: 4.2, n: 5, seat: 0.55, portal: { r: 1.5, rim: 0.6, h: 0.45 }, die: { size: 3, y: 6.5, bob: 0.35 }, at: [] };
+    for (let k = 0; k < C.circle.n; k++) {
+      const Q = C.circle, a = k / Q.n * TAU, x = Q.x + Math.sin(a) * Q.ring, z = Q.z + Math.cos(a) * Q.ring;
+      Q.at.push({ x, z, ry: a + Math.PI });
+      SEATS.push({ x, z, y: deep + Q.seat - 0.05, floor: deep, ry: a + Math.PI });
+    }
+    // The blue mage (keep-mage.js) who keeps the hall, between the tunnel's foot and the portal, to one side of the way
+    // and facing whoever comes down: his place, and `at` where he floats now, in a walker's way (`standMage`).
+    C.mage = { x: C.x + 74, z: C.z - 6, yaw: -Math.PI / 2, r: KL.MAGE.r, top: KL.MAGE.top, at: { x: C.x + 74, z: C.z - 6 } };
     C.torches = [];
-    const E = C.entry, H = C.chamber, deep = -E.drop;
-    for (let j = 0, along = C.torch.first; along < E.len - 2; j++, along += C.torch.every) {
-      const side = j % 2 ? 1 : -1, floor = deep * KL.smooth(along / E.len);
+    for (let j = 0, along = C.torch.first; along < E.len - 3; j++, along += C.torch.every) {
+      const side = j % 2 ? 1 : -1, floor = deep * along / E.len;
       C.torches.push([C.x + along, floor + C.torch.y, C.z + side * (E.half - 0.05), Math.atan2(0, -side)]);
     }
-    for (const deg of H.torches) {
-      const a = deg * Math.PI / 180, r = H.r - 0.3;
-      C.torches.push([C.x + H.at + Math.cos(a) * r, deep + C.torch.y + 0.4, C.z + Math.sin(a) * r, Math.atan2(-Math.cos(a), -Math.sin(a))]);
-    }
-    return C;
-  });
-  const iceShape = (lx, z) => {
-    const C = ICE_CAVES[0], E = C.entry, H = C.chamber, rough = KL.noise(lx * 0.19 + 13, z * 0.19 + 71) - 0.5, deep = -E.drop;
+  }
+  const standMage = (x, z) => { STORJ_CAVE.mage.at.x = x; STORJ_CAVE.mage.at.z = z; };
+  /** Cold Storj's tunnel's floor at lx along it (an even slope from the mouth down to the hall), and its vault over
+   *  the floor at k across it (-1 to 1 wall to wall): straight walls `side` high under a round vault to `tall`. */
+  const storjEntryFloor = (lx) => -STORJ_CAVE.entry.drop * clamp01(lx / STORJ_CAVE.entry.len);
+  const storjEntryRoof = (k) => { const E = STORJ_CAVE.entry; return E.side + (E.tall - E.side) * Math.sqrt(Math.max(0, 1 - k * k)); };
+  const storjShape = (lx, z) => {
+    const C = STORJ_CAVE, E = C.entry, H = C.hall, deep = -E.drop;
     let floor = Infinity, ceil = -Infinity;
     if (lx > C.grid.x0 + 0.5 && lx < E.len + 2) {
-      const u = clamp01(lx / E.len), half = E.half + rough * 0.4, k = z / half;
-      if (Math.abs(k) < 1) { floor = deep * KL.smooth(u); ceil = floor + E.tall * Math.pow(1 - k * k, 0.42) + rough * 0.5; }
+      const rough = KL.noise(lx * 0.19 + 13, z * 0.19 + 71) - 0.5, half = E.half + rough * 0.15, k = z / half;
+      if (Math.abs(k) < 1) { floor = storjEntryFloor(lx); ceil = floor + storjEntryRoof(k) + rough * 0.5; }
     }
-    const dx = lx - H.at, r = Math.hypot(dx, z);
-    if (r < H.r) { const k = r / H.r; floor = Math.min(floor, deep); ceil = Math.max(ceil, deep + H.wall + (H.tall - H.wall) * Math.sqrt(1 - k * k) + rough * 0.8 * k); }
+    const dx = (lx - H.at) / (H.a - H.inset), dz = z / (H.b - H.inset), k2 = dx * dx + dz * dz;
+    if (k2 < 1) { floor = Math.min(floor, deep); ceil = Math.max(ceil, deep + H.wall + (H.top - H.wall) * Math.sqrt(1 - k2)); }
     if (floor === Infinity) return false;
+    // Its floor as it is, not in blocks: no blocks are cut here, and the tunnel's flags lie on the slope itself.
     const u = C.unit;
-    CAVE_AIR.floor = Math.round(floor / u) * u; CAVE_AIR.ceil = Math.round(ceil / u) * u; CAVE_AIR.lava = false; CAVE_AIR.end = 0;
+    CAVE_AIR.floor = floor; CAVE_AIR.ceil = Math.round(ceil / u) * u; CAVE_AIR.lava = false; CAVE_AIR.end = 0;
     return CAVE_AIR.ceil - CAVE_AIR.floor > 0.6;
   };
   // ---------- FUD Island's inside ----------
-  // Past the ice caves (keep-fud-stages.js: `LOBBY`, `origin`, `END`), each a cave region carved from its own air as
+  // Past Cold Storj's cave (keep-fud-stages.js: `LOBBY`, `origin`, `END`), each a cave region carved from its own air as
   // the caves are, but laid out about its middle as a room: `x` across, `z` along. The lobby (`FUD_LOBBY`): the hall
   // itself (`room`), the passage through its -z wall to the stages (`pass` long and tall, behind a door that stands
   // shut until this page's party's run starts), and through an arch in its +z wall (`arch`) a harbour cave (`sea`:
@@ -493,8 +511,8 @@
       else if (!visual && Math.abs(lx - k.x) < k.w / 2 && Math.abs(z - k.z) < k.d / 2) addSolid(floor, floor + k.h);
     }
   };
-  const CAVES = [CAVE, SHARDS_CAVE, ...ICE_CAVES];
-  /** The cave region (x, z) lies in (the volcano's `CAVE`, Shards' `SHARDS_CAVE`, one of `ICE_CAVES`), or null. */
+  const CAVES = [CAVE, SHARDS_CAVE, STORJ_CAVE];
+  /** The cave region (x, z) lies in (the volcano's `CAVE`, Shards' `SHARDS_CAVE`, Cold Storj's `STORJ_CAVE`), or null. */
   const caveNear = (x, z) => {
     if (x > FS.FUD_X - FS.SPAN / 2) return fudNear(x, z);
     for (let i = 0; i < CAVES.length; i++) { const C = CAVES[i]; if (x > C.x + C.grid.x0 - 2 && x < C.x + C.grid.x1 + 2 && Math.abs(z - C.z) < C.grid.z1 + 2) return C; }
@@ -569,8 +587,9 @@
     const G = C.grid, u = C.unit, lx = x - C.x, lz = z - C.z;
     if (lx < G.x0 || lx >= G.x1 || lz < G.z0 || lz >= G.z1) return false;
     if (C.fud) return fudShape(C, G.x0 + (Math.floor((lx - G.x0) / u) + 0.5) * u, G.z0 + (Math.floor((lz - G.z0) / u) + 0.5) * u);
-    // Every ice cave is the first's shape about its own mouth.
-    return (C === CAVE ? caveShape : C === SHARDS_CAVE ? shardsShape : iceShape)(G.x0 + (Math.floor((lx - G.x0) / u) + 0.5) * u, G.z0 + (Math.floor((lz - G.z0) / u) + 0.5) * u);
+    // Cold Storj's, never cut in blocks, at the very point; the others at their block's middle, as they are cut.
+    if (C === STORJ_CAVE) return storjShape(lx, lz);
+    return (C === CAVE ? caveShape : shardsShape)(G.x0 + (Math.floor((lx - G.x0) / u) + 0.5) * u, G.z0 + (Math.floor((lz - G.z0) / u) + 0.5) * u);
   };
   /** Whether a body with its feet at `feet` stands in the cave's lava at (x, z). */
   const lavaAt = (x, z, feet) => caveNear(x, z) && caveAir(x, z) && CAVE_AIR.lava && feet < CAVE_AIR.floor + 0.6;
@@ -626,9 +645,13 @@
     if (cave) {
       if (caveAir(x, z)) {
         addAir(CAVE_AIR.floor, CAVE_AIR.ceil);
-        // An ice cave's fire, in a walker's way.
-        const F = cave.fire;
-        if (F && !visual && Math.hypot(x - F.x, z - F.z) < F.r) addSolid(CAVE_AIR.floor, CAVE_AIR.floor + F.top);
+        // Cold Storj's mage, its portal and the dice round it, in a walker's way.
+        const Q = cave.circle, W = cave.mage;
+        if (W && !visual && Math.hypot(x - W.at.x, z - W.at.z) < W.r) addSolid(CAVE_AIR.floor, CAVE_AIR.floor + W.top);
+        if (Q && !visual) {
+          if (Math.hypot(x - Q.x, z - Q.z) < Q.portal.r + Q.portal.rim) addSolid(CAVE_AIR.floor, CAVE_AIR.floor + Q.portal.h);
+          else for (let i = 0; i < Q.at.length; i++) if (Math.abs(x - Q.at[i].x) < Q.seat / 2 + 0.1 && Math.abs(z - Q.at[i].z) < Q.seat / 2 + 0.1) addSolid(CAVE_AIR.floor, CAVE_AIR.floor + Q.seat - 0.05);
+        }
       }
       return finish(out);
     }
@@ -644,6 +667,8 @@
     // the yard as it drops below the deck).
     else if (x < TOWERS[0].x - TOWER_SPAN / 2) addAir(-60, SKY);
     // The bartizans out on the parapet stand in a flier's way over the top balcony's walkers; the keep's model draws them.
+    // The round table on the top level, a ring in a walker's way.
+    if (!visual && r >= TABLE.hole && r < TABLE.r) addSolid(ROOF, ROOF + TABLE.top);
     if (!visual && r > R - 0.5) for (const a of KEEP.bartizans) if (Math.hypot(dx - Math.cos(a) * KEEP.bartizan, dz - Math.sin(a) * KEEP.bartizan) < KEEP.br + 0.2) addSolid(KEEP.bartizanFoot, SKY);
     // The balconies round the upper levels outside the wall, each a deck at its level's floor with its parapet round
     // its outer edge; the yard's model draws them (keep-models.js `balcony`).
@@ -768,6 +793,6 @@
     return z > KC.z + RW - 0.35 && Math.abs(x) < KEEP.door.half ? "door" : null;
   };
 
-  BL.keepHallsLayout = { FUD_LOBBY, FUD_END, VESSELS, FUD_ROOMS, FUD_AT, FUD_PASS, FUD_KIND, fudNear, fudRoom, setFudDoor, MERCHANT, CAVE, SHARDS_CAVE, ICE_CAVES, CAVES, shardsRoom, caveNear, caveAir, CAVE_AIR, lavaAt, LEVEL_NAMES, TOWER_PROPS, U, T, STEP, RAIL, LEVELS, ROOF, SKY, K, OUT, KC, R, R_EYE, RW, STAIR, HOLES, ROOMS, ROOM, DOORS, STONES, SEGS, CELLS, WINDOWS, ARCADES, HEARTHS, PROPS, SIZE, BOXES, SEATS, FIRE_AT, HEARTH_AT, BREAST, TOWERS, TOWER_SPAN, RI, RO, R_IN, PER, DT, A0, DOOR_ANGLE, FLOOR_SECTOR, SLAB, DOME, TOWER_DOOR,
+  BL.keepHallsLayout = { TABLE, FUD_LOBBY, FUD_END, VESSELS, FUD_ROOMS, FUD_AT, FUD_PASS, FUD_KIND, fudNear, fudRoom, setFudDoor, MERCHANT, CAVE, SHARDS_CAVE, STORJ_CAVE, standMage, storjEntryFloor, storjEntryRoof, CAVES, shardsRoom, caveNear, caveAir, CAVE_AIR, lavaAt, LEVEL_NAMES, TOWER_PROPS, U, T, STEP, RAIL, LEVELS, ROOF, SKY, K, OUT, KC, R, R_EYE, RW, STAIR, HOLES, ROOMS, ROOM, DOORS, STONES, SEGS, CELLS, WINDOWS, ARCADES, HEARTHS, PROPS, SIZE, BOXES, SEATS, FIRE_AT, HEARTH_AT, BREAST, TOWERS, TOWER_SPAN, RI, RO, R_IN, PER, DT, A0, DOOR_ANGLE, FLOOR_SECTOR, SLAB, DOME, TOWER_DOOR,
     ceilAt, inRoom, archTop, aroundK, treadOf, stairPart, around, columns, supportAt, ceilingAt, clearAt, airAt, placeAt, exitAt, ARRIVE, towerArrive, towerTopArrive, LANDING_DOOR };
 })();

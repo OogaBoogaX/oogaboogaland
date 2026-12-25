@@ -23,6 +23,12 @@ export const createEquipmentHandler = (session = getSessionFromRequest) => async
   }
   try {
     const { status, ...body } = await env.ROOM.getByName("island").equipmentFor(found.player.id, found.session.token_hash, command);
+    if (status === 200 && command?.away !== undefined && Math.abs(body.equipment.trip) === body.equipment.revision) {
+      // This room may have the active socket. Its sweep can still converge
+      // after a failed notification; the authenticated write already committed.
+      try { await env.ROOM.getByName("emberden-aquarium").petTrip(found.player.id, body.equipment.trip); }
+      catch { /* Do not make the owner retry a successful save. */ }
+    }
     return json(body, status);
   } catch { return json({ error: "unavailable" }, 503, { "retry-after": "5" }); }
 };

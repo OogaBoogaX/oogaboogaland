@@ -1111,6 +1111,8 @@
   // Block `f` mined for `a`'s side, by `a` carrying it in or throwing it in (`thrown` 1: the event's y says which).
   // (x, z) is where it happened. Both blocks go home; `a` is credited, wherever it now stands.
   const capture = (sim, a, f, x, z, thrown) => {
+    // Under `anyTime` a rival may be carrying the block that goes home: it leaves their hands too, or they'd score it.
+    for (const b of sim.actors) if (b.carrying === a.team) b.carrying = null;
     homeFlag(f);
     homeFlag(sim.flags[a.team]);
     a.captures++;
@@ -2978,6 +2980,9 @@
           const at = rideAt(m);
           a.x = at.x; a.z = at.z; a.y = at.y;
           a.vx = m.vx; a.vz = m.vz; a.vy = 0; a.grounded = false; a.jumps = 0; a.moving = 0;
+          // The pair's edge is the carrier's, and a block in the rider's hands drops there as it would alone.
+          a.edgeX = m.edgeX; a.edgeY = m.edgeY; a.edgeZ = m.edgeZ;
+          if (a.carrying && a.y < -CONFIG.RIM && !inGrave(a.x, a.z)) dropFlag(sim, a, "edgedrop");
           if (a.carrying) { const f = sim.flags[a.carrying]; f.x = a.x; f.z = a.z; }
           continue;
         }
@@ -3301,7 +3306,7 @@
   // The middle of the screen's word for a block mined (the `capture` event `e`), as this page sees it: its own Ooga
   // (actor 0), a teammate by `name`, or the rivals.
   const minedWord = (sim, e, name) => e.team !== sim.team ? "THEY MINED ONE" : e.actor === 0 ? "YOU MINED IT!" : `${name} MINED IT`;
-  BL.blockSim = { WIELD, wield, heldOf, worth, mvp, tallyOf, TALLY, tallyView, tallyChanged, minedWord, ARSENAL, slotState, slotCount, splat, aimRise, flatPitch, settleHooks, parachuteIn, LEAF_TOP, stripView, stripChanged, hopOn, callRide, CONFIG, TOOLS, KINDS, SKILLS, POWERS, ARENAS, MAPS, TEAMS, other, create, reset, step, tick, newBlock, launch, nearCatapult, nearEnemyCatapult, zipSprings, fire, drop, pass, build, grab, zip, nearZip, onTower, escape, clearLine, solidAt, resolve, groundAt, onIsland, isleDepth, grapple, restSpot, restOn, edgeDist, cutChute, inGrave, inGraveOf, GRAVE_Y, MINER_H, firewallState, firewallIn, inFirewall, inMirage };
+  BL.blockSim = { WIELD, wield, heldOf, worth, mvp, tallyOf, TALLY, tallyView, tallyChanged, minedWord, ARSENAL, slotState, slotCount, splat, aimRise, flatPitch, settleHooks, parachuteIn, LEAF_TOP, stripView, stripChanged, hopOn, callRide, CONFIG, TOOLS, KINDS, SKILLS, POWERS, ARENAS, MAPS, TEAMS, other, create, reset, step, tick, newBlock, launch, nearCatapult, nearEnemyCatapult, zipSprings, fire, drop, pass, build, grab, zip, nearZip, onTower, escape, clearLine, solidAt, resolve, groundAt, ceilingAt, onIsland, isleDepth, grapple, restSpot, restOn, edgeDist, cutChute, inGrave, inGraveOf, GRAVE_Y, MINER_H, firewallState, firewallIn, inFirewall, inMirage };
   // The map last stepped (or reset), for the scene's and models' reads.
   Object.defineProperty(BL.blockSim, "ARENA", { get: () => ARENA, enumerable: true });
 })();

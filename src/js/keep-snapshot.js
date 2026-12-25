@@ -30,8 +30,10 @@
     // Consecutive vertices usually change by only a cell or two. Store each axis together
     // for gzip. A -128 escape carries an absolute signed 16-bit value, even for a jump
     // between the two extremes. The snapshot never rounds an off-grid coordinate.
-    const unit = voxel[0], grid = new Int8Array(verts.length * 3);
-    let used = 0;
+    const unit = voxel[0];
+    // Reserve one byte per coordinate with room for occasional escapes.
+    // Grow only on unusually discontinuous grids.
+    let grid = new Int8Array(verts.length + Math.ceil(verts.length / 16)), used = 0;
     for (let axis = 0; axis < 3; axis++) {
       const origin = voxel[axis + 1];
       let last = 0;
@@ -39,6 +41,11 @@
         const cell = Math.round((verts[n] - origin) / unit);
         if (cell < -32768 || cell > 32767 || origin + cell * unit !== verts[n]) return null;
         const delta = cell - last;
+        if (used + 3 > grid.length) {
+          const larger = new Int8Array(grid.length * 2);
+          larger.set(grid);
+          grid = larger;
+        }
         if (delta >= -127 && delta <= 127) grid[used++] = delta;
         else { grid[used++] = -128; grid[used++] = cell; grid[used++] = cell >> 8; }
         last = cell;
@@ -84,7 +91,7 @@
       extra[k] = v;
     }
     const d = { count, voxel: Array.from(voxel), kinds, extra, grid: out.length, kind: out.length + 1, flip: out.length + 2 };
-    out.push(grid.slice(0, used), kind, flip);
+    out.push(grid.subarray(0, used), kind, flip);
     return d;
   };
   /** A snapshot being made: `add(name, value)` a geometry or `{ part: geometry }` (false when it cannot be packed), then `done()`, an ArrayBuffer. */

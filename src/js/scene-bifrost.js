@@ -10,8 +10,8 @@
 // page that opens here it stands at the tunnel's inner end. Walking back out through the field, Escape and the Leave
 // button all take it back out to the island's gate.
 //
-// An open world's window shows that world itself: its models are built off the graph and photographed once a page, in
-// its own light, after the chamber opens, and the picture hangs at the end of the window's passage. Until then the window shows its row's stand-in.
+// The windows show the worlds photographed in their own light. Until the photograph is ready each window shows
+// its row's stand-in. The same camera takes a fresh picture when the baked view cannot show today's room.
 (() => {
   "use strict";
   const BL = window.BL = window.BL || {};
@@ -24,6 +24,7 @@
   const COARSE = window.matchMedia("(pointer: coarse)").matches;
   const PITCH = [-0.2, 1.3], DIST = [3.5, 24];
   const FOLLOW = { y: 0.9, min: 3, max: 7, pitch: [0.25, 0.8] };
+  const HALL_NEAR = 0.3, MIRROR_NEAR = 0.06;
   // The field's blue, for the ripples on every field and the mirror.
   const TINT = [0.3, 0.62, 1];
   const view = (x, y, z, yaw, pitch, dist) => ({ yaw, pitch, dist, target: { x, y, z } });
@@ -332,7 +333,19 @@
         } else queuePicture(true);
         return;
       }
-      if (row.scene === "dsb" && !preparedDsb && !pictureShot && !(world.windowViews && world.windowViews[look.key])) {
+      const views = world.windowViews || (world.windowViews = {});
+      // Warm the destination as usual, but avoid building it twice just to fill the window. A missing or
+      // undecodable image falls through to the original camera, as do December's changing candle counts.
+      if (!views[look.key] && !pictureShot && !preparedDsb && (look.key === "dsb" || look.key === "poker")) {
+        const holiday = look.key === "poker" && BL.pokerHoliday.treesFor().length;
+        const asset = holiday ? !BL.pokerHoliday.candlesLit() && artAsset("pokerDecember") : artAsset(look.key);
+        if (asset) {
+          const image = asset.load();
+          if (!image.complete && pictureTries > 1) { pictureTries--; pictureWait = 0.25; return; }
+          if (image.complete && image.naturalWidth) views[look.key] = asset;
+        }
+      }
+      if (row.scene === "dsb" && !preparedDsb && !pictureShot && !views[look.key]) {
         pictureLoading = true;
         pictureAbort = new AbortController();
         BL.buildTasks.run(BL.dsbGeography.buildSteps({ until: 0, budget: PLAY_SLICE_MS, work: 0 }), "bifrost", pictureAbort.signal).then((geography) => {
@@ -346,7 +359,6 @@
         });
         return;
       }
-      const views = world.windowViews || (world.windowViews = {});
       const hang = () => {
         const hung = models.withScope("bifrost", () => {
           let all = true;
@@ -419,6 +431,10 @@
     pilot.setActive(true);
     audio.cue("stay");
   };
+  const headCeiling = (x, z) => {
+    if (z >= HALL.r && Math.abs(x) < ENTRY.halfW) return ENTRY.spring + Math.sqrt(ENTRY.halfW ** 2 - x * x);
+    return Math.hypot(x, z) >= HALL.r ? WINDOW_TOP : HALL.apex;
+  };
   const onKey = (e) => {
     if (BL.controls.matches(e, "resetView") && !e.repeat && !e.metaKey && !e.ctrlKey && !e.altKey && !leaving) return pilot.resetCamera();
     if (BL.controls.matches(e, "view") && !e.repeat && !e.metaKey && !e.ctrlKey && !e.altKey && !leaving) {
@@ -428,7 +444,7 @@
       pilot.escape();
       return true;
     }
-    return false;
+    return !leaving && BL.crew.signatureKeyDown(e, people);
   };
   // In real mode `counted` is the API's `{ exact, rounded }`, which the tally counts (the pile itself follows the API's).
   const onDonation = (donation, counted = null) => {
@@ -665,7 +681,7 @@
     for (let i = 0; i < looks.length; i++) if (!looks[i].row.lazy) BL.deferred.prefetchScene(looks[i].row.scene);
     pictureTries = PICTURE_TRIES;
     pictureWait = PICTURE_DELAY;
-    camera = createCamera({ fov: 55, near: 0.3, far: 700 });
+    camera = createCamera({ fov: 55, near: HALL_NEAR, far: 700 });
     root = createNode();
     hud = hudMod.create({ signal: ctx.signal, roster: contributors.activeRoster });
     hooks = {};
@@ -682,7 +698,8 @@
       const r = Math.hypot(p.x, p.z), max = HALL.r - 2;
       if (r > max) { p.x *= max / r; p.z *= max / r; }
     };
-    // In the hall the eye keeps inside the windows' frames and under the dome; only the tunnel lets it out along +z.
+    // The orbit stays inside the frames. Open the mirror arch with the dolly into first person so the eye
+    // follows the walker, including the step past the glass that windowsFrame turns into the exit.
     const clampCamera = (p) => {
       p.y = clamp(p.y, 0.5, HALL.wall + 2);
       if (inTunnel(p)) {
@@ -691,7 +708,9 @@
         p.z = Math.min(p.z, ENTRY.field - 0.3);
         return;
       }
-      const r = Math.hypot(p.x, p.z), max = HALL.r - BM.FRAME.front - 0.2 - Math.max(0, p.y - HALL.wall) * 1.4;
+      const r = Math.hypot(p.x, p.z);
+      let max = HALL.r - BM.FRAME.front - 0.2 - Math.max(0, p.y - HALL.wall) * 1.4;
+      if (r > max && pilot?.closeMix && mirrorAt(p)) max += (HALL.r + MIRROR_Z + WINDOW.recess - max) * pilot.closeMix;
       if (r > max) { p.x *= max / r; p.z *= max / r; }
     };
     pilot = pilotMod.create({
@@ -738,7 +757,6 @@
       hud.setDetachedView(name, true);
       return true;
     };
-    hud.onPreset(presetView);
     hud.onAction((action, value) => {
       if (action === "leave") hud.toast(TIPS.exit[1]);
       else if (action === "bifrost-mute") hud.toast(audio.setMuted(!audio.muted) ? "Sound off" : "Sound on");
@@ -764,7 +782,7 @@
     if (playerName) {
       // The visitor's weapons and rounds are the page's (`world.weapons`), so none come back refilled at the door.
       playerWorld = { level: 0, weapons: world.weapons, magazine: world.magazine };
-      const shared = { root, input, hud, game, world: playerWorld, playerName, weaponsEnabled: true, fx, viewYaw: 0, outsideActors: () => remotes ? remotes.actors() : NO_ACTORS, outsideActorHeight: BL.remotePlayers.BODY_HEIGHT, groundAt: groundFor, walkable: walkableFor };
+      const shared = { headCeiling, root, input, hud, game, world: playerWorld, playerName, weaponsEnabled: true, fx, viewYaw: 0, outsideActors: () => remotes ? remotes.actors() : NO_ACTORS, outsideActorHeight: BL.remotePlayers.BODY_HEIGHT, groundAt: groundFor, walkable: walkableFor };
       people = shared.crew = BL.crew.create(shared);
       world.weapons = playerWorld.weapons;
       world.magazine = playerWorld.magazine;
@@ -839,6 +857,31 @@
     AT.along = radial - HALL.r;
     AT.across = p.x * w.c - p.z * w.sn;
     return AT;
+  };
+  const mirrorAt = (p) => {
+    for (let i = 0; i < scene.windows.length; i++) {
+      const w = scene.windows[i];
+      if (w.kind !== "mirror") continue;
+      const at = against(w, p);
+      if (at.along > -BM.FRAME.depth - 0.2 && BM.inArch(at.across, p.y, WINDOW.halfW - 0.1, WINDOW.spring)) return w;
+    }
+    return null;
+  };
+  // The eye leads the body. Until the body crosses, keep the near plane in front of the glass so the backing
+  // never fills the view. Do this after transformView so the first frame out already has its full forward offset.
+  const mirrorEye = () => {
+    const eye = camera.position, w = pilot.closeMix && mirrorAt(eye);
+    if (!w) {
+      if (camera.near === MIRROR_NEAR && !pilot.aiming) camera.near = HALL_NEAR;
+      return;
+    }
+    camera.near = MIRROR_NEAR;
+    const tangent = Math.tan(camera.fov * 0.5), aspect = renderer.size.width / Math.max(1, renderer.size.height);
+    const margin = camera.near * Math.sqrt(1 + tangent * tangent * (1 + aspect * aspect));
+    const past = against(w, eye).along + margin - MIRROR_Z;
+    if (past <= 0) return;
+    eye.x -= w.sn * past; eye.z -= w.c * past;
+    camera.target.x -= w.sn * past; camera.target.z -= w.c * past;
   };
   // How near (0 to 1) a point stands to an open window, as its glow, its rim and the mechanism answer: fully from `NEAR`
   // metres of its opening, nothing from `FAR`, eased.
@@ -1137,6 +1180,7 @@
       if (p.z > ENTRY.field && Math.abs(p.x) < ENTRY.halfW) leaveChamber(true);
       else windowsFrame(previousX, previousY, previousZ);
     }
+    mirrorEye();
     stepTweens(dt);
     fx.update(dt, elapsed);
     pictureWait -= dt;
@@ -1214,7 +1258,7 @@
       return !!scene && !!(leaving || gateWalk?.active || pilot?.controls.axes.x || pilot?.controls.axes.y || pilot?.player?.hop);
     }
   });
-  bifrostScene.controlsHelp = touch => { const help = pilot.controlsHelp(touch); help.title = "₿IFRÖST · " + help.title; return help; };
+  bifrostScene.controlsHelp = touch => { const help = BL.crew.signatureHelp(pilot.controlsHelp(touch), pilot.player, touch); help.title = "₿IFRÖST · " + help.title; return help; };
   bifrostScene.controlsHelpHold = on => { pilot.controls.reset(); pilot.setMenuOpen(on, false); };
   // Map lists the worlds reached on foot and the independent sites of the reviewed registry (cave-directory.js, docs/cave-connections.md), each a
   // same-tab link that carries nothing of OBL with it, and its source repository.

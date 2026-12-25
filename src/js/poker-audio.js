@@ -12,10 +12,8 @@
 // any whose time has passed, and while the tab is hidden one background tick schedules further ahead instead.
 // `update(dt, ear)` runs once a frame with where the visitor hears from (`ear`: `x`, `y`, `z` and the unit facing `fx`,
 // `fz` on the floor, written in place by the scene). `cue(name, x, z, floorY)` plays a room event where it happens.
-// `setSeated(on)` says whether the visitor is in a table's panel, which eases the music to `SEATED` of its level, and
-// `win()` marks a hand ended at the table the visitor sits at or watches, won or lost, which dips it to `WON` for
-// `WIN_HOLD` seconds and lets it back to the seated or free level on the context's clock (`stats.hands` counts the
-// marks). `stats` is one object updated in place, and `pools`, the voice pools by name, are live arrays for tests and
+// The music stays at the level the player sets: sitting at a table, a hand's end or a train braking never lowers it.
+// `stats` is one object updated in place, and `pools`, the voice pools by name, are live arrays for tests and
 // debugging to inspect. It honours the page-wide mute, opens no context while muted, and `dispose` closes it.
 //
 // The live floor uses the room-clock jazz program through its entrance filter and elevator gain.
@@ -33,9 +31,6 @@
   const MUSIC = 0.21, ROOM = 0.22;
   // The recorded tuning is level-matched to the quartet; play it 18 dB under, faint between pieces.
   const TUNING_LEVEL = 0.125;
-  // The music's ducks, as factors of its level: `SEATED` in a table's panel, eased over `SEAT_EASE` seconds; `WON` for
-  // `WIN_HOLD` seconds after a hand is won, dipped over `WIN_EASE` and back over `SEAT_EASE`.
-  const SEATED = 0.45, WON = 0.25, WIN_HOLD = 1.5, SEAT_EASE = 0.6, WIN_EASE = 0.15;
   // The bed: a bandpass at `BED_HZ`, its gain at `BED_LEVEL` swinging `BED_DEPTH` either way at `BED_WOBBLE` hertz.
   const BED_HZ = 420, BED_Q = 0.7, BED_LEVEL = 0.1, BED_DEPTH = 0.03, BED_WOBBLE = 0.13;
   // The brush kit's own noise voices, on the music bus.
@@ -121,8 +116,48 @@
   // The jazz program's level against the synth under the one bus.
   const TRACK_LEVEL = 1.85;
 
+  // The first AudioContext can synchronously wait on a cold browser audio
+  // service. Let the media loader start it during entry. Two silent 8-bit
+  // PCM samples, entirely local. No play(), context or output before a gesture.
+  const primeAudio = () => {
+    if (typeof Audio !== "function" || typeof AudioContext !== "function" || !window.URL?.createObjectURL) return null;
+    let url, media;
+    const release = () => {
+      if (!url) return;
+      media.onloadeddata = media.onerror = null;
+      URL.revokeObjectURL(url);
+      url = null;
+      media.removeAttribute("src");
+      media.load();
+      media = null;
+    };
+    try {
+      media = new Audio();
+      const wave = new Uint8Array([
+        82,73,70,70,38,0,0,0,87,65,86,69,102,109,116,32,16,0,0,0,1,0,1,0,
+        64,31,0,0,64,31,0,0,1,0,8,0,100,97,116,97,2,0,0,0,128,128
+      ]);
+      url = URL.createObjectURL(new Blob([wave], { type: "audio/wav" }));
+      media.onloadeddata = media.onerror = release;
+      media.preload = "auto";
+      media.src = url;
+      return release;
+    } catch {
+      release();
+      return null;
+    }
+  };
+
+  const fillNoise = (data, start) => {
+    for (let i = start; i < data.length; i++) data[i] = Math.random() * 2 - 1;
+  };
   const create = () => {
     let ctx = null, buffer = null, music = null, synth = null, fade = null, room = null, ocean = null, submerged = false, ready = false, muted = BL.sound.muted, disposed = false;
+    const unprime = !muted && !navigator.userActivation?.hasBeenActive ? primeAudio() : null;
+    // Prepare the noise samples without opening a context. The device
+    // still chooses its native rate, including rates above 48 kHz.
+    let samples = unprime ? new Float32Array(48000 * NOISE_SECONDS) : null;
+    if (samples) fillNoise(samples, 0);
     const playlist = { playing: null, fallback: true };
     let doorGain, doorFilter, doorPan, lastDistance = -1, lastPan = -2, bellPass = 1;
     const musicChannel = BL.sound.channel("music"), roomChannel = BL.sound.channel("room");
@@ -262,15 +297,13 @@
       flutter.volume.gain.setTargetAtTime(WING_LEVEL*(1-distance/3.4)**2,now,.045);
     };
     let roomSineNext = 0;
-    // Whether the visitor is in a table's panel, and the context time a win's dip ends.
-    let seated = false, winUntil = 0;
     let triangleNext = 0, sineNext = 0, noiseNext = 0, brushNext = 0;
     // The sequencer: the tune playing, its step length and length in steps, the context time it started (`origin`) and
     // the next step to schedule. The generator's state, the chorus and bar it last drew for, and that bar's four draws.
     let song = SONGS[0], songIndex = 0, stepSeconds = 1, tuneSteps = 0, origin = 0, next = 0, timer = 0;
     let rngState = 0, rngChorus = -1, rngBar = -1;
     const draws = new Float64Array(4);
-    const stats = { open: false, contexts: 0, hands: 0, blockChimes: 0, tones: 0, noises: 0, brushes: 0, song: null, bar: 0, step: 0, scheduled: 0, cues: 0, dropped: 0, busy: 0, steals: 0, roomTones: 0, playlist };
+    const stats = { open: false, contexts: 0, blockChimes: 0, tones: 0, noises: 0, brushes: 0, song: null, bar: 0, step: 0, scheduled: 0, cues: 0, dropped: 0, busy: 0, steals: 0, roomTones: 0, playlist };
     // Where the visitor hears from, copied from `update`'s `ear`; where the cue being placed sits from there (`AT`); the
     // bar's two wings and the tables, read once; and the countdowns to the bed's next level and the room's next cues.
     const EAR = { x: 0, y: 0, z: 0, fx: 0, fz: 1 }, AT = { x: 0, y: 0, z: 0, level: 0, pan: 0, tone: 1 };
@@ -425,17 +458,18 @@
     };
 
     const init = () => {
+      unprime?.();
       ctx = new AudioContext();
       stats.contexts++;
       doorPan = panner(musicChannel.node(ctx));
       doorFilter = filter("lowpass", Math.min(22000, ctx.sampleRate * 0.49), 0.707, doorPan);
       doorGain = gain(submerged ? 0 : 1, doorFilter);
-      music = gain(musicLevel(0), doorGain);
+      music = gain(musicLevel(), doorGain);
       if (BL.pokerMusicSpace) {
         stringPan = panner(musicChannel.node(ctx));
         stringFilter = filter("lowpass", Math.min(22000, ctx.sampleRate * .49), .707, stringPan);
         stringGain = gain(0, stringFilter);
-        stringBus = gain(musicLevel(0), stringGain);
+        stringBus = gain(musicLevel(), stringGain);
       }
       // The synth's level under the bus (1, or 0 while the program plays) and the program's fade.
       synth = gain(1, music);
@@ -444,7 +478,10 @@
       ocean = gain(muted || !submerged ? 0 : ROOM, roomChannel.node(ctx));
       buffer = ctx.createBuffer(1, ctx.sampleRate * NOISE_SECONDS, ctx.sampleRate);
       const data = buffer.getChannelData(0);
-      for (let i = 0; i < data.length; i++) data[i] = Math.random() * 2 - 1;
+      const filled = samples ? Math.min(data.length, samples.length) : 0;
+      if (filled) data.set(samples.subarray(0, filled));
+      samples = null;
+      fillNoise(data, filled);
       for (let i = 0; i < TONES; i++) {
         const pan = panner(synth), g = gain(0, pan), f = filter("lowpass", 4000, 0.7, g), bass = i < BASS_TONES;
         (bass ? triangles : sines).push({ osc: osc(bass ? "triangle" : "sine", 220, f), filter: f, gain: g, pan, until: 0 });
@@ -1008,37 +1045,17 @@
         cue("chip", t.x, t.z);
       }
     };
-    // The music bus's level at context time `at`: none while muted, else its level under the duck holding then.
-    let brakingMusic=false;
-    const musicLevel = (at) => muted || brakingMusic ? 0 : MUSIC * (at < winUntil ? WON : seated ? SEATED : 1);
-    // Eases the music bus to its level now, to within 5% over `ease`, and schedules a win's return when one holds, so
-    // the ducks and the mute compose and nothing waits on a timer.
+    // The music bus's level: none while muted, else its full level.
+    const musicLevel = () => muted ? 0 : MUSIC;
+    // Eases the music bus to its level now, to within 5% over `ease`.
     const duckBus = (g, ease) => {
       const now = ctx.currentTime;
       g.cancelScheduledValues(now);
-      g.setTargetAtTime(musicLevel(now), now, ease / 3);
-      if (!muted && winUntil > now) g.setTargetAtTime(musicLevel(winUntil), winUntil, SEAT_EASE / 3);
+      g.setTargetAtTime(musicLevel(), now, ease / 3);
     };
     const duck = ease => {
       duckBus(music.gain, ease);
       if (stringBus) duckBus(stringBus.gain, ease);
-    };
-    const quietRail=on=>{
-      if(brakingMusic===on)return;
-      brakingMusic=on;
-      if(ready)duck(on?.18:1.15);
-    };
-    const setSeated = (on) => {
-      if (seated === !!on) return;
-      seated = !!on;
-      if (ready) duck(SEAT_EASE);
-    };
-    // Every mark is counted; before the context opens there is nothing to dip.
-    const win = () => {
-      stats.hands++;
-      if (!ready) return;
-      winUntil = ctx.currentTime + WIN_HOLD;
-      duck(WIN_EASE);
     };
 
     const mixRooms = ease => {
@@ -1047,6 +1064,7 @@
     };
     const setMuted = (value) => {
       muted = !!value;
+      if (muted) unprime?.();
       if (ready) {
         duck(0.15);
         mixRooms(.05);
@@ -1056,6 +1074,8 @@
     const offSound = BL.sound.subscribe(setMuted);
 
     const dispose = () => {
+      unprime?.();
+      samples = null;
       offSound(); musicChannel.release(); roomChannel.release();
       disposed = true;
       window.removeEventListener("pointerdown", activate, true);
@@ -1090,7 +1110,7 @@
     // Walking through the portal used a gesture in the previous scene. The room is built after that event;
     // waiting solely for a new keydown left returning or stationary visitors listening to silence.
     if (navigator.userActivation?.hasBeenActive) activate();
-    return { update, cue, slot, rail, quietRail, wingbeats, blockChime, fanfare, flourish, setSeated, win, dispose, stats, pools,
+    return { update, cue, slot, rail, wingbeats, blockChime, fanfare, flourish, dispose, stats, pools,
       loungeTracks,
       credits: loungeTracks.map(t => `"${t.title}" ${t.by}\n${t.licence} · Level-matched AAC\n${t.url}`).concat(...(program ? BL.pokerMusicSpace.quartet.map(t => t.title + " · " + t.by + "\nPublic-domain recording\nMusopen collection, 2012") : [])),
       get jazzTime() {
