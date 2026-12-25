@@ -52,6 +52,7 @@ const setup = (t) => {
         return new Response(null, { status: gh.assets[path.slice((gh.folder + "/w-s-bitcoin/").length)] || 404 });
       if (path === "pets/pets.json" && gh.pets) return new Response(gh.pets);
       if (path === "movements/w-s-bitcoin.json" && gh.moves) return new Response(gh.moves);
+      if (path === "main-room/room-data.json" && gh.art) return new Response(gh.art);
       if (path === "main-room/room.json" && gh.room) return new Response(gh.room);
       if (path === "wardrobe/outfits.json" && gh.outfits) return new Response(gh.outfits);
       if (path === "ooga.json" && gh.manifest) return new Response(gh.manifest);
@@ -1675,4 +1676,79 @@ test("regression: an opt-out reaches both rooms even if the following body withd
   gh.manifest = JSON.stringify({ standard: 2, characters: [] });
   assert.equal((await syncRepository(env, me, { force: true })).error, null);
   assert.deepEqual(told, bothRooms(null));
+});
+
+test("contract: the owner selects a private interior and only the visible room revision serves its art", async t => {
+  const { DB, env, gh, me } = setup(t);
+  const { ownerLayouts, editLayout } = await import("../src/bedroom-layouts.js");
+  let refreshes = 0;
+  env.ROOM.getByName = () => ({ refreshBedrooms: async () => { refreshes++; } });
+  const room = "HQ-13", home = { format: 1, room };
+  Object.assign(env, { ENVIRONMENT: "staging", PERSONAL_BEDROOMS: "1" });
+  Object.assign(gh, { name: "ooga", folder: "character", room: JSON.stringify(home),
+    manifest: JSON.stringify({ standard: 2, characters: [], mainRoom: true }) });
+  const sync = () => syncRepository(env, me, { force: true });
+  const get = async (query = "") => {
+    const url = new URL("https://site.test/api/characters/published?rooms=1&revisions=1" + query);
+    return handleCharacterRepos(new Request(url), env, url);
+  };
+  const current = async () => (await (await get()).json()).rooms[0];
+  const art = rev => get("&interior=" + rev);
+  const library = () => ownerLayouts(DB, me.id, true);
+  const change = async (action, index) => editLayout(DB, me.id, { room, action, index, version: (await library()).version }, false, true);
+  const data = {
+    format: "obl-interior-1", name: "Panel", frame: { width: 7.5, depth: 9, height: 4.25 },
+    pictures: [], interactions: [],
+    geometries: [{ verts: Buffer.from(new Float32Array([0, 0, 0, 1, 0, 0, 0, 1, 0]).buffer).toString("base64"),
+      index: Buffer.from(new Uint32Array([0, 1, 2]).buffer).toString("base64"), sizes: "Aw==", colors: "AAAA", emissive: "AAAAAAAAAAA=" }],
+    nodes: [{ name: "stone", geometry: 0, place: "room", position: [-3, 0, 1], rotation: [0, 0, 0], scale: [1, 1, 1], day: 1, night: 0 }]
+  };
+  assert.equal((await sync()).error, null);
+  const proposal = JSON.stringify({ ...home, layouts: [{ name: "Gallery", interior: "room-data.json" }] });
+  gh.room = proposal;
+  gh.art = JSON.stringify(data);
+  assert.match((await sync()).error, /invalid bedroom layouts/);
+  assert.ok(!gh.calls.some(url => url.endsWith("/room-data.json")));
+  env.PERSONAL_ROOM_ART = "1";
+  assert.equal((await sync()).error, null);
+  assert.ok(gh.calls.some(url => url.endsWith("/" + gh.head + "/main-room/room-data.json")));
+  assert.deepEqual((await current()).layout, home);
+  const slot = (await library()).slots[1];
+  assert.equal(slot.art, gh.art);
+  assert.equal((await art(slot.base.interior)).status, 404);
+  assert.ok(await change("select", 1));
+  assert.equal(await change("duplicate", 1), null);
+  const first = await current();
+  assert.equal(first.layout.interior, slot.base.interior);
+  assert.ok(!JSON.stringify(first).includes("geometries"));
+  const response = await art(first.revision);
+  assert.equal(response.headers.get("cache-control"), "no-store");
+  assert.equal((await response.json()).art, slot.art);
+  gh.art = JSON.stringify({ ...data, script: "no" });
+  assert.match((await sync()).error, /room-data.json/);
+  assert.deepEqual(await current(), first);
+  data.nodes[0].day = 0.5;
+  gh.art = JSON.stringify(data);
+  assert.equal((await sync()).error, null);
+  const next = await current();
+  assert.ok(refreshes >= 3);
+  assert.notEqual(next.revision, first.revision);
+  assert.equal((await art(first.revision)).status, 404);
+  assert.equal((await (await art(next.revision)).json()).art, gh.art);
+  DB.raw.prepare("INSERT INTO appearance_quarantine VALUES (?, 100, 'room', ?, NULL, unixepoch())").run(next.revision, room);
+  assert.equal((await art(next.revision)).status, 404);
+  assert.equal(await library(), null);
+  DB.raw.prepare("UPDATE appearance_quarantine SET replacement = ?").run(first.revision);
+  assert.equal((await current()).revision, first.revision);
+  assert.equal((await (await art(first.revision)).json()).art, slot.art);
+  env.PERSONAL_ROOM_ART = "0";
+  assert.equal((await art(first.revision)).status, 404);
+  env.PERSONAL_ROOM_ART = "1";
+  DB.raw.exec("DELETE FROM appearance_quarantine");
+  gh.room = JSON.stringify(home);
+  assert.equal((await sync()).error, null);
+  assert.equal((await library()).slots.length, 1);
+  assert.equal(DB.raw.prepare("SELECT COUNT(*) AS n FROM appearance_previous WHERE kind = 'room' AND data IS NOT NULL").get().n, 0);
+  assert.deepEqual((await current()).layout, home);
+  assert.equal((await art(next.revision)).status, 404);
 });

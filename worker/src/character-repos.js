@@ -20,6 +20,9 @@
 
 import { visibleFile, visibleRevisions } from "./appearance-revisions.js";
 import { MAIN_ROOM_PATH, MAIN_ROOM_BYTES, parseMainRoom, publishRoom, reserveRoom, releaseRoom, inactiveRooms, roomKeys, roomRows, roomAccount, changeRoom, refreshBedroomAccess } from "./main-room.js";
+import "../../src/js/math.js";
+import "../../src/js/room-data.js";
+import { personalArt } from "./bedroom-features.js";
 import { mediaDesk, pilot } from "./bedroom-laptop.js";
 import { DEN_OWNER, editing, ownerLayouts, publication, parseDesigns, provision } from "./bedroom-layouts.js";
 import { equipmentWardrobe } from "./equipment-wardrobe.js";
@@ -121,6 +124,25 @@ const file = async (full, sha, path, limit) => {
   const text = await readBody(reply, limit);
   if (text === null) throw refusal(`${path} is larger than ${limit} bytes`);
   return text;
+};
+
+// Only this fixed sibling at the very same verified commit can supply
+// the variation. Never follow an owner URL or run a repository builder.
+const readDesigns = async (env, full, sha, claimed) => {
+  const text = await file(full, sha, MAIN_ROOM_PATH, MAIN_ROOM_BYTES);
+  if (!editing(env)) return { primary: parseMainRoom(text) };
+  const designs = parseDesigns(text, personalArt(env));
+  const slot = designs.alternatives.find(s => s.base.interior);
+  if (slot) {
+    if (!claimed) throw refusal(MAIN_ROOM_PATH + ": publish Home and claim your door before adding an interior.");
+    const { MAX_ART, publication } = globalThis.BL.roomData;
+    const art = await file(full, sha, "main-room/room-data.json", MAX_ART);
+    try { slot.art = JSON.stringify(publication(art)); }
+    catch { throw refusal(MAIN_ROOM_PATH + ": check room-data.json with the OBL interior preview and publication limits."); }
+    if (new TextEncoder().encode(slot.art).length > MAX_ART) throw refusal(MAIN_ROOM_PATH + ": normalized interior exceeds 96 KiB.");
+    slot.base.interior = await digestOf(slot.art);
+  }
+  return designs;
 };
 
 const hex = (buffer) => [...new Uint8Array(buffer)].map((b) => b.toString(16).padStart(2, "0")).join("");
@@ -386,9 +408,7 @@ export const syncRepository = async (env, player, { force = false, tell = tellRo
           if (!mainRoom) decoration = null;
           else if (!held) {
             try {
-              const text = await file(info.full_name, sha, MAIN_ROOM_PATH, MAIN_ROOM_BYTES);
-              if (editing(env)) ({ primary: layout, alternatives } = parseDesigns(text));
-              else layout = parseMainRoom(text);
+              ({ primary: layout, alternatives } = await readDesigns(env, info.full_name, sha, link.room_key && link.repo_id === repoId));
             } catch (e) { if (!e.refusal) throw e; problems.push(e.message); }
           }
           if (!wardrobe || !handles.length) outfits = null;
@@ -544,7 +564,9 @@ export const syncRepository = async (env, player, { force = false, tell = tellRo
     }
   } else ({ error, head } = result.at(-1).results[0]);
   if (!superseded && decoration && !error && (following ? !room || !result[1].meta.changes : !result[2].meta.changes && !result[4].meta.changes)) {
-    error = following ? "Room changed during publication. Check again." : "This door is taken or you already have a room or a pending claim.";
+    error = following && !room && alternatives?.some(slot => slot.art)
+      ? MAIN_ROOM_PATH + ": check the current claim, keep the interior name and leave a free layout slot."
+      : following ? "Room changed during publication. Check again." : "This door is taken or you already have a room or a pending claim.";
     await env.DB.prepare("UPDATE character_repos SET error = ?, head = CASE WHEN ? THEN NULL ELSE head END WHERE player_id = ? AND sync_id = ?")
       .bind(error, following ? 1 : 0, playerId, committed).run();
   }
@@ -973,7 +995,7 @@ export const saveCharacter = async (request, env, player) => {
       catch (e) { if (e.refusal) return json({ error: e.message }, 409); throw e; }
     }
     if (layout.mainRoom) {
-      try { (editing(env) ? parseDesigns : parseMainRoom)(await file(full, head, MAIN_ROOM_PATH, MAIN_ROOM_BYTES)); }
+      try { await readDesigns(env, full, head, true); }
       catch (e) { if (e.refusal) return json({ error: e.message }, 409); throw e; }
     }
     const author = { name: player.login, email: `${player.id}+${player.login}@users.noreply.github.com` };
@@ -1089,7 +1111,7 @@ const handleRepo = async (request, env, url) => {
   const custom = room && CAST.get(castHandleOf(player.login)?.toLowerCase())?.custom_character === true;
   if (room && request.method === "GET") {
     const account = await roomAccount(env.DB, player.id, custom);
-    if (editing(env) && account.home) account.library = await ownerLayouts(env.DB, player.id);
+    if (editing(env) && account.home) account.library = await ownerLayouts(env.DB, player.id, personalArt(env));
     return json(account);
   }
   if (!room && url.pathname !== "/api/characters/repo/sync" && url.pathname !== "/api/characters/repo/save") return json({ error: "not found" }, 404);
@@ -1141,7 +1163,21 @@ const handleRepo = async (request, env, url) => {
 // assigned repositories can be checked, at most one per read, once per
 // interval across visitors. Keep the last snapshot on a network error.
 const ROOM_CHECK_S = 300;
-const roomList = async (env, ctx, revisions) => {
+// Public artwork follows the exact same visibility decision as the door.
+// Only load it for this revision, never into the island-wide room feed.
+const roomArt = async (db, row, shown, digest) => {
+  const result = shown.revoked
+    ? await db.prepare(`SELECT CAST(data AS TEXT) AS art FROM appearance_previous
+        WHERE kind = 'room' AND subject = ? AND player_id = ? AND layout = ? AND expires > unixepoch()`)
+        .bind(row.room_key, row.id, shown.layout).first()
+    : await db.prepare(`SELECT json_extract(designs, '$.slots[' || json_extract(designs, '$.active') || '].art') AS art
+        FROM bedroom_layouts JOIN main_room_claims USING(player_id)
+        WHERE player_id = ? AND room_key = ? AND layout = ?`).bind(row.id, row.room_key, shown.layout).first();
+  if (result?.art && await digestOf(result.art) === digest)
+    return json({ revision: shown.revision, art: result.art }, 200, { "cache-control": "no-store" });
+  return json({}, 404, { "cache-control": "no-store" });
+};
+const roomList = async (env, ctx, revisions, requested) => {
   const results = await roomRows(env.DB, env);
   const now = Math.floor(Date.now() / 1000), first = results.find(row => row.login && row.checked_at !== null);
   if (ctx && first && first.checked_at <= now - ROOM_CHECK_S) {
@@ -1160,6 +1196,12 @@ const roomList = async (env, ctx, revisions) => {
   for (const row of results) if (row.login) {
     const shown = byDoor.get(row.room_key);
     const entry = { key: row.room_key, owner: row.login, layout: shown?.layout ? JSON.parse(shown.layout) : null };
+    const interior = entry.layout?.interior;
+    if (interior) {
+      if (!personalArt(env) || row.expires_at || available?.get(row.room_key)?.id === row.id) delete entry.layout.interior;
+      else if (requested === shown.revision) return roomArt(env.DB, row, shown, interior);
+      else if (!revisions) delete entry.layout.interior;
+    }
     const den = entry.layout?.builtIn === "den";
     if (den) delete entry.layout.builtIn;
     if (entry.layout?.placements) {
@@ -1176,19 +1218,20 @@ const roomList = async (env, ctx, revisions) => {
     else if (vacant?.id === row.id) entry.daysAway = vacant.days;
     if (builds) {
       entry.portable = true;
-      if (entry.layout && !entry.expiresAt && !entry.daysAway && !shown.revoked) {
+      if (!interior && entry.layout && !entry.expiresAt && !entry.daysAway && !shown.revoked) {
         // The local pilot supplies the editor default for every saved slot,
         // including while a different kind of furniture is on display.
         if (pilot(env, row.id)) entry.laptop = true;
         else if (mediaDesk(env, row.id, entry.key, entry.layout)) entry.screenShare = true;
       }
-      if (entry.layout && !entry.layout.palette && !shown.revoked && !entry.expiresAt && !entry.daysAway) {
+      if (!interior && entry.layout && !entry.layout.palette && !shown.revoked && !entry.expiresAt && !entry.daysAway) {
         if (den && row.id === DEN_OWNER) entry.builtIn = "den";
         else if (builds.has(row.id)) entry.builtIn = builds.get(row.id);
       }
     }
     rooms.push(entry);
   }
+  if (requested !== null) return json({}, 404, { "cache-control": "no-store" });
   const keys = roomKeys.filter(key => available?.has(key) || !results.some(row => row.room_key === key && !row.login));
   // An unlisted incumbent may be eligible for replacement, but still owns the door.
   const vacant = keys.filter(key => !results.some(row => row.room_key === key));
@@ -1231,7 +1274,7 @@ const handlePublished = async (request, env, url, ctx, spend = () => allowed(env
   }
   if (url.pathname === "/api/characters/published" && url.searchParams.get("rooms") === "1") {
     if (!(await spend())) return json({ error: "rate_limited" }, 429, { "retry-after": "60" });
-    return roomList(env, ctx, revisions || request.headers.get("x-ooga-revisions") === "1");
+    return roomList(env, ctx, revisions || request.headers.get("x-ooga-revisions") === "1", url.searchParams.get("interior"));
   }
   // Repository wardrobe owners opt in to showing the currently worn look
   // on the roster track too. Never return account IDs, choices declined or presets.
