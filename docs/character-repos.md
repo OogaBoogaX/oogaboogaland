@@ -293,6 +293,28 @@ the owner. Only use [complete](#finish-a-partial-migration) for missing files.
 The check does not publish, verify ownership, change permissions or replace
 the [offline importer](#reviewed-offline-copies).
 
+### Check your progress privately
+
+Give the same command a new directory outside the personal checkout
+to include your own before-and-after comparison.
+
+```sh
+node scripts/personal-ooga.mjs verify-migration your-login /path/to/ooga untracked/published.json untracked/my-check
+```
+
+Open `README.md` and `comparison.png` locally. The bundled Ooga is above
+the version that matched your publication list. Keep the directory private.
+The command checks the checkout again after rendering and never loads
+your builder. Use a fresh list after a new push.
+
+In `report.json`, `publication` and `fallback` identify the two bodies.
+`backup` means all required historical files match their own references.
+`complete` also requires standard 2, matching editable source stamp and
+portrait. A different published design can be intentional. The tool lists
+sample differences separately and never replaces your edits. It exits 1
+if a layout or file still needs attention. This report does not prove
+the remote repository name or ownership, or grant offline approval.
+
 ### Compare two bakes before replacing one
 
 Keep your published JSON as the reference. Run your own trusted builder

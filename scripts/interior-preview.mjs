@@ -1,7 +1,8 @@
-// Local-only destination check. Only the validated, static interior reaches
+// Local-only destination check. Only the validated interior reaches
 // the editor canvas. Never install owner motion, media or collision handlers.
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { roomActions } from "./room-actions.mjs";
 import { bedroomFrame } from "../worker/src/main-room.js";
 import { draw, withRoomPage } from "./room-canvas.mjs";
 import { readRoomFile } from "./room-format.mjs";
@@ -9,7 +10,7 @@ import { inspectInterior } from "./room-geometry.mjs";
 
 // Run in the detached preview. Share a mesh across all instances and a
 // canvas across all uses of the same picture within this draw.
-const install = (root, data, light, turned) => {
+const install = (root, data, light, frame, controller) => {
   const { createNode, addChild } = BL.scene;
   const vector = ([x, y, z]) => ({ x, y, z });
   const decode = (text, Type) => new Type(Uint8Array.from(atob(text), c => c.charCodeAt(0)).buffer);
@@ -47,18 +48,65 @@ const install = (root, data, light, turned) => {
     }
     return mesh;
   });
-  const turns = new Map();
-  if (turned) for (const a of data.interactions) if (a.kind === "turn") turns.set(a.node, a.yaw);
+  const nodes = new Map();
   for (const n of data.nodes) {
-    const rotation = vector(n.rotation);
-    rotation.y += turns.get(n.name) || 0;
-    addChild(root, createNode({ geometry: meshes[n.geometry], position: vector(n.position), rotation,
-      scale: vector(n.scale), glow: n[light], visible: n.visible !== false }));
+    const node = createNode({ geometry: meshes[n.geometry], position: vector(n.position), rotation: vector(n.rotation),
+      scale: vector(n.scale), glow: n[light], visible: n.visible !== false });
+    nodes.set(n.name, node);
+    addChild(root, node);
+  }
+  const state = controller(data, nodes, frame.reduced);
+  for (const id of frame.ids) if (!state.use(id, 0, 0)) throw new Error("Unavailable preview action");
+  state.sample(frame.time);
+  if (state.seat) {
+    const cave = BL.models.caveman(BL.characters.traitsFor("obl:room-preview", "Room preview", true));
+    BL.crew.preparePresentation(cave);
+    BL.crew.poseGroundSit(cave);
+    Object.assign(cave.root.position, vector(state.seat.at));
+    cave.root.position.y += 0.08 * cave.traits.height;
+    cave.root.rotation.y = state.seat.yaw;
+    addChild(root, cave.root);
   }
   if (data.bed) {
     const bed = createNode({ geometry: meshes[data.bed.geometry] });
     BL.roomPlacement.position({ bed }, "bed", BL.roomPlacement.home.bed);
     addChild(root, bed);
+  }
+  return state.sample;
+};
+
+// Record only this detached WebGL canvas. No device capture, audio or
+// player media. Keep the clip short even for a slow software renderer.
+const record = async (canvas, sample, render) => {
+  const stream = canvas.captureStream(24);
+  let recorder;
+  try {
+    recorder = new MediaRecorder(stream, { mimeType: "video/webm;codecs=vp8", videoBitsPerSecond: 2000000 });
+    const chunks = [];
+    recorder.ondataavailable = e => chunks.push(e.data);
+    const ended = new Promise(resolve => { recorder.onstop = resolve; });
+    recorder.start();
+    const start = performance.now();
+    let elapsed = 0;
+    while (elapsed < 3) {
+      await new Promise(requestAnimationFrame);
+      elapsed = (performance.now() - start) / 1000;
+      sample(elapsed);
+      if (!render()) throw new Error("Lost the preview renderer");
+    }
+    recorder.stop();
+    await ended;
+    const blob = new Blob(chunks, { type: "video/webm" });
+    if (!blob.size || blob.size > 8 * 1024 * 1024) throw new Error("Invalid preview clip size");
+    return await new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(reader.result);
+      reader.onerror = () => reject(reader.error);
+      reader.readAsDataURL(blob);
+    });
+  } finally {
+    if (recorder?.state === "recording") recorder.stop();
+    for (const track of stream.getTracks()) track.stop();
   }
 };
 
@@ -70,10 +118,11 @@ const destination = key => {
   return { roomKey, width, height, depth, corridorWidth, entrance: { x: entrance.x, z: entrance.z }, x, z, floor, radius };
 };
 
-const args = process.argv.slice(2), pilot = args[0] === "--pilot";
-if (pilot) args.shift();
+const args = process.argv.slice(2);
+const pilot = args[0] === "--pilot", reduced = args[0] === "--reduced-motion", animate = args[0] === "--animate";
+if (pilot || reduced || animate) args.shift();
 const [key, file, out] = args;
-if (args.length !== 3 || !bedroomFrame(key)) throw new Error("Expected [--pilot] <eligible-door> <room-data.json> <new-dir>");
+if (args.length !== 3 || !bedroomFrame(key)) throw new Error("Expected [--pilot | --reduced-motion | --animate] <eligible-door> <room-data.json> <new-dir>");
 const text = readRoomFile(file);
 await withRoomPage(async page => {
   const room = await page.evaluate(`(${destination})(${JSON.stringify(key)})`);
@@ -86,13 +135,26 @@ await withRoomPage(async page => {
     return;
   }
   const layout = JSON.stringify({ format: 1, room: key });
-  const frames = ["day", "night"];
-  if (report.interactions.includes("turn")) frames.push("turn");
+  const data = JSON.parse(text), frames = [];
+  const add = (name, ids = [], time = 0) => frames.push({ name, ids, time, reduced });
+  add("day");
+  add("night");
+  const ids = kind => data.interactions.filter(a => a.kind === kind).map(a => a.id);
+  const turns = ids("turn"), feeds = ids("feed"), seats = ids("seat");
+  if (turns.length) {
+    if (!reduced) add("turn-half", turns, 0.3);
+    add("turn", turns, 0.6);
+  }
+  if (feeds.length) add("feed", feeds, 1);
+  if (data.motions?.length && !reduced) add("motion", [], data.motions[0].period / 4);
+  for (const seat of seats) add("seat-" + seat, [seat]);
+  if (animate) add("actions", [...turns, ...feeds, ...seats.slice(0, 1)]);
   for (const frame of frames) {
-    const light = frame === "night" ? "night" : "day";
-    const hook = `root => (${install})(root, JSON.parse(${JSON.stringify(text)}), "${light}", ${frame === "turn"})`;
-    const png = await page.evaluate(`(${draw})("preview", ${layout}, ${hook})`);
-    if (!png?.startsWith("data:image/png;base64,") || page.logs.length) throw new Error("Interior preview failed");
-    writeFileSync(join(out, frame + ".png"), Buffer.from(png.split(",")[1], "base64"), { flag: "wx" });
+    const video = frame.name === "actions";
+    const light = frame.name === "night" ? "night" : "day";
+    const hook = `root => (${install})(root, JSON.parse(${JSON.stringify(text)}), "${light}", ${JSON.stringify(frame)}, ${roomActions})`;
+    const image = await page.evaluate(`(${draw})("preview", ${layout}, ${hook}, ${video ? record : "null"})`);
+    if (!image?.startsWith(video ? "data:video/webm;base64," : "data:image/png;base64,") || page.logs.length) throw new Error("Interior preview failed");
+    writeFileSync(join(out, frame.name + (video ? ".webm" : ".png")), Buffer.from(image.split(",")[1], "base64"), { flag: "wx" });
   }
 });

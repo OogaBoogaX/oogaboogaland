@@ -1,6 +1,7 @@
 // Characters read from a contributor's own repository (character-repos.js), against the migrations' own SQL in memory
 // and a GitHub stood in for: finding <login>/ooga-characters by itself, publishing, the conditional read, keeping the
 // last good revision, ownership, withdrawal.
+import { appearances } from "../src/appearance-revisions.js";
 import { createSession } from "../src/db.js";
 import { memoryD1 } from "./cloudflare-host.mjs";
 import { test } from "node:test";
@@ -1064,10 +1065,13 @@ test("contract: only the owner requesting migration hints sees the layout at the
   };
   await syncRepository(env, me);
   gh.calls.length = 0;
-  assert.equal((await read("/repo")).migration, undefined);
+  const ordinary = await read("/repo");
+  assert.equal(ordinary.migration, undefined);
+  assert.equal(ordinary.migrationProgress, undefined);
   assert.equal(gh.calls.length, 0);
   const legacy = await read();
   assert.equal(legacy.ownerId, me.id);
+  assert.deepEqual(legacy.migrationProgress, { live: true, reviewedBackup: false }, "a matching handle cannot authorize a different account or repository");
   const files = { "portrait.png": false, "legacy/voxel.js": false, "legacy/fit.json": false, "legacy/shell.json": false };
   assert.deepEqual(legacy.migration, { standard: 1, named: me.login, source: false, files });
   gh.head = SHA(2);
@@ -1090,6 +1094,10 @@ test("contract: only the owner requesting migration hints sees the layout at the
   assert.equal(gh.calls.length, 0);
   delete env.CHARACTER_READ_LIMITER;
   assert.equal((await read("/published")).migration, undefined);
+  const [visible] = await appearances(DB, "character", me.login);
+  DB.raw.prepare("INSERT INTO appearance_quarantine (revision, player_id, kind, subject, created_at) VALUES (?, ?, 'character', ?, 1)")
+    .run(visible.revision, me.id, me.login);
+  assert.deepEqual((await read()).migrationProgress, { live: false, reviewedBackup: false });
 });
 
 test("rule: the move notice is asked of an Ooga not yet published where the island can save, and says what is missing", async () => {
@@ -1150,6 +1158,16 @@ test("rule: the move notice is asked of an Ooga not yet published where the isla
   assert.doesNotMatch(summaryOf(gaps), /current portrait|original builder/);
   assert.match(instructions(gaps), /character\/Former\/legacy\/fit.json, character\/Former\/legacy\/portrait.png/);
   assert.match(instructions(gaps), /complete me .*verify-legacy me .*\n\n.*verify me /);
+  assert.match(instructions(gaps), /untracked\/my-check.*comparison.png.*report.json/);
+  const progressData = { migrationProgress: { live: true, reviewedBackup: true } };
+  const done = { "legacy/voxel.js": true, "portrait.png": true };
+  const finished = assets(done, progressData);
+  assert.ok(finished.checked && finished.reviewed && !finished.needed);
+  assert.equal(assets({ ...done, "legacy/fit.json": null }, progressData).checked, false);
+  assert.equal(assets(done, { migrationProgress: null }).uncertain, true);
+  const held = assets(done, { migrationProgress: { live: false } });
+  assert.equal(held.problem, "wait");
+  assert.equal(summaryOf(held), "Your current revision is on hold. Check again later.");
   assert.doesNotMatch(instructions(gaps), /untrusted|downloaded|editable source|renaming|shell.json/);
   assert.equal(assets({ "legacy/fit.json": null }).uncertain, true);
   assert.equal(assets({ "legacy/fit.json": null }).needed, false);
@@ -1238,8 +1256,13 @@ test("regression: a page loaded after the message was copied looks for the repos
   notice = window.BL.characterMove.create({ onChange() {} });
   await new Promise(resolve => setImmediate(resolve));
   assert.match(notice.title, /Recheck/, "a timeout on reload keeps the recent handoff active");
+  const toasts = [];
+  window.BL.hud = { toast: message => toasts.push(message) };
   files["portrait.png"] = true;
+  reply.migrationProgress = { live: true, reviewedBackup: true };
   await tick();
+  assert.equal(toasts.length, 1);
+  assert.match(toasts[0], /reviewed offline copy/);
   assert.equal(calls.at(-1), "/api/characters/repo?migration=1", "metadata retries can see a newly synced portrait");
   assert.equal(notice.needed, false, "a portrait-only push clears the card without a new body");
   notice.dispose();
