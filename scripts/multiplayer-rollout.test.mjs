@@ -140,6 +140,25 @@ test("rule: a known failure outranks incomplete evidence and never echoes the su
     assert.deepEqual(result.breaches, ["gate0.hazards." + k]);
     assert.ok(!JSON.stringify(result).includes("fixture"));
   }
+  const partial = records(3), gate = partial[3], c = gate.cases.distributed;
+  delete gate.accounting.source;
+  delete gate.joinOffered;
+  c.joinMs = { p95: 2000 };
+  c.tickLateMs = { p95: 55 };
+  c.audioGapMs = { worst: 4 };
+  const [row] = gate.accounting.rows;
+  gate.accounting.rows.pop();
+  row.network.balancing.repairs = 1;
+  delete row.frames;
+  row.forecastUsd = 3;
+  delete row.cleanup;
+  c.recovery.linkMs = 30001;
+  const result = assess(partial);
+  assert.equal(result.decision, "revert");
+  for (const field of ["distributed.tickLateMs", "distributed.audioGapMs", "distributed.joinMs", "accounting.distributed.pendingRepairs",
+    "accounting.distributed.capUsd", "accounting.distributed.linkMs"])
+    assert.ok(result.breaches.includes("gate3." + field), field);
+  assert.ok(result.missing.includes("gate3.accounting.rows"));
   const chain = records();
   chain[0].drills.cleanup.passed = false;
   assert.equal(assess(chain).decision, "revert");
@@ -444,7 +463,7 @@ test("rule: unmonitored or truncated work cannot advance and known cost breaches
     r.runUsd = r.limits.runUsd = r.accounting.rows[0].actualUsd;
     assert.equal(assess(chain).decision, "hold", String(change));
   }
-  for (const change of [{ maxGapMs: 15000 }, { tailMicros: 2000001 }]) {
+  for (const change of [{ maxGapMs: 15000 }, { tailMicros: 2000001, spentMicros: null }, { spentMicros: 2000001, tailMicros: null }]) {
     const chain = records(), row = chain[0].accounting.rows[0];
     row.cleanup = null;
     Object.assign(row.monitor, change);

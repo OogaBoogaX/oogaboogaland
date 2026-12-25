@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { readFileSync, readdirSync } from "node:fs";
 import { test } from "node:test";
-import { CONTEXT, EXPIRES_HOURS, SWITCH, SWITCH_COMMIT, createCheck, policyOf, protectedFile } from "../../scripts/review-check.mjs";
+import { CONTEXT, EXPIRES_HOURS, SWITCH, SWITCH_COMMIT, createCheck, policyOf, protectedFile, reachable } from "../../scripts/review-check.mjs";
 import { OPERATORS } from "../../scripts/character-operators.mjs";
 
 const BOT = "private-app[bot]", HEAD = "a".repeat(40), OLD = "b".repeat(40), BASE = "c".repeat(40), QUEUED = "d".repeat(40);
@@ -60,6 +60,9 @@ test("what runs with a secret or builds the site is protected, through its impor
   assert.ok(named.length > 20);
   assert.deepEqual(open(named), [], "every script a workflow runs");
   assert.deepEqual(open(["scripts/multiplayer-release.mjs", "scripts/multiplayer-tree.mjs", "scripts/partition-config.mjs"]), [], "deployment profile and preview checks");
+  // The companion PR supplies the child. Check the import walk independently of the filename rule.
+  if (readdirSync(new URL("scripts/", root)).includes("partition-config.mjs"))
+    assert.ok(reachable().has("scripts/partition-config.mjs"), "follow the release renderer's child process");
   assert.deepEqual(open(["scripts/character-identity.mjs", "scripts/character-account-rename.mjs", "src/js/contributor-identities.js", "src/js/profile-policy.js",
     "scripts/distribution-modules.mjs", "scripts/distribution-audio.mjs", "scripts/ooga-chat.mjs"]), [], "what they and the Workers import");
   assert.deepEqual(open(["src/js/equipment-hats.js", "src/js/equipment-wardrobe.js"]), [], "run by name");

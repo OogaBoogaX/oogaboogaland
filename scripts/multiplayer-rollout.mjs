@@ -351,8 +351,9 @@ function checkOperations(row, { flags, drainVenues }, path, require, breach) {
   require(validMonitor(row), path + "monitor");
   require(m?.mode !== "cost" && m?.uncoveredMicros === 0, path + "reserve");
   breach(m?.maxGapMs >= 15000 || count(m?.at) && row.endMs - m.at >= 15000, path + "meterLost");
-  breach(count(m?.spentMicros) && count(m.tailMicros)
-    && m.spentMicros + m.tailMicros > Math.round(row.capUsd * 1e6), path + "providerBudget");
+  const spent = count(m?.spentMicros) ? m.spentMicros : 0;
+  const tail = count(m?.tailMicros) ? m.tailMicros : 0;
+  breach(finite(row.capUsd) && spent + tail > Math.round(row.capUsd * 1e6), path + "providerBudget");
   if (row.islandDrain != null || flags?.transport === "canary" && flags?.placement === "canary")
     require(validDrain(row) && inventory(drainVenues) && drainVenues.length === row.islandDrain.venues.length &&
       drainVenues.every(name => row.islandDrain.venues.includes(name)), path + "islandDrain");
@@ -396,7 +397,6 @@ function checkRecovery(row, c, flags, limits, path, require, breach) {
     const ms = c?.recovery?.[name];
     require(evidence(c?.recovery?.ref) && count(ms) && ms <= row.endMs - row.startMs
       && finite(limit) && limit > 0, path + name);
-    breach(count(ms) && finite(limit) && ms > limit, path + name);
   };
   if (active) {
     require(flags?.transport !== "off" && t.reconnects > 0 && t.baselines > 0 && t.replies > 0
@@ -472,29 +472,36 @@ function checkCosts(r, names, started, finished, path, require, breach) {
   require(a?.monthlyUsd === r.monthlyUsd, path + "monthlyUsd");
   require(typeof a?.exceedsCap === "boolean", path + "exceedsCap");
   breach(a?.exceedsCap === true, path + "exceedsCap");
-  if (!Array.isArray(a?.rows) || a.rows.length !== names.length) {
-    require(false, path + "rows");
-    return;
+  const rows = Array.isArray(a?.rows) ? a.rows : [];
+  require(rows.length === names.length, path + "rows");
+  // A missing receipt cannot hide a slow recovery, even if the entire row is absent.
+  for (const name of names) {
+    const recovery = r.cases?.[name]?.recovery;
+    for (const [key, limit] of [["linkMs", r.limits?.linkResetMs], ["placementMs", r.limits?.placementMs]])
+      breach(finite(recovery?.[key]) && finite(limit) && recovery[key] > limit, path + name + "." + key);
   }
   const capacity = r.destinationCapacity;
   require(count(capacity) && capacity >= 32 && capacity <= 1000, path + "destinationCapacity");
   if (capacity > 32) require(names.some(name => r.cases?.[name]?.venue != null), path + "venue");
   let total = 0, previous = started;
-  for (const [i, name] of names.entries()) {
-    const row = a.rows[i], c = r.cases?.[name];
-    if (a.source === "crowd-staging" && row) {
+  for (const [i, row] of rows.entries()) {
+    // Keep the order check below. For incomplete reports associate failures with
+    // the recorded run when possible, and never print an untrusted identifier.
+    const name = names.find(k => row?.runId && r.cases?.[k]?.runId === row.runId) ?? names[i] ?? "extra";
+    const c = r.cases?.[name];
+    if (row && a.source !== "offline") {
       checkOperations(row, r, path + name + ".", require, breach);
       checkVenue(row, c?.venue, capacity, path + name + ".venue.", require, breach);
       checkLifecycle(row, c, r, path + name + ".lifecycle.", require, breach);
       checkRecovery(row, c, r.flags, r.limits, path + name + ".", require, breach);
     }
+    breach(finite(row?.capUsd) && priceFields.some(k => finite(row[k]) && row[k] > row.capUsd), path + name + ".capUsd");
     if (!validRow(row)) {
       require(false, path + name);
       continue;
     }
-    require(row.runId === c?.runId && row.seed === r.seed && row.players >= c?.actual?.signedIn
+    require(name === names[i] && row.runId === c?.runId && row.seed === r.seed && row.players >= c?.actual?.signedIn
       && row.startMs >= previous && row.endMs <= finished, path + name);
-    breach(Math.max(row.actualUsd, row.expectedUsd, row.forecastUsd, row.estimateUsd) > row.capUsd, path + name + ".capUsd");
     total += row.actualUsd;
     previous = row.islandDrain?.confirmedMs ?? row.cleanup?.confirmedMs ?? row.endMs;
     require(previous <= finished, path + name + ".cleanupWindow");
@@ -576,17 +583,19 @@ export const assess = (records, now = Date.now()) => {
       }
       const metric = (key, samples, ceiling, strict = false, worst = false) => {
         const m = samples ?? {};
-        const valid = [m.p95, m.p99, m.worst].every(finite) && m.p95 <= m.p99 && m.p99 <= m.worst
-          && finite(ceiling) && (worst || ceiling > 0);
-        require(valid, prefix + key);
-        if (valid) breach(strict ? m.p95 >= ceiling : (worst ? m.worst : m.p95) > ceiling, prefix + key);
+        const samplesMs = [m.p95, m.p99, m.worst], bounded = finite(ceiling) && (worst || ceiling > 0);
+        require(bounded && samplesMs.every(finite) && m.p95 <= m.p99 && m.p99 <= m.worst, prefix + key);
+        // A percentile above an absolute gap limit proves the worst exceeded it too.
+        // Only the p95 can establish a breach of a p95 limit.
+        if (bounded) breach(worst ? samplesMs.some(ms => finite(ms) && ms > ceiling)
+          : finite(m.p95) && (strict ? m.p95 >= ceiling : m.p95 > ceiling), prefix + key);
       };
       metric("tickLateMs", c.tickLateMs, limits.tickLateMs, true);
       metric("mirrorMs", c.mirrorMs, limits.mirrorMs, true);
       metric("inputMs", c.inputMs, limits.inputMs);
       metric("audioGapMs", c.audioGapMs, limits.audioGapMs, false, true);
-      if (r.joinOffered === true) metric("joinMs", c.joinMs, limits.joinMs, true);
-      else require(c.joinMs === null, prefix + "joinMs");
+      if (r.joinOffered !== true) require(c.joinMs === null, prefix + "joinMs");
+      if (r.joinOffered === true || c.joinMs != null) metric("joinMs", c.joinMs, limits.joinMs, true);
       require(Array.isArray(c.phones) && c.phones.length > 0 && c.phones.length <= 32, prefix + "phones");
       if (Array.isArray(c.phones)) for (const [j, phone] of c.phones.slice(0, 32).entries()) {
         require(label(phone?.model), prefix + "phones." + j + ".model");
