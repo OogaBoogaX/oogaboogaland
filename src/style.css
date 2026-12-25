@@ -18984,6 +18984,62 @@ body[data-active-scene="studio"] .rail > :is(.account-top, .notification-bell, #
 #curve-stage #curve-leave { color: #ffb4a6; }
 #curve-stage #curve-class-panel button:hover { text-decoration: underline; }
 
+/* Raid keeps the player choice and controller mark separate from the play actions. */
+#raid-intro :is(.game-intro-goal,.game-rules li), #raid-rows {
+  border: 0; border-radius: 0; box-shadow: none; background: none; padding-inline: 0;
+}
+#raid-intro .game-rules { row-gap: 0; }
+#raid-intro .game-rules li { border-top: 1px solid var(--ui-edge); }
+#raid-intro .game-rules :is(b,small) { white-space: normal; overflow-wrap: anywhere; }
+#raid-intro .actions, #raid-pause .actions, #raid-results .actions {
+  display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 6px; align-items: stretch;
+}
+#raid .actions button, #raid .raid-start-step {
+  min-height: 44px; height: auto; margin: 0; padding: 6px 8px; border: 0; box-shadow: none;
+  border-radius: var(--ui-r-in); letter-spacing: normal;
+}
+#raid :is(.raid-start-step,.actions button):focus-visible { outline: 2px solid var(--accent-text); outline-offset: 2px; }
+#raid-pause .raid-pause-help, #raid-summary { line-height: 1.45; margin-block: 12px; }
+#raid-pause [data-action="raid-resume"], #raid-secrets .actions button { background: #f5c542; color: var(--accent-ink); }
+#raid-rows li { align-items: baseline; box-shadow: none; border-color: var(--ui-edge); }
+#raid-secrets:not([hidden]) {
+  display: flex; flex-direction: column; gap: 8px; padding: 16px; border: 1px solid var(--ui-edge);
+  background: #191b1a; box-shadow: 0 0 0 100vmax #08060480;
+  max-height: calc(100% - 32px - var(--safe-top) - var(--safe-bottom));
+}
+#raid-secrets h2 { filter: none; }
+#raid-secrets .raid-secret-list { min-height: 44px; overflow: auto; overscroll-behavior: contain; gap: 0 14px; margin: 0; }
+#raid-secrets .raid-secret-list li { min-width: 0; border-top: 1px solid var(--ui-edge); }
+#raid-secrets .raid-secret {
+  grid-template-columns: minmax(0,1fr) auto; gap: 2px 6px; padding: 6px 3px; height: 100%; min-height: 46px;
+  border: 0; background: none; box-shadow: none; color: var(--ui-text); outline-offset: -2px;
+}
+#raid-secrets .raid-secret:not([data-locked="true"]):hover { background: var(--ui-face-hover); }
+#raid-secrets .raid-secret b { font: 650 13px/1.2 var(--ui-font); white-space: normal; }
+#raid-secrets .raid-secret small { color: #c9c4b9; font: 11px/1.3 var(--ui-font); }
+#raid-secrets .raid-secret[data-locked="true"] i { background: none; padding: 0; color: var(--ui-gold-bright); }
+@media (forced-colors: none) {
+  #raid-secrets .raid-secret[data-locked="false"] i {
+    font-size: 0; padding: 0; width: 36px; height: 20px; border-radius: var(--ui-r-pill);
+    background: radial-gradient(circle at 10px center,var(--ui-text) 6.5px,transparent 7.5px) #565b59;
+  }
+  #raid-secrets .raid-secret[aria-pressed="true"] i {
+    background: radial-gradient(circle at 26px center,#14231d 6.5px,transparent 7.5px) var(--ui-on);
+  }
+}
+#raid-secrets .raid-secrets-help { margin: 0; color: var(--ui-text); font: 13px/1.4 var(--ui-font); }
+#raid-secrets .actions { margin: 0; }
+#raid-secrets .actions button { width: 100%; }
+#raid .raid-card { width: max-content; padding: 10px 20px; border-width: 1px; background: #171411eb; box-shadow: 0 4px 14px #0006; }
+#raid .raid-card-kicker { font: 700 12px/1.2 var(--ui-font); letter-spacing: .12em; margin-bottom: 5px; }
+#raid .raid-card h2 { line-height: 1.15; }
+#raid .raid-card [data-sign] { max-width: 100%; }
+@media (max-height: 500px) {
+  #raid-secrets:not([hidden]) { padding: 10px 14px; gap: 5px; }
+  #raid-secrets .game-intro-kicker { display: none; }
+  #raid .raid-card { padding: 6px 12px; }
+}
+
 /* All eleven chapters stay reachable by name. Snap to whole targets on a narrow strip. */
 #curve-lab[open] nav { gap: 2px; padding-inline: 6px; scroll-snap-type: x proximity; }
 #curve-lab[open] nav button { scroll-snap-align: center; padding-inline: 7px; font-size: 13px; }
