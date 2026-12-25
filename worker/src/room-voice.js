@@ -23,6 +23,7 @@ async function retire(control, lease) {
 }
 
 async function refresh(room, p, lease, control) {
+  let until = 0;
   try {
     const epoch = await control.command({ op: "epoch" });
     if (!epoch?.ok || p.roomVoice !== lease) return;
@@ -31,11 +32,12 @@ async function refresh(room, p, lease, control) {
       grant: { room: true, local: true, links: false, serial: lease.serial, until: Date.now() + 10000,
         listener: lease.listener, version: lease.version, canPublish: !!lease.version } });
     if (p.roomVoice !== lease || room.players.get(p.id) !== p) return retire(control, lease);
-    if (result?.ok && result.expiresAt > Date.now()) lease.expiresAt = result.expiresAt;
+    if (result?.ok && result.expiresAt > Date.now()) until = result.expiresAt;
   } catch { /* A failed or lost response grants nothing. Retry on the next confirmed assignment. */ }
   finally {
     lease.pending = null;
-    if (!lease.expiresAt && p.roomVoice === lease) p.roomVoice = null;
+    lease.expiresAt = until;
+    if (!until && p.roomVoice === lease) p.roomVoice = null;
   }
 }
 
@@ -55,8 +57,9 @@ export function roomVoice(room, p, assignment) {
   }
   if (!active) return;
   const { id, session, owner, generation, zone } = assignment;
-  const lease = p.roomVoice = { key: { id, session, owner, generation, zone }, listener, version,
-    revision: v.version, serial: serial(room), started: Date.now(), expiresAt: 0 };
+  // The grant being renewed stays good until its own end or the reply, whichever is first.
+  const lease = p.roomVoice = { key: { id, session, owner, generation, zone }, listener, version, revision: v.version,
+    serial: serial(room), started: Date.now(), epoch: unchanged ? old.epoch : undefined, expiresAt: unchanged ? old.expiresAt : 0 };
   lease.pending = refresh(room, p, lease, control);
   room.background(lease.pending);
 }

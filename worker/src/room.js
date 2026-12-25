@@ -34,6 +34,8 @@ import { BedroomPrivacy } from "./bedroom-privacy.js";
 import * as protocol from "./protocol.js";
 import { multiplayerRuntime } from "./multiplayer-runtime.js";
 import { DurableObject } from "cloudflare:workers";
+import { roomVoiceReceiver, receiverOffer, answerReceiver, cancelReceiverOffer } from "./room-voice-receiver.js";
+import { wideAttachment, retireReceiver, restoreReceivers, saveVoiceJobs, loadVoiceJobs } from "./receiver-state.js";
 import {
   LOCKABLE_ROOMS,
   bedroomsEnabled, bedroomPrivacy, interiors, outlook, rollers, pokerSuites, pokerService, pokerSlotFloor, TREASURY, CABINETS, hockey, block, BLOCK, duel, tessQueue, CLOSE_KICK, CLOSE_PROTOCOL, CLOSE_ERROR, CLOSE_RECONNECT, HOLD_MS, MAX_PLAYERS, MOVE_HZ, STALE_MS, SWEEP_MS, MEMBER_SWEEP_MS, CLEANUP_MS, TICK_HZ,
@@ -45,7 +47,7 @@ import {
   PM_FEATURE, PM_HZ, PM_BURST, PM_INVITE_HZ, PM_INVITE_BURST, PM_CONTROL_HZ, PM_CONTROL_BURST, PM_INVITES, PM_BLOCKS, PM_ACCOUNT_KEEP,
   callFeatures, callOn, LINK_FEATURE, LINK_HZ, LINK_BURST, LINK_WANTS, LINK_ACCOUNTS, voiceLinked, restoreLinks, storedLinks, linkView, inVoice,
   chatLog, flooding, floodList, IDLE_MS, castIndex, bodyName, ownedBody, electHost, npcFollowers, claimRefusal, fromRail, toRail, tableListeners, parseClientMessage, playerFromHeaders, spawnPoint, takeToken, voicePeers,
-  broadcastWire, BLEND, BLEND_HZ, seenTogether, poseTier, TIERED_GROUPS, POSE_FULL, POSE_REDUCED, POSE_HELD, POSE_EVERY, inspectReporter, INSPECT_FEATURE, worldReporter, audienceRoom, commonsRoom, chatMembersRoom, equipmentRoom, roomFeeds, sessionGone, cleanupPass,
+  broadcastWire, BLEND, BLEND_HZ, seenTogether, poseTier, TIERED_GROUPS, POSE_FULL, POSE_REDUCED, POSE_HELD, POSE_EVERY, inspectReporter, INSPECT_FEATURE, worldReporter, audienceRoom, commonsRoom, chatMembersRoom, equipmentRoom, roomFeeds, sessionGone, cleanupPass, CLEANUP_BUDGET_MS,
   roomRoster, ROSTER_FEATURE, BedroomLaptop, laptopEnabled, VIDEO, AUDIO,
 } from "./protocol.js";
 import { randomToken, sha256Hex } from "./crypto.js";
@@ -249,6 +251,8 @@ export class Room extends DurableObject {
     // Until the stored voice links load, the island's word to the Audience waits (room-audience.js `world`): sent sooner,
     // it would name no linked partner and close every pull a partner in Ooga Chat holds.
     this.linksReady = false;
+    // Until the stored receivers load, a woken socket names its checkpoint without the MIDs in it (receiver-state.js).
+    this.receiversReady = false;
     this.doorQueue = [];
     this.doorActive = null;
     this.doorPasses = new Map();
@@ -284,10 +288,20 @@ export class Room extends DurableObject {
         this.studio.hands = [...new Set((Array.isArray(this.studio.hands) ? this.studio.hands : []).filter(seated))].slice(0, this.capacity);
         this.studio.invited = this.studio.mode === "qa" ? [...new Set((Array.isArray(this.studio.invited) ? this.studio.invited : []).filter(seated))].slice(0, this.capacity) : [];
       }, () => { this.studio = studioState(); });
+      // Reading the records is part of the storage read, as the links' pages are below. A partial list must never reach
+      // saveVoiceJobs, which would drop every job left out of it.
+      let records;
       await this.restoring("voiceCleanup", (jobs) => {
-        if (jobs !== undefined && (!Array.isArray(jobs) || !jobs.every(cleanupJob))) throw new InvalidStoredValue("voiceCleanup is not a list of jobs");
-        this.cleanupJobs = jobs || [];
+        if (jobs?.individual === true) records = "individual";
+        else if (Number.isSafeInteger(jobs?.slots) && jobs.slots > 0 && jobs.slots <= CLEANUP_JOBS_MAX + 2 * MAX_PLAYERS) records = jobs.slots;
+        else if (jobs !== undefined && (!Array.isArray(jobs) || !jobs.every(cleanupJob))) throw new InvalidStoredValue("voiceCleanup is not a list of jobs");
+        this.cleanupJobs = !records && jobs || [];
       });
+      if (records) this.cleanupJobs = (await loadVoiceJobs(this, records)).filter(cleanupJob);
+      if (this.wideReceiver() || multiplayerRuntime(this.env) && this.env.VOICE_WIDE === "drain" ||
+          [...this.players.values()].some(p => p.voice?.wide))
+        await restoreReceivers(this);
+      this.receiversReady = true;
       // Ooga Chat's speakers the island's open outdoor grants hear (#666), as the Audience last sent them.
       await this.restoring("chatVoices", (stored) => {
         this.chatVoices = new Map((Array.isArray(stored) ? stored : []).filter((e) => Array.isArray(e) && Number.isSafeInteger(e[0]) && typeof e[1] === "string"));
@@ -351,6 +365,8 @@ export class Room extends DurableObject {
       if (this.bedrooms) await this.bedrooms.refresh();
       this.linksReady = true;
       audienceRoom.restore(this);
+      // A rollback must reach even a quiet receiver that survived a deployment.
+      if ([...this.players.values()].some(p => p.voice?.suppress)) this.updateVoice();
       await this.restoring("chalk", async (chalk) => {
         const marks = chalk && CHALK.restore(chalk.marks);
         // A board stored before the board grew (no `v`) is widened as it loads; the next save stores it widened.
@@ -1801,6 +1817,7 @@ export class Room extends DurableObject {
       ...(lighting.enabled(this.env) && !this.aquarium && this.bedrooms ? { lighting: true } : {}),
       ...(this.aquarium || this.casino ? { features: [DANCE_FEATURE, CHAT_FEATURE, ...callFeatures(this.env), PM_FEATURE, REACT_FEATURE, HAND_EMOJI_FEATURE, LINK_FEATURE, ...shared] }
         : { features: ["broadcast-v1", PROP_FEATURE, tessQueue.FEATURE, CABINETS.FEATURE, CABINETS.OUTDOOR_FEATURE, "door", ROOM_LOCK_FEATURE, DANCE_FEATURE, CHAT_FEATURE, ...callFeatures(this.env), ...chatMembersRoom.features(this), PM_FEATURE, CHALK_FEATURE, "hockey-v4", BLOCK.FEATURE, duel.FEATURE, REACT_FEATURE, HAND_EMOJI_FEATURE, LINK_FEATURE, ...audienceRoom.features(this), ...shared] }),
+      ...(!this.copy && this.wideReceiver() ? { wideVoice: true } : {}),
       // The account speaks from Ooga Chat on another device: this page's own voice waits for the visitor's word.
       ...(this.roster ? { siteRoster: this.roster.welcome(p) } : {}),
       ...(audienceRoom.elsewhere(this, p.id) || this.onChatStage(p.id) && !p.call ? { voiceElsewhere: true } : {}),
@@ -3343,10 +3360,14 @@ export class Room extends DurableObject {
       const tables = Array.isArray(p.pokerNear) && table.length ? table.map((id) => this.players.get(id).pokerVoice) : [];
       const near = tableListeners(this.players.values(), p);
       const sig = peers.map((id, i) => `${id}:${gens[i]}`).join(",") + (listeners === undefined ? "" : `|${listeners}`) + (ears ? `+${ears}` : "") + (rail.length ? `r${rail.join()}` : "") + (near ? `n${near}` : "") + (table.length ? `t${table.join()}` : "") + (tables.length ? `T${tables.join()}` : "");
-      if (p.sent === sig) continue;
+      const suppress = multiplayerRuntime(this.env) && this.env.VOICE_SUPPRESS === "1" &&
+        !!p.voice.sub && !p.voice.passive && p.zone === "outside" && !p.call && !this.copy && !this.aquarium;
+      if (p.sent === sig && !!p.voice.suppress === suppress) continue;
+      if (suppress) p.voice.suppress = true;
+      else delete p.voice.suppress;
       p.sent = sig;
       p.ws.serializeAttachment(this.attachment(p));
-      this.send(p.ws, { t: "voice", peers, gens, ...(this.aquarium ? { zone: pokerSuites.zoneOf(p) } : {}), ...(listeners === undefined ? {} : { listeners }), ...(ears ? { ears } : {}), ...(rail.length ? { rail } : {}), ...(near ? { near } : {}), ...(table.length ? { table } : {}), ...(tables.length ? { tables } : {}) });
+      this.send(p.ws, { t: "voice", peers, gens, ...(suppress ? { suppress: true } : {}), ...(this.aquarium ? { zone: pokerSuites.zoneOf(p) } : {}), ...(listeners === undefined ? {} : { listeners }), ...(ears ? { ears } : {}), ...(rail.length ? { rail } : {}), ...(near ? { near } : {}), ...(table.length ? { table } : {}), ...(tables.length ? { tables } : {}) });
     }
   }
 
@@ -3541,6 +3562,24 @@ export class Room extends DurableObject {
     return result;
   }
 
+  wideReceiver() { return multiplayerRuntime(this.env) && this.env.VOICE_WIDE === "1"; }
+  cleanupCapacity() { return this.capacity > 32 ? 2 * this.capacity : CLEANUP_JOBS_MAX; }
+
+  receiverSignalling() {
+    const env = this.env;
+    return multiplayerRuntime(env) && (env.VOICE_WIDE === "1" || env.VOICE_VERIFY_ROOM === "1" ||
+      env.VOICE_SUPPRESS === "1" || env.SITE_VOICE === "1");
+  }
+
+  attachmentReceiver(p, data) {
+    // Neither the complete live MID map nor the peer signature fits a busy socket.
+    if (this.wideReceiver() || p.voice?.wide) wideAttachment(this, p, data);
+  }
+
+  receiverChanged(p) {
+    if (p.voice.wide) p.voice.wideRevision = (p.voice.wideRevision || 0) + 1;
+  }
+
   async voiceOperation(op, request, expected) {
     const json = (data, status = 200) => new Response(JSON.stringify(data), { status, headers: { "content-type": "application/json" } });
     const started = Date.now();
@@ -3565,6 +3604,7 @@ export class Room extends DurableObject {
     let generation = voice.version || 0;
     const current = () => {
       return this.players.get(p.id) === p && p.voice === voice && (voice.version || 0) === generation
+        && (cleanup || !this.socketHome || p.seat?.until > Date.now() && p.seat.source === this.ctx.id.name)
         && (cleanup || !!ownedBody(this.cast, p.login, p.contributor, p.id));
     };
     if (this.studio && this.studio.hostId && !studioHostAllowed(this.env, this.studio.hostId)) this.suspendStudio();
@@ -3640,8 +3680,13 @@ export class Room extends DurableObject {
       }
       if (op === "pull") {
         if (!p.voice.sub || !Array.isArray(body.ids)) return json({ error: "bad pull" }, 400);
-        const allowed = new Set(this.voicePlan().get(p.id) || []);
-        if (Object.keys(p.voice.mids || {}).length >= 64) return json({ error: "close old subscriptions first" }, 409);
+        if (p.receiverOffer) return json({ error: "answer pending" }, 409);
+        const verify = this.env?.ENVIRONMENT === "staging" && this.env.VOICE_VERIFY_ROOM === "1";
+        const capacity = this.wideReceiver() ? 1200 : 64;
+        if ((verify || capacity > 64) && body.ids.length > 64) return json({ error: "too many subscriptions" }, 409);
+        const batch = new Set(body.ids.slice(0, 64));
+        const allowed = new Set(this.voicePlan(p, batch).get(p.id) || []);
+        if (Object.keys(p.voice.mids || {}).length >= capacity) return json({ error: "close old subscriptions first" }, 409);
         const tracks = [], requested = new Map();
         const ids = new Set(body.ids.slice(0, 64));
         const bridge = this.siteBridge();
@@ -3658,12 +3703,20 @@ export class Room extends DurableObject {
           requested.set(pub, { id, track, gen: src.gen, remote: remote?.has(id), proof: src.proof });
         }
         if (!tracks.length) return json({ tracks: [], requiresImmediateRenegotiation: false });
-        if (Object.keys(p.voice.mids || {}).length + tracks.length > 64) return json({ error: "close old subscriptions first" }, 409);
+        if (Object.keys(p.voice.mids || {}).length + tracks.length > capacity) return json({ error: "close old subscriptions first" }, 409);
         const receivingSession = p.voice.sub;
+        const check = verify && roomVoiceReceiver(this, p, requested);
+        if (check && (!await check() || !current() || p.voice.sub !== receivingSession))
+          return json({ error: "voice membership changed" }, 409);
         let res;
         try { res = await this.sfu.newTracks(receivingSession, { tracks }); } catch (err) {
           // Unknown MIDs after timeout: abandon this receiver and inspect its server allocations.
-          if (p.voice.sub === receivingSession) { p.voice.sub = null; p.voice.mids = {}; p.sent = null; p.ws.serializeAttachment(this.attachment(p)); }
+          if (p.voice.sub === receivingSession) {
+            if (p.voice.wide) retireReceiver(this, p.voice);
+            p.voice.sub = null; p.voice.mids = {}; delete p.voice.reopened;
+            p.voice.answerPending = false; p.sent = null;
+            p.ws.serializeAttachment(this.attachment(p));
+          }
           await this.queueClose(receivingSession, [], true, true); throw err;
         }
         // The serialized operation ends before the page answers. Keep the offer with its receiver across sleep.
@@ -3675,8 +3728,8 @@ export class Room extends DurableObject {
         // A zone, body, socket, permission or publication can change while the SFU request is in flight. Keep
         // only the tracks still eligible (same publisher session and track) and close every other one, through
         // the retried cleanup queue, before its descriptor reaches the page.
-        const live = current() && p.voice.sub === receivingSession;
-        const allowedNow = live ? new Set(this.voicePlan().get(p.id) || []) : new Set();
+        const live = (!check || await check()) && current() && p.voice.sub === receivingSession;
+        const allowedNow = live ? new Set(this.voicePlan(p, batch).get(p.id) || []) : new Set();
         const kept = [], close = [];
         for (const t of res.tracks || []) {
           const asked = requested.get(t.sessionId);
@@ -3691,11 +3744,18 @@ export class Room extends DurableObject {
         if (live) {
           p.voice.mids = p.voice.mids || {};
           for (const t of kept) if (!t.errorCode && typeof t.mid === "string") p.voice.mids[t.mid] = t.id;
+          this.receiverChanged(p);
           p.ws.serializeAttachment(this.attachment(p));
         }
         if (close.length) await this.queueClose(receivingSession, close);
         if (!live) return json({ error: "voice membership changed" }, 409);
+        let offer;
+        if (this.receiverSignalling() && res.requiresImmediateRenegotiation) {
+          if (!current() || p.voice.sub !== receivingSession) return json({ error: "voice membership changed" }, 409);
+          offer = receiverOffer(this, p, requested, kept);
+        }
         return json({
+          ...(offer ? { offer } : {}),
           tracks: kept,
           sessionDescription: res.sessionDescription,
           requiresImmediateRenegotiation: !!res.requiresImmediateRenegotiation,
@@ -3704,7 +3764,9 @@ export class Room extends DurableObject {
       if (op === "renegotiate") {
         if (!p.voice.sub || typeof body.sdp !== "string") return json({ error: "bad renegotiate" }, 400);
         const session = voice.sub;
-        await this.sfu.renegotiate(session, body.sdp);
+        if (this.receiverSignalling() || p.receiverOffer || body.offer !== undefined) {
+          if (!await answerReceiver(this, p, body, current)) return json({ error: "voice offer expired" }, 409);
+        } else await this.sfu.renegotiate(session, body.sdp);
         if (p.voice === voice && voice.sub === session && voice.answerPending) {
           voice.answerPending = false;
           p.ws.serializeAttachment(this.attachment(p));
@@ -3716,6 +3778,7 @@ export class Room extends DurableObject {
         const mids = body.mids.filter((m) => typeof m === "string" && Object.hasOwn(p.voice.mids || {}, m)).slice(0, 64);
         if (mids.length) await this.queueClose(p.voice.sub, mids);
         for (const mid of mids) delete p.voice.mids[mid];
+        this.receiverChanged(p);
         p.ws.serializeAttachment(this.attachment(p));
         return json({ ok: true });
       }
@@ -4055,6 +4118,7 @@ export class Room extends DurableObject {
         const reopened = p.voice.reopened ||= {};
         for (const id of Object.keys(reopened)) if (!this.players.has(Number(id))) delete reopened[id];
         for (const mid of mids) { reopened[p.voice.mids[mid]] = (reopened[p.voice.mids[mid]] || 0) + 1; delete p.voice.mids[mid]; }
+        this.receiverChanged(p);
         p.ws.serializeAttachment(this.attachment(p));
       }
     }
@@ -4064,21 +4128,32 @@ export class Room extends DurableObject {
   background(task) { if (this.ctx && this.ctx.waitUntil) this.ctx.waitUntil(task); else task.catch(() => {}); }
 
   async clearVoiceKind(p, kind) {
+    if (kind === "sub" && p.receiverOffer) cancelReceiverOffer(p);
     const v = p.voice;
     v.version = (v.version || 0) + 1;
     const mids = kind === "pub" ? (v.pubMid ? [v.pubMid] : []) : Object.keys(v.mids || {});
     const session = v[kind]; v[kind] = null;
     if (kind === "pub") { v.track = v.pending = v.pubMid = null; }
-    else { v.mids = {}; v.answerPending = false; }
+    // Generation bumps belong to this receiver. Abandonment saves the
+    // socket before cleanup finishes, with no checkpoint for these maps.
+    else { v.mids = {}; delete v.reopened; v.answerPending = false; }
     if (p.roomVoice) this.voiceMovement(p, this.motion?.assignment(p));
     await this.queueClose(session, mids, !!session && !mids.length, true);
+    if (kind === "sub" && v.wide) retireReceiver(this, v);
   }
 
   async clearVoice(p) {
+    if (p.receiverOffer) cancelReceiverOffer(p);
     const old = p.voice;
     if (p.roomVoice) this.voiceMovement(p, null);
     p.voice = { pub: null, sub: null, track: null, pending: null, gen: old.gen || 0, mids: {}, pubMid: null };
     await Promise.all([this.queueClose(old.pub, old.pubMid ? [old.pubMid] : [], !!old.pub && !old.pubMid, true), this.queueClose(old.sub, Object.keys(old.mids || {}), !!old.sub && !Object.keys(old.mids || {}).length, true)]);
+    if (old.wide) retireReceiver(this, old);
+  }
+
+  saveCleanup() {
+    if (this.wideReceiver() || this.voiceSlots || this.voiceLedger || this.capacity > 32) return saveVoiceJobs(this);
+    return this.ctx.storage.put("voiceCleanup", this.cleanupJobs);
   }
 
   async queueClose(session, mids, inspect = false, deferred = false) {
@@ -4089,13 +4164,18 @@ export class Room extends DurableObject {
     // kept refusing never reached CLEANUP_MS.
     if (existing) { existing.revision = (existing.revision || 0) + 1; existing.mids = [...new Set(existing.mids.concat(mids))]; existing.midVersions = existing.midVersions || {}; for (const mid of mids) existing.midVersions[mid] = existing.revision; existing.inspect = existing.inspect || inspect; if (inspect) existing.inspectUntil = Date.now() + 20000; }
     else this.cleanupJobs.push({ session, at: Date.now(), revision: 0, mids: [...new Set(mids)], midVersions: Object.fromEntries(mids.map(mid => [mid, 0])), inspect, inspectUntil: inspect ? Date.now() + 20000 : 0 });
-    if (this.ctx && this.ctx.storage) await this.ctx.storage.put("voiceCleanup", this.cleanupJobs);
+    const queued = existing || this.cleanupJobs.at(-1);
+    if (this.ctx && this.ctx.storage) await this.saveCleanup();
     for (const p of this.players.values()) if (p.zone === STUDIO_ZONE) this.sendStudio(p);
     // Persist and arm the retry before upstream I/O. Retired sessions never hold up a new one.
     if (!this.cleanupAt) this.cleanupAt = Date.now() + SWEEP_MS;
     if (this.ctx && this.ctx.storage) await this.ensureSweep();
-    if (deferred) this.background(this.retryCleanup(session, true));
-    else await this.retryCleanup(session);
+    if (deferred) return this.background(this.retryCleanup(session, true));
+    await this.retryCleanup(session);
+    // Expiry or a missing session removes a job without confirming its
+    // tracks. Only a provider receipt takes the MIDs off the job itself.
+    // Someone else's track may have joined the same job meanwhile.
+    return !mids.some(mid => queued.mids.includes(mid));
   }
 
   // A full queue lets go of its oldest jobs for sessions no player holds any more, rather than refuse everyone's voice
@@ -4104,21 +4184,32 @@ export class Room extends DurableObject {
   // a queue full of those refuses. True when there is room.
   async shedCleanup() {
     const jobs = this.cleanupJobs || [];
-    if (jobs.length < CLEANUP_JOBS_MAX) return true;
+    const limit = this.cleanupCapacity();
+    if (jobs.length < limit) return true;
     const held = new Set();
     for (const p of this.players.values()) { if (p.voice.pub) held.add(p.voice.pub); if (p.voice.sub) held.add(p.voice.sub); }
     const busy = this.cleanupTasks || new Map();
     const free = jobs.filter(job => !held.has(job.session) && !busy.has(job.session)).sort((a, b) => (a.at || 0) - (b.at || 0));
-    const shed = free.slice(0, jobs.length - CLEANUP_JOBS_MAX + 1);
+    const shed = free.slice(0, jobs.length - limit + 1);
     if (!shed.length) return false;
     // In place: a cleanup run walking the queue checks each job is still in it before taking it.
     for (const job of shed) jobs.splice(jobs.indexOf(job), 1);
-    if (this.ctx && this.ctx.storage) await this.ctx.storage.put("voiceCleanup", this.cleanupJobs);
+    if (this.ctx && this.ctx.storage) await this.saveCleanup();
     return true;
   }
 
-  // One job: inspect the session if asked, close its mids, and leave the queue once the SFU confirms. Never throws.
-  async cleanupOne(job, background) {
+  // An SFU call closes 64 tracks, and a wide receiver can lose hundreds of sources at once: take the next batches in the
+  // same run, within one pass's budget, not one a sweep. Each is a task of its own, so a request for this session waits for
+  // one batch, closes one, and leaves the rest to follow it.
+  async cleanupBatches(job, background) {
+    const tried = new Set(), until = Date.now() + CLEANUP_BUDGET_MS;
+    while (await this.cleanupOne(job, background, tried) && Date.now() < until)
+      if (!background) return this.background(this.retryCleanup(job.session, true));
+  }
+
+  // One job: inspect the session if asked, close its next mids, and leave the queue once the SFU confirms. Never throws.
+  // True when it was answered and mids beyond this call's 64 are still to be tried.
+  async cleanupOne(job, background, tried) {
     const tasks = this.cleanupTasks ||= new Map();
     // Taken out only while still in the queue: a shed (`shedCleanup`) or another run may have taken it already.
     const done = () => { const i = this.cleanupJobs.indexOf(job); if (i >= 0) this.cleanupJobs.splice(i, 1); };
@@ -4154,7 +4245,8 @@ export class Room extends DurableObject {
           // even if those closes succeed: the timed-out allocation may still have left other tracks behind.
         }
       }
-      const mids = job.mids.slice();
+      const due = job.mids.filter(mid => !tried.has(mid)), mids = due.slice(0, 64);
+      for (const mid of mids) tried.add(mid);
       const versions = { ...(job.midVersions || {}) };
       if (mids.length) attempt.operation = "close";
       const res = mids.length ? await this.sfu.closeTracks(job.session, mids, background) : { tracks: [] };
@@ -4165,7 +4257,7 @@ export class Room extends DurableObject {
       // A close this pass sent that the SFU did not confirm; a mid queued while it was on its way is simply next.
       if (mids.some(mid => job.mids.includes(mid))) job.inspect = true;
       // A concurrent queue may have appended/reallocated owned MIDs while upstream was pending.
-      if (!inspected || (job.revision || 0) !== revision || job.mids.length || (job.inspect && Date.now() < job.inspectUntil)) return;
+      if (!inspected || (job.revision || 0) !== revision || job.mids.length || (job.inspect && Date.now() < job.inspectUntil)) return due.length > 64;
       done();
     } catch (err) {
       attempt.status = Number(err.status) || 0;
@@ -4181,13 +4273,13 @@ export class Room extends DurableObject {
     const running = (async () => {
       // A request waits for its own session's job alone; a wake's pass is bounded in time and runs a few jobs at once
       // (`cleanupPass`), what is left waiting for the next wake, which starts with the jobs this one never reached.
-      if (session) for (const job of this.cleanupJobs.filter(job => job.session === session)) await this.cleanupOne(job, background);
-      else await cleanupPass(this.cleanupJobs, job => this.cleanupOne(job, background));
+      if (session) for (const job of this.cleanupJobs.filter(job => job.session === session)) await this.cleanupBatches(job, background);
+      else await cleanupPass(this.cleanupJobs, job => this.cleanupBatches(job, background));
       // Remaining jobs retry at the next wake: at most a sweep interval away, and sooner if another wake comes first.
       if (!this.cleanupJobs.length) this.cleanupAt = 0;
       else if (!this.cleanupAt || this.cleanupAt <= Date.now()) this.cleanupAt = Date.now() + SWEEP_MS;
       if (this.ctx && this.ctx.storage) {
-        await this.ctx.storage.put("voiceCleanup", this.cleanupJobs);
+        await this.saveCleanup();
         if (this.cleanupJobs.length) await this.ensureSweep();
       }
       for (const p of this.players.values()) if (p.zone === STUDIO_ZONE) this.sendStudio(p);

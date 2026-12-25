@@ -46,7 +46,7 @@ export { worldReporter } from "./world-report.js";
 export { roomRoster, ROSTER_FEATURE } from "./room-roster.js";
 import { BACK_WHY } from "./inspect-report.js";
 // The voice cleanup queue's rules (sfu.js), here so the room takes them with the rest.
-export { sessionGone, cleanupPass } from "./sfu.js";
+export { sessionGone, cleanupPass, CLEANUP_BUDGET_MS } from "./sfu.js";
 import "../../src/js/block-wire.js";
 export const BLOCK = globalThis.BL.blockWire;
 import { parseStudioCommand, studioCanSpeak, STUDIO_ZONE } from "./studio-policy.js";
