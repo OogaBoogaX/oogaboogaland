@@ -414,6 +414,8 @@
     // save is the only one.
     town.subscribe((kind) => {
       if (kind === "renamed" && town.state.you) auth.renamed(town.state.you.display);
+      // Posting permission arrives after the socket goes live, and can change on a later welcome.
+      if (kind === "welcome" && state.audience.status === "unavailable") shell.update(state);
     });
     // Character Profiles (src/js/character-profile.js): one dialog a page, its code fetched on the first opening (the
     // `profile` chunk, and the `live` chunk with the game's renderer for its 3D Ooga). A name saved there is the

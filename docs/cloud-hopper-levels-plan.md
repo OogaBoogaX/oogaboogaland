@@ -532,12 +532,12 @@ milestone 8, L1 and L3 draw at the same rate and L2 faster (each spire one mesh 
   - a preview of the level's environment, with the level's number in the picture's
     top-left corner;
   - the level's name alone on its own single row;
-  - its route length and status (New, the player's best, or a lock and "Complete Level N
+  - its route length and status (New, the player's best, or a lock and "Finish level N
     to unlock") on the rows below.
-- **Layout.** Four cards in a row on desktop, a 2×2 grid on phones.
+- **Layout.** All five cards fit across a wide screen. On phones, swipe the row or scroll down the cabinet's two-column list.
 - **Choosing.** Arrows or Tab move between rows, a click or tap selects, and Enter or Space
   starts, keeping the existing fresh-press guard.
-- **Locked rows** still show the preview, with a lock and the line "Complete Level N to
+- **Locked rows** still show the preview, with a lock and the line "Finish level N to
   unlock". Play is disabled while one is selected.
 - **Default selection.** The level played last this session, otherwise the highest
   unlocked level not yet completed, otherwise the highest unlocked.
@@ -716,7 +716,7 @@ Checked in Node, in the global tier:
 - **A11.** In a fresh save only L1 is unlocked. A clean finish unlocks the next level, also
   when signed out and offline. A disqualification unlocks nothing. Reloading keeps it, and
   `resetAll` clears it.
-- **A12.** A locked row shows its preview and "Complete Level N to unlock", and cannot be
+- **A12.** A locked row shows its preview and "Finish level N to unlock", and cannot be
   started. Any unlocked level can be chosen and replayed.
 - **A13.** After a clean finish, Next level, Replay and Level select appear in that order,
   with Return to dock still available.

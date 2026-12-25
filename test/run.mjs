@@ -20449,7 +20449,7 @@ const oogaChatAppChecks = async () => {
       joined: r.first && r.joined.space === "on" && r.joined.title === "Sample Oak's chat" && r.joined.foot.includes("Ask to speak") && !r.joined.foot.includes("End chat") && r.joined.ranks === "host,cohost" && r.joined.asked === 2
         && r.joined.names === "sample-oak,sample-fern,sample-reed,sample-wren,sample-kite,sample-lark,sample-heron,sample contributor" && r.joined.rings === "chat,chat,chat" && /sample-fern, co-host, speaking, reconnecting/.test(r.joined.tiles),
       openStage: r.openSpeaking.invite === 0 && r.openSpeaking.openTag === 1 && r.openSpeaking.captures === 1,
-      offer: r.offer.offer === 1 && r.offer.offerHead === "The host invited you to co-host" && r.offer.focus === "Accept" && r.offer.offerInside
+      offer: r.offer.offer === 1 && r.offer.offerHead === "Become a co-host?" && r.offer.focus === "Accept" && r.offer.offerInside
         && /\(you\), co-host, speaking/.test(r.cohosting.tiles) && r.cohosting.notice === "You're a co-host now",
       offerAgain: r.offerAgain.offerHead === "You left the stage. Rejoin as co-host?" && /\(you\), listening, invited to co-host/.test(r.offerAgain.tiles) && r.offerAgain.offerInside
         && r.rejoined.foot.includes("Listen only") && r.rejoined.captures === r.cohosting.captures + 1,
@@ -20557,6 +20557,7 @@ const cloudHopperRecordChecks = async () => {
       H.setLevels({ selected: 3, unlocked: 2, bests: [0, 9500, 0, 0] }); H.show('intro');
       const locked = document.querySelector('.cloud-hopper-panel .game-intro-go:not([hidden])').disabled && text().includes('Loading global best');
       H.setHighscores({ highscores: {}, achieved: {} }); const empty = text() === 'No times yet' && button.hidden
+        && document.querySelector('.cloud-hopper-scores-status').textContent === 'No times yet'
         && !document.querySelector('.cloud-hopper-scores-empty');
       BL.net.state.me = { login: 'winner' }; H.setHighscores({ highscores: { winner: 19740 }, achieved: {} });
       const signed = text().includes('winner') && document.querySelector('.race-podium li').classList.contains('you');
@@ -20611,7 +20612,7 @@ const cloudHopperRecordChecks = async () => {
       return { result, hidden, disposed: !document.querySelector('.cloud-hopper-record, .cloud-hopper-panel, .cloud-hopper-hud') };
     })()`);
     record("cloud hopper record: results, hide and disposal release the timer UI", Object.values(lifecycle).every(Boolean), JSON.stringify(lifecycle));
-    // The level cards with five levels: one row at the size four always had, scrolling sideways to the rest; the
+    // The level cards fit across a wide desktop and scroll sideways on narrower screens. The
     // keys, a controller's focus and a touch swipe each reach Level 5, its ring never clipped by the row.
     // pad-focus.js hands its layer test to the gamepad as it loads; the fixture has no gamepad, so it gets a stand-in.
     await b.evaluate(`new Promise(done => { BL.gamepad = { setMenu: () => {} }; const s = document.createElement("script"); s.src = "../../src/js/pad-focus.js"; s.onload = () => done(true); document.head.append(s); })`);
@@ -20625,7 +20626,7 @@ const cloudHopperRecordChecks = async () => {
         ringInside: !ring || ring.left - 4 >= r.left && ring.right + 4 <= r.right && ring.top - 4 >= r.top && ring.bottom + 4 <= r.bottom };
     })()`);
     const press = async (key, code) => { for (const type of ["keyDown", "keyUp"]) await b.send("Input.dispatchKeyEvent", { type, key, code, windowsVirtualKeyCode: { ArrowRight: 39, ArrowLeft: 37 }[key] }); };
-    for (const [w, h, seen] of [[1440, 900, 4], [1280, 720, 4], [390, 844, 2], [844, 390, 4]]) {
+    for (const [w, h, seen] of [[1440, 900, 5], [1280, 720, 5], [960, 720, 4], [390, 844, 2], [844, 390, 4]]) {
       const touch = w < 900;
       await b.send("Emulation.setDeviceMetricsOverride", { width: w, height: h, deviceScaleFactor: 1, mobile: touch });
       await b.send("Emulation.setTouchEmulationEnabled", { enabled: touch, maxTouchPoints: touch ? 5 : 1 });
@@ -20634,7 +20635,7 @@ const cloudHopperRecordChecks = async () => {
         H.setLevels({ selected: 1, unlocked: 5, bests: [9500, 9500, 9500, 9500, 0] }); H.show('intro');
         document.querySelector('.cloud-hopper-level').focus(); return true; })()`);
       const first = await cardsIn();
-      const row = first.shown.filter(Boolean).length === seen && first.shown.slice(0, seen).every(Boolean) && !first.shown[4]
+      const row = first.shown.filter(Boolean).length === seen && first.shown.slice(0, seen).every(Boolean) && first.shown[4] === (seen === 5)
         && Math.abs(first.width - (first.inner - (seen - 1) * first.gap) / seen) < 1.5;
       for (let i = 0; i < 4; i++) await press("ArrowRight", "ArrowRight");
       const keys = await cardsIn();
@@ -20653,7 +20654,7 @@ const cloudHopperRecordChecks = async () => {
         swiped = (await cardsIn()).scrollLeft < from.scrollLeft - 100;
       }
       const menu = { row, keyed, padded, swiped };
-      record(`cloud hopper level menu ${w}x${h}: ${seen} cards at their size, scrolling to Level 5 by keys, controller${touch ? " and touch" : ""} with focus in view`, Object.values(menu).every(Boolean), JSON.stringify({ menu, first, keys, pad }));
+      record(`cloud hopper level menu ${w}x${h}: ${seen} cards at their size, reaching Level 5 by keys, controller${touch ? " and touch" : ""} with focus in view`, Object.values(menu).every(Boolean), JSON.stringify({ menu, first, keys, pad }));
       await b.screenshot(join(dir, `levels-${w}x${h}.png`));
     }
     await b.evaluate(`window.menuHud.dispose(), true`);
@@ -34807,7 +34808,7 @@ const hostedChatsIsland = (phone) => ({ name: phone ? "hosted chats island phone
     cohosting: /sample-pebble, co-host, speaking/.test(cohosted.tiles) && cohostMenu.menu === "View profile,Move to listener,Remove co-host privileges,Make host,Remove from chat"
       && /sample-pebble, speaking/.test(madeSpeaker.tiles) && !/sample-pebble, co-host/.test(madeSpeaker.tiles),
     slotsFull: full.disabled === "Make co-host" && full.why === "All 3 co-host slots are taken" && full.popInside && !/heron[^|]*co-host/.test(withdrawn.tiles),
-    offer: offer.offerHead === "The host invited you to co-host" && offer.focus === "Accept" && offer.offerInside && offer.layer && /\(you\), co-host, speaking/.test(cohosting.tiles),
+    offer: offer.offerHead === "Become a co-host?" && offer.focus === "Accept" && offer.offerInside && offer.layer && /\(you\), co-host, speaking/.test(cohosting.tiles),
     offerAgain: offerAgain.offerHead === "You left the stage. Rejoin as co-host?" && /\(you\), listening, invited to co-host/.test(offerAgain.tiles) && offerAgain.offerInside && rejoined.foot.includes("Listen only"),
     left: left.space === "list" && !left.call, fits: [list, hosting, queue, menu, invited, preview].every((s) => !s.wide) };
   record(`island hosted chats${phone ? " (390 px)" : ""}: the cloud tab lists the chats, previews one's stage before joining, starts one from the dialog with Voice Only chosen, runs its queue, open stage and tile menu as host (the island's own Join voice keeping the chat and saying why), offers co-hosting (accepted, made a speaker, the three slots filled so Make co-host is dimmed with its reason, an offer withdrawn), removes someone and lets them back, and ends it, with the Requests chip right of the zone tag and the roster in the chat's order; joining as a listener, as a speaker on a closed stage (asking, then the invite card) and on an open one (straight to speaking, then its host's co-host offer accepted onto the stage, back as the co-host leaves voice and accepted again), the room told of the call and every pop-up on screen and in the pad's layers`,
@@ -49749,12 +49750,12 @@ const hubInOogaChat = (phone) => ({ name: phone ? "in ooga chat phone" : "in oog
   await b.evaluate(`(() => { __inChats.room({ t: "chat-summary", chat: "EEEEEEEEEEEEEEEE", title: "", speakers: 0, listeners: 0, app: 0 }); BL.chatCall.leave(); __inChats.toPlayers(); })()`);
   await b.sleep(200);
   record(`in ooga chat${phone ? " (390 px)" : ""}: a chat pressed in Ooga Chats opens its preview (its stage, the Open stage tag, its counts, Join as listener focused, on screen) over Online Oogas; Join as listener opens it in the Ooga Chat tab and its row then reads "You're in this chat", and pressing it again only shows that tab; from another chat the preview says what joining does there: its host is told to end it first, with End chat and join and Stay in place of the ways in, Stay keeping the chat and giving the row the focus back, and anyone else is told joining leaves it, Join as listener moving; a chat no longer listed is said to have ended`,
-    previewed?.title === "Lightning dev call" && previewed.open && previewed.stage === 3 && previewed.count === "12 listening · 1 waiting to speak" && previewed.join === "Join as speaker,Join as listener" && previewed.focus === "Join as listener" && previewed.inside && previewed.shown
+    previewed?.title === "Lightning dev call" && previewed.open && previewed.stage === 3 && previewed.count === "12 listening · 1 waiting to speak" && previewed.join === "Join as listener,Join as speaker" && previewed.focus === "Join as listener" && previewed.inside && previewed.shown
       && joined.room === "AAAAAAAAAAAAAAAA" && joined.cloud && !joined.preview && marked.rows.includes("Lightning dev call=3 speaking · 12 listening=here")
       && again.room === "AAAAAAAAAAAAAAAA" && again.cloud && !againPop
-      && hostPop?.line === "You host Lightning dev call. End it first, or add a co-host to hand it to." && hostPop.go === "End chat and join" && hostPop.ways === "Stay" && hostPop.inside
+      && hostPop?.line === "You host Lightning dev call. End it first, or add a co-host to hand it to." && hostPop.go === "End chat and join" && hostPop.ways === "Stay" && hostPop.focus === "Stay" && hostPop.inside
       && !stayed.preview && stayed.room === "AAAAAAAAAAAAAAAA" && stayed.focus === ROUTING
-      && listenerPop?.line === "Joining leaves Lightning dev call." && listenerPop.go === "" && listenerPop.ways === "Stay,Ask to speak,Join as listener" && listenerPop.focus === "Join as listener"
+      && listenerPop?.line === "Joining leaves Lightning dev call." && listenerPop.go === "" && listenerPop.ways === "Join as listener,Ask to speak,Stay" && listenerPop.focus === "Join as listener"
       && switched.room === "BBBBBBBBBBBBBBBB" && switched.cloud && gone.room === "BBBBBBBBBBBBBBBB" && /That chat has ended/.test(gone.toast) && !gone.preview,
     JSON.stringify({ previewed, joined, marked, again, againPop, hostPop, stayed, listenerPop, switched, gone }));
   // The counts follow each chat's word, and the group goes with the last chat.
@@ -66026,6 +66027,9 @@ const oogaChatChecks = async () => {
     const swSource = readFileSync(join(staged, "sw.js"), "utf8"), shellList = JSON.parse(swSource.match(/const SHELL = (\[.*\]);/)[1]);
     // An opt-in chunk (Live view's renderer) is fetched only on the visitor's word, so the shell never holds it.
     const optIn = new Set(B.OPT_IN.map((group) => withFixtures.chunks[group].path));
+    // Compare every path with the production build. A valid digest contained 404 on #1498, so check names without the digest.
+    const shellFiles = manifest.files.filter(({ path }) => /^(js|css|art|icons)\//.test(path) && !optIn.has(path))
+      .map(({ path }) => "/" + path).sort();
     const installable = {
       manifest: appManifest.name === "Ooga Chat" && appManifest.id === "/" && appManifest.start_url === "/" && appManifest.scope === "/" && appManifest.display === "standalone"
         && appManifest.icons.length === 3 && appManifest.icons.some((icon) => icon.purpose === "maskable") && appManifest.icons.every(iconOk),
@@ -66037,8 +66041,8 @@ const oogaChatChecks = async () => {
         && readFileSync(join(staged, "favicon.ico")).readUInt16LE(4) === 2 && decode(readFileSync(join(staged, "apple-touch-icon.png"))).w === 180
         && readFileSync(join(staged, "apple-touch-icon.png")).equals(readFileSync(join(staged, "apple-touch-icon-precomposed.png"))),
       shell: swSource.includes(`const VERSION = "${withFixtures.build}";`) && shellList[0] === "/" && shellList.slice(1).every((path) => /^\/(js|css|art|icons)\/[\w.-]+-[0-9a-f]{16}\.[a-z]+$/.test(path))
-        && !shellList.some((path) => /fixture|api|auth|manifest|404/.test(path)) && optIn.size === B.OPT_IN.length && ![...optIn].some((path) => shellList.includes(`/${path}`))
-        && shellList.length === withFixtures.files.filter((file) => /^(js|css|art|icons)\//.test(file.path) && !file.path.includes("fixture") && !optIn.has(file.path)).length + 1,
+        && !shellList.some((path) => /fixture|api|auth|manifest|404/.test(path.replace(/-[0-9a-f]{16}(?=\.[a-z]+$)/, "")))
+        && optIn.size === B.OPT_IN.length && isDeepStrictEqual(shellList.slice(1), shellFiles),
       headers: B.headersFor(headers, "/sw.js")["Cache-Control"] === "no-cache" && B.POLICY.includes("manifest-src 'self'") && B.POLICY.includes("worker-src 'self'")
         && B.headersFor(readFileSync(join(staged, "_headers"), "utf8"), "/manifest.webmanifest")["Content-Type"] === "application/manifest+json"
     };

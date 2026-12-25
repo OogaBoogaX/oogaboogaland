@@ -252,7 +252,7 @@
     const go = button("foot-button foot-primary", "Start chat"), cancel = button("foot-button", "Cancel"), why = make("p", "hc-start-why");
     why.setAttribute("role", "alert");
     go.type = "submit";
-    const form = make("form", "slab hc-start-slab", label, cards, why, make("div", "hc-start-go", cancel, go));
+    const form = make("form", "slab hc-start-slab", label, cards, why, make("div", "hc-start-go", go, cancel));
     if (setup) cards.after(setup);
     const camera = !openIsland && BL.broadcastCamera?.menu(make,button);
     if (camera) {
@@ -450,25 +450,24 @@
     preview.setAttribute("aria-labelledby", previewTitle.id);
     const previewStage = make("ul", "cloud-roster hc-preview-stage"), previewCount = make("p", "hc-preview-count");
     previewStage.setAttribute("aria-label", "On the stage");
-    const joinListener = button("foot-button foot-primary", "Join as listener"), joinSpeaker = button("foot-button hc-join-speaker", "Ask to speak"), previewCancel = button("foot-button", "Cancel");
+    const joinListener = button("foot-button foot-primary hc-join-listener", "Join as listener"), joinSpeaker = button("foot-button hc-join-speaker", "Ask to speak"), previewCancel = button("foot-button hc-stay", "Cancel");
     // From inside another chat (`switching`): what joining this one does there, by the visitor's role in it, and for its
     // host the ways to step down first (`hostGo`: a co-host made host, or the chat ended), in place of the two ways in.
     const switchLine = make("p", "hc-switch-line"), hostGo = make("div", "hc-start-go hc-switch-host");
     switchLine.hidden = hostGo.hidden = true;
     preview.append(make("div", "hc-preview-head", previewTitle, previewZone, previewOpen),
-      make("div", "slab hc-start-slab", previewStage, previewCount, switchLine, hostGo, make("div", "hc-start-go", previewCancel, joinSpeaker, joinListener)));
-    const viewing = openIsland && make("p", "help");
-    if (viewing) previewCount.after(viewing);
+      make("div", "slab hc-start-slab", previewStage, previewCount, switchLine, hostGo, make("div", "hc-start-go", joinListener, joinSpeaker, previewCancel)));
+    const viewing = make("p", "help");
+    previewCount.after(viewing);
     // A host may pause or stop streaming while the preview is open. Voice stays available.
     const previewMode = (entry, shown) => {
       if (shown?.voiceOnly) entry.zone = "none";
       tagged(previewZone, entry.zone, labels);
-      if (!viewing) return;
       viewing.hidden = entry.zone !== "live";
       if (!viewing.hidden) set(viewing, "textContent", shown?.paused ? "Gameplay is paused. You can still join the voice chat."
         : shown?.reconnecting ? "The stream is reconnecting. You can still join the voice chat."
           : shown?.full ? "All viewing spots are taken. You can still join the voice chat."
-            : "Join to listen, then choose Watch gameplay to see the stream.");
+            : BL.chatGameplay.reason() || "Join to listen, then choose Watch gameplay to see the stream.");
     };
     // The stage drawn as the chat draws it, to look at only: no menu, no volume, no microphone to press.
     const previewTiles = BL.audienceTiles.create(previewStage);
@@ -565,7 +564,7 @@
       previewTiles.clear();
       set(previewCount, "textContent", `${entry.listeners} listening`);
       preview.showModal();
-      joinListener.focus();
+      (host ? previewCancel : joinListener).focus();
       clearInterval(previewTimer);
       previewTimer = setInterval(readPreview, PREVIEW_MS);
       readPreview();
@@ -1045,8 +1044,8 @@
       if (offered && !holding) offerAgain = false;
       offered = holding;
       offer.hidden = !holding;
-      set(offerHead, "textContent", offerAgain ? "You left the stage. Rejoin as co-host?" : "The host invited you to co-host");
-      set(offerNote, "textContent", speaker ? "Co-hosts help run the stage. You keep your place on it." : "Co-hosts help run the stage. You'll join it muted.");
+      set(offerHead, "textContent", offerAgain ? "You left the stage. Rejoin as co-host?" : "Become a co-host?");
+      set(offerNote, "textContent", speaker ? "You can manage speakers and requests. You stay on stage." : "You can manage speakers and requests. You’ll join muted.");
       set(accept, "disabled", !!answering || !state.device.online);
       set(offerNotNow, "disabled", !!answering);
       if (!offer.hidden && !offerShown) focusInvitation(accept, offer);
