@@ -94,13 +94,12 @@
     const rail = node.closest(".oc-frame").querySelector(".oc-rail");
     const browse = make("nav", "oc-side-group oc-browse", make("h2", "", "Browse chats"));
     browse.setAttribute("aria-label", "Browse chats");
-    const { OC_MODES, mainIsland } = BL.chatHosts;
-    const grid = make("span", "oc-grid-icon");
-    grid.setAttribute("aria-hidden", "true");
+    const { OC_MODES } = BL.chatHosts;
+    const { icon } = BL.oogaChatMenu;
     const choices = [
-      ["", "All chats", grid],
-      ["live", OC_MODES.live, mainIsland()],
-      ["none", OC_MODES.none, BL.nativeIcons.svg("cloud")]
+      ["", "All chats", icon("radio")],
+      ["live", OC_MODES.live, icon("stream")],
+      ["none", OC_MODES.none, icon("wave")]
     ];
     let query = "", mode = "";
     const filters = choices.map(([id, name, icon]) => {

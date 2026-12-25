@@ -15,14 +15,17 @@
   const ISLAND = "https://oogabooga.land";
   // Line icons on the island menu's 24-unit grid.
   const ICONS = {
+    radio: ["M14 12a2 2 0 1 1-4 0 2 2 0 1 1 4 0Z", "M7.6 7.6a6.2 6.2 0 0 0 0 8.8m8.8-8.8a6.2 6.2 0 0 1 0 8.8M4.7 4.7a10.3 10.3 0 0 0 0 14.6m14.6-14.6a10.3 10.3 0 0 1 0 14.6"],
+    stream: ["M5 4h14a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2zM10 8l5 3-5 3zM8 21h8"],
+    messages: ["M5 4h10a2 2 0 0 1 2 2v6a2 2 0 0 1-2 2H9l-5 4v-4a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2zM7 9h5", "M20 8a2 2 0 0 1 2 2v6a2 2 0 0 1-2 2v3l-4-3h-5"],
     wave: ["M2 10v4M7 6v12M12 2v20M17 7v10M22 10v4"],
     globe: ["M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0", "M2 12h20M12 2c-6 5-6 15 0 20 6-5 6-15 0-20"],
     mic: ["M12 4a3 3 0 0 1 3 3v5a3 3 0 0 1-6 0V7a3 3 0 0 1 3-3z", "M6 11a6 6 0 0 0 12 0", "M12 17v3M9 20h6"],
     sound: ["M4 9.5h4L13 5v14l-5-4.5H4z", "M16.5 9a4.5 4.5 0 0 1 0 6M19 6.5a8 8 0 0 1 0 11"],
-    island: ["M3 18h18", "M7 18c0-4 2-7 5-7s5 3 5 7", "M12 11V5", "M12 5l-4 2M12 5l4 2"],
+    island: ["M2 20h20M4 20q1-4 8-4t8 4M10 16q3-4 2-9", "M12 7q-5-4-9 1m9-1q-6 0-6 5m6-5q3-6 9-2m-9 2q5-1 7 4M12 7Q12 3 8 2"],
     install: ["M12 4v11", "M7 10l5 5 5-5", "M5 19h14"]
   };
-  // The panels' rows wear the island menu's pixel icons for them (native-icons.js), as game-menu.js's panel rows do.
+  // Keep the pixel banana and the bar's shortcut to The Commons.
   const PIXEL = { feed: "bananas", commons: "chat" };
   const icon = (name) => {
     if (PIXEL[name]) return BL.nativeIcons.svg(PIXEL[name]);
@@ -64,7 +67,7 @@
     picture.width = picture.height = 80;
     face.append(picture);
     const row = (name, title) => {
-      const button = make("button", "", icon(name), make("span", "", title), make("small", ""));
+      const button = make("button", "", icon(name === "commons" ? "messages" : name), make("span", "", title), make("small", ""));
       button.type = "button";
       button.dataset.menu = name;
       return button;
@@ -104,7 +107,7 @@
     const island = sideButton("island", "Open the island"), feedKey = sideButton("feed", "Feed the Oogas");
     const slider = make("input", ""), percent = make("output", "");
     Object.assign(slider, { type: "range", min: 0, max: ctx.media.VOLUME_MAX, step: 0.05, id: "oc-voices" });
-    const volume = make("label", "", "Voice volume");
+    const volume = make("label", "", icon("sound"), "Voice volume");
     volume.htmlFor = percent.htmlFor = slider.id;
     let painted = -1;
     const paintVolume = () => {
