@@ -784,6 +784,66 @@ the old body. A new live bake supplies its own measurements independently.
 Deploy readers that understand new settings before publishing a body using them.
 Do not advance the compatibility pin for routine changes to a live body.
 
+### Import an original cast archive
+
+An original cast builder can be reproduced from one owner's standard 2
+`legacy/` files. This path preserves the historical Chat tile and any
+individual fittings. The live design, current portrait and editable source
+can differ. Keep the separate shell importer above for Apple and any
+character with a reviewed offline bake.
+
+1. With the owner's agreement, identify the linked public repository and
+   the exact commit being reviewed. Independently check the owner and
+   repository numeric IDs against GitHub and the island link. Check the
+   manifest, body and historical files against that commit's regular file
+   blobs. A local checkout or a typed login alone cannot prove ownership.
+2. Put the verified GitHub metadata in a **maintainer-supplied** local
+   `origin.json` outside the personal checkout. Use the same four fields
+   as a record in `src/characters-baked/sources.json`. These are
+   `repository` (owner/name), positive numeric `ownerId` and
+   `repositoryId`, and the 40-character lowercase `commit` SHA.
+   The offline tool checks consistency, not GitHub authenticity.
+3. Run the normal Worker data and island builds. Use Chrome as for the
+   [migration preview](#preview-your-own-migration). Stage into a new
+   directory outside the owner's checkout.
+
+```sh
+node scripts/personal-ooga.mjs archive "$login" "$checkout" untracked/review untracked/origin.json
+```
+
+The command verifies the existing cast against its fresh bake and compares
+the owner's historical files to the original export. It reconstructs the
+offline builder from those files and shared OBL declarations, excluding
+the original builder from the recovery inputs. Changed or missing files
+stop the import. Preserve owner edits and use the migration tools to
+review any missing backups. No owner code runs.
+
+Review the resulting `characters/<handle>.js`, optional `fit.json` and
+historical `portrait.png` against OBL. The PNG belongs to the original
+atlas cell, never the current portrait. Generic cells have no archive PNG.
+Only after review, propose the entry from `archive.json` under
+`archives` in `src/character-fallbacks.json` in a separate OBL PR.
+Use the existing approved builder as a reproducible mirror. Keep the
+existing `legacy` entry, including its OBL-only permissions. The archive
+does not authorize new code, artwork, measurements or account transfers.
+
+Builds check the compact and expanded builder, personal helper references,
+historical fit and the pixels in the named Chat cell without contacting
+GitHub. An atlas reorder preserving those pixels is safe. Before changing
+a helper or renaming an account, repeat the recovery check and review any
+changed identity or pin. Keep the last approved mirror if recovery fails.
+
+To recover one approved builder without the old local file, use a checkout
+of the recorded commit. The command below needs no generated roster,
+Chrome or running site. It reads only the declared historical folder after
+checking the manifest. It stages a new review directory and never installs
+the result. Compare it with the approved revision before restoring any
+files. Then rebuild and check the cast, equipment and withdrawal behavior.
+
+```sh
+node scripts/character-archive.mjs "$handle" "$checkout" untracked/restored
+```
+
 ### Local authoring with a reviewed fallback
 
 Keep the reviewed builder in place. In a separate local island checkout,

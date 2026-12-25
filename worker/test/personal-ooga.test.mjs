@@ -4,7 +4,9 @@ import assert from "node:assert/strict";
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { auditCheckout, auditRows, checkLegacy, completion, exportCast, ownerCast, stageRoom, upgrade, verifyBody, verifyFiles } from "../../scripts/personal-ooga.mjs";
+import { auditCheckout, auditRows, checkLegacy, completion, exportCast, ownerCast, stageArchive, stageRoom, upgrade, verifyBody, verifyFiles } from "../../scripts/personal-ooga.mjs";
+import { restoreArchive } from "../../scripts/character-archive.mjs";
+import { verifyFallbacks } from "../../scripts/character-fallbacks.mjs";
 import { digestOf } from "../src/character-repos.js";
 import { sourceOf } from "../../scripts/character-bake.mjs";
 import { ownerGuide } from "../../scripts/character-audit.mjs";
@@ -188,6 +190,42 @@ test("contract: a renamed owner's checked-out body must match the current handle
   cpSync(join(plan, "ooga.json"), join(moved, "ooga.json"));
   const verify = () => upgrade(handle, moved, plan, true);
   assert.match(verify(), /verified/);
+  // The historical files can be approved and restored on their own. No
+  // equipment permissions, current drawing or editable builder are imported.
+  const origin = { ownerId: 185141343, repositoryId: 12, repository: handle + "/ooga", commit: "f".repeat(40) };
+  const staged = join(out, "offline"), restore = join(out, "restored");
+  const archive = source => stageArchive(handle, moved, ownerCast(handle, moved), archived, source, staged);
+  assert.throws(() => archive({ ...origin, ownerId: 123 }), /origin/);
+  assert.throws(() => archive({ ...origin, repository: "other/ooga" }), /origin/);
+  assert.throws(() => stageArchive(handle, root, row, archived, origin, staged), /standard 2/);
+  archive(origin);
+  const archives = JSON.parse(text(join(staged, "archive.json")));
+  assert.equal(archives[handle].folder, former);
+  assert.equal(text(join(staged, "characters", handle + ".js")), reviewed);
+  assert.deepEqual(readFileSync(join(staged, "portrait.png")), picture);
+  assert.equal(text(join(newer, "portrait.png")), "my drawing");
+  assert.throws(() => restoreArchive(handle, moved, restore, {}), /No approved/);
+  assert.throws(() => restoreArchive(handle, moved, join(moved, "out"), { archives }), /outside/);
+  restoreArchive(handle, moved, restore, { archives });
+  assert.equal(text(join(restore, "characters", handle + ".js")), reviewed);
+  const bad = join(newer, "legacy", "voxel.js");
+  writeFileSync(bad, "throw new Error('never load');");
+  assert.throws(() => restoreArchive(handle, moved, join(out, "bad"), { archives }), /Unreviewed archive file/);
+  cpSync(join(folder, "voxel.js"), bad);
+  const mirror = scratch(t);
+  for (const file of ["characters-baked/sources.json", "js/character-fits.js", "ooga-chat/ooga-chat-faces.js",
+    "ooga-chat/art/ooga-faces.png", "ooga-chat/art/w-s-bitcoin.png", "characters/w-s-bitcoin.js"])
+    cpSync(new URL("../../src/" + file, import.meta.url), join(mirror, file));
+  cpSync(join(restore, "characters"), join(mirror, "characters"), { recursive: true });
+  const policy = JSON.parse(text(new URL("../../src/character-fallbacks.json", import.meta.url)));
+  const build = changes => {
+    const pin = { ...archives[handle], ...changes };
+    writeFileSync(join(mirror, "character-fallbacks.json"), JSON.stringify({ ...policy, archives: { [handle]: pin } }));
+    return verifyFallbacks(mirror);
+  };
+  assert.equal(build({}).get(handle + ".js"), expandCast(reviewed));
+  for (const key of ["expanded", "voxel", "fit", "tile"]) assert.throws(() => build({ [key]: "0".repeat(64) }), /Stale reviewed/);
+  assert.throws(() => build({ builder: "0".repeat(64) }), /needs review/);
   writeFileSync(join(newer, "character.json"), row.personal);
   assert.throws(verify, /differ/, "even a whitespace-only body rewrite needs review");
   writeFileSync(join(newer, "character.json"), original);

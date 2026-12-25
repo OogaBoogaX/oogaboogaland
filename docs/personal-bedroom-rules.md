@@ -24,6 +24,8 @@ including a builder, in your own repo, but keep it disconnected from the live
 room manifest until the shared format accepts it. The rules below are the
 requirements for that future support, not a claim that it is available today.
 
+For a local prototype, see the [draft interior format and checker](personal-room-format.md).
+
 ## Keep the existing footprint
 
 **A custom interior must fit entirely inside the bedroom assigned to its
