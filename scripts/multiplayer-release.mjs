@@ -41,17 +41,21 @@ export function validateProfile(environment, profile, sha) {
   return { mode, split, capacity, owners, voice, suppress, transfer, open, drainVenues };
 }
 
-export function releaseConfigs(environment, profile, { root = here, sha } = {}) {
+export function releaseConfigs(environment, profile, { root = here, sha, base } = {}) {
   const { mode, split, capacity, owners, voice, suppress, transfer, open, drainVenues } =
     validateProfile(environment, profile, sha);
   const production = environment === "production";
-  const base = readJsonc(pathToFileURL(join(root, "wrangler." + environment + ".jsonc")));
-  const island = base;
+  const expected = readJsonc(pathToFileURL(join(root, "wrangler." + environment + ".jsonc")));
+  const island = base ?? expected;
+  const origin = production ? "https://oogabooga.land" : "https://oogaboogaland-staging.wickedsmartbitcoin.workers.dev";
   requireCondition(island.name === "oogaboogaland-" + environment && island.main === "worker/src/index.js" &&
-    island.vars.ENVIRONMENT === environment && island.vars.SITE_ORIGIN === base.vars.SITE_ORIGIN &&
-    island.vars.REALTIME_APP_ID === base.vars.REALTIME_APP_ID && island.account_id === base.account_id &&
-    (!production || island.workers_dev === false && island.preview_urls === false &&
-      island.vars.SITE_ORIGIN === "https://oogabooga.land"), "Island environment mismatch");
+    island.vars.ENVIRONMENT === environment && island.vars.SITE_ORIGIN === origin &&
+    island.vars.REALTIME_APP_ID && island.vars.REALTIME_APP_ID === expected.vars.REALTIME_APP_ID &&
+    island.account_id && island.account_id === expected.account_id &&
+    (!production || island.workers_dev === false && island.preview_urls === false), "Island environment mismatch");
+  // Every door would stand open, a locked one too. A drain is the way back, so it is never refused.
+  requireCondition(mode !== "partitioned" || island.vars.PERSONAL_BEDROOMS !== "1",
+    "Personal bedrooms are private only while the island is one Room. Bring them to its homes first");
   for (const file of ["worker/src/multiplayer-runtime.js", "worker/src/site-roster.js", "worker/src/site-voice.js"]) {
     requireCondition(existsSync(join(root, file)), "Missing combined source " + file);
   }

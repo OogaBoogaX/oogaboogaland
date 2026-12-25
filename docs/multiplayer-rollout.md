@@ -64,6 +64,13 @@ Do not run the single-Worker package deploy scripts on an active split site.
 | `{"mode":"drain","owners":48,"capacity":200}` | Retain private services. Stop new admissions and new voice handoffs. Preserve existing routes while they empty. |
 | `{"mode":"legacy"}` | After verified drain, disable the split while retaining v7 and its binding. |
 
+`partitioned` is refused while `PERSONAL_BEDROOMS` is on, as it is on both
+sites. A split island has nobody to hold a bedroom's door (see
+[partitioned island sockets](movement-ownership.md#partitioned-island-sockets)).
+Bring the bedrooms to the numbered homes first. Switching them off also lifts
+the refusal, but it opens every room, so it is the maintainer's decision and
+never a way to keep one private. `drain` is never refused.
+
 Use the same owner count, capacity and enabled venues when draining.
 The optional `venues` list selects among `casino`, `arcade`, `studio` and
 `sphere`. The aquarium retains its original presence boundary. Never shrink
@@ -74,7 +81,8 @@ The alternate voice provider, synthetic campaign and separate Hunt pilot
 remain outside the production profile.
 
 Run these checks from a combined tree. The production rehearsal uses
-temporary local bindings, synthetic sessions and disabled outbound traffic.
+temporary local bindings, synthetic sessions, no bedrooms and disabled
+outbound traffic. The last command must fail while bedrooms are on.
 
 ```sh
 node --test scripts/multiplayer-release.test.mjs scripts/multiplayer-rollout.test.mjs \

@@ -5,10 +5,22 @@ import { readFileSync } from "node:fs";
 import { releaseConfigs, validateProfile } from "./multiplayer-release.mjs";
 import { readJsonc } from "../worker/test/cloudflare-host.mjs";
 import { multiplayerRuntime } from "../worker/src/multiplayer-runtime.js";
+import { privacy } from "../worker/src/bedroom-features.js";
 
 const sha = "9".repeat(40);
 const split = { mode: "partitioned", sha, capacity: 200, owners: 64 };
-const prod = profile => releaseConfigs("production", profile, { sha });
+const config = target => readJsonc(new URL("../wrangler." + target + ".jsonc", import.meta.url));
+// The checked-in bedrooms hold back every split. The rules on a split itself need a config without them.
+const open = target => { const c = config(target); c.vars.PERSONAL_BEDROOMS = "0"; return { sha, base: c }; };
+const prod = profile => releaseConfigs("production", profile, open("production"));
+
+test("regression: a rehearsal must match the checked-in target, including its media and account", () => {
+  const { base } = open("staging");
+  for (const patch of [{ vars: { ...base.vars, SITE_ORIGIN: "https://oogabooga.land" } },
+    { vars: { ...base.vars, REALTIME_APP_ID: "" } }, { account_id: "" },
+    { vars: { ...base.vars, REALTIME_APP_ID: "foreign" } }, { account_id: "foreign" }])
+    assert.throws(() => releaseConfigs("staging", split, { sha, base: { ...base, ...patch } }), /Island environment mismatch/);
+});
 
 test("rule: no synthetic credentials, guessed target or stale approval can enable game production", () => {
   const active = { ENVIRONMENT: "production", MULTIPLAYER_RELEASE: "partitioned-v1" };
@@ -29,8 +41,8 @@ test("rule: no synthetic credentials, guessed target or stale approval can enabl
 
 test("contract: each island keeps its own storage, identity and media and both private edges point to it", () => {
   for (const target of ["staging", "production"]) {
-    const base = readJsonc(new URL("../wrangler." + target + ".jsonc", import.meta.url));
-    const { island, movement, motion } = releaseConfigs(target, split, { sha });
+    const base = config(target);
+    const { island, movement, motion } = releaseConfigs(target, split, open(target));
     for (const key of ["r2_buckets", "d1_databases", "ratelimits", "routes", "assets", "name"])
       assert.deepEqual(island[key], base[key]);
     for (const key of ["SITE_ORIGIN", "REALTIME_APP_ID", "GITHUB_CLIENT_ID"])
@@ -54,6 +66,17 @@ test("contract: each island keeps its own storage, identity and media and both p
     }
     assert.equal(motion.services[0].service, movement.name);
     assert.equal(motion.durable_objects.bindings.find(b => b.name === "ISLAND_ROOMS").script_name, island.name);
+  }
+});
+
+test("rule: no split goes out while a personal bedroom would lose its door, and a drain is never held back", () => {
+  for (const target of ["staging", "production"]) {
+    assert.equal(privacy(config(target).vars), true);
+    assert.throws(() => releaseConfigs(target, split, { sha }), /Personal bedrooms/);
+    const { island } = releaseConfigs(target, { ...split, mode: "drain" }, { sha });
+    assert.equal(privacy(island.vars), false, "no home offers what it cannot keep");
+    for (const mode of ["roster", "legacy"])
+      assert.equal(privacy(releaseConfigs(target, { mode, sha }, { sha }).island.vars), true, mode);
   }
 });
 
