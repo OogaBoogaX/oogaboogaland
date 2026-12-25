@@ -18967,6 +18967,118 @@ body[data-active-scene="studio"] .rail > :is(.account-top, .notification-bell, #
 :root body.dsb-entry .dsb-intro h2 { display: inline-block; margin: 0 12px 0 0; vertical-align: middle; }
 :root body.dsb-entry #dsb-start-audio { margin: -4px 0; vertical-align: middle; }
 
+/* Shop directories share the same gutter from the sticky title through the results. */
+.dsb-menu-engaged:is(.rulers-catalog,.ink-catalog,.big-terminal,.meme-menu,.svrn-menu,.stackchain-menu) {
+  --catalog-edge: 18px; --catalog-columns: 4; border-radius: 14px;
+}
+.dsb-menu-engaged:is(.ink-catalog,.big-terminal,.svrn-menu) { --catalog-edge: 20px; }
+.dsb-menu-engaged:is(.stackchain-menu,.ink-catalog) { --catalog-columns: 3; }
+.dsb-menu-engaged.big-terminal { --catalog-columns: 5; }
+.dsb-menu-engaged:is(.rulers-catalog,.ink-catalog,.big-terminal,.meme-menu,.svrn-menu,.stackchain-menu) > header {
+  padding: 14px var(--catalog-edge); gap: 8px; background: inherit; border-bottom: 1px solid var(--ui-edge);
+}
+.dsb-menu-engaged:is(.rulers-catalog,.ink-catalog,.big-terminal,.meme-menu,.svrn-menu,.stackchain-menu) > header button {
+  border: 0; padding: 4px 0 4px 6px; background: none; color: #ffdaa8; font-weight: 650; text-decoration: underline; text-underline-offset: 4px;
+}
+.dsb-menu-engaged:is(.rulers-catalog,.ink-catalog,.big-terminal,.meme-menu,.svrn-menu,.stackchain-menu) > nav {
+  display: grid; grid-template-columns: repeat(var(--catalog-columns),minmax(0,1fr)); gap: 5px 6px;
+  padding: 10px var(--catalog-edge); border: 0;
+}
+.dsb-menu-engaged:is(.rulers-catalog,.ink-catalog,.big-terminal,.meme-menu,.svrn-menu,.stackchain-menu) > nav button {
+  min-width: 0; padding: 6px; overflow-wrap: anywhere; border: 0; background: var(--ui-face);
+  font: 650 13px/1.25 var(--ui-font); border-radius: var(--ui-r-in);
+}
+.dsb-menu-engaged.dsb-menu-shell > nav button:enabled:hover { text-decoration: underline; text-underline-offset: 3px; }
+.dsb-menu-engaged:is(.rulers-catalog,.ink-catalog,.big-terminal,.meme-menu,.svrn-menu,.stackchain-menu) > nav button[aria-pressed=true] {
+  color: #ffe1b8; background: #623b24;
+}
+.dsb-menu-engaged.big-terminal > nav button[aria-pressed=true] { background: #79252a; }
+.dsb-menu-engaged :is(.rulers-browse,.ink-browse,.big-results,.rulers-privacy,.ink-privacy,.big-privacy,.meme-content,.stackchain-content,.svrn-content) {
+  padding-inline: var(--catalog-edge); padding-top: 8px;
+}
+.dsb-menu-engaged :is(.rulers-card,.ink-card,.svrn-card,.stackchain-grid article,.big-results article) {
+  min-width: 0; gap: 6px; padding: 4px 0; background: none; border: 0; box-shadow: none;
+}
+.dsb-menu-engaged .big-results article { padding-block: 12px; border-top: 1px solid var(--ui-edge); }
+.dsb-menu-engaged :is(.rulers-card,.ink-card) img { align-self: center; width: min(100%, 232px); object-fit: contain; }
+.dsb-menu-engaged :is(.rulers-card,.ink-card) button { border: 0; background: #563b22; color: #ffe1b8; }
+.dsb-menu-engaged :is(.rulers-bar,.ink-bar,.rulers-search) { margin-bottom: 8px; }
+.dsb-menu-engaged :is(.rulers-search,.ink-search) input { min-height: 46px; box-sizing: border-box; }
+@media (max-width: 779px) {
+  .dsb-menu-engaged:is(.rulers-catalog,.ink-catalog,.big-terminal,.meme-menu,.svrn-menu,.stackchain-menu) { --catalog-columns: 2; }
+  .dsb-menu-engaged:is(.big-terminal,.stackchain-menu) > nav button:last-child:nth-child(odd) { grid-column: 1 / -1; }
+}
+@media (max-width: 600px) {
+  .dsb-menu-engaged:is(.rulers-catalog,.ink-catalog,.big-terminal) { --catalog-edge: 10px; }
+  .dsb-menu-engaged:is(.meme-menu,.svrn-menu,.stackchain-menu) { --catalog-edge: 14px; }
+  .dsb-menu-engaged:is(.rulers-catalog,.ink-catalog,.big-terminal,.meme-menu,.svrn-menu,.stackchain-menu) > header button {
+    max-width: 40%; font-size: 12px;
+  }
+}
+
+#farmer-panel .fb-line:has(.fb-item) { align-items: stretch; gap: 8px; }
+#farmer-panel .fb-line:has(.fb-item) .fb-add { min-width: 66px; border: 0; color: #214537; background: #134c3914; }
+#farmer-panel nav button { min-height: 44px; }
+dialog:is(.rescue-menu,.wallets-menu) .panel-title .foot-button { min-width: 44px; min-height: 44px; border: 0; background: none; box-shadow: none; }
+dialog.rescue-menu .rescue-breed[aria-pressed=true] { color: #241808; background: #ffce82; border-color: transparent; box-shadow: none; }
+dialog.wallets-menu .panel-title .foot-button, dialog.wallets-menu .help { color: #fff4e3; }
+dialog.wallets-menu .wallets-picks { background: none; border: 0; box-shadow: none; }
+dialog.wallets-menu button.wallets-pick {
+  position: relative; color: #fff7ed; background: #6616114d; border: 0; box-shadow: none; text-shadow: none;
+}
+dialog.wallets-menu button.wallets-pick[aria-pressed=true], dialog.wallets-menu button.wallets-take {
+  color: #5c190f; background: #fff1d8; border: 0; box-shadow: none; text-shadow: none; font-weight: 750;
+}
+dialog.wallets-menu button.wallets-take { min-height: 44px; }
+dialog.wallets-menu .wallets-pick b { font-size: 12px; text-decoration: none; }
+dialog.wallets-menu .wallets-pick[aria-pressed=true]::after {
+  content: ""; position: absolute; top: 7px; right: 10px; width: 5px; height: 10px; transform: rotate(45deg);
+  border: solid currentColor; border-width: 0 2px 2px 0;
+}
+dialog.wallets-menu button:is(:enabled:hover,:focus-visible) { box-shadow: none; outline: 2px solid #fff1d8; outline-offset: 2px; }
+
+#zuzu-conversation #zuzu-message { box-sizing: border-box; padding: 10px 12px; height: 66px; line-height: 22px; }
+#zuzu-conversation #zuzu-send { height: 66px; border: 0; color: #22162a; background: #ffda85; }
+#zuzu-conversation #zuzu-close { border: 0; background: none; font-size: 14px; }
+#zuzu-conversation #zuzu-history span { color: var(--ui-text); font-size: 14px; }
+#dsb-tv.dsb-menu-engaged .dsb-tv-routes { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: 2px; }
+#dsb-tv .dsb-tv-routes button { padding-inline: 3px; border: 0; }
+#dsb-tv.dsb-menu-engaged .dsb-tv-glass { padding: 4px 0; border: 0; background: none; }
+#dsb-tv .dsb-tv-track { border: 0; box-shadow: none; }
+#dsb-tv .dsb-tv-search :is(input,button) { box-sizing: border-box; min-height: 46px; }
+#dsb-tv #dsb-tv-invoice { padding: 10px 0; border: 0; background: none; overflow-wrap: anywhere; }
+#dsb-tv #dsb-tv-price { color: #faca79; }
+#dsb-tv #dsb-tv-wallet:not([hidden]) { display: inline-flex; align-items: center; min-height: 44px; color: #ffda68; background: none; border: none; }
+#dsb-tv #dsb-tv-invoice-text { box-sizing: border-box; font-size: 13px; }
+#dsb-tv #dsb-tv-invoice :is(a,button) { margin: 4px 2px; }
+#dsb-tv :is(#dsb-tv-history,#dsb-tv-queue) li { padding-block: 11px; overflow-wrap: anywhere; }
+
+dialog.studio-session > header button[data-close] { background: none; color: #b6f1eb; }
+dialog.studio-session :is(button,select) { min-height: 44px; margin: 0; font: 600 14px var(--ui-font); }
+dialog.studio-session button { padding: 7px 12px; background: var(--ui-face); color: var(--ui-text); border: 0; border-radius: var(--ui-r-in); }
+dialog.studio-session button:disabled { opacity: .55; }
+dialog.studio-session button:enabled:hover { background: var(--ui-face-hover); }
+dialog.studio-session button:focus-visible { outline: 2px solid var(--ui-gold); outline-offset: 2px; }
+dialog.studio-session .studio-controls:not([hidden]):not([data-stage]) { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); align-items: stretch; margin: 8px 0; gap: 8px; }
+dialog.studio-session .studio-controls button { min-width: 0; padding-inline: 4px; white-space: normal; }
+dialog.studio-session :is([data-listen-off],[data-retry],[data-captions]) { grid-column: 1 / -1; }
+dialog.studio-session [data-listen-off] { color: #ffb4a6; background: none; }
+dialog.studio-session [data-mic] { grid-area: 1 / 2; color: #b6f1eb; }
+dialog.studio-session details { padding: 0; border: 0; border-top: 1px solid var(--ui-edge); }
+dialog.studio-session summary { min-height: 44px; padding: 12px 0; box-sizing: border-box; }
+
+#dsb-panel:not([data-folded=true]) .dsb-actions { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 6px; margin: 8px 0; }
+#dsb-panel .dsb-world button, #dsb-shop button { box-sizing: border-box; margin: 0; min-width: 0; min-height: 44px; border: 0; background: var(--ui-face); }
+#dsb-panel .dsb-world button[aria-pressed=true] { background: #503861; color: #ffdc8a; }
+#dsb-panel .dsb-stop { grid-column: 1 / -1; }
+#dsb-panel .dsb-world summary { padding: 12px 0; min-height: 44px; box-sizing: border-box; border-top: 1px solid var(--ui-edge); }
+#dsb-panel #dsb-shop { margin-top: 0; border: 0; }
+#dsb-panel #dsb-shop button { width: 100%; margin-top: 5px; }
+#dsb-panel #dsb-shop [data-action="dsb-close-shop"] { color: #b6f1eb; background: none; }
+#dsb-panel .dsb-world button:enabled:hover, #dsb-panel #dsb-shop button:enabled:hover { background: var(--ui-face-hover); }
+#dsb-panel .dsb-world button[aria-pressed=true]:enabled:hover { background: #65477a; }
+#dsb-panel button:focus-visible { outline: 2px solid #ffdf38; outline-offset: -2px; }
+
 /* New notifications pop up under the rail on a desktop (notification-bell.js `pop`): the bell list's rows as cards of
    their own in the rail's glass, newest on top, over the panels and under the bell's list and the menu. */
 .notification-pops { display: none; }
