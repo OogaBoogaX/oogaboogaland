@@ -18422,7 +18422,7 @@ dialog.poker-chips > p:empty { display:none; }
 #poker dialog:is([aria-labelledby="poker-leave-title"],#blackjack-leave,[data-poker="room-leave"]) > div {
   display: grid; grid-template-columns: minmax(0,1fr); gap: 4px;
 }
-#poker dialog.poker-leave button:is([data-poker="stay"],[data-bj="leave-stay"]) { border: 0; color: var(--pk-ink); background: var(--pk-bright); }
+#poker dialog.poker-leave button:is([data-poker="stay"],[data-bj="leave-stay"],[data-poker="room-stay"]) { border: 0; color: var(--pk-ink); background: var(--pk-bright); }
 #poker dialog.poker-leave button:is([data-poker="hold-leave"],[data-poker="confirm-leave"],[data-bj="leave-confirm"],[data-poker="room-confirm"]) {
   white-space: normal; border: 0; box-shadow: none;
 }
@@ -18441,7 +18441,8 @@ dialog.poker-chips > p:empty { display:none; }
 #poker-panel :is(.den-pick,.poker-chip-styles,.poker-sheet-nav,.den-nav) button:is([aria-pressed=true],[aria-selected=true]) {
   background: var(--ui-on-face); color: var(--ui-on-text); text-decoration: underline; text-underline-offset: 4px; box-shadow: none;
 }
-#poker dialog.poker-rules .poker-rules-foot { display: grid; grid-template-columns: 1fr 2fr; gap: 6px; }
+#poker dialog.poker-rules .poker-rules-foot { display: grid; grid-template-columns: 1fr; gap: 6px; }
+#poker dialog.poker-rules .poker-rules-foot:has(> button + button:not([hidden])) { grid-template-columns: 1fr 2fr; }
 #poker dialog.poker-rules .poker-rules-bots { justify-content: center; gap: 18px; }
 #poker .poker-chips > ol { max-height: clamp(86px,calc(100dvh - 20rem),460px); margin-inline: 16px; }
 #poker .poker-chips li { min-height: 48px; border-radius: 0; }
