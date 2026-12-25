@@ -18915,6 +18915,95 @@ dialog.poker-chips > p:empty { display:none; }
 :root body .rail > :is(.rail-button, .notification-bell, .account-top):focus-visible { outline: 2px solid var(--ui-highlight, var(--ui-gold-bright)); outline-offset: 2px; }
 :root body .rail > :is([aria-pressed="true"], [aria-expanded="true"]) { color: var(--ui-on-text); background: var(--ui-on-solid, #13241c); border-color: var(--ui-on); box-shadow: var(--ui-on-ring), 0 6px 18px #0006; }
 :root body .rail .notification-count { top: -6px; right: -6px; }
+/* Rally, Drop and Orbit use a single list for each choice or result. */
+:is(#garage,#drop-board) .garage-list,
+:is(#race,#drop,#orbit) :is(.race-podium,.game-intro-goal,.game-rules li,.orbit-final),
+#orbit :is(.orbit-parts,.orbit-ready,.orbit-stack) {
+  border: 0; border-radius: 0; background: none; box-shadow: none; padding-inline: 0;
+}
+:is(#garage,#drop-board) .garage-list button {
+  min-height: 44px; grid-template-columns: minmax(0,1fr) auto; gap: 4px 8px; padding: 7px 8px; margin: 0;
+  transform: none; border: 0; background: none; box-shadow: none; color: var(--paper);
+}
+:is(#garage,#drop-board) .garage-list button[aria-pressed="true"] { background: var(--ui-on-face); color: var(--ui-on-text); }
+:is(#garage,#drop-board) .garage-list button[aria-pressed="true"] .garage-name::before { content: none; }
+:is(#garage,#drop-board) .garage-list button[aria-pressed="true"] .garage-note { color: inherit; }
+:is(#garage,#drop-board) .garage-list button[aria-pressed="true"] .garage-stat i.on { background: var(--ui-on); }
+:is(#garage,#drop-board) .garage-list li { border-color: var(--ui-edge); box-shadow: none; }
+#garage .garage-foot { grid-template-columns: minmax(0,1fr) auto auto; gap: 6px; }
+#garage .garage-foot:has(#garage-mirror:not([hidden])) { grid-template-columns: minmax(0,1fr) auto auto auto; }
+#garage .race-cup, #garage-mirror { color: var(--paper); background: var(--ui-face); }
+#garage-mirror[aria-pressed="true"] { background: var(--ui-on-face); color: var(--ui-on-text); }
+#drop-board .garage-foot { grid-template-columns: minmax(0,1fr) auto; }
+#drop-board .race-go { justify-self: end; }
+:is(#race,#drop,#orbit) .game-rules { row-gap: 0; }
+:is(#race,#drop,#orbit) .game-rules li { border-top: 1px solid var(--ui-edge); }
+:is(#race,#drop,#orbit) .game-rules :is(small,b) { white-space: normal; overflow-wrap: anywhere; }
+:is(#race-results,#drop-results,#orbit-results,#race-pause) {
+  max-height: calc(100dvh - 96px - var(--safe-bottom) - var(--safe-top)); overflow: auto;
+}
+:is(#race-results,#drop-results,#orbit-results) .actions {
+  display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); align-items: stretch; gap: 6px;
+}
+#race-results:has(#race-next:not([hidden])) .actions { grid-template-columns: repeat(2,minmax(0,1fr)); }
+:is(#race,#drop,#orbit) :is(.garage-foot,.actions) button, #orbit-launch {
+  min-width: 0; min-height: 44px; margin: 0; padding-inline: 6px; border: 0; border-radius: var(--ui-r-in);
+  box-shadow: none; font-size: 14px; height: auto; white-space: normal; letter-spacing: normal; overflow-wrap: anywhere;
+}
+:is(#race,#drop) .garage-foot button { padding-inline: 16px; }
+#race-pause [data-action="race-resume"] { background: #f5c542; color: var(--accent-ink); }
+#race-pause [data-action="race-again"] { background: var(--ui-face); color: var(--paper); }
+:is(#race,#drop,#orbit) .drop-rows li { grid-template-columns: minmax(0,1fr) minmax(0,1fr); align-items: baseline; }
+:is(#race,#drop,#orbit) .drop-rows li > span { white-space: normal; overflow-wrap: anywhere; }
+#orbit-build .orbit-head { min-height: 44px; padding-right: 46px; }
+#orbit-build .orbit-head h2 { padding-right: 0; }
+#orbit .orbit-panel { overflow: auto; }
+#orbit .orbit-panel:not([data-folded="true"]) { transform: none; }
+#orbit .orbit-panel[data-folded="true"] { visibility: hidden; }
+#orbit .orbit-panel > * { flex-shrink: 0; }
+#orbit .orbit-parts, #orbit .orbit-stack { min-height: 116px; }
+#orbit .orbit-rocket-head { display: grid; grid-template-columns: minmax(0,1fr) minmax(0,40%) 44px; gap: 4px; }
+#orbit .orbit-rocket-head h3 { overflow-wrap: anywhere; letter-spacing: normal; white-space: normal; }
+#orbit .orbit-rocket-head small { display: block; }
+#orbit .orbit-rocket-head .panel-fold { order: 1; }
+#orbit .orbit-ready-rockets h4 { align-items: center; margin: 0; border: 0; }
+#orbit :is(.panel-fold,.orbit-tab,.orbit-tile,.orbit-preset,.orbit-pilot,.orbit-clear,.orbit-tool,.orbit-row-name) {
+  min-height: 44px; min-width: 0; border: 0; box-shadow: none; transform: none;
+  color: var(--paper); background: var(--ui-face); letter-spacing: normal; overflow-wrap: anywhere;
+}
+#orbit :is(.panel-fold,.orbit-tool) { width: 44px; height: 44px; background: none; }
+#orbit .orbit-row-name { background: none; }
+#orbit :is(.orbit-tab,.orbit-preset)[aria-pressed="true"] { background: var(--ui-on-face); color: var(--ui-on-text); }
+#orbit :is(.orbit-clear,.orbit-remove) { color: #ffb4a8; }
+#orbit .orbit-clear { min-width: 68px; font: 600 13px var(--ui-font); background: none; text-decoration: none; }
+#orbit .orbit-pilot { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#orbit .orbit-stack li[data-index] { grid-template-columns: minmax(0,1fr) auto; }
+#orbit .orbit-tools { opacity: 1; }
+:is(#garage,#drop-board) .garage-list button:enabled:hover,
+#orbit :is(.orbit-tile,.orbit-tab,.orbit-preset,.orbit-tool,.panel-fold):enabled:hover { box-shadow: inset 0 0 0 1px var(--accent-text); }
+:is(#race,#drop,#orbit) button:focus-visible { outline: 2px solid var(--accent-text); outline-offset: -2px; }
+@media (max-width: 720px), (max-height: 500px) {
+  #drop-board .garage-foot { grid-template-columns: 1fr; }
+  #drop-board .race-go { width: 100%; }
+  #garage .garage-foot { grid-template-columns: 1fr 1fr; }
+  #garage .garage-foot:has(#garage-mirror:not([hidden])) { grid-template-columns: repeat(3,minmax(0,1fr)); }
+  #garage .garage-foot button { padding-inline: 4px; }
+}
+@media (max-width: 720px) {
+  #orbit .orbit-panel { padding: 8px; }
+  #orbit .orbit-rocket-head { grid-template-columns: minmax(0,1fr) 44px; }
+  #orbit .orbit-rocket-head .panel-fold { grid-area: 1 / 2; }
+  #orbit-pilot { grid-column: 1 / -1; }
+  #orbit .orbit-ready-rockets h4 { flex-wrap: wrap; }
+  #orbit .orbit-tab { padding-inline: 2px; font-size: 11px; }
+  #orbit .orbit-tabs { grid-template-columns: repeat(2,minmax(0,1fr)); }
+  #orbit .orbit-tiles { grid-template-columns: minmax(0,1fr); }
+  #orbit .orbit-keys { display: block; margin-top: 6px; }
+  #orbit-build .orbit-head .help { display: block; font-size: 12px; margin-right: -46px; }
+  #orbit-build .orbit-head h2 { min-height: 44px; }
+  #orbit-stack .orbit-mini { display: none; }
+}
+
 /* Signed out, Sign in stands first in the rail as its one gold button; signed in, Sign out is in the menu. */
 :root body .rail > .account-top[data-signed="true"] { display: none; }
 :root body .rail > .account-top[data-signed="false"] { width: auto; padding: 0 14px 0 10px; gap: 6px; color: var(--ui-gold-ink); background: linear-gradient(120deg, var(--ui-gold-bright), var(--ui-gold)); border-color: var(--ui-gold-bright); }
