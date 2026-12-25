@@ -213,7 +213,7 @@ assert.ok((await command({ op: "counts" })).owners.every(p => p.seats === 0));
 // reply and then the movement handoff reply disappear.
 async function combat() {
   const { movementAuthority } = await source(owners, "movement-authority.js");
-  const { parseClientMessage } = await source(owners, "protocol.js");
+  const { castIndex, parseClientMessage } = await source(owners, "protocol.js");
   let clock = Date.now(), lostHit;
   const original = Date.now;
   Date.now = () => clock;
@@ -235,7 +235,7 @@ async function combat() {
       const lease = (await command({ op: "snapshot" })).members.find(m => m.id === id);
       leases.set(id, { ...lease, home: id });
       const p = { ...user, ws: [], seat: { until: clock + 30000 }, pm: { blocked: [] }, x, y: 0, z: 0, yaw: 0 };
-      const home = { env: network, islandName: "island:" + id, players: new Map([[id, p]]),
+      const home = { env: network, cast: castIndex([{ handle: user.body }]), islandName: "island:" + id, players: new Map([[id, p]]),
         motion: { outsideProfiles: () => [...leases.values()], assignment: player => leases.get(player.id),
           sees: (viewer, peer, generation) => leases.get(peer)?.generation === generation },
         send(ws, frame) { ws.push(structuredClone(frame)); }, background(job) { jobs.push(job); },
