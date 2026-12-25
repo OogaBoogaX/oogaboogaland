@@ -1179,11 +1179,11 @@ function guarded(effects) {
 }
 // What a call has come to once everything that needs no owner is done.
 const soon = answer => Promise.race([answer, new Promise(resolve => setImmediate(resolve, "waiting"))]);
-// Every installation waits until the test lets it through, as behind a slow or a lost reply.
+// Every installation waits until the test lets it through or fails it, as behind a slow or a lost reply.
 function holdOwners(t) {
   const held = [], install = MovementOwner.prototype.install;
   t.mock.method(MovementOwner.prototype, "install", async function (q) {
-    await new Promise(resolve => held.push(resolve));
+    await new Promise((resolve, reject) => held.push(error => error ? reject(error) : resolve()));
     return install.call(this, q);
   });
   return held;
@@ -1203,16 +1203,53 @@ test("regression: a crowd that arrives together joins while one admission waits 
   assert.equal(claimed.revision, 1);
   // The others keep moving: every view they get asks for the revision first.
   assert.ok((await soon(h.send({ op: "revision" }))).ok);
-  // The admissions themselves still run one at a time and in order.
-  const second = h.send({ ...admit(2), seat: { ...seat, revision: 1, connection: 1 } }), roster = h.send({ op: "snapshot" });
-  assert.deepEqual([await soon(second), await soon(roster), held.length], ["waiting", "waiting", 1]);
-  held.shift()();
-  assert.ok((await first).ok);
-  assert.deepEqual([await soon(second), await soon(roster), held.length], ["waiting", "waiting", 1]);
-  held.shift()();
+  // The next admission waits for nobody else's owner. A roster asked for now waits for both, and
+  // whoever comes after the roster is admitted after it.
+  const second = h.send({ ...admit(2), seat: { ...seat, revision: 1, connection: 1 } });
+  const roster = h.send({ op: "snapshot" }), third = h.send(admit(3));
+  const waiting = async (...calls) => { for (const call of calls) assert.equal(await soon(call), "waiting"); };
+  await waiting(second, roster, third);
+  assert.equal(held.length, 2);
+  held.pop()();
   assert.ok((await second).ok);
+  await waiting(first, roster, third);
+  assert.equal(held.length, 1);
+  held.pop()();
+  assert.ok((await first).ok);
   assert.deepEqual((await roster).members.map(m => m.id), [1, 2]);
+  await waiting(third);
+  held.pop()();
+  assert.ok((await third).ok);
   assert.deepEqual(h.resets, []);
+});
+
+test("rule: admissions side by side keep each home's own deadline, one installation per request and one claim per character", async t => {
+  const now = 100000, deadlines = [], transition = MovementOwner.prototype.transition;
+  t.mock.method(Date, "now", () => now);
+  t.mock.method(MovementOwner.prototype, "transition", function (request, ...rest) {
+    deadlines.push(request.until);
+    return transition.call(this, request, ...rest);
+  });
+  const h = guarded(), held = holdOwners(t);
+  const ask = (id, until) => ({ ...admit(id), request: { id: crypto.randomUUID(), until: now + until } });
+  const one = ask(1, 1500), first = h.send(one), second = h.send(ask(2, 2000)), copy = h.send(one);
+  // Another account asks for the first one's character while its admission is under way.
+  assert.equal((await soon(h.send({ ...admit(3), body: admit(1).body }))).code, "claimed");
+  for (const call of [first, second, copy]) assert.equal(await soon(call), "waiting");
+  assert.deepEqual([held.length, deadlines], [2, [now + 1500, now + 2000]]);
+  held.pop()();
+  assert.ok((await second).ok);
+  // An owner that loses its request costs that player alone a recovery.
+  const lost = h.send(ask(4, 2000));
+  assert.equal(await soon(lost), "waiting");
+  held.pop()(new Error("Network connection lost"));
+  assert.equal((await lost).code, "recover");
+  assert.equal(await soon(first), "waiting");
+  held.pop()();
+  assert.ok((await first).ok);
+  assert.deepEqual(await copy, await first);
+  const repairs = h.directory.ctx.storage.sql.exec("select id from repair").toArray().map(r => r.id);
+  assert.deepEqual(repairs, [4]);
 });
 
 test("rule: a call that ends a membership waits for the admission before it, and no seat call overtakes it", async t => {
@@ -1228,11 +1265,13 @@ test("rule: a call that ends a membership waits for the admission before it, and
     for (const call of waiting) assert.equal(await soon(call), "waiting");
     held.shift()();
   }
+  // Whatever is not an admission itself runs alone, even a look at somebody else's place.
+  const other = h.send(admit(2)), look = h.send({ op: "read", id: 1, session: admit(1).session });
   // Off to a venue: the check behind it reads the seat as the departure leaves it.
-  const other = h.send(admit(2));
   const left = h.send({ op: "socketMove", ...seat, source: own, revision: 0, destination: "arcade" });
   const check = h.send({ op: "socketVerify", ...seat });
-  await pass([other, left, check]);
+  await pass([other, look, left, check]);
+  assert.equal((await look).generation, member.generation);
   assert.deepEqual([(await left).ok, (await check).source, (await check).revision], [true, "arcade", 1]);
   // Revoked: the account's next connection cannot come back in on the old seat.
   const third = h.send(admit(3)), revoked = h.send({ op: "socketRevoke", id: 1 }), again = h.send(route);
@@ -1263,6 +1302,7 @@ test("rule: a second connection that joins during an admission takes the player 
   const newer = await join(), back = { ...admit(1), session: "test-connection-back", seat: newer };
   assert.equal(newer.connection, older.connection + 1);
   const refused = h.send(back);
+  assert.equal(await soon(refused), "waiting");
   held.shift()();
   assert.deepEqual([(await first).ok, (await refused).generation], [true, (await first).generation]);
   const replaced = h.send({ ...back, replace: (await first).generation });
