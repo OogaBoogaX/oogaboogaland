@@ -8,6 +8,7 @@
 
 import { multiplayerRuntime } from "./multiplayer-runtime.js";
 import { handleAvatar } from "./avatar.js";
+import * as hunts from "./hunt-matches.js";
 import { handleConnectionReports, pruneConnectionReports } from "./connection-reports.js";
 import { handleGithubWebhook, handleReviews, pruneReviewNotices } from "./review-notices.js";
 import { handleApi } from "./api.js";
@@ -108,6 +109,13 @@ const handleGame = async (request, env, url, ctx) => {
     return text("Too many reconnects", 429);
   }
   const extra = { "x-game-name": name };
+  if (kind === "ghost-hunt" && env.HUNT_MATCHES === "1" && hunts.enabled(env)) {
+    const ticket = await env.ROOM.getByName("arcade").huntOffer(found.player.id, name);
+    if (!ticket) return text("Enter the arena first", 403);
+    extra["x-game-hunt"] = ticket.token;
+    const match = env.GAMES.get(env.GAMES.idFromName(ticket.match), hint ? { locationHint: hint } : undefined);
+    return match.fetch(asPlayer(request, found, extra));
+  }
   if (GAME_KINDS.get(kind).admit) extra["x-game-session"] = found.session.token_hash;
   return object().fetch(asPlayer(request, found, extra));
 };

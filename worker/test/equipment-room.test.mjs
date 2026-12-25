@@ -63,7 +63,11 @@ test("equipment Room: hosted Studio save never takes over a socket; join, reconn
   assert.equal(frames(a).find(m => m.equipment).equipment.size, 80);
   assert.ok(a.sent.findIndex(m => m.t === "join" && m.p.id === 2) < a.sent.findIndex(m => m.t === "equipment" && m.id === 2));
   a.sent.length = b.sent.length = 0;
+  let revisions = 0;
+  h.room.roster = { changed: () => revisions++ };
   await h.save(1, { revision: 1, selection: NONE });
+  assert.equal(revisions, 1);
+  h.room.roster = null;
   assert.equal(a.closed, null); assert.equal(h.room.players.get(1).ws, a);
   assert.equal(frames(a).filter(m => m.equipment).length, 1, "one self acknowledgement per saved change");
   assert.equal(frames(b).at(-1).revision, 2); assert.deepEqual(frames(b).at(-1).selection, NONE);
@@ -400,6 +404,13 @@ test("equipment Room: one pet trip survives wake and only a visitor inside a cla
   await equipmentRoom.refreshAll(h.room);
   assert.equal(home(b).at(-1).home, null);
   assert.equal(h.room.players.get(1).equipment.trip, 7);
+  // A venue of a split island sends the others one digest. The owner's own page still plays the pet's trip.
+  h.room.venueRoster = { looks() {} };
+  for (const move of [-8, 9]) {
+    await h.save(1, { revision: Math.abs(move) - 1, away: move > 0 });
+    assert.equal(frames(a).filter(m => m.id === 1 && m.move === move).length, 1);
+  }
+  delete h.room.venueRoster;
   h.room.evict(h.room.players.get(1), "revoked");
   c.sent.length = 0;
   await h.wake();

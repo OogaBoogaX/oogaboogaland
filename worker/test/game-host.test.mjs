@@ -7,6 +7,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { runInNewContext } from "node:vm";
 import * as protocol from "../src/protocol.js";
+import * as hunts from "../src/hunt-matches.js";
 import { ghostHunt } from "../src/games/ghost-hunt.js";
 import { island, castFrom, applyStats, applyActivity, bananasAt } from "../src/games/island.js";
 import CAST_ROWS from "../src/characters.gen.json" with { type: "json" };
@@ -61,7 +62,7 @@ const harness = ({ stored = new Map(), env = {}, late = () => 0, accepted = [], 
   const source = readFileSync(new URL("../src/game-host.js", import.meta.url), "utf8")
     .replace(/import\s+[\s\S]*?from\s+"[^"]+";/g, "").replace(/import\s+"[^"]+";/g, "")
     .replace("export class GameHost", "class GameHost") + "\nglobalThis.GameHost = GameHost;";
-  const context = { ...protocol, kindOf, BL: globalThis.BL, WebSocketPair, Response, WebSocketRequestResponsePair: class {}, Date: Clock,
+  const context = { ...protocol, hunts, kindOf, BL: globalThis.BL, WebSocketPair, Response, WebSocketRequestResponsePair: class {}, Date: Clock,
     DurableObject: class { constructor(ctx, env) { this.ctx = ctx; this.env = env; } },
     Map, Set, Object, JSON, Promise, ArrayBuffer, DataView, Math, String, Number,
     setTimeout: (fn, ms) => { timers.push({ fn, at: clock.now + ms + late(), ms }); return timers.length; }, clearTimeout: () => {} };
@@ -95,6 +96,65 @@ const harness = ({ stored = new Map(), env = {}, late = () => 0, accepted = [], 
   return { host, join, send, run, timers, stored, clock, alarm, env, accepted, ready: () => ready };
 };
 const states = (ws) => ws.sent.filter((m) => m.t === "state");
+
+test("contract: two private hunts and public overflow share a hall, never a seat, invitation or hunter input", async () => {
+  const game = "ghost-hunt:arena:v1", env = { ENVIRONMENT: "staging", HUNT_MATCHES: "1", MOVEMENT_HOST: "partitioned",
+    DESTINATION_ARCADE: "1", DESTINATION_ADMISSION: "1" };
+  const players = new Map(), room = { venue: "arcade", env, arrivals: new Set(), players, attachment: p => p.huntSeat };
+  for (let id = 1; id <= 20; id++) players.set(id, { id, zone: "arcade.hall", body: "p" + id, connectionToken: id,
+    ws: { serializeAttachment(v) { this.saved = structuredClone(v); } } });
+  const first = hunts.reserve(room, [1], [2]), second = hunts.reserve(room, [3], []);
+  assert.ok(first && second && first !== second);
+  assert.equal(hunts.reserve(room, [1], [2]), first);
+  assert.equal(hunts.reserve(room, [2], [1]), null);
+  assert.equal(hunts.reserve(room, [3, 4], []), null);
+  assert.equal(hunts.offer(room, 1, game), null);
+  for (const p of players.values()) p.zone = "ghost-arena";
+  const offer = id => hunts.offer(room, id, game);
+  const group = offer(4).match;
+  assert.notEqual(group, first);
+  for (let id = 5; id <= 19; id++) assert.equal(offer(id).match, group);
+  assert.notEqual(offer(20).match, group);
+  const p = players.get(1), consume = (id, game, match, token) => hunts.consume(room, id, game, match, token);
+  const ticket = offer(1);
+  assert.equal(consume(1, game, second, ticket.token), null);
+  assert.equal(consume(1, "keep:keep:v1", first, ticket.token), null);
+  assert.equal(consume(2, game, first, ticket.token), null);
+  p.connectionToken++;
+  assert.equal(consume(1, game, first, ticket.token), null);
+  const expired = offer(1);
+  p.huntOffer.until = Date.now();
+  assert.equal(consume(1, game, first, expired.token), null);
+  env.ROOM = { getByName: name => {
+    assert.equal(name, "arcade");
+    return { consumeHunt: consume, huntVisitors: (match, seats) => hunts.visitors(room, match, seats) };
+  } };
+  const a = harness({ env }), b = harness({ env });
+  a.host.ctx.id = { name: first };
+  b.host.ctx.id = { name: second };
+  const enter = (h, id, pass = offer(id)) => h.join(id, game, { "x-game-hunt": pass.token });
+  assert.equal((await enter(b, 1)).res.status, 403);
+  const valid = offer(1), hunter = (await enter(a, 1, valid)).ws, observer = (await enter(a, 2)).ws;
+  assert.equal((await enter(a, 1, valid)).res.status, 403);
+  const other = (await enter(b, 3)).ws;
+  const start = (h, ws) => { h.send(ws, { t: "pose", p: [0, 0, 4, 0, 1.5] }); h.send(ws, { t: "start" }); };
+  start(a, observer);
+  assert.equal(states(hunter).length, 1);
+  start(a, hunter);
+  assert.equal(states(observer).length, 2);
+  assert.equal(states(other).length, 1);
+  start(b, other);
+  assert.equal(states(other).length, 2);
+  env.MOVEMENT_HOST = "drain";
+  const resumed = (await enter(a, 1)).ws;
+  assert.equal(resumed.store.hunt.key, p.ws.saved.key);
+  assert.equal(hunter.closed.reason, "replaced");
+  p.zone = "arcade.hall";
+  await a.host.checkHunt();
+  assert.equal(resumed.closed.reason, "visit ended");
+  assert.equal(observer.closed, null);
+  assert.equal(other.closed, null);
+});
 
 test("a message the game hands on reaches every other page as { t: \"r\", id, m }, not its sender, and sends no state", async () => {
   const h = harness();
