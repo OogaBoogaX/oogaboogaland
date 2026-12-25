@@ -691,6 +691,7 @@
             <label for="chat-display">Name</label>
             <input id="chat-display" type="text" minlength="3" maxlength="24" aria-describedby="chat-display-status">
             <button type="submit" class="chat-display-save" id="chat-display-save">Save</button>
+            <button type="button" class="link" id="chat-display-cancel">Cancel</button>
           </form>
           <p class="chat-display-status" id="chat-display-status" role="status" aria-live="polite"></p>
         </div>
@@ -1481,6 +1482,7 @@
         </div>
       </section>
       <section class="race-pause" id="carnival-pause" hidden aria-label="Paused">
+        <p class="game-intro-kicker" id="carnival-paused-game"></p>
         <h2><span data-sign>Paused</span></h2>
         <p class="help carnival-help" id="carnival-help">&nbsp;</p>
         <div class="actions">
@@ -2248,7 +2250,7 @@
       </dialog>
       <dialog class="poker-leave" data-poker="room-leave" aria-labelledby="poker-room-leave-title" aria-describedby="poker-room-leave-detail">
         <h3 id="poker-room-leave-title">Return to ₿IFRÖST</h3><p id="poker-room-leave-detail">Walk through the entrance mirror to return to the chamber.</p>
-        <div><button type="button" data-poker="room-stay" autofocus>Stay</button><button type="button" data-poker="room-confirm">Got it</button></div>
+        <div><button type="button" data-poker="room-stay" autofocus>Stay here</button><button type="button" data-poker="room-confirm">Find the mirror</button></div>
       </dialog>
       <dialog class="poker-sheet" aria-labelledby="poker-sheet-title"><header><h3 id="poker-sheet-title"></h3><button type="button" data-poker="close-sheet" aria-label="Return to table" autofocus>×</button></header>
         <nav class="poker-sheet-nav" aria-label="Table tools"><button type="button" data-sheet="history">Hand history</button><button type="button" data-sheet="options">Options</button></nav>

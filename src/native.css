@@ -869,6 +869,39 @@ ul.profile-note-steps { padding-left: 0; list-style: none; }
 :is(.hc-participant, .profile-dialog) .players-volume-value { grid-area: 1 / 2; color: var(--ui-gold-bright); }
 :is(.hc-participant, .profile-dialog) .players-volume-range { grid-column: 1 / -1; accent-color: var(--ui-gold); }
 
+/* The persistent hand keeps its own column. Ten shortcuts fit without paging on a phone. */
+@container panel-foot (max-width: 540px) {
+  :is(#account,.oc-chat-foot) .reaction-grid {
+    grid-template-columns: repeat(5,minmax(0,1fr)); grid-auto-flow: row; overflow: visible; scroll-snap-type: none;
+    --reaction-cell: 44px;
+  }
+  :is(#account,.oc-chat-foot) .reaction-grid > button { width: 100%; max-width: 44px; aspect-ratio: auto; }
+}
+.reaction-picker .reaction-picker-nav {
+  display: grid; grid-template-columns: repeat(6,minmax(0,1fr)); gap: 2px; padding-bottom: 4px;
+}
+.reaction-picker .reaction-picker-nav:not(:has([data-group=recent]:not([hidden]))) { grid-template-columns: repeat(5,minmax(0,1fr)); }
+.reaction-picker .reaction-picker-jump { min-width: 0; height: 40px; }
+.reaction-picker .reaction-picker-search { height: 44px; border-radius: var(--ui-r-in); font: 16px var(--ui-font); }
+.reaction-picker .reaction-picker-grid { min-height: 0; }
+.reaction-picker .reaction-picker-foot:not([hidden]) { align-items: center; justify-content: space-between; border-top: 1px solid var(--ui-edge); }
+.reaction-picker .reaction-picker-reset { min-height: 44px; font: 600 12px var(--ui-font); color: var(--ui-muted); }
+@media (max-height: 505px) {
+  .reaction-picker[role=dialog] { gap: 3px; padding: 6px; overflow-y: auto; }
+  .reaction-picker .reaction-picker-nav { display: flex; }
+  .reaction-picker .reaction-picker-jump { height: 32px; }
+  .reaction-picker .reaction-picker-grid { flex-shrink: 0; height: clamp(80px,30dvh,140px); }
+}
+#chat-panel .chat-display-form input, #chat-panel .chat-display-form button {
+  box-sizing: border-box; padding: 0 7px; min-height: 44px; font: 650 13px var(--ui-font);
+  letter-spacing: normal; text-transform: none; text-shadow: none; box-shadow: none;
+}
+#chat-panel .chat-display-form input { font: 16px var(--ui-font); border: 1px solid var(--ui-edge); background: var(--ui-face); }
+#chat-panel .chat-display-form input:focus { border-color: var(--ui-gold-bright); }
+#chat-panel .chat-display-form button { background: none; border: 0; color: var(--ui-muted); }
+#chat-panel .chat-display-form .chat-display-save { color: var(--ui-gold-bright); }
+#chat-panel .chat-display-form button:focus-visible { outline: 2px solid var(--ui-gold-bright); outline-offset: -2px; }
+
 /* Identical authors and colors in hosted chats and The Commons, never private messages. */
 :is(.oc-commons, :where(#chat-log)) .chat-row {
   --author-color: var(--ui-gold);
@@ -900,7 +933,10 @@ ul.profile-note-steps { padding-left: 0; list-style: none; }
 :is(.oc-commons, :where(#chat-log)) .chat-row[data-color="0"] { --author-color: #a6c9f2; }
 :is(.oc-commons, :where(#chat-log)) .chat-row .chat-name { color: var(--author-color); font: 700 13px/1.3 var(--ui-font); }
 :is(.oc-commons, :where(#chat-log)) .chat-text { grid-column: 2 / -1; margin-top: 4px; }
-:is(.oc-commons, :where(#chat-log)) .chat-time { align-self: start; }
+:is(.oc-commons, :where(#chat-log)) .chat-time { align-self: start; line-height: 17px; }
+#chat-log .chat-row[data-own=true] { margin-left: 0; padding-inline: 0; border: 0; background: none; }
+#chat-log .chat-time, #chat-log .chat-login-name { font-size: 11px; color: var(--ui-muted); }
+#chat-log .chat-text { font: 14px/1.45 var(--ui-font); }
 
 /* Island profile, directly below the preview. */
 .profile-dialog .bedroom-panel { flex: none; gap: 10px; }
