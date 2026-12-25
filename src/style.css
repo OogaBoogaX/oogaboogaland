@@ -18968,6 +18968,8 @@ dialog.studio-session summary { min-height: 44px; padding: 12px 0; box-sizing: b
 #dsb-panel #dsb-shop { margin-top: 0; border: 0; }
 #dsb-panel #dsb-shop button { width: 100%; margin-top: 5px; }
 #dsb-panel #dsb-shop [data-action="dsb-close-shop"] { color: #b6f1eb; background: none; }
+#dsb-panel .dsb-world button:enabled:hover, #dsb-panel #dsb-shop button:enabled:hover { background: var(--ui-face-hover); }
+#dsb-panel .dsb-world button[aria-pressed=true]:enabled:hover { background: #65477a; }
 #dsb-panel button:focus-visible { outline: 2px solid #ffdf38; outline-offset: -2px; }
 
 /* New notifications pop up under the rail on a desktop (notification-bell.js `pop`): the bell list's rows as cards of
