@@ -207,6 +207,16 @@ export function islandMotion(room) {
     stats.lastAt = Date.now();
   }
 
+  function retryMember(e, error) {
+    recordFailure(error);
+    peers?.clear(e.player);
+    e.sent = -1;
+    e.rows.clear();
+    e.delay = Math.min(5000, e.delay ? 2 * e.delay : 500);
+    e.retryAt = Date.now() + e.delay;
+    memberRetry = Math.min(memberRetry, e.retryAt);
+  }
+
   async function pass() {
     // A refusal is local to that membership. No answer at all still
     // stops directory calls and backs off the entire home after delivery.
@@ -228,13 +238,7 @@ export function islandMotion(room) {
           deferred = error;
           return;
         }
-        recordFailure(error);
-        peers?.clear(e.player);
-        e.sent = -1;
-        e.rows.clear();
-        e.delay = Math.min(5000, e.delay ? 2 * e.delay : 500);
-        e.retryAt = Date.now() + e.delay;
-        memberRetry = Math.min(memberRetry, e.retryAt);
+        retryMember(e, error);
       }
     };
     for (const e of entries.values()) if (e.uncertain || !active(e)) await attempt(e);
@@ -267,7 +271,11 @@ export function islandMotion(room) {
         if (!a.ok || a.recover) throw new Error("Lost membership");
         for (const e of group) {
           const moved = a.moved?.id === e.id;
-          if (!moved && !a.accepted.includes(e.id)) throw new Error("Missing renewal");
+          if (!moved && !a.accepted.includes(e.id)) {
+            notify(e, null);
+            retryMember(e, new Error("Missing renewal"));
+            continue;
+          }
           e.uncertain = false;
           install(e, moved ? a.moved : { ...e.lease, expiresAt: a.expiresAt });
         }

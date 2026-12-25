@@ -105,7 +105,9 @@ back. A pose write, view read or topology read with no answer changes no
 assignment: the pass counts as failed and waits. A listener's remote view
 survives one failed pass and replays from its acknowledged cursor. A second
 failure in a row clears it. A directory refusal delays only that member's next
-attempt. Even repeated refusals leave the other listeners' views and renewals intact. Individual private calls have a
+attempt. When a renewal names only some members, install those leases and
+read back only the missing members. Even repeated refusals leave the other
+listeners' views and renewals intact. Individual private calls have a
 two-second deadline. Retry delays range from half a second to five seconds.
 Hold, exit and revocation invalidate the voice and action adapters immediately.
 The optional interaction subclass can supply a receipt service and its expiry

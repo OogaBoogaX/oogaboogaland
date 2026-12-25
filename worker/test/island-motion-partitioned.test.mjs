@@ -566,6 +566,30 @@ test("rule: a late or losing replacement never takes a newer membership back", a
   assert.equal(h.motion.assignment(next)?.owner, 1, "the others keep theirs");
 });
 
+test("regression: a partial renewal keeps accepted peers on voice and reads back only the missing member", async t => {
+  const h = home(t), first = await h.join(1), second = await h.join(2);
+  const control = h.room.env.MOVEMENT_CONTROL, answer = control.command, reads = [];
+  control.command = async q => {
+    if (q.op === "read") reads.push(q.id);
+    const result = await answer(q);
+    if (q.op === "renew") result.accepted = [second.id];
+    return result;
+  };
+  const picks = h.picks();
+  await h.pass(3001);
+  assert.deepEqual(h.lost(), [first.id]);
+  assert.equal(h.motion.assignment(first), null);
+  assert.equal(h.motion.assignment(second)?.expiresAt, Date.now() + 45000);
+  assert.equal(h.picks(), picks + 1);
+  assert.equal(h.motion.stats().firstReason, "renewal");
+  await h.pass(499);
+  assert.deepEqual(reads, []);
+  await h.pass(1);
+  assert.deepEqual(reads, [first.id]);
+  assert.equal(h.motion.assignment(first)?.owner, 1);
+  assert.deepEqual(h.lost(), [first.id]);
+});
+
 test("contract: a lost renewal withdraws only that owner's group, and reads it back before use", async t => {
   const h = home(t, id => id <= 2 ? 1 : 2);
   const p = [];
