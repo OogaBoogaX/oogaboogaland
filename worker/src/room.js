@@ -1446,9 +1446,9 @@ export class Room extends DurableObject {
         {id:o.id,login:o.login,display:o.display,zone:pokerSuites.zoneOf(o),body:null});
     }
     const shared = [...(this.env?.EQUIPMENT_ENABLED === "1" ? ["equipment-v1"] : []), ...(this.inspect.on ? [INSPECT_FEATURE] : []), ...(this.env?.ROOM_FEEDS === "1" ? [roomFeeds.FEATURE] : [])];
-    if (this.roster) shared.push(ROSTER_FEATURE);
     if (this.serverProps) shared.push("server-props-v1");
     if (this.authority) shared.push("movement-authority-v1");
+    if (this.roster) shared.push(ROSTER_FEATURE);
     this.send(server, { t: "welcome", you: this.view(p), players: others, connectionToken: p.connectionToken, resume: p.resumeKey, ...(resumed ? { resumed: true } : {}), tickHz: TICK_HZ, now: Date.now(), loopEpoch: this.loopEpoch, host: this.hostId, followers: this.followers, crew: this.crewFollowers, locks: this.lockedRooms(),
       ...(interiors.enabled(this.env) && !this.aquarium ? { interiors: true } : {}),
       ...(this.laptop && this.bedrooms ? { laptop: true } : {}),
