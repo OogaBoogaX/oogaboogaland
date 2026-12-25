@@ -94,8 +94,7 @@ No audio is published. The listener stays muted and can change the choice while 
   Removing co-host privileges keeps a speaker on stage and a listener in the audience.
   **Make host** asks for confirmation and names the co-host who will take over. Cancel gets focus first.
   Confirming swaps the two roles and keeps both people in the chat.
-  A tile holding an offer carries an outlined star on a purple badge and reads "invited to co-host" (one asking an amber microphone badge, one invited to speak a green one). The person offered gets a card, **The
-  host invited you to co-host** (**You left the stage. Rejoin as co-host?** when it came back), with Accept and Not now.
+  A tile holding an offer carries an outlined star on a purple badge and reads "invited to co-host" (one asking an amber microphone badge, one invited to speak a green one). The person offered gets a card, **Become a co-host?** (**You left the stage. Rejoin as co-host?** when it came back), with Accept and Not now.
 - **Approve, or invite** a listener directly: the listener gets an invite card, **A host invited you to speak**, with
   Start speaking and Not now. Start speaking asks for the microphone (inside the press, as Safari needs) and puts them
   on stage muted. Nobody is put on stage without their own press. An invite lapses after 60 s, and the person goes back
@@ -145,7 +144,8 @@ what joining does to the one the visitor is in, by their role there ("Joining le
 <title>. Joining leaves it.", "You co-host <title>. Joining ends that."); Join as listener or Ask to speak leaves it and
 joins, Stay changes nothing. Its host instead ("You host <title>. Hand it to a co-host or end it first.") gets "Make
 <name> host and join" for each co-host (one reconnecting dimmed) and "End chat and join", and no way in without
-stepping down. Only Leave chat, End chat or choosing another chat leaves one.
+stepping down. Focus starts on Stay for a host and on Join as listener for a visitor choosing a role.
+Only Leave chat, End chat or choosing another chat leaves one.
 
 A host steps down only by handing the chat over or ending it. While hosting they stay on the stage.
 Both pages hide Listen only. The island's own Join voice, which otherwise

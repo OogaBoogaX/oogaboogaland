@@ -214,10 +214,16 @@
         ["block", "Remove character", () => bundled(careFor) ? "Take what this player published off the island? They go back to the island's own copy of their Ooga, which stays."
           : "Take this character off the island? They can still play as a default Ooga.",
         (handle) => bundled(handle) ? "Removed. They wear the island's own copy of their Ooga now." : "Removed. They wear the default Ooga now."],
-        ["ban", "Ban account", () => "Ban this account? They leave the island now and can't sign in again.", "Banned."]]) {
+        ["ban", "Ban account", () => "They’ll leave the island now and won’t be able to sign in again.", "Banned."]]) {
         const b = el("button", "profile-voice-mute", label);
         b.type = "button";
-        b.addEventListener("click", () => { if (window.confirm(sure())) post("/api/characters/moderation", { action, reason: why.value }, done); });
+        b.addEventListener("click", () => {
+          const handle = careFor, reason = why.value;
+          const question = action === "ban" ? `Ban @${handle}?` : `Remove @${handle}’s character?`;
+          dialog.confirmAction(question, sure(), label, "Cancel", () => {
+            if (careFor === handle && net.state.moderator && box.isConnected) post("/api/characters/moderation", { action, reason }, done);
+          });
+        });
         team.append(b);
       }
       box.append(team);

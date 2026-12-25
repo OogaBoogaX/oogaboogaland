@@ -876,9 +876,13 @@
     };
     // Use a fresh public list after an action. Otherwise share the island's read
     // and fetch private offers separately while the visitor is in their room.
+    // A scheduled poll must not cancel the owner's pending preview.
+    // Explicit refreshes, account changes and departures still supersede it.
+    let opening = 0;
     const refresh = async (fresh = true, previewArt = false) => {
-      if (!active) return;
+      if (!active || !fresh && opening && opening === request) return;
       const generation = ++request, user = BL.net.state.me?.login;
+      if (previewArt) opening = generation;
       const stale = () => !active || generation !== request || user !== BL.net.state.me?.login;
       try {
         let shared = !fresh && await BL.roomFeeds?.read("rooms", 15000);
@@ -965,6 +969,7 @@
         render();
         return true;
       } catch { /* Preserve the last good view through a failed poll. */ }
+      finally { if (opening === generation) opening = 0; }
     };
     // Walking phase already arrives with the normal body pose. Only
     // replay a plant inside a nearby bedroom and never after a teleport.
