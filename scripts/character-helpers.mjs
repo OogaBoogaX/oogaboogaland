@@ -59,3 +59,13 @@ let parts;
 export const expandCast = source => source.includes(marker)
   ? expandHelpers(source, parts ??= readFileSync(new URL("./character-parts.js", import.meta.url), "utf8"))
   : source;
+
+// A reviewed archive can outlive its local mirror. Recover short shared
+// declarations from the other reviewed builders and large ones from OBL.
+export const helperKeys = source => source.split("\n").filter(line => line.trim().startsWith(marker))
+  .map(line => line.trim().slice(marker.length));
+export const rebuildCast = (archived, compact, others) => {
+  const library = readFileSync(new URL("./character-parts.js", import.meta.url), "utf8");
+  const source = expandHelpers(archived, [library, ...others].join("\n"));
+  return personalSource(source, new Set(compact));
+};
