@@ -227,7 +227,7 @@
       if (phase === "intro" || picking) {
         play.disabled = locked();
         play.textContent = phase === "intro" ? "Play" : `Play level ${selected}`;
-        if (locked()) panelHelp.textContent = `Complete Level ${selected - 1} to unlock ${LEVELS[selected - 1].name}.`;
+        if (locked()) panelHelp.textContent = `Finish level ${selected - 1} to unlock ${LEVELS[selected - 1].name}.`;
         else panelHelp.textContent = phase === "intro" ? COPY.intro[1] : `${LEVELS[selected - 1].name} · ${Math.round(LEVELS[selected - 1].route)} m`;
       }
     };
@@ -391,11 +391,6 @@
     const showScores = (scores, latest) => {
       localScores = scores; localLatest = latest;
       scoresTitle.textContent = `Level ${selected} · ${LEVELS[selected - 1].name} · shared top 10`;
-      scoresStatus.textContent = sharedStatus === "loading" ? "Loading shared times…"
-        : sharedStatus === "refreshing" ? "Updating · showing last shared times"
-        : sharedStatus === "stale" ? "Shared times may be out of date · refresh unavailable"
-        : sharedStatus === "unavailable" ? "Shared leaderboard unavailable"
-        : "All players · fastest times";
       const leader = sharedScores?.[0];
       recordText.textContent = leader ? `Global best · ${leader.username}`
         : sharedStatus === "ready" ? "No times yet" : sharedStatus === "unavailable" ? "Global best unavailable" : "Loading global best…";
@@ -417,6 +412,11 @@
       uploads.textContent = submissions.map(run => `${formatTime(Math.floor(run.score / 10))} · ${run.status === "saving"
         ? "saving... · provisional position" : "couldn’t be uploaded · kept on this browser"}`).join(" · ");
       const count = Math.min(scoreRows.length, scores.length);
+      scoresStatus.textContent = sharedStatus === "loading" ? "Loading shared times…"
+        : sharedStatus === "refreshing" ? "Updating · showing last shared times"
+        : sharedStatus === "stale" ? "Shared times may be out of date · refresh unavailable"
+        : sharedStatus === "unavailable" ? "Shared leaderboard unavailable"
+        : count ? "All players · fastest times" : "No times yet";
       for (let i = 0; i < scoreRows.length; i++) {
         const { row, run, time } = scoreRows[i];
         row.classList.toggle("empty", i >= count);

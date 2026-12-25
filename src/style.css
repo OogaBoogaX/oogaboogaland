@@ -18927,6 +18927,8 @@ dialog.poker-chips > p:empty { display:none; }
 #mine .orbit-tile[data-best="yes"] { box-shadow: inset 0 0 0 2px #7ee29a; }
 #mine .orbit-price { align-self: end; }
 #mine-ops > * { flex-shrink: 0; }
+#mine .orbit-panel:not([data-folded="true"]) { transform: none; }
+#mine .orbit-panel[data-folded="true"] { visibility: hidden; }
 #mine-ops .mine-actions { grid-template-columns: repeat(2,minmax(0,1fr)); padding-top: 6px; border-top: 1px solid var(--ui-edge); }
 #mine .mine-act { place-content: center; justify-items: center; text-align: center; }
 #mine .mine-act svg { width: 20px; height: 20px; stroke: #ffca68; stroke-width: 2; fill: none; }
@@ -18948,7 +18950,6 @@ dialog.poker-chips > p:empty { display:none; }
 }
 @media (max-width: 720px) {
   #mine .orbit-panel { width: calc(100% - 16px - var(--safe-left) - var(--safe-right)); left: calc(8px + var(--safe-left)); right: auto; }
-  #mine .orbit-panel[data-folded="true"] { visibility: hidden; }
   #mine:has(.orbit-panel:not([hidden],[data-folded="true"])) .panel-edge { bottom: calc(46vh + 16px + var(--safe-bottom)); }
   #mine .panel-edge { min-height: 44px; }
   #mine-tabs { grid-template-columns: repeat(4,minmax(0,1fr)); }
