@@ -195,7 +195,7 @@ dialog .hc-start-slab .help, .hc-watch-note { color: var(--ui-muted); margin: 0;
 .hc-watch-note { margin-top: 4px; }
 .hc-start-go { display: grid; gap: 6px; grid-template-columns: 1fr 1fr; }
 .hc-preview .hc-start-go { grid-template-columns: minmax(0,1fr); }
-:is(.hc-start,.hc-preview) .hc-start-go .foot-button {
+:is(.hc-start,.hc-preview) .hc-start-go .foot-button:not([hidden]) {
   box-sizing: border-box; display: flex; align-items: center; justify-content: center; gap: 8px;
   min-width: 0; margin: 0; padding: 8px; min-height: 44px; border: 0; border-radius: var(--ui-r-in);
   font: 650 13px/1.3 var(--ui-font); white-space: normal; overflow-wrap: anywhere;

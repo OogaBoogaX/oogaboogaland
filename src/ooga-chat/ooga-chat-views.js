@@ -517,10 +517,12 @@
       const unavailable = now.status === "unavailable" && !room && state.voice.role !== "speaker";
       const text = unavailable && state.device.online && gates(state, Date.now()).contributor &&
         state.commons.status === "live" && ctx.commons.model.state.send;
+      const moveFocus = unavailable && !footRow.hidden && footRow.contains(document.activeElement);
       set(footRow, "hidden", unavailable);
       set(statusText, "textContent", text ? words + " You can still write in The Commons." : words);
       set(retryVoice, "hidden", !failed);
       set(heard, "hidden", !words);
+      if (moveFocus) focus();
       const who = state.session.identity.participant, moved = who !== self, mics = moved || state.voice !== voice, role = voice && voice.role;
       self = who;
       voice = state.voice;

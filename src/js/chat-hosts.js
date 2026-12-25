@@ -467,7 +467,7 @@
       if (!viewing.hidden) set(viewing, "textContent", shown?.paused ? "Gameplay is paused. You can still join the voice chat."
         : shown?.reconnecting ? "The stream is reconnecting. You can still join the voice chat."
           : shown?.full ? "All viewing spots are taken. You can still join the voice chat."
-            : "Join to listen, then choose Watch gameplay to see the stream.");
+            : BL.chatGameplay.reason() || "Join to listen, then choose Watch gameplay to see the stream.");
     };
     // The stage drawn as the chat draws it, to look at only: no menu, no volume, no microphone to press.
     const previewTiles = BL.audienceTiles.create(previewStage);
