@@ -1,14 +1,14 @@
 // Hosted chats' views (docs/ooga-chat-hosts.md), Ooga Chat's and the island's alike, so the two apps never drift:
 // Ooga Chat's Ooga Chat tab (ooga-chat-hosts.js, in its deferred `hosts` chunk) and the island's cloud tab
 // (cloud-panel.js) each hand `create` their panel and what only they know. Reads nothing at load but window.BL.
-// `create({ node, head, space, chats, joinVoice, faceOf, startZone, toast, shown, rowFace, speakNow })`: `node` the
+// `create({ node, head, space, chats, joinVoice, faceOf, startZone, toast, shown, rowFace })`: `node` the
 // panel, `head` its title, after which the chat's bar, notice line and list go; `space` the panel's roster
 // (`parts.list`, `parts.footRow`, and the footer's `parts.foot.join`, `.mute` and `.actions`) and `setMenu(fn)`, the
 // tiles' menu hook. Both pages supply `parts.participant(row, tile)` for the portrait, icons and personal volume.
 // `chats` the page's `{ list(), start(body), preview(id), open(entry), leave(), request(type,
 // fields), hear(fn) }`; `joinVoice()` its Join voice, called inside Start speaking's press; `faceOf(character)` a
 // portrait's address; `startZone()` the zone Start a chat chooses first; `toast(text)` the page's own announced toast,
-// if it has one; `shown()` whether the panel can be seen now; `rowFace(row)` a preview tile's portrait; `speakNow`
+// if it has one; `shown()` whether the panel can be seen now; `rowFace(row)` a preview tile's portrait;
 // `pageVoice`, true where the page has a voice
 // of its own outside a chat (the island's), whose Unmute and Join voice the page paints in the footer until a chat is
 // chosen (cloud-panel.js); `mute()` the page's own mute toggle for the chat's microphone. `update(state)` takes the page's state in Ooga Chat's
@@ -30,9 +30,8 @@
 //   (a host makes a co-host host or ends it first, `hostGo`) and leaves it as it joins (`moveTo`), Stay changing nothing;
 // - in a chat: Back to chats (to the list, the chat playing on: `browse`) and its title; for a host or co-host the Requests bell, in the panel's title right of the
 //   zone tag, and its pop-up: the queue, then who was removed with Allow back (`allow`, the server's `removed` list); the footer's
-//   Request to speak where a listener read Join voice (Cancel request on the island, Requested · Cancel in the app).
-//   On an open stage the island offers Speak now. End chat belongs to the host. The island keeps unavailable
-//   microphone and leave actions disabled. The Requests bell has no badge while none wait, an Open stage tag beside the title, and in the Requests
+//   Ask to speak, Cancel request or Speak now. Speakers can switch to Listen only. Hosts stay on stage until
+//   they end the chat or hand it over. The Requests bell has no badge while none wait, an Open stage tag beside the title, and in the Requests
 //   pop-up the host's switch for it (`open`);
 //   the invite card, focused unless editing or in another dialog, Start speaking being Join voice inside its press; the co-host offer card
 //   (Accept, then Join voice off stage; Not now), again when a co-host left the stage; and a tile's menu, opened by
@@ -296,7 +295,7 @@
   };
 
   const create = ({ node, head, space, chats, joinVoice, faceOf: portrait = () => "", startZone = () => "none", toast = null, shown = () => !node.closest("[hidden]"),
-    rowFace = (p) => p.face || (p.character ? portrait(p.character) : ""), speakNow = false, openIsland = null, pageVoice = false, mute = null }) => {
+    rowFace = (p) => p.face || (p.character ? portrait(p.character) : ""), openIsland = null, pageVoice = false, mute = null }) => {
     const listeners = new AbortController(), { signal } = listeners;
     let state = null, room = null, me = null, rank = "", people = [], timer = 0, shownTimer = 0, askedTimer = 0, askedAt = -Infinity;
     // `asked` the burst's ids, `askedNames` each one's name as it asked (they may have gone by the time it is said).
@@ -703,7 +702,7 @@
     offerNotNow.addEventListener("click", () => answerOffer(false), { signal });
     offer.addEventListener("keydown", (event) => { if (event.key === "Escape") { event.preventDefault(); answerOffer(false); } }, { signal });
     const foot = space.parts.foot;
-    const ask = button("foot-button cloud-voice hc-ask", "Request to speak"), end = button("foot-button hc-end hc-danger", "End chat"), leave = button("link hc-leave", "Leave chat");
+    const ask = button("foot-button cloud-voice hc-ask", "Ask to speak"), end = button("foot-button hc-end hc-danger", "End chat"), leave = button("link hc-leave", "Leave chat");
     let asking = 0;
     // A request to speak the visitor pressed for: on an open stage its invite goes straight on to Start speaking
     // (`autoSpeak`: "asked" until the invite, "starting" as voice is joined, "joining" while it is, "done" after), and
@@ -979,24 +978,22 @@
       // speakers, and handing the chat over or ending it is how a host steps down.
       const hosting = you.rank === "host";
       if (r || !pageVoice) {
-        // On the island the request button takes the voice slot. The microphone and the host's
-        // Leave voice stay in place, with their disabled states painted by cloud-panel.js.
-        foot.join.hidden = !r || !speaker && !may || !pageVoice && hosting && state.voice.role === "speaker";
-        foot.mute.hidden = !r || !pageVoice && !speaker && !may;
+        // Joining or recovering keeps its progress action. A host can retry a failed microphone
+        // but cannot leave the stage while hosting.
+        foot.join.hidden = !r || !speaker && !may || hosting && state.voice.role === "speaker";
+        foot.mute.hidden = !r || state.voice.role !== "speaker";
       }
       ask.hidden = !r || speaker || may;
       const open = !!r?.chat?.open;
-      const cancel = pageVoice ? "Cancel request" : "Requested · Cancel";
-      set(ask, "textContent", you.request === "asked" ? cancel : speakNow && open ? "Speak now" : "Request to speak");
+      set(ask, "textContent", you.request === "asked" ? "Cancel request" : open ? "Speak now" : "Ask to speak");
       openTag.hidden = !open;
       set(openSwitch, "checked", open);
-      set(ask, "disabled", !!asking || !state.device.online || pageVoice && !r?.you);
+      set(ask, "disabled", !!asking || !state.device.online || !r?.you);
       attr(ask, "aria-pressed", String(you.request === "asked"));
       end.hidden = !r || you.rank !== "host";
       // A host leaves only by handing the chat to a co-host (`leaveAsHost`); with none, End chat is the way out.
       const stuck = hosting && !cohostsOf().length;
-      leave.hidden = !r || !pageVoice && stuck;
-      if (pageVoice) set(leave, "disabled", stuck);
+      leave.hidden = !r || stuck;
       if (popKind === "leave" && (!hosting || stuck)) closePop(false);
       // The picker follows its co-hosts: one reconnecting, back or gone is offered or not as it stands now.
       else if (popKind === "leave" && cohostsOf().map((p) => p.id + (p.reconnecting ? "~" : "")).join() !== leaveAway) leaveAsHost(anchor, false);
@@ -1036,6 +1033,7 @@
       } else if (autoSpeak === "starting" && state.voice.busy) autoSpeak = "joining";
       else if (autoSpeak === "joining" && !state.voice.busy) autoSpeak = "done";
       invite.hidden = !invited || autoSpeak === "invited" || autoSpeak === "starting" || autoSpeak === "joining";
+      if (!invite.hidden) foot.join.hidden = true; // Start speaking is the only way to accept.
       if (you.request !== "invited") triedInvite = false;
       if (!invite.hidden) updateInviteNote();
       clearTimeout(inviteTimer);

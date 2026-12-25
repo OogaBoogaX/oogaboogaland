@@ -503,6 +503,7 @@
       foot.update(state);
       if (!state.session || state.room !== room || state.session.identity.participant !== self) showBar(false);
       room = state.room;
+      footRow.classList.toggle("hc-stage-actions", !!room);
       footRow.classList.toggle("oc-idle", !!state.session && !!state.boot?.features.chats && !room);
       if (!state.session) { chooseVolume(null); return; }
       const { audience: now, zone } = state;
@@ -602,8 +603,8 @@
       set(muteWhy, "textContent", speaker ? "" : "Join voice first to unmute.");
       const going = joining(state, allowed, media);
       join.dataset.voice = speaker ? "speaker" : "listener";
-      set(join, "textContent", speaker ? "Leave voice" : going.words || "Join voice");
-      set(join, "disabled", speaker ? !!state.busy : going.disabled);
+      set(join, "textContent", speaker ? state.room ? "Listen only" : "Leave voice" : going.words || "Join voice");
+      set(join, "disabled", speaker ? !!state.busy || state.voice.busy : going.disabled || state.room?.you?.request === "invited");
       const why = speaker ? "" : going.why;
       set(joinWhy, "textContent", why);
       set(join, "title", why);

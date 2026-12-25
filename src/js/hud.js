@@ -2165,6 +2165,10 @@
     if (!accountPicker) {
       accountPicker = BL.microphonePicker.create({ reserve: true });
       button.after(accountPicker.button);
+      $("game-menu-microphone").addEventListener("click", () => {
+        $("rail-menu").focus({ preventScroll: true });
+        accountPicker.button.click();
+      });
     }
     const { backend, me, room } = state;
     const live = !!me && room === "live", words = live ? "" : ROOM_WORDS[room] || "";
@@ -2180,6 +2184,9 @@
     writeAccount("account-rejoin", "title", words);
     const chat = BL.chatCall?.room;
     accountPicker.update(chat ? BL.chatCall.media : BL.voice, !!chat || live, !!chat);
+    writeAccount("game-menu-microphone", "hidden", !chat);
+    writeAccount("game-menu-microphone", "disabled", accountPicker.button.disabled);
+    writeAccount("game-menu-microphone", "title", accountPicker.button.title);
     if (!chat) writeAccount("account-react", "disabled", !live || !state.reactions);
     // The hosted stage and the older audience relay have their own eligibility rules (cloud-panel.js).
     if (chat || BL.cloudPanel?.relay()) return;

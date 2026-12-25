@@ -20189,7 +20189,7 @@ const oogaChatAppChecks = async () => {
         offer: shown(".hc-offer").length, offerHead: q(".hc-offer strong")?.textContent || "", offerInside: (({ left, right, top, bottom }) => left >= 0 && right <= innerWidth + 1 && top >= 0 && bottom <= innerHeight + 1)(q(".hc-offer")?.getBoundingClientRect() || {}),
         disabled: [...document.querySelectorAll('.hc-pop [role="menuitem"][aria-disabled="true"]')].map((e) => e.textContent).join(), why: q(".hc-pop .hc-pop-why")?.textContent || "",
         accountVoice: [...document.querySelectorAll(".oc-panel .account :is(.account-mute, .account-voice)")].filter((e) => !e.hidden).length,
-        accountLeave: [...document.querySelectorAll(".oc-panel .account .account-voice")].filter((e) => !e.hidden && e.textContent === "Leave voice").length,
+        accountLeave: [...document.querySelectorAll(".oc-panel .account .account-voice")].filter((e) => !e.hidden && ["Listen only", "Leave voice"].includes(e.textContent)).length,
         leaveShown: shown(".hc-leave").length, backShown: shown(".hc-room-back").length }; })()`);
     const click = (b, selector) => b.evaluate(`document.querySelector(${JSON.stringify(selector)}).click()`);
     const cohostShots = join(root, "untracked", "cohost-offers");
@@ -20252,18 +20252,18 @@ const oogaChatAppChecks = async () => {
         await waitFor(b, (s) => !!s.preview && s.preview.tag);
         await click(b, "dialog.hc-preview .hc-join-speaker");
         await showStage(b);
-        run.openSpeaking = await waitFor(b, (s) => s.foot.includes("Leave voice"));
+        run.openSpeaking = await waitFor(b, (s) => s.foot.includes("Listen only"));
         await b.screenshot(join(shots, `chats-open-tag-${w}.png`));
-        // Its host offers co-hosting: the card, Accept (a co-host on stage), Leave voice (the card again), Accept again.
+        // Its host offers co-hosting: the card, Accept (a co-host on stage), Listen only (the card again), Accept again.
         run.offer = await waitFor(b, (s) => s.offer === 1);
         await b.screenshot(join(cohostShots, `oc-offer-card-${w}.png`));
         await click(b, ".hc-offer .foot-primary");
         run.cohosting = await waitFor(b, (s) => s.offer === 0 && /\(you\), co-host, speaking/.test(s.tiles));
-        await pressText(b, ".cloud-foot-actions > *", "Leave voice");
+        await pressText(b, ".cloud-foot-actions > *", "Listen only");
         run.offerAgain = await waitFor(b, (s) => s.offer === 1 && /left the stage/.test(s.offerHead));
         await b.screenshot(join(cohostShots, `oc-listener-again-${w}.png`));
         await click(b, ".hc-offer .foot-primary");
-        run.rejoined = await waitFor(b, (s) => s.offer === 0 && s.foot.includes("Leave voice") && /\(you\), co-host, speaking/.test(s.tiles));
+        run.rejoined = await waitFor(b, (s) => s.offer === 0 && s.foot.includes("Listen only") && /\(you\), co-host, speaking/.test(s.tiles));
         await click(b, ".hc-leave");
         await waitFor(b, (s) => s.space === "list" && s.rows.length === 2);
         // Join as speaker on a closed stage: the request goes in and the host's invite card answers it.
@@ -20271,7 +20271,7 @@ const oogaChatAppChecks = async () => {
         await waitFor(b, (s) => !!s.preview);
         await click(b, "dialog.hc-preview .hc-join-speaker");
         await showStage(b);
-        run.requested = await waitFor(b, (s) => s.foot.includes("Requested · Cancel"));
+        run.requested = await waitFor(b, (s) => s.foot.includes("Cancel request"));
         run.invited = await waitFor(b, (s) => s.invite === 1);
         await b.screenshot(join(shots, `chats-invite-${w}.png`));
         await click(b, ".hc-invite .foot-primary");
@@ -20445,16 +20445,16 @@ const oogaChatAppChecks = async () => {
       accountVoice: r.contributorList.space === "list" && r.contributorList.accountVoice === 0 && r.hosting.accountVoice > 0 && r.hosting.accountLeave === 0,
       preview: r.preview.preview.title === "Sample Oak's chat" && r.preview.preview.stage === "sample-oak,sample-fern,sample-reed" && /^4 listening · 2 waiting to speak$/.test(r.preview.preview.count)
         && !r.preview.preview.tag && r.preview.preview.inside && !r.cancelled.preview && r.cancelled.focus.startsWith("Sample Oak's chat"),
-      joined: r.first && r.joined.space === "on" && r.joined.title === "Sample Oak's chat" && r.joined.foot.includes("Request to speak") && !r.joined.foot.includes("End chat") && r.joined.ranks === "host,cohost" && r.joined.asked === 2
+      joined: r.first && r.joined.space === "on" && r.joined.title === "Sample Oak's chat" && r.joined.foot.includes("Ask to speak") && !r.joined.foot.includes("End chat") && r.joined.ranks === "host,cohost" && r.joined.asked === 2
         && r.joined.names === "sample-oak,sample-fern,sample-reed,sample-wren,sample-kite,sample-lark,sample-heron,sample contributor" && r.joined.rings === "chat,chat,chat" && /sample-fern, co-host, speaking, reconnecting/.test(r.joined.tiles),
       openStage: r.openSpeaking.invite === 0 && r.openSpeaking.openTag === 1 && r.openSpeaking.captures === 1,
       offer: r.offer.offer === 1 && r.offer.offerHead === "The host invited you to co-host" && r.offer.focus === "Accept" && r.offer.offerInside
         && /\(you\), co-host, speaking/.test(r.cohosting.tiles) && r.cohosting.notice === "You're a co-host now",
       offerAgain: r.offerAgain.offerHead === "You left the stage. Rejoin as co-host?" && /\(you\), listening, invited to co-host/.test(r.offerAgain.tiles) && r.offerAgain.offerInside
-        && r.rejoined.foot.includes("Leave voice") && r.rejoined.captures === r.cohosting.captures + 1,
-      requested: r.requested.foot.includes("Requested · Cancel") && r.requested.invite === 0,
+        && r.rejoined.foot.includes("Listen only") && r.rejoined.captures === r.cohosting.captures + 1,
+      requested: r.requested.foot.includes("Cancel request") && r.requested.invite === 0,
       invited: r.invited.invite === 1 && r.invited.focus === "Start speaking",
-      speaking: r.speaking.invite === 0 && r.speaking.captures === r.rejoined.captures + 1 && r.speaking.foot.includes("Leave voice") && r.speaking.foot.startsWith("Unmute"),
+      speaking: r.speaking.invite === 0 && r.speaking.captures === r.rejoined.captures + 1 && r.speaking.foot.includes("Listen only") && r.speaking.foot.startsWith("Unmute"),
       hostMuted: r.hostMuted.foot.startsWith("Unmute") && r.hostMuted.notice === "A host muted you",
       left: r.left.space === "list",
       dialog: r.dialog.open && r.dialog.title === "sample-contributor's chat" && r.dialog.zones === "none:true,live:false" && r.arrowed === "none:false,live:true",
@@ -20463,7 +20463,7 @@ const oogaChatAppChecks = async () => {
         && r.browseSwitch.line === "You host sample-contributor's chat. End it first, or add a co-host to hand it to." && r.browseSwitch.buttons === "End chat and join,Stay"
         && r.browseBack.space === "on" && r.browseBack.title === "sample-contributor's chat",
       links: r.standalone && r.handoff && r.liveLink === "https://ooga.chat/fixtureChatOak01" && r.voiceLink === "https://ooga.chat/fixtureStarted01",
-      hostRules: r.hosting.leaveShown === 0 && r.hosting.backShown === 1 && !r.hosting.foot.includes("Leave voice") && r.full.leaveShown === 1
+      hostRules: r.hosting.leaveShown === 0 && r.hosting.backShown === 1 && !/Listen only|Leave voice/.test(r.hosting.foot) && r.full.leaveShown === 1
         && r.hostLeave.length >= 2 && r.hostLeave.slice(0, -1).every((t) => /^Make .+ host and leave$/.test(t)) && r.hostLeave.at(-1) === "Cancel"
         && /reconnecting/.test(r.leaveDropped.head) && r.leaveDropped.off === "Make sample-pebble host and leave" && r.leaveDropped.why === "Reconnecting…" && r.leaveDropped.amber === 0
         && r.leaveBack.off === "" && r.leaveBack.amber === 1,
@@ -34764,7 +34764,7 @@ const hostedChatsIsland = (phone) => ({ name: phone ? "hosted chats island phone
   const invited = await until((s) => s.invite === 1);
   await b.screenshot(join(shots, `invite-${w}.png`));
   await click(".hc-invite .foot-primary");
-  const speaking = await until((s) => s.foot.includes("Leave voice"));
+  const speaking = await until((s) => s.foot.includes("Listen only"));
   await click(".hc-leave");
   await until((s) => s.space === "list" && s.rows === 2);
   // Join as speaker on an open stage: straight on to speaking, no card; the Open stage tag beside the title.
@@ -34772,18 +34772,18 @@ const hostedChatsIsland = (phone) => ({ name: phone ? "hosted chats island phone
   await until((s) => !!s.preview && s.preview.tag);
   await click("dialog.hc-preview .hc-join-speaker");
   await showStage();
-  const openSpeaking = await until((s) => s.foot.includes("Leave voice"));
+  const openSpeaking = await until((s) => s.foot.includes("Listen only"));
   await b.screenshot(join(shots, `open-tag-${w}.png`));
-  // Its host offers co-hosting: the card, Accept (a co-host on stage), Leave voice (the card again), Accept again.
+  // Its host offers co-hosting: the card, Accept (a co-host on stage), Listen only (the card again), Accept again.
   const offer = await until((s) => s.offer === 1);
   await b.screenshot(join(cohostShots, `island-offer-card-${w}.png`));
   await click(".hc-offer .foot-primary");
   const cohosting = await until((s) => s.offer === 0 && /\(you\), co-host, speaking/.test(s.tiles));
-  await press("#cloud-panel .cloud-foot-actions > *", "Leave voice");
+  await press("#cloud-panel .cloud-foot-actions > *", "Listen only");
   const offerAgain = await until((s) => s.offer === 1 && /left the stage/.test(s.offerHead));
   await b.screenshot(join(cohostShots, `island-listener-again-${w}.png`));
   await click(".hc-offer .foot-primary");
-  const rejoined = await until((s) => s.offer === 0 && s.foot.includes("Leave voice") && /\(you\), co-host, speaking/.test(s.tiles));
+  const rejoined = await until((s) => s.offer === 0 && s.foot.includes("Listen only") && /\(you\), co-host, speaking/.test(s.tiles));
   await click(".hc-leave");
   const left = await until((s) => s.space === "list");
   const ok = { listenerRefresh, list: list.space === "list" && list.rows === 2 && !list.call,
@@ -34799,7 +34799,7 @@ const hostedChatsIsland = (phone) => ({ name: phone ? "hosted chats island phone
     ended: ended.space === "list" && !ended.call && ended.toast === "The chat ended",
     preview: preview.preview.title === "Sample Oak's chat" && preview.preview.stage === "sample-oak,sample-fern,sample-reed" && /4 listening · 2 waiting to speak/.test(preview.preview.count)
       && preview.preview.inside && !preview.preview.tag && preview.layer && !cancelled.preview && cancelled.focus.startsWith("Sample Oak's chat"),
-    joined: openedStage && joined.title === "Sample Oak's chat" && joined.foot.includes("Request to speak") && /co-host/.test(joined.tiles)
+    joined: openedStage && joined.title === "Sample Oak's chat" && joined.foot.includes("Ask to speak") && /co-host/.test(joined.tiles)
       && joined.names === "sample-oak,sample-fern,sample-reed,sample-wren,sample-kite,sample-lark,sample-heron,sample-contributor" && /sample-wren, listening(,| \|)/.test(joined.tiles) && /sample-fern, co-host, speaking, reconnecting/.test(joined.tiles),
     requested: requested.space === "on" && requested.invite === 0, invited: invited.invite === 1 && invited.focus === "Start speaking", speaking: speaking.invite === 0 && speaking.call,
     openStage: openSpeaking.invite === 0 && openSpeaking.openTag === 1 && openSpeaking.foot.includes("Speak") === false,
@@ -34807,7 +34807,7 @@ const hostedChatsIsland = (phone) => ({ name: phone ? "hosted chats island phone
       && /sample-pebble, speaking/.test(madeSpeaker.tiles) && !/sample-pebble, co-host/.test(madeSpeaker.tiles),
     slotsFull: full.disabled === "Make co-host" && full.why === "All 3 co-host slots are taken" && full.popInside && !/heron[^|]*co-host/.test(withdrawn.tiles),
     offer: offer.offerHead === "The host invited you to co-host" && offer.focus === "Accept" && offer.offerInside && offer.layer && /\(you\), co-host, speaking/.test(cohosting.tiles),
-    offerAgain: offerAgain.offerHead === "You left the stage. Rejoin as co-host?" && /\(you\), listening, invited to co-host/.test(offerAgain.tiles) && offerAgain.offerInside && rejoined.foot.includes("Leave voice"),
+    offerAgain: offerAgain.offerHead === "You left the stage. Rejoin as co-host?" && /\(you\), listening, invited to co-host/.test(offerAgain.tiles) && offerAgain.offerInside && rejoined.foot.includes("Listen only"),
     left: left.space === "list" && !left.call, fits: [list, hosting, queue, menu, invited, preview].every((s) => !s.wide) };
   record(`island hosted chats${phone ? " (390 px)" : ""}: the cloud tab lists the chats, previews one's stage before joining, starts one from the dialog with Voice Only chosen, runs its queue, open stage and tile menu as host (the island's own Join voice keeping the chat and saying why), offers co-hosting (accepted, made a speaker, the three slots filled so Make co-host is dimmed with its reason, an offer withdrawn), removes someone and lets them back, and ends it, with the Requests chip right of the zone tag and the roster in the chat's order; joining as a listener, as a speaker on a closed stage (asking, then the invite card) and on an open one (straight to speaking, then its host's co-host offer accepted onto the stage, back as the co-host leaves voice and accepted again), the room told of the call and every pop-up on screen and in the pad's layers`,
     Object.values(ok).every(Boolean), JSON.stringify({ ok, list, dialog, hosting, opened, queue, menu, preview: preview.preview, joined, requested, invited, speaking, openSpeaking, left, cohosted, cohostMenu, madeSpeaker, full, withdrawn, offer, cohosting, offerAgain, rejoined }));
@@ -35029,7 +35029,12 @@ const sharedFooter = (phone) => ({ name: "shared footer", why: "rule: the lowest
   await b.evaluate('[...document.querySelectorAll("dialog.hc-preview button")].find(b => b.textContent === "Join as listener").click()');
   await untilPage(b, 'BL.chatCall.state.audience.status === "live" && document.querySelector("#account .hc-ask:enabled:not([hidden])")');
   const listener = await read("listener");
-  const picker = "#account .microphone-picker", input = ".microphone-dialog select";
+  const input = ".microphone-dialog select";
+  const chooseInput = async () => {
+    await click("#rail-menu");
+    await untilPage(b, 'document.querySelector("#game-menu-microphone:enabled")?.offsetWidth');
+    await click("#game-menu-microphone");
+  };
   const pickerShot = async name => {
     if (!process.env.FOOTER_SCREENSHOTS) return;
     const base = join(folder, (phone ? "phone-" : "desktop-") + name);
@@ -35041,7 +35046,7 @@ const sharedFooter = (phone) => ({ name: "shared footer", why: "rule: the lowest
     const shot = await b.send("Page.captureScreenshot", { format: "png", clip });
     writeFileSync(base + "-dialog.png", Buffer.from(shot.result.data, "base64"));
   };
-  await click(picker);
+  await chooseInput();
   await untilPage(b, 'document.querySelector(".microphone-dialog .foot-button:not(.foot-primary, [hidden])")');
   const unopened = await b.evaluate('BL.oogaChatFixtures.rtc.stats.captures === 0');
   await pickerShot("permission");
@@ -35055,7 +35060,7 @@ const sharedFooter = (phone) => ({ name: "shared footer", why: "rule: the lowest
   await pickerShot("chosen");
   await click(".microphone-dialog .foot-primary");
   await untilPage(b, '!document.querySelector(".microphone-dialog")');
-  await click(picker);
+  await chooseInput();
   await untilPage(b, 'document.querySelector(".microphone-dialog select")?.value === "usb"');
   const prepared = await b.evaluate(`(() => {
     const { captures, live, stopped } = BL.oogaChatFixtures.rtc.stats;
@@ -35070,15 +35075,16 @@ const sharedFooter = (phone) => ({ name: "shared footer", why: "rule: the lowest
   await untilPage(b, 'document.querySelector(".hc-invite:not(.hc-offer, [hidden])")');
   const invited = await read("invited");
   await click(".hc-invite .foot-primary");
-  await untilPage(b, 'BL.chatCall.state.voice.role === "speaker"');
+  await untilPage(b, 'BL.chatCall.state.voice.role === "speaker" && !BL.chatCall.state.voice.busy');
   const speaker = await read("speaker");
   const joined = await b.evaluate('BL.chatCall.media.microphone().id === "usb" && BL.chatCall.state.voice.muted');
   record("shared footer: a listener can choose an input without publishing, then join muted on that input",
     unopened && prepared && joined, JSON.stringify({ unopened, prepared, joined }));
-  record("shared footer: a request, cancellation option, invitation and speaking occupy the same slots",
-    [listener, requested, invited, speaker].every(s => s.row && s.positions === listener.positions)
-      && listener.actions.includes("Request to speak") && requested.actions.includes("Cancel request")
-      && listener.disabled === "01000" && requested.disabled === "01000" && invited.disabled === "01010" && speaker.actions.includes("Leave voice"),
+  record("shared footer: asking and cancelling share a slot, the invite alone offers the mic, and speakers can listen without leaving",
+    [listener, requested, invited, speaker].every(s => s.row && s.actions.endsWith("Leave chat"))
+      && listener.positions === requested.positions && listener.actions.includes(",Ask to speak,") && requested.actions.includes(",Cancel request,")
+      && listener.disabled === "000" && requested.disabled === "000" && invited.disabled === "00"
+      && speaker.disabled === "0000" && speaker.actions.endsWith(",Unmute,Listen only,Leave chat"),
     JSON.stringify({ listener, requested, invited, speaker }));
   await click("#account .hc-leave");
   await untilPage(b, '!BL.chatCall.room && document.querySelector(".hc-chats-head .foot-primary").offsetWidth');
@@ -35091,7 +35097,7 @@ const sharedFooter = (phone) => ({ name: "shared footer", why: "rule: the lowest
   const hostLive = await read("hosting-live");
   record("shared footer: a host can unmute but must hand over or end the chat to leave",
     host.row && hostLive.row && host.positions === hostLive.positions && host.actions.includes(",Unmute,") && hostLive.actions.includes(",Mute,")
-      && host.actions.endsWith("Leave voice,End chat,Leave chat") && host.disabled.endsWith("101") && hostLive.disabled.endsWith("101"),
+      && host.actions.endsWith(",Unmute,End chat") && hostLive.actions.endsWith(",Mute,End chat") && host.disabled === "000" && hostLive.disabled === "000",
     JSON.stringify({ host, hostLive }));
   if (phone) {
     await b.send("Emulation.setDeviceMetricsOverride", { width: 320, height: 720, deviceScaleFactor: 2, mobile: true });
