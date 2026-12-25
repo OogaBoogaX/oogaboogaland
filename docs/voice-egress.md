@@ -45,7 +45,10 @@ an extra negotiation before speech resumes. Verify both with real devices before
 
 ## Large island receivers
 
-Only a non-copy Room with wide receivers enabled sends `wideVoice: true` in its welcome.
+A Room with wide receivers enabled sends `wideVoice: true` in its welcome.
+`worker/src/room-voice-receiver.js` checks which outside tracks the account
+may pull. `worker/src/receiver-state.js` keeps a checkpoint per receiving
+session outside the WebSocket attachment. It stores no audio or provider answers.
 The page accepts audience totals through 2,304 for that connection and through 1,024
 otherwise. Each welcome replaces this choice. The audience count controls whether a
 lone microphone stays silent and grants no right to subscribe.
