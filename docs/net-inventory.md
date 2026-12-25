@@ -291,7 +291,7 @@ from the socket traffic. No deployed performance or price follows from local cou
 
 ### Reproduce the combined review
 
-From a checkout of the motion draft (#1496) with the eleven remote-tracking
+From a checkout of the motion draft (#1496) with the seven remaining remote-tracking
 branches and `origin/rock` available, run the following locally. The export
 uses Git's merge machinery in a temporary object directory. It refuses
 conflicts, leaves the original checkout and refs alone, and records the base,

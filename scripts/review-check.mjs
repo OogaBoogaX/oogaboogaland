@@ -27,6 +27,7 @@ const PROTECTED = [
   /^wrangler[^/]*$/,
   /(^|\/)_headers$/,
   /^worker\/(chat\/)?(src|migrations)\//,
+  /^worker\/motion\//,
   /^src\/js\/(donations|donation-popup|factory-kiosk[^/]*|qr)\.js$/,
   /^(worker\/chat\/stage|test\/browser)\.mjs$/,
   /^src\/js\/native-icons\.js$/, // run by scripts/ooga-chat.mjs

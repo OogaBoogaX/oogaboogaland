@@ -1,4 +1,4 @@
-// Export the eleven reviewed PR heads as a source tree. No fetch, checkout,
+// Export the seven remaining PR heads as a source tree. No fetch, checkout,
 // ref updates or deployment. Keep merge objects outside the user's repository.
 import { execFileSync, spawnSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
@@ -7,9 +7,8 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const branches = [
-  "1483-roster", "1481-inspector", "1482-crowd", "1484-voice", "1485-ownership",
-  "1486-motion", "1487-interactions", "1488-destinations", "1489-voice-egress",
-  "1490-costs", "1491-rollout"
+  "1482-crowd", "1485-ownership", "1486-motion", "1487-interactions",
+  "1488-destinations", "1489-voice-egress", "1491-rollout"
 ];
 const cwd = fileURLToPath(new URL("..", import.meta.url));
 const env = { ...process.env };
