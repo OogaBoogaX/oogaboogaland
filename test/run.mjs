@@ -4993,7 +4993,8 @@ const propSyncChecks = async () => {
     bus.tell = () => { bus.epoch++; for (const p of pages) { p.net.state.hostId = bus.host; p.net.state.followers = bus.host ? pages.length - 1 : 0; p.net.state.hostEpoch = bus.epoch; } };
     bus.elect = (id) => { bus.host = id; bus.tell(); };
     bus.join = (id, dice = 6) => {
-      const context = { window: { BL: {} }, Math, Float64Array, Float32Array, Uint8Array, Int16Array, Int32Array, ArrayBuffer, DataView, Array, Number, Error, Infinity, NaN };
+      const context = { BL: {}, Math, Float64Array, Float32Array, Uint8Array, Int16Array, Int32Array, ArrayBuffer, DataView, Array, Number, Error, Infinity, NaN };
+      context.window = context;
       for (const source of sources) runInNewContext(source, context);
       const BL = context.window.BL, subscribers = new Set();
       const world = BL.physics.create({ ground: () => 0, clear: () => true });
@@ -20188,8 +20189,8 @@ const oogaChatAppChecks = async () => {
         allow: [...document.querySelectorAll(".hc-pop .hc-queue-row button")].filter((e) => /^Allow/.test(e.getAttribute("aria-label"))).map((e) => e.getAttribute("aria-label")).join(),
         offer: shown(".hc-offer").length, offerHead: q(".hc-offer strong")?.textContent || "", offerInside: (({ left, right, top, bottom }) => left >= 0 && right <= innerWidth + 1 && top >= 0 && bottom <= innerHeight + 1)(q(".hc-offer")?.getBoundingClientRect() || {}),
         disabled: [...document.querySelectorAll('.hc-pop [role="menuitem"][aria-disabled="true"]')].map((e) => e.textContent).join(), why: q(".hc-pop .hc-pop-why")?.textContent || "",
-        accountVoice: [...document.querySelectorAll(".oc-panel .account :is(.account-mute, .account-voice)")].filter((e) => !e.hidden).length,
-        accountLeave: [...document.querySelectorAll(".oc-panel .account .account-voice")].filter((e) => !e.hidden && ["Listen only", "Leave voice"].includes(e.textContent)).length,
+        accountVoice: shown(".oc-panel :is(.account-mute,.account-voice,.hc-stage-actions .cloud-mute,.hc-stage-actions .cloud-voice)").length,
+        accountLeave: shown(".oc-panel :is(.account-voice,.hc-stage-actions .cloud-voice)").filter((e) => ["Listen only", "Leave voice"].includes(e.textContent)).length,
         leaveShown: shown(".hc-leave").length, backShown: shown(".hc-room-back").length }; })()`);
     const click = (b, selector) => b.evaluate(`document.querySelector(${JSON.stringify(selector)}).click()`);
     const cohostShots = join(root, "untracked", "cohost-offers");
@@ -20442,13 +20443,13 @@ const oogaChatAppChecks = async () => {
     }
     const hostedOk = Object.fromEntries(Object.entries(hostedRuns).map(([w, r]) => [w, {
       list: r.list.space === "list" && r.list.rows.join() === "Sample Oak's chat,Building DSB Land" && r.list.start === 0,
-      accountVoice: r.contributorList.space === "list" && r.contributorList.accountVoice === 0 && r.hosting.accountVoice > 0 && r.hosting.accountLeave === 0,
+      accountVoice: r.contributorList.space === "list" && r.contributorList.accountVoice === 0 && r.hosting.accountVoice === 1 && r.hosting.accountLeave === 0,
       preview: r.preview.preview.title === "Sample Oak's chat" && r.preview.preview.stage === "sample-oak,sample-fern,sample-reed" && /^4 listening · 2 waiting to speak$/.test(r.preview.preview.count)
         && !r.preview.preview.tag && r.preview.preview.inside && !r.cancelled.preview && r.cancelled.focus.startsWith("Sample Oak's chat"),
       joined: r.first && r.joined.space === "on" && r.joined.title === "Sample Oak's chat" && r.joined.foot.includes("Ask to speak") && !r.joined.foot.includes("End chat") && r.joined.ranks === "host,cohost" && r.joined.asked === 2
         && r.joined.names === "sample-oak,sample-fern,sample-reed,sample-wren,sample-kite,sample-lark,sample-heron,sample contributor" && r.joined.rings === "chat,chat,chat" && /sample-fern, co-host, speaking, reconnecting/.test(r.joined.tiles),
       openStage: r.openSpeaking.invite === 0 && r.openSpeaking.openTag === 1 && r.openSpeaking.captures === 1,
-      offer: r.offer.offer === 1 && r.offer.offerHead === "The host invited you to co-host" && r.offer.focus === "Accept" && r.offer.offerInside
+      offer: r.offer.offer === 1 && r.offer.offerHead === "Become a co-host?" && r.offer.focus === "Accept" && r.offer.offerInside
         && /\(you\), co-host, speaking/.test(r.cohosting.tiles) && r.cohosting.notice === "You're a co-host now",
       offerAgain: r.offerAgain.offerHead === "You left the stage. Rejoin as co-host?" && /\(you\), listening, invited to co-host/.test(r.offerAgain.tiles) && r.offerAgain.offerInside
         && r.rejoined.foot.includes("Listen only") && r.rejoined.captures === r.cohosting.captures + 1,
@@ -20485,7 +20486,7 @@ const oogaChatAppChecks = async () => {
       signedOut: r.signedOut.space === "off" && !r.signedOut.preview && r.signedOut.rows.length === 0 && r.signedOut.list.hidden && r.signedOut.list.kept === 0 && r.signedOut.list.signin,
       fits: Object.values(r).every((m) => typeof m !== "object" || !m.wide)
     }]));
-    record("Ooga Chat page hosted chats: signing in lists the live chats and joins none, and the other panels' account rows offer Unmute and Join voice only once in a chat; a listener's request is approved, its invite card takes the focus and Start speaking lands muted, and a host's mute mutes them and says so; a chat's preview shows its stage before joining, and joining as a speaker asks on a closed stage and speaks at once on an open one; a contributor starts a chat from the dialog (as its host, no Leave voice here or in the account rows, and no Leave chat until a co-host can take the chat over, then Leave chat choosing who; Back to chats keeping the chat, which leads the list in purple and goes back in, another chat's preview offering its host only ending theirs or Stay; a co-host whose connection dropped listed but not offered until back), approves a request from the queue, opens the stage (approving the one still waiting), mutes a speaker from their tile's menu, offers co-hosting (accepted, made a speaker, the three slots filled so Make co-host is dimmed with its reason, an offer withdrawn, one turned down), removes someone and lets them back, and ends the chat; signing out closes an open preview and takes the list and its chats away; a co-host offer's card is accepted onto the stage, comes back as the co-host leaves voice and is accepted again; the roster runs host, co-hosts, speakers, requests, then listeners, speaker rings distinguish chat and world sources, and the Requests chip stands right of the zone tag; at 1024 and 390 pixels with every pop-up on screen",
+    record("Ooga Chat page hosted chats: signing in lists the live chats and joins none, and the panels share one hosted toolbar with no voice actions before joining; a listener's request is approved, its invite card takes the focus and Start speaking lands muted, and a host's mute mutes them and says so; a chat's preview shows its stage before joining, and joining as a speaker asks on a closed stage and speaks at once on an open one; a contributor starts a chat from the dialog (as its host, no Listen only on the shared toolbar, and no Leave chat until a co-host can take the chat over, then Leave chat choosing who; Back to chats keeping the chat, which leads the list in purple and goes back in, another chat's preview offering its host only ending theirs or Stay; a co-host whose connection dropped listed but not offered until back), approves a request from the queue, opens the stage (approving the one still waiting), mutes a speaker from their tile's menu, offers co-hosting (accepted, made a speaker, the three slots filled so Make co-host is dimmed with its reason, an offer withdrawn, one turned down), removes someone and lets them back, and ends the chat; signing out closes an open preview and takes the list and its chats away; a co-host offer's card is accepted onto the stage, comes back as the co-host leaves voice and is accepted again; the roster runs host, co-hosts, speakers, requests, then listeners, speaker rings distinguish chat and world sources, and the Requests chip stands right of the zone tag; at 1024 and 390 pixels with every pop-up on screen",
       Object.values(hostedOk).every((w) => Object.values(w).every(Boolean)), JSON.stringify({ hostedOk, hostedRuns }));
 
     // A host's own chat (the account hosting one already, as after a reload) leads the list as theirs, with no Start a
@@ -34806,7 +34807,7 @@ const hostedChatsIsland = (phone) => ({ name: phone ? "hosted chats island phone
     cohosting: /sample-pebble, co-host, speaking/.test(cohosted.tiles) && cohostMenu.menu === "View profile,Move to listener,Remove co-host privileges,Make host,Remove from chat"
       && /sample-pebble, speaking/.test(madeSpeaker.tiles) && !/sample-pebble, co-host/.test(madeSpeaker.tiles),
     slotsFull: full.disabled === "Make co-host" && full.why === "All 3 co-host slots are taken" && full.popInside && !/heron[^|]*co-host/.test(withdrawn.tiles),
-    offer: offer.offerHead === "The host invited you to co-host" && offer.focus === "Accept" && offer.offerInside && offer.layer && /\(you\), co-host, speaking/.test(cohosting.tiles),
+    offer: offer.offerHead === "Become a co-host?" && offer.focus === "Accept" && offer.offerInside && offer.layer && /\(you\), co-host, speaking/.test(cohosting.tiles),
     offerAgain: offerAgain.offerHead === "You left the stage. Rejoin as co-host?" && /\(you\), listening, invited to co-host/.test(offerAgain.tiles) && offerAgain.offerInside && rejoined.foot.includes("Listen only"),
     left: left.space === "list" && !left.call, fits: [list, hosting, queue, menu, invited, preview].every((s) => !s.wide) };
   record(`island hosted chats${phone ? " (390 px)" : ""}: the cloud tab lists the chats, previews one's stage before joining, starts one from the dialog with Voice Only chosen, runs its queue, open stage and tile menu as host (the island's own Join voice keeping the chat and saying why), offers co-hosting (accepted, made a speaker, the three slots filled so Make co-host is dimmed with its reason, an offer withdrawn), removes someone and lets them back, and ends it, with the Requests chip right of the zone tag and the roster in the chat's order; joining as a listener, as a speaker on a closed stage (asking, then the invite card) and on an open one (straight to speaking, then its host's co-host offer accepted onto the stage, back as the co-host leaves voice and accepted again), the room told of the call and every pop-up on screen and in the pad's layers`,
@@ -49748,12 +49749,12 @@ const hubInOogaChat = (phone) => ({ name: phone ? "in ooga chat phone" : "in oog
   await b.evaluate(`(() => { __inChats.room({ t: "chat-summary", chat: "EEEEEEEEEEEEEEEE", title: "", speakers: 0, listeners: 0, app: 0 }); BL.chatCall.leave(); __inChats.toPlayers(); })()`);
   await b.sleep(200);
   record(`in ooga chat${phone ? " (390 px)" : ""}: a chat pressed in Ooga Chats opens its preview (its stage, the Open stage tag, its counts, Join as listener focused, on screen) over Online Oogas; Join as listener opens it in the Ooga Chat tab and its row then reads "You're in this chat", and pressing it again only shows that tab; from another chat the preview says what joining does there: its host is told to end it first, with End chat and join and Stay in place of the ways in, Stay keeping the chat and giving the row the focus back, and anyone else is told joining leaves it, Join as listener moving; a chat no longer listed is said to have ended`,
-    previewed?.title === "Lightning dev call" && previewed.open && previewed.stage === 3 && previewed.count === "12 listening · 1 waiting to speak" && previewed.join === "Join as speaker,Join as listener" && previewed.focus === "Join as listener" && previewed.inside && previewed.shown
+    previewed?.title === "Lightning dev call" && previewed.open && previewed.stage === 3 && previewed.count === "12 listening · 1 waiting to speak" && previewed.join === "Join as listener,Join as speaker" && previewed.focus === "Join as listener" && previewed.inside && previewed.shown
       && joined.room === "AAAAAAAAAAAAAAAA" && joined.cloud && !joined.preview && marked.rows.includes("Lightning dev call=3 speaking · 12 listening=here")
       && again.room === "AAAAAAAAAAAAAAAA" && again.cloud && !againPop
-      && hostPop?.line === "You host Lightning dev call. End it first, or add a co-host to hand it to." && hostPop.go === "End chat and join" && hostPop.ways === "Stay" && hostPop.inside
+      && hostPop?.line === "You host Lightning dev call. End it first, or add a co-host to hand it to." && hostPop.go === "End chat and join" && hostPop.ways === "Stay" && hostPop.focus === "Stay" && hostPop.inside
       && !stayed.preview && stayed.room === "AAAAAAAAAAAAAAAA" && stayed.focus === ROUTING
-      && listenerPop?.line === "Joining leaves Lightning dev call." && listenerPop.go === "" && listenerPop.ways === "Stay,Ask to speak,Join as listener" && listenerPop.focus === "Join as listener"
+      && listenerPop?.line === "Joining leaves Lightning dev call." && listenerPop.go === "" && listenerPop.ways === "Join as listener,Ask to speak,Stay" && listenerPop.focus === "Join as listener"
       && switched.room === "BBBBBBBBBBBBBBBB" && switched.cloud && gone.room === "BBBBBBBBBBBBBBBB" && /That chat has ended/.test(gone.toast) && !gone.preview,
     JSON.stringify({ previewed, joined, marked, again, againPop, hostPop, stayed, listenerPop, switched, gone }));
   // The counts follow each chat's word, and the group goes with the last chat.

@@ -60,8 +60,8 @@
         const own = BL.bedroomSession?.own;
         if (own?.key === key && !control.disabled) net.bedroomCommand({ op, key, on: !own[op] });
       });
-      // The room card can draw a switch from aria-pressed instead of the suffix.
       if (atDoor) control.append(make("span", "door-state"));
+      else control.className = "ui-switch";
       node.append(control);
       return control;
     });
@@ -72,13 +72,11 @@
       onChange?.(dnd);
       if (node.hidden) return;
       for (let i = 0; i < options.length; i++) {
-        const [op, title] = options[i], control = switches[i];
+        const [op] = options[i], control = switches[i];
         const set = dnd && op === "locked" || !(dnd && op === "pane") && own[op];
         control.hidden = op === "suspend" && !dnd || op === "pane" && (!own.window || atDoor && !own.inside);
         control.disabled = dnd && (op === "locked" || op === "pane") || op === "held" && (dnd || !own.inside);
-        const suffix = set ? " · On" : " · Off";
-        if (atDoor) control.lastChild.textContent = suffix;
-        else control.textContent = title + suffix;
+        if (atDoor) control.lastChild.textContent = set ? " · On" : " · Off";
         control.setAttribute("aria-pressed", String(!!set));
       }
     };
@@ -127,11 +125,9 @@
     });
     go.className = "panel-primary";
     let quiet = false;
-    const knocks = button("", () => change(null));
-    const setKnocks = enabled => {
-      knocks.setAttribute("aria-pressed", String(enabled));
-      knocks.textContent = "Allow knocks · " + (enabled ? "On" : "Off");
-    };
+    const knocks = button("Allow knocks", () => change(null));
+    knocks.className = "ui-switch";
+    const setKnocks = enabled => knocks.setAttribute("aria-pressed", String(enabled));
     const list = make("div", "bedroom-list");
     const details = make("details", "bedroom-guests"), summary = make("summary", "");
     const head = make("h3", "profile-section-head", "My Room");
@@ -256,7 +252,7 @@
               if (!busy) knocks.disabled = dnd;
             });
             const switches = make("div", "bedroom-switches");
-            switches.append(controls.node, knocks);
+            switches.append(make("h4", "profile-section-head", "Room access"), controls.node, knocks);
             panel.replaceChildren(head, go, designs, switches, details, status);
           } else panel.replaceChildren(head, list, status);
           panel.hidden = false;

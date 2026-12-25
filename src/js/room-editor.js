@@ -150,7 +150,8 @@
     const handles = dialog.querySelector(".room-corners");
     const hint = items.querySelector("p"), editHint = hint.textContent;
     dialog.querySelector("small").textContent = label;
-    dialog.querySelector("h2").textContent = profile ? "Saved layouts" : state ? "Arrange room" : "Your room here";
+    const heading = dialog.querySelector("h2");
+    if (!state) heading.textContent = "Your room here";
     manage.hidden = panel.hidden = !state;
     const fields = {};
     for (const [key, title, max] of [["x", "Across (m)", 3.75], ["z", "Depth (m)", 4.5], ["yaw", "Turn (°)", 360]]) {
@@ -360,6 +361,7 @@
       details.hidden = !managing || !!state.retained;
       close.disabled = busy;
       manage.hidden = profile || !!state.retained || reviewing || !id && !builtIn(row) && active() && !action;
+      heading.textContent = profile ? "Saved layouts" : managing ? "Manage layouts" : "Arrange room";
       manage.textContent = managing ? "Done" : "Manage";
       manage.disabled = locked || dirty || !!action;
       layouts.disabled = locked || dirty || !!action;
@@ -380,7 +382,7 @@
       remove.hidden = active() || fixed || state.denOwner && slot.repository === "";
       restore.hidden = !active() || fixed || !!slot.base.interior;
       confirm.parentNode.hidden = !action && !editing && active();
-      confirm.textContent = action || editing ? "Confirm" : "Use layout";
+      confirm.textContent = action || reviewing ? "Confirm" : editing ? "Save layout" : "Use layout";
       cancel.disabled = locked || !dirty && !action && active();
       const repair = profile && state.conflict?.index === index;
       confirm.disabled = locked || (!!slot.base.interior && !slot.art && !action) || repair || !!reason || editing && !dirty || !action && !editing && active();
@@ -614,7 +616,7 @@
       const key = turn ? id : editing && pick(x, y);
       const original = id, beforeSelection = draft;
       const blocked = key && key !== id && (reviewing || !same(draft, saved(id)));
-      if (blocked && !reviewing) refresh("Confirm or cancel this change first.");
+      if (blocked && !reviewing) refresh("Save or cancel this change first.");
       if (key && key !== id && !blocked) select(key);
       if (!key || blocked || occupied(key)) {
         if (key && !touch) return;

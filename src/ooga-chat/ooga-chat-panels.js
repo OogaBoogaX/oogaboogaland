@@ -6,7 +6,7 @@
   const BL = window.BL = window.BL || {};
   const { gates } = BL.oogaChatAuth;
   const { make, button, set, attr, explain, joining, PROVIDERS, micLook } = BL.oogaChatViews.kit;
-  // The compact messaging view keeps call actions at hand. The docked view uses the stage footer.
+  // Public voice and sign-in. A hosted room brings its own live controls into this panel.
   const accountRow = ({ actions, media, commons: { model } }) => {
     const listeners = new AbortController(), { signal } = listeners;
     const login = button("oc-provider oc-account-signin", PROVIDERS.github[0]);
@@ -27,14 +27,8 @@
       else actions.joinVoice();
     }, { signal });
     out.addEventListener("click", () => actions.signOutFrom ? actions.signOutFrom(out, actions.signOut) : actions.signOut(), { signal });
-    // While in a hosted chat this row is the chat's own footer, as the chats view has it (chat-hosts.js): the
-    // microphone, then End chat for its host or Leave chat for anyone else, through the shared views (`actions.endChat`,
-    // `actions.leaveChat`, ooga-chat-hosts.js); the name and Sign out stay on their line under the buttons.
-    const end = button("foot-button account-end hc-danger", "End chat"), leave = button("foot-button account-leave", "Leave chat");
-    end.addEventListener("click", () => actions.endChat?.(end), { signal });
-    leave.addEventListener("click", () => actions.leaveChat?.(leave), { signal });
     const micPicker = BL.microphonePicker.create();
-    const node = make("div", "account", login, make("span", "account-actions", mute, micPicker.button, voice, end, leave), make("span", "account-who", name, out), voiceWhy);
+    const node = make("div", "account", login, make("span", "account-actions", mute, micPicker.button, voice), make("span", "account-who", name, out), voiceWhy);
     let last = null;
     const update = (state) => {
       last = state;
@@ -47,9 +41,6 @@
       set(node, "hidden", !live || !who && !signing && login.hidden);
       const inChat = !!who && !!state.boot?.features.chats && !!state.room;
       if (node.dataset.chat !== String(inChat)) node.dataset.chat = String(inChat);
-      const host = inChat && state.room.you?.rank === "host";
-      set(end, "hidden", !host);
-      set(leave, "hidden", !inChat || host);
       set(name, "hidden", !who);
       set(out, "hidden", !who && !signing);
       set(out, "textContent", signing ? "Signing out…" : "Sign out");
@@ -63,25 +54,19 @@
         return;
       }
       set(name, "textContent", who.identity.display);
-      // In a chat the chat decides who may speak, as the chats view's footer asks it (ooga-chat-views.js `cloudFoot`).
-      const speaker = state.voice.role === "speaker", allowed = state.room ? { joinVoice: state.room.you?.speak === "eligible" || !!state.voice.elsewhere, why: null } : gates(state, Date.now());
-      const join = joining(state, allowed, media);
-      // With hosted chats, voice is a chat's, as in the chats view: outside one, or in one without leave to speak (asked
-      // for there), nothing to join; Unmute only for a speaker.
-      const chats = !!state.boot?.features.chats;
-      if (chats && !speaker && (!state.room || !allowed.joinVoice || state.room.you?.request === "invited")) {
+      if (state.boot?.features.chats) {
         set(mute, "hidden", true);
         set(voice, "hidden", true);
         set(voiceWhy, "textContent", "");
         return;
       }
-      set(mute, "hidden", chats && !speaker);
+      const speaker = state.voice.role === "speaker", join = joining(state, gates(state, Date.now()), media);
+      set(mute, "hidden", false);
       set(mute, "disabled", !speaker || !!state.busy || state.voice.busy);
       BL.nativeIcons.label(mute, speaker && !state.voice.muted ? "Mute" : "Unmute");
       attr(mute, "aria-pressed", String(speaker && state.voice.muted));
       micLook(mute, !mute.disabled && speaker, state.voice.muted);
-      // A host stays on the stage while hosting, as the chats view's footer has it (chat-hosts.js): Mute, never Leave voice.
-      set(voice, "hidden", speaker && state.room?.you?.rank === "host");
+      set(voice, "hidden", false);
       set(voice, "textContent", speaker ? "Leave voice" : join.words || "Join voice");
       set(voice, "disabled", speaker ? !!state.busy : join.disabled);
       const why = speaker ? "" : join.why;
@@ -135,6 +120,7 @@
       if (watching || !node.parentElement) return;
       watching = new MutationObserver(fn);
       watching.observe(node.parentElement, { attributes: true, attributeFilter: ["hidden"] });
+      watching.observe(node.closest(".oc"), { attributes: true, attributeFilter: ["class"] });
       fn();
     };
     return { attach, dispose: () => watching?.disconnect() };
@@ -192,12 +178,20 @@
     identity.hidden = true;
     const editing = (open) => {
       attr(edit, "aria-expanded", String(open));
-      set(edit, "textContent", open ? "Close" : "Edit name");
+      set(edit, "textContent", open ? "Cancel" : "Edit name");
+    };
+    const cancelName = () => {
+      if (nameSaving) return;
+      nameInput.value = nameShown;
+      nameStatus.textContent = "";
+      editing(false);
+      edit.focus();
     };
     edit.addEventListener("click", () => {
       const open = edit.getAttribute("aria-expanded") !== "true";
-      editing(open);
-      if (open) nameInput.focus();
+      if (!open) return cancelName();
+      editing(true);
+      nameInput.focus();
     });
     let nameShown = "", nameSaving = false, nameComposing = false;
     // While the Commons joins again (after a save) the last name stays shown, off until the welcome comes back.
@@ -211,6 +205,7 @@
       identity.hidden = !you && !nameShown;
       edit.hidden = identity.hidden;
       nameInput.disabled = nameSave.disabled = !you || nameSaving;
+      edit.disabled = nameSaving;
     };
     nameForm.addEventListener("submit", async (event) => {
       event.preventDefault();
@@ -222,7 +217,7 @@
         return;
       }
       nameSaving = true;
-      nameInput.disabled = nameSave.disabled = true;
+      edit.disabled = nameInput.disabled = nameSave.disabled = true;
       nameStatus.textContent = "Saving display name…";
       let result;
       try { result = await ctx.commons.rename(clean); } catch { result = { ok: false }; }
@@ -237,7 +232,7 @@
       if (event.isComposing || event.keyCode === 229 || nameComposing) return;
       if (event.key === "Escape") {
         event.preventDefault();
-        if (edit.getClientRects().length) { editing(false); edit.focus(); }
+        if (edit.getClientRects().length) cancelName();
         else returnFocus();
       }
     });
@@ -261,9 +256,13 @@
     const offFaces = BL.oogaChatPortraits.onChange(key => { town.refreshFaces(key); chat.refreshFaces(key); });
     const node = make("section", "panel oc-panel oc-commons", switcher, account.node);
     node.dataset.panel = "chat";
+    const placeControls = (visible) => {
+      const compact = room && visible && !node.closest(".oc-docked");
+      ctx.actions.messageControls?.(compact ? switcher : null, account.node);
+    };
     const show = () => {
       const visible = !node.closest("[hidden]");
-      ctx.actions.invitationsBefore?.(visible && !node.closest(".oc-docked") ? switcher : undefined);
+      placeControls(visible);
       town.show(visible && !inRoom);
       chat.show(visible && inRoom);
     };
@@ -340,6 +339,7 @@
         if (entered) chat.heard(room.lines, true);
       }
       watch.attach();
+      placeControls(!node.closest("[hidden]"));
       account.update(state);
       showName();
       const socket = state.commons.status, live = socket === "live" && !!model.state.you;
@@ -354,7 +354,7 @@
     };
     const dispose = () => {
       watch.dispose();
-      ctx.actions.invitationsBefore?.();
+      ctx.actions.messageControls?.(null);
       off();
       offFaces();
       stopChat();

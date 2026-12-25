@@ -142,29 +142,39 @@
   };
 
   if (displayForm) {
+    const cancel = $("chat-display-cancel");
+    const cancelName = () => {
+      if (displaySaving) return;
+      displayInput.value = identityDisplay;
+      displayStatus.textContent = "";
+      setNaming(false);
+      nameButton.focus({ preventScroll: true });
+    };
+    cancel.addEventListener("click", cancelName);
     displayForm.addEventListener("submit", async (e) => {
       e.preventDefault();
       if (!identityId || displaySaving || displayComposing) return;
       const id = identityId;
-      displaySaving = true; displayInput.disabled = true; displaySave.disabled = true;
+      displaySaving = true; displayInput.disabled = displaySave.disabled = cancel.disabled = true;
       displayStatus.textContent = "Saving display name…";
       let result;
       try { result = await net.setDisplay(displayInput.value); } catch (_) { result = { ok: false }; }
-      displaySaving = false;
+      displaySaving = cancel.disabled = false;
       displayInput.disabled = !identityId; displaySave.disabled = !identityId;
       if (id === identityId) displayStatus.textContent = result.ok ? "Display name saved." : result.error || "Could not save display name. Try again.";
     });
     nameButton.addEventListener("click", () => {
       const on = panel.dataset.naming !== "true";
-      setNaming(on);
-      if (on) displayInput.focus({ preventScroll: true }); else nameButton.blur();
+      if (!on) return cancelName();
+      setNaming(true);
+      displayInput.focus({ preventScroll: true });
     });
     displayInput.addEventListener("compositionstart", () => { displayComposing = true; });
     displayInput.addEventListener("compositionend", () => { displayComposing = false; });
     displayInput.addEventListener("keydown", (e) => {
       e.stopPropagation();
       if (e.isComposing || e.keyCode === 229 || displayComposing) return;
-      if (e.key === "Escape") { e.preventDefault(); (full ? fullButton : $("rail-menu")).focus({ preventScroll: true }); }
+      if (e.key === "Escape") { e.preventDefault(); cancelName(); (full ? fullButton : $("rail-menu")).focus({ preventScroll: true }); }
     });
   }
   // Acknowledging notices in the bell must leave focus there. On a phone, wait for a tap on the composer.

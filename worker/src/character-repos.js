@@ -29,6 +29,7 @@ import { equipmentWardrobe } from "./equipment-wardrobe.js";
 import { OUTFITS_PATH, OUTFITS_BYTES, OUTFITS_MAX, parseOutfits } from "./repository-outfits.js";
 import { MANIFEST_BYTES, CHARACTERS_PER_REPO, parseManifest, characterPath } from "./ooga-manifest.js";
 import { characterNotice, pushNoticeToRoom, retainNoticeStatements } from "./review-notices.js";
+import { occupiedRooms } from "./world-homes.js";
 import "../../src/js/character-baked.js";
 import "../../src/js/character-movements.js";
 import fallbackPins from "../../src/character-fallbacks.json" with { type: "json" };
@@ -199,7 +200,8 @@ export const checkCharacter = (text, handle, login, open = false) => {
 
 const tellRoom = (env, changes) => {
   if (!changes.length || !env.ROOM) return Promise.resolve();
-  return Promise.allSettled(["island", "emberden-aquarium"].map(async name => env.ROOM.getByName(name).charactersPublished(changes)));
+  return occupiedRooms(env).then(names => Promise.allSettled(names.map(async name =>
+    env.ROOM.getByName(name).charactersPublished(changes)))).catch(() => []);
 };
 
 // Every published character of an account back to the island's own copy (a repository gone, private or no longer theirs).

@@ -496,6 +496,11 @@ allowed variations. Check all previews because variations inherit from Home.
 The tool validates the whole proposal and writes only to a new directory.
 It cannot check a reservation, see private placements or switch a live room.
 
+For a standalone `room-data.json` variation, follow the
+[offline interior review](personal-room-format.md#check-a-migration-offline).
+The pilot is off by default. A preset edit keeps referenced artwork intact.
+When staging a complete room file, put its artwork beside the input file.
+
 For architecture changes or a complete file from your own local builder,
 stage the validated file directly.
 
@@ -503,9 +508,9 @@ stage the validated file directly.
 node scripts/personal-ooga.mjs room "$checkout" "$layout" untracked/room-update
 ```
 
-Use a new output directory outside the personal checkout. Review both files
-together. This directory contains only the proposed `ooga.json` and
-`main-room/room.json`. Keep all other files in the checkout. The input is a
+Use a new output directory outside the personal checkout. Review the
+proposed `ooga.json` and `main-room/room.json` together with
+`main-room/room-data.json` if referenced. Keep all other files in the checkout. The input is a
 complete room file. When editing one design, start with the current file and
 preserve the other variations. Named [layouts](#bedroom-editor) keep just
 their overrides so they can inherit later changes to Home. The hosted
@@ -985,7 +990,7 @@ With a default Ooga you can claim directly through GitHub without reserving.
 Every HQ and B1 bedroom has **Room controls** at the top of the screen.
 Open it for sound levels and the actions available to you in that room.
 Close the card with × or Escape. Only the holder sees
-**Give up reservation**. Choosing it ends the hold immediately.
+**Release reservation**. Choosing it ends the hold immediately.
 
 At your claimed door, **Copy design prompt** (called **Copy prompt** in the study toolbar) gives your assistant your
 current door key and the [local setup and preview steps](#preparing-a-room-change).
@@ -1154,7 +1159,7 @@ Drag to move a furnishing. Drag any gold corner around its
 centre to turn it, or type the angle in **Turn (°)**. Both controls show
 the same angle. You can also enter a position in metres. Grid snapping is
 optional. Dragging, resetting, undoing and redoing show a private preview.
-**Confirm** publishes a valid placement. **Cancel** discards it. Undo and
+**Save layout** publishes a valid placement. **Cancel** discards it. Undo and
 redo last for the current editing session.
 
 Drag empty space to orbit and tilt the camera. A right-button drag also

@@ -85,8 +85,8 @@ No audio is published. The listener stays muted and can change the choice while 
 - Both pages offer **React**, **Ask to speak** and **Leave chat** to a listener. A pending request changes the middle
   action to **Cancel request**. An invitation has its own Start speaking button. An eligible listener can use Join voice.
   A speaker gets Mute or Unmute and **Listen only** between React and Leave chat. The input picker is in Menu.
-  A requester's tile carries a small microphone badge. The raised hand keeps its meaning for speakers only.
-- The host and co-hosts see a **Requests** bell with its count in the chat's bar; it drops the queue from the bar over
+  A requester's tile carries a small microphone badge. Only speakers can raise a persistent hand.
+- The host and co-hosts see a hand on the **Requests** button with a count in the chat's bar. It opens the queue over
   the top of the live view (never pushing the view or the roster, and scrolling itself past what the panel has room
   for), oldest first, each row with Approve and Decline, and under it everyone removed from the chat with Allow back. A tile's menu (press a tile, or Enter on the focused tile) offers what the viewer's role allows:
   Invite to speak (Approve request to speak and Decline request for someone who asked), Mute, Move to listener, Make co-host (dimmed with "All 3 co-host slots are taken" while every slot is
@@ -94,8 +94,7 @@ No audio is published. The listener stays muted and can change the choice while 
   Removing co-host privileges keeps a speaker on stage and a listener in the audience.
   **Make host** asks for confirmation and names the co-host who will take over. Cancel gets focus first.
   Confirming swaps the two roles and keeps both people in the chat.
-  A tile holding an offer carries an outlined star on a purple badge and reads "invited to co-host" (one asking an amber microphone badge, one invited to speak a green one). The person offered gets a card, **The
-  host invited you to co-host** (**You left the stage. Rejoin as co-host?** when it came back), with Accept and Not now.
+  A tile holding an offer carries an outlined star on a purple badge and reads "invited to co-host" (one asking an amber microphone badge, one invited to speak a green one). The person offered gets a card, **Become a co-host?** (**You left the stage. Rejoin as co-host?** when it came back), with Accept and Not now.
 - **Approve, or invite** a listener directly: the listener gets an invite card, **A host invited you to speak**, with
   Start speaking and Not now. Start speaking asks for the microphone (inside the press, as Safari needs) and puts them
   on stage muted. Nobody is put on stage without their own press. An invite lapses after 60 s, and the person goes back
@@ -145,7 +144,8 @@ what joining does to the one the visitor is in, by their role there ("Joining le
 <title>. Joining leaves it.", "You co-host <title>. Joining ends that."); Join as listener or Ask to speak leaves it and
 joins, Stay changes nothing. Its host instead ("You host <title>. Hand it to a co-host or end it first.") gets "Make
 <name> host and join" for each co-host (one reconnecting dimmed) and "End chat and join", and no way in without
-stepping down. Only Leave chat, End chat or choosing another chat leaves one.
+stepping down. Focus starts on Stay for a host and on Join as listener for a visitor choosing a role.
+Only Leave chat, End chat or choosing another chat leaves one.
 
 A host steps down only by handing the chat over or ending it. While hosting they stay on the stage.
 Both pages hide Listen only. The island's own Join voice, which otherwise
@@ -262,7 +262,7 @@ Add `&roster=crowd` to have all the sample listeners throw at your target at the
 
 | Event | Who | What |
 |---|---|---|
-| a request arrives | host and co-hosts | the Requests bell's count, the cloud tab's unread badge (`sheet.setBadge`) while the panel is not watched, a toast "bea asked to speak" (at most one every 5 s, joined into "bea and 2 others asked to speak"), a soft chime once a burst |
+| a request arrives | host and co-hosts | the Requests count, the cloud tab's unread badge (`sheet.setBadge`) while the panel is not watched, a toast "bea asked to speak" (at most one every 5 s, joined into "bea and 2 others asked to speak"), a soft chime once a burst |
 | approved or invited | the requester | the invite card and a toast; a chime |
 | declined | the requester | the footer goes back to Ask to speak; a quiet note "Your request wasn't accepted" |
 | muted by a host | the speaker | a toast "A host muted you" |

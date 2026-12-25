@@ -19,7 +19,7 @@
 // `connect(ready)` a promise of an error's words, or of nothing, the page leaving for X only if `ready()` still says so once X's address is here, and `disconnect` a promise of the
 // profile without it, or null; `{ href }`, the page where it is; or null, where it can't be) and optional `qr()` (a promise, settled once `BL.qr` is here, for a page that
 // fetches it later). `open`'s `aside`, a node the page builds, shows under the profile while it
-// is open, the island's controls for a player's voice (profile-island.js), even when the profile can't load. Returns `{ open(handle), refresh(handle, equipment), close(), node }`: `refresh`
+// is open, the island's controls for a player's voice (profile-island.js), even when the profile can't load. Returns `{ open(handle), refresh(handle, equipment), confirmAction, close(), node }`: `refresh`
 // draws an open profile's Ooga again from the cast as it is now (a revision published since, a pet among it), in the
 // outfit given or the one it had. Reads nothing at load but
 // `window.BL`; the dialog is built on first `open`.
@@ -96,6 +96,38 @@
     let dialog = null, ui = null, preview = null, profile = null, handle = "", asked = 0, observer = null;
     const VALID = { lnurl: P.lnurl, onchain: P.onchain, silent: P.silentPayment };
 
+    // A decision belongs to this visit. Opening a different profile also dismisses it.
+    let decision = null;
+    const dismiss = () => {
+      if (!decision) return;
+      const box = decision;
+      decision = null;
+      box.close();
+      box.remove();
+    };
+    const confirmAction = (title, words, label, cancel, run) => {
+      if (decision) return;
+      const keep = button("panel-primary", cancel), proceed = button("profile-cancel", label);
+      const detail = make("p", "", words);
+      detail.id = "profile-decision-detail";
+      const box = decision = make("dialog", "profile-dialog profile-decision", make("h2", "profile-title", title),
+        detail, make("div", "profile-choices", keep, proceed));
+      box.setAttribute("aria-label", title);
+      box.setAttribute("aria-describedby", detail.id);
+      box.addEventListener("keydown", (event) => event.stopPropagation());
+      box.addEventListener("keyup", (event) => event.stopPropagation());
+      box.addEventListener("cancel", (event) => { event.preventDefault(); dismiss(); });
+      box.addEventListener("close", () => { if (decision === box) dismiss(); });
+      keep.addEventListener("click", dismiss);
+      proceed.addEventListener("click", () => {
+        if (decision !== box || !box.open) return;
+        dismiss();
+        run();
+      });
+      document.body.append(box);
+      box.showModal();
+      keep.focus();
+    };
     const build = () => {
       dialog = make("dialog", "profile-dialog");
       dialog.setAttribute("aria-labelledby", "profile-title");
@@ -459,7 +491,7 @@
         const li = linkRow({}); links.append(li); li.querySelector("input").focus(); check();
       });
       for (const f of [display, bio, npub, ...tips]) f.input.addEventListener("input", check);
-      discard.addEventListener("click", () => { if (dirty()) { openEditor(); fields.discard.focus(); } });
+      discard.addEventListener("click", () => { if (dirty()) confirmLeave(false); });
       ui.form.onsubmit = (event) => { event.preventDefault(); submit(); };
       ui.body.hidden = true; ui.status.textContent = ""; ui.form.hidden = false;
       ui.title.textContent = "Your Ooga";
@@ -481,10 +513,13 @@
       return out;
     };
     const dirty = () => !!fields && !ui.form.hidden && JSON.stringify(body()) !== start;
-    const confirmLeave = () => {
-      fields.error.textContent = "You have unsaved changes. Save them, or close again to leave without saving.";
-      fields.leaving = (fields.leaving || 0) + 1;
-      if (fields.leaving > 1) closeDialog();
+    const confirmLeave = (leave = true) => {
+      if (fields.saving) return;
+      confirmAction("Unsaved changes", "Your edits have not been saved.", "Discard changes", "Keep editing", () => {
+        if (leave) return closeDialog();
+        openEditor();
+        fields.display.input.focus();
+      });
     };
     // Each field's word as it is typed: the policy's own reading of the whole form.
     const check = (server) => {
@@ -514,16 +549,17 @@
       f.discard.disabled = f.saving || !changed;
       if (changed) f.saved.textContent = "";
       // A newer profile met on saving stays said until the next save, whatever is typed meanwhile.
-      if (!server) { f.error.textContent = f.conflict || ""; f.leaving = 0; }
+      if (!server) f.error.textContent = f.conflict || "";
       return !bad;
     };
     const submit = async () => {
       const f = fields;
       if (!check() || f.saving) return;
-      f.saving = true; f.save.disabled = true; f.save.textContent = "Saving…";
+      f.saving = true; f.discard.disabled = f.save.disabled = true; f.save.textContent = "Saving…";
       f.conflict = "";
       let answer;
       try { answer = await host.save(body()); } catch { answer = { status: 0 }; }
+      if (fields !== f) return;
       f.saving = false; f.save.textContent = "Save";
       if (answer.status === 200 && answer.profile) {
         fill(answer.profile);
@@ -547,6 +583,7 @@
     };
     const closeDialog = () => {
       if (!dialog || !dialog.open) return;
+      dismiss();
       if (qrBox && qrBox.box.open) qrBox.box.close();
       asked++;
       fields = null;
@@ -593,6 +630,7 @@
     const open = async (who, { note = null, title = null, profile: given = null, bare = false, aside = null } = {}) => {
       if (typeof who !== "string" || !/^[A-Za-z0-9-]{1,39}$/.test(who)) return false;
       if (!dialog) build();
+      dismiss();
       const ask = ++asked;
       handle = who; pageTitle = title; pageNote = !!note;
       profile = null;
@@ -624,7 +662,7 @@
       showPreview();
       return true;
     };
-    return { open, refresh, dirty, close: closeDialog, get node() { return dialog; }, get preview() { return preview; }, get handle() { return handle; }, get profile() { return profile; } };
+    return { open, refresh, dirty, confirmAction, close: closeDialog, get node() { return dialog; }, get preview() { return preview; }, get handle() { return handle; }, get profile() { return profile; } };
   };
   BL.characterProfile = { create };
 })();

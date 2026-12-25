@@ -537,7 +537,10 @@ body[data-poker-seated] #poker:not([data-chair-view]) .poker-seat.empty:not(.npc
 #poker:has(.rail-ticket[open]) .rail-exit {visibility:hidden}
 #poker:has(.rail-exit:not([hidden])) .rail-caption {top:calc(env(safe-area-inset-top,0px) + 7rem)}
 #poker .rail-ticket[data-page=exit] > button {width:100%;margin:.29rem 0}
-#poker .rail-ticket[data-page=exit] .rail-pass {margin-top:1.2rem}
+#poker .rail-ticket[data-page=exit] .rail-pass {margin-top:1rem;padding-block:12px;border-block:1px solid var(--ui-edge)}
+#poker .rail-ticket[data-page=exit] > button {box-sizing:border-box;border:0;box-shadow:none;white-space:normal}
+#poker .rail-ticket[data-page=exit] button.rail-dismiss {width:44px;margin:0;padding:0;border:0;background:none}
+#poker .rail-ticket[data-page=exit] > button.poker-primary {background:var(--pk-bright);color:var(--pk-ink)}
 
 /* The passenger looks at the real instrument. Keep its sight line clear. */
 body:has(#poker .rail-ticket[open],#poker .rail-transit,#poker .rail-caption:not([hidden])) :is(#message-log,#minimap) {visibility:hidden}
@@ -877,3 +880,63 @@ body:has(#poker .rail-ticket[open],#poker .rail-transit,#poker .rail-caption:not
 #den-news dl {display:grid;grid-template-columns:1fr auto;line-height:1.65}
 #den-news dd {text-align:right;margin-inline-start:10px}
 #den-news dt small {display:inline-block;color:#a4f3ff;font-variant-numeric:tabular-nums;font-weight:700}
+
+/* Keep the machine artwork and each game's key colors. The selected stake stays visible during a spin. */
+#den-news .news-keys button:not(.news-action), #den-news .news-ledger button {
+  border:0;box-shadow:none;text-shadow:none;text-transform:none;border-radius:var(--ui-r-in);
+}
+#den-news .news-keys > button:not(.news-action,.news-spin), #den-news .news-ledger button:not([aria-pressed=true]) {
+  color:#fff9e8;background:#0c0b17cc;font-family:var(--ui-font);font-weight:650;
+}
+#den-news .news-keys div button:not([aria-pressed=true]) {background:#191929}
+#den-news .news-keys div button[aria-pressed=true] {background:var(--trim);color:#090e21;text-decoration:underline;text-underline-offset:3px}
+#den-news .news-keys button.news-spin {background:var(--key);color:#301500}
+#den-news .news-keys button:enabled:hover {filter:brightness(1.2)}
+
+/* Away from the table, the attraction supplies the illustration and the controls share one edge. */
+#poker .poker-music :is(.poker-music-hero,.poker-music-level,.poker-music-program) {border:0;background:none;box-shadow:none}
+#poker .poker-music .poker-music-licence:empty {display:none}
+#poker .poker-music-program h4 {margin-inline:18px}
+#poker .poker-music-program ol {padding-inline:18px}
+#poker .poker-music-program li {padding-inline:0;border:0;border-top:1px solid var(--ui-edge);border-radius:0;box-shadow:none}
+#poker .poker-music-program li[aria-current] {background:none;color:var(--pk-bright)}
+#poker dialog.gallery-lift button[data-stop] {border:0;border-top:1px solid var(--ui-edge);border-radius:0;box-shadow:none;background:none}
+#poker dialog.gallery-lift button[data-stop]:enabled:hover {background:var(--ui-face-hover)}
+#poker dialog.gallery-lift button:not([data-stop]) {min-height:44px}
+#poker #den-suite fieldset {min-width:0;border:0;border-top:1px solid var(--ui-edge);padding:12px 0 0}
+#poker #den-suite fieldset button {min-height:44px;white-space:normal;border:0;box-shadow:none}
+#poker #den-suite [data-suite-host] fieldset div:has(> button + button) {display:grid;grid-template-columns:1fr 1fr;gap:6px}
+#poker #den-suite [data-suite-host] fieldset div:has(> button + button) button:first-child {background:var(--ui-on-face);color:var(--ui-on-text)}
+#poker #den-suite [data-suite-host] fieldset div:has(> button + button) button:last-child {color:#ffb4a6}
+#poker #den-quantum div {gap:4px}
+#poker #den-quantum button {border:0;box-shadow:none;min-width:0;padding-inline:5px;white-space:normal}
+#poker #den-quantum button[aria-pressed=true] {text-decoration:underline;text-underline-offset:4px}
+#poker #den-quantum summary {min-height:44px;box-sizing:border-box}
+#poker #htlc-pay .htlc-tablet {background:none;box-shadow:none;border:0;padding:6px}
+#poker #htlc-pay #htlc-pay-note {color:var(--vr-gold);font-weight:700}
+#poker #htlc-lock .htlc-hash {padding-inline:0;background:none;border:0;overflow-wrap:anywhere}
+#poker #htlc-lock form > div {display:grid;grid-template-columns:1.5fr 1fr;gap:6px}
+#poker :is(#htlc-pay,#htlc-lock) button {min-height:44px;border:0;box-shadow:none}
+
+.lounge-heirloom .folio-nav {display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:3px}
+.lounge-heirloom .folio-nav button, .lounge-heirloom:has(.folio-nav) > button:last-child {
+  min-height:44px;min-width:0;padding-inline:3px;border:0;box-shadow:none;font:650 14px var(--ui-font);
+}
+.lounge-heirloom .folio-nav button[aria-pressed=true] {box-shadow:none;text-decoration:underline;text-underline-offset:4px}
+.lounge-heirloom:has(.folio-nav) > button:last-child {width:100%;margin-top:8px;background:none}
+.lounge-heirloom .folio-page button.folio-observe {width:100%;min-height:44px;font-weight:700}
+dialog .den-optics {box-sizing:border-box;max-height:90dvh;overflow:auto;padding:6px;gap:4px;max-width:96vw}
+dialog .den-optics :is(button,a,output) {
+  display:inline-flex;align-items:center;justify-content:center;min-height:44px;min-width:44px;
+  border:0;box-shadow:none;font:650 13px var(--ui-font);
+}
+dialog .den-optics button[aria-pressed=true] {box-shadow:none;text-decoration:underline;text-underline-offset:4px}
+dialog .den-optics button:last-child {background:none;color:var(--ui-gold-bright)}
+dialog.den-portrait .den-optics button:first-child {background:var(--ui-gold-bright);color:#251908}
+dialog.den-eyepiece .den-optics {display:grid;grid-template-columns:auto auto auto repeat(4,minmax(68px,1fr))}
+dialog.den-eyepiece .den-optics p {grid-column:1/-1}
+@media (max-width:660px) {
+  dialog.den-eyepiece .den-optics {width:min(380px,96vw);grid-template-columns:repeat(6,minmax(0,1fr))}
+  dialog.den-eyepiece .den-optics button[aria-pressed] {grid-row:3;grid-column:span 2;padding-inline:2px;min-width:0}
+  dialog.den-eyepiece .den-optics button:last-child {grid-area:2/4/3/7}
+}

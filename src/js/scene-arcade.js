@@ -657,9 +657,9 @@
     const a = game.state.arcade, tickets = shownTickets();
     prizeUi.tickets.textContent = String(tickets);
     for (const li of prizeUi.items) {
-      const id = li.dataset.prize, cost = Number(li.querySelector(".prize-buy").dataset.cost), owned = a.prizes.includes(id), btn = li.querySelector(".prize-buy");
+      const btn = li.querySelector(".prize-buy"), cost = Number(btn.dataset.cost), owned = a.prizes.includes(li.dataset.prize);
       li.dataset.owned = String(owned);
-      btn.textContent = owned ? "Yours!" : "Trade";
+      btn.textContent = owned ? "Yours!" : tickets < cost ? `Need ${cost - tickets} more` : "Trade";
       btn.disabled = owned || tickets < cost;
     }
     ticketBoard.show(tickets);

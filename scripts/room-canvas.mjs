@@ -3,7 +3,7 @@ import { launch, dispose } from "../test/browser.mjs";
 
 // Capture only the editor canvas on its first complete draw. It can take
 // several frames to compile the shaders. Never capture the island behind it.
-export const draw = async (owner, layout, install, record) => {
+export const draw = async (owner, layout, install, record, art) => {
   const hq = BL.scenes.hub.debug.island.headquarters;
   const room = [...hq.rooms, ...hq.basement.rooms].find(r => r.roomKey === layout.room);
   if (!room) throw new Error("Build the game with the current bedroom keys");
@@ -43,7 +43,7 @@ export const draw = async (owner, layout, install, record) => {
         return renderer;
       };
       editor = BL.roomEditor.open({ room, rendererKind: "webgl2", label: "Private preview",
-        row: { owner, layout, placements: {} }, closed: () => reject(new Error("Preview closed before drawing")) });
+        row: { owner, layout, art, placements: {} }, closed: () => reject(new Error("Preview closed before drawing")) });
     });
   } finally {
     engine.createRenderer = create;
