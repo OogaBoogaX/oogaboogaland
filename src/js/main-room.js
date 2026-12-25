@@ -375,9 +375,10 @@
       // Poll only the descriptors. Request the owner's artwork when
       // opening a preview, and discard it on a room or account change.
       if (claim.library.slots.some(slot => slot.base.interior && !slot.art)) {
-        const prior = claim.library, user = login;
+        const prior = claim.library, user = login, door = near, choice = review;
         if (!await refresh(true, true) || editor || !active || login !== user || !claim?.library ||
-            own?.key !== prior.room || claim.library.version !== prior.version || profile && !profile.current()) return;
+            own?.key !== prior.room || claim.library.version !== prior.version || profile && !profile.current() ||
+            target && (near !== door || review !== choice)) return;
       }
       if (media && !media.live.hidden) {
         BL.hud.toast("Stop sharing before editing the room.");

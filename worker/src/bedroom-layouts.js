@@ -2,7 +2,7 @@
 // slot names, conflicts or history) reaches the existing moderated room feed.
 import "../../src/js/bedroom-design.js";
 import "../../src/js/room-placement.js";
-import { parseMainRoom, MAIN_ROOM_BYTES } from "./main-room.js";
+import { parseMainRoom, MAIN_ROOM_BYTES, MAIN_ROOM_PATH } from "./main-room.js";
 import { revisionOf } from "./appearance-revisions.js";
 
 const { present, obstruction, defaults, same, conflict } = globalThis.BL.roomPlacement;
@@ -98,6 +98,10 @@ export const detachArt = (db, owners, ...args) => {
   return batch;
 };
 
+// Keep the checked head for a persistent conflict. Only an owner edit
+// that can free a slot or name, a new push or Check now needs a retry.
+const slotConflict = MAIN_ROOM_PATH + ": check the current claim, keep the interior name and leave a free layout slot.";
+
 // Provision private alternatives only when the same publication won the
 // permanent claim. Never write slot names or alternatives into the room feed.
 export const provision = (db, id, repo, layout, alternatives, generation) => {
@@ -120,6 +124,13 @@ export const provision = (db, id, repo, layout, alternatives, generation) => {
       AND NOT EXISTS (SELECT 1 FROM json_each(designs, '$.slots')
         WHERE json_extract(value, '$.name') = ?8 OR json_extract(value, '$.repository') = ?8)`)
     .bind(...args, JSON.stringify(slot), slot.name));
+  const art = alternatives.find(slot => slot.art);
+  if (art) batch.push(db.prepare(`UPDATE character_repos SET error = ?6
+    WHERE player_id IN (${winner}) AND NOT EXISTS (
+      SELECT 1 FROM bedroom_layouts l, json_each(l.designs, '$.slots') item
+      WHERE l.player_id = ?1 AND json_extract(item.value, '$.repository') = ?7
+        AND json_extract(item.value, '$.base.interior') = ?8)`)
+    .bind(...args.slice(0, 5), slotConflict, art.repository, art.base.interior));
   return batch;
 };
 
@@ -208,6 +219,9 @@ const writes = async (db, id, row, generation = null, edit = null) => {
   if (row.withdrawn) batch.push(db.prepare(`DELETE FROM appearance_previous
     WHERE kind = 'room' AND player_id = ?1 AND json_extract(layout, '$.interior') IS NOT NULL
       AND EXISTS (SELECT 1 FROM bedroom_layouts WHERE player_id = ?1 AND version = ?2)`).bind(id, version));
+  if (edit?.action === "delete" || edit?.action === "rename")
+    batch.push(db.prepare(`UPDATE character_repos SET head = NULL WHERE player_id = ?1 AND error = ?2
+      AND EXISTS (SELECT 1 FROM bedroom_layouts WHERE player_id = ?1 AND version = ?3)`).bind(id, slotConflict, version));
   if (row.removed !== undefined) edit = { action: "delete", index: row.removed };
   // Switches and mechanisms use the slot index, not the layout name.
   // Keep their rows in the same winning transaction as the library.
@@ -274,15 +288,21 @@ export const publication = async (db, id, repo, key, layout, generation, alterna
       }
     }
   }
+  // Record the refusal only if both the read generation and the library
+  // still match. A concurrent edit needs the usual transient retry.
+  const refuse = () => [db.prepare(`UPDATE character_repos SET error = ?1
+    WHERE player_id = ?2 AND sync_id = ?3 AND repo_id = ?4
+      AND (SELECT version FROM bedroom_layouts WHERE player_id = ?2) IS ?5`)
+    .bind(slotConflict, id, generation, repo, row.version)];
   for (const candidate of alternatives) {
     const existing = slots.find(slot => slot.repository === candidate.repository);
     if (candidate.art) {
       if (previous && previous !== existing || existing && !existing.art ||
-          !existing && (slots.length >= 3 || slots.some(s => s.name === candidate.name))) return null;
+          !existing && (slots.length >= 3 || slots.some(s => s.name === candidate.name))) return refuse();
       if (existing) Object.assign(existing, { base: candidate.base, art: candidate.art });
       else slots.push(candidate);
     } else if (existing) {
-      if (existing.art) return null;
+      if (existing.art) return refuse();
       if (!library.retained) update(existing, candidate.base);
     } else if (slots.length < 3 && !slots.some(slot => slot.name === candidate.name)) slots.push(candidate);
   }
