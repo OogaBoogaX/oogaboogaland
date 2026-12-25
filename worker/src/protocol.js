@@ -2,6 +2,7 @@ import { tessQueue } from "./tess-queue.js";
 export { tessQueue };
 export { multiplayerRuntime } from "./multiplayer-runtime.js";
 import { parseLaptop } from "./bedroom-laptop.js";
+export { BedroomLaptop, laptopEnabled, VIDEO, AUDIO } from "./bedroom-laptop.js";
 import * as outlook from "./outlook.js";
 export { outlook };
 export { access as bedroomsEnabled, privacy as bedroomPrivacy } from "./bedroom-features.js";

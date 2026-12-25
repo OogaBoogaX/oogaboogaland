@@ -113,7 +113,7 @@
   let actors = null, blocks = null, shots = null, splats = null, splatNext = 0, ticks = null, pads = null, crates = null, caches = null, fpGun = null, fpGunL = null, fpFlash = null, fpFlashL = null, zipNear = false, zipLights = null, zipLit = [-1, -1], trampNodes = null, trampSeen = false, powerNodes = null;
   let mapRoot = null, fireNode = null, dancers = null, burnSeen = false, peelNodes = null, catapults = null, catNear = false;
   const iceNodes = {};
-  let tool = "paint", audio = null, unfeed = null;
+  let tool = "paint", audio = null, unfeed = null, stripWatch = null;
   // The live Bitcoin network's say: a block found resets the pads and caches.
   const live = { block: 0 };
   const onFeed = (ev) => {
@@ -1008,7 +1008,13 @@
   // (or on the board) keeps it up until the next: a phone's way to it. A quiz card takes it down and holds it down.
   const onTallyKey = (e) => {
     if (e.type === "blur") setTally(false, tallyPinned);
-    else if (e.key === "z" || e.key === "Z") setTally(e.type === "keydown" && inRound() && !quiz.open && !panelLive() && !e.metaKey && !e.ctrlKey && !e.altKey, tallyPinned);
+    else if (e.key === "z" || e.key === "Z") {
+      // Caught first, as B is: Z also rises in the shared controls, which jumped and jetted under the tally.
+      const t = e.target;
+      if (t && (t.isContentEditable || (t.closest && t.closest("input, textarea")))) return;
+      if (e.type === "keydown" && !panelLive()) e.stopImmediatePropagation();
+      setTally(e.type === "keydown" && inRound() && !quiz.open && !panelLive() && !e.metaKey && !e.ctrlKey && !e.altKey, tallyPinned);
+    }
   };
   const onTallyTap = (e) => { e.preventDefault(); if (phase === "play" && !quiz.open) setTally(tallyHeld, !tallyPinned); };
   const updateStrip = () => {
@@ -3032,6 +3038,15 @@
     for (const id of ["board", "results", "strip", "center", "struggle", "struggle-fill", "struggle-left", "struggle-meter", "struggle-word", "notice", "best", "record", "score-blue", "score-red", "own", "theirs", "time", "drop", "summary", "stats", "result-title", "mirage", "rec-mined", "rec-home", "rec-splats", "rec-splatted", "rec-mvps", "trophy-stage", "final-blue", "final-red", "trophy-time", "side-blue", "side-red", "quiz", "quiz-q", "quiz-note", "quiz-fill"]) {
       el[id.replace(/-([a-z])/g, (_, c) => c.toUpperCase())] = document.getElementById(`block-${id}`);
     }
+    // On a phone the feed, map and tally start under these two panels, whose words can take a second line.
+    const hudBox = document.getElementById("block"), panels = el.strip.querySelectorAll(".race-hud");
+    stripWatch = new ResizeObserver(() => {
+      if (el.strip.hidden) return;
+      let y = 0;
+      for (const p of panels) y = Math.max(y, p.getBoundingClientRect().bottom);
+      hudBox.style.setProperty("--block-strip-bottom", `${Math.ceil(y - hudBox.getBoundingClientRect().top)}px`);
+    });
+    for (const p of panels) stripWatch.observe(p);
     el.struggleWord.textContent = COARSE ? "Tap fast!" : "Mash SPACE!";
     el.tallyOwn = document.getElementById("block-tally"); el.tallyBoard = document.getElementById("block-tally-board"); el.tallyCounts = el.tallyOwn.querySelectorAll("b");
     el.tallyLists = { blue: BL.hud.faceScores(document.getElementById("block-tally-blue")), red: BL.hud.faceScores(document.getElementById("block-tally-red")) };
@@ -3139,7 +3154,7 @@
     window.addEventListener("keydown", onBuildKey, true);
     window.addEventListener("keydown", onTabKey, true);
     window.addEventListener("keyup", onCrouchKey);
-    window.addEventListener("keydown", onTallyKey);
+    window.addEventListener("keydown", onTallyKey, true);
     window.addEventListener("keyup", onTallyKey);
     window.addEventListener("blur", onTallyKey);
     el.onPaint = (e) => { e.preventDefault(); if (inRound()) { trigger = true; paint(); } };
@@ -3327,6 +3342,7 @@
     stopMirageUpdates?.(); stopMirageUpdates = null;
     unfeed();
     unfeed = null;
+    stripWatch.disconnect(); stripWatch = null;
     window.clearInterval(stateTimer);
     window.clearTimeout(hintTimer);
     window.clearTimeout(centerTimer);
@@ -3368,7 +3384,7 @@
     window.removeEventListener("keydown", onBuildKey, true);
     window.removeEventListener("keydown", onTabKey, true);
     window.removeEventListener("keyup", onCrouchKey);
-    window.removeEventListener("keydown", onTallyKey);
+    window.removeEventListener("keydown", onTallyKey, true);
     window.removeEventListener("keyup", onTallyKey);
     window.removeEventListener("blur", onTallyKey);
     el.tallyOwn.removeEventListener("pointerdown", onTallyTap);

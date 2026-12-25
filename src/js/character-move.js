@@ -109,7 +109,7 @@
       return steps.join("\n\n");
     }
     if (rename) steps.push(`Confirm with me before renaming the same repository to ${login}/ooga in place. Stop if taken. Verify its ID and default branch commit stayed the same.`);
-    if (upgrade) steps.push("Upgrade ooga.json from standard 1 to 2 and move each declared characters/<handle>/ folder to character/<handle>/ in the same commit. Preserve names, file bytes and other settings. Stop on conflicting paths. Check build paths too.");
+    if (upgrade) steps.push(`In a clean OBL build run node scripts/personal-ooga.mjs upgrade ${login} <clean-checkout> untracked/my-move. Show me the move plan and ask first. Upgrade ooga.json from standard 1 to 2 and move the whole declared folder from characters/${named}/ to character/${named}/ in the same commit. Leave an empty list empty until the move is verified. Preserve names, file bytes and other settings. Stop on conflicts. Check external build paths too. Before adding files or publishing, run node scripts/personal-ooga.mjs verify-upgrade ${login} <clean-checkout> untracked/my-move. Keep move.json local.`);
     if (publish) {
       if (!repository) steps.push(`Only if there is no existing repository or work, propose a public ${login}/ooga on rock. For a new manifest use\n{ "standard": 2, "characters": ["${handle}"] }`);
       steps.push(`Find my downloaded ${fileOf(handle)}. Validate the JSON. Preserve any existing design, including a former name, and stop before overwriting. Keep all other entries. Add ${handle} and put the download at character/${handle}/character.json in standard 2. If the actual layout differs, stop and recheck.`);
@@ -121,8 +121,10 @@
       if (pinned) steps.push("Restore missing files from my own history. Check the approved offline copies separately with node scripts/character-fallbacks.mjs <clean-checkout>. Do not change the island's approvals.");
       else steps.push(`In a clean OBL build run node scripts/personal-ooga.mjs complete ${login} <clean-checkout> untracked/my-review. Review the comparisons. If anything differs, stop and show me. Offer only the missing files listed above from additions/. Keep reference/ and reports local. Check the archive separately with node scripts/personal-ooga.mjs verify-legacy ${login} <clean-checkout>.`);
     }
+    if (source) steps.push("If my original builder uses older hands, props or rig settings, keep the live export. Check for shared OBL support before changing my source. Do not rebuild from a different island version to clear this reminder.");
     if (plan.uncertain) steps.push("Some file checks did not finish. Check again before proposing changes. Never assume an unreadable file is missing.");
     if (publish || source || missing) steps.push(`After sync, verify the live body independently with node scripts/personal-ooga.mjs verify ${login} <clean-checkout> <fresh-published.json> from the migration guide.`);
+    if (source || missing) steps.push(`Check each file separately with node scripts/personal-ooga.mjs verify-migration ${login} <clean-checkout> <fresh-published.json>. Show me any differences. Keep my existing artwork and sources even when they differ.`);
     steps.push("Preserve existing extras, history and default branch. Show me the diff and comparison. Ask before creating or pushing anything. After approval, verify the default branch and published body digest, then have me use Check now.");
     return steps.join("\n\n");
   };

@@ -60,6 +60,8 @@
         const own = BL.bedroomSession?.own;
         if (own?.key === key && !control.disabled) net.bedroomCommand({ op, key, on: !own[op] });
       });
+      // The room card can draw a switch from aria-pressed instead of the suffix.
+      if (atDoor) control.append(make("span", "door-state"));
       node.append(control);
       return control;
     });
@@ -74,8 +76,10 @@
         const set = dnd && op === "locked" || !(dnd && op === "pane") && own[op];
         control.hidden = op === "suspend" && !dnd || op === "pane" && (!own.window || atDoor && !own.inside);
         control.disabled = dnd && (op === "locked" || op === "pane") || op === "held" && (dnd || !own.inside);
-        control.textContent = title + (set ? " · On" : " · Off");
-        control.setAttribute("aria-pressed", String(set));
+        const suffix = set ? " · On" : " · Off";
+        if (atDoor) control.lastChild.textContent = suffix;
+        else control.textContent = title + suffix;
+        control.setAttribute("aria-pressed", String(!!set));
       }
     };
     render();

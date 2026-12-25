@@ -376,7 +376,12 @@
       }
       suit.nodes[HEAD] = parts.head; suit.nodes[ROOT] = cave.root;
       suit.body.add(parts.head);
+      // The visor is sized once over all that is on the head, so an axolotl's gills are measured as built and then go
+      // back to where they had swayed.
+      const gills = parts.gills, turns = gills && gills.map((node) => ({ ...node.rotation }));
+      BL.characterAura.restGills(cave);
       fitVisor(cave, suit);
+      if (gills) for (let i = 0; i < gills.length; i++) Object.assign(gills[i].rotation, turns[i]);
     };
     const hide = (node) => {
       if (node.visible) { node.visible = false; stripped.push(node); }

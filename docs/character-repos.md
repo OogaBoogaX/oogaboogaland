@@ -191,6 +191,32 @@ Review the named differences with the owner. Don't replace their builder
 or settings to force a match. The comparison covers the body only. Check
 personal outfits, movement clips, pets and special actions separately.
 
+### Upgrade a standard 1 checkout
+
+Use the clean OBL build above. Verify the linked repository, owner and default
+branch first. A repository rename is a separate choice. Keep the original
+branch and all unpublished work. Start with a fresh plan outside the checkout.
+
+```sh
+node scripts/personal-ooga.mjs upgrade your-login /path/to/ooga untracked/my-move
+```
+
+Review the proposed `ooga.json`. With the owner's approval, move the **whole**
+declared folder from `characters/` to `character/` with its exact spelling
+and replace the manifest in the same change. An empty list stays empty.
+Leave other folders alone. Keep `move.json` local. Before committing, run
+
+```sh
+node scripts/personal-ooga.mjs verify-upgrade your-login /path/to/ooga untracked/my-move
+```
+
+The check reads the moved files as data and compares their names, bytes
+and executable bits to the local plan. Check scripts and workflow paths
+outside the moved folder separately. Resolve conflicting paths, links,
+multiple declarations or oversized folders with the owner. Run completion
+only after verification so that new backups never mask a changed file.
+Neither command writes to the checkout or publishes.
+
 ### Finish a partial migration
 
 If your manifest already names your character, keep the original checkout intact.
@@ -290,10 +316,25 @@ rendering. A missing file or invalid input stops the audit. With no
 snapshot, publication status is unchecked. Unlisted only means absent
 from the supplied list. Check the owner's repository before migrating.
 
+To include local files, supply a third directory containing complete
+checkouts named by the GitHub logins in the cast, with the correct case.
+Keep the output outside that directory.
+
+```sh
+node scripts/personal-ooga.mjs audit untracked/cast-review untracked/public untracked/owners
+```
+
+Only listed bodies with a matching local declaration get file checks.
+Each owner guide separates the layout move, missing optional backups and
+existing files to review. If the body differs, reconcile it first. An
+absent checkout says nothing about missing files. Use full checkouts
+because a sparse copy can make existing files appear missing. The tool
+never fetches a repository, runs a builder or writes to those directories.
+
 Open `README.md` for comparison sheets. Select a character's name for
 their local review guide. It shows the relevant files and next check,
-including former names and pinned copies. It cannot tell which files are
-already in a player's checkout. In `audit.json`, check the candidate
+including former names and pinned copies. Without a checkout the guide lists only
+applicable files. In `audit.json`, check the candidate
 and publication separately. Compare the `samples` hashes before and after
 a fitting change using the same browser and machine. The hash covers the
 sampled images, transforms and behaviour, including the cleanroom suit and
@@ -836,7 +877,7 @@ Open it for sound levels and the actions available to you in that room.
 Close the card with × or Escape. Only the holder sees
 **Give up reservation**. Choosing it ends the hold immediately.
 
-At your claimed door, **Copy design prompt** gives your assistant your
+At your claimed door, **Copy design prompt** (called **Copy prompt** in the study toolbar) gives your assistant your
 current door key and the [local setup and preview steps](#preparing-a-room-change).
 Choose your furniture and check the proposed changes before publishing.
 If a saved placement needs repair, choose **Review room update** first.

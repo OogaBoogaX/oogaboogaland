@@ -6995,6 +6995,7 @@
     };
     const fitSleepPose = (cave, pose) => {
       clearHeadLook(cave);
+      BL.characterAura.restGills(cave);
       const travel = cave.bedTravel, bed = cave.bedroll, r = cave.root;
       const px = r.position.x, py = r.position.y, pz = r.position.z, hx = cave.parts.head.position.x, hy = cave.parts.head.position.y, hz = cave.parts.head.position.z, ax = cave.parts.armR.position.x, bx = cave.parts.armL.position.x;
       const az = cave.parts.armR.rotation.z, bz = cave.parts.armL.rotation.z, side = pose === "left" || pose === "right";
@@ -10650,7 +10651,7 @@
         if (cave.standIn) continue;
         if (cave.traits.gasMask || cave.maskBreath) BL.bitcoinSmoke.breathe(cave, root, ctx.fx, now,
           cave === player || (!npcPaused && (cave.state === "working" || cave.state === "chilling")));
-        if (cave.parts.torch || cave.parts.sigil || cave.traits.pixieDust) BL.characterAura.update(cave, ctx.fx, dt, now,
+        if (cave.parts.torch || cave.parts.sigil || cave.parts.gills || cave.traits.pixieDust) BL.characterAura.update(cave, ctx.fx, dt, now,
           cave === player || (!npcPaused && (cave.state === "working" || cave.state === "chilling")));
         // Only its player powers an Ooga up; left to itself it goes back to its own size.
         if (cave.traits.power || cave.power) BL.characterPower.update(cave, cave === player && poweredUp(cave), dt, headCeiling(cave));

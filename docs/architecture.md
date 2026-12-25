@@ -113,14 +113,42 @@ On a direct return, the director starts restoring buffers in slices as the outgo
 - **Ember Den audio preload.** On unmuted entry before the first user gesture, `poker-audio.js` can warm the browser’s audio service by preloading two silent PCM samples in an `<audio>` element. The page creates the WAV in memory and uses a `blob:` URL allowed by `media-src`. The element never plays or makes a network request. Web Audio still waits for user activation. On load, error, audio initialization, mute or disposal, the first of these events revokes the URL and clears the element’s source.
 - **Observatory acoustics.** `room-acoustics.js` adds lazy, pooled 37/67/113 ms filtered stereo reflections while the Architect room is active, with no feedback. Footsteps and room cues keep their sound channels; received voice echoes enter before each voice’s own mute/volume/limiter and never enter the microphone or environment bus. Exit cuts the wet output; source disposal removes the parallel path. `architect-audio.js` owns activation and a quiet, slowly changing harmonic/air bed, attenuated during conversation.
 
-### Bedroom laptop preview
+### Sharing a screen in another venue
 
-The local [bedroom pilot](bedroom-laptop.md) uses the writing desk's transform.
+Use `BL.screenShare.select()` in the presenter's click handler. Show who can
+watch and hear before opening the picker. Stop late or cancelled tracks.
+Start `BL.screenShare.create` with a canvas surface and version, the selected
+stream for the host or null for a viewer, and the venue's send, stop, status
+and watch callbacks. The optional `needsGesture` callback tells the venue
+when to show its audio resume button. Pass the listener pose and update the audience's video
+and audio flags in place from the server. Call update for the listener, packet
+for authorized frames and dispose on exit. Discard outstanding pictures on
+loss of picture access. Keep the stop control and current audience visible.
+
+Supply a sound point or a pair of speakers, a transmission function, and
+optionally an opening with position and reach. A closed space returns zero
+transmission. See `roomSound` in `bedroom-media.js` for the HQ geometry.
+Keep the venue's admission rules in the Worker. Authenticate a presenter,
+set a bounded audience, and give `relayScreenFrame` a separate packet clock
+per share, a source with its audio flag and a live recipient check. Revoke
+on lost presence or authority, including while starting.
+
+For example, the Conference Room would check its lock, the Lecture Hall
+its presenter and audience, and Maxis Club its stage and speaker locations.
+Each needs its own permission and capacity review before activation. Only
+HQ 2 currently uses these primitives in production.
+
+### Bedroom screen sharing
+
+The [HQ 2 study](bedroom-laptop.md) uses the writing desk's transform.
+The room feed uses `screenShare` in production. Only the local pilot uses
+`laptop` as a fallback for saved designs with no explicit study choice.
+Pages from before the release need to reload to see sharing controls.
 The laptop and retractable wall screen share a depth-tested canvas and its
 version counter. In Fill mode the host samples a small local copy of the capture
 on a slow timer to detect stable dark borders. Framing happens before the room relay.
 Fullscreen applies the detected trim to the native capture at display resolution.
-One native YouTube player can move between the room surfaces.
+Only the local preview can move a native YouTube player between the room surfaces.
 The browser picker accepts tabs, windows and displays. All three reuse the
 existing `tab` operation and its audio flag. Tabs use local monitoring at the
 device rate. Other surfaces skip local playback to avoid recapturing game

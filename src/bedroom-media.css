@@ -1,20 +1,81 @@
-/* Use the existing HQ card, nav buttons and theme tokens. Keep a live
-   share reachable above the native video when the card is closed. */
+/* One surface in both states. Keep the audience and stop action in view
+   even when the owner scrolls the room card or folds it over the scene. */
 .hq-room-bar, .bedroom-live, .bedroom-media form { display: flex; align-items: center; gap: 8px; }
 .hq-room-bar { justify-content: center; flex-wrap: wrap; }
 .hq-claim:has(.bedroom-media), .hq-room-bar:has(.bedroom-live) { z-index: 45; }
-.hq-claim .bedroom-switches:has(button:nth-child(3):not([hidden])) button:nth-child(4) { grid-column: auto; }
-.bedroom-live { padding: 4px 4px 4px 12px; }
-.bedroom-live small { margin-right: auto; font-variant-numeric: tabular-nums; }
+.hq-room-bar:has(.bedroom-live:not([hidden])) {
+  background: #151917f5; border-radius: var(--ui-r); padding: 3px 10px; gap: 0 16px;
+  box-shadow: 0 4px 18px #0004;
+}
+.bedroom-live { min-width: 0; justify-content: space-between; }
+.hq-room-bar .bedroom-live { flex: 1 1 auto; gap: 16px; }
+.bedroom-live small { font: 500 13px/1.4 var(--ui-font); color: var(--ui-text); font-variant-numeric: tabular-nums; }
+.bedroom-live small::before {
+  content: ""; display: inline-block; width: 7px; height: 7px; margin: 0 7px 1px 0; border-radius: 50%; background: #ff8278;
+}
+.hq-claim .bedroom-live { position: sticky; top: 0; z-index: 1; background: var(--plank); margin: 0 -12px; padding: 0 12px; }
+#hq-room-controls .bedroom-live button, .hq-room-bar:has(.bedroom-live:not([hidden])) button {
+  border: 0; background: none; padding: 0 4px; min-height: 40px; flex: none;
+}
+.hq-room-bar .hq-reopen:has(+ .bedroom-live:not([hidden]))::after { content: " ▾"; color: var(--ui-gold); }
+.hq-room-bar .bedroom-live .menu-button, .hq-claim .bedroom-live .menu-button { color: #ff998e; }
+.hq-room-bar button:is(:hover, :focus-visible), .bedroom-live button:is(:hover, :focus-visible) {
+  text-decoration: underline; text-underline-offset: 4px;
+}
+.hq-room-bar .hq-reopen:focus-visible { outline: none; color: var(--ui-gold-bright); text-decoration: underline; }
+
+.hq-claim:has(.bedroom-media) { scrollbar-gutter: stable; background: #151917f5; gap: 8px; }
 .hq-claim:has(.bedroom-media) > * { flex-shrink: 0; }
 .hq-claim .bedroom-media, .bedroom-playback, .hq-claim .bedroom-media section {
-  display: grid; grid-template-columns: minmax(0, 1fr); gap: 9px; min-width: 0; padding: 0;
+  display: grid; grid-template-columns: minmax(0, 1fr); gap: 7px; min-width: 0; padding: 0;
 }
-.hq-claim .bedroom-media { padding: 12px; }
+.hq-claim .bedroom-media small { font-size: 13px; line-height: 1.4; color: var(--ink-muted); }
+.hq-claim .bedroom-media button { min-height: 40px; }
+.hq-claim .bedroom-media .sound-mixer-row, .hq-claim .bedroom-media .sound-mixer-row input { min-width: 0; }
 .hq-claim .bedroom-media [hidden], .bedroom-media p:empty, .bedroom-live small:empty { display: none; }
 .hq-claim .bedroom-media section { overflow: visible; }
+
+/* Access is a list of persistent settings. Only the Worker changes their state. */
+.hq-claim:has(.room-tools) > section:has(> p:empty + textarea[hidden]),
+.hq-claim:has(.room-tools) nav:has(.bedroom-switches) > button,
+.hq-claim:has(.bedroom-media) .door-state { display: none; }
+@media (forced-colors: active) {
+  .hq-claim:has(.bedroom-media) .bedroom-switches .door-state { display: inline; }
+}
+.hq-claim:has(.bedroom-media) .bedroom-switches:not([hidden]) {
+  grid-template-columns: minmax(0, 1fr); gap: 0; border-block: 1px solid var(--ui-edge); padding-block: 5px;
+}
+.hq-claim:has(.bedroom-media) .bedroom-switches::before {
+  content: "Room access"; padding: 8px 2px 4px; text-transform: uppercase; color: var(--ui-muted);
+  font: 700 10px/1.3 var(--ui-font); letter-spacing: .11em;
+}
+#hq-room-controls:has(.bedroom-media) .bedroom-switches button:not([hidden]) {
+  display: flex; align-items: center; justify-content: space-between; padding: 0 4px; min-height: 40px;
+  border: 0; box-shadow: none; background: none; color: var(--ui-text); text-align: left;
+}
+#hq-room-controls:has(.bedroom-media) .bedroom-switches button::after {
+  content: ""; flex: none; width: 34px; height: 20px; border-radius: 12px;
+  background: radial-gradient(circle at 10px center, #ece9e2 6.5px, transparent 7.5px) #565b59;
+}
+#hq-room-controls:has(.bedroom-media) .bedroom-switches button[aria-pressed="true"]::after {
+  background: radial-gradient(circle at 24px center, #10241b 6.5px, transparent 7.5px) var(--ui-on);
+}
+.hq-claim .room-tools { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 2px; padding: 0; }
+#hq-room-controls .room-tools button:not([hidden]) {
+  display: flex; flex-direction: column; justify-content: center; align-items: center; gap: 6px;
+  font-size: 12px; font-weight: 500; padding: 6px 0; min-height: 54px; border: 0; background: none;
+}
+.hq-claim .room-tools svg {
+  width: 20px; height: 20px; color: var(--ui-gold); fill: none; stroke: currentColor;
+  stroke-width: 1.75; stroke-linejoin: round; stroke-linecap: round; pointer-events: none;
+}
+#hq-room-controls:has(.bedroom-media) :is(.bedroom-switches, .room-tools) button:enabled:hover { background: var(--ui-face-hover); }
 .bedroom-media form input { flex: 1 1 0; min-width: 0; align-self: stretch; }
 @media (pointer: coarse) {
+  #hq-room-controls:has(.bedroom-media) .bedroom-switches button:not([hidden]),
+  .hq-claim nav button, .hq-claim .bedroom-media button, #hq-room-controls .bedroom-live button,
+  .hq-room-bar:has(.bedroom-live:not([hidden])) button { min-height: 44px; }
+  .hq-claim .modal-close { min-width: 44px; }
   .bedroom-media form input { min-height: 44px; font-size: 16px; }
 }
 .bedroom-screen:not(:fullscreen) { display: none; }
