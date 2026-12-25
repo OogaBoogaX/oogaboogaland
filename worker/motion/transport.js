@@ -110,9 +110,11 @@ export class MotionTopology extends DurableObject {
         return refuse("routes");
       const result = await seen.reply;
       if (!result.ok) return result;
+      // Another home may have replaced that graph since. Its successor serves
+      // this one as well. The old epoch would only be refused at its next read.
       const graph = this.#current;
-      if (graph?.epoch !== result.epoch || graph.expiresAt && graph.expiresAt <= Date.now()) return refuse("resync");
-      return { ...result, profiles: graph.profiles };
+      if (!graph || graph.expiresAt && graph.expiresAt <= Date.now()) return refuse("resync");
+      return { ...graph, copies: result.copies };
     }
     if (this.#requests.size >= 1024) return refuse("routes");
     const round = { until, request, copies: 0, copied() { round.copies++; } };
@@ -325,6 +327,7 @@ export class MotionNode extends DurableObject {
     this.#published.clear();
     this.#local?.close();
     this.#view?.close();
+    this.#local = this.#view = null;
   }
 
   #loopback(plan, owner) {

@@ -131,9 +131,14 @@ test("contract: socket homes share one epoch and a delayed recovery cannot repla
   const request = { id: crypto.randomUUID(), until: Date.now() + 2400 };
   const cached = await control.shared(0, [], request);
   assert.deepEqual((await control.shared(0, [], request)).profiles, cached.profiles);
+  members[0].display = "new profile";
   const recovered = await control.shared(first[0].epoch);
-  // A delayed copy cannot recover a retired graph's cached profiles.
-  assert.deepEqual(await control.shared(0, [], request), { ok: false, code: "resync" });
+  // A delayed copy gets the graph in force without another rotation, never the retired one.
+  const copy = await control.shared(0, [], request);
+  assert.equal(copy.epoch, recovered.epoch);
+  assert.equal(copy.profiles[0].display, "new profile");
+  assert.equal(copy.copies, cached.copies);
+  assert.equal((await control.shared()).epoch, recovered.epoch);
   assert.ok(recovered.epoch > first[0].epoch);
   assert.equal((await control.shared(first[0].epoch)).epoch, recovered.epoch);
   members.pop();
