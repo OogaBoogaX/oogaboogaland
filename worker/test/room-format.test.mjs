@@ -206,6 +206,15 @@ test("rule: a portable interior must clear every eligible approach and fit the s
   assert.deepEqual(publish(), data);
   data.nodes[0].position = [1, 0, -3.5];
   assert.throws(publish, /entrance/);
+  for (const position of [[1.65, 1.5, 3.35], [-1.65, 1.5, 3.35], [0.9, 2.85, 3.35]]) {
+    data.nodes[0].position = position;
+    assert.throws(publish, /window/);
+  }
+  data.nodes[0].position = [-1.65, 1.5, 3.2];
+  assert.deepEqual(publish(), data);
+  data.motions = [{ kind: "sway", node: "screen", move: [0, 0, 0.15], period: 4 }];
+  assert.throws(publish, /window/);
+  delete data.motions;
   data.nodes[0].position = [3.1, 0, -1.5];
   data.nodes = Array.from({ length: 33 }, (_, i) => ({ ...data.nodes[0], name: "part-" + i }));
   assert.equal(check(data).nodes, 33);

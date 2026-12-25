@@ -187,6 +187,9 @@
       ["entrance", [-half, 0, front, half, height, Math.max(front + 0.5, 2.8 - clearance + 0.37)]],
       ["walking path", [-0.55, 0, front, 0.55, 2.4, back]],
       ["window", [-1.1, 0, back - 0.65, 1.1, 2.75, back]],
+      // Keep the approach above and the entire inset glass aperture
+      // (bedroom-window.js) clear, including the edges above reach.
+      ["window", [-1.75, 1, back - 0.2, 1.75, 3, back]],
       ["bed approach", [0.5, 0, bed.z - 1.2, bed.x - 0.8, 2.4, bed.z + 0.34]]
     ];
     const switches = BL.bedroomDesign.anchors(width, depth);

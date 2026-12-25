@@ -1862,6 +1862,10 @@ test("regression: a permanent door follows the first body and Gallery in a repla
   gh.head = SHA(2);
   gh.files[gh.head] = JSON.stringify(newer);
   gh.art = JSON.stringify(galleryData());
+  gh.room = JSON.stringify({ ...home, layouts: [{ name: "Study", interior: "room-data.json" }] });
+  assert.match((await sync()).error, /free layout slot/);
+  assert.deepEqual(slots().map(s => s.name), ["Home", "Study"]);
+  assert.equal(DB.raw.prepare("SELECT head FROM character_repos").get().head, null);
   gh.room = JSON.stringify({ ...home, layouts: [{ name: "Gallery", interior: "room-data.json" }] });
   assert.equal((await sync()).error, null);
   assert.notEqual(DB.raw.prepare("SELECT digest FROM character_published").get().digest, DIGEST);

@@ -562,6 +562,12 @@ export const syncRepository = async (env, player, { force = false, tell = tellRo
     room.push(...detachArt(env.DB, "SELECT player_id FROM character_repos WHERE player_id = ? AND sync_id = ?", playerId, committed));
   if (!following && decoration && alternatives?.length && repoId)
     room.push(...provision(env.DB, playerId, repoId, decoration, alternatives, committed));
+  // Retained private slots take priority. Confirm that provisioning
+  // actually found space for the requested art in this transaction.
+  const incoming = !following && decoration && alternatives?.find(slot => slot.art);
+  if (incoming) room.push(env.DB.prepare(`SELECT 1 FROM bedroom_layouts l, json_each(l.designs, '$.slots') item
+    WHERE l.player_id = ? AND json_extract(item.value, '$.repository') = ?
+      AND json_extract(item.value, '$.base.interior') = ?`).bind(playerId, incoming.repository, incoming.base.interior));
   const result = await env.DB.batch([update, ...(room || []),
     env.DB.prepare("SELECT error, head FROM character_repos WHERE player_id = ?").bind(playerId)]);
   // Earlier handle transactions stand even when another read finished
@@ -576,12 +582,13 @@ export const syncRepository = async (env, player, { force = false, tell = tellRo
       change.digest = latest?.digest ?? null;
     }
   } else ({ error, head } = result.at(-1).results[0]);
-  if (!superseded && decoration && !error && (following ? !room || !result[1].meta.changes : !result[2].meta.changes && !result[4].meta.changes)) {
-    error = following && !room && alternatives?.some(slot => slot.art)
+  const missed = incoming && !result.at(-2).results.length;
+  if (!superseded && decoration && !error && (following ? !room || !result[1].meta.changes : missed || !result[2].meta.changes && !result[4].meta.changes)) {
+    error = missed || following && !room && alternatives?.some(slot => slot.art)
       ? MAIN_ROOM_PATH + ": check the current claim, keep the interior name and leave a free layout slot."
       : following ? "Room changed during publication. Check again." : "This door is taken or you already have a room or a pending claim.";
     await env.DB.prepare("UPDATE character_repos SET error = ?, head = CASE WHEN ? THEN NULL ELSE head END WHERE player_id = ? AND sync_id = ?")
-      .bind(error, following ? 1 : 0, playerId, committed).run();
+      .bind(error, following || missed ? 1 : 0, playerId, committed).run();
   }
   if (changes.length) await clearLists();
   // Room-driven sweeps use their in-object charactersPublished callback.
