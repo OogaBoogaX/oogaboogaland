@@ -17,10 +17,14 @@ const check = async (screen, rendererKind) => {
       const encode = (Type, values) => btoa(String.fromCharCode(...new Uint8Array(new Type(values).buffer)));
       const mesh = (verts, color) => ({ verts: encode(Float32Array, verts), index: encode(Uint32Array, [0,1,2,3]), sizes: "BA==",
         colors: encode(Uint8Array, color), emissive: encode(Float64Array, [0.5]) });
+      // A valid 64-corner face alternates above/below the default slice.
+      // Clipping retains 32 corners and inserts 64 intersections.
+      const serrated = Array.from({length:64},(_,i)=>[1.7+.35*Math.cos(i*Math.PI/32),i%2?3.6:3,0.6+.35*Math.sin(i*Math.PI/32)]).flat();
+      const crossing = {verts:encode(Float32Array,serrated),index:encode(Uint32Array,Array.from({length:64},(_,i)=>i)),sizes:encode(Uint8Array,[64]),colors:encode(Uint8Array,[40,50,250]),emissive:encode(Float64Array,[0.5])};
       const art = JSON.stringify({ format: "obl-interior-1", name: "Ceiling test", frame: { width: 7.5, depth: 9, height: 4.25 }, pictures: [],
         geometries: [mesh([-3.4,4,-1.25,-3.4,4,3.7,3.4,4,3.7,3.4,4,-1.25],[250,35,38]),
-          mesh([-2,1,0,-2,1,1,-1.2,1,1,-1.2,1,0],[25,250,35])],
-        nodes: ["ceiling","table"].map((name, geometry) => ({ name, geometry, place: "room", position: [0,0,0], rotation:[0,0,0], scale:[1,1,1], day:1, night:0.3 })), interactions: [] });
+          mesh([-2,1,0,-2,1,1,-1.2,1,1,-1.2,1,0],[25,250,35]), crossing],
+        nodes: ["ceiling","table","serrated"].map((name, geometry) => ({ name, geometry, place: "room", position: [0,0,0], rotation:[0,0,0], scale:[1,1,1], day:1, night:0.3 })), interactions: [] });
       BL.roomData.publication(art);
       const outside = JSON.parse(art);
       outside.nodes[0].position[1] = 0.5;
@@ -43,6 +47,7 @@ const check = async (screen, rendererKind) => {
         engine.createRenderer = (canvas, options) => {
           const renderer = original(canvas, options), render = renderer.render;
           if (canvas.closest(".room-editor")) renderer.render = (root, camera, opts) => {
+            opts.windTime = 0;
             const drawn = render(root, camera, opts);
             if (drawn) {
               let faces=0;
@@ -64,8 +69,13 @@ const check = async (screen, rendererKind) => {
         };
         const open = data => BL.roomEditor.open({room, rendererKind:${JSON.stringify(rendererKind)}, label:"Private preview",row:{owner:"fixture",layout:{format:1,room:room.roomKey,...(data ? {interior:"fixture"} : {})},...(data ? {art} : {}),placements:{}}});
         editor = open(true);
-        const sliced = await nextDraw();
+        await nextDraw();
+        // Showing the slider resizes the canvas; let ResizeObserver settle
+        // before comparing output pixels against a later reset.
+        for(let i=0;i<3;i++) await new Promise(requestAnimationFrame);
         const dlg = document.querySelector(".room-editor"), slider = dlg.querySelector(".room-slice input"), bounds = slider.getBoundingClientRect();
+        slider.dispatchEvent(new Event("input", {bubbles:true}));
+        const sliced = await nextDraw();
         const shown = !slider.closest(".room-slice").hidden && bounds.width > 0 && bounds.right <= innerWidth && bounds.left >= 0;
         const label = slider.getAttribute("aria-valuetext");
         slider.value = slider.max; slider.dispatchEvent(new Event("input", {bubbles:true}));
@@ -80,16 +90,32 @@ const check = async (screen, rendererKind) => {
         const sameDialogGallery = await nextDraw(), visibleAfterSwitch = !slider.closest(".room-slice").hidden;
         editor.dispose(); editor = open(false);
         const home = await nextDraw(), homeHidden = document.querySelector(".room-slice").hidden;
+        const state={version:1,active:0,room:room.roomKey,slots:[{name:"Home",base:{format:1,room:room.roomKey},placements:{}},{name:"Gallery",base:{format:1,room:room.roomKey,interior:"fixture"},art,placements:{}}]};
+        let writes = 0;
+        const openState = start => BL.roomEditor.open({room,rendererKind:${JSON.stringify(rendererKind)},label:"Private preview",row:{owner:"fixture",layout:state.slots[0].base,placements:{}},owner:"fixture",state,start,occupied:()=>false,write:()=>{writes++;throw Error("Do not save from this test");}});
+        const buttonsVisible = () => {
+          const dialog=document.querySelector(".room-editor"), cancel=[...dialog.querySelectorAll("section button")].find(b=>b.textContent==="Cancel"), confirm=dialog.querySelector(".room-apply");
+          const bounds=dialog.getBoundingClientRect(), check=b=>{const r=b.getBoundingClientRect();return r.height>0&&r.top>=bounds.top&&r.bottom<=bounds.bottom&&r.bottom<=innerHeight&&b.contains(document.elementFromPoint(r.x+r.width/2,r.y+r.height/2));};
+          return check(cancel)&&check(confirm)&&dialog.scrollTop===0;
+        };
+        editor.dispose(); editor=openState(1); await nextDraw();
+        const previewButtons=buttonsVisible();
+        document.querySelector(".room-apply").click(); await nextDraw();
+        const confirmButtons=buttonsVisible();
+        editor.dispose(); editor=openState(undefined); await nextDraw();
+        const select=document.querySelector(".room-editor select[aria-label=Layout]");select.selectedIndex=1;select.dispatchEvent(new Event("change",{bubbles:true}));await nextDraw();
+        const arrangeButtons=buttonsVisible();
+        const confirmationsVisible=previewButtons&&confirmButtons&&arrangeButtons&&writes===0;
         return { shown, label, fullLabel, sliced: sliced.cut, full: full.cut, lower: lower.cut, reset: reset.cut,
           changed: sliced.image !== full.image && lower.image !== full.image, restored: sliced.image === reset.image,
           sameGeometry: sliced.faces === full.faces && lower.faces === full.faces, rejectsOversize,
           ceilingRemoved: full.red > sliced.red + 100, insideRevealed: sliced.green > full.green + 50,
           switched: sameDialogHome.cut === 1e6 && hiddenAfterSwitch && sameDialogGallery.cut === 3.25 && visibleAfterSwitch,
-          home: home.cut, homeHidden };
+          home: home.cut, homeHidden, confirmationsVisible };
       } finally { editor?.dispose(); engine.createRenderer = original; }
     })()`);
     assert.deepEqual(proof, { shown:true,label:"3.25 m",fullLabel:"Full room",sliced:3.25,full:1e6,lower:1.75,reset:3.25,
-      changed:true,restored:true,sameGeometry:true,rejectsOversize:true,ceilingRemoved:true,insideRevealed:true,switched:true,home:1e6,homeHidden:true });
+      changed:true,restored:true,sameGeometry:true,rejectsOversize:true,ceilingRemoved:true,insideRevealed:true,switched:true,home:1e6,homeHidden:true,confirmationsVisible:true });
     assert.deepEqual(page.logs, []);
     console.log(rendererKind, screen, proof);
   } finally { page.close(); await dispose(); }
