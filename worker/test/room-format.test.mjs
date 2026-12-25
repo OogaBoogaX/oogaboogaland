@@ -199,3 +199,16 @@ test("contract: local previews toggle seats, reverse a turn in place and feed on
   data.nodes[1].visible = true;
   assert.throws(() => check(data), /visibility/);
 });
+
+test("rule: a portable interior must clear every eligible approach and fit the smaller publication budget", () => {
+  const data = screen();
+  const publish = () => globalThis.BL.roomData.publication(JSON.stringify(data));
+  assert.deepEqual(publish(), data);
+  data.nodes[0].position = [1, 0, -3.5];
+  assert.throws(publish, /entrance/);
+  data.nodes[0].position = [3.1, 0, -1.5];
+  data.nodes = Array.from({ length: 33 }, (_, i) => ({ ...data.nodes[0], name: "part-" + i }));
+  assert.equal(check(data).nodes, 33);
+  assert.throws(publish, /publication budget/);
+  assert.throws(() => globalThis.BL.roomData.publication(" ".repeat(98305)), /publication size/);
+});
