@@ -218,7 +218,7 @@
         card.classList.toggle("selected", level.id === selected);
         card.classList.toggle("locked", closed);
         card.setAttribute("aria-pressed", level.id === selected ? "true" : "false");
-        note.textContent = closed ? `Complete Level ${level.id - 1} to unlock`
+        note.textContent = closed ? `Finish level ${level.id - 1} to unlock`
           : `${Math.round(level.route)} m · ${best ? `Best ${formatTime(Math.floor(best / 10))}` : "New"}`;
         if (!levels.hidden && !picture.src) picture.src = BL.cloudHopperArt.levels[level.id - 1];
       }
@@ -231,8 +231,7 @@
         else panelHelp.textContent = phase === "intro" ? COPY.intro[1] : `${LEVELS[selected - 1].name} · ${Math.round(LEVELS[selected - 1].route)} m`;
       }
     };
-    // The row of cards scrolls (the stylesheet shows four at a time): the selected card is scrolled into it, and a
-    // card that had focus hands it to the selected one, so the ring is always on a card in view.
+    // Narrow rows scroll. Hand focus to the selected card and keep its ring in view.
     const showSelected = () => {
       if (levels.hidden) return;
       const card = cards[selected - 1].card, had = levels.contains(document.activeElement) && document.activeElement !== card;

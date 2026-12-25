@@ -18905,6 +18905,79 @@ dialog.poker-chips > p:empty { display:none; }
   backdrop-filter: blur(10px);
 }
 :root body .rail > [hidden] { display: none !important; }
+/* Ooga Mine keeps the resources visible above the operation tabs. */
+#mine :is(.panel-head,.orbit-head) { flex: none; min-height: 44px; padding-right: 46px; }
+#mine .orbit-head h2 { padding-right: 0; }
+#mine :is(.panel-fold,.mine-card-close) { width: 44px; height: 44px; border: 0; background: none; color: var(--paper); }
+#mine :is(.panel-fold,.mine-card-close,.mine-act,.orbit-tab,.orbit-tile):focus-visible {
+  outline: 2px solid var(--accent-text); outline-offset: -2px;
+}
+#mine :is(.mine-tablet,.mine-goal,.mine-res,.mine-pnl,.orbit-parts,.mine-card-facts,.orbit-final,.game-intro-goal,.game-rules li) {
+  box-shadow: none; background: none; border: 0; border-radius: 0;
+}
+#mine .orbit-tabs { flex: none; gap: 2px; margin: 0; }
+#mine .orbit-tab, #mine .mine-act, #mine .orbit-tile {
+  min-height: 44px; min-width: 0; border: 0; background: var(--ui-face); box-shadow: none; color: var(--paper);
+  font: 650 13px/1.25 var(--ui-font); letter-spacing: normal; overflow-wrap: anywhere;
+}
+#mine .orbit-tab { padding-inline: 3px; }
+#mine :is(.orbit-tab,.mine-act)[aria-pressed="true"] { background: #82552b; color: #fff1c0; }
+#mine :is(.orbit-tab,.mine-act,.orbit-tile,.panel-fold,.mine-card-close):enabled:hover { background: #80532c; }
+#mine-tiles { padding: 10px 3px 3px; }
+#mine .orbit-tile[data-best="yes"] { box-shadow: inset 0 0 0 2px #7ee29a; }
+#mine .orbit-price { align-self: end; }
+#mine-ops > * { flex-shrink: 0; }
+#mine-ops .mine-actions { grid-template-columns: repeat(2,minmax(0,1fr)); padding-top: 6px; border-top: 1px solid var(--ui-edge); }
+#mine .mine-act { place-content: center; justify-items: center; text-align: center; }
+#mine .mine-act svg { width: 20px; height: 20px; stroke: #ffca68; stroke-width: 2; fill: none; }
+#mine .mine-act small { color: inherit; font: 500 11px/1.3 var(--ui-font); }
+#mine #mine-abandon { grid-column: 1 / -1; background: none; border-top: 1px solid var(--ui-edge); border-radius: 0; }
+#mine #mine-abandon, #mine .mine-act[data-card^="sell"] { color: #ffb4a8; }
+#mine #mine-abandon:enabled:hover, #mine .mine-act[data-card^="sell"]:enabled:hover { background: #502825; }
+#mine .mine-act:is([data-state="due"],.mine-urgent) { background: #903a23; color: white; }
+#mine-card :is(h3,p) { padding-right: 44px; }
+#mine-card .mine-card-close { top: 1px; right: 2px; }
+#mine-card .mine-card-facts { padding-inline: 0; font-size: 12px; }
+#mine-card-actions .mine-act:only-child { grid-column: 1 / -1; }
+#mine .game-rules { row-gap: 0; }
+#mine .game-rules li { border-top: 1px solid var(--ui-edge); }
+#mine :is(.game-rules small,.game-rules b) { white-space: normal; }
+#mine .actions button, .cloud-hopper-panel .actions button {
+  min-height: 44px; min-width: 0; height: auto; margin: 0; padding-inline: 6px; border: 0; box-shadow: none;
+  letter-spacing: normal; white-space: normal; overflow-wrap: anywhere;
+}
+@media (max-width: 720px) {
+  #mine .orbit-panel { width: calc(100% - 16px - var(--safe-left) - var(--safe-right)); left: calc(8px + var(--safe-left)); right: auto; }
+  #mine .orbit-panel[data-folded="true"] { visibility: hidden; }
+  #mine:has(.orbit-panel:not([hidden],[data-folded="true"])) .panel-edge { bottom: calc(46vh + 16px + var(--safe-bottom)); }
+  #mine .panel-edge { min-height: 44px; }
+  #mine-tabs { grid-template-columns: repeat(4,minmax(0,1fr)); }
+  #mine-ops { gap: 5px; }
+  #mine-ops .mine-row { font-size: 12px; }
+  #mine-ops .mine-row small { font-size: 11px; text-align: right; }
+  #mine-ops .mine-ops-tabs { position: sticky; top: -8px; z-index: 1; background: #241b14; padding-block: 4px; }
+  #mine-card .mine-card-facts { grid-template-columns: 1fr; }
+}
+
+/* Cloud Hopper retains every posted time. Empty ranks do not displace Play. */
+@media (min-width: 1024px) {
+  .cloud-hopper-panel .cloud-hopper-levels { --level-shown: 5; }
+}
+.cloud-hopper-panel .cloud-hopper-level { border-width: 2px; }
+.cloud-hopper-panel .cloud-hopper-level-name { white-space: normal; overflow-wrap: anywhere; }
+.cloud-hopper-panel .cloud-hopper-scores .race-podium { background: none; border: 0; box-shadow: none; }
+.cloud-hopper-panel .cloud-hopper-scores li.empty { display: none; }
+.cloud-hopper-panel .cloud-hopper-scores .race-podium:not(:has(li:nth-child(6):not(.empty))) { grid-template-columns: 1fr; }
+.cloud-hopper-panel.cloud-hopper-guide .actions { grid-template-columns: repeat(3,minmax(0,1fr)); }
+.cloud-hopper-panel.cloud-hopper-guide .game-intro-who { margin: 8px auto 12px; font: 14px/1.45 var(--ui-font); }
+.cloud-hopper-panel .actions { align-items: stretch; }
+.cloud-hopper-panel .actions button:focus-visible { outline: 2px solid var(--accent-text); outline-offset: 2px; }
+@media (max-width: 600px) {
+  .cloud-hopper-panel .cloud-hopper-scores .race-podium { display: block; }
+  .cloud-hopper-panel .cloud-hopper-scores .race-podium li { border-left: none; }
+  .cloud-hopper-panel .actions button { padding-inline: 3px; font-size: 13px; }
+}
+
 /* The Ember Den's chips, left of the bell: the icon and the count on one line, as tall as the rail's buttons. */
 :root body .rail > .chips-hud { flex-direction: row; gap: 7px; width: auto; height: 44px; padding: 0 12px 0 10px; color: var(--ui-text); -webkit-backdrop-filter: blur(10px); backdrop-filter: blur(10px); }
 :root body .rail > .chips-hud:hover { background: #1a1f1d; border-color: var(--ui-highlight, #ffffff4d); }
